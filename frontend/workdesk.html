@@ -4863,7 +4863,7 @@ function _mhToolsRender(){
      나중에 게이트가 넓어지면 여기가 자동으로 따라와야 한다(두 곳이 갈리면 "버튼은 있는데
      [⋯] 가 안 뜬다"가 된다). */
 function _mhToolsVisible(){
-  // ★ [🗑 작업 삭제](admin/master)도 이 메뉴의 도구다 — 홈 [⋯] 와 같은 게이트 _taskDelAllowed(서버 adminOrMaster 와 1:1).
+  // ★ [🗑 작업 삭제](내부 직원 — 결정 428)도 이 메뉴의 도구다 — 홈 [⋯] 와 같은 게이트 _taskDelAllowed(서버 internalMiddleware 와 1:1).
   return !!(_ddCan() || _brCanAdd() || _taskDelAllowed());
 }
 /* 메뉴 내용 — 조건부 버튼은 여기 한 곳에서만 정한다(렌더와 재렌더가 갈리지 않게). */
@@ -6143,7 +6143,10 @@ function _isNoSheet(t){ return !!(t && t.sheetless===true); }
      (눌러도 403 인 막다른 길 금지). 칸은 항상 만든다(열 수가 사람마다 달라지면 눈이 헤맨다).
    ★ onclick 에는 **인덱스만** 넘긴다 — 시트에서 온 탭명을 문자열로 넣으면 따옴표 하나로 탈출된다.
    ══════════════════════════════════════════════════════════════════════════ */
-function _taskDelAllowed(){ return STATE.role==='master'||STATE.role==='admin'; }
+/* ★ 결정 428: 작업 삭제 = 내부 직원(master/admin/staff=AE) — 서버 internalMiddleware 와 1:1.
+   ★★ 입금 기록이 걸린 작업 삭제·[🧹 지워진 작업의 공고]는 관리자만(_taskDelAdmin) — 서버 adminOrMaster·forcePayment 접기와 1:1. */
+function _taskDelAllowed(){ return STATE.role==='master'||STATE.role==='admin'||STATE.role==='staff'; }
+function _taskDelAdmin(){ return STATE.role==='master'||STATE.role==='admin'; }
 function _mobileToggleTaskRow(btn,event){
   if(event){ event.preventDefault(); event.stopPropagation(); }
   const row=btn&&btn.closest?btn.closest('tr'):null; if(!row) return;
@@ -6202,7 +6205,7 @@ function openTaskDeleteCurrent(){
 async function openTaskDelete(i){
   _closeTaskMenu();
   const t=(STATE.tabs||[])[i]; if(!t){ toast('작업을 찾지 못했습니다'); return; }
-  if(!_taskDelAllowed()){ toast('관리자만 삭제할 수 있습니다'); return; }
+  if(!_taskDelAllowed()){ toast('작업을 지울 권한이 없습니다'); return; }
   STATE.tdI=i;
   _tdShell(`<div class="wbl-dh">🗑 작업 삭제</div>
     <div class="wbl-db">삭제 대상을 확인하는 중…<div class="wbl-sub">${esc(t.tabName||'')}</div></div>
@@ -6254,6 +6257,18 @@ async function openTaskDelete(i){
   </ul>`;
   /* ★ 입금 기록이 걸린 작업 — 막지는 않되(사용자 확정 2026-08-19) **별도 체크 + 별도 버튼**으로만
        진행한다. 실수로 눌리면 그 리뷰어가 미입금으로 보여 다음 회차에 다시 담길 수 있다. */
+  if(j.blocked && !_taskDelAdmin()){
+    // ★ 결정 428: AE 는 입금 기록이 걸린 작업을 못 지운다(서버도 forcePayment 를 접어 409) — 버튼 없이 사유만.
+    _tdShell(`<div class="wbl-dh">🗑 작업 삭제 — 입금 기록이 있어 관리자만 지울 수 있습니다</div>
+      <div class="wbl-db"><b>${esc(j.tab&&j.tab.displayName||t.tabName)}</b>
+        <div class="wbl-sub">${esc(t.tabName)} · ${esc(t.advertiserName||'업체 미지정')}</div>
+        ${facts}
+        <div class="tdbad"><b>이 작업에는 입금 기록이 있습니다 — ${j.money.map(m=>esc(m.label)+' '+m.count+'건').join(' · ')}</b><br>
+          잘못 지우면 그 리뷰어가 미입금으로 보여 <b>이중 송금</b>이 날 수 있어, 이 작업은 <b>관리자만</b> 지울 수 있습니다.
+          지워야 하면 관리자에게 부탁해 주세요. 목록에서만 내리려면 [🏁 마감]을 쓰세요.</div></div>
+      <div class="wbl-df"><button class="wbl-b" onclick="_tdClose()">닫기</button></div>`);
+    return;
+  }
   if(j.blocked){
     _tdShell(`<div class="wbl-dh">🗑 작업 삭제 — 입금 기록이 걸려 있습니다</div>
       <div class="wbl-db"><b>${esc(j.tab&&j.tab.displayName||t.tabName)}</b>
@@ -13568,7 +13583,7 @@ function _rcRenderHead(total){
     <span class="bd g">${total|0}건</span><span class="sp" style="flex:1"></span>
     ${STATE.campEdit===true?'<button class="btn pri" onclick="openRecruitModal()">＋ 새 공고</button>':''}
     <button class="btn" id="recruitArchiveBtn" onclick="toggleRecruitArchivedView()" title="보관(폐기)한 공고 보기 — 끝난 공고는 카드 [⋯] → [📦 보관]">📦 보관함</button>
-    ${_taskDelAllowed()?'<button class="btn" onclick="openOrphanCampaigns()" title="작업이 삭제됐는데 남아 있는 공고를 찾아 정리합니다(무엇이 지워질지 먼저 보여줍니다)">🧹 지워진 작업의 공고</button>':''}
+    ${_taskDelAdmin()?'<button class="btn" onclick="openOrphanCampaigns()" title="작업이 삭제됐는데 남아 있는 공고를 찾아 정리합니다(무엇이 지워질지 먼저 보여줍니다)">🧹 지워진 작업의 공고</button>':''}
     <button class="btn" onclick="loadRecruitList()">새로고침</button></div>
     <div class="ovnote">관리자 대시보드와 <b>같은 카드·같은 모달</b>을 씁니다(한쪽만 바뀌는 일이 없게).
       ${STATE.campEdit===true?'':'<b style="color:var(--muted)">현재 계정은 열람 전용입니다.</b>'}</div>`;
@@ -13588,7 +13603,7 @@ function _ocShell(inner){
   if(!ov.dataset.k){ ov.dataset.k='1'; document.addEventListener('keydown',e=>{ if(e.key==='Escape') _ocClose(); }); }
 }
 async function openOrphanCampaigns(){
-  if(!_taskDelAllowed()){ toast('관리자만 정리할 수 있습니다'); return; }
+  if(!_taskDelAdmin()){ toast('관리자만 정리할 수 있습니다'); return; }
   _ocShell(`<div class="wbl-dh">🧹 지워진 작업의 공고</div>
     <div class="wbl-db">남은 공고를 찾는 중…</div>
     <div class="wbl-df"><button class="wbl-b" onclick="_ocClose()">닫기</button></div>`);

@@ -272,19 +272,24 @@ console.log('\n[B] 입금 기록 — 기본 거부(쓰기 0건) · 두 번째 �
       ok(`${method.toUpperCase()} ${p} 등록`, !!layer && !!layer.route.methods[method]);
       const names = layer.route.stack.map(s => s.name);
       ok(`${p} — authMiddleware 를 먼저 탄다`, names[0] === 'authMiddleware', names.join(','));
-      ok(`${p} — adminOrMaster 게이트(AE·광고주 차단)`, names.some(n => /adminOrMaster/i.test(n)), names.join(','));
-      ok(`${p} — internal/editorOnly 로 넓히지 않았다`, !names.some(n => /^internalMiddleware$|editorOnly/i.test(n)));
+      // ★ 결정 428(사용자 확정 2026-11-25): AE(staff)도 작업 삭제 — 게이트는 내부 직원(internalMiddleware) · 광고주는 여전히 차단.
+      ok(`${p} — 내부 직원 게이트(internalMiddleware · 광고주 차단)`, names.includes('internalMiddleware'), names.join(','));
+      ok(`${p} — editorOnly 등 다른 게이트로 바꾸지 않았다`, !names.some(n => /editorOnly/i.test(n)));
     }
     const src = readSrv('src/routes/trackB.routes.js');
     const i = src.indexOf("router.post('/work-tab/delete'");
     const body = src.slice(i, src.indexOf('\nrouter.', i + 10));
     ok('★ confirm 은 엄격 비교로 서버에서 다시 판정한다', /confirm:\s*b\.confirm\s*===\s*true/.test(body));
+    ok('★★ 입금 기록까지 지우는 확인(forcePayment)은 관리자만 — AE 가 보내도 접힌다(결정 428)',
+      /forcePayment:\s*b\.forcePayment\s*===\s*true\s*&&\s*\['master',\s*'admin'\]\.includes\(_role\(req\)\)/.test(body));
     ok('거부 사유는 400대로(500 마스킹에 묻히지 않는다)', /payment_locked[\s\S]{0,120}status\(/.test(body));
   }
   {
     const WD = read('frontend/workdesk.html');
-    ok('★ 버튼은 master/admin 에만(서버 게이트와 1:1 — 눌러도 403 인 버튼 금지)',
-      /function _taskDelAllowed\(\)\{\s*return STATE\.role==='master'\|\|STATE\.role==='admin';/.test(WD));
+    ok('★ 버튼은 내부 직원(master/admin/staff)에만(서버 internalMiddleware 와 1:1 — 결정 428)',
+      /function _taskDelAllowed\(\)\{\s*return STATE\.role==='master'\|\|STATE\.role==='admin'\|\|STATE\.role==='staff';/.test(WD));
+    ok('★★ 입금 기록이 걸린 작업은 AE 화면에 삭제 버튼 없이 사유만(서버 forcePayment 접기와 1:1)',
+      /if\(j\.blocked && !_taskDelAdmin\(\)\)\{[\s\S]{0,1200}관리자만[\s\S]{0,400}_tdClose\(\)">닫기<\/button><\/div>`\);\s*return;/.test(WD));
     ok('[⋯] 셀은 _taskDelAllowed 를 본다', /_taskMoreCell\(i\)\{[\s\S]{0,200}_taskDelAllowed\(\)/.test(WD));
     ok('행에 [⋯] 칸이 붙어 있다', /\$\{tdFinish\}\$\{_taskMoreCell\(i\)\}/.test(WD));
     ok('★ onclick 은 인덱스만(시트발 탭명 보간 금지)',
@@ -370,7 +375,8 @@ console.log('\n[B] 입금 기록 — 기본 거부(쓰기 0건) · 두 번째 �
     }
     const WD = read('frontend/workdesk.html');
     ok('★ 버튼은 master/admin 에만(서버 게이트와 1:1)',
-      /_taskDelAllowed\(\)\?'<button[^']*openOrphanCampaigns\(\)/.test(WD));
+      /_taskDelAdmin\(\)\?'<button[^']*openOrphanCampaigns\(\)/.test(WD)
+      && /function _taskDelAdmin\(\)\{\s*return STATE\.role==='master'\|\|STATE\.role==='admin';/.test(WD));
     ok('★ 확인 체크 전에는 실행 버튼이 잠겨 있다', /id="ocGo" disabled/.test(WD));
     ok('★ 미리보기 실패를 "정리 가능"으로 위장하지 않는다',
       /확인하지 못한 상태로는 지우지 않습니다[\s\S]{0,900}openOrphanCampaigns\(\)/.test(WD));
