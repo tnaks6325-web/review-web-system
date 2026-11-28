@@ -4663,11 +4663,15 @@ function _renderRecruitPreview(json) {
           const slots = c.max_slots > 0 ? `<span class="rc-slots">${c.current_slots||0}/${c.max_slots}명</span>` : "";
           const badges = Array.isArray(c.badges) ? c.badges : (c.badges ? JSON.parse(c.badges) : []);
           const managerEmoji = c.manager === "만두" ? "🥟" : c.manager === "망고" ? "🥭" : "";
-          const isFull = c.max_slots > 0 && (c.current_slots || 0) >= c.max_slots;
+          // ★ 결정 435(L5): 신청을 받는지는 api.js legacyRecruitBlock 한 곳(공유 목록과 같은 말) — 정원 + 서버 state(주말·공휴일 미게시).
+          //   옛 api.js 캐시면 종전처럼 정원만 본다.
+          const _blk = typeof legacyRecruitBlock === "function" ? legacyRecruitBlock(c)
+            : ((c.max_slots > 0 && (c.current_slots || 0) >= c.max_slots) ? { kind: "full", label: "모집 마감" } : null);
+          const isFull = !!_blk;
 
           let actionBtn = "";
-          if (isFull) {
-            actionBtn = `<button class="rc-apply-btn rc-closed" disabled><i class="fas fa-ban"></i> 모집 마감</button>`;
+          if (_blk) {
+            actionBtn = `<button class="rc-apply-btn rc-closed" disabled><i class="fas ${_blk.kind === "weekend" ? "fa-moon" : "fa-ban"}"></i> ${escHtml(_blk.label)}</button>`;
           } else if (c.chat_url) {
             // 카톡 주소는 onclick 코드에 끼우지 않고 data- 속성 글자로 읽는다(따옴표가 든 값이 스크립트로 실행되던 구멍 — 점검 L3)
             actionBtn = `<button class="rc-apply-btn rc-kakao" data-chat-url="${_escAttrX(c.chat_url)}" onclick="handleApplyClick(this.dataset.chatUrl)"><i class="fas fa-comment"></i> 참여 신청하기</button>`;
@@ -4685,7 +4689,7 @@ function _renderRecruitPreview(json) {
                 <div class="rc-body">
                   <div class="rc-card-top">
                     ${channel ? `<span class="rc-channel">${escHtml(channel)}</span>` : ""}
-                    <span class="rc-status${isFull?" rc-status-full":""}">${isFull?"모집마감":"모집중"}</span>
+                    <span class="rc-status${isFull?" rc-status-full":""}">${!isFull?"모집중":_blk.kind==="weekend"?(c.closedKind==="holiday"?"공휴일 미게시":"주말 미게시"):"모집마감"}</span>
                     ${c.manager ? `<span class="rc-manager">${managerEmoji} ${escHtml(c.manager)}</span>` : ""}
                   </div>
                   <div class="rc-title">${escHtml(c.title)}</div>
