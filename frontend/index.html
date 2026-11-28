@@ -19,6 +19,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
   <script src="api.js"></script>
   <script src="js/reviewer-sheet-back.js?v=20261128-kst-back"></script>
+  <script src="js/list-scroll-keep.js?v=20261128-scrollkeep"></script>
   <script src="js/reviewer-history-loader.js"></script>
   <script src="js/drive-thumb.js"></script>
   <!-- 업로드 직전 이미지 축소(단일 출처) — 구매 캡처 보완 첨부가 413 되는 것 방지 -->
@@ -4762,6 +4763,8 @@ function _renderRecruitPreview(json) {
     if (el2) el2.innerHTML = html;
     // 참여형 오픈예정 카운트다운 틱 + 0 도달 시 재조회(오픈 전환)
     if (partHtml && window.CampCards) CampCards.startTicker(loadRecruitPreview);
+    // ★ 결정 434 보강: 새로 불러온 [뒤로](안드로이드 크롬)면 목록이 그려진 지금 떠날 때 자리로 한 번 되돌린다(도우미 한 곳 · 홈 탭만 · 없으면 종전)
+    try { if (window.ListScrollKeep) ListScrollKeep.ready(() => ((_currentTab === "home" || _currentTab === "all") ? "home:" + _rcKind : "")); } catch (_) {}
   } catch(e) {
     const errHtml = `<div class="empty-state"><i class="fas fa-exclamation-circle"></i>모집공고 렌더 실패</div>`;
     const el1 = document.getElementById("recruitPreviewList");

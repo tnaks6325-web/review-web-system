@@ -273,6 +273,7 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
 <script src="api.js"></script>
 <script src="js/drive-thumb.js"></script>
 <script src="js/campaign-cards.js?v=20261104-inflow"></script>
+<script src="js/list-scroll-keep.js?v=20261128-scrollkeep"></script>
   <script src="js/campaign-workdetail.js"></script>
 <link rel="stylesheet" href="css/toss-theme.css"/>
 </head>
@@ -622,6 +623,8 @@ function _rcRender(json) {
     if (showParts) CampCards.startTicker(() => loadCampaigns());
     // 재참여 조회(로그인한 리뷰어만) — 목록을 다 그린 뒤 따로 묻는다(기다리지 않는다 · 결과가 오면 받아 둔 목록으로 다시 그림)
     if (parts.length) _rcLoadRepurchaseStatus(parts.map(c => c.id));
+    // ★ 결정 434 보강: 새로 불러온 [뒤로]면 목록이 그려진 지금 떠날 때 자리로 한 번 되돌린다(도우미 한 곳 · 없으면 종전)
+    try { if (window.ListScrollKeep) ListScrollKeep.ready(() => "recruit:" + _rcKind); } catch (_) {}
   } catch (e) {
     console.warn("[recruit] 목록 그리기 실패", e);
     if (!document.getElementById("rcList").innerHTML) _rcShowError(e);
