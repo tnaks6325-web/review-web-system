@@ -10,6 +10,7 @@
  *    아무것도 닫지 못하면 한 번 더 뒤로 가서 「한 번 눌러 떠나기」를 지킨다. 첫 창을 열 때의 깊이를 기준으로 센다.
  *  · 하단 탭 전환은 쌓지 않는다.
  * history API 가 없거나 막히면 아무 일도 하지 않는다(창은 단추로 종전처럼 닫힌다).
+ * back(fallback, from) — 화면을 떠나 들어온 칸으로 되돌아가기(결정 434 · 판단은 결정 413 규칙 5 와 같음).
  */
 (function (w) {
   'use strict';
@@ -80,6 +81,38 @@
     } catch (_) { w.location.href = url; }
   }
 
+  // ★ 결정 434(모집안내 점검 M1) — 이 화면을 떠나 「들어온 칸」으로 되돌아가기. 판단은 결정 413 규칙 5(리뷰 제출 화면
+  //   search-app.js _rvLeaveHome)와 같다: 앞 화면(document.referrer)이 같은 출처이고 from(경로 정규식 · 없으면 같은 출처 전부)에
+  //   맞고 기록이 충분하면 history.go(-(1 + 창 칸 수)) — 그 화면이 보던 자리(스크롤)·저장된 화면 그대로 돌아오고 새 칸 0.
+  //   되돌아가지 못하고 4초 넘게 이 문서에 남으면 fallback 을 replace. 그 밖(바로 연 링크·새 탭·다른 사이트·다른 화면·기록 없음) =
+  //   location.replace(fallback) — 새 칸을 쌓지 않는다(그다음 [뒤로]가 방금 나온 화면으로 되돌아가지 않게).
+  //   반환: 'back' | 'replace'. 공고 화면 위쪽 ← 가 쓴다.
+  var backTimer = null;
+  function back(fallback, from) {
+    var url = fallback || '/';
+    var same = false;
+    try {
+      var ref = w.document && w.document.referrer;
+      if (ref) {
+        var r = new URL(ref, w.location.href);
+        same = r.origin === w.location.origin && (!from || from.test(r.pathname));
+      }
+    } catch (_) { same = false; }
+    var steps = 1 + curDepth();
+    if (timer) { try { w.clearTimeout(timer); } catch (_) {} timer = null; }
+    owed = 0; stack = []; leaving = true;
+    try {
+      if (same && w.history && w.history.length > steps) {
+        w.history.go(-steps);
+        if (backTimer) { try { w.clearTimeout(backTimer); } catch (_) {} }
+        backTimer = w.setTimeout(function () { backTimer = null; try { w.location.replace(url); } catch (_) {} }, 4000);
+        return 'back';
+      }
+    } catch (_) {}
+    try { w.location.replace(url); } catch (_) { try { w.location.href = url; } catch (__) {} }
+    return 'replace';
+  }
+
   lastDepth = curDepth();
   w.addEventListener('popstate', function (e) {
     var d = depthOf(e && e.state);
@@ -100,7 +133,11 @@
     if (wasted) { try { w.history.back(); } catch (_) {} }
   });
   // 다른 화면으로 넘어가는 중에는 되돌리기를 부르지 않는다(이동이 취소되지 않게).
-  w.addEventListener('pagehide', function () { leaving = true; });
+  w.addEventListener('pagehide', function () {
+    leaving = true;
+    // back() 의 「못 떠나면 홈」 예약은 이 문서가 실제로 떠나면 거둔다(저장된 화면으로 되살아나도 홈으로 튕기지 않게).
+    if (backTimer) { try { w.clearTimeout(backTimer); } catch (_) {} backTimer = null; }
+  });
   w.addEventListener('pageshow', function (e) {
     leaving = false;
     // 저장된 화면 복원(bfcache)으로 돌아오면 셈을 지금 칸 기준으로 다시 맞춘다(창은 떠날 때 이미 비웠다).
@@ -109,5 +146,5 @@
 
   // depth() = 지금 칸이 이 문서의 첫 칸보다 몇 칸 위인지(창 칸 수) — 읽기만 한다(결정 413: 리뷰 제출 화면이
   //   떠날 때 창 칸까지 한 번에 건너 들어온 칸으로 되돌아가려고 쓴다). 홈·공고 화면은 쓰지 않는다.
-  w.RhSheetBack = { opened: opened, closed: closed, leave: leave, depth: curDepth };
+  w.RhSheetBack = { opened: opened, closed: closed, leave: leave, depth: curDepth, back: back };
 })(typeof window !== 'undefined' ? window : this);

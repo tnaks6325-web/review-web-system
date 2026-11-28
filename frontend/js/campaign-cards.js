@@ -53,10 +53,24 @@
     if (j && Array.isArray(j.thumbs) && window.DriveThumb && DriveThumb.seed) DriveThumb.seed(j.thumbs);
   }
 
+  /* ★ 결정 434(모집안내 점검 L7) — 카드의 시각·날짜 글자는 휴대폰 시간대와 상관없이 **한국 시간**으로 그린다.
+     종전엔 getHours()·getDate() 가 기기 시간대라 해외(LA)에서 「13:10~21:10」이 「20:10~04:10」으로 보였다.
+     한국은 서머타임이 없어 +9시간 고정 = Asia/Seoul(저장소 관행 `9*3600*1000` 과 같은 방식 · Intl 없는 옛 브라우저도 같음).
+     카운트다운(남은 시간)은 시각 차이라 시간대와 무관 — 종전 그대로(서버 시계 보정 _now). 값이 없거나 깨지면 null. */
+  const _KST_MS = 9 * 3600 * 1000;
+  function _kst(v) {
+    if (v == null || v === '') return null;
+    const t = (v instanceof Date ? v : new Date(v)).getTime();
+    if (!isFinite(t)) return null;
+    const k = new Date(t + _KST_MS);
+    return { y: k.getUTCFullYear(), mo: k.getUTCMonth() + 1, d: k.getUTCDate(), h: k.getUTCHours(), mi: k.getUTCMinutes(), dow: k.getUTCDay() };
+  }
+  const _YO = ['일', '월', '화', '수', '목', '금', '토'];
+
   function _fmtHM(iso) {
-    if (!iso) return '';
-    const d = new Date(iso);
-    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    const k = _kst(iso);
+    if (!k) return '';
+    return String(k.h).padStart(2, '0') + ':' + String(k.mi).padStart(2, '0');
   }
 
   function _fmtCountdown(ms) {
@@ -114,14 +128,13 @@
    *  미래 날짜(시작일 전 게시)면 "M/D(요일) 오픈"(자정 오픈은 시각 생략) */
   /** 오픈 "시점"만(뒤에 '오픈'·'다시 오픈'·'재개' 를 붙여 쓰는 조각) */
   function _fmtOpenWhen(iso) {
-    if (!iso) return '';
-    const d = new Date(iso);
-    const now = new Date(_now());
-    const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    const d = _kst(iso);
+    if (!d) return '';
+    const now = _kst(_now());   // 「오늘」도 한국 날짜(서버 시계 보정)
+    const sameDay = !!now && d.y === now.y && d.mo === now.mo && d.d === now.d;
     if (sameDay) return '매일 ' + _fmtHM(iso);
-    const yo = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()];
     const hm = _fmtHM(iso);
-    return (d.getMonth() + 1) + '/' + d.getDate() + '(' + yo + ')' + (hm === '00:00' ? '' : ' ' + hm);
+    return d.mo + '/' + d.d + '(' + _YO[d.dow] + ')' + (hm === '00:00' ? '' : ' ' + hm);
   }
   function _fmtOpenLabel(iso) {
     const when = _fmtOpenWhen(iso);
@@ -375,14 +388,12 @@
     document.head.appendChild(st);
   }
 
-  /** 'YYYY-MM-DD'가 아닌 일반 ISO 일시 → 'M/D(요일)'(요일만 로컬 규칙, 시각은 버림).
+  /** 'YYYY-MM-DD'가 아닌 일반 ISO 일시 → 'M/D(요일)'(한국 날짜 · 시각은 버림).
    *  재참여 가능일은 "참여 시각 + N일"이라 시:분까지 있는데, 안내 문구엔 날짜만 필요하다. */
   function _fmtDateKo(iso) {
-    if (!iso) return '';
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return '';
-    const yo = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()];
-    return (d.getMonth() + 1) + '/' + d.getDate() + '(' + yo + ')';
+    const d = _kst(iso);   // ★ 결정 434 — 재참여 가능일도 한국 날짜
+    if (!d) return '';
+    return d.mo + '/' + d.d + '(' + _YO[d.dow] + ')';
   }
 
   /** 참여형 카드 1장 HTML. c = /api/campaign/list 의 참여형 행.
@@ -423,8 +434,8 @@
    *  값이 없으면 '' (옛 서버·조회 실패·해당 없음 = 아무것도 그리지 않는다). */
   function _sourceOrderDeletedHtml(sod, o) {
     if (!sod) return '';
-    const d = sod.deletedAt ? new Date(sod.deletedAt) : null;
-    const at = d && !isNaN(d) ? `${d.getMonth() + 1}/${d.getDate()}` : '';
+    const d = sod.deletedAt ? _kst(sod.deletedAt) : null;   // ★ 결정 434 — 한국 날짜
+    const at = d ? `${d.mo}/${d.d}` : '';
     const archived = !!(o && o.archived);
     const tip = `이 공고의 원본 오더가 삭제됐습니다${at ? '(' + at + ')' : ''}. 인트라넷에서 오더를 고쳐도 더 이상 이 공고에 반영되지 않습니다`
       + (archived ? '.' : ' — 공고는 보관하기 전까지 그대로 남으니, 필요 없으면 카드 [⋯] → [📦 보관]으로 내리세요.');

@@ -8,9 +8,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
   <script src="api.js"></script>
   <script src="js/drive-thumb.js"></script>
-  <script src="js/campaign-cards.js?v=20261127-onevoice"></script>
+  <script src="js/campaign-cards.js?v=20261128-kst-back"></script>
   <script src="js/campaign-workdetail.js"></script>
-  <script src="js/reviewer-sheet-back.js?v=20261124-leaveback"></script>
+  <script src="js/reviewer-sheet-back.js?v=20261128-kst-back"></script>
   <style>
     :root{ --p:#3182f6; --p-light:#e8f1fe; --p-dark:#1b64da; --ok:#12b886; --ok-light:#D1FAE5;
       --warn:#F59E0B; --warn-light:#FEF3C7; --err:#EF4444; --err-light:#FEE2E2;
@@ -198,7 +198,7 @@
 </div>
 <div class="wrap">
   <div class="hd"><div class="hd-in">
-    <a class="hd-back" href="/"><i class="fas fa-arrow-left"></i></a>
+    <a class="hd-back" href="/" onclick="return _campHeaderBack(event)" aria-label="뒤로"><i class="fas fa-arrow-left"></i></a>
     <div class="hd-tt" id="hdTitle">캠페인</div>
   </div></div>
 
@@ -480,6 +480,19 @@ let _pvForceOpen = true;   // 미리보기 ①단계를 '모집중'으로 가정
 let _pvSimSubmitted = false; // 미리보기 가상 제출 완료 여부(브라우저 메모리에만 존재)
 
 function $(id){ return document.getElementById(id); }
+
+/* ★ 결정 434(모집안내 점검 M1) — 위쪽 ← = 이 공고 화면을 떠나 들어온 목록으로.
+   리뷰어 홈·공유 목록(recruit)에서 들어왔으면 그 칸으로 되돌아간다(보던 자리 그대로 · 방문 기록 새 칸 0 · 그 화면은 돌아오면 목록을 다시 받는다),
+   아니면(카톡 링크로 바로 엶·다른 화면·다른 사이트·기록 없음) 리뷰어 홈을 replace. 판단은 도우미 RhSheetBack.back 한 곳(결정 413 규칙 5 와 같음) —
+   이 화면에 따로 두지 않는다. 참여 전·참여 후·완료 단계는 방문 기록을 쓰지 않으므로 ← 는 단계가 아니라 화면을 떠난다(결정 403·416).
+   도우미가 없거나 옛 도우미(back 없음)면 true — 종전 href="/" 그대로 간다. */
+function _campHeaderBack(ev){
+  const B = window.RhSheetBack;
+  if(!B || typeof B.back !== 'function') return true;
+  try{ if(ev && ev.preventDefault) ev.preventDefault(); }catch(_){}
+  B.back('/', /^\/(index(\.html)?|recruit(\.html)?)?$/);
+  return false;
+}
 
 /* ═══ ★ 결정 403 — 휴대폰 [뒤로] = 열린 창(바텀시트) 하나만 닫기 ═══
    리뷰어 홈과 같은 도우미(js/reviewer-sheet-back.js · RhSheetBack, 결정 370·372)를 그대로 쓴다 — 이 화면에서 방문 기록
@@ -1556,7 +1569,7 @@ function _acctStateText(r){
   return r.state === 'joined' ? '이 공고에 참여중'
     : r.state === 'same_phone' ? '본계정과 같은 번호 — 별도 참여 불가'
     : r.state === 'invalid' ? '전화번호를 확인해주세요'
-    : r.state === 'repurchase' ? new Date(r.repurchase.availableFrom).toLocaleDateString('ko-KR',{month:'numeric',day:'numeric'}) + ' 이후 재참여 가능'
+    : r.state === 'repurchase' ? new Date(r.repurchase.availableFrom).toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric'}) + ' 이후 재참여 가능'
     : r.state === 'verify' ? '신청 시 재참여 이력 확인'
     : r.state === 'login_only' ? '현재 로그인한 명의만 선택 가능'
     : r.state === 'nocredit' ? base + '참여권 없음 — 최근 1일 일반 모집 제출 후 가능'

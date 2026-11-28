@@ -481,5 +481,7 @@ test('S-2 방문 기록은 도우미 하나로 — search-app.js 에 pushState·
 });
 
 test('S-3 도우미 depth() 는 읽기만 — 기존 opened/closed/leave 그대로', () => {
-  assert.match(HELPER, /w\.RhSheetBack = \{ opened: opened, closed: closed, leave: leave, depth: curDepth \};/);
+  // 결정 434 — 도우미에 back(들어온 칸으로 되돌아가기)이 더해졌다: 기존 네 개(opened/closed/leave 그대로 · depth = 읽기 전용 curDepth)는
+  //   같은 순서로 그대로 내보내는지 보고, 뒤에 더한 함수는 허용한다(검사 뜻 그대로).
+  assert.match(HELPER, /w\.RhSheetBack = \{ opened: opened, closed: closed, leave: leave, depth: curDepth(, [a-zA-Z]+: [a-zA-Z]+)* \};/);
 });
