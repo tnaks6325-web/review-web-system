@@ -597,6 +597,30 @@ function apiFriendlyErrorMessage(err, fallback) {
   return fallback || SERVER;
 }
 
+/**
+ * ★ 결정 435(모집안내 점검 L5) — 옛 방식(참여형 아님) 공고 카드가 **지금 신청을 받는지** 한 곳에서 정한다.
+ * 부르는 곳: 공유 목록 `recruit.html _buildCard` · 리뷰어 홈 `index.html _renderRecruitPreview` 옛 카드 갈래(두 화면이 같은 말).
+ * 재료 = 서버 공개 뷰(campaign.routes `_publicView` 옛 갈래)가 싣는 `state`(주말·공휴일 미게시면 'weekend_unpublished',
+ * 보관이면 'closed', 그 밖엔 status) · `stateMessage` · `closedKind` + 정원(`current_slots ≥ max_slots`, 0 = 제한 없음).
+ * 순서는 신청 관문(POST /:id/apply)이 거절하는 순서와 같다: 쉬는 날 → 모집 상태(active 아님) → 정원.
+ * 돌려주는 값: null = 신청 가능 / { kind:'weekend'|'closed'|'full', label } = 꺼진 버튼에 쓸 말.
+ *   쉬는 날 글자 = 서버 거절 문구(stateMessage — 관문 403 의 error 와 같은 문자열 「주말 미게시 · 12/1(월) 재개」) 그대로.
+ * ★ 옛 서버(state 없음)면 status·정원만 본다(종전 홈 카드와 같은 결과).
+ */
+function legacyRecruitBlock(c) {
+  if (!c) return null;
+  const status = String(c.status || '');
+  const state = String(c.state || status);
+  if (state === 'weekend_unpublished') {
+    const lab = c.closedKind === 'holiday' ? '공휴일 미게시' : '주말 미게시';
+    return { kind: 'weekend', label: String(c.stateMessage || (lab + ' · 다음 진행일 재개')) };
+  }
+  if ((status && status !== 'active') || (state && state !== 'active')) return { kind: 'closed', label: '모집 마감' };
+  const max = Number(c.max_slots) || 0;
+  if (max > 0 && (Number(c.current_slots) || 0) >= max) return { kind: 'full', label: '모집 마감' };
+  return null;
+}
+
 /** 세션 정리 (로그아웃) */
 function clearAdminSession() {
   sessionStorage.removeItem('admin_token');
