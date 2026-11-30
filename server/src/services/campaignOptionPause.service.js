@@ -409,8 +409,14 @@ async function listOpenAlerts({ pool: dbPool } = {}) {
                WHERE id = ANY($1::bigint[]) AND resolved_at IS NULL`, [gone]).catch(() => {});
   }
   if (returned.length) {
-    db.query(`UPDATE campaign_option_alerts SET resolved_at = NOW(), resolved_by = 'system', resolution = 'returned', updated_at = NOW()
-               WHERE id = ANY($1::bigint[]) AND resolved_at IS NULL AND kind = 'receipt_out'`, [returned]).catch(() => {});
+    /* ★★ 결정 438(PR #1905 리뷰) — 실제로 닫은 줄이 있을 때만(rowCount>0) 기존 option_alert 신호를 한 번 낸다(내용 없이 「바뀌었다」만).
+       안 내면 팝업은 바로 사라져도 홈 빨간 카드(처음 로드·이 신호·확인 단추에서만 다시 읽음)가 「모두 사용되었어요」를 계속 보인다.
+       닫을 것이 없으면(이미 닫힘·동시에 읽은 다른 쪽이 먼저 닫음) 신호 0 → 폴링마다 신호가 쏟아지지 않는다. 실패는 목록 응답을 막지 않는다(삼킴). */
+    try {
+      const r = await db.query(`UPDATE campaign_option_alerts SET resolved_at = NOW(), resolved_by = 'system', resolution = 'returned', updated_at = NOW()
+                                 WHERE id = ANY($1::bigint[]) AND resolved_at IS NULL AND kind = 'receipt_out'`, [returned]);
+      if (r && r.rowCount > 0) _emit({ kind: 'returned' });
+    } catch (e) { logger.warn(`[option-pause] 돌아온 영수증 알림 닫기 실패(무시): ${(e && e.message) || e}`); }
   }
   return { ok: true, items };
 }
