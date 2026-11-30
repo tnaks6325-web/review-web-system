@@ -342,7 +342,7 @@ async function openReceiptOutAlert(campaignId, { pool: dbPool } = {}) {
 /** 영수증 다 나감 알림 문구 — **서버가 만든다**(관리자 팝업·홈 카드가 같은 글을 그대로 그린다 · 옛 화면은 이 칸을 몰라 종전 제목으로 그린다). */
 function receiptOutNotice({ title = '', manager = '' } = {}) {
   return {
-    title: `🧾 영수증이 모두 나갔어요 — ${title || '공고'}`,
+    title: `🧾 영수증이 모두 사용되었어요 — ${title || '공고'}`,
     body: `${manager ? `담당 ${manager} · ` : ''}새 참여는 받지 않고 있어요. 인트라넷 리뷰오더 → 원본 수정에서 영수증 사진을 더 붙이면 다시 열립니다. 리뷰 전에 그만둔 분의 영수증은 저절로 다음 분께 갑니다.`,
   };
 }

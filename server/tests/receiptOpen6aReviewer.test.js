@@ -149,7 +149,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   wk.NOT_READY_WORK_KINDS.splice(0, wk.NOT_READY_WORK_KINDS.length);   // ★ 시험 안에서만 — finally 가 되돌린다
   try {
     /* ── 1) 영수증이 다 나가면 알림 한 건 ───────────────────────── */
-    console.log('1) 영수증이 모두 나갔어요 — 담당자 알림');
+    console.log('1) 영수증이 모두 사용되었어요 — 담당자 알림');
     const jA = await joinAs(A);
     await sleep(150);
     t('영수증 1장이 남아 있으면 알림 없음', (await openAlerts()).length === 0, await allAlerts());
@@ -168,7 +168,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const L1 = await cop.listOpenAlerts({ pool });
     const it = (L1.items || []).find(x => x.kind === 'receipt_out');
     t('★★★ 알림 목록(팝업·홈 카드가 읽는 같은 목록)에 receipt_out 이 실린다 — 서버가 만든 notice(제목·본문)', it && it.notice
-      && it.notice.title === `🧾 영수증이 모두 나갔어요 — ${OPT}`
+      && it.notice.title === `🧾 영수증이 모두 사용되었어요 — ${OPT}`
       && it.notice.body === '담당 망고 · 새 참여는 받지 않고 있어요. 인트라넷 리뷰오더 → 원본 수정에서 영수증 사진을 더 붙이면 다시 열립니다. 리뷰 전에 그만둔 분의 영수증은 저절로 다음 분께 갑니다.', it);
     t('  항목에 파일 번호·전화·이름이 없다', !/fake_r6a|0103|가짜알림/.test(JSON.stringify(it)), it);
     t('  멈추기·다시 열기 단서 없음(hasOptions·wholeCampaign false)', it.hasOptions === false && it.wholeCampaign === false && it.paused === false, it);
@@ -292,7 +292,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   console.log('\n4) 화면 계약');
   const oap = F('js/option-alert-prompt.js');
   const roBody = oap.slice(oap.indexOf('function receiptOutHtml(it, i)'), oap.indexOf('function itemHtml(it, i)'));
-  t('팝업: receipt_out 은 서버 notice 를 그대로 그리고 [확인했어요](ack)만 둔다(멈추기·다시 열기·1시간 뒤 단추 없음)', roBody.length > 100 && /n\.title \|\| \('🧾 영수증이 모두 나갔어요 — '/.test(roBody)
+  t('팝업: receipt_out 은 서버 notice 를 그대로 그리고 [확인했어요](ack)만 둔다(멈추기·다시 열기·1시간 뒤 단추 없음)', roBody.length > 100 && /n\.title \|\| \('🧾 영수증이 모두 사용되었어요 — '/.test(roBody)
     && /data-a="ack"/.test(roBody) && !/data-a="(pause|reopen|snooze|keep|not_soldout)"/.test(roBody) && /if \(it\.kind === 'receipt_out'\) return receiptOutHtml\(it, i\)/.test(oap), roBody.slice(0, 80));
   const wd = F('workdesk.html');
   t('홈 「오늘 확인할 것」: 같은 알림 목록(/api/trackb/option-alerts)을 읽어 receipt_out 만 카드로 그린다(판정 사본 0)', /async function _tckLoadReceiptOut\(session\)[\s\S]{0,400}'\/api\/trackb\/option-alerts'/.test(wd)
