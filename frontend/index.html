@@ -3425,7 +3425,8 @@ function _partInfoCancelBtnHtml(done){
     + '<div class="part-info-cancel-reason">' + escHtml(g.message || '') + '</div>';
 }
 
-let _pcReason = '', _pcBusy = false;
+let _pcReason = '', _pcBusy = false, _pcGoText = '주문 취소하기';
+let _pcDoneCopy = { title: '주문이 취소되었습니다', body: ['구매양식 제출이 무효 처리되고', '작업 명단에서도 빠졌어요.'] };
 function _partInfoOpenCancel(){
   const g = _partInfoCancelable;
   if (!_partInfoCoord || !g || !g.ok) return;
@@ -3439,6 +3440,11 @@ function _partInfoOpenCancel(){
     document.body.appendChild(ov);
   }
   ov.style.display = 'flex';
+  /* ★ 결정 438(Q7 ①) — 영수증리뷰 줄은 서버가 사유 목록(「품절」 없음)과 영수증용 문구(copy)를 싣는다. 못 받으면(구서버·일반 줄) 종전 문구 그대로. */
+  const _pcCopy = Object.assign({ title: '주문을 취소할까요?', warn: '제출한 구매양식이 무효가 되고 작업 명단에서도 빠집니다.', go: '주문 취소하기' },
+    (g.copy && typeof g.copy === 'object') ? g.copy : {});
+  _pcGoText = _pcCopy.go;
+  _pcDoneCopy = { title: _pcCopy.doneTitle || '주문이 취소되었습니다', body: Array.isArray(_pcCopy.doneBody) ? _pcCopy.doneBody : ['구매양식 제출이 무효 처리되고', '작업 명단에서도 빠졌어요.'] };
   const reasons = (g.reasons || []).map(function(r){
     return '<button class="pcrsn" data-k="' + escHtml(r.key) + '" onclick="_pcPick(this)" '
       + 'style="display:block;width:100%;text-align:left;border:1.5px solid #D1D5DB;background:#fff;'
@@ -3447,7 +3453,7 @@ function _partInfoOpenCancel(){
   }).join('');
   ov.innerHTML = '<div style="width:100%;max-width:440px;background:#fff;border-radius:18px 18px 0 0;'
     + 'padding:18px 16px 20px;max-height:92vh;overflow:auto">'
-    + '<div style="font-size:1rem;font-weight:800">주문을 취소할까요?</div>'
+    + '<div style="font-size:1rem;font-weight:800">' + escHtml(_pcCopy.title) + '</div>'
     + '<div style="font-size:.76rem;color:#6B7280;margin:3px 0 13px">' + escHtml(_partInfoTitleText()) + '</div>'
     + '<div style="font-size:.76rem;font-weight:800;margin-bottom:7px">취소 사유를 알려주세요</div>'
     + reasons
@@ -3456,10 +3462,10 @@ function _partInfoOpenCancel(){
     + '<label style="display:flex;gap:8px;align-items:flex-start;background:#FEF2F2;border:1px solid #FECACA;'
     + 'border-radius:10px;padding:10px 11px;font-size:.74rem;line-height:1.55;margin:11px 0 4px;cursor:pointer">'
     + '<input type="checkbox" id="pcChk" onchange="_pcSync()" style="margin-top:2px">'
-    + '<span><b>되돌릴 수 없습니다.</b> 제출한 구매양식이 무효가 되고 작업 명단에서도 빠집니다.</span></label>'
+    + '<span><b>되돌릴 수 없습니다.</b> ' + escHtml(_pcCopy.warn) + '</span></label>'
     + '<button id="pcGo" disabled onclick="_pcSubmit()" style="display:block;width:100%;text-align:center;border:none;'
     + 'background:#DC2626;color:#fff;font-size:.85rem;font-weight:800;border-radius:11px;padding:12px;margin-top:8px;'
-    + 'cursor:pointer;opacity:.45">주문 취소하기</button>'
+    + 'cursor:pointer;opacity:.45">' + escHtml(_pcCopy.go) + '</button>'
     + '<button onclick="_pcClose()" style="display:block;width:100%;text-align:center;border:1.5px solid #CFE0FD;'
     + 'background:#EEF3FB;color:#1B4F9C;font-size:.85rem;font-weight:800;border-radius:11px;padding:12px;'
     + 'margin-top:8px;cursor:pointer">그대로 두기</button></div>';
@@ -3511,7 +3517,7 @@ async function _pcSubmit(){
     _pcDone();
   }catch(e){
     /* ★ 실패해도 입력한 사유를 지우지 않는다 — 다시 누르면 그대로 이어서 보낸다. */
-    _pcBusy = false; if (go) go.textContent = '주문 취소하기'; _pcSync();
+    _pcBusy = false; if (go) go.textContent = _pcGoText; _pcSync();
     try{ showToast((e && e.message) || '취소하지 못했습니다.'); }catch(_){}
   }
 }
@@ -3520,9 +3526,9 @@ function _pcDone(){
   if (ov) ov.innerHTML = '<div style="width:100%;max-width:440px;background:#fff;border-radius:18px 18px 0 0;'
     + 'padding:26px 18px 24px;text-align:center">'
     + '<div style="font-size:1.9rem">✓</div>'
-    + '<div style="font-size:.98rem;font-weight:800;margin-top:4px">주문이 취소되었습니다</div>'
+    + '<div style="font-size:.98rem;font-weight:800;margin-top:4px">' + escHtml(_pcDoneCopy.title) + '</div>'
     + '<div style="font-size:.76rem;color:#6B7280;margin:7px 0 4px;line-height:1.6">'
-    + '구매양식 제출이 무효 처리되고<br>작업 명단에서도 빠졌어요.</div>'
+    + _pcDoneCopy.body.map(escHtml).join('<br>') + '</div>'
     + '<div style="font-size:.7rem;color:#9CA3AF">담당자에게도 취소 사유가 함께 전달됩니다.</div>'
     + '<button onclick="_pcAfter()" style="display:block;width:100%;text-align:center;border:1.5px solid #CFE0FD;'
     + 'background:#EEF3FB;color:#1B4F9C;font-size:.85rem;font-weight:800;border-radius:11px;padding:12px;'

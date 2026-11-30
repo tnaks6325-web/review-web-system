@@ -83,7 +83,20 @@
   }
   function notifSupported() { return typeof window.Notification === 'function'; }
 
+  /* ★ 결정 438 — 영수증이 모두 나갔어요(kind 'receipt_out'): 제목·본문은 **서버가 만든 notice** 를 그대로 그린다(홈 카드와 같은 글 · 사본 0). [확인했어요]만(멈추기·다시 열기 없음). */
+  function receiptOutHtml(it, i) {
+    var n = it.notice || {};
+    var title = n.title || ('🧾 영수증이 모두 나갔어요 — ' + (it.title || ''));
+    var dis = S.busy ? ' disabled' : '';
+    return '<div class="oa-item">' + thumbHtml(it) +
+      '<div class="oa-body"><div class="oa-top"><b>' + esc(title) + '</b></div>' +
+      '<div class="oa-meta">' + esc(n.body || '') + '</div>' +
+      '<div class="oa-meta">' + esc([it.tabName ? '작업 ' + it.tabName : '', fmtTime(it.updatedAt || it.createdAt)].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="oa-acts"><button type="button" class="oa-b pri" data-i="' + i + '" data-a="ack"' + dis + '>확인했어요</button></div></div></div>';
+  }
+
   function itemHtml(it, i) {
+    if (it.kind === 'receipt_out') return receiptOutHtml(it, i);
     var auto = it.kind === 'auto_paused';
     var tag = auto ? '<span class="oa-tag auto">자동으로 멈춤 · 신고 ' + (it.reportCount | 0) + '명</span>'
       : '<span class="oa-tag">품절 신고 ' + (it.reportCount | 0) + '명</span>';
@@ -191,7 +204,8 @@
       if (seen[k]) return;
       seen[k] = now; changed = true;
       try {
-        var title = it.kind === 'auto_paused' ? '품절로 자동 멈춤 — ' + (it.optKey || it.title) : '품절 신고 — ' + (it.optKey || it.title);
+        var title = it.kind === 'receipt_out' ? ((it.notice && it.notice.title) || ('영수증이 모두 나갔어요 — ' + it.title))
+          : it.kind === 'auto_paused' ? '품절로 자동 멈춤 — ' + (it.optKey || it.title) : '품절 신고 — ' + (it.optKey || it.title);
         var n = new Notification(title, { body: it.title + ' · 리뷰웹시스템에서 확인해 주세요', tag: 'optalert_' + k, requireInteraction: true });
         n.onclick = function () { try { window.focus(); } catch (_) { /* noop */ } try { n.close(); } catch (_) { /* noop */ } render(); };
       } catch (_) { /* 알림 생성 미지원(모바일 등) — 화면 팝업이 1차 통로 */ }

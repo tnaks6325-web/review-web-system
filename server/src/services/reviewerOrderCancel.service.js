@@ -43,6 +43,8 @@ const RECEIPT_CANCEL_COPY = Object.freeze({
   title: '참여를 취소할까요?',
   warn: '받은 영수증은 다른 분께 넘어가고 작업 명단에서도 빠집니다.',
   go: '참여 취소하기',
+  doneTitle: '참여가 취소되었습니다',
+  doneBody: ['받은 영수증은 다른 분께 넘어가고', '작업 명단에서도 빠졌어요.'],
 });
 function cancelReasonLabel(key) {
   const r = CANCEL_REASONS.find(x => x.key === String(key || ''));

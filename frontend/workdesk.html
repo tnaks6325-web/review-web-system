@@ -2340,6 +2340,7 @@
 .tck-mgr.on{border-color:#2563EB;background:#EEF4FF;color:#1D4ED8;font-weight:700}
 .tck-empty{font-size:12px;color:var(--faint);padding:8px 2px 2px}
 .tck-card{border:1px solid var(--line);border-radius:10px;margin-top:10px;overflow:hidden}
+.tck-card.tck-red{border-color:#FCA5A5}.tck-card.tck-red .tck-ch{background:#FEF2F2;color:#B91C1C}   /* 결정 438 — 영수증이 모두 나갔어요(빨간 알림 카드: 같은 카드 틀에 빨간 머리글만) */
 .tck-ch{display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap;padding:8px 11px;background:var(--card2);font-size:12.5px}
 .tck-ch .sp{flex:1}
 .tck-ch .tck-sub{color:var(--faint);font-size:11.5px}
@@ -16636,6 +16637,7 @@ function _tckHomeReset(){
   STATE.tckItems=undefined; STATE.tckView=[]; STATE.tckError=''; STATE.tckMgr='';
   STATE.tckManagerItems=[]; STATE.tckManagerLoading=false; STATE.tckManagerSaving={}; STATE.tckManagerMore=false; STATE.tckManagerAfter=0; STATE.tckManagerError=false;
   STATE.tckSlotItems=[]; STATE.tckSlotLoading=false; STATE.tckSlotSaving={}; STATE.tckSlotMore=false; STATE.tckSlotAfter=0; STATE.tckSlotError=false;
+  STATE.tckReceiptOutItems=[]; STATE.tckReceiptOutSaving={};
   _tckSheetClose(); _tckHomeResultClose();
 }
 function _tckHomeTarget(i){
@@ -16741,6 +16743,30 @@ async function _tckSlotAnswer(i,k){
   }catch(_){toast('결과를 받지 못했습니다 — 새로고침한 뒤 확인해 주세요');}
   finally{delete busy[c.id];if(document.getElementById('tckHomeMount')) _tckPaint();}
 }
+/* ★ 결정 438 — 영수증이 모두 나갔어요: 관리자 품절 알림 팝업과 **같은 목록**(/api/trackb/option-alerts · 열린 receipt_out 알림)을 읽어 같은 카드 틀로 그린다.
+   판정(남은 영수증 0 · 돌아오면 목록에서 빠짐)은 서버 한 곳 — 두 화면이 어긋나지 않는다. 문장은 서버 notice 를 그대로. 읽기 실패 = 카드 없음(품절 팝업은 자기 길로 계속). */
+async function _tckLoadReceiptOut(session){
+  try{
+    const r=await api('/api/trackb/option-alerts');
+    if(session&&!_tckHomeCurrent(session)) return;
+    STATE.tckReceiptOutItems=(r&&r.ok&&Array.isArray(r.items)?r.items:[]).filter(a=>a&&a.kind==='receipt_out')
+      .map(a=>({kind:'receipt_out',status:'open',id:'ro'+a.id,alertId:a.id,notice:a.notice||null,title:a.title||'',manager:a.manager||'',tabName:a.tabName||'',updatedAt:a.updatedAt||a.createdAt}));
+  }catch(_){ STATE.tckReceiptOutItems=[]; }
+  if(document.getElementById('tckHomeMount')&&(!session||_tckHomeCurrent(session))) _tckPaint();
+}
+function _tckReceiptOutRefresh(){ if(document.getElementById('tckHomeMount')) _tckLoadReceiptOut(null); }   // 품절 알림 실시간 신호(SSE option_alert)가 부른다 — 팝업과 같은 때 다시 읽는다
+async function _tckReceiptOutAck(i){
+  const c=(STATE.tckView||[])[i]; if(!c||c.kind!=='receipt_out') return;
+  const busy=STATE.tckReceiptOutSaving||(STATE.tckReceiptOutSaving={}); if(busy[c.id]) return;
+  busy[c.id]=true; _tckPaint();
+  try{
+    const r=await api('/api/trackb/option-alerts/'+encodeURIComponent(c.alertId)+'/resolve',{method:'POST',body:JSON.stringify({action:'ack'})});
+    if(!r||!r.ok){ toast((r&&r.error)||'처리하지 못했습니다 — 새로고침한 뒤 다시 시도해 주세요'); }
+    else toast(r.already?'이미 다른 분이 확인했어요':'확인했어요');
+    if(window.OptionAlertPrompt) window.OptionAlertPrompt.refresh();
+  }catch(_){ toast('결과를 받지 못했습니다 — 새로고침한 뒤 확인해 주세요'); }
+  finally{ delete busy[c.id]; await _tckLoadReceiptOut(null); }
+}
 function _tckSlotGo(i){
   const c=(STATE.tckView||[])[i]; if(!c) return;
   const f=c.facts||{}; if(!f.sheetId||!f.tabName) return;
@@ -16763,7 +16789,7 @@ async function _tckLoadOnce(session){
     else{ if(!Array.isArray(STATE.tckItems)) STATE.tckItems=null; STATE.tckError=(r&&r.error)||'불러오지 못했습니다'; }
   }catch(_){ if(!_tckHomeCurrent(session)) return; if(!Array.isArray(STATE.tckItems)) STATE.tckItems=null; STATE.tckError='불러오지 못했습니다'; }
   if(!_tckHomeCurrent(session)) return;
-  if(document.getElementById('tckHomeMount')) await Promise.all([_tckLoadManagers(false),_tckLoadSlots()]);
+  if(document.getElementById('tckHomeMount')) await Promise.all([_tckLoadManagers(false),_tckLoadSlots(),(typeof _tckLoadReceiptOut==='function'?_tckLoadReceiptOut(session):Promise.resolve())]);
   if(_tckHomeCurrent(session)){ _tckPaint(); return {ok:!STATE.tckError}; }
 }
 function _tckPaint(){
@@ -16783,6 +16809,7 @@ window.addEventListener('popstate',()=>{ if(STATE.tckSheetId!=null) _tckSheetClo
 function _tckRowHtml(c,i){
   const f=c.facts||{}; const bits=[];
   if(c.kind==='manager_assignment') return `<button type="button" class="tck-row" onclick="_tckSheetOpen(${i})"><b>${esc(f.title||f.tabName||'작업')}</b><span class="tck-rs">담당자 미지정 · 담당자 배정</span><span class="tck-go" aria-hidden="true">›</span></button>`;
+  if(c.kind==='receipt_out') return `<button type="button" class="tck-row" onclick="_tckSheetOpen(${i})"><b>${esc(c.title||'공고')}</b><span class="tck-rs">🧾 영수증이 모두 나갔어요</span><span class="tck-go" aria-hidden="true">›</span></button>`;
   if(c.kind==='workboard_no_slot') return `<button type="button" class="tck-row" onclick="_tckSheetOpen(${i})"><b>${esc(f.title||f.tabName||'작업')}</b><span class="tck-rs">${c.queueState==='retrying'?'다시 넣는 중':'작업표 꽉 참 · 구매양식 1건 못 들어감'}</span><span class="tck-go" aria-hidden="true">›</span></button>`;
   const miss=(f.short||[]).reduce((n,x)=>n+(Number(x.failures)||0),0);
   if(miss) bits.push(`통장에 없음 ${_tckNum(miss)}명`);
@@ -16843,11 +16870,11 @@ function _tckNum(n){ return (Number(n)||0).toLocaleString('ko-KR'); }
 function _tckVisible(where){
   const mgr=STATE.tckMgr||'';
   const bank=(STATE.tckItems||[]).filter(c=>c.kind!=='manager_assignment' && (!mgr || c.manager===mgr));
-  return where==='payment' ? bank : [...(STATE.tckManagerItems||[]),...(STATE.tckSlotItems||[]),...bank];
+  return where==='payment' ? bank : [...(STATE.tckReceiptOutItems||[]),...(STATE.tckManagerItems||[]),...(STATE.tckSlotItems||[]),...bank];
 }
 function _tckHtml(where){
   if(STATE.tckItems===undefined) return '';
-  if(STATE.tckItems===null && !(where==='home' && ((STATE.tckManagerItems||[]).length||(STATE.tckSlotItems||[]).length))) return `<div class="tck-wrap"><div class="tck-hd"><span class="tck-t">오늘 확인할 것</span></div><div class="tck-empty">확인할 것을 불러오지 못했습니다(${esc(STATE.tckError||'')}) — 새로고침해 주세요.</div></div>`;
+  if(STATE.tckItems===null && !(where==='home' && ((STATE.tckManagerItems||[]).length||(STATE.tckSlotItems||[]).length||(STATE.tckReceiptOutItems||[]).length))) return `<div class="tck-wrap"><div class="tck-hd"><span class="tck-t">오늘 확인할 것</span></div><div class="tck-empty">확인할 것을 불러오지 못했습니다(${esc(STATE.tckError||'')}) — 새로고침해 주세요.</div></div>`;
   const all=STATE.tckItems||[];
   const managers=[...new Set(all.map(c=>c.manager).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
   const mgr=STATE.tckMgr||'';
@@ -16871,6 +16898,10 @@ function _tckCardHtml(c,i,where){
     const busy=!!(STATE.tckManagerSaving||{})[c.id];
     const buttons=c.canAnswer===true ? ['만두','망고','기타'].map((label,k)=>`<button type="button" class="tck-choice" ${busy?'disabled':''} onclick="_tckManagerAnswer(${i},${k})">${label}</button>`).join('') : '<span class="tck-sub">담당자를 수정할 수 있는 관리자에게 배정을 요청해 주세요.</span>';
     return `<div class="tck-card"><div class="tck-ch"><b>${_tckTitle(f)}</b><span class="tck-sub">담당자 배정</span></div><div class="tck-line"><span class="tck-tx">${esc(((c.lines||[])[0]||{}).text||'작업담당이 미지정입니다. 만두·망고 중 누가 맡을까요? 둘 다 아니면(블로그 등) 기타를 골라 주세요.')}</span>${buttons}${busy?'<span class="tck-sub">저장 중…</span>':''}</div></div>`;
+  }
+  if(c.kind==='receipt_out'){   // ★ 결정 438 — 영수증이 모두 나갔어요(빨간 카드 · 문장은 서버 notice 그대로 · [확인했어요]만)
+    const n=c.notice||{}, busy=!!(STATE.tckReceiptOutSaving||{})[c.id];
+    return `<div class="tck-card tck-red"><div class="tck-ch"><b>${esc(n.title||('🧾 영수증이 모두 나갔어요 — '+(c.title||'')))}</b></div><div class="tck-line"><span class="tck-tx">${esc(n.body||'')}</span></div><div class="tck-line"><button type="button" class="tck-choice" ${busy?'disabled':''} onclick="_tckReceiptOutAck(${i})">확인했어요</button>${busy?'<span class="tck-sub">저장 중…</span>':''}</div></div>`;
   }
   if(c.kind==='workboard_no_slot'){   // 결정 324 — 문장은 서버 lines 그대로(비어 있는 줄은 건너뜀)
     const busy=!!(STATE.tckSlotSaving||{})[c.id], retrying=c.queueState==='retrying';
@@ -19987,6 +20018,7 @@ function _wbOrderLiveStart(){
     _wbOrderLiveSource.addEventListener('option_alert',ev=>{
       try{ const data=JSON.parse(ev.data||'{}');
         if(window.OptionAlertPrompt) window.OptionAlertPrompt.refresh();
+        if(typeof _tckReceiptOutRefresh==='function') _tckReceiptOutRefresh();   // 결정 438 — 홈 「오늘 확인할 것」의 영수증 알림 카드도 같은 때 다시 읽는다
         if(typeof window.__onOptionPauseChanged==='function') window.__onOptionPauseChanged(data.campaignId);
       }catch(_){ }
     });
