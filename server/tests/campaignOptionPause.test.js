@@ -173,7 +173,7 @@ const { buildSequentialSchedule } = require('../src/utils/sequentialSchedule');
     ok('실시간 알림 대상 = 관리자 대시보드·리뷰웹시스템 연결만(리뷰어 제외)', /role === 'admin' \|\| role === 'workdesk'/.test(svcSrc));
     ok('잠금 순서 = 공고 행 → 상품 행(신고·멈춤·알림 처리 셋 다)', (svcSrc.match(/SELECT id FROM recruit_campaigns WHERE id = \$1 FOR UPDATE/g) || []).length === 3);
     ok('★ 알림 처리: 버튼이 지금 알림 종류와 맞아야 한다(늦은 화면의 [품절 아님]이 자동 멈춤을 덮지 않게 — 코드리뷰 P1)',
-      /const ACTIONS_BY_KIND = \{ soldout_report: \['pause', 'not_soldout'\], auto_paused: \['reopen', 'keep'\] \}/.test(svcSrc)
+      /const ACTIONS_BY_KIND = \{ soldout_report: \['pause', 'not_soldout'\], auto_paused: \['reopen', 'keep'\], receipt_out: \['ack'\] \}/.test(svcSrc)
       && /FROM campaign_option_alerts WHERE id = \$1 FOR UPDATE/.test(svcSrc) && /stale: true/.test(svcSrc));
     ok('끄는 스위치: 판정도 같은 환경변수(꺼지면 전부 열림) · 다시 열기는 꺼져도 허용', /OPTION_PAUSE_ENABLED && !!opt\.paused_at/.test(R('src/services/campaignState.service.js'))
       && /if \(!ENABLED && op !== 'resume'\)/.test(svcSrc));

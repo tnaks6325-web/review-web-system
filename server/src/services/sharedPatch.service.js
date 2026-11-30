@@ -189,6 +189,9 @@ function writablePath(row, origin) {
   /* ★ 결정 414 — 예약 설정(booking) 칸: 같은 저장 안의 예약 잠금 판정(bookingLockedChanges)이 「안내용 칸(매장 주소)만 바뀜」으로 확인한 줄만 쓴다
      (`bookingOk` — 판정이 붙인다). 표시 없으면 종전처럼 막는다(fail-closed). 옵션에는 이 칸이 없다. */
   if (m.key === 'booking') return row.bookingOk === true && !String(m.parent || '').includes('|o:');
+  /* ★ 결정 438(사용자 확정 2026-11-30 Q9) — 영수증 설정(receipt) 칸: 같은 저장 안의 영수증 잠금 판정(receiptAppendDecision)이 「안내용 칸(매장 주소)만 바뀜」으로 확인한 줄만 쓴다
+     (`receiptOk` — 판정이 붙인다). 표시 없으면 종전처럼 막는다(fail-closed). 옵션에는 이 칸이 없다. */
+  if (m.key === 'receipt') return row.receiptOk === true && !String(m.parent || '').includes('|o:');
   /* ★ 결정 392(R1 · 289 「가」 범위 좁힘) — 구매수량 단계 칸은 **단계 고치기를 아는 인트라넷 새 창**(bidir.tiers=1 → 판정 행 tiersCapable)만 쓴다.
      열어도 저장 안에서 판정(qtyTiersEditVerdict — 신청 0·채운 줄 0 …)을 통과해야 실제로 쓴다. 옛 창·다른 출처 = 종전 영구 금지(quantity_tiers_locked). */
   if (m.key === 'qty_tiers') return origin === 'intranet' && row.tiersCapable === true && !String(m.parent || '').includes('|o:');
@@ -570,6 +573,9 @@ function applyWrites(theirs, mine, writes) {
     }
     // ★ 결정 414 — 예약 설정은 통째로 옮긴다(판정이 안내용 칸만 바뀐 줄에만 bookingOk 를 붙인다 · 날짜·인원·돈 방식은 저장 전에 막힘)
     else if (leaf === 'booking') { if (mp.booking === undefined) delete tp.booking; else tp.booking = JSON.parse(JSON.stringify(mp.booking)); }
+    // ★ 결정 438 — 영수증 설정은 통째로 옮긴다(예약 booking 과 같다). 판정(receiptAppendDecision)이 「안내용 칸(매장 주소)만 바뀜」으로 확인한 줄에만 `receiptOk` 가 붙고,
+    //   영수증 목록·마감 일수·모르는 키가 바뀐 저장은 같은 함수로 저장 전에 막힌다(여기까지 오지 못한다).
+    else if (leaf === 'receipt') { if (mp.receipt === undefined) delete tp.receipt; else tp.receipt = JSON.parse(JSON.stringify(mp.receipt)); }
     else if (leaf === 'url') { tp.url = mp.url; urlTouched = true; }
     else if (leaf === 'guide') { if (mp.guide === undefined) delete tp.guide; else tp.guide = mp.guide; guideTouched = true; }
     // ★ 결정 333 — 상품별 유입방식(키 없음 = 오더 전체 값을 따름 — 섞이지 않으면 인트라넷이 키를 뺀다)
@@ -2152,6 +2158,28 @@ async function applySharedPatch(p, inTxClient = null) {
             error: bc.bookingLockMessage({ locked: r.locked, invalid: r.invalid }) });
         }
         _bkRows.forEach(w => { if (_bkLeaf(w)) w.bookingOk = true; });
+      }
+    }
+    /* ★★ 영수증리뷰(결정 438 · 완화 금지 · 사용자 확정 Q9) — 예약 잠금의 짝. 판정 = receiptPool.receiptAppendDecision 단일 출처(원본 수정·옛 수정·관리자 수정과 같은 함수 · 같은 문구).
+       이 저장을 그대로 적용한 **다음 상태**로 비교한다(쓰기 전 · applyWrites 로 계산만). 매장 주소만 바뀐 줄에만 `receiptOk` 를 붙여 영수증 설정 칸(receipt)을 옮긴다.
+       ★ 덧붙이기·「안 간 영수증 빼기」는 6a 에서 실행하지 않는다(6b) — 어느 출처로 와도 같은 「아직 못 함」 409 · receipt 칸을 보내는데 영수증 작업이 아니면 막는다(fail-closed). */
+    {
+      const _rcRows = [...plan.writes, ...plan.conflicts];
+      const _rcLeaf = w => w.meta && w.meta.kind === 'leaf' && w.meta.key === 'receipt';
+      if (CANON.workKind(theirs.work_kind) === 'receipt' || _rcRows.some(_rcLeaf)) {
+        const rcp = require('../utils/receiptPool');
+        const r = CANON.workKind(theirs.work_kind) === 'receipt'
+          ? rcp.receiptAppendDecision({ ...wo, ...theirs }, { ...wo, ...theirs, ...applyWrites(theirs, p.mine, _rcRows).next })
+          : { locked: ['receipt_shape'], invalid: [], append: [], remove: [] };
+        const pending = !r.locked.length && !r.invalid.length && (r.append.length > 0 || r.remove.length > 0);
+        if (r.locked.length || r.invalid.length || pending) {
+          return await _abort(client, 409, { ok: false, code: 'receipt_source_locked', sync_version: curVersion,
+            fields: _rcRows.filter(w => _rcLeaf(w) || (w.meta && w.meta.kind === 'field' && w.meta.key === 'recruit_count') || w.rename || (w.meta && w.meta.key === 'base'))
+              .map(w => ({ path: w.path, label: _label(w) })), receipt_locked: r.locked, receipt_invalid: r.invalid,
+            ...(pending ? { receipt_append_pending: true } : {}),
+            error: rcp.receiptLockMessage({ locked: r.locked, invalid: r.invalid, pending }) });
+        }
+        _rcRows.forEach(w => { if (_rcLeaf(w)) w.receiptOk = true; });
       }
     }
 

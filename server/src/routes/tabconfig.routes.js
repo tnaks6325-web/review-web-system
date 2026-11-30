@@ -192,6 +192,20 @@ _handlers.tabConfigSave = async (req, res, next) => {
       }
     }
 
+    /* ★★ 결정 438(사용자 확정 Q8 ①) — 영수증리뷰 작업에는 현금영수증을 켜지 않는다(소득유형 「현영」 · 현금영수증 캡처 칸). 쓰기 전 거절 ·
+       판정 = receiptPool.service.cashReceiptBlocked 하나(조회 실패 = 영수증 탭 = 막음). 끄는 값·다른 칸 저장은 그대로. */
+    {
+      const _cs = require('../utils/captureSlots');
+      /* ★ 현금영수증 캡처 칸은 여기서 보지 않는다 — 라벨 문자열 배열로 와도 걸러야 하므로 **저장과 같은 정규화**(assignStableCaptureSlotKeys)를 거친 뒤
+         아래 캡처 슬롯 분기(같은 트랜잭션 · 같은 `slotsArr`)에서 판정한다(PR #1905 리뷰: 날것 입력에 hasCashReceiptSlot 을 쓰면 키 있는 객체만 알아본다). */
+      const wantsCash = b.incomeType !== undefined && _cs.isCashReceiptIncome(b.incomeType);
+      if (wantsCash && sheetId && tabName) {
+        const _rp = require('../services/receiptPool.service');
+        if (await _rp.cashReceiptBlocked(pool, { sheetId, tabName })) {
+          return res.status(409).json({ ok: false, code: _rp.CASH_RECEIPT_BLOCK.code, error: _rp.CASH_RECEIPT_BLOCK.message });
+        }
+      }
+    }
     // ★ 캡처 슬롯(capture_slots) 처리 — 전용 분기 (JSONB 타입 안전)
     //   순서가 바뀌어도 기존 key를 보존해 review_submissions 원장이 끊기지 않게 한다.
     //   기존 화면의 라벨 목록과 신규 화면의 {key,label} 모두 받는다.
@@ -208,6 +222,15 @@ _handlers.tabConfigSave = async (req, res, next) => {
           [sheetId, tabName]
         );
         const slotsArr = assignStableCaptureSlotKeys(raw, existing[0]?.capture_slots);
+        /* ★★ 결정 438(PR #1905 리뷰) — **저장될 칸**(위 정규화 결과) 기준으로 현금영수증 칸을 막는다. 라벨 문자열 배열(['리뷰','현금영수증'])·키 없는 객체·
+           공백/꼬리말 변형이 모두 같은 `slotsArr` 로 모이므로 한 판정(captureSlots.hasCashReceiptSlot)이 전부 잡는다. 쓰기 전 거절(같은 연결 · 롤백). */
+        if (sheetId && tabName && require('../utils/captureSlots').hasCashReceiptSlot(slotsArr, '', false)) {
+          const _rp = require('../services/receiptPool.service');
+          if (await _rp.cashReceiptBlocked(client, { sheetId, tabName })) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ ok: false, code: _rp.CASH_RECEIPT_BLOCK.code, error: _rp.CASH_RECEIPT_BLOCK.message });
+          }
+        }
         const slotsJson = slotsArr.length > 1 ? JSON.stringify(slotsArr) : null;
         await client.query(
           `INSERT INTO tab_configs (sheet_id, tab_name, capture_slots, updated_at)
