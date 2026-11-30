@@ -1394,6 +1394,11 @@ router.get('/list', async (req, res, next) => {
           --   인기상품 게이트 모달의 유일한 출처라 여기 한 줄이 리뷰어 노출 경로 전체를 덮는다.
           --   관리자 목록·상세·참여(apply)는 무변경 → 링크로 들어가 실제 참여·제출 테스트가 가능하다.
           AND COALESCE(reviewer_hidden, FALSE) = FALSE
+          -- ★ 결정 442: 끝난(status='closed') **참여형** 공고는 보내지 않는다 — 리뷰어 홈·공유 목록은 참여형 closed 를
+          --   어디서도 그리지 않고 버린다(index.html _renderRecruitPreview / recruit.html _rcRender). 「오늘만 닫힌」 공고(오늘 마감·일일 소진·
+          --   가득 참·멈춤·오픈 전·주말)는 status='active' 라 여기 걸리지 않는다. 옛 방식 closed 는 공유 목록 「마감된 공고」 구역이 그려서 남긴다.
+          --   공고 화면(/:id)·직원 목록(/admin/list)은 이 SQL 을 쓰지 않아 불변. participation_mode NULL = 옛 방식 취급(남김).
+          AND NOT (COALESCE(participation_mode, FALSE) AND status = 'closed')
         ORDER BY
           CASE WHEN status = 'active' THEN 0 ELSE 1 END,
           created_at DESC
