@@ -6883,69 +6883,7 @@ async function deleteRecruitPost(id, title) {
   }
 }
 
-/* ═══════════════════════════════════════
-   공통 설정 모달
-═══════════════════════════════════════ */
-async function openRecruitSettingsModal() {
-  const modal = document.getElementById("recruitSettingsModal");
-  /* 기존 설정 로드 */
-  try {
-    const res  = await fetch("tables/app_settings?limit=30");
-    const json = await res.json();
-    const rows = json.data || [];
-    const get  = key => (rows.find(r => r.key === key) || {}).value || "";
-    document.getElementById("rs_page_title").value       = get("recruit_page_title");
-    document.getElementById("rs_kakao_mandu").value      = get("kakao_id_mandu");
-    document.getElementById("rs_kakao_mango").value      = get("kakao_id_mango");
-    document.getElementById("rs_payment_schedule").value = get("payment_schedule");
-  } catch(e) {
-    console.warn("[settings] 로드 실패", e);
-  }
-  modal.classList.remove("hidden");
-  modal.style.display = "";
-}
-
-function closeRecruitSettings() {
-  const modal = document.getElementById("recruitSettingsModal");
-  modal.classList.add("hidden");
-  modal.style.display = "none";
-}
-
-async function saveRecruitSettings() {
-  const updates = [
-    { key: "recruit_page_title", value: document.getElementById("rs_page_title").value.trim() },
-    { key: "kakao_id_mandu",     value: document.getElementById("rs_kakao_mandu").value.trim() },
-    { key: "kakao_id_mango",     value: document.getElementById("rs_kakao_mango").value.trim() },
-    { key: "payment_schedule",   value: document.getElementById("rs_payment_schedule").value.trim() }
-  ];
-  try {
-    /* 기존 레코드 조회 후 PATCH, 없으면 POST */
-    const res  = await fetch("tables/app_settings?limit=30");
-    const json = await res.json();
-    const rows = json.data || [];
-
-    for (const u of updates) {
-      const exist = rows.find(r => r.key === u.key);
-      if (exist) {
-        await fetch(`tables/app_settings/${exist.id}`, {
-          method: "PATCH",
-          headers: {"Content-Type":"application/json"},
-          body: JSON.stringify({ value: u.value })
-        });
-      } else {
-        await fetch("tables/app_settings", {
-          method: "POST",
-          headers: {"Content-Type":"application/json"},
-          body: JSON.stringify(u)
-        });
-      }
-    }
-    showToast("설정이 저장되었습니다.", "success");
-    closeRecruitSettings();
-  } catch(e) {
-    showToast("설정 저장 실패: " + e.message, "error");
-  }
-}
+/* 결정 436: 「공통 설정 모달」(예전 호스팅 설정 표 tables/app_settings 읽기·쓰기)은 지웠다 — 여는 단추가 없고 그 주소도 지금 서버에 없다. */
 
 /* ═══════════════════════════════════════
    실시간 미리보기 기능

@@ -213,35 +213,6 @@ body{font-family:'Pretendard',sans-serif;background:var(--bg);color:var(--t1);mi
 .rc-toast.success{background:#065F46;color:#fff}
 .rc-toast.error{background:#DC2626;color:#fff}
 
-/* ── 하단 고정 영역 ── */
-.rc-footer-fixed{
-  position:fixed;bottom:0;left:0;right:0;
-  background:rgba(255,255,255,.96);
-  backdrop-filter:blur(10px);
-  border-top:1px solid var(--border);
-  padding:12px 20px 16px;
-  display:flex;flex-direction:column;align-items:center;gap:6px;
-  z-index:100
-}
-.rc-kakao-btn{
-  display:inline-flex;align-items:center;gap:7px;
-  padding:10px 22px;
-  background:#FFE812;color:#3A1D1D;
-  border:none;border-radius:30px;
-  font-size:.88rem;font-weight:800;
-  cursor:pointer;
-  transition:background .15s,box-shadow .15s,transform .1s;
-  box-shadow:0 2px 10px rgba(0,0,0,.1)
-}
-.rc-kakao-btn:hover{background:#FDD835;box-shadow:0 4px 14px rgba(0,0,0,.15);transform:translateY(-1px)}
-.rc-kakao-btn:active{transform:translateY(0)}
-.rc-kakao-btn i{font-size:.9rem}
-#rcKakaoBtnMandu{background:#D1FAE5;color:#065F46}
-#rcKakaoBtnMandu:hover{background:#A7F3D0}
-#rcKakaoBtnMango{background:#FFE812;color:#3A1D1D}
-#rcKakaoBtnMango:hover{background:#FDD835}
-.rc-payment-info{font-size:.68rem;color:var(--t3);text-align:center;line-height:1.6;white-space:pre-line}
-.rc-payment-info strong{color:var(--err)}
 
 /* ── 로딩 / 빈 상태 ── */
 .rc-loading{text-align:center;padding:60px 20px;color:var(--t3)}
@@ -268,7 +239,6 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
 .rc-header-logo,.rc-header-count{ color:#A8AEBA !important; opacity:1 !important; }
 .rc-header-title{ color:#191F28 !important; }
 .rc-card{ border:1px solid #EFEFF3 !important; box-shadow:0 1px 6px rgba(17,24,40,.05) !important; }
-.rc-footer-fixed{ background:#fff !important; border-top:1px solid #EFEFF3 !important; }
 </style>
 <script src="api.js"></script>
 <script src="js/drive-thumb.js"></script>
@@ -347,19 +317,6 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
   </div>
 </div>
 
-<!-- 하단 고정 -->
-<div class="rc-footer-fixed" id="rcFooter" style="display:none">
-  <div id="rcKakaoBtns" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
-    <button class="rc-kakao-btn" id="rcKakaoBtnMandu" onclick="copyKakaoId('mandu')" style="display:none">
-      <i class="fas fa-comment"></i> 🥟 만두 아이디 복사
-    </button>
-    <button class="rc-kakao-btn" id="rcKakaoBtnMango" onclick="copyKakaoId('mango')" style="display:none">
-      <i class="fas fa-comment"></i> 🥭 망고 아이디 복사
-    </button>
-  </div>
-  <div class="rc-payment-info" id="rcPaymentInfo"></div>
-</div>
-
 <!-- Toast -->
 <div class="rc-toast" id="rcToast"></div>
 
@@ -368,54 +325,9 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
    전역 상태
 ═══════════════════════════════════ */
 let _applyCampaignId = null;
-let _kakaoMandu = "";
-let _kakaoMango = "";
 
-/* ═══════════════════════════════════
-   설정값 로드
-═══════════════════════════════════ */
-async function loadSettings() {
-  try {
-    const res  = await fetch("tables/app_settings?limit=30");
-    const json = await res.json();
-    const rows = json.data || [];
-    const get  = key => (rows.find(r => r.key === key) || {}).value || "";
-
-    const pageTitle = get("recruit_page_title") || "리뷰 캠페인 모집";
-    document.getElementById("rcPageTitle").textContent = pageTitle;
-    document.title = pageTitle;
-
-    _kakaoMandu = get("kakao_id_mandu");
-    _kakaoMango = get("kakao_id_mango");
-
-    const btnMandu = document.getElementById("rcKakaoBtnMandu");
-    const btnMango = document.getElementById("rcKakaoBtnMango");
-
-    if (_kakaoMandu) {
-      btnMandu.innerHTML = `<i class="fas fa-comment"></i> 🥟 만두 아이디 복사 <span style="opacity:.7;font-size:.78em">(${_esc(_kakaoMandu)})</span>`;
-      btnMandu.style.display = "";
-    }
-    if (_kakaoMango) {
-      btnMango.innerHTML = `<i class="fas fa-comment"></i> 🥭 망고 아이디 복사 <span style="opacity:.7;font-size:.78em">(${_esc(_kakaoMango)})</span>`;
-      btnMango.style.display = "";
-    }
-
-    const schedule = get("payment_schedule") || "";
-    const payEl = document.getElementById("rcPaymentInfo");
-    if (schedule) {
-      const lines = schedule.split("\n");
-      payEl.innerHTML = lines.map((l, i) =>
-        i === 0 ? `🔔 ${_esc(l)}` : `<strong>${_esc(l)}</strong>`
-      ).join("\n");
-    }
-
-    if (_kakaoMandu || _kakaoMango || schedule) {
-      document.getElementById("rcFooter").style.display = "";
-    }
-  } catch(e) {
-    console.warn("[settings]", e);
-  }
-}
+/* 결정 436: 예전 호스팅의 설정 표(tables/app_settings)를 읽던 「설정값 로드」·하단 카톡 아이디 복사·입금 일정 띠는 지웠다
+   — 지금 서버에 그 주소가 없어 한 번도 보인 적이 없고 헛요청만 나갔다(모집안내 점검 L6 · 사용자 선택 ①). 제목은 위 HTML 고정값. */
 
 /* ═══════════════════════════════════
    공고 목록 로드
@@ -751,48 +663,6 @@ function rcShowToast(msg, type) {
 }
 
 /* ═══════════════════════════════════
-   담당자 카톡 아이디 복사
-═══════════════════════════════════ */
-function copyKakaoId(who) {
-  const idVal = who === "mandu" ? _kakaoMandu : _kakaoMango;
-  const btnId = who === "mandu" ? "rcKakaoBtnMandu" : "rcKakaoBtnMango";
-  const label = who === "mandu" ? "🥟 만두" : "🥭 망고";
-  if (!idVal) return;
-
-  const btn  = document.getElementById(btnId);
-  const orig = btn.innerHTML;
-
-  const _doCopy = () => {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(idVal);
-    }
-    const ta = document.createElement("textarea");
-    ta.value = idVal;
-    ta.style.cssText = "position:fixed;top:-9999px;opacity:0";
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand("copy");
-    document.body.removeChild(ta);
-    return Promise.resolve();
-  };
-
-  _doCopy()
-    .then(() => {
-      btn.innerHTML = `<i class="fas fa-check"></i> ${label} 복사 완료!`;
-      btn.style.background = "#A7F3D0";
-      btn.style.color = "#064E3B";
-      setTimeout(() => {
-        btn.innerHTML = orig;
-        btn.style.background = "";
-        btn.style.color = "";
-      }, 2200);
-    })
-    .catch(() => {
-      alert("복사 실패. 직접 입력해주세요 → " + idVal);
-    });
-}
-
-/* ═══════════════════════════════════
    유틸
 ═══════════════════════════════════ */
 function _esc(s) {
@@ -808,7 +678,6 @@ function _parseBadges(raw) {
    초기화
 ═══════════════════════════════════ */
 document.addEventListener("DOMContentLoaded", () => {
-  loadSettings();
   loadCampaigns();
 });
 </script>
