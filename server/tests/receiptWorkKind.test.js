@@ -340,10 +340,14 @@ const CASH_RECEIPT_SAMPLES = ['현금영수증', '현금 영수증', '현금영�
   t('동시진행 설정은 일반 리뷰 작업만 받는다(허용 목록에 receipt 없음 — 종전 규칙 그대로)',
     /if \(state\.work_kind !== undefined && !\['', 'review', '리뷰'\]\.includes\(state\.work_kind\)\) fail\(/.test(S('src/services/dualChannelSettings.service.js')));
   const pay = S('src/services/payment.service.js');
-  t('입금: receipt 는 Q&A 참여비·예약리뷰 갈래에 들어가지 않는다(5단계 전까지 종전 = 상품값 없으면 no_price 로 멈춤 · 터지지 않음)',
+  // ★ 의미 변경(결정 437 로 대체): 종전 「5단계 전까지 receipt 는 상품 리뷰 규칙(상품값 없으면 no_price 로 멈춤)」 → 5단계가 영수증 전용 갈래(receiptPayoutOf · 리뷰비만)를 만들었다.
+  //   남기는 것(강화): receipt 가 Q&A·예약리뷰 갈래에 들어가지 않는다(판정을 섞지 않는다) · 영수증 갈래가 그 뒤에 선다.
+  t('입금: receipt 는 Q&A 참여비·예약리뷰 갈래에 들어가지 않고 자기 갈래(receiptPayoutOf · 결정 437)를 탄다 · no_price 로 멈추지 않는다',
     WK.resolveWorkKind({ campaignKind: 'receipt' }) !== 'qna' && WK.resolveWorkKind({ campaignKind: 'receipt' }) !== 'booking'
     && /const isQna = resolveWorkKind\(\{ campaignKind: camp && camp\.workKind, tabKind: tab && tab\.workKind \}\) === 'qna';/.test(pay)
-    && /resolveWorkKind\(\{ campaignKind: camp && camp\.workKind, tabKind: tab && tab\.workKind \}\) === 'booking'/.test(pay));
+    && /resolveWorkKind\(\{ campaignKind: camp && camp\.workKind, tabKind: tab && tab\.workKind \}\) === 'booking'/.test(pay)
+    && /const isReceipt = !isQna && !isBooking && \(resolveWorkKind\(\{ campaignKind: camp && camp\.workKind, tabKind: tab && tab\.workKind \}\) === 'receipt'/.test(pay)
+    && /if \(!productPrice && !isQna && !zeroPricePurchase && !booking && !receipt\) issues\.push/.test(pay));
   t('예약리뷰 입금 판정은 예약 오더만(receipt 를 bookingPayoutOf 에 넣지 않는다)', (() => {
     const { bookingPayoutOf } = require('../src/services/payment.service');
     return typeof bookingPayoutOf === 'function' && bookingPayoutOf({ isBooking: false, place: null, payoutMode: '', productPrice: 0, reservationNo: '' }) === null;

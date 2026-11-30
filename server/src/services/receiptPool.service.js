@@ -363,9 +363,50 @@ async function placeInfoForTab(db, sheetId, tabName) {
        FROM receipt_pool p JOIN work_orders wo ON wo.id::text = p.work_order_id::text
       WHERE p.sheet_id = $1 AND p.tab_name = $2 ORDER BY p.pool_seq LIMIT 1`, [sheetId, tabName]);
   if (!rows.length) return null;
-  const { spec } = require('../utils/receiptPool').receiptReviewSpecFromWorkOrder(rows[0]);
+  return _placeFromWorkOrderRow(rows[0]);
+}
+
+/** 오더 한 줄 → 매장 안내(placeInfoForTab · payoutInfoForTabs 가 같은 변환을 탄다 — 사본 0). 계약을 못 읽으면 null. */
+function _placeFromWorkOrderRow(row) {
+  const { spec } = require('../utils/receiptPool').receiptReviewSpecFromWorkOrder(row);
   if (!spec) return null;
   return { placeName: spec.placeName, placeAddress: spec.placeAddress, placeUrl: spec.placeUrl, reviewDeadlineDays: spec.reviewDeadlineDays };
+}
+
+/**
+ * ★ 결정 437(5단계 입금) — 여러 작업의 영수증 안내를 한 번에. 영수증리뷰 입금 판정(`payment.receiptPayoutOf`)의 재료.
+ * 고르는 오더 = placeInfoForTab 과 같다(그 탭 묶음 중 영수증 번호가 가장 작은 줄의 오더 · 같은 변환).
+ * @param {Array<{sheetId,tabName}>} pairs
+ * @returns {Promise<Map<string,{place:object|null, seatSeqs:Set<number>}>|null>}
+ *   키 `시트||탭` · 영수증 묶음이 있는 작업만 키가 생긴다(오더 계약을 못 읽으면 place null) ·
+ *   seatSeqs = 그 탭 영수증 자리의 작업표 줄 번호(receipt_pool.seq · 취소된 자리·줄 없는 자리 제외) ·
+ *   ★ 조회 실패 = null(호출부가 영수증 줄을 「확인 필요」로 보류한다 — fail-closed · 경고 로그).
+ */
+async function payoutInfoForTabs(db, pairs = []) {
+  const uniq = [...new Map((pairs || []).filter(p => p && p.sheetId && p.tabName)
+    .map(p => [String(p.sheetId) + '||' + String(p.tabName), { sheetId: String(p.sheetId), tabName: String(p.tabName) }])).values()];
+  const out = new Map();
+  if (!uniq.length) return out;
+  try {
+    const { rows } = await (db || _pool()).query(
+      `/* receipt_payout_seats */
+       SELECT p.sheet_id AS "sheetId", p.tab_name AS "tabName", p.seq, p.status, p.pool_seq AS "poolSeq",
+              wo.id, wo.work_kind, wo.workboard_schema_version, wo.recruit_count, wo.pay_amount, wo.product_url, wo.product_options_json, wo.review_fee
+         FROM receipt_pool p JOIN work_orders wo ON wo.id::text = p.work_order_id::text
+         JOIN jsonb_to_recordset($1::jsonb) AS x("sheetId" text, "tabName" text) ON x."sheetId" = p.sheet_id AND x."tabName" = p.tab_name
+        ORDER BY p.sheet_id, p.tab_name, p.pool_seq`, [JSON.stringify(uniq)]);
+    for (const r of rows) {
+      if (!r || !r.sheetId || !r.tabName) continue;
+      const key = r.sheetId + '||' + r.tabName;
+      let e = out.get(key);
+      if (!e) { e = { place: _placeFromWorkOrderRow(r), seatSeqs: new Set() }; out.set(key, e); }   // 첫 줄(영수증 번호가 가장 작은 줄)의 오더 = placeInfoForTab 과 같다
+      if (r.seq != null && String(r.status) !== 'cancelled' && Number.isInteger(Number(r.seq))) e.seatSeqs.add(Number(r.seq));
+    }
+    return out;
+  } catch (e) {
+    logger.warn('[receiptPool] 영수증 자리 묶음 조회 실패(영수증리뷰 입금은 확인 필요로 보류): ' + e.message);
+    return null;
+  }
 }
 
 /**
@@ -484,6 +525,6 @@ module.exports = {
   insertPool, isReceiptPoolTab, isReceiptPoolCampaign, isPoolBoundRow, poolBoundSeqs, poolBoundRowSql,
   poolForTab, poolCounts, fileForRow, verifyRowsMatchPool, repairPoolIfMissing, sendReceiptImage,
   // 3단계(결정 434)
-  receiptTakenSql, freeCountsForTab, loadFreeByCampaign, pickReceiptInTx, joinDatesFor, placeInfoForTab,
+  receiptTakenSql, freeCountsForTab, loadFreeByCampaign, pickReceiptInTx, joinDatesFor, placeInfoForTab, payoutInfoForTabs,
   bindReceiptForApply, poolForApplication, receiptPublicView, reviewerSeatView, markReviewedRow, markReceiptReviewedInTx,
 };
