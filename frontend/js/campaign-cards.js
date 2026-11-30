@@ -43,11 +43,36 @@
   }
 
   /* 결정 354 — 카드 썸네일 빠른 길. 우리 가이드 사진 통로 주소만 drive-thumb 사다리(빠른 길 → 종전 주소),
-     그 밖(쇼핑몰 CDN 등)·모듈 없음 = 종전과 같은 src 한 개. 서명은 목록 응답의 thumbs(seedThumbs). */
+     그 밖(쇼핑몰 CDN 등)·모듈 없음 = 종전과 같은 src 한 개. 서명은 목록 응답의 thumbs(seedThumbs).
+     ★ 결정 443 — 사진을 못 불러오면 회색 칸 + 쇼핑백 그림 + 「사진을 불러오지 / 못했어요」.
+       · 우리 통로 주소 = guideAttrs 세 번째 인자 → **사다리가 끝까지 실패했을 때만**(빠른 길 → 종전 주소 사이의 중간 실패는 부르지 않는다 = 깜빡임 0).
+       · 쇼핑몰 주소 = onerror 한 번(재시도는 새로 만들지 않는다). 둘 다 onload 가 대체 칸을 끈다(swapIn 이 나중에 살려도 같다).
+       · ★ <img> 는 지우거나 갈아 끼우지 않는다 — 클래스(pt-miss)만 켜고 끈다(결정 354 swapIn 이 되살릴 사진이 남아 있어야 한다). */
   function _ptImgAttrs(u) {
-    if (window.DriveThumb && DriveThumb.guideAttrs && DriveThumb.guideId(u)) return DriveThumb.guideAttrs(u, 400);
-    return ' src="' + _esc(u) + '"';
+    const miss = 'CampCards._thumbMiss(this)';
+    const ok = ' onload="CampCards._thumbOk(this)" data-pt-u="' + _esc(u) + '"';   // data-pt-u = 처음 주소(src 가 바뀌어도 같은 키로 기억·삭제)
+    if (window.DriveThumb && DriveThumb.guideAttrs && DriveThumb.guideId(u)) return DriveThumb.guideAttrs(u, 400, miss) + ok;
+    return ' src="' + _esc(u) + '" onerror="' + miss + '"' + ok;
   }
+  /* 결정 443 — 이 페이지에서 못 불러온 사진 주소(페이지 수명만). 목록을 다시 그릴 때 새 <img> 가 또 실패하기 전까지 대체 칸이 꺼져 깜빡이지 않게
+     처음부터 켜 둔다. 사진이 한 번이라도 뜨면(onload) 잊는다. */
+  const _thumbDead = Object.create(null);
+  function _thumbKey(img) { return img && img.getAttribute ? (img.getAttribute('data-pt-u') || '') : ''; }
+  function _thumbHost(img) { return img && img.closest ? img.closest('.pthumb') : null; }
+  /** <img> 가 (사다리 끝까지) 실패했다 → .pthumb 에 pt-miss. <img> 는 그대로 둔다. */
+  function _thumbMiss(img) {
+    const th = _thumbHost(img); if (!th) return;
+    const k = _thumbKey(img); if (k) _thumbDead[k] = 1;
+    th.classList.add('pt-miss');
+  }
+  /** 사진이 떴다(처음이든 swapIn 으로 되살아났든) → pt-miss 를 끄고 기억도 지운다. */
+  function _thumbOk(img) {
+    const th = _thumbHost(img); if (!th) return;
+    const k = _thumbKey(img); if (k) delete _thumbDead[k];
+    th.classList.remove('pt-miss');
+  }
+  // 쇼핑백 선 그림(시안 「모집안내-사진대체-3번-시안」 #opt3 그대로) — 이모지가 아니라 코드로 그린 그림. 장식이라 화면 읽기에서는 뺀다.
+  const _FB_ICO = '<svg class="fb-ico" viewBox="0 0 48 48" width="40" height="40" fill="none" stroke="#9AA2AF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 17h26l-1.8 20.6A3 3 0 0 1 32.2 40H15.8a3 3 0 0 1-3-2.4L11 17z"/><path d="M18 22v-6a6 6 0 0 1 12 0v6"/></svg>';
   /** 목록 응답(/api/campaign/list)이 실어 준 썸네일 서명(t)을 넣는다 — 카드를 그리기 전에 부른다. */
   function seedThumbs(j) {
     if (j && Array.isArray(j.thumbs) && window.DriveThumb && DriveThumb.seed) DriveThumb.seed(j.thumbs);
@@ -160,7 +185,18 @@
       /* 썸네일: 정사각 전체 노출(잘림 없음) */
       .pcard .pthumb{position:relative;width:100%;aspect-ratio:1/1;background:#F1F4FA;overflow:hidden}
       .pcard .pt-img{width:100%;height:100%;object-fit:contain;display:block}
-      .pcard .pt-ph{width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#94A3B8;font-size:1.9rem}
+      .pcard .pt-ph{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;background:#eef0f3;color:#94A3B8;font-size:1.9rem}
+      /* 결정 443 — 사진을 못 불러왔을 때(.pthumb.pt-miss) 회색 칸 + 쇼핑백 그림 + 「사진을 불러오지 / 못했어요」. 사진 없는 카드(.pt-ph)도 같은 칸·같은 그림 + 「사진 없는 공고」(사용자 확정 2026-11-30).
+         ★ 대체 칸은 흐름 안(in-flow)에 둔다 — 행 보기는 .pthumb 가 position:static 이라 absolute 로 겹치면 카드 전체를 덮는다.
+         ★ <img> 는 지우지 않고 1px·투명으로만 뺀다(결정 354 swapIn 이 나중에 되살릴 수 있게 · onload 가 pt-miss 를 끈다). 글자는 11px(.69rem) 이상(결정 441). */
+      .pcard .pt-fb{display:none;width:100%;height:100%;flex-direction:column;align-items:center;justify-content:center;gap:7px;background:#eef0f3;text-align:center}
+      .pcard .pthumb.pt-miss .pt-fb{display:flex}
+      .pcard .pthumb.pt-miss .pt-img{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+      .pcard .pt-ph .fb-ico,.pcard .pt-fb .fb-ico{flex:none}
+      .pcard .pt-fb .fb-t,.pcard .pt-ph .fb-t{font-size:.69rem;font-weight:600;color:#6b7280;letter-spacing:-.01em;line-height:1.35;word-break:keep-all}
+      /* 카운트다운 덮개(.pt-ovl)가 칸 가운데를 덮는 카드 — 글자도 그림도 숨긴다(카운트다운만 읽힌다. 옅게 남겨 캡처해 보니 덮개 밑에서 거의 안 보여 숨김이 더 깔끔 — 결정 443) */
+      .pcard .pthumb.pt-hasovl .fb-t{display:none}
+      .pcard .pthumb.pt-hasovl .fb-ico{display:none}
       /* 우측 상단: 채널·배송 배지 */
       .pcard .pt-badges{position:absolute;top:8px;right:8px;z-index:6;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:82%}
       .pcard .pt-badge{font-size:.6rem;font-weight:800;border-radius:6px;padding:2px 6px;box-shadow:0 1px 3px rgba(0,0,0,.16);white-space:nowrap}
@@ -186,6 +222,8 @@
       .rc-view-row .pcard .pthumb{position:static;width:92px;flex:0 0 92px;aspect-ratio:auto;min-height:92px}
       .rc-view-row .pcard .pt-img{height:100%;object-fit:cover}
       .rc-view-row .pcard .pt-ph{height:100%;font-size:1.5rem}
+      .rc-view-row .pcard .pt-ph,.rc-view-row .pcard .pt-fb{gap:5px}
+      .rc-view-row .pcard .pt-ph .fb-ico,.rc-view-row .pcard .pt-fb .fb-ico{width:30px;height:30px}
       /* 카운트다운 오버레이는 썸네일 영역에만 (좌측 92px) — 카드와 동일한 "썸네일 위 카운트다운" */
       .rc-view-row .pcard .pt-ovl{right:auto;width:92px;padding:4px}
       .rc-view-row .pcard .pt-ovl .ot{font-size:.76rem}
@@ -795,9 +833,12 @@
     const isFull = quota > 0 && today >= quota;
     const pct = quota > 0 ? Math.max(3, Math.min(100, Math.round((today / quota) * 100))) : 0;
 
+    // ★ 결정 443 — 사진 주소가 있으면 <img> + 숨은 대체 칸(실패하면 .pthumb.pt-miss 가 켠다), 아예 없으면 같은 회색 칸 + 같은 쇼핑백 그림(글자 없음).
+    //   종전엔 사진 없음 = 🛍️ 이모지(기기마다 모양이 다름)였고 못 불러온 사진은 설명 없는 빈 칸 + 깨진 아이콘이었다.
     const thumbInner = c.thumbnail_url
-      ? `<img class="pt-img"${_ptImgAttrs(c.thumbnail_url)} alt="" width="400" height="400" loading="lazy" decoding="async">`
-      : `<div class="pt-ph">🛍️</div>`;
+      ? `<img class="pt-img"${_ptImgAttrs(c.thumbnail_url)} alt="" width="400" height="400" loading="lazy" decoding="async"><div class="pt-fb">${_FB_ICO}<span class="fb-t">사진을 불러오지<br>못했어요</span></div>`
+      : `<div class="pt-ph">${_FB_ICO}<span class="fb-t">사진 없는 공고</span></div>`;
+    const thumbCls = (c.thumbnail_url && _thumbDead[c.thumbnail_url] ? ' pt-miss' : '');
     // 인기상품만 관리자에게 ON/OFF로 제공한다. 별표 우선노출은 제거됐다.
     const popToggle = c.participation_mode && (admin || _realAdminTok())
       ? `<button type="button" class="pt-pop-toggle${c.is_popular === true ? ' on' : ''}" title="${c.is_popular === true ? '인기 설정 해제' : '인기 설정'}"
@@ -1043,7 +1084,7 @@
       <article class="pcard${isClosed && !isDraft ? ' is-closed' : ''}${isDaily ? ' is-dim' : ''}${isDraft ? ' pc-draft' : ''}${delMode ? ' pc-del' : ''}${picked ? ' pc-picked' : ''}"
            data-camp-id="${_esc(c.id)}" style="cursor:default">
         ${delOvl}
-        <div class="pthumb">${thumbInner}${overlay}${badges}${topleft}</div>
+        <div class="pthumb${thumbCls}${overlay ? ' pt-hasovl' : ''}">${thumbInner}${overlay}${badges}${topleft}</div>
         <div class="pbody">
           <h3 class="ptitle">${_esc(c.title || '(제목 없음)')}</h3>${sodHtml ? `
           <div class="pt-sodrow" style="margin:-2px 0 4px;line-height:1.3">${sodHtml}</div>` : ''}
@@ -1061,7 +1102,7 @@
     return `
       <article class="pcard${isClosed ? ' is-closed' : ''}${isDaily ? ' is-dim' : ''}" data-camp-id="${_esc(c.id)}"
            onclick="location.href='campaign.html?id=${encodeURIComponent(c.id)}'">
-        <div class="pthumb">${thumbInner}${overlay}${badges}${topleft}${repurchaseSash}${editChip}${moChip}</div>
+        <div class="pthumb${thumbCls}${overlay ? ' pt-hasovl' : ''}">${thumbInner}${overlay}${badges}${topleft}${repurchaseSash}${editChip}${moChip}</div>
         <div class="pbody">
           <h3 class="ptitle"><a href="campaign.html?id=${encodeURIComponent(c.id)}" onclick="event.stopPropagation()">${_esc(c.title || '(제목 없음)')}</a></h3>
           ${c.nowRecruiting ? `<div class="pt-now" style="font-size:.74rem;font-weight:700;color:#1D4ED8;margin:-2px 0 4px">지금 모집: ${_esc(c.nowRecruiting)}</div>` : ''}
@@ -1671,5 +1712,5 @@
     });
   }
 
-  window.CampCards = { renderInto, cardHtml, sourceOrderDeletedHtml: _sourceOrderDeletedHtml, seedThumbs, gridHtml, _more, _closeMenu, toggleArchive, setServerNow, startTicker, _fmtCountdown, _fmtHM, _fmtOpenLabel, _fmtMD, serverNow: _now, _onCardClick, openAdminEdit, togglePopular, openManualOrder, openWorkdesk, sortByAvailability, qnaFirst, initChipMarquee: _initChipMarquee, needsFieldCleanup: _campNeedsFieldCleanup, _caeCarry, reviewerNow };
+  window.CampCards = { renderInto, cardHtml, sourceOrderDeletedHtml: _sourceOrderDeletedHtml, seedThumbs, gridHtml, _thumbMiss, _thumbOk, _more, _closeMenu, toggleArchive, setServerNow, startTicker, _fmtCountdown, _fmtHM, _fmtOpenLabel, _fmtMD, serverNow: _now, _onCardClick, openAdminEdit, togglePopular, openManualOrder, openWorkdesk, sortByAvailability, qnaFirst, initChipMarquee: _initChipMarquee, needsFieldCleanup: _campNeedsFieldCleanup, _caeCarry, reviewerNow };
 })();
