@@ -171,7 +171,8 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
   /* ★ 결정 266: "화면과 가격이 달라요" = 가격 신고 — 다른 리뷰어 2명이면 관리자 전원 팝업(금액은 사람이 고친다 · 자동 변경 없음).
        커밋 뒤 후처리(실패해도 취소는 유효) · 판정·쓰기는 campaignPriceReport 단일 출처. */
   let priceReport = null;
-  if (!isReceipt && String(reasonKey || '') === 'price') {   // 결정 438 — 영수증 줄에는 가격이 없다(가격 신고로 세지 않는다)
+  // 결정 438 — 영수증 줄에는 가격이 없다(가격 신고로 세지 않는다)
+  if (!isReceipt && String(reasonKey || '') === 'price') {
     try {
       const r = await require('./campaignPriceReport.service').recordPriceReport({ orderSubmissionId: gate.orderSubmissionId, phone8, pool: db });
       priceReport = r && r.action ? r.action : null;

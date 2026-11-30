@@ -1664,14 +1664,17 @@ function _sourceOrderDeletedFor(sod, row) {
 //     그 외에는 공개 화이트리스트(레거시/참여형 분기)만.
 /**
  * ★★ 결정 438(영수증리뷰 6a · Q4 ①+②) — 참여가 확정된 **뒤**(COMMIT 뒤) 남은 영수증이 0 이면 담당자 알림 한 건을 연다.
- *   응답을 바꾸지 않고 기다리지 않는다(`Promise.resolve().then`) — 알림 쓰기 실패가 참여를 되돌리면 안 된다(fail-open · 부가 신호). 남은 수 = freeCountsForTab 단일 출처.
- *   ★ 신청 트랜잭션 **안**에서 쓰지 않는다(실패가 참여를 되돌린다). 열린 알림 하나는 부분 유일 색인이 지킨다 → 같은 공고가 다시 0이 돼도 한 건.
+ *   ★ **이미 쥔 연결(client)로** 두 줄만 읽고 쓴다 — 두 번째 연결을 빌리지 않는다(DB_POOL_MAX=1 에서도 끝남 · 연결을 쥔 채 다른 연결을 기다리지 않는 가드와 같은 규율).
+ *   ★ **실패는 삼킨다**(경고만 · fail-open 부가 신호) — 알림 쓰기 실패가 이미 확정된 참여를 되돌리거나 응답을 바꾸면 안 된다. 신청 트랜잭션 **안**에서는 쓰지 않는다(그 안의 실패는 참여를 되돌린다).
+ *   남은 수 = freeCountsForTab 단일 출처. 열린 알림 하나는 부분 유일 색인이 지킨다 → 같은 공고가 다시 0이 돼도 한 건 · 동시에 마지막 두 장이 나가도 한 건.
  */
-function _receiptOutAfterApply(camp, campaignId) {
-  Promise.resolve().then(async () => {
-    const left = await receiptPoolSvc.freeCountsForTab(null, camp.linked_sheet_id, camp.linked_tab_name);
-    if (left && left.free === 0) await require('../services/campaignOptionPause.service').openReceiptOutAlert(campaignId);
-  }).catch(e => logger.warn(`[campaign/apply] 영수증 다 나감 알림 실패(무시 — 참여는 이미 확정): ${(e && e.message) || e}`));
+async function _receiptOutAfterApply(client, camp, campaignId) {
+  try {
+    const left = await receiptPoolSvc.freeCountsForTab(client, camp.linked_sheet_id, camp.linked_tab_name);
+    if (left && left.free === 0) await require('../services/campaignOptionPause.service').openReceiptOutAlert(campaignId, { pool: client });
+  } catch (e) {
+    logger.warn(`[campaign/apply] 영수증 다 나감 알림 실패(무시 — 참여는 이미 확정): ${(e && e.message) || e}`);
+  }
 }
 
 async function getCampaignDetail(req, res, next) {
@@ -3287,7 +3290,7 @@ async function _applyParticipation(req, res, next, campPre) {
       receiptBind = rb;
     }
     await client.query('COMMIT');
-    if (receiptBind) _receiptOutAfterApply(camp, id);   // ★ 결정 438 — 영수증이 다 나갔으면 담당자 알림(COMMIT 뒤 · 기다리지 않음 · 실패는 경고만)
+    if (receiptBind) await _receiptOutAfterApply(client, camp, id);   // ★ 결정 438 — 영수증이 다 나갔으면 담당자 알림: COMMIT 뒤 · 쥔 연결로 · 실패는 삼킴(경고만)
     logger.info(`[campaign/apply] 홀드 생성 camp=${id} app=${ins.rows[0].id} phone8=***${holdP8.slice(-4)}` +
       (isSubApply ? ` sub(owner=***${p8.slice(-4)})` : '') + (chosenOpt ? ' opt=' + chosenOpt.opt_key : ''));
     return res.json({
