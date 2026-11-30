@@ -291,7 +291,7 @@ function renderHome(data) {
     document: { getElementById: (id) => els[id] || null, querySelectorAll: () => [] },
     _rcKind: 'review', _rcRepurchaseStatus: {},
     _rcKindOf: (c) => c && (c.work_kind === 'blog' || c.work_kind === 'qna') ? c.work_kind : 'review',
-    _rcShown: () => true, _rcPaintKindTabs() {}, _rcLoadRepurchaseStatus() {}, loadRecruitPreview() {},
+    _rcShown: () => true, _rcPaintKindTabs() {}, _rcTabCounts: () => ({}), _rcLoadRepurchaseStatus() {}, loadRecruitPreview() {},   // _rcTabCounts: 결정 441(L3) 탭 숫자 — 이 시험은 옛 카드 갈래만 본다
     escHtml: (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
     _escAttrX: (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
   };

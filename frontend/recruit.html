@@ -532,7 +532,10 @@ function _rcRender(json) {
       document.getElementById("rcActiveCount").textContent = "";
     } else {
       document.getElementById("rcEmpty").style.display = "none";
-      document.getElementById("rcActiveCount").textContent = `진행중 ${activeList.length + parts.filter(c=>c.state==='open'||c.state==='cutoff').length}건`;
+      // ★ 결정 441(L3): 「진행중」이 품절로 멈춘 공고·오늘 구매마감이 지난 공고까지 셌다 → 「지금 참여 가능」 = 카드의 띠·버튼과 같은 판정(CampCards.reviewerNow === 'join') + 옛 방식은 신청을 받는 공고(legacyRecruitBlock 없음)
+      const _joinNow = parts.filter(c => (window.CampCards && CampCards.reviewerNow ? CampCards.reviewerNow(c) : (c.state === "open" ? "join" : c.state)) === "join").length
+        + activeList.filter(c => !(typeof legacyRecruitBlock === "function" ? legacyRecruitBlock(c) : ((c.max_slots > 0 && (c.current_slots || 0) >= c.max_slots) ? 1 : null))).length;
+      document.getElementById("rcActiveCount").textContent = `지금 참여 가능 ${_joinNow}건`;
       container.appendChild(frag);
     }
     if (y && (window.scrollY || window.pageYOffset || 0) !== y) window.scrollTo(0, y);

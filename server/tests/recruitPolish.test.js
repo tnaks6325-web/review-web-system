@@ -193,3 +193,72 @@ test('L2-5 「잔여 대기 중」 아래에 무엇을 기다리는지(자리가
   assert.match(rc, /영수증이 모두 나갔어요/);
 });
 
+/* ═══ L3 숫자 ═══════════════════════════════════════════════════ */
+test('L3-1 게이지 라벨은 늘 「오늘 모집」(오늘 숫자라는 말) — 「모집 현황」 폐기, 오늘 다 찬 카드는 「… 완료」 그대로', () => {
+  const CC = loadCards();
+  const open = CC.cardHtml(CARD.open), daily = CC.cardHtml(CARD.daily);
+  assert.match(open, /<span class="pg-lb">오늘 모집<\/span><span class="pg-vl"><b>8<\/b> \/ 20명<\/span>/);
+  assert.ok(!/모집 현황/.test(open + daily));
+  assert.match(daily, /<span class="pg-lb">오늘 모집<\/span><span class="pg-vl"><b>20<\/b> \/ 20명 완료<\/span>/);
+});
+test('L3-2 홈 종류 탭 숫자 = 그 탭에 실제로 보이는 카드 수(맨 앞에 붙는 Q&A·종료·오늘 마감 카드 포함)', () => {
+  const src = [fnSrc(INDEX, '_rcKindOf'), fnSrc(INDEX, '_rcTabCounts')].join('\n');
+  assert.ok(fnSrc(INDEX, '_rcTabCounts'), '_rcTabCounts 없음');
+  const sb = {}; vm.createContext(sb);
+  vm.runInContext(src + '\nthis._rcKindOf=_rcKindOf;this._rcTabCounts=_rcTabCounts;', sb);
+  const mk = (id, kind, extra) => ({ id, participation_mode: true, status: 'active', work_kind: kind, ...extra });
+  const data = [
+    ...Array.from({ length: 12 }, (_, i) => mk('r' + i, 'review')),
+    mk('rc', 'review', { status: 'closed' }),              // 참여형 종료 → 홈이 안 그린다(센 적 없음)
+    mk('rd', 'review', { state: 'daily_done' }),           // 오늘 마감 → 그린다 = 센다
+    mk('re', 'review', { state: 'closed' }),               // 상태 closed 지만 status active → 그린다 = 센다
+    mk('q1', 'qna'), mk('q2', 'qna'),
+    mk('b1', 'blog'), mk('b2', 'blog'), mk('b3', 'blog'),
+    { id: 'l1', status: 'active', work_kind: 'blog' },     // 옛 방식 active → 그린다
+    { id: 'l2', status: 'closed', work_kind: 'blog' },     // 옛 방식 closed → 안 그린다
+    { id: 'l3', status: 'draft', work_kind: 'review' },    // 안 그린다
+  ];
+  const got = sb._rcTabCounts(data);
+  // 독립 계산: 홈이 각 탭에서 그리는 카드 = (참여형 비종료 중 그 탭에 보이는 것) + (옛 방식 active 중 그 탭 종류)
+  const shown = (kind) => data.filter(c => (c.participation_mode && c.status !== 'closed' && (sb._rcKindOf(c) === kind || (kind === 'review' && sb._rcKindOf(c) === 'qna')))
+    || (c.status === 'active' && !c.participation_mode && sb._rcKindOf(c) === kind)).length;
+  assert.deepStrictEqual({ ...got }, { review: shown('review'), blog: shown('blog'), qna: shown('qna') });
+  assert.strictEqual(got.review, 12 + 1 + 1 + 2, '리뷰 탭 = 리뷰 14 + 맨 앞 Q&A 2');
+  assert.strictEqual(got.qna, 2); assert.strictEqual(got.blog, 4);
+  assert.match(fnSrc(INDEX, '_renderRecruitPreview'), /_rcPaintKindTabs\(_rcTabCounts\(/);
+});
+test('L3-3 공유 목록 머리 숫자 = 「지금 참여 가능 N건」 — 품절 멈춤·오늘 구매마감·재참여 대기·종료를 세지 않는다', async () => {
+  const a = RECRUIT.indexOf('<script>\n/* ═══'); const script = RECRUIT.slice(a + 8, RECRUIT.indexOf('</script>', a));
+  const els = {};
+  const mkEl = (id) => ({ id, style: {}, dataset: {}, className: '', _h: '', kids: [],
+    set innerHTML(v) { this._h = String(v); this.kids = []; }, get innerHTML() { return this._h + this.kids.map(k => k._h || '').join(''); },
+    set textContent(v) { this._h = String(v); }, get textContent() { return this._h; },
+    appendChild(c) { this.kids.push(c); return c; }, setAttribute() {}, addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } } });
+  for (const id of ['rcLoading', 'rcEmpty', 'rcError', 'rcList', 'rcActiveCount', 'rcToast', 'rcApplyModal']) els[id] = mkEl(id);
+  const j = (id, state, extra) => ({ id, participation_mode: true, status: 'active', state, work_kind: '', ...extra });
+  const data = [j('a', 'open'), j('b', 'open'), j('c', 'open', { soldoutPaused: true }), j('d', 'cutoff'), j('e', 'daily_done'),
+    j('f', 'closed'), j('g', 'preopen'), j('h', 'open', { work_kind: 'qna' }),
+    { id: 'L1', status: 'active', work_kind: '', max_slots: 5, current_slots: 1 }, { id: 'L2', status: 'active', work_kind: '', max_slots: 5, current_slots: 5 }];
+  const ctx = {
+    console, Promise, JSON, Math, Date, Object, Array, String, Number, Error, Set, Map, RegExp, URLSearchParams, AbortController,
+    encodeURIComponent, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
+    API_BASE_URL: 'https://api.example', sessionStorage: { getItem: () => null, setItem() {} }, localStorage: { getItem: () => null },
+    navigator: {}, scrollY: 0, scrollTo() {}, alert() {}, fetch: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, data }) }),
+    document: { getElementById: (id) => els[id] || null, createElement: () => mkEl('x'), createDocumentFragment: () => Object.assign(mkEl('f'), { __frag: true }),
+      querySelectorAll: () => [], querySelector: () => null, addEventListener() {} },
+  };
+  ctx.CampCards = {
+    seedThumbs() {}, setServerNow() {}, qnaFirst: (l) => l, sortByAvailability: (l) => l, startTicker() {}, cardHtml: (c) => `<article data-camp-id="${c.id}"></article>`,
+    reviewerNow: (c) => (c.state === 'open' ? (c.soldoutPaused ? 'paused' : 'join') : c.state),
+  };
+  ctx.window = ctx; vm.createContext(ctx);
+  vm.runInContext([fnSrc(API, 'apiFriendlyErrorMessage'), fnSrc(API, 'legacyRecruitBlock')].join('\n'), ctx);
+  vm.runInContext(script, ctx);
+  await vm.runInContext('loadCampaigns()', ctx);
+  for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
+  const t = els.rcActiveCount.textContent;
+  // 참여 가능 = a, b, h(Q&A — 리뷰 탭 맨 앞) + 옛 방식 L1(L2 는 정원 참)
+  assert.strictEqual(t, '지금 참여 가능 4건', '머리 숫자 :: ' + t);
+});
+

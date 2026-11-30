@@ -4559,6 +4559,21 @@ function setRecruitKind(k){
   _rcPaintKindTabs();
   if (_rcLastJson) _renderRecruitPreview(_rcLastJson); else loadRecruitPreview();
 }
+/* ★ 결정 441(L3) — 탭 숫자 = 그 탭을 누르면 **실제로 그려지는 카드 수**.
+   종전엔 리뷰체험단 탭이 15인데 카드는 16장(맨 앞에 붙는 Q&A 공고는 Q&A 탭 숫자에만 셌다)이라 숫자와 화면이 어긋났다.
+   그리는 규칙(_renderRecruitPreview 의 parts·list 필터)과 같은 조건 하나: 참여형은 종료(status closed)만 빼고 모두 그린다(오늘 마감·종료 상태 카드도 그린다),
+   옛 방식은 active 만, 리뷰 탭은 Q&A 도 함께(_rcShown). 새 판정을 세우지 않고 같은 조건을 탭별로 센다. */
+function _rcTabCounts(data){
+  const out = { review: 0, blog: 0, qna: 0 };
+  (data || []).forEach(c => {
+    const shown = (c.participation_mode && c.status !== "closed") || (c.status === "active" && !c.participation_mode);
+    if (!shown) return;
+    const k = _rcKindOf(c);
+    out[k]++;
+    if (k === "qna") out.review++;   // 리뷰체험단 탭 맨 앞에도 Q&A 공고를 띄운다(결정 321 변경)
+  });
+  return out;
+}
 function _rcPaintKindTabs(counts){
   document.querySelectorAll(".rc-kind-tabs .rc-kt").forEach(b => {
     b.classList.toggle("on", b.dataset.kind === _rcKind);
@@ -4680,8 +4695,7 @@ function _renderRecruitPreview(json) {
     //   레거시 공고는 기존 카드/신청 흐름 그대로.
     // 정렬 = 지금 참여 가능한 공고가 위(오늘 마감된 건은 아래로) — 공용 규칙(campaign-cards.js)
     // 127: 종류 탭 건수(탭에 표기 — 필터 전에 센다)
-    const _all = (json.data || []).filter(c => (c.participation_mode && c.status !== "closed") || (c.status === "active" && !c.participation_mode));
-    _rcPaintKindTabs({ review: _all.filter(c => _rcKindOf(c) === "review").length, blog: _all.filter(c => _rcKindOf(c) === "blog").length, qna: _all.filter(c => _rcKindOf(c) === "qna").length });
+    _rcPaintKindTabs(_rcTabCounts(json.data));
     // 재참여 안내 — 이미 받아 둔 결과가 있으면 카드 데이터에 병합(없으면 아래에서 조회 후 재렌더)
     // ★ 결정 432(M3): 정렬보다 **먼저** 붙인다 — 정렬(CampCards.sortByAvailability)이 카드의 띠·버튼과 같은 판정(reviewerNow)으로
     //   「재참여 대기」 카드를 지금 참여 가능 묶음 아래로 보내려면 그 재료가 정렬 시점에 있어야 한다.
