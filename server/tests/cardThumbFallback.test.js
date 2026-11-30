@@ -81,14 +81,15 @@ test('VM F2 우리 통로 주소 — 사다리가 끝까지 실패했을 때만 
   assert.match(CARDS, /function _ptImgAttrs\(u\) \{\s*const miss = 'CampCards\._thumbMiss\(this\)';[\s\S]{0,400}DriveThumb\.guideAttrs\(u, 400, miss\)/);
 });
 
-test('VM F3 사진 주소가 없는 카드 — 🛍️ 이모지 대신 같은 회색 칸 + 같은 쇼핑백 그림, 글자 없음', () => {
+test('VM F3 사진 주소가 없는 카드 — 🛍️ 이모지 대신 같은 회색 칸 + 같은 쇼핑백 그림 + 「사진 없는 공고」(사용자 확정 2026-11-30)', () => {
   const t = thumbOf(loadCards().cardHtml(card({ thumbnail_url: '' })));
   assert.ok(!t.includes('🛍'), '이모지가 남았다');
   const ph = /<div class="pt-ph[^"]*">([\s\S]*?)<\/div>/.exec(t);
   assert.ok(ph, '.pt-ph 칸이 있어야 한다(옛 가드·is-dim 필터 호환)');
   for (const d of SVG_PATHS) assert.ok(ph[1].includes(d));
-  assert.strictEqual(ph[1].replace(/<svg[\s\S]*?<\/svg>/, '').trim(), '', '글자 없음(그림 밖에 아무것도 없다)');
-  assert.ok(!/불러오지|못했어요/.test(t), '글자 없음');
+  assert.strictEqual(ph[1].replace(/<svg[\s\S]*?<\/svg>/, '').replace(/<[^>]+>/g, '').trim(), '사진 없는 공고', '글자는 정확히 「사진 없는 공고」');
+  assert.ok(/<span class="fb-t">사진 없는 공고<\/span>/.test(ph[1]), '실패 칸과 같은 글자 모양(.fb-t)');
+  assert.ok(!/불러오지|못했어요/.test(t), '실패 문구와 섞이지 않는다');
   assert.ok(!/<img /.test(t), '사진 없음 = <img> 없음');
 });
 
@@ -304,12 +305,12 @@ for (const engine of engines) {
     });
   });
 
-  test(`${engine} B5 사진 주소 없는 카드 → 같은 쇼핑백 그림만 · 글자 0 · 이모지 0 · 카드/행 둘 다`, async () => {
+  test(`${engine} B5 사진 주소 없는 카드 → 같은 쇼핑백 그림 + 「사진 없는 공고」 · 이모지 0 · 카드/행 둘 다`, async () => {
     for (const view of ['card', 'row']) {
       await scene(engine, (st) => { st.list = { ok: true, serverNow: NOW_FIX(), data: [mk('c_none', { thumbnail_url: '' })] }; }, async (page) => {
         const s = await snap(page, 'c_none');
         assert.ok(s.phVisible && s.phHasSvg, JSON.stringify(s));
-        assert.strictEqual(s.phText, '', '글자 없음');
+        assert.strictEqual(s.phText, '사진 없는 공고', '글자 = 「사진 없는 공고」');
         assert.strictEqual(s.bg, 'rgb(238, 240, 243)');
         assert.ok(!(await page.evaluate(() => document.querySelector('article.pcard .pthumb').textContent.includes('🛍'))));
         assert.ok(!s.imgInDom);

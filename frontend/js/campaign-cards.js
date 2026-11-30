@@ -186,14 +186,14 @@
       .pcard .pthumb{position:relative;width:100%;aspect-ratio:1/1;background:#F1F4FA;overflow:hidden}
       .pcard .pt-img{width:100%;height:100%;object-fit:contain;display:block}
       .pcard .pt-ph{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;background:#eef0f3;color:#94A3B8;font-size:1.9rem}
-      /* 결정 443 — 사진을 못 불러왔을 때(.pthumb.pt-miss) 회색 칸 + 쇼핑백 그림 + 「사진을 불러오지 / 못했어요」. 사진 없는 카드(.pt-ph)도 같은 칸·같은 그림(글자만 없다).
+      /* 결정 443 — 사진을 못 불러왔을 때(.pthumb.pt-miss) 회색 칸 + 쇼핑백 그림 + 「사진을 불러오지 / 못했어요」. 사진 없는 카드(.pt-ph)도 같은 칸·같은 그림 + 「사진 없는 공고」(사용자 확정 2026-11-30).
          ★ 대체 칸은 흐름 안(in-flow)에 둔다 — 행 보기는 .pthumb 가 position:static 이라 absolute 로 겹치면 카드 전체를 덮는다.
          ★ <img> 는 지우지 않고 1px·투명으로만 뺀다(결정 354 swapIn 이 나중에 되살릴 수 있게 · onload 가 pt-miss 를 끈다). 글자는 11px(.69rem) 이상(결정 441). */
       .pcard .pt-fb{display:none;width:100%;height:100%;flex-direction:column;align-items:center;justify-content:center;gap:7px;background:#eef0f3;text-align:center}
       .pcard .pthumb.pt-miss .pt-fb{display:flex}
       .pcard .pthumb.pt-miss .pt-img{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
       .pcard .pt-ph .fb-ico,.pcard .pt-fb .fb-ico{flex:none}
-      .pcard .pt-fb .fb-t{font-size:.69rem;font-weight:600;color:#6b7280;letter-spacing:-.01em;line-height:1.35;word-break:keep-all}
+      .pcard .pt-fb .fb-t,.pcard .pt-ph .fb-t{font-size:.69rem;font-weight:600;color:#6b7280;letter-spacing:-.01em;line-height:1.35;word-break:keep-all}
       /* 카운트다운 덮개(.pt-ovl)가 칸 가운데를 덮는 카드 — 글자도 그림도 숨긴다(카운트다운만 읽힌다. 옅게 남겨 캡처해 보니 덮개 밑에서 거의 안 보여 숨김이 더 깔끔 — 결정 443) */
       .pcard .pthumb.pt-hasovl .fb-t{display:none}
       .pcard .pthumb.pt-hasovl .fb-ico{display:none}
@@ -837,7 +837,7 @@
     //   종전엔 사진 없음 = 🛍️ 이모지(기기마다 모양이 다름)였고 못 불러온 사진은 설명 없는 빈 칸 + 깨진 아이콘이었다.
     const thumbInner = c.thumbnail_url
       ? `<img class="pt-img"${_ptImgAttrs(c.thumbnail_url)} alt="" width="400" height="400" loading="lazy" decoding="async"><div class="pt-fb">${_FB_ICO}<span class="fb-t">사진을 불러오지<br>못했어요</span></div>`
-      : `<div class="pt-ph">${_FB_ICO}</div>`;
+      : `<div class="pt-ph">${_FB_ICO}<span class="fb-t">사진 없는 공고</span></div>`;
     const thumbCls = (c.thumbnail_url && _thumbDead[c.thumbnail_url] ? ' pt-miss' : '');
     // 인기상품만 관리자에게 ON/OFF로 제공한다. 별표 우선노출은 제거됐다.
     const popToggle = c.participation_mode && (admin || _realAdminTok())
