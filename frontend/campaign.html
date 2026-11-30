@@ -7,7 +7,7 @@
      결정 388 과 같은 방식: 아이폰 사파리는 16px 보다 작은 입력칸을 누르면 화면을 확대하고 키보드를 닫아도 둔다 → 아이폰에서만 maximum-scale=1 을 붙인다
      (사파리는 이 값으로 「누를 때 자동 확대」만 막고 손가락 벌려 확대는 그대로 허용). 안드로이드 크롬은 자동 확대가 없고 이 값이 핀치까지 막으므로 붙이지 않는다. */
   (function(){try{var ua=navigator.userAgent||'';var ios=/iP(hone|od|ad)/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);if(!ios)return;var m=document.querySelector('meta[name="viewport"]');if(m&&!/maximum-scale/.test(m.content))m.setAttribute('content',m.getAttribute('content')+', maximum-scale=1.0');}catch(_){}})();</script>
-  <title>캠페인 참여 — 아이에이리뷰</title>
+  <title>모집공고 — 아이에이리뷰</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css"/>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
   <script src="api.js"></script>
@@ -215,7 +215,7 @@
 <div class="wrap">
   <div class="hd"><div class="hd-in">
     <a class="hd-back" href="/" onclick="return _campHeaderBack(event)" aria-label="뒤로"><i class="fas fa-arrow-left"></i></a>
-    <div class="hd-tt" id="hdTitle">캠페인</div>
+    <div class="hd-tt" id="hdTitle">모집공고</div>
   </div></div>
 
   <!-- 로딩 -->
@@ -969,7 +969,7 @@ function _applyEndedMask(c){
 /* ═══ 참여 전 화면 ═══ */
 function renderPre(){
   const c = _camp;
-  $('hdTitle').textContent = c.title || '캠페인';
+  $('hdTitle').textContent = c.title || '모집공고';
   CampCards.startTicker(loadCampaign);   // 카드 CSS 주입 + preopen 카운트다운 틱(S2)
   // ★ 미리보기 '모집중 가정' — 카드도 열린 모습으로 그린다(리본 '모집 종료'·회색 오버레이 제거).
   //   서버 데이터(_camp)는 건드리지 않고 **그리는 값만** 덮는다(토글을 끄면 즉시 실제 상태로 복귀).
@@ -1005,9 +1005,9 @@ function renderPre(){
   jb.disabled = st !== 'open';
   jb.textContent = st==='open' ? '참여하기'
     : st==='preopen' ? ((CampCards._fmtOpenLabel ? CampCards._fmtOpenLabel(c.opensAt).replace(/^매일 /, '').replace(/ 오픈$/, '') : CampCards._fmtHM(c.opensAt)) + ' 오픈 예정')
-    : st==='cutoff' ? '오늘 참여 마감'
+    : st==='cutoff' ? '오늘 마감'
     : c.stateReason==='rest_day' ? '오늘은 진행이 없어요'
-    : st==='daily_done' ? '오늘은 마감되었어요'
+    : st==='daily_done' ? '오늘 마감'
     : st==='soft_full' ? '잔여 대기 중'
     : '모집 종료';
   const _md = (CampCards._fmtMD ? CampCards._fmtMD : () => '');

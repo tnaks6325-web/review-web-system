@@ -146,3 +146,50 @@ test('M7-8 누르는 자리: 종류 탭·보기 전환·공고 화면 ←  ≥ 4
   assert.match(CAMPAIGN, /\.hd-back\{[^}]*(width:4\d|min-width:4\d)/);
 });
 
+/* ═══ L2 말 ═══════════════════════════════════════════════════ */
+test('L2-1 공유 목록·공고 화면이 리뷰어 홈과 같은 이름(모집공고)을 쓴다 — 화면 글자에 「캠페인」 없음', () => {
+  const vis = visibleHtml(RECRUIT);
+  assert.ok(!/캠페인/.test(vis), '공유 목록 화면 글자에 「캠페인」 :: ' + (vis.match(/.{0,20}캠페인.{0,20}/) || [''])[0]);
+  assert.match(RECRUIT, /<title>모집공고[^<]*<\/title>/);
+  assert.match(RECRUIT, /id="rcPageTitle">모집공고</);
+  // 스크립트가 만드는 글자만 본다 — 주석(결정 기록)은 제외
+  const script = RECRUIT.slice(RECRUIT.indexOf('<script>\n/* ═══')).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.ok(!/(?:캠페인 목록|마감된 캠페인|모집 중인 캠페인)/.test(script), '스크립트가 만드는 글자에 옛 이름 :: ' + (script.match(/.{0,20}(?:캠페인 목록|마감된 캠페인|모집 중인 캠페인).{0,10}/) || [''])[0]);
+  assert.match(CAMPAIGN, /<title>모집공고[^<]*<\/title>/);
+  assert.match(CAMPAIGN, /id="hdTitle">모집공고</);
+  assert.match(CAMPAIGN, /\$\('hdTitle'\)\.textContent = c\.title \|\| '모집공고'/);
+});
+test('L2-2 공유 목록 안내문 — 지금 흐름(참여 뒤 정해진 시간 안에 제출)으로, 옛 「자동으로 등록」 없음', () => {
+  const m = /<div class="rc-notice">[\s\S]*?<span>([\s\S]*?)<\/span>/.exec(RECRUIT);
+  assert.ok(m, '안내문 없음');
+  assert.ok(!/자동으로 등록|정원 초과|🎯/.test(m[1]), '옛 안내가 남았다 :: ' + m[1]);
+  assert.match(m[1], /정해진 시간 안에/);
+});
+test('L2-3 옛 방식 신청 창: 연락처 안내와 예시가 어긋나지 않는다(뒷자리 4~8자리 ≠ 11자리 예시)', () => {
+  assert.ok(!/뒷자리 4~8자리/.test(RECRUIT));
+  assert.match(RECRUIT, /<label><i class="fas fa-phone"><\/i> 연락처 \(휴대폰 번호\)<\/label>/);
+});
+test('L2-4 「오늘 마감」 한 가지 말 — 리본·사진 위·버튼 (금일 모집완료 · 오늘 모집 완료 · 오늘은 마감 · 오늘 참여 마감 폐기)', () => {
+  const CC = loadCards();
+  const dailyTick = CC.cardHtml(CARD.daily), dailyNoTick = CC.cardHtml(CARD.dailyNoTick), cut = CC.cardHtml(CARD.cut);
+  for (const [k, h] of [['daily', dailyTick], ['daily(리본)', dailyNoTick], ['cut', cut]]) {
+    assert.ok(!/금일 모집완료|오늘 모집 완료|오늘은 마감|오늘 참여 마감/.test(h), k + ' 옛 말 :: ' + (h.match(/금일 모집완료|오늘 모집 완료|오늘은 마감|오늘 참여 마감/) || [''])[0]);
+  }
+  assert.match(dailyTick, /<span class="ol">오늘 마감<\/span><span class="ot" data-camp-countdown/, '사진 위');
+  assert.match(dailyTick, /<button[^>]*class="pbtn off"[^>]*>오늘 마감<\/button>/, '버튼');
+  assert.match(dailyNoTick, /<span class="pt-ribbon done">오늘 마감<\/span>/, '리본');
+  assert.match(cut, /<button[^>]*class="pbtn off"[^>]*>오늘 마감<\/button>/, '구매 마감 뒤 버튼');
+  assert.match(cut, /진행 중인 분은 .*까지 제출/, '진행 중인 분 안내는 그대로');
+  const i = CAMPAIGN.indexOf("jb.textContent = st==='open'");
+  const detail = CAMPAIGN.slice(i, i + 700);
+  assert.ok(i > -1 && !/오늘 참여 마감|오늘은 마감되었어요/.test(detail), '공고 화면 참여 전 버튼에 옛 말');
+  assert.match(detail, /st==='cutoff' \? '오늘 마감'[\s\S]*st==='daily_done' \? '오늘 마감'/);
+});
+test('L2-5 「잔여 대기 중」 아래에 무엇을 기다리는지(자리가 나면 다시 열려요) — 영수증 카드 안내는 종전 그대로', () => {
+  const CC = loadCards();
+  const h = CC.cardHtml(CARD.full);
+  assert.match(h, /<button[^>]*class="pbtn off"[^>]*>잔여 대기 중<\/button><div class="pnote">자리가 나면 다시 열려요<\/div>/);
+  const rc = CC.cardHtml({ ...CARD.full, work_kind: 'receipt', stateReason: 'receipt_full' });
+  assert.match(rc, /영수증이 모두 나갔어요/);
+});
+

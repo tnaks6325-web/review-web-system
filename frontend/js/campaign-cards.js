@@ -822,7 +822,7 @@
     // 오늘 마감 카드는 썸네일 가운데 카운트다운 오버레이가 같은 말을 하므로 리본을 겹치지 않는다
     const dailyOverlay = isDaily && !!c.reopensAt;
     const ribbon = isDraft ? `<span class="pt-ribbon draftr">임시저장</span>`
-                 : (isDaily && !dailyOverlay) ? `<span class="pt-ribbon done">금일 모집완료</span>`
+                 : (isDaily && !dailyOverlay) ? `<span class="pt-ribbon done">오늘 마감</span>`
                  : isClosed ? `<span class="pt-ribbon closedr">모집 종료</span>` : '';
     // 리뷰어 홈에서만 쓰는 인라인 수정 칩 — 관리자 페이지는 하단 액션 바에 [수정]이 있어 불필요
     const editChip = (!admin && _adminTok())
@@ -877,7 +877,7 @@
     } else if (isDaily && c.reopensAt) {
       // 오늘 마감 = 썸네일을 덮어 회색으로 낮추고 가운데에 다시 열릴 때까지를 흰 글씨로 센다.
       // ★ 기준은 `reopensAt`(다음 오픈) — `opensAt`은 **오늘의** 오픈 시각이라 이미 지났다(카운트다운 0 고착).
-      overlay = `<div class="pt-ovl pre"><span class="ol">오늘 모집 완료</span><span class="ot" data-camp-countdown="${_esc(c.reopensAt)}">--:--:--</span><span class="ol">${_esc(_fmtOpenWhen(c.reopensAt))} 다시 오픈</span></div>`;
+      overlay = `<div class="pt-ovl pre"><span class="ol">오늘 마감</span><span class="ot" data-camp-countdown="${_esc(c.reopensAt)}">--:--:--</span><span class="ol">${_esc(_fmtOpenWhen(c.reopensAt))} 다시 오픈</span></div>`;
     } else if (now === 'join' && c.cutoffAt) {
       // ★ 결정 432: 품절 멈춤·재참여 대기 카드엔 「지금 구매 가능」 띠를 그리지 않는다(아래 버튼과 같은 말 — 한 카드 한 말).
       // 💬 결정 321: Q&A 는 구매가 없다 — 같은 카운트다운, 말만 "참여·신청"
@@ -1012,13 +1012,13 @@
             ? `<button type="button" class="pbtn go">참여하기</button><div class="pnote">참여하면 영수증 1장 · 매장 방문 후 영수증 리뷰</div>`
             : `<button type="button" class="pbtn go">참여하기</button>`;
     else if (weekendUnpublished) footer = `<button type="button" class="pbtn off">${_esc(_closedLabel(c))}</button><div class="pnote">${_esc(c.stateMessage || (_closedLabel(c) + ' · 다음 진행일 재개'))}</div>`;
-    else if (c.state === 'cutoff') footer = `<button type="button" class="pbtn off">오늘 참여 마감</button><div class="pnote">진행 중인 분은 ${_fmtHM(c.closesAt)}까지 제출</div>`;
+    else if (c.state === 'cutoff') footer = `<button type="button" class="pbtn off">오늘 마감</button><div class="pnote">진행 중인 분은 ${_fmtHM(c.closesAt)}까지 제출</div>`;
     else if (ended) footer = `<button type="button" class="pbtn off">모집 종료</button><div class="pnote">${_esc(_fmtMD(c.endDate))} 일정이 끝났어요</div>`;
     else if (restDay) footer = `<button type="button" class="pbtn off">오늘은 진행 없음</button><div class="pnote">${c.nextWorkDate ? '다음 진행일 ' + _esc(_fmtMD(c.nextWorkDate)) : '다음 진행일 안내 예정'}</div>`;
     // ★ '내일'을 문구에 박아 두면 주말 제외·0명 조절 공고에서 거짓이 된다 — reopensAt(서버 판정) 우선.
-    else if (isDaily) footer = `<button type="button" class="pbtn off">오늘은 마감</button><div class="pnote">${c.reopensAt ? _esc(_fmtOpenLabel(c.reopensAt)) : (c.opensAt ? '내일 ' + _fmtHM(c.opensAt) + ' 오픈' : '내일 다시 오픈')}</div>`;
+    else if (isDaily) footer = `<button type="button" class="pbtn off">오늘 마감</button><div class="pnote">${c.reopensAt ? _esc(_fmtOpenLabel(c.reopensAt)) : (c.opensAt ? '내일 ' + _fmtHM(c.opensAt) + ' 오픈' : '내일 다시 오픈')}</div>`;
     else if (c.state === 'soft_full' && (c.stateReason === 'receipt_full' || c.work_kind === 'receipt')) footer = `<button type="button" class="pbtn off">마감</button><div class="pnote">영수증이 모두 나갔어요</div>`;   // 🧾 결정 434
-    else if (c.state === 'soft_full') footer = `<button type="button" class="pbtn off">잔여 대기 중</button>`;
+    else if (c.state === 'soft_full') footer = `<button type="button" class="pbtn off">잔여 대기 중</button><div class="pnote">자리가 나면 다시 열려요</div>`;   // 결정 441(L2): 무엇을 기다리는지
 
     // ★ 결정 441(M7): 카드 안 단추(리뷰어 카드만)는 화면 읽기 프로그램이 「참여하기 단추」만 줄줄이 읽지 않게 공고 제목을 이름에 넣고,
     //   탭 키 순서는 제목 링크가 맡는다(같은 곳으로 가는 단추까지 서면 카드마다 두 번 선다). 눌러서 가는 동작은 종전(카드 전체 클릭) 그대로.

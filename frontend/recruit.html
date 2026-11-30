@@ -7,7 +7,7 @@
      결정 388 과 같은 방식: 아이폰 사파리는 16px 보다 작은 입력칸을 누르면 화면을 확대하고 키보드를 닫아도 둔다 → 아이폰에서만 maximum-scale=1 을 붙인다
      (사파리는 이 값으로 「누를 때 자동 확대」만 막고 손가락 벌려 확대는 그대로 허용). 안드로이드 크롬은 자동 확대가 없고 이 값이 핀치까지 막으므로 붙이지 않는다. */
   (function(){try{var ua=navigator.userAgent||'';var ios=/iP(hone|od|ad)/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);if(!ios)return;var m=document.querySelector('meta[name="viewport"]');if(m&&!/maximum-scale/.test(m.content))m.setAttribute('content',m.getAttribute('content')+', maximum-scale=1.0');}catch(_){}})();</script>
-<title>리뷰 캠페인 모집</title>
+<title>모집공고 — 아이에이리뷰</title>
 <!-- PWA -->
 <link rel="manifest" href="/manifest.webmanifest"/>
 <meta name="theme-color" content="#3182f6"/>
@@ -255,15 +255,15 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
 
 <!-- 헤더 -->
 <div class="rc-header">
-  <div class="rc-header-logo">아이에이리뷰 · 캠페인 모집</div>
-  <div class="rc-header-title" id="rcPageTitle">리뷰 캠페인 모집</div>
+  <div class="rc-header-logo">아이에이리뷰</div>
+  <div class="rc-header-title" id="rcPageTitle">모집공고</div>
   <div class="rc-header-count" id="rcActiveCount"></div>
 </div>
 
 <!-- 안내 배너 -->
 <div class="rc-notice">
   <i class="fas fa-exclamation-circle"></i>
-  <span>원하는 캠페인에 참여 신청하면 자동으로 등록됩니다. 정원 초과 시 자동 마감됩니다 🎯</span>
+  <span>공고를 눌러 내용을 확인하고 참여하세요. 참여한 뒤에는 정해진 시간 안에 제출까지 마쳐야 해요.</span>
 </div>
 
 <!-- 본문 -->
@@ -279,11 +279,11 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
   </div>
   <div id="rcLoading" class="rc-loading">
     <i class="fas fa-circle-notch"></i>
-    <p>캠페인 목록을 불러오는 중입니다...</p>
+    <p>모집공고를 불러오는 중입니다...</p>
   </div>
   <div id="rcEmpty" class="rc-empty" style="display:none">
     <i class="fas fa-inbox"></i>
-    <p style="font-size:.9rem;font-weight:600;color:var(--t2);margin-bottom:6px">현재 모집 중인 캠페인이 없습니다</p>
+    <p style="font-size:.9rem;font-weight:600;color:var(--t2);margin-bottom:6px">현재 진행 중인 모집공고가 없습니다</p>
     <p style="font-size:.78rem">잠시 후 다시 확인해주세요</p>
   </div>
   <!-- 결정 430: 목록을 못 받았을 때(서버 오류·끊김·무응답) — 「없습니다」와 따로 둔다 -->
@@ -304,7 +304,7 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
         <input type="text" id="rcApplyName" placeholder="실명 입력" autocomplete="name">
       </div>
       <div class="rc-form-group">
-        <label><i class="fas fa-phone"></i> 연락처 (뒷자리 4~8자리)</label>
+        <label><i class="fas fa-phone"></i> 연락처 (휴대폰 번호)</label>
         <input type="tel" id="rcApplyPhone" placeholder="예: 01012345678" autocomplete="tel">
       </div>
       <div class="rc-form-group">
@@ -408,7 +408,7 @@ function _rcShowError(e) {
   const box = document.getElementById("rcError");
   box.innerHTML =
     `<i class="fas fa-exclamation-circle"></i>
-     <p style="font-size:.9rem;font-weight:700;color:var(--t2);margin-bottom:6px">캠페인 목록을 불러오지 못했습니다</p>
+     <p style="font-size:.9rem;font-weight:700;color:var(--t2);margin-bottom:6px">모집공고를 불러오지 못했습니다</p>
      <p style="font-size:.78rem;margin-bottom:16px">${_esc(_rcErrMsg(e))}</p>
      <button type="button" class="rc-retry-btn" onclick="this.disabled=true;loadCampaigns()">다시 불러오기</button>`;
   box.style.display = "";
@@ -517,7 +517,7 @@ function _rcRender(json) {
     if (closedList.length > 0) {
       const sep = document.createElement("div");
       sep.style.cssText = "text-align:center;padding:12px;font-size:.75rem;color:var(--t4);font-weight:600";
-      sep.textContent = `── 마감된 캠페인 (${closedList.length}건) ──`;
+      sep.textContent = `── 마감된 공고 (${closedList.length}건) ──`;
       frag.appendChild(sep);
       closedList.forEach(c => frag.appendChild(_buildCard(c)));
     }
