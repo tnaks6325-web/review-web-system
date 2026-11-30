@@ -125,6 +125,18 @@ async function isPoolBoundRow(db, sheetId, tabName, seq) {
 }
 
 /**
+ * ★★ 결정 438(사용자 확정 2026-11-30 Q8 ①) — 영수증리뷰 공고·작업에는 현금영수증(칸·안내)을 켤 수 없다: **켜는 모든 쓰기가 이 판정 하나**를 태운다
+ *   (공고 만들기·수정 · 탭 설정 소득유형/캡처 칸). 영수증 오더·탭이면 true. 조회 실패 = 영수증 탭(`isReceiptPoolTab` fail-closed) = 막는 쪽 — 켜기만 막는다.
+ *   ★ 다른 종류의 현금영수증 기능은 이 판정이 false 라 종전 그대로(얼린 사본 대조 시험).
+ */
+async function cashReceiptBlocked(db, { workKind, sheetId, tabName } = {}) {
+  if (require('../utils/workKind').isReceiptKind(workKind)) return true;
+  return await isReceiptPoolTab(db, sheetId, tabName);
+}
+const CASH_RECEIPT_BLOCK = Object.freeze({ code: 'receipt_no_cash_receipt',
+  message: '영수증리뷰 작업에는 현금영수증을 켤 수 없습니다 — 리뷰어는 매장을 방문해 리뷰 캡처만 내고 리뷰비만 입금됩니다.' });
+
+/**
  * 이 모집공고가 영수증 탭에 연결돼 있나(차수 같은 인원 조작을 막는 데 쓴다).
  * @returns {Promise<boolean>} 공고 없음/연결 없음 = false · 조회 실패 = true(fail-closed)
  */
@@ -527,4 +539,6 @@ module.exports = {
   // 3단계(결정 434)
   receiptTakenSql, freeCountsForTab, loadFreeByCampaign, pickReceiptInTx, joinDatesFor, placeInfoForTab, payoutInfoForTabs,
   bindReceiptForApply, poolForApplication, receiptPublicView, reviewerSeatView, markReviewedRow, markReceiptReviewedInTx,
+  // 6a(결정 438) — 현금영수증을 켤 수 없다(Q8)
+  cashReceiptBlocked, CASH_RECEIPT_BLOCK,
 };

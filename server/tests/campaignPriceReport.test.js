@@ -202,7 +202,7 @@ process.env.JWT_SECRET = 'test-price-report';
   await t('취소 사유 "화면과 가격이 달라요"(price)만 가격 신고로 센다 · 취소 뒤 후처리(실패해도 취소 유효)', async () => {
     const src = R('src/services/reviewerOrderCancel.service.js');
     assert.ok(/\{ key: 'price', label: '화면과 가격이 달라요' \}/.test(src));
-    assert.ok(/if \(String\(reasonKey \|\| ''\) === 'price'\) \{\s*try \{\s*const r = await require\('\.\/campaignPriceReport\.service'\)\.recordPriceReport/.test(src));
+    assert.ok(/if \(!isReceipt && String\(reasonKey \|\| ''\) === 'price'\) \{\s*try \{\s*const r = await require\('\.\/campaignPriceReport\.service'\)\.recordPriceReport/.test(src));
     assert.ok(src.indexOf("recordPriceReport") > src.indexOf('hideWorkdeskRow'), '취소(행 숨김) 뒤에 센다');
   });
   await t('★ 끄는 스위치가 꺼져 있으면 금액 고치기를 거절한다(남은 팝업·직접 호출) · 상품 이름 바꾸기가 신고·알림을 옮긴다 · 필수 스키마', async () => {

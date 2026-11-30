@@ -36,6 +36,16 @@ const CANCEL_REASONS = [
   { key: 'price', label: '화면과 가격이 달라요' },
   { key: 'personal', label: '개인 사정으로 진행이 어려워요' },
 ];
+/** ★ 결정 438(Q7 ①) — 영수증리뷰 줄의 사유 선택지: 「품절」을 뺀다(서버가 목록을 만들고 화면은 그대로 그린다 · 받는 쪽도 같은 목록으로 거절한다). */
+const RECEIPT_CANCEL_REASONS = CANCEL_REASONS.filter(r => r.key !== 'soldout');
+/** 영수증 줄 취소 창 문구(서버가 싣는다 — 화면에 문구 사본 0). */
+const RECEIPT_CANCEL_COPY = Object.freeze({
+  title: '참여를 취소할까요?',
+  warn: '받은 영수증은 다른 분께 넘어가고 작업 명단에서도 빠집니다.',
+  go: '참여 취소하기',
+  doneTitle: '참여가 취소되었습니다',
+  doneBody: ['받은 영수증은 다른 분께 넘어가고', '작업 명단에서도 빠졌어요.'],
+});
 function cancelReasonLabel(key) {
   const r = CANCEL_REASONS.find(x => x.key === String(key || ''));
   return r ? r.label : '';
@@ -151,7 +161,8 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
   /* ★ 결정 229: "품절이라 구매하지 못했어요" = 품절 신고 — 다른 리뷰어 2명이면 그 상품을 자동으로 멈추고 관리자 전원에게 알린다.
        커밋 뒤 후처리(실패해도 취소는 유효) · 판정·쓰기는 campaignOptionPause 단일 출처. */
   let soldout = null;
-  if (String(reasonKey || '') === 'soldout') {
+  // ★ 결정 438(사용자 확정 2026-11-30 Q7 ①) — 영수증리뷰 줄의 취소는 품절 신고로 세지 않는다(2명이면 공고가 자동으로 멈춘다 — 영수증 공고에는 멈출 상품이 없고, 영수증은 다음 분께 간다).
+  if (!isReceipt && String(reasonKey || '') === 'soldout') {
     try {
       const r = await require('./campaignOptionPause.service').recordSoldoutReport({ orderSubmissionId: gate.orderSubmissionId, phone8, pool: db });
       soldout = r && r.action ? r.action : null;
@@ -160,7 +171,8 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
   /* ★ 결정 266: "화면과 가격이 달라요" = 가격 신고 — 다른 리뷰어 2명이면 관리자 전원 팝업(금액은 사람이 고친다 · 자동 변경 없음).
        커밋 뒤 후처리(실패해도 취소는 유효) · 판정·쓰기는 campaignPriceReport 단일 출처. */
   let priceReport = null;
-  if (String(reasonKey || '') === 'price') {
+  // 결정 438 — 영수증 줄에는 가격이 없다(가격 신고로 세지 않는다)
+  if (!isReceipt && String(reasonKey || '') === 'price') {
     try {
       const r = await require('./campaignPriceReport.service').recordPriceReport({ orderSubmissionId: gate.orderSubmissionId, phone8, pool: db });
       priceReport = r && r.action ? r.action : null;
@@ -171,4 +183,4 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
   return { ok: true, logged, notified, orderSubmissionId: gate.orderSubmissionId };
 }
 
-module.exports = { CANCEL_REASONS, CANCEL_BLOCK_REASONS, cancelReasonLabel, assessReviewerCancel, cancelOrderByReviewer };
+module.exports = { CANCEL_REASONS, RECEIPT_CANCEL_REASONS, RECEIPT_CANCEL_COPY, CANCEL_BLOCK_REASONS, cancelReasonLabel, assessReviewerCancel, cancelOrderByReviewer };
