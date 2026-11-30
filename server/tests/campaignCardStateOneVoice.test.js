@@ -239,7 +239,9 @@ function campaignPagePart() {
 function versionPart() {
   console.log('\nE. 캐시 — 카드 파일 버전 표(공유 목록 recruit.html 은 다른 작업이 고치는 중이라 손대지 않음 · /js/* no-cache)');
   for (const f of ['frontend/index.html', 'frontend/campaign.html', 'frontend/workdesk.html']) {
-    ok(`E1 ${f}: campaign-cards.js?v=20261127-onevoice`, read(f).includes('js/campaign-cards.js?v=20261127-onevoice'));
+    // 결정 434 — 버전 표 고정 → 「결정 432 날짜(20261127) 이후 표」로 완화(뜻 그대로: 432 이전 옛 표가 남지 않는다).
+    const m = read(f).match(/js\/campaign-cards\.js\?v=(\d{8})-[a-z0-9-]+/);
+    ok(`E1 ${f}: campaign-cards.js?v= 날짜 >= 20261127 (${m ? m[0] : '없음'})`, !!m && +m[1] >= 20261127);
   }
   ok('E2 /js/* 는 no-cache(옛 버전 표를 단 화면도 새 파일을 다시 확인한다)', /\/js\/\*\s*\n\s*Cache-Control: no-cache/.test(read('frontend/_headers')));
 }

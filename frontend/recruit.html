@@ -273,6 +273,7 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
 <script src="api.js"></script>
 <script src="js/drive-thumb.js"></script>
 <script src="js/campaign-cards.js?v=20261104-inflow"></script>
+<script src="js/list-scroll-keep.js?v=20261128-scrollkeep"></script>
   <script src="js/campaign-workdetail.js"></script>
 <link rel="stylesheet" href="css/toss-theme.css"/>
 </head>
@@ -496,6 +497,54 @@ function _rcShowError(e) {
   box.style.display = "";
 }
 
+/* ★ 결정 435(L4) — 로그인한 리뷰어에게는 공유 목록도 리뷰어 홈과 같은 재참여 잠금을 보인다.
+   홈 `index.html _rcLoadRepurchaseStatus`(결정 142)의 **사본**이다 — 홈 신원 판독(getSavedUser)·로그인 갱신이 index.html 안에만
+   있어 이 화면에서 닿지 않는다. 두 화면이 조회 규칙을 바꿀 때는 함께 바꾼다(장기적으로 목록 그리기를 홈과 한 벌로 — 점검 H1).
+   - 신원 = 홈 신원(탭 한정 관리자 홈 세션 → 리뷰어 홈 로그인) / 홈 신원에 열쇠가 없으면 **같은 사람**(이름+뒤 8자리)의 공용 리뷰어 세션 열쇠 /
+     홈 신원이 아예 없으면 공용 리뷰어 세션(api.js _getReviewerSession — 만료·탭 저장소 판정 그대로. 홈을 열면 그대로 이어받는 신원).
+     **로그인 기록이 없으면 요청 0.**
+   - 같은 (번호+공고 목록+분) 조합은 다시 묻지 않는다(다시 그리기가 재조회를 부르는 순환 방지 — 홈과 같은 키).
+   - 부가 정보 — 실패·지연(15초 제한)·401(만료: 이 화면은 로그인을 갱신하지 않는다)이면 잠금 없이 목록 그대로(fail-open, 홈과 같다).
+   - 결과가 오면 **받아 둔 목록(_rcLastJson)으로 다시 그리기만** — 목록 재요청 0 · 서버 시계 그대로(결정 430). 재료는 _rcRender 가 정렬 전에 붙인다. */
+const _RC_REP_TIMEOUT_MS = 15000;
+let _rcRepurchaseStatus = {};
+let _rcRepurchaseFetchKey = "";
+function _rcReviewerAuth() {
+  const p8of = (v) => String(v || "").replace(/\D/g, "");
+  let user = null;
+  try { user = JSON.parse(sessionStorage.getItem("iad_reviewer_home_session") || localStorage.getItem("iad_reviewer_user") || "null"); } catch (_) { user = null; }
+  if (user && user.reviewerToken && p8of(user.phone8).length === 8) return { phone8: p8of(user.phone8), token: user.reviewerToken };
+  let shared = null;
+  try { shared = typeof _getReviewerSession === "function" ? _getReviewerSession() : null; } catch (_) { shared = null; }
+  if (!shared || !shared.reviewerToken || p8of(shared.phone8).length !== 8) return null;
+  if (user && (p8of(shared.phone8) !== p8of(user.phone8) || String(shared.name || "").trim() !== String(user.name || "").trim())) return null;
+  return { phone8: p8of(shared.phone8), token: shared.reviewerToken };
+}
+async function _rcLoadRepurchaseStatus(ids) {
+  try {
+    const auth = _rcReviewerAuth();
+    if (!auth || !ids || !ids.length) return;
+    const key = auth.phone8 + "|" + ids.slice().sort().join(",") + "|" + Math.floor(Date.now() / 60000);
+    if (key === _rcRepurchaseFetchKey) return;
+    _rcRepurchaseFetchKey = key;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), _RC_REP_TIMEOUT_MS);
+    let json = null;
+    try {
+      const res = await fetch(API_BASE_URL + "/api/campaign/my-repurchase-status?ids=" + encodeURIComponent(ids.join(",")),
+        { headers: { "X-Reviewer-Token": auth.token }, signal: ctl.signal });
+      if (!res.ok) return;
+      json = await res.json();
+    } finally { clearTimeout(timer); }
+    if (!json || !json.ok) return;
+    // 요청한 공고의 옛 결과를 먼저 지우고 이번 응답으로 바꾼다(제한 0일 전환·이력 취소면 빈 응답이 잠금을 바로 푼다 — 홈과 같다)
+    const next = Object.assign({}, _rcRepurchaseStatus);
+    ids.forEach(id => { delete next[id]; });
+    _rcRepurchaseStatus = Object.assign(next, json.status || {});
+    if (_rcLastJson) _rcRender(_rcLastJson);
+  } catch (_) { /* 재참여 안내는 부가 정보 — 실패해도 목록은 그대로 */ }
+}
+
 async function loadCampaigns() {
   _rcPaintKindTabs();
   const seq = ++_rcLoadSeq;
@@ -530,6 +579,9 @@ function _rcRender(json) {
     //   레거시 공고는 기존 카드/신청 흐름 그대로.
     // 정렬 = 지금 참여 가능한 공고가 위(오늘 마감된 건은 아래로) — 공용 규칙(campaign-cards.js)
     const _partsRaw = data.filter(c => c.participation_mode && c.status !== "closed" && _rcShown(c));
+    // ★ 결정 435(L4): 재참여 결과를 정렬보다 **먼저** 붙인다(홈 결정 432 와 같은 순서) — 정렬·카드 판정(CampCards.reviewerNow)이
+    //   「재참여 대기」를 보고 아래로 보낸다. 결과가 없으면 지운다(받아 둔 목록 객체에 남은 옛 잠금 제거).
+    _partsRaw.forEach(c => { const rs = _rcRepurchaseStatus[c.id]; if (rs) c.repurchase = rs; else delete c.repurchase; });
     const parts = window.CampCards ? CampCards.qnaFirst(CampCards.sortByAvailability(_partsRaw)) : _partsRaw;
     const all  = data.filter(c => !c.participation_mode && _rcKindOf(c) === _rcKind);
 
@@ -569,6 +621,10 @@ function _rcRender(json) {
     if (y && (window.scrollY || window.pageYOffset || 0) !== y) window.scrollTo(0, y);
     // 카운트다운 0 → 조용히 다시 받기(목록을 비우지 않는다 — 받은 뒤 위에서 한 번에 바꾼다)
     if (showParts) CampCards.startTicker(() => loadCampaigns());
+    // 재참여 조회(로그인한 리뷰어만) — 목록을 다 그린 뒤 따로 묻는다(기다리지 않는다 · 결과가 오면 받아 둔 목록으로 다시 그림)
+    if (parts.length) _rcLoadRepurchaseStatus(parts.map(c => c.id));
+    // ★ 결정 434 보강: 새로 불러온 [뒤로]면 목록이 그려진 지금 떠날 때 자리로 한 번 되돌린다(도우미 한 곳 · 없으면 종전)
+    try { if (window.ListScrollKeep) ListScrollKeep.ready(() => "recruit:" + _rcKind); } catch (_) {}
   } catch (e) {
     console.warn("[recruit] 목록 그리기 실패", e);
     if (!document.getElementById("rcList").innerHTML) _rcShowError(e);
@@ -589,8 +645,15 @@ function _buildCard(c) {
     : "";
 
   let footerHtml = "";
+  // ★ 결정 435(L5): 신청을 받는지는 api.js legacyRecruitBlock 한 곳(리뷰어 홈 옛 카드와 같은 말) — 정원이 찼거나
+  //   서버가 주말·공휴일 미게시(state)를 보내면 [참여 신청하기] 대신 꺼진 버튼(「모집 마감」 / 서버 거절 문구).
+  //   옛 api.js 캐시면 정원만 본다.
+  const blk = isClosed ? null : (typeof legacyRecruitBlock === "function" ? legacyRecruitBlock(c)
+    : ((c.max_slots > 0 && (c.current_slots || 0) >= c.max_slots) ? { kind: "full", label: "모집 마감" } : null));
   if (isClosed) {
     footerHtml = `<div class="rc-closed-badge"><i class="fas fa-lock"></i> 모집 마감</div>`;
+  } else if (blk) {
+    footerHtml = `<button type="button" class="rc-join-btn" disabled data-legacy-id="${_esc(c.id)}"><i class="fas ${blk.kind === "weekend" ? "fa-moon" : "fa-lock"}"></i> ${_esc(blk.label)}</button>`;
   } else {
     footerHtml = `<button class="rc-join-btn" onclick="openApplyModal('${_esc(c.id)}', '${_esc(c.title)}')"><i class="fas fa-hand-point-up"></i> 참여 신청하기</button>`;
   }

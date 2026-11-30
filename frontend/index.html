@@ -18,14 +18,15 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css"/>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
   <script src="api.js"></script>
-  <script src="js/reviewer-sheet-back.js?v=20261124-leaveback"></script>
+  <script src="js/reviewer-sheet-back.js?v=20261128-kst-back"></script>
+  <script src="js/list-scroll-keep.js?v=20261128-scrollkeep"></script>
   <script src="js/reviewer-history-loader.js"></script>
   <script src="js/drive-thumb.js"></script>
   <!-- 업로드 직전 이미지 축소(단일 출처) — 구매 캡처 보완 첨부가 413 되는 것 방지 -->
   <script src="js/image-shrink.js"></script>
   <link rel="stylesheet" href="css/reviewer-purchase-capture.css?v=20261120-sheet-button-32"/>
   <script src="js/reviewer-purchase-capture.js?v=20261113-home-banner-back"></script>
-  <script src="js/campaign-cards.js?v=20261127-onevoice"></script>
+  <script src="js/campaign-cards.js?v=20261128-kst-back"></script>
   <script src="js/campaign-workdetail.js"></script>
   <style>
     :root {
@@ -4609,6 +4610,45 @@ async function _rcLoadRepurchaseStatus(ids) {
   } catch (_) { /* 재참여 안내는 부가 정보 — 실패해도 목록 자체는 그대로 뜬다 */ }
 }
 
+/* ═══ ★ 결정 434 — 홈 모집 목록: 화면으로 돌아오면 다시 받기 (모집안내 점검 M1) ═══
+   종전엔 처음 열 때·카운트다운 0·참여 뒤에만 받아서, 공고를 보고 휴대폰 [뒤로]로 오거나(저장된 화면 복원) 홈을 오래 켜 두면
+   마감된 공고가 「참여하기」, 모집 현황이 옛 숫자 그대로였다.
+   · 저장된 화면 복원(pageshow persisted · 아이폰·안드로이드 [뒤로]) = 다시 받기.
+   · 30초 넘게 가려졌다가(다른 앱·화면 끔) 다시 보이면 = 다시 받기. 짧게 가렸다 오면 안 받는다(서버 목록은 5초 캐시 · 부담 작음).
+   · 둘이 겹쳐 와도 한 번(받는 중이면 · 3초 안이면 건너뜀).
+   · 다시 받기는 loadRecruitPreview 그대로 — 받는 동안 목록을 비우지 않고(로딩 표시 없음), 받으면 한 번에 바꿔 끼워 보던 자리(스크롤)가
+     그대로다. 실패하면 보던 목록을 그대로 둔다(결정 359).
+   · 재참여 대기(재참여 가능일)도 다시 묻는다 — 재참여 조회 키를 비워 둔다(정렬 전에 붙는 값 · 결정 432).
+   · 옛 방식 신청칸(이름·연락처)을 연 채면 다시 그리지 않는다 — 다시 그리면 쓰던 입력이 지워진다. */
+const _RC_RETURN_HIDDEN_MS = 30000;
+let _rcHiddenAt = 0;
+let _rcReturnBusy = false;
+let _rcReturnLastAt = 0;
+function _rcInlineFormOpen() {
+  try {
+    return Array.from(document.querySelectorAll(".rc-inline-form")).some(f => f.style.display !== "none" && f.getClientRects().length > 0);
+  } catch (_) { return false; }
+}
+function _rcRefreshOnReturn() {
+  if (_rcReturnBusy) return false;
+  const now = Date.now();
+  if (_rcReturnLastAt && now - _rcReturnLastAt < 3000) return false;
+  if (_rcInlineFormOpen()) return false;
+  _rcReturnBusy = true;
+  _rcReturnLastAt = now;
+  _rcRepurchaseFetchKey = "";
+  Promise.resolve().then(() => loadRecruitPreview()).catch(() => {}).then(() => { _rcReturnBusy = false; });
+  return true;
+}
+window.addEventListener("pageshow", (e) => { if (e && e.persisted) _rcRefreshOnReturn(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") { _rcHiddenAt = Date.now(); return; }
+  const was = _rcHiddenAt;
+  _rcHiddenAt = 0;
+  if (was && Date.now() - was >= _RC_RETURN_HIDDEN_MS) _rcRefreshOnReturn();
+});
+/* ═══ 결정 434 끝 ═══ */
+
 async function loadRecruitPreview() {
   try {
     // ★ 결정 359: 20초 제한 + 본문 판정 — 서버 오류(200+{error}·500)를 「현재 진행 중인 모집공고가 없습니다」로,
@@ -4663,11 +4703,15 @@ function _renderRecruitPreview(json) {
           const slots = c.max_slots > 0 ? `<span class="rc-slots">${c.current_slots||0}/${c.max_slots}명</span>` : "";
           const badges = Array.isArray(c.badges) ? c.badges : (c.badges ? JSON.parse(c.badges) : []);
           const managerEmoji = c.manager === "만두" ? "🥟" : c.manager === "망고" ? "🥭" : "";
-          const isFull = c.max_slots > 0 && (c.current_slots || 0) >= c.max_slots;
+          // ★ 결정 435(L5): 신청을 받는지는 api.js legacyRecruitBlock 한 곳(공유 목록과 같은 말) — 정원 + 서버 state(주말·공휴일 미게시).
+          //   옛 api.js 캐시면 종전처럼 정원만 본다.
+          const _blk = typeof legacyRecruitBlock === "function" ? legacyRecruitBlock(c)
+            : ((c.max_slots > 0 && (c.current_slots || 0) >= c.max_slots) ? { kind: "full", label: "모집 마감" } : null);
+          const isFull = !!_blk;
 
           let actionBtn = "";
-          if (isFull) {
-            actionBtn = `<button class="rc-apply-btn rc-closed" disabled><i class="fas fa-ban"></i> 모집 마감</button>`;
+          if (_blk) {
+            actionBtn = `<button class="rc-apply-btn rc-closed" disabled><i class="fas ${_blk.kind === "weekend" ? "fa-moon" : "fa-ban"}"></i> ${escHtml(_blk.label)}</button>`;
           } else if (c.chat_url) {
             // 카톡 주소는 onclick 코드에 끼우지 않고 data- 속성 글자로 읽는다(따옴표가 든 값이 스크립트로 실행되던 구멍 — 점검 L3)
             actionBtn = `<button class="rc-apply-btn rc-kakao" data-chat-url="${_escAttrX(c.chat_url)}" onclick="handleApplyClick(this.dataset.chatUrl)"><i class="fas fa-comment"></i> 참여 신청하기</button>`;
@@ -4685,7 +4729,7 @@ function _renderRecruitPreview(json) {
                 <div class="rc-body">
                   <div class="rc-card-top">
                     ${channel ? `<span class="rc-channel">${escHtml(channel)}</span>` : ""}
-                    <span class="rc-status${isFull?" rc-status-full":""}">${isFull?"모집마감":"모집중"}</span>
+                    <span class="rc-status${isFull?" rc-status-full":""}">${!isFull?"모집중":_blk.kind==="weekend"?(c.closedKind==="holiday"?"공휴일 미게시":"주말 미게시"):"모집마감"}</span>
                     ${c.manager ? `<span class="rc-manager">${managerEmoji} ${escHtml(c.manager)}</span>` : ""}
                   </div>
                   <div class="rc-title">${escHtml(c.title)}</div>
@@ -4719,6 +4763,8 @@ function _renderRecruitPreview(json) {
     if (el2) el2.innerHTML = html;
     // 참여형 오픈예정 카운트다운 틱 + 0 도달 시 재조회(오픈 전환)
     if (partHtml && window.CampCards) CampCards.startTicker(loadRecruitPreview);
+    // ★ 결정 434 보강: 새로 불러온 [뒤로](안드로이드 크롬)면 목록이 그려진 지금 떠날 때 자리로 한 번 되돌린다(도우미 한 곳 · 홈 탭만 · 없으면 종전)
+    try { if (window.ListScrollKeep) ListScrollKeep.ready(() => ((_currentTab === "home" || _currentTab === "all") ? "home:" + _rcKind : "")); } catch (_) {}
   } catch(e) {
     const errHtml = `<div class="empty-state"><i class="fas fa-exclamation-circle"></i>모집공고 렌더 실패</div>`;
     const el1 = document.getElementById("recruitPreviewList");
