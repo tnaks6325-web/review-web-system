@@ -262,3 +262,39 @@ test('L3-3 공유 목록 머리 숫자 = 「지금 참여 가능 N건」 — 품
   assert.strictEqual(t, '지금 참여 가능 4건', '머리 숫자 :: ' + t);
 });
 
+/* ═══ L8 성능 ═══════════════════════════════════════════════════ */
+test('L8-1 공유 목록: 존재하지 않는 구글 글꼴(Pretendard · 400)을 요청하지 않는다 + 글꼴 연결 선행(preconnect)', () => {
+  assert.ok(!/fonts\.googleapis\.com\/css2\?family=Pretendard/.test(RECRUIT));
+  assert.match(RECRUIT, /<link rel="preconnect" href="https:\/\/cdn\.jsdelivr\.net" crossorigin>/);
+  assert.match(INDEX.slice(0, INDEX.indexOf('</head>')), /<link rel="preconnect" href="https:\/\/cdn\.jsdelivr\.net" crossorigin\s*\/?>/);
+});
+test('L8-2 글꼴 버전 고정 — toss-theme.css 의 Pretendard 는 @latest 가 아니라 @1.3.9(현재 latest 와 같은 파일)', () => {
+  assert.ok(!/pretendard@latest/.test(TOSS));
+  assert.match(TOSS, /@import url\('https:\/\/cdn\.jsdelivr\.net\/gh\/orioncactus\/pretendard@1\.3\.9\/dist\/web\/variable\/pretendardvariable-dynamic-subset\.min\.css'\)/);
+});
+test('L8-3 공유 목록: 직원 공고수정 창 전용 모듈(campaign-workdetail.js 43KB)은 직원 토큰이 있을 때만 받는다', () => {
+  assert.ok(!/<script src="js\/campaign-workdetail\.js"><\/script>/.test(RECRUIT), '리뷰어에게도 항상 받는다');
+  const head = RECRUIT.slice(0, RECRUIT.indexOf('</head>'));
+  const m = /<script id="wd-staff-441">[^<]*campaign-workdetail\.js[^<]*<\/script>/.exec(head);
+  assert.ok(m, '직원 조건부 로더 없음');
+  // 실행: 직원 토큰이 있을 때만 script 를 단다
+  const run = (store) => {
+    const added = [];
+    const sb = { sessionStorage: { getItem: (k) => store[k] || null }, localStorage: { getItem: () => null },
+      document: { createElement: () => ({}), head: { appendChild: (s) => added.push(s.src) }, write: (s) => added.push(s) } };
+    vm.runInNewContext(m[0].replace(/^<script[^>]*>|<\/script>$/g, ''), sb);
+    return added;
+  };
+  assert.deepStrictEqual(run({}), [], '리뷰어: 받지 않는다');
+  const staff = run({ admin_token: 'x' }); assert.ok(staff.length === 1 && /campaign-workdetail\.js/.test(String(staff[0])), '직원(admin_token): 받는다');
+  const scoped = run({ rapp_camp_edit_token: 'x' }); assert.ok(scoped.length === 1, '공고수정 스코프 토큰: 받는다');
+  assert.match(CARDS, /function _adminTok\(\)[\s\S]{0,400}admin_token[\s\S]{0,200}rapp_camp_edit_token/, '로더가 따라 쓰는 판정(_adminTok)과 같은 세 칸');
+});
+test('L8-4 사진(카드): decoding=async + 크기 힌트(width/height) + 지연 로딩 유지', () => {
+  const CC = loadCards();
+  const h = CC.cardHtml(CARD.open);
+  const img = /<img class="pt-img"[^>]*>/.exec(h);
+  assert.ok(img, 'img 없음');
+  assert.match(img[0], /loading="lazy"/); assert.match(img[0], /decoding="async"/);
+  assert.match(img[0], /width="400"/); assert.match(img[0], /height="400"/);
+});

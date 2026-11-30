@@ -796,7 +796,7 @@
     const pct = quota > 0 ? Math.max(3, Math.min(100, Math.round((today / quota) * 100))) : 0;
 
     const thumbInner = c.thumbnail_url
-      ? `<img class="pt-img"${_ptImgAttrs(c.thumbnail_url)} alt="" loading="lazy">`
+      ? `<img class="pt-img"${_ptImgAttrs(c.thumbnail_url)} alt="" width="400" height="400" loading="lazy" decoding="async">`
       : `<div class="pt-ph">🛍️</div>`;
     // 인기상품만 관리자에게 ON/OFF로 제공한다. 별표 우선노출은 제거됐다.
     const popToggle = c.participation_mode && (admin || _realAdminTok())
