@@ -2,7 +2,11 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script id="ios-zoom-441">/* 결정 441(점검 M7) — 손가락 확대를 막지 않는다. 종전엔 viewport 에 user-scalable=no·maximum-scale=1 이 있어 안드로이드에서 글자를 키울 수 없었다.
+     결정 388 과 같은 방식: 아이폰 사파리는 16px 보다 작은 입력칸을 누르면 화면을 확대하고 키보드를 닫아도 둔다 → 아이폰에서만 maximum-scale=1 을 붙인다
+     (사파리는 이 값으로 「누를 때 자동 확대」만 막고 손가락 벌려 확대는 그대로 허용). 안드로이드 크롬은 자동 확대가 없고 이 값이 핀치까지 막으므로 붙이지 않는다. */
+  (function(){try{var ua=navigator.userAgent||'';var ios=/iP(hone|od|ad)/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);if(!ios)return;var m=document.querySelector('meta[name="viewport"]');if(m&&!/maximum-scale/.test(m.content))m.setAttribute('content',m.getAttribute('content')+', maximum-scale=1.0');}catch(_){}})();</script>
 <title>리뷰 캠페인 모집</title>
 <!-- PWA -->
 <link rel="manifest" href="/manifest.webmanifest"/>
@@ -267,11 +271,11 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
   <!-- 127: 체험단 종류 탭 (리뷰/블로그) — 화면 필터일 뿐, 카드 렌더러는 한 벌 -->
   <div class="rc-kind-tabs" style="display:flex;gap:6px;margin:0 0 12px">
     <button type="button" class="rc-kt" data-kind="review" onclick="setRecruitKind('review')"
-      style="flex:0 0 auto;font-size:.8rem;font-weight:800;padding:7px 16px;border-radius:999px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">리뷰체험단</button>
+      style="flex:0 0 auto;font-size:.8rem;font-weight:800;padding:7px 16px;min-height:40px;border-radius:999px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">리뷰체험단</button>
     <button type="button" class="rc-kt" data-kind="blog" onclick="setRecruitKind('blog')"
-      style="flex:0 0 auto;font-size:.8rem;font-weight:800;padding:7px 16px;border-radius:999px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">블로그체험단</button>
+      style="flex:0 0 auto;font-size:.8rem;font-weight:800;padding:7px 16px;min-height:40px;border-radius:999px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">블로그체험단</button>
     <button type="button" class="rc-kt" data-kind="qna" onclick="setRecruitKind('qna')"
-      style="flex:0 0 auto;font-size:.8rem;font-weight:800;padding:7px 16px;border-radius:999px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">Q&amp;A체험단</button>
+      style="flex:0 0 auto;font-size:.8rem;font-weight:800;padding:7px 16px;min-height:40px;border-radius:999px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">Q&amp;A체험단</button>
   </div>
   <div id="rcLoading" class="rc-loading">
     <i class="fas fa-circle-notch"></i>
@@ -352,6 +356,7 @@ function setRecruitKind(k){
 function _rcPaintKindTabs(){
   document.querySelectorAll(".rc-kind-tabs .rc-kt").forEach(b => {
     const on = b.dataset.kind === _rcKind;
+    b.setAttribute("aria-pressed", on ? "true" : "false");   // 결정 441(M7): 지금 고른 탭을 화면 읽기 프로그램에도 알린다
     b.style.background = on ? "#6C5CE7" : "#fff";
     b.style.borderColor = on ? "#6C5CE7" : "#E5E7EB";
     b.style.color = on ? "#fff" : "#6B7280";

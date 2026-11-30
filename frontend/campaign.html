@@ -2,7 +2,11 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <script id="ios-zoom-441">/* 결정 441(점검 M7) — 손가락 확대를 막지 않는다. 종전엔 viewport 에 user-scalable=no·maximum-scale=1 이 있어 안드로이드에서 글자를 키울 수 없었다.
+     결정 388 과 같은 방식: 아이폰 사파리는 16px 보다 작은 입력칸을 누르면 화면을 확대하고 키보드를 닫아도 둔다 → 아이폰에서만 maximum-scale=1 을 붙인다
+     (사파리는 이 값으로 「누를 때 자동 확대」만 막고 손가락 벌려 확대는 그대로 허용). 안드로이드 크롬은 자동 확대가 없고 이 값이 핀치까지 막으므로 붙이지 않는다. */
+  (function(){try{var ua=navigator.userAgent||'';var ios=/iP(hone|od|ad)/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);if(!ios)return;var m=document.querySelector('meta[name="viewport"]');if(m&&!/maximum-scale/.test(m.content))m.setAttribute('content',m.getAttribute('content')+', maximum-scale=1.0');}catch(_){}})();</script>
   <title>캠페인 참여 — 아이에이리뷰</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css"/>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
@@ -21,7 +25,7 @@
     .hd{background:linear-gradient(135deg,var(--p) 0%,#3182f6 100%);position:sticky;top:0;z-index:100;box-shadow:0 2px 16px #3182f630}
     .hd-in{display:flex;align-items:center;gap:10px;padding:14px 16px;max-width:600px;margin:0 auto}
     .hd-back{background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:10px;
-      width:36px;height:36px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;text-decoration:none}
+      width:40px;height:40px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;text-decoration:none}   /* 결정 441(M7): 누르는 자리 36→40px */
     .hd-tt{color:#fff;font-weight:700;font-size:1rem;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .sec{padding:12px 14px 0}
     .cardbx{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 2px 12px rgba(0,0,0,.05)}

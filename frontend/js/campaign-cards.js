@@ -384,6 +384,27 @@
         border-radius:99px;padding:1px 8px;flex-shrink:0}
       .pcard .pt-sash.ready{background:linear-gradient(0deg,rgba(11,122,91,.88),rgba(18,184,134,.72))}
       .pcard .pt-sash.ready .ps-t{color:#fff;font-size:.64rem;font-weight:900}
+      /* 결정 441 — 카드 제목은 진짜 링크(길게 눌러 새 탭 · 화면 읽기 프로그램). 모양은 제목 글자 그대로, 키보드로 올 때만 테두리 */
+      .pcard .ptitle a{color:inherit;text-decoration:none;display:inline}
+      .pcard .ptitle a:focus-visible{outline:2px solid #3182f6;outline-offset:2px;border-radius:4px}
+      .pcard .pbtn[tabindex="-1"]:focus-visible{outline:2px solid #3182f6;outline-offset:2px}
+      /* 결정 441 — 리뷰어 카드 글자 하한(모집안내 점검 M7): 9~10px 글자를 손가락으로 읽기 어렵다 → 11px(.69rem) 이상.
+         ★ 관리자 격자(.pc-admin)는 :not 으로 제외 — 직원 화면 불변. 위의 기존 규칙은 그대로 두고 아래에서 덮는다(행 보기 규칙도 이긴다). */
+      .pcards-grid:not(.pc-admin) .pcard .pt-badge{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-ribbon{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-pop{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-ovl .ol{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-ovl .lab{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-ovl .live-pill{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-live{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pmeta{font-size:.72rem}
+      .pcards-grid:not(.pc-admin) .pcard .pg-row{font-size:.72rem}
+      .pcards-grid:not(.pc-admin) .pcard .pnote{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-sash.lock .ps-t{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-sash.lock .ps-d{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-sash.ready .ps-t{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .ppausechip{font-size:.69rem !important}
+      .pcards-grid:not(.pc-admin) .pcard .poptchip{font-size:.69rem !important}
     `;
     document.head.appendChild(st);
   }
@@ -999,6 +1020,14 @@
     else if (c.state === 'soft_full' && (c.stateReason === 'receipt_full' || c.work_kind === 'receipt')) footer = `<button type="button" class="pbtn off">마감</button><div class="pnote">영수증이 모두 나갔어요</div>`;   // 🧾 결정 434
     else if (c.state === 'soft_full') footer = `<button type="button" class="pbtn off">잔여 대기 중</button>`;
 
+    // ★ 결정 441(M7): 카드 안 단추(리뷰어 카드만)는 화면 읽기 프로그램이 「참여하기 단추」만 줄줄이 읽지 않게 공고 제목을 이름에 넣고,
+    //   탭 키 순서는 제목 링크가 맡는다(같은 곳으로 가는 단추까지 서면 카드마다 두 번 선다). 눌러서 가는 동작은 종전(카드 전체 클릭) 그대로.
+    if (!admin && footer) {
+      const _ttl = _esc(c.title || '(제목 없음)');
+      footer = footer.replace(/<button type="button" class="(pbtn [a-z]+)">([^<]*)<\/button>/g,
+        (m, cls, label) => `<button type="button" class="${cls}" tabindex="-1" aria-label="${label} — ${_ttl}">${label}</button>`);
+    }
+
     if (admin) {
       // 관리자: 카드 본문을 눌러도 이동하지 않는다(작업은 하단 액션 바로 명시적으로).
       //   삭제 모드일 때만 카드 전체가 선택 대상이 된다.
@@ -1034,7 +1063,7 @@
            onclick="location.href='campaign.html?id=${encodeURIComponent(c.id)}'">
         <div class="pthumb">${thumbInner}${overlay}${badges}${topleft}${repurchaseSash}${editChip}${moChip}</div>
         <div class="pbody">
-          <h3 class="ptitle">${_esc(c.title || '(제목 없음)')}</h3>
+          <h3 class="ptitle"><a href="campaign.html?id=${encodeURIComponent(c.id)}" onclick="event.stopPropagation()">${_esc(c.title || '(제목 없음)')}</a></h3>
           ${c.nowRecruiting ? `<div class="pt-now" style="font-size:.74rem;font-weight:700;color:#1D4ED8;margin:-2px 0 4px">지금 모집: ${_esc(c.nowRecruiting)}</div>` : ''}
           <div class="pmeta">${timeTxt ? `<span>${timeIcon} ${_esc(timeTxt)}</span>` : ''}${isBlogCard ? '<span class="pt-live">승인제</span>' : (now === 'join' ? '<span class="pt-live">바로참여</span>' : '')}${fee ? `<span class="pt-fee">💰 ${_esc(fee)}</span>` : ''}</div>
           ${_optChip(c)}

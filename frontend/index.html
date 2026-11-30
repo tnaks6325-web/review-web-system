@@ -2,7 +2,11 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <script id="ios-zoom-441">/* 결정 441(점검 M7) — 손가락 확대를 막지 않는다. 종전엔 viewport 에 user-scalable=no·maximum-scale=1 이 있어 안드로이드에서 글자를 키울 수 없었다.
+     결정 388 과 같은 방식: 아이폰 사파리는 16px 보다 작은 입력칸을 누르면 화면을 확대하고 키보드를 닫아도 둔다 → 아이폰에서만 maximum-scale=1 을 붙인다
+     (사파리는 이 값으로 「누를 때 자동 확대」만 막고 손가락 벌려 확대는 그대로 허용). 안드로이드 크롬은 자동 확대가 없고 이 값이 핀치까지 막으므로 붙이지 않는다. */
+  (function(){try{var ua=navigator.userAgent||'';var ios=/iP(hone|od|ad)/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);if(!ios)return;var m=document.querySelector('meta[name="viewport"]');if(m&&!/maximum-scale/.test(m.content))m.setAttribute('content',m.getAttribute('content')+', maximum-scale=1.0');}catch(_){}})();</script>
   <title>아이에이리뷰</title>
   <!-- PWA -->
   <link rel="manifest" href="/manifest.webmanifest"/>
@@ -593,7 +597,7 @@
   /* ===== 모집공고 종류 탭 (127 — 리뷰체험단/블로그체험단) ===== */
   .rc-kind-tabs{display:flex;gap:6px;margin:2px 0 10px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
   .rc-kind-tabs::-webkit-scrollbar{display:none}
-  .rc-kt{flex:0 0 auto;font-size:.78rem;font-weight:800;padding:6px 14px;border-radius:999px;border:1.5px solid var(--border,#E5E7EB);background:#fff;color:#6B7280;cursor:pointer}
+  .rc-kt{flex:0 0 auto;font-size:.78rem;font-weight:800;padding:6px 14px;border-radius:999px;border:1.5px solid var(--border,#E5E7EB);background:#fff;color:#6B7280;cursor:pointer;min-height:40px;display:inline-flex;align-items:center}   /* 결정 441(M7): 누르는 자리 29→40px(권장 44) */
   .rc-kt.on{background:var(--p,#6C5CE7);border-color:var(--p,#6C5CE7);color:#fff}
   .rc-kt .n{font-weight:700;opacity:.85;margin-left:3px;font-size:.7rem}
   /* 320 폭 휴대폰: 세 탭이 한 줄에 들어가게 여백만 줄인다(넘치면 위 overflow-x 로 탭 줄 안에서만 넘김 —
@@ -605,7 +609,7 @@
   /* ===== 모집공고 카드/행 전환 토글 ===== */
   .rc-title-row{ justify-content:space-between; }
   .rc-viewtoggle{ display:inline-flex; background:#ECEDF2; border-radius:11px; padding:3px; gap:2px; flex-shrink:0; }
-  .rc-viewtoggle button{ width:36px; height:30px; border:none; background:none; border-radius:9px; color:var(--t3); font-size:.9rem; cursor:pointer; transition:.15s; display:grid; place-items:center; }
+  .rc-viewtoggle button{ width:40px; height:36px; border:none; background:none; border-radius:9px; color:var(--t3); font-size:.9rem; cursor:pointer; transition:.15s; display:grid; place-items:center; }
   .rc-title-tools{ display:inline-flex; align-items:center; gap:8px; }
   .rc-edit-login{ border:1px solid #E5E8EB; background:#fff; color:var(--t3); font:inherit; font-size:.72rem; font-weight:700; border-radius:9px; padding:6px 9px; cursor:pointer; white-space:nowrap; }
   .rc-edit-login:hover{ color:#3182f6; border-color:#C9DCFB; }
@@ -813,8 +817,8 @@
           <!-- 결정 257: 인트라넷 관리자만 — 직원용 주소(?staff=1)로 들어온 탭에서만 보인다(일반 리뷰어 화면엔 없음) -->
           <button type="button" class="rc-edit-login" style="display:none" title="인트라넷 관리자만 공고를 고칠 수 있어요" onclick="openCampEditLogin()"><i class="fas fa-pen"></i> 공고 수정</button>
           <span class="rc-viewtoggle">
-            <button type="button" class="rc-vt-list" title="행으로 보기" onclick="setRecruitView('row')"><i class="fas fa-list"></i></button>
-            <button type="button" class="rc-vt-card" title="카드로 보기" onclick="setRecruitView('card')"><i class="fas fa-table-cells-large"></i></button>
+            <button type="button" class="rc-vt-list" title="행으로 보기" aria-label="행으로 보기" aria-pressed="false" onclick="setRecruitView('row')"><i class="fas fa-list"></i></button>
+            <button type="button" class="rc-vt-card" title="카드로 보기" aria-label="카드로 보기" aria-pressed="false" onclick="setRecruitView('card')"><i class="fas fa-table-cells-large"></i></button>
           </span>
         </span>
       </div>
@@ -1168,8 +1172,8 @@
           <!-- 결정 257: 인트라넷 관리자만 — 직원용 주소(?staff=1)로 들어온 탭에서만 보인다(일반 리뷰어 화면엔 없음) -->
           <button type="button" class="rc-edit-login" style="display:none" title="인트라넷 관리자만 공고를 고칠 수 있어요" onclick="openCampEditLogin()"><i class="fas fa-pen"></i> 공고 수정</button>
           <span class="rc-viewtoggle">
-            <button type="button" class="rc-vt-list" title="행으로 보기" onclick="setRecruitView('row')"><i class="fas fa-list"></i></button>
-            <button type="button" class="rc-vt-card" title="카드로 보기" onclick="setRecruitView('card')"><i class="fas fa-table-cells-large"></i></button>
+            <button type="button" class="rc-vt-list" title="행으로 보기" aria-label="행으로 보기" aria-pressed="false" onclick="setRecruitView('row')"><i class="fas fa-list"></i></button>
+            <button type="button" class="rc-vt-card" title="카드로 보기" aria-label="카드로 보기" aria-pressed="false" onclick="setRecruitView('card')"><i class="fas fa-table-cells-large"></i></button>
           </span>
         </span>
       </div>
@@ -4558,6 +4562,7 @@ function setRecruitKind(k){
 function _rcPaintKindTabs(counts){
   document.querySelectorAll(".rc-kind-tabs .rc-kt").forEach(b => {
     b.classList.toggle("on", b.dataset.kind === _rcKind);
+    b.setAttribute("aria-pressed", b.dataset.kind === _rcKind ? "true" : "false");   // 결정 441(M7): 지금 고른 탭을 화면 읽기 프로그램에도 알린다
     if (counts) {
       const n = counts[b.dataset.kind] || 0;
       b.innerHTML = (_RC_KINDS[b.dataset.kind] || "리뷰체험단").replace("&", "&amp;") + (n ? `<span class="n">${n}</span>` : "");
@@ -4884,8 +4889,8 @@ function applyRecruitView(){
     el.classList.toggle('rc-view-card', v === 'card');
     el.classList.toggle('rc-view-row',  v !== 'card');
   });
-  document.querySelectorAll('.rc-vt-card').forEach(b => b.classList.toggle('on', v === 'card'));
-  document.querySelectorAll('.rc-vt-list').forEach(b => b.classList.toggle('on', v !== 'card'));
+  document.querySelectorAll('.rc-vt-card').forEach(b => { b.classList.toggle('on', v === 'card'); b.setAttribute('aria-pressed', v === 'card' ? 'true' : 'false'); });   // 결정 441(M7): 지금 보기를 화면 읽기 프로그램에도 알린다
+  document.querySelectorAll('.rc-vt-list').forEach(b => { b.classList.toggle('on', v !== 'card'); b.setAttribute('aria-pressed', v !== 'card' ? 'true' : 'false'); });
 }
 
 /* ═══ 첫 이용 온보딩 ═══ */
