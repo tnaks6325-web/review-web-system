@@ -253,7 +253,7 @@ const CASH_RECEIPT_SAMPLES = ['현금영수증', '현금 영수증', '현금영�
     /const _isBlogTab = exp\.workKind === 'blog' \|\| exp\.workKind === 'qna' \|\| exp\.workKind === 'booking' \|\| exp\.workKind === 'receipt';/.test(isrc)
     && /exp\.workKind === 'receipt' \? 'receipt_review_tab'/.test(isrc)
     && /checks\.duplicate = await classifyDuplicateContext\(\{\n\s*dup: await findDuplicate\(/.test(isrc));
-  t('★ 2차: 예약 리뷰 판독(결정 412)은 예약리뷰만 — receipt 는 상품 리뷰 판별도 예약 판독도 아닌 skip 갈래',
+  t('★ 2차: _bookingReview 줄(결정 412)은 글자 그대로 — 영수증 갈래는 그 아래 _receiptReview 로 따로 선언(결정 440 · receiptCaptureCheck 가 고정)',
     /const _bookingReview = isReview && exp\.workKind === 'booking';/.test(isrc));
   const dg = S('src/routes/diag.routes.js');
   t('★★ 업로드 검수: receipt 탭의 리뷰 칸도 형식 판정·자동 이동·불일치 알림을 만들지 않는다(현금영수증 칸은 종전대로 검사)',
