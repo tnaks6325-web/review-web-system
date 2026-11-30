@@ -397,8 +397,8 @@
       .pcards-grid:not(.pc-admin) .pcard .pt-ovl .lab{font-size:.69rem}
       .pcards-grid:not(.pc-admin) .pcard .pt-ovl .live-pill{font-size:.69rem}
       .pcards-grid:not(.pc-admin) .pcard .pt-live{font-size:.69rem}
-      .pcards-grid:not(.pc-admin) .pcard .pmeta{font-size:.72rem}
-      .pcards-grid:not(.pc-admin) .pcard .pg-row{font-size:.72rem}
+      .pcards-grid:not(.pc-admin) .pcard .pmeta{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pg-row{font-size:.69rem}
       .pcards-grid:not(.pc-admin) .pcard .pnote{font-size:.69rem}
       .pcards-grid:not(.pc-admin) .pcard .pt-sash.lock .ps-t{font-size:.69rem}
       .pcards-grid:not(.pc-admin) .pcard .pt-sash.lock .ps-d{font-size:.69rem}
