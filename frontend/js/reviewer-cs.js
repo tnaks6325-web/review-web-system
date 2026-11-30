@@ -29,6 +29,14 @@
     if (typeof showToast === "function") { try { showToast(msg, err); return; } catch (_) {} }
     alert(msg);
   }
+  // ★ 결정 359 — 오류 문구는 api.js 단일 출처(apiFriendlyErrorMessage)로 쉬운 한국어로 바꾼다.
+  //   옛 api.js 가 캐시에 남아 함수가 없으면 종전 문구 그대로(배포 순서가 갈려도 멈추지 않는다).
+  function friendlyErr(e, fallback) {
+    try { if (typeof apiFriendlyErrorMessage === "function") return apiFriendlyErrorMessage(e, fallback); } catch (_) {}
+    return (e && (e.message || e.error)) || fallback || "잠시 후 다시 시도해 주세요.";
+  }
+  // 응답 판정 — 통신 실패({ok:false|error})·서버 오류(200+{error})를 모두 실패로 본다(결정 359 · 결정 028 과 같은 본문 판정).
+  function failed(d) { return !d || d.ok === false || !!d.error; }
   function timeFmt(iso) {
     if (!iso) return "";
     try { return new Date(iso).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
@@ -69,11 +77,18 @@
       try {
         const d = await gasGet({ action: "csReviewerUnread", phone8: user.phone8 });
         const cur = getUser();
-        if (cur && String(cur.phone8) === key && d && d.ok !== false) setTabBadge(d.totalUnread || 0);
+        // ★ 결정 359: 조회 실패면 배지를 0으로 지우지 않고 그대로 둔다(모르는 것을 "0건"으로 꾸미지 않는다).
+        if (cur && String(cur.phone8) === key && !failed(d)) setTabBadge(d.totalUnread || 0);
       } catch (_) {}
       finally { _unreadAt = Date.now(); _unreadInflight = null; }
     })();
     return _unreadInflight;
+  }
+
+  // ── 휴대폰 뒤로가기 = 대화창 닫기(결정 372 · js/reviewer-sheet-back.js) ──
+  //   도우미가 없는 화면·옛 캐시에서는 아무 일도 하지 않는다.
+  function sheetBack(kind, id, close) {
+    try { if (window.RhSheetBack && typeof window.RhSheetBack[kind] === "function") window.RhSheetBack[kind](id, close); } catch (_) {}
   }
 
   // ── 공통 오버레이 ──
@@ -87,12 +102,33 @@
       document.body.appendChild(ov);
     }
     ov.style.display = "flex";
+    fitToVisible();
     return ov;
+  }
+  /* ★ 결정 391 — 휴대폰 키보드가 올라오면 대화창을 「지금 보이는 영역」에 맞춘다.
+     키보드가 떠도 화면 틀(레이아웃) 높이는 그대로라, 아래에 붙은 84vh 창은 입력칸을 보이려고 위로 밀려
+     머리(제목·뒤로·닫기)가 화면 밖으로 사라졌다(아이폰 사파리·안드로이드 크롬 실기 공통).
+     보이는 영역(visualViewport)의 위치·높이로 덮개를 옮기고, 창 높이는 그 높이를 넘지 않게 한다.
+     visualViewport 가 없는 브라우저는 종전 그대로(덮개 inset:0). 키보드가 내려가면 높이가 돌아와 종전 모양이 된다. */
+  function fitToVisible() {
+    const ov = document.getElementById("rcsOverlay");
+    const vv = window.visualViewport;
+    if (!ov || !vv || ov.style.display === "none") return;
+    ov.style.top = Math.round(vv.offsetTop) + "px";
+    ov.style.bottom = "auto";
+    ov.style.height = Math.round(vv.height) + "px";
+    const sheet = ov.firstElementChild;
+    if (sheet) sheet.style.maxHeight = Math.round(vv.height) + "px";
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", fitToVisible);
+    window.visualViewport.addEventListener("scroll", fitToVisible);
   }
   function closeAll() {
     _open = null;
     const ov = document.getElementById("rcsOverlay");
     if (ov) ov.style.display = "none";
+    sheetBack('closed', 'csChat');
   }
 
   const SHEET = "background:#fff;width:560px;max-width:100vw;height:84vh;border-radius:18px 18px 0 0;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 -6px 30px rgba(0,0,0,.2)";
@@ -117,6 +153,7 @@
     const headerSub = "관리자에게 문의를 남겨주세요";
     _pending = [];                                   // 방을 바꾸면 이전 첨부는 버린다
     const ov = overlay();
+    sheetBack('opened', 'csChat', backToInbox);
     ov.innerHTML = `<div style="${SHEET}">
       <div style="padding:12px 14px;border-bottom:1px solid #eef2f7;display:flex;align-items:center;gap:8px">
         <button onclick="ReviewerCS.back()" style="width:30px;height:30px;border:none;background:#F3F4F6;border-radius:8px;color:#6B7280;cursor:pointer"><i class="fas fa-arrow-left"></i></button>
@@ -140,6 +177,7 @@
         <button id="rcsSendBtn" onclick="ReviewerCS.send()" style="width:44px;height:44px;border:none;background:#3182f6;color:#fff;border-radius:12px;font-size:1rem;cursor:pointer;flex-shrink:0"><i class="fas fa-paper-plane"></i></button>
       </div>
     </div>`;
+    fitToVisible();
     await reloadChat();
   }
 
@@ -151,14 +189,16 @@
       // 예전 호출부를 위한 폴백이다. 서버는 threadId와 phone8 소유권을 함께 확인한다.
       const data = await gasGet({ action: "csReviewerMessages", phone8: user.phone8,
         threadId: _open.threadId || undefined, campaignKey: _open.campaignKey });
-      if (!data || data.ok === false) throw new Error((data && data.error) || "불러오기 실패");
+      if (failed(data)) throw new Error((data && data.error) || "대화를 불러오지 못했어요.");
+      if (!_open) return;
       _open.threadId = data.threadId || _open.threadId;
       renderMessages(data.messages || []);
       // 이 방을 열람하면 서버에서 해당 방 미확인이 리셋됨 → 탭 총 뱃지 갱신
       refreshUnread(true);
     } catch (err) {
       const box = document.getElementById("rcsThread");
-      if (box) box.innerHTML = `<div style="text-align:center;color:#EF4444;font-size:.82rem">오류: ${esc(err.message)}</div>`;
+      // ★ 결정 359: 실패를 빈 방(「첫 메시지를 남겨보세요」)으로 보이지 않는다 — 이유 + [다시 불러오기].
+      if (box) box.innerHTML = `<div style="text-align:center;color:#EF4444;font-size:.82rem;line-height:1.6">대화를 불러오지 못했어요<br><span style="color:#9CA3AF;font-size:.76rem">${esc(friendlyErr(err, "잠시 후 다시 시도해 주세요."))}</span><br><button type="button" onclick="ReviewerCS.reload()" style="margin-top:8px;border:1px solid #e5e7eb;background:#fff;color:#374151;border-radius:10px;padding:6px 14px;font-size:.8rem;cursor:pointer">다시 불러오기</button></div>`;
     }
   }
 
@@ -238,10 +278,10 @@
       try {
         const d = await gasPost({ action: "csReviewerUpload", phone8: user.phone8, fileName: f.name,
                                   mimeType: f.type, imageBase64: dataUrl }, 120000);
-        if (!d || d.ok === false || !d.url) throw new Error((d && d.error) || "업로드 실패");
+        if (failed(d) || !d.url) throw new Error((d && d.error) || "업로드 실패");
         item.url = d.url;
       } catch (e) {
-        toast("사진 업로드 실패: " + e.message, true);
+        toast("사진 업로드 실패: " + friendlyErr(e, "잠시 후 다시 시도해 주세요."), true);
         const idx = _pending.indexOf(item);
         if (idx > -1) _pending.splice(idx, 1);
       }
@@ -256,15 +296,40 @@
       v = document.createElement("div");
       v.id = "rcsImgView";
       v.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9800;display:flex;align-items:center;justify-content:center;padding:16px";
-      v.onclick = () => { v.style.display = "none"; };
+      v.onclick = () => { v.style.display = "none"; sheetBack('closed', 'csImage'); };
       document.body.appendChild(v);
     }
     v.innerHTML = `<img src="${esc(url)}" style="max-width:100%;max-height:100%;border-radius:10px">`;
     v.style.display = "flex";
+    sheetBack('opened', 'csImage', () => { v.style.display = "none"; sheetBack('closed', 'csImage'); });
   }
 
+  // ★ 결정 359: 보내기 성공이 확인된 뒤에만 입력칸·첨부를 비운다. 실패하면 쓴 글·사진을 그대로 두고 이유를 알린다.
+  //   (종전: 보내기 전에 먼저 비우고 `ok === false` 만 실패로 봐서, 통신 실패 {error} 때 글이 아무 안내 없이 사라졌다)
+  // ★ 결정 361: 쓴 글 하나마다 키(clientMsgId)를 만들어, 같은 글을 다시 보낼 때마다 같은 키를 싣는다.
+  //   시간 초과·끊김으로 응답만 못 받았는데 실제로는 저장됐으면, 서버가 같은 키를 알아보고 새로 저장하지 않는다(두 번 남지 않음).
+  //   키는 「계정·방·글·사진」이 같을 때만 다시 쓴다 — 글이나 사진을 고치면 새 키(고친 글이 조용히 버려지지 않게).
+  //   성공이 확인되면 키를 버린다(그다음 같은 글을 또 보내는 건 새 메시지).
+  let _sending = false;
+  let _draftKey = null;       // { fp, key }
+  function newMsgKey() {
+    try { if (typeof crypto !== "undefined" && crypto && typeof crypto.randomUUID === "function") return crypto.randomUUID(); } catch (_) {}
+    let hex = "";
+    try {
+      if (typeof crypto !== "undefined" && crypto && typeof crypto.getRandomValues === "function") {
+        const a = new Uint8Array(16); crypto.getRandomValues(a);
+        hex = Array.prototype.map.call(a, b => ("0" + b.toString(16)).slice(-2)).join("");
+      }
+    } catch (_) { hex = ""; }
+    if (!hex) for (let i = 0; i < 4; i++) hex += Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, "0");
+    return "rcs-" + Date.now().toString(36) + "-" + hex;
+  }
+  function draftKeyFor(fp) {
+    if (!_draftKey || _draftKey.fp !== fp) _draftKey = { fp, key: newMsgKey() };
+    return _draftKey.key;
+  }
   async function send() {
-    if (!_open) return;
+    if (!_open || _sending) return;
     const user = getUser();
     const ta = document.getElementById("rcsInput");
     if (!ta) return;
@@ -273,24 +338,37 @@
     if (_pending.some(p => !p.url)) { toast("사진 업로드가 끝나면 전송할 수 있어요"); return; }
     const imageUrls = _pending.map(p => p.url).filter(Boolean);
     if (!content && imageUrls.length === 0) return;
-    ta.value = ""; ta.style.height = "auto";
+    const room = _open;
     const sentAttach = _pending.slice();
-    _pending = []; renderAttachBar();
+    const fp = JSON.stringify([String(user && user.phone8 || ""), room.campaignKey || "", room.campaignSource || "", content, imageUrls]);
+    const clientMsgId = draftKeyFor(fp);
+    const btn = document.getElementById("rcsSendBtn");
+    _sending = true;
+    if (btn) btn.disabled = true;
+    let data = null;
     try {
-      const data = await gasPost({
+      data = await gasPost({
         action: "csReviewerSend", phone8: user.phone8, name: user.name,
-        campaignKey: _open.campaignKey, campaignLabel: _open.campaignLabel,
-        campaignSource: _open.campaignSource, content, imageUrls,
+        campaignKey: room.campaignKey, campaignLabel: room.campaignLabel,
+        campaignSource: room.campaignSource, content, imageUrls, clientMsgId,
       });
-      if (!data || data.ok === false) throw new Error((data && data.error) || "전송 실패");
-      _open.threadId = data.threadId || _open.threadId;
-      await reloadChat();
-      if (typeof window.loadCsInbox === "function") { try { window.loadCsInbox(); } catch (_) {} }
-    } catch (err) {
-      toast("전송 오류: " + err.message, true);
-      ta.value = content;
-      _pending = sentAttach; renderAttachBar();   // 실패 시 첨부 복구
+    } catch (err) { data = { ok: false, error: (err && err.message) || "" }; }
+    _sending = false;
+    if (btn) btn.disabled = false;
+    if (failed(data)) {
+      // 같은 키인데 내용이 다르다고 서버가 거절하면(드묾) 키를 버린다 — 다음 [보내기]는 새 메시지로 간다(막다른 길 방지).
+      if (data && data.code === "cs_client_msg_conflict" && _draftKey && _draftKey.key === clientMsgId) _draftKey = null;
+      // 입력칸·첨부는 건드리지 않는다 — 그대로 다시 [보내기] 누르면 된다(같은 키라 두 번 저장되지 않는다).
+      toast("전송하지 못했어요. " + friendlyErr(data, "잠시 후 다시 보내 주세요."), true);
+      return;
     }
+    if (_draftKey && _draftKey.key === clientMsgId) _draftKey = null;   // 성공 확인 → 이 글의 키는 끝
+    room.threadId = data.threadId || room.threadId;
+    if (_open !== room) return;                       // 그 사이 다른 방으로 옮겼다
+    if (ta.value.trim() === content) { ta.value = ""; ta.style.height = "auto"; }
+    _pending = _pending.filter(p => sentAttach.indexOf(p) < 0); renderAttachBar();
+    await reloadChat();
+    if (typeof window.loadCsInbox === "function") { try { window.loadCsInbox(); } catch (_) {} }
   }
 
   // ── SSE (관리자 답장 실시간) ──
@@ -338,5 +416,5 @@
   else init();
 
   window.ReviewerCS = { open: openInbox, openChat, send, back: backToInbox, close: closeAll,
-                        pickFiles, removeAttach, viewImage, refreshUnread, syncSession };
+                        pickFiles, removeAttach, viewImage, refreshUnread, syncSession, reload: reloadChat };
 })();

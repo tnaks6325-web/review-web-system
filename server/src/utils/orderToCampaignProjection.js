@@ -13,6 +13,8 @@
 const { _woCampaignPrefill } = require('./woCampaignPrefill.generated');
 const { CANON } = require('./sharedFields');
 const { canonGuide, imageKey } = require('./guideCanon');
+const { unitInflowType, effectiveInflow } = require('./unitInflow');
+const { normalizeDualChannelProduct } = require('./dualChannel');
 
 function _jsonArr(v) {
   if (v == null || v === '') return [];
@@ -26,7 +28,7 @@ const _memo = (v) => require('../services/requiredDeliveryMemo.service').normali
 function _mix(v) { return CANON.reviewTypeMix(v); }
 
 
-function _optionShape(r) {
+function _optionShape(r, summaryInflow = '') {
   const unitKind = _s(r.unitKind) || 'option';
   // ★ 6단계·D4: 선택지 가이드는 글자 모양이 아니라 {글·사진 자리, 사진(파일 id)} 로 비교한다 — 서버 투영(주소 줄 자리 <img> + 사진 목록)과
   //   공고 창 저장(자리 <img> + 끝에 <img> + 사진 목록)은 리뷰어에게 똑같이 보인다(`utils/guideCanon`). 글은 자리 표시가 든 비교용 글(view).
@@ -49,6 +51,10 @@ function _optionShape(r) {
     inflow_guide_images: g.images.map(imageKey).join(','),
     // 7단계-④ — 마감(참여자가 있어 지우지 않고 닫은 선택지). 오더는 그 줄에 closed:true, 공고는 status='closed'.
     status: r.closed === true || String(r.status || '') === 'closed' ? 'closed' : 'active',
+    // ★ 결정 333 — 그 줄이 실제로 쓰는 유입방식(줄 값 → 없으면 오더·공고 전체 값). 비교는 한쪽이라도 줄 값이 있을 때만(`inflow_explicit`)
+    //   — 전체 값만 다른 기존 작업이 줄마다 "다름" 으로 쏟아지지 않게(전체 값 차이는 이 비교의 대상이 아니다 · 종전 그대로).
+    inflow_type: effectiveInflow(r.inflowType, summaryInflow),
+    inflow_explicit: !!unitInflowType(r.inflowType),
   };
 }
 
@@ -90,11 +96,14 @@ function projectOrderToCampaign(order) {
     //   어느 쪽과도 같다고 보지 않아 연결 판정에서 직원이 고르게 한다(설계 완화 금지 11 · 운영 0건 2026-10-20).
     skip_weekends: (order && (order.skip_weekends === null || order.skip_weekends === undefined || order.skip_weekends === '')) ? 'unset' : (p.skip_weekends ? '1' : '0'),
     required_delivery_memo: _memo(p.required_delivery_memo),
+    ...(p.dualChannelProduct === undefined ? {} : {
+      dual_channel_product: normalizeDualChannelProduct(p.dualChannelProduct),
+    }),
     channel: _s(p.channel),
     landing_url: _s(p.landing_url),
     options: (() => {
       const closed = unitClosedFlags(order && order.product_options_json);
-      return (p.options || []).map((o, i) => _optionShape({ ...o, closed: closed[i] === true }));
+      return (p.options || []).map((o, i) => _optionShape({ ...o, closed: closed[i] === true }, p.inflowType));
     })(),
   };
 }
@@ -103,6 +112,9 @@ function projectOrderToCampaign(order) {
 function readCampaignShared(c, optionRows) {
   const camp = c || {};
   const channel = _s(camp.channel) === '직접입력' ? _s(camp.channel_custom) : _s(camp.channel);
+  let wd = camp.work_detail;
+  if (typeof wd === 'string') { try { wd = JSON.parse(wd); } catch (_) { wd = null; } }
+  const summaryInflow = wd && typeof wd === 'object' ? wd.inflowType : '';
   return {
     time_range: CANON.time(camp.time_range),
     review_fee: CANON.int(camp.review_fee),
@@ -118,6 +130,9 @@ function readCampaignShared(c, optionRows) {
     thumbnail_url: _s(camp.thumbnail_url),
     skip_weekends: camp.skip_weekends ? '1' : '0',
     required_delivery_memo: _memo(camp.required_delivery_memo),
+    ...(wd && Object.prototype.hasOwnProperty.call(wd, 'dualChannelProduct') ? {
+      dual_channel_product: normalizeDualChannelProduct(wd.dualChannelProduct),
+    } : {}),
     channel,
     landing_url: _s(camp.landing_url),
     options: (optionRows || [])
@@ -126,7 +141,8 @@ function readCampaignShared(c, optionRows) {
         productName: o.product_name, optKey: o.opt_key, unitKind: o.unit_kind, optionUrl: o.option_url, productUrl: o.product_url,
         payAmount: o.pay_amount, recruitTotal: o.recruit_total, dailyLimit: o.daily_limit,
         reviewTypeMix: o.review_type_mix, inflowGuideHtml: o.inflow_guide_html, inflowGuideImages: o.inflow_guide_images, status: o.status,
-      })),
+        inflowType: o.inflow_type,
+      }, summaryInflow)),
   };
 }
 
@@ -154,6 +170,22 @@ function compareOrderCampaign(order, campaign, optionRows) {
     out.push({ field, kind: (!x && y && !EMPTY_IS_VALUE.has(field)) ? 'fill' : 'diff', order: x, campaign: y });
   };
   for (const k of SCALAR_KEYS) push(k, a[k], b[k]);
+  // 상품 이름은 시스템마다 따로다(285). 선택지 원장이 없어도 상품 안의 사람 수를 함께 비교한다.
+  const dualA = a.dual_channel_product, dualB = b.dual_channel_product;
+  if (dualA || dualB) {
+    const shape = p => p ? CANON.json({ channels: p.channels, count: CANON.int(p.base.count),
+      daily: CANON.int(p.base.daily ?? 0) }) : '';
+    const x = shape(dualA);
+    const y = shape(dualB);
+    if (x !== y) out.push({ field: 'dual_channel_product', kind: 'diff', order: x, campaign: y });
+  }
+  // 결정 333 — 줄 유입방식은 한쪽이라도 줄 값이 있을 때만, 빈 값도 뜻이 있다(= 전체 값을 따름 · 채우기로 접지 않는다)
+  const pushInflow = (oa, ob) => {
+    if ((oa.inflow_explicit || ob.inflow_explicit) && oa.inflow_type !== ob.inflow_type) {
+      // ★ 칸 이름은 **상품** 단위 — 유입방식은 상품마다 하나라 옵션마다 따로 고르면 맞출 수 없다(Codex P2 · 같은 상품의 옵션 줄은 한 칸으로 묶인다)
+      out.push({ field: `option:${oa.key.split('|')[0]}.inflow_type`, kind: 'diff', order: oa.inflow_type, campaign: ob.inflow_type });
+    }
+  };
   if (b.options.length && a.options.length) {
     const byKey = new Map(b.options.map(o => [o.key, o]));
     const unmatchedA = [];
@@ -163,6 +195,7 @@ function compareOrderCampaign(order, campaign, optionRows) {
       byKey.delete(oa.key);
       for (const k of OPTION_KEYS) push(`option:${oa.name}.${k}`, oa[k], ob[k]);
       for (const k of OPTION_KEYS_IF_CAMPAIGN) if (ob[k]) push(`option:${oa.name}.${k}`, oa[k], ob[k]);
+      pushInflow(oa, ob);
     }
     const unmatchedB = [...byKey.values()];
     // ★ 이름이 바뀐 줄 — 남은 줄 수가 같으면 순서대로 짝짓고 "이름이 다름" 한 칸으로 센다
@@ -173,6 +206,7 @@ function compareOrderCampaign(order, campaign, optionRows) {
         push(`option:${oa.name}.name`, oa.name, ob.name);
         for (const k of OPTION_KEYS) push(`option:${oa.name}.${k}`, oa[k], ob[k]);
         for (const k of OPTION_KEYS_IF_CAMPAIGN) if (ob[k]) push(`option:${oa.name}.${k}`, oa[k], ob[k]);
+        pushInflow(oa, ob);
       });
     } else {
       for (const oa of unmatchedA) out.push({ field: `option:${oa.name}`, kind: 'diff', order: 'present', campaign: 'missing' });

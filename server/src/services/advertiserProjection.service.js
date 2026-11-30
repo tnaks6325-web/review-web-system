@@ -223,7 +223,7 @@ async function projectIntranetAdvertiser(order, context, deps) {
        RETURNING id`,
       [
         _portalWorkId(), advertiserId, order.id, _text(order.manager_name || order.work_manager, 100),
-        order.work_kind === 'blog' ? '블로그 체험단' : order.work_kind === 'qna' ? 'Q&A 체험단' : '리뷰 체험단',
+        order.work_kind === 'blog' ? '블로그 체험단' : order.work_kind === 'qna' ? 'Q&A 체험단' : order.work_kind === 'booking' ? '네이버예약리뷰 체험단' : order.work_kind === 'receipt' ? '영수증리뷰 체험단' : '리뷰 체험단',
         _text(order.product_option || order.title, 1000), _text(order.inflow_type, 100),
         _intOrZero(order.recruit_count), _dateOrNull(order.start_date),
         _text(context && context.workSheetUrl, 1000), _text(context && context.by, 100),
@@ -304,6 +304,10 @@ async function ensureTabOwnership({ advertiserId, sheetId, tabGid, by } = {}, de
       }
     }
     await client.query('COMMIT');
+    // 결정 369 2단계 — 업체가 연결되면 [자동]+물건비 업체입금 작업의 입금 방식을 자동 저장(뒤에서 · 주입 pool 시험에서는 생략)
+    if (result.status === 'assigned' && !(deps && deps.pool)) {
+      try { require('./advertiserPayoutAuto.service').kickAutoPayout({ sheetId: sid }); } catch (_) {}
+    }
     return result;
   } catch (err) {
     if (client) { try { await client.query('ROLLBACK'); } catch (_) {} }

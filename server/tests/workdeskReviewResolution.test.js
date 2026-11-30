@@ -1,4 +1,6 @@
 'use strict';
+// Exercise embedded SQL even in isolated runs without a caller-provided path.
+process.env.PGLITE_MODULE = process.env.PGLITE_MODULE || require.resolve('@electric-sql/pglite');
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -86,7 +88,7 @@ function menuContext({ field='col:리뷰제출', role='staff', count=1, archived
       CREATE TABLE index_master_archive(sheet_id text,tab_name text);
       CREATE TABLE review_index(id uuid DEFAULT gen_random_uuid(),sheet_id text,tab_name text,row_index integer,is_submitted boolean DEFAULT false,is_submitted2 text,row_json jsonb,built_at timestamptz);
       CREATE TABLE participant_edits(sheet_id text,tab_name text,anchor_type text,anchor_value text,field text,kind text,value_text text,value_bool boolean,reverted_at timestamptz,reverted_by text);
-      CREATE TABLE payment_batch_items(sheet_id text,tab_name text,row_index integer,status text,product_price integer,review_fee integer,amount integer,is_qna boolean NOT NULL DEFAULT false);
+      CREATE TABLE payment_batch_items(sheet_id text,tab_name text,row_index integer,status text,product_price integer,review_fee integer,amount integer,is_qna boolean NOT NULL DEFAULT false,zero_price_purchase boolean NOT NULL DEFAULT false);
       CREATE TABLE review_submissions(sheet_id text,tab_name text,row_index integer,slot_key text,completed_at timestamptz);
       CREATE TABLE reviewer_participations(campaign_participant_id uuid,lifecycle_status text,review_obligation_status text);
       CREATE TABLE index_master(sheet_id text,tab_name text,submitted_count integer);
@@ -170,7 +172,7 @@ function menuContext({ field='col:리뷰제출', role='staff', count=1, archived
           if (/UPDATE review_index SET/.test(sql)) throw Error('injected failure');
           return query(sql,params);
         },release(){}};
-        await assert.rejects(close(revision,{db:{connect:async()=>failing}}),/injected failure/);
+        await assert.rejects(close(revision,{db:{query,connect:async()=>failing}}),/injected failure/);
         assert.equal((await query('SELECT * FROM workdesk_review_resolutions')).rows.length,0);
         assert.equal((await query('SELECT row_json FROM campaign_participants')).rows[0].row_json['리뷰제출'],'');
       });

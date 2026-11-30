@@ -546,6 +546,24 @@ async function csReloadConversation(threadId) {
   }
 }
 
+/* 구매사진 확인은 같은 문의방에서 처리한다. 카드의 번호만 입구로 쓰고,
+   실제 사진·최신 버전·권한은 전용 API가 다시 확인한다. */
+function _csPurchaseCaptureCheckHtml(message) {
+  const requestId = message && message.meta && message.meta.purchaseCaptureCheck && message.meta.purchaseCaptureCheck.requestId;
+  if (typeof requestId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) return '';
+  if (!window.PurchaseCaptureStaff || typeof window.CS_PURCHASE_CAPTURE_CAN_ACT !== 'function' || !window.CS_PURCHASE_CAPTURE_CAN_ACT()) return '';
+  return `<button type="button" onclick="csOpenPurchaseCaptureCheck('${requestId}')" style="margin-top:6px;border:0;background:transparent;color:#0066cc;font-size:.78rem;cursor:pointer;padding:5px 0">구매사진 확인 · 보완 처리</button>`;
+}
+function csOpenPurchaseCaptureCheck(requestId) {
+  if (!window.PurchaseCaptureStaff || typeof window.CS_PURCHASE_CAPTURE_CAN_ACT !== 'function' || !window.CS_PURCHASE_CAPTURE_CAN_ACT()) return;
+  if (typeof requestId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) return;
+  return window.PurchaseCaptureStaff.open({
+    requestId,
+    apiBase: typeof API_BASE !== 'undefined' ? API_BASE : (typeof API_BASE_URL !== 'undefined' ? API_BASE_URL : ''),
+    getToken: async function () { return sessionStorage.getItem('admin_token') || ''; },
+    onChanged: function () { if (_csActiveThreadId) csReloadConversation(_csActiveThreadId); loadCsRooms(); },
+  });
+}
 function _csRenderMessages(messages) {
   const box = document.getElementById("csConvThread");
   if (!box) return;
@@ -590,7 +608,7 @@ function _csRenderMessages(messages) {
     const textHtml = m.content ? `<div style="max-width:78%;background:${isAdmin ? '#3182f6' : '#fff'};color:${isAdmin ? '#fff' : '#111827'};border:1px solid ${isAdmin ? '#3182f6' : '#e5e7eb'};padding:8px 11px;border-radius:12px;font-size:.83rem;line-height:1.45;white-space:pre-wrap;word-break:break-word">${escHtml(m.content)}</div>` : '';
     return `<div style="display:flex;flex-direction:column;align-items:${isAdmin ? 'flex-end' : 'flex-start'}">
       <div style="font-size:.66rem;color:#9CA3AF;margin-bottom:2px">${escHtml(m.senderName || (isAdmin ? '관리자' : '리뷰어'))}</div>
-      ${textHtml}${imgHtml}
+      ${textHtml}${imgHtml}${_csPurchaseCaptureCheckHtml(m)}
       <div style="font-size:.62rem;color:#cbd5e1;margin-top:2px">${ts}</div>
     </div>`;
   }).join("");
@@ -611,6 +629,11 @@ function csViewImage(url) {
   v.style.display = "flex";
 }
 
+/* ★ 결정 362: 쓴 답장 하나마다 키(clientMsgId)를 만들어, 같은 답장을 다시 보낼 때마다 같은 키를 싣는다.
+     시간 초과·끊김으로 응답만 못 받았는데 실제로는 저장됐으면, 서버가 같은 키를 알아보고 새로 저장하지 않는다.
+     키는 「계정·방·글·사진」이 같을 때만 다시 쓴다(api.js createCsStaffDraftKey 단일 출처) · 성공 확인 또는 409 에서 버린다. */
+const _csReplyDraftKey = (typeof createCsStaffDraftKey === "function") ? createCsStaffDraftKey() : null;
+
 async function csSendReply(threadId) {
   const ta = document.getElementById("csReplyText");
   if (!ta) return;
@@ -619,12 +642,18 @@ async function csSendReply(threadId) {
   if (_csPending.some(p => !p.url)) { showToast("사진 업로드가 끝나면 전송할 수 있어요"); return; }
   const imageUrls = _csPending.map(p => p.url).filter(Boolean);
   if (!content && imageUrls.length === 0) return;
+  const clientMsgId = _csReplyDraftKey ? _csReplyDraftKey.keyFor([String(threadId), content, imageUrls]) : "";
   ta.value = "";
   const sentAttach = _csPending.slice();
   _csPending = []; csRenderAttachBar();
   try {
-    const data = await gasPost({ action: "csAdminReply", threadId, content, imageUrls });
-    if (!data || data.ok === false) throw new Error((data && data.error) || "전송 실패");
+    const data = await gasPost({ action: "csAdminReply", threadId, content, imageUrls, clientMsgId });
+    if (!data || data.ok === false) {
+      // 같은 키인데 내용이 다르다고 서버가 거절하면(드묾) 키를 버린다 — 다음 [보내기]는 새 답장으로 간다.
+      if (data && data.code === "cs_client_msg_conflict" && _csReplyDraftKey) _csReplyDraftKey.settle(clientMsgId);
+      throw new Error((data && data.error) || "전송 실패");
+    }
+    if (_csReplyDraftKey) _csReplyDraftKey.settle(clientMsgId);   // 성공 확인 → 이 답장의 키는 끝
     await csReloadConversation(threadId);
     loadCsRooms();
   } catch (err) {
@@ -826,6 +855,7 @@ function csReloadAfterReviewEdit() {
     loadCsRooms: loadCsRooms, csSetReadFilter: csSetReadFilter, csSetRoomSearch: csSetRoomSearch,
     csToggleAllGroups: csToggleAllGroups, csToggleGroup: csToggleGroup,
     csOpenConversation: csOpenConversation, csLoadOrderContext: csLoadOrderContext,
+    csOpenPurchaseCaptureCheck: csOpenPurchaseCaptureCheck,
     csReloadConversation: csReloadConversation, csViewImage: csViewImage,
     // 열려 있는 방을 다시 그린다 — 닉네임을 바꾸면 이미 보낸 답장의 표시 이름까지 바뀌므로
     // 설정 화면(admin-settings.js)이 저장 직후 부른다. _csActiveThreadId 는 모듈 스코프라

@@ -3,6 +3,12 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <script>/* 결정 388 — 아이폰 사파리는 16px 보다 작은 입력칸을 누르면 화면을 확대하고, 키보드를 닫아도 그대로 둔다
+     (구매양식 직접 링크에서 왼쪽 항목 이름이 잘린 채 남는다 · iPhone 17 / iOS 27.2 실기 확인).
+     아이폰에서만 maximum-scale=1 을 붙인다 — 사파리는 이 값으로 「누를 때 자동 확대」만 막고 손가락 벌려 확대는 그대로 허용한다.
+     안드로이드 크롬은 자동 확대가 없고, 이 값을 붙이면 손가락 확대까지 막히므로 건드리지 않는다.
+     (리뷰어 홈 index.html · 공고 campaign.html 은 처음부터 maximum-scale=1 이다.) */
+  (function(){try{var ua=navigator.userAgent||'';var ios=/iP(hone|od|ad)/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);if(!ios)return;var m=document.querySelector('meta[name="viewport"]');if(m&&!/maximum-scale/.test(m.content))m.setAttribute('content',m.getAttribute('content')+', maximum-scale=1.0');}catch(_){}})();</script>
   <title>아이에이리뷰</title>
   <!-- PWA -->
   <link rel="manifest" href="/manifest.webmanifest"/>
@@ -56,9 +62,10 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
 <link rel="stylesheet" href="css/toss-theme.css"/>
 </head>
 <body class="toss-ui">
-<!-- ★ 직접 제출 모드: index.html에서 리뷰 카드 클릭 시 중간 화면을 보이지 않게 처리 -->
+<!-- ★ 직접 제출 모드: index.html에서 리뷰 카드 클릭 시 중간 화면을 보이지 않게 처리
+     ★ 결정 413 — 그 제출 화면을 새로고침(이어서 보기 칸 iad_direct_submit_keep_v1)할 때도 같다 -->
 <script>
-if (sessionStorage.getItem("iad_direct_submit_items")) {
+if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem("iad_direct_submit_keep_v1")) {
   document.body.style.visibility = "hidden";
   document.body.style.overflow = "hidden";
   // ★ 실패안전(백지 방지): 스크립트 로드 실패·렌더 예외 등 어떤 이유로든 복원 로직이
@@ -345,8 +352,14 @@ if (sessionStorage.getItem("iad_direct_submit_items")) {
 
         <!-- ★ 인라인 프로필 섹션 (로그인 후 자동 표시) -->
         <div id="inlineProfileSection" style="display:none;margin:12px 0">
+          <!-- 결정 358 후속 2 — 내 정보 불러오기 실패. 리뷰어 홈(index.html #pfLoadError)과 같은 상자·문구.
+               「미등록」·0/10 으로 꾸미지 않고 카드를 숨긴 채 다시 불러오기만 보인다(타계정 저장도 잠금). -->
+          <div id="pfLoadError" role="alert" style="display:none;margin:0 2px 10px;padding:12px;border-radius:10px;background:#FEF2F2;border:1px solid #FCA5A5;color:#991B1B;font-size:.8rem;line-height:1.5">
+            <b>내 정보를 불러오지 못했어요</b><br>통신이 잠시 불안정했을 수 있어요. 등록한 정보는 아래 버튼으로 다시 불러와 주세요.
+            <div style="margin-top:8px"><button type="button" id="btnReloadProfile" onclick="reloadInlineProfile()" style="font-size:.6rem;font-weight:500;color:#1b64da;background:#e8f1fe;border:none;border-radius:999px;padding:2px 8px;margin-left:6px;cursor:pointer;font-family:inherit;vertical-align:middle">다시 불러오기</button></div>
+          </div>
           <!-- 본인 정보 -->
-          <div style="background:#F9FAFB;border:1.5px solid #E5E7EB;border-radius:10px;padding:12px 14px;margin-bottom:10px">
+          <div id="inlineSelfCard" style="background:#F9FAFB;border:1.5px solid #E5E7EB;border-radius:10px;padding:12px 14px;margin-bottom:10px">
             <div style="font-size:.72rem;font-weight:700;color:var(--t3);margin-bottom:6px;letter-spacing:.04em">👤 내 등록정보</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <div style="flex:1;min-width:100px">
@@ -396,7 +409,7 @@ if (sessionStorage.getItem("iad_direct_submit_items")) {
             </div>
           </div>
           <!-- 타계정 목록 -->
-          <div style="background:#fff;border:1.5px solid #E5E7EB;border-radius:10px;padding:12px 14px">
+          <div id="inlineSubSection" style="background:#fff;border:1.5px solid #E5E7EB;border-radius:10px;padding:12px 14px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
               <div style="font-size:.72rem;font-weight:700;color:var(--t2)">타계정 정보 <span id="inlineSubCount" style="font-size:.68rem;background:#e8f1fe;color:#1b64da;border-radius:10px;padding:1px 7px;margin-left:4px">0/10</span></div>
               <button id="btnInlineAddSub" onclick="toggleInlineSubForm()" style="padding:4px 10px;background:#3182f6;color:#fff;border:none;border-radius:7px;font-size:.72rem;font-weight:700;cursor:pointer">
@@ -550,7 +563,7 @@ if (sessionStorage.getItem("iad_direct_submit_items")) {
             <i class="fas fa-check-circle"></i>
             <div>
               <strong>이미 제출 완료</strong>
-              <p>이 참여자는 이미 리뷰를 제출했습니다.</p>
+              <p>이 건은 이미 리뷰를 제출했어요.</p>
             </div>
           </div>
           <div class="step-nav">
@@ -571,7 +584,7 @@ if (sessionStorage.getItem("iad_direct_submit_items")) {
             <div class="pane-num">2</div>
             <div>
               <h2>리뷰 캡처 제출</h2>
-              <p style="color:#DC2626;font-weight:700;font-size:.82rem">⚠️ 리뷰는 반드시 제대로 확인 후 제출. 오제출 문제발생 책임소재 리뷰어 귀책됩니다.</p>
+              <p style="color:#DC2626;font-weight:700;font-size:.82rem">⚠️ 제출하기 전에 사진을 꼭 다시 확인해 주세요. 잘못 낸 리뷰는 리뷰어 책임이에요.</p>
             </div>
           </div>
 
@@ -581,7 +594,7 @@ if (sessionStorage.getItem("iad_direct_submit_items")) {
             <div id="dzPlaceholder" class="dz-placeholder">
               <i class="fas fa-cloud-upload-alt"></i>
               <p>클릭하거나 이미지를 드래그하세요</p>
-              <span>JPG · PNG · GIF · WebP / 최대 10MB / 복수 선택 가능</span>
+              <span style="word-break:keep-all">JPG · PNG · GIF · WebP / 한 장 50MB까지(큰 사진은 자동으로 줄여요) / 여러 장 선택 가능</span>
             </div>
             <div id="dzPreview" class="dz-preview hidden"></div>
             <!-- PC 전용 3분할(좌 Ctrl+V · 중앙 끌어다 놓기 · 우 파일 추가) — search-app.js _dzSplitHtml 과 같은 모양(결정 263) -->
@@ -681,28 +694,14 @@ if (sessionStorage.getItem("iad_direct_submit_items")) {
     </header>
     <main class="screen-body" style="max-width:520px;margin:0 auto;padding:20px 16px 40px">
 
-      <!-- ★ 로그인된 리뷰어 정보 (최상단) -->
-      <div id="orderFormReviewerInfo" class="pane-card" style="display:none;margin-bottom:12px;padding:12px 16px">
-        <div style="display:flex;align-items:center;gap:10px;justify-content:space-between">
-          <div style="display:flex;align-items:center;gap:10px;min-width:0">
-            <div style="width:38px;height:38px;border-radius:50%;background:#e8f1fe;display:flex;align-items:center;justify-content:center;color:#1b64da;flex-shrink:0">
-              <i class="fas fa-user" style="font-size:1rem"></i>
-            </div>
-            <div style="line-height:1.45;min-width:0">
-              <div style="font-size:.68rem;color:var(--t3);font-weight:700;letter-spacing:.03em">👤 로그인된 리뷰어</div>
-              <div style="font-size:.95rem;font-weight:700;color:var(--t1)">
-                <span id="ofReviewerName">-</span>
-                <span id="ofReviewerBadge" style="display:none;margin-left:6px;font-size:.62rem;font-weight:700;color:#1b64da;background:#e8f1fe;border:1px solid #a6c8fb;border-radius:6px;padding:1px 6px;vertical-align:middle">회원</span>
-              </div>
-              <div id="ofReviewerPhone" style="display:none;font-size:.72rem;color:var(--t3)"></div>
-            </div>
-          </div>
-          <button type="button" onclick="goToReviewerMain()" title="메인화면으로 돌아가기"
-            style="flex-shrink:0;display:inline-flex;align-items:center;gap:5px;padding:7px 12px;border:1.5px solid #cce0fb;border-radius:9px;background:#f2f7ff;color:#1b64da;font-size:.74rem;font-weight:700;cursor:pointer;white-space:nowrap;transition:all .12s"
-            onmouseover="this.style.background='#1b64da';this.style.color='#fff';this.style.borderColor='#1b64da'"
-            onmouseout="this.style.background='#f2f7ff';this.style.color='#1b64da';this.style.borderColor='#cce0fb'">
-            <i class="fas fa-home"></i> 메인화면
-          </button>
+      <!-- ★ 로그인된 리뷰어 정보 (최상단) — 개편 1단계: 얇은 한 줄(이름·회원·연락처 끝자리·[메인화면]). 아이디 3개는 그대로. -->
+      <div id="orderFormReviewerInfo" class="pane-card of-reviewer-bar" style="display:none">
+        <div class="of-reviewer-row">
+          <span class="of-reviewer-kicker">로그인</span>
+          <span id="ofReviewerName" class="of-reviewer-name">-</span>
+          <span id="ofReviewerBadge" class="of-reviewer-badge" style="display:none">회원</span>
+          <span id="ofReviewerPhone" class="of-reviewer-phone" style="display:none"></span>
+          <button type="button" class="of-reviewer-home" onclick="goToReviewerMain()" title="메인화면으로 돌아가기">메인화면</button>
         </div>
       </div>
 
@@ -727,7 +726,7 @@ if (sessionStorage.getItem("iad_direct_submit_items")) {
 
       <!-- + 주문 추가 버튼 -->
       <button id="btnAddOrderCard" class="btn-add-order-card" onclick="addOrderCard()">
-        <i class="fas fa-plus-circle"></i> 주문 추가 <span id="addCardCountBadge" style="font-size:.7rem;background:#e8f1fe;color:#1b64da;border-radius:10px;padding:1px 7px;margin-left:4px">1 / 5</span>
+        <i class="fas fa-plus" aria-hidden="true"></i> 주문 추가 <span id="addCardCountBadge" class="of-add-count">1 / 5</span>
       </button>
 
       <!-- 최종확인 안내 -->
@@ -831,7 +830,9 @@ if (sessionStorage.getItem("iad_direct_submit_items")) {
 <!-- 업로드 직전 이미지 축소(단일 출처) — 서버 본문 10MB 상한으로 큰 캡처가 413 되는 것 방지 -->
 <script src="js/image-shrink.js"></script>
 
-<script src="js/search-app.js"></script>
+<!-- ★ 결정 413 — 리뷰 제출 화면 휴대폰 [뒤로] = 열린 창만 닫기 · 떠나기 확인(리뷰어 홈 도우미 그대로 · 결정 372·403) -->
+<script src="js/reviewer-sheet-back.js?v=20261125-review-keep"></script>
+<script src="js/search-app.js?v=20261125-photo-reattach"></script>
 
 
 <!-- ══════════════════════════════════════════════════════

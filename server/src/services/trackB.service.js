@@ -27,6 +27,7 @@ const { findPaymentColumnIndex } = require('./columnResolver');   // 작업보�
 const _wsh = require('./workboardStatusHeaders.service');   // 상태 칸(리뷰제출·입금) 머리글 판정 단일 출처 — 작업보드·홈·업체관리 공용(결정 281)
 const { loadPopularCreditMatches } = require('./popularCredit.service');   // 인기 참여권·운영 목적 라벨 단일 출처
 const { cashReceiptSubmissionStates, cashReceiptSubmissionRowKey } = require('./paymentReceiptGate.service');
+const { redactReceiptFileIds } = require('../utils/receiptPool');   // 영수증리뷰 오더 글에서 영수증 파일 번호를 지운다 — 작업보드 응답(업체 화면에도 나감 · 결정 420)
 
 // ── 공유 링크 토큰 생성 — 단일 출처(업체 접속 링크 · 브랜드 열람 링크 공용, 사본 금지) ──
 //   ★ 12바이트 base64url = **16자**. 이 토큰은 URL 프래그먼트(#a=)로 카톡에 붙어 다니므로 길이가 곧
@@ -534,6 +535,8 @@ async function setOwnership({ advertiserId, sheetId, tabGid = null, by = 'admin'
      ON CONFLICT (advertiser_id, sheet_id, COALESCE(tab_gid,'')) DO UPDATE
        SET deleted_at = NULL, assigned_by = EXCLUDED.assigned_by`,
     [advertiserId, sheetId, tabGid, String(by).slice(0, 100)]);
+  // 결정 369 2단계 — 업체가 연결되면 [자동]+물건비 업체입금 작업의 입금 방식을 자동 저장(뒤에서 · 실패는 매시 점검이 다시)
+  try { require('./advertiserPayoutAuto.service').kickAutoPayout({ sheetId }); } catch (_) {}
   return { ok: true };
 }
 async function removeOwnership({ advertiserId, sheetId, tabGid = null } = {}) {
@@ -585,6 +588,7 @@ async function transferOwnership({ sheetId, tabGid = null, toAdvertiserId, by = 
             WHERE ac.deleted_at IS NULL AND ac.sheet_id = $1 AND ac.tab_gid IS NOT NULL AND ac.advertiser_id <> $2`,
       [sid, to]);
     await client.query('COMMIT');
+    try { require('./advertiserPayoutAuto.service').kickAutoPayout({ sheetId: sid }); } catch (_) {}   // 결정 369 2단계
     return {
       ok: true, toAdvertiserId: to, toAdvertiserName: adv[0].name,
       scope: gid ? 'tab' : 'sheet', tabGid: gid,
@@ -921,6 +925,52 @@ function _sameAdvertiserError(same) {
      되살리려면 `POST /api/trackb/ownership` 의 담당 게이트와 **함께** 되살려야 한다(한쪽만 두면
      "담당 업체인데도 시트 때문에 막히는" 반쪽 규칙이 된다). */
 
+/* ── 작업(탭)의 총건수 재료 — ★★ 단일 출처(결정 335) ─────────────────────────────────
+   업체 화면(ownedTabsForAdvertiser → advertiserWorkSummary.target)과 직원 홈(tabRecruitTotalsFor →
+   /api/trackb/tabs?stats=1 의 tab.recruitQuota)이 **같은 LATERAL 두 개**와 같은 판정 함수(_tabRecruitQuota)를 탄다.
+   종전 홈은 「탭에 연결된 공고 → 그 공고와 짝지은 발주」만 봐서, 공고가 없거나 공고 총인원이 0 인 작업에
+   [＋ 발주 연결](trackb_work_order_links)로 오더를 이어도 홈 총건수만 빈칸이었다(2026-11-04 운영 확인).
+   ★ 별칭 t 는 (sheet_id, tab_name, tab_gid) 를 가져야 한다. wo = 명시 Track B 링크 우선 → work_orders.linked_tab 폴백
+     (작업 조건 카드와 같은 우선순위) · rc = 게시중 우선 → 최신 공고(작업 조건 카드와 같은 순서).
+   ★ 빈 gid 는 gid 매칭에 쓰지 않는다(빈 gid 공고가 같은 시트의 다른 탭에 붙는 것 방지 — 운영 raw_sheet_tabs 빈 gid 0건이라
+     업체 화면 값은 불변). 이 문자열을 고치면 두 화면이 함께 바뀐다 — 사본을 만들지 말 것. */
+const _TAB_QUOTA_LATERALS = `LEFT JOIN LATERAL (
+         /* 상세값은 명시 Track B 링크를 우선하고, 목록 정렬용 최신 의뢰시각은 전체 후보의 MAX로 분리한다.
+            최신 Track A 폴백이 명시 링크보다 상세값까지 덮으면 작업 조건 카드가 다른 오더를 보여준다. */
+         SELECT ranked.recruit_count, ranked.start_date,
+                ranked.created_at AS work_order_created_at,
+                MAX(ranked.created_at) OVER () AS latest_work_order_created_at
+           FROM (
+             SELECT w.recruit_count, w.start_date, w.created_at,
+                    CASE WHEN EXISTS (SELECT 1 FROM trackb_work_order_links l
+                                      WHERE l.work_order_id = w.id AND l.sheet_id = t.sheet_id
+                                        AND l.tab_name = t.tab_name AND l.deleted_at IS NULL)
+                         THEN 0 ELSE 1 END AS link_rank
+               FROM work_orders w
+              WHERE w.deleted_at IS NULL AND (
+                    (w.linked_tab_sheet_id = t.sheet_id AND w.linked_tab_name = t.tab_name)
+                    OR EXISTS (SELECT 1 FROM trackb_work_order_links l
+                                WHERE l.work_order_id = w.id AND l.sheet_id = t.sheet_id
+                                  AND l.tab_name = t.tab_name AND l.deleted_at IS NULL))
+           ) ranked
+          ORDER BY ranked.link_rank, ranked.created_at DESC LIMIT 1
+       ) wo ON TRUE
+       /* 총건수 = 작업 조건 카드와 같은 적용 정원(공고 우선, 없으면 발주).
+          활성 작업행 수는 내부 투영·정리용 값일 뿐 "총 건수"로 보이면 안 된다. */
+       LEFT JOIN LATERAL (
+          SELECT recruit_total,
+                 BOOL_OR(cash_receipt_required) OVER () AS cash_receipt_required
+            FROM recruit_campaigns rc
+          WHERE rc.linked_sheet_id = t.sheet_id
+            AND (rc.linked_tab_name = t.tab_name OR (NULLIF(t.tab_gid, '') IS NOT NULL AND rc.linked_tab_gid = t.tab_gid))
+          ORDER BY (rc.status = 'active') DESC, rc.created_at DESC
+          LIMIT 1
+       ) rc ON TRUE`;
+/** 위 LATERAL 결과 한 행 → 총건수 판정. 업체 화면·직원 홈 공용(결정 335) — 공고>0 이면 공고, 아니면 발주(displayRecruitTotal). */
+function _tabRecruitQuota(row) {
+  return require('./linkedRecruitQuota.service').displayRecruitTotal(row && row.recruitTotal, row && row.woRecruit);
+}
+
 // ── 업체 소유 시트의 전체 탭 나열(소유지정 상세 패널): 시트전체 소유=그 시트 모든 탭, 탭지정 소유=그 탭만.
 //    정렬 = "생성 최신순" 근사: 시스템에 탭 생성시각 원천이 없어 MIN(campaign_participants.first_seen_at)
 //    (재투영에도 보존되는 최초 관측시각) 우선, 미투영 탭은 raw_sheet_tabs.mirrored_at 폴백.
@@ -1070,38 +1120,7 @@ async function ownedTabsForAdvertiser({ advertiserId, annotate = false } = {}) {
            ) manual_edit ON TRUE
        ) cnt ON TRUE
        LEFT JOIN tab_configs tc ON tc.sheet_id = t.sheet_id AND tc.tab_name = t.tab_name
-       LEFT JOIN LATERAL (
-         /* 상세값은 명시 Track B 링크를 우선하고, 목록 정렬용 최신 의뢰시각은 전체 후보의 MAX로 분리한다.
-            최신 Track A 폴백이 명시 링크보다 상세값까지 덮으면 작업 조건 카드가 다른 오더를 보여준다. */
-         SELECT ranked.recruit_count, ranked.start_date,
-                ranked.created_at AS work_order_created_at,
-                MAX(ranked.created_at) OVER () AS latest_work_order_created_at
-           FROM (
-             SELECT w.recruit_count, w.start_date, w.created_at,
-                    CASE WHEN EXISTS (SELECT 1 FROM trackb_work_order_links l
-                                      WHERE l.work_order_id = w.id AND l.sheet_id = t.sheet_id
-                                        AND l.tab_name = t.tab_name AND l.deleted_at IS NULL)
-                         THEN 0 ELSE 1 END AS link_rank
-               FROM work_orders w
-              WHERE w.deleted_at IS NULL AND (
-                    (w.linked_tab_sheet_id = t.sheet_id AND w.linked_tab_name = t.tab_name)
-                    OR EXISTS (SELECT 1 FROM trackb_work_order_links l
-                                WHERE l.work_order_id = w.id AND l.sheet_id = t.sheet_id
-                                  AND l.tab_name = t.tab_name AND l.deleted_at IS NULL))
-           ) ranked
-          ORDER BY ranked.link_rank, ranked.created_at DESC LIMIT 1
-       ) wo ON TRUE
-       /* 업체 화면의 총건수도 작업 조건 카드와 같은 적용 정원(공고 우선, 없으면 발주)을 쓴다.
-          활성 작업행 수는 내부 투영·정리용 값일 뿐 업체에게 "총 건수"로 보이면 안 된다. */
-       LEFT JOIN LATERAL (
-          SELECT recruit_total,
-                 BOOL_OR(cash_receipt_required) OVER () AS cash_receipt_required
-            FROM recruit_campaigns rc
-          WHERE rc.linked_sheet_id = t.sheet_id
-            AND (rc.linked_tab_name = t.tab_name OR (t.tab_gid IS NOT NULL AND rc.linked_tab_gid = t.tab_gid))
-          ORDER BY (rc.status = 'active') DESC, rc.created_at DESC
-          LIMIT 1
-       ) rc ON TRUE
+       ${_TAB_QUOTA_LATERALS}
        LEFT JOIN LATERAL (
          SELECT s.sales_id, s.contract_number FROM trackb_settlement_links s
           WHERE s.sheet_id = t.sheet_id AND s.tab_name = t.tab_name AND s.deleted_at IS NULL
@@ -1717,13 +1736,7 @@ async function settlementForTab({ sheetId, tabName, role = 'master', advertiserI
   const closeout = closeoutAvailable ? await latestCloseout({ sheetId, tabName }) : null;
   if (!link) return { linked: false, closeout, closeoutAvailable };
   // 링크된 sales 단건만 프록시(그 탭에 링크된 계약만 — 타 업체 계약 도달 불가). 견적은 sales_id 로 역파생.
-  const sales = link.salesId ? await _salesById(link.salesId) : null;
-  const quoteResult = link.salesId ? await _quoteForSalesResult(link.salesId) : { quote: null, lookupFailed: false };
-  const quote = quoteResult.quote;
-  const contractNumber = (sales && sales.contractNumber) || link.contractNumber || '';
-  // 총비용 = 견적서 합계 우선, 없으면 계약금액 — 업체관리 요약(settlementSummaryForAdvertiser)과 같은 규칙.
-  const totalCost = quote && quote.totalAmount > 0 ? quote.totalAmount : (sales && sales.amount > 0 ? sales.amount : null);
-  const invRes = link.salesId && sales ? await _invoicesForSales(link.salesId) : { rows: null };
+  const { sales, quoteResult, invRows } = await _settlementSources(link.salesId);
   // 같은 계약을 함께 쓰는 다른 작업(내부 전용 — 광고주에겐 다른 업체 작업명이 섞일 수 있어 미동봉).
   //   ★ fail-soft: 조회 실패면 필드를 싣지 않는다(화면은 "모름"을 공유 없음으로 꾸미지 않고 아무것도 안 그린다).
   let sharedTabs, sharedTabCount;
@@ -1742,25 +1755,113 @@ async function settlementForTab({ sheetId, tabName, role = 'master', advertiserI
       sharedTabs = sh.map(({ total, ...r }) => r);
     } catch (e) { logger.warn(`[settlement] 공유 작업 조회 실패: ${e.message}`); }
   }
+  const view = _settlementTabView({ link, sales, quoteResult, invRows });
   return {
-    linked: true, contractNumber, salesId: link.salesId,
+    linked: true, contractNumber: view.contractNumber, salesId: link.salesId,
     sharedTabs, sharedTabCount,
     // Nit5: 광고주에겐 내부 정보(linkedBy·담당자) 미노출.
     linkedBy: isAdv ? undefined : link.linkedBy,
-    proxyDown: link.salesId && !sales,   // 프록시 실패(라벨만) 신호
+    proxyDown: view.proxyDown,
     closeout, closeoutAvailable,
+    quote: view.quote, quoteLookupFailed: view.quoteLookupFailed,
+    invoice: view.invoice, totalCost: view.totalCost, payment: view.payment, amount: view.amount,
+    paidAmount: view.paidAmount, paidDate: view.paidDate,
+    salesInfo: sales ? { advertiserName: sales.advertiserName, productName: sales.productName, manager: isAdv ? undefined : sales.manager } : null,
+  };
+}
+// 계약 하나의 인트라넷 재료(계약·견적·계산서) — 계산서는 계약 조회가 성공했을 때만 묻는다(종전 순서 그대로).
+async function _settlementSources(salesId) {
+  const sales = salesId ? await _salesById(salesId) : null;
+  const quoteResult = salesId ? await _quoteForSalesResult(salesId) : { quote: null, lookupFailed: false };
+  const invRes = salesId && sales ? await _invoicesForSales(salesId) : { rows: null };
+  return { sales, quoteResult, invRows: invRes.rows };
+}
+// 작업 하나의 정산 표시값 — ★ 단일 출처: 작업보드 정산 칸(settlementForTab)과 홈 작업목록(homeSettlementSummary)이
+//   같은 함수로 만든다(사본을 두면 "작업보드는 미입금인데 홈은 입금완료"로 갈린다).
+function _settlementTabView({ link, sales, quoteResult, invRows }) {
+  const quote = quoteResult.quote;
+  // 총비용 = 견적서 합계 우선, 없으면 계약금액 — 업체관리 요약(settlementSummaryForAdvertiser)과 같은 규칙.
+  const totalCost = quote && quote.totalAmount > 0 ? quote.totalAmount : (sales && sales.amount > 0 ? sales.amount : null);
+  return {
+    linked: true,
+    contractNumber: (sales && sales.contractNumber) || link.contractNumber || '',
+    salesId: link.salesId,
+    proxyDown: link.salesId && !sales,   // 프록시 실패(라벨만) 신호
     quote: quote || null,
     quoteLookupFailed: !!quoteResult.lookupFailed,
     // 계산서 = 여러 장의 발행 합계 vs 목표(혼합계약은 발행분). 'partial' 은 일부만 발행된 상태(신설).
-    invoice: _invoiceProgress(sales, invRes.rows, totalCost),
+    invoice: _invoiceProgress(sales, invRows, totalCost),
     totalCost,
     payment: sales ? { status: sales.paymentStatus, date: sales.paymentDate } : null,
     amount: sales ? sales.amount : null,
     // 입금매칭 누계/최근 입금일(광고주 정산 카드 금액 4칸용 — 내부 스텝퍼에도 추가만, 기존 필드 불변)
     paidAmount: sales ? sales.paidAmount : null,
     paidDate: sales ? _normIntraDate(sales.paidDate || sales.paymentDate) : null,
-    salesInfo: sales ? { advertiserName: sales.advertiserName, productName: sales.productName, manager: isAdv ? undefined : sales.manager } : null,
   };
+}
+
+// ── 홈 작업목록 「업체 정산」 칸 — 계약이 매칭된 작업 전부의 정산 표시값을 한 번에(내부 직원 전용). ──
+//   ★ 칸 하나하나는 작업보드 정산 칸과 **같은 모양**(_settlementTabView)이라 화면이 setlSummaryHtml 로 그대로 그린다.
+//   ★ scope = 'run'(진행 중) | 'fin'(마감 보관함) — 보관함은 그 탭을 열 때만 부른다(인트라넷 조회를 반으로).
+//   ★ 같은 계약은 한 번만 묻고(계약 1건을 작업 여럿이 나눠 쓴다), 한 번에 6건까지만 동시에 묻는다.
+//   ★ 결과는 60초 다시 쓴다 — 홈을 오갈 때마다 인트라넷을 수백 번 두드리지 않게. fresh=1(계약 매칭 직후)은 건너뛴다.
+//   ★ 계약 조회 실패는 그 작업만 proxyDown(화면 주황 「확인 필요」) — "미입금"으로 꾸미지 않는다.
+const HOME_SETTLEMENT_TTL_MS = 60 * 1000;
+const HOME_SETTLEMENT_CONCURRENCY = 6;
+const _homeSettlementCache = new Map();   // scope → { at, items }
+async function homeSettlementSummary({ role, staffName, scope = 'run', force = false, includeParticipantTabs = false } = {}) {
+  const sc = scope === 'fin' ? 'fin' : 'run';
+  const now = Date.now(); const c = _homeSettlementCache.get(sc);
+  // 내부 역할은 모두 같은 범위(allWorkdesk)라 범위별로만 나눠 둔다.
+  if (!force && c && now - c.at < HOME_SETTLEMENT_TTL_MS) return c.items;
+  // fresh(계약 매칭·마감/복귀 직후) = 두 범위 저장분을 함께 버린다 — 마감/복귀는 작업을 진행 중 ↔ 보관함으로 옮겨서
+  //   다른 범위 저장분이 옛 구성(옮겨 간 작업 없음)을 60초 더 내준다(PR 1885 리뷰 ①).
+  if (force) _homeSettlementCache.clear();
+  const tabs = await scopedActiveTabs({ role, staffName, limit: 2000, allStaff: role === 'staff', allWorkdesk: true, includeParticipantTabs });
+  const fin = await finishedTabsMap();
+  if (!fin.ok) throw new Error('마감 여부를 불러오지 못했습니다');   // 진행 중/보관함을 못 가르면 섞어 내보내지 않는다
+  const isFin = t => {
+    const g = String(t.tabGid == null ? '' : t.tabGid).trim();
+    return !!(fin.map[`${t.sheetId}\t${t.tabName}`] || (g ? fin.map[`${t.sheetId}\tgid:${g}`] : null));
+  };
+  const want = new Set(tabs.filter(t => isFin(t) === (sc === 'fin')).map(t => `${t.sheetId}\t${t.tabName}`));
+  const db = getPool();
+  const { rows: links } = await db.query(
+    `SELECT sheet_id AS "sheetId", tab_name AS "tabName", sales_id AS "salesId", contract_number AS "contractNumber"
+       FROM trackb_settlement_links WHERE deleted_at IS NULL`);
+  const mine = links.filter(l => want.has(`${l.sheetId}\t${l.tabName}`));
+  const ids = [...new Set(mine.map(l => l.salesId).filter(Boolean))];
+  const src = new Map();
+  for (let k = 0; k < ids.length; k += HOME_SETTLEMENT_CONCURRENCY) {
+    await Promise.all(ids.slice(k, k + HOME_SETTLEMENT_CONCURRENCY).map(async (sid) => { src.set(sid, await _settlementSources(sid)); }));
+  }
+  // 같은 계약을 함께 쓰는 작업(작업보드 칸의 「작업 N개 공유」 배지와 같은 재료) — 실패하면 칸만 뺀다(fail-soft).
+  let shareBy = null;
+  if (ids.length) {
+    try {
+      const { rows: sh } = await db.query(
+        `SELECT l.sales_id AS "salesId", l.sheet_id AS "sheetId", l.tab_name AS "tabName",
+                COALESCE(NULLIF(tc.display_name, ''), l.tab_name) AS label
+           FROM trackb_settlement_links l
+           LEFT JOIN tab_configs tc ON tc.sheet_id = l.sheet_id AND tc.tab_name = l.tab_name
+          WHERE l.deleted_at IS NULL AND l.sales_id = ANY($1::text[])
+          ORDER BY l.created_at ASC`, [ids]);
+      shareBy = new Map();
+      for (const r of sh) { if (!shareBy.has(r.salesId)) shareBy.set(r.salesId, []); shareBy.get(r.salesId).push(r); }
+    } catch (e) { logger.warn(`[settlement] 홈 공유 작업 조회 실패: ${e.message}`); }
+  }
+  const items = mine.map(l => {
+    const s = src.get(l.salesId) || { sales: null, quoteResult: { quote: null, lookupFailed: false }, invRows: null };
+    const out = { sheetId: l.sheetId, tabName: l.tabName, ..._settlementTabView({ link: l, sales: s.sales, quoteResult: s.quoteResult, invRows: s.invRows }) };
+    if (shareBy && l.salesId) {
+      const others = (shareBy.get(l.salesId) || []).filter(r => !(r.sheetId === l.sheetId && r.tabName === l.tabName));
+      out.sharedTabCount = others.length + 1;
+      out.sharedTabs = others.slice(0, 20).map(({ salesId, ...r }) => r);
+    }
+    return out;
+  });
+  _homeSettlementCache.set(sc, { at: Date.now(), items });
+  return items;
 }
 
 // ═══ 견적서·계산서 문서 뷰어(광고주 전체 작업 표의 칸 클릭 → 팝업) ═══
@@ -2086,8 +2187,8 @@ async function advertiserWorkSummary({ advertiserId, brandId = null } = {}) {
       const s = setlByTab.get(t.sheetId + '\t' + t.tabName) || null;
       // 총건수는 작업보드와 같은 공고 우선·발주 폴백 정원이다. bTotal(활성 작업행)은
       // 광고주 응답에서 버린다. 작업행 준비 상태가 "총 건수"로 오해되는 것을 구조적으로 막는다.
-      const { total: recruitTotal } = require('./linkedRecruitQuota.service')
-        .displayRecruitTotal(t.recruitTotal, t.woRecruit);
+      //   ★ 판정은 직원 홈과 같은 _tabRecruitQuota(결정 335 단일 출처).
+      const { total: recruitTotal } = _tabRecruitQuota(t);
       return {
         sheetId: t.sheetId, tabGid: t.tabGid, tabName: t.tabName, spreadsheetTitle: t.spreadsheetTitle,
         // 작업명 — 업체 화면도 목록·헤더가 같은 이름을 쓰게 한다(사용자 확정 2026-08-24).
@@ -2563,10 +2664,9 @@ async function listWorkOrders({ sheetId, tabName, limit = 100 } = {}) {
   const lim = Math.min(Math.max(parseInt(limit, 10) || 100, 1), 300);
   const { rows } = await db.query(
     `SELECT w.id, w.title, w.recruit_count AS "recruitCount", w.status, w.created_at AS "createdAt",
-            w.sync_version AS "syncVersion",
-            (COALESCE(w.source_review_order_id, '') <> '' AND w.status <> 'done'
-              AND NOT EXISTS (SELECT 1 FROM recruit_campaigns rc WHERE rc.archived_at IS NOT NULL
-                AND (rc.id = w.linked_campaign_id OR NULLIF(rc.source_work_order_id, '') = w.id))) AS "managerEditCapable",
+            w.sync_version AS "syncVersion", COALESCE(w.work_kind, '') AS "workKind",
+            -- 결정 395: 보관 공고 작업도 담당자 변경 가능(완료만 닫음 — 저장 쪽 _managerEditProtection 과 같은 기준)
+            (COALESCE(w.source_review_order_id, '') <> '' AND w.status <> 'done') AS "managerEditCapable",
             l.sheet_id AS "linkSheetId", l.tab_name AS "linkTabName"
        FROM work_orders w
        LEFT JOIN LATERAL (SELECT sheet_id, tab_name FROM trackb_work_order_links
@@ -2575,7 +2675,8 @@ async function listWorkOrders({ sheetId, tabName, limit = 100 } = {}) {
       ORDER BY w.created_at DESC LIMIT $1`, [lim]);
   return rows.map(r => {
     const here = !!(sheetId && r.linkSheetId === sheetId && r.linkTabName === tabName);
-    return { id: r.id, title: r.title, recruitCount: r.recruitCount, status: r.status, createdAt: r.createdAt,
+    // ★ 결정 414 — work_kind: 작업 카드 [공고 발행]이 예약 오더인지 알고 원본 행(예약 안내 포함)으로 프리필하게(값만 · 판정 사본 없음)
+    return { id: r.id, title: r.title, recruitCount: r.recruitCount, status: r.status, createdAt: r.createdAt, work_kind: r.workKind || '',
       manager_edit_capable: !!r.managerEditCapable, manager_base_version: Number(r.syncVersion || 0),
       linkedHere: here, linkedElsewhere: !!(r.linkSheetId && !here), linkedTabName: r.linkTabName || null };
   }).sort((a, b) => (b.linkedHere ? 1 : 0) - (a.linkedHere ? 1 : 0));
@@ -3533,6 +3634,11 @@ async function tabConditionSummary(db, { sheetId, tabName, meta = {}, wo = null,
       channel: (c && (String(c.channel || '').trim() === '직접입력' ? c.channelCustom : c.channel)) || null,
       productUrl: (wo && wo.productUrl) || null,
       inflowType: (wo && wo.inflowType) || null,
+      /* 상품마다 유입이 다르면(결정 333) 화면이 「가이드+링크유입」으로 적는다 — 위 값(오더 전체 요약)은 그대로. */
+      inflowMixed: !!(wo && require('../utils/unitInflow').orderInflowMixed(wo.productOptionsJson, wo.inflowType)),
+      // 섞였으면 상품마다 한 줄(「21호 수건 가이드유입」) — 사용자 확정 2026-11-04 「1」
+      inflowUnits: (wo && require('../utils/unitInflow').orderInflowMixed(wo.productOptionsJson, wo.inflowType))
+        ? require('../utils/unitInflow').orderInflowUnits(wo.productOptionsJson, wo.inflowType) : null,
       /* 작업담당은 홈·입금관리와 같은 단일 출처(work_manager 우선·탭 폴백).
          담당AE(manager_name)를 작업담당으로 읽지 않는다. 알 수 없는 이름은 내부 원문만,
          광고주 렌즈는 기존대로 별명 없는 실명을 폐기한다. */
@@ -3595,6 +3701,13 @@ async function tabConditionSummary(db, { sheetId, tabName, meta = {}, wo = null,
       /* 이체은행 — 값·라벨·출처를 함께 싣는다(화면이 판정을 다시 하지 않게).
          null = 정할 근거가 없음 = [미설정](작업오더 물건비도 비어 자동판정이 안 된 경우). */
       transferBank, bankSource,
+      /* 결정 369 — 리뷰오더 물건비는 「업체입금」인데 이체은행이 우리 은행(케이뱅크·하나·자동·미설정) — 업체에 계좌가 안 보이고
+         입금관리는 보류된다. 판정 = payment.goodsCostSaysAdvertiser(입금관리 보류와 같은 함수). 옛 화면은 이 값을 몰라 종전대로 그린다. */
+      transferBankOrderMismatch: payoutMode.mode === 'ours'
+        && require('./payment.service').goodsCostSaysAdvertiser((wo && wo.goodsCostType) || ''),
+      /* 결정 369 2단계 — 그중 사람이 은행을 고르지 않은([자동]) 경우 = 업체가 연결되면 시스템이 자동 저장한다(카드가 그 사실을 말한다) */
+      transferBankAutoPending: payoutMode.mode === 'ours' && !campBank && !tabBank
+        && require('./payment.service').goodsCostSaysAdvertiser((wo && wo.goodsCostType) || ''),
       transferBankLabel: advertiserPayout ? ADVERTISER_PAYOUT_LABEL
         : splitPayout ? `제품비 업체 · 리뷰비 ${BANK_LABEL[payoutMode.bank] || ''}`
         : (transferBank ? (BANK_LABEL[transferBank] || transferBank) : null),
@@ -3678,6 +3791,7 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
       WHERE deleted_at IS NULL AND ($3::text IS NOT NULL AND id=$3 OR (linked_tab_sheet_id=$1 AND linked_tab_name=$2))
       ORDER BY ($3::text IS NOT NULL AND id=$3) DESC, created_at DESC LIMIT 1`,
     [sheetId, tabName, await _effectiveLinkedWorkOrderId(db, sheetId, tabName)]).catch(() => ({ rows: [] }));
+  // 결정 420 — 영수증리뷰 영수증 파일 번호는 작업보드 응답(업체 화면에도 나간다)에 싣지 않는다(장수만 남김 · 다른 오더는 글 그대로).
   if (wo[0]) wo[0].options = _parseWoOptions(wo[0].productOptionsJson);
   // 조건의 수동 연결 우선순위는 보존한다. 담당자만 홈·입금관리의 최신 직접 연결을 읽는다.
   const { rows: managerWo } = await db.query(
@@ -3693,7 +3807,8 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
             ria.is_submitted AS submitted, FALSE AS paid, 'archive'::text AS source,
             NULL::uuid AS order_submission_id, NULL::text AS identity_key, ria.row_json, ria.submit_col, ria.submit_col2,
             NULL::uuid AS "popularPurposeApplicationId", NULL::text AS "popularPurposePhone8", NULL::jsonb AS "ruleFlags",
-            NULL::text AS "deliveryMemo", NULL::text AS "deliveryMemoCheck", NULL::jsonb AS "captureFlags", NULL::int AS "purchaseQty"
+            NULL::text AS "deliveryMemo", NULL::text AS "deliveryMemoCheck", NULL::jsonb AS "captureFlags", NULL::int AS "purchaseQty",
+            NULL::jsonb AS "bookingCapture"
        FROM review_index_archive ria
       WHERE ria.sheet_id=$1 AND ria.tab_name=$2
       ORDER BY ria.row_index`
@@ -3716,7 +3831,10 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
             -- 결정 319: 캡처 확인 🚩(결제금액·상품·개수 차이로 받은 주문 · 내부 작업보드만)
             purpose_order.capture_flags AS "captureFlags",
             -- 결정 289 ④: 리뷰어가 고른 구매수량(공고 참여 주문만 · 없으면 NULL = 1개 기본) — 「구매수량」 가상 칸·판매 개수
-            purpose_order.purchase_qty AS "purchaseQty"
+            purpose_order.purchase_qty AS "purchaseQty",
+            -- 결정 412: 네이버예약리뷰 예약내역 주문이면 지금 첫 장 사진 번호(예약내역 자동 검사 결과가 그 사진 것인지 대조 · 내부 작업보드만)
+            CASE WHEN purpose_order.source = 'booking_submit'
+                 THEN jsonb_build_object('fileId', purpose_order.capture_file_id) END AS "bookingCapture"
        FROM campaign_participants cp
        LEFT JOIN order_submissions purpose_order
          ON purpose_order.id = cp.order_submission_id AND purpose_order.deleted_at IS NULL
@@ -3780,13 +3898,17 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
       .filter(field => field.indexOf('col:') === 0).map(field => field.slice(4))))]
     : [];
   // 커스텀 열(행별 자유메모) + 셀 배경색(migration 080) — 내부(master/admin/staff)만, 시트/write-back 무접촉.
-  let customCols = [], customValMap = new Map(), cellColorMap = new Map();
+  let customCols = [], customValMap = new Map(), cellColorMap = new Map(), classifyCol = null;
   if (showEdits) {
     const { rows: cc } = await db.query(
       `SELECT id, col_name AS "colName", sort_order AS "sortOrder"
          FROM trackb_custom_columns WHERE sheet_id=$1 AND tab_name=$2 AND deleted_at IS NULL
         ORDER BY sort_order, created_at`, [sheetId, tabName]).catch(() => ({ rows: [] }));
     customCols = cc;
+    // ★ 결정 383 — 이 작업표가 「분류 후보」를 적은 공고의 작업표면 화면이 「분류」 칸 머리글 메뉴([📷 캡처로 분류 채우기]·(미분류))를 그린다.
+    //   조회 실패 = 없음(종전 화면 그대로).
+    try { classifyCol = await require('./captureClassify.service').classifyColumnForTab(db, { sheetId, tabName, customColumns: cc }); }
+    catch (e) { classifyCol = null; }
     if (cc.length) {
       const { rows: cv } = await db.query(
         `SELECT column_id AS "columnId", anchor_type AS "anchorType", anchor_value AS "anchorValue", value_text AS "valueText"
@@ -4042,6 +4164,21 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
   // is_submitted 플래그만 보면 재투영 전 카드 건수와 표의 제출 칸이 다시 갈릴 수 있다.
   let executionAmount = 0;
   const executionOrderIds = new Set();
+  /* 결정 422 — 예약리뷰 자리 줄의 리뷰마감일(자리표 단일 출처 · 줄 번호 → YYYY-MM-DD). 내부 작업보드만 읽는다.
+     ★ 표시만이라 조회 실패(표 없음 포함)는 표를 막지 않는다 — 「마감 지남」 없이 종전 표(경고만 남김). */
+  let bookingDeadlines = null, bookingOverdueCount = 0;
+  const _bkNow = new Date();
+  if (showEdits) {
+    try {
+      const { rows: bkr } = await db.query(
+        `SELECT seq, to_char(review_deadline, 'YYYY-MM-DD') AS d FROM booking_slots WHERE sheet_id=$1 AND tab_name=$2
+         UNION ALL SELECT seq, to_char(review_deadline, 'YYYY-MM-DD') FROM receipt_pool
+          WHERE sheet_id=$1 AND tab_name=$2 AND seq IS NOT NULL AND review_deadline IS NOT NULL`, [sheetId, tabName]);   // ★ 결정 434 — 영수증리뷰 줄도 같은 「마감 지남」
+      if (bkr.length) bookingDeadlines = new Map(bkr.filter(x => x.d).map(x => [Number(x.seq), x.d]));
+    } catch (e) {
+      logger.warn(`[trackB] 예약리뷰 리뷰마감일 조회 실패(「마감 지남」 없이 종전 표) sheet=${sheetId} tab=${tabName}: ${e.message}`);
+    }
+  }
   for (const r of roster) {
     const anchor = _deriveAnchor(r);
     let ov = {}, editable = !!anchor, ambiguous = false;
@@ -4097,6 +4234,9 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
     if (showEdits) {
       const cf = _captureCheckLabels(r.captureFlags);
       if (cf.length) syn.captureCheck = cf;
+      /* 결정 412 — 네이버예약리뷰 예약내역 자동 검사(일치 · 다름+이유 · 확인 못 함). 판정·문구는 bookingCaptureCheck 한 곳 · 내부에만 싣는다. */
+      const bkc = require('./bookingCaptureCheck.service').reservationCheckView(r.captureFlags, r.bookingCapture);
+      if (bkc) syn.bookingCheck = bkc;
     }
     /* 결정 289 ④ — 고른 구매수량(내부·업체 모두 · 사용자 확정 「가」). 개인정보가 아니고 결제금액 칸이 이미 보인다. */
     if (r.purchaseQty != null && Number(r.purchaseQty) > 0) syn.purchaseQty = Number(r.purchaseQty);
@@ -4115,6 +4255,14 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
        「미진행」 같은 글자가 제출로 세지면 0528 남이섬처럼 "제출 60 · 참여 35"가 된다(결정 283). 줄별 상태(`reviewObligationStatus`)는 그대로다. */
     const reviewSubmitted = syn.filled && !syn.reviewResolution && syn.reviewObligationStatus==='fulfilled';
     if (syn.reviewResolution) syn.submitted = false;
+    /* ★ 결정 422 — 네이버예약리뷰 「마감 지남」(내부 작업보드만 · 표시만 — 리뷰어 제출·입금은 막지 않는다).
+       사람이 든 줄(filled)인데 리뷰 제출이 끝나지 않았고(미작성 종결 제외) 자리표 리뷰마감일 < 오늘(서버 KST)일 때만.
+       판정 = bookingSlots.reviewDeadlineStateAt 하나(리뷰어 「오늘/내일 마감」과 같은 함수). */
+    const _bkDl = bookingDeadlines && bookingDeadlines.get(Number(r.seq));
+    if (_bkDl && syn.filled && !syn.reviewResolution && !reviewSubmitted
+        && require('./bookingSlots.service').reviewDeadlineStateAt(_bkDl, _bkNow) === 'overdue') {
+      syn.bookingReviewOverdue = true; bookingOverdueCount++;
+    }
     const paidHeader = String(tabPaidHeader || r.submit_col2 || '').trim();
     // 상태 셀의 화면 정본은 rowJson이다. participant_edits의 col:입금 값은 편집기록
     // 마커용으로만 남으며, 오래된 빈 이력이 현재 작업보드 값을 덮어 집계를 줄이면 안 된다.
@@ -4241,6 +4389,30 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
     }
     out.push(syn);
   }
+  /* 동시진행(네이버+쿠팡) 줄 — 구매처별 금액·현행 구매캡처·배송지 확인 상태(결정 338 계열 · 내부 직원 화면만).
+     ★ 업체(광고주) 응답에는 싣지 않는다 — 업체에 어디까지 보일지 정한 결정 기록이 없어 기본 닫힘(묶음 해시·확인 기록은 내부값).
+     ★ 줄 판정 = dualChannelReview.bundleTargetsForRows(리뷰·지급과 같은 판정), 하위 자료 = dualPurchaseProjection 공용 로더.
+       하위 자료가 불완전·조회 실패면 금액·사진을 0/빈 값으로 꾸미지 않고 주문 id 만 남긴다(화면: 「불러오지 못했습니다」).
+       줄 판정 조회 자체가 실패하면 동시진행 여부를 몰라 종전 표 그대로다(경고만 · 쓰기 쪽은 전용 경로가 다시 막는다). */
+  if (showEdits && roster.some(r => r.order_submission_id)) {
+    try {
+      const targets = await require('./dualChannelReview.service').bundleTargetsForRows(db,
+        out.map(r => ({ sheetId, tabName, rowIndex: r.seq })));
+      if (targets.size) {
+        const projection = require('./dualPurchaseProjection.service');
+        const ids = [...targets.values()].map(t => String(t.orderSubmissionId));
+        let loaded = new Map();
+        try { loaded = await projection.loadCommittedOrdersForProjection(db, ids); }
+        catch (e) { logger.warn(`[trackB] 동시진행 구매 자료 조회 실패(확인 필요로 표시) sheet=${sheetId} tab=${tabName}: ${e.message}`); }
+        for (const syn of out) {
+          const t = targets.get([sheetId, tabName, Number(syn.seq)].join('\u0000'));
+          if (t) syn.dualPurchase = projection.workdeskDualPurchase(t.orderSubmissionId, loaded.get(String(t.orderSubmissionId)));
+        }
+      }
+    } catch (e) {
+      logger.warn(`[trackB] 동시진행 줄 판정 실패(종전 표) sheet=${sheetId} tab=${tabName}: ${e.message}`);
+    }
+  }
   /* ── 표시 순서 = 표의 `번호` 순(무시트 탭만) ─────────────────────────────────
      ★★ 번호를 구매일자 순으로 다시 매겨도(`rowNumbering.service`) 화면이 `seq` 순이면
         "8/5 건이 146 번인데 여전히 맨 아래" 가 된다. 그래서 **번호가 정한 순서**를 따른다.
@@ -4275,17 +4447,8 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
   if (_cond && managerWo[0] && showEdits && managerEditAllowed && ['master', 'admin'].includes(role)
       && String(process.env.BIDIR_HARD_OFF || '').trim() !== '1'
       && String(managerWo[0].sourceReviewOrderId || '').trim() && managerWo[0].status !== 'done') {
-    try {
-      const { rows: archivedManagerCampaigns } = await db.query(
-        `SELECT id FROM recruit_campaigns WHERE archived_at IS NOT NULL
-          AND (id = NULLIF($1, '') OR NULLIF(source_work_order_id, '') = $2) LIMIT 1`,
-        [String(managerWo[0].linkedCampaignId || ''), String(managerWo[0].id)]);
-      if (!archivedManagerCampaigns.length) {
-        _cond.managerEdit = { capable: true, workOrderId: managerWo[0].id, syncVersion: Number(managerWo[0].syncVersion || 0) };
-      }
-    } catch (e) {
-      logger.warn(`[trackB] 담당자 빠른 배정 권한 확인 실패(편집 숨김): ${e.message}`);
-    }
+    // 결정 395(사용자 확정 2026-11-23): 보관된 모집공고에 연결된 작업도 연다(입금이 남아 있을 수 있다) — 완료만 닫는다.
+    _cond.managerEdit = { capable: true, workOrderId: managerWo[0].id, syncVersion: Number(managerWo[0].syncVersion || 0) };
   }
   /* 총 모집완료 표기는 시트/무시트 모두 작업 조건의 총건수를 쓴다. 반면 초과행 칠하기는
      시트 기반 과거 표에 오탐을 내지 않도록 종전처럼 무시트에만 한정한다. */
@@ -4361,7 +4524,10 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
   /* 업체 응답의 meta 에서 내부 정산 값(입금명·리뷰비·이체은행·입금 주체)을 뺀다 — 화면은 업체에게 이 값을 쓰지 않는다(리뷰 반영 · 종전부터 새던 값). */
   const _resMeta = { ...(meta[0] || {}) };
   if (role === 'advertiser') { delete _resMeta.depositName; delete _resMeta.tabReviewFee; delete _resMeta.tabTransferBank; }
-  const res = { role, maskPII, archived: !!archived, meta: _resMeta, detail: wo[0] || null, counts, roster: out,
+  /* 결정 420 — 오더 글(productOptionsJson)의 영수증 파일 번호는 응답에 싣지 않는다(업체 화면에도 나간다 · { no: N } 만 남김).
+     영수증 목록이 없는 글은 같은 문자열 그대로(다른 오더 응답 바이트 불변). 위 옵션 해석·조건 요약은 파일 번호를 읽지 않는다. */
+  const _detail = wo[0] ? { ...wo[0], productOptionsJson: redactReceiptFileIds(wo[0].productOptionsJson) } : null;
+  const res = { role, maskPII, archived: !!archived, meta: _resMeta, detail: _detail, counts, roster: out,
     sourceOfTruth: (meta[0] && meta[0].sourceOfTruth) || 'sheet' };   // 진실원천(cutover 상태) 표시용
   /* 결정 289 ④ — 「구매수량」 가상 칸(시트에 쓰지 않는다 · 현영 칸과 같은 방식). 내부·업체 모두(사용자 확정 「가」).
      개수가 실린 줄이 하나도 없으면 선언하지 않는다 = 종전 표 그대로. 보관본은 roster 쿼리가 NULL 이라 생기지 않는다. */
@@ -4369,12 +4535,23 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
   /* 결정 299 — 입금일 두 칸(내부·업체 모두 같은 모양 · 사용자 확정 권장안). paidHeader = 화면이 「업체입금일(제품비)」로 이름표를 바꿀 칸. */
   if (feeDep) res.feeDepositColumn = { key: '__feeDeposit', label: '리뷰비 입금일(인애드)', paidLabel: '업체입금일(제품비)',
     paidHeader: tabPaidHeader || null, ...(feeDep.unavailable ? { unavailable: true } : {}) };
+  /* 결정 422 — 예약 자리 줄이 있는 내부 작업보드에만 「리뷰 마감 지남」 건수(0 포함). 다른 작업·업체 화면은 키 없음 = 종전. */
+  if (bookingDeadlines) res.bookingReviewOverdue = bookingOverdueCount;
   if (showEdits) {
     res.orphanEdits = { count: orphanCount, byType: orphanByType };
     res.headers = headers || []; res.customColumns = customCols;
+    if (classifyCol) res.classifyColumn = classifyCol;   // 결정 383 — 내부(showEdits)만
     // 가상 컬럼: 시트에 쓰지 않고 내부 응답에서만 선언한다. 업체용 응답에는 이 필드와
     // 각 행의 cashReceiptStatus가 모두 없어 제출 여부를 역추정할 수 없다.
     if (showCashReceiptStatus) res.cashReceiptColumn = { key: '__cashReceiptStatus', label: '현영' };
+    /* 결정 420 — 영수증리뷰 탭: 「영수증」 칸(N번)에 직원용 [보기](사진은 인증 통로 GET /workdesk/receipt-image 로만 · 파일 번호는 싣지 않는다).
+       내부 응답에만(이 블록 = showEdits) · 판정 실패 = 싣지 않음(버튼 없음 = 종전 표 그대로 · 화면 표시용이라 자동 정리 판정과 달리 fail-open). */
+    if (!archived) {
+      try {
+        const { rows: _rp } = await getPool().query('SELECT 1 FROM receipt_pool WHERE sheet_id = $1 AND tab_name = $2 LIMIT 1', [sheetId, tabName]);
+        if (_rp.length) res.receiptPoolColumn = { header: require('../utils/worktablePlan').RECEIPT_POOL_HEADER };
+      } catch (_) { /* 표시만 — 버튼을 그리지 않는다 */ }
+    }
     /* ★ 그 탭의 상태 칸(리뷰제출·입금) 헤더명 — 화면 잠금·[📎 수동 리뷰제출] 판정의 **단일 출처**.
        화면이 이름 목록 사본으로 판정하면 헤더가 그냥 `리뷰` 인 탭에서 서버(제출 시각을 그 칸에 쓴다)와
        갈려 "직접 타이핑은 되는데 수동 제출 메뉴는 없는" 상태가 된다(2026-08-21 실측).
@@ -4453,28 +4630,109 @@ async function _isTabColumn(client, sheetId, tabName, tabGid, colName, rowJson) 
   return !!(rowJson && typeof rowJson === 'object' && Object.prototype.hasOwnProperty.call(rowJson, colName));
 }
 
+// Discover all lifecycle keys before leasing/locking a business row. A row may still
+// refer to a bundle whose original campaign is no longer the displayed tab.
+async function _discoverWorkdeskMutation(db, { sheetId, tabName, rowId }) {
+  const { rows } = await db.query(`SELECT order_submission_id, tab_gid FROM campaign_participants
+    WHERE id=$1 AND sheet_id=$2 AND tab_name=$3`, [rowId, sheetId, tabName]);
+  const row = rows[0] || {};
+  const targets = [{ sheetId, tabName, tabGid: row.tab_gid || '' }];
+  if (row.order_submission_id) targets.push({ orderSubmissionId: row.order_submission_id });
+  const scope = await require('./dualChannelLifecycle.service').discoverDualScope(db, targets);
+  return { scope, orderId: row.order_submission_id || null, tabGid: row.tab_gid || '', sheetId, tabName, rowId };
+}
+async function _lockWorkdeskMutationInTx(client, context) {
+  const lifecycle = require('./dualChannelLifecycle.service');
+  await lifecycle.lockDualScopeInTx(client, context.scope);
+  await lifecycle.assertDualProvenanceUnchanged(client, context.scope);
+  const { rows } = await client.query(`SELECT order_submission_id, tab_gid FROM campaign_participants
+    WHERE id=$1 AND sheet_id=$2 AND tab_name=$3`, [context.rowId, context.sheetId, context.tabName]);
+  const row = rows[0] || {};
+  if ((row.order_submission_id || null) !== context.orderId || (row.tab_gid || '') !== context.tabGid) {
+    throw Object.assign(new Error('작업 연결이 바뀌었습니다. 다시 시도해 주세요.'), { code: 'dual_scope_changed_retry' });
+  }
+}
+// Only this wrapper owns transaction controls; extracted InTx bodies return business
+// refusals without committing a successful earlier statement.
+async function _runWorkdeskMutation(input, run) {
+  const db = getPool();
+  const context = await _discoverWorkdeskMutation(db, input);
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    await _lockWorkdeskMutationInTx(client, context);
+    const out = await run(client, context);
+    await client.query(out && (out.ok === false || out.preflight) ? 'ROLLBACK' : 'COMMIT');
+    return out;
+  } catch (e) {
+    try { await client.query('ROLLBACK'); } catch (_) {}
+    if (e && e.code === '23505') return { ok: false, error: 'concurrent_edit_conflict' };
+    throw e;
+  } finally { client.release(); }
+}
+async function _workdeskBundleParent(client, row) {
+  if (!row.order_submission_id) return null;
+  const { rows } = await client.query('SELECT to_jsonb(o) AS parent FROM order_submissions o WHERE id=$1', [row.order_submission_id]);
+  const parent = rows[0] && rows[0].parent;
+  if (!parent) throw Object.assign(new Error('order_not_found'), { code: 'order_not_found' });
+  if ([parent.purchase_bundle_version, parent.purchase_bundle_hash, parent.purchase_bundle_application_id].some(v => v != null)) {
+    if (parent.purchase_bundle_version !== 1) throw Object.assign(new Error('dual_order_required'), { code: 'dual_order_required' });
+    return parent;
+  }
+  return null;
+}
+function _dualAmountField(field) {
+  if (typeof field !== 'string' || !field.startsWith('col:')) return null;
+  const header = field.slice(4).trim();
+  if (header === '네이버 금액') return 'naver';
+  if (header === '쿠팡 금액') return 'coupang';
+  const { classifyHeaders } = require('../utils/worktableTemplate');
+  return (classifyHeaders([header])[0] || {}).role === 'price' ? 'total' : null;
+}
+
 // ── 리뷰웹시스템[3버전] 편집(오버레이-only, 물리컬럼 무편집) ──
 //   앵커: order_submission_id(불변 UUID) > manual(물리행 UUID, 재투영 면역) > identity_key(중복 아니면) > 거부.
 //   단일 tx + 대상행 FOR UPDATE(동일행 직렬화) + revert(활성)→insert(신규, append-only 감사).
 //   부분유니크 uq_participant_edits_active 가 cross-row 레이스 backstop(23505 → concurrent_edit_conflict).
 //   field: 물리필드(_EDIT_FIELD_KIND) 또는 'col:<시트헤더>'(그 탭 실재 컬럼만, text 오버레이) — 물리컬럼 무접촉.
-async function editWorkdeskRow({ sheetId, tabName, rowId, field, value, by = 'admin' } = {}) {
+async function editWorkdeskRow(input = {}) {
+  const { sheetId, tabName, rowId, field } = input;
   if (!sheetId || !tabName || !rowId || !field) throw new Error('editWorkdeskRow: 필수 인자 누락');
+  if (!_EDIT_FIELD_KIND[field] && !(typeof field === 'string' && field.startsWith('col:'))) return { ok: false, error: 'field_not_editable', field };
+  return _runWorkdeskMutation(input, client => editWorkdeskRowInTx(client, input));
+}
+// Caller owns lifecycle + transaction. Never call a pool-owning writer from here.
+async function editWorkdeskRowInTx(client, { sheetId, tabName, rowId, field, value, by = 'admin' } = {}) {
   let kind = _EDIT_FIELD_KIND[field];
   const isCol = !kind && typeof field === 'string' && field.startsWith('col:');
-  if (!kind && !isCol) return { ok: false, error: 'field_not_editable', field };
-  const db = getPool();
-  const client = await db.connect();
-  try {
-    await client.query('BEGIN');
     const { rows: pr } = await client.query(
       `SELECT id, seq, source, order_submission_id, identity_key, phone8, recipient_name, option_text, row_json, tab_gid,
               submit_col, submit_col2
          FROM campaign_participants
         WHERE id=$1 AND sheet_id=$2 AND tab_name=$3 AND deleted_at IS NULL FOR UPDATE`,
       [rowId, sheetId, tabName]);
-    if (!pr.length) { await client.query('ROLLBACK'); return { ok: false, error: 'row_not_found' }; }
+    if (!pr.length) { return { ok: false, error: 'row_not_found' }; }
     const row = pr[0];
+    const amountField = _dualAmountField(field);
+    const bundleParent = amountField && await _workdeskBundleParent(client, row);
+    if (bundleParent) {
+      if (amountField === 'total') {
+          return { ok: false, error: 'dual_total_read_only', field };
+      }
+      if (!await _isTabColumn(client, sheetId, tabName, row.tab_gid, field.slice(4), row.row_json)) {
+        return { ok: false, error: 'field_not_editable', field };
+      }
+      const normalized = require('./orderLedger.service').normalizeWorkdeskPrice(value);
+      if (normalized == null) {
+        return { ok: false, error: 'individual_purchase_amount_required', field };
+      }
+      const amountAmendment = await require('./dualChannelStaffReview.service').amendBundlePurchaseAmountInTx({
+        db: client, orderSubmissionId: row.order_submission_id, channel: amountField,
+        paidAmount: Number(normalized), expectedRevision: bundleParent.purchase_bundle_revision, actor: by,
+      });
+        return { ok: true, field, value: normalized, orderSubmissionId: row.order_submission_id,
+        amountAmendment, throughWriteHandled: true };
+    }
     // col:<헤더> 는 잠근 행 문맥으로 실재 컬럼 검증(그리드 표시와 동일 소스). 미실재면 거부(표시=수락 정합).
     if (isCol) {
       // 상태값은 시스템 전용이다. 행 포인터가 비어 있어도 탭의 실제 상태 열이면 일반 편집을 차단한다.
@@ -4483,11 +4741,10 @@ async function editWorkdeskRow({ sheetId, tabName, rowId, field, value, by = 'ad
         sheetId, tabName, tabGid: row.tab_gid, header: field.slice(4),
       });
       if (statusToggle === 'lookup_failed') {
-        await client.query('ROLLBACK');
-        return { ok: false, error: 'status_column_lookup_failed', field };
+          return { ok: false, error: 'status_column_lookup_failed', field };
       }
       if (statusToggle) {
-        await client.query('ROLLBACK'); return { ok: false, error: 'status_column_locked', field };
+        return { ok: false, error: 'status_column_locked', field };
       }
       // ★ Q&A체험단(결정 321) — 자리 줄의 진행일자·공개여부·문의문구·상품·옵션 칸은 자리표가 정한다(접수 뒤 상품 변경 금지).
       //   칸만 고치면 화면·보충 줄(_inheritSlotPlanInTx 가 상품·옵션 칸을 잇는다)이 자리표와 갈린다.
@@ -4502,12 +4759,31 @@ async function editWorkdeskRow({ sheetId, tabName, rowId, field, value, by = 'ad
       if (_slotCell) {
         const qs = require('./qnaSlots.service');
         if (await qs.isQnaTab(client, sheetId, tabName) && await qs.isBoundRow(client, sheetId, tabName, row.seq)) {
-          await client.query('ROLLBACK');
-          return { ok: false, error: 'qna_slot_cell_locked', field, message: 'Q&A 자리 줄의 진행일자·공개여부·문의문구·상품·옵션은 바꿀 수 없습니다 — 날짜별 자리표가 정한 값입니다.' };
+              return { ok: false, error: 'qna_slot_cell_locked', field, message: 'Q&A 자리 줄의 진행일자·공개여부·문의문구·상품·옵션은 바꿀 수 없습니다 — 날짜별 자리표가 정한 값입니다.' };
+        }
+      }
+      // ★ 네이버예약리뷰(결정 407) — 자리 줄의 이용일자·리뷰마감일·상품(매장) 칸은 자리표가 정한다(업체가 정한 날짜).
+      //   예약번호 칸은 막지 않는다(3단계에 리뷰어가 내고 담당자가 고칠 수 있는 값).
+      const _bookingCell = [_wp.BOOKING_DATE_HEADER, _wp.BOOKING_DEADLINE_HEADER].includes(_hdr)
+        || (_hi >= 0 && (_pwc(_heads).includes(_hi) || _owc(_heads).includes(_hi)));
+      if (_bookingCell) {
+        const bks = require('./bookingSlots.service');
+        if (await bks.isBookingTab(client, sheetId, tabName) && await bks.isBoundRow(client, sheetId, tabName, row.seq)) {
+          return { ok: false, error: 'booking_slot_cell_locked', field, message: '예약리뷰 자리 줄의 이용일자·리뷰마감일·상품은 바꿀 수 없습니다 — 업체가 정한 날짜별 자리표 값입니다.' };
+        }
+      }
+      // ★ 영수증리뷰(결정 420) — 자리 줄의 참여일자·영수증·상품(매장) 칸은 시스템이 정한다(영수증 번호 = 묶음 · 참여일자 = 참여한 날).
+      //   리뷰마감일 칸은 막지 않는다(담당자가 기한을 늘려 줄 수 있는 값 — 3단계에 참여일 + N일로 채워진다).
+      const _receiptCell = [_wp.RECEIPT_DATE_HEADER, _wp.RECEIPT_POOL_HEADER].includes(_hdr)
+        || (_hi >= 0 && (_pwc(_heads).includes(_hi) || _owc(_heads).includes(_hi)));
+      if (_receiptCell) {
+        const rps = require('./receiptPool.service');
+        if (await rps.isReceiptPoolTab(client, sheetId, tabName) && await rps.isPoolBoundRow(client, sheetId, tabName, row.seq)) {
+          return { ok: false, error: 'receipt_pool_cell_locked', field, message: '영수증리뷰 자리 줄의 참여일자·영수증·상품은 바꿀 수 없습니다 — 영수증 묶음과 참여 기록이 정한 값입니다.' };
         }
       }
       if (!await _isTabColumn(client, sheetId, tabName, row.tab_gid, field.slice(4), row.row_json)) {
-        await client.query('ROLLBACK'); return { ok: false, error: 'field_not_editable', field };
+        return { ok: false, error: 'field_not_editable', field };
       }
       kind = 'text';
     }
@@ -4520,7 +4796,7 @@ async function editWorkdeskRow({ sheetId, tabName, rowId, field, value, by = 'ad
           WHERE sheet_id=$1 AND tab_name=$2 AND deleted_at IS NULL AND active=TRUE
             AND order_submission_id=$3::uuid`,
         [sheetId, tabName, row.order_submission_id]);
-      if ((odup[0] && odup[0].n || 0) > 1) { await client.query('ROLLBACK'); return { ok: false, error: 'ambiguous_order' }; }
+      if ((odup[0] && odup[0].n || 0) > 1) { return { ok: false, error: 'ambiguous_order' }; }
       anchorType = 'order'; anchorValue = String(row.order_submission_id);
     }
     else if (row.source === 'manual') { anchorType = 'manual'; anchorValue = String(row.id); }
@@ -4540,7 +4816,7 @@ async function editWorkdeskRow({ sheetId, tabName, rowId, field, value, by = 'ad
           WHERE sheet_id=$1 AND tab_name=$2 AND deleted_at IS NULL AND active=TRUE
             AND order_submission_id IS NULL AND source<>'manual' AND identity_key=$3`,
         [sheetId, tabName, ik]);
-      if ((dup[0].n || 0) > 1) { await client.query('ROLLBACK'); return { ok: false, error: 'ambiguous_identity' }; }
+      if ((dup[0].n || 0) > 1) { return { ok: false, error: 'ambiguous_identity' }; }
       anchorType = 'identity'; anchorValue = ik;
       }
     }
@@ -4571,7 +4847,6 @@ async function editWorkdeskRow({ sheetId, tabName, rowId, field, value, by = 'ad
           [sheetId, tabName, anchorType, anchorValue, linkedField, lb, String(by).slice(0, 100)]);
       }
     }
-    await client.query('COMMIT');
     // through-write(주문 원장 동기화) 재료 — 라우트가 커밋 뒤 별도로 사용한다(같은 tx 안에서 부르면
     // 데드락 위험이 있어 route.js 에서 분리했다). row_json 은 이 함수가 건드리지 않으므로 편집 전 값 그대로.
     const priorValue = (isCol && anchorType === 'order' && row.row_json && typeof row.row_json === 'object')
@@ -4581,47 +4856,41 @@ async function editWorkdeskRow({ sheetId, tabName, rowId, field, value, by = 'ad
       orderSubmissionId: anchorType === 'order' ? anchorValue : null,
       priorValue,
     };
-  } catch (e) {
-    try { await client.query('ROLLBACK'); } catch (_) {}
-    if (e && e.code === '23505') return { ok: false, error: 'concurrent_edit_conflict' };
-    throw e;
-  } finally { client.release(); }
 }
 
 // 편집 되돌리기(개별 행/필드) — 하드삭제 없이 reverted_at 마킹(감사 이력 보존).
-async function revertWorkdeskEdit({ sheetId, tabName, rowId, field, by = 'admin' } = {}) {
+async function revertWorkdeskEdit(input = {}) {
+  const { sheetId, tabName, rowId, field } = input;
   if (!sheetId || !tabName || !rowId || !field) throw new Error('revertWorkdeskEdit: 필수 인자 누락');
   if (field === 'is_submitted' || field === 'is_paid' ||
       (typeof field === 'string' && field.startsWith('col:') && _linkedToggle(field.slice(4)))) {
     return { ok: false, error: 'status_column_locked', field };
   }
-  const db = getPool();
-  const client = await db.connect();
-  try {
-    await client.query('BEGIN');
+  return _runWorkdeskMutation(input, client => revertWorkdeskEditInTx(client, input));
+}
+async function revertWorkdeskEditInTx(client, { sheetId, tabName, rowId, field, by = 'admin' } = {}) {
     const { rows: pr } = await client.query(
       `SELECT id, source, order_submission_id, identity_key, phone8, recipient_name, option_text, row_json, tab_gid,
               submit_col, submit_col2
          FROM campaign_participants WHERE id=$1 AND sheet_id=$2 AND tab_name=$3 FOR UPDATE`,
       [rowId, sheetId, tabName]);
-    if (!pr.length) { await client.query('ROLLBACK'); return { ok: false, error: 'row_not_found' }; }
+    if (!pr.length) { return { ok: false, error: 'row_not_found' }; }
     const row = pr[0];
+    if (_dualAmountField(field) && await _workdeskBundleParent(client, row)) return { ok: false, error: 'dual_amount_undo_forbidden', field };
     if (typeof field === 'string' && field.startsWith('col:')) {
       let statusToggle = _statusToggleForRow(field.slice(4), row);
       if (!statusToggle) statusToggle = await _statusToggleForTab(client, {
         sheetId, tabName, tabGid: row.tab_gid, header: field.slice(4),
       });
       if (statusToggle === 'lookup_failed') {
-        await client.query('ROLLBACK');
         return { ok: false, error: 'status_column_lookup_failed', field };
       }
       if (statusToggle) {
-        await client.query('ROLLBACK');
         return { ok: false, error: 'status_column_locked', field };
       }
     }
     const a = _deriveAnchor(row);
-    if (!a) { await client.query('ROLLBACK'); return { ok: false, error: 'no_stable_anchor' }; }
+    if (!a) { return { ok: false, error: 'no_stable_anchor' }; }
     let n = 0;
     const doRevert = async (f) => {
       const { rowCount } = await client.query(
@@ -4644,10 +4913,7 @@ async function revertWorkdeskEdit({ sheetId, tabName, rowId, field, by = 'admin'
     //   ★ primary 가 실제로 되돌렸을 때만 연쇄(독립적으로 토글한 is_submitted 를 무관한 revert 로 지우지 않게).
     const linked = field.indexOf('col:') === 0 ? _linkedToggle(field.slice(4)) : null;
     if (linked && revertedPrimary > 0) n += await doRevert(linked);
-    await client.query('COMMIT');
     return { ok: true, reverted: n };
-  } catch (e) { try { await client.query('ROLLBACK'); } catch (_) {} throw e; }
-  finally { client.release(); }
 }
 
 // 제거: manual 물리행=soft-delete(재투영 부활 없음), import행=hidden 오버레이(앵커 불변).
@@ -4676,24 +4942,31 @@ async function closeWorkdeskReview(args) {
   return out;
 }
 
-async function manualWorkdeskReviewSubmit({ sheetId, tabName, rowId, fileIds, by = 'admin', preflight = false } = {}) {
+async function manualWorkdeskReviewSubmit(input = {}) {
+  const { sheetId, tabName, rowId, fileIds, preflight = false } = input;
   if (!sheetId || !tabName || !rowId) throw new Error('manualWorkdeskReviewSubmit: 필수 인자 누락');
+  if (!preflight && !_manualReviewFileIds(fileIds)) return { ok: false, error: 'invalid_review_files' };
+  const out = await _runWorkdeskMutation(input, client => manualWorkdeskReviewSubmitInTx(client, input));
+  if (out.ok && !preflight) {
+    const reviewer = out._reviewer; delete out._reviewer;
+    try { require('../utils/sse').emitReviewSubmit({ sheetId, tabName, reviewer, rowIndex: out.rowIndex, dbUpdated: true, sheetsWritten: false }); }
+    catch (_) { /* after COMMIT only; optional live update */ }
+  }
+  return out;
+}
+async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId, fileIds, by = 'admin', preflight = false } = {}) {
   const ids = preflight ? [] : _manualReviewFileIds(fileIds);
-  if (!preflight && !ids) return { ok: false, error: 'invalid_review_files' };
-  const db = getPool();
-  const client = await db.connect();
-  try {
-    await client.query('BEGIN');
     const { rows: pr } = await client.query(
       `SELECT id, seq, reviewer_name, submit_col, is_submitted,
               source, order_submission_id, identity_key, phone8, recipient_name, option_text, row_json
          FROM campaign_participants
         WHERE id=$1 AND sheet_id=$2 AND tab_name=$3 AND deleted_at IS NULL AND active=TRUE FOR UPDATE`,
       [rowId, sheetId, tabName]);
-    if (!pr.length) { await client.query('ROLLBACK'); return { ok: false, error: 'row_not_found' }; }
+    if (!pr.length) { return { ok: false, error: 'row_not_found' }; }
     const participant = pr[0];
+    const bundleParent = await _workdeskBundleParent(client, participant);
     const closed = await client.query(`SELECT 1 FROM review_closed_targets WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3`, [sheetId, tabName, participant.seq]);
-    if (closed.rows.length) { await client.query('ROLLBACK'); return { ok: false, error: 'closed_no_review' }; }
+    if (closed.rows.length) { return { ok: false, error: 'closed_no_review' }; }
     /* ★★ 수동·작업표로 추가한 줄은 `submit_col` 이 비어 있다 (2026-08-21 실측 `submit_column_missing`).
        그 칸은 **`review_index` 복제 경로(importTabFromIndex)에서만** 채워지고, `addParticipant`·
        `prepareRosterSlots`·`appendSlot` 등 사람이 만든 줄은 NULL 로 남는다 — 그런데 상태 칸은
@@ -4710,31 +4983,46 @@ async function manualWorkdeskReviewSubmit({ sheetId, tabName, rowId, fileIds, by
           .statusHeaderForTab(client, { sheetId, tabName, kind: 'submit' }) || '').trim();
       } catch (_) { submitCol = ''; }
     }
-    if (!submitCol) { await client.query('ROLLBACK'); return { ok: false, error: 'submit_column_missing' }; }
+    if (!submitCol) { return { ok: false, error: 'submit_column_missing' }; }
 
     const { rows: ir } = await client.query(
       `SELECT is_submitted FROM review_index
         WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3 FOR UPDATE`,
       [sheetId, tabName, participant.seq]);
-    if (!ir.length) { await client.query('ROLLBACK'); return { ok: false, error: 'review_history_missing' }; }
+    if (!ir.length) { return { ok: false, error: 'review_history_missing' }; }
     if (participant.is_submitted || ir[0].is_submitted) {
-      await client.query('ROLLBACK'); return { ok: false, error: 'already_submitted' };
+      return { ok: false, error: 'already_submitted' };
     }
 
     // 사전 확인은 여기까지 — **쓰기 없이** 되돌리고 그 줄의 제출 칸 이름을 돌려준다.
     if (preflight) {
-      await client.query('ROLLBACK');
       return { ok: true, preflight: true, rowIndex: participant.seq, submitColumn: submitCol };
     }
 
-    // 파일 ID를 조작해 다른 행의 첨부를 제출하지 못하도록 업로드 원장을 대조한다.
-    const { rows: ownedFiles } = await client.query(
-      `SELECT file_id FROM review_submissions
-        WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3
-          AND slot_key = 'review' AND file_id = ANY($4::text[])`,
-      [sheetId, tabName, participant.seq, ids]);
-    if (new Set(ownedFiles.map(r => String(r.file_id))).size !== ids.length) {
-      await client.query('ROLLBACK'); return { ok: false, error: 'review_file_not_owned' };
+    // Manual completion may mark only current files linked to this order/seat.
+    // The shared snapshot evaluator (not cash receipt / identity payout gates) owns completeness.
+    if (bundleParent) {
+      const owned = await client.query(`SELECT file_id FROM review_submissions
+        WHERE order_submission_id=$1 AND sheet_id=$2 AND tab_name=$3 AND row_index=$4
+          AND evidence_role='review' AND slot_key IN ('review','slot2')
+          AND superseded_at IS NULL AND file_id=ANY($5::text[]) FOR UPDATE`,
+        [participant.order_submission_id, sheetId, tabName, participant.seq, ids]);
+      if (new Set(owned.rows.map(r => String(r.file_id))).size !== ids.length) return { ok: false, error: 'review_file_not_owned' };
+      await client.query(`UPDATE review_submissions SET completed_at=COALESCE(completed_at,NOW())
+        WHERE order_submission_id=$1 AND file_id=ANY($2::text[]) AND superseded_at IS NULL`, [participant.order_submission_id, ids]);
+      const state = await require('./dualChannelReview.service').evaluateBundleReviewCompletion(client, {
+        orderSubmissionId: participant.order_submission_id, lockedContext: {},
+      });
+      if (!state.complete) return { ok: false, error: 'dual_reviews_incomplete', reasons: state.reasons };
+      const current = new Set(state.current.filter(r => r.evidence_role === 'review').map(r => String(r.file_id)));
+      if (ids.some(id => !current.has(id))) return { ok: false, error: 'review_file_not_owned' };
+    } else {
+      const { rows: ownedFiles } = await client.query(
+        `SELECT file_id FROM review_submissions
+          WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3
+            AND slot_key = 'review' AND file_id = ANY($4::text[])`,
+        [sheetId, tabName, participant.seq, ids]);
+      if (new Set(ownedFiles.map(r => String(r.file_id))).size !== ids.length) return { ok: false, error: 'review_file_not_owned' };
     }
 
     // 잠금 도입 전의 직접 입력 오버레이가 새 시스템 값을 가리지 않도록, 대상 행 것만 감사 이력으로 되돌린다.
@@ -4757,13 +5045,15 @@ async function manualWorkdeskReviewSubmit({ sheetId, tabName, rowId, fileIds, by
     }
 
     // 제출시각을 실제 작업보드 리뷰제출 열에 쓰고, 두 원장의 제출 상태를 같은 트랜잭션에서 확정한다.
+    // 시각 식은 결정 375 단일 출처(sheetlessStatus.SUBMIT_TIME_SQL — 동시진행 묶음 완료와 같은 값).
+    const { SUBMIT_TIME_SQL } = require('./sheetlessStatus.service');
     const { rows: updated } = await client.query(
       `UPDATE campaign_participants
           SET is_submitted=TRUE,
-              row_json=COALESCE(row_json, '{}'::jsonb) || jsonb_build_object($4::text, to_char(NOW() AT TIME ZONE 'Asia/Seoul', 'FMMM/FMDD HH24:MI')),
+              row_json=COALESCE(row_json, '{}'::jsonb) || jsonb_build_object($4::text, ${SUBMIT_TIME_SQL}),
               updated_at=NOW(), updated_by=$5
         WHERE id=$1 AND sheet_id=$2 AND tab_name=$3
-        RETURNING to_char(NOW() AT TIME ZONE 'Asia/Seoul', 'FMMM/FMDD HH24:MI') AS submit_value`,
+        RETURNING ${SUBMIT_TIME_SQL} AS submit_value`,
       [rowId, sheetId, tabName, submitCol, String(by).slice(0, 100)]);
     await client.query(
       `UPDATE review_index SET is_submitted = TRUE, built_at = NOW()
@@ -4779,25 +5069,33 @@ async function manualWorkdeskReviewSubmit({ sheetId, tabName, rowId, fileIds, by
       `UPDATE index_master SET submitted_count = submitted_count + 1
         WHERE sheet_id=$1 AND tab_name=$2 AND submitted_count < row_count`,
       [sheetId, tabName]).catch(() => null);
-    await client.query('COMMIT');
+    /* ★★ 결정 434(PR #1897 리뷰 ①) — 담당자 [수동 리뷰제출]도 리뷰 완료다. 이 길은 상태 칸 실행부(sheetlessStatus)를 거치지 않으므로
+         같은 트랜잭션에서 직접 「리뷰 냄」을 새긴다(단일 출처 `markReceiptReviewedInTx` · 영수증 줄 아니면 0줄 · 실패는 격리·경고만).
+         안 새기면 담당자가 이 줄을 지울 때 영수증이 보충 줄로 옮겨 가 이미 쓴 영수증이 다음 참여자에게 간다. */
+    await require('./receiptPool.service').markReceiptReviewedInTx(client, { sheetId, tabName, rowIndex: participant.seq });
 
-    try {
-      require('../utils/sse').emitReviewSubmit({
-        sheetId, tabName, reviewer: participant.reviewer_name || '', rowIndex: participant.seq,
-        dbUpdated: true, sheetsWritten: false,
-      });
-    } catch (_) { /* 실시간 알림 실패는 제출 상태를 되돌리지 않는다. */ }
-    return { ok: true, rowId, rowIndex: participant.seq, submitColumn: submitCol, submitValue: updated[0] && updated[0].submit_value };
-  } catch (e) {
-    try { await client.query('ROLLBACK'); } catch (_) {}
-    throw e;
-  } finally { client.release(); }
+    return { ok: true, rowId, rowIndex: participant.seq, submitColumn: submitCol, submitValue: updated[0] && updated[0].submit_value, _reviewer: participant.reviewer_name || '' };
 }
 
 
 // 행 삭제 실패 사유. 트랜잭션 본문은 이 예외로만 중단한다.
 class HideRowError extends Error {
   constructor(code) { super(code); this.name = 'HideRowError'; this.code = code; }
+}
+
+/**
+ * 이 작업표 줄은 리뷰를 냈나 — 작업표 줄 표시 · 리뷰 색인 · 영수증 줄 「리뷰 냄」 셋 중 하나라도면 true.
+ * ★ 쓰는 곳 = 리뷰어 취소 잠금 안 재확인(requireNoReview · 결정 434 ①) · 줄 삭제가 영수증을 옮기기 전 받침(PR #1897 리뷰 ①) — 같은 판정(사본 0).
+ * @returns {Promise<boolean|null>} 빈 결과 = null(모름 — 호출부가 「리뷰 낸 것」 쪽으로 접는다)
+ */
+async function _rowReviewDoneInTx(client, { rowId, sheetId, tabName, seq }) {
+  const { rows: rv } = await client.query(
+    `SELECT (COALESCE((SELECT cp.is_submitted FROM campaign_participants cp WHERE cp.id = $1), FALSE)
+             OR EXISTS (SELECT 1 FROM review_index ri WHERE ri.sheet_id = $2 AND ri.tab_name = $3 AND ri.row_index = $4 AND ri.is_submitted = TRUE)
+             OR EXISTS (SELECT 1 FROM receipt_pool rcp WHERE rcp.sheet_id = $2 AND rcp.tab_name = $3 AND rcp.seq = $4 AND rcp.reviewed_at IS NOT NULL)) AS done`,
+    [rowId, sheetId, tabName, seq]);
+  if (!rv.length || typeof rv[0].done !== 'boolean') return null;
+  return rv[0].done;
 }
 
 // 주문(구매양식) 취소와 같은 트랜잭션 안에서 돌 수 있도록 client 를 주입받는다.
@@ -4854,7 +5152,7 @@ async function _inheritSlotPlanInTx(client, { sheetId, tabName, row, headers }) 
   return { cells, optionText };
 }
 
-async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision }) {
+async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision, requireCancelledOrder = false, requireNoReview = false }) {
     // 작업표 행과 리뷰어 참여내역은 같은 참여 단위다. 기존처럼 화면 오버레이만
     // 숨기면 review_index/order_submissions 쪽의 "내 참여내역"이 남아 서로 다른
     // 사실을 말하게 된다. 행을 잠근 뒤, 이 행에만 연결된 신원·참여 링크를 함께 해제한다.
@@ -4868,6 +5166,17 @@ async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expec
     const row = rows[0];
 
     if (expectedRevision && row.revision !== expectedRevision) throw new HideRowError('row_changed');
+    /* ★ 결정 434(2026-11-28 ①) — 리뷰어 스스로 취소(reviewerOrderCancel)는 **잠근 줄에서** 리뷰 제출 여부를 다시 본다(판정과 실행 사이에
+         리뷰가 들어와도 지우지 않는다 — 이 트랜잭션 통째 되돌림). 작업표 줄 · 리뷰 색인 · 영수증 줄 「리뷰 냄」 셋 중 하나라도면 거절.
+       ★ 담당자 [줄 삭제]는 이 옵션을 넘기지 않는다(동작 불변 — 리뷰 낸 줄도 담당자는 지울 수 있다). */
+    if (requireNoReview) {
+      const done = await _rowReviewDoneInTx(client, { rowId, sheetId, tabName, seq: row.seq });
+      if (done !== false) throw new HideRowError('review_submitted');   // 모르면(빈 결과) 지우지 않는다(fail-closed)
+    }
+    if (requireCancelledOrder && row.order_submission_id) {
+      const current = await client.query('SELECT deleted_at FROM order_submissions WHERE id=$1', [row.order_submission_id]);
+      if (current.rows.length !== 1 || !current.rows[0].deleted_at) throw new HideRowError('row_changed');
+    }
 
     // ★ 무시트(sheetless) 작업만 지울 수 있다 — 시트 기반 작업은 다음 시트 반영이
     //   같은 행을 되살려 "지웠는데 돌아오는" 상태가 된다. 종전에는 이 게이트가 공고
@@ -4986,11 +5295,26 @@ async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expec
     /* ★★ Q&A체험단(결정 321) — 줄 = 날짜별 자리. 지운 줄의 **같은 날·같은 자리**로 보충하고(마지막 계획일로 보내지 않는다),
        자리표가 새 줄을 가리키게 옮긴다(아래). 총 건수와 무관하게 늘 보충한다 — 자리가 사라지면 그날 공개글이 없어진다. */
     const _qnaTab = await require('./qnaSlots.service').isQnaTab(client, sheetId, tabName);
-    const finalDateLabel = _qnaTab ? removedRaw : (planLabel || lastSheetLabel || removedRaw);
+    /* ★★ 네이버예약리뷰(결정 407) — 같은 규율: 업체가 정한 날짜 자리. 지운 줄과 같은 날로 보충하고 자리표가 새 줄을 가리킨다. */
+    const _bookingTab = !_qnaTab && await require('./bookingSlots.service').isBookingTab(client, sheetId, tabName);
+    const _slotTab = _qnaTab || _bookingTab;   // 줄 날짜 = 자리표 날짜인 탭(Q&A · 예약리뷰)
+    /* ★★ 영수증리뷰(결정 420) — 줄 = 영수증 한 장 자리. 지운 줄의 **같은 영수증**으로 늘 보충하고 묶음이 새 줄을 가리킨다.
+       ★ 날짜 갈래(_slotTab)에는 넣지 않는다 — 참여일자는 지운 사람의 참여일이라 새 자리(아직 아무도 참여 안 함)에 잇지 않는다. */
+    const _receiptTab = !_qnaTab && !_bookingTab && await require('./receiptPool.service').isReceiptPoolTab(client, sheetId, tabName);
+    const finalDateLabel = _slotTab ? removedRaw : (planLabel || lastSheetLabel || removedRaw);
     // 지운 줄이 자리표의 자리인가 — 자리에 묶인 줄만 "늘 보충 + 자리 옮기기". 손으로 더한 줄(자리 없음)은 종전 규칙(총 건수 기준).
     //   조회 실패 = 묶인 것으로 본다(보충은 안전 쪽 — 자리가 사라지는 것보다 줄 하나 남는 것이 싸다).
     const _qnaBound = _qnaTab && await require('./qnaSlots.service').isBoundRow(client, sheetId, tabName, row.seq);
-
+    const _bookingBound = _bookingTab && await require('./bookingSlots.service').isBoundRow(client, sheetId, tabName, row.seq);
+    const _slotBound = _qnaBound || _bookingBound;
+    const _receiptBound = _receiptTab && await require('./receiptPool.service').isPoolBoundRow(client, sheetId, tabName, row.seq);
+    /* ★★ 결정 434(PR #1897 리뷰 ①) 받침 — 영수증이 줄을 옮기는 곳은 여기 하나다(아래 보충 줄로 seq 이동). 지우는 줄이 리뷰를 낸 줄이면
+         옮기기 **전에** 그 영수증에 「리뷰 냄」을 굳힌다 — 리뷰 완료를 새기지 않은 길(시트 반영·옛 데이터 등)이 있어도 쓴 영수증이
+         보충 줄로 옮겨 가 다음 참여자에게 가지 않는다. 판정 = requireNoReview 와 같은 함수(_rowReviewDoneInTx · 모르면 리뷰 낸 것으로 본다).
+         지우기 전(줄이 아직 있을 때) 판정한다. 리뷰 전 줄은 그대로(영수증이 다음 사람에게 간다 — 사용자 확정 2026-11-27). */
+    if (_receiptBound && await _rowReviewDoneInTx(client, { rowId, sheetId, tabName, seq: row.seq }) !== false) {
+      await require('./receiptPool.service').markReceiptReviewedInTx(client, { sheetId, tabName, rowIndex: row.seq });
+    }
     // 행 자체는 실제 삭제한다. 삭제 표식은 별도 최소 테이블에 두어, 작업표 행을
     // 논리삭제 레코드로 남기지 않으면서도 재투영에 의해 같은 seq가 되살지 않게 한다.
     await client.query(
@@ -5032,8 +5356,8 @@ async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expec
     // 예: 200건 작업에 201줄이 있을 때 1줄 삭제 → 200줄이므로 새 201번을 만들면 안 된다.
     const removedWasActive = tabRows.some(r => Number(r.seq) === Number(row.seq));
     const boardAfterDelete = Math.max(0, tabRows.length - (removedWasActive ? 1 : 0));
-    // ★ Q&A 탭: 자리 줄 = 늘 보충 · 자리 없는 줄(손으로 더한 줄) = 보충 안 함(자리표 밖 줄을 새로 만들지 않는다).
-    const shouldReplenish = _qnaTab ? _qnaBound : !(boardTarget > 0 && boardAfterDelete >= boardTarget);
+    // ★ Q&A·예약 탭: 자리 줄 = 늘 보충 · 자리 없는 줄(손으로 더한 줄) = 보충 안 함(자리표 밖 줄을 새로 만들지 않는다).
+    const shouldReplenish = _slotTab ? _slotBound : _receiptTab ? _receiptBound : !(boardTarget > 0 && boardAfterDelete >= boardTarget);
     const blank = {};
     headers.forEach(h => { blank[h] = ''; });
     if (dateHeader) blank[dateHeader] = finalDateLabel;
@@ -5050,6 +5374,19 @@ async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expec
       const inherited = await _inheritSlotPlanInTx(client, { sheetId, tabName, row, headers });
       for (const [h, v] of Object.entries(inherited.cells)) blank[h] = v;
       inheritedOptionText = inherited.optionText;
+    }
+    // ★ 예약리뷰 자리 줄은 리뷰마감일 칸도 잇는다(같은 날 = 같은 마감 · 잠긴 칸이라 줄 값 그대로).
+    //   계획 칸 목록(planCellHeaders)에 넣지 않는 이유 = 리뷰 탭의 같은 이름 칸 보충 동작을 바꾸지 않기 위해.
+    if (_bookingBound) {
+      const { BOOKING_DEADLINE_HEADER } = require('../utils/worktablePlan');
+      const rj = row.row_json && typeof row.row_json === 'object' ? row.row_json : {};
+      if (Object.prototype.hasOwnProperty.call(blank, BOOKING_DEADLINE_HEADER) && rj[BOOKING_DEADLINE_HEADER] != null) blank[BOOKING_DEADLINE_HEADER] = String(rj[BOOKING_DEADLINE_HEADER]);
+    }
+    // ★ 영수증리뷰 자리 줄은 「영수증」 칸(N번)만 잇는다(같은 영수증 자리 · 잠긴 칸이라 줄 값 그대로). 참여일자·리뷰마감일은 비운다(새 자리).
+    if (_receiptBound) {
+      const { RECEIPT_POOL_HEADER } = require('../utils/worktablePlan');
+      const rj = row.row_json && typeof row.row_json === 'object' ? row.row_json : {};
+      if (Object.prototype.hasOwnProperty.call(blank, RECEIPT_POOL_HEADER) && rj[RECEIPT_POOL_HEADER] != null) blank[RECEIPT_POOL_HEADER] = String(rj[RECEIPT_POOL_HEADER]);
     }
     // ★★ 다음 번호는 **표 전체**(소프트삭제·비활성 줄 포함)에서 골라야 한다 — `uq_participants_seq`
     //   는 부분 인덱스가 아니라 지워진 줄의 번호도 영구히 점유한다. 살아있는 줄(`tabRows`)만 보고
@@ -5075,7 +5412,7 @@ async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expec
            RETURNING id, seq`,
           [sheetId, (tabRows[0] && tabRows[0].tab_gid) || null, tabName,
             // Q&A 자리 줄은 지운 줄의 진행일 칸(start_date)을 그대로 잇는다 — 표기까지 같아야 자리표 대조(verifyRowsMatchPlan)가 맞는다.
-            (_qnaBound && row.start_date) || finalDateLabel || null, JSON.stringify(blank), String(by).slice(0, 100), inheritedOptionText]);
+            (_slotBound && row.start_date) || finalDateLabel || null, JSON.stringify(blank), String(by).slice(0, 100), inheritedOptionText]);
         if (tryInsert.rows.length) replacement = tryInsert;
       }
       if (!replacement) throw new HideRowError('replacement_slot_failed');
@@ -5084,6 +5421,16 @@ async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expec
     if (_qnaBound && replacement) {
       await client.query(
         'UPDATE qna_slots SET seq = $4, updated_at = NOW() WHERE sheet_id = $1 AND tab_name = $2 AND seq = $3',
+        [sheetId, tabName, row.seq, replacement.rows[0].seq]);
+    }
+    if (_bookingBound && replacement) {
+      await client.query(
+        'UPDATE booking_slots SET seq = $4, updated_at = NOW() WHERE sheet_id = $1 AND tab_name = $2 AND seq = $3',
+        [sheetId, tabName, row.seq, replacement.rows[0].seq]);
+    }
+    if (_receiptBound && replacement) {
+      await client.query(
+        'UPDATE receipt_pool SET seq = $4, updated_at = NOW() WHERE sheet_id = $1 AND tab_name = $2 AND seq = $3',
         [sheetId, tabName, row.seq, replacement.rows[0].seq]);
     }
 
@@ -5129,7 +5476,33 @@ async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expec
 // ★ 목표 수 이내에서는 총 모집인원을 줄이지 않는다 — 지운 자리는 마지막 진행일의 빈 자리로
 //   보충한다. 이미 목표를 초과한 표는 삭제 뒤 목표 수 이상이면 보충하지 않아 초과분을 되살리지 않는다.
 // ★ 주문 취소와 행 제거는 반드시 한 트랜잭션 — 한쪽만 반영되면 원장과 작업표가 갈린다.
-async function hideWorkdeskRow({ sheetId, tabName, rowId, by = 'admin', actorRole = null, expectedRevision } = {}) {
+//
+// ★★★ 결정 439(2026-11-28 · 완화 금지) — 잠금 순서: 이 실행부의 **모든 트랜잭션은 첫 잠금으로 탭 잠금**(`sheetless_worktable:<시트>:<탭>`)을 잡는다
+//   (동시진행 범위 잠금 lifecycle 뒤 · 주문 행·내 줄·공고 행·탭 줄 잠금 앞). 주문 기록·정원 보충·직원 셀 수정·날짜 맞추기와 같은 키·같은 자리(결정 182).
+//   종전엔 「내 줄 → 공고 행 → 탭의 모든 줄」 순이라, 같은 탭에서 줄 삭제·참여 취소가 몰리면 A(내 줄 쥠 → 공고 대기) ↔ B(공고 쥠 → A 의 줄 대기)로
+//   교착(40P01)했다(실 PG 실측: 5건 동시 → 첫 시도 1건만 성공). 탭 잠금에서 줄을 서면 같은 탭의 삭제끼리는 순환이 생길 수 없다.
+//   ★ 탭 잠금을 이 트랜잭션 **중간에**(내 줄·공고를 잠근 뒤) 잡지 말 것 — 구매 기록(탭 → 줄)과 순서가 뒤집혀 교착한다(결정 182 원래 경고).
+//   ★ 날짜 맞추기(relay)·장부 재생성은 종전대로 커밋 **뒤**(자기 트랜잭션 · 자기 탭 잠금).
+function _hideTabLockKey(sheetId, tabName) { return `sheetless_worktable:${sheetId}:${tabName}`; }
+async function _lockHideTabFirstInTx(client, { sheetId, tabName }) {
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [_hideTabLockKey(sheetId, tabName)]);
+}
+// ★ 결정 439 — 추가 방어 한 겹(뿌리 처방은 위 잠금 순서). 다른 기능과의 드문 역순 쌍(예: 수동 작업 삭제 — 결정 392)이 교착으로
+//   이 트랜잭션을 끊으면, Postgres 가 통째로 되돌린 상태라 **처음부터 다시** 해도 안전하다(커밋 전 · 커밋 뒤 단계는 성공한 시도에서만 돈다).
+//   40P01 만 · 최대 3번 · 짧은 무작위 대기. 그 밖의 실패·업무 거절은 다시 하지 않는다(종전 그대로 알린다).
+const HIDE_DEADLOCK_ATTEMPTS = 3;
+async function hideWorkdeskRow(args = {}) {
+  let out;
+  for (let attempt = 1; attempt <= HIDE_DEADLOCK_ATTEMPTS; attempt++) {
+    out = await _hideWorkdeskRowOnce(args);
+    const deadlocked = !!(out && out.ok === false && out.error === 'unexpected' && out.pgCode === '40P01');
+    if (!deadlocked || attempt === HIDE_DEADLOCK_ATTEMPTS) return out;
+    logger.warn(`[trackB] 행 삭제 교착(40P01) — 다시 시도 ${attempt + 1}/${HIDE_DEADLOCK_ATTEMPTS} tab=${args.tabName} row=${args.rowId}`);
+    await new Promise(r => setTimeout(r, 20 + Math.floor(Math.random() * 80) * attempt));
+  }
+  return out;
+}
+async function _hideWorkdeskRowOnce({ sheetId, tabName, rowId, by = 'admin', actorRole = null, expectedRevision, requireNoReview = false } = {}) {
   const db = getPool();
   // 살아 있는 구매양식이 붙은 행인지 먼저 본다(짧은 조회 — 잠금 없음).
   let liveOrderId = null;
@@ -5153,18 +5526,11 @@ async function hideWorkdeskRow({ sheetId, tabName, rowId, by = 'admin', actorRol
     return { ok: false, error: 'order_cancel_forbidden' };
   }
 
-  const runInOwnTx = async () => {
-    const client = await db.connect();
-    try {
-      await client.query('BEGIN');
-      const out = await _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision });
-      await client.query('COMMIT');
-      return out;
-    } catch (e) {
-      try { await client.query('ROLLBACK'); } catch (_) { /* noop */ }
-      throw e;
-    } finally { client.release(); }
-  };
+  // ★ 결정 439 — 탭 잠금이 이 트랜잭션의 첫 잠금(lifecycle 뒤 · 내 줄 앞).
+  const runInOwnTx = () => _runWorkdeskMutation({ sheetId, tabName, rowId }, async client => {
+    await _lockHideTabFirstInTx(client, { sheetId, tabName });
+    return _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision, requireCancelledOrder: true, requireNoReview });
+  });
 
   let result = null;
   let orderCanceled = false;
@@ -5175,8 +5541,18 @@ async function hideWorkdeskRow({ sheetId, tabName, rowId, by = 'admin', actorRol
       const canceled = await cancelOrderSubmission({
         orderSubmissionId: liveOrderId,
         canceledBy: by,
+        pool: db,
+        lifecycleTargets: [{ sheetId, tabName }],
+        // ★ 결정 439 — 탭 잠금을 주문 행보다 먼저(lifecycle·주문 작업 잠금 뒤 · 이 트랜잭션의 첫 행 잠금 앞).
+        beforeOrderLock: (client) => _lockHideTabFirstInTx(client, { sheetId, tabName }),
+        // This callback runs after upper locks, before the first cancellation write.
+        beforeCancelMutation: async (client) => {
+          const { rows } = await client.query(`SELECT order_submission_id FROM campaign_participants
+            WHERE id=$1 AND sheet_id=$2 AND tab_name=$3 AND deleted_at IS NULL FOR UPDATE`, [rowId, sheetId, tabName]);
+          if (rows.length !== 1 || String(rows[0].order_submission_id || '') !== String(liveOrderId)) throw new HideRowError('row_changed');
+        },
         // 행 제거·총원 보충을 주문 취소와 같은 트랜잭션에 둔다. 여기서 throw 하면 취소도 롤백된다.
-        beforeCancelCommit: async (client) => { result = await _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision }); },
+        beforeCancelCommit: async (client) => { result = await _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision, requireNoReview }); },
       });
       if (!canceled || !canceled.ok) return { ok: false, error: (canceled && canceled.code) || 'order_cancel_failed' };
       // 그 사이 다른 경로가 먼저 취소했다면 본문이 돌지 않았다 — 행 제거만 이어서 한다.
@@ -5199,8 +5575,9 @@ async function hideWorkdeskRow({ sheetId, tabName, rowId, by = 'admin', actorRol
     };
   }
 
-  /* ★ 결정 182 — 보충 줄의 날짜를 규칙(날짜별 예상 인원)에 맞춘다. 커밋 **뒤**에 한다: 행 삭제 트랜잭션은
-     줄을 잠근 채라, 그 안에서 탭 잠금을 잡으면 구매 기록(탭 잠금 → 줄 잠금)과 순서가 뒤집혀 교착한다.
+  /* ★ 결정 182 — 보충 줄의 날짜를 규칙(날짜별 예상 인원)에 맞춘다. 커밋 **뒤**에 한다(자기 트랜잭션·자기 탭 잠금).
+     ★ 결정 439 — 행 삭제 트랜잭션도 이제 탭 잠금을 **첫 잠금**으로 쥔다. 그래서 그 트랜잭션이 끝나기 전에 다른 연결로
+       relay 를 부르면 자기 탭 잠금을 기다리며 멈춘다 — 커밋 뒤 자리를 지킨다.
      ★ 절대 throw 없음 — 날짜 맞추기 실패가 행 삭제를 되돌리지 않는다. */
   let worktableRelay = null;
   if (result && result.campaignId) {
@@ -5235,55 +5612,57 @@ async function deleteWorkdeskOrderRow(args) {
  *   도로 덮는다(원장·작업표 드리프트). 주문 없는 줄만 `markSheetlessPurchaseDate` 직접 기록.
  * ★ 재번호는 fail-soft — 날짜는 이미 박혔고 5분 스윕이 백스톱이다.
  */
-async function setWorkdeskPurchaseDate({ sheetId, tabName, rowId, date, by = 'admin' } = {}) {
+async function setWorkdeskPurchaseDate(input = {}) {
+  const { sheetId, tabName, rowId, date, by = 'admin' } = input;
   if (!sheetId || !tabName || !rowId) return { ok: false, error: 'bad_request' };
   const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || '').trim());
   if (!dm) return { ok: false, error: 'bad_date' };
+  const check = new Date(Date.UTC(+dm[1], +dm[2] - 1, +dm[3]));
+  if (check.getUTCFullYear() !== +dm[1] || check.getUTCMonth() + 1 !== +dm[2] || check.getUTCDate() !== +dm[3]) return { ok: false, error: 'bad_date' };
   const db = getPool();
-
-  let sheetless = false;
-  try { sheetless = await require('../utils/sheetlessScope').isSheetless(db, sheetId, tabName); }
-  catch (_) { sheetless = false; }
-  if (!sheetless) return { ok: false, error: 'not_sheetless' };
-
-  const { rows: pr } = await db.query(
-    `SELECT id, seq, tab_gid, order_submission_id FROM campaign_participants
-      WHERE id = $1 AND sheet_id = $2 AND tab_name = $3 AND deleted_at IS NULL LIMIT 1`,
-    [rowId, sheetId, tabName]);
-  if (!pr.length) return { ok: false, error: 'row_not_found' };
-  const row = pr[0];
-  // ★ Q&A체험단(결정 321) — 자리 줄의 진행일자는 자리표가 정한다(공개글 날짜). 여기서 바꾸면 자리표와 표가 갈린다.
-  const qs = require('./qnaSlots.service');
-  if (await qs.isQnaTab(db, sheetId, tabName) && await qs.isBoundRow(db, sheetId, tabName, row.seq)) {
-    return { ok: false, error: 'qna_slot_date_locked', message: 'Q&A 자리 줄의 진행일자는 바꿀 수 없습니다 — 날짜별 자리표가 정한 날입니다.' };
-  }
+  if (!await require('../utils/sheetlessScope').isSheetless(db, sheetId, tabName)) return { ok: false, error: 'not_sheetless' };
   const fmt = require('../utils/worktablePlan').sheetDateStr({ y: +dm[1], m: +dm[2], d: +dm[3] });
-
+  const out = await _runWorkdeskMutation(input, async (client, context) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`sheetless_worktable:${sheetId}:${tabName}`]);
+    return setWorkdeskPurchaseDateInTx(client, { ...input, formattedDate: fmt }, context.scope);
+  });
+  if (out.ok) {
+    try { await _rebuildWorkdeskLedgers({ sheetId, tabName, by }); } catch (_) { out.ledger = 'deferred'; }
+    if (out.via === 'cell') {
+      try { await require('./rowNumbering.service').renumberTab({ sheetId, tabName, by }); } catch (_) { /* sweep backstop */ }
+    }
+  }
+  return out;
+}
+async function setWorkdeskPurchaseDateInTx(client, { sheetId, tabName, rowId, formattedDate: fmt, by = 'admin' } = {}, lockedScope) {
+  const { rows } = await client.query(`SELECT id,seq,tab_gid,order_submission_id FROM campaign_participants
+    WHERE id=$1 AND sheet_id=$2 AND tab_name=$3 AND deleted_at IS NULL FOR UPDATE`, [rowId, sheetId, tabName]);
+  if (!rows.length) return { ok: false, error: 'row_not_found' };
+  const row = rows[0];
+  const qs = require('./qnaSlots.service');
+  if (await qs.isQnaTab(client, sheetId, tabName) && await qs.isBoundRow(client, sheetId, tabName, row.seq)) return { ok: false, error: 'qna_slot_date_locked' };
+  // ★ 네이버예약리뷰(결정 407) — 자리 줄의 이용일자는 업체가 정한 날이다(달력으로 옮기지 않는다).
+  const bks = require('./bookingSlots.service');
+  if (await bks.isBookingTab(client, sheetId, tabName) && await bks.isBoundRow(client, sheetId, tabName, row.seq)) return { ok: false, error: 'booking_slot_date_locked' };
+  // ★ 영수증리뷰(결정 420) — 자리 줄의 참여일자는 리뷰어가 참여한 날이다(달력으로 넣거나 옮기지 않는다 · 3단계에 시스템이 적는다).
+  const rps = require('./receiptPool.service');
+  if (await rps.isReceiptPoolTab(client, sheetId, tabName) && await rps.isPoolBoundRow(client, sheetId, tabName, row.seq)) return { ok: false, error: 'receipt_pool_date_locked' };
   if (row.order_submission_id) {
-    // 원장 먼저(진실원본) — last_edit_seq 단조증가로 역동기·stale 편집 보호(order-edit 와 동일).
-    const { rowCount } = await db.query(
-      `UPDATE order_submissions SET date_str = $2, updated_at = NOW(),
-              last_edit_seq = GREATEST(COALESCE(last_edit_seq, 0), $3)
-        WHERE id = $1 AND deleted_at IS NULL`,
-      [row.order_submission_id, fmt, Date.now()]);
-    if (!rowCount) return { ok: false, error: 'order_not_found' };
-    const { rows: full } = await db.query(`SELECT * FROM order_submissions WHERE id = $1`, [row.order_submission_id]);
-    const { _osRowToOrderData } = require('./orderLedger.service');
-    const w = await require('./sheetlessOrder.service').writeOrderToWorktable({
-      sheetId, tabName, tabGid: row.tab_gid || '', sheetRow: row.seq,
-      orderData: _osRowToOrderData(full[0]), orderSubmissionId: row.order_submission_id,
+    const changed = await client.query(`UPDATE order_submissions SET date_str=$2,updated_at=NOW(),
+      last_edit_seq=GREATEST(COALESCE(last_edit_seq,0),$3) WHERE id=$1 AND deleted_at IS NULL`, [row.order_submission_id, fmt, Date.now()]);
+    if (!changed.rowCount) return { ok: false, error: 'order_not_found' };
+    const full = (await client.query('SELECT * FROM order_submissions WHERE id=$1', [row.order_submission_id])).rows[0];
+    const w = await require('./sheetlessOrder.service').writeOrderToWorktableInTx(client, {
+      sheetId,tabName,tabGid:row.tab_gid || '',sheetRow:row.seq,orderSubmissionId:row.order_submission_id,
+      orderData:require('./orderLedger.service')._osRowToOrderData(full),lockedScope,
     });
-    return w && w.ok ? { ok: true, seq: row.seq, value: fmt, via: 'order' }
-                     : { ok: false, error: (w && w.reason) || 'write_failed', via: 'order' };
+    return w && w.ok ? { ok:true,seq:row.seq,value:fmt,via:'order' } : { ok:false,error:(w && w.reason)||'write_failed',via:'order' };
   }
-
-  const r = await require('./sheetlessStatus.service').markSheetlessPurchaseDate({
-    sheetId, tabName, rowIndex: row.seq, dateYmd: String(date).trim(), by });
-  if (!r || r.handled === false || !r.ok) {
-    return { ok: false, error: (r && r.reason) || 'write_failed', via: 'cell' };
-  }
-  try { await require('./rowNumbering.service').renumberTab({ sheetId, tabName, by }); } catch (_) { /* 5분 스윕 백스톱 */ }
-  return { ok: true, seq: row.seq, value: fmt, via: 'cell' };
+  const headers = await _workdeskStoredHeadersInTx(client, sheetId, tabName);
+  const index = require('./campaignSchedule.service').findDateColumnIndex(headers);
+  if (index < 0) return { ok:false,error:'no_date_column',via:'cell' };
+  await _writeWorkdeskCellInTx(client, { sheetId,tabName,rowId,header:headers[index],value:fmt,by });
+  return { ok:true,seq:row.seq,value:fmt,via:'cell' };
 }
 
 /**
@@ -5301,7 +5680,8 @@ async function setWorkdeskPurchaseDate({ sheetId, tabName, rowId, date, by = 'ad
  *   `identityCols`(workdeskTab 응답)로 화면에 실어 준다.
  * ★ 시트 기반 탭은 거부(409) — 시트가 진실원본, 화면은 종전 오버레이 그대로.
  */
-async function setWorkdeskIdentityField({ sheetId, tabName, rowId, field, value, by = 'admin' } = {}) {
+async function setWorkdeskIdentityField(input = {}) {
+  const { sheetId, tabName, rowId, field, value, by = 'admin' } = input;
   if (!sheetId || !tabName || !rowId) return { ok: false, error: 'bad_request' };
   if (field !== 'orderer' && field !== 'recipient') return { ok: false, error: 'bad_field' };
   const text = String(value == null ? '' : value).trim();
@@ -5313,40 +5693,50 @@ async function setWorkdeskIdentityField({ sheetId, tabName, rowId, field, value,
   catch (_) { sheetless = false; }
   if (!sheetless) return { ok: false, error: 'not_sheetless' };
 
-  const { rows: pr } = await db.query(
-    `SELECT id, seq, tab_gid, order_submission_id FROM campaign_participants
-      WHERE id = $1 AND sheet_id = $2 AND tab_name = $3 AND deleted_at IS NULL LIMIT 1`,
-    [rowId, sheetId, tabName]);
+  const out = await _runWorkdeskMutation(input, async (client, context) => {
+    // Match the projection writer's tab -> participant row lock order, including ordinary work.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`sheetless_worktable:${sheetId}:${tabName}`]);
+    return setWorkdeskIdentityFieldInTx(client, { ...input, value: text }, context.scope);
+  });
+  if (out.ok) {
+    try { await _rebuildWorkdeskLedgers({ sheetId, tabName, by }); } catch (_) { out.ledger = 'deferred'; }
+  }
+  return out;
+}
+async function setWorkdeskIdentityFieldInTx(client, { sheetId, tabName, rowId, field, value, by = 'admin' } = {}, lockedScope) {
+  const text = String(value).trim();
+  const { rows: pr } = await client.query(`SELECT id, seq, tab_gid, order_submission_id FROM campaign_participants
+    WHERE id=$1 AND sheet_id=$2 AND tab_name=$3 AND deleted_at IS NULL FOR UPDATE`, [rowId, sheetId, tabName]);
   if (!pr.length) return { ok: false, error: 'row_not_found' };
   const row = pr[0];
-
   if (row.order_submission_id) {
-    // 원장 먼저(진실원본) — last_edit_seq 단조증가로 역동기·stale 편집 보호(order-edit 와 동일).
     const sql = field === 'orderer'
-      ? `UPDATE order_submissions SET orderer = $2, updated_at = NOW(),
-                last_edit_seq = GREATEST(COALESCE(last_edit_seq, 0), $3)
-          WHERE id = $1 AND deleted_at IS NULL`
-      : `UPDATE order_submissions SET recipient = $2, updated_at = NOW(),
-                last_edit_seq = GREATEST(COALESCE(last_edit_seq, 0), $3)
-          WHERE id = $1 AND deleted_at IS NULL`;
-    const { rowCount } = await db.query(sql, [row.order_submission_id, text, Date.now()]);
-    if (!rowCount) return { ok: false, error: 'order_not_found' };
-    const { rows: full } = await db.query(`SELECT * FROM order_submissions WHERE id = $1`, [row.order_submission_id]);
-    const { _osRowToOrderData } = require('./orderLedger.service');
-    const w = await require('./sheetlessOrder.service').writeOrderToWorktable({
+      ? `UPDATE order_submissions SET orderer=$2, updated_at=NOW(), last_edit_seq=GREATEST(COALESCE(last_edit_seq,0),$3) WHERE id=$1 AND deleted_at IS NULL`
+      : `UPDATE order_submissions SET recipient=$2, updated_at=NOW(), last_edit_seq=GREATEST(COALESCE(last_edit_seq,0),$3) WHERE id=$1 AND deleted_at IS NULL`;
+    if (!(await client.query(sql, [row.order_submission_id, text, Date.now()])).rowCount) return { ok: false, error: 'order_not_found' };
+    const full = (await client.query('SELECT * FROM order_submissions WHERE id=$1', [row.order_submission_id])).rows[0];
+    const w = await require('./sheetlessOrder.service').writeOrderToWorktableInTx(client, {
       sheetId, tabName, tabGid: row.tab_gid || '', sheetRow: row.seq,
-      orderData: _osRowToOrderData(full[0]), orderSubmissionId: row.order_submission_id,
+      orderData: require('./orderLedger.service')._osRowToOrderData(full), orderSubmissionId: row.order_submission_id, lockedScope,
     });
     return w && w.ok ? { ok: true, seq: row.seq, value: text, via: 'order' }
-                     : { ok: false, error: (w && w.reason) || 'write_failed', via: 'order' };
+      : { ok: false, error: (w && w.reason) || 'write_failed', via: 'order' };
   }
-
-  const r = await require('./sheetlessStatus.service').markSheetlessIdentityName({
-    sheetId, tabName, rowIndex: row.seq, field, name: text, by });
-  if (!r || r.handled === false || !r.ok) {
-    return { ok: false, error: (r && r.reason) || 'write_failed', via: 'cell' };
-  }
+  const headers = await _workdeskStoredHeadersInTx(client, sheetId, tabName);
+  const index = require('./orderLedger.service')._fieldToCol(headers, field);
+  if (index < 0) return { ok: false, error: field === 'orderer' ? 'no_orderer_column' : 'no_recipient_column', via: 'cell' };
+  await _writeWorkdeskCellInTx(client, { sheetId, tabName, rowId, header: headers[index], value: text, by });
   return { ok: true, seq: row.seq, value: text, via: 'cell' };
+}
+async function _workdeskStoredHeadersInTx(client, sheetId, tabName) {
+  const { rows } = await client.query(`SELECT COALESCE(detected_headers, headers) AS h FROM raw_sheet_tabs
+    WHERE sheet_id=$1 AND tab_name=$2 ORDER BY mirrored_at DESC NULLS LAST LIMIT 1`, [sheetId, tabName]);
+  return Array.isArray(rows[0] && rows[0].h) ? rows[0].h : [];
+}
+async function _writeWorkdeskCellInTx(client, { sheetId, tabName, rowId, header, value, by }) {
+  await client.query(`UPDATE campaign_participants SET row_json=COALESCE(row_json,'{}'::jsonb)||jsonb_build_object($4::text,$5::text),
+    updated_at=NOW(),updated_by=$6 WHERE id=$1 AND sheet_id=$2 AND tab_name=$3 AND deleted_at IS NULL`,
+    [rowId, sheetId, tabName, String(header).trim(), value, by]);
 }
 
 /**
@@ -5358,7 +5748,8 @@ async function setWorkdeskIdentityField({ sheetId, tabName, rowId, field, value,
  * ★ 값은 날짜로 해석 가능해야 한다(parseDateToken — '완료' 같은 임의 문구 차단).
  * ★ 기록 실행부 = `sheetlessStatus.markStatusCell` 한 벌(리뷰어 제출과 같은 경로 · 사본 0).
  */
-async function backfillWorkdeskReviewSubmitDate({ sheetId, tabName, rowId, value, by = 'admin' } = {}) {
+async function backfillWorkdeskReviewSubmitDate(input = {}) {
+  const { sheetId, tabName, rowId, value, by = 'admin' } = input;
   if (!sheetId || !tabName || !rowId) return { ok: false, error: 'bad_request' };
   const text = String(value == null ? '' : value).trim().slice(0, 40);
   if (!text) return { ok: false, error: 'empty_value' };
@@ -5367,23 +5758,37 @@ async function backfillWorkdeskReviewSubmitDate({ sheetId, tabName, rowId, value
   try { parsed = parseDateToken(text, { fallbackAnchor: new Date() }); } catch (_) { parsed = null; }
   if (!parsed) return { ok: false, error: 'bad_date', hint: '날짜로 읽히는 값만 기록할 수 있습니다(예: 8/1)' };
 
-  const db = getPool();
-  const { rows: pr } = await db.query(
-    `SELECT id, seq FROM campaign_participants
-      WHERE id = $1 AND sheet_id = $2 AND tab_name = $3 AND deleted_at IS NULL LIMIT 1`,
+  const out = await _runWorkdeskMutation(input, client => backfillWorkdeskReviewSubmitDateInTx(client, { ...input, value: text }));
+  if (out.ok) {
+    try { await _rebuildWorkdeskLedgers({ sheetId, tabName, by }); } catch (_) { out.ledger = 'deferred'; }
+  }
+  return out;
+}
+async function backfillWorkdeskReviewSubmitDateInTx(client, { sheetId, tabName, rowId, value, by = 'admin' } = {}) {
+  const text = value;
+  const { rows: pr } = await client.query(
+    `SELECT id, seq, order_submission_id FROM campaign_participants
+      WHERE id = $1 AND sheet_id = $2 AND tab_name = $3 AND deleted_at IS NULL FOR UPDATE`,
     [rowId, sheetId, tabName]);
   if (!pr.length) return { ok: false, error: 'row_not_found' };
   const seq = pr[0].seq;
+  if (await _workdeskBundleParent(client, pr[0])) {
+    const state = await require('./dualChannelReview.service').evaluateBundleReviewCompletion(client, {
+      orderSubmissionId: pr[0].order_submission_id, lockedContext: {},
+    });
+    if (!state.complete) return { ok: false, error: 'dual_reviews_incomplete', reasons: state.reasons };
+  }
 
-  const closed = await db.query(`SELECT 1 FROM review_closed_targets WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3`, [sheetId, tabName, seq]);
+
+  const closed = await client.query(`SELECT 1 FROM review_closed_targets WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3`, [sheetId, tabName, seq]);
   if (closed.rows.length) return { ok: false, error: 'closed_no_review' };
 
   const r = await require('./sheetlessStatus.service').markStatusCell({
-    sheetId, tabName, rowIndex: seq, kind: 'submit', value: text, by });
+    client, deferRebuild: true, sheetId, tabName, rowIndex: seq, kind: 'submit', value: text, by });
   if (!r || r.handled === false) return { ok: false, error: 'not_sheetless' };
   if (!r.ok) return { ok: false, error: r.reason || 'write_failed' };
   // 화면 즉시 일치용 물리 토글 — source 는 건드리지 않는다('manual' 로 두면 투영 상태 CASE 가 얼린다).
-  await db.query(
+  await client.query(
     `UPDATE campaign_participants SET is_submitted = TRUE, updated_by = $4, updated_at = NOW()
       WHERE id = $1 AND sheet_id = $2 AND tab_name = $3`,
     [rowId, sheetId, tabName, String(by).slice(0, 100)]);
@@ -5413,7 +5818,8 @@ async function backfillWorkdeskReviewSubmitDate({ sheetId, tabName, rowId, value
  * ★ 감사 로그는 셀 편집과 **같은 표**(`participant_edits`)에 남긴다 — 셀 편집기록 팝업이 모든 칸을
  *   한 곳에서 읽게 하기 위해서다(저장소를 나누면 "이 칸만 기록이 비어 보이는" 상태가 된다).
  */
-async function setWorkdeskDepositDate({ sheetId, tabName, rowId, date, by = 'admin', advertiser = false, advertiserId = '' } = {}) {
+async function setWorkdeskDepositDate(input = {}) {
+  const { sheetId, tabName, rowId, date, by = 'admin', advertiser = false, advertiserId = '' } = input;
   if (!sheetId || !tabName || !rowId) return { ok: false, error: 'bad_request' };
   const raw = String(date == null ? '' : date).trim();
   const clearing = raw === '';
@@ -5441,42 +5847,74 @@ async function setWorkdeskDepositDate({ sheetId, tabName, rowId, date, by = 'adm
     catch (e) { return { ok: false, error: 'lookup_failed', message: e.message }; }
   }
 
-  const client = await db.connect();
-  let ctx = null;
+  const ctx = await _runWorkdeskMutation(input, client => setWorkdeskDepositDateInTx(client,
+    { sheetId, tabName, rowId, by, advertiser, advertiserId, stamp, clearing, advCandidates }));
+  if (!ctx.ok || ctx.unchanged) return ctx;
+
+  /* 장부 재생성 — 입금관리 대상 제외·리뷰어 입금표시가 전부 이 파생을 읽는다.
+     ★ 실패해도 값은 작업표에 남아 다음 재생성(주문 유입 등)에 반영된다 → fail-soft 로 사실만 말한다. */
+  let ledger = 'ok';
   try {
-    await client.query('BEGIN');
+    await _rebuildWorkdeskLedgers({ sheetId, tabName, by });
+  } catch (e) {
+    ledger = 'deferred';
+    logger.warn(`[workdeskDeposit] 장부 재생성 실패(값은 작업표에 기록됨) tab=${tabName} row=${ctx.seq}: ${e.message}`);
+  }
+
+  /* ★ 비웠는데도 입금관리 목록에 안 돌아오는 경우를 **미리 말한다** — 이체 회차(payment_batch_items)에
+     살아있는 항목이 있으면 대상 추출이 그 줄을 계속 제외한다(다운로드 이력 잠금). 조용히 두면
+     "비웠는데 왜 목록에 없지" 가 된다. 조회 실패는 무시(표시용). */
+  let batchLocked = false;
+  if (clearing) {
+    try {
+      const { rows: bi } = await db.query(
+        `SELECT 1 FROM payment_batch_items
+          WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3 AND status IN ('pending','paid') LIMIT 1`,
+        [sheetId, tabName, ctx.seq]);
+      batchLocked = bi.length > 0;
+    } catch (_) { batchLocked = false; }
+  }
+
+  return { ok: true, seq: ctx.seq, column: ctx.header, value: stamp, prev: ctx.prev, cleared: clearing, ledger, batchLocked,
+    releasedBatchItems: ctx.releasedBatchItems };
+}
+
+// The public wrapper resolves slow advertiser candidates before any transaction;
+// authorization / ownership / audit and clearing exceptions stay on the same client.
+async function setWorkdeskDepositDateInTx(client, { sheetId, tabName, rowId, by = 'admin', advertiser = false,
+  advertiserId = '', stamp, clearing, advCandidates } = {}) {
     const { rows: pr } = await client.query(
       `SELECT id, seq, source, order_submission_id, identity_key, phone8, recipient_name,
               option_text, row_json, submit_col, submit_col2
          FROM campaign_participants
         WHERE id=$1 AND sheet_id=$2 AND tab_name=$3 AND deleted_at IS NULL FOR UPDATE`,
       [rowId, sheetId, tabName]);
-    if (!pr.length) { await client.query('ROLLBACK'); return { ok: false, error: 'row_not_found' }; }
+    if (!pr.length) { return { ok: false, error: 'row_not_found' }; }
     const row = pr[0];
 
     const anchor = _deriveAnchor(row);
-    if (!anchor) { await client.query('ROLLBACK'); return { ok: false, error: 'no_stable_anchor' }; }
+    if (!anchor) { return { ok: false, error: 'no_stable_anchor' }; }
     if (anchor.type === 'order') {
       const { rows: dup } = await client.query(
         `SELECT COUNT(*)::int AS n FROM campaign_participants
           WHERE sheet_id=$1 AND tab_name=$2 AND deleted_at IS NULL AND active=TRUE
             AND order_submission_id=$3::uuid`, [sheetId, tabName, anchor.value]);
-      if ((dup[0] && dup[0].n) > 1) { await client.query('ROLLBACK'); return { ok: false, error: 'ambiguous_order' }; }
+      if ((dup[0] && dup[0].n) > 1) { return { ok: false, error: 'ambiguous_order' }; }
     } else if (anchor.type === 'identity') {
       const { rows: dup } = await client.query(
         `SELECT COUNT(*)::int AS n FROM campaign_participants
           WHERE sheet_id=$1 AND tab_name=$2 AND deleted_at IS NULL AND active=TRUE
             AND order_submission_id IS NULL AND source<>'manual' AND identity_key=$3`,
         [sheetId, tabName, anchor.value]);
-      if ((dup[0] && dup[0].n) > 1) { await client.query('ROLLBACK'); return { ok: false, error: 'ambiguous_identity' }; }
+      if ((dup[0] && dup[0].n) > 1) { return { ok: false, error: 'ambiguous_identity' }; }
     }
 
     // 어느 칸이 입금 열인가 = 파서가 그 탭에서 실제로 고른 헤더(사본 0 · 잠근 tx 안에서 조회).
     let header = '';
     try {
       header = await require('./sheetlessStatus.service').statusHeaderForTab(client, { sheetId, tabName, kind: 'paid' });
-    } catch (e) { await client.query('ROLLBACK'); return { ok: false, error: 'lookup_failed', message: e.message }; }
-    if (!header) { await client.query('ROLLBACK'); return { ok: false, error: 'no_status_column' }; }
+    } catch (e) { return { ok: false, error: 'lookup_failed', message: e.message }; }
+    if (!header) { return { ok: false, error: 'no_status_column' }; }
 
     const rj = (row.row_json && typeof row.row_json === 'object') ? row.row_json : {};
     const prev = String(rj[header] == null ? '' : rj[header]).trim();
@@ -5485,18 +5923,18 @@ async function setWorkdeskDepositDate({ sheetId, tabName, rowId, date, by = 'adm
          ③ 칸에 값이 있으면 그 값을 업체가 넣었나(우리 직원·이체결과가 넣은 입금일은 업체가 고치거나 지우지 못한다 — 사용자 확정 2번). */
     if (advertiser) {
       const advPrefix = '업체#' + String(advertiserId || '') + ':';
-      if (!advertiserId) { await client.query('ROLLBACK'); return { ok: false, error: 'not_own_entry' }; }
+      if (!advertiserId) { return { ok: false, error: 'not_own_entry' }; }
       // FOR SHARE — 공고 수정·탭 이체설정 저장과 직렬화한다. 업체입금을 끄는 중이면 끝난 뒤 꺼진 값을 보고 거부한다(Codex 리뷰).
       // 결정 292 — 제품비 업체 · 리뷰비 우리(split)도 업체가 제품비 입금일을 적는다(입금 방식 ≠ 우리 입금이면 연다).
       const advMode = await require('./payment.service').payoutModeLocked(client, sheetId, tabName);
-      if (advMode === 'ours') { await client.query('ROLLBACK'); return { ok: false, error: 'advertiser_payout_off' }; }
+      if (advMode === 'ours') { return { ok: false, error: 'advertiser_payout_off' }; }
       // ② 우리 회차 — 리뷰비만 보낸 항목은 제외(우리가 제품비를 보낸 줄만 막는다 · 결정 292)
       const { rows: bi } = await client.query(
         `SELECT 1 FROM payment_batch_items
           WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3 AND status IN ('pending','paid')
             AND NOT ${require('./payment.service').feeOnlyItemSql()} LIMIT 1`,
         [sheetId, tabName, row.seq]);
-      if (bi.length) { await client.query('ROLLBACK'); return { ok: false, error: 'our_payout' }; }
+      if (bi.length) { return { ok: false, error: 'our_payout' }; }
       /* ④ 새 날짜는 **리뷰 제출이 끝난 줄에만**(계좌를 보여주는 대상과 같은 규칙 · 리뷰 반영) — 진행 중인 줄에 입금일이
            찍히면 리뷰어 화면에 페이백 날짜가 먼저 뜬다. 판정은 작업보드 카드와 같은 출처(의무 투영 → 없으면 리뷰 칸 분류).
            비우기는 막지 않는다(업체가 잘못 넣은 값을 거둬들일 수 있어야 한다). */
@@ -5517,8 +5955,8 @@ async function setWorkdeskDepositDate({ sheetId, tabName, rowId, date, by = 'adm
           }
           fulfilled = require('./reviewObligation.service').classifyCell(submitHeader ? rj[submitHeader] : '', !!submitHeader) === 'fulfilled';
         }
-        if (cl.length || !fulfilled) { await client.query('ROLLBACK'); return { ok: false, error: 'review_not_submitted' }; }
-        if (!_advPayoutAcct({ accounts: advCandidates }, row)) { await client.query('ROLLBACK'); return { ok: false, error: 'not_payout_target' }; }
+        if (cl.length || !fulfilled) { return { ok: false, error: 'review_not_submitted' }; }
+        if (!_advPayoutAcct({ accounts: advCandidates }, row)) { return { ok: false, error: 'not_payout_target' }; }
       }
       if (prev) {
         const { rows: own } = await client.query(
@@ -5527,13 +5965,11 @@ async function setWorkdeskDepositDate({ sheetId, tabName, rowId, date, by = 'adm
               AND reverted_at IS NULL AND left(created_by, length($6)) = $6
             ORDER BY created_at DESC LIMIT 1`,
           [sheetId, tabName, anchor.type, anchor.value, 'col:' + header, advPrefix]);
-        if (!own.length || String(own[0].value_text == null ? '' : own[0].value_text).trim() !== prev) {
-          await client.query('ROLLBACK'); return { ok: false, error: 'not_own_entry' };
+        if (!own.length || String(own[0].value_text == null ? '' : own[0].value_text).trim() !== prev) { return { ok: false, error: 'not_own_entry' };
         }
       }
     }
     if (prev === stamp) {
-      await client.query('ROLLBACK');
       return { ok: true, unchanged: true, seq: row.seq, column: header, value: stamp, prev, cleared: clearing };
     }
 
@@ -5588,41 +6024,7 @@ async function setWorkdeskDepositDate({ sheetId, tabName, rowId, date, by = 'adm
       `INSERT INTO participant_edits (sheet_id, tab_name, anchor_type, anchor_value, field, kind, value_bool, value_text, created_by)
        VALUES ($1,$2,$3,$4,'is_paid','bool',$5,NULL,$6)`,
       [sheetId, tabName, anchor.type, anchor.value, !clearing, String(by).slice(0, 100)]);
-
-    await client.query('COMMIT');
-    ctx = { seq: row.seq, header, prev, releasedBatchItems };
-  } catch (e) {
-    try { await client.query('ROLLBACK'); } catch (_) { /* 이미 끝난 tx */ }
-    if (e && e.code === '23505') return { ok: false, error: 'concurrent_edit_conflict' };
-    throw e;
-  } finally { client.release(); }
-
-  /* 장부 재생성 — 입금관리 대상 제외·리뷰어 입금표시가 전부 이 파생을 읽는다.
-     ★ 실패해도 값은 작업표에 남아 다음 재생성(주문 유입 등)에 반영된다 → fail-soft 로 사실만 말한다. */
-  let ledger = 'ok';
-  try {
-    await _rebuildWorkdeskLedgers({ sheetId, tabName, by });
-  } catch (e) {
-    ledger = 'deferred';
-    logger.warn(`[workdeskDeposit] 장부 재생성 실패(값은 작업표에 기록됨) tab=${tabName} row=${ctx.seq}: ${e.message}`);
-  }
-
-  /* ★ 비웠는데도 입금관리 목록에 안 돌아오는 경우를 **미리 말한다** — 이체 회차(payment_batch_items)에
-     살아있는 항목이 있으면 대상 추출이 그 줄을 계속 제외한다(다운로드 이력 잠금). 조용히 두면
-     "비웠는데 왜 목록에 없지" 가 된다. 조회 실패는 무시(표시용). */
-  let batchLocked = false;
-  if (clearing) {
-    try {
-      const { rows: bi } = await db.query(
-        `SELECT 1 FROM payment_batch_items
-          WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3 AND status IN ('pending','paid') LIMIT 1`,
-        [sheetId, tabName, ctx.seq]);
-      batchLocked = bi.length > 0;
-    } catch (_) { batchLocked = false; }
-  }
-
-  return { ok: true, seq: ctx.seq, column: ctx.header, value: stamp, prev: ctx.prev, cleared: clearing, ledger, batchLocked,
-    releasedBatchItems: ctx.releasedBatchItems };
+    return { ok: true, seq: row.seq, header, prev, releasedBatchItems };
 }
 
 /* ══ 이 셀의 편집기록 (구글시트 셀 편집기록과 같은 성격 · 읽기 전용) ═══════════════════════
@@ -5898,10 +6300,16 @@ const _FIN_KEY = (sheetId, tabName) => `${sheetId}\t${tabName}`;
 const _FIN_GKEY = (sheetId, tabGid) => `${sheetId}\tgid:${tabGid}`;
 /** 그 탭이 마감됐는가 — finishedTabsMap 의 map 을 받아 **이름 → gid 폴백**으로 판정한다(키 규칙 단일 출처). */
 function isTabFinishedIn(map, sheetId, tabName, tabGid) {
-  if (!map) return false;
-  if (map[_FIN_KEY(sheetId, tabName)]) return true;
+  return !!_tabEntryIn(map, sheetId, tabName, tabGid);
+}
+/** 탭 좌표 맵(마감·원본 오더 삭제됨 — 같은 키 규칙)에서 그 탭의 값을 **이름 → gid 폴백**으로 찾는다. 없으면 null.
+ *  ★ 빈 gid 는 찾지 않는다(전부 매칭되는 사고 방지). isTabFinishedIn 과 공고 「원본 오더 삭제됨」(결정 389)이 함께 쓴다. */
+function _tabEntryIn(map, sheetId, tabName, tabGid) {
+  if (!map) return null;
+  const v = map[_FIN_KEY(sheetId, tabName)];
+  if (v) return v;
   const g = String(tabGid == null ? '' : tabGid).trim();
-  return !!(g && map[_FIN_GKEY(sheetId, g)]);
+  return (g && map[_FIN_GKEY(sheetId, g)]) || null;
 }
 async function finishedTabsMap(db = getPool()) {
   try {
@@ -5961,6 +6369,18 @@ async function sourceOrderDeletedMap() {
     logger.warn(`[trackB] sourceOrderDeletedMap 실패(주석 없이 계속): ${err.message}`);
     return { ok: false, map: {} };
   }
+}
+
+/**
+ * ★ 결정 389 — 모집공고(연결 탭)용 「원본 오더 삭제됨」 표시 값. 판정 = sourceOrderDeletedMap(위 · 홈 작업 목록과 같은 맵) + 같은 키 규칙(이름 → gid 폴백).
+ *   ★★ 돌려주는 값은 `{ deletedAt }` **하나뿐** — 지운 직원 이름(deletedBy)은 싣지 않는다(사용자 확정 2026-11-20 · 완화 금지).
+ *   ★ 시트·작업 이름이 비면 null(어느 작업 것인지 모른다). 맵 없음(조회 실패) = null = 표시 없음.
+ *   ★ 이 값은 **직원(관리자 갈래) 응답에만** 싣는다 — 공개·리뷰어·업체 응답 금지(campaignSourceDeletedBadge 가드).
+ */
+function sourceOrderDeletedForTab(map, sheetId, tabName, tabGid) {
+  if (!String(sheetId || '').trim() || !String(tabName || '').trim()) return null;
+  const v = _tabEntryIn(map, sheetId, tabName, tabGid);
+  return v ? { deletedAt: v.deletedAt || null } : null;
 }
 
 /** 마감/복귀. finish=true 는 **검수 확인(inspected)** 없이는 거부한다(사용자 확정 ㉠ — 서버가 최종 방어).
@@ -6225,6 +6645,39 @@ async function tabStatsMap({ force = false } = {}) {
   }
 }
 
+/** 직원 홈 작업목록의 총건수 — 업체 화면과 **같은 판정**(결정 335 단일 출처: _TAB_QUOTA_LATERALS + _tabRecruitQuota).
+ *  @param {Array<{sheetId,tabName,tabGid}>} tabs  호출부가 스코프로 이미 거른 탭만(전 탭을 훑지 않는다 · 맵 통째 전달 금지)
+ *  @returns {Promise<{ok:boolean, map:Map<string,{total:number|null, source:string}>}>}  키 = `${sheetId}\t${tabName}`
+ *  ★ 배치 1회(N+1 금지). ★ 값을 모르면 total=null(0 으로 꾸미지 않는다).
+ *  ★ 조회 실패 = ok:false → 호출부가 칸을 싣지 않아 화면이 종전 경로(공고 주석의 recruitTotal)로 접힌다. */
+async function tabRecruitTotalsFor(tabs) {
+  const map = new Map();
+  try {
+    const seen = new Set(), keys = [];
+    for (const t of Array.isArray(tabs) ? tabs : []) {
+      if (!t || !t.sheetId || !t.tabName) continue;
+      const k = _FIN_KEY(t.sheetId, t.tabName);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      keys.push({ sheet_id: String(t.sheetId), tab_name: String(t.tabName), tab_gid: String(t.tabGid == null ? '' : t.tabGid).trim() });
+    }
+    if (!keys.length) return { ok: true, map };
+    const { rows } = await getPool().query(
+      `SELECT t.sheet_id AS "sheetId", t.tab_name AS "tabName",
+              wo.recruit_count AS "woRecruit", rc.recruit_total AS "recruitTotal"
+         FROM jsonb_to_recordset($1::jsonb) AS t(sheet_id text, tab_name text, tab_gid text)
+         ${_TAB_QUOTA_LATERALS}`, [JSON.stringify(keys)]);
+    for (const r of rows) {
+      const q = _tabRecruitQuota(r);
+      map.set(_FIN_KEY(r.sheetId, r.tabName), { total: q.total > 0 ? q.total : null, source: q.source });
+    }
+    return { ok: true, map };
+  } catch (err) {
+    logger.warn(`[trackB] tabRecruitTotalsFor 실패(홈 총건수는 공고 주석으로 접힘): ${err.message}`);
+    return { ok: false, map: new Map() };
+  }
+}
+
 /** 작업 ↔ 연결된 모집공고 주석 맵 — 홈 작업 목록의 [공고] 버튼 재료(`?stats=1` 전용).
  *
  *  ★★ **상태 판정은 카드·리뷰어 목록과 같은 계산을 쓴다**(`computeCampaignState` + 같은 재료).
@@ -6386,6 +6839,8 @@ function _condAdvertiserLens(cd, { brandSession = false } = {}) {
     qtyTiers: cd.qtyTiers || null,
     channel: cd.channel || null,
     inflowType: cd.inflowType || null,
+    inflowMixed: cd.inflowMixed === true,
+    inflowUnits: Array.isArray(cd.inflowUnits) ? cd.inflowUnits.map(u => ({ name: String(u.name || ''), type: u.type === 'link' ? 'link' : 'guide' })) : null,   // 상품 이름 + 유입방식만
     /* 담당 2인 — ★ **실명(`adminRaw`)은 폐기**하고 여기서 fail-closed 를 완결한다:
        닉네임이 있으면 닉네임, 없는데 **관리자는 있으면** `관리자`(리뷰어 화면과 같은 규율),
        관리자 자체가 없으면 null → 화면이 그 조각을 아예 안 적는다(사용자 확정 2026-08-24).
@@ -6575,22 +7030,26 @@ function _mergeUnslottedOrderRow(slotRowJson, orderRowJson, slotSeq) {
  * 이미 주문/신원/리뷰/입금이 붙은 행은 후보에서 제외하고, 동시 실행 시에도 FOR UPDATE
  * 잠금으로 같은 슬롯을 두 번 쓰지 않는다.
  */
-async function assignUnslottedOrderToOpenSlot({ sheetId, tabName, rowId, by = 'admin' } = {}) {
+async function assignUnslottedOrderToOpenSlot(input = {}) {
+  const { sheetId, tabName, rowId } = input;
   if (!sheetId || !tabName || !rowId) throw new Error('assignUnslottedOrderToOpenSlot: sheetId, tabName, rowId 필수');
-  const db = getPool();
-  const client = await db.connect();
-  try {
-    await client.query('BEGIN');
+  return _runWorkdeskMutation(input, client => assignUnslottedOrderToOpenSlotInTx(client, input));
+}
+async function assignUnslottedOrderToOpenSlotInTx(client, { sheetId, tabName, rowId, by = 'admin' } = {}) {
     const { rows: sourceRows } = await client.query(
       `SELECT * FROM campaign_participants
         WHERE id=$3 AND sheet_id=$1 AND tab_name=$2 AND deleted_at IS NULL AND active=TRUE
         FOR UPDATE`, [sheetId, tabName, rowId]);
     const source = sourceRows[0];
-    if (!source) { await client.query('ROLLBACK'); return { ok: false, error: 'source_not_found' }; }
-    if (!source.order_submission_id) { await client.query('ROLLBACK'); return { ok: false, error: 'not_an_order_row' }; }
-    if (_displayNumber(source.row_json)) { await client.query('ROLLBACK'); return { ok: false, error: 'already_numbered' }; }
+    if (!source) { return { ok: false, error: 'source_not_found' }; }
+    if (!source.order_submission_id) { return { ok: false, error: 'not_an_order_row' }; }
+    if (_displayNumber(source.row_json)) { return { ok: false, error: 'already_numbered' }; }
     // ★ Q&A체험단(결정 321) — 주문은 신청 때 고른 그 자리(날짜·공개/비공개)에만 들어간다. 아무 빈 줄에나 옮기면 자리표와 어긋난다.
-    if (await require('./qnaSlots.service').isQnaTab(client, sheetId, tabName)) { await client.query('ROLLBACK'); return { ok: false, error: 'qna_slot_required' }; }
+    if (await require('./qnaSlots.service').isQnaTab(client, sheetId, tabName)) { return { ok: false, error: 'qna_slot_required' }; }
+    // ★ 네이버예약리뷰(결정 407)도 같다 — 주문은 신청 때 고른 그 날 자리에만 들어간다.
+    if (await require('./bookingSlots.service').isBookingTab(client, sheetId, tabName)) { return { ok: false, error: 'booking_slot_required' }; }
+    // ★ 영수증리뷰(결정 420)도 같다 — 주문은 참여 때 배정된 그 영수증 자리에만 들어간다.
+    if (await require('./receiptPool.service').isReceiptPoolTab(client, sheetId, tabName)) { return { ok: false, error: 'receipt_pool_required' }; }
 
     const effectiveId = await _effectiveLinkedWorkOrderId(client, sheetId, tabName);
     const { rows: workOrders } = await client.query(
@@ -6598,7 +7057,7 @@ async function assignUnslottedOrderToOpenSlot({ sheetId, tabName, rowId, by = 'a
         WHERE deleted_at IS NULL AND ($3::text IS NOT NULL AND id=$3 OR (linked_tab_sheet_id=$1 AND linked_tab_name=$2))
         ORDER BY ($3::text IS NOT NULL AND id=$3) DESC, created_at DESC LIMIT 1`, [sheetId, tabName, effectiveId]);
     const target = Number(workOrders[0] && workOrders[0].recruit_count) || 0;
-    if (target < 1) { await client.query('ROLLBACK'); return { ok: false, error: 'work_order_target_missing' }; }
+    if (target < 1) { return { ok: false, error: 'work_order_target_missing' }; }
 
     const { rows: slots } = await client.query(
       `SELECT * FROM campaign_participants
@@ -6611,7 +7070,7 @@ async function assignUnslottedOrderToOpenSlot({ sheetId, tabName, rowId, by = 'a
         FOR UPDATE SKIP LOCKED
         LIMIT 1`, [sheetId, tabName, target]);
     const slot = slots[0];
-    if (!slot) { await client.query('ROLLBACK'); return { ok: false, error: 'no_open_slot', target }; }
+    if (!slot) { return { ok: false, error: 'no_open_slot', target }; }
 
     const merged = _mergeUnslottedOrderRow(slot.row_json, source.row_json, slot.seq);
     await client.query(
@@ -6633,12 +7092,7 @@ async function assignUnslottedOrderToOpenSlot({ sheetId, tabName, rowId, by = 'a
     await client.query(
       `UPDATE order_submissions SET sheet_row=COALESCE(sheet_row,$2), updated_at=NOW()
         WHERE id=$1::uuid AND deleted_at IS NULL`, [source.order_submission_id, slot.seq]);
-    await client.query('COMMIT');
     return { ok: true, sourceRowId: source.id, slotRowId: slot.id, slotSeq: slot.seq, target };
-  } catch (err) {
-    try { await client.query('ROLLBACK'); } catch (_) { /* noop */ }
-    throw err;
-  } finally { client.release(); }
 }
 
 /* ── ⚠중복(앵커 겹침) 진단 — 읽기 전용 ────────────────────────────────────────
@@ -6805,11 +7259,12 @@ module.exports = {
   setWorkdeskAdvertiserOrder,
   getWorkdeskWorktabs,
   setWorkdeskWorktabs,
-  finishedTabsMap, isTabFinishedIn, sourceOrderDeletedMap,
+  finishedTabsMap, isTabFinishedIn, sourceOrderDeletedMap, sourceOrderDeletedForTab,
   setTabFinished,
   autoFinishEligibleTabs,
   tabStatsMap,
   tabCampaignsMap,
+  tabRecruitTotalsFor,
   tabTodayProgress,
   tabConditionSummary,   // ★ 회귀가드가 스텁 pool 로 직접 실행(코드리뷰 P1 divergence 재현)
   _tpAdvertiserLens,   // 회귀가드가 렌즈를 직접 실행해 필드 누수를 확인한다
@@ -6850,7 +7305,7 @@ module.exports = {
   invoiceDocForTab,
   brandsForAdvertiser, createBrand, updateBrand, assignBrandTabs, brandTabAllowed,
   tabBrandManagersMap, tabBrandManagersFor, setTabBrandManagers, _normBrandManagers,
-  settlementSummaryForAdvertiser, advertiserWorkSummary, reviewImagesForTab,
+  settlementSummaryForAdvertiser, homeSettlementSummary, advertiserWorkSummary, reviewImagesForTab,
   __advertiserColumnsForTest: _advertiserColumns,   // 광고주 컬럼 화이트리스트(회귀가드 전용 노출)
   __advertiserHeaderCandidatesForTest: _advertiserHeaderCandidates,
   __advertiserColumnValueForTest: _advertiserColumnValue,

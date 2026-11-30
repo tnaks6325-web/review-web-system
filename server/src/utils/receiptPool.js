@@ -1,0 +1,339 @@
+/**
+ * receiptPool.js — 영수증리뷰(결정 418·420) **오더 입력 계약** 정규화 + **영수증 묶음**(영수증 한 장 = 리뷰어 한 명 자리) 생성 — 순수 함수(DB 없음).
+ *
+ * 영수증리뷰 = 리뷰어가 매장에 가서(비용은 업체 부담) 참여할 때 받은 **영수증 사진 한 장**으로 네이버 영수증 리뷰를 남긴다.
+ * 입금은 리뷰비만 · 방문 날짜는 고르지 않는다(기간 안 자유 방문 · 마감 = 참여한 날 + N일) · 영수증 금액은 보지 않는다.
+ *
+ * ★★ 오더 입력 계약(단일 출처 — 인트라넷 7단계가 이 모양으로 보낸다 · v2 상품 원본 안에 둔다):
+ *   work_orders.work_kind = 'receipt' · workboard_schema_version = 2 · recruit_count = 영수증 장수 · pay_amount = 0 · review_fee = 리뷰비
+ *   product_options_json = [{                       ← 매장 하나 = 상품 하나(오더 하나 = 매장 하나)
+ *     name: '<매장 이름>', url: '<네이버 플레이스 주소>', option_schema_version: 2, product_mode: 'none', options: [],
+ *     base: { pay: 0, count: <영수증 장수>, daily: 0, review_type_mix: [] },
+ *     receipt: {
+ *       review_deadline_days: 3,                      ← 리뷰 마감 = 참여한 날 + N일(달력 날 · 1~30 · 없으면 3)
+ *       place_address: '<매장 주소>',                 ← 안내용(선택)
+ *       receipts: [{ file_id: '<드라이브 파일 번호>' }, …]   ← AE 가 붙인 순서 = 영수증 번호(1..N) · 한 장 = 한 자리
+ *     }
+ *   }]
+ *   - 매장 이름·주소 링크는 **상품 이름·상품 주소 칸을 그대로 쓴다**(따로 두면 두 값이 갈린다 · 작업표 「상품」 칸·공고 상품 주소가 같은 값).
+ *   - 영수증 사진은 `POST /api/order/receipt-review-image` 로 **먼저 올려** 받은 파일 번호만 쓴다(비공개 — 공개 주소 없음 ·
+ *     접수 때 비공개 목록 `receipt_review_files` 에 없는 번호가 섞이면 묶음을 깔지 않는다 · receiptPool.service).
+ *   - 같은 키 이름 `receipt` 가 캡처 칸 키(현금영수증)에도 있지만 **다른 축**이다 — 이 키는 상품 원본 안의 영수증리뷰 설정이고,
+ *     현금영수증 칸·안내(captureSlots·cashReceiptContext)는 이 값을 읽지 않는다(결정 418 「현금영수증과 섞지 않는다」).
+ *
+ * ★ 잠금(blocker)은 「그대로 깔면 반드시 틀린 묶음」만 — 고쳐서 다시 보내면 된다(조용히 고쳐 깔지 않는다).
+ * ★ 영수증을 펼치기 **전에** 장수 상한을 본다(큰 오타로 서버가 멈추지 않게 — Q&A `qna_too_many` · 예약 `booking_too_many` 와 같은 규율).
+ * ★ 작업표에는 파일 번호를 싣지 않는다 — 「영수증」 칸은 `N번` 표기만(작업표·장부는 업체 화면에도 나간다).
+ */
+'use strict';
+
+const { selectionKey } = require('../services/productOptions.service');
+
+const RECEIPT_REVIEW_DEFAULT_DEADLINE_DAYS = 3;
+const RECEIPT_REVIEW_MAX_DEADLINE_DAYS = 30;
+const MAX_RECEIPTS = 2000;   // worktablePlan.MAX_ROWS 와 같은 값(한 작업의 줄 상한)
+// 드라이브 파일 번호 모양 — 결정 352 사진 통로(`/^[-\w]{20,}$/`)와 같은 모양 + 길이 상한.
+const RECEIPT_FILE_ID_RE = /^[-\w]{20,200}$/;
+
+function isReceiptFileId(v) { return typeof v === 'string' && RECEIPT_FILE_ID_RE.test(v); }
+
+/** 정수 글자/숫자만 받는다(소수·빈 값·글자 = null). */
+function _strictInt(v) {
+  if (typeof v === 'number') return Number.isInteger(v) ? v : null;
+  const s = String(v == null ? '' : v).trim();
+  return /^-?\d+$/.test(s) ? parseInt(s, 10) : null;
+}
+
+function _parseProducts(wo) {
+  const raw = wo && wo.product_options_json;
+  if (Array.isArray(raw)) return raw;
+  try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : null; } catch (_) { return null; }
+}
+
+function _hasQtyTiers(p) {
+  const t = p && p.qty_tiers;
+  if (!t) return false;
+  if (typeof t !== 'object') return true;
+  return Array.isArray(t.rows) ? t.rows.length > 0 : Object.keys(t).length > 0;
+}
+
+/** 작업표 「영수증」 칸 표기 — 영수증 번호만(파일 번호는 싣지 않는다). */
+function receiptPoolLabel(poolSeq) { return `${Number(poolSeq)}번`; }
+
+/**
+ * 작업오더 → 영수증리뷰 계약(정규화) + 잠금.
+ * @returns {{ spec: object|null, blockers: Array<{code,message}> }}
+ *   spec = { placeName, placeUrl, placeAddress, unitKey, receipts:[{poolSeq,fileId}], total, reviewDeadlineDays }
+ */
+function receiptReviewSpecFromWorkOrder(wo = {}) {
+  const blockers = [];
+  const block = (code, message) => blockers.push({ code, message });
+  if (Number(wo && wo.workboard_schema_version) !== 2) block('receipt_requires_v2', '영수증리뷰는 새 리뷰오더 형식(상품·옵션 단계형)으로만 만들 수 있습니다.');
+
+  const products = _parseProducts(wo);
+  const live = Array.isArray(products) ? products.filter(p => p && typeof p === 'object' && !p.closed) : [];
+  const p = live.length === 1 ? live[0] : null;
+  if (!p || String(p.product_mode || '').trim() === 'opt' || (Array.isArray(p.options) && p.options.length)) {
+    block('receipt_one_place', '영수증리뷰 오더는 매장 하나(옵션 없는 상품 하나)여야 합니다.');
+    return { spec: null, blockers };
+  }
+  const placeName = String(p.name || '').trim();
+  if (!placeName) block('receipt_place_name', '매장 이름이 비어 있습니다.');
+  if (_hasQtyTiers(p)) block('receipt_no_qty_tiers', '영수증리뷰는 구매수량 단계를 쓰지 않습니다.');
+
+  const r = p.receipt && typeof p.receipt === 'object' && !Array.isArray(p.receipt) ? p.receipt : null;
+  if (!r) {
+    block('receipt_no_spec', '영수증리뷰 설정(영수증 사진 · 리뷰 마감)이 없습니다.');
+    return { spec: null, blockers };
+  }
+
+  const raw = Array.isArray(r.receipts) ? r.receipts : [];
+  if (!raw.length) {
+    block('receipt_no_files', '붙인 영수증 사진이 없습니다 — 영수증 한 장이 리뷰어 한 명 자리입니다.');
+    return { spec: null, blockers };
+  }
+  if (raw.length > MAX_RECEIPTS) {
+    block('receipt_too_many', `영수증이 ${raw.length}장으로 한 작업의 상한(${MAX_RECEIPTS}장)을 넘습니다.`);
+    return { spec: null, blockers };
+  }
+  const receipts = [];
+  const seen = new Set();
+  let invalid = 0, dup = 0;
+  for (const item of raw) {
+    const fileId = item && typeof item === 'object' && !Array.isArray(item) && typeof item.file_id === 'string' ? item.file_id.trim() : '';
+    if (!isReceiptFileId(fileId)) { invalid++; continue; }
+    if (seen.has(fileId)) { dup++; continue; }
+    seen.add(fileId);
+    receipts.push({ poolSeq: receipts.length + 1, fileId });
+  }
+  if (invalid) block('receipt_file_invalid', `영수증 ${invalid}장의 파일 번호가 올바르지 않습니다 — 영수증 사진을 다시 올려 주세요.`);
+  if (dup) block('receipt_file_duplicate', `같은 영수증 사진이 ${dup}번 더 붙어 있습니다 — 영수증 한 장은 리뷰어 한 명에게만 갑니다.`);
+  const total = raw.length;
+
+  const woTotal = _strictInt(wo && wo.recruit_count);
+  const baseCount = p.base && p.base.count != null && String(p.base.count).trim() !== '' ? _strictInt(p.base.count) : null;
+  if ((woTotal || 0) !== total || (baseCount != null && baseCount !== total)) {
+    block('receipt_total_mismatch', `모집 인원 ${woTotal || 0}명(상품 인원 ${baseCount == null ? '-' : baseCount}명)과 영수증 ${total}장이 다릅니다 — 모집 인원은 영수증 장수를 따릅니다(리뷰오더를 다시 저장하면 장수로 맞춰집니다 · 결정 420 Q2).`);
+  }
+
+  const pay = _strictInt(p.base && p.base.pay) || 0;
+  const payTotal = _strictInt(wo && wo.pay_amount) || 0;
+  if (pay > 0 || payTotal > 0) block('receipt_has_pay', '영수증리뷰는 결제금액이 0이어야 합니다(매장 비용은 업체 부담 · 리뷰비만 입금).');
+
+  let reviewDeadlineDays = RECEIPT_REVIEW_DEFAULT_DEADLINE_DAYS;
+  if (r.review_deadline_days != null && String(r.review_deadline_days).trim() !== '') {
+    const n = _strictInt(r.review_deadline_days);
+    if (n == null || n < 1 || n > RECEIPT_REVIEW_MAX_DEADLINE_DAYS) block('receipt_deadline_days', `리뷰 마감은 참여한 날부터 1~${RECEIPT_REVIEW_MAX_DEADLINE_DAYS}일이어야 합니다.`);
+    else reviewDeadlineDays = n;
+  }
+
+  return {
+    spec: {
+      placeName,
+      placeUrl: String(p.url || (wo && wo.product_url) || '').trim(),
+      placeAddress: String(r.place_address == null ? '' : r.place_address).trim(),
+      unitKey: selectionKey(placeName, '', ''),
+      receipts, total, reviewDeadlineDays,
+    },
+    blockers,
+  };
+}
+
+/**
+ * 영수증 묶음 생성 — 받은 순서 그대로 한 장 = 한 자리. 같은 계약이면 언제나 같은 seq(재접수·복구가 같은 표).
+ * ★ 날짜를 만들지 않는다 — 참여일자·리뷰마감일은 리뷰어가 참여할 때(3단계) 채워진다.
+ * @param {object} spec  receiptReviewSpecFromWorkOrder().spec
+ * @returns {{ slots: Array<{seq,poolSeq,fileId,unitKey,placeName,label}>, total: number, blockers: Array }}
+ */
+function buildReceiptPool(spec, { startSeq = 1 } = {}) {
+  if (!spec || !Array.isArray(spec.receipts) || !spec.receipts.length) {
+    return { slots: [], total: 0, blockers: [{ code: 'receipt_no_files', message: '붙인 영수증 사진이 없습니다.' }] };
+  }
+  if (spec.receipts.length > MAX_RECEIPTS) {
+    return { slots: [], total: 0, blockers: [{ code: 'receipt_too_many', message: `영수증이 상한(${MAX_RECEIPTS}장)을 넘습니다.` }] };
+  }
+  const slots = spec.receipts.map((rc, i) => ({
+    seq: startSeq + i,
+    poolSeq: rc.poolSeq,
+    fileId: rc.fileId,
+    unitKey: spec.unitKey, placeName: spec.placeName,
+    label: receiptPoolLabel(rc.poolSeq),
+  }));
+  return { slots, total: slots.length, blockers: [] };
+}
+
+/**
+ * ★★ 모집 인원 = 영수증 장수 자동 맞춤(결정 420 사용자 확정 Q2 · 2026-11-25) — 저장 입구가 **저장 전에** 부른다(단일 출처).
+ *   AE 가 총모집과 다른 장수의 영수증을 붙이면 거절하지 않고 총모집(`recruit_count`)·상품 인원(`base.count`)을 장수로 맞춘다
+ *   → 이 두 값을 읽는 모든 곳(작업표 계획·공고 프리필·모집 상한·입금·이상로그)이 같은 수를 본다.
+ * ★ 영수증 오더가 아니면 손대지 않는다(`applied:false`).
+ * ★★ fail-closed — 맞출 근거가 확실할 때만 맞춘다: 살아 있는 상품이 정확히 하나 · 옵션 없음 · `receipt.receipts` 가 1..MAX 장인 목록.
+ *   그 밖(영수증 없음·목록 아님·상한 초과·매장 둘·형식 깨짐)은 받은 그대로 둔다 → 계약 판정이 `receipt_no_files` 등으로 막는다
+ *   (0명으로 접거나 고쳐 깔지 않는다). 장수 = 받은 줄 수(= 계약 판정의 `total`) — 틀린 번호·중복은 계약 판정이 따로 막는다.
+ * ★ 계약 판정의 `receipt_total_mismatch` 는 남긴다(방어선 두 겹) — 이 맞춤을 건너뛴 값(DB 직접·새 저장 경로)이면 계획이 멈춘다.
+ * @param {string} workKind  오더 종류(라벨·코드)
+ * @param {string|Array} raw  상품 원본(product_options_json)
+ * @returns {{ applied:false } | { applied:true, count:number, json:string, requested:{ baseCount:any } }}
+ */
+function receiptRecruitFollow(workKind, raw) {
+  const none = { applied: false };
+  if (!require('./workKind').isReceiptKind(workKind)) return none;
+  let list;
+  if (Array.isArray(raw)) list = raw;
+  else { try { list = JSON.parse(raw || ''); } catch (_) { return none; } }
+  if (!Array.isArray(list)) return none;
+  const liveIdx = list.map((p, i) => (p && typeof p === 'object' && !Array.isArray(p) && !p.closed ? i : -1)).filter(i => i >= 0);
+  if (liveIdx.length !== 1) return none;
+  const p = list[liveIdx[0]];
+  if (String(p.product_mode || '').trim() === 'opt' || (Array.isArray(p.options) && p.options.length)) return none;
+  const r = p.receipt;
+  if (!r || typeof r !== 'object' || Array.isArray(r) || !Array.isArray(r.receipts)) return none;
+  const count = r.receipts.length;
+  if (count < 1 || count > MAX_RECEIPTS) return none;
+  const base = p.base && typeof p.base === 'object' && !Array.isArray(p.base) ? p.base : null;
+  const requested = { baseCount: base && base.count != null ? base.count : null };
+  // 이미 같은 수면 원문 글자 그대로(잠금 비교·양방향 지문 바이트 불변)
+  if (base && _strictInt(base.count) === count && typeof raw === 'string') return { applied: true, count, json: raw, requested };
+  const next = list.slice();
+  next[liveIdx[0]] = { ...p, base: { ...(base || {}), count } };
+  return { applied: true, count, json: JSON.stringify(next), requested };
+}
+
+/** receipt 설정에서 「영수증 목록·마감 일수·매장 주소」를 뺀 나머지 모양(글자 비교용) — 모르는 키가 접수 뒤에 조용히 바뀌지 않게 한다. 못 읽으면 null. */
+function _receiptRest(wo) {
+  const products = _parseProducts(wo);
+  const live = Array.isArray(products) ? products.filter(p => p && typeof p === 'object' && !p.closed) : [];
+  const r = live.length === 1 && live[0].receipt && typeof live[0].receipt === 'object' && !Array.isArray(live[0].receipt) ? live[0].receipt : null;
+  if (!r) return null;
+  const rest = {};
+  for (const k of Object.keys(r).sort()) if (!['receipts', 'review_deadline_days'].includes(k) && !RECEIPT_EDITABLE_AFTER_ACCEPT_KEYS.includes(k)) rest[k] = r[k];
+  return JSON.stringify(rest);
+}
+/**
+ * ★★ 접수 뒤 영수증 덧붙이기 판정(결정 420 사용자 확정 Q3 · 2026-11-25) — 이전 오더 → 새 오더(둘 다 저장 입구 맞춤 뒤 값).
+ *   허용 = **뒤에 덧붙이기만**(모집 인원 = 이전 장수 + 덧붙인 장수). 이미 있는 영수증을 빼기·바꾸기·순서 바꾸기 = 잠금
+ *   (`receipts_removed` — 영수증 번호 = 이미 깔린 작업표 줄 · 3단계부터는 리뷰어에게 간 자리일 수 있다. 아직 안 간 영수증 빼기는
+ *   배정 상태를 아는 3단계 이후 사용자와 다시 정한다). 매장 이름·리뷰 마감 일수도 접수 뒤 잠금(묶음·안내와 갈린다).
+ * ★★ fail-closed — 어느 한쪽 계약을 못 읽으면 덧붙이지 않고 `receipt_shape` 잠금 · 잠금/새 사유가 하나라도 있으면 `append` 는 빈 목록.
+ * ★ 새로 깨진 사유만 `invalid`(이미 있던 사유로 글 칸 수정까지 막지 않는다 — 예약 414 와 같은 규율).
+ * ★ 2단계 = 판정만. 실제 줄·묶음 덧붙이기(같은 트랜잭션 · 유일 색인)는 안전핀을 푸는 단계가 원본 수정 경로에 잇는다.
+ * @returns {{ append: Array<{poolSeq,fileId}>, locked: string[], invalid: string[], fromTotal: number|null, toTotal: number|null }}
+ */
+function receiptAppendDecision(cur = {}, next = {}, opts = {}) {
+  const a = receiptReviewSpecFromWorkOrder(cur || {});
+  const z = receiptReviewSpecFromWorkOrder(next || {});
+  const locked = [];
+  let append = [];
+  let remove = [];
+  if (!a.spec || !z.spec) {
+    // ★ 한쪽 계약을 못 읽음 — 비교 근거가 없다. 상품 구성이 조금이라도 다르면(또는 새 쪽을 못 읽으면) 잠금(fail-closed).
+    //   양쪽이 글자 그대로 같으면(글 칸만 고치는 저장) 막지 않는다 — 이미 깨진 오더의 가이드 수정까지 영영 막는 막다른 길 방지(예약 414 와 같다).
+    const canonJ = v => { try { return JSON.stringify(typeof v === 'string' ? JSON.parse(v || '[]') : (v || [])); } catch (_) { return String(v); } };
+    if (!z.spec || canonJ(cur && cur.product_options_json) !== canonJ(next && next.product_options_json)) locked.push('receipt_shape');
+  } else {
+    if (a.spec.placeName !== z.spec.placeName) locked.push('place_name');
+    if (a.spec.reviewDeadlineDays !== z.spec.reviewDeadlineDays) locked.push('review_deadline_days');
+    if (_receiptRest(cur) !== _receiptRest(next)) locked.push('receipt_shape');   // 영수증 설정 안의 모르는 키(안내용 칸 밖)가 바뀜
+    const aIds = a.spec.receipts.map(x => x.fileId);
+    const zIds = z.spec.receipts.map(x => x.fileId);
+    if (zIds.length >= aIds.length && aIds.every((id, i) => zIds[i] === id)) {
+      append = z.spec.receipts.slice(aIds.length).map(x => ({ poolSeq: x.poolSeq, fileId: x.fileId }));
+    } else {
+      /* ★★ 결정 438 — 사용자 확정 2026-11-30 Q6 ②: 아직 아무에게도 안 간 영수증은 뺄 수 있다(모집 인원도 그만큼 줄어든다).
+         「어느 것이 안 갔나」는 이 순수 함수가 모른다 — 호출자가 `opts.unassignedFileIds`(배열/Set)로 넘긴다.
+         ·넘기지 않음(undefined) = 종전과 같다(빼기 잠금) · null = 못 알아냄(조회 실패) → 잠금(fail-closed)
+         ·빼기 = 기존 목록의 **순서를 그대로 둔 부분 목록**이면서 빠진 것이 전부 안 간 영수증일 때만 · 새 사진을 섞거나 순서를 바꾸면 빼기가 아니다
+         ·한 번에 하나만(빼기 + 덧붙이기를 같이 보내면 새 사진이 섞여 있어 잠금) · 전부 빼서 0장이면 계약이 깨지므로(`receipt_no_files`) 잠금.
+         ★ 6a 는 이 판정만 — 실행(작업표 줄·묶음·공고 총원 줄이기)은 6b. */
+      const aSet = new Set(aIds);
+      const free = opts && opts.unassignedFileIds != null ? new Set(Array.from(opts.unassignedFileIds)) : null;
+      let ok = !!free && zIds.length >= 1 && zIds.length < aIds.length && zIds.every(id => aSet.has(id));
+      if (ok) { let k = 0; for (const id of aIds) if (k < zIds.length && zIds[k] === id) k++; ok = k === zIds.length; }   // 부분 목록(순서 그대로)
+      const zSet = new Set(zIds);
+      const gone = a.spec.receipts.filter(x => !zSet.has(x.fileId));
+      if (ok && gone.length && gone.every(x => free.has(x.fileId))) remove = gone.map(x => ({ poolSeq: x.poolSeq, fileId: x.fileId }));
+      else locked.push('receipts_removed');
+    }
+    if ((_strictInt(next && next.recruit_count) || 0) !== a.spec.total + append.length - remove.length) locked.push('total');
+  }
+  const had = new Set((a.blockers || []).map(b => b.code));
+  const invalid = (z.blockers || []).filter(b => !had.has(b.code)).map(b => b.message);
+  if (locked.length || invalid.length) { append = []; remove = []; }
+  return { append, remove, locked: [...new Set(locked)], invalid, fromTotal: a.spec ? a.spec.total : null, toTotal: z.spec ? z.spec.total : null };
+}
+
+/* ═══ 결정 438 — 접수 뒤 잠금 표(7단계 인트라넷이 **이 표 그대로** 잠근다) ═══
+   판정 = `receiptAppendDecision`(단일 출처) · 칸 이름표·문구 = 아래 둘(사본 금지). 예약 `bookingCalendar.BOOKING_LOCK_LABELS`·`bookingLockMessage` 의 짝. */
+/** 영수증 설정(receipt) 안에서 접수 뒤에도 고칠 수 있는 키 — 안내용 칸만. 넓히지 말 것(완화 금지). */
+const RECEIPT_EDITABLE_AFTER_ACCEPT_KEYS = Object.freeze(['place_address']);
+const RECEIPT_LOCK_LABELS = Object.freeze({
+  place_name: '매장 이름', review_deadline_days: '리뷰 마감(참여한 날 + N일)', receipts_removed: '이미 붙인 영수증(바꾸기·순서·이미 받은 분이 있는 영수증 빼기)',
+  receipt_shape: '매장 구성(매장 하나 · 옵션 없음)', total: '총 모집인원(영수증 장수)',
+});
+const RECEIPT_OPEN_FIELDS_TEXT = '매장 주소·네이버 플레이스 링크·리뷰비·가이드·특이사항은 고칠 수 있습니다.';
+/**
+ * 접수 뒤 잠금 409 문구 — 인트라넷이 실패 사유로 그대로 보여 준다.
+ * ★ 「추가 모집」이라는 말을 쓰지 않는다 — 인트라넷 실패 안내(reviewOrderDeliveryFailMessage)가 그 말을 보면 Q&A 안내로 바꿔 보여 준다.
+ *   「새 리뷰오더」가 있으면 인트라넷이 새 리뷰오더 안내를 고른다.
+ * @param {{locked?:string[], invalid?:string[], topLabels?:string[], pending?:boolean}} p  pending = 덧붙이기·빼기 저장(6a 는 아직 실행하지 않는다)
+ */
+function receiptLockMessage({ locked = [], invalid = [], topLabels = [], pending = false } = {}) {
+  if (pending) {
+    return '영수증을 더 붙이거나 빼는 저장은 아직 열리지 않아 이번 저장은 반영하지 않았습니다. '
+      + `영수증을 바꾸려면 새 리뷰오더로 접수해 주세요. ${RECEIPT_OPEN_FIELDS_TEXT}`;
+  }
+  const names = [...new Set([...topLabels, ...locked.map(k => RECEIPT_LOCK_LABELS[k] || k)])];
+  if (names.length) {
+    return `영수증리뷰 작업은 접수 뒤 이 칸을 바꿀 수 없습니다: ${names.join(', ')} — 영수증 자리가 이 값으로 이미 깔렸습니다. `
+      + '원래 값으로 되돌려 저장해 주세요. '
+      /* ★ 결정 438(6a) — 영수증 덧붙이기·빼기는 아직 열리지 않았다(6b). 열리기 전에는 「할 수 있다」고 말하지 않는다 — 6b 가 이 줄을 「뒤에 더 붙일 수 있고…」 문장으로 바꾼다. */
+      + '영수증을 더 붙이거나 빼거나 바꾸려면, 또는 매장·리뷰 마감을 바꾸려면 새 리뷰오더로 접수해 주세요. '
+      + RECEIPT_OPEN_FIELDS_TEXT;
+  }
+  return `영수증리뷰 설정이 맞지 않아 저장하지 않았습니다 — ${invalid.join(' ')} 고쳐서 다시 저장해 주세요. `
+    + '매장·영수증을 바꿔야 한다면 새 리뷰오더로 접수해 주세요(리뷰웹시스템 작업보드에서도 바꿀 수 없습니다).';
+}
+
+/**
+ * 화면 응답용 — 상품 원본 글(product_options_json)에서 영수증 파일 번호를 지운다(장수·순서는 남긴다: `{ no: N }`).
+ * ★ 작업보드 응답(workdeskTab `detail`)은 업체(광고주) 화면에도 나간다 — 파일 번호가 실리면 비공개 사진의 열쇠가 퍼진다.
+ * ★ 영수증 목록이 없는 글은 **받은 값 그대로** 돌려준다(리뷰·블로그·Q&A·예약 오더 응답 바이트 불변).
+ */
+/**
+ * ★ 결정 434 — 발행 폼 보기 전용 카드용 계약(작업오더 목록 프리필). **영수증 파일 번호를 싣지 않는다**(장수만).
+ * 영수증리뷰가 아니거나 못 읽으면 undefined(키 없음 — 화면은 「불러오지 못했다」고 말한다).
+ */
+function receiptSpecForScreen(row) {
+  try {
+    if (!row || String(row.work_kind || '').trim() !== 'receipt') return undefined;
+    const { spec, blockers } = receiptReviewSpecFromWorkOrder(row);
+    if (!spec) return undefined;
+    return { placeName: spec.placeName, placeAddress: spec.placeAddress, placeUrl: spec.placeUrl,
+      total: spec.total, reviewDeadlineDays: spec.reviewDeadlineDays, blockers: (blockers || []).map(b => b.message) };
+  } catch (_) { return undefined; }
+}
+
+function redactReceiptFileIds(raw) {
+  if (raw == null) return raw;
+  const text = typeof raw === 'string' ? raw : null;
+  if (text != null && !text.includes('"receipts"')) return raw;
+  let list;
+  try { list = text != null ? JSON.parse(text) : raw; } catch (_) { return raw; }
+  if (!Array.isArray(list)) return raw;
+  let changed = false;
+  const out = list.map(p => {
+    if (!p || typeof p !== 'object' || !p.receipt || typeof p.receipt !== 'object' || !Array.isArray(p.receipt.receipts)) return p;
+    changed = true;
+    return { ...p, receipt: { ...p.receipt, receipts: p.receipt.receipts.map((_, i) => ({ no: i + 1 })) } };
+  });
+  if (!changed) return raw;
+  return text != null ? JSON.stringify(out) : out;
+}
+
+module.exports = {
+  redactReceiptFileIds, receiptSpecForScreen,   // receiptSpecForScreen = 결정 434 발행 폼 카드(파일 번호 없음)
+  receiptRecruitFollow, receiptAppendDecision,   // 결정 420 사용자 확정 Q2·Q3(2026-11-25)
+  RECEIPT_EDITABLE_AFTER_ACCEPT_KEYS, RECEIPT_LOCK_LABELS, receiptLockMessage,   // 결정 438 — 접수 뒤 잠금 표·문구
+  receiptReviewSpecFromWorkOrder, buildReceiptPool, receiptPoolLabel, isReceiptFileId,
+  RECEIPT_REVIEW_DEFAULT_DEADLINE_DAYS, RECEIPT_REVIEW_MAX_DEADLINE_DAYS, MAX_RECEIPTS, RECEIPT_FILE_ID_RE,
+};

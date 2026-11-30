@@ -23,6 +23,10 @@ const { SHARED_FIELDS, FIELD_BY_KEY } = require('../utils/sharedFields');
 const { planSharedPatch, ABSENT, optionKey } = require('../utils/sharedPatchPlan');
 const { projectOrderToCampaign } = require('../utils/orderToCampaignProjection');
 const { CANON } = require('../utils/sharedFields');
+const { unitInflowType, guideMissingUnits } = require('../utils/unitInflow');   // ★ 결정 333 — 상품마다 유입방식
+const { rawHasDualChannels, DUAL_CHANNEL_NOT_READY } = require('../utils/dualChannel');
+const dualRuntime = require('./dualChannelRuntime.service');
+const dualSettings = require('./dualChannelSettings.service');
 
 const NEXT_VERSION_SQL = `GREATEST(sync_version + 1, (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::bigint)`;
 
@@ -182,6 +186,15 @@ function writablePath(row, origin) {
   }
   if (m.kind !== 'leaf') return false;
   if (m.key === 'url') return true;
+  /* ★ 결정 414 — 예약 설정(booking) 칸: 같은 저장 안의 예약 잠금 판정(bookingLockedChanges)이 「안내용 칸(매장 주소)만 바뀜」으로 확인한 줄만 쓴다
+     (`bookingOk` — 판정이 붙인다). 표시 없으면 종전처럼 막는다(fail-closed). 옵션에는 이 칸이 없다. */
+  if (m.key === 'booking') return row.bookingOk === true && !String(m.parent || '').includes('|o:');
+  /* ★ 결정 438(사용자 확정 2026-11-30 Q9) — 영수증 설정(receipt) 칸: 같은 저장 안의 영수증 잠금 판정(receiptAppendDecision)이 「안내용 칸(매장 주소)만 바뀜」으로 확인한 줄만 쓴다
+     (`receiptOk` — 판정이 붙인다). 표시 없으면 종전처럼 막는다(fail-closed). 옵션에는 이 칸이 없다. */
+  if (m.key === 'receipt') return row.receiptOk === true && !String(m.parent || '').includes('|o:');
+  /* ★ 결정 392(R1 · 289 「가」 범위 좁힘) — 구매수량 단계 칸은 **단계 고치기를 아는 인트라넷 새 창**(bidir.tiers=1 → 판정 행 tiersCapable)만 쓴다.
+     열어도 저장 안에서 판정(qtyTiersEditVerdict — 신청 0·채운 줄 0 …)을 통과해야 실제로 쓴다. 옛 창·다른 출처 = 종전 영구 금지(quantity_tiers_locked). */
+  if (m.key === 'qty_tiers') return origin === 'intranet' && row.tiersCapable === true && !String(m.parent || '').includes('|o:');
   // 6단계 — 선택지별 유입가이드 {글, 사진}(옵션 guide · 옵션 없는 상품 guide). 옵션·상품 자체를 더하고 지우는 것은 여전히 막힘(그 경로가 따로 판정된다).
   if (m.key === 'guide') {
     // "옵션 없음" 류 라벨 옵션의 가이드는 프리필(리뷰어 화면 투영)이 상품 자리를 읽어 공고에 갈 길이 없다 — 막는다(조용히 갈라지지 않게)
@@ -189,6 +202,9 @@ function writablePath(row, origin) {
     return !(lab !== undefined && /^(옵션\s*없음|없음|단일(상품)?|해당\s*없음)$/.test(String(lab).trim()));
   }
   const isOption = String(m.parent || '').includes('|o:');
+  if (m.key === 'channels') return !isOption && dualRuntime.isDualChannelReady('roundtrip') && row.mine !== ABSENT;
+  // ★ 결정 333 — 상품별 유입방식(상품 칸만 · 옵션은 상품을 따른다). 작업표와 무관하고(164) 공고 줄 유입방식으로 투영된다.
+  if (m.key === 'inflow_type') return !isOption;
   if (m.key === 'pay' && isOption) return row.base !== ABSENT && row.mine !== ABSENT;
   // 7단계-② 인원·일건수(옵션) — 옵션이 원래 있고 지금도 있을 때만(옵션 더하기·지우기는 구조 단계)
   if (['count', 'daily', 'daily_limit', 'dailyLimit'].includes(m.key) && isOption) return row.base !== ABSENT && row.mine !== ABSENT && set.has('recruit_count');
@@ -374,7 +390,7 @@ function _leafTarget(w) {
     const at = owner.indexOf('|o:');
     return { pName: at < 0 ? owner : owner.slice(0, at), oLabel: at < 0 ? '' : owner.slice(at + 3), leaf: m.key };
   }
-  const r = /^p:(.+?)(?:\|o:(.+))?\.(url|pay|base|guide|count|daily|daily_limit|dailyLimit|review_type_mix)$/.exec(w.path);
+  const r = /^p:(.+?)(?:\|o:(.+))?\.(url|pay|base|guide|count|daily|daily_limit|dailyLimit|review_type_mix|inflow_type)$/.exec(w.path);
   return r ? { pName: r[1], oLabel: r[2] || '', leaf: r[3] } : null;
 }
 
@@ -436,9 +452,11 @@ function applyWrites(theirs, mine, writes) {
   let productsTouched = false;
   let urlTouched = false;
   let guideTouched = false;
+  let inflowUnitTouched = false;   // ★ 결정 333
   let quantityTouched = false;
   const payProducts = new Set();
   const qtyProducts = new Set();
+  const tierProducts = new Set();   // ★ 결정 392 — 단계를 실제로 바꾼 상품(공고 단계 표 다시 쓰기·병합 검사 대상)
   const missed = [];
   const nextProducts = _parseList(next.product_options_json);
   const mineProducts = _parseList(mine && mine.product_options_json) || [];
@@ -525,8 +543,44 @@ function applyWrites(theirs, mine, writes) {
         quantityTouched = true; qtyProducts.add(pName);
       }
       else { missed.push(w.path); continue; }
-    } else if (leaf === 'url') { tp.url = mp.url; urlTouched = true; }
+    } else if (leaf === 'qty_tiers') {
+      /* ★ 결정 392(R1) — 판정(writablePath tiersCapable + 저장 안 qtyTiersEditVerdict)이 허락한 단계 줄만 여기 온다.
+         빈 값 ↔ 키 없음 = 바뀐 것 없음(결정 167 표준형 · 단계 변경으로 세지 않는다). 전부 빼기 = 키 삭제. */
+      const { isEmptyQtyTiers } = require('./productOptions.service');
+      if (isEmptyQtyTiers(mp.qty_tiers) && isEmptyQtyTiers(tp.qty_tiers)) continue;
+      if (isEmptyQtyTiers(mp.qty_tiers)) delete tp.qty_tiers;
+      else {
+        const t = JSON.parse(JSON.stringify(mp.qty_tiers));
+        if (t.mode === 'by_option') {
+          // ★ J2 — 단계 줄 옵션 이름을 리뷰웹 짝 옵션 이름으로 다시 적는다(띄어쓰기만 다른 이름이면 정규화가 「옵션이 없습니다」로 막는다)
+          const mo = Array.isArray(mp.options) ? mp.options : [], to = Array.isArray(tp.options) ? tp.options : [];
+          const ns = v => String(v == null ? '' : v).replace(/\s+/g, '');
+          let bad = false;
+          for (const r of (Array.isArray(t.rows) ? t.rows : [])) {
+            const want = String(r && r.option != null ? r.option : '').trim();
+            let src = mo.filter(o => String(o && o.label || '').trim() === want);
+            if (src.length !== 1) src = mo.filter(o => ns(o && o.label) === ns(want) || ns(optionKey(o)) === ns(want));
+            const dst = src.length === 1 ? to.filter(o => optionKey(o) === mineKeyO(src[0])) : [];
+            if (dst.length !== 1) { bad = true; break; }
+            r.option = String(dst[0].label || optionKey(dst[0]) || '').trim();
+          }
+          if (bad) { missed.push(w.path); continue; }
+        }
+        tp.qty_tiers = t;
+      }
+      // ★ 레드 1 — 결제합계 다시 계산 대상(인원 쪽 · derivePayFields 의 costProducts)에 넣는다. 결제금액 투영(_projectPayInTx)은 옵션 금액이 안 바뀌어 대상 아님.
+      tierProducts.add(pName); qtyProducts.add(pName); quantityTouched = true;
+    }
+    // ★ 결정 414 — 예약 설정은 통째로 옮긴다(판정이 안내용 칸만 바뀐 줄에만 bookingOk 를 붙인다 · 날짜·인원·돈 방식은 저장 전에 막힘)
+    else if (leaf === 'booking') { if (mp.booking === undefined) delete tp.booking; else tp.booking = JSON.parse(JSON.stringify(mp.booking)); }
+    // ★ 결정 438 — 영수증 설정은 통째로 옮긴다(예약 booking 과 같다). 판정(receiptAppendDecision)이 「안내용 칸(매장 주소)만 바뀜」으로 확인한 줄에만 `receiptOk` 가 붙고,
+    //   영수증 목록·마감 일수·모르는 키가 바뀐 저장은 같은 함수로 저장 전에 막힌다(여기까지 오지 못한다).
+    else if (leaf === 'receipt') { if (mp.receipt === undefined) delete tp.receipt; else tp.receipt = JSON.parse(JSON.stringify(mp.receipt)); }
+    else if (leaf === 'url') { tp.url = mp.url; urlTouched = true; }
     else if (leaf === 'guide') { if (mp.guide === undefined) delete tp.guide; else tp.guide = mp.guide; guideTouched = true; }
+    // ★ 결정 333 — 상품별 유입방식(키 없음 = 오더 전체 값을 따름 — 섞이지 않으면 인트라넷이 키를 뺀다)
+    else if (leaf === 'inflow_type') { const t = unitInflowType(mp.inflow_type); if (t) tp.inflow_type = t; else delete tp.inflow_type; inflowUnitTouched = true; }
+    else if (leaf === 'channels') { tp.channels = JSON.parse(JSON.stringify(mp.channels)); }
     else if (leaf === 'product_mode') {   // ⑤-3 옵션 있음↔없음(판정이 허락한 줄만) · 표기만 다른 것도 보낸 값으로
       if (mp.product_mode === undefined) delete tp.product_mode; else tp.product_mode = mp.product_mode;
       if (w.modeSwitch) {
@@ -590,7 +644,8 @@ function applyWrites(theirs, mine, writes) {
   structure.productRenameMap = productRenameMap;
   const structureTouched = structure.addedProducts.length + structure.removedProducts.length + structure.addedOptions.length
     + structure.removedOptions.length + structure.reopened.length + structure.renamedOptions.length + structure.renamedProducts.length + structure.modeSwitched.length > 0;
-  return { next, productsTouched, urlTouched, guideTouched, quantityTouched, payTouched: payProducts.size > 0, payProducts, qtyProducts, missed, structure, structureTouched };
+  return { next, productsTouched, urlTouched, guideTouched, inflowUnitTouched, quantityTouched, payTouched: payProducts.size > 0, payProducts, qtyProducts, missed, structure, structureTouched,
+    tierProducts, tiersTouched: tierProducts.size > 0 };
 }
 
 /** 상품 하나의 상품구입비 — 인트라넷 totals 와 같은 규칙(옵션 금액이 비면 상품 기본 금액 · `workOrderPayAmounts` 와 같다).
@@ -771,15 +826,68 @@ async function _projectGuideInTx(client, camp, prev, next) {
   return { applied: n > 0 };
 }
 
+/**
+ * ★ 결정 333 — 유입방식 → 공고(같은 트랜잭션). ① 공고 전체 값(work_detail.inflowType · 오더 전체 값이 바뀐 저장만)
+ *   ② 줄마다(campaign_options.inflow_type ← 오더 상품 inflow_type · 비면 '' = 공고 전체 값을 따름).
+ * ★ 줄 열쇠·값은 발행 프리필(`_woOptionRows` → row.inflowType)에서 — 가이드 투영과 같은 짝짓기(상품 줄은 상품명까지).
+ * ★ 상품별 값이 있는데 공고에서 그 줄을 못 찾으면 통째로 거부(오더만 바뀌고 리뷰어 화면은 옛 유입방식이 되지 않게).
+ *   공고에 옵션 줄이 하나도 없으면(옛 형식 · 옵션 없는 공고) 줄 값을 둘 자리가 없다 — 공고 전체 값만 쓴다.
+ * ★ 가이드 검사는 하지 않는다 — 호출부가 가이드 투영까지 끝낸 뒤 한 번 본다.
+ */
+async function _projectUnitInflowInTx(client, camp, next, { typeTouched = false } = {}) {
+  let n = 0;
+  if (typeTouched) {
+    const t = unitInflowType(next.inflow_type);
+    if (t) {
+      const { rows } = await client.query('SELECT work_detail FROM recruit_campaigns WHERE id = $1 FOR UPDATE', [camp.id]);
+      let wd = rows[0] && rows[0].work_detail;
+      if (typeof wd === 'string') { try { wd = JSON.parse(wd); } catch (_) { wd = null; } }
+      if (!wd || typeof wd !== 'object' || Array.isArray(wd)) wd = {};
+      if (String(wd.inflowType || '') !== t) {
+        await client.query('UPDATE recruit_campaigns SET work_detail = $2::jsonb, updated_at = NOW() WHERE id = $1', [camp.id, JSON.stringify({ ...wd, inflowType: t })]);
+        n += 1;
+      }
+    }
+  }
+  const rows = (_prefillOf(next).options || []).map(o => ({
+    pName: String(o.productName || '').trim(), optKey: o.unitKind === 'product' ? '' : String(o.optKey || '').trim(),
+    name: o.optKey || o.productName, want: unitInflowType(o.inflowType),
+  }));
+  if (!rows.length) return { applied: n > 0 };
+  const { rows: live } = await client.query(
+    `SELECT id, opt_key, product_name, unit_kind, inflow_type FROM campaign_options
+      WHERE campaign_id = $1 AND COALESCE(status,'active') <> 'deleted' ORDER BY id FOR UPDATE`, [camp.id]);
+  if (!live.length) return { applied: n > 0 };
+  for (const r of rows) {
+    const hits = live.filter(x => (String(x.unit_kind || '') === 'product'
+      ? r.optKey === '' && (x.opt_key === r.pName || String(x.product_name || '').trim() === r.pName)
+      : r.optKey !== '' && x.opt_key === r.optKey));
+    if (!hits.length) {
+      if (!r.want) continue;   // 따름 값은 못 찾아도 리뷰어 화면이 같다(공고 전체 값)
+      return { reject: { kind: 'inflow', out: { applied: false, reason: 'option_key_mismatch', detail: { unmatched: [r.name] } },
+        error: `상품별 유입방식을 저장하지 않았습니다 — 모집공고에서 「${r.name}」 줄을 찾지 못했습니다(공고 쪽 상품 줄 이름이 다릅니다). 모집공고의 상품 줄 이름을 리뷰오더와 맞춘 뒤 다시 저장해 주세요.` } };
+    }
+    for (const h of hits) {
+      if (unitInflowType(h.inflow_type) === r.want) continue;
+      await client.query('UPDATE campaign_options SET inflow_type = $2, updated_at = NOW() WHERE id = $1', [h.id, r.want]);
+      n += 1;
+    }
+  }
+  return { applied: n > 0 };
+}
+
 /** 가이드유입 공고인데 가이드 없는 살아 있는 선택지 이름들(없으면 null) — 쓴 뒤 상태로 본다. */
-async function _guideMissingInTx(client, camp) {
+async function _guideMissingInTx(client, camp, { commonWhenNoRows = false } = {}) {
   const { rows: wdr } = await client.query('SELECT work_detail FROM recruit_campaigns WHERE id = $1', [camp.id]);
   const wd = (wdr[0] && wdr[0].work_detail && typeof wdr[0].work_detail === 'object') ? wdr[0].work_detail : {};
-  if (String(wd.inflowType || '') !== 'guide') return null;
+  // ★ 결정 333 — 줄마다 실제로 쓰는 유입방식으로 본다(링크유입 상품 줄은 가이드가 필요 없다 · 줄 값이 없으면 공고 전체 값 = 종전 판정)
   const { rows: after } = await client.query(
-    `SELECT opt_key, product_name, inflow_guide_html, inflow_guide_images FROM campaign_options WHERE campaign_id = $1 AND COALESCE(status,'active') NOT IN ('closed','deleted')`, [camp.id]);
-  const missing = after.filter(o => !String(o.inflow_guide_html || '').trim() && !(Array.isArray(o.inflow_guide_images) && o.inflow_guide_images.length))
-    .map(o => o.opt_key || o.product_name || '이름 없는 선택지');
+    `SELECT opt_key, product_name, inflow_guide_html, inflow_guide_images, inflow_type FROM campaign_options WHERE campaign_id = $1 AND COALESCE(status,'active') NOT IN ('closed','deleted')`, [camp.id]);
+  if (!after.length) {
+    // 옵션 줄이 없는 공고 — 공통 가이드가 그 공고의 유일한 안내다(syncCampaignInflowInTx 와 같은 판정 · 화면보다 좁은 = 안전한 쪽)
+    return (commonWhenNoRows && String(wd.inflowType || '') === 'guide' && !String(wd.inflowGuideHtml || '').trim()) ? ['공통 유입가이드'] : null;
+  }
+  const missing = guideMissingUnits(after, wd.inflowType);
   return missing.length ? missing : null;
 }
 
@@ -807,11 +915,20 @@ function _tiersOn(p) { const t = p && p.qty_tiers; return t != null && (Array.is
  *   ③ 오더는 "총모집 = 상품·옵션 인원 합계" — 다른 모양은 담지 않는다 · ④ 배송 혼합·구매수량 단계 작업의 인원 변경은 4단계(구조)까지 막는다 ·
  *   ① 리뷰타입 혼합 작업은 혼합 수량을 인원에 맞춰 같이 바꿨을 때만(합계 = 인원 · 옵션별도 같다).
  */
-function validateQuantities(next, qtyProducts) {
+function validateQuantities(next, qtyProducts, { tierProducts = null } = {}) {
   const products = _parseList(next.product_options_json) || [];
   const byName = n => products.find(p => p && String(p.name || '').trim() === n);
   for (const n of qtyProducts || []) {
-    if (_tiersOn(byName(n))) return { code: 'quantity_tiers_locked', error: '구매수량 단계를 쓰는 상품은 아직 인원을 바꿀 수 없습니다(구조 단계에서 엽니다). 인원은 그대로 두고 저장해 주세요.' };
+    const p = byName(n);
+    if (!_tiersOn(p)) continue;
+    // ★ 결정 392(R1) — 판정이 허락한 단계 저장의 상품만 통과. 그 밖(옛 창·단계 안 바꾼 저장)의 단계 상품 인원은 종전대로 막힘.
+    if (!(tierProducts && tierProducts.has(n))) return { code: 'quantity_tiers_locked', error: '구매수량 단계를 쓰는 상품은 아직 인원을 바꿀 수 없습니다(구조 단계에서 엽니다). 인원은 그대로 두고 저장해 주세요.' };
+    // ★ 레드 2 — **병합 결과**를 정규화 단일 출처로 다시 검사(단계 인원 합 = 상품·옵션 인원 · 옵션 짝 · 중복 개수). 인트라넷발은 last_writer 라 이것이 유일한 방어.
+    try { require('./productOptions.service').normalizeQtyTiers(p.qty_tiers, p, products.indexOf(p)); }
+    catch (e) {
+      return { code: 'quantity_tiers_sum_mismatch',
+        error: `구매수량 단계가 상품 인원과 맞지 않아 저장하지 않았습니다(${e.message}). 창을 연 뒤 리뷰웹에서 인원이 바뀌었을 수 있습니다 — 창을 닫고 다시 열어 주세요.` };
+    }
   }
   if (CANON.deliveryMix(next.delivery_type_mix)) {
     return { code: 'quantity_delivery_mix_locked', error: '배송 혼합(실배송·빈박스) 작업은 접수 뒤 인원·리뷰타입·상품 구성을 바꿀 수 없습니다. 새 리뷰오더로 만들어 주세요.' };
@@ -850,7 +967,7 @@ function validateQuantities(next, qtyProducts) {
  *   작업표 줄 = 빈 줄만 지우고 새 줄은 빈 줄로(`syncWorktableSlotsInTx` — 채워진 줄보다 적게 못 줄인다).
  * ★ 차수가 있는 공고는 거부(연결 공고는 차수를 막는다 · 사용자 확정 ②) · 날짜 다시 배치는 커밋 뒤(`after.relay`).
  */
-async function _projectQuantityInTx(client, camp, prev, next, { preferRetireIds = null } = {}) {
+async function _projectQuantityInTx(client, camp, prev, next, { preferRetireIds = null, r1 = false, origin = '', actor = '' } = {}) {
   const lrq = require('./linkedRecruitQuota.service');
   const reject = (reason, error) => ({ reject: { kind: 'quantity', out: { applied: false, reason }, error } });
   // 차수 표가 없는 DB(42P01)는 차수 없음 — SAVEPOINT 로 감싸 실패가 트랜잭션을 깨지 않게(검토 2026-10-21)
@@ -880,6 +997,17 @@ async function _projectQuantityInTx(client, camp, prev, next, { preferRetireIds 
     if (CANON.workKind(prev.work_kind || next.work_kind) === 'qna' && (total !== prevTotal || changed.length)) {
       return reject('qna_calendar_locked', 'Q&A 작업은 접수 뒤 건수·하루 건수를 바꿀 수 없습니다 — 일정이 끝날 때 「추가 모집」으로 늘려 주세요.');
     }
+    /* ★ 결정 394(RW-A2 · RW-D · 사용자 확정 2026-11-22) — 선택지별 인원이 **실제로 바뀐** 저장만 작업보드 빈 줄 옵션 표시를 다시 나눈다
+       (worktableOptionSlots · 아래 줄 수 맞추기 뒤). 일건수·리뷰 비율만 바뀐 저장 · 자동 맞춤(reconcile) 저장은 안 돈다(사용자 답 2 · 레드 H9).
+       결정 392 의 임시 거절(quantity_tiers_option_counts)은 이 기능으로 바꿨다 — 맞출 수 없으면 거절 대신 통째 건너뛰고 저장은 된다(사용자 답 1·4). */
+    const countChanged = (pn.options || []).filter(o => { const b = before.get(keyOf(o)); return !b || _num(b.recruitTotal) !== _num(o.recruitTotal); });
+    const rebalanceWanted = countChanged.length > 0 && origin !== 'reconcile';
+    /* ★ 결정 392(R1 · 사용자 확정 2026-11-20) — 단계 저장에서 리뷰타입을 섞어 쓰는 작업의 선택지별 인원 변경은 거절(그대로 둔다 ·
+       11-22 답 3 「다시 나눈 뒤 모든 빈 줄이 표시를 가지면 다시 나눈다」는 일반 인원 저장(RW-D) 질문에 대한 답). */
+    if (r1 && countChanged.length && (pn.options || []).length >= 2 && CANON.reviewType(next.review_type) === 'mixed') {
+      const { tierRejectText } = require('./qtyTiersEdit.service');
+      return reject('option_rows_review_mix', tierRejectText('option_rows_review_mix'));
+    }
     const { rows: optRows } = await client.query(
       `SELECT id, opt_key, product_name, unit_kind, recruit_total, daily_limit FROM campaign_options WHERE campaign_id = $1 ORDER BY id FOR UPDATE`, [camp.id]);
     if (changed.length && optRows.length) {
@@ -907,11 +1035,28 @@ async function _projectQuantityInTx(client, camp, prev, next, { preferRetireIds 
     if (sets.length) await client.query(`UPDATE recruit_campaigns SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $1`, params);
     // 작업표 줄
     let worktable = null;
-    if (total !== prevTotal || total !== campTotal) worktable = await lrq.syncWorktableSlotsInTx(client, camp, total, 'bidir-quota', { preferRetireIds });
+    const slots = rebalanceWanted ? require('./worktableOptionSlots.service') : null;
+    if (total !== prevTotal || total !== campTotal) {
+      // ★ 결정 394 — 줄이기 순위: 구조가 고른 줄(지운·마감 옵션) → 인원이 넘치는 선택지의 옮길 줄 → 나머지 뒤에서부터 → 사람 기록 달린 빈 줄(맨 뒤 · 막지는 않음)
+      const pref = slots ? await slots.retirePreferenceInTx(client, camp) : {};
+      const merged = (preferRetireIds || (pref.preferRetireIds && pref.preferRetireIds.size)) ? new Set([...(preferRetireIds || []), ...(pref.preferRetireIds || [])]) : null;
+      worktable = await lrq.syncWorktableSlotsInTx(client, camp, total, 'bidir-quota', { preferRetireIds: merged, protectIds: pref.protectIds || null });
+    }
     if (total > prevTotal) {
       await require('./campaignHold.service').maybeReopenAfterQuotaIncrease(client, camp.id, prevTotal, { savepoint: true }).catch(() => false);
     }
-    return { applied: sets.length > 0 || changed.length > 0 || !!worktable, after: { worktable, relay: total !== prevTotal || total !== campTotal || _num(pn.daily_limit) !== _num(pp.daily_limit) } };
+    let relay = total !== prevTotal || total !== campTotal || _num(pn.daily_limit) !== _num(pp.daily_limit);
+    let optionSlots = null;
+    if (slots) {
+      optionSlots = await slots.rebalanceOptionSlotsInTx(client, camp, { by: 'bidir-rebalance', actor, origin, reviewMix: CANON.reviewType(next.review_type) === 'mixed' });
+      // ★ H5 — 옮긴 줄이 있으면 총원이 그대로여도 장부를 다시 만들고(force) 빈 줄 날짜를 다시 배치한다
+      if (optionSlots.status === 'applied') {
+        worktable = { ...(worktable && worktable.synced ? worktable : optionSlots.worktable), rebalanced: true };
+        relay = true;
+      }
+      delete optionSlots.worktable;
+    }
+    return { applied: sets.length > 0 || changed.length > 0 || !!worktable, after: { worktable, relay }, optionSlots };
   } catch (e) {
     if (e && /^recruit_quota/.test(String(e.code || ''))) return reject(e.code, e.message);
     throw e;
@@ -946,7 +1091,7 @@ function _unitsOf(state) {
 function structurePermanentlyLocked(st) {
   const { deliveryBaseType } = require('../utils/deliveryType');
   if (CANON.deliveryMix(st.delivery_type_mix) || ['혼합', '회수'].includes(deliveryBaseType(st.delivery_type))) return true;
-  if (['blog', 'qna'].includes(CANON.workKind(st.work_kind))) return true;
+  if (['blog', 'qna', 'receipt'].includes(CANON.workKind(st.work_kind))) return true;   // 결정 420 — 영수증리뷰: 상품 = 매장 하나 · 줄 = 영수증(구조를 더하거나 빼면 영수증 묶음과 갈린다)
   return (_parseList(st.product_options_json) || []).some(_tiersOn);
 }
 
@@ -1417,9 +1562,50 @@ async function _projectProductLinesInTx(client, camp, prev, next) {
 
 /** 공고 반영 — 쓴 칸만. 거부 사유가 있으면 {reject} 를 돌려 호출부가 통째로 되돌린다.
  *  @param {object} [extra] { prev: 저장 전 상태(금액 비교) · payTouched · actor } */
+async function _projectDualChannelProductInTx(client, camp, next) {
+  if (!rawHasDualChannels(next.product_options_json)) return { applied: false };
+  const product = dualSettings.normalizeSettings(next.product_options_json, next, 'roundtrip').value[0];
+  const { rows } = await client.query('SELECT work_detail FROM recruit_campaigns WHERE id = $1 FOR UPDATE', [camp.id]);
+  if (!rows.length) throw new Error('동시진행 공고가 사라졌습니다.');
+  let wd = rows[0].work_detail;
+  if (typeof wd === 'string') wd = JSON.parse(wd);
+  if (!wd || typeof wd !== 'object' || Array.isArray(wd)) throw new Error('공고 작업내용을 읽을 수 없습니다.');
+  const previous = wd.dualChannelProduct;
+  // 결정 285: 공고 상품 이름은 오더의 이름으로 덮지 않는다.
+  const projected = { ...product, ...(previous && typeof previous.name === 'string' ? { name: previous.name } : {}) };
+  await client.query(`UPDATE recruit_campaigns SET work_detail = jsonb_set(work_detail, '{dualChannelProduct}', $2::jsonb, true), updated_at = NOW() WHERE id = $1`, [camp.id, JSON.stringify(projected)]);
+  return { applied: true };
+}
+
+/**
+ * ★ 결정 392(R1) — 오더 단계 → 공고 단계 표(같은 트랜잭션 · 발행 복사와 같은 함수 planTierCopy + insertTiers · 사본 0).
+ *   옵션 줄·인원이 먼저 맞아야 짝을 짓는다(_projectQuantityInTx 뒤). 공고 옵션 DB 줄은 발행 입력 모양으로 바꿔 넘긴다(optionsFromRows · 레드 7).
+ *   ★ fail-closed — 블로그·Q&A·스위치 꺼짐(copiesFor false: 판정을 통과했는데 여기 오면 구현 실수) · 짝 못 지음 · 줄 수 불일치 = reject(통째 ROLLBACK).
+ *   ★ 지우고 다시 쓴다 — 외래키 참조 0 · 「신청 0」 은 호출부가 잠금 안에서 판정·반영 뒤 다시 센다.
+ */
+async function _projectQtyTiersInTx(client, camp, next) {
+  const qt = require('./campaignQtyTiers.service');
+  const reject = (reason, error) => ({ reject: { kind: 'qty_tiers', out: { applied: false, reason }, error } });
+  if (!qt.copiesFor(next.work_kind)) return reject('quantity_tiers_off', '이 작업은 구매수량 단계를 모집공고에 걸 수 없어 저장하지 않았습니다.');
+  const { rows: opts } = await client.query(`SELECT opt_key, product_name, status FROM campaign_options WHERE campaign_id = $1 ORDER BY sort_order, id`, [camp.id]);
+  let rows;
+  try { rows = qt.planTierCopy(next.product_options_json, qt.optionsFromRows(opts)); }
+  catch (e) { if (e instanceof qt.QtyTierError) return reject('quantity_tiers_unmatched', e.message); throw e; }
+  const expected = (_parseList(next.product_options_json) || []).reduce((n, p) => n + (_tiersOn(p) && p.qty_tiers && Array.isArray(p.qty_tiers.rows) ? p.qty_tiers.rows.length : 0), 0);
+  if (rows.length !== expected) return reject('quantity_tiers_unmatched', '구매수량 단계 일부를 모집공고에 걸지 못해 저장하지 않았습니다. 개발 담당에게 알려 주세요.');
+  const { rows: was } = await client.query('SELECT product_name, opt_key, qty, people, pay_amount, buy_method FROM campaign_qty_tiers WHERE campaign_id = $1 ORDER BY sort_order, id', [camp.id]);
+  await client.query('DELETE FROM campaign_qty_tiers WHERE campaign_id = $1', [camp.id]);
+  await qt.insertTiers(client, camp.id, rows);
+  return { applied: true, before: was, after: rows };
+}
+
 async function projectToCampaignInTx(client, camp, next, writtenKeys, productsTouched, extra = {}) {
   const sync = require('./campaignPayAmountSync.service');
   const applied = [];
+  if (rawHasDualChannels(next.product_options_json)) {
+    const r = await _projectDualChannelProductInTx(client, camp, next);
+    if (r.applied) applied.push('dual_channel_product');
+  }
   const has = k => writtenKeys.has(k);
   // 7단계-④ 상품·옵션 더하기·지우기·마감 — 줄을 먼저 맞춘다(뒤이은 인원·가이드·금액 투영이 그 줄을 찾는다)
   let structureOut = null;
@@ -1427,10 +1613,14 @@ async function projectToCampaignInTx(client, camp, next, writtenKeys, productsTo
     structureOut = await _projectStructureInTx(client, camp, extra.prev || {}, next, extra.structure || {});
     if (structureOut.reject) return { reject: structureOut.reject };
     applied.push('structure');
-    // 가이드유입 작업에 가이드 없는 선택지가 생기면 거부(선택지 가이드 투영과 같은 검사 — 구조 경로는 가이드 변경 표시를 안 세운다 · 검토 2026-10-21)
-    const gm = await _guideMissingInTx(client, camp);
-    if (gm) return { reject: { kind: 'inflow', out: { applied: false, reason: 'guide_missing', detail: { missing: gm } },
-      error: `가이드유입 작업인데 유입가이드가 없는 선택지가 있어 저장하지 않았습니다: ${gm.join(', ')}(원래부터 비어 있던 줄도 포함). 그 선택지에 가이드를 넣은 뒤 다시 저장해 주세요.` } };
+  }
+  /* ★ 결정 333 — 유입방식(공고 전체 · 줄마다)을 **가이드 검사보다 먼저** 맞춘다. 검사가 옛 유입방식을 보면
+     가이드→링크 전환이 "가이드 없음"으로 거부되고, 링크→가이드 전환은 가이드 없이 통과한다. 새로 더한 줄(구조)도 여기서 값을 받는다. */
+  const inflowTypesTouched = !!(extra.inflowUnitTouched || has('inflow_type') || extra.structureTouched);
+  if (inflowTypesTouched) {
+    const r = await _projectUnitInflowInTx(client, camp, next, { typeTouched: has('inflow_type') });
+    if (r.reject) return { reject: r.reject };
+    if (r.applied) applied.push('unit_inflow');
   }
   if (has('review_fee')) {
     const r = await require('./campaignFeeChange.service').applyFeeChangeInTx(client, camp, next.review_fee);
@@ -1438,6 +1628,7 @@ async function projectToCampaignInTx(client, camp, next, writtenKeys, productsTo
     if (r.applied) applied.push('review_fee');
   }
   let after = null;
+  let optionSlots = null;
   // 7단계-③ 주말 제외 → 공고(주말·공휴일 모집 닫힘 판정 단일 출처 campaignWeekend 가 읽는 칸). 날짜별로 직접 정해 둔 인원은 그대로 두고
   //   (사용자 확정 2026-10-21 「가」) 작업표 빈 줄 날짜만 커밋 뒤 다시 배치한다.
   if (has('skip_weekends')) {
@@ -1454,10 +1645,21 @@ async function projectToCampaignInTx(client, camp, next, writtenKeys, productsTo
     if (rowCount) applied.push('required_memo');
   }
   if (extra.quantityChanged) {
-    const r = await _projectQuantityInTx(client, camp, extra.prev || {}, next, { preferRetireIds: structureOut && structureOut.preferRetireIds });
+    const r = await _projectQuantityInTx(client, camp, extra.prev || {}, next, { preferRetireIds: structureOut && structureOut.preferRetireIds, r1: extra.r1 === true,
+      origin: extra.origin || '', actor: extra.actor || '' });
     if (r.reject) return { reject: r.reject };
     if (r.applied) applied.push('quantity');
+    // ★ 결정 394 — 응답 결과 칸(인트라넷 저장 결과 알림이 읽는다 · 해당 없음은 싣지 않는다 = 종전 응답 모양)
+    if (r.optionSlots && r.optionSlots.status !== 'not_applicable') optionSlots = r.optionSlots;
+    if (r.optionSlots && r.optionSlots.status === 'applied') applied.push('option_slots');
     if (r.after) after = { ...(after || {}), ...r.after, relay: !!((after && after.relay) || r.after.relay) };
+  }
+  // ★ 결정 392(R1) — 인원·옵션 줄을 맞춘 **뒤** 공고 단계 표를 다시 쓴다(by_option 짝이 맞은 옵션 줄로)
+  let qtyTiersOut = null;
+  if (extra.r1 === true) {
+    qtyTiersOut = await _projectQtyTiersInTx(client, camp, next);
+    if (qtyTiersOut.reject) return { reject: qtyTiersOut.reject };
+    applied.push('qty_tiers');
   }
   // 7단계-④ ④ 리뷰타입 → 공고(리뷰타입·혼합 수량·옵션 혼합·구매확정 배지) · 작업 탭 리뷰타입
   if (extra.reviewTypeChanged) {
@@ -1508,6 +1710,19 @@ async function projectToCampaignInTx(client, camp, next, writtenKeys, productsTo
     });
     if (!r.applied && r.reason === 'guide_missing') return { reject: { kind: 'inflow', out: r } };
     if (r.applied) applied.push('inflow');
+  }
+  // 가이드유입 작업에 가이드 없는 선택지가 생기면 거부 — 구조·유입방식·선택지 가이드·공통 가이드를 **다 쓴 뒤** 상태로 본다
+  //   (구조 경로는 가이드 변경 표시를 안 세운다 · 검토 2026-10-21 · 결정 333 에서 유입방식·가이드 투영 뒤로 옮김 = 최종 상태 판정)
+  if (inflowTypesTouched) {
+    // ★ 오더 전체 유입방식이 바뀐 저장은 옵션 줄 없는 공고도 본다(공통 가이드가 비면 거부 · 164 — 종전 유입 전파의 검사를 이 자리로 옮겼다)
+    const gm = await _guideMissingInTx(client, camp, { commonWhenNoRows: has('inflow_type') });
+    if (gm) {
+      const out = { applied: false, reason: 'guide_missing', campaignId: camp.id, detail: { missing: gm } };
+      // 유입방식만 바뀐 저장 = 종전 유입 전파 거부와 같은 모양(문구는 campaignSyncNotice 가 만든다)
+      if (!extra.structureTouched && !extra.inflowUnitTouched) return { reject: { kind: 'inflow', out } };
+      return { reject: { kind: 'inflow', out,
+        error: `가이드유입 작업인데 유입가이드가 없는 선택지가 있어 저장하지 않았습니다: ${gm.join(', ')}(원래부터 비어 있던 줄도 포함). 그 선택지에 가이드를 넣은 뒤 다시 저장해 주세요.` } };
+    }
   }
   if (has('purchase_time')) {
     const r = await sync.syncCampaignPurchaseWindowInTx(client, camp, next.purchase_time, { textOnlyWhenLegacy: true });
@@ -1582,7 +1797,7 @@ async function projectToCampaignInTx(client, camp, next, writtenKeys, productsTo
       if (rowCount) applied.push('channel');
     }
   }
-  return { applied, after };
+  return { applied, after, qtyTiers: qtyTiersOut, optionSlots };
 }
 
 /**
@@ -1650,21 +1865,12 @@ async function _reconcilePrepareInTx(client, wo, camp, rec, actor, archived = fa
   return { wo: saved, plan };
 }
 
-/** Called only while holding L1 + the current work-order row lock. Shared by both save scopes. */
+/** Called only while holding L1 + the current work-order row lock. Shared by both save scopes.
+ *  ★ 결정 395(사용자 확정 2026-11-23): 보관된 모집공고에 연결된 작업도 담당자를 바꿀 수 있다(입금이 남아 있을 수 있다) —
+ *    종전 보관 잠금(manager_campaign_archived)을 뺐다. **완료(done) 보호는 그대로**(완화 금지). */
 async function _managerEditProtection(client, wo) {
   if (wo.status === 'done') return { status: 409, body: { ok: false, code: 'manager_order_done', error: '완료된 작업은 담당자를 바꿀 수 없습니다.' } };
-  const { rows: archived } = await client.query(
-    `SELECT id FROM recruit_campaigns
-      WHERE archived_at IS NOT NULL
-        AND (id = NULLIF($1, '') OR NULLIF(source_work_order_id, '') = $2)
-      LIMIT 1 FOR UPDATE`, [String(wo.linked_campaign_id || ''), String(wo.id)]);
-  if (archived.length) return { status: 409, body: { ok: false, code: 'manager_campaign_archived', error: '보관된 모집공고에 연결된 작업은 담당자를 바꿀 수 없습니다.' } };
   return null;
-}
-
-async function _abort(client, status, body) {
-  try { await client.query('ROLLBACK'); } catch (_) { /* noop */ }
-  return { status, body };
 }
 
 /**
@@ -1684,19 +1890,81 @@ async function _abort(client, status, body) {
  * @param {boolean} [p.moneyCapable] false = 금액을 모르는 옛 인트라넷 저장(금액 칸은 받지 않는다 · 5단계 배포 순서 안전장치)
  * @param {object} [p.db] 시험용 pool
  */
-async function applySharedPatch(p) {
+async function finishSharedPatchAfterCommit({ workOrderId, camp, campaign }) {
+  const wo = { id: workOrderId };
+  if (camp && campaign.after) {
+      const lrq = require('./linkedRecruitQuota.service');
+      // ★ 결정 394(H5) — 빈 줄 옵션 표시를 다시 나눴으면(rebalanced) 늘고 준 줄이 0이어도 장부를 다시 만든다(force)
+      try { if (campaign.after.worktable) campaign.after.rebuilt = await lrq.rebuildWorktableProjection(campaign.after.worktable, 'bidir-quota', campaign.after.worktable.rebalanced === true); }
+      catch (e) { logger.warn(`[bidir/apply] ${wo.id} 작업표 장부 다시 만들기 실패(저장은 끝남): ${e.message}`); }
+      // 리뷰옵션을 다시 나눴으면 장부도(검수가 장부의 리뷰옵션을 읽는다) — 줄 수 맞추기에서 이미 다시 만들었으면 건너뛴다
+      try {
+        if (campaign.after.reviewOptions && !(campaign.after.rebuilt && campaign.after.rebuilt.projection)) {
+          campaign.after.rebuilt = await lrq.rebuildWorktableProjection(campaign.after.reviewOptions, 'bidir-review-type', true);
+        }
+      } catch (e) { logger.warn(`[bidir/apply] ${wo.id} 리뷰옵션 장부 다시 만들기 실패(저장은 끝남): ${e.message}`); }
+      // 7단계-④ ⑤ 택배발송대행으로 들어가거나 나온 작업 — 작업표 송장 칸(들어가면 더함 · 나오면 송장이 하나도 없을 때만 뺌). 실패해도 저장은 끝났다(기록).
+      if (campaign.after.tracking) {
+        try { campaign.after.trackingResult = await require('./worktableTrackingColumn.service').syncTrackingColumn({ ...campaign.after.tracking, by: 'bidir-delivery' }); }
+        catch (e) { logger.warn(`[bidir/apply] ${wo.id} 작업표 송장 칸 맞추기 실패(저장은 끝남): ${e.message}`); }
+      }
+      if (campaign.after.relay) {
+        try { campaign.after.relayResult = await require('./campaignPlan.service').relayCampaignWorktable(camp.id, { by: 'bidir-quota' }); }
+        catch (e) { logger.warn(`[bidir/apply] ${wo.id} 작업표 날짜 다시 배치 실패(저장은 끝남): ${e.message}`); }
+      }
+    }
+}
+
+/** ★ 결정 394 — 보낸 상품 구성(mine)이 지금 오더와 선택지별 인원이 다른가(잠금 순서용 예측 · 넓게 · 못 읽으면 false = 종전). */
+function _optionCountIntent(wo, mine) {
+  try {
+    if (!mine || !Object.prototype.hasOwnProperty.call(mine, 'product_options_json')) return false;
+    const counts = st => {
+      const pre = _prefillOf(st);
+      return (pre.options || []).map(o => `${String(o.productName || '').trim()}|${o.unitKind === 'product' ? '' : String(o.optKey || '').trim()}=${_num(o.recruitTotal)}`).sort().join(',');
+    };
+    const a = counts(wo), b = counts({ ...wo, ...mine });
+    return a !== b && (_prefillOf({ ...wo, ...mine }).options || []).length >= 2;
+  } catch (_) { return false; }
+}
+
+async function applySharedPatch(p, inTxClient = null) {
   if (String(process.env.BIDIR_HARD_OFF || '').trim() === '1') return { status: 503, body: { ok: false, code: 'bidir_off', error: '양방향 동기화가 꺼져 있습니다.' } };
   const managerOnly = p && p.managerOnly === true && ['rw_manager', 'intranet_manager'].includes(p.origin);
   const lrq = require('./linkedRecruitQuota.service');
-  const client = await (p.db || getPool()).connect();
+  const client = inTxClient || await (p.db || getPool()).connect();
+  const _abort = async (_client, status, body) => {
+    if (!inTxClient) { try { await client.query('ROLLBACK'); } catch (_) { /* noop */ } }
+    return { status, body };
+  };
   try {
-    await client.query('BEGIN');
+    const lifecycle = require('./dualChannelLifecycle.service');
+    // Read-only discovery must precede BEGIN and every existing business lock.
+    const dualScope = !inTxClient && dualRuntime.isDualChannelReady('roundtrip')
+      ? await lifecycle.discoverDualScope(client, [{ workOrderId: p.workOrderId }]) : null;
+    if (!inTxClient) await client.query('BEGIN');
     await client.query(`SET LOCAL lock_timeout = '5s'`);
     await client.query(`SET LOCAL statement_timeout = '10s'`);
+    if (dualScope) {
+      await lifecycle.lockDualScopeInTx(client, dualScope);
+      await lifecycle.assertDualProvenanceUnchanged(client, dualScope);
+    }
     await lrq.lockWorkOrderCampaigns(client, [p.workOrderId]);                                  // L1
     const { rows: woRows } = await client.query('SELECT * FROM work_orders WHERE id = $1 FOR UPDATE', [p.workOrderId]);
     let wo = woRows[0];
     if (!wo || wo.deleted_at) return await _abort(client, 404, { ok: false, code: 'order_not_found', error: '작업오더를 찾을 수 없습니다.' });
+    // 결정 338 — 신규·기존 설정 모두 전체 경로가 준비되기 전에는 공유 저장도 열지 않는다.
+    if ((rawHasDualChannels(wo.product_options_json) || rawHasDualChannels(p.mine && p.mine.product_options_json)) && !dualRuntime.isDualChannelReady('roundtrip')) {
+      return await _abort(client, 409, { ok: false, ...DUAL_CHANNEL_NOT_READY });
+    }
+    if (!rawHasDualChannels(wo.product_options_json) && rawHasDualChannels(p.mine && p.mine.product_options_json)) {
+      return await _abort(client, 409, { ok: false, code: 'new_dual_work_required', error: '동시진행은 새 전용 작업으로 만들어 주세요. 기존 일반 작업은 전환할 수 없습니다.' });
+    }
+    if (rawHasDualChannels(wo.product_options_json) || rawHasDualChannels(p.mine && p.mine.product_options_json)) {
+      try {
+        dualSettings.normalizeSettings(wo.product_options_json, wo, 'roundtrip');
+      } catch (e) { return await _abort(client, 409, { ok: false, code: e.code || 'invalid_dual_channel', error: e.message }); }
+    }
     if (managerOnly) {
       const rawTarget = String(p.mine && p.mine.work_manager || '').trim();
       const { mapWorkManager, isUndecidedWorkManager } = require('../utils/workManager');
@@ -1705,7 +1973,7 @@ async function applySharedPatch(p) {
         : isUndecidedWorkManager(rawTarget) ? '랜덤' : rawTarget;
       const keys = Object.keys(p.mine || {});
       if (keys.length !== 1 || keys[0] !== 'work_manager'
-          || (!p.forcePush && !['박세희', '박은비', '랜덤'].includes(target))) {
+          || (!p.forcePush && !['박세희', '박은비', '랜덤', '기타'].includes(target))) {   // 기타 = 결정 374(인트라넷도 같은 네 값)
         return await _abort(client, 400, { ok: false, code: 'manager_payload_invalid', error: '작업담당만 지정해 다시 저장해 주세요.' });
       }
       if (!String(wo.source_review_order_id || '').trim()) {
@@ -1732,7 +2000,7 @@ async function applySharedPatch(p) {
         // Home answers may only finish inside the same protected transaction, including exact retries.
         if (p.managerCommitHook) {
           await p.managerCommitHook(client, wo);
-          await client.query('COMMIT');
+          if (!inTxClient) await client.query('COMMIT');
           return { status: 200, body: { ok: true, noop: true, idempotent: true, data: wo, sync_version: currentVersion } };
         }
         return await _abort(client, 200, { ok: true, noop: true, idempotent: true, data: wo, sync_version: currentVersion });
@@ -1772,15 +2040,38 @@ async function applySharedPatch(p) {
           [saved.id, Number(saved.sync_version)]);
       }
       if (p.managerCommitHook) await p.managerCommitHook(client, saved);
-      await client.query('COMMIT');
+      if (!inTxClient) await client.query('COMMIT');
       return { status: 200, body: { ok: true, data: saved, sync_version: Number(saved.sync_version), applied: ['work_manager'], manager_only: true } };
     }
     const peek = await lrq.liveCampaignForWorkOrders(client, [wo.id]);                          // 보관(마감) 공고 제외
     let camp = null;
+    /* ★★ 결정 392(R1 · 레드 8) — 단계를 고칠 수 있는 저장(인트라넷 새 창 · 지금 오더나 보낸 값에 단계가 있음)은 **공고 행보다 먼저** 탭 잠금
+       (`sheetless_worktable:` — 주문 기록·정원 보충·직원 셀 수정이 먼저 잡는 같은 키)을 잡는다 → 바로 구매·정원 보충과 줄을 선다.
+       잠금 순서 = L1 → 작업오더 행 → 탭 → 공고 행(정원 보충 「탭 → 공고」와 같은 방향 · 역방향 쌍 없음 — 수동 작업 삭제와의 1쌍은 40P01 → busy_retry, J3).
+       「지문이 다를 때만」보다 넓게 잡는다 — 단계 오더는 드물고, 놓치면 「단계는 썼는데 탭 잠금이 없는」 저장이 생긴다(아래 단언). */
+    let tierTabLock = null;
+    const _anyTiers = st => (_parseList(st && st.product_options_json) || []).some(_tiersOn);
+    const tierIntent = p.origin === 'intranet' && p.tiersCapable === true && (_anyTiers(wo) || _anyTiers(p.mine));
+    /* ★★ 결정 394(레드 H4) — 선택지별 인원이 바뀔 것 같은 저장(보낸 상품 구성의 선택지 인원 ≠ 지금 오더)도 R1 과 같은 자리에서 탭 잠금을 먼저 잡는다
+       → 다시 나누는 동안 주문 기록이 SKIP LOCKED 로 빈 줄을 건너뛰어 정원 밖 새 줄·보류가 생기지 않고 기다린다.
+       ★ 예측만 넓게(이름이 시스템마다 달라 더 잡을 수는 있다) · 바깥 트랜잭션(inTxClient)은 잡지 않는다(그쪽 잠금 순서를 모른다 —
+         다시 나누기가 기다리지 않는 시도 잠금으로 대신한다) · 탭이 그새 바뀌었으면 거절하지 않는다(R1 과 다름 — 일반 저장을 새로 막지 않는다). */
+    const optIntent = !tierIntent && !inTxClient && p.origin !== 'reconcile' && _optionCountIntent(wo, p.mine);
     if (peek) {
+      if (tierIntent || optIntent) {
+        const { rows: lk } = await client.query('SELECT linked_sheet_id, linked_tab_name FROM recruit_campaigns WHERE id = $1', [peek.id]);
+        if (lk[0] && lk[0].linked_sheet_id && lk[0].linked_tab_name) {
+          const key = `sheetless_worktable:${lk[0].linked_sheet_id}:${lk[0].linked_tab_name}`;
+          if (tierIntent) tierTabLock = key;
+          await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
+        }
+      }
       const { rows } = await client.query('SELECT * FROM recruit_campaigns WHERE id = $1 AND archived_at IS NULL FOR UPDATE', [peek.id]);
       camp = rows[0] || null;
       if (!camp) return await _abort(client, 409, { ok: false, code: 'link_changed_retry', error: '연결 공고가 방금 바뀌었습니다. 다시 시도해 주세요.' });
+      if (tierTabLock && tierTabLock !== `sheetless_worktable:${camp.linked_sheet_id}:${camp.linked_tab_name}`) {
+        return await _abort(client, 409, { ok: false, code: 'link_changed_retry', error: '연결 공고가 방금 바뀌었습니다. 다시 시도해 주세요.' });
+      }
     }
     /* ★★ 결정 312 — 관리자가 「마감된 공고」 묶음에서 맞출 때만 보관 공고를 기준으로 쓴다(살아 있는 공고가 있으면 거절 — 그건 보통 맞추기).
        보관 공고는 **읽기만** 한다: 공고 쪽만 고를 수 있고(_reconcilePrepareInTx) 공고 반영(projectToCampaignInTx)을 건너뛴다(완화 금지). */
@@ -1826,6 +2117,12 @@ async function applySharedPatch(p) {
       const al = alignIntranetNames(base, p.mine, p.nameMap);
       if (al.aligned) { p = { ...p, mine: al.mine }; logger.info(`[bidir/apply] ${wo.id} 인트라넷 이름 ${al.aligned}개를 리뷰웹 이름으로 읽음`); }
     }
+    if (rawHasDualChannels(wo.product_options_json) && p.mine && Object.prototype.hasOwnProperty.call(p.mine, 'product_options_json')) {
+      try {
+        const normalized = dualSettings.preserveSettings(wo.product_options_json, p.mine.product_options_json, { ...wo, ...p.mine }, 'roundtrip');
+        p = { ...p, mine: { ...p.mine, product_options_json: normalized.json } };
+      } catch (e) { return await _abort(client, 409, { ok: false, code: e.code || 'invalid_dual_channel', error: e.message }); }
+    }
     // 7단계-④ ③ — 기준에 없는 원래 이름(prev_name/prev_label)은 이름 바꾸기가 아니다(재전송 등) — 지우고 판정한다
     p = { ...p, mine: sanitizeRenames(base, p.mine) };
     const rnErr = renameShapeError(base, p.mine);
@@ -1840,6 +2137,51 @@ async function applySharedPatch(p) {
           error: 'Q&A 작업은 접수 뒤 주말 제외·시작일·제외일과 상품·옵션 이름을 바꿀 수 없습니다 — 날짜별 자리표가 이 값으로 깔렸습니다.' });
       }
     }
+    /* ★★ 네이버예약리뷰(결정 414 · 완화 금지) — 날짜별 자리표를 정한 값(날짜·날짜별 인원·총 모집·진행 방식·리뷰 마감·매장 이름·매장 구성)은
+       접수 뒤 어느 출처(인트라넷·공고 창·작업보드·발행 맞추기)로도 바꾸지 않는다. 판정 = bookingCalendar.bookingLockedChanges 단일 출처 —
+       이 저장을 그대로 적용한 **다음 상태**로 비교한다(쓰기 전 · 같은 함수 applyWrites 로 계산만). 매장 주소·예약 링크·1인 결제금액은 통과(고친 결과가 계약을 지킬 때만).
+       ★ 주말 제외·시작일·제외일은 여기서 잠그지 않는다 — 예약 자리표는 그 값을 읽지 않는다(업체가 정한 날짜 그대로 · 결정 407).
+         잠그면 발행 맞추기(오더 「정하지 않음」 → 공고 「주말 포함」)가 늘 실패한다(Q&A 와 다른 점).
+       ★ booking 칸을 보내는데 예약 작업이 아니면 막는다(fail-closed — 모르는 칸을 쓰지 않는다). */
+    {
+      const _bkRows = [...plan.writes, ...plan.conflicts];
+      const _bkLeaf = w => w.meta && w.meta.kind === 'leaf' && w.meta.key === 'booking';
+      if (CANON.workKind(theirs.work_kind) === 'booking' || _bkRows.some(_bkLeaf)) {
+        const bc = require('../utils/bookingCalendar');
+        const r = CANON.workKind(theirs.work_kind) === 'booking'
+          ? bc.bookingLockedChanges({ ...wo, ...theirs }, { ...wo, ...theirs, ...applyWrites(theirs, p.mine, _bkRows).next })
+          : { locked: ['place_shape'], invalid: [] };
+        if (r.locked.length || r.invalid.length) {
+          return await _abort(client, 409, { ok: false, code: 'booking_calendar_locked', sync_version: curVersion,
+            fields: _bkRows.filter(w => _bkLeaf(w) || (w.meta && w.meta.kind === 'field' && w.meta.key === 'recruit_count') || w.rename || (w.meta && w.meta.key === 'base'))
+              .map(w => ({ path: w.path, label: _label(w) })), booking_locked: r.locked, booking_invalid: r.invalid,
+            error: bc.bookingLockMessage({ locked: r.locked, invalid: r.invalid }) });
+        }
+        _bkRows.forEach(w => { if (_bkLeaf(w)) w.bookingOk = true; });
+      }
+    }
+    /* ★★ 영수증리뷰(결정 438 · 완화 금지 · 사용자 확정 Q9) — 예약 잠금의 짝. 판정 = receiptPool.receiptAppendDecision 단일 출처(원본 수정·옛 수정·관리자 수정과 같은 함수 · 같은 문구).
+       이 저장을 그대로 적용한 **다음 상태**로 비교한다(쓰기 전 · applyWrites 로 계산만). 매장 주소만 바뀐 줄에만 `receiptOk` 를 붙여 영수증 설정 칸(receipt)을 옮긴다.
+       ★ 덧붙이기·「안 간 영수증 빼기」는 6a 에서 실행하지 않는다(6b) — 어느 출처로 와도 같은 「아직 못 함」 409 · receipt 칸을 보내는데 영수증 작업이 아니면 막는다(fail-closed). */
+    {
+      const _rcRows = [...plan.writes, ...plan.conflicts];
+      const _rcLeaf = w => w.meta && w.meta.kind === 'leaf' && w.meta.key === 'receipt';
+      if (CANON.workKind(theirs.work_kind) === 'receipt' || _rcRows.some(_rcLeaf)) {
+        const rcp = require('../utils/receiptPool');
+        const r = CANON.workKind(theirs.work_kind) === 'receipt'
+          ? rcp.receiptAppendDecision({ ...wo, ...theirs }, { ...wo, ...theirs, ...applyWrites(theirs, p.mine, _rcRows).next })
+          : { locked: ['receipt_shape'], invalid: [], append: [], remove: [] };
+        const pending = !r.locked.length && !r.invalid.length && (r.append.length > 0 || r.remove.length > 0);
+        if (r.locked.length || r.invalid.length || pending) {
+          return await _abort(client, 409, { ok: false, code: 'receipt_source_locked', sync_version: curVersion,
+            fields: _rcRows.filter(w => _rcLeaf(w) || (w.meta && w.meta.kind === 'field' && w.meta.key === 'recruit_count') || w.rename || (w.meta && w.meta.key === 'base'))
+              .map(w => ({ path: w.path, label: _label(w) })), receipt_locked: r.locked, receipt_invalid: r.invalid,
+            ...(pending ? { receipt_append_pending: true } : {}),
+            error: rcp.receiptLockMessage({ locked: r.locked, invalid: r.invalid, pending }) });
+        }
+        _rcRows.forEach(w => { if (_rcLeaf(w)) w.receiptOk = true; });
+      }
+    }
 
     /* ★ 배포 순서 안전장치(5단계 · 검토 2026-10-20) — 금액을 모르는 옛 인트라넷(저장 본문에 `bidir.money` 표시 없음)은 리뷰비·상품 금액을
        인트라넷 사본 값(리뷰웹에서 바뀐 금액을 못 받은 옛 값)으로 늘 다시 보낸다. 그대로 쓰면 저장할 때마다 리뷰웹 금액이 옛 값으로 되돌아간다.
@@ -1848,10 +2190,16 @@ async function applySharedPatch(p) {
        새 인트라넷도 링크유입이면 가이드를 아예 안 싣는다(인트라넷 화면 규칙) — "없음" 을 "지웠다" 로 읽지 않는다(검토 · 사전 점검 🔴2). */
     if (p.origin === 'intranet') {
       const isGuide = w => w.meta && w.meta.kind === 'leaf' && w.meta.key === 'guide';
-      const linkInflow = String((p.mine && p.mine.inflow_type) || '').trim() !== 'guide';
+      // ★ 결정 333 — 링크유입인지는 **그 가이드가 속한 상품**의 유입방식으로 본다(상품 값이 없으면 오더 전체 값 = 종전 판정)
+      const mineProducts = (() => { try { const a = JSON.parse((p.mine && p.mine.product_options_json) || '[]'); return Array.isArray(a) ? a : []; } catch (_) { return []; } })();
+      const linkInflow = w => {
+        const t = _leafTarget(w);
+        const prod = t && mineProducts.find(x => x && (String(x.prev_name || '').trim() || String(x.name || '').trim()) === t.pName);
+        return (unitInflowType(prod && prod.inflow_type) || String((p.mine && p.mine.inflow_type) || '').trim()) !== 'guide';
+      };
       // ★ 옛 인트라넷의 가이드 차이는 "낡은 사본" 과 "진짜 수정" 을 가를 근거가 없다(옛 화면은 리뷰웹 가이드를 받지 못해 창 자체가 낡은 값으로 열린다).
       //   막으면 리뷰웹이 가이드를 한 번 바꾼 뒤로 그 오더의 옛 화면 저장이 전부 막힌다 → 버린다(기록). 그래서 배포는 인트라넷 먼저(결정 275 5·6단계).
-      const dropGuide = w => isGuide(w) && (p.guideCapable === false || (linkInflow && w.mine === ABSENT));
+      const dropGuide = w => isGuide(w) && (p.guideCapable === false || (linkInflow(w) && w.mine === ABSENT));
       const dropped = [...plan.writes, ...plan.conflicts].filter(dropGuide).map(w => w.path);
       if (dropped.length) {
         plan.writes = plan.writes.filter(w => !dropGuide(w));
@@ -1894,6 +2242,10 @@ async function applySharedPatch(p) {
     const structureCapable = p.origin !== 'intranet' || p.structureCapable === true;
     markStructureRows(plan, base, p.mine, { structureCapable, renameCapable: p.origin !== 'intranet' || p.renameCapable === true,
       reviewTypeCapable: p.origin !== 'intranet' || p.reviewTypeCapable === true, modeCapable: p.origin !== 'intranet' || p.modeCapable === true, theirs });
+    // ★ 결정 392(R1) — 단계 고치기를 아는 인트라넷 새 창(bidir.tiers=1)의 단계 칸만 쓸 수 있는 칸으로 표시한다(없으면 종전 409 quantity_tiers_locked)
+    if (p.origin === 'intranet' && p.tiersCapable === true) {
+      for (const w of [...plan.writes, ...plan.conflicts]) if (w.meta && w.meta.kind === 'leaf' && w.meta.key === 'qty_tiers') w.tiersCapable = true;
+    }
     // ★ 구조를 모르는 옛 인트라넷 창 — 마감 표시(그 창은 마감을 모른다)와 마감 줄 안의 칸은 "안 보낸 칸" 으로 버린다(금액·인원과 같은 장치 · 검토 2026-10-21).
     //   안 버리면 마감 줄이 생긴 오더는 옛 창에서 저장할 때마다 막힌다(인트라넷을 되돌리면 그 오더들이 전부 저장 불가).
     if (!structureCapable) {
@@ -1972,13 +2324,45 @@ async function applySharedPatch(p) {
       || (p.managerRepairValue !== undefined && require('../utils/sharedFields').canon('work_manager', p.managerRepairValue)
         !== require('../utils/sharedFields').canon('work_manager', wo.work_manager)));
     if (!plan.writes.length && !extra.length && !rec && !managerRepair) {
-      await client.query('COMMIT');
+      if (!inTxClient) await client.query('COMMIT');
       return { status: 200, body: { ok: true, noop: true, sync_version: curVersion } };
     }
-    let { next, productsTouched, urlTouched, guideTouched, quantityTouched, payTouched, payProducts, qtyProducts, missed, structure, structureTouched } = applyWrites(theirs, p.mine, plan.writes);
+    let { next, productsTouched, urlTouched, guideTouched, inflowUnitTouched, quantityTouched, payTouched, payProducts, qtyProducts, missed, structure, structureTouched, tierProducts, tiersTouched } = applyWrites(theirs, p.mine, plan.writes);
+    // 입력뿐 아니라 병합 결과도 확인한다. 이후 상품 줄·금액·버전 쓰기 전에 통째로 거부한다.
+    if (rawHasDualChannels(next.product_options_json) && !dualRuntime.isDualChannelReady('roundtrip')) {
+      return await _abort(client, 409, { ok: false, ...DUAL_CHANNEL_NOT_READY });
+    }
+    if (rawHasDualChannels(next.product_options_json)) {
+      try { next.product_options_json = dualSettings.normalizeSettings(next.product_options_json, next, 'roundtrip').json; }
+      catch (e) { return await _abort(client, 409, { ok: false, code: e.code || 'invalid_dual_channel', error: e.message }); }
+    }
     if (missed.length) {
       return await _abort(client, 409, { ok: false, code: 'write_unmatched', sync_version: curVersion, fields: missed.map(path => ({ path, label: _label(path) })),
         error: `상품·옵션 짝을 찾지 못해 저장하지 않았습니다: ${[...new Set(missed.map(path => _label(path)))].join(', ')}. 창을 닫고 다시 열어 주세요.` });
+    }
+    /* ★★ 결정 392(R1) — 단계를 실제로 바꾸는 저장: 잠금(L1 → 작업오더 행 → 탭 → 공고 행) **뒤** 같은 트랜잭션에서
+       ① 열 때와 같은 판정(qtyTiersEditVerdict — 신청 0·채운 줄 0·보관·차수·종류…) ② 창 기준 ↔ 지금 리뷰웹 상품 구성 같음(J1)
+       ③ 단계 + 구조(상품·옵션 더하기·지우기·이름·방식) 한 저장 금지(P9). 하나라도 걸리면 통째 되돌림(원본 번호도 안 오름 — 결정 262). */
+    const { tierRejectText } = require('./qtyTiersEdit.service');
+    if (tiersTouched) {
+      const v = await require('./qtyTiersEdit.service').qtyTiersEditVerdict((t, x) => client.query(t, x),
+        { wo, camp, tiersCapable: p.tiersCapable === true, active: wo.bidir_state === 'on' });   // 여기 왔다 = 인트라넷 on+apply 경로(라우트가 같은 스위치로 골랐다)
+      if (!v.allowed) {
+        return await _abort(client, 409, { ok: false, code: v.reasons[0], reasons: v.reasons, sync_version: curVersion,
+          applicants: v.applicants, filled_rows: v.filled_rows, error: tierRejectText(v.reasons[0], v) });
+      }
+      // ★ J1 — derivePayFields 의 untouchedByRw 와 같은 비교. 다르면 인트라넷 창의 옛 합계가 리뷰웹을 덮는다.
+      if (CANON.json(theirs.product_options_json) !== CANON.json(base.product_options_json)) {
+        return await _abort(client, 409, { ok: false, code: 'quantity_tiers_stale_base', sync_version: curVersion, error: tierRejectText('quantity_tiers_stale_base') });
+      }
+      if (structureTouched) {
+        return await _abort(client, 409, { ok: false, code: 'quantity_tiers_with_structure', sync_version: curVersion, error: tierRejectText('quantity_tiers_with_structure') });
+      }
+      // 단계를 바꿨으면 tierIntent 는 참이다(위 빈↔빈 은 세지 않음) — 탭 잠금 없이 여기 오면 구현 실수(정확성 단언 · 역순 잠금을 만들지 않는다)
+      if (!tierTabLock && camp && camp.linked_sheet_id && camp.linked_tab_name) {
+        logger.error(`[bidir/apply] ${wo.id} 단계 저장인데 탭 잠금 없음(구현 확인)`);
+        return await _abort(client, 409, { ok: false, code: 'link_changed_retry', sync_version: curVersion, error: tierRejectText('link_changed_retry') });
+      }
     }
     if (plan.writes.some(w => w.path === 'f:work_manager')) {
       const protection = await _managerEditProtection(client, wo);
@@ -2040,7 +2424,8 @@ async function applySharedPatch(p) {
     const qtyFieldWritten = plan.writes.some(w => w.meta && w.meta.kind === 'field' && PHASE7Q_SHARED_FIELDS.includes(w.meta.key));
     const quantityChanged = quantityTouched || qtyFieldWritten || reviewTypeWritten;
     if (quantityChanged) {
-      const qErr = validateQuantities(next, new Set([...qtyProducts].map(n => (structure.productRenameMap && structure.productRenameMap.get(n)) || n)));
+      const ren = n => (structure.productRenameMap && structure.productRenameMap.get(n)) || n;
+      const qErr = validateQuantities(next, new Set([...qtyProducts].map(ren)), { tierProducts: new Set([...tierProducts].map(ren)) });
       if (qErr) return await _abort(client, 409, { ok: false, code: qErr.code, sync_version: curVersion, error: qErr.error });
     }
     // 옛 인트라넷이 금액을 버린 저장인데 상품 주소가 바뀌었으면, 그 저장이 보낸 요약 문장(옛 금액이 적힌)을 쓰지 않는다
@@ -2058,6 +2443,10 @@ async function applySharedPatch(p) {
     const derived = derivePayFields({ base, theirs, mine: p.mine, next, payProducts: costProducts, origin: p.origin, recompute: closure.restored.length > 0,
       renameMap: structure.productRenameMap });
     if (derived.payAmountNote) logger.info(`[bidir/apply] ${wo.id} 결제합계: 구매수량 단계 상품이라 차이를 계산하지 않음(${derived.payAmountNote})`);
+    // ★ 결정 392(레드 1) — 단계를 바꿨는데 합계를 모른다(인트라넷이 합계를 안 보냄) = 옛 합계로 조용히 남기지 않는다
+    if (tiersTouched && derived.payAmountNote === 'tiers_kept') {
+      return await _abort(client, 409, { ok: false, code: 'quantity_tiers_pay_missing', sync_version: curVersion, error: tierRejectText('quantity_tiers_pay_missing') });
+    }
     if (derived.pay_amount !== undefined) next.pay_amount = derived.pay_amount;
     if (derived.product_option !== undefined) next.product_option = derived.product_option;
     // 7단계-④ ③ 이름만 바꾼 저장(금액·인원 그대로)도 상품 요약 문장은 이름이 바뀐다 — 인트라넷이 보낸 문장이 없으면 리뷰웹이 다시 만든다
@@ -2113,12 +2502,40 @@ async function applySharedPatch(p) {
     let campaign = { applied: [] };
     if (camp && !recArchived && (plan.writes.length || rec)) {   // 결정 312: 보관 공고에는 쓰지 않는다
       campaign = await projectToCampaignInTx(client, camp, next, writtenKeys, productsTouched,
-        { prev: theirs, payTouched, urlTouched: urlTouched || !!(rec && recPlan.force.urlTouched), guideTouched, quantityChanged: quantityChanged || !!(rec && recPlan.force.quantity), structureTouched, structure, reviewTypeChanged: reviewTypeWritten || writtenKeys.has('review_type_mix'), actor: p.actor || p.origin });
+        { prev: theirs, payTouched, urlTouched: urlTouched || !!(rec && recPlan.force.urlTouched), guideTouched, inflowUnitTouched: inflowUnitTouched || !!(rec && recPlan.force.inflow), quantityChanged: quantityChanged || !!(rec && recPlan.force.quantity), structureTouched, structure, reviewTypeChanged: reviewTypeWritten || writtenKeys.has('review_type_mix'), actor: p.actor || p.origin,
+          r1: tiersTouched === true, origin: p.origin });
       if (campaign.reject) {
         const { campaignSyncNotice } = require('./campaignPayAmountSync.service');
         return await _abort(client, 409, { ok: false, code: 'campaign_rejected', sync_version: curVersion,
           reason: campaign.reject.out.reason, detail: campaign.reject.out.detail || null,
           error: campaign.reject.error || campaignSyncNotice(campaign.reject.kind, campaign.reject.out) || '모집공고에 반영할 수 없어 저장하지 않았습니다.' });
+      }
+    }
+    if (tiersTouched) {
+      // ★ 결정 392(레드 8) — 반영 **뒤** 한 번 더 센다(254 범위 한 벌). 탭 잠금·공고 행 잠금 안이라 그사이 들어온 신청·주문은 이미 커밋된 것뿐 — 있으면 통째 되돌림.
+      if (!camp || !campaign.qtyTiers) {
+        return await _abort(client, 409, { ok: false, code: 'no_campaign', sync_version: curVersion, error: tierRejectText('no_campaign') });
+      }
+      if (camp.linked_sheet_id && camp.linked_tab_name) {
+        const u = await require('./workTabDelete.service').campaignUseCounts((t, x) => client.query(t, x), camp.linked_sheet_id, camp.linked_tab_name);
+        if (u.applications || u.campaignOrders || u.filledRows) {
+          const code = (u.applications || u.campaignOrders) ? 'quantity_tiers_in_use' : 'worktable_filled';
+          const vv = { applicants: u.applications + u.campaignOrders, filled_rows: u.filledRows };
+          return await _abort(client, 409, { ok: false, code, sync_version: curVersion, ...vv, error: tierRejectText(code, vv) });
+        }
+      }
+      // 조절 이력(공고 조절 창 · 작업 활동 기록이 읽는다) — 기록은 부가 정보: SAVEPOINT 로 감싸 실패는 경고만(저장 실패로 접으면 막다른 길)
+      await client.query('SAVEPOINT r1_tier_event');
+      try {
+        const totalOf = st => Math.max(0, Math.floor(_num(st && st.recruit_count)));
+        const view = rows => (rows || []).map(t => ({ product: String(t.product_name || ''), option: t.opt_key == null ? null : String(t.opt_key), qty: Number(t.qty) || 0, people: Number(t.people) || 0, amount: Number(t.pay_amount) || 0 }));
+        await client.query(`INSERT INTO campaign_plan_events (campaign_id, actor, action, detail) VALUES ($1, $2, 'qty_tiers_changed', $3::jsonb)`,
+          [camp.id, String(p.actor || p.origin || ''), JSON.stringify({ by: p.origin, before: view(campaign.qtyTiers.before), after: view(campaign.qtyTiers.after),
+            total_before: totalOf(theirs), total_after: totalOf(next), pay_before: Number(theirs.pay_amount) || 0, pay_after: Number(next.pay_amount) || 0 })]);
+        await client.query('RELEASE SAVEPOINT r1_tier_event');
+      } catch (e) {
+        await client.query('ROLLBACK TO SAVEPOINT r1_tier_event').catch(() => {});
+        logger.warn(`[bidir/apply] ${wo.id} 단계 변경 이력 기록 실패(저장은 계속): ${e.message}`);
       }
     }
     // 맞추기 — 끝에 다시 비교한다. 한 칸이라도 다르면 통째로 되돌린다(fail-closed · 오더·공고가 다른 채 "연결" 되지 않게)
@@ -2152,43 +2569,27 @@ async function applySharedPatch(p) {
           WHERE shared_sync_outbox.status IN ('delivered', 'superseded')`,
         [wo.id, newVersion, managerRepair && !plan.writes.length && !rec ? 'manager' : 'full']);
     }
-    await client.query('COMMIT');
+    if (!inTxClient) await client.query('COMMIT');
     // 7단계-② 커밋 뒤 — 작업표 투영 장부 다시 만들기 · 빈 줄 날짜 다시 배치(정원 동기화와 같은 순서 · 탭 잠금은 자기 트랜잭션 · 실패해도 저장은 끝났다)
-    if (camp && campaign.after) {
-      const lrq = require('./linkedRecruitQuota.service');
-      try { if (campaign.after.worktable) campaign.after.rebuilt = await lrq.rebuildWorktableProjection(campaign.after.worktable, 'bidir-quota'); }
-      catch (e) { logger.warn(`[bidir/apply] ${wo.id} 작업표 장부 다시 만들기 실패(저장은 끝남): ${e.message}`); }
-      // 리뷰옵션을 다시 나눴으면 장부도(검수가 장부의 리뷰옵션을 읽는다) — 줄 수 맞추기에서 이미 다시 만들었으면 건너뛴다
-      try {
-        if (campaign.after.reviewOptions && !(campaign.after.rebuilt && campaign.after.rebuilt.projection)) {
-          campaign.after.rebuilt = await lrq.rebuildWorktableProjection(campaign.after.reviewOptions, 'bidir-review-type', true);
-        }
-      } catch (e) { logger.warn(`[bidir/apply] ${wo.id} 리뷰옵션 장부 다시 만들기 실패(저장은 끝남): ${e.message}`); }
-      // 7단계-④ ⑤ 택배발송대행으로 들어가거나 나온 작업 — 작업표 송장 칸(들어가면 더함 · 나오면 송장이 하나도 없을 때만 뺌). 실패해도 저장은 끝났다(기록).
-      if (campaign.after.tracking) {
-        try { campaign.after.trackingResult = await require('./worktableTrackingColumn.service').syncTrackingColumn({ ...campaign.after.tracking, by: 'bidir-delivery' }); }
-        catch (e) { logger.warn(`[bidir/apply] ${wo.id} 작업표 송장 칸 맞추기 실패(저장은 끝남): ${e.message}`); }
-      }
-      if (campaign.after.relay) {
-        try { campaign.after.relayResult = await require('./campaignPlan.service').relayCampaignWorktable(camp.id, { by: 'bidir-quota' }); }
-        catch (e) { logger.warn(`[bidir/apply] ${wo.id} 작업표 날짜 다시 배치 실패(저장은 끝남): ${e.message}`); }
-      }
-    }
+    const afterCommit = camp && campaign.after ? { workOrderId: wo.id, camp, campaign } : null;
+    if (!inTxClient && afterCommit) await finishSharedPatchAfterCommit(afterCommit);
     if (overwritten.length) logger.info(`[bidir/apply] ${wo.id} 겹친 칸을 나중 저장 값으로(${p.origin}·${p.actor || ''}): ${overwritten.map(o => o.label).join(', ')}`);
     // push_back = 저장 결과가 보낸 값과 달라 인트라넷이 받아 가야 하는가(인트라넷발만 의미 있음). false 면 인트라넷은 이 버전을
     // 자기 사본과 같다고 적는다(remote_sync_version) — 안 적으면 늦게 도착한 옛 송신이 방금 저장한 수정을 되돌린다(검토 2026-10-20).
     const pushBack = p.origin === 'intranet' && (managerRepair || _pushBackKeys(p.mine, next).length > 0);   // 쓴 칸이 없어도(번호만) 사본이 다를 수 있다
-    return { status: 200, body: { ok: true, data: saved, sync_version: newVersion, push_back: pushBack, applied: plan.writes.map(w => w.path), campaign_applied: campaign.applied, overwritten,
-      ...(closure.restored.length ? { closed_options: closure.restored } : {}) } };
+    return { status: 200, ...(inTxClient && afterCommit ? { afterCommit } : {}), body: { ok: true, data: saved, sync_version: newVersion, push_back: pushBack, applied: plan.writes.map(w => w.path), campaign_applied: campaign.applied, overwritten,
+      ...(closure.restored.length ? { closed_options: closure.restored } : {}),
+      // ★ 결정 394 — 작업보드 빈 줄 옵션 표시 다시 나누기 결과(선택지별 인원이 바뀐 저장에서만 · 옛 인트라넷은 모르는 칸을 버린다)
+      ...(campaign.optionSlots ? { option_slots: campaign.optionSlots } : {}) } };
   } catch (e) {
-    try { await client.query('ROLLBACK'); } catch (_) { /* noop */ }
+    try { if (!inTxClient) await client.query('ROLLBACK'); } catch (_) { /* noop */ }
     if (['40P01', '55P03', '57014'].includes(e && e.code)) {
       logger.warn(`[bidir/apply] ${p.workOrderId} 잠금 대기 초과(${e.code}) — 다시 시도 안내`);
       return { status: 503, body: { ok: false, code: 'busy_retry', error: '같은 작업이 다른 저장으로 바쁩니다. 잠시 뒤 다시 저장해 주세요.' } };
     }
     throw e;
   } finally {
-    client.release();
+    if (!inTxClient) client.release();
   }
 }
 
@@ -2197,33 +2598,32 @@ async function applySharedPatch(p) {
  * ★ 마감(보관) 공고는 대상이 아니다(사용자 확정 2026-10-20) · 공고 없는 오더도 대상 아님.
  * @returns {{ status:number, body:object }}
  */
-async function linkSharedOrder({ workOrderId, actor = '', dryRun = false, db } = {}) {
+const _linkResult = (status, body) => ({ status, body });
+// Caller owns transaction and must acquire lifecycle before any business lock.
+async function linkSharedOrderInTx(client, { workOrderId, actor = '', dryRun = false } = {}) {
   const { compareOrderCampaign } = require('../utils/orderToCampaignProjection');
   const lrq = require('./linkedRecruitQuota.service');
-  const client = await (db || getPool()).connect();
-  try {
-    await client.query('BEGIN');
     await lrq.lockWorkOrderCampaigns(client, [workOrderId]);
     const { rows: woRows } = await client.query('SELECT * FROM work_orders WHERE id = $1 FOR UPDATE', [workOrderId]);
     const wo = woRows[0];
-    if (!wo || wo.deleted_at) return await _abort(client, 404, { ok: false, code: 'order_not_found' });
-    if (!String(wo.source_review_order_id || '').trim()) return await _abort(client, 409, { ok: false, code: 'not_intranet_order', error: '인트라넷 리뷰오더로 들어온 오더가 아닙니다.' });
-    if (wo.bidir_state === 'on') return await _abort(client, 200, { ok: true, state: 'on', already: true, sync_version: Number(wo.sync_version) });
+    if (!wo || wo.deleted_at) return await _linkResult( 404, { ok: false, code: 'order_not_found' });
+    if (rawHasDualChannels(wo.product_options_json) && !dualRuntime.isDualChannelReady('roundtrip')) return _linkResult(409, { ok: false, ...DUAL_CHANNEL_NOT_READY });
+    if (!String(wo.source_review_order_id || '').trim()) return await _linkResult( 409, { ok: false, code: 'not_intranet_order', error: '인트라넷 리뷰오더로 들어온 오더가 아닙니다.' });
+    if (wo.bidir_state === 'on') return await _linkResult( 200, { ok: true, state: 'on', already: true, sync_version: Number(wo.sync_version) });
     const peek = await lrq.liveCampaignForWorkOrders(client, [wo.id]);
     if (!peek) {
       const { rows: arch } = await client.query('SELECT id FROM recruit_campaigns WHERE id = $1 AND archived_at IS NOT NULL', [String(wo.linked_campaign_id || '')]);
-      return await _abort(client, 409, arch.length
+      return await _linkResult( 409, arch.length
         ? { ok: false, code: 'campaign_archived', error: '마감(보관)된 공고의 오더는 연결하지 않습니다.' }
         : { ok: false, code: 'no_campaign', error: '연결된 모집공고가 없습니다.' });
     }
     const { rows: cRows } = await client.query('SELECT * FROM recruit_campaigns WHERE id = $1 FOR UPDATE', [peek.id]);
     const { rows: opts } = await client.query('SELECT * FROM campaign_options WHERE campaign_id = $1 ORDER BY sort_order, id', [peek.id]);
     const diffs = compareOrderCampaign(wo, cRows[0], opts).filter(d => d.kind === 'diff');
-    if (dryRun) return await _abort(client, 200, { ok: true, dryRun: true, state: diffs.length ? 'diverged' : 'on', diffs });
+    if (dryRun) return await _linkResult( 200, { ok: true, dryRun: true, state: diffs.length ? 'diverged' : 'on', diffs });
     if (diffs.length) {
       await client.query(`UPDATE work_orders SET bidir_state = 'diverged', updated_at = NOW() WHERE id = $1`, [wo.id]);
-      await client.query('COMMIT');
-      return { status: 200, body: { ok: true, state: 'diverged', diffs } };
+        return { status: 200, body: { ok: true, state: 'diverged', diffs } };
     }
     const { rows: v } = await client.query(
       `UPDATE work_orders SET bidir_state = 'on', sync_version = ${NEXT_VERSION_SQL}, updated_at = NOW()
@@ -2233,17 +2633,28 @@ async function linkSharedOrder({ workOrderId, actor = '', dryRun = false, db } =
       `INSERT INTO work_order_shared_snapshots (work_order_id, sync_version, origin, op_id, state, actor)
        VALUES ($1, $2, 'link', '', $3::jsonb, $4)`,
       [wo.id, Number(saved.sync_version), JSON.stringify(readSharedState(saved)), String(actor || '')]);
-    await client.query('COMMIT');
     return { status: 200, body: { ok: true, state: 'on', sync_version: Number(saved.sync_version) } };
-  } catch (e) {
-    try { await client.query('ROLLBACK'); } catch (_) { /* noop */ }
-    throw e;
-  } finally {
-    client.release();
-  }
 }
+async function linkSharedOrder(p = {}) {
+  const db = p.db || getPool();
+  const lifecycle = require('./dualChannelLifecycle.service');
+  // Preserve default-closed legacy behavior: readiness alone never enables writes.
+  const scope = dualRuntime.isDualChannelReady('roundtrip')
+    ? await lifecycle.discoverDualScope(db, [{ workOrderId: p.workOrderId }]) : null;
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    if (scope) { await lifecycle.lockDualScopeInTx(client, scope); await lifecycle.assertDualProvenanceUnchanged(client, scope); }
+    const out = await linkSharedOrderInTx(client, p);
+    await client.query(out.status === 200 && !p.dryRun ? 'COMMIT' : 'ROLLBACK');
+    return out;
+  } catch (e) { await client.query('ROLLBACK'); throw e; }
+  finally { client.release(); }
+}
+// This entry never acquires a client and never controls its caller's transaction.
+async function applySharedPatchInTx(client, p) { return applySharedPatch(p, client); }
 
 module.exports = {
-  applySharedPatch, linkSharedOrder, readSharedState, sanitizeRenames, alignIntranetNames, renamedParents, renameShapeError, RENAME_FIELD, MODE_FIELD, applyWrites, writablePath, projectToCampaignInTx, derivePayFields, validateQuantities, markStructureRows, STRUCTURE_FIELD, structureOpenFor, structurePermanentlyLocked,
+  applySharedPatch, applySharedPatchInTx, finishSharedPatchAfterCommit, linkSharedOrder, linkSharedOrderInTx, readSharedState, sanitizeRenames, alignIntranetNames, renamedParents, renameShapeError, RENAME_FIELD, MODE_FIELD, applyWrites, writablePath, projectToCampaignInTx, derivePayFields, validateQuantities, markStructureRows, STRUCTURE_FIELD, structureOpenFor, structurePermanentlyLocked,
   PHASE3_SHARED_FIELDS, PHASE5_SHARED_FIELDS, PHASE7Q_SHARED_FIELDS, PHASE7W_SHARED_FIELDS, PHASE7R_SHARED_FIELDS, PHASE7D_SHARED_FIELDS, deliverySwapOpen, PUSH_VIEW_KEYS, WRITABLE_BY_ORIGIN, INTRANET_EDITABLE_AFTER_ACCEPT, NEXT_VERSION_SQL, _pushBackKeys, _prefillOf,
 };

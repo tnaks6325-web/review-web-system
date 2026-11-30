@@ -2,13 +2,19 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
-  <title>캠페인 참여 — 아이에이리뷰</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <script id="ios-zoom-441">/* 결정 441(점검 M7) — 손가락 확대를 막지 않는다. 종전엔 viewport 에 user-scalable=no·maximum-scale=1 이 있어 안드로이드에서 글자를 키울 수 없었다.
+     결정 388 과 같은 방식: 아이폰 사파리는 16px 보다 작은 입력칸을 누르면 화면을 확대하고 키보드를 닫아도 둔다 → 아이폰에서만 maximum-scale=1 을 붙인다
+     (사파리는 이 값으로 「누를 때 자동 확대」만 막고 손가락 벌려 확대는 그대로 허용). 안드로이드 크롬은 자동 확대가 없고 이 값이 핀치까지 막으므로 붙이지 않는다. */
+  (function(){try{var ua=navigator.userAgent||'';var ios=/iP(hone|od|ad)/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);if(!ios)return;var m=document.querySelector('meta[name="viewport"]');if(m&&!/maximum-scale/.test(m.content))m.setAttribute('content',m.getAttribute('content')+', maximum-scale=1.0');}catch(_){}})();</script>
+  <title>모집공고 — 아이에이리뷰</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css"/>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
   <script src="api.js"></script>
-  <script src="js/campaign-cards.js?v=20261103-qna"></script>
+  <script src="js/drive-thumb.js"></script>
+  <script src="js/campaign-cards.js?v=20261128-kst-back"></script>
   <script src="js/campaign-workdetail.js"></script>
+  <script src="js/reviewer-sheet-back.js?v=20261128-kst-back"></script>
   <style>
     :root{ --p:#3182f6; --p-light:#e8f1fe; --p-dark:#1b64da; --ok:#12b886; --ok-light:#D1FAE5;
       --warn:#F59E0B; --warn-light:#FEF3C7; --err:#EF4444; --err-light:#FEE2E2;
@@ -19,7 +25,7 @@
     .hd{background:linear-gradient(135deg,var(--p) 0%,#3182f6 100%);position:sticky;top:0;z-index:100;box-shadow:0 2px 16px #3182f630}
     .hd-in{display:flex;align-items:center;gap:10px;padding:14px 16px;max-width:600px;margin:0 auto}
     .hd-back{background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:10px;
-      width:36px;height:36px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;text-decoration:none}
+      width:40px;height:40px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;text-decoration:none}   /* 결정 441(M7): 누르는 자리 36→40px */
     .hd-tt{color:#fff;font-weight:700;font-size:1rem;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .sec{padding:12px 14px 0}
     .cardbx{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 2px 12px rgba(0,0,0,.05)}
@@ -45,6 +51,34 @@
     .qna-file{display:block;width:100%;box-sizing:border-box;border:1.5px dashed var(--border);border-radius:10px;padding:12px;text-align:center;font-size:.86rem;color:var(--t2);cursor:pointer;background:#FAFBFD;margin-bottom:10px}
     .qna-file img{display:block;max-width:100%;max-height:260px;margin:0 auto 6px;border-radius:8px}
     .qna-err{font-size:.8rem;color:#B42318;margin-top:8px;line-height:1.5}
+    /* 📅 결정 409 — 네이버예약리뷰(기존 cardbx·qna 칩 idiom 그대로 · 새 색 없음) */
+    .bk-place{font-size:.95rem;font-weight:800;color:var(--t1)}
+    .bk-addr{font-size:.8rem;color:var(--t2);margin-top:2px;word-break:keep-all}
+    .bk-link{display:inline-block;margin-top:8px;font-size:.88rem;font-weight:800;color:var(--p-dark);text-decoration:underline;text-underline-offset:3px}
+    .bk-pay{margin-top:10px;font-size:.82rem;color:var(--t2);line-height:1.55}
+    .bk-pay b{color:var(--t1)}
+    .bk-dates{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+    .bk-date{border:1.5px solid var(--border);border-radius:10px;background:#fff;padding:8px 4px;text-align:center;cursor:pointer;font-family:inherit;color:var(--t1)}
+    .bk-date .d{display:block;font-size:.86rem;font-weight:800}
+    .bk-date .n{display:block;font-size:.7rem;color:var(--t3);margin-top:2px}
+    .bk-date.on{border-color:var(--p);background:var(--p-light);color:var(--p-dark)}
+    .bk-date.on .d::before{content:'✓ '}
+    .bk-in{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+    .bk-in label{flex:0 0 72px;font-size:.8rem;font-weight:700;color:var(--t2)}
+    .bk-in input{flex:1;min-width:0;box-sizing:border-box;border:1.5px solid var(--border);border-radius:10px;padding:10px 11px;font-size:.95rem;font-family:inherit}
+    .bk-done{font-size:.84rem;color:#0ca678;font-weight:800;margin-bottom:8px}
+    /* 🧾 결정 434 — 영수증리뷰: 남은 영수증 · 내 영수증 사진(보기·저장·크게 보기) */
+    .dl-chip{display:inline-block;padding:2px 8px;border-radius:6px;font-size:.74rem;font-weight:800;white-space:nowrap;background:#FEF3C7;color:#B45309;vertical-align:middle}   /* 리뷰어 홈(index.html)과 같은 색 — 결정 422 */
+    .dl-chip.today{background:#FEE2E2;color:#B91C1C}
+    .rc-left{display:inline-block;margin-top:8px;padding:4px 10px;border-radius:999px;background:#ecfdf5;color:#065f46;font-size:.84rem;font-weight:800}
+    .rc-img{display:block;width:100%;max-height:360px;object-fit:contain;border:1px solid var(--border);border-radius:10px;background:#fafbfd;cursor:zoom-in}
+    .rc-imgbox{margin:10px 0 6px}
+    .rc-imgmsg{font-size:.82rem;color:var(--t2);text-align:center;padding:18px 8px;border:1.5px dashed var(--border);border-radius:10px}
+    .rc-acts{display:flex;gap:8px;margin:8px 0 12px}
+    .rc-acts .btn{flex:1;margin:0}
+    .rc-zoom{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9999;display:flex;align-items:center;justify-content:center;overflow:auto;touch-action:pinch-zoom}
+    .rc-zoom img{max-width:100%;max-height:100%;object-fit:contain}
+    .rc-zoom button{position:fixed;top:12px;right:12px;border:0;border-radius:999px;padding:8px 14px;font-weight:800;background:#fff;color:#111;font-size:.9rem}
     .wd-body{font-size:.88rem;color:var(--t1);white-space:pre-wrap;word-break:break-word;line-height:1.65}
     .wd-body img{max-width:100%;border-radius:10px;margin:6px 0}
     .lockcard{text-align:center;padding:26px 14px}
@@ -60,6 +94,10 @@
     .sheet{background:#fff;border-radius:20px 20px 0 0;width:100%;max-width:600px;padding:22px 18px 28px}
     .sheet h3{font-size:1.02rem;margin-bottom:4px}
     .sheet p{font-size:.78rem;color:var(--t3);margin-bottom:14px}
+    /* ★ 결정 417 — 본인 확인 창: 실패 안내는 창 안에 남기고(토스트는 3초 뒤 사라짐), 처음 온 사람에게 등록 입구(리뷰어 홈 로그인의 「처음이신가요?」 줄과 같은 모양) */
+    .li-msg{background:var(--err-light);border:1px solid #FCA5A5;color:#991B1B;border-radius:10px;padding:10px 12px;font-size:.8rem;line-height:1.5;margin:0 0 10px;word-break:keep-all}
+    .li-reg{margin-top:14px;text-align:center;font-size:.78rem;color:var(--t3)}
+    .li-reg a{color:var(--p);text-decoration:none;font-weight:600;display:inline-block;padding:6px 2px}
     .inp{width:100%;padding:13px;border:1.5px solid var(--border);border-radius:10px;font-size:.95rem;font-family:inherit;margin-bottom:10px}
     .toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;font-size:.82rem;
       font-weight:600;border-radius:10px;padding:11px 18px;z-index:2000;display:none;max-width:88vw;text-align:center}
@@ -101,6 +139,60 @@
     /* 미리보기 배너가 상단을 차지하므로 리뷰어 화면의 sticky 겹침 해제 */
     body.pv .hd{position:static}
     body.pv .holdbar{position:static;top:auto}
+    /* ── 개편 1단계(승인 시안 v18 · 2026-11-07): 참여 후 화면 = 흰 바탕 한 장 흐름 ──
+       남은 시간 줄 → 상품 한 줄 → 작업 내용(특이사항·유입 펼침, 리뷰 가이드 접힘) → 구매양식(틀 안).
+       카드 테두리·그림자를 걷고 얇은 줄로만 나눈다. 숫자·문구·버튼 동작은 그대로. */
+    #vJoined{background:#fff;min-height:calc(100vh - 64px)}
+    #vJoined .holdbar{top:64px;margin:0;padding:12px 16px;border:0;border-bottom:1px solid #d2d2d7;border-radius:0;background:#fff}
+    #vJoined .holdbar .l{font-size:14px;font-weight:400;color:#6e6e73}
+    #vJoined .holdbar .v{font-size:20px;font-weight:700;color:#1d1d1f;letter-spacing:.02em}
+    #vJoined .holdbar.is-soon .l,#vJoined .holdbar.is-soon .v{color:#c93400;font-weight:700}
+    #vJoined .sec{padding:0 16px}
+    #vJoined .cardbx{background:none;border:0;border-bottom:1px solid #e5e5ea;border-radius:0;box-shadow:none;padding:12px 0;margin:0}
+    #vJoined .wd-tt{color:#1d1d1f;font-size:13px;font-weight:700}
+    #vJoined #orderBox{border-bottom:0;padding:8px 0 4px;margin:0 -4px}
+    #vJoined{padding-bottom:60px;margin-bottom:-60px}
+    #vJoined #orderBox>.wd-tt{display:none}
+    #vJoined iframe#orderFrame{border-radius:0}
+    #vJoined .btn{border-radius:10px;font-size:15px;font-weight:600;padding:12px;margin-top:8px}
+    #vJoined .btn.ghost{background:#fff;border:1px solid #d2d2d7;color:#1d1d1f}
+    #vJoined #joinedFootNote{font-size:12px;color:#86868b;margin:8px 0 4px}
+    #vJoined #acctBox,#vJoined #joinedOptionBox,#vJoined #joinedQtyBox{border-color:#e5e5ea!important}
+    /* ── 여러 명의 한 번에 참여(사용자 확정 2026-11-07 · 결정 353): 명의 탭 + 옆으로 넘기기 ── */
+    .optrow .chk{width:18px;height:18px;border-radius:5px;border:2px solid var(--t3);flex-shrink:0;display:grid;place-items:center;color:#fff;font-size:12px;font-weight:900;line-height:1}
+    .optrow.sel .chk{border-color:#007aff;background:#007aff}
+    .optrow.sel .chk::after{content:"✓"}
+    .acct-tabs{position:sticky;top:113px;z-index:89;display:flex;gap:0;overflow-x:auto;background:#fff;border-bottom:1px solid #d2d2d7;padding:0 12px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+    .acct-tabs::-webkit-scrollbar{display:none}
+    .acct-tabs[hidden]{display:none}
+    .acct-tab{flex:1 0 auto;min-width:92px;display:flex;flex-direction:column;align-items:center;gap:1px;padding:8px 10px 7px;border:0;border-bottom:2px solid transparent;background:none;color:#6e6e73;font:inherit;cursor:pointer;white-space:nowrap}
+    .acct-tab .n{font-size:11px}
+    .acct-tab .nm{font-size:14px;font-weight:700;color:#1d1d1f;max-width:9em;overflow:hidden;text-overflow:ellipsis}
+    .acct-tab .t{font-size:12px;font-variant-numeric:tabular-nums}
+    .acct-tab.on{border-bottom-color:#007aff}
+    .acct-tab.on .nm{color:#007aff}
+    .acct-tab.done .t{color:#1a7f37;font-weight:700}
+    .acct-tab.waiting .t{color:#8e8e93}                 /* 결정 356 — 차례를 기다리는 명의 */
+    .optrow.chain-late .sub{color:#c2410c}              /* 결정 356 — 오늘 마감 전에 차례가 안 오는 명의 */
+    .acct-tab.soon .t{color:#c93400;font-weight:700}
+    .acct-tab:focus-visible{outline:2px solid #007aff;outline-offset:-2px;border-radius:6px}
+    .acct-tabs-help{font-size:12px;color:#6e6e73;padding:6px 16px 0}
+    .order-track{position:relative;overflow:hidden}
+    .order-track iframe{width:100%;border:none;background:#fff;min-height:560px;display:block}
+    .order-track iframe.slide-l{animation:ofSlideL .22s ease}
+    .order-track iframe.slide-r{animation:ofSlideR .22s ease}
+    @keyframes ofSlideL{from{transform:translateX(36%);opacity:.3}to{transform:none;opacity:1}}
+    @keyframes ofSlideR{from{transform:translateX(-36%);opacity:.3}to{transform:none;opacity:1}}
+    @media (prefers-reduced-motion: reduce){.order-track iframe.slide-l,.order-track iframe.slide-r{animation:none}}
+    /* 여러 명의 참여 도움말(사용자 확정 2026-11-07 · 결정 353 보강) */
+    .acct-help-link{display:inline-block;margin-top:4px;padding:0;border:0;background:none;color:#007aff;font:inherit;font-size:.8rem;font-weight:600;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+    #multiHelp .sheet{max-height:92vh;overflow-y:auto;padding:14px 12px 18px}
+    #multiHelp img{display:block;width:100%;height:auto;border-radius:10px}
+    #vExpired h2{font-size:20px;font-weight:700;color:#1d1d1f}
+    #vExpired p{font-size:14px;color:#6e6e73}
+    #vExpired .btn{border-radius:10px;font-size:15px;font-weight:600}
+    #vExpired .btn.ghost{background:#fff;border:1px solid #d2d2d7;color:#1d1d1f;margin-top:8px}
+    #vExpired .lockcard{background:none;border:0;box-shadow:none;padding:16px 0}
     .pv-note{background:#F5F3FF;border:1.5px dashed #C4B5FD;color:#5B21B6;border-radius:12px;
       padding:14px;font-size:.78rem;line-height:1.6;text-align:center;margin-bottom:12px}
   </style>
@@ -122,22 +214,37 @@
 </div>
 <div class="wrap">
   <div class="hd"><div class="hd-in">
-    <a class="hd-back" href="/"><i class="fas fa-arrow-left"></i></a>
-    <div class="hd-tt" id="hdTitle">캠페인</div>
+    <a class="hd-back" href="/" onclick="return _campHeaderBack(event)" aria-label="뒤로"><i class="fas fa-arrow-left"></i></a>
+    <div class="hd-tt" id="hdTitle">모집공고</div>
   </div></div>
 
   <!-- 로딩 -->
   <div id="vLoading" class="statebig"><div class="e"><i class="fas fa-circle-notch fa-spin" style="color:var(--p)"></i></div><p>불러오는 중…</p></div>
 
+  <!-- ★ 결정 397: 이 기기에 잡아 둔 자리가 있는데 작업 내용을 못 받았을 때(끊김·시간 초과·서버 일시 오류).
+       참여 전 화면([참여하기])으로 보내지 않고, 토큰을 그대로 둔 채 다시 연결한다(토큰은 서버 판정으로만 지운다 — 결정 356). -->
+  <div id="vReconnect" class="statebig" style="display:none">
+    <div class="e">📶</div><h2>다시 연결하는 중이에요</h2>
+    <p><b>참여는 그대로 유지돼요.</b><br/>연결되면 구매양식이 자동으로 다시 열려요.</p>
+    <p id="reconnectWhy"></p>
+    <div class="sec">
+      <button class="btn" id="reconnectBtn" onclick="retryReconnect()">지금 다시 연결하기</button>
+    </div>
+  </div>
+
   <!-- 참여 전 -->
   <div id="vPre" style="display:none">
     <div class="sec"><div id="preCard"></div>
+      <!-- 📅 결정 409: 네이버예약리뷰 — 매장 안내 + 방문할 날짜 고르기(예약 공고에서만 보임) -->
+      <div class="cardbx" id="bkPreBox" style="display:none;border-color:var(--p)"></div>
+      <!-- 🧾 결정 434: 영수증리뷰 — 매장 안내 + 남은 영수증(영수증 공고에서만 보임) -->
+      <div class="cardbx" id="rcPreBox" style="display:none;border-color:var(--p)"></div>
       <div class="cardbx" id="preOptionsBox" style="display:none">
         <div class="wd-tt">🧩 상품 옵션 · 남은 자리</div>
         <div id="preOptions"></div>
         <div class="optnote">참여할 때 옵션을 선택해요. 금액 등 상세는 참여 후 확인할 수 있어요.</div>
       </div>
-      <div class="cardbx lockcard">
+      <div class="cardbx lockcard" id="preLockBox">
         <div class="e">🔒</div><div class="m">작업내용</div>
         <div class="s" id="preLockText">상품·옵션·결제금액, 유입가이드, 구매양식은<br/>참여 후에 확인할 수 있어요.</div>
       </div>
@@ -155,7 +262,7 @@
     <div class="sec">
       <div class="cardbx lockcard">
         <div class="e">🧾</div><div class="m">내 정보를 먼저 등록해주세요</div>
-        <div class="s">참여 후에는 <b id="missTtl">30분</b> 안에 구매와 구매양식 제출까지 끝나야 해서,<br/>지금 미리 등록해두는 거예요. <b>아직 자리는 차지하지 않았어요.</b></div>
+        <div class="s">참여 후에는 <b id="missTtl">20분</b> 안에 구매와 구매양식 제출까지 끝나야 해서,<br/>지금 미리 등록해두는 거예요. <b>아직 자리는 차지하지 않았어요.</b></div>
         <div class="misslist" id="missList"></div>
         <button class="btn" onclick="location.href='/'">리뷰어 홈에서 내 정보 등록하기</button>
         <button class="btn ghost" style="margin-top:8px" onclick="showPre()">다음에 할게요</button>
@@ -165,7 +272,10 @@
 
   <!-- 참여 후 -->
   <div id="vJoined" style="display:none">
-    <div class="holdbar"><span class="l" id="holdLabel">⏳ 구매양식 제출까지</span><span class="v" id="holdCd">--:--</span></div>
+    <div class="holdbar" role="timer"><span class="l" id="holdLabel">구매양식 제출까지</span><span class="v" id="holdCd">--:--</span></div>
+    <!-- 여러 명의로 참여했을 때만: 명의 탭(1번째·2번째…) — 누르거나 구매양식을 옆으로 밀어 넘긴다(결정 353) -->
+    <div class="acct-tabs" id="acctTabs" role="tablist" aria-label="참여한 명의" hidden></div>
+    <div class="acct-tabs-help" id="acctTabsHelp" hidden>명의마다 구매양식을 따로 제출해요 · 옆으로 밀면 다음 명의</div>
     <div class="sec">
       <!-- 👥 063 2단계: 이 건의 참여 명의 + 여러 건이면 명의 전환 칩 (타계정 참여 시에만 노출) -->
       <div class="cardbx" id="acctBox" style="display:none;border-color:#7C3AED">
@@ -189,15 +299,26 @@
         <div class="wd-tt" style="color:var(--p-dark)">💬 오늘 남길 문의 — 문의를 등록한 뒤 캡처를 올리세요</div>
         <div id="qnaBody"></div>
       </div>
+      <!-- 📅 결정 409: 네이버예약리뷰 — 구매양식 대신 예약내역 제출 → 방문 뒤 리뷰 캡처 (예약 공고에서만 보임) -->
+      <div class="cardbx" id="bookingBox" style="display:none;border-color:var(--p)">
+        <div class="wd-tt" style="color:var(--p-dark)" id="bookingTitle">📅 예약하고 예약내역을 제출하세요</div>
+        <div id="bookingBody"></div>
+      </div>
+      <!-- 🧾 결정 434: 영수증리뷰 — 구매양식 대신 내 영수증 + 리뷰 캡처 제출 (영수증 공고에서만 보임) -->
+      <div class="cardbx" id="receiptBox" style="display:none;border-color:var(--p)">
+        <div class="wd-tt" style="color:var(--p-dark)" id="receiptTitle">🧾 매장에 방문해 영수증 리뷰를 남겨 주세요</div>
+        <div id="receiptBody"></div>
+      </div>
       <div class="cardbx" id="orderBox" style="border-color:var(--p)">
         <div class="wd-tt" style="color:var(--p-dark)">🧾 구매양식 — 구매를 마친 뒤 여기서 바로 제출하세요</div>
         <div class="pv-note" id="pvFormNote" style="display:none">이 공고에는 <b>연결된 작업시트 탭이 없어</b> 리뷰어에게도 구매양식이 표시되지 않습니다.<br/>공고 수정에서 작업시트 탭을 연결해주세요.</div>
-        <iframe id="orderFrame" title="구매양식"></iframe>
+        <!-- ★ 결정 353: 명의마다 틀 하나(처음 볼 때 만들고 유지 — 사진·입력 보존). 보고 있는 명의의 틀이 #orderFrame. 명의 하나면 종전 그대로 이 틀 하나. -->
+        <div class="order-track" id="orderTrack"><iframe id="orderFrame" class="order-frame" title="구매양식"></iframe></div>
         <button class="btn ghost" id="frameFallback" style="margin-top:8px;display:none" onclick="openFormWindow()">구매양식이 안 보이면 새 창에서 열기</button>
       </div>
       <!-- 👥 063 2단계: 타계정으로 한 건 더 참여(타계정 가능 공고 + 참여 가능한 명의 있을 때만 노출) -->
       <button class="btn" id="addSubBtn" style="margin-top:2px;display:none;background:linear-gradient(135deg,#7C3AED,#6D28D9)" onclick="onAddSubJoin()">＋ 타계정으로 추가참여하기</button>
-      <button class="btn ghost" style="margin-top:2px" onclick="onCancel()">참여 취소</button>
+      <button class="btn ghost" id="joinedCancelBtn" style="margin-top:2px" onclick="onCancel()">참여 취소</button>
       <div class="muted" id="joinedFootNote" style="text-align:center;margin-top:6px">구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.</div>
     </div>
   </div>
@@ -234,12 +355,15 @@
   </div>
 
   <!-- 만료 -->
+  <!-- 개편 1단계(사용자 확정 2026-11-07): 제한시간 0이 되면 바로 이 화면(이미 누른 제출은 끊지 않음 — _onHoldTimeUp) -->
   <div id="vExpired" class="statebig" style="display:none">
-    <div class="e">⌛</div><h2>참여가 만료되었어요</h2>
-    <p>시간 안에 구매양식이 제출되지 않아 자동 취소되었어요.<br/><b>다시 참여해서 새 구매양식을 열어주세요.</b></p>
+    <div class="e">⌛</div><h2>제한시간이 만료되었어요</h2>
+    <p>시간 안에 구매양식이 제출되지 않아 참여가 자동 취소되었어요.<br/><span id="expiredLead">구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.</span></p>
     <div class="sec">
+      <button class="btn" id="expiredRejoinBtn" onclick="rejoinAfterExpired()">다시 참여하기</button>
+      <!-- ★ 결정 400(사용자 확정 2026-11-23 「가」): 서버 만료 안내(work-detail expired)와 같은 두 문장. 다시 참여할 수 없는 상태면 _renderExpiredGuide 가 바꾼다 -->
       <div class="cardbx lockcard"><div class="e">🛍️</div><div class="m">이미 구매하셨나요?</div>
-        <div class="s">구매양식을 이미 제출한 경우에만 운영자에게 알려주세요.</div>
+        <div class="s" id="expiredBoughtText">[다시 참여하기]로 새 구매양식을 열어 제출하세요. 자리가 없으면 운영자에게 문의해주세요.</div>
       </div>
       <button class="btn ghost" onclick="location.href='/'">홈으로</button>
     </div>
@@ -298,10 +422,20 @@
   <div class="sheet" style="max-height:84vh;overflow-y:auto">
     <h3>누구 명의로 참여할까요?</h3>
     <p id="acctSheetRule">한 명의는 이 공고에 <b>1건만</b> 참여할 수 있어요.</p>
+    <!-- 여러 명의 체크가 되는 공고에서만 보인다(_acctMultiPick) -->
+    <button type="button" class="acct-help-link" id="acctHelpLink" style="display:none" onclick="openMultiHelp()">어떻게 하나요?</button>
     <div id="acctSheetList"></div>
     <div class="optnote" id="acctSheetNote"></div>
     <button class="btn" id="acctSheetGo" style="margin-top:12px" onclick="onAcctSheetConfirm()">이 명의로 참여</button>
     <button class="btn ghost" style="margin-top:8px" onclick="hideAcctSheet()">취소</button>
+  </div>
+</div>
+
+<!-- 여러 명의로 한 번에 참여하는 방법(도움말 이미지 · 화면 속 이름·상품은 예시) -->
+<div class="sheet-ovl" id="multiHelp" onclick="if(event.target===this) hideMultiHelp()">
+  <div class="sheet" role="dialog" aria-label="여러 명의로 한 번에 참여하는 방법">
+    <img id="multiHelpImg" alt="여러 명의로 한 번에 참여하는 방법: 1. 참여하기를 눌러요 2. 참여할 명의를 모두 체크해요 3. 위에 명의 탭이 생겨요 4. 탭을 누르거나 옆으로 밀어 명의마다 구매양식을 작성해요 5. 한 명의씩 제출해요 6. 모두 제출하면 끝이에요. 시간은 한 명의씩 차례로 흘러요(본계정 20분, 타계정 15분). 앞 명의가 제출·취소되거나 시간이 끝나면 다음 명의 시간이 시작되고, 차례 전에 미리 제출해도 돼요. 내 차례 시작 때 마감까지 10분 이상 남는 명의만 고를 수 있어요. 처음에 고른 명의 수만큼만 참여되고, 참여한 뒤에는 명의를 추가할 수 없어요.">
+    <button class="btn" style="margin-top:12px" onclick="hideMultiHelp()">닫기</button>
   </div>
 </div>
 
@@ -335,8 +469,10 @@
     <p>등록된 리뷰어인지 확인 후 참여할 수 있어요.</p>
     <input class="inp" id="liName" placeholder="이름 (실명)" autocomplete="name"/>
     <input class="inp" id="liPhone" placeholder="전화번호 뒤 8자리" inputmode="numeric" maxlength="8"/>
+    <div class="li-msg" id="liMsg" role="alert" style="display:none"></div>
     <button class="btn" onclick="doVerify()">확인하고 계속하기</button>
     <button class="btn ghost" style="margin-top:8px" onclick="hideSheet()">취소</button>
+    <div class="li-reg">처음이신가요? <a href="/search#register" onclick="return goRegisterNew()">리뷰어 등록하기 →</a></div>
   </div>
 </div>
 
@@ -357,6 +493,7 @@ let PREVIEW = false;   // init에서 토큰 확보 후 확정(그 전에 호출�
 let _camp = null;          // /api/campaign/:id 공개 페이로드
 let _detail = null;        // work-detail 응답
 let _holdTick = null;
+let _cdEnd = '';   // ★ 결정 356 — 지금 세는 마감(서버가 당기면 다시 센다)
 let _pollTimer = null;
 let _campaignLoadPromise = null; // 같은 화면의 동시 새로고침은 하나의 요청만 사용
 let _campaign429Retried = false; // 429 자동 재시도는 제한 창마다 한 번만
@@ -366,10 +503,171 @@ let _pvForceOpen = true;   // 미리보기 ①단계를 '모집중'으로 가정
 let _pvSimSubmitted = false; // 미리보기 가상 제출 완료 여부(브라우저 메모리에만 존재)
 
 function $(id){ return document.getElementById(id); }
+
+/* ★ 결정 434(모집안내 점검 M1) — 위쪽 ← = 이 공고 화면을 떠나 들어온 목록으로.
+   리뷰어 홈·공유 목록(recruit)에서 들어왔으면 그 칸으로 되돌아간다(보던 자리 그대로 · 방문 기록 새 칸 0 · 그 화면은 돌아오면 목록을 다시 받는다),
+   아니면(카톡 링크로 바로 엶·다른 화면·다른 사이트·기록 없음) 리뷰어 홈을 replace. 판단은 도우미 RhSheetBack.back 한 곳(결정 413 규칙 5 와 같음) —
+   이 화면에 따로 두지 않는다. 참여 전·참여 후·완료 단계는 방문 기록을 쓰지 않으므로 ← 는 단계가 아니라 화면을 떠난다(결정 403·416).
+   도우미가 없거나 옛 도우미(back 없음)면 true — 종전 href="/" 그대로 간다. */
+function _campHeaderBack(ev){
+  const B = window.RhSheetBack;
+  if(!B || typeof B.back !== 'function') return true;
+  try{ if(ev && ev.preventDefault) ev.preventDefault(); }catch(_){}
+  B.back('/', /^\/(index(\.html)?|recruit(\.html)?)?$/);
+  return false;
+}
+
+/* ═══ ★ 결정 403 — 휴대폰 [뒤로] = 열린 창(바텀시트) 하나만 닫기 ═══
+   리뷰어 홈과 같은 도우미(js/reviewer-sheet-back.js · RhSheetBack, 결정 370·372)를 그대로 쓴다 — 이 화면에서 방문 기록
+   조작(칸 쌓기·뒤로가기 신호 받기)을 따로 만들지 않는다. 창 열기 = _sheetOpen(id) 하나 · 닫기 = _sheetClose(id) 하나(각 hide 함수가 부른다).
+   · 뒤로가기로 닫을 때 부르는 함수 = 그 창의 [취소]와 같은 hide 함수(_sheetHideOf) — 뒤로가기는 [취소]와 똑같이 닫는다.
+   · 단추·성공 뒤 닫기는 도우미가 쌓은 칸을 조용히 되돌린다 → 그다음 [뒤로] 한 번에 공고를 떠난다(헛 누름 0).
+   · 닫자마자 다른 창을 열면(명의 → 옵션 → 개수) 새 창이 그 칸을 이어 쓴다 · 겹친 창(명의 + 도움말)은 맨 위부터 하나씩.
+   · 창을 연 채 다른 화면으로 가는 길은 _sheetLeave(url) — 창 칸을 그 주소로 바꾼다(돌아왔을 때 헛 칸 0).
+   · 도우미가 없으면(옛 캐시·차단) 아무 일도 안 한다 — 창은 단추로 종전처럼 닫힌다. 구매양식 틀(결정 402)은 건드리지 않는다. */
+function _sheetHideOf(id){
+  switch(id){
+    case 'loginSheet': return hideSheet;
+    case 'optSheet':   return hideOptSheet;
+    case 'qtySheet':   return hideQtySheet;
+    case 'blogSheet':  return hideBlogSheet;
+    case 'acctSheet':  return hideAcctSheet;
+    case 'multiHelp':  return hideMultiHelp;
+    case 'acctEmpty':  return hideAcctEmpty;
+    case 'popGate':    return hidePopGate;
+  }
+  return () => _sheetClose(id);
+}
+function _sheetOpen(id){
+  const el = $(id); if(!el) return;
+  el.style.display = 'flex';
+  try{ if(window.RhSheetBack) window.RhSheetBack.opened(id, _sheetHideOf(id)); }catch(_){}
+}
+function _sheetClose(id){
+  const el = $(id); if(el) el.style.display = 'none';
+  try{ if(window.RhSheetBack) window.RhSheetBack.closed(id); }catch(_){}
+}
+function _sheetLeave(url){
+  try{ if(window.RhSheetBack && typeof window.RhSheetBack.leave === 'function'){ window.RhSheetBack.leave(url); return; } }catch(_){}
+  location.href = url;
+}
 function toast(msg){ const t=$('toast'); t.textContent=msg; t.style.display='block';
   clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none', 3200); }
-function show(view){ ['vLoading','vPre','vMissing','vJoined','vExpired','vDone','vBlogPending','vBlogRejected'].forEach(v=>$(v).style.display = v===view?'':'none'); }
+function show(view){ ['vLoading','vPre','vMissing','vJoined','vExpired','vDone','vBlogPending','vBlogRejected','vReconnect'].forEach(v=>$(v).style.display = v===view?'':'none');
+  try{ _stageAfterShow(view); }catch(_){ /* 스크롤 실패가 화면 바꾸기를 막지 않는다 */ } }
+
+/* ═══ ★ 결정 416 — 단계가 바뀌면 새 단계의 맨 위를 위쪽 띠 아래로 ═══
+   [참여하기]·[예약내역 제출]·[리뷰 캡처 제출]·구매양식 제출·Q&A 캡처 제출 뒤 화면이 바뀌어도 누른 자리(아래쪽)에 머물러
+   새 단계 맨 윗줄(예약 카드 첫 줄·방문일 칩, 완료 화면의 ✅)이 위쪽 띠 밑에 가려지던 것(실기 확인 2026-11-25).
+   · 부르는 곳은 show() 한 곳 — 종류(구매·예약·Q&A·블로그)별 사본을 두지 않는다. 단계 = 보이는 화면 + 예약 카드의 단계(예약내역/리뷰).
+   · 처음 열 때(새로고침·재방문 복원)는 올리지 않는다 — 시작 경로(_campInit)가 끝난 뒤 _stageArm() 부터.
+   · 같은 단계를 다시 그리는 것(10초 확인·다시 불러오기·옵션·개수 변경·명의 탭)은 올리지 않는다.
+   · 리뷰어가 보이는 칸(입력칸·구매양식 틀)에 입력 중이면 올리지 않는다. 움직임 줄이기 설정이면 한 번에.
+   · 화면이 바뀌면 문서 맨 위(머리 바로 아래가 새 단계 맨 위) · 같은 화면 안에서 예약 카드 단계만 바뀌면 그 카드 맨 위를
+     위쪽 띠(머리·남은 시간·명의 탭) 바로 아래로. 띠 목록은 틀 안 「보이는 자리」 계산(결정 399 _OF_PARENT_TOP_BARS)과 같다. */
+const _STAGE_TOP_BARS = '#pvBar, .hd, .holdbar, .acct-tabs';
+let _stageSeen = '';      // 마지막으로 보인 단계(불러오는 중 화면은 치지 않는다)
+let _stageArmed = false;  // 시작 경로가 끝났나 — 그 전(첫 화면)에는 올리지 않는다
+function _stageArm(){ _stageArmed = true; }
+function _stageAfterShow(view){
+  if(view === 'vLoading') return;
+  const _rcb = $('receiptBox');
+  const bk = (_rcb && _rcb.style.display !== 'none') ? _rcb : $('bookingBox');   // 🧾 434 — 영수증 카드도 같은 단계 스크롤(결정 416)
+  const sub = (view === 'vJoined' && bk && bk.style.display !== 'none' && bk.dataset && bk.dataset.stage) ? String(bk.dataset.stage) : '';
+  const key = view + (sub ? ':' + sub : '');
+  const prev = _stageSeen;
+  _stageSeen = key;
+  if(!_stageArmed || !prev || prev === key) return;
+  if(_stageTyping()) return;
+  _stageScrollTop(prev.split(':')[0] === view ? bk : null);
+}
+/** 리뷰어가 지금 보이는 칸에 입력 중인가 — 지나간 단계(숨은 칸)에 남은 커서·누른 단추는 입력 중이 아니다. */
+function _stageTyping(){
+  const a = document.activeElement;
+  if(!a || a === document.body || a === document.documentElement) return false;
+  if(!a.getClientRects || !a.getClientRects().length) return false;
+  const tag = String(a.tagName || '').toUpperCase();
+  if(tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'IFRAME' || a.isContentEditable) return true;
+  if(tag === 'INPUT') return !/^(button|submit|reset|checkbox|radio|file|image|range|color|hidden)$/i.test(String(a.type || 'text'));
+  return false;
+}
+/** el 바깥에 있고 지금 보이는 위쪽 띠의 아래 끝(화면 위에 붙었을 때) — el 안의 띠는 el 과 함께 움직이므로 치지 않는다. */
+function _stageBandBottom(el){
+  let b = 0;
+  Array.prototype.forEach.call(document.querySelectorAll(_STAGE_TOP_BARS), s => {
+    if(!s || (el && el.contains(s)) || !s.getClientRects().length) return;
+    const cs = getComputedStyle(s);
+    if(cs.position !== 'sticky' && cs.position !== 'fixed') return;
+    b = Math.max(b, (parseFloat(cs.top) || 0) + s.getBoundingClientRect().height);
+  });
+  return b;
+}
+/** el 없으면 문서 맨 위 · 있으면 el 맨 위를 위쪽 띠 바로 아래로. */
+function _stageScrollTop(el){
+  let y = 0;
+  if(el){
+    const cur = window.scrollY || window.pageYOffset || 0;
+    y = Math.max(0, Math.round(el.getBoundingClientRect().top + cur - _stageBandBottom(el)));
+  }
+  let reduce = false;
+  try{ reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }catch(_){}
+  try{ window.scrollTo({ top:y, left:0, behavior: reduce ? 'auto' : 'smooth' }); }
+  catch(_){ window.scrollTo(0, y); }
+}
 function showPre(){ if(_camp) renderPre(); else show('vPre'); } // renderPre가 참여 버튼 상태도 복원(N4)
+
+/* ═══ ★ 결정 397 — 공고 화면 서버 호출 도우미 (시간 제한 · 끊김과 서버 응답 구분 · 쉬운 한국어) ═══
+   · 이 화면의 서버 호출은 모두 _campFetch 를 지난다. 요청 주소·본문·머리는 부르는 쪽이 준 그대로다(signal 만 더한다).
+   · 응답이 오면 { ok, status, headers, j, bad } — j = 읽은 JSON(못 읽으면 {} 이고 bad:true). 성공 응답의 뜻은 종전과 같다.
+   · 서버에 닿지 못함(끊김)·시간 초과는 던진다 — e.transport = true(시간 초과면 e.timeout) · 메시지는 쉬운 한국어(결정 359 문구).
+   · 화면 문구는 api.js 의 apiFriendlyErrorMessage(단일 출처)를 쓰고, 옛 api.js 라 함수가 없으면 같은 문구로 접는다. */
+const _CAMP_FETCH_TIMEOUT_MS = 15000;
+const _CAMP_MSG_NET    = '인터넷 연결이 불안정해요. 잠시 후 다시 시도해 주세요.';
+const _CAMP_MSG_SLOW   = '응답이 늦어지고 있어요. 잠시 후 다시 시도해 주세요.';
+const _CAMP_MSG_SERVER = '서버에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요.';
+function _campNetErr(timeout){
+  const e = new Error(timeout ? _CAMP_MSG_SLOW : _CAMP_MSG_NET);
+  e.name = 'CampNetError'; e.transport = true; e.networkError = true;
+  if(timeout) e.timeout = true;
+  return e;
+}
+/** 서버가 답은 했지만 일시 장애(5xx·응답을 못 읽음)일 때 던지는 예외 — 사유(reason)가 붙은 응답은 업무상 거절이라 여기에 넣지 않는다. */
+function _campServerErr(status){
+  const e = new Error(_CAMP_MSG_SERVER); e.name = 'CampServerError'; e.server = true; e.httpStatus = status || 0; return e;
+}
+async function _campFetch(url, opts, o){
+  const ms = (o && o.timeoutMs) || _CAMP_FETCH_TIMEOUT_MS;
+  const ac = (typeof AbortController === 'function') ? new AbortController() : null;
+  let timer = null;
+  // 시간 제한은 본문 읽기까지 덮는다(헤더만 오고 본문이 멈추는 경우). 먼저 실패를 정하고 그다음 요청을 끊는다.
+  const expire = new Promise((_, rej) => { timer = setTimeout(() => { rej(_campNetErr(true)); try{ if(ac) ac.abort(); }catch(_){} }, ms); });
+  try{
+    let r;
+    try{ r = await Promise.race([fetch(url, ac ? Object.assign({}, opts || {}, { signal: ac.signal }) : opts), expire]); }
+    catch(e){ throw (e && e.transport) ? e : _campNetErr(!!(e && e.name === 'AbortError')); }
+    let j = {}, bad = false;
+    try{
+      if(o && o.blob){ const b = await Promise.race([r.blob(), expire]); return { ok: !!r.ok, status: r.status, headers: r.headers, j, bad: false, blob: b }; }   // 🧾 434 — 내 영수증 사진(본문 = 사진)
+      const v = await Promise.race([r.json(), expire]);
+      if(v && typeof v === 'object') j = v; else bad = true;
+    }catch(e){ if(e && e.transport) throw e; bad = true; }
+    return { ok: !!r.ok, status: r.status, headers: r.headers, j, bad };
+  } finally { clearTimeout(timer); }
+}
+/** 응답은 왔지만 「잠깐의 서버 문제」인가 — 못 읽은 응답(배포 중 HTML 등) · 사유 없는 5xx. 사유가 있으면 서버의 진짜 판정이다.
+ *  (429 는 서버가 JSON 사유·문구를 준다 — 부르는 쪽이 그 문구를 그대로 보인다. 못 읽은 429 는 bad 로 여기에 든다.) */
+function _campTempFail(r){
+  if(!r) return true;
+  if(r.bad) return true;
+  return !r.ok && r.status >= 500 && !(r.j && r.j.reason);
+}
+/** 실패를 리뷰어가 읽을 문장으로 — 서버가 준 한국어 사유는 그대로, 영어 개발자 문구는 쉬운 말로. */
+function _campErrText(e, fallback){
+  if(typeof apiFriendlyErrorMessage === 'function') return apiFriendlyErrorMessage(e, fallback);
+  const m = String((e && e.message) || '');
+  return /[가-힣]/.test(m) ? m : (fallback || _CAMP_MSG_NET);
+}
+/* ═══ 결정 397 도우미 끝 ═══ */
 
 /* ═══ 세션 (index.html·search-app.js와 동일 키·포맷) ═══ */
 function getSession(){
@@ -386,22 +684,36 @@ function saveSession(name, phone8, reviewerToken){
   try{ localStorage.setItem('iad_reviewer_user', JSON.stringify({name, phone:phone8, phone8:session.phone8, reviewerToken:session.reviewerToken})); }catch(_){}
   return session;
 }
-function needLogin(then){ _afterLogin = then || null; $('loginSheet').style.display='flex'; }
-function hideSheet(){ $('loginSheet').style.display='none'; }
+function needLogin(then){ _afterLogin = then || null; const m = $('liMsg'); if(m){ m.textContent = ''; m.style.display = 'none'; } _sheetOpen('loginSheet'); }
+function hideSheet(){ _sheetClose('loginSheet'); }
+/** ★ 결정 417 — 본인 확인 실패 안내를 창 안에 남긴다(토스트는 3초 뒤 사라지고 [취소]를 덮는다). 문구는 서버가 준 그대로. */
+function _liMsg(text){
+  const m = $('liMsg'); if(!m) return;
+  m.textContent = text || '';
+  m.style.display = text ? '' : 'none';
+}
 async function doVerify(){
   const name = $('liName').value.trim();
   const p8 = $('liPhone').value.replace(/\D/g,'');
   if(!name) return toast('이름을 입력해주세요');
   if(p8.length!==8) return toast('전화번호 뒤 8자리를 입력해주세요');
+  _liMsg('');
   try{
-    const r = await fetch(API_BASE_URL + '/api/reviewer/verify?phone8=' + encodeURIComponent(p8) + '&name=' + encodeURIComponent(name));
-    const j = await r.json();
-    if(!j || !j.ok){ toast(j && j.error ? j.error : '등록된 리뷰어를 찾을 수 없어요'); return; }
+    const r = await _campFetch(API_BASE_URL + '/api/reviewer/verify?phone8=' + encodeURIComponent(p8) + '&name=' + encodeURIComponent(name));
+    const j = r.j;
+    if(_campTempFail(r)){ toast(_CAMP_MSG_SERVER); _liMsg(_CAMP_MSG_SERVER); return; }   // ★ 결정 397 — 서버 일시 오류를 「등록된 리뷰어 없음」으로 말하지 않는다
+    if(!j || !j.ok){ const msg = j && j.error ? j.error : '등록된 리뷰어를 찾을 수 없어요'; toast(msg); _liMsg(msg); return; }
     saveSession(j.name || name, p8, j.reviewerToken);
     hideSheet();
     const fn = _afterLogin; _afterLogin = null;
     if(fn) fn();
-  }catch(e){ toast('확인 중 오류: ' + e.message); }
+  }catch(e){ const msg = _campErrText(e); toast(msg); _liMsg(msg); }
+}
+/** ★ 결정 417 — 본인 확인 창의 「처음이신가요? 리뷰어 등록하기」: 등록 화면에 돌아올 공고를 넘기고(결정 045 returnCamp 와 같은 방식 ·
+ *  등록 화면이 형식을 다시 검사한다), 등록이 끝나면 등록 화면이 이 공고로 돌려보낸다. 창을 연 채 떠나므로 _sheetLeave(결정 403). */
+function goRegisterNew(){
+  _sheetLeave('/search?returnCamp=' + encodeURIComponent(CAMP_ID) + '#register');
+  return false;
 }
 
 /* ═══ 홀드 저장 (v2 — 명의별 맵) ═══
@@ -482,10 +794,10 @@ function recoverActiveHolds(preferredPhone){
   if(!s) return Promise.resolve(false);
   _holdRecoveryPromise = (async ()=>{
     try{
-      const r = await fetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) + '/my-active-holds', {
+      const r = await _campFetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) + '/my-active-holds', {
         headers:_getAuthHeaders(), cache:'no-store'
-      });
-      const j = await r.json().catch(()=>({}));
+      }, { timeoutMs: 10000 });
+      const j = r.j;
       if(!r.ok || !j.ok || !Array.isArray(j.holds) || !j.holds.length) return false;
       // 서버 홀드를 저장하기 전에 기존 활성 명의를 잡아야 한다. 저장 후 읽으면
       // 빈 저장소에서도 첫 복구 명의가 "기존 선택"처럼 보여 로그인 명의보다 앞선다.
@@ -498,7 +810,8 @@ function recoverActiveHolds(preferredPhone){
         m[p8] = {
           applicationId:h.applicationId, holdToken:String(h.holdToken), phone8:p8,
           expiresAt:h.expiresAt || null, optionKey:h.optionKey || '', name:h.name || '',
-          isSub:!!h.isSub, ownerPhone8:_p8(h.ownerPhone8 || s.phone8)
+          isSub:!!h.isSub, ownerPhone8:_p8(h.ownerPhone8 || s.phone8),
+          startsAt:h.startsAt || null, chainState:h.chainState || null   // ★ 결정 356 — 서버가 준 차례 정보(없으면 종전)
         };
         if(!recovered.includes(p8)) recovered.push(p8);
       }
@@ -512,6 +825,92 @@ function recoverActiveHolds(preferredPhone){
     }catch(_){ return false; }
   })().finally(()=>{ _holdRecoveryPromise = null; });
   return _holdRecoveryPromise;
+}
+
+/* ═══ ★ 결정 356 — 차례 타이머(화면 쪽). 서버가 준 값으로만 대기/진행·마감을 바꾼다. 토큰은 서버가 '만료'라고 할 때만 지운다. ═══ */
+function _chainOn(){ return !!(_camp && _camp.holdChain === true) && _acctMultiPick(); }
+/** 서버 차례 정보(work-detail.chain) 반영 — 없으면(구서버) 아무것도 안 바꾼다 · 지우지 않는다 · 모르는 명의는 복구만(재시도 없음). */
+let _chainRecoverAt = 0;
+function _applyChainView(list){
+  if(PREVIEW || !Array.isArray(list)) return false;
+  const m = _allHolds(), byApp = {}; let changed = false, unknown = false;
+  Object.keys(m).forEach(k => { if(m[k] && m[k].applicationId) byApp[String(m[k].applicationId)] = k; });
+  for(const c of list){
+    const k = c && byApp[String(c.applicationId)]; if(!k){ unknown = true; continue; }
+    const h = m[k];
+    const nx = { expiresAt: isFinite(Date.parse(c.expiresAt || '')) ? c.expiresAt : h.expiresAt,
+                 startsAt: c.sequential ? (c.startsAt || null) : null, chainState: c.sequential ? c.state : null };
+    for(const f in nx) if(h[f] !== nx[f]){ h[f] = nx[f]; changed = true; }
+  }
+  if(changed) _saveHolds(m);
+  if(unknown && Date.now() - _chainRecoverAt > 30000){ _chainRecoverAt = Date.now(); recoverActiveHolds().then(ok => { if(ok) renderAcctTabs(); }); }
+  return changed;
+}
+/** 로컬 0초 → 서버에 한 번 묻고, 만료라고 할 때만 정리한다(RED-13). 보고 있는 명의가 하나뿐이면 결정 351 대로 만료 화면부터 띄운다(토큰은 남김). */
+const _expiryAsk = {};
+async function _confirmHoldExpiry(p8, opt){
+  const h = getHold(p8); if(!h) return;
+  const active = !!(opt && opt.active), st = _expiryAsk[p8] || (_expiryAsk[p8] = { at: 0, n: 0 });
+  if(Date.now() - st.at < Math.min(60000, 4000 * Math.pow(2, st.n))) return;
+  st.at = Date.now();
+  const alone = active && Object.keys(_allHolds()).length <= 1;
+  if(alone) show('vExpired');
+  let r = null, j = null;
+  try{
+    r = await _campFetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) + '/work-detail?phone8=' + encodeURIComponent(h.phone8)
+      + '&holdToken=' + encodeURIComponent(h.holdToken), { cache:'no-store' });
+    j = r.j;
+  }catch(_){ j = null; }
+  if(j && (j.reason === 'expired' || j.reason === 'no_hold')){ delete _expiryAsk[p8]; return active ? releaseExpiredHold(h) : _expireOtherTab(p8); }
+  if(r && r.ok && j && j.ok){
+    delete _expiryAsk[p8];
+    if(j.serverNow) CampCards.setServerNow(j.serverNow);
+    if(!_applyChainView(j.chain) && j.application && j.application.expiresAt){ const m = _allHolds(); if(m[p8]){ m[p8].expiresAt = j.application.expiresAt; _saveHolds(m); } }
+    if(_isDoneDetail(j)){ if(active){ if(!_tabDoneActive()) renderDone(); } else _onTabSubmittedP8(p8, {}); return; }
+    if(active){ if(alone) show('vJoined'); startHoldCountdown(j.application.expiresAt); }
+    renderAcctTabs(); return;
+  }
+  st.n++;   // 확인 불가(오프라인·429) — 토큰은 남긴다. 다음 틱이 간격을 늘려 다시 묻는다.
+  if(active) setTimeout(() => _confirmHoldExpiry(p8, opt), Math.min(60000, 4000 * Math.pow(2, st.n)));
+}
+/** 명의 고르기 어림 — 서버 shapeLink 와 같은 규칙(가드가 같은 표로 대조). 쓰는 값은 전부 서버가 준 것. */
+function _chainPreview(order){
+  const c = _camp || {}, now = CampCards.serverNow(), m = _allHolds();
+  const close = Date.parse(c.closesAt || ''), cut0 = Date.parse(c.cutoffAt || '');
+  const cut = isFinite(close) ? (isFinite(cut0) ? cut0 : close - (Number(c.close_buffer_min ?? 10) || 0) * 60000) : NaN;
+  let tail = now; Object.keys(m).forEach(k => { const e = Date.parse((m[k] && m[k].expiresAt) || ''); if(e > now) tail = Math.max(tail, e); });
+  const main = Number(c.hold_ttl_min) || 20, sub = Number(c.sub_hold_ttl_min) || 15;
+  return order.map(r => {
+    const full = Math.max(1, r.type === 'sub' ? sub : main) * 60000, st = tail;
+    // 서버 shapeLink 와 같은 규칙: 기다리는 명의(st > now)는 마감까지 최소 10분(답 24① — 마감 전 막기 0분 공고 포함)
+    const cutW = (st > now && isFinite(close)) ? (isFinite(cut) ? Math.min(cut, close - 600000) : close - 600000) : cut;
+    if(isFinite(cutW) && !(st < cutW)) return { p8: r.phone8, ok: false, startsAt: st };
+    const en = isFinite(close) ? Math.min(st + full, close) : st + full; tail = en;
+    return { p8: r.phone8, ok: true, startsAt: st, endsAt: en, clipped: en < st + full };
+  });
+}
+/** 체크를 바꿀 때마다 — 위에서부터 다시 계산해 차례가 안 오는 명의를 잠근다(체크는 풀린다). 위 명의를 빼면 다시 풀린다. */
+function _refreshChainLocks(box, rows){
+  if(!_chainOn()) return;
+  const picked = [];
+  rows.forEach((r, k) => {
+    const el = box.children[k]; if(!el || !(r.state === 'ok' || r.state === 'verify')) return;
+    const p = _chainPreview(picked.concat([r])).pop();
+    const sub = el.querySelector('.sub');
+    if(!p.ok){
+      el.classList.add('dis', 'chain-late'); el.classList.remove('sel');
+      el.setAttribute('aria-checked', 'false'); el.setAttribute('aria-disabled', 'true');
+      if(sub) sub.textContent = '오늘 마감 전에 차례가 안 와요 · ***' + r.phone8.slice(-4);
+      return;
+    }
+    el.classList.remove('dis', 'chain-late'); el.removeAttribute('aria-disabled');
+    if(sub) sub.textContent = _acctStateText(r) + ' · ' + CampCards._fmtHM(new Date(p.startsAt).toISOString()) + '~'
+      + CampCards._fmtHM(new Date(p.endsAt).toISOString()) + (p.clipped ? '(마감까지)' : '') + ' · ***' + r.phone8.slice(-4);
+    if(el.classList.contains('sel')) picked.push(r);
+  });
+  _acctSelMany = rows.filter((x, k) => box.children[k] && box.children[k].classList.contains('sel'));
+  _acctSel = _acctSelMany[0] || null;
+  _syncAcctGo();
 }
 
 /* ═══ 작업내용 표시 정규화 (표시 직전 · 스냅샷 불변 · 문제 패턴일 때만 개입) ═══ */
@@ -549,10 +948,28 @@ function _renderGateBlocked(j){
   renderPre();
 }
 
+/* ═══ ★★ 결정 432(모집안내 점검 M2) — 「이 공고는 끝났다」는 참여 거절 ═══
+   보관된 공고(403 archived)·모집 종료(409 closed)는 다시 눌러도 같은 답이다. 그 거절을 받으면 화면을 **끝난 모습**으로 바꾸고,
+   다시 받아도(15초 갱신·카운트다운 — 옛 서버는 보관 공고를 여전히 'open' 으로 보낸다) 그 모습을 유지한다.
+   종전엔 토스트 뒤 다시 받은 상태가 'open' 이라 [참여하기]가 되살아나 리뷰어가 같은 거절을 반복해서 받았다.
+   ★ 다시 열릴 수 있는 거절(오늘 마감·잔여 대기·품절 멈춤·오픈 전·명의 사유)은 넣지 않는다 — 그건 다시 받은 상태를 따른다.
+   ★ 덮기는 이 화면(탭)이 살아 있는 동안만 — 새로 열면 서버 상태부터 다시 본다(서버가 언제나 최종 권위). */
+const _ENDED_REFUSALS = ['archived', 'closed'];
+let _endedMask = null;   // null | 'archived' | 'closed'
+function _isEndedRefusal(j){
+  return !!(j && typeof j.reason === 'string' && _ENDED_REFUSALS.indexOf(j.reason) >= 0);
+}
+function _applyEndedMask(c){
+  if(!_endedMask || !c) return c;
+  if(c.state !== 'closed'){ c.state = 'closed'; c.stateReason = _endedMask === 'archived' ? 'archived' : ''; }
+  if(_endedMask === 'archived' && !c.stateReason) c.stateReason = 'archived';
+  return c;
+}
+
 /* ═══ 참여 전 화면 ═══ */
 function renderPre(){
   const c = _camp;
-  $('hdTitle').textContent = c.title || '캠페인';
+  $('hdTitle').textContent = c.title || '모집공고';
   CampCards.startTicker(loadCampaign);   // 카드 CSS 주입 + preopen 카운트다운 틱(S2)
   // ★ 미리보기 '모집중 가정' — 카드도 열린 모습으로 그린다(리본 '모집 종료'·회색 오버레이 제거).
   //   서버 데이터(_camp)는 건드리지 않고 **그리는 값만** 덮는다(토글을 끄면 즉시 실제 상태로 복귀).
@@ -566,12 +983,20 @@ function renderPre(){
     const b = pc.querySelector('.pbtn'); if(b) b.style.display='none'; }
   const ttl = holdTtlText();
   // 💬 321: Q&A 는 구매가 없다 — 신청하면 오늘 자리가 정해지고 1시간(그날 자정 중 빠른 쪽) 안에 캡처 제출
-  $('preNotice').textContent = isQnaCampaign()
+  $('preNotice').textContent = isReceiptCampaign()
+    ? '참여하면 이 매장의 영수증 1장이 바로 정해져요. 기간 안에 편한 날 매장에 방문해 그 영수증으로 네이버 영수증 리뷰를 남기고 리뷰 캡처를 올려 주세요. 결제는 하지 않아요(업체 부담) — 리뷰를 올리면 리뷰비를 드려요.'
+    : isBookingCampaign()
+    ? '방문할 날짜를 고르고 참여하면 그 날 자리가 바로 잡혀요. ' + (c.cutoffAt ? '늦어도 ' + CampCards._fmtHM(c.closesAt) + '까지' : ttl + ' 안에') +
+      ' 네이버 예약을 마치고 예약번호와 예약내역 캡처를 제출해야 해요. 방문 뒤에는 리뷰 캡처를 올려 주세요.'
+    : isQnaCampaign()
     ? '참여하면 오늘 남길 문의가 바로 정해져요. 1시간 안에(밤 12시를 넘기지 않게) 상품 페이지에 문의를 등록하고 캡처를 제출해야 해요. 밤 11시 50분부터는 새로 참여할 수 없어요.\n' +
       '이 캠페인은 상품을 사지 않아요. 문의를 남기고 캡처를 내면 참여비를 받아요.'
     : '지금 참여하면 ' + (c.cutoffAt ? '늦어도 ' + CampCards._fmtHM(c.closesAt) + '까지' : ttl + ' 안에') +
     ' 구매와 구매양식 제출까지 완료해야 해요. 시간이 지나 자동 취소돼도 구매양식을 제출하지 않았다면 다시 참여할 수 있어요.\n' +
     '이 캠페인은 상품을 직접 구매(선결제)한 뒤 리뷰비와 함께 환급받는 방식이에요.';
+  if($('preLockBox')) $('preLockBox').style.display = (isBookingCampaign() || isReceiptCampaign()) ? 'none' : '';   // 📅 409: 예약 공고는 위 매장 안내가 대신한다(세로 길이 줄이기) · 🧾 434 영수증도
+  renderBookingPre();
+  renderReceiptPre();
   if($('preLockText')) $('preLockText').innerHTML = isQnaCampaign()
     ? '남길 문의(공개 문구 또는 비밀글)와 캡처 제출 창은<br/>참여 후에 확인할 수 있어요.'
     : '상품·옵션·결제금액, 유입가이드, 구매양식은<br/>참여 후에 확인할 수 있어요.';
@@ -580,14 +1005,15 @@ function renderPre(){
   jb.disabled = st !== 'open';
   jb.textContent = st==='open' ? '참여하기'
     : st==='preopen' ? ((CampCards._fmtOpenLabel ? CampCards._fmtOpenLabel(c.opensAt).replace(/^매일 /, '').replace(/ 오픈$/, '') : CampCards._fmtHM(c.opensAt)) + ' 오픈 예정')
-    : st==='cutoff' ? '오늘 참여 마감'
+    : st==='cutoff' ? '오늘 마감'
     : c.stateReason==='rest_day' ? '오늘은 진행이 없어요'
-    : st==='daily_done' ? '오늘은 마감되었어요'
+    : st==='daily_done' ? '오늘 마감'
     : st==='soft_full' ? '잔여 대기 중'
     : '모집 종료';
   const _md = (CampCards._fmtMD ? CampCards._fmtMD : () => '');
   $('preFootNote').textContent =
-      c.stateReason==='rest_day' ? (c.nextWorkDate ? '다음 진행일은 ' + _md(c.nextWorkDate) + '이에요' : '다음 진행일이 정해지면 다시 열려요')
+      c.stateReason==='archived' ? (c.stateMessage || '모집이 끝난 공고예요')   // ★ 결정 432 — 보관(내린) 공고
+    : c.stateReason==='rest_day' ? (c.nextWorkDate ? '다음 진행일은 ' + _md(c.nextWorkDate) + '이에요' : '다음 진행일이 정해지면 다시 열려요')
     : c.stateReason==='schedule_ended' ? (c.endDate ? _md(c.endDate) + '로 일정이 끝났어요' : '일정이 끝났어요')
     : (st==='daily_done' && c.opensAt) ? ('내일 ' + CampCards._fmtHM(c.opensAt) + ' 다시 오픈돼요') : '';
   // 옵션 등록 캠페인인데 선택 가능한 옵션이 0이면 캠페인이 open이어도 마감 표시(리뷰 나잇 #1)
@@ -601,6 +1027,13 @@ function renderPre(){
   if(PREVIEW && _pvForceOpen){ jb.disabled = false; jb.textContent = '참여하기'; $('preFootNote').textContent = ''; }
   // ★ 참여 리뷰어 게이트(091) 사유 고지형 — 폴링·재렌더에도 잠금 유지(마감 위장형은 _gateMask가 state를 덮는다)
   if(_gateMask === 'policy'){ jb.disabled = true; jb.textContent = '참여 불가'; }
+  // 📅 결정 409: 예약 공고인데 날짜 정보를 못 받았으면 참여를 막는다(fail-closed — 날짜 없이 신청하면 서버도 거절한다)
+  if(isBookingCampaign() && !(c && c.booking) && !(PREVIEW && _pvForceOpen)){ jb.disabled = true; jb.textContent = '날짜 정보를 불러오지 못했어요'; }
+  // 🧾 결정 434: 영수증 공고인데 안내를 못 받았으면 참여를 막는다(fail-closed) · 남은 영수증 0 = 「마감」
+  if(isReceiptCampaign() && !(PREVIEW && _pvForceOpen)){
+    if(!(c && c.receipt)){ jb.disabled = true; jb.textContent = '매장 정보를 불러오지 못했어요'; }
+    else if(st === 'soft_full' || !(Number(c.receipt.free) > 0)){ jb.disabled = true; jb.textContent = '마감 — 영수증이 모두 나갔어요'; }
+  }
   renderPreOptions();   // 옵션명+잔여(옵션 등록 캠페인만)
   renderPopNotice();    // ★ 064: 인기상품 참여 조건 안내(인기 공고만)
   _applyPopLock();      // ★ 참여권 0건이면 [참여하기] 잠금(모르면 잠그지 않는다 — 서버가 최종 권위)
@@ -655,8 +1088,8 @@ function _setPopCredit(o){ if(o) _popCredit = _popCalc(o); }
 /** 한 명의의 참여권 조회. 실패는 null(= 모름) — 0건으로 꾸미지 않는다. */
 async function _fetchPopCredit(phone8){
   try{
-    const r = await fetch(API_BASE_URL + '/api/campaign/popular-status?phone8=' + encodeURIComponent(phone8));
-    const j = await r.json();
+    const r = await _campFetch(API_BASE_URL + '/api/campaign/popular-status?phone8=' + encodeURIComponent(phone8));
+    const j = r.j;
     if(!(r.ok && j && j.ok)) return null;
     return _popCalc(j);
   }catch(_){ return null; }
@@ -781,7 +1214,7 @@ function renderPopNotice(){
    이동 전 sessionStorage에 복귀 캠페인을 기록 → 일반 제출완료 화면에서 "인기 상품으로 돌아가기" 버튼 제공. */
 async function openPopGate(gateInfo){
   const ovl = $('popGate'); if(!ovl) return;
-  ovl.style.display = 'flex';
+  _sheetOpen('popGate');
   const body = $('popGateBody');
   const cnt = $('popGateCount');
   // ★ 수치 출처는 한 곳 — 클릭으로 받은 서버 응답(gateInfo) 없으면 이미 조회해 둔 참여권 상태를 쓴다.
@@ -804,8 +1237,10 @@ async function openPopGate(gateInfo){
   }
   body.innerHTML = '<div style="padding:22px;text-align:center;color:var(--t3)"><i class="fas fa-circle-notch fa-spin"></i> 일반 모집을 불러오는 중…</div>';
   try{
-    const r = await fetch(API_BASE_URL + '/api/campaign/list');
-    const j = await r.json();
+    const r = await _campFetch(API_BASE_URL + '/api/campaign/list');
+    const j = r.j;
+    if(!r.ok || r.bad) throw _campServerErr(r.status);   // ★ 결정 397 — 못 받은 목록을 「일반 모집이 없어요」로 접지 않는다(결정 359)
+    if (window.CampCards && CampCards.seedThumbs) CampCards.seedThumbs(j);   // 결정 354 — 썸네일 빠른 길 서명
     const rows = (j.data || []).filter(x =>
       x.participation_mode && x.is_popular !== true && x.state === 'open' && String(x.id) !== String(CAMP_ID));
     if(!rows.length){
@@ -832,16 +1267,16 @@ async function openPopGate(gateInfo){
       }).join('') + '</tbody></table></div>' +
       '<div class="muted" style="margin-top:8px">구매양식을 <b>제출완료</b>하면, 이 인기 상품으로 바로 돌아갈 수 있어요.</div>';
   }catch(e){
-    body.innerHTML = '<div style="padding:20px;text-align:center;color:var(--err)">목록을 불러오지 못했어요: ' + _escAttr(e.message) + '</div>';
+    body.innerHTML = '<div style="padding:20px;text-align:center;color:var(--err)">목록을 불러오지 못했어요. ' + _escAttr(_campErrText(e)) + '</div>';
   }
 }
-function hidePopGate(){ const o=$('popGate'); if(o) o.style.display='none'; }
+function hidePopGate(){ _sheetClose('popGate'); }
 function goPopNormal(id){
   // 선택한 일반 모집을 완료하면 원래 인기 공고로 돌아갈 수 있게 보관한다.
   try{ sessionStorage.setItem('pop_return_camp', JSON.stringify({ campaignId:CAMP_ID })); }catch(_){}
-  location.href = 'campaign.html?id=' + encodeURIComponent(id);
+  _sheetLeave('campaign.html?id=' + encodeURIComponent(id));   // ★ 결정 403 — 목록 창을 연 채 떠난다
 }
-function holdTtlText(){ return ((_camp && Number(_camp.hold_ttl_min)) || 30) + '분'; } // 공개 화이트리스트의 hold_ttl_min 사용
+function holdTtlText(){ return ((_camp && Number(_camp.hold_ttl_min)) || 20) + '분'; } // 공개 화이트리스트의 hold_ttl_min 사용
 
 /* ═══ 상품옵션 (061 2단계) ═══ */
 let _optSheetMode = 'join';   // 'join' | 'change'
@@ -925,7 +1360,7 @@ function _optGroupEl(text){
 function renderPreOptions(){
   const opts = (_camp && _camp.options) || [];
   const box = $('preOptionsBox');
-  if(!opts.length){ box.style.display = 'none'; return; }
+  if(!opts.length || isBookingCampaign() || isReceiptCampaign()){ box.style.display = 'none'; return; }   // 📅 409: 매장 하나 — 남은 자리는 날짜 칸이 말한다
   box.style.display = '';
   const wrap = $('preOptions'); wrap.innerHTML = '';
   _optListItems(opts).forEach(it => {
@@ -974,7 +1409,7 @@ function openOptSheet(){
     : '선택한 옵션으로 자리가 잡혀요. 구매 전까지는 다른 옵션으로 바꿀 수 있어요.';
   $('optSheetGo').textContent = '이 옵션으로 참여';
   _renderOptSheetList((_camp && _camp.options) || [], null);
-  $('optSheet').style.display = 'flex';
+  _sheetOpen('optSheet');
 }
 function openChangeOptSheet(){
   if(!_detail) return;
@@ -984,9 +1419,9 @@ function openChangeOptSheet(){
   $('optSheetNote').textContent = '이미 구매하셨다면 구매한 옵션과 같은지 꼭 확인 후 변경하세요. 변경하면 구매양식이 새로고침돼요.';
   $('optSheetGo').textContent = '이 옵션으로 변경';
   _renderOptSheetList(_detail.options || [], (_detail.application && _detail.application.optionKey) || null);
-  $('optSheet').style.display = 'flex';
+  _sheetOpen('optSheet');
 }
-function hideOptSheet(){ $('optSheet').style.display = 'none'; }
+function hideOptSheet(){ _sheetClose('optSheet'); }
 function onOptSheetConfirm(){
   if(!_optSheetSel) return toast('옵션을 선택해주세요');
   if(_optSheetMode === 'join_identity') { hideOptSheet(); _applyInitialAcct(_optSheetSel); }
@@ -1035,13 +1470,14 @@ function openQtySheet(p){
     list.appendChild(div);
   });
   $('qtySheetGo').disabled = true;
-  $('qtySheet').style.display = 'flex';
+  _sheetOpen('qtySheet');
 }
-function hideQtySheet(){ $('qtySheet').style.display = 'none'; }
+function hideQtySheet(){ _sheetClose('qtySheet'); }
 function onQtySheetConfirm(){
   const p = _qtyPending;
   if(!p || !_qtySel) return toast('구매수량을 선택해주세요');
   hideQtySheet();
+  if(p.mode === 'join' && p.many) return _applyMany(p.optionKey, p.many, _qtySel);   // 결정 353: 한 번 고른 개수로 모두
   if(p.mode === 'join') return _doApply(p.optionKey, p.sub, _qtySel);
   if(p.mode === 'change_opt') return _doChangeOption(p.optionKey, _qtySel);
   return _doChangeQty(_qtySel);
@@ -1062,17 +1498,17 @@ async function _doChangeQty(qty){
   const h = getHold(); if(!h) return;
   toast('구매수량 변경 중…');
   try{
-    const r = await fetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) + '/change-option', {
+    const r = await _campFetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) + '/change-option', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ phone8: h.phone8, holdToken: h.holdToken, purchaseQty: qty })
     });
-    const j = await r.json().catch(()=>({}));
+    const j = r.j;
     if(r.ok && j.ok){ toast(j.unchanged ? '같은 개수예요' : '구매수량이 바뀌었어요'); await enterJoined(); return; }
     const q = _detail && _detail.qty;
     if(_qtyRetryFromServer(j, { mode:'change', cur: q && q.purchaseQty, views: q && q.tiers })) return;
     if(j.reason === 'not_changeable'){ toast('지금은 바꿀 수 없어요'); await enterJoined(); return; }
-    toast(j.error || '구매수량을 바꿀 수 없어요');
-  }catch(e){ toast('오류: ' + e.message); }
+    toast(_campTempFail(r) ? _CAMP_MSG_SERVER : (j.error || '구매수량을 바꿀 수 없어요'));
+  }catch(e){ toast(_campErrText(e)); }
 }
 function renderJoinedQty(j){
   const box = $('joinedQtyBox'); const q = j && j.qty;
@@ -1093,7 +1529,14 @@ let _acctSel = null;       // 시트에서 고른 명의 { type:'self'|'sub', na
 let _acctOptKey = null;    // 옵션 공고에서 명의 선택 후 이어질 옵션키
 let _acctNext = 'apply';   // apply | option — 최초 참여는 명의를 먼저 고른 뒤 옵션으로 이동
 let _initialAcctSel = null;
+/* ★ 결정 353 — 여러 명의 한 번에 참여: 「타계정 허용」 공고(블로그·Q&A 제외)에서는 명의 고르기 창이 여러 개 체크.
+   체크한 명의마다 차례로 /apply 를 보내고(서버 규칙 그대로 — 명의당 1건·동시 10건·타계정 하루 한도),
+   자리를 잡은 명의만 탭이 된다. 옵션·구매수량은 한 번만 골라 모두 같게(답 3A). */
+let _acctSelMany = [];      // 시트에서 체크한 명의들(화면 순서)
+let _initialAcctSels = null; // 옵션 고르기로 넘어갈 때 들고 가는 체크 목록(2개 이상일 때만)
+function _acctMultiPick(){ return multiEnabled() && !isBlogCampaign() && !isQnaCampaign() && !isBookingCampaign() && !isReceiptCampaign(); }   // 📅 409: 예약은 명의마다 날짜를 고른다
 const _acctBlocked = {};   // 서버가 거절한 명의 p8 → 사유문구(재선택 유도용, 세션 한정)
+const _chainLate = new Set(); // ★ 결정 356 — chain_after_close 로 잠근 명의(시트를 다시 열 때 새로 판정)
 let _repurchaseAccounts = {};
 
 function multiEnabled(){ return !!(_camp && _camp.multi_account_mode === true); }
@@ -1106,15 +1549,15 @@ async function loadSubs(force){
   if(_subs && !force) return _subs;
   const s = getSession(); if(!s) return (_subs = []);
   try{
-    const r = await fetch(API_BASE_URL + '/api/reviewer/profile/secure', { headers:_getAuthHeaders() });
-    const j = await r.json().catch(()=>({}));
+    const r = await _campFetch(API_BASE_URL + '/api/reviewer/profile/secure', { headers:_getAuthHeaders() });
+    const j = r.j;
     if(!r.ok || !j || !j.ok) throw new Error((j && j.error) || '명의 정보를 불러오지 못했습니다.');
     const identities = (j && j.profile && j.profile.identities) || [];
     _subs = Array.isArray(identities)
       ? identities.filter(x => x && x.type === 'sub' && x.name && x.phone && !x.merged)   // 담당자가 합친 명의(옛 번호)는 고르는 목록에서 숨김(조각 4)
       : [];
     _subsLoadError = null;
-    try { const sr = await fetch(API_BASE_URL + '/api/campaign/my-repurchase-status?ids=' + encodeURIComponent(CAMP_ID), { headers:_getAuthHeaders() }); const sj = await sr.json().catch(()=>({})); const e = sj && sj.ok && sj.status && sj.status[CAMP_ID]; _repurchaseAccounts = {}; ((e && e.accounts) || []).forEach(a => { if(a && a.phone8) _repurchaseAccounts[_p8(a.phone8)] = a; }); } catch (_) { _repurchaseAccounts = {}; }
+    try { const sr = await _campFetch(API_BASE_URL + '/api/campaign/my-repurchase-status?ids=' + encodeURIComponent(CAMP_ID), { headers:_getAuthHeaders() }); const sj = sr.j; const e = sj && sj.ok && sj.status && sj.status[CAMP_ID]; _repurchaseAccounts = {}; ((e && e.accounts) || []).forEach(a => { if(a && a.phone8) _repurchaseAccounts[_p8(a.phone8)] = a; }); } catch (_) { _repurchaseAccounts = {}; }
   }catch(e){ _subs = null; _subsLoadError = e; }
   return _subs;
 }
@@ -1159,27 +1602,43 @@ function _acctStateText(r){
   return r.state === 'joined' ? '이 공고에 참여중'
     : r.state === 'same_phone' ? '본계정과 같은 번호 — 별도 참여 불가'
     : r.state === 'invalid' ? '전화번호를 확인해주세요'
-    : r.state === 'repurchase' ? new Date(r.repurchase.availableFrom).toLocaleDateString('ko-KR',{month:'numeric',day:'numeric'}) + ' 이후 재참여 가능'
+    : r.state === 'repurchase' ? new Date(r.repurchase.availableFrom).toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric'}) + ' 이후 재참여 가능'
     : r.state === 'verify' ? '신청 시 재참여 이력 확인'
     : r.state === 'login_only' ? '현재 로그인한 명의만 선택 가능'
     : r.state === 'nocredit' ? base + '참여권 없음 — 최근 1일 일반 모집 제출 후 가능'
     : (r.blockMsg || base + '참여 가능' + (r.credits > 0 ? ' · 참여권 ' + r.credits + '건' : ''));
 }
 function renderAcctList(){
-  const box = $('acctSheetList'); box.innerHTML = ''; _acctSel = null;
+  const box = $('acctSheetList'); box.innerHTML = ''; _acctSel = null; _acctSelMany = [];
   const rows = _acctRows();
+  const many = _acctMultiPick();
   rows.forEach((r, i) => {
     const pickable = r.state === 'ok' || r.state === 'verify';
     const div = document.createElement('div');
     div.className = 'optrow' + (pickable ? '' : ' dis');
-    div.innerHTML = '<span class="radio"></span><div class="oi"><div class="nm">' + _escAttr(r.name) +
+    div.innerHTML = '<span class="' + (many ? 'chk' : 'radio') + '"></span><div class="oi"><div class="nm">' + _escAttr(r.name) +
       (r.type === 'self' ? ' <span style="font-size:.62rem;color:var(--p-dark)">본계정</span>' : '') +
       '</div><div class="sub">' + _escAttr(_acctStateText(r)) + ' · ***' + _escAttr(r.phone8.slice(-4)) + '</div></div>' +
       (r.state === 'joined' ? '<span class="obadge cur">참여중</span>'
         : r.state === 'nocredit' ? '<span class="obadge soldout">참여권 0</span>'
         : r.state === 'verify' ? '<span class="obadge">확인</span>'
         : (pickable ? '' : '<span class="obadge soldout">불가</span>'));
-    if(pickable){
+    if(pickable && many){
+      // 여러 개 체크 — 누를 때마다 넣고 빼기. 순서는 목록 순서(본계정 먼저) = 탭 순서.
+      div.setAttribute('role', 'checkbox'); div.setAttribute('aria-checked', 'false'); div.tabIndex = 0;
+      const toggle = () => {
+        if(div.classList.contains('chain-late')) return;   // ★ 결정 356 — 차례가 안 오는 명의는 못 고른다
+        const on = !div.classList.contains('sel');
+        div.classList.toggle('sel', on); div.setAttribute('aria-checked', String(on));
+        _acctSelMany = rows.filter((x, k) => box.children[k] && box.children[k].classList.contains('sel'));
+        _acctSel = _acctSelMany[0] || null;
+        _syncAcctGo();
+        _refreshChainLocks(box, rows);   // ★ 결정 356 — 위 명의를 넣고 빼면 아래 명의의 차례 시각·잠금이 바뀐다
+      };
+      div.onclick = toggle;
+      div.onkeydown = (e) => { if(e.key === ' ' || e.key === 'Enter'){ e.preventDefault(); toggle(); } };
+    }
+    else if(pickable){
       div.onclick = () => {
         _acctSel = r;
         [...box.children].forEach(c => c.classList.remove('sel'));
@@ -1190,15 +1649,39 @@ function renderAcctList(){
     box.appendChild(div);
   });
   $('acctSheetGo').disabled = true;
+  if(many) _syncAcctGo();
+  if(many) _refreshChainLocks(box, rows);   // ★ 결정 356
   const canAny = rows.some(r => r.state === 'ok' || r.state === 'verify');
   const onlyNoCredit = !canAny && rows.some(r => r.state === 'nocredit');
   $('acctSheetNote').textContent = canAny
-    ? '선택한 명의로 자리가 잡혀요. 타계정 건은 제한시간이 더 짧아요(기본 10분).'
+    ? (many
+      // ★ 결정 353(답 2A): 순서대로 흐르는 시간은 3단계 — 지금은 체크한 명의 모두 참여하는 순간 각자 시간이 시작된다(서버 규칙 그대로)
+      ? (_chainOn()
+        // ★ 결정 356 — 서버가 차례 줄을 만들 수 있다고 알릴 때만(없으면 아래 종전 문구 · RED-04)
+        ? '한 명의씩 차례로 시간이 흘러요 — 본계정 ' + ((_camp && Number(_camp.hold_ttl_min)) || 20) + '분 · 타계정 ' + ((_camp && Number(_camp.sub_hold_ttl_min)) || 15) + '분. 앞 명의가 제출·취소되거나 시간이 끝나면 다음 명의 시간이 시작돼요(차례 전에 미리 제출해도 돼요). 오늘 마감 전에 차례가 오지 않는 명의는 고를 수 없어요.'
+        : '체크한 명의 모두 지금 바로 제한시간이 시작돼요 — 본계정 ' + ((_camp && Number(_camp.hold_ttl_min)) || 20) + '분 · 타계정 ' + ((_camp && Number(_camp.sub_hold_ttl_min)) || 15) + '분 안에 명의마다 제출해 주세요.')
+      : '선택한 명의로 자리가 잡혀요. 타계정 건은 제한시간이 더 짧아요(기본 ' + ((_camp && Number(_camp.sub_hold_ttl_min)) || 15) + '분).')
     : onlyNoCredit
       ? '참여권이 남은 명의가 없어요. 일반 모집을 구매양식 제출까지 완료하면 그 명의로 참여할 수 있어요.'
       : (!multiEnabled() && rows.some(r => r.state === 'joined'))
         ? '이 공고는 1인 1회라 이미 참여한 명의 하나로만 진행할 수 있어요.'
         : '지금 참여할 수 있는 명의가 없어요. 타계정을 추가하면 더 참여할 수 있어요.';
+}
+/** 도움말: 이미지는 처음 열 때만 받는다(시트를 여는 모든 리뷰어가 받지 않게) */
+function openMultiHelp(){
+  const img = $('multiHelpImg');
+  if(img && !img.getAttribute('src')) img.setAttribute('src', '/docs/help/multi-identity-join.jpg');
+  _sheetOpen('multiHelp');
+  const sh = $('multiHelp').querySelector('.sheet'); if(sh) sh.scrollTop = 0;
+}
+function hideMultiHelp(){ _sheetClose('multiHelp'); }
+/** 여러 명의 체크일 때 버튼 문구 = 체크한 수(그 수만큼만 자리를 잡는다) */
+function _syncAcctGo(){
+  const n = _acctSelMany.length, go = $('acctSheetGo');
+  go.disabled = n === 0;
+  go.textContent = n === 0 ? '참여할 명의를 골라주세요'
+    : n === 1 ? (_acctNext === 'option' ? '이 명의로 계속' : '이 명의로 참여')
+    : (n + '개 명의로 ' + (_acctNext === 'option' ? '계속' : '참여'));
 }
 async function openAcctSheet(optionKey, next){
   if(PREVIEW) return _pvBlock('참여하기');
@@ -1207,6 +1690,9 @@ async function openAcctSheet(optionKey, next){
   await loadSubs();
   if(_subsLoadError){ toast('명의 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요'); return; }
   await loadPopCredit();          // ★ 명의별 참여권이 도착한 뒤에 그린다(모르면 종전대로 그린다)
+  // ★ 결정 356 — 차례 어림은 서버 마감으로(다른 기기 홀드 포함). 차례 거절은 매번 새로 판정(앞 명의가 끝나면 다시 고를 수 있다)
+  _chainLate.forEach(p => { delete _acctBlocked[p]; }); _chainLate.clear();
+  if(_chainOn() && Object.keys(_allHolds()).length) { try{ await recoverActiveHolds(); }catch(_){ /* 어림만 덜 정확 — 서버가 최종 판정 */ } }
   // 타계정이 하나도 없고 본계정도 이미 참여중이면 → 등록 유도
   const rows = _acctRows();
   if(!(_subs || []).length && !rows.some(r => r.type === 'self' && r.state === 'ok')){
@@ -1214,30 +1700,42 @@ async function openAcctSheet(optionKey, next){
   }
   renderAcctList();
   $('acctSheetGo').textContent = _acctNext === 'option' ? '이 명의로 계속' : '이 명의로 참여';
+  if(_acctMultiPick()) _syncAcctGo();
+  { const _hl = $('acctHelpLink'); if(_hl) _hl.style.display = _acctMultiPick() ? '' : 'none'; }
   { const _rule = $('acctSheetRule'); if(_rule) _rule.innerHTML = multiEnabled()
-      ? '한 명의는 이 공고에 <b>1건만</b> 참여할 수 있어요.'
+      ? (_acctMultiPick()
+        ? '참여할 명의를 <b>모두 체크</b>하세요 — 체크한 수만큼만 구매양식이 열려요. 한 명의는 <b>1건만</b> 참여할 수 있어요.'
+        : '한 명의는 이 공고에 <b>1건만</b> 참여할 수 있어요.')
       : '이 공고는 <b>1인 1회</b>예요 — 내 명의 중 <b>하나로만</b> 참여할 수 있어요.'; }
-  $('acctSheet').style.display = 'flex';
+  _sheetOpen('acctSheet');
 }
-function hideAcctSheet(){ $('acctSheet').style.display = 'none'; }
-function openAcctEmpty(){ $('acctEmpty').style.display = 'flex'; }
-function hideAcctEmpty(){ $('acctEmpty').style.display = 'none'; }
+function hideAcctSheet(){ _sheetClose('acctSheet'); }
+function openAcctEmpty(){ _sheetOpen('acctEmpty'); }
+function hideAcctEmpty(){ _sheetClose('acctEmpty'); }
 /** 타계정 등록 화면으로 — 돌아올 공고를 기록해 등록 후 "참여 이어가기" 안내 */
 function goRegisterSub(){
   try{ sessionStorage.setItem('sub_return_camp', CAMP_ID); }catch(_){}
-  location.href = '/index.html?returnCamp=' + encodeURIComponent(CAMP_ID) + '#my';
+  _sheetLeave('/index.html?returnCamp=' + encodeURIComponent(CAMP_ID) + '#my');   // ★ 결정 403 — 안내 창을 연 채 떠난다
 }
 function onAcctSheetConfirm(){
   if(!_acctSel) return toast('참여할 명의를 선택해주세요');
   hideAcctSheet();
+  // ★ 결정 353: 2개 이상 체크 → 옵션·수량을 한 번 고른 뒤 체크한 명의마다 자리를 잡는다
+  if(_acctMultiPick() && _acctSelMany.length > 1){
+    const sels = _acctSelMany.slice();
+    if(_acctNext === 'option'){ _initialAcctSels = sels; _initialAcctSel = sels[0]; return _continueInitialAcct(); }
+    return _applyMany(_acctOptKey, sels);
+  }
   const sel = _acctSel;
   if(_acctNext === 'option') {
-    _initialAcctSel = sel;
+    _initialAcctSel = sel; _initialAcctSels = null;
     return _continueInitialAcct();
   }
   _doApply(_acctOptKey, sel.type === 'sub' ? { name: sel.name, phone: sel.phone } : null);
 }
 function _applyInitialAcct(optionKey){
+  const many = _initialAcctSels; _initialAcctSels = null;
+  if(many && many.length > 1){ _initialAcctSel = null; return _applyMany(optionKey, many); }
   const sel = _initialAcctSel; _initialAcctSel = null;
   if(!sel) return toast('참여할 명의를 다시 선택해주세요');
   return _doApply(optionKey, sel.type === 'sub' ? { name: sel.name, phone: sel.phone } : null);
@@ -1246,15 +1744,17 @@ function _continueInitialAcct(){
   const opts = (_camp && _camp.options) || [];
   if(!opts.length) return _applyInitialAcct(null);
   const pickable = opts.filter(o => o.selectable);
-  if(!pickable.length){ _initialAcctSel = null; toast('지금은 선택 가능한 옵션이 없어요'); return loadCampaign(); }
+  if(!pickable.length){ _initialAcctSel = null; _initialAcctSels = null; toast('지금은 선택 가능한 옵션이 없어요'); return loadCampaign(); }
   if(pickable.length === 1) return _applyInitialAcct(pickable[0].optKey);
   _optSheetMode = 'join_identity';
   $('optSheetTitle').textContent = '참여할 옵션 선택';
-  $('optSheetDesc').textContent = (_initialAcctSel?.name || '선택 명의') + ' 명의로 참여할 옵션을 골라주세요.';
+  $('optSheetDesc').textContent = (_initialAcctSels && _initialAcctSels.length > 1)
+    ? '체크한 ' + _initialAcctSels.length + '개 명의가 모두 이 옵션으로 참여해요(참여 뒤 명의별로 바꿀 수 있어요).'
+    : (_initialAcctSel?.name || '선택 명의') + ' 명의로 참여할 옵션을 골라주세요.';
   $('optSheetNote').textContent = '선택한 명의와 옵션으로 자리가 잡혀요.';
   $('optSheetGo').textContent = '이 옵션으로 참여';
   _renderOptSheetList(opts, null);
-  $('optSheet').style.display = 'flex';
+  _sheetOpen('optSheet');
 }
 /** 참여 후 화면의 [＋타계정으로 추가참여하기] */
 async function onAddSubJoin(){
@@ -1274,7 +1774,9 @@ function renderAcctPanel(h){
   const keys = Object.keys(m);
   const anySub = keys.some(k => m[k] && m[k].isSub);
   // 명의 카드: 타계정 건이 하나라도 있을 때만(본계정만 있으면 기존 화면 그대로)
-  if(anySub || keys.length > 1){
+  //   ★ 결정 353: 명의 탭이 보이면(2개 이상) 탭이 이 카드·전환 칩을 대신한다.
+  renderAcctTabs();
+  if((anySub || keys.length > 1) && !_tabsOn()){
     box.style.display = '';
     const cur = m[String(h.phone8)] || h;
     $('acctCur').innerHTML =
@@ -1301,15 +1803,200 @@ function renderAcctPanel(h){
   // 추가참여 버튼: 타계정 가능 공고 + 아직 참여 안 한 타계정이 있을 때
   if(addBtn){
     const remain = (_subs || []).filter(x => { const p = _p8(x.phone); return p.length === 8 && !m[p] && !_acctBlocked[p]; });
-    addBtn.style.display = (multiEnabled() && (remain.length || _subs === null)) ? '' : 'none';
+    // ★ 결정 353: 여러 명의를 처음에 한꺼번에 고르는 공고는 "고른 수까지만" — 나중에 명의를 더 붙이는 버튼은 숨긴다.
+    addBtn.style.display = (multiEnabled() && !_acctMultiPick() && (remain.length || _subs === null)) ? '' : 'none';
   }
 }
-/** 명의 전환 — 활성 포인터만 바꾸고 enterJoined() 재실행(= iframe 재로드로 인플라이트 제출 파기) */
+/** 명의 전환 — 활성 포인터만 바꾸고 enterJoined() 재실행. ★ 결정 353: 명의마다 틀이 따로 — 그 명의의 틀을 보여 줄 뿐 다시 열지 않는다
+ *  (옛 "틀 1개 + 재로드로 인플라이트 제출 파기"는 한 틀에서 다른 명의 제출이 나가지 않게 하려던 것 — 틀이 명의마다 따로면 애초에 섞이지 않는다). */
 async function switchAcct(p8){
   if(PREVIEW) return;
   const m = _allHolds(); if(!m[String(p8)]) return;
+  _keepFrameOnce = true;   // 결정 353 — 위 설명
   setActiveP8(p8);
   await enterJoined();
+}
+
+/* ═══ ★ 결정 353 — 명의 탭 + 명의마다 틀 하나 ═══
+   - 탭 = 지금 잡혀 있는 명의(+이 화면에서 제출을 끝낸 명의 ✓). 2개 이상일 때만 보인다(명의 하나면 종전 화면 그대로).
+   - 틀은 처음 볼 때 만들고 계속 둔다. 보고 있는 명의의 틀이 #orderFrame(다른 코드의 $('orderFrame') = 지금 보는 틀).
+   - 제출 완료는 **보낸 틀의 명의**로만 처리한다(지금 보고 있는 명의가 아니다 — 제출 중에 탭을 넘길 수 있다).
+   - 시간: 명의마다 따로 만료(이번엔 서버 규칙 그대로 · 순서대로 흐르는 시간은 3단계). 보고 있지 않은 명의가 만료되면 그 탭만 빠진다. */
+let _keepFrameOnce = false;
+let _slideDir = 0;
+let _viewDoneP8 = '';
+const _submittedTabs = {};            // p8 → {name, seq, isSub} — 이 화면에서 제출을 끝낸 명의(탭에 ✓)
+const _uploadsPendingP8 = new Set();  // 제출 뒤 구매캡처를 아직 올리는 중인 명의
+function _tabList(){
+  if(PREVIEW) return [];
+  const m = _allHolds();
+  const list = Object.keys(m).map(k => ({ p8:k, name: m[k].name || ('***' + String(k).slice(-4)), seq: Number(m[k].seq) || 0,
+    isSub: !!m[k].isSub, expiresAt: m[k].expiresAt, ord: Date.parse(m[k].startsAt || ''), done:false }));
+  Object.keys(_submittedTabs).forEach(k => { if(!m[k]) list.push(Object.assign({ p8:k, done:true }, _submittedTabs[k])); });
+  // ★ 결정 356 — 모두 차례 줄 명의면 서버의 차례 시작 순(제출한 명의도 제자리) · 하나라도 종전 홀드면 종전 순서
+  if(list.length && list.every(t => isFinite(t.ord))) list.sort((a, b) => (a.ord - b.ord) || String(a.p8).localeCompare(String(b.p8)));
+  else list.sort((a, b) => (Number(a.isSub) - Number(b.isSub)) || (a.seq - b.seq) || String(a.name).localeCompare(String(b.name), 'ko'));
+  return list;
+}
+function _tabsOn(){ return _tabList().length >= 2; }
+function _framesAll(){ return [...document.querySelectorAll('#orderTrack iframe')]; }
+function _frameByP8(p8){ return _framesAll().find(f => f.dataset.p8 && f.dataset.p8 === String(p8)) || null; }
+function _frameOfSource(src){ return _framesAll().find(f => f.contentWindow === src) || null; }
+/* ★ 결정 402 — 틀 주소 바꾸기는 이 함수 하나로(브라우저 방문 기록을 쌓지 않는다 · 점검 L1).
+   이미 열린 틀의 src 를 다른 주소로 바꾸면 기록이 한 칸 쌓여(크롬·웹킷 실측) 휴대폰 [뒤로]가 공고를 떠나지 않고
+   틀만 바꾸기 전 주소(옛 옵션)로 되돌렸다.
+   - 처음 여는 틀도 replace(결정 403 — 아이폰 사파리는 빈 문서에서의 첫 src 이동도 기록을 쌓는다 · 실기 확인).
+   - 이미 열린 틀 = contentWindow.location.replace — 지금 칸을 바꿔 끼운다. 같은 주소여도 다시 연다(제출 중 옛 옵션 파기 장치 그대로)
+     · 틀의 load 이벤트·높이 알림(postMessage)은 그대로 온다.
+   - replace 를 못 부르면(틀 창 없음·예외) 종전 src 대입 — 틀이 안 열리는 것보다 기록 한 칸이 낫다(fail-open).
+   - src 속성은 처음 주소에 머물므로 틀이 지금 연 주소는 data-nav-src 에 둔다 — 읽을 때는 _frameUrl() 로만. */
+function _frameUrl(f){ return !f ? '' : (f.dataset.navSrc != null ? f.dataset.navSrc : (f.getAttribute('src') || '')); }
+function _navFrame(f, url){
+  if(!f) return;
+  url = String(url || 'about:blank');
+  // ★ 결정 403(아이폰 사파리 실기) — 처음 여는 틀도 replace: 사파리는 빈 문서(about:blank)에서 가는 첫 src 이동도 기록을
+  //   한 칸 쌓아, 참여 화면에서 [뒤로]가 공고를 떠나지 않고 구매양식을 빈 화면으로 되돌렸다(크롬은 안 쌓는다).
+  //   틀 창(처음의 빈 문서 포함 · 같은 출처)이 있으면 항상 replace, 없을 때만 종전 src 대입.
+  f.dataset.navSrc = url;
+  {
+    try{
+      const w = f.contentWindow;
+      if(w && w.location && typeof w.location.replace === 'function'){
+        w.location.replace(url === 'about:blank' ? url : new URL(url, location.href).href);
+        return;
+      }
+    }catch(_){ /* 아래 종전 길로 */ }
+  }
+  f.src = url;
+}
+function _frameFor(p8){
+  let f = _frameByP8(p8); if(f) return f;
+  const frames = _framesAll();
+  const free = frames.find(x => !x.dataset.p8);
+  if(free){ free.dataset.p8 = String(p8 || ''); return free; }
+  if(!_tabsOn() && frames.length === 1){ frames[0].dataset.p8 = String(p8 || ''); return frames[0]; }   // 명의 하나 = 종전처럼 틀 하나
+  f = document.createElement('iframe');
+  f.className = 'order-frame'; f.title = '구매양식'; f.dataset.p8 = String(p8 || '');
+  $('orderTrack').appendChild(f);
+  return f;
+}
+function _activateFrame(f, dir){
+  if(!f) return;
+  _framesAll().forEach(x => { if(x !== f){ x.style.display = 'none'; if(x.id === 'orderFrame') x.removeAttribute('id'); } });
+  f.id = 'orderFrame'; f.style.display = '';
+  if(dir){ f.classList.remove('slide-l', 'slide-r'); void f.offsetWidth; f.classList.add(dir > 0 ? 'slide-l' : 'slide-r'); }
+}
+function _frameSubmitting(f){ try{ return !!(f && f.contentWindow && f.contentWindow._submitOrderFormInProgress); }catch(_){ return false; } }
+/* ★ 결정 427 — 틀 안 구매양식에 사진이 들어 있는 동안만, 이 화면을 떠나기 전(새로고침·탭 닫기) 브라우저가 한 번 묻는다.
+   틀이 스스로 묻지 않는 이유: 옵션·개수를 바꿀 때(_navFrame)·만료로 틀을 비울 때(_releaseFrame)도 틀 문서가 바뀌어 같이 물었다(막다른 길).
+   틀은 사진이 바뀔 때 'embed-photos' 만 알리고, 여기서 틀마다 _ofHasUnsentPhotos() 로 다시 센다(바꿔 낀 틀·옛 틀 = 사진 0 = 안 묻는다). */
+function _frameHasPhotos(f){ try{ const w = f && f.contentWindow; return !!(w && typeof w._ofHasUnsentPhotos === 'function' && w._ofHasUnsentPhotos()); }catch(_){ return false; } }
+function _photosBeforeUnload(e){ if(!_framesAll().some(_frameHasPhotos)) return; e.preventDefault(); e.returnValue = ''; return ''; }
+function _framePhotosSync(){
+  if(_framesAll().some(_frameHasPhotos)) window.addEventListener('beforeunload', _photosBeforeUnload);
+  else window.removeEventListener('beforeunload', _photosBeforeUnload);
+}
+/** 만료된 명의의 틀 비우기(다른 명의가 재사용할 수 있게). 제출 중이면 건드리지 않는다. */
+function _releaseFrame(p8){
+  const f = _frameByP8(p8); if(!f || _frameSubmitting(f)) return;
+  f.dataset.p8 = ''; _navFrame(f, 'about:blank'); f.style.display = 'none';   // ★ 결정 402 — 비우기도 기록 0칸
+  if(f.id === 'orderFrame') f.removeAttribute('id');
+}
+function renderAcctTabs(){
+  const box = $('acctTabs'), help = $('acctTabsHelp'); if(!box) return;
+  const list = _tabList(), on = list.length >= 2;
+  box.hidden = !on; if(help) help.hidden = !on;
+  if(!on){ box.innerHTML = ''; return; }
+  const view = _viewDoneP8 || activeP8();
+  box.innerHTML = list.map((t, i) => '<button type="button" role="tab" class="acct-tab' + (t.p8 === view ? ' on' : '') + (t.done ? ' done' : '')
+    + '" data-p8="' + _escAttr(t.p8) + '" aria-selected="' + (t.p8 === view) + '">'
+    + '<span class="n">' + (i + 1) + '번째' + (t.isSub ? ' · 타계정' : '') + '</span><span class="nm">' + _escAttr(t.name) + '</span>'
+    + '<span class="t" data-tab-time="' + _escAttr(t.p8) + '">' + (t.done ? '✓ 제출됨' : '') + '</span></button>').join('');
+  const cur = box.querySelector('.acct-tab.on'); if(cur && cur.scrollIntoView) try{ cur.scrollIntoView({ block:'nearest', inline:'nearest' }); }catch(_){}
+  _tickTabs();
+}
+function _tickTabs(){
+  const m = _allHolds(), now = CampCards.serverNow(), act = activeP8();
+  document.querySelectorAll('[data-tab-time]').forEach(el => {
+    const p8 = el.dataset.tabTime, h = m[p8]; if(!h) return;
+    const left = Date.parse(h.expiresAt || '') - now;
+    const tab = el.closest('.acct-tab');
+    const ws = h.chainState === 'waiting' ? Date.parse(h.startsAt || '') : NaN;   // ★ 결정 356 — 차례 대기
+    if(tab) tab.classList.toggle('waiting', ws > now);
+    if(ws > now){ el.textContent = '대기 · ' + CampCards._fmtHM(h.startsAt) + '부터'; return; }
+    if(!isFinite(left)){ el.textContent = ''; return; }
+    if(left <= 0){ el.textContent = '00:00'; if(p8 !== act) _confirmHoldExpiry(p8); return; }   // ★ 356 — 서버가 만료라고 할 때만 뺀다
+    el.textContent = left >= 3600000 ? (Math.floor(left / 3600000) + '시간 ' + String(Math.floor(left % 3600000 / 60000)).padStart(2, '0') + '분')
+      : String(Math.floor(left / 60000)).padStart(2, '0') + ':' + String(Math.floor(left % 60000 / 1000)).padStart(2, '0');
+    if(tab) tab.classList.toggle('soon', left < 180000);
+  });
+}
+setInterval(() => { const b = $('acctTabs'); if(b && !b.hidden && $('vJoined').style.display !== 'none') _tickTabs(); }, 1000);
+/** 보고 있지 않은 명의의 시간이 끝남 → 그 탭만 뺀다(제출 중이면 기다린다). 지금 보는 명의는 _onHoldTimeUp 이 맡는다. */
+function _expireOtherTab(p8){
+  const f = _frameByP8(p8);
+  if(_frameSubmitting(f)) return;
+  const h = getHold(p8); if(!h) return;
+  const act = activeP8();
+  clearHold(p8); if(act && act !== p8) setActiveP8(act);
+  _releaseFrame(p8);
+  toast((h.name || '명의') + ' 명의는 제한시간이 끝났어요' + (Object.keys(_allHolds()).length ? ' — 다른 명의는 계속 진행할 수 있어요' : ''));
+  renderAcctTabs(); renderAcctPanel(getHold());
+}
+/** 탭 누르기·옆으로 밀기 */
+async function _goTab(p8, dir){
+  const list = _tabList(); const t = list.find(x => x.p8 === String(p8)); if(!t) return;
+  const cur = _viewDoneP8 || activeP8();
+  if(t.p8 === cur) return;
+  const d = dir || (list.findIndex(x => x.p8 === t.p8) > list.findIndex(x => x.p8 === cur) ? 1 : -1);
+  if(t.done){
+    // 제출을 끝낸 명의 — 그 틀(제출 완료 화면)만 보여 준다. 시간 줄은 "제출 완료".
+    _viewDoneP8 = t.p8;
+    const f = _frameByP8(t.p8); if(f) _activateFrame(f, d);
+    clearInterval(_holdTick); $('holdLabel').textContent = t.name + ' 명의 · 제출 완료'; $('holdCd').textContent = '✓';
+    $('vJoined').querySelector('.holdbar').classList.remove('is-soon');
+    renderAcctTabs();
+    return;
+  }
+  _viewDoneP8 = '';
+  const f = _frameByP8(t.p8); if(f) _activateFrame(f, d); else _slideDir = d;   // 틀이 있으면 바로 넘기고 나머지는 뒤따라 그린다
+  await switchAcct(t.p8);
+}
+function _goTabStep(step){
+  const list = _tabList(); if(list.length < 2) return;
+  const cur = _viewDoneP8 || activeP8();
+  const i = list.findIndex(x => x.p8 === cur); const n = list[i + step];
+  if(n) _goTab(n.p8, step);
+}
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('.acct-tab'); if(b && b.dataset.p8) _goTab(b.dataset.p8); });
+/** 어느 틀에서 제출이 끝났다 → 그 틀의 명의만 정리. 남은 명의가 있으면 다음 명의로, 없으면 완료 화면. */
+function _onTabSubmitted(frame, d){ return _onTabSubmittedP8(frame && frame.dataset.p8, d); }
+/** 확인 결과 지금 보는 명의가 이미 제출 완료(10초 확인·다시 열기) — 탭 화면이면 그 명의만 정리하고 다음 명의로 */
+function _tabDoneActive(){ return _tabsOn() && _onTabSubmittedP8(activeP8(), {}); }
+function _onTabSubmittedP8(p8, d){
+  p8 = p8 ? String(p8) : ''; const h = p8 ? getHold(p8) : null;
+  if(!h) return false;
+  _submittedTabs[p8] = { name: h.name || ('***' + p8.slice(-4)), seq: Number(h.seq) || 0, isSub: !!h.isSub, ord: Date.parse(h.startsAt || '') };
+  if(d.uploadsPending === true){ _uploadsPendingP8.add(p8); window.addEventListener('beforeunload', _capSaveBeforeUnload); }
+  const act = activeP8();
+  clearHold(p8);
+  const rest = Object.keys(_allHolds());
+  const late = d.campaignHold && d.campaignHold !== 'confirmed';
+  if(!rest.length){
+    renderDone(late);
+    const names = Object.keys(_submittedTabs).map(k => _submittedTabs[k])   // 탭 순서(본계정 먼저 · 잡은 순서)로
+      .sort((a, b) => (Number(a.isSub) - Number(b.isSub)) || (a.seq - b.seq)).map(x => x.name);
+    const msg = $('vDone').querySelector('p');
+    if(msg && names.length > 1 && !late) msg.innerHTML = '<b>' + names.map(_escAttr).join(' · ') + '</b> — ' + names.length + '개 명의 모두 구매양식을 제출했어요.<br/>진행 상황은 리뷰어 홈의 참여현황에서 확인할 수 있어요.';
+    if(_uploadsPendingP8.size) _capSaveHold(true);
+    return true;
+  }
+  const next = (act && act !== p8 && rest.includes(act)) ? act : _tabList().filter(t => !t.done)[0].p8;
+  setActiveP8(next);
+  toast(_submittedTabs[p8].name + ' 명의 제출 완료' + (late ? '(늦게 도착 — 운영자 확인 후 확정 · 다시 제출하지 마세요)' : '') + ' — 다음 명의를 이어서 작성하세요');
+  if(act === p8 && !_viewDoneP8){ _slideDir = 1; const nf = _frameByP8(next); if(nf) _activateFrame(nf, 1); _keepFrameOnce = true; enterJoined(); }
+  else { renderAcctTabs(); pollOnce(); }   // ★ 결정 356 — 서버가 다음 명의 시간을 당겼다 → 바로 맞춘다
+  return true;
 }
 
 /* ═══ 📝 블로그체험단: 블로그 주소 (M5) ═══
@@ -1329,6 +2016,8 @@ function _isBlogUrl(v){
 /** 이 공고가 블로그체험단인가 — 서버가 준 값 정확 일치(탭명·상품명 추측 금지) */
 function isBlogCampaign(){ return !!(_camp && _camp.work_kind === 'blog'); }
 function isQnaCampaign(){ return !!(_camp && _camp.work_kind === 'qna'); }
+function isBookingCampaign(){ return !!(_camp && _camp.work_kind === 'booking'); }   // 📅 결정 409
+function isReceiptCampaign(){ return !!(_camp && _camp.work_kind === 'receipt'); }   // 🧾 결정 434
 let _blogUrl     = '';     // 이번 참여에 쓸 값(확인된 뒤에만 채운다)
 let _blogPending = null;   // 시트 확인 후 이어서 실행할 apply 인자 {optionKey, sub}
 function openBlogSheet(optionKey, sub, msg){
@@ -1340,10 +2029,10 @@ function openBlogSheet(optionKey, sub, msg){
   }
   const note = $('blogSheetNote');
   if(note) note.textContent = msg || (_BLOG_URL_HINT + ' 를 넣어주세요. 작성한 글 주소(포스팅URL)는 나중에 리뷰 제출할 때 넣습니다.');
-  $('blogSheet').style.display = 'flex';
+  _sheetOpen('blogSheet');
   setTimeout(()=>{ try{ inp && inp.focus(); }catch(_){} }, 50);
 }
-function hideBlogSheet(){ $('blogSheet').style.display = 'none'; }
+function hideBlogSheet(){ _sheetClose('blogSheet'); }
 function onBlogSheetConfirm(){
   const v = String(($('blogUrlIn') || {}).value || '').trim();
   if(!_isBlogUrl(v)) return toast('블로그 주소를 확인해주세요 (' + _BLOG_URL_HINT + ')');
@@ -1356,6 +2045,8 @@ function onBlogSheetConfirm(){
 
 /* ═══ 참여하기 ═══ */
 async function onJoin(){
+  // 📅 결정 409: 예약 공고는 날짜부터(명의·옵션 창을 열기 전에 — 고르지 않고 진행하면 서버가 어차피 거절한다)
+  if(isBookingCampaign() && !_bkDate && !PREVIEW){ toast('방문할 날짜를 먼저 골라 주세요'); _bkScrollToDates(); return; }
   // 관리자 미리보기는 리뷰어 세션·서버 홀드 없이도 옵션 선택부터 가상 진행을 확인한다.
   if(!PREVIEW){
     const s = getSession();
@@ -1470,6 +2161,8 @@ async function _doApply(optionKey, sub, purchaseQty){
   hideOptSheet();
   // ★ 블로그체험단은 블로그 주소가 필수 — **홀드 생성 요청 전에** 받는다(자리 미점유 = 그날 참여권 미소각)
   if(isBlogCampaign() && !_isBlogUrl(_blogUrl)){ hideAcctSheet(); return openBlogSheet(optionKey, sub); }
+  // 📅 결정 409: 예약 공고는 방문할 날짜를 먼저 고른다(자리 미점유 상태에서 — 서버가 다시 판정)
+  if(isBookingCampaign() && !_bkDate){ hideAcctSheet(); toast('방문할 날짜를 먼저 골라 주세요'); _bkScrollToDates(); return; }
   // ★ 결정 289 ③-나: 단계가 있는 상품은 개수를 먼저 받는다(자리 미점유 상태에서)
   if(purchaseQty == null){ const tv = _qtyViewsFor(optionKey); if(tv && tv.length){ hideAcctSheet(); return openQtySheet({ mode:'join', optionKey, sub, views: tv }); } }
   const jb = $('joinBtn'); if(jb){ jb.disabled = true; jb.textContent = '확인 중…'; }
@@ -1477,27 +2170,35 @@ async function _doApply(optionKey, sub, purchaseQty){
     const body = { name: s.name, phone: s.phone8, phone8: s.phone8 };
     if(optionKey) body.optionKey = optionKey;
     if(isBlogCampaign() && _blogUrl) body.blogUrl = _blogUrl;
+    if(isBookingCampaign() && _bkDate) body.bookingDate = _bkDate;   // 📅 결정 409 — 고른 날짜(서버가 잠금 안에서 그날 자리를 묶는다)
     if(sub && sub.name && sub.phone){ body.subName = sub.name; body.subPhone = sub.phone; }
     if(purchaseQty) body.purchaseQty = purchaseQty;   // ★ 결정 289
-    const r = await fetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) + '/apply', {
+    if(_chainOn()) body.sequential = true;   // ★ 결정 356 — 서버가 차례 줄을 만들 수 있다고 알릴 때만
+    const r = await _campFetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) + '/apply', {
       method:'POST', headers:{'Content-Type':'application/json', ..._getAuthHeaders()}, body: JSON.stringify(body)
     });
-    const j = await r.json().catch(()=>({}));
+    const j = r.j;
+    const _prevAct = activeP8();   // ★ 결정 356 — 기다리는 명의를 더하면 지금 진행 중인 명의를 계속 보여 준다
     if(r.ok && j.ok){
       // ★ j.phone8 = "명의" p8(서버 계약) — 홀드 맵의 키이자 work-detail/cancel/embed의 holdPhone8
       setHold({ applicationId: j.applicationId, holdToken: j.holdToken, phone8: j.phone8, expiresAt: j.expiresAt,
                 optionKey: optionKey || (j.optionKey || ''),   // ★ 일괄 제출 카드별 옵션의 유일 출처
                 name: (j.participant && j.participant.name) || (sub && sub.name) || s.name,
                 isSub: !!(j.participant && j.participant.type === 'sub'),
-                ownerPhone8: j.ownerPhone8 || s.phone8 });
+                ownerPhone8: j.ownerPhone8 || s.phone8,
+                startsAt: (j.chain && j.chain.startsAt) || null, chainState: (j.chain && j.chain.state) || null });   // ★ 결정 356
+      if(j.chain && j.chain.state === 'waiting' && _prevAct && _prevAct !== j.phone8 && _allHolds()[_prevAct]) setActiveP8(_prevAct);
       // ★ 홀드를 2건 이상 잡은 순간 TTL 을 못 박아 알린다 — 일괄 제출은 "제출"을 묶는 기능이지
       //   "구매"를 묶는 기능이 아니다. 다 사고 와서 한 번에 내면 뒤 건이 만료(지각)된다.
       if(Object.keys(_allHolds()).length > 1){
-        toast('여러 명의를 잡아뒀어요 — 자리는 곧 만료돼요. 구매를 먼저 끝내고 마지막에 한 번에 제출하세요.');
+        toast('여러 명의로 참여 중이에요 — 위 탭에서 명의마다 구매양식을 제출해 주세요. 자리는 명의마다 따로 만료돼요.');
       }
       await enterJoined();
       return;
     }
+    // ★ 결정 397(M3·L2) — 사유 없는 5xx·못 읽은 응답 = 「참여할 수 없어요」(거절)가 아니라 잠깐의 서버 문제.
+    //   그 사이 자리가 잡혔을 수 있으니 서버에 한 번 물어 이어서 연다(다시 보내지 않는다 — _applyMany 와 같은 복구).
+    if(_campTempFail(r)){ await _applyLostRecover(sub, s, _CAMP_MSG_SERVER); return; }
     if(j.reason === 'profile_missing'){ renderMissing(j.missing || []); return; }
     // ★ 서버가 최종 판정 — 화면 검사를 통과해도 서버가 거부하면 그 사유를 그대로 보이고 다시 받는다
     if(j.reason === 'blog_url_required'){ _blogUrl = ''; openBlogSheet(optionKey, sub, j.error || ('블로그 주소를 확인해주세요 — ' + _BLOG_URL_HINT)); return; }
@@ -1519,7 +2220,13 @@ async function _doApply(optionKey, sub, purchaseQty){
     // ★ 결정 289 ③-나: 개수 미선택·없는 개수·그 개수 마감 → 서버가 준 최신 자리로 개수 창 다시(자리는 점유되지 않았다)
     if(_qtyRetryFromServer(j, { mode:'join', optionKey, sub, views: _qtyViewsFor(optionKey) })) return;
     if(j.reason === 'tier_unavailable'){ toast(j.error || '지금은 참여할 수 없어요'); await loadCampaign(); return; }
-    if(j.reason === 'not_registered'){ toast('리뷰어 등록 후 참여할 수 있어요'); setTimeout(()=>location.href='/search.html#register', 900); return; }
+    if(j.reason === 'not_registered'){ toast('리뷰어 등록 후 참여할 수 있어요'); setTimeout(goRegisterNew, 900); return; }   // ★ 결정 417 — 등록 뒤 이 공고로 돌아온다
+    // 📅 결정 409: 고른 날짜가 막 찼거나 고를 수 없는 날 — 자리는 잡히지 않았다. 남은 자리를 다시 받아 날짜를 다시 고르게 한다.
+    // 🧾 결정 434: 마지막 영수증이 방금 나갔다 — 영수증은 잡히지 않았다. 공고를 다시 받아 「마감」을 보여 준다.
+    if(j.reason === 'receipt_sold_out' || j.reason === 'receipt_place_unknown'){ hideAcctSheet(); toast(_applyReasonText(j)); await loadCampaign(); return; }
+    if(['booking_date_full','booking_date_closed','booking_date_invalid','booking_date_required'].includes(j.reason)){
+      hideAcctSheet(); toast(_applyReasonText(j)); _bkDate = ''; await loadCampaign(); _bkScrollToDates(); return;
+    }
     // 옵션 관련 사유 → 옵션 상태 갱신 후 선택 시트 재오픈
     if(['option_required','option_invalid','option_soldout','option_today_done','option_unavailable','option_waiting','option_paused'].includes(j.reason)){
       toast(j.reason === 'option_required' ? '참여할 옵션을 선택해주세요'
@@ -1536,42 +2243,173 @@ async function _doApply(optionKey, sub, purchaseQty){
       await enterJoined();
       return;
     }
-    const msg = {
-      preopen:'아직 오픈 전이에요', cutoff:'오늘 참여가 마감됐어요', daily_done:'오늘 인원이 모두 찼어요',
-      soft_full:'잔여 대기 중이에요 — 자리가 나면 열려요', closed:'모집이 종료됐어요',
-      campaign_paused:'지금은 품절로 잠시 멈춘 공고예요. 다시 열리면 참여할 수 있어요',   // 결정 259
-      already_today:'오늘은 이 캠페인에 이미 참여 이력이 있어요(내일 가능)',
-      already_submitted:'이미 참여 완료한 캠페인이에요',
-      duplicate_hold:'이미 참여 중이에요', hold_cap:'동시에 참여 가능한 캠페인은 2개까지예요',
-      daily_apply_cap:'오늘 참여 가능한 횟수를 넘었어요', rate_limited:'요청이 너무 많아요. 잠시 후 다시 시도해주세요',
-      // ★ 063 타계정 사유(서버가 최종 권위 — 화면 추정과 다를 수 있어 그대로 안내)
-      multi_disabled:'이 공고는 타계정 참여를 지원하지 않아요',
-      one_per_person:'이 공고는 1인 1회예요 — 다른 명의로 이미 참여했어요',
-      sub_invalid:'타계정 이름과 전화번호를 확인해주세요',
-      sub_shares_owner_phone:'본계정과 같은 번호의 타계정은 별도 참여할 수 없어요',
-      sub_not_registered:'등록된 타계정이 아니에요. 내정보 > 타계정에서 먼저 등록해주세요',
-      sub_is_registered_reviewer:'이 번호는 이미 리뷰어로 등록되어 있어요. 그 번호의 본인 계정으로 참여해주세요',
-      owner_hold_cap:'동시에 잡아둘 수 있는 자리 수를 넘었어요(구매·제출을 먼저 끝내주세요)',
-      sub_daily_limit:'이 공고의 타계정 참여 한도에 도달했어요',
-      blocked_by_other_owner:'이 번호는 다른 계정에서 이미 참여 신청했어요',
-      same_phone_other_name:'같은 번호의 다른 명의가 오늘 이미 참여했어요',
-    }[j.reason] || (j.error || '지금은 참여할 수 없어요');
+    const msg = _applyReasonText(j);   // ★ 결정 400(L4) — 거절 사유 문구표는 _APPLY_REASON_TEXT 하나(여러 명의 _applyMany 와 같은 표)
     // 타계정 명의 사유면 그 명의를 시트에서 잠그고 재선택 유도(자리는 점유되지 않았음)
-    if(sub && ['already_today','already_submitted','duplicate_hold','sub_not_registered','sub_is_registered_reviewer',
-               'sub_shares_owner_phone','sub_invalid','blocked_by_other_owner','same_phone_other_name'].includes(j.reason)){
+    if(sub && ['duplicate_hold','sub_not_registered','sub_is_registered_reviewer',
+               'sub_shares_owner_phone','sub_invalid','blocked_by_other_owner','same_phone_other_name','chain_after_close'].includes(j.reason)){
       toast(msg);
       const p8 = _p8(sub.phone);
       _acctBlocked[p8] = msg;
       renderAcctList();
-      $('acctSheet').style.display = 'flex';
+      _sheetOpen('acctSheet');
       return;
     }
+    // ★ 결정 432(M2): 보관·모집 종료 거절 = 끝난 공고 — 끝난 모습으로 바꾸고 [참여하기]를 되살리지 않는다(아래 finally 도 그 상태 말로 다시 그린다)
+    if(_isEndedRefusal(j)){ _endedMask = j.reason; hideAcctSheet(); toast(msg);
+      try{ await loadCampaign(); }catch(_){ /* 못 받아도 끝난 모습은 지금 그린다 */ }
+      // 참여 전 화면일 때만 끝난 모습으로 다시 그린다 — 이미 참여해 구매·제출 화면을 보던 사람이 「타계정으로 추가참여」를
+      // 거절당한 것이면 보던 화면(자리는 살아 있다)을 덮지 않는다(loadCampaign 과 같은 가드 · #1895 리뷰).
+      if(_camp){ _applyEndedMask(_camp); if($('vPre').style.display !== 'none' || $('vLoading').style.display !== 'none') renderPre(); }
+      return; }
     toast(msg);
     await loadCampaign(); // 카운터/상태 갱신
-  }catch(e){ toast('오류: ' + e.message); }
+  }catch(e){ await _applyLostRecover(sub, s, _campErrText(e)); }   // ★ 결정 397(L2) — 끊김·시간 초과: 응답만 못 받았을 수 있다
   finally{ if($('vPre').style.display !== 'none'){ const c=_camp; $('joinBtn').disabled = !(c && c.state==='open'); $('joinBtn').textContent='참여하기';
-    if(c && c.state==='open' && c.soldoutPaused === true){ $('joinBtn').disabled = true; $('joinBtn').textContent = '품절로 잠시 멈춤'; } } }   // 결정 259: 거절 뒤에도 멈춤 표시 유지
+    if(c && c.state==='open' && c.soldoutPaused === true){ $('joinBtn').disabled = true; $('joinBtn').textContent = '품절로 잠시 멈춤'; }   // 결정 259: 거절 뒤에도 멈춤 표시 유지
+    // ★ 결정 432: 열려 있지 않은 공고(끝남·마감·대기)면 회색 「참여하기」로 남기지 않고 그 상태 말로 다시 그린다(renderPre 한 곳)
+    if(c && c.state !== 'open') renderPre(); } }
 }
+
+/** ★ 결정 397(L2) — [참여하기]의 응답만 못 받았을 때(끊김·시간 초과·서버 일시 오류).
+ *  요청이 서버에 닿아 자리가 잡혔을 수 있다 → 서버에 잡힌 자리를 한 번 받아 와(recoverActiveHolds) **그 명의** 자리가 있으면 이어서 연다.
+ *  다시 보내지 않는다(자리를 하나 더 잡지 않는다). 없거나 확인도 못 하면 쉬운 말로 알리고 [참여하기]를 다시 누르게 둔다. */
+async function _applyLostRecover(sub, s, msg){
+  const want = _p8((sub && sub.phone) || (s && s.phone8));
+  let got = false;
+  try{ got = !!(await recoverActiveHolds(want)) && !!_allHolds()[want]; }catch(_){ got = false; }
+  if(got){ toast('참여가 확인됐어요 — 구매양식을 이어서 열게요'); await enterJoined(); return; }
+  toast(msg || _CAMP_MSG_NET);
+}
+
+/* ═══ ★ 결정 353 — 체크한 명의마다 자리 잡기 ═══
+   ★ 요청 본문은 _doApply 와 같은 칸(name·phone·phone8·optionKey·blogUrl 없음·subName/subPhone·purchaseQty)이다 — 회귀가드가 대조한다.
+   ★ 한 명의라도 잡히면 그 명의들로 진행하고, 안 된 명의와 이유를 알려준다(그 명의는 시트에서 잠금 · 자리는 점유되지 않았다).
+   ★ 아무 명의도 못 잡았고 이유가 명의 탓이 아니면(옵션 마감·모집 종료·내정보 미등록·인기 공고 조건 등) 첫 명의로 _doApply 를
+     한 번 더 불러 종전과 똑같은 안내 화면(옵션 다시 고르기·내정보 안내·참여권 안내…)을 띄운다 — 처리 경로를 새로 만들지 않는다. */
+const _MANY_IDENTITY_REASONS = ['duplicate_hold','sub_not_registered','sub_is_registered_reviewer',
+  'sub_shares_owner_phone','sub_invalid','blocked_by_other_owner','same_phone_other_name','sub_daily_limit','owner_hold_cap','popular_locked',
+  'chain_after_close'];   // ★ 결정 356 — 이 명의만 막힌다(자리 미점유) · 다음 명의는 계속
+let _applyManyBusy = false;
+async function _applyMany(optionKey, sels, purchaseQty){
+  if(PREVIEW) return _pvSimulateApply(optionKey);
+  const s = getSession();
+  if(!s) return needLogin(onJoin);
+  if(_applyManyBusy) return;
+  hideOptSheet(); hideAcctSheet();
+  if(purchaseQty == null){ const tv = _qtyViewsFor(optionKey); if(tv && tv.length) return openQtySheet({ mode:'join', optionKey, many: sels, views: tv }); }
+  _applyManyBusy = true;
+  let _manyLost = false;   // ★ 결정 397 — 응답을 못 받은 요청이 있었나(그 뒤 서버 자리를 받아 왔다)
+  const _prevActMany = activeP8();   // ★ 결정 356
+  const jb = $('joinBtn'); if(jb){ jb.disabled = true; jb.textContent = '자리 잡는 중…'; }
+  const ok = [], fail = [];
+  let firstGlobal = null;
+  try{
+    const seq0 = Date.now();
+    for(let i = 0; i < sels.length; i++){
+      const sel = sels[i];
+      const sub = sel.type === 'sub' ? { name: sel.name, phone: sel.phone } : null;
+      if(jb) jb.textContent = '자리 잡는 중… (' + (i + 1) + '/' + sels.length + ')';
+      let r = { ok:false }, j = {};
+      try{
+        const body = { name: s.name, phone: s.phone8, phone8: s.phone8 };
+        if(optionKey) body.optionKey = optionKey;
+        if(sub){ body.subName = sub.name; body.subPhone = sub.phone; }
+        if(purchaseQty) body.purchaseQty = purchaseQty;
+        if(isBookingCampaign() && _bkDate) body.bookingDate = _bkDate;   // 📅 409 — _doApply 와 같은 칸
+        if(_chainOn()) body.sequential = true;   // ★ 결정 356 — _doApply 와 같은 칸
+        r = await _campFetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) + '/apply', {
+          method:'POST', headers:{'Content-Type':'application/json', ..._getAuthHeaders()}, body: JSON.stringify(body)
+        });
+        j = r.j;
+        // ★ 결정 397 — 사유 없는 5xx·못 읽은 응답도 「응답을 못 받은 요청」으로 센다(아래에서 서버 자리를 한 번 받아 온다 · 다시 보내지 않는다)
+        if(_campTempFail(r)) j = { error: '연결 오류 — ' + _CAMP_MSG_SERVER };
+      }catch(e){ j = { error: '연결 오류 — ' + _campErrText(e) }; }
+      if(r.ok && j.ok){
+        setHold({ applicationId: j.applicationId, holdToken: j.holdToken, phone8: j.phone8, expiresAt: j.expiresAt,
+                  optionKey: optionKey || (j.optionKey || ''),
+                  name: (j.participant && j.participant.name) || (sub && sub.name) || s.name,
+                  isSub: !!(j.participant && j.participant.type === 'sub'),
+                  ownerPhone8: j.ownerPhone8 || s.phone8, seq: seq0 + i,
+                  startsAt: (j.chain && j.chain.startsAt) || null, chainState: (j.chain && j.chain.state) || null });   // ★ 결정 356
+        ok.push({ sel, phone8: j.phone8, startsAt: (j.chain && j.chain.startsAt) || '' });
+        continue;
+      }
+      const why = _applyReasonText(j);
+      if(!ok.length && !firstGlobal && j.reason && !_MANY_IDENTITY_REASONS.includes(j.reason)) firstGlobal = { sel, sub };
+      fail.push({ sel, why });
+      if(sub && _MANY_IDENTITY_REASONS.includes(j.reason)) _acctBlocked[_p8(sub.phone)] = why;
+      if(j.reason === 'chain_after_close'){ const _cp = _p8(sub ? sub.phone : s.phone8); _acctBlocked[_cp] = why; _chainLate.add(_cp); }   // ★ 356 본계정도
+      // 모집 자체가 닫힌 이유면 나머지 명의도 같은 이유 — 더 보내지 않는다
+      if(['closed','archived','cutoff','daily_done','soft_full','campaign_paused','preopen','rate_limited','tier_unavailable','not_registered','profile_missing','reviewer_blocked'].includes(j.reason)) {   // ★ 결정 432 — 보관도 공고 전체 사유
+        for(let k = i + 1; k < sels.length; k++) fail.push({ sel: sels[k], why });
+        break;
+      }
+    }
+  } finally {
+    _applyManyBusy = false;
+    // ★ 결정 356(RED-10) — 응답을 못 받은 요청이 있으면 서버에 잡힌 자리를 한 번 받아 온다(다시 보내지 않는다 · 결정 353)
+    if(fail.some(f => /^연결 오류/.test(f.why || ''))) { try{ await recoverActiveHolds(); }catch(_){ /* 다음 확인에서 */ } _manyLost = true; }
+    if(jb && $('vPre').style.display !== 'none'){ const c=_camp; jb.disabled = !(c && c.state==='open'); jb.textContent='참여하기'; }
+  }
+  if(!ok.length){
+    if(firstGlobal) return _doApply(optionKey, firstGlobal.sub, purchaseQty);   // 종전 안내 화면 그대로
+    // ★ 결정 397 — 응답만 못 받았고 서버에 고른 명의의 자리가 잡혀 있었으면 그 자리로 이어서 연다(새로 보내지 않는다)
+    if(_manyLost && sels.some(x => _allHolds()[_p8(x.phone || x.phone8)])){
+      toast('참여가 확인된 명의로 구매양식을 이어서 열게요'); await enterJoined(); return;
+    }
+    toast(fail.map(f => (f.sel.name || '명의') + ': ' + f.why).join(' / ') || '지금은 참여할 수 없어요');
+    renderAcctList(); _sheetOpen('acctSheet');
+    return;
+  }
+  { // ★ 결정 356 — 이미 진행 중인 명의가 있으면 그대로, 없으면 차례가 가장 빠른 명의를 보여 준다
+    const _pa = _prevActMany && _allHolds()[_prevActMany] ? _prevActMany : '';
+    const _first = ok.slice().sort((a, b) => String(a.startsAt).localeCompare(String(b.startsAt)))[0];
+    setActiveP8(_pa || _first.phone8);
+  }
+  const subMin = (_camp && Number(_camp.sub_hold_ttl_min)) || 15;
+  const _seqOk = ok.some(o => o.startsAt);
+  toast(fail.length
+    ? ok.length + '개 명의로 참여했어요. ' + fail.map(f => (f.sel.name || '명의') + ' — ' + f.why).join(' / ')
+    : ok.length + '개 명의로 참여했어요 — 위 탭에서 명의마다 구매양식을 제출해 주세요' + (_seqOk ? '(한 명의씩 차례로 시간이 흘러요)' : (ok.some(o => o.sel.type === 'sub') ? '(타계정은 ' + subMin + '분 안에)' : '')));
+  await enterJoined();
+}
+/** apply 거절 사유 → 사람 말. ★ 결정 400(L4): 한 명의(_doApply)·여러 명의(_applyMany)가 이 함수·이 표 하나를 쓴다
+ *  (예전엔 _doApply 안에 사본이 있어 같은 사유가 두 화면에서 다르게 보였다). 모르는 사유는 서버 문구(한국어) → 그것도 없으면 기본 문구.
+ *  ★ 서버가 더 이상 보내지 않는 옛 「오늘 이미 참여」·「이미 참여 완료」 사유(재참여 기간 판정 repurchase_window 로 바뀜)는 두지 않는다. */
+function _applyReasonText(j){
+  return (j && j.reason && _APPLY_REASON_TEXT[j.reason]) || (j && j.error) || '지금은 참여할 수 없어요';
+}
+const _APPLY_REASON_TEXT = {
+  // 공고 상태(서버 st.state)
+  preopen:'아직 오픈 전이에요', cutoff:'오늘 참여가 마감됐어요', daily_done:'오늘 인원이 모두 찼어요',
+  soft_full:'잔여 대기 중이에요 — 자리가 나면 열려요', closed:'모집이 종료됐어요',
+  archived:'모집이 종료됐어요',   // ★ 결정 432 — 보관(내린) 공고 = 리뷰어에게는 모집 종료와 같은 말
+  campaign_paused:'지금은 품절로 잠시 멈춘 공고예요. 다시 열리면 참여할 수 있어요',   // 결정 259
+  // 한도·중복
+  duplicate_hold:'이미 참여 중이에요', hold_cap:'동시에 참여 가능한 캠페인은 2개까지예요',
+  owner_hold_cap:'동시에 잡아둘 수 있는 자리 수를 넘었어요(구매·제출을 먼저 끝내주세요)',
+  daily_apply_cap:'오늘 참여 가능한 횟수를 넘었어요', rate_limited:'요청이 너무 많아요. 잠시 후 다시 시도해주세요',
+  // ★ 063 타계정·명의 사유(서버가 최종 권위 — 화면 추정과 다를 수 있어 그대로 안내)
+  multi_disabled:'이 공고는 타계정 참여를 지원하지 않아요',
+  one_per_person:'이 공고는 1인 1회예요 — 다른 명의로 이미 참여했어요',
+  sub_invalid:'타계정 이름과 전화번호를 확인해주세요',
+  sub_shares_owner_phone:'본계정과 같은 번호의 타계정은 별도 참여할 수 없어요',
+  sub_not_registered:'등록된 타계정이 아니에요. 내정보 > 타계정에서 먼저 등록해주세요',
+  sub_is_registered_reviewer:'이 번호는 이미 리뷰어로 등록되어 있어요. 그 번호의 본인 계정으로 참여해주세요',
+  sub_daily_limit:'이 공고의 타계정 참여 한도에 도달했어요',
+  blocked_by_other_owner:'이 번호는 다른 계정에서 이미 참여 신청했어요',
+  same_phone_other_name:'같은 번호의 다른 명의가 오늘 이미 참여했어요',
+  popular_locked:'이 명의는 참여권이 없어요',   // 한 명의는 그 전에 참여권 안내 창으로 간다(_doApply) — 여러 명의 목록용
+  chain_after_close:'오늘 마감 전에 이 명의 차례가 안 와요',   // ★ 결정 356
+  // 📅 결정 409 — 네이버예약리뷰 날짜(서버 _BOOKING_DATE_MSG 와 같은 뜻)
+  booking_date_required:'방문할 날짜를 먼저 골라 주세요',
+  booking_date_invalid:'날짜를 읽지 못했어요. 다시 골라 주세요',
+  booking_date_closed:'오늘·지난 날짜는 고를 수 없어요. 내일 이후 날짜를 골라 주세요',
+  booking_date_full:'그 날짜는 방금 자리가 모두 찼어요. 다른 날짜를 골라 주세요',
+  // 🧾 결정 434 — 영수증리뷰(서버 _RECEIPT_APPLY_MSG 와 같은 뜻)
+  receipt_sold_out:'영수증이 모두 나갔어요 — 이 공고는 마감됐어요',
+  receipt_place_unknown:'매장 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요',
+};
 
 async function _doChangeOption(newKey, purchaseQty){
   if(PREVIEW) return _pvSimulateChangeOption(newKey);
@@ -1579,11 +2417,11 @@ async function _doChangeOption(newKey, purchaseQty){
   hideOptSheet();
   toast('옵션 변경 중…');
   try{
-    const r = await fetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) + '/change-option', {
+    const r = await _campFetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) + '/change-option', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify(Object.assign({ phone8: h.phone8, holdToken: h.holdToken, optionKey: newKey }, purchaseQty ? { purchaseQty } : {}))
     });
-    const j = await r.json().catch(()=>({}));
+    const j = r.j;
     if(r.ok && j.ok){
       toast(j.unchanged ? '같은 옵션이에요' : '옵션이 변경됐어요');
       await enterJoined(); // work-detail 재조회 + 구매양식 iframe 재로드(인플라이트 제출 파기 — 서버권위 TOCTOU 봉합)
@@ -1597,8 +2435,8 @@ async function _doChangeOption(newKey, purchaseQty){
       toast('그 옵션은 마감됐어요. 다른 옵션을 선택해주세요'); await enterJoined(); return;
     }
     if(j.reason === 'not_changeable'){ toast('지금은 옵션을 변경할 수 없어요'); await enterJoined(); return; } // 만료/제출됨 → 화면 재동기화(리뷰 나잇 #2)
-    toast(j.error || '옵션을 변경할 수 없어요');
-  }catch(e){ toast('오류: ' + e.message); }
+    toast(_campTempFail(r) ? _CAMP_MSG_SERVER : (j.error || '옵션을 변경할 수 없어요'));
+  }catch(e){ toast(_campErrText(e)); }
 }
 
 function renderMissing(missing){
@@ -1646,21 +2484,82 @@ async function retryBlogApply(){
 }
 
 async function releaseExpiredHold(h){
+  // ★ 사용자 확정 2026-11-07: 이미 누른 제출은 끊지 않는다 — 진행 중이면 화면을 덮지 않고 2초 뒤 다시 본다
+  //   (제출이 확정되면 다음 확인에서 완료 화면, 실패해 끝나면 그때 이 화면).
+  if(!PREVIEW && _formSubmitting()){ setTimeout(()=>{ if(_formSubmitting()) releaseExpiredHold(h); else pollOnce(); }, 2000); return; }
   clearInterval(_pollTimer); clearInterval(_holdTick);
   clearHold(h && h.phone8);
   _detail = null; _detailRetry = 0;
-  renderPre();
-  toast('참여 시간이 만료됐어요. 구매양식을 제출하지 않았다면 다시 참여할 수 있어요.');
+  // ★ 결정 353: 다른 명의가 아직 진행 중이면 이 명의 탭만 빼고 다음 명의로 넘어간다(전체 만료 화면은 모두 끝났을 때만).
+  if(h && h.phone8 && Object.keys(_allHolds()).length){
+    _releaseFrame(h.phone8);
+    toast((h.name || '명의') + ' 명의는 제한시간이 끝났어요 — 다음 명의로 넘어갑니다');
+    _slideDir = 1; _keepFrameOnce = true;   // 남은 명의의 틀(사진·입력)은 다시 열지 않는다
+    await enterJoined();
+    return;
+  }
+  // 개편 1단계(사용자 확정 2026-11-07): 토스트 한 줄 대신 "제한시간이 만료되었어요" 화면 + [다시 참여하기](= 참여 전 화면).
+  show('vExpired');
+  _renderExpiredGuide();
   try{ await loadCampaign(); }catch(_){ /* 다음 화면 갱신 주기에서 재시도 */ }
+  _renderExpiredGuide();   // ★ 결정 400 — 방금 불러온 공고 상태로(오늘 마감·모집 종료면 다시 참여하라고 하지 않는다)
 }
+/** ★ 결정 400 — 만료 뒤 지금 다시 참여할 수 있나: true(열림) · false(마감·종료·대기·멈춤·참여 불가) · null(공고 상태 모름).
+ *  참여 전 화면의 [참여하기] 잠금 판정(renderPre)과 같은 재료만 본다 — 서버가 최종 권위라 모르면 막지 않는다(null). */
+function _expiredCanRejoin(){
+  const c = _camp;
+  if(!c || typeof c.state !== 'string' || !c.state) return null;
+  if(c.state !== 'open') return false;
+  if(c.soldoutPaused === true) return false;
+  const opts = Array.isArray(c.options) ? c.options : [];
+  if(opts.length && !opts.some(o => o && o.selectable)) return false;
+  if(_gateMask === 'policy') return false;
+  return true;
+}
+/** ★ 결정 400(사용자 확정 2026-11-23 「가」) — 만료 화면 안내는 서버 만료 안내(work-detail expired)와 같은 말.
+ *  다시 참여할 수 없는 상태면 [다시 참여하기]를 숨기고 운영자 문의 한 줄만 · 열림/모름이면 승인 문구 두 문장 그대로. */
+function _renderExpiredGuide(){
+  const can = _expiredCanRejoin();
+  const btn = $('expiredRejoinBtn'), lead = $('expiredLead'), bought = $('expiredBoughtText');
+  if(can === false){
+    if(btn) btn.style.display = 'none';
+    if(lead) lead.textContent = '지금은 이 공고에 새로 참여할 수 없어요.';
+    if(bought) bought.textContent = '운영자에게 문의해주세요.';   // 제목이 「이미 구매하셨나요?」라 같은 말을 되풀이하지 않는다
+    return;
+  }
+  if(btn) btn.style.display = '';
+  if(lead) lead.textContent = '구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.';
+  if(bought) bought.textContent = '[다시 참여하기]로 새 구매양식을 열어 제출하세요. 자리가 없으면 운영자에게 문의해주세요.';
+}
+/** [다시 참여하기] — 참여 전 화면으로(오늘 다시 참여할 수 있어요). 홀드는 이미 지웠다. */
+function rejoinAfterExpired(){
+  renderPre();   // 만료 → 참여 전 = 단계 바뀜 — 맨 위로는 show() 의 도우미가 한다(결정 416 · 따로 올리지 않는다)
+}
+/** 제출이 진행 중인가(같은 출처 틀 안의 구매양식) — 진행 중이면 0초가 돼도 화면을 덮지 않는다. */
+function _formSubmitting(){
+  try{ const w = $('orderFrame') && $('orderFrame').contentWindow; return !!(w && w._submitOrderFormInProgress); }catch(_){ return false; }
+}
+/** 남은 시간 0 — 바로 만료 화면으로(입력 잠금). 서버의 30초 유예는 처리 지연용이라 그대로 둔다.
+ *  ★ 이미 누른 제출은 끊지 않는다: 진행 중이면 2초마다 다시 보고, 그 사이 제출이 확정되면 폴링이 완료 화면으로 바꾼다. */
+function _onHoldTimeUp(){
+  if(PREVIEW) return;
+  if($('vJoined').style.display === 'none') return;
+  if(_formSubmitting()){ pollOnce(); setTimeout(_onHoldTimeUp, 2000); return; }
+  const h = getHold(); if(h) _confirmHoldExpiry(h.phone8, { active:true });   // ★ 결정 356 — 토큰은 서버 판정으로만 지운다
+}
+let _enterSeq = 0;
+let _detailRetryTimer = null;   // ★ 결정 397 — 다시 시도 예약은 하나만(여러 길에서 불려도 겹쳐 쌓이지 않게)
 async function enterJoined(){
   const h = getHold();
   clearInterval(_bpTimer);
+  clearTimeout(_detailRetryTimer);
   if(!h) return renderPre();
+  const seq = ++_enterSeq;   // ★ 결정 353: 탭을 빨리 넘기면 늦게 온 앞 명의 응답이 지금 명의 화면을 덮지 않게
   try{
-    const r = await fetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) +
+    const r = await _campFetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) +
       '/work-detail?phone8=' + encodeURIComponent(h.phone8) + '&holdToken=' + encodeURIComponent(h.holdToken));
-    const j = await r.json().catch(()=>({}));
+    const j = r.j;
+    if(seq !== _enterSeq && _tabsOn()) return;
     if(!r.ok || !j.ok){
       /* 📝 127 블로그 승인제 — 대기/반려는 만료가 아니다(토큰 보존). 서버 reason 이 단일 출처. */
       if(j.reason === 'pending_approval'){ renderBlogPending(); return; }
@@ -1669,17 +2568,13 @@ async function enterJoined(){
       if(j.reason === 'no_hold'){ clearHold(); renderPre(); return; } // 확정 무효일 때만 토큰 파기
       // 일시 장애(429/5xx/배포 중 응답 파싱 실패): holdToken 보존 + 자동 재시도
       //   — 당일 재신청 0회 정책이라 토큰을 잃으면 참여권이 소각되므로 절대 여기서 지우지 않는다.
-      _detailRetry++;
-      if(_detailRetry <= 6){
-        if(_detailRetry >= 3) toast('서버 연결이 원활하지 않아요 — 자동으로 다시 시도합니다');
-        setTimeout(enterJoined, _detailRetry <= 2 ? 3000 : 8000);
-      } else {
-        toast('연결에 실패했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)');
-      }
+      { const tmp = _campTempFail(r) || r.status === 429;   // 429 는 사유(rate_limited)가 있어도 잠깐 기다리면 풀린다
+        _detailTempFail(r.status === 429 ? (j.error || _CAMP_MSG_SERVER) : (tmp ? _CAMP_MSG_SERVER : '구매양식을 불러오지 못했어요.'), tmp); }
       return;
     }
     _detailRetry = 0;
     _detail = j;
+    _applyChainView(j.chain);   // ★ 결정 356 — 같은 소유자 명의들의 차례·마감을 서버 값으로
     // 목록 API는 실제 모집 상태를 반영한 selectable 값을 주지만, 관리자 미리보기는
     // 게시 여부와 무관한 가상 진행 화면이다. 미리보기 전용 옵션 뷰로 교체한다.
     if(_camp && Array.isArray(j.options)) _camp.options = j.options;
@@ -1692,10 +2587,72 @@ async function enterJoined(){
       return;
     }
     _qnaSlotRetry = 0;
-    if(_isDoneDetail(j)){ renderDone(); return; }
+    // 📅 409: 예약 공고도 같다 — 자리 정보를 못 받았으면 완료 화면으로 넘기지 않고 다시 불러온다(리뷰 캡처를 안 낸 사람이 「완료」를 보면 기한을 놓친다)
+    // 🧾 434: 영수증 공고도 같다 — 배정 정보를 못 받았으면 완료로 넘기지 않고 다시 불러온다
+    if(isReceiptCampaign() && j.application && j.application.status === 'submitted' && !j.receiptSeat){
+      _qnaSlotRetry++;
+      if(_qnaSlotRetry <= 6) setTimeout(enterJoined, _qnaSlotRetry <= 2 ? 3000 : 8000);
+      else toast('정보를 불러오지 못했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)');
+      return;
+    }
+    if(isBookingCampaign() && j.application && j.application.status === 'submitted' && !j.bookingSlot){
+      _qnaSlotRetry++;
+      if(_qnaSlotRetry <= 6) setTimeout(enterJoined, _qnaSlotRetry <= 2 ? 3000 : 8000);
+      else toast('정보를 불러오지 못했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)');
+      return;
+    }
+    if(_isDoneDetail(j)){ if(_tabDoneActive()) return; renderDone(); return; }
     _renderJoinedView(j, h);
-  }catch(e){ toast('불러오기 오류: ' + e.message); renderPre(); }
+  }catch(e){
+    // ★ 결정 397(H1) — 끊김·시간 초과(예외)도 위 5xx 와 같은 길: 토큰 보존 + 다시 시도. 참여 전 화면으로 보내지 않는다.
+    //   (종전엔 여기서 renderPre — 자리는 살아 있고 시간은 흐르는데 화면은 [참여하기]로 돌아가 다시 오지 않았다.)
+    if(seq !== _enterSeq && _tabsOn()) return;
+    _detailTempFail(_campErrText(e, '구매양식을 불러오지 못했어요.'), !!(e && (e.transport || e.server)));
+  }
 }
+/** ★ 결정 397 — 작업 내용을 못 받음. 토큰은 지우지 않는다(서버 판정으로만 — 결정 356).
+ *  · 구매양식을 보고 있던 중이면(옵션 변경 뒤 다시 열기 등) 그 화면을 그대로 두고 알리기만 한다 — 종전과 같다(6번까지).
+ *  · 승인 대기 화면이면 그대로 두고 30초 확인을 다시 건다.
+ *  · 그 밖(처음 열기·참여 전·완료 화면에서 다른 명의로)이면 「다시 연결하는 중 · 참여는 유지돼요」를 보이고 계속 다시 시도한다.
+ *    temp = 끊김·시간 초과·서버 일시 오류(연결되면 풀린다). 아니면(사유 없는 4xx 등) 6번까지만 자동으로 다시 묻는다. */
+function _detailTempFail(why, temp){
+  _detailRetry++;
+  clearTimeout(_detailRetryTimer);
+  if($('vBlogPending').style.display !== 'none'){ clearInterval(_bpTimer); _bpTimer = setInterval(enterJoined, 30000); return; }
+  if($('vJoined').style.display !== 'none'){
+    if(_detailRetry <= 6){
+      if(_detailRetry >= 3) toast('서버 연결이 원활하지 않아요 — 자동으로 다시 시도합니다');
+      _detailRetryTimer = setTimeout(_retryEnterJoined, _detailRetry <= 2 ? 3000 : 8000);
+    } else {
+      toast('연결에 실패했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)');
+    }
+    return;
+  }
+  _showReconnect(why);
+  if(temp || _detailRetry <= 6) _detailRetryTimer = setTimeout(_retryEnterJoined, _detailRetry <= 2 ? 3000 : (_detailRetry <= 6 ? 8000 : 15000));
+}
+/** 예약된 다시 시도 — 이미 누른 제출은 끊지 않는다(결정 351): 제출 중이면 틀을 다시 열지 않고 2초 뒤 다시 본다. */
+function _retryEnterJoined(){
+  if(_formSubmitting()){ clearTimeout(_detailRetryTimer); _detailRetryTimer = setTimeout(_retryEnterJoined, 2000); return; }
+  return enterJoined();
+}
+function _showReconnect(why){
+  const h = getHold();
+  const left = h ? Date.parse(h.expiresAt || '') - CampCards.serverNow() : NaN;
+  const el = $('reconnectWhy');
+  if(el) el.textContent = (why || _CAMP_MSG_NET)
+    + (isFinite(left) && left > 60000 ? ' (남은 시간 약 ' + Math.floor(left / 60000) + '분)' : '');
+  const b = $('reconnectBtn'); if(b){ b.disabled = false; b.textContent = '지금 다시 연결하기'; }
+  show('vReconnect');
+}
+/** [지금 다시 연결하기] — 기다리지 않고 바로 다시 묻는다. */
+function retryReconnect(){
+  const b = $('reconnectBtn'); if(b){ b.disabled = true; b.textContent = '연결 확인 중…'; }
+  return enterJoined().finally(() => { if(b && $('vReconnect').style.display !== 'none'){ b.disabled = false; b.textContent = '지금 다시 연결하기'; } });
+}
+function _reconnectNow(){ if(!document.hidden && $('vReconnect').style.display !== 'none') enterJoined(); }
+document.addEventListener('visibilitychange', _reconnectNow);
+window.addEventListener('online', _reconnectNow);
 
 /** 참여 후(작업가이드) 화면 렌더 — 리뷰어(홀드 있음)와 관리자 미리보기(hold=null) 공용.
  *  ★ 렌더 내용은 양쪽 동일. 다른 것은 구매양식 iframe 파라미터와 폴링 여부뿐. */
@@ -1708,19 +2665,38 @@ function _renderJoinedView(j, h){
     // 작업내용 렌더 — 공용 렌더러(js/campaign-workdetail.js). 관리자 미리보기와 동일 코드.
     //   표시 직전 정규화(상품 금액 합치기·리뷰가이드 섹션 추출·첨부 이미지 병합)는 모듈이 담당.
     //   옵션 카드는 아래 renderJoinedOption이 [변경] 버튼과 함께 그리므로 여기선 제외.
+    // 결정 354 — 가이드 사진 빠른 길 서명(m, 응답 가산 필드) · 없으면 종전 주소 그대로
+    if (window.DriveThumb && Array.isArray(j.guideThumbs)) DriveThumb.seed(j.guideThumbs);
     CampWorkDetail.renderInto($('wdCards'), {
       workDetail: j.workDetail || {},
       landingUrl: j.landingUrl,
       inflowType: j.inflowType,
       selectedOption: j.selectedOption,
       cashReceipt: j.cashReceipt,   // 현영 탭 공고만 서버가 내려줌(발행 안내 카드)
+      requiredDeliveryMemo: j.requiredDeliveryMemo,   // ★ 결정 386: 필수 배송메세지 카드(없으면 카드 없음)
       qty: j.qty,                   // ★ 결정 289: 고른 개수 단계 — 상품 카드 결제금액을 그 단계 금액으로(1개 금액과 둘로 갈리지 않게)
-    }, { showOption: false, apiBase: API_BASE_URL, showInflow: !j.qnaSlot, showProduct: !j.qnaSlot });
+    }, { showOption: false, apiBase: API_BASE_URL, showInflow: !j.qnaSlot && !j.bookingSlot && !j.receiptSeat, showProduct: !j.qnaSlot && !j.bookingSlot && !j.receiptSeat, layout: 'v18' });
     // 💬 321: Q&A 공고는 구매양식(iframe) 대신 문의 카드 — 구매가 없다
     const _qna = !!j.qnaSlot;
+    const _bk = !!j.bookingSlot;   // 📅 409: 예약 공고는 구매양식 대신 예약 카드(예약내역 → 방문 뒤 리뷰 캡처)
     $('qnaBox').style.display = _qna ? '' : 'none';
-    $('orderBox').style.display = _qna ? 'none' : '';
-    $('holdLabel').textContent = _qna ? '⏳ 캡처 제출까지' : '⏳ 구매양식 제출까지';
+    $('bookingBox').style.display = _bk ? '' : 'none';
+    const _rc = !!j.receiptSeat;   // 🧾 434: 영수증 공고는 구매양식 대신 영수증 카드(참여 확정 → 내 영수증 → 리뷰 캡처)
+    if($('receiptBox')) $('receiptBox').style.display = _rc ? '' : 'none';
+    $('orderBox').style.display = (_qna || _bk || _rc) ? 'none' : '';
+    if(_rc){
+      renderReceiptCard(j, h);
+      if(!PREVIEW) startPolling();
+      show('vJoined');
+      return;
+    }
+    if(_bk){
+      renderBookingCard(j, h);
+      if(!PREVIEW) startPolling();
+      show('vJoined');
+      return;
+    }
+    $('holdLabel').textContent = _qna ? '캡처 제출까지' : '구매양식 제출까지';
     $('joinedFootNote').textContent = _qna ? '캡처를 제출하지 않았다면 오늘 다시 참여할 수 있어요.' : '구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.';
     if(_qna){
       renderQnaCard(j, h);
@@ -1731,13 +2707,18 @@ function _renderJoinedView(j, h){
       return;
     }
     // 인라인 구매양식 iframe (동일 오리진 — search.html 재사용)
-    const frame = $('orderFrame');
+    // ★ 결정 353: 명의마다 틀 하나 — 이 명의의 틀을 골라 보여 준다(명의 하나면 종전 그 틀 하나).
+    const keepFrame = _keepFrameOnce; _keepFrameOnce = false;
+    const frame = PREVIEW ? $('orderFrame') : _frameFor(h && h.phone8);
+    if(!PREVIEW){ _viewDoneP8 = ''; _activateFrame(frame, _slideDir); _slideDir = 0; }
     frame.style.display = '';
     if($('pvFormNote')) $('pvFormNote').style.display = 'none';
     // 구매양식은 시트가 아니라 캠페인 홀드 문맥으로 제출한다.
     // 과거 공고의 연결 시트 정보도 iframe URL로 전달하지 않는다.
     // mode=form은 임베드 진입을 보장하는 기존 보호 장치다.
     const qp = new URLSearchParams({ embed:'1', mode:'form', campId:CAMP_ID });
+    // The marker selects UI only. The embedded form reloads the authoritative work detail.
+    if(j.selectedOption?.dualChannelProduct || j.workDetail?.dualChannelProduct) qp.set('dual','1');
       // ★ 미리보기: 홀드 문맥(app·holdToken·holdPhone8) 미전달 + preview=1 → 구매양식이 제출을 차단한다.
       //   리뷰어 경로는 기존과 동일하게 홀드 문맥을 싣는다(preview 파라미터 없음 = 동작 불변).
       if(PREVIEW){ qp.set('preview','1'); }
@@ -1767,9 +2748,13 @@ function _renderJoinedView(j, h){
       //   미리보기 단계 전환마다 시트 lane을 소모하지 않도록 **미리보기에서만** URL이 바뀔 때만 로드.
       //   리뷰어 경로는 항상 재대입(기존 동작) — 옵션 변경 시 인플라이트 제출을 파기하는
       //   TOCTOU 봉합이 이 재로드에 의존하므로 절대 캐싱하지 않는다.
-      if(!PREVIEW || frame.getAttribute('src') !== _src){
-        frame.src = _src;
-        frame.onerror = ()=>{ $('frameFallback').style.display=''; };
+      // ★ 결정 402: 주소 비교는 틀이 지금 연 주소(_frameUrl), 다시 열기는 _navFrame(이미 열린 틀은 방문 기록 0칸).
+      if(!PREVIEW || _frameUrl(frame) !== _src){
+        // ★ 탭 넘기기만 같은 주소 재대입을 건너뛴다(그 명의의 사진·입력 유지). 옵션·개수를 바꾸면 주소가 달라져 다시 연다.
+        if(!(keepFrame && _frameUrl(frame) === _src)){
+          _navFrame(frame, _src);
+          frame.onerror = ()=>{ $('frameFallback').style.display=''; };
+        }
       }
       setTimeout(()=>{ $('frameFallback').style.display=''; }, 6000); // 폴백 버튼은 어차피 노출(새 창 경로 보장)
     startHoldCountdown(j.application.expiresAt || (h && h.expiresAt));
@@ -1860,23 +2845,32 @@ async function copyQnaText(){
   }
 }
 function _qnaErr(msg){ const e = $('qnaErr'); if(!e) return; e.textContent = msg || ''; e.style.display = msg ? '' : 'none'; }
+/** 캡처 사진 한 장 → 긴 변 1600px · JPEG 85%(업로드 시간 단축 — 글자는 충분히 읽힌다).
+ *  Q&A 캡처·예약내역·예약 리뷰 캡처가 같이 쓰는 하나(결정 409 — 줄이는 규칙 사본 0). */
+function _campShrinkImage(file){
+  return new Promise((resolve, reject) => {
+    const img = new Image(); const fr = new FileReader();
+    fr.onload = () => { img.src = fr.result; };
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/jpeg', 0.85);
+      resolve({ url, b64: url.split(',')[1] || '' });
+    };
+    img.onerror = () => reject(new Error('사진을 읽지 못했어요. 다른 사진을 골라 주세요.'));
+    fr.onerror = img.onerror;
+    fr.readAsDataURL(file);
+  });
+}
 function onQnaFile(inp){
   const f = inp.files && inp.files[0];
   _qnaB64 = ''; _qnaErr('');
   if(!f) return;
-  const img = new Image(); const fr = new FileReader();
-  fr.onload = () => { img.src = fr.result; };
-  img.onload = () => {
-    // 긴 변 1600px · JPEG 85% 로 줄인다(업로드 시간 단축 — 글자는 충분히 읽힌다)
-    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
-    const c = document.createElement('canvas'); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    const url = c.toDataURL('image/jpeg', 0.85);
-    _qnaB64 = url.split(',')[1] || '';
-    $('qnaFileTxt').innerHTML = '<img src="' + url + '" alt="선택한 캡처"/>다른 사진으로 바꾸려면 누르세요';
-  };
-  img.onerror = () => _qnaErr('사진을 읽지 못했어요. 다른 사진을 골라 주세요.');
-  fr.readAsDataURL(f);
+  _campShrinkImage(f).then(r => {
+    _qnaB64 = r.b64;
+    $('qnaFileTxt').innerHTML = '<img src="' + r.url + '" alt="선택한 캡처"/>다른 사진으로 바꾸려면 누르세요';
+  }, e => _qnaErr(e.message));
 }
 async function onQnaSubmit(){
   if(PREVIEW) return toast('미리보기에서는 제출되지 않아요');
@@ -1887,13 +2881,14 @@ async function onQnaSubmit(){
   const btn = $('qnaSubmitBtn'); btn.disabled = true; btn.textContent = '제출 중…'; _qnaErr('');
   try{
     // ① 자리 줄 기록 + 신청 확정(이미 됐으면 같은 줄을 다시 돌려준다)
-    const r = await fetch(API_BASE_URL + '/api/submit/qna', { method:'POST',
+    const r = await _campFetch(API_BASE_URL + '/api/submit/qna', { method:'POST',
       headers: { 'Content-Type':'application/json', ..._getAuthHeaders() },
       body: JSON.stringify({ campaignId: CAMP_ID, campaignApplicationId: _detail.application.id, holdToken: h.holdToken,
-        holdPhone8: h.phone8, loginPhone8: sess.phone8, loginName: sess.name }) });
-    const s = await r.json().catch(()=>({}));
+        holdPhone8: h.phone8, loginPhone8: sess.phone8, loginName: sess.name }) }, { timeoutMs: 30000 });
+    const s = r.j;
     if(!r.ok || !s.ok){
       if(s.code === 'QNA_EXPIRED'){ await releaseExpiredHold(h); return; }
+      if(_campTempFail(r)) throw _campServerErr(r.status);   // ★ 결정 397
       throw new Error(s.error || '제출에 실패했어요. 다시 눌러 주세요.');
     }
     const t = s.target;
@@ -1910,8 +2905,407 @@ async function onQnaSubmit(){
     if(!fin || (!fin.success && !fin.ok)) throw new Error((fin && fin.error) || '제출 기록에 실패했어요. 다시 눌러 주세요.');
     renderDone();
   }catch(e){
-    _qnaErr(e.message || '제출에 실패했어요. 다시 눌러 주세요.');
+    _qnaErr(_campErrText(e, '제출에 실패했어요. 다시 눌러 주세요.'));
     btn.disabled = false; btn.textContent = '캡처 제출';
+  }
+}
+
+/* ═══ 📅 결정 409 — 네이버예약리뷰 ═══
+   참여 전: 매장 안내(이름·주소·돈 방식) + 방문할 날짜 고르기(고를 수 있고 남은 자리가 있는 날만 · 기본 내일부터).
+   참여 후: ① 예약내역 — [네이버 예약 열기] → 고른 날로 예약 → 예약번호(+ 환급형은 결제금액) + 예약내역 캡처 1장 →
+              /api/submit/booking(그 자리 줄 기록 · 신청 확정) → 캡처는 구매캡처 길(uploadOrderImage · 받은 captureSession)
+            ② 방문 뒤 리뷰 — 리뷰 캡처 1장 → 기존 리뷰 캡처 업로드(uploadReviewImage) → submitReview(같은 줄 · 사본 0).
+   ★ 리뷰 캡처까지 내야 완료(_isDoneDetail) — 예약내역만 낸 사람이 「완료」를 보고 리뷰 마감을 놓치지 않게.
+   ★ 링크는 색·밑줄·「열기」로 구분한다(대각선 화살표 아이콘 쓰지 않음 — 사용자 디자인 규칙). */
+let _bkDate = '';
+let _bkResvB64 = '', _bkReviewB64 = '';
+/** 고를 수 있는 날짜 — 서버가 준 날짜 중 bookable 이고 남은 자리(left)가 있는 날만(순서 그대로). */
+function _bkPickableDates(bk){
+  const list = (bk && Array.isArray(bk.dates)) ? bk.dates : [];
+  return list.filter(d => d && d.bookable === true && Number(d.left) > 0);
+}
+/** 「12/5 (토)」 — 작업보드 이용일자와 같은 표기. */
+function _bkShort(ymd){
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd||'')); if(!m) return String(ymd||'');
+  return (+m[2]) + '/' + (+m[3]) + ' (' + '일월화수목금토'[new Date(Date.UTC(+m[1], +m[2]-1, +m[3])).getUTCDay()] + ')';
+}
+function _bkPayLine(payMode){
+  return payMode === 'free'
+    ? '<span class="qna-chip">무료체험형</span> <b>현장에서 업체가 무료로 처리해요, 예약만 해 주세요.</b> 리뷰를 올리면 리뷰비를 드려요.'
+    : '<span class="qna-chip">환급형</span> 예약할 때 <b>직접 결제</b>하고, 리뷰를 올리면 <b>결제금액 + 리뷰비</b>를 돌려드려요.';
+}
+function _bkScrollToDates(){
+  const el = $('bkDates') || $('bkPreBox');
+  if(el && el.scrollIntoView) try{ el.scrollIntoView({ block:'center', behavior:'smooth' }); }catch(_){ el.scrollIntoView(); }
+}
+function renderBookingPre(){
+  const box = $('bkPreBox'); if(!box) return;
+  if(!isBookingCampaign()){ box.style.display = 'none'; return; }
+  box.style.display = '';
+  const bk = _camp && _camp.booking;
+  // ★ 예약 안내를 못 받았으면(조회 실패·구버전 서버) 날짜를 고를 수 없다 — 참여를 막고 사실대로 말한다(fail-closed)
+  if(!bk){
+    box.innerHTML = '<div class="wd-tt" style="color:var(--p-dark)">📅 네이버 예약 체험단</div><div class="qna-err">날짜 정보를 불러오지 못했어요. 잠시 후 새로고침해 주세요.</div>';
+    return;   // [참여하기] 잠금은 renderPre 끝에서(버튼 상태를 마지막에 정하는 곳 — 순서 함정)
+  }
+  const picks = _bkPickableDates(bk);
+  if(_bkDate && !picks.some(d => d.date === _bkDate)) _bkDate = '';   // 고른 날이 찼으면 선택을 푼다
+  let html = '<div class="wd-tt" style="color:var(--p-dark)">📅 네이버 예약으로 방문하는 체험단</div>'
+    + '<div class="bk-place">' + _escAttr(bk.placeName || '') + '</div>'
+    + (bk.placeAddress ? '<div class="bk-addr">' + _escAttr(bk.placeAddress) + '</div>' : '')
+    + '<div class="bk-pay">' + _bkPayLine(bk.payMode) + (bk.reviewDeadlineDays ? '<br/>리뷰는 <b>방문일 + ' + Number(bk.reviewDeadlineDays) + '일</b> 안에 올려 주세요.' : '') + '</div>'
+    + '<div class="wd-tt" style="margin:12px 0 6px">방문할 날짜 고르기 <span style="font-weight:600">· 내일부터</span></div>';
+  if(!picks.length){
+    html += '<div class="muted" id="bkDates">지금 고를 수 있는 날짜가 없어요. 자리가 나면 다시 열려요.</div>';
+  } else {
+    html += '<div class="bk-dates" id="bkDates" role="group" aria-label="방문할 날짜">' + picks.map(d =>
+      '<button type="button" class="bk-date' + (d.date === _bkDate ? ' on' : '') + '" data-date="' + _escAttr(d.date) + '" aria-pressed="' + (d.date === _bkDate) + '" onclick="onBookingPickDate(this)">'
+      + '<span class="d">' + _escAttr(_bkShort(d.date)) + '</span><span class="n">' + Number(d.left) + '자리 남음</span></button>').join('') + '</div>';
+  }
+  box.innerHTML = html;
+}
+function onBookingPickDate(el){
+  const d = el && el.getAttribute('data-date'); if(!d) return;
+  _bkDate = (_bkDate === d) ? '' : d;   // 같은 날을 다시 누르면 해제
+  renderBookingPre();
+}
+function _bkErr(msg){ const e = $('bkErr'); if(!e) return; e.textContent = msg || ''; e.style.display = msg ? '' : 'none'; }
+async function onBookingFile(inp, kind){
+  const f = inp.files && inp.files[0];
+  if(kind === 'review') _bkReviewB64 = ''; else _bkResvB64 = '';
+  _bkErr('');
+  if(!f) return;
+  try{
+    const r = await _campShrinkImage(f);   // Q&A 캡처와 같은 축소 하나
+    if(kind === 'review') _bkReviewB64 = r.b64; else _bkResvB64 = r.b64;
+    const t = $(kind === 'review' ? 'bkReviewFileTxt' : 'bkResvFileTxt');
+    if(t) t.innerHTML = '<img src="' + r.url + '" alt="선택한 캡처"/>다른 사진으로 바꾸려면 누르세요';
+  }catch(e){ _bkErr(e.message); }
+}
+function renderBookingCard(j, h){
+  const b = j.bookingSlot || {};
+  const p = b.place || {};
+  const free = p.payMode === 'free';
+  const submitted = !!(j.application && j.application.status === 'submitted');
+  const day = _qnaDateLabel(b.date) || '';
+  const link = /^https?:\/\//i.test(String(p.bookingUrl || ''))
+    ? '<a class="bk-link" href="' + _escAttr(p.bookingUrl) + '" target="_blank" rel="noopener">네이버 예약 열기</a>' : '';
+  let html = '<div class="qna-meta"><span class="qna-chip">' + _escAttr(_bkShort(b.date)) + ' 방문</span>'
+    + '<span class="qna-chip priv">' + (free ? '무료체험형' : '환급형') + '</span></div>'
+    + '<div class="bk-place">' + _escAttr(p.placeName || '') + '</div>'
+    + (p.placeAddress ? '<div class="bk-addr">' + _escAttr(p.placeAddress) + '</div>' : '');
+  if(!submitted){
+    $('bookingTitle').textContent = '📅 예약하고 예약내역을 제출하세요';
+    $('holdLabel').textContent = '예약내역 제출까지';
+    $('joinedFootNote').textContent = '예약내역을 제출하지 않았다면 자리가 다른 분께 넘어가요.';
+    html += link
+      + '<ol class="qna-steps">'
+      + '<li><b>네이버 예약 열기</b> → <b>' + _escAttr(day) + '</b>로 예약' + (free ? ' — <b>현장에서 업체가 무료로 처리해요, 예약만 해 주세요</b>' : '하고 결제') + '</li>'
+      + '<li>예약 완료 화면(예약번호가 보이게)을 <b>캡처</b></li>'
+      + '<li>아래에 예약번호' + (free ? '' : '·결제금액') + '·캡처를 넣고 <b>예약내역 제출</b></li></ol>'
+      + '<div class="bk-in"><label for="bkResvNo">예약번호</label><input id="bkResvNo" inputmode="text" autocomplete="off" placeholder="예) 1234567890"/></div>'
+      + (free ? '' : '<div class="bk-in"><label for="bkPay">결제금액</label><input id="bkPay" inputmode="numeric" autocomplete="off" placeholder="원 (숫자만)"/></div>')
+      + '<label class="qna-file"><input type="file" accept="image/*" style="display:none" onchange="onBookingFile(this,\'resv\')"/>'
+      + '<span id="bkResvFileTxt">예약내역 캡처 선택</span></label>'
+      + '<button class="btn" type="button" id="bkResvBtn" onclick="onBookingResvSubmit()">예약내역 제출</button>'
+      + (b.deadline ? '<div class="muted" style="margin-top:8px">제출 기한 <b>' + _escAttr(_qnaHm(b.deadline)) + '</b>까지 — 지나면 자리가 다른 분께 넘어가요.</div>' : '');
+    startHoldCountdown(j.application.expiresAt || (h && h.expiresAt));
+  } else {
+    clearInterval(_holdTick);
+    $('bookingTitle').textContent = '📅 방문 뒤 리뷰 캡처를 올려 주세요';
+    // ★ 결정 422: 마감 날·전날은 「· 오늘 마감」/「· 내일 마감」 + 기존 「곧 마감」 색(is-soon) — 글자·날짜는 서버 KST(휴대폰 시계 안 씀) · 표시만(지나도 제출은 그대로)
+    $('holdLabel').textContent = '리뷰 마감' + (b.reviewDeadlineNotice ? ' · ' + b.reviewDeadlineNotice : '');
+    { const _bar = $('holdLabel').closest('.holdbar'); if(_bar) _bar.classList.toggle('is-soon', !!b.reviewDeadlineNotice); }
+    $('holdCd').textContent = b.reviewDeadline ? _bkShort(b.reviewDeadline) : '-';
+    $('joinedFootNote').textContent = '리뷰 캡처를 올리면 참여가 끝나요.';
+    html += '<div class="bk-done" style="margin-top:8px">✅ 예약내역 접수됨' + (b.reservationNo ? ' · 예약번호 ' + _escAttr(b.reservationNo) : '') + '</div>'
+      + '<ol class="qna-steps"><li><b>' + _escAttr(day) + '</b>에 방문</li><li>네이버 예약 리뷰를 남기고 <b>캡처</b></li>'
+      + '<li>아래에서 캡처 1장을 올리고 <b>리뷰 캡처 제출</b></li></ol>'
+      + (b.reviewDeadline ? '<div class="muted" style="margin-bottom:10px;color:var(--t1)">리뷰 마감 <b>' + _escAttr(_qnaDateLabel(b.reviewDeadline)) + '</b>까지</div>' : '')
+      + '<label class="qna-file"><input type="file" accept="image/*" style="display:none" onchange="onBookingFile(this,\'review\')"/>'
+      + '<span id="bkReviewFileTxt">리뷰 캡처 선택</span></label>'
+      + '<button class="btn" type="button" id="bkReviewBtn" onclick="onBookingReviewSubmit()">리뷰 캡처 제출</button>';
+  }
+  html += '<div class="qna-err" id="bkErr" style="display:none"></div>';
+  $('bookingBody').innerHTML = html;
+  $('bookingBox').dataset.stage = submitted ? 'review' : 'resv';   // ★ 결정 416 — 단계가 바뀌면 show() 가 카드 맨 위를 띠 아래로
+  // 예약내역을 낸 뒤에는 서버가 취소를 받지 않는다(제출확정 = 취소 대상 아님) — 눌러도 막히는 버튼을 남기지 않는다(막다른 길 0)
+  if($('joinedCancelBtn')) $('joinedCancelBtn').style.display = submitted ? 'none' : '';
+  _bkResvB64 = ''; _bkReviewB64 = '';
+}
+/** 예약 제출 창구 호출(첫 제출 · 다시 누름 · 리뷰 단계의 줄 위치 받기 공용). */
+async function _bkSubmitCall(extra){
+  const h = getHold(); const sess = getSession();
+  const r = await _campFetch(API_BASE_URL + '/api/submit/booking', { method:'POST',
+    headers: { 'Content-Type':'application/json', ..._getAuthHeaders() },
+    body: JSON.stringify(Object.assign({ campaignId: CAMP_ID, campaignApplicationId: _detail.application.id, holdToken: h.holdToken,
+      holdPhone8: h.phone8, loginPhone8: sess.phone8, loginName: sess.name }, extra || {})) }, { timeoutMs: 30000 });
+  return r;
+}
+async function onBookingResvSubmit(){
+  if(PREVIEW) return toast('미리보기에서는 제출되지 않아요');
+  const h = getHold(); const sess = getSession();
+  if(!h || !_detail || !_detail.application) return toast('참여 정보를 다시 불러와 주세요');
+  if(!sess || !sess.reviewerToken) return needLogin(onBookingResvSubmit);
+  const no = String(($('bkResvNo') || {}).value || '').trim();
+  const payEl = $('bkPay');
+  const pay = payEl ? String(payEl.value || '').replace(/[^\d]/g, '') : '';
+  if(!no) return _bkErr('예약번호를 적어 주세요.');
+  if(payEl && !(Number(pay) > 0)) return _bkErr('결제한 금액을 숫자로 적어 주세요.');
+  if(!_bkResvB64) return _bkErr('예약내역 캡처를 먼저 선택해 주세요.');
+  const btn = $('bkResvBtn'); btn.disabled = true; btn.textContent = '제출 중…'; _bkErr('');
+  try{
+    // ① 자리 줄 기록 + 신청 확정(이미 됐으면 같은 줄 + 새 사진 세션)
+    const r = await _bkSubmitCall({ reservationNo: no, payAmount: pay || undefined, wantCaptureSession: true });
+    const s = r.j;
+    if(!r.ok || !s.ok){
+      if(s.code === 'BOOKING_EXPIRED'){ await releaseExpiredHold(h); return; }
+      if(_campTempFail(r)) throw _campServerErr(r.status);   // ★ 결정 397
+      throw new Error(s.error || '제출에 실패했어요. 다시 눌러 주세요.');
+    }
+    // ② 예약내역 캡처 — 구매캡처와 같은 저장 길(받은 세션으로만 · 자기 주문 칸에만 연결)
+    const cs = s.captureSession;
+    if(cs && cs.id && cs.token){
+      const name = (h.name || sess.name || '').trim();
+      const up = await gasPostUpload({ action:'uploadOrderImage', imageBase64:_bkResvB64, mimeType:'image/jpeg', fileName:(name || '예약내역') + '_예약내역.jpg',
+        displayName:'', tabName:s.target.tabName, round:'', sheetId:s.target.sheetId, orderSubmissionId:s.orderSubmissionId,
+        captureSessionId:cs.id, captureSessionToken:cs.token, captureIndex:1 }, 180000);
+      if(!up || !up.ok) toast('예약내역은 접수됐어요. 사진 저장은 실패했어요 — 리뷰어 홈 「구매사진」에서 다시 올려 주세요');
+    }
+    await enterJoined();   // 리뷰 캡처 단계로(서버가 단일 출처)
+  }catch(e){
+    _bkErr(_campErrText(e, '제출에 실패했어요. 다시 눌러 주세요.'));
+    btn.disabled = false; btn.textContent = '예약내역 제출';
+  }
+}
+async function onBookingReviewSubmit(){
+  if(PREVIEW) return toast('미리보기에서는 제출되지 않아요');
+  const h = getHold(); const sess = getSession();
+  if(!h || !_detail || !_detail.application) return toast('참여 정보를 다시 불러와 주세요');
+  if(!sess || !sess.reviewerToken) return needLogin(onBookingReviewSubmit);
+  if(!_bkReviewB64) return _bkErr('리뷰 캡처를 먼저 선택해 주세요.');
+  const btn = $('bkReviewBtn'); btn.disabled = true; btn.textContent = '제출 중…'; _bkErr('');
+  try{
+    // ① 그 자리 줄 위치(멱등 — 예약내역 때와 같은 줄)
+    const r = await _bkSubmitCall({});
+    const s = r.j;
+    if(!r.ok || !s.ok){
+      if(_campTempFail(r)) throw _campServerErr(r.status);
+      throw new Error(s.error || '제출에 실패했어요. 다시 눌러 주세요.');
+    }
+    const t = s.target;
+    // ② 리뷰 캡처 업로드(기존 리뷰 캡처 경로 그대로) ③ 제출 완료 — 영수증리뷰(434)와 같은 도우미 하나
+    await _campReviewCaptureSubmit(t, (h.name || sess.name || '').trim(), _bkReviewB64);
+    renderDone();
+  }catch(e){
+    _bkErr(_campErrText(e, '제출에 실패했어요. 다시 눌러 주세요.'));
+    btn.disabled = false; btn.textContent = '리뷰 캡처 제출';
+  }
+}
+
+/* ═══ 🧾 결정 434 — 영수증리뷰 ═══
+   참여 전: 매장 안내(이름·주소·리뷰 기한) + 남은 영수증(서버 receipt.free = 아직 아무에게도 안 간 장).
+   참여 순간: 서버가 안 쓴 영수증 한 장을 묶는다(동시에 마지막 한 장 → 한 명만 · 나머지는 「마감」).
+   참여 후: ① 참여 확정 — 입력 없이 /api/submit/receipt(그 영수증 줄 기록 · 참여일자·리뷰마감일) 를 바로 부른다
+            ② 내 영수증 — 본인 확인 통로(POST /api/submit/receipt/image · 헤더 인증 · 캐시 금지)로 받아 화면 안에서만 보여 준다(blob)
+            ③ 리뷰 — 리뷰 캡처 1장 → 기존 리뷰 캡처 업로드(uploadReviewImage) → submitReview(같은 줄 · 예약리뷰와 같은 길).
+   ★ 리뷰 캡처까지 내야 완료(_isDoneDetail) · 리뷰어는 결제·영수증 캡처를 내지 않는다(금액 확인 없음). */
+let _rcReviewB64 = '', _rcImgUrl = '', _rcJoinTry = 0, _rcImgSeq = 0;
+/** 리뷰 캡처 1장 → 기존 리뷰 캡처 업로드(uploadReviewImage) → submitReview(같은 줄) — 예약(409)·영수증(434) 공용(사본 0). 실패는 던진다. */
+async function _campReviewCaptureSubmit(t, name, b64){
+  const up = await gasPostUpload({ action:'uploadReviewImage', sheetId:t.sheetId, tabName:t.tabName, gid:t.gid || '', rowIndex:t.rowIndex,
+    reviewerName:name, slotKey:'review', files:[{ name: name + '_1', mimeType:'image/jpeg', data:b64 }] }, 180000);
+  if(!up || (!up.ok && !up.success)) throw new Error((up && up.error) || '캡처를 올리지 못했어요. 다시 눌러 주세요.');
+  const now = new Date();
+  const fin = await gasPost({ action:'submitReview', sheetId:t.sheetId, tabName:t.tabName, gid:t.gid || '', rowIndex:t.rowIndex,
+    reviewerName:name, value: (now.getMonth()+1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2,'0') + ':' + String(now.getMinutes()).padStart(2,'0'),
+    uploadBatchId: up.uploadBatchId }, 30000);
+  if(!fin || (!fin.success && !fin.ok)) throw new Error((fin && fin.error) || '제출 기록에 실패했어요. 다시 눌러 주세요.');
+}
+function renderReceiptPre(){
+  const box = $('rcPreBox'); if(!box) return;
+  if(!isReceiptCampaign()){ box.style.display = 'none'; return; }
+  box.style.display = '';
+  const rc = _camp && _camp.receipt;
+  if(!rc){
+    box.innerHTML = '<div class="wd-tt" style="color:var(--p-dark)">🧾 영수증리뷰 체험단</div><div class="qna-err">매장 정보를 불러오지 못했어요. 잠시 후 새로고침해 주세요.</div>';
+    return;   // [참여하기] 잠금은 renderPre 끝에서
+  }
+  const left = Math.max(0, Number(rc.free) || 0);
+  box.innerHTML = '<div class="wd-tt" style="color:var(--p-dark)">🧾 매장 방문 영수증리뷰</div>'
+    + '<div class="bk-place">' + _escAttr(rc.placeName || '') + '</div>'
+    + (rc.placeAddress ? '<div class="bk-addr">' + _escAttr(rc.placeAddress) + '</div>' : '')
+    + '<div class="bk-pay"><span class="qna-chip">결제 없음</span> 매장 비용은 업체가 내요. <b>영수증 리뷰</b>를 올리면 리뷰비를 드려요.'
+    + (rc.reviewDeadlineDays ? '<br/>리뷰는 <b>참여한 날 + ' + Number(rc.reviewDeadlineDays) + '일</b> 안에 올려 주세요(기간 안 아무 날 방문).' : '') + '</div>'
+    + (left > 0 ? '<div class="rc-left" id="rcLeft">영수증 ' + left + '장 남음</div>' : '<div class="rc-left" id="rcLeft" style="background:#f1f3f5;color:#495057">마감 — 영수증이 모두 나갔어요</div>');
+}
+function _rcErr(msg){ const e = $('rcErr'); if(!e) return; e.textContent = msg || ''; e.style.display = msg ? '' : 'none'; }
+async function onReceiptFile(inp){
+  const f = inp.files && inp.files[0];
+  _rcReviewB64 = ''; _rcErr('');
+  if(!f) return;
+  try{
+    const r = await _campShrinkImage(f);   // Q&A·예약 캡처와 같은 축소 하나
+    _rcReviewB64 = r.b64;
+    const t = $('rcReviewFileTxt');
+    if(t) t.innerHTML = '<img src="' + r.url + '" alt="선택한 캡처"/>다른 사진으로 바꾸려면 누르세요';
+  }catch(e){ _rcErr(e.message); }
+}
+/** 참여 확정 창구(첫 확정 · 리뷰 단계의 줄 위치 받기 공용 — 멱등). */
+async function _rcSubmitCall(){
+  const h = getHold(); const sess = getSession();
+  return _campFetch(API_BASE_URL + '/api/submit/receipt', { method:'POST',
+    headers: { 'Content-Type':'application/json', ..._getAuthHeaders() },
+    body: JSON.stringify({ campaignId: CAMP_ID, campaignApplicationId: _detail.application.id, holdToken: h.holdToken,
+      holdPhone8: h.phone8, loginPhone8: sess.phone8, loginName: sess.name }) }, { timeoutMs: 30000 });
+}
+function renderReceiptCard(j, h){
+  const b = j.receiptSeat || {};
+  const p = b.place || {};
+  const joined = !!(j.application && j.application.status === 'submitted' && b.joined);
+  let html = '<div class="qna-meta">' + (b.receiptNo ? '<span class="qna-chip">영수증 ' + Number(b.receiptNo) + '번</span>' : '')
+    + (b.joinedDate ? '<span class="qna-chip priv">' + _escAttr(_bkShort(b.joinedDate)) + ' 참여</span>' : '') + '</div>'
+    + '<div class="bk-place">' + _escAttr(p.placeName || '') + '</div>'
+    + (p.placeAddress ? '<div class="bk-addr">' + _escAttr(p.placeAddress) + '</div>' : '')
+    + (/^https?:\/\//i.test(String(p.placeUrl || '')) ? '<a class="bk-link" href="' + _escAttr(p.placeUrl) + '" target="_blank" rel="noopener">네이버 플레이스 열기</a>' : '');
+  clearInterval(_holdTick);
+  if(!joined){
+    $('receiptTitle').textContent = '🧾 영수증을 받는 중이에요';
+    $('holdLabel').textContent = '영수증 받는 중';
+    $('holdCd').textContent = '…';
+    $('joinedFootNote').textContent = '잠시만 기다려 주세요.';
+    html += '<div class="muted" style="margin-top:10px" id="rcJoinMsg">참여를 확인하고 있어요…</div>'
+      + '<button class="btn" type="button" id="rcJoinBtn" style="display:none" onclick="onReceiptJoin()">다시 시도</button>';
+  } else {
+    $('receiptTitle').textContent = '🧾 매장에 방문해 영수증 리뷰를 남겨 주세요';
+    // ★ 결정 422 — 마감 날·전날 「· 오늘 마감」/「· 내일 마감」 + 「곧 마감」 색(is-soon) — 글자·날짜는 서버 KST · 표시만(지나도 제출은 그대로)
+    $('holdLabel').textContent = '리뷰 마감' + (b.reviewDeadlineNotice ? ' · ' + b.reviewDeadlineNotice : '');
+    { const _bar = $('holdLabel').closest('.holdbar'); if(_bar) _bar.classList.toggle('is-soon', !!b.reviewDeadlineNotice); }
+    $('holdCd').textContent = b.reviewDeadline ? _bkShort(b.reviewDeadline) : '-';
+    $('joinedFootNote').textContent = '리뷰 캡처를 올리면 참여가 끝나요.';
+    html += '<div class="wd-tt" style="margin:12px 0 4px">내 영수증</div>'
+      + '<div class="rc-imgbox" id="rcImgBox"><div class="rc-imgmsg">영수증을 불러오는 중…</div></div>'
+      + '<div class="rc-acts"><button class="btn ghost" type="button" onclick="onReceiptZoom()">크게 보기</button>'
+      + '<button class="btn ghost" type="button" onclick="onReceiptSave()">사진 저장</button></div>'
+      + '<ol class="qna-steps"><li>리뷰 마감 전 편한 날 <b>매장에 방문</b></li>'
+      + '<li>네이버에서 <b>위 영수증으로 영수증 리뷰</b>를 남기고 <b>캡처</b></li>'
+      + '<li>아래에서 캡처 1장을 올리고 <b>리뷰 캡처 제출</b></li></ol>'
+      + (b.reviewDeadline ? '<div class="muted" style="margin-bottom:10px;color:var(--t1)">리뷰 마감 <b>' + _escAttr(_qnaDateLabel(b.reviewDeadline)) + '</b>까지'
+        + (b.reviewDeadlineNotice ? ' <span class="dl-chip' + (b.reviewDeadlineState === 'today' ? ' today' : '') + '">' + _escAttr(b.reviewDeadlineNotice) + '</span>' : '') + '</div>' : '')
+      + '<label class="qna-file"><input type="file" accept="image/*" style="display:none" onchange="onReceiptFile(this)"/>'
+      + '<span id="rcReviewFileTxt">리뷰 캡처 선택</span></label>'
+      + '<button class="btn" type="button" id="rcReviewBtn" onclick="onReceiptReviewSubmit()">리뷰 캡처 제출</button>';
+  }
+  html += '<div class="qna-err" id="rcErr" style="display:none"></div>';
+  $('receiptBody').innerHTML = html;
+  $('receiptBox').dataset.stage = joined ? 'review' : 'join';   // ★ 결정 416 — 단계가 바뀌면 카드 맨 위를 띠 아래로
+  // ★ 결정 434 사용자 확정(2026-11-28 ①) — 영수증을 받은 뒤에도 리뷰를 내기 전이면 [참여 취소]를 보인다(서버가 리뷰 전 취소를 받는다 ·
+  //   리뷰 낸 뒤 = 완료 화면이라 이 카드가 그려지지 않는다 · 그래도 누르면 서버 409 「리뷰를 이미 제출하셨어요」).
+  if($('joinedCancelBtn')) $('joinedCancelBtn').style.display = '';
+  _rcReviewB64 = '';
+  if(joined) _rcLoadImage();
+  else if(!PREVIEW) onReceiptJoin();
+}
+/** 참여 확정 — 입력 없이 한 번(실패하면 [다시 시도]). 확정되면 서버 값으로 다시 그린다. */
+async function onReceiptJoin(){
+  const h = getHold(); const sess = getSession();
+  if(!h || !_detail || !_detail.application) return;
+  if(!sess || !sess.reviewerToken) return needLogin(onReceiptJoin);
+  const btn = $('rcJoinBtn'), msg = $('rcJoinMsg');
+  if(btn) btn.style.display = 'none';
+  if(msg) msg.textContent = '참여를 확인하고 있어요…';
+  try{
+    const r = await _rcSubmitCall();
+    const s2 = r.j;
+    if(!r.ok || !s2.ok){
+      if(s2 && s2.code === 'RECEIPT_EXPIRED'){ await releaseExpiredHold(h); return; }
+      if(_campTempFail(r)) throw _campServerErr(r.status);
+      throw new Error((s2 && s2.error) || '참여 확인에 실패했어요. 다시 눌러 주세요.');
+    }
+    _rcJoinTry = 0;
+    await enterJoined();
+  }catch(e){
+    _rcJoinTry++;
+    if(msg) msg.textContent = _campErrText(e, '참여 확인에 실패했어요. 다시 눌러 주세요.');
+    if(btn) btn.style.display = '';
+  }
+}
+/** 내 영수증 사진을 화면에서 지운다 — 참여 취소 뒤(영수증이 다른 분께 넘어감). 늦게 오는 사진 응답도 버린다(번호 올림). */
+function _rcDropImage(){
+  _rcImgSeq++;
+  const u = _rcImgUrl; _rcImgUrl = '';
+  if(u){ try{ URL.revokeObjectURL(u); }catch(_){} }
+  const box = $('rcImgBox'); if(box) box.innerHTML = '';
+  document.querySelectorAll('.rc-zoom').forEach(z => z.remove());
+  try{ if(window.RhSheetBack) window.RhSheetBack.closed('rcZoom'); }catch(_){}
+}
+/** 내 영수증 사진 — 헤더 인증 fetch → blob(주소를 만들지 않는다 · 화면 안에서만). */
+async function _rcLoadImage(){
+  const box = $('rcImgBox'); if(!box) return;
+  if(PREVIEW){ box.innerHTML = '<div class="rc-imgmsg">미리보기에서는 영수증을 보여 주지 않아요</div>'; return; }
+  const h = getHold(); const sess = getSession();
+  const seq = ++_rcImgSeq;   // 카드가 연달아 다시 그려지면(재방문 복원 등) 늦게 온 앞 응답이 지금 사진 주소를 지우지 않게 — 마지막 요청만 쓴다
+  try{
+    const resp = await _campFetch(API_BASE_URL + '/api/submit/receipt/image', { method:'POST', cache:'no-store',
+      headers: { 'Content-Type':'application/json', ..._getAuthHeaders() },
+      body: JSON.stringify({ campaignId: CAMP_ID, campaignApplicationId: _detail.application.id, holdToken: h.holdToken,
+        holdPhone8: h.phone8, loginPhone8: sess && sess.phone8 }) }, { blob: true, timeoutMs: 30000 });
+    if(!resp.ok || !resp.blob) throw new Error('HTTP ' + resp.status);
+    const blob = resp.blob;
+    if(seq !== _rcImgSeq) return;   // 더 새 요청이 있다 — 그쪽이 그린다
+    const prev = _rcImgUrl;
+    _rcImgUrl = URL.createObjectURL(blob);
+    const cur = $('rcImgBox'); if(!cur) return;
+    cur.innerHTML = '<img class="rc-img" id="rcImg" alt="내 영수증" src="' + _rcImgUrl + '" onclick="onReceiptZoom()"/>';
+    if(prev && prev !== _rcImgUrl) setTimeout(() => { try{ URL.revokeObjectURL(prev); }catch(_){} }, 0);
+  }catch(e){
+    if(seq !== _rcImgSeq) return;
+    box.innerHTML = '<div class="rc-imgmsg">영수증을 불러오지 못했어요. <a href="#" onclick="_rcLoadImage();return false">다시 불러오기</a></div>';
+  }
+}
+function onReceiptZoom(){
+  if(!_rcImgUrl) return toast('영수증을 불러온 뒤에 볼 수 있어요');
+  const z = document.createElement('div'); z.className = 'rc-zoom'; z.setAttribute('role','dialog'); z.setAttribute('aria-label','내 영수증 크게 보기');
+  z.innerHTML = '<img alt="내 영수증" src="' + _rcImgUrl + '"/><button type="button">닫기</button>';
+  /* ★ 결정 403 규칙 그대로 — 휴대폰 [뒤로] = 이 창만 닫기 · [닫기]/바깥으로 닫으면 쌓은 칸을 조용히 되돌려 다음 [뒤로] 한 번에 떠난다.
+       같은 도우미(RhSheetBack) 한 곳만 쓴다(방문 기록을 화면에서 따로 만지지 않는다). 실기 확인(안드로이드 크롬)에서 연 채 [뒤로]가 공고를 떠났다. */
+  const drop = () => { if(z.parentNode) z.remove(); };
+  z.onclick = (ev) => {
+    if(ev.target !== z && ev.target.tagName !== 'BUTTON') return;
+    drop();
+    try{ if(window.RhSheetBack) window.RhSheetBack.closed('rcZoom'); }catch(_){}
+  };
+  document.body.appendChild(z);
+  try{ if(window.RhSheetBack) window.RhSheetBack.opened('rcZoom', drop); }catch(_){}
+}
+function onReceiptSave(){
+  if(!_rcImgUrl) return toast('영수증을 불러온 뒤에 저장할 수 있어요');
+  const a = document.createElement('a'); a.href = _rcImgUrl; a.download = '영수증.jpg';
+  document.body.appendChild(a); a.click(); a.remove();
+  toast('저장이 안 되면 사진을 길게 눌러 저장해 주세요');
+}
+async function onReceiptReviewSubmit(){
+  if(PREVIEW) return toast('미리보기에서는 제출되지 않아요');
+  const h = getHold(); const sess = getSession();
+  if(!h || !_detail || !_detail.application) return toast('참여 정보를 다시 불러와 주세요');
+  if(!sess || !sess.reviewerToken) return needLogin(onReceiptReviewSubmit);
+  if(!_rcReviewB64) return _rcErr('리뷰 캡처를 먼저 선택해 주세요.');
+  const btn = $('rcReviewBtn'); btn.disabled = true; btn.textContent = '제출 중…'; _rcErr('');
+  try{
+    // ① 그 영수증 줄 위치(멱등 — 참여 확정 때와 같은 줄)
+    const r = await _rcSubmitCall();
+    const s2 = r.j;
+    if(!r.ok || !s2.ok){
+      if(_campTempFail(r)) throw _campServerErr(r.status);
+      throw new Error((s2 && s2.error) || '제출에 실패했어요. 다시 눌러 주세요.');
+    }
+    const t = s2.target;
+    // ② 리뷰 캡처 업로드 ③ 제출 완료 — 예약리뷰와 같은 도우미(사본 0)
+    await _campReviewCaptureSubmit(t, (h.name || sess.name || '').trim(), _rcReviewB64);
+    renderDone();
+  }catch(e){
+    _rcErr(_campErrText(e, '제출에 실패했어요. 다시 눌러 주세요.'));
+    btn.disabled = false; btn.textContent = '리뷰 캡처 제출';
   }
 }
 
@@ -1919,20 +3313,38 @@ function startHoldCountdown(expiresAtIso){
   clearInterval(_holdTick);
   const end = Date.parse(expiresAtIso || '');
   const el = $('holdCd');
+  // 개편 1단계(시안 v18): 제출 시간이 오늘 모집 마감에 잘렸으면 "오늘 모집 마감 HH:MM까지", 3분 미만이면 "· 곧 마감돼요"
+  const lab = $('holdLabel'), bar = el.closest('.holdbar');
+  const capAt = (_camp && _camp.closesAt) ? Date.parse(_camp.closesAt) : NaN;
+  const capped = isFinite(capAt) && isFinite(end) && Math.abs(end - capAt) <= 60000;
+  _cdEnd = expiresAtIso || '';
+  const _h0 = getHold(), _ws = (_h0 && _h0.chainState === 'waiting') ? Date.parse(_h0.startsAt || '') : NaN;   // ★ 결정 356
+  const _plain = capped ? ('오늘 모집 마감 ' + CampCards._fmtHM(_camp.closesAt) + '까지') : lab.textContent;
+  let baseLabel = (_ws > CampCards.serverNow()) ? ('차례 대기 · ' + CampCards._fmtHM(_h0.startsAt) + '부터 시작 · 미리 제출해도 돼요') : _plain;
+  lab.textContent = baseLabel;
+  if(bar) bar.classList.remove('is-soon');
+  // ★ 결정 416 — 첫 숫자를 바로 그린다(종전: 첫 틱 0.5초 뒤까지 「--:--」). 끝났거나 모르는 시간은 그리지 않고
+  //   만료 처리(00:00 · 확인 · 만료 화면)는 종전처럼 틱이 한다 — 이 자리는 아직 화면이 바뀌기 전일 수 있다.
+  { const r0 = end - CampCards.serverNow(); if(isFinite(r0) && r0 > 0) el.textContent = _holdCdText(r0); }
   _holdTick = setInterval(()=>{
     const remain = end - CampCards.serverNow();
-    if(remain <= 0){ clearInterval(_holdTick); el.textContent = '00 : 00'; pollOnce(); return; }
-    // 📝 127: 블로그 구매기한(24h)처럼 1시간 이상 남으면 시:분으로 — 분:초로 '1440 : 00' 이 뜨지 않게
-    if(remain >= 3600000){
-      const hh = Math.floor(remain/3600000);
-      const mm = String(Math.floor(remain%3600000/60000)).padStart(2,'0');
-      el.textContent = hh + '시간 ' + mm + '분';
-      return;
-    }
-    const m = String(Math.floor(remain/60000)).padStart(2,'0');
-    const s2 = String(Math.floor(remain%60000/1000)).padStart(2,'0');
-    el.textContent = m + ' : ' + s2;
+    if(baseLabel !== _plain && !(_ws > CampCards.serverNow())){ baseLabel = _plain; lab.textContent = baseLabel; }   // ★ 356 — 차례 시작
+    const soon = remain > 0 && remain < 180000 && !(_ws > CampCards.serverNow());   // 기다리는 동안은 '곧 마감' 표시 안 함
+    if(bar && bar.classList.contains('is-soon') !== soon){ bar.classList.toggle('is-soon', soon); lab.textContent = baseLabel + (soon ? ' · 곧 마감돼요' : ''); }
+    if(remain <= 0){ clearInterval(_holdTick); el.textContent = '00 : 00'; pollOnce(); _onHoldTimeUp(); return; }
+    el.textContent = _holdCdText(remain);
   }, 500);
+}
+/** 남은 시간 글자 — 바로 그리기·틱 공용(결정 416). 📝 127: 블로그 구매기한(24h)처럼 1시간 이상 남으면 시:분으로 — 분:초로 '1440 : 00' 이 뜨지 않게 */
+function _holdCdText(remain){
+  if(remain >= 3600000){
+    const hh = Math.floor(remain/3600000);
+    const mm = String(Math.floor(remain%3600000/60000)).padStart(2,'0');
+    return hh + '시간 ' + mm + '분';
+  }
+  const m = String(Math.floor(remain/60000)).padStart(2,'0');
+  const s2 = String(Math.floor(remain%60000/1000)).padStart(2,'0');
+  return m + ' : ' + s2;
 }
 
 /* 폴링: 10초(+복귀 시 즉시) — 만료/제출확정 감지 (새 창 제출 폴백 포함) */
@@ -1944,12 +3356,16 @@ async function pollOnce(){
   const h = getHold(); if(!h) return;
   if($('vJoined').style.display === 'none') return;
   try{
-    const r = await fetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) +
+    const r = await _campFetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) +
       '/work-detail?phone8=' + encodeURIComponent(h.phone8) + '&holdToken=' + encodeURIComponent(h.holdToken));
-    const j = await r.json().catch(()=>({}));
+    const j = r.j;
     if(r.ok && j.ok){
       if(j.serverNow) CampCards.setServerNow(j.serverNow);
-      if(_isDoneDetail(j)){ renderDone(); }
+      if(_isDoneDetail(j)){ if(!_tabDoneActive()) renderDone(); }
+      else if(_applyChainView(j.chain)){   // ★ 결정 356 — 다른 기기 제출·담당자 확정·취소로 당겨진 시간을 10초 안에 맞춘다
+        renderAcctTabs();
+        if(j.application && j.application.expiresAt && j.application.expiresAt !== _cdEnd) startHoldCountdown(j.application.expiresAt);
+      }
     }else if(j.reason === 'expired'){ await releaseExpiredHold(h); }
   }catch(_){ /* 네트워크 오류는 다음 폴링에서 */ }
 }
@@ -1959,6 +3375,8 @@ document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) pollOnc
 function _isDoneDetail(j){
   if(!(j && j.application && j.application.status === 'submitted')) return false;
   if(isQnaCampaign() || j.qnaSlot) return !!(j.qnaSlot && j.qnaSlot.captureDone === true);
+  if(isBookingCampaign() || j.bookingSlot) return !!(j.bookingSlot && j.bookingSlot.reviewDone === true);   // 📅 409: 리뷰 캡처까지 내야 끝(예약내역만 = 아직)
+  if(isReceiptCampaign() || j.receiptSeat) return !!(j.receiptSeat && j.receiptSeat.reviewDone === true);   // 🧾 434: 리뷰 캡처까지 내야 끝
   return true;
 }
 function renderDone(pendingConfirm){
@@ -2002,7 +3420,9 @@ function renderDone(pendingConfirm){
   }
   // 💬 321: Q&A 는 구매양식이 없다 — 완료 문구만 바꾼다(다른 경우는 종전 문구 그대로)
   if(!pendingConfirm && !PREVIEW){
-    $('vDone').querySelector('p').innerHTML = isQnaCampaign()
+    $('vDone').querySelector('p').innerHTML = (isBookingCampaign() || isReceiptCampaign())
+      ? '리뷰 캡처까지 제출되었어요.<br/>진행 상황은 리뷰어 홈의 참여현황에서 확인할 수 있어요.'
+      : isQnaCampaign()
       ? '문의 캡처가 제출되었어요.<br/>진행 상황은 리뷰어 홈의 참여현황에서 확인할 수 있어요.'
       : '구매양식이 제출되었어요.<br/>진행 상황은 리뷰어 홈의 참여현황에서 확인할 수 있어요.';
   }
@@ -2069,6 +3489,20 @@ let _batchActive = false;
 window.addEventListener('message', (ev)=>{
   if(ev.origin !== location.origin) return;
   const d = ev.data || {};
+  // ★ 결정 353: 명의마다 틀이 따로라 높이·완료는 "보낸 틀" 기준으로 처리한다.
+  const _srcFr = _frameOfSource(ev.source);
+  if(d.type === 'purchase-swipe' && _srcFr && _srcFr.id === 'orderFrame' && (d.dir === 1 || d.dir === -1)){ _goTabStep(d.dir); return; }
+  if(d.type === 'embed-photos' && _srcFr){ if(!PREVIEW) _framePhotosSync(); return; }   // ★ 결정 427
+  if(d.type === 'embed-height' && d.height && _srcFr && _srcFr.id !== 'orderFrame'){ _srcFr.style.height = Math.min(Math.max(d.height, 400), 4000) + 'px'; return; }
+  if(d.type === 'order-submitted' && !PREVIEW && _srcFr && _tabsOn() && _onTabSubmitted(_srcFr, d)) return;
+  if(d.type === 'capture-uploads-done' && _srcFr && _uploadsPendingP8.has(_srcFr.dataset.p8)){
+    const nm = (_submittedTabs[_srcFr.dataset.p8] || {}).name || '명의';
+    _uploadsPendingP8.delete(_srcFr.dataset.p8);
+    if(!_uploadsPendingP8.size) window.removeEventListener('beforeunload', _capSaveBeforeUnload);
+    if(!_uploadsPendingP8.size && $('vDone').style.display !== 'none') _capSaveHold(false, Number(d.failed) || 0);
+    else if(Number(d.failed)) toast(nm + ' 명의의 구매 캡처 일부를 저장하지 못했어요 — 그 탭에서 다시 올려 주세요');
+    return;
+  }
   if(d.type === 'purchase-field-focus'){
     const frame = $('orderFrame');
     if(frame && ev.source === frame.contentWindow && Number.isFinite(d.top) && d.top >= 0 && d.top <= 20000){
@@ -2103,7 +3537,7 @@ window.addEventListener('message', (ev)=>{
     if(ev.source === ($('orderFrame')||{}).contentWindow) _capSaveHold(false, Number(d.failed) || 0);
   }
   else if(d.type === 'embed-height' && d.height){ $('orderFrame').style.height = Math.min(Math.max(d.height, 400), 4000) + 'px'; }
-  else if(d.type === 'embed-need-login'){ needLogin(()=>{ const f=$('orderFrame'); f.src = f.src; }); }
+  else if(d.type === 'embed-need-login'){ needLogin(()=>{ const f=$('orderFrame'); _navFrame(f, _frameUrl(f)); }); }   // ★ 결정 402
 });
 
 /** 일괄 제출 결과 — 명의별 한 줄. 성공 명의만 홀드를 정리하고, 실패 명의만 [이어서 진행] CTA 대상이 된다.
@@ -2154,9 +3588,9 @@ async function _ensureDoneChat(){
   btn.style.display = 'none';
   const h = getHold(); if(!h) return;
   try{
-    const r = await fetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) +
+    const r = await _campFetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) +
       '/work-detail?phone8=' + encodeURIComponent(h.phone8) + '&holdToken=' + encodeURIComponent(h.holdToken));
-    const j = await r.json().catch(()=>({}));
+    const j = r.j;
     if(r.ok && j.ok && j.chatUrl){ _detail = _detail || {}; _detail.chatUrl = j.chatUrl; btn.style.display = ''; }
   }catch(_){ /* 실패해도 다음 폴링·재방문에서 자가복구 */ }
 }
@@ -2166,7 +3600,7 @@ function openChat(){ if(_detail && _detail.chatUrl) window.open(_detail.chatUrl,
 //   새 창 제출의 확정 감지는 이 페이지의 10초 폴링 + 복귀(visibilitychange) 재조회가 담당.
 // ★ 미리보기에서는 noopener — 새 탭이 sessionStorage(관리자 미리보기 토큰)를 복제하지 않게 한다.
 //   리뷰어 경로는 기존 동작 유지(입력값 복원이 sessionStorage에 의존).
-function openFormWindow(){ const f=$('orderFrame'); if(f.src) window.open(f.src, '_blank', PREVIEW ? 'noopener' : ''); }
+function openFormWindow(){ const f=$('orderFrame'), u=_frameUrl(f); if(u) window.open(u, '_blank', PREVIEW ? 'noopener' : ''); }   // ★ 결정 402 — 지금 연 주소
 
 /* 참여 취소 */
 async function onCancel(){
@@ -2179,18 +3613,36 @@ async function onCancel(){
     return;
   }
   const h = getHold(); if(!h) return;
-  if(!confirm('참여를 취소할까요?\n구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.')) return;
+  // ★ 결정 353 보강: 여러 명의 탭 화면에서는 "지금 보는 명의 하나만" 취소한다(다른 명의 자리는 그대로).
+  const _many = _tabsOn() && Object.keys(_allHolds()).length > 1;
+  const _rcCancel = isReceiptCampaign();   // 🧾 434(2026-11-28 ①): 영수증리뷰는 리뷰 전이면 영수증을 받은 뒤에도 취소 — 그 영수증은 다음 참여자에게
+  if(!confirm(_rcCancel ? '참여를 취소할까요?\n받은 영수증은 다른 분께 넘어가고 다시 볼 수 없어요.' : _many
+    ? (h.name || '이') + ' 명의 참여만 취소할까요?\n다른 명의는 그대로 진행돼요. 구매양식을 제출하지 않았다면 이 명의로 오늘 다시 참여할 수 있어요.'
+    : '참여를 취소할까요?\n구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.')) return;
   try{
-    const r = await fetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) + '/cancel', {
-      method:'POST', headers:{'Content-Type':'application/json'},
+    const r = await _campFetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) + '/cancel', {
+      // 리뷰어 세션 헤더 — 영수증을 받은 참여의 취소는 서버가 본인(세션 소유자 = 참여 소유자)을 확인한다(다른 참여는 종전처럼 무시)
+      method:'POST', headers:{'Content-Type':'application/json', ...(typeof _getAuthHeaders === 'function' ? _getAuthHeaders() : {})},
       body: JSON.stringify({ phone8: h.phone8, holdToken: h.holdToken })
     });
-    const j = await r.json().catch(()=>({}));
+    const j = r.j;
     // ★ 취소 성공 = 참여 전 화면으로 돌아가야 한다. loadCampaign은 "참여 전 화면일 때만" 다시 그리므로
     //   (작업가이드 보던 중 카운트다운 재조회에 튕기지 않게 한 가드) 여기서는 renderPre를 명시 호출한다.
-    if(r.ok && j.ok){ clearInterval(_pollTimer); clearInterval(_holdTick); clearHold(); toast('참여가 취소되었어요'); await loadCampaign(); if(_camp) renderPre(); }
-    else toast(j.error || '취소할 수 없어요');
-  }catch(e){ toast('오류: ' + e.message); }
+    if(r.ok && j.ok){
+      clearInterval(_pollTimer); clearInterval(_holdTick); clearHold(h.phone8);
+      if(_rcCancel) _rcDropImage();   // 받은 영수증은 이제 남의 것 — 화면에 남기지 않는다
+      // ★ 남은 명의가 있으면 참여 전 화면으로 보내지 않는다 — 다음 명의 탭으로(그 명의들의 시간은 계속 흐른다)
+      if(Object.keys(_allHolds()).length){
+        _releaseFrame(h.phone8);
+        toast((h.name || '그') + ' 명의 참여를 취소했어요 — 다른 명의는 계속 진행해 주세요');
+        _slideDir = 1; _keepFrameOnce = true;
+        await enterJoined();
+        return;
+      }
+      toast(_rcCancel ? '참여를 취소했어요 — 받은 영수증은 다른 분께 넘어갔어요' : '참여가 취소되었어요'); await loadCampaign(); if(_camp) renderPre();
+    }
+    else toast(_campTempFail(r) ? _CAMP_MSG_SERVER : (j.error || '취소할 수 없어요'));
+  }catch(e){ toast(_campErrText(e)); }   // ★ 결정 397 — 취소가 됐는지 모른다: 화면·토큰은 그대로(다음 확인이 서버 상태를 맞춘다)
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -2237,11 +3689,11 @@ async function _enterPreview(){
        인트라넷 SSO 토큰(via:'intranet')은 그 경로에 **도달 자체가 불가**(authMiddleware 격리)라
        같은 핸들러를 위임하는 `/api/trackb/campaigns/:id/preview` 로 한 번 더 시도한다.
        ★ 폴백은 401/403 일 때만 — 그 외 오류를 재시도하면 실패 원인이 가려진다. */
-    const _pvGet = (base) => fetch(API_BASE_URL + base, { headers: { 'Authorization': 'Bearer ' + tok } });
+    const _pvGet = (base) => _campFetch(API_BASE_URL + base, { headers: { 'Authorization': 'Bearer ' + tok } });
     let r = await _pvGet('/api/campaign/admin/' + encodeURIComponent(CAMP_ID) + '/preview');
     if(r.status === 401 || r.status === 403)
       r = await _pvGet('/api/trackb/campaigns/' + encodeURIComponent(CAMP_ID) + '/preview');
-    const j = await r.json().catch(()=>({}));
+    const j = r.j;
     if(!r.ok || !j.ok){
       _pvFail(r.status === 401 ? '관리자 세션이 만료됐어요. 대시보드에서 다시 열어주세요.'
             : r.status === 403 ? '관리자 권한이 필요해요.'
@@ -2264,7 +3716,7 @@ async function _enterPreview(){
     const fb = $('pvForceBtn'); if(fb) fb.classList.toggle('on', _pvForceOpen);
     pvGo('pre');
   }catch(e){
-    _pvFail('미리보기 오류: ' + (e.message || ''));
+    _pvFail('미리보기 오류: ' + _escAttr(_campErrText(e)));
   }
 }
 /** 미리보기 진입 실패 — 안내를 띄우고 **단계 전환 버튼을 없앤다**.
@@ -2317,6 +3769,8 @@ function _scheduleCampaign429Retry(waitMs){
   _campaign429Retried = true;
   toast('요청이 많아요. 약 ' + Math.ceil(waitMs / 1000) + '초 후 다시 불러올게요.');
   setTimeout(()=>{
+    // ★ 결정 397 — 첫 로딩이 429 였으면 공고만 다시 부르지 않고 시작 경로 전체(자리 복원 → 구매양식)를 다시 탄다
+    if(!_campBooted){ _campInit(); return; }
     loadCampaign().catch(()=>{}); // 재시도 실패는 현재 안내를 유지하고 무한 재시도하지 않는다.
   }, waitMs);
 }
@@ -2328,13 +3782,15 @@ function loadCampaign(){
     // "그 리뷰어" 기준으로 세게 하려는 것이다(decision 188). 이 조회는 그 값을 읽지 않는다.
     const _rlS = getSession();
     const _rlQ = _rlS && _rlS.phone8 ? '?phone8=' + encodeURIComponent(_rlS.phone8) : '';
-    const r = await fetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) + _rlQ);
+    const r = await _campFetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) + _rlQ);
     if(r.status === 429){
       const waitMs = _retryAfterMs(r);
       _scheduleCampaign429Retry(waitMs);
-      throw new Error('요청이 너무 많습니다. 잠시 후 다시 시도하세요.');
+      const e429 = new Error('요청이 너무 많습니다. 잠시 후 다시 시도하세요.'); e429.rateLimited = true;   // 다시 부르기는 위에서 예약했다
+      throw e429;
     }
-    const j = await r.json();
+    const j = r.j;
+    if(_campTempFail(r)) throw _campServerErr(r.status);   // ★ 결정 397 — 배포 중 HTML·5xx 를 「캠페인을 찾을 수 없어요」로 말하지 않는다
     _campaign429Retried = false;
   if(!j.ok) throw new Error(j.error || '캠페인을 찾을 수 없어요');
   if(j.serverNow) CampCards.setServerNow(j.serverNow);
@@ -2343,6 +3799,7 @@ function loadCampaign(){
   // ★ 공고별 참여 리뷰어 게이트(091) — 마감 위장: 서버가 reviewer_blocked(gate:'closed')를 준 뒤에는
   //   폴링·카운트다운 재조회가 화면을 '모집중'으로 되돌리면 위장이 깨진다 → 상태를 계속 마감으로 덮는다.
   if(_gateMask === 'closed'){ _camp.state = 'closed'; _camp.stateReason = ''; }
+  _applyEndedMask(_camp);   // ★ 결정 432 — 「끝났다」 거절을 받은 뒤에는 다시 받아도 끝난 모습 그대로
   // ★ 카운트다운 0 도달 시 카드 티커가 이 함수를 재호출한다(CampCards.startTicker).
   //   그때 무조건 renderPre()를 하면 **작업가이드·제출완료를 보고 있던 화면이 참여 전으로 튕긴다**
   //   (리뷰어가 구매 진행 중 cutoff를 맞으면 구매양식이 사라지는 기존 버그). 참여 전 화면일 때만 다시 그린다.
@@ -2357,15 +3814,61 @@ function loadCampaign(){
 /** KST 날짜 문자열(YYYY-MM-DD) */
 function kstDateStr(ms){ return new Date(ms + 9*3600*1000).toISOString().slice(0,10); }
 
-(async function init(){
+/* ★ 결정 397(M2) — 첫 로딩 실패는 😥+영어 대신 쉬운 말 + [다시 불러오기] + 몇 초 뒤 자동으로 다시.
+   다시 불러오기는 이 시작 경로(_campInit)를 처음부터 다시 탄다 — 공고 → 자리 복원 → 구매양식(재방문). 시작은 한 번만 끝난다. */
+let _campBooted = false;
+let _bootRetryTimer = null, _bootFails = 0;
+function _setLoadingView(text){
+  $('vLoading').innerHTML = '<div class="e"><i class="fas fa-circle-notch fa-spin" style="color:var(--p)"></i></div><p>' + _escAttr(text || '불러오는 중…') + '</p>';
+  show('vLoading');
+}
+function _campLoadFail(e){
+  const h = getHold(), keep = !!(h && Date.parse(h.expiresAt || '') > Date.now());
+  $('vLoading').innerHTML = '<div class="e">😥</div><h2>공고를 불러오지 못했어요</h2><p>' + _escAttr(_campErrText(e, '잠시 후 다시 시도해 주세요.')) + '</p>'
+    + (keep ? '<p><b>이미 참여한 자리는 그대로 유지돼요.</b></p>' : '')
+    + '<div class="sec"><button class="btn" id="loadRetryBtn" onclick="retryCampLoad()">다시 불러오기</button></div>';
+  show('vLoading');
+  clearTimeout(_bootRetryTimer);
+  // 끊김·시간 초과·서버 일시 오류면 몇 초 뒤 자동으로 다시(5→10→20→30초). 429 는 loadCampaign 이 서버가 정한 시간 뒤로 이미 예약했다.
+  if(e && (e.transport || e.server) && !e.rateLimited){
+    _bootFails++;
+    _bootRetryTimer = setTimeout(retryCampLoad, Math.min(30000, 5000 * Math.pow(2, _bootFails - 1)));
+  }
+}
+function retryCampLoad(){
+  clearTimeout(_bootRetryTimer);
+  if(_campBooted) return;
+  _setLoadingView('불러오는 중…');
+  _campInit();
+}
+document.addEventListener('visibilitychange', () => { if(!document.hidden && !_campBooted && $('loadRetryBtn')) retryCampLoad(); });
+window.addEventListener('online', () => { if(!_campBooted && $('loadRetryBtn')) retryCampLoad(); });
+/** 참여 전 화면 15초 갱신 — ★ 결정 397: 이 기기에 잡아 둔 자리가 있으면 구매양식으로 다시 들어간다(만료·없음은 서버가 판정). */
+async function _preRefreshTick(){
+  // ★ 결정 400 후속(PR #1864 리뷰) — 만료 화면에서도 공고 상태를 다시 본다: 마감·멈춤으로 숨긴 [다시 참여하기]가
+  //   공고가 다시 열리면 돌아와야 한다(새로고침 없이). 만료 화면은 홀드가 이미 지워져 참여 화면으로 가지 않는다.
+  if($('vExpired').style.display !== 'none'){
+    try{ await loadCampaign(); }catch(_){ return; }
+    if($('vExpired').style.display !== 'none') _renderExpiredGuide();
+    return;
+  }
+  if($('vPre').style.display === 'none') return;
+  const sheetOpen = Array.prototype.some.call(document.querySelectorAll('.sheet-ovl'), el => el.style.display && el.style.display !== 'none');
+  if(!PREVIEW && getHold() && !sheetOpen){ await enterJoined(); return; }
+  try{ await loadCampaign(); }catch(_){}
+}
+
+async function _campInit(){
   if(!CAMP_ID){ location.replace('/'); return; }
   // ★ 주소창 토큰·preview 파라미터는 어떤 요청보다 먼저 회수·제거하고, 토큰이 있을 때만 미리보기로 확정.
   //   토큰 없이 preview 주소로 들어온 방문자(= 링크를 전달받은 리뷰어)는 평범한 리뷰어 화면을 본다.
   if(PREVIEW_REQ){ _pvCaptureToken(); PREVIEW = !!_pvToken(); }
   try{
     await loadCampaign();
+    if(_campBooted) return;           // ★ 결정 397 — 다시 불러오기·429 재시도가 겹쳐도 시작은 한 번만
+    _campBooted = true; clearTimeout(_bootRetryTimer);
     // ★ 관리자 미리보기: 홀드 복원·폴링 없이 미리보기 데이터로 단계 전환만(서버 상태 무변경)
-    if(PREVIEW){ await _enterPreview(); return; }
+    if(PREVIEW){ await _enterPreview(); _stageArm(); return; }
     // ★ 어제(KST 이전 일자) 홀드는 폐기 — 서버는 익일 재참여를 허용하므로 만료 화면에 영구 잠금되지 않게.
     //   v2는 명의별 맵이므로 **전체를 순회**해 지난 날짜 홀드만 골라 버린다(오늘 것은 명의 불문 보존).
     {
@@ -2386,15 +3889,21 @@ function kstDateStr(ms){ return new Date(ms + 9*3600*1000).toISOString().slice(0
         }catch(_){}
       }
     }
+    // ★ 결정 397 — 이 기기에 잡아 둔 자리가 있으면 확인이 끝날 때까지 참여 전 화면([참여하기])을 보이지 않는다
+    const _hadHold = !!getHold();
+    if(_hadHold) _setLoadingView('참여 중인 구매양식을 여는 중…');
     await recoverActiveHolds();
     const h = getHold();
     if(h) await enterJoined();      // 재방문: 홀드 있으면 참여 후 화면 복원(만료면 만료 화면)
+    else if(_hadHold) renderPre();
+    _stageArm();   // ★ 결정 416 — 여기까지가 처음 열기(새로고침 자리 그대로). 이제부터 단계가 바뀌면 새 단계 맨 위로
     // 참여 전 화면 카운터 갱신(15초)
-    setInterval(async ()=>{ if($('vPre').style.display !== 'none'){ try{ await loadCampaign(); }catch(_){}} }, 15000);
+    setInterval(_preRefreshTick, 15000);
   }catch(e){
-    $('vLoading').innerHTML = '<div class="e">😥</div><p>' + (e.message||'불러오지 못했어요') + '</p>';
+    _campLoadFail(e);
   }
-})();
+}
+_campInit();
 </script>
 </body>
 </html>

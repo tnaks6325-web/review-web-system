@@ -21,6 +21,8 @@ function show(idOrEl, displayType) {
 // selectedRows: item 배열 (1건이면 길이 1)
 // filesByIdx:   { [idx]: File[] }  — 슬롯별 파일 목록
 // memoByIdx:    { [idx]: string }  — 슬롯별 메모 (기존 단건 memoTxt와 별도)
+// ★ 파일 맨 앞에 둔다 — showScreen 이 스크립트를 읽는 도중에 불려도 선언 전 접근 오류(TDZ)가 나지 않게.
+let _preSubmitGen = 0;   // ★ 결정 406 후속(PR #1870 리뷰) — 화면 전환·제출 단계 이동·처음으로 때마다 +1: 기다린 제출이 다른 주문에 이어 붙지 않게
 const S = { selectedRow: null, selectedRows: [], filesByIdx: {}, memoByIdx: {}, files: [], step: 1, receiptStepMode: false };
 const REVIEWER_AUTH_KEY  = "rapp_reviewer_auth";  // ★ 리뷰어 로그인 세션 키
 
@@ -48,6 +50,31 @@ const _EMBED_CTX = (() => {
 /** 미리보기(제출 차단) 단일 판정 — embed 컨텍스트 안에서만 참이 될 수 있다. */
 const _PREVIEW_MODE = !!(_EMBED_CTX && _EMBED_CTX.preview);
 let _activeIdentityContext = null;
+let _dualPurchaseController = null;
+let _dualPurchaseLoading = false;
+async function _initDualChannelPurchase() {
+  _dualPurchaseLoading = true;
+  const host = document.getElementById('ofOrderCardsWrap');
+  host.innerHTML = '<p role="status">두 구매처의 조건을 확인하고 있습니다…</p>';
+  const submit = document.getElementById('btnOrderFormSubmit');
+  if(submit) submit.style.display='none';
+  const add = document.getElementById('btnAddOrderCard');
+  if(add) add.style.display='none';
+  try {
+    if(!window.DualChannelPurchase) await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='/js/dual-channel-purchase.js?v=3';s.onload=resolve;s.onerror=reject;document.head.appendChild(s);});
+    const loadDetail=async()=>{
+      let response,detail;
+      try{response=await fetch(API_BASE_URL+'/api/campaign/'+encodeURIComponent(_EMBED_CTX.campId)+'/work-detail?phone8='+encodeURIComponent(_EMBED_CTX.holdPhone8)+'&holdToken='+encodeURIComponent(_EMBED_CTX.holdToken),{headers:_getAuthHeaders(),cache:'no-store'});detail=await response.json();}
+      catch(_){throw Error('현재 참여 정보를 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 시도해주세요.');}
+      if(!response.ok || !detail.ok || !DualChannelPurchase.product(detail)) throw Error('동시진행 조건을 확인하지 못했습니다. 준비 중이거나 정보가 바뀌었습니다. 새로고침해주세요.');
+      if(String(detail.application?.id)!==String(_EMBED_CTX.app)) throw Error('참여 정보가 바뀌었습니다. 공고에서 다시 열어주세요.');
+      return detail;
+    };
+    const detail=await loadDetail();
+    _dualPurchaseController=DualChannelPurchase.mount(host,detail,{campaignId:_EMBED_CTX.campId,campaignApplicationId:_EMBED_CTX.app,campaignHoldToken:_EMBED_CTX.holdToken},DualChannelPurchase.apiRequest(API_BASE_URL,_getAuthHeaders),result=>_embedPost({type:'order-submitted',campaignHold:result.campaignHold}),{loadServerState:async()=>(await loadDetail()).dualPurchaseDraft});
+  } catch(e) { host.textContent=e.message || '동시진행 준비 중입니다. 새로고침해주세요.'; }
+  finally { _dualPurchaseLoading=false; }
+}
 let _identityContextPromise = null;
 let _orderInfoSuggestions = [];
 let _dismissedOrderInfoIds = {};
@@ -65,18 +92,18 @@ async function _loadOrderIdentityContext() {
   if (!_EMBED_CTX || _PREVIEW_MODE || !_EMBED_CTX.app) return null;
   if (_identityContextPromise) return _identityContextPromise;
   _identityContextPromise = (async () => {
-    const response = await fetch(API_BASE_URL + "/api/reviewer/order-identity-context", {
-      method: "POST", headers: { "Content-Type": "application/json", ..._getAuthHeaders() },
-      body: JSON.stringify(_reviewerIdentityRequestBody()),
-    });
-    const data = await response.json();
-    if (!response.ok || !data?.ok) throw new Error(data?.error || "참여 명의를 확인하지 못했습니다.");
+    // 결정 398: 끊김·무응답·HTML 502 도 시간 제한 + 쉬운 한국어로(맨 fetch 는 'Failed to fetch'·무한 대기를 남겼다).
+    const { response, data, error } = await _ofPostJson("/api/reviewer/order-identity-context", _reviewerIdentityRequestBody());
+    if (error) throw new Error(error);
+    if (!response.ok || !data?.ok) throw new Error(_ofFriendlyErr(data?.error, "참여 명의를 확인하지 못했습니다."));
     _activeIdentityContext = data;
     _orderInfoSuggestions = Array.isArray(data.orderInfoSuggestions) ? data.orderInfoSuggestions : [];
     const identity = data.selectedIdentity || {};
     (_orderCardIds || []).forEach((cid) => {
       const idEl = document.getElementById(cid + "_userId");
-      if (idEl && !idEl.value) idEl.value = identity.shoppingId || "";
+      // ★ 결정 427 (가) — 저장된 아이디는 빈 칸만 채운다. 새로고침 전에 리뷰어가 친 값(초안)이 있으면 그 값이 이긴다
+      //   (종전: 이 응답이 초안 복원(300ms 뒤)보다 먼저 오면 저장된 아이디가 먼저 들어가 「빈 칸만 채우는」 복원이 건너뛰었다).
+      if (idEl && !idEl.value) idEl.value = (typeof _embedDraftValue === "function" ? _embedDraftValue(idEl.id) : "") || identity.shoppingId || "";
       if (idEl) idEl.dataset.savedValue = identity.shoppingId || "";
       const who = document.getElementById(cid + "_identityWho");
       if (who) {
@@ -84,12 +111,15 @@ async function _loadOrderIdentityContext() {
         const identityKind = identity.type === "sub" ? "타계정" : "본계정";
         const phoneDigits = String(identity.phone || "").replace(/[^0-9]/g, "");
         const maskedPhone = phoneDigits ? "***" + phoneDigits.slice(-4) : "";
+        // 개편 1단계(시안 v18): 두 줄 — ① 현재 참여 명의 · 이름 · 본계정 ***0000 · (오른쪽) 상태  ② AI 대조 문구
         who.innerHTML = '<span class="of-identity-kicker">현재 참여 명의</span>'
           + '<strong class="of-identity-name">' + _safeText(identityName) + '</strong>'
-          + '<span class="of-identity-kind">' + identityKind + '</span>'
-          + '<span class="of-identity-help">' + (maskedPhone ? _safeText(maskedPhone) + ' · ' : '')
-          + 'AI가 캡처와 이 명의를 확인합니다.</span>';
+          + '<span class="of-identity-kind">' + identityKind + (maskedPhone ? ' ' + _safeText(maskedPhone) : '') + '</span>'
+          + '<span class="of-identity-flag" aria-live="polite"></span>'
+          + '<span class="of-identity-help"></span>';
         who.setAttribute("aria-label", "현재 참여 명의 " + identityName + " " + identityKind);
+        who.hidden = false;
+        _renderIdentityHead(cid);
       }
     });
     _renderSavedOrderInfoPickers();
@@ -213,8 +243,183 @@ function _toggleSavedInfoDropdown(trigger) {
   wrap.classList.toggle("is-open", opening);
   trigger.setAttribute("aria-expanded", String(opening));
   menu.hidden = !opening;
-  if (opening) menu.querySelector(".of-saved-info-option")?.focus({ preventScroll: true });
+  if (opening) {
+    _ofMarkCurrentOption(trigger, menu);
+    _ofPlaceMenu(trigger, menu);
+    menu.querySelector(".of-saved-info-option")?.focus({ preventScroll: true });
+  }
 }
+
+/* 개편 1단계(시안 v17) — "내 정보에서 선택" 목록은 화면 좌우 폭(양쪽 8px)을 넘지 않게 화면 기준으로 띄운다.
+ *  구매양식이 공고 화면의 틀(iframe) 안에 있으면 틀이 내용 높이만큼 늘어나 있어 틀 안 창 높이로는 "보이는 아래 공간"을
+ *  알 수 없다 → 같은 출처인 부모 화면에서 틀 위치·보이는 높이를 읽어 위/아래를 정한다. 못 읽으면 아래로 연다.
+ *
+ * ★ 결정 399 — 「틀 안에서 지금 리뷰어에게 보이는 자리」의 **단일 출처**(옛 _pmvPlace 의 parent.innerHeight 사본 폐기).
+ *   돌려주는 값 = 틀 안 화면 좌표(position:fixed 기준)의 { top, bottom, framed }.
+ *   · 보이는 영역 = 부모의 visualViewport(키보드가 뜨면 줄어든다). 그 윗변을 부모 getBoundingClientRect 좌표로 옮길 때
+ *     `문서 윗변(rect) + visualViewport.pageTop` 을 쓴다 — 안드로이드(rect 가 화면 틀 기준 → offsetTop 이 된다)와
+ *     아이폰(rect 가 보이는 영역 기준 → 0 이 된다, 결정 393 측정 함정) 어느 쪽이든 같은 식으로 맞는다(기기 판별 없음).
+ *   · 부모 화면 위에 붙어 있는 줄(머리 · 남은 시간 · 명의 탭 · 관리자 미리보기 줄)이 가리는 만큼 윗변을 내린다.
+ *     줄을 못 찾으면(다른 부모 화면) 가림 0 — 종전과 같다. 보이는 높이의 절반을 넘게 내리지는 않는다.
+ *   · 틀이 화면 밖이면(위·아래로 지나감) 가까운 끝에 최소 120px 자리를 준다 — "모른다"를 빈 자리로 만들지 않는다.
+ *   · 틀이 아니면(직접 링크) 종전 그대로: top 0 · bottom = visualViewport 높이(없으면 innerHeight) · framed=false. */
+const _OF_PARENT_TOP_BARS = "#pvBar, .hd, .holdbar, .acct-tabs";
+function _ofVisibleBand() {
+  let top = 0, bottom = window.innerHeight, framed = false;
+  try {
+    if (window.parent !== window && window.frameElement) {
+      const pw = window.parent, fe = window.frameElement, pd = pw.document;
+      const fr = fe.getBoundingClientRect();
+      const ft = fr.top + (fe.clientTop || 0);
+      const vv = pw.visualViewport;
+      let visTop = 0, visBottom = pw.innerHeight;
+      if (vv && Number.isFinite(vv.height) && vv.height > 0) {
+        const docTop = pd.documentElement.getBoundingClientRect().top;
+        const pageTop = Number.isFinite(vv.pageTop) ? vv.pageTop : ((pw.scrollY || 0) + (vv.offsetTop || 0));
+        visTop = docTop + pageTop;
+        if (!Number.isFinite(visTop) || Math.abs(visTop) > (pw.innerHeight || vv.height)) visTop = 0;
+        visBottom = visTop + vv.height;
+      }
+      let cover = visTop;
+      pd.querySelectorAll(_OF_PARENT_TOP_BARS).forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.height > 0 && r.bottom > visTop && r.top < visBottom) cover = Math.max(cover, r.bottom);
+      });
+      cover = Math.min(cover, visTop + (visBottom - visTop) / 2);
+      const H = window.innerHeight, MIN = 120;
+      top = Math.min(H, Math.max(0, cover - ft));
+      bottom = Math.min(H, Math.max(0, visBottom - ft));
+      if (bottom - top < MIN) {
+        if (bottom < MIN) { top = 0; bottom = Math.min(H, MIN); }
+        else top = Math.max(0, bottom - MIN);
+      }
+      framed = true;
+    } else if (window.visualViewport) bottom = window.visualViewport.height;
+  } catch (_) { top = 0; bottom = window.innerHeight; framed = false; }
+  return { top, bottom, framed };
+}
+
+/* ★ 결정 399 — 틀(iframe) 안의 화면 고정 창·토스트를 「지금 보이는 자리」에 놓는다(점검 2026-11-21 M1).
+ *   공고 화면의 틀은 내용 높이만큼 길어서 position:fixed 는 틀 전체 기준이다 → 가운데 정렬 창은 화면 밖(위)에,
+ *   아래 붙는 토스트는 틀 맨 아래(화면 밖)에 그려졌다. 덮개(어두운 막)는 그대로 틀 전체를 덮고, **안쪽 여백**만
+ *   보이는 자리 위·아래로 늘려 창이 그 사이에서 원래 정렬(가운데 · 폰 아래 붙는 창은 아래 끝)대로 놓이게 한다.
+ *   창 모양(색·크기·문구)은 그대로, 위치만 바뀐다. 열려 있는 동안 부모 화면 스크롤·크기 변화(키보드)마다 다시 놓는다.
+ *   ★ 틀이 아니면(직접 링크) 아무것도 하지 않는다 — 화면이 종전과 똑같다. */
+function _ofFrameApply(el) {
+  if (!el || !el.isConnected) return;
+  const band = _ofVisibleBand();
+  const H = window.innerHeight;
+  if (el.getAttribute("data-of-framed") === "toast") {
+    if (el.dataset.ofBase == null) el.dataset.ofBase = String(parseFloat(getComputedStyle(el).bottom) || 24);
+    if (!band.framed) return;
+    el.style.setProperty("bottom", Math.round(Math.max(0, H - band.bottom) + Number(el.dataset.ofBase)) + "px", "important");
+    return;
+  }
+  const card = el.firstElementChild;
+  if (!band.framed) {   // 틀 밖(다른 출처 부모)을 못 읽으면 창 쪽으로 화면을 한 번 옮긴다(옛 _pmvPlace 동작)
+    if (card && !el._ofScrolled) { el._ofScrolled = true; try { card.scrollIntoView({ block: "center" }); } catch (_) {} }
+    return;
+  }
+  if (el.dataset.ofPad == null) {
+    const cs = getComputedStyle(el);
+    el.dataset.ofPad = (parseFloat(cs.paddingTop) || 0) + "," + (parseFloat(cs.paddingBottom) || 0);
+  }
+  const [pt, pb] = el.dataset.ofPad.split(",").map(Number);
+  el.style.setProperty("padding-top", Math.round(band.top + pt) + "px", "important");
+  el.style.setProperty("padding-bottom", Math.round(Math.max(0, H - band.bottom) + pb) + "px", "important");
+  if (card) {
+    card.style.setProperty("max-height", Math.max(160, Math.round(band.bottom - band.top - pt - pb)) + "px", "important");
+    if (getComputedStyle(card).overflowY === "visible") card.style.overflowY = "auto";
+  }
+}
+function _ofFrameIsOpen(el) {
+  if (!el || !el.isConnected) return false;
+  if (el.getAttribute("data-of-framed") === "toast") return el.childElementCount > 0;
+  return getComputedStyle(el).display !== "none";
+}
+let _ofFrameWatching = null;
+function _ofFrameReplaceAll() {
+  let open = 0;
+  document.querySelectorAll("[data-of-framed]").forEach((el) => { if (_ofFrameIsOpen(el)) { open++; try { _ofFrameApply(el); } catch (_) {} } });
+  if (!open) _ofFrameUnwatch();
+}
+function _ofFrameUnwatch() {
+  const w = _ofFrameWatching; if (!w) return;
+  _ofFrameWatching = null;
+  try { w.targets.forEach(([t, ev]) => t.removeEventListener(ev, w.fn)); } catch (_) {}
+}
+function _ofFrameWatch() {
+  if (_ofFrameWatching || window.parent === window) return;
+  let raf = 0;
+  const fn = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; _ofFrameReplaceAll(); }); };
+  const targets = [[window, "resize"]];
+  try {
+    const pw = window.parent;
+    pw.addEventListener("scroll", fn, { passive: true }); targets.push([pw, "scroll"]);
+    pw.addEventListener("resize", fn); targets.push([pw, "resize"]);
+    if (pw.visualViewport) {
+      pw.visualViewport.addEventListener("resize", fn); targets.push([pw.visualViewport, "resize"]);
+      pw.visualViewport.addEventListener("scroll", fn); targets.push([pw.visualViewport, "scroll"]);
+    }
+  } catch (_) { /* 다른 출처 부모 — 틀 크기 변화만 본다 */ }
+  window.addEventListener("resize", fn);
+  _ofFrameWatching = { fn, targets };
+}
+/** 화면 고정 창(덮개 div)을 열었을 때 부른다. 틀 안이면 보이는 자리에 놓고 닫힐 때까지 따라가게 한다. 틀 밖이면 무동작. */
+function _ofFramePlace(ov) {
+  if (!ov || window.parent === window) return false;
+  try {
+    ov.setAttribute("data-of-framed", "overlay");
+    _ofFrameApply(ov);
+    _ofFrameWatch();
+  } catch (_) { /* 위치를 못 정해도 창은 뜬다 */ }
+  return true;
+}
+/** 토스트 상자(#toastContainer)를 토스트를 띄울 때마다 보이는 자리 아래 끝에 맞춘다. 틀 밖이면 무동작. */
+function _ofFramePlaceToast(c) {
+  if (!c || window.parent === window) return false;
+  try {
+    c.setAttribute("data-of-framed", "toast");
+    _ofFrameApply(c);
+    _ofFrameWatch();
+  } catch (_) {}
+  return true;
+}
+function _ofPlaceMenu(trigger, menu) {
+  const vw = Math.min(document.documentElement.clientWidth || window.innerWidth, window.innerWidth);
+  const width = Math.max(200, Math.min(vw - 16, 340));
+  const r = trigger.getBoundingClientRect();
+  menu.classList.add("is-floating");
+  menu.style.width = width + "px";
+  menu.style.left = Math.max(8, Math.min(r.left, vw - 8 - width)) + "px";
+  menu.style.maxHeight = "";
+  const band = _ofVisibleBand();
+  const want = Math.min(menu.scrollHeight, 280);
+  const below = band.bottom - r.bottom - 8, above = r.top - band.top - 8;
+  const up = below < Math.min(want, 180) && above > below;
+  const room = Math.max(120, Math.min(280, (up ? above : below) - 3));
+  menu.style.maxHeight = room + "px";
+  const h = Math.min(want, room);
+  menu.style.top = (up ? r.top - 3 - h : r.bottom + 3) + "px";
+  menu.classList.toggle("is-up", up);
+}
+function _ofMarkCurrentOption(trigger, menu) {
+  const field = trigger.dataset.field, cid = trigger.dataset.cid;
+  const el = field && cid ? document.getElementById(cid + "_" + field) : null;
+  const cur = el ? String(el.value || "").replace(/[\s-]/g, "") : "";
+  menu.querySelectorAll(".of-saved-info-option").forEach((o) => {
+    const v = String(o.querySelector(".of-saved-info-option-help")?.textContent || "").replace(/[\s-]/g, "");
+    o.classList.toggle("is-current", !!cur && v === cur);
+  });
+}
+window.addEventListener("scroll", () => { if (document.querySelector(".of-saved-info.is-open")) _closeSavedInfoDropdowns(); }, { passive: true });
+// 틀(iframe)은 내용이 바뀔 때마다 높이가 다시 맞춰져 resize 가 자주 온다 — 폭이 바뀔 때만 닫는다.
+let _ofMenuVw = window.innerWidth;
+window.addEventListener("resize", () => {
+  if (window.innerWidth === _ofMenuVw) return;
+  _ofMenuVw = window.innerWidth;
+  if (document.querySelector(".of-saved-info.is-open")) _closeSavedInfoDropdowns();
+});
 
 document.addEventListener("click", (event) => {
   const trigger = event.target.closest(".of-saved-info-trigger");
@@ -278,6 +483,13 @@ function _renderSavedOrderInfoPickers() {
       if (!wrap || !trigger || !triggerLabel || !menu) return;
       const available = identities.filter((item) => String(item?.[spec.key] || "").trim());
       menu.replaceChildren();
+      if (available.length) {
+        const head = document.createElement("div");
+        head.className = "of-saved-info-menu-head";
+        const ownerName = String(_activeIdentityContext?.selectedIdentity?.name || "").trim();
+        head.textContent = spec.label + " · " + (ownerName ? ownerName + " 명의 정보" : "내 정보");
+        menu.appendChild(head);
+      }
       available.forEach((item) => {
         const option = document.createElement("button");
         option.type = "button";
@@ -285,9 +497,18 @@ function _renderSavedOrderInfoPickers() {
         option.dataset.cid = cid;
         option.dataset.field = field;
         option.dataset.savedIdentityKey = item.identityKey;
-        option.textContent = (item.name || "저장 정보") + " · "
-          + (item.type === "sub" ? "타계정" : item.type === "delivery" ? "추가 배송지" : "본계정") + " — " + item[spec.key];
-        option.addEventListener("click", () => window._applySavedOrderInfo(option));
+        // 개편 1단계(시안 v17): 두 줄 — 이름·구분 / 값(긴 주소는 줄바꿈)
+        const kind = item.type === "sub" ? "타계정" : item.type === "delivery" ? "추가 배송지" : "본계정";
+        const optTitle = document.createElement("span");
+        optTitle.className = "of-saved-info-option-title";
+        optTitle.textContent = (item.name || "저장 정보") + " · " + kind;
+        const optHelp = document.createElement("span");
+        optHelp.className = "of-saved-info-option-help";
+        optHelp.textContent = field === "phone"
+          ? String(item[spec.key]).replace(/^(01\d)(\d{3,4})(\d{4})$/, "$1-$2-$3") : String(item[spec.key]);
+        option.append(optTitle, optHelp);
+        option.setAttribute("aria-label", (item.name || "저장 정보") + " · " + kind + " — " + item[spec.key]);
+        option.addEventListener("click", () => { window._applySavedOrderInfo(option); _syncMaskNotes(cid); });
         menu.appendChild(option);
       });
       triggerLabel.textContent = available.length ? "내 정보에서 선택" : spec.emptyLabel;
@@ -833,38 +1054,277 @@ function _embedPost(msg) {
 }
 // 미리보기는 입력값 저장/복원 안 함(관리자 시연 입력이 리뷰어 세션 저장소에 남지 않게)
 const _EMBED_FORM_KEY = (_EMBED_CTX && !_EMBED_CTX.preview && _EMBED_CTX.app) ? ("embedForm_" + _EMBED_CTX.app) : "";
+/* ★ 입력값 초안은 **칸 아이디(id)** 로 저장·복원한다(결정 046 의 위치 밀림을 단건에도 적용).
+ *   옛 방식(`_EMBED_FORM_KEY` = 화면 순서 배열)은 칸 순서·위치가 바뀌는 배포 순간 옛 초안을 **엉뚱한 칸**에 넣는다
+ *   (예: 결제금액 값이 계좌 칸으로). 그래서 새 초안은 `_EMBED_FORM_KEY + ":id"` 에 `{아이디: 값}` 으로 둔다.
+ *   - 아이디가 없는 칸·파일 칸은 저장하지 않는다(어디로 돌아갈지 모르는 값은 버린다).
+ *   - 옛 위치 초안은 **화면 배치 번호 `_EMBED_FORM_LAYOUT` 이 1일 때만** 한 번 읽어 옮긴 뒤 지운다.
+ *     ★★ 구매양식 칸의 순서·위치·개수를 바꾸는 변경은 이 번호를 올린다 — 그러면 옛 위치 초안은 읽지 않고 버린다. */
+const _EMBED_FORM_LAYOUT = 2;   // 2 = 개편 1단계(2026-11-07): 결제금액·아이디 저장 칸을 「주문 정보」 구획 안으로 옮김
+const _EMBED_FORM_ID_KEY = _EMBED_FORM_KEY ? (_EMBED_FORM_KEY + ":id") : "";
+function _embedFormFields(scr) {
+  return [...scr.querySelectorAll("input, select, textarea")].filter(el => el.type !== "file");
+}
 /** 외부 쇼핑몰(쿠팡 앱 전환 등) 복귀 시 브라우저가 iframe을 리로드해도 입력값이 살아나도록 저장/복원 */
 function _embedSaveForm() {
-  if (!_EMBED_CTX || !_EMBED_FORM_KEY) return;
+  if (!_EMBED_CTX || !_EMBED_FORM_ID_KEY) return;
+  if (new URLSearchParams(location.search).get('dual')==='1') return; // dedicated keyed input draft, never positional legacy restoration
   if (_BATCH) return;   // ★ 배치는 명의(phone8) 앵커로 따로 저장한다 — 위치 기반은 카드 수가 변하면 밀린다
   try {
     const scr = document.getElementById("screenOrderForm");
     if (!scr) return;
-    const vals = [...scr.querySelectorAll("input, select, textarea")]
-      .filter(el => el.type !== "file")
-      .map(el => (el.type === "checkbox" || el.type === "radio") ? (el.checked ? "1" : "") : (el.value || ""));
-    sessionStorage.setItem(_EMBED_FORM_KEY, JSON.stringify(vals));
+    const fields = {};
+    _embedFormFields(scr).forEach(el => {
+      if (!el.id) return;
+      fields[el.id] = (el.type === "checkbox" || el.type === "radio") ? (el.checked ? "1" : "") : (el.value || "");
+    });
+    const draft = { layout: _EMBED_FORM_LAYOUT, fields };
+    // ★ 결정 427 — 사진은 담지 않는다. 「몇 번째 주문의 몇 장째에 사진이 있었다」만(다시 열 때 안내용) · 없으면 칸 자체를 두지 않는다.
+    try { const ph = typeof _ofPhMarkList === "function" ? _ofPhMarkList() : []; if (ph.length) { draft.photos = ph; draft.photosAt = Date.now(); } } catch (_) {}
+    sessionStorage.setItem(_EMBED_FORM_ID_KEY, JSON.stringify(draft));
+    sessionStorage.removeItem(_EMBED_FORM_KEY);   // 옛 위치 초안은 새 초안이 생기는 순간 필요 없다
   } catch (_) { /* noop */ }
 }
+function _embedFillField(el, v) {
+  if (v === undefined || v === null || v === "" || el.value) return; // 이미 값 있으면 미덮어씀
+  if (el.type === "checkbox" || el.type === "radio") { if (v === "1") el.checked = true; }
+  else el.value = v;
+}
 function _embedRestoreForm() {
-  if (!_EMBED_CTX || !_EMBED_FORM_KEY) return;
+  if (!_EMBED_CTX || !_EMBED_FORM_ID_KEY) return;
+  if (new URLSearchParams(location.search).get('dual')==='1') return;
   if (_BATCH) return;   // ★ 위치 복원이 배치 카드를 밀어 채우면 "남의 명의 주문"이 된다(_batchRestoreForm 이 담당)
   try {
+    const scr = document.getElementById("screenOrderForm");
+    if (!scr) return;
+    const els = _embedFormFields(scr);
+    let saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem(_EMBED_FORM_ID_KEY) || "null"); } catch (_) { saved = null; }
+    if (saved && saved.fields && typeof saved.fields === "object") {
+      els.forEach(el => {
+        try { if (el.id && Object.prototype.hasOwnProperty.call(saved.fields, el.id)) _embedFillField(el, saved.fields[el.id]); }
+        catch (_) { /* 개별 요소 실패가 나머지 복원을 막지 않게 */ }
+      });
+      return;
+    }
+    // 옛 위치 초안(배포 직전에 쓰던 탭): 화면 배치가 그때와 같을 때만 위치대로 옮긴다.
     const raw = sessionStorage.getItem(_EMBED_FORM_KEY);
     if (!raw) return;
+    sessionStorage.removeItem(_EMBED_FORM_KEY);
+    if (_EMBED_FORM_LAYOUT !== 1) return;
     const vals = JSON.parse(raw);
-    const scr = document.getElementById("screenOrderForm");
-    if (!scr || !Array.isArray(vals)) return;
-    const els = [...scr.querySelectorAll("input, select, textarea")]
-      .filter(el => el.type !== "file");
+    if (!Array.isArray(vals) || vals.length !== els.length) return;   // 칸 개수가 다르면 위치가 어긋난 것 — 버린다
     els.forEach((el, i) => {
-      try {
-        if (i >= vals.length || vals[i] === "" || el.value) return; // 이미 값 있으면 미덮어씀
-        if (el.type === "checkbox" || el.type === "radio") { if (vals[i] === "1") el.checked = true; }
-        else el.value = vals[i];
-      } catch (_) { /* 개별 요소 실패가 나머지 복원을 막지 않게 */ }
+      try { _embedFillField(el, vals[i]); } catch (_) { /* noop */ }
     });
+    _embedSaveForm();   // 옮긴 값은 바로 아이디 초안으로 남긴다
   } catch (_) { /* noop */ }
+}
+/** ★ 결정 427 (가) — 초안에 적힌 그 칸의 값(없으면 ""). 명의의 저장된 기본값(쇼핑몰 아이디)이 리뷰어가 친 값을 덮지 않게
+ *   `_loadOrderIdentityContext` 가 빈 칸을 채우기 전에 먼저 본다. 복원(_embedRestoreForm)과 같은 조건에서만 읽는다. */
+function _embedDraftValue(id) {
+  if (!id || !_EMBED_CTX || !_EMBED_FORM_ID_KEY) return "";
+  if (new URLSearchParams(location.search).get('dual')==='1' || _BATCH) return "";
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(_EMBED_FORM_ID_KEY) || "null");
+    const v = saved && saved.fields && typeof saved.fields === "object" ? saved.fields[id] : "";
+    return typeof v === "string" ? v : "";
+  } catch (_) { return ""; }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   ★ 결정 427 — 구매양식: 넣은 사진은 새로고침을 넘지 못한다(C안 — 사진은 휴대폰에도 서버에도 따로 보관하지 않는다)
+   ────────────────────────────────────────────────────────────
+   - 사진이 들어 있는 동안만 떠나기 전 브라우저 확인(beforeunload). 직접 링크 = 이 화면이 · 공고 틀 안 = 부모(공고 화면)가 묻는다
+     (틀 안에서 걸면 옵션·개수를 바꿀 때·만료로 틀을 비울 때도 물어 막다른 길이 된다 — campaign.html `_framePhotosSync`).
+   - 다시 열렸을 때 사진이 있었으면 「새로고침해서 넣은 사진이 지워졌어요. 1번째 주문의 구매캡처(1장째)를 다시 넣어 주세요.」를
+     사진 칸 바로 위(+ 토스트 한 번)에. 다시 넣으면 그 칸은 문구에서 빠지고, 다 넣거나 제출하면 사라진다.
+   - 표시: 공고 틀 = 기존 초안(embedForm_<app>:id)의 photos 칸 · 직접 링크 = orderFormPhotos_<시트>:<탭> (같은 탭 sessionStorage).
+     담는 것은 「몇 번째 주문의 몇 장째」뿐 — 사진·이름·번호는 담지 않는다. 직접 링크는 이 표시만 둔다(입력값 초안은 만들지 않는다).
+   - 안내를 띄울 때 횟수 기록 한 번(POST /api/reviewer/ui-event · 개인정보 0 · 기다리지 않고 실패는 삼킨다).
+   - 모두 예외를 안에서 삼킨다 — 표시·기록이 막혀도 첨부·제출은 종전 그대로(fail-open). 상태는 window._ofPh (맨 위 const/let 0).
+   ══════════════════════════════════════════════════════════════ */
+function _ofPhState() {
+  const w = typeof window !== "undefined" ? window : null;
+  if (!w) return { pending: [], done: false };
+  return w._ofPh || (w._ofPh = { pending: [], done: false, noticed: false });
+}
+/** 직접 링크 표시 칸 이름 — 그 양식(시트·탭)별. 공고 틀·관리자 미리보기는 "" (틀은 기존 초안을 쓴다). */
+function _ofPhDirectKey() {
+  if (_EMBED_CTX) return "";
+  const c = (typeof window !== "undefined" && window._orderFormCtx) || {};
+  if (!c.sheetId) return "";
+  return "orderFormPhotos_" + c.sheetId + ":" + (c.tabName || "") + (c.ncMode ? ":nc" : "");
+}
+function _ofPhCardLabel(cid) {
+  try {
+    const el = document.getElementById(cid);
+    const b = el && el.querySelector ? el.querySelector(".ofc-badge-num") : null;
+    const s = String((b && b.textContent) || "").replace(/^[^0-9A-Za-z가-힣]+/, "").trim();
+    if (/^[0-9A-Za-z가-힣 ]{1,24}$/.test(s)) return s;
+  } catch (_) {}
+  const i = (_orderCardIds || []).indexOf(cid);
+  return (i >= 0 ? i + 1 : 1) + "번째 주문";
+}
+/** 지금 화면에 들어 있는 사진 — [{ c: 카드, o: "1번째 주문", s: [1, 2] }] (1 = 구매캡처 1장째 · 2 = 배송메세지 사진 2장째) */
+function _ofPhNow() {
+  const out = [];
+  (_orderCardIds || []).forEach((cid) => {
+    const st = (_cardAiState || {})[cid] || {};
+    const th = document.getElementById(cid + "_imgThumb");
+    const src = th ? String((typeof th.getAttribute === "function" ? th.getAttribute("src") : th.src) || "") : "";
+    const s = [];
+    if (st.lastBase64 || src.startsWith("data:")) s.push(1);
+    if (st.img2 && st.img2.dataUrl) s.push(2);
+    if (s.length) out.push({ c: cid, o: _ofPhCardLabel(cid), s });
+  });
+  return out;
+}
+/** 표시 칸에 남길 목록 = 지금 들어 있는 사진 + 지난번에 지워져 아직 다시 넣지 않은 사진. */
+function _ofPhMarkList() {
+  const now = _ofPhNow();
+  const out = now.map((x) => ({ c: x.c, o: x.o, s: x.s.slice() }));
+  (_ofPhState().pending || []).forEach((p) => {
+    const cur = out.find((x) => x.c === p.c);
+    if (!cur) { out.push({ c: p.c, o: p.o, s: p.s.slice() }); return; }
+    p.s.forEach((n) => { if (!cur.s.includes(n)) cur.s.push(n); });
+    cur.s.sort();
+  });
+  return out;
+}
+function _ofPhClean(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 10).map((x) => {
+    const c = String((x && x.c) || "");
+    const o = String((x && x.o) || "");
+    const s = (Array.isArray(x && x.s) ? x.s : []).map(Number).filter((n, i, a) => (n === 1 || n === 2) && a.indexOf(n) === i).sort();
+    return (/^[\w-]{1,24}$/.test(c) && /^[0-9A-Za-z가-힣 ]{1,24}$/.test(o) && s.length) ? { c, o, s } : null;
+  }).filter(Boolean);
+}
+/** 지난번 표시 읽기 — 3시간 넘었거나 깨졌으면 없음. */
+function _ofPhReadMark() {
+  try {
+    let rec = null;
+    if (_EMBED_CTX) {
+      if (!_EMBED_FORM_ID_KEY) return [];
+      const d = JSON.parse(sessionStorage.getItem(_EMBED_FORM_ID_KEY) || "null");
+      rec = d ? { at: d.photosAt, photos: d.photos } : null;
+    } else {
+      const k = _ofPhDirectKey(); if (!k) return [];
+      rec = JSON.parse(sessionStorage.getItem(k) || "null");
+    }
+    if (!rec || !Array.isArray(rec.photos)) return [];
+    const age = Date.now() - Number(rec.at || 0);
+    if (!(age >= 0 && age < 3 * 60 * 60 * 1000)) return [];
+    return _ofPhClean(rec.photos);
+  } catch (_) { return []; }
+}
+function _ofPhSave() {
+  try {
+    if (_EMBED_CTX) { _embedSaveForm(); return; }   // 공고 틀 = 기존 초안에 함께(_embedSaveForm 이 photos 칸을 붙인다)
+    const k = _ofPhDirectKey(); if (!k) return;
+    const list = _ofPhMarkList();
+    if (list.length) sessionStorage.setItem(k, JSON.stringify({ v: 1, at: Date.now(), photos: list }));
+    else sessionStorage.removeItem(k);
+  } catch (_) {}
+}
+function _ofPhNoticeText(list) {
+  const parts = list.map((x) => x.o + "의 " + x.s.map((n) => (n === 2 ? "배송메세지 사진(2장째)" : "구매캡처(1장째)")).join("·"));
+  return (_EMBED_CTX ? "새로고침해서 넣은 사진이 지워졌어요. " : "새로고침해서 쓴 내용과 넣은 사진이 지워졌어요. ")
+    // 조사는 괄호 앞 낱말에 맞춘다 — 「…사진(2장째)을」 · 「…구매캡처(1장째)를」
+    + parts.join(" · ") + (((list[list.length - 1] || {}).s || []).slice(-1)[0] === 2 ? "을" : "를") + " 다시 넣어 주세요.";
+}
+/** 사진 칸 바로 위 안내(남은 것이 없으면 거둔다). first = 다시 열린 직후 한 번 — 토스트 + 횟수 기록. */
+function _ofPhRenderNotice(first) {
+  try {
+    const st = _ofPhState();
+    let box = document.getElementById("ofPhotoReattachNotice");
+    const list = st.done ? [] : (st.pending || []);
+    if (!list.length) { if (box && box.parentNode) box.parentNode.removeChild(box); return; }
+    const at = list.map((p) => document.getElementById(p.c + "_imgZone")).find(Boolean) || document.getElementById("ofOrderCardsWrap");
+    if (!at || !at.parentNode) return;
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "ofPhotoReattachNotice";
+      box.setAttribute("role", "status");
+      box.style.cssText = "margin:0 0 8px;padding:10px 12px;border:1.5px solid #FCD34D;border-radius:10px;background:#FFFBEB;color:#92400E;font-size:.8rem;line-height:1.55;font-weight:600;text-align:left";
+    }
+    if (box.parentNode !== at.parentNode || box.nextSibling !== at) at.parentNode.insertBefore(box, at);
+    const text = _ofPhNoticeText(list);
+    box.textContent = text;
+    if (first && !st.noticed) {
+      st.noticed = true;
+      showToast(text, "warning", 6000);
+      _ofPhCount(list);
+    }
+  } catch (_) {}
+}
+/** 횟수 기록 — 안내가 뜬 사실과 사진 칸 수만(이름·번호·사진·주문번호 없음). 기다리지 않는다 · 옛 서버(404)·끊김은 조용히. */
+function _ofPhCount(list) {
+  try {
+    if (typeof fetch !== "function" || typeof API_BASE_URL === "undefined" || !API_BASE_URL) return;
+    const slots = list.reduce((n, x) => n + x.s.length, 0);
+    const p = fetch(API_BASE_URL + "/api/reviewer/ui-event", {
+      method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ event: "photo_reattach_notice", screen: _EMBED_CTX ? "campaign" : "direct", slots }),
+    });
+    if (p && typeof p.catch === "function") p.catch(() => {});
+  } catch (_) {}
+}
+function _ofPhOnBeforeUnload(e) {
+  const st = _ofPhState();
+  if (st.done || !_ofPhNow().length) return;
+  try { e.preventDefault(); e.returnValue = ""; } catch (_) {}
+  return "";
+}
+/** 떠나기 전 확인 켜기/끄기 — 공고 틀 안이면 부모에게 「사진이 바뀌었다」만 알린다(부모가 _ofHasUnsentPhotos 로 다시 센다). */
+function _ofPhArm(on) {
+  try {
+    const w = typeof window !== "undefined" ? window : null;
+    if (!w || typeof w.addEventListener !== "function") return;
+    if (_EMBED_CTX && w.parent !== w) { _embedPost({ type: "embed-photos", n: on ? 1 : 0 }); return; }
+    if (on && !w._ofPhUnloadOn) { w.addEventListener("beforeunload", _ofPhOnBeforeUnload); w._ofPhUnloadOn = true; }
+    if (!on && w._ofPhUnloadOn) { w.removeEventListener("beforeunload", _ofPhOnBeforeUnload); w._ofPhUnloadOn = false; }
+  } catch (_) {}
+}
+/** 사진을 넣거나 뺄 때마다(첫 장·2장째·주문 카드 삭제). removedCid = 지운 카드(그 카드의 「다시 넣어 주세요」도 거둔다). */
+function _ofPhChanged(removedCid) {
+  try {
+    if (_PREVIEW_MODE) return;
+    const st = _ofPhState();
+    if (st.done) return;
+    const now = _ofPhNow();
+    st.pending = (st.pending || []).filter((p) => p.c !== removedCid).map((p) => {
+      const cur = now.find((x) => x.c === p.c);
+      return cur ? { c: p.c, o: p.o, s: p.s.filter((n) => !cur.s.includes(n)) } : p;
+    }).filter((p) => p.s.length);
+    _ofPhSave();
+    _ofPhArm(now.length > 0);
+    _ofPhRenderNotice(false);
+  } catch (_) {}
+}
+/** 구매양식을 연 직후(카드를 그린 뒤) — 지난번 표시가 있으면 안내 · 부모가 셀 수 있게 창구를 둔다. */
+function _ofPhStart() {
+  try {
+    if (_PREVIEW_MODE) return;
+    const w = typeof window !== "undefined" ? window : null; if (!w) return;
+    const st = _ofPhState();
+    st.done = false; st.noticed = false;
+    st.pending = _ofPhReadMark();
+    w._ofHasUnsentPhotos = () => { try { return !_ofPhState().done && _ofPhNow().length > 0; } catch (_) { return false; } };
+    _ofPhArm(false);
+    _ofPhRenderNotice(true);
+  } catch (_) {}
+}
+/** 제출이 서버에 들어갔다(완료 화면) — 확인·안내·표시를 모두 거둔다. */
+function _ofPhSubmitted() {
+  try {
+    const st = _ofPhState();
+    st.done = true; st.pending = [];
+    _ofPhArm(false);
+    _ofPhRenderNotice(false);
+    const k = _ofPhDirectKey(); if (k) sessionStorage.removeItem(k);
+  } catch (_) {}
 }
 /** ★ 061 참여형 옵션 잠금: embed에 optionKey가 오면 시트 옵션 피커 대신 "참여한 옵션" 잠금표시.
  *   서버가 제출 시 홀드의 option_key로 최종 override하므로 화면값은 표시용(조작 무의미). */
@@ -1080,7 +1540,7 @@ function _batchIdentityGuard() {
   if (!bad.length) return true;
   showToast("사진의 수취인과 참여 명의가 달라 보이는 카드가 있어요. 카드에서 확인해주세요.", "warning");
   const el = document.getElementById(bad[0]);
-  if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  if (el) _ofReveal(el).scrollIntoView({ behavior: "smooth", block: "center" });
   return false;
 }
 
@@ -1455,6 +1915,7 @@ async function _doAdminSearch() {
 /** 로그아웃 */
 function _logout() {
   _clearReviewerSession();
+  _rvKeepDrop();   // ★ 결정 413 — 로그아웃하면 이어서 보기 칸도 지운다
   _authState = null;
 
   // ── 결과 영역 숨기기 ──
@@ -1492,6 +1953,8 @@ function _logout() {
 async function _restoreReviewerSession() {
   const session = _loadAuthSession();
   if (!session) {
+    // ★ 결정 413 — 새로고침으로 「이어서 보기」 칸만 남은 채 로그인이 없으면 종전(새로고침 = 리뷰어 홈)처럼 홈으로.
+    if (window._rvKeepOnly) { _rvKeepDrop(); window.location.replace("/"); return; }
     // 세션 없음 → 직접 제출 모드였어도 body 복원
     _revealBodyIfHidden();
     return;
@@ -1511,6 +1974,7 @@ async function _restoreReviewerSession() {
     console.log("[DirectSubmit] 직접 제출 모드 — 검색 생략, 즉시 제출 화면 표시:", directItems.length, "건");
     try {
       openSubmitMulti(directItems);
+      _rvDraftStart(window._rvKeepRestored);   // ★ 결정 413 — 새로고침이면 비고 되살림 · 사진 다시 넣기 안내
     } catch (e) {
       // 렌더 중 예외가 나도 body를 숨긴 채로 두지 않는다(백지 방지).
       console.error("[DirectSubmit] 제출 화면 렌더 실패:", e && e.message);
@@ -1519,6 +1983,8 @@ async function _restoreReviewerSession() {
     }
     return;
   }
+  // ★ 결정 413 — 새로고침으로 다시 열 대상이 다른 리뷰어 것·시간이 지난 것이면 종전처럼 리뷰어 홈으로.
+  if (window._rvKeepRejected) { window.location.replace("/"); return; }
 
   // 일반 모드: 바로 결과 조회
   try {
@@ -1532,17 +1998,29 @@ async function _restoreReviewerSession() {
 
 /**
  * ★ index.html에서 리뷰 카드 클릭 시 저장한 아이템을 소비(consume)하는 함수.
- *   sessionStorage의 'iad_direct_submit_items' 키를 읽고 즉시 삭제.
+ *   sessionStorage의 'iad_direct_submit_items' 키(= 「방금 넘겨받음」 신호)를 읽고 즉시 삭제한다(옛 홈·새 홈 공통 계약 그대로).
+ *   ★ 결정 413 — 넘겨받은 대상은 같은 탭의 「이어서 보기」 칸(iad_direct_submit_keep_v1 · 리뷰어 뒤 8자리 · 시각)으로 옮겨 두고,
+ *     제출이 성공하거나 리뷰어가 스스로 나갈 때 지운다. 새로고침(넘겨받음 신호 없음)이면 그 칸을 읽되,
+ *     같은 리뷰어·시간 안일 때만 같은 제출 화면을 다시 연다 — 아니면 지우고 종전처럼 리뷰어 홈(window._rvKeepRejected).
  *   아이템 배열 반환 또는 null.
  */
 function _consumeDirectSubmitItems() {
   try {
     const raw = sessionStorage.getItem("iad_direct_submit_items");
-    if (!raw) return null;
-    sessionStorage.removeItem("iad_direct_submit_items");
-    const items = JSON.parse(raw);
+    let items = null, kept = null;
+    if (raw) {
+      sessionStorage.removeItem("iad_direct_submit_items");
+      _rvKeepDrop();   // 새로 넘겨받으면 지난 건은 버린다
+      items = JSON.parse(raw);
+    } else {
+      kept = _rvKeepRead();
+      if (!kept) { _rvKeepDrop(); window._rvKeepRejected = true; return null; }
+      items = kept.items;
+    }
     if (Array.isArray(items) && items.length > 0) {
       window._enteredFromDirectSubmit = true; // ★ 플래그: backToSearch() 시 홈으로 이동
+      window._rvKeepRestored = kept;          // 새로고침으로 다시 연 경우만 — 비고·「사진 다시 넣기」 안내(_rvDraftStart)
+      _rvKeepSave(items, kept);
       return items;
     }
     return null;
@@ -1550,6 +2028,218 @@ function _consumeDirectSubmitItems() {
     console.warn("[DirectSubmit] 직접 제출 아이템 파싱 실패:", e.message);
     return null;
   }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   ★ 결정 413 — 리뷰 제출 화면: 새로고침해도 같은 건 · 넣은 사진·쓴 비고를 말없이 버리지 않는다 · 휴대폰 [뒤로]
+   ────────────────────────────────────────────────────────────
+   - 이어서 보기 칸(sessionStorage iad_direct_submit_keep_v1) = { v:1, p8, at, items, memo:{one,byIdx,slot}, photos }.
+     사진은 메모리에만 있어 새로고침을 넘지 못한다 — 다시 열면 「사진을 다시 넣어 주세요」만 알린다.
+   - 떠나기 전 확인: 사진·비고가 있으면 위쪽 [←] · 휴대폰 [뒤로]에서 한 번 묻는다(이 화면의 confirm). 사진이 있을 때만
+     브라우저 자체 확인(beforeunload — 새로고침·탭 닫기).
+   - 휴대폰 [뒤로]는 리뷰어 홈 도우미(js/reviewer-sheet-back.js · RhSheetBack, 결정 372·403) 하나로: 사진·비고가 생기면
+     「떠나기 확인」 칸 하나(rvLeaveGuard), 같은 사진 안내 창·일부만 제출된 완료 창은 그 위에 제 칸. 이 화면이 방문 기록을 직접 쌓거나 듣지 않는다(도우미만).
+   - 떠날 때는 들어온 칸(리뷰어 홈)으로 되돌아간다(history.go) — 새 칸으로 홈을 열면 [뒤로]가 다시 제출 화면 → 홈으로 튕긴다.
+   - 리뷰어 홈에서 넘어온 제출(_enteredFromDirectSubmit)·맨 위 창(틀 안 아님)에서만. 관리자 이름검색·구매양식은 종전 그대로.
+   - 이 도우미들은 모두 예외를 안에서 삼킨다 — 저장·기록이 막혀도 제출은 종전처럼 된다(fail-open).
+   ══════════════════════════════════════════════════════════════ */
+function _rvWin() { return typeof window !== "undefined" ? window : null; }
+function _rvKeepDrop() {
+  try { sessionStorage.removeItem("iad_direct_submit_keep_v1"); } catch (_) {}
+}
+/** 이어서 보기 칸 읽기 — 같은 리뷰어(뒤 8자리)·마지막 손댄 지 3시간 안일 때만. 그 밖(다른 사람·만료·깨짐)은 null. */
+function _rvKeepRead() {
+  try {
+    const k = JSON.parse(sessionStorage.getItem("iad_direct_submit_keep_v1") || "null");
+    const me = String((_getReviewerSession() || {}).phone8 || "");
+    if (!k || k.v !== 1 || !Array.isArray(k.items) || !k.items.length) return null;
+    if (!me || String(k.p8 || "") !== me) return null;
+    const age = Date.now() - Number(k.at || 0);
+    if (!(age >= 0 && age < 3 * 60 * 60 * 1000)) return null;
+    return k;
+  } catch (_) { return null; }
+}
+function _rvKeepSave(items, prev) {
+  try {
+    const me = String((_getReviewerSession() || {}).phone8 || "");
+    if (!me) return;   // 누구 것인지 모르면 남기지 않는다(새로고침 = 종전처럼 홈)
+    const k = { v: 1, p8: me, at: Date.now(), items, memo: (prev && prev.memo) || {}, photos: 0 };
+    sessionStorage.setItem("iad_direct_submit_keep_v1", JSON.stringify(k));
+  } catch (_) {}
+}
+/** 칸의 비고·사진 수만 고쳐 쓴다(대상은 그대로). */
+function _rvKeepPatch(memo, photos) {
+  try {
+    const k = JSON.parse(sessionStorage.getItem("iad_direct_submit_keep_v1") || "null");
+    if (!k || k.v !== 1) return;
+    k.memo = memo; k.photos = photos; k.at = Date.now();
+    sessionStorage.setItem("iad_direct_submit_keep_v1", JSON.stringify(k));
+  } catch (_) {}
+}
+function _rvDraftPhotoCount() {
+  let n = 0;
+  try {
+    n += (S.files || []).length;
+    Object.values(S.filesByIdx || {}).forEach(a => { n += (a || []).length; });
+    Object.values(S.filesBySlot || {}).forEach(a => { n += (a || []).length; });
+  } catch (_) {}
+  return n;
+}
+function _rvDraftMemo() {
+  const m = { one: "", byIdx: {}, slot: "" };
+  try {
+    const one = document.getElementById("memoTxt");
+    if (one && !(S.selectedRows && S.selectedRows.length > 1) && !S.captureSlots) m.one = one.value || "";
+    (S.selectedRows || []).forEach((_, i) => { const el = document.getElementById("mrMemo_" + i); if (el && el.value) m.byIdx[i] = el.value; });
+    const cs = document.getElementById("csMemo");
+    if (cs) m.slot = cs.value || "";
+  } catch (_) {}
+  return m;
+}
+function _rvMemoAny(m) {
+  return !!(m && (String(m.one || "").trim() || String(m.slot || "").trim() || Object.values(m.byIdx || {}).some(v => String(v || "").trim())));
+}
+/** 지금 떠나면 사라질 것이 있나 — 제출을 다 마쳤으면(완료 창) 없음. */
+function _rvDraftDirty() {
+  const w = _rvWin(); const d = w && w._rvDraft;
+  if (!d || d.done) return false;
+  return _rvDraftPhotoCount() > 0 || _rvMemoAny(_rvDraftMemo());
+}
+function _rvBackOn() {
+  const w = _rvWin();
+  try { return !!(w && w._enteredFromDirectSubmit && w.parent === w && w.RhSheetBack && w._rvDraft); } catch (_) { return false; }
+}
+function _rvBackOpened(id, close) { try { if (_rvBackOn()) _rvWin().RhSheetBack.opened(id, close); } catch (_) {} }
+function _rvBackClosed(id) { try { const w = _rvWin(); if (w && w.RhSheetBack) w.RhSheetBack.closed(id); } catch (_) {} }
+function _rvBackDepth() {
+  try { const w = _rvWin(); const n = w && w.RhSheetBack && typeof w.RhSheetBack.depth === "function" ? Number(w.RhSheetBack.depth()) : 0; return n > 0 ? n : 0; } catch (_) { return 0; }
+}
+function _rvOnBeforeUnload(e) {
+  const w = _rvWin();
+  if (!w || w._rvLeaving || !w._rvDraft || w._rvDraft.done || _rvDraftPhotoCount() === 0) return;
+  try { e.preventDefault(); e.returnValue = ""; } catch (_) {}
+  return "";
+}
+function _rvUnloadArm(on) {
+  try {
+    const w = _rvWin(); if (!w || typeof w.addEventListener !== "function") return;
+    if (on && !w._rvUnloadOn) { w.addEventListener("beforeunload", _rvOnBeforeUnload); w._rvUnloadOn = true; }
+    if (!on && w._rvUnloadOn) { w.removeEventListener("beforeunload", _rvOnBeforeUnload); w._rvUnloadOn = false; }
+  } catch (_) {}
+}
+/** 사진·비고가 바뀔 때마다(미리보기 다시 그리기·비고 입력) — 칸 갱신 · 떠나기 확인 칸 · beforeunload. arm=false 면 칸은 세우지 않는다. */
+function _rvDraftSync(arm) {
+  try {
+    const w = _rvWin(); const d = w && w._rvDraft;
+    if (!d || w._rvLeaving) return;
+    const photos = _rvDraftPhotoCount();
+    const memo = _rvDraftMemo();
+    if (!d.keepOff) _rvKeepPatch(memo, photos);
+    _rvUnloadArm(!d.done && photos > 0);
+    if (!d.done && (photos > 0 || _rvMemoAny(memo))) { if (arm !== false) _rvBackOpened("rvLeaveGuard", _rvOnBackLeave); }
+    else _rvBackClosed("rvLeaveGuard");
+  } catch (_) {}
+}
+/** 리뷰어 홈에서 넘어온 제출 화면을 연 직후 — 새로고침이면 비고를 되살리고 사진은 다시 넣어 달라고 알린다. */
+function _rvDraftStart(kept) {
+  try {
+    const w = _rvWin(); if (!w || !w._enteredFromDirectSubmit) return;
+    // ★ 결정 413 후속 — 이 문서가 어느 건의 제출 화면인지(이어서 보기 칸의 대상) 기억 — 「앞으로/뒤로」로 되살아날 때 대조한다.
+    let itemsKey = "";
+    try { const k0 = JSON.parse(sessionStorage.getItem("iad_direct_submit_keep_v1") || "null"); itemsKey = k0 && Array.isArray(k0.items) ? JSON.stringify(k0.items) : ""; } catch (_) {}
+    w._rvDraft = { done: false, keepOff: false, itemsKey };
+    w._rvLeaving = false;
+    const m = kept && kept.memo;
+    if (m) {
+      const one = document.getElementById("memoTxt"); if (one && m.one) one.value = m.one;
+      Object.keys(m.byIdx || {}).forEach(i => { const el = document.getElementById("mrMemo_" + i); if (el) el.value = m.byIdx[i]; });
+      const cs = document.getElementById("csMemo"); if (cs && m.slot) cs.value = m.slot;
+    }
+    if (!w._rvDraftBound) {
+      w._rvDraftBound = true;
+      document.addEventListener("input", (e) => {
+        const id = e && e.target && e.target.id || "";
+        if (id === "memoTxt" || id === "csMemo" || /^mrMemo_\d+$/.test(id)) _rvDraftSync();
+      }, true);
+      // 떠난 화면이 「앞으로」로 저장된 채 되살아나면(이미 비운 칸) 홈으로 — 지난 사진이 남은 화면을 다시 보이지 않는다.
+      //   ★ 결정 413 후속(아이폰 실기) — 떠난 적이 없어도, 이어서 보기 칸이 비었거나(제출·나가기로 끝난 건) 다른 건으로 바뀌었으면
+      //   그 문서는 지난 화면이다 — 홈으로. (아이폰 사파리는 한참 전 제출 화면도 저장해 두었다가 [뒤로]에 그대로 되살린다.)
+      w.addEventListener("pageshow", (e) => {
+        if (!e || !e.persisted) return;
+        let stale = !!w._rvLeaving;
+        const d = w._rvDraft;
+        if (!stale && d && !d.done) {
+          let cur = "";
+          try { const k = JSON.parse(sessionStorage.getItem("iad_direct_submit_keep_v1") || "null"); cur = k && Array.isArray(k.items) ? JSON.stringify(k.items) : ""; } catch (_) {}
+          stale = !cur || (!!d.itemsKey && cur !== d.itemsKey);
+        }
+        if (stale) { try { w.location.replace("/"); } catch (_) {} }
+      });
+      w.addEventListener("pagehide", () => { if (w._rvLeaveTimer) { clearTimeout(w._rvLeaveTimer); w._rvLeaveTimer = null; } });
+    }
+    if (kept && Number(kept.photos) > 0) showToast("새로고침해서 넣은 사진이 지워졌어요. 사진을 다시 넣어 주세요.", "warning");
+    _rvDraftSync(false);   // 칸 갱신만 — 떠나기 확인 칸은 리뷰어가 손댄 뒤에 세운다(손길 없이 쌓은 칸은 브라우저가 건너뛴다)
+  } catch (_) {}
+}
+/** 떠나기 확인 — 이 화면의 confirm 한 번. true = 나간다. */
+function _rvAskLeave() {
+  const photos = _rvDraftPhotoCount() > 0;
+  const memo = _rvMemoAny(_rvDraftMemo());
+  const msg = photos && memo ? "넣은 사진과 쓴 비고가 지워져요. 나갈까요?"
+    : photos ? "넣은 사진이 지워져요. 나갈까요?" : "쓴 비고가 지워져요. 나갈까요?";
+  try { return confirm(msg); } catch (_) { return true; }
+}
+/** 제출 화면 정리 — 이어서 보기 칸·beforeunload 를 끈다(떠나기 확인 칸은 closeGuard 일 때만 되돌린다). */
+function _rvDraftEnd(closeGuard) {
+  try {
+    const w = _rvWin(); if (!w) return;
+    _rvKeepDrop();
+    _rvUnloadArm(false);
+    if (closeGuard) _rvBackClosed("rvLeaveGuard");
+    w._rvDraft = null;
+  } catch (_) {}
+}
+/** 제출이 서버에 들어갔다 — 새로고침으로 다시 열지 않는다. allDone 이면 떠날 때 묻지 않는다(완료 창). */
+function _rvDraftSubmitted(allDone) {
+  try {
+    const w = _rvWin(); const d = w && w._rvDraft;
+    _rvKeepDrop();
+    if (!d) return;
+    d.keepOff = true;
+    if (allDone) { d.done = true; _rvUnloadArm(false); _rvBackClosed("rvLeaveGuard"); }
+  } catch (_) {}
+}
+/** 리뷰어 홈으로 나가기 — 들어온 칸(홈)으로 되돌아간다. atBase = 떠나기 확인 칸이 이미 빠진 뒤(휴대폰 [뒤로]). */
+function _rvLeaveHome(atBase) {
+  const w = _rvWin(); if (!w) return;
+  w._rvLeaving = true;
+  _rvDraftEnd(false);
+  let fromHome = false;
+  try {
+    const r = new URL(document.referrer || "", w.location.href);
+    fromHome = !!document.referrer && r.origin === w.location.origin && /^\/(index(\.html)?)?$/.test(r.pathname);
+  } catch (_) {}
+  const steps = 1 + (atBase ? 0 : _rvBackDepth());
+  try {
+    if (fromHome && w.history && w.history.length > steps) {
+      w.history.go(-steps);
+      // 되돌아가지 못하고 이 문서에 남으면(기록이 예상과 다름) 홈을 연다 — 비운 제출 화면에 남지 않는다.
+      w._rvLeaveTimer = setTimeout(() => { try { w.location.replace("/"); } catch (_) {} }, 4000);
+      return;
+    }
+  } catch (_) {}
+  try { w.location.replace("/"); } catch (_) { w.location.href = "/"; }
+}
+/** 위쪽 [←] — 사진·비고가 있으면 한 번 묻고 홈으로. */
+function _rvLeaveAsk() {
+  if (_rvDraftDirty() && !_rvAskLeave()) return;
+  _rvLeaveHome(false);
+}
+/** 휴대폰 [뒤로]로 떠나기 확인 칸이 빠졌다(도우미가 부름 — 위에 열린 창은 도우미가 먼저 하나씩 닫는다). */
+function _rvOnBackLeave() {
+  const w = _rvWin(); if (!w || w._rvLeaving) return;
+  if (!_rvDraftDirty() || _rvAskLeave()) { _rvLeaveHome(true); return; }
+  _rvDraftSync();   // [취소] — 사진·비고 그대로, 확인 칸을 다시 세운다
 }
 
 /**
@@ -1705,6 +2395,9 @@ async function _doLoginDirect() {
 
     // 성공
     _saveAuthSession(data.name || name, true, true, data.phone8 || phone8, data.reviewerToken);
+    // ★ 결정 417 — 등록 화면(#register)의 로그인 탭: 옛 검색 화면을 그리지 않고(그리면 내정보 조회 등이 시작됐다 끊긴다)
+    //   리뷰어 홈(또는 돌아갈 공고)으로. 구매양식 대기·틀 안·등록 화면이 아닌 진입은 _authDoneDest 가 null = 아래 종전 길.
+    if (_authDoneLeave()) return;
     _applyLoginUI(data.name || name);
     const ni = document.getElementById("nameInput");
     if (ni) ni.value = data.name || name;
@@ -1869,20 +2562,28 @@ async function _submitRegister(name, phone, p1, p2, kakaoId) {
       const login = await gasGet({ action: "verifyReviewer", name, phone8: regPhone8 });
       if (!login?.ok || !login.reviewerToken) throw new Error(login?.error || "등록 후 로그인 세션을 발급하지 못했습니다.");
       _saveAuthSession(login.name || name, true, true, login.phone8 || regPhone8, login.reviewerToken);
-      _applyLoginUI(name);
+      if (!_authDoneDest()) _applyLoginUI(name);   // ★ 결정 417 — 곧 떠날 화면이면 옛 검색 화면을 그리지 않는다(아래에서 홈·공고로)
 
       // ★ v9.14: authScreen 등록 시 소득정보 입력 시 백그라운드 저장
       const regIncomeNameInl = (document.getElementById("regIncomeNameInline")?.value || "").trim();
       const regJuminInl = (document.getElementById("regJuminNoInline")?.value || "").replace(/[^0-9]/g, "");
+      let incSave = null;
       if (regIncomeNameInl || regJuminInl) {
         const incP = { action:"saveIncomeInfo", phone8:regPhone8, incomeName:regIncomeNameInl, jumin:regJuminInl };
-        gasPost(incP).catch(() => gasGet(incP))
+        incSave = gasPost(incP).catch(() => gasGet(incP))
           .then(r => { if(r?.ok) console.log("[등록] 소득정보(authScreen) 저장 완료"); })
           .catch(e => console.warn("[등록] 소득정보 저장 실패:", e.message));
       }
 
       const ni = document.getElementById("nameInput");
       if (ni) ni.value = name;
+
+      // ★ 결정 417 — 등록을 마치면 옛 검색 화면이 아니라 리뷰어 홈(또는 가입하러 떠나온 공고)으로.
+      //   화면을 떠나면 진행 중인 소득정보 저장 요청이 끊길 수 있어 최대 8초만 기다린 뒤 떠난다(저장 실패는 종전처럼 조용히).
+      if (_authDoneDest()) {
+        if (incSave) await Promise.race([incSave, new Promise(r => setTimeout(r, 8000))]);
+        if (_authDoneLeave()) return;
+      }
 
       await doSearch();
     } else if (data && (data.reason === "phone_registered_as_sub_account" || data.reason === "phone_registered_other_name")) {
@@ -1949,14 +2650,20 @@ document.addEventListener("DOMContentLoaded", () => {
   //   리뷰어 홈은 index.html(=/)로 일원화 → 일반 진입은 무조건 메인으로 리다이렉트.
   //   예외(계속 search.html 사용): ① 리뷰어 등록(#register), ② 관리자 바이패스(이름검색),
   //   ③ index.html 리뷰카드에서 넘어온 직접 제출(iad_direct_submit_items).
+  //      ★ 결정 413 — 또는 그 제출 화면을 새로고침(이어서 보기 칸 iad_direct_submit_keep_v1 — 같은 리뷰어·시간 안인지는 _consumeDirectSubmitItems 가 본다).
   //   (구매양식 form 모드는 위 initOrderFormMode()에서 이미 return 되어 여기 도달 안 함)
   const _hasAdminSession = (() => { try { const exp = Number(sessionStorage.getItem(ADMIN_BYPASS_KEY) || 0); return Date.now() < exp; } catch(_){return false;} })();
   const _isRegisterMode = location.hash === "#register";
-  const _hasDirectSubmit = (() => { try { return !!sessionStorage.getItem("iad_direct_submit_items"); } catch(_){return false;} })();
+  const _hasHandoff = (() => { try { return !!sessionStorage.getItem("iad_direct_submit_items"); } catch(_){return false;} })();
+  const _hasKeep = (() => { try { return !!sessionStorage.getItem("iad_direct_submit_keep_v1"); } catch(_){return false;} })();
+  const _hasDirectSubmit = _hasHandoff || _hasKeep;
+  window._rvKeepOnly = !_hasHandoff && _hasKeep;
   if (!_hasAdminSession && !_isRegisterMode && !_hasDirectSubmit) {
     window.location.replace("/");
     return;
   }
+  // ★ 결정 413 — 등록·관리자 화면은 이어서 보기 칸만으로 화면을 가리지 않는다(머리 스크립트가 숨겼으면 바로 보인다).
+  if (window._rvKeepOnly && (_isRegisterMode || _hasAdminSession)) _revealBodyIfHidden();
 
   // 일반 모드: 검색 화면 활성화
   showScreen("screenSearch");
@@ -2026,6 +2733,8 @@ const SCREEN_TITLES = {
   screenOrderForm:    "구매양식"
 };
 function showScreen(id) {
+  _preSubmitGen++;   // ★ 결정 406 후속 — 화면이 바뀌면 기다리던 제출은 무효
+  _rvFailNoticeClear();   // ★ 결정 410
   document.querySelectorAll(".screen").forEach(s => {
     s.classList.remove("active");
     s.style.display = "none";
@@ -2054,8 +2763,9 @@ function showScreen(id) {
 
 function backToSearch() {
   // ★ 직접 제출 모드(index.html에서 진입)인 경우 홈으로 돌아감
+  //   ★ 결정 413 — 사진·비고가 있으면 한 번 묻고, 새 칸으로 홈을 열지 않고 들어온 칸(홈)으로 되돌아간다.
   if (window._enteredFromDirectSubmit) {
-    window.location.href = '/';
+    _rvLeaveAsk();
     return;
   }
   S.selectedRow  = null;
@@ -2390,7 +3100,7 @@ function renderResults(results) {
         <div class="result-avatar"></div>
         <div class="result-body">${productHtml}</div>
         <div class="result-right">
-          <span class="status-badge status-pending">${receiptPending ? '현금영수증 미제출' : '미제출'}</span>
+          ${typeof _dlChipHtml === "function" ? _dlChipHtml(item) : ""}<span class="status-badge status-pending">${receiptPending ? '현금영수증 미제출' : '미제출'}</span>
           <i class="fas fa-chevron-right result-chevron"></i>
         </div>`;
       card.addEventListener("click", () => openSubmitMulti(items));
@@ -2418,7 +3128,7 @@ function renderResults(results) {
         return `<div class="result-group-item">
           <i class="fas fa-box" style="color:var(--p);font-size:.72rem;flex-shrink:0"></i>
           <span class="result-group-item-label">${escHtml(taskLabel)}${escHtml(roundTxt)}</span>
-          <span class="result-group-item-badge">미제출</span>
+          ${typeof _dlChipHtml === "function" ? _dlChipHtml(item) : ""}<span class="result-group-item-badge">미제출</span>
         </div>`;
       }).join("");
 
@@ -2441,12 +3151,54 @@ function renderResults(results) {
   show(section);
 }
 
+/* ★ 결정 422 — 네이버예약리뷰 리뷰 마감 날·전날 안내(「오늘 마감」/「내일 마감」).
+   글자·날짜 판정은 서버(search.service → bookingSlots.reviewerDeadlineView · 서버 KST) 한 곳 — 화면은 받은 글자를 그리기만 한다.
+   ★ 표시만 — 마감이 지나도 제출은 그대로 열린다(사용자 확정 2026-11-25). 글자가 없으면(일반 리뷰·옛 서버) 아무것도 그리지 않는다. */
+function _dlChipHtml(item) {
+  const n = item && item.reviewDeadlineNotice;
+  if (!n || (item && item.isSubmitted)) return "";
+  return `<span class="dl-chip${item.reviewDeadlineState === "today" ? " today" : ""}">${escHtml(n)}</span>`;
+}
+/** 제출 화면 맨 위 한 줄 — 「[오늘 마감] 리뷰 마감 11/25 (수)」. 홈 카드에서 넘겨받은 서버 글자 그대로(휴대폰 시계로 다시 세지 않는다).
+ *  여러 건을 함께 낼 때는 안내가 있는 건만 작업 이름과 함께. 안내가 하나도 없으면 아무것도 그리지 않는다(종전 화면). */
+function _renderDeadlineNotice(items) {
+  const old = document.getElementById("submitDeadlineNotice");
+  if (old) old.remove();
+  const step1 = document.getElementById("step1");
+  const list = (Array.isArray(items) ? items : []).filter(it => it && it.reviewDeadlineNotice && !it.isSubmitted);
+  if (!step1 || !list.length) return;
+  const md = (ymd) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || "")); if (!m) return "";
+    return (+m[2]) + "/" + (+m[3]) + " (" + "일월화수목금토"[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()] + ")";
+  };
+  const box = document.createElement("div");
+  box.id = "submitDeadlineNotice";
+  box.className = "dl-notice";
+  box.innerHTML = list.map(it => {
+    const d = md(it.reviewDeadline);
+    const who = items.length > 1 ? ` <span class="dl-who">· ${escHtml(it.tcDisplayName || it.productName || "")}</span>` : "";
+    return `<div class="dl-line">${_dlChipHtml(it)}<span>리뷰 마감${d ? " <b>" + escHtml(d) + "</b>" : ""}</span>${who}</div>`;
+  }).join("");
+  step1.insertBefore(box, step1.firstChild);
+}
+
 /* ── 리뷰 제출 화면 (다건 통합) ── */
 /**
  * items: Item 배열 (1건이면 [item], 다건이면 [item1, item2, ...])
  * 공통 진입점(옛 단건 openSubmit 은 2026-10-05 제거 — 결정 186 106번)
  */
+function _dualSlotsForItem(item) {
+  const slots=item?.captureSlots;
+  if(!item?.purchaseConditionSnapshot && !item?.purchase_condition_snapshot) return slots;
+  if(!Array.isArray(slots) || !slots.some(s=>s.key==='review'&&s.channel==='naver'&&s.role==='review') || !slots.some(s=>s.key==='slot2'&&s.channel==='coupang'&&s.role==='review')) throw Error('두 구매처 리뷰 정보를 불러오지 못했습니다. 새로고침해주세요.');
+  return slots;
+}
 function openSubmitMulti(items) {
+  try {
+    items.forEach(_dualSlotsForItem);
+    // 묶음(다건) 화면은 옛 업로드·완료 경로뿐이다 — 동시진행 주문은 그 길로 보내지 않는다.
+    if (items.length > 1 && items.some(_dualReviewItem)) throw Error('동시진행 작업은 다른 작업과 묶어서 제출할 수 없습니다. 담당자에게 문의해주세요.');
+  } catch(e) { showToast(e.message,'error'); return; }
   S.selectedRows = items;
   S.selectedRow  = items[0];          // 하위 호환
   S.filesByIdx   = {};
@@ -2458,7 +3210,7 @@ function openSubmitMulti(items) {
   // ── 캡처 슬롯 모드 판정 ──
   //   단일 행 + 탭에 다중 캡처 슬롯(capture_slots, 2개 이상)이 설정된 경우만 슬롯 모드.
   //   (다중 행 선택 시에는 기존 행별 슬롯 UI를 유지 — MVP는 슬롯×행 매트릭스 미지원)
-  const cs0 = items[0] && Array.isArray(items[0].captureSlots) ? items[0].captureSlots : null;
+  const cs0 = items[0] && Array.isArray(items[0].captureSlots) ? _dualSlotsForItem(items[0]) : null;
   S.captureSlots = (items.length === 1 && cs0 && cs0.length > 1) ? cs0 : null;
   const receiptSlot = S.captureSlots && S.captureSlots.find(_csIsReceiptSlot);
   S.receiptStepMode = !!receiptSlot;
@@ -2502,6 +3254,8 @@ function openSubmitMulti(items) {
 
   // STEP1: 다건 정보 확인 그리드 렌더
   _renderMultiInfoGrid(items);
+  // ★ 결정 422 — 네이버예약리뷰 리뷰 마감 날·전날이면 STEP1 맨 위에 「오늘 마감」/「내일 마감」 한 줄(표시만 · 맨 앞에 끼워 넣어 순서 무관)
+  if (typeof _renderDeadlineNotice === "function") _renderDeadlineNotice(items);
 
   // STEP2: 다건 이미지 슬롯 렌더
   _renderMultiImageSlots(items);
@@ -2542,6 +3296,8 @@ function _renderMySubmitStatus(items) {
   if (old) old.remove();
   const list = Array.isArray(items) ? items : [];
   if (!list.some(it => it && it.isSubmitted)) return;   // 낸 것이 없으면 안내가 필요 없다
+  // 결정 354 — 응답이 실어 준 빠른 길 서명(reviewThumb)을 먼저 넣는다(없으면 종전 구글 썸네일 그대로)
+  if (window.DriveThumb && DriveThumb.seed) DriveThumb.seed(list.map(it => it && it.reviewThumb));
 
   const rowHtml = list.map((it, i) => {
     const label = escHtml(it.tcDisplayName || it.productName || "상품명 없음");
@@ -2752,6 +3508,7 @@ function _renderMultiImageSlots(items) {
   }
 
   // 다건: 기존 단건 UI 숨기고 다건 슬롯 생성
+  S.mrDoneKeys = new Set();   // ★ 결정 410 — 새로 고른 묶음은 「앞서 제출된 건」이 없다
   if (singleDrop) singleDrop.style.display = "none";
   if (singleMemo) singleMemo.style.display = "none";
 
@@ -2880,6 +3637,7 @@ function _renderCaptureSlots(item, slots, paneCard) {
  *   이미지·라벨은 서버 provider-info의 cashReceiptGuideList(채널 표 단일 출처) 그대로 —
  *   프론트에 채널 사본을 두지 않는다. 등록된 이미지가 없거나 조회 실패 = 아무것도 안 그림. */
 function _csIsReceiptSlot(slot) {
+  if(slot?.role) return slot.role==='receipt';
   return !!(slot && (slot.key === 'receipt' || /현금영수증|현영|지출증빙/.test(String(slot.label || ''))));
 }
 
@@ -2917,17 +3675,7 @@ async function _csLoadCrGuides(item, receiptSlotKey = 'receipt') {
 
 async function _csAddFiles(slotKey, newFiles) {
   if (!S.filesBySlot[slotKey]) S.filesBySlot[slotKey] = [];
-  const MAX = 10 * 1024 * 1024;
-  for (const f of newFiles) {
-    if (f.size > MAX) { showToast(`${f.name}: 10MB 초과`, "warning"); continue; }
-    try {
-      const b64 = await fileToBase64(f);
-      const actualType = (f.type.startsWith('image/') && f.size > 1024 * 1024) ? 'image/jpeg' : f.type;
-      S.filesBySlot[slotKey].push({ file: f, b64, size: f.size, type: actualType, name: f.name });
-    } catch (e) {
-      showToast(`${f.name}: 이미지 읽기 실패 (다시 선택해주세요)`, "error");
-    }
-  }
+  await _reviewPhotoAdd(S.filesBySlot[slotKey], newFiles);   // ★ 결정 408: 받는 규칙 단일 출처
   _csRenderPreview(slotKey);
   _updateReceiptStepActions();
   // 1차 필터 — 미리보기는 먼저 그리고(사용자가 기다리지 않게) 판별은 뒤따라 붙인다
@@ -2988,10 +3736,11 @@ function _csOnDrop(e, slotKey) {
   e.preventDefault();
   const dz = document.getElementById("csDz_" + slotKey);
   if (dz) dz.classList.remove("drag-over");
-  const files = Array.from(e.dataTransfer?.files || []).filter(f => f.type.startsWith("image/"));
+  const files = Array.from(e.dataTransfer?.files || []);   // ★ 결정 408: 형식 안내는 _reviewPhotoAdd
   _csAddFiles(slotKey, files);
 }
 function _csRemoveFile(slotKey, fileIdx) {
+  _rvFailNoticeClear();   // 결정 410
   if (S.filesBySlot[slotKey]) S.filesBySlot[slotKey].splice(fileIdx, 1);
   _csRenderPreview(slotKey);
   _updateReceiptStepActions();
@@ -2999,6 +3748,7 @@ function _csRemoveFile(slotKey, fileIdx) {
     { ..._preCtx(0), slotKey });
 }
 function _csRenderPreview(slotKey) {
+  _rvDraftSync();   // ★ 결정 413
   const files = S.filesBySlot[slotKey] || [];
   const hint    = document.getElementById("csDzHint_" + slotKey);
   const preview = document.getElementById("csPreview_" + slotKey);
@@ -3079,8 +3829,8 @@ function _preHasBlock() {
 }
 function _preBlockedMessage() {
   const states = Object.values(_preState);
-  if (states.some(s => s.checking)) return '사진 중복 여부를 확인하고 있어요. 잠시만 기다려주세요.';
-  if (states.some(s => s.duplicateBlocked)) return '이미 제출됬던 사진이에요';
+  if (states.some(s => s.checking)) return '사진을 확인하고 있어요. 잠시만 기다려 주세요.';
+  if (states.some(s => s.duplicateBlocked)) return '이미 제출했던 사진이에요';
   const s = states.find(x => x.blocked && !x.overridden);
   return s ? s.message : '';
 }
@@ -3124,19 +3874,23 @@ function _showDuplicateBlockModal(d, anchor) {
   overlay.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(17,25,39,.52);display:flex;align-items:center;justify-content:center;padding:18px;backdrop-filter:blur(2px)';
   overlay.innerHTML = `<div style="width:min(390px,100%);background:#fff;border-radius:18px;padding:22px 20px;box-shadow:0 24px 70px rgba(0,0,0,.28)">
     <div style="width:44px;height:44px;border-radius:14px;background:#FFF1F0;color:#C7372F;display:grid;place-items:center;font-size:23px;font-weight:900;margin-bottom:14px">!</div>
-    <h3 id="_reviewDuplicateBlockTitle" style="font-size:18px;letter-spacing:-.025em;margin:0 0 8px;color:#17202E">이미 제출됬던 사진이에요</h3>
-    <p style="font-size:13px;color:#596477;margin:0 0 16px">이 사진은 다른 구매양식에 제출되어 반영됐어요.</p>
+    <h3 id="_reviewDuplicateBlockTitle" style="font-size:18px;letter-spacing:-.025em;margin:0 0 8px;color:#17202E">이미 제출했던 사진이에요</h3>
+    <p style="font-size:13px;color:#596477;margin:0 0 16px">이 사진은 다른 참여 건의 리뷰로 이미 제출됐어요.</p>
     <div style="padding:11px;border-radius:10px;background:#F7F8FA;font-size:11px;color:#657083;margin-bottom:15px">${escHtml(_duplicateHistoryLine(d))}</div>
     <button type="button" style="width:100%;border:0;border-radius:11px;background:#246BFD;color:#fff;font-weight:800;padding:12px;cursor:pointer">다른 사진 선택</button>
   </div>`;
   overlay.querySelector('button').addEventListener('click', () => {
     overlay.remove();
+    _rvBackClosed('_reviewDuplicateBlockModal');   // ★ 결정 413 — 단추로 닫으면 쌓아 둔 칸을 되돌린다
     const fileInput = anchor && (anchor.matches?.('input[type="file"]')
       ? anchor : anchor.querySelector?.('input[type="file"]'));
     if (fileInput && typeof fileInput.click === 'function') fileInput.click();
     else if (anchor && typeof anchor.click === 'function') anchor.click();
   });
   document.body.appendChild(overlay);
+  _ofFramePlace(overlay);   // ★ 결정 399
+  // ★ 결정 413 — 휴대폰 [뒤로] = 이 창만 닫기([다른 사진 선택]과 달리 사진 고르기는 열지 않는다 · 넣은 사진 그대로)
+  _rvBackOpened('_reviewDuplicateBlockModal', () => { const o = document.getElementById('_reviewDuplicateBlockModal'); if (o) o.remove(); });
 }
 function _preRenderDup(scope, anchor) {
   const s = _preGet(scope);
@@ -3150,6 +3904,7 @@ function _preRenderDup(scope, anchor) {
     el.addEventListener('click', (e) => e.stopPropagation());   // 드롭존 파일창이 같이 열리지 않게
     anchor.appendChild(el);
   }
+  if (d.t && window.DriveThumb && DriveThumb.seed) DriveThumb.seed([d.t]);   // 결정 354 — 응답의 빠른 길 서명(없으면 종전)
   const _du = d.fileId ? `${API_BASE_URL}/api/drive/image/${encodeURIComponent(d.fileId)}` : '';
   const thumb = d.fileId
     ? `<img${window.DriveThumb ? DriveThumb.attrs(d.fileId, 400, _du) : ` src="${_du}"`} alt="앞서 제출한 리뷰 캡처"
@@ -3157,8 +3912,8 @@ function _preRenderDup(scope, anchor) {
   el.style.cssText = 'margin-top:8px;padding:10px 12px;border-radius:9px;background:#FEF3F2;'
     + 'border:1px solid #F3C8C4;color:#B42318;font-size:.78rem;font-weight:700;line-height:1.5';
   el.innerHTML =
-    '이미 제출됬던 사진이에요'
-    + '<div style="font-weight:500;margin-top:4px;color:#7F1D1D">이 사진은 다른 구매양식에 제출되어 반영됐어요.</div>'
+    '이미 제출했던 사진이에요'
+    + '<div style="font-weight:500;margin-top:4px;color:#7F1D1D">이 사진은 다른 참여 건의 리뷰로 이미 제출됐어요.</div>'
     + `<div style="font-weight:500;font-size:.72rem;margin-top:7px;padding:8px 9px;border-radius:7px;background:#F7F8FA;color:#657083">${escHtml(_duplicateHistoryLine(d))}</div>`
     + (thumb ? `<div style="display:flex;gap:8px;align-items:center;margin-top:8px">${thumb}<span style="font-size:.72rem;font-weight:500;color:#7F1D1D">앞서 제출한 사진</span></div>` : '');
 }
@@ -3210,24 +3965,98 @@ function _preRender(scope, anchorId) {
   el.innerHTML = html;
 }
 
+/* ★★ 결정 406 — 1차 필터(사전확인)는 「영원히 기다리지」 않고, 같은 사진을 두 번 묻지 않는다.
+ *   ① 시간 제한 `_PRE_TIMEOUT_MS`(20초 · 본문 읽기까지 · 결정 398 `_ofPostJson` 한 벌) — 무응답이면 `checking` 이
+ *      영영 남아 `_preHasBlock()` 이 [제출하기]를 영구히 막았다(점검 2026-11-24 H1).
+ *   ② 끊김·시간 초과·429·5xx = **무판정 통과(null)** — 종전 fail-open 그대로(결정 117·169). 중복은 업로드 때
+ *      서버가 Drive 저장 **전에** 다시 막는다(`diag.routes` review-upload `findOwnDuplicate`).
+ *   ③ 받은 판정은 사진 내용(b64) + 판정 문맥(작업·줄·칸·이름·번호)별로 기억한다(`_preCache`) — 사진을 넣고 뺄 때마다
+ *      그 칸 사진 전부를 다시 물어 1+2+3+4 = 10번이 되던 것(H2). **서버 판정(ok:true)만** 기억하고 null 은 기억하지
+ *      않는다(다음 첨부 때 다시 묻는다 — 「모른다」를 「통과」로 굳히지 않는다). 진행 중인 질문도 같이 쓴다. */
+const _PRE_TIMEOUT_MS = 20000;
+const _PRE_CACHE_MAX = 24;           // 사진 내용 기준 최근 24장(지운 사진을 다시 넣는 경우까지)
+const _preCache = new Map();         // b64 → Map(ctxKey → Promise<판정|null>)
+function _preCacheCtxKey(fileObj, ctx) {
+  return [ctx.sheetId, ctx.tabName, ctx.rowIndex, ctx.slotKey || 'review', ctx.reviewerName, ctx.phone8,
+    fileObj.type || 'image/jpeg'].map(v => (v == null ? '' : String(v))).join('\u0001');
+}
+/** 사진 1장의 판정 — 이미 물어본(또는 묻는 중인) 같은 사진·같은 문맥이면 다시 묻지 않는다. */
+function _preCheckCached(fileObj, ctx) {
+  const b64 = fileObj && fileObj.b64;
+  if (!b64) return _preCheckOne(fileObj || {}, ctx);
+  const ck = _preCacheCtxKey(fileObj, ctx);
+  let byCtx = _preCache.get(b64);
+  if (byCtx && byCtx.has(ck)) return byCtx.get(ck);
+  if (!byCtx) {
+    byCtx = new Map();
+    _preCache.set(b64, byCtx);
+    while (_preCache.size > _PRE_CACHE_MAX) _preCache.delete(_preCache.keys().next().value);
+  }
+  const p = Promise.resolve(_preCheckOne(fileObj, ctx)).catch(() => null).then(r => {
+    if (!r) {   // 판정을 못 받았으면 기억하지 않는다 — 다음에 다시 묻는다
+      const m = _preCache.get(b64);
+      if (m && m.get(ck) === p) { m.delete(ck); if (!m.size) _preCache.delete(b64); }
+    }
+    return r;
+  });
+  byCtx.set(ck, p);
+  return p;
+}
+
 /**
  * 파일 1장을 서버에 물어본다. 실패는 전부 '통과'로 흡수한다.
+ * ★ 결정 406: 시간 제한 20초(`_ofPostJson`) — 무응답도 null(통과)로 끝난다.
  * @returns {Promise<{verdict:string,message:string,blocked:boolean}|null>}
  */
 async function _preCheckOne(fileObj, ctx) {
   try {
-    const r = await fetch(API_BASE_URL + '/api/image/review-precheck', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', ..._getAuthHeaders() },
-      body: JSON.stringify({
-        base64: fileObj.b64, mimeType: fileObj.type || 'image/jpeg',
-        sheetId: ctx.sheetId, tabName: ctx.tabName, slotKey: ctx.slotKey || 'review',
-        rowIndex: ctx.rowIndex, reviewerName: ctx.reviewerName, phone8: ctx.phone8,
-      }),
-    });
-    if (!r.ok) return null;
-    const j = await r.json();
-    return (j && j.ok) ? j : null;
+    const { response, data, error } = await _ofPostJson('/api/image/review-precheck', {
+      base64: fileObj.b64, mimeType: fileObj.type || 'image/jpeg',
+      sheetId: ctx.sheetId, tabName: ctx.tabName, slotKey: ctx.slotKey || 'review',
+      rowIndex: ctx.rowIndex, reviewerName: ctx.reviewerName, phone8: ctx.phone8,
+    }, _PRE_TIMEOUT_MS);
+    if (error || !response || !response.ok) return null;   // 끊김·시간 초과·429·5xx = 무판정 통과
+    return (data && data.ok) ? data : null;
   } catch (_) { return null; }   // 네트워크 실패 = 무판정 통과
+}
+
+/* ★★ 결정 406 — 「확인 중」에 누른 [제출하기]는 확인이 끝나면 **이어서** 제출한다(다시 누르게 하지 않는다).
+ *   기다림은 `_PRE_SUBMIT_WAIT_MS` 까지만 — 그 안에 안 끝난 확인은 「확인 못 함」(통과)으로 접고 제출을 계속한다
+ *   (서버가 업로드 때 중복을 다시 막는다). 기다리는 동안 버튼은 「사진 확인 중…」으로 잠근다(두 번 제출 방지).
+ *   @returns {Promise<boolean>} false = 이미 다른 누름이 기다리는 중(이 누름은 아무것도 하지 않는다) */
+const _PRE_SUBMIT_WAIT_MS = 25000;
+let _preSubmitWaiting = false;
+function _preIsChecking() { return Object.values(_preState).some(s => s && s.checking); }
+async function _preAwaitChecks(btn) {
+  if (!_preIsChecking()) return true;
+  if (_preSubmitWaiting) return false;
+  _preSubmitWaiting = true;
+  const gen0 = _preSubmitGen, row0 = S.selectedRow, rows0 = S.selectedRows, slots0 = S.captureSlots;
+  const prevHtml = btn ? btn.innerHTML : '';
+  const prevDisabled = btn ? !!btn.disabled : false;
+  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> 사진 확인 중…'; }
+  try {
+    const until = Date.now() + _PRE_SUBMIT_WAIT_MS;
+    while (_preIsChecking() && Date.now() < until) await new Promise(r => setTimeout(r, 200));
+    if (_preIsChecking()) {
+      console.warn('[precheck] 확인이 제때 끝나지 않아 건너뜀(통과 처리)');
+      for (const [scope, s] of Object.entries(_preState)) {
+        if (!s || !s.checking) continue;
+        s.checking = false;
+        try { _preRender(scope); } catch (_) { /* 화면 정리 실패도 제출은 막지 않는다 */ }
+      }
+    }
+  } finally {
+    if (btn) { btn.disabled = prevDisabled; btn.innerHTML = prevHtml; }
+    _preSubmitWaiting = false;
+  }
+  // ★ 결정 406 후속(PR #1870 리뷰) — 기다리는 사이 [이전]으로 나가 다른 주문을 골랐거나 화면을 다시 열었으면
+  //   기다린 제출을 이어 하지 않는다(새 주문의 사진이 처음 주문으로 올라가는 것을 막는다).
+  if (_preSubmitGen !== gen0 || S.selectedRow !== row0 || S.selectedRows !== rows0 || S.captureSlots !== slots0) {
+    showToast("주문 선택이 바뀌어 제출을 멈췄어요. 확인 후 [제출하기]를 다시 눌러 주세요.", "warning");
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -3266,7 +4095,8 @@ async function _preCheckFilesInner(scope, anchorId, fileObjs, ctx) {
   s.requestId = requestId;
   s.checking = true;
   // 여러 장이면 가장 나쁜 판정을 그 슬롯의 상태로 삼는다(한 장이라도 이상하면 확인이 필요하다)
-  const results = await Promise.all(fileObjs.slice(0, 5).map(fo => _preCheckOne(fo, ctx)));
+  // ★ 결정 406: 이미 판정을 받은 사진은 다시 묻지 않는다(`_preCheckCached`) — 새로 넣은 사진만 서버로 간다.
+  const results = await Promise.all(fileObjs.slice(0, 5).map(fo => _preCheckCached(fo, ctx)));
   if (!_preState[scope] || _preState[scope].requestId !== requestId) return;
   const rank = { block: 3, warn: 2, pass: 1, skip: 0 };
   let worst = null;
@@ -3310,7 +4140,7 @@ function _mrOnDrop(e, idx) {
   e.preventDefault();
   const dz = document.getElementById("mrDz_" + idx);
   if (dz) dz.classList.remove("drag-over");
-  const files = Array.from(e.dataTransfer?.files || []).filter(f => f.type.startsWith("image/"));
+  const files = Array.from(e.dataTransfer?.files || []);   // ★ 결정 408: 형식 안내는 _reviewPhotoAdd
   _mrAddFiles(idx, files);
 }
 
@@ -3319,29 +4149,20 @@ function _mrOnDrop(e, idx) {
  */
 async function _mrAddFiles(idx, newFiles) {
   if (!S.filesByIdx[idx]) S.filesByIdx[idx] = [];
-  const MAX = 10 * 1024 * 1024;
-  for (const f of newFiles) {
-    if (f.size > MAX) { showToast(`${f.name}: 10MB 초과`, "warning"); continue; }
-    try {
-      const b64 = await fileToBase64(f);
-      // ★ 이미지 압축 시 JPEG로 변환되므로 type 업데이트
-      const actualType = (f.type.startsWith('image/') && f.size > 1024 * 1024) ? 'image/jpeg' : f.type;
-      S.filesByIdx[idx].push({ file: f, b64, size: f.size, type: actualType, name: f.name });
-    } catch(e) {
-      showToast(`${f.name}: 이미지 읽기 실패 (다시 선택해주세요)`, "error");
-    }
-  }
+  await _reviewPhotoAdd(S.filesByIdx[idx], newFiles);   // ★ 결정 408: 받는 규칙 단일 출처
   _mrRenderPreview(idx);
   _preCheckFiles('idx:' + idx, 'mrSlot_' + idx, S.filesByIdx[idx],
     { ..._preCtx(idx), slotKey: 'review' });
 }
 function _mrRemoveFile(idx, fileIdx) {
+  _rvFailNoticeClear();   // 결정 410
   if (S.filesByIdx[idx]) S.filesByIdx[idx].splice(fileIdx, 1);
   _mrRenderPreview(idx);
   _preCheckFiles('idx:' + idx, 'mrSlot_' + idx, S.filesByIdx[idx],
     { ..._preCtx(idx), slotKey: 'review' });
 }
 function _mrRenderPreview(idx) {
+  _rvDraftSync();   // ★ 결정 413
   const files = S.filesByIdx[idx] || [];
   const hint    = document.getElementById("mrDzHint_" + idx);
   const preview = document.getElementById("mrPreview_" + idx);
@@ -3455,6 +4276,8 @@ function _skipReceiptStep() {
 
 /* ── STEP 이동 ── */
 function goStep(n) {
+  _preSubmitGen++;   // ★ 결정 406 후속 — 단계가 바뀌면 기다리던 제출은 무효
+  _rvFailNoticeClear();   // ★ 결정 410 — 단계가 바뀌면 지난 실패 안내도 지운다
   const steps = S.receiptStepMode ? [1, 2, 3] : [1, 2];
   if (!steps.includes(n)) n = 1;
   steps.forEach(i => {
@@ -3680,7 +4503,7 @@ function bindDragDrop() {
   zone.addEventListener("dragleave", () => zone.classList.remove("drag-over"));
   zone.addEventListener("drop", e => {
     e.preventDefault(); zone.classList.remove("drag-over");
-    addFiles(Array.from(e.dataTransfer.files).filter(f => APP_CONFIG.ALLOWED_MIME.includes(f.type)));
+    addFiles(Array.from(e.dataTransfer.files));   // ★ 결정 408: 형식은 넣는 함수가 보고 안내한다(말없이 버리지 않는다)
   });
 }
 function onFilesSelected(e) { addFiles(Array.from(e.target.files)); e.target.value = ""; }
@@ -3689,7 +4512,7 @@ function onFilesSelected(e) { addFiles(Array.from(e.target.files)); e.target.val
  *  사용자 요청: "저장 없이 Ctrl+V 로 바로 붙여넣기 · 어딜 누르고 붙여넣어야 하는지 불분명 · 선택했다는 시각적 표시 ·
  *  클릭 시 바로 파일탐색기를 열지 말 것 · 영역을 3분할(좌 Ctrl+V / 중앙 끌어다놓기 / 우 파일추가)".
  *  ★ PC(마우스)만 3분할을 보인다 — 휴대폰은 Ctrl+V·끌어다 놓기가 없어 종전대로 누르면 바로 사진 고르기(화면 불변).
- *  ★ 넣는 길은 클릭·드래그와 같은 addFiles / _mrAddFiles / _csAddFiles — 형식·10MB·AI 사전확인 사본 0.
+ *  ★ 넣는 길은 클릭·드래그와 같은 addFiles / _mrAddFiles / _csAddFiles — 형식·크기(_reviewPhotoAdd · 결정 408)·AI 사전확인 사본 0.
  *  ★ 선택된 칸 = 마지막으로 누른 칸 · 아직 안 눌렀으면 비어 있는 첫 칸. 실선 파란 테두리 + 왼쪽 칸 "✓ 선택됨"(css .paste-target).
  *  ★ 파일 탐색기는 오른쪽 [파일 추가]만 연다. 칸의 다른 곳을 누르면 그 칸을 선택만 한다.
  *  ★ Ctrl+V 는 화면 어디서나 → 선택된 칸. 클립보드에 사진이 없으면 가로채지 않는다(비고란 글자 붙여넣기 그대로).
@@ -3776,7 +4599,7 @@ async function _zonePasteFromClipboard(z) {
   _pasteInto(z, blobs);
 }
 /** 붙여넣은 사진(클립보드 Blob/File)을 그 칸에 넣는다 — 클릭·드래그와 같은 함수로.
- *  ★ 성공 안내는 실제로 받아들여진 장수만(10MB 초과·형식 불가·읽기 실패는 넣는 함수가 각자 오류 안내). */
+ *  ★ 성공 안내는 실제로 받아들여진 장수만(크기·형식 불가·읽기 실패는 넣는 함수 _reviewPhotoAdd 가 오류 안내). */
 async function _pasteInto(z, imgs) {
   // 클립보드 사진은 이름이 없거나 모두 image.png 라 구분되게 다시 붙인다(내용은 그대로)
   const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, "");
@@ -3815,27 +4638,19 @@ function bindPasteUpload() {
  *   → submitReview() 시점에 File 참조가 만료되는 Android WebView 문제 방지
  */
 async function addFiles(files) {
-  for (const f of files) {
-    if (!APP_CONFIG.ALLOWED_MIME.includes(f.type)) { showToast(`${f.name}: 지원하지 않는 형식`, "error"); continue; }
-    if (f.size > APP_CONFIG.MAX_FILE_SIZE)          { showToast(`${f.name}: 10MB 초과`, "error");        continue; }
-    try {
-      const b64 = await fileToBase64(f);
-      // ★ 이미지 압축 시 JPEG로 변환되므로 type을 image/jpeg로 설정
-      const actualType = (f.type.startsWith('image/') && f.size > 1024 * 1024) ? 'image/jpeg' : f.type;
-      S.files.push({ file: f, b64, size: f.size, type: actualType, name: f.name });
-    } catch(e) {
-      showToast(`${f.name}: 이미지 읽기 실패 (다시 선택해주세요)`, "error");
-    }
-  }
+  // ★ 결정 408: 받는 규칙(형식·한 장·합계)은 _reviewPhotoAdd 한 곳 — 줄인 뒤(보낼 크기)로 판정한다.
+  await _reviewPhotoAdd(S.files, files);
   renderPreviews();
   _preCheckFiles('single', 'dropZone', S.files, { ..._preCtx(0), slotKey: 'review' });
 }
 function removeFile(i) {
+  _rvFailNoticeClear();   // 결정 410
   S.files.splice(i, 1);
   renderPreviews();
   _preCheckFiles('single', 'dropZone', S.files, { ..._preCtx(0), slotKey: 'review' });
 }
 function renderPreviews() {
+  _rvDraftSync();   // ★ 결정 413 — 사진이 바뀌면 이어서 보기 칸·떠나기 확인·beforeunload 를 맞춘다
   const ph   = document.getElementById("dzPlaceholder");
   const prev = document.getElementById("dzPreview");
   if (!ph || !prev) return;
@@ -3857,12 +4672,191 @@ function renderPreviews() {
   prev.appendChild(add);
 }
 
+/* ── 동시진행 리뷰 증빙 — 서버가 준 captureSlots(channel+role)·evidenceRevision 만 따른다 ──
+   화면이 역할을 추측하지 않는다. 정보가 없으면 옛 단일 리뷰 경로로 돌리지 않고 새로고침을 안내한다. */
+function _dualReviewItem(item) {
+  return !!(item && (item.purchaseConditionSnapshot || item.purchase_condition_snapshot));
+}
+function _dualReviewSlotsReady(slots) {
+  return Array.isArray(slots) && slots.length > 0 && slots.every(s => s && typeof s.key === 'string' && s.key
+    && (s.channel === 'naver' || s.channel === 'coupang') && (s.role === 'review' || s.role === 'receipt')
+    && Number.isSafeInteger(s.evidenceRevision) && s.evidenceRevision >= 0);
+}
+async function _dualReviewPost(path, body, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response;
+  try {
+    response = await fetch(API_BASE_URL + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ..._getAuthHeaders() }, body: JSON.stringify(body), signal: controller.signal });
+  } catch (_) {
+    throw new Error('연결을 확인하지 못했습니다. 잠시 후 다시 시도해주세요.');
+  } finally { clearTimeout(timer); }
+  let data = null;
+  try { data = await response.json(); } catch (_) { data = null; }
+  if (!response.ok || !data || data.ok !== true) {
+    const message = response.status === 404 || response.status === 503 || !data
+      ? '동시진행 리뷰 제출이 아직 준비 중입니다. 잠시 후 새로고침해주세요.'
+      : (data.error || '리뷰 사진을 저장하지 못했습니다. 새로고침 후 다시 시도해주세요.');
+    throw Object.assign(new Error(message), { status: response.status, code: data && data.code });
+  }
+  return data;
+}
+function _dualReviewTarget(item) {
+  return { orderSubmissionId: item.orderSubmissionId, sheetId: item.sheetId, tabName: item.tabName, rowIndex: item.rowIndex };
+}
+// 사진 한 장 = review-stage 한 번. 서버가 돌려준 revision 을 다음 사진의 expectedRevision 으로 잇는다.
+async function _dualReviewStageSlot(item, slot, files, tokens) {
+  for (const fo of files) {
+    if (fo._dualReviewToken) { tokens.push(fo._dualReviewToken); continue; }   // 재시도 — 이미 보관된 사진은 다시 올리지 않는다
+    if (!fo.b64) throw new Error("이미지 데이터가 없습니다. 다시 선택해주세요.");
+    const expectedRevision = slot.evidenceRevision;
+    const staged = await _dualReviewPost('/api/image/dual/review-stage', { ..._dualReviewTarget(item),
+      slotKey: slot.key, imageBase64: fo.b64, mimeType: fo.type || "image/jpeg", expectedRevision }, 180000);
+    if (staged.slotKey !== slot.key || staged.channel !== slot.channel || staged.role !== slot.role
+      || staged.revision !== expectedRevision + 1 || typeof staged.uploadToken !== 'string' || !staged.uploadToken) {
+      throw new Error('서버의 리뷰 정보가 바뀌었습니다. 새로고침해주세요.');
+    }
+    slot.evidenceRevision = staged.revision;
+    fo._dualReviewToken = staged.uploadToken;
+    tokens.push(staged.uploadToken);
+  }
+}
+
 /* ── 캡처 슬롯 모드 제출 (단일 행에 리뷰/현금영수증 등 여러 종류 캡처) ── */
+/* ★ 결정 410 — 리뷰 제출 실패는 **화면에 남긴다**(점검 2026-11-24 M2) · 실패 문구는 **한 벌**(M3) · 여러 건 일부 실패는 **어느 건인지**(L4).
+ *   종전: 실패 안내가 3.5초 토스트 하나뿐 → 사진은 그대로·버튼은 「제출하기」라 화면이 누르기 전과 같아 「제출됐나?」 헷갈렸다.
+ *         문구는 「모든 제출에 실패했습니다: 1번 오류: 서버 응답 파싱 실패 (HTTP 502)」처럼 개발자 말 · 업로드 끊김은 토스트 2개.
+ *   이제: [제출하기] 바로 위 빨간 상자(_rvFailNoticeShow)가 다음 제출·사진 넣기/빼기·단계 이동 때까지 남는다. 사진·비고는 그대로.
+ *         문구는 _rvFailReason 한 곳 — 쉬운 한국어로 바꾸는 바탕은 api.js apiFriendlyErrorMessage(결정 359, _ofFriendlyErr 경유). */
+function _rvFailReason(x, fallback) {
+  const o = x && typeof x === "object" ? x : { message: String(x == null ? "" : x) };
+  if (o.rvFriendly) return o.message;   // 이미 바꾼 문구(_rvFailErr)
+  const st = Number(o._httpStatus || o.httpStatus) || 0;
+  if (o.code === "REVIEW_CLOSED_NO_REVIEW") return "리뷰 제출 기한이 지나 마감된 건이에요. 궁금한 점은 담당자에게 문의해 주세요.";
+  if (st === 413) return "사진 용량이 너무 커서 보내지 못했어요. 사진 수를 줄여 다시 제출해 주세요.";
+  if (st === 429) return "사진 올리기 요청이 잠시 많았어요. 1분 뒤 [제출하기]를 다시 눌러 주세요.";
+  if (o._transport && o.timeout) return "사진을 올리는 데 시간이 너무 오래 걸렸어요. 인터넷 연결이 좋은 곳에서 다시 눌러 주세요.";
+  if (o._transport) return "인터넷 연결이 불안정해요. 연결을 확인하고 다시 눌러 주세요.";
+  if (st >= 500 || o.badResponse) return "서버에 일시적인 문제가 있어요. 잠시 후 다시 눌러 주세요.";
+  // 옛 api.js 가 캐시에 남아 바탕 함수가 없으면 _ofFriendlyErr 는 기본 문구만 준다 — 서버가 준 한국어 사유는 가리지 않는다.
+  const raw = String(o.message != null && o.message !== "" ? o.message : (o.error || "")).trim();
+  if (typeof apiFriendlyErrorMessage !== "function" && /[가-힣]/.test(raw)) return raw;
+  return _ofFriendlyErr(o, fallback || "제출하지 못했어요. 잠시 후 다시 눌러 주세요.");
+}
+/** 실패 결과(업로드·기록 응답 또는 예외)를 쉬운 문구의 Error 로 — catch 에서 다시 바꾸지 않는다. */
+function _rvFailErr(x, fallback) {
+  const e = new Error(_rvFailReason(x, fallback));
+  e.rvFriendly = true;
+  e.rvClosed = !!(x && typeof x === "object" && (x.code === "REVIEW_CLOSED_NO_REVIEW" || x.rvClosed));   // 마감 = 다시 눌러도 안 된다
+  return e;
+}
+/** 여러 건 화면에서 그 건을 가리키는 말 — 「2번 ○○상품(옵션)」 */
+function _rvItemLabel(item, idx) {
+  const it = item || {};
+  const name = String(it.tcDisplayName || it.productName || "").trim();
+  let opt = "";
+  try {
+    const { options } = extractProductOption(it.row || {});
+    const v = (options || []).map(o => o.value).filter(Boolean).join("/");
+    if (v) opt = ` (${v})`;
+  } catch (_) {}
+  return `${idx + 1}번${name ? " " + name : ""}${opt}`;
+}
+function _rvItemKey(item) {
+  const it = item || {};
+  return [it.sheetId || "", it.tabName || "", it.rowIndex == null ? "" : it.rowIndex].join("|");
+}
+/** 남는 실패 안내 지우기 — 다음 제출·사진 넣기/빼기·단계/화면 이동 때. */
+function _rvFailNoticeClear() {
+  const el = document.getElementById("rvSubmitFailNotice");
+  if (el && typeof el.remove === "function") el.remove();
+}
+/** [제출하기] 바로 위에 남는 빨간 안내(결정 410). 모양은 첨부 칸의 「이미 제출했던 사진」 상자(_preRenderDup)와 같다. */
+function _rvFailNoticeShow(btn, title, lines, tail) {
+  _rvFailNoticeClear();
+  if (!btn || typeof document.createElement !== "function") return null;
+  const nav = typeof btn.closest === "function" ? btn.closest(".step-nav") : null;
+  const before = nav || btn;
+  const host = before && before.parentNode;
+  if (!host || typeof host.insertBefore !== "function") return null;
+  const el = document.createElement("div");
+  el.id = "rvSubmitFailNotice";
+  el.className = "rv-fail-notice";
+  if (el.setAttribute) { el.setAttribute("role", "alert"); el.setAttribute("aria-live", "assertive"); }
+  el.style.cssText = "margin-top:14px;padding:10px 12px;border-radius:9px;background:#FEF3F2;"
+    + "border:1px solid #F3C8C4;color:#B42318;font-size:.78rem;font-weight:700;line-height:1.5;word-break:keep-all";
+  el.innerHTML = `<i class="fas fa-circle-exclamation"></i> ${escHtml(title)}`
+    + (lines || []).filter(Boolean).map(l => `<div style="font-weight:500;margin-top:4px;color:#7F1D1D">${escHtml(l)}</div>`).join("")
+    + (tail ? `<div style="font-weight:500;font-size:.72rem;margin-top:7px;padding:8px 9px;border-radius:7px;background:#F7F8FA;color:#657083">${escHtml(tail)}</div>` : "");
+  host.insertBefore(el, before);
+  try { if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (_) {}
+  return el;
+}
+/** 완료 창 제목·[실패한 건 다시 내기] 단추 — 일부만 제출됐을 때만 바꾼다(그 밖엔 종전 모양 「제출 완료!」 · 단추 1개). */
+function _rvSuccessModalPrep(partialLeft) {
+  const modal = document.getElementById("successModal");
+  if (!modal || typeof modal.querySelector !== "function") return;
+  const h2 = modal.querySelector("h2");
+  if (h2) h2.textContent = partialLeft > 0 ? "일부만 제출됐어요" : "제출 완료!";
+  // 일부 실패에 초록 확인 표시를 그대로 두면 「다 됐다」로 읽힌다 — 주황 느낌표로 바꾸고, 전부 성공이면 원래대로.
+  const circle = modal.querySelector(".success-circle");
+  if (circle) {
+    circle.style.background = partialLeft > 0 ? "#fff4e5" : "";
+    circle.style.color = partialLeft > 0 ? "#d97706" : "";
+    const ic = circle.querySelector("i");
+    if (ic) ic.className = partialLeft > 0 ? "fas fa-exclamation" : "fas fa-check";
+  }
+  let rb = document.getElementById("btnSuccessRetryFailed");
+  if (!partialLeft) { if (rb && typeof rb.remove === "function") rb.remove(); return; }
+  const box = modal.querySelector(".modal-box");
+  if (!rb && box && typeof document.createElement === "function") {
+    rb = document.createElement("button");
+    rb.id = "btnSuccessRetryFailed";
+    rb.type = "button";
+    rb.className = "btn-ghost full-width";
+    rb.style.cssText = "width:100%;justify-content:center;margin-top:8px";
+    rb.addEventListener("click", _rvCloseForRetry);
+    box.appendChild(rb);
+  }
+  if (rb) rb.innerHTML = `<i class="fas fa-redo"></i> 닫고 실패한 ${partialLeft}건 다시 내기`;
+}
+/** 실패 안내 끝줄 — 사진·비고가 그대로라는 것 + (이유가 할 일을 말하지 않을 때만) 다시 누르라는 말. 마감(다시 눌러도 안 됨)이면 없음. */
+function _rvRetryTail(btn, closed, reason) {
+  if (closed) return "";
+  if (/다시 (눌러|제출해|선택|넣어|시도해)/.test(String(reason || ""))) return "넣은 사진과 비고는 그대로 있어요.";
+  const which = btn && btn.id === "btnSubmit" ? "[제출하기]를" : "아래 버튼을";
+  return `넣은 사진과 비고는 그대로 있어요. 확인한 뒤 ${which} 다시 눌러 주세요.`;
+}
+/** 완료 창을 닫고 제출 화면으로 — 실패한 건의 사진·비고는 그대로 있고, 제출된 건은 다시 올리지 않는다(S.mrDoneKeys). */
+function _rvCloseForRetry() {
+  hide("successModal");
+  _rvBackClosed("successModal");   // ★ 결정 413 — 뒤로가기로 닫혔으면 도우미가 이미 뺐다(두 번 되돌리지 않음)
+  _rvSuccessModalPrep(0);
+  const n = document.getElementById("rvSubmitFailNotice");
+  try { if (n && typeof n.scrollIntoView === "function") n.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (_) {}
+}
+
 async function _submitReviewSlots(item) {
+  _rvFailNoticeClear();   // ★ 결정 410 — 다음 제출을 누르면 지난 실패 안내를 지운다
+  _rvSuccessModalPrep(0);
   const slots = S.captureSlots || [];
   const submitted = new Set(Array.isArray(item.submittedSlots) ? item.submittedSlots : []);
   const slotSubmitTrigger = S.slotSubmitTrigger;
   S.slotSubmitTrigger = null;
+  const dualReview = _dualReviewItem(item);
+  if (dualReview && !_dualReviewSlotsReady(slots)) {
+    showToast("두 구매처 리뷰 정보를 불러오지 못했습니다. 새로고침해주세요.", "error");
+    return;
+  }
+
+  const btn = slotSubmitTrigger === "reviewThenReceipt"
+    ? document.getElementById("btnToReceipt")
+    : (S.receiptStepMode && S.step === 3)
+    ? document.getElementById("btnSubmitReceipt")
+    : document.getElementById("btnSubmit");
+  // ★ 결정 406: 사진 확인이 아직 도는 중이면 끝날 때까지(최대 25초) 기다렸다가 **이어서** 제출한다.
+  //   아래 검사(올릴 칸·블로그 URL·용량)는 기다린 **뒤의** 사진 상태로 한다.
+  if (!(await _preAwaitChecks(btn))) return;
 
   // 2단계에서는 리뷰만, 3단계에서는 현금영수증만 업로드한다.
   const slotsToUpload = slots.filter(s =>
@@ -3899,20 +4893,13 @@ async function _submitReviewSlots(item) {
     return;
   }
 
-  // 용량 검사 (전체 합산 15MB)
-  const MAX_TOTAL_MB = 15;
-  const totalBytes = slotsToUpload.reduce((s, slot) =>
-    s + (S.filesBySlot[slot.key] || []).reduce((a, fo) => a + (fo.size || 0), 0), 0);
-  if (totalBytes > MAX_TOTAL_MB * 1024 * 1024) {
-    showToast(`이미지 총 용량이 ${MAX_TOTAL_MB}MB를 초과합니다.`, "warning");
-    return;
+  // ★ 결정 408: 크기는 **보낼(줄인 뒤) 사진**으로, 실제로 한 번에 보내는 단위(칸마다 업로드 1번)로 본다.
+  //   종전 = 원본 크기 합 15MB(칸 전체) — 스크린숏 몇 장으로 막혔다. 올리기 전에 전부 본다.
+  for (const slot of slotsToUpload) {
+    const big = _reviewPhotoSendCheck(S.filesBySlot[slot.key] || [], `「${slot.label || slot.key}」 칸의 `);
+    if (big) { showToast(big, "warning"); return; }
   }
 
-  const btn = slotSubmitTrigger === "reviewThenReceipt"
-    ? document.getElementById("btnToReceipt")
-    : (S.receiptStepMode && S.step === 3)
-    ? document.getElementById("btnSubmitReceipt")
-    : document.getElementById("btnSubmit");
   if (!btn) return;
   btn.disabled = true;
 
@@ -3922,9 +4909,12 @@ async function _submitReviewSlots(item) {
   const memo = document.getElementById("csMemo")?.value.trim() || "";
 
   const uploadErrors = [];
+  const uploadReasons = [];   // 결정 410 — 칸 이름 없는 이유만(칸이 하나일 때 안내)
   const slotOutcome = {};   // 자동 분류 결과: { stayed(그 칸에 남은 파일 있음), movedTo:[대상 슬롯키] }
   let replacedCurrent = false;
   let reviewUploadBatchId = null;
+  const dualUploadTokens = [];
+  let dualDone = null;
   try {
     // ── 슬롯별 업로드 (슬롯당 1회 호출, slotKey 전달) ──
     for (const slot of slotsToUpload) {
@@ -3934,6 +4924,14 @@ async function _submitReviewSlots(item) {
       showLoading(`${slot.label || slot.key} 업로드 중...`);
       btn.innerHTML = `<i class="fas fa-circle-notch fa-spin"></i> ${escHtml(slot.label || slot.key)} 업로드 중...`;
       try {
+        if (dualReview) {
+          await _dualReviewStageSlot(item, slot, files, dualUploadTokens);
+          slotOutcome[slot.key] = { stayed: true, movedTo: [] };
+          _csClearRouteNotice(slot.key);
+          _csClearVerdict(slot.key);
+          if (status) { status.textContent = "✓ 업로드됨"; status.className = "mr-slot-status ok"; }
+          continue;
+        }
         const fileData = files.map(fo => fo.b64);
         if (fileData.some(b => !b)) throw new Error("이미지 데이터가 없습니다. 다시 선택해주세요.");
         const upRes = await gasPostUpload({
@@ -3953,7 +4951,7 @@ async function _submitReviewSlots(item) {
             mimeType: files[fi].type || "image/jpeg",
             data:     b64,
           }))
-        }, 180000);
+        }, 180000, { quiet: true });   // ★ 결정 410 — 실패는 이 화면이 한 번만 알린다(업로드 도구의 토스트 끔)
         replacedCurrent = replacedCurrent || !!(upRes && upRes.replacedCurrent);
         if (!upRes || (!upRes.ok && !upRes.success)) {
           // 전부 중복 반려로 실패한 경우 — 그 슬롯에 빨간 안내를 남기고 실패로 처리
@@ -3963,7 +4961,7 @@ async function _submitReviewSlots(item) {
             _csShowVerdict(slot.key, rj0.message || "이미 제출된 파일과 같아 등록되지 않았어요.", true);
             if (rj0.duplicate) _showDuplicateBlockModal(rj0.duplicate, document.getElementById('csSlot_' + slot.key));
           }
-          throw new Error(upRes?.error || "이미지 업로드 실패");
+          throw _rvFailErr(upRes, "사진을 올리지 못했어요. 잠시 후 다시 눌러 주세요.");
         }
         /* ★ AI 검수 결과(3단계) — 슬롯 형식이 다르면 그 자리에 경고를 띄우고 재첨부를 권한다.
            업로드는 이미 끝났고 제출도 막지 않는다(오탐으로 정당한 제출이 차단되는 쪽이 더 나쁘다).
@@ -4003,7 +5001,10 @@ async function _submitReviewSlots(item) {
           status.className = (bad || !stayed) ? "mr-slot-status wait" : "mr-slot-status ok";
         }
       } catch (slotErr) {
-        uploadErrors.push(`${slot.label || slot.key}: ${slotErr.message || "실패"}`);
+        const why = _rvFailReason(slotErr, "사진을 올리지 못했어요. 잠시 후 다시 눌러 주세요.");
+        uploadReasons.push(why);
+        uploadErrors.push(`${slot.label || slot.key}: ${why}`);
+        if (slotErr && slotErr.rvClosed) uploadErrors.closed = true;
         if (status) { status.textContent = "✗ 실패"; status.className = "mr-slot-status wait"; }
       }
     }
@@ -4012,13 +5013,23 @@ async function _submitReviewSlots(item) {
     //   **아무 오류도 없는데 "업로드 실패"로 돌아간다** — 올린 게 있을 때만 판정한다.
     if (slotsToUpload.length > 0 && uploadErrors.length === slotsToUpload.length) {
       hideLoading();
-      showToast("업로드 실패: " + uploadErrors.join(" / "), "error");
+      // ★ 결정 410 — 3.5초 토스트 대신 [제출하기] 위에 남는 안내(칸이 하나면 「칸이름:」 없이 이유만)
+      _rvFailNoticeShow(btn, "제출되지 않았어요",
+        slotsToUpload.length === 1 ? uploadReasons : uploadErrors,
+        _rvRetryTail(btn, uploadErrors.closed, uploadReasons.length === 1 ? uploadReasons[0] : ""));
       return;
     }
 
     // 이미 리뷰가 끝난 건에 현금영수증만 추가하면 원래 리뷰 완료 시각을 다시 쓰지 않는다.
     let result;
-    if (receiptOnlyAfterComplete) {
+    if (dualReview) {
+      // 완료 판정은 서버(두 리뷰 모두 확인)가 한다 — 영수증만 추가해도 완료 시각을 다시 쓰지 않는다.
+      dualDone = await _dualReviewPost('/api/image/dual/review-complete', { ..._dualReviewTarget(item), uploadTokens: dualUploadTokens }, 60000);
+      if (typeof dualDone.complete !== 'boolean' || !Array.isArray(dualDone.submittedSlots)) throw new Error("서버의 리뷰 완료 확인이 없습니다. 새로고침 후 확인해주세요.");
+      const doneKeys = new Set(dualDone.submittedSlots);
+      result = { success: true, ok: true, complete: dualDone.complete,
+        missingSlots: slots.filter(s => s.role === 'review' && !doneKeys.has(s.key)).map(s => s.key) };
+    } else if (receiptOnlyAfterComplete) {
       result = { success: true, ok: true, complete: true, missingSlots: [] };
     } else {
       const now = new Date();
@@ -4040,7 +5051,7 @@ async function _submitReviewSlots(item) {
     hideLoading();
 
     if (!result || (!result.success && !result.ok)) {
-      throw new Error(result?.error || "제출 기록 실패");
+      throw _rvFailErr(result, "제출 기록을 남기지 못했어요. 잠시 후 다시 눌러 주세요.");
     }
 
     _clearSearchCache();
@@ -4056,7 +5067,7 @@ async function _submitReviewSlots(item) {
     Object.keys(slotOutcome).forEach(k => (slotOutcome[k].movedTo || []).forEach(mk => {
       if (slots.some(s => s.key === mk)) justUploaded.add(mk);
     }));
-    const coveredKeys = new Set([...submitted, ...justUploaded]);
+    const coveredKeys = dualDone ? new Set(dualDone.submittedSlots) : new Set([...submitted, ...justUploaded]);
     const receiptStored = slots
       .filter(_csIsReceiptSlot)
       .some(s => justUploaded.has(s.key));
@@ -4081,6 +5092,7 @@ async function _submitReviewSlots(item) {
         if (status) { status.textContent = "✓ 제출됨"; status.className = "mr-slot-status ok"; }
       });
       showToast("리뷰 제출이 완료되었습니다.", "success");
+      _rvDraftSubmitted(false);   // ★ 결정 413 — 제출된 건은 새로고침으로 다시 열지 않는다(영수증 칸 사진은 계속 지킨다)
       goStep(3);
       return;
     }
@@ -4096,6 +5108,7 @@ async function _submitReviewSlots(item) {
         ? '현재 건의 제출물을 교체했습니다.'
         : `<strong>${escHtml(reviewerName)}</strong>님의 리뷰가 제출되었습니다 😊<br>`
           + `<span style="font-size:.82rem;color:#16a34a">${doneList}</span>`;
+      _rvDraftSubmitted(true);   // ★ 결정 413
       show("successModal", "flex");
     } else {
       const doneList = slots.map(s =>
@@ -4105,16 +5118,19 @@ async function _submitReviewSlots(item) {
       document.getElementById("successMessage").innerHTML =
         `일부 캡처가 제출되었습니다.<br><span style="font-size:.82rem">${doneList}</span>`
         + `<br><span style="font-size:.82rem;color:#DC2626">${missLabels} 을(를) 보완 제출하면 완료됩니다.</span>`;
+      _rvDraftSubmitted(true);   // ★ 결정 413 — 올린 칸은 비웠다(남은 칸은 리뷰 내역에서 보완 제출)
       show("successModal", "flex");
     }
     if (uploadErrors.length > 0) {
-      showToast("일부 업로드 실패: " + uploadErrors.join(" / "), "warning", 5000);
+      // ★ 결정 410 — 완료 창 안에서 어느 칸을 못 올렸는지·무엇을 하면 되는지(종전: 창 뒤 5초 토스트 「일부 업로드 실패」)
+      const sm = document.getElementById("successMessage");
+      if (sm) sm.innerHTML += `<br><span style="font-size:.82rem;color:#DC2626">올리지 못한 칸 — ${uploadErrors.map(escHtml).join(" / ")}</span>`
+        + `<br><span style="font-size:.78rem;color:#7F1D1D">리뷰 내역에서 이 건을 다시 열어 그 칸을 다시 제출해 주세요.</span>`;
     }
   } catch (err) {
     hideLoading();
-    const msg = (err.message && err.message !== "undefined" && err.message !== "null")
-      ? err.message : "제출에 실패했습니다. 네트워크를 확인하고 다시 시도해주세요.";
-    showToast("제출 실패: " + msg, "error");
+    const why = _rvFailReason(err, "제출하지 못했어요. 잠시 후 다시 눌러 주세요.");
+    _rvFailNoticeShow(btn, "제출되지 않았어요", [why], _rvRetryTail(btn, err && err.rvClosed, why));
     console.error("[submitReviewSlots] 오류:", err);
   } finally {
     btn.disabled = false;
@@ -4129,6 +5145,8 @@ async function _submitReviewSlots(item) {
 
 /* ── 리뷰 제출 ── */
 async function submitReview() {
+  _rvFailNoticeClear();   // ★ 결정 410 — 다음 제출을 누르면 지난 실패 안내를 지운다
+  _rvSuccessModalPrep(0);
   const items = S.selectedRows && S.selectedRows.length > 0 ? S.selectedRows : (S.selectedRow ? [S.selectedRow] : []);
   if (!items.length) { showToast("주문 정보를 다시 확인해주세요.", "error"); return; }
   if (!APP_CONFIG.GAS_WEB_APP_URL) { showToast("GAS URL을 설정해주세요.", "error"); return; }
@@ -4136,6 +5154,8 @@ async function submitReview() {
   // ── 캡처 슬롯 모드 (단일 행, 여러 종류 캡처) → 전용 핸들러 ──
   if (S.captureSlots) { return _submitReviewSlots(items[0]); }
 
+  // ★ 결정 406: 사진 확인이 아직 도는 중이면 끝날 때까지(최대 25초) 기다렸다가 **이어서** 제출한다.
+  if (!(await _preAwaitChecks(document.getElementById("btnSubmit")))) return;
   // ★ 1차 필터에 잠긴 첨부가 남아 있으면 제출하지 않는다(우회 체크한 것은 통과).
   if (_preHasBlock()) {
     showToast(_preBlockedMessage() || "리뷰 화면이 아닌 것 같아요. 파일을 다시 골라주세요.", "warning");
@@ -4148,10 +5168,15 @@ async function submitReview() {
      ★ 127(사용자 확정 2026-08-19): 블로그도 **캡처 + 포스팅URL 둘 다** 필수 — M4-2 의
        "사진 0장 허용"을 뒤집었다. URL 형식 검증도 그 자리에서(서버가 최종 방어).
      ★ 판정은 행마다(다건은 서로 다른 작업일 수 있다). 리뷰체험단 규칙은 종전 그대로. */
+  // ★ 결정 410 후속(PR #1874 리뷰) — 앞서 제출된 건은 제출 전 확인(빈 사진·블로그 주소·크기)에서도 뺀다.
+  //   안 빼면 다시 내기 전에 제출된 건의 사진을 빼기만 해도 실패한 건을 다시 낼 수 없다(막다른 길).
+  const _rvDone = (it) => !!(S.mrDoneKeys && S.mrDoneKeys.has(_rvItemKey(it)));
   if (isMulti) {
     const badUrl = [];
     const emptySlots = [];
+    const pending = items.filter((it) => !_rvDone(it)).length;
     items.forEach((it, idx) => {
+      if (_rvDone(it)) return;
       if (_isBlogItem(it)) {
         const m = document.getElementById("mrMemo_" + idx)?.value.trim() || "";
         if (!_isPostUrl(m)) badUrl.push(idx + 1);
@@ -4161,7 +5186,7 @@ async function submitReview() {
     if (badUrl.length) {
       showToast(`${badUrl.join(", ")}번: ${_BLOG_POST_URL_HINT}`, "warning"); return;
     }
-    if (emptySlots.length && emptySlots.length === items.length) {
+    if (emptySlots.length && emptySlots.length === pending) {
       showToast("각 리뷰마다 이미지를 1장 이상 첨부해주세요.", "warning"); return;
     }
     if (emptySlots.length > 0) {
@@ -4175,6 +5200,14 @@ async function submitReview() {
     if (S.files.length === 0) { showToast("이미지를 1장 이상 첨부해주세요.", "warning"); return; }
   }
 
+  // ★ 결정 408: 크기는 **보낼(줄인 뒤) 사진**으로 — 건마다 업로드 1번이라 건마다 본다. 올리기 전에 전부 본다
+  //   (종전엔 원본 크기 합 15MB 를 업로드 반복 안에서 던져 「모든 제출에 실패했습니다: 1번 오류:」로 나왔다).
+  for (let idx = 0; idx < items.length; idx++) {
+    if (isMulti && _rvDone(items[idx])) continue;
+    const big = _reviewPhotoSendCheck(isMulti ? (S.filesByIdx[idx] || []) : S.files, isMulti ? `${idx + 1}번 리뷰의 ` : '');
+    if (big) { showToast(big, "warning"); return; }
+  }
+
   const btn = document.getElementById("btnSubmit");
   btn.disabled = true;
   const progressWrap = document.getElementById("mrProgressWrap");
@@ -4182,14 +5215,17 @@ async function submitReview() {
   const progressLabel = document.getElementById("mrProgressLabel");
   if (isMulti && progressWrap) progressWrap.classList.add("show");
 
-  const MAX_TOTAL_MB = 15;
   let successCount = 0;
-  const errors = [];
+  let alreadyDone = 0;
+  const errors = [];   // 결정 410 — { label, reason, closed } (종전 「1번 오류: …」 문자열)
   let replacedCurrent = false;
+  // ★ 결정 410(L4) — 여러 건 중 앞서 제출된 건은 다시 올리지 않는다([닫고 실패한 건 다시 내기] 뒤 다시 누름).
+  if (!S.mrDoneKeys) S.mrDoneKeys = new Set();
 
   try {
     for (let idx = 0; idx < items.length; idx++) {
       const item  = items[idx];
+      if (isMulti && S.mrDoneKeys.has(_rvItemKey(item))) { alreadyDone++; continue; }
       const files = isMulti ? (S.filesByIdx[idx] || []) : S.files;
       const memo  = isMulti
         ? (document.getElementById("mrMemo_" + idx)?.value.trim() || "")
@@ -4216,11 +5252,7 @@ async function submitReview() {
         if (files.length === 0) {
           showLoading(isMulti ? `(${idx+1}/${items.length}) 제출 중...` : "제출 중...");
         } else {
-          // ★ 파일 크기 검사 (이미 b64로 저장된 객체 기준)
-          const totalBytes = files.reduce((s, fo) => s + (fo.size || 0), 0);
-          if (totalBytes > MAX_TOTAL_MB * 1024 * 1024) {
-            throw new Error(`이미지 총 용량이 ${MAX_TOTAL_MB}MB를 초과합니다.`);
-          }
+          // ★ 크기 검사는 반복 앞(_reviewPhotoSendCheck · 결정 408)에서 끝났다 — 여기서 원본 크기로 다시 막지 않는다.
 
           // ★ 이미 선택 시점에 Base64 변환 완료 → 별도 변환 불필요
           const fileData = files.map(fo => fo.b64);
@@ -4251,7 +5283,7 @@ async function submitReview() {
               mimeType: files[fi].type || "image/jpeg",
               data:     b64,
             }))
-          }, 180000);
+          }, 180000, { quiet: true });   // ★ 결정 410 — 실패는 이 화면이 한 번만 알린다(업로드 도구의 토스트 끔)
           replacedCurrent = replacedCurrent || !!(uploadResult && uploadResult.replacedCurrent);
           if (uploadResult && uploadResult.uploadBatchId) reviewUploadBatchId = uploadResult.uploadBatchId;
 
@@ -4262,7 +5294,7 @@ async function submitReview() {
               const _anchor = document.getElementById(isMulti ? 'mrSlot_' + idx : 'dropZone');
               _showDuplicateBlockModal(_rj0.duplicate, _anchor);
             }
-            throw new Error(uploadResult?.error || "이미지 업로드 실패");
+            throw _rvFailErr(uploadResult, "사진을 올리지 못했어요. 잠시 후 다시 눌러 주세요.");
           }
 
           // ── 자동 분류(파일 라우팅) 결과 반영: 리뷰 칸에 남은 파일이 없으면 제출을 기록하지 않는다 ──
@@ -4278,7 +5310,7 @@ async function submitReview() {
             }
             throw new Error(_rj ? (_rj.message || "이미 제출된 파일과 같아 등록되지 않았어요.")
               : _mv ? ((_mv.routed && _mv.routed.message) || "첨부한 이미지가 리뷰 캡처가 아닌 것으로 확인되어 옮겨졌어요. 리뷰 캡처를 다시 첨부해주세요.")
-              : "이미지 업로드 실패");
+              : "사진을 올리지 못했어요. 잠시 후 다시 눌러 주세요.");
           }
           const _rtMoved = _rtFiles.filter(r => r && r.routed).length;
           const _rtRejected = _rtFiles.filter(r => r && r.rejected).length;
@@ -4309,19 +5341,19 @@ async function submitReview() {
         hideLoading();
         if (result && (result.success || result.ok)) {
           successCount++;
+          if (isMulti) S.mrDoneKeys.add(_rvItemKey(item));
           // 슬롯 상태 표시
           if (isMulti) {
             const slotStatus = document.getElementById("mrSlotStatus_" + idx);
             if (slotStatus) { slotStatus.textContent = "✓ 완료"; slotStatus.className = "mr-slot-status ok"; }
           }
         } else {
-          const errMsg = result?.error || (result == null ? "서버 응답 없음" : "알 수 없는 오류");
-          throw new Error(errMsg);
+          throw _rvFailErr(result, "제출 기록을 남기지 못했어요. 잠시 후 다시 눌러 주세요.");
         }
       } catch (itemErr) {
         hideLoading();
-        const msg = (itemErr.message && itemErr.message !== "undefined") ? itemErr.message : "제출 실패";
-        errors.push(`${idx+1}번 오류: ${msg}`);
+        errors.push({ label: _rvItemLabel(item, idx),
+          reason: _rvFailReason(itemErr, "제출하지 못했어요. 잠시 후 다시 눌러 주세요."), closed: !!(itemErr && itemErr.rvClosed) });
         console.error(`[submitReview] ${idx+1}번 실패:`, itemErr);
         if (isMulti) {
           const slotStatus = document.getElementById("mrSlotStatus_" + idx);
@@ -4332,46 +5364,77 @@ async function submitReview() {
 
     // 진행 바 완료
     if (isMulti && progressFill)  progressFill.style.width  = "100%";
-    if (isMulti && progressLabel) progressLabel.textContent  = `완료: ${successCount}/${items.length}건`;
+    if (isMulti && progressLabel) progressLabel.textContent  = `완료: ${successCount + alreadyDone}/${items.length}건`;
 
-    if (successCount > 0) {
+    const btnNow = document.getElementById("btnSubmit") || btn;
+    const retryable = errors.filter(e => !e.closed).length;
+    const allClosed = errors.length > 0 && retryable === 0;
+    if (successCount > 0 || (alreadyDone > 0 && errors.length === 0)) {
       _clearSearchCache();
       const reviewerName = items[0].displayName || "이름없음";
+      // ★ 결정 410(L4) — 일부 실패면 어느 건이 왜 안 됐는지·무엇을 하면 되는지(종전: 「1건 실패 (콘솔 확인)」)
+      const failBox = errors.length > 0
+        ? `<div style="margin-top:12px;padding:10px 12px;border-radius:9px;background:#FEF3F2;border:1px solid #F3C8C4;color:#B42318;font-size:.78rem;font-weight:700;line-height:1.5;text-align:left;word-break:keep-all">`
+          + `제출되지 않은 건 ${errors.length}건`
+          + errors.map(e => `<div style="font-weight:500;margin-top:4px;color:#7F1D1D">${escHtml(e.label)}: ${escHtml(e.reason)}</div>`).join("")
+          + (retryable > 0
+            ? `<div style="font-weight:500;font-size:.72rem;margin-top:7px;color:#657083">아래 [닫고 실패한 ${retryable}건 다시 내기]를 누르면 그 건만 다시 제출해요. 제출된 건은 다시 올리지 않아요.</div>`
+            : "")
+          + `</div>`
+        : "";
       const successMsg = isMulti
-        ? `<strong>${escHtml(reviewerName)}</strong>님의 리뷰 <b>${successCount}건</b>이 제출되었습니다 😊`
-          + (errors.length > 0 ? `<br><span style="color:#DC2626;font-size:.82rem">${errors.length}건 실패 (콘솔 확인)</span>` : "")
+        ? `<strong>${escHtml(reviewerName)}</strong>님의 리뷰 <b>${successCount || alreadyDone}건</b>이 제출되었습니다 😊` + failBox
         : (replacedCurrent
             ? '현재 건의 리뷰 캡처를 교체하였습니다.'
             : `<strong>${escHtml(reviewerName)}</strong>님의 리뷰가 제출되었습니다 😊`);
       document.getElementById("successMessage").innerHTML = successMsg;
+      if (isMulti && errors.length > 0) {
+        _rvFailNoticeShow(btnNow, `${errors.length}건은 제출되지 않았어요`, errors.map(e => `${e.label}: ${e.reason}`),
+          retryable > 0 ? "넣은 사진과 비고는 그대로 있어요. 제출된 건은 다시 올리지 않으니, 확인한 뒤 아래 버튼을 다시 눌러 주세요." : "");
+      }
+      _rvSuccessModalPrep(isMulti ? retryable : 0);
+      // ★ 결정 413 — 제출된 건은 새로고침으로 다시 열지 않는다 · 다 끝났으면 떠날 때 묻지 않는다 ·
+      //   일부만 됐으면 완료 창에 제 칸(휴대폰 [뒤로] = [닫고 실패한 건 다시 내기]와 같이 창만 닫기)
+      _rvDraftSubmitted(!(isMulti && retryable > 0));
       show("successModal", "flex");
+      if (isMulti && retryable > 0) _rvBackOpened("successModal", _rvCloseForRetry);
     } else {
-      showToast("모든 제출에 실패했습니다: " + errors.join(" / "), "error");
+      // ★ 결정 410 — 모두 실패: 3.5초 토스트 대신 [제출하기] 위에 남는 안내 · 한 건이면 「1번」·「모든」 없이
+      _rvFailNoticeShow(btnNow, isMulti ? "리뷰가 제출되지 않았어요" : "제출되지 않았어요",
+        isMulti ? errors.map(e => `${e.label}: ${e.reason}`) : errors.map(e => e.reason),
+        isMulti ? (allClosed ? "" : "넣은 사진과 비고는 그대로 있어요. 확인한 뒤 아래 버튼을 다시 눌러 주세요.") : _rvRetryTail(btnNow, allClosed, errors[0] && errors[0].reason));
     }
 
   } catch (err) {
     hideLoading();
-    const displayMsg = (err.message && err.message !== "undefined" && err.message !== "null")
-      ? err.message
-      : "제출에 실패했습니다. 네트워크를 확인하고 다시 시도해주세요.";
-    showToast("제출 실패: " + displayMsg, "error");
+    const why = _rvFailReason(err, "제출하지 못했어요. 잠시 후 다시 눌러 주세요.");
+    _rvFailNoticeShow(btn, "제출되지 않았어요", [why], _rvRetryTail(btn, err && err.rvClosed, why));
     console.error("[submitReview] 전체 오류:", err);
   } finally {
     btn.disabled = false;
+    // ★ 결정 410(L4) — 일부만 제출됐으면 남은 건만 다시 낸다는 것을 버튼에 적는다
+    const left = isMulti && S.mrDoneKeys ? items.filter(it => !S.mrDoneKeys.has(_rvItemKey(it))).length : 0;
     btn.innerHTML = isMulti
-      ? `<i class="fas fa-paper-plane"></i> ${items.length}건 제출하기`
+      ? (left > 0 && left < items.length
+        ? `<i class="fas fa-redo"></i> 실패한 ${left}건 다시 제출하기`
+        : `<i class="fas fa-paper-plane"></i> ${items.length}건 제출하기`)
       : '<i class="fas fa-paper-plane"></i> 제출하기';
     if (isMulti && progressWrap) setTimeout(() => progressWrap.classList.remove("show"), 2000);
   }
 }
 
 function resetApp() {
+  _rvDraftEnd(true);   // ★ 결정 413 — 처음으로 = 이어서 보기 칸·떠나기 확인을 끈다
+  _preSubmitGen++;
+  _rvFailNoticeClear();   // 결정 410
+  S.mrDoneKeys = new Set();
   hide("successModal");
   S.files = []; S.selectedRow = null; S.selectedRows = []; S.filesByIdx = {}; S.memoByIdx = {};
   S.filesBySlot = {}; S.captureSlots = null; S.receiptStepMode = false; S.slotSubmitTrigger = null;
   _setReceiptStepMode(false);
   // ★ 1차 필터 상태도 함께 비운다 — 남겨두면 다음 제출이 지난 판정 때문에 잠긴다.
   Object.keys(_preState).forEach(k => delete _preState[k]);
+  _preCache.clear();   // 결정 406 — 기억한 판정도 비운다(다음 제출은 새로 묻는다)
   const nameEl = document.getElementById("nameInput");
   const memoEl = document.getElementById("memoTxt");
   if (nameEl) nameEl.value = "";
@@ -4639,6 +5702,7 @@ function _optionFullModal(info, name, partial = null) {
     });
     document.addEventListener("keydown", onKey);
     document.body.appendChild(ov);
+    _ofFramePlace(ov);   // ★ 결정 399
     const c = ov.querySelector("[data-of-continue]"); if (c) { try { c.focus(); } catch (_) {} }
   });
 }
@@ -4752,6 +5816,7 @@ function _popularGateModal(info, { cards = 1 } = {}) {
     });
     document.addEventListener("keydown", onKey);
     document.body.appendChild(ov);
+    _ofFramePlace(ov);   // ★ 결정 399
     const c = ov.querySelector("[data-pg-continue]"); if (c) { try { c.focus(); } catch (_) {} }
   });
 }
@@ -4948,6 +6013,10 @@ function initOrderFormMode() {
 
   // ★ 임베드(M2): 크롬 숨김 + 높이 보고 + 입력값 저장/복원 활성화
   if (_EMBED_CTX) _activateEmbedMode();
+  if (_EMBED_CTX && !_PREVIEW_MODE && params.get('dual') === '1') {
+    _initDualChannelPurchase();
+    return true;
+  }
 
   // ★ 결정 243: "참여하기" 없이 연 구매양식이 인기 공고면 참여권을 먼저 확인(없으면 안내 · 막지 않음).
   //   양식은 그대로 뜨고 안내 창만 위에 얹는다(판정은 서버 단일 출처 · 실패는 조용히 지나감).
@@ -5039,6 +6108,9 @@ function initOrderFormMode() {
     _precheckProfileGateOnEntry(window._slotAuth || {});
   }
 
+  // ★ 결정 427 — 새로고침 전에 사진이 있었으면 어느 사진을 다시 넣을지 사진 칸 위에 알린다(카드를 그린 뒤 · 초안 저장보다 먼저 읽는다)
+  if (typeof _ofPhStart === "function") _ofPhStart();
+
   return true;
 }
 
@@ -5057,11 +6129,19 @@ async function _prefillBankFromProfile() {
     if (!auth) return;
     const name = auth.name || "", phone8 = auth.phone8 || "";
     if (!name || !phone8) return;
+    const seq = ++_reviewerProfileReqSeq;
     try {
       const res = await gasGet({ action: "getReviewerProfile", name, phone8 });
       if (res?.ok && res.profile) {
-        profile = { ...(window._reviewerProfile || {}), ...res.profile };
-        window._reviewerProfile = profile;
+        // ★ 결정 358 후속 2(W8) — 서버가 준 전체 내 정보(타계정 목록 포함)라 found:true(받은 목록 = 저장 기준).
+        //   단 더 나중에 시작한 요청의 응답이 이미 들어와 있으면 공유 프로필은 그대로 두고(늦은 옛 응답이 기준·화면을 덮지 않게)
+        //   빈 칸 채우기만 이 응답으로 한다.
+        if (_claimReviewerProfileSeq(seq)) {
+          profile = _receivedReviewerProfile(res, window._reviewerProfile);
+          window._reviewerProfile = profile;
+        } else {
+          profile = window._reviewerProfile?.found === true ? window._reviewerProfile : res.profile;
+        }
       }
     } catch(_) { return; }
   }
@@ -5874,7 +6954,7 @@ function _buildCoupangCardHtml(cid) {
 
     <!-- AI 캡처 추출 섹션 -->
     <div class="ofc-ai-section">
-      <div class="ofc-ai-section-title">📸 쿠팡 구매 캡처 <span style="font-weight:800;color:#fff;background:#E5484D;border-radius:4px;padding:1px 5px;font-size:.6rem;vertical-align:middle">필수</span></div>
+      <div class="ofc-ai-section-title">쿠팡 구매사진 <span class="of-req">필수</span></div>
       <div class="of-img-zone" id="${cid}_imgZone"
            ondragover="event.preventDefault();this.classList.add('drag-over')"
            ondragleave="this.classList.remove('drag-over')"
@@ -6189,16 +7269,10 @@ function _buildOrderCardHtml(cid, idx, type) {
       ${isFirst ? "" : `<button class="ofc-remove-btn" onclick="removeOrderCard('${cid}')"><i class="fas fa-times"></i> 삭제</button>`}
     </div>
 
-    <!-- AI 캡처 추출 섹션 -->
+    <!-- AI 캡처 추출 섹션 — 개편 1단계: 접는 구획 "구매사진" (칸 아이디·순서는 그대로) -->
+    <details class="of-fold" data-fold="photo" open>
+    <summary class="of-fold-sum"><span class="of-fold-title">구매사진 <span class="of-req">필수</span></span></summary>
     <div class="ofc-ai-section">
-      <div class="ofc-ai-section-title">📸 구매 캡처 <span style="font-weight:800;color:#fff;background:#E5484D;border-radius:4px;padding:1px 5px;font-size:.6rem;vertical-align:middle">필수</span></div>
-      <div id="${cid}_identityWho" class="of-identity-context" aria-label="선택한 참여 명의 확인">
-        <span class="of-identity-kicker">현재 참여 명의</span>
-        <strong class="of-identity-name">선택한 참여 명의</strong>
-        <span class="of-identity-kind">AI 확인</span>
-        <span class="of-identity-help">AI가 캡처와 이 명의를 확인합니다.</span>
-      </div>
-      <div id="${cid}_identityStatus" style="display:none;border-radius:9px;padding:9px 11px;margin-bottom:8px;font-size:.75rem;line-height:1.55"></div>
       <div class="of-img-zone" id="${cid}_imgZone"
            ondragover="event.preventDefault();this.classList.add('drag-over')"
            ondragleave="this.classList.remove('drag-over')"
@@ -6215,7 +7289,10 @@ function _buildOrderCardHtml(cid, idx, type) {
           <img id="${cid}_imgThumb" src="" alt="주문캡처" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1.5px solid #cce0fb">
           <button class="oip-remove" onclick="removeCardImg('${cid}')" title="이미지 제거"><i class="fas fa-times"></i></button>
         </div>
-        <span id="${cid}_imgLabel" style="font-size:.75rem;color:#6B7280">이미지 첨부됨</span>
+        <div class="of-img-info">
+          <span id="${cid}_imgLabel" style="font-size:.75rem;color:#6B7280">이미지 첨부됨</span>
+          <span class="of-img-actions"><button type="button" class="of-text-btn" onclick="_ofViewCapture('${cid}')">전체 보기</button><button type="button" class="of-text-btn" onclick="_ofChangeCapture('${cid}')">사진 변경</button></span>
+        </div>
       </div>
       <!-- ★ 결정 288: 구매캡처 2장째(선택) — 아이폰 등은 구매내역이 한 화면에 다 안 담긴다(배송메세지 잘림).
            사진 칸에서 두 장을 한 번에 고르면 둘째 장이 여기 보인다(별도 추가 버튼 없음 · 사용자 요청 2026-10-16). -->
@@ -6275,12 +7352,14 @@ function _buildOrderCardHtml(cid, idx, type) {
         </button>
       </div>
     </div>
+    </details>
+
+    <!-- 개편 1단계: 접는 구획 "주문 정보" — 상품·옵션·수량 → 주문번호 → 주문자 → 쇼핑몰 아이디 → 결제금액 → 아이디 저장 -->
+    <details class="of-fold" data-fold="order" open>
+    <summary class="of-fold-sum"><span class="of-fold-title">주문 정보</span></summary>
 
     <!-- ★ 2026-10-02 B안: 구매한 상품(상품 2종 이상인 작업 · 구매양식 링크 화면에서만 _ofpRender 가 채운다) -->
     <div class="ofp" id="${cid}_prodPick" hidden></div>
-
-    <!-- 입력 폼 -->
-    <div style="font-size:.68rem;font-weight:700;color:var(--t3);margin-bottom:10px;letter-spacing:.04em">✏️ 아래 정보를 입력해주세요<span style="color:#F43F5E;font-weight:600">(*별표포함시 직접수정 필수.)</span></div>
 
     <!-- 옵션 선택 (1번 카드에만 표시됨, JS로 동적 처리) -->
     ${isFirst ? `
@@ -6334,14 +7413,28 @@ function _buildOrderCardHtml(cid, idx, type) {
 
     <!-- 아이디 (필수, 각 건마다 별도) -->
     <div class="of-field">
-      <label class="of-label of-label-required" for="${cid}_userId">아이디</label>
+      <label class="of-label of-label-required" for="${cid}_userId">쇼핑몰 아이디</label>
       <div class="of-field-control">
         <input id="${cid}_userId" class="of-input" type="text" placeholder="쇼핑몰 아이디" oninput="_ofClearError('${cid}_userId')">
         ${_savedOrderInfoMarkup(cid, "userId")}
-        <label class="of-save-id" style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:.7rem;color:#4B5563;cursor:pointer"><input id="${cid}_saveIdChk" type="checkbox" onchange="_selectShoppingIdSave('${cid}')"> 수정한 아이디를 이 명의에 저장</label>
       </div>
     </div>
     <div class="of-error-msg" id="${cid}_userId_err"><i class="fas fa-exclamation-circle"></i> 아이디는 필수 입력 항목입니다.</div>
+
+    <!-- 결제금액 -->
+    <div class="of-field">
+      <label class="of-label of-label-required" for="${cid}_price">결제금액 (원)</label>
+      <input id="${cid}_price" class="of-input" type="text" placeholder="결제한 금액 (예: 47,000)"
+        oninput="formatPriceInput(this);this.classList.remove('ai-filled');this.dataset.userEdited='1';_ofClearError('${cid}_price')" inputmode="numeric">
+    </div>
+
+    <!-- 아이디 저장 — 주문 정보 맨 아래 (★ 칸 순서가 바뀌어 _EMBED_FORM_LAYOUT 을 2로 올렸다) -->
+    <label class="of-save-id" style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:.7rem;color:#4B5563;cursor:pointer"><input id="${cid}_saveIdChk" type="checkbox" onchange="_selectShoppingIdSave('${cid}')"> 수정한 아이디를 이 명의에 저장</label>
+    </details>
+
+    <!-- 개편 1단계: 접는 구획 "받는 사람·배송지" — 자주 쓰는 주문정보 → 수취인 → 연락처 → 배송주소 → 현재 참여 명의(두 줄) -->
+    <details class="of-fold" data-fold="delivery" open>
+    <summary class="of-fold-sum"><span class="of-fold-title">받는 사람·배송지</span></summary>
 
     <!-- 수취인 -->
     ${_orderInfoSuggestionsMarkup(cid)}
@@ -6352,6 +7445,7 @@ function _buildOrderCardHtml(cid, idx, type) {
           <input id="${cid}_recipient" class="of-input" type="text" placeholder="수취인 이름" oninput="_clearSavedIdentitySelection('${cid}','recipient');_ofClearError('${cid}_recipient');_invalidateIdentityApproval('${cid}')">
         </div>
         ${_savedOrderInfoMarkup(cid, "recipient")}
+        <span class="of-mask-note" id="${cid}_recipient_mask" hidden>가려짐(*)</span>
       </div>
     </div>
     <!-- 연락처 -->
@@ -6362,6 +7456,7 @@ function _buildOrderCardHtml(cid, idx, type) {
           <input id="${cid}_phone" class="of-input" type="tel" placeholder="010-0000-0000" oninput="_clearSavedIdentitySelection('${cid}','phone');formatPhoneInput(this);_ofClearError('${cid}_phone');_invalidateIdentityApproval('${cid}')" maxlength="13">
         </div>
         ${_savedOrderInfoMarkup(cid, "phone")}
+        <span class="of-mask-note" id="${cid}_phone_mask" hidden>가려짐(*)</span>
       </div>
     </div>
     <!-- 배송주소 -->
@@ -6370,11 +7465,28 @@ function _buildOrderCardHtml(cid, idx, type) {
       <div class="of-field-control">
         ${_addressChipMarkup(cid)}
         <div class="of-input-status-wrap">
-          <textarea id="${cid}_address" class="of-input of-textarea" rows="2" placeholder="배송받을 주소" oninput="_clearSavedIdentitySelection('${cid}','address');_ofClearError('${cid}_address');_invalidateIdentityApproval('${cid}');_syncAddressTools('${cid}',true)"></textarea>
+          <textarea id="${cid}_address" class="of-input of-textarea" rows="1" placeholder="배송받을 주소" oninput="_clearSavedIdentitySelection('${cid}','address');_ofClearError('${cid}_address');_invalidateIdentityApproval('${cid}');_syncAddressTools('${cid}',true)"></textarea>
         </div>
         ${_addressToolsMarkup(cid)}
+        <span class="of-mask-note" id="${cid}_address_mask" hidden>가려짐(*)</span>
       </div>
     </div>
+
+    <!-- 현재 참여 명의 (두 줄) — 공고에서 열 때만 채워 보인다(직접 링크엔 명의 문맥이 없다). 아이디 두 개는 그대로. -->
+    <div class="of-identity-block" id="${cid}_identityBlock">
+      <div id="${cid}_identityWho" class="of-identity-context" aria-label="선택한 참여 명의 확인" hidden>
+        <span class="of-identity-kicker">현재 참여 명의</span>
+        <strong class="of-identity-name">선택한 참여 명의</strong>
+        <span class="of-identity-kind">AI 확인</span>
+        <span class="of-identity-help">AI가 캡처와 이 명의를 확인합니다.</span>
+      </div>
+      <div id="${cid}_identityStatus" style="display:none;border-radius:9px;padding:9px 11px;margin-bottom:8px;font-size:.75rem;line-height:1.55"></div>
+    </div>
+    </details>
+
+    <!-- 개편 1단계: 접는 구획 "이번 주문의 입금 계좌" -->
+    <details class="of-fold" data-fold="bank" open>
+    <summary class="of-fold-sum"><span class="of-fold-title">이번 주문의 입금 계좌</span></summary>
 
     <!-- 은행/계좌/예금주 (공유 가능) -->
     <div id="${cid}_bankWrap" class="${lockClass}">
@@ -6388,7 +7500,7 @@ function _buildOrderCardHtml(cid, idx, type) {
         </div>
       </div>
       <div class="of-field">
-        <label class="of-label of-label-required" for="of_account">계좌</label>
+        <label class="of-label of-label-required" for="of_account">계좌번호</label>
         <input id="of_account" class="of-input" type="text" placeholder="계좌번호" oninput="_ofClearError('of_account')">
       </div>
       <div class="of-field">
@@ -6403,7 +7515,7 @@ function _buildOrderCardHtml(cid, idx, type) {
         <input id="${cid}_bank" class="of-input" type="text" placeholder="은행명" readonly style="background:#F9FAFB;color:var(--t3)" oninput="_ofClearError('${cid}_bank')">
       </div>
       <div class="of-field">
-        <label class="of-label of-label-required" for="${cid}_account">계좌</label>
+        <label class="of-label of-label-required" for="${cid}_account">계좌번호</label>
         <input id="${cid}_account" class="of-input" type="text" placeholder="계좌번호" readonly style="background:#F9FAFB;color:var(--t3)" oninput="_ofClearError('${cid}_account')">
       </div>
       <div class="of-field">
@@ -6411,23 +7523,20 @@ function _buildOrderCardHtml(cid, idx, type) {
         <input id="${cid}_depositor" class="of-input" type="text" placeholder="예금주" readonly style="background:#F9FAFB;color:var(--t3)" oninput="_ofClearError('${cid}_depositor')">
       </div>`}
     </div>
+    </details>
 
-    <!-- 결제금액 -->
-    <div class="of-field">
-      <label class="of-label of-label-required" for="${cid}_price">결제금액</label>
-      <input id="${cid}_price" class="of-input" type="text" placeholder="결제한 금액 (예: 47,000)"
-        oninput="formatPriceInput(this);this.classList.remove('ai-filled');this.dataset.userEdited='1';_ofClearError('${cid}_price')" inputmode="numeric">
-    </div>
-
-    <!-- 비고 (모든 카드에 표시) -->
+    <!-- 비고 (모든 카드에 표시) — 개편 1단계: 접는 구획 "비고"(처음부터 열림) -->
+    <details class="of-fold" data-fold="memo" open>
+    <summary class="of-fold-sum"><span class="of-fold-title">비고</span></summary>
     <div class="of-field of-field--stack" id="${cid}_memo_wrap">
       <label class="of-label" id="${cid}_memo_label" for="${cid}_memo">비고</label>
-      <textarea id="${cid}_memo" class="of-input of-textarea" rows="2" placeholder="포스팅URL 또는 기타메모 입력"></textarea>
+      <textarea id="${cid}_memo" class="of-input of-textarea" rows="1" placeholder="포스팅URL 또는 기타메모 입력"></textarea>
     </div>
 
-    <div style="font-size:.7rem;color:var(--t3);padding:6px 8px;background:var(--bg);border-radius:6px;border:1px solid var(--border)">
+    <div class="of-date-note" style="font-size:.7rem;color:var(--t3);padding:6px 8px;background:var(--bg);border-radius:6px;border:1px solid var(--border)">
       <i class="fas fa-info-circle" style="color:#6B7280;margin-right:3px"></i>날짜는 제출 시점 기준으로 자동 입력됩니다.
     </div>
+    </details>
 
     ${!isFirst ? `
     <!-- 공유 체크 (하단 배치) -->
@@ -6761,6 +7870,27 @@ function _validateIncomeInput() {
 // ★ v9.14: 리뷰어 프로필 / 타계정 관리
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+// ★ 결정 358 후속 2(W8) — 내 정보(getReviewerProfile) 불러오기 순서 번호.
+//   이 파일의 세 곳(인라인 내정보 · 구매양식 소득신고 칸 · 구매양식 계좌 자동완성)이 같은 window._reviewerProfile 에 쓴다.
+//   ㉮ _reviewerProfileReqSeq/AppliedSeq — 요청을 시작한 순서. 더 나중에 시작한 요청의 응답이 이미 들어와 있으면
+//      먼저 시작한 요청의 늦은 응답은 공유 프로필에 쓰지 않는다(옛 타계정 목록이 저장 기준이 되거나 화면을 덮지 않게).
+//   ㉯ _inlineProfileGen — 인라인 내정보 화면 그리기 번호(다시 불러오기가 겹치면 옛 응답은 화면에 그리지 않는다).
+//   ★ 번호를 하나로 합치지 않는다 — 로그인 직후 인라인과 구매양식 자동완성이 동시에 나가면 인라인 응답이 버려져 화면이 안 그려진다.
+let _reviewerProfileReqSeq = 0, _reviewerProfileAppliedSeq = 0, _inlineProfileGen = 0;
+
+/** 이 순서 번호의 응답을 공유 프로필에 써도 되나 — 더 나중에 시작한 요청의 응답이 이미 들어와 있으면 false. */
+function _claimReviewerProfileSeq(seq) {
+  if (seq < _reviewerProfileAppliedSeq) return false;
+  _reviewerProfileAppliedSeq = seq;
+  return true;
+}
+
+/** 서버에서 받은 내 정보 → 공유 프로필 모양(타계정 목록은 배열 · found:true = 이 목록이 타계정 저장 기준이 된다 · 결정 358). */
+function _receivedReviewerProfile(res, prev) {
+  const p = res.profile || {};
+  return { ...(prev || {}), ...res, ...p, subAccounts: _parseSubAccounts(p.subAccounts), found: true };
+}
+
 /** 현재 인증된 리뷰어의 프로필 로드 → 소득신고 섹션 초기화 */
 async function _loadReviewerProfileForForm() {
   const incomeType = window._incomeType || "";
@@ -6773,12 +7903,13 @@ async function _loadReviewerProfileForForm() {
   const phone8 = auth.phone8 || "";
   if (!name || !phone8) return;
 
+  const seq = ++_reviewerProfileReqSeq;
   try {
     const res = await gasGet({ action: "getReviewerProfile", name, phone8 });
     if (res?.ok && res.profile) {
-      const p = res.profile;
-      window._reviewerProfile = { ...res, ...p, found: true };
-      _initIncomeSection(incomeType, window._reviewerProfile);
+      if (_claimReviewerProfileSeq(seq)) window._reviewerProfile = _receivedReviewerProfile(res);
+      // 더 나중에 받은 내 정보가 이미 있으면 그것으로 칸을 채운다(늦게 온 옛 응답으로 덮지 않는다)
+      _initIncomeSection(incomeType, window._reviewerProfile?.found === true ? window._reviewerProfile : _receivedReviewerProfile(res));
     } else {
       // 프로필 없어도 섹션은 표시 (직접 입력)
       _initIncomeSection(incomeType, null);
@@ -6794,7 +7925,10 @@ async function _loadReviewerProfileForForm() {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
-/** ★ 인라인 프로필 자동 로드 (로그인 후 메인 화면에 즉시 표시) */
+/** ★ 인라인 프로필 자동 로드 (로그인 후 메인 화면에 즉시 표시)
+ *  ★ 결정 358 후속 2(W8) — 불러오기 실패는 「미등록」·0/10·「타계정이 있다면 반드시 추가하세요」가 아니라
+ *    리뷰어 홈(index.html #pfLoadError)과 같은 오류 상자 + [다시 불러오기]. 본인 카드·타계정 칸·열린 폼은 숨기고
+ *    타계정 저장은 잠근다(found=false → _subAccountsBase() null). 실패해도 토스트는 띄우지 않는다(구매양식 iframe 위로 튀지 않게). */
 async function _loadInlineProfile() {
   const section = document.getElementById("inlineProfileSection");
   if (!section) return;
@@ -6810,52 +7944,92 @@ async function _loadInlineProfile() {
   if (nameEl) nameEl.textContent = name || "-";
   section.style.display = "";
 
+  const gen = ++_inlineProfileGen;
+  const seq = ++_reviewerProfileReqSeq;
+  let res = null;
   try {
-    const res = await gasGet({ action: "getReviewerProfile", name, phone8 });
-    if (res?.ok && res.profile) {
-      const p = res.profile;
-      window._reviewerProfile = { ...res, ...p, found: true };
-      if (nameEl) nameEl.textContent = p.name || name || "-";
-      const phoneEl = document.getElementById("inlineSelfPhone");
-      if (phoneEl) phoneEl.textContent = (typeof fmtPhone==='function'?fmtPhone(p.phone):p.phone) || "-";
-      const incomeEl = document.getElementById("inlineSelfIncomeName");
-      if (incomeEl) {
-        const incVal = p.incomeType || "";
-        incomeEl.textContent = incVal || "미등록";
-        incomeEl.style.color = incVal ? "var(--t2)" : "#DC2626";
-        const btnInc = document.getElementById("btnAddIncomeInfo");
-        if (btnInc) btnInc.style.display = incVal ? "none" : "";
-      }
-      const juminEl = document.getElementById("inlineSelfJumin");
-      if (juminEl) {
-        const jd = (p.residentNum || "").replace(/[^0-9]/g, "");
-        if (jd.length === 13) {
-          juminEl.textContent = jd.slice(0,6) + "-" + jd.slice(6,7) + "••••••";
-          juminEl.style.color = "var(--t2)";
-        } else if (jd) {
-          juminEl.textContent = "등록됨";
-          juminEl.style.color = "var(--t2)";
-        } else {
-          juminEl.textContent = "미등록";
-          juminEl.style.color = "#DC2626";
-        }
-        const btnJm = document.getElementById("btnAddJuminInfo");
-        if (btnJm) btnJm.style.display = jd ? "none" : "";
-      }
-      // 타계정 목록 (인라인 렌더러 사용)
-      let subs = p.subAccounts || [];
-      if (typeof subs === 'string') { try { subs = JSON.parse(subs); } catch(_) { subs = []; } }
-      if (!Array.isArray(subs)) subs = [];
-      _renderInlineSubList(subs);
-      await _loadSecureIdentityProfile();
-    } else {
-      // 프로필 미등록 상태
-      const phoneEl = document.getElementById("inlineSelfPhone");
-      if (phoneEl) phoneEl.textContent = "-";
+    res = await gasGet({ action: "getReviewerProfile", name, phone8 });
+  } catch(e) {
+    console.warn("[inlineProfile]", e.message);
+    res = null;
+  }
+  if (gen !== _inlineProfileGen) return;   // 그사이 다시 불러오기가 시작됨 — 옛 응답은 화면에 그리지 않는다
+
+  let p = null;
+  if (res?.ok && res.profile && _claimReviewerProfileSeq(seq)) {
+    window._reviewerProfile = _receivedReviewerProfile(res);
+    p = window._reviewerProfile;
+  } else if (window._reviewerProfile?.found === true && _reviewerProfileAppliedSeq > seq) {
+    p = window._reviewerProfile;   // 더 나중에 시작한 요청(구매양식 쪽)이 이미 받아 둔 내 정보로 그린다
+  }
+  if (!p) {
+    // 모르는 것을 「미등록」·0/10 으로 꾸미지 않는다 — 받은 목록이 없으니 타계정 저장도 잠근다.
+    // 실패도 순서 번호를 차지한다 — 이보다 먼저 시작한 요청의 늦은 응답이 뒤늦게 기준이 되지 않게.
+    _claimReviewerProfileSeq(seq);
+    if (window._reviewerProfile) window._reviewerProfile.found = false;
+    _showInlineProfileLoadError(true);
+    return;
+  }
+  _showInlineProfileLoadError(false);
+
+  try {
+    if (nameEl) nameEl.textContent = p.name || name || "-";
+    const phoneEl = document.getElementById("inlineSelfPhone");
+    if (phoneEl) phoneEl.textContent = (typeof fmtPhone==='function'?fmtPhone(p.phone):p.phone) || "-";
+    const incomeEl = document.getElementById("inlineSelfIncomeName");
+    if (incomeEl) {
+      const incVal = p.incomeType || "";
+      incomeEl.textContent = incVal || "미등록";
+      incomeEl.style.color = incVal ? "var(--t2)" : "#DC2626";
+      const btnInc = document.getElementById("btnAddIncomeInfo");
+      if (btnInc) btnInc.style.display = incVal ? "none" : "";
     }
+    const juminEl = document.getElementById("inlineSelfJumin");
+    if (juminEl) {
+      const jd = (p.residentNum || "").replace(/[^0-9]/g, "");
+      if (jd.length === 13) {
+        juminEl.textContent = jd.slice(0,6) + "-" + jd.slice(6,7) + "••••••";
+        juminEl.style.color = "var(--t2)";
+      } else if (jd) {
+        juminEl.textContent = "등록됨";
+        juminEl.style.color = "var(--t2)";
+      } else {
+        juminEl.textContent = "미등록";
+        juminEl.style.color = "#DC2626";
+      }
+      const btnJm = document.getElementById("btnAddJuminInfo");
+      if (btnJm) btnJm.style.display = jd ? "none" : "";
+    }
+    // 타계정 목록 (인라인 렌더러 사용)
+    _renderInlineSubList(_parseSubAccounts(p.subAccounts));
+    await _loadSecureIdentityProfile();
   } catch(e) {
     console.warn("[inlineProfile]", e.message);
   }
+}
+
+/** 결정 358 후속 2(W8) — 내 정보 불러오기 실패 상자(리뷰어 홈 #pfLoadError 와 같은 모양·문구).
+ *  실패면 본인 카드·타계정 칸·열린 폼을 숨기고, 성공이면 되돌린다. 상자가 없는 옛 search.html 이면 건너뛴다. */
+function _showInlineProfileLoadError(show) {
+  const box = document.getElementById("pfLoadError");
+  if (box) box.style.display = show ? "" : "none";
+  ["inlineSelfCard", "inlineSubSection"].forEach((id) => {
+    const el = document.getElementById(id); if (el) el.style.display = show ? "none" : "";
+  });
+  if (show) {
+    ["inlineIncomeForm", "inlineSubForm"].forEach((id) => {
+      const el = document.getElementById(id); if (el) el.style.display = "none";
+    });
+  }
+}
+
+/** 오류 상자의 [다시 불러오기] */
+async function reloadInlineProfile() {
+  if (!_getReviewerSession()) { showToast("세션이 만료되었습니다.", "warning"); return; }
+  const btn = document.getElementById("btnReloadProfile");
+  if (btn) { btn.disabled = true; btn.textContent = "불러오는 중..."; }
+  try { await _loadInlineProfile(); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = "다시 불러오기"; } }
 }
 
 async function _loadSecureIdentityProfile() {
@@ -6968,6 +8142,9 @@ function editSubAccount(idx) {
 
 /** 타계정 삭제 */
 async function deleteSubAccount(idx) {
+  // ★ 결정 358 후속 — 서버에서 받은 목록이 있어야만 지운다(못 받은 화면의 빈 목록으로 통째 저장 금지).
+  const base = _subAccountsBase();
+  if (!base) { _subAccountsNotLoaded(); return; }
   if (!confirm((idx+1) + "번 타계정을 삭제하시겠습니까?")) return;
 
   const auth = _getReviewerSession() || {};
@@ -6975,22 +8152,26 @@ async function deleteSubAccount(idx) {
   const myPhone8 = auth.phone8 || "";
   if (!myName || !myPhone8) { showToast("세션이 만료되었습니다.", "warning"); return; }
 
-  const profile = window._reviewerProfile;
-  const subs    = JSON.parse(JSON.stringify(_parseSubAccounts(profile?.subAccounts)));
+  const subs    = JSON.parse(JSON.stringify(base));
   if (idx < 0 || idx >= subs.length) return;
   subs.splice(idx, 1);
 
   try {
+    // 기준 목록을 함께 보낸다 — 그사이 다른 곳에서 바뀌었으면 서버가 쓰지 않고 stale_sub_accounts.
     const res = await gasPost({
       action: "saveSubAccounts",
       name: myName,
       phone8: myPhone8,
-      subAccounts: JSON.stringify(subs)
+      subAccounts: JSON.stringify(subs),
+      baseSubAccounts: JSON.stringify(base)
     });
     if (res?.ok) {
       showToast("타계정이 삭제되었습니다.");
-      if (window._reviewerProfile) window._reviewerProfile.subAccounts = subs;
+      _afterSubAccountsSaved(Array.isArray(res.subAccounts) ? res.subAccounts : subs);
       _renderReviewerProfileModal(window._reviewerProfile);
+    } else if (res?.code === "stale_sub_accounts") {
+      await _reloadAfterStaleSubAccounts(res);
+      if (window._reviewerProfile) _renderReviewerProfileModal(window._reviewerProfile);
     } else {
       showToast("❌ " + (res?.error || "삭제 실패"), "error");
     }
@@ -7010,6 +8191,42 @@ function _parseSubAccounts(val) {
   if (Array.isArray(val)) return val;
   if (typeof val === 'string') { try { const arr = JSON.parse(val); return Array.isArray(arr) ? arr : []; } catch(_) { return []; } }
   return [];
+}
+
+/** ★ 결정 358 후속 — 타계정 저장의 기준 = 이 화면이 서버에서 **실제로 받은** 목록(`found:true` 일 때만 · 사본).
+ *  못 받았으면 null → 추가·수정·삭제를 보내지 않는다. 빈 목록 기준으로 통째 저장하면 기존 타계정이 지워진다(사고 S1). */
+function _subAccountsBase() {
+  const p = window._reviewerProfile;
+  if (!p || p.found !== true) return null;
+  return JSON.parse(JSON.stringify(_parseSubAccounts(p.subAccounts)));
+}
+
+/** 타계정 한 칸의 이름(띄어쓰기 무시)+번호 뒤 8자리 — 그사이 목록이 바뀐 뒤 「수정하던 칸」을 다시 찾을 때 쓴다. */
+function _subAccountSig(sub) {
+  return String(sub && sub.name || "").replace(/\s+/g, "") + "|" + String(sub && sub.phone || "").replace(/[^0-9]/g, "").slice(-8);
+}
+
+/** 내 정보를 못 받은 화면에서 타계정을 고치려 할 때 — 보내지 않고 안내한 뒤 다시 불러온다(막다른 길 방지). */
+function _subAccountsNotLoaded() {
+  showToast("내 정보를 아직 불러오지 못했어요. 다시 불러오는 중이니 잠시 뒤 다시 눌러 주세요.", "warning");
+  if (typeof _loadInlineProfile === "function") _loadInlineProfile();
+}
+
+/** 타계정 저장·삭제 성공 뒤 — 서버가 돌려준 실제 저장 목록을 다음 기준으로(구버전 서버면 보낸 목록).
+ *  명의 정보(쇼핑 아이디 짝)는 순번으로 짝지어 그리므로 옛 것을 비우고 다시 받는다(결정 358 ⑥과 같은 이유). */
+function _afterSubAccountsSaved(subs) {
+  if (!window._reviewerProfile) window._reviewerProfile = {};
+  window._reviewerProfile.subAccounts = subs;
+  window._secureReviewerProfile = null;
+  _renderInlineSubList(subs);
+  if (typeof _loadSecureIdentityProfile === "function") _loadSecureIdentityProfile();
+}
+
+/** 서버가 stale_sub_accounts 로 거절(쓰기 0) — 서버 안내를 보이고, 낡은 기준은 버린 뒤 내 정보를 다시 불러온다. */
+async function _reloadAfterStaleSubAccounts(res) {
+  showToast("❌ " + ((res && res.error) || "타계정 정보가 그사이 바뀌었어요. 다시 불러온 뒤 한 번 더 저장해 주세요."), "error");
+  if (window._reviewerProfile) window._reviewerProfile.found = false;   // 다시 받기 전에는 낡은 목록으로 저장하지 않는다
+  if (typeof _loadInlineProfile === "function") await _loadInlineProfile();
 }
 
 /** 전화번호 뒤 8자리 자동 포맷 (0000-0000) */
@@ -7123,8 +8340,11 @@ function toggleInlineSubForm() {
     form.style.display = "none";
     return;
   }
+  // ★ 결정 358 후속 — 내 정보를 못 받은 화면에서는 추가 폼을 열지 않는다(「0/10 · 반드시 추가」를 믿고 추가하면 기존 타계정이 지워졌다).
+  const base = _subAccountsBase();
+  if (!base) { _subAccountsNotLoaded(); return; }
   // 현재 개수 체크
-  const subs = _parseSubAccounts(window._reviewerProfile?.subAccounts);
+  const subs = base;
   if (subs.length >= 10) { showToast("타계정은 최대 10개까지 등록 가능합니다.", "warning"); return; }
   // 추가 모드로 초기화
   document.getElementById("inlineSubFormTitle").textContent = "타계정 추가";
@@ -7139,7 +8359,8 @@ function toggleInlineSubForm() {
 
 /** 인라인 타계정 폼 수정 모드 열기 */
 function editInlineSubAccount(idx) {
-  const subs = _parseSubAccounts(window._reviewerProfile?.subAccounts);
+  const subs = _subAccountsBase();   // 결정 358 후속 — 받은 목록에서만 고친다
+  if (!subs) { _subAccountsNotLoaded(); return; }
   if (idx < 0 || idx >= subs.length) return;
   const sub = subs[idx];
   const form = document.getElementById("inlineSubForm");
@@ -7167,23 +8388,30 @@ function cancelInlineSubForm() {
 
 /** 인라인 타계정 삭제 */
 async function deleteInlineSubAccount(idx) {
+  // ★ 결정 358 후속 — 서버에서 받은 목록이 있어야만 지운다 + 그 목록을 기준으로 함께 보낸다.
+  const base = _subAccountsBase();
+  if (!base) { _subAccountsNotLoaded(); return; }
   if (!confirm((idx+1) + "번 타계정을 삭제하시겠습니까?")) return;
   const auth = _getReviewerSession() || {};
   const myName = auth.name || "";
   const myPhone8 = auth.phone8 || "";
   if (!myName || !myPhone8) { showToast("세션이 만료되었습니다.", "warning"); return; }
 
-  const subs = JSON.parse(JSON.stringify(_parseSubAccounts(window._reviewerProfile?.subAccounts)));
+  const subs = JSON.parse(JSON.stringify(base));
   if (idx < 0 || idx >= subs.length) return;
   subs.splice(idx, 1);
 
   try {
-    const res = await gasPost({ action: "saveSubAccounts", name: myName, phone8: myPhone8, subAccounts: JSON.stringify(subs) });
+    const res = await gasPost({ action: "saveSubAccounts", name: myName, phone8: myPhone8,
+      subAccounts: JSON.stringify(subs), baseSubAccounts: JSON.stringify(base) });
     if (res?.ok) {
       showToast("타계정이 삭제되었습니다.");
-      if (window._reviewerProfile) window._reviewerProfile.subAccounts = subs;
-      _renderInlineSubList(subs);
+      _afterSubAccountsSaved(Array.isArray(res.subAccounts) ? res.subAccounts : subs);
       cancelInlineSubForm();
+    } else if (res?.code === "stale_sub_accounts") {
+      // 쓰기 0 — 다시 불러온 목록에서 다시 고르게 한다. 순번이 바뀌었을 수 있어 열린 수정 폼은 닫는다(추가 폼의 입력은 둔다).
+      if (parseInt(document.getElementById("inlineSubEditIdx")?.value || "-1", 10) >= 0) cancelInlineSubForm();
+      await _reloadAfterStaleSubAccounts(res);
     } else {
       showToast("❌ " + (res?.error || "삭제 실패"), "error");
     }
@@ -7302,11 +8530,16 @@ async function confirmSaveInlineSubAccount() {
   const myPhone8 = auth.phone8 || "";
   if (!myName || !myPhone8) { showToast("세션이 만료되었습니다.", "warning"); return; }
 
+  // ★ 결정 358 후속 — 기준 = 서버에서 받은 목록. 못 받았으면 보내지 않는다(입력값은 그대로 둔다).
+  const base = _subAccountsBase();
+  if (!base) { _subAccountsNotLoaded(); return; }
+
   // 확인창 제거
   const confirmEl = document.getElementById("inlineSubConfirm");
   if (confirmEl) confirmEl.remove();
 
-  const subs = JSON.parse(JSON.stringify(_parseSubAccounts(window._reviewerProfile?.subAccounts)));
+  const subs = JSON.parse(JSON.stringify(base));
+  const editOrig = (editIdx >= 0 && editIdx < base.length) ? base[editIdx] : null;   // 그사이 바뀌면 이 칸을 새 목록에서 다시 찾는다
   const newSub = {
     name,
     phone: phone.slice(0,3) + "-" + phone.slice(3,7) + "-" + phone.slice(7),
@@ -7325,16 +8558,38 @@ async function confirmSaveInlineSubAccount() {
   if (btn) { btn.disabled = true; btn.textContent = "저장 중..."; }
 
   try {
-    const res = await gasPost({ action: "saveSubAccounts", name: myName, phone8: myPhone8, subAccounts: JSON.stringify(subs) });
+    const res = await gasPost({ action: "saveSubAccounts", name: myName, phone8: myPhone8,
+      subAccounts: JSON.stringify(subs), baseSubAccounts: JSON.stringify(base) });
     if (res?.ok) {
-      showToast(editIdx >= 0 ? "타계정이 수정되었습니다." : "타계정이 추가되었습니다.");
-      if (!window._reviewerProfile) window._reviewerProfile = {};
-      window._reviewerProfile.subAccounts = subs;
-      _renderInlineSubList(subs);
+      // 결정 226·388 — 본계정으로 합친 칸을 다시 넣으려 했으면 서버가 저장하지 않고 알려 준다(종전엔 「추가되었습니다」로 덮였다).
+      const _folded = Number(res.foldedSkipped) > 0;
+      const _why = res.message || "본계정과 같은 번호의 타계정은 본계정으로 합쳐져 있어 다시 저장하지 않았어요.";
+      showToast(!_folded ? (editIdx >= 0 ? "타계정이 수정되었습니다." : "타계정이 추가되었습니다.")
+        : (editIdx >= 0 ? "타계정이 수정되었습니다. " + _why : _why), _folded ? "warning" : undefined);
+      _afterSubAccountsSaved(Array.isArray(res.subAccounts) ? res.subAccounts : subs);
       cancelInlineSubForm();
       // 모달 쪽도 동기화 (열려있으면)
       if (typeof _renderReviewerProfileModal === "function" && document.getElementById("reviewerProfileModal")?.style.display === "flex") {
         _renderReviewerProfileModal(window._reviewerProfile);
+      }
+    } else if (res?.code === "stale_sub_accounts") {
+      // 쓰기 0 — 서버 안내 + 다시 불러오기. 입력한 값은 폼에 그대로 둔다(다시 [저장]만 누르면 새 목록 기준으로 저장).
+      await _reloadAfterStaleSubAccounts(res);
+      if (editOrig) {
+        // 수정 중이던 칸은 순번이 아니라 이름·번호로 새 목록에서 다시 찾는다(엉뚱한 칸을 덮지 않게).
+        const fresh = _subAccountsBase();
+        const at = fresh ? fresh.findIndex((s) => _subAccountSig(s) === _subAccountSig(editOrig)) : -1;
+        if (at >= 0) {
+          const idxEl = document.getElementById("inlineSubEditIdx");
+          if (idxEl) idxEl.value = String(at);
+          const titleEl = document.getElementById("inlineSubFormTitle");
+          if (titleEl) titleEl.textContent = "타계정 수정 [" + (at+1) + "]";
+        } else {
+          // 없어졌거나(다른 곳에서 지움·이름/번호 변경) 다시 받지 못했으면 — 옛 순번으로 엉뚱한 칸을 덮지 않게 폼을 닫는다.
+          cancelInlineSubForm();
+          showToast(fresh ? "수정하던 타계정이 다른 곳에서 바뀌었거나 지워졌어요. 목록을 확인한 뒤 다시 수정해 주세요."
+            : "내 정보를 다시 불러오지 못했어요. 잠시 뒤 목록을 확인하고 다시 수정해 주세요.", "warning");
+        }
       }
     } else {
       showToast("❌ " + (res?.error || "저장에 실패했습니다."), "error");
@@ -7454,38 +8709,11 @@ function _rdmBump(tabName, orderNum) {
      **서버가 막는다**(PRODUCT_WRONG_PURCHASE — 화면을 믿지 않는다 · 담당자 확인용 기록).
    ★ 선택지는 서버가 준 두 개뿐 — 화면이 다른 값을 지어내지 않는다.
    ★ 참여 공고 화면 안(iframe — 내용 높이만큼 길어진다)에서는 화면 고정 창이 틀 한가운데(화면 밖)에 그려진다 →
-     지금 보이는 자리에 놓는다(_pmvPlace · 코드리뷰).
+     지금 보이는 자리에 놓는다(결정 399 공용 _ofFramePlace — 옛 _pmvPlace 사본 폐기 · 코드리뷰).
    ★ 결정 236 ④ mode="recheck" — 서버가 PRODUCT_PRICE_RECHECK("고른 상품이 맞다"고 했는데 결제금액이 다른 상품 가격)를
      돌려주면 같은 창으로 한 번 더 묻는다: "○○를 주문했다고 하셨지만 결제금액 N원은 △△ 결제금액이에요".
      닫기 = 「다시 확인할게요」(제출 안 함) · 고른 상품 = 다시 확인하고도 맞다(priceRecheckAck → 접수 + 담당자 확인 기록) ·
      금액이 같은 상품 = 잘못 구매(서버가 막는다). */
-function _pmvPlace(ov) {
-  try {
-    if (window.self === window.top) return;
-    const box = ov.querySelector(".pmv-box");
-    const docH = Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0);
-    ov.classList.add("pmv-in-frame");
-    ov.style.height = docH + "px";
-    let visTop = window.scrollY || 0, visH = window.innerHeight;
-    let placed = false;
-    try {
-      const fe = window.frameElement;            // 같은 출처(참여 공고 화면)일 때만 읽힌다
-      if (fe) {
-        const r = fe.getBoundingClientRect(), ph = window.parent.innerHeight;
-        visTop = Math.max(0, -r.top);
-        visH = Math.max(120, Math.min(r.bottom, ph) - Math.max(r.top, 0));
-        placed = true;
-      }
-    } catch (_) { placed = false; }
-    const bh = box.offsetHeight || 0;
-    // 폰(≤640px)은 바텀시트 — 지금 보이는 자리의 **아래 끝**에 붙인다 / 넓은 화면은 보이는 자리 가운데.
-    const sheet = window.innerWidth <= 640;
-    const want = sheet ? (visTop + visH - bh) : (visTop + (visH - bh) / 2);
-    box.style.marginTop = Math.max(sheet ? 0 : 8, Math.min(docH - bh, want)) + "px";
-    if (!placed) box.scrollIntoView({ block: "center" });   // 틀 밖을 못 읽으면 창 쪽으로 화면을 옮긴다
-  } catch (_) { /* 위치를 못 정해도 창은 뜬다 */ }
-}
-
 function _pmvAsk(res, orderNo, mode) {
   return new Promise((resolve) => {
     const cap = (res && res.captured) || {}, cho = (res && res.chosen) || {};
@@ -7555,7 +8783,7 @@ function _pmvAsk(res, orderNo, mode) {
     });
     document.addEventListener("keydown", onKey);
     document.body.appendChild(ov);
-    _pmvPlace(ov);
+    _ofFramePlace(ov);
     const first = ov.querySelector("[data-pmv]"); if (first) first.focus({ preventScroll: true });
   });
 }
@@ -7634,8 +8862,12 @@ function addOrderCard() {
 
   _updateCardCountBadge();
   _ofpRender(cid);
-  // 스크롤
-  setTimeout(() => cardEl.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
+  // 스크롤 — 주문 칸이 탭으로 넘어가면(결정 353) 탭 줄로
+  // ★ 결정 416 — 공고 화면 틀(embed) 안의 첫 주문 칸은 화면을 옮기지 않는다. 틀 안 scrollIntoView 는 부모 공고 화면까지 움직여
+  //   참여 직후 새 단계 맨 위(남은 시간·상품·작업 내용)를 지나 주문 칸을 위쪽 띠 밑(화면 맨 위)에 붙였다 — 자리는 부모가 정한다.
+  //   리뷰어가 더한 칸(두 번째부터)·직접 연 구매양식은 종전 그대로.
+  if (idx === 0 && _EMBED_CTX && window.parent !== window) return;
+  setTimeout(() => (document.getElementById("ofCardTabs") && !document.getElementById("ofCardTabs").hidden ? document.getElementById("ofCardTabs") : cardEl).scrollIntoView({ behavior: "smooth", block: "start" }), 100);
 }
 
 /** ── 주문카드 삭제 ── */
@@ -7650,6 +8882,7 @@ function removeOrderCard(cid) {
   const el = document.getElementById(cid);
   if (el) el.remove();
   _updateCardCountBadge();
+  if (typeof _ofPhChanged === "function") _ofPhChanged(cid);   // ★ 결정 427 — 지운 카드의 사진·「다시 넣어 주세요」도 거둔다
 }
 
 /** ── 공유 토글 (주문자/은행/예금주 동일 사용) ── */
@@ -7774,6 +9007,7 @@ function onCardImgDrop(e, cid) {
 }
 
 function removeCardImg(cid) {
+  _ofHideCaptureView(cid);
   const st = _cardAiState[cid];
   if (st) { if (st.abortCtrl) { st.abortCtrl.abort(); st.abortCtrl = null; } if (st.countdownId) { clearInterval(st.countdownId); st.countdownId = null; } st.analysisRequestId=(Number(st.analysisRequestId)||0)+1; st.lastBase64=""; st.lastMime=""; st.extracted=null; st.proofExtracted=null; st.extractToken=""; st.deliveryMemoToken=""; st.approvalToken=""; st.priorApprovalToken=""; st.reviewToken=""; st.matchError=false; }
   if (st) { st.identityBusy = false; st.identityStatus = ""; st.identityCanManual = false; st.identityChecks = []; st.identityReasonCodes = []; st.savedIdentitySelections = {}; }
@@ -7811,6 +9045,7 @@ function removeCardImg(cid) {
   // oninput 핸들러 복원 (price)
   const priceEl = document.getElementById(cid+"_price");
   if (priceEl) priceEl.setAttribute("oninput", `formatPriceInput(this);this.classList.remove('ai-filled');this.dataset.userEdited='1';_ofClearError('${cid}_price')`);
+  if (typeof _ofPhChanged === "function") _ofPhChanged();   // ★ 결정 427
 }
 
 /* ══ 결정 288: 구매캡처 2장째(선택) ═══════════════════════════════════════════
@@ -7835,6 +9070,7 @@ function _setCardImg2(file, cid, opts = {}) {
     const th = document.getElementById(cid + "_img2Thumb"); if (th) th.src = dataUrl;
     const pv = document.getElementById(cid + "_img2Preview"); if (pv) pv.style.display = "flex";
     const bx = document.getElementById(cid + "_img2Box"); if (bx) bx.style.display = "";
+    if (typeof _ofPhChanged === "function") _ofPhChanged();   // ★ 결정 427
     if (opts.deferAi) { const lb = document.getElementById(cid + "_img2Label"); if (lb) lb.textContent = "2장째 · 첫 장 확인 뒤 읽습니다"; }
     else _callCardExtractAi2(cid);
   };
@@ -7849,6 +9085,7 @@ function removeCardImg2(cid) {
   const bx = document.getElementById(cid + "_img2Box"); if (bx) bx.style.display = "none";
   const lb = document.getElementById(cid + "_img2Label"); if (lb) lb.textContent = "2장째 첨부됨";
   if (st && st.rdmNeedImg2) _rdmNeedImg2(cid);
+  if (typeof _ofPhChanged === "function") _ofPhChanged();   // ★ 결정 427 — 사진을 뺐다(남은 사진이 없으면 떠나기 전 확인을 끈다)
 }
 
 /* ★ 결정 300 — 필수 배송메세지가 확인되지 않아 막힌 주문 칸에만 「배송메세지 사진 추가」 버튼을 보인다
@@ -7932,6 +9169,7 @@ function _processCardImgFile(file, cid) {
         document.getElementById(cid+"_imgThumb").src = dataUrl;
         document.getElementById(cid+"_imgPreview").style.display = "flex";
         document.getElementById(cid+"_imgZone").style.display = "none";
+        if (typeof _ofPhChanged === "function") _ofPhChanged();   // ★ 결정 427 — 사진이 들어왔다: 떠나기 전 확인 · 다시 넣을 사진 안내에서 빼기
         document.getElementById(cid+"_aiResult").classList.remove("show");
         document.getElementById(cid+"_aiError").style.display = "none";
         const lbl = document.getElementById(cid+"_imgLabel"); if (lbl) lbl.textContent = file.name + " · AI 분석 중…";
@@ -8028,7 +9266,6 @@ async function _callCardExtractAi(cid, base64, mimeType) {
     }
     _stopCardCountdown(cid);
     document.getElementById(cid+"_aiLoading").classList.remove("show");
-    const lblDone = document.getElementById(cid+"_imgLabel"); if (lblDone) lblDone.textContent = "분석 완료 ✓";
     if (!json || json.error) {
       st.extractToken = json?.extractToken || "";
       st.imageHash = json?.imageHash || "";
@@ -8041,6 +9278,8 @@ async function _callCardExtractAi(cid, base64, mimeType) {
       return;
     }
 
+    // 결정 331 보강 — 「분석 완료 ✓」는 판독이 성공했을 때만(종전엔 오류 응답에도 먼저 찍혀 빨간 상자 옆에 남았다).
+    const lblDone = document.getElementById(cid+"_imgLabel"); if (lblDone) lblDone.textContent = "분석 완료 ✓";
     st.extractToken = json.extractToken || "";
     st.imageHash = json.imageHash || "";
     st.deliveryMemoToken = json.deliveryMemoToken || "";   // 결정 245: 배송메세지 — 서버 서명 그대로 제출에 싣는다
@@ -8118,7 +9357,7 @@ function _identityIssues(cid) {
 function _pointToIdentityField(cid, field) {
   if (!["recipient", "phone", "address", "price"].includes(field)) return;
   const el = document.getElementById(cid + "_" + field); if (!el) return;
-  el.scrollIntoView({ behavior:"smooth", block:"center" });
+  _ofReveal(el).scrollIntoView({ behavior:"smooth", block:"center" });
   el.focus({ preventScroll:true });
   // iframe 전체 높이가 커진 모바일 화면에서도 부모 스크롤을 해당 항목으로 옮긴다.
   if (window.parent !== window) window.parent.postMessage({ type:"purchase-field-focus", top:el.getBoundingClientRect().top + window.scrollY }, location.origin);
@@ -8152,6 +9391,7 @@ function _purchasePrimaryAction() {
 }
 
 function _syncSubmissionIdentityAction() {
+  if (typeof _renderIdentityHead === "function") (_orderCardIds || []).forEach(_renderIdentityHead);
   if (!_EMBED_CTX || _PREVIEW_MODE) return;
   const panel = document.getElementById("orderIdentityAction");
   const btn = document.getElementById("btnOrderFormSubmit");
@@ -8197,6 +9437,7 @@ function _identityMismatchNotice(st) {
 function _retrySubmissionIdentity(cid) {
   const st = _cardAiState[cid];
   if (st?.identityBusy) return;
+  _ofReveal(document.getElementById(cid + "_imgZone"));
   if (_identityNeedsNewCapture(st)) {
     const input = document.getElementById(cid + "_imgInput");
     if (input) { input.value = ""; input.click(); }
@@ -8223,7 +9464,9 @@ function _renderIdentityMatchState(cid, status, reasons, canManual) {
       el.addEventListener("input", () => _renderIdentityMatchState(cid, st.identityStatus, st.identityReasons, st.identityCanManual));
     }
   }
-  box.style.cssText = "border-radius:9px;padding:10px;margin-bottom:8px;font-size:.8rem;line-height:1.6;background:#FFFBEB;color:#81450c;border:1px solid #FCD34D";
+  // 개편 1단계: 노란 상자 대신 명의 두 줄 아래 항목 목록(of-identity-issues). 문구·버튼은 종전 그대로.
+  if (box.classList) box.classList.add("of-identity-issues");
+  box.style.cssText = "";
   box.style.display = status === "MATCH" && !issues.length ? "none" : "block";
   box.innerHTML = issues.map((item) => '<button type="button" class="identity-issue-link" onclick="_pointToIdentityField(\'' + cid + '\',\'' + item.field + '\')"><b>'
     + item.label + '</b><div>' + _safeText(item.reason) + '</div><span>입력칸으로 이동 ↑</span></button>').join('');
@@ -8300,20 +9543,18 @@ async function _manualConfirmIdentity(cid) {
   const requestId = st.analysisRequestId;
   st.identityBusy = true; _syncSubmissionIdentityAction();
   try {
-    const response = await fetch(API_BASE_URL + "/api/reviewer/order-identity-match/manual-confirm", {
-      method: "POST", headers: { "Content-Type": "application/json", ..._getAuthHeaders() },
-      body: JSON.stringify(_reviewerIdentityRequestBody({
-        mode, manualConfirmed: true, reviewToken: st.reviewToken || "",
-        priorApprovalToken: st.priorApprovalToken || "",
-        extractToken: st.extractToken || "",
-        extracted: (mode === "form_edit" ? st.proofExtracted : st.extracted) || {},
-        formFields: _cardIdentityForm(cid),
-        savedIdentitySelections: _savedIdentitySelections(cid),
-      })),
-    });
-    const data = await response.json();
+    // 결정 398: 제출 버튼([내 주문이 맞습니다])에서 부르는 요청 — 무응답이면 「확인 중…」이 끝나지 않으므로 시간 제한 도우미로.
+    const { response, data, error: netError } = await _ofPostJson("/api/reviewer/order-identity-match/manual-confirm", _reviewerIdentityRequestBody({
+      mode, manualConfirmed: true, reviewToken: st.reviewToken || "",
+      priorApprovalToken: st.priorApprovalToken || "",
+      extractToken: st.extractToken || "",
+      extracted: (mode === "form_edit" ? st.proofExtracted : st.extracted) || {},
+      formFields: _cardIdentityForm(cid),
+      savedIdentitySelections: _savedIdentitySelections(cid),
+    }));
+    if (netError) throw new Error(netError);   // 통신 실패 = 다시 눌러 볼 수 있게(needsAnalysis 아님 — 종전과 같음)
     if (!response.ok || !data?.ok || !data.approvalToken) {
-      const error = new Error(data?.error || "수동 확인을 저장하지 못했습니다.");
+      const error = new Error(_ofFriendlyErr(data?.error, "수동 확인을 저장하지 못했습니다."));
       error.needsAnalysis = ['IDENTITY_TOKEN_INVALID','EXTRACT_FIELDS_TAMPERED','IDENTITY_CONTEXT_CHANGED'].includes(data?.code);
       throw error;
     }
@@ -8389,7 +9630,7 @@ function _showCardAiError(cid, msg, showRetry) {
   const msgEl = document.getElementById(cid+"_aiErrorMsg"); if(msgEl) msgEl.textContent = msg;
   const retryBtn = document.getElementById(cid+"_aiRetryBtn");
   if(retryBtn) retryBtn.style.display = (showRetry && _cardAiState[cid]?.lastBase64) ? "block" : "none";
-  const lbl = document.getElementById(cid+"_imgLabel"); if(lbl&&lbl.textContent.includes("분석 중")) lbl.textContent="분석 실패 ✗";
+  const lbl = document.getElementById(cid+"_imgLabel"); if(lbl&&/분석 (중|완료)/.test(lbl.textContent)) lbl.textContent="분석 실패 ✗";   // 결정 331 보강 — 실패 상자 옆에 「분석 완료 ✓」를 남기지 않는다
 }
 
 /**
@@ -8599,9 +9840,199 @@ function formatPriceInput(el) {
  * 입력값 수집 → GAS submitOrderForm 호출 → 완료 화면 표시
  */
 /** 필수 입력 오류 표시 헬퍼 */
+/* ── 개편 1단계(시안 v18) 구매양식 도우미 ─────────────────────────────
+ * 칸이 접힌 구획(details.of-fold) 안에 있으면 보여주기·스크롤 전에 그 구획을 먼저 연다.
+ * 오류 표시(_ofShowError)·명의 칸 안내·캡처 선택·옵션/상품 고르기·별표 칸 이동이 모두 이걸 거친다. */
+function _ofReveal(el) {
+  // 주문이 여러 건이라 옆으로 넘기는 칸(탭)에 숨어 있으면 그 주문 칸을 먼저 보여 준다(결정 353).
+  const card = el && el.closest ? el.closest("#ofOrderCardsWrap > .of-order-card") : null;
+  if (card && card.classList.contains("of-card-off")) _ofShowCard(card.id, 0);
+  for (let d = el && el.closest ? el.closest("details.of-fold") : null; d; d = d.parentElement ? d.parentElement.closest("details.of-fold") : null) d.open = true;
+  return el;
+}
+/* ── 결정 353: 주문이 여러 건이면 아래로 늘어놓지 않고 위 탭(1번째·2번째…) + 옆으로 밀어 넘긴다 ──
+ *  대상: 구매양식 링크의 [주문 추가] 카드, 네이버+쿠팡 두 카드. 동시진행(dual=1) 양식은 자체 화면이라 제외.
+ *  ★ 칸은 숨기기만 한다(지우지 않음) — 검증·저장·제출은 모든 카드를 그대로 읽는다. 오류 칸은 _ofReveal 이 그 카드를 연다. */
+let _ofActiveCard = "";
+function _ofCardEls() {
+  const wrap = document.getElementById("ofOrderCardsWrap");
+  if (!wrap || new URLSearchParams(location.search).get("dual") === "1") return [];
+  return [...wrap.children].filter((el) => el.classList && el.classList.contains("of-order-card") && /^oc_/.test(el.id));
+}
+function _ofRenderCardTabs() {
+  const wrap = document.getElementById("ofOrderCardsWrap"); if (!wrap) return;
+  const cards = _ofCardEls();
+  let bar = document.getElementById("ofCardTabs");
+  if (cards.length < 2) {
+    if (bar) bar.hidden = true;
+    cards.forEach((c) => c.classList.remove("of-card-off"));
+    wrap.classList.remove("of-cards-tabbed");
+    _ofActiveCard = cards[0] ? cards[0].id : "";
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement("div"); bar.id = "ofCardTabs"; bar.className = "of-card-tabs"; bar.setAttribute("role", "tablist");
+    bar.addEventListener("click", (e) => { const b = e.target.closest(".of-card-tab"); if (b) _ofShowCard(b.dataset.cid); });
+    wrap.parentNode.insertBefore(bar, wrap);
+  }
+  bar.hidden = false; wrap.classList.add("of-cards-tabbed");
+  // 위에 붙는 제목 줄 바로 아래에 탭 줄이 붙게(제목이 두 줄이면 더 내려온다)
+  { const hd = document.getElementById("orderFormHeader"); const h = hd && getComputedStyle(hd).position === "sticky" ? hd.getBoundingClientRect().height : 0; bar.style.setProperty("--of-card-tabs-top", Math.round(h) + "px"); }
+  if (!cards.some((c) => c.id === _ofActiveCard)) _ofActiveCard = cards[cards.length - 1].id;
+  bar.innerHTML = cards.map((c, i) => {
+    const raw = (c.querySelector(".ofc-badge-num")?.textContent || "").replace(/[^\p{L}\p{N}\s+·]/gu, "").trim();
+    const label = /번째 주문$/.test(raw) || !raw ? (i + 1) + "번째 주문" : raw;
+    const on = c.id === _ofActiveCard;
+    return '<button type="button" role="tab" class="of-card-tab' + (on ? " on" : "") + '" data-cid="' + c.id + '" aria-selected="' + on + '">' + _safeText(label) + "</button>";
+  }).join("");
+  cards.forEach((c) => c.classList.toggle("of-card-off", c.id !== _ofActiveCard));
+}
+function _ofShowCard(cid, dir) {
+  const cards = _ofCardEls(); if (cards.length < 2) return;
+  const prev = cards.findIndex((c) => c.id === _ofActiveCard), next = cards.findIndex((c) => c.id === cid);
+  if (next < 0) return;
+  _ofActiveCard = cid;
+  _ofRenderCardTabs();
+  const el = document.getElementById(cid);
+  const d = dir === undefined ? (next > prev ? 1 : -1) : dir;
+  if (el && d) { el.classList.remove("of-slide-l", "of-slide-r"); void el.offsetWidth; el.classList.add(d > 0 ? "of-slide-l" : "of-slide-r"); }
+}
+function _ofCardStep(dir) {
+  const cards = _ofCardEls(); if (cards.length < 2) return false;
+  const i = cards.findIndex((c) => c.id === _ofActiveCard), n = cards[i + dir];
+  if (n) _ofShowCard(n.id, dir);
+  return true;
+}
+(function _ofWatchCards() {
+  const start = () => {
+    const wrap = document.getElementById("ofOrderCardsWrap"); if (!wrap) return;
+    let before = new Set(_ofCardEls().map((c) => c.id));
+    new MutationObserver(() => {
+      const now = _ofCardEls(), added = now.find((c) => !before.has(c.id));
+      before = new Set(now.map((c) => c.id));
+      if (added && now.length > 1) _ofActiveCard = added.id;   // 방금 추가한 주문 칸을 보여 준다
+      _ofRenderCardTabs();
+    }).observe(wrap, { childList: true });
+    _ofRenderCardTabs();
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+})();
+/* 옆으로 밀기: 주문 칸이 여러 건이면 그 칸을 넘기고, 공고 화면 틀 안(명의 하나 = 칸 하나)이면 부모에게 "다음 명의"를 알린다.
+ *  입력칸·목록·큰 사진 위에서 시작한 밀기는 무시(글자 선택·스크롤을 빼앗지 않게). */
+(function _ofSwipe() {
+  let sx = 0, sy = 0, st = 0, armed = false;
+  document.addEventListener("touchstart", (e) => {
+    const t = e.touches && e.touches[0];
+    armed = !!t && e.touches.length === 1 && !(e.target.closest && e.target.closest("input, textarea, select, .of-saved-info-menu, .of-img-big, .of-autocomplete-list, [contenteditable]"));
+    if (t) { sx = t.clientX; sy = t.clientY; st = Date.now(); }
+  }, { passive: true });
+  document.addEventListener("touchend", (e) => {
+    if (!armed) return; armed = false;
+    const t = e.changedTouches && e.changedTouches[0]; if (!t) return;
+    const dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Date.now() - st > 700 || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 2) return;
+    const dir = dx < 0 ? 1 : -1;
+    if (_ofCardStep(dir)) return;
+    if (window.parent !== window && _EMBED_CTX) { try { window.parent.postMessage({ type: "purchase-swipe", dir }, location.origin); } catch (_) {} }
+  }, { passive: true });
+})();
+/** 구매사진 [전체 보기] — 틀(iframe) 안에서는 화면 고정 창이 엉뚱한 곳에 뜨므로 사진 아래에 크게 펼친다. 누르면 닫힌다. */
+function _ofViewCapture(cid) {
+  const prev = document.getElementById(cid + "_imgPreview"), src = document.getElementById(cid + "_imgThumb")?.src || "";
+  if (!prev || !src || src === location.href) return;
+  let big = document.getElementById(cid + "_imgBig");
+  if (big && !big.hidden) { big.hidden = true; return; }
+  if (!big) {
+    big = document.createElement("button"); big.type = "button"; big.id = cid + "_imgBig"; big.className = "of-img-big";
+    big.setAttribute("aria-label", "구매캡처 크게 보기 — 누르면 닫힙니다");
+    big.innerHTML = '<img alt="구매캡처 전체"><span>누르면 닫혀요</span>';
+    big.onclick = () => { big.hidden = true; };
+    prev.after(big);
+  }
+  big.querySelector("img").src = src; big.hidden = false;
+  _ofCapBigInFrame(big);
+}
+/* ★ 결정 399 — 틀(iframe) 안에서 아주 긴 캡처(스크롤 캡처 등)를 펼치면 양식이 공고 화면의 틀 높이 상한(4,000px)을 넘어
+ *   [구매양식 제출] 이 틀 속 스크롤로 숨었다(점검 2026-11-21 L3). 틀 안에서만: 펼친 사진 칸의 높이를 「보이는 높이의 1.5배
+ *   (480~1,600px)」로 묶고 그 안에서 위아래로 넘겨 보게 한다(사진은 폭 그대로라 글자 크기 불변) · 펼친 사진은 한 번에 하나.
+ *   상한을 올리지 않는 이유: 틀 안 화면은 min-height:100vh 라 틀이 한 번 커지면 줄지 않는다 — 상한이 유일한 멈춤 장치다.
+ *   틀 밖(직접 링크)은 종전 그대로(페이지 자체가 스크롤된다). */
+function _ofCapBigInFrame(big) {
+  if (!big || window.parent === window) return;
+  try {
+    document.querySelectorAll(".of-img-big").forEach((b) => { if (b !== big) b.hidden = true; });
+    const band = _ofVisibleBand();
+    const vis = Math.max(1, band.bottom - band.top);
+    big.style.maxHeight = Math.round(Math.min(1600, Math.max(480, vis * 1.5))) + "px";
+    big.style.overflowY = "auto";
+    big.style.webkitOverflowScrolling = "touch";
+    const hint = big.querySelector("span");
+    if (hint) { hint.style.position = "sticky"; hint.style.bottom = "0"; hint.style.background = "#f5f5f7"; }
+  } catch (_) {}
+}
+function _ofHideCaptureView(cid) { const big = document.getElementById(cid + "_imgBig"); if (big) big.hidden = true; }
+/** 구매사진 [사진 변경] — 사진 칸을 다시 누른 것과 같다. */
+function _ofChangeCapture(cid) {
+  _ofHideCaptureView(cid);
+  const input = document.getElementById(cid + "_imgInput"); if (input) { input.value = ""; input.click(); }
+}
+/** 수취인·연락처·배송주소에 가림문자(*)가 있으면 칸 아래 "가려짐(*)" 표시. 값은 여러 경로(AI 적용·내 정보 선택·복원)로
+ *  바뀌므로 입력 이벤트 + 짧은 주기 확인 두 가지로 맞춘다(화면 표시만 — 검증·제출은 종전 그대로). */
+function _syncMaskNotes(cid) {
+  for (const f of ["recipient", "phone", "address"]) {
+    const note = document.getElementById(cid + "_" + f + "_mask"); if (!note) continue;
+    const el = document.getElementById(cid + "_" + f);
+    const masked = !!el && _hasIdentityMask(String(el.value || ""));
+    if (note.hidden === masked) note.hidden = !masked;
+  }
+}
+document.addEventListener("input", (e) => {
+  const m = /^(.+)_(recipient|phone|address)$/.exec((e.target && e.target.id) || "");
+  if (m) _syncMaskNotes(m[1]);
+}, true);
+/** 배송주소·비고는 한 줄로 시작해 내용만큼 늘어난다(시안 · 최대 220px, 넘으면 칸 안에서 스크롤). */
+function _ofAutosize(el) {
+  if (!el || el.tagName !== "TEXTAREA" || !el.closest("details.of-fold") || !el.getClientRects().length) return;
+  const cs = getComputedStyle(el);
+  el.style.height = "0px";
+  const h = el.scrollHeight + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+  el.style.height = Math.max(parseFloat(cs.minHeight) || 0, Math.min(h, 220)) + "px";
+  el.style.overflowY = h > 220 ? "auto" : "hidden";
+}
+document.addEventListener("input", (e) => { if (e.target && e.target.tagName === "TEXTAREA") _ofAutosize(e.target); }, true);
+document.addEventListener("toggle", (e) => { if (e.target && e.target.matches && e.target.matches("details.of-fold") && e.target.open) e.target.querySelectorAll("textarea").forEach(_ofAutosize); }, true);
+setInterval(() => {
+  (typeof _orderCardIds !== "undefined" ? _orderCardIds : []).forEach((cid) => {
+    _syncMaskNotes(cid);
+    for (const f of ["address", "memo"]) {
+      const el = document.getElementById(cid + "_" + f);
+      if (el && el.dataset.ofSizedValue !== el.value) { el.dataset.ofSizedValue = el.value; _ofAutosize(el); }
+    }
+  });
+}, 800);
+/** 현재 참여 명의 두 줄의 오른쪽 상태(✓ 명의 확인됨 / 확인 필요 N개)와 둘째 줄 문구. 판정은 종전 함수(_identityIssues)를 그대로 쓴다. */
+function _renderIdentityHead(cid) {
+  const who = document.getElementById(cid + "_identityWho"); if (!who || who.hidden) return;
+  const st = _cardAiState[cid] || {};
+  const flag = who.querySelector(".of-identity-flag"), help = who.querySelector(".of-identity-help");
+  const hasCapture = !!(st.lastBase64 || st.extractToken || st.identityStatus);
+  const issues = hasCapture ? _identityIssues(cid) : [];
+  const ok = !!st.approvalToken && !issues.length;
+  const box = document.getElementById(cid + "_identityStatus");
+  const boxOpen = !!box && box.style.display !== "none" && !!box.innerHTML;
+  if (flag) {
+    flag.textContent = st.identityBusy ? "확인 중" : ok ? "✓ 명의 확인됨" : (hasCapture && (issues.length || boxOpen)) ? ("확인 필요" + (issues.length ? " " + issues.length + "개" : "")) : "";
+    flag.dataset.state = ok ? "ok" : (flag.textContent && !st.identityBusy) ? "warn" : "";
+  }
+  if (help) help.textContent = ok ? "AI 대조 · 수취인·연락처·배송주소 모두 맞아요"
+    : boxOpen ? "AI 대조 · 아래 내용을 확인해 주세요"
+    : hasCapture ? "AI가 캡처와 이 명의를 대조하고 있어요"
+    : "구매캡처를 올리면 AI가 이 명의와 대조해요";
+}
+
 function _ofShowError(inputId) {
   const el = document.getElementById(inputId);
-  if (el) el.classList.add("of-input--error");
+  if (el) { el.classList.add("of-input--error"); _ofReveal(el); }
   const msg = document.getElementById(inputId + "_err");
   if (msg) msg.classList.add("visible");
 }
@@ -8715,51 +10146,61 @@ async function _runIdentityPrecheck(auth, orders) {
   return false;
 }
 
-/** 신원 불일치 감지 시 현재 주문 입력값을 타계정으로 자동 등록 */
+/** 신원 불일치 감지 시 현재 주문 입력값을 타계정으로 자동 등록
+ *  ★ 결정 358 후속 — 저장 직전에 받은 목록을 기준(baseSubAccounts)으로 함께 보낸다. 받은 뒤 저장하기까지 그 짧은 사이에
+ *    다른 곳(리뷰어 홈·다른 기기)에서 타계정이 바뀌면 서버가 쓰지 않는다(stale_sub_accounts) → **새로 받아 한 번 더**
+ *    (사람에게 다시 묻지 않음 — 제출 흐름을 멈추지 않는다). 두 번 연속이면 서버 안내로 멈춘다(다른 등록 실패와 같은 처리).
+ *    기준 없이 통째 저장하는 길로 되돌아가지 않는다 — 그 길이 다른 곳에서 고친 타계정을 덮어 지우는 사고다. */
 async function _registerSubAccountFromOrder(auth, idn) {
   try {
-    const prof = await gasGet({ action: "getReviewerProfile", name: auth.name, phone8: auth.phone8 });
-    if (!prof?.ok || !prof.profile) {
-      return { ok: false, code: prof?.code || "PROFILE_LOAD_FAILED", error: prof?.error || "내정보를 불러오지 못했습니다." };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const prof = await gasGet({ action: "getReviewerProfile", name: auth.name, phone8: auth.phone8 });
+      if (!prof?.ok || !prof.profile) {
+        return { ok: false, code: prof?.code || "PROFILE_LOAD_FAILED", error: prof?.error || "내정보를 불러오지 못했습니다." };
+      }
+      const subs = Array.isArray(prof.profile.subAccounts) ? prof.profile.subAccounts : [];
+      const base = JSON.parse(JSON.stringify(subs));   // 이 목록을 받고 고쳤다는 기준
+      // 같은 전화번호가 이미 있으면 새 행을 추가하지 않는다. 이름까지 같으면 등록 완료로
+      // 간주하고, 이름이 다르면 어느 값을 고쳐야 하는지 알려준다.
+      const _n = (idn.name || "").replace(/\s+/g, "");
+      const _p8 = (idn.phone || "").replace(/[^0-9]/g, "").slice(-8);
+      if (!_n || _p8.length !== 8) {
+        return { ok: false, code: "SUB_ACCOUNT_IDENTITY_REQUIRED", error: "타계정 이름과 연락처를 확인해주세요." };
+      }
+      const samePhone = subs.find(s => (s?.phone || "").replace(/[^0-9]/g, "").slice(-8) === _p8);
+      if (samePhone) {
+        const savedName = (samePhone?.name || "").trim();
+        if (savedName.replace(/\s+/g, "") === _n) return { ok: true, alreadyRegistered: true };
+        return {
+          ok: false,
+          code: "SUB_PHONE_NAME_MISMATCH",
+          error: `이 연락처는 이미 타계정 '${savedName || "이름 미등록"}'으로 등록되어 있습니다. 입력 이름과 등록 이름을 확인해주세요.`,
+        };
+      }
+      if (subs.length >= 10) {
+        return { ok: false, code: "SUB_ACCOUNT_LIMIT", error: "타계정은 최대 10개까지 등록할 수 있습니다. 기존 타계정을 정리한 뒤 다시 시도해주세요." };
+      }
+      subs.push({
+        name: (idn.name || "").trim(),
+        phone: (idn.phone || "").trim(),
+        incomeName: "", jumin: "",
+        address: (idn.address || "").trim(),
+        // ★ 타계정별 개별 계좌정보
+        bankName: (idn.bankName || "").trim(),
+        bankAccount: (idn.bankAccount || "").trim(),
+        accountHolder: (idn.accountHolder || "").trim(),
+      });
+      // origin = 구매양식에서 등록했다는 표시(결정 224 — 관찰용, 동작 무변경)
+      const r = await gasPost({ action: "saveSubAccounts", name: auth.name, phone8: auth.phone8, subAccounts: JSON.stringify(subs), baseSubAccounts: JSON.stringify(base), origin: "order_form" });
+      if (r?.ok) {
+        // 서버가 돌려준 실제 저장 목록(없으면 = 구버전 서버 → 보낸 목록)을 화면의 목록으로
+        if (window._reviewerProfile) window._reviewerProfile.subAccounts = Array.isArray(r.subAccounts) ? r.subAccounts : subs;
+        return { ok: true, registered: true };
+      }
+      if (r?.code === "stale_sub_accounts" && attempt === 0) continue;   // 그사이 바뀜 — 새로 받아 한 번 더
+      return { ok: false, code: r?.code || "SUB_ACCOUNT_SAVE_FAILED", error: r?.error || "타계정 등록에 실패했습니다." };
     }
-    const subs = Array.isArray(prof.profile.subAccounts) ? prof.profile.subAccounts : [];
-    // 같은 전화번호가 이미 있으면 새 행을 추가하지 않는다. 이름까지 같으면 등록 완료로
-    // 간주하고, 이름이 다르면 어느 값을 고쳐야 하는지 알려준다.
-    const _n = (idn.name || "").replace(/\s+/g, "");
-    const _p8 = (idn.phone || "").replace(/[^0-9]/g, "").slice(-8);
-    if (!_n || _p8.length !== 8) {
-      return { ok: false, code: "SUB_ACCOUNT_IDENTITY_REQUIRED", error: "타계정 이름과 연락처를 확인해주세요." };
-    }
-    const samePhone = subs.find(s => (s?.phone || "").replace(/[^0-9]/g, "").slice(-8) === _p8);
-    if (samePhone) {
-      const savedName = (samePhone?.name || "").trim();
-      if (savedName.replace(/\s+/g, "") === _n) return { ok: true, alreadyRegistered: true };
-      return {
-        ok: false,
-        code: "SUB_PHONE_NAME_MISMATCH",
-        error: `이 연락처는 이미 타계정 '${savedName || "이름 미등록"}'으로 등록되어 있습니다. 입력 이름과 등록 이름을 확인해주세요.`,
-      };
-    }
-    if (subs.length >= 10) {
-      return { ok: false, code: "SUB_ACCOUNT_LIMIT", error: "타계정은 최대 10개까지 등록할 수 있습니다. 기존 타계정을 정리한 뒤 다시 시도해주세요." };
-    }
-    subs.push({
-      name: (idn.name || "").trim(),
-      phone: (idn.phone || "").trim(),
-      incomeName: "", jumin: "",
-      address: (idn.address || "").trim(),
-      // ★ 타계정별 개별 계좌정보
-      bankName: (idn.bankName || "").trim(),
-      bankAccount: (idn.bankAccount || "").trim(),
-      accountHolder: (idn.accountHolder || "").trim(),
-    });
-    // origin = 구매양식에서 등록했다는 표시(결정 224 — 관찰용, 동작 무변경)
-    const r = await gasPost({ action: "saveSubAccounts", name: auth.name, phone8: auth.phone8, subAccounts: JSON.stringify(subs), origin: "order_form" });
-    if (r?.ok) {
-      if (window._reviewerProfile) window._reviewerProfile.subAccounts = subs;
-      return { ok: true, registered: true };
-    }
-    return { ok: false, code: r?.code || "SUB_ACCOUNT_SAVE_FAILED", error: r?.error || "타계정 등록에 실패했습니다." };
+    return { ok: false, code: "SUB_ACCOUNT_SAVE_FAILED", error: "타계정 등록에 실패했습니다." };
   } catch (e) {
     console.warn("[subRegister] 실패:", e.message);
     return { ok: false, code: "SUB_ACCOUNT_SAVE_FAILED", error: e.message || "타계정 등록 중 오류가 발생했습니다." };
@@ -8817,7 +10258,7 @@ function _captureGateAttach() {   // [지금 캡처 올리기] — 첫 미첨부
   _closeCaptureGate();
   const cid = (window._captureGateCids || [])[0]; if (!cid) return;
   const zone = document.getElementById(cid + "_imgZone");
-  if (zone) { try { zone.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (_) { zone.scrollIntoView(); } }
+  if (zone) { _ofReveal(zone); try { zone.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (_) { zone.scrollIntoView(); } }
   setTimeout(() => { try { document.getElementById(cid + "_imgInput")?.click(); } catch (_) {} }, 320);
 }
 function _captureGateSkip() {     // [캡처 없이 제출] — 기존 확인 모달로 진행(완료화면·리뷰어홈에서 회수)
@@ -8829,6 +10270,7 @@ function _openOrderConfirm() {
   const m = document.getElementById("orderConfirmModal");
   if (!m) { submitOrderForm(); return; }   // 모달 미존재(하위호환) 시 바로 제출
   m.style.display = "flex";
+  _ofFramePlace(m);   // ★ 결정 399: 틀 안이면 지금 보이는 자리에(틀 밖은 무동작)
 }
 function confirmOrderSubmit() {
   if (window._submitOrderFormInProgress) { console.warn("[confirmOrderSubmit] 제출 진행 중 — 무시"); return; }
@@ -8842,6 +10284,7 @@ function confirmOrderSubmit() {
         + `캡처는 <b style="color:#111827">구매 확인과 리뷰비 정산</b>에 쓰입니다.`;
     }
     gate.style.display = "flex";
+    _ofFramePlace(gate);   // ★ 결정 399: 틀 안이면 지금 보이는 자리에(틀 밖은 무동작)
     return;
   }
   if (_PREVIEW_MODE) { _openOrderConfirm(); return; }
@@ -8858,10 +10301,54 @@ function _proceedOrderSubmit() {
   submitOrderForm();
 }
 
+/* ★ 결정 398 — 구매양식 제출 앞단(명의 문맥·무캡처 확인)의 통신 실패는 「실패」로 접고 쉬운 한국어로 알린다.
+ *   맨 fetch + response.json() 은 끊김(TypeError)·HTML 502(SyntaxError)를 밖으로 던지고 무응답이면 끝없이 기다려
+ *   「선택 명의 확인 중…」이 영원히 남았다(점검 2026-11-21 H2). 문구 단일 출처 = api.js apiFriendlyErrorMessage(결정 359). */
+function _ofFriendlyErr(err, fallback) {
+  if (typeof apiFriendlyErrorMessage === "function") return apiFriendlyErrorMessage(err, fallback);
+  return fallback || "인터넷 연결이 불안정해요. 잠시 후 다시 시도해 주세요.";   // 옛 api.js 가 캐시에 남은 경우
+}
+/** POST(또는 method) JSON — 예외를 던지지 않는다. 시간 제한 20초(본문 읽기까지). 결과 { response, data, error }: error 가 있으면 서버 판정을 받지 못한 것(끊김·시간 초과·JSON 아님). */
+async function _ofPostJson(path, body, timeoutMs, method) {
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs || 20000) : null;
+  let response = null;
+  try {
+    response = await fetch(API_BASE_URL + path, {
+      method: method || "POST", headers: { "Content-Type": "application/json", ..._getAuthHeaders() },
+      body: JSON.stringify(body || {}), ...(controller ? { signal: controller.signal } : {}),
+    });
+    const data = await response.json();
+    return { response, data, error: "" };
+  } catch (e) {
+    const info = { name: e && e.name, message: (e && e.message) || "", networkError: !response, timeout: !!(e && e.name === "AbortError") };
+    return { response, data: null, error: _ofFriendlyErr(info, response
+      ? "서버에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요."
+      : "인터넷 연결이 불안정해요. 잠시 후 다시 시도해 주세요.") };
+  } finally { if (timer) clearTimeout(timer); }
+}
+/** 제출 함수 밖으로 던져진 예외의 마지막 정리 — 「제출 중」 표시(_submitOrderFormInProgress)를 반드시 푼다.
+ *  ㉮ 주문 요청 전 = [제출] 다시 살림 ㉯ 보냈지만 접수 0건 = [재제출](종전 전체 실패와 같음 · 같은 참여 자리는 서버가 한 번만 받는다)
+ *  ㉰ 이미 접수된 주문이 있으면 [제출]을 살리지 않는다(이중 제출 금지) — 표시만 풀고 새로고침을 안내한다. */
+function _submitOrderFormEscaped(err, st) {
+  try { console.error("[submitOrderForm] 예외로 중단:", err); } catch (_) {}
+  if (!window._submitOrderFormInProgress) return;   // 이미 정리됐다(완료 화면 이후 등)
+  if (st && st.okCount > 0) {
+    window._submitOrderFormInProgress = false;
+    const b = document.getElementById("btnOrderFormSubmit");
+    if (b) { b.disabled = true; b.innerHTML = '<i class="fas fa-check"></i> 접수됨'; }
+    showToast("주문은 접수됐어요. 다시 제출하지 마세요. 화면을 새로고침해 접수 내역을 확인해 주세요.", "warning");
+    return;
+  }
+  if (st && typeof st.resetBtn === "function") st.resetBtn(st.sent ? '<i class="fas fa-redo"></i> 재제출' : undefined);
+  else window._submitOrderFormInProgress = false;
+  showToast(_ofFriendlyErr(err, "제출을 마치지 못했어요. 다시 눌러 주세요."), "error");
+}
+
 async function _prepareIdentityApprovals(orders) {
   if (!_EMBED_CTX || _PREVIEW_MODE) return true;
   try { await _loadOrderIdentityContext(); }
-  catch (e) { showToast(e.message, "error"); return false; }
+  catch (e) { showToast(_ofFriendlyErr(e, "참여 명의를 확인하지 못했습니다."), "error"); return false; }
   for (const order of orders) {
     const st = _cardAiState[order.cid] || {};
     const hasCapture = String(order.imgThumbSrc || "").startsWith("data:");
@@ -8886,15 +10373,13 @@ async function _prepareIdentityApprovals(orders) {
       showToast("캡처 없이 제출하려면 예외 확인 버튼을 먼저 선택해주세요.", "warning");
       return false;
     }
-    const response = await fetch(API_BASE_URL + "/api/reviewer/order-identity-match/manual-confirm", {
-      method:"POST", headers:{ "Content-Type":"application/json", ..._getAuthHeaders() },
-      body:JSON.stringify(_reviewerIdentityRequestBody({
-        mode:"no_capture", manualConfirmed:true,
-        formFields:{ recipient:order.recipient, phone:order.phone, address:order.address },
-      })),
-    });
-    const data = await response.json();
-    if (!response.ok || !data?.ok) { showToast(data?.error || "무캡처 확인에 실패했습니다.", "error"); return false; }
+    const { response, data, error } = await _ofPostJson("/api/reviewer/order-identity-match/manual-confirm", _reviewerIdentityRequestBody({
+      mode:"no_capture", manualConfirmed:true,
+      formFields:{ recipient:order.recipient, phone:order.phone, address:order.address },
+    }));
+    // 결정 398: 확인을 받지 못했으면(끊김·시간 초과·HTML 502) 제출하지 않는다(fail-closed) — 부르는 쪽이 버튼을 푼다.
+    if (error) { showToast(error, "error"); return false; }
+    if (!response.ok || !data?.ok) { showToast(_ofFriendlyErr(data?.error, "무캡처 확인에 실패했습니다."), "error"); return false; }
     order.identityApprovalToken = data.approvalToken;
   }
   return true;
@@ -8903,13 +10388,12 @@ async function _prepareIdentityApprovals(orders) {
 async function _saveOrderShoppingIdIfRequested(order) {
   const checkbox = document.getElementById(order.cid + "_saveIdChk");
   if (!checkbox?.checked || !_activeIdentityContext?.selectedIdentity?.identityKey) return;
-  const response = await fetch(API_BASE_URL + "/api/reviewer/profile/identities/"
-    + encodeURIComponent(_activeIdentityContext.selectedIdentity.identityKey) + "/shopping-id", {
-    method:"PATCH", headers:{ "Content-Type":"application/json", ..._getAuthHeaders() },
-    body:JSON.stringify({ shoppingId: order.userId || "" }),
-  });
-  const data = await response.json();
-  if (!response.ok || !data?.ok) throw new Error(data?.error || "아이디를 명의에 저장하지 못했습니다.");
+  // 결정 398: 주문 접수 뒤 제출 루프 안에서 기다리는 요청이다 — 무응답이면 「제출 중」이 끝나지 않으므로 시간 제한 도우미로.
+  const { response, data, error } = await _ofPostJson("/api/reviewer/profile/identities/"
+    + encodeURIComponent(_activeIdentityContext.selectedIdentity.identityKey) + "/shopping-id",
+    { shoppingId: order.userId || "" }, 15000, "PATCH");
+  if (error) throw new Error(error);
+  if (!response.ok || !data?.ok) throw new Error(_ofFriendlyErr(data?.error, "아이디를 명의에 저장하지 못했습니다."));
   checkbox.checked = false;
 }
 
@@ -8927,6 +10411,8 @@ function _finishPreviewSubmit() {
 }
 
 async function submitOrderForm() {
+  if(_dualPurchaseController) return _dualPurchaseController.submitFromUi();
+  if(_dualPurchaseLoading || (_EMBED_CTX && new URLSearchParams(location.search).get('dual')==='1')) { showToast('동시진행 정보를 확인하지 못했습니다. 새로고침해주세요.','error'); return; }
   // ★ 최종 방어선: 재제출 등 팝업을 건너뛰는 내부 호출까지 포함해 미리보기에서는 주문이 절대 생성되지 않는다.
   if (_PREVIEW_MODE) { _finishPreviewSubmit(); return; }
   // ★ 결정 243: 인기 공고 양식 — 카드 수가 남은 참여권보다 많으면 한 번 안내(막지 않음 · [참여하러 가기]를 고르면 제출하지 않고 이동)
@@ -8938,23 +10424,38 @@ async function submitOrderForm() {
   if (window._submitOrderFormInProgress) { console.warn("[submitOrderForm] 진행 중 — 무시"); return; }
   window._submitOrderFormInProgress = true;
   const btn = document.getElementById("btnOrderFormSubmit");
+  // ★ 결정 399: 「처리 중…」으로 바꾸기 전 버튼 글자를 기억해 두고, 제출 앞단에서 멈추면(결정 398 길) 그 글자로 되돌린다.
+  //   예전엔 기본값 '제출' 로 되돌려 [구매양식 제출] 이 [제출] 로 바뀌었다. [재제출] 처럼 글자를 넘기는 길은 그대로.
+  const _btnOrigHtml = btn ? btn.innerHTML : "";
+  const _btnOrigBg = btn ? btn.style.background : "", _btnOrigColor = btn ? btn.style.color : "";
   if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 처리 중...'; }
 
   function _resetBtn(label) {
     window._submitOrderFormInProgress = false;
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = label || '<i class="fas fa-paper-plane"></i> 제출';
-      if (!label) _syncSubmissionIdentityAction();
-      // 재제출 모드가 아니면 스타일 초기화
+      const _orig = (/처리 중/.test(_btnOrigHtml) ? "" : _btnOrigHtml) || '<i class="fas fa-paper-plane"></i> 구매양식 제출';
+      btn.innerHTML = label || _orig;
       if (!label) {
-        btn.style.background = "";
-        btn.style.color = "";
+        _syncSubmissionIdentityAction();
+        // 틀 안에서는 명의 확인 줄 맞추기가 할 일이 없을 때 글자를 '제출' 로 덮는다 → 그때만 누르기 전 글자로 되돌린다
+        //   (「내 주문이 맞습니다」·「다른 캡처 올리기」·「확인 중…」 같은 명의 확인 글자는 그대로 둔다).
+        if (String(btn.textContent || "").trim() === "제출") btn.innerHTML = _orig;
+      }
+      // 재제출 모드가 아니면 스타일을 누르기 전 그대로(보통은 빈 값 = 초기화 · 이미 [재제출] 이었으면 그 빨간 모양 유지)
+      if (!label) {
+        btn.style.background = _btnOrigBg;
+        btn.style.color = _btnOrigColor;
       }
     }
   }
 
   const ctx = window._orderFormCtx || {};
+  // ★ 결정 398: 이 아래에서 어떤 예외가 나도 「제출 중」 표시를 남기지 않는다(맨 아래 catch → _submitOrderFormEscaped).
+  //   _sofSent = 주문 요청을 한 번이라도 보냈나(결과를 모르면 [재제출] — 자동으로 다시 보내지 않는다) · successCount = 접수된 건수.
+  let _sofSent = false;
+  let successCount = 0;
+  try {
   // 캠페인 구매양식은 캠페인·신청건·홀드 토큰으로 서버가 문맥을 확정한다.
   // 시트 ID·탭명·gid 및 레거시 GAS URL은 제출 조건이 아니다.
 
@@ -8989,7 +10490,7 @@ async function submitOrderForm() {
   const pickerWrap = document.getElementById("of_option_picker_wrap");
   if (pickerWrap && pickerWrap.style.display !== "none" && _selectedOptKey === null) {
     showToast("먼저 본인의 옵션을 선택해주세요.", "warning");
-    pickerWrap.scrollIntoView({ behavior: "smooth", block: "center" });
+    _ofReveal(pickerWrap).scrollIntoView({ behavior: "smooth", block: "center" });
     _resetBtn(); return;
   }
 
@@ -8999,7 +10500,7 @@ async function submitOrderForm() {
     if (unselected.length > 0) {
       showToast("옵션을 선택해주세요: " + unselected.map(([k]) => k).join(", "), "warning");
       const pickerEl = document.getElementById("of_option_picker_wrap");
-      if (pickerEl) pickerEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (pickerEl) _ofReveal(pickerEl).scrollIntoView({ behavior: "smooth", block: "center" });
       _resetBtn(); return;
     }
   }
@@ -9008,7 +10509,7 @@ async function submitOrderForm() {
     const _ofpMiss = _orderCardIds.filter(c => !_OFP.pick[c]);
     if (_ofpMiss.length) {
       showToast("구매한 상품을 골라주세요.", "warning");
-      document.getElementById(_ofpMiss[0] + "_prodPick")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      _ofReveal(document.getElementById(_ofpMiss[0] + "_prodPick"))?.scrollIntoView({ behavior: "smooth", block: "center" });
       _resetBtn(); return;
     }
   }
@@ -9091,7 +10592,7 @@ async function submitOrderForm() {
 
   if (hasError) {
     const firstErr = document.querySelector(".of-input--error");
-    if (firstErr) firstErr.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (firstErr) _ofReveal(firstErr).scrollIntoView({ behavior: "smooth", block: "center" });
     const _uniqMissing = [...new Set(_missingLabels)];
     showToast(_uniqMissing.length
       ? "필수 항목을 입력해주세요: " + _uniqMissing.join(", ")
@@ -9119,7 +10620,7 @@ async function submitOrderForm() {
       }
     }
     if (asteriskFound) {
-      if (asteriskField) asteriskField.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (asteriskField) _ofReveal(asteriskField).scrollIntoView({ behavior: "smooth", block: "center" });
       showToast("⚠️ 자동 보완되지 않은 가림 문자가 남아 있습니다.\n정확한 정보를 입력한 뒤 수동 확인해주세요.", "error");
       _resetBtn(); return;
     }
@@ -9274,7 +10775,6 @@ async function submitOrderForm() {
   }
 
   // ── 각 주문 순차 제출 ──
-  let successCount = 0;
   const mirrorStatuses = [];   // ★ 제출 응답의 시트반영 상태(queued/failed/pending_no_row) 수집 → 완료화면 즉시 안내용
 
   const results = [];   // ★ 배치: 명의별 결과(부모 화면이 단수 값 하나로 거짓말하지 않게)
@@ -9369,13 +10869,11 @@ async function submitOrderForm() {
 
     try {
       let res;
-      try { res = await gasPost(payload, 30000); } catch(e1) {
-        console.warn(`[제출 ${i+1}] gasPost 실패:`, e1.message);
-        // ★ [Node.js 이관] gasPost 재시도 (1회, 30초 타임아웃)
-        try {
-          res = await gasPost(payload, 30000);
-        } catch(e2) { throw new Error("서버 연결 실패"); }
-      }
+      // ★ 결정 398(L6): gasPost 는 끊김·시간 초과를 예외가 아니라 { ok:false, networkError } 로 돌려준다(결정 359) —
+      //   예전의 "실패하면 1회 재시도" 분기는 실행된 적이 없다. 결과를 모르는 주문을 화면이 스스로 다시 보내지 않는다
+      //   (홀드 없는 직접 링크 주문은 서버가 같은 주문을 가려 주지 못한다) → 실패 안내 + [재제출]을 사람이 누른다.
+      _sofSent = true;
+      res = await gasPost(payload, 30000);
       if (!res) throw new Error("서버 응답이 없습니다.");
 
       // ★ 결정 230: 캡처 속 상품이 고른 상품과 다르다 — 실제로 산 상품을 고르게 하고 그 값으로 다시 제출한다.
@@ -9724,6 +11222,7 @@ async function submitOrderForm() {
 
   // 성공 후 플래그 초기화
   window._forceResubmit = false;
+  if (typeof _ofPhSubmitted === "function") _ofPhSubmitted();   // ★ 결정 427 — 제출이 들어갔다: 떠나기 전 확인·다시 넣을 사진 안내·표시를 거둔다
 
   // ── 완료 화면 표시 ──
   const wrapEl   = document.getElementById("ofOrderCardsWrap");
@@ -9735,6 +11234,7 @@ async function submitOrderForm() {
   if (addBtnEl) addBtnEl.style.display = "none";
   if (guideEl)  guideEl.style.display  = "none";
   if (subBtn)   subBtn.style.display   = "none";
+  { const tabsEl = document.getElementById("ofCardTabs"); if (tabsEl) tabsEl.hidden = true; }   // 결정 353: 주문 탭 줄도 함께 접는다
   const doneMsgEl = document.getElementById("orderFormDoneMsg");
   if (doneMsgEl) {
     const total = orders.length;
@@ -9760,7 +11260,7 @@ async function submitOrderForm() {
 
   // ★ 임베드(M2): 부모(campaign.html)에 제출완료 통지 → 확정/운영자확인중 화면 전환. 저장해둔 입력값 정리.
   if (_EMBED_CTX) {
-    try { sessionStorage.removeItem(_EMBED_FORM_KEY); _batchClearDraft(); } catch (_) { /* noop */ }
+    try { sessionStorage.removeItem(_EMBED_FORM_KEY); if (_EMBED_FORM_ID_KEY) sessionStorage.removeItem(_EMBED_FORM_ID_KEY); _batchClearDraft(); } catch (_) { /* noop */ }
     // ★ 단수 campaignHold 는 "마지막 카드 값"이라 배치에서 항상 거짓말한다 → 성공분에서 파생한다.
     //   하나라도 confirmed 가 아니면 부모가 "운영자 확인 중"을 안내하도록 그 값을 올린다.
     const _okr = results.filter(r => r.ok);
@@ -9779,6 +11279,9 @@ async function submitOrderForm() {
         _embedPost({ type: "capture-uploads-done", failed });
       });
     }
+  }
+  } catch (_sofErr) {
+    _submitOrderFormEscaped(_sofErr, { sent: _sofSent, okCount: successCount, resetBtn: _resetBtn });
   }
 }
 
@@ -9860,12 +11363,40 @@ function _syncReviewerHomeSessionForReturn() {
   } catch (_) { /* 이동은 유지하고 홈에서 재로그인을 안내한다 */ }
 }
 
+/* ★ 결정 417 — 리뷰어 등록 화면(search.html#register)에서 등록·로그인을 마친 뒤 갈 곳.
+   · 공고 본인 확인 창의 [리뷰어 등록하기]로 왔으면(?returnCamp=<공고 id>) 그 공고로 — 형식 검증은 홈 returnCamp(결정 045)와 같은
+     ^[A-Za-z0-9_-]{1,64}$ (공고 id 만 받아 같은 사이트 안 경로로만 간다 = 바깥 주소로 튕기는 길 없음).
+   · 그 밖의 등록 화면 진입은 리뷰어 홈(/).
+   · 구매양식 대기(_pendingOrderForm) · 틀 안(공고 화면 구매양식) · 등록 화면이 아닌 진입(관리자 이름검색·리뷰 제출)은 null = 종전 그대로. */
+function _authDoneDest() {
+  if (window._pendingOrderForm) return null;
+  try { if (window.self !== window.top) return null; } catch (_) { return null; }
+  if (location.hash !== "#register") return null;
+  const id = new URLSearchParams(location.search).get("returnCamp");
+  if (id && /^[A-Za-z0-9_-]{1,64}$/.test(id)) return "/campaign.html?id=" + encodeURIComponent(id);
+  return "/";
+}
+/** 갈 곳이 있으면 홈 신원(iad_reviewer_user)을 같은 도우미로 적고 그 화면으로 바꿔 간다(방문 기록에 등록 화면을 남기지 않음). */
+function _authDoneLeave() {
+  const dest = _authDoneDest();
+  if (!dest) return false;
+  _syncReviewerHomeSessionForReturn();
+  window.location.replace(dest);
+  return true;
+}
+
 /** ★ 리뷰어 메인화면으로 이동 = 신규 포털(index.html)
  *  구 search.html 의 screenSearch(아이에이리뷰 리뷰내역 화면)는 더 이상 메인으로 쓰지 않는다. */
 function goToReviewerMain(tab) {
   // 구매양식 입력 상태 정리 (혹시 모를 잔여 상태 초기화)
   try { resetOrderFormForReentry(); } catch (_) {}
   window._pendingOrderForm = false;
+  // ★ 결정 413 — 리뷰 제출 화면에서 떠나면 이어서 보기 칸·beforeunload 를 끈다. 창 칸 위(일부만 제출된 완료 창)면
+  //   새 칸을 쌓지 않고 들어온 칸(홈)으로 되돌아간다 — 쌓으면 홈에서 [뒤로]가 비운 제출 화면으로 튕긴다.
+  if (window._enteredFromDirectSubmit) {
+    if (_rvBackDepth() > 0) { _rvLeaveHome(false); return; }
+    _rvDraftEnd(false);
+  }
   _syncReviewerHomeSessionForReturn();
   // 신규 리뷰어 홈(index.html = 루트)으로 전체 페이지 이동.
   // 리뷰 제출 완료 버튼은 방금 제출한 건을 확인할 수 있게 리뷰내역 탭을 지정한다.
@@ -10096,29 +11627,6 @@ document.addEventListener("click", function(e) {
 });
 
 
-/** 간단한 토스트 메시지 */
-function showToast(msg, isErr) {
-  let t = document.getElementById("_toast");
-  if (!t) {
-    t = document.createElement("div");
-    t.id = "_toast";
-    Object.assign(t.style, {
-      position:"fixed", bottom:"24px", left:"50%", transform:"translateX(-50%)",
-      background: isErr ? "#EF4444" : "#12b886",
-      color:"#fff", padding:"8px 20px", borderRadius:"20px",
-      fontSize:".82rem", fontWeight:"600", zIndex:"9999",
-      boxShadow:"0 4px 14px rgba(0,0,0,.2)", transition:"opacity .3s"
-    });
-    document.body.appendChild(t);
-  }
-  t.style.background = isErr ? "#EF4444" : "#12b886";
-  t.textContent = msg;
-  t.style.opacity = "1";
-  clearTimeout(t._tid);
-  t._tid = setTimeout(() => { t.style.opacity = "0"; }, 2500);
-}
-
-
 function closeKeyMenu() {
   const dd = document.getElementById('keyDropdown');
   if (dd) dd.style.display = 'none';
@@ -10252,6 +11760,93 @@ function _jsonpGet(fullUrl, timeoutMs) {
 const REVIEW_CAPTURE_MAX_PX  = 1600;
 const REVIEW_CAPTURE_QUALITY = 0.75;
 
+/* ★★ 결정 408 — 리뷰 사진을 **받는 규칙 단일 출처**(넣는 길 3곳 addFiles · _mrAddFiles · _csAddFiles 와 제출 두 길이 함께 쓴다).
+   ★ 판정은 **실제로 보낼(줄인 뒤) 사진**으로 한다 — 종전엔 줄이기 전 원본 크기로 막아, 휴대폰 스크린숏 몇 장(원본 합 15MB↑ ·
+     보낼 양 1MB 남짓)이 「총 용량 15MB 초과」로, 원본 11MB 캡처(줄이면 0.5MB)가 「10MB 초과」로 막혔다(점검 2026-11-24 M1).
+   ★ 형식도 **보낼 내용**(앞 몇 바이트)으로 본다 — 받는 형식은 APP_CONFIG.ALLOWED_MIME(JPG·PNG·GIF·WebP) 그대로.
+     휴대폰이 JPG 로 바꿔 줄 수 있는 사진(예 아이폰 HEIC)은 JPG 로 받고, 바꾸지 못한 파일은 쉬운 말로 돌려보낸다(L5 — 종전엔 단건만 형식을 봤다).
+   ★ 서버가 진짜 관문이다(본문 상한 express.json 15mb · app.js) — 여기 값은 그 안에 들어오게 **앞에서 알려 주는** 것뿐, 서버 상한은 그대로 둔다.
+     maxSendChars 는 한 번에 보내는 사진 글자(base64) 합 — 15MB 본문에서 이름·메모 등 나머지 칸 몫을 1MB 남긴다.
+   ★ 장수 상한은 없다(화면·서버 어디에도 없었다 — 새로 만들지 않는다). 합계 상한이 사실상 그 역할을 한다. */
+function _reviewPhotoRules() {
+  return {
+    types: APP_CONFIG.ALLOWED_MIME,           // 받는 형식(보낼 내용 기준)
+    maxFileBytes: APP_CONFIG.MAX_FILE_SIZE,   // 한 장 — 줄인 뒤 보낼 크기(10MB)
+    maxSendChars: 14 * 1024 * 1024,           // 한 번(한 칸·한 건) 보내는 사진 base64 글자 합 — 서버 본문 15MB 안
+    maxOriginalBytes: 50 * 1024 * 1024,       // 줄이기 전 원본 — 휴대폰이 읽다가 멈추지 않게(종전 10MB 보다 넉넉히)
+  };
+}
+/** 보낼 내용(base64) 앞머리로 형식을 본다 — 이름표(f.type)가 아니라 실제 바이트. 모르면 '' */
+function _reviewPhotoSniff(b64) {
+  const h = String(b64 || '').slice(0, 16);
+  if (h.startsWith('/9j/')) return 'image/jpeg';
+  if (h.startsWith('iVBORw0KGgo')) return 'image/png';
+  if (h.startsWith('R0lGOD')) return 'image/gif';
+  if (h.startsWith('UklGR') && /^UklGR.{6}XRUJQ/.test(h)) return 'image/webp';
+  return '';
+}
+/** base64 글자 수 → 실제 바이트(대략) */
+function _reviewPhotoBytes(b64) { return Math.floor(String(b64 || '').length * 3 / 4); }
+function _reviewPhotoMB(bytes) { return Math.round(bytes / (1024 * 1024)) + 'MB'; }
+function _reviewPhotoTypeHint() {
+  const label = { 'image/jpeg': 'JPG', 'image/png': 'PNG', 'image/gif': 'GIF', 'image/webp': 'WebP' };
+  return (_reviewPhotoRules().types || []).map(t => label[t] || t).join('·') + ' 사진만 올릴 수 있어요';
+}
+/** 한 번에 보낼 사진 묶음(한 칸·한 건)이 너무 큰지 — 넘으면 리뷰어가 읽을 안내, 아니면 ''.
+ *  ★ 제출 두 길이 **올리기 전에** 부른다(업로드를 시작한 뒤 던지지 않는다 — 일부만 올라가지 않게). */
+function _reviewPhotoSendCheck(list, where) {
+  const R = _reviewPhotoRules();
+  const files = Array.isArray(list) ? list : [];
+  let chars = 0, big = -1, bigLen = -1;
+  files.forEach((fo, i) => {
+    const n = String((fo && fo.b64) || '').length;
+    chars += n;
+    if (n > bigLen) { bigLen = n; big = i; }
+  });
+  if (chars <= R.maxSendChars) return '';
+  return `${where || ''}사진을 모두 합치면 한 번에 보낼 수 있는 크기를 넘어요. ` +
+    `가장 큰 ${big + 1}번째 사진을 빼고 다시 제출해 주세요.`;
+}
+/** ★ 넣는 길 3곳의 공용 몸통 — 고른 파일을 줄인 뒤(보낼 모양으로) 규칙을 보고 list 에 넣는다. 넣은 장수를 돌려준다.
+ *  넣지 못한 파일은 이유를 쉬운 말로 알린다(조용히 버리지 않는다). */
+async function _reviewPhotoAdd(list, files) {
+  _rvFailNoticeClear();   // ★ 결정 410 — 사진을 바꾸면 지난 실패 안내를 지운다(빼기 3곳도 같다)
+  const R = _reviewPhotoRules();
+  let added = 0;
+  for (const f of (files || [])) {
+    if (!f) continue;
+    const name = f.name || '사진';
+    const t = String(f.type || '');
+    if (t && !t.startsWith('image/')) { showToast(`${name}: ${_reviewPhotoTypeHint()}`, "error"); continue; }
+    if (f.size > R.maxOriginalBytes) {
+      showToast(`${name}: 사진 파일이 너무 커서 넣지 못했어요(${_reviewPhotoMB(R.maxOriginalBytes)}까지). 화면을 나눠 캡처해 다시 넣어 주세요.`, "warning");
+      continue;
+    }
+    let b64 = '';
+    try {
+      b64 = await compressImage(f);   // 보낼 모양(긴 변 1600px JPEG)으로 먼저 줄인다 — 판정은 그 다음
+    } catch (e) {
+      showToast(`${name}: 이미지 읽기 실패 (다시 선택해주세요)`, "error");
+      continue;
+    }
+    const type = _reviewPhotoSniff(b64);
+    if (!type || !(R.types || []).includes(type)) { showToast(`${name}: ${_reviewPhotoTypeHint()}`, "error"); continue; }
+    if (_reviewPhotoBytes(b64) > R.maxFileBytes) {
+      showToast(`${name}: 줄여도 ${_reviewPhotoMB(R.maxFileBytes)}가 넘어 넣지 못했어요. 화면을 나눠 캡처해 다시 넣어 주세요.`, "warning");
+      continue;
+    }
+    const used = list.reduce((a, fo) => a + String((fo && fo.b64) || '').length, 0);
+    if (used + b64.length > R.maxSendChars) {
+      showToast(`${name}: 이 칸 사진을 모두 합치면 한 번에 보낼 수 있는 크기를 넘어 넣지 못했어요. 다른 사진을 빼고 다시 넣어 주세요.`, "warning");
+      continue;
+    }
+    // size 는 종전처럼 원본 크기(기록용) — 크기 판정은 b64(보낼 내용)로만 한다. type = 보낼 내용의 실제 형식.
+    list.push({ file: f, b64, size: f.size, type, name: f.name });
+    added++;
+  }
+  return added;
+}
+
 /**
  * ★ 이미지 압축/리사이즈 (모바일 최적화)
  * - **긴 변** 기준 REVIEW_CAPTURE_MAX_PX 로 축소 (세로로 긴 캡처도 줄어든다)
@@ -10338,13 +11933,6 @@ function fileToBase64Raw(file) {
   });
 }
 
-/** ★ fileToBase64 — 이미지는 자동 압축, 그 외는 원본 변환 */
-function fileToBase64(file) {
-  if (file.type && file.type.startsWith('image/')) {
-    return compressImage(file);
-  }
-  return fileToBase64Raw(file);
-}
 function escHtml(s) {
   return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
@@ -10372,13 +11960,25 @@ document.addEventListener("keydown", e => {
 });
 
 
+/* ★ 결정 399 — 토스트는 이 함수 하나(점검 2026-11-21 L5). 예전엔 `showToast(msg, isErr)` 가 하나 더 있었고 뒤의 것이 이겨서
+ *   `showToast(…, true)`(오류로 쓴 9곳 · api.js 의 오류 안내)가 검은 일반 안내로, `"warn"` 은 없는 모양으로 떴다.
+ *   두 번째 값은 옛 참/거짓도 받는다: true → "error" · false/없음 → "info" · "warn" → "warning" · 모르는 값 → "info".
+ *   틀(iframe) 안이면 토스트 상자를 지금 보이는 자리 아래 끝에 놓는다(_ofFramePlaceToast · 틀 밖은 종전 그대로). */
+function _toastType(type) {
+  if (type === true) return "error";
+  if (type === "warn") return "warning";
+  return (type === "error" || type === "success" || type === "warning" || type === "info") ? type : "info";
+}
 function showToast(msg, type="info", duration=3500) {
   const c = document.getElementById("toastContainer");
+  if (!c) return;
+  const kind = _toastType(type);
   const t = document.createElement("div");
-  t.className = `toast ${type}`;
+  t.className = `toast ${kind}`;
   const icons = { error:"fa-circle-xmark", success:"fa-circle-check", warning:"fa-triangle-exclamation", info:"fa-circle-info" };
-  t.innerHTML = `<i class="fas ${icons[type]||"fa-circle-info"}"></i>${escHtml(msg)}`;
+  t.innerHTML = `<i class="fas ${icons[kind]}"></i>${escHtml(msg)}`;
   c.appendChild(t);
+  _ofFramePlaceToast(c);
   setTimeout(() => { t.style.transition="opacity .3s"; t.style.opacity="0"; setTimeout(()=>t.remove(),300); }, duration);
 }
 
@@ -10397,6 +11997,7 @@ function showCenterAlert(msg, duration=4000) {
     <button onclick="this.closest('#_centerAlertOverlay').remove()" style="margin-top:18px;padding:10px 32px;border:none;border-radius:8px;background:#DC2626;color:#fff;font-size:.9rem;font-weight:600;cursor:pointer">확인</button>
   </div>`;
   document.body.appendChild(overlay);
+  _ofFramePlace(overlay);   // ★ 결정 399
 
   // 자동 닫기
   if (duration > 0) {

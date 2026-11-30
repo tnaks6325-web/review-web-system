@@ -1,7 +1,7 @@
 /**
  * 공고 관리 API 베이스 — 화면마다 도달 가능한 경로가 다르다.
  *   · 관리자 대시보드 : /api/campaign/admin      (adminOrMaster)
- *   · 리뷰웹시스템[3버전]     : /api/trackb/campaigns    (내부인 열람 + 편집명단 게이트, 같은 핸들러에 위임)
+ *   · 리뷰웹시스템[3버전]     : /api/trackb/campaigns    (내부인 열람 + 공고 편집 게이트 = 내부 직원 전원(결정 380), 같은 핸들러에 위임)
  * ★ 두 네임스페이스는 **경로 모양이 동일**해서 베이스 문자열만 갈아끼우면 된다 —
  *   이 파일을 포크하지 않고 두 화면이 같은 발행·수정 로직을 쓰는 유일한 방법.
  */
@@ -631,6 +631,13 @@ function _optColumnCheckItems() {
  *   _rfPickBtn 을 재사용하지 않는 이유 = 그쪽은 hidden id 를 channel/manager 로만 매핑하고
  *   '직접입력' 폴백이 붙어 있어, 은행처럼 값이 고정된 그룹에 쓰면 엉뚱한 분기를 탄다.
  */
+/* 결정 369 — 리뷰오더 물건비에 「업체입금」(제품비를 업체가 보냄)이라고 적혀 있나.
+ *   ★ 서버 payment.service.goodsCostSaysAdvertiser 와 같은 정규식(회귀가드가 둘을 대조한다).
+ *   이체은행을 케이뱅크·하나은행으로 두면 업체에 계좌가 안 보이고 입금관리는 보류된다 → 안내 줄 + 저장 직전 확인. */
+function _rfOrderSaysAdv(goodsCostType) { return /업체\s*입금/.test(String(goodsCostType == null ? "" : goodsCostType)); }
+const RF_ORDER_ADV_HINT = v => `작업오더 물건비 "${v}" — [자동]으로 두면 업체가 작업에 연결될 때 「제품비 업체 · 리뷰비 케이뱅크」(리뷰비가 없으면 「업체입금」)로 자동 설정돼요. 케이뱅크·하나은행을 직접 고르면 업체 화면에 계좌가 안 보이고 입금관리에서 보류돼요.`;
+const RF_ORDER_ADV_CONFIRM = "작업오더 물건비가 「업체입금」인데 이체은행을 우리 은행으로 저장합니다.\n\n· 업체 화면에 리뷰어 계좌가 보이지 않아 업체가 제품비를 보낼 수 없습니다\n· 우리 입금관리에서는 이 작업이 보류됩니다(제품비를 우리가 또 보내지 않게)\n· [자동]으로 두면 업체가 연결될 때 「제품비 업체 · 리뷰비 케이뱅크」(리뷰비가 없으면 「업체입금」)로 자동 설정됩니다\n\n그래도 우리 은행으로 저장할까요?";
+
 /**
  * ★ 086: [자동]일 때 무슨 근거로 어느 은행이 되는지 화면에 보여준다.
  *   판정 규칙은 서버(payment.service.bankFromGoodsCostType)와 같아야 하므로 문자열도 같이 맞춘다.
@@ -639,10 +646,21 @@ function _optColumnCheckItems() {
 function _rfTransferHint(goodsCostType) {
   window._rfLastGoodsCost = goodsCostType;   // 업체입금에서 다른 은행으로 돌아갈 때 안내를 되살리는 재료
   const el = document.getElementById("rf_transfer_bank_hint");
-  if (!el) return;
+  if (!el) {
+    /* 결정 369 — 안내 줄이 없는 모양(설정 표 · 작업보드 모집공고 창)은 업체입금 전용 줄에 말한다.
+       업체입금 계열을 이미 고른 상태면 그 안내(_rfAdvPayoutHint)가 우선이라 건드리지 않는다. */
+    const adv = document.getElementById("rf_transfer_bank_adv");
+    if (adv && !_rfIsGoodsAdv((document.getElementById("rf_transfer_bank") || {}).value || "")) {
+      const on = _rfOrderSaysAdv(goodsCostType);
+      adv.textContent = on ? RF_ORDER_ADV_HINT(String(goodsCostType).trim()) : "";
+      adv.hidden = !on;
+    }
+    return;
+  }
   const base = "현금이체 → 하나은행 · 수수료(세금계산서) → 케이뱅크";
   const v = String(goodsCostType || "").trim();
   if (!v) { el.textContent = base; el.style.color = "#8B94A1"; return; }
+  if (_rfOrderSaysAdv(v)) { el.textContent = RF_ORDER_ADV_HINT(v); el.style.color = "#B3382E"; return; }   // 결정 369
   const bank = /현금/.test(v) ? "하나은행" : (/계산서|세금|수수료/.test(v) ? "케이뱅크" : "");
   if (!bank) { el.textContent = `작업오더 물건비 "${v}" — 은행을 정할 수 없어요. 직접 골라주세요`; el.style.color = "#B3382E"; return; }
   // 한글 조사 — 받침 있으면 '으로', 없으면 '로'("케이뱅크으로"가 되던 것)
@@ -1038,15 +1056,27 @@ function rfRenderTimePicker() {
 function rfOpenTimePicker(fieldId) {
   if (_isRecruitAutoOrder()) return;
   _rfActiveTimePickerField = fieldId;
-  document.getElementById("rf_time_picker")?.removeAttribute("hidden");
+  const picker = document.getElementById("rf_time_picker");
+  picker?.removeAttribute("hidden");
+  // 시간 패널은 「구매 · 배송」 묶음(.rf-sync-sub)과 행 묶음(.row-form) 안에 떠 있는데, 둘 다
+  // 둥근 테두리 때문에 overflow:hidden 이라 패널이 첫 줄(00~05시)만 보이고 나머지 시가 잘려
+  // 고를 수 없었다(2026-11-06 신고 · 07시 오픈 작업). 모집 시작일 달력과 같은 방식으로
+  // 열려 있는 동안만 잘라내기를 푼다 — 닫기는 rfCloseTimePicker 한 곳에서 되돌린다.
+  _rfTimePickerClipHosts(picker).forEach(host => host.classList.add("calendar-open"));
   [["rf_window_start", "rf_window_start_button"], ["rf_window_end", "rf_window_end_button"]].forEach(([, buttonId]) => {
     document.getElementById(buttonId)?.setAttribute("aria-expanded", String(buttonId === `${fieldId}_button`));
   });
   rfRenderTimePicker();
 }
 
+function _rfTimePickerClipHosts(picker) {
+  return [picker?.closest(".row-form"), picker?.closest(".rf-sync-sub")].filter(Boolean);
+}
+
 function rfCloseTimePicker() {
-  document.getElementById("rf_time_picker")?.setAttribute("hidden", "");
+  const picker = document.getElementById("rf_time_picker");
+  picker?.setAttribute("hidden", "");
+  _rfTimePickerClipHosts(picker).forEach(host => host.classList.remove("calendar-open"));
   ["rf_window_start_button", "rf_window_end_button"].forEach(id => document.getElementById(id)?.setAttribute("aria-expanded", "false"));
 }
 
@@ -1223,6 +1253,8 @@ function rfSetInflowType(type, button, opts) {
   // ★ 사람이 누른 순간부터는 사람이 정한 값 — 출처 안내를 지운다.
   //   (모달 오픈 말미의 동기화 호출은 `{silent:true}` 라 표식을 유지한다.)
   if (!(opts && opts.silent)) window._rfInflowOrigin = "";
+  // ★ 결정 333 — 사람이 위 버튼을 누르면 **모든 상품에 적용**(상품마다 정한 값을 지운다 = 공고 전체 값을 따름)
+  if (!(opts && opts.silent)) document.querySelectorAll("#rf_opt_rows .rf-gp").forEach(b => { b.dataset.inflow = ""; });
   const hidden = document.getElementById("rf_inflow_type_value");
   if (hidden) hidden.value = value;
   const root = document.getElementById("rf_inflow_type_ui");
@@ -1230,6 +1262,7 @@ function rfSetInflowType(type, button, opts) {
   _renderInflowOriginNote();
   syncRecruitProductMainUrl();
   if (typeof _rfRefreshCards === "function") _rfRefreshCards();
+  if (typeof _optSummary === "function") _optSummary();   // 결정 333 — 가이드 경고는 유입방식에 따라 달라진다
 }
 
 /**
@@ -1524,18 +1557,44 @@ function rfSetRepurchaseCustomDays(input) {
 window.rfSetRepurchaseDays = rfSetRepurchaseDays;
 window.rfSetRepurchaseCustomDays = rfSetRepurchaseCustomDays;
 
-/** "2시~4시" / "14:00~16:00" / "17시 오픈 이후~19시까지" → {start:'14:00', end:'16:00'} (실패 시 null)
- *  구매시간대 특성상 1~8시는 오후로 해석(+12). 프리필용 — 최종 확정은 관리자 확인. */
+/** 구매시간 글자 → {start:'HH:MM', end:'HH:MM'} (실패 시 null). 프리필용 — 최종 확정은 관리자 확인.
+ *  ★★★ 24시간 보통의 한국시간(결정 381 · 완화 금지) — `07:00`·`7시` = 오전 7시, 오전/오후가 붙을 때만 오후로 읽는다.
+ *  ★★★ 서버 사본 `server/src/utils/purchaseTimeWindow.js` 와 **본문 글자 그대로 같다**(가드 `inflowSourceEdit.test.js` ②). */
 function _parsePurchaseTime(text) {
-  const m = /(\d{1,2})(?::(\d{2}))?\s*시?[^\d~\-]*[~\-][^\d]*(\d{1,2})(?::(\d{2}))?\s*시?/.exec(String(text || ""));
+  // 숫자 바로 뒤가 날짜(일·월·년·「11/19」·「11.19」)면 시간이 아니다 · 「부터」는 시·:MM 이 붙은 숫자끼리만(PR #1841 리뷰)
+  const P = (u) => '(?:(오전|오후|아침|새벽|저녁|밤|낮|a\\.?m\\.?|p\\.?m\\.?)\\s*)?(?:(정오|자정)|(\\d{1,2})(?!\\d|\\s*(?:일|월|년)|\\s*[/.]\\s*\\d)(?:\\s*:\\s*(\\d{2})|\\s*시(?:\\s*(\\d{1,2})\\s*분|\\s*(반))?)' + u + ')(?:\\s*(a\\.?m\\.?|p\\.?m\\.?)(?![a-z]))?';
+  const m = new RegExp('(?:^|[^\\d/])' + P('?') + '[^\\d~\\-–—〜～]*?[~\\-–—〜～][^\\d]*?' + P('?')
+    + '|(?:^|[^\\d/])' + P('') + '[^\\d~\\-–—〜～]*?부터[^\\d]*?' + P(''), 'i').exec(String(text || ''));
   if (!m) return null;
-  let h1 = parseInt(m[1], 10), m1 = parseInt(m[2] || "0", 10);
-  let h2 = parseInt(m[3], 10), m2 = parseInt(m[4] || "0", 10);
-  if (h1 >= 1 && h1 <= 8) h1 += 12;
-  if (h2 >= 1 && h2 <= 8) h2 += 12;
-  if (h1 > 23 || h2 > 24 || m1 > 59 || m2 > 59 || (h2 * 60 + m2) <= (h1 * 60 + m1)) return null;
-  const pad = n => String(n).padStart(2, "0");
-  return { start: `${pad(h1)}:${pad(m1)}`, end: `${pad(h2 === 24 ? 24 : h2)}:${pad(m2)}` };
+  const o = (m[2] || m[3]) ? 0 : 14;
+  const kind = (w) => {
+    const x = String(w || '').toLowerCase().replace(/\./g, '');
+    if (!x) return '';
+    if (x === 'am' || x === '오전' || x === '아침' || x === '새벽') return 'am';
+    if (x === '낮') return 'day';
+    return x === '밤' ? 'night' : 'pm';
+  };
+  const point = (i, inherit, from) => {
+    if (m[i + 1]) return { h: m[i + 1] === '정오' ? 12 : 0, mi: 0, mer: '' };
+    const own = kind(m[i] || m[i + 6]);
+    const mer = own || inherit;
+    let h = parseInt(m[i + 2], 10);
+    const mi = m[i + 3] !== undefined ? parseInt(m[i + 3], 10) : (m[i + 4] !== undefined ? parseInt(m[i + 4], 10) : (m[i + 5] ? 30 : 0));
+    // 물려받은 오전/오후: 끝 0시·00:00·24시 = 자정 그대로 · 끝 12시 = 시작 뒤에 오는 12시(정오, 아니면 자정)
+    if (!own && mer && (h === 0 || h === 24)) return { h, mi, mer };
+    if (!own && mer && h === 12) return { h: 12 * 60 + mi > from ? 12 : 24, mi, mer };
+    if (mer === 'am') h = h === 12 ? 0 : (h <= 11 ? h : NaN);
+    else if (mer === 'day') h = h === 12 ? 12 : (h >= 1 && h <= 6 ? h + 12 : NaN);
+    else if (mer) h = h === 12 ? (mer === 'night' ? 0 : 12) : (h >= 1 && h <= 11 ? h + 12 : (h >= 13 ? h : NaN));
+    return { h, mi, mer };
+  };
+  const a = point(1 + o, '', -1);
+  const b = point(8 + o, a.mer, a.h * 60 + a.mi);
+  if (b.h === 0 && b.mi === 0) b.h = 24;
+  if (!(a.h >= 0 && a.h <= 23) || !(b.h >= 0 && b.h <= 24) || !(a.mi <= 59) || !(b.mi <= 59) || (b.h === 24 && b.mi > 0)
+    || (b.h * 60 + b.mi) <= (a.h * 60 + a.mi)) return null;
+  const pad = n => String(n).padStart(2, '0');
+  return { start: `${pad(a.h)}:${pad(a.mi)}`, end: `${pad(b.h)}:${pad(b.mi)}` };
 }
 
 /** 유입가이드 HTML → 미리보기 평문 (원본은 _wdInflowRawHtml에 보존, 여긴 관리자 확인용)
@@ -2316,9 +2375,11 @@ function participationCheckErrors() {
   const manager = document.getElementById("rf_manager")?.value.trim() || "";
   const channel = document.getElementById("rf_channel")?.value.trim() || "";
   const startDate = document.getElementById("rf_start_date")?.value || "";
+  // ★ 결정 409: 네이버예약리뷰는 구매채널·모집 시작일·하루 인원이 없다(날짜별 인원은 리뷰오더가 정하고 리뷰어가 날짜를 고른다)
+  const _wkBooking = ["booking", "receipt"].includes(document.getElementById("rf_work_kind")?.value || "");   // ★ 결정 434: 영수증리뷰도 같다(매장 방문 · 남은 영수증이 정원)
   if (!manager) errs.push("담당자를 선택해주세요");
-  if (!channel) errs.push("구매채널을 선택해주세요");
-  if (!startDate) errs.push("모집 시작일을 입력해주세요");
+  if (!channel && !_wkBooking) errs.push("구매채널을 선택해주세요");
+  if (!startDate && !_wkBooking) errs.push("모집 시작일을 입력해주세요");
   const ws = document.getElementById("rf_window_start")?.value || "";
   const we = document.getElementById("rf_window_end")?.value || "";
   // 자율주문(종일 오픈) = 양쪽 모두 비움 허용. 한쪽만 입력/역전은 오류(서버 게이트와 동일 규칙)
@@ -2327,7 +2388,7 @@ function participationCheckErrors() {
   // ★ 127: 블로그는 '그날 정원' 개념이 없다(구매일 미정·승인제) — 일건수 요구를 면제한다.
   //   저장 payload 가 총모집(무제한이면 9999)으로 자동 채우므로 서버 게이트도 통과한다.
   const _wkBlog = (document.getElementById("rf_work_kind")?.value || "") === "blog";
-  if (!(dl >= 1) && !_wkBlog) errs.push("하루 진행 인원(1 이상)을 입력해주세요");
+  if (!(dl >= 1) && !_wkBlog && !_wkBooking) errs.push("하루 진행 인원(1 이상)을 입력해주세요");
   return errs;
 }
 function renderPartCheck() {
@@ -2384,6 +2445,7 @@ function renderPartCheck() {
    ═══════════════════════════════════════ */
 /** 현재 진행상품 입력 모드 — 'none'(옵션 없는 작업) | 'opt'(옵션 있는 작업) */
 function _prodMode() {
+  if (typeof rfDualActive === "function" && rfDualActive()) return "none";
   /* ★★ 결정 277(사용자 확정 2026-10-22 「3.가」) — 공고 전체의 "옵션 없는/있는 작업" 스위치는 없다.
      상품 카드마다 옵션 있음·없음을 고르고(인트라넷 리뷰오더 상품 카드와 같다), 저장 모양(선택지 원장 유무)은
      **카드 구성에서 정해진다** — 작업오더 → 공고 자동 생성 규칙(`_woProductMode`)과 같은 규칙:
@@ -2501,11 +2563,25 @@ function _buildProdGroup(g) {
       '<button type="button" data-unit="product">옵션 없음</button>' +
       '<button type="button" data-unit="option">옵션 있음</button>' +
     '</span>' +
+    // ★ 결정 333 — 이 상품의 유입방식(상품이 둘 이상일 때만 보인다 · 하나면 위 「유입 방식」이 곧 이 상품 값)
+    '<span class="rf-gp-inflow" role="group" aria-label="이 상품의 유입방식">' +
+      '<button type="button" data-inflow="guide">가이드유입</button>' +
+      '<button type="button" data-inflow="link">링크유입</button>' +
+    '</span>' +
     '<span class="rf-gp-total" title="옵션 모집인원 합계(자동)">–</span>' +
     '<span class="rf-card-sp"></span>' +
     '<button type="button" class="rf-gp-shop" title="열어 둔 쇼핑몰 상품 페이지에서 상품명·주소·금액·옵션을 읽어 옵니다">쇼핑몰에서 가져오기</button>' +
     '<button type="button" class="rf-gp-del" title="이 상품(옵션 전체) 삭제">삭제</button>';
   box.appendChild(head);
+  // ★ 결정 333 — 줄에 저장된 유입방식(같은 상품의 줄은 같은 값). '' = 공고 전체 값을 따름.
+  box.dataset.inflow = (rows0.map(r => _rfUnitInflow(r.inflowType ?? r.inflow_type)).find(Boolean)) || "";
+  head.querySelectorAll(".rf-gp-inflow button").forEach(btn => {
+    btn.onclick = () => {
+      box.dataset.inflow = btn.dataset.inflow === "guide" ? "guide" : "link";
+      _rfPaintCardInflows({ settle: true });
+      _optSummary(); renderPartCheck(); _syncPreviewFromOptRows();
+    };
+  });
   const main = document.createElement("div");
   main.className = "rf-card-main";
   main.innerHTML =
@@ -2521,6 +2597,7 @@ function _buildProdGroup(g) {
   nameEl.addEventListener("input", () => {
     box.querySelectorAll(".rf-opt-row .rf-opt-prod").forEach(i => { i.value = nameEl.value; });
     _optSummary(); renderPartCheck(); _syncPreviewFromOptRows();
+    if (document.getElementById("rf_inflow_mixed_note")) _rfPaintCardInflows();   // 상품별 유입 안내의 상품 이름도 따라 바뀐다
   });
   // 상품 메인 주소 → 옵션 없는 상품이면 그 줄 주소(= 선택지 주소)도 같은 값 · 첫 상품이면 공고 상품 페이지(랜딩)도 같은 값
   let prevPu = urlEl.value;
@@ -2535,6 +2612,7 @@ function _buildProdGroup(g) {
     _optSummary(); renderPartCheck(); _syncPreviewFromOptRows();
   });
   head.querySelector(".rf-gp-del").onclick = () => {
+    if (typeof rfDualActive === "function" && rfDualActive()) return rfDualError("동시진행 상품을 지우는 전환은 지원하지 않습니다.");
     _ugDropBox(box);
     box.remove(); _optSummary(); renderPartCheck(); _syncPreviewFromOptRows(); _syncGroupTotals();
   };
@@ -2550,6 +2628,7 @@ function _buildProdGroup(g) {
   const add = document.createElement("button");
   add.type = "button"; add.className = "rf-gp-add"; add.textContent = "+ 옵션 추가";
   add.onclick = () => {
+    if (typeof rfDualActive === "function" && rfDualActive()) return rfDualError("동시진행에는 옵션을 추가할 수 없습니다.");
     body.appendChild(_buildOptRowEl({ productName: nameEl.value }));
     _ugAttachAll();
     _optSummary(); renderPartCheck(); _syncPreviewFromOptRows(); _syncGroupTotals();
@@ -2565,6 +2644,7 @@ function _buildProdGroup(g) {
   head.querySelectorAll(".rf-gp-unit button").forEach(btn => {
     btn.onclick = () => {
       const u = btn.dataset.unit === "product" ? "product" : "option";
+      if (typeof rfDualActive === "function" && rfDualActive()) return rfDualError("동시진행은 옵션 없는 상품 하나만 지원합니다.");
       if (box.dataset.unit === u) return;
       if (u === "product") {
         const rows = Array.from(box.querySelectorAll(".rf-opt-row"));
@@ -2606,6 +2686,7 @@ function _syncGroupTotals() {
 
 /** [＋ 상품 추가] — 옵션 없는 작업이면 상품 한 줄, 옵션 있는 작업이면 상품 그룹 하나를 더한다 */
 function addOptRow(data) {
+  if (typeof rfDualActive === "function" && rfDualActive()) return rfDualError("동시진행에는 상품을 더할 수 없습니다.");
   const wrap = document.getElementById("rf_opt_rows");
   if (!wrap) return;
   window._rfForcedNone = false;   // 사람이 상품을 더했다 — 이제 카드 구성 규칙(_prodMode)대로
@@ -2631,7 +2712,80 @@ function _rfRefreshCards() {
   });
   const wrap = document.getElementById("rf_opt_wrap");
   const inflow = document.getElementById("rf_inflow_type_value");
-  if (wrap) wrap.dataset.inflow = (inflow && inflow.value === "guide") ? "guide" : "link";
+  if (wrap) {
+    wrap.dataset.inflow = (inflow && inflow.value === "guide") ? "guide" : "link";
+    wrap.classList.toggle("rf-multi", boxes.length > 1 && window._rfUnitInflowOk !== false);   // 상품이 둘 이상일 때만 상품별 유입 선택을 보인다
+  }
+  _rfPaintCardInflows();
+  if (typeof rfDualPaint === "function") rfDualPaint();
+}
+
+/* ══ 결정 333 — 상품마다 유입방식 ═══════════════════════════════════════════════
+   카드의 data-inflow = 사람이 그 상품에 정한 값('' = 공고 전체 값을 따름) · data-eff-inflow = 실제로 쓰는 값.
+   저장 약속은 리뷰오더와 같다: 모두 같으면 공고 전체 값 하나(줄 값 ''), 다르면 공고 전체 'guide' + 줄마다 그 상품 값. */
+function _rfUnitInflow(v) { return (v === "guide" || v === "link") ? v : ""; }
+function _rfTopInflow() { return document.getElementById("rf_inflow_type_value")?.value === "guide" ? "guide" : "link"; }
+function _rfInflowPlan() {
+  const top = _rfTopInflow();
+  const boxes = Array.from(document.querySelectorAll("#rf_opt_rows .rf-gp"));
+  const effOf = b => (window._rfUnitInflowOk !== false && _rfUnitInflow(b.dataset.inflow)) || top;   // 카드 선택을 숨긴 창은 위 값만
+  const kinds = new Set(boxes.map(effOf));
+  const mixed = kinds.size > 1;
+  return {
+    mixed,
+    campaign: mixed ? "guide" : (kinds.size ? [...kinds][0] : top),
+    unitOf: b => (mixed && b) ? effOf(b) : "",
+  };
+}
+/** 카드마다 실제 유입방식을 칠한다. settle = 사람이 카드를 눌렀다 — 모두 같아지면 그 값을 위 버튼으로 올리고 카드 값은 지운다(따름). */
+function _rfPaintCardInflows(opts) {
+  const boxes = Array.from(document.querySelectorAll("#rf_opt_rows .rf-gp"));
+  // 상품이 하나뿐이면 카드 선택은 숨겨져 있다 — 그 값은 위 버튼으로 올린다(보이는 값과 저장되는 값이 갈리지 않게)
+  // 상품을 지워 남은 카드가 모두 같아진 경우도 위 버튼으로 올린다 — 위 버튼이 저장될 값과 다르게 보이지 않게(Codex P2)
+  if ((opts && opts.settle) || boxes.length <= 1 || boxes.some(b => _rfUnitInflow(b.dataset.inflow))) {
+    const plan = _rfInflowPlan();
+    if (!plan.mixed && boxes.length) {
+      const hidden = document.getElementById("rf_inflow_type_value");
+      // 「작업오더에서 불러온 값」 안내는 값이 실제로 바뀌었거나 사람이 눌렀을 때만 지운다(다시 그리기마다 지우면 안내가 사라진다 · 검토 지적)
+      if (hidden && hidden.value !== plan.campaign) { hidden.value = plan.campaign; window._rfInflowOrigin = ""; }
+      if (opts && opts.settle) window._rfInflowOrigin = "";
+      boxes.forEach(b => { b.dataset.inflow = ""; });
+    }
+  }
+  const top = _rfTopInflow();
+  const plan = _rfInflowPlan();
+  boxes.forEach(b => {
+    const eff = _rfUnitInflow(b.dataset.inflow) || top;
+    b.dataset.effInflow = eff;
+    b.querySelectorAll(".rf-gp-inflow button").forEach(x => x.classList.toggle("on", x.dataset.inflow === eff));
+  });
+  const ui = document.getElementById("rf_inflow_type_ui");
+  if (ui) ui.querySelectorAll("button").forEach(x => x.classList.toggle("active", !plan.mixed && x.dataset.inflow === top));
+  let note = document.getElementById("rf_inflow_mixed_note");
+  if (!plan.mixed) { if (note) note.remove(); return; }
+  if (!note && ui) {
+    // ★ 줄 **바깥** 아래에 둔다 — 버튼과 같은 칸에 넣으면 버튼이 밀려 찌그러진다(실측 캡처)
+    const row = ui.closest(".form-row") || ui.parentNode;
+    if (row && row.parentNode) {
+      note = document.createElement("div");
+      note.id = "rf_inflow_mixed_note";
+      note.className = "rf-inflow-mixed";
+      row.parentNode.insertBefore(note, row.nextSibling);
+    }
+  }
+  if (note) {
+    // 상품마다 한 줄 — 「21호 수건 가이드유입」(사용자 확정 2026-11-04 「1」)
+    note.textContent = "";
+    const head = document.createElement("div");
+    head.textContent = "상품마다 유입방식이 다릅니다 — 위 버튼을 누르면 모든 상품이 그 방식으로 바뀝니다.";
+    note.appendChild(head);
+    boxes.forEach((b, i) => {
+      const line = document.createElement("div");
+      const nm = String(b.querySelector(".rf-gp-name")?.value || "").trim() || ("상품 " + (i + 1));
+      line.textContent = nm + " " + (b.dataset.effInflow === "link" ? "링크유입" : "가이드유입");
+      note.appendChild(line);
+    });
+  }
 }
 
 /** 첫 상품 카드의 메인 주소 = 공고 상품 페이지(랜딩) — 사람이 그 칸을 고쳤을 때만 옮긴다(불러온 값은 건드리지 않는다). */
@@ -2819,6 +2973,7 @@ function _buildOptRowEl(data) {
   if (status === "closed") row.querySelector(".rf-opt-name").title = "마감된 옵션(참여자 보호로 유지) — 재개 버튼으로 다시 모집할 수 있어요";
   row.querySelectorAll("input").forEach(i => i.addEventListener("input", () => { _optSummary(); renderPartCheck(); _syncPreviewFromOptRows(); }));
   const dropUnit = () => {   // ★ 껍데기째 — 행만 지우면 선택지 가이드 블록이 고아로 남는다
+    if (typeof rfDualActive === "function" && rfDualActive()) return rfDualError("동시진행 상품의 인원 줄은 삭제할 수 없습니다.");
     _ugDrop(row.dataset.ig);
     unitEl.remove(); _optSummary(); renderPartCheck(); _syncPreviewFromOptRows(); _syncGroupTotals();
   };
@@ -2826,6 +2981,7 @@ function _buildOptRowEl(data) {
   if (del) del.onclick = dropUnit;
   const plus = row.querySelector(".rf-opt-plus");
   if (plus) plus.onclick = () => {
+    if (typeof rfDualActive === "function" && rfDualActive()) return rfDualError("동시진행에는 옵션을 추가할 수 없습니다.");
     const box = unitEl.closest(".rf-gp");
     const next = _buildOptRowEl({ productName: box ? String(box.querySelector(".rf-gp-name")?.value || "") : "" });
     if (unitEl.nextSibling) unitEl.parentNode.insertBefore(next, unitEl.nextSibling); else unitEl.parentNode.appendChild(next);
@@ -2923,6 +3079,7 @@ function _markDupProductNames() {
  * ★ 자동은 제안까지 — 사람이 스위치로 언제든 바꾼다.
  */
 function renderOptRows(options, opts) {
+  if (typeof rfDualRenderInput === "function" && rfDualRenderInput(options, opts)) return;
   const wrap = document.getElementById("rf_opt_rows");
   if (!wrap) return;
   const list = options || [];
@@ -2960,6 +3117,7 @@ function renderOptRows(options, opts) {
       inflowGuideHtml: o.inflowGuideHtml ?? o.inflow_guide_html ?? "",
       inflowGuideImages: o.inflowGuideImages ?? o.inflow_guide_images ?? [],
       thumbnailUrl: o.thumbnailUrl ?? o.thumbnail_url ?? "",   // ★ 결정 214
+      inflowType:  _rfUnitInflow(o.inflowType ?? o.inflow_type),   // ★ 결정 333 — 줄 유입방식('' = 공고 전체 값)
       status:      o.status === "closed" ? "closed" : "active",
     };
   }));
@@ -2971,6 +3129,10 @@ function renderOptRows(options, opts) {
  * 옵션이 없는 단일상품 공고는 원문만으로 행을 만든다(표가 비어 보이지 않게).
  */
 function renderOptRowsWithProduct(options, productLines, campaign) {
+  if (typeof rfRestoreDualChannelProduct === "function" && campaign?.work_detail
+      && Object.prototype.hasOwnProperty.call(campaign.work_detail, "dualChannelProduct")) {
+    return rfRestoreDualChannelProduct(campaign.work_detail.dualChannelProduct, campaign);
+  }
   const parsed = parseProductLinesToRows(productLines);
   const byOpt = new Map();
   parsed.forEach(r => { if (r.optKey) byOpt.set(r.optKey, r); });
@@ -2986,8 +3148,11 @@ function renderOptRowsWithProduct(options, productLines, campaign) {
     renderOptRows(parsed.map((r, i) => ({
       /* ★ 옵션 없는 공고의 원문은 발행 폼이 **한 줄에 상품 하나**로 쓴다("상품명 - 결제금액 N원").
          그래서 한 덩어리 줄이 앞 줄 상품명을 이어받으면(inherited) 틀린다 — "린스" 가 "샴푸 린스" 가 되어
-         손대지 않은 저장 한 번에 둘째 상품부터 이름이 바뀌었다(2026-10-22 실측). 같은 줄 조각만 되붙인다(결정 042). */
-      productName: (r.inherited && r.optKey) ? r.optKey : [r.productName, r.optKey].filter(Boolean).join(" "),
+         손대지 않은 저장 한 번에 둘째 상품부터 이름이 바뀌었다(2026-10-22 실측). 같은 줄 조각만 되붙인다(결정 042).
+         ★★ 결정 382 — 되붙일 땐 **그 줄 원문**(금액만 걷어낸 것)을 쓴다. 조각을 공백으로 이으면 구분자
+         「/ - – | ·」가 지워져, 열고 그대로 저장만 해도 상품 줄이 바뀌었다(2026-11-18 세라모사이드).
+         원문이 비는 줄(금액만 있는 줄)만 종전 규칙으로 접는다. */
+      productName: r.lineName || ((r.inherited && r.optKey) ? r.optKey : [r.productName, r.optKey].filter(Boolean).join(" ")),
       optKey: "", payAmount: r.payAmount,
       // ★ 결정 277 — 원장 없는 공고의 상품 주소 = 공고 상품 페이지(랜딩) — 첫 카드에만(나머지는 모른다)
       optionUrl: i === 0 ? String(fallback.landing_url || "") : "",
@@ -3099,10 +3264,13 @@ function _optUnitEntries(opts) {
 function readOptRows() {
   const out = [];
   if (_prodMode() !== "opt") return out;
+  const inflowPlan = _rfInflowPlan();
   _optUnitEntries().forEach(({ row: r, optKey, unitKind, productName }) => {
     const optionUrl = String(r.querySelector(".rf-opt-url")?.value || "").trim();
     const guide = _ugCompose(r, r.dataset.ig);
     out.push({
+      // ★ 결정 333 — 상품마다 다를 때만 그 상품 값, 모두 같으면 ''(공고 전체 값을 따름 · 리뷰오더와 같은 약속)
+      inflowType:    inflowPlan.unitOf(r.closest(".rf-gp")),
       optKey,
       prevOptKey:    String(r.dataset.origKey || ""),
       productName,
@@ -3137,13 +3305,16 @@ function _rfRowProductUrl(row, unitKind) {
 /** 가이드유입 신규 공고는 실제 참여 가능한 모든 선택지에 안내가 있어야 한다.
  * 글 또는 사진만 있어도 유효하며, 마감 선택지는 리뷰어가 고를 수 없으므로 제외한다. */
 function validateActiveUnitInflowGuides(inflowType) {
-  if (inflowType !== "guide") return "";
   // 옵션 없는 단일상품은 아직 선택지 원장을 만들지 않는다. 이 모드에 전용 가이드 입력을
   // 제공하지 않으면서 검증만 걸면 새 공고를 저장할 수 없으므로, 실제 저장 선택지가 있는
   // 옵션 모드에서만 이 검증을 적용한다.
   if (_prodMode() !== "opt") return "";
   const missing = [];
   _optUnitEntries({ activeOnly: true }).forEach(({ row, optKey, productName }) => {
+    // ★ 결정 333 — 판정은 그 줄이 실제로 쓰는 유입방식(카드 값 → 없으면 공고 전체 값). 링크유입 상품은 가이드가 필요 없다(서버 guideMissingUnits 와 같은 규칙).
+    const box = row.closest(".rf-gp");
+    const eff = (box && box.dataset.effInflow) || (inflowType === "guide" ? "guide" : "link");
+    if (eff !== "guide") return;
     const guide = _ugCompose(row, row.dataset.ig);
     if (String(guide.html || "").trim() || (Array.isArray(guide.images) && guide.images.length)) return;
     missing.push(optKey || productName || "이름 없는 선택지");
@@ -3260,6 +3431,16 @@ function parseProductLinesToRows(text, fallbackProductName) {
       .replace(/[\d,]{4,}\s*원/g, "")
       .replace(/[\s\-·/|]+$/, "")
       .trim();
+    /* ★★ 결정 382 — 금액만 걷어낸 **그 줄 원문**(구분자 `/ - – | ·`·공백 그대로).
+       옵션 없는 공고·오더는 아래 조각 분해(옵션 추측)를 쓰지 않고 이 값을 상품명으로 쓴다 —
+       조각을 공백으로 되붙이면 「(피치 / 레몬 / 스트로베리)」가 열고 저장만 해도
+       「(피치 레몬 스트로베리)」로 바뀌었다(2026-11-18 세라모사이드 공고 실측).
+       ★ 「N원」은 결제금액 표기가 없을 때(그게 금액일 때)만 걷는다 — 「(2,000원 할인)」 같은 상품명 글자를 지키려고. */
+    const lineName = (mPay
+      ? line.replace(/\s*결제금액\s*[\d,]+\s*원?/g, "")
+      : line.replace(/\s*[\d,]{4,}\s*원/g, ""))
+      .replace(/^[\s\-–·/|]+|[\s\-–·/|]+$/g, "")
+      .trim();
     const parts = rest.split(/\s*[-–/|·]\s*/).map(p => p.trim()).filter(Boolean);
     let productName = "", optKey = "", inherited = false;
     if (parts.length >= 2) { productName = parts[0]; optKey = parts.slice(1).join(" "); }
@@ -3283,7 +3464,7 @@ function parseProductLinesToRows(text, fallbackProductName) {
     }
     if (!productName && !optKey && !pay) continue;
     if (productName) lastProd = productName;
-    rows.push({ productName: productName || lastProd, optKey, payAmount: pay, inherited });
+    rows.push({ productName: productName || lastProd, optKey, payAmount: pay, inherited, lineName });
   }
   return rows;
 }
@@ -3293,6 +3474,10 @@ function parseProductLinesToRows(text, fallbackProductName) {
  *    텍스트 분해가 상품명 속 하이픈·빗금을 옵션처럼 쪼개도 옵션으로 승격시키지 않는다.
  *    (2026-08-07 우레온 건: 상품명 조각이 옵션명이 되어 공고가 잠겼다) */
 function applyProductRowsFromOrder(prefill) {
+  if (typeof rfRestoreDualChannelProduct === "function" && prefill
+      && Object.prototype.hasOwnProperty.call(prefill, "dualChannelProduct")) {
+    return rfRestoreDualChannelProduct(prefill.dualChannelProduct, prefill);
+  }
   const wrap = document.getElementById("rf_opt_rows");
   if (!wrap) return;
   const p = prefill || {};
@@ -3315,6 +3500,8 @@ function applyProductRowsFromOrder(prefill) {
       // 작업오더가 선택지 단위로 보낸 혼합 조합은 행 dataset의 진실원본이다.
       // 이 매핑에서 빼면 공고 생성 직후 모든 선택지가 "미입력"으로 초기화된다.
       reviewTypeMix: o.reviewTypeMix ?? o.review_type_mix ?? [],
+      // ★ 결정 333 — 리뷰오더 상품별 유입방식(섞인 오더만 실린다 · 빼면 섞인 오더가 전부 공고 전체 값으로 발행된다)
+      inflowType: _rfUnitInflow(o.inflowType ?? o.inflow_type),
     }));
   // 옵션 없는 단일 상품은 표가 모집공고의 정원 단일 출처다. 인트라넷이
   // 총인원·일건수를 상품 행이 아니라 오더 상단에 보낸 경우, 0인 행을 그대로
@@ -3344,7 +3531,9 @@ function applyProductRowsFromOrder(prefill) {
     rows[0].dailyLimit ||= Number(p.daily_limit) || 0;
   }
   renderOptRows(rows.map(r => ({
-    productName: [r.productName, r.optKey].filter(Boolean).join(" "),   // 쪼개진 조각은 상품명으로 되붙인다
+    // 쪼개진 조각은 상품명으로 되붙인다 — ★ 결정 382: 같은 줄이면 그 줄 원문(구분자 유지) ·
+    //   한 덩어리 줄이 오더 상품명을 이어받은 경우(inherited)만 종전대로 「오더 상품명 + 줄」
+    productName: (!r.inherited && r.lineName) || [r.productName, r.optKey].filter(Boolean).join(" "),
     optKey: "", payAmount: r.payAmount, recruitTotal: r.recruitTotal, dailyLimit: r.dailyLimit,
   })), { mode: "none" });
   _setProdModeNote("작업오더에 옵션이 없어 자동 선택됨");
@@ -3393,9 +3582,13 @@ function _optSummary() {
   if (dup) msgs.push("⚠ 옵션명 중복(저장 불가)");
   // 경고 전용 자동점검 — 게시를 막지 않는다(옵션 칸 자동점검과 같은 규율)
   if (namelessMsg) msgs.push(namelessMsg);
-  const withGuide = active.filter(o => String(o.inflowGuideHtml || "").trim() || (Array.isArray(o.inflowGuideImages) && o.inflowGuideImages.length)).length;
-  if (withGuide && withGuide < active.length) {
-    msgs.push("⚠ 선택지 유입가이드가 " + withGuide + "/" + active.length + "개만 설정됨 — 가이드유입 공고는 저장할 수 없습니다");
+  // ★ 결정 333 — 가이드가 필요한 줄 = **그 줄이 실제로 쓰는 유입방식이 가이드유입**인 줄만(링크유입 줄은 가이드가 없어도 된다).
+  //   줄 값('' = 공고 전체 값을 따름)은 readOptRows 가 섞였을 때만 싣는다 — 없으면 공고 전체 값(_rfInflowPlan().campaign).
+  const campInflow = (typeof _rfInflowPlan === "function") ? _rfInflowPlan().campaign : "guide";
+  const guideUnits = active.filter(o => (o.inflowType || campInflow) === "guide");
+  const withGuide = guideUnits.filter(o => String(o.inflowGuideHtml || "").trim() || (Array.isArray(o.inflowGuideImages) && o.inflowGuideImages.length)).length;
+  if (withGuide && withGuide < guideUnits.length) {
+    msgs.push("⚠ 가이드유입 선택지 유입가이드가 " + withGuide + "/" + guideUnits.length + "개만 설정됨 — 이대로는 저장할 수 없습니다");
   }
   el.innerHTML = msgs.join(" · ");
   el.style.color = (msgs.length > 1) ? "#B45309" : "var(--t3)";
@@ -3504,6 +3697,17 @@ function _rfApplyOrderLink(info, linked) {
   /* ★ 결정 279(사용자 확정 2026-10-23 「나」): 리뷰오더의 시작일은 희망 시작일 — 실제 시작일은 연결된 공고에서도 여기서 정한다.
      (종전 D5 는 잠갔지만 리뷰오더 쪽 시작일은 접수 뒤 고칠 수 없어, 연결 공고의 시작일을 아무도 못 고치는 막다른 길이었다.) */
   _renderStartDateBasisNote();
+}
+
+/** ★ 결정 389 — 공고 수정 창 「리뷰오더 고유 항목」 머리의 「원본 오더 삭제됨」(카드와 같은 조각 CampCards.sourceOrderDeletedHtml — 문구 사본 0).
+ *  sod = 상세 응답의 sourceOrderDeleted({ deletedAt } · 서버가 직원 응답에만 싣는다). 없음(옛 서버·조회 실패·해당 없음) = 비우고 숨긴다. */
+function _rfApplySourceOrderDeleted(sod, archivedAt) {
+  const el = document.getElementById("rf_order_deleted");
+  if (!el) return;
+  const html = (sod && window.CampCards && typeof window.CampCards.sourceOrderDeletedHtml === "function")
+    ? window.CampCards.sourceOrderDeletedHtml(sod, { archived: !!archivedAt }) : "";
+  el.innerHTML = html;
+  el.hidden = !html;
 }
 
 /** 결정 279 — 시작일 옆 한 줄: 누가 정한 날인가(사람 · 아직 안 정함 → 첫 참여일로 맞춤 · 첫 참여일로 맞춤). 값은 바꾸지 않는다. */
@@ -3686,11 +3890,13 @@ function renderFeeSchedule() {
 /* ═══════════════════════════════════════
    모달 열기/닫기
 ═══════════════════════════════════════ */
-/** 작업오더 프리필의 체험단 종류 → 발행 폼 값. blog·qna 만 그대로 두고 나머지는 ''(= 리뷰, 종전 동작).
-   ★ Q&A 를 여기서 지우면 Q&A 오더로 발행한 공고가 리뷰 공고로 저장된다(구매양식·리뷰 검수가 붙는다). */
+/** 작업오더 프리필의 체험단 종류 → 발행 폼 값. blog·qna·booking·receipt 만 그대로 두고 나머지는 ''(= 리뷰, 종전 동작).
+   ★ Q&A 를 여기서 지우면 Q&A 오더로 발행한 공고가 리뷰 공고로 저장된다(구매양식·리뷰 검수가 붙는다).
+   ★ 네이버예약리뷰(결정 404)도 지우지 않는다 — 지우면 리뷰 공고로 조용히 저장되고, 지키면 서버가 「아직 준비 중」으로 거절한다.
+   ★ 영수증리뷰(결정 418)도 같은 이유로 지우지 않는다(1단계 = 서버가 「준비 중」으로 거절). */
 function _rfPrefillWorkKind(raw) {
   const v = String(raw || "").trim();
-  return (v === "blog" || v === "qna") ? v : "";
+  return (v === "blog" || v === "qna" || v === "booking" || v === "receipt") ? v : "";
 }
 
 /* ═══ 127: 발행 모달 체험단 종류(work_kind) UI ═══
@@ -3701,7 +3907,7 @@ function _rfPrefillWorkKind(raw) {
 function _rfApplyWorkKindUi() {
   const _kind = document.getElementById("rf_work_kind")?.value || "";
   const isBlog = _kind === "blog";
-  const noReviewType = isBlog || _kind === "qna";   // Q&A체험단도 리뷰타입이 없다(결정 321)
+  const noReviewType = isBlog || _kind === "qna" || _kind === "booking" || _kind === "receipt";   // Q&A체험단(결정 321)·네이버예약리뷰(결정 404)·영수증리뷰(결정 418)도 리뷰타입이 없다
   // 시안 3차: 맨 위 체험단 종류 탭(보기 전용 — 체험단 종류는 리뷰오더에서 정하고 접수 뒤 바꾸지 않는다)
   document.querySelectorAll("#rf_kind_tabs [data-kind]").forEach(t => t.classList.toggle("on", t.dataset.kind === (_kind || "review")));   // 모르는 종류는 아무 탭도 켜지 않는다 — 리뷰로 보이면 안 된다(Q&A 탭은 결정 321 3단계에서 추가)
   // 리뷰타입 UI(두 레이아웃 변형 모두) — 카드형은 .rf-hrow, 행형은 .rf-review-type-row
@@ -3723,6 +3929,93 @@ function _rfApplyWorkKindUi() {
     }
     note.style.display = "";
   } else if (note) note.style.display = "none";
+  _rfApplyBookingUi(_kind === "booking" || _kind === "receipt", _kind);   // ★ 결정 434: 영수증리뷰도 같은 칸을 숨기고 안내 카드를 보인다
+}
+
+/* ═══ 📅 결정 409: 네이버예약리뷰 발행 폼 ═══
+   ★ 예약 정보(매장·주소·네이버 예약 주소·돈 방식·날짜별 인원·리뷰 기한)는 **리뷰오더가 정한 값**이다 — 이 폼은 보기 전용 카드로만 보여 준다.
+     재료 = 프리필의 booking(서버가 bookingSpecFromWorkOrder 로 정규화한 값 그대로 · 화면 해석 사본 0).
+   ★ 상품 리뷰 전용 칸(구매채널·배송유형·배송 조합·회수·필수 배송메세지·주말 포함·유입 방식·상품 추가·상품메인 URL)은 숨긴다 —
+     택배·옵션·구매수량 단계·주소·주문번호가 없는 작업이다(결정 404 확정 7). 리뷰타입 숨김은 위 noReviewType 이 한다.
+   ★ 값을 지우지는 않는다(저장 payload 가 예약 공고에서 무시·정규화한다) — 종류가 바뀌면 그대로 다시 보인다. */
+const _RF_BOOKING_HIDE_IDS = ["rf_channel_btns", "rf_delivery_toggle", "rf_delivery_type", "rf_delivery_mix_row", "rf_delivery_fee_row",
+  "rf_recall_row", "rf_required_delivery_memo", "rf_skip_weekends_toggle", "rf_inflow_type_ui", "rf_product_main_url"];
+function _rfApplyBookingUi(isBooking, kind) {
+  _RF_BOOKING_HIDE_IDS.forEach(id => {
+    const el = document.getElementById(id);
+    const row = el ? (el.id.endsWith("_row") || el.classList.contains("form-row") ? el : (el.closest(".form-row") || el.closest(".rf-hrow"))) : null;
+    if (!row) return;
+    if (isBooking) { if (row._rfBkWasHidden === undefined) row._rfBkWasHidden = row.hidden; row.hidden = true; }
+    else if (row._rfBkWasHidden !== undefined) { row.hidden = row._rfBkWasHidden; delete row._rfBkWasHidden; }
+  });
+  const add = document.getElementById("rf_opt_addbtn");
+  if (add) { if (isBooking) { add.dataset.rfBk = "1"; add.hidden = true; } else if (add.dataset.rfBk) { delete add.dataset.rfBk; add.hidden = false; } }
+  if (isBooking) { const sw = document.getElementById("rf_skip_weekends"); if (sw) sw.checked = false; }   // 날짜는 업체가 정했다 — 주말 신청 차단을 걸지 않는다
+  let card = document.getElementById("rf_booking_card");
+  if (!isBooking) { if (card) card.hidden = true; return; }
+  if (!card) {
+    card = document.createElement("div");
+    card.id = "rf_booking_card";
+    card.className = "rf-booking-card";
+    card.style.cssText = "margin:6px 0 12px;padding:12px 14px;background:#F5F9FF;border:1px solid #BFD7FF;border-radius:10px;font-size:.8rem;color:#1F2937;line-height:1.6";
+    const tabs = document.getElementById("rf_kind_tabs");
+    if (tabs && tabs.parentElement) tabs.insertAdjacentElement("afterend", card);
+    else document.getElementById("recruitModalTitle")?.parentElement?.appendChild(card);
+  }
+  card.hidden = false;
+  card.innerHTML = kind === "receipt" ? _rfRenderReceiptCard(window._rfReceiptSpec || null) : _rfRenderBookingCard(window._rfBookingSpec || null);
+}
+/** 🧾 결정 434 — 영수증리뷰 안내 카드(보기 전용). 재료 = 프리필의 receipt(서버 receiptSpecForScreen · 영수증 파일 번호 없음). */
+function _rfRenderReceiptCard(spec) {
+  const e = v => (typeof escHtml === "function" ? escHtml(String(v == null ? "" : v)) : String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
+  const head = '<div style="font-weight:800;color:#0F766E;margin-bottom:6px">🧾 영수증리뷰 · 리뷰오더에서 정한 매장 정보 <span style="font-weight:600;color:#64748B">(보기 전용)</span></div>';
+  if (!spec) return head + '<div style="color:#B42318">매장 정보를 불러오지 못했습니다 — 리뷰오더의 매장·영수증 사진을 확인해 주세요.</div>';
+  const row = (k, v) => `<div style="display:flex;gap:8px"><span style="flex:0 0 64px;color:#64748B">${k}</span><span style="flex:1;min-width:0;word-break:break-all">${v}</span></div>`;
+  const url = String(spec.placeUrl || "");
+  const link = /^https?:\/\//i.test(url)
+    ? `<a href="${e(url)}" target="_blank" rel="noopener" style="color:#0F766E;font-weight:700;text-decoration:underline">네이버 플레이스 열기</a>`
+    : '<span style="color:#64748B">플레이스 주소 없음</span>';
+  const warn = (Array.isArray(spec.blockers) && spec.blockers.length)
+    ? `<div style="margin-top:6px;color:#B42318">⚠ ${spec.blockers.map(e).join(" · ")}</div>` : "";
+  return head
+    + row("매장", `<b>${e(spec.placeName || "")}</b>`)
+    + row("주소", e(spec.placeAddress || "—"))
+    + row("플레이스", link)
+    + row("돈 방식", "<b>결제 없음</b> — 매장 비용은 업체 부담 · 리뷰어는 리뷰비만 받음")
+    + row("영수증", `<b>${Number(spec.total) || 0}장</b> = 모집 ${Number(spec.total) || 0}명 <span style="color:#64748B">(참여하는 순간 한 장씩 자동 배정)</span>`)
+    + row("리뷰 기한", `참여한 날 + ${Number(spec.reviewDeadlineDays) || 3}일`)
+    + warn;
+}
+/** 「12/4 (금)」 — 작업보드 날짜 칸과 같은 표기. */
+function _rfBkDay(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || "")); if (!m) return String(ymd || "");
+  return `${+m[2]}/${+m[3]} (${"일월화수목금토"[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()]})`;
+}
+/** 예약 안내 카드 HTML(보기 전용). spec 없음 = 못 읽었다고 말한다(빈 카드로 꾸미지 않는다). */
+function _rfRenderBookingCard(spec) {
+  const e = v => (typeof escHtml === "function" ? escHtml(String(v == null ? "" : v)) : String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
+  const head = '<div style="font-weight:800;color:#1D4ED8;margin-bottom:6px">📅 네이버예약리뷰 · 리뷰오더에서 정한 예약 정보 <span style="font-weight:600;color:#64748B">(보기 전용)</span></div>';
+  if (!spec) return head + '<div style="color:#B42318">예약 정보를 불러오지 못했습니다 — 리뷰오더의 매장·날짜별 인원을 확인해 주세요.</div>';
+  const free = spec.payMode === "free";
+  const won = n => Number(n || 0).toLocaleString("ko-KR") + "원";
+  const row = (k, v) => `<div style="display:flex;gap:8px"><span style="flex:0 0 64px;color:#64748B">${k}</span><span style="flex:1;min-width:0;word-break:break-all">${v}</span></div>`;
+  const url = String(spec.bookingUrl || "");
+  const link = /^https?:\/\//i.test(url)
+    ? `<a href="${e(url)}" target="_blank" rel="noopener" style="color:#1D4ED8;font-weight:700;text-decoration:underline">네이버 예약 열기</a>`
+    : '<span style="color:#B42318">예약 주소 없음</span>';
+  const dates = (Array.isArray(spec.dates) ? spec.dates : []).map(d =>
+    `<span style="display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:999px;background:#fff;border:1px solid #CBD5E1;white-space:nowrap">${e(_rfBkDay(d.date))} <b>${Number(d.count) || 0}명</b></span>`).join("");
+  const warn = (Array.isArray(spec.blockers) && spec.blockers.length)
+    ? `<div style="margin-top:6px;color:#B42318">⚠ ${spec.blockers.map(e).join(" · ")}</div>` : "";
+  return head
+    + row("매장", `<b>${e(spec.placeName || "")}</b>`)
+    + row("주소", e(spec.placeAddress || "—"))
+    + row("예약", link)
+    + row("돈 방식", free ? "<b>무료체험형</b> — 리뷰어는 예약만 · 현장에서 업체가 무료 처리 · 리뷰비만 지급"
+      : `<b>환급형</b> — 리뷰어가 예약·결제(1건 ${e(won(spec.pay))}) · 결제금액 환급 + 리뷰비`)
+    + row("리뷰 기한", `이용일 + ${Number(spec.reviewDeadlineDays) || 3}일`)
+    + row("날짜·인원", `${dates || "—"} <span style="color:#64748B">합 ${Number(spec.total) || 0}명</span>`)
+    + warn;
 }
 
 function _ensureWorkboardDisplayNameInput() {
@@ -3768,14 +4061,18 @@ async function openRecruitModal(id, prefill, woOrderId) {
   window._recruitEditLoadedOpts = null;  // 저장 후 "바뀐 항목" 대조용 옵션표 원본(로드 실패 시 null=대조 안 함)
   window._recruitEditLoadedFees = null;
   window._rfBidirBase = null;   // ★ 양방향 4단계-2: 창을 연 시점의 리뷰오더 공유 버전(연결 공고만)
+  window._rfUnitInflowOk = true;   // ★ 결정 333 — 상품 카드 유입 선택을 보여도 되나(새 공고 = 예 · 수정 창 = 서버가 알려 줄 때만)
   _rfApplyFeeLinkLock();        // ★ 5단계: 지난 공고의 보기 전용 잠금을 푼다
   _rfApplyOrderLink(null, false);   // 시안 3차: 지난 공고의 연결 표시·시작일 잠금을 지운다
+  _rfApplySourceOrderDeleted(null, null);   // 결정 389: 지난 공고의 「원본 오더 삭제됨」 표시가 새 공고·다른 공고에 남지 않게
   window._rfOrderProductUrls = {};   // 결정 277: 연결 리뷰오더의 상품 메인 주소(보기용) — 새 공고·다른 공고에 남지 않게
   window._rfLiveLedger = false;
   window._rfForcedNone = false;
   _rfLastScheduledPurchaseWindow = { start: "", end: "" };
   if (typeof recruitSaveBlockClear === "function") recruitSaveBlockClear();  // 지난번 차단 사유 잔류 방지
   _rfLinkedMiss = null; _rfSugCache = [];   // 지난 공고의 "탭 못 찾음" 사유가 새 모달에 남지 않게(로드보다 먼저)
+  window._rfBookingSpec = null;   // ★ 결정 409: 지난 공고의 예약 정보가 새 공고에 남지 않게(종류 초기화보다 먼저)
+  window._rfReceiptSpec = null;   // ★ 결정 434: 영수증리뷰도 같다
   { const _wk = document.getElementById("rf_work_kind"); if (_wk) _wk.value = ""; _rfApplyWorkKindUi(); }   // ★ 127: 종류 초기화(기본=리뷰)
   /* 저장 성공 시 버튼을 '✓ 저장됨'(비활성)으로 두고 모달을 닫으므로, 다시 열 때 되돌린다 */
   { const _sb = document.getElementById("recruitSaveBtn");
@@ -3797,6 +4094,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
   switchRecruitPane("basic");   // 열 때는 항상 첫 탭 — 지난번 탭이 남으면 어디를 보는지 헷갈린다
 
   /* 폼 초기화 */
+  if (typeof rfResetDualChannelEditor === "function") rfResetDualChannelEditor();
   ["rf_title","rf_channel","rf_channel_custom","rf_time_range",
    "rf_review_fee","rf_notes","rf_chat_url","rf_sort_order","rf_max_slots"].forEach(i => {
     const el = document.getElementById(i);
@@ -3840,6 +4138,8 @@ async function openRecruitModal(id, prefill, woOrderId) {
   const _skipWeekendsEl = document.getElementById("rf_skip_weekends");
   if (_skipWeekendsEl) _skipWeekendsEl.checked = false;
   const _cashReceiptRequiredEl = document.getElementById("rf_cash_receipt_required"); if (_cashReceiptRequiredEl) _cashReceiptRequiredEl.checked = false; { const _rdmEl = document.getElementById("rf_required_delivery_memo"); if (_rdmEl) _rdmEl.value = ""; }   // 결정 260
+  /* 결정 383: 분류 후보 — 지난 공고의 후보가 새 공고에 남아 저장되지 않게(Codex 리뷰 #1843: 주석 뒤에 붙어 실행되지 않았다) */
+  { const _rfEl = document.getElementById("rf_classify_candidates"); if (_rfEl) _rfEl.value = ""; }
   rfSetChatRoom(false);
   // 혼합 리뷰 프리필은 동적으로 생성되는 입력칸의 진실원본이다. 새 모달을 열 때 이전 공고의
   // 수량이 섞이지 않도록 함께 초기화한다.
@@ -3854,7 +4154,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
   //   다음 공고를 열어도 이전 공고의 수량·기준값이 그대로 남아(early-return) 저장값이 안 보인다.
   resetRecruitReviewMixRender();
   syncRecruitReviewTypeMix();
-  const _ttlEl = document.getElementById("rf_hold_ttl"); if (_ttlEl) _ttlEl.value = "30";
+  const _ttlEl = document.getElementById("rf_hold_ttl"); if (_ttlEl) _ttlEl.value = "20";   // ★ 결정 356(R1)
   const _bufEl = document.getElementById("rf_close_buffer"); if (_bufEl) _bufEl.value = "10";
   /* 모집이월 기본 = 종료일 뒤에 붙이기 */
   if (typeof rfCarrySet === "function" && document.getElementById("rf_carry_mode")) rfCarrySet("extend", { silent: true });
@@ -3922,6 +4222,9 @@ async function openRecruitModal(id, prefill, woOrderId) {
       /* ★ 양방향 4단계-2(결정 275): 리뷰오더와 맞춰지는 공고면 창을 연 시점의 버전을 기억했다가 저장 때 그대로 보낸다.
          안 보내면 서버는 "옛 화면" 으로 보고, 공통 칸이 지금 값과 다르면 저장을 막는다(창을 연 뒤 인트라넷이 고친 값을 덮지 않게). */
       window._rfBidirBase = (json && json.bidir && Number(json.bidir.sync_version) > 0) ? Number(json.bidir.sync_version) : null;
+      /* ★ 결정 333 — 연결 공고 저장에서 카드 유입방식을 리뷰오더로 옮기는 서버만 `unitInflow` 를 준다. 없으면(화면만 먼저 배포된 틈)
+         카드 선택을 숨긴다 — 옛 서버는 줄 값을 버리고 공고 전체 값만 써 링크 상품이 가이드로 바뀐다(검토 지적). */
+      window._rfUnitInflowOk = !!(json && json.unitInflow);
       /* ★ 차수 원장 잠금 — 서버가 총모집 전송값을 무시하는지 **열 때부터** 안다(null=모름). */
       window._rfRoundsLock = (json && json.roundsLock && typeof json.roundsLock === "object") ? json.roundsLock : null;
       window._recruitEditLoadedOpts = json.options || [];   // 저장 후 "바뀐 항목" 대조용(옵션표 원본)
@@ -3933,6 +4236,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
       if (typeof renderFeeRows === "function") renderFeeRows(json.feeSchedules || []);
       _rfApplyFeeLinkLock();   // ★ 5단계: 리뷰오더와 맞춰지는 공고면 기간표 보기 전용
       _rfApplyOrderLink(json && json.orderInfo || null, !!window._rfBidirBase);   // 시안 3차: 고유 항목·연결 표시줄
+      _rfApplySourceOrderDeleted(json && json.sourceOrderDeleted || null, c.archived_at || null);   // 결정 389: 원본 오더가 지워진 공고(직원 응답에만 오는 칸)
       window._rfOrderProductUrls = (json && json.orderInfo && json.orderInfo.productUrls && typeof json.orderInfo.productUrls === "object") ? json.orderInfo.productUrls : {};
       // The compact editor intentionally does not render the legacy public-note
       // textarea.  Treat it as an optional compatibility field so an older
@@ -3952,6 +4256,8 @@ async function openRecruitModal(id, prefill, woOrderId) {
       const _cashReceiptRequiredEl = document.getElementById("rf_cash_receipt_required"); if (_cashReceiptRequiredEl) _cashReceiptRequiredEl.checked = c.cash_receipt_required === true;
       /* 결정 260: 필수 배송메세지(예: 00) — 빈 값 = 확인 안 함 */
       { const _rdmEl = document.getElementById("rf_required_delivery_memo"); if (_rdmEl) _rdmEl.value = c.required_delivery_memo || ""; }
+      /* 결정 383: 분류 후보(옵션 없는 택1 공고 — 예: 피치, 레몬, 스트로베리) — 빈 값 = 사용 안 함 */
+      { const _rfEl = document.getElementById("rf_classify_candidates"); if (_rfEl) _rfEl.value = c.classify_candidates || ""; }
 
       /* 담당자 */
       const mgrVal = c.manager || "";
@@ -4023,7 +4329,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
         setV("rf_recruit_total", c.recruit_total ?? "");
         setV("rf_landing_url", c.landing_url || "");
         setV("rf_product_url", c.landing_url || "");
-        setV("rf_hold_ttl", c.hold_ttl_min ?? 30);
+        setV("rf_hold_ttl", c.hold_ttl_min ?? 20);
         setV("rf_close_buffer", c.close_buffer_min ?? 10);
         /* 모집이월 방식 복원 — 서버 저장 이전 공고는 현행 next로 열어 일정 변동을 막는다. */
         if (typeof rfCarrySet === "function") {
@@ -4066,6 +4372,9 @@ async function openRecruitModal(id, prefill, woOrderId) {
         _setRecruitGlobalReviewTypeMix(_useOrderMix ? orderReviewMix : savedReviewMix);
         _rfPickBtn("review_type", _rfReviewTypeKey(c.review_type || ""));
         /* ★ 127: 체험단 종류 복원 — blog 면 리뷰타입 카드 숨김 + 안내 배너 */
+        // ★ 결정 414: 예약 공고 수정 — 서버가 연결 오더 계약으로 붙인 보기 전용 예약 안내(없으면 카드가 「불러오지 못했습니다」라고 말한다)
+        window._rfBookingSpec = (json && json.bookingSpec && typeof json.bookingSpec === "object") ? json.bookingSpec : null;
+        window._rfReceiptSpec = (json && json.receiptSpec && typeof json.receiptSpec === "object") ? json.receiptSpec : null;   // ★ 결정 438 — 영수증 공고 수정: 연결 오더 계약의 보기 전용 매장 안내(없으면 카드가 「불러오지 못했습니다」)
         { const _wk = document.getElementById("rf_work_kind"); if (_wk) _wk.value = (c.work_kind === "blog") ? "blog" : (c.work_kind || ""); _rfApplyWorkKindUi(); }
         /* 💸 086 이체 설정 복원 — 저장값 없으면 [자동] 버튼이 선택된다 */
         _rfPickTransferBank(c.transfer_bank || "");
@@ -4187,6 +4496,8 @@ async function openRecruitModal(id, prefill, woOrderId) {
       _setRecruitGlobalReviewTypeMix(prefillReviewMix);
       if (prefill.review_type) _rfPickBtn("review_type", _rfReviewTypeKey(prefill.review_type));
       /* ★ 127: 작업오더의 체험단 종류 → 공고에 그대로 전파(blog 면 리뷰타입 카드 숨김) */
+      window._rfBookingSpec = (prefill.booking && typeof prefill.booking === "object") ? prefill.booking : null;   // ★ 결정 409 — 보기 전용 예약 정보
+      window._rfReceiptSpec = (prefill.receipt && typeof prefill.receipt === "object") ? prefill.receipt : null;   // ★ 결정 434 — 보기 전용 매장 정보
       { const _wk = document.getElementById("rf_work_kind"); if (_wk) _wk.value = _rfPrefillWorkKind(prefill.work_kind); _rfApplyWorkKindUi(); }
 
       /* ★ 065: 연결 탭 자동 선택 — 접수 시 확정된 탭(work_sheet_url 은 제출 필수).
@@ -4339,6 +4650,7 @@ function closeRecruitModal() {
    채널/담당자 버튼 선택 (공통)
 ═══════════════════════════════════════ */
 function selectRfBtn(group, btn) {
+  if (group === 'channel' && typeof rfDualSelect === "function" && !rfDualSelect(btn.dataset.val)) return;
   /* 같은 그룹 버튼만 비활성화 */
   const container = btn.closest('#rf_channel_btns, #rf_manager_btns, #rf_transfer_bank_btns, #rf_review_type_btns');
   if (container) {
@@ -5506,12 +5818,80 @@ function _campDirectTable(ds) {
   const th = t => `<th style="text-align:${t.a || "left"};font-weight:800;color:#6B7280;padding:5px 8px;border-bottom:1px solid #E5E7EB;white-space:nowrap">${t.l}</th>`;
   const td = (v, a) => `<td style="text-align:${a || "left"};padding:5px 8px;border-bottom:1px solid #F3F4F6;white-space:nowrap">${v}</td>`;
   const src = { link: "구매양식 링크", manual: "담당자 수동제출" };
-  const body = ds.rows.map(r => `<tr>${td(fmt(r.submittedAt))}${td("<b>" + escT(r.name || "(이름 없음)") + "</b>" + (r.popularPurpose ? ' <span style="font-size:.62rem;font-weight:800;background:#FFEDD5;color:#C2410C;border-radius:6px;padding:1px 6px" title="이 구매로 얻은 참여권이 이후 인기상품 참여에 실제로 쓰였습니다">🔥 인기상품목적 참여건</span>' : "")
+  const body = ds.rows.map(r => `<tr>${td(fmt(r.submittedAt))}${td("<b>" + escT(r.name || "(이름 없음)") + "</b>" + (r.popularPurpose ? ' ' + _campPurposeBadge(r.popularPurposeDetail, true) : "")
       + ((Array.isArray(r.ruleFlags) && r.ruleFlags.length) ? ' <span style="font-size:.62rem;font-weight:800;background:#FEE2E2;color:#B91C1C;border-radius:6px;padding:1px 6px" title="공고 참여 규칙에 걸린 바로 구매 — 막지 않고 표시만 합니다(입금 여부는 담당자가 정합니다)">⚠ ' + escT(r.ruleFlags.join(" · ")) + '</span>' : ""))}${td(r.phone4 ? "***" + escT(r.phone4) : "")}${td(escT(r.product || "-"))}${td(r.rowSeq != null ? r.rowSeq + "행" : "-", "center")}${td(src[r.source] || escT(r.source), "center")}</tr>`).join("");
   const more = ds.rows.length < (Number(ds.totalDirect) || 0) ? note(`최근 ${ds.rows.length}건만 보입니다(전체 ${ds.totalDirect}건).`) : "";
   return box(`<div style="overflow-x:auto;max-height:320px;overflow-y:auto"><table style="width:100%;border-collapse:collapse;font-size:.72rem">
       <thead><tr>${th({ l: "구매양식 제출" })}${th({ l: "이름" })}${th({ l: "연락처" })}${th({ l: "상품" })}${th({ l: "작업표", a: "center" })}${th({ l: "경로", a: "center" })}</tr></thead>
       <tbody>${body}</tbody></table></div>${more}`);
+}
+
+let _campPurposeDetails = [];
+let _campPurposeClose = null;
+
+// 데이터는 메모리에 두고 마크업에는 숫자 인덱스만 넣는다(인라인 JS 데이터 보간 금지).
+function _campPurposeBadge(detail, direct = false) {
+  const index = _campPurposeDetails.push(detail || null) - 1;
+  const style = direct
+    ? "font-size:.62rem;font-weight:800;background:#FFEDD5;color:#C2410C;border-radius:6px;padding:1px 6px"
+    : "font-size:.66rem;font-weight:800;background:#FFF7ED;color:#9A3412;border-radius:6px;padding:2px 8px;white-space:nowrap";
+  return `<button type="button" data-camp-purpose="${index}" aria-haspopup="dialog" title="이 구매로 얻은 참여권이 이후 인기상품 참여에 실제로 쓰였습니다 · 상세 보기" style="${style};border:0;font-family:inherit;cursor:pointer">🔥 인기상품목적 참여건</button>`;
+}
+
+function _campPurposeContent(detail) {
+  const esc = v => String(v == null || v === "" ? "미확인" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  const note = `<p style="margin:14px 0 0;color:#6B7280;font-size:.72rem;line-height:1.6">구매 기록 기준입니다. 구매양식·참여 신청에 기록된 선택값이며, 구매캡처 속 상품·옵션·수량과 같은지는 별도 확인이 필요합니다.</p>`;
+  if (!detail || detail.status !== "ok" || !detail.purchase) return `<p role="status" style="margin:0;color:#9A3412;line-height:1.6">상세를 불러오지 못했습니다. 목록을 다시 열어 확인해 주세요.</p>${note}`;
+  const p = detail.purchase;
+  const date = p.submittedAt ? new Date(p.submittedAt) : null;
+  const stamp = date && Number.isFinite(date.getTime()) ? date.toLocaleString("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : null;
+  const field = (label, value) => `<div style="margin-top:12px"><div style="font-size:.7rem;font-weight:700;color:#6B7280;margin-bottom:4px">${label}</div><div style="font-size:.83rem;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap">${esc(value)}</div></div>`;
+  const qty = Number.isInteger(p.quantity) && p.quantity > 0 ? `${p.quantity}개` : null;
+  const popularLabel = [detail.popularProduct, detail.popularOption].filter((v, i, all) => v && all.indexOf(v) === i).join(' · ');
+  return `<div style="font-size:.72rem;font-weight:800;color:#9A3412">비인기 상품 구매 기록</div>`
+    + field("상품명", p.product) + field("옵션", p.option) + field("고른 수량", qty) + field("구매양식 제출시각 (한국시간)", stamp)
+    + `<div style="border-top:1px solid #E5E7EB;margin-top:16px;padding-top:2px">${field("실제 연결된 인기 상품", popularLabel)}</div>${note}`;
+}
+
+function _campBindPurposeButtons(root) {
+  root.querySelectorAll('[data-camp-purpose]').forEach(button => button.addEventListener('click', () => {
+    _campOpenPurposeDetail(Number(button.dataset.campPurpose), button);
+  }));
+}
+
+function _campOpenPurposeDetail(index, trigger) {
+  if (!Number.isInteger(index) || index < 0 || index >= _campPurposeDetails.length) return;
+  if (_campPurposeClose) _campPurposeClose();
+  const previousFocus = trigger || document.activeElement;
+  const overlay = document.createElement('div');
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.42);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box';
+  overlay.innerHTML = `<section role="dialog" aria-modal="true" aria-labelledby="campPurposeTitle" style="box-sizing:border-box;width:420px;max-width:100%;max-height:calc(100dvh - 40px);overflow:auto;background:#fff;border:1px solid #E5E7EB;border-radius:16px;box-shadow:0 20px 60px rgba(15,23,42,.22);padding:20px;color:#1F2937">
+    <div style="display:flex;align-items:center;gap:12px;justify-content:space-between;margin-bottom:16px"><h3 id="campPurposeTitle" style="margin:0;font-size:.95rem">🔥 인기상품목적 구매 상세</h3><button type="button" aria-label="닫기" style="border:1px solid #E5E7EB;background:#fff;border-radius:7px;padding:5px 9px;color:#6B7280;font:inherit;cursor:pointer">닫기</button></div>
+    ${_campPurposeContent(_campPurposeDetails[index])}</section>`;
+  const closeButton = overlay.querySelector('button');
+  const previousOverflow = document.body.style.overflow;
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('focusin', onFocus, true);
+    document.body.style.overflow = previousOverflow;
+    _campPurposeClose = null;
+    if (previousFocus && previousFocus.isConnected) previousFocus.focus();
+  };
+  const onKey = e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); }
+    // 상세 안의 유일한 조작은 닫기. Tab/Shift+Tab 모두 배경으로 빠지지 않는다.
+    else if (e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); closeButton.focus(); }
+  };
+  const onFocus = e => { if (!overlay.contains(e.target)) closeButton.focus(); };
+  closeButton.addEventListener('click', close);
+  overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+  document.body.appendChild(overlay);
+  document.body.style.overflow = 'hidden';
+  document.addEventListener('keydown', onKey, true);
+  document.addEventListener('focusin', onFocus, true);
+  _campPurposeClose = close;
+  closeButton.focus();
 }
 
 /** 👥 소유자별 묶음표(063 3단계): 타계정 건이 있는 소유자만 노출(본계정 단독 참여자는 기존 목록으로 충분).
@@ -5678,6 +6058,7 @@ async function _loadCampControl(campId) {
     if (!res.ok || !j.ok) throw new Error(j.error || "HTTP " + res.status);
     if (manageSeq !== _ccManageSeq || _ccMode !== "manage" || String(campId) !== String(_ccCampId)) return;
     const rows = j.data || [];
+    _campPurposeDetails = [];
     // 오늘(KST) 집계 — 유효홀드는 시각 기준(만료시각 경과분은 만료로 분류)
     const now = Date.now();
     const kstDay = ms => new Date(ms + 9 * 3600 * 1000).toISOString().slice(0, 10);
@@ -5713,6 +6094,7 @@ async function _loadCampControl(campId) {
     const sheetHtml = _campSheetInfo(j.sheetInfo);
     if (!items.length) {
       body.innerHTML = blogQueueHtml + sheetHtml + optTableHtml + directTableHtml + `<div style="padding:30px;text-align:center;color:#9CA3AF">공고 참여 이력이 없습니다.</div>`;
+      _campBindPurposeButtons(body);
       return;
     }
     const chip = (bg, fg, tx) => `<span style="font-size:.66rem;font-weight:800;background:${bg};color:${fg};border-radius:6px;padding:2px 8px;white-space:nowrap">${tx}</span>`;
@@ -5757,7 +6139,7 @@ async function _loadCampControl(campId) {
       // 단순 일반 참여가 아니라, 서버의 FIFO 크레딧 매칭에서 실제 인기상품 사용건과
       // 짝지어진 일반상품 제출만 별도로 표시한다.
       const popularPurpose = r.popular_purpose === true
-        ? chip("#FFF7ED", "#9A3412", "🔥 인기상품목적 참여건") : "";
+        ? _campPurposeBadge(r.popular_purpose_detail) : "";
       // 👥 063: 명의 구분 — 타계정 건은 소유자(본계정) 뒤4자리를 함께 표기(묶음 추적)
       const acct = _isSubRow(r) ? chip("#F1EAFE", "#7C3AED", "타 · 본계정 ***" + String(r.owner_phone8).slice(-4)) : "";
       // ★ 리뷰 #4: 확정 버튼은 만료·취소 건만(서버 의도 = 기구매 구제 경로).
@@ -5779,11 +6161,12 @@ async function _loadCampControl(campId) {
         <b style="min-width:64px">${escT(r.applicant_name)}</b>
         <span style="color:#9CA3AF;font-size:.7rem">***${String(r.phone8 || "").replace(/\D/g, "").slice(-4)}</span>
         ${st}${late}${popularPurpose}${acct}
-        <span style="margin-left:auto;color:#9CA3AF;font-size:.68rem">신청 ${fmtT(r.applied_at)}${r.expires_at ? " · 마감 " + fmtT(r.expires_at) : ""}</span>
+        <span style="margin-left:auto;color:#9CA3AF;font-size:.68rem">신청 ${fmtT(r.applied_at)}${r.status === "applied" && r.turn_starts_at && new Date(r.turn_starts_at) > new Date() ? " · 대기 " + fmtT(r.turn_starts_at) + " 시작" : ""}${r.expires_at ? " · 마감 " + fmtT(r.expires_at) : ""}</span>
         ${actions}
         ${orderStamp}
       </div>`;
     }).join("");
+    _campBindPurposeButtons(body);
   } catch (e) {
     if (manageSeq !== _ccManageSeq || _ccMode !== "manage" || String(campId) !== String(_ccCampId)) return;
     body.innerHTML = `<div style="padding:24px;text-align:center;color:#DC2626">불러오기 실패: ${String(e.message).replace(/</g, "&lt;")}</div>`;
@@ -5847,6 +6230,7 @@ const _RF_DIFF_FIELDS = [
   ["time_range",        "구매시간대"],
   ["delivery_type",     "배송유형"],
   ["required_delivery_memo", "필수 배송메세지"],   // 결정 260
+  ["classify_candidates", "분류 후보"],          // 결정 383
   ["review_fee",        "리뷰비"],
   ["notes",             "유의사항"],
   ["chat_url",          "카톡 팀채팅방"],
@@ -5982,6 +6366,19 @@ function _rfGoToCheck() {
    공고 저장 (등록 / 수정)
 ═══════════════════════════════════════ */
 async function saveRecruitPostImpl() {
+  // Presence, not validity: incomplete/unknown dual settings must never fall through.
+  // ★ 결정 341 출시 — 동시진행 표시(채널·편집기·거부된 후보·저장본)가 하나라도 있으면 편집기 값이
+  //   완전할 때만 저장한다. 불완전·불명은 일반 저장으로 흘리지 않고 이유와 함께 네트워크 전에 막는다.
+  let _rfDualProduct = null;
+  if (document.getElementById("rf_channel")?.value === "네이버+쿠팡"
+      || document.querySelector("#rf_opt_rows .rf-dual-editor") || window._rfDualRejected
+      || window._recruitEditLoaded?.work_detail?.dualChannelProduct) {
+    try { _rfDualProduct = rfDualSaveProduct(); }
+    catch (e) {
+      _rfSaveBlocked("동시진행 공고를 저장할 수 없습니다 — " + ((e && e.message) || "두 구매처 입력을 확인해주세요."));
+      return;
+    }
+  }
   if (_recruitEditId && window._recruitEditLoadFailed) {
     _rfSaveBlocked("기존 공고 정보를 완전히 불러오지 못해 저장을 차단했습니다. 새로고침 후 다시 시도해주세요.");
     return;
@@ -6014,6 +6411,9 @@ async function saveRecruitPostImpl() {
     // ★ 결정 260: 필수 배송메세지 — 입력칸이 있는 화면에서만 싣는다(미전송 = 서버 유지 · 옛 화면이 저장해도 안 지워진다).
     ...(document.getElementById("rf_required_delivery_memo")
       ? { required_delivery_memo: document.getElementById("rf_required_delivery_memo").value.trim() } : {}),
+    // ★ 결정 383: 분류 후보 — 입력칸이 있는 화면에서만 싣는다(미전송 = 서버 유지).
+    ...(document.getElementById("rf_classify_candidates")
+      ? { classify_candidates: document.getElementById("rf_classify_candidates").value.trim() } : {}),
     review_fee:     Number(document.getElementById("rf_review_fee").value) || 0,
     badges:         _recruitBadges,
     // ★ 유의사항(notes)은 **입력칸이 있는 화면에서만** 전송한다(옵션표·리뷰타입과 같은 원칙).
@@ -6080,8 +6480,8 @@ async function saveRecruitPostImpl() {
     const _wkEl = document.getElementById("rf_work_kind");
     if (_wkEl) {
       payload.work_kind = _wkEl.value || "";
-      if (payload.work_kind === "blog" || payload.work_kind === "qna") {
-        payload.review_type = "";   // 별도 축 — 블로그·Q&A 공고에 리뷰타입을 싣지 않는다
+      if (payload.work_kind === "blog" || payload.work_kind === "qna" || payload.work_kind === "booking" || payload.work_kind === "receipt") {
+        payload.review_type = "";   // 별도 축 — 블로그·Q&A·네이버예약리뷰·영수증리뷰 공고에 리뷰타입을 싣지 않는다
         payload.review_type_mix = [];
         // ★ 일건수 정규화는 아래 참여형 블록이 payload.daily_limit 을 채운 **뒤**에 한다(순서 함정)
       }
@@ -6136,11 +6536,16 @@ async function saveRecruitPostImpl() {
         if (payload.work_kind === "blog" && !(Number(payload.daily_limit) > 0)) {
           payload.daily_limit = (Number(payload.recruit_total) > 0) ? Number(payload.recruit_total) : 9999;
         }
+        /* ★ 결정 409: 네이버예약리뷰도 「그날 정원」이 없다 — 열림/마감은 서버가 자리표의 남은 자리로 정한다.
+           일건수가 비면 총모집으로 채워(블로그와 같은 정규화) 하루 인원 판정이 조용히 막지 않게 한다. */
+        if ((payload.work_kind === "booking" || payload.work_kind === "receipt") && !(Number(payload.daily_limit) > 0)) {   // ★ 결정 434: 영수증리뷰도 같다
+          payload.daily_limit = (Number(payload.recruit_total) > 0) ? Number(payload.recruit_total) : 9999;
+        }
         }
       }
       const reviewMixError = validateRecruitReviewTypeMix();
       if (reviewMixError) { _rfSaveBlocked(reviewMixError); return; }
-      payload.hold_ttl_min   = Number(document.getElementById("rf_hold_ttl").value) || 30;
+      payload.hold_ttl_min   = Number(document.getElementById("rf_hold_ttl").value) || 20;
       /* ⏸ 098 이월 반영 방식 — ★ 세그먼트 UI 있는 페이지에서만 전송(미전송=서버 COALESCE 유지) */
       if (document.getElementById("rf_carry_mode")) {
         payload.carry_mode = document.getElementById("rf_carry_mode").value === "hold" ? "hold" : "auto";
@@ -6170,6 +6575,11 @@ async function saveRecruitPostImpl() {
           if (!confirm(RF_ADV_PAYOUT_OFF_CONFIRM)) { _rfSaveBlocked("이체은행 변경을 취소했습니다 — 저장하지 않았습니다."); return; }
           payload.transfer_bank_disable_ack = true;   // 서버는 이 표시가 있을 때만 업체입금을 끈다
         }
+        // 결정 369 — 작업오더 물건비가 업체입금인데 우리 은행(케이뱅크·하나)을 명시로 고르면 저장 직전 확인(자동은 입금관리가 「미지정」으로 막는다)
+        if (_rfOrderSaysAdv(window._rfLastGoodsCost) && (payload.transfer_bank === "kbank" || payload.transfer_bank === "hana")
+            && window._rfOrigTransferBank !== payload.transfer_bank) {
+          if (!confirm(RF_ORDER_ADV_CONFIRM)) { _rfSaveBlocked("이체은행을 다시 골라 주세요 — 저장하지 않았습니다."); return; }
+        }
         payload.transfer_memo = (document.getElementById("rf_transfer_memo")?.value || "").trim();
       }
       const _cbRaw = document.getElementById("rf_close_buffer").value;
@@ -6194,7 +6604,8 @@ async function saveRecruitPostImpl() {
       payload.work_detail = {
         productLines:    document.getElementById("rf_wd_product").value.trim(),
         // 작업오더가 연결되지 않은 직접 등록 공고도 링크/가이드 유입을 정확히 재현할 수 있게 저장한다.
-        inflowType:      document.getElementById("rf_inflow_type_value")?.value === "guide" ? "guide" : "link",
+        // ★ 결정 333 — 상품마다 다르면 'guide'(리뷰오더와 같은 약속 · 'mixed' 같은 새 값은 쓰지 않는다), 모두 같으면 그 값
+        inflowType:      _rfInflowPlan().campaign,
         // 공통 유입가이드는 신규 공고에서 생성하지 않는다. 레거시 값은 서버가 보존한다.
         reviewGuide:     document.getElementById("rf_wd_review").value.trim(),
         specialNotes:    document.getElementById("rf_wd_notes").value.trim(),
@@ -6221,9 +6632,7 @@ async function saveRecruitPostImpl() {
         const invalidProductUrl = Array.from(document.querySelectorAll("#rf_opt_rows .rf-gp-url"))
           .find(i => String(i.value || "").trim() && !_rfHttpUrl(i.value));
         if (invalidProductUrl) { renderPartCheck(); _rfSaveBlocked("상품 메인 URL은 http:// 또는 https:// 주소로 입력해주세요.", { go: _rfGoToCheck }); return; }
-        const inflowGuideError = validateActiveUnitInflowGuides(
-          document.getElementById("rf_inflow_type_value")?.value === "guide" ? "guide" : "link"
-        );
+        const inflowGuideError = validateActiveUnitInflowGuides(_rfInflowPlan().campaign);
         if (inflowGuideError) { renderPartCheck(); _rfSaveBlocked(inflowGuideError, { go: _rfGoToCheck }); return; }
       }
     }
@@ -6237,6 +6646,13 @@ async function saveRecruitPostImpl() {
     const _feeChk = renderFeeSchedule();
     if (_feeChk.dup) { _rfSaveBlocked("리뷰비 구간의 시작일이 중복됐어요 — 날짜를 다르게 하거나 삭제해주세요."); return; }
     payload.fee_schedules = document.getElementById("rf_fee_sched_on")?.checked ? readFeeRows() : [];
+  }
+
+  /* ★ 결정 341 출시 — 동시진행은 편집기 상품 하나를 work_detail.dualChannelProduct 로, 채널은 '네이버+쿠팡' 으로 보낸다
+     (서버 dualChannelSettings.normalizeCampaignSettings 계약 · 선택지 표는 빈 배열). 어긋나면 보내지 않는다. */
+  if (_rfDualProduct) {
+    try { rfDualApplyToPayload(payload, _rfDualProduct); }
+    catch (e) { _rfSaveBlocked("동시진행 공고를 저장할 수 없습니다 — " + ((e && e.message) || "두 구매처 입력을 확인해주세요.")); return; }
   }
 
   /* ★ 양방향 5단계(사용자 확정 D3): 리뷰오더와 맞춰지는 공고의 결제금액·리뷰비는 리뷰어 화면과 리뷰오더까지 바로 바뀐다 — 저장 전에 확인받는다. */
@@ -6354,6 +6770,14 @@ async function saveRecruitPostImpl() {
         || (payload.required_delivery_memo && !(saved.data && Object.prototype.hasOwnProperty.call(saved.data, "required_delivery_memo"))))) {
       _changed.unshift("⚠ 필수 배송메세지가 저장되지 않았습니다 — 1~2분 뒤 다시 저장해주세요");
     }
+    /* ★ 결정 383: 분류 후보 — 안 저장되면 작업보드 「분류」 칸이 조용히 안 채워진다. 서버가 이 칸을 모르면(배포 시차) 알린다.
+       후보가 하나뿐이면 고를 것이 없어 채우지 않는다 — 그 자리에서 말한다(서버가 다듬은 값 기준). */
+    if (saved && (saved.classifyWarning
+        || (payload.classify_candidates && !(saved.data && Object.prototype.hasOwnProperty.call(saved.data, "classify_candidates"))))) {
+      _changed.unshift("⚠ 분류 후보가 저장되지 않았습니다 — 1~2분 뒤 다시 저장해주세요");
+    } else if (saved && saved.data && saved.data.classify_candidates && String(saved.data.classify_candidates).split(", ").length < 2) {
+      _changed.unshift("⚠ 분류 후보는 두 개 이상 적어야 작업보드 「분류」 칸이 채워집니다");
+    }
 
     /* ★ 양방향 4단계-2: 리뷰오더와 맞춰지는 칸을 고쳤으면 리뷰오더에도 갔다고 말하고, 창을 연 뒤 리뷰오더 쪽에서 먼저 바뀐 칸을
        지금 값으로 덮었으면 무엇을 덮었는지 보여준다(사용자 확정 2026-10-20 — 나중에 저장한 값 · 확인만).
@@ -6363,6 +6787,8 @@ async function saveRecruitPostImpl() {
        "저장됨" 으로만 보였다. 맨 위에 올려 다시 저장하게 한다(반쪽 저장을 조용히 넘기지 않는다). */
     if (saved && saved.feeWarning) _changed.unshift("⚠ " + saved.feeWarning + " — 다시 저장해 주세요");
     if (saved && saved.optionsWarning) _changed.unshift("⚠ " + saved.optionsWarning + " — 공고는 저장됐지만 옵션 표는 옛 값입니다. 다시 저장해 주세요");
+    // ★ 결정 050 개정: 새 공고에 블랙리스트 자동 차단이 실패했으면(공고는 만들어짐) 그 자리에서 할 일을 알린다
+    if (saved && saved.blacklistWarning) _changed.unshift("⚠ " + saved.blacklistWarning);
     /* ★ 결정 313: 인트라넷 오더로 만든 새 공고 — 발행 때 오더를 공고 값으로 자동 맞췄으면 그렇다고, 못 맞췄으면(값이 다른 채 연결 안 됨) 그 자리에서 알린다.
        판정·맞추기는 서버(bidirLink) — 화면은 말만 한다. 옛 서버(autoReconciled 없음)의 diverged 도 사실이므로 같은 ⚠ 를 띄운다. */
     if (saved && saved.bidirLink && !_recruitEditId) {
@@ -6458,69 +6884,7 @@ async function deleteRecruitPost(id, title) {
   }
 }
 
-/* ═══════════════════════════════════════
-   공통 설정 모달
-═══════════════════════════════════════ */
-async function openRecruitSettingsModal() {
-  const modal = document.getElementById("recruitSettingsModal");
-  /* 기존 설정 로드 */
-  try {
-    const res  = await fetch("tables/app_settings?limit=30");
-    const json = await res.json();
-    const rows = json.data || [];
-    const get  = key => (rows.find(r => r.key === key) || {}).value || "";
-    document.getElementById("rs_page_title").value       = get("recruit_page_title");
-    document.getElementById("rs_kakao_mandu").value      = get("kakao_id_mandu");
-    document.getElementById("rs_kakao_mango").value      = get("kakao_id_mango");
-    document.getElementById("rs_payment_schedule").value = get("payment_schedule");
-  } catch(e) {
-    console.warn("[settings] 로드 실패", e);
-  }
-  modal.classList.remove("hidden");
-  modal.style.display = "";
-}
-
-function closeRecruitSettings() {
-  const modal = document.getElementById("recruitSettingsModal");
-  modal.classList.add("hidden");
-  modal.style.display = "none";
-}
-
-async function saveRecruitSettings() {
-  const updates = [
-    { key: "recruit_page_title", value: document.getElementById("rs_page_title").value.trim() },
-    { key: "kakao_id_mandu",     value: document.getElementById("rs_kakao_mandu").value.trim() },
-    { key: "kakao_id_mango",     value: document.getElementById("rs_kakao_mango").value.trim() },
-    { key: "payment_schedule",   value: document.getElementById("rs_payment_schedule").value.trim() }
-  ];
-  try {
-    /* 기존 레코드 조회 후 PATCH, 없으면 POST */
-    const res  = await fetch("tables/app_settings?limit=30");
-    const json = await res.json();
-    const rows = json.data || [];
-
-    for (const u of updates) {
-      const exist = rows.find(r => r.key === u.key);
-      if (exist) {
-        await fetch(`tables/app_settings/${exist.id}`, {
-          method: "PATCH",
-          headers: {"Content-Type":"application/json"},
-          body: JSON.stringify({ value: u.value })
-        });
-      } else {
-        await fetch("tables/app_settings", {
-          method: "POST",
-          headers: {"Content-Type":"application/json"},
-          body: JSON.stringify(u)
-        });
-      }
-    }
-    showToast("설정이 저장되었습니다.", "success");
-    closeRecruitSettings();
-  } catch(e) {
-    showToast("설정 저장 실패: " + e.message, "error");
-  }
-}
+/* 결정 436: 「공통 설정 모달」(예전 호스팅 설정 표 tables/app_settings 읽기·쓰기)은 지웠다 — 여는 단추가 없고 그 주소도 지금 서버에 없다. */
 
 /* ═══════════════════════════════════════
    실시간 미리보기 기능
@@ -6593,7 +6957,10 @@ function _rfFirstUnitGuide() {
       ? String(productName || "")
       : String(r.querySelector(".rf-opt-name")?.value || "")).replace(/\|/g, "").trim();
     if (!optKey) continue;
-    return { optKey, productName, unitKind, inflowGuideHtml: html, inflowGuideImages: imgs };
+    // ★ 결정 333 — 상품마다 유입방식이 다를 때만 그 상품 값(카드 값은 섞였을 때만 남는다) · 아니면 '' = 종전 미리보기 그대로
+    const box = r.closest ? r.closest(".rf-gp") : null;
+    const inflowType = (box && box.dataset && box.dataset.inflow) ? String(box.dataset.effInflow || "") : "";
+    return { optKey, productName, unitKind, inflowGuideHtml: html, inflowGuideImages: imgs, inflowType };
   }
   return null;
 }
@@ -6610,16 +6977,23 @@ function _renderPreview() {
 
   // 유입가이드: 저장할 값과 **같은 조립 함수**를 쓴다 — 미리보기와 실제 저장본이 갈라질 수 없다.
   const inflowHtml = ""; // 신규 미리보기는 선택지별 가이드만 표시한다.
+  let dualPreview;
+  if (typeof rfReadDualChannelProduct === "function"
+      && ((typeof rfDualActive === "function" && rfDualActive()) || window._rfDualRejected)) {
+    try { dualPreview = rfReadDualChannelProduct(); }
+    catch (_) { dualPreview = null; } // 잘못된 입력을 일반 상품·0원 안내로 꾸미지 않는다.
+  }
 
   // 시간 표기가 있으면 홀드 타이머 대신 실제 TTL을 보여준다(참여 후 화면의 상단 바)
   const ttlEl = document.getElementById("rf_prev_ttl");
   if (ttlEl) {
-    const ttl = Number(_v("rf_hold_ttl")) || 30;
+    const ttl = Number(_v("rf_hold_ttl")) || 20;
     ttlEl.textContent = String(ttl).padStart(2, "0") + ":00";
   }
 
   CampWorkDetail.renderInto(card, {
     workDetail: {
+      ...(dualPreview === undefined ? {} : { dualChannelProduct: dualPreview }),
       productLines:    _v("rf_wd_product"),
       inflowGuideHtml: inflowHtml,
       reviewGuide:     _v("rf_wd_review"),
@@ -6628,6 +7002,7 @@ function _renderPreview() {
       specialNotesImages: _igUrls("notes"),
     },
     landingUrl: _v("rf_landing_url"),
+    requiredDeliveryMemo: _v("rf_required_delivery_memo"),   // ★ 결정 386: 리뷰어 화면과 같은 필수 배송메세지 카드
     inflowType: "",                 // 불명 = 랜딩 버튼 노출(실제 화면과 동일한 기본값)
     // ★ 선택지별 가이드를 설정한 공고는 첫 선택지 것을 보여준다(없으면 null = 공통 가이드 = 종전 동작)
     selectedOption: _rfFirstUnitGuide(),
@@ -6649,7 +7024,8 @@ function _renderPreview() {
    안내배지(_refreshBadgeWrap)·채널/담당자 버튼(selectRfBtn)·썸네일(upload/fetch)은
    이미 각자 _onPreviewInput()을 호출하도록 아래에서 감싼다. */
 const _PREVIEW_INPUTS = ["rf_wd_product","rf_wd_inflow","rf_wd_review","rf_wd_notes","rf_landing_url","rf_hold_ttl",
-  "rf_title","rf_channel_custom","rf_review_fee","rf_time_range"];
+  "rf_title","rf_channel_custom","rf_review_fee","rf_time_range",
+  "rf_required_delivery_memo"];   // 결정 386 — 필수 배송메세지 카드(고치거나 지우면 바로 다시 그린다)
 const _PREVIEW_SELECTS = ["rf_delivery_type","rf_status"];
 const _PREVIEW_CHECKS = ["rf_cash_receipt_required"];
 
@@ -6839,6 +7215,297 @@ selectRfBtn = function(group, btn) {
   _origSelectRfBtn(group, btn);
   _onPreviewInput();
 };
+
+/* RF_DUAL_CHANNEL_EDITOR */
+// Local-only editor. Keep this in the existing bundle so all modal hosts load it.
+// The server save boundary remains closed until the entire dual flow is ready.
+function rfDualActive() {
+  return !!document.querySelector("#rf_opt_rows .rf-dual-editor");
+}
+function rfDualError(message) {
+  let el = document.querySelector("#rf_opt_rows .rf-dual-error");
+  if (!el && message) {
+    if (typeof showToast === "function") showToast(message, true);
+    const rows = document.getElementById("rf_opt_rows");
+    if (rows) { el = document.createElement("div"); el.className = "rf-dual-error rf-dual-rejected"; el.setAttribute("role", "alert"); rows.appendChild(el); }
+  }
+  if (el) { el.textContent = message || ""; el.hidden = !message; }
+  return false;
+}
+function rfDualInteger(value, label, min, max) {
+  const n = typeof value === "string" && /^[0-9]+$/.test(value.trim()) ? Number(value.trim()) : value;
+  if (typeof n !== "number" || !Number.isSafeInteger(n) || n < min || n > max) {
+    throw new Error(label + "은 " + min + "~" + max + " 범위의 정수로 입력해주세요.");
+  }
+  return n;
+}
+function rfDualUrl(value, label, max) {
+  if (typeof value !== "string") throw new Error(label + " 주소를 확인해주세요.");
+  const raw = value.trim();
+  if (/[\x00-\x1f\x7f]/.test(raw)) throw new Error(label + " 주소를 확인해주세요.");
+  let u;
+  try { u = new URL(raw); } catch (_) { throw new Error(label + " 주소를 확인해주세요."); }
+  if (!/^https?:\/\//i.test(raw) || !["http:", "https:"].includes(u.protocol) || !u.hostname || u.username || u.password || raw.length > max) {
+    throw new Error(label + "은 로그인 정보 없는 http/https 주소로 입력해주세요.");
+  }
+  return raw;
+}
+function rfDualKeys(value, allowed, label) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(k => !allowed.includes(k))) {
+    throw new Error(label + "에 이 화면이 모르는 항목이 있습니다. 원본을 그대로 보존하고 편집을 중단합니다.");
+  }
+}
+function rfDualNormalize(product) {
+  if (!product || typeof product !== "object" || Array.isArray(product)) throw new Error("상품 하나가 필요합니다.");
+  const p = JSON.parse(JSON.stringify(product));
+  if (typeof p.name !== "string" || !p.name.replace(/\|/g, "").trim() || p.name.trim().length > 200) throw new Error("상품명을 200자 이하로 입력해주세요.");
+  if (p.product_mode !== "none" || !Array.isArray(p.options) || p.options.length || Object.prototype.hasOwnProperty.call(p, "qty_tiers") || p.closed === true) {
+    throw new Error("동시진행은 마감되지 않은 옵션 없는 상품 하나만 지원합니다. 옵션·수량 단계는 바꾸지 않습니다.");
+  }
+  if (!p.base || typeof p.base !== "object" || Array.isArray(p.base)) throw new Error("상품 기본값이 필요합니다.");
+  rfDualKeys(p.channels, ["naver", "coupang"], "구매처 설정");
+  ["naver", "coupang"].forEach(key => {
+    const label = key === "naver" ? "네이버" : "쿠팡";
+    const c = p.channels[key];
+    rfDualKeys(c, ["url", "pay", "inflow_type", "guide"], label);
+    c.url = rfDualUrl(c.url, label + " 상품", 2048);
+    c.pay = rfDualInteger(c.pay, label + " 결제금액", 0, 100000000);
+    if (!["guide", "link"].includes(c.inflow_type)) throw new Error(label + " 유입방식을 직접 선택해주세요.");
+    if (!Object.prototype.hasOwnProperty.call(c, "guide") && c.inflow_type === "link") c.guide = { text: "", images: [] };
+    rfDualKeys(c.guide, ["text", "images"], label + " 가이드");
+    if (typeof c.guide.text !== "string" || !Array.isArray(c.guide.images) || c.guide.images.length > 4) throw new Error(label + " 가이드 글과 사진(최대 4장)을 확인해주세요.");
+    c.guide.images = c.guide.images.map(url => rfDualUrl(url, label + " 가이드 사진", Infinity));
+    if (c.inflow_type === "guide" && !c.guide.text.trim() && !c.guide.images.length) throw new Error(label + " 가이드유입에는 안내 글 또는 사진이 필요합니다.");
+  });
+  p.base.count = rfDualInteger(p.base.count, "모집인원(사람 수)", 1, 100000);
+  if (Object.prototype.hasOwnProperty.call(p.base, "daily")) p.base.daily = rfDualInteger(p.base.daily, "일건수", 0, 100000);
+  p.base.pay = rfDualInteger(p.base.pay, "합계 결제금액", 0, 100000000);
+  if (p.base.pay !== p.channels.naver.pay + p.channels.coupang.pay) throw new Error("합계 결제금액이 두 구매처 금액과 다릅니다. 원본을 확인해주세요.");
+  return p;
+}
+function rfReadDualChannelProduct() {
+  if (window._rfDualRejected) throw new Error(window._rfDualRejectedMessage || "구매처 설정 원본을 확인해주세요.");
+  const box = document.querySelector("#rf_opt_rows .rf-gp");
+  if (!box || !box._rfDualSource) return null;
+  const p = JSON.parse(JSON.stringify(box._rfDualSource));
+  p.name = box.querySelector(".rf-gp-name").value;
+  p.base.count = box.querySelector(".rf-opt-rt").value;
+  const daily = box.querySelector(".rf-opt-dl").value;
+  if (Object.prototype.hasOwnProperty.call(p.base, "daily") || (daily !== "" && String(daily) !== "0")) {
+    p.base.daily = rfDualInteger(daily, "일건수", 0, 100000);
+  }
+  p.channels = {};
+  ["naver", "coupang"].forEach(key => {
+    const get = field => box.querySelector(".rf-dual-" + key + "-" + field).value;
+    const images = get("images");
+    p.channels[key] = { url: get("url"), pay: get("pay"), inflow_type: get("inflow"),
+      guide: { text: get("text"), images: images === "" ? [] : images.split("\n") } };
+  });
+  p.base.pay = rfDualInteger(p.channels.naver.pay, "네이버 결제금액", 0, 100000000)
+    + rfDualInteger(p.channels.coupang.pay, "쿠팡 결제금액", 0, 100000000);
+  return rfDualNormalize(p);
+}
+/* 결정 341 출시 — 저장용 동시진행 상품. 편집기 값(rfReadDualChannelProduct → rfDualNormalize)만 쓰고,
+   거부된 복원 후보가 남아 있거나 채널 표기가 어긋나면 이유와 함께 던진다(fail-closed). */
+function rfDualSaveProduct() {
+  if (window._rfDualRejected || window._rfDualRejectedMessage) {
+    throw new Error(window._rfDualRejectedMessage || "구매처 설정 원본을 확인해주세요.");
+  }
+  const p = rfReadDualChannelProduct();
+  if (!p) throw new Error("네이버·쿠팡 구매처 입력이 없습니다. 「네이버+쿠팡」을 다시 선택해 두 구매처를 입력해주세요.");
+  const channel = document.getElementById("rf_channel");
+  if (!channel || channel.value !== "네이버+쿠팡") throw new Error("구매채널이 「네이버+쿠팡」이 아닙니다. 창을 닫고 다시 열어주세요.");
+  return p;
+}
+/* 서버가 기대하는 모양 그대로 싣는다: 상품 인원 = 총모집, 상품 일건수 = 일 진행 건수(0 = 미지정과 같은 뜻 · 결정 338). */
+function rfDualApplyToPayload(payload, product) {
+  const p = JSON.parse(JSON.stringify(product));
+  if (!payload.work_detail || typeof payload.work_detail !== "object") throw new Error("작업 내용을 불러오지 못했습니다. 창을 닫고 다시 열어주세요.");
+  if (payload.recruit_total !== undefined && Number(payload.recruit_total) !== p.base.count) {
+    throw new Error("모집인원(" + payload.recruit_total + "명)이 상품 설정(" + p.base.count + "명)과 다릅니다. 상품 카드의 인원을 확인해주세요.");
+  }
+  if (payload.daily_limit !== undefined) {
+    const daily = Number(payload.daily_limit) || 0;
+    if ((p.base.daily ?? 0) !== daily) throw new Error("일 진행 건수가 상품 설정과 다릅니다. 상품 카드의 일건수를 확인해주세요.");
+    p.base.daily = daily;
+  }
+  payload.channel = "네이버+쿠팡";
+  payload.channel_custom = "";
+  if (Object.prototype.hasOwnProperty.call(payload, "options")) payload.options = [];
+  payload.work_detail.dualChannelProduct = p;
+  return payload;
+}
+function rfDualSync() {
+  const box = document.querySelector("#rf_opt_rows .rf-gp");
+  if (!box || !box._rfDualSource) return;
+  const summary = box.querySelector(".rf-dual-total");
+  const preview = box.querySelector(".rf-dual-preview");
+  try {
+    const p = rfReadDualChannelProduct();
+    box.querySelector(".rf-opt-pay").value = String(p.base.pay);
+    summary.textContent = "1인 상품비 합계 " + p.base.pay.toLocaleString() + "원 · 모집 " + p.base.count + "명 · 리뷰비는 1인 1회";
+    preview.textContent = [p.name, ...["naver", "coupang"].map(key => {
+      const c = p.channels[key];
+      return (key === "naver" ? "네이버" : "쿠팡") + " · " + c.pay.toLocaleString() + "원 · " + (c.inflow_type === "link" ? "링크유입" : "가이드유입") + "\n" + c.url + "\n" + c.guide.text + (c.guide.images.length ? "\n" + c.guide.images.join("\n") : "");
+    })].join("\n\n");
+    rfDualError(window._rfDualRejectedMessage || "");
+    _syncPreviewFromOptRows();
+  } catch (error) {
+    box.querySelector(".rf-opt-pay").value = "";
+    summary.textContent = "합계 확인 필요 — 입력 오류를 고쳐주세요";
+    preview.textContent = "입력 내용을 확인하면 두 구매처 미리보기가 표시됩니다.";
+    rfDualError(error.message);
+  }
+}
+function rfDualBuild(box, p) {
+  box.classList.add("rf-dual-card");
+  const wrap = document.createElement("div"); wrap.className = "rf-dual-editor";
+  const note = document.createElement("div"); note.className = "rf-dual-notice";
+  note.textContent = "네이버+쿠팡 · 한 사람이 같은 상품을 네이버와 쿠팡에서 각각 구매합니다. 모집인원은 사람 수이며 리뷰비는 한 번만 적용합니다. 기존 공통 가이드는 그대로 보존됩니다.";
+  wrap.appendChild(note);
+  if (p.guide) {
+    const legacy = document.createElement("pre"); legacy.className = "rf-dual-legacy";
+    legacy.textContent = "기존 상품 가이드(보존 · 구매처별 가이드와 별개)\n" + JSON.stringify(p.guide, null, 2);
+    wrap.appendChild(legacy);
+  }
+  ["naver", "coupang"].forEach(key => {
+    const panel = document.createElement("div"); panel.className = "rf-dual-channel";
+    const title = document.createElement("strong"); title.textContent = key === "naver" ? "네이버" : "쿠팡"; panel.appendChild(title);
+    const c = p.channels[key];
+    [["url", "상품 URL", "input", c.url], ["pay", "결제금액(원)", "input", c.pay],
+      ["text", "유입가이드 글", "textarea", c.guide.text], ["images", "유입가이드 사진 주소(한 줄에 하나 · 최대 4장)", "textarea", c.guide.images.join("\n")]].forEach(item => {
+      const label = document.createElement("label"); label.className = "rf-f";
+      const text = document.createElement("span"); text.className = "rf-f-l"; text.textContent = item[1]; label.appendChild(text);
+      const input = document.createElement(item[2]); input.className = "rform-input rf-dual-" + key + "-" + item[0];
+      // Text inputs preserve invalid decimals/negative/unknown values for correction.
+      if (item[2] === "input") input.type = "text";
+      if (item[0] === "pay") input.inputMode = "numeric";
+      input.value = String(item[3]); input.addEventListener("input", rfDualSync); label.appendChild(input); panel.appendChild(label);
+    });
+    const toggle = document.createElement("div"); toggle.className = "square-toggle";
+    const value = document.createElement("input"); value.type = "hidden"; value.className = "rf-dual-" + key + "-inflow"; value.value = c.inflow_type;
+    ["link", "guide"].forEach(kind => {
+      const button = document.createElement("button"); button.type = "button"; button.textContent = kind === "link" ? "링크유입" : "가이드유입";
+      button.dataset.inflow = kind; button.classList.toggle("active", kind === value.value);
+      button.onclick = () => { value.value = kind; toggle.querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.inflow === kind)); rfDualSync(); };
+      toggle.appendChild(button);
+    });
+    panel.appendChild(toggle); panel.appendChild(value); wrap.appendChild(panel);
+  });
+  [["div", "rf-dual-total"], ["div", "rf-dual-error"], ["pre", "rf-dual-preview"]].forEach(item => {
+    const el = document.createElement(item[0]); el.className = item[1];
+    if (item[1] === "rf-dual-error") el.setAttribute("role", "alert");
+    wrap.appendChild(el);
+  });
+  box.appendChild(wrap);
+  box.querySelector(".rf-opt-pay").readOnly = true;
+  box.querySelector(".rf-gp-name").addEventListener("input", rfDualSync);
+  box.querySelector(".rf-opt-rt").addEventListener("input", rfDualSync);
+  box.querySelector(".rf-opt-dl").addEventListener("input", rfDualSync);
+  rfDualPaint();
+}
+function rfDualPaint() {
+  if (!rfDualActive()) return;
+  const box = document.querySelector("#rf_opt_rows .rf-gp");
+  box.querySelectorAll(".rf-gp-unit button").forEach(b => { b.disabled = true; });
+  [".rf-gp-add", ".rf-gp-shop"].forEach(selector => { const el = box.querySelector(selector); if (el) el.disabled = true; });
+  box.querySelectorAll(".rf-opt-acts button").forEach(button => { button.disabled = true; });
+  const add = document.getElementById("rf_opt_addbtn"); if (add) add.disabled = true;
+  const url = box.querySelector(".rf-gp-url"); if (url) url.readOnly = true;
+  const urlRow = url && url.closest(".rf-f"); if (urlRow) urlRow.hidden = true;
+  const inflowRow = document.getElementById("rf_inflow_type_ui")?.closest(".form-row");
+  if (inflowRow) {
+    if (inflowRow._rfDualWasHidden === undefined) inflowRow._rfDualWasHidden = inflowRow.hidden;
+    inflowRow.hidden = true;
+  }
+}
+function rfDualSelect(value) {
+  if (value !== "네이버+쿠팡") {
+    if (rfDualActive() || window._rfDualRejected) return rfDualError("두 구매처 입력을 없애는 전환은 지원하지 않습니다. 새 공고에서 일반 구매채널을 선택해주세요.");
+    return true;
+  }
+  if (rfDualActive()) return true;
+  const workKind = String(document.getElementById("rf_work_kind")?.value || "").trim();
+  if (workKind && workKind !== "review") {
+    return rfDualError("이 작업 종류의 동시진행은 아직 지원하지 않습니다. 원래 설정은 그대로 두었습니다.");
+  }
+  if (typeof _woPrefillOrderId !== "undefined" && _woPrefillOrderId) {
+    return rfDualError("기존 리뷰오더를 일반 상품에서 동시진행으로 바꾸지는 않습니다. 리뷰오더에 두 구매처 설정이 있는 새 공고만 불러올 수 있습니다.");
+  }
+  const boxes = Array.from(document.querySelectorAll("#rf_opt_rows .rf-gp"));
+  if (_recruitEditId || window._rfLiveLedger || boxes.length !== 1 || boxes[0].dataset.unit !== "product" || boxes[0].querySelectorAll(".rf-opt-row").length !== 1) {
+    return rfDualError("동시진행은 새 공고의 옵션 없는 상품 하나만 지원합니다. 기존 상품·옵션은 그대로 두었습니다.");
+  }
+  const box = boxes[0];
+  const p = { option_schema_version: 2, product_mode: "none", name: box.querySelector(".rf-gp-name").value,
+    url: box.querySelector(".rf-gp-url").value, base: {pay: 0, count: box.querySelector(".rf-opt-rt").value}, options: [], channels: {} };
+  const row = box.querySelector(".rf-opt-row");
+  const legacy = _ugCompose(row, row.dataset.ig);
+  if (legacy.html || legacy.images.length) p.guide = { text: legacy.html, images: legacy.images.slice() };
+  ["naver", "coupang"].forEach(key => { p.channels[key] = {url: "", pay: "", inflow_type: "link", guide: {text: "", images: []}}; });
+  box._rfDualSource = p;
+  rfDualBuild(box, p);
+  rfDualSync();
+  return true;
+}
+function rfRestoreDualChannelProduct(product, expectedContext) {
+  let p;
+  try {
+    p = rfDualNormalize(product);
+    // Only explicit top-level quotas constrain a product-only/local restore.
+    [["recruit_total", "count", "모집인원", 1], ["daily_limit", "daily", "일건수", 0]].forEach(([key, field, label, min]) => {
+      if (expectedContext && Object.prototype.hasOwnProperty.call(expectedContext, key)
+          && rfDualInteger(expectedContext[key], label, min, 100000) !== (p.base[field] ?? 0)) {
+        throw new Error(label + "이 상품 설정과 다릅니다. 원본을 확인해주세요.");
+      }
+    });
+  }
+  catch (error) {
+    // A rejected candidate is not the source of an already mounted draft.
+    const box = document.querySelector("#rf_opt_rows .rf-gp");
+    window._rfDualRejected = !(rfDualActive() && box?._rfDualSource);
+    window._rfDualRejectedSource = product; window._rfDualRejectedMessage = error.message;
+    return rfDualError(error.message);
+  }
+  window._rfDualRestoring = true;
+  try { renderOptRows([{ productName: p.name, optionUrl: p.url || "", payAmount: p.base.pay, recruitTotal: p.base.count, dailyLimit: p.base.daily ?? 0 }], { mode: "none" }); }
+  finally { window._rfDualRestoring = false; }
+  window._rfDualRejected = false; window._rfDualRejectedSource = null; window._rfDualRejectedMessage = "";
+  const box = document.querySelector("#rf_opt_rows .rf-gp");
+  if (Object.prototype.hasOwnProperty.call(p.base, "daily")) box.querySelector(".rf-opt-dl").value = String(p.base.daily);
+  box._rfDualSource = p;
+  rfDualBuild(box, p);
+  const channel = document.getElementById("rf_channel"); if (channel) channel.value = "네이버+쿠팡";
+  document.querySelectorAll("#rf_channel_btns button").forEach(b => b.classList.toggle("active", b.dataset.val === "네이버+쿠팡"));
+  rfDualSync();
+  return true;
+}
+function rfDualRenderInput(options, opts) {
+  if (window._rfDualRestoring) return false;
+  if (opts && Object.prototype.hasOwnProperty.call(opts, "dualChannelProduct")) { rfRestoreDualChannelProduct(opts.dualChannelProduct); return true; }
+  if (Array.isArray(options) && options.some(p => p && Object.prototype.hasOwnProperty.call(p, "channels"))) {
+    rfRestoreDualChannelProduct(options.length === 1 ? options[0] : options); return true;
+  }
+  if (rfDualActive() || window._rfDualRejected) { rfDualError("구매처별 입력을 보존하기 위해 일반 상품으로 바꾸지 않았습니다."); return true; }
+  return false;
+}
+function rfResetDualChannelEditor() {
+  window._rfDualRejected = false; window._rfDualRejectedSource = null; window._rfDualRejectedMessage = "";
+  document.querySelectorAll("#rf_opt_rows .rf-gp").forEach(box => {
+    delete box._rfDualSource; box.classList.remove("rf-dual-card");
+    box.querySelectorAll(".rf-dual-editor").forEach(el => el.remove());
+    box.querySelectorAll(".rf-gp-unit button").forEach(el => { el.disabled = false; });
+    [".rf-gp-add", ".rf-gp-shop", ".rf-opt-pay", ".rf-gp-url"].forEach(selector => {
+      const el = box.querySelector(selector); if (el) { el.disabled = false; el.readOnly = false; }
+    });
+    const urlRow = box.querySelector(".rf-gp-url")?.closest(".rf-f"); if (urlRow) urlRow.hidden = false;
+  });
+  const inflowRow = document.getElementById("rf_inflow_type_ui")?.closest(".form-row");
+  if (inflowRow && inflowRow._rfDualWasHidden !== undefined) { inflowRow.hidden = inflowRow._rfDualWasHidden; delete inflowRow._rfDualWasHidden; }
+  document.querySelectorAll("#rf_opt_rows .rf-dual-rejected").forEach(el => el.remove());
+  const add = document.getElementById("rf_opt_addbtn"); if (add) add.disabled = false;
+}
+/* RF_DUAL_CHANNEL_EDITOR_END */
 
 const _origRefreshBadgeWrap = _refreshBadgeWrap;
 _refreshBadgeWrap = function() {

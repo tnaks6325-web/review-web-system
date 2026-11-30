@@ -46,8 +46,10 @@ const BLOCK_EXEMPT_CHANNELS = String(process.env.REVIEW_PRECHECK_EXEMPT || 'kaka
    이 갈래는 **켜져 있어도 절대 잠그지 않는다** — pass/warn 만 낸다. */
 const CONFIRM_VERIFY = process.env.REVIEW_CONFIRM_VERIFY !== '0';
 
+const inspectionDbContext=new (require('node:async_hooks').AsyncLocalStorage)();
 let _pool;
 function _db() {
+  if(inspectionDbContext.getStore())return inspectionDbContext.getStore();
   if (!_pool) _pool = require('../db/pool');
   return _pool;
 }
@@ -86,7 +88,12 @@ function expectedChannelKey(channel) {
  * @returns {{verdict:'pass'|'warn'|'block'|'skip', code:string, message:string,
  *            channel:string, confidence:number, blockable:boolean}}
  */
-function precheckPolicy({ classified, expectedChannel, slotKey = 'review', reviewType = null, workKind = null } = {}) {
+function precheckPolicy({ classified, expectedChannel, slotKey = 'review', reviewType = null, workKind = null, conditionSnapshot = null } = {}) {
+  if (conditionSnapshot) {
+    const slot = require('../utils/captureSlots').resolveSnapshotSlot(conditionSnapshot, slotKey);
+    slotKey = slot?.role || 'unknown';
+    expectedChannel = slot?.channel || null;
+  }
   const skip = (code) => ({ verdict: 'skip', code, message: '', channel: '', confidence: 0, blockable: false });
 
   if (!PRECHECK_ENABLED) return skip('disabled');
@@ -102,6 +109,13 @@ function precheckPolicy({ classified, expectedChannel, slotKey = 'review', revie
   /* ★★ Q&A체험단 안전핀 (블로그와 같은 규율 · 완화 금지) — 결과물은 상품 페이지 **문의 화면** 캡처다.
      리뷰 화면이 아니므로 "리뷰 화면인가"로 판정하면 정상 제출이 전부 `other` 로 잠긴다(참여 소각). */
   if (workKind === 'qna') return skip('qna_tab');
+  /* ★★ 네이버예약리뷰 안전핀 (결정 404 · 블로그·Q&A 와 같은 규율 · 완화 금지) — 결과물은 매장 방문 리뷰·예약내역 캡처다.
+     상품 리뷰 화면 판정은 성립하지 않는다(4단계에서 이 종류의 검수를 따로 정한다 — 그 전까지 잠그지 않는다). */
+  if (workKind === 'booking') return skip('booking_tab');
+  /* ★★ 영수증리뷰 안전핀 (결정 418 · 같은 규율 · 완화 금지) — 결과물은 네이버 **영수증 리뷰**(매장 방문 리뷰) 캡처다.
+     상품 리뷰 화면 판정은 성립하지 않는다(4단계에서 이 종류의 검수를 따로 정한다 — 그 전까지 잠그지 않는다).
+     ★ 사유 이름에 맨 `receipt_` 를 쓰지 않는다 — 현금영수증 칸·검수(`receipt_validation` 등)와 헷갈리지 않게. */
+  if (workKind === 'receipt') return skip('receipt_review_tab');
 
   /* ★★ 087 안전핀 (완화 금지) — 구매확정 작업은 **어떤 경우에도 잠그지 않는다**.
      구매확정건의 리뷰어는 리뷰 화면이 아니라 '구매확정 완료 화면'을 올린다. 2차에서 AI 에
@@ -1189,12 +1203,27 @@ async function findAuthorReuse({ authorMask, fileId, sheetId, tabName, reviewerN
  * ★ 절대 throw 하지 않는다: 업로드는 이미 끝난 뒤의 후처리라, 여기서 예외가 오르면
  *   "파일은 올라갔는데 제출이 실패"로 보이는 사고가 난다(csBridge 와 같은 규율).
  */
-async function inspectSubmission({
+async function inspectSubmission(input={}){
+ const review=require('./dualChannelReview.service');
+ return review.withReviewFilesMutation({db:_db(),fileIds:[input.fileId],run:(db,context)=>inspectionDbContext.run(db,async()=>{
+  const row=context.submissions.find(s=>s.file_id===input.fileId&&s.order_submission_id);
+  if(row){
+   if(row.superseded_at)return {persisted:false,reason:'superseded'};
+   if(input.base64){const proof=require('./dualPurchaseProof.service');if(proof.sha(proof.bytes(input.base64))!==row.byte_sha256)return {persisted:false,reason:'review_file_changed'};}
+   input={...input,fileHash:row.byte_sha256};
+   const ctx=await review.inspectionContextForOrder(db,{orderSubmissionId:row.order_submission_id,slotKey:row.slot_key});
+   input={...input,...ctx,slotKey:row.slot_key,slotRole:row.evidence_role};
+  }
+  return inspectSubmissionCore(input);
+ })}).catch(e=>{logger.warn(`[reviewInspect] current evidence check failed: ${e.message}`);return {persisted:false,status:'unverifiable',error:e.message};});
+}
+async function inspectSubmissionCore({
   base64, mimeType, fileId, fileHash, sheetId, tabName, rowIndex, reviewerName, slotKey = 'review',
   slotRole = slotKey, captureVerdict = null,
   ...opts
 } = {}) {
-  const requestedSlotRole = String(slotRole || slotKey || 'review');
+  const dualSlot = opts.conditionSnapshot ? require('../utils/captureSlots').resolveSnapshotSlot(opts.conditionSnapshot, slotKey) : null;
+  const requestedSlotRole = String(dualSlot?.role || slotRole || slotKey || 'review');
   // 일반 리뷰검수를 꺼도 현금영수증 지급 증빙은 반드시 기록한다. 업로드는 허용하되
   // 판정 결과가 없으면 내부 확인 전까지 지급만 보류하는 독립 안전장치다.
   if (!fileId || !sheetId || !tabName || (!ENABLED && requestedSlotRole !== 'receipt')) return null;
@@ -1208,7 +1237,8 @@ async function inspectSubmission({
 
     // ★ 기대값을 **먼저** 읽는다 — 예시이미지 선택에 기대 채널이 필요하고,
     //   같은 samples 를 써야 review-upload 의 verifyCapture 와 캐시가 공유된다.
-    const exp = isReview ? await loadTabExpectations({ sheetId, tabName }) : { expectedChannel: null, productNames: [] };
+    let exp = isReview ? await loadTabExpectations({ sheetId, tabName }) : { expectedChannel: null, productNames: [] };
+    if (dualSlot) exp = { ...exp, expectedChannel: dualSlot.channel };
 
     /* ★★ 행 단위 리뷰타입(리뷰옵션 칸) — 혼합 오더(포토+구매확정)는 탭·공고 값이 mixed 라
        null 로 떨어지고, "어느 행이 무슨 유형인지"는 그 행의 작업옵션 칸에만 적혀 있다
@@ -1223,11 +1253,27 @@ async function inspectSubmission({
 
     let cls = null;
     let inspectionSamples = opts.samples || [];
-    if (base64) {
+    /* ★★ 결정 412 — 네이버예약리뷰 탭의 리뷰 칸은 상품 리뷰 판별(classify) 대신 **예약 리뷰 판독 한 번**
+       (gemini.readBookingCapture purpose 'review')으로 「네이버 플레이스 방문자 리뷰인가 · 그 매장인가」만 본다(checks.place).
+       상품 리뷰 판정 셋(형식·상품명·본문겹침)의 격리(결정 404)는 아래 _isBlogTab 갈래 그대로 · 같은 파일 검사도 그대로.
+       AI 호출 수는 종전과 같다(classify 1번 → 예약 판독 1번). 판정은 bookingCaptureCheck.judgeReview 한 곳. */
+    const _bookingReview = isReview && exp.workKind === 'booking';
+    /* ★★ 결정 440 — 영수증리뷰 4단계: 영수증리뷰(receipt) 탭의 리뷰 칸도 **같은 판독 한 번**(예약리뷰와 같은 판독·같은 프롬프트·같은 캐시)으로
+       「네이버 플레이스 방문자 리뷰인가 · 그 매장인가」만 본다(사용자 확정 2026-11-30 — 「영수증 인증」 표시는 보지 않는다).
+       기대 매장 = 영수증 오더 계약(receiptPool.placeInfoForTab) · 판정 = 같은 judgeReview · 담당자 표시만(리뷰어를 막지 않는다).
+       종전엔 영수증 탭도 쓰지 않는 상품 리뷰 판별(classify)을 불렀다(결과는 아래 격리로 버려짐) → 판독 1번으로 바뀐다(순증 ≤ 0). */
+    const _receiptReview = isReview && exp.workKind === 'receipt';
+    const _placeReview = _bookingReview || _receiptReview;
+    let bookingRead = null;
+    if (_placeReview && base64) {
+      try { bookingRead = await require('./gemini.service').readBookingCapture(base64, mimeType || 'image/jpeg', { purpose: 'review' }); }
+      catch (_) { bookingRead = null; }   // fail-open — 판정 불가로 남는다(통과 아님)
+    }
+    if (base64 && !_placeReview) {
       try {
         // ★ 첨부 시점 1차 필터가 이미 같은 이미지를 판정했다면 캐시 히트 = AI 콜 0
         const { classifySubmissionImage } = require('./gemini.service');
-        inspectionSamples = opts.samples || await submissionSamples({ expectedChannel: exp.expectedChannel, slotKey: slotRole });
+        inspectionSamples = opts.samples || await submissionSamples({ expectedChannel: exp.expectedChannel, slotKey: dualSlot ? dualSlot.role : slotRole });
         cls = await classifySubmissionImage(base64, mimeType || 'image/jpeg', { samples: inspectionSamples });
       } catch (_) { cls = null; }   // fail-open
     }
@@ -1279,11 +1325,13 @@ async function inspectSubmission({
        ★ 같은 파일(duplicate)은 **그대로 검사한다** — 슬롯 무관이고 캡처 재탕은 blog 에서도 신호다.
        ★ workKind 가 null(미지정·조회 실패)이면 종전 경로 그대로. */
     // ★ Q&A체험단도 같은 갈래 — 결과물이 문의 화면 캡처라 리뷰 캡처 전제 판정 셋이 성립하지 않는다(같은 파일 검사는 유지).
-    const _isBlogTab = exp.workKind === 'blog' || exp.workKind === 'qna';
+    // ★ 네이버예약리뷰(결정 404)도 같은 갈래 — 매장 방문 리뷰라 상품명·상품 리뷰 형식 판정이 성립하지 않는다(같은 파일 검사는 유지 · 4단계에서 따로 정한다).
+    // ★ 영수증리뷰(결정 418)도 같은 갈래 — 네이버 영수증 리뷰(매장 방문 리뷰)라 상품 리뷰 판정 셋이 성립하지 않는다(같은 파일 검사는 유지 · 4단계에서 따로 정한다).
+    const _isBlogTab = exp.workKind === 'blog' || exp.workKind === 'qna' || exp.workKind === 'booking' || exp.workKind === 'receipt';
     // ★ 판정 기준은 **행 우선 유효 리뷰타입**(effReviewType) — 혼합 탭의 구매확정 행이 여기서 산다.
     const _okKinds = effReviewType === 'confirm' ? ['review', 'purchase_confirm'] : ['review'];
     if (_isBlogTab) {
-      checks.format = { verdict: 'skip', reason: exp.workKind === 'qna' ? 'qna_tab' : 'blog_tab', kind: (cls && cls.kind) || '' };
+      checks.format = { verdict: 'skip', reason: exp.workKind === 'qna' ? 'qna_tab' : exp.workKind === 'booking' ? 'booking_tab' : exp.workKind === 'receipt' ? 'receipt_review_tab' : 'blog_tab', kind: (cls && cls.kind) || '' };
     } else if (!cls) {
       checks.format = { verdict: 'skip', reason: 'no_ai', ...(!isReceipt ? { evidence: 'unknown' } : {}) };
     } else if (!isReceipt && (typeof cls.kind !== 'string' || !cls.kind.trim()
@@ -1331,18 +1379,35 @@ async function inspectSubmission({
       : { verdict: 'skip' };
 
     // ⑤ 작성자 — 실명 대조는 하지 않는다(마스킹이라 불가). 대신 **같은 표기의 재사용**만 본다.
+    const _authorMask = _placeReview ? (bookingRead && bookingRead.authorMask) : (cls && cls.authorMask);
     checks.author = isReview
-      ? await findAuthorReuse({ authorMask: cls && cls.authorMask, fileId, sheetId, tabName, reviewerName })
+      ? await findAuthorReuse({ authorMask: _authorMask, fileId, sheetId, tabName, reviewerName })
       : { verdict: 'skip', ocr: (cls && cls.authorMask) || '' };
+
+    // ⑥ 결정 412 — 네이버예약리뷰: 네이버 플레이스 방문자 리뷰 · 공고 매장과 같은 매장인가(담당자 표시만 · 막지 않음).
+    //   매장 이름 = 자리표의 오더(bookingSlots.placeInfoForTab — 리뷰어 화면·예약내역 검사와 같은 출처). 조회 실패 = 비교 불가(판정 불가).
+    //   ★ 결정 440 — 영수증리뷰도 같은 판정(judgeReview 한 곳 · 사본 0). 기대 매장 = 영수증 오더 계약의 매장 이름(receiptPool.placeInfoForTab —
+    //   리뷰어 화면과 같은 출처). 조회 실패·계약 못 읽음·묶음 없음(null) = 빈 이름 → no_expected_place(판정 불가 · 통과 아님).
+    //   영수증 금액·번호·방문일은 읽어도 비교하지 않는다.
+    if (_placeReview) {
+      let _placeName = '';
+      try {
+        const _pl = _receiptReview
+          ? await require('./receiptPool.service').placeInfoForTab(_db(), sheetId, tabName)
+          : await require('./bookingSlots.service').placeInfoForTab(_db(), sheetId, tabName);
+        _placeName = (_pl && _pl.placeName) || '';
+      } catch (_) { _placeName = ''; }
+      checks.place = require('./bookingCaptureCheck.service').judgeReview({ read: base64 ? bookingRead : null, expected: { placeName: _placeName } });
+    }
 
     const status = computeStatus(checks, { preserveReceiptPolicy: isReceipt });
     const persistence = await _upsertInspection({
       fileId, sheetId, tabName, rowIndex, reviewerName, slotKey, status, checks,
       channel: (cls && cls.channel) || null, device: (cls && cls.device) || null,
-      ocrProduct: (cls && cls.productName) || null,
+      ocrProduct: (cls && cls.productName) || (bookingRead && bookingRead.placeName) || null,
       ocrText: (cls && cls.reviewText) || null,
-      ocrAuthor: (cls && cls.authorMask) || null,
-      fileHash: hash, confidence: (cls && cls.confidence) || null,
+      ocrAuthor: (cls && cls.authorMask) || (bookingRead && bookingRead.authorMask) || null,
+      fileHash: hash, confidence: (cls && cls.confidence) || (bookingRead && bookingRead.confidence) || null,
       productClusterKey: learnedProduct.clusterKey || null,
     });
     return { status, checks, ...persistence };
@@ -1353,6 +1418,9 @@ async function inspectSubmission({
 }
 
 async function _upsertInspection(p) {
+ return require('./dualChannelReview.service').withReviewFilesMutation({db:_db(),fileIds:[p.fileId],run:(db,ctx)=>ctx.dual?inspectionDbContext.run(db,()=>_upsertInspectionCore(p)):_upsertInspectionCore(p)});
+}
+async function _upsertInspectionCore(p) {
   // 상품명만 확인한 사람 판정으로 다른 축의 미확인까지 종결하지 않는다. 영수증의 독립 정책은 유지한다.
   const otherUnknownSql = `NOT (EXCLUDED.checks ? 'receiptValidation') AND EXISTS (
     SELECT 1 FROM jsonb_each(EXCLUDED.checks - 'product') AS evidence
@@ -1456,7 +1524,10 @@ async function saveFileHash({ fileId, fileHash } = {}) {
  * 먼저 기존 정상 종결을 무효화해 다운로드·AI 실패 중에도 지급 게이트가 열리지 않게 하고,
  * 실패하면 pending 상태를 남겨 정기 스윕이 이어받는다.
  */
-async function reinspectReceiptFile({ fileId } = {}) {
+async function reinspectReceiptFile(input={}){
+ return require('./dualChannelReview.service').withReviewFilesMutation({db:_db(),fileIds:[input.fileId],run:db=>inspectionDbContext.run(db,()=>reinspectReceiptFileCore(input))});
+}
+async function reinspectReceiptFileCore({ fileId } = {}) {
   if (!fileId) return { ok: false, error: 'fileId가 필요합니다.' };
   const { rows } = await _db().query(
     `SELECT file_id, file_hash, sheet_id, tab_name, row_index, reviewer_name, slot_key
@@ -1639,15 +1710,22 @@ async function _giveUpStaleReceipts() {
  * ★ attempts 0 리셋 — 재시도 상한으로 unverifiable 종결된 건도 다시 본다.
  * ★ 스윕이 이미 도는 중이면 busy 로 알리고 초기화만 남긴다(10분 크론이 이어받는다).
  */
-async function reinspectTab({ sheetId, tabName, fileIds, limit = 100 } = {}) {
+function reinspectionFileIds(fileIds) {
+ return Array.isArray(fileIds)?[...new Set(fileIds.map(v=>String(v||'')).filter(Boolean))].slice(0,500):null;
+}
+async function reinspectTab(input={}){
+ const ids=reinspectionFileIds(input.fileIds);
+ if(!ids?.length && (!input.sheetId||!input.tabName))return reinspectTabCore(input);
+ const files=ids?.length?ids:(await _db().query('SELECT file_id FROM review_submissions WHERE sheet_id=$1 AND tab_name=$2',[input.sheetId,input.tabName])).rows.map(r=>r.file_id);
+ return require('./dualChannelReview.service').withReviewFilesMutation({db:_db(),fileIds:files,run:(db,ctx)=>ctx.dual?inspectionDbContext.run(db,()=>reinspectTabCore(input,true)):reinspectTabCore(input)});
+}
+async function reinspectTabCore({ sheetId, tabName, fileIds, limit = 100 } = {}, deferSweep=false) {
   /* ★★ 대상 지정 두 가지 — **작업(탭) 전체** 또는 **화면이 고른 건들(fileIds)**.
      후자는 "리뷰화면 아님만 일괄 재검수" 같은 **유형별 재검수**에 쓴다.
      ★ 유형 판정은 화면(`_riIssueTypes`)이 단일 출처다 — 서버에 유형 조건을 다시 만들면
        "칩 건수 ≠ 재검수 대상"으로 갈라진다. 그래서 서버는 **파일ID 목록만** 받는다.
      ★ 상한 500 — 화면 목록 자체가 최대 500건이라 그보다 클 수 없다(초과분은 잘라 보고). */
-  const ids = Array.isArray(fileIds)
-    ? [...new Set(fileIds.map(v => String(v || '')).filter(Boolean))].slice(0, 500)
-    : null;
+  const ids = reinspectionFileIds(fileIds);
   if (!ids || !ids.length) {
     if (!sheetId || !tabName) return { ok: false, error: 'sheetId, tabName 또는 fileIds 가 필요합니다.' };
   }
@@ -1664,6 +1742,7 @@ async function reinspectTab({ sheetId, tabName, fileIds, limit = 100 } = {}) {
         WHERE sheet_id = $1 AND tab_name = $2
           AND status IN ('fail', 'suspect', 'unverifiable')`,
       [sheetId, tabName]);
+  if(deferSweep)return {ok:true,reset:rowCount||0,deferred:true}; // cron rechecks each file after this lifecycle transaction commits.
   const cap = Math.min(Math.max(parseInt(limit, 10) || 100, 1), 100);
   const { withJobLock } = require('../utils/jobLock');
   const sweep = await withJobLock('review_inspect_sweep',
@@ -2023,6 +2102,7 @@ function _statusAfterProductDecision(checks) {
 }
 
 async function _withProductDecisionTx(fn) {
+  if(inspectionDbContext.getStore())return fn(inspectionDbContext.getStore());
   const pool = _db();
   if (typeof pool.connect !== 'function') return fn(pool);
   const client = await pool.connect();
@@ -2076,7 +2156,10 @@ async function _saveProductClusterRule(client, { seed, clusterKey, verdict, note
  * 한 상품명 군집을 사람 판단 한 번으로 종결하고 pass/fail exact 규칙을 작업에 저장한다.
  * 건 전체 resolution 을 상품명 정답으로 쓰지 않는다: 다른 축이 남으면 그 건은 계속 open 이다.
  */
-async function resolveProductCluster({ fileId, verdict, note, by, automatic = false, evidenceToken } = {}) {
+async function resolveProductCluster(input={}){
+ return require('./dualChannelReview.service').withReviewFilesMutation({db:_db(),fileIds:[input.fileId],run:(db,ctx)=>ctx.dual?inspectionDbContext.run(db,()=>resolveProductClusterCore(input)):resolveProductClusterCore(input)});
+}
+async function resolveProductClusterCore({ fileId, verdict, note, by, automatic = false, evidenceToken } = {}) {
   const decision = String(verdict || '');
   if (!fileId || !PRODUCT_DECISIONS.includes(decision)) {
     return { ok: false, error: 'fileId와 올바른 상품명 판단이 필요합니다.' };
@@ -2223,9 +2306,12 @@ function _aliasCandidate(row) {
   return v && v.length >= 4 ? v : null;   // 너무 짧은 조각은 별칭으로 안 삼는다(아무거나 통과 방지)
 }
 
-async function resolveInspection({ fileId, by, resolution } = {}) {
+async function resolveInspection(input = {}) {
+ return require('./dualChannelReview.service').withReviewFilesMutation({db:_db(),fileIds:[input.fileId],run:db=>inspectionDbContext.run(db,()=>resolveInspectionInTx(input,db))});
+}
+async function resolveInspectionInTx({ fileId, by, resolution } = {}, db) {
   const rkind = _RESOLUTIONS.includes(resolution) ? resolution : null;
-  const { rows } = await _db().query(
+  const { rows } = await db.query(
     `UPDATE review_inspections
         SET status = 'resolved',
             resolution = CASE
@@ -2339,7 +2425,13 @@ async function notifyInspectionReject({ fileId, message, by, card } = {}) {
  * ★ adminOrMaster 전용(라우트) — 대량 종결은 되돌리기 어렵다.
  * ★ resolution 'ok' 면 상품명 의심 건들의 캡처 표기를 별칭으로 **한 번에** 학습한다.
  */
-async function resolveInspectionsBulk({ sheetId, tabName, resolution = 'ok', by } = {}) {
+async function resolveInspectionsBulk(input={}){
+ if(!input.sheetId||!input.tabName)return resolveInspectionsBulkCore(input);
+ // The core closes the whole tab, so the lock scope must also come from the whole tab (never a caller subset).
+ const files=(await _db().query('SELECT file_id FROM review_submissions WHERE sheet_id=$1 AND tab_name=$2',[input.sheetId,input.tabName])).rows.map(r=>r.file_id);
+ return require('./dualChannelReview.service').withReviewFilesMutation({db:_db(),fileIds:files,run:(db,ctx)=>ctx.dual?inspectionDbContext.run(db,()=>resolveInspectionsBulkCore(input)):resolveInspectionsBulkCore(input)});
+}
+async function resolveInspectionsBulkCore({ sheetId, tabName, resolution = 'ok', by } = {}) {
   if (!sheetId || !tabName) return { ok: false, error: 'sheetId, tabName이 필요합니다.' };
   const rkind = _RESOLUTIONS.includes(resolution) ? resolution : 'ok';
   const { rows } = await _db().query(

@@ -135,6 +135,8 @@ async function withStubPool(handler, run) {
           amountCells: opts.amountCells || null,
         }] };
       }
+      // 결정 349 ④ 동시진행 작업표 판정(discoverDualScope)이 읽는 공고 행 모양 — 「있고 동시진행 아님」(검사 의미 불변)
+      if (/to_jsonb\(c\) AS campaign/.test(sql)) return { rows: (opts.campRows || []).map(c => ({ campaign: { id: c.id } })) };
       if (/FROM recruit_campaigns c/.test(sql)) return { rows: opts.campRows || [] };
       if (/campaign_fee_schedules/.test(sql)) return { rows: [] };
       if (/FROM order_submissions/.test(sql)) return { rows: opts.orderRows || [] };
@@ -807,7 +809,13 @@ async function withStubPool(handler, run) {
     const capLine = (HTML.match(/const _PM_FIX_CARD_CAP\s*=\s*\d+;/) || [])[0];
     assert.ok(capLine, '_PM_FIX_CARD_CAP 선언을 찾지 못했다');
     // vm 최상위 `const` 는 전역 객체에 안 붙는다 → 값을 밖에서도 읽도록 `var` 로만 바꿔 주입(값은 소스 그대로)
-    const src = [capLine.replace(/^const/, 'var'), pick('_pmBoardBtn'),
+    // 결정 411 — 예약리뷰 확인 사유 목록도 소스 그대로(_pmBuildFix 가 읽는다)
+    const bkLine = (HTML.match(/const PAY_BOOKING_CHECK_ISSUES = \[[^\]]*\];/) || [])[0];
+    assert.ok(bkLine, 'PAY_BOOKING_CHECK_ISSUES 선언을 찾지 못했다');
+    // 결정 437 — 영수증리뷰 확인 사유 목록도 소스 그대로(_pmBuildFix 가 읽는다 · 검사 의미 불변 — 샌드박스가 소스의 상수를 하나 더 가져올 뿐)
+    const rcLine = (HTML.match(/const PAY_RECEIPT_CHECK_ISSUES = \[[^\]]*\];/) || [])[0];
+    assert.ok(rcLine, 'PAY_RECEIPT_CHECK_ISSUES 선언을 찾지 못했다');
+    const src = [capLine.replace(/^const/, 'var'), bkLine.replace(/^const/, 'var'), rcLine.replace(/^const/, 'var'), pick('_pmBoardBtn'),
       pick('_pmBuildFix'), pick('_pmAcctName'), pick('_pmAcctTail'), pick('_pmAcctLabel'),
       pick('_pmAcctPlain'), pick('_pmFixBlock'), pick('_pmFixAcct')].join('\n');
     const sandbox = {

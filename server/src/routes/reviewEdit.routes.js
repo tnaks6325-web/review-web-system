@@ -25,6 +25,13 @@ const { logger } = require('../utils/logger');
 const { slotLabel: slotLabelOf, isCashReceiptSlot } = require('../utils/captureSlots');
 const driveService = require('../services/drive.service');
 const fileRouteService = require('../services/fileRoute.service');
+const imageEdge = require('../services/imageEdge.service');
+/* 결정 354 남은 화면 — 수정요청 창이 그리는 작은 사진의 빠른 길 서명(t). 이 응답이 이미 내주는 번호(소유 확인을
+   통과한 행의 제출 이미지)에만 붙인다 · 열쇠 없으면 필드 없음(화면은 종전 길) · 원본 대조·교체는 종전 통로. */
+function _withT(o) {
+  const t = o && o.fileId ? imageEdge.signImage(o.fileId, 't') : null;
+  return t ? Object.assign(o, { t }) : o;
+}
 const { _getReviewerPhoneList } = require('../services/search.service');
 const { reviewerSessionMiddleware } = require('../services/reviewerSession.service');
 const { authMiddleware } = require('../middleware/auth.middleware');
@@ -33,6 +40,7 @@ const sse = require('../utils/sse');
 const csBridge = require('../services/csBridge.service');
 const { reviewTypeForTab } = require('../services/reviewTypeContext.service');
 const { recipientNameForRow } = require('../services/captureOwnerName.service');
+const { isDualBundleSql, listCurrentDualCaptures } = require('../utils/dualCaptureComplete');
 
 // ── 공통 헬퍼 ──
 
@@ -126,6 +134,7 @@ async function _resolveFolders(sheetId, tabName, slot, { withStaging = true } = 
   // 대상 폴더(구 파일이 사는 곳): 기본 슬롯은 [리뷰], 현금영수증은 비공개 구매캡처 경로,
   // 그 외는 [리뷰] 아래 슬롯 라벨 서브폴더.
   let targetFolderId = reviewFolderId;
+  let isReceipt = false;
   if (slot && slot !== 'review') {
     // 라벨 판정은 공용 유틸 — 현영 자동 슬롯도 같은 폴더명을 쓰게(업로드 경로와 일치해야 파일이 흩어지지 않음)
     const rt = await reviewTypeForTab({ sheetId, tabName }).catch(() => null);
@@ -133,6 +142,7 @@ async function _resolveFolders(sheetId, tabName, slot, { withStaging = true } = 
       .cashReceiptRequiredForTab({ sheetId, tabName }).catch(() => null);
     const label = slotLabelOf(cfg.capture_slots, cfg.income_type, slot, rt, cr === true);
     if (isCashReceiptSlot(cfg.capture_slots, cfg.income_type, slot, rt, cr === true)) {
+      isReceipt = true;
       targetFolderId = await fileRouteService.resolveTargetFolder({
         target: 'receipt', sheetId, tabName, reviewBaseFolderId: reviewFolderId, receiptLabel: label,
       });
@@ -149,11 +159,13 @@ async function _resolveFolders(sheetId, tabName, slot, { withStaging = true } = 
   //   ★ relocate-orphan-reviews(전역 키워드 검색)는 리뷰형식 파일명만 대상 → 스테이징
   //     파일명을 비리뷰형식(수정대기_*)으로 두어 승인 전 [리뷰]로 승격/링크되는 것을 막는다.
   //   ★ 승인(withStaging:false)은 스테이징 폴더가 필요 없다 — Drive 검색 1회를 아낀다(캐시가 식었을 때).
-  const rootFolderIdForStaging = rootFolderId;
+  //   ★★ 현금영수증은 링크 공개인 최상위 아래에 두지 않는다 — 그 (비공개) 영수증 폴더 안 [리뷰수정대기] 에 둔다
+  //     (결정 433 · 완화 금지). 승인은 같은 영수증 폴더로 옮기고, 반려는 휴지통 — 어느 쪽도 공개 트리를 지나지 않는다.
+  const rootFolderIdForStaging = isReceipt ? targetFolderId : rootFolderId;
   const staging = withStaging ? await driveService.getOrCreateSubFolder(rootFolderIdForStaging, '[리뷰수정대기]') : null;
 
   const campaignLabel = cfg.display_name || cfg.campaign_name || tabName;
-  return { reviewFolderId, targetFolderId, stagingFolderId: staging ? staging.id : null, campaignLabel };
+  return { reviewFolderId, targetFolderId, stagingFolderId: staging ? staging.id : null, campaignLabel, isReceipt };
 }
 
 /**
@@ -234,7 +246,7 @@ router.get('/my-files', reviewerSessionMiddleware, async (req, res) => {
 
     res.json({
       ok: true,
-      files: files.map(f => ({
+      files: files.map(f => _withT({
         fileId: f.file_id,
         fileName: f.file_name || '',
         slotKey: f.slot_key || 'review',
@@ -249,23 +261,23 @@ router.get('/my-files', reviewerSessionMiddleware, async (req, res) => {
   }
 });
 
-// ── 리뷰가이드 추출: work_detail.reviewGuide에서 [리뷰등록 가이드]/[리뷰가이드] 섹션만.
-//    [라벨] 마커가 없으면 평문 전체 그대로. (campaign-workdetail.js pickReviewOnly 서버 포팅 — 표시 규율 일치)
-function _pickReviewGuide(raw) {
-  const text = String(raw == null ? '' : raw);
-  if (!text.trim()) return '';
-  if (!/\[[^\]]+\]/.test(text)) return text.trim();
-  const norm = (s) => s.replace(/\s/g, '');
-  const keep = ['리뷰등록가이드', '리뷰가이드'];
-  const out = []; let take = false; let buf = [];
-  const flush = () => { const c = buf.join('\n').trim(); if (take && c) out.push(c); buf = []; };
-  text.split(/\r?\n/).forEach((ln) => {
-    const mm = ln.match(/^\s*\[([^\]]+)\]\s*(.*)$/);
-    if (mm) { flush(); take = keep.some((k) => norm(mm[1]).indexOf(k) >= 0); buf = mm[2] ? [mm[2]] : []; }
-    else buf.push(ln);
-  });
-  flush();
-  return out.join('\n').trim();
+// ── 리뷰가이드 [머리말] 고르기 = 발행 프리필 서버 사본 `_woPickSections`(결정 282) 단일 출처.
+//    ★ 결정 384 — 여기 있던 옛 사본(_pickReviewGuide)은 282 때 갱신이 빠져, 대괄호가 하나라도 있으면
+//      사람이 쓴 「[키워드] …」까지 통째로 버렸다(공고 화면엔 보이는데 참여상품 정보 팝업만 빈칸). 사본을 다시 만들지 않는다.
+const { _woPickSections } = require('../utils/woCampaignPrefill.generated');
+// 리뷰가이드 첨부 사진 — 공고 화면 렌더러(campaign-workdetail.js imageListHtml)가 받는 우리 사진 통로 형식만.
+//   호스트는 화면이 신뢰 베이스로 다시 만든다. 이미 공고 카드에 공개되는 값이라 새로 드러나는 정보는 없다.
+const _GUIDE_IMAGE_RE = /\/api\/order\/guide-image\/([-\w]{20,})$/;
+function _guideImageList(list) {
+  if (!Array.isArray(list)) return [];
+  const out = []; const seen = new Set();
+  for (const v of list) {
+    const m = typeof v === 'string' ? v.match(_GUIDE_IMAGE_RE) : null;
+    if (!m || seen.has(m[1])) continue;
+    seen.add(m[1]); out.push(v);
+    if (out.length >= 20) break;
+  }
+  return out;
 }
 
 // GET /api/review-edit/participation-brief?phone8&sheetId&tabName&gid&rowIndex
@@ -396,11 +408,15 @@ router.get('/participation-brief', reviewerSessionMiddleware, async (req, res) =
     /* ★ 본인이 제출한 구매 캡처 — 위의 강한 행 소유권 검증을 통과한 뒤, 현재 작업표 줄이
        직접 가리키는 주문 원장만 읽는다. 좌표가 같다는 이유로 과거 주문을 추측해 붙이면
        재사용된 줄에서 다른 리뷰어의 캡처가 노출될 수 있으므로 `order_submission_id` 없는
-       레거시 줄은 fail-closed(버튼 비활성)한다. 파일 ID는 기존 이미지 프록시에서만 사용한다. */
+       레거시 줄은 fail-closed(버튼 비활성)한다. 파일 ID는 기존 이미지 프록시에서만 사용한다.
+       ★ 결정 371 — 네이버·쿠팡 동시진행 묶음 주문은 사진을 구매처별 표에 두고 옛 칸을 채우지 않는다(결정 338/355).
+         같은 소유권 조건을 통과한 **같은 주문 줄**이 묶음이면 그 주문의 지금 사진을 구매처 이름과 함께 내려준다.
+         보통 주문은 종전 응답 그대로({fileId,fileId2,uploadedAt}). */
     let purchaseCapture = null;
     try {
       const { rows: caps } = await pool.query(
-        `SELECT os.capture_file_id, os.capture_uploaded_at, os.submitted_at, os.capture_file_id_2
+        `SELECT os.capture_file_id, os.capture_uploaded_at, os.submitted_at, os.capture_file_id_2,
+                os.id AS order_submission_id, ${isDualBundleSql('os')} AS is_dual_bundle
            FROM campaign_participants cp
            JOIN order_submissions os
              ON os.id = cp.order_submission_id
@@ -408,7 +424,7 @@ router.get('/participation-brief', reviewerSessionMiddleware, async (req, res) =
             AND os.sheet_row = cp.seq
           WHERE cp.sheet_id = $1 AND cp.tab_name = $2 AND cp.seq = $3
             AND cp.deleted_at IS NULL
-            AND COALESCE(os.capture_file_id, '') <> ''
+            AND (COALESCE(os.capture_file_id, '') <> '' OR ${isDualBundleSql('os')})
             AND (
               (COALESCE(cp.owner_reviewer_id, os.owner_reviewer_id) = $4
                AND (cp.owner_reviewer_id IS NULL OR cp.owner_reviewer_id = $4)
@@ -426,7 +442,18 @@ router.get('/participation-brief', reviewerSessionMiddleware, async (req, res) =
           LIMIT 1`,
         [sheetId, tabName, rowIndex, String(req.reviewer.ownerReviewerId), phoneList, req.reviewer.loginKind === 'sub']
       );
-      if (caps.length) {
+      if (caps.length && caps[0].is_dual_bundle) {
+        const photos = await listCurrentDualCaptures(pool, caps[0].order_submission_id);
+        if (photos.length) {
+          purchaseCapture = {
+            // 옛 화면(배포 순서)도 두 장을 보게 첫 두 장을 종전 두 칸에 싣는다. 새 화면은 photos(구매처 이름)를 쓴다.
+            fileId: photos[0].fileId,
+            fileId2: photos[1] ? photos[1].fileId : '',
+            uploadedAt: photos[0].createdAt || caps[0].submitted_at || null,
+            photos: photos.map(p => ({ fileId: p.fileId, label: p.label })),
+          };
+        }
+      } else if (caps.length) {
         purchaseCapture = {
           fileId: String(caps[0].capture_file_id || ''),
           // 결정 288 — 구매캡처 두 번째 장(없으면 ''). 같은 소유권 검증을 통과한 같은 주문의 칸이다.
@@ -444,6 +471,10 @@ router.get('/participation-brief', reviewerSessionMiddleware, async (req, res) =
       const roc = require('../services/reviewerOrderCancel.service');
       const g = await roc.assessReviewerCancel(pool, { sheetId, tabName, rowIndex });
       cancelable = { ok: g.cancelable, reason: g.reason, message: g.message, reasons: roc.CANCEL_REASONS };
+      /* ★ 결정 438(Q7 ①) — 영수증리뷰 줄: 「품절」 사유를 빼고 영수증용 문구를 싣는다(판정 = 영수증 탭 · 조회 실패 = 영수증 탭). 옛 화면은 copy 를 몰라 종전 문구로 그린다. */
+      if (await require('../services/receiptPool.service').isReceiptPoolTab(pool, sheetId, tabName)) {
+        cancelable = { ...cancelable, reasons: roc.RECEIPT_CANCEL_REASONS, copy: roc.RECEIPT_CANCEL_COPY };
+      }
     } catch (_) { /* 표시용 — fail-soft */ }
 
     // 공고 미연결 탭(카톡 없음 → 프론트는 제출 버튼만). ★ D: 그래도 작업 옵션은 알려준다
@@ -472,11 +503,12 @@ router.get('/participation-brief', reviewerSessionMiddleware, async (req, res) =
     } catch (_) { /* fail-soft */ }
     if (!productUrl) productUrl = c.landing_url || '';
 
-    let productLines = '', reviewGuide = '';
+    let productLines = '', reviewGuide = '', reviewGuideImages = [];
     try {
       const wd = typeof c.work_detail === 'string' ? JSON.parse(c.work_detail) : (c.work_detail || {});
       productLines = String((wd && wd.productLines) || '').trim();
-      reviewGuide = _pickReviewGuide(String((wd && wd.reviewGuide) || ''));
+      reviewGuide = _woPickSections(String((wd && wd.reviewGuide) || ''), ['리뷰등록 가이드', '리뷰가이드', '리뷰 가이드']);
+      reviewGuideImages = _guideImageList(wd && wd.reviewGuideImages);
     } catch (_) { /* work_detail 없음/파싱 실패 무시 */ }
 
     res.json({
@@ -488,6 +520,7 @@ router.get('/participation-brief', reviewerSessionMiddleware, async (req, res) =
         productUrl,
         productLines,
         reviewGuide,
+        reviewGuideImages,    // ★ 결정 384: 리뷰가이드 첨부 사진(우리 사진 통로 주소만) — 옛 화면은 무시한다
         workOptions,          // ★ D: [{label:'리뷰옵션', value:'텍스트'}] — 그 행의 작업지시
         payment,              // ★ M2: {status:'paid', paidAt, amount, memo} | {status:'paid', paidDate} (관리자 수동 확정) | {status:'failed'} | null
         purchaseCapture,      // ★ 강한 행 소유권 + 현재 order_submission_id 로 확인된 {fileId, uploadedAt} | null
@@ -525,10 +558,16 @@ router.post('/order-cancel', imageApiLimiter, async (req, res) => {
     if (!roc.cancelReasonLabel(b.reasonKey)) {
       return res.status(400).json({ ok: false, code: 'reason_required', error: '취소 사유를 선택해주세요.' });
     }
+    /* ★ 결정 438(Q7 ①) — 영수증리뷰 줄은 「품절」 사유를 **서버도** 받지 않는다(화면만 숨기지 않는다) · 취소는 영수증용 실행(kind:'receipt' — 품절·가격 신고로 세지 않음 · 영수증용 문구). */
+    const _receiptRow = await require('../services/receiptPool.service').isReceiptPoolTab(pool, sheetId, tabName);
+    if (_receiptRow && !roc.RECEIPT_CANCEL_REASONS.some(r => r.key === String(b.reasonKey))) {
+      return res.status(400).json({ ok: false, code: 'reason_not_allowed', error: '영수증리뷰 참여에는 이 취소 사유를 쓸 수 없어요. 다른 사유를 선택해주세요.' });
+    }
     const out = await roc.cancelOrderByReviewer({
       sheetId, tabName, rowIndex, phone8: p8,
       reviewerName: String(b.name || '').trim().slice(0, 60),
       reasonKey: b.reasonKey, reasonEtc: b.reasonEtc,
+      ...(_receiptRow ? { kind: 'receipt' } : {}),
     });
     if (!out.ok) return res.status(409).json(out);
     res.json(out);
@@ -585,10 +624,11 @@ router.post('/request', imageApiLimiter, async (req, res) => {
     // 폴더 확보 + 새 파일 스테이징 업로드
     //   ★ 스테이징 파일명은 "비리뷰형식"(수정대기_*) — 승인 전에는 리뷰형식 파일명 재배치
     //     도구(relocate-orphan-reviews)의 reviewPattern에 걸리지 않게. 승인 시 정식명으로 rename.
-    const { targetFolderId, stagingFolderId, campaignLabel } = await _resolveFolders(sheetId, tabName, slot);
+    const { targetFolderId, stagingFolderId, campaignLabel, isReceipt } = await _resolveFolders(sheetId, tabName, slot);
     const newName = '수정대기_' + crypto.randomBytes(6).toString('hex') + '.jpg';
+    // ★★ 현금영수증 교체 사진은 공개 링크를 만들지 않는다(결정 433 · 완화 금지) — 관리자 화면은 서버 사진 통로로 본다.
     const uploaded = await driveService.uploadFileBase64(
-      file.data, newName, file.mimeType || 'image/jpeg', stagingFolderId
+      file.data, newName, file.mimeType || 'image/jpeg', stagingFolderId, isReceipt ? { shareAnyone: false } : {}
     );
     const newUrl = uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`;
 
@@ -736,10 +776,23 @@ _handlers.reviewEditList = async (req, res) => {
  *   종전에도 실패를 무시했다 — 실패하면 구 파일이 [리뷰] 폴더에 남는다(링크는 이미 새 파일로 바뀌었다 → 고아 캡처 정리 A 대상).
  * ★ 절대 throw 하지 않는다(응답 뒤라 잡아 줄 곳이 없다 — 처리되지 않은 rejection 은 프로세스를 흔든다).
  */
-function _archiveOldFileAfterReply(committed) {
+function _archiveOldFileAfterReply(committed, receiptFolderId = null) {
   if (!committed || !committed.old_file_id) return;
   setImmediate(async () => {
     try {
+      /* ★★ 현금영수증의 구 파일은 링크 공개인 최상위 [리뷰교체보관] 으로 보내지 않는다 —
+         그 영수증 폴더 안 [교체보관] 에 두고, 직접 걸린 공개 권한도 걷는다(결정 433 · 완화 금지). */
+      if (receiptFolderId) {
+        const box = await driveService.getOrCreateSubFolder(receiptFolderId, '[교체보관]');
+        const om = await driveService.getFileParents(committed.old_file_id);
+        const op = Array.isArray(om.parents) ? om.parents : [];
+        if (!op.includes(box.id)) await driveService.moveFile(committed.old_file_id, box.id, op.join(',') || undefined);
+        const rm = await driveService.removePublicLinks(committed.old_file_id);
+        if (rm.failed) logger.warn(`[review-edit] 교체된 영수증 공개 권한 제거 실패: ${committed.old_file_id}`);
+        try { await driveService.renameFile(committed.old_file_id, _archiveName(committed, committed.old_file_name)); }
+        catch (e) { logger.warn(`[review-edit] 보관 영수증 rename 실패(무시): ${e.message}`); }
+        return;
+      }
       const archiveId = await _resolveArchiveFolder();
       const oldMeta = await driveService.getFileParents(committed.old_file_id);
       const oldParents = Array.isArray(oldMeta.parents) ? oldMeta.parents : [];
@@ -788,9 +841,11 @@ _handlers.reviewEditApprove = async (req, res) => {
     // 1) 대상 폴더 확보(트랜잭션 밖) — 요청 이후 폴더가 이동/재생성됐어도 현재 [리뷰]로 배치
     // 요청 당시 저장된 폴더를 신뢰하지 않고 현재 슬롯 역할로 다시 계산한다.
     // 배포 전에 생성된 영수증 교체요청의 공개 [리뷰] 하위 target_folder_id도 여기서 교정된다.
-    const targetFolderId = (await _resolveFolders(
+    const _fold = await _resolveFolders(
       r0.sheet_id, r0.tab_name, r0.slot_key || 'review', { withStaging: false }
-    )).targetFolderId;
+    );
+    const targetFolderId = _fold.targetFolderId;
+    const _isReceiptSlot = _fold.isReceipt === true;
     _lap('folders');
 
     // 2) 새 파일을 대상 폴더로 이동(멱등: 이미 대상이면 skip) + 정식 리뷰 파일명으로 rename
@@ -821,6 +876,14 @@ _handlers.reviewEditApprove = async (req, res) => {
     } else {
       try { await driveService.renameFile(r0.new_file_id, finalName); }
       catch (e) { logger.warn(`[review-edit] 새 파일 rename 실패(무시): ${e.message}`); }
+    }
+    // ★★ 배포 전에 접수된 영수증 교체 사진은 공개 권한을 달고 있다 — 영수증 폴더로 옮긴 뒤 걷는다(결정 433 · 실패는 기록만).
+    if (_isReceiptSlot) {
+      try {
+        const rm = await driveService.removePublicLinks(r0.new_file_id);
+        if (rm.failed) logger.warn(`[review-edit] 교체 영수증 공개 권한 제거 실패: ${r0.new_file_id}`);
+      } catch (_) {}
+      _lap('private');
     }
     const finalUrl = r0.new_file_url || `https://drive.google.com/file/d/${r0.new_file_id}/view`;
     _lap('move');
@@ -927,7 +990,7 @@ _handlers.reviewEditApprove = async (req, res) => {
     logger.info(`[review-edit] approve 단계별 ms: ${_steps.join(' ')} 합계=${Date.now() - _tStart}`);
 
     res.json({ ok: true });
-    _archiveOldFileAfterReply(committed);
+    _archiveOldFileAfterReply(committed, _isReceiptSlot ? targetFolderId : null);
   } catch (err) {
     logger.error(`[review-edit] approve 실패: ${err.message}`);
     res.json({ ok: false, error: err.message || '승인 처리 중 오류가 발생했습니다.' });

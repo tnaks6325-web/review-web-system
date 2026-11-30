@@ -227,7 +227,7 @@
           </div>
           <details style="margin-top:8px"><summary style="font-size:.74rem;font-weight:700;color:var(--t3,#94A3B8);cursor:pointer">고급 설정 (참여 제한시간·마감 버퍼)</summary>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px">
-              <div><label class="rform-label">참여 제한시간(분)</label><input id="rf_hold_ttl" type="number" min="5" class="rform-input" value="30"></div>
+              <div><label class="rform-label">참여 제한시간(분)</label><input id="rf_hold_ttl" type="number" min="5" class="rform-input" value="20"></div>
               <div><label class="rform-label">종료 전 신규참여 마감(분)</label><input id="rf_close_buffer" type="number" min="0" class="rform-input" value="10"></div>
             </div>
           </details>
@@ -402,7 +402,7 @@
           <div class="rf-hrow"><span class="rf-hl">랜딩 URL</span><input id="rf_landing_url" type="text" class="rform-input" placeholder="링크유입 URL은 진행상품 URL에서 자동 제공됩니다"></div>
           <div class="rf-hrow rf-hrow-top"><span class="rf-hl">모집이월 방식</span><div><input id="rf_carry_mode" type="hidden" value="auto"><div class="rf-inline-buttons"><button type="button" id="rf_carry_auto" class="rchan-btn active" onclick="rfCarrySet('auto')">자동 반영 (기본)</button><button type="button" id="rf_carry_hold" class="rchan-btn" onclick="rfCarrySet('hold')">보류 후 수동 반영</button></div><div id="rf_carry_hold_note" class="rf-help" style="display:none"></div></div></div>
           <div class="rf-hrow rf-hrow-top"><span class="rf-hl">다계정 허용</span><div><label class="rf-checkline"><input type="checkbox" id="rf_multi_account" onchange="onMultiAccountToggle(this.checked)"> 허용 <span>— 명의당 1건</span></label><div id="rf_multi_section" style="display:none"><div class="rf-inline-inputs"><label>하루 한도 <input id="rf_multi_daily" type="number" min="0" class="rform-input" value="1" oninput="renderPartCheck()"></label><label>제한시간 <input id="rf_sub_ttl" type="number" min="1" class="rform-input" value="15"></label></div></div></div></div>
-          <details class="rf-advanced"><summary>고급 설정 (참여 제한시간·마감 버퍼)</summary><div class="rf-inline-inputs"><label>참여 제한시간 <input id="rf_hold_ttl" type="number" min="5" class="rform-input" value="30"></label><label>종료 전 신규참여 마감 <input id="rf_close_buffer" type="number" min="0" class="rform-input" value="10"></label></div></details>
+          <details class="rf-advanced"><summary>고급 설정 (참여 제한시간·마감 버퍼)</summary><div class="rf-inline-inputs"><label>참여 제한시간 <input id="rf_hold_ttl" type="number" min="5" class="rform-input" value="20"></label><label>종료 전 신규참여 마감 <input id="rf_close_buffer" type="number" min="0" class="rform-input" value="10"></label></div></details>
         </div>
       </section>
       </template>
@@ -449,9 +449,9 @@
           <div id="editorScroller" class="compact-editor-scroller" tabindex="0" aria-label="모집공고 수정 항목">
             <!-- 공고 창 시안 3차(결정 275 · 사용자 확정 2026-10-22) — 체험단 종류 → 리뷰오더 고유 항목 → 리뷰오더와 맞춰지는 항목(양방향) → 리뷰웹에서만 정하는 값.
                  ★ 칸의 화면 뒤 이름(id)·동작은 그대로다(프리필·저장·잠금이 그 이름으로 묶여 있다). 옮긴 것은 줄의 자리뿐. -->
-            <div id="rf_kind_tabs" class="rf-kind-tabs" role="group" aria-label="체험단 종류(리뷰오더에서 정함)"><span data-kind="review" class="on">리뷰체험단</span><span data-kind="blog">블로그체험단</span><span data-kind="qna">Q&amp;A체험단</span></div>
+            <div id="rf_kind_tabs" class="rf-kind-tabs" role="group" aria-label="체험단 종류(리뷰오더에서 정함)"><span data-kind="review" class="on">리뷰체험단</span><span data-kind="blog">블로그체험단</span><span data-kind="qna">Q&amp;A체험단</span><span data-kind="booking">네이버예약리뷰</span></div>
             <section class="section rf-order-own" data-sec="order">
-              <div class="section-heading"><div><h3>리뷰오더 고유 항목</h3><span class="section-hint" id="rf_order_own_hint">리뷰오더에서 정한 값 · 연결된 공고에서는 보기 전용</span></div></div>
+              <div class="section-heading"><div><h3>리뷰오더 고유 항목</h3><span class="section-hint" id="rf_order_own_hint">리뷰오더에서 정한 값 · 연결된 공고에서는 보기 전용</span><span id="rf_order_deleted" class="rf-order-deleted" hidden></span></div></div>
               <div class="row-form">
                 <div class="form-row" id="rf_start_date_row"><span class="form-label">모집 시작일 <em class="required">*</em></span><div class="form-control"><div id="rf_start_date_control" class="date-control"><input id="rf_start_date" type="date" onchange="onRecruitDatesChange()" tabindex="-1"><button id="rf_start_date_trigger" type="button" aria-haspopup="dialog" aria-expanded="false" onclick="rfToggleStartDateCalendar(event)"><span id="rf_start_date_text">날짜 선택</span><span id="rf_start_day">날짜 변경</span><i class="fas fa-calendar-alt" aria-hidden="true"></i></button><div id="rf_start_calendar" class="rf-start-calendar" role="dialog" aria-label="모집 시작일 선택" hidden></div></div></div></div>
                 <div class="form-row" id="rf_order_manager_row" hidden><span class="form-label">리뷰오더 담당자</span><div class="form-control"><strong id="rf_order_manager"></strong><span class="tag">보기 전용</span></div></div>
@@ -470,7 +470,7 @@
               <div class="rf-sync-sub">
                 <div class="rf-sync-subhead"><span>구매 · 배송</span></div>
                 <div class="row-form">
-                <div class="form-row"><span class="form-label">구매채널 <em class="required">*</em></span><div class="form-control"><div id="rf_channel_btns" class="square-toggle"><button class="rchan-btn" data-group="channel" data-val="쿠팡" onclick="selectRfBtn('channel',this)">쿠팡</button><button class="rchan-btn" data-group="channel" data-val="네이버" onclick="selectRfBtn('channel',this)">네이버</button><button class="rchan-btn" data-group="channel" data-val="올리브영" onclick="selectRfBtn('channel',this)">올리브영</button><button class="rchan-btn" data-group="channel" data-val="카카오메이커스" onclick="selectRfBtn('channel',this)">카카오메이커스</button><button class="rchan-btn" data-group="channel" data-val="직접입력" onclick="selectRfBtn('channel',this)">직접입력</button></div><div id="rf_channel_custom_wrap" class="channel-custom-field" hidden><span class="channel-custom-label">직접입력 채널명</span><input id="rf_channel_custom" placeholder="예) 무신사, 브랜드 자사몰" aria-label="직접입력 구매채널명"><span class="channel-custom-hint">작업오더 값이 자동 반영되며 수정할 수 있습니다.</span></div><input id="rf_channel" type="hidden"></div></div>
+                <div class="form-row"><span class="form-label">구매채널 <em class="required">*</em></span><div class="form-control"><div id="rf_channel_btns" class="square-toggle"><button class="rchan-btn" data-group="channel" data-val="쿠팡" onclick="selectRfBtn('channel',this)">쿠팡</button><button class="rchan-btn" data-group="channel" data-val="네이버" onclick="selectRfBtn('channel',this)">네이버</button><button type="button" class="rchan-btn" data-group="channel" data-val="네이버+쿠팡" onclick="selectRfBtn('channel',this)">네이버+쿠팡</button><button class="rchan-btn" data-group="channel" data-val="올리브영" onclick="selectRfBtn('channel',this)">올리브영</button><button class="rchan-btn" data-group="channel" data-val="카카오메이커스" onclick="selectRfBtn('channel',this)">카카오메이커스</button><button class="rchan-btn" data-group="channel" data-val="직접입력" onclick="selectRfBtn('channel',this)">직접입력</button></div><div id="rf_channel_custom_wrap" class="channel-custom-field" hidden><span class="channel-custom-label">직접입력 채널명</span><input id="rf_channel_custom" placeholder="예) 무신사, 브랜드 자사몰" aria-label="직접입력 구매채널명"><span class="channel-custom-hint">작업오더 값이 자동 반영되며 수정할 수 있습니다.</span></div><input id="rf_channel" type="hidden"></div></div>
                 <div class="form-row"><span class="form-label">배송유형</span><div class="form-control"><select id="rf_delivery_type" hidden><option value="">선택 안 함</option><option value="실배송">실배송</option><option value="빈박스">빈박스</option><option value="택배발송대행">택배발송대행</option><option value="직접배송(가구 등)">직접배송(가구 등)</option><option value="회수">회수</option><option value="혼합">혼합</option></select><div id="rf_delivery_toggle" class="square-toggle"><button type="button" data-rf-delivery="실배송">실배송</button><button type="button" data-rf-delivery="빈박스">빈박스</button><button type="button" data-rf-delivery="택배발송대행">택배발송대행</button><button type="button" data-rf-delivery="직접배송(가구 등)">직접배송(가구 등)</button><button type="button" data-rf-delivery="회수">회수</button><button type="button" data-rf-delivery="혼합">혼합</button></div></div></div>
                 <div class="form-row" id="rf_delivery_mix_row" hidden><span class="form-label">배송 조합 <em class="required">*</em></span><div class="form-control rf-dvmix"><label>실배송 <input id="rf_delivery_real_count" type="number" min="0" step="1" oninput="rfSyncDeliveryDetail()"></label><label>빈박스 <input id="rf_delivery_empty_count" type="number" min="0" step="1" oninput="rfSyncDeliveryDetail()"></label><strong id="rf_delivery_mix_state" class="rf-dvmix-state"></strong></div></div>
                 <div class="form-row rf-local" id="rf_delivery_fee_row" hidden><span class="form-label">유형별 리뷰비 <em class="required">*</em></span><div class="form-control rf-dvmix"><label>실배송 <input id="rf_delivery_real_review_fee" type="number" min="0" step="100" placeholder="0" oninput="rfSyncDeliveryDetail()"><small>원</small></label><label>빈박스 <input id="rf_delivery_empty_review_fee" type="number" min="0" step="100" placeholder="1000" oninput="rfSyncDeliveryDetail()"><small>원</small></label><strong id="rf_delivery_fee_state" class="rf-dvmix-state">입금관리에서 행의 배송구분에 따라 적용됩니다.</strong></div></div>
@@ -508,9 +508,10 @@
                 <div class="form-row"><span class="form-label">참여 방식</span><div class="form-control"><input type="checkbox" id="rf_multi_account" hidden><div id="rf_multi_account_toggle" class="square-toggle"><button type="button" data-multi="off" onclick="rfSetMultiAccount(false,this)" title="본계정·타계정 이름 중 하나로 한 사람당 한 번 참여">1인 1회</button><button type="button" data-multi="on" onclick="rfSetMultiAccount(true,this)" title="명의마다 한 번씩 여러 명의로 참여">타계정 허용</button></div><div id="rf_multi_section" class="rf-multi-limit" hidden><label for="rf_multi_daily">하루 한도</label><input id="rf_multi_daily" type="number" min="0" step="1" inputmode="numeric" value="1" aria-label="타계정 하루 한도" oninput="renderPartCheck()"><span>계정</span><input id="rf_sub_ttl" type="hidden" value="15"></div></div></div>
                 <div class="form-row repurchase-row"><span class="form-label">재참여 제한 <small>관리자 전용</small></span><div class="form-control repurchase-control"><input id="rf_repurchase_days" type="hidden" value="14"><div id="rf_repurchase_days_toggle" class="square-toggle"><button type="button" data-repurchase-days="7" onclick="rfSetRepurchaseDays(7,this)">7일</button><button type="button" data-repurchase-days="14" onclick="rfSetRepurchaseDays(14,this)">14일</button><button type="button" data-repurchase-days="21" onclick="rfSetRepurchaseDays(21,this)">21일</button><button type="button" data-repurchase-days="custom" onclick="rfSetRepurchaseDays('custom',this)">직접입력</button><button type="button" data-repurchase-days="0" onclick="rfSetRepurchaseDays(0,this)">제한 없음</button></div><label id="rf_repurchase_custom_wrap" class="repurchase-custom" hidden><input id="rf_repurchase_custom_days" type="number" min="1" max="365" step="1" inputmode="numeric" oninput="rfSetRepurchaseCustomDays(this)"><span>일</span></label><span class="tag">관리자 전용</span><p id="rf_repurchase_help" class="repurchase-help">구매양식 제출 시각부터 14일 · 같은 작업과 참여자 전화번호 기준</p></div></div>
                 <div class="form-row"><span class="form-label">모집이월 방식</span><div class="form-control"><input id="rf_carry_mode" type="hidden" value="auto"><input id="rf_carry_strategy" type="hidden" value="extend"><div class="square-toggle carry-strategy"><button type="button" id="rf_carry_next" onclick="rfCarrySet('next')">다음날에 더하기</button><button type="button" id="rf_carry_spread" onclick="rfCarrySet('spread')">남은 날에 나눠담기</button><button type="button" id="rf_carry_extend" onclick="rfCarrySet('extend')">종료일 뒤에 붙이기</button></div><span class="tag public" id="rf_carry_strategy_note">기본</span></div></div>
+                <div class="form-row" data-part-only><label class="form-label" for="rf_classify_candidates">분류 후보</label><div class="form-control"><input id="rf_classify_candidates" maxlength="200" placeholder="예) 피치, 레몬, 스트로베리 — 구매캡처 옵션 글자로 작업보드 「분류」 칸을 채웁니다 · 비우면 사용 안 함" title="결정 383: 옵션 없는 택1 공고에서 리뷰어가 낸 구매캡처의 옵션 글자에 후보가 하나만 보이면 작업보드 「분류」 칸에 적습니다. 못 읽으면 빈칸(미분류)으로 두고, 직원이 고친 값은 덮지 않습니다. 옵션이 둘 이상인 공고에는 쓰지 않습니다." autocomplete="off"></div></div>
                 <div class="form-row tall" data-part-only><span class="form-label">안내배지</span><div class="form-control"><div class="badge-field"><div id="rf_badge_presets" class="badge-presets"><button type="button" onclick="addPresetBadge('3.3% 공제')">+ 3.3% 공제</button><button type="button" onclick="addPresetBadge('텍스트 제공')">+ 텍스트 제공</button><button type="button" onclick="addPresetBadge('옵션지정')">+ 옵션지정</button><button type="button" onclick="addPresetBadge('일반결제')">+ 일반결제</button></div><div id="rf_badges_wrap" class="badge-wrap" onclick="document.getElementById('rf_badge_input').focus()"><input id="rf_badge_input" placeholder="배지 직접 입력 후 Enter" onkeydown="handleBadgeInput(event)"></div></div></div></div>
               </div>
-              <input id="rf_deadline" type="hidden"><input id="rf_deadline_day" type="hidden"><input id="rf_deadline_warn" type="hidden"><input id="rf_max_slots" type="hidden" value="0"><input id="rf_close_buffer" type="hidden" value="10"><input id="rf_hold_ttl" type="hidden" value="15">
+              <input id="rf_deadline" type="hidden"><input id="rf_deadline_day" type="hidden"><input id="rf_deadline_warn" type="hidden"><input id="rf_max_slots" type="hidden" value="0"><input id="rf_close_buffer" type="hidden" value="10"><input id="rf_hold_ttl" type="hidden" value="20">
             </section>
             <input type="checkbox" id="rf_participation" checked onchange="onParticipationToggle(this.checked)" hidden><input type="hidden" id="rf_work_kind">
           </div>
@@ -1033,6 +1034,7 @@
 #recruitModal .rf-compact-main .section-heading{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:10px}
 #recruitModal .rf-compact-main .section-heading h3{margin:0;color:#172033;font-size:14px;letter-spacing:-.025em}
 #recruitModal .section-hint{color:#7F8A9B;font-size:10px}.section-count{color:#2563C8;font-size:10px;font-weight:850}
+#recruitModal .rf-order-deleted{margin-left:8px}
 /* 공고 창 시안 3차(결정 275) — 체험단 종류 탭 · 리뷰오더 고유 항목 · 리뷰오더와 맞춰지는 항목(파란 상자 · 양방향) · 리뷰웹에서만 정하는 값 */
 #recruitModal .rf-compact-main .rf-kind-tabs{display:grid;grid-template-columns:1fr 1fr;margin-top:14px;border:1px solid #DCE3EC;border-radius:8px;overflow:hidden}
 #recruitModal .rf-compact-main .rf-kind-tabs span{padding:8px;text-align:center;font-size:12px;font-weight:850;color:#617087;background:#fff}
@@ -1045,7 +1047,7 @@
 #recruitModal .rf-compact-main .rf-order-linkbar .rf-linkstate{font-weight:850;color:#1D4ED8}
 #recruitModal .rf-compact-main .rf-order-linkbar .rf-linkstate.off{color:#8A5A00}
 #recruitModal .rf-compact-main .rf-order-linkbar small{color:#7F8A9B}
-#recruitModal .rf-compact-main .rf-sync-sub{margin-top:10px;border:1px solid #DCE3EC;border-radius:8px;overflow:hidden;background:#fff}
+#recruitModal .rf-compact-main .rf-sync-sub{margin-top:10px;border:1px solid #DCE3EC;border-radius:8px;overflow:hidden;background:#fff}#recruitModal .rf-compact-main .rf-sync-sub.calendar-open{overflow:visible}
 #recruitModal .rf-compact-main .rf-sync-sub:first-of-type{margin-top:0}
 #recruitModal .rf-compact-main .rf-sync-subhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;background:#F5F7FA;color:#45536A;font-size:10.5px;font-weight:850}
 #recruitModal .rf-compact-main .rf-sync-sub .row-form,#recruitModal .rf-compact-main .rf-sync-sub .product-editor{border:0;border-radius:0}
@@ -1197,12 +1199,15 @@
 #recruitModal #rf_opt_rows .rf-unit:last-child:not(.ug-on)>.rf-ug-cta{border-radius:0 0 8px 8px}
 /* 상품 그룹 머리 = 상품명 · 옵션 유무 · 총인원 · 삭제(4칸 — 종전 3칸이면 삭제가 칸 밖으로 나간다) */
 #recruitModal .rf-gp-head{grid-template-columns:minmax(0,1fr) auto .62fr 26px}
-#recruitModal .rf-gp-unit{display:inline-flex;flex:none}
-#recruitModal .rf-gp-unit button{min-height:24px;padding:4px 8px;border:1px solid #D5DEE9;background:#fff;color:#5D6B80;
+#recruitModal .rf-gp-unit,#recruitModal .rf-gp-inflow{display:inline-flex;flex:none}
+#recruitModal .rf-gp-unit button,#recruitModal .rf-gp-inflow button{min-height:24px;padding:4px 8px;border:1px solid #D5DEE9;background:#fff;color:#5D6B80;
   font:inherit;font-size:.64rem;font-weight:800;line-height:1;cursor:pointer}
-#recruitModal .rf-gp-unit button:first-child{border-radius:5px 0 0 5px}
-#recruitModal .rf-gp-unit button:last-child{border-radius:0 5px 5px 0;border-left:0}
-#recruitModal .rf-gp-unit button.on{border-color:#B9D2FB;background:#EDF4FF;color:#2563C8}
+#recruitModal .rf-gp-unit button:first-child,#recruitModal .rf-gp-inflow button:first-child{border-radius:5px 0 0 5px}
+#recruitModal .rf-gp-unit button:last-child,#recruitModal .rf-gp-inflow button:last-child{border-radius:0 5px 5px 0;border-left:0}
+#recruitModal .rf-gp-unit button.on,#recruitModal .rf-gp-inflow button.on{border-color:#B9D2FB;background:#EDF4FF;color:#2563C8}
+/* 결정 333 — 상품마다 유입방식. 상품이 하나뿐이면 위 「유입 방식」 하나로 충분해 카드 선택은 숨긴다 */
+#recruitModal #rf_opt_wrap.rf-cards:not(.rf-multi) .rf-gp-inflow{display:none}
+#recruitModal .rf-inflow-mixed{margin:4px 0 8px;padding:5px 7px;border-radius:6px;font-size:10px;font-weight:800;line-height:1.5;background:#FFF7ED;color:#9A3412;border:1px solid #FED7AA}
 /* 옵션 없는 상품 그룹: 옵션명 칸은 쓰지 않는다. ★ 칸을 **없애지 않고 잠근다** —
    머리줄은 그룹마다가 아니라 표 위에 한 줄뿐이라, 칸을 지우면 그 그룹만 열이 어긋난다. */
 #recruitModal .rf-gp-noopt .rf-opt-name{pointer-events:none;opacity:.45;background:#F4F6FA}
@@ -1266,6 +1271,18 @@
    (옵션 있음) 옵션 줄(옵션 URL·1차 옵션·결제금액·모집인원·일건수·+·×) → 줄마다 「가이드유입」 상자(접지 않음) → 리뷰 조합 → 상품 사진(리뷰웹 전용).
    ★ id 셀렉터 둘로 앞선 규칙(진행상품 표 시절 격자)보다 우선한다 — 그 규칙들은 옛 화면 호환으로 남아 있다. */
 #recruitModal #rf_opt_wrap.rf-cards .rf-prod-head{display:none}
+#recruitModal .rf-dual-editor{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px;font-size:12px;color:#334155}
+#recruitModal .rf-dual-notice,#recruitModal .rf-dual-total,#recruitModal .rf-dual-error,#recruitModal .rf-dual-preview,#recruitModal .rf-dual-legacy{grid-column:1/-1}
+@media(max-width:680px){#recruitModal .rf-dual-editor{grid-template-columns:minmax(0,1fr)}}
+#recruitModal .rf-dual-channel{display:grid;gap:8px;padding:10px;border:1px solid #D5DDE8;border-radius:6px;background:#fff;min-width:0}
+#recruitModal .rf-dual-channel .rf-f{display:grid;gap:5px;min-width:0}
+#recruitModal .rf-dual-channel textarea{min-height:58px;resize:vertical}
+#recruitModal .rf-dual-channel input,#recruitModal .rf-dual-channel textarea{width:100%;box-sizing:border-box}
+#recruitModal .rf-dual-preview,#recruitModal .rf-dual-legacy{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;margin:0;font:inherit;line-height:1.6}
+#recruitModal .rf-dual-total{font-weight:700}
+#recruitModal .rf-dual-error{color:#B45309;font-size:12px;line-height:1.6}
+#recruitModal .rf-dual-notice{color:#64748B;line-height:1.6}
+#recruitModal #rf_opt_wrap.rf-cards .rf-dual-card .rf-gp-shop,#recruitModal #rf_opt_wrap.rf-cards .rf-dual-card .rf-gp-inflow{display:none}
 #recruitModal #rf_opt_wrap.rf-cards #rf_opt_rows{display:grid;gap:10px;padding:10px;background:#F7F9FC}
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp{margin:0;padding:12px 12px 10px;border:1px solid #D5DDE8;border-radius:10px;background:#fff;box-shadow:none}
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0;margin:0 0 10px;border:0}
@@ -1308,7 +1325,7 @@
 #recruitModal #rf_opt_wrap.rf-cards .rf-unit>.rf-ug-cta{display:none}
 #recruitModal #rf_opt_wrap.rf-cards .rf-unit>.rf-ug{display:block;margin:0 10px 10px;padding:9px 10px 10px;border:1px solid #E3E9F1;border-radius:8px;background:#fff}
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp-noopt .rf-unit>.rf-ug{margin:0 0 10px}
-#recruitModal #rf_opt_wrap.rf-cards[data-inflow="link"] .rf-unit:not(.ug-has)>.rf-ug{display:none}
+#recruitModal #rf_opt_wrap.rf-cards .rf-gp[data-eff-inflow="link"] .rf-unit:not(.ug-has)>.rf-ug{display:none}
 #recruitModal #rf_opt_wrap.rf-cards .rf-ug-h{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px;font-size:.72rem;font-weight:850;color:#3E4D64}
 #recruitModal #rf_opt_wrap.rf-cards .rf-ug-badge{padding:2px 8px;border-radius:999px;background:#EEF2F7;color:#7A879A;font-size:.62rem;font-weight:800}
 #recruitModal #rf_opt_wrap.rf-cards .rf-unit.ug-has .rf-ug-badge{background:#E8F1FF;color:#2769DF}

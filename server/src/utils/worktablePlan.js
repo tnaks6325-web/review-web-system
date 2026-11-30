@@ -23,7 +23,7 @@ const { isSheetHeaderRow } = require('./sheetHeader');
 //   여기서 어휘 표를 다시 만들면 검수(resolveReviewType)와 시트 표기가 갈라진다.
 const { REVIEW_TYPE_SHEET_LABELS, isReviewOptionHeader } = require('./reviewType');
 const { normalizeReviewTypeMix } = require('./reviewTypeMix');
-const { isBlogKind, isQnaKind } = require('./workKind');
+const { isBlogKind, isQnaKind, isBookingKind, isReceiptKind } = require('./workKind');
 const { isPostDateHeader } = require('./memoColumn');
 const { isTrackingHeader } = require('./trackingColumn');   // 택배송장 열 판정 단일 출처(사본 금지)
 const { deliveryBaseType, parseDeliveryType } = require('./deliveryType');   // 배송유형 기본형 판정 단일 출처(사본 금지)
@@ -524,7 +524,8 @@ function distributeOptions({ total, options = [], includeSingle = false, distrib
      [채널] + [뒤쪽 유형]`. 옵션·리뷰옵션처럼 작업지시 칸은 앞쪽(front), 택배송장번호처럼
      기록용 칸은 뒤쪽(back)에 붙인다.
    ★ **유형을 하나도 안 켜면 종전과 완전히 같은 순서**(공통 → 채널) — 안 쓰면 무변화. */
-function buildColumns({ template, channel, workTypes, tabOpts = {} } = {}) {
+const DUAL_PURCHASE_HEADERS=Object.freeze(['네이버 주문번호','쿠팡 주문번호','네이버 금액','쿠팡 금액','네이버아이디','쿠팡ID']);
+function buildColumns({ template, channel, workTypes, tabOpts = {}, dualChannel = false } = {}) {
   const norm = (arr) => (arr || []).map(s => String(s || '').trim()).filter(Boolean);
   const core = norm((template && template.core));
   const chan = norm((((template && template.channels) || {})[channel]));
@@ -558,6 +559,7 @@ function buildColumns({ template, channel, workTypes, tabOpts = {} } = {}) {
   frontCols.forEach(c => push(c.name, 'worktype', c.typeKey));
   core.slice(autoPrefix).forEach(n => push(n, 'common'));
   chan.forEach(n => push(n, 'channel'));
+  if(dualChannel)DUAL_PURCHASE_HEADERS.forEach(n=>push(n,'channel'));
   backCols.forEach(c => push(c.name, 'worktype', c.typeKey));
 
   const cls = classifyHeaders(names, tabOpts);
@@ -706,6 +708,73 @@ function ensureQnaColumns(columns) {
   columns.forEach((c, i) => { if (['product', 'option_1', 'option_2'].includes(c.role)) at = i; });
   if (at < 0) at = _roleIndex(columns, 'dateStr');
   const add = QNA_PLAN_HEADERS.filter(h => !columns.some(c => c.name === h)).map(h => systemVariableColumn(h, 'qna'));
+  columns.splice(at + 1, 0, ...add);
+  return columns;
+}
+
+/* ── 네이버예약리뷰 작업표 칸 (결정 404·407) ─────────────────────────────
+   「구매일자」 자리를 「이용일자」로 바꾼다 — 매퍼의 「일자」 규칙으로 같은 날짜 역할(dateStr)을 받는다
+   (Q&A 「진행일자」와 같은 방식 · 「이용일」처럼 규칙을 넓히지 않는다 — 넓히면 기존 탭의 같은 이름 칸이 날짜 칸으로 바뀐다).
+   예약번호·리뷰마감일은 **시스템이 적는 칸**(역할 없음 — 리뷰어 구매양식 매퍼가 덮어쓰지 않는다).
+   ★ 결제금액 칸은 **환급형만** 둔다(무료체험형은 결제가 없다). 주문번호·아이디·연락처·주소·리뷰옵션·상품옵션·택배 칸 없음.
+   ★ 이름(수취인)·입금 계좌·리뷰·입금일 칸은 둔다(누가 했는지 · 입금). 상품 칸 = 매장 이름(v2 선택 키 — 주문 짝짓기가 읽는다). */
+const BOOKING_DATE_HEADER = '이용일자';
+const BOOKING_NUMBER_HEADER = '예약번호';
+const BOOKING_DEADLINE_HEADER = '리뷰마감일';
+const BOOKING_PLAN_HEADERS = [BOOKING_NUMBER_HEADER, BOOKING_DEADLINE_HEADER];
+const BOOKING_DROP_ROLES = new Set(['orderNum', 'userId', 'phone', 'address', 'option', 'option_1', 'option_2', 'tracking_number', 'review_option_instruction']);
+
+function isBookingWorkOrder(wo = {}) { return isBookingKind(wo.work_kind); }
+
+function ensureBookingColumns(columns, { payMode = 'refund' } = {}) {
+  const di = _roleIndex(columns, 'dateStr');
+  if (di >= 0) {
+    const [dc] = classifyHeaders([BOOKING_DATE_HEADER], {});
+    columns[di] = { ...columns[di], name: dc.header, role: dc.role, label: dc.label, tier: dc.tier, origin: 'system', typeKey: 'booking' };
+  }
+  for (let i = columns.length - 1; i >= 0; i--) if (isReviewOptionHeader(columns[i].name) || isTrackingHeader(columns[i].name)) columns.splice(i, 1);
+  _removeRoles(columns, BOOKING_DROP_ROLES);
+  if (payMode !== 'refund') _removeRoles(columns, new Set(['price']));
+  let at = -1;
+  columns.forEach((c, i) => { if (c.role === 'product') at = i; });
+  if (at < 0) at = _roleIndex(columns, 'dateStr');
+  const add = BOOKING_PLAN_HEADERS.filter(h => !columns.some(c => c.name === h)).map(h => systemVariableColumn(h, 'booking'));
+  columns.splice(at + 1, 0, ...add);
+  return columns;
+}
+
+/* ── 영수증리뷰 작업표 칸 (결정 418·420) ─────────────────────────────
+   「구매일자」 자리를 「참여일자」로 바꾼다 — 매퍼의 「일자」 규칙으로 같은 날짜 역할(dateStr)을 받는다
+   (Q&A 「진행일자」·예약 「이용일자」와 같은 방식 · 규칙을 넓히지 않는다). ★ 줄을 깔 때는 **비워 둔다** — 리뷰어가 기간 안에
+   아무 날이나 방문하므로 미리 정할 날짜가 없다(참여할 때 3단계가 그날을 적는다 · 리뷰마감일 = 참여일 + N일도 그때).
+   영수증·리뷰마감일은 **시스템이 적는 칸**(역할 없음 — 리뷰어 구매양식 매퍼가 덮어쓰지 않는다).
+   ★ 「영수증」 칸 = 영수증 번호(`N번`)만 — 파일 번호는 싣지 않는다(작업표·장부는 업체 화면에도 나간다 · 사진은 직원 통로로만).
+   ★ 결제금액·주문번호·아이디·연락처·주소·리뷰옵션·상품옵션·택배 칸 없음(구매·배송이 없다 · 입금은 리뷰비만).
+   ★ 이름(수취인)·입금 계좌·리뷰·입금일 칸은 둔다. 상품 칸 = 매장 이름(v2 선택 키 — 주문 짝짓기가 읽는다). */
+const RECEIPT_DATE_HEADER = '참여일자';
+const RECEIPT_POOL_HEADER = '영수증';
+const RECEIPT_DEADLINE_HEADER = BOOKING_DEADLINE_HEADER;   // 같은 이름 「리뷰마감일」 — 작업보드 날짜 표기(결정 409)·마감 안내가 한 이름을 읽는다
+const RECEIPT_PLAN_HEADERS = [RECEIPT_POOL_HEADER, RECEIPT_DEADLINE_HEADER];
+const RECEIPT_DROP_ROLES = new Set(['orderNum', 'userId', 'phone', 'address', 'price', 'option', 'option_1', 'option_2', 'tracking_number', 'review_option_instruction']);
+
+function isReceiptWorkOrder(wo = {}) { return isReceiptKind(wo.work_kind); }
+
+function ensureReceiptColumns(columns) {
+  const [dc] = classifyHeaders([RECEIPT_DATE_HEADER], {});
+  const dateCol = { name: dc.header, role: dc.role, label: dc.label, tier: dc.tier, origin: 'system', typeKey: 'receipt' };
+  const di = _roleIndex(columns, 'dateStr');
+  if (di >= 0) columns[di] = { ...columns[di], ...dateCol };
+  else {
+    // 참여일자 칸이 없는 표준 열 — 번호 칸 바로 뒤에 만든다(3단계 참여일 기록 자리 · 없으면 마감 계산이 갈 곳이 없다)
+    const si = _roleIndex(columns, 'seq');
+    columns.splice(si >= 0 ? si + 1 : 0, 0, { ...dateCol, conflict: dc.conflict || null });
+  }
+  for (let i = columns.length - 1; i >= 0; i--) if (isReviewOptionHeader(columns[i].name) || isTrackingHeader(columns[i].name)) columns.splice(i, 1);
+  _removeRoles(columns, RECEIPT_DROP_ROLES);
+  let at = -1;
+  columns.forEach((c, i) => { if (c.role === 'product') at = i; });
+  if (at < 0) at = _roleIndex(columns, 'dateStr');
+  const add = RECEIPT_PLAN_HEADERS.filter(h => !columns.some(c => c.name === h)).map(h => systemVariableColumn(h, 'receipt'));
   columns.splice(at + 1, 0, ...add);
   return columns;
 }
@@ -877,7 +946,8 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
      제안(`suggestedWorkTypes`)은 화면이 체크를 미리 해 주는 재료일 뿐, 여기서 조용히 적용하면
      "정하지 않았는데 정해진" 표가 만들어진다(설정 프리셋과 같은 규율). */
   const workTypes = (Array.isArray(o.workTypes) ? o.workTypes : []).map(k => String(k || '').trim()).filter(Boolean);
-  const columns = buildColumns({ template, channel, workTypes });
+  const dualChannel=require('./dualChannel').rawHasDualChannels(wo.product_options_json);
+  const columns = buildColumns({ template, channel, workTypes, dualChannel });
   /* ★ 리뷰 제출 시각이 들어갈 칸은 어느 작업표에나 있어야 한다(2026-08-21).
      ★ **택배송장·블로그 보장보다 먼저** 붙인다 — 나중에 붙이면 "back 유형 열이 맨 뒤"라는
        열 순서 계약이 깨진다(회귀가드가 잡았다). 리뷰는 템플릿 열 바로 뒤(상태 칸 자리). */
@@ -890,6 +960,11 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
   const isBlogPlan = isBlogWorkOrder(wo);
   if (isBlogPlan) ensureBlogColumns(columns);
   const isQnaPlan = isQnaWorkOrder(wo);
+  const isBookingPlan = isBookingWorkOrder(wo);
+  const isReceiptPlan = isReceiptWorkOrder(wo);   // 결정 420 — 줄 = 영수증 한 장(날짜 없음)
+  /* 줄이 오더 계약으로 정해지는 계획(날짜 = 업체가 정한 값(예약리뷰)·자리표 값(Q&A) · 줄 = 영수증(영수증리뷰)) —
+     리뷰 구매일자 분배·옵션 배분·리뷰 형태 배분·미리보기 조정을 쓰지 않는다. */
+  const isSlotPlan = isQnaPlan || isBookingPlan || isReceiptPlan;
 
   const rawTotal = o.total != null ? o.total : wo.recruit_count;
   let total = Math.max(0, Math.min(parseInt(rawTotal, 10) || 0, MAX_ROWS));
@@ -897,7 +972,7 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
   // ★ 작업오더의 start_date 는 Date 객체일 수 있다 — parseYmd 로 정규화해 Y-M-D 문자열로 통일.
   /* ★ Q&A(결정 321)는 미리보기의 날짜 조정(시작일·주말·제외일)을 받지 않는다 — 자리표는 리뷰오더 값으로만 깐다.
      접수 뒤 잠금이 리뷰오더 값과 비교하므로, 조정값으로 깔면 "잠겼는데 표와 오더가 다른" 상태가 된다. */
-  const od = isQnaPlan ? {} : o;
+  const od = isSlotPlan ? {} : o;   // ★ 예약리뷰(결정 407)도 같다 — 날짜는 업체가 정한 값이다
   const rawStart = od.startDate != null ? od.startDate : (wo.start_date || '');
   const parsedStart = parseYmd(rawStart);
   const startDate = parsedStart ? ymdStr(parsedStart) : '';
@@ -939,6 +1014,36 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
     total = Math.min(qnaCal.total, MAX_ROWS);
   }
 
+  /* ★★ 네이버예약리뷰(결정 407) — 줄 = **업체가 정한 날짜별 자리**. 건수·날짜를 오더 계약(booking)이 정한다
+     (작업오더 일건수 분배·주말 건너뛰기·미리보기 조정을 쓰지 않는다). 계약 잠금은 그대로 계획 잠금이 된다. */
+  let bookingCal = null;
+  let bookingSpec = null;
+  if (isBookingPlan) {
+    const { bookingSpecFromWorkOrder, buildBookingCalendar } = require('./bookingCalendar');
+    const bs = bookingSpecFromWorkOrder(wo);
+    bookingSpec = bs.spec;
+    bookingCal = bs.blockers.length
+      ? { slots: [], days: [], total: 0, blockers: [] }
+      : buildBookingCalendar(bs.spec, { startSeq: 1 });
+    bookingCal.blockers.unshift(...bs.blockers);
+    total = Math.min(bookingCal.total, MAX_ROWS);
+  }
+
+  /* ★★ 영수증리뷰(결정 420) — 줄 = **AE 가 붙인 영수증 한 장**(= 리뷰어 한 명 자리). 건수 = 영수증 장수(오더 계약 receipt).
+     날짜는 만들지 않는다(기간 안 자유 방문 — 참여일자는 참여할 때 채워진다). 계약 잠금은 그대로 계획 잠금이 된다. */
+  let receiptPool = null;
+  let receiptSpec = null;
+  if (isReceiptPlan) {
+    const { receiptReviewSpecFromWorkOrder, buildReceiptPool } = require('./receiptPool');
+    const rs = receiptReviewSpecFromWorkOrder(wo);
+    receiptSpec = rs.spec;
+    receiptPool = rs.blockers.length
+      ? { slots: [], total: 0, blockers: [] }
+      : buildReceiptPool(rs.spec, { startSeq: 1 });
+    receiptPool.blockers.unshift(...rs.blockers);
+    total = Math.min(receiptPool.total, MAX_ROWS);
+  }
+
   const stagedSelections = isV2 ? stagedSelectionsFromWorkOrder(wo) : [];
   const selectionByKey = new Map(stagedSelections.map(selection => [selection.selectionKey, selection]));
   let optKeys = o.options != null ? o.options : (isV2
@@ -973,18 +1078,25 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
   );
   const { buckets, rowOptions } = isQnaPlan
     ? { buckets: [], rowOptions: qnaCal.slots.map(s => s.unitKey) }
-    : distributeOptions({ total, options: optKeys, includeSingle: isV2, distributionMode: productDistributionMode });
+    : isBookingPlan
+      ? { buckets: [], rowOptions: bookingCal.slots.map(s => s.unitKey) }
+      : isReceiptPlan
+      ? { buckets: [], rowOptions: receiptPool.slots.map(s => s.unitKey) }
+      : distributeOptions({ total, options: optKeys, includeSingle: isV2, distributionMode: productDistributionMode });
   /* ★★ 127: 블로그체험단은 구매일자를 **미리 정할 수 없다**(모집·승인된 블로거가 생기면 그때 구매).
      날짜를 깔면 리뷰 규칙(그날 정원 파생)이 잘못 작동하므로 구매일자 칸을 통째로 비워 둔다 —
      바를참스킨 0804 시트(번호 1~50 + 구매일자 빈 칸)가 곧 블로그 표의 정상 모양이다.
      ★ v2 작업표도 같다(2026-11-03) — v2 도입(#1264) 때 v1 에만 걸려 v2 블로그 표에 날짜가 깔렸다. */
   const { days, rowDates } = isQnaPlan
     ? _qnaDays(qnaCal.slots)
-    : isBlogPlan
+    : isBookingPlan
+      ? { days: bookingCal.days.map(d => ({ date: d.date, label: d.label, dow: d.dow, count: d.count })),
+          rowDates: bookingCal.slots.map(s => ({ date: s.date, label: s.dateLabel })) }
+      : (isBlogPlan || isReceiptPlan)   // ★ 영수증리뷰도 날짜를 미리 깔지 않는다(결정 420 — 참여할 때 채워진다)
       ? { days: [], rowDates: [] }
       : distributeDates({ total, daily, startDate, skipWeekends, holidays });
 
-  if (!isV2 && !isQnaPlan) {
+  if (!isV2 && !isSlotPlan) {
   /* ★★ 리뷰 종류(포토/텍스트/구매확정/별점) 행 배분 — 사용자 확정(2026-08-19).
      시트 시절 직원이 `리뷰옵션` 칸에 손으로 적던 ㉯ 작업옵션(리뷰형태) 선기입을 작업표
      생성이 대신한다. 이 값이 행에 있어야 리뷰어 안내(참여상품 팝업 D)와 행 단위 검수
@@ -1084,7 +1196,8 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
   }
 
   const round = isV2 ? roundSpec(wo) : { label: '', blocker: null };
-  const courier = isV2 ? isCourierProxy(wo) : { enabled: false, blocker: null };
+  // ★ 예약리뷰(결정 407)는 택배가 없다 — 택배발송대행 표시가 와도 송장 칸을 붙이지 않는다.
+  const courier = isV2 && !isBookingPlan && !isReceiptPlan ? isCourierProxy(wo) : { enabled: false, blocker: null };   // 영수증리뷰(결정 420)도 택배 없음
   let reviewOptions = { labels: new Array(total).fill(''), blocker: null };
   let variableColumnBlockers = [];
   if (isV2 && stagedSelections.length) {
@@ -1095,7 +1208,7 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
     }
     // ★ Q&A·블로그에는 리뷰타입이 없다 — 행별 리뷰 형태를 정하지 않는다(정하려 들면 invalid_review_type 으로 잠긴다).
     //   블로그는 인트라넷이 리뷰타입을 지워 보낸다(reviewOrderApplyBlogRule) — 빼지 않으면 v2 블로그 오더는 접수가 영영 막힌다(2026-11-03 실측).
-    if (!isQnaPlan && !isBlogPlan) reviewOptions = reviewOptionAssignments({
+    if (!isSlotPlan && !isBlogPlan) reviewOptions = reviewOptionAssignments({
       total,
       selections: stagedSelections,
       rowSelections,
@@ -1119,9 +1232,13 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
       roundLabel: round.label,
       reviewOptionLabel: reviewOptions.labels[i] || '',
       ...(isQnaPlan ? { qnaVisibility: qnaCal.slots[i].visibility, qnaText: qnaCal.slots[i].text } : {}),
+      ...(isBookingPlan ? { bookingDeadlineLabel: bookingCal.slots[i].reviewDeadlineLabel } : {}),
+      ...(isReceiptPlan ? { receiptPoolLabel: receiptPool.slots[i].label } : {}),
     });
   }
   if (isQnaPlan && columns.length) ensureQnaColumns(columns);
+  if (isBookingPlan && columns.length) ensureBookingColumns(columns, { payMode: bookingSpec ? bookingSpec.payMode : 'refund' });
+  if (isReceiptPlan && columns.length) ensureReceiptColumns(columns);
 
   /* ── 막을 것(blockers) — 그대로 만들면 반드시 잘못된 표가 되는 경우만 ── */
   const blockers = [];
@@ -1136,6 +1253,8 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
   if (reviewOptions.blocker) blockers.push({ code: reviewOptions.blocker, message: '리뷰유형 또는 유형별 수량을 행별로 확정할 수 없습니다.' });
   blockers.push(...variableColumnBlockers);
   if (isQnaPlan) blockers.push(...qnaCal.blockers);
+  if (isBookingPlan) blockers.push(...bookingCal.blockers);
+  if (isReceiptPlan) blockers.push(...receiptPool.blockers);
   const optSum = buckets.reduce((a, b) => a + b.count, 0);
   if (buckets.length && optSum !== total) {
     blockers.push({ code: 'option_sum', message: `옵션 배분 합계(${optSum})가 총 건수(${total})와 다릅니다.` });
@@ -1162,7 +1281,14 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
 
   /* ── 알릴 것(warnings) — 생성은 되지만 사람이 알아야 하는 것 ── */
   const warnings = [];
-  if (isQnaPlan) {
+  if (isReceiptPlan) {
+    warnings.push({ code: 'receipt_pool', message: `영수증리뷰 — 붙인 영수증 ${total}장 = 리뷰어 ${total}명 자리를 만듭니다(참여일자는 리뷰어가 참여할 때 채워집니다). 참여일자·영수증·리뷰마감일 칸이 자동 포함됩니다.` });
+  }
+  else if (isBookingPlan) {
+    const mode = bookingSpec ? (bookingSpec.payModeLabel || '') : '';
+    warnings.push({ code: 'booking_calendar', message: `네이버예약리뷰${mode ? `(${mode})` : ''} — 업체가 정한 날짜별 자리 ${total}개(${days.length}일)를 만듭니다. 이용일자·예약번호·리뷰마감일 칸이 자동 포함됩니다.` });
+  }
+  else if (isQnaPlan) {
     warnings.push({ code: 'qna_calendar', message: `Q&A체험단 — 상품별 날짜 자리 ${total}개(${days.length}일)를 만듭니다. 진행일자·공개여부·문의문구 칸이 자동 포함됩니다.` });
     warnings.push(...qnaCal.warnings);
   }
@@ -1173,13 +1299,14 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
   else if (!startDate) warnings.push({ code: 'no_start_date', message: '시작일이 없어 구매일자 칸을 비워 둡니다. 날짜가 없으면 그날 모집 정원이 시트에서 파생되지 않습니다.' });
   else if (!daily) warnings.push({ code: 'no_daily', message: '일건수가 없어 날짜를 나누지 않았습니다.' });
   else if (rows.some(r => !r.date)) warnings.push({ code: 'date_short', message: '날짜를 다 채우지 못했습니다(기간이 너무 깁니다). 일건수를 확인하세요.' });
-  if (channel === 'unknown') warnings.push({ code: 'unknown_channel', message: '상품 URL로 구매채널을 알 수 없어 채널 전용 열(예: 쿠팡ID)을 넣지 않았습니다.' });
+  // 예약리뷰는 구매채널이 없다(네이버 예약 주소) — 채널 전용 열 안내는 오탐이라 말하지 않는다.
+  if (channel === 'unknown' && !isBookingPlan && !isReceiptPlan) warnings.push({ code: 'unknown_channel', message: '상품 URL로 구매채널을 알 수 없어 채널 전용 열(예: 쿠팡ID)을 넣지 않았습니다.' });
   if (dupRoles.length) warnings.push({ code: 'duplicate_role', message: `같은 역할의 열이 둘 이상입니다(${dupRoles.join(', ')}) — 리뷰어 제출이 두 칸에 같은 값을 씁니다.` });
   const conflicts = columns.filter(c => c.conflict);
   if (conflicts.length) warnings.push({ code: 'status_conflict', message: `상태 칸과 제출 기입이 겹치는 열이 있습니다: ${conflicts.map(c => c.name).join(', ')}` });
   /* 진행 기간 밖의 제외 날짜는 아무 영향이 없다 — 오타·잘못 고른 날일 수 있어 알려 준다.
      (기간 안의 제외일은 그날이 빠진 것 = 정상 동작이라 알릴 것이 없다.) */
-  if (holidays.length && days.length) {
+  if (holidays.length && days.length && !isBookingPlan) {   // 예약리뷰는 제외 날짜를 쓰지 않는다(업체가 정한 날짜)
     const first = days[0].date, last = days[days.length - 1].date;
     const outside = holidays.filter(h => h < first || h > last);
     if (outside.length) warnings.push({ code: 'holiday_outside', message: `제외 날짜 중 진행 기간 밖이라 영향이 없는 날: ${outside.join(', ')}` });
@@ -1190,7 +1317,7 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
     warnings.push({ code: 'option_column_added', message: '표준 열에 옵션 칸이 없어 시스템이 「옵션」 열을 추가했습니다(리뷰어가 고른 옵션이 이 칸에 기입됩니다).' });
   }
   /* ★ 138 — 상품 칸도 시스템이 만들었으면 **말한다**(조용한 자동 추가 금지 — 옵션 칸과 같은 규율). */
-  if (columns.some(c => c.origin === 'system' && c.name === '상품')) {
+  if (!isBookingPlan && !isReceiptPlan && columns.some(c => c.origin === 'system' && c.name === '상품')) {   // 예약리뷰 상품 칸 = 매장 이름(여러 상품 안내 아님)
     warnings.push({ code: 'product_column_added', message: '상품이 여러 개라 시스템이 「상품」 열을 추가했습니다(리뷰어가 고른 상품이 이 칸에 기입됩니다).' });
   }
   if (optionCountFallbackSum != null) {
@@ -1260,6 +1387,8 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
     blockers, warnings,
     canCreate: blockers.length === 0,
     ...(isQnaPlan ? { qnaCalendar: qnaCal } : {}),
+    ...(isBookingPlan ? { bookingCalendar: bookingCal, bookingSpec } : {}),
+    ...(isReceiptPlan ? { receiptPool, receiptSpec } : {}),
   };
 }
 
@@ -1306,10 +1435,13 @@ function planCellHeaders(headers) {
 }
 
 module.exports = {
+  DUAL_PURCHASE_HEADERS,
   buildWorktablePlan, buildColumns, distributeDates, distributeOptions, normalizeProductDistributionMode,
   distributeReviewTypes, reviewMixFromWorkOrder, optionReviewMixesFromWorkOrder,
   BLOG_REQUIRED_HEADERS, ensureBlogColumns, isBlogWorkOrder,
   QNA_DATE_HEADER, QNA_VISIBILITY_HEADER, QNA_TEXT_HEADER, QNA_PLAN_HEADERS, ensureQnaColumns, isQnaWorkOrder, businessDays, normalizeHolidayList,
+  BOOKING_DATE_HEADER, BOOKING_NUMBER_HEADER, BOOKING_DEADLINE_HEADER, BOOKING_PLAN_HEADERS, ensureBookingColumns, isBookingWorkOrder,
+  RECEIPT_DATE_HEADER, RECEIPT_POOL_HEADER, RECEIPT_DEADLINE_HEADER, RECEIPT_PLAN_HEADERS, ensureReceiptColumns, isReceiptWorkOrder,
   REVIEW_SUBMIT_HEADER, ensureReviewColumn,
   productKeysFromWorkOrder,   // 138 — 상품 축 판정(작업오더 기준)
   DELIVERY_KIND_HEADER, RECALL_HEADERS,

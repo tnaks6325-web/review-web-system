@@ -8,10 +8,11 @@ const _handlers = {};
 const { authMiddleware, adminOrMasterMiddleware, isTrustedLoginToken } = require('../middleware/auth.middleware');
 const pool = require('../db/pool');
 const { readSheet, getSpreadsheetMeta } = require('../services/sheets.service');
-const { imageApiLimiter, imageUploadLimiter } = require('../middleware/rateLimit.middleware');
+const { imageApiLimiter, imageUploadLimiter, reviewPrecheckLimiter, reviewUploadLimiter } = require('../middleware/rateLimit.middleware');
 const captureLinkBackfill = require('../services/captureLinkBackfill.service');
 const { extractOrderFromImage, verifyAddressMatch } = require('../services/gemini.service');
 const driveService = require('../services/drive.service');
+const imageEdge = require('../services/imageEdge.service');
 const { emitImageExtract, emitImageUpload } = require('../utils/sse');
 const { logger } = require('../utils/logger');
 const { slotLabel: slotLabelOf, effectiveCaptureSlots, isCashReceiptSlot } = require('../utils/captureSlots');
@@ -22,6 +23,9 @@ const purchaseSessions = require('../services/purchaseSubmissionSession.service'
 const reviewerOrderIdentity = require('../services/reviewerOrderIdentity.service');
 const { verifyReviewerSession } = require('../services/reviewerSession.service');
 const { recipientNameForRow } = require('../services/captureOwnerName.service');
+
+// Dual-channel evidence is kept separate from the legacy primary/supplement upload pointers.
+router.use('/dual', require('./dualChannelHttp.routes').createDualPurchaseImageRouter());
 
 /** 리뷰어 화면이 보낸 세션에서 서버가 검증한 신원만 반환한다. */
 function verifiedReviewerIdentity(req) {
@@ -88,14 +92,14 @@ router.post('/', authMiddleware, async (req, res, next) => {
     switch (act) {
       case 'add': {
         if (!phone) return res.json({ error: '전화번호가 필요합니다.' });
+        // ★ 결정 050 개정(2026-11-05): 등록 = 보관 안 된 공고 전부에 「참여 불가」(일괄 차단) — 해제와 같은 권한(관리자·마스터)만.
+        //   등록리뷰어DB 토글과 같은 단일 함수(등록·공고 차단이 한 트랜잭션 — 반쪽 등록 없음).
+        const role = req.admin && req.admin.role;
+        if (role !== 'admin' && role !== 'master') return res.status(403).json({ ok: false, error: '관리자 권한이 필요합니다.' });
         const cleanPhone = phone.replace(/[^0-9]/g, '');
-        await pool.query(
-          `INSERT INTO blacklist (phone, name, reason, added_by)
-           VALUES ($1, $2, $3, $4)
-           ON CONFLICT (phone) DO UPDATE SET name = $2, reason = $3`,
-          [cleanPhone, name || '', reason || '', req.admin?.name || '']
-        );
-        return res.json({ ok: true });
+        const out = await require('../services/reviewerGate.service')
+          .setGlobalBlacklist({ phone: cleanPhone, on: true, reason: reason || '', name: name || '', by: req.admin?.name || '' });
+        return res.json({ ok: true, ...out });
       }
       case 'remove': {
         if (!phone) return res.json({ error: '전화번호가 필요합니다.' });
@@ -363,6 +367,16 @@ router.post('/image-upload', imageUploadLimiter, async (req, res, next) => {
       logger.warn(`[image-upload] 완료 알림 실패 (사진 연결 유지): ${notifyErr.message}`);
     }
 
+    /* ★★ 결정 412 — 네이버예약리뷰 예약내역 캡처(첫 장)면 자동 검사를 **기다리지 않고** 예약한다.
+       담당자 표시만(작업보드 「예약내역 확인」) — 이 응답·리뷰어 제출에는 어떤 영향도 없다(서비스가 오류를 삼킨다). */
+    if (!second && uploadCtx.orderSource === 'booking_submit') {
+      try {
+        require('../services/bookingCaptureCheck.service').scheduleReservationCheck({
+          orderSubmissionId, fileId: finalLinkedFileId, base64: imageBase64, mimeType: mimeType || 'image/jpeg',
+        });
+      } catch (_) { /* 검사 예약 실패는 업로드와 무관 */ }
+    }
+
     res.json({
       ok: true,
       captureIndex,
@@ -392,10 +406,11 @@ router.post('/image-upload', imageUploadLimiter, async (req, res, next) => {
 //   호출되므로, 잘못된 파일이 저장되거나 제출로 기록되기 **전에** 되돌릴 수 있다.
 //   (사후에 교체요청 → 리뷰어 재제출은 왕복 비용이 커서 실무에서 가장 번거롭다)
 // ★ 현재 리뷰어 화면은 X-Reviewer-Token을 보내며, 중복 차단 신원은 검증된 세션에서만 읽는다.
-//   같은 이미지는 Gemini 해시 캐시로 상각되고 남용은 imageApiLimiter 로 막는다.
+//   같은 이미지는 Gemini 해시 캐시로 상각되고 남용은 reviewPrecheckLimiter 로 막는다
+//   (결정 406 — 업로드와 통을 나누고 검증된 리뷰어는 리뷰어별로 센다 · 주소별 상한 유지).
 // Body: { base64, mimeType, sheetId, tabName, slotKey }
 // ═══════════════════════════════════════════════════════════
-router.post('/review-precheck', imageApiLimiter, async (req, res) => {
+router.post('/review-precheck', reviewPrecheckLimiter, async (req, res) => {
   // ★★ 이 핸들러는 어떤 경우에도 500 을 내지 않는다 — 1차 필터의 장애가
   //    리뷰어의 첨부·제출을 막으면 막으려던 사고보다 큰 피해가 된다(fail-open).
   try {
@@ -413,12 +428,16 @@ router.post('/review-precheck', imageApiLimiter, async (req, res) => {
     const dupOf = async () => {
       if (!base64 || !reviewerIdentity) return null;
       try {
-        return await inspect.findOwnDuplicate({
+        const dup = await inspect.findOwnDuplicate({
           fileHash: inspect.hashBase64(base64),
           sheetId, tabName, rowIndex,
           reviewerName: reviewerIdentity.reviewerName || reviewerName,
           phone8: reviewerIdentity.phone8,
         });
+        // 결정 354 — 안내에 그리는 작은 사진(앞서 낸 내 캡처)의 빠른 길 서명(t). 이 응답이 이미 내주는 번호에만 ·
+        //   열쇠 없으면 필드를 싣지 않는다(화면은 종전 길). 가산 필드라 구버전 화면은 무시한다.
+        const t = dup && dup.fileId ? imageEdge.signImage(dup.fileId, 't') : null;
+        return t ? Object.assign({}, dup, { t }) : dup;
       } catch (_) { return null; }
     };
     const pass = async (code) => res.json({
@@ -454,6 +473,12 @@ router.post('/review-precheck', imageApiLimiter, async (req, res) => {
       samples = await inspect.submissionSamples({ expectedChannel, slotKey: 'review' });
     } catch (_) { /* 채널을 모르면 대조만 생략(예시도 미동봉) */ }
 
+    /* ★ 결정 412 — 네이버예약리뷰 탭은 1차 정책이 어차피 skip('booking_tab')(결정 404 격리 그대로)이라,
+       결과를 쓰지 않는 상품 리뷰 판별 AI 호출을 하지 않는다(비용 순감 · 첨부 대기 단축). 같은 파일 대조(duplicate)는 그대로 싣는다.
+       예약 리뷰 캡처의 매장 판정은 제출 뒤 2차 검수(checks.place) 한 번이 한다. */
+    /* ★ 결정 440 — 영수증리뷰 탭도 같다(1차 정책 skip('receipt_review_tab') · 결정 418 격리 그대로). 매장 판정은 제출 뒤 2차 검수(checks.place) 한 번이 한다. */
+    if (workKind === 'booking' || workKind === 'receipt') return pass(inspect.precheckPolicy({ classified: null, slotKey: 'review', reviewType, workKind }).code);
+
     let classified = null;
     try {
       const { classifySubmissionImage } = require('../services/gemini.service');
@@ -486,7 +511,8 @@ router.post('/review-precheck', imageApiLimiter, async (req, res) => {
 //   { sheetId, tabName, reviewerName, campaignName, optionFolderName,
 //     files: [{ data: base64, mimeType, name? }] }
 // ═══════════════════════════════════════════════════════════
-router.post('/review-upload', imageApiLimiter, async (req, res, next) => {
+// ★ 결정 406: 1차 필터와 다른 통(reviewUploadLimiter) — 사진을 한 장씩 넣은 확인 요청이 업로드를 429 로 막지 않게.
+router.post('/review-upload', reviewUploadLimiter, async (req, res, next) => {
   try {
     const { sheetId, tabName, reviewerName, campaignName, optionFolderName, files, gid, rowIndex, submitCol, memo, slotKey } = req.body;
     const slot = (slotKey || 'review').toString().trim() || 'review';
@@ -544,7 +570,7 @@ router.post('/review-upload', imageApiLimiter, async (req, res, next) => {
         if (duplicate) {
           const rejected = {
             index: i + 1, rejected: 'duplicate_submitted',
-            message: '이미 제출됬던 사진이에요', duplicate,
+            message: '이미 제출했던 사진이에요', duplicate,   // 결정 410 — 오타(됬) 바로잡음
           };
           logger.warn(`[review-upload] 반영 완료된 중복 리뷰캡처 차단 (tab=${tabName}, row=${rowIndex}, match=${duplicate.fileId})`);
           return res.json({ ok: false, uploaded: 0, total: files.length, files: [rejected], error: rejected.message });
@@ -602,11 +628,20 @@ router.post('/review-upload', imageApiLimiter, async (req, res, next) => {
     /* ★★ Q&A체험단(결정 321) — 결과물이 **상품 문의 화면**이라, 리뷰 칸에 "리뷰 화면"을 기대하는 업로드 검수가
        정상 제출마다 형식 불일치 경고·관리자 알림·자동 이동을 만든다. 리뷰 칸의 업로드 검수만 건너뛴다
        (같은 파일 검사는 2차 검수가 그대로 본다). 판정 실패·미등록 탭 = false = 종전 동작. */
+    // ★★ 네이버예약리뷰(결정 404)도 같은 격리 — 리뷰 칸에 올라오는 것은 매장 방문 리뷰라 상품 리뷰 화면 판정이 성립하지 않는다(4단계 전까지).
+    // ★★ 영수증리뷰(결정 418)도 같은 격리 — 리뷰 칸에 올라오는 것은 네이버 영수증 리뷰라 상품 리뷰 화면 판정이 성립하지 않는다(4단계 전까지).
+    //   현금영수증 칸(_slotRole 'receipt' · 아래 `_isReceiptUpload` = **현금영수증 칸** 판정)은 이 격리와 무관 — 종전대로 검사한다.
+    //   ★ 그래서 이름이 `_isReceiptReviewUpload` 다(체험단 종류 축) — 현금영수증 칸 축 `_isReceiptUpload` 와 섞지 않는다.
     let _isQnaUpload = false;
+    let _isBookingUpload = false;
+    let _isReceiptReviewUpload = false;
     try {
-      _isQnaUpload = require('../utils/workKind').isQnaKind(
-        await require('../services/workKindContext.service').workKindForTab({ sheetId, tabName }));
-    } catch (_) { _isQnaUpload = false; }
+      const _wk = require('../utils/workKind');
+      const _wkUp = await require('../services/workKindContext.service').workKindForTab({ sheetId, tabName });
+      _isQnaUpload = _wk.isQnaKind(_wkUp);
+      _isBookingUpload = _wk.isBookingKind(_wkUp);
+      _isReceiptReviewUpload = _wk.isReceiptKind(_wkUp);
+    } catch (_) { _isQnaUpload = false; _isBookingUpload = false; _isReceiptReviewUpload = false; }
 
     let slotLabel = null;
     if (slot !== 'review') {
@@ -790,14 +825,16 @@ router.post('/review-upload', imageApiLimiter, async (req, res, next) => {
           targetFolderId,
           /* ★ 공개 권한은 **응답을 기다리지 않고** 뒤에서 건다 — Drive 왕복 1회(약 1초)인데
              업로드 결과(파일 ID·링크)에는 영향이 없고, 그 1초를 리뷰어가 그대로 기다리고 있었다.
-             공개가 늦어지는 동안의 영향은 구글 CDN 썸네일이 잠깐 우리 프록시로 폴백하는 것뿐. */
-          { deferShare: true }
+             공개가 늦어지는 동안의 영향은 구글 CDN 썸네일이 잠깐 우리 프록시로 폴백하는 것뿐.
+             ★★ 현금영수증 칸은 공개 링크를 만들지 않는다(결정 433 · 완화 금지) — 영수증에는 결제 정보가 있고,
+             직원 화면은 공개 링크 없이도 서버 사진 통로로 보인다. */
+          { deferShare: true, shareAnyone: !_isReceiptUpload }
         );
 
         // ── 3단계 AI 검수: 이 슬롯에 맞는 형식인지 판별(fail-open — 업로드는 이미 끝났고 막지 않는다) ──
         let verdict = null;
         try {
-          if (!(_isQnaUpload && _slotRole === 'review')) verdict = await verifyCapture({
+          if (!((_isQnaUpload || _isBookingUpload || _isReceiptReviewUpload) && _slotRole === 'review')) verdict = await verifyCapture({
             base64: file.data, mimeType: file.mimeType || 'image/jpeg',
             // ★ 행 우선 유효 리뷰타입 — 혼합 탭의 구매확정 행은 구매확정 화면이 정상 제출이다.
             slotKey: _slotRole, companyBusinessNo: _companyBizNo, reviewType: _effReviewType,
@@ -861,6 +898,16 @@ router.post('/review-upload', imageApiLimiter, async (req, res, next) => {
                   });
                   if (toFolderId) {
                     await driveService.moveFile(uploaded.id, toFolderId, targetFolderId);
+                    if (rd.target === 'receipt') {
+                      /* ★★ 리뷰 칸 사진에는 공개 권한이 걸려 있다 — 영수증 폴더로 옮겼으면 걷는다(결정 433).
+                         뒤에서 거는 공개 권한이 **다 걸린 뒤에** 걷어야 늦게 도착한 권한이 남지 않는다.
+                         실패해도 이동·안내는 그대로(이미 끝난 일) — 기록만 남긴다. */
+                      try {
+                        if (uploaded.afterUpload) await uploaded.afterUpload;
+                        const rm = await driveService.removePublicLinks(uploaded.id);
+                        if (rm.failed) logger.warn(`[review-upload] 영수증 폴더로 옮긴 파일 공개 권한 제거 실패: ${uploaded.id}`);
+                      } catch (_) {}
+                    }
                     finalSlot = toSlotKey;
                     routed = {
                       from: slot, to: toSlotKey, toLabel,

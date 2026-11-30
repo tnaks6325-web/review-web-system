@@ -3,6 +3,8 @@
 const pool = require('../db/pool');
 const solapi = require('./solapi.service');
 const { logger } = require('../utils/logger');
+const reviewClockStart = require('../utils/reviewClockStart');
+const reviewReminderPlan = require('../utils/reviewReminderPlan');
 
 const TEMPLATE_NAMES = Object.freeze({
   1: '리뷰미작성_1차',
@@ -32,6 +34,8 @@ function getReviewReminderConfig(env = process.env) {
     missing: provider.missing,
     // ★ 발송 시점 = 구매일(구매양식 제출일, KST) 기준 1차·2차·3차 경과일(사용자 확정 2026-09-30: 7·13·14일).
     //   제출기한 = 구매일 + 마지막 값(14일)의 끝. 시트 마감일 칸(end_date)은 어떤 작업표에도 없어 쓰지 않는다.
+    //   ★ 결정 423 — 네이버예약리뷰 줄은 「구매일」 자리에 이용일(방문 날짜)을 쓴다(utils/reviewClockStart).
+    //   ★ 결정 426 — 단 네이버예약리뷰 알림톡은 7·13·14일이 아니라 **리뷰 마감일 당일 한 번**(utils/reviewReminderPlan · _bookingDeadlineItem).
     scheduleDays: _scheduleDays(env.REVIEW_REMINDER_SCHEDULE_DAYS),
     // 앞 회차가 늦게 나갔을 때 다음 회차와 너무 붙지 않게 하는 최소 간격(시간).
     minGapHours: _intEnv('REVIEW_REMINDER_MIN_GAP_HOURS', 12, 1, 72, env),
@@ -174,16 +178,70 @@ function _eligibleAt(row, sched, config) {
   return at;
 }
 
+/**
+ * ★ 결정 426·434 — 마감일 기준 「한 번」 알림 방식(예약 = 마감일 당일 · 영수증 = 마감 전날) 한 줄의 발송 판정.
+ *   마감일 = 그 줄의 리뷰마감일 칸(화면 「오늘/내일 마감」과 같은 칸 · planDeadline) · 1차 템플릿 한 번 · #{제출기한} = 마감일.
+ *   보내는 날 = 마감일 − rules.sendOffsetDays. 사유 코드는 방식마다(rules.reasons — 예약 코드는 결정 426 그대로).
+ *   자동 = 보내는 날 0시~끝(KST)만(사유 없음) · 다음 날부터 = reasons.passed(자동은 늦게 안 보냄 · 담당자 수동만)
+ *   · 마감일 + manualLateDays 끝 뒤 = reasons.schedulePassed · 보내는 날 전 = reasons.before(앞당겨 보내지 않음).
+ *   ★ 영수증(autoAfterStartDay): 보내는 날 ≤ 참여일 = reasons.startDay(자동만 쉼 · 수동 가능) · 참여일 모름 = deadline_unknown.
+ *   ★ 마감일 모름 = deadline_unknown(보내지 않음 · 제출 시각·7·13·14일로 되돌아가지 않는다) · 이용일 판정(423)은 그대로 먼저.
+ */
+function _deadlinePlanItem(row, start, pl, now, config) {
+  const rules = pl.rules;
+  const R = (rules && rules.reasons) || {};
+  const phone = normalizeKoreanMobile(row.orderPhone);
+  const reminderNo = rules ? rules.reminderNo : 1;
+  const ymd = pl.deadlineYmd ? pl.deadlineYmd.split('-').map(Number) : null;
+  const deadline = ymd ? _kstEndOfDay(ymd[0], ymd[1], ymd[2]) : null;
+  const offset = rules ? rules.sendOffsetDays : 0;
+  const sendDayEnd = deadline ? new Date(deadline.getTime() - offset * 24 * 60 * 60 * 1000) : null;
+  const dayStart = sendDayEnd ? new Date(sendDayEnd.getTime() - 24 * 60 * 60 * 1000 + 1) : null;
+  const manualEnd = deadline && rules ? _addKstDaysEnd(deadline, rules.manualLateDays) : null;
+  const startYmd = pl.startYmd ? pl.startYmd.split('-').map(Number) : null;
+  const startDayEnd = startYmd ? _kstEndOfDay(startYmd[0], startYmd[1], startYmd[2]) : null;
+  const needStart = !!(rules && rules.autoAfterStartDay);
+  const sentCount = Number(row.reminderCount || 0);
+  const eligibleAt = deadline && rules && sentCount < rules.maxSends ? dayStart : null;
+  let reason = null;
+  if (!start.at) reason = 'visit_date_unknown';
+  else if (start.at > now) reason = 'visit_not_yet';
+  else if (!rules) reason = 'reminder_plan_unknown';
+  else if (!deadline) reason = 'deadline_unknown';
+  else if (needStart && !startDayEnd) reason = 'deadline_unknown';
+  else if (!phone) reason = 'participant_phone_invalid';
+  else if (row.reviewStatus && row.reviewStatus !== 'pending') reason = row.reviewStatus;
+  else if (sentCount >= rules.maxSends) reason = R.delivered;
+  else if (row.hasOpenAttempt) reason = 'provider_result_pending';
+  else if (row.latestAttemptAt && _addHours(row.latestAttemptAt, config.retryHours) > now) reason = 'retry_cooldown';
+  else if (now < dayStart) reason = R.before;
+  else if (now > manualEnd) reason = R.schedulePassed;
+  else if (now > sendDayEnd) reason = R.passed;
+  else if (needStart && sendDayEnd.getTime() <= startDayEnd.getTime()) reason = R.startDay;
+  return { row, deadline, phone, reminderNo, eligibleAt, reason };
+}
+/** 결정 426 이름 그대로(시험·옛 호출부) — 같은 판정. */
+const _bookingDeadlineItem = _deadlinePlanItem;
+
 function _summarizePreview(rows, now, config) {
   const items = [];
   for (const row of rows) {
-    const sched = reminderSchedule(row.orderedAt, config);
+    // ★ 결정 423 — 날수 시작일 = 종류별 단일 출처(기본 = 구매양식 제출 시각 · 네이버예약리뷰 = 이용일 KST 0시).
+    //   예약 줄의 이용일을 모르면 at = null → visit_date_unknown(보내지 않음 · 제출 시각으로 되돌아가지 않는다).
+    const start = reviewClockStart.clockStartOfRow(row);
+    // ★ 결정 426 — 알림 방식 = 종류별 단일 출처. 기본 방식 줄은 아래 종전 판정 그대로(한 글자도 안 바뀜).
+    const pl = reviewReminderPlan.reminderPlanOfRow(row);
+    if (pl.plan !== reviewReminderPlan.DEFAULT_PLAN) { items.push(_deadlinePlanItem(row, start, pl, now, config)); continue; }
+    const byVisit = start.basis !== reviewClockStart.DEFAULT_BASIS;
+    const sched = reminderSchedule(start.at, config);
     const deadline = sched ? sched.deadline : null;
     const phone = normalizeKoreanMobile(row.orderPhone);
     const reminderNo = Number(row.reminderCount || 0) + 1;
     const eligibleAt = sched ? _eligibleAt(row, sched, config) : null;
     let reason = null;
-    if (!sched) reason = 'purchase_date_unknown';
+    if (byVisit && !start.at) reason = 'visit_date_unknown';
+    else if (byVisit && start.at > now) reason = 'visit_not_yet';
+    else if (!sched) reason = 'purchase_date_unknown';
     else if (!phone) reason = 'participant_phone_invalid';
     else if (row.reviewStatus && row.reviewStatus !== 'pending') reason = row.reviewStatus;
     else if (Number(row.reminderCount || 0) >= 3) reason = 'all_reminders_delivered';
@@ -194,6 +252,18 @@ function _summarizePreview(rows, now, config) {
     items.push({ row, deadline, phone, reminderNo, eligibleAt, reason });
   }
   return items;
+}
+
+/** 예약 줄 이용일·리뷰 마감일 모름 — 보내지 않은 건수를 남긴다(fail-safe 의 흔적 · 결정 423·426). */
+function _warnUnknownVisit(preview, where) {
+  const n = (preview || []).filter(x => x.reason === 'visit_date_unknown').length;
+  if (n) logger.warn(`[review-reminder] 네이버예약리뷰 이용일을 확인하지 못한 줄 ${n}건 — 알림톡 안 보냄(visit_date_unknown · ${where})`);
+  const unk = (preview || []).filter(x => x.reason === 'deadline_unknown' || x.reason === 'reminder_plan_unknown');
+  const isRc = x => x.row && x.row.reminderPlan === 'day_before_deadline_once';
+  const d = unk.filter(x => !isRc(x)).length, dr = unk.filter(isRc).length;
+  if (d) logger.warn(`[review-reminder] 네이버예약리뷰 리뷰 마감일을 확인하지 못한 줄 ${d}건 — 알림톡 안 보냄(deadline_unknown · ${where})`);
+  // 결정 434(2026-11-28 ②) — 영수증리뷰 줄(영수증 줄 마감일·참여일 모름 · 취소로 영수증이 다른 줄로 옮겨 간 옛 줄 포함)
+  if (dr) logger.warn(`[review-reminder] 영수증리뷰 리뷰 마감일을 확인하지 못한 줄 ${dr}건 — 알림톡 안 보냄(deadline_unknown · ${where})`);
 }
 
 function createReviewReminderService({ db = pool, provider = solapi } = {}) {
@@ -214,6 +284,19 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
   async function loadCandidates(limit, config = getReviewReminderConfig(), target = null) {
     // 발송 창(구매 +마지막 회차일)보다 오래된 구매는 애초에 읽지 않는다(+1일 여유).
     // ★ 담당자 수동 발송(target)은 특정 줄을 지목하므로 기간 절을 끄고 그 줄만 읽는다.
+    // ★ 결정 423 — 기간·정렬의 기준 = 시작일(clk.start_at · utils/reviewClockStart 단일 출처).
+    //   기본(리뷰·블로그·Q&A) 줄은 clk.start_at = ord.submitted_at 그 값이라 종전과 같은 줄·같은 순서다.
+    //   네이버예약리뷰 줄 = 이용일 KST 0시 — ① 이용일이 아직 안 온 줄은 자동 발송 후보에서 뺀다(담당자 지목은 읽어서
+    //   visit_not_yet 사유로 막는다) ② 이용일을 모르는 줄(start_at NULL)은 「보고만」 하려고 예약내역 제출 뒤 같은 기간 동안
+    //   읽는다(사유 visit_date_unknown · 절대 보내지 않음 · 날수 계산에 제출 시각을 쓰지 않는다 — COALESCE 는 읽는 기간에만).
+    //   정렬은 시작일 순(모르는 줄은 맨 뒤 — 진짜 후보 자리를 뺏지 않는다).
+    // ★ 결정 426 — 알림 방식(pl · utils/reviewReminderPlan 단일 출처). 마감일이 있는 예약 줄은 자동 발송 때 **마감일이 오늘인 줄만**
+    //   읽는다(PR #1891 리뷰 P2: 어제 마감 줄까지 읽으면 자동 발송은 어차피 거절하는데 LIMIT 를 먼저
+    //   잡아먹어, 지난 마감 줄이 많으면 오늘 마감 줄이 하루뿐인 발송일을 놓친다) — 이용일 + 16일보다 늦은 마감(오더 리뷰 기한 최대 30일)도 마감일에 읽힌다.
+    //   ★ 결정 434(2026-11-28 ②) — 영수증 줄도 같은 자리: 「자동으로 보내는 날」(pl.auto_send_ymd = 마감 전날 · 참여 당일이면 NULL)이
+    //   오늘인 줄만 읽는다(예약 = auto_send_ymd 가 곧 마감일 — 종전 「마감일이 오늘」 그대로). 지난 줄·참여 당일 줄은 후보 LIMIT 밖.
+    //   기본 방식 줄은 pl.deadline_ymd 가 항상 NULL 이라 ELSE = 종전 기간 절 그대로(같은 줄·같은 순서).
+    //   마감일 모르는 예약 줄은 ELSE(종전 기간)로 읽어 deadline_unknown 으로 보고만 한다(절대 보내지 않음).
     const lookbackDays = target ? null : (config.scheduleDays || DEFAULT_SCHEDULE_DAYS)[2] + 2;
     const tSheet = target ? String(target.sheetId || '') : null;
     const tTab = target ? String(target.tabName || '') : null;
@@ -224,6 +307,8 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
              ri.campaign_name AS "campaignName", ri.product_name AS "productName",
              ri.start_date AS "startDate", ri.end_date AS "endDate", ri.phone8,
              ord.id AS "orderSubmissionId", ord.phone AS "orderPhone", ord.submitted_at AS "orderedAt",
+             clk.basis AS "clockBasis", clk.start_at AS "clockStartAt",
+             pl.plan AS "reminderPlan", pl.deadline_ymd AS "planDeadline", pl.start_ymd AS "planStart",
              COALESCE(s.review_status, 'pending') AS "reviewStatus",
              COALESCE(s.reminder_count, 0)::int AS "reminderCount",
              s.last_reminded_at AS "lastRemindedAt", s.final_due_at AS "finalDueAt",
@@ -254,11 +339,16 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
           ORDER BY picked.priority, picked.submitted_at DESC, picked.id DESC
           LIMIT 1
         ) ord ON TRUE
+        JOIN LATERAL (${reviewClockStart.clockStartLateralSql({ alias: 'ri', submittedAt: 'ord.submitted_at' })}) clk ON TRUE
+        JOIN LATERAL (${reviewReminderPlan.reminderPlanLateralSql({ alias: 'ri' })}) pl ON TRUE
         LEFT JOIN review_reminder_states s ON s.order_submission_id = ord.id
        WHERE ri.is_submitted = FALSE
          AND ${require('./reviewObligation.service').unfulfilledSql('ri')}
          AND ri.row_index IS NOT NULL
-         AND ($2::int IS NULL OR ord.submitted_at >= NOW() - ($2::int * INTERVAL '1 day'))
+         AND ($2::int IS NULL OR CASE WHEN pl.deadline_ymd IS NOT NULL
+               THEN pl.auto_send_ymd::date = (NOW() AT TIME ZONE 'Asia/Seoul')::date
+               ELSE COALESCE(clk.start_at, ord.submitted_at) >= NOW() - ($2::int * INTERVAL '1 day') END)
+         AND ($2::int IS NULL OR clk.basis = '${reviewClockStart.DEFAULT_BASIS}' OR clk.start_at IS NULL OR clk.start_at <= NOW())
          AND ($3::text IS NULL OR (ri.sheet_id = $3 AND ri.tab_name = $4 AND ri.row_index = ANY($5::int[])))
          AND COALESCE(s.review_status, 'pending') = 'pending'
          AND NOT EXISTS (SELECT 1 FROM review_closed_targets closed
@@ -268,7 +358,7 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
             WHERE wd.order_submission_id = ord.id
                OR (wd.sheet_id = ri.sheet_id AND wd.tab_name = ri.tab_name AND wd.seq = ri.row_index)
          )
-       ORDER BY ord.submitted_at, ri.sheet_id, ri.tab_name, ri.row_index
+       ORDER BY clk.start_at, ri.sheet_id, ri.tab_name, ri.row_index
        LIMIT $1`, [limit, lookbackDays, tSheet, tTab, tRows]);
     return rows;
   }
@@ -379,8 +469,8 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
     return Number(rows[0] && rows[0].n) || 0;
   }
 
-  async function ensureState(row, deadline, now) {
-    await db.query(`
+  async function ensureState(row, deadline, now, q = db) {
+    await q.query(`
       INSERT INTO review_reminder_states
         (order_submission_id, review_index_id, sheet_id, tab_name, row_index, reviewer_name,
          phone8, product_name, review_deadline_at, created_at, updated_at)
@@ -393,6 +483,71 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
         updated_at=EXCLUDED.updated_at`,
       [row.orderSubmissionId, row.reviewIndexId, row.sheetId, row.tabName, row.rowIndex,
        row.reviewerName || '', row.phone8 || '', row.productName || row.campaignName || '', deadline, now]);
+  }
+
+  /**
+   * ★ 결정 365 — 원장 줄(= 이 회차 발송 선점) 넣기를 그 주문의 상태 줄 잠금 안에서 한다.
+   *   미리보기(_summarizePreview) 와 원장 INSERT 사이에 잠금이 없으면, 같은 줄을 동시에 보내는 두 요청
+   *   (두 담당자 · 키 없는 구버전 화면 · 크론 + 담당자)이 둘 다 「보낼 수 있음」을 보고 둘 다 공급자를 부른다.
+   *   ① BEGIN → 상태 줄 upsert + FOR UPDATE(주문당 한 줄 = 직렬화 지점 · 스키마 변경 0)
+   *   ② 「미리보기 뒤 바뀐 것」만 다시 본다 — 상태가 대기 아님 · 회차가 올라감 · 이 회차 원장 줄이 'accepted'/'delivered'
+   *      · 미리보기가 본 것보다 새 시도가 있음 → 보내지 않음(sent_by_other_before_send). 판정 규칙 자체는 미리보기 한 벌.
+   *   ③ 원장 줄 INSERT('accepted') → COMMIT. 공급자 호출은 **COMMIT 뒤**(잠금을 외부 호출 동안 잡지 않는다).
+   *   잠금 대기는 lock_timeout 5초로 자른다(넘으면 보내지 않음 · reminder_busy_before_send) — 정상이면 ms 단위.
+   *   유일 색인 충돌(23505)도 던지지 않고 보내지 않음으로 접는다(fail-closed). 그 밖 오류는 종전처럼 던진다.
+   */
+  async function _claimDelivery(item, { deadline, now, finalDue, variables, templateId }) {
+    const { row, phone, reminderNo } = item;
+    const client = typeof db.connect === 'function' ? await db.connect() : db;
+    let open = false;
+    try {
+      await client.query('BEGIN');
+      open = true;
+      await client.query("SET LOCAL lock_timeout = '5s'");
+      await ensureState(row, deadline, now, client);
+      const { rows: st } = await client.query(`
+        SELECT review_status AS "reviewStatus", reminder_count::int AS "reminderCount"
+          FROM review_reminder_states WHERE order_submission_id=$1 FOR UPDATE`, [row.orderSubmissionId]);
+      const { rows: att } = await client.query(`
+        SELECT COALESCE(MAX(attempt_no),0)::int + 1 AS n,
+               COALESCE(BOOL_OR(provider_status IN ('accepted','delivered')), FALSE) AS taken,
+               MAX(requested_at) AS "latestAt"
+          FROM review_reminder_deliveries
+         WHERE order_submission_id=$1 AND reminder_no=$2`, [row.orderSubmissionId, reminderNo]);
+      const s = st[0] || {};
+      const a = att[0] || {};
+      const count = s.reminderCount == null ? Number(row.reminderCount || 0) : Number(s.reminderCount);
+      const seenAt = row.latestAttemptAt ? new Date(row.latestAttemptAt).getTime() : null;
+      const nowAt = a.latestAt ? new Date(a.latestAt).getTime() : null;
+      let blocked = null;
+      if (s.reviewStatus && s.reviewStatus !== 'pending') blocked = 'review_not_pending_before_send';
+      else if (count !== reminderNo - 1 || a.taken || (nowAt != null && (seenAt == null || nowAt > seenAt))) blocked = 'sent_by_other_before_send';
+      if (blocked) {
+        open = false;
+        await client.query('ROLLBACK');
+        return { blocked };
+      }
+      const attemptNo = Number(a.n) || 1;
+      const { rows: inserted } = await client.query(`
+        INSERT INTO review_reminder_deliveries
+          (order_submission_id, reminder_no, attempt_no, template_name, template_id,
+           target_phone, template_variables, provider_status, final_due_at, requested_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,'accepted',$8,$9)
+        RETURNING id`,
+        [row.orderSubmissionId, reminderNo, attemptNo, TEMPLATE_NAMES[reminderNo], templateId,
+         phone, JSON.stringify(variables), finalDue, now]);
+      open = false;
+      await client.query('COMMIT');
+      return { id: inserted[0].id };
+    } catch (err) {
+      if (open) { try { await client.query('ROLLBACK'); } catch (_) { /* noop */ } }
+      const code = String((err && err.code) || '');
+      if (code === '23505') return { blocked: 'sent_by_other_before_send' };
+      if (code === '55P03') return { blocked: 'reminder_busy_before_send' };
+      throw err;
+    } finally {
+      if (client !== db && typeof client.release === 'function') client.release();
+    }
   }
 
   async function sendOne(item, config, now) {
@@ -416,23 +571,10 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
     if (cancelled.rows.length) return { sent: false, reason: 'cancelled_before_send' };
     const finalDue = reminderNo === 3 ? _addKstDaysEnd(now, config.finalGraceDays) : null;
     const variables = buildTemplateVariables(reminderNo, row, deadline, finalDue, config.reviewLink);
-    await ensureState(row, deadline, now);
-
-    const { rows: attempts } = await db.query(`
-      SELECT COALESCE(MAX(attempt_no),0)::int + 1 AS n
-        FROM review_reminder_deliveries
-       WHERE order_submission_id=$1 AND reminder_no=$2`, [row.orderSubmissionId, reminderNo]);
-    const attemptNo = Number(attempts[0] && attempts[0].n) || 1;
     const templateId = provider._config ? provider._config().templateIds[reminderNo] : `configured-${reminderNo}`;
-    const { rows: inserted } = await db.query(`
-      INSERT INTO review_reminder_deliveries
-        (order_submission_id, reminder_no, attempt_no, template_name, template_id,
-         target_phone, template_variables, provider_status, final_due_at, requested_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,'accepted',$8,$9)
-      RETURNING id`,
-      [row.orderSubmissionId, reminderNo, attemptNo, TEMPLATE_NAMES[reminderNo], templateId,
-       phone, JSON.stringify(variables), finalDue, now]);
-    const deliveryId = inserted[0].id;
+    const claim = await _claimDelivery(item, { deadline, now, finalDue, variables, templateId });
+    if (claim.blocked) return { sent: false, reason: claim.blocked };
+    const deliveryId = claim.id;
 
     try {
       const response = await provider.sendReviewAlimTalk({
@@ -489,6 +631,7 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
 
     if (dryRun) {
       const preview = _summarizePreview(await loadCandidates(candidateLimit, config), now, config);
+      _warnUnknownVisit(preview, 'dry-run');
       return {
         ok: true,
         dryRun: true,
@@ -521,6 +664,7 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
     if (!remaining) return { ok: true, reconciled, submitted, closed, sent: 0, dailyCapReached: true };
 
     const preview = _summarizePreview(await loadCandidates(Math.max(candidateLimit * 4, 100), config), now, config);
+    _warnUnknownVisit(preview, 'auto');
     const due = preview.filter(x => !x.reason).slice(0, Math.min(candidateLimit, remaining));
     const outcomes = [];
     for (const item of due) {
@@ -577,14 +721,31 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
    *   번호 오류·알림 기간 지남)는 그대로 막고 사유를 말한다. 기간이 지난 건은 문자로 연락한다.
    * ★ 자동 스위치(REVIEW_REMINDER_ENABLED)와 무관 — 발송 업체 설정만 되어 있으면 된다. 하루 상한은 세지만 막지 않는다.
    */
-  const MANUAL_OK = new Set([null, 'not_due']);
+  // ★ 결정 426 — 네이버예약리뷰: 마감일 다음 날~마감일 + 7일은 자동은 안 보내지만 담당자는 보낼 수 있다(booking_deadline_day_passed).
+  //   마감일 전(booking_before_deadline_day)은 앞당겨 보내지 않는다(not_due 와 다른 사유 — MANUAL_OK 에 넣지 않는다).
+  // ★ 결정 434(2026-11-28 ②) — 영수증리뷰: 보내는 날(마감 전날) 다음 날~마감일 + 7일 · 리뷰 기한 1일이라 자동이 쉰 줄은 담당자가 보낼 수 있다.
+  //   보내는 날 전(receipt_before_send_day)은 앞당겨 보내지 않는다(MANUAL_OK 에 넣지 않는다).
+  const MANUAL_OK = new Set([null, 'not_due', 'booking_deadline_day_passed', 'receipt_send_day_passed', 'receipt_send_day_is_join_day']);
   const MANUAL_REASON = {
     purchase_date_unknown: '구매 기록이 없어 알림톡 회차를 정할 수 없습니다 — 문자로 보내세요',
+    // 결정 423 — 네이버예약리뷰는 이용일(방문 날짜)부터 센다.
+    visit_date_unknown: '이용일(방문 날짜)을 확인하지 못해 알림톡 회차를 정할 수 없습니다 — 문자로 보내세요',
+    visit_not_yet: '아직 이용일(방문 날짜) 전입니다 — 방문한 뒤에 보낼 수 있습니다',
     participant_phone_invalid: '주문 연락처가 휴대폰 번호가 아닙니다',
     all_reminders_delivered: '알림톡 3회를 이미 모두 보냈습니다',
     provider_result_pending: '앞서 보낸 알림톡의 도착 확인을 기다리는 중입니다',
     retry_cooldown: '방금 실패한 알림톡의 재시도 대기 중입니다(6시간)',
     schedule_passed: '알림톡 기간(구매 후 14일)이 지났습니다 — 문자로 보내세요',
+    // 결정 426 — 네이버예약리뷰는 리뷰 마감일 당일 한 번(「구매 후 14일」 글자를 예약 줄에 쓰지 않는다).
+    booking_before_deadline_day: '네이버예약리뷰 알림톡은 리뷰 마감일 당일에 보냅니다 — 마감일부터 보낼 수 있습니다',
+    booking_schedule_passed: `알림톡 기간(리뷰 마감일 후 ${reviewReminderPlan.PLAN_RULES.deadline_day_once.manualLateDays}일)이 지났습니다 — 문자로 보내세요`,
+    booking_reminder_delivered: '리뷰 마감일 알림톡을 이미 보냈습니다(네이버예약리뷰는 한 번만)',
+    // 결정 434(2026-11-28 ②) — 영수증리뷰는 리뷰 마감일 전날 한 번.
+    receipt_before_send_day: '영수증리뷰 알림톡은 리뷰 마감일 전날에 보냅니다 — 마감 전날부터 보낼 수 있습니다',
+    receipt_schedule_passed: `알림톡 기간(리뷰 마감일 후 ${reviewReminderPlan.PLAN_RULES.day_before_deadline_once.manualLateDays}일)이 지났습니다 — 문자로 보내세요`,
+    receipt_reminder_delivered: '리뷰 마감 전날 알림톡을 이미 보냈습니다(영수증리뷰는 한 번만)',
+    deadline_unknown: '리뷰 마감일을 확인하지 못해 알림톡을 보낼 수 없습니다 — 문자로 보내세요',
+    reminder_plan_unknown: '알림 방식을 확인하지 못해 알림톡을 보낼 수 없습니다 — 문자로 보내세요',
     submitted: '리뷰를 이미 제출했습니다',
     closed_no_review: '미작성 종결된 줄입니다',
     cancelled: '취소된 주문입니다',
@@ -594,6 +755,7 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
     try { await reconcileAccepted(now); } catch (e) { logger.warn(`[review-reminder] 수동 미리보기 결과 확인 실패: ${e.message}`); }
     const rows = await loadCandidates(Math.min(500, (rowIndexes || []).length * 2 + 10), config, { sheetId, tabName, rowIndexes });
     const preview = _summarizePreview(rows, now, config);
+    _warnUnknownVisit(preview, 'manual');
     const byRow = new Map();
     for (const x of preview) {
       if (byRow.has(Number(x.row.rowIndex))) continue;   // 같은 줄에 주문이 둘이면 최신(LATERAL LIMIT 1)만
@@ -641,4 +803,6 @@ module.exports = {
   _kstParts,
   _summarizePreview,
   reminderSchedule,
+  _bookingDeadlineItem,
+  _deadlinePlanItem,
 };

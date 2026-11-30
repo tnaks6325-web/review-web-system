@@ -14,9 +14,10 @@ const _handlers = {};
 const pool = require('../db/pool');
 const { authMiddleware, adminOrMasterMiddleware } = require('../middleware/auth.middleware');
 const { parseSlashForm } = require('../utils/slashForm');
-const { submitExternalOrder, dailyRemainingForCampaign, tabOptionChoices } = require('../services/manualOrder.service');
+const { submitExternalOrder, dailyRemainingForCampaign, tabOptionChoices, manualDualBlock, searchReviewersForLink } = require('../services/manualOrder.service');
 const { checkRepurchaseWindowBatch, phone8Of, resolveCampaignRepurchaseDays } = require('../utils/repurchaseGuard');
 const { logger } = require('../utils/logger');
+const { emitOrderSubmit } = require('../utils/sse');
 
 const MAX_LINES = 50;   // 한 번에 처리할 최대 건수(오붙여넣기로 수백 건이 들어가는 사고 방지)
 
@@ -25,6 +26,18 @@ const MAX_LINES = 50;   // 한 번에 처리할 최대 건수(오붙여넣기로
 const AI_REPAIR_MAX = parseInt(process.env.SLASHFORM_AI_REPAIR_MAX || '10', 10);   // 한 요청당 AI 호출 상한
 
 router.post('/preview', authMiddleware, adminOrMasterMiddleware, async (req, res) => {
+  // ★ 결정 344 — 동시진행 작업표·공고는 미리보기 단계에서 바로 알린다(분해·AI 보정 전 · 판정 실패도 거절 = fail-closed).
+  //   화면은 `error` 를 그대로 alert 한다('분해 실패: …').
+  // ★ 결정 349 화면(2026-11-07) — 새 화면(dualAware:true)은 동시진행 작업표에서도 양식 나누기만 받는다(dual:true 를 실어 돌려준다).
+  //   접수는 /dual/submit 으로만(아래 /submit 의 거절은 그대로 · 결정 344 완화 금지). 옛 화면(dualAware 없음)은 종전처럼 409,
+  //   판정 실패(dual_channel_manual_check_failed)는 dualAware 여도 409(fail-closed).
+  let dualMode = false;
+  { const pb = req.body || {};
+    const blocked = await manualDualBlock(pool, { sheetId: pb.sheetId, tabName: pb.tabName, gid: pb.gid, campaignId: pb.campaignId });
+    if (blocked) {
+      if (pb.dualAware === true && blocked.code === require('../utils/dualPhase1').DUAL_MANUAL_UNSUPPORTED) dualMode = true;
+      else return res.status(409).json(blocked);
+    } }
   const text = String((req.body && req.body.text) || '');
   const all = parseSlashForm(text);
   const items = all.slice(0, MAX_LINES);
@@ -47,7 +60,7 @@ router.post('/preview', authMiddleware, adminOrMasterMiddleware, async (req, res
           //   (AI 출력이 파서를 우회해 그대로 접수되는 일이 없게)
           const rebuilt = [f.reviewerName, f.recipient, f.userId, f.phone, f.address,
             f.bank, f.account, f.depositor, f.price].map(v => String(v || '').replace(/\//g, ' ')).join('/');
-          const re = parseSlashLine(rebuilt);
+          const re = parseSlashLine(rebuilt, { noShape: true });   // AI 결과는 표준 순서로만 재검증(생김새 자리 찾기로 덮지 않는다)
           if (!re.ok) {
             it.errors = it.errors.concat([`AI 보정도 실패: ${re.errors[0]}`]);
             return;
@@ -68,11 +81,12 @@ router.post('/preview', authMiddleware, adminOrMasterMiddleware, async (req, res
   // ★ 결정 211: 작업보드 경로(공고 없이 탭 단위)면 그 탭에 연결된 공고의 상품(선택지) 목록을 함께 싣는다.
   //   공고 화면 경로(campaignId 있음)는 종전대로(신청 선택이 옵션을 정한다).
   const b = req.body || {};
-  const optCtx = (!b.campaignId && b.sheetId && b.tabName)
+  //   동시진행 모드는 상품을 고르지 않는다(대리 묶음 입구가 옵션을 받지 않는다 — 옵션 없는 같은 상품 · 결정 341).
+  const optCtx = (!dualMode && !b.campaignId && b.sheetId && b.tabName)
     ? await tabOptionChoices(pool, { sheetId: String(b.sheetId), tabName: String(b.tabName) }) : null;
 
   res.json({
-    ok: true, items,
+    ok: true, items, ...(dualMode ? { dual: true } : {}),
     optionChoices: optCtx ? optCtx.choices : [],
     truncated: all.length > MAX_LINES ? all.length - MAX_LINES : 0,
     okCount: items.filter(i => i.ok).length,
@@ -94,6 +108,11 @@ router.post('/submit', authMiddleware, adminOrMasterMiddleware, async (req, res,
 
     const items = Array.isArray(b.items) ? b.items.slice(0, MAX_LINES) : [];
     if (!items.length) return res.status(400).json({ ok: false, error: '제출할 건이 없습니다' });
+
+    // ★ 결정 344 — 동시진행 작업표·공고는 배치를 시작하기 전에 쓰기 0건으로 거절(fail-closed).
+    //   서버 최종 방어는 건별 `submitExternalOrder` 맨 앞의 같은 판정(manualDualBlock)이 맡는다.
+    { const blocked = await manualDualBlock(pool, { sheetId, tabName, gid, campaignId });
+      if (blocked) return res.status(409).json(blocked); }
 
     const allowOverDaily = b.allowOverDaily === true;
     const allowRepurchase = b.allowRepurchase === true;
@@ -240,6 +259,9 @@ router.post('/submit', authMiddleware, adminOrMasterMiddleware, async (req, res,
           allowOverDaily,            // 오늘 정원 초과 확인을 받은 뒤 재시도할 때만
           allowRepurchase,           // 재참여 기간 제한 확인을 받은 뒤 재시도할 때만
           repurchaseDaysOverride: effectiveRepurchaseDays, // 선택한 모집공고의 저장값(사전·최종 판정 일치)
+          // ★ 결정 348: 줄마다 고른 리뷰어 연결 — 서버가 id 로 다시 읽어 판정한다(화면 값은 mode·id 만 받는다)
+          reviewerLink: (it.reviewerLink && typeof it.reviewerLink === 'object')
+            ? { mode: String(it.reviewerLink.mode || ''), reviewerId: it.reviewerLink.reviewerId == null ? '' : String(it.reviewerLink.reviewerId) } : null,
         });
         // ★ 초과 접수는 결과 화면에 남긴다 — 확인을 받았더라도 "조용히 넘어간" 것으로 보이면
         //   이번에 문제가 된 상태(정원을 넘긴 줄 모름)가 그대로 되돌아온다.
@@ -271,10 +293,100 @@ router.post('/submit', authMiddleware, adminOrMasterMiddleware, async (req, res,
 
     const okCount = results.filter(r => r.ok).length;
     logger.info(`[manual-order] 제출 완료 tab=${tabName} ${okCount}/${results.length} by=${adminName}`);
+    // ★ 결정 345 ⑧: 리뷰어 구매제출과 같은 실시간 알림 — 열린 작업보드(같은 sheetId+tabName)가 바로 다시 불러온다.
+    if (okCount > 0) {
+      try {
+        const okRes = results.filter(r => r.ok);
+        emitOrderSubmit({
+          sheetId, tabName, workboardId: null,
+          orderer: (okRes[0].name || '') + (okCount > 1 ? ` 외 ${okCount - 1}명` : ''), recipient: '',
+          dbSaved: true, sheetsWritten: false, queued: okRes.some(r => r.queued), manual: true,
+        });
+      } catch (_) { /* 알림 실패는 접수에 영향 없음 */ }
+    }
     res.json({ ok: true, okCount, failCount: results.length - okCount, results });
   } catch (err) { next(err); }
 });
 _handlers.manualOrderSubmit = lastRouteHandler(router); // Track B 프록시가 이 이름으로 부른다(결정 270)
+
+/* ── 결정 349: 네이버·쿠팡 동시진행 — 직원 대리 묶음 제출 · 수동제출 보통 주문 보완 ──
+   ★ 결정 344 차단(위 preview/submit 의 manualDualBlock)은 그대로 둔다 — 동시진행은 **이 두 입구로만** 받는다.
+     반대로 동시진행이 아닌 작업표는 서비스가 409 dual_channel_required 로 거절한다.
+   ★ 권한 = 수동제출과 같은 2단(원본 adminOrMaster · Track B 위임은 내부인 + AE/편집 허용 admin).
+   ★ 준비 상태가 닫히면 409 dual_channel_not_ready(서비스 맨 앞). */
+function _dualStaffFail(res, next, e) {
+  if (e && e.code && (Number.isInteger(e.status) || e.code === 'dual_channel_not_ready')) {
+    return res.status(Number.isInteger(e.status) ? e.status : 409).json({ ok: false, code: e.code, error: e.message, message: e.message });
+  }
+  return next(e);
+}
+function _dualStaff(req) { const a = req.admin || {}; return { name: a.name || a.username || '', id: a.id || null }; }
+router.post('/dual/submit', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const r = await require('../services/dualStaffSubmission.service').submitStaffBundle({
+      sheetId: b.sheetId, tabName: b.tabName, gid: b.gid || '', campaignId: b.campaignId, fields: b.fields || {},
+      naver: b.naver || {}, coupang: b.coupang || {}, targetApplicationId: b.targetApplicationId,
+      reviewerLink: b.reviewerLink || null,   // 결정 348 리뷰어 연결 — 서비스가 수동제출과 같은 resolveReviewerLink 로 다시 판정
+      force: b.force === true, allowRepurchase: b.allowRepurchase === true, allowOverDaily: b.allowOverDaily === true,
+      staff: _dualStaff(req),
+    });
+    if (r.ok && !r.idempotent) {
+      try { emitOrderSubmit({ sheetId: b.sheetId, tabName: b.tabName, workboardId: null, orderer: (b.fields || {}).recipient || '', recipient: '',
+        dbSaved: true, sheetsWritten: false, queued: false, manual: true }); } catch (_) { /* 알림 실패는 접수에 영향 없음 */ }
+    }
+    res.json(r);
+  } catch (e) { _dualStaffFail(res, next, e); }
+});
+_handlers.manualOrderDualSubmit = lastRouteHandler(router); // Track B 프록시가 이 이름으로 부른다
+
+router.post('/dual/complete', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    res.json(await require('../services/dualStaffSubmission.service').completePlainOrder({
+      orderSubmissionId: b.orderSubmissionId, naver: b.naver || {}, coupang: b.coupang || {}, staff: _dualStaff(req),
+    }));
+  } catch (e) { _dualStaffFail(res, next, e); }
+});
+_handlers.manualOrderDualComplete = lastRouteHandler(router); // Track B 프록시가 이 이름으로 부른다
+
+/* 결정 349 화면 — 보완 대상 목록(읽기 전용). 수동제출 창이 열릴 때 부른다: dual(동시진행 작업표인가) + 보완 필요 주문.
+   개인정보는 이름·전화 뒤 4자리·금액·작업표 줄 번호만(전체 번호·주소·계좌 없음). 판정 실패 = 409(모른다를 0건으로 꾸미지 않는다). */
+router.get('/dual/pending', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const q = req.query || {};
+    res.json(await require('../services/dualStaffSubmission.service').listPlainPending({ sheetId: q.sheetId, tabName: q.tabName, gid: q.gid || '' }));
+  } catch (e) { _dualStaffFail(res, next, e); }
+});
+_handlers.manualOrderDualPending = lastRouteHandler(router); // Track B 프록시가 이 이름으로 부른다
+/* 결정 349 화면 후속 — 보완 목록 줄의 기존 구매캡처 사진(읽기 전용). 대상은 보완 목록에 뜨는 주문만(서비스가 같은 조건으로 다시 본다).
+   ★ 기존 무인증 사진 프록시(/api/drive/image/:id)를 쓰지 않는다 — 파일 id 를 목록에 실으면 권한 밖으로 샌다. 같은 2단 권한 · 리뷰어 정보 기록 없음. */
+router.get('/dual/complete-capture/:orderSubmissionId', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const q = req.query || {};
+    const r = await require('../services/dualStaffSubmission.service').readPlainCapture({
+      orderSubmissionId: req.params.orderSubmissionId, sheetId: q.sheetId, tabName: q.tabName, gid: q.gid || '' });
+    res.set('Content-Type', r.mimeType);
+    res.set('Cache-Control', 'private, no-store');
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.send(r.buffer);
+  } catch (e) { _dualStaffFail(res, next, e); }
+});
+_handlers.manualOrderDualCompleteCapture = lastRouteHandler(router); // Track B 프록시가 이 이름으로 부른다
+// ── 리뷰어 연결 검색 (결정 348) ───────────────────────────────
+// 줄마다 「기존 리뷰어 고르기」를 하는 창의 검색. 예전 reviewer-search(PR #394 에서 제거)는 **화면이 쓰지 않는**
+// PII 통로였다 — 이번 것은 수동제출 창이 실제로 부르고, 위험을 막는 조건을 서비스·라우트가 함께 건다:
+//  ① 실제 입구는 /api/trackb/manual-order/reviewer-search 하나(내부 직원 + 편집 허용 명단 2단 · app.js 옛 입구 없음)
+//  ② 검색어 2글자 미만은 DB 를 보지 않음 · 최대 20명 · 전화·계좌는 뒤 4자리만 · 주소 미반환(searchReviewersForLink)
+//  ③ 읽기 전용(GET) — 검색어는 로그에 남기지 않는다(개인정보).
+router.get('/reviewer-search', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const out = await searchReviewersForLink(req.query && req.query.q, pool);
+    if (out.items.length) logger.info(`[manual-order] 리뷰어 연결 검색 n=${out.items.length} by=${(req.admin && req.admin.name) || '?'}`);
+    res.json(out);
+  } catch (err) { next(err); }
+});
+_handlers.manualOrderReviewerSearch = lastRouteHandler(router); // Track B 프록시가 이 이름으로 부른다(결정 348)
 
 // ★ 이름을 빼거나 바꾸면 trackB 가 기동 시 바로 실패한다(fail-closed) — 옛 공개 경로를 지워도 Track B 는 그대로다.
 router.handlers = Object.freeze(_handlers);

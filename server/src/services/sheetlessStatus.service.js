@@ -46,6 +46,20 @@ function __setPoolForTest(p) { _pool = p; }
 const SUBMIT_MARK = 'O';
 
 /**
+ * 결정 375: 시스템이 리뷰제출 칸에 쓰는 **제출 시각** — KST `M/D HH:MM`(결정 137 「그 칸의 집주인 형식」).
+ * 리뷰어 웹 제출 화면이 만드는 값(`search-app.js` submitTimeValue)과 같은 모양이고, 서버가 스스로 시각을
+ * 정하는 경로(직원 수동 리뷰제출 · 동시진행 묶음 완료 · 결정 415 부터 리뷰어 웹 제출 `submit.routes` 도 — 화면 값은
+ * 기기 시계라 칸에 쓰지 않는다)는 이 SQL 식 한 벌을 쓴다. `NOW()` 는 트랜잭션 시작
+ * 시각이라 같은 트랜잭션의 `completed_at`·`updated_at` 과 같은 순간이다.
+ * ★ markStatusCell 의 kind 기본값('제출'/'O')은 바꾸지 않는다 — 시각을 쓰려면 호출부가 value 로 넘긴다.
+ */
+const SUBMIT_TIME_SQL = "to_char(NOW() AT TIME ZONE 'Asia/Seoul', 'FMMM/FMDD HH24:MI')";
+async function submitTimeValue(db) {
+  const { rows } = await db.query(`SELECT ${SUBMIT_TIME_SQL} AS v`);
+  return String((rows[0] && rows[0].v) || '').trim();
+}
+
+/**
  * 그 탭이 쓰는 상태 칸(리뷰제출·입금) 헤더명 — **줄이 아니라 탭 단위**로 해석한다.
  * ★ 소비처가 둘이다: 무시트 상태 기록(markStatusCell)과 **관리자 수동 리뷰제출**
  *   (수동/작업표로 추가한 줄은 `campaign_participants.submit_col` 이 비어 있다 —
@@ -389,6 +403,10 @@ async function _writeCellAndRebuild(db, { sheetId, tabName, rowIndex, header, va
   } catch (e) {
     return { handled: true, ok: false, reason: 'write_failed', message: e.message, column: header };
   }
+  /* ★★ 결정 434(PR #1897 리뷰 ①) — 「리뷰제출」 칸 기록 = 리뷰 완료. 영수증리뷰 줄이면 같은 트랜잭션에서 그 영수증에 「리뷰 냄」을 새긴다
+       (리뷰어 제출 · 담당자 [리뷰제출일 기록] · 동시진행 묶음 완료가 모두 여기를 지난다 — 단일 출처 `markReceiptReviewedInTx`).
+       영수증 줄이 아니면 0줄 · 실패는 그 도우미가 격리하고 경고만(리뷰 완료를 되돌리지 않는다). */
+  if (kind === 'submit') await require('./receiptPool.service').markReceiptReviewedInTx(db, { sheetId, tabName, rowIndex });
 
   // ── 장부 재생성 — 이걸 빼면 화면(검색·리뷰내역·홈 통계)에 반영되지 않는다 ──
   if (deferRebuild) return { handled: true, ok: true, deferred: true, column: header, value: nextValue };
@@ -416,5 +434,7 @@ module.exports = {
   markSheetlessPurchaseDate,
   markSheetlessIdentityName,
   SUBMIT_MARK,
+  SUBMIT_TIME_SQL,
+  submitTimeValue,
   __setPoolForTest,
 };

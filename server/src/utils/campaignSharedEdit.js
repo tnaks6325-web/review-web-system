@@ -18,6 +18,8 @@ const { _woCampaignPrefill, _woStripReviewMeta, _woPickSections } = require('./w
 const { sanitizeGuideImages } = require('./sanitizeGuideHtml');
 const { parsePurchaseTime } = require('./purchaseTimeWindow');
 const { CANON } = require('./sharedFields');
+const { unitInflowType, effectiveInflow, orderInflowMixed } = require('./unitInflow');
+const { normalizeDualChannelProduct } = require('./dualChannel');
 
 const KNOWN_CHANNELS = new Set(['쿠팡', '네이버', '올리브영', '카카오메이커스']);
 const GUIDE_LABELS = ['리뷰등록 가이드', '리뷰가이드', '리뷰 가이드'];
@@ -694,7 +696,7 @@ function applyStructurePlan(ed, st) {
     const mix = _mixArray(o.reviewTypeMix ?? o.review_type_mix);
     const url = String(o.optionUrl ?? o.option_url ?? '').trim();
     const g = canonGuide(o.inflowGuideHtml ?? o.inflow_guide_html ?? '', o.inflowGuideImages ?? o.inflow_guide_images ?? []);
-    const guide = st.guideInflow && (g.text || g.images.length) ? { guide: { text: g.text, images: g.images } } : {};
+    const guide = _rowInflow(o, null, st.guideInflow) === 'guide' && (g.text || g.images.length) ? { guide: { text: g.text, images: g.images } } : {};   // 결정 333 — 줄이 실제로 쓰는 유입방식
     if (unit === 'product') {
       const sw = list.find(p => switching.has(p) && nameOf(p) === (pName || optKey) && p.product_mode === 'none');
       if (sw) { sw.base = { ...sw.base, pay, count, daily, review_type_mix: mix }; _setDaily(sw.base, daily); if (guide.guide) sw.guide = guide.guide; continue; }
@@ -731,6 +733,8 @@ function closedCountSum(products) {
 /**
  * @param {{ baseState:object, camp:object, body:object, campOptions?:object[] }} p
  * @returns {{ mine:object, changed:string[], unmappable:Array<{key,label,want,got}>, keepProductLines:boolean }}
+ * 338: own work_detail.dualChannelProduct만 구매처별 역계획으로 읽는다. 기존 단일 상품의 이름·공통 가이드는
+ * 보존하고 channels와 base.pay를 함께 계획한다. 인원·일건수는 기존 계획을 재사용하며, 실제 저장 기본닫힘은 그대로다.
  */
 function planCampaignMoneyEdit({ baseState, camp, body, campOptions = [] }) {
   const { projectOrderToCampaign } = require('./orderToCampaignProjection');
@@ -747,18 +751,113 @@ function planCampaignMoneyEdit({ baseState, camp, body, campOptions = [] }) {
   const unmappable = [];
   let keepProductLines = false;
 
-  // ① 리뷰비
+  const products = _parseProducts(base.product_options_json);
+  // 구매처별 설정은 명시한 화면만 읽는다. 검증 통과는 실제 공유 저장 허용이 아니다(338).
+  const dualSent = b.work_detail && typeof b.work_detail === 'object'
+    && Object.prototype.hasOwnProperty.call(b.work_detail, 'dualChannelProduct');
+  let dualProduct = null;
+  if (dualSent) {
+    try {
+      dualProduct = normalizeDualChannelProduct(b.work_detail.dualChannelProduct);
+      if (!products || products.length !== 1) throw new Error('기준 상품을 하나로 짝지을 수 없습니다.');
+      normalizeDualChannelProduct(products[0]);
+      // 결정 285: 남은 단위가 양쪽 하나이고, 이름 포함 또는 비어 있지 않은 같은 메인 주소가 있어야 한다.
+      const name = p => String(p.name || '').replace(/\s/g, '');
+      const a = name(products[0]), z = name(dualProduct);
+      const sameUrl = _t(products[0].url) && _t(products[0].url) === _t(dualProduct.url);
+      if (!(a && z && (a.includes(z) || z.includes(a))) && !sameUrl) {
+        throw new Error('기준 상품과 이름·주소로 같은 상품임을 확인할 수 없습니다.');
+      }
+      const live = (campOptions || []).filter(r => String(r.status || '') !== 'deleted');
+      if (live.length > 1 || live.some(r => r.unit_kind !== 'product' || r.status === 'closed')) {
+        throw new Error('기존 선택지 구조를 구매처 설정과 함께 바꿀 수 없습니다.');
+      }
+      if (live.length) {
+        const n = String(live[0].product_name || live[0].opt_key || '').replace(/\s/g, '');
+        const url = _t(live[0].product_url || live[0].option_url);
+        if (!(n && [a, z].some(x => x && (x.includes(n) || n.includes(x))))
+            && !(url && [products[0].url, dualProduct.url].some(x => _t(x) === url))) {
+          throw new Error('기존 선택지 원장을 같은 상품 단위로 짝지을 수 없습니다.');
+        }
+      }
+      b = { ...b };
+      const sentTop = v => v !== undefined && v !== null && v !== '';
+      if (sentTop(b.recruit_total) && CANON.int(b.recruit_total) !== String(dualProduct.base.count)) {
+        throw new Error('총모집과 구매처 상품의 사람 수가 다릅니다.');
+      }
+      b.recruit_total = dualProduct.base.count;
+      if (Object.prototype.hasOwnProperty.call(dualProduct.base, 'daily')) {
+        const raw = dualProduct.base.daily;
+        const daily = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : raw;
+        if (!Number.isSafeInteger(daily) || daily < 0 || daily > 100000) throw new Error('상품 일건수는 0~100000 정수여야 합니다.');
+        if (sentTop(b.daily_limit) && CANON.int(b.daily_limit) !== String(daily)) throw new Error('일 진행 건수와 상품 일건수가 다릅니다.');
+        b.daily_limit = daily;
+      }
+      if (Object.prototype.hasOwnProperty.call(dualProduct.base, 'review_type_mix')) {
+        const mix = _mixArray(dualProduct.base.review_type_mix);
+        if (b.review_type_mix !== undefined && CANON.reviewTypeMix(_mixArray(b.review_type_mix)) !== CANON.reviewTypeMix(mix)) {
+          throw new Error('리뷰타입 혼합 수량과 상품 기본 수량이 다릅니다.');
+        }
+        b.review_type_mix = mix;
+      }
+      if (Object.prototype.hasOwnProperty.call(b, 'options')) {
+        if (!Array.isArray(b.options) || b.options.length > 1 || (live.length && !b.options.length)) {
+          throw new Error('구매처 설정과 상품·옵션 추가·삭제를 함께 계획할 수 없습니다.');
+        }
+        if (b.options.length) {
+          const row = b.options[0];
+          const pn = _t(row && (row.productName ?? row.product_name));
+          const key = _t(row && (row.optKey ?? row.opt_key));
+          const prev = _t(row && (row.prevOptKey ?? row.prev_opt_key));
+          if (!row || (row.unitKind ?? row.unit_kind) !== 'product'
+              || ![products[0].name, dualProduct.name].some(n => _t(n) === pn)
+              || (key && key !== pn) || (prev && prev !== key)
+              || ['closed', 'deleted'].includes(row.status)) {
+            throw new Error('같은 옵션 없는 상품 단위 하나만 계획할 수 있습니다.');
+          }
+          const pay = row.payAmount ?? row.pay_amount;
+          const count = row.recruitTotal ?? row.recruit_total;
+          const daily = row.dailyLimit ?? row.daily_limit;
+          const mix = row.reviewTypeMix ?? row.review_type_mix;
+          if ((pay !== undefined && CANON.int(pay) !== String(dualProduct.base.pay))
+              || (count !== undefined && CANON.int(count) !== String(dualProduct.base.count))
+              || (daily !== undefined && sentTop(b.daily_limit) && CANON.int(daily) !== CANON.int(b.daily_limit))
+              || (mix !== undefined && b.review_type_mix !== undefined && CANON.reviewTypeMix(_mixArray(mix)) !== CANON.reviewTypeMix(_mixArray(b.review_type_mix)))) {
+            throw new Error('선택지 금액·인원과 구매처 상품 기본값이 다릅니다.');
+          }
+          // 시스템별 이름은 보존하고, 동일 상품의 숫자·가이드·주소 계획만 기존 계산에 얹는다.
+          b.options = [{ ...row, productName: products[0].name, optKey: products[0].name,
+            payAmount: dualProduct.base.pay, recruitTotal: dualProduct.base.count,
+            ...(daily === undefined && b.daily_limit !== undefined ? { dailyLimit: b.daily_limit } : {}),
+            ...(b.review_type_mix !== undefined ? { reviewTypeMix: b.review_type_mix } : {}) }];
+        }
+      }
+    } catch (err) {
+      return { mine: {}, changed: [], unmappable: [{ key: 'dualChannelProduct', label: `구매처별 설정 — ${err.message}`, want: '', got: '' }], keepProductLines: false };
+    }
+  }
+  // ① 리뷰비 — 구매처 상품 검증 뒤에 투영한다(깨진 기준 상품도 예외 대신 전체 거부).
   if (b.review_fee !== undefined && b.review_fee !== null) {
     const sent = CANON.int(b.review_fee);
     const was = CANON.int(_woCampaignPrefill(JSON.parse(JSON.stringify(base))).review_fee);
     if (sent !== was) { mine.review_fee = Number(sent) || 0; changed.push('리뷰비'); }
   }
-
-  const products = _parseProducts(base.product_options_json);
   const baseRows = projectOrderToCampaign(base).options;
-  const liveCampOpts = (campOptions || []).filter(r => String(r.status || '') !== 'deleted');
+  const dbCampOpts = (campOptions || []).filter(r => String(r.status || '') !== 'deleted');
+  // 원장 없는 단일 상품도 같은 줄 계산을 재사용한다. 구조 계획의 추가·삭제는 위에서 금지했다.
+  const liveCampOpts = dualSent && !dbCampOpts.length && Array.isArray(b.options) && b.options.length === 1
+    ? baseRows.map(r => ({ opt_key: products[0].name, product_name: products[0].name, unit_kind: 'product',
+      pay_amount: r.pay_amount, recruit_total: r.recruit_total, daily_limit: r.daily_limit, status: r.status })) : dbCampOpts;
   let edited = null;
+  if (dualProduct && (CANON.json(dualProduct.channels) !== CANON.json(normalizeDualChannelProduct(products[0]).channels)
+      || CANON.int(dualProduct.base.pay) !== CANON.int(products[0].base.pay))) {
+    edited = JSON.parse(JSON.stringify(products));
+    edited[0].channels = dualProduct.channels;
+    edited[0].base.pay = dualProduct.base.pay;
+    changed.push('구매처별 설정');
+  }
   const want = new Map();   // 줄 열쇠 → 화면이 보낸 금액
+  if (dualProduct && baseRows.length === 1) want.set(baseRows[0].key, String(dualProduct.base.pay));
   const guideWant = new Map();   // 줄 열쇠 → 화면이 보낸 가이드(투영 비교 모양)
   const urlWant = new Map();     // 줄 열쇠 → {option_url?, product_url?} 화면이 보낸 주소(결정 277)
   const prodUrlSet = new Map();  // 상품 자리 i → 새 상품 주소(같은 상품의 줄끼리 다르면 담을 수 없다)
@@ -817,8 +916,9 @@ function planCampaignMoneyEdit({ baseState, camp, body, campOptions = [] }) {
         continue;
       }
       const src = srcs[k];
-      // ── 6단계: 선택지 유입가이드(가이드유입 공고만 — 링크유입 공고의 가이드는 오더가 싣지 않는 공고 전용 값) ──
-      if (guideInflow && (o.inflowGuideHtml !== undefined || o.inflowGuideImages !== undefined)) {
+      // ── 6단계: 선택지 유입가이드(가이드유입 줄만 — 링크유입 줄의 가이드는 오더가 싣지 않는 공고 전용 값) ──
+      //   ★ 결정 333 — 판정은 그 줄이 실제로 쓰는 유입방식(줄 값 → 없으면 그 상품의 오더 값 → 공고 전체 값)
+      if (_rowInflow(o, products && src ? products[src.i] : null, guideInflow) === 'guide' && (o.inflowGuideHtml !== undefined || o.inflowGuideImages !== undefined)) {
         const dbRow = liveCampOpts.find(r => String(r.opt_key || '') === String(o.optKey ?? o.opt_key ?? '').trim());
         const gEdit = _planGuideEdit({ products, src, srcCount: srcs.length, rowCount: baseRows.length, o, name: baseRows[k].name, baseRow: baseRows[k], dbRow });
         if (gEdit.unmappable) unmappable.push({ key, ...gEdit.unmappable });
@@ -868,7 +968,7 @@ function planCampaignMoneyEdit({ baseState, camp, body, campOptions = [] }) {
         mine.product_url = prodUrlSet.get(0);
       }
     }
-  } else if (!liveCampOpts.length && b.work_detail && typeof b.work_detail === 'object'
+  } else if (!dualSent && !liveCampOpts.length && b.work_detail && typeof b.work_detail === 'object'
       && Object.prototype.hasOwnProperty.call(b.work_detail, 'productLines')) {
     // ③ 옵션 없는 공고(공고 옵션 줄 0개 — 단일 상품은 발행 프리필이 줄을 만들어도 공고에는 저장하지 않는다) — 상품 안내 글의 금액
     const wd = (camp && camp.work_detail && typeof camp.work_detail === 'object') ? camp.work_detail : {};
@@ -935,7 +1035,7 @@ function planCampaignMoneyEdit({ baseState, camp, body, campOptions = [] }) {
   //   화면이 옵션표를 보낸 저장만 — 옵션 없는 모드 저장(빈 목록)은 손대지 않은 저장이다. 인원 계획도 같은 줄로 본다(안 그러면 총모집이 원래 상품 인원으로 읽힌다).
   const soleVirtual = !liveCampOpts.length && !!products && baseRows.length === 1 && baseRows[0].unit_kind === 'product'
     && Array.isArray(b.options) && b.options.some(o => o && typeof o === 'object');
-  const liveForPlan = soleVirtual
+  const liveForPlan = dualSent && !Array.isArray(b.options) ? [] : soleVirtual
     ? [{ opt_key: baseRows[0].key.split('|')[0], status: 'active', recruit_total: baseRows[0].recruit_total, daily_limit: baseRows[0].daily_limit }] : liveCampOpts;
   const st = _planStructureEdit({ products, baseRows, body: b, guideInflow, soleVirtual, liveCampOpts: liveForPlan });
   unmappable.push(...st.unmappable);
@@ -948,6 +1048,10 @@ function planCampaignMoneyEdit({ baseState, camp, body, campOptions = [] }) {
   changed.push(...q.changed);
   Object.assign(mine, q.mine);
   if (q.edited) edited = q.edited;
+  // 한 상품의 명시적 일건수 0도 값이다. 기존 다상품 합계의 "모름" 처리로 누락하지 않는다.
+  if (dualProduct && edited && b.daily_limit !== undefined && CANON.int(b.daily_limit) !== CANON.int(base.daily_count)) {
+    mine.daily_count = Number(b.daily_limit);
+  }
   if (st.any && products) {
     const r = applyStructurePlan(edited || JSON.parse(JSON.stringify(products)), st);
     edited = r.products;
@@ -965,8 +1069,101 @@ function planCampaignMoneyEdit({ baseState, camp, body, campOptions = [] }) {
       unmappable.push({ key: 'daily_limit', label: `일 진행 건수 — 상품·옵션 일건수 합계(${r.daily})가 일 진행 건수(${int(b.daily_limit)})가 되도록 맞춰 주세요`, want: CANON.int(b.daily_limit), got: String(r.daily) });
     }
   }
+  // ⑨ 결정 333 — 상품마다 유입방식(공고 창 상품 카드 → 오더 상품 `inflow_type`). 줄에 유입방식을 실은 화면만(옛 화면 = 손대지 않음).
+  const rowsCarryInflow = Array.isArray(b.options) && b.options.some(o => o && typeof o === 'object' && (o.inflowType !== undefined || o.inflow_type !== undefined));
+  if (!rowsCarryInflow && wdIn !== base.inflow_type && unitInflowType(wdIn) !== (unitInflowType(base.inflow_type) || 'link')
+      && orderInflowMixed(base.product_options_json, base.inflow_type)) {
+    // 옛 공고 창이 상품마다 다른 오더의 전체 유입방식을 바꿈 — 상품별 값은 그 창이 모르므로 반만 바뀐다(검토 지적) → 새로고침을 받는다
+    unmappable.push({ key: 'inflow', label: '유입방식 — 상품마다 유입방식이 다른 공고입니다. 창을 새로고침한 뒤 상품 카드에서 바꿔 주세요', want: String(wdIn || ''), got: String(base.inflow_type || '') });
+  }
+  if (rowsCarryInflow) {
+    const inf = _planUnitInflowEdit({ base, products, list: edited || products, body: b, wdIn });
+    unmappable.push(...inf.unmappable);
+    if (inf.list) { edited = inf.list; changed.push('유입방식(상품별)'); }
+    if (inf.summary) mine.inflow_type = inf.summary;
+  }
+  const dualBase = products && products.some(p => p && Object.prototype.hasOwnProperty.call(p, 'channels'));
+  if (edited && (dualSent || dualBase)) {
+    try {
+      if (edited.length !== 1) throw new Error('구매처 상품은 정확히 하나여야 합니다.');
+      const finalProduct = normalizeDualChannelProduct(edited[0]);
+      if (dualProduct && (CANON.json(finalProduct.channels) !== CANON.json(dualProduct.channels)
+          || finalProduct.base.pay !== dualProduct.base.pay || finalProduct.base.count !== dualProduct.base.count)) {
+        throw new Error('다른 계획이 구매처별 설정·상품 기본값을 덮었습니다.');
+      }
+    } catch (err) {
+      unmappable.push({ key: 'dualChannelProduct', label: `구매처별 설정 — ${err.message}`, want: '', got: '' });
+    }
+  }
+  if ((dualSent || dualBase) && unmappable.length) return { mine: {}, changed: [], unmappable, keepProductLines: false };
   if (edited && !unmappable.length) mine.product_options_json = JSON.stringify(edited);
   return { mine, changed, unmappable, keepProductLines };
+}
+
+/** 그 줄이 실제로 쓰는 유입방식 — 화면이 보낸 줄 값(빈 값 = 공고 전체 값) · 안 보냈으면(옛 화면) 그 상품의 오더 값 · 공고 전체 값. */
+function _rowInflow(o, product, guideInflow) {
+  const top = guideInflow ? 'guide' : 'link';
+  const sent = o && (o.inflowType !== undefined ? o.inflowType : o.inflow_type);
+  if (sent !== undefined) return unitInflowType(sent) || top;
+  return effectiveInflow(product && product.inflow_type, top);
+}
+
+/**
+ * ⑨ 결정 333 — 공고 창 줄 유입방식 → 오더 상품 `inflow_type`.
+ * ★ 오더 계약 그대로: **상품 단위**(같은 상품의 줄은 같은 값) · **상품마다 다를 때만** 키를 싣고(섞이면 오더 전체 값 = 'guide'),
+ *   다 같아지면 키를 지우고 오더 전체 값을 그 값으로. 'mixed' 같은 새 값은 만들지 않는다(unitInflow 머리 주석).
+ * ★ 담을 수 없으면(오더에 상품 구성이 없음 · 상품을 못 찾음 · 한 상품의 줄끼리 다름) 추측하지 않고 unmappable — 섞인 화면이 조용히 하나로 접히면
+ *   링크 상품 리뷰어가 남의 검색 경로를 따른다.
+ * @returns {{ list: object[]|null, summary: string, unmappable: object[] }} list = 바뀐 상품 구성(없으면 null) · summary = 바꿀 오더 전체 값('' = 그대로)
+ */
+function _planUnitInflowEdit({ base, products, list, body, wdIn }) {
+  const unmappable = [];
+  const top = unitInflowType(wdIn) || unitInflowType(base.inflow_type) || 'link';
+  const clean = v => String(v == null ? '' : v).replace(/\|/g, '').trim();
+  const want = new Map();   // 상품 이름 → 화면이 고른 유입방식(실제 값)
+  for (const o of body.options) {
+    if (!o || typeof o !== 'object' || String(o.status || '') === 'deleted') continue;
+    const sent = o.inflowType !== undefined ? o.inflowType : o.inflow_type;
+    if (sent === undefined) continue;
+    const unitP = String(o.unitKind ?? o.unit_kind ?? '') === 'product';
+    const name = clean(o.productName ?? o.product_name) || (unitP ? clean(o.optKey ?? o.opt_key) : '');
+    if (!name) continue;
+    const t = unitInflowType(sent) || top;
+    if (want.has(name) && want.get(name) !== t) {
+      unmappable.push({ key: `inflow:${name}`, label: `유입방식(${name}) — 같은 상품의 옵션끼리 유입방식이 다릅니다(유입방식은 상품마다 하나)`, want: t, got: want.get(name) });
+    } else want.set(name, t);
+  }
+  const kindsWanted = new Set(want.values());
+  if (!Array.isArray(list) || !list.length) {
+    if (kindsWanted.size > 1) unmappable.push({ key: 'inflow', label: '유입방식(상품별) — 리뷰오더에 상품 구성이 없어 상품마다 다른 유입방식을 담을 수 없습니다', want: [...kindsWanted].join(','), got: '' });
+    const one = kindsWanted.size === 1 ? [...kindsWanted][0] : '';
+    return { list: null, summary: one && _summaryWrite(one, base, wdIn) ? one : '', unmappable };
+  }
+  const names = new Set(list.map(p => clean(p && p.name)));
+  for (const n of want.keys()) {
+    if (!names.has(n) && kindsWanted.size > 1) unmappable.push({ key: `inflow:${n}`, label: `유입방식(${n}) — 리뷰오더에서 이 상품을 찾지 못했습니다`, want: want.get(n), got: '' });
+  }
+  const eff = list.map(p => (p && typeof p === 'object' && !Array.isArray(p))
+    ? (want.get(clean(p.name)) || effectiveInflow(p.inflow_type, top)) : '');
+  const kinds = new Set(eff.filter(Boolean));
+  const mixed = kinds.size > 1;
+  const summary = mixed ? 'guide' : (kinds.size ? [...kinds][0] : top);
+  let touched = false;
+  const out = list.map((p, i) => {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return p;
+    const next = mixed ? eff[i] : '';
+    if (unitInflowType(p.inflow_type) === next && (next || !Object.prototype.hasOwnProperty.call(p, 'inflow_type'))) return p;
+    touched = true;
+    const q = { ...p };
+    if (next) q.inflow_type = next; else delete q.inflow_type;
+    return q;
+  });
+  return { list: touched ? out : null, summary: _summaryWrite(summary, base, wdIn) ? summary : '', unmappable };
+}
+
+/** 오더 전체 값을 실어야 하나 — 지금 오더 값과 다르거나, 화면이 보낸 전체 값과 다를 때(글 칸 계획이 실은 값을 상품별 결과로 덮는다 · 섞이면 'guide'). */
+function _summaryWrite(summary, base, wdIn) {
+  return summary !== (unitInflowType(base.inflow_type) || 'link') || (unitInflowType(wdIn) || 'link') !== summary;
 }
 
 /** 옛 화면(기준 버전 없음)의 금액 판정 — 지금 공고 값과 다른 금액 칸 이름(있으면 저장 거부). */

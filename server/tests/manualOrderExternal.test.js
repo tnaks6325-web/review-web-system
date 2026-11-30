@@ -374,8 +374,17 @@ console.log('\nC. 라우트 권한');
     names: l.route.stack.map(s => s.name),
   }));
   const find = p => layers.find(l => l.path === p);
-  ok('C1 라우트가 등록돼 있다(미배선 PII 표면 없음 — reviewer-search 는 제거)',
-    layers.length === 2 && !!find('/preview') && !!find('/submit') && !find('/reviewer-search'));
+  // ★ 결정 348 — C1 의미 강화: 예전(PR #394)엔 「화면이 안 쓰는 PII 통로」라 reviewer-search 자체를 지웠다.
+  //   지금은 수동제출 창이 실제로 부르는 검색이 있고, 지켜야 할 것은 「무인증·권한 없는 검색 통로가 없다」이다.
+  // 결정 349: 동시진행 직원 대리 묶음 제출·보완 입구 2개가 더해졌다(같은 2단 권한 — C2 가 같이 본다).
+  // 결정 349 화면(2026-11-07): 보완 대상 목록 GET /dual/pending 이 더해졌다(이름·전화 뒤 4자리·금액·줄 번호만 · 같은 2단 권한 — C2 가 같이 본다).
+  // 결정 349 화면 후속(2026-11-07): 보완 목록 줄의 기존 구매캡처 사진 GET /dual/complete-capture/:id 가 더해졌다
+  //   (보완 목록에 뜨는 주문만 · 같은 2단 권한 — C2 가 같이 보고, 아래 C1c 가 실제 HTTP 로 두드린다).
+  ok('C1 라우트는 정확히 일곱 길이다(preview·submit·reviewer-search·dual/submit·dual/complete·dual/pending·dual/complete-capture — 다른 PII 통로 없음)',
+    layers.length === 7 && !!find('/preview') && !!find('/submit') && !!find('/reviewer-search')
+    && !!find('/dual/submit') && !!find('/dual/complete') && !!find('/dual/pending') && !!find('/dual/complete-capture/:orderSubmissionId')
+    && find('/reviewer-search').methods.join() === 'get' && find('/dual/pending').methods.join() === 'get'
+    && find('/dual/complete-capture/:orderSubmissionId').methods.join() === 'get');
   ok('C2 ★ 전부 authMiddleware + adminOrMasterMiddleware 뒤에 있다',
     layers.every(l => l.names.includes('authMiddleware') && l.names.includes('adminOrMasterMiddleware')));
   ok('C3 제출은 POST 전용', find('/submit').methods.join() === 'post');
@@ -397,6 +406,45 @@ console.log('\nC. 라우트 권한');
   ok('C8 ★ app.js 에 옛 입구 /api/manual-order 를 다시 마운트하지 않는다(3버전 /api/trackb/manual-order 만)',
     !/app\.use\('\/api\/manual-order'/.test(app) && !/manualOrder\.routes/.test(app));
 }
+{
+  /* ★ C1b(결정 348) — 리뷰어 연결 검색 입구를 실제 HTTP 로 두드린다: 무인증 401 · 광고주 403 · 편집 명단 밖 직원 403.
+     명단 조회가 실패해도 열리지 않는다(fail-closed). 통과한 관리자라도 2글자 미만은 DB 를 보지 않고 빈 목록. */
+  process.env.JWT_SECRET = process.env.JWT_SECRET || 'mo-c1b-secret';
+  const express = require('express');
+  const jwt = require('jsonwebtoken');
+  const app = express(); app.use(express.json());
+  app.use('/api/trackb', require('../src/routes/trackB.routes'));
+  const srv = await new Promise(res => { const x = app.listen(0, '127.0.0.1', () => res(x)); });
+  const base = `http://127.0.0.1:${srv.address().port}/api/trackb/manual-order/reviewer-search?q=`;
+  const hit = async (tokPayload, q) => {
+    const headers = tokPayload ? { Authorization: 'Bearer ' + jwt.sign(tokPayload, process.env.JWT_SECRET) } : {};
+    const r = await fetch(base + encodeURIComponent(q || '김수만'), { headers });
+    let body = null; try { body = await r.json(); } catch (_) { /* noop */ }
+    return { status: r.status, body };
+  };
+  try {
+    ok('C1b ★ 무인증 검색은 401', (await hit(null)).status === 401);
+    ok('C1b ★ 광고주 토큰은 403(내부 직원만)', (await hit({ role: 'advertiser', name: '광고주' })).status === 403);
+    const intr = await hit({ role: 'staff', via: 'intranet', ae: false, name: '명단밖직원' });
+    ok('C1b ★ 편집 허용 명단 밖 직원은 403(명단 조회 실패도 막음)', intr.status === 403);
+    const m = await hit({ role: 'master', name: '마스터' }, '김');
+    ok('C1b 통과한 관리자도 2글자 미만은 빈 목록(DB 미접촉)', m.status === 200 && m.body && m.body.ok === true
+      && Array.isArray(m.body.items) && m.body.items.length === 0 && m.body.tooShort === true);
+    /* ★ C1c(결정 349 화면 후속) — 기존 구매캡처 사진 입구도 같은 2단 권한: 무인증 401 · 광고주 403 · 편집 명단 밖 직원 403.
+       통과한 관리자라도 주문 id 모양이 틀리면 400(DB·사진 미접촉). */
+    const capUrl = id => `http://127.0.0.1:${srv.address().port}/api/trackb/manual-order/dual/complete-capture/${id}?sheetId=s&tabName=t`;
+    const capHit = async (tokPayload, id) => {
+      const headers = tokPayload ? { Authorization: 'Bearer ' + jwt.sign(tokPayload, process.env.JWT_SECRET) } : {};
+      const r = await fetch(capUrl(id || '00000000-0000-4000-8000-0000000000b3'), { headers });
+      return { status: r.status, type: r.headers.get('content-type') || '' };
+    };
+    ok('C1c ★ 무인증 사진 요청은 401', (await capHit(null)).status === 401);
+    ok('C1c ★ 광고주 토큰은 403', (await capHit({ role: 'advertiser', name: '광고주' })).status === 403);
+    ok('C1c ★ 편집 허용 명단 밖 직원은 403', (await capHit({ role: 'staff', via: 'intranet', ae: false, name: '명단밖직원' })).status === 403);
+    const bad = await capHit({ role: 'master', name: '마스터' }, 'nope');
+    ok('C1c 통과한 관리자도 틀린 주문 id 는 400(사진이 아님)', bad.status === 400 && !/^image\//.test(bad.type));
+  } finally { srv.close(); }
+}
 
 /* ══════════════════════════════════════════════════════════
    D. 프론트 — 진입점 3곳 + 토큰 게이트
@@ -405,8 +453,9 @@ console.log('\nD. 프론트 배선');
 {
   const mo = F('js/manual-order.js');
   ok('D1 공용 모달이 window.ManualOrder 로 노출', /window\.ManualOrder\s*=\s*\{/.test(mo));
-  ok('D2 open/close/parse/submit 이 계약에 포함',
-    ['open', 'close', 'parse', 'back', 'edit', 'onPaste', 'submit'].every(k =>
+  // 결정 347: [다음]·[← 다시 붙여넣기] 단계가 없어졌다 — 줄 입력·붙여넣기·나누기(flush)가 그 자리를 맡는다(의미: 열기·입력·나누기·고치기·캡처·제출이 계약에 있다)
+  ok('D2 open/close/줄 입력·붙여넣기·나누기/edit/onPaste/submit 이 계약에 포함',
+    ['open', 'close', 'rowInput', 'rowPaste', 'flush', 'edit', 'onPaste', 'submit'].every(k =>
       new RegExp('window\\.ManualOrder\\s*=\\s*\\{[^}]*\\b' + k + '\\b').test(mo)));
   ok('D2b 붙여넣기가 안 먹는 브라우저용 파일 선택 폴백이 있다(첨부 경로 단일화 금지)',
     mo.includes('onFile') && mo.includes('type="file"'));
@@ -539,7 +588,9 @@ console.log('\nE. 데이터 보전 가드');
   ok('E21 분해 요청도 오류를 잡는다(프록시 HTML 응답에 버튼이 죽던 문제)',
     /try \{\s*r = await api\(_moBase\(\) \+ '\/preview'/.test(mo));
   ok('E22 결과↔제출건 매칭은 서버가 준 index 로', /res\.index === 'number'\) \? targets\[res\.index\]/.test(mo));
-  ok('E23 셀을 고치면 옛 오류 문구도 지운다', /querySelectorAll\('\.mo-msg'\)\.forEach\(el => el\.remove\(\)\)/.test(mo));
+  // 결정 347: 줄의 문구는 확인 칸 하나(moSt-<줄>)가 그린다 — 셀을 고치면 그 칸을 통째로 다시 그려 옛 문구가 남지 않는다(의미 불변)
+  ok('E23 셀을 고치면 옛 오류 문구도 지운다', /function edit\(i, key, val\)[\s\S]{0,2600}_refreshRow\(it\);/.test(mo)
+    && /const st = document\.getElementById\('moSt-' \+ it\.uid\);\s*if \(st\) st\.innerHTML = stCellInner\(it\);/.test(mo));
 }
 
 /* ══════════════════════════════════════════════════════════
@@ -695,7 +746,7 @@ console.log('\nH. 슬래시 누락 자동 보정');
   ok('H17 AI 폴백은 칸 부족으로 실패한 줄에만 시도(정상 줄은 AI로 안 보냄)',
     rt.includes('items.filter(i => !i.ok') && rt.includes('칸이 \\d+개뿐'));
   ok('H18 ★ AI 결과도 같은 파서로 재검증한다(파서 우회 금지)',
-    rt.includes('parseSlashLine(rebuilt)') && rt.includes("re.ok"));
+    rt.includes('parseSlashLine(rebuilt, { noShape: true })') && rt.includes("re.ok"));   // 2026-11-06: 표준 순서로만 재검증(강화)
   ok('H19 ★ AI 호출에 상한이 있다(오붙여넣기가 통째로 AI로 가지 않게)', /AI_REPAIR_MAX/.test(rt));
   ok('H20 킬스위치', rt.includes('SLASHFORM_AI_REPAIR'));
   ok('H21 AI 보정 줄은 원문을 보존해 사람이 대조할 수 있다', rt.includes('raw: it.raw'));
@@ -706,9 +757,10 @@ console.log('\nH. 슬래시 누락 자동 보정');
     gs.includes("if (!s('phone')) return null;"));
 
   const mo = F('js/manual-order.js');
-  ok('H24 ★ 보정된 줄은 표에 배지로 드러난다(조용한 수정 금지)',
-    mo.includes('🔧 자동보정') && mo.includes('🤖 AI 보정'));
-  ok('H25 보정 건수를 헤더에 요약', /자동보정 \$\{fixN\}건/.test(mo));
+  // 결정 347: 맥 규칙(이모지 금지)으로 그림문자를 뺐다 — 표시는 줄 왼쪽 주황 막대(tr.fix) + 확인 칸 「자동보정: …/AI 보정: …」 주황 글자(의미 불변)
+  ok('H24 ★ 보정된 줄은 표에 드러난다(조용한 수정 금지)',
+    /it\.aiRepaired \? 'AI 보정' : \(it\.repairs \|\| \[\]\)\.length \? '자동보정'/.test(mo) && /\(it\.repairs \|\| \[\]\)\.length \|\| it\.aiRepaired \|\| capNameMismatch\(it\)(\s*\|\| \(_isDual\(\)[^\n]*\n?[^\n]*\))?\) c\.push\('fix'\)/.test(mo));   // 결정 349 화면: 동시진행 줄의 금액 합·구매처 캡처 이름 다름도 주황(의미 강화)
+  ok('H25 보정 건수를 헤더에 요약', /자동보정 (<span class="n">)?\$\{fixN\}(<\/span>)?건/.test(mo));   // 결정 347: 숫자만 고정폭 글자로 감쌌다(의미 불변)
 }
 
 /* ══════════════════════════════════════════════════════════
@@ -723,61 +775,31 @@ console.log('\nI. 1단계 캡처 첨부');
     ok(`I1-${f} 옛 명칭 잔여 없음`, !F(f).includes('외부참여 수동제출'));
   });
 
-  ok('I2 1단계에 캡처 보관함이 있다', mo.includes('id="moDrop"') && mo.includes('id="moStage"'));
-  ok('I3 텍스트 칸에 이미지를 붙여도 캡처로 받는다(관리자는 그냥 Ctrl+V)',
-    mo.includes('onpaste="ManualOrder.onTextPaste(event)"') && /function onTextPaste\(ev\)/.test(mo));
-  ok('I4 붙여넣기·드래그·파일선택 3경로 — 하나만 두면 브라우저에 따라 막힌다',
-    /function onStagePaste/.test(mo) && /function onDrop/.test(mo) && /function onStageFiles/.test(mo));
-  ok('I5 여러 장을 한 번에 받는다', /_imagesFrom\(ev\.clipboardData\)/.test(mo) && /\.forEach\(stageImage\)/.test(mo));
-  ok('I6 잘못 넣은 캡처는 뺄 수 있다', /function unstage\(i\)/.test(mo) && mo.includes('ManualOrder.unstage('));
-  ok('I7 보관 캡처도 업로드 전에 줄인다(413 방지 — 줄별 첨부와 같은 경로)', /await shrink\(file\)/.test(mo));
-  ok('I8 계약에 1단계 핸들러가 노출된다',
-    ['onTextPaste', 'onStagePaste', 'onDrop', 'onStageFiles', 'unstage']
-      .every(k => new RegExp('window\\.ManualOrder[\\s\\S]{0,400}\\b' + k + '\\b').test(mo)));
-  ok('I9 파싱 직후 보관 캡처를 각 줄에 배정한다', /distributeStaged\(\);/.test(mo)
-    && mo.indexOf('ROWS = (r.items') < mo.indexOf('distributeStaged();'));
-  ok('I10 2단계 줄별 첨부도 그대로 남아 있다(보완 경로)',
-    mo.includes('ManualOrder.onPaste(event,') && mo.includes('ManualOrder.onFile(event,'));
-  ok('I11 모달을 새로 열면 보관함이 비워진다(다른 탭 캡처 혼입 금지)', /ROWS = \[\]; STAGED = \[\];/.test(mo));
-
-  // ★ 배정 규칙을 실제로 실행 — 이름 → 전화 → 순서
-  const src = mo.slice(mo.indexOf('function distributeStaged()'));
-  let d = 0, k = src.indexOf('{');
-  for (; k < src.length; k++) { const c = src[k]; if (c === '{') d++; else if (c === '}') { d--; if (!d) break; } }
-  const body = src.slice(0, k + 1);
-  let ROWS = [], STAGED = [];
-  eval(body);   // eslint-disable-line no-eval — 가드 전용(브라우저 코드를 그대로 실행해 규칙 고정)
-
-  ROWS = [
-    { fields: { recipient: '이시현', phone: '010-7701-1701' }, capture: null, extract: null },
-    { fields: { recipient: '김하나', phone: '010-1111-2222' }, capture: null, extract: null },
-    { fields: { recipient: '박서준', phone: '010-3333-4444' }, capture: null, extract: null },
-  ];
-  STAGED = [
-    { base64: 'B', mime: 'i', extract: { recipient: '김 하나', orderNumber: 'ORD-B' } },
-    { base64: 'C', mime: 'i', extract: { recipient: '', phone: '010-3333-4444' } },
-    { base64: 'A', mime: 'i', extract: null },
-  ];
-  distributeStaged();
-  ok('I12 ★ 수취인 이름으로 붙는다(공백 차이 무시)', ROWS[1].capture.base64 === 'B');
-  ok('I13 이름을 못 읽으면 연락처 뒤 4자리로', ROWS[2].capture.base64 === 'C');
-  ok('I14 그래도 못 맞추면 붙인 순서대로(첨부를 버리지 않는다)', ROWS[0].capture.base64 === 'A');
-  ok('I15 캡처에서 읽은 주문번호가 빈 칸에 채워진다', ROWS[1].fields.orderNum === 'ORD-B');
-
-  ROWS = [{ fields: { recipient: 'A' }, capture: null }, { fields: { recipient: 'B' }, capture: null }];
-  STAGED = [{ base64: 'X', mime: 'i', extract: null }];
-  distributeStaged();
-  ok('I16 캡처가 줄보다 적으면 남는 줄은 빈 채로', !!ROWS[0].capture && !ROWS[1].capture);
-
-  ROWS = [{ fields: { recipient: 'A' }, capture: null }];
-  STAGED = [];
-  distributeStaged();
-  ok('I17 캡처가 없으면 무동작(기존 동작 불변)', ROWS[0].capture === null);
-
-  ROWS = [{ fields: { recipient: 'A' }, capture: { base64: 'KEEP' } }];
-  STAGED = [{ base64: 'NEW', mime: 'i', extract: { recipient: 'A' } }];
-  distributeStaged();
-  ok('I18 이미 붙은 캡처를 덮어쓰지 않는다', ROWS[0].capture.base64 === 'KEEP');
+  // ★ 결정 347: 공용 보관함(STAGED)·이름 자동 배정(distributeStaged)을 없앴다 — 캡처는 줄마다. I2~I18(보관함·배정 규칙)은
+  //   「줄마다 첨부 = 다른 줄에 안 붙음」 검사로 바꾼다(실행 검사는 manualOrderRowTable.test.js).
+  ok('I2 ★ 공용 보관함·이름 자동 배정이 없다(오배정의 뿌리 — 결정 345 P1·P2)',
+    !/\bSTAGED\b/.test(mo) && !/distributeStaged/.test(mo) && !mo.includes('id="moStage"') && !mo.includes('id="moDrop"'));
+  ok('I3 줄 글칸에 사진을 붙이면 그 줄 캡처로 받는다(관리자는 그냥 Ctrl+V)',
+    mo.includes('onpaste="ManualOrder.rowPaste(event,${i})"') && /function rowPaste\(ev, i\)[\s\S]{0,400}if \(imgs\.length\) \{\s*ev\.preventDefault\(\); select\(row\);[\s\S]{0,300}?takeImages\(row, imgs\); return;\s*\}/.test(mo)
+    // 결정 349 화면: 동시진행 모드만 구매처를 짐작하지 않고 안내(일반 모드는 종전 그대로 그 줄 캡처)
+    && /if \(_isDual\(\)\) \{ _toast\([^\n]*\); return; \}\s*takeImages\(row, imgs\); return;/.test(mo));
+  ok('I4 붙여넣기·끌어놓기·파일선택 3경로 — 전부 그 줄 번호를 들고 온다',
+    mo.includes('onpaste="ManualOrder.onPaste(event,${i})"') && mo.includes('ondrop="ManualOrder.onDrop(event,${i})"') && mo.includes('onchange="ManualOrder.onFile(event,${i})"'));
+  ok('I5 넣는 길은 한 곳(takeImages → attach) · 한 줄 = 한 장',
+    ['onPaste', 'onFile', 'onDrop'].every(fn => { const s = mo.slice(mo.indexOf('function ' + fn + '('), mo.indexOf('\n  }', mo.indexOf('function ' + fn + '('))); return /takeImages\(row, /.test(s); })
+    && /function takeImages\(row, files(, ch)?\)[\s\S]{0,1500}attach\(row, imgs\[0\](, dualRow \? ch : null)?\);/.test(mo));   // 결정 349 화면: 구매처 칸(ch)을 함께 넘긴다 — 넣는 길은 여전히 한 곳
+  ok('I6 잘못 넣은 캡처는 뺄 수 있다', /function uncap\(i(, ch)?\)/.test(mo) && mo.includes('ManualOrder.uncap(${i})'));
+  ok('I7 줄별 캡처도 업로드 전에 줄인다(413 방지)', /const shrunk = await shrink\(file\);/.test(mo));
+  ok('I8 계약에 줄별 첨부 핸들러가 노출된다',
+    ['onPaste', 'onFile', 'onDrop', 'uncap', 'selectRow']
+      .every(k => new RegExp('window\\.ManualOrder[\\s\\S]{0,600}\\b' + k + '\\b').test(mo)));
+  ok('I9 ★ 고른 줄 없이 Ctrl+V 한 사진은 아무 줄에도 붙이지 않는다(알리기만)',
+    /const row = ACTIVE && (ROWS|list)\.indexOf\(ACTIVE\) >= 0 \? ACTIVE : null;\s*if \(!row\) \{ _toast\('캡처를 붙일 줄을 먼저 눌러 고르세요'\); return; \}/.test(mo));   // 결정 349 화면: 보완 목록(CROWS)도 같은 규칙(list)
+  ok('I10 사진을 줄이는 사이 그 줄을 지우면 버린다(다른 줄로 가지 않는다)', /if \((ROWS|list)\.indexOf\(row\) < 0 \|\| !CTX\) return;   \/\/ 그사이 줄을 지웠거나/.test(mo));
+  ok('I11 모달을 새로 열면 줄·캡처가 비워진다(다른 탭 캡처 혼입 금지)', /ROWS = \[\]; OPTS = \[\]; ACTIVE = null;/.test(mo));
+  ok('I12 ★ 캡처 이름이 그 줄 수취인과 다르면 경고만(제출 막지 않음 · 마스킹 패턴 일치면 경고 없음)',
+    /function capNameMismatch\(it(, sl)?\)/.test(mo) && /이름이 다릅니다\(캡처: \$\{capNm\}\)/.test(mo)
+    && !/capNameMismatch/.test(mo.slice(mo.indexOf('const submittable'), mo.indexOf('\n', mo.indexOf('const submittable')))));
 }
 
 /* ══════════════════════════════════════════════════════════
@@ -849,7 +871,10 @@ console.log('\nJ. 일 정원 확인 게이트');
   const realQuery = poolMod.query, realCounts = stateSvc.fetchCampaignCounts;
   const realDerive = schedSvc.deriveSchedules;
 
-  poolMod.query = async (sql) => (/FROM recruit_campaigns WHERE id/i.test(String(sql))
+  // 결정 344: 수동제출 동시진행 판정(discoverDualScope)이 공고 행을 읽는다 — 이 공고는 있고 동시진행이 아니다(fixture 모양만 · 검사 불변).
+  poolMod.query = async (sql, params) => /AS campaign FROM recruit_campaigns c WHERE c\.id/.test(String(sql))
+    ? { rows: [{ campaign: { id: String((params || [])[0]) } }] }
+    : (/FROM recruit_campaigns WHERE id/i.test(String(sql))
     ? { rows: [{ id: 'c1', participation_mode: true, status: 'active', daily_limit: 15, recruit_total: 0,
                  window_start: null, window_end: null, start_date: null }] }
     : { rows: [] });
@@ -892,8 +917,10 @@ console.log('\nJ. 일 정원 확인 게이트');
   const schedSvc = require('../src/services/campaignSchedule.service');
   const realQuery = poolMod.query, realCounts = stateSvc.fetchCampaignCounts, realDerive = schedSvc.deriveSchedules;
   let writes = 0;
-  poolMod.query = async (sql) => {
+  poolMod.query = async (sql, params) => {
     const q = String(sql);
+    // 결정 344: 수동제출 동시진행 판정(discoverDualScope)이 공고 행을 읽는다 — 이 공고는 있고 동시진행이 아니다(fixture 모양만 · 검사 불변).
+    if (/AS campaign FROM recruit_campaigns c WHERE c\.id/.test(q)) return { rows: [{ campaign: { id: String((params || [])[0]) } }] };
     // 재참여 사전 확인은 `WITH ... SELECT` 읽기 쿼리다. 선두 WITH만으로 쓰기로 오인하지 않되,
     // 데이터 변경 CTE는 INSERT/UPDATE/DELETE 키워드가 있으므로 계속 쓰기로 센다.
     if (!/^\s*(?:SELECT|WITH)\b/i.test(q) || /\b(?:INSERT|UPDATE|DELETE)\b/i.test(q)) writes++;

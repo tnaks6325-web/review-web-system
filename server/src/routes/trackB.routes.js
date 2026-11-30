@@ -10,6 +10,7 @@ const router = express.Router();
 const jwt = require('jsonwebtoken');
 const { authMiddleware, adminOrMasterMiddleware, masterOnlyMiddleware } = require('../middleware/auth.middleware');
 const pool = require('../db/pool');
+const imageEdge = require('../services/imageEdge.service');
 const svc = require('../services/trackB.service');
 const participants = require('../services/participants.service');
 const authSvc = require('../services/auth.service');
@@ -20,9 +21,12 @@ const shareLinks = require('../services/shareLink.service');   // 작업보드·
 const { isTrackingField } = require('../utils/trackingColumn');   // 택배송장 열 판정 단일 출처(사본 금지)
 const { addClient: addSseClient } = require('../utils/sse');
 const shortLinkSvc = require('../services/shortLink.service');
+const advWorkLinks = require('../services/advertiserWorkLink.service');   // 업체 작업 링크 단축 주소(229 · 결정 419)
 // ★ 이 파일은 예전부터 `logger` 를 최상위 import 없이 써 왔다(review-inspect 목록 실패 경로) —
 //   그 자리는 평소 안 타서 드러나지 않았을 뿐 ReferenceError 였다. 여기서 함께 바로잡는다.
 const { logger } = require('../utils/logger');
+
+router.use('/dual-purchase', require('./dualChannelStaffHttp.routes').createDualStaffPurchaseRouter());
 
 function _by(req) { return String((req.admin && (req.admin.name || req.admin.role)) || 'admin').slice(0, 100); }
 function _role(req) { return (req.admin && req.admin.role) || ''; }
@@ -117,6 +121,10 @@ router.get('/tabs', authMiddleware, async (req, res, next) => {
       const camps = req.query.stats === '1' ? await svc.tabCampaignsMap({ force: req.query.fresh === '1' }) : null;
       // ★ 결정 254: 원본 오더가 인트라넷에서 삭제된 작업 주석(홈 작업 목록 전용 · 실패 = 주석 없음)
       const sod = req.query.stats === '1' ? await svc.sourceOrderDeletedMap() : null;
+      // ★★ 결정 335: 홈 총건수 = 업체 화면과 같은 판정(tabRecruitTotalsFor — 공고 우선, 없으면 탭에 연결된 발주).
+      //   이 응답의 탭만 넘긴다(스코프 단일 출처는 위 scopedActiveTabs). 실패 = 칸 미동봉 → 화면이 종전 경로로 접힌다.
+      const rqm = req.query.stats === '1' ? await svc.tabRecruitTotalsFor(tabs) : null;
+      if (rqm && !rqm.ok) out.recruitQuotaUnavailable = true;
       if (!fin.ok) out.finishedUnavailable = true;
       if (stats && !stats.ok) out.statsUnavailable = true;
       if (camps && !camps.ok) out.campaignsUnavailable = true;
@@ -134,6 +142,11 @@ router.get('/tabs', authMiddleware, async (req, res, next) => {
         if (camps) {
           const c = camps.map[`${t.sheetId}\t${t.tabName}`] || (g ? camps.map[`${t.sheetId}\tgid:${g}`] : null);
           if (c && c.length) t.campaigns = c;
+        }
+        if (rqm && rqm.ok) {
+          const v = rqm.map.get(`${t.sheetId}\t${t.tabName}`);
+          // 키가 없을 수 없지만(넘긴 탭 전부를 돌려준다) 만약 없으면 모름 = null(0 으로 꾸미지 않는다).
+          t.recruitQuota = v ? { total: v.total, source: v.source } : { total: null, source: 'none' };
         }
         if (sod) {
           const d = sod.map[`${t.sheetId}\t${t.tabName}`] || (g ? sod.map[`${t.sheetId}\tgid:${g}`] : null);
@@ -352,16 +365,21 @@ router.post('/workdesk/tab-finish', authMiddleware, async (req, res, next) => {
 //   ★ AI 비용 때문에 크론 없이 사람이 필요할 때만. 전사 데이터 쓰기라 adminOrMaster 로 좁힌다.
 router.post('/campaigns/:id/capture-product-fill', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   const fill = require('../services/captureProductFill.service');
+  const cls = require('../services/captureClassify.service');
   try {
     const b = req.body || {};
     const campaignId = String(req.params.id || '');
+    // ★ 결정 383 — 같은 버튼·같은 권한으로 옵션 없는 「택1」 공고의 작업보드 「분류」 칸을 채운다(빈 칸만 · 보관 공고 제외).
+    const classify = b.target === 'classify';
     if (b.mode === 'apply') {
       if (b.confirm !== true) return res.status(400).json({ ok: false, code: 'confirm_required', error: '미리보기를 확인한 뒤 confirm:true 로 실행하세요.' });
+      if (classify) return res.json(await cls.applyCaptureClassify({ campaignId, picks: b.picks, by: _by(req) }));
       return res.json(await fill.applyCaptureProducts({ campaignId, picks: b.picks, by: _by(req) }));
     }
+    if (classify) return res.json(await cls.previewCaptureClassify({ campaignId, limit: b.limit, offset: b.offset }));
     return res.json(await fill.previewCaptureProducts({ campaignId, limit: b.limit, offset: b.offset }));
   } catch (err) {
-    if (err && (err instanceof fill.CaptureFillError || err.name === 'ProductColumnError' || err.constructor && err.constructor.name === 'ProductColumnError')) {
+    if (err && (err instanceof fill.CaptureFillError || err instanceof cls.ClassifyError || err.name === 'ProductColumnError' || err.constructor && err.constructor.name === 'ProductColumnError')) {
       return res.status(400).json({ ok: false, code: err.code, error: err.message });
     }
     next(err);
@@ -552,6 +570,22 @@ router.get('/parity-trend', authMiddleware, internalMiddleware, async (req, res,
 // ── 작업오더(발주) 연동 — 수동 링크 + 작업세부 + 명단 골격 준비 — admin/master ──
 //   ★ Track A 무접촉: 링크는 Track B 전용 테이블 trackb_work_order_links(051)에만 저장(work_orders는 읽기만).
 //     work_orders.linked_tab_* 는 order.routes 승인 흐름이 읽어 분기하므로 절대 안 씀. 명단 골격은 manual 슬롯.
+/* ★ 결정 409 — 네이버예약리뷰 오더에는 정규화한 예약 계약(매장·주소·예약 주소·돈 방식·날짜별 인원·리뷰 기한)을 붙인다.
+     판정·정규화 = bookingCalendar.bookingSpecFromWorkOrder 단일 출처 — 발행 폼 프리필(_woCampaignPrefill)이 그대로 옮겨
+     보여 준다(화면에 계약 해석 사본 0). 예약 아님·읽기 실패 = 키 없음(발행 폼은 「예약 정보를 못 읽었다」고 말한다).
+     ★ 붙이는 곳 = 작업오더 목록(/work-orders/list) — 발행 폼 프리필의 원본 행이 오는 곳.
+     ★ 결정 414 — 작업 카드 [공고 발행]의 /work-orders 는 요약 행이라, 거기에 `work_kind` 만 싣고(아래) 화면이 예약 오더면 이 목록의 원본 행으로
+       프리필한다(같은 프리필 함수 · 같은 계약). 변환 = bookingCalendar.bookingSpecForScreen 단일 출처(공고 수정 창도 같은 함수). */
+function _bookingSpecOf(row) {
+  return require('../utils/bookingCalendar').bookingSpecForScreen(row);
+}
+const _withBookingSpec = (row) => {
+  const b = _bookingSpecOf(row);
+  // ★ 결정 434 — 영수증리뷰 오더에는 발행 폼 보기 전용 매장 정보(receipt_spec · 영수증 파일 번호 없음 — 장수만)를 같은 자리에서 붙인다.
+  const r = require('../utils/receiptPool').receiptSpecForScreen(row);
+  return { ...(b ? { booking_spec: b } : {}), ...(r ? { receipt_spec: r } : {}) };
+};
+
 router.get('/work-orders', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   try {
     const managerRole = ['admin', 'master'].includes(String(req.admin?.role || '')) && await canEdit(req.admin)
@@ -711,7 +745,15 @@ router.post('/advertiser-link', authMiddleware, internalMiddleware, async (req, 
       if (!sheetId || !tabName) return res.status(400).json({ ok: false, error: 'sheetId, tabName 필수' });
       const owner = await svc.advertiserForTab({ sheetId: String(sheetId), tabName: String(tabName) });
       if (!owner) return res.json({ ok: true, advertiser: null, link: null });
-      return res.json({ ok: true, advertiser: owner, link: await svc.ensureAdvertiserLink({ advertiserId: owner.id, by: _by(req) }) });
+      const link = await svc.ensureAdvertiserLink({ advertiserId: owner.id, by: _by(req) });
+      /* ★ 결정 419: 카톡에서 안 끊기는 단축 주소 코드도 함께 준다(살아 있는 링크일 때만).
+         실패·표 없음(229 미적용)이면 shortCode 를 빼고 — 화면은 종전 긴 주소로 복사한다(fail-soft). */
+      let shortCode;
+      if (link && link.token && link.active !== false) {
+        try { shortCode = (await advWorkLinks.ensureWorkLink({ token: link.token, sheetId, tabName, by: _by(req) })).code; }
+        catch (e) { logger.warn(`[advertiser-work-link] 단축 주소 생략(긴 주소로 복사): ${e && e.message}`); }
+      }
+      return res.json({ ok: true, advertiser: owner, link, ...(shortCode ? { shortCode } : {}) });
     }
     if (action === 'generate') { const o = await svc.generateAdvertiserLink({ advertiserId, by: _by(req) }); return res.status(o.ok ? 200 : (o.code || 400)).json(o); }
     if (action === 'revoke') { const o = await svc.setAdvertiserLinkActive({ advertiserId, active: false, by: _by(req) }); return res.status(o.ok ? 200 : (o.code || 400)).json(o); }
@@ -729,6 +771,21 @@ router.post('/advertiser-link', authMiddleware, internalMiddleware, async (req, 
 router.post('/advertiser-link-login', advertiserLinkLimiter, async (req, res, next) => {
   try { res.json(await authSvc.loginByLinkToken((req.body || {}).token)); }
   catch (err) { next(err); }
+});
+
+// ── 업체 작업 단축 주소 되찾기(공개·무인증 · 결정 419) — `#k=<code>` → 원래의 접속 열쇠 + 작업 좌표.
+//   ★★ 여기서 입장을 판정하지 않는다(사본 금지) — 화면이 돌려받은 열쇠로 위 교환을 그대로 탄다.
+//      폐기·회전·업체 종료·합치기 별칭은 전부 그 교환(loginByLinkToken) 한 곳이 정한다.
+//   ★ 교환과 같은 레이트리밋(IP당 분당 30회) — 코드 추측을 막는다.
+router.post('/advertiser-work-link/resolve', advertiserLinkLimiter, async (req, res, next) => {
+  try {
+    const row = await advWorkLinks.resolveWorkLink((req.body || {}).code);
+    if (!row) return res.status(404).json({ ok: false, code: 'not_found', error: '링크를 찾을 수 없습니다.' });
+    res.json({ ok: true, token: row.token, work: { s: row.sheetId, t: row.tabName } });
+  } catch (err) {
+    if (advWorkLinks.notReady(err)) return res.status(404).json({ ok: false, code: 'not_found', error: '링크를 찾을 수 없습니다.' });
+    next(err);
+  }
 });
 
 // ── 광고주(거래처) 로그인 계정 관리 — master/admin. (옛 /api/admin/advertiser-users 는 2026-10-04 제거 — 결정 186 95번) 로직을
@@ -837,6 +894,17 @@ router.get('/ownership/settlement', authMiddleware, internalMiddleware, async (r
   try {
     if (!req.query.advertiserId) return res.status(400).json({ ok: false, error: 'advertiserId 필수' });
     res.json({ ok: true, items: await svc.settlementSummaryForAdvertiser({ advertiserId: req.query.advertiserId }) });
+  } catch (err) { next(err); }
+});
+
+// ── 홈 작업목록 「업체 정산」 칸 — 계약이 매칭된 작업 전부의 정산(작업보드 정산 칸과 같은 모양) · 내부 직원 전용. ──
+//   scope=run(진행 중) | fin(마감 보관함) · fresh=1 = 계약 매칭 직후 60초 저장분을 건너뛴다. 읽기 전용.
+router.get('/home/settlement', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const items = await svc.homeSettlementSummary({ role: _role(req), staffName: req.admin && req.admin.name, scope: req.query.scope === 'fin' ? 'fin' : 'run', force: req.query.fresh === '1',
+      // 홈 목록(/tabs?stats=1)과 같은 범위 — 참여자 탭까지 넣는 결정은 /tabs 처럼 경로가 한다(서비스 기본값은 끈 상태).
+      includeParticipantTabs: true });
+    res.json({ ok: true, items });
   } catch (err) { next(err); }
 });
 
@@ -1096,13 +1164,27 @@ router.get('/workdesk/review-images', authMiddleware, async (req, res, next) => 
     if (!sheetId || !tabName) return res.status(400).json({ ok: false, error: 'sheetId, tabName 필수' });
     const g = await _ensureThreadScope(req, sheetId, tabName); if (!g.ok) return res.status(g.code).json({ ok: false, error: g.error });
     const includeReceipt = ['master', 'admin', 'staff'].includes(_role(req));
+    const rows = await svc.reviewImagesForTab({ sheetId, tabName, includeReceipt });
     res.json({
       ok: true,
       receiptIncluded: includeReceipt,
-      rows: await svc.reviewImagesForTab({ sheetId, tabName, includeReceipt }),
+      rows,
+      // 결정 354 남은 화면 — 업체(광고주·브랜드 링크)는 일괄 서명 입구(/img/sign = 내부인 전용)를 못 쓴다.
+      //   그래서 **위 스코프 판정을 통과한 이 rows 의 번호만** 서버가 서명해 싣는다(제출물 미리보기 = m).
+      //   내부인은 화면이 보이는 사진만 일괄 서명으로 받으므로 싣지 않는다(응답 크기 불변). 열쇠 없으면 [].
+      ...(!includeReceipt ? { edge: imageEdge.signedList(_reviewImageIds(rows), 'm') } : {}),
     });
   } catch (err) { next(err); }
 });
+/** review-images 응답 rows({seq:[{fileId,…}]}) 의 파일 번호만 — 서명 대상은 그 응답이 이미 내주는 번호뿐이다. */
+function _reviewImageIds(rows) {
+  const out = [];
+  if (!rows || typeof rows !== 'object') return out;
+  Object.keys(rows).forEach(k => {
+    (Array.isArray(rows[k]) ? rows[k] : []).forEach(f => { if (f && f.fileId) out.push(String(f.fileId)); });
+  });
+  return [...new Set(out)];
+}
 
 router.post('/settlement/visibility', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   try {
@@ -1475,8 +1557,29 @@ router.post('/workdesk/order-delete', authMiddleware, internalMiddleware, async 
     if (!sheetId || !tabName || !rowId) return res.status(400).json({ ok: false, error: 'sheetId, tabName, rowId 필수' });
     if (confirm !== true) return res.status(400).json({ ok: false, code: 'need_confirm', error: '삭제 영향 확인 후 다시 실행해 주세요.' });
     const out = await svc.deleteWorkdeskOrderRow({ sheetId, tabName, rowId, by: _by(req) });
-    res.status(out.ok ? 200 : (out.code === 'concurrent_cancel' || out.code === 'row_changed' || out.code === 'qna_slot_row' ? 409 : 404)).json(out);
+    res.status(out.ok ? 200 : (out.code === 'concurrent_cancel' || out.code === 'row_changed' || out.code === 'qna_slot_row' || out.code === 'booking_slot_row' || out.code === 'receipt_pool_row' ? 409 : 404)).json(out);
   } catch (err) { next(err); }
+});
+// ── 영수증리뷰 영수증 사진 보기(결정 420) — 내부 담당자만 · 작업보드 줄 번호로(파일 번호를 화면에 주지 않는다) ──
+//   ★ 업체(광고주)는 못 본다(internalMiddleware) · 묶음에 없는 줄·비공개 영수증 목록 밖 파일 = 404(드라이브 읽기 0) · 캐시 금지.
+//   ★ 판정 조회 실패 = 내주지 않음(fail-closed — 사진이 안 뜨는 것이 남의 결제 영수증이 새는 것보다 싸다).
+router.get('/workdesk/receipt-image', authMiddleware, internalMiddleware, async (req, res) => {
+  const sheetId = String(req.query.sheetId || '');
+  const tabName = String(req.query.tabName || '');
+  const seq = parseInt(req.query.seq, 10);
+  if (!sheetId || !tabName || !Number.isInteger(seq)) return res.status(400).json({ ok: false, error: 'sheetId, tabName, seq 필수' });
+  const rps = require('../services/receiptPool.service');
+  let fileId = null;
+  try {
+    fileId = await rps.fileForRow(null, sheetId, tabName, seq);
+    if (fileId && !await rps.isRegisteredReceiptFile(fileId)) fileId = null;
+  } catch (e) {
+    logger.warn(`[trackB] 영수증 사진 조회 실패 — 내주지 않음(fail-closed): ${e.message}`);
+    res.set('Cache-Control', 'no-store');
+    return res.status(503).json({ ok: false, error: '잠시 뒤 다시 시도해 주세요.' });
+  }
+  if (!fileId) { res.set('Cache-Control', 'no-store'); return res.status(404).json({ ok: false, error: '이 줄에는 영수증이 없습니다.' }); }
+  return rps.sendReceiptImage(res, fileId);
 });
 // 번호 없는 주문행은 목표 인원 밖의 추가 참여자로 남기지 않고, 작업오더 목표 안의 빈 슬롯으로만 이동한다.
 // 대상·빈 슬롯은 서버가 다시 검증하므로 클라이언트가 번호를 지정하거나 이미 채워진 행을 덮을 수 없다.
@@ -1577,16 +1680,19 @@ async function _logScopeTabs(req) {
 /* ══════════════════════════════════════════════════════════════
    작업오더 · 모집공고 — 리뷰웹시스템[3버전] 상단탭
 
-   ★ **열람은 내부인 전원**(master/admin/staff — 광고주 차단). AE(staff)는 작업오더 접수와
-     모집공고 운영을 모두 편집할 수 있다. admin은 기존 이름 명단(`utils/workdeskEditors.js`)을 따른다.
-     작업오더 접수는 시트/탭을 tab_configs·campaigns 에 등록하는 단일 관문이고
-     공고 발행·수정은 정원·금액을 바꾸므로, 보는 사람 전부에게 열 수 없다.
+   ★ **열람은 내부인 전원**(master/admin/staff — 광고주 차단). 작업오더 접수·수정·외부모집 수동제출·
+     리뷰어 검색·공고 삭제는 편집 허용 명단(`utils/workdeskEditors.js` canEdit — master·AE staff·명단)만.
+     작업오더 접수는 시트/탭을 tab_configs·campaigns 에 등록하는 단일 관문이라 보는 사람 전부에게 열 수 없다.
+   ★★ 결정 380(사용자 확정 2026-11-18 · 선택 A): **모집공고** 수정·만들기·게시 상태·보관(+ 플래그·수동확정·
+     블로그 승인/반려·취소확정·상품페이지 판독)은 리뷰어·업체를 뺀 **모든 내부 직원** — 판정 단일 출처 =
+     `canEditCampaign`(campaignEditorMiddleware). 화면 버튼도 `/perm` 의 같은 판정(canEditCampaign)을 따른다.
    ★ 라우트는 **기존 서비스·핸들러를 그대로 호출**한다(로직 복제 금지) — 여기서는
      Track B 경로로 노출하면서 권한만 다시 씌운다. 리뷰웹시스템[3버전]은 /api/trackb/* 하고만
      통신하고 인트라넷 SSO 토큰도 그 경로로만 격리되기 때문이다.
    ══════════════════════════════════════════════════════════════ */
 const wdEditors = require('../utils/workdeskEditors');
-const { canEdit, canManageEditors, editorOnlyMiddleware, editorManagerMiddleware } = wdEditors;
+const { canEdit, canManageEditors, editorOnlyMiddleware, editorManagerMiddleware,
+  canEditCampaign, campaignEditorMiddleware } = wdEditors;
 
 // 이 계정이 편집 가능한지 — AE는 역할로 허용, admin은 기존 명단 판정(서버 게이트가 최종 방어)
 router.get('/perm', authMiddleware, internalMiddleware, async (req, res, next) => {
@@ -1594,6 +1700,7 @@ router.get('/perm', authMiddleware, internalMiddleware, async (req, res, next) =
     res.json({
       ok: true,
       canEdit: await canEdit(req.admin),
+      canEditCampaign: canEditCampaign(req.admin),   // 결정 380 — 모집공고 버튼은 이 값(명단과 무관)
       canManageEditors: canManageEditors(req.admin),
       role: _role(req),
       name: (req.admin && req.admin.name) || '',
@@ -1634,12 +1741,8 @@ router.get('/work-orders/list', authMiddleware, internalMiddleware, async (req, 
     }
     const { rows } = await pool.query(
       `SELECT wo.*,
-              (COALESCE(wo.source_review_order_id, '') <> '' AND wo.status <> 'done'
-                AND NOT EXISTS (
-                  SELECT 1 FROM recruit_campaigns rc
-                   WHERE rc.archived_at IS NOT NULL
-                     AND (rc.id = wo.linked_campaign_id OR NULLIF(rc.source_work_order_id, '') = wo.id)
-                )) AS manager_edit_capable
+              -- 결정 395: 보관 공고 작업도 담당자 변경 가능(완료만 닫음 — 저장 쪽 _managerEditProtection 과 같은 기준)
+              (COALESCE(wo.source_review_order_id, '') <> '' AND wo.status <> 'done') AS manager_edit_capable
          FROM work_orders wo WHERE ${where.join(' AND ')} ORDER BY wo.created_at DESC LIMIT 300`, params);
     // 상태별 건수(배지) — 필터와 무관하게 전체 기준
     const { rows: c } = await pool.query(
@@ -1651,6 +1754,7 @@ router.get('/work-orders/list', authMiddleware, internalMiddleware, async (req, 
     res.json({ ok: true, data: rows.map(row => ({ ...row,
       manager_edit_capable: managerRole && !!row.manager_edit_capable,
       manager_base_version: Number(row.sync_version || 0),
+      ..._withBookingSpec(row),
     })), counts, canEdit: await canEdit(req.admin) });
   } catch (err) { next(err); }
 });
@@ -1692,7 +1796,27 @@ router.put('/work-orders/status', authMiddleware, internalMiddleware, editorOnly
 // 공고 저장 직후 work_orders.linked_campaign_id를 기록하는 역연결.
 // 리뷰웹시스템[3버전]의 인트라넷 SSO 토큰은 /api/trackb/* 로만 허용되므로,
 // 기존 /api/order/admin/update를 직접 호출하면 공고는 생성돼도 링크만 401로 실패했다.
-router.put('/work-orders/update', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
+// ★ 결정 380: 명단 밖 직원도 공고를 발행할 수 있으므로, **그 오더로 만든 공고(source_work_order_id = 오더 id)의
+//   역연결 한 칸만** 공고 편집 권한으로 연다 — 메모·채팅방 등 다른 칸이 섞이거나, 다른 오더의 공고를 붙이거나,
+//   확인 조회가 실패하면 종전 명단 게이트로 넘어간다(fail-closed). 오더당 살아 있는 공고 하나 검사(결정 246)는 핸들러가 그대로 한다.
+async function workOrderLinkGate(req, res, next) {
+  try { if (await canEdit(req.admin)) return next(); } catch (_) { /* 아래로 */ }
+  try {
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    const keys = Object.keys(b);
+    const woId = typeof b.id === 'string' ? b.id.trim() : '';
+    const campId = typeof b.linked_campaign_id === 'string' ? b.linked_campaign_id.trim() : '';
+    if (canEditCampaign(req.admin) && woId && campId
+        && keys.every(k => k === 'id' || k === 'linked_campaign_id')) {
+      const { rows } = await pool.query(
+        `SELECT 1 AS ok FROM recruit_campaigns WHERE id = $1 AND NULLIF(source_work_order_id, '') = $2 LIMIT 1`,
+        [campId, woId]);
+      if (rows && rows.length) return next();
+    }
+  } catch (_) { /* fail-closed — 아래 명단 게이트가 403 */ }
+  return editorOnlyMiddleware(req, res, next);
+}
+router.put('/work-orders/update', authMiddleware, internalMiddleware, workOrderLinkGate, (req, res, next) =>
   _updateHandler(req, res, next));
 // 관리자 수동 수정 — 인트라넷 SSO 토큰(via:'intranet')은 /api/order/* 에 도달 불가라 여기로 위임.
 // 편집은 접수·상태변경과 같은 2단 권한(내부인 열람 · AE 또는 편집 허용 admin).
@@ -1710,11 +1834,37 @@ router.put('/work-orders/edit', authMiddleware, internalMiddleware, editorOnlyMi
 const _moRoutes = require('./manualOrder.routes');
 const _moPreview = _handler(_moRoutes, 'manualOrderPreview');
 const _moSubmit = _handler(_moRoutes, 'manualOrderSubmit');
+const _moReviewerSearch = _handler(_moRoutes, 'manualOrderReviewerSearch');
+
+// ── 사진 빠른 길 일괄 서명(결정 354 보강) ───────────────────────
+//   원본 `POST /api/img/sign` 은 인트라넷 SSO 토큰(via:'intranet')이 authMiddleware 에서 403 으로 막혀
+//   작업보드 사진이 전부 구글 썸네일로만 떴다(2026-11-09 운영 실측 · 같은 재기준 누락 계열).
+//   ★ 로직 복제 0 — 같은 핸들러(허용 목록 통과 번호만 서명). 게이트는 내부인(광고주·리뷰어 토큰은 옛 길 그대로).
+router.post('/img/sign', authMiddleware, internalMiddleware, require('./imageEdge.routes').signHandler);
 
 router.post('/manual-order/preview', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
   _moPreview(req, res, next));
 router.post('/manual-order/submit', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
   _moSubmit(req, res, next));
+// 결정 349 — 동시진행 직원 대리 묶음 제출 · 수동제출 보통 주문 보완(같은 2단 권한 · 같은 핸들러 위임)
+const _moDualSubmit = _handler(_moRoutes, 'manualOrderDualSubmit');
+const _moDualComplete = _handler(_moRoutes, 'manualOrderDualComplete');
+router.post('/manual-order/dual/submit', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
+  _moDualSubmit(req, res, next));
+router.post('/manual-order/dual/complete', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
+  _moDualComplete(req, res, next));
+// 결정 349 화면 — 보완 대상 목록(이름·전화 뒤 4자리·금액·줄 번호) — 개인정보 통로라 제출과 같은 2단 권한
+const _moDualPending = _handler(_moRoutes, 'manualOrderDualPending');
+router.get('/manual-order/dual/pending', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
+  _moDualPending(req, res, next));
+// 결정 349 화면 후속 — 보완 목록 줄의 기존 구매캡처 사진(보완 목록에 뜨는 주문만) · 같은 2단 권한
+const _moDualCompleteCapture = _handler(_moRoutes, 'manualOrderDualCompleteCapture');
+router.get('/manual-order/dual/complete-capture/:orderSubmissionId', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
+  _moDualCompleteCapture(req, res, next));
+// ★ 결정 348 — 줄마다 「기존 리뷰어 고르기」 검색. 리뷰어 이름·뒤 4자리를 보여 주는 개인정보 통로라
+//   제출과 **같은 2단 권한**(내부 직원 + 편집 허용 명단)을 건다 — 읽기라고 열람 권한(internal)만 걸지 않는다.
+router.get('/manual-order/reviewer-search', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
+  _moReviewerSearch(req, res, next));
 
 // ── 모집공고 ────────────────────────────────────────────────
 //   목록·상세·발행·수정·플래그·삭제·관제 — 전부 기존 campaign 라우트 핸들러에 위임한다.
@@ -1741,10 +1891,12 @@ const _campHandlers = {
 };
 router.get('/campaigns/list', authMiddleware, internalMiddleware, async (req, res, next) => {
   // 편집 가능 여부를 함께 실어 준다 — 프론트가 버튼 노출을 정한다(서버 게이트가 최종 방어)
+  //   canEdit = 명단 판정(종전 · 오더·수동제출) / canEditCampaign = 공고 판정(결정 380 · 내부 직원 전원)
   const _json = res.json.bind(res);
   try {
     const ce = await canEdit(req.admin);
-    res.json = (body) => _json(body && typeof body === 'object' ? { ...body, canEdit: ce } : body);
+    const cc = canEditCampaign(req.admin);
+    res.json = (body) => _json(body && typeof body === 'object' ? { ...body, canEdit: ce, canEditCampaign: cc } : body);
   } catch (_) { /* 판정 실패는 canEdit 미표기 → 프론트는 읽기 전용으로 취급 */ }
   return _campHandlers.list(req, res, next);
 });
@@ -1760,11 +1912,11 @@ router.get('/campaigns/:id/activity-log', authMiddleware, internalMiddleware, (r
    원본 핸들러는 JWT role 이 admin/master 일 때만 전체 행을 주는데, `staff`(AE)도 편집한다.
    AE가 공개 화이트리스트 뷰를 받으면 **수정은 되면서** 폼이
    work_detail·연결탭·정원·옵션을 빈 기본값으로 채우고, 저장하면 기존 설정이 조용히
-   지워진다(0·빈값·options:[]). 그래서 canEdit 이면 신뢰 플래그를 세워 위임한다.
+   지워진다(0·빈값·options:[]). 그래서 공고를 고칠 수 있으면(canEditCampaign — 결정 380) 신뢰 플래그를 세워 위임한다.
    ★ 판정 실패는 공개 뷰(fail-closed) — 모르면 더 주지 않는다. 편집은 서버 게이트가 막는다. */
 // 공고 편집 상품 카드 「쇼핑몰에서 가져오기」(결정 277) — 확장 프로그램이 읽은 상품페이지 글 → AI 판독 결과(저장 없음).
-//   공고를 고칠 수 있는 사람만(편집 게이트와 같다). 받은 글은 저장·로그하지 않는다. 원본 = 인트라넷 product-page-reader.
-router.post('/campaigns/product-page/extract', authMiddleware, internalMiddleware, editorOnlyMiddleware, productPageLimiter, async (req, res) => {
+//   공고를 고칠 수 있는 사람만(공고 편집 게이트와 같다 — 결정 380). 받은 글은 저장·로그하지 않는다. 원본 = 인트라넷 product-page-reader.
+router.post('/campaigns/product-page/extract', authMiddleware, internalMiddleware, campaignEditorMiddleware, productPageLimiter, async (req, res) => {
   res.set('Cache-Control', 'no-store');
   try {
     const out = await require('../services/productPageReader.service').extractProductPage(req.body);
@@ -1775,39 +1927,39 @@ router.post('/campaigns/product-page/extract', authMiddleware, internalMiddlewar
   }
 });
 router.get('/campaigns/:id', authMiddleware, internalMiddleware, async (req, res, next) => {
-  try { if (await canEdit(req.admin)) req._trustedAdminView = true; } catch (_) { /* 공개 뷰로 수렴 */ }
+  try { if (canEditCampaign(req.admin)) req._trustedAdminView = true; } catch (_) { /* 공개 뷰로 수렴 */ }
   return _campHandlers.detail(req, res, next);
 });
-router.post('/campaigns/create', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
+router.post('/campaigns/create', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.create(req, res, next));
-router.put('/campaigns/:id', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
+router.put('/campaigns/:id', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.update(req, res, next));
-router.post('/campaigns/:id/flags', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
+router.post('/campaigns/:id/flags', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.flags(req, res, next));
 // 갈라진 선택지 합치기 — 참여 기록을 옮기고 마감 행을 지우는 데이터 정리라 관리자 전용(원본과 같은 게이트).
 router.post('/campaigns/:id/options/merge', authMiddleware, adminOrMasterMiddleware, (req, res, next) =>
   _campHandlers.optionMerge(req, res, next));
+// ★ 삭제는 되돌릴 수 없어 결정 380 범위 밖 — 종전 명단 게이트 그대로(작업보드 모집공고 탭에는 삭제 버튼이 없다).
 router.delete('/campaigns/:id', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
   _campHandlers.del(req, res, next));
-router.post('/campaigns/:id/confirm', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
+router.post('/campaigns/:id/confirm', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.confirm(req, res, next));
-router.put('/campaigns/:id/status', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
+router.put('/campaigns/:id/status', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.status(req, res, next));
 router.get('/campaigns/:id/preview', authMiddleware, internalMiddleware, (req, res, next) =>
   _campHandlers.preview(req, res, next));
-router.post('/campaigns/:id/dismiss', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
+router.post('/campaigns/:id/dismiss', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.dismiss(req, res, next));
-// 127 블로그 승인제 — 승인/반려는 수동확정(confirm)과 같은 2단 게이트(AE 또는 편집 허용 admin).
-router.post('/campaigns/:id/blog-approve', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
+// 127 블로그 승인제 — 승인/반려는 수동확정(confirm)과 같은 공고 편집 게이트(결정 380 — 내부 직원 전원).
+router.post('/campaigns/:id/blog-approve', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.blogApprove(req, res, next));
-router.post('/campaigns/:id/blog-reject', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
+router.post('/campaigns/:id/blog-reject', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.blogReject(req, res, next));
-/* 130 보관/보관 해제 — **게시 토글·삭제·발행과 같은 2단 게이트**(AE 또는 편집 허용 admin).
+/* 130 보관/보관 해제 — **게시 토글·발행과 같은 공고 편집 게이트**(결정 380 — 리뷰어·업체를 뺀 내부 직원 전원).
    ★ 원본(`/api/campaign/admin/:id/archive`)은 adminOrMaster 이므로 이 경로가 더 넓다 —
-     같은 파일의 status·delete·create 프록시가 이미 그 계약이고(공고 관리는 AE와 편집 허용 admin이
-     담당), 보관은 **되돌릴 수 있고** 살아 있는 참여가 있으면 서비스가 거부한다(fail-closed).
-   ★ 명단에 없는 계정은 여기서 막히고, 관리자 대시보드는 종전 adminOrMaster 경로를 쓴다. */
-router.post('/campaigns/:id/archive', authMiddleware, internalMiddleware, editorOnlyMiddleware, (req, res, next) =>
+     같은 파일의 status·create 프록시가 이미 그 계약이고, 보관은 **되돌릴 수 있고** 살아 있는 참여가
+     있으면 서비스가 거부한다(fail-closed). 관리자 대시보드는 종전 adminOrMaster 경로를 쓴다. */
+router.post('/campaigns/:id/archive', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.archive(req, res, next));
 
 // ── 날짜별 모집인원 조절 + 차수(095) ─────────────────────────
@@ -1843,6 +1995,13 @@ function _cdpFail(res, err) {
     // ★ 결정 228: 순차진행 일정표 공고의 날짜별 인원 — 늘리기·상품 없는 날 막음 / 줄이기는 두 번 확인 뒤(confirmReduce)
     sequential_over: 422, sequential_no_product: 422, sequential_reduce_needs_confirm: 409,
     recruit_quota_qna_locked: 409,   // 결정 321: Q&A 자리표 탭은 접수 뒤 건수를 바꾸지 않는다(일정 끝 추가 모집으로)
+    recruit_quota_booking_locked: 409,   // 결정 407: 예약리뷰 날짜별 인원은 업체가 정한 값 — 접수 뒤 건수를 바꾸지 않는다
+    recruit_quota_receipt_locked: 409,   // 결정 420: 영수증리뷰 모집 인원 = 붙인 영수증 장수 — 접수 뒤 건수를 바꾸지 않는다
+    // ★ 결정 379: Q&A 공고 — 날짜별 인원 저장 막음 · 조절 창 빈 자리 옮기기(qnaSlots.moveQnaSlots)
+    qna_plan_set: 409,
+    qna_move_stale: 409, qna_move_bad: 400, qna_move_empty: 400, qna_move_past: 422, qna_move_closed_day: 422,
+    qna_move_today: 422, qna_move_no_room: 422, not_qna: 400, not_active: 409, changed: 409,
+    qna_move_before_start: 422, qna_move_capacity_unknown: 409, qna_move_too_big: 400,   // PR #1839 리뷰 반영(Codex P2)
   };
   if (err && err.code && codes[err.code]) {
     res.status(codes[err.code]).json({ ok: false, code: err.code, error: err.message, ...(err.floor != null ? { floor: err.floor } : {}),
@@ -1978,7 +2137,7 @@ router.post('/price-alerts/:id/resolve', authMiddleware, internalMiddleware, asy
 router.get('/campaigns/:id/daily-plan', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const { getPlanOverview } = require('../services/campaignPlan.service');
-    res.json({ ok: true, ...(await getPlanOverview(String(req.params.id))) });
+    res.json({ ok: true, ...(await getPlanOverview(String(req.params.id), { admin: req.admin })) });
   } catch (err) { if (!_cdpNotReady(res, err) && !_cdpFail(res, err)) next(err); }
 });
 router.post('/campaigns/:id/daily-plan', authMiddleware, internalMiddleware, async (req, res, next) => {
@@ -1986,7 +2145,21 @@ router.post('/campaigns/:id/daily-plan', authMiddleware, internalMiddleware, asy
     const { savePlans, getPlanOverview } = require('../services/campaignPlan.service');
     const campaignId = String(req.params.id);
     const out = await savePlans(campaignId, req.body, _by(req));
-    res.json({ ok: true, ...out, ...(await getPlanOverview(campaignId)) });
+    res.json({ ok: true, ...out, ...(await getPlanOverview(campaignId, { admin: req.admin })) });
+  } catch (err) { if (!_cdpNotReady(res, err) && !_cdpFail(res, err)) next(err); }
+});
+/* 결정 379 — Q&A 공고 조절 창의 빈 자리 옮기기([−]/[＋] → [확정 저장]). 권한 = 조절 창 저장과 같은 내부 직원(internalMiddleware).
+   판정·쓰기는 qnaSlots.moveQnaSlots 한 곳 · 응답에 조절 창 자료를 함께 싣는다(다시 읽기가 실패해도 반영은 됐다 — reload 로 알린다). */
+router.post('/campaigns/:id/qna-move', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const campaignId = String(req.params.id);
+    const b = req.body || {};
+    const out = await require('../services/qnaSlots.service')
+      .moveQnaSlots({ campaignId, days: b.days, total: b.total, actor: _by(req) });
+    let ov = null;
+    try { ov = await require('../services/campaignPlan.service').getPlanOverview(campaignId, { admin: req.admin }); }
+    catch (e) { logger.warn(`[qna-move] 반영 뒤 다시 읽기 실패 camp=${campaignId}: ${e.message}`); }
+    res.json({ ...(ov || {}), ...out, ok: true, reload: !ov });
   } catch (err) { if (!_cdpNotReady(res, err) && !_cdpFail(res, err)) next(err); }
 });
 /* 저장하지 않고 날짜별 예상 인원을 다시 계산(결정 182 — 조절 창이 바꾸는 즉시 보여준다). 쓰기 0건. */
@@ -1994,6 +2167,21 @@ router.post('/campaigns/:id/daily-plan/preview', authMiddleware, internalMiddlew
   try {
     const { previewPlanProjection } = require('../services/campaignPlan.service');
     res.json({ ok: true, ...(await previewPlanProjection(String(req.params.id), req.body)) });
+  } catch (err) { if (!_cdpNotReady(res, err) && !_cdpFail(res, err)) next(err); }
+});
+/* 결정 343 — 조절 창의 [상품 일건수 바꾸기] 팝업. 상품 일건수·공고 기본 일건수·(연결 공고면) 리뷰오더 일 진행 건수를 함께 바꾼다.
+   권한 = 조절 창과 같은 내부 직원(사용자 확정 2026-11-06 「A」 — 차수·가격 고치기와 같은 급). 판정·쓰기는 campaignOptionDaily.service 한 곳. */
+router.post('/campaigns/:id/option-daily', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const campaignId = String(req.params.id);
+    const out = await require('../services/campaignOptionDaily.service')
+      .changeOptionDaily({ campaignId, body: req.body, actor: _by(req) });
+    if (out.status !== 200) return res.status(out.status).json(out.body);
+    // 이미 저장됐다 — 다시 읽기가 실패해도 "실패"로 보이지 않게(화면이 창을 다시 연다)
+    let ov = null;
+    try { ov = await require('../services/campaignPlan.service').getPlanOverview(campaignId); }
+    catch (e) { logger.warn(`[option-daily] 저장 뒤 다시 읽기 실패 camp=${campaignId}: ${e.message}`); }
+    res.json({ ...(ov || {}), ...out.body, ok: true, reload: !ov });
   } catch (err) { if (!_cdpNotReady(res, err) && !_cdpFail(res, err)) next(err); }
 });
 // 공고 설정의 "모집이월 방식"과 [📅 인원] 팝업이 같은 저장값을 쓴다.
@@ -2031,6 +2219,14 @@ router.post('/campaigns/:id/rounds', authMiddleware, internalMiddleware, async (
     if (await require('../services/qnaSlots.service').isQnaCampaign(campaignId)) {
       return res.status(409).json({ ok: false, code: 'rounds_qna_locked', error: 'Q&A 작업은 차수로 인원을 바꾸지 않습니다 — 일정이 끝날 때 「추가 모집」으로 늘려 주세요.' });
     }
+    // ★ 결정 407: 예약리뷰도 같다 — 날짜별 인원은 업체가 정한 값이다(차수로 늘리면 날짜 없는 줄이 생긴다). 판정 실패 = 막음.
+    if (await require('../services/bookingSlots.service').isBookingCampaign(campaignId)) {
+      return res.status(409).json({ ok: false, code: 'rounds_booking_locked', error: '네이버예약리뷰 작업은 차수로 인원을 바꾸지 않습니다 — 날짜별 인원은 업체가 정한 값입니다.' });
+    }
+    // ★ 결정 420: 영수증리뷰도 같다 — 모집 인원은 붙인 영수증 장수다(차수로 늘리면 영수증 없는 줄이 생긴다). 판정 실패 = 막음.
+    if (await require('../services/receiptPool.service').isReceiptPoolCampaign(campaignId)) {
+      return res.status(409).json({ ok: false, code: 'rounds_receipt_locked', error: '영수증리뷰 작업은 차수로 인원을 바꾸지 않습니다 — 모집 인원은 붙인 영수증 장수입니다.' });
+    }
     const out = await addRound(campaignId, req.body, _by(req));
     /* ★ 7단계 🔴2(2026-10-20): 차수로 총 인원이 바뀌면 관리자 공고 창과 같은 한 곳(syncCampaignRecruitTotal)으로 연결 작업오더의 총모집과
        작업표 줄 수도 맞춘다 — 종전에는 공고 총량만 바뀌고 작업오더·작업표 줄은 옛 인원으로 남았다. 차수는 이미 저장됐으므로 실패는 알리기만 한다. */
@@ -2057,6 +2253,14 @@ router.delete('/campaigns/:id/rounds', authMiddleware, internalMiddleware, async
     // ★ 결정 321: Q&A 자리표 탭은 차수로 인원을 바꾸지 않는다 — 날짜별 자리(공개글 날)가 이미 깔렸다. 판정 실패 = 막음.
     if (await require('../services/qnaSlots.service').isQnaCampaign(campaignId)) {
       return res.status(409).json({ ok: false, code: 'rounds_qna_locked', error: 'Q&A 작업은 차수로 인원을 바꾸지 않습니다 — 일정이 끝날 때 「추가 모집」으로 늘려 주세요.' });
+    }
+    // ★ 결정 407: 예약리뷰도 같다 — 날짜별 인원은 업체가 정한 값이다(차수로 늘리면 날짜 없는 줄이 생긴다). 판정 실패 = 막음.
+    if (await require('../services/bookingSlots.service').isBookingCampaign(campaignId)) {
+      return res.status(409).json({ ok: false, code: 'rounds_booking_locked', error: '네이버예약리뷰 작업은 차수로 인원을 바꾸지 않습니다 — 날짜별 인원은 업체가 정한 값입니다.' });
+    }
+    // ★ 결정 420: 영수증리뷰도 같다 — 모집 인원은 붙인 영수증 장수다(차수로 늘리면 영수증 없는 줄이 생긴다). 판정 실패 = 막음.
+    if (await require('../services/receiptPool.service').isReceiptPoolCampaign(campaignId)) {
+      return res.status(409).json({ ok: false, code: 'rounds_receipt_locked', error: '영수증리뷰 작업은 차수로 인원을 바꾸지 않습니다 — 모집 인원은 붙인 영수증 장수입니다.' });
     }
     const out = await removeLastRound(campaignId, _by(req));
     /* ★ 7단계 🔴2(2026-10-20): 차수로 총 인원이 바뀌면 관리자 공고 창과 같은 한 곳(syncCampaignRecruitTotal)으로 연결 작업오더의 총모집과
@@ -2730,7 +2934,10 @@ function _manualSendArgs(req) {
   const b = req.body || {};
   return { sheetId: String(b.sheetId || ''), tabName: String(b.tabName || ''),
     ids: Array.isArray(b.ids) ? b.ids : [], text: String(b.text || ''), kind: String(b.kind || ''),
-    by: (req.admin && req.admin.name) || '담당자' };
+    by: (req.admin && req.admin.name) || '담당자',
+    // ★ 결정 364 — 화면이 「같은 줄 선택·방식·내용」마다 만든 다시 보내기 키. 응답만 못 받은 첫 발송 뒤 다시 보내도
+    //   이미 보낸 사람에게는 공급자를 다시 부르지 않는다(사람마다 한 번). 없으면 종전 그대로.
+    clientSendId: String(b.clientSendId || '') };
 }
 router.post('/workdesk/manual-send/preview', authMiddleware, internalMiddleware, async (req, res) => {
   try {
@@ -2765,8 +2972,8 @@ router.post('/workdesk/manual-send', authMiddleware, internalMiddleware, async (
     const a = _manualSendArgs(req);
     if (!a.sheetId || !a.tabName || !a.ids.length) return res.status(400).json({ ok: false, error: 'sheetId, tabName, ids 가 필요합니다.' });
     const svc = require('../services/manualMessage.service');
-    if (a.kind === 'sms') return res.json(await svc.sendManualSms(a));
-    if (a.kind === 'alimtalk') return res.json(await svc.sendManualAlimtalk(a));
+    const send = a.kind === 'sms' ? svc.sendManualSms : a.kind === 'alimtalk' ? svc.sendManualAlimtalk : null;
+    if (send) { const out = await send(a); return res.status(out && out.code === svc.SEND_CONFLICT ? 409 : 200).json(out); }
     res.status(400).json({ ok: false, error: '보낼 방식(sms|alimtalk)이 필요합니다.' });
   } catch (e) {
     logger.warn(`[trackB] 수동 발송 실패: ${e.message}`);
@@ -2824,6 +3031,9 @@ router.post('/cs/notify-participants', authMiddleware, internalMiddleware, async
     const content = String(b.content || '').trim();
     const imageUrls = require('../utils/csImageUrls').sanitizeCsImageUrls(b.imageUrls);
     const expect = (b.expect && typeof b.expect === 'object') ? b.expect : null;
+    // ★ 결정 362 — 화면이 쓴 글마다 만든 키. 응답만 못 받은 첫 전송 뒤 [다시 보내기]면, 이미 받은 리뷰어 방에는
+    //   새로 저장하지 않고(duplicate:true · 보낸 것으로 센다) 아직 못 받은 사람에게만 보낸다. 없으면 종전 그대로.
+    const clientMsgId = String(b.clientMsgId || '');
     if (!sheetId || !tabName || !ids.length) return res.status(400).json({ ok: false, error: 'sheetId, tabName, participantIds 가 필요합니다.' });
     if (!content && !imageUrls.length) return res.status(400).json({ ok: false, error: '보낼 내용이 비어 있습니다.' });
     if (content.length > _MSG_MAX) return res.status(400).json({ ok: false, error: `내용은 ${_MSG_MAX}자까지 보낼 수 있습니다.` });
@@ -2844,19 +3054,21 @@ router.post('/cs/notify-participants', authMiddleware, internalMiddleware, async
       const dup = seenPhone.get(it.phone8);
       if (dup) { merged.push({ participantId: it.participantId, rowName: it.rowName || '', name: it.name, withParticipantId: dup }); continue; }
       // ★ 실패 사유를 그대로 화면에 올린다 — "보내지 못했습니다" 한 줄로 뭉개면 담당자가 손쓸 수 없다.
-      let why = '';
+      let why = '', whyCode = '';
       const out = await _csBridge.postAdminNotice({
         sheetId, tabName, rowIndex: it.seq,
-        reviewerName: it.name || it.rowName, phone8: it.phone8, message: content, by, imageUrls,
-        onError: (e) => { why = (e && (e.message || e.code)) ? `${e.message || ''}${e.code ? ` [${e.code}]` : ''}` : ''; },
+        reviewerName: it.name || it.rowName, phone8: it.phone8, message: content, by, imageUrls, clientMsgId,
+        onError: (e) => { whyCode = String((e && e.code) || ''); why = (e && (e.message || e.code)) ? `${e.message || ''}${e.code ? ` [${e.code}]` : ''}` : ''; },
       });
       if (!out) {
         failed.push({ participantId: it.participantId, rowName: it.rowName || '',
-          reason: why ? `메시지 전송에 실패했습니다 — ${why}` : '메시지 전송에 실패했습니다.' });
+          reason: why ? `메시지 전송에 실패했습니다 — ${why}` : '메시지 전송에 실패했습니다.',
+          ...(whyCode === 'cs_client_msg_conflict' ? { code: whyCode } : {}) });   // 화면이 키를 버리는 신호(가산)
         continue;
       }
       seenPhone.set(it.phone8, it.participantId);
-      sent.push({ participantId: it.participantId, name: it.name, phone: it.phoneFull || '', phone8Tail: it.phone8.slice(-4), threadId: out.threadId, isSub: !!it.isSub });
+      sent.push({ participantId: it.participantId, name: it.name, phone: it.phoneFull || '', phone8Tail: it.phone8.slice(-4), threadId: out.threadId, isSub: !!it.isSub,
+        ...(out.duplicate ? { duplicate: true } : {}) });   // 이미 받은 방(다시 보내기) — 가산 표시, 화면은 보낸 것으로 센다
     }
     res.json({ ok: sent.length > 0, sent, failed, merged, total: items.length });
   } catch (e) {
@@ -3075,22 +3287,26 @@ router.get('/reviewers', authMiddleware, adminOrMasterMiddleware, async (req, re
     } else if (flag === 'candidate' || flag === 'overdue') {
       const { getCriteria } = require('../services/reviewerGate.service');
       const c = await getCriteria();
-      const unsub = `NOT (ri.is_submitted = TRUE OR ri.review_file_id IS NOT NULL) AND os.submitted_at IS NOT NULL`;
+      // ★ 결정 423 — 경과일수의 시작일 = utils/reviewClockStart 단일 출처(_reviewHistory 와 같은 식 · 기본 = 제출 시각 그대로 ·
+      //   네이버예약리뷰 = 이용일 KST 0시 · 이용일 모름 = NULL = 세지 않음).
+      const unsub = `NOT (ri.is_submitted = TRUE OR ri.review_file_id IS NOT NULL) AND clk.start_at IS NOT NULL`;
       let cond;
       if (flag === 'candidate') {          // 미작성(30일↑) 1건 이상
         params.push(String(c.nowriteDays));
-        cond = `${unsub} AND os.submitted_at < NOW() - ($${params.length} || ' days')::interval`;
+        cond = `${unsub} AND clk.start_at < NOW() - ($${params.length} || ' days')::interval`;
       } else {                             // "기한경과만"(14일↑ ~ 30일 미만 — 미작성 승격분 제외)
         params.push(String(c.overdueDays));
         const pOver = params.length;
         params.push(String(c.nowriteDays));
-        cond = `${unsub} AND os.submitted_at < NOW() - ($${pOver} || ' days')::interval
-                        AND os.submitted_at >= NOW() - ($${params.length} || ' days')::interval`;
+        cond = `${unsub} AND clk.start_at < NOW() - ($${pOver} || ' days')::interval
+                        AND clk.start_at >= NOW() - ($${params.length} || ' days')::interval`;
       }
+      const { clockStartLateralSql } = require('../utils/reviewClockStart');
       where.push(`reviewers.phone8 IN (
         SELECT ri.phone8 FROM review_index ri
         LEFT JOIN order_submissions os ON os.sheet_id = ri.sheet_id AND os.tab_name = ri.tab_name
               AND os.sheet_row = ri.row_index AND os.deleted_at IS NULL
+        JOIN LATERAL (${clockStartLateralSql({ alias: 'ri', submittedAt: 'os.submitted_at' })}) clk ON TRUE
         WHERE ${cond}
         GROUP BY ri.phone8)`);
     }
@@ -3527,7 +3743,10 @@ router.post('/worktable/dup-watch', authMiddleware, adminOrMasterMiddleware, asy
    ★ 리뷰어에게 다시 받을 필요가 없는 건들이다(이미 낸 증빙).
    ★ 경로가 /api/trackb/* 인 이유 = 인트라넷 SSO 토큰(via:'intranet')은 /api/diag/* 에 도달 불가.
    ★ 게이트는 원본 감사(/api/diag/no-capture-audit)와 같은 adminOrMaster — 넓히지 않는다
-     (파일명·수취인 등 PII 가 실린다). */
+     (파일명·수취인 등 PII 가 실린다).
+   ★ 아래 require 를 지우지 말 것 — 코드 다이어트(6a097320, 결정 186)에서 맨 위 require 가 함께 지워져
+     두 경로가 "captureLinkBackfill is not defined" 로 500 이 났다(2026-11-10 발견 · 회귀가드 captureLinkRoutesRequire). */
+const captureLinkBackfill = require('../services/captureLinkBackfill.service');
 router.get('/capture-link/audit', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   try {
     const r = await captureLinkBackfill.auditCaptureLinks({
@@ -3986,8 +4205,14 @@ router.get('/payment/batches', authMiddleware, adminOrMasterMiddleware, async (r
 router.get('/payment/batch/:id/file', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   let client;
   try {
+    // 동시진행: 회차 행 잠금보다 먼저 정렬된 lifecycle 잠금을 잡아야 한다(결정 108 순서 위에 얹음).
+    // 발견은 트랜잭션 밖에서 읽기만 하고, 잠근 뒤 같은 출처인지 다시 확인한다.
+    const dualLifecycle = require('../services/dualChannelLifecycle.service');
+    const dualScope = await dualLifecycle.discoverDualScope(pool, [{ batchId: String(req.params.id) }]);
     client = await pool.connect();
     await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+    await dualLifecycle.lockDualScopeInTx(client, dualScope);
+    await dualLifecycle.assertDualProvenanceUnchanged(client, dualScope);
     // 같은 회차의 동시 최초 다운로드도 직렬화한다. 첫 요청이 검증·기록을 마칠 때까지
     // 다른 요청은 이 행 잠금 뒤에서 기다린다.
     const out = await paymentSvc.getBatch(req.params.id, { db: client, lock: true });
@@ -4007,9 +4232,15 @@ router.get('/payment/batch/:id/file', authMiddleware, adminOrMasterMiddleware, a
     if (Number(out.batch.downloadCount || 0) === 0) {
       // 검증 대상 제출·검수 행을 잠근 채 파일 생성과 다운로드 기록까지 끝낸다.
       // 그 사이 영수증 반려·교체·재배정이 끼어 지급 근거가 바뀌지 않는다.
-      const receiptCheck = await paymentSvc.checkBatchReceiptEligibility(out, { db: client, lock: true });
+      const receiptCheck = await paymentSvc.checkBatchReceiptEligibility(out, { db: client, lock: true, lockedScope: dualScope });
       if (!receiptCheck.ok) {
         await client.query('ROLLBACK');
+        // 결정 349 ④ — 동시진행 작업표의 묶음 아닌 항목은 영수증 문제가 아니다(사람이 할 일이 다르다).
+        if (receiptCheck.blocked.some(x => (x.reasons || []).some(r => r === 'dual_bundle_incomplete' || r === 'dual_bundle_check_failed'))) {
+          return res.status(409).json({ ok: false, code: 'dual_bundle_incomplete',
+            error: '네이버·쿠팡 동시진행 작업인데 두 구매처가 묶이지 않은 주문이 들어 있습니다. 이 대량이체를 취소하고, 그 주문을 동시진행으로 보완한 뒤 새 대량이체를 만들어 주세요.',
+            blocked: receiptCheck.blocked.map(x => ({ reviewerName: x.reviewerName })) });
+        }
         return res.status(409).json({ ok: false, code: 'cash_receipt_not_verified',
           error: '대량이체 생성 후 현금영수증 상태가 변경되었습니다. 이 대량이체를 취소하고 검수 완료 후 새 대량이체를 만들어 주세요.',
           blocked: receiptCheck.blocked.map(x => ({ reviewerName: x.reviewerName })) });
@@ -4184,6 +4415,33 @@ router.post('/payment/result-auto-apply', authMiddleware, adminOrMasterMiddlewar
   } catch (err) { _resultErr(err, res, next); }
 });
 
+// 홈의 회차에 결속된 입구 — 파일의 실제 회차를 읽기 전용으로 찾고 일치할 때만 기존 반영 엔진으로 전달한다.
+router.post('/payment/batch/:id/home-result-auto-apply', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  const batchId = String(req.params.id || '');
+  if (!_UUID_RE.test(batchId)) return res.status(400).json({ ok: false, code: 'bad_request', error: '대량이체 id 형식이 올바르지 않습니다.' });
+  let payload;
+  try {
+    const b = req.body || {};
+    const base64 = b.base64 || b.file;
+    const found = await paymentResultSvc.findBatchForResultFile({ fileName: b.fileName, base64 });
+    if (String(found.batchId).toLowerCase() !== batchId.toLowerCase()) {
+      return res.status(409).json({ ok: false, code: 'wrong_batch', error: '이 파일은 선택한 대량이체의 결과가 아닙니다. 파일을 다시 확인해 주세요.' });
+    }
+    const out = await paymentResultSvc.autoApplyResultFile({
+      batchId: found.batchId, fileName: b.fileName, base64, by: _by(req), notifyFailed: b.notifyFailed !== false,
+    });
+    // 이미 반영된 파일의 재시도도 알림만 다시 맞춘다(직전 입금 성공 뒤 알림 갱신 실패 복구).
+    // true 는 호출 완료일 뿐, 내부 대조가 전부 끝났다는 뜻은 아니다.
+    const opsRefresh = out.ok === true && (out.autoApplied === true || found.pending === 0)
+      ? await _refreshOpsChecks(_by(req)) : null;
+    payload = { ...out, found, alreadyDone: !found.pending, opsRefresh,
+      ...(opsRefresh === false ? { opsWarning: '입금 결과는 유지됩니다. 홈 확인 목록을 갱신하지 못했으니 같은 파일로 다시 확인해 주세요.' } : {}),
+    };
+  } catch (err) { return _resultErr(err, res, next); }
+  res.json(payload);
+  _archiveSoon();
+});
+
 // 이체결과 파일 드라이브 보관 현황(결정 316) — 읽기만. 보관은 뒤에서(cron·kickSoon) 하고 반영과 무관하다.
 router.get('/payment/result-archive', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   try { res.json({ ok: true, ...(await paymentResultArchiveSvc.status()) }); }
@@ -4294,8 +4552,8 @@ router.post('/ops-checks/:id/manager-answer', authMiddleware, adminOrMasterMiddl
   }
 });
 async function _refreshOpsChecks(by) {
-  try { await opsCheckSvc.refreshBankChecks({ by }); }
-  catch (e) { logger.warn(`[opsCheck] 확인할 것 갱신 실패(통장·확정은 그대로): ${e.message}`); }
+  try { await opsCheckSvc.refreshBankChecks({ by }); return true; }
+  catch (e) { logger.warn(`[opsCheck] 확인할 것 갱신 실패(통장·확정은 그대로): ${e.message}`); return false; }
 }
 // 결정 324 — 작업표 빈 줄이 없어 구매양식이 작업표에 못 들어간 주문(홈 전용 · 은행 목록·담당자 질문과 섞지 않는다).
 const slotCheckSvc = require('../services/workboardSlotOpsCheck.service');

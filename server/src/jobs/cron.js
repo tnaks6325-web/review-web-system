@@ -266,6 +266,26 @@ function startCronJobs() {
     }, { timezone: 'Asia/Seoul' });
   }
 
+  // ── 이체은행 [자동] + 리뷰오더 물건비 업체입금 → 입금 방식 자동 저장 (결정 369 2단계): 매시 41분 ──
+  //   업체 연결·공고 저장 직후 훅이 먼저 처리하고, 이 점검은 놓친 것(훅 실패·다른 경로로 연결된 업체)을 줍는다.
+  //   ★ 사람이 고른 이체은행은 건드리지 않는다([자동]일 때만) · 저장은 기존 창구(guardTransferBankWrite).
+  //   되돌리기 = Railway `AUTO_PAYOUT_MODE_CRON=0`.
+  if (process.env.AUTO_PAYOUT_MODE_CRON !== '0') {
+    const apSchedule = process.env.AUTO_PAYOUT_MODE_CRON_SCHEDULE || '41 * * * *';
+    let apRunning = false;
+    cron.schedule(apSchedule, async () => {
+      if (apRunning) return;
+      apRunning = true;
+      try {
+        const { withJobLock } = require('../utils/jobLock');
+        const r = await withJobLock('auto_payout_mode', () => require('../services/advertiserPayoutAuto.service').applyAutoPayout());
+        if (r && r.applied && r.applied.length) logger.info(`[CRON-AutoPayout] 자동 설정 ${r.applied.length}건`);
+      } catch (err) {
+        logger.error(`[CRON-AutoPayout] error: ${err.message}`);
+      } finally { apRunning = false; }
+    }, { timezone: 'Asia/Seoul' });
+  }
+
   // ── 명의 카드 거울(조각 2-1 · 결정 기록 176): 10분마다 카드를 리뷰어 정보(sub_accounts)에 맞춘다 ──
   //   ★ 저장 경로 19곳은 건드리지 않는다 — 달라진 리뷰어만 짧은 트랜잭션으로 맞춘다(FOR NO KEY UPDATE + lock_timeout).
   //   ★ 아직 아무도 카드를 읽지 않으므로 최대 10분 늦어도 영향 없다. 되돌리기 = Railway `IDENTITY_CARDS_RECONCILE=0`.
@@ -563,6 +583,12 @@ function startCronJobs() {
     }
   }, { timezone: 'Asia/Seoul' });
 
+  // ── 결정 356: 차례 타이머 불변식 점검(읽기 전용) — 같은 소유자·공고에서 동시에 진행 중인 명의 · 0분 차례 ──
+  cron.schedule('*/10 * * * *', async () => {
+    try { await require('../services/campaignHoldChain.service').auditChains(pool); }
+    catch (err) { logger.warn(`[CRON-HoldChainAudit] ${err.message}`); }
+  }, { timezone: 'Asia/Seoul' });
+
   // ── 입금 통장 자동 받기(사용자 확정 2026-10-28 · 결정 304): 5분마다 '받을 때인지'만 본다 ──
   //   이체 파일 다운로드 뒤 1시간 안 = 5분마다 · 1~2시간 = 30분마다 · 그 뒤 = 안 받는다(팝빌은 조금만).
   //   받은 뒤 회차 자동 확정(맞는 사람만) + 「오늘 확인할 것」 갱신. 은행마다 3분 칸 잡기가 있어 화면 받기와 겹쳐도 한 번만 받는다.
@@ -615,6 +641,38 @@ function startCronJobs() {
         resultArchiveRunning = false;
       }
     }, { timezone: 'Asia/Seoul' });
+  }
+
+  // Independent backup scheduler: no business advisory lock or business pool.
+  // Each operation fences itself with durable scan/outbox leases.
+  if (require('../services/imageBackup.service').enabled()) {
+    const imageBackupTicks = new Set();
+    const guarded = async (lane, fn) => {
+      if (imageBackupTicks.has(lane)) return;
+      imageBackupTicks.add(lane);
+      try { await fn(); }
+      catch (_) { logger.warn('[image-backup] BACKUP_JOB_FAILED'); }
+      finally { imageBackupTicks.delete(lane); }
+    };
+    cron.schedule('*/15 * * * * *', () => guarded('drain', () =>
+      require('../services/imageBackup.service').drainOnce({limit:1})), {timezone:'Asia/Seoul'});
+    cron.schedule('* * * * *', () => guarded('resume', async () => {
+      const b = require('../services/imageBackup.service');
+      const pool = require('../db/imageBackupPool').getPool();
+      if (!(await b.checkBackupSchema({pool})).ready) return;
+      const r = await pool.query("SELECT id FROM image_backup_scans WHERE state IN ('running','incomplete','publishing') LIMIT 1");
+      if (r.rows.length) await require('../services/imageBackupScan.service').scanStep({scanId:r.rows[0].id,budgetMs:10000});
+    }), {timezone:'Asia/Seoul'});
+    cron.schedule('30 3 * * *', () => guarded('nightly', async () => {
+      const scan = require('../services/imageBackupScan.service');
+      try {
+        const s = await scan.startScan();
+        await scan.scanStep({scanId:s.id,budgetMs:10000});
+      } finally {
+        // 결정 368 참조 사진: bounded, idempotent gap sweep (OFF while IMAGE_BACKUP_REFERENCED_ROOT_IDS is empty).
+        await scan.enqueueReferencedGaps({limit:300});
+      }
+    }), {timezone:'Asia/Seoul'});
   }
 
   // ── 리뷰 미작성 알림톡: 기본 OFF, KST 10~18시 매시 ──

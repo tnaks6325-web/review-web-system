@@ -15,6 +15,7 @@ const { getStatus: getSSEStatus } = require('./utils/sse');
 const indexRoutes    = require('./routes/index.routes');
 const tabRoutes      = require('./routes/tabconfig.routes');
 const reviewerRoutes = require('./routes/reviewer.routes');
+const { createPurchaseCaptureRouters } = require('./routes/purchaseCapture.routes');
 const adminRoutes    = require('./routes/admin.routes');
 const driveRoutes    = require('./routes/drive.routes');
 const shortRoutes    = require('./routes/shortlink.routes');
@@ -49,7 +50,12 @@ app.use(morgan('combined'));
 // 제한기에 의해 바로 끝나는 429도 관측해야 실제 제한 경로를 추적할 수 있다.
 // rateLimiter 뒤에 두면 429는 finish 메트릭 자체를 남기지 못해 오류율 0%로 보인다.
 app.use(metricsMiddleware);
+// ★ 결정 354 — 사진 빠른 길: Pages Function 의 내부 생성 입구는 **열쇠(X-Img-Key)가 맞을 때만** 속도 제한 앞에서 처리
+//   (Cloudflare 의 몇 개 주소로 몰려 와 주소별 분당 120 에 걸린다). 열쇠 없음·틀림은 제한을 거친 뒤 401.
+const imageEdgeRoutes = require('./routes/imageEdge.routes');
+imageEdgeRoutes.mount(app, { beforeLimiter: true });
 app.use('/api/', rateLimiter);
+imageEdgeRoutes.mount(app, { beforeLimiter: false });   // 일괄 서명 · 내부 입구(나머지) · 옛 통로 카운터
 
 // PR preview can be pointed at production data for verification.  Keep this
 // enforcement on the server (not only in the UI) so an accidental save request
@@ -73,7 +79,13 @@ app.use('/api/index',     indexRoutes);
 app.use('/api/tab',       tabRoutes);
 
 // 리뷰어 관리 (Section 7)
+// ★ 결정 427 — 리뷰어 화면 사건 횟수(POST /api/reviewer/ui-event · 로그인 없음 · 개인정보 0). reviewerRoutes 보다 먼저(그쪽 미들웨어를 거치지 않게).
+app.use('/api/reviewer',  require('./routes/reviewerUiEvent.routes'));
 app.use('/api/reviewer',  reviewerRoutes);
+// 구매사진 셀프 보완: 기존 일반 업로드·명의/지급 처리와 분리된 인증 경로.
+const purchaseCaptureRouters = createPurchaseCaptureRouters();
+app.use('/api/reviewer', purchaseCaptureRouters.reviewerRouter);
+app.use('/api/trackb', purchaseCaptureRouters.staffRouter);
 
 // 관리자 인증 + Staff (Section 8)
 app.use('/api/admin',     adminRoutes);

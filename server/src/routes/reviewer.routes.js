@@ -14,6 +14,7 @@ const {
   handleReviewerProfile,
 } = require('../services/reviewer.service');
 const pool = require('../db/pool');
+const { isDualBundleSql, dualCaptureCompleteSql } = require('../utils/dualCaptureComplete');
 const { logger } = require('../utils/logger');
 const { addClient, emitCsInquiry } = require('../utils/sse');
 const { _getReviewerPhoneList, PAYMENT_COL_KEYWORDS } = require('../services/search.service');
@@ -781,7 +782,7 @@ router.post('/identity-fold-notice/dismiss', reviewerSessionMiddleware, async (r
 });
 
 // GET /api/reviewer/overdue-review-warning — 로그인 시 보여줄 가장 오래된 리뷰 미제출 1건.
-// 구매양식 제출 뒤 10일이 지난 주문 중 현재 리뷰내역의 참여행과 연결된 건만 고른다.
+// 구매양식 제출 뒤 10일이 지난 주문 중 현재 리뷰내역의 참여행과 연결된 건만 고른다(네이버예약리뷰 줄 제외 — 결정 425).
 // 경고 표시 여부는 캠페인 참여 제한과 무관하며 이 API는 읽기만 수행한다.
 router.get('/overdue-review-warning', reviewerSessionMiddleware, async (req, res, next) => {
   try {
@@ -951,6 +952,14 @@ router.get('/overdue-review-warning', reviewerSessionMiddleware, async (req, res
          AND NOT COALESCE(cp.owner_work_submitted, FALSE)
          AND NOT COALESCE(ri.is_submitted, FALSE)
          AND ${require('../services/reviewObligation.service').unfulfilledSql('ri')}
+         /* 결정 425(사용자 확정 2026-11-25 「①」): 네이버예약리뷰 줄은 이 경고에서 뺀다 — 「제출 뒤 10일」의 제출 = 예약 직후 낸
+            예약내역이라 방문도 하기 전에 「리뷰 미제출 · N일 경과」가 뜬다. 예약 줄은 결정 422 의 「내일/오늘 마감」(이용일 기준)만.
+            ★ 화면이 아니라 여기서 빼는 이유: 가장 오래된 1건이 예약 줄이면 다른 종류의 진짜 경고까지 같이 사라진다(다음 건을 고른다).
+            ★ 판정 = bookingTabSql 하나(자리표가 있거나 탭 종류 booking) — 확실히 예약일 때만 뺀다(종류 모름 = 종전대로 띄운다). */
+         AND NOT ${require('../utils/bookingTabSql').bookingTabSql('ri.sheet_id', 'ri.tab_name')}
+         /* 결정 434 사용자 확정(2026-11-28): 영수증리뷰 줄도 뺀다(425 를 영수증에도) — 리뷰 기한(참여 + N일 · 최대 30)이 10일보다 길면
+            마감 전에 「N일 경과」가 뜬다. 영수증 줄은 「내일/오늘 마감」 안내 + 마감 전날 알림톡만. 판정 = utils/receiptTabSql 하나(확실히 영수증일 때만). */
+         AND NOT ${require('../utils/receiptTabSql').receiptTabSql('ri.sheet_id', 'ri.tab_name')}
          AND COALESCE(cp.owner_link_count, 1) = 1
          AND NOT EXISTS (
            SELECT 1 FROM review_closed_targets rrs
@@ -1651,6 +1660,8 @@ router.post('/cs/upload', imageApiLimiter, async (req, res, next) => {
     if (!/\.[a-z0-9]+$/i.test(name)) name += '.' + ext;
 
     const up = await drive.uploadFileBase64(data, name, mime || 'image/png', folderId, { shareAnyone: true });
+    // 결정 352 — 주소를 돌려주기 전에 guide-image 허용 목록에 등록(올린 즉시 열리게).
+    await require('../services/imageAllowlist.service').registerGuideImage(up.id, 'upload:cs-reviewer');
     const base = (process.env.PUBLIC_API_URL || ('https://' + req.get('host'))).replace(/\/+$/, '');
     res.json({ ok: true, url: `${base}/api/order/guide-image/${up.id}` });
   } catch (err) {
@@ -1796,8 +1807,89 @@ router.get('/cs/messages', async (req, res, next) => {
   }
 });
 
+// ── 1:1문의 다시 보내기 중복 방지(결정 361 · migration 221) ──
+//   대화창이 쓴 글 하나마다 키(clientMsgId)를 만들어, 같은 글을 다시 보낼 때마다 같은 키를 싣는다.
+//   서버는 (문의방, 키) 로 한 번만 저장한다 — 시간 초과·끊김으로 응답만 못 받은 첫 전송이 이미
+//   저장됐으면, 다시 보내기는 새로 저장·관리자 알림·웹훅·미확인 숫자 증가 없이 **저장된 메시지를 성공으로** 돌려준다.
+//   ★ 키가 없거나 모양이 틀리면 종전 경로 그대로(구버전 화면 = 동작 불변).
+//   ★ 키 모양 판정·내용 비교는 `utils/csClientMsgId` 단일 출처 — 직원 답장(결정 362)과 같은 규칙.
+const { normalizeCsClientMsgId: _csClientMsgId, sameCsPayload: _sameCsPayload } = require('../utils/csClientMsgId');
+// 스레드 upsert (xmax=0 → 신규 insert) — 종전 경로와 키 경로가 같은 문장을 쓴다(사본 금지).
+const CS_THREAD_UPSERT_SQL = `
+      INSERT INTO cs_threads
+        (reviewer_phone8, reviewer_name, campaign_key, campaign_label, campaign_source,
+         status, last_message_at, last_message_preview, admin_unread_count)
+      VALUES ($1,$2,$3,$4,$5,'open',NOW(),$6,1)
+      ON CONFLICT (reviewer_phone8, campaign_key) DO UPDATE SET
+        reviewer_name = EXCLUDED.reviewer_name,
+        campaign_label = EXCLUDED.campaign_label,
+        campaign_source = EXCLUDED.campaign_source,
+        status = 'open',
+        last_message_at = NOW(),
+        last_message_preview = EXCLUDED.last_message_preview,
+        admin_unread_count = cs_threads.admin_unread_count + 1,
+        updated_at = NOW()
+      RETURNING id, (xmax = 0) AS "isNew"
+    `;
+const CS_FIND_BY_CLIENT_ID_SQL =
+  `SELECT id, sender_name AS "senderName", content, image_urls AS "imageUrls", created_at AS "createdAt"
+     FROM cs_messages
+    WHERE thread_id = $1 AND client_msg_id = $2 AND sender_role = 'reviewer'
+    LIMIT 1`;
+/** 키가 있는 전송 — 한 트랜잭션 안에서 「문의방 잠금 → 같은 키 확인 → 저장」.
+ *  ★ 문의방 upsert 가 그 방 줄을 잠그므로 같은 방 동시 전송은 줄을 서고, 뒤에 선 쪽은 앞쪽이 COMMIT 한
+ *    메시지를 다음 문장(READ COMMITTED 새 스냅숏)에서 본다. 같은 키가 이미 있으면 ROLLBACK(미확인 +1·미리보기 갱신까지 되돌림).
+ *    최후 방어선은 부분 유일 색인(uq_cs_messages_thread_client_msg) — 23505 는 저장된 쪽을 다시 읽어 같은 처리.
+ *  반환: { kind:'new', threadId, isNew, row } | { kind:'dup', threadId, row } | { kind:'conflict', threadId }
+ *        | null(이 칸이 아직 없는 DB — 종전 경로로 접는다: 보내기는 살리고 중복 방지만 빠진다). */
+async function _csSendWithClientId({ phone8, reviewerName, campaignKey, campaignLabel, source, content, imageUrls, clientMsgId }) {
+  const client = await pool.connect();
+  let threadId = null;
+  try {
+    await client.query('BEGIN');
+    const { rows: tRows } = await client.query(CS_THREAD_UPSERT_SQL, [phone8, reviewerName, campaignKey, campaignLabel, source,
+      (content || `사진 ${imageUrls.length}장`).slice(0, 120)]);
+    threadId = tRows[0].id;
+    const isNew = tRows[0].isNew;
+    const { rows: found } = await client.query(CS_FIND_BY_CLIENT_ID_SQL, [threadId, clientMsgId]);
+    if (found.length) {
+      await client.query('ROLLBACK');
+      return _sameCsPayload(found[0], content, imageUrls)
+        ? { kind: 'dup', threadId, row: found[0] }
+        : { kind: 'conflict', threadId };
+    }
+    const { rows: mRows } = await client.query(
+      `INSERT INTO cs_messages (thread_id, sender_role, sender_name, content, image_urls, client_msg_id)
+       VALUES ($1, 'reviewer', $2, $3, $4::jsonb, $5) RETURNING id, created_at AS "createdAt"`,
+      [threadId, reviewerName, content, JSON.stringify(imageUrls), clientMsgId]
+    );
+    await client.query('COMMIT');
+    return { kind: 'new', threadId, isNew, row: mRows[0] };
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (_) { /* 이미 정리됨 */ }
+    if (err && err.code === '42703') {
+      logger.warn(`[cs] client_msg_id 칸 없음(migration 221 미적용) — 중복 방지 없이 종전 경로로 보냄: ${err.message}`);
+      return null;
+    }
+    if (err && err.code === '23505' && threadId) {
+      // 같은 연결로 다시 읽는다(ROLLBACK 뒤라 자동 커밋 — 연결을 하나 더 빌리지 않는다).
+      const { rows: again } = await client.query(CS_FIND_BY_CLIENT_ID_SQL, [threadId, clientMsgId]);
+      if (again.length) {
+        return _sameCsPayload(again[0], content, imageUrls)
+          ? { kind: 'dup', threadId, row: again[0] }
+          : { kind: 'conflict', threadId };
+      }
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 // POST /api/reviewer/cs/message — 문의 메시지 전송(스레드 upsert + 관리자 알림 + 웹훅)
-// body: { phone8, name, campaignKey, campaignLabel, campaignSource, content, imageUrls? }
+// body: { phone8, name, campaignKey, campaignLabel, campaignSource, content, imageUrls?, clientMsgId? }
+//   clientMsgId(결정 361): 같은 글의 다시 보내기면 이미 저장된 메시지를 { ok:true, threadId, message, duplicate:true } 로 돌려준다.
+//   같은 키인데 글·사진이 다르면 409 { ok:false, code:'cs_client_msg_conflict' } — 접어서 성공으로 답하지 않는다(결정 262 와 같은 원칙).
 router.post('/cs/message', async (req, res, next) => {
   try {
     const b = req.body || {};
@@ -1820,35 +1912,43 @@ router.post('/cs/message', async (req, res, next) => {
     const { rows: rev } = await pool.query(`SELECT name FROM reviewers WHERE phone8 = $1 LIMIT 1`, [phone8]);
     const reviewerName = (rev[0] && rev[0].name) || (b.name || '').toString().trim() || '리뷰어';
 
-    // 스레드 upsert (xmax=0 → 신규 insert)
-    const { rows: tRows } = await pool.query(`
-      INSERT INTO cs_threads
-        (reviewer_phone8, reviewer_name, campaign_key, campaign_label, campaign_source,
-         status, last_message_at, last_message_preview, admin_unread_count)
-      VALUES ($1,$2,$3,$4,$5,'open',NOW(),$6,1)
-      ON CONFLICT (reviewer_phone8, campaign_key) DO UPDATE SET
-        reviewer_name = EXCLUDED.reviewer_name,
-        campaign_label = EXCLUDED.campaign_label,
-        campaign_source = EXCLUDED.campaign_source,
-        status = 'open',
-        last_message_at = NOW(),
-        last_message_preview = EXCLUDED.last_message_preview,
-        admin_unread_count = cs_threads.admin_unread_count + 1,
-        updated_at = NOW()
-      RETURNING id, (xmax = 0) AS "isNew"
-    `, [phone8, reviewerName, campaignKey, campaignLabel, source,
-        (content || `사진 ${imageUrls.length}장`).slice(0, 120)]);
-    const threadId = tRows[0].id;
-    const isNew = tRows[0].isNew;
+    // ★ 결정 361 — 키가 있으면 「같은 방·같은 키는 한 번만」. 다시 보내기면 저장·알림·웹훅 없이 저장된 메시지로 답한다.
+    const clientMsgId = _csClientMsgId(b.clientMsgId);
+    const keyed = clientMsgId
+      ? await _csSendWithClientId({ phone8, reviewerName, campaignKey, campaignLabel, source, content, imageUrls, clientMsgId })
+      : null;
+    if (keyed && keyed.kind === 'conflict') {
+      return res.status(409).json({ ok: false, code: 'cs_client_msg_conflict',
+        error: '같은 메시지를 다시 보내는 중 내용이 바뀌었어요. 한 번 더 보내 주세요.' });
+    }
+    if (keyed && keyed.kind === 'dup') {
+      const r = keyed.row;
+      return res.json({ ok: true, threadId: keyed.threadId, duplicate: true, message: {
+        id: r.id, threadId: keyed.threadId, senderRole: 'reviewer', senderName: r.senderName || reviewerName,
+        content: r.content, imageUrls: Array.isArray(r.imageUrls) ? r.imageUrls : [], createdAt: r.createdAt,
+      } });
+    }
 
-    const { rows: mRows } = await pool.query(
-      `INSERT INTO cs_messages (thread_id, sender_role, sender_name, content, image_urls)
-       VALUES ($1, 'reviewer', $2, $3, $4::jsonb) RETURNING id, created_at AS "createdAt"`,
-      [threadId, reviewerName, content, JSON.stringify(imageUrls)]
-    );
+    let threadId, isNew, mRow;
+    if (keyed) {
+      ({ threadId, isNew, row: mRow } = keyed);
+    } else {
+      // 종전 경로(키 없음 · 구버전 화면 · 칸 없는 DB) — 동작 불변
+      const { rows: tRows } = await pool.query(CS_THREAD_UPSERT_SQL, [phone8, reviewerName, campaignKey, campaignLabel, source,
+          (content || `사진 ${imageUrls.length}장`).slice(0, 120)]);
+      threadId = tRows[0].id;
+      isNew = tRows[0].isNew;
+
+      const { rows: mRows } = await pool.query(
+        `INSERT INTO cs_messages (thread_id, sender_role, sender_name, content, image_urls)
+         VALUES ($1, 'reviewer', $2, $3, $4::jsonb) RETURNING id, created_at AS "createdAt"`,
+        [threadId, reviewerName, content, JSON.stringify(imageUrls)]
+      );
+      mRow = mRows[0];
+    }
     const message = {
-      id: mRows[0].id, threadId, senderRole: 'reviewer', senderName: reviewerName,
-      content, imageUrls, createdAt: mRows[0].createdAt,
+      id: mRow.id, threadId, senderRole: 'reviewer', senderName: reviewerName,
+      content, imageUrls, createdAt: mRow.createdAt,
     };
 
     // 관리자 실시간 알림 (대시보드 뱃지/토스트/목록 갱신)
@@ -2039,7 +2139,8 @@ router.get('/my-missing-captures', async (req, res, next) => {
              COALESCE(NULLIF(rc.linked_tab_name, ''), os.tab_name) AS "captureTabName",
              COALESCE(NULLIF(rc.title, ''), NULLIF(wt.display_name, ''), NULLIF(wt.tab_name, ''),
                       NULLIF(tc.display_name, ''), NULLIF(tc.campaign_name, '')) AS "displayName",
-             COALESCE(NULLIF(rc.title, ''), NULLIF(tc.campaign_name, '')) AS "campaignName"
+             COALESCE(NULLIF(rc.title, ''), NULLIF(tc.campaign_name, '')) AS "campaignName",
+             ${isDualBundleSql('os')} AS "dualBundle"
         FROM order_submissions os
         LEFT JOIN tab_configs tc ON tc.sheet_id = os.sheet_id AND tc.tab_name = os.tab_name
         LEFT JOIN campaign_applications ca ON ca.id = os.campaign_application_id
@@ -2049,6 +2150,9 @@ router.get('/my-missing-captures', async (req, res, next) => {
        WHERE RIGHT(regexp_replace(COALESCE(os.phone, ''), '[^0-9]', '', 'g'), 8) = $1
          AND os.deleted_at IS NULL
          AND os.capture_uploaded_at IS NULL
+         /* ★★ 네이버·쿠팡 동시진행 묶음 주문은 사진을 구매처별 표에 두고 위 옛 칸을 채우지 않는다(결정 338).
+            두 구매처 사진이 다 있으면 보완 대상이 아니다(결정 355 — 2026-11-09 묶음 17건 전부 오판). */
+         AND NOT ${dualCaptureCompleteSql('os')}
          /* 구매 캡처가 빠졌더라도, 연결된 참여 작업의 리뷰가 제출완료라면 이미 끝난
             작업이다. 홈과 리뷰 내역 상단의 보완 알림에서 다시 독촉하지 않는다.
             campaign_participants.order_submission_id → 작업표 행의 불변 주문 링크로만
@@ -2081,6 +2185,9 @@ router.get('/my-missing-captures', async (req, res, next) => {
        LIMIT 30`, [phone8, String(days), cutoff]);
 
     const items = await Promise.all(rows.map(async row => {
+      /* 동시진행 묶음 주문은 옛 1장 첨부 세션을 받을 수 없다(서버가 일부러 막는다 — 결정 338).
+         세션 발급을 시도하지 않고 표시만 내려 화면이 "담당자에게 문의" 로 안내한다(결정 355). */
+      if (row.dualBundle) return { ...row, dualBundle: true, captureSession: null };
       try {
         const captureSession = await purchaseSessions.issueForOrder({
           orderSubmissionId: row.id,

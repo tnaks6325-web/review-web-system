@@ -270,6 +270,22 @@ function _stagedLabelMatches(label, key, productName = '') {
 }
 
 /**
+ * 「상품 · 옵션」 빈 줄(option_text 에 ' · ' 가 든 줄) 가운데 이 주문 옵션(key · 그 옵션의 공고 상품 이름)과 같은 선택인 줄 — 순수 함수.
+ *   상품 이름까지 맞는 줄 → 없으면 작업표의 「상품 · 옵션」 표식이 **상품 하나뿐**일 때만 옵션만으로 짝짓는다(공고에서 상품 표기만 고친 경우).
+ * ★ 주문 줄 고르기(_stagedSlotCandidates)와 작업보드 옵션 줄 다시 나누기(worktableOptionSlots · 결정 394)가 **이 함수 하나**를 쓴다(짝 규칙 사본 금지).
+ * @param rows [{option_text, …}] — 같은 작업표의 「상품 · 옵션」 빈 줄들
+ */
+function stagedSlotRows(rows, key, productName = '') {
+  const list = (rows || []).filter(r => r && String(r.option_text == null ? '' : r.option_text).includes(' · '));
+  if (!key || !list.length) return [];
+  const exact = productName ? list.filter(r => _stagedLabelMatches(r.option_text, key, productName)) : [];
+  if (exact.length) return exact;
+  const { parseSelectionKey } = require('./productOptions.service');
+  const products = new Set(list.map(r => parseSelectionKey(r.option_text)).filter(Boolean).map(s => _normLabel(s.productName)));
+  return products.size === 1 ? list.filter(r => _stagedLabelMatches(r.option_text, key)) : [];
+}
+
+/**
  * ★★ v2 작업표(상품 1개 + 옵션 여러 개) — 주문 옵션 키와 **같은 선택의 「상품 · 옵션」 빈 줄** 후보 (2026-10-26 로컬 전과정 실테스트에서 발견).
  *   v2 접수는 빈 줄에 `selectionKey`(「에코 미니 가습기 300ml · 화이트」)를 적고, 공고 옵션 이름은 「화이트」라
  *   `option_text = 옵션 키` 조건에 영영 안 걸렸다 → 빈 줄 10개를 두고 주문마다 **정원 밖 새 줄**이 붙었다.
@@ -298,12 +314,7 @@ async function _stagedSlotCandidates(client, { sheetId, tabName, workboardId, ke
       productName = String((po[0] && po[0].product_name) || '').trim();
     }
     await client.query('RELEASE SAVEPOINT slot_pick_staged');
-    if (!rows.length) return [];
-    const exact = productName ? rows.filter(r => _stagedLabelMatches(r.option_text, key, productName)) : [];
-    if (exact.length) return exact;
-    const { parseSelectionKey } = require('./productOptions.service');
-    const products = new Set(rows.map(r => parseSelectionKey(r.option_text)).filter(Boolean).map(s => _normLabel(s.productName)));
-    return products.size === 1 ? rows.filter(r => _stagedLabelMatches(r.option_text, key)) : [];
+    return stagedSlotRows(rows, key, productName);
   } catch (e) {
     try { await client.query('ROLLBACK TO SAVEPOINT slot_pick_staged'); } catch (_) {}
     logger.warn(`[sheetlessOrder] 「상품 · 옵션」 빈 줄 조회 실패(종전대로 진행): ${e.message}`);
@@ -340,13 +351,43 @@ async function _productWriteFor(client, { sheetId, tabName, workboardId, product
       [sheetId, tabName, workboardId]);
     allLabels = [...new Set([...own, ...lr.map(x => x.l)])];
   } catch (_) { /* 후보 표기만으로 판정 */ }
+  /* ★★ 결정 346(R2) — 작업표 상품 표기가 1종뿐이어도(상품 계획이 상품 칸에만 있어 배정 표식이 비어 있는 표 등),
+       연결 공고가 상품 2종 이상이고 산 상품이 그 표기와 짝지어지지 않으면 **다른 상품**이다 → 산 상품으로 적는다.
+       종전엔 1종으로 보고 덮지 않아, 고등어 줄에 옥돔 주문이 들어가도 「고등어」가 남았다.
+     ★ 공고가 1종·없음·조회 실패 = 종전 그대로(상품 1개 공고는 표기가 달라도 같은 상품 — 결정 252).
+     ★ SAVEPOINT 격리 · throw 없음. 끄는 스위치 `WORKTABLE_SLOT_PRODUCT_GUARD=0`. */
+  if (allLabels.length === 1 && productPick && !resolveProductLabel(productPick, allLabels)
+      && process.env.WORKTABLE_SLOT_PRODUCT_GUARD !== '0') {
+    let campLabels = [];
+    await client.query('SAVEPOINT slot_pick_camp_products');
+    try {
+      const { rows: cp } = await client.query(
+        `SELECT DISTINCT btrim(COALESCE(NULLIF(o.product_name, ''), o.opt_key)) AS l
+           FROM recruit_campaigns rc
+           JOIN campaign_options o ON o.campaign_id = rc.id
+           LEFT JOIN tab_configs tc ON tc.sheet_id = $1 AND tc.tab_name = $2
+          WHERE rc.linked_sheet_id = $1
+            AND (rc.linked_tab_name = $2 OR (COALESCE(tc.tab_gid, '') <> '' AND rc.linked_tab_gid = tc.tab_gid))
+            AND rc.archived_at IS NULL
+            AND COALESCE(btrim(COALESCE(NULLIF(o.product_name, ''), o.opt_key)), '') <> ''`, [sheetId, tabName]);
+      await client.query('RELEASE SAVEPOINT slot_pick_camp_products');
+      const norm = v => String(v || '').replace(/\s+/g, '').toLowerCase();
+      campLabels = [...new Map(cp.map(x => [norm(x.l), x.l])).values()];
+    } catch (e) {
+      try { await client.query('ROLLBACK TO SAVEPOINT slot_pick_camp_products'); } catch (_) {}
+      logger.warn(`[sheetlessOrder] 공고 상품 조회 실패(종전대로 — 상품 1종 표로 본다): ${e.message}`);
+      campLabels = [];
+    }
+    if (campLabels.length >= 2) return { productKey: '', productWrite: productPick };
+  }
   if (allLabels.length < 2) return { productKey: '', productWrite: '' };
   const productKey = resolveProductLabel(productPick, allLabels);
   return { productKey, productWrite: productKey || productPick };
 }
 
-async function _pickOpenSlot(client, { sheetId, tabName, workboardId, scheduledOptionKey, orderSubmissionId, headers, where, productPick = '' }) {
+async function _pickOpenSlot(client, { sheetId, tabName, workboardId, scheduledOptionKey, orderSubmissionId, headers, where, productPick = '', strictProduct = false }) {
   const key = String(scheduledOptionKey || '');
+  const productGuard = process.env.WORKTABLE_SLOT_PRODUCT_GUARD !== '0';
   const { findDateColumnIndex } = require('./campaignSchedule.service');
   const { parseDateColumn } = require('../utils/koreanDate');
   const { kstTodayStr } = require('./campaignState.service');
@@ -391,8 +432,10 @@ async function _pickOpenSlot(client, { sheetId, tabName, workboardId, scheduledO
        ★ 옵션 키가 있는 선택(1·2차 옵션)은 종전 그대로(이 갈래 무접촉). */
     const overlayById = new Map();
     let productHeader = '';
-    if (!key && productPick) {
+    if (!key && (productPick || productGuard)) {
       try { productHeader = require('./orderLedger.service').PRODUCT_HEADER; } catch (_) { productHeader = ''; }
+    }
+    if (!key && productPick) {
       if (productHeader && process.env.WORKTABLE_SLOT_OVERLAY_PLAN !== '0') {
         await client.query('SAVEPOINT slot_pick_overlay');
         try {
@@ -423,7 +466,12 @@ async function _pickOpenSlot(client, { sheetId, tabName, workboardId, scheduledO
     const optTier = r => {
       const ot = planOf(r);
       if (key) return ot === key ? 0 : 1;
-      return ot ? 1 : 0;
+      if (ot) return productGuard && !productPick ? 2 : 1;
+      /* ★ 결정 346(R1) — 상품을 고르지 않은 주문은 **상품 칸까지 비어 있는 빈 줄**을 먼저 쓴다(상품이 미리 적힌 줄은 그다음 ·
+           표식이 있는 줄은 종전대로 마지막). 종전엔 다른 상품이 미리 적힌 오늘 줄을 가져가 그 상품 이름이 남았다. */
+      if (productGuard && !productPick && productHeader
+          && String(((r.row_json || {})[productHeader]) == null ? '' : (r.row_json || {})[productHeader]).trim()) return 1;
+      return 0;
     };
     /* ★★ 상품 단위 선택(옵션 키 없음) — 그 상품으로 미리 정해진 빈 줄을 먼저 쓴다(2026-10-01).
          종전에는 상품을 보지 않고 아무 빈 줄을 써서, 그 줄에 미리 적힌 다른 상품이 그대로 남았다.
@@ -436,6 +484,13 @@ async function _pickOpenSlot(client, { sheetId, tabName, workboardId, scheduledO
       ({ productKey, productWrite } = await _productWriteFor(client, {
         sheetId, tabName, workboardId, productPick, labels: cands.map(planOf) }));
     }
+    /* ★★ 결정 346 — 새 줄을 붙일 수 있는 주문(strictProduct: 정원 밖 허용 판정 `_canAppendConfirmedOverflowOrder` 단일 출처)은
+         **다른 상품으로 계획된 빈 줄을 절대 가져가지 않는다** — 그 상품 줄 → 상품 미지정 빈 줄만 후보, 없으면 0줄(→ 호출부가 끝에 새 줄).
+       ★ 새 줄을 못 붙이는 주문(큐 등)은 종전대로 다른 상품 줄을 마지막 순위로 쓴다(결정 227 · 줄을 늘리지 않는다 — 결정 324·252)
+         — 그때는 아래 productWrite 로 그 줄의 상품 이름을 산 상품으로 덮는다. */
+    const strict = !!strictProduct && !key && !!productPick && productGuard && !!(productKey || productWrite);
+    const pickFrom = strict ? cands.filter(r => { const p = planOf(r); return !p || (!!productKey && p === productKey); }) : cands;
+    const _planFrom = rows => (rows.length ? String(planOf(rows[0]) || '') : '');
     if (productKey) {
       const { isReviewOptionHeader } = require('../utils/reviewType');
       const rvHeader = (headers || []).find(h => isReviewOptionHeader(h));
@@ -464,11 +519,11 @@ async function _pickOpenSlot(client, { sheetId, tabName, workboardId, scheduledO
         //   종전엔 둘이 같은 순위라 날짜가 앞선 다른 상품 자리(예: 손 글씨 「옥돔」)를 가져갔다.
         return ot ? (sameRv ? 2 : 4) : (sameRv ? 1 : 3);
       };
-      const rows = await lockFirst(rank(cands, prodTier));
-      return { rows, relabelFrom: '', productKey, productWrite, rowOverlay: _rowOverlayOf(rows) };
+      const rows = await lockFirst(rank(pickFrom, prodTier));
+      return { rows, relabelFrom: '', productKey, productWrite, rowOverlay: _rowOverlayOf(rows), planFrom: _planFrom(rows), strict };
     }
-    const rows = await lockFirst(rank(cands, optTier));
-    return { rows, relabelFrom: '', productKey: '', productWrite, rowOverlay: _rowOverlayOf(rows) };
+    const rows = await lockFirst(rank(pickFrom, optTier));
+    return { rows, relabelFrom: '', productKey: '', productWrite, rowOverlay: _rowOverlayOf(rows), planFrom: _planFrom(rows), strict };
   }
 
   // ── v2 「상품 · 옵션」 빈 줄: 같은 선택이면 그 줄을 쓴다(옵션 이름 바꿔 쓰기보다 먼저 — 같은 선택의 계획 자리다) ──
@@ -527,10 +582,16 @@ async function writeOrderToWorktable({
   sheetId, tabName, tabGid = '', sheetRow, orderData = {},
   orderSubmissionId, workboardId = null, loginPhone8 = '', loginName = '', recovered = false,
   allowMissingQueueRecoveryOverflow = false, allowConfirmedCampaignOverflow = false,
-  requireEmptyOrSame = false,
-} = {}) {
+  requireEmptyOrSame = false, lockedScope = null,
+} = {}, suppliedClient = null) {
   if (!sheetId || !tabName || !orderSubmissionId) return { ok: false, reason: 'bad_request' };
-  const db = getPool();
+  const db = suppliedClient || getPool();
+  const marker=(await db.query("SELECT to_jsonb(os)->>'purchase_bundle_version' AS bundle_version FROM order_submissions os WHERE id=$1",[orderSubmissionId])).rows[0];
+  const dual=marker?.bundle_version==='1';
+  if(dual)requireEmptyOrSame=true;
+  const lifecycle=dual?require('./dualChannelLifecycle.service'):null;
+  const scope=dual?(suppliedClient?lockedScope:await lifecycle.discoverDualScope(db,[{orderSubmissionId}])):null;
+  if(dual&&suppliedClient&&!scope)throw new Error('Server locked dual scope required');
 
   // 새 통폐합 경로에서는 작업보드 ID가 진짜 대상이다. 전달된 예전 키는 그 작업보드에
   // 연결된 호환키로 다시 확정하고, 불일치·보관 보드는 쓰지 않는다.
@@ -555,13 +616,13 @@ async function writeOrderToWorktable({
 
   // ── 열 구성 = 장부(raw_sheet_tabs)에서. 시트 경로와 **같은 로더**를 쓴다(사본 0). ──
   let ctx = null;
-  try { ctx = await loadRawTabContext(sheetId, tabGid, tabName); } catch (_) { ctx = null; }
+  try { ctx = await loadRawTabContext(sheetId, tabGid, tabName, suppliedClient || undefined); } catch (_) { ctx = null; }
   let headers = (ctx && ctx.headers) || [];
   // 과거 작업보드는 RAW 탭 메타가 비어 있을 수 있다. 이미 준비된 작업보드
   // 슬롯의 row_json 열 이름을 같은 DB 원본으로 사용해 복구를 막지 않는다.
   if (!headers.length) {
     try {
-      const { rows: stored } = await getPool().query(
+      const { rows: stored } = await db.query(
         `SELECT row_json FROM campaign_participants
           WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL
             AND row_json IS NOT NULL
@@ -593,11 +654,15 @@ async function writeOrderToWorktable({
   let freshClaim = false;
   let claimedProductKey = '';
   let claimedRowOverlay = null;   // 결정 227 — 고른 빈 줄에 담당자가 손으로 적어 둔 상품(null = 없음 · '' = 비워 둠)
+  let claimedPlanFrom = '';       // 결정 346 — 고른 빈 줄의 원래 상품 계획(덮을 때 옵션 칸의 옛 상품 이름을 찾는다)
+  let strictAppendProduct = '';   // 결정 346 — 엄격 규칙으로 끝에 새 줄을 붙일 때 적을 상품 표기
+  let overflowAllowed = null;     // 결정 346 — 정원 밖 허용 판정(한 번만 묻는다 · null = 아직 안 물음)
+  let strictProduct = false;
 
   // ── 작업표 줄에 병합 ────────────────────────────────────────────────
   //   ★ 행 잠금(FOR UPDATE) — 같은 줄에 동시에 두 건이 들어오는 경우는 claim 이 막지만,
   //     재기록(reconcile)·관리자 편집과의 경합까지 직렬화한다.
-  const client = await db.connect();
+  const client = suppliedClient || await db.connect();
   let optionSuppressed = [];
   let optionUnmapped = '';
   let productSuppressed = [];
@@ -609,7 +674,13 @@ async function writeOrderToWorktable({
   //   **재제출 → 새 주문 → 작업보드 중복 줄**이 된다(2026-08-19 실사고).
   let seq = requestedSeq;
   try {
-    await client.query('BEGIN');
+    if (!suppliedClient) await client.query('BEGIN');
+    if(dual){
+      if(!suppliedClient)await lifecycle.lockDualScopeInTx(client,scope);
+      await lifecycle.assertDualProvenanceUnchanged(client,scope);
+      const discovered=await lifecycle.discoverDualScope(client,[{orderSubmissionId}]);
+      if(discovered.campaignIds.some(id=>!scope.campaignIds.includes(id)))throw new Error('Dual scope does not cover order');
+    }
     /* ★ 탭 단위 직렬화 — 빈 슬롯 선점과 줄 이어붙이기(MAX(seq)+1)가 겹쳐도 두 건이 같은
        번호를 집지 않는다. 트랜잭션 스코프라 누수 불가이고, 장부 재생성 락은 커밋 뒤
        별도 트랜잭션에서 잡히므로 중첩(=교착) 이 생기지 않는다. */
@@ -624,22 +695,30 @@ async function writeOrderToWorktable({
           sheetId, tabName, expectedWorkboardId: workboardId,
         });
       if (!affinity.workboardId || String(affinity.workboardId) !== String(workboardId)) {
-        await client.query('ROLLBACK');
+        if (!suppliedClient) await client.query('ROLLBACK');
         return { ok: false, reason: 'workboard_target_mismatch' };
       }
     }
     // 새 큐 경로에서는 직원 수정과 늦은 반영이 경합해도 최신 원장값이 이긴다. 기존 무시트
     // 즉시 반영은 호출 직전에 만든 orderData를 그대로 써서, 전환 전 동작과 쿼리 수를 보존한다.
-    if (workboardId) {
+    if (workboardId || dual) {
       const { rows: freshOrders } = await client.query(
         `SELECT * FROM order_submissions WHERE id = $1 AND deleted_at IS NULL FOR SHARE`,
         [orderSubmissionId]
       );
       if (!freshOrders.length || freshOrders[0].mirror_status === 'canceled') {
-        await client.query('ROLLBACK');
+        if (!suppliedClient) await client.query('ROLLBACK');
         return { ok: true, written: false, reason: 'deleted_or_canceled' };
       }
-      orderData = ledgerSvc._osRowToOrderData(freshOrders[0]);
+      orderData = dual
+        ? require('./dualPurchaseProjection.service').bundleWorkboardProjection(await require('./dualPurchaseProjection.service').loadCommittedOrderForProjection(client,orderSubmissionId))
+        : ledgerSvc._osRowToOrderData(freshOrders[0]);
+      if(dual){
+        const priorRows=(await client.query('SELECT seq,sheet_id,tab_name FROM campaign_participants WHERE order_submission_id=$1 AND deleted_at IS NULL FOR UPDATE',[orderSubmissionId])).rows;
+        if(priorRows.length>1)throw new Error('Dual order has multiple worktable rows');
+        if(priorRows.some(r=>r.sheet_id!==sheetId||r.tab_name!==tabName))throw new Error('Dual worktable target changed');
+        if(priorRows.length)seq=Number(priorRows[0].seq);
+      }
     }
     selectedOptKey = String(orderData.selectedOptKey || '').trim();
     scheduledOptionKey = selectedOptKey;
@@ -654,7 +733,7 @@ async function writeOrderToWorktable({
            줄 잠금 안에서 본다(바깥 확인과 잠금 사이에 다른 주문이 끼어도 남의 줄을 덮어쓰지 않는다). */
       if (requireEmptyOrSame && cur.length && cur[0].order_submission_id
           && String(cur[0].order_submission_id) !== String(orderSubmissionId)) {
-        await client.query('ROLLBACK');
+        if (!suppliedClient) await client.query('ROLLBACK');
         logger.warn(`[sheetlessOrder] 지정 줄이 다른 주문의 줄 — 쓰지 않음 tab=${tabName} seq=${seq} os=${orderSubmissionId}`);
         return { ok: false, reason: 'row_taken' };
       }
@@ -716,7 +795,7 @@ async function writeOrderToWorktable({
           // 이미 반영된 구매다. 새 줄을 만들지 않고 그 줄을 가리켜 돌려준다.
           //   ★ 기존 줄의 `order_submission_id` 는 **바꾸지 않는다** — 링크를 빼앗으면 원래 주문이
           //     "미반영"으로 되살아나 복구 잡이 다시 줄을 만든다(막으려던 사고의 재현).
-          await client.query('ROLLBACK');
+          if (!suppliedClient) await client.query('ROLLBACK');
           /* ★ 표 주문번호로 찾은 줄은 **링크가 비어 있을 수 있다**(담당자 수기 입력 줄).
                그때 `String(null)` 은 문자열 "null" 이 되어 로그·응답이 거짓을 말한다. */
           const dupOf = dup[0].order_submission_id ? String(dup[0].order_submission_id) : null;
@@ -729,9 +808,23 @@ async function writeOrderToWorktable({
       /* ★★ Q&A체험단(결정 321) — 줄 = 날짜별 자리. 자리는 신청 때 정해지고 주문은 **그 줄 번호로만** 들어온다.
          번호 없이 온 주문이 아무 빈 줄(다른 날·공개 자리)을 먹거나 맨 뒤에 줄을 덧붙이지 않게 여기서 멈춘다. */
       if (!cur.length && await require('./qnaSlots.service').isQnaTab(client, sheetId, tabName)) {
-        await client.query('ROLLBACK');
+        if (!suppliedClient) await client.query('ROLLBACK');
         logger.warn(`[sheetlessOrder] Q&A 탭 — 자리 번호 없는 주문은 줄에 넣지 않음 tab=${tabName} os=${orderSubmissionId}`);
         return { ok: false, reason: 'qna_slot_required' };
+      }
+      /* ★★ 네이버예약리뷰(결정 407) — 같은 규율: 줄 = 업체가 정한 날짜 자리. 번호 없이 온 주문이 다른 날 자리를 먹거나
+         맨 뒤에 날짜 없는 줄을 덧붙이지 않게 멈춘다(3단계 예약 제출은 신청 때 묶인 자리의 줄 번호로 들어온다). */
+      if (!cur.length && await require('./bookingSlots.service').isBookingTab(client, sheetId, tabName)) {
+        if (!suppliedClient) await client.query('ROLLBACK');
+        logger.warn(`[sheetlessOrder] 예약리뷰 탭 — 자리 번호 없는 주문은 줄에 넣지 않음 tab=${tabName} os=${orderSubmissionId}`);
+        return { ok: false, reason: 'booking_slot_required' };
+      }
+      /* ★★ 영수증리뷰(결정 420) — 같은 규율: 줄 = 영수증 한 장 자리. 번호 없이 온 주문이 남의 영수증 자리를 먹거나
+         맨 뒤에 영수증 없는 줄을 덧붙이지 않게 멈춘다(3단계 참여는 배정된 영수증 자리의 줄 번호로 들어온다). */
+      if (!cur.length && await require('./receiptPool.service').isReceiptPoolTab(client, sheetId, tabName)) {
+        if (!suppliedClient) await client.query('ROLLBACK');
+        logger.warn(`[sheetlessOrder] 영수증리뷰 탭 — 자리 번호 없는 주문은 줄에 넣지 않음 tab=${tabName} os=${orderSubmissionId}`);
+        return { ok: false, reason: 'receipt_pool_required' };
       }
       /* ★★ 결정 328 — 블로그 작업에 **미리 등록된 블로거**(같은 연락처 · 주문 아직 없음)면 그 사람 줄을 쓴다.
          운영 기본(큐 반영) 경로는 줄 번호 없이 이 함수로 오므로 여기서 본다 — 안 보면 주문은 빈 줄로 가고
@@ -777,6 +870,21 @@ async function writeOrderToWorktable({
         }
       }
       if (!cur.length) {
+        /* ★★ 결정 346 — 상품이 정해진 주문이 **새 줄을 붙일 수 있는 주문**(정원 밖 허용 판정 단일 출처 + 무시트 탭)이면
+             다른 상품으로 계획된 빈 줄을 가져가지 않는다(엄격 규칙). 판정은 아래 이어붙이기와 같은 함수·같은 탭 조건 —
+             붙일 수 없는데 엄격하게 고르면 막다른 길(no_open_slot)이 되므로 둘 다 참일 때만. 결과는 아래에서 다시 쓴다. */
+        const pickProduct = scheduledOptionKey ? '' : String(orderData.selectedProduct || '').trim();
+        if (pickProduct && process.env.WORKTABLE_SLOT_PRODUCT_GUARD !== '0') {
+          overflowAllowed = await _canAppendConfirmedOverflowOrder(client, orderSubmissionId, {
+            allowMissingQueueRecoveryOverflow, allowConfirmedCampaignOverflow, workboardId,
+          });
+          if (overflowAllowed) {
+            const { rows: stc } = await client.query(
+              `SELECT COALESCE(sheetless, FALSE) AS sheetless FROM tab_configs
+                WHERE sheet_id = $1 AND tab_name = $2 LIMIT 1`, [sheetId, tabName]);
+            strictProduct = !!(stc.length && stc[0].sheetless);
+          }
+        }
         /* ★★ 빈 줄 고르기(2026-09-26 · 결정 182) — 옵션 일치 → **오늘 날짜 줄 → 날짜 없는·지난 줄 →
            앞날 줄(가까운 날부터)** 순. 종전에는 번호(seq) 순이라 오늘 산 사람이 앞날 줄을 먹고, 그 줄의
            날짜를 오늘로 바꿔 써서 날짜별 줄 수가 주문마다 틀어졌다. 판정은 `_pickOpenSlot` 한 곳.
@@ -784,6 +892,7 @@ async function writeOrderToWorktable({
         const picked = await _pickOpenSlot(client, {
           sheetId, tabName, workboardId, scheduledOptionKey, orderSubmissionId, headers,
           productPick: scheduledOptionKey ? '' : String(orderData.selectedProduct || '').trim(),
+          strictProduct,
           where: `
             WHERE ${openSlotRowSql('cp', { sheet: '$1', tab: '$2', workboard: '$3' })}
               AND (
@@ -807,6 +916,8 @@ async function writeOrderToWorktable({
         freshClaim = cur.length > 0;
         claimedProductKey = picked.productWrite || '';
         claimedRowOverlay = picked.rowOverlay == null ? null : String(picked.rowOverlay);
+        claimedPlanFrom = picked.planFrom || '';
+        strictAppendProduct = picked.strict ? (picked.productWrite || '') : '';
         relabelFrom = picked.relabelFrom;
         stagedFrom = picked.stagedFrom || '';
       }
@@ -814,11 +925,11 @@ async function writeOrderToWorktable({
         /* ★★ 일반 주문은 준비된 정원 안의 빈 슬롯만 쓴다. 예외는 외부모집 수동 확정 주문,
            최근 48시간 내 큐 누락 복구 주문, 서버가 확정한 참여형 구매뿐이며 원장 필드와
            캠페인 상태를 같은 트랜잭션에서 다시 확인한다. */
-        const confirmedOverflow = await _canAppendConfirmedOverflowOrder(client, orderSubmissionId, {
+        const confirmedOverflow = overflowAllowed != null ? overflowAllowed : await _canAppendConfirmedOverflowOrder(client, orderSubmissionId, {
           allowMissingQueueRecoveryOverflow, allowConfirmedCampaignOverflow, workboardId,
         });
         if (!confirmedOverflow) {
-          await client.query('ROLLBACK');
+          if (!suppliedClient) await client.query('ROLLBACK');
           logger.warn(`[sheetlessOrder] 빈 슬롯 없음 — 일반 주문은 작업표를 늘리지 않음 tab=${tabName} os=${orderSubmissionId}`);
           return { ok: false, reason: 'no_open_slot' };
         }
@@ -829,15 +940,18 @@ async function writeOrderToWorktable({
           `SELECT COALESCE(sheetless, FALSE) AS sheetless FROM tab_configs
             WHERE sheet_id = $1 AND tab_name = $2 LIMIT 1`, [sheetId, tabName]);
         if (!tc.length || !tc[0].sheetless) {
-          await client.query('ROLLBACK');
+          if (!suppliedClient) await client.query('ROLLBACK');
           return { ok: false, reason: 'no_open_slot' };
         }
         const appended = await require('./participants.service').appendSlot(client, {
-          sheetId, tabName, tabGid: gid || null, workboardId, by: 'sheetless-order-append',
+          // ★ minSeq 2 — 빈 표의 1번 줄은 열 이름 줄이다(결정 098). 1번에 넣으면 장부가 그 줄을 건너뛰어 리뷰를 못 낸다.
+          sheetId, tabName, tabGid: gid || null, workboardId, by: 'sheetless-order-append', minSeq: 2,
         });
-        if (!appended) { await client.query('ROLLBACK'); return { ok: false, reason: 'append_failed' }; }
+        if (!appended) { if (!suppliedClient) await client.query('ROLLBACK'); return { ok: false, reason: 'append_failed' }; }
         logger.warn(`[sheetlessOrder] 확정된 초과 주문을 정원 밖에 기록 tab=${tabName} seq=${appended.seq} os=${orderSubmissionId}`);
         cur = [appended];
+        // ★ 결정 346 — 엄격 규칙으로 붙인 새 줄: 상품 칸·배정 표식을 산 상품(작업표 표기)으로 적는다.
+        if (strictAppendProduct) { freshClaim = true; claimedProductKey = strictAppendProduct; claimedRowOverlay = null; claimedPlanFrom = ''; }
       }
       seq = Number(cur[0].seq);
     }
@@ -845,7 +959,7 @@ async function writeOrderToWorktable({
     // ★ v2 「상품 · 옵션」 표식은 같은 선택이면 일치로 본다(고른 줄이든 미리 정해진 줄이든 — 옵션 표기만 다르다)
     if (!relabelFrom && cur[0] && scheduledOptionKey && cur[0].option_text && String(cur[0].option_text) !== scheduledOptionKey
         && !(process.env.WORKTABLE_STAGED_OPTION_MATCH !== '0' && _stagedLabelMatches(cur[0].option_text, scheduledOptionKey))) {
-      await client.query('ROLLBACK');
+      if (!suppliedClient) await client.query('ROLLBACK');
       return { ok: false, reason: 'scheduled_option_mismatch' };
     }
     if (stagedFrom) {
@@ -868,6 +982,19 @@ async function writeOrderToWorktable({
     /* ★ 처음 채우는 빈 줄 + 상품 단위 선택(상품 표기 2종 이상으로 짝지어진 경우)일 때만 상품 칸을
          실제 선택으로 덮는다. 값은 작업표 표기(claimedProductKey) — 표기를 섞지 않는다. */
     const productOverwrite = freshClaim && !!claimedProductKey;
+    /* ★ 결정 346 — 다른 상품으로 계획된 빈 줄을 쓴 경우, 옵션 칸에 **옛 상품 이름과 정확히 같은 값**이 적혀 있으면 산 상품으로 바꾼다
+         (옵션 이름 바꿔 쓰기와 같은 규율 — 시스템이 배분한 값만, 다른 작업지시가 적힌 칸은 그대로 · 결정 018). */
+    if (productOverwrite && claimedPlanFrom && claimedPlanFrom !== claimedProductKey
+        && process.env.WORKTABLE_SLOT_PRODUCT_GUARD !== '0') {
+      const { optionWriteColumns } = require('./orderLedger.service');
+      const relabeled = { ...currentRowJson };
+      for (const i of optionWriteColumns(headers)) {
+        const h = headers[i];
+        if (h && String(relabeled[h] == null ? '' : relabeled[h]).trim() === claimedPlanFrom) relabeled[h] = claimedProductKey;
+      }
+      currentRowJson = relabeled;
+      logger.info(`[sheetlessOrder] 다른 상품 빈 줄 상품 이름 바꿔 쓰기 tab=${tabName} seq=${cur[0] && cur[0].seq} ${claimedPlanFrom} → ${claimedProductKey} os=${orderSubmissionId}`);
+    }
     const patchOrderData = productOverwrite ? { ...orderData, selectedProduct: claimedProductKey } : orderData;
     const built = buildRowPatch(headers, patchOrderData, currentRowJson, { productOverwrite });
     optionSuppressed = built.optionSuppressed;
@@ -899,7 +1026,7 @@ async function writeOrderToWorktable({
       // UPDATE 대상이 사라졌다면 "완결"로 진행하면 안 된다. 이 함수의 성공은 실제 작업표 행과
       // 주문 원장이 연결됐다는 뜻이어야 한다.
       if (persisted.rowCount !== 1) {
-        await client.query('ROLLBACK');
+        if (!suppliedClient) await client.query('ROLLBACK');
         return { ok: false, reason: 'workboard_row_not_linked', message: '선점한 작업표 행을 갱신하지 못했습니다.' };
       }
       /* ★★ 결정 227 — 처음 채운 빈 줄에 담당자가 손으로 적어 둔 상품이 **실제로 산 상품과 다르면** 그 손 글씨를 내린다.
@@ -941,14 +1068,14 @@ async function writeOrderToWorktable({
       // 행 번호가 명시됐어도 없는 번호에 일반 주문 행을 만들면, 오래된 행배정 값 하나가
       // 모집 인원을 넘는 빈 슬롯을 재생성한다. 위와 같은 확정 초과 주문만 예외로 허용한다.
       if (requestedSeq == null) {
-        await client.query('ROLLBACK');
+        if (!suppliedClient) await client.query('ROLLBACK');
         return { ok: false, reason: 'no_open_slot' };
       }
       const confirmedOverflow = await _canAppendConfirmedOverflowOrder(client, orderSubmissionId, {
         allowMissingQueueRecoveryOverflow, allowConfirmedCampaignOverflow, workboardId,
       });
       if (!confirmedOverflow) {
-        await client.query('ROLLBACK');
+        if (!suppliedClient) await client.query('ROLLBACK');
         logger.warn(`[sheetlessOrder] 없는 지정 행 거부 — 일반 주문은 작업표를 늘리지 않음 tab=${tabName} seq=${requestedSeq} os=${orderSubmissionId}`);
         return { ok: false, reason: 'no_open_slot' };
       }
@@ -966,7 +1093,7 @@ async function writeOrderToWorktable({
       // 지정 행이 다른 행과 충돌해 INSERT가 0건이면, 종전에는 이후 단계가 그대로 진행되어
       // "큐 done + 작업표 미기록"이 될 수 있었다. 이 경우는 재시도 가능한 실패다.
       if (inserted.rowCount !== 1) {
-        await client.query('ROLLBACK');
+        if (!suppliedClient) await client.query('ROLLBACK');
         return { ok: false, reason: 'workboard_row_not_linked', message: '지정 작업표 행이 이미 점유되어 주문을 연결하지 못했습니다.' };
       }
     }
@@ -981,7 +1108,7 @@ async function writeOrderToWorktable({
       [sheetId, tabName, seq, orderSubmissionId, workboardId]
     );
     if (linkedRows.length !== 1) {
-      await client.query('ROLLBACK');
+      if (!suppliedClient) await client.query('ROLLBACK');
       return { ok: false, reason: 'workboard_row_not_linked', message: '작업표 행과 주문 원장 연결을 검증하지 못했습니다.' };
     }
     // 주문원장에 이미 확정된 코드 신원을 작업표 참여행에도 그대로 전파한다. 여기서 이름/번호로
@@ -1006,14 +1133,18 @@ async function writeOrderToWorktable({
     await require('./rowNumbering.service')
       .renumberTabInTx(client, { sheetId, tabName, by: 'auto-order' });
 
-    await client.query('COMMIT');
+    if (!suppliedClient) await client.query('COMMIT');
   } catch (err) {
-    try { await client.query('ROLLBACK'); } catch (_) {}
+    try { if (!suppliedClient) await client.query('ROLLBACK'); } catch (_) {}
+    if(suppliedClient)throw err;
     logger.error(`[sheetlessOrder] 작업표 기록 실패 tab=${tabName} seq=${seq}: ${err.message}`);
     return { ok: false, reason: 'write_failed', message: err.message };
   } finally {
-    client.release();
+    if (!suppliedClient) client.release();
   }
+
+  // InTx callers own the transaction and run projections only after their COMMIT.
+  if(suppliedClient)return {ok:true,seq,postCommit:{sheetId,tabName,orderSubmissionId,seq,by:'sheetless-order'}};
 
   // ── 장부 3권 재생성 — 이래야 리뷰어 검색·리뷰내역·홈 통계가 즉시 따라온다 ──
   let ledger = null;
@@ -1035,7 +1166,7 @@ async function writeOrderToWorktable({
   }
   try {
     const { recordParticipationLink } = require('./participation.service');
-    const { rows: identityRows } = await getPool().query(
+    const { rows: identityRows } = await db.query(
       `SELECT owner_reviewer_id AS "ownerReviewerId", participant_identity_id AS "participantIdentityId"
          FROM order_submissions WHERE id = $1`, [orderSubmissionId]
     );
@@ -1361,7 +1492,15 @@ async function repairWrittenMarkForBoardRows({ limit = 500, dryRun = true, by = 
   return result;
 }
 
+// No BEGIN/COMMIT/whole ROLLBACK or second pool client. Caller must hold lifecycle scope.
+async function writeOrderToWorktableInTx(client,args={}){
+  if(!client||typeof client.query!=='function')throw new TypeError('Transaction client required');
+  const result=await writeOrderToWorktable(args,client);
+  if(!result.ok){const e=new Error(result.message||result.reason);e.code=result.reason;throw e;}
+  return result;
+}
 module.exports = {
+  writeOrderToWorktableInTx,
   writeOrderToWorktable,
   repairWrittenMarkForBoardRows,
   REPAIRABLE_MIRROR_STATUSES,
@@ -1370,6 +1509,8 @@ module.exports = {
   buildRowPatch,
   resolveProductLabel,
   listProductChoices,
+  stagedLabelMatches: _stagedLabelMatches,   // 결정 392 — 빈 줄 「상품 · 옵션」 표시 ↔ 옵션 짝(R1 옵션 인원 검사가 같은 규칙을 쓴다)
+  stagedSlotRows,                            // 결정 394 — 「상품 · 옵션」 빈 줄 후보 거르기(주문 줄 고르기와 작업보드 옵션 줄 다시 나누기가 같은 함수)
   __canAppendConfirmedOverflowOrderForTest: _canAppendConfirmedOverflowOrder,
   __pickOpenSlotForTest: _pickOpenSlot,
   __setPoolForTest,

@@ -120,6 +120,7 @@ const WO_MANAGER_MAP = { '박세희': '만두', '박은비': '망고' };
 function _woManagerNick(raw) {
   const v = _woNormName(raw);
   if (!v) return "";
+  if (v === "기타") return "기타";   // 만두·망고 둘 다 아닌 작업(예: 블로그 · 결정 374) — 서버 utils/workManager 와 같은 판정
   for (const [name, nick] of Object.entries(WO_MANAGER_MAP)) if (v.includes(name)) return nick;
   for (const nick of Object.values(WO_MANAGER_MAP)) if (v.includes(nick)) return nick;
   return "";
@@ -137,7 +138,19 @@ function _woIsQnaKind(raw) {
   return v === 'qna' || /q\s*[&\/]\s*a|\bqna\b|큐앤에이|문의\s*등록/i.test(v);
 }
 
-function _woHasNoReviewType(raw) { return _woIsBlogKind(raw) || _woIsQnaKind(raw); }
+function _woIsBookingKind(raw) {
+  const v = String(raw == null ? '' : raw).trim();
+  if (!v || _woIsBlogKind(v) || _woIsQnaKind(v)) return false;
+  return v === 'booking' || /네이버\s*예약\s*리뷰|예약자\s*리뷰|예약리뷰|\bbooking\b/i.test(v);
+}
+
+function _woIsReceiptKind(raw) {
+  const v = String(raw == null ? '' : raw).trim();
+  if (!v || _woIsBlogKind(v) || _woIsQnaKind(v) || _woIsBookingKind(v)) return false;
+  return v === 'receipt' || /(?:^|[^가-힣]|네이버)\s*영수증\s*(?:인증\s*)?리뷰|\breceipt\b/i.test(v.replace(/(?:현금|지출\s*증빙\s*용?)\s*영수증|\bcash[\s_-]*receipts?\b/gi, ' '));
+}
+
+function _woHasNoReviewType(raw) { return _woIsBlogKind(raw) || _woIsQnaKind(raw) || _woIsBookingKind(raw) || _woIsReceiptKind(raw); }
 
 function _woCleanProductOption(raw, productUrl) {
   if (!raw || !String(raw).trim()) return "";
@@ -307,6 +320,8 @@ function _woOptionRows(o) {
     // ★ 134 — 상품마다 자기 메인 URL 을 갖는다(복합 작업은 상품이 둘 이상이라
     //   공고 공통 랜딩 하나로는 "그 선택지의 상품 페이지"가 되지 않는다).
     const prodUrl = clean(prod.url || prod.product_url || "");
+    // ★ 결정 333 — 상품별 유입방식('guide'|'link'). 상품마다 다를 때만 실린다 · 비면 '' = 공고 전체 값을 따른다(종전 동작).
+    const prodInflow = (prod.inflow_type === "guide" || prod.inflow_type === "link") ? prod.inflow_type : "";
     const basePay = Number(prod.base && prod.base.pay) || 0;
     // ★ 인트라넷은 일건수를 `daily` 로 보낸다(reviewOrderOptionsPayload) — 그 키를 안 읽으면
   //   오더가 정한 하루 진행 인원이 항상 0 으로 떨어져 발행 자동점검이 계속 빨간 상태가 된다.
@@ -339,6 +354,7 @@ function _woOptionRows(o) {
           // "옵션 없음"은 옵션 행이 아니라 상품 자체 선택지다. 이 형태도 인트라넷이
           // base.review_type_mix 에 보낸 상품별 조합을 써야 발행 검증에서 재입력이 생기지 않는다.
           reviewTypeMix: isNone ? productReviewTypeMix(prod) : optionReviewTypeMix(op),
+          inflowType: prodInflow,
         });
       }
     } else if (name) {
@@ -353,6 +369,7 @@ function _woOptionRows(o) {
         recruitTotal: Math.max(0, Number(prod.base && prod.base.count) || 0), dailyLimit: baseDaily,
         inflowGuideHtml: ug.html, inflowGuideImages: ug.images,
         reviewTypeMix: productReviewTypeMix(prod),
+        inflowType: prodInflow,
       });
     }
   }
@@ -477,9 +494,20 @@ function _woFirstProductInfo(o) {
   return { name, price: pm ? pm[1] + "원" : "" };
 }
 
+function _woDualChannelProduct(o) {
+  let products;
+  try { products = JSON.parse(o && o.product_options_json || "[]"); } catch (_) { return undefined; }
+  if (!Array.isArray(products)) return undefined;
+  const hasChannels = products.some(p => p && typeof p === "object" && Object.prototype.hasOwnProperty.call(p, "channels"));
+  if (!hasChannels) return undefined;
+  if (products.length !== 1) throw new Error("동시진행은 상품 하나만 지원합니다.");
+  return products[0];
+}
+
 function _woCampaignPrefill(o) {
   o = o || {};
   const _pi = (typeof _woFirstProductInfo === "function") ? _woFirstProductInfo(o) : { name: "", price: "" };
+  const dualProduct = _woDualChannelProduct(o);
   // 유입가이드 HTML(본문 + review_guide에 섞여온 첨부 이미지 승격) — 아래 wd_inflow_html/text 분기에 공용
   const _wdInflowHtml = (typeof _woBuildInflowHtml === "function") ? _woBuildInflowHtml(o) : "";
   const prefill = {
@@ -560,6 +588,7 @@ function _woCampaignPrefill(o) {
                       : "",
     // 🧩 상품 옵션 프리필: 새 인트라넷의 명시 모드를 우선하고, 옛 오더는 기존 추론을 유지한다.
     options:        (typeof _woOptionRows === "function") ? _woOptionRows(o) : [],
+    ...(dualProduct === undefined ? {} : { dualChannelProduct: dualProduct }),
     productMode:    (typeof _woProductMode === "function") ? _woProductMode(o) : "",
     // ★ 065: 구매채널 = 상품 URL 호스트 판정 / 담당자 = 작업담당 매핑(랜덤이면 빈 값=직접결정)
     channel:        _woChannel(o),
@@ -572,8 +601,13 @@ function _woCampaignPrefill(o) {
     // ★ 미접수 오더 폴백 — 접수 전이라 linked_tab_*가 비어도 URL의 시트ID·gid로 찾아본다
     //   (같은 탭이 앞선 오더로 이미 등록돼 있으면 여기서 잡힌다)
     work_sheet_url:  o.work_sheet_url || "",
+    // ★ 결정 409: 네이버예약리뷰 — 서버가 계약 단일 출처(bookingSpecFromWorkOrder)로 정규화해 붙인 예약 정보(booking_spec)를
+    //   **그대로** 넘긴다(여기서 다시 해석하지 않는다). 발행 폼은 보기 전용 안내 카드로만 쓴다. 없으면 키 없음.
+    ...((_woIsBookingKind(o.work_kind) && o.booking_spec && typeof o.booking_spec === "object") ? { booking: o.booking_spec } : {}),
+    // ★ 결정 434: 영수증리뷰 — 서버가 계약 단일 출처(receiptSpecForScreen · 영수증 파일 번호 없음)로 붙인 매장 정보(receipt_spec)를 그대로
+    ...((_woIsReceiptKind(o.work_kind) && o.receipt_spec && typeof o.receipt_spec === "object") ? { receipt: o.receipt_spec } : {}),
   };
   return prefill;
 }
 
-module.exports = { _driveId, _woPickSections, _woCleanGuide, _woProductLines, _woManagerNick, _woIsBlogKind, _woIsQnaKind, _woHasNoReviewType, _woCleanProductOption, _woGuideUrls, _woNormName, _woDeliveryBase, _woChannelFromUrl, _woChannel, _woProductMode, _woProductUnitSrc, _woUnitGuide, _woOptionRows, _woPlainGuideToHtml, _woReviewImgHtml, _woGuideImages, _woBuildInflowHtml, _woStripReviewMeta, _woFirstProductInfo, _woCampaignPrefill };
+module.exports = { _driveId, _woPickSections, _woCleanGuide, _woProductLines, _woManagerNick, _woIsBlogKind, _woIsQnaKind, _woIsBookingKind, _woIsReceiptKind, _woHasNoReviewType, _woCleanProductOption, _woGuideUrls, _woNormName, _woDeliveryBase, _woChannelFromUrl, _woChannel, _woProductMode, _woProductUnitSrc, _woUnitGuide, _woOptionRows, _woPlainGuideToHtml, _woReviewImgHtml, _woGuideImages, _woBuildInflowHtml, _woStripReviewMeta, _woFirstProductInfo, _woDualChannelProduct, _woCampaignPrefill };

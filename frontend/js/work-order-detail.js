@@ -46,7 +46,8 @@ function _driveId(url) {
 }
 
 // 이미지 라이트박스(화면 내 팝업) — 화면맞춤으로 열고 [원본크기보기] 토글 제공
-function woImageModal(url) {
+/* alt = 첫 주소(원본 빠른 길 o)가 실패하면 한 번 갈아 끼울 종전 원본 프록시 주소(결정 354 원본 빠른 길). 없으면 종전 동작. */
+function woImageModal(url, alt) {
   let ov = document.getElementById("woImgModal");
   if (!ov) {
     ov = document.createElement("div");
@@ -78,6 +79,7 @@ function woImageModal(url) {
     im.addEventListener("click", e => { e.stopPropagation(); ov._toggle(); });
     er.addEventListener("click", e => e.stopPropagation());
     im.addEventListener("error", () => {
+      if (ov._alt) { const a = ov._alt; ov._alt = ""; ov._lastUrl = a; im.src = a; return; }   // 빠른 길 실패 → 종전 원본(1회)
       im.style.display = "none"; btn.style.display = "none";
       const u = ov._lastUrl || im.src;
       const dbg = u + (u.indexOf("?") >= 0 ? "&" : "?") + "debug=1";
@@ -89,6 +91,7 @@ function woImageModal(url) {
     document.addEventListener("keydown", e => { if (e.key === "Escape") ov.style.display = "none"; });
   }
   ov._lastUrl = url;
+  ov._alt = alt && alt !== url ? alt : "";
   ov.querySelector("#woImgModalErr").style.display = "none";
   const im = ov.querySelector("#woImgModalImg");
   ov._fit();                       // 항상 화면맞춤으로 시작
@@ -108,8 +111,13 @@ function _woImgError(img) {
 }
 
 // 팝업으로 열리는 이미지 태그 (카드 내 미리보기 크기 제한)
+// ★ 결정 354 — 카드 안 미리보기만 빠른 길(js/drive-thumb.js guideAttrs: 빠른 길 → 종전 주소 → _woImgError).
+//   크게 보기(data-openurl)는 종전 원본 주소 그대로(결정 008). 모듈이 없으면 종전 태그와 글자까지 같다.
 function _woImgTag(src, openUrl) {
-  return `<img src="${escHtml(src)}" data-openurl="${escHtml(openUrl || src)}" style="max-width:min(100%,360px);max-height:240px;width:auto;height:auto;border-radius:8px;margin:4px 0;cursor:zoom-in;border:1px solid #E5E7EB" loading="lazy" title="클릭하면 크게 보기" onclick="woImageModal(this.dataset.openurl||this.src)" onerror="_woImgError(this)">`;
+  const a = (typeof window !== "undefined" && window.DriveThumb && DriveThumb.guideAttrs)
+    ? DriveThumb.guideAttrs(src, 1600, "_woImgError(this)")
+    : ` src="${escHtml(src)}" onerror="_woImgError(this)"`;
+  return `<img${a} data-openurl="${escHtml(openUrl || src)}" style="max-width:min(100%,360px);max-height:240px;width:auto;height:auto;border-radius:8px;margin:4px 0;cursor:zoom-in;border:1px solid #E5E7EB" loading="lazy" title="클릭하면 크게 보기" onclick="woImageModal(this.dataset.openurl||this.src)">`;
 }
 
 // 평문 → 안전 HTML: 줄바꿈 보존, URL 링크화, Drive 파일 URL은 이미지로 자동 임베드
@@ -421,6 +429,7 @@ const WO_MANAGER_UNDECIDED = ['랜덤', '랜덤배정', '미정'];
 function _woManagerNick(raw) {
   const v = _woNormName(raw);
   if (!v) return "";
+  if (v === "기타") return "기타";   // 만두·망고 둘 다 아닌 작업(예: 블로그 · 결정 374) — 서버 utils/workManager 와 같은 판정
   for (const [name, nick] of Object.entries(WO_MANAGER_MAP)) if (v.includes(name)) return nick;
   for (const nick of Object.values(WO_MANAGER_MAP)) if (v.includes(nick)) return nick;
   return "";
@@ -445,7 +454,7 @@ function _woManagerLabel(raw) {
    (workManager 사본 규율과 같다). 여기 라벨을 고치면 서버도 함께 고쳐야 한다.
    ★ 빈 값 = 리뷰체험단(기존 동작)이고, 상세 화면에서는 **줄 자체를 안 그린다** —
      기존 오더 전부에 "리뷰체험단" 이라는 새 줄이 갑자기 생기면 화면이 달라진다. */
-const WO_KIND_LABELS = { review: '리뷰체험단', blog: '블로그체험단', qna: 'Q&A체험단' };
+const WO_KIND_LABELS = { review: '리뷰체험단', blog: '블로그체험단', qna: 'Q&A체험단', booking: '네이버예약리뷰', receipt: '영수증리뷰' };
 
 /** 이 오더가 블로그체험단인가 — 판정 한 곳(배지·프리필·리뷰타입 숨김이 같은 답을 본다). */
 function _woIsBlogKind(raw) {
@@ -461,14 +470,30 @@ function _woIsQnaKind(raw) {
   return v === 'qna' || /q\s*[&\/]\s*a|\bqna\b|큐앤에이|문의\s*등록/i.test(v);
 }
 
-/** 리뷰타입이 없는 체험단(블로그·Q&A)인가 — 프리필이 리뷰타입을 흘리지 않게. */
-function _woHasNoReviewType(raw) { return _woIsBlogKind(raw) || _woIsQnaKind(raw); }
+/** 이 오더가 네이버예약리뷰인가(결정 404) — 서버 `isBookingKind` 와 같은 표기 규칙(블로그 → Q&A 다음에 본다). */
+function _woIsBookingKind(raw) {
+  const v = String(raw == null ? '' : raw).trim();
+  if (!v || _woIsBlogKind(v) || _woIsQnaKind(v)) return false;
+  return v === 'booking' || /네이버\s*예약\s*리뷰|예약자\s*리뷰|예약리뷰|\bbooking\b/i.test(v);
+}
+
+/** 이 오더가 영수증리뷰인가(결정 418) — 서버 `isReceiptKind` 와 같은 표기 규칙(블로그 → Q&A → 예약리뷰 다음에 본다).
+   ★ 현금영수증 글(`현금영수증 리뷰` = 상품 리뷰)을 먼저 지우고 본다 · lookbehind 금지(옛 사파리 문법 오류). */
+function _woIsReceiptKind(raw) {
+  const v = String(raw == null ? '' : raw).trim();
+  if (!v || _woIsBlogKind(v) || _woIsQnaKind(v) || _woIsBookingKind(v)) return false;
+  return v === 'receipt' || /(?:^|[^가-힣]|네이버)\s*영수증\s*(?:인증\s*)?리뷰|\breceipt\b/i.test(v.replace(/(?:현금|지출\s*증빙\s*용?)\s*영수증|\bcash[\s_-]*receipts?\b/gi, ' '));
+}
+
+/** 리뷰타입이 없는 체험단(블로그·Q&A·네이버예약리뷰·영수증리뷰)인가 — 프리필이 리뷰타입을 흘리지 않게. */
+function _woHasNoReviewType(raw) { return _woIsBlogKind(raw) || _woIsQnaKind(raw) || _woIsBookingKind(raw) || _woIsReceiptKind(raw); }
 
 /** 표시용 라벨. 빈 값이면 빈 문자열(= `_woKv` 가 줄을 버린다). */
 function _woWorkKindLabel(raw) {
   const v = String(raw == null ? '' : raw).trim();
   if (!v) return "";
-  return _woIsBlogKind(v) ? WO_KIND_LABELS.blog : _woIsQnaKind(v) ? WO_KIND_LABELS.qna : WO_KIND_LABELS.review;
+  return _woIsBlogKind(v) ? WO_KIND_LABELS.blog : _woIsQnaKind(v) ? WO_KIND_LABELS.qna
+    : _woIsBookingKind(v) ? WO_KIND_LABELS.booking : _woIsReceiptKind(v) ? WO_KIND_LABELS.receipt : WO_KIND_LABELS.review;
 }
 
 // 상품·옵션 요약에서 아래 개별 필드와 중복되는 값 제거:
@@ -732,6 +757,8 @@ function _woOptionRows(o) {
     // ★ 134 — 상품마다 자기 메인 URL 을 갖는다(복합 작업은 상품이 둘 이상이라
     //   공고 공통 랜딩 하나로는 "그 선택지의 상품 페이지"가 되지 않는다).
     const prodUrl = clean(prod.url || prod.product_url || "");
+    // ★ 결정 333 — 상품별 유입방식('guide'|'link'). 상품마다 다를 때만 실린다 · 비면 '' = 공고 전체 값을 따른다(종전 동작).
+    const prodInflow = (prod.inflow_type === "guide" || prod.inflow_type === "link") ? prod.inflow_type : "";
     const basePay = Number(prod.base && prod.base.pay) || 0;
     // ★ 인트라넷은 일건수를 `daily` 로 보낸다(reviewOrderOptionsPayload) — 그 키를 안 읽으면
   //   오더가 정한 하루 진행 인원이 항상 0 으로 떨어져 발행 자동점검이 계속 빨간 상태가 된다.
@@ -764,6 +791,7 @@ function _woOptionRows(o) {
           // "옵션 없음"은 옵션 행이 아니라 상품 자체 선택지다. 이 형태도 인트라넷이
           // base.review_type_mix 에 보낸 상품별 조합을 써야 발행 검증에서 재입력이 생기지 않는다.
           reviewTypeMix: isNone ? productReviewTypeMix(prod) : optionReviewTypeMix(op),
+          inflowType: prodInflow,
         });
       }
     } else if (name) {
@@ -778,6 +806,7 @@ function _woOptionRows(o) {
         recruitTotal: Math.max(0, Number(prod.base && prod.base.count) || 0), dailyLimit: baseDaily,
         inflowGuideHtml: ug.html, inflowGuideImages: ug.images,
         reviewTypeMix: productReviewTypeMix(prod),
+        inflowType: prodInflow,
       });
     }
   }
@@ -945,9 +974,21 @@ function _woAcceptSheetless(o) {
    ★ 어떤 칸이 자동으로 차는지는 문서 `frontend/docs/작업오더-모집공고_자동반영_와이어프레임.html`
      와 회귀가드(tests/woCampaignMapDoc.test.js)가 함께 고정한다.
    ══════════════════════════════════════════════════════════════ */
+/** 동시진행은 상품 하나 안의 설정이다. 선택지 두 줄로 나누거나 합계만 남기지 않는다. */
+function _woDualChannelProduct(o) {
+  let products;
+  try { products = JSON.parse(o && o.product_options_json || "[]"); } catch (_) { return undefined; }
+  if (!Array.isArray(products)) return undefined;
+  const hasChannels = products.some(p => p && typeof p === "object" && Object.prototype.hasOwnProperty.call(p, "channels"));
+  if (!hasChannels) return undefined;
+  if (products.length !== 1) throw new Error("동시진행은 상품 하나만 지원합니다.");
+  return products[0];
+}
+
 function _woCampaignPrefill(o) {
   o = o || {};
   const _pi = (typeof _woFirstProductInfo === "function") ? _woFirstProductInfo(o) : { name: "", price: "" };
+  const dualProduct = _woDualChannelProduct(o);
   // 유입가이드 HTML(본문 + review_guide에 섞여온 첨부 이미지 승격) — 아래 wd_inflow_html/text 분기에 공용
   const _wdInflowHtml = (typeof _woBuildInflowHtml === "function") ? _woBuildInflowHtml(o) : "";
   const prefill = {
@@ -1028,6 +1069,7 @@ function _woCampaignPrefill(o) {
                       : "",
     // 🧩 상품 옵션 프리필: 새 인트라넷의 명시 모드를 우선하고, 옛 오더는 기존 추론을 유지한다.
     options:        (typeof _woOptionRows === "function") ? _woOptionRows(o) : [],
+    ...(dualProduct === undefined ? {} : { dualChannelProduct: dualProduct }),
     productMode:    (typeof _woProductMode === "function") ? _woProductMode(o) : "",
     // ★ 065: 구매채널 = 상품 URL 호스트 판정 / 담당자 = 작업담당 매핑(랜덤이면 빈 값=직접결정)
     channel:        _woChannel(o),
@@ -1040,6 +1082,11 @@ function _woCampaignPrefill(o) {
     // ★ 미접수 오더 폴백 — 접수 전이라 linked_tab_*가 비어도 URL의 시트ID·gid로 찾아본다
     //   (같은 탭이 앞선 오더로 이미 등록돼 있으면 여기서 잡힌다)
     work_sheet_url:  o.work_sheet_url || "",
+    // ★ 결정 409: 네이버예약리뷰 — 서버가 계약 단일 출처(bookingSpecFromWorkOrder)로 정규화해 붙인 예약 정보(booking_spec)를
+    //   **그대로** 넘긴다(여기서 다시 해석하지 않는다). 발행 폼은 보기 전용 안내 카드로만 쓴다. 없으면 키 없음.
+    ...((_woIsBookingKind(o.work_kind) && o.booking_spec && typeof o.booking_spec === "object") ? { booking: o.booking_spec } : {}),
+    // ★ 결정 434: 영수증리뷰 — 서버가 계약 단일 출처(receiptSpecForScreen · 영수증 파일 번호 없음)로 붙인 매장 정보(receipt_spec)를 그대로
+    ...((_woIsReceiptKind(o.work_kind) && o.receipt_spec && typeof o.receipt_spec === "object") ? { receipt: o.receipt_spec } : {}),
   };
   return prefill;
 }
@@ -1193,7 +1240,7 @@ function woAdminEditModal(order, opts) {
   var canAssignManager = !!(opts && opts.canAssignManager);
   if (!o.source_review_order_id || (o.manager_edit_capable === true && canAssignManager)) {
     pills(c1, "work_manager", "작업담당", [
-      { v: "박세희", l: "만두" }, { v: "박은비", l: "망고" }, { v: "랜덤", l: "미지정" },
+      { v: "박세희", l: "만두" }, { v: "박은비", l: "망고" }, { v: "기타", l: "기타" }, { v: "랜덤", l: "미지정" },
     ]);
   } else {
     roField(c1, "작업담당", _woManagerNick(o.work_manager) || "미지정");
@@ -1487,7 +1534,7 @@ function woAdvertiserLinkPicker(resp, onLink) {
     _woManagerNick: _woManagerNick, _woManagerUndecided: _woManagerUndecided,
     _woManagerLabel: _woManagerLabel,
     // 체험단 종류(099) — 배지·프리필·목록이 같은 판정을 쓴다(사본 금지)
-    WO_KIND_LABELS: WO_KIND_LABELS, _woIsBlogKind: _woIsBlogKind, _woIsQnaKind: _woIsQnaKind, _woWorkKindLabel: _woWorkKindLabel,
+    WO_KIND_LABELS: WO_KIND_LABELS, _woIsBlogKind: _woIsBlogKind, _woIsQnaKind: _woIsQnaKind, _woIsBookingKind: _woIsBookingKind, _woIsReceiptKind: _woIsReceiptKind, _woWorkKindLabel: _woWorkKindLabel,
     _woCleanProductOption: _woCleanProductOption, _woGuideUrls: _woGuideUrls, _woNormName: _woNormName,
     _INFLOW_LABEL: _INFLOW_LABEL, WO_MANAGER_MAP: WO_MANAGER_MAP,
     WO_MANAGER_UNDECIDED: WO_MANAGER_UNDECIDED,

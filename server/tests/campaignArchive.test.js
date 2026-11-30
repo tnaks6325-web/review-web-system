@@ -88,9 +88,13 @@ console.log('\n[B] 목록에서 내린다');
 console.log('\n[C] 보관된 공고는 참여를 받지 않는다');
 {
   const apply = routeBody(routes, "router.post('/:id/apply'");
-  ok("★ apply 게이트에 archived 차단", /if \(camp\.archived_at\)[\s\S]{0,200}reason: 'archived'/.test(apply));
+  // ★ 결정 432: 판정이 상태 서비스의 isArchivedCampaign(= archived_at 유무) 하나로 모였다 — 공고 화면(공개 상세)도 같은 함수(검사 의미 불변)
+  ok("★ apply 게이트에 archived 차단", /if \(isArchivedCampaign\(camp\)\)[\s\S]{0,200}reason: 'archived'/.test(apply));
+  const { isArchivedCampaign } = require('../src/services/campaignState.service');
+  ok('★ 그 판정 = archived_at 유무(보관 시각이 있으면 보관)', isArchivedCampaign({ archived_at: '2026-08-19T00:00:00Z' }) === true
+    && isArchivedCampaign({ archived_at: null }) === false && isArchivedCampaign(null) === false);
   // 참여형 분기(_applyParticipation)보다 **앞**이어야 두 경로가 함께 막힌다
-  const iArc = apply.indexOf('camp.archived_at');
+  const iArc = apply.indexOf('isArchivedCampaign(camp)');
   const iPart = apply.indexOf('_applyParticipation');
   ok('★ 레거시·참여형 분기보다 앞 — 한 곳에서 두 경로를 막는다', iArc > -1 && iPart > -1 && iArc < iPart,
     { iArc, iPart });
@@ -257,8 +261,9 @@ function finishRest() {
     ok('archived 는 boolean 명시(빈 요청이 곧 보관이 되지 않게)', /typeof want !== 'boolean'/.test(arc));
     ok('42703(마이그레이션 미적용)은 not_ready 로 말한다', /not_ready/.test(arc));
   }
+  // 결정 380: 보관은 공고 편집 게이트(내부 직원 전원 · campaignEditorMiddleware) — 광고주·리뷰어는 계속 차단
   ok('★ Track B 프록시 — 인트라넷 SSO 토큰이 닿는 경로',
-    /router\.post\('\/campaigns\/:id\/archive', authMiddleware, internalMiddleware, editorOnlyMiddleware/.test(trackb));
+    /router\.post\('\/campaigns\/:id\/archive', authMiddleware, internalMiddleware, campaignEditorMiddleware/.test(trackb));
   {
     // 라우터 스택 실검사 — 문자열이 아니라 실제로 등록됐는지
     const campRouter = require('../src/routes/campaign.routes');

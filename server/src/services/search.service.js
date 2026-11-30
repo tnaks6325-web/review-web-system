@@ -7,6 +7,11 @@ const { workKindsForTabs } = require('./workKindContext.service');
 const { campaignTitlesForTabs } = require('./campaignTitleContext.service');
 const { cashReceiptRequirementsForRows } = require('./cashReceiptContext.service');
 const { cashReceiptSubmissionStates, cashReceiptSubmissionRowKey } = require('./paymentReceiptGate.service');
+const imageEdge = require('./imageEdge.service');
+
+/* 결정 354 남은 화면 — 「내 제출 현황」 작은 사진의 빠른 길 서명(t). 이미 이 응답이 내주는 번호에만 붙인다
+   (보고 페이지 withThumbs 와 같은 방식 · 무인증 서명 입구를 새로 열지 않는다). 열쇠 없으면 null → 화면은 종전 길. */
+function _thumbT(fid) { return fid ? imageEdge.signImage(fid, 't') : null; }
 
 // 참여자 신원도 소유자와 같은 우선순위로 고른다. 상위 행의 소유자 UUID와 충돌하는
 // 주문·신청·과거 링크의 identity는 데이터 보강에 사용하지 않는다.
@@ -43,6 +48,71 @@ async function _removeUnpayableReceiptSlots(items) {
     } else {
       item.submittedSlots = (item.submittedSlots || []).filter(key => key !== receipt.key);
     }
+  }
+}
+
+/**
+ * 동시진행(네이버+쿠팡) 행 — 작업표 좌표의 부모 주문 snapshot 으로 슬롯을 다시 정한다.
+ *   행 판정 = dualChannelReview.bundleTargetsForRows, 슬롯 = captureSlots.snapshotCaptureSlots,
+ *   제출 슬롯 = evaluateBundleReviewCompletion 의 현행 완료 증빙(업로드·검수·지급과 같은 해석기 · 사본 규칙 없음).
+ *   일반 행은 건드리지 않는다(키·값 불변). 동시진행 행에서 슬롯/완료를 모르면 그 필드를 **뺀다** —
+ *   화면이 단일 리뷰 슬롯이나 "아무것도 안 냄"으로 오인하지 않고 새로고침을 요구한다.
+ *   ★ 행 판정 조회 자체가 실패하면 동시진행 여부를 알 수 없어 종전 응답 그대로다(경고만) —
+ *     이 경우 일반 업로드 경로가 부모 주문을 다시 판정해 거부해야 한다(쓰기 쪽 기본 닫힘).
+ */
+async function _attachDualPurchaseProjection(items) {
+  const rows = (Array.isArray(items) ? items : []).filter(r => r && r.sheetId && r.tabName && r.rowIndex != null);
+  if (!rows.length) return;
+  const review = require('./dualChannelReview.service');
+  let targets;
+  try {
+    targets = await review.bundleTargetsForRows(pool, rows.map(r => ({ sheetId: r.sheetId, tabName: r.tabName, rowIndex: r.rowIndex })));
+  } catch (e) {
+    logger.warn('[Search] 동시진행 행 판정 실패(종전 응답 유지): ' + e.message);
+    return;
+  }
+  if (!targets || !targets.size) return;
+  for (const item of rows) {
+    const target = targets.get([item.sheetId, item.tabName, Number(item.rowIndex)].join('\u0000'));
+    if (!target) continue;
+    const parent = target.parent || {};
+    item.purchaseConditionSnapshot = parent.purchase_condition_snapshot ?? null;
+    item.orderSubmissionId = target.orderSubmissionId;
+    item.purchaseBundleRevision = parent.purchase_bundle_revision ?? null;
+    delete item.captureSlots;
+    delete item.submittedSlots;
+    try {
+      const state = await review.evaluateBundleReviewCompletion(pool, { orderSubmissionId: target.orderSubmissionId });
+      const slots = Array.isArray(state.slots) ? state.slots : null;
+      if (!slots) continue;
+      const done = new Set(state.current.map(r => r.slot_key));
+      const revisions = state.revisions || {};
+      if (!slots.every(s => Number.isSafeInteger(revisions[s.key]))) continue;
+      // 화면은 이 revision 을 리뷰 사진 업로드의 expectedRevision 으로 그대로 보낸다.
+      item.captureSlots = slots.map(s => ({ ...s, evidenceRevision: revisions[s.key] }));
+      item.submittedSlots = slots.filter(s => done.has(s.key)).map(s => s.key);
+    } catch (e) {
+      logger.warn('[Search] 동시진행 슬롯 판정 실패(슬롯 생략 · 새로고침 요구): ' + e.message);
+    }
+  }
+}
+
+/**
+ * ★ 결정 422 — 네이버예약리뷰 리뷰 마감 안내(리뷰어 홈 리뷰 내역 · 리뷰 제출 페이지가 같은 결과를 그린다).
+ *   리뷰를 아직 내지 않은 예약 줄에만 자리표의 리뷰마감일 · 상태 · 안내 글자(「오늘 마감」/「내일 마감」)를 싣는다.
+ *   판정·글자·오늘(서버 KST) = bookingSlots.reviewerDeadlineView 하나 · 보여 주기만(제출은 막지 않는다).
+ *   예약 줄이 없으면 조회 0 · 조회 실패 = 안내 없이 종전 결과(표시만이라 결과를 막지 않는다).
+ */
+async function _attachBookingReviewDeadline(items) {
+  const targets = (items || []).filter(it => it && it.workKind === 'booking' && !it.isSubmitted && it.rowIndex != null);
+  if (!targets.length) return;
+  const bks = require('./bookingSlots.service');
+  const map = await bks.reviewDeadlinesForRows(pool, targets.map(it => ({ sheetId: it.sheetId, tabName: it.tabName, rowIndex: it.rowIndex })));
+  if (!map) return;
+  const now = new Date();
+  for (const it of targets) {
+    const d = map.get(String(it.sheetId) + '||' + String(it.tabName) + '||' + Number(it.rowIndex));
+    if (d) Object.assign(it, bks.reviewerDeadlineView(d, now));
   }
 }
 
@@ -817,6 +887,7 @@ async function searchByName(query, phone8, opts = {}) {
       // ★ 제출 화면 "내 제출 현황"의 썸네일용 — 파일ID만(무인증 프록시 /api/drive/image/<id> 로 표시).
       //   그 행의 대표 이미지라 **그 리뷰어 본인 것**이고, 이미 완료 카드가 보여주는 정보와 같은 범위다.
       reviewFileId: row.reviewFileId || null,
+      reviewThumb: _thumbT(row.reviewFileId),   // 결정 354 — 위 썸네일의 빠른 길 서명(t) · 없으면 null
       isPaid:      _isPaid(row.isSubmitted2, rowObj), // 입금완료 배지용 (row 비우기 전 판정)
       score:       row.score, // 유사도 점수 (1.0=정확매칭, <1.0=유사매칭)
       };
@@ -852,6 +923,8 @@ async function searchByName(query, phone8, opts = {}) {
       }
       await _removeUnpayableReceiptSlots(multiSlotItems);
     }
+    await _attachDualPurchaseProjection(results);   // 동시진행 행만 — 탭 슬롯 판정 뒤에 덮어쓴다
+    await _attachBookingReviewDeadline(results);    // 결정 422 — 네이버예약리뷰 미제출 줄만(그 밖은 조회 0)
 
     // ── order_submissions 병합(append·best-effort) — 색인행 뒤에 붙어 results[0..n-1] 불변 ──
     if (includeSubmitted && mergePhoneList && !opts.ownerHistory) {
@@ -1035,6 +1108,7 @@ async function searchByNameFallback(q, p8, SELECT_FIELDS, includeSubmitted) {
     submitCol:   row.isSubmitted ? null : row.submitCol,
     reviewFileAt: row.reviewFileAt || null,
     reviewFileId: row.reviewFileId || null,
+    reviewThumb: _thumbT(row.reviewFileId),
     isPaid:      _isPaid(row.isSubmitted2, rowObj),
     };
   });
@@ -1069,6 +1143,7 @@ async function searchByNameFallback(q, p8, SELECT_FIELDS, includeSubmitted) {
     }
     await _removeUnpayableReceiptSlots(multiSlotItems);
   }
+  await _attachDualPurchaseProjection(results);
 
   // ── order_submissions 병합(폴백 경로도 누락 없이) — 폴백은 phoneList 미계산이므로 [p8] ──
   if (includeSubmitted && p8 && p8.length === 8) {

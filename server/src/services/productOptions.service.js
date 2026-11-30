@@ -1,6 +1,8 @@
 'use strict';
 
 const { payAmountsFromWorkOrder } = require('../utils/workOrderPayAmounts');
+const { unitInflowType } = require('../utils/unitInflow');   // ★ 결정 333
+const { DualChannelError, normalizeChannelProductList, rawHasDualChannels, DUAL_CHANNEL_NOT_READY } = require('../utils/dualChannel');
 
 // 상품·옵션 원본은 인트라넷에서 구조화한 값이 진실원본이다. label은 기존
 // 단일 옵션 소비처를 위한 파생 호환값일 뿐, 이 서비스가 label을 역분해하지 않는다.
@@ -158,14 +160,33 @@ function normalizeQtyTiers(raw, product, productIndex) {
  * remain byte-for-byte untouched, so old workboard v1 records are never
  * silently converted. requireStructured is used when v2 becomes writable.
  */
-function normalizeProductOptionsJson(raw, { requireStructured = false } = {}) {
-  const list = parse(raw);
+function normalizeProductOptionsJson(raw, { requireStructured = false, allowDualChannels = false } = {}) {
+  let list = parse(raw);
   if (list === null) {
     if (requireStructured) throw new ProductOptionsError('v2 작업에는 상품·옵션 원본이 필요합니다.');
     return { json: '', value: null, structured: false };
   }
   if (!Array.isArray(list)) throw new ProductOptionsError('상품·옵션 원본은 JSON 배열이어야 합니다.');
   if (list.length > 100) throw new ProductOptionsError('상품은 최대 100개까지 입력할 수 있습니다.');
+  // 저장·구매·리뷰·정산의 전체 경로가 완성되기 전에는 내부 검증만 허용한다.
+  // 요청 본문의 표시나 환경변수만으로 이 옵션을 열지 않는다.
+  if (rawHasDualChannels(list) && allowDualChannels !== true) {
+    const err = new ProductOptionsError(DUAL_CHANNEL_NOT_READY.error);
+    err.code = DUAL_CHANNEL_NOT_READY.code;
+    throw err;
+  }
+  // 동시진행은 상품 두 개가 아니라 상품 하나 안의 구매처 두 개다.
+  // 구형·v2 분기 전에 함께 검증한다. 키 없는 기존 원문은 바이트까지 그대로 둔다.
+  try {
+    const next = normalizeChannelProductList(list);
+    if (next !== list) {
+      list = next;
+      raw = JSON.stringify(next);
+    }
+  } catch (err) {
+    if (err instanceof DualChannelError) throw new ProductOptionsError(err.message);
+    throw err;
+  }
   const structured = hasStructuredOption(list);
   if (!structured) {
     if (requireStructured) throw new ProductOptionsError('v2 작업의 옵션은 1차 옵션 원본이 필요합니다.');
@@ -175,12 +196,15 @@ function normalizeProductOptionsJson(raw, { requireStructured = false } = {}) {
     }
     // ★ 빈 단계 키는 구버전 배열에서도 지운다 — 남기면 접수된 옛 오더의 잠금 비교 모양이 바뀌어 모든 수정이 409(결정 167·250).
     //   빈 단계 키가 없으면 지금처럼 원문 바이트 그대로.
+    // ★ 결정 333 — 상품별 유입방식도 같은 규칙: 빈 값·모르는 값의 키는 뺀다(옵션 없는 상품만 있는 작업도 이 갈래로 온다).
+    const badInflow = product => Object.prototype.hasOwnProperty.call(product, 'inflow_type') && !unitInflowType(product.inflow_type);
     const hasEmptyKey = list.some(product => product && typeof product === 'object' && !Array.isArray(product)
-      && Object.prototype.hasOwnProperty.call(product, 'qty_tiers'));
+      && (Object.prototype.hasOwnProperty.call(product, 'qty_tiers') || badInflow(product)));
     if (hasEmptyKey) {
       const stripped = list.map(product => {
         if (!product || typeof product !== 'object' || Array.isArray(product)) return product;
         const { qty_tiers: _empty, ...rest } = product;
+        if (badInflow(rest)) delete rest.inflow_type;
         return rest;
       });
       return { json: JSON.stringify(stripped), value: stripped, structured: false };
@@ -239,8 +263,12 @@ function normalizeProductOptionsJson(raw, { requireStructured = false } = {}) {
         label: derivedLabel(option1.value, option2?.value || ''),
       };
     });
-    const { qty_tiers: rawTiers, ...productRest } = product;
+    const { qty_tiers: rawTiers, inflow_type: rawInflow, ...productRest } = product;
     const result = { ...productRest, name: productName, product_mode: mode, options: resultOptions };
+    // ★ 결정 333 — 상품별 유입방식('guide'|'link')만 남긴다. 빈 값·모르는 값은 키째 뺀다(= 공고 전체 값을 따름).
+    //   빈 값('')을 남기면 양방향 비교가 "키 없음"과 다른 값으로 읽어 옛 오더 저장마다 가짜 쓰기·충돌이 생긴다.
+    const inflow = unitInflowType(rawInflow);
+    if (inflow) result.inflow_type = inflow;
     const tiers = normalizeQtyTiers(rawTiers, result, productIndex);
     return tiers ? { ...result, qty_tiers: tiers } : result;
   });
@@ -254,10 +282,29 @@ function rawHasQtyTiers(raw) {
   return Array.isArray(list) && list.some(p => p && typeof p === 'object' && Object.prototype.hasOwnProperty.call(p, 'qty_tiers'));
 }
 
+/**
+ * ★ 결정 392(R1) — 상품 구성의 구매수량 단계 「지문」(상품 이름은 뺀다 · 상품 순서·줄 순서 무관 · 옵션 줄 이름은 남긴다).
+ *   짝 못 지은 인트라넷 창(skip_products)이 단계를 바꿨는지 볼 때 쓴다 — 그 창은 이름 짝을 모르므로 이름 없이 비교한다.
+ *   빈 단계(키 없음·null·빈 rows)는 「단계 없음」으로 같게 본다(결정 167 표준형). 형식이 깨진 글자는 null(모름 — 호출부가 막는다).
+ */
+function qtyTiersPrint(raw) {
+  let list;
+  try { list = parse(raw); } catch (_) { return null; }
+  if (list === null) return '[]';
+  if (!Array.isArray(list)) return null;
+  const prints = list.map(p => p && typeof p === 'object' ? p.qty_tiers : undefined).filter(t => !isEmptyQtyTiers(t))
+    .map(t => JSON.stringify({ mode: String(t.mode || ''), buy: t.buy_method === 'option' ? 'option' : 'qty',
+      rows: (Array.isArray(t.rows) ? t.rows : []).map(r => JSON.stringify([String(r && r.option != null ? r.option : '').trim(), Number(r && r.qty) || 0, Number(r && r.people) || 0, Number(r && r.amount) || 0])).sort() }))
+    .sort();
+  return JSON.stringify(prints);
+}
+
 module.exports = {
   ProductOptionsError,
   normalizeProductOptionsJson,
   normalizeQtyTiers,
+  isEmptyQtyTiers,
+  qtyTiersPrint,
   rawHasQtyTiers,
   selectionKey,
   parseSelectionKey,

@@ -22,8 +22,40 @@ const MIG_LOCK_RETRIES = 3;
 // 실행 코드가 요구하는 컬럼(없으면 사용자 대면 500). 마이그레이션이 실패해도 listen 하면
 // /health 는 통과하고 해당 기능만 42703 으로 죽어 "무신호 전면장애"가 된다.
 const REQUIRED_SCHEMA = [
+  // 222 — 작업보드 문자·알림톡 다시 보내기 중복 발송 방지(결정 364 · 없으면 키 경로가 종전 경로로 접혀 중복 방지만 빠진다)
+  ...['client_send_id', 'client_send_fp', 'send_state', 'send_state_at'].map(c => ['manual_message_sends', c]),
+  ['cs_messages', 'client_msg_id'],               // 221 — 1:1문의 다시 보내기 중복 방지(결정 361 · 없으면 키 경로가 종전 경로로 접혀 중복 방지만 빠진다)
+  // 219/220 — append-only supplements and independent photo checks (all persisted columns).
+  ...['id', 'order_submission_id', 'channel', 'file_id', 'byte_sha256', 'mime_type',
+    'request_key', 'check_request_id', 'request_payload_hash', 'created_by',
+    'created_at'].map(c => ['purchase_capture_supplements', c]),
+  ...['id', 'order_submission_id', 'channel', 'evidence_hash', 'status', 'note',
+    'cs_message_id', 'created_at', 'updated_at'].map(c => ['purchase_capture_check_requests', c]),
+  ...['id', 'request_id', 'status', 'note', 'actor', 'cs_message_id',
+    'created_at'].map(c => ['purchase_capture_check_history', c]),
+  // 215 — dual purchase bundle, evidence lineage and payout identity.
+  ...['purchase_bundle_version', 'purchase_bundle_application_id', 'purchase_bundle_hash',
+    'purchase_condition_snapshot', 'purchase_identity_result', 'purchase_identity_review',
+    'purchase_bundle_revision'].map(c => ['order_submissions', c]),
+  ...['order_submission_id', 'purchase_channel', 'evidence_role', 'evidence_revision',
+    'byte_sha256', 'condition_snapshot_hash', 'superseded_at'].map(c => ['review_submissions', c]),
+  ...['order_submission_id', 'eligibility_fingerprint'].map(c => ['payment_batch_items', c]),
+  ...['order_submission_id', 'channel', 'order_num', 'user_id', 'recipient', 'phone',
+    'address', 'paid_amount', 'identity_result'].map(c => ['order_purchase_channels', c]),
+  ...['id', 'application_id', 'order_submission_id', 'channel', 'role', 'revision', 'file_id',
+    'byte_sha256', 'extraction_json', 'extraction_proof_hash', 'final_input_hash',
+    'condition_snapshot_hash', 'status', 'superseded_at', 'created_by',
+    'created_at'].map(c => ['purchase_capture_artifacts', c]),
   ['payment_batch_items', 'is_qna'],               // 212 — Q&A 입금 항목 표시(없으면 회차 담기 INSERT 실패)
+  ['payment_batch_items', 'zero_price_purchase'],  // 224 — 0원 구매 · 리뷰비만 표시(결정 376 · 없으면 회차 담기 INSERT 실패)
+  ['campaign_applications', 'turn_starts_at'],   // 217 — 차례 타이머(결정 356): 참여 후속 UPDATE·취소 잠금 판정·작업조회·당기기(없으면 /apply 42703)
+  ['campaign_applications', 'chain_ttl_min'],    // 217
   ['campaign_applications', 'qna_slot_id'],      // 211 — Q&A 신청 ↔ 날짜별 자리(없으면 Q&A 신청·인기 참여권 집계 실패)
+  ['campaign_applications', 'booking_slot_id'],  // 228 — 네이버예약리뷰 신청 ↔ 고른 날 자리(결정 409 · 없으면 구매양식 홀드 조회·참여 상세가 42703)
+  ['campaign_applications', 'booking_reservation_no'],   // 228 — 예약번호(같은 공고 중복 거절 · 결정 409)
+  ['campaign_applications', 'receipt_pool_id'],  // 232 — 영수증리뷰 신청 ↔ 배정된 영수증(결정 434 · 없으면 구매양식 홀드 조회·참여 상세가 42703)
+  ['receipt_pool', 'review_deadline'],           // 232 — 배정된 참여의 리뷰마감일(결정 434 · 마감 안내·작업보드 「마감 지남」)
+  ['receipt_pool', 'reviewed_at'],               // 232 — 리뷰 낸 영수증(결정 434 · 취소돼도 다시 배정하지 않는 근거)
   ['shared_sync_outbox', 'view_scope'],             // 206 — 담당자 단독 송신과 전체 공유 송신의 durable scope(없으면 공유 저장·송신 실패)
   ['campaign_participants', 'review_participation_id'],
   ['workdesk_review_resolutions', 'review_participation_id'],
@@ -35,6 +67,7 @@ const REQUIRED_SCHEMA = [
   ['work_orders', 'bidir_reconcile_skip_at'],       // 200 — 오더·공고 맞추기 목록 SELECT·따로 두기 UPDATE(없으면 맞추기 화면·담당자 팝업 42703 · 결정 284)
   ['recruit_campaigns', 'start_date_basis'],      // 199 — 공고 생성 INSERT·수정 UPDATE·새벽 첫 참여일 맞춤(없으면 공고 발행·수정 전면 42703 · 결정 279)
   ['campaign_options', 'product_url'],             // 198 — 상품 메인 주소(공고 창 저장 INSERT·편집 프리필 SELECT · 결정 277)
+  ['campaign_options', 'inflow_type'],             // 213 — 선택지 줄마다 유입방식(공고 창 저장·리뷰어 작업 안내 SELECT · 결정 333)
   ['campaign_options', 'sole_until'],              // 197 — 상품별 바로 구매 셈이 SELECT(없으면 셈 조회가 통째 실패 = 상품 정원 "모름")
   ['campaign_applications', 'purchase_qty'],      // 202 — 참여 게이트 UPDATE·단계 셈·주문 전파(결정 289 · 없으면 단계 공고 참여가 죽는다)
   ['campaign_applications', 'qty_tier_amount'],   // 202
@@ -44,6 +77,7 @@ const REQUIRED_SCHEMA = [
   ['order_submissions', 'delivery_memo_check'],    // 192 — 필수 배송메세지 확인 결과(주문 저장 INSERT·작업보드 명단 🚩)
   ['order_submissions', 'capture_flags'],          // 209 — 캡처 확인 🚩(결제금액·상품·개수 차이 · 주문 저장 INSERT·작업보드 명단)
   ['recruit_campaigns', 'required_delivery_memo'],  // 192 — 공고별 필수 배송메세지(구매양식 제출 게이트·공고 설정 창)
+  ['recruit_campaigns', 'classify_candidates'],     // 225 — 공고별 분류 후보(결정 383 · 공고 창 저장·작업보드 「분류」 칸·제출 뒤 자동 분류)
   ['order_submissions', 'rule_flags'],              // 187 — 바로 구매 규칙 위반 표시(작업보드·공고 카드·참여 관리 읽기)
   ['reviewers', 'kakao_id'],                       // 170 — 리뷰어 가입 INSERT·내정보 저장(없으면 가입 전면 42703)
   ['reviewers', 'shopping_id'],                    // 147 — 명의별 공통 쇼핑 아이디(본인)
@@ -179,7 +213,12 @@ const REQUIRED_SCHEMA = [
 // 이 표 자체가 없으면 새 V2 탭에서 리뷰·입금 상태를 안전하게 처리할 수 없으므로
 // 컬럼 프리플라이트와 함께 부팅을 막는다.
 const REQUIRED_TABLES = [
+  'order_purchase_channels',                      // 215 — two purchases under one parent
+  'purchase_capture_artifacts',                   // 215 — staged/current/historical evidence
   'qna_slots',                                    // 210 — Q&A 날짜별 자리표(결정 321 · 없으면 무시트 탭 자동 정리·행 삭제가 깨진다)
+  'booking_slots',                                // 227 — 네이버예약리뷰 날짜별 자리표(결정 407 · 없으면 조회 실패 = 모든 탭을 예약 탭으로 보고 자동 정리를 쉰다)
+  'receipt_pool',                                 // 230 — 영수증리뷰 영수증 묶음(결정 420 · 없으면 조회 실패 = 모든 탭을 영수증 탭으로 보고 자동 정리를 쉰다)
+  'receipt_review_files',                         // 230 — 비공개 영수증 사진 목록(결정 420 · 사진 통로 거절 목록 — 없으면 사진 판정 조회가 실패해 fail-open 이 된다)
   'payment_bank_rows',                            // 203 — 입금 통장 자동 대조(결정 293 · 없으면 입금관리 통장 확인이 죽는다)
   'payment_bank_sync',                            // 203 — 통장 받아 온 기록(같은 결정)
   'ops_checks',                                   // 205 — 오늘 확인할 것(결정 302)
@@ -203,6 +242,10 @@ const REQUIRED_TABLES = [
   'work_order_shared_snapshots',                  // 196 — 양방향 공유 저장의 3방향 기준(없으면 연결된 오더 저장이 409/500)
   'shared_sync_outbox',                           // 196 — 리뷰웹발 공유 저장의 인트라넷 전송 대기열
   'campaign_option_price_history',                // 196 — 옵션 결제금액 이력(5단계 · 잘못구매 판정은 신청 시각 금액 — 쓰기·읽기 모두 실패해도 지금 금액으로 접힌다)
+  'purchase_capture_supplements',                  // 219 — append-only uploaded evidence
+  'purchase_capture_check_requests',               // 220 — independent photo check requests
+  'purchase_capture_check_history',                // 220 — staff decisions, cascades with request
+  'guide_image_files',                            // 216 — guide-image 허용 목록(결정 352 · 없으면 가이드·공고·C/S 사진 판정이 전부 fail-open)
 ];
 
 async function _runOneMigration(pool, sql) {

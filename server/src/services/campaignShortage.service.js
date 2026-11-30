@@ -27,6 +27,15 @@ const ACTION = 'shortage_decision';
 function _norm(s) { return String(s || '').replace(/\s+/g, '').toLowerCase(); }
 
 /** 이 사람이 그 공고의 받는 사람인가 — 공고 담당자(닉네임) 또는 연결 작업오더를 보낸 AE. */
+/**
+ * ★ 결정 378(사용자 확정 2026-11-16) — 리뷰웹 관리자(admin)·마스터는 **모든 공고**의 팝업(어제 부족 인원 · 정규 일정 끝)을
+ *   보고 정한다. 인트라넷 SSO 는 master 를 발급하지 않아(최고 admin) 마스터만 예외로 두면 사장님 계정도 막힌다.
+ *   일반 직원(staff)은 종전대로 받는 사람(isRecipient)만. 목록·반영 4곳이 이 함수 하나를 쓴다(사본 금지).
+ */
+function canDecideAll(admin) {
+  return !!admin && (admin.role === 'master' || admin.role === 'admin');
+}
+
 function isRecipient(adminName, campaign, workOrder) {
   const me = _norm(adminName);
   if (!me) return false;
@@ -168,8 +177,10 @@ async function _optionCappedIds(db, ids, sinceMs) {
   }
 }
 
-/** 미달 연장 팝업에 올리지 않는 체험단 종류 — 블로그(하루 인원 개념 없음) · Q&A(못 채운 자리는 넘기지 않고 일정 끝에 담당자가 정한다, 사용자 확정 2026-11-03) */
-const NO_DAILY_CARRY_KINDS = ['blog', 'qna'];
+/** 미달 연장 팝업에 올리지 않는 체험단 종류 — 블로그(하루 인원 개념 없음) · Q&A(못 채운 자리는 넘기지 않고 일정 끝에 담당자가 정한다, 사용자 확정 2026-11-03)
+ *  · 네이버예약리뷰(결정 404 — 업체가 정한 날짜별 인원이라 다음 날로 넘길 수 없다 · 2단계 자리표에서 따로 정한다)
+ *  · 영수증리뷰(결정 418 — 정원 = AE 가 붙인 영수증 장수 · 날짜 고르기 없음 · 하루 인원을 다음 날로 넘길 것이 없다) */
+const NO_DAILY_CARRY_KINDS = ['blog', 'qna', 'booking', 'receipt'];
 
 /** 잠근 행으로 다시 보는 후보 조건 — 후보 조회 SQL·필터와 같은 기준(그 사이 정책이 바뀌었으면 거절 — 코덱스 리뷰) */
 function _stillEligible(c) {
@@ -186,7 +197,7 @@ async function _loadCandidates(db) {
         AND archived_at IS NULL AND shortage_prompt_off_at IS NULL
         AND COALESCE(reviewer_hidden, FALSE) = FALSE
         AND COALESCE(carry_strategy,'next') = 'extend'
-        AND COALESCE(rc.work_kind,'') NOT IN ('blog','qna')`);   // 블로그는 하루 인원 개념이 없다(일건수 = 총원 보정값) · Q&A 는 못 채운 자리를 넘기지 않는다
+        AND COALESCE(rc.work_kind,'') NOT IN ('blog','qna','booking','receipt')`);   // 블로그는 하루 인원 개념이 없다(일건수 = 총원 보정값) · Q&A 는 못 채운 자리를 넘기지 않는다 · 예약리뷰는 업체가 정한 날짜별 인원 · 영수증리뷰는 영수증 장수가 정원
   // ★ 리뷰어 숨김(테스트) 공고는 운영 팝업에 올리지 않는다(코덱스 리뷰).
   // ★ 이월 보류 판정은 정원 판정과 같은 isCarryHold 단일 출처(킬스위치 CAMPAIGN_CARRY_HOLD=0 반영 — SQL 사본 금지).
   // ★ 작업 종류는 공고 > 탭 순(단일 출처 resolveWorkKind) — 공고 칸이 비고 탭이 블로그인 옛 작업도 뺀다(코덱스 리뷰)
@@ -343,7 +354,7 @@ async function listShortages(admin, opts = {}) {
     //   한도 조회 실패(null)도 모름이라 묻지 않는다(코덱스 리뷰).
     if (optCapped === null || optCapped.has(String(c.id))) continue;
     if (unknownTime === null || unknownTime.has(String(c.id))) continue;   // 확정 시각 모르는 참여가 있으면 어제 수를 알 수 없다
-    if (!opts.skipRecipient && !isRecipient(admin && admin.name, c, wos.get(c.id))) continue;
+    if (!opts.skipRecipient && !canDecideAll(admin) && !isRecipient(admin && admin.name, c, wos.get(c.id))) continue;
     if (scheduleUnknown(c) || (schMap && st.isUsableSchedule(scheduleFor(schMap, c)))) continue;
     const counts = countsMap.get(c.id);
     const fx = facts.get(c.id);
@@ -431,7 +442,7 @@ async function _lockedRecheck(client, camp, d, it, cur, admin, opts) {
   if (capNow === null || capNow.has(String(d.campaignId))) throw err('상품별 하루 한도가 정해진 공고라 처리할 수 없습니다', 'not_eligible');
   const unkNow = await _unknownTimeIds(client, [camp], st.kstDayStartUtc(new Date()).getTime() - 86400000);
   if (unkNow === null || unkNow.has(String(d.campaignId))) throw err('확정 시각을 모르는 참여가 있어 어제 인원을 셀 수 없습니다', 'stale_shortage');
-  if (!opts.skipRecipient) {
+  if (!opts.skipRecipient && !canDecideAll(admin)) {
     const { linkedWorkOrdersForCampaigns } = require('./linkedRecruitQuota.service');
     let wo = null;
     try { wo = (await linkedWorkOrdersForCampaigns(client, [d.campaignId], ['created_by'])).get(d.campaignId) || null; } catch (_) { wo = null; }
@@ -562,4 +573,4 @@ async function applyDecisions(admin, decisions, opts = {}) {
   return { ok: true, date: cur.date, results };
 }
 
-module.exports = { listShortages, applyDecisions, computeShortage, isRecipient, ACTION };
+module.exports = { listShortages, applyDecisions, computeShortage, isRecipient, canDecideAll, ACTION };

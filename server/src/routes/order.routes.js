@@ -20,22 +20,51 @@ const {
   normalizeProductOptionsJson,
   rawHasQtyTiers,
 } = require('../services/productOptions.service');
+const { rawHasDualChannels } = require('../utils/dualChannel');
+const dualRuntime = require('../services/dualChannelRuntime.service');
+const dualSettings = require('../services/dualChannelSettings.service');
+// 서버가 검증한 결과만 보관한다. HTTP 본문의 같은 이름 필드는 신뢰하지 않는다.
+const normalizedProductOptions = new WeakMap();
+function _normalizeRequestProductOptions(body, options = {}) {
+  const result = normalizeProductOptionsJson(body.product_options_json, { ...options, allowDualChannels: dualRuntime.isDualChannelReady('settings') });
+  if (rawHasDualChannels(result.json)) {
+    try { dualSettings.normalizeSettings(result.json, body); }
+    catch (err) { const wrapped = new ProductOptionsError(err.message); wrapped.code = err.code || wrapped.code; throw wrapped; }
+  }
+  return result;
+}
+function _prepareDualEditProductOptions(current, body) {
+  if (!rawHasDualChannels(current.product_options_json) && !rawHasDualChannels(body.product_options_json)) return;
+  try {
+    if (!rawHasDualChannels(current.product_options_json)) {
+      dualRuntime.assertDualChannelReady('settings');
+      const err = new Error('동시진행은 새 전용 작업으로 만들어 주세요.'); err.code = 'new_dual_work_required'; throw err;
+    }
+    const raw = body.product_options_json === undefined ? current.product_options_json : body.product_options_json;
+    const normalized = dualSettings.preserveSettings(current.product_options_json, raw, { ...current, ...body });
+    if (body.product_options_json !== undefined) {
+      body.product_options_json = normalized.json;
+      normalizedProductOptions.set(body, normalized.json);
+    }
+  } catch (err) { const wrapped = new ProductOptionsError(err.message); wrapped.code = err.code || wrapped.code; throw wrapped; }
+}
 const jwt = require('jsonwebtoken');
 const pool = require('../db/pool');
 const { authMiddleware, adminOrMasterMiddleware, isTrustedLoginToken } = require('../middleware/auth.middleware');
 const drive = require('../services/drive.service');
+const imageAllowlist = require('../services/imageAllowlist.service');
 const { getSpreadsheetMeta } = require('../services/sheets.service');
 const { buildOneSheet } = require('../services/indexBuilder.service');
 const { mirrorOneSheet } = require('../services/rawMirror.service');
 const sse = require('../utils/sse');
 const { logger } = require('../utils/logger');
 const { fetchThumbFromUrl } = require('../utils/thumbFetch');
-const { mapWorkManager, pickWorkManager, isUndecidedWorkManager } = require('../utils/workManager');
+const { mapWorkManager, pickWorkManager, isUndecidedWorkManager, isExactUndecidedWorkManager } = require('../utils/workManager');
 const { LEGACY_DELIVERY_VALUES, normalizeReviewType } = require('../utils/reviewType');
 const { normalizeReviewTypeMix } = require('../utils/reviewTypeMix');
 const { deliveryBaseType, parseDeliveryType, canonicalDeliveryValue, isCourierProxyDelivery } = require('../utils/deliveryType');
 const { normalizeDeliveryTypeMix } = require('../utils/deliveryTypeMix');
-const { workKindForStore } = require('../utils/workKind');   // 099 — 체험단 종류(리뷰/블로그)
+const { workKindForStore, isWorkKindReady, workKindNotReadyBody } = require('../utils/workKind');   // 099 — 체험단 종류(리뷰/블로그) · 결정 404 아직 준비 안 된 종류 거절
 // 양방향 동기화(결정 275) — 칸 목록·스위치·공유 저장 단일 출처
 const { SHARED_FIELDS } = require('../utils/sharedFields');
 const { readBidirSwitch } = require('../utils/bidirSwitch');
@@ -304,13 +333,36 @@ function _holidaysJson(v) {
  *
  * ★★ 전체 저장(`_insertWorkOrder`)과 부분 수정(`_intakeSourceRevisionHandler`)이 **이 함수 하나**를 쓴다 —
  *    한쪽만 폴백을 가지면 "같은 본문인데 경로마다 다른 값으로 비교되는" 자리가 생긴다.
- *    `_normalized_product_options_json` 은 두 경로 모두 핸들러 앞단에서 미리 채워 넣는 **정규화 결과**이고,
+ *    `normalizedProductOptions`는 두 경로 모두 핸들러 앞단에서 채우는 서버 전용 **정규화 결과**이고,
  *    나머지 두 갈래는 리뷰웹 내부 호출부(정규화를 거치지 않는 자리)를 위한 폴백이다.
  * ★ 값이 없으면 `''`(빈 원문) — `undefined`(모름)와 구분된다. 빈 원문끼리는 정상적으로 "같다"로 비교된다.
  */
+/**
+ * ★★ 영수증리뷰 모집 인원 = 영수증 장수(결정 420 사용자 확정 Q2 · 2026-11-25) — 저장 입구 4곳(새 오더 · 원본 수정 · 옛 수정 경로 ·
+ *   관리자 수정)이 **저장·잠금 비교 전에** 부른다. 판정 = `receiptPool.receiptRecruitFollow` 단일 출처.
+ *   상품 원본을 보냈으면 그 원본으로, 총모집만 보냈으면 저장된 원본(cur)의 장수로 맞춘다. 영수증 오더가 아니거나 맞출 근거가
+ *   없으면(영수증 없음 등) 아무것도 바꾸지 않는다(계약 판정이 막는다 · fail-closed). 요청한 수와 달랐으면 서버 기록에만 남긴다.
+ */
+function _followReceiptRecruit(b, cur = null) {
+  if (!b) return;
+  const kind = b.work_kind !== undefined ? b.work_kind : (cur ? cur.work_kind : undefined);
+  const sent = b.product_options_json !== undefined;
+  if (!sent && (b.recruit_count === undefined || !cur)) return;
+  const r = require('../utils/receiptPool').receiptRecruitFollow(kind, sent ? _requestOptionsJson(b) : cur.product_options_json);
+  if (!r.applied) return;
+  if (sent) {
+    if (normalizedProductOptions.has(b)) normalizedProductOptions.set(b, r.json);
+    b.product_options_json = r.json;
+  }
+  if (String(b.recruit_count) !== String(r.count) || String(r.requested.baseCount) !== String(r.count)) {
+    logger.info(`[order] 영수증리뷰 모집 인원 = 영수증 장수 ${r.count} (요청 총모집 ${b.recruit_count === undefined ? '-' : b.recruit_count} · 상품 인원 ${r.requested.baseCount == null ? '-' : r.requested.baseCount}) wo=${(cur && cur.id) || '(새 오더)'}`);
+  }
+  b.recruit_count = r.count;
+}
+
 function _requestOptionsJson(b) {
   const o = b || {};
-  if (o._normalized_product_options_json !== undefined) return o._normalized_product_options_json;
+  if (normalizedProductOptions.has(o)) return normalizedProductOptions.get(o);
   if (typeof o.product_options_json === 'string') return o.product_options_json;
   return o.product_options_json ? JSON.stringify(o.product_options_json) : '';
 }
@@ -446,6 +498,10 @@ router.post('/intake', async (req, res, next) => {
     if (!b.title || !String(b.title).trim()) {
       return res.status(400).json({ ok: false, error: '작업명을 입력해주세요.' });
     }
+    /* ★★ 결정 404(완화 금지) — 아직 리뷰웹이 끝까지 진행하지 못하는 체험단 종류(네이버예약리뷰)는 **읽기·쓰기 전에** 거절한다.
+       받아 두면 날짜 자리표·리뷰어 화면·검수·입금이 없는 채로 상품 리뷰 작업(구매양식·상품 리뷰 검수)이 깔린다.
+       인트라넷은 이 409 를 실패로 보여 주고(자동 재전송 없음) 같은 번호로 다시 보낼 수 있다. */
+    if (!isWorkKindReady(b.work_kind)) return res.status(409).json(workKindNotReadyBody(b.work_kind));
     // ★ work_sheet_url 은 선택 항목 (작업표 생성 도입에 따라 제출 필수 해제).
     //   시트 없이 제출된 오더는 접수 시점에 시트 URL을 채우거나 작업표를 생성해야 접수된다(accept 게이트 유지).
     const requester = (b.requester_name || b.created_by || '').toString().trim() || '인트라넷';
@@ -458,11 +514,12 @@ router.post('/intake', async (req, res, next) => {
       }
       throw err;
     }
-    // ★ 출처 계약 없는 옛 접수도 구매수량 단계가 실려 오면 정규화를 거친다 — 검증 안 된 단계가 저장되지 않게(구매수량 ①).
-    //   단계가 없으면 지금처럼 원문 그대로(동작 불변).
-    if (!sourceContract && rawHasQtyTiers(b.product_options_json)) {
+    // ★ 출처 계약 없는 옛 접수도 새 상품 설정은 정규화를 거친다.
+    //   동시진행은 아직 기본 닫힘 — 일반 오더처럼 축소 저장하지 않는다.
+    //   새 설정이 없으면 지금처럼 원문 그대로(동작 불변).
+    if (!sourceContract && (rawHasQtyTiers(b.product_options_json) || rawHasDualChannels(b.product_options_json))) {
       try {
-        b._normalized_product_options_json = normalizeProductOptionsJson(b.product_options_json).json;
+        normalizedProductOptions.set(b, _normalizeRequestProductOptions(b).json);
       } catch (err) {
         if (err instanceof ProductOptionsError) {
           return res.status(400).json({ ok: false, code: err.code, error: err.message });
@@ -472,9 +529,9 @@ router.post('/intake', async (req, res, next) => {
     }
     if (sourceContract) {
       try {
-        b._normalized_product_options_json = normalizeProductOptionsJson(b.product_options_json, {
+        normalizedProductOptions.set(b, _normalizeRequestProductOptions(b, {
           requireStructured: sourceContract.workboardSchemaVersion === 2,
-        }).json;
+        }).json);
       } catch (err) {
         if (err instanceof ProductOptionsError) {
           return res.status(400).json({ ok: false, code: err.code, error: err.message });
@@ -490,6 +547,9 @@ router.post('/intake', async (req, res, next) => {
         throw err;
       }
     }
+
+    // ★★ 결정 420 Q2 — 영수증리뷰: 모집 인원·상품 인원 = 붙인 영수증 장수(저장 전 · 영수증 오더가 아니면 그대로).
+    _followReceiptRecruit(b);
 
     // A matching retry returns the original work order. A different key or
     // version for the same source is intentionally not treated as a new order.
@@ -559,6 +619,12 @@ router.post('/intake', async (req, res, next) => {
     // ★ 결정 325: 총모집 0 은 막지 않고(인트라넷 원본 번호가 어긋나면 안 된다) 이상로그 경고만 — 기다리지 않는다(fail-safe).
     void require('../services/zeroRecruitWarning.service').warnZeroRecruit(data, { stage: 'intake', by: requester });
     res.json({ ok: true, data });
+    /* ★★ 결정 395(사용자 확정 2026-11-23) — 작업담당 「랜덤」(정확 일치 · 「이미정」 같은 이름 제외)으로 들어온 새 오더는
+       리뷰웹이 진행 중 작업이 적은 쪽(만두·망고)으로 자동 배정한다. **접수 저장이 끝난 뒤** 기존 공유 저장 경로로 따로 돈다 —
+       위 응답은 종전 그대로이고, 배정이 실패해도 접수는 성공이다(미지정으로 남는다). 빈 값·박세희·박은비·기타는 건드리지 않는다. */
+    if (sourceContract && isExactUndecidedWorkManager(data && data.work_manager)) {
+      require('../services/autoWorkManager.service').scheduleAutoAssign(data.id, { reason: 'intake' });
+    }
   } catch (err) {
     // 인트라넷은 HTTP 실패를 기준으로 재시도를 판정한다. 다만 next(err)로 넘겨
     // Sentry·최근 오류·이상 로그의 공통 관측 경로는 반드시 유지한다.
@@ -675,7 +741,9 @@ function _thumbnailUrl(v) {
 //   ★★ `pay`(1건당 결제금액)는 **모집공고까지 전파되는 조건으로** 열렸다(사용자 확정 2026-09-21):
 //     리뷰어가 보는 금액은 공고에 있어, 오더만 고치면 "통과했는데 화면은 옛 금액" 이 된다.
 //     전파는 `campaignPayAmountSync.service` 가 하고 **근거가 없으면 안 고치고 사유를 보고**한다.
-const PRODUCT_OPTION_EDITABLE_KEYS = new Set(['url', 'guide', 'pay']);
+//   ★★ `inflow_type`(상품별 유입방식 · 결정 333)도 열었다(사용자 확정 2026-11-04 「가」) — 오더 전체 유입방식(164)과 같은 이유로
+//     **작업표와 무관**하다(`utils/worktablePlan` 에 유입 참조 0건 — 164 회귀가드가 고정). 대신 공고까지 전파한다(`syncCampaignInflow`).
+const PRODUCT_OPTION_EDITABLE_KEYS = new Set(['url', 'guide', 'pay', 'inflow_type']);
 // 조건부 허용 칸 — "잠긴 부분이 그대로일 때만" 통과한다(전부 허용도, 전부 잠금도 아니다).
 const SOURCE_PARTIAL_JSON_COLUMN = 'product_options_json';
 
@@ -762,12 +830,17 @@ function _productOptionsLockedShape(value) {
     try { parsed = JSON.parse(text); } catch (_) { return null; }
   }
   if (!Array.isArray(parsed)) return null;
-  const strip = node => {
-    if (Array.isArray(node)) return node.map(strip);
+  /* ★ 결정 414 — 예약 설정(booking) 안의 안내용 칸(매장 주소)은 접수 뒤에도 고친다(bookingCalendar.BOOKING_EDITABLE_AFTER_ACCEPT_KEYS 단일 출처).
+     `booking` 키가 있는 오더(예약리뷰)에만 닿는다 — 다른 오더의 잠긴 모양은 그대로. */
+  const bookingOpen = new Set(require('../utils/bookingCalendar').BOOKING_EDITABLE_AFTER_ACCEPT_KEYS);
+  /* ★ 결정 438 — 영수증 설정(receipt) 안의 안내용 칸(매장 주소)도 같다(RECEIPT_EDITABLE_AFTER_ACCEPT_KEYS 단일 출처 · `receipt` 키가 있는 오더에만 닿는다). */
+  const receiptOpen = new Set(require('../utils/receiptPool').RECEIPT_EDITABLE_AFTER_ACCEPT_KEYS);
+  const strip = (node, parentKey) => {
+    if (Array.isArray(node)) return node.map(x => strip(x, parentKey));
     if (node && typeof node === 'object') {
       return Object.fromEntries(Object.entries(node)
-        .filter(([key]) => !PRODUCT_OPTION_EDITABLE_KEYS.has(key))
-        .map(([key, v]) => [key, strip(v)]));
+        .filter(([key]) => !PRODUCT_OPTION_EDITABLE_KEYS.has(key) && !(parentKey === 'booking' && bookingOpen.has(key)) && !(parentKey === 'receipt' && receiptOpen.has(key)))
+        .map(([key, v]) => [key, strip(v, key)]));
     }
     return node;
   };
@@ -817,6 +890,100 @@ function _qnaLockedFields(cur, b, optionsJson) {
   if (optionsJson !== undefined && _productOptionsLockedChanged(cur.product_options_json, optionsJson)) locked.push('product_options_json');
   return locked;
 }
+
+/**
+ * ★★ 네이버예약리뷰(결정 414 · 완화 금지) — 접수로 날짜별 자리표(booking_slots)가 깔린 오더인가.
+ *   Q&A `_qnaCalendarLocked` 와 같은 규율: 작업표가 연결됐으면(접수됨) 자리표 저장이 실패했어도 잠근다(재접수가 같은 값으로 다시 깔 수 있게).
+ *   ★ 예약 오더가 아니면 항상 false(= 종전 동작). 조회 실패 = 잠금(fail-closed · 표 없음 42P01 만 false).
+ */
+async function _bookingCalendarLocked(order) {
+  const o = order || {};
+  if (require('../utils/workKind').normalizeWorkKind(o.work_kind) !== 'booking' || !o.id) return false;
+  if (o.linked_tab_name) return true;
+  try {
+    const { rows } = await pool.query('SELECT 1 FROM booking_slots WHERE work_order_id = $1 LIMIT 1', [o.id]);
+    return rows.length > 0;
+  } catch (e) {
+    if (e && e.code === '42P01') return false;
+    logger.warn(`[order] 예약 자리표 조회 실패 — 접수 뒤 수정을 잠금(fail-closed): ${e.message}`);
+    return true;
+  }
+}
+
+/**
+ * ★★ 예약 오더 접수 뒤 잠금 칸(결정 414) — 판정 = `bookingCalendar.bookingLockedChanges` 단일 출처 + Q&A 와 같은 맨 위 칸(총 건수·하루 건수·시작일·주말 제외·제외일·종류).
+ *   열림: 매장 주소 · 네이버 예약 링크 · 1인 결제금액 · 결제합계 · 리뷰비·글 칸(가이드·특이사항 등). 단 고친 결과가 계약을 깨면(무료체험형에 금액 등) 막는다.
+ * @returns {{ fields: string[], booking: string[], invalid: string[] }} 셋 다 비면 통과
+ */
+function _bookingLockedFields(cur, b, optionsJson) {
+  const fields = _qnaLockedFields(cur, b, undefined);   // 맨 위 칸 비교는 Q&A 와 같은 함수(상품 구성은 아래 계약 비교가 본다)
+  const next = { ...cur };
+  for (const k of ['recruit_count', 'pay_amount', 'work_kind']) if (b[k] !== undefined) next[k] = b[k];
+  if (optionsJson !== undefined) next.product_options_json = optionsJson;
+  const r = require('../utils/bookingCalendar').bookingLockedChanges(cur, next);
+  return { fields, booking: r.locked, invalid: r.invalid };
+}
+function _bookingLockBody(cur, lk) {
+  const { bookingLockMessage } = require('../utils/bookingCalendar');
+  const blocked = [...new Set([...lk.fields, ...((lk.booking.length || lk.invalid.length) ? ['product_options_json'] : [])])];
+  return { ok: false, code: 'booking_calendar_locked', blocked_fields: blocked, booking_locked: lk.booking, booking_invalid: lk.invalid,
+    work_order_id: cur.id,
+    error: bookingLockMessage({ locked: lk.booking, invalid: lk.invalid, topLabels: lk.fields.map(_sourceFieldLabel) }) };
+}
+const _bookingLockHit = lk => !!(lk && (lk.fields.length || lk.booking.length || lk.invalid.length));
+
+/**
+ * ★★ 영수증리뷰(결정 438 · 완화 금지) — 접수로 영수증 묶음(receipt_pool)·작업표 줄이 깔린 오더인가. `_bookingCalendarLocked` 의 짝.
+ *   작업표가 연결됐으면(접수됨) 묶음 저장이 실패했어도 잠근다. 영수증 오더가 아니면 항상 false(종전 동작).
+ *   조회 실패 = 잠금(fail-closed · 표 없음 42P01 만 false — 그때는 영수증 묶음이 있을 수 없다).
+ */
+async function _receiptPoolLocked(order) {
+  const o = order || {};
+  if (require('../utils/workKind').normalizeWorkKind(o.work_kind) !== 'receipt' || !o.id) return false;
+  if (o.linked_tab_name) return true;
+  try {
+    const { rows } = await pool.query('SELECT 1 FROM receipt_pool WHERE work_order_id = $1 LIMIT 1', [o.id]);
+    return rows.length > 0;
+  } catch (e) {
+    if (e && e.code === '42P01') return false;
+    logger.warn(`[order] 영수증 묶음 조회 실패 — 접수 뒤 수정을 잠금(fail-closed): ${e.message}`);
+    return true;
+  }
+}
+/**
+ * ★★ 영수증 오더 접수 뒤 잠금 칸(결정 438) — 판정 = `receiptPool.receiptAppendDecision` 단일 출처 + Q&A·예약과 같은 맨 위 칸(하루 건수·시작일·주말 제외·제외일·종류).
+ *   총 모집인원은 영수증 장수가 정한다(저장 입구 `_followReceiptRecruit` 가 장수로 맞춘 뒤 값) → 맨 위 칸 비교에서는 뺀다(`total` 은 덧붙이기 판정이 본다).
+ *   열림: 매장 주소 · 플레이스 링크 · 리뷰비 · 글 칸. 단 고친 결과가 계약을 깨면 막는다(invalid).
+ *   append/remove = 영수증을 더 붙이거나(뒤에) 아직 안 간 것을 빼는 저장 — 6a 는 **실행하지 않는다**(`_receiptAppendStep` 이 6b 가 끼울 자리).
+ * @returns {{ fields: string[], receipt: string[], invalid: string[], append: object[], remove: object[] }}
+ */
+function _receiptLockedFields(cur, b, optionsJson, opts) {
+  const fields = _qnaLockedFields(cur, b, undefined).filter(k => k !== 'recruit_count');
+  const next = { ...cur };
+  for (const k of ['recruit_count', 'pay_amount', 'work_kind']) if (b[k] !== undefined) next[k] = b[k];
+  if (optionsJson !== undefined) next.product_options_json = optionsJson;
+  const r = require('../utils/receiptPool').receiptAppendDecision(cur, next, opts);
+  return { fields, receipt: r.locked, invalid: r.invalid, append: r.append, remove: r.remove };
+}
+function _receiptLockBody(cur, lk, { pending = false } = {}) {
+  const { receiptLockMessage } = require('../utils/receiptPool');
+  const hitShape = !!(lk.receipt.length || lk.invalid.length || pending);
+  const blocked = [...new Set([...lk.fields, ...(hitShape ? ['product_options_json'] : [])])];
+  return { ok: false, code: 'receipt_source_locked', blocked_fields: blocked, receipt_locked: lk.receipt, receipt_invalid: lk.invalid,
+    ...(pending ? { receipt_append_pending: true } : {}),
+    work_order_id: cur.id,
+    error: receiptLockMessage({ locked: lk.receipt, invalid: lk.invalid, topLabels: lk.fields.map(_sourceFieldLabel), pending }) };
+}
+const _receiptLockHit = lk => !!(lk && (lk.fields.length || lk.receipt.length || lk.invalid.length));
+const _receiptHasChange = lk => !!(lk && ((lk.append && lk.append.length) || (lk.remove && lk.remove.length)));
+/**
+ * ★★★ 6b 가 끼울 자리(한 함수) — 영수증을 뒤에 덧붙이거나(append) 아직 안 간 영수증을 빼는(remove) 저장의 **실행**.
+ *   6a = 실행하지 않는다(null) → 세 처리기가 모두 「아직 못 함」 409(`receipt_source_locked` + `receipt_append_pending`)로 답한다 — 아무것도 쓰지 않는다.
+ *   6b 는 이 함수 하나를 채운다(덧붙이기 = 한 트랜잭션: 줄·묶음·오더·공고 총원). 호출 자리 = 잠금 판정 바로 뒤 · 양방향 분기 앞.
+ *   「안 간 영수증」 목록은 6b 가 여기서 읽어 `_receiptLockedFields(…, { unassignedFileIds })` 로 다시 판정한다(순수 판정은 6a 에 있다).
+ * @returns {Promise<null | { handled: true, status: number, body: object }>}
+ */
+async function _receiptAppendStep(/* ctx */) { return null; }
 
 /**
  * ★★ 접수된 오더의 체험단 종류가 바뀌는 요청인가(2026-11-03).
@@ -873,7 +1040,7 @@ async function _kindChangeCampaignElsewhere(q, order) {
   const { rows } = await q(
     `SELECT 1 FROM recruit_campaigns
       WHERE (id = NULLIF($1,'') OR NULLIF(source_work_order_id,'') = $2)
-        AND NOT (linked_sheet_id = $3 AND COALESCE(NULLIF(linked_tab_name,''), $4) = $4)
+        AND NOT (${require('../services/workTabDelete.service').CAMPAIGN_TAB_SCOPE('', '$3', '$4')})
       LIMIT 1`,
     [String(order.linked_campaign_id || ''), String(order.id), String(order.linked_tab_sheet_id || ''), String(order.linked_tab_name || '')]);
   return rows.length > 0;
@@ -986,6 +1153,10 @@ function _sourceSharedMine(b, derived, source) {
   for (const f of SHARED_FIELDS) if (Object.prototype.hasOwnProperty.call(v, f.key)) mine[f.key] = v[f.key];
   mine.product_options_json = v.product_options_json;
   mine.product_option = v.product_option;
+  // Source preflight already aligned the product before restoring channels.
+  // Preserve decision 285's summary rule as well: never accept IN names in RW.
+  if (rawHasDualChannels(derived.optionsJson) && require('../services/sharedPatch.service').alignIntranetNames(
+      { product_options_json: derived.optionsJson }, { product_options_json: b.product_options_json }, _bidirNameMap(b.bidir)).aligned) delete mine.product_option;
   mine.sales_id = String(b.sales_id || '').trim();
   mine.quote_id = String(b.quote_id || '').trim();
   mine.contract_number = String(b.contract_number || '').trim();
@@ -1026,6 +1197,7 @@ function _sourceRevisionPreHook(source) {
 function _canonicalOriginalWorkManager(raw) {
   const value = String(raw == null ? '' : raw).trim();
   const mapped = mapWorkManager(value);
+  if (mapped === '기타') return '기타';   // 결정 374 — 만두·망고 둘 다 아닌 작업(인트라넷 작업담당 「기타」)
   if (mapped === '만두') return '박세희';
   if (mapped === '망고') return '박은비';
   if (isUndecidedWorkManager(value)) return '랜덤';
@@ -1059,7 +1231,7 @@ function _sourceManagerOtherChanges(current, b, derived, source) {
 async function _intakeSourceManager(res, { b, source, current, optionsJson, deliveryType, courierProxy, requester }) {
   const bid = b.bidir;
   const manager = _canonicalOriginalWorkManager(pickWorkManager(b));
-  if (!manager) return res.status(400).json({ ok: false, code: 'manager_value_invalid', error: '작업담당은 박세희·박은비·랜덤 중에서 골라 주세요.' });
+  if (!manager) return res.status(400).json({ ok: false, code: 'manager_value_invalid', error: '작업담당은 박세희·박은비·랜덤·기타 중에서 골라 주세요.' });
   const contentChanges = _sourceManagerOtherChanges(current, b, { optionsJson, deliveryType, courierProxy }, source);
   if (contentChanges.length) return res.status(400).json({ ok: false, code: 'split_save', fields: contentChanges,
     error: '양방향 동기화가 꺼진 동안에는 작업담당과 다른 변경을 함께 저장할 수 없습니다. 다른 내용부터 따로 저장한 뒤 다시 시도해 주세요.' });
@@ -1091,7 +1263,27 @@ async function _intakeSourceManager(res, { b, source, current, optionsJson, deli
       && _canonicalOriginalWorkManager(out.body.data.work_manager) === manager) {
     out.body.manager_ack_version = Number(out.body.data.sync_version || 0);
   }
-  return res.status(out.status).json(out.body);
+  const sent = res.status(out.status).json(out.body);
+  _scheduleAutoManagerAfterSource(out, current, b);
+  return sent;
+}
+
+/** 결정 395 — 원본 수정이 작업담당을 「정해진 값 → 랜덤」으로 바꿨으면 커밋 뒤 자동 배정을 건다(응답은 이미 나갔다 ·
+ *  이미 랜덤·빈 값이던 오더의 다른 수정은 소급하지 않는다 · 같은 요청 재전송(멱등)은 다시 걸지 않는다).
+ *  ★ 요청 **원문**도 정확한 랜덤이어야 한다(PR #1859 리뷰 P2) — 저장 정규화(_canonicalOriginalWorkManager)는 부분 일치라
+ *    사람 이름 「이미정」도 랜덤으로 접는다. 접힌 저장값만 보면 사람 이름을 자동 배정으로 덮는다. */
+function _scheduleAutoManagerAfterSource(out, current, b) {
+  try {
+    const auto = require('../services/autoWorkManager.service');
+    if (out && out.status === 200 && out.body && out.body.ok && !out.body.idempotent && out.body.data
+        && current && out.body.data.id === current.id
+        && _hasExplicitWorkManager(b || {}) && isExactUndecidedWorkManager(pickWorkManager(b || {}))
+        && auto.changedToUndecided(current.work_manager, out.body.data.work_manager)) {
+      auto.scheduleAutoAssign(current.id, { reason: 'source_revision' });
+    }
+  } catch (e) {
+    logger.warn(`[order/auto-manager] ${current && current.id} 자동 배정 예약 실패(원본 수정은 유지): ${e.message}`);
+  }
 }
 
 /** 구 인트라넷 전체 저장이 담당자까지 보냈지만 그 칸은 읽기 전용이었던 경우,
@@ -1151,19 +1343,34 @@ async function _intakeSourceBidir(res, { b, source, current, optionsJson, delive
     return res.status(409).json({ ok: false, code: 'edit_base_required', work_order_id: current.id,
       error: '리뷰웹과 연결된 오더입니다. 수정 창을 닫고 다시 열어 주세요.' });
   }
+  const m = _sourceSharedMine(b, { optionsJson, deliveryType, courierProxy }, source);
+  // 담당자 capability 가 있는 새 창만 공유 저장 본체에 담당자를 포함한다.
+  // 이전 창의 전체 저장은 담당자 원장을 보존하고 아래 repair flag 로 같은 트랜잭션에서 좁게 되돌려 보낸다.
+  if (_sourceManagerCapability(b) && _hasExplicitWorkManager(b) && _canonicalOriginalWorkManager(m.work_manager)) m.work_manager = _canonicalOriginalWorkManager(m.work_manager);
+  else delete m.work_manager; // 빈 값은 지정 해제가 아니라 변경 없음 — 해제는 명시적인 '랜덤'만.
+  // 인트라넷 수정 창이 리뷰웹 상품 구성과 짝을 못 지어 금액 칸을 잠갔다(`bidir.skip_products`) — 그 저장의 상품 구성·합계·요약은 받지 않는다.
+  //   인트라넷 사본은 옛 금액일 수 있어 그대로 받으면 리뷰웹 금액이 되돌아간다(검토 2026-10-20).
+  /* ★★ 결정 392(Q7-d·e · 완화 금지) — 단, **조용히 버리지 않는다**: 창이 상품 칸을 고쳤다고 알리면(bidir.products_edited) 409,
+     표시가 없는 옛 창이라도 보낸 단계가 리뷰웹 단계와 다르면 409. 상품 칸을 안 고친 저장만 종전대로 상품 구성을 무시하고 나머지를 받는다. */
+  if (bid && (bid.skip_products === 1 || bid.skip_products === true)) {
+    if (bid.products_edited === 1 || bid.products_edited === true || bid.products_edited === '1') {
+      return res.status(409).json({ ok: false, code: 'products_unmatched_edit', work_order_id: current.id,
+        error: '이 수정 창은 리뷰웹 상품 구성과 짝을 못 지어 상품 칸 수정을 보낼 수 없습니다. 상품 칸은 그대로 두고 저장하면 나머지는 전달됩니다.' });
+    }
+    if (m.product_options_json !== undefined) {
+      const { qtyTiersPrint } = require('../services/productOptions.service');
+      // 읽지 못하는 글자(옛 글자형·깨짐)는 단계를 담을 수 없다 = 「단계 없음」으로 본다 — 깨진 데이터 오더의 종전 저장(상품 구성 무시 200)을 새로 막지 않는다
+      const sent = qtyTiersPrint(m.product_options_json) || '[]', now = qtyTiersPrint(current.product_options_json) || '[]';
+      if (sent !== now) {
+        return res.status(409).json({ ok: false, code: 'quantity_tiers_unmatched_window', work_order_id: current.id,
+          error: '리뷰웹 상품과 짝을 못 지은 창이라 구매수량 단계를 바꿀 수 없습니다. 단계를 원래대로 두고 저장하면 나머지 수정은 전달됩니다.' });
+      }
+    }
+    delete m.product_options_json; delete m.product_option; delete m.pay_amount;
+  }
   const out = await applySharedPatch({
     workOrderId: current.id,
-    mine: (() => {
-      const m = _sourceSharedMine(b, { optionsJson, deliveryType, courierProxy }, source);
-      // 담당자 capability 가 있는 새 창만 공유 저장 본체에 담당자를 포함한다.
-      // 이전 창의 전체 저장은 담당자 원장을 보존하고 아래 repair flag 로 같은 트랜잭션에서 좁게 되돌려 보낸다.
-      if (_sourceManagerCapability(b) && _hasExplicitWorkManager(b) && _canonicalOriginalWorkManager(m.work_manager)) m.work_manager = _canonicalOriginalWorkManager(m.work_manager);
-      else delete m.work_manager; // 빈 값은 지정 해제가 아니라 변경 없음 — 해제는 명시적인 '랜덤'만.
-      // 인트라넷 수정 창이 리뷰웹 상품 구성과 짝을 못 지어 금액 칸을 잠갔다(`bidir.skip_products`) — 그 저장의 상품 구성·합계·요약은 받지 않는다.
-      //   인트라넷 사본은 옛 금액일 수 있어 그대로 받으면 리뷰웹 금액이 되돌아간다(검토 2026-10-20).
-      if (bid && (bid.skip_products === 1 || bid.skip_products === true)) { delete m.product_options_json; delete m.product_option; delete m.pay_amount; }
-      return m;
-    })(),
+    mine: m,
     baseVersion,
     origin: 'intranet',
     opId: bid && bid.op_id ? String(bid.op_id).slice(0, 120) : '',
@@ -1189,6 +1396,8 @@ async function _intakeSourceBidir(res, { b, source, current, optionsJson, delive
     deliveryCapable: !!(bid && (bid.delivery === 1 || bid.delivery === true || bid.delivery === '1')),
     // ★ 7단계-④ ⑤-3: 옵션 있음↔없음도 그것을 아는 창만(옛 창은 방식 칸이 잠겨 있다 — 보내면 종전처럼 409)
     modeCapable: !!(bid && (bid.mode === 1 || bid.mode === true || bid.mode === '1')),
+    // ★ 결정 392(R1): 구매수량 단계 고치기도 그것을 아는 창만(리뷰웹 판정 칸 qty_tiers_edit 를 받은 창 — 옛 창은 단계를 저장본으로 고정해 보낸다 · 보내면 종전 409)
+    tiersCapable: !!(bid && (bid.tiers === 1 || bid.tiers === true || bid.tiers === '1')),
     managerRepairValue: !_sourceManagerCapability(b) && _hasExplicitWorkManager(b) ? pickWorkManager(b) : undefined,
     preHook: _sourceRevisionPreHook(source),
     extraSets: {
@@ -1203,7 +1412,9 @@ async function _intakeSourceBidir(res, { b, source, current, optionsJson, delive
     _emitWorkOrderNew(out.body.data, { event: 'source_bidir_edit', source_revision: source.sourceRevision });
   }
   if (out.status === 200 && out.body && !out.body.data) out.body.data = current;   // 인트라넷은 응답의 작업오더 ID 를 읽는다
-  return res.status(out.status).json(out.body);
+  const sent = res.status(out.status).json(out.body);
+  _scheduleAutoManagerAfterSource(out, current, b);   // 결정 395 — 공유 저장이 작업담당을 랜덤으로 바꾼 경우만
+  return sent;
 }
 
 /** 관찰 모드 — 판정만 하고 기록한다(쓰기 0). 실패해도 종전 경로를 막지 않는다. */
@@ -1239,6 +1450,8 @@ async function _intakeSourceRevisionHandler(req, res, next) {
     if (!b.title || !String(b.title).trim()) {
       return res.status(400).json({ ok: false, error: '작업명은 비워둘 수 없습니다.' });
     }
+    // ★★ 결정 404 — 새 오더와 같은 문(아직 준비 안 된 종류로 바꾸기). 결정 332 종류 바꾸기(작업표 삭제)보다 **앞**이라 아무것도 지우지 않는다.
+    if (!isWorkKindReady(b.work_kind)) return res.status(409).json(workKindNotReadyBody(b.work_kind));
 
     let source;
     try {
@@ -1254,15 +1467,17 @@ async function _intakeSourceRevisionHandler(req, res, next) {
       return res.status(400).json({ ok: false, error: '원본 리뷰오더 ID가 요청 경로와 일치해야 합니다.' });
     }
     try {
-      b._normalized_product_options_json = normalizeProductOptionsJson(b.product_options_json, {
+      normalizedProductOptions.set(b, _normalizeRequestProductOptions(b, {
         requireStructured: source.workboardSchemaVersion === 2,
-      }).json;
+      }).json);
     } catch (err) {
       if (err instanceof ProductOptionsError) {
         return res.status(400).json({ ok: false, code: err.code, error: err.message });
       }
       throw err;
     }
+    // ★★ 결정 420 Q2 — 영수증리뷰: 모집 인원·상품 인원 = 붙인 영수증 장수(옵션 읽기·잠금 비교 전).
+    _followReceiptRecruit(b);
     try {
       assertSupportedWorkboardSchemaVersion(source.workboardSchemaVersion);
     } catch (err) {
@@ -1280,7 +1495,26 @@ async function _intakeSourceRevisionHandler(req, res, next) {
     if (!current) {
       return res.status(404).json({ ok: false, error: '수정할 원본 작업오더를 찾을 수 없습니다.' });
     }
-    const optionsJson = _requestOptionsJson(b);
+    let optionsJson = _requestOptionsJson(b);
+    // 결정 285: identify the RW product BEFORE either omitted per-product
+    // field is restored; IN's independent display name is not a deletion.
+    if (rawHasDualChannels(current.product_options_json) && optionsJson) {
+      optionsJson = require('../services/sharedPatch.service').alignIntranetNames(
+        { product_options_json: current.product_options_json },
+        { product_options_json: optionsJson }, _bidirNameMap(b.bidir)).mine.product_options_json;
+    }
+    // ★ 결정 333 — 상품별 유입방식을 모르는 옛 인트라넷 창은 그 키를 빼고 보낸다 → 저장된 값을 그대로 둔다(공유 저장·종전 경로 둘 다 이 값을 쓴다).
+    if (optionsJson && !require('../utils/unitInflow').inflowCapable(b)) {
+      optionsJson = require('../utils/unitInflow').keepUnitInflowTypes(current.product_options_json, optionsJson);
+    }
+    try {
+      const edit = { ...b, product_options_json: optionsJson };
+      _prepareDualEditProductOptions(current, edit);
+      optionsJson = edit.product_options_json;
+    } catch (err) {
+      if (err instanceof ProductOptionsError) return res.status(400).json({ ok: false, code: err.code, error: err.message });
+      throw err;
+    }
     const deliveryType = _canonicalDeliveryType(b.delivery_type, b.courier_proxy);
     const courierProxy = _courierProxyFromDelivery(deliveryType, b.courier_proxy);
 
@@ -1359,6 +1593,20 @@ async function _intakeSourceRevisionHandler(req, res, next) {
           error: 'Q&A 작업은 접수 뒤 건수·상품·하루 건수·공개 문구·시작일을 바꿀 수 없습니다 — 일정이 끝날 때 「추가 모집」으로 늘려 주세요.' });
       }
     }
+    /* ★★ 네이버예약리뷰(결정 414 · 완화 금지) — 날짜별 자리표가 깔린 오더는 발행 전이라도 날짜·날짜별 인원·총 모집·진행 방식·리뷰 마감·매장 이름을
+       원본에서 바꾸지 않는다(Q&A 와 같은 자리 · 양방향 연결 오더도 공유 저장보다 **먼저** 여기서 멈춘다 — 쓰기 0).
+       매장 주소·예약 링크·1인 결제금액·글 칸은 통과(고친 결과가 계약을 지킬 때만). */
+    if (await _bookingCalendarLocked(current)) {
+      const lk = _bookingLockedFields(current, b, optionsJson);
+      if (_bookingLockHit(lk)) return res.status(409).json(_bookingLockBody(current, lk));
+    }
+    /* ★★ 영수증리뷰(결정 438 · 완화 금지) — 영수증 묶음·작업표 줄이 깔린 오더는 매장 이름·리뷰 마감·이미 붙인 영수증·매장 구성을 원본에서 바꾸지 않는다
+       (예약 잠금 바로 뒤 · 종류 바꾸기·작업담당·양방향 분기보다 **앞** — 연결 오더도 여기서 멈추고 원본 번호가 오르지 않는다 · 쓰기 0). */
+    if (await _receiptPoolLocked(current)) {
+      const lk = _receiptLockedFields(current, b, optionsJson);
+      if (_receiptLockHit(lk)) return res.status(409).json(_receiptLockBody(current, lk));
+      if (_receiptHasChange(lk) && !(await _receiptAppendStep({ current, b, optionsJson, lk }))) return res.status(409).json(_receiptLockBody(current, lk, { pending: true }));
+    }
 
     // ★★ 접수된 오더의 종류 변경은 어떤 경로로도 통과시키지 않는다(작업표가 그 종류로 이미 깔렸다).
     //   양방향 연결 오더는 아래 공유 저장이 같은 요청을 `structure_new_order` 로 막아 왔다 — 그 응답은 그대로 둔다.
@@ -1369,7 +1617,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
 
     if (_sourceManagerCapability(b)) {
       if (_hasExplicitWorkManager(b) && String(pickWorkManager(b) || '').trim() && !_canonicalOriginalWorkManager(pickWorkManager(b))) {
-        return res.status(400).json({ ok: false, code: 'manager_value_invalid', error: '작업담당은 박세희·박은비·랜덤 중에서 골라 주세요.' });
+        return res.status(400).json({ ok: false, code: 'manager_value_invalid', error: '작업담당은 박세희·박은비·랜덤·기타 중에서 골라 주세요.' });
       }
       const sw = await readBidirSwitch(pool);
       const managerChanged = _hasExplicitWorkManager(b)
@@ -1693,14 +1941,10 @@ router.get('/intake/source/:sourceReviewOrderId/shared', async (req, res, next) 
     const active = rows[0].bidir_state === 'on' && sw.in2rw === 'apply';
     const structureOpen = active ? await structureOpenFor(pool, rows[0]) : false;
     const caps = new Set(String(req.query.caps || '').split(',').map(x => x.trim()).filter(Boolean));
-    let managerArchived = false;
-    const { rows: archivedManagerCampaigns } = await pool.query(
-      `SELECT id FROM recruit_campaigns WHERE archived_at IS NOT NULL
-        AND (id = NULLIF($1, '') OR NULLIF(source_work_order_id, '') = $2) LIMIT 1`,
-      [String(rows[0].linked_campaign_id || ''), String(rows[0].id)]);
-    managerArchived = archivedManagerCampaigns.length > 0;
+    /* ★ 결정 395(사용자 확정 2026-11-23) — 보관된 모집공고에 연결된 작업도 담당자를 바꿀 수 있다(입금이 아직 남아 있을 수 있다).
+       종전 보관 잠금을 뺐다 · 완료(done) 작업은 그대로 닫는다(저장 쪽 _managerEditProtection 과 같은 기준). */
     const managerCapable = caps.has('manager') && !sw.hardOff
-      && !!String(rows[0].source_review_order_id || '').trim() && rows[0].status !== 'done' && !managerArchived;
+      && !!String(rows[0].source_review_order_id || '').trim() && rows[0].status !== 'done';
     const normalWritable = active ? [...WRITABLE_BY_ORIGIN.intranet].filter(f => f !== 'work_manager'
       && ((f !== STRUCTURE_FIELD && f !== RENAME_FIELD && f !== MODE_FIELD) || structureOpen)
       && (f !== 'review_type' || !structurePermanentlyLocked(readSharedState(rows[0])))
@@ -1708,6 +1952,12 @@ router.get('/intake/source/:sourceReviewOrderId/shared', async (req, res, next) 
     const writable = active
       ? [...normalWritable, ...(managerCapable ? ['work_manager'] : [])]
       : (managerCapable ? ['work_manager'] : null);
+    // 종류 변경 판정(결정 332 · 상한 없음 — 동작 그대로)과 R1 판정(상한 2.5초 · 넘으면 그 판정만 check_failed = 잠금)을 나란히
+    const qte = require('../services/qtyTiersEdit.service');
+    const [kindChange, qtyTiersEdit] = await Promise.all([
+      kindChangeVerdict(rows[0]),
+      caps.has('tiers') ? qte.withDeadline(qte.qtyTiersEditVerdict((t, v) => pool.query(t, v), { wo: rows[0], tiersCapable: true, active })) : Promise.resolve(null),
+    ]);
     res.json({
       ok: true,
       work_order_id: rows[0].id,
@@ -1731,8 +1981,11 @@ router.get('/intake/source/:sourceReviewOrderId/shared', async (req, res, next) 
       manager_base_version: Number(rows[0].sync_version || 0),
       // ★ 결정 332 — 접수된 리뷰↔블로그 오더의 종류를 바꿀 수 있나(손대지 않은 빈 작업일 때만 · 바꾸면 접수 대기로 되돌아간다).
       //   옛 리뷰웹엔 이 칸이 없다 → 인트라넷은 「못 바꿈」(종전 잠금)으로 읽는다.
-      kind_change: await kindChangeVerdict(rows[0]),
-      capabilities: { bidir_v1: true, keep_names: true, manager: managerCapable },
+      kind_change: kindChange,
+      /* ★ 결정 392(R1) — 이 오더에서 구매수량 단계를 고칠 수 있나(신청 0·채운 줄 0 … · 저장 때 같은 함수가 잠금 안에서 다시 본다).
+         단계 고치기를 아는 창(caps=tiers)만 계산한다 — 옛 창은 칸 없음(null) = 인트라넷이 종전 잠금으로 읽는다. */
+      qty_tiers_edit: qtyTiersEdit,
+      capabilities: { bidir_v1: true, keep_names: true, manager: managerCapable, tiers: true },
     });
   } catch (err) {
     next(err);
@@ -1869,12 +2122,48 @@ router.get('/intake/:id', async (req, res, next) => {
 });
 
 // ═══════════════════════════════════════════════════════════
+// 결정 387 — 오더 삭제 영향(남는 모집공고·작업보드) 미리보기 · 읽기 전용(쓰기 0)
+// GET /api/order/intake/:id/delete-impact   (:id = 리뷰웹 작업오더 id — 삭제 경로와 같은 id)
+// 키: **X-Intake-Key 헤더만** + 시간 일정 비교(_intakeKeyMatches · /shared 와 같은 모양). 주소·본문 열쇠는 받지 않는다.
+// 응답: { ok:true, id, deleted, kept }  — kept 는 삭제 응답의 kept 와 같은 모양(workTabDelete.orderDeleteImpact 하나).
+//   kept.known === false 면 「확인하지 못했습니다」(절대 「남는 것 없음」 아님).
+// ═══════════════════════════════════════════════════════════
+router.get('/intake/:id/delete-impact', async (req, res, next) => {
+  try {
+    await _ensureTables();
+    const expected = process.env.ORDER_INTAKE_KEY;
+    if (!expected) return res.status(503).json({ ok: false, error: 'intake 키가 서버에 설정되지 않았습니다. (ORDER_INTAKE_KEY)' });
+    if (!_intakeKeyMatches(req.headers['x-intake-key'], expected)) return res.status(401).json({ ok: false, error: '인증에 실패했습니다.' });
+    const id = String(req.params.id || '').trim();
+    if (!id) return res.status(400).json({ ok: false, error: 'id가 필요합니다.' });
+    const { rows } = await pool.query(`SELECT id, deleted_at FROM work_orders WHERE id = $1 LIMIT 1`, [id]);
+    if (!rows.length) return res.status(404).json({ ok: false, error: '오더를 찾을 수 없습니다.' });
+    const kept = await _deleteKept(id);
+    res.json({ ok: true, id, deleted: !!rows[0].deleted_at, kept });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** 결정 387 — 삭제 응답·미리보기의 kept. ★ 절대 throw 하지 않는다(삭제는 이미 끝났다) · 2.5초 상한 · 실패 = known:false. */
+async function _deleteKept(id) {
+  try {
+    return await require('../services/workTabDelete.service').orderDeleteImpact((t, p) => pool.query(t, p), id);
+  } catch (e) {
+    logger.warn(`[order] ${id} 삭제 영향 확인 실패(삭제는 그대로): ${e && e.message}`);
+    return { known: false, reason: 'check_failed' };
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
 // 외부(인트라넷) 보낸 오더 삭제 — 공유 시크릿 인증 (JWT 불필요)
 // DELETE /api/order/intake/:id
 // 키: X-Intake-Key 헤더 또는 body.intakeKey / ?intakeKey=
 // body(선택): { deleted_by, deleted_by_name }
 // 권한(관리자/등록자 본인) 검증은 인트라넷 측에서 선행.
 // soft delete: 행은 보존(처리 이력·memo_log 유지), deleted_at 으로 목록 제외.
+// 응답: { ok:true, id[, alreadyDeleted:true], kept } — kept(결정 387) = 남는 공고·작업보드(정리는 응답 뒤라 「예정」).
+//   기존 칸(ok·id·alreadyDeleted)은 그대로 — 옛 인트라넷은 ok 만 본다.
 // ═══════════════════════════════════════════════════════════
 router.delete('/intake/:id', async (req, res, next) => {
   try {
@@ -1899,7 +2188,8 @@ router.delete('/intake/:id', async (req, res, next) => {
     }
     // 이미 삭제됨 → 멱등 처리 (재시도 안전)
     if (cur[0].deleted_at) {
-      res.json({ ok: true, id, alreadyDeleted: true });
+      const kept = await _deleteKept(id);
+      res.json({ ok: true, id, alreadyDeleted: true, kept });
       // ★ 결정 254(Codex PR #1646): 지난번 정리가 재배포·일시 오류로 못 돌았어도 다시 보낸 삭제 요청이 정리를 다시 시도한다(멱등 — 이미 지웠으면 no_tab)
       setImmediate(() => {
         require('../services/workTabDelete.service').autoCleanupDeletedOrderTab(id, { by: '인트라넷 오더 삭제(재시도)' })
@@ -1919,7 +2209,8 @@ router.delete('/intake/:id', async (req, res, next) => {
     );
 
     logger.info(`[order] 인트라넷 작업오더 삭제: ${id} (by ${b.deleted_by || '?'})`);
-    res.json({ ok: true, id });
+    const kept = await _deleteKept(id);
+    res.json({ ok: true, id, kept });
     /* ★★ 결정 254 — 그 오더가 만든 작업이 손대지 않은 빈 작업이면 함께 정리한다(응답 뒤 · 절대 throw 없음).
        지우고 다시 올리면 빈 작업보드가 남아 같은 작업이 두 개로 보이던 문제(10/7 탄소매트·10/14 라자가구). 손댄 작업은 남기고 홈 목록에 "원본 오더 삭제됨". */
     const _by = `인트라넷 오더 삭제(${(b.deleted_by_name || b.deleted_by || '').toString().trim() || '?'})`;
@@ -1956,6 +2247,8 @@ async function _intakeUpdateHandler(req, res, next) {
     }
     const id = String(req.params.id || '').trim();
     if (!id || id === 'list') return res.status(400).json({ ok: false, error: 'id가 필요합니다.' });
+    // ★★ 결정 404 — 옛 수정 경로도 같은 문(보냈을 때만 — 안 보낸 칸은 그대로 둔다).
+    if (b.work_kind !== undefined && !isWorkKindReady(b.work_kind)) return res.status(409).json(workKindNotReadyBody(b.work_kind));
 
     // 현재 상태 확인 (존재/삭제/완료 여부)
     const { rows: cur } = await pool.query(
@@ -1973,6 +2266,13 @@ async function _intakeUpdateHandler(req, res, next) {
     if (cur[0].status === 'done') {
       return res.status(409).json({ ok: false, error: '완료된 작업오더는 수정할 수 없습니다.' });
     }
+    try { _prepareDualEditProductOptions(cur[0], b); }
+    catch (err) {
+      if (err instanceof ProductOptionsError) return res.status(400).json({ ok: false, code: err.code, error: err.message });
+      throw err;
+    }
+    // ★★ 결정 420 Q2 — 영수증리뷰: 모집 인원·상품 인원 = 영수증 장수(잠금 비교 전 · 총모집만 보내면 저장된 영수증 장수).
+    _followReceiptRecruit(b, cur[0]);
 
     /* ★ 양방향 4단계-3(결정 275): 양방향 연결 오더의 공유 칸은 이 옛 경로(작업오더 ID 직접 수정)로 바꾸지 않는다 —
        공유 저장(applySharedPatch)을 건너뛰면 버전·스냅숏·공고 투영·인트라넷 송신이 모두 빠진다. 지금 인트라넷은 이 경로를
@@ -1991,6 +2291,16 @@ async function _intakeUpdateHandler(req, res, next) {
     if (b.work_kind !== undefined && _acceptedWorkKindChanged(cur[0], b.work_kind)) {
       return res.status(409).json({ ok: false, code: 'accepted_kind_locked', fields: ['work_kind'], error: ACCEPTED_KIND_CHANGE_ERROR });
     }
+    // ★★ 결정 414 — 예약 자리표가 깔린 오더는 이 옛 경로로도 자리표를 정한 값을 바꾸지 않는다(원본 수정과 같은 판정 · 같은 문구).
+    if (await _bookingCalendarLocked(cur[0])) {
+      const lk = _bookingLockedFields(cur[0], b, _legacyOptions);
+      if (_bookingLockHit(lk)) { const body = _bookingLockBody(cur[0], lk); return res.status(409).json({ ...body, fields: body.blocked_fields }); }
+    }
+    if (await _receiptPoolLocked(cur[0])) {   // ★ 결정 438 — 영수증 오더 접수 뒤 잠금(원본 수정과 같은 판정·같은 문구)
+      const lk = _receiptLockedFields(cur[0], b, _legacyOptions);
+      if (_receiptLockHit(lk)) { const body = _receiptLockBody(cur[0], lk); return res.status(409).json({ ...body, fields: body.blocked_fields }); }
+      if (_receiptHasChange(lk) && !(await _receiptAppendStep({ current: cur[0], b, optionsJson: _legacyOptions, lk }))) { const body = _receiptLockBody(cur[0], lk, { pending: true }); return res.status(409).json({ ...body, fields: body.blocked_fields }); }
+    }
     if (isSourceEditLocked(cur[0]) || await _qnaCalendarLocked(cur[0])) {
       // 종전 잠금이 걸린 오더는 종전 비교 그대로, Q&A 자리표 잠금만 걸린 오더는 자리표 칸만 본다.
       const locked = isSourceEditLocked(cur[0])
@@ -2001,11 +2311,11 @@ async function _intakeUpdateHandler(req, res, next) {
           error: '이미 접수돼 작업표가 만들어진 오더라 이 칸은 여기서 바꿀 수 없습니다: ' + locked.join(', ') });
       }
     }
-    // ★ 이 옛 수정 경로는 상품 구성을 정규화 없이 그대로 쓴다. 구매수량 단계가 실려 오면 그때만 정규화·검증한다
-    //   (검증 안 된 단계 저장 금지 · 빈 단계 키는 지워 잠금 비교 모양을 예전과 같게 — 결정 167). 단계가 없으면 동작 불변.
-    if (b.product_options_json !== undefined && rawHasQtyTiers(b.product_options_json)) {
+    // ★ 이 옛 수정 경로도 구매수량 단계·동시진행 설정은 공통 검증을 거친다.
+    //   새 설정이 없으면 동작 불변(빈 단계 키의 잠금 비교 모양 보호 — 결정 167).
+    if (b.product_options_json !== undefined && (rawHasQtyTiers(b.product_options_json) || rawHasDualChannels(b.product_options_json))) {
       try {
-        b.product_options_json = normalizeProductOptionsJson(b.product_options_json).json;
+        b.product_options_json = _normalizeRequestProductOptions(b).json;
       } catch (err) {
         if (err instanceof ProductOptionsError) {
           return res.status(400).json({ ok: false, code: err.code, error: err.message });
@@ -2175,6 +2485,10 @@ router.post('/guide-image', async (req, res, next) => {
 
     // 표시(프록시/썸네일)를 위해 링크 읽기 가능으로 저장. UI에는 프록시 URL만 노출.
     const up = await drive.uploadFileBase64(b.imageBase64, name, b.mimeType || 'image/png', folderId, { shareAnyone: true });
+    // 결정 352 — 주소를 돌려주기 전에 허용 목록에 등록(올린 즉시 열리게). 실패하면 올리기 실패로 알린다.
+    const _intakeKey = (b.intakeKey) || req.headers['x-intake-key'];
+    await imageAllowlist.registerGuideImage(up.id,
+      (process.env.ORDER_INTAKE_KEY && _intakeKey === process.env.ORDER_INTAKE_KEY) ? 'upload:intranet' : 'upload:order');
 
     // 리뷰웹 프록시 URL — Drive 파일은 비공개, 서버가 꺼내 스트리밍
     const proxy = `${_publicApiBase(req)}/api/order/guide-image/${up.id}`;
@@ -2188,11 +2502,18 @@ _handlers.guideImageUpload = lastRouteHandler(router); // Track B 프록시가 �
 // GET /api/order/guide-image/:id — Drive 파일을 서버가 받아 스트리밍 (이미지 표시용)
 // <img src>가 헤더 인증을 못 보내므로 토큰 없이 동작. id는 추측 불가한 Drive fileId.
 // 스트리밍 실패 시(권한/네트워크) Drive thumbnail로 302 폴백.
+//   ★ 결정 352 — guide_image_files 에 등록된 번호만(올린 곳 3곳이 등록 · 지난 사진은 migration 216 이 들여옴).
+//     목록 밖·캡처·이체결과 = 404 + 드라이브 읽기 0. 판정 조회 실패는 fail-open 이되 사진(image/*)만.
 router.get('/guide-image/:id', async (req, res) => {
   const id = String(req.params.id || '');
   if (!/^[-\w]{20,}$/.test(id)) return res.status(400).send('bad id');
+  const verdict = await imageAllowlist.checkGuideImage(id);
+  if (!verdict.ok) { res.set('Cache-Control', 'no-store'); return res.status(404).send('not found'); }
   try {
     const f = await drive.downloadFile(id);
+    if (verdict.failOpen && !imageAllowlist.isImageMime(f.mimeType)) {
+      res.set('Cache-Control', 'no-store'); return res.status(404).send('not found');
+    }
     res.set('Content-Type', f.mimeType || 'application/octet-stream');
     // 크로스도메인 <img> 임베드 허용 (helmet 기본 same-origin 이면 pages.dev에서 못 박힘)
     res.set('Cross-Origin-Resource-Policy', 'cross-origin');
@@ -2211,6 +2532,77 @@ router.get('/guide-image/:id', async (req, res) => {
     }
     return res.redirect(302, `https://drive.google.com/thumbnail?id=${id}&sz=w2000`);
   }
+});
+
+// ═══════════════════════════════════════════════════════════
+// 영수증리뷰 영수증 사진 — 결정 418·420 (비공개 · 공개 주소 없음)
+//   POST /api/order/receipt-review-image      body { imageBase64, mimeType, fileName? } → { ok, id }   (주소를 돌려주지 않는다)
+//   GET  /api/order/receipt-review-image/:id  → 사진(인트라넷 AE 미리보기 · 캐시 금지)
+// 인증: X-Intake-Key(인트라넷 서버) 또는 내부 담당자 로그인(master·admin·staff · Authorization 헤더만 — 주소 토큰·업체·리뷰어 불가)
+// ★★ 유입가이드(guide-image)와 같은 드라이브 올리기를 쓰되 **세 가지가 다르다**(완화 금지):
+//   ① 드라이브 공개 권한을 주지 않는다(shareAnyone:false — 구글 썸네일 주소로도 안 열린다)
+//   ② 공개 안내 사진 목록(guide_image_files)에 적지 않고 비공개 영수증 목록(receipt_review_files)에 적는다 —
+//      결정 352 거절 목록(PRIVATE_SOURCES)이라 무인증 통로(drive/image·guide-image)·엣지(354)가 이 번호를 거절한다
+//   ③ 주소로 받아 오기(imageUrl)를 받지 않는다(영수증 = AE 가 올린 파일만)
+// 폴더: env RECEIPT_REVIEW_FOLDER_ID 우선, 없으면 AI_REVIEW_FOLDER_ID(또는 DRIVE_ROOT_FOLDER_ID) 하위 [영수증리뷰]
+// ═══════════════════════════════════════════════════════════
+const RECEIPT_REVIEW_IMAGE_MIME = /^image\/(?:jpe?g|png|webp|heic|heif|gif)$/i;
+function _receiptReviewImageAuth(req) {
+  const intakeKey = req.headers['x-intake-key'] || (req.body && typeof req.body === 'object' ? req.body.intakeKey : undefined);
+  if (process.env.ORDER_INTAKE_KEY && intakeKey === process.env.ORDER_INTAKE_KEY) return { who: 'intranet', by: 'intranet' };
+  try {
+    const tok = (req.headers.authorization || '').split(' ')[1];
+    if (!tok) return null;
+    const d = jwt.verify(tok, process.env.JWT_SECRET);
+    // 결정 201 — 로그인 토큰만 · 내부 담당자만(업체 role advertiser 제외) · 인트라넷 SSO 토큰은 Track B 전용 규율 그대로(제외)
+    if (isTrustedLoginToken(d) && ['master', 'admin', 'staff'].includes(d.role) && d.via !== 'intranet') return { who: 'staff', by: String(d.name || d.role) };
+  } catch (_) { /* fallthrough */ }
+  return null;
+}
+
+router.post('/receipt-review-image', async (req, res, next) => {
+  try {
+    const auth = _receiptReviewImageAuth(req);
+    if (!auth) return res.status(401).json({ ok: false, error: '인증에 실패했습니다.' });
+    const b = req.body || {};
+    const raw = typeof b.imageBase64 === 'string' ? b.imageBase64.trim() : '';
+    const dataMime = (/^data:([^;,]+)[;,]/.exec(raw) || [])[1] || '';
+    const mime = String(b.mimeType || dataMime || '').trim().toLowerCase();
+    if (!raw || !RECEIPT_REVIEW_IMAGE_MIME.test(mime) || (dataMime && !RECEIPT_REVIEW_IMAGE_MIME.test(dataMime))) {
+      return res.status(400).json({ ok: false, error: '영수증 사진(이미지 파일)만 올릴 수 있습니다.' });
+    }
+    let folderId = process.env.RECEIPT_REVIEW_FOLDER_ID;
+    if (!folderId) {
+      const root = process.env.AI_REVIEW_FOLDER_ID || process.env.DRIVE_ROOT_FOLDER_ID;
+      if (!root) return res.status(503).json({ ok: false, error: 'Drive 폴더가 설정되지 않았습니다. (RECEIPT_REVIEW_FOLDER_ID 또는 AI_REVIEW_FOLDER_ID)' });
+      folderId = (await drive.ensureFolderPath(root, ['[영수증리뷰]'])).id;
+    }
+    const ext = (mime.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
+    let name = String(b.fileName || ('receipt_' + Date.now())).replace(/[\\/:*?"<>|]+/g, '_').slice(0, 120);
+    if (!/\.[a-z0-9]+$/i.test(name)) name += '.' + ext;
+    const up = await drive.uploadFileBase64(raw, name, mime, folderId, { shareAnyone: false });
+    // ★★ 주소(번호)를 돌려주기 **전에** 비공개 목록에 적는다 — 실패하면 올리기 실패(목록 밖 번호는 접수가 거절한다).
+    await require('../services/receiptPool.service').registerReceiptUpload(up.id, { source: `upload:${auth.who}`, mimeType: mime, by: auth.by });
+    res.json({ ok: true, id: up.id });
+  } catch (err) {
+    next(err);
+  }
+});
+_handlers.receiptReviewImageUpload = lastRouteHandler(router);
+
+router.get('/receipt-review-image/:id', async (req, res) => {
+  if (!_receiptReviewImageAuth(req)) return res.status(401).json({ ok: false, error: '인증에 실패했습니다.' });
+  const id = String(req.params.id || '');
+  if (!/^[-\w]{20,200}$/.test(id)) return res.status(400).send('bad id');
+  let known = false;
+  try { known = await require('../services/receiptPool.service').isRegisteredReceiptFile(id); }
+  catch (e) {
+    logger.warn(`[order] 영수증 사진 목록 조회 실패 — 내주지 않음(fail-closed): ${e.message}`);
+    res.set('Cache-Control', 'no-store');
+    return res.status(503).json({ ok: false, error: '잠시 뒤 다시 시도해 주세요.' });
+  }
+  if (!known) { res.set('Cache-Control', 'no-store'); return res.status(404).send('not found'); }   // 목록 밖 = 드라이브 읽기 0
+  return require('../services/receiptPool.service').sendReceiptImage(res, id);
 });
 
 // (AE 대시보드 staff.html 전용 POST /submit · GET /my · PUT /my/update 는 2026-09-28 제거 — 결정 186 49번.
@@ -2604,6 +2996,20 @@ _handlers.orderAdminAccept = async (req, res, next) => {
             if (!qnaRepair.ok) throw new Error(`Q&A 자리표 복구 실패: ${qnaRepair.error}`);
             sheetlessResult.qnaRepair = qnaRepair;
           }
+          // ★ 네이버예약리뷰(결정 407) — 같은 규율: 자리표가 비어 있으면 줄과 같을 때만 되살린다. 못 살리면 던진다.
+          if (require('../utils/workKind').normalizeWorkKind(o.work_kind) === 'booking') {
+            const bookingRepair = await require('../services/bookingSlots.service')
+              .repairCalendarIfMissing({ workOrder: o, sheetId, tabName, by: req.admin?.name || 'admin' });
+            if (!bookingRepair.ok) throw new Error(`예약 자리표 복구 실패: ${bookingRepair.error}`);
+            sheetlessResult.bookingRepair = bookingRepair;
+          }
+          // ★ 영수증리뷰(결정 420) — 같은 규율: 영수증 묶음이 비어 있으면 줄과 같을 때만 되살린다. 못 살리면 던진다.
+          if (require('../utils/workKind').isReceiptKind(o.work_kind)) {
+            const receiptRepair = await require('../services/receiptPool.service')
+              .repairPoolIfMissing({ workOrder: o, sheetId, tabName, by: req.admin?.name || 'admin' });
+            if (!receiptRepair.ok) throw new Error(`영수증 묶음 복구 실패: ${receiptRepair.error}`);
+            sheetlessResult.receiptRepair = receiptRepair;
+          }
         }
       } catch (slErr) {
         /* ★★ Q&A(결정 321) — 자리표 없이 접수를 끝내면(상태 전이) [접수하기] 버튼이 사라져 다시 깔 길이 없다(막다른 길).
@@ -2613,6 +3019,22 @@ _handlers.orderAdminAccept = async (req, res, next) => {
           logger.error(`[order/accept] ${id} Q&A 자리표 저장 실패 — 접수를 끝내지 않음(다시 접수로 복구): ${slErr.message}`);
           return res.status(409).json({ ok: false, code: 'qna_calendar_failed', work_order_id: o.id,
             error: `Q&A 날짜별 자리표를 만들지 못해 접수를 끝내지 않았습니다 — [접수하기]를 다시 눌러 주세요. (${String(slErr.message || '').slice(0, 160)})` });
+        }
+        // ★★ 네이버예약리뷰(결정 407) — Q&A 와 같은 이유로 상태를 바꾸기 전에 멈춘다(자리표 없는 예약 작업 = 날짜 고르기가 막힌다).
+        if (require('../utils/workKind').normalizeWorkKind(o.work_kind) === 'booking') {
+          logger.error(`[order/accept] ${id} 예약 자리표 저장 실패 — 접수를 끝내지 않음(다시 접수로 복구): ${slErr.message}`);
+          return res.status(409).json({ ok: false, code: 'booking_calendar_failed', work_order_id: o.id,
+            error: `네이버예약리뷰 날짜별 자리표를 만들지 못해 접수를 끝내지 않았습니다 — [접수하기]를 다시 눌러 주세요. (${String(slErr.message || '').slice(0, 160)})` });
+        }
+        // ★★ 영수증리뷰(결정 420) — 같은 이유로 상태를 바꾸기 전에 멈춘다(영수증 묶음 없는 영수증 작업 = 참여해도 줄 영수증이 없다).
+        //   영수증 사진이 비공개 올리기로 올라온 것이 아니면(receipt_file_unregistered) 다시 눌러도 같다 — 문구가 그 사실을 말한다.
+        if (require('../utils/workKind').isReceiptKind(o.work_kind)) {
+          logger.error(`[order/accept] ${id} 영수증 묶음 저장 실패 — 접수를 끝내지 않음(다시 접수로 복구): ${slErr.message}`);
+          return res.status(409).json({ ok: false, code: 'receipt_pool_failed', work_order_id: o.id,
+            ...(slErr && slErr.code === 'receipt_file_unregistered' ? { reason: 'receipt_file_unregistered' } : {}),
+            error: slErr && slErr.code === 'receipt_file_unregistered'
+              ? `영수증리뷰 영수증 묶음을 만들지 못해 접수를 끝내지 않았습니다 — ${String(slErr.message || '').slice(0, 160)}`
+              : `영수증리뷰 영수증 묶음을 만들지 못해 접수를 끝내지 않았습니다 — [접수하기]를 다시 눌러 주세요. (${String(slErr.message || '').slice(0, 160)})` });
         }
         // ★ 여기 실패는 "등록은 됐는데 아무 데도 안 보이는" 상태가 된다 → 조용히 넘기지 않는다.
         indexBuilt = false;
@@ -2859,6 +3281,13 @@ _handlers.orderAdminEdit = async (req, res, next) => {
     const o = cur[0];
     if (o.deleted_at) return res.status(409).json({ ok: false, error: '삭제된 작업오더는 수정할 수 없습니다.' });
     if (o.status === 'done') return res.status(409).json({ ok: false, error: '완료된 작업오더는 수정할 수 없습니다.' });
+    try { _prepareDualEditProductOptions(o, b); }
+    catch (err) {
+      if (err instanceof ProductOptionsError) return res.status(400).json({ ok: false, code: err.code, error: err.message });
+      throw err;
+    }
+    // ★★ 결정 420 Q2 — 영수증리뷰: 모집 인원·상품 인원 = 영수증 장수(잠금 비교 전 · 총모집만 보내면 저장된 영수증 장수).
+    _followReceiptRecruit(b, o);
     /* ★★ Q&A체험단(결정 321) — 자리표가 깔린 오더는 이 화면에서도 작업표 칸(건수·상품·하루 건수·공개 문구·시작일)을 바꾸지 않는다.
        같은 값 재전송은 통과(작업표 칸 잠금과 같은 비교). 리뷰·블로그 오더는 자리표가 없어 종전 그대로. */
     if (await _qnaCalendarLocked(o)) {
@@ -2867,6 +3296,17 @@ _handlers.orderAdminEdit = async (req, res, next) => {
         return res.status(409).json({ ok: false, code: 'qna_calendar_locked', fields: locked,
           error: 'Q&A 작업은 접수 뒤 건수·상품·하루 건수·공개 문구·시작일을 바꿀 수 없습니다 — 일정이 끝날 때 「추가 모집」으로 늘려 주세요.' });
       }
+    }
+    // ★★ 결정 414 — 예약 자리표가 깔린 오더는 관리자 오더 수정 창에서도 자리표를 정한 값을 바꾸지 않는다(같은 판정 · 같은 값 재전송은 통과).
+    if (await _bookingCalendarLocked(o)) {
+      const lk = _bookingLockedFields(o, b, b.product_options_json !== undefined ? _requestOptionsJson(b) : undefined);
+      if (_bookingLockHit(lk)) { const body = _bookingLockBody(o, lk); return res.status(409).json({ ...body, fields: body.blocked_fields }); }
+    }
+    if (await _receiptPoolLocked(o)) {   // ★ 결정 438 — 영수증 오더 접수 뒤 잠금(원본 수정과 같은 판정·같은 문구)
+      const _ro = b.product_options_json !== undefined ? _requestOptionsJson(b) : undefined;
+      const lk = _receiptLockedFields(o, b, _ro);
+      if (_receiptLockHit(lk)) { const body = _receiptLockBody(o, lk); return res.status(409).json({ ...body, fields: body.blocked_fields }); }
+      if (_receiptHasChange(lk) && !(await _receiptAppendStep({ current: o, b, optionsJson: _ro, lk }))) { const body = _receiptLockBody(o, lk, { pending: true }); return res.status(409).json({ ...body, fields: body.blocked_fields }); }
     }
 
     const managerCapable = b.manager_capable === 1 || b.manager_capable === true || b.manager_capable === '1';
@@ -2882,7 +3322,7 @@ _handlers.orderAdminEdit = async (req, res, next) => {
       }
       const rawManager = String(b.work_manager == null ? '' : b.work_manager).trim();
       const canonicalManager = _canonicalOriginalWorkManager(rawManager);
-      if (!canonicalManager) return res.status(400).json({ ok: false, code: 'manager_value_invalid', error: '작업담당은 박세희·박은비·랜덤 중에서 골라 주세요.' });
+      if (!canonicalManager) return res.status(400).json({ ok: false, code: 'manager_value_invalid', error: '작업담당은 박세희·박은비·랜덤·기타 중에서 골라 주세요.' });
       const baseVersion = Number(b.manager_base_version);
       const currentVersion = Number(o.sync_version || 0);
       const canonicalCurrent = _canonicalOriginalWorkManager(o.work_manager) || String(o.work_manager || '').trim();
@@ -2912,10 +3352,10 @@ _handlers.orderAdminEdit = async (req, res, next) => {
       b.recall_product = _rc.product;
     }
 
-    // ★ 관리자 수정도 구매수량 단계가 실려 오면 정규화·검증한다(검증 안 된 단계 저장 금지). 단계가 없으면 동작 불변.
-    if (b.product_options_json !== undefined && rawHasQtyTiers(b.product_options_json)) {
+    // ★ 관리자 수정도 구매수량 단계·동시진행 설정은 공통 검증을 거친다. 없으면 동작 불변.
+    if (b.product_options_json !== undefined && (rawHasQtyTiers(b.product_options_json) || rawHasDualChannels(b.product_options_json))) {
       try {
-        b.product_options_json = normalizeProductOptionsJson(b.product_options_json).json;
+        b.product_options_json = _normalizeRequestProductOptions(b).json;
       } catch (err) {
         if (err instanceof ProductOptionsError) return res.status(400).json({ ok: false, code: err.code, error: err.message });
         throw err;

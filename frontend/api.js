@@ -226,6 +226,53 @@ function _resolveApiPath(p) {
   return (base && p.indexOf('/api/cs/') === 0) ? base + p.slice('/api/cs'.length) : p;
 }
 
+/**
+ * 직원(관리자·AE) 1:1문의 보내기 키 — 결정 362(결정 361 의 직원 쪽).
+ *
+ * 쓴 글 하나마다 키(clientMsgId)를 만들어, 같은 글을 다시 보낼 때마다 같은 키를 싣는다.
+ * 응답만 못 받은(시간 초과·끊김) 첫 전송이 서버에 이미 저장됐으면 서버가 같은 키를 알아보고 새로 저장하지 않는다.
+ *   - 키는 「로그인 계정 + 화면이 넘긴 초안(방·글·사진 …)」이 같을 때만 다시 쓴다 — 고치면 새 키
+ *     (고친 글이 「이미 저장됨」으로 조용히 버려지지 않게 · 결정 262 와 같은 원칙).
+ *   - 성공이 확인되면 settle(key) 로 버린다(그다음 같은 글을 또 보내는 건 의도한 새 메시지).
+ *   - 서버가 409 cs_client_msg_conflict 를 주면 settle(key) — 다음 [보내기]는 새 키(막다른 길 방지).
+ * 대화창마다 하나씩 만든다: `const k = createCsStaffDraftKey(); k.keyFor([...]); k.settle(key)`.
+ * 키 모양 = 서버 규칙 `^[A-Za-z0-9_-]{16,100}$`(utils/csClientMsgId) — crypto 가 없는 브라우저에서도 생긴다.
+ */
+function _csNewClientMsgKey() {
+  try { if (typeof crypto !== 'undefined' && crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID(); } catch (_) {}
+  let hex = '';
+  try {
+    if (typeof crypto !== 'undefined' && crypto && typeof crypto.getRandomValues === 'function') {
+      const a = new Uint8Array(16); crypto.getRandomValues(a);
+      hex = Array.prototype.map.call(a, b => ('0' + b.toString(16)).slice(-2)).join('');
+    }
+  } catch (_) { hex = ''; }
+  if (!hex) for (let i = 0; i < 4; i++) hex += Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, '0');
+  return 'scs-' + Date.now().toString(36) + '-' + hex;
+}
+/** 로그인 계정 구분값(토큰 본문의 id·username·name) — 다른 계정으로 바뀌면 같은 글이라도 새 키. 읽지 못하면 ''. */
+function _csStaffAccountFp() {
+  try {
+    const t = sessionStorage.getItem('admin_token') || '';
+    const part = t.split('.')[1];
+    if (!part) return '';
+    const bin = atob(part.replace(/-/g, '+').replace(/_/g, '/'));   // base64url + UTF-8(한글 이름) — workdesk parseJwt 와 같은 방식
+    const p = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
+    return [p.id, p.username, p.name].map(v => (v == null ? '' : String(v))).join('|');
+  } catch (_) { return ''; }
+}
+function createCsStaffDraftKey() {
+  let cur = null;   // { fp, key }
+  return {
+    keyFor(parts) {
+      const fp = JSON.stringify([_csStaffAccountFp()].concat(parts || []));
+      if (!cur || cur.fp !== fp) cur = { fp, key: _csNewClientMsgKey() };
+      return cur.key;
+    },
+    settle(key) { if (cur && cur.key === key) cur = null; },
+  };
+}
+
 // ═══════════════════════════════════════════════════════════
 // gasGet — GAS doGet 대체 (GET 요청)
 // 기존 호출: gasGet({ action: "searchAll", query: "홍길동" })
@@ -270,22 +317,31 @@ async function gasGet(params, timeout) {
     };
   }
 
+  let res = null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
     fetchOpts.signal = controller.signal;
 
-    const res = await fetch(url, fetchOpts);
-    clearTimeout(timer);
-
+    res = await fetch(url, fetchOpts);
     const json = await res.json();
     return json;
   } catch (err) {
+    // ★ 결정 359: 서버에 닿지 못했거나(끊김·시간 초과) 응답을 읽지 못한 실패에는 ok:false 를 함께 싣는다.
+    //   `ok === false` 로만 실패를 보던 화면(1:1문의 전송·문의함·수정요청 등)이 {error} 만 받고 성공으로 접었다.
+    //   가산 필드 — 기존 error 키는 그대로(res.error 검사 소비처 무변경). 문구는 리뷰어가 읽는 쉬운 한국어.
     if (err.name === 'AbortError') {
-      return { error: '요청 시간이 초과되었습니다.' };
+      return { ok: false, networkError: true, timeout: true, error: '요청 시간이 초과되었습니다.' };
     }
     console.error('[gasGet] 오류:', action, err.message);
-    return { error: err.message };
+    if (res) {
+      return { ok: false, badResponse: true, httpStatus: res.status, error: res.status === 413
+        ? '보내는 내용이 너무 커요. 사진 크기를 줄여 다시 시도해 주세요.'
+        : '서버에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요.' };
+    }
+    return { ok: false, networkError: true, error: '인터넷 연결이 불안정해요. 잠시 후 다시 시도해 주세요.' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -314,11 +370,11 @@ async function gasPost(body, timeout) {
   const url = API_BASE_URL + _resolveApiPath(route.path);
   const timeoutMs = timeout || 60000;
 
+  let res = null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-    const res = await fetch(url, {
+    res = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -327,7 +383,6 @@ async function gasPost(body, timeout) {
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
-    clearTimeout(timer);
 
     const json = await res.json();
 
@@ -343,10 +398,18 @@ async function gasPost(body, timeout) {
       const msg = isUpload
         ? '이미지 업로드 시간이 초과되었습니다. 네트워크 상태를 확인하고 이미지 수를 줄여 다시 시도해주세요.'
         : '요청 시간이 초과되었습니다.';
-      return { error: msg };
+      return { ok: false, networkError: true, timeout: true, error: msg };
     }
     console.error('[gasPost] 오류:', action, err.message);
-    return { error: err.message };
+    // ★ 결정 359 — gasGet 과 같은 규칙(가산 ok:false · 쉬운 한국어). 응답은 왔는데 읽지 못함 = badResponse.
+    if (res) {
+      return { ok: false, badResponse: true, httpStatus: res.status, error: res.status === 413
+        ? '보내는 내용이 너무 커요. 사진 크기를 줄여 다시 시도해 주세요.'
+        : '서버에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요.' };
+    }
+    return { ok: false, networkError: true, error: '인터넷 연결이 불안정해요. 잠시 후 다시 시도해 주세요.' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -441,7 +504,7 @@ function _xhrPost(url, jsonBody, timeoutMs, onProgress) {
       //   413은 아무리 기다려도 안 풀려 더 줄여 보내야 한다.
       let out;
       try { out = JSON.parse(xhr.responseText); }
-      catch(_) { out = { error: '서버 응답 파싱 실패 (HTTP ' + xhr.status + ')' }; }
+      catch(_) { out = { ok: false, error: '서버 응답 파싱 실패 (HTTP ' + xhr.status + ')' }; }   // ok:false = 결정 359(가산)
       if (out && typeof out === 'object') { try { out._httpStatus = xhr.status; } catch(_) {} }
       resolve(out);
     };
@@ -453,8 +516,11 @@ function _xhrPost(url, jsonBody, timeoutMs, onProgress) {
   });
 }
 
-/** 이미지 업로드 전용 gasPost — 진행률 표시 + 재시도 안내 */
-async function gasPostUpload(body, timeout) {
+/** 이미지 업로드 전용 gasPost — 진행률 표시 + 실패 안내
+ *  opts.quiet = true 면 실패 토스트를 띄우지 않는다(부르는 화면이 그 실패를 직접 안내할 때 — 같은 말을 두 번 하지 않게 · 결정 410).
+ *  돌려주는 결과 모양은 quiet 와 상관없이 같다. */
+async function gasPostUpload(body, timeout, opts) {
+  const quiet = !!(opts && opts.quiet);
   const action = body.action || '';
   const route = _ACTION_MAP[action];
   if (!route) return { error: '알 수 없는 action: ' + action };
@@ -486,16 +552,18 @@ async function gasPostUpload(body, timeout) {
     const isNetwork = err.message.includes('네트워크');
 
     if (isTimeout) {
-      _apiToast('⏱ 업로드 시간 초과 — 네트워크 상태를 확인하고 다시 시도해주세요.\n이미지 크기가 크면 자동 압축 후 재시도됩니다.', 'error', 6000);
-      return { error: '업로드 시간이 초과되었습니다. 이미지 크기를 줄이거나 네트워크를 확인하세요.', _transport: true };
+      // ★ 결정 410 — 종전 토스트 끝줄(큰 사진은 줄여서 다시 보낸다는 안내)은 지키지 않는 약속이었다(업로드 시간 초과 뒤 다시 보내는 곳 0).
+      if (!quiet) _apiToast('⏱ 사진을 올리는 데 시간이 너무 오래 걸렸어요. 인터넷 연결을 확인하고 다시 시도해 주세요.', 'error', 6000);
+      return { ok: false, networkError: true, timeout: true, error: '업로드 시간이 초과되었습니다. 이미지 크기를 줄이거나 네트워크를 확인하세요.', _transport: true };
     }
     if (isAborted || isNetwork) {
-      _apiToast('📡 업로드가 중단되었습니다 — 네트워크 연결을 확인하고 다시 시도해주세요.', 'error', 6000);
-      return { error: '업로드가 중단되었습니다. 네트워크 연결을 확인하세요.', _transport: true };
+      if (!quiet) _apiToast('📡 업로드가 중단되었습니다 — 네트워크 연결을 확인하고 다시 시도해주세요.', 'error', 6000);
+      return { ok: false, networkError: true, error: '업로드가 중단되었습니다. 네트워크 연결을 확인하세요.', _transport: true };
     }
-    _apiToast('❌ 업로드 실패: ' + err.message, 'error', 5000);
+    if (!quiet) _apiToast('❌ 업로드 실패: ' + err.message, 'error', 5000);
     // ★ _transport = 요청이 서버에 닿지 못했다(응답 없음) — 서버가 판독에 실패한 것과 화면이 구분한다(가산 필드 · 2026-10-30).
-    return { error: err.message, _transport: true };
+    //   ok:false·networkError 도 가산(결정 359) — `ok === false` 로 판정하는 화면이 성공으로 접지 않게.
+    return { ok: false, networkError: true, error: err.message, _transport: true };
   }
 }
 
@@ -506,6 +574,51 @@ async function gasPostUpload(body, timeout) {
 /** GAS URL이 사용되던 곳에서 API_BASE_URL로 대체 */
 function getApiBaseUrl() {
   return API_BASE_URL;
+}
+
+/**
+ * ★ 결정 359 — 리뷰어에게 보일 오류 문구 단일 출처.
+ * 브라우저·서버가 만든 개발자 말('Failed to fetch' · 'Load failed' · '… is not valid JSON' · 'Internal Server Error')을
+ * 쉬운 한국어로 바꾼다. 서버가 준 한국어 사유(업무상 거절)는 **그대로** 돌려준다(가리지 않는다).
+ * 인자: Error · gasGet/gasPost 결과 객체({error, networkError, timeout}) · 문자열 모두 받는다.
+ */
+function apiFriendlyErrorMessage(err, fallback) {
+  const NET = '인터넷 연결이 불안정해요. 잠시 후 다시 시도해 주세요.';
+  const SLOW = '응답이 늦어지고 있어요. 잠시 후 다시 시도해 주세요.';
+  const SERVER = '서버에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요.';
+  const e = err == null ? {} : (typeof err === 'object' ? err : { message: String(err) });
+  const raw = e.message != null && e.message !== '' ? e.message : (e.error != null ? e.error : '');
+  const msg = String(raw || '').trim();
+  if (e.name === 'AbortError' || e.timeout === true) return SLOW;
+  if (e.networkError === true && !/[가-힣]/.test(msg)) return NET;
+  if (/failed to fetch|load failed|networkerror|network request failed|network connection was lost|internet connection appears to be offline/i.test(msg)) return NET;
+  if (e.name === 'SyntaxError' || /is not valid json|unexpected token|unexpected end of json|json\.parse|internal server error|bad gateway|service unavailable|gateway time-?out|서버 응답 파싱 실패/i.test(msg)) return SERVER;
+  if (msg && /[가-힣]/.test(msg)) return msg;
+  return fallback || SERVER;
+}
+
+/**
+ * ★ 결정 435(모집안내 점검 L5) — 옛 방식(참여형 아님) 공고 카드가 **지금 신청을 받는지** 한 곳에서 정한다.
+ * 부르는 곳: 공유 목록 `recruit.html _buildCard` · 리뷰어 홈 `index.html _renderRecruitPreview` 옛 카드 갈래(두 화면이 같은 말).
+ * 재료 = 서버 공개 뷰(campaign.routes `_publicView` 옛 갈래)가 싣는 `state`(주말·공휴일 미게시면 'weekend_unpublished',
+ * 보관이면 'closed', 그 밖엔 status) · `stateMessage` · `closedKind` + 정원(`current_slots ≥ max_slots`, 0 = 제한 없음).
+ * 순서는 신청 관문(POST /:id/apply)이 거절하는 순서와 같다: 쉬는 날 → 모집 상태(active 아님) → 정원.
+ * 돌려주는 값: null = 신청 가능 / { kind:'weekend'|'closed'|'full', label } = 꺼진 버튼에 쓸 말.
+ *   쉬는 날 글자 = 서버 거절 문구(stateMessage — 관문 403 의 error 와 같은 문자열 「주말 미게시 · 12/1(월) 재개」) 그대로.
+ * ★ 옛 서버(state 없음)면 status·정원만 본다(종전 홈 카드와 같은 결과).
+ */
+function legacyRecruitBlock(c) {
+  if (!c) return null;
+  const status = String(c.status || '');
+  const state = String(c.state || status);
+  if (state === 'weekend_unpublished') {
+    const lab = c.closedKind === 'holiday' ? '공휴일 미게시' : '주말 미게시';
+    return { kind: 'weekend', label: String(c.stateMessage || (lab + ' · 다음 진행일 재개')) };
+  }
+  if ((status && status !== 'active') || (state && state !== 'active')) return { kind: 'closed', label: '모집 마감' };
+  const max = Number(c.max_slots) || 0;
+  if (max > 0 && (Number(c.current_slots) || 0) >= max) return { kind: 'full', label: '모집 마감' };
+  return null;
 }
 
 /** 세션 정리 (로그아웃) */

@@ -43,7 +43,9 @@ const WRITE = ['POST /work-orders/accept', 'PUT /work-orders/status',
   // (GET /worktable/plan (결정 186 40번 — 작업표 미리보기 창·GET /worktable/plan 제거) · create·delete·delete-tab 은 제거 (결정 186 10번 — 2026-09-28 시트 탭 생성 createWorktable 제거))
   // 외부모집 구매양식 수동제출 — 리뷰어 등록·주문 원장·정원 차감·시트 쓰기를 일으키는 창구라
   // 접수·발행과 같은 공통 권한을 적용한다.
-  'POST /manual-order/preview', 'POST /manual-order/submit'];
+  'POST /manual-order/preview', 'POST /manual-order/submit',
+  // 결정 348 — 리뷰어 연결 검색(이름·뒤 4자리 = 개인정보)은 읽기지만 제출과 같은 편집 게이트 뒤에 둔다.
+  'GET /manual-order/reviewer-search'];
 const AE_CAMPAIGN_CONTROL = [
   'GET /campaigns/:id/daily-plan', 'POST /campaigns/:id/daily-plan',
   'PUT /campaigns/:id/carry-strategy',
@@ -62,13 +64,32 @@ t('★ 열람은 내부인만(광고주 차단) — internalMiddleware', () => {
   READ.forEach(k => assert.ok(L[k].includes('internalMiddleware'),
     k + ': internalMiddleware 없음 — 광고주에게 열릴 수 있다'));
 });
+/* ★★ 결정 380(사용자 확정 2026-11-18 · 선택 A): 모집공고 수정·만들기·게시 상태·보관 등은 **내부 직원 전원**
+   (campaignEditorMiddleware = canEditCampaign 단일 출처). 명단(editorOnlyMiddleware)은 오더 접수·수정·
+   수동제출·리뷰어 검색·공고 삭제에만 남는다. 발행 직후 오더 역연결은 workOrderLinkGate(그 오더의 공고 연결 한 칸만 공고 권한).
+   검사 의미: "편집은 전부 공통 게이트 뒤"는 그대로 — 게이트가 두 갈래로 나뉘고, 어느 쪽인지까지 못 박는다(강화). */
+const CAMPAIGN_WRITE = ['POST /campaigns/create', 'PUT /campaigns/:id', 'POST /campaigns/:id/flags',
+  'POST /campaigns/:id/confirm', 'PUT /campaigns/:id/status', 'POST /campaigns/:id/dismiss',
+  'POST /campaigns/:id/blog-approve', 'POST /campaigns/:id/blog-reject', 'POST /campaigns/:id/archive'];
+const LINK_GATE = ['PUT /work-orders/update'];
 t('★★ 편집은 전부 공통 게이트 뒤 — AE 허용과 광고주 차단이 한 곳에서 적용', () => {
   WRITE.forEach(k => {
     assert.ok(L[k].includes('authMiddleware'), k + ': authMiddleware 없음');
     assert.ok(L[k].includes('internalMiddleware'), k + ': internalMiddleware 없음');
-    assert.ok(L[k].includes('editorOnlyMiddleware'),
-      k + ': editorOnlyMiddleware 없음 — 기능마다 AE 권한이 갈릴 수 있다');
+    if (CAMPAIGN_WRITE.includes(k)) {
+      assert.ok(L[k].includes('campaignEditorMiddleware') && !L[k].includes('editorOnlyMiddleware'),
+        k + ': 모집공고 쓰기는 campaignEditorMiddleware(내부 직원 전원) 하나여야 한다(결정 380)');
+    } else if (LINK_GATE.includes(k)) {
+      assert.ok(L[k].includes('workOrderLinkGate'), k + ': 오더 역연결 게이트(workOrderLinkGate) 없음');
+    } else {
+      assert.ok(L[k].includes('editorOnlyMiddleware') && !L[k].includes('campaignEditorMiddleware'),
+        k + ': editorOnlyMiddleware 없음 — 명단 게이트(결정 269·348)가 풀렸다');
+    }
   });
+  const TB = R('src/routes/trackB.routes.js');
+  const g = TB.match(/async function workOrderLinkGate\(req, res, next\) \{[\s\S]*?\n\}/);
+  assert.ok(g && /return editorOnlyMiddleware\(req, res, next\);\s*\n\}$/.test(g[0]),
+    '역연결 게이트는 조건이 안 맞으면 명단 게이트로 넘어가야 한다(fail-closed)');
 });
 t('★ 열람 라우트에는 편집 게이트를 걸지 않는다(읽기까지 막히면 탭이 무의미)', () => {
   READ.forEach(k => assert.ok(!L[k].includes('editorOnlyMiddleware'), k + ': 열람에 편집 게이트'));
@@ -103,7 +124,7 @@ const _moHandler = (m, p) => {
   return l.route.stack;
 };
 t('★ 로직 복제 0 — 원본 핸들러를 그대로 태운다', () => {
-  [['preview', 'post', '/preview'], ['submit', 'post', '/submit']].forEach(([name, m, p]) => {
+  [['preview', 'post', '/preview'], ['submit', 'post', '/submit'], ['reviewer-search', 'get', '/reviewer-search']].forEach(([name, m, p]) => {
     const src = _moHandler(m, p);
     const proxy = router.stack.find(l => l.route && l.route.path === '/manual-order/' + name);
     assert.ok(proxy, '프록시 없음: ' + name);
@@ -112,8 +133,8 @@ t('★ 로직 복제 0 — 원본 핸들러를 그대로 태운다', () => {
   });
 });
 t('★ 원본 /api/manual-order/* 게이트는 무변경(adminOrMaster)', () => {
-  ['/preview', '/submit'].forEach(p => {
-    const names = _moHandler('post', p).map(s => s.name);
+  [['post', '/preview'], ['post', '/submit'], ['get', '/reviewer-search']].forEach(([m, p]) => {
+    const names = _moHandler(m, p).map(s => s.name);
     assert.ok(names.includes('authMiddleware') && names.includes('adminOrMasterMiddleware'),
       p + ': 원본 게이트가 느슨해졌다');
   });
@@ -277,7 +298,8 @@ t('★ 편집 버튼은 서버 판정(canEdit)으로만 노출', () => {
     '작업오더 편집 버튼 게이트 없음');
   assert.strictEqual((HTML.match(/_woAccept\('\$\{id\}'\)/g) || []).length, 1,
     '접수 버튼을 두 곳에서 만들면 게이트가 갈라진다');
-  assert.ok(/\$\{STATE\.canEdit\?'<button class="btn pri" onclick="openRecruitModal\(\)/.test(HTML),
+  // 결정 380: [＋ 새 공고]는 공고 판정(STATE.campEdit = /perm canEditCampaign)
+  assert.ok(/\$\{STATE\.campEdit===true\?'<button class="btn pri" onclick="openRecruitModal\(\)/.test(HTML),
     '공고 발행 버튼 게이트 없음');
 });
 t('열람 전용 계정에 이유를 알려준다(버튼만 사라지면 고장으로 오해)', () => {
@@ -381,10 +403,12 @@ t('★ 전역 공개 — 호출부·onclick 문자열이 이름 그대로 쓴다
     .forEach(n => assert.ok(new RegExp(n + ': ' + n + '[,\\s]').test(WOD), '미공개: ' + n));
   assert.ok(/window\[k\] = EXPORTS\[k\]/.test(WOD));
   // onclick/onerror 문자열은 전역이어야 동작한다(모듈 스코프면 조용히 죽는다)
-  assert.ok(/onclick="woImageModal\(this\.dataset\.openurl\|\|this\.src\)" onerror="_woImgError\(this\)"/.test(WOD));
+  //   결정 354: onerror 는 빠른 길 사다리(guideAttrs)가 붙이고, 마지막 폴백으로 같은 전역 _woImgError 를 부른다(모듈 없으면 종전 그대로)
+  assert.ok(/onclick="woImageModal\(this\.dataset\.openurl\|\|this\.src\)"/.test(WOD));
+  assert.ok(/DriveThumb\.guideAttrs\(src, 1600, "_woImgError\(this\)"\)/.test(WOD) && / src="\$\{escHtml\(src\)\}" onerror="_woImgError\(this\)"/.test(WOD));
 });
 t('첨부 이미지는 클릭하면 크게 본다(라이트박스)', () => {
-  assert.ok(/function woImageModal\(url\)/.test(WOD) && /woImgModal/.test(WOD));
+  assert.ok(/function woImageModal\(url(?:, alt)?\)/.test(WOD) && /woImgModal/.test(WOD));   // 결정 354: alt = 원본 빠른 길 실패 시 1회 대체 주소
   assert.ok(/\.woldoc img\{max-width:min\(100%,360px\)\}/.test(HTML), '펼침행에서 이미지 폭 제한이 없다');
 });
 

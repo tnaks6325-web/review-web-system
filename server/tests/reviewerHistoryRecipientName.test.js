@@ -142,6 +142,7 @@ function renderFirstCard(item) {
     _reviewListLoading: false,
     _reviewListError: '',
     _reviewListTruncated: false,
+    _reviewDoneSort: 'recent', _sortDoneHistory: (l) => l, _reviewSortBarEl: () => el(),
     escHtml: (s) => String(s == null ? '' : s),
     _escAttrX: (s) => String(s == null ? '' : s),
     _fnum: (n) => String(n),
@@ -151,6 +152,7 @@ function renderFirstCard(item) {
     _fmtReviewDate: () => '', _fmtReviewDateMeta: () => '',
     _feeForItem: () => null,
     _pendingBadgeText: () => '', _reEditBtnHtml: () => '',
+    _pendingCardState: () => ({ text: '', tone: '', tappable: true, reason: '' }),   // 결정 371 — 카드 상태 단일 출처(이 점검과 무관해 가짜로 끼운다)
     openPartInfoSheet() {}, loadMoreReviewHistory() {}, loadReviewList() {},
     getSavedUser: () => ({}),
   };

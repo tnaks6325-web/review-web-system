@@ -57,7 +57,7 @@ const st = require('../src/services/campaignState.service');
   t('오늘 자리 없는 상품 = 오늘 마감(today_done)', v0.status === 'today_done');
   const camp = S('src/services/campaignState.service.js');
   t('공고 정원 재료는 깔때기 맨 뒤에서 싣는다(066 쿼리 순서 계약 유지)',
-    /_loadOptionDayCaps\(pool, ids, now\);[\s\S]{0,600}loadTodayByCampaign\(pool, ids, now\)[\s\S]{0,300}return out;/.test(camp));
+    /_loadOptionDayCaps\(pool, ids, now\);[\s\S]{0,600}loadTodayByCampaign\(pool, ids, now\)[\s\S]{0,800}loadFreeByCampaign\(pool, ids, now\)[\s\S]{0,900}receiptPool\.service'\)\.loadFreeByCampaign\(pool, ids\)[\s\S]{0,600}return out;/.test(camp));   // 결정 409: 예약 남은 자리는 Q&A 다음 맨 뒤
   t('상품별 재료도 같은 단일 출처(loadTodayByCampaign)', /fetchOptionCountsBatch[\s\S]*loadTodayByCampaign\(db, ids, now\)/.test(camp));
   t('Q&A 는 순차진행 규칙을 쓰지 않는다', /if \(qnaToday\) return views;/.test(camp));
 
@@ -77,9 +77,9 @@ const st = require('../src/services/campaignState.service');
   const routes = S('src/routes/campaign.routes.js');
   const ap = routes.slice(routes.indexOf('async function _applyParticipation('), routes.indexOf("router.post('/:id/apply'"));
   t('23:50 확인은 잠금(pool.connect) 앞', ap.indexOf('qnaApplyClosed') > 0 && ap.indexOf('qnaApplyClosed') < ap.indexOf('pool.connect()'));
-  t('개수 단계 건너뜀', /if \(!blogApply && !qnaApply\)/.test(ap));
+  t('개수 단계 건너뜀', /if \(!blogApply && !qnaApply(?: && !bookingApply)?(?: && !receiptApply)?\)/.test(ap));
   t('같은 공고 제출완료 = 막음(one_per_person) · 재구매 기간은 건너뜀',
-    /if \(qnaApply && sameCampaignSubmittedAt\)[\s\S]{0,200}one_per_person/.test(ap) && /if \(!qnaApply\) try \{/.test(ap));
+    /if \(\(qnaApply \|\| bookingApply(?: \|\| receiptApply)?\) && sameCampaignSubmittedAt\)[\s\S]{0,200}one_per_person/.test(ap) && /if \(!qnaApply && !bookingApply(?: && !receiptApply)?\) try \{/.test(ap));   // 결정 409: 예약리뷰도 같은 갈래
   const iBind = ap.indexOf('bindSlotForApply'), iIns = ap.indexOf('INSERT INTO campaign_applications');
   t('자리 묶기는 모든 게이트 뒤(인기 참여권 판정 뒤)·INSERT 앞', iBind > ap.indexOf('canUsePopularCredit') && iBind < iIns);
   t('작업표 잠금(camp_tab_daily) 뒤에서 묶는다', ap.indexOf('camp_tab_daily') < iBind);
@@ -129,7 +129,16 @@ const st = require('../src/services/campaignState.service');
   const qs = S('src/services/qnaSlots.service.js');
   t('추가 모집 = 그 줄의 진행일자만 옮긴다(새 줄·새 자리 없음 · 주문 붙은 줄 제외)',
     /UPDATE qna_slots SET slot_date = \$2::date, round = round \+ 1/.test(qs) && /order_submission_id IS NULL`/.test(qs) && !/appendSlot/.test(qs));
-  t('같은 하루 건수 · 다음 영업일부터', /MAX\(n\)::int AS per/.test(qs) && /startDate: tomorrow/.test(qs));
+  // ★ 결정 377: 시작일 기본 = 다음 날(옛 화면) · 오늘부터는 잠근 뒤 오늘 정원 판정(qnaTodayStartCheck)을 통과할 때만
+  // ★ 검사 의미 변경 — 사용자 확정 379: 「0명 휴무일 건너뜀」 → 날짜 제외는 오더 휴무일(wo.holidays)·주말 제외만(0명 계획은 Q&A 판정에 안 씀)
+  // ★ 검사 의미 강화 — PR #1839 리뷰 반영(Codex P2): 「같은 하루 건수」 = 지금 자리표 분포의 최대치(옮기면 내려간다)가 아니라
+  //   자리표를 만든 원천(qnaCalendar.qnaUnitsFromWorkOrder 의 상품별 daily) — 추가 모집·옮기기가 같은 함수(_unitDailyCap) · 모르면 거절
+  t('같은 하루 건수 · 기본 다음 날부터 · 오늘부터는 판정 통과 때만 · 오더 휴무일만 제외(0명 계획 건너뛰기 없음 · 결정 379)',
+    /function _unitDailyCap\(wo\) \{[\s\S]{0,200}qnaUnitsFromWorkOrder\(/.test(qs) && /const perDay = _unitDailyCap\(wo\);/.test(qs)
+    && /if \(!pd\) throw _qerr\([^\n]*'qna_capacity_unknown'\)/.test(qs) && !/MAX\(n\)::int AS per/.test(qs) && /extraFrom = kstDateStr\(new Date\(now\.getTime\(\) \+ DAY_MS\)\)/.test(qs)
+    && /if \(start === 'today'\) \{[\s\S]{0,400}qnaTodayStartCheck\([\s\S]{0,300}if \(!chk\.ok\) throw/.test(qs)
+    && /const holidays = normalizeHolidayList\(wo\.holidays\);/.test(qs)
+    && !/qnaRestDays|restDays/.test(qs));
   t('끝내기 = 못 채운 자리 닫음 + 공고 마감', /SET status = 'lapsed'/.test(qs) && /UPDATE recruit_campaigns SET status = 'closed'/.test(qs));
   t('작업표 기록과 같은 잠금 안에서 옮긴다(공고 잠금보다 먼저 잡는다 — ⑨)', /sheetless_worktable:\$\{pre\[0\]\.linked_sheet_id\}:\$\{pre\[0\]\.linked_tab_name\}/.test(qs));
   t('같은 일정 끝 추가 모집은 한 번만', /action = \$2 AND detail->>'end' = \$3/.test(qs));
@@ -137,9 +146,10 @@ const st = require('../src/services/campaignState.service');
   /* ── ⑦ 리뷰어 화면 ─────────────────────────────────────────── */
   console.log('⑦ 리뷰어 화면');
   const ch = F('campaign.html');
-  t('Q&A 공고는 구매양식 대신 Q&A 카드', /\$\('qnaBox'\)\.style\.display = _qna \? '' : 'none'/.test(ch) && /\$\('orderBox'\)\.style\.display = _qna \? 'none' : ''/.test(ch));
+  t('Q&A 공고는 구매양식 대신 Q&A 카드', /\$\('qnaBox'\)\.style\.display = _qna \? '' : 'none'/.test(ch) && /\$\('orderBox'\)\.style\.display = \(_qna \|\| _bk(?: \|\| _rc)?\) \? 'none' : ''/.test(ch));   // 결정 409: 예약 카드도 같은 자리
   t('캡처 전에는 완료 화면으로 넘어가지 않는다(진입·폴링 둘 다)',
-    (ch.match(/if\(_isDoneDetail\(j\)\)\{ renderDone\(\);/g) || []).length === 2
+    // ★ 결정 353: 여러 명의 탭 화면이면 그 명의만 정리하고 다음 명의로(_tabDoneActive) — 판정은 여전히 _isDoneDetail 하나
+    (ch.match(/if\(_isDoneDetail\(j\)\)\{ (?:if\(_tabDoneActive\(\)\) return; |if\(!_tabDoneActive\(\)\) )?renderDone\(\);/g) || []).length === 2
     && !/status === 'submitted' && !\(j\.qnaSlot && j\.qnaSlot\.captureDone === false\)/.test(ch));
   t('제출 순서 = 줄 기록 → 캡처 업로드 → 제출 완료', ch.indexOf("'/api/submit/qna'") < ch.indexOf("action:'uploadReviewImage'")
     && ch.indexOf("action:'uploadReviewImage'") < ch.indexOf("action:'submitReview'"));
@@ -168,12 +178,25 @@ const st = require('../src/services/campaignState.service');
   t('자리 고르기: 공개 자리 먼저(추가 모집으로 순서가 섞여도)', /ORDER BY \(s\.visibility <> 'public'\), s\.unit_seq/.test(qs9));
   t('자리 고르기 유예 = 신청 홀드 유예(단일 출처)', /graceSec == null\) graceSec = require\('\.\/campaignHold\.service'\)\.HOLD_GRACE_SEC/.test(qs9));
   {
-    const body = qs9.slice(qs9.indexOf('async function applyQnaEnd'));
-    const iTab = body.indexOf('pg_advisory_xact_lock'), iCamp = body.indexOf('FOR UPDATE');
+    /* 결정 379 — 잠금·줄 날짜 옮기기를 공통 함수(_lockQnaCampaign · _moveSlotRows)로 뽑아 추가 모집(applyQnaEnd)과
+       조절 창 옮기기(moveQnaSlots)가 함께 쓴다. 검사 의미 불변(같은 순서·같은 재확인·같은 되돌림)을 그 함수 본문에서 보고,
+       두 길이 맨 먼저 그 함수를 부르는지(사본 0)를 더 본다(강화). */
+    const fnBody = name => { const i = qs9.indexOf('async function ' + name + '('); return i < 0 ? '' : qs9.slice(i, qs9.indexOf('\n}\n', i)); };
+    const lockFn = fnBody('_lockQnaCampaign'), moveFn = fnBody('_moveSlotRows');
+    const iTab = lockFn.indexOf('pg_advisory_xact_lock'), iCamp = lockFn.indexOf('FOR UPDATE');
     t('일정 끝 반영: 작업표 잠금 → 공고 잠금 순서(교착 방지)', iTab > 0 && iCamp > iTab);
-    t('일정 끝 반영: 작업표 잠금은 한 번만', body.split('pg_advisory_xact_lock').length === 2);
-    t('일정 끝 반영: 잠근 뒤 공고의 작업표 연결 재확인', /lock\[0\]\.linked_sheet_id !== pre\[0\]\.linked_sheet_id/.test(body));
-    t('추가 모집: 줄이 안 움직이면 전부 되돌림', /mv\.rowCount !== 1\) throw/.test(body));
+    t('일정 끝 반영: 작업표 잠금은 한 번만', lockFn.split('pg_advisory_xact_lock').length === 2);
+    t('일정 끝 반영: 잠근 뒤 공고의 작업표 연결 재확인', /lock\[0\]\.linked_sheet_id !== pre\[0\]\.linked_sheet_id/.test(lockFn));
+    t('추가 모집: 줄이 안 움직이면 전부 되돌림', /mv\.rowCount !== 1\) throw/.test(moveFn));
+    const ext = fnBody('applyQnaEnd'), mov = fnBody('moveQnaSlots');
+    t('추가 모집·조절 창 옮기기가 같은 잠금 함수를 BEGIN 바로 뒤에 부른다(사본 0 · 결정 379)',
+      /BEGIN'\);\s*\n(?:\s*\/\/[^\n]*\n)?\s*await _lockQnaCampaign\(client, campaignId\)/.test(ext)
+      && /BEGIN'\);\s*\n\s*const lock = await _lockQnaCampaign\(client, campaignId\)/.test(mov)
+      && !/pg_advisory_xact_lock/.test(ext) && !/pg_advisory_xact_lock/.test(mov));
+    t('추가 모집·조절 창 옮기기가 같은 줄 옮기기·장부 함수를 쓴다(결정 379)',
+      /_moveSlotRows\(client, \{ sheetId: it\.sheetId, tabName: it\.tabName \}, plan\.moves, \{ by: 'qna-extra', bumpRound: true \}\)/.test(ext)
+      && /_moveSlotRows\(client, \{ sheetId, tabName \}, plan, \{ by: 'qna-move', bumpRound: false \}\)/.test(mov)
+      && /_rebuildAfterMove\(/.test(ext) && /_rebuildAfterMove\(/.test(mov) && !/rebuildLedgers/.test(ext + mov));
   }
   t('못 채운 자리 = 빈 줄이 살아 있는 자리', /cp2\.deleted_at IS NULL AND cp2\.order_submission_id IS NULL/.test(qs9));
   t('캡처 기한 넘김: 줄 삭제 길(주문 취소·같은 자리 보충)로 푼다', /hideWorkdeskRow\(\{[\s\S]{0,200}by: 'qna-capture-timeout', expectedRevision: r\.revision/.test(qs9));
@@ -198,12 +221,15 @@ const st = require('../src/services/campaignState.service');
   t('홀드 조회가 qna_slot_id 를 같은 왕복에 읽는다', /ca\.purchase_qty, ca\.qty_tier_amount, ca\.qna_slot_id,/.test(sub9));
   t('Q&A 제출: 로그인 번호는 세션 먼저', /String\(session\.loginPhone8 \|\| b\.loginPhone8/.test(sub9));
   t('Q&A 제출: 줄 잠금 안에서 남의 줄 덮기 막음', /requireEmptyOrSame: true/.test(sub9)
-    && /requireEmptyOrSame && cur\.length && cur\[0\]\.order_submission_id[\s\S]{0,120}!== String\(orderSubmissionId\)\)[\s\S]{0,200}reason: 'row_taken'/.test(so9));
+    && /requireEmptyOrSame && cur\.length && cur\[0\]\.order_submission_id[\s\S]{0,120}!== String\(orderSubmissionId\)\)[\s\S]{0,400}reason: 'row_taken'/.test(so9));
+  t('Q&A 줄 충돌: 자체 tx만 롤백하고 외부 tx는 InTx 예외로 소유자에게 돌린다',
+    /if \(!suppliedClient\) await client\.query\('ROLLBACK'\);[\s\S]{0,300}reason: 'row_taken'/.test(so9)
+    && /async function writeOrderToWorktableInTx\(client,args=\{\}\)[\s\S]*writeOrderToWorktable\(args,client\)[\s\S]*if\(!result\.ok\)[\s\S]*throw e/.test(so9));
   t('Q&A 제출: 두 번 눌러 먼저 확정됐으면 그 결과를 돌려줌', /alreadySubmitted: true, orderSubmissionId: done\[0\]\.order_submission_id/.test(sub9));
   t('신청 종류 판정: 공고의 작업표 칸 이름(linked_sheet_id)', /tabWorkKind\(\{ sheetId: campPre\.linked_sheet_id/.test(camp9) && !/campPre\.linked_tab_sheet_id/.test(camp9));
   t('신청: 잠근 공고로 종류 재확인(갈리면 막음)', /isQnaKind\(_lockedKind\) !== qnaApply/.test(camp9));
   t('신청: 자리 이중 묶기 충돌 = 자리 찼음 안내', /err\.constraint === 'uq_campaign_apps_qna_slot'[\s\S]{0,120}reason: 'qna_no_slot'/.test(camp9));
-  t('1인 1회 공고: 다른 명의로 제출한 Q&A 도 기간 없이 막는다', /if \(!blocked && qnaApply\) \{\s*blocked = true;/.test(camp9));
+  t('1인 1회 공고: 다른 명의로 제출한 Q&A 도 기간 없이 막는다', /if \(!blocked && \(qnaApply \|\| bookingApply(?: \|\| receiptApply)?\)\) \{\s*blocked = true;/.test(camp9));   // 결정 409: 예약리뷰도 같은 갈래
   {
     const { qnaUnitsFromWorkOrder } = require('../src/utils/qnaCalendar');
     const wo = { daily_count: 1, product_options_json: JSON.stringify([
@@ -224,13 +250,18 @@ const st = require('../src/services/campaignState.service');
   const pay = require('../src/services/payment.service');
   const ps = S('src/services/payment.service.js');
   t('Q&A 판정 = 공고 > 탭 종류(resolveWorkKind 단일 출처)', /const isQna = resolveWorkKind\(\{ campaignKind: camp && camp\.workKind, tabKind: tab && tab\.workKind \}\) === 'qna';/.test(ps));
-  t('Q&A 금액 = 참여비만', /const amount = \(goodsByAdvertiser \|\| isQna\) \? fee : productPrice \+ fee;/.test(ps));
-  t('Q&A 는 금액 없음(no_price)으로 막지 않는다', /if \(!productPrice && !isQna\) issues\.push/.test(ps));
+  // 결정 411 — 제품비 자리는 payPrice(예약리뷰만 다를 수 있다 · 그 밖은 productPrice 그대로) — Q&A 는 여전히 참여비만
+  t('Q&A 금액 = 참여비만', /const amount = \(goodsByAdvertiser \|\| isQna\) \? fee : payPrice \+ fee;/.test(ps)
+    && /const payPrice = booking \? booking\.productPrice : (?:receipt \? 0 : )?productPrice;/.test(ps) && /const isBooking = !isQna && /.test(ps)
+    && /const isReceipt = !isQna && !isBooking && /.test(ps));   // 결정 437 — 영수증리뷰 제품비 자리 = 0(선택 허용) · Q&A·예약이 먼저(강화)
+  // 결정 376 — 0원 구매 · 리뷰비만도 같은 자리에서 빠진다(Q&A 제외는 그대로 · 검사 의미 불변)
+  // 결정 411 — 예약리뷰도 이 줄을 비킨다(자기 사유 bookingPayoutOf) — Q&A 비킴은 그대로
+  t('Q&A 는 금액 없음(no_price)으로 막지 않는다', /if \(!productPrice && !isQna && !zeroPricePurchase(?: && !booking)?(?: && !receipt)?\) issues\.push/.test(ps));
   t('회차 항목에 is_qna 박제 · 제품비 0', /\(it\.goodsByAdvertiser \|\| it\.isQna\) \? 0 : it\.productPrice, it\.reviewFee, it\.amount, it\.transferMemo, it\.isQna === true/.test(ps));
   t('「리뷰비만」(JS): Q&A 항목은 아님', pay.isFeeOnlyItem({ product_price: 0, review_fee: 2000, amount: 2000, is_qna: true }) === false
     && pay.isFeeOnlyItem({ productPrice: 0, reviewFee: 2000, amount: 2000, isQna: true }) === false);
   t('「리뷰비만」(JS): 같은 모양 split 건은 종전대로', pay.isFeeOnlyItem({ product_price: 0, review_fee: 2000, amount: 2000 }) === true);
-  t('「리뷰비만」(SQL): is_qna 면 빠진다', /AND NOT COALESCE\(i\.is_qna, FALSE\)\)$/.test(pay.feeOnlyItemSql('i')));
+  t('「리뷰비만」(SQL): is_qna 면 빠진다', /AND NOT COALESCE\(i\.is_qna, FALSE\) AND NOT COALESCE\(i\.zero_price_purchase, FALSE\)\)$/.test(pay.feeOnlyItemSql('i')));
   t('결과 반영 항목 보기에 isQna', /isQna: r\.is_qna === true/.test(S('src/services/paymentResult.service.js')));
   t('입금일 다시 쓰기 조회에 is_qna', /i\.amount, i\.is_qna,/.test(S('src/services/paymentResult.service.js')));
   t('부팅 필수 칸 payment_batch_items.is_qna(212)', /\['payment_batch_items', 'is_qna'\]/.test(S('index.js')) && /ADD COLUMN IF NOT EXISTS is_qna BOOLEAN NOT NULL DEFAULT FALSE/.test(S('migrations/212_payment_item_qna.sql')));
