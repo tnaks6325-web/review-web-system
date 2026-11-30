@@ -20,7 +20,8 @@ test('결정 436: 공유 목록 — 하단 카톡 아이디 복사·입금 일�
   const h = read('frontend/recruit.html');
   assert.ok(!/function loadSettings\(/.test(h) && !/loadSettings\(\);/.test(h), 'loadSettings 남음');
   assert.ok(!/id="rcFooter"/.test(h) && !/function copyKakaoId\(/.test(h), '하단 띠·복사 함수 남음');
-  assert.ok(/<title>리뷰 캠페인 모집<\/title>/.test(h) && /id="rcPageTitle">리뷰 캠페인 모집</.test(h), '제목 고정값이 사라짐');
+  // 결정 441(L2): 이름만 리뷰어 홈과 같은 「모집공고」로 — 제목이 HTML 고정값이라는 검사 의미는 불변
+  assert.ok(/<title>모집공고[^<]*<\/title>/.test(h) && /id="rcPageTitle">모집공고</.test(h), '제목 고정값이 사라짐');
   assert.ok(/loadCampaigns\(\);/.test(h), '목록 불러오기 호출이 사라짐');
 });
 

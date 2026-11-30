@@ -275,7 +275,8 @@ test('D2) 가이드 사진 — 공용 렌더러가 upgrade 로 갈아 끼우고,
 
 test('D3) 공고 목록 썸네일 — 목록 응답 thumbs 를 seed 하고 카드는 guideAttrs(t)', () => {
   const cc = strip(R('frontend/js/campaign-cards.js'));
-  assert.match(cc, /<img class="pt-img"\$\{_ptImgAttrs\(c\.thumbnail_url\)\} alt="" loading="lazy">/);
+  // 결정 441(L8): alt 와 loading 사이에 크기 힌트(width/height)가, 뒤에 decoding 이 들어갔다 — guideAttrs 를 쓰고 지연 로딩을 유지한다는 검사 의미는 불변
+  assert.match(cc, /<img class="pt-img"\$\{_ptImgAttrs\(c\.thumbnail_url\)\} alt=""(?: width="400" height="400")? loading="lazy"(?: decoding="async")?>/);
   assert.match(cc, /function _ptImgAttrs\(u\)[\s\S]{0,200}DriveThumb\.guideAttrs\(u, 400\)/);
   assert.match(cc, /seedThumbs|DriveThumb\.seed\(/);
 });

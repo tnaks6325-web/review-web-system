@@ -2,8 +2,12 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>리뷰 캠페인 모집</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script id="ios-zoom-441">/* 결정 441(점검 M7) — 손가락 확대를 막지 않는다. 종전엔 viewport 에 user-scalable=no·maximum-scale=1 이 있어 안드로이드에서 글자를 키울 수 없었다.
+     결정 388 과 같은 방식: 아이폰 사파리는 16px 보다 작은 입력칸을 누르면 화면을 확대하고 키보드를 닫아도 둔다 → 아이폰에서만 maximum-scale=1 을 붙인다
+     (사파리는 이 값으로 「누를 때 자동 확대」만 막고 손가락 벌려 확대는 그대로 허용). 안드로이드 크롬은 자동 확대가 없고 이 값이 핀치까지 막으므로 붙이지 않는다. */
+  (function(){try{var ua=navigator.userAgent||'';var ios=/iP(hone|od|ad)/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);if(!ios)return;var m=document.querySelector('meta[name="viewport"]');if(m&&!/maximum-scale/.test(m.content))m.setAttribute('content',m.getAttribute('content')+', maximum-scale=1.0');}catch(_){}})();</script>
+<title>모집공고 — 아이에이리뷰</title>
 <!-- PWA -->
 <link rel="manifest" href="/manifest.webmanifest"/>
 <meta name="theme-color" content="#3182f6"/>
@@ -12,8 +16,10 @@
 <meta name="mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-status-bar-style" content="default"/>
 <meta name="apple-mobile-web-app-title" content="iA리뷰"/>
+<!-- 결정 441(L8): 글꼴·아이콘 서버 연결을 미리 열어 둔다. 예전 구글 글꼴 「Pretendard」 줄은 구글에 없는 이름이라 늘 400 으로 실패했다(글꼴은 css/toss-theme.css 가 받는다) — 지웠다 -->
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css">
-<link href="https://fonts.googleapis.com/css2?family=Pretendard:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -244,22 +250,24 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
 <script src="js/drive-thumb.js"></script>
 <script src="js/campaign-cards.js?v=20261104-inflow"></script>
 <script src="js/list-scroll-keep.js?v=20261128-scrollkeep"></script>
-  <script src="js/campaign-workdetail.js"></script>
+<script id="wd-staff-441">/* 결정 441(L8): campaign-workdetail.js(43KB)는 직원 공고수정 창(✏️ 관리자 수정)에서만 쓴다 → 직원 토큰이 있을 때만 받는다.
+   판정은 카드 모듈 _adminTok() 와 같은 세 칸(admin_token 세션·로컬 / 공고수정 허용명단 토큰). 리뷰어는 받지 않는다(없으면 창이 작업내용 칸만 접는다). */
+(function(){try{var t=sessionStorage.getItem('admin_token')||localStorage.getItem('admin_token')||sessionStorage.getItem('rapp_camp_edit_token');if(!t)return;var s=document.createElement('script');s.src='js/campaign-workdetail.js';document.head.appendChild(s);}catch(_){}})();</script>
 <link rel="stylesheet" href="css/toss-theme.css"/>
 </head>
 <body>
 
 <!-- 헤더 -->
 <div class="rc-header">
-  <div class="rc-header-logo">아이에이리뷰 · 캠페인 모집</div>
-  <div class="rc-header-title" id="rcPageTitle">리뷰 캠페인 모집</div>
+  <div class="rc-header-logo">아이에이리뷰</div>
+  <div class="rc-header-title" id="rcPageTitle">모집공고</div>
   <div class="rc-header-count" id="rcActiveCount"></div>
 </div>
 
 <!-- 안내 배너 -->
 <div class="rc-notice">
   <i class="fas fa-exclamation-circle"></i>
-  <span>원하는 캠페인에 참여 신청하면 자동으로 등록됩니다. 정원 초과 시 자동 마감됩니다 🎯</span>
+  <span>공고를 눌러 내용을 확인하고 참여하세요. 참여한 뒤에는 정해진 시간 안에 제출까지 마쳐야 해요.</span>
 </div>
 
 <!-- 본문 -->
@@ -267,19 +275,19 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
   <!-- 127: 체험단 종류 탭 (리뷰/블로그) — 화면 필터일 뿐, 카드 렌더러는 한 벌 -->
   <div class="rc-kind-tabs" style="display:flex;gap:6px;margin:0 0 12px">
     <button type="button" class="rc-kt" data-kind="review" onclick="setRecruitKind('review')"
-      style="flex:0 0 auto;font-size:.8rem;font-weight:800;padding:7px 16px;border-radius:999px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">리뷰체험단</button>
+      style="flex:0 0 auto;font-size:.8rem;font-weight:800;padding:7px 16px;min-height:40px;border-radius:999px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">리뷰체험단</button>
     <button type="button" class="rc-kt" data-kind="blog" onclick="setRecruitKind('blog')"
-      style="flex:0 0 auto;font-size:.8rem;font-weight:800;padding:7px 16px;border-radius:999px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">블로그체험단</button>
+      style="flex:0 0 auto;font-size:.8rem;font-weight:800;padding:7px 16px;min-height:40px;border-radius:999px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">블로그체험단</button>
     <button type="button" class="rc-kt" data-kind="qna" onclick="setRecruitKind('qna')"
-      style="flex:0 0 auto;font-size:.8rem;font-weight:800;padding:7px 16px;border-radius:999px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">Q&amp;A체험단</button>
+      style="flex:0 0 auto;font-size:.8rem;font-weight:800;padding:7px 16px;min-height:40px;border-radius:999px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">Q&amp;A체험단</button>
   </div>
   <div id="rcLoading" class="rc-loading">
     <i class="fas fa-circle-notch"></i>
-    <p>캠페인 목록을 불러오는 중입니다...</p>
+    <p>모집공고를 불러오는 중입니다...</p>
   </div>
   <div id="rcEmpty" class="rc-empty" style="display:none">
     <i class="fas fa-inbox"></i>
-    <p style="font-size:.9rem;font-weight:600;color:var(--t2);margin-bottom:6px">현재 모집 중인 캠페인이 없습니다</p>
+    <p style="font-size:.9rem;font-weight:600;color:var(--t2);margin-bottom:6px">현재 진행 중인 모집공고가 없습니다</p>
     <p style="font-size:.78rem">잠시 후 다시 확인해주세요</p>
   </div>
   <!-- 결정 430: 목록을 못 받았을 때(서버 오류·끊김·무응답) — 「없습니다」와 따로 둔다 -->
@@ -300,7 +308,7 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
         <input type="text" id="rcApplyName" placeholder="실명 입력" autocomplete="name">
       </div>
       <div class="rc-form-group">
-        <label><i class="fas fa-phone"></i> 연락처 (뒷자리 4~8자리)</label>
+        <label><i class="fas fa-phone"></i> 연락처 (휴대폰 번호)</label>
         <input type="tel" id="rcApplyPhone" placeholder="예: 01012345678" autocomplete="tel">
       </div>
       <div class="rc-form-group">
@@ -352,6 +360,7 @@ function setRecruitKind(k){
 function _rcPaintKindTabs(){
   document.querySelectorAll(".rc-kind-tabs .rc-kt").forEach(b => {
     const on = b.dataset.kind === _rcKind;
+    b.setAttribute("aria-pressed", on ? "true" : "false");   // 결정 441(M7): 지금 고른 탭을 화면 읽기 프로그램에도 알린다
     b.style.background = on ? "#6C5CE7" : "#fff";
     b.style.borderColor = on ? "#6C5CE7" : "#E5E7EB";
     b.style.color = on ? "#fff" : "#6B7280";
@@ -403,7 +412,7 @@ function _rcShowError(e) {
   const box = document.getElementById("rcError");
   box.innerHTML =
     `<i class="fas fa-exclamation-circle"></i>
-     <p style="font-size:.9rem;font-weight:700;color:var(--t2);margin-bottom:6px">캠페인 목록을 불러오지 못했습니다</p>
+     <p style="font-size:.9rem;font-weight:700;color:var(--t2);margin-bottom:6px">모집공고를 불러오지 못했습니다</p>
      <p style="font-size:.78rem;margin-bottom:16px">${_esc(_rcErrMsg(e))}</p>
      <button type="button" class="rc-retry-btn" onclick="this.disabled=true;loadCampaigns()">다시 불러오기</button>`;
   box.style.display = "";
@@ -512,7 +521,7 @@ function _rcRender(json) {
     if (closedList.length > 0) {
       const sep = document.createElement("div");
       sep.style.cssText = "text-align:center;padding:12px;font-size:.75rem;color:var(--t4);font-weight:600";
-      sep.textContent = `── 마감된 캠페인 (${closedList.length}건) ──`;
+      sep.textContent = `── 마감된 공고 (${closedList.length}건) ──`;
       frag.appendChild(sep);
       closedList.forEach(c => frag.appendChild(_buildCard(c)));
     }
@@ -527,7 +536,10 @@ function _rcRender(json) {
       document.getElementById("rcActiveCount").textContent = "";
     } else {
       document.getElementById("rcEmpty").style.display = "none";
-      document.getElementById("rcActiveCount").textContent = `진행중 ${activeList.length + parts.filter(c=>c.state==='open'||c.state==='cutoff').length}건`;
+      // ★ 결정 441(L3): 「진행중」이 품절로 멈춘 공고·오늘 구매마감이 지난 공고까지 셌다 → 「지금 참여 가능」 = 카드의 띠·버튼과 같은 판정(CampCards.reviewerNow === 'join') + 옛 방식은 신청을 받는 공고(legacyRecruitBlock 없음)
+      const _joinNow = parts.filter(c => (window.CampCards && CampCards.reviewerNow ? CampCards.reviewerNow(c) : (c.state === "open" ? "join" : c.state)) === "join").length
+        + activeList.filter(c => !(typeof legacyRecruitBlock === "function" ? legacyRecruitBlock(c) : ((c.max_slots > 0 && (c.current_slots || 0) >= c.max_slots) ? 1 : null))).length;
+      document.getElementById("rcActiveCount").textContent = `지금 참여 가능 ${_joinNow}건`;
       container.appendChild(frag);
     }
     if (y && (window.scrollY || window.pageYOffset || 0) !== y) window.scrollTo(0, y);

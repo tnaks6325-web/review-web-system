@@ -1,7 +1,7 @@
 /**
  * recruitListResilience.test.js — 결정 430 회귀가드 (공유용 공고 목록 recruit.html)
  *
- *   H1. 목록을 못 받으면(서버 500 · 200+{ok:false} · 끊김 · 무응답) 「현재 모집 중인 캠페인이 없습니다」로 그리지 않는다.
+ *   H1. 목록을 못 받으면(서버 500 · 200+{ok:false} · 끊김 · 무응답) 「현재 진행 중인 모집공고가 없습니다」로 그리지 않는다(결정 441: 옛 「…캠페인이 없습니다」).
  *       쉬운 한국어 실패 상자 + [다시 불러오기] · 15초 시간 제한 · 영어 문구(Failed to fetch 등) 금지 ·
  *       다시 부르다 실패하면 보던 목록을 그대로 둔다 · 실패 뒤/중에 탭을 눌러도 화면이 비지 않는다.
  *   M4. 탭을 빨리 바꿔도 카드가 두 벌 나오지 않는다(받아 둔 응답으로 다시 그림 + 늦게 온 응답은 버림).
@@ -148,7 +148,7 @@ function retryButtonClick(pg) {
 }
 function assertFailBox(pg, label) {
   const t = pg.visibleText();
-  assert.ok(!/모집 중인 캠페인이 없습니다/.test(t), label + ': 실패를 「없습니다」로 그림 :: ' + t);
+  assert.ok(!/진행 중인 모집공고가 없습니다/.test(t), label + ': 실패를 「없습니다」로 그림 :: ' + t);
   assert.ok(/불러오지 못했/.test(t), label + ': 실패 상자 없음 :: ' + t);
   assert.ok(!ENGLISH.test(pg.visibleHtml()), label + ': 영어 오류 문구가 보임 :: ' + t);
   assert.ok(/다시 불러오기/.test(t), label + ': [다시 불러오기] 없음 :: ' + t);
@@ -193,11 +193,11 @@ test('H1 서버 무응답 → 15초 안에 끊고 실패 상자', async () => {
   assert.ok(/응답이 늦어지고 있어요/.test(pg.visibleText()), pg.visibleText());
 });
 
-test('H1 진짜 빈 목록일 때만 「현재 모집 중인 캠페인이 없습니다」', async () => {
+test('H1 진짜 빈 목록일 때만 「현재 진행 중인 모집공고가 없습니다」', async () => {
   const pg = makePage(async () => okRes([]));
   pg.run('loadCampaigns()'); await flush();
   const t = pg.visibleText();
-  assert.ok(/현재 모집 중인 캠페인이 없습니다/.test(t), t);
+  assert.ok(/현재 진행 중인 모집공고가 없습니다/.test(t), t);   // 결정 441(L2): 리뷰어 홈과 같은 말
   assert.ok(!/불러오지 못했/.test(t) && !/불러오는 중입니다/.test(t), t);
 });
 

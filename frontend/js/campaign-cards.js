@@ -384,6 +384,27 @@
         border-radius:99px;padding:1px 8px;flex-shrink:0}
       .pcard .pt-sash.ready{background:linear-gradient(0deg,rgba(11,122,91,.88),rgba(18,184,134,.72))}
       .pcard .pt-sash.ready .ps-t{color:#fff;font-size:.64rem;font-weight:900}
+      /* 결정 441 — 카드 제목은 진짜 링크(길게 눌러 새 탭 · 화면 읽기 프로그램). 모양은 제목 글자 그대로, 키보드로 올 때만 테두리 */
+      .pcard .ptitle a{color:inherit;text-decoration:none;display:inline}
+      .pcard .ptitle a:focus-visible{outline:2px solid #3182f6;outline-offset:2px;border-radius:4px}
+      .pcard .pbtn[tabindex="-1"]:focus-visible{outline:2px solid #3182f6;outline-offset:2px}
+      /* 결정 441 — 리뷰어 카드 글자 하한(모집안내 점검 M7): 9~10px 글자를 손가락으로 읽기 어렵다 → 11px(.69rem) 이상.
+         ★ 관리자 격자(.pc-admin)는 :not 으로 제외 — 직원 화면 불변. 위의 기존 규칙은 그대로 두고 아래에서 덮는다(행 보기 규칙도 이긴다). */
+      .pcards-grid:not(.pc-admin) .pcard .pt-badge{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-ribbon{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-pop{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-ovl .ol{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-ovl .lab{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-ovl .live-pill{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-live{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pmeta{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pg-row{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pnote{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-sash.lock .ps-t{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-sash.lock .ps-d{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-sash.ready .ps-t{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .ppausechip{font-size:.69rem !important}
+      .pcards-grid:not(.pc-admin) .pcard .poptchip{font-size:.69rem !important}
     `;
     document.head.appendChild(st);
   }
@@ -775,7 +796,7 @@
     const pct = quota > 0 ? Math.max(3, Math.min(100, Math.round((today / quota) * 100))) : 0;
 
     const thumbInner = c.thumbnail_url
-      ? `<img class="pt-img"${_ptImgAttrs(c.thumbnail_url)} alt="" loading="lazy">`
+      ? `<img class="pt-img"${_ptImgAttrs(c.thumbnail_url)} alt="" width="400" height="400" loading="lazy" decoding="async">`
       : `<div class="pt-ph">🛍️</div>`;
     // 인기상품만 관리자에게 ON/OFF로 제공한다. 별표 우선노출은 제거됐다.
     const popToggle = c.participation_mode && (admin || _realAdminTok())
@@ -801,7 +822,7 @@
     // 오늘 마감 카드는 썸네일 가운데 카운트다운 오버레이가 같은 말을 하므로 리본을 겹치지 않는다
     const dailyOverlay = isDaily && !!c.reopensAt;
     const ribbon = isDraft ? `<span class="pt-ribbon draftr">임시저장</span>`
-                 : (isDaily && !dailyOverlay) ? `<span class="pt-ribbon done">금일 모집완료</span>`
+                 : (isDaily && !dailyOverlay) ? `<span class="pt-ribbon done">오늘 마감</span>`
                  : isClosed ? `<span class="pt-ribbon closedr">모집 종료</span>` : '';
     // 리뷰어 홈에서만 쓰는 인라인 수정 칩 — 관리자 페이지는 하단 액션 바에 [수정]이 있어 불필요
     const editChip = (!admin && _adminTok())
@@ -856,7 +877,7 @@
     } else if (isDaily && c.reopensAt) {
       // 오늘 마감 = 썸네일을 덮어 회색으로 낮추고 가운데에 다시 열릴 때까지를 흰 글씨로 센다.
       // ★ 기준은 `reopensAt`(다음 오픈) — `opensAt`은 **오늘의** 오픈 시각이라 이미 지났다(카운트다운 0 고착).
-      overlay = `<div class="pt-ovl pre"><span class="ol">오늘 모집 완료</span><span class="ot" data-camp-countdown="${_esc(c.reopensAt)}">--:--:--</span><span class="ol">${_esc(_fmtOpenWhen(c.reopensAt))} 다시 오픈</span></div>`;
+      overlay = `<div class="pt-ovl pre"><span class="ol">오늘 마감</span><span class="ot" data-camp-countdown="${_esc(c.reopensAt)}">--:--:--</span><span class="ol">${_esc(_fmtOpenWhen(c.reopensAt))} 다시 오픈</span></div>`;
     } else if (now === 'join' && c.cutoffAt) {
       // ★ 결정 432: 품절 멈춤·재참여 대기 카드엔 「지금 구매 가능」 띠를 그리지 않는다(아래 버튼과 같은 말 — 한 카드 한 말).
       // 💬 결정 321: Q&A 는 구매가 없다 — 같은 카운트다운, 말만 "참여·신청"
@@ -896,7 +917,7 @@
     const pubFull = quota > 0 && pubN >= quota;
     const pubPct = quota > 0 ? Math.max(3, Math.min(100, Math.round((pubN / quota) * 100))) : 0;
     let gauge = (!isPre && !isClosed && quota > 0)
-      ? `<div class="pgauge${pubFull ? ' full' : ''}"${todayFilled != null ? ` title="작업표에 오늘 채워진 줄 ${pubN}명 / 오늘 정원 ${quota}명 · 공고를 거쳐 확정된 건 ${today}명"` : ''}><div class="pg-row"><span class="pg-lb">${isDaily ? '오늘 모집' : '모집 현황'}</span><span class="pg-vl"><b>${pubN}</b> / ${quota}명${isDaily ? ' 완료' : ''}</span></div><div class="pg-track"><div class="pg-fill" style="width:${pubPct}%"></div></div></div>`
+      ? `<div class="pgauge${pubFull ? ' full' : ''}"${todayFilled != null ? ` title="작업표에 오늘 채워진 줄 ${pubN}명 / 오늘 정원 ${quota}명 · 공고를 거쳐 확정된 건 ${today}명"` : ''}><div class="pg-row"><span class="pg-lb">오늘 모집</span><span class="pg-vl"><b>${pubN}</b> / ${quota}명${isDaily ? ' 완료' : ''}</span></div><div class="pg-track"><div class="pg-fill" style="width:${pubPct}%"></div></div></div>`
       : '';
     if (admin) {
       // [작업보드] 바로가기 — 게이지 유무·상태와 무관하게 **같은 자리**에 둔다(두 갈래 공용 조각)
@@ -991,13 +1012,21 @@
             ? `<button type="button" class="pbtn go">참여하기</button><div class="pnote">참여하면 영수증 1장 · 매장 방문 후 영수증 리뷰</div>`
             : `<button type="button" class="pbtn go">참여하기</button>`;
     else if (weekendUnpublished) footer = `<button type="button" class="pbtn off">${_esc(_closedLabel(c))}</button><div class="pnote">${_esc(c.stateMessage || (_closedLabel(c) + ' · 다음 진행일 재개'))}</div>`;
-    else if (c.state === 'cutoff') footer = `<button type="button" class="pbtn off">오늘 참여 마감</button><div class="pnote">진행 중인 분은 ${_fmtHM(c.closesAt)}까지 제출</div>`;
+    else if (c.state === 'cutoff') footer = `<button type="button" class="pbtn off">오늘 마감</button><div class="pnote">진행 중인 분은 ${_fmtHM(c.closesAt)}까지 제출</div>`;
     else if (ended) footer = `<button type="button" class="pbtn off">모집 종료</button><div class="pnote">${_esc(_fmtMD(c.endDate))} 일정이 끝났어요</div>`;
     else if (restDay) footer = `<button type="button" class="pbtn off">오늘은 진행 없음</button><div class="pnote">${c.nextWorkDate ? '다음 진행일 ' + _esc(_fmtMD(c.nextWorkDate)) : '다음 진행일 안내 예정'}</div>`;
     // ★ '내일'을 문구에 박아 두면 주말 제외·0명 조절 공고에서 거짓이 된다 — reopensAt(서버 판정) 우선.
-    else if (isDaily) footer = `<button type="button" class="pbtn off">오늘은 마감</button><div class="pnote">${c.reopensAt ? _esc(_fmtOpenLabel(c.reopensAt)) : (c.opensAt ? '내일 ' + _fmtHM(c.opensAt) + ' 오픈' : '내일 다시 오픈')}</div>`;
+    else if (isDaily) footer = `<button type="button" class="pbtn off">오늘 마감</button><div class="pnote">${c.reopensAt ? _esc(_fmtOpenLabel(c.reopensAt)) : (c.opensAt ? '내일 ' + _fmtHM(c.opensAt) + ' 오픈' : '내일 다시 오픈')}</div>`;
     else if (c.state === 'soft_full' && (c.stateReason === 'receipt_full' || c.work_kind === 'receipt')) footer = `<button type="button" class="pbtn off">마감</button><div class="pnote">영수증이 모두 나갔어요</div>`;   // 🧾 결정 434
-    else if (c.state === 'soft_full') footer = `<button type="button" class="pbtn off">잔여 대기 중</button>`;
+    else if (c.state === 'soft_full') footer = `<button type="button" class="pbtn off">잔여 대기 중</button><div class="pnote">자리가 나면 다시 열려요</div>`;   // 결정 441(L2): 무엇을 기다리는지
+
+    // ★ 결정 441(M7): 카드 안 단추(리뷰어 카드만)는 화면 읽기 프로그램이 「참여하기 단추」만 줄줄이 읽지 않게 공고 제목을 이름에 넣고,
+    //   탭 키 순서는 제목 링크가 맡는다(같은 곳으로 가는 단추까지 서면 카드마다 두 번 선다). 눌러서 가는 동작은 종전(카드 전체 클릭) 그대로.
+    if (!admin && footer) {
+      const _ttl = _esc(c.title || '(제목 없음)');
+      footer = footer.replace(/<button type="button" class="(pbtn [a-z]+)">([^<]*)<\/button>/g,
+        (m, cls, label) => `<button type="button" class="${cls}" tabindex="-1" aria-label="${label} — ${_ttl}">${label}</button>`);
+    }
 
     if (admin) {
       // 관리자: 카드 본문을 눌러도 이동하지 않는다(작업은 하단 액션 바로 명시적으로).
@@ -1034,7 +1063,7 @@
            onclick="location.href='campaign.html?id=${encodeURIComponent(c.id)}'">
         <div class="pthumb">${thumbInner}${overlay}${badges}${topleft}${repurchaseSash}${editChip}${moChip}</div>
         <div class="pbody">
-          <h3 class="ptitle">${_esc(c.title || '(제목 없음)')}</h3>
+          <h3 class="ptitle"><a href="campaign.html?id=${encodeURIComponent(c.id)}" onclick="event.stopPropagation()">${_esc(c.title || '(제목 없음)')}</a></h3>
           ${c.nowRecruiting ? `<div class="pt-now" style="font-size:.74rem;font-weight:700;color:#1D4ED8;margin:-2px 0 4px">지금 모집: ${_esc(c.nowRecruiting)}</div>` : ''}
           <div class="pmeta">${timeTxt ? `<span>${timeIcon} ${_esc(timeTxt)}</span>` : ''}${isBlogCard ? '<span class="pt-live">승인제</span>' : (now === 'join' ? '<span class="pt-live">바로참여</span>' : '')}${fee ? `<span class="pt-fee">💰 ${_esc(fee)}</span>` : ''}</div>
           ${_optChip(c)}
