@@ -1258,12 +1258,18 @@ async function inspectSubmissionCore({
        상품 리뷰 판정 셋(형식·상품명·본문겹침)의 격리(결정 404)는 아래 _isBlogTab 갈래 그대로 · 같은 파일 검사도 그대로.
        AI 호출 수는 종전과 같다(classify 1번 → 예약 판독 1번). 판정은 bookingCaptureCheck.judgeReview 한 곳. */
     const _bookingReview = isReview && exp.workKind === 'booking';
+    /* ★★ 결정 440 — 영수증리뷰 4단계: 영수증리뷰(receipt) 탭의 리뷰 칸도 **같은 판독 한 번**(예약리뷰와 같은 판독·같은 프롬프트·같은 캐시)으로
+       「네이버 플레이스 방문자 리뷰인가 · 그 매장인가」만 본다(사용자 확정 2026-11-30 — 「영수증 인증」 표시는 보지 않는다).
+       기대 매장 = 영수증 오더 계약(receiptPool.placeInfoForTab) · 판정 = 같은 judgeReview · 담당자 표시만(리뷰어를 막지 않는다).
+       종전엔 영수증 탭도 쓰지 않는 상품 리뷰 판별(classify)을 불렀다(결과는 아래 격리로 버려짐) → 판독 1번으로 바뀐다(순증 ≤ 0). */
+    const _receiptReview = isReview && exp.workKind === 'receipt';
+    const _placeReview = _bookingReview || _receiptReview;
     let bookingRead = null;
-    if (_bookingReview && base64) {
+    if (_placeReview && base64) {
       try { bookingRead = await require('./gemini.service').readBookingCapture(base64, mimeType || 'image/jpeg', { purpose: 'review' }); }
       catch (_) { bookingRead = null; }   // fail-open — 판정 불가로 남는다(통과 아님)
     }
-    if (base64 && !_bookingReview) {
+    if (base64 && !_placeReview) {
       try {
         // ★ 첨부 시점 1차 필터가 이미 같은 이미지를 판정했다면 캐시 히트 = AI 콜 0
         const { classifySubmissionImage } = require('./gemini.service');
@@ -1373,17 +1379,24 @@ async function inspectSubmissionCore({
       : { verdict: 'skip' };
 
     // ⑤ 작성자 — 실명 대조는 하지 않는다(마스킹이라 불가). 대신 **같은 표기의 재사용**만 본다.
-    const _authorMask = _bookingReview ? (bookingRead && bookingRead.authorMask) : (cls && cls.authorMask);
+    const _authorMask = _placeReview ? (bookingRead && bookingRead.authorMask) : (cls && cls.authorMask);
     checks.author = isReview
       ? await findAuthorReuse({ authorMask: _authorMask, fileId, sheetId, tabName, reviewerName })
       : { verdict: 'skip', ocr: (cls && cls.authorMask) || '' };
 
     // ⑥ 결정 412 — 네이버예약리뷰: 네이버 플레이스 방문자 리뷰 · 공고 매장과 같은 매장인가(담당자 표시만 · 막지 않음).
     //   매장 이름 = 자리표의 오더(bookingSlots.placeInfoForTab — 리뷰어 화면·예약내역 검사와 같은 출처). 조회 실패 = 비교 불가(판정 불가).
-    if (_bookingReview) {
+    //   ★ 결정 440 — 영수증리뷰도 같은 판정(judgeReview 한 곳 · 사본 0). 기대 매장 = 영수증 오더 계약의 매장 이름(receiptPool.placeInfoForTab —
+    //   리뷰어 화면과 같은 출처). 조회 실패·계약 못 읽음·묶음 없음(null) = 빈 이름 → no_expected_place(판정 불가 · 통과 아님).
+    //   영수증 금액·번호·방문일은 읽어도 비교하지 않는다.
+    if (_placeReview) {
       let _placeName = '';
-      try { const _pl = await require('./bookingSlots.service').placeInfoForTab(_db(), sheetId, tabName); _placeName = (_pl && _pl.placeName) || ''; }
-      catch (_) { _placeName = ''; }
+      try {
+        const _pl = _receiptReview
+          ? await require('./receiptPool.service').placeInfoForTab(_db(), sheetId, tabName)
+          : await require('./bookingSlots.service').placeInfoForTab(_db(), sheetId, tabName);
+        _placeName = (_pl && _pl.placeName) || '';
+      } catch (_) { _placeName = ''; }
       checks.place = require('./bookingCaptureCheck.service').judgeReview({ read: base64 ? bookingRead : null, expected: { placeName: _placeName } });
     }
 
