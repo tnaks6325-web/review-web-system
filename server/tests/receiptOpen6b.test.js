@@ -402,7 +402,7 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
     const pk2 = await q('BEGIN').then(async () => { const r = await rpSvc.pickReceiptInTx(pool, { sheetId: B.wo.linked_tab_sheet_id, tabName: B.wo.linked_tab_name }); await q('ROLLBACK'); return r; });
     t('★ 다음 참여 배정은 뺀 영수증(4번)을 건너뛰고 5번을 준다', pk2 && pk2.pool_seq === 5, pk2);
     // 총원 하한(참여한 인원보다 낮게는 안 된다)과 표 줄 수가 어긋난 경우 — 전부 되돌림
-    // 양방향 연결 오더(apply)는 이번에 실행하지 않는다 — 안내 409(쓰기 0)
+    // 양방향 연결 오더(apply) — 6b-2 부터 같은 실행부로 실행한다(아래)
     await q(`INSERT INTO app_settings (key, value) VALUES ('bidir_sync', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
       [JSON.stringify({ in2rw: 'apply', push: 'off', campaign_edit: 'on', publish_reconcile: 'off' })]);
     require('../src/utils/bidirSwitch')._resetBidirSwitchCacheForTest();
@@ -411,10 +411,11 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
     await require('../src/services/sharedReconcile.service').reconcileOnPublish({ workOrderId: B.wo.id, campaignId: B.campId, actor: '가짜관리자' });
     const wl = await rowOf(B.wo.id);
     if (wl.bidir_state === 'on') {
-      const bB2 = await snap(B.wo.id);
+      const wl0 = Number(wl.sync_version);   // (6b-2) 양방향 연결 오더(apply)도 이제 같은 실행부로 덧붙인다 — 자세한 시험은 receiptOpen6b2
       const bd = await revB(Number(wl.source_revision) + 1, ids([31, 32, 33, 35, 36]).map(file_id => ({ file_id })), { over: { bidir: { inflow: 1, dual_channel: 1, base_sync_version: Number(wl.sync_version), money: 1, guide: 1 } } });
-      t('★ 양방향 연결 오더(apply)의 덧붙이기는 이번 단계에서 열지 않는다 — 409 receipt_source_locked + receipt_append_pending(쓰기 0)', bd.statusCode === 409 && bd.body.code === 'receipt_source_locked' && bd.body.receipt_append_pending === true && (await snap(B.wo.id)) === bB2, bd.body);
-      const bdOk = await revB(Number(wl.source_revision) + 1, ids([31, 32, 33, 35]).map(file_id => ({ file_id })), { over: { special_notes: '양방향 특이사항', bidir: { inflow: 1, dual_channel: 1, base_sync_version: Number(wl.sync_version), money: 1, guide: 1 } } });
+      t('★ 양방향 연결 오더(apply)의 덧붙이기도 실행된다(6b-2) — 200 · 불변식 · 공유 저장 버전이 올랐다', bd.statusCode === 200 && (await invariant(B.wo.id)).ok && Number((await rowOf(B.wo.id)).sync_version) > wl0, bd.body || (bd.error && bd.error.stack));
+      const wl2 = await rowOf(B.wo.id);
+      const bdOk = await revB(Number(wl2.source_revision) + 1, ids([31, 32, 33, 35, 36]).map(file_id => ({ file_id })), { over: { special_notes: '양방향 특이사항', bidir: { inflow: 1, dual_channel: 1, base_sync_version: Number(wl2.sync_version), money: 1, guide: 1 } } });
       t('  양방향 연결 오더의 열린 칸 수정(특이사항)은 종전대로 통과(Q9 불변)', bdOk.statusCode === 200 && (await rowOf(B.wo.id)).special_notes === '양방향 특이사항', bdOk.body);
     } else t('양방향 연결(준비)', false, wl.bidir_state);
 

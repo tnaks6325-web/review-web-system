@@ -963,7 +963,7 @@ function _receiptLockedFields(cur, b, optionsJson, opts) {
   for (const k of ['recruit_count', 'pay_amount', 'work_kind']) if (b[k] !== undefined) next[k] = b[k];
   if (optionsJson !== undefined) next.product_options_json = optionsJson;
   const r = require('../utils/receiptPool').receiptAppendDecision(cur, next, opts);
-  return { fields, receipt: r.locked, invalid: r.invalid, append: r.append, remove: r.remove, from: r.fromTotal, to: r.toTotal };
+  return { fields, receipt: r.locked, invalid: r.invalid, append: r.append, remove: r.remove, from: r.fromTotal, to: r.toTotal, candidates: opts && Array.isArray(opts.unassignedFileIds) ? opts.unassignedFileIds : null };
 }
 function _receiptLockBody(cur, lk, { pending = false } = {}) {
   const { receiptLockMessage } = require('../utils/receiptPool');
@@ -1001,9 +1001,10 @@ async function _receiptAppendStep({ current, b, optionsJson, lk }) {
   const { RECEIPT_EDIT_MESSAGES: M } = require('../utils/receiptPool');
   const refuse = (code, error, extra = {}) => ({ respond: { status: 409, body: { ok: false, code, work_order_id: current.id, error, ...extra } } });
   const pending = () => ({ respond: { status: 409, body: _receiptLockBody(current, lk, { pending: true }) } });
-  // ① 양방향 연결 오더(apply)는 공유 저장이 자기 트랜잭션·스냅샷·발송함을 가진다 — 이번 단계에서는 실행하지 않는다(쓰기 0)
+  /* ① 양방향 연결 오더(apply) — 공유 저장(sharedPatch)이 자기 트랜잭션·스냅숏·발송함을 가진다. 6b-2(결정 444): 실행부(`apply`)는 **아래 한 함수** 하나이고,
+        공유 저장은 같은 트랜잭션 안에서 그것을 부르기만 한다(`run.bidir` 표시 — 사본 0 · 연결 오더 판정은 원본 수정 길 한 곳). 스위치가 off·observe·비상이면 종전 길의 훅이 같은 함수를 부른다. */
   const _bidirLinked = current.bidir_state === 'on';   // (원본 수정 처리기의 「양방향 분기」 글자 순서 가드와 겹치지 않게 변수로 둔다)
-  if (_bidirLinked && (await readBidirSwitch(pool)).in2rw === 'apply') return pending();
+  const _bidirApply = _bidirLinked && (await readBidirSwitch(pool)).in2rw === 'apply';
   // ② 작업담당을 같이 바꾸는 저장은 따로 — 담당 변경은 별도 길(`_intakeSourceManager`)이 한다
   if (_hasExplicitWorkManager(b) && !!_canonicalOriginalWorkManager(pickWorkManager(b))
       && _canonicalOriginalWorkManager(pickWorkManager(b)) !== _canonicalOriginalWorkManager(current.work_manager)) {
@@ -1028,21 +1029,28 @@ async function _receiptAppendStep({ current, b, optionsJson, lk }) {
   const expectedTotal = _intOrZero(b.recruit_count);
   const currentRevision = Number(current.source_revision || 0);
   const state = { run: null, sync: null };
+  /* ★★★ 실행부 — **이 한 함수**가 줄·묶음·삭제·공고 총원을 쓴다(종전 길의 훅과 공유 저장이 같이 부른다 · 사본 0). 호출부가 오더 행을 이미 잠갔다.
+     total = 이 저장이 정한 총 모집(영수증 장수 — 종전 길은 입구가 장수로 맞춘 값 · 공유 저장은 합친 다음 상태의 값). 영수증 수가 단일 출처 — 어긋나면 실행부가 던진다(전부 ROLLBACK). */
+  const apply = async (client, locked, total = expectedTotal) => {
+    state.run = await rps.applyReceiptEditInTx(client, { workOrderId: locked.id, append: lk.append, removeFileIds: lk.remove.map(x => x.fileId), planRows, expectedTotal: total, by: 'intake-source' });
+    try {
+      state.sync = await require('../services/linkedRecruitQuota.service').syncWorkOrderRecruitTotalInTx(client, { workOrderId: locked.id, recruitTotal: total, lockedScope: null });
+    } catch (e) {
+      if (e && /^recruit_quota_/.test(String(e.code || ''))) throw new rps.ReceiptEditError('receipt_table_mismatch', M.table_mismatch, 409, { quota: e.code });
+      throw e;
+    }
+  };
   const beforeUpdate = async (client, locked) => {
     if (Number(locked.source_revision || 0) !== currentRevision) throw Object.assign(new Error('receipt_revision_race'), { receiptRace: true });
     // 오더 행을 잠근 뒤 다시 읽은 값이 판정 때와 같은가 — 다르면 다른 수정이 끼어든 것(통째로 거절)
     if (_sourceCanonicalJson(locked.product_options_json) !== _sourceCanonicalJson(current.product_options_json) || String(locked.recruit_count) !== String(current.recruit_count)) {
       throw new rps.ReceiptEditError('receipt_source_changed', M.source_changed);
     }
-    state.run = await rps.applyReceiptEditInTx(client, { workOrderId: locked.id, append: lk.append, removeFileIds: lk.remove.map(x => x.fileId), planRows, expectedTotal, by: 'intake-source' });
-    try {
-      state.sync = await require('../services/linkedRecruitQuota.service').syncWorkOrderRecruitTotalInTx(client, { workOrderId: locked.id, recruitTotal: expectedTotal, lockedScope: null });
-    } catch (e) {
-      if (e && /^recruit_quota_/.test(String(e.code || ''))) throw new rps.ReceiptEditError('receipt_table_mismatch', M.table_mismatch, 409, { quota: e.code });
-      throw e;
-    }
+    await apply(client, locked);
   };
-  return { run: { beforeUpdate, columns: RECEIPT_RUN_COLUMNS, state, from: lk.from, to: lk.to, appended: lk.append.length, removed: lk.remove.length } };
+  const toIds = list => list.map(x => String(x.fileId));
+  return { run: { beforeUpdate, apply, bidir: _bidirApply, columns: RECEIPT_RUN_COLUMNS, state, from: lk.from, to: lk.to, appended: lk.append.length, removed: lk.remove.length,
+    appendIds: toIds(lk.append), removeIds: toIds(lk.remove), candidates: lk.candidates } };
 }
 /** 훅이 던진 실패를 응답으로 — 원본 번호 경합 / 영수증 실행 거절. 그 밖은 null(호출부가 종전대로 던진다). */
 async function _receiptEditFail(e, res, sourceReviewOrderId, source) {
@@ -1410,7 +1418,7 @@ function _bidirNameMap(bid) {
   return n ? out : null;
 }
 
-async function _intakeSourceBidir(res, { b, source, current, optionsJson, deliveryType, courierProxy, requester }) {
+async function _intakeSourceBidir(res, { b, source, current, optionsJson, deliveryType, courierProxy, requester, receiptRun = null }) {
   const bid = (b.bidir && typeof b.bidir === 'object' && !Array.isArray(b.bidir)) ? b.bidir : null;
   // ★ 기준 버전이 없으면 저장하지 않는다 — 기준 없이 쓰면 그 사이 리뷰웹에서 고친 값을 조용히 덮는다.
   //   구버전 인트라넷(bidir 블록 없음)은 마지막으로 받아 간 버전(intranet_acked_version)을 기준으로 쓴다.
@@ -1476,6 +1484,7 @@ async function _intakeSourceBidir(res, { b, source, current, optionsJson, delive
     tiersCapable: !!(bid && (bid.tiers === 1 || bid.tiers === true || bid.tiers === '1')),
     managerRepairValue: !_sourceManagerCapability(b) && _hasExplicitWorkManager(b) ? pickWorkManager(b) : undefined,
     preHook: _sourceRevisionPreHook(source),
+    receiptRun: receiptRun && receiptRun.bidir ? receiptRun : null,   // ★ 결정 444(6b-2) — 영수증 덧붙이기·빼기는 같은 실행부를 공유 저장 트랜잭션 안에서 부른다
     extraSets: {
       source_revision: source.sourceRevision,
       intake_idempotency_key: source.idempotencyKey,
@@ -1488,6 +1497,7 @@ async function _intakeSourceBidir(res, { b, source, current, optionsJson, delive
     _emitWorkOrderNew(out.body.data, { event: 'source_bidir_edit', source_revision: source.sourceRevision });
   }
   if (out.status === 200 && out.body && !out.body.data) out.body.data = current;   // 인트라넷은 응답의 작업오더 ID 를 읽는다
+  if (out.status === 200 && out.body && out.body.ok && receiptRun && receiptRun.bidir) Object.assign(out.body, await _receiptRunAfterCommit(receiptRun));   // 커밋 뒤 장부 다시 만들기 + 안내(실행 안 했으면 {})
   const sent = res.status(out.status).json(out.body);
   _scheduleAutoManagerAfterSource(out, current, b);   // 결정 395 — 공유 저장이 작업담당을 랜덤으로 바꾼 경우만
   return sent;
@@ -1709,7 +1719,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
         && !!_canonicalOriginalWorkManager(pickWorkManager(b))
         && _canonicalOriginalWorkManager(pickWorkManager(b)) !== _canonicalOriginalWorkManager(current.work_manager);
       if (current.bidir_state === 'on' && sw.in2rw === 'apply') {
-        return await _intakeSourceBidir(res, { b, source, current, optionsJson, deliveryType, courierProxy,
+        return await _intakeSourceBidir(res, { b, source, current, optionsJson, deliveryType, courierProxy, receiptRun,
           requester: String(b.requester_name || b.created_by || '').trim() });
       }
       const managerOnlyRetry = _hasExplicitWorkManager(b) && !!_canonicalOriginalWorkManager(pickWorkManager(b))
@@ -1726,7 +1736,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
     if (current.bidir_state === 'on') {
       const sw = await readBidirSwitch(pool);
       if (sw.in2rw === 'apply') {
-        return await _intakeSourceBidir(res, { b, source, current, optionsJson, deliveryType, courierProxy, requester: String(b.requester_name || b.created_by || '').trim() });
+        return await _intakeSourceBidir(res, { b, source, current, optionsJson, deliveryType, courierProxy, receiptRun, requester: String(b.requester_name || b.created_by || '').trim() });
       }
       if (sw.in2rw === 'observe') await _observeSourceBidir({ b, current, optionsJson, deliveryType, courierProxy });
     }

@@ -301,12 +301,11 @@ function receiptEditNotice({ appended = 0, removed = 0, from = 0, to = 0 } = {})
  * 접수 뒤 잠금 409 문구 — 인트라넷이 실패 사유로 그대로 보여 준다.
  * ★ 「추가 모집」이라는 말을 쓰지 않는다 — 인트라넷 실패 안내(reviewOrderDeliveryFailMessage)가 그 말을 보면 Q&A 안내로 바꿔 보여 준다.
  *   「새 리뷰오더」가 있으면 인트라넷이 새 리뷰오더 안내를 고른다.
- * @param {{locked?:string[], invalid?:string[], topLabels?:string[], pending?:boolean}} p  pending = 덧붙이기·빼기 저장인데 이 길에서는 실행하지 않음(옛 수정·관리자 수정·공유 저장·양방향 연결 오더)
+ * @param {{locked?:string[], invalid?:string[], topLabels?:string[], pending?:boolean}} p  pending = 덧붙이기·빼기 저장인데 이 길에서는 실행하지 않음(옛 수정·관리자 수정 — 인트라넷 원본 수정만 실행한다 · 결정 444 6b-2: 양방향 연결 오더도 원본 수정이면 실행)
  */
 function receiptLockMessage({ locked = [], invalid = [], topLabels = [], pending = false } = {}) {
   if (pending) {
-    return '영수증을 더 붙이거나 빼는 저장은 이 길에서는 받지 않아 이번 저장은 반영하지 않았습니다 — 인트라넷 리뷰오더의 「원본 수정」으로 저장해 주세요'
-      + '(공고와 양방향으로 연결된 오더는 아직 원본 수정에서도 받지 않습니다). '
+    return '영수증을 더 붙이거나 빼는 저장은 이 길에서는 받지 않아 이번 저장은 반영하지 않았습니다 — 인트라넷 리뷰오더의 「원본 수정」으로 저장해 주세요. '
       + `영수증을 바꾸려면 새 리뷰오더로 접수해 주세요. ${RECEIPT_OPEN_FIELDS_TEXT}`;
   }
   const names = [...new Set([...topLabels, ...locked.map(k => RECEIPT_LOCK_LABELS[k] || k)])];
