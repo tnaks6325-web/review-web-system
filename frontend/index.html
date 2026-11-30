@@ -3440,6 +3440,7 @@ function _partInfoOpenCancel(){
     document.body.appendChild(ov);
   }
   ov.style.display = 'flex';
+  _rhSheetOpened('orderCancel', _pcClose);   /* ★ 결정 445 — 휴대폰 [뒤로] = 이 창만 닫기(아래 참여상품 정보는 그대로 · 결정 372·403 도우미 한 벌) */
   /* ★ 결정 438(Q7 ①) — 영수증리뷰 줄은 서버가 사유 목록(「품절」 없음)과 영수증용 문구(copy)를 싣는다. 못 받으면(구서버·일반 줄) 종전 문구 그대로. */
   const _pcCopy = Object.assign({ title: '주문을 취소할까요?', warn: '제출한 구매양식이 무효가 되고 작업 명단에서도 빠집니다.', go: '주문 취소하기' },
     (g.copy && typeof g.copy === 'object') ? g.copy : {});
@@ -3476,7 +3477,7 @@ function _partInfoOpenCancel(){
   }
 }
 function _partInfoTitleText(){ return _partInfoCoordLabel || ''; }
-function _pcClose(){ const ov = document.getElementById('pcOvl'); if (ov) ov.style.display = 'none'; }
+function _pcClose(){ const ov = document.getElementById('pcOvl'); if (ov) ov.style.display = 'none'; _rhSheetClosed('orderCancel'); }
 function _pcPick(btn){
   _pcReason = btn.getAttribute('data-k') || '';
   const box = document.getElementById('pcOvl'); if (!box) return;
