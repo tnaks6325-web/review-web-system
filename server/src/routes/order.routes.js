@@ -833,11 +833,13 @@ function _productOptionsLockedShape(value) {
   /* ★ 결정 414 — 예약 설정(booking) 안의 안내용 칸(매장 주소)은 접수 뒤에도 고친다(bookingCalendar.BOOKING_EDITABLE_AFTER_ACCEPT_KEYS 단일 출처).
      `booking` 키가 있는 오더(예약리뷰)에만 닿는다 — 다른 오더의 잠긴 모양은 그대로. */
   const bookingOpen = new Set(require('../utils/bookingCalendar').BOOKING_EDITABLE_AFTER_ACCEPT_KEYS);
+  /* ★ 결정 438 — 영수증 설정(receipt) 안의 안내용 칸(매장 주소)도 같다(RECEIPT_EDITABLE_AFTER_ACCEPT_KEYS 단일 출처 · `receipt` 키가 있는 오더에만 닿는다). */
+  const receiptOpen = new Set(require('../utils/receiptPool').RECEIPT_EDITABLE_AFTER_ACCEPT_KEYS);
   const strip = (node, parentKey) => {
     if (Array.isArray(node)) return node.map(x => strip(x, parentKey));
     if (node && typeof node === 'object') {
       return Object.fromEntries(Object.entries(node)
-        .filter(([key]) => !PRODUCT_OPTION_EDITABLE_KEYS.has(key) && !(parentKey === 'booking' && bookingOpen.has(key)))
+        .filter(([key]) => !PRODUCT_OPTION_EDITABLE_KEYS.has(key) && !(parentKey === 'booking' && bookingOpen.has(key)) && !(parentKey === 'receipt' && receiptOpen.has(key)))
         .map(([key, v]) => [key, strip(v, key)]));
     }
     return node;
@@ -929,6 +931,59 @@ function _bookingLockBody(cur, lk) {
     error: bookingLockMessage({ locked: lk.booking, invalid: lk.invalid, topLabels: lk.fields.map(_sourceFieldLabel) }) };
 }
 const _bookingLockHit = lk => !!(lk && (lk.fields.length || lk.booking.length || lk.invalid.length));
+
+/**
+ * ★★ 영수증리뷰(결정 438 · 완화 금지) — 접수로 영수증 묶음(receipt_pool)·작업표 줄이 깔린 오더인가. `_bookingCalendarLocked` 의 짝.
+ *   작업표가 연결됐으면(접수됨) 묶음 저장이 실패했어도 잠근다. 영수증 오더가 아니면 항상 false(종전 동작).
+ *   조회 실패 = 잠금(fail-closed · 표 없음 42P01 만 false — 그때는 영수증 묶음이 있을 수 없다).
+ */
+async function _receiptPoolLocked(order) {
+  const o = order || {};
+  if (require('../utils/workKind').normalizeWorkKind(o.work_kind) !== 'receipt' || !o.id) return false;
+  if (o.linked_tab_name) return true;
+  try {
+    const { rows } = await pool.query('SELECT 1 FROM receipt_pool WHERE work_order_id = $1 LIMIT 1', [o.id]);
+    return rows.length > 0;
+  } catch (e) {
+    if (e && e.code === '42P01') return false;
+    logger.warn(`[order] 영수증 묶음 조회 실패 — 접수 뒤 수정을 잠금(fail-closed): ${e.message}`);
+    return true;
+  }
+}
+/**
+ * ★★ 영수증 오더 접수 뒤 잠금 칸(결정 438) — 판정 = `receiptPool.receiptAppendDecision` 단일 출처 + Q&A·예약과 같은 맨 위 칸(하루 건수·시작일·주말 제외·제외일·종류).
+ *   총 모집인원은 영수증 장수가 정한다(저장 입구 `_followReceiptRecruit` 가 장수로 맞춘 뒤 값) → 맨 위 칸 비교에서는 뺀다(`total` 은 덧붙이기 판정이 본다).
+ *   열림: 매장 주소 · 플레이스 링크 · 리뷰비 · 글 칸. 단 고친 결과가 계약을 깨면 막는다(invalid).
+ *   append/remove = 영수증을 더 붙이거나(뒤에) 아직 안 간 것을 빼는 저장 — 6a 는 **실행하지 않는다**(`_receiptAppendStep` 이 6b 가 끼울 자리).
+ * @returns {{ fields: string[], receipt: string[], invalid: string[], append: object[], remove: object[] }}
+ */
+function _receiptLockedFields(cur, b, optionsJson, opts) {
+  const fields = _qnaLockedFields(cur, b, undefined).filter(k => k !== 'recruit_count');
+  const next = { ...cur };
+  for (const k of ['recruit_count', 'pay_amount', 'work_kind']) if (b[k] !== undefined) next[k] = b[k];
+  if (optionsJson !== undefined) next.product_options_json = optionsJson;
+  const r = require('../utils/receiptPool').receiptAppendDecision(cur, next, opts);
+  return { fields, receipt: r.locked, invalid: r.invalid, append: r.append, remove: r.remove };
+}
+function _receiptLockBody(cur, lk, { pending = false } = {}) {
+  const { receiptLockMessage } = require('../utils/receiptPool');
+  const hitShape = !!(lk.receipt.length || lk.invalid.length || pending);
+  const blocked = [...new Set([...lk.fields, ...(hitShape ? ['product_options_json'] : [])])];
+  return { ok: false, code: 'receipt_source_locked', blocked_fields: blocked, receipt_locked: lk.receipt, receipt_invalid: lk.invalid,
+    ...(pending ? { receipt_append_pending: true } : {}),
+    work_order_id: cur.id,
+    error: receiptLockMessage({ locked: lk.receipt, invalid: lk.invalid, topLabels: lk.fields.map(_sourceFieldLabel), pending }) };
+}
+const _receiptLockHit = lk => !!(lk && (lk.fields.length || lk.receipt.length || lk.invalid.length));
+const _receiptHasChange = lk => !!(lk && ((lk.append && lk.append.length) || (lk.remove && lk.remove.length)));
+/**
+ * ★★★ 6b 가 끼울 자리(한 함수) — 영수증을 뒤에 덧붙이거나(append) 아직 안 간 영수증을 빼는(remove) 저장의 **실행**.
+ *   6a = 실행하지 않는다(null) → 세 처리기가 모두 「아직 못 함」 409(`receipt_source_locked` + `receipt_append_pending`)로 답한다 — 아무것도 쓰지 않는다.
+ *   6b 는 이 함수 하나를 채운다(덧붙이기 = 한 트랜잭션: 줄·묶음·오더·공고 총원). 호출 자리 = 잠금 판정 바로 뒤 · 양방향 분기 앞.
+ *   「안 간 영수증」 목록은 6b 가 여기서 읽어 `_receiptLockedFields(…, { unassignedFileIds })` 로 다시 판정한다(순수 판정은 6a 에 있다).
+ * @returns {Promise<null | { handled: true, status: number, body: object }>}
+ */
+async function _receiptAppendStep(/* ctx */) { return null; }
 
 /**
  * ★★ 접수된 오더의 체험단 종류가 바뀌는 요청인가(2026-11-03).
@@ -1544,6 +1599,13 @@ async function _intakeSourceRevisionHandler(req, res, next) {
     if (await _bookingCalendarLocked(current)) {
       const lk = _bookingLockedFields(current, b, optionsJson);
       if (_bookingLockHit(lk)) return res.status(409).json(_bookingLockBody(current, lk));
+    }
+    /* ★★ 영수증리뷰(결정 438 · 완화 금지) — 영수증 묶음·작업표 줄이 깔린 오더는 매장 이름·리뷰 마감·이미 붙인 영수증·매장 구성을 원본에서 바꾸지 않는다
+       (예약 잠금 바로 뒤 · 종류 바꾸기·작업담당·양방향 분기보다 **앞** — 연결 오더도 여기서 멈추고 원본 번호가 오르지 않는다 · 쓰기 0). */
+    if (await _receiptPoolLocked(current)) {
+      const lk = _receiptLockedFields(current, b, optionsJson);
+      if (_receiptLockHit(lk)) return res.status(409).json(_receiptLockBody(current, lk));
+      if (_receiptHasChange(lk) && !(await _receiptAppendStep({ current, b, optionsJson, lk }))) return res.status(409).json(_receiptLockBody(current, lk, { pending: true }));
     }
 
     // ★★ 접수된 오더의 종류 변경은 어떤 경로로도 통과시키지 않는다(작업표가 그 종류로 이미 깔렸다).
@@ -2233,6 +2295,11 @@ async function _intakeUpdateHandler(req, res, next) {
     if (await _bookingCalendarLocked(cur[0])) {
       const lk = _bookingLockedFields(cur[0], b, _legacyOptions);
       if (_bookingLockHit(lk)) { const body = _bookingLockBody(cur[0], lk); return res.status(409).json({ ...body, fields: body.blocked_fields }); }
+    }
+    if (await _receiptPoolLocked(cur[0])) {   // ★ 결정 438 — 영수증 오더 접수 뒤 잠금(원본 수정과 같은 판정·같은 문구)
+      const lk = _receiptLockedFields(cur[0], b, _legacyOptions);
+      if (_receiptLockHit(lk)) { const body = _receiptLockBody(cur[0], lk); return res.status(409).json({ ...body, fields: body.blocked_fields }); }
+      if (_receiptHasChange(lk) && !(await _receiptAppendStep({ current: cur[0], b, optionsJson: _legacyOptions, lk }))) { const body = _receiptLockBody(cur[0], lk, { pending: true }); return res.status(409).json({ ...body, fields: body.blocked_fields }); }
     }
     if (isSourceEditLocked(cur[0]) || await _qnaCalendarLocked(cur[0])) {
       // 종전 잠금이 걸린 오더는 종전 비교 그대로, Q&A 자리표 잠금만 걸린 오더는 자리표 칸만 본다.
@@ -3234,6 +3301,12 @@ _handlers.orderAdminEdit = async (req, res, next) => {
     if (await _bookingCalendarLocked(o)) {
       const lk = _bookingLockedFields(o, b, b.product_options_json !== undefined ? _requestOptionsJson(b) : undefined);
       if (_bookingLockHit(lk)) { const body = _bookingLockBody(o, lk); return res.status(409).json({ ...body, fields: body.blocked_fields }); }
+    }
+    if (await _receiptPoolLocked(o)) {   // ★ 결정 438 — 영수증 오더 접수 뒤 잠금(원본 수정과 같은 판정·같은 문구)
+      const _ro = b.product_options_json !== undefined ? _requestOptionsJson(b) : undefined;
+      const lk = _receiptLockedFields(o, b, _ro);
+      if (_receiptLockHit(lk)) { const body = _receiptLockBody(o, lk); return res.status(409).json({ ...body, fields: body.blocked_fields }); }
+      if (_receiptHasChange(lk) && !(await _receiptAppendStep({ current: o, b, optionsJson: _ro, lk }))) { const body = _receiptLockBody(o, lk, { pending: true }); return res.status(409).json({ ...body, fields: body.blocked_fields }); }
     }
 
     const managerCapable = b.manager_capable === 1 || b.manager_capable === true || b.manager_capable === '1';
