@@ -1662,6 +1662,18 @@ function _sourceOrderDeletedFor(sod, row) {
 // GET /api/campaign/:id — 캠페인 상세
 //   ★ M1 보안: SELECT * 무인증 반환 제거. admin/master JWT면 전체(관리자 수정 모달 호환),
 //     그 외에는 공개 화이트리스트(레거시/참여형 분기)만.
+/**
+ * ★★ 결정 438(영수증리뷰 6a · Q4 ①+②) — 참여가 확정된 **뒤**(COMMIT 뒤) 남은 영수증이 0 이면 담당자 알림 한 건을 연다.
+ *   응답을 바꾸지 않고 기다리지 않는다(`Promise.resolve().then`) — 알림 쓰기 실패가 참여를 되돌리면 안 된다(fail-open · 부가 신호). 남은 수 = freeCountsForTab 단일 출처.
+ *   ★ 신청 트랜잭션 **안**에서 쓰지 않는다(실패가 참여를 되돌린다). 열린 알림 하나는 부분 유일 색인이 지킨다 → 같은 공고가 다시 0이 돼도 한 건.
+ */
+function _receiptOutAfterApply(camp, campaignId) {
+  Promise.resolve().then(async () => {
+    const left = await receiptPoolSvc.freeCountsForTab(null, camp.linked_sheet_id, camp.linked_tab_name);
+    if (left && left.free === 0) await require('../services/campaignOptionPause.service').openReceiptOutAlert(campaignId);
+  }).catch(e => logger.warn(`[campaign/apply] 영수증 다 나감 알림 실패(무시 — 참여는 이미 확정): ${(e && e.message) || e}`));
+}
+
 async function getCampaignDetail(req, res, next) {
   try {
     const { id } = req.params;
@@ -3275,6 +3287,7 @@ async function _applyParticipation(req, res, next, campPre) {
       receiptBind = rb;
     }
     await client.query('COMMIT');
+    if (receiptBind) _receiptOutAfterApply(camp, id);   // ★ 결정 438 — 영수증이 다 나갔으면 담당자 알림(COMMIT 뒤 · 기다리지 않음 · 실패는 경고만)
     logger.info(`[campaign/apply] 홀드 생성 camp=${id} app=${ins.rows[0].id} phone8=***${holdP8.slice(-4)}` +
       (isSubApply ? ` sub(owner=***${p8.slice(-4)})` : '') + (chosenOpt ? ' opt=' + chosenOpt.opt_key : ''));
     return res.json({
@@ -3875,6 +3888,10 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
     }
     // ★★ 결정 404(완화 금지) — 아직 준비 안 된 체험단 종류(네이버예약리뷰)로는 공고를 만들지 않는다(쓰기 전 거절 — 상품 리뷰 공고가 되지 않게).
     if (!isWorkKindReady(work_kind)) return res.status(409).json(workKindNotReadyBody(work_kind));
+    // ★★ 결정 438(사용자 확정 Q8 ①) — 영수증리뷰 공고에는 현금영수증 칸·안내를 켜지 않는다(쓰기 전 거절 · 판정 = receiptPool.service.cashReceiptBlocked 하나).
+    if (cash_receipt_required === true && await receiptPoolSvc.cashReceiptBlocked(pool, { workKind: work_kind, sheetId: linked_sheet_id, tabName: linked_tab_name })) {
+      return res.status(409).json({ ok: false, code: receiptPoolSvc.CASH_RECEIPT_BLOCK.code, error: receiptPoolSvc.CASH_RECEIPT_BLOCK.message });
+    }
     if (start_date && !/^\d{4}-\d{2}-\d{2}$/.test(String(start_date))) {
       return res.status(400).json({ ok: false, error: '시작일 형식이 올바르지 않습니다. (YYYY-MM-DD)' });
     }
@@ -4284,6 +4301,13 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
 
     // ★★ 결정 404(완화 금지) — 공고 종류를 아직 준비 안 된 종류(네이버예약리뷰)로 바꾸지 않는다(보냈을 때만 · 쓰기 전 거절).
     if (work_kind !== undefined && work_kind !== null && !isWorkKindReady(work_kind)) return res.status(409).json(workKindNotReadyBody(work_kind));
+    // ★★ 결정 438(Q8 ①) — 수정으로도 영수증리뷰 공고에 현금영수증을 켜지 않는다(켜는 값을 보냈을 때만 · 공고의 종류·연결 탭은 저장된 값 기준 · 쓰기 전 거절).
+    if (cash_receipt_required === true) {
+      const { rows: _crb } = await pool.query('SELECT work_kind, linked_sheet_id, linked_tab_name FROM recruit_campaigns WHERE id = $1', [id]);
+      if (_crb[0] && await receiptPoolSvc.cashReceiptBlocked(pool, { workKind: work_kind != null ? work_kind : _crb[0].work_kind, sheetId: _crb[0].linked_sheet_id, tabName: _crb[0].linked_tab_name })) {
+        return res.status(409).json({ ok: false, code: receiptPoolSvc.CASH_RECEIPT_BLOCK.code, error: receiptPoolSvc.CASH_RECEIPT_BLOCK.message });
+      }
+    }
     if (start_date && !/^\d{4}-\d{2}-\d{2}$/.test(String(start_date))) {
       return res.status(400).json({ ok: false, error: '시작일 형식이 올바르지 않습니다. (YYYY-MM-DD)' });
     }

@@ -471,6 +471,10 @@ router.get('/participation-brief', reviewerSessionMiddleware, async (req, res) =
       const roc = require('../services/reviewerOrderCancel.service');
       const g = await roc.assessReviewerCancel(pool, { sheetId, tabName, rowIndex });
       cancelable = { ok: g.cancelable, reason: g.reason, message: g.message, reasons: roc.CANCEL_REASONS };
+      /* ★ 결정 438(Q7 ①) — 영수증리뷰 줄: 「품절」 사유를 빼고 영수증용 문구를 싣는다(판정 = 영수증 탭 · 조회 실패 = 영수증 탭). 옛 화면은 copy 를 몰라 종전 문구로 그린다. */
+      if (await require('../services/receiptPool.service').isReceiptPoolTab(pool, sheetId, tabName)) {
+        cancelable = { ...cancelable, reasons: roc.RECEIPT_CANCEL_REASONS, copy: roc.RECEIPT_CANCEL_COPY };
+      }
     } catch (_) { /* 표시용 — fail-soft */ }
 
     // 공고 미연결 탭(카톡 없음 → 프론트는 제출 버튼만). ★ D: 그래도 작업 옵션은 알려준다
@@ -554,10 +558,16 @@ router.post('/order-cancel', imageApiLimiter, async (req, res) => {
     if (!roc.cancelReasonLabel(b.reasonKey)) {
       return res.status(400).json({ ok: false, code: 'reason_required', error: '취소 사유를 선택해주세요.' });
     }
+    /* ★ 결정 438(Q7 ①) — 영수증리뷰 줄은 「품절」 사유를 **서버도** 받지 않는다(화면만 숨기지 않는다) · 취소는 영수증용 실행(kind:'receipt' — 품절·가격 신고로 세지 않음 · 영수증용 문구). */
+    const _receiptRow = await require('../services/receiptPool.service').isReceiptPoolTab(pool, sheetId, tabName);
+    if (_receiptRow && !roc.RECEIPT_CANCEL_REASONS.some(r => r.key === String(b.reasonKey))) {
+      return res.status(400).json({ ok: false, code: 'reason_not_allowed', error: '영수증리뷰 참여에는 이 취소 사유를 쓸 수 없어요. 다른 사유를 선택해주세요.' });
+    }
     const out = await roc.cancelOrderByReviewer({
       sheetId, tabName, rowIndex, phone8: p8,
       reviewerName: String(b.name || '').trim().slice(0, 60),
       reasonKey: b.reasonKey, reasonEtc: b.reasonEtc,
+      ...(_receiptRow ? { kind: 'receipt' } : {}),
     });
     if (!out.ok) return res.status(409).json(out);
     res.json(out);

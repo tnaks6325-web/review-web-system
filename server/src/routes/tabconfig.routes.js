@@ -192,6 +192,19 @@ _handlers.tabConfigSave = async (req, res, next) => {
       }
     }
 
+    /* ★★ 결정 438(사용자 확정 Q8 ①) — 영수증리뷰 작업에는 현금영수증을 켜지 않는다(소득유형 「현영」 · 현금영수증 캡처 칸). 쓰기 전 거절 ·
+       판정 = receiptPool.service.cashReceiptBlocked 하나(조회 실패 = 영수증 탭 = 막음). 끄는 값·다른 칸 저장은 그대로. */
+    {
+      const _cs = require('../utils/captureSlots');
+      const wantsCash = (b.incomeType !== undefined && _cs.isCashReceiptIncome(b.incomeType))
+        || (Array.isArray(b.captureSlots) && b.captureSlots.length > 0 && _cs.hasCashReceiptSlot(b.captureSlots, '', false));
+      if (wantsCash && sheetId && tabName) {
+        const _rp = require('../services/receiptPool.service');
+        if (await _rp.cashReceiptBlocked(pool, { sheetId, tabName })) {
+          return res.status(409).json({ ok: false, code: _rp.CASH_RECEIPT_BLOCK.code, error: _rp.CASH_RECEIPT_BLOCK.message });
+        }
+      }
+    }
     // ★ 캡처 슬롯(capture_slots) 처리 — 전용 분기 (JSONB 타입 안전)
     //   순서가 바뀌어도 기존 key를 보존해 review_submissions 원장이 끊기지 않게 한다.
     //   기존 화면의 라벨 목록과 신규 화면의 {key,label} 모두 받는다.
