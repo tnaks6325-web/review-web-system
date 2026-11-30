@@ -8,6 +8,7 @@
  */
 'use strict';
 const assert = require('assert');
+const jwt = require('jsonwebtoken');
 const fs = require('fs');
 const path = require('path');
 
@@ -166,9 +167,10 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
   const acceptH = orders.handlers.orderAdminAccept;
   const adminEditH = orders.handlers.orderAdminEdit;
   const ADMIN = { name: '가짜관리자', role: 'master', id: 1, username: 'fake-admin' };
-  const call = async (h, { body = {}, params = {}, admin } = {}) => {
+  const adminJwt = jwt.sign({ role: 'master', name: ADMIN.name, id: 1, username: 'fake-admin' }, process.env.JWT_SECRET);
+  const call = async (h, { body = {}, params = {}, query = {}, headers = {}, admin } = {}) => {
     const res = fakeRes(); let err = null;
-    const req = { body, params, query: {}, headers: { 'x-intake-key': process.env.ORDER_INTAKE_KEY }, ip: '127.0.0.1', get: () => '', path: '/x', method: 'POST', ...(admin ? { admin, user: admin } : {}) };
+    const req = { body, params, query, headers: { 'x-intake-key': process.env.ORDER_INTAKE_KEY, ...headers }, ip: '127.0.0.1', get: () => '', path: '/x', method: 'POST', ...(admin ? { admin, user: admin } : {}) };
     await h(req, res, e => { err = e; });
     if (err) throw err;
     return res;
@@ -257,6 +259,67 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
       t('★★ 접수 여부 조회 실패(57P01) = 잠금(409 receipt_source_locked · fail-closed)', lockFail.statusCode === 409 && lockFail.body.code === 'receipt_source_locked', lockFail.body);
       t('★ 표 없음(42P01) = 잠금 아님(접수 전과 같은 길 — 200)', lockNoTable.statusCode === 200, lockNoTable.body);
     }
+    /* ── 3) 공고 발행 → 공고 수정 창 프리필 · 양방향 연결 오더(공유 저장) ── */
+    console.log('\n3) 공고 발행 · 공고 수정 창 프리필 · 양방향(공유 저장)');
+    const campaignRoutes = require('../src/routes/campaign.routes');
+    const createH = handlerOf(campaignRoutes, 'post', '/admin/create');
+    const detailH = handlerOf(campaignRoutes, 'get', '/admin/:id');
+    const wA = await rowOf(A.wo.id);
+    const createBody = {
+      title: '가짜카페 역삼점 영수증리뷰', participation_mode: true, status: 'active', work_kind: 'receipt',
+      linked_sheet_id: wA.linked_tab_sheet_id, linked_tab_name: wA.linked_tab_name, linked_tab_gid: wA.linked_tab_gid, source_work_order_id: wA.id,
+      recruit_total: 3, daily_limit: 3, max_slots: 3, hold_ttl_min: 20, review_fee: 6000,
+      window_start: '00:00', window_end: '23:59', close_buffer_min: 0, skip_weekends: false, multi_account_mode: false,
+      thumbnail_url: '', review_type: '', review_type_mix: [], delivery_type: '', channel: '네이버', transfer_bank: 'kbank', transfer_memo: '인애드',
+      work_detail: { guide: '방문 후 솔직한 리뷰를 남겨 주세요.' },
+      options: [{ optKey: '가짜카페 역삼점', productName: '가짜카페 역삼점', unitKind: 'product', payAmount: 0, recruitTotal: 3, dailyLimit: 0, optionUrl: 'https://m.place.naver.com/restaurant/1111111' }],
+    };
+    const cr = await call(createH, { body: createBody, admin: ADMIN });
+    t('공고 발행(실제 처리기 · 영수증 오더 연결) 성공', cr.statusCode < 300 && cr.body && (cr.body.ok !== false) && (cr.body.id || (cr.body.data && cr.body.data.id)), cr.body);
+    A.campId = cr.body && (cr.body.id || (cr.body.data && cr.body.data.id));
+    const dt = await call(detailH, { params: { id: A.campId }, headers: { authorization: 'Bearer ' + adminJwt } });
+    const dj = dt.body || {};
+    t('★★★ 공고 수정 창 상세에 receiptSpec(매장·주소·링크·장수·리뷰 기한) — 예전엔 칸 자체가 없어 「불러오지 못했습니다」', dj.receiptSpec && dj.receiptSpec.placeName === '가짜카페 역삼점'
+      && dj.receiptSpec.total === 3 && dj.receiptSpec.reviewDeadlineDays === 3 && /가짜로 2, 3층/.test(dj.receiptSpec.placeAddress || ''), Object.keys(dj));
+    t('★★★ receiptSpec 에 영수증 파일 번호가 없다(응답 전체 어디에도)', !JSON.stringify(dj).includes('fake_receipt_6a_'), null);
+    t('  영수증 공고가 아닌 응답에는 receiptSpec 키가 없다(예약·리뷰 응답 바이트 불변은 얼린 사본 시험)', !('receiptSpec' in (await (async () => {
+      const x = await call(detailH, { params: { id: 'camp_none_6a' }, headers: { authorization: 'Bearer ' + adminJwt } }); return x.body || {}; })())), null);
+
+    // 양방향 — 연결된 오더(bidir_state on · 스위치 apply)
+    await q(`INSERT INTO app_settings (key, value) VALUES ('bidir_sync', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+      [JSON.stringify({ in2rw: 'apply', push: 'off', campaign_edit: 'on', publish_reconcile: 'off' })]);
+    require('../src/utils/bidirSwitch')._resetBidirSwitchCacheForTest();
+    const sp = require('../src/services/sharedPatch.service');
+    await sp.linkSharedOrder({ workOrderId: A.wo.id, actor: '가짜관리자' });
+    const ar = await require('../src/services/sharedReconcile.service').reconcileOnPublish({ workOrderId: A.wo.id, campaignId: A.campId, actor: '가짜관리자' });
+    const wl = await rowOf(A.wo.id);
+    t('영수증 오더도 발행 맞추기로 연결된다(bidir_state on)', wl.bidir_state === 'on', { ar, state: wl.bidir_state });
+    const baseV = Number(wl.sync_version);
+    let srev = Number(wl.source_revision);
+    const bd = (over = {}, placeOver = {}, recOver = {}) => intranetBody({ sid: A.sid, rev: srev + 1, over: { bidir: { inflow: 1, dual_channel: 1, base_sync_version: baseV, money: 1, guide: 1 }, special_notes: '양방향 특이사항', ...over },
+      placeOver, recOver: { place_address: '서울 가짜구 가짜로 2, 3층', ...recOver } });
+    const bl1 = await call(revisionH, { params: { sourceReviewOrderId: A.sid }, body: bd({}, { name: '가짜카페 선릉점', prev_name: '가짜카페 역삼점' }) });
+    t('★★★ 양방향 연결 오더: 매장 이름 바꾸기 = receipt_source_locked(공유 저장보다 먼저 · 쓰기 0)', lockedRes(bl1) && bl1.body.receipt_locked.includes('place_name'), bl1.body);
+    t('  버전 그대로(아무것도 쓰지 않음)', Number((await rowOf(A.wo.id)).sync_version) === baseV);
+    const bl2 = await call(revisionH, { params: { sourceReviewOrderId: A.sid }, body: bd({}, {}, { place_address: '서울 가짜구 가짜로 4, 1층' }) });
+    t('★★★ [Q9] 양방향 연결 오더: 매장 주소 수정이 공유 저장으로 통과(번호 +1 · 공고에 반영)', bl2.statusCode === 200 && bl2.body && bl2.body.ok !== false, bl2.body);
+    const wl2 = await rowOf(A.wo.id);
+    t('  저장됨: 주소 · 영수증 3장 · 특이사항 · 버전 올라감', JSON.parse(wl2.product_options_json)[0].receipt.place_address === '서울 가짜구 가짜로 4, 1층'
+      && JSON.parse(wl2.product_options_json)[0].receipt.receipts.length === 3 && wl2.special_notes === '양방향 특이사항' && Number(wl2.sync_version) > baseV, wl2.product_options_json);
+    const bl3 = await call(detailH, { params: { id: A.campId }, headers: { authorization: 'Bearer ' + adminJwt } });
+    t('★ 공고 수정 창이 고친 주소를 바로 읽는다(오더 단일 출처 · 공고 반영)', /가짜로 4, 1층/.test((bl3.body.receiptSpec || {}).placeAddress || ''), bl3.body.receiptSpec);
+    // 공고 창 출처(공유 저장)로 영수증 칸을 통째로 바꾸는 시도 — 영수증 목록·마감 일수는 막힘
+    {
+      const st = sp.readSharedState(await rowOf(A.wo.id));
+      const mutate = f => { const a = JSON.parse(st.product_options_json); f(a[0]); return JSON.stringify(a); };
+      const rp1 = await sp.applySharedPatch({ workOrderId: A.wo.id, baseVersion: Number((await rowOf(A.wo.id)).sync_version), origin: 'campaign', actor: '가짜관리자',
+        mine: { product_options_json: mutate(p => { p.receipt.review_deadline_days = 7; }) } });
+            t('★★ 공유 저장 출처(공고 창)로 리뷰 마감 일수 바꾸기도 막힌다(receipt_source_locked · 쓰기 0)', rp1 && rp1.status === 409 && rp1.body.code === 'receipt_source_locked' && JSON.parse((await rowOf(A.wo.id)).product_options_json)[0].receipt.review_deadline_days === 3, rp1 && rp1.body);
+      const rp2 = await sp.applySharedPatch({ workOrderId: A.wo.id, baseVersion: Number((await rowOf(A.wo.id)).sync_version), origin: 'campaign', actor: '가짜관리자',
+        mine: { product_options_json: mutate(p => { p.receipt.receipts.pop(); p.base.count = 2; }), recruit_count: 2 } });
+      t('★★ 공유 저장 출처로 영수증 빼기도 막힌다(「안 간 영수증 빼기」도 6a 는 아직 못 함)', rp2 && rp2.status === 409 && rp2.body.code === 'receipt_source_locked' && JSON.parse((await rowOf(A.wo.id)).product_options_json)[0].receipt.receipts.length === 3, rp2 && rp2.body);
+    }
+
     // 예약·Q&A·리뷰 오더 불변 — 잠금 코드가 영수증 오더에만 닿는다
     const rv = await call(intakeH, { body: { ...intranetBody({ sid: 'ro_rv_6a', rev: 1 }), work_kind: 'review', product_options_json: JSON.stringify([{ name: '가짜상품', option_schema_version: 2, product_mode: 'none', options: [], base: { pay: 10000, count: 3, daily: 0, review_type_mix: [] } }]), recruit_count: 3, pay_amount: 30000 } });
     const rvRow = (await q(`SELECT * FROM work_orders WHERE source_review_order_id = 'ro_rv_6a'`)).rows[0];

@@ -199,6 +199,16 @@ function receiptRecruitFollow(workKind, raw) {
   return { applied: true, count, json: JSON.stringify(next), requested };
 }
 
+/** receipt 설정에서 「영수증 목록·마감 일수·매장 주소」를 뺀 나머지 모양(글자 비교용) — 모르는 키가 접수 뒤에 조용히 바뀌지 않게 한다. 못 읽으면 null. */
+function _receiptRest(wo) {
+  const products = _parseProducts(wo);
+  const live = Array.isArray(products) ? products.filter(p => p && typeof p === 'object' && !p.closed) : [];
+  const r = live.length === 1 && live[0].receipt && typeof live[0].receipt === 'object' && !Array.isArray(live[0].receipt) ? live[0].receipt : null;
+  if (!r) return null;
+  const rest = {};
+  for (const k of Object.keys(r).sort()) if (!['receipts', 'review_deadline_days'].includes(k) && !RECEIPT_EDITABLE_AFTER_ACCEPT_KEYS.includes(k)) rest[k] = r[k];
+  return JSON.stringify(rest);
+}
 /**
  * ★★ 접수 뒤 영수증 덧붙이기 판정(결정 420 사용자 확정 Q3 · 2026-11-25) — 이전 오더 → 새 오더(둘 다 저장 입구 맞춤 뒤 값).
  *   허용 = **뒤에 덧붙이기만**(모집 인원 = 이전 장수 + 덧붙인 장수). 이미 있는 영수증을 빼기·바꾸기·순서 바꾸기 = 잠금
@@ -216,10 +226,14 @@ function receiptAppendDecision(cur = {}, next = {}, opts = {}) {
   let append = [];
   let remove = [];
   if (!a.spec || !z.spec) {
-    locked.push('receipt_shape');
+    // ★ 한쪽 계약을 못 읽음 — 비교 근거가 없다. 상품 구성이 조금이라도 다르면(또는 새 쪽을 못 읽으면) 잠금(fail-closed).
+    //   양쪽이 글자 그대로 같으면(글 칸만 고치는 저장) 막지 않는다 — 이미 깨진 오더의 가이드 수정까지 영영 막는 막다른 길 방지(예약 414 와 같다).
+    const canonJ = v => { try { return JSON.stringify(typeof v === 'string' ? JSON.parse(v || '[]') : (v || [])); } catch (_) { return String(v); } };
+    if (!z.spec || canonJ(cur && cur.product_options_json) !== canonJ(next && next.product_options_json)) locked.push('receipt_shape');
   } else {
     if (a.spec.placeName !== z.spec.placeName) locked.push('place_name');
     if (a.spec.reviewDeadlineDays !== z.spec.reviewDeadlineDays) locked.push('review_deadline_days');
+    if (_receiptRest(cur) !== _receiptRest(next)) locked.push('receipt_shape');   // 영수증 설정 안의 모르는 키(안내용 칸 밖)가 바뀜
     const aIds = a.spec.receipts.map(x => x.fileId);
     const zIds = z.spec.receipts.map(x => x.fileId);
     if (zIds.length >= aIds.length && aIds.every((id, i) => zIds[i] === id)) {

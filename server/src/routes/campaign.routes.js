@@ -1724,6 +1724,9 @@ async function getCampaignDetail(req, res, next) {
          bookingCalendar.bookingSpecForScreen(작업오더 목록 프리필과 같은 함수)으로 바꾼 것. 예약 공고가 아니거나 못 읽으면 칸 없음 →
          화면은 「불러오지 못했습니다」라고 말한다(빈 카드로 꾸미지 않음). */
       let bookingSpec;
+      /* ★ 결정 438 — 영수증 공고 수정 창의 보기 전용 매장 안내(결정 434 「수정으로 열면 불러오지 못했다」 해소). 재료 = 같은 한 번의 연결 오더 조회(조회 순증 0) →
+         receiptPool.receiptSpecForScreen(작업오더 목록 프리필과 같은 함수 · 영수증 **파일 번호 없음** — 장수만). 영수증 공고가 아니거나 못 읽으면 칸 없음(화면은 「불러오지 못했습니다」). */
+      let receiptSpec;
       let orderInfo = null;   // 연결 리뷰오더 안내(보기 전용) — 없음·조회 실패 = null(화면은 「연결된 리뷰오더 없음」)
       try {
         const { rows: _rr } = await pool.query(
@@ -1799,6 +1802,10 @@ async function getCampaignDetail(req, res, next) {
           try { bookingSpec = require('../utils/bookingCalendar').bookingSpecForScreen(wo); }
           catch (e) { logger.warn(`[campaign/detail] 예약 안내 변환 실패(카드는 못 읽었다고 표시) camp=${id}: ${e.message}`); }
         }
+        if (wo && require('../utils/workKind').isReceiptKind(wo.work_kind)) {
+          try { receiptSpec = require('../utils/receiptPool').receiptSpecForScreen(wo); }
+          catch (e) { logger.warn(`[campaign/detail] 영수증 안내 변환 실패(카드는 못 읽었다고 표시) camp=${id}: ${e.message}`); }
+        }
       } catch (e) {
         logger.warn(`[campaign] 작업오더 프리필(혼합 조합·유입방식·시작일·안내값) 실패 camp=${id}: ${e.message}`);
       }
@@ -1831,6 +1838,7 @@ async function getCampaignDetail(req, res, next) {
         ...(orderInfo ? { orderInfo } : {}),
         ...(sourceOrderDeleted ? { sourceOrderDeleted } : {}),
         ...(bookingSpec ? { bookingSpec } : {}),
+        ...(receiptSpec ? { receiptSpec } : {}),
       });
     }
     const now = new Date();
