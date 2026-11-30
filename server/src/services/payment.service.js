@@ -360,8 +360,11 @@ async function listPaymentTargets(opts = {}) {
     [...new Set(rows.map(r => r.sheetId + '||' + r.tabName))], campMap, tabMap);
   /* ★ 결정 411 재료 — 예약리뷰 작업의 매장 안내(환급형/무료체험형 · 1건 결제금액). 자리표가 있는 작업만 키가 생긴다.
        조회 실패 = null → 예약리뷰로 판정된 줄은 「확인 필요」 보류(fail-closed) · 예약 아닌 줄은 종전 그대로. */
-  const bookingPlaces = await require('./bookingSlots.service').placeInfoForTabs(_db(),
-    [...new Map(rows.map(r => [r.sheetId + '||' + r.tabName, { sheetId: r.sheetId, tabName: r.tabName }])).values()]);
+  const _tabPairs = [...new Map(rows.map(r => [r.sheetId + '||' + r.tabName, { sheetId: r.sheetId, tabName: r.tabName }])).values()];
+  const bookingPlaces = await require('./bookingSlots.service').placeInfoForTabs(_db(), _tabPairs);
+  /* ★★ 결정 437 재료 — 영수증리뷰 작업의 매장 안내 + 영수증 자리(작업표 줄 번호). 영수증 묶음이 있는 작업만 키가 생긴다.
+       조회 실패 = null → 종류 칸이 receipt 인 줄은 「확인 필요」 보류(fail-closed) · 영수증 아닌 줄은 종전 그대로. */
+  const receiptSeats = await require('./receiptPool.service').payoutInfoForTabs(_db(), _tabPairs);
 
   const items = rows.map(r => {
     const key = r.sheetId + '||' + r.tabName;
@@ -585,12 +588,20 @@ async function listPaymentTargets(opts = {}) {
       isBooking, place: bookingPlaces ? (bookingPlaces.get(key) || null) : null, payoutMode: payout.mode, productPrice,
       reservationNo: displayed.rowJson ? displayed.rowJson[BOOKING_NUMBER_HEADER] : '',
     });
-    const payPrice = booking ? booking.productPrice : productPrice;   // 금액 식에 들어갈 제품비(예약리뷰만 다를 수 있다)
+    /* ★★ 결정 437 — 영수증리뷰: 리뷰비만(제품비 0). 결제금액 칸·주문 금액·영수증 금액을 **어디서도 읽지 않는다**(판정 = receiptPayoutOf 하나 ·
+         그 함수는 금액 인자를 받지 않는다). 영수증리뷰 여부 = 공고 > 탭 종류(receipt) **또는** 그 작업에 영수증 묶음이 있음(종류 칸이 어긋나도
+         영수증 규칙 쪽으로 — fail-closed). Q&A·예약리뷰가 먼저다. 모르면(묶음 조회 실패·오더 계약 못 읽음) 지급으로 접지 않고 보류한다. */
+    const isReceipt = !isQna && !isBooking && (resolveWorkKind({ campaignKind: camp && camp.workKind, tabKind: tab && tab.workKind }) === 'receipt'
+      || !!(receiptSeats && receiptSeats.has(key)));
+    const receipt = receiptPayoutOf({
+      isReceipt, seat: receiptSeats ? (receiptSeats.get(key) || null) : null, rowIndex: r.rowIndex, payoutMode: payout.mode,
+    });
+    const payPrice = booking ? booking.productPrice : receipt ? 0 : productPrice;   // 금액 식에 들어갈 제품비(예약리뷰만 다를 수 있다 · 영수증리뷰는 언제나 0)
     /* ★★ 결정 376(사용자 확정 2026-11-16 "결제금액 0원 작업은 리뷰비만 입금관리에 올라오게") — 일반(우리 은행) 작업에서
          리뷰어가 **0원에 구매**한 줄은 제품비 없이 리뷰비만 보낸다. 판정 = zeroPricePurchaseOf 하나(fail-closed — 모르면 보류).
          금액은 아래 식 그대로(productPrice 0 + 리뷰비) — 금액 식을 바꾸지 않는다. 회차 항목에 zero_price_purchase 로 박제(createBatch).
-         ★ 예약리뷰는 이 판정을 타지 않는다(자기 규칙 bookingPayoutOf — 결정 411). */
-    const zeroPricePurchase = !booking && zeroPricePurchaseOf({
+         ★ 예약리뷰는 이 판정을 타지 않는다(자기 규칙 bookingPayoutOf — 결정 411) · 영수증리뷰도 타지 않는다(receiptPayoutOf — 결정 437). */
+    const zeroPricePurchase = !booking && !receipt && zeroPricePurchaseOf({
       payoutMode: payout.mode, isQna, productPrice,
       workboardAmountZero: rowAmountIsExplicitZero(displayed.rowJson || r.amountCells),
       orderPrices: linkedOrderPrices === null ? null
@@ -612,8 +623,10 @@ async function listPaymentTargets(opts = {}) {
     }
     // split: 제품비 값이 없다 = 아직 구매(투입) 전 — 리뷰비도 구매가 끝난 줄에만 보낸다(사용자 확정 2026-10-26).
     // ★ 결정 411 — 예약리뷰는 이 줄 대신 bookingPayoutOf 의 사유(결제금액 없음·1건 금액 초과·예약내역 없음·설정 모름)를 싣는다.
-    if (!productPrice && !isQna && !zeroPricePurchase && !booking) issues.push(goodsByAdvertiser ? 'not_purchased' : 'no_price');
+    // ★ 결정 437 — 영수증리뷰는 제품비가 없는 것이 정상이다(no_price·not_purchased 로 막지 않는다) — 영수증 사유(이체은행·설정 모름·자리 아님)를 싣는다.
+    if (!productPrice && !isQna && !zeroPricePurchase && !booking && !receipt) issues.push(goodsByAdvertiser ? 'not_purchased' : 'no_price');
     if (booking) for (const x of booking.issues) issues.push(x);
+    if (receipt) for (const x of receipt.issues) issues.push(x);
     if (amount <= 0) issues.push(goodsByAdvertiser ? 'split_no_fee' : 'zero_amount');
     /* ★★ 결정 369 — 리뷰오더 물건비는 「업체입금」인데 이체은행이 우리 은행(케이뱅크·하나·자동)인 작업은 **보류**.
          그대로 두면 제품비까지 우리가 보낸다(업체도 보내면 이중 입금 · 2026-11-13 플라워민트·누룽칩 3차가 이 상태였다).
@@ -697,7 +710,8 @@ async function listPaymentTargets(opts = {}) {
       /* 양식 계좌로 보내는데 등록DB 계좌가 **다를 때만** 실린다(같거나 등록 계좌가 없으면 null).
          화면은 이 값을 **그리기만** 한다 — 판정 사본을 만들지 않는다. */
       accountMismatch: acctMismatch,
-      productPrice: payPrice, reviewFee: fee, amount, priceSource, feeSource, deliveryKind,
+      // ★ 결정 437 — 영수증 줄은 금액 칸 옆 「수정값/원장」 딱지·금액 불일치 표시를 달지 않는다(금액은 0 인데 「작업보드 값을 적용했다」는 설명이 거짓이 된다)
+      productPrice: payPrice, reviewFee: fee, amount, priceSource: receipt ? null : priceSource, feeSource, deliveryKind,
       // 결정 292 — 입금 방식(ours|advertiser|split). split = 제품비는 업체, 금액은 리뷰비만. 화면이 받은 값을 회차 만들 때 되돌려 대조한다.
       payoutMode: payout.mode, goodsByAdvertiser,
       isQna,   // 결정 321 4단계 — createBatch 가 회차 항목에 is_qna 로 박제(isFeeOnlyItem 에서 빠지는 근거)
@@ -706,7 +720,9 @@ async function listPaymentTargets(opts = {}) {
       //   (bookingFree = createBatch 가 zero_price_purchase 로 박제 — 리뷰비만이 정상인 항목 · isFeeOnlyItem 에서 빠지는 근거)
       bookingPayMode: booking ? booking.payMode : null, bookingPayCap: booking ? booking.cap : null,
       bookingFree: !!(booking && booking.free),
-      workboardPrice, orderPrice, priceMismatch,
+      // 결정 437 — 영수증리뷰(리뷰비만 · 결제금액·주문 금액을 읽지 않음): createBatch 가 zero_price_purchase 로 박제 · isFeeOnlyItem 에서 빠지는 근거
+      receiptFree: !!(receipt && receipt.free),
+      workboardPrice, orderPrice, priceMismatch: receipt ? false : priceMismatch,
       qtyTierAmount: (ord && ord.qtyTierAmount) || linkedTierMap[key + '||' + r.rowIndex] || null,
       tabReviewFee: tabFee, campaignReviewFee: campFee,
       transferMemo: memo, memoSource,
@@ -991,6 +1007,30 @@ function bookingPayoutOf({ isBooking, place, payoutMode, productPrice, reservati
   if (!price) issues.push('booking_pay_missing');
   else if (price > cap) issues.push('booking_pay_over');
   return { payMode: 'refund', cap, productPrice: price, free: false, issues };
+}
+
+/**
+ * ★★ 결정 437 — 영수증리뷰(work_kind 'receipt') 입금 판정 **단일 출처**(사용자 확정 「영수증리뷰 = 리뷰비만 입금 · 결제금액 없음 ·
+ *    영수증에 찍힌 금액은 어디서도 확인하지 않는다」 · 2026-11-30 Q2 ① 영수증 자리가 아닌 줄 = 담당자 확인).
+ *
+ * 금액 식은 종전 그대로(`제품비 + 리뷰비`)인데 영수증리뷰의 제품비 자리는 **언제나 0** — 이 함수는 **금액 인자를 아예 받지 않는다**
+ * (결제금액 칸·주문 금액·영수증 금액을 읽을 길이 없다 · 과지급 0). 여기서는 **막을지**만 정한다.
+ *   - 이체은행이 「제품비 업체 · 리뷰비 …」(split)면 `receipt_payout_mode` — 영수증리뷰는 우리 은행에서 리뷰비를 보낸다
+ *       (결정 292 「제품비 업체」 규칙과 섞지 않는다 · 작업 조건 › 이체은행을 바꾸면 풀린다). 업체입금은 종전처럼 목록에서 빠진다.
+ *   - 영수증 안내(오더 계약의 매장·영수증)를 모름(계약 못 읽음 · 묶음 없음 · 조회 실패) = `receipt_place_unknown`(fail-closed).
+ *   - 그 줄이 영수증 자리(receipt_pool.seq = 작업표 줄 번호)가 아님(직원이 손으로 넣은 줄 등) = `receipt_no_seat`(담당자 확인).
+ *   - 리뷰 제출(대상 SQL `ri.is_submitted`)·계좌·종결·회차 잠금·업체입금 제외·현금영수증 게이트 등 나머지는 종전 그대로.
+ *   - 회차 항목에는 「0원 구매」 표시(zero_price_purchase)로 박제해 「리뷰비만 보낸 건」(split) 판정에서 뺀다(createBatch).
+ * @param {{ isReceipt:boolean, seat:{place:object|null, seatSeqs:Set<number>}|null, rowIndex:number|string, payoutMode:string }} arg
+ * @returns {null | { productPrice:0, free:true, issues:string[] }}  영수증리뷰가 아니면 null(종전 규칙).
+ */
+function receiptPayoutOf({ isReceipt, seat, rowIndex, payoutMode } = {}) {
+  if (!isReceipt) return null;
+  const issues = [];
+  if (payoutMode === 'split') issues.push('receipt_payout_mode');
+  if (!seat || !seat.place) issues.push('receipt_place_unknown');
+  else if (!(seat.seatSeqs instanceof Set) || !seat.seatSeqs.has(Number(rowIndex))) issues.push('receipt_no_seat');
+  return { productPrice: 0, free: true, issues };
 }
 
 /**
@@ -1698,6 +1738,8 @@ function isFeeOnlyItem(it) {
   if (it.zeroPricePurchase === true || it.zero_price_purchase === true) return false;
   // 결정 411 — 예약리뷰 무료체험형(리뷰비만이 정상 · 회차 항목에는 zero_price_purchase 로 박제된다)
   if (it.bookingFree === true) return false;
+  // 결정 437 — 영수증리뷰(리뷰비만이 정상 · 회차 항목에는 zero_price_purchase 로 박제된다)
+  if (it.receiptFree === true) return false;
   const pp = Number(it.productPrice != null ? it.productPrice : it.product_price);
   const fee = Number(it.reviewFee != null ? it.reviewFee : it.review_fee);
   const amt = Number(it.amount);
@@ -2021,7 +2063,8 @@ async function createBatch({ bank, rows, by }) {
            // 결정 376 — 0원 구매 표시는 서버가 다시 계산한 값이고, 모양(제품비 0 · 금액 = 리뷰비)이 맞을 때만 박제(어긋나면 FALSE = 종전 판정)
            (it.goodsByAdvertiser || it.isQna) ? 0 : it.productPrice, it.reviewFee, it.amount, it.transferMemo, it.isQna === true,
            // 결정 411 — 예약리뷰 무료체험형도 같은 표시(리뷰어가 0원을 낸 방문 · 리뷰비만이 정상인 항목 — 판정은 bookingPayoutOf · 모양 확인은 그대로)
-           (it.zeroPricePurchase === true || it.bookingFree === true) && Number(it.productPrice) === 0 && Number(it.amount) === Number(it.reviewFee),...(it.orderSubmissionId?[it.orderSubmissionId,it.eligibilityFingerprint]:[])]);
+           // 결정 437 — 영수증리뷰도 같은 표시(매장 비용은 업체 부담 · 리뷰비만이 정상인 항목 — 판정은 receiptPayoutOf · 모양 확인은 그대로)
+           (it.zeroPricePurchase === true || it.bookingFree === true || it.receiptFree === true) && Number(it.productPrice) === 0 && Number(it.amount) === Number(it.reviewFee),...(it.orderSubmissionId?[it.orderSubmissionId,it.eligibilityFingerprint]:[])]);
         await client.query('RELEASE SAVEPOINT sp_item');
         saved.push({ ...it, id: row.id, ...((it.goodsByAdvertiser || it.isQna) ? { productPrice: 0 } : {}) });
       } catch (e) {
@@ -2618,7 +2661,7 @@ module.exports = {
   _acctChangedAt, _holderKey,
   advertiserPayoutAccounts, advertiserPayoutLocked, advertiserPaysFrom, isAdvertiserPayoutChoice,
   __splitCandidateKeysForTest: _splitCandidateKeys,
-  payoutModeFrom, payoutModeLocked, advertiserGoodsFrom, splitBankOf, transferBankCodeOf, isFeeOnlyItem, feeOnlyItemSql, zeroPricePurchaseOf, bookingPayoutOf, SPLIT_PAYOUT, SPLIT_PAYOUT_LABEL,
+  payoutModeFrom, payoutModeLocked, advertiserGoodsFrom, splitBankOf, transferBankCodeOf, isFeeOnlyItem, feeOnlyItemSql, zeroPricePurchaseOf, bookingPayoutOf, receiptPayoutOf, SPLIT_PAYOUT, SPLIT_PAYOUT_LABEL,
   ADVERTISER_PAYOUT, ADVERTISER_PAYOUT_LABEL, _classifyAdvertiserPayout,
   _loadLinkedQtyTierAmounts,
 };

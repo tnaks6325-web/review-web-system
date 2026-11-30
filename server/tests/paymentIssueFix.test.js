@@ -812,7 +812,10 @@ async function withStubPool(handler, run) {
     // 결정 411 — 예약리뷰 확인 사유 목록도 소스 그대로(_pmBuildFix 가 읽는다)
     const bkLine = (HTML.match(/const PAY_BOOKING_CHECK_ISSUES = \[[^\]]*\];/) || [])[0];
     assert.ok(bkLine, 'PAY_BOOKING_CHECK_ISSUES 선언을 찾지 못했다');
-    const src = [capLine.replace(/^const/, 'var'), bkLine.replace(/^const/, 'var'), pick('_pmBoardBtn'),
+    // 결정 437 — 영수증리뷰 확인 사유 목록도 소스 그대로(_pmBuildFix 가 읽는다 · 검사 의미 불변 — 샌드박스가 소스의 상수를 하나 더 가져올 뿐)
+    const rcLine = (HTML.match(/const PAY_RECEIPT_CHECK_ISSUES = \[[^\]]*\];/) || [])[0];
+    assert.ok(rcLine, 'PAY_RECEIPT_CHECK_ISSUES 선언을 찾지 못했다');
+    const src = [capLine.replace(/^const/, 'var'), bkLine.replace(/^const/, 'var'), rcLine.replace(/^const/, 'var'), pick('_pmBoardBtn'),
       pick('_pmBuildFix'), pick('_pmAcctName'), pick('_pmAcctTail'), pick('_pmAcctLabel'),
       pick('_pmAcctPlain'), pick('_pmFixBlock'), pick('_pmFixAcct')].join('\n');
     const sandbox = {
