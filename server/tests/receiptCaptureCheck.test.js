@@ -984,8 +984,8 @@ const FROZEN_OTHERS = {
   t('T4-13 영수증 검수 길의 모듈을 실제로 불러온다(문법·스코프 오류 없음)', (() => {
     try { require('../src/routes/diag.routes'); require('../src/routes/reviewEdit.routes'); require('../src/services/reviewInspect.service'); require('../src/services/gemini.service'); return true; } catch (e) { console.log(e); return false; }
   })());
-  t('★★★ T4-12 안전핀 그대로 — NOT_READY_WORK_KINDS = [\'receipt\'] (이 시험은 목록을 건드리지 않는다)', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(['receipt']) && JSON.stringify(SAVED_PIN) === JSON.stringify(['receipt'])
-    && wk.isWorkKindReady('receipt') === false);
+  t('★★★ T4-12 안전핀 해제 상태 그대로 — NOT_READY_WORK_KINDS = [] (결정 444 — 6b 가 안전핀을 풀었다: 배포 그대로의 목록 = []) (이 시험은 목록을 건드리지 않는다)', JSON.stringify(wk.NOT_READY_WORK_KINDS) === '[]' && JSON.stringify(SAVED_PIN) === '[]'
+    && wk.isWorkKindReady('receipt') === true);
 
   if (failed.length) {
     console.log(`\n❌ ${failed.length}개 실패 · ${pass}개 통과`);

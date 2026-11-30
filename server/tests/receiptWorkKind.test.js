@@ -135,8 +135,10 @@ const CASH_RECEIPT_SAMPLES = ['현금영수증', '현금 영수증', '현금영�
 
   /* ── 3) 준비 중 장치 — 저장 입구 fail-closed (배포 그대로의 목록) ───── */
   console.log('\n3) 준비 중 — 저장 입구·신청에서 거절(아무것도 쓰지 않음 · 배포 그대로의 목록)');
-  t('★★★ 배포 그대로: 준비 중 목록 = [receipt] (booking 은 개방 그대로)', JSON.stringify(WK.NOT_READY_WORK_KINDS) === '["receipt"]'
-    && WK.isWorkKindReady('booking'), WK.NOT_READY_WORK_KINDS);
+  const SHIPPED_PIN = WK.NOT_READY_WORK_KINDS.slice();
+  t('★★★ 배포 그대로: 준비 중 목록 = [] (결정 444 — 6b 가 영수증리뷰 안전핀을 풀었다 · booking 도 개방 그대로)', SHIPPED_PIN.length === 0 && WK.isWorkKindReady('receipt') && WK.isWorkKindReady('booking'), SHIPPED_PIN);
+  WK.NOT_READY_WORK_KINDS.push('receipt');   // ★ 이 시험 안에서만 — 「준비 중」 장치(다음 새 종류를 위해 남겨 둔 fail-closed 문)가 여전히 동작함을 본다(끝에 되돌림)
+  t('(시험용) 준비 중 목록 = [receipt] 로 임시 채움 — 장치 점검', JSON.stringify(WK.NOT_READY_WORK_KINDS) === '["receipt"]' && WK.isWorkKindReady('booking'), WK.NOT_READY_WORK_KINDS);
   t('준비 판정: receipt 표기만 막고 나머지는 연다', RECEIPT_SAMPLES.every(v => !WK.isWorkKindReady(v))
     && ['', null, undefined, 'review', 'blog', 'qna', 'booking', '리뷰체험단', '네이버예약리뷰', '아무거나', ...CASH_RECEIPT_SAMPLES].every(v => WK.isWorkKindReady(v)));
   const nr = WK.workKindNotReadyBody('receipt');
@@ -223,7 +225,8 @@ const CASH_RECEIPT_SAMPLES = ['현금영수증', '현금 영수증', '현금영�
   } finally {
     pool.query = origQuery; pool.connect = origConnect;
   }
-  t('★ 시험 뒤 준비 중 목록은 배포 그대로', JSON.stringify(WK.NOT_READY_WORK_KINDS) === '["receipt"]');
+  WK.NOT_READY_WORK_KINDS.length = 0; WK.NOT_READY_WORK_KINDS.push(...SHIPPED_PIN);
+  t('★ 시험 뒤 준비 중 목록은 배포 그대로(해제 상태 [])', JSON.stringify(WK.NOT_READY_WORK_KINDS) === '[]');
   const ord = S('src/routes/order.routes.js');
   t('★ 원본 수정의 거절은 종류 바꾸기(결정 332 — 작업표 삭제)보다 앞', ord.indexOf('workKindNotReadyBody(b.work_kind)', ord.indexOf('async function _intakeSourceRevisionHandler'))
     < ord.indexOf('결정 332 — 접수된 리뷰↔블로그 오더의 종류 바꾸기'));

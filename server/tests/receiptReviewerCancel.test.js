@@ -241,7 +241,7 @@ function handlerOf(router, method, p) {
   } finally {
     wk.NOT_READY_WORK_KINDS.length = 0; wk.NOT_READY_WORK_KINDS.push(...saved);
   }
-  t('★★ 시험 뒤 준비 중 목록 원상 복귀(배포 그대로 · receipt 포함)', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(saved) && wk.NOT_READY_WORK_KINDS.includes('receipt'));
+  t('★★ 시험 뒤 준비 중 목록 원상 복귀(배포 그대로 = 해제 상태 [])', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(saved) && wk.NOT_READY_WORK_KINDS.length === 0);
 
   /* ── 6) 화면 계약 ─────────────────────────────────────────── */
   console.log('\n6) 화면 계약(campaign.html)');

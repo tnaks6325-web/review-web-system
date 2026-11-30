@@ -76,7 +76,7 @@ const CASH_RECEIPT_WORDS = /(?:현금|지출\s*증빙\s*용?)\s*영수증|\bcash
  * ★★ 결정 418(2026-11-25) — 영수증리뷰(receipt) 1단계: 판정만 넣고 여기 둔다. 2~5단계(영수증 묶음·리뷰어 화면·검수·입금)와
  *   접수 뒤 잠금이 **모두** 생긴 뒤(6단계 개방)에만 뺀다 — 하나만 생겼다고 빼지 않는다(완화 금지).
  */
-const NOT_READY_WORK_KINDS = ['receipt'];
+const NOT_READY_WORK_KINDS = [];   // 결정 444(6b) — 영수증리뷰(receipt) 안전핀 해제: 1~5단계 + 6a(접수 뒤 잠금·알림) + 6b(덧붙이기·빼기)가 모두 생겼다. 빈 목록 = 모두 준비됨(판정 함수·거절 본문은 다음 새 종류를 위해 그대로 둔다)
 
 /** key → label. 모르는 key 는 빈 문자열. */
 function workKindLabel(key) {
