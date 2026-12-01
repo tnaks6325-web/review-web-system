@@ -99,6 +99,12 @@
     .li-reg{margin-top:14px;text-align:center;font-size:.78rem;color:var(--t3)}
     .li-reg a{color:var(--p);text-decoration:none;font-weight:600;display:inline-block;padding:6px 2px}
     .inp{width:100%;padding:13px;border:1.5px solid var(--border);border-radius:10px;font-size:.95rem;font-family:inherit;margin-bottom:10px}
+    /* ★ 결정 446 — 본인 확인 창: 화면에 안 보이는 이름표(.sr-only) · 전화번호 칸의 「010」 접두(리뷰어 홈 로그인과 같은 모양) */
+    .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+    .li-phone-row{display:flex;align-items:stretch;border:1.5px solid var(--border);border-radius:10px;margin-bottom:10px;overflow:hidden;background:#fff}
+    .li-phone-row:focus-within{border-color:var(--p)}
+    .li-phone-pre{display:flex;align-items:center;padding:0 12px 0 14px;font-size:.95rem;font-weight:700;color:var(--p);background:#f2f7ff;border-right:1.5px solid var(--border);user-select:none}
+    .li-phone-row .inp{border:none;border-radius:0;margin-bottom:0;outline:none;min-width:0;flex:1}
     .toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;font-size:.82rem;
       font-weight:600;border-radius:10px;padding:11px 18px;z-index:2000;display:none;max-width:88vw;text-align:center}
     .statebig{text-align:center;padding:40px 16px}
@@ -467,10 +473,13 @@
   <div class="sheet">
     <h3>본인 확인</h3>
     <p>등록된 리뷰어인지 확인 후 참여할 수 있어요.</p>
-    <input class="inp" id="liName" placeholder="이름 (실명)" autocomplete="name"/>
-    <input class="inp" id="liPhone" placeholder="전화번호 뒤 8자리" inputmode="numeric" maxlength="8"/>
+    <!-- 결정 446(L7) — 이름표는 화면에 안 보여도 화면 읽기 프로그램이 읽는다(.sr-only) · (M1) 전화 칸은 홈처럼 「010」 접두 + 숫자 키패드 · (L2) Enter = 확인 -->
+    <label class="sr-only" for="liName">이름 (실명)</label>
+    <input class="inp" id="liName" placeholder="이름 (실명)" autocomplete="name" enterkeyhint="next" oninput="_liMsg('')" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('liPhone').focus()}"/>
+    <label class="sr-only" for="liPhone">전화번호 뒤 8자리 (010 제외)</label>
+    <div class="li-phone-row"><span class="li-phone-pre" aria-hidden="true">010</span><input class="inp" id="liPhone" type="tel" placeholder="전화번호 뒤 8자리" inputmode="numeric" maxlength="13" enterkeyhint="go" oninput="reviewerPhoneInput(this);_liMsg('')" onkeydown="if(event.key==='Enter'){event.preventDefault();doVerify()}"/></div>
     <div class="li-msg" id="liMsg" role="alert" style="display:none"></div>
-    <button class="btn" onclick="doVerify()">확인하고 계속하기</button>
+    <button class="btn" id="liSubmit" onclick="doVerify()">확인하고 계속하기</button>
     <button class="btn ghost" style="margin-top:8px" onclick="hideSheet()">취소</button>
     <div class="li-reg">처음이신가요? <a href="/search#register" onclick="return goRegisterNew()">리뷰어 등록하기 →</a></div>
   </div>
@@ -692,22 +701,33 @@ function _liMsg(text){
   m.textContent = text || '';
   m.style.display = text ? '' : 'none';
 }
+/** ★ 결정 446(L2) — 확인하는 동안 단추를 「확인 중…」으로 잠근다(두 번 눌러도 요청 1번 · 응답이 느린 동안 표시가 있다). */
+function _liBusy(on){
+  const b = $('liSubmit'); if(!b) return;
+  b.disabled = !!on;
+  b.textContent = on ? '확인 중…' : '확인하고 계속하기';
+}
 async function doVerify(){
+  const btn = $('liSubmit');
+  if(btn && btn.disabled) return;    // ★ 결정 446(L2) — 이미 확인 중(Enter·단추를 두 번 눌러도 1번)
   const name = $('liName').value.trim();
-  const p8 = $('liPhone').value.replace(/\D/g,'');
-  if(!name) return toast('이름을 입력해주세요');
-  if(p8.length!==8) return toast('전화번호 뒤 8자리를 입력해주세요');
+  const p8 = normalizeReviewerPhone8($('liPhone').value);   // ★ 결정 446(M1) — 010 포함 11자리면 뒤 8자리(세 화면 한 함수)
+  // ★ 결정 446(M2) — 실패·검사 안내는 창 안 문장(_liMsg)으로만. 토스트는 3초 뒤 사라지고 아래 [취소] 를 덮는다(결정 417 이 창 안 문장을 더했고, 이번에 토스트를 뺐다).
+  if(!name){ _liMsg('이름을 입력해주세요'); $('liName').focus(); return; }
+  if(p8.length!==8){ _liMsg('전화번호 뒤 8자리를 입력해주세요'); $('liPhone').focus(); return; }
   _liMsg('');
+  _liBusy(true);
   try{
     const r = await _campFetch(API_BASE_URL + '/api/reviewer/verify?phone8=' + encodeURIComponent(p8) + '&name=' + encodeURIComponent(name));
     const j = r.j;
-    if(_campTempFail(r)){ toast(_CAMP_MSG_SERVER); _liMsg(_CAMP_MSG_SERVER); return; }   // ★ 결정 397 — 서버 일시 오류를 「등록된 리뷰어 없음」으로 말하지 않는다
-    if(!j || !j.ok){ const msg = j && j.error ? j.error : '등록된 리뷰어를 찾을 수 없어요'; toast(msg); _liMsg(msg); return; }
+    if(_campTempFail(r)){ _liMsg(_CAMP_MSG_SERVER); return; }   // ★ 결정 397 — 서버 일시 오류를 「등록된 리뷰어 없음」으로 말하지 않는다
+    if(!j || !j.ok){ _liMsg(j && j.error ? j.error : '등록된 리뷰어를 찾을 수 없어요'); return; }
     saveSession(j.name || name, p8, j.reviewerToken);
     hideSheet();
     const fn = _afterLogin; _afterLogin = null;
     if(fn) fn();
-  }catch(e){ const msg = _campErrText(e); toast(msg); _liMsg(msg); }
+  }catch(e){ _liMsg(_campErrText(e)); }
+  finally{ _liBusy(false); }
 }
 /** ★ 결정 417 — 본인 확인 창의 「처음이신가요? 리뷰어 등록하기」: 등록 화면에 돌아올 공고를 넘기고(결정 045 returnCamp 와 같은 방식 ·
  *  등록 화면이 형식을 다시 검사한다), 등록이 끝나면 등록 화면이 이 공고로 돌려보낸다. 창을 연 채 떠나므로 _sheetLeave(결정 403). */

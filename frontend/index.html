@@ -109,6 +109,8 @@
     }
     .login-btn:hover { background:var(--p-dark); }
     .login-btn:disabled { background:var(--t4); cursor:not-allowed; }
+    /* 결정 446(M2) — 로그인 실패 문장(공고 본인 확인 창 .li-msg · 제출 화면 .auth-err 와 같은 빨간 상자) */
+    .login-msg { margin:0 0 12px; padding:10px 12px; border:1px solid #FCA5A5; background:#FEF2F2; color:#991B1B; border-radius:10px; font-size:.8rem; line-height:1.5; text-align:left; word-break:keep-all; }
     .login-register { margin-top:14px; font-size:.78rem; color:var(--t3); }
     .login-register a { color:var(--p); text-decoration:none; font-weight:600; }
 
@@ -799,15 +801,17 @@
       <div class="hlogo"><i class="fas fa-star-half-alt"></i></div>
       <h1>쉽고 편한 리뷰체험단<br><span>아이에이리뷰</span></h1>
       <div class="sub">등록된 이름과 전화번호 뒤 8자리로 로그인하세요</div>
-      <div class="field"><span class="flab">이름</span>
-        <input id="loginName" class="login-input" type="text" placeholder="이름을 입력하세요" autocomplete="name">
+      <div class="field"><label class="flab" for="loginName">이름</label>
+        <input id="loginName" class="login-input" type="text" placeholder="이름을 입력하세요" autocomplete="name" oninput="_loginMsg('')">
       </div>
-      <div class="field"><span class="flab">전화번호 뒤 8자리</span>
+      <div class="field"><label class="flab" for="loginPhone">전화번호 뒤 8자리</label>
         <div class="login-phone-row">
-          <span class="login-phone-prefix">010</span>
-          <input id="loginPhone" class="login-input" type="tel" placeholder="12345678" maxlength="8" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')">
+          <span class="login-phone-prefix" aria-hidden="true">010</span>
+          <input id="loginPhone" class="login-input" type="tel" placeholder="12345678" maxlength="13" inputmode="numeric" oninput="reviewerPhoneInput(this);_loginMsg('')">
         </div>
       </div>
+      <!-- 결정 446(M2) — 로그인 실패 안내는 칸 아래 문장으로 남는다(3초 토스트는 긴 안내를 다 읽기 전에 사라진다). 다시 치면 지운다. -->
+      <div class="login-msg" id="loginMsg" role="alert" style="display:none"></div>
       <button class="login-btn" onclick="doLogin()"><i class="fas fa-arrow-right"></i> 로그인</button>
       <div class="login-register">처음이신가요? <a href="/search#register">인애드 등록하기 →</a></div>
     </div>
@@ -1617,12 +1621,16 @@ function syncSearchSession(user) {
 }
 
 async function doLogin() {
-  const name  = document.getElementById("loginName").value.trim();
-  const phone = document.getElementById("loginPhone").value.replace(/[^0-9]/g, "");
-  if (!name) { showToast("이름을 입력해주세요"); document.getElementById("loginName").focus(); return; }
-  if (!phone || phone.length !== 8) { showToast("전화번호 뒤 8자리를 입력해주세요"); return; }
-
+  // ★ 결정 446(L2) — 이미 확인 중이면 무시(Enter 를 빠르게 두 번 눌러도 요청 1번). 단추 잠금이 곧 「확인 중」 표시다.
   const btn = document.querySelector(".login-btn");
+  if (btn && btn.disabled) return;
+  const name  = document.getElementById("loginName").value.trim();
+  const phone = normalizeReviewerPhone8(document.getElementById("loginPhone").value);   // ★ 결정 446(M1) — 010 포함 11자리면 뒤 8자리(세 화면 한 함수)
+  // ★ 결정 446(M2) — 로그인 안내는 전부 칸 아래 문장(_loginMsg)으로. 토스트는 3초 뒤 사라져 긴 안내를 못 읽는다.
+  _loginMsg("");
+  if (!name) { _loginMsg("이름을 입력해주세요"); document.getElementById("loginName").focus(); return; }
+  if (!phone || phone.length !== 8) { _loginMsg("전화번호 뒤 8자리를 입력해주세요"); document.getElementById("loginPhone").focus(); return; }
+
   btn.disabled = true;
   btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> 확인 중...';
 
@@ -1635,6 +1643,9 @@ async function doLogin() {
     const verifyUrl = API_BASE_URL + "/api/reviewer/verify?phone8=" + encodeURIComponent(phone)
       + (name ? "&name=" + encodeURIComponent(name) : "");
     const res = await fetch(verifyUrl, { signal: ctl.signal });
+    // ★ 결정 446(M4) — 서버 오류(5xx)는 본문이 무엇이든(영어 개발자 말·HTML 오류 페이지) 쉬운 한국어로(_rhErrMsg · 결정 359).
+    //   업무상 거절은 HTTP 200 + {ok:false,error} 라 아래 json.ok 분기가 서버 문구를 그대로 보인다.
+    if (!res.ok && res.status >= 500) { const e5 = new Error("Internal Server Error"); e5.status = res.status; throw e5; }
     const json = await res.json();
 
     if (json.ok) {
@@ -1642,18 +1653,26 @@ async function doLogin() {
       localStorage.setItem(USER_KEY, JSON.stringify(user));
       showHome(user);
     } else {
-      showToast(json.error || "이름 또는 전화번호가 일치하지 않습니다");
+      _loginMsg(json.error || "이름 또는 전화번호가 일치하지 않습니다");
       // ★ 어느 항목이 틀렸는지 안내 — 해당 입력칸 강조 + 포커스
       _highlightLoginField(json.field);
     }
   } catch(e) {
     // 실제 서버/네트워크 오류는 입력 실수와 구분해 안내 — 시간 초과·끊김·서버 오류는 쉬운 한국어로(결정 359 _rhErrMsg)
-    showToast(_rhErrMsg(e, "일시적인 오류로 로그인하지 못했습니다. 잠시 후 다시 시도해주세요."));
+    _loginMsg(_rhErrMsg(e, "일시적인 오류로 로그인하지 못했습니다. 잠시 후 다시 시도해주세요."));
   } finally {
     clearTimeout(timer);
     btn.disabled = false;
     btn.innerHTML = '<i class="fas fa-arrow-right"></i> 로그인';
   }
+}
+
+/** ★ 결정 446(M2) — 로그인 안내 문장(칸 아래). 빈 문자열이면 지운다. 다시 칠 때(oninput)도 이 함수로 지운다. */
+function _loginMsg(text) {
+  const m = document.getElementById("loginMsg");
+  if (!m) return;
+  m.textContent = text || "";
+  m.style.display = text ? "" : "none";
 }
 
 /** 로그인 실패 시 틀린 입력칸을 강조하고 포커스 (field: 'name' | 'phone') */

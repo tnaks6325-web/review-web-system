@@ -2352,8 +2352,12 @@ function _showRegErr(msg) {
 
 /** ★ 이름+전화번호 동시 입력 → 바로 로그인 */
 async function _doLoginDirect() {
+  // ★ 결정 446(L2) — 이미 확인 중이면 무시(Enter 를 빠르게 두 번 눌러도 요청 1번)
+  const _lb = document.getElementById("btnLoginLookup");
+  if (_lb && _lb.disabled) return;
   const name   = (document.getElementById("loginNameInput") || {}).value?.trim() || "";
-  const phone8 = (document.getElementById("loginPhoneInput").value || "").replace(/[^0-9]/g, "");
+  // ★ 결정 446(M1) — 010 포함 11자리면 뒤 8자리(세 화면 한 함수 · api.js)
+  const phone8 = normalizeReviewerPhone8(document.getElementById("loginPhoneInput").value || "");
 
   if (!name) {
     _showLoginErr("이름을 입력하세요.");
@@ -2413,7 +2417,8 @@ async function _doLoginDirect() {
     await doSearch();
 
   } catch (e) {
-    _showLoginErr("오류: " + e.message);
+    // ★ 결정 446(M4) — 「오류: Failed to fetch」 같은 영어 개발자 말 대신 쉬운 한국어(결정 359 apiFriendlyErrorMessage)
+    _showLoginErr(typeof apiFriendlyErrorMessage === "function" ? apiFriendlyErrorMessage(e, "일시적인 오류로 로그인하지 못했습니다. 잠시 후 다시 시도해 주세요.") : "일시적인 오류로 로그인하지 못했습니다. 잠시 후 다시 시도해 주세요.");
   } finally {
     btn.disabled = false;
     btn.innerHTML = '<i class="fas fa-sign-in-alt"></i> 로그인';

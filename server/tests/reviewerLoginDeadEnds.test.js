@@ -70,7 +70,7 @@ function campWorld(fetchResult) {
     saveSession: (...a) => log.saved.push(a),
   };
   vm.createContext(sb);
-  vm.runInContext('var _afterLogin = null;\n' + ['$', 'needLogin', 'hideSheet', '_liMsg', 'doVerify', 'goRegisterNew'].map((n) => fn(CSCRIPT, n)).join('\n'), sb);
+  vm.runInContext('var _afterLogin = null;\n' + fn(API, 'normalizeReviewerPhone8') + ['$', 'needLogin', 'hideSheet', '_liMsg', '_liBusy', 'doVerify', 'goRegisterNew'].map((n) => fn(CSCRIPT, n)).join('\n'), sb);
   return { sb, els, log, run: (c) => vm.runInContext(c, sb) };
 }
 
@@ -95,12 +95,12 @@ test('H1-2 [리뷰어 등록하기] = 돌아올 공고 id 를 붙여 등록 화�
   assert.match(CSCRIPT, /reason === 'not_registered'\)\{[^\n]*goRegisterNew/, '참여 거절 「리뷰어 등록 후」도 같은 길(등록 뒤 공고로 돌아옴)');
 });
 
-test('H1-3 미가입·틀린 이름 안내는 토스트만이 아니라 창 안에 남는다(서버 문구 그대로) · 다시 열면 지워진다', async () => {
+test('H1-3 미가입·틀린 이름 안내는 창 안에 남는다(서버 문구 그대로 · 결정 446 부터 토스트는 없다) · 다시 열면 지워진다', async () => {
   const w = campWorld({ ok: true, status: 200, j: { ok: false, error: NOT_REG, field: 'name' } });
   w.els.liName.value = '최없음'; w.els.liPhone.value = '99998888';
   w.run('needLogin(() => {})');
   await w.run('doVerify()'); await settle();
-  assert.deepStrictEqual(w.log.toasts, [NOT_REG], '토스트는 종전 그대로');
+  assert.deepStrictEqual(w.log.toasts, [], '★ 결정 446(M2) — 토스트는 뜨지 않는다(3초 뒤 사라지고 [취소]를 덮는다) · 안내는 창 안 문장 하나');
   assert.ok(w.els.liMsg, '★ 창 안 안내 자리');
   assert.strictEqual(w.els.liMsg.textContent, NOT_REG, '★ 창 안에 서버 문구 그대로');
   assert.notStrictEqual(w.els.liMsg.style.display, 'none', '★ 보인다');
@@ -155,6 +155,7 @@ function searchWorld({ hash = '#register', search = '', pending = false, framed 
   };
   vm.createContext(sb);
   const src = 'const _REVIEWER_AUTH_STORAGE_KEY = "rapp_reviewer_auth"; const REVIEWER_AUTH_KEY = "rapp_reviewer_auth"; const REVIEWER_AUTH_MS = 12*60*60*1000; let _authState = null;\n'
+    + fn(API, 'normalizeReviewerPhone8')
     + ['_getReviewerSessionStore', '_getReviewerSession', '_prepareReviewerLocalSession'].map((n) => fn(API, n)).join('')
     + ['_saveAuthSession', '_syncReviewerHomeSessionForReturn', '_authDoneDest', '_authDoneLeave', '_doLoginDirect', '_submitRegister'].map((n) => fn(SA, n)).join('');
   vm.runInContext(src, sb);
@@ -271,7 +272,7 @@ test('H2-8 옮겨 적지 않는 경우 — 만료 · 열쇠/이름/8자리 없�
 
 /* ═════════════ H3 — 리뷰어 홈 [로그인] 시간 제한 ═════════════ */
 function loginWorld(fetchImpl) {
-  const els = { loginName: Object.assign(el('loginName'), { value: '김예시' }), loginPhone: Object.assign(el('loginPhone'), { value: '00000000' }) };
+  const els = { loginName: Object.assign(el('loginName'), { value: '김예시' }), loginPhone: Object.assign(el('loginPhone'), { value: '00000000' }), loginMsg: el('loginMsg') };
   const btn = el('btn');
   const log = { toasts: [], timers: [], fetchOpts: null, home: 0, field: null };
   const sb = {
@@ -284,8 +285,9 @@ function loginWorld(fetchImpl) {
     showToast: (m) => log.toasts.push(m), showHome: () => { log.home++; }, _highlightLoginField: (f) => { log.field = f; },
   };
   vm.createContext(sb);
-  vm.runInContext(fn(API, 'apiFriendlyErrorMessage') + fn(INDEX, '_rhErrMsg') + fn(INDEX, 'doLogin'), sb);
-  return { sb, btn, log, run: (c) => vm.runInContext(c, sb) };
+  vm.runInContext(fn(API, 'apiFriendlyErrorMessage') + fn(API, 'normalizeReviewerPhone8') + fn(INDEX, '_rhErrMsg') + fn(INDEX, '_loginMsg') + fn(INDEX, 'doLogin'), sb);
+  // ★ 결정 446(M2) — 로그인 안내는 토스트가 아니라 칸 아래 문장(#loginMsg). 이 가드는 그 문장을 본다.
+  return { sb, btn, log, els, msg: () => els.loginMsg.textContent, run: (c) => vm.runInContext(c, sb) };
 }
 const hang = (_u, o) => new Promise((_res, rej) => {
   if (o && o.signal) o.signal.addEventListener('abort', () => { const e = new Error('The operation was aborted.'); e.name = 'AbortError'; rej(e); });
@@ -299,7 +301,8 @@ test('H3-1 서버가 답을 안 하면 20초 뒤 「응답이 늦어지고 있�
   const t = w.log.timers.find((x) => x.ms === 20000);
   assert.ok(t, '★ 20초 제한(_rhFetchJson 과 같은 시간)');
   t.f(); await p; await settle();
-  assert.deepStrictEqual(w.log.toasts, [SLOW], '★ 쉬운 한국어(결정 359 문구)');
+  assert.strictEqual(w.msg(), SLOW, '★ 쉬운 한국어(결정 359 문구) — 칸 아래 문장(결정 446)');
+  assert.deepStrictEqual(w.log.toasts, [], '토스트로는 안 뜬다');
   assert.strictEqual(w.btn.disabled, false, '★ 단추 되살림');
   assert.match(w.btn.innerHTML, /로그인/);
   assert.strictEqual(w.log.home, 0);
@@ -314,13 +317,13 @@ test('H3-2 답이 오면 종전 그대로 — 성공 = 홈 · 실패 = 서버 �
   const wrong = "이 번호는 '김예시' 이름으로 가입돼 있어요. 이름을 '김예시' 그대로 넣고 로그인해 주세요.";
   const b = loginWorld(json({ ok: false, error: wrong, field: 'name' }));
   await b.run('doLogin()'); await settle();
-  assert.deepStrictEqual([b.log.toasts, b.log.field, b.btn.disabled], [[wrong], 'name', false], '틀린 이름 안내 문구·칸 강조 그대로');
+  assert.deepStrictEqual([b.msg(), b.log.field, b.btn.disabled], [wrong, 'name', false], '틀린 이름 안내 문구·칸 강조 그대로(안내는 칸 아래 문장 — 결정 446)');
   const c = loginWorld(async () => { throw new TypeError('Failed to fetch'); });
   await c.run('doLogin()'); await settle();
-  assert.deepStrictEqual([c.log.toasts, c.btn.disabled], [['인터넷 연결이 불안정해요. 잠시 후 다시 시도해 주세요.'], false]);
+  assert.deepStrictEqual([c.msg(), c.btn.disabled], ['인터넷 연결이 불안정해요. 잠시 후 다시 시도해 주세요.', false]);
   const d = loginWorld(async () => ({ ok: false, status: 502, json: async () => { throw new SyntaxError('Unexpected token <'); } }));
   await d.run('doLogin()'); await settle();
-  assert.deepStrictEqual([d.log.toasts, d.btn.disabled], [['서버에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요.'], false]);
+  assert.deepStrictEqual([d.msg(), d.btn.disabled], ['서버에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요.', false]);
 });
 
 test('인라인 스크립트·search-app.js 문법', () => {

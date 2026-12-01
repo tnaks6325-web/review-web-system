@@ -277,8 +277,9 @@ router.get('/verify', async (req, res, next) => {
     const { _ownerReviewerId, _loginPhone8, _loginKind, ...publicResult } = result;
     res.json({ ...publicResult, reviewerToken });
   } catch (err) {
+    // ★ 결정 446(M4) — 내부 오류 원문(DB 접속 끊김 등 영어 개발자 말)을 리뷰어 화면에 보내지 않는다. 원문은 서버 기록에만.
     console.error('[verify] Error:', err.message, err.stack);
-    res.status(500).json({ ok: false, error: '로그인 처리 중 오류: ' + err.message });
+    res.status(500).json({ ok: false, error: '잠시 후 다시 시도해 주세요.' });
   }
 });
 
@@ -403,7 +404,9 @@ router.post('/identity-precheck', imageApiLimiter, bindProfileOwnerWhenEnabled, 
     res.json({ ok: true, profileMissing: [], results });
   } catch (err) {
     // fail-open — 프론트는 ok:false면 사전검증 생략(서버 최종게이트가 방어)
-    res.json({ ok: false, error: err.message });
+    // ★ 결정 446(M4) — 내부 오류 원문은 기록에만, 응답은 한국어 고정 문구(같은 갈래 — 리뷰어가 받는 응답에 err.message 금지)
+    logger.warn(`[order-precheck] 사전검증 실패(생략으로 통과): ${err.message}`);
+    res.json({ ok: false, error: '잠시 후 다시 시도해 주세요.' });
   }
 });
 
