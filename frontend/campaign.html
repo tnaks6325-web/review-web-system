@@ -2421,7 +2421,7 @@ async function _applyMany(optionKey, sels, purchaseQty){
       if(sub && _MANY_IDENTITY_REASONS.includes(j.reason)) _acctBlocked[_p8(sub.phone)] = why;
       if(j.reason === 'chain_after_close'){ const _cp = _p8(sub ? sub.phone : s.phone8); _acctBlocked[_cp] = why; _chainLate.add(_cp); }   // ★ 356 본계정도
       // 모집 자체가 닫힌 이유면 나머지 명의도 같은 이유 — 더 보내지 않는다
-      if(['closed','archived','cutoff','daily_done','soft_full','campaign_paused','preopen','rate_limited','tier_unavailable','not_registered','profile_missing','reviewer_blocked'].includes(j.reason)) {   // ★ 결정 432 — 보관도 공고 전체 사유
+      if(['closed','archived','cutoff','daily_done','soft_full','campaign_paused','preopen','rate_limited','tier_unavailable','not_registered','profile_missing','reviewer_blocked'].includes(j.reason) || j.code === 'REVIEWER_SUSPENDED' || j.code === 'REVIEWER_WITHDRAWN') {   // ★ 결정 432 — 보관도 공고 전체 사유 · ★ 결정 450 — 정지·탈퇴는 명의마다 같은 거절을 되풀이하지 않는다
         for(let k = i + 1; k < sels.length; k++) fail.push({ sel: sels[k], why });
         break;
       }

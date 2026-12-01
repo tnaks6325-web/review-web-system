@@ -15,7 +15,7 @@
  *  C. setGlobalBlacklist / listGlobalBlacklist 실행 — upsert/삭제 · 마스킹 · fail-soft
  *  D. 라우터 — /reviewers/blacklist 등록(권한 체인) · /reviewers 주석 fail-soft(statsUnavailable) ·
  *     계좌 검색 · flag 필터 자리표시자 정합 · reviewer-gate 응답에 globalBlacklist(fail-soft 미동봉)
- *  E. 프론트(등록리뷰어DB) — 홈 링크+기존 13열+신규 3열 · RV_COLSPAN 17 · 토글 즉시 적용(확인창 없음)·실패 롤백 ·
+ *  E. 프론트(등록리뷰어DB) — 홈 링크+기존 13열+신규 3열 · RV_COLSPAN 18(결정 450 로 17→18) · 토글 즉시 적용(확인창 없음)·실패 롤백 ·
  *     행 배경/배지 없음 · 집계 실패 '?' · 필터 칩 · 엑셀 다운로드 부재
  *  F. 프론트(공고별 팝업) — globalBlacklist 맨 위 병합 · 조회 실패 = 구역 미표시 · 모두 차단은 allow 미덮음
  */
@@ -134,7 +134,7 @@ function ok(name, cond, extra) {
   console.log('\n[E] 프론트 — 등록리뷰어DB');
   ok('신규 3열(누적참여·이전 리뷰·참여설정)', /<th style="width:92px">누적참여<\/th>/.test(wdk)
     && />이전 리뷰<\/th>/.test(wdk) && />참여설정<\/th>/.test(wdk));
-  ok('RV_COLSPAN = 17(홈 링크+13+3 — 타계정 펼침행 colspan 어긋나면 표가 무너진다)', /const RV_COLSPAN = 17;/.test(wdk));
+  ok('RV_COLSPAN = 18(홈 링크+13+3+정지(결정 450) — 타계정 펼침행 colspan 어긋나면 표가 무너진다)', /const RV_COLSPAN = 18;/.test(wdk));
   {
     const body = wdk.slice(wdk.indexOf('async function _rvBlkToggle'), wdk.indexOf('async function _rvBlkToggle') + 1600);
     ok('★ 토글 = 즉시 적용(확인창 없음 — 사용자 확정)', !/confirm\(/.test(body));
