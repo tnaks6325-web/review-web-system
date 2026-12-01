@@ -1,6 +1,6 @@
 'use strict';
 /**
- * 회귀가드 — 인트라넷 피드 `works` · `kbank_balance` (케이뱅크 미리 보내기 · 결정 447 · 계약 A)
+ * 회귀가드 — 인트라넷 피드 `works` · `kbank_balance` (케이뱅크 미리 보내기 · 결정 451 · 계약 A)
  *
  * 실행: node tests/paybackLedgerFeedWorks.test.js   (PGlite 로 실제 SQL — 외부 호출 0 · 가짜 데이터)
  *
@@ -32,7 +32,7 @@ function adapter(db) {
 }
 
 (async () => {
-  console.log('\n▶ paybackLedgerFeed works/kbank_balance 회귀가드 (결정 447)\n');
+  console.log('\n▶ paybackLedgerFeed works/kbank_balance 회귀가드 (결정 451)\n');
   const db = new PGlite();
   // 진짜 마이그레이션(대량이체 · 조정 승인 · 통장 대조 · 작업오더 링크 · 작업 마감) + 이 시험이 읽는 칸만 가진 최소 표
   await db.exec(`CREATE TABLE recruit_campaigns (id TEXT PRIMARY KEY, title TEXT, linked_sheet_id TEXT, linked_tab_name TEXT, review_fee INTEGER,

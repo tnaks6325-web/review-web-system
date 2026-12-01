@@ -238,7 +238,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     wk.NOT_READY_WORK_KINDS.splice(0, wk.NOT_READY_WORK_KINDS.length, ...shipped);
     sse.broadcast = realBroadcast;
   }
-  t('★★★ 시험 뒤 안전핀이 배포 그대로 돌아왔다(receipt 준비 중)', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(shipped) && wk.isWorkKindReady('receipt') === false);
+  t('★★★ 시험 뒤 안전핀이 배포 그대로 돌아왔다(해제 상태 그대로)', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(shipped) && wk.isWorkKindReady('receipt') === true);
 
   /* ── 3) 현금영수증을 켤 수 없다(Q8) ─────────────────────────── */
   console.log('\n3) 영수증리뷰 공고·작업에 현금영수증을 켤 수 없다');

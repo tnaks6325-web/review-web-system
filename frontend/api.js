@@ -598,6 +598,23 @@ function apiFriendlyErrorMessage(err, fallback) {
 }
 
 /**
+ * ★ 결정 446(첫 로그인 점검 M1) — 리뷰어 로그인 「전화번호 뒤 8자리」 칸의 값 정리. 홈·공고 본인 확인 창·리뷰 제출 화면이 이 한 함수를 쓴다.
+ * 숫자만 남기고, **01 로 시작하는 11자리**(010 을 포함해 친 번호)면 뒤 8자리만. 그 밖은 자르지 않는다(7·9·10·12자리는 그대로 두어
+ * 「8자리를 입력해 주세요」 안내가 나가게 — 엉뚱한 번호로 잘라 로그인시키지 않는다). 서버(verifyReviewer)는 정확히 8자리만 받는다.
+ */
+function normalizeReviewerPhone8(raw) {
+  let d = String(raw == null ? '' : raw).replace(/\D/g, '');
+  if (d.length === 11 && d.slice(0, 2) === '01') d = d.slice(3);
+  return d;
+}
+/** 칸의 oninput 에서: 값이 바뀔 때만 다시 쓴다(고치지 않은 값을 다시 쓰면 커서가 끝으로 튄다). */
+function reviewerPhoneInput(input) {
+  if (!input) return;
+  const v = normalizeReviewerPhone8(input.value);
+  if (v !== input.value) input.value = v;
+}
+
+/**
  * ★ 결정 435(모집안내 점검 L5) — 옛 방식(참여형 아님) 공고 카드가 **지금 신청을 받는지** 한 곳에서 정한다.
  * 부르는 곳: 공유 목록 `recruit.html _buildCard` · 리뷰어 홈 `index.html _renderRecruitPreview` 옛 카드 갈래(두 화면이 같은 말).
  * 재료 = 서버 공개 뷰(campaign.routes `_publicView` 옛 갈래)가 싣는 `state`(주말·공휴일 미게시면 'weekend_unpublished',

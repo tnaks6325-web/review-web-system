@@ -99,6 +99,12 @@
     .li-reg{margin-top:14px;text-align:center;font-size:.78rem;color:var(--t3)}
     .li-reg a{color:var(--p);text-decoration:none;font-weight:600;display:inline-block;padding:6px 2px}
     .inp{width:100%;padding:13px;border:1.5px solid var(--border);border-radius:10px;font-size:.95rem;font-family:inherit;margin-bottom:10px}
+    /* ★ 결정 446 — 본인 확인 창: 화면에 안 보이는 이름표(.sr-only) · 전화번호 칸의 「010」 접두(리뷰어 홈 로그인과 같은 모양) */
+    .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+    .li-phone-row{display:flex;align-items:stretch;border:1.5px solid var(--border);border-radius:10px;margin-bottom:10px;overflow:hidden;background:#fff}
+    .li-phone-row:focus-within{border-color:var(--p)}
+    .li-phone-pre{display:flex;align-items:center;padding:0 12px 0 14px;font-size:.95rem;font-weight:700;color:var(--p);background:#f2f7ff;border-right:1.5px solid var(--border);user-select:none}
+    .li-phone-row .inp{border:none;border-radius:0;margin-bottom:0;outline:none;min-width:0;flex:1}
     .toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;font-size:.82rem;
       font-weight:600;border-radius:10px;padding:11px 18px;z-index:2000;display:none;max-width:88vw;text-align:center}
     .statebig{text-align:center;padding:40px 16px}
@@ -264,7 +270,7 @@
         <div class="e">🧾</div><div class="m">내 정보를 먼저 등록해주세요</div>
         <div class="s">참여 후에는 <b id="missTtl">20분</b> 안에 구매와 구매양식 제출까지 끝나야 해서,<br/>지금 미리 등록해두는 거예요. <b>아직 자리는 차지하지 않았어요.</b></div>
         <div class="misslist" id="missList"></div>
-        <button class="btn" onclick="location.href='/'">리뷰어 홈에서 내 정보 등록하기</button>
+        <button class="btn" onclick="goRegisterSelf()">리뷰어 홈에서 내 정보 등록하기</button>
         <button class="btn ghost" style="margin-top:8px" onclick="showPre()">다음에 할게요</button>
       </div>
     </div>
@@ -467,10 +473,13 @@
   <div class="sheet">
     <h3>본인 확인</h3>
     <p>등록된 리뷰어인지 확인 후 참여할 수 있어요.</p>
-    <input class="inp" id="liName" placeholder="이름 (실명)" autocomplete="name"/>
-    <input class="inp" id="liPhone" placeholder="전화번호 뒤 8자리" inputmode="numeric" maxlength="8"/>
+    <!-- 결정 446(L7) — 이름표는 화면에 안 보여도 화면 읽기 프로그램이 읽는다(.sr-only) · (M1) 전화 칸은 홈처럼 「010」 접두 + 숫자 키패드 · (L2) Enter = 확인 -->
+    <label class="sr-only" for="liName">이름 (실명)</label>
+    <input class="inp" id="liName" placeholder="이름 (실명)" autocomplete="name" enterkeyhint="next" oninput="_liMsg('')" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('liPhone').focus()}"/>
+    <label class="sr-only" for="liPhone">전화번호 뒤 8자리 (010 제외)</label>
+    <div class="li-phone-row"><span class="li-phone-pre" aria-hidden="true">010</span><input class="inp" id="liPhone" type="tel" placeholder="전화번호 뒤 8자리" inputmode="numeric" maxlength="13" enterkeyhint="go" oninput="reviewerPhoneInput(this);_liMsg('')" onkeydown="if(event.key==='Enter'){event.preventDefault();doVerify()}"/></div>
     <div class="li-msg" id="liMsg" role="alert" style="display:none"></div>
-    <button class="btn" onclick="doVerify()">확인하고 계속하기</button>
+    <button class="btn" id="liSubmit" onclick="doVerify()">확인하고 계속하기</button>
     <button class="btn ghost" style="margin-top:8px" onclick="hideSheet()">취소</button>
     <div class="li-reg">처음이신가요? <a href="/search#register" onclick="return goRegisterNew()">리뷰어 등록하기 →</a></div>
   </div>
@@ -684,7 +693,59 @@ function saveSession(name, phone8, reviewerToken){
   try{ localStorage.setItem('iad_reviewer_user', JSON.stringify({name, phone:phone8, phone8:session.phone8, reviewerToken:session.reviewerToken})); }catch(_){}
   return session;
 }
-function needLogin(then){ _afterLogin = then || null; const m = $('liMsg'); if(m){ m.textContent = ''; m.style.display = 'none'; } _sheetOpen('loginSheet'); }
+/* ═══ ★ 결정 447 L1 — 조용한 다시 로그인 ═══
+   공용 로그인 기록은 12시간이면 끝난다. 어제 로그인한 리뷰어가 카톡 공고 링크로 들어와 [참여]를 누를 때마다 이름·번호를 처음부터 치지 않게,
+   본인 확인 창을 띄우기 전에 이 기기에 저장된 이름·번호(홈이 읽는 iad_reviewer_user — 홈 getSavedUser 와 같은 출처)로 **한 번** 조용히 확인한다(15초 제한, 홈과 같음).
+   · 성공 = 기존 saveSession 으로 기록하고 하려던 동작을 이어서 한 번 — 창은 뜨지 않는다. 쓰는 함수를 새로 만들지 않는다.
+   · 거절·끊김·서버 오류 = 그제서야 창(마지막 이름·번호 채움 + 안내는 창 안). 같은 화면에서 또 필요하면 되풀이하지 않고 곧장 창.
+   · 관리자 홈 탭(탭 한정 신원·로그인 칸이 있음)은 하지 않는다 — saveSession 이 일반 로그인 칸에 쓰므로 미리보기가 실제 로그인으로 번진다(결정 246·417).
+   · 성공 직후 5분 안에 또 필요해지면(서버가 그 열쇠를 또 거절하는 길) 조용한 확인을 되풀이하지 않고 창 — 무한 되풀이 방지. */
+function _storedReviewerIdentity(){
+  try{
+    if(sessionStorage.getItem('rapp_reviewer_auth') !== null || sessionStorage.getItem('iad_reviewer_home_session') !== null) return null;
+    const u = JSON.parse(localStorage.getItem('iad_reviewer_user') || 'null');
+    const name = String((u && u.name) || '').trim();
+    const p8 = String((u && (u.phone8 || u.phone)) || '').replace(/\D/g,'').slice(-8);
+    return (name && p8.length === 8) ? { name, phone8: p8 } : null;
+  }catch(_){ return null; }
+}
+/** true = 조용한 확인을 시작했거나 진행 중이다(창은 부르는 쪽이 열지 않는다). false = 창을 열라(칸은 채워 둔다). */
+function _silentReloginStart(){
+  const st = _silentReloginStart._st || (_silentReloginStart._st = { phase: 0, okAt: 0 });   // phase 0 대기 · 1 진행 중 · 2 이 화면에서는 이미 한 번 실패
+  const id = _storedReviewerIdentity();
+  if(!id) return false;
+  if(st.phase === 1) return true;
+  if(st.phase === 0 && Date.now() - st.okAt > 5 * 60 * 1000){ st.phase = 1; _silentRelogin(id, st); return true; }
+  const n = $('liName'), p = $('liPhone');
+  if(n && !n.value) n.value = id.name;
+  if(p && !p.value) p.value = id.phone8;
+  return false;
+}
+async function _silentRelogin(id, st){
+  let msg = '';
+  const WAIT = '로그인 정보를 확인하고 있어요…';
+  const clearWait = () => { const t = $('toast'); if(t && t.textContent === WAIT){ t.style.display = 'none'; } };   // 끝나면 걷는다 — 창 [취소]를 덮지 않게
+  try{
+    toast(WAIT);
+    const r = await _campFetch(API_BASE_URL + '/api/reviewer/verify?phone8=' + encodeURIComponent(id.phone8) + '&name=' + encodeURIComponent(id.name));
+    const j = r.j;
+    if(_campTempFail(r)) msg = _CAMP_MSG_SERVER;                         // 서버 일시 오류를 「등록된 리뷰어 없음」으로 말하지 않는다(결정 397)
+    else if(j && j.ok && j.reviewerToken){
+      clearWait();
+      saveSession(j.name || id.name, id.phone8, j.reviewerToken);
+      st.phase = 0; st.okAt = Date.now();
+      const fn = _afterLogin; _afterLogin = null;
+      if(fn) fn();
+      return;
+    }
+    else msg = (j && j.error) || '';
+  }catch(e){ msg = _campErrText(e); }
+  clearWait();
+  st.phase = 2;                      // 이 화면에서는 다시 조용히 확인하지 않는다 — needLogin 이 곧장 창을 열고(칸 채움) 창 여는 곳은 한 곳으로 둔다
+  needLogin(_afterLogin);
+  if(msg) _liMsg(msg);
+}
+function needLogin(then){ _afterLogin = then || null; if(typeof _silentReloginStart === 'function' && _silentReloginStart()) return; const m = $('liMsg'); if(m){ m.textContent = ''; m.style.display = 'none'; } _sheetOpen('loginSheet'); }
 function hideSheet(){ _sheetClose('loginSheet'); }
 /** ★ 결정 417 — 본인 확인 실패 안내를 창 안에 남긴다(토스트는 3초 뒤 사라지고 [취소]를 덮는다). 문구는 서버가 준 그대로. */
 function _liMsg(text){
@@ -692,22 +753,33 @@ function _liMsg(text){
   m.textContent = text || '';
   m.style.display = text ? '' : 'none';
 }
+/** ★ 결정 446(L2) — 확인하는 동안 단추를 「확인 중…」으로 잠근다(두 번 눌러도 요청 1번 · 응답이 느린 동안 표시가 있다). */
+function _liBusy(on){
+  const b = $('liSubmit'); if(!b) return;
+  b.disabled = !!on;
+  b.textContent = on ? '확인 중…' : '확인하고 계속하기';
+}
 async function doVerify(){
+  const btn = $('liSubmit');
+  if(btn && btn.disabled) return;    // ★ 결정 446(L2) — 이미 확인 중(Enter·단추를 두 번 눌러도 1번)
   const name = $('liName').value.trim();
-  const p8 = $('liPhone').value.replace(/\D/g,'');
-  if(!name) return toast('이름을 입력해주세요');
-  if(p8.length!==8) return toast('전화번호 뒤 8자리를 입력해주세요');
+  const p8 = normalizeReviewerPhone8($('liPhone').value);   // ★ 결정 446(M1) — 010 포함 11자리면 뒤 8자리(세 화면 한 함수)
+  // ★ 결정 446(M2) — 실패·검사 안내는 창 안 문장(_liMsg)으로만. 토스트는 3초 뒤 사라지고 아래 [취소] 를 덮는다(결정 417 이 창 안 문장을 더했고, 이번에 토스트를 뺐다).
+  if(!name){ _liMsg('이름을 입력해주세요'); $('liName').focus(); return; }
+  if(p8.length!==8){ _liMsg('전화번호 뒤 8자리를 입력해주세요'); $('liPhone').focus(); return; }
   _liMsg('');
+  _liBusy(true);
   try{
     const r = await _campFetch(API_BASE_URL + '/api/reviewer/verify?phone8=' + encodeURIComponent(p8) + '&name=' + encodeURIComponent(name));
     const j = r.j;
-    if(_campTempFail(r)){ toast(_CAMP_MSG_SERVER); _liMsg(_CAMP_MSG_SERVER); return; }   // ★ 결정 397 — 서버 일시 오류를 「등록된 리뷰어 없음」으로 말하지 않는다
-    if(!j || !j.ok){ const msg = j && j.error ? j.error : '등록된 리뷰어를 찾을 수 없어요'; toast(msg); _liMsg(msg); return; }
+    if(_campTempFail(r)){ _liMsg(_CAMP_MSG_SERVER); return; }   // ★ 결정 397 — 서버 일시 오류를 「등록된 리뷰어 없음」으로 말하지 않는다
+    if(!j || !j.ok){ _liMsg(j && j.error ? j.error : '등록된 리뷰어를 찾을 수 없어요'); return; }
     saveSession(j.name || name, p8, j.reviewerToken);
     hideSheet();
     const fn = _afterLogin; _afterLogin = null;
     if(fn) fn();
-  }catch(e){ const msg = _campErrText(e); toast(msg); _liMsg(msg); }
+  }catch(e){ _liMsg(_campErrText(e)); }
+  finally{ _liBusy(false); }
 }
 /** ★ 결정 417 — 본인 확인 창의 「처음이신가요? 리뷰어 등록하기」: 등록 화면에 돌아올 공고를 넘기고(결정 045 returnCamp 와 같은 방식 ·
  *  등록 화면이 형식을 다시 검사한다), 등록이 끝나면 등록 화면이 이 공고로 돌려보낸다. 창을 연 채 떠나므로 _sheetLeave(결정 403). */
@@ -1715,7 +1787,16 @@ function hideAcctEmpty(){ _sheetClose('acctEmpty'); }
 /** 타계정 등록 화면으로 — 돌아올 공고를 기록해 등록 후 "참여 이어가기" 안내 */
 function goRegisterSub(){
   try{ sessionStorage.setItem('sub_return_camp', CAMP_ID); }catch(_){}
-  _sheetLeave('/index.html?returnCamp=' + encodeURIComponent(CAMP_ID) + '#my');   // ★ 결정 403 — 안내 창을 연 채 떠난다
+  _sheetLeave(_registerInfoUrl(false));   // ★ 결정 403 — 안내 창을 연 채 떠난다
+}
+/** 내정보 탭 + 돌아올 공고 주소를 만드는 곳 한 곳(결정 449 M6). 타계정은 종전 주소 그대로, 본계정(self)은 `&reg=self` 만 더한다 — 홈 배너가 문장을 고르는 표시. */
+function _registerInfoUrl(self){
+  return '/index.html?returnCamp=' + encodeURIComponent(CAMP_ID) + (self ? '&reg=self' : '') + '#my';
+}
+/** 「내 정보를 먼저 등록해주세요」 → 내정보 탭 + 「등록 후 공고로 돌아가기」(결정 449 M6 — 종전엔 홈 첫 탭(/)으로 보내 내정보 탭도 돌아올 길도 없었다). */
+function goRegisterSelf(){
+  try{ sessionStorage.setItem('sub_return_camp', CAMP_ID); }catch(_){}
+  _sheetLeave(_registerInfoUrl(true));
 }
 function onAcctSheetConfirm(){
   if(!_acctSel) return toast('참여할 명의를 선택해주세요');

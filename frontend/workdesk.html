@@ -2312,7 +2312,7 @@
 #pmbody .pmgauge-leg .red,#pmbody .pmgauge-leg .red b{color:#C62F2F}
 #pmbody .pmgauge-note{margin-top:6px;font-size:11.5px;color:#8A94A3}
 #pmbody .pmgauge-note .warn{color:#A66A10;font-weight:700}
-/* 결정 447 — 케이뱅크 미리 보낸 돈(인트라넷 숫자 · 보기 전용) */
+/* 결정 451 — 케이뱅크 미리 보낸 돈(인트라넷 숫자 · 보기 전용) */
 #pmbody .pmpre{margin:0 0 14px;padding:11px 14px;border:1px solid #D9E1EC;border-radius:8px;background:#fff}
 #pmbody .pmpre-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-bottom:8px}
 #pmbody .pmpre-head strong{font-size:13px;color:#1F2733}
@@ -14033,7 +14033,7 @@ async function _pmLoad(force){
   _pmPaint();
   _pmBankRefresh(false);   // 결정 293 — 통장 확인(3분 제한은 서버가) · 기다리지 않는다
   _pmGaugeRefresh();       // 결정 296 — 상품구입비 게이지(인트라넷 숫자, 1분 캐시는 서버가) · 기다리지 않는다
-  _pmPrefundRefresh();     // 결정 447 — 케이뱅크 미리 보낸 돈(인트라넷 숫자, 1분 캐시는 서버가) · 기다리지 않는다
+  _pmPrefundRefresh();     // 결정 451 — 케이뱅크 미리 보낸 돈(인트라넷 숫자, 1분 캐시는 서버가) · 기다리지 않는다
   })();
   _pmLoadInFlight=run;
   try{ return await run; }
@@ -14731,7 +14731,7 @@ function _pmGaugeHtml(){
     <div class="pmgauge-note">${notes.join(' ')}</div>
   </div>`;
 }
-// ★ 결정 447 — 케이뱅크 미리 보낸 돈. 인트라넷 계좌관리 › 리뷰 페이백이 계산·보관한 숫자를 받아 **그대로 보여 줄 뿐**(여기서 다시 계산하지 않는다 · 쓰기 0).
+// ★ 결정 451 — 케이뱅크 미리 보낸 돈. 인트라넷 계좌관리 › 리뷰 페이백이 계산·보관한 숫자를 받아 **그대로 보여 줄 뿐**(여기서 다시 계산하지 않는다 · 쓰기 0).
 //   「보내기」는 대표님이 인트라넷에서 한다. 받지 못하면 0 으로 꾸미지 않고 「받지 못했습니다 + 다시 받기」.
 //   새 방식 작업(시작일이 인트라넷 시작일 이후 · 케이뱅크)만 숫자가 있고, 예전 방식 작업은 아무것도 더하지 않는다.
 let _pmPrefundBusy=false;

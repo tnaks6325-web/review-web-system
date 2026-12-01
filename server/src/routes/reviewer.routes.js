@@ -5,7 +5,7 @@ const { lastRouteHandler } = require('../utils/routeHandlers');
 const _handlers = {};
 const jwt = require('jsonwebtoken');
 const { authMiddleware, adminOrMasterMiddleware } = require('../middleware/auth.middleware');
-const { registerLimiter, imageApiLimiter, intranetLoginLimiter } = require('../middleware/rateLimit.middleware');
+const { registerLimiter, loginAttemptGuard, imageApiLimiter, intranetLoginLimiter } = require('../middleware/rateLimit.middleware');
 const { issueCampaignTokenForIntranetAdmin } = require('../services/reviewerCampaignEditor.service');
 const {
   registerReviewer,
@@ -263,11 +263,17 @@ router.post('/home-session', async (req, res, next) => {
 });
 
 // GET /api/reviewer/verify — 리뷰어 인증 (GAS: verifyReviewer)
-router.get('/verify', async (req, res, next) => {
+//   ★ 결정 448 S1 ㉉ — loginAttemptGuard: 이름·번호가 빗나간 시도만 센다(주소별 30 · 주소+번호별 10 / 10분 → 429).
+//   정지·탈퇴 리뷰어(L6 ②)는 이름·번호가 맞아도 200 + ok:false + status + 안내 문구로 거절한다(표 없음).
+router.get('/verify', loginAttemptGuard, async (req, res, next) => {
   try {
     const { name, phone8 } = req.query;
     const result = await verifyReviewer(name, phone8);
-    if (!result.ok) return res.json(result);
+    if (!result.ok) {
+      const { _miss, ...publicFail } = result;
+      if (_miss) res.locals.loginMiss = true;
+      return res.json(publicFail);
+    }
     const reviewerToken = issueReviewerSession({
       ownerReviewerId: result._ownerReviewerId,
       loginName: result.name,
@@ -277,16 +283,19 @@ router.get('/verify', async (req, res, next) => {
     const { _ownerReviewerId, _loginPhone8, _loginKind, ...publicResult } = result;
     res.json({ ...publicResult, reviewerToken });
   } catch (err) {
+    // ★ 결정 446(M4) — 내부 오류 원문(DB 접속 끊김 등 영어 개발자 말)을 리뷰어 화면에 보내지 않는다. 원문은 서버 기록에만.
     console.error('[verify] Error:', err.message, err.stack);
-    res.status(500).json({ ok: false, error: '로그인 처리 중 오류: ' + err.message });
+    res.status(500).json({ ok: false, error: '잠시 후 다시 시도해 주세요.' });
   }
 });
 
 // GET /api/reviewer/lookup — 전화번호로 이름 조회 (GAS: lookupPhone)
-router.get('/lookup', async (req, res, next) => {
+//   ★ 결정 448 S1 ㉉ — verify 와 같은 번호 찍어 보기 길이라 같은 제한(loginAttemptGuard)을 쓴다. 화면 소비처는 0곳.
+router.get('/lookup', loginAttemptGuard, async (req, res, next) => {
   try {
     const { phone8 } = req.query;
-    const result = await lookupPhone(phone8);
+    const { _miss, ...result } = await lookupPhone(phone8);
+    if (_miss) res.locals.loginMiss = true;
     res.json(result);
   } catch (err) {
     next(err);
@@ -403,7 +412,9 @@ router.post('/identity-precheck', imageApiLimiter, bindProfileOwnerWhenEnabled, 
     res.json({ ok: true, profileMissing: [], results });
   } catch (err) {
     // fail-open — 프론트는 ok:false면 사전검증 생략(서버 최종게이트가 방어)
-    res.json({ ok: false, error: err.message });
+    // ★ 결정 446(M4) — 내부 오류 원문은 기록에만, 응답은 한국어 고정 문구(같은 갈래 — 리뷰어가 받는 응답에 err.message 금지)
+    logger.warn(`[order-precheck] 사전검증 실패(생략으로 통과): ${err.message}`);
+    res.json({ ok: false, error: '잠시 후 다시 시도해 주세요.' });
   }
 });
 

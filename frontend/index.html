@@ -109,6 +109,8 @@
     }
     .login-btn:hover { background:var(--p-dark); }
     .login-btn:disabled { background:var(--t4); cursor:not-allowed; }
+    /* 결정 446(M2) — 로그인 실패 문장(공고 본인 확인 창 .li-msg · 제출 화면 .auth-err 와 같은 빨간 상자) */
+    .login-msg { margin:0 0 12px; padding:10px 12px; border:1px solid #FCA5A5; background:#FEF2F2; color:#991B1B; border-radius:10px; font-size:.8rem; line-height:1.5; text-align:left; word-break:keep-all; }
     .login-register { margin-top:14px; font-size:.78rem; color:var(--t3); }
     .login-register a { color:var(--p); text-decoration:none; font-weight:600; }
 
@@ -783,6 +785,12 @@
   .ifn-btns .orw-go{ flex:1.4; }
   .ifn-skip{ flex:1; min-height:49px; padding:11px 12px; border:1px solid #E5E8EB; border-radius:13px; color:#4E5968; background:#fff; cursor:pointer; font-size:.8rem; font-weight:700; }
   .ifn-skip:hover{ background:#F2F4F6; }
+  /* ★ 결정 447 L8·M3 — 다시 온 리뷰어의 로그인 화면 안내(JS 가 .login-hero 안에 만든다). 확인 중에는 제목 아래 로그인 칸·단추를 숨긴다. */
+  .login-resume-note{ display:none; margin:18px 0 6px; padding:12px 14px; border-radius:12px; background:#F2F4F6; color:#4E5968; font-size:.82rem; line-height:1.55; font-weight:600; text-align:center; }
+  .login-resume-note.on{ display:block; }
+  .login-resume-note.is-reason{ background:#FFF1F1; color:#C9343A; text-align:left; }
+  .login-resume-note .login-resume-why{ margin-top:4px; color:#7B8490; font-size:.74rem; font-weight:500; word-break:keep-all; }
+  #viewLogin.rh-resuming .login-hero > :not(.hlogo):not(h1):not(.login-resume-note){ display:none; }
   @keyframes orwFade{ from{opacity:0} to{opacity:1} }
   @keyframes orwIn{ from{opacity:0;transform:translateY(14px) scale(.97)} to{opacity:1;transform:none} }
   @media(prefers-reduced-motion:reduce){ .orw-layer.on,.orw-modal{ animation:none; } }
@@ -799,17 +807,19 @@
       <div class="hlogo"><i class="fas fa-star-half-alt"></i></div>
       <h1>쉽고 편한 리뷰체험단<br><span>아이에이리뷰</span></h1>
       <div class="sub">등록된 이름과 전화번호 뒤 8자리로 로그인하세요</div>
-      <div class="field"><span class="flab">이름</span>
-        <input id="loginName" class="login-input" type="text" placeholder="이름을 입력하세요" autocomplete="name">
+      <div class="field"><label class="flab" for="loginName">이름</label>
+        <input id="loginName" class="login-input" type="text" placeholder="이름을 입력하세요" autocomplete="name" oninput="_loginMsg('')">
       </div>
-      <div class="field"><span class="flab">전화번호 뒤 8자리</span>
+      <div class="field"><label class="flab" for="loginPhone">전화번호 뒤 8자리</label>
         <div class="login-phone-row">
-          <span class="login-phone-prefix">010</span>
-          <input id="loginPhone" class="login-input" type="tel" placeholder="12345678" maxlength="8" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')">
+          <span class="login-phone-prefix" aria-hidden="true">010</span>
+          <input id="loginPhone" class="login-input" type="tel" placeholder="12345678" maxlength="13" inputmode="numeric" oninput="reviewerPhoneInput(this);_loginMsg('')">
         </div>
       </div>
+      <!-- 결정 446(M2) — 로그인 실패 안내는 칸 아래 문장으로 남는다(3초 토스트는 긴 안내를 다 읽기 전에 사라진다). 다시 치면 지운다. -->
+      <div class="login-msg" id="loginMsg" role="alert" style="display:none"></div>
       <button class="login-btn" onclick="doLogin()"><i class="fas fa-arrow-right"></i> 로그인</button>
-      <div class="login-register">처음이신가요? <a href="/search#register">인애드 등록하기 →</a></div>
+      <div class="login-register">처음이신가요? <a href="/search#register">리뷰어 등록하기 →</a></div>
     </div>
 
     <!-- 모집공고 섹션 (비로그인 - 항상 표시) -->
@@ -1313,12 +1323,25 @@ function _reviewerTokenFresh(token) {
   } catch (_) { return false; }
 }
 
+/* ★ 결정 447 — 열쇠(JWT)의 진짜 만료 시각(ms). 검증 없이 payload 의 exp 만 읽는다(서버가 서명을 확인한다). 못 읽으면 0.
+   공용 로그인 기록(rapp_reviewer_auth)의 expAt 이 「지금+12시간」 거짓말을 하지 않게 syncSearchSession 이 쓴다. */
+function _reviewerTokenExpMs(token) {
+  try {
+    const part = String(token || "").split(".")[1];
+    if (!part) return 0;
+    const b64 = part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=");
+    const exp = Number(JSON.parse(atob(b64)).exp || 0);
+    return Number.isFinite(exp) && exp > 0 ? exp * 1000 : 0;
+  } catch (_) { return 0; }
+}
+
 /* opts.syncShared === false: 공용 리뷰어 세션(rapp_reviewer_auth)을 건드리지 않는다.
    opts.persist === false: 저장소(홈 신원)에도 쓰지 않고 새 신원만 돌려준다.
    — 둘 다 수정요청 창이 쓴다: 다른 탭의 로그인(구매양식·리뷰 내역)을 이 탭 리뷰어로 바꾸지 않게(결정 246 · Codex PR #1632).
    기본값(미지정)은 종전 그대로 저장·동기화한다. */
 async function _refreshReviewerHomeSession(user, opts) {
   if (!user || !user.name || !user.phone8) return null;
+  _refreshReviewerHomeSession.lastRejection = null;   // ★ 결정 447 — 이번 갱신이 「업무상 거절」로 끝났을 때만 아래에서 채운다
   // ★ 결정 359: 신호가 약할 때 로그인 갱신이 끝없이 매달려 첫 화면·리뷰 내역이 멈추지 않게 15초 제한(넘으면 예외 — 부르는 쪽이 처리).
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 15000);
@@ -1328,7 +1351,12 @@ async function _refreshReviewerHomeSession(user, opts) {
       + "&name=" + encodeURIComponent(user.name), { signal: ctl.signal });
     j = await r.json().catch(() => ({}));
   } finally { clearTimeout(timer); }
-  if (!r.ok || !j?.ok || !j.reviewerToken) return null;
+  if (!r.ok || !j?.ok || !j.reviewerToken) {
+    // ★ 결정 447 M3 — 「거절」은 서버가 정상으로(HTTP 200) 「ok:false + 사유」를 준 경우뿐(미가입·이름 불일치·여러 계정).
+    //   끊김·시간 초과(위에서 던짐)·5xx·429·못 읽은 응답은 거절이 아니다 — 종전처럼 null(부르는 쪽은 홈을 그대로 연다).
+    if (r.ok && j && j.ok === false) _refreshReviewerHomeSession.lastRejection = { error: String(j.error || ""), code: String(j.code || "") };
+    return null;
+  }
   const next = { ...user, name:j.name || user.name, phone:j.phone || user.phone, reviewerToken:j.reviewerToken };
   if (!opts || opts.persist !== false) {
     const store = next.adminPreview ? sessionStorage : localStorage;
@@ -1382,6 +1410,65 @@ async function consumeAdminReviewerHomeLink() {
   }
 }
 
+/* ═══ ★ 결정 447 L8·M3 — 다시 온 리뷰어의 로그인 화면 안내 ═══
+   로그인 칸 HTML 은 건드리지 않고 JS 가 안내 한 줄(#loginResumeNote)을 .login-hero 안(제목 바로 아래)에 만든다.
+   · 확인 중(#viewLogin.rh-resuming): 제목 아래의 로그인 칸·단추를 숨기고 「로그인 정보를 확인하고 있어요」만 — 로그인 칸이 보였다 홈으로 바뀌는 깜빡임을 없앤다.
+   · 거절: 확인 중을 걷고 칸을 보이게 하며 이유 + 서버가 준 사유 + 마지막 이름·번호를 채운다(저장된 신원은 지움). */
+function _rhLoginNote() {
+  let n = document.getElementById("loginResumeNote");
+  if (n) return n;
+  n = document.createElement("div");
+  n.id = "loginResumeNote";
+  n.className = "login-resume-note";
+  n.setAttribute("role", "status");
+  const hero = document.querySelector("#viewLogin .login-hero");
+  if (hero) {
+    const h1 = hero.querySelector("h1");
+    hero.insertBefore(n, h1 ? h1.nextSibling : hero.firstChild);
+  }
+  return n;
+}
+function _rhLoginResuming(on) {
+  const view = document.getElementById("viewLogin");
+  if (view) view.classList.toggle("rh-resuming", !!on);
+  const n = _rhLoginNote();
+  n.classList.remove("is-reason");
+  n.textContent = on ? "로그인 정보를 확인하고 있어요…" : "";
+  n.classList.toggle("on", !!on);
+}
+function _rhLoginRejected(user, rejection) {
+  try {
+    if (!user.adminPreview) {   // 관리자 홈 탭은 아무것도 지우지 않는다 — 지우면 같은 기기의 다른 리뷰어 홈으로 넘어간다(결정 246·417)
+      localStorage.removeItem(USER_KEY);
+      const a = JSON.parse(localStorage.getItem("rapp_reviewer_auth") || "null");
+      const digits = (v) => String(v || "").replace(/[^0-9]/g, "");
+      if (a && digits(a.phone8) === digits(user.phone8)) localStorage.removeItem("rapp_reviewer_auth");   // 다른 사람의 기록은 두고
+    }
+  } catch (_) { /* 저장소를 못 써도 로그인 화면은 보인다 */ }
+  const view = document.getElementById("viewLogin");
+  if (view) view.classList.remove("rh-resuming");
+  const n = _rhLoginNote();
+  n.classList.add("is-reason", "on");
+  n.textContent = "";
+  const main = document.createElement("div");
+  main.textContent = "로그인 정보가 바뀌었어요. 다시 로그인해 주세요.";
+  n.appendChild(main);
+  if (rejection && rejection.error) {
+    const why = document.createElement("div");
+    why.className = "login-resume-why";
+    why.textContent = rejection.error;
+    n.appendChild(why);
+  }
+  if (!user.adminPreview) {   // 이전 이름·번호를 채워 고쳐 입기만 하면 되게
+    const nameEl = document.getElementById("loginName");
+    const phoneEl = document.getElementById("loginPhone");
+    if (nameEl && !nameEl.value) nameEl.value = user.name || "";
+    if (phoneEl && !phoneEl.value) phoneEl.value = String(user.phone8 || "").replace(/[^0-9]/g, "").slice(-8);
+  }
+  document.getElementById("viewLogin").style.display = "";
+  document.getElementById("viewHome").style.display = "none";
+}
+
 async function initPage() {
   const hasAdminReviewerTicket = new URLSearchParams(location.search).has('admin_reviewer_ticket');
   const exchanged = await consumeAdminReviewerHomeLink();
@@ -1395,9 +1482,17 @@ async function initPage() {
   if (!getSavedUser()) _adoptSharedReviewerLogin();   // ★ 결정 417
   let user = getSavedUser();
   if (user && user.name && user.phone8 && !_reviewerTokenFresh(user.reviewerToken)) {
+    _rhLoginResuming(true);   // ★ 결정 447 L8 — 다시 받는 동안 로그인 칸이 보였다 바뀌지 않게 「확인 중」
+    let refreshed = null;
     try {
-      user = await _refreshReviewerHomeSession(user) || user;
+      refreshed = await _refreshReviewerHomeSession(user);
     } catch (_) { /* 프로필의 기존 읽기 기능은 유지하고 보안 API만 재로그인 후 사용 */ }
+    if (refreshed) user = refreshed;
+    else if (_refreshReviewerHomeSession.lastRejection) {   // ★ 결정 447 M3 — 업무상 거절이면 홈을 열지 않고 로그인 화면 + 이유
+      _rhLoginRejected(user, _refreshReviewerHomeSession.lastRejection);
+      return false;
+    }
+    _rhLoginResuming(false);
   }
   if (user && user.name) {
     showHome(user);
@@ -1594,18 +1689,68 @@ async function doCampEditLogin() {
   }
 }
 
+/* ★ 결정 447 리뷰 보강(PR #1910 코드 리뷰 P1) — 홈이 보내는 모든 요청의 열쇠는 「지금 홈에 보이는 사람」 것이어야 한다.
+   · 문제: 홈 신원 A 의 열쇠가 낡았고 공용 로그인 기록(rapp_reviewer_auth)에는 다른 리뷰어 B 의 유효한 기록이 있으면
+     (다른 탭·다른 계정) syncSearchSession 은 B 를 지키려고 안 덮는다. 그런데 api.js `_getAuthHeaders` 는 공용 기록의 열쇠를 붙이므로
+     홈이 A 이름으로 보낸 요청(내정보 불러오기·저장 등)이 B 의 열쇠를 달고 나갔다 — 서버(REVIEWER_CAPTURE_IDENTITY_ENABLED=true)는 열쇠 주인(B)으로
+     덮어써서 A 의 화면에 B 의 정보가 뜨고 A 가 고친 주소가 B 계정에 저장됐다.
+   · 고침(단일 출처): 홈에서는 `_getAuthHeaders` 를 이 한 곳으로 감싼다 — 공용 기록의 사람이 홈에 보이는 사람(getSavedUser)과 다르면
+     B 의 열쇠를 빼고 홈 사람 본인의 열쇠(낡았을 수 있음)를 붙인다 → 서버가 「만료·로그인 필요」로 답하고, 기존 「한 번 갱신 후 다시」 길(결정 447 §4)이 받는다.
+     갱신도 또 실패하면 기존 오류 화면 — B 로는 절대 가지 않는다. 판정을 못 하면(예외) 열쇠를 빼고 보낸다(fail-closed).
+   · 공용 기록이 없거나 만료면 종전 그대로(열쇠 헤더 없음) · 같은 사람이면 종전 그대로. B 의 기록은 건드리지 않는다(syncSearchSession 의 보호 유지).
+   · campaign.html·search-app.js 는 이 감싸기를 설치하지 않는다 — 그 화면은 공용 기록의 사람으로 일하는 것이 설계다. */
+function _homeSameReviewer(a, b) {
+  const d = (v) => String(v || "").replace(/[^0-9]/g, "").slice(-8);
+  const n = (v) => String(v || "").normalize("NFC").trim();
+  return d(a && a.phone8).length === 8 && d(a && a.phone8) === d(b && b.phone8) && !!n(a && a.name) && n(a && a.name) === n(b && b.name);
+}
+function _homeBindAuthHeaders(headers) {
+  const h = headers || {};
+  try {
+    const home = getSavedUser();
+    if (!home || !home.name || !home.phone8) return h;                       // 홈 신원 없음(로그인 화면) — 종전
+    const shared = typeof _getReviewerSession === "function" ? _getReviewerSession() : null;
+    if (!shared) return h;                                                   // 공용 기록 없음·만료 — 종전(열쇠 헤더 없음)
+    if (_homeSameReviewer(home, shared)) return h;                           // 같은 사람 — 종전
+    delete h["X-Reviewer-Token"];                                            // 다른 사람의 열쇠는 보내지 않는다
+    if (home.reviewerToken) h["X-Reviewer-Token"] = home.reviewerToken;      // 홈 사람 본인 열쇠(낡았으면 서버가 거절 → 갱신 후 다시)
+    return h;
+  } catch (_) {
+    delete h["X-Reviewer-Token"];                                            // 판정 못 하면 열쇠 없이 — 서버가 로그인 필요로 답한다
+    return h;
+  }
+}
+function _installHomeAuthBinding() {
+  const base = window._getAuthHeaders;
+  if (typeof base !== "function" || base.__homeBound) return;
+  const bound = function () { return _homeBindAuthHeaders(base.apply(this, arguments)); };
+  bound.__homeBound = true;
+  window._getAuthHeaders = bound;   // gasGet·gasPost·gasPostUpload(_xhrPost)·직접 fetch 가 모두 이 전역을 부른다
+}
+_installHomeAuthBinding();
+
 /** /search 페이지와 세션 동기화 */
 function syncSearchSession(user) {
   const REVIEWER_AUTH_KEY = "rapp_reviewer_auth";
   const REVIEWER_AUTH_MS  = 12 * 60 * 60 * 1000;
+  // ★ 결정 447 M3 — 만료 시각은 열쇠가 실제로 끝나는 때. 「지금+12시간」으로 적으면 낡은 열쇠를 유효로 적어 공고 화면이
+  //   본인 확인을 건너뛰고 열쇠가 필요한 동작이 조용히 실패했다. 열쇠 모양을 못 읽으면(옛 값·빈 값) 종전 12시간.
+  const expMs = _reviewerTokenExpMs(user.reviewerToken);
   const session = {
     name: user.name,
     verified: true,
     registeredMember: true,
     phone8: user.phone8 || "",
     reviewerToken: user.reviewerToken || "",
-    expAt: Date.now() + REVIEWER_AUTH_MS
+    expAt: expMs > 0 ? expMs : Date.now() + REVIEWER_AUTH_MS
   };
+  if (session.expAt <= Date.now()) {
+    // 이미 끝난 열쇠는 다른 탭이 방금 적은 유효한 기록(다른 사람이어도)을 덮지 않는다.
+    try {
+      const cur = JSON.parse((user && user.adminPreview ? sessionStorage : localStorage).getItem(REVIEWER_AUTH_KEY) || "null");
+      if (cur && cur.reviewerToken && Number(cur.expAt) > Date.now()) return;
+    } catch (_) { /* 못 읽으면 아래에서 만료 시각 그대로 적는다 */ }
+  }
   // 관리자 바로가기 탭은 다른 탭의 검색/리뷰어 로그인까지 바꾸지 않는다.
   if (user && user.adminPreview) {
     sessionStorage.setItem(REVIEWER_AUTH_KEY, JSON.stringify(session));
@@ -1617,12 +1762,16 @@ function syncSearchSession(user) {
 }
 
 async function doLogin() {
-  const name  = document.getElementById("loginName").value.trim();
-  const phone = document.getElementById("loginPhone").value.replace(/[^0-9]/g, "");
-  if (!name) { showToast("이름을 입력해주세요"); document.getElementById("loginName").focus(); return; }
-  if (!phone || phone.length !== 8) { showToast("전화번호 뒤 8자리를 입력해주세요"); return; }
-
+  // ★ 결정 446(L2) — 이미 확인 중이면 무시(Enter 를 빠르게 두 번 눌러도 요청 1번). 단추 잠금이 곧 「확인 중」 표시다.
   const btn = document.querySelector(".login-btn");
+  if (btn && btn.disabled) return;
+  const name  = document.getElementById("loginName").value.trim();
+  const phone = normalizeReviewerPhone8(document.getElementById("loginPhone").value);   // ★ 결정 446(M1) — 010 포함 11자리면 뒤 8자리(세 화면 한 함수)
+  // ★ 결정 446(M2) — 로그인 안내는 전부 칸 아래 문장(_loginMsg)으로. 토스트는 3초 뒤 사라져 긴 안내를 못 읽는다.
+  _loginMsg("");
+  if (!name) { _loginMsg("이름을 입력해주세요"); document.getElementById("loginName").focus(); return; }
+  if (!phone || phone.length !== 8) { _loginMsg("전화번호 뒤 8자리를 입력해주세요"); document.getElementById("loginPhone").focus(); return; }
+
   btn.disabled = true;
   btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> 확인 중...';
 
@@ -1635,6 +1784,9 @@ async function doLogin() {
     const verifyUrl = API_BASE_URL + "/api/reviewer/verify?phone8=" + encodeURIComponent(phone)
       + (name ? "&name=" + encodeURIComponent(name) : "");
     const res = await fetch(verifyUrl, { signal: ctl.signal });
+    // ★ 결정 446(M4) — 서버 오류(5xx)는 본문이 무엇이든(영어 개발자 말·HTML 오류 페이지) 쉬운 한국어로(_rhErrMsg · 결정 359).
+    //   업무상 거절은 HTTP 200 + {ok:false,error} 라 아래 json.ok 분기가 서버 문구를 그대로 보인다.
+    if (!res.ok && res.status >= 500) { const e5 = new Error("Internal Server Error"); e5.status = res.status; throw e5; }
     const json = await res.json();
 
     if (json.ok) {
@@ -1642,18 +1794,26 @@ async function doLogin() {
       localStorage.setItem(USER_KEY, JSON.stringify(user));
       showHome(user);
     } else {
-      showToast(json.error || "이름 또는 전화번호가 일치하지 않습니다");
+      _loginMsg(json.error || "이름 또는 전화번호가 일치하지 않습니다");
       // ★ 어느 항목이 틀렸는지 안내 — 해당 입력칸 강조 + 포커스
       _highlightLoginField(json.field);
     }
   } catch(e) {
     // 실제 서버/네트워크 오류는 입력 실수와 구분해 안내 — 시간 초과·끊김·서버 오류는 쉬운 한국어로(결정 359 _rhErrMsg)
-    showToast(_rhErrMsg(e, "일시적인 오류로 로그인하지 못했습니다. 잠시 후 다시 시도해주세요."));
+    _loginMsg(_rhErrMsg(e, "일시적인 오류로 로그인하지 못했습니다. 잠시 후 다시 시도해주세요."));
   } finally {
     clearTimeout(timer);
     btn.disabled = false;
     btn.innerHTML = '<i class="fas fa-arrow-right"></i> 로그인';
   }
+}
+
+/** ★ 결정 446(M2) — 로그인 안내 문장(칸 아래). 빈 문자열이면 지운다. 다시 칠 때(oninput)도 이 함수로 지운다. */
+function _loginMsg(text) {
+  const m = document.getElementById("loginMsg");
+  if (!m) return;
+  m.textContent = text || "";
+  m.style.display = text ? "" : "none";
 }
 
 /** 로그인 실패 시 틀린 입력칸을 강조하고 포커스 (field: 'name' | 'phone') */
@@ -1718,6 +1878,11 @@ async function loadInlineProfile(user) {
   let res = null;
   try {
     res = await gasGet({ action: "getReviewerProfile", name, phone8 });
+    // ★ 결정 447 M3 — 열쇠가 낡아 거절되면(만료·없음·서명 불일치) 한 번 갱신하고 다시. 홈을 낡은 열쇠로 열었을 때(갱신이 끊겼다 돌아온 뒤)도 내정보가 뜬다.
+    if (res && res.ok === false && /^REVIEWER_(SESSION_EXPIRED|AUTH_REQUIRED|AUTH_INVALID)$/.test(String(res.code || "")) && !user.adminPreview) {
+      const next = await _refreshReviewerHomeSession(user).catch(() => null);
+      if (next && next.reviewerToken) { _inlineProfileUser = next; res = await gasGet({ action: "getReviewerProfile", name, phone8 }); }
+    }
   } catch (e) {
     console.warn("[inlineProfile]", e.message);
     res = null;
@@ -4883,6 +5048,7 @@ async function submitInlineApply(campId, el) {
 
 /* ═══ 👥 타계정 등록 후 공고 복귀 (063 2단계) ═══
    campaign.html의 [타계정 정보 먼저 등록하기] → index.html?returnCamp=<id>#my 로 이동.
+   (결정 449 M6) 공고의 [내 정보 등록하기]는 같은 길에 &reg=self 를 더해 온다 — 본계정 문장.
    ★ 캠페인 id만 받아 같은 사이트 내부 경로로만 이동한다(외부 URL을 받지 않으므로 오픈 리다이렉트 불가). */
 function showSubReturnBanner(){
   const id = new URLSearchParams(location.search).get('returnCamp');
@@ -4893,9 +5059,13 @@ function showSubReturnBanner(){
   const bar = document.createElement('div');
   bar.id = 'subReturnBanner';
   bar.style.cssText = 'background:#F5F3FF;border:1.5px solid #C4B5FD;border-radius:12px;padding:12px 14px;margin:10px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap';
+  // ★ 결정 449 M6 — 공고의 「내 정보를 먼저 등록해주세요」로 온 본계정(reg=self)은 본계정 문장 + 「등록 후 공고로 돌아가기」. 파라미터가 없으면(타계정) 종전 문장·글자 그대로.
+  const selfReg = new URLSearchParams(location.search).get('reg') === 'self';
+  const msg = selfReg ? '🧾 내 정보(계좌 등)를 등록한 뒤 공고로 돌아가면 참여를 이어갈 수 있어요.'
+    : '👥 타계정을 추가한 뒤 공고로 돌아가면 그 명의로 바로 참여할 수 있어요.';
   bar.innerHTML =
-    '<div style="flex:1;min-width:180px;font-size:.84rem;font-weight:700;color:#5B21B6">👥 타계정을 추가한 뒤 공고로 돌아가면 그 명의로 바로 참여할 수 있어요.</div>' +
-    '<button type="button" id="subReturnGo" style="background:linear-gradient(135deg,#7C3AED,#6D28D9);color:#fff;border:none;border-radius:9px;padding:9px 14px;font-size:.8rem;font-weight:800;cursor:pointer;font-family:inherit">공고로 돌아가기</button>';
+    '<div style="flex:1;min-width:180px;font-size:.84rem;font-weight:700;color:#5B21B6">' + msg + '</div>' +
+    '<button type="button" id="subReturnGo" style="background:linear-gradient(135deg,#7C3AED,#6D28D9);color:#fff;border:none;border-radius:9px;padding:9px 14px;font-size:.8rem;font-weight:800;cursor:pointer;font-family:inherit">' + (selfReg ? '등록 후 공고로 돌아가기' : '공고로 돌아가기') + '</button>';
   host.insertBefore(bar, host.firstChild);
   document.getElementById('subReturnGo').onclick = () => {
     location.href = 'campaign.html?id=' + encodeURIComponent(id);

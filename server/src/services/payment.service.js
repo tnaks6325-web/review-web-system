@@ -576,7 +576,7 @@ async function listPaymentTargets(opts = {}) {
     // ★ 탭 설정(`tab_configs.transfer_bank`)은 관리자 대시보드 탭설정에서 예전부터 채워 온 칸인데
     //   M1 이 그것을 안 봐서, 공고가 없는 옛 작업이 전부 '이체은행 미지정' 으로 잠겨 있었다.
     /* ★ 결정 292 — 제품비 업체 · 리뷰비 우리: 리뷰비를 보낼 은행이 이체은행 값에 들어 있다(공고 → 탭 순서 · 같은 판정).
-       ★ 은행 판정 단일 출처 = resolveWorkBank (케이뱅크 미리 보내기 피드도 같은 함수를 읽는다 · 결정 447). */
+       ★ 은행 판정 단일 출처 = resolveWorkBank (케이뱅크 미리 보내기 피드도 같은 함수를 읽는다 · 결정 451). */
     const payout = _modeOf(key);
     const goodsByAdvertiser = payout.mode === 'split';
     const { bank, bankSource } = resolveWorkBank({
@@ -2653,7 +2653,7 @@ function financialFromPaymentItem(r){
    payoutMode:r.payoutMode,reviewFee:r.reviewFee,productPrice:r.productPrice,bank:r.bank,
    transferMemo:r.transferMemo,reasons:r.issues};
 }
-/** 작업(탭)들의 공고·탭 설정·리뷰오더 물건비 — 입금 대상 계산이 읽는 **그 로더 그대로**(케이뱅크 미리 보내기 피드가 은행·리뷰비를 같은 재료로 판정한다 · 결정 447).
+/** 작업(탭)들의 공고·탭 설정·리뷰오더 물건비 — 입금 대상 계산이 읽는 **그 로더 그대로**(케이뱅크 미리 보내기 피드가 은행·리뷰비를 같은 재료로 판정한다 · 결정 451).
  *  @returns {{campMap:object, tabMap:object}} 키 = `sheetId||tabName` */
 async function loadWorkPayoutMeta(db, sheetIds, tabNames) {
   return paymentDbContext.run(db, async () => {
