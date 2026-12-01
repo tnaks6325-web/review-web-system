@@ -12,7 +12,7 @@
  *   회차 지문(fingerprint)에 섞으면 인트라넷이 바뀐 연결을 다시 가져오지 못한다.
  *   판정 순서 = 탭 ↔ 계약 링크(trackb_settlement_links) > 그 탭의 작업오더(명시 링크 > 직접 연결)의 계약.
  *
- * ★ 케이뱅크 미리 보내기(결정 451) — summary 에 `works`(작업별 계획 금액·은행·마감·남은 줄)와 `kbank_balance` 를 **더한다**.
+ * ★ 케이뱅크 미리 보내기(결정 452) — summary 에 `works`(작업별 계획 금액·은행·마감·남은 줄)와 `kbank_balance` 를 **더한다**.
  *   인트라넷이 작업이 시작될 때 보낼 돈(계획 제품비 + 계획 리뷰비)을 장부에 올리고, 마감되면 상계한다. 여기서는 읽기만 한다.
  */
 'use strict';
@@ -164,7 +164,7 @@ async function batchItems(batchIds, db = pool) {
 }
 
 
-/* ══ 케이뱅크 미리 보내기 피드 (결정 451) ══════════════════════════════════════════════════
+/* ══ 케이뱅크 미리 보내기 피드 (결정 452) ══════════════════════════════════════════════════
  * works[] = 작업오더(시작일 ≥ WORKS_FROM)별 계획 금액·은행·마감·남은 줄. 인트라넷이 받아 「오늘 보낼 돈」·상계를 계산한다.
  *  · 은행 = payment.service.resolveWorkBank(입금관리와 같은 함수 · 공고 → 탭 → 물건비 자동판정) · 업체입금은 'advertiser'
  *  · planned_product = work_orders.pay_amount(= 작업 **합계** — workOrderPayAmounts.js 가 못 박은 정의). 제품비를 업체가 보내는 작업(제품비 업체)·
@@ -172,7 +172,7 @@ async function batchItems(batchIds, db = pool) {
  *  · review_fee_unit = resolveReviewFee(082 단일 출처: 구간표 → 공고 값 → 탭 값). work_orders.review_fee 는 읽지 않는다(대개 0 · 입금관리도 안 읽음).
  *    ★ 혼합 배송 리뷰비(delivery_review_fee_mix)는 줄마다 다르다 — 여기서는 기준 단가로 계획하고 마감 상계가 차이를 바로잡는다.
  *  · closed = 🏁 작업 마감(trackb_tab_finished, deleted_at IS NULL — 결정 087) 또는 옛 ⬛ 마감(tab_configs.is_closed — 결정 258).
- *    ★ 탭이 정확히 하나인 오더만 closed 가 될 수 있다 — 여러 탭 오더는 closed:false + tab_count(결정 451 · 인트라넷은 탭 하나 기준으로 상계한다).
+ *    ★ 탭이 정확히 하나인 오더만 closed 가 될 수 있다 — 여러 탭 오더는 closed:false + tab_count(결정 452 · 인트라넷은 탭 하나 기준으로 상계한다).
  *  · open_count/open_amount = **아직 못 나간 돈**:
  *      ① 대량이체에 담겼지만 아직 결과가 없는 줄(payment_batch_items.status='pending' — 건수·금액 그대로)
  *      ② 리뷰를 제출했는데 입금도 대량이체도 아직인 줄(review_index.is_submitted · 입금 칸 비어 있음 · payment_records 없음 · 대량이체 pending/paid 없음 ·
@@ -208,7 +208,7 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
       ORDER BY w.start_date, w.id`, [from]);
   if (!allWos.length) return [];
 
-  /* ★ 한 작업오더의 탭은 **여럿일 수 있다** — trackb_work_order_links 의 유일 색인은 탭당이지 오더당이 아니다(결정 451).
+  /* ★ 한 작업오더의 탭은 **여럿일 수 있다** — trackb_work_order_links 의 유일 색인은 탭당이지 오더당이 아니다(결정 452).
        그래서 연결된 탭을 **전부** 모은다. 순서 = 명시 Track B 링크(id 순) → 직접 연결(linked_tab_*) — tabLinks 와 같은 우선순위이고,
        맨 앞 탭이 화면에 보이는 주 탭(sheet_id·tab_name)이다. 같은 탭이 두 길로 잡히면 한 번만 센다. */
   const { rows: tabRows } = await db.query(
@@ -291,7 +291,7 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
   if (openTabs.size) {
     const list = [...openTabs.values()];
     /* ★ 「입금 원장이 있어 나간 줄」 = payment.paymentRecordLockSql — 입금 대상 목록과 **같은 한 조건**(사본 금지).
-         관리자가 잘못 적은 입금일을 지워 「미입금 정정」을 남긴 줄은 원장이 남아 있어도 다시 보낼 줄이다 → 남은 줄로 센다(결정 451). */
+         관리자가 잘못 적은 입금일을 지워 「미입금 정정」을 남긴 줄은 원장이 남아 있어도 다시 보낼 줄이다 → 남은 줄로 센다(결정 452). */
     const { rows } = await db.query(
       `WITH k AS (SELECT * FROM unnest($1::text[], $2::text[], $3::boolean[]) AS t(sheet_id, tab_name, is_split)),
             sub AS (

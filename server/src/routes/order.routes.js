@@ -2126,7 +2126,7 @@ router.get('/payback-ledger/summary', async (req, res, next) => {
   try {
     if (!_paybackLedgerAuth(req, res)) return;
     const [batches, tabs] = await Promise.all([paybackLedgerFeed.batchSummaries(), paybackLedgerFeed.tabLinks()]);
-    // 케이뱅크 미리 보내기(결정 451) — 기존 키는 그대로, 두 키만 더한다. 계산이 실패하면 **그 키만 싣지 않는다**(빈 목록·0 으로 꾸미지 않는다).
+    // 케이뱅크 미리 보내기(결정 452) — 기존 키는 그대로, 두 키만 더한다. 계산이 실패하면 **그 키만 싣지 않는다**(빈 목록·0 으로 꾸미지 않는다).
     const [worksR, balR] = await Promise.allSettled([paybackLedgerFeed.works(), paybackLedgerFeed.kbankBalance()]);
     const extra = {};
     if (worksR.status === 'fulfilled') extra.works = worksR.value;

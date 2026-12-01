@@ -154,7 +154,7 @@ function _formAccountFirst() { return process.env.PAYMENT_FORM_ACCOUNT_FIRST !==
  *  · ★ 결정 292 — ① 업체가 자기 입금 기록을 비운 것(created_by 업체#…)은 우리 원장을 푸는 정정이 아니다
  *    ② split 후보 작업에서는 이 예외를 쓰지 않는다 — 그 작업의 입금 칸은 업체 제품비 기록이라, 칸을 비워도 우리 리뷰비는 나간 돈이다.
  * @param {string} splitSql  그 줄의 작업이 split 인지 말하는 SQL 불리언 식(없으면 'FALSE'). 바깥 쿼리의 줄 별칭은 `ri`(sheet_id·tab_name·row_index).
- * 사본을 만들지 말 것 — 피드가 입금관리보다 적게 「남은 줄」을 세면 정정된 줄이 상계에서 빠진다(결정 451).
+ * 사본을 만들지 말 것 — 피드가 입금관리보다 적게 「남은 줄」을 세면 정정된 줄이 상계에서 빠진다(결정 452).
  */
 function paymentRecordLockSql(splitSql = 'FALSE') {
   return `NOT EXISTS (
@@ -590,7 +590,7 @@ async function listPaymentTargets(opts = {}) {
     // ★ 탭 설정(`tab_configs.transfer_bank`)은 관리자 대시보드 탭설정에서 예전부터 채워 온 칸인데
     //   M1 이 그것을 안 봐서, 공고가 없는 옛 작업이 전부 '이체은행 미지정' 으로 잠겨 있었다.
     /* ★ 결정 292 — 제품비 업체 · 리뷰비 우리: 리뷰비를 보낼 은행이 이체은행 값에 들어 있다(공고 → 탭 순서 · 같은 판정).
-       ★ 은행 판정 단일 출처 = resolveWorkBank (케이뱅크 미리 보내기 피드도 같은 함수를 읽는다 · 결정 451). */
+       ★ 은행 판정 단일 출처 = resolveWorkBank (케이뱅크 미리 보내기 피드도 같은 함수를 읽는다 · 결정 452). */
     const payout = _modeOf(key);
     const goodsByAdvertiser = payout.mode === 'split';
     const { bank, bankSource } = resolveWorkBank({
@@ -2671,7 +2671,7 @@ function financialFromPaymentItem(r){
    payoutMode:r.payoutMode,reviewFee:r.reviewFee,productPrice:r.productPrice,bank:r.bank,
    transferMemo:r.transferMemo,reasons:r.issues};
 }
-/** 작업(탭)들의 공고·탭 설정·리뷰오더 물건비 — 입금 대상 계산이 읽는 **그 로더 그대로**(케이뱅크 미리 보내기 피드가 은행·리뷰비를 같은 재료로 판정한다 · 결정 451).
+/** 작업(탭)들의 공고·탭 설정·리뷰오더 물건비 — 입금 대상 계산이 읽는 **그 로더 그대로**(케이뱅크 미리 보내기 피드가 은행·리뷰비를 같은 재료로 판정한다 · 결정 452).
  *  @returns {{campMap:object, tabMap:object, failed:boolean}} 키 = `sheetId||tabName` */
 async function loadWorkPayoutMeta(db, sheetIds, tabNames) {
   return paymentDbContext.run(db, async () => {

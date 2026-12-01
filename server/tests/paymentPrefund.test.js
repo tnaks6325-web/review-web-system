@@ -1,5 +1,5 @@
 /**
- * 회귀가드 — 입금관리 「케이뱅크 미리 보낸 돈」 (결정 451 · 계약 B 소비 쪽)
+ * 회귀가드 — 입금관리 「케이뱅크 미리 보낸 돈」 (결정 452 · 계약 B 소비 쪽)
  *
  * 고정하는 것(완화 금지):
  *   §1 서버는 인트라넷 GET /api/review-paybacks/prefund 를 서버간 키(X-Api-Key 헤더)로 부르고 검증된 칸만 옮겨 담는다(다시 계산하지 않는다)
@@ -44,7 +44,7 @@ function freshSvc() {
 }
 
 (async () => {
-  console.log('\n▶ paymentPrefund 회귀가드 (결정 451)\n');
+  console.log('\n▶ paymentPrefund 회귀가드 (결정 452)\n');
   const realFetch = global.fetch;
   const savedEnv = { k: process.env.INTRANET_API_KEY, b: process.env.INTRANET_API_BASE };
   process.env.INTRANET_API_KEY = 'k-test'; process.env.INTRANET_API_BASE = 'https://intra.test';
