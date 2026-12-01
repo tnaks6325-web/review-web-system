@@ -1355,6 +1355,55 @@ async function intranetPaybackGauge({ force = false } = {}) {
   } finally { clearTimeout(timer); }
 }
 
+// 입금관리 「케이뱅크 미리 보낸 돈」(결정 452) — 인트라넷 계좌관리 › 리뷰 페이백이 계산·보관한 숫자를 받아 그대로 보여 준다(단일 출처 = 인트라넷 · 쓰기 0).
+//   인트라넷 GET /api/review-paybacks/prefund(게이지와 같은 서버간 키 · 이 GET 하나만 열림) · 합계·작업별 숫자만(리뷰어 이름 없음).
+//   게이지(결정 296)와 같은 규율 — 15초까지 기다림 · 1분 캐시 · 막힘/오류/모양 다름/연결 실패 = 0 으로 꾸미지 않고 ok:false.
+const PAYBACK_PREFUND_CACHE_MS = 60 * 1000;
+const PAYBACK_PREFUND_STATES = new Set(['to_send', 'sent', 'settle_proposed', 'settled', 'old_method']);
+let _paybackPrefundCache = { at: 0, data: null };
+function _prefundNum(v) { return typeof v === 'number' && Number.isFinite(v) ? v : null; }
+/** 인트라넷 응답 → 화면용(검증된 칸만). 모양이 다르면 null — 호출부가 ok:false 로 접는다. 순수 함수(시험 대상). */
+function normalizePaybackPrefund(j) {
+  if (!j || j.ok !== true || !j.today || typeof j.today !== 'object' || !Array.isArray(j.works)) return null;
+  const t = j.today;
+  const today = {};
+  for (const k of ['total', 'new_works_total', 'new_works_count', 'settle_total', 'settle_count', 'manual_total', 'sent_today']) {
+    const n = _prefundNum(t[k]);
+    if (n == null) return null;   // 하나라도 숫자가 아니면 모양이 다른 것 — 빈 칸을 0 으로 채우지 않는다
+    today[k] = n;
+  }
+  const works = [];
+  for (const w of j.works.slice(0, 5000)) {
+    if (!w || typeof w.sheet_id !== 'string' || typeof w.tab_name !== 'string' || !PAYBACK_PREFUND_STATES.has(w.state)) continue;
+    const prefunded = _prefundNum(w.prefunded), paid = _prefundNum(w.paid), remaining = _prefundNum(w.remaining);
+    if (w.state !== 'old_method' && (prefunded == null || paid == null || remaining == null)) continue;
+    works.push({ sheet_id: w.sheet_id, tab_name: w.tab_name, state: w.state, prefunded, paid, remaining, settle_diff: _prefundNum(w.settle_diff) });
+  }
+  return {
+    from: typeof j.from === 'string' ? j.from.slice(0, 10) : null,
+    generatedAt: typeof j.generated_at === 'string' ? j.generated_at : null,
+    today, works,
+  };
+}
+async function intranetPaybackPrefund({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && _paybackPrefundCache.data && now - _paybackPrefundCache.at < PAYBACK_PREFUND_CACHE_MS) return _paybackPrefundCache.data;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const resp = await fetch(`${_intranetBase()}/api/review-paybacks/prefund`, { signal: ctrl.signal, headers: _intranetHeaders() });
+    if (!resp.ok) return { ok: false, error: resp.status === 403 || resp.status === 401 ? 'intranet_denied' : 'intranet_error' };
+    const n = normalizePaybackPrefund(await resp.json());
+    if (!n) return { ok: false, error: 'intranet_error' };
+    const data = { ok: true, ...n, fetchedAt: now };
+    _paybackPrefundCache = { at: now, data };
+    return data;
+  } catch (e) {
+    logger.warn(`[trackB] 인트라넷 케이뱅크 미리 보낸 돈 조회 실패: ${e.message}`);
+    return { ok: false, error: 'intranet_unreachable' };
+  } finally { clearTimeout(timer); }
+}
+
 // 계약 검색(링크 UI). C-번호/업체명/작업명 — 인트라넷 범용 테이블 검색 프록시. 이름·상태·금액만 추림.
 let _intraSalesCache = { at: 0, q: null, rows: null };
 async function intranetSalesSearch({ q = '', limit = 30 } = {}) {
@@ -7297,7 +7346,7 @@ module.exports = {
   isRegisteredIntranetAdvertiser, findSameAdvertiser, intranetAdvertiserIndex,
   intranetAdvertisers, intranetStaffUsers, setAdvertiserInadPm,
   intranetSalesSearch,
-  intranetPaybackGauge,
+  intranetPaybackGauge, intranetPaybackPrefund, normalizePaybackPrefund,
   advertiserForTab,
   intranetSalesForAdvertiser,
   contractCandidatesForTab,

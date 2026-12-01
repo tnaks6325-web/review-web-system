@@ -117,6 +117,22 @@ function normalizeBankChoice(v) {
 /** `tab_configs.transfer_bank` 에 **되돌려 쓸 때** 의 표기(= 기존 화면이 읽는 한글 라벨) */
 function tabBankLabel(bank) { return BANK_LABEL[bank] || ''; }
 
+/**
+ * 한 작업의 **리뷰비·제품비가 나가는 은행** — 입금관리(listPaymentTargets)와 인트라넷 피드(works)가 같이 읽는 단일 출처.
+ * 순서 = 제품비 업체(split)면 그 안의 은행 → 공고 이체은행 → 탭 이체은행 → 작업오더 물건비 자동판정(현금=하나 · 계산서/수수료=케이뱅크).
+ * @returns {{mode:'ours'|'advertiser'|'split', bank:'kbank'|'hana'|null, bankSource:'campaign'|'tab'|'auto'|null}}
+ *   mode 'advertiser'(업체입금)는 우리가 보내지 않는 작업이다 — 입금관리는 이 작업을 따로 보류하고, bank 는 위 순서의 값 그대로다.
+ */
+function resolveWorkBank({ campRaw, tabRaw, goodsCostType } = {}) {
+  const payout = payoutModeFrom(campRaw, tabRaw);
+  if (payout.mode === 'split') return { mode: 'split', bank: payout.bank, bankSource: payout.source };
+  const campBank = normalizeBankChoice(campRaw);
+  const tabBank = normalizeBankChoice(tabRaw);
+  const autoBank = bankFromGoodsCostType(goodsCostType);
+  const bank = campBank || tabBank || autoBank || null;
+  return { mode: payout.mode, bank, bankSource: campBank ? 'campaign' : tabBank ? 'tab' : bank ? 'auto' : null };
+}
+
 /** 입금관리의 담당자는 `utils/workManager.resolveWorkManager` 를 그대로 부른다(사본 금지).
  *  판정 규칙·사고 경위는 그 함수의 문서를 참고 — 여기서 다시 적으면 두 문서가 갈린다. */
 
@@ -129,6 +145,37 @@ function _int(v) {
  *  ★ **호출 시점에 읽는다** — Railway 에서 `PAYMENT_FORM_ACCOUNT_FIRST=0` 만 넣으면
  *    재배포 없이 종전 동작(등록 계좌 우선)으로 즉시 되돌아간다. */
 function _formAccountFirst() { return process.env.PAYMENT_FORM_ACCOUNT_FIRST !== '0'; }
+
+/**
+ * 「이 줄에 우리 입금 원장(payment_records)이 있어 다시 보내지 않는다」 — 입금 대상 목록과 인트라넷 피드(works.open_count)가 **같이 읽는** 단일 조건.
+ *  · 원장은 줄을 잠근다(실제 입금 원장은 성공했는데 작업보드 표시·장부 재생성만 누락된 경우도 재지급 대상으로 살려내지 않는다).
+ *  · 단, 관리자가 나중에 그 줄을 '미입금'으로 명시 정정(participant_edits is_paid=false · setWorkdeskDepositDateInTx)하면 **그 정정보다 이른 원장**만 푼다.
+ *    정정 뒤에 새 입금 원장이 생기면 시각 비교로 다시 잠겨 중복 이체를 막는다.
+ *  · ★ 결정 292 — ① 업체가 자기 입금 기록을 비운 것(created_by 업체#…)은 우리 원장을 푸는 정정이 아니다
+ *    ② split 후보 작업에서는 이 예외를 쓰지 않는다 — 그 작업의 입금 칸은 업체 제품비 기록이라, 칸을 비워도 우리 리뷰비는 나간 돈이다.
+ * @param {string} splitSql  그 줄의 작업이 split 인지 말하는 SQL 불리언 식(없으면 'FALSE'). 바깥 쿼리의 줄 별칭은 `ri`(sheet_id·tab_name·row_index).
+ * 사본을 만들지 말 것 — 피드가 입금관리보다 적게 「남은 줄」을 세면 정정된 줄이 상계에서 빠진다(결정 452).
+ */
+function paymentRecordLockSql(splitSql = 'FALSE') {
+  return `NOT EXISTS (
+        SELECT 1
+          FROM payment_records pr
+         WHERE pr.sheet_id = ri.sheet_id AND pr.tab_name = ri.tab_name
+           AND pr.row_index = ri.row_index
+           AND (${splitSql} OR NOT EXISTS (
+             SELECT 1
+               FROM campaign_participants cp
+               JOIN participant_edits pe
+                 ON pe.sheet_id = cp.sheet_id AND pe.tab_name = cp.tab_name
+                AND ((pe.anchor_type = 'order' AND cp.order_submission_id::text = pe.anchor_value)
+                  OR (pe.anchor_type = 'manual' AND cp.id::text = pe.anchor_value)
+                  OR (pe.anchor_type = 'identity' AND cp.identity_key = pe.anchor_value))
+              WHERE cp.sheet_id = ri.sheet_id AND cp.tab_name = ri.tab_name
+                AND cp.seq = ri.row_index AND cp.deleted_at IS NULL AND cp.active = TRUE
+                AND pe.field = 'is_paid' AND pe.kind = 'bool' AND pe.value_bool = FALSE
+                AND left(COALESCE(pe.created_by, ''), 3) <> '업체#'
+                AND pe.reverted_at IS NULL AND pe.created_at > pr.paid_at)))`;
+}
 
 /* ══════════════════════════════════════════════════════════
    1) 입금대상 추출
@@ -217,24 +264,7 @@ async function listPaymentTargets(opts = {}) {
     // 정정 후 새 입금 원장이 생기면 시각 비교로 다시 잠겨 중복 이체를 막는다.
     // ★ 결정 292 — ① 업체가 자기 입금 기록을 비운 것(created_by 업체#…)은 우리 원장을 푸는 정정이 아니다
     //   ② split 후보 작업에서는 이 예외를 쓰지 않는다 — 그 작업의 입금 칸은 업체 제품비 기록이라, 칸을 비워도 우리 리뷰비는 나간 돈이다.
-    `NOT EXISTS (
-        SELECT 1
-          FROM payment_records pr
-         WHERE pr.sheet_id = ri.sheet_id AND pr.tab_name = ri.tab_name
-           AND pr.row_index = ri.row_index
-           AND (${inSplit} OR NOT EXISTS (
-             SELECT 1
-               FROM campaign_participants cp
-               JOIN participant_edits pe
-                 ON pe.sheet_id = cp.sheet_id AND pe.tab_name = cp.tab_name
-                AND ((pe.anchor_type = 'order' AND cp.order_submission_id::text = pe.anchor_value)
-                  OR (pe.anchor_type = 'manual' AND cp.id::text = pe.anchor_value)
-                  OR (pe.anchor_type = 'identity' AND cp.identity_key = pe.anchor_value))
-              WHERE cp.sheet_id = ri.sheet_id AND cp.tab_name = ri.tab_name
-                AND cp.seq = ri.row_index AND cp.deleted_at IS NULL AND cp.active = TRUE
-                AND pe.field = 'is_paid' AND pe.kind = 'bool' AND pe.value_bool = FALSE
-                AND left(COALESCE(pe.created_by, ''), 3) <> '업체#'
-                AND pe.reverted_at IS NULL AND pe.created_at > pr.paid_at)))`,
+    paymentRecordLockSql(inSplit),
   ];
   /* ★ 결정 247(2026-10-15 사용자 요청 "업체입금이면 리뷰 등록 여부와 상관없이 계좌 상시 공개") — **업체 화면 계좌 전용 모드**.
        리뷰 제출·입금·회차·종결·현금영수증 같은 "지금 보낼 건인가" 조건을 모두 빼고, 그 작업의 **모든 참여 줄**의 송금 계좌만 계산한다.
@@ -559,14 +589,14 @@ async function listPaymentTargets(opts = {}) {
     // 은행 우선순위 = 공고(사람이 정한 값) → **탭 설정** → 작업오더 물건비 자동판정.
     // ★ 탭 설정(`tab_configs.transfer_bank`)은 관리자 대시보드 탭설정에서 예전부터 채워 온 칸인데
     //   M1 이 그것을 안 봐서, 공고가 없는 옛 작업이 전부 '이체은행 미지정' 으로 잠겨 있었다.
-    const campBank = normalizeBankChoice(camp && camp.transferBank);
-    const tabBank = normalizeBankChoice(tab && tab.transferBank);
-    const autoBank = bankFromGoodsCostType((camp && camp.goodsCostType) || (tab && tab.goodsCostType));
-    /* ★ 결정 292 — 제품비 업체 · 리뷰비 우리: 리뷰비를 보낼 은행이 이체은행 값에 들어 있다(공고 → 탭 순서 · 같은 판정). */
+    /* ★ 결정 292 — 제품비 업체 · 리뷰비 우리: 리뷰비를 보낼 은행이 이체은행 값에 들어 있다(공고 → 탭 순서 · 같은 판정).
+       ★ 은행 판정 단일 출처 = resolveWorkBank (케이뱅크 미리 보내기 피드도 같은 함수를 읽는다 · 결정 452). */
     const payout = _modeOf(key);
     const goodsByAdvertiser = payout.mode === 'split';
-    const bank = goodsByAdvertiser ? payout.bank : (campBank || tabBank || autoBank || null);
-    const bankSource = goodsByAdvertiser ? payout.source : campBank ? 'campaign' : tabBank ? 'tab' : bank ? 'auto' : null;
+    const { bank, bankSource } = resolveWorkBank({
+      campRaw: camp && camp.transferBank, tabRaw: tab && tab.transferBank,
+      goodsCostType: (camp && camp.goodsCostType) || (tab && tab.goodsCostType),
+    });
     const bankAuto = bankSource === 'auto';
 
     const resolved = acct ? resolveBank(acct.bankName) : null;
@@ -934,7 +964,11 @@ async function _loadCampaigns(sheetIds, tabNames) {
       }
       for (const k of Object.keys(map)) map[k].schedules = by.get(map[k].id) || [];
     }
-  } catch (e) { logger.warn('[payment] 리뷰비 구간 조회 실패(기존 값 사용): ' + e.message); }
+  } catch (e) {
+    logger.warn('[payment] 리뷰비 구간 조회 실패(기존 값 사용): ' + e.message);
+    // 입금 대상 계산은 종전대로 공고 값으로 계속한다(fail-soft). 다만 **실패했다는 사실**은 피드가 볼 수 있게 남긴다(열거되지 않는 표식 — 키 목록·순회 불변).
+    Object.defineProperty(map, 'schedulesFailed', { value: true, enumerable: false });
+  }
   return map;
 }
 
@@ -2637,6 +2671,16 @@ function financialFromPaymentItem(r){
    payoutMode:r.payoutMode,reviewFee:r.reviewFee,productPrice:r.productPrice,bank:r.bank,
    transferMemo:r.transferMemo,reasons:r.issues};
 }
+/** 작업(탭)들의 공고·탭 설정·리뷰오더 물건비 — 입금 대상 계산이 읽는 **그 로더 그대로**(케이뱅크 미리 보내기 피드가 은행·리뷰비를 같은 재료로 판정한다 · 결정 452).
+ *  @returns {{campMap:object, tabMap:object, failed:boolean}} 키 = `sheetId||tabName` */
+async function loadWorkPayoutMeta(db, sheetIds, tabNames) {
+  return paymentDbContext.run(db, async () => {
+    const [campMap, tabMap] = await Promise.all([_loadCampaigns(sheetIds, tabNames), _loadTabMeta(sheetIds, tabNames)]);
+    // failed = 탭 설정 또는 리뷰비 구간표를 못 읽었다 — 입금 대상 계산은 fail-soft 로 계속하지만 피드는 이 값을 믿고 계획 금액을 만들면 안 된다.
+    return { campMap, tabMap, failed: !!(tabMap.failed || campMap.schedulesFailed) };
+  });
+}
+
 /** Reuse the complete production account precedence, fee and payout resolver, not a second policy. */
 async function resolveDualFinancialContext(db, target) {
   return paymentDbContext.run(db, async () => {
@@ -2652,7 +2696,7 @@ module.exports = {
   resolveDualFinancialContext,
   campaignForTab,
 
-  BANK_LABEL, bankFromGoodsCostType, goodsCostSaysAdvertiser, normalizeBankChoice, tabBankLabel, tabSheetUrl,
+  BANK_LABEL, bankFromGoodsCostType, goodsCostSaysAdvertiser, normalizeBankChoice, resolveWorkBank, loadWorkPayoutMeta, paymentRecordLockSql, tabBankLabel, tabSheetUrl,
   listPaymentTargets, createBatch, cancelBatch, listBatches, getBatch, markDownloaded,
   checkBatchReceiptEligibility,
   buildWorkbook, batchFileName, batchFileFormat,
