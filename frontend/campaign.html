@@ -714,12 +714,15 @@ function _silentReloginStart(){
 }
 async function _silentRelogin(id, st){
   let msg = '';
+  const WAIT = '로그인 정보를 확인하고 있어요…';
+  const clearWait = () => { const t = $('toast'); if(t && t.textContent === WAIT){ t.style.display = 'none'; } };   // 끝나면 걷는다 — 창 [취소]를 덮지 않게
   try{
-    toast('로그인 정보를 확인하고 있어요…');
+    toast(WAIT);
     const r = await _campFetch(API_BASE_URL + '/api/reviewer/verify?phone8=' + encodeURIComponent(id.phone8) + '&name=' + encodeURIComponent(id.name));
     const j = r.j;
     if(_campTempFail(r)) msg = _CAMP_MSG_SERVER;                         // 서버 일시 오류를 「등록된 리뷰어 없음」으로 말하지 않는다(결정 397)
     else if(j && j.ok && j.reviewerToken){
+      clearWait();
       saveSession(j.name || id.name, id.phone8, j.reviewerToken);
       st.phase = 0; st.okAt = Date.now();
       const fn = _afterLogin; _afterLogin = null;
@@ -728,6 +731,7 @@ async function _silentRelogin(id, st){
     }
     else msg = (j && j.error) || '';
   }catch(e){ msg = _campErrText(e); }
+  clearWait();
   st.phase = 2;                      // 이 화면에서는 다시 조용히 확인하지 않는다 — needLogin 이 곧장 창을 열고(칸 채움) 창 여는 곳은 한 곳으로 둔다
   needLogin(_afterLogin);
   if(msg) _liMsg(msg);

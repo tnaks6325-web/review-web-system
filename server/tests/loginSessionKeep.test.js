@@ -247,14 +247,14 @@ function campWorld({ user, fetchPlan = [], ssKeys, rapp } = {}) {
   if (rapp) ls.setItem('rapp_reviewer_auth', JSON.stringify(rapp));
   Object.entries(ssKeys || {}).forEach(([k, v]) => ss.setItem(k, v));
   const el = (id) => ({ id, value: '', textContent: '', style: { display: '' } });
-  const els = { liName: el('liName'), liPhone: el('liPhone'), loginSheet: el('loginSheet'), liMsg: Object.assign(el('liMsg'), { style: { display: 'none' } }) };
+  const els = { liName: el('liName'), liPhone: el('liPhone'), loginSheet: el('loginSheet'), liMsg: Object.assign(el('liMsg'), { style: { display: 'none' } }), toast: el('toast') };
   const log = { toasts: [], fetches: [], opened: 0, after: 0 };
   const plan = fetchPlan.slice();
   const sb = {
     console, JSON, String, Number, Date, Promise, encodeURIComponent, setTimeout, clearTimeout,
     localStorage: ls, sessionStorage: ss, API_BASE_URL: 'http://api.test', CAMP_ID: 'c1',
     document: { getElementById: (id) => els[id] || null },
-    toast: (m) => log.toasts.push(m), _sheetOpen: (id) => { log.opened++; els[id].style.display = 'flex'; }, _sheetClose: (id) => { els[id].style.display = 'none'; },
+    toast: (m) => { log.toasts.push(m); els.toast.textContent = m; els.toast.style.display = 'block'; }, _sheetOpen: (id) => { log.opened++; els[id].style.display = 'flex'; }, _sheetClose: (id) => { els[id].style.display = 'none'; },
     _CAMP_MSG_SERVER: '서버에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요.',
     _campFetch: async (url, opts, o) => {
       log.fetches.push({ url, o });
@@ -291,6 +291,8 @@ test('L1-1 기기에 저장된 이름·번호가 있으면 본인 확인 창 대
   assert.strictEqual(u.searchParams.get('name'), '김예시');
   assert.ok(!w.log.fetches[0].o || !w.log.fetches[0].o.timeoutMs || w.log.fetches[0].o.timeoutMs === 15000, '15초(홈·공고 공통) 제한');
   assert.strictEqual(w.log.opened, 0, '성공하면 창은 한 번도 안 뜬다');
+  assert.deepStrictEqual(w.log.toasts, ['로그인 정보를 확인하고 있어요…'], '기다리는 동안 한 줄 안내');
+  assert.strictEqual(w.els.toast.style.display, 'none', '끝나면 안내를 걷는다');
   assert.strictEqual(w.run('globalThis.__after'), 1, '이어서 한 번');
   assert.ok(w.run('getSession()'), '공용 로그인이 기존 쓰기 함수(saveSession)로 적혔다');
   assert.ok(w.raw().expAt > Date.now() + 11 * H);
@@ -309,6 +311,7 @@ test('L1-2 조용한 확인이 거절·끊김·서버 오류로 끝나면 그제
     assert.strictEqual(w.els.liName.value, '김예시', k + ': 이름 채움');
     assert.strictEqual(w.els.liPhone.value, '00000000', k + ': 번호 채움');
     assert.strictEqual(w.els.liMsg.textContent, expectMsg, k + ': 창 안 안내');
+    assert.strictEqual(w.els.toast.style.display, 'none', k + ': 기다림 안내가 창의 [취소]를 덮지 않는다');
     assert.strictEqual(w.run('getSession()'), null, k + ': 로그인 안 됨');
     // 같은 화면에서 또 필요하면 조용한 확인을 되풀이하지 않고 곧장 창(실패를 되풀이하며 기다리게 하지 않는다)
     w.run('hideSheet()'); w.run('needLogin(() => {})');
