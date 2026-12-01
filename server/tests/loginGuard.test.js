@@ -329,7 +329,7 @@ const freshIp = () => `20.0.0.${++ipSeq}`;
   });
   await t('홈·공고 창은 서버 error 를 그대로 보인다(문구 사본 없음) · 429 도 같은 길', () => {
     assert.ok(/showToast\(json\.error \|\|/.test(home), '홈 doLogin');
-    assert.ok(/const msg = j && j\.error \? j\.error :/.test(camp), '공고 doVerify');
+    assert.ok(/const msg = j && j\.error \? j\.error :|_liMsg\(j && j\.error \? j\.error :/.test(camp), '공고 doVerify');   // 결정 446 이 실패 안내를 창 안 문장으로 옮긴 뒤의 모양도 같은 뜻(서버 error 그대로)
     assert.ok(!home.includes('이용이 제한된 계정입니다') && !camp.includes('이용이 제한된 계정입니다'), '문구는 서버 한 곳');
   });
   await t('가입 화면: 전화번호 칸 가까이에 「010 번호만 가입할 수 있어요」 한 줄(작은 안내 글씨)', () => {

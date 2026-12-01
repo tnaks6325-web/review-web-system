@@ -309,7 +309,7 @@ test('M4-2 서버 GET /api/reviewer/verify — DB 끊김 500 은 한국어 고�
     const router = require('../src/routes/reviewer.routes');
     const layer = router.stack.find((l) => l.route && l.route.path === '/verify' && l.route.methods.get);
     assert.ok(layer, 'GET /verify 라우트');
-    const handler = layer.route.stack[0].handle;
+    const handler = layer.route.stack[layer.route.stack.length - 1].handle;   // 결정 448 로 앞에 시도 제한 미들웨어가 붙었다 — 본 처리기는 맨 끝
     const out = { status: 200, body: null };
     const res = { status(c) { out.status = c; return this; }, json(b) { out.body = b; return this; } };
     await handler({ query: { name: '김예시', phone8: '12345678' } }, res, (e) => { out.next = e; });
