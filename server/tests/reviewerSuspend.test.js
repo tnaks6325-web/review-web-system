@@ -385,8 +385,8 @@ const ENDPOINTS = [
       dual: 'server/src/routes/dualChannelHttp.routes.js', cap: 'server/src/routes/purchaseCapture.routes.js', reviewer: 'server/src/routes/reviewer.routes.js' };
     const count = (f, re) => (read(f).match(re) || []).length;
     assert.equal(count(files.campaign, /assertReviewerActive\(/g), 1);
-    assert.equal(count(files.submit, /assertReviewerActive\(/g), 6);   // review·qna·booking·receipt 4 + order 2(한 입구 /order 의 일반·동시진행 두 갈래)
-    assert.equal(count(files.diag, /assertReviewerActive\(/g), 2);
+    assert.equal(count(files.submit, /assertReviewerActive\(/g), 8);   // review·qna·booking·receipt 4 + order 2(한 입구 /order 의 일반·동시진행 두 갈래) + 홀드 소유자 확인 2(`_assertHoldOwnerActive` — 소유자 id 갈래·번호 갈래 · 「리뷰 보강」)
+    assert.equal(count(files.diag, /assertReviewerActive\(/g), 3);   // review-upload·image-upload 헤더 확인 2 + image-upload 캡처 세션 주문 소유자 확인 1(「리뷰 보강」)
     assert.equal(count(files.dual, /rejectSuspendedReviewer/g), 2);   // import + 준비 상태 래퍼 한 곳(suspendedGate — 구매 3 · 리뷰 2 입구가 이것을 탄다)
     assert.equal(count(files.dual, /suspendedGate\('/g), 2);
     assert.equal(count(files.cap, /rejectSuspendedReviewer/g), 2);   // import + reviewerWrite 묶음 한 곳(supplements·check-requests 두 입구)

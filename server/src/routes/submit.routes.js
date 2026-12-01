@@ -590,7 +590,7 @@ async function _authoritativeHold(ctx) {
   if (!ctx || !ctx.applicationId || !ctx.holdToken) return ctx;
   try {
     const { rows } = await pool.query(
-      `SELECT ca.phone8, ca.option_key, ca.owner_phone8, ca.blog_url, ca.status,
+      `SELECT ca.phone8, ca.option_key, ca.owner_phone8, ca.owner_reviewer_id, ca.blog_url, ca.status,
               ca.order_submission_id, ca.late_order_id, ca.applied_at,
               ca.purchase_qty, ca.qty_tier_amount, ca.qna_slot_id, ca.booking_slot_id, ca.receipt_pool_id,
               co.unit_kind AS unit_kind,
@@ -619,6 +619,9 @@ async function _authoritativeHold(ctx) {
     const srv = String(rows[0].phone8 || '').replace(/\D/g, '').slice(-8);
     const ownerPhone8 = String(rows[0].owner_phone8 || '').replace(/\D/g, '').slice(-8);
     ctx.isSub = ownerPhone8.length === 8 && srv.length === 8 && ownerPhone8 !== srv;
+    // ★ 결정 450 — 이 홀드의 주인(본계정 id · 번호). 구매양식의 정지 확인은 헤더·본문 번호가 아니라 이 값도 본다(`_assertHoldOwnerActive`).
+    ctx.ownerReviewerId = rows[0].owner_reviewer_id ? String(rows[0].owner_reviewer_id) : null;
+    ctx.ownerPhone8 = ownerPhone8.length === 8 ? ownerPhone8 : '';
     if (srv.length === 8 && srv !== ctx.phone8) {
       logger.warn(`[submit/order] holdPhone8 보정 app=${ctx.applicationId} ` +
         `클라=${ctx.phone8 || '∅'} → 서버=***${srv.slice(-4)} (구버전 프론트/문맥 불일치 의심)`);
@@ -662,6 +665,25 @@ async function _authoritativeHold(ctx) {
     logger.warn(`[submit/order] 홀드 서버확정 실패(클라값 유지): ${e.message}`);
     return ctx;                                       // fail-open — 라이브 핫패스 보호
   }
+}
+
+/** ★ 결정 450 「리뷰 보강」 — 구매양식은 리뷰어 열쇠 없이 **홀드 열쇠(신청번호+홀드토큰)** 만으로도 받는다(서버가 홀드로 명의를 확정하는 길).
+ *  그 길이 실제로 믿고 일하는 신원 = 홀드가 가리키는 신청의 소유자 → 헤더·본문 번호와 별개로 그 소유자의 정지 여부를 같은 도우미로 본다.
+ *  이미 본 신원(헤더 열쇠의 소유자 · 본문 loginPhone8)과 같으면 다시 읽지 않는다. 홀드 미확인(verified 아님)·소유자 모름·조회 오류 = 통과(fail-open).
+ *  막으면 응답을 보내고 true. */
+async function _assertHoldOwnerActive(req, res, holdCtx, loginPhone8) {
+  if (!holdCtx || !holdCtx.verified) return false;
+  let hdrOwner = null;
+  try { hdrOwner = verifyReviewerSession(req.headers['x-reviewer-token']).ownerReviewerId || null; } catch (_) { hdrOwner = null; }
+  if (holdCtx.ownerReviewerId) {
+    if (hdrOwner && String(hdrOwner) === String(holdCtx.ownerReviewerId)) return false;
+    return assertReviewerActive(req, res, { ownerReviewerId: holdCtx.ownerReviewerId });
+  }
+  // 소유자 id 칸이 비어 있는 옛 홀드 — 소유자 번호(없으면 명의 번호)로 본다. 타계정 신청이면 소유자 번호가 본계정이다.
+  const own8 = holdCtx.ownerPhone8 || String(holdCtx.phone8 || '').replace(/\D/g, '').slice(-8);
+  const login8 = String(loginPhone8 || '').replace(/\D/g, '').slice(-8);
+  if (own8.length === 8 && own8 !== login8) return assertReviewerActive(req, res, { phone8: own8 });
+  return false;
 }
 
 /**
@@ -1293,6 +1315,7 @@ router.post('/order', async (req, res, next) => {
     const _idPhone8 = String(loginPhone8 || '').replace(/[^0-9]/g, '').slice(-8);
     // ★ 참여형 홀드 문맥(단일 출처, 063) — 신원게이트 owner 폴백·옵션 서버권위·확정 문맥 공용(1회 계산)
     const holdCtx = await _authoritativeHold(_campaignHoldCtx(b, loginPhone8));
+    if (await _assertHoldOwnerActive(req, res, holdCtx, loginPhone8)) return;   // ★ 결정 450 「리뷰 보강」 — 홀드 열쇠만 든 요청도 신청 소유자의 정지를 본다
     // ★ 결정 338 — 동시진행 공고는 일반(단일 구매처) 구매양식으로 받지 않는다(이미 접수된 묶음의 재전송 포함 · 쓰기 0).
     if (holdCtx && holdCtx.verified && holdCtx.dualCampaign) return _dualBundleRequired(res);
     /* ★ 결정 321: Q&A 자리에 묶인 신청은 구매양식으로 받지 않는다 — 구매가 없고, 이 길로 들어오면
