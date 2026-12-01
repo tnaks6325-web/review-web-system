@@ -2383,11 +2383,13 @@ async function _doLoginDirect() {
   try {
     const data = await gasGet({ action: "verifyReviewer", name, phone8 });
 
+    // ★ 결정 448 L6 ② — 서버가 정지·탈퇴 리뷰어의 로그인을 거절하며 status 와 안내 문구(error)를 준다. 문구는 서버 한 곳(홈·공고 창과 같은 말) —
+    //   서버가 문구를 안 주는 옛 응답일 때만 아래 대체 문구(서버와 같은 한국어).
     if (data.status === "정지" || data.status === "탈퇴") {
       _showLoginBlocked(
-        data.status === "탈퇴"
-          ? "탈퇴된 계정입니다. 재가입이 필요한 경우 관리자에게 문의해주세요."
-          : "이 계정은 현재 이용이 제한되었습니다. 관리자에게 문의해주세요."
+        data.error || (data.status === "탈퇴"
+          ? "탈퇴한 계정입니다."
+          : "이용이 제한된 계정입니다. 문의는 담당자에게 해 주세요.")
       );
       return;
     }

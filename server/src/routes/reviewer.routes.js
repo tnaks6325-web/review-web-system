@@ -5,7 +5,7 @@ const { lastRouteHandler } = require('../utils/routeHandlers');
 const _handlers = {};
 const jwt = require('jsonwebtoken');
 const { authMiddleware, adminOrMasterMiddleware } = require('../middleware/auth.middleware');
-const { registerLimiter, imageApiLimiter, intranetLoginLimiter } = require('../middleware/rateLimit.middleware');
+const { registerLimiter, loginAttemptGuard, imageApiLimiter, intranetLoginLimiter } = require('../middleware/rateLimit.middleware');
 const { issueCampaignTokenForIntranetAdmin } = require('../services/reviewerCampaignEditor.service');
 const {
   registerReviewer,
@@ -263,11 +263,17 @@ router.post('/home-session', async (req, res, next) => {
 });
 
 // GET /api/reviewer/verify — 리뷰어 인증 (GAS: verifyReviewer)
-router.get('/verify', async (req, res, next) => {
+//   ★ 결정 448 S1 ㉉ — loginAttemptGuard: 이름·번호가 빗나간 시도만 센다(주소별 30 · 주소+번호별 10 / 10분 → 429).
+//   정지·탈퇴 리뷰어(L6 ②)는 이름·번호가 맞아도 200 + ok:false + status + 안내 문구로 거절한다(표 없음).
+router.get('/verify', loginAttemptGuard, async (req, res, next) => {
   try {
     const { name, phone8 } = req.query;
     const result = await verifyReviewer(name, phone8);
-    if (!result.ok) return res.json(result);
+    if (!result.ok) {
+      const { _miss, ...publicFail } = result;
+      if (_miss) res.locals.loginMiss = true;
+      return res.json(publicFail);
+    }
     const reviewerToken = issueReviewerSession({
       ownerReviewerId: result._ownerReviewerId,
       loginName: result.name,
@@ -284,10 +290,12 @@ router.get('/verify', async (req, res, next) => {
 });
 
 // GET /api/reviewer/lookup — 전화번호로 이름 조회 (GAS: lookupPhone)
-router.get('/lookup', async (req, res, next) => {
+//   ★ 결정 448 S1 ㉉ — verify 와 같은 번호 찍어 보기 길이라 같은 제한(loginAttemptGuard)을 쓴다. 화면 소비처는 0곳.
+router.get('/lookup', loginAttemptGuard, async (req, res, next) => {
   try {
     const { phone8 } = req.query;
-    const result = await lookupPhone(phone8);
+    const { _miss, ...result } = await lookupPhone(phone8);
+    if (_miss) res.locals.loginMiss = true;
     res.json(result);
   } catch (err) {
     next(err);

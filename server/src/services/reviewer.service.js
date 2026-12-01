@@ -1,6 +1,26 @@
 const pool = require('../db/pool');
 const { mutateSubAccounts } = require('./reviewerIdentityCards.service');
 const { normalizeKakaoId, KAKAO_ID_HINT } = require('../utils/kakaoId');
+const { normalizeReviewerName } = require('../utils/reviewerName');
+
+/**
+ * ★ 결정 448 L6 ② — 이용 정지·탈퇴 리뷰어는 로그인하지 못한다(사용자 확정 2026-12-01).
+ *   칸 = reviewers.status(기본 'active'). 막는 값은 정확히 '정지'·'탈퇴' 두 글자뿐(앞뒤 공백·NFC 정리 뒤 비교) —
+ *   'inactive'(담당자 수동 접수가 따로 보는 값)·빈 값·모르는 값은 종전대로 통과한다(fail-open).
+ *   블랙리스트(결정 050 — 공고별 참여 불가)와 별개다. 비상 스위치 REVIEWER_STATUS_BLOCK_MODE=off.
+ *   문구는 이 서버 한 곳 — 홈·공고 창·제출 화면 모두 응답의 error 를 그대로 보인다.
+ */
+const REVIEWER_BLOCKED_MESSAGES = {
+  '정지': '이용이 제한된 계정입니다. 문의는 담당자에게 해 주세요.',
+  '탈퇴': '탈퇴한 계정입니다.',
+};
+const REVIEWER_BLOCKED_CODES = { '정지': 'REVIEWER_SUSPENDED', '탈퇴': 'REVIEWER_WITHDRAWN' };
+function reviewerStatusBlock(status) {
+  if (String(process.env.REVIEWER_STATUS_BLOCK_MODE || '').trim().toLowerCase() === 'off') return null;
+  const st = normalizeReviewerName(status);   // NFC·앞뒤 공백 정리(이름과 같은 규칙)
+  if (!Object.prototype.hasOwnProperty.call(REVIEWER_BLOCKED_MESSAGES, st)) return null;
+  return { ok: false, status: st, code: REVIEWER_BLOCKED_CODES[st], error: REVIEWER_BLOCKED_MESSAGES[st] };
+}
 
 /** 결정 226 C — 같은 번호·다른 이름 가입 처리. 기본 'block'(막고 가입된 이름 안내) · 비상 시 SAME_PHONE_REGISTER_MODE=allow(종전 타계정 자동 추가). */
 function samePhoneRegisterMode() {
@@ -11,7 +31,9 @@ function samePhoneRegisterMode() {
  * 리뷰어 등록 (GAS: registerReviewer)
  */
 async function registerReviewer({ name, phone, consent, sheetId, kakaoId, requireKakaoId }) {
-  if (!name || !name.trim()) return { ok: false, error: '이름을 입력하세요.' };
+  // ★ 결정 448 L4 — 이름은 NFC(완성형)로 정리해 저장·비교한다(자모 분리형 복사 이름).
+  const cleanName = normalizeReviewerName(name);
+  if (!cleanName) return { ok: false, error: '이름을 입력하세요.' };
   // ★ 카카오톡 아이디 — 리뷰어 본인 가입(/api/reviewer/register)에서만 필수(requireKakaoId).
   //   관리자 경유 등록(외부모집 수동제출)은 값이 없어도 된다(그 경로는 카톡 아이디를 모른다).
   const kakao = normalizeKakaoId(kakaoId);
@@ -60,7 +82,7 @@ async function registerReviewer({ name, phone, consent, sheetId, kakaoId, requir
       VALUES ($1, $2, $3, $4)
       ON CONFLICT (phone) DO NOTHING
       RETURNING *
-    `, [name.trim(), cleanPhone, true, kakao || '']);
+    `, [cleanName, cleanPhone, true, kakao || '']);
     if (result.rowCount > 0) _syncCardsSoon(result.rows, 'register');   // 결정 223 — 새 가입자 본인 카드를 바로 만든다
 
     if (result.rowCount === 0) {
@@ -69,8 +91,8 @@ async function registerReviewer({ name, phone, consent, sheetId, kakaoId, requir
         'SELECT id, name, sub_accounts FROM reviewers WHERE phone = $1', [cleanPhone]
       );
       const existing = rows[0] || {};
-      const existingName = (existing.name || '').trim();
-      const newName = name.trim();
+      const existingName = normalizeReviewerName(existing.name);   // 예전에 NFD 로 저장된 이름도 같은 이름으로 본다
+      const newName = cleanName;
 
       // 같은 이름으로 재등록 → 진짜 중복 (이미 등록된 본인)
       if (existingName === newName) {
@@ -106,7 +128,7 @@ async function registerReviewer({ name, phone, consent, sheetId, kakaoId, requir
       return { ok: true, name: newName, phone: cleanPhone, addedAsSubAccount: true, mainName: existingName };
     }
 
-    return { ok: true, name: name.trim(), phone: cleanPhone };
+    return { ok: true, name: cleanName, phone: cleanPhone };
   } catch (err) {
     throw new Error('리뷰어 등록 오류: ' + err.message);
   }
@@ -119,19 +141,31 @@ async function registerReviewer({ name, phone, consent, sheetId, kakaoId, requir
  * 3) 실패 시 원인별 세부 에러 메시지 반환
  */
 async function verifyReviewer(name, phone8) {
-  const n = (name || '').trim();
-  const p8 = (phone8 || '').replace(/[^0-9]/g, '');
+  const n = normalizeReviewerName(name);   // ★ 결정 448 L4 — NFC
+  const p8 = String(phone8 || '').replace(/[^0-9]/g, '');
   if (!n) return { ok: false, error: '이름을 입력하세요.', field: 'name' };
   if (p8.length !== 8) return { ok: false, error: '전화번호 뒤 8자리를 정확히 입력하세요.', field: 'phone' };
+  const r = await _matchReviewer(n, p8);
+  // ★ 결정 448 L6 — 이름·번호가 맞은 계정이 정지·탈퇴면 로그인표를 주지 않고 사유를 돌려준다(빗나간 시도로 세지 않는다).
+  if (r && r.ok) {
+    const blocked = reviewerStatusBlock(r._status);
+    if (blocked) return blocked;
+    const { _status, ...okResult } = r;
+    return okResult;
+  }
+  // ★ 결정 448 S1 ㉉ — 이름·번호가 안 맞은 결과에만 표시(로그인 시도 제한이 이것만 센다). 입력 검사 거절은 위에서 끝나 표시가 없다.
+  return r && !r.ok ? { ...r, _miss: true } : r;
+}
 
+async function _matchReviewer(n, p8) {
   // 1) 직접 매칭
   const { rows } = await pool.query(
-    'SELECT id, name, phone FROM reviewers WHERE phone8 = $1 AND name = $2 LIMIT 2', [p8, n]
+    'SELECT id, name, phone, status FROM reviewers WHERE phone8 = $1 AND name = $2 LIMIT 2', [p8, n]
   );
 
   if (rows.length === 1) {
     return {
-      ok: true, name: rows[0].name, phone: rows[0].phone,
+      ok: true, name: rows[0].name, phone: rows[0].phone, _status: rows[0].status,
       _ownerReviewerId: rows[0].id, _loginKind: 'self', _loginPhone8: p8,
     };
   }
@@ -144,7 +178,7 @@ async function verifyReviewer(name, phone8) {
   //   행도 매칭 대상에 포함한다 — 아래 JS 루프가 문자열이면 JSON.parse로 복구한다.
   //   (jsonb_array_length 는 스칼라에서 에러를 던지므로 jsonb_typeof 로 분기)
   const { rows: subRows } = await pool.query(
-    `SELECT id, name, phone, sub_accounts FROM reviewers
+    `SELECT id, name, phone, status, sub_accounts FROM reviewers
      WHERE sub_accounts IS NOT NULL
        AND ( (jsonb_typeof(sub_accounts) = 'array' AND jsonb_array_length(sub_accounts) > 0)
              OR jsonb_typeof(sub_accounts) = 'string' )`
@@ -157,7 +191,7 @@ async function verifyReviewer(name, phone8) {
       const subs = typeof row.sub_accounts === 'string' ? JSON.parse(row.sub_accounts) : row.sub_accounts;
       if (!Array.isArray(subs)) continue;
       for (const sub of subs) {
-        const subName = (sub.name || '').trim();
+        const subName = normalizeReviewerName(sub.name);
         const subPhone = (sub.phone || '').replace(/[^0-9]/g, '');
         const subPhone8 = subPhone.length >= 8 ? subPhone.slice(-8) : subPhone;
         if (subName === n && subPhone8 === p8) {
@@ -165,7 +199,7 @@ async function verifyReviewer(name, phone8) {
           //   (기존: 주계정 이름으로 접혀 "정영민"→"김정곤"이 되던 문제 해결)
           subMatches.push({
             ok: true, name: subName, phone: sub.phone || row.phone,
-            mainName: row.name, subAccountLogin: true,
+            mainName: row.name, subAccountLogin: true, _status: row.status,
             _ownerReviewerId: row.id, _loginKind: 'sub', _loginPhone8: p8,
           });
         }
@@ -190,7 +224,20 @@ async function verifyReviewer(name, phone8) {
   const { rows: phoneRows } = await pool.query(
     'SELECT name FROM reviewers WHERE phone8 = $1 LIMIT 2', [p8]
   );
-  const registered = phoneRows.length === 1 ? String(phoneRows[0].name || '').trim() : '';
+  const registered = phoneRows.length === 1 ? normalizeReviewerName(phoneRows[0].name) : '';
+  // ★ 결정 448 L4 — 예전에 자모 분리형(NFD)으로 저장된 이름: NFC 로 정리하면 같은 이름이면 그 저장값 그대로 다시 맞춰 본다.
+  //   (정리 없이 안내만 하면 「같은 이름을 넣으세요」가 되풀이된다.) 같은 번호 행이 하나일 때만 — 둘이면 종전 안내.
+  if (registered && registered === n && String(phoneRows[0].name) !== registered) {
+    const { rows: legacy } = await pool.query(
+      'SELECT id, name, phone, status FROM reviewers WHERE phone8 = $1 AND name = $2 LIMIT 2', [p8, phoneRows[0].name]
+    );
+    if (legacy.length === 1) {
+      return {
+        ok: true, name: legacy[0].name, phone: legacy[0].phone, _status: legacy[0].status,
+        _ownerReviewerId: legacy[0].id, _loginKind: 'self', _loginPhone8: p8,
+      };
+    }
+  }
   if (registered) {
     return { ok: false, error: `이 번호는 '${registered}' 이름으로 가입돼 있어요. 이름을 '${registered}' 그대로 넣고 로그인해 주세요.`, field: 'name' };
   }
@@ -237,8 +284,9 @@ async function lookupPhone(phone8) {
     'SELECT name, phone FROM reviewers WHERE phone8 = $1 LIMIT 1', [p8]
   );
 
-  if (rows.length === 0) return { ok: false, name: '' };
-  return { ok: true, name: rows[0].name, phone: rows[0].phone };
+  // ★ 결정 448 S1 ㉉ — 못 찾은 조회는 「빗나간 시도」(로그인 시도 제한이 센다). L4 — 이름은 NFC 로 돌려준다.
+  if (rows.length === 0) return { ok: false, name: '', _miss: true };
+  return { ok: true, name: normalizeReviewerName(rows[0].name), phone: rows[0].phone };
 }
 
 // (리뷰어 목록 getReviewerList·삭제 deleteReviewer — 옛 대시보드 전용 GET /api/reviewer/list·POST /api/reviewer/delete — 는 2026-10-22 제거 · 결정 270.
@@ -536,6 +584,8 @@ function _syncCardsSoon(rows, source) {
 }
 
 module.exports = {
+  reviewerStatusBlock,
+  REVIEWER_BLOCKED_MESSAGES,
   registerReviewer,
   verifyReviewer,
   lookupPhone,
