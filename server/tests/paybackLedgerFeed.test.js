@@ -69,7 +69,11 @@ const B2 = '22222222-2222-4222-8222-222222222222';
     const db = stubDb(() => []);
     await feed.batchSummaries(db);
     await feed.batchItems([B1], db);
-    for (const c of db.calls) {
+    // 결정 446 — 케이뱅크 보낼 돈 쿼리(paymentSendAmount)만 예외: 내려받은 파일에 담긴 **박제값**(조정 승인으로 바뀐 실제 이체금액이 아니다)을 읽는다.
+    //   그 쿼리가 아닌 쿼리는 전부 종전대로 조정 승인 기록을 읽어야 한다(예외가 하나 더 늘면 이 가드가 알려 준다).
+    const frozen = db.calls.filter(c => /failed_first/.test(c.sql));
+    assert.strictEqual(frozen.length, 1, '박제값을 읽는 예외 쿼리는 보낼 돈 쿼리 하나뿐이다');
+    for (const c of db.calls.filter(c => !/failed_first/.test(c.sql))) {
       assert(/LEFT JOIN payment_amount_mismatch_reconciliations r ON r\.batch_item_id = i\.id/.test(c.sql), '조정 승인 기록을 읽어야 한다');
       assert(/ROUND\(r\.actual_amount\)/.test(c.sql));
       assert(!/FROM payment_batch_items i\s+WHERE/.test(c.sql), '박제값만 읽는 옛 쿼리로 돌아가지 않는다');

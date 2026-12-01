@@ -11,7 +11,8 @@ const payment = require('../src/services/payment.service');
   const orig = pool.query;
   let sql = '';
   pool.query = async q => {
-    sql = String(q);
+    // 결정 446 — 목록 뒤에 보낼 돈 계산 쿼리가 하나 더 나간다. 검사 대상은 목록 조회 SQL 이므로 그 쿼리만 잡는다(검사 의미 불변).
+    if (/first_paid_at/.test(String(q))) sql = String(q);
     return { rows: [
       { id: 'h', seq: 88, historical_key: 'historical-fee:abc:wt_x', created_at: '2026-10-30T13:46:58Z', first_paid_at: '2026-10-27T03:42:02Z', created_by: 'historical-fee-restoration' },
       { id: 'n', seq: 87, historical_key: null, created_at: '2026-10-30T06:53:41Z', first_paid_at: '2026-10-30T07:10:00Z', created_by: '박세희' },

@@ -24,6 +24,7 @@ const { AsyncLocalStorage } = require('node:async_hooks');
 const paymentDbContext = new AsyncLocalStorage();
 const _db = () => paymentDbContext.getStore() || pool;
 const pool = require('../db/pool');           // ★ 이 모듈은 pool 을 직접 export 한다(구조분해 금지)
+const sendAmount = require('./paymentSendAmount.service');   // 결정 446 — 케이뱅크 보낼 돈 계산 단일 출처
 const { syncCardsAfterWrite } = require('./reviewerIdentityCards.service');
 const { logger } = require('../utils/logger'); // ★ 반대로 logger 는 { logger } 구조분해다
 const { PAYMENT_COL_KEYWORDS } = require('./search.service');
@@ -341,6 +342,8 @@ async function listPaymentTargets(opts = {}) {
   const linkedOrderPrices = await _loadLinkedOrderPrices(rows);
   // ★ 결정 231 재료 — 이 줄에서 이미 이체 실패한 계좌 · 등록 계좌가 마지막으로 바뀐 시각(둘 다 실패해도 종전 동작)
   const failedAcctMap = await _loadFailedAccounts(rows);
+  // ★ 결정 446 재료 — 케이뱅크 대량이체에서 이미 실패한 줄(다시 담으면 보낼 돈에서 빠진다 · 조회 실패 = null = 「모른다」)
+  const kbankFailedKeys = await _loadKbankFailedKeys(rows);
   // ★ 결정 233 재료 — 직원이 작업보드에서 고친 은행·계좌번호·예금주(조회 실패 = 빈 결과 = 종전 동작)
   const wbAcctMap = await _loadWorkboardAccountEdits(rows);
   const acctChangeMap = await _loadAccountChangeTimes([
@@ -723,6 +726,8 @@ async function listPaymentTargets(opts = {}) {
       // 결정 437 — 영수증리뷰(리뷰비만 · 결제금액·주문 금액을 읽지 않음): createBatch 가 zero_price_purchase 로 박제 · isFeeOnlyItem 에서 빠지는 근거
       receiptFree: !!(receipt && receipt.free),
       workboardPrice, orderPrice, priceMismatch: receipt ? false : priceMismatch,
+      // 결정 446 — 이 줄이 케이뱅크 대량이체에서 이미 실패한 적 있음(true/false · 조회 실패 null). 확인창의 「지난번 보내지 못해 케이뱅크에 남아 있는 돈」 재료 — 화면은 그리기만 한다.
+      resendFromKbank: kbankFailedKeys ? kbankFailedKeys.has(rowKey) : null,
       qtyTierAmount: (ord && ord.qtyTierAmount) || linkedTierMap[key + '||' + r.rowIndex] || null,
       tabReviewFee: tabFee, campaignReviewFee: campFee,
       transferMemo: memo, memoSource,
@@ -1172,6 +1177,30 @@ async function _loadLinkedQtyTierAmounts(rows) {
     try { require('../utils/logger').logger.warn(`[payment] 연결 주문 구매수량 금액 조회 실패(무시): ${e.message}`); } catch (_) {}
   }
   return out;
+}
+
+/**
+ * 결정 446 — 케이뱅크 대량이체에서 이미 한 번 **실패**한 줄(= 그 돈은 케이뱅크에 돌아와 있거나 나간 적이 없다).
+ * 대량이체를 만들면 이 줄의 금액은 「지난번 보내지 못해 케이뱅크에 남아 있는 돈」으로 빠진다 — 확인창이 만든 뒤 서버 숫자와 같게 읽어 준다.
+ * 판정은 paymentSendAmount.loadSendBreakdowns 의 resend 와 같은 기준(케이뱅크 대량이체 · 항목 status='failed' · 같은 줄).
+ * ★ 조회 실패 = null(「모른다」) — 빈 Set(= 해당 없음)으로 꾸미지 않는다. 목록은 죽이지 않고, 화면이 「만든 뒤 확정」이라고 말한다.
+ */
+async function _loadKbankFailedKeys(rows) {
+  if (!rows || !rows.length) return new Set();
+  try {
+    const { rows: found } = await _db().query(
+      `SELECT DISTINCT pi.sheet_id AS "sheetId", pi.tab_name AS "tabName", pi.row_index AS "rowIndex"
+         FROM unnest($1::text[], $2::text[], $3::int[]) AS t(sheet_id, tab_name, row_index)
+         JOIN payment_batch_items pi
+           ON pi.sheet_id = t.sheet_id AND pi.tab_name = t.tab_name AND pi.row_index = t.row_index
+         JOIN payment_batches pb ON pb.id = pi.batch_id
+        WHERE pi.status = 'failed' AND pb.bank = 'kbank'`,
+      [rows.map(r => r.sheetId), rows.map(r => r.tabName), rows.map(r => r.rowIndex)]);
+    return new Set(found.map(f => f.sheetId + '||' + f.tabName + '||' + f.rowIndex));
+  } catch (e) {
+    try { require('../utils/logger').logger.warn(`[payment] 케이뱅크 실패 줄 조회 실패(무시): ${e.message}`); } catch (_) {}
+    return null;
+  }
 }
 
 /**
@@ -2082,7 +2111,10 @@ async function createBatch({ bank, rows, by }) {
       `UPDATE payment_batches SET item_count = $2, total_amount = $3 WHERE id = $1 RETURNING *`,
       [batch.id, saved.length, total]);
     await client.query('COMMIT');
-    return { ok: true, batch: _batchView(updated), items: saved, skipped };
+    // 결정 446 — 만든 직후의 「케이뱅크로 보낼 돈」(대량이체 목록·피드와 같은 계산). 계산에 실패해도 만든 대량이체를 실패로 만들지 않는다(send:null = 모름).
+    const view = _batchView(updated);
+    view.send = await _sendOf(updated.id, updated.bank);
+    return { ok: true, batch: view, items: saved, skipped };
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch (_) {}
     throw err;
@@ -2155,7 +2187,64 @@ async function listBatches(limit = 50) {
           ORDER BY (applied = TRUE) DESC, applied_at DESC NULLS LAST, uploaded_at DESC, id DESC LIMIT 1
        ) ru ON TRUE
        ORDER BY b.created_at DESC LIMIT $1`, [Math.min(200, Math.max(1, limit))]);
-  return rows.map(_batchView);
+  const views = rows.map(_batchView);
+  // 결정 446 — 케이뱅크 보낼 돈(paymentSendAmount 단일 출처). 계산에 실패하면 send:null(= 모름 · 0 으로 꾸미지 않는다) — 목록은 그대로 보인다.
+  let sends = null;
+  try { sends = await sendAmount.loadSendBreakdowns(_db(), views.map(v => v.id)); }
+  catch (e) { try { require('../utils/logger').logger.warn(`[payment] 보낼 돈 계산 실패(무시): ${e.message}`); } catch (_) {} }
+  for (const v of views) {
+    const hit = sends && sends.get(String(v.id));
+    v.send = v.bank !== 'kbank' ? undefined : (hit ? hit.send : null);
+  }
+  return views;
+}
+
+/** 결정 446 — 한 대량이체의 보낼 돈(케이뱅크만 · 아니면 undefined · 계산 실패 null). */
+async function _sendOf(batchId, bank, db = pool) {
+  if (bank !== 'kbank') return undefined;
+  try {
+    const hit = (await sendAmount.loadSendBreakdowns(db, [batchId])).get(String(batchId));
+    return hit ? hit.send : null;
+  } catch (e) {
+    try { require('../utils/logger').logger.warn(`[payment] 보낼 돈 계산 실패(무시): ${e.message}`); } catch (_) {}
+    return null;
+  }
+}
+
+/**
+ * 결정 446 — 대량이체의 「직접 더한 금액」 저장. 담당자가 내려받은 케이뱅크 파일에 리뷰웹 기록 밖의 줄을 손으로 더했다면 그 합계를 적는다.
+ * 케이뱅크만 · 취소된 대량이체 거부 · 과거 이체 기록(파일이 없다) 거부 · 0~10억 정수. 적은 사람·시각을 남기고(0 으로 고친 것도) 새 계산을 돌려준다.
+ * ★ 행을 잠그고 읽은 값으로 판정한다(취소와 동시에 들어와도 취소된 대량이체에 쓰지 않는다).
+ */
+async function setExtraAmount(batchId, amount, by) {
+  const parsed = sendAmount.parseExtraAmount(amount);
+  if (!parsed.ok) return { ok: false, status: 400, code: 'bad_amount', error: '직접 더한 금액은 0원 이상 10억 원 이하의 숫자로 적어 주세요(소수점·쉼표 없이).' };
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(batchId || ''))) {
+    return { ok: false, status: 404, code: 'not_found', error: '대량이체를 찾을 수 없습니다.' };
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [b] } = await client.query(`SELECT * FROM payment_batches WHERE id = $1 FOR UPDATE`, [batchId]);
+    const fail = async (status, code, error) => { await client.query('ROLLBACK'); return { ok: false, status, code, error }; };
+    if (!b) return await fail(404, 'not_found', '대량이체를 찾을 수 없습니다.');
+    if (b.bank !== 'kbank') return await fail(400, 'not_kbank', '케이뱅크 대량이체에만 직접 더한 금액을 적을 수 있습니다.');
+    if (b.status === 'cancelled') return await fail(400, 'cancelled', '취소된 대량이체에는 적을 수 없습니다.');
+    if (paymentProof.isHistoryOnlyKey(b.historical_key)) return await fail(409, 'history_only', '과거 입금 기록에는 적을 수 없습니다(이체 파일이 없는 기록입니다).');
+    const { rows: [updated] } = await client.query(
+      `UPDATE payment_batches SET manual_extra_amount = $2, manual_extra_by = $3, manual_extra_at = NOW() WHERE id = $1 RETURNING *`,
+      [batchId, parsed.amount, by || '']);
+    const hit = (await sendAmount.loadSendBreakdowns(client, [batchId])).get(String(batchId));
+    await client.query('COMMIT');
+    const view = _batchView(updated);
+    view.send = hit ? hit.send : null;
+    return { ok: true, batch: view, send: view.send };
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (_) {}
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 /** 회차 상세(항목 포함) */
@@ -2653,7 +2742,7 @@ module.exports = {
   campaignForTab,
 
   BANK_LABEL, bankFromGoodsCostType, goodsCostSaysAdvertiser, normalizeBankChoice, tabBankLabel, tabSheetUrl,
-  listPaymentTargets, createBatch, cancelBatch, listBatches, getBatch, markDownloaded,
+  listPaymentTargets, createBatch, cancelBatch, listBatches, getBatch, markDownloaded, setExtraAmount,
   checkBatchReceiptEligibility,
   buildWorkbook, batchFileName, batchFileFormat,
   saveTransferSetting, saveReviewerAccount, checkBatchAccountSnapshots, reconcileAccountSnapshots,
@@ -2661,6 +2750,7 @@ module.exports = {
   _acctChangedAt, _holderKey,
   advertiserPayoutAccounts, advertiserPayoutLocked, advertiserPaysFrom, isAdvertiserPayoutChoice,
   __splitCandidateKeysForTest: _splitCandidateKeys,
+  __loadKbankFailedKeysForTest: _loadKbankFailedKeys,   // 결정 446 — 확인창 줄별 표식 ↔ 서버 resend 일치 가드
   payoutModeFrom, payoutModeLocked, advertiserGoodsFrom, splitBankOf, transferBankCodeOf, isFeeOnlyItem, feeOnlyItemSql, zeroPricePurchaseOf, bookingPayoutOf, receiptPayoutOf, SPLIT_PAYOUT, SPLIT_PAYOUT_LABEL,
   ADVERTISER_PAYOUT, ADVERTISER_PAYOUT_LABEL, _classifyAdvertiserPayout,
   _loadLinkedQtyTierAmounts,

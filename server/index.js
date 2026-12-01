@@ -46,6 +46,7 @@ const REQUIRED_SCHEMA = [
     'byte_sha256', 'extraction_json', 'extraction_proof_hash', 'final_input_hash',
     'condition_snapshot_hash', 'status', 'superseded_at', 'created_by',
     'created_at'].map(c => ['purchase_capture_artifacts', c]),
+  ...['manual_extra_amount', 'manual_extra_by', 'manual_extra_at'].map(c => ['payment_batches', c]),   // 233 — 케이뱅크 보낼 돈 · 직접 더한 금액(결정 446 · 없으면 대량이체 목록·피드의 보낼 돈 계산이 42703)
   ['payment_batch_items', 'is_qna'],               // 212 — Q&A 입금 항목 표시(없으면 회차 담기 INSERT 실패)
   ['payment_batch_items', 'zero_price_purchase'],  // 224 — 0원 구매 · 리뷰비만 표시(결정 376 · 없으면 회차 담기 INSERT 실패)
   ['campaign_applications', 'turn_starts_at'],   // 217 — 차례 타이머(결정 356): 참여 후속 UPDATE·취소 잠금 판정·작업조회·당기기(없으면 /apply 42703)
