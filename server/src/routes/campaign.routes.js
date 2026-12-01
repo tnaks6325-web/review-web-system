@@ -60,6 +60,7 @@ const { syncCampaignRecruitTotal, displayRecruitTotalForCampaign, assertCampaign
 const { loadPopularCreditMatches, loadPopularCreditState, canUsePopularCredit } = require('../services/popularCredit.service');
 const { repurchaseDays } = require('../utils/repurchaseGuard');
 const { reviewerSessionMiddleware } = require('../services/reviewerSession.service');
+const { assertReviewerActive } = require('../services/reviewerSuspension.service');   // ★ 결정 450
 const { recoverActiveHolds } = require('../services/campaignHoldRecovery.service');
 
 /** work_detail 저장용 정규화(M2 변경②): 발행/수정 시점 sanitize(§03-E 이중 적용의 1차) + JSON 문자열화 */
@@ -3349,6 +3350,9 @@ router.post('/:id/apply', applyLimiter, async (req, res, next) => {
     const trimName = name.trim();
     const trimPhone = phone.trim();
     const trimInad = (inad || '').trim();
+
+    // ★ 결정 450 — 정지(·탈퇴) 리뷰어는 새 참여·홀드·타계정 참여를 받지 않는다(로그인표가 아직 유효해도). 한 도우미 · 조회 오류는 통과(fail-open).
+    if (await assertReviewerActive(req, res, { phone8: trimPhone })) return;
 
     // 1. 캠페인 존재 + 상태 확인
     const { rows: campRows } = await pool.query(

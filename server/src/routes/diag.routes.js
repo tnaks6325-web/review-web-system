@@ -22,6 +22,7 @@ const { reviewTypeForTab } = require('../services/reviewTypeContext.service');
 const purchaseSessions = require('../services/purchaseSubmissionSession.service');
 const reviewerOrderIdentity = require('../services/reviewerOrderIdentity.service');
 const { verifyReviewerSession } = require('../services/reviewerSession.service');
+const { assertReviewerActive } = require('../services/reviewerSuspension.service');   // ★ 결정 450
 const { recipientNameForRow } = require('../services/captureOwnerName.service');
 
 // Dual-channel evidence is kept separate from the legacy primary/supplement upload pointers.
@@ -255,6 +256,8 @@ router.post('/image-upload', imageUploadLimiter, async (req, res, next) => {
   try {
     const { imageBase64, mimeType, fileName, displayName, round,
             orderSubmissionId, captureSessionId, captureSessionToken } = req.body;
+    // ★ 결정 450 — 정지(·탈퇴) 리뷰어의 구매캡처 올리기를 받지 않는다(리뷰어 로그인표가 실렸을 때 — 표가 없는 요청은 아래 캡처 세션 확인에서 주문 소유자로 본다 · 직원 대행은 검증된 직원 JWT 일 때만 예외).
+    if (await assertReviewerActive(req, res)) return;
     if (!imageBase64) return res.json({ ok: false, error: '이미지 데이터가 필요합니다.' });
     /* 결정 288 — 구매캡처 두 번째 장(선택). 1 = 종전 첫 장(기본 · 옛 화면은 이 값을 안 보낸다) / 2 = 두 번째 장.
        두 번째 장은 같은 세션 검증을 거치되 자기 칸(capture_file_id_2)에만 연결하고, 첫 장의 세션 상태는 건드리지 않는다. */
@@ -271,6 +274,19 @@ router.post('/image-upload', imageUploadLimiter, async (req, res, next) => {
     });
     if (!uploadCtx.ok) {
       return res.status(403).json({ ok: false, code: uploadCtx.code, error: '구매캡처 제출 세션이 유효하지 않습니다. 구매양식을 다시 열어주세요.' });
+    }
+    /* ★ 결정 450 「리뷰 보강」 — 구매캡처 세션만 들고 오는 요청(리뷰어 열쇠 없음 · index.html 「빠진 캡처 올리기」)도 막는다.
+       이 길이 믿는 신원은 헤더가 아니라 **검증된 캡처 세션이 가리키는 주문의 소유자**다 → 그 소유자로 같은 도우미를 한 번 더 부른다.
+       직원 대행(검증된 직원 JWT)만 예외 — 「열쇠가 없다」는 직원이라는 뜻이 아니다(서명·역할을 실제로 검증한 경우만).
+       헤더 열쇠의 소유자와 같으면 위에서 이미 봤으니 다시 읽지 않는다. 소유자를 모르는 옛 주문 · 조회 오류 = 통과(fail-open). */
+    if (uploadCtx.ownerReviewerId && !verifiedInternalUploadIdentity(req)) {
+      const hdr = verifiedReviewerIdentity(req);
+      if (!(hdr && String(hdr.session.ownerReviewerId) === String(uploadCtx.ownerReviewerId))
+          && await assertReviewerActive(req, res, { ownerReviewerId: uploadCtx.ownerReviewerId })) return;
+    } else if (!uploadCtx.ownerReviewerId && uploadCtx.orderPhone8 && uploadCtx.orderPhone8.length === 8
+               && !verifiedInternalUploadIdentity(req)) {
+      // 소유자 칸이 빈 옛 주문 — 주문 전화번호(본계정 → 타계정 순)로 같은 도우미를 부른다.
+      if (await assertReviewerActive(req, res, { phone8: uploadCtx.orderPhone8 })) return;
     }
     if (uploadCtx.alreadyCompleted) {
       return res.json({ ok: true, alreadyCompleted: true, fileId: uploadCtx.captureFileId, captureIndex });
@@ -518,6 +534,8 @@ router.post('/review-upload', reviewUploadLimiter, async (req, res, next) => {
     const slot = (slotKey || 'review').toString().trim() || 'review';
     const reviewerIdentity = verifiedReviewerIdentity(req);
     const internalIdentity = verifiedInternalUploadIdentity(req);
+    // ★ 결정 450 — 정지(·탈퇴) 리뷰어의 리뷰 사진 올리기를 받지 않는다(직원 대행 업로드는 reviewerIdentity 가 없어 해당 없음).
+    if (reviewerIdentity && await assertReviewerActive(req, res, { ownerReviewerId: reviewerIdentity.session.ownerReviewerId })) return;
 
     if (!files || !Array.isArray(files) || files.length === 0) {
       return res.json({ ok: false, error: '업로드할 파일이 필요합니다.' });
