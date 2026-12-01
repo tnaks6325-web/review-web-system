@@ -45,6 +45,7 @@ let reviewers = [];
 let leaks = [];
 let failStatusLookup = false;
 let capOwner = ID_SUSP;       // 캡처 세션이 가리키는 주문의 소유자(null = 소유자 모름)
+let capPhone = '';            // 그 주문의 전화번호(소유자 칸이 빈 옛 주문은 이 번호로 본다)
 let capDone = true;           // 이미 연결된 캡처(= 통과해도 Drive 에 안 간다)
 let holdRow = null;           // _authoritativeHold 가 읽는 신청 행
 const mkReviewers = () => [
@@ -64,7 +65,7 @@ pool.query = async (sql, params = []) => {
     return { rows: [{
       id: CAP_ID, status: 'prepared', captureSheetId: 'sheet-1', captureTabName: '탭1', sessionFileId: '',
       orderSubmissionId: UUID_ORDER, orderFileId: capDone ? 'file-1' : '', orderFileId2: '', orderSource: 'order_submit',
-      ownerReviewerId: capOwner,
+      ownerReviewerId: capOwner, orderPhone: capPhone,
     }] };
   }
   if (/FROM campaign_applications ca\s+LEFT JOIN recruit_campaigns rc/i.test(s) && holdRow) {
@@ -117,7 +118,7 @@ const mkHold = (over = {}) => ({ id: 7, row: {
 (async () => {
   server = app.listen(0); await new Promise((r) => server.once('listening', r));
   base = 'http://127.0.0.1:' + server.address().port;
-  const reset = () => { reviewers = mkReviewers(); leaks = []; failStatusLookup = false; capOwner = ID_SUSP; capDone = true; holdRow = null; delete process.env.REVIEWER_STATUS_BLOCK_MODE; };
+  const reset = () => { reviewers = mkReviewers(); leaks = []; failStatusLookup = false; capOwner = ID_SUSP; capPhone = ''; capDone = true; holdRow = null; delete process.env.REVIEWER_STATUS_BLOCK_MODE; };
 
   console.log('\n▶ 1. /api/diag/image-upload — 열쇠(x-reviewer-token) 없이 구매캡처 세션만 들고 와도 주문 소유자가 정지면 막힌다');
   await t('정지 소유자 · 열쇠 없음 · 유효한 캡처 세션 → 403 REVIEWER_SUSPENDED + 한 문구 · 뒤 로직(쿼리) 0', async () => {
@@ -143,8 +144,23 @@ const mkHold = (over = {}) => ({ id: 7, row: {
     assert.ok(notSuspended(r), '정상 소유자가 막힘: ' + r.raw.slice(0, 140));
     assert.equal(r.status, 200); assert.equal(r.j.ok, true); assert.equal(r.j.alreadyCompleted, true);
   });
-  await t('소유자를 모르는 주문(옛 주문 · 소유자 칸 비어 있음) → 막지 않는다(값 없음 = 통과)', async () => {
-    reset(); capOwner = null;
+  await t('소유자 칸이 빈 주문(운영 최근 30일 약 12%) → 주문 전화번호의 리뷰어가 정지면 막힌다', async () => {
+    reset(); capOwner = null; capPhone = '010-1111-2222';
+    const r = await call('POST', '/api/diag/image-upload', { body: capBody() });
+    assert.ok(isSuspendedBody(r), `막히지 않음: ${r.status} ${r.raw.slice(0, 140)}`);
+  });
+  await t('소유자 칸이 빈 주문 · 주문 번호가 정지 리뷰어의 타계정 번호 → 막힌다(본계정 정지 = 타계정도)', async () => {
+    reset(); capOwner = null; capPhone = '01033334444';
+    const r = await call('POST', '/api/diag/image-upload', { body: capBody() });
+    assert.ok(isSuspendedBody(r), `막히지 않음: ${r.status} ${r.raw.slice(0, 140)}`);
+  });
+  await t('소유자 칸이 빈 주문 · 주문 번호가 정상 리뷰어 → 통과', async () => {
+    reset(); capOwner = null; capPhone = '01055556666';
+    const r = await call('POST', '/api/diag/image-upload', { body: capBody() });
+    assert.ok(notSuspended(r)); assert.equal(r.status, 200);
+  });
+  await t('소유자도 번호도 모르는 주문 → 막지 않는다(값 없음 = 통과)', async () => {
+    reset(); capOwner = null; capPhone = '';
     const r = await call('POST', '/api/diag/image-upload', { body: capBody() });
     assert.ok(notSuspended(r)); assert.equal(r.status, 200);
   });

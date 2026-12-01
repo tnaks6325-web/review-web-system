@@ -283,6 +283,10 @@ router.post('/image-upload', imageUploadLimiter, async (req, res, next) => {
       const hdr = verifiedReviewerIdentity(req);
       if (!(hdr && String(hdr.session.ownerReviewerId) === String(uploadCtx.ownerReviewerId))
           && await assertReviewerActive(req, res, { ownerReviewerId: uploadCtx.ownerReviewerId })) return;
+    } else if (!uploadCtx.ownerReviewerId && uploadCtx.orderPhone8 && uploadCtx.orderPhone8.length === 8
+               && !verifiedInternalUploadIdentity(req)) {
+      // 소유자 칸이 빈 옛 주문 — 주문 전화번호(본계정 → 타계정 순)로 같은 도우미를 부른다.
+      if (await assertReviewerActive(req, res, { phone8: uploadCtx.orderPhone8 })) return;
     }
     if (uploadCtx.alreadyCompleted) {
       return res.json({ ok: true, alreadyCompleted: true, fileId: uploadCtx.captureFileId, captureIndex });
