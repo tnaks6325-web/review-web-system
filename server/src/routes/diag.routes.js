@@ -22,6 +22,7 @@ const { reviewTypeForTab } = require('../services/reviewTypeContext.service');
 const purchaseSessions = require('../services/purchaseSubmissionSession.service');
 const reviewerOrderIdentity = require('../services/reviewerOrderIdentity.service');
 const { verifyReviewerSession } = require('../services/reviewerSession.service');
+const { assertReviewerActive } = require('../services/reviewerSuspension.service');   // ★ 결정 450
 const { recipientNameForRow } = require('../services/captureOwnerName.service');
 
 // Dual-channel evidence is kept separate from the legacy primary/supplement upload pointers.
@@ -255,6 +256,8 @@ router.post('/image-upload', imageUploadLimiter, async (req, res, next) => {
   try {
     const { imageBase64, mimeType, fileName, displayName, round,
             orderSubmissionId, captureSessionId, captureSessionToken } = req.body;
+    // ★ 결정 450 — 정지(·탈퇴) 리뷰어의 구매캡처 올리기를 받지 않는다(리뷰어 로그인표가 실렸을 때 · 직원 대행 업로드는 표가 없어 해당 없음).
+    if (await assertReviewerActive(req, res)) return;
     if (!imageBase64) return res.json({ ok: false, error: '이미지 데이터가 필요합니다.' });
     /* 결정 288 — 구매캡처 두 번째 장(선택). 1 = 종전 첫 장(기본 · 옛 화면은 이 값을 안 보낸다) / 2 = 두 번째 장.
        두 번째 장은 같은 세션 검증을 거치되 자기 칸(capture_file_id_2)에만 연결하고, 첫 장의 세션 상태는 건드리지 않는다. */
@@ -518,6 +521,8 @@ router.post('/review-upload', reviewUploadLimiter, async (req, res, next) => {
     const slot = (slotKey || 'review').toString().trim() || 'review';
     const reviewerIdentity = verifiedReviewerIdentity(req);
     const internalIdentity = verifiedInternalUploadIdentity(req);
+    // ★ 결정 450 — 정지(·탈퇴) 리뷰어의 리뷰 사진 올리기를 받지 않는다(직원 대행 업로드는 reviewerIdentity 가 없어 해당 없음).
+    if (reviewerIdentity && await assertReviewerActive(req, res, { ownerReviewerId: reviewerIdentity.session.ownerReviewerId })) return;
 
     if (!files || !Array.isArray(files) || files.length === 0) {
       return res.json({ ok: false, error: '업로드할 파일이 필요합니다.' });
