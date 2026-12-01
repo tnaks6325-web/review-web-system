@@ -30,14 +30,28 @@ let _poolIndex = 0;
 // ★ gemini-2.5-flash 는 thinking 이 기본 ON 이라, 작은 maxOutputTokens(800) 에서는
 //   추론이 출력 토큰을 다 먹어 본문 JSON 이 빈/잘린 채(MAX_TOKENS) 반환되어
 //   "분석 완료인데 전 필드 추출 실패"가 발생한다. → thinkingBudget:0 으로 끄고 토큰 상향.
-const MODEL_NAME = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-const GEN_CONFIG = {
-  temperature: 0,                       // 결정적 출력(추출 안정)
-  maxOutputTokens: parseInt(process.env.GEMINI_MAX_TOKENS || '2048', 10),
-  responseMimeType: 'application/json',  // JSON 강제 → 파싱 신뢰 + 응답 단축
-  // thinking 비활성(2.5 계열). 미지원 모델/SDK에서는 무시되므로 안전.
-  thinkingConfig: { thinkingBudget: 0 },
-};
+// ★ 결정 451 (2026-12-01): gemini-2.5-flash 는 구글에서 단종 — 2026-12-01 부터 그 이름의 요청이
+//   gemini-3.5-flash-lite 로 자동으로 넘어가는데, 3.x 는 `thinkingBudget` 을 받으면 400(요청 거절)이다.
+//   → 기본 모델을 3.5 Flash-Lite 로, 단종 이름(환경변수에 남은 것 포함)은 후속 모델로 바꿔 부르고,
+//     생성 설정은 모델 세대에 맞춘다(3.x: thinkingLevel · temperature 없음 / 2.x: 종전 그대로).
+//   실측(구매캡처 100장 · 화면 기준 정답): 다섯 칸 모두 맞음 3.5 Flash-Lite 98 · 2.5 Flash 96, 1장 1.6초 vs 3.4초.
+const RETIRED_GEMINI_MODELS = Object.freeze({
+  'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+  'gemini-2.0-flash': 'gemini-3.5-flash-lite',
+});
+const REQUESTED_MODEL = String(process.env.GEMINI_MODEL || '').trim() || 'gemini-3.5-flash-lite';
+const MODEL_NAME = RETIRED_GEMINI_MODELS[REQUESTED_MODEL] || REQUESTED_MODEL;
+function _genConfigFor(modelName) {
+  const base = {
+    maxOutputTokens: parseInt(process.env.GEMINI_MAX_TOKENS || '2048', 10),
+    responseMimeType: 'application/json',  // JSON 강제 → 파싱 신뢰 + 응답 단축
+  };
+  // 3.x 이상: thinkingBudget·temperature 대신 thinkingLevel(추출·분류는 'minimal' — 구글 이전 안내 권장값)
+  if (/^gemini-([3-9]|\d{2,})/.test(modelName)) return { ...base, thinkingConfig: { thinkingLevel: 'minimal' } };
+  // 2.x: thinking 끔(작은 출력 한도에서 추론이 본문을 먹어 빈 JSON 이 되던 사고) · 결정적 출력
+  return { temperature: 0, ...base, thinkingConfig: { thinkingBudget: 0 } };
+}
+const GEN_CONFIG = _genConfigFor(MODEL_NAME);
 const GEMINI_TIMEOUT_MS = parseInt(process.env.GEMINI_TIMEOUT_MS || '9000', 10);
 
 const _sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -106,6 +120,7 @@ function getGeminiStatus() {
     keys: n,
     source: process.env.GEMINI_API_KEYS ? 'GEMINI_API_KEYS' : (process.env.GEMINI_API_KEY ? 'GEMINI_API_KEY' : null),
     model: MODEL_NAME,
+    requestedModel: REQUESTED_MODEL,       // 환경변수 값(단종 이름이면 model 과 다르다 — 결정 451)
     initialized: _modelPool.length > 0,   // 한 번이라도 실제 호출로 초기화됐는지
   };
 }
@@ -126,6 +141,9 @@ function _initGemini() {
       const model = genAI.getGenerativeModel({ model: MODEL_NAME, generationConfig: GEN_CONFIG });
       _modelPool.push({ genAI, model, keyLabel: `key-${index + 1}` });
     });
+    if (REQUESTED_MODEL !== MODEL_NAME) {
+      logger.warn(`[Gemini] 단종 모델 ${REQUESTED_MODEL} → ${MODEL_NAME} 로 바꿔 부름 (GEMINI_MODEL 환경변수 정리 권장)`);
+    }
     logger.info(`[Gemini] 초기화 완료 (${MODEL_NAME} × ${_modelPool.length}키 라운드로빈, JSON모드, timeout ${GEMINI_TIMEOUT_MS}ms)`);
     return true;
   } catch (err) {
@@ -217,16 +235,45 @@ const EXTRACT_PROMPT = `당신은 한국 온라인 쇼핑몰 주문 캡쳐 이�
   이 규칙은 "배송지" 카드 안에서 다음 줄이 전화번호일 때만 적용한다.
   주소·전화번호 아래에 메모(문서) 아이콘이 붙은 줄이 있으면 그 글은 배송메모다(deliveryMemo에만 넣고 주소에 붙이지 않는다).
   네이버 "주문완료" 화면은 맨 위 카드에 주문번호·이름·주소·전화번호·메모 아이콘 줄이 함께 나온다.
+  이 카드에서 주문번호 줄 아래의 굵은 짧은 한글 이름(오른쪽에 [변경] 버튼, 바로 아래 줄부터 주소)이 받는 사람(recipient)이다 —
+  라벨이 없고 전화번호가 주소 끝에 붙어 있어도 그 이름을 recipient로 쓴다.
 - 네이버 결제금액은 "결제정보" 아래 "주문금액"의 총액을 사용한다.
+- 카카오(카카오메이커스·카카오톡 쇼핑) 주문 완료 화면에 "주문번호" 라벨이 없고 "장바구니 번호"만 있으면 그 번호를 orderNumber로 쓴다.
+  "주문번호"가 함께 보이면 "주문번호"를 쓴다.
 - 이미지가 주문 캡쳐가 아닌 경우 모든 필드를 빈 문자열로 반환`;
 
 // 프롬프트·화면 규칙이 달라지면 접두를 올려 옛 오인식 캐시가 새 판독을 가로막지 않게 한다.
 // extract4 (결정 230): productOption 칸 추가 — 옛 캐시는 이 칸이 없어 고른 상품 확인(①)이 그 이미지에서 꺼진다.
 // extract5 (결정 245): deliveryMemo(배송메세지) 칸 추가 — 옛 캐시는 이 칸이 없어 그 이미지의 배송메세지가 비어 남는다.
 // extract6 (결정 300): 네이버의 라벨 없는 배송메모(주소 아래 메모 아이콘 줄) — 옛 캐시는 그 줄을 빈칸으로 들고 있다.
-const EXTRACT_CACHE_VERSION = 'extract6';
+// extract7 (결정 451): 모델 전환(3.5 Flash-Lite) · 카카오 「장바구니 번호」 규칙 · 네이버 주문번호 자릿수 재확인 — 옛 판독을 다시 쓰지 않는다.
+const EXTRACT_CACHE_VERSION = 'extract7';
 // Gemini inline 요청 한도(20MB)에 JSON/프롬프트 여유를 남긴 실제 base64 문자 예산.
 const EXTRACT_INLINE_CHAR_BUDGET = 18 * 1024 * 1024;
+
+/* 결정 451: 주문번호 자릿수 재확인.
+   실측에서 남은 판독 오류는 거의 다 긴 숫자에서 한 자리가 겹치거나 빠지는 실수였다(네이버 16자리 → 15·17자리).
+   네이버 주문번호는 「20」으로 시작하는 16자리 숫자다(운영 제출값 4,646건 · 15·17자리는 90건으로 대부분 입력 실수).
+   네이버 화면인데 「20」으로 시작하는 숫자가 16자리가 아니면 주문번호만 한 번 더 읽고, 16자리로 읽힌 경우에만 바꾼다.
+   다시 읽기 실패·여전히 다른 자릿수면 처음 값을 그대로 둔다(fail-open — 제출을 막지 않는다). */
+function _isNaverStore(store) { return /네이버|naver|스마트스토어/i.test(String(store || '')); }
+function _suspiciousOrderNumber(extracted) {
+  const raw = String((extracted && extracted.orderNumber) || '').trim();
+  if (!raw || !_isNaverStore(extracted.store)) return false;
+  const d = raw.replace(/[^0-9]/g, '');
+  return /^20/.test(d) && d.length >= 14 && d.length <= 18 && d.length !== 16;
+}
+const ORDER_NO_RECHECK_PROMPT = `이 네이버 주문 화면 캡처에서 "주문번호" 라벨 옆(또는 아래)의 숫자만 다시 읽으세요.
+숫자를 한 자리씩 세면서 옮기고, 같은 숫자가 이어질 때 개수를 특히 확인하세요(네이버 주문번호는 보통 16자리).
+"상품주문번호"가 따로 있으면 "주문번호"를 쓰세요. 반드시 {"orderNumber":"숫자"} JSON 하나로만 답하세요.`;
+async function _recheckOrderNumber(imagePart) {
+  try {
+    const { text } = await _runModel([ORDER_NO_RECHECK_PROMPT, imagePart], 'extract_orderno', null, { maxAttempts: 1 });
+    const v = JSON.parse(String(text || '').replace(/```json\s*|```/g, '').trim());
+    const d = String((v && v.orderNumber) || '').replace(/[^0-9]/g, '');
+    return /^20\d{14}$/.test(d) ? d : '';
+  } catch (_) { return ''; }
+}
 
 function _fitExtractionSamples(samples, targetBase64) {
   let remaining = Math.max(0,
@@ -314,6 +361,13 @@ async function extractOrderFromImage(base64Data, mimeType = 'image/jpeg', opts =
       logger.warn(`[Gemini] JSON 파싱 실패 (응답길이=${text.length})`);
       // 부분 파싱 시도
       extracted = _fallbackParse(text);
+    }
+
+    // 결정 451: 네이버 주문번호 자릿수가 어긋나면 주문번호만 한 번 더 읽는다(16자리로 읽힐 때만 교체 · 실패는 처음 값 유지).
+    if (_suspiciousOrderNumber(extracted)) {
+      const fixed = await _recheckOrderNumber(imagePart);
+      logger.warn(`[Gemini] 네이버 주문번호 자릿수 이상(${String(extracted.orderNumber).replace(/[^0-9]/g, '').length}자리) → 다시 읽기 ${fixed ? '16자리로 교체' : '실패, 처음 값 유지'}`);
+      if (fixed) extracted.orderNumber = fixed;
     }
 
     // 핵심 필드가 전부 공란이면 추출 실패로 간주 — 빈 결과를 성공/캐시로 남기지 않는다.
@@ -474,10 +528,17 @@ JSON 형식:
       parts.push('― 여기까지 예시입니다. 이제 아래 이미지를 판별하세요. ―');
     }
     parts.push(prompt, imagePart);
-    const { text } = await _runModel(parts, 'classify');
+    let { text } = await _runModel(parts, 'classify');
     if (!text || !text.trim()) throw new Error('AI 응답이 비어 있습니다.');
-    const jsonStr = text.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim();
-    const p = JSON.parse(jsonStr);
+    let p;
+    try {
+      p = JSON.parse(text.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim());
+    } catch (parseErr) {
+      // 결정 451: 3.5 Flash-Lite 가 드물게(실측 53장 중 1번) 깨진 JSON(잘못된 \u 이스케이프)을 낸다 — 한 번만 다시 묻는다.
+      logger.warn(`[Gemini] classify JSON 파싱 실패 → 한 번 다시 판별 (응답길이=${text.length})`);
+      ({ text } = await _runModel(parts, 'classify_retry'));
+      p = JSON.parse(String(text || '').replace(/```json\s*/g, '').replace(/```\s*/g, '').trim());
+    }
     const kind = ['review', 'receipt', 'purchase_confirm', 'order_capture', 'order_cancel', 'other'].includes(p.kind) ? p.kind : 'other';
     const CH = ['coupang', 'naver', 'kakao', 'oliveyoung'];
     const out = {
