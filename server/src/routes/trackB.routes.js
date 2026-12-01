@@ -4482,6 +4482,10 @@ function _bankErr(err, res, next) {
 router.get('/payment/payback-gauge', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   try { res.json(await svc.intranetPaybackGauge({ force: req.query.force === '1' })); } catch (err) { next(err); }
 });
+// 입금관리 「케이뱅크 미리 보낸 돈」(결정 447) — 인트라넷이 계산한 오늘 보낼 돈·작업별 남은 돈을 받아 그대로(읽기 전용 · 쓰기 0)
+router.get('/payment/prefund', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try { res.json(await svc.intranetPaybackPrefund({ force: req.query.force === '1' })); } catch (err) { next(err); }
+});
 // 입금관리 맨 위: 통장 받은 상태 · 회차 밖으로 나간 돈 · 처리 안 된 회차별 대조(쓰기 0)
 router.get('/payment/bank', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   try { res.json(await paymentBankSvc.bankOverview()); } catch (err) { _bankErr(err, res, next); }

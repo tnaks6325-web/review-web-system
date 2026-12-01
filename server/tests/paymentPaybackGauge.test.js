@@ -121,7 +121,7 @@ function freshSvc() {
     const routes = read('server/src/routes/trackB.routes.js');
     assert.match(routes, /router\.get\('\/payment\/payback-gauge', authMiddleware, adminOrMasterMiddleware, async/);
     assert.match(html, /_pmBankRefresh\(false\);[^\n]*\n\s*_pmGaugeRefresh\(\);/);
-    assert.match(html, /\$\{_pmTabsHtml\(\)\}\s*<div id="pmGauge">\$\{_pmGaugeHtml\(\)\}<\/div>\s*\$\{_pmFilterBar\(allItems\)\}/);
+    assert.match(html, /\$\{_pmTabsHtml\(\)\}\s*<div id="pmGauge">\$\{_pmGaugeHtml\(\)\}<\/div>\s*(?:<div id="pmPrefund">\$\{_pmPrefundHtml\(\)\}<\/div>\s*)?\$\{_pmFilterBar\(allItems\)\}/);   // 결정 447 — 게이지 바로 아래 미리 보낸 돈 칸이 끼어도 게이지는 맨 위
   });
 
   console.log(`\n  ${pass} passed, ${fail} failed\n`);

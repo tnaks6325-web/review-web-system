@@ -2312,6 +2312,21 @@
 #pmbody .pmgauge-leg .red,#pmbody .pmgauge-leg .red b{color:#C62F2F}
 #pmbody .pmgauge-note{margin-top:6px;font-size:11.5px;color:#8A94A3}
 #pmbody .pmgauge-note .warn{color:#A66A10;font-weight:700}
+/* 결정 447 — 케이뱅크 미리 보낸 돈(인트라넷 숫자 · 보기 전용) */
+#pmbody .pmpre{margin:0 0 14px;padding:11px 14px;border:1px solid #D9E1EC;border-radius:8px;background:#fff}
+#pmbody .pmpre-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-bottom:8px}
+#pmbody .pmpre-head strong{font-size:13px;color:#1F2733}
+#pmbody .pmpre-head .muted{font-size:11.5px;color:#8A94A3}
+#pmbody .pmpre-tot{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 18px}
+#pmbody .pmpre-tot .k{font-size:11.5px;font-weight:700;color:#5B6676}
+#pmbody .pmpre-tot .v{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;color:#1F2733}
+#pmbody .pmpre-tot .s{font-size:11px;color:#8A94A3}
+#pmbody .pmpre-tot .warn,#pmbody .pmpre-note .warn{color:#A66A10;font-weight:700}
+#pmbody .pmpre-note{margin-top:8px;font-size:11.5px;color:#6B7585}
+#pmbody .pmworkpre{grid-column:1/-1;font-size:11px;line-height:1.35;color:#2E66BA;font-variant-numeric:tabular-nums}
+#pmbody .pmworkpre.wait{color:#8A5300}
+#pmbody .pmworkpre.warn{color:#C62F2F;font-weight:700}
+#pmbody .pmworkpre.done{color:#8A94A3}
 /* 결정 293 — 통장 자동 대조(케이뱅크 · 하나은행 결정 303 — 은행마다 한 줄) */
 #pmbody .pmbank{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 10px;padding:8px 10px;border:1px solid #D9E1EC;border-radius:7px;background:#F7F9FC;font-size:12px}
 #pmbody .pmbank.warn{border-color:#F0D4A8;background:#FFF8ED;color:#80500F}
@@ -14018,6 +14033,7 @@ async function _pmLoad(force){
   _pmPaint();
   _pmBankRefresh(false);   // 결정 293 — 통장 확인(3분 제한은 서버가) · 기다리지 않는다
   _pmGaugeRefresh();       // 결정 296 — 상품구입비 게이지(인트라넷 숫자, 1분 캐시는 서버가) · 기다리지 않는다
+  _pmPrefundRefresh();     // 결정 447 — 케이뱅크 미리 보낸 돈(인트라넷 숫자, 1분 캐시는 서버가) · 기다리지 않는다
   })();
   _pmLoadInFlight=run;
   try{ return await run; }
@@ -14273,7 +14289,7 @@ function _pmWorkRowsHtml(allItems, works, selectedKeys){
     const selected=selectedKeys.has(key);
     const rowItems=(allItems||[]).filter(row=>_pmWorkKey(row)===key && _pmOn(row));
     const label=it.tabLabel||it.tabName||key;
-    return `<button type="button" class="pmworkpick ${selected?'on':''}" data-work-key="${esc(key)}" aria-pressed="${selected}" onpointerdown="_pmStartWorkDrag(event,${esc(JSON.stringify(key))})" onpointerenter="_pmDragSelectWork(event,${esc(JSON.stringify(key))})" onclick="_pmToggleWorkFromClick(${esc(JSON.stringify(key))})"><span class="pmworkname">${esc(label)}</span><span class="pmworkmeta">${rowItems.length}건 · ${_pmNum(rowItems.reduce((sum,row)=>sum+(Number(row.amount)||0),0))}원</span><span class="pmworkcheck" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8"><path d="m5 12 4 4L19 6"/></svg></span></button>`;
+    return `<button type="button" class="pmworkpick ${selected?'on':''}" data-work-key="${esc(key)}" aria-pressed="${selected}" onpointerdown="_pmStartWorkDrag(event,${esc(JSON.stringify(key))})" onpointerenter="_pmDragSelectWork(event,${esc(JSON.stringify(key))})" onclick="_pmToggleWorkFromClick(${esc(JSON.stringify(key))})"><span class="pmworkname">${esc(label)}</span><span class="pmworkmeta">${rowItems.length}건 · ${_pmNum(rowItems.reduce((sum,row)=>sum+(Number(row.amount)||0),0))}원</span><span class="pmworkcheck" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8"><path d="m5 12 4 4L19 6"/></svg></span>${_pmPrefundChipHtml(key)}</button>`;
   }).join('');
 }
 function _pmWorkHintHtml(matched, total){
@@ -14357,6 +14373,7 @@ function _pmRender(){
     <div class="lgwrap" style="max-width:1400px">
       ${_pmTabsHtml()}
       <div id="pmGauge">${_pmGaugeHtml()}</div>
+      <div id="pmPrefund">${_pmPrefundHtml()}</div>
       ${_pmFilterBar(allItems)}
       <div class="pmstats">
         ${stat('케이뱅크', kb.length+'건')}
@@ -14712,6 +14729,86 @@ function _pmGaugeHtml(){
     <div class="pmgauge-bar">${bar}</div>
     <div class="pmgauge-leg">${leg}</div>
     <div class="pmgauge-note">${notes.join(' ')}</div>
+  </div>`;
+}
+// ★ 결정 447 — 케이뱅크 미리 보낸 돈. 인트라넷 계좌관리 › 리뷰 페이백이 계산·보관한 숫자를 받아 **그대로 보여 줄 뿐**(여기서 다시 계산하지 않는다 · 쓰기 0).
+//   「보내기」는 대표님이 인트라넷에서 한다. 받지 못하면 0 으로 꾸미지 않고 「받지 못했습니다 + 다시 받기」.
+//   새 방식 작업(시작일이 인트라넷 시작일 이후 · 케이뱅크)만 숫자가 있고, 예전 방식 작업은 아무것도 더하지 않는다.
+let _pmPrefundBusy=false;
+async function _pmPrefundRefresh(force){
+  if(_pmPrefundBusy) return; _pmPrefundBusy=true;
+  if(force){ STATE.pmPrefund=null; const e0=document.getElementById('pmPrefund'); if(e0) e0.innerHTML=_pmPrefundHtml(); }
+  try{
+    const r=await api('/api/trackb/payment/prefund'+(force?'?force=1':''));
+    STATE.pmPrefund=(r&&r.ok&&r.today&&Array.isArray(r.works))?r:{ error:(r&&r.error)||'intranet_error' };
+  }catch(_){ STATE.pmPrefund={ error:'intranet_unreachable' }; }
+  finally{ _pmPrefundBusy=false; }
+  const el=document.getElementById('pmPrefund'); if(el) el.innerHTML=_pmPrefundHtml();
+  const wrap=document.querySelector('#pmbody .pmworklist');
+  if(wrap){ const top=wrap.scrollTop; _pmRenderWorkList(); wrap.scrollTop=top; }   // 작업 줄의 「남은 돈」 칸을 채운다(스크롤은 그대로)
+}
+function _pmPrefundOf(key){
+  const st=STATE.pmPrefund;
+  if(!st || st.error || !Array.isArray(st.works)) return null;
+  const hit=st.works.find(w=>String(w.sheet_id||'')+'||'+String(w.tab_name||'')===key);
+  return (hit && hit.state && hit.state!=='old_method') ? hit : null;
+}
+// 한 작업의 한 줄 설명 — 작업 줄 칩과 확인창이 같은 문장을 쓴다
+function _pmPrefundText(w){
+  const won=n=>_pmNum(n)+'원';
+  if(w.state==='to_send') return {cls:'wait', t:'아직 미리 보내지 않은 작업입니다'};
+  if(w.state==='settled') return {cls:'done', t:'마감 정산이 끝난 작업입니다'};
+  if(typeof w.remaining!=='number') return null;
+  if(w.remaining<0) return {cls:'warn', t:`미리 보낸 돈보다 ${won(-w.remaining)} 더 나갔습니다`};
+  return {cls:'', t:`미리 보낸 돈에서 나갑니다 · 이 작업 남은 돈 ${won(w.remaining)}`+(w.state==='settle_proposed'?' · 마감 정산 확정 대기':'')};
+}
+function _pmPrefundChipHtml(key){
+  const w=_pmPrefundOf(key); if(!w) return '';
+  const x=_pmPrefundText(w); if(!x) return '';
+  return `<span class="pmworkpre ${x.cls}">${esc(x.t)}</span>`;
+}
+// 대량이체 확인창에 넣는 줄 — 새 방식 작업만. 숫자를 받지 못했으면 그 사실을 말한다(없는 것처럼 두지 않는다).
+function _pmPrefundConfirmLines(picked){
+  const kb=(picked||[]).filter(it=>it.bank==='kbank');
+  if(!kb.length) return '';
+  const st=STATE.pmPrefund;
+  if(st && st.error) return '※ 케이뱅크 미리 보낸 돈 숫자를 받지 못해 이 이체와 맞춰 보지 못했습니다(작업별 남은 돈 확인 불가).\n\n';
+  if(!st) return '';
+  const by=new Map();
+  for(const it of kb){ const k=_pmWorkKey(it); if(!by.has(k)) by.set(k,{label:it.tabLabel||it.tabName||k,sum:0}); by.get(k).sum+=Number(it.amount)||0; }
+  const lines=[];
+  for(const [k,v] of by){
+    const w=_pmPrefundOf(k); if(!w) continue;
+    const x=_pmPrefundText(w); if(!x) continue;
+    let extra='';
+    if(w.state==='sent' || w.state==='settle_proposed'){
+      const short=v.sum-(Number(w.remaining)||0);   // 이 이체까지 나가면 미리 보낸 돈보다 얼마나 더 나가나(양수일 때만 말한다)
+      extra=` · 이번 ${_pmNum(v.sum)}원`+(short>0?` → 이 이체 뒤 미리 보낸 돈보다 ${_pmNum(short)}원 더 나감`:'');
+    }
+    lines.push(`· ${v.label}: ${x.t}${extra}`);
+  }
+  if(!lines.length) return '';
+  const shown=lines.slice(0,8).join('\n')+(lines.length>8?`\n  … 외 ${lines.length-8}개 작업`:'');
+  return `케이뱅크 미리 보낸 돈 (인트라넷 기준)\n${shown}\n\n`;
+}
+function _pmPrefundHtml(){
+  const st=STATE.pmPrefund;
+  const head=(right)=>`<div class="pmpre-head"><strong>케이뱅크 미리 보낸 돈</strong><span class="muted">작업이 시작될 때 미리 보내고, 끝나면 남은 돈·모자란 돈을 다음 이체에서 맞춥니다</span><span class="sp" style="flex:1"></span>${right||''}</div>`;
+  if(!st) return `<div class="pmpre">${head('')}<div class="pmpre-note">케이뱅크 미리 보낸 돈을 인트라넷에서 받는 중…</div></div>`;
+  if(st.error) return `<div class="pmpre">${head('')}<div class="pmpre-note"><span class="warn">케이뱅크 미리 보낸 돈을 인트라넷에서 받지 못했습니다${st.error==='intranet_denied'?' — 인트라넷 연결 설정을 확인해 주세요':''}.</span> <button class="btn xs" onclick="_pmPrefundRefresh(true)">다시 받기</button></div></div>`;
+  const t=st.today||{}; const won=n=>_pmNum(n)+'원';
+  const signed=n=>n<0?'−'+won(-n):(n>0?'+'+won(n):won(0));
+  const sent=(st.works||[]).filter(w=>w.state==='sent'||w.state==='settle_proposed');
+  const needs=(st.works||[]).filter(w=>w.state==='to_send').length;
+  const over=sent.filter(w=>w.remaining<0).length;
+  const cell=(k,v,sub,cls)=>`<div><div class="k">${k}</div><div class="v ${cls||''}">${v}</div><div class="s">${sub||''}</div></div>`;
+  return `<div class="pmpre">${head('<button class="btn xs" onclick="_pmPrefundRefresh(true)">다시 받기</button>')}
+    <div class="pmpre-tot">
+      ${cell('오늘 보낼 돈',won(t.total),`새 작업 ${_pmNum(t.new_works_count)}개 ${won(t.new_works_total)} · 끝난 작업 정산 ${_pmNum(t.settle_count)}건 ${signed(t.settle_total)} · 직접 추가 ${signed(t.manual_total)}`)}
+      ${cell('오늘 이미 보낸 돈',won(t.sent_today),'인트라넷에서 [보냄]을 누른 합계')}
+      ${cell('마감 정산 전 작업',_pmNum(sent.length)+'개','미리 보내고 아직 끝나지 않은 작업'+(over?` · <span class="warn">${over}개는 미리 보낸 돈보다 더 나감</span>`:''))}
+    </div>
+    <div class="pmpre-note">보내기는 대표님이 인트라넷(계좌관리 › 리뷰 페이백)에서 합니다. 이 화면은 보기만 합니다.${st.from?` ${esc(st.from)} 이후 시작한 케이뱅크 작업부터 이 방식이고, 그 전 작업은 예전 방식 그대로입니다.`:''}${needs?` 아직 미리 보내지 않은 작업 ${needs}개.`:''}</div>
   </div>`;
 }
 function _pmBankPaint(){
@@ -15204,10 +15301,10 @@ function _pmDownloadConfirmText(label, picked){
   return `${label}${_pmEuro(label)} ${picked.length}건(${_pmNum(total)}원)을 내려받습니다.\n\n`
     + `담당자: ${_pmManagerLabel(filter.manager)}\n`
     + `작업 ${works.length}개: ${shown}\n\n`
+    + _pmPrefundConfirmLines(picked)
     + `다운로드하면 이 건들은 잠겨서 다음 목록에 다시 나오지 않습니다.\n`
     + `(잘못 뽑았다면 [대량이체 취소]로 되돌릴 수 있어요)`;
 }
-
 // 「…으로/…로」 — 받침이 없거나 ㄹ 받침이면 「로」 (케이뱅크로 · 하나은행으로)
 function _pmEuro(word){
   const ch=String(word||'').trim().slice(-1); const c=ch.charCodeAt(0)-0xAC00;
