@@ -270,7 +270,7 @@ async function _matchReviewer(n, p8) {
   }
 
   // 이름도 번호도 DB에 없음 → 미가입
-  return { ok: false, error: '가입되지 않은 정보입니다. 이름과 전화번호를 확인하시거나, 먼저 회원가입을 해주세요.', field: 'name' };
+  return { ok: false, error: '가입되지 않은 정보입니다. 이름과 전화번호를 확인하시거나, 먼저 리뷰어 등록을 해 주세요.', field: 'name' };
 }
 
 /**
@@ -492,6 +492,12 @@ async function handleReviewerProfile(body = {}) {
     const info = incomeInfo || {};
     const incType = (incomeName || info.incomeType || info.incomeName || '').trim();
     const resNum  = (residentNum || jumin || info.residentNum || info.jumin || '').replace(/[^0-9]/g, '');
+    // ★ 결정 449 M7 — 주민번호는 숫자 13자리일 때만 저장한다(6자리·12자리를 조용히 저장하면 내정보엔 「등록됨」으로 보이는데 쓸 수 없다).
+    //   비어 있으면 종전처럼 기존 값 보존(COALESCE). 화면 4곳(가입·내정보·홈·구매양식)은 이미 13자리 검사 뒤에 보낸다 — 서버가 같은 규칙을 한 번 더 지킨다.
+    //   저장하는 곳은 이 한 곳(`resident_num`)뿐이라 규칙도 여기 한 곳. 거절이면 소득명의도 저장하지 않는다(반쪽 저장 없음).
+    if (resNum && resNum.length !== 13) {
+      return { ok: false, error: '주민번호는 숫자 13자리로 입력해 주세요.', field: 'jumin' };
+    }
     // 결정 224 — 관찰: 구매양식이 소득 정보를 **실제로 바꾸는** 경우만 센다(같은 값 재저장은 세지 않음 · Codex P2)
     let _incChanged = [];
     if (_fromOrderForm && (incType || resNum)) {

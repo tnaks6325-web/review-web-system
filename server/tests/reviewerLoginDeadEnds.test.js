@@ -49,7 +49,7 @@ const store = (m = {}) => ({ m, getItem: (k) => (k in m ? m[k] : null), setItem:
 const settle = async (n = 12) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
 const el = (id) => ({ id, value: '', textContent: '', innerHTML: '', disabled: false, style: { display: '' }, classList: { add() {}, remove() {}, contains: () => false },
   focus() {}, select() {}, closest() { return null; } });
-const NOT_REG = '가입되지 않은 정보입니다. 이름과 전화번호를 확인하시거나, 먼저 회원가입을 해주세요.';
+const NOT_REG = '가입되지 않은 정보입니다. 이름과 전화번호를 확인하시거나, 먼저 리뷰어 등록을 해 주세요.';
 const SLOW = '응답이 늦어지고 있어요. 잠시 후 다시 시도해 주세요.';
 
 /* ═════════════ H1 — 공고 화면 본인 확인 창 ═════════════ */
@@ -157,7 +157,7 @@ function searchWorld({ hash = '#register', search = '', pending = false, framed 
   const src = 'const _REVIEWER_AUTH_STORAGE_KEY = "rapp_reviewer_auth"; const REVIEWER_AUTH_KEY = "rapp_reviewer_auth"; const REVIEWER_AUTH_MS = 12*60*60*1000; let _authState = null;\n'
     + fn(API, 'normalizeReviewerPhone8')
     + ['_getReviewerSessionStore', '_getReviewerSession', '_prepareReviewerLocalSession'].map((n) => fn(API, n)).join('')
-    + ['_saveAuthSession', '_syncReviewerHomeSessionForReturn', '_authDoneDest', '_authDoneLeave', '_doLoginDirect', '_submitRegister'].map((n) => fn(SA, n)).join('');
+    + ['_saveAuthSession', '_syncReviewerHomeSessionForReturn', '_authDoneDest', '_authDoneLeave', '_doLoginDirect', '_saveRegisterIncome', '_regIncomeFailNotice', '_submitRegister'].map((n) => fn(SA, n)).join('');
   vm.runInContext(src, sb);
   return { sb, els, log, ls, ss, run: (c) => vm.runInContext(c, sb) };
 }

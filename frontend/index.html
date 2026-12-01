@@ -819,7 +819,7 @@
       <!-- 결정 446(M2) — 로그인 실패 안내는 칸 아래 문장으로 남는다(3초 토스트는 긴 안내를 다 읽기 전에 사라진다). 다시 치면 지운다. -->
       <div class="login-msg" id="loginMsg" role="alert" style="display:none"></div>
       <button class="login-btn" onclick="doLogin()"><i class="fas fa-arrow-right"></i> 로그인</button>
-      <div class="login-register">처음이신가요? <a href="/search#register">인애드 등록하기 →</a></div>
+      <div class="login-register">처음이신가요? <a href="/search#register">리뷰어 등록하기 →</a></div>
     </div>
 
     <!-- 모집공고 섹션 (비로그인 - 항상 표시) -->
@@ -5008,6 +5008,7 @@ async function submitInlineApply(campId, el) {
 
 /* ═══ 👥 타계정 등록 후 공고 복귀 (063 2단계) ═══
    campaign.html의 [타계정 정보 먼저 등록하기] → index.html?returnCamp=<id>#my 로 이동.
+   (결정 449 M6) 공고의 [내 정보 등록하기]는 같은 길에 &reg=self 를 더해 온다 — 본계정 문장.
    ★ 캠페인 id만 받아 같은 사이트 내부 경로로만 이동한다(외부 URL을 받지 않으므로 오픈 리다이렉트 불가). */
 function showSubReturnBanner(){
   const id = new URLSearchParams(location.search).get('returnCamp');
@@ -5018,9 +5019,13 @@ function showSubReturnBanner(){
   const bar = document.createElement('div');
   bar.id = 'subReturnBanner';
   bar.style.cssText = 'background:#F5F3FF;border:1.5px solid #C4B5FD;border-radius:12px;padding:12px 14px;margin:10px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap';
+  // ★ 결정 449 M6 — 공고의 「내 정보를 먼저 등록해주세요」로 온 본계정(reg=self)은 본계정 문장 + 「등록 후 공고로 돌아가기」. 파라미터가 없으면(타계정) 종전 문장·글자 그대로.
+  const selfReg = new URLSearchParams(location.search).get('reg') === 'self';
+  const msg = selfReg ? '🧾 내 정보(계좌 등)를 등록한 뒤 공고로 돌아가면 참여를 이어갈 수 있어요.'
+    : '👥 타계정을 추가한 뒤 공고로 돌아가면 그 명의로 바로 참여할 수 있어요.';
   bar.innerHTML =
-    '<div style="flex:1;min-width:180px;font-size:.84rem;font-weight:700;color:#5B21B6">👥 타계정을 추가한 뒤 공고로 돌아가면 그 명의로 바로 참여할 수 있어요.</div>' +
-    '<button type="button" id="subReturnGo" style="background:linear-gradient(135deg,#7C3AED,#6D28D9);color:#fff;border:none;border-radius:9px;padding:9px 14px;font-size:.8rem;font-weight:800;cursor:pointer;font-family:inherit">공고로 돌아가기</button>';
+    '<div style="flex:1;min-width:180px;font-size:.84rem;font-weight:700;color:#5B21B6">' + msg + '</div>' +
+    '<button type="button" id="subReturnGo" style="background:linear-gradient(135deg,#7C3AED,#6D28D9);color:#fff;border:none;border-radius:9px;padding:9px 14px;font-size:.8rem;font-weight:800;cursor:pointer;font-family:inherit">' + (selfReg ? '등록 후 공고로 돌아가기' : '공고로 돌아가기') + '</button>';
   host.insertBefore(bar, host.firstChild);
   document.getElementById('subReturnGo').onclick = () => {
     location.href = 'campaign.html?id=' + encodeURIComponent(id);

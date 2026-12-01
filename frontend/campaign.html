@@ -270,7 +270,7 @@
         <div class="e">🧾</div><div class="m">내 정보를 먼저 등록해주세요</div>
         <div class="s">참여 후에는 <b id="missTtl">20분</b> 안에 구매와 구매양식 제출까지 끝나야 해서,<br/>지금 미리 등록해두는 거예요. <b>아직 자리는 차지하지 않았어요.</b></div>
         <div class="misslist" id="missList"></div>
-        <button class="btn" onclick="location.href='/'">리뷰어 홈에서 내 정보 등록하기</button>
+        <button class="btn" onclick="goRegisterSelf()">리뷰어 홈에서 내 정보 등록하기</button>
         <button class="btn ghost" style="margin-top:8px" onclick="showPre()">다음에 할게요</button>
       </div>
     </div>
@@ -1787,7 +1787,16 @@ function hideAcctEmpty(){ _sheetClose('acctEmpty'); }
 /** 타계정 등록 화면으로 — 돌아올 공고를 기록해 등록 후 "참여 이어가기" 안내 */
 function goRegisterSub(){
   try{ sessionStorage.setItem('sub_return_camp', CAMP_ID); }catch(_){}
-  _sheetLeave('/index.html?returnCamp=' + encodeURIComponent(CAMP_ID) + '#my');   // ★ 결정 403 — 안내 창을 연 채 떠난다
+  _sheetLeave(_registerInfoUrl(false));   // ★ 결정 403 — 안내 창을 연 채 떠난다
+}
+/** 내정보 탭 + 돌아올 공고 주소를 만드는 곳 한 곳(결정 449 M6). 타계정은 종전 주소 그대로, 본계정(self)은 `&reg=self` 만 더한다 — 홈 배너가 문장을 고르는 표시. */
+function _registerInfoUrl(self){
+  return '/index.html?returnCamp=' + encodeURIComponent(CAMP_ID) + (self ? '&reg=self' : '') + '#my';
+}
+/** 「내 정보를 먼저 등록해주세요」 → 내정보 탭 + 「등록 후 공고로 돌아가기」(결정 449 M6 — 종전엔 홈 첫 탭(/)으로 보내 내정보 탭도 돌아올 길도 없었다). */
+function goRegisterSelf(){
+  try{ sessionStorage.setItem('sub_return_camp', CAMP_ID); }catch(_){}
+  _sheetLeave(_registerInfoUrl(true));
 }
 function onAcctSheetConfirm(){
   if(!_acctSel) return toast('참여할 명의를 선택해주세요');

@@ -50,7 +50,7 @@ const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64').replace(/\
 const jwt = (expMs) => 'h.' + b64u({ exp: Math.floor(expMs / 1000), scope: 'reviewer_session' }) + '.sig';
 const H = 3600e3;
 const REASON = '로그인 정보가 바뀌었어요. 다시 로그인해 주세요.';
-const NOT_REG = '가입되지 않은 정보입니다. 이름과 전화번호를 확인하시거나, 먼저 회원가입을 해주세요.';
+const NOT_REG = '가입되지 않은 정보입니다. 이름과 전화번호를 확인하시거나, 먼저 리뷰어 등록을 해 주세요.';
 
 /* ═════════════ 가짜 서버 응답 ═════════════ */
 const resp = {
