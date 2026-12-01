@@ -26,9 +26,11 @@ const { logger } = require('../utils/logger');
 
 /* ── 정규화 헬퍼 ─────────────────────────────────────────── */
 
-/** 이름 정규화: 공백 제거 + trim (한글 이름 비교용) */
+/** 이름 정규화: NFC(완성형) + 공백 제거 + trim (한글 이름 비교용)
+ *  ★ 결정 448 리뷰 보강 — 로그인표 이름은 NFC 로 돌려주므로(utils/reviewerName) 저장된 NFD 이름과도 같은 이름으로 본다.
+ *    글자 조합만 정리한다(표준 동등) — 다른 이름이 같아지지 않는다. 이름 비교의 단일 출처 — 사본 금지. */
 function normName(s) {
-  return String(s || '').replace(/\s+/g, '').trim();
+  return String(s || '').normalize('NFC').replace(/\s+/g, '').trim();
 }
 
 /** 전화 정규화: 숫자만 남기고 뒤 8자리 */

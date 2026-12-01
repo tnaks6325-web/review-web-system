@@ -118,7 +118,7 @@ async function registerReviewer({ name, phone, consent, sheetId, kakaoId, requir
       const p8 = cleanPhone.slice(-8);
       await mutateSubAccounts(existing.id, (subs) => {
         const already = subs.some(s =>
-          (s && s.name || '').trim() === newName &&
+          normalizeReviewerName(s && s.name) === newName &&
           (s && s.phone || '').replace(/[^0-9]/g, '').slice(-8) === p8
         );
         if (already) return null;
