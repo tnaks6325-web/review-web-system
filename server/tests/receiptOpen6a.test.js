@@ -100,7 +100,7 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
   const rl = d => (d && Array.isArray(d.remove) ? d.remove.length : 0);
   const wk = require('../src/utils/workKind');
   const shipped = wk.NOT_READY_WORK_KINDS.slice();
-  t('★★★ 시작: 안전핀 배포 그대로(receipt 준비 중)', shipped.includes('receipt') && wk.isWorkKindReady('receipt') === false);
+  t('★★★ 시작: 안전핀 배포 그대로 (결정 444 — 6b 가 안전핀을 풀었다: 배포 그대로의 목록 = [])', shipped.length === 0 && wk.isWorkKindReady('receipt') === true);
 
   /* ── 1) 순수 판정 · 문구 ──────────────────────────────────── */
   console.log('\n1) 잠금 표·문구·덧붙이기/빼기 판정(순수)');
@@ -333,7 +333,7 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
   } finally {
     wk.NOT_READY_WORK_KINDS.splice(0, wk.NOT_READY_WORK_KINDS.length, ...shipped);
   }
-  t('★★★ 시험 뒤 안전핀이 배포 그대로 돌아왔다(receipt 준비 중)', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(shipped) && wk.isWorkKindReady('receipt') === false);
+  t('★★★ 시험 뒤 안전핀이 배포 그대로 돌아왔다(해제 상태 그대로)', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(shipped) && wk.isWorkKindReady('receipt') === true);
 
   console.log(`\n${fail ? '❌' : '✅'} ${pass}개 통과${fail ? ` · ${fail}개 실패(RO6_SOFT)` : ''}`);
   process.exit(fail ? 1 : 0);

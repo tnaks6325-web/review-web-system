@@ -382,7 +382,7 @@ function handlerOf(router, method, p) {
     pool._st.strict = false;
     wk.NOT_READY_WORK_KINDS.length = 0; wk.NOT_READY_WORK_KINDS.push(...saved);
   }
-  t('★★ 시험 뒤 준비 중 목록 원상 복귀(receipt 포함)', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(saved) && wk.NOT_READY_WORK_KINDS.includes('receipt'));
+  t('★★ 시험 뒤 준비 중 목록 원상 복귀(해제 상태 = [])', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(saved) && wk.NOT_READY_WORK_KINDS.length === 0);
 
   if (fails.length) { console.log(`\n✗ ${fails.length} failed (soft)`); process.exit(1); }
   console.log(`\n✅ receiptPr1897ReviewFixes: ${pass}개 통과\n`);

@@ -440,7 +440,7 @@ function poolOf(db, hooks = {}) {
     return people[who];
   }
   const savedPins = wk.NOT_READY_WORK_KINDS.slice();
-  t('★★ 배포 그대로: 준비 중 목록에 receipt 가 있다', wk.NOT_READY_WORK_KINDS.includes('receipt') && wk.isWorkKindReady('receipt') === false);
+  t('★★ 배포 그대로: 준비 중 목록 = [] (결정 444 — 6b 가 안전핀을 풀었다)', wk.NOT_READY_WORK_KINDS.length === 0 && wk.isWorkKindReady('receipt') === true);
   wk.NOT_READY_WORK_KINDS.length = 0;   // ★ 시험 안에서만
   try {
     await join('가짜정상', 'A');      // 영수증 1번 — 정상 3,000
@@ -450,7 +450,7 @@ function poolOf(db, hooks = {}) {
   } finally {
     wk.NOT_READY_WORK_KINDS.length = 0; wk.NOT_READY_WORK_KINDS.push(...savedPins);
   }
-  t('★★★ 시험 뒤 준비 중 목록 원상 복귀(배포 그대로 · receipt 포함)', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(savedPins) && wk.NOT_READY_WORK_KINDS.includes('receipt'));
+  t('★★★ 시험 뒤 준비 중 목록 원상 복귀(배포 그대로 = 해제 상태 [])', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(savedPins) && wk.NOT_READY_WORK_KINDS.length === 0);
   t('준비: 영수증 번호 순서대로 작업표 줄이 배정됐다(1·2·3번 / 망고 1번)', [people['가짜정상'].rowIndex, people['가짜금액섞음'].rowIndex, people['가짜리뷰전'].rowIndex].every(x => Number.isInteger(x)) && people['가짜망고'].rowIndex >= 1);
 
   // 직원이 손으로 넣은 줄(영수증 자리가 아님) — 작업표 5번 줄
@@ -644,8 +644,8 @@ function poolOf(db, hooks = {}) {
       let err = null; try { require('../src/' + m); } catch (e) { err = e; }
       t('require ' + m + ' 던지지 않음', !err);
     }
-    t('★★★ 시험 끝 준비 중 목록 = 배포 그대로(receipt 포함 · 이 단계는 안전핀을 풀지 않는다)', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(savedPins) && wk.NOT_READY_WORK_KINDS.includes('receipt') && wk.isWorkKindReady('receipt') === false);
-    t('안전핀 파일 무변화(NOT_READY_WORK_KINDS 선언 글자 그대로)', /const NOT_READY_WORK_KINDS = \['receipt'\];/.test(S('src/utils/workKind.js')));
+    t('★★★ 시험 끝 준비 중 목록 = 배포 그대로(해제 상태 [] · 결정 444)', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(savedPins) && wk.NOT_READY_WORK_KINDS.length === 0 && wk.isWorkKindReady('receipt') === true);
+    t('안전핀 파일 = 해제 상태(NOT_READY_WORK_KINDS 선언이 빈 목록 · 결정 444)', /const NOT_READY_WORK_KINDS = \[\];/.test(S('src/utils/workKind.js')));
   }
 
   console.log(`\n${fails ? '❌' : '✅'} receiptPayment: ${pass}개 통과${fails ? ' · ' + fails + '개 실패(RP5_SOFT)' : ''}\n`);

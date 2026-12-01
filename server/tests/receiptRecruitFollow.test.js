@@ -152,7 +152,7 @@ function handlerOf(router, method, p) {
   require.cache[poolPath] = { id: poolPath, filename: poolPath, loaded: true, exports: pool };
   const wk = require('../src/utils/workKind');
   const shipped = wk.NOT_READY_WORK_KINDS.slice();
-  t('★★★ 배포 그대로의 안전핀 — receipt 는 준비 중(저장 입구 거절)', shipped.includes('receipt') && wk.isWorkKindReady('receipt') === false);
+  t('★★★ 배포 그대로의 안전핀 (결정 444 — 6b 가 안전핀을 풀었다: 배포 그대로의 목록 = [])', shipped.length === 0 && wk.isWorkKindReady('receipt') === true);
   const orders = require('../src/routes/order.routes');
   const intakeH = handlerOf(orders, 'post', '/intake');
   const revisionH = handlerOf(orders, 'put', '/intake/source/:sourceReviewOrderId');
@@ -175,8 +175,9 @@ function handlerOf(router, method, p) {
   const row = async id => (await pool.query('SELECT * FROM work_orders WHERE id = $1', [id])).rows[0];
   const baseCountOf = r => JSON.parse(r.product_options_json)[0].base.count;
 
+  wk.NOT_READY_WORK_KINDS.push('receipt');   // ★ 장치 점검용 임시(결정 444 — 배포 그대로는 [] 라 안전핀 장치가 아직 문을 닫는지 보려고 잠깐 채운다 · 바로 아래에서 비운다)
   const pinned = await call(intakeH, { body: body('ro-rc-pin', 1, RECEIPTS(4)) });
-  t('★★★ 안전핀 그대로면 새 오더 409(아무것도 저장 안 함)', pinned.statusCode === 409
+  t('★★★ (장치 점검) 안전핀이 채워져 있으면 새 오더 409(아무것도 저장 안 함)', pinned.statusCode === 409
     && (await pool.query(`SELECT count(*)::int n FROM work_orders WHERE source_review_order_id = 'ro-rc-pin'`)).rows[0].n === 0, pinned.body);
 
   wk.NOT_READY_WORK_KINDS.splice(0, wk.NOT_READY_WORK_KINDS.length);   // ★ 이 시험 안에서만 — 아래 finally 가 되돌린다
@@ -217,7 +218,7 @@ function handlerOf(router, method, p) {
   } finally {
     wk.NOT_READY_WORK_KINDS.splice(0, wk.NOT_READY_WORK_KINDS.length, ...shipped);
   }
-  t('★★★ 시험 뒤 안전핀이 배포 그대로 돌아왔다', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(shipped) && wk.isWorkKindReady('receipt') === false);
+  t('★★★ 시험 뒤 안전핀이 배포 그대로 돌아왔다', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(shipped) && wk.isWorkKindReady('receipt') === true);
 
   /* ── 5) 저장 입구 연결 고정(정적) ─────────────────────────────── */
   console.log('\n5) 맞춤 호출 자리 고정');

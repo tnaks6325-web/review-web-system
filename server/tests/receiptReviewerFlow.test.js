@@ -233,9 +233,10 @@ function handlerOf(router, method, p) {
   const doApply = async (p) => call(apply, { params: { id: CAMP }, body: { name: p.name, phone: p.phone, optionKey: OPT }, headers: p.H });
 
   const saved = wk.NOT_READY_WORK_KINDS.slice();   // 배포 그대로
-  t('★★ 배포 그대로: 준비 중 목록에 receipt 가 있다(3단계도 운영에서 열지 않는다)', wk.NOT_READY_WORK_KINDS.includes('receipt') && wk.isWorkKindReady('receipt') === false);
+  t('★★ 배포 그대로: 준비 중 목록 = [] (결정 444 — 6b 가 안전핀을 풀었다)', wk.NOT_READY_WORK_KINDS.length === 0 && wk.isWorkKindReady('receipt') === true);
+  wk.NOT_READY_WORK_KINDS.push('receipt');   // ★ 장치 점검용 임시(결정 444 — 배포 그대로는 [] 라 안전핀 장치가 아직 문을 닫는지 보려고 잠깐 채운다 · 아래에서 비운다)
   const r0 = await doApply(A);
-  t('★★★ 배포 그대로의 안전핀: 영수증 공고 신청을 잠금 전에 거절(work_kind_not_ready · 영수증 미점유)', r0.statusCode === 409 && r0.body.reason === 'work_kind_not_ready'
+  t('★★★ (장치 점검) 안전핀이 채워져 있으면 영수증 공고 신청을 잠금 전에 거절(work_kind_not_ready · 영수증 미점유)', r0.statusCode === 409 && r0.body.reason === 'work_kind_not_ready'
     && (await rp.freeCountsForTab(pool, sheetId, TAB)).free === 2);
   const j0 = await call(joinH, { body: { campaignId: CAMP }, headers: A.H });
   t('★ 참여 확정 창구도 안전핀을 맨 앞에서 본다(409 work_kind_not_ready)', j0.statusCode === 409 && j0.body.code === 'work_kind_not_ready');
@@ -359,7 +360,7 @@ function handlerOf(router, method, p) {
   } finally {
     wk.NOT_READY_WORK_KINDS.length = 0; wk.NOT_READY_WORK_KINDS.push(...saved);
   }
-  t('★★ 시험 뒤 준비 중 목록 원상 복귀(배포 그대로 · receipt 포함)', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(saved) && wk.NOT_READY_WORK_KINDS.includes('receipt'));
+  t('★★ 시험 뒤 준비 중 목록 원상 복귀(배포 그대로 = 해제 상태 [])', JSON.stringify(wk.NOT_READY_WORK_KINDS) === JSON.stringify(saved) && wk.NOT_READY_WORK_KINDS.length === 0);
 
   /* ── 8) 정적 계약 ─────────────────────────────────────────── */
   console.log('\n8) 처리기 순서·화면 계약');
