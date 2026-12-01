@@ -334,6 +334,59 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
       t('★ 옛 수정 경로는 연결 오더를 원래부터 인트라넷 수정으로 돌려보낸다(bidir_use_source) — 쓰기 0 (연결 안 된 오더의 옛 수정 안내는 receiptOpen6b 가 본다)', lg.statusCode === 409 && lg.body.code === 'bidir_use_source' && (await snap(C.wo.id)) === bb, lg.body);
       t('★ 안내 상수에도 「양방향」 문장이 없다', !/양방향/.test(R.receiptLockMessage({ pending: true })) && !/양방향/.test(R.receiptLockMessage({ locked: ['place_name'] })));
     }
+
+    /* ── 8b) PR #1908 리뷰(P2) — 요청한 영수증 변경이 합친 결과에 없으면 200 으로 새지 않는다(fail-closed) ── */
+    console.log('\n8b) 요청한 영수증 변경이 반영되지 않을 저장 = 409 · 쓰기 0 (원본 번호도 안 오른다)');
+    {
+      await setSwitch('apply');
+      const idsOf = w => JSON.parse(w.product_options_json)[0].receipt.receipts.map(x => x.file_id);
+      const swapLast = (list, to) => list.map((x, i) => i === list.length - 1 ? to : x);   // 맨 뒤(안 간) 영수증 1장을 새 사진으로 — 총수 불변
+      const reflected = async (victim, to) => { const pl = await poolRows(C.wo.id); const v = pl.find(x => x.file_id === victim), n = pl.find(x => x.file_id === to); return !!v && v.status === 'cancelled' && !!n && n.status === 'open' && idsOf(await rowOf(C.wo.id)).includes(to) && !idsOf(await rowOf(C.wo.id)).includes(victim); };
+      // 대조군: 같은 교체를 보통 저장(상품 구성 포함)으로 보내면 반영된다(양방향 연결 오더)
+      let cur = await rowOf(C.wo.id); let list = idsOf(cur); let victim = list[list.length - 1];
+      const okSwap = await revC(Number(cur.source_revision) + 1, swapLast(list, FID(71)).map(file_id => ({ file_id })));
+      t('대조군: 연결 오더에서 안 간 영수증 1장을 새 사진으로 바꾸기(총수 불변) = 200 · 묶음 반영(뺌 cancelled · 새 영수증 open)', okSwap.statusCode === 200 && (await reflected(victim, FID(71))) && (await invariant(C.wo.id)).ok, okSwap.body || (okSwap.error && okSwap.error.stack));
+      // (a) 상품 칸을 버리는 저장(bidir.skip_products — products_edited 표시 없음)
+      cur = await rowOf(C.wo.id); list = idsOf(cur); victim = list[list.length - 1];
+      const b8 = await snap(C.wo.id);
+      const skip = await revC(Number(cur.source_revision) + 1, swapLast(list, FID(72)).map(file_id => ({ file_id })), { flags: { skip_products: 1, counts: 1 } });
+      t('★★★ [PR #1908 P2] 상품 칸을 버리는 저장(skip_products)으로 「안 간 영수증 1장 바꾸기」를 보내면 200 으로 조용히 사라지지 않는다 — 409 receipt_source_changed · 원본 번호·버전·스냅숏·묶음 그대로(쓰기 0)',
+        skip.statusCode === 409 && skip.body.code === 'receipt_source_changed' && /다른 수정이 먼저 반영돼/.test(skip.body.error || '') && (await snap(C.wo.id)) === b8, skip.body || (skip.error && skip.error.stack));
+      // (b) 낡은 창(기준 버전 = 옛 버전) — 그 창 값은 기준과 같아 합치면 영수증 칸이 안 쓰인다
+      cur = await rowOf(C.wo.id); list = idsOf(cur);
+      const vOld = Number(cur.sync_version);
+      const ap8 = await revC(Number(cur.source_revision) + 1, [...list, FID(73)].map(file_id => ({ file_id })));
+      t('준비: 영수증 1장 덧붙임(기준 버전이 옛것이 된다)', ap8.statusCode === 200, ap8.body);
+      const cur2 = await rowOf(C.wo.id);
+      const b8b = await snap(C.wo.id);
+      const stale = await revC(Number(cur2.source_revision) + 1, list.map(file_id => ({ file_id })), { over: { bidir: { inflow: 1, dual_channel: 1, base_sync_version: vOld, money: 1, guide: 1, counts: 1 } } });   // 옛 창: 덧붙인 73번이 없는 목록 = 73번 빼기로 읽힌다
+      t('★★★ 낡은 창(기준 버전이 옛것)의 영수증 빼기도 합친 결과에 영수증 칸이 안 쓰이면 200 으로 새지 않는다 — 409 · 쓰기 0', stale.statusCode === 409 && (await snap(C.wo.id)) === b8b, stale.body || (stale.error && stale.error.stack));
+      t('  (같은 요청이 합친 뒤에도 영수증 변경이 있으면 지금처럼 실행된다 — 대조군은 위 덧붙이기·바꾸기)', true);
+      // (c) 실행부 안의 마지막 문 — 쓰려는 영수증 목록(상품 원본)과 묶음이 같은 영수증인지
+      const wnow = await rowOf(C.wo.id);
+      let okMatch = null, badMatch = null;
+      try { await rpSvc.assertListMatchesPool(pool, wnow.id, wnow.product_options_json); okMatch = true; } catch (e) { okMatch = e && e.message; }
+      try { await rpSvc.assertListMatchesPool(pool, wnow.id, JSON.stringify([{ ...JSON.parse(wnow.product_options_json)[0], receipt: { ...JSON.parse(wnow.product_options_json)[0].receipt, receipts: swapLast(idsOf(wnow), FID(74)).map(file_id => ({ file_id })) } }])); badMatch = 'no-throw'; } catch (e) { badMatch = e && e.code; }
+      t('★★ 실행부의 마지막 문 `assertListMatchesPool`: 쓰려는 목록 = 묶음(취소 아닌 영수증 · 번호 순)이면 통과 · 다르면 receipt_source_changed 로 던진다', okMatch === true && badMatch === 'receipt_source_changed', { okMatch, badMatch });
+      // (d) 종전 길(스위치 off)에서도 같은 바꾸기가 반영된다 — 그리고 실행부 문이 통과한다
+      await setSwitch('off');
+      cur = await rowOf(C.wo.id); list = idsOf(cur); victim = list[list.length - 1];
+      const offSwap = await revC(Number(cur.source_revision) + 1, swapLast(list, FID(75)).map(file_id => ({ file_id })), { over: { skip_weekends: false } });
+      t('종전 길(스위치 off): 같은 「바꾸기」 = 200 · 묶음 반영 · 불변식', offSwap.statusCode === 200 && (await reflected(victim, FID(75))) && (await invariant(C.wo.id)).ok, offSwap.body || (offSwap.error && offSwap.error.stack));
+      await setSwitch('apply');
+      // (e) 담당자 표시를 같이 보낸 저장(bidir.manager=1 · 같은 담당) — 영수증 변경은 담당자 전용 길로 새지 않는다
+      cur = await rowOf(C.wo.id); list = idsOf(cur);
+      const mgr = await revC(Number(cur.source_revision) + 1, [...list, FID(76)].map(file_id => ({ file_id })), { flags: { counts: 1, manager: 1 }, over: { work_manager: cur.work_manager || '박은비' } });
+      t('★ 담당자 표시(bidir.manager=1)를 같이 보낸 영수증 덧붙이기 = 200 이면 실제로 반영 · 아니면 409(조용히 사라지지 않는다)', (mgr.statusCode === 200 && idsOf(await rowOf(C.wo.id)).includes(FID(76)) && (await invariant(C.wo.id)).ok) || (mgr.statusCode === 409 && !idsOf(await rowOf(C.wo.id)).includes(FID(76))), mgr.body || (mgr.error && mgr.error.stack));
+      // (f) 옛 인트라넷 창 표시(금액·가이드·인원을 모르는 창) — 그 칸들을 버려도 영수증 변경은 반영되거나 409 (조용히 사라지지 않는다)
+      cur = await rowOf(C.wo.id); list = idsOf(cur); victim = list[list.length - 1];
+      const oldWin = await revC(Number(cur.source_revision) + 1, swapLast(list, FID(77)).map(file_id => ({ file_id })), { flags: { money: 0, guide: 0, counts: 0 } });
+      t('★ 금액·가이드·인원을 모르는 옛 창(money·guide·counts = 0)의 「바꾸기」 = 200 이면 실제로 반영 · 아니면 409(조용히 사라지지 않는다)', (oldWin.statusCode === 200 && (await reflected(victim, FID(77)))) || (oldWin.statusCode === 409 && !idsOf(await rowOf(C.wo.id)).includes(FID(77))), oldWin.body || (oldWin.error && oldWin.error.stack));
+      // (g) 대조군 — 영수증 변경이 없는 skip_products 저장은 종전대로 받는다(새로 막지 않는다)
+      cur = await rowOf(C.wo.id);
+      const plainSkip = await revC(Number(cur.source_revision) + 1, idsOf(cur).map(file_id => ({ file_id })), { flags: { skip_products: 1, counts: 1 }, over: { special_notes: 'skip_products 대조군' } });
+      t('대조군: 영수증 변경 없는 skip_products 저장(특이사항만) = 200 · 반영(종전 그대로)', plainSkip.statusCode === 200 && (await rowOf(C.wo.id)).special_notes === 'skip_products 대조군', plainSkip.body || (plainSkip.error && plainSkip.error.stack));
+    }
   } finally {
     sse.broadcast = realBroadcast;
     delete process.env.BIDIR_HARD_OFF;
@@ -349,6 +402,9 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
   t('★★ 공유 저장은 영수증 실행 때 인원 투영(_projectQuantityInTx)을 건너뛴다(영수증 실행부가 공고 총원·작업표 줄을 대신 맞춘다 — 빈 줄이 따로 생기지 않게)', /quantityChanged: \(quantityChanged && !receiptEdit\)|quantityChanged: quantityChanged && !receiptEdit/.test(spc) || /!receiptEdit/.test(spc));
   t('★★ `receiptRun:` 를 공유 저장에 넘기는 곳은 `_intakeSourceBidir` 한 곳뿐(다른 공유 저장 호출부는 받지 않는다 — 변수가 없는 함수에 끼면 ReferenceError)', (ord.match(/receiptRun: receiptRun/g) || []).length === 1 && ord.indexOf('receiptRun: receiptRun') > ord.indexOf('async function _intakeSourceBidir(') && ord.indexOf('receiptRun: receiptRun') < ord.indexOf('async function _observeSourceBidir'));
   t('★★ 탭 잠금은 공고 행 잠금보다 앞(탭 → 공고 · 결정 392 와 같은 방향)', /receiptIntent/.test(spc) && spc.indexOf('receiptIntent') < spc.indexOf('FROM recruit_campaigns WHERE id = $1 AND archived_at IS NULL FOR UPDATE'));
+  t('★★★ [PR #1908 P2] 공유 저장은 영수증 실행 계획(`receiptRun`)이 있으면 판정이 pending 이든 아니든 계획과 합친 결정을 대조한다(「pending 일 때만」 비교 금지) — 그리고 실제로 쓸 상태(next)로 한 번 더', /receiptRun && !r\.locked\.length && !r\.invalid\.length/.test(spc) && /receiptRun\.apply\([^)]*next\.product_options_json/.test(spc) && /if \(receiptRun && !receiptEdit\)/.test(spc));
+  t('★★ 실행부 `apply` 끝에서 `assertListMatchesPool` 을 한 번 부른다(종전 길·연결 길 공통 · 정의는 서비스 한 곳)', (ord.match(/rps\.assertListMatchesPool\(client, locked\.id, writtenOptions\)/g) || []).length === 1 && /async function assertListMatchesPool/.test(S('src/services/receiptPool.service.js')));
+  t('★★ 실제로 쓰인 행의 영수증 목록을 COMMIT 앞에서 한 번 더 본다(`afterUpdate` — 종전 길 `_sourceUpdateWithManagerRepair` · 연결 길 `applySharedPatch` 둘 다)', /if \(afterUpdate\) await afterUpdate\(client, saved\)/.test(ord) && /receiptRun\.afterUpdate\(client, saved\)/.test(spc));
   clearTimeout(wdog);
   console.log(`\n${fail ? '❌' : '✅'} ${pass}개 통과${fail ? ` · ${fail}개 실패(RO6B2_SOFT)` : ''}`);
   process.exit(fail ? 1 : 0);

@@ -1931,6 +1931,9 @@ function _optionCountIntent(wo, mine) {
   } catch (_) { return false; }
 }
 
+/** 영수증 파일 번호 목록 → 비교용 글자(순서 무시). 응답·로그에 싣지 않는다. */
+const _receiptKey = list => [...list].map(String).sort().join('\n');
+
 async function applySharedPatch(p, inTxClient = null) {
   if (String(process.env.BIDIR_HARD_OFF || '').trim() === '1') return { status: 503, body: { ok: false, code: 'bidir_off', error: '양방향 동기화가 꺼져 있습니다.' } };
   const managerOnly = p && p.managerOnly === true && ['rw_manager', 'intranet_manager'].includes(p.origin);
@@ -2186,15 +2189,14 @@ async function applySharedPatch(p, inTxClient = null) {
             receiptRun && receiptRun.removeIds.length ? { unassignedFileIds: receiptRun.candidates } : undefined)
           : { locked: ['receipt_shape'], invalid: [], append: [], remove: [] };
         let pending = !r.locked.length && !r.invalid.length && (r.append.length > 0 || r.remove.length > 0);
-        if (pending && receiptRun) {
-          /* ★ 결정 444(6b-2) — 원본 수정 길이 미리 판정한 덧붙이기·빼기 계획과, 오더 행을 잠근 뒤 합친 다음 상태에서 다시 낸 판정이 **같은 영수증들**일 때만 실행한다
-             (다르면 그새 다른 수정이 끼어든 것 — 통째로 거절 · 쓰기 0). 판정 단일 출처 = receiptAppendDecision. */
-          const key = a => a.map(x => String(x.fileId)).sort().join('\n');
-          const mineKey = a => [...a].map(String).sort().join('\n');
-          if (key(r.append) !== mineKey(receiptRun.appendIds) || key(r.remove) !== mineKey(receiptRun.removeIds)) {
+        if (receiptRun && !r.locked.length && !r.invalid.length) {
+          /* ★ 결정 444(6b-2 · PR #1908 리뷰) — 원본 수정 길이 미리 판정한 덧붙이기·빼기 계획과, 오더 행을 잠근 뒤 합친 다음 상태에서 다시 낸 판정이 **같은 영수증들**일 때만 실행한다.
+             ★★ 판정이 pending 이든 아니든 **늘** 대조한다 — 합친 결과에 영수증 변경이 없는데(상품 칸을 버린 저장 `skip_products` · 기준 버전이 옛것인 창 등) 요청엔 있었다면
+             조용히 200(원본 번호만 오름 · 영수증은 그대로)이 되기 때문이다. 다르면 쓰기 전에 통째로 거절(fail-closed · 쓰기 0 · 원본 번호 그대로). 판정 단일 출처 = receiptAppendDecision. */
+          if (_receiptKey(r.append.map(x => x.fileId)) !== _receiptKey(receiptRun.appendIds) || _receiptKey(r.remove.map(x => x.fileId)) !== _receiptKey(receiptRun.removeIds)) {
             return await _abort(client, 409, { ok: false, code: 'receipt_source_changed', sync_version: curVersion, error: rcp.RECEIPT_EDIT_MESSAGES.source_changed });
           }
-          receiptEdit = true; pending = false;
+          if (pending) { receiptEdit = true; pending = false; }
         }
         if (r.locked.length || r.invalid.length || pending) {
           return await _abort(client, 409, { ok: false, code: 'receipt_source_locked', sync_version: curVersion,
@@ -2209,6 +2211,11 @@ async function applySharedPatch(p, inTxClient = null) {
           if (receiptEdit && w.meta && ((w.meta.kind === 'field' && w.meta.key === 'recruit_count') || (w.meta.kind === 'leaf' && (w.meta.key === 'receipt' || w.meta.key === 'base') && !String(w.meta.parent || '').includes('|o:')))) w.receiptRunOk = true;
         });
       }
+    }
+
+    // ★★★ 결정 444(PR #1908 리뷰) — 영수증 실행 계획이 있는데 위 판정이 실행으로 이어지지 않았으면(영수증 작업이 아니라서 판정을 건너뜀 등) 쓰기 전에 거절한다(fail-closed)
+    if (receiptRun && !receiptEdit) {
+      return await _abort(client, 409, { ok: false, code: 'receipt_source_changed', sync_version: curVersion, error: require('../utils/receiptPool').RECEIPT_EDIT_MESSAGES.source_changed });
     }
 
     /* ★ 배포 순서 안전장치(5단계 · 검토 2026-10-20) — 금액을 모르는 옛 인트라넷(저장 본문에 `bidir.money` 표시 없음)은 리뷰비·상품 금액을
@@ -2492,7 +2499,14 @@ async function applySharedPatch(p, inTxClient = null) {
        줄·묶음·삭제·공고 총원이 하나라도 실패하면 아래 오더 UPDATE·스냅숏·보낼 거리까지 전부 ROLLBACK(원본 번호·sync_version 도 그대로 → 같은 번호로 재전송 가능).
        총 모집 = 합친 다음 상태의 값(= 영수증 장수 — 어긋나면 실행부가 던진다). 인원 투영(_projectQuantityInTx)은 아래에서 건너뛴다 — 공고 총원·작업표 줄은 이 실행부가 영수증 번호대로 맞춘다. */
     if (receiptEdit) {
-      try { await receiptRun.apply(client, wo, Math.max(0, Math.floor(Number(next.recruit_count) || 0))); }
+      /* 실제로 쓸 상태(next — 버림·합치기를 다 거친 값)로 한 번 더 — 요청한 영수증 변경이 거기 그대로 있고(상품 칸이 실제로 쓰인다) 다른 잠긴 칸이 안 바뀌었는지 */
+      const rcp3 = require('../utils/receiptPool');
+      const r3 = rcp3.receiptAppendDecision({ ...wo, ...theirs }, { ...wo, ...theirs, ...next }, receiptRun.removeIds.length ? { unassignedFileIds: receiptRun.candidates } : undefined);
+      if (r3.locked.length || r3.invalid.length || !productsTouched || _receiptKey(r3.append.map(x => x.fileId)) !== _receiptKey(receiptRun.appendIds) || _receiptKey(r3.remove.map(x => x.fileId)) !== _receiptKey(receiptRun.removeIds)) {
+        return await _abort(client, 409, { ok: false, code: 'receipt_source_changed', sync_version: curVersion, error: rcp3.RECEIPT_EDIT_MESSAGES.source_changed });
+      }
+      const _rcTotal = Math.max(0, Math.floor(Number(next.recruit_count) || 0));
+      try { await receiptRun.apply(client, wo, _rcTotal, next.product_options_json); }
       catch (e) {
         if (e && e.receiptEdit) return await _abort(client, e.status || 409, { ok: false, code: e.code, sync_version: curVersion, error: e.message, ...(e.extra || {}) });
         throw e;
@@ -2537,6 +2551,14 @@ async function applySharedPatch(p, inTxClient = null) {
     if (!upd.length) return await _abort(client, 409, { ok: false, code: 'version_race', error: '같은 오더의 다른 저장이 먼저 처리됐습니다. 다시 시도해 주세요.' });
     const saved = upd[0];
     const newVersion = Number(saved.sync_version);
+    // ★ 결정 444(PR #1908 리뷰) — 영수증 실행: 실제로 쓰인 오더 행의 영수증 목록이 방금 맞춘 묶음과 같은지 마지막으로 본다(다르면 통째 ROLLBACK)
+    if (receiptEdit) {
+      try { await receiptRun.afterUpdate(client, saved); }
+      catch (e) {
+        if (e && e.receiptEdit) return await _abort(client, e.status || 409, { ok: false, code: e.code, sync_version: curVersion, error: e.message, ...(e.extra || {}) });
+        throw e;
+      }
+    }
 
     // ── 공고 반영(같은 트랜잭션) ──
     let campaign = { applied: [] };

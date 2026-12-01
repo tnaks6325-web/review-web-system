@@ -1031,7 +1031,7 @@ async function _receiptAppendStep({ current, b, optionsJson, lk }) {
   const state = { run: null, sync: null };
   /* ★★★ 실행부 — **이 한 함수**가 줄·묶음·삭제·공고 총원을 쓴다(종전 길의 훅과 공유 저장이 같이 부른다 · 사본 0). 호출부가 오더 행을 이미 잠갔다.
      total = 이 저장이 정한 총 모집(영수증 장수 — 종전 길은 입구가 장수로 맞춘 값 · 공유 저장은 합친 다음 상태의 값). 영수증 수가 단일 출처 — 어긋나면 실행부가 던진다(전부 ROLLBACK). */
-  const apply = async (client, locked, total = expectedTotal) => {
+  const apply = async (client, locked, total = expectedTotal, writtenOptions = optionsJson) => {
     state.run = await rps.applyReceiptEditInTx(client, { workOrderId: locked.id, append: lk.append, removeFileIds: lk.remove.map(x => x.fileId), planRows, expectedTotal: total, by: 'intake-source' });
     try {
       state.sync = await require('../services/linkedRecruitQuota.service').syncWorkOrderRecruitTotalInTx(client, { workOrderId: locked.id, recruitTotal: total, lockedScope: null });
@@ -1039,6 +1039,8 @@ async function _receiptAppendStep({ current, b, optionsJson, lk }) {
       if (e && /^recruit_quota_/.test(String(e.code || ''))) throw new rps.ReceiptEditError('receipt_table_mismatch', M.table_mismatch, 409, { quota: e.code });
       throw e;
     }
+    // 마지막 문(PR #1908 리뷰) — 오더에 쓰려는 영수증 목록이 방금 맞춘 묶음과 같은 영수증들인가(다르면 전부 ROLLBACK · 요청한 변경이 조용히 사라지는 반쪽 저장 금지)
+    await rps.assertListMatchesPool(client, locked.id, writtenOptions);
   };
   const beforeUpdate = async (client, locked) => {
     if (Number(locked.source_revision || 0) !== currentRevision) throw Object.assign(new Error('receipt_revision_race'), { receiptRace: true });
@@ -1049,7 +1051,8 @@ async function _receiptAppendStep({ current, b, optionsJson, lk }) {
     await apply(client, locked);
   };
   const toIds = list => list.map(x => String(x.fileId));
-  return { run: { beforeUpdate, apply, bidir: _bidirApply, columns: RECEIPT_RUN_COLUMNS, state, from: lk.from, to: lk.to, appended: lk.append.length, removed: lk.remove.length,
+  const afterUpdate = (client, saved) => rps.assertListMatchesPool(client, saved.id, saved.product_options_json);
+  return { run: { beforeUpdate, afterUpdate, apply, bidir: _bidirApply, columns: RECEIPT_RUN_COLUMNS, state, from: lk.from, to: lk.to, appended: lk.append.length, removed: lk.remove.length,
     appendIds: toIds(lk.append), removeIds: toIds(lk.remove), candidates: lk.candidates } };
 }
 /** 훅이 던진 실패를 응답으로 — 원본 번호 경합 / 영수증 실행 거절. 그 밖은 null(호출부가 종전대로 던진다). */
@@ -1370,7 +1373,7 @@ function _scheduleAutoManagerAfterSource(out, current, b) {
 
 /** 구 인트라넷 전체 저장이 담당자까지 보냈지만 그 칸은 읽기 전용이었던 경우,
  * 원본 버전 갱신과 현재 담당자 재전송을 한 DB 트랜잭션으로 묶는다. */
-async function _sourceUpdateWithManagerRepair(sql, params, { current, managerValue, beforeUpdate = null }) {
+async function _sourceUpdateWithManagerRepair(sql, params, { current, managerValue, beforeUpdate = null, afterUpdate = null }) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -1388,6 +1391,8 @@ async function _sourceUpdateWithManagerRepair(sql, params, { current, managerVal
     const result = await client.query(repairSql, params);
     const saved = result.rows && result.rows[0];
     if (!saved) { await client.query('ROLLBACK'); return { rows: [] }; }
+    // ★ 결정 444(PR #1908 리뷰) — 영수증 실행: **실제로 쓰인 행**의 영수증 목록이 방금 맞춘 묶음과 같은지 COMMIT 앞에서 마지막으로 본다(다르면 ROLLBACK · 반쪽 저장 금지)
+    if (afterUpdate) await afterUpdate(client, saved);
     if (!repair) { await client.query('COMMIT'); return result; }
     await client.query(
       `INSERT INTO work_order_shared_snapshots (work_order_id, sync_version, origin, op_id, state, actor)
@@ -1837,7 +1842,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
       const managerValue = _hasExplicitWorkManager(b) ? pickWorkManager(b) : undefined;
       let matched;
       try {
-        ({ rows: matched } = await _sourceUpdateWithManagerRepair(sql, params, { current, managerValue, beforeUpdate: receiptRun ? receiptRun.beforeUpdate : null }));
+        ({ rows: matched } = await _sourceUpdateWithManagerRepair(sql, params, { current, managerValue, beforeUpdate: receiptRun ? receiptRun.beforeUpdate : null, afterUpdate: receiptRun ? receiptRun.afterUpdate : null }));
       } catch (e) { const failed = await _receiptEditFail(e, res, sourceReviewOrderId, source); if (failed) return failed; throw e; }
       let linked = matched[0];
       // ★ 1단계: 읽은 뒤 그 사이 다른 요청이 번호를 올렸다 — 0행을 성공으로 접지 않는다(완화 금지).
@@ -1982,7 +1987,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
         _thumbnailUrl(b.thumbnail_url),
         currentRevision,                                   // $45 ★ 1단계: 읽은 번호 그대로일 때만 쓴다
         b.required_delivery_memo === undefined ? null : _requiredMemo(b.required_delivery_memo),   // $46 결정 287
-      ], { current, managerValue, beforeUpdate: receiptRun ? receiptRun.beforeUpdate : null })); }
+      ], { current, managerValue, beforeUpdate: receiptRun ? receiptRun.beforeUpdate : null, afterUpdate: receiptRun ? receiptRun.afterUpdate : null })); }
     catch (e) { const failed = await _receiptEditFail(e, res, sourceReviewOrderId, source); if (failed) return failed; throw e; }
     let updated = rows[0];
     if (!updated) return await _sourceRevisionRaceResponse(res, sourceReviewOrderId, source);

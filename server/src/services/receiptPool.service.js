@@ -677,6 +677,25 @@ async function applyReceiptEditInTx(client, { workOrderId, append = [], removeFi
   return { sheetId, tabName, appended, removed, total };
 }
 
+/**
+ * ★★★ 결정 444(PR #1908 리뷰) — 실행부의 마지막 문: **오더에 쓰려는 영수증 목록(상품 원본)이 방금 맞춘 묶음(cancelled 아닌 영수증 · 번호 순)과 같은 영수증들**인가.
+ *   다르면 「요청한 변경이 오더에 안 써지는데 묶음·작업표만 바뀐」 반쪽 저장이다 → `receipt_source_changed` 로 던진다(호출부 ROLLBACK · 쓰기 0 · 원본 번호 그대로).
+ *   종전 길(원본 수정 훅)과 연결 오더(공유 저장)가 같은 `apply` 끝에서 부른다 — 사본 판정 0.
+ */
+async function assertListMatchesPool(db, workOrderId, optionsJson) {
+  const M = require('../utils/receiptPool').RECEIPT_EDIT_MESSAGES;
+  let list = null;
+  try {
+    const arr = typeof optionsJson === 'string' ? JSON.parse(optionsJson) : optionsJson;
+    const live = (Array.isArray(arr) ? arr : []).filter(p => p && typeof p === 'object' && !p.closed);
+    const r = live.length === 1 && live[0].receipt && typeof live[0].receipt === 'object' ? live[0].receipt : null;
+    if (r && Array.isArray(r.receipts)) list = r.receipts.map(x => String(x && x.file_id || ''));
+  } catch (_) { list = null; }
+  const { rows } = await db.query(`SELECT file_id FROM receipt_pool WHERE work_order_id = $1 AND status <> 'cancelled' ORDER BY pool_seq`, [String(workOrderId || '')]);
+  if (!list || list.length !== rows.length || list.some((id, i) => id !== String(rows[i].file_id))) throw new ReceiptEditError('receipt_source_changed', M.source_changed);
+  return true;
+}
+
 module.exports = {
   registerReceiptUpload, unregisteredFiles, isRegisteredReceiptFile,
   insertPool, isReceiptPoolTab, isReceiptPoolCampaign, isPoolBoundRow, poolBoundSeqs, poolBoundRowSql,
@@ -687,5 +706,5 @@ module.exports = {
   // 6a(결정 438) — 현금영수증을 켤 수 없다(Q8)
   cashReceiptBlocked, CASH_RECEIPT_BLOCK,
   // 6b(결정 444) — 덧붙이기·빼기 실행
-  unassignedFileIds, applyReceiptEditInTx, ReceiptEditError,
+  unassignedFileIds, applyReceiptEditInTx, assertListMatchesPool, ReceiptEditError,
 };
