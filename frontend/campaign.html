@@ -693,7 +693,59 @@ function saveSession(name, phone8, reviewerToken){
   try{ localStorage.setItem('iad_reviewer_user', JSON.stringify({name, phone:phone8, phone8:session.phone8, reviewerToken:session.reviewerToken})); }catch(_){}
   return session;
 }
-function needLogin(then){ _afterLogin = then || null; const m = $('liMsg'); if(m){ m.textContent = ''; m.style.display = 'none'; } _sheetOpen('loginSheet'); }
+/* ═══ ★ 결정 447 L1 — 조용한 다시 로그인 ═══
+   공용 로그인 기록은 12시간이면 끝난다. 어제 로그인한 리뷰어가 카톡 공고 링크로 들어와 [참여]를 누를 때마다 이름·번호를 처음부터 치지 않게,
+   본인 확인 창을 띄우기 전에 이 기기에 저장된 이름·번호(홈이 읽는 iad_reviewer_user — 홈 getSavedUser 와 같은 출처)로 **한 번** 조용히 확인한다(15초 제한, 홈과 같음).
+   · 성공 = 기존 saveSession 으로 기록하고 하려던 동작을 이어서 한 번 — 창은 뜨지 않는다. 쓰는 함수를 새로 만들지 않는다.
+   · 거절·끊김·서버 오류 = 그제서야 창(마지막 이름·번호 채움 + 안내는 창 안). 같은 화면에서 또 필요하면 되풀이하지 않고 곧장 창.
+   · 관리자 홈 탭(탭 한정 신원·로그인 칸이 있음)은 하지 않는다 — saveSession 이 일반 로그인 칸에 쓰므로 미리보기가 실제 로그인으로 번진다(결정 246·417).
+   · 성공 직후 5분 안에 또 필요해지면(서버가 그 열쇠를 또 거절하는 길) 조용한 확인을 되풀이하지 않고 창 — 무한 되풀이 방지. */
+function _storedReviewerIdentity(){
+  try{
+    if(sessionStorage.getItem('rapp_reviewer_auth') !== null || sessionStorage.getItem('iad_reviewer_home_session') !== null) return null;
+    const u = JSON.parse(localStorage.getItem('iad_reviewer_user') || 'null');
+    const name = String((u && u.name) || '').trim();
+    const p8 = String((u && (u.phone8 || u.phone)) || '').replace(/\D/g,'').slice(-8);
+    return (name && p8.length === 8) ? { name, phone8: p8 } : null;
+  }catch(_){ return null; }
+}
+/** true = 조용한 확인을 시작했거나 진행 중이다(창은 부르는 쪽이 열지 않는다). false = 창을 열라(칸은 채워 둔다). */
+function _silentReloginStart(){
+  const st = _silentReloginStart._st || (_silentReloginStart._st = { phase: 0, okAt: 0 });   // phase 0 대기 · 1 진행 중 · 2 이 화면에서는 이미 한 번 실패
+  const id = _storedReviewerIdentity();
+  if(!id) return false;
+  if(st.phase === 1) return true;
+  if(st.phase === 0 && Date.now() - st.okAt > 5 * 60 * 1000){ st.phase = 1; _silentRelogin(id, st); return true; }
+  const n = $('liName'), p = $('liPhone');
+  if(n && !n.value) n.value = id.name;
+  if(p && !p.value) p.value = id.phone8;
+  return false;
+}
+async function _silentRelogin(id, st){
+  let msg = '';
+  const WAIT = '로그인 정보를 확인하고 있어요…';
+  const clearWait = () => { const t = $('toast'); if(t && t.textContent === WAIT){ t.style.display = 'none'; } };   // 끝나면 걷는다 — 창 [취소]를 덮지 않게
+  try{
+    toast(WAIT);
+    const r = await _campFetch(API_BASE_URL + '/api/reviewer/verify?phone8=' + encodeURIComponent(id.phone8) + '&name=' + encodeURIComponent(id.name));
+    const j = r.j;
+    if(_campTempFail(r)) msg = _CAMP_MSG_SERVER;                         // 서버 일시 오류를 「등록된 리뷰어 없음」으로 말하지 않는다(결정 397)
+    else if(j && j.ok && j.reviewerToken){
+      clearWait();
+      saveSession(j.name || id.name, id.phone8, j.reviewerToken);
+      st.phase = 0; st.okAt = Date.now();
+      const fn = _afterLogin; _afterLogin = null;
+      if(fn) fn();
+      return;
+    }
+    else msg = (j && j.error) || '';
+  }catch(e){ msg = _campErrText(e); }
+  clearWait();
+  st.phase = 2;                      // 이 화면에서는 다시 조용히 확인하지 않는다 — needLogin 이 곧장 창을 열고(칸 채움) 창 여는 곳은 한 곳으로 둔다
+  needLogin(_afterLogin);
+  if(msg) _liMsg(msg);
+}
+function needLogin(then){ _afterLogin = then || null; if(typeof _silentReloginStart === 'function' && _silentReloginStart()) return; const m = $('liMsg'); if(m){ m.textContent = ''; m.style.display = 'none'; } _sheetOpen('loginSheet'); }
 function hideSheet(){ _sheetClose('loginSheet'); }
 /** ★ 결정 417 — 본인 확인 실패 안내를 창 안에 남긴다(토스트는 3초 뒤 사라지고 [취소]를 덮는다). 문구는 서버가 준 그대로. */
 function _liMsg(text){

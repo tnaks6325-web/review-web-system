@@ -96,7 +96,7 @@ const indexSessionStorage = memoryStorage({ iad_reviewer_home_session: JSON.stri
 const indexLocalStorage = memoryStorage({ rapp_reviewer_auth: JSON.stringify(kim) });
 const indexContext = { sessionStorage: indexSessionStorage, localStorage: indexLocalStorage, JSON, Date };
 vm.createContext(indexContext);
-vm.runInContext(`const _REVIEWER_AUTH_STORAGE_KEY="rapp_reviewer_auth";\n${functionSource(api, '_prepareReviewerLocalSession')}\n${functionSource(indexHtml, 'syncSearchSession')}`, indexContext);
+vm.runInContext(`const _REVIEWER_AUTH_STORAGE_KEY="rapp_reviewer_auth";\n${functionSource(api, '_prepareReviewerLocalSession')}\n${functionSource(indexHtml, '_reviewerTokenExpMs')}\n${functionSource(indexHtml, 'syncSearchSession')}`, indexContext);
 vm.runInContext('syncSearchSession({name:"박은비",phone8:"22227191",reviewerToken:"park-token",adminPreview:true})', indexContext);
 assert.strictEqual(JSON.parse(indexSessionStorage.value('rapp_reviewer_auth')).name, '박은비');
 assert.strictEqual(JSON.parse(indexLocalStorage.value('rapp_reviewer_auth')).name, '김민혜');

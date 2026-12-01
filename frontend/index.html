@@ -785,6 +785,12 @@
   .ifn-btns .orw-go{ flex:1.4; }
   .ifn-skip{ flex:1; min-height:49px; padding:11px 12px; border:1px solid #E5E8EB; border-radius:13px; color:#4E5968; background:#fff; cursor:pointer; font-size:.8rem; font-weight:700; }
   .ifn-skip:hover{ background:#F2F4F6; }
+  /* ★ 결정 447 L8·M3 — 다시 온 리뷰어의 로그인 화면 안내(JS 가 .login-hero 안에 만든다). 확인 중에는 제목 아래 로그인 칸·단추를 숨긴다. */
+  .login-resume-note{ display:none; margin:18px 0 6px; padding:12px 14px; border-radius:12px; background:#F2F4F6; color:#4E5968; font-size:.82rem; line-height:1.55; font-weight:600; text-align:center; }
+  .login-resume-note.on{ display:block; }
+  .login-resume-note.is-reason{ background:#FFF1F1; color:#C9343A; text-align:left; }
+  .login-resume-note .login-resume-why{ margin-top:4px; color:#7B8490; font-size:.74rem; font-weight:500; word-break:keep-all; }
+  #viewLogin.rh-resuming .login-hero > :not(.hlogo):not(h1):not(.login-resume-note){ display:none; }
   @keyframes orwFade{ from{opacity:0} to{opacity:1} }
   @keyframes orwIn{ from{opacity:0;transform:translateY(14px) scale(.97)} to{opacity:1;transform:none} }
   @media(prefers-reduced-motion:reduce){ .orw-layer.on,.orw-modal{ animation:none; } }
@@ -1317,12 +1323,25 @@ function _reviewerTokenFresh(token) {
   } catch (_) { return false; }
 }
 
+/* ★ 결정 447 — 열쇠(JWT)의 진짜 만료 시각(ms). 검증 없이 payload 의 exp 만 읽는다(서버가 서명을 확인한다). 못 읽으면 0.
+   공용 로그인 기록(rapp_reviewer_auth)의 expAt 이 「지금+12시간」 거짓말을 하지 않게 syncSearchSession 이 쓴다. */
+function _reviewerTokenExpMs(token) {
+  try {
+    const part = String(token || "").split(".")[1];
+    if (!part) return 0;
+    const b64 = part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=");
+    const exp = Number(JSON.parse(atob(b64)).exp || 0);
+    return Number.isFinite(exp) && exp > 0 ? exp * 1000 : 0;
+  } catch (_) { return 0; }
+}
+
 /* opts.syncShared === false: 공용 리뷰어 세션(rapp_reviewer_auth)을 건드리지 않는다.
    opts.persist === false: 저장소(홈 신원)에도 쓰지 않고 새 신원만 돌려준다.
    — 둘 다 수정요청 창이 쓴다: 다른 탭의 로그인(구매양식·리뷰 내역)을 이 탭 리뷰어로 바꾸지 않게(결정 246 · Codex PR #1632).
    기본값(미지정)은 종전 그대로 저장·동기화한다. */
 async function _refreshReviewerHomeSession(user, opts) {
   if (!user || !user.name || !user.phone8) return null;
+  _refreshReviewerHomeSession.lastRejection = null;   // ★ 결정 447 — 이번 갱신이 「업무상 거절」로 끝났을 때만 아래에서 채운다
   // ★ 결정 359: 신호가 약할 때 로그인 갱신이 끝없이 매달려 첫 화면·리뷰 내역이 멈추지 않게 15초 제한(넘으면 예외 — 부르는 쪽이 처리).
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 15000);
@@ -1332,7 +1351,12 @@ async function _refreshReviewerHomeSession(user, opts) {
       + "&name=" + encodeURIComponent(user.name), { signal: ctl.signal });
     j = await r.json().catch(() => ({}));
   } finally { clearTimeout(timer); }
-  if (!r.ok || !j?.ok || !j.reviewerToken) return null;
+  if (!r.ok || !j?.ok || !j.reviewerToken) {
+    // ★ 결정 447 M3 — 「거절」은 서버가 정상으로(HTTP 200) 「ok:false + 사유」를 준 경우뿐(미가입·이름 불일치·여러 계정).
+    //   끊김·시간 초과(위에서 던짐)·5xx·429·못 읽은 응답은 거절이 아니다 — 종전처럼 null(부르는 쪽은 홈을 그대로 연다).
+    if (r.ok && j && j.ok === false) _refreshReviewerHomeSession.lastRejection = { error: String(j.error || ""), code: String(j.code || "") };
+    return null;
+  }
   const next = { ...user, name:j.name || user.name, phone:j.phone || user.phone, reviewerToken:j.reviewerToken };
   if (!opts || opts.persist !== false) {
     const store = next.adminPreview ? sessionStorage : localStorage;
@@ -1386,6 +1410,65 @@ async function consumeAdminReviewerHomeLink() {
   }
 }
 
+/* ═══ ★ 결정 447 L8·M3 — 다시 온 리뷰어의 로그인 화면 안내 ═══
+   로그인 칸 HTML 은 건드리지 않고 JS 가 안내 한 줄(#loginResumeNote)을 .login-hero 안(제목 바로 아래)에 만든다.
+   · 확인 중(#viewLogin.rh-resuming): 제목 아래의 로그인 칸·단추를 숨기고 「로그인 정보를 확인하고 있어요」만 — 로그인 칸이 보였다 홈으로 바뀌는 깜빡임을 없앤다.
+   · 거절: 확인 중을 걷고 칸을 보이게 하며 이유 + 서버가 준 사유 + 마지막 이름·번호를 채운다(저장된 신원은 지움). */
+function _rhLoginNote() {
+  let n = document.getElementById("loginResumeNote");
+  if (n) return n;
+  n = document.createElement("div");
+  n.id = "loginResumeNote";
+  n.className = "login-resume-note";
+  n.setAttribute("role", "status");
+  const hero = document.querySelector("#viewLogin .login-hero");
+  if (hero) {
+    const h1 = hero.querySelector("h1");
+    hero.insertBefore(n, h1 ? h1.nextSibling : hero.firstChild);
+  }
+  return n;
+}
+function _rhLoginResuming(on) {
+  const view = document.getElementById("viewLogin");
+  if (view) view.classList.toggle("rh-resuming", !!on);
+  const n = _rhLoginNote();
+  n.classList.remove("is-reason");
+  n.textContent = on ? "로그인 정보를 확인하고 있어요…" : "";
+  n.classList.toggle("on", !!on);
+}
+function _rhLoginRejected(user, rejection) {
+  try {
+    if (!user.adminPreview) {   // 관리자 홈 탭은 아무것도 지우지 않는다 — 지우면 같은 기기의 다른 리뷰어 홈으로 넘어간다(결정 246·417)
+      localStorage.removeItem(USER_KEY);
+      const a = JSON.parse(localStorage.getItem("rapp_reviewer_auth") || "null");
+      const digits = (v) => String(v || "").replace(/[^0-9]/g, "");
+      if (a && digits(a.phone8) === digits(user.phone8)) localStorage.removeItem("rapp_reviewer_auth");   // 다른 사람의 기록은 두고
+    }
+  } catch (_) { /* 저장소를 못 써도 로그인 화면은 보인다 */ }
+  const view = document.getElementById("viewLogin");
+  if (view) view.classList.remove("rh-resuming");
+  const n = _rhLoginNote();
+  n.classList.add("is-reason", "on");
+  n.textContent = "";
+  const main = document.createElement("div");
+  main.textContent = "로그인 정보가 바뀌었어요. 다시 로그인해 주세요.";
+  n.appendChild(main);
+  if (rejection && rejection.error) {
+    const why = document.createElement("div");
+    why.className = "login-resume-why";
+    why.textContent = rejection.error;
+    n.appendChild(why);
+  }
+  if (!user.adminPreview) {   // 이전 이름·번호를 채워 고쳐 입기만 하면 되게
+    const nameEl = document.getElementById("loginName");
+    const phoneEl = document.getElementById("loginPhone");
+    if (nameEl && !nameEl.value) nameEl.value = user.name || "";
+    if (phoneEl && !phoneEl.value) phoneEl.value = String(user.phone8 || "").replace(/[^0-9]/g, "").slice(-8);
+  }
+  document.getElementById("viewLogin").style.display = "";
+  document.getElementById("viewHome").style.display = "none";
+}
+
 async function initPage() {
   const hasAdminReviewerTicket = new URLSearchParams(location.search).has('admin_reviewer_ticket');
   const exchanged = await consumeAdminReviewerHomeLink();
@@ -1399,9 +1482,17 @@ async function initPage() {
   if (!getSavedUser()) _adoptSharedReviewerLogin();   // ★ 결정 417
   let user = getSavedUser();
   if (user && user.name && user.phone8 && !_reviewerTokenFresh(user.reviewerToken)) {
+    _rhLoginResuming(true);   // ★ 결정 447 L8 — 다시 받는 동안 로그인 칸이 보였다 바뀌지 않게 「확인 중」
+    let refreshed = null;
     try {
-      user = await _refreshReviewerHomeSession(user) || user;
+      refreshed = await _refreshReviewerHomeSession(user);
     } catch (_) { /* 프로필의 기존 읽기 기능은 유지하고 보안 API만 재로그인 후 사용 */ }
+    if (refreshed) user = refreshed;
+    else if (_refreshReviewerHomeSession.lastRejection) {   // ★ 결정 447 M3 — 업무상 거절이면 홈을 열지 않고 로그인 화면 + 이유
+      _rhLoginRejected(user, _refreshReviewerHomeSession.lastRejection);
+      return false;
+    }
+    _rhLoginResuming(false);
   }
   if (user && user.name) {
     showHome(user);
@@ -1602,14 +1693,24 @@ async function doCampEditLogin() {
 function syncSearchSession(user) {
   const REVIEWER_AUTH_KEY = "rapp_reviewer_auth";
   const REVIEWER_AUTH_MS  = 12 * 60 * 60 * 1000;
+  // ★ 결정 447 M3 — 만료 시각은 열쇠가 실제로 끝나는 때. 「지금+12시간」으로 적으면 낡은 열쇠를 유효로 적어 공고 화면이
+  //   본인 확인을 건너뛰고 열쇠가 필요한 동작이 조용히 실패했다. 열쇠 모양을 못 읽으면(옛 값·빈 값) 종전 12시간.
+  const expMs = _reviewerTokenExpMs(user.reviewerToken);
   const session = {
     name: user.name,
     verified: true,
     registeredMember: true,
     phone8: user.phone8 || "",
     reviewerToken: user.reviewerToken || "",
-    expAt: Date.now() + REVIEWER_AUTH_MS
+    expAt: expMs > 0 ? expMs : Date.now() + REVIEWER_AUTH_MS
   };
+  if (session.expAt <= Date.now()) {
+    // 이미 끝난 열쇠는 다른 탭이 방금 적은 유효한 기록(다른 사람이어도)을 덮지 않는다.
+    try {
+      const cur = JSON.parse((user && user.adminPreview ? sessionStorage : localStorage).getItem(REVIEWER_AUTH_KEY) || "null");
+      if (cur && cur.reviewerToken && Number(cur.expAt) > Date.now()) return;
+    } catch (_) { /* 못 읽으면 아래에서 만료 시각 그대로 적는다 */ }
+  }
   // 관리자 바로가기 탭은 다른 탭의 검색/리뷰어 로그인까지 바꾸지 않는다.
   if (user && user.adminPreview) {
     sessionStorage.setItem(REVIEWER_AUTH_KEY, JSON.stringify(session));
@@ -1737,6 +1838,11 @@ async function loadInlineProfile(user) {
   let res = null;
   try {
     res = await gasGet({ action: "getReviewerProfile", name, phone8 });
+    // ★ 결정 447 M3 — 열쇠가 낡아 거절되면(만료·없음·서명 불일치) 한 번 갱신하고 다시. 홈을 낡은 열쇠로 열었을 때(갱신이 끊겼다 돌아온 뒤)도 내정보가 뜬다.
+    if (res && res.ok === false && /^REVIEWER_(SESSION_EXPIRED|AUTH_REQUIRED|AUTH_INVALID)$/.test(String(res.code || "")) && !user.adminPreview) {
+      const next = await _refreshReviewerHomeSession(user).catch(() => null);
+      if (next && next.reviewerToken) { _inlineProfileUser = next; res = await gasGet({ action: "getReviewerProfile", name, phone8 }); }
+    }
   } catch (e) {
     console.warn("[inlineProfile]", e.message);
     res = null;
