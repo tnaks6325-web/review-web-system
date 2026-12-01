@@ -11,10 +11,16 @@
  * ★ 작업 → 계약 연결은 회차와 따로 싣는다(summary.tabs). 연결은 지급 뒤에 생기거나 바뀔 수 있어서
  *   회차 지문(fingerprint)에 섞으면 인트라넷이 바뀐 연결을 다시 가져오지 못한다.
  *   판정 순서 = 탭 ↔ 계약 링크(trackb_settlement_links) > 그 탭의 작업오더(명시 링크 > 직접 연결)의 계약.
+ *
+ * ★ 케이뱅크 미리 보내기(결정 447) — summary 에 `works`(작업별 계획 금액·은행·마감·남은 줄)와 `kbank_balance` 를 **더한다**.
+ *   인트라넷이 작업이 시작될 때 보낼 돈(계획 제품비 + 계획 리뷰비)을 장부에 올리고, 마감되면 상계한다. 여기서는 읽기만 한다.
  */
 'use strict';
 
 const pool = require('../db/pool');
+const { resolveReviewFee } = require('../utils/campaignFee');
+const { resolveWorkKind } = require('../utils/workKind');
+const { PAYMENT_COL_KEYWORDS } = require('./search.service');
 
 const MAX_BATCHES_PER_CALL = 20;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -157,4 +163,167 @@ async function batchItems(batchIds, db = pool) {
   };
 }
 
-module.exports = { batchSummaries, tabLinks, batchItems, MAX_BATCHES_PER_CALL };
+
+/* ══ 케이뱅크 미리 보내기 피드 (결정 447) ══════════════════════════════════════════════════
+ * works[] = 작업오더(시작일 ≥ WORKS_FROM)별 계획 금액·은행·마감·남은 줄. 인트라넷이 받아 「오늘 보낼 돈」·상계를 계산한다.
+ *  · 은행 = payment.service.resolveWorkBank(입금관리와 같은 함수 · 공고 → 탭 → 물건비 자동판정) · 업체입금은 'advertiser'
+ *  · planned_product = work_orders.pay_amount(= 작업 **합계** — workOrderPayAmounts.js 가 못 박은 정의). 제품비를 업체가 보내는 작업(제품비 업체)·
+ *    Q&A·영수증리뷰는 우리가 제품비를 보내지 않으므로 0. 예약리뷰는 결제금액 규칙이 줄마다 달라 합계 그대로 둔다(상계가 맞춘다).
+ *  · review_fee_unit = resolveReviewFee(082 단일 출처: 구간표 → 공고 값 → 탭 값). work_orders.review_fee 는 읽지 않는다(대개 0 · 입금관리도 안 읽음).
+ *    ★ 혼합 배송 리뷰비(delivery_review_fee_mix)는 줄마다 다르다 — 여기서는 기준 단가로 계획하고 마감 상계가 차이를 바로잡는다.
+ *  · closed = 🏁 작업 마감(trackb_tab_finished, deleted_at IS NULL — 결정 087) 또는 옛 ⬛ 마감(tab_configs.is_closed — 결정 258).
+ *  · open_count/open_amount = **아직 못 나간 돈**:
+ *      ① 대량이체에 담겼지만 아직 결과가 없는 줄(payment_batch_items.status='pending' — 건수·금액 그대로)
+ *      ② 리뷰를 제출했는데 입금도 대량이체도 아직인 줄(review_index.is_submitted · 입금 칸 비어 있음 · payment_records 없음 · 대량이체 pending/paid 없음 ·
+ *         「리뷰 안 써서 종결」 아님) — 입금 대상 목록 조건의 **부분집합** 을 일부러 느슨하게 센다(모르면 남은 것으로 센다 → 상계가 늦어질 뿐 일찍 나가지 않는다).
+ *         금액은 줄마다 계산하지 않고 (계획 제품비 ÷ 모집인원 + 리뷰비 단가) × 건수 로 어림한다.
+ *      제품비 업체(split) 작업은 입금 칸이 업체가 적은 제품비 기록이라 ② 에서 입금 칸 조건을 풀어 센다(입금관리와 같은 이유 — 결정 292).
+ *    삭제된 작업오더는 계산하지 않는다(null). 계산이 실패하면 works 전체를 싣지 않는다(빈 목록으로 꾸미지 않는다).
+ */
+const WORKS_FROM = '2026-10-01';
+const KBANK_BANK = 'kbank';
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+const _key = (sheetId, tabName) => `${sheetId}||${tabName}`;
+const _int0 = v => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? n : 0; };
+
+/** 한 작업의 계획 금액 — 순수 함수(시험 대상). */
+function planWork({ payAmount, recruitCount, feeUnit, noProduct }) {
+  const planned_product = noProduct ? 0 : _int0(payAmount);
+  const recruit_count = _int0(recruitCount);
+  const review_fee_unit = _int0(feeUnit);
+  const planned_fee = recruit_count * review_fee_unit;
+  return { planned_product, recruit_count, review_fee_unit, planned_fee, planned_total: planned_product + planned_fee };
+}
+
+async function works(db = pool, { from = WORKS_FROM } = {}) {
+  const payment = require('./payment.service');   // 지연 require — 피드 로드만으로 입금 서비스 전체를 끌어오지 않는다
+  const { rows: wos } = await db.query(
+    `SELECT w.id AS work_order_id, w.title, to_char(w.start_date, 'YYYY-MM-DD') AS start_date,
+            COALESCE(w.recruit_count, 0) AS recruit_count, COALESCE(w.pay_amount, 0) AS pay_amount,
+            COALESCE(w.goods_cost_type, '') AS goods_cost_type, w.sales_id, w.contract_number,
+            (w.deleted_at IS NOT NULL) AS deleted, tl.sheet_id, tl.tab_name
+       FROM work_orders w
+       LEFT JOIN LATERAL (
+            /* 탭 ↔ 작업오더 = 명시 Track B 링크 우선 → 직접 연결(linked_tab_*) — tabLinks 와 같은 순서 */
+            SELECT x.sheet_id, x.tab_name FROM (
+                SELECT l.sheet_id, l.tab_name, 0 AS pri FROM trackb_work_order_links l
+                 WHERE l.work_order_id = w.id AND l.deleted_at IS NULL
+                UNION ALL
+                SELECT NULLIF(w.linked_tab_sheet_id, ''), NULLIF(w.linked_tab_name, ''), 1) x
+             WHERE x.sheet_id IS NOT NULL AND x.tab_name IS NOT NULL
+             ORDER BY x.pri LIMIT 1) tl ON TRUE
+      WHERE w.start_date >= $1::date
+        AND (w.deleted_at IS NOT NULL OR tl.sheet_id IS NOT NULL)
+      ORDER BY w.start_date, w.id`, [from]);
+  if (!wos.length) return [];
+
+  const sheetIds = [...new Set(wos.map(r => r.sheet_id).filter(Boolean))];
+  const tabNames = [...new Set(wos.map(r => r.tab_name).filter(Boolean))];
+  const { campMap, tabMap } = sheetIds.length ? await payment.loadWorkPayoutMeta(db, sheetIds, tabNames) : { campMap: {}, tabMap: {} };
+  if (tabMap && tabMap.failed) throw new Error('탭 설정 조회 실패 — 은행을 모르는 채로 싣지 않는다');
+
+  // 마감 = 🏁(trackb_tab_finished) 또는 옛 ⬛(tab_configs.is_closed)
+  const closedSet = new Set();
+  if (sheetIds.length) {
+    const { rows } = await db.query(
+      `SELECT f.sheet_id, f.tab_name FROM trackb_tab_finished f
+        WHERE f.deleted_at IS NULL AND f.sheet_id = ANY($1::text[]) AND f.tab_name = ANY($2::text[])
+       UNION
+       SELECT c.sheet_id, c.tab_name FROM tab_configs c
+        WHERE COALESCE(c.is_closed, FALSE) AND c.sheet_id = ANY($1::text[]) AND c.tab_name = ANY($2::text[])`,
+      [sheetIds, tabNames]);
+    for (const r of rows) closedSet.add(_key(r.sheet_id, r.tab_name));
+  }
+
+  const plans = wos.map(r => {
+    const k = r.sheet_id ? _key(r.sheet_id, r.tab_name) : null;
+    const camp = k ? campMap[k] || null : null;
+    const tab = k ? tabMap[k] || null : null;
+    const wb = k ? payment.resolveWorkBank({
+      campRaw: camp && camp.transferBank, tabRaw: tab && tab.transferBank,
+      goodsCostType: r.goods_cost_type || (camp && camp.goodsCostType) || (tab && tab.goodsCostType),
+    }) : { mode: 'ours', bank: null };
+    const bank = wb.mode === 'advertiser' ? 'advertiser' : (wb.bank || null);
+    const kind = k ? resolveWorkKind({ campaignKind: camp && camp.workKind, tabKind: tab && tab.workKind }) : 'review';
+    const noProduct = wb.mode === 'split' || kind === 'qna' || kind === 'receipt';
+    const campFee = camp && camp.reviewFee != null ? camp.reviewFee : null;
+    const tabFee = tab && tab.reviewFee != null ? tab.reviewFee : null;
+    const feeUnit = resolveReviewFee({
+      schedules: camp ? camp.schedules : [], joinDate: YMD.test(r.start_date || '') ? r.start_date : null,
+      fallback: campFee != null ? campFee : (tabFee != null ? tabFee : 0),
+    }).fee;
+    return { r, k, tab, bank, noProduct, split: wb.mode === 'split',
+      plan: planWork({ payAmount: r.pay_amount, recruitCount: r.recruit_count, feeUnit, noProduct }) };
+  });
+
+  // 남은 줄 — 삭제된 작업오더·탭을 모르는 작업은 계산하지 않는다
+  const openKeys = [...new Map(plans.filter(p => p.k && !p.r.deleted).map(p => [p.k, p])).values()];
+  const open = new Map();
+  if (openKeys.length) {
+    const { rows } = await db.query(
+      `WITH k AS (SELECT * FROM unnest($1::text[], $2::text[], $3::boolean[]) AS t(sheet_id, tab_name, is_split)),
+            sub AS (
+              SELECT k.sheet_id, k.tab_name, COUNT(*)::int AS cnt
+                FROM k JOIN review_index ri ON ri.sheet_id = k.sheet_id AND ri.tab_name = k.tab_name
+               WHERE ri.is_submitted = TRUE AND ri.row_index IS NOT NULL AND COALESCE(ri.phone8, '') <> ''
+                 AND NOT EXISTS (SELECT 1 FROM review_closed_targets rrs
+                                  WHERE rrs.sheet_id = ri.sheet_id AND rrs.tab_name = ri.tab_name
+                                    AND rrs.row_index = ri.row_index AND rrs.review_status = 'closed_no_review')
+                 AND NOT EXISTS (SELECT 1 FROM payment_batch_items pi
+                                  WHERE pi.sheet_id = ri.sheet_id AND pi.tab_name = ri.tab_name
+                                    AND pi.row_index = ri.row_index AND pi.status IN ('pending', 'paid'))
+                 AND NOT EXISTS (SELECT 1 FROM payment_records pr
+                                  WHERE pr.sheet_id = ri.sheet_id AND pr.tab_name = ri.tab_name AND pr.row_index = ri.row_index)
+                 AND (k.is_split OR NOT (ri.is_submitted2 = 'PAID' OR EXISTS (
+                        SELECT 1 FROM jsonb_each_text(COALESCE(ri.row_json, '{}'::jsonb)) kv
+                         WHERE kv.key ILIKE ANY($4::text[]) AND btrim(kv.value) <> '')))
+               GROUP BY k.sheet_id, k.tab_name),
+            pend AS (
+              SELECT k.sheet_id, k.tab_name, COUNT(*)::int AS cnt, COALESCE(SUM(i.amount), 0)::bigint AS amt
+                FROM k JOIN payment_batch_items i ON i.sheet_id = k.sheet_id AND i.tab_name = k.tab_name
+               WHERE i.status = 'pending'
+               GROUP BY k.sheet_id, k.tab_name)
+       SELECT k.sheet_id, k.tab_name, COALESCE(sub.cnt, 0) AS sub_cnt, COALESCE(pend.cnt, 0) AS pend_cnt, COALESCE(pend.amt, 0) AS pend_amt
+         FROM k LEFT JOIN sub USING (sheet_id, tab_name) LEFT JOIN pend USING (sheet_id, tab_name)`,
+      [openKeys.map(p => p.r.sheet_id), openKeys.map(p => p.r.tab_name), openKeys.map(p => p.split), PAYMENT_COL_KEYWORDS.map(x => '%' + x + '%')]);
+    for (const r of rows) open.set(_key(r.sheet_id, r.tab_name), r);
+  }
+
+  return plans.map(({ r, k, tab, bank, plan }) => {
+    const o = k && !r.deleted ? open.get(k) : null;
+    const perRow = plan.recruit_count > 0 ? Math.round(plan.planned_product / plan.recruit_count) : 0;
+    const subCnt = o ? _num(o.sub_cnt) : 0;
+    return {
+      work_order_id: r.work_order_id,
+      sheet_id: r.sheet_id || null,
+      tab_name: r.tab_name || null,
+      tab_label: (tab && tab.label) || r.tab_name || null,
+      title: r.title || '',
+      start_date: r.start_date || null,
+      recruit_count: plan.recruit_count,
+      planned_product: plan.planned_product,
+      review_fee_unit: plan.review_fee_unit,
+      planned_fee: plan.planned_fee,
+      planned_total: plan.planned_total,
+      bank,
+      closed: !!(k && closedSet.has(k)),
+      open_count: o ? subCnt + _num(o.pend_cnt) : null,
+      open_amount: o ? _num(o.pend_amt) + subCnt * (perRow + plan.review_fee_unit) : null,
+      deleted: r.deleted === true,
+      sales_id: String(r.sales_id || '').trim() || null,
+      contract_number: String(r.contract_number || '').trim(),
+    };
+  });
+}
+
+/** 케이뱅크 통장의 가장 최근 거래 뒤 잔액(payment_bank_rows). 잔액 칸이 비어 있으면 모르는 것이므로 null. */
+async function kbankBalance(db = pool) {
+  const { rows } = await db.query(
+    `SELECT balance, traded_at FROM payment_bank_rows WHERE bank = $1
+      ORDER BY traded_at DESC, collected_at DESC, tid DESC LIMIT 1`, [KBANK_BANK]);
+  const r = rows[0];
+  if (!r || r.balance == null) return null;
+  return { balance: _num(r.balance), at: _iso(r.traded_at) };
+}
+
+module.exports = { batchSummaries, tabLinks, batchItems, works, planWork, kbankBalance, MAX_BATCHES_PER_CALL, WORKS_FROM };
