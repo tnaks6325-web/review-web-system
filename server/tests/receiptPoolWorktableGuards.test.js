@@ -292,7 +292,7 @@ function poolOf(db) {
   /* ── ⑦ 1단계 안전핀 유지 ─────────────────────────────────────── */
   console.log('\n⑦ 1단계 안전핀 유지');
   const wk = require('../src/utils/workKind');
-  t('★★ 영수증리뷰는 여전히 「준비 중」(배포 그대로의 목록 — 시험이 비우지 않는다)', wk.NOT_READY_WORK_KINDS.includes('receipt') && wk.isWorkKindReady('receipt') === false);
+  t('★★ 영수증리뷰 안전핀 해제 상태 그대로 (결정 444 — 6b 가 안전핀을 풀었다: 배포 그대로의 목록 = []) — 시험이 목록을 건드리지 않는다', wk.NOT_READY_WORK_KINDS.length === 0 && wk.isWorkKindReady('receipt') === true);
 
   console.log(`\n✅ ${pass}개 통과\n`);
   await db.close();
