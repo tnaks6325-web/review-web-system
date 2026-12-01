@@ -184,7 +184,7 @@ function handlerOf(router, method, p) {
   const src = S('src/services/receiptPool.service.js');
   t('영수증 고르기 = 열린 · 줄 있음 · 리뷰 안 냄 · 살아 있는 신청 없음 · 번호 순 · FOR UPDATE SKIP LOCKED',
     /p\.status = 'open' AND p\.seq IS NOT NULL[\s\S]*p\.reviewed_at IS NULL[\s\S]*NOT EXISTS[\s\S]*ca\.status IN \('applied', 'submitted'\)[\s\S]*ORDER BY p\.pool_seq[\s\S]*FOR UPDATE OF p SKIP LOCKED/.test(src));
-  t('★ 남은 영수증 수와 배정이 같은 판정 조각(receiptTakenSql)을 쓴다', (src.match(/NOT \$\{receiptTakenSql\('p'/g) || []).length === 2);
+  t('★ 남은 영수증 수와 배정이 같은 판정 조각(receiptTakenSql)을 쓴다(결정 444: 세 번째 = 「안 간 영수증」 후보 목록 `unassignedFileIds` — 같은 조각 · 사본 0 · 검사 의미 불변/강화)', (src.match(/NOT \$\{receiptTakenSql\('p'/g) || []).length === 3);
 
   /* ── 4) 상태 엔진 ─────────────────────────────────────────── */
   console.log('\n4) 공고 상태(영수증 공고는 남은 영수증 하나로 연다)');

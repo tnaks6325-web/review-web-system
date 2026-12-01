@@ -142,7 +142,7 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
   const dOrder = R.receiptAppendDecision(base3, withReceipts(3, ids([3, 2, 1])), { unassignedFileIds: [FID(1), FID(2), FID(3)] });
   t('★ 순서 바꾸기는 안 간 영수증이어도 잠금(영수증 번호가 줄과 짝)', dOrder.locked.includes('receipts_removed') && rl(dOrder) === 0, dOrder);
   const dMix = R.receiptAppendDecision(base3, withReceipts(4, ids([1, 3, 4, 5])), { unassignedFileIds: [FID(2)] });
-  t('★ 빼기와 덧붙이기를 한 번에 = 6a 는 잠금(한 번에 하나만)', dMix.locked.includes('receipts_removed') && rl(dMix) === 0 && dMix.append.length === 0, dMix);
+  t('★ 빼기와 덧붙이기를 한 번에 = 6b(결정 444 · Opus D7)부터 한 판정(빼기 1 + 덧붙이기 2 · 검사 의미 변경: 6a 「한 번에 하나만」 → 한 트랜잭션으로 같이) — 상세는 receiptOpen6b', !dMix.locked.length && rl(dMix) === 1 && dMix.append.length === 2, dMix);
   const dAll = R.receiptAppendDecision(base3, withReceipts(1, ids([1])), { unassignedFileIds: [FID(2), FID(3)] });
   t('안 간 2장을 한꺼번에 빼기 = remove 2(총 3→1)', rl(dAll) === 2 && dAll.toTotal === 1 && !dAll.locked.length, dAll);
   const dNone = R.receiptAppendDecision(base3, { ...base3, product_options_json: '[]', recruit_count: 0 }, { unassignedFileIds: [FID(1), FID(2), FID(3)] });
@@ -200,7 +200,9 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
     const ro = [];   // 잠금 6종 — 각각 409 receipt_source_locked · 쓰기 0
     ro.push(['매장 이름', await rev(2, { placeOver: { name: '가짜카페 선릉점', prev_name: '가짜카페 역삼점' } }), 'place_name']);
     ro.push(['리뷰 마감 일수', await rev(2, { recOver: { review_deadline_days: 5 } }), 'review_deadline_days']);
-    ro.push(['영수증 빼기', await rev(2, { receipts: [{ file_id: FID(1) }, { file_id: FID(3) }] }), 'receipts_removed']);
+    /* ★ 결정 444(6b) — 아직 아무에게도 안 간 영수증 빼기는 이제 실행된다(receiptOpen6b). 여기서는 「이미 간 영수증(1번 · 리뷰 냄) 빼기」가 계속 잠금임을 본다. */
+    await q('UPDATE receipt_pool SET reviewed_at = NOW() WHERE work_order_id = $1 AND pool_seq = 1', [A.wo.id]);
+    ro.push(['이미 간 영수증 빼기', await rev(2, { receipts: [{ file_id: FID(2) }, { file_id: FID(3) }] }), 'receipts_removed']);
     ro.push(['영수증 바꾸기', await rev(2, { receipts: [{ file_id: FID(1) }, { file_id: FID(9) }, { file_id: FID(3) }] }), 'receipts_removed']);
     ro.push(['영수증 순서 바꾸기', await rev(2, { receipts: [{ file_id: FID(3) }, { file_id: FID(2) }, { file_id: FID(1) }] }), 'receipts_removed']);
     for (const [name, r, code] of ro) {
@@ -215,10 +217,13 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
       t('★★★ 접수 뒤 매장 둘 → 409 receipt_source_locked(receipt_shape)', lockedRes(r) && r.body.receipt_locked.includes('receipt_shape'), r.body);
     }
     t('★★★ 막힌 수정은 아무것도 쓰지 않았다(오더 행·원본 번호·작업표·묶음 전후 같음)', (await snap(A.wo.id)) === before);
+    await q('UPDATE receipt_pool SET reviewed_at = NULL WHERE work_order_id = $1 AND pool_seq = 1', [A.wo.id]);   // 아래 열린 칸 시험은 종전 그대로 이어 간다
     // 덧붙이기 — 6a 는 아직 못 함(6b) — 잠금 응답으로 남는다(조용히 저장되지 않는다)
-    const app = await rev(2, { receipts: RECEIPTS(5) });
-    t('★★ 덧붙이기(영수증 2장 더)는 6a 에서 「아직 못 함」 409 — 아무것도 쓰지 않는다(6b 가 실행)', app.statusCode === 409 && (await snap(A.wo.id)) === before, app.body);
-    t('  그 409 는 receipt_source_locked + receipt_append_pending(6b 가 끼울 자리 표시)', app.body && app.body.code === 'receipt_source_locked' && app.body.receipt_append_pending === true, app.body);
+    /* ★ 결정 444(6b) — 원본 수정의 덧붙이기는 이제 실행된다(receiptOpen6b). 6a 의 「아직 못 함」 409 는 **실행하지 않는 길**(옛 수정 경로)에 그대로 남는다. */
+    const _p5 = JSON.parse(A.wo.product_options_json); _p5[0].receipt.receipts = RECEIPTS(5); _p5[0].base.count = 5;
+    const app = await call(legacyH, { params: { id: A.wo.id }, body: { product_options_json: JSON.stringify(_p5), recruit_count: 5 } });
+    t('★★ 덧붙이기(영수증 2장 더)는 옛 수정 경로에서 「이 길에서는 받지 않음」 409 — 아무것도 쓰지 않는다(원본 수정만 실행 · 결정 444)', app.statusCode === 409 && (await snap(A.wo.id)) === before, app.body);
+    t('  그 409 는 receipt_source_locked + receipt_append_pending(안내 표시)', app.body && app.body.code === 'receipt_source_locked' && app.body.receipt_append_pending === true, app.body);
     // 열린 칸 — 주소·링크·리뷰비·특이사항
     const ok1 = await rev(2, { over: { special_notes: '주차 가능', review_fee: 6000, product_url: 'https://m.place.naver.com/restaurant/1111111' },
       placeOver: { url: 'https://m.place.naver.com/restaurant/1111111' }, recOver: { place_address: '서울 가짜구 가짜로 2, 3층' } });
@@ -231,7 +236,7 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
     t('  리뷰어 매장 안내가 고친 주소를 바로 읽는다(오더 단일 출처)', place && /가짜로 2, 3층/.test(JSON.stringify(place)), place);
     const bad = await rev(3, { over: { pay_amount: 5000 }, placeOver: { base: { pay: 1000, count: 3, daily: 0, review_type_mix: [] } } });
     t('★★ 열린 칸이라도 결과가 계약을 깨면(결제금액 > 0) 409 — 리뷰어 신청·입금이 멈추지 않게', lockedRes(bad) && (bad.body.receipt_invalid || []).length > 0, bad.body);
-    const again = await rev(3, { receipts: [{ file_id: FID(1) }], over: {} });
+    const again = await rev(3, { receipts: [{ file_id: FID(3) }, { file_id: FID(2) }, { file_id: FID(1) }], over: {} });   // 순서 바꾸기 = 계속 잠금(결정 444 — 안 간 영수증 빼기는 receiptOpen6b)
     t('★ 통과한 뒤에도 잠금 그대로(번호 3)', lockedRes(again), again.body);
 
     // 옛 수정 경로 · 관리자 수정 — 같은 판정 · 같은 문구
