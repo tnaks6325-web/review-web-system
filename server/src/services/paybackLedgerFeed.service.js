@@ -15,7 +15,6 @@
 'use strict';
 
 const pool = require('../db/pool');
-const sendAmount = require('./paymentSendAmount.service');   // 결정 446 — 케이뱅크 보낼 돈 계산 단일 출처(여기서 다시 계산하지 않는다)
 
 const MAX_BATCHES_PER_CALL = 20;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -55,12 +54,6 @@ async function batchSummaries(db = pool) {
        LEFT JOIN (${EFFECTIVE_ITEMS_SQL}) i ON i.batch_id = b.id
       GROUP BY b.id
       ORDER BY b.created_at, b.id`);
-  /* 결정 446 — 회차마다 케이뱅크 보낼 돈 6개(total_amount·product_total·fee_total·resend_amount·extra_amount·send_amount · 원 · 정수).
-     기존 키·지문은 그대로다(지문에 섞지 않는다 — 직접 더한 금액은 지급 건과 무관하게 바뀐다).
-     계산에 실패하면 이 키들만 **빼고** 보낸다(0 으로 꾸미지 않는다 · 기존 지급 기록 전달은 막지 않는다) — 인트라넷은 키가 없으면 NULL 로 두고 추정으로 대신한다. */
-  let sends = null;
-  try { sends = await sendAmount.loadSendBreakdowns(db); }
-  catch (e) { try { require('../utils/logger').logger.warn(`[paybackFeed] 보낼 돈 계산 실패(키 생략): ${e.message}`); } catch (_) {} }
   return rows.map(r => ({
     id: r.id,
     seq: _num(r.seq),
@@ -77,7 +70,6 @@ async function batchSummaries(db = pool) {
     first_paid_at: _iso(r.first_paid_at),
     last_paid_at: _iso(r.last_paid_at),
     fingerprint: r.fingerprint,
-    ...(sends && sends.get(String(r.id)) ? sendAmount.feedSendFields(sends.get(String(r.id)).send) : {}),
   }));
 }
 

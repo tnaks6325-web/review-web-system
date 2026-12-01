@@ -4274,16 +4274,6 @@ router.get('/payment/batch/:id/file', authMiddleware, adminOrMasterMiddleware, a
   }
 });
 
-// 결정 446 — 대량이체의 「직접 더한 금액」(케이뱅크 파일에 손으로 더한 줄의 합계) 저장 → 새 「케이뱅크로 보낼 돈」을 돌려준다.
-//   권한은 입금관리와 같은 adminOrMaster. 케이뱅크만 · 취소된 대량이체 거부 · 0~10억 정수(서비스가 판정).
-router.patch('/payment/batch/:id/extra-amount', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
-  try {
-    const out = await paymentSvc.setExtraAmount(req.params.id, (req.body || {}).amount, _by(req));
-    if (out.ok) logger.info(`[payment] 직접 더한 금액 저장 by ${_by(req)} — 대량이체 #${out.batch.seq} → ${out.batch.send && out.batch.send.extraAmount}원`);
-    res.status(out.ok ? 200 : (out.status || 400)).json(out.ok ? out : { ok: false, code: out.code, error: out.error });
-  } catch (err) { next(err); }
-});
-
 // 회차 취소 — 잠금 해제(항목이 다시 입금대상으로 돌아온다)
 router.post('/payment/batch/:id/cancel', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   try {
