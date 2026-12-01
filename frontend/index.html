@@ -1689,6 +1689,46 @@ async function doCampEditLogin() {
   }
 }
 
+/* ★ 결정 447 리뷰 보강(PR #1910 코드 리뷰 P1) — 홈이 보내는 모든 요청의 열쇠는 「지금 홈에 보이는 사람」 것이어야 한다.
+   · 문제: 홈 신원 A 의 열쇠가 낡았고 공용 로그인 기록(rapp_reviewer_auth)에는 다른 리뷰어 B 의 유효한 기록이 있으면
+     (다른 탭·다른 계정) syncSearchSession 은 B 를 지키려고 안 덮는다. 그런데 api.js `_getAuthHeaders` 는 공용 기록의 열쇠를 붙이므로
+     홈이 A 이름으로 보낸 요청(내정보 불러오기·저장 등)이 B 의 열쇠를 달고 나갔다 — 서버(REVIEWER_CAPTURE_IDENTITY_ENABLED=true)는 열쇠 주인(B)으로
+     덮어써서 A 의 화면에 B 의 정보가 뜨고 A 가 고친 주소가 B 계정에 저장됐다.
+   · 고침(단일 출처): 홈에서는 `_getAuthHeaders` 를 이 한 곳으로 감싼다 — 공용 기록의 사람이 홈에 보이는 사람(getSavedUser)과 다르면
+     B 의 열쇠를 빼고 홈 사람 본인의 열쇠(낡았을 수 있음)를 붙인다 → 서버가 「만료·로그인 필요」로 답하고, 기존 「한 번 갱신 후 다시」 길(결정 447 §4)이 받는다.
+     갱신도 또 실패하면 기존 오류 화면 — B 로는 절대 가지 않는다. 판정을 못 하면(예외) 열쇠를 빼고 보낸다(fail-closed).
+   · 공용 기록이 없거나 만료면 종전 그대로(열쇠 헤더 없음) · 같은 사람이면 종전 그대로. B 의 기록은 건드리지 않는다(syncSearchSession 의 보호 유지).
+   · campaign.html·search-app.js 는 이 감싸기를 설치하지 않는다 — 그 화면은 공용 기록의 사람으로 일하는 것이 설계다. */
+function _homeSameReviewer(a, b) {
+  const d = (v) => String(v || "").replace(/[^0-9]/g, "").slice(-8);
+  const n = (v) => String(v || "").normalize("NFC").trim();
+  return d(a && a.phone8).length === 8 && d(a && a.phone8) === d(b && b.phone8) && !!n(a && a.name) && n(a && a.name) === n(b && b.name);
+}
+function _homeBindAuthHeaders(headers) {
+  const h = headers || {};
+  try {
+    const home = getSavedUser();
+    if (!home || !home.name || !home.phone8) return h;                       // 홈 신원 없음(로그인 화면) — 종전
+    const shared = typeof _getReviewerSession === "function" ? _getReviewerSession() : null;
+    if (!shared) return h;                                                   // 공용 기록 없음·만료 — 종전(열쇠 헤더 없음)
+    if (_homeSameReviewer(home, shared)) return h;                           // 같은 사람 — 종전
+    delete h["X-Reviewer-Token"];                                            // 다른 사람의 열쇠는 보내지 않는다
+    if (home.reviewerToken) h["X-Reviewer-Token"] = home.reviewerToken;      // 홈 사람 본인 열쇠(낡았으면 서버가 거절 → 갱신 후 다시)
+    return h;
+  } catch (_) {
+    delete h["X-Reviewer-Token"];                                            // 판정 못 하면 열쇠 없이 — 서버가 로그인 필요로 답한다
+    return h;
+  }
+}
+function _installHomeAuthBinding() {
+  const base = window._getAuthHeaders;
+  if (typeof base !== "function" || base.__homeBound) return;
+  const bound = function () { return _homeBindAuthHeaders(base.apply(this, arguments)); };
+  bound.__homeBound = true;
+  window._getAuthHeaders = bound;   // gasGet·gasPost·gasPostUpload(_xhrPost)·직접 fetch 가 모두 이 전역을 부른다
+}
+_installHomeAuthBinding();
+
 /** /search 페이지와 세션 동기화 */
 function syncSearchSession(user) {
   const REVIEWER_AUTH_KEY = "rapp_reviewer_auth";
