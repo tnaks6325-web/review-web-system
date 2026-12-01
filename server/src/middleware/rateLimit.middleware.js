@@ -112,13 +112,98 @@ function rateLimiter(req, res, next) {
   });
 }
 
-// 리뷰어 등록은 더 엄격한 제한
-const registerLimiter = rateLimit({
-  keyGenerator: (req) => clientIp(req),   // 실제 사용자 주소(프록시 주소 공용 통 방지)
+// ── 리뷰어 등록 제한 = "주소+번호" 통 + 넉넉한 주소 상한 (결정 448 L3 · 전역 제한 결정 188 과 같은 구조) ──
+// ★ 종전엔 인터넷 주소 하나당 분당 10 한 통이었다 — 통신사 공유 주소에서 가입이 몰리면(모집 홍보 직후) 11명째부터
+//   남이 「등록 요청이 너무 많습니다」로 막혔다. 같은 사람의 연타(가입 두 번 누르기)는 같은 번호라 「주소+번호」 통에 모이고,
+//   서로 다른 사람은 서로의 통을 쓰지 않는다. 번호를 바꿔 가며 통을 늘리는 대량 가입은 주소 상한이 막는다(완화 금지).
+const RL_REGISTER_PAIR_MAX = Number(process.env.RL_REGISTER_PAIR_MAX) || 10;       // 한 사람(주소+번호) 분당
+const RL_REGISTER_IP_CEILING = Number(process.env.RL_REGISTER_IP_CEILING) || 60;   // 한 주소 분당(종전 10 의 6배)
+const REGISTER_LIMIT_BODY = { ok: false, error: '등록 요청이 너무 많아요. 1분 뒤 다시 시도해 주세요.' };
+function _registerPhone8(req) {
+  const raw = req.body && typeof req.body === 'object' ? req.body.phone : '';
+  const d = String(raw || '').replace(/\D/g, '');
+  return d.length >= 8 ? d.slice(-8) : '';
+}
+const _registerIpCeiling = rateLimit({
+  keyGenerator: (req) => `rgc:${clientIp(req)}`,   // 실제 사용자 주소(프록시 주소 공용 통 방지)
   windowMs: 60 * 1000,
-  max: 10,
-  message: { error: '등록 요청이 너무 많습니다.' },
+  max: RL_REGISTER_IP_CEILING,
+  message: REGISTER_LIMIT_BODY,
+  standardHeaders: true,
+  legacyHeaders: false,
 });
+const _registerPairBucket = rateLimit({
+  keyGenerator: (req) => `rgp:${clientIp(req)}:${_registerPhone8(req) || 'none'}`,
+  windowMs: 60 * 1000,
+  max: RL_REGISTER_PAIR_MAX,
+  message: REGISTER_LIMIT_BODY,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+function registerLimiter(req, res, next) {
+  _registerIpCeiling(req, res, (err) => (err ? next(err) : _registerPairBucket(req, res, next)));
+}
+
+// ── 리뷰어 로그인 시도 제한 — 「빗나간 시도」만 센다 (결정 448 S1 ㉉ · 사용자 확정 2026-12-01) ──
+// ★ 무엇을 막나: 번호를 바꿔 가며 찍어 보는 대량 시도(로그인 `/verify` · 같은 길인 공개 조회 `/lookup`).
+//   전역 제한은 주소당 분당 600까지 통과시켰다(결정 188 — 공유 주소 보호를 위해 넉넉히 둔 값).
+// ★ 어떻게 세나: 서버는 틀린 이름·번호도 HTTP 200(ok:false)로 답하므로, 서비스가 「이름·번호가 안 맞은」 결과에만
+//   res.locals.loginMiss 를 달고 여기서 센다. 성공 로그인·입력 검사 거절·정지/탈퇴 안내·서버 오류는 세지 않는다(요청 뒤 되돌림).
+//   → 통신사 공유 주소에서 평소 로그인하는 다른 리뷰어를 막지 않는다(결정 188 의 성질 유지).
+// ★ 두 통: ① 주소별 실패 합계 30 / 10분(번호 돌려막기 차단) ② 주소+번호 실패 10 / 10분(한 번호 집중 시도).
+//   번호만으로 센 통은 일부러 두지 않는다 — 번호를 아는 남이 그 사람의 로그인을 막는 길이 된다.
+// ★ 완화 금지 · fail-open: 저장소·열쇠 계산이 오류를 내면 제한 없이 통과한다(로그인이 제한기 고장으로 막히면 안 된다).
+const RL_LOGIN_WINDOW_MS = Number(process.env.RL_LOGIN_FAIL_WINDOW_MS) || 10 * 60 * 1000;
+const RL_LOGIN_FAIL_IP_MAX = Number(process.env.RL_LOGIN_FAIL_IP_MAX) || 30;
+const RL_LOGIN_FAIL_PAIR_MAX = Number(process.env.RL_LOGIN_FAIL_PAIR_MAX) || 10;
+const LOGIN_LIMIT_MESSAGE = '로그인 시도가 너무 많아요. 10분 뒤 다시 시도해 주세요.';
+const LOGIN_LIMITS = {
+  ipFailMax: RL_LOGIN_FAIL_IP_MAX, pairFailMax: RL_LOGIN_FAIL_PAIR_MAX, windowMs: RL_LOGIN_WINDOW_MS,
+  registerPairMax: RL_REGISTER_PAIR_MAX, registerIpCeiling: RL_REGISTER_IP_CEILING,
+};
+function _loginPhone8(req) {
+  const raw = (req.query && req.query.phone8) || '';
+  const d = String(raw).replace(/\D/g, '');
+  return d.length === 8 ? d : '';
+}
+const _loginWasNotMiss = (req, res) => !(res.locals && res.locals.loginMiss);
+/** 제한기가 오류를 내면 건너뛴다(fail-open). 막을 때는 제한기가 직접 429 를 보내고 next 를 부르지 않는다. */
+function _failOpen(limiter) {
+  return (req, res, next) => {
+    let done = false;
+    const go = (err) => {
+      if (done) return; done = true;
+      if (err) console.error('[loginGuard] 제한기 오류 — 제한 없이 통과:', err && err.message);
+      next();
+    };
+    try { limiter(req, res, go); } catch (e) { go(e); }
+  };
+}
+function createLoginAttemptGuard({ ipStore, pairStore } = {}) {
+  const common = {
+    windowMs: RL_LOGIN_WINDOW_MS,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,           // 아래 requestWasSuccessful 이 true(= 빗나가지 않음)면 요청 뒤 되돌린다
+    requestWasSuccessful: _loginWasNotMiss,
+    passOnStoreError: true,
+    handler: (req, res) => res.status(429).json({ ok: false, code: 'LOGIN_RATE_LIMITED', error: LOGIN_LIMIT_MESSAGE }),
+  };
+  const ip = rateLimit({
+    ...common, ...(ipStore ? { store: ipStore } : {}),
+    max: RL_LOGIN_FAIL_IP_MAX,
+    keyGenerator: (req) => `lf:${clientIp(req)}`,
+  });
+  const pair = rateLimit({
+    ...common, ...(pairStore ? { store: pairStore } : {}),
+    max: RL_LOGIN_FAIL_PAIR_MAX,
+    keyGenerator: (req) => `lfp:${clientIp(req)}:${_loginPhone8(req)}`,
+    skip: (req) => !_loginPhone8(req),      // 8자리가 아니면 입력 검사에서 끝난다 — 통을 만들지 않는다
+  });
+  const a = _failOpen(ip), b = _failOpen(pair);
+  return function loginAttemptGuard(req, res, next) { a(req, res, () => b(req, res, next)); };
+}
+const loginAttemptGuard = createLoginAttemptGuard();
 
 // ── 인트라넷 SSO 로그인(무인증 자격 프록시) 전용 — 리뷰서버가 인트라넷 대상
 //    크리덴셜 스터핑 오라클/프록시가 되는 것 방지(전역 120/분 대비 강한 10/분).
@@ -280,4 +365,4 @@ const productPageLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-module.exports = { rateLimiter, rateIdentity, clientIp, identityLimiter, ipCeilingLimiter, registerLimiter, imageApiLimiter, imageUploadLimiter, reviewPrecheckLimiter, reviewUploadLimiter, reviewImageIdentity, intranetLoginLimiter, advertiserLinkLimiter, campaignTokenLimiter, productPageLimiter };
+module.exports = { rateLimiter, rateIdentity, clientIp, identityLimiter, ipCeilingLimiter, registerLimiter, loginAttemptGuard, createLoginAttemptGuard, LOGIN_LIMITS, LOGIN_LIMIT_MESSAGE, imageApiLimiter, imageUploadLimiter, reviewPrecheckLimiter, reviewUploadLimiter, reviewImageIdentity, intranetLoginLimiter, advertiserLinkLimiter, campaignTokenLimiter, productPageLimiter };

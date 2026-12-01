@@ -2352,8 +2352,12 @@ function _showRegErr(msg) {
 
 /** ★ 이름+전화번호 동시 입력 → 바로 로그인 */
 async function _doLoginDirect() {
+  // ★ 결정 446(L2) — 이미 확인 중이면 무시(Enter 를 빠르게 두 번 눌러도 요청 1번)
+  const _lb = document.getElementById("btnLoginLookup");
+  if (_lb && _lb.disabled) return;
   const name   = (document.getElementById("loginNameInput") || {}).value?.trim() || "";
-  const phone8 = (document.getElementById("loginPhoneInput").value || "").replace(/[^0-9]/g, "");
+  // ★ 결정 446(M1) — 010 포함 11자리면 뒤 8자리(세 화면 한 함수 · api.js)
+  const phone8 = normalizeReviewerPhone8(document.getElementById("loginPhoneInput").value || "");
 
   if (!name) {
     _showLoginErr("이름을 입력하세요.");
@@ -2366,7 +2370,7 @@ async function _doLoginDirect() {
     return;
   }
   if (!APP_CONFIG.GAS_WEB_APP_URL) {
-    _showLoginErr("서버 URL이 설정되지 않았습니다.");
+    _showLoginErr("잠시 후 다시 시도해 주세요.");
     return;
   }
 
@@ -2379,11 +2383,13 @@ async function _doLoginDirect() {
   try {
     const data = await gasGet({ action: "verifyReviewer", name, phone8 });
 
+    // ★ 결정 448 L6 ② — 서버가 정지·탈퇴 리뷰어의 로그인을 거절하며 status 와 안내 문구(error)를 준다. 문구는 서버 한 곳(홈·공고 창과 같은 말) —
+    //   서버가 문구를 안 주는 옛 응답일 때만 아래 대체 문구(서버와 같은 한국어).
     if (data.status === "정지" || data.status === "탈퇴") {
       _showLoginBlocked(
-        data.status === "탈퇴"
-          ? "탈퇴된 계정입니다. 재가입이 필요한 경우 관리자에게 문의해주세요."
-          : "이 계정은 현재 이용이 제한되었습니다. 관리자에게 문의해주세요."
+        data.error || (data.status === "탈퇴"
+          ? "탈퇴한 계정입니다."
+          : "이용이 제한된 계정입니다. 문의는 담당자에게 해 주세요.")
       );
       return;
     }
@@ -2413,7 +2419,8 @@ async function _doLoginDirect() {
     await doSearch();
 
   } catch (e) {
-    _showLoginErr("오류: " + e.message);
+    // ★ 결정 446(M4) — 「오류: Failed to fetch」 같은 영어 개발자 말 대신 쉬운 한국어(결정 359 apiFriendlyErrorMessage)
+    _showLoginErr(typeof apiFriendlyErrorMessage === "function" ? apiFriendlyErrorMessage(e, "일시적인 오류로 로그인하지 못했습니다. 잠시 후 다시 시도해 주세요.") : "일시적인 오류로 로그인하지 못했습니다. 잠시 후 다시 시도해 주세요.");
   } finally {
     btn.disabled = false;
     btn.innerHTML = '<i class="fas fa-sign-in-alt"></i> 로그인';
@@ -2498,6 +2505,7 @@ function _bindRegConfirmEvents() {
 }
 
 async function _doRegister() {
+  _clearRegErr();   // 결정 449 — 앞 시도의 빨간 안내(주민번호 13자리 등)가 고쳐 다시 눌렀는데 확인 창 뒤에 남지 않게
   const name   = (document.getElementById("regNameInline").value || "").trim();
   const p1     = (document.getElementById("regPhone1Inline").value || "").replace(/[^0-9]/g, "");
   const p2     = (document.getElementById("regPhone2Inline").value || "").replace(/[^0-9]/g, "");
@@ -2525,12 +2533,20 @@ async function _doRegister() {
     document.getElementById("regKakaoInline").focus();
     return;
   }
+  // ★ 결정 449 M7 — 소득신고 정보는 선택이지만, 주민번호를 넣었다면 숫자 13자리여야 한다(서버 saveIncomeInfo 도 같은 규칙).
+  //   6자리만 넣고 가입하면 「등록됨」처럼 보이는데 쓸 수 없는 값이 저장되던 것을 가입 전에 알려 준다.
+  const regJuminDigits = ((document.getElementById("regJuminNoInline") || {}).value || "").replace(/[^0-9]/g, "");
+  if (regJuminDigits && regJuminDigits.length !== 13) {
+    _showRegErr("주민번호는 숫자 13자리로 입력해 주세요. (소득신고 정보는 비워 두고 나중에 내정보에서 넣어도 돼요.)");
+    document.getElementById("regJuminNoInline").focus();
+    return;
+  }
   if (!agree) {
     _showRegErr("개인정보 수집·이용에 동의해주세요.");
     return;
   }
   if (!APP_CONFIG.GAS_WEB_APP_URL) {
-    _showRegErr("GAS URL이 설정되지 않았습니다.");
+    _showRegErr("잠시 후 다시 시도해 주세요.");
     return;
   }
 
@@ -2539,6 +2555,30 @@ async function _doRegister() {
   const phoneFmt = "010-" + p1 + "-" + p2;
   _pendingRegData = { name, phone, p1, p2, kakaoId };
   _showRegConfirm(name, phoneFmt, kakaoId);
+}
+
+// ★ 결정 449 M7 — 가입 때 넣은 소득신고 정보 저장. 성공이면 true, 서버 거절·끊김·12초 초과면 false(무한 대기 없음).
+async function _saveRegisterIncome(phone8, incomeName, jumin) {
+  const incP = { action: "saveIncomeInfo", phone8, incomeName, jumin };
+  let timer = null;
+  const work = (async () => {
+    let r;
+    try { r = await gasPost(incP); } catch (_) { r = await gasGet(incP); }
+    return !!(r && r.ok);
+  })().catch(() => false);
+  const limit = new Promise((resolve) => { timer = setTimeout(() => resolve(false), 12000); });
+  try { return await Promise.race([work, limit]); } finally { clearTimeout(timer); }
+}
+
+// ★ 결정 449 M7 — 저장 실패 안내: 화면 가운데 창을 **저절로 닫히지 않게**(duration 0) 띄우고, 확인을 누를 때까지 기다린다.
+//   (토스트·콘솔은 가입 직후 화면이 바뀌면 지나가 버려 리뷰어가 다시 넣어야 하는지 모른다.)
+function _regIncomeFailNotice() {
+  showCenterAlert("소득 정보는 저장하지 못했어요 — 내정보에서 다시 넣어 주세요", 0);
+  return new Promise((resolve) => {
+    const t = setInterval(() => {
+      if (!document.getElementById("_centerAlertOverlay")) { clearInterval(t); resolve(); }
+    }, 250);
+  });
 }
 
 // 실제 서버 전송 (확인 버튼 클릭 후 호출)
@@ -2561,30 +2601,26 @@ async function _submitRegister(name, phone, p1, p2, kakaoId) {
       showToast("등록 완료! 자동 로그인합니다.", "success");
       const login = await gasGet({ action: "verifyReviewer", name, phone8: regPhone8 });
       if (!login?.ok || !login.reviewerToken) throw new Error(login?.error || "등록 후 로그인 세션을 발급하지 못했습니다.");
-      _saveAuthSession(login.name || name, true, true, login.phone8 || regPhone8, login.reviewerToken);
-      if (!_authDoneDest()) _applyLoginUI(name);   // ★ 결정 417 — 곧 떠날 화면이면 옛 검색 화면을 그리지 않는다(아래에서 홈·공고로)
+_saveAuthSession(login.name || name, true, true, login.phone8 || regPhone8, login.reviewerToken);
 
-      // ★ v9.14: authScreen 등록 시 소득정보 입력 시 백그라운드 저장
+      // ★ 결정 449 M7 — 소득정보 저장이 **끝난 뒤에** 내정보를 그린다(종전엔 내정보 조회가 먼저 나가 방금 넣은 소득명의·주민번호가
+      //   「미등록」으로 보였다). 실패는 콘솔이 아니라 확인을 누를 때까지 남는 안내로 알린다(곧 떠나는 길에서도 안내를 읽고 떠난다).
       const regIncomeNameInl = (document.getElementById("regIncomeNameInline")?.value || "").trim();
       const regJuminInl = (document.getElementById("regJuminNoInline")?.value || "").replace(/[^0-9]/g, "");
-      let incSave = null;
+      let incomeFailed = false;
       if (regIncomeNameInl || regJuminInl) {
-        const incP = { action:"saveIncomeInfo", phone8:regPhone8, incomeName:regIncomeNameInl, jumin:regJuminInl };
-        incSave = gasPost(incP).catch(() => gasGet(incP))
-          .then(r => { if(r?.ok) console.log("[등록] 소득정보(authScreen) 저장 완료"); })
-          .catch(e => console.warn("[등록] 소득정보 저장 실패:", e.message));
+        incomeFailed = !(await _saveRegisterIncome(regPhone8, regIncomeNameInl, regJuminInl));
       }
+      if (!_authDoneDest()) _applyLoginUI(name);   // ★ 결정 417 — 곧 떠날 화면이면 옛 검색 화면을 그리지 않는다(아래에서 홈·공고로)
+      if (incomeFailed) await _regIncomeFailNotice();
 
       const ni = document.getElementById("nameInput");
       if (ni) ni.value = name;
 
       // ★ 결정 417 — 등록을 마치면 옛 검색 화면이 아니라 리뷰어 홈(또는 가입하러 떠나온 공고)으로.
-      //   화면을 떠나면 진행 중인 소득정보 저장 요청이 끊길 수 있어 최대 8초만 기다린 뒤 떠난다(저장 실패는 종전처럼 조용히).
       if (_authDoneDest()) {
-        if (incSave) await Promise.race([incSave, new Promise(r => setTimeout(r, 8000))]);
         if (_authDoneLeave()) return;
       }
-
       await doSearch();
     } else if (data && (data.reason === "phone_registered_as_sub_account" || data.reason === "phone_registered_other_name")) {
       // 결정 226 C — 같은 번호는 이미 등록된 이름으로만 쓴다. 로그인 탭으로 옮겨 번호(·서버가 알려준 이름)를 채우고 안내를 그 탭에 띄운다

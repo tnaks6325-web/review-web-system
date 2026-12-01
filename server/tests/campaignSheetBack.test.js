@@ -49,7 +49,7 @@ const clone = (v) => (v == null ? null : JSON.parse(JSON.stringify(v)));
 
 const FUNCS = ['$', 'needLogin', 'hideSheet', 'openOptSheet', 'openChangeOptSheet', 'hideOptSheet', 'onOptSheetConfirm',
   'openQtySheet', 'hideQtySheet', 'onQtySheetConfirm', 'openChangeQtySheet', '_qtyNoteText', 'openMultiHelp', 'hideMultiHelp',
-  '_syncAcctGo', 'openAcctSheet', 'hideAcctSheet', 'openAcctEmpty', 'hideAcctEmpty', 'goRegisterSub', 'onAcctSheetConfirm',
+  '_syncAcctGo', 'openAcctSheet', 'hideAcctSheet', 'openAcctEmpty', 'hideAcctEmpty', 'goRegisterSub', '_registerInfoUrl', 'goRegisterSelf', 'onAcctSheetConfirm',
   '_applyInitialAcct', '_continueInitialAcct', 'openBlogSheet', 'hideBlogSheet', 'onBlogSheetConfirm', 'openPopGate', 'hidePopGate',
   'goPopNormal'];
 const NEW_FUNCS = ['_sheetHideOf', '_sheetOpen', '_sheetClose', '_sheetLeave', 'onReceiptZoom'];   // 결정 403 · 434(영수증 크게 보기) — 옛 화면에는 없다(없으면 건너뛴다)
