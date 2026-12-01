@@ -2505,6 +2505,7 @@ function _bindRegConfirmEvents() {
 }
 
 async function _doRegister() {
+  _clearRegErr();   // 결정 449 — 앞 시도의 빨간 안내(주민번호 13자리 등)가 고쳐 다시 눌렀는데 확인 창 뒤에 남지 않게
   const name   = (document.getElementById("regNameInline").value || "").trim();
   const p1     = (document.getElementById("regPhone1Inline").value || "").replace(/[^0-9]/g, "");
   const p2     = (document.getElementById("regPhone2Inline").value || "").replace(/[^0-9]/g, "");

@@ -177,7 +177,7 @@ function regWorld({ jumin = '', incomeName = '', post, dest = false } = {}) {
   els.regNameInline.value = '최신규'; els.regPhone1Inline.value = '5555'; els.regPhone2Inline.value = '6666';
   els.regKakaoInline.value = 'newbie_01'; els.regConsentInline.checked = true;
   els.regIncomeNameInline.value = incomeName; els.regJuminNoInline.value = jumin;
-  const log = { order: [], regErr: [], confirm: 0, alerts: [], replace: [], posts: [], gets: [] };
+  const log = { order: [], regErr: [], clears: 0, confirm: 0, alerts: [], replace: [], posts: [], gets: [] };
   let overlay = null;
   const win = {}; win.self = win; win.top = win;
   win.location = { hash: dest ? '#register' : '', search: '', replace: (u) => { log.replace.push(u); log.order.push('replace'); } };
@@ -196,7 +196,7 @@ function regWorld({ jumin = '', incomeName = '', post, dest = false } = {}) {
       if (p.action === 'saveIncomeInfo') { await new Promise((r) => setTimeout(r, 30)); log.order.push('income-done'); return post ? post(p) : { ok: true }; }
       return { ok: true };
     },
-    showToast() {}, _saveAuthSession() {}, _syncReviewerHomeSessionForReturn() {}, _clearRegErr() {}, _switchAuthTab() {}, _showLoginErr() {},
+    showToast() {}, _saveAuthSession() {}, _syncReviewerHomeSessionForReturn() {}, _clearRegErr() { log.clears++; }, _switchAuthTab() {}, _showLoginErr() {},
     _showRegErr: (m) => log.regErr.push(m), _showRegConfirm: () => { log.confirm++; },
     _applyLoginUI: () => { log.order.push('applyUI'); }, doSearch: async () => { log.order.push('doSearch'); },
     showCenterAlert: (m) => { log.alerts.push(m); log.order.push('alert'); overlay = { remove() { overlay = null; log.order.push('alert-closed'); } }; },
@@ -218,6 +218,7 @@ test('M7-1 주민번호는 정확히 13자리일 때만 — 6자리·12자리는
     const w = regWorld({ jumin: good });
     await w.run('_doRegister()');
     assert.strictEqual(w.log.confirm, 1, '비워 두거나 13자리면 그대로 확인 창: ' + good);
+    assert.ok(w.log.clears >= 1, '앞 시도의 안내를 지우고 시작(고쳐 다시 눌렀는데 빨간 안내가 남지 않게)');
     assert.deepStrictEqual(w.log.regErr, []);
   }
 });
