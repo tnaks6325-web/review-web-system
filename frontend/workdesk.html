@@ -15201,11 +15201,18 @@ function _pmDownloadConfirmText(label, picked){
   const works=[...new Set(picked.map(it=>it.tabLabel||it.tabName||_pmWorkKey(it)))];
   const shown=works.slice(0,8).join(', ')+(works.length>8?` 외 ${works.length-8}개`:'');
   const total=picked.reduce((sum,it)=>sum+(Number(it.amount)||0),0);
-  return `${label}으로 ${picked.length}건(${_pmNum(total)}원)을 내려받습니다.\n\n`
+  return `${label}${_pmEuro(label)} ${picked.length}건(${_pmNum(total)}원)을 내려받습니다.\n\n`
     + `담당자: ${_pmManagerLabel(filter.manager)}\n`
     + `작업 ${works.length}개: ${shown}\n\n`
     + `다운로드하면 이 건들은 잠겨서 다음 목록에 다시 나오지 않습니다.\n`
     + `(잘못 뽑았다면 [대량이체 취소]로 되돌릴 수 있어요)`;
+}
+
+// 「…으로/…로」 — 받침이 없거나 ㄹ 받침이면 「로」 (케이뱅크로 · 하나은행으로)
+function _pmEuro(word){
+  const ch=String(word||'').trim().slice(-1); const c=ch.charCodeAt(0)-0xAC00;
+  if(!(c>=0 && c<=11171)) return '으로';
+  const jong=c%28; return (jong===0||jong===8)?'로':'으로';
 }
 
 async function _pmDownload(bank){
