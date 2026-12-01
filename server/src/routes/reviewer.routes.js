@@ -30,6 +30,7 @@ const {
   verifyReviewerSession,
   reviewerSessionMiddleware,
 } = require('../services/reviewerSession.service');
+const { rejectSuspendedReviewer } = require('../services/reviewerSuspension.service');   // ★ 결정 450 — 정지 리뷰어는 구매양식 명의 확인 단계도 못 연다(한 도우미)
 const reviewerOrderIdentity = require('../services/reviewerOrderIdentity.service');
 const { earningsCandidates } = require('../services/reviewEarningsCandidates.service');
 const { boundedReviewRead } = require('../services/boundedReviewRead.service');
@@ -342,19 +343,19 @@ router.patch('/profile/identities/:identityKey/address', reviewerSessionMiddlewa
   } catch (err) { return sendReviewerIdentityError(res, err, next); }
 });
 
-router.post('/order-identity-context', reviewerSessionMiddleware, async (req, res, next) => {
+router.post('/order-identity-context', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
   try {
     res.json(await reviewerOrderIdentity.getParticipationIdentityContext(req.body || {}, req.reviewer));
   } catch (err) { return sendReviewerIdentityError(res, err, next); }
 });
 
-router.post('/order-identity-match', imageApiLimiter, reviewerSessionMiddleware, async (req, res, next) => {
+router.post('/order-identity-match', imageApiLimiter, reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
   try {
     res.json(await reviewerOrderIdentity.matchCapture(req.body || {}, req.reviewer));
   } catch (err) { return sendReviewerIdentityError(res, err, next); }
 });
 
-router.post('/order-identity-match/manual-confirm', imageApiLimiter, reviewerSessionMiddleware, async (req, res, next) => {
+router.post('/order-identity-match/manual-confirm', imageApiLimiter, reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
   try {
     res.json(await reviewerOrderIdentity.manualConfirm(req.body || {}, req.reviewer));
   } catch (err) { return sendReviewerIdentityError(res, err, next); }

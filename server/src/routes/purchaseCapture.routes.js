@@ -1,6 +1,7 @@
 'use strict';
 const express=require('express');
 const {reviewerSessionMiddleware}=require('../services/reviewerSession.service');
+const {rejectSuspendedReviewer}=require('../services/reviewerSuspension.service');   // ★ 결정 450
 const {authMiddleware,internalOnlyMiddleware}=require('../middleware/auth.middleware');
 const {imageUploadLimiter}=require('../middleware/rateLimit.middleware');
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,6 +27,7 @@ function createPurchaseCaptureRouters({core,checks,uploadLimiter=imageUploadLimi
   const requests=()=>checks||require('../services/purchaseCaptureCheck.service');
   const noStore=(_req,res,next)=>{res.set('Cache-Control','no-store');next();};
   const reviewer=[noStore,reviewerSessionMiddleware];
+  const reviewerWrite=[...reviewer,rejectSuspendedReviewer];   // ★ 결정 450 — 정지 리뷰어는 구매캡처 추가·확인요청을 못 한다(읽기는 그대로)
   const staff=[noStore,authMiddleware,internalOnlyMiddleware];
   reviewerRouter.get('/purchase-captures',...reviewer,async(req,res)=>{
     try{
@@ -43,7 +45,7 @@ function createPurchaseCaptureRouters({core,checks,uploadLimiter=imageUploadLimi
       return res.json({ok:true,item});
     }catch(error){return sendError(res,error);}
   });
-  reviewerRouter.post('/purchase-captures/:orderId/supplements',...reviewer,uploadLimiter,async(req,res)=>{
+  reviewerRouter.post('/purchase-captures/:orderId/supplements',...reviewerWrite,uploadLimiter,async(req,res)=>{
     try{
       const fields=bodyFields(req.body,['channel','imageBase64','mimeType','requestKey','expectedEvidenceHash','requestCheck']);
       const result=await photos().addSupplement({...fields,session:req.reviewer,orderSubmissionId:identifier(req.params.orderId)});
@@ -51,7 +53,7 @@ function createPurchaseCaptureRouters({core,checks,uploadLimiter=imageUploadLimi
       return res.json({ok:true,item:result.item,request:result.request||null});
     }catch(error){return sendError(res,error);}
   });
-  reviewerRouter.post('/purchase-captures/:orderId/check-requests',...reviewer,async(req,res)=>{
+  reviewerRouter.post('/purchase-captures/:orderId/check-requests',...reviewerWrite,async(req,res)=>{
     try{
       const fields=bodyFields(req.body,['channel','expectedEvidenceHash','note']);
       const result=await requests().requestCheck({...fields,session:req.reviewer,orderSubmissionId:identifier(req.params.orderId)});

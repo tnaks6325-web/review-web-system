@@ -59,10 +59,11 @@ const cols = [...thead[1].matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map(m => m[1].
    삭제 바로 왼쪽에 참여설정 — 나머지 순서는 종전 사용자 확정 그대로. */
 const want = ['리뷰어 홈', '이름', '연락처', '주소', '은행', '계좌번호', '예금주', '주민번호', '소득유형', '타계정', '누적참여', '이전 리뷰', '등록일'];
 ok(`앞 13개 = ${want.join(' · ')}`, JSON.stringify(cols.slice(0, 13)) === JSON.stringify(want));
-ok('그 뒤에 상태·관리자 메모·참여설정·삭제(기존 열을 지우지 않았고 토글은 삭제 바로 왼쪽)',
-  cols[13] === '상태' && cols[14] === '관리자 메모' && cols[15] === '참여설정' && cols.length === 17);
+/* 결정 450(2026-12-01)으로 갱신: 참여설정과 삭제 사이에 [정지] 열 하나가 들어왔다 — 나머지 순서·삭제가 맨 끝인 것은 그대로. */
+ok('그 뒤에 상태·관리자 메모·참여설정·정지·삭제(기존 열을 지우지 않았고 토글은 삭제 왼쪽, 삭제는 맨 끝)',
+  cols[13] === '상태' && cols[14] === '관리자 메모' && cols[15] === '참여설정' && cols[16] === '정지' && cols[17] === '' && cols.length === 18);
 ok(`펼침행 colspan(${/colspan="\$\{RV_COLSPAN\}"/.test(jsNoComment) ? 'RV_COLSPAN' : '?'}) 이 열 수와 같다`,
-  /const RV_COLSPAN = 17;/.test(jsNoComment) && /colspan="\$\{RV_COLSPAN\}"/.test(jsNoComment) && cols.length === 17);
+  /const RV_COLSPAN = 18;/.test(jsNoComment) && /colspan="\$\{RV_COLSPAN\}"/.test(jsNoComment) && cols.length === 18);
 
 console.log('\n②-1 실시간 검색 · 리뷰어 홈 바로가기');
 ok('검색 입력마다 180ms 후 서버 검색을 다시 한다',

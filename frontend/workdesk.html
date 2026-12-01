@@ -1165,6 +1165,14 @@
   .rvdel{font:inherit;font-size:11px;font-weight:700;padding:4px 8px;border-radius:7px;cursor:pointer;
     white-space:nowrap;border:1px solid var(--line2);background:var(--card);color:var(--muted)}
   .rvdel:hover{border-color:var(--bad);background:#fef2f2;color:var(--bad)}
+  /* [정지] — 삭제와 같은 몸집·같은 호버(결정 450). 정지된 줄의 [정지 해제]는 옅은 빨강으로 눌러 둔 상태를 보인다. */
+  .rvsus{font:inherit;font-size:11px;font-weight:700;padding:4px 8px;border-radius:7px;cursor:pointer;
+    white-space:nowrap;border:1px solid var(--line2);background:var(--card);color:var(--muted)}
+  .rvsus:hover{border-color:var(--bad);background:#fef2f2;color:var(--bad)}
+  .rvsus.on{border-color:#fca5a5;background:#fef2f2;color:#b91c1c}
+  .rvsus.on:hover{background:#fee2e2}
+  .rvsus:disabled{opacity:.4;cursor:default}
+  .bd.r{background:var(--bad-soft);color:#b91c1c;border-color:#fecaca}
   /* 펼침행(행 클릭 → 상세·제출 캡처) */
   .lgtable tr.lgrow{cursor:pointer}
   .lgtable .lgchev{display:inline-block;color:var(--muted);font-size:12px;width:13px}
@@ -18812,6 +18820,7 @@ function _renderRvHead(total){
       <option value=""${!STATE.rvStatus?' selected':''}>상태 전체</option>
       <option value="active"${STATE.rvStatus==='active'?' selected':''}>활성</option>
       <option value="inactive"${STATE.rvStatus==='inactive'?' selected':''}>비활성</option>
+      <option value="정지"${STATE.rvStatus==='정지'?' selected':''}>정지</option>
     </select>
     <button class="btn" onclick="STATE.rvOffset=0;_loadReviewers()">새로고침</button></div>
     <div class="ovnote">리뷰어 등록 원장입니다. <b>주민등록번호·계좌번호가 그대로 표시</b>되니 화면공유·스크린샷에 주의하세요.
@@ -18848,7 +18857,7 @@ function _rvSearchInput(el, ev, force){
 }
 /* 컬럼 순서는 **사용자 확정**: 이름·연락처·주소·은행·계좌번호·예금주·주민번호·소득유형·타계정·등록일.
    상태·관리자메모·삭제는 그 뒤에 붙인다(요청에 없던 기존 열이라 지우지 않고 뒤로 보냈다). */
-const RV_COLSPAN = 17;   // 리뷰어 홈 + 13 + 누적참여·이전 리뷰·참여설정(091-2 자동 블랙리뷰어)
+const RV_COLSPAN = 18;   // 리뷰어 홈 + 13 + 누적참여·이전 리뷰·참여설정(091-2 자동 블랙리뷰어) + 정지(결정 450)
 function _renderRvBody(){
   const rows = STATE.rv||[];
   const b=$('#rvbody');
@@ -18864,7 +18873,7 @@ function _renderRvBody(){
       <th style="width:92px">누적참여</th><th style="width:150px">이전 리뷰</th>
       <th class="c-num" style="width:78px">등록일</th>
       <th style="width:58px">상태</th><th style="width:176px">관리자 메모</th>
-      <th style="width:96px">참여설정</th><th style="width:56px"></th>
+      <th style="width:96px">참여설정</th><th style="width:78px">정지</th><th style="width:56px"></th>
     </tr></thead><tbody>${rows.map((r,i)=>{
       // 이름 검색 결과는 본계정·타계정 구분 없이 타계정 목록을 즉시 보여 준다.
       // 상태/블랙리스트 필터만 바꾼 경우에는 목록을 불필요하게 열지 않는다.
@@ -18887,7 +18896,7 @@ function _renderRvBody(){
         <td>${_rvStatsCell(r)}</td>
         <td>${_rvReviewCell(r)}</td>
         <td class="c-num" style="color:var(--muted)">${fmtD(r.registeredAt)}</td>
-        <td>${r.status==='inactive'?'<span class="bd">비활성</span>':'<span class="bd g">활성</span>'}</td>
+        <td>${_rvStatusBadge(r)}</td>
         <td><div class="rvmemo">
               <input class="ovsearch" value="${esc(r.memo||'')}" placeholder="메모…" data-rvid="${esc(r.id)}"
                      oninput="_rvMemoDirty(this)"
@@ -18896,6 +18905,7 @@ function _renderRvBody(){
                       title="메모를 저장합니다(Enter 로도 저장)">저장</button>
             </div></td>
         <td style="text-align:center">${_rvBlkSwitch(r,i)}</td>
+        <td style="text-align:center">${_rvSuspendBtn(r,i)}</td>
         <td style="text-align:center"><button type="button" class="rvdel" onclick="_rvDelete(${i})"
               title="이 리뷰어를 삭제합니다">삭제</button></td>
       </tr>
@@ -19184,6 +19194,45 @@ async function _rvPhApply(i){
      다시 물은 뒤에야 force 로 지운다. 이력이 0이면 서버가 1차에서 바로 지운다.
    ★ 지워도 그 사람의 주문·참여·문의 기록은 연락처 뒤 8자리로 남는다(FK 없음) — 확인창에 그대로 적는다.
      "지웠으니 기록도 없어졌겠지"로 오해하면 나중에 로그를 보고 버그로 신고한다. */
+/* ── 리뷰어 「정지」(결정 450) — 로그인(448)뿐 아니라 참여 신청·구매양식·리뷰 제출이 **바로** 막힌다. 탈퇴는 직원이 고르지 않는다. ──
+   상태 칸 = 활성/비활성/정지/탈퇴 알약(정지는 빨강 · 툴팁에 사유·담당자·시각 — 서버가 감사 칸을 목록에 실어 준다).
+   [정지] 열 = 활성 행 「정지」(사유 필수 입력) · 정지 행 「정지 해제」(확인만) · 탈퇴 행은 비활성(서버도 409). */
+function _rvStatusNorm(r){ return String((r&&r.status)==null?'':r.status).trim().normalize('NFC'); }
+function _rvStatusBadge(r){
+  const st=_rvStatusNorm(r);
+  if(st==='정지'){
+    const when=r.statusChangedAt?new Date(r.statusChangedAt).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',year:'2-digit',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+    const tip=['정지 — 로그인·참여 신청·구매양식·리뷰 제출이 막혀 있습니다',
+      r.statusReason?`사유: ${r.statusReason}`:'', r.statusChangedBy?`담당자: ${r.statusChangedBy}`:'', when?`일시: ${when}`:''].filter(Boolean).join('\n');
+    return `<span class="bd r rvsus-badge" title="${esc(tip)}">정지</span>`;
+  }
+  if(st==='탈퇴') return '<span class="bd" title="탈퇴한 계정 — 로그인·참여가 막혀 있습니다">탈퇴</span>';
+  if(st==='inactive') return '<span class="bd">비활성</span>';
+  return '<span class="bd g">활성</span>';
+}
+function _rvSuspendBtn(r,i){
+  const st=_rvStatusNorm(r);
+  if(st==='탈퇴') return `<button type="button" class="rvsus" disabled title="탈퇴한 계정은 정지·해제 대상이 아닙니다">정지</button>`;
+  if(st==='정지') return `<button type="button" class="rvsus on" onclick="_rvSuspend(${i})" title="정지를 풀고 다시 로그인·참여할 수 있게 합니다">정지 해제</button>`;
+  return `<button type="button" class="rvsus" onclick="_rvSuspend(${i})" title="이 리뷰어를 정지합니다(바로 로그인·참여·제출이 막힘)">정지</button>`;
+}
+async function _rvSuspend(i){
+  const row=(STATE.rv||[])[i];
+  if(!row) return;
+  const who=`${row.name||''} ${_fmtPhone(row.phone||'')}`.trim();
+  const suspended=_rvStatusNorm(row)==='정지';
+  let reason='';
+  if(!suspended){
+    const ans=prompt(`${who} 리뷰어를 정지할까요?\n\n이 리뷰어는 바로 로그인·참여 신청·구매양식·리뷰 제출이 막힙니다. 타계정도 함께 막힙니다. 이미 제출한 기록과 입금은 그대로입니다.\n\n정지 사유를 입력해 주세요(필수):`);
+    if(ans==null) return;
+    reason=String(ans).trim();
+    if(!reason){ _toast('정지 사유를 입력해야 정지할 수 있어요.'); return; }
+  }else if(!confirm(`${who} 리뷰어의 정지를 해제할까요?\n\n다시 로그인하고 참여할 수 있게 됩니다.`)) return;
+  const payload=suspended?{id:row.id,suspend:false}:{id:row.id,suspend:true,reason};
+  const r=await api('/api/trackb/reviewers/status',{method:'POST',body:JSON.stringify(payload)});
+  if(r && r.ok){ _toast(suspended?`${who} 리뷰어의 정지를 풀었습니다.`:`${who} 리뷰어를 정지했습니다 — 바로 적용됩니다.`); _loadReviewers(); }
+  else _toast('⚠ '+(suspended?'정지 해제':'정지')+' 실패'+(r&&r.error?': '+r.error:''));
+}
 async function _rvDelete(i){
   const row=(STATE.rv||[])[i];
   if(!row) return;

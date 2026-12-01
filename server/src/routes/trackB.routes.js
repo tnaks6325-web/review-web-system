@@ -3327,6 +3327,14 @@ router.get('/reviewers', authMiddleware, adminOrMasterMiddleware, async (req, re
         ORDER BY registered_at DESC
         LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
 
+    // ── 정지 감사 칸(결정 450): 정지 행의 사유·담당자·시각 — 별도 fail-soft 조회(칸이 없어도·실패해도 목록은 산다) ──
+    {
+      const aud = await require('../services/reviewerSuspension.service').auditForSuspended(rows);
+      rows.forEach((r) => {
+        const a = aud.get(String(r.id));
+        if (a) { r.statusReason = a.status_reason || null; r.statusChangedBy = a.status_changed_by || null; r.statusChangedAt = a.status_changed_at || null; }
+      });
+    }
     // ── 자동 블랙리뷰어 주석(091-2): 누적참여(타계정 포함)·미작성/기한경과·블랙리스트 상태 ──
     //   페이지 행(≤200)만 배치 집계 — 저장 없음(컬럼 박제 금지, 조회 시 파생).
     //   ★ 실패는 fail-soft + statsUnavailable — 프론트가 '?' 표기(0·정상으로 꾸미지 않는다, 088 규율).
@@ -3452,6 +3460,19 @@ router.post('/reviewers/blacklist', authMiddleware, adminOrMasterMiddleware, asy
     if (/전화번호/.test(err && err.message)) return res.status(400).json({ ok: false, error: err.message });
     next(err);
   }
+});
+
+/* 리뷰어 「정지」/「정지 해제」(결정 450 · 사용자 확정 2026-12-01) — 직원이 고를 수 있는 값은 이 둘뿐이다(탈퇴 선택지 없음).
+   정지하면 reviewers.status = '정지' → 로그인(448)뿐 아니라 참여·구매양식·리뷰 제출 입구가 **즉시** 막는다(로그인표가 유효해도).
+   실행부 = reviewerSuspension.service.setReviewerSuspended(사유 필수 · 이전 값 보관 · 해제하면 복원 · 탈퇴 행 409 · 멱등).
+   마이그레이션 233 전 = 200 {ok:false, code:'not_ready'}(reviewers/phone 과 같은 방식). 권한 = 블랙리스트와 같은 adminOrMaster. */
+router.post('/reviewers/status', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const { setReviewerSuspended } = require('../services/reviewerSuspension.service');
+    const b = req.body || {};
+    const out = await setReviewerSuspended({ id: b.id, suspend: b.suspend, reason: b.reason, by: _by(req) });
+    res.status(out.http).json(out.body);
+  } catch (err) { next(err); }
 });
 
 // 관리자 메모만 수정(사용자 확정: 다른 필드는 조회 전용 — 정산·신원 필드를 여기서 고치지 않는다)
