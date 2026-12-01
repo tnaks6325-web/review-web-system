@@ -5152,7 +5152,7 @@ async function _inheritSlotPlanInTx(client, { sheetId, tabName, row, headers }) 
   return { cells, optionText };
 }
 
-async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision, requireCancelledOrder = false, requireNoReview = false }) {
+async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision, requireCancelledOrder = false, requireNoReview = false, noReplenish = false }) {
     // 작업표 행과 리뷰어 참여내역은 같은 참여 단위다. 기존처럼 화면 오버레이만
     // 숨기면 review_index/order_submissions 쪽의 "내 참여내역"이 남아 서로 다른
     // 사실을 말하게 된다. 행을 잠근 뒤, 이 행에만 연결된 신원·참여 링크를 함께 해제한다.
@@ -5307,7 +5307,10 @@ async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expec
     const _qnaBound = _qnaTab && await require('./qnaSlots.service').isBoundRow(client, sheetId, tabName, row.seq);
     const _bookingBound = _bookingTab && await require('./bookingSlots.service').isBoundRow(client, sheetId, tabName, row.seq);
     const _slotBound = _qnaBound || _bookingBound;
-    const _receiptBound = _receiptTab && await require('./receiptPool.service').isPoolBoundRow(client, sheetId, tabName, row.seq);
+    /* ★★ 결정 444(6b) — `noReplenish`: 영수증 「빼기」(receiptPool.service.applyReceiptEditInTx)만 넘긴다 — 빼는 영수증의 줄은 **보충 줄 없이** 지운다(모집 인원이 그만큼 줄어든다).
+         그 줄은 이미 `cancelled` 로 표시돼 영수증 자리로 취급하지 않는다(= `_receiptBound` 꺼짐 → 보충·번호 옮기기·「리뷰 냄」 받침을 하지 않는다).
+         기본값 꺼짐 = 다른 모든 호출부는 종전 그대로(담당자 [줄 삭제]·리뷰어 참여 취소는 늘 보충). */
+    const _receiptBound = !noReplenish && _receiptTab && await require('./receiptPool.service').isPoolBoundRow(client, sheetId, tabName, row.seq);
     /* ★★ 결정 434(PR #1897 리뷰 ①) 받침 — 영수증이 줄을 옮기는 곳은 여기 하나다(아래 보충 줄로 seq 이동). 지우는 줄이 리뷰를 낸 줄이면
          옮기기 **전에** 그 영수증에 「리뷰 냄」을 굳힌다 — 리뷰 완료를 새기지 않은 길(시트 반영·옛 데이터 등)이 있어도 쓴 영수증이
          보충 줄로 옮겨 가 다음 참여자에게 가지 않는다. 판정 = requireNoReview 와 같은 함수(_rowReviewDoneInTx · 모르면 리뷰 낸 것으로 본다).
@@ -7252,6 +7255,7 @@ async function ambiguousRowReport({ sheetId, tabName, maxGroups = 200, dedupeFn 
 }
 
 module.exports = {
+  hideParticipantInTx: _hideParticipantInTx,   // 결정 444 — 영수증 빼기가 줄 삭제 실행부(결정 439)를 재사용한다(새 삭제 함수 0)
   ambiguousRowReport,
   getWorkdeskFavorites,
   setWorkdeskFavorites,
