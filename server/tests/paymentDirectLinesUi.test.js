@@ -321,6 +321,53 @@ const _live = (d) => d.grid.filter(r => !_blankRow(r));
     assert.strictEqual((html1.match(/<input /g) || []).length, 5); assert.match(html1, /class="pmg-x"/); assert.match(html1, /onpaste="_pmDirPaste\(event,0,0\)"/); assert.match(html1, /class="pmg-note"|<tr class="pmg-note" data-nr="0"/);
   });
 
+  await ta('§2n ★ [리뷰 P1] 검사 응답 경쟁 — 고치는 순간 이미 날아간 옛 응답은 버려진다(디바운스를 기다리지 않는다) · 화면에 보이는 대체 계좌가 원래 계좌로 담기지 않는다 · 확인 중에는 담기지 않는다', async () => {
+    const w = world(); await openGrid(w);
+    await pasteAt(w, '국민은행\t110123456789\t가짜하나\t30000', 0, 0);   // 원래 계좌 A
+    assert.strictEqual(redN(w), 0); const d = w.STATE.pmDirDlg;
+    // 디바운스 타이머와 서버 응답을 손으로 쥔다
+    const timers = []; w.setTimeout = fn => { timers.push(fn); return timers.length; }; w.clearTimeout = id => { if (id) timers[id - 1] = null; };
+    const held = []; w.api = (p, o) => new Promise(res => { const body = JSON.parse(o.body); held.push({ body, send: () => res(fakePreview(body)) }); });
+    const fire = () => { const fs = timers.splice(0).filter(Boolean); fs.forEach(f => f()); };
+    run(w, "_pmDirCellEdit(0,2,'가짜하나2')"); fire();            // 요청 R1(원래 계좌 A) 이 날아가 있다
+    assert.strictEqual(held.length, 1); assert.strictEqual(held[0].body.rows[0].bankAccount, '110123456789');
+    run(w, "_pmDirCellEdit(0,1,'110999999999')");                  // 직원이 계좌를 대체 계좌 B 로 고친다 — 디바운스는 아직 안 지났다
+    held[0].send(); await settle(w);                               // 옛 응답(A) 도착
+    assert.strictEqual(commit(w), false, '옛 응답이 와도 고친 뒤 새 검사가 끝나기 전에는 담기지 않는다'); assert.strictEqual(w.STATE.pmDirect.length, 0);
+    assert.strictEqual(d.dirty, true);
+    fire(); assert.strictEqual(held.length, 2); assert.strictEqual(held[1].body.rows[0].bankAccount, '110999999999');
+    assert.strictEqual(commit(w), false, '새 요청이 날아가 있는 동안에도 담기지 않는다');
+    held[1].send(); await settle(w);
+    assert.strictEqual(commit(w), true); assert.deepStrictEqual(w.STATE.pmDirect.map(l => l.bankAccount), ['110999999999'], '화면에 보이던 계좌 그대로');
+  });
+  await ta('§2n-2 [리뷰 P1] 칸 역할 바꾸기 · 줄 지우기 · 범위 비우기 · 붙여넣기 · 작업 이름 바꾸기도 같다 — 옛 응답이 새 고침을 덮지 못한다 · 담을 값은 검사한 그 칸 내용과 같을 때만', async () => {
+    const mut = {
+      role: w => run(w, "_pmDirRoleSet(3,'fee')"), del: w => run(w, '_pmDirRowDel(1)'),
+      clear: w => { w.STATE.pmDirDlg.sel = { ar: 0, ac: 1, fr: 0, fc: 1 }; run(w, '_pmDirSelClear()'); },
+      name: w => run(w, '_pmDirWorkNameChanged()'),
+    };
+    for (const [k, fn] of Object.entries(mut)) {
+      const w = world(); await openGrid(w); await pasteAt(w, GOOD, 0, 0);
+      const timers = []; w.setTimeout = f => { timers.push(f); return timers.length; }; w.clearTimeout = id => { if (id) timers[id - 1] = null; };
+      const held = []; w.api = (p, o) => new Promise(res => { const body = JSON.parse(o.body); held.push({ body, send: () => res(fakePreview(body)) }); });
+      run(w, "_pmDirCellEdit(0,2,'가짜하나2')"); timers.splice(0).filter(Boolean).forEach(f => f());
+      assert.strictEqual(held.length, 1, k); fn(w); held[0].send(); await settle(w);
+      assert.strictEqual(commit(w), false, k + ': 옛 응답 뒤에도 안 담긴다'); assert.strictEqual(w.STATE.pmDirect.length, 0, k);
+    }
+    // 붙여넣기 — 응답을 기다리는 사이 직원이 다른 칸을 고쳐도 붙인 내용은 사라지지 않는다
+    const p = world(); await openGrid(p);
+    const timers = []; p.setTimeout = f => { timers.push(f); return timers.length; }; p.clearTimeout = id => { if (id) timers[id - 1] = null; };
+    const held = []; p.api = (u, o) => new Promise(res => { const body = JSON.parse(o.body); held.push({ body, send: () => res(fakePreview(body)) }); });
+    p.__ev = { clipboardData: { getData: () => GOOD }, preventDefault() {} }; run(p, '_pmDirPaste(__ev,0,0)');
+    run(p, "_pmDirCellEdit(4,2,'끼어든 글')");
+    held[0].send(); await settle(p);
+    assert.strictEqual(_live(p.STATE.pmDirDlg).length, 4, '붙인 3줄 + 끼어든 1줄 — 붙인 글이 버려지지 않는다');
+    assert.strictEqual(commit(p), false, '붙인 뒤 검사가 끝나기 전에는 담기지 않는다');
+    // 검사한 내용과 칸 내용이 다르면 담기지 않는다(안전망 — 어떤 경로로든 res 가 칸과 어긋나면 거절)
+    const q = world(); await openGrid(q); await pasteAt(q, GOOD, 0, 0); q.STATE.pmDirDlg.grid[0].cells[1] = '110999999999';
+    assert.strictEqual(commit(q), false); assert.strictEqual(q.STATE.pmDirect.length, 0);
+  });
+
   /* ═══ §3 요청 모양 · 은행 묶음 ═══ */
   await ta('§3 요청 모양 — 차액·보상은 계좌 칸을 보내지 않는다(연결 줄 좌표만) · 밖 작업은 서버가 알아본 정식 은행 이름 · 줄마다 그 은행의 줄만', async () => {
     const w = world(); await openGrid(w); await pasteAt(w, GOOD, 0, 0); commit(w);

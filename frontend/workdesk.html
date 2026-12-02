@@ -15502,7 +15502,7 @@ const _pmDirBlankRow=n=>({ cells:Array.from({length:n},()=>''), dupOk:false, res
 function _pmDirGridInit(d){
   d.roles=PM_DIR_ROLE_DEFAULT.slice();
   d.grid=Array.from({length:PM_DIR_MIN_ROWS},()=>_pmDirBlankRow(d.roles.length));
-  d.sel=null; d.notes=[]; d.ambiguous=false; d.headerSkipped=false; d.delimiter=''; d.view='all'; d.err=''; d.gen=0; d.busy=false; d.dirty=false;
+  d.sel=null; d.notes=[]; d.ambiguous=false; d.headerSkipped=false; d.delimiter=''; d.view='all'; d.err=''; d.gen=(d.gen||0)+1; d.pasteGen=(d.pasteGen||0)+1; d.pending=d.pending||0; d.busy=false; d.dirty=false;   // 세대 번호는 되돌리지 않는다(표를 비워도 날아가 있던 옛 응답이 새 표에 붙지 않게)
 }
 function _pmDirLive(d){ return d.grid.map((row,i)=>({row,i})).filter(x=>!_pmDirBlank(x.row)); }
 /** 줄이 모자라면 빈 줄을 채운다 — 마지막 줄 아래에는 언제나 빈 줄이 하나 있다(바로 이어서 붙이거나 칠 수 있게) */
@@ -15550,17 +15550,26 @@ async function _pmDirRevalidate(){
   const gen=++d.gen; d.busy=true; d.err=''; _pmDirGridSummary();
   const rows=_pmDirRowsBody(d);
   if(!rows.length){ d.busy=false; d.dirty=false; _pmDirGridStatus(); return; }
+  const sent=new Map(rows.map(x=>[x.n,_pmDirRowSig(d,d.grid[x.n-1])]));   // 보낸 순간의 칸 내용 — 응답이 이 내용과 같은 줄에만 붙는다
   const wn=String((document.getElementById('pmDirWorkName')||{}).value||'').trim();
+  d.pending=(d.pending||0)+1;
   let r=null; try{ r=await api('/api/trackb/payment/direct/paste-preview',{ method:'POST', body:JSON.stringify({ rows, workName:wn }) }); }catch(_){}
-  if(STATE.pmDirDlg!==d||gen!==d.gen) return;   // 늦게 온 응답은 버린다
+  d.pending=Math.max(0,(d.pending||1)-1);
+  if(STATE.pmDirDlg!==d||gen!==d.gen) return;   // 그 사이 고쳤거나(고치는 순간 세대가 올라간다) 더 새 검사가 있으면 옛 응답은 버린다
   d.busy=false;
   if(!r||!r.ok){ d.err=(r&&r.error)||'줄을 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.'; d.dirty=true; _pmDirGridStatus(); return; }
   const byN=new Map((r.rows||[]).map(x=>[x.n,x]));
-  for(let i=0;i<d.grid.length;i++){ const row=d.grid[i]; row.res=_pmDirBlank(row)?null:(byN.get(i+1)||null); }
+  for(let i=0;i<d.grid.length;i++){ const row=d.grid[i]; if(_pmDirBlank(row)){ row.res=null; row.resSig=null; continue; }
+    const sig=_pmDirRowSig(d,row), res=sent.get(i+1)===sig?(byN.get(i+1)||null):null;
+    row.res=res; row.resSig=res?sig:null; }
   d.dirty=false; _pmDirMarkStaged(d); _pmDirGridStatus();
 }
+/** 칸 내용 한 줄 요약 — 검사한 내용과 지금 칸 내용이 같은지 비교한다 */
+function _pmDirRowSig(d,row){ return JSON.stringify(['bank','account','holder','product','fee'].map(k=>_pmDirCellOf(d,row,k))); }
+/** 칸·역할·줄·붙여넣기가 바뀌는 **그 순간** 호출 — 이미 날아간 옛 검사 응답을 즉시 무효로 하고 담기를 막는다(디바운스를 기다리지 않는다) */
+function _pmDirInvalidate(d){ if(!d) return; d.gen=(d.gen||0)+1; d.dirty=true; }
 let _pmDirRevalTimer=null;
-function _pmDirRevalidateSoon(ms){ const d=STATE.pmDirDlg; if(!d) return; d.dirty=true; clearTimeout(_pmDirRevalTimer); _pmDirRevalTimer=setTimeout(_pmDirRevalidate,ms==null?400:ms); }
+function _pmDirRevalidateSoon(ms){ const d=STATE.pmDirDlg; if(!d) return; _pmDirInvalidate(d); clearTimeout(_pmDirRevalTimer); _pmDirRevalTimer=setTimeout(_pmDirRevalidate,ms==null?400:ms); }
 function _pmDirWorkNameChanged(){ const d=STATE.pmDirDlg; if(!d||!_pmDirLive(d).length) return; _pmDirRevalidateSoon(); }   // 작업 이름이 바뀌면 「이미 있는 같은 줄」 판정이 달라진다
 
 /* ── 편집 ── */
@@ -15664,9 +15673,11 @@ function _pmDirPaste(ev,r,c){
 }
 async function _pmDirPasteText(text,r,c){
   const d=STATE.pmDirDlg; if(!d) return;
-  const gen=++d.gen; d.busy=true; d.err=''; _pmDirGridSummary();
+  _pmDirInvalidate(d); const pg=d.pasteGen=(d.pasteGen||0)+1; d.busy=true; d.err=''; _pmDirGridSummary();   // 붙이는 중에도 옛 검사 응답은 무효 · 담기는 막힌다
+  d.pending=(d.pending||0)+1;
   let g=null; try{ g=await api('/api/trackb/payment/direct/paste-preview',{ method:'POST', body:JSON.stringify({ text, split:true }) }); }catch(_){}
-  if(STATE.pmDirDlg!==d||gen!==d.gen) return;
+  d.pending=Math.max(0,(d.pending||1)-1);
+  if(STATE.pmDirDlg!==d||pg!==d.pasteGen) return;   // 창이 바뀌었거나 더 새 붙여넣기가 있으면 버린다(그 사이 칸을 고친 것은 붙인 글을 지우지 않는다)
   d.busy=false;
   if(!g||!g.ok){ d.err=(g&&g.error)||'붙여 넣은 글을 읽지 못했습니다. 잠시 뒤 다시 붙여 넣어 주세요.'; _pmDirGridSummary(); return; }
   return _pmDirPlace(g,r,c);
@@ -15847,7 +15858,7 @@ function _pmDirExtCommit(d,v,no){
   const workName=v('pmDirWorkName'), reason=v('pmDirReason');
   const live=_pmDirLive(d);
   if(!live.length) return no('표에 줄이 없습니다 — 구글 시트에서 은행·계좌·예금주·이체금액 칸을 복사해 표에 붙여 넣어 주세요.');
-  if(d.busy||d.dirty||live.some(x=>!x.row.res)) return no('줄을 확인하는 중입니다 — 잠시 뒤 다시 눌러 주세요.');
+  if(d.busy||d.dirty||d.pending>0||live.some(x=>!x.row.res||x.row.resSig!==_pmDirRowSig(d,x.row))) return no('줄을 확인하는 중입니다 — 잠시 뒤 다시 눌러 주세요.');
   const red=live.filter(x=>_pmDirRed(x.row).length);
   if(red.length) return no(`문제가 있는 줄이 ${red.length}건 있습니다 — 빨간 칸을 고치거나 줄 끝 ×로 지워야 담을 수 있습니다.`);
   if(!workName) return no('리뷰웹 밖 작업 이름을 적어 주세요.');
