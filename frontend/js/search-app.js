@@ -4724,18 +4724,46 @@ async function _dualReviewPost(path, body, timeoutMs) {
   let response;
   try {
     response = await fetch(API_BASE_URL + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ..._getAuthHeaders() }, body: JSON.stringify(body), signal: controller.signal });
-  } catch (_) {
-    throw new Error('연결을 확인하지 못했습니다. 잠시 후 다시 시도해주세요.');
+  } catch (e) {
+    // ★ 결정 457 — 끊김·시간 초과는 공용 문구(인터넷 연결 · 오래 걸림)가 말한다
+    throw Object.assign(new Error('연결을 확인하지 못했습니다. 잠시 후 다시 시도해주세요.'), { _transport: true, timeout: !!(e && e.name === 'AbortError') });
   } finally { clearTimeout(timer); }
   let data = null;
   try { data = await response.json(); } catch (_) { data = null; }
-  if (!response.ok || !data || data.ok !== true) {
-    const message = response.status === 404 || response.status === 503 || !data
-      ? '동시진행 리뷰 제출이 아직 준비 중입니다. 잠시 후 새로고침해주세요.'
-      : (data.error || '리뷰 사진을 저장하지 못했습니다. 새로고침 후 다시 시도해주세요.');
-    throw Object.assign(new Error(message), { status: response.status, code: data && data.code });
-  }
+  if (!response.ok || !data || data.ok !== true) throw _dualReviewFailure(response.status, data);
   return data;
+}
+/** ★ 결정 457(M3) — 동시진행 리뷰의 거절을 쉬운 한국어로(서버 응답은 그대로 · 문구 표는 여기 한 곳).
+ *  서버가 4xx 로 거절하면 영문 코드(`duplicate_evidence` …)를 error 로 보낸다. 413·429·5xx·끊김은 공용 문구(_rvFailReason)가 맡도록 상태 코드만 붙이고,
+ *  다시 눌러도 같은 거절인 것은 closed(= 「다시 눌러」 꼬리를 붙이지 않음). 「새로고침」은 권하지 않는다(넣은 사진이 지워진다). */
+function _dualReviewFailure(status, data) {
+  const STALE = ["이 화면의 정보가 오래됐어요. 리뷰 내역에서 이 건을 다시 열어 주세요 (넣은 사진은 다시 넣어야 할 수 있어요).", true];
+  const ASK = ["이 건은 지금 이 화면에서 제출할 수 없어요. 담당자에게 문의해 주세요.", true];
+  const NOT_READY = "동시진행 리뷰 제출이 아직 준비 중이에요. 잠시 후 다시 시도해 주세요.";
+  const T = {
+    duplicate_evidence: ["이미 낸 사진과 같아요. 다른 사진으로 바꾼 뒤 다시 제출해 주세요.", false],
+    review_image_invalid: ["사진을 읽을 수 없어요. 다른 사진으로 바꾼 뒤 다시 제출해 주세요.", false],
+    review_board_write_failed: ["제출 기록을 남기지 못했어요. 잠시 후 다시 눌러 주세요.", false],
+    dual_channel_not_ready: [NOT_READY, false],
+    review_revision_changed: STALE, review_scope_changed_retry: STALE, review_file_changed: STALE, review_upload_proof_invalid: STALE, order_target_changed: STALE,
+    order_cancelled: ["취소된 주문이에요. 이 건은 리뷰를 낼 수 없어요. 궁금한 점은 담당자에게 문의해 주세요.", true],
+    reviewer_auth_required: ["로그인이 풀렸어요. 리뷰어 홈에서 다시 로그인한 뒤 이 건을 다시 열어 주세요.", true],
+    review_owner_changed: ASK, dual_slot_invalid: ASK, dual_order_required: ASK, order_target_ambiguous: ASK, review_scope_incomplete: ASK,
+    review_folder_missing: ASK, dual_body_invalid: ASK, staff_actor_required: ASK,
+  };
+  const code = data && typeof data.code === "string" ? data.code : "";
+  const serverText = data && typeof data.error === "string" ? data.error.trim() : "";
+  const korean = /[가-힣]/.test(serverText);
+  let text = "", closed = false, friendly = false;
+  if (T[code]) { text = T[code][0]; closed = T[code][1]; friendly = true; }
+  else if (status === 404) { text = NOT_READY; friendly = true; }   // 경로 자체가 없다 = 정말 아직 준비 중
+  else if (status === 401 || status === 403) { text = korean ? serverText : "로그인이 풀렸어요. 리뷰어 홈에서 다시 로그인한 뒤 이 건을 다시 열어 주세요."; closed = true; friendly = true; }
+  else if (status === 413 || status === 429 || status >= 500 || !data) { /* 공용 문구(_rvFailReason)가 상태 코드로 말한다 */ }
+  else if (korean) { text = serverText; friendly = true; }   // 서버가 한국어로 말한 4xx 는 그대로
+  else { text = ASK[0]; closed = true; friendly = true; }   // 모르는 영문 코드 = 다시 눌러도 안 되는 거절
+  return Object.assign(new Error(text || serverText || "dual review failed"), {
+    status, _httpStatus: status, code, badResponse: !data, rvFriendly: friendly, rvClosed: closed,
+  });
 }
 function _dualReviewTarget(item) {
   return { orderSubmissionId: item.orderSubmissionId, sheetId: item.sheetId, tabName: item.tabName, rowIndex: item.rowIndex };
@@ -4750,7 +4778,7 @@ async function _dualReviewStageSlot(item, slot, files, tokens) {
       slotKey: slot.key, imageBase64: fo.b64, mimeType: fo.type || "image/jpeg", expectedRevision }, 180000);
     if (staged.slotKey !== slot.key || staged.channel !== slot.channel || staged.role !== slot.role
       || staged.revision !== expectedRevision + 1 || typeof staged.uploadToken !== 'string' || !staged.uploadToken) {
-      throw new Error('서버의 리뷰 정보가 바뀌었습니다. 새로고침해주세요.');
+      throw _dualReviewFailure(409, { code: 'review_revision_changed' });   // ★ 결정 457 — 서버가 준 번호가 어긋남 = 화면 정보가 낡음(새로고침을 권하지 않는다)
     }
     slot.evidenceRevision = staged.revision;
     fo._dualReviewToken = staged.uploadToken;
@@ -4888,7 +4916,7 @@ async function _submitReviewSlots(item) {
   S.slotSubmitTrigger = null;
   const dualReview = _dualReviewItem(item);
   if (dualReview && !_dualReviewSlotsReady(slots)) {
-    showToast("두 구매처 리뷰 정보를 불러오지 못했습니다. 새로고침해주세요.", "error");
+    showToast("두 구매처 리뷰 정보를 불러오지 못했어요. 리뷰 내역에서 이 건을 다시 열어 주세요.", "error");   // ★ 결정 457 — 새로고침을 권하지 않는다(넣은 사진이 지워진다)
     return;
   }
 
@@ -5068,7 +5096,7 @@ async function _submitReviewSlots(item) {
     if (dualReview) {
       // 완료 판정은 서버(두 리뷰 모두 확인)가 한다 — 영수증만 추가해도 완료 시각을 다시 쓰지 않는다.
       dualDone = await _dualReviewPost('/api/image/dual/review-complete', { ..._dualReviewTarget(item), uploadTokens: dualUploadTokens }, 60000);
-      if (typeof dualDone.complete !== 'boolean' || !Array.isArray(dualDone.submittedSlots)) throw new Error("서버의 리뷰 완료 확인이 없습니다. 새로고침 후 확인해주세요.");
+      if (typeof dualDone.complete !== 'boolean' || !Array.isArray(dualDone.submittedSlots)) throw Object.assign(new Error("리뷰 제출이 끝났는지 확인하지 못했어요. 리뷰 내역에서 이 건의 상태를 확인해 주세요."), { rvFriendly: true, rvClosed: true });   // ★ 결정 457 — 새로고침을 권하지 않는다
       const doneKeys = new Set(dualDone.submittedSlots);
       result = { success: true, ok: true, complete: dualDone.complete,
         missingSlots: slots.filter(s => s.role === 'review' && !doneKeys.has(s.key)).map(s => s.key) };

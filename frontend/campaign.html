@@ -3212,7 +3212,7 @@ function renderBookingCard(j, h){
       + '<span id="bkReviewFileTxt">리뷰 캡처 선택</span></label>'
       + '<button class="btn" type="button" id="bkReviewBtn" onclick="onBookingReviewSubmit()">리뷰 캡처 제출</button>';
   }
-  html += '<div class="qna-err" id="bkErr" style="display:none"></div>';
+  html += '<div class="qna-err" id="bkErr" role="alert" style="display:none"></div>';
   $('bookingBody').innerHTML = html;
   $('bookingBox').dataset.stage = submitted ? 'review' : 'resv';   // ★ 결정 416 — 단계가 바뀌면 show() 가 카드 맨 위를 띠 아래로
   // 예약내역을 낸 뒤에는 서버가 취소를 받지 않는다(제출확정 = 취소 대상 아님) — 눌러도 막히는 버튼을 남기지 않는다(막다른 길 0)
@@ -3430,7 +3430,7 @@ function renderReceiptCard(j, h){
       + '<span id="rcReviewFileTxt">리뷰 캡처 선택</span></label>'
       + '<button class="btn" type="button" id="rcReviewBtn" onclick="onReceiptReviewSubmit()">리뷰 캡처 제출</button>';
   }
-  html += '<div class="qna-err" id="rcErr" style="display:none"></div>';
+  html += '<div class="qna-err" id="rcErr" role="alert" style="display:none"></div>';
   $('receiptBody').innerHTML = html;
   $('receiptBox').dataset.stage = joined ? 'review' : 'join';   // ★ 결정 416 — 단계가 바뀌면 카드 맨 위를 띠 아래로
   // ★ 결정 434 사용자 확정(2026-11-28 ①) — 영수증을 받은 뒤에도 리뷰를 내기 전이면 [참여 취소]를 보인다(서버가 리뷰 전 취소를 받는다 ·
