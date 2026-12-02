@@ -1972,15 +1972,26 @@ function tabSheetUrl({ sheetId, tabGid }) {
  *   "그 사이 다른 담당자가 먼저 담았다"는 뜻이라 **그 건만 건너뛰고** 나머지는 진행한다
  *   (전체 실패로 만들면 매번 처음부터 다시 골라야 한다).
  */
-async function createBatch({ bank, rows, by }) {
+async function createBatch({ bank, rows, by, directLines }) {
   if (!BANK_LABEL[bank]) return { ok: false, error: '이체 은행이 올바르지 않습니다.' };
   const want = Array.isArray(rows) ? rows : [];
-  if (!want.length) return { ok: false, error: '선택된 건이 없습니다.' };
+  const wantDirect = Array.isArray(directLines) ? directLines : [];
+  if (!want.length && !wantDirect.length) return { ok: false, error: '선택된 건이 없습니다.' };
+  /* ★★ 결정 453 — 직접 추가 줄(리뷰웹 밖 작업·결제금액 차액·반품·보상)은 케이뱅크 회차에만 담는다(하나은행은 그대로).
+       요청 모양은 여기서 한 번에 검증한다 — 하나라도 틀리면 회차를 만들지 않는다(보통 줄처럼 조용히 건너뛰지 않는다). */
+  const directSvc = require('./paymentDirectLines.service');
+  let direct = [];
+  if (wantDirect.length) {
+    if (bank !== 'kbank') return { ok: false, code: 'direct_kbank_only', error: '직접 추가 줄은 케이뱅크 대량이체에만 담을 수 있습니다.' };
+    await _bankOv.ensureBankOverrides();   // 은행 이름 판정(resolveBank)이 화면에서 고친 표기를 보게
+    try { direct = directSvc.parseDirectLines(wantDirect); }
+    catch (e) { if (e instanceof directSvc.DirectLineError) return { ok: false, code: e.code, error: e.message, directIndex: e.index }; throw e; }
+  }
 
   // 화면 값은 신뢰하지 않는다 — 대상 목록을 서버에서 다시 계산해 교집합만 담는다.
   // ★ 마감 작업도 포함해 계산한다 — 화면에서 펼쳐 고른 건을 '대상 아님'으로 튕기지 않게.
   // ★ 업체 직접 입금 작업도 포함해 계산한다 — 담지 않되 '대상 아님'이 아니라 그 사유(advertiser_pays)로 말한다(결정 247).
-  const { items: fresh } = await listPaymentTargets({ includeFinished: true, includeAdvertiserPaid: true });
+  const fresh = want.length ? (await listPaymentTargets({ includeFinished: true, includeAdvertiserPaid: true })).items : [];
   const freshMap = new Map(fresh.map(it => [it.sheetId + '||' + it.tabName + '||' + it.rowIndex, it]));
 
   const picked = [];
@@ -2011,7 +2022,7 @@ async function createBatch({ bank, rows, by }) {
   if (skipped.some(s => s.reason === 'payout_mode_changed')) {
     return { ok: false, error: '화면을 연 뒤 입금 방식(제품비를 누가 보내는지)이 바뀐 작업이 있습니다 — 새로고침해서 금액을 확인한 뒤 다시 받아 주세요.', skipped };
   }
-  if (!picked.length) return { ok: false, error: '담을 수 있는 건이 없습니다.', skipped };
+  if (!picked.length && !direct.length) return { ok: false, error: '담을 수 있는 건이 없습니다.', skipped };
 
   const lifecycle=picked.some(it=>it.orderSubmissionId)?require('./dualChannelLifecycle.service'):null;
   const scope=lifecycle?await lifecycle.discoverDualScope(pool,picked.map(it=>({sheetId:it.sheetId,tabName:it.tabName}))):null;
@@ -2107,16 +2118,28 @@ async function createBatch({ bank, rows, by }) {
         else throw e;
       }
     }
-    if (!saved.length) {
+    /* ★★ 결정 453 — 직접 추가 줄은 보통 줄 뒤에 **같은 트랜잭션**으로 넣는다(줄 잠금·작업보드 입금칸은 건드리지 않는다).
+         하나라도 거부되면(연결 줄이 입금 완료가 아님 · 같은 줄 중복 · 계좌 칸 직접 입력 …) 회차 전체를 되돌린다. */
+    let directSaved = [];
+    if (direct.length) {
+      try { directSaved = await directSvc.insertDirectLines(client, batch.id, direct); }
+      catch (e) {
+        if (!(e instanceof directSvc.DirectLineError)) throw e;
+        await client.query('ROLLBACK');
+        return { ok: false, code: e.code, error: e.message, directIndex: e.index, ...(e.needsConfirm ? { needsConfirm: true } : {}), skipped };
+      }
+    }
+    if (!saved.length && !directSaved.length) {
       await client.query('ROLLBACK');
       return { ok: false, error: '담을 수 있는 건이 없습니다(이미 다른 대량이체에 포함).', skipped };
     }
-    const total = saved.reduce((a, b) => a + b.amount, 0);
+    const total = saved.reduce((a, b) => a + b.amount, 0) + directSaved.reduce((a, b) => a + Number(b.amount), 0);
     const { rows: [updated] } = await client.query(
       `UPDATE payment_batches SET item_count = $2, total_amount = $3 WHERE id = $1 RETURNING *`,
-      [batch.id, saved.length, total]);
+      [batch.id, saved.length + directSaved.length, total]);
     await client.query('COMMIT');
-    return { ok: true, batch: _batchView(updated), items: saved, skipped };
+    return { ok: true, batch: _batchView(updated), items: saved, skipped,
+      directItems: directSaved.map(r => ({ id: r.id, kind: r.direct_kind, amount: Number(r.amount) })) };
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch (_) {}
     throw err;
@@ -2233,7 +2256,8 @@ async function checkBatchAccountSnapshots({ batch, items }, { db = pool } = {}) 
 /** 최초 이체파일 생성 직전, 회차 생성 후 바뀐 영수증 검수 상태를 현재 원장으로 다시 확인한다. */
 async function checkBatchReceiptEligibility({ items } = {}, { db = pool, lock = false, lockedScope } = {}) {
   const dual=await require('./dualChannelPayout.service').checkBatchDualEligibility({items},{db,lock,lockedScope});
-  const live = (items || []).filter(item => item.status !== 'cancelled' && !item.order_submission_id);
+  // ★ 결정 453 — 직접 추가 줄은 작업표 줄이 아니다(줄 번호 없음 · 현금영수증·동시진행 줄 판정 대상이 아님)
+  const live = (items || []).filter(item => item.status !== 'cancelled' && !item.order_submission_id && !item.direct_kind);
   const coords = live.map(item => ({
     sheetId: item.sheet_id, tabName: item.tab_name, rowIndex: item.row_index,
   }));

@@ -4211,9 +4211,32 @@ router.post('/payment/batch', authMiddleware, adminOrMasterMiddleware, async (re
     const out = await paymentSvc.createBatch({
       bank: String(b.bank || '').trim(),
       rows: Array.isArray(b.rows) ? b.rows : [],
+      directLines: Array.isArray(b.directLines) ? b.directLines : [],   // 결정 453 — 직접 추가 줄(케이뱅크만 · 서버가 다시 검증)
       by: _by(req),
     });
-    res.status(out.ok ? 200 : 400).json(out);
+    // 같은 줄 중복은 「확인 후 다시」라서 409 — 화면이 확인창을 띄우고 allowDuplicate 를 실어 다시 보낸다
+    res.status(out.ok ? 200 : (out.code === 'direct_duplicate' ? 409 : 400)).json(out);
+  } catch (err) { next(err); }
+});
+
+/* ── 결정 453 — 직접 추가 줄 고르기 재료(읽기 전용 · 입금관리와 같은 adminOrMaster) ──
+   works = 케이뱅크로 입금 완료된 줄이 있는 리뷰웹 작업 검색 · rows = 그 작업의 연결 가능한 리뷰어 줄(계좌는 뒤 4자리만)
+   failed-items = 회차의 실패한 줄(다시 담기 재료). 쓰기 0. */
+router.get('/payment/direct/works', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try { res.json({ ok: true, items: await require('../services/paymentDirectLines.service').searchDirectWorks({ q: String(req.query.q || ''), limit: parseInt(req.query.limit, 10) || 20 }) }); }
+  catch (err) { next(err); }
+});
+router.get('/payment/direct/rows', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const sheetId = String(req.query.sheetId || '').trim(), tabName = String(req.query.tabName || '').trim();
+    if (!sheetId || !tabName) return res.status(400).json({ ok: false, error: '작업을 먼저 골라 주세요.' });
+    res.json({ ok: true, items: await require('../services/paymentDirectLines.service').listDirectRows({ sheetId, tabName, q: String(req.query.q || '') }) });
+  } catch (err) { next(err); }
+});
+router.get('/payment/batch/:id/failed-items', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(req.params.id || ''))) return res.status(400).json({ ok: false, error: '대량이체 번호가 올바르지 않습니다.' });
+    res.json({ ok: true, ...(await require('../services/paymentDirectLines.service').listFailedItems(req.params.id)) });
   } catch (err) { next(err); }
 });
 

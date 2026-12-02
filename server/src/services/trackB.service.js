@@ -1379,10 +1379,22 @@ function normalizePaybackPrefund(j) {
     if (w.state !== 'old_method' && (prefunded == null || paid == null || remaining == null)) continue;
     works.push({ sheet_id: w.sheet_id, tab_name: w.tab_name, state: w.state, prefunded, paid, remaining, settle_diff: _prefundNum(w.settle_diff) });
   }
+  /* 결정 453 — 인트라넷 「리뷰웹 밖 작업」 선지급 줄 [{ id, label, amount, paid, remaining }]. 옛 인트라넷은 이 키가 없다 →
+     null(= 「없음」이 아니라 「모름」 · 화면은 작업 이름 글자만 받는다). 모양이 다른 줄은 건너뛰고(0 으로 꾸미지 않는다) 나머지를 쓴다. */
+  let manualLines = null;
+  if (Array.isArray(j.manual_lines)) {
+    manualLines = [];
+    for (const m of j.manual_lines.slice(0, 500)) {
+      if (!m || (typeof m.id !== 'string' && typeof m.id !== 'number') || String(m.id).trim() === '') continue;
+      const amount = _prefundNum(m.amount);
+      if (typeof m.label !== 'string' || amount == null) continue;
+      manualLines.push({ id: String(m.id).slice(0, 80), label: m.label.slice(0, 80), amount, paid: _prefundNum(m.paid), remaining: _prefundNum(m.remaining) });
+    }
+  }
   return {
     from: typeof j.from === 'string' ? j.from.slice(0, 10) : null,
     generatedAt: typeof j.generated_at === 'string' ? j.generated_at : null,
-    today, works,
+    today, works, manualLines,
   };
 }
 async function intranetPaybackPrefund({ force = false } = {}) {
@@ -4141,7 +4153,7 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
       // 결정 292 — 리뷰비만 보낸 회차 항목(제품비 업체 작업)은 업체의 제품비 기록을 막지 않는다(우리가 보낸 건 리뷰비뿐).
       const { rows: bi } = await db.query(
         `SELECT DISTINCT row_index FROM payment_batch_items
-          WHERE sheet_id=$1 AND tab_name=$2 AND status IN ('pending','paid')
+          WHERE sheet_id=$1 AND tab_name=$2 AND status IN ('pending','paid') AND direct_kind IS NULL   -- 결정 453 — 직접 추가 줄은 작업표 줄이 아니다
             AND NOT ${require('./payment.service').feeOnlyItemSql()}`, [sheetId, tabName]);
       advPayout.batchSeqs = new Set(bi.map(x => Number(x.row_index)));
       /* ★ 화면에 보이는 입금 칸(tabPaidHeader)과 서버가 기록하는 칸(statusHeaderForTab)이 다르면 잠근다 —
@@ -4183,7 +4195,7 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
           const { rows: fi } = await db.query(
             `SELECT row_index, phone8, status, to_char(paid_at AT TIME ZONE 'Asia/Seoul', 'FMMM/FMDD') AS d
                FROM payment_batch_items
-              WHERE sheet_id=$1 AND tab_name=$2 AND status IN ('paid','pending')
+              WHERE sheet_id=$1 AND tab_name=$2 AND status IN ('paid','pending') AND direct_kind IS NULL   -- 결정 453 — 직접 추가 줄은 줄별 입금일이 아니다
                 -- ★ 리뷰비가 실제로 든 항목만(리뷰비 전용 · 제품비+리뷰비). 제품비만 보낸 항목을 "리뷰비 입금일"로 보이지 않는다(Codex P2).
                 AND COALESCE(review_fee, 0) > 0
               ORDER BY (status='paid') DESC, paid_at DESC NULLS LAST, created_at DESC`, [sheetId, tabName]);
@@ -7209,7 +7221,7 @@ async function ambiguousRowReport({ sheetId, tabName, maxGroups = 200, dedupeFn 
   const payRows = new Set();
   await db.query(
     `SELECT row_index FROM payment_batch_items
-      WHERE sheet_id=$1 AND tab_name=$2 AND status IN ('pending','paid')`, [sheetId, tabName])
+      WHERE sheet_id=$1 AND tab_name=$2 AND status IN ('pending','paid') AND direct_kind IS NULL`, [sheetId, tabName])   // 결정 453 — 줄 번호 없는 직접 추가 줄 제외
     .then(({ rows }) => rows.forEach(r => payRows.add(Number(r.row_index))))
     .catch(() => { /* fail-soft — 아래 payUnavailable 로 고지 */ payRows.add(NaN); });
   const payUnavailable = payRows.has(NaN);
