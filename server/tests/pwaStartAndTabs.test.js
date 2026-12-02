@@ -448,39 +448,49 @@ test('L12-3 공고 화면 머리 카드(#preCard)와 공유 목록 글자도 11p
   const rc = RECRUIT.slice(0, RECRUIT.indexOf('</style>'));
   assert.ok(!/\.rc-channel-badge\s*\{[^}]*font-size:\s*\.6[0-8]rem/.test(rc), '공유 목록 채널 글자 11px 미만');
 });
-test('L13-1 홈 하단 탭·서브탭·보기 전환·타계정 추가·문의 단추는 실제 높이 40px 이상', () => {
+test('L13-1 하단 탭만 실제 높이 44px — 그 밖의 단추·입력칸은 보이는 높이를 키우지 않는다(min-height·padding 로 키우면 화면이 길어진다 — 후속 2026-12-02)', () => {
   const block = floorBlock(INDEX, '결정 454 — 누르는 곳 하한');
   const rs = rules(block);
-  const find = (sel) => rs.find((r) => r.sel.split(',').some((x) => x.trim() === sel));
-  for (const [sel, min] of [['.tabbar button', 44], ['.review-subtab', 40], ['.rc-vt-list', 40], ['.rc-vt-card', 40], ['.cs-general-btn', 40], ['.pf-subadd', 40]]) {
-    const r = find(sel);
-    assert.ok(r, '규칙 없음: ' + sel);
-    const m = /min-height:\s*(\d+)px/.exec(r.body);
-    assert.ok(m && Number(m[1]) >= min, sel + ' min-height ' + (m && m[1]));
+  const tab = rs.find((r) => r.sel.split(',').some((x) => x.trim() === '.tabbar button'));
+  assert.ok(tab && /min-height:\s*44px/.test(tab.body), '하단 탭 44px');
+  // 하단 탭 말고는 이 블록 안에 min-height·height·padding 이 없다 = 보이는 크기 불변
+  for (const r of rs) {
+    if (r.sel.split(',').some((x) => x.trim() === '.tabbar button' || x.trim() === '.tabbar')) continue;
+    assert.ok(!/(^|[;\s])(min-height|height|padding[a-z-]*)\s*:/.test(r.body), '보이는 크기를 키우는 규칙 :: ' + r.sel + ' { ' + r.body.trim() + ' }');
   }
-  const inp = rs.find((r) => /\.pf-v input\[type="?text"?\]/.test(r.sel));
-  assert.ok(inp && /min-height:\s*(4\d|5\d)px/.test(inp.body), '내정보 입력칸 높이 40px');
+  assert.ok(!/\.pf-v input\[type="?text"?\][^{]*\{[^}]*(min-)?height/.test(block), '내정보 입력칸 높이를 키웠다(화면이 길어진다)');
 });
-test('L13-2 내정보 수정·저장·삭제·눈 단추는 누르는 자리(::after)를 40px 이상으로 넓힌다 — 보이는 모양은 그대로', () => {
+test('L13-2 서브탭·보기 전환·타계정 추가·일반 문의·내정보 수정/저장/삭제/눈·관리자 링크는 누르는 자리(::after)만 40px 이상으로 넓힌다 — 보이는 모양은 그대로', () => {
   const block = floorBlock(INDEX, '결정 454 — 누르는 곳 하한');
   const rs = rules(block);
-  const slop = rs.filter((r) => /::after/.test(r.sel));
-  assert.ok(slop.length >= 1, '::after 확장 규칙 없음');
-  const sels = slop.map((r) => r.sel).join(',');
-  for (const s of ['.pf-edit::after', '.pf-eye::after', '.pf-mini::after']) assert.ok(sels.includes(s), s);
-  // 보이는 단추는 22px 안팎(기존) → inset 합 ≥ 18px 이어야 누르는 높이 40
-  for (const r of slop) {
-    const m = /inset:\s*(-?\d+)px\s+(-?\d+)px/.exec(r.body);
-    assert.ok(m, 'inset 없음 :: ' + r.sel);
-    assert.ok(-Number(m[1]) * 2 >= 17, '세로 확장이 부족하다 :: ' + r.sel + ' ' + m[0]);
+  // [선택자, 보이는 상자 높이(main 실측 px), ::after 위아래 확장 하한]
+  const want = [['.review-subtab::after', 31, 5], ['.rc-vt-list::after', 36, 2], ['.cs-general-btn::after', 25, 7.5], ['.pf-subadd::after', 25, 7.5],
+    ['.pf-edit::after', 22, 9], ['.pf-eye::after', 22, 9], ['.pf-mini::after', 21, 9.5], ['#viewHome .home-header-actions a::after', 26, 7]];
+  for (const [sel, box, minOut] of want) {
+    const r = rs.find((x) => x.sel.split(',').some((y) => y.trim() === sel));
+    assert.ok(r, '::after 규칙 없음: ' + sel);
+    const m = /inset:\s*(-?[\d.]+)px\s+(-?[\d.]+)(?:px)?/.exec(r.body);
+    assert.ok(m, 'inset 없음 :: ' + sel);
+    const out = -Number(m[1]);
+    assert.ok(out >= minOut && box + out * 2 >= 39, sel + ' 누르는 높이 ' + (box + out * 2) + 'px');
+    assert.ok(/position:\s*absolute/.test(r.body) || /\.pf-(edit|eye)::after/.test(sel), sel + ' absolute');
   }
-  assert.ok(/\.pf-mini\s*\{[^}]*position:\s*relative/.test(block) || /\.pf-mini[^{]*\{[^}]*position:\s*relative/.test(block), '.pf-mini 에 position:relative');
+  assert.ok(rs.some((r) => /\.rc-vt-card::after/.test(r.sel)), '.rc-vt-card::after');
+  assert.ok(/\.review-subtab[^{]*\.pf-mini\s*\{[^}]*position:\s*relative/.test(block) || /\.pf-mini\s*\{[^}]*position:\s*relative/.test(block), 'position:relative');
 });
-test('L13-3 카드 [참여하기]·공유 목록 단추 높이 40px 이상(리뷰어 카드만)', () => {
+test('L13-3 카드 [참여하기]는 보이는 높이(홈 30 · 공유 목록 33)를 그대로 두고 누르는 자리(::after 위아래 6px)만 넓힌다 — 카드가 길어지지 않는다', () => {
   const block = floorBlock(CARDS, '결정 454 — 공고 화면 머리 카드 글자·누르는 곳 하한');
-  const m = /pcards-grid:not\(\.pc-admin\)\s+\.pcard\s+\.pbtn[^{]*\{([^}]*)\}/.exec(block);
-  assert.ok(m, '리뷰어 카드 단추 규칙 없음');
-  assert.match(m[1], /min-height:\s*(4\d|5\d)px/);
+  assert.ok(!/\.pbtn[^{]*\{[^}]*(min-)?height\s*:/.test(block), '[참여하기] 높이를 키웠다');
+  assert.ok(!/\.pbtn[^{]*\{[^}]*padding/.test(block), '[참여하기] padding 을 키웠다');
+  const rel = /pcards-grid:not\(\.pc-admin\)\s+\.pcard\s+\.pbtn\s*\{([^}]*)\}/.exec(block);
+  assert.ok(rel && /position:\s*relative/.test(rel[1]), '리뷰어 카드 단추 position:relative');
+  const af = /pcards-grid:not\(\.pc-admin\)\s+\.pcard\s+\.pbtn::after\s*\{([^}]*)\}/.exec(block);
+  assert.ok(af, '리뷰어 카드 단추 ::after 규칙 없음');
+  const top = /top:\s*-(\d+)px/.exec(af[1]), bottom = /bottom:\s*-(\d+)px/.exec(af[1]);
+  assert.ok(top && bottom && 30 + Number(top[1]) + Number(bottom[1]) >= 40, '홈 30px 단추 누르는 자리 ' + (top && bottom && (30 + +top[1] + +bottom[1])));
+  assert.ok(/pcards-grid:not\(\.pc-admin\)/.test(af[0]), '관리자 격자 제외');
+  // 카드 원래 단추 규칙(보이는 높이)은 손대지 않았다 — 441 이후 padding 그대로
+  assert.match(CARDS, /\.pcard \.pbtn\{display:block;text-align:center;border:none;width:100%;background:linear-gradient\(135deg,#3182f6,#1b64da\);/);
 });
 test('L13-4 이번 변경으로 11px 하한 블록(441)과 관리자 격자는 그대로', () => {
   const a = CARDS.indexOf('결정 441 — 리뷰어 카드 글자 하한');

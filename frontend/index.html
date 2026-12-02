@@ -810,15 +810,15 @@
   .orw-task-date, .orw-note,
   [style*="font-size:.5"], [style*="font-size:.6"] { font-size:.69rem !important; }
   /* /결정 454 */
-  /* 결정 454 — 누르는 곳 하한 : 보이는 단추는 40~44px, 작은 줄 단추는 누르는 자리(::after)만 넓힘 */
+  /* 결정 454 — 누르는 곳 하한 : 하단 탭만 실제 높이 44px · 나머지는 **보이는 크기는 그대로, 누르는 자리(::after)만** 40px 이상으로 넓힘
+     (후속 2026-12-02 — 사용자가 카드·화면이 길어지는 것을 싫어함: 입력칸 min-height·서브탭/타계정 추가/일반 문의 min-height 를 걷고 ::after 로 바꿈) */
   .tabbar{ padding:4px 0 max(4px,env(safe-area-inset-bottom)); }
   .tabbar button{ min-height:44px; justify-content:center; }
-  .review-subtab{ min-height:40px; }
-  .rc-vt-list, .rc-vt-card{ min-height:40px; }
-  .cs-general-btn{ min-height:40px; }
-  .pf-subadd{ min-height:40px; }
-  .pf-v input[type="text"]{ min-height:40px !important; }
-  .pf-mini{ position:relative; }
+  .review-subtab, .rc-vt-list, .rc-vt-card, .cs-general-btn, .pf-subadd, .pf-mini{ position:relative; }
+  .review-subtab::after{ content:""; position:absolute; inset:-5px 0; }
+  .rc-vt-list::after, .rc-vt-card::after{ content:""; position:absolute; inset:-3px 0; }
+  .cs-general-btn::after{ content:""; position:absolute; inset:-8px -4px; }
+  .pf-subadd::after{ content:""; position:absolute; inset:-8px -4px; }
   .pf-edit::after{ inset:-9px -4px; }
   .pf-eye::after{ inset:-9px -8px; }
   .pf-mini::after{ content:""; position:absolute; inset:-10px -4px; }
