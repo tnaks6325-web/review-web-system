@@ -2925,9 +2925,10 @@ async function _applyParticipation(req, res, next, campPre) {
     //   조회 실패는 fail-open(막는 기능의 오류로 정상 참여를 막지 않는다 — 신원게이트와 같은 규율).
     // ★ 결정 321(확정 3): Q&A 는 구매가 없어 재구매 기간을 보지 않는다 — 대신 같은 공고 같은 명의는 한 번만(제출완료 = 영구 차단).
     // ★ 결정 409: 예약리뷰도 같다 — 매장 방문 한 번(재구매 기간 대신 같은 공고 같은 명의 한 번).
+    // ★ 결정 455 — 아래 거절의 `own: true` = 이 명의(본인) 자신의 확정 참여다(다른 명의 거절과 구별). 화면은 영수증·예약에서 이 신호로 「내 참여」를 되찾는다. 덧붙임 필드 — 옛 화면은 무시.
     if ((qnaApply || bookingApply || receiptApply) && sameCampaignSubmittedAt) {   // ★ 결정 434: 영수증리뷰도 같다 — 영수증 한 장 = 한 번
       await client.query('ROLLBACK');
-      return res.status(409).json({ ok: false, reason: 'one_per_person',
+      return res.status(409).json({ ok: false, reason: 'one_per_person', own: true,
         error: bookingApply ? '이 예약 공고에는 이미 참여했어요.' : receiptApply ? '이 영수증리뷰 공고에는 이미 참여했어요.' : '이 Q&A 공고에는 이미 참여했어요.' });
     }
     if (!qnaApply && !bookingApply && !receiptApply) try {

@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
   <script src="api.js"></script>
   <script src="js/drive-thumb.js"></script>
-  <script src="js/campaign-cards.js?v=20261130-thumb-fb"></script>
+  <script src="js/campaign-cards.js?v=20261202-new-kinds"></script>
   <script src="js/campaign-workdetail.js"></script>
   <script src="js/reviewer-sheet-back.js?v=20261128-kst-back"></script>
   <style>
@@ -2324,6 +2324,7 @@ async function _doApply(optionKey, sub, purchaseQty){
       await enterJoined();
       return;
     }
+    if(await _ownParticipationRecover(j, sub, s)) return;   // ★ 결정 455(H1) — 영수증·예약: 내 명의로 이미 확정한 참여 → 내 영수증·예약 카드
     const msg = _applyReasonText(j);   // ★ 결정 400(L4) — 거절 사유 문구표는 _APPLY_REASON_TEXT 하나(여러 명의 _applyMany 와 같은 표)
     // 타계정 명의 사유면 그 명의를 시트에서 잠그고 재선택 유도(자리는 점유되지 않았음)
     if(sub && ['duplicate_hold','sub_not_registered','sub_is_registered_reviewer',
@@ -2458,7 +2459,24 @@ async function _applyMany(optionKey, sels, purchaseQty){
  *  (예전엔 _doApply 안에 사본이 있어 같은 사유가 두 화면에서 다르게 보였다). 모르는 사유는 서버 문구(한국어) → 그것도 없으면 기본 문구.
  *  ★ 서버가 더 이상 보내지 않는 옛 「오늘 이미 참여」·「이미 참여 완료」 사유(재참여 기간 판정 repurchase_window 로 바뀜)는 두지 않는다. */
 function _applyReasonText(j){
+  // ★ 결정 455(H1) — 영수증·예약 공고의 「이미 참여」는 서버 문장이 정확하다(「이 영수증리뷰 공고에는 이미 참여했어요」 — 내 명의로 한 건데 사유 표가
+  //   「다른 명의로」라고 덮었다). 이 두 종류에서만 서버 문장을 먼저 쓴다 — 일반 공고는 종전 표 그대로.
+  if(j && j.reason === 'one_per_person' && j.error && (isReceiptCampaign() || isBookingCampaign())) return j.error;
   return (j && j.reason && _APPLY_REASON_TEXT[j.reason]) || (j && j.error) || '지금은 참여할 수 없어요';
+}
+/** ★ 결정 455(H1) — 영수증·예약 공고에서 「내 명의로 이미 확정한 참여」라는 거절(own)을 받으면: 서버에서 내 참여를 다시 받아 내 영수증·예약 카드로 간다.
+ *  못 받으면(저장소·서버 모두 못 찾음) 서버 문장 + 리뷰어 홈 안내 한 줄(막다른 길 없음). 처리했으면 true. 일반 공고·다른 명의 거절은 false(종전 경로). */
+async function _ownParticipationRecover(j, sub, s){
+  if(!(j && j.reason === 'one_per_person' && j.own === true && (isReceiptCampaign() || isBookingCampaign()))) return false;
+  let got = false;
+  try{ got = !!(await recoverActiveHolds((sub && sub.phone) || (s && s.phone8))); }catch(_){ got = false; }
+  if(got && getHold()){
+    toast('이미 참여 중이에요 — 내 ' + (isReceiptCampaign() ? '영수증' : '예약') + '을 열었어요');
+    await enterJoined();
+    return true;
+  }
+  toast(_applyReasonText(j) + ' 리뷰 제출은 리뷰어 홈 → 리뷰 내역에서 할 수 있어요');
+  return true;
 }
 const _APPLY_REASON_TEXT = {
   // 공고 상태(서버 st.state)
@@ -3972,11 +3990,14 @@ async function _campInit(){
     }
     // ★ 결정 397 — 이 기기에 잡아 둔 자리가 있으면 확인이 끝날 때까지 참여 전 화면([참여하기])을 보이지 않는다
     const _hadHold = !!getHold();
+    // ★ 결정 455(H1) — 영수증·예약은 참여를 확정한 뒤에도 서버에서 내 참여를 되찾는다 → 저장소가 비어도(로그인한 리뷰어면) 확인이 끝날 때까지 [참여하기]를 보이지 않는다(일반 공고는 조건이 거짓 = 종전 그대로)
+    const _mayRecover = !_hadHold && !!getSession() && (isReceiptCampaign() || isBookingCampaign());
     if(_hadHold) _setLoadingView('참여 중인 구매양식을 여는 중…');
+    else if(_mayRecover) _setLoadingView('내 참여 내역을 확인하는 중…');
     await recoverActiveHolds();
     const h = getHold();
     if(h) await enterJoined();      // 재방문: 홀드 있으면 참여 후 화면 복원(만료면 만료 화면)
-    else if(_hadHold) renderPre();
+    else if(_hadHold || _mayRecover) renderPre();
     _stageArm();   // ★ 결정 416 — 여기까지가 처음 열기(새로고침 자리 그대로). 이제부터 단계가 바뀌면 새 단계 맨 위로
     // 참여 전 화면 카운터 갱신(15초)
     setInterval(_preRefreshTick, 15000);

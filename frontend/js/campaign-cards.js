@@ -949,7 +949,7 @@
     }
 
     const timeTxt = (c.opensAt && c.closesAt) ? _fmtHM(c.opensAt) + '~' + _fmtHM(c.closesAt)
-                  : (c.time_range ? c.time_range : (c.participation_mode && !c.opensAt ? '자율주문' : ''));
+                  : (c.time_range ? c.time_range : (c.participation_mode && !c.opensAt && c.work_kind !== 'receipt' && c.work_kind !== 'booking' ? '자율주문' : ''));   // ★ 결정 455(L2) — 영수증·예약은 주문이 없는 종류라 「자율주문」을 붙이지 않는다
     const timeIcon = (c.opensAt && c.closesAt) ? '🕑' : '⏱';
 
     // 비관리자 게이지 — 관리자 계정으로 보는 중이면 표 기준 숫자로 그린다(작업보드 툴바와 동기화).
