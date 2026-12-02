@@ -15931,15 +15931,31 @@ async function _pmRetryFailed(i){
     if(list.some(y=>_pmDirKey(y)===_pmDirKey(line))) continue;
     list.push(line); directBack++;
   }
-  const f=_pmFilterState(); f.manager=''; f.workKeys=null; STATE.pmWorkQ='';
-  STATE.pmRetryNote={ seq:b.seq, total:(r.normal||[]).length, put:put.length, fix, same, gone, direct:directBack, directTotal:(r.direct||[]).length };
+  /* ★ 선택 경계(AGENTS.md — 입금 대상은 **선택된 작업의 체크된 줄만**)를 넓히지 않는다. 종전에는 담당자·작업 선택을 「전체」로 풀어
+       무관한 작업의 지급 가능 줄(기본 체크)까지 다음 다운로드에 끼어들었다(돈 문제).
+       · 다시 담은 줄이 없으면(직접 줄만) 선택·체크를 **건드리지 않는다**.
+       · 다시 담은 줄이 지금 선택(담당자 칩·고른 작업) 안에 있으면 경계는 그대로 두고, 그 경계 안의 **다른 줄은 체크를 푼다**(다시 담은 줄만 체크).
+       · 선택이 「전체」이거나 다시 담은 줄이 선택 밖이면 선택을 **정확히 그 작업들**로 바꾸고(담당자 칩이 안 맞으면 칩만 풀고) 같은 방식으로 다른 줄의 체크를 푼다. */
+  let retryOnly=0;
+  if(put.length){
+    const putIts=put.map(x=>byKey.get(x.sheetId+'||'+x.tabName+'||'+x.rowIndex).it);
+    const putKeys=new Set(putIts.map(_pmKey)), putWorks=[...new Set(putIts.map(_pmWorkKey))];
+    const f=_pmFilterState();
+    const mgrOk=!f.manager||putIts.every(it=>_pmManagerMatch(it.manager,f.manager));
+    const inside=Array.isArray(f.workKeys)&&mgrOk&&putWorks.every(k=>f.workKeys.includes(k));
+    if(!inside){ if(!mgrOk) f.manager=''; f.workKeys=putWorks; }
+    const sel=_pmVisibleItems();
+    for(const it of sel){ if(_pmSelectableRow(it)&&!putKeys.has(_pmKey(it))&&!STATE.pmExcluded[_pmKey(it)]){ STATE.pmExcluded[_pmKey(it)]=true; retryOnly++; } }
+    STATE.pmWorkQ='';
+  }
+  STATE.pmRetryNote={ seq:b.seq, total:(r.normal||[]).length, put:put.length, fix, same, gone, direct:directBack, directTotal:(r.direct||[]).length, unchecked:retryOnly };
   _pmRender();
   const el=document.getElementById('pmRetryNote'); if(el && el.scrollIntoView) el.scrollIntoView({ block:'start' });
 }
 function _pmRetryNoteHtml(){
   const n=STATE.pmRetryNote; if(!n) return '';
   const line=(f,why,btn)=>`<div class="pmretryrow"><b>${esc(f.reviewerName||'')}</b><span>${esc(f.tabLabel||f.tabName||'')} · ${_pmNum(f.amount)}원</span><span class="pmwarn">${esc(why)}</span>${btn||''}</div>`;
-  const head=`#${n.seq} 대량이체에서 실패한 줄 ${n.total}건 중 <b>${n.put}건</b>을 아래 입금 대상에 다시 담았습니다(체크됨).${n.directTotal?` 실패한 직접 추가 줄 ${n.directTotal}건은 목록에 올라 있습니다.`:''}`;
+  const head=`#${n.seq} 대량이체에서 실패한 줄 ${n.total}건 중 <b>${n.put}건</b>을 아래 입금 대상에 다시 담았습니다(체크됨).${n.unchecked?` 다른 줄 ${_pmNum(n.unchecked)}건은 체크를 풀었습니다 — 필요하면 직접 다시 체크하세요.`:''}${n.directTotal?` 실패한 직접 추가 줄 ${n.directTotal}건은 목록에 올라 있습니다.`:''}`;
   const parts=[];
   if(n.fix.length) parts.push(`<div class="pmretrygrp"><b>먼저 고쳐야 담기는 줄 ${n.fix.length}건</b>${n.fix.map(x=>{
     const it=(STATE.pmItems||[])[x.idx]; const can=it && ((it.issues||[]).some(i=>PAY_FIX_KIND[i]==='work'||PAY_FIX_KIND[i]==='dual'||(PAY_FIX_KIND[i]==='account'&&it.accountRef&&it.accountRef.reviewerId)));

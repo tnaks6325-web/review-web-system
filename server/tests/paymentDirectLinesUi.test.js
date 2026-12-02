@@ -32,6 +32,7 @@ const CONFIRM = grab('function _pmDownloadConfirmText(', '// 「…으로/…로
 const DOWNLOAD = grab('async function _pmDownload(bank){', 'async function _pmRefile(id){');
 const ROWFIX = grab('function _pmRowFix(idx){', '/** 표에서 통장표시 [미설정] 클릭');
 const PENDING = grab('function _runPendingCndFix(){', '// ══ 업체 뷰어');
+const FILTERS = grab('const PM_MANAGER_NICK=', 'function _pmSelectedPaymentTotal(') + grab('function _pmVisibleItems(){', '/** 담당자 칩 값');
 
 /** /direct/paste-preview 를 진짜 파서로 흉내 낸다(서버 서비스가 하는 일 중 DB 를 뺀 것 — 이미 있는 같은 줄은 existing 으로 준다) */
 function fakePreview(body, existing = new Set()) {
@@ -58,7 +59,7 @@ function world(over = {}) {
     _pmKey: it => it.sheetId + '||' + it.tabName + '||' + it.rowIndex,
     _pmNeedsMemo: it => (it.warnings || []).includes('no_memo'),
     _pmOn: it => it.payable && !(it.warnings || []).includes('no_memo') && !ctx.STATE.pmExcluded[it.sheetId + '||' + it.tabName + '||' + it.rowIndex],
-    _pmVisibleItems: () => ctx.STATE.pmItems, _pmWorkKey: it => it.sheetId + '||' + it.tabName,
+    _pmVisibleItems: () => ctx.STATE.pmItems, _pmWorkKey: it => it.sheetId + '||' + it.tabName, _pmSelectableRow: it => it.payable && !(it.warnings || []).includes('no_memo'),
     _pmPrefundConfirmLines: () => '', _pmEuro: w => (String(w).endsWith('뱅크') ? '로' : '으로'),
     PAY_BANKS: [['kbank', '케이뱅크'], ['hana', '하나은행']],
     PAY_ISSUE_LABEL: { dual_bundle_incomplete: '동시진행 보완 필요 — 네이버·쿠팡이 묶이지 않은 주문', no_bank: '이체은행 미지정' },
@@ -77,7 +78,7 @@ function world(over = {}) {
     console, Number, String, Math, Array, Object, JSON, Set, Map,
   };
   vm.createContext(ctx);
-  vm.runInContext(BLOCK, ctx); vm.runInContext(CONFIRM, ctx); vm.runInContext(DOWNLOAD, ctx); vm.runInContext(ROWFIX, ctx); vm.runInContext(PENDING, ctx);
+  vm.runInContext(BLOCK, ctx); vm.runInContext(CONFIRM, ctx); vm.runInContext(DOWNLOAD, ctx); vm.runInContext(ROWFIX, ctx); vm.runInContext(PENDING, ctx); vm.runInContext(FILTERS, ctx);
   ctx.__log = log;
   return ctx;
 }
@@ -486,6 +487,46 @@ const _live = (d) => d.grid.filter(r => !_blankRow(r));
     assert.match(run(w, '_pmRetryNoteHtml()'), /실패한 직접 추가 줄 1건은 목록에 올라 있습니다/);
     const k = world({ state: { pmItems: items, pmBatches: [{ id: 'b9', seq: 1, bank: 'kbank', failedCount: 1 }] }, api: async () => ({ ok: true, normal: [], direct: [{ ...failedRes.direct[0], manualRef: 'ml_1' }] }) });
     await run(k, '_pmRetryFailed(0)'); assert.strictEqual(k.STATE.pmDirect[0].bank, 'kbank'); assert.strictEqual(k.STATE.pmDirect[0].manualRef, 'ml_1');
+  });
+  const effective = (w) => JSON.parse(JSON.stringify(run(w, "_pmVisibleItems().filter(it => _pmOn(it)).map(_pmKey)")));
+  const retryWorld = (state, res) => world({ state: { pmExcluded: {}, pmBatches: [{ id: 'b9', seq: 1, bank: 'kbank', failedCount: 1 }], ...state }, api: async () => res });
+  const A = (row, o = {}) => target(row, { sheetId: 'SA', tabName: 'TA', tabLabel: 'TA', manager: '만두', ...o }), B = (row, o = {}) => target(row, { sheetId: 'SB', tabName: 'TB', tabLabel: 'TB', manager: '만두', ...o }), C = (row, o = {}) => target(row, { sheetId: 'SC', tabName: 'TC', tabLabel: 'TC', manager: '망고', ...o });
+  const fnorm = (r) => ({ ok: true, normal: r.map(([sid, tab, row]) => ({ sheetId: sid, tabName: tab, tabLabel: tab, rowIndex: row, reviewerName: '가짜' + row, amount: 1000 * row })), direct: [] });
+  await ta('§6c ★ [리뷰 P1] 실패한 줄 다시 담기는 선택 경계를 넓히지 않는다 — A 작업만 선택했으면 B 작업의 줄은 체크도 선택도 안 된다 · 다시 담은 줄만 체크 · 그 작업의 다른 줄은 체크 안 함', async () => {
+    const items = [A(1), A(2), B(5), B(6)];
+    const w = retryWorld({ pmItems: items, pmExcluded: { 'SA||TA||1': true }, pmFilter: { manager: '', workKeys: ['SA||TA'] } }, fnorm([['SA', 'TA', 1]]));
+    assert.deepStrictEqual(effective(w), ['SA||TA||2'], '전: A 작업의 2번 줄만 체크돼 있다(B 는 선택 밖)');
+    await run(w, '_pmRetryFailed(0)');
+    assert.deepStrictEqual(Array.from(w.STATE.pmFilter.workKeys), ['SA||TA'], 'A 만 선택 그대로'); assert.strictEqual(w.STATE.pmFilter.manager, '');
+    assert.deepStrictEqual(effective(w), ['SA||TA||1'], '다시 담은 줄만 체크 — 같은 작업의 다른 줄(2번)·B 작업 줄은 아니다');
+    assert.ok(!effective(w).some(k => k.startsWith('SB')));
+    const n = w.STATE.pmRetryNote; assert.strictEqual(n.put, 1);
+  });
+  await ta('§6d [리뷰 P1] 선택이 「전체」(null)여도 · 다시 담을 줄이 선택 밖이어도 — 필터를 그 작업들로만 바꾼다(전체로 풀지 않는다) · 담당자 칩이 안 맞으면 칩만 푼다 · 다른 작업은 선택 안 됨', async () => {
+    const items = [A(1), A(2), B(5), C(7)];
+    // 전체(null)
+    const a = retryWorld({ pmItems: items, pmExcluded: {}, pmFilter: { manager: '', workKeys: null } }, fnorm([['SA', 'TA', 1]]));
+    assert.strictEqual(effective(a).length, 4); await run(a, '_pmRetryFailed(0)');
+    assert.deepStrictEqual(Array.from(a.STATE.pmFilter.workKeys), ['SA||TA']); assert.deepStrictEqual(effective(a), ['SA||TA||1']);
+    // 선택 밖(B 만 선택했는데 A 줄을 다시 담는다)
+    const b = retryWorld({ pmItems: items, pmExcluded: { 'SA||TA||1': true }, pmFilter: { manager: '', workKeys: ['SB||TB'] } }, fnorm([['SA', 'TA', 1]]));
+    await run(b, '_pmRetryFailed(0)'); assert.deepStrictEqual(Array.from(b.STATE.pmFilter.workKeys), ['SA||TA'], '정확히 그 작업들'); assert.deepStrictEqual(effective(b), ['SA||TA||1']);
+    // 담당자 칩이 안 맞는다(망고 칩인데 만두 작업 줄)
+    const c = retryWorld({ pmItems: items, pmExcluded: { 'SA||TA||1': true }, pmFilter: { manager: '망고', workKeys: ['SC||TC'] } }, fnorm([['SA', 'TA', 1]]));
+    await run(c, '_pmRetryFailed(0)'); assert.strictEqual(c.STATE.pmFilter.manager, ''); assert.deepStrictEqual(Array.from(c.STATE.pmFilter.workKeys), ['SA||TA']); assert.deepStrictEqual(effective(c), ['SA||TA||1']);
+    // 선택 안에 여러 작업 — 경계는 그대로 두고 다시 담은 줄만 체크, 같은 경계 안 다른 작업(C 아닌 B)의 줄은 체크 안 함
+    const d = retryWorld({ pmItems: [A(1), A(2), B(5), B(6)], pmExcluded: { 'SA||TA||1': true }, pmFilter: { manager: '', workKeys: ['SA||TA', 'SB||TB'] } }, fnorm([['SA', 'TA', 1]]));
+    await run(d, '_pmRetryFailed(0)'); assert.deepStrictEqual(Array.from(d.STATE.pmFilter.workKeys), ['SA||TA', 'SB||TB'], '경계 유지'); assert.deepStrictEqual(effective(d), ['SA||TA||1']);
+  });
+  await ta('§6e [리뷰 P1] 직접 줄만 있는 회차 — 보통 줄을 하나도 새로 선택·체크하지 않는다(필터·체크 그대로)', async () => {
+    const items = [A(1), A(2), B(5)];
+    const res = { ok: true, normal: [], direct: [{ kind: 'external_work', reason: 'r', productAmount: 0, feeAmount: 5000, amount: 5000, workName: 'w', manualRef: null, bankName: '신한은행', bankAccount: '110123456789', accountHolder: 'h', memo: '' }] };
+    const w = retryWorld({ pmItems: items, pmExcluded: { 'SA||TA||2': true }, pmFilter: { manager: '만두', workKeys: ['SA||TA'] } }, res);
+    const before = effective(w); await run(w, '_pmRetryFailed(0)');
+    assert.deepStrictEqual(effective(w), before, '체크된 줄이 달라지지 않는다'); assert.deepStrictEqual(Array.from(w.STATE.pmFilter.workKeys), ['SA||TA']); assert.strictEqual(w.STATE.pmFilter.manager, '만두');
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(w.STATE.pmExcluded)), { 'SA||TA||2': true }); assert.strictEqual(w.STATE.pmDirect.length, 1);
+    const n = retryWorld({ pmItems: items, pmExcluded: {}, pmFilter: { manager: '', workKeys: null } }, res); const nb = effective(n); await run(n, '_pmRetryFailed(0)');
+    assert.deepStrictEqual(effective(n), nb); assert.strictEqual(n.STATE.pmFilter.workKeys, null, '전체였으면 전체 그대로 — 새로 선택하지 않는다');
   });
   await ta('§6b 불러오지 못하면 아무것도 바꾸지 않고 안내한다', async () => {
     const w = world({ state: { pmItems: [target(1)], pmExcluded: { 'S1||T1||1': true }, pmBatches: [{ id: 'b9', seq: 1, failedCount: 1 }] }, api: async () => ({ ok: false }) });
