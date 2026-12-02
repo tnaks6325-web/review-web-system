@@ -130,3 +130,98 @@
     showBanner();
   }
 })();
+
+/* ══════════════════════════════════════════════════════════════
+   ★ 결정 454 — 새 배포 알림 (L4)  (위 인앱 브라우저 부분과 상관없는 따로 구분된 함수 묶음 — 파일 맨 끝)
+   며칠씩 켜 둔 홈 화면 앱은 배포 뒤에도 어제의 화면 코드로 돈다. 앱이 앞으로 돌아왔을 때(visibilitychange · 10분 이상 간격 ·
+   앞에 있는 동안은 30분마다) 이 화면 HTML 의 표식(ETag)이 처음 열 때와 달라졌으면, 또는 서비스워커가 바뀌어 넘어가면(controllerchange)
+   「새 버전이 있어요 — 새로고침」 작은 안내를 띄운다.
+   ★ 스스로 새로고침하지 않는다 — 쓰던 입력·고른 사진·제출 중인 건을 잃을 수 있다. 눌러야만 새로고침하고, [나중에]로 닫을 수 있다(같은 배포로는 다시 안 뜬다).
+   ★ 표식을 못 읽거나 확인이 실패하면 아무 일도 하지 않는다(fail-silent) · 구매양식 틀(iframe) 안에서는 하지 않는다 · 서버 호출 0(자기 화면 HEAD 한 번뿐).
+   ══════════════════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+  // 이 묶음이 어떤 이유로 실패해도(옛 브라우저·대역 환경) 위 인앱 안내·서비스워커 등록에 영향이 없도록 통째로 감싼다 — 실패하면 조용히 아무것도 안 한다
+  try {
+  try { if (window.top !== window) return; } catch (_) { return; }
+  if (typeof fetch !== 'function') return;
+
+  var GAP_MS = 10 * 60 * 1000;        // 앞으로 돌아왔을 때 다시 확인하는 최소 간격
+  var TICK_MS = 30 * 60 * 1000;       // 계속 앞에 켜 둔 앱의 확인 간격
+  var sw = navigator.serviceWorker || null;
+  var hadController = !!(sw && sw.controller);   // 처음 설치(제어권 최초 획득)와 구분 — 그때는 안내하지 않는다
+  var base = '';                      // 이 화면을 열 때의 표식
+  var lastAt = Date.now();
+  var shown = false;
+  var dismissedFor = '';
+  var noop = function () {};
+
+  function stampOf(res) {
+    try {
+      var h = res && res.headers;
+      return (h && typeof h.get === 'function' && (h.get('etag') || h.get('last-modified'))) || '';
+    } catch (_) { return ''; }
+  }
+  function probe() {
+    return Promise.resolve()
+      .then(function () { return fetch(location.pathname, { method: 'HEAD', cache: 'no-store', credentials: 'same-origin' }); })
+      .then(function (res) { return (res && res.ok) ? stampOf(res) : ''; })
+      .catch(function () { return ''; });
+  }
+
+  function notify(stamp) {
+    if (shown || dismissedFor === stamp) return;
+    if (!document.body || !document.createElement) return;
+    shown = true;
+    var tb = null, off = 0;
+    try { tb = document.querySelector('.tabbar'); off = tb && tb.getBoundingClientRect ? Math.round(tb.getBoundingClientRect().height) : 0; } catch (_) { off = 0; }
+    var bar = document.createElement('div');
+    bar.id = 'iarev-update';
+    bar.setAttribute('role', 'status');
+    bar.setAttribute('aria-live', 'polite');
+    // ★ left:50%+translate 로 가운데 맞추면 폭 계산이 화면의 절반으로 잡혀 글자가 세로로 쪼개진다(실측) → 양쪽 12px + 내용 폭 + 자동 여백
+    bar.style.cssText = 'position:fixed;left:12px;right:12px;margin:0 auto;width:fit-content;max-width:calc(100% - 24px);bottom:calc(' + (off + 12) + 'px + env(safe-area-inset-bottom));' +
+      'z-index:2147483000;display:flex;align-items:center;gap:6px;padding:4px 4px 4px 16px;' +
+      'background:#191F28;color:#fff;border-radius:999px;box-shadow:0 6px 24px rgba(0,0,0,.28);' +
+      'font:600 13px/1.3 -apple-system,BlinkMacSystemFont,"Noto Sans KR",sans-serif;';
+    var msg = document.createElement('span');
+    msg.textContent = '새 버전이 있어요';
+    msg.style.cssText = 'white-space:nowrap;';
+    var go = document.createElement('button');
+    go.textContent = '새로고침';
+    go.setAttribute('type', 'button');
+    go.style.cssText = 'min-height:40px;min-width:44px;padding:0 16px;white-space:nowrap;border:0;border-radius:999px;background:#3182f6;color:#fff;font-weight:800;font-size:13px;line-height:1;font-family:inherit;cursor:pointer;';
+    go.addEventListener('click', function () { try { location.reload(); } catch (_) {} });
+    var later = document.createElement('button');
+    later.textContent = '나중에';
+    later.setAttribute('type', 'button');
+    later.style.cssText = 'min-height:40px;min-width:44px;padding:0 12px;white-space:nowrap;border:0;background:transparent;color:#C2C8D2;font-weight:600;font-size:13px;line-height:1;font-family:inherit;cursor:pointer;';
+    later.addEventListener('click', function () { dismissedFor = stamp; shown = false; try { bar.remove(); } catch (_) { noop(); } });
+    bar.appendChild(msg); bar.appendChild(go); bar.appendChild(later);
+    document.body.appendChild(bar);
+  }
+
+  function check() {
+    lastAt = Date.now();
+    try { if (sw && sw.getRegistration) sw.getRegistration().then(function (r) { if (r && r.update) r.update().catch(noop); }).catch(noop); } catch (_) { noop(); }
+    probe().then(function (s) {
+      if (!s) return;
+      if (!base) { base = s; return; }    // 처음 표식을 못 잡았으면 이번 것을 기준으로(그 사이 배포는 놓칠 수 있음 — 오탐보다 낫다)
+      if (s !== base) notify(s);
+    });
+  }
+  function onBack() {
+    if (document.visibilityState && document.visibilityState !== 'visible') return;
+    if (Date.now() - lastAt < GAP_MS) return;
+    check();
+  }
+
+  // 기준 표식 — 화면이 다 열린 뒤 조용히(첫 화면 요청을 늦추지 않는다)
+  function arm() { setTimeout(function () { probe().then(function (s) { if (s && !base) base = s; }); }, 2000); }
+  if (document.readyState === 'complete') arm(); else window.addEventListener('load', arm);
+
+  document.addEventListener('visibilitychange', onBack);
+  setInterval(onBack, TICK_MS);
+  if (sw && sw.addEventListener) sw.addEventListener('controllerchange', function () { if (hadController) notify('sw'); });
+  } catch (_) { /* fail-silent */ }
+})();

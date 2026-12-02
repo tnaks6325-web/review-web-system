@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
   <script src="api.js"></script>
   <script src="js/drive-thumb.js"></script>
-  <script src="js/campaign-cards.js?v=20261130-thumb-fb"></script>
+  <script src="js/campaign-cards.js?v=20261202-pwa-polish"></script>
   <script src="js/campaign-workdetail.js"></script>
   <script src="js/reviewer-sheet-back.js?v=20261128-kst-back"></script>
   <style>
@@ -1062,10 +1062,10 @@ function renderPre(){
       ' 네이버 예약을 마치고 예약번호와 예약내역 캡처를 제출해야 해요. 방문 뒤에는 리뷰 캡처를 올려 주세요.'
     : isQnaCampaign()
     ? '참여하면 오늘 남길 문의가 바로 정해져요. 1시간 안에(밤 12시를 넘기지 않게) 상품 페이지에 문의를 등록하고 캡처를 제출해야 해요. 밤 11시 50분부터는 새로 참여할 수 없어요.\n' +
-      '이 캠페인은 상품을 사지 않아요. 문의를 남기고 캡처를 내면 참여비를 받아요.'
+      '이 공고는 상품을 사지 않아요. 문의를 남기고 캡처를 내면 참여비를 받아요.'
     : '지금 참여하면 ' + (c.cutoffAt ? '늦어도 ' + CampCards._fmtHM(c.closesAt) + '까지' : ttl + ' 안에') +
     ' 구매와 구매양식 제출까지 완료해야 해요. 시간이 지나 자동 취소돼도 구매양식을 제출하지 않았다면 다시 참여할 수 있어요.\n' +
-    '이 캠페인은 상품을 직접 구매(선결제)한 뒤 리뷰비와 함께 환급받는 방식이에요.';
+    '이 공고는 상품을 직접 구매(선결제)한 뒤 리뷰비와 함께 환급받는 방식이에요.';
   if($('preLockBox')) $('preLockBox').style.display = (isBookingCampaign() || isReceiptCampaign()) ? 'none' : '';   // 📅 409: 예약 공고는 위 매장 안내가 대신한다(세로 길이 줄이기) · 🧾 434 영수증도
   renderBookingPre();
   renderReceiptPre();
