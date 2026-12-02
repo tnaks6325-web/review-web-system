@@ -436,7 +436,7 @@ async function _collectFromRelay(cfg, bank, account, fromMs, toMs) {
 /** 결정 317 — 이번에 받은 하나은행 줄을 대량이체 사람과 이름+금액으로 맞춘다(같은 트랜잭션 · 이름은 저장 안 함). */
 async function _matchNames(client, bank, rows, fromMs) {
   const { rows: items } = await client.query(
-    `SELECT i.id, i.amount, i.account_holder, (EXTRACT(EPOCH FROM b.created_at) * 1000)::bigint AS created
+    `SELECT i.id, i.amount, i.account_holder, i.direct_kind, (EXTRACT(EPOCH FROM b.created_at) * 1000)::bigint AS created
        FROM payment_batch_items i JOIN payment_batches b ON b.id = i.batch_id
       WHERE b.bank = $1 AND b.status <> 'cancelled' AND i.status <> 'cancelled' AND b.created_at >= $2`,
     [bank, new Date(fromMs - FIND_WINDOW_MS).toISOString()]);
@@ -444,8 +444,23 @@ async function _matchNames(client, bank, rows, fromMs) {
     `SELECT tid, matched_item_id FROM payment_bank_rows WHERE bank = $1 AND matched_item_id IS NOT NULL AND traded_at >= $2`,
     [bank, new Date(fromMs - FIND_WINDOW_MS).toISOString()]);
   const taken = { byTid: new Map(prev.map(r => [r.tid, String(r.matched_item_id)])), items: new Set(prev.map(r => String(r.matched_item_id))) };
-  return matchByName(rows, items.map(it => ({ id: String(it.id), amount: Number(it.amount), holder: normPayee(it.account_holder),
-    createdAt: Number(it.created) })), taken);
+  return matchByName(rows, isolateDirectLines(items.map(it => ({ id: String(it.id), amount: Number(it.amount), holder: normPayee(it.account_holder),
+    createdAt: Number(it.created), direct: !!it.direct_kind }))), taken);
+}
+
+/**
+ * ★★ 결정 453 — 하나은행 회차에 담긴 「직접 추가 줄」(리뷰웹 밖 작업)은 **이름으로 맞추지 않는다**.
+ * 통장 줄에는 받는 사람 이름과 금액뿐이라, 같은 이름·같은 금액의 리뷰웹 줄과 직접 줄이 있으면 어느 쪽 이체인지 알 수 없다
+ * (한쪽이 실패했는데 다른 쪽이 완료로 적히거나, 서로의 짝을 가져간다). 그래서
+ *   ① 직접 줄은 이름 맞추기 후보에서 뺀다 — 통장으로는 완료를 적지 않고 결과 파일로 처리한다(결정 317 §7 · 못 맞춘 줄은 실패로 적지 않고 처리 전으로 남는다).
+ *   ② 직접 줄과 **같은 금액이고 이름이 서로 겹칠 수 있는**(같거나 한쪽이 다른 쪽의 앞 2글자 이상) 리뷰웹 줄도 후보에서 뺀다 — 같은 통장 줄을 두고 다투지 않게.
+ * 뺀 줄은 처리 전으로 남아 결과 파일이 정한다(잘못 완료로 적히지 않는다).
+ */
+function isolateDirectLines(items) {
+  const direct = items.filter(it => it.direct);
+  if (!direct.length) return items;
+  const overlap = (a, b) => !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 2 && (a.startsWith(b) || b.startsWith(a))));
+  return items.filter(it => !it.direct && !direct.some(d => d.amount === it.amount && overlap(d.holder, it.holder)));
 }
 
 /** 한 은행 통장 받기(3분에 한 번 — 칸 하나를 조건부로 잡아 동시에 두 번 받지 않는다). */
@@ -711,7 +726,7 @@ module.exports = {
   autoSyncGap, autoSyncDue, autoSync, AUTO_SYNC_STEPS,
   BANK_STATUS, BankError, BANKS, BANK_IDS,
   relayConfig, toBankRow, parseTradeDT, _markHanaRefunds, depositStampOf, clusterBulk, reconcileBatch, planConfirm, outsideTransfers,
-  matchByName, normPayee, NEED_FILE_AFTER_MS,
+  matchByName, isolateDirectLines, normPayee, NEED_FILE_AFTER_MS, __matchNamesForTest: (...a) => _matchNames(...a),
   inspectBatch, confirmBatchFromBank, syncBank, bankOverview, itemHints,
   // 결정 302 — 「오늘 확인할 것」(opsCheck.service)이 같은 재료·같은 기준을 쓴다(사본 금지)
   loadRows: (...a) => _loadRows(...a),   // (bank, fromMs, toMs)

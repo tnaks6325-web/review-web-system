@@ -74,7 +74,7 @@ function adapter(db) {
     ADD COLUMN order_submission_id UUID, ADD COLUMN eligibility_fingerprint TEXT;
     `);
   await db.exec(mig('234_payment_direct_lines.sql'));
-  await db.exec(`CREATE TABLE IF NOT EXISTS payment_bank_rows (tid TEXT, bank TEXT, traded_at TIMESTAMPTZ, collected_at TIMESTAMPTZ, balance BIGINT);`);
+  await db.exec(`CREATE TABLE IF NOT EXISTS payment_bank_rows (tid TEXT, bank TEXT, traded_at TIMESTAMPTZ, collected_at TIMESTAMPTZ, balance BIGINT, matched_item_id UUID);`);
 
   await db.exec(`
     CREATE TABLE work_orders (id TEXT PRIMARY KEY, title TEXT, sales_id TEXT, contract_number TEXT, deleted_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW(),
@@ -182,11 +182,25 @@ function adapter(db) {
     assert.strictEqual(rows[1].product_price, 25000); assert.strictEqual(rows[1].review_fee, 2000); assert.strictEqual(rows[1].transfer_memo, '예약리뷰');
     direct1 = out;
   });
-  await ta('§3b 케이뱅크만 — 하나은행 회차에는 직접 줄을 담지 않는다(회차도 안 생김)', async () => {
-    const before = (await q(`SELECT COUNT(*)::int n FROM payment_batches`))[0].n;
-    const out = await pay.createBatch({ bank: 'hana', rows: [], directLines: [ext()], by: 't' });
-    assert.strictEqual(out.ok, false); assert.strictEqual(out.code, 'direct_kbank_only');
-    assert.strictEqual((await q(`SELECT COUNT(*)::int n FROM payment_batches`))[0].n, before);
+  await ta('§3b 은행별 규칙 — 밖 작업은 케이뱅크·하나은행 모두 · 차액·보상은 케이뱅크만 · 선지급 줄 연결은 케이뱅크만(하나은행이면 거부 · 회차도 안 생김)', async () => {
+    const count = async () => (await q(`SELECT COUNT(*)::int n FROM payment_batches`))[0].n;
+    const before = await count();
+    const hn = await pay.createBatch({ bank: 'hana', rows: [], directLines: [ext({ workName: '하나 시험', feeAmount: 4100 })], by: 't' });
+    assert.ok(hn.ok, JSON.stringify(hn)); assert.strictEqual(hn.batch.bank, 'hana');
+    const hrow = (await q(`SELECT * FROM payment_batch_items WHERE batch_id=$1`, [hn.batch.id]))[0];
+    assert.deepStrictEqual([hrow.direct_kind, hrow.bank_code, hrow.bank_account, hrow.row_index, hrow.direct_manual_ref], ['external_work', '088', '110123456789', null, null]);
+    for (const kind of ['price_diff', 'return_comp']) {
+      const out = await pay.createBatch({ bank: 'hana', rows: [], directLines: [lnk(kind, 5)], by: 't' });
+      assert.strictEqual(out.ok, false); assert.strictEqual(out.code, 'direct_kbank_only'); assert.strictEqual(out.directIndex, 0);
+    }
+    const n1 = await count();
+    const ref = await pay.createBatch({ bank: 'hana', rows: [], directLines: [ext({ workName: '하나 선지급', feeAmount: 4200 }), ext({ workName: '하나 선지급', feeAmount: 4201, manualRef: 'ml_1' })], by: 't' });
+    assert.strictEqual(ref.ok, false); assert.strictEqual(ref.code, 'direct_manual_ref_kbank_only'); assert.strictEqual(ref.directIndex, 1);
+    assert.strictEqual(await count(), n1, '거부된 하나은행 요청은 회차를 만들지 않는다');
+    const kb = await pay.createBatch({ bank: 'kbank', rows: [], directLines: [ext({ workName: '케이 선지급', feeAmount: 4300, manualRef: 'ml_1' })], by: 't' });
+    assert.ok(kb.ok); assert.strictEqual((await q(`SELECT direct_manual_ref FROM payment_batch_items WHERE batch_id=$1`, [kb.batch.id]))[0].direct_manual_ref, 'ml_1');
+    assert.ok(before < await count());
+    await db.query(`UPDATE payment_batch_items SET status='cancelled' WHERE batch_id = ANY($1::uuid[])`, [[hn.batch.id, kb.batch.id]]);   // 이후 시험이 중복으로 읽지 않게
   });
   await ta('§3c 입력 검증 — 사유 필수·금액 0/상한/소수·은행 이름 모르면 거부·계좌 자릿수·작업 이름·한 줄이라도 틀리면 회차 0', async () => {
     const before = (await q(`SELECT COUNT(*)::int n FROM payment_batches`))[0].n;
@@ -206,7 +220,8 @@ function adapter(db) {
     await bad(ext({ workName: '' }), 'direct_no_work_name');
     await bad({ ...ext(), kind: 'nope' }, 'direct_bad_kind');
     assert.strictEqual((await q(`SELECT COUNT(*)::int n FROM payment_batches`))[0].n, before, '검증 실패는 회차를 만들지 않는다');
-    assert.throws(() => dl.parseDirectLines(Array.from({ length: 51 }, () => ext())), /50줄/);
+    assert.strictEqual(dl.parseDirectLines(Array.from({ length: 51 }, () => ext())).length, 51, '줄 수 50 제한은 없다');
+    assert.throws(() => dl.parseDirectLines(Array.from({ length: 2001 }, () => ext())), e => e.code === 'direct_too_many' && /2,000줄/.test(e.message));
   });
 
   /* ═══ §4 계좌 고정 ═══ */
@@ -423,6 +438,210 @@ function adapter(db) {
     assert.deepStrictEqual(rc, { ok: true, blocked: [] });
   });
 
+
+  /* ═══ §12 줄 수 — 50줄 제한 없음 · 기술 상한 2,000 ═══ */
+  await ta('§12 붙여 넣은 많은 줄 — 51줄·2,000줄 모두 한 회차에(50줄 제한 없음) · 2,001줄은 분명한 말로 거부(회차 0)', async () => {
+    assert.strictEqual(dl.MAX_LINES, 2000); assert.strictEqual(dl.MAX_LINES, require('../src/utils/directPasteParse').MAX_PASTE_ROWS);
+    assert.strictEqual(dl.MAX_LINE_AMOUNT, require('../src/utils/directPasteParse').MAX_LINE_AMOUNT, '화면 미리보기와 서버 상한이 같은 값');
+    const mk = (n, base) => Array.from({ length: n }, (_, i) => ext({ workName: '대량 시험 ' + base, feeAmount: 1000 + (i % 7), bankAccount: String(2000000000000 + base * 100000 + i), accountHolder: '가짜' + i }));
+    const t0 = Date.now();
+    const o51 = await pay.createBatch({ bank: 'kbank', rows: [], directLines: mk(51, 1), by: 't' });
+    assert.ok(o51.ok, JSON.stringify(o51).slice(0, 200)); assert.strictEqual(o51.batch.itemCount, 51);
+    const o2000 = await pay.createBatch({ bank: 'hana', rows: [], directLines: mk(2000, 2), by: 't' });
+    assert.ok(o2000.ok, JSON.stringify(o2000).slice(0, 200)); assert.strictEqual(o2000.batch.itemCount, 2000);
+    assert.strictEqual(o2000.batch.totalAmount, mk(2000, 2).reduce((a, l) => a + l.feeAmount, 0));
+    console.log(`    · 2,000줄 회차 생성 ${Date.now() - t0}ms(51줄 + 2,000줄 · PGlite)`);
+    const n = (await q(`SELECT COUNT(*)::int n FROM payment_batches`))[0].n;
+    const o2001 = await pay.createBatch({ bank: 'kbank', rows: [], directLines: mk(2001, 3), by: 't' });
+    assert.strictEqual(o2001.ok, false); assert.strictEqual(o2001.code, 'direct_too_many'); assert.match(o2001.error, /2,000줄/); assert.match(o2001.error, /2,001줄/);
+    assert.strictEqual((await q(`SELECT COUNT(*)::int n FROM payment_batches`))[0].n, n);
+    await db.query(`UPDATE payment_batch_items SET status='cancelled' WHERE batch_id = ANY($1::uuid[])`, [[o51.batch.id, o2000.batch.id]]);
+  });
+
+  /* ═══ §13 파일 — 리뷰웹 줄 뒤에 직접 줄 · 하나은행 .xls ═══ */
+  const kindsOf = (items) => items.map(i => i.direct_kind || 'normal');
+  const sheetRows = (buf) => XLSX.utils.sheet_to_json(XLSX.read(buf, { type: 'buffer' }).Sheets[XLSX.read(buf, { type: 'buffer' }).SheetNames[0]], { header: 1, raw: true, blankrows: false });
+  async function mixedBatch(bank) {
+    const b = await mkBatch(bank, 'downloaded');
+    const c = await pg.connect();   // 회차 만들기와 같은 모양 — 보통 줄과 직접 줄이 **같은 트랜잭션**(같은 NOW())
+    try {
+      await c.query('BEGIN');
+      for (const [row, name, acct, bc] of [[31, '가짜일', '55500011122201', '004'], [32, '가짜이', '55500011122202', '090'], [33, '가짜삼', '55500011122203', '088']]) {
+        await c.query(`INSERT INTO payment_batch_items (batch_id, sheet_id, tab_name, row_index, reviewer_name, bank_name, bank_code, bank_account, account_holder, product_price, review_fee, amount, transfer_memo, status)
+          VALUES ($1,'sheet-F','작업F',$2,$3,'x',$4,$5,$3,10000,1000,11000,'정상','pending')`, [b, row, name, bc, acct]);
+      }
+      await dl.insertDirectLines(c, b, dl.parseDirectLines([
+        ext({ workName: '순서 시험', feeAmount: 5000, bankAccount: '777000111901', accountHolder: '가짜받음일' }),
+        ext({ workName: '순서 시험', feeAmount: 6000, bankAccount: '777000111902', accountHolder: '가짜받음이', bankName: '카카오뱅크' }),
+        ext({ workName: '순서 시험', feeAmount: 7000, bankAccount: '0123400056789', accountHolder: '가짜받음삼', bankName: '하나은행' })], { bank }));
+      await c.query('COMMIT');
+    } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+    return b;
+  }
+  await ta('§13 파일 순서 — 케이뱅크·하나은행 모두 리뷰웹 줄이 먼저 · 직접 줄은 담은 순서로 뒤에 · 같은 트랜잭션이어도', async () => {
+    for (const bank of ['kbank', 'hana']) {
+      const b = await mixedBatch(bank);
+      const got = await pay.getBatch(b, { db: pg });
+      assert.deepStrictEqual(kindsOf(got.items), ['normal', 'normal', 'normal', 'external_work', 'external_work', 'external_work'], bank + ' 회차 항목 정렬(created_at,id)');
+      assert.deepStrictEqual(got.items.slice(3).map(i => Number(i.amount)), [5000, 6000, 7000], '직접 줄은 담은 순서');
+      // 항목 순서가 뒤섞여 들어와도(직접 줄이 앞에 와도) 파일에서는 보통 줄이 먼저 · 각 묶음 안의 순서는 그대로
+      const scrambled = [...got.items.slice(3), ...got.items.slice(0, 3)];
+      const buf = await pay.buildWorkbook(bank, scrambled);
+      const rows = bank === 'kbank' ? (await (async () => { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf); const o = []; wb.worksheets[0].eachRow(r => o.push(r.values.slice(1))); return o; })()) : sheetRows(buf);
+      const amtCol = bank === 'kbank' ? 2 : 2;
+      const amounts = rows.slice(1).map(r => Number(r[amtCol]));
+      assert.deepStrictEqual(amounts, [11000, 11000, 11000, 5000, 6000, 7000], bank + ' 파일 금액 순서');
+      const kindByKey = new Map(got.items.map(i => [`${String(i.bank_account).replace(/\D/g, '')}|${Number(i.amount)}|${i.account_holder}`, i.direct_kind || 'normal']));
+      const kinds = rows.slice(1).map(r => kindByKey.get(`${String(r[1]).replace(/\D/g, '')}|${Number(r[2])}|${bank === 'kbank' ? r[4] : r[3]}`));   // 파일의 계좌·금액·예금주 → DB 항목 종류
+      assert.ok(kinds.every(Boolean), '파일 줄 모두 DB 항목과 짝이 맞다');
+      console.log(`    · ${bank === 'kbank' ? '케이뱅크 .xlsx' : '하나은행 .xls'} 파일 줄 순서(종류): ${kinds.join(' → ')} · 첫 줄=${kinds[0]} · 마지막 줄=${kinds[kinds.length - 1]} · 금액 ${amounts.join(',')}`);
+      assert.strictEqual(kinds[0], 'normal'); assert.strictEqual(kinds[kinds.length - 1], 'external_work');
+      if (bank === 'hana') {
+        assert.strictEqual(pay.batchFileFormat('hana').ext, 'xls');
+        assert.deepStrictEqual([...buf.slice(0, 4)], [0xD0, 0xCF, 0x11, 0xE0], 'BIFF8/OLE2 (.xls)');
+        assert.deepStrictEqual(rows[0], ['입금은행코드', '입금계좌번호', '이체금액', '예상예금주', '보내는분 통장표시내용', '받는분 통장표시내용', 'CMS/모집인코드']);
+        const ext1 = rows[4]; assert.strictEqual(ext1[0], '088', '은행코드는 문자열 · 앞 0 보존'); assert.strictEqual(typeof ext1[0], 'string');
+        assert.strictEqual(ext1[1], '777000111901'); assert.strictEqual(ext1[3], '가짜받음일');
+        const last = rows[6]; assert.strictEqual(last[0], '081'); assert.strictEqual(last[1], '0123400056789'); assert.strictEqual(typeof last[1], 'string');
+        const wb = XLSX.read(buf, { type: 'buffer' }); const ws = wb.Sheets[wb.SheetNames[0]];
+        assert.strictEqual(ws['B7'].t, 's'); assert.strictEqual(ws['C7'].t, 'n');
+      } else {
+        assert.strictEqual(pay.batchFileFormat('kbank').ext, 'xlsx');
+      }
+      await db.query(`UPDATE payment_batch_items SET status='cancelled' WHERE batch_id=$1`, [b]);
+    }
+  });
+  await ta('§13b 회차 항목 정렬이 파일·결과 반영·통장이 보는 순서(created_at,id)와 같다 — 직접 줄은 보통 줄 created_at 보다 늦다', async () => {
+    const b = await mixedBatch('hana');
+    const r = await q(`SELECT direct_kind, created_at FROM payment_batch_items WHERE batch_id=$1`, [b]);
+    const maxNormal = Math.max(...r.filter(x => !x.direct_kind).map(x => +new Date(x.created_at)));
+    assert.ok(r.filter(x => x.direct_kind).every(x => +new Date(x.created_at) > maxNormal));
+    await db.query(`UPDATE payment_batch_items SET status='cancelled' WHERE batch_id=$1`, [b]);
+  });
+
+  /* ═══ §14 하나은행 이름 맞추기 격리 (결정 317 §7) ═══ */
+  await ta('§14 하나은행 — 직접 줄은 이름 맞추기 후보에서 빠지고 · 같은 금액·겹치는 이름의 리뷰웹 줄도 빠진다(서로의 통장 줄을 가져가지 않는다)', async () => {
+    const bankSvc = require('../src/services/paymentBank.service');
+    const T0 = Date.now() + 5000;
+    const it = (id, holder, amount, direct) => ({ id, amount, holder: bankSvc.normPayee(holder), createdAt: T0 - 60000, direct: !!direct });
+    const row = (tid, name, amount) => ({ tid, at: T0, amount, kind: 'bulk_out', name: bankSvc.normPayee(name) });
+    // (순수) 이름·금액이 같은 리뷰웹 줄 + 직접 줄 → 둘 다 후보 제외 → 같은 통장 줄을 누구도 가져가지 못함
+    let pool_ = bankSvc.isolateDirectLines([it('N', '홍길동', 5000), it('E', '홍길동', 5000, true)]);
+    assert.deepStrictEqual(pool_.map(x => x.id), []); assert.strictEqual(bankSvc.matchByName([row('t1', '홍길동', 5000)], pool_).size, 0);
+    // 이름이 앞부분만 겹쳐도(은행이 이름을 자르는 규칙) 같은 취급
+    pool_ = bankSvc.isolateDirectLines([it('N', '김철수', 6000), it('E', '김철', 6000, true)]);
+    assert.deepStrictEqual(pool_.map(x => x.id), []);
+    // 금액이 다르거나 이름이 겹치지 않으면 리뷰웹 줄은 종전대로 맞춘다 · 직접 줄은 언제나 후보가 아니다
+    pool_ = bankSvc.isolateDirectLines([it('N1', '가짜일', 4000), it('N2', '가짜삼', 4000), it('N3', '홍길동', 5100), it('E1', '가짜이', 4000, true), it('E2', '홍길동', 5000, true)]);
+    assert.deepStrictEqual(pool_.map(x => x.id).sort(), ['N1', 'N2', 'N3']);
+    const m = bankSvc.matchByName([row('a', '가짜일', 4000), row('b', '가짜이', 4000), row('c', '가짜삼', 4000), row('d', '홍길동', 5100), row('e', '홍길동', 5000)], pool_);
+    assert.deepStrictEqual([...m.entries()].sort(), [['a', 'N1'], ['c', 'N2'], ['d', 'N3']], '직접 줄(가짜이·홍길동 5000)의 통장 줄은 짝 없음');
+    assert.deepStrictEqual(bankSvc.isolateDirectLines([it('X', '가짜', 1)]).map(x => x.id), ['X'], '직접 줄이 없으면 종전 그대로');
+    // (진짜 SQL) 하나은행 회차들을 읽는 _matchNames — 같은 흐름
+    const hb = await mkBatch('hana', 'downloaded');
+    const nm = async (name, amt) => (await q(`INSERT INTO payment_batch_items (batch_id, sheet_id, tab_name, row_index, reviewer_name, bank_name, bank_code, bank_account, account_holder, product_price, review_fee, amount, status)
+      VALUES ($1,'sheet-H','작업H',$2,$3,'하나은행','081','9990000111',$3,$4,0,$4,'pending') RETURNING id`, [hb, 100 + Math.floor(Math.random() * 1e6), name, amt]))[0].id;
+    const n1 = await nm('가짜일', 4001), n3 = await nm('가짜삼', 4001), nHong = await nm('홍길순', 5001), nKeep = await nm('가짜오', 7001);
+    const he = await pay.createBatch({ bank: 'hana', rows: [], directLines: [ext({ workName: '이름 격리', feeAmount: 4001, bankAccount: '880000111001', accountHolder: '가짜이' }),
+      ext({ workName: '이름 격리', feeAmount: 5001, bankAccount: '880000111002', accountHolder: '홍길순' })], by: 't' });
+    assert.ok(he.ok);
+    const [dE1, dE2] = (await q(`SELECT id, amount FROM payment_batch_items WHERE batch_id=$1 ORDER BY created_at, id`, [he.batch.id]));
+    const rowsIn = [row('s1', '가짜일', 4001), row('s2', '가짜이', 4001), row('s3', '가짜삼', 4001), row('s4', '홍길순', 5001), row('s5', '가짜오', 7001)];
+    const out = await bankSvc.__matchNamesForTest(pg, 'hana', rowsIn, Date.now() - 3600 * 1000);
+    assert.deepStrictEqual([...out.entries()].sort(), [['s1', n1], ['s3', n3], ['s5', nKeep]].sort(), '직접 줄 이름(가짜이)과 같은 금액의 통장 줄은 어느 줄과도 짝짓지 않고 · 이름이 겹치는 리뷰웹 줄(홍길순)은 후보에서 빠진다');
+    assert.ok(![...out.values()].includes(dE1.id) && ![...out.values()].includes(dE2.id) && ![...out.values()].includes(nHong));
+    await db.query(`UPDATE payment_batch_items SET status='cancelled' WHERE batch_id = ANY($1::uuid[])`, [[hb, he.batch.id]]);
+  });
+
+  /* ═══ §15 하나은행 결과 파일 반영 ═══ */
+  await ta('§15 하나은행 결과 파일 — 직접 줄도 paid/failed(입금 원장·작업보드 0) · 보통 줄은 종전대로 · 계좌+금액으로 짝(이름·표시는 쓰지 않는다)', async () => {
+    const b = await mkBatch('hana', 'downloaded');
+    await db.query(`INSERT INTO tab_configs (sheet_id, tab_name, display_name, sheetless) VALUES ('sheet-C','작업C','가짜 작업 C',FALSE) ON CONFLICT DO NOTHING`);
+    await db.query(`INSERT INTO review_index (sheet_id, tab_name, row_index, reviewer_name, is_submitted, is_submitted2) VALUES ('sheet-C','작업C',20,'가짜',TRUE,'NONE')`);
+    const n = await mkItem(b, { sheet: 'sheet-C', tab: '작업C', row: 20, name: '가짜스물', status: 'pending', account: '66600011122233', product: 10000, fee: 1000, bankName: '하나은행', bankCode: '081' });
+    const d = await ins(b, dl.parseDirectLines([ext({ workName: '하나 반영', feeAmount: 8800, bankAccount: '777000111555', accountHolder: '가짜받는이' }), ext({ workName: '하나 반영', feeAmount: 8900, bankAccount: '777000111556', accountHolder: '가짜받는이2' })], { bank: 'hana' }));
+    await db.query(`UPDATE payment_batches SET item_count=3 WHERE id=$1`, [b]);
+    const recBefore = (await q(`SELECT COUNT(*)::int n FROM payment_records`))[0].n; boardCalls.length = 0;
+    const aoa = [['이체처리(예정)일', '입금계좌', '이체금액', '받는분', '받는분 통장표시', '처리상태'],
+      ['2026-12-02', '하나은행 66600011122233', '11000', '가짜스물', '', '처리완료'], ['2026-12-02', '신한은행 777000111555', '8800', '가짜받는이', '', '처리완료']];   // 직접 둘째(8,900원)는 파일에 없음
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Sheet1');
+    const out = await RES.applyResultFile({ batchId: b, fileName: 'hana-result.xlsx', base64: XLSX.write(wb, { type: 'base64', bookType: 'xlsx' }), by: 't', notifyFailed: false });
+    assert.ok(out.ok, JSON.stringify(out));
+    const st = Object.fromEntries((await q(`SELECT id, status FROM payment_batch_items WHERE batch_id=$1`, [b])).map(r => [r.id, r.status]));
+    assert.deepStrictEqual([st[n.id], st[d[0].id], st[d[1].id]], ['paid', 'paid', 'failed']);
+    assert.strictEqual((await q(`SELECT COUNT(*)::int n FROM payment_records`))[0].n - recBefore, 1, '입금 원장은 보통 줄 하나뿐');
+    assert.deepStrictEqual(boardCalls.map(x => [x.sheetId, x.rowIndex]), [['sheet-C', 20]]);
+  });
+
+  /* ═══ §16 같은 줄 확인 — 한 번에 모아서 · 보통 줄과 겹침 ═══ */
+  await ta('§16 같은 줄이 여럿이면 한 번에 모아 돌려준다(directIndexes) · 확인한 줄만 allowDuplicate 로 담긴다 · 회차의 보통 줄과 같은 계좌·금액이면 확인 필요', async () => {
+    const first = await pay.createBatch({ bank: 'kbank', rows: [], directLines: [ext({ workName: '모아 시험', feeAmount: 2001, bankAccount: '910000000001' }), ext({ workName: '모아 시험', feeAmount: 2002, bankAccount: '910000000002' })], by: 't' });
+    assert.ok(first.ok);
+    const lines = (o = {}) => [ext({ workName: '모아 시험', feeAmount: 2001, bankAccount: '910000000001', ...(o[0] || {}) }), ext({ workName: '모아 시험', feeAmount: 2003, bankAccount: '910000000003' }), ext({ workName: '모아 시험', feeAmount: 2002, bankAccount: '910-0000-00002', ...(o[2] || {}) })];
+    const n = (await q(`SELECT COUNT(*)::int n FROM payment_batches`))[0].n;
+    const dup = await pay.createBatch({ bank: 'hana', rows: [], directLines: lines(), by: 't' });
+    assert.strictEqual(dup.code, 'direct_duplicate'); assert.deepStrictEqual(dup.directIndexes, [0, 2]); assert.strictEqual(dup.directIndex, 0); assert.strictEqual(dup.needsConfirm, true);
+    assert.strictEqual((await q(`SELECT COUNT(*)::int n FROM payment_batches`))[0].n, n, '확인이 필요하면 회차 0');
+    const partial = await pay.createBatch({ bank: 'hana', rows: [], directLines: lines({ 0: { allowDuplicate: true } }), by: 't' });
+    assert.deepStrictEqual(partial.directIndexes, [2], '확인한 줄은 빠지고 나머지만 남는다');
+    const ok = await pay.createBatch({ bank: 'hana', rows: [], directLines: lines({ 0: { allowDuplicate: true }, 2: { allowDuplicate: true } }), by: 't' });
+    assert.ok(ok.ok); assert.strictEqual(ok.batch.itemCount, 3);
+    assert.deepStrictEqual((await q(`SELECT direct_duplicate_ok d FROM payment_batch_items WHERE batch_id=$1 ORDER BY created_at, id`, [ok.batch.id])).map(r => r.d), [true, false, true]);
+    // 회차의 보통 줄과 같은 계좌·같은 금액
+    const b = await mkBatch('kbank', 'downloaded'); const c = await pg.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query(`INSERT INTO payment_batch_items (batch_id, sheet_id, tab_name, row_index, reviewer_name, bank_name, bank_code, bank_account, account_holder, product_price, review_fee, amount, status)
+        VALUES ($1,'sheet-G','작업G',41,'가짜겹침','국민은행','004','4440001112223','가짜겹침',9000,1000,10000,'pending')`, [b]);
+      await assert.rejects(dl.insertDirectLines(c, b, dl.parseDirectLines([ext({ workName: '겹침', feeAmount: 10000, bankAccount: '444-0001-112223' })])), e => e.code === 'direct_duplicate' && e.indexes[0] === 0);
+      await c.query('ROLLBACK'); await c.query('BEGIN');
+      await c.query(`INSERT INTO payment_batch_items (batch_id, sheet_id, tab_name, row_index, reviewer_name, bank_name, bank_code, bank_account, account_holder, product_price, review_fee, amount, status)
+        VALUES ($1,'sheet-G','작업G',41,'가짜겹침','국민은행','004','4440001112223','가짜겹침',9000,1000,10000,'pending')`, [b]);
+      const saved = await dl.insertDirectLines(c, b, dl.parseDirectLines([ext({ workName: '겹침', feeAmount: 10000, bankAccount: '444-0001-112223', allowDuplicate: true })]));
+      assert.strictEqual(saved.length, 1); await c.query('ROLLBACK');
+    } finally { c.release(); }
+  });
+
+  /* ═══ §17 붙여넣기 미리보기(서버) ═══ */
+  await ta('§17 미리보기 — 줄마다 문제 · 이미 있는 같은 줄(작업 이름 기준) · 직원이 고친 줄 다시 검사 · 쓰기 0', async () => {
+    const txt = '은행\t계좌\t예금주\t이체금액\n국민은행\t110-123-456789\t가짜하나\t30,000\n없는은행\t110123456780\t가짜둘\t25000\n신한\t110123456781\t\t1000\n카카오뱅크\t3333123456789\t가짜넷\t24900원\n';
+    const before = (await q(`SELECT COUNT(*)::int n FROM payment_batch_items`))[0].n;
+    const pv = await dl.previewPaste({ text: txt, workName: '' });
+    assert.ok(pv.ok); assert.deepStrictEqual([pv.count, pv.headerSkipped, pv.problemCount], [4, true, 2]);
+    assert.deepStrictEqual(pv.rows.map(r => r.problems), [[], ['bank_unknown'], ['holder_missing'], []]);
+    assert.strictEqual(pv.total, 30000 + 25000 + 1000 + 24900);
+    // 이미 있는 같은 줄
+    await db.query(`UPDATE payment_batch_items SET status='cancelled' WHERE direct_work_name = '미리보기 작업'`);
+    const ex = await pay.createBatch({ bank: 'kbank', rows: [], directLines: [ext({ workName: '미리보기 작업', feeAmount: 30000, bankAccount: '110123456789', bankName: '국민은행' })], by: 't' });
+    assert.ok(ex.ok);
+    const pv2 = await dl.previewPaste({ text: txt, workName: ' 미리보기  작업 ' });
+    assert.ok(pv2.rows[0].problems.includes('dup_existing')); assert.strictEqual(pv2.rows[0].dupExistingStatus, 'pending'); assert.ok(!pv2.rows[3].problems.includes('dup_existing'));
+    assert.strictEqual((await dl.previewPaste({ text: txt, workName: '다른 작업' })).rows[0].problems.includes('dup_existing'), false, '작업 이름이 다르면 같은 줄이 아니다');
+    // 고친 줄 다시 검사
+    const fixed = await dl.previewPaste({ rows: [{ n: 2, bankName: '신한은행', bankAccount: '110123456780', accountHolder: '가짜둘', productAmount: 25000, feeAmount: 0 }, { n: 3, bankName: '신한', bankAccount: '1', accountHolder: 'x', productAmount: 0, feeAmount: 0 }], workName: '' });
+    assert.deepStrictEqual(fixed.rows.map(r => r.problems), [[], ['account_bad', 'amount_zero']]);
+    assert.strictEqual((await q(`SELECT COUNT(*)::int n FROM payment_batch_items`))[0].n, before + 1, '미리보기는 쓰지 않는다(위 createBatch 한 줄만 늘었다)');
+    assert.strictEqual((await dl.previewPaste({ text: Array.from({ length: 2001 }, (_, i) => `국민은행\t110123456${String(i).padStart(3, '0')}\t가짜\t1000`).join('\n') })).code, 'direct_too_many');
+    await db.query(`UPDATE payment_batch_items SET status='cancelled' WHERE batch_id=$1`, [ex.batch.id]);
+  });
+
+  /* ═══ §18 피드 — 은행 ═══ */
+  await ta('§18 피드 — 직접 줄만 `bank`(회차 은행)를 싣는다(하나은행 밖 작업 포함) · 보통 항목 모양 그대로', async () => {
+    const hb = await mkBatch('hana', 'applied'); const kb = await mkBatch('kbank', 'applied');
+    const [h] = await ins(hb, dl.parseDirectLines([ext({ workName: '피드 은행 하나', feeAmount: 3300, bankAccount: '770000000011' })], { bank: 'hana' }));
+    const [k] = await ins(kb, dl.parseDirectLines([ext({ workName: '피드 은행 케이', feeAmount: 3400, bankAccount: '770000000012' }), lnk('price_diff', 5, { productAmount: 1357 })]));
+    await db.query(`UPDATE payment_batch_items SET status='paid', paid_at=NOW() WHERE batch_id = ANY($1::uuid[])`, [[hb, kb]]);
+    const items = (await feed.batchItems([hb, kb], pg)).items;
+    const byId = Object.fromEntries(items.map(i => [i.id, i]));
+    assert.strictEqual(byId[h.id].bank, 'hana'); assert.strictEqual(byId[k.id].bank, 'kbank');
+    assert.ok(items.filter(i => i.direct_kind).every(i => i.bank === 'hana' || i.bank === 'kbank'));
+    assert.strictEqual(items.find(i => i.direct_kind === 'price_diff').bank, 'kbank');
+    assert.ok(items.filter(i => !i.direct_kind).every(i => !('bank' in i)), '보통 항목에는 키를 더하지 않는다');
+    const sums = await feed.batchSummaries(pg);
+    assert.strictEqual(sums.find(x => x.id === hb).bank, 'hana'); assert.strictEqual(sums.find(x => x.id === kb).bank, 'kbank');
+    assert.ok(!JSON.stringify(items).includes('가짜받는이'));
+  });
+
   /* ═══ 소스 가드 ═══ */
   await ta('§11 소스 가드 — 결과 반영은 DB 가 돌려준 direct_kind 로 가른다 · 입금일 소급 SQL 제외 · 줄 번호 NULL 을 읽는 세 곳 제외 · 필수 스키마', () => {
     const resSrc = R('src/services/paymentResult.service.js');
@@ -436,6 +655,13 @@ function adapter(db) {
     assert.ok(!/DROP INDEX|uq_payment_items_active/.test(mg.replace(/--[^\n]*/g, '')), '줄 잠금 인덱스를 건드리지 않는다');
     const svc = R('src/services/paymentDirectLines.service.js');
     assert.ok(!/payment_records|markDepositCells|recordDeposits|is_submitted2/.test(svc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')), '직접 줄 서비스는 입금 원장·작업보드를 쓰지 않는다');
+    const paySrc = R('src/services/payment.service.js');
+    assert.ok(/items = \[\.\.\.items\.filter\(it => !isDirect\(it\)\), \.\.\.items\.filter\(isDirect\)\]/.test(paySrc), '파일은 직접 줄을 뒤로');
+    assert.ok(!/direct_kbank_only'?,? error: '직접 추가 줄은 케이뱅크/.test(paySrc), '밖 작업은 하나은행 회차도 담긴다');
+    const bk = R('src/services/paymentBank.service.js');
+    assert.ok(/isolateDirectLines\(items\.map/.test(bk) && /i\.direct_kind/.test(bk), '이름 맞추기는 직접 줄을 격리한다');
+    assert.ok(/direct\/paste-preview/.test(R('src/routes/trackB.routes.js')), '미리보기 길');
+    assert.ok(!/MAX_LINES = 50\b/.test(svc), '50줄 제한 없음');
   });
 
   console.log(`\n${fail ? '✗' : '✓'} 통과 ${pass} / 실패 ${fail}\n`);

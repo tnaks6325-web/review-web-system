@@ -130,7 +130,7 @@ test('the download confirmation states which manager and works are being locked'
   const confirmText = sourceOf('_pmDownloadConfirmText');
   assert.match(confirmText, /_pmManagerLabel\(filter\.manager\)/);
   assert.match(confirmText, /\uC791\uC5C5 \$\{works\.length\}\uAC1C/);
-  assert.match(sourceOf('_pmDownload'), /confirm\(_pmDownloadConfirmText\(label, picked(?:, bank==='kbank')?\)\)/);
+  assert.match(sourceOf('_pmDownload'), /confirm\(_pmDownloadConfirmText\(label, picked(?:, bank)?\)\)/);
   // 확인창에 실린 목록과 실제로 담기는 목록은 **같은 배열**이어야 한다(사본을 두면 갈린다).
   assert.match(sourceOf('_pmDownload'), /const rows = picked\.map/);
 });

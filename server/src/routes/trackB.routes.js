@@ -4219,6 +4219,22 @@ router.post('/payment/batch', authMiddleware, adminOrMasterMiddleware, async (re
   } catch (err) { next(err); }
 });
 
+/* 결정 453 — 「리뷰웹 밖 작업」 붙여넣기 미리보기(쓰기 0). text(+선택 roles) 또는 직원이 고친 rows 를 받아 줄마다 문제를 알려 준다. 담는 판단은 회차 만들 때 서버가 다시 한다. */
+router.post('/payment/direct/paste-preview', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    if (typeof b.text === 'string' && b.text.length > 600000) return res.status(413).json({ ok: false, error: '붙여 넣은 글이 너무 깁니다.' });
+    if (Array.isArray(b.rows) && b.rows.length > 2000) return res.status(400).json({ ok: false, code: 'direct_too_many', error: '한 번에 2,000줄까지 담을 수 있습니다.' });
+    const out = await require('../services/paymentDirectLines.service').previewPaste({
+      text: typeof b.text === 'string' ? b.text : undefined,
+      roles: Array.isArray(b.roles) ? b.roles : undefined,
+      rows: Array.isArray(b.rows) ? b.rows : undefined,
+      workName: String(b.workName || ''),
+    });
+    res.status(out.ok ? 200 : 400).json(out);
+  } catch (err) { next(err); }
+});
+
 /* ── 결정 453 — 직접 추가 줄 고르기 재료(읽기 전용 · 입금관리와 같은 adminOrMaster) ──
    works = 케이뱅크로 입금 완료된 줄이 있는 리뷰웹 작업 검색 · rows = 그 작업의 연결 가능한 리뷰어 줄(계좌는 뒤 4자리만)
    failed-items = 회차의 실패한 줄(다시 담기 재료). 쓰기 0. */

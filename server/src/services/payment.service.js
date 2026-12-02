@@ -1977,14 +1977,14 @@ async function createBatch({ bank, rows, by, directLines }) {
   const want = Array.isArray(rows) ? rows : [];
   const wantDirect = Array.isArray(directLines) ? directLines : [];
   if (!want.length && !wantDirect.length) return { ok: false, error: '선택된 건이 없습니다.' };
-  /* ★★ 결정 453 — 직접 추가 줄(리뷰웹 밖 작업·결제금액 차액·반품·보상)은 케이뱅크 회차에만 담는다(하나은행은 그대로).
+  /* ★★ 결정 453 — 직접 추가 줄: 리뷰웹 밖 작업은 케이뱅크·하나은행, 결제금액 차액·반품·보상은 케이뱅크 회차에만.
        요청 모양은 여기서 한 번에 검증한다 — 하나라도 틀리면 회차를 만들지 않는다(보통 줄처럼 조용히 건너뛰지 않는다). */
   const directSvc = require('./paymentDirectLines.service');
   let direct = [];
   if (wantDirect.length) {
-    if (bank !== 'kbank') return { ok: false, code: 'direct_kbank_only', error: '직접 추가 줄은 케이뱅크 대량이체에만 담을 수 있습니다.' };
+    // 결제금액 차액·반품·보상은 케이뱅크만(parseDirectLine 이 막는다) · 리뷰웹 밖 작업은 케이뱅크·하나은행 모두(인트라넷 선지급 줄 연결은 케이뱅크만)
     await _bankOv.ensureBankOverrides();   // 은행 이름 판정(resolveBank)이 화면에서 고친 표기를 보게
-    try { direct = directSvc.parseDirectLines(wantDirect); }
+    try { direct = directSvc.parseDirectLines(wantDirect, { bank }); }
     catch (e) { if (e instanceof directSvc.DirectLineError) return { ok: false, code: e.code, error: e.message, directIndex: e.index }; throw e; }
   }
 
@@ -2126,7 +2126,7 @@ async function createBatch({ bank, rows, by, directLines }) {
       catch (e) {
         if (!(e instanceof directSvc.DirectLineError)) throw e;
         await client.query('ROLLBACK');
-        return { ok: false, code: e.code, error: e.message, directIndex: e.index, ...(e.needsConfirm ? { needsConfirm: true } : {}), skipped };
+        return { ok: false, code: e.code, error: e.message, directIndex: e.index, ...(e.indexes ? { directIndexes: e.indexes } : {}), ...(e.needsConfirm ? { needsConfirm: true } : {}), skipped };
       }
     }
     if (!saved.length && !directSaved.length) {
@@ -2429,6 +2429,10 @@ async function buildWorkbook(bank, items) {
   //   화면에서 이름을 고쳐 놓고 파일엔 옛 이름이 나가면 은행이 거부한다.
   await _bankOv.ensureBankOverrides();
   const fmt = batchFileFormat(bank);
+  /* ★ 결정 453 — 직접 추가 줄(리뷰웹 밖 작업 · 차액 · 보상)은 **항상 리뷰웹 줄 뒤**에 붙는다(직원이 손으로 아래에 붙이던 모양).
+       안정 정렬이라 각 묶음 안의 순서는 그대로(직접 줄은 담은 순서 — created_at 을 1ms 씩 늦춰 넣는다). 케이뱅크·하나은행 모두 같은 규칙. */
+  { const isDirect = (it) => !!(it && (it.direct_kind || it.directKind));
+    items = [...items.filter(it => !isDirect(it)), ...items.filter(isDirect)]; }
   const rows = [];
   let widths;
 

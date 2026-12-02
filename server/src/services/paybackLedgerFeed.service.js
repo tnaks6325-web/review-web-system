@@ -141,8 +141,9 @@ async function batchItems(batchIds, db = pool) {
   const { rows } = await db.query(
     `SELECT i.id, i.batch_id, i.sheet_id, i.tab_name, i.row_index, i.campaign_id,
             i.product_price, i.review_fee, i.amount, i.paid_at, i.adjusted, i.snapshot_amount,
-            i.direct_kind, i.direct_work_name, i.direct_manual_ref, i.direct_link_row_index
+            i.direct_kind, i.direct_work_name, i.direct_manual_ref, i.direct_link_row_index, pb.bank AS batch_bank
        FROM (${EFFECTIVE_ITEMS_SQL}) i
+       JOIN payment_batches pb ON pb.id = i.batch_id
       WHERE i.batch_id = ANY($1::uuid[]) AND i.status = 'paid'
       ORDER BY i.batch_id, i.id`, [ids]);
   return {
@@ -163,15 +164,16 @@ async function batchItems(batchIds, db = pool) {
         adjusted: r.adjusted === true,
         snapshot_amount: _num(r.snapshot_amount),
       };
-      if (!r.direct_kind) return base;   // 보통 항목 — 모양 그대로(키를 더하지 않는다)
+      if (!r.direct_kind) return base;   // 보통 항목 — 모양 그대로(키를 더하지 않는다 · 은행은 batch_id → 회차 summaries 의 bank)
+      // 직접 추가 줄만 `bank`(그 회차의 은행: kbank|hana)를 같이 싣는다 — 인트라넷이 케이뱅크·하나은행 직접 줄을 가르는 용도(리뷰웹 밖 작업은 하나은행 회차에도 담긴다)
       /* ★ 결정 453 — 직접 추가 줄. 보통 항목 모양에 `direct_kind` 를 더한다(리뷰어 이름·계좌·사유 글은 싣지 않는다 — 결정 290).
            · 연결 종류(price_diff · return_comp): sheet_id·tab_name = 연결한 작업 → 그 작업의 나간 돈으로 센다 · row_index = null · link_row_index = 연결 줄(참고).
            · 리뷰웹 밖 작업(external_work): sheet_id·tab_name = null · external = { work_name, intranet_manual_ref(없으면 null) }. */
       if (r.direct_kind === 'external_work') {
-        return { ...base, sheet_id: null, tab_name: null, row_index: null, direct_kind: 'external_work',
+        return { ...base, sheet_id: null, tab_name: null, row_index: null, direct_kind: 'external_work', bank: r.batch_bank,
           external: { work_name: r.direct_work_name || '', intranet_manual_ref: r.direct_manual_ref || null } };
       }
-      return { ...base, row_index: null, direct_kind: r.direct_kind, link_row_index: r.direct_link_row_index == null ? null : _num(r.direct_link_row_index) };
+      return { ...base, row_index: null, direct_kind: r.direct_kind, bank: r.batch_bank, link_row_index: r.direct_link_row_index == null ? null : _num(r.direct_link_row_index) };
     }),
   };
 }

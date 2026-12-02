@@ -14356,13 +14356,13 @@ function _pmFilterBar(allItems){
   const memoRows=_pmMemoWorkRowsHtml(allItems,filter.manager)+_pmUnassignedWorkRowsHtml(allItems,filter.manager);
   const downloadButton=(bank,label)=>{
     const bankItems=selectedItems.filter(it=>it.bank===bank);
-    const directN=bank==='kbank'?(STATE.pmDirect||[]).length:0;   // 결정 453 — 직접 추가 줄도 케이뱅크 서식에 같이 들어간다
+    const directN=_pmDirLines(bank).length;   // 결정 453 — 직접 추가 줄은 그 은행 서식에 리뷰웹 줄 뒤로 같이 들어간다
     const main=(bankItems.length+directN)
       ? `<button class="btn primary pmdownload" onclick="_pmDownload('${bank}')">${label} 서식 다운로드 · ${bankItems.length+directN}건</button>`
       : `<button class="btn pmdownload" disabled>${label} 대상 없음</button>`;
-    return bank==='kbank' ? main+`<button type="button" class="btn pmdirectbtn" onclick="_pmDirectOpen()" title="리뷰웹 밖 작업·결제금액 차액·반품·보상을 케이뱅크 파일에 직접 담습니다">+ 직접 추가 줄</button>` : main;
+    return main+`<button type="button" class="btn pmdirectbtn" onclick="_pmDirectOpen('${bank}')" title="${bank==='kbank'?'리뷰웹 밖 작업(붙여넣기)·결제금액 차액·반품·보상을 케이뱅크 파일에 직접 담습니다':'리뷰웹 밖 작업(붙여넣기)을 하나은행 파일에 직접 담습니다'}">+ 직접 추가 줄</button>`;
   };
-  return `<section class="pmselect" aria-label="입금 대상 선택"><div class="pmselecthead"><strong>입금 대상 선택</strong><span>${_pmManagerLabel(filter.manager)} · <b>선택 작업 ${selectedKeys.size}개</b><em> / 전체 ${works.length}개</em></span></div><div class="pmselectionlayout"><div class="pmselectionleft"><div class="pmmanagers" role="group" aria-label="담당자 선택" title="담당자는 작업 화면(작업 조건)과 같은 값 — 작업오더의 작업담당입니다."><div class="pmsearch ${searchQ.trim()?'has':''}"><span class="pmsearchic" aria-hidden="true">🔎</span><input id="pmWorkQ" class="pmsearchin" type="search" autocomplete="off" placeholder="작업명 검색" aria-label="입금 대상 작업 검색" value="${esc(searchQ)}" oninput="_pmWorkSearch(this.value)"><button type="button" class="pmsearchx" title="검색어 지우기" aria-label="검색어 지우기" onclick="_pmClearWorkSearch()">✕</button></div>${managerButton('','전체')}${managers.map(name=>managerButton(name,name)).join('')}</div><div class="pmworkhead"><strong>작업 선택</strong><span id="pmWorkHint">${_pmWorkHintHtml(visibleWorks.length,allWorkKeys.length)}</span></div><div class="pmworklist">${workRows||(searchQ.trim()?`<div class="pmworkempty">‘${esc(searchQ.trim())}’ 와 일치하는 작업이 없습니다.</div>`:'<div class="empty">선택할 작업이 없습니다.</div>')}${memoRows}</div></div><aside class="pmsummary" aria-label="선택 항목 요약"><div><div class="pmsummarytitle">선택한 입금 항목</div><p class="pmsummarycopy">선택된 작업의 체크된 입금 항목만 서식에 포함합니다.</p></div><div class="pmresultgrid"><div class="pmresult"><span>입금 대상자 수</span><strong>${recipientCount}명</strong></div><div class="pmresult total"><span>선택 항목 합계</span><strong>${_pmNum(selectedTotal)}원</strong></div></div><div class="pmdownloadtitle">선택 항목 서식 다운로드</div><div class="pmdownloads">${downloadButton('kbank','케이뱅크')}${downloadButton('hana','하나은행')}</div><p class="pmdownloadnote">은행별 서식으로 각각 내려받습니다.</p>${(STATE.pmDirect||[]).length?`<p class="pmdownloadnote pmdirnote">직접 추가 줄 ${(STATE.pmDirect||[]).length}건 · ${_pmNum(_pmDirectSum())}원은 위 숫자에 <b>포함되지 않고</b> 케이뱅크 서식에 따로 더해집니다.</p>`:''}</aside></div></section>`;
+  return `<section class="pmselect" aria-label="입금 대상 선택"><div class="pmselecthead"><strong>입금 대상 선택</strong><span>${_pmManagerLabel(filter.manager)} · <b>선택 작업 ${selectedKeys.size}개</b><em> / 전체 ${works.length}개</em></span></div><div class="pmselectionlayout"><div class="pmselectionleft"><div class="pmmanagers" role="group" aria-label="담당자 선택" title="담당자는 작업 화면(작업 조건)과 같은 값 — 작업오더의 작업담당입니다."><div class="pmsearch ${searchQ.trim()?'has':''}"><span class="pmsearchic" aria-hidden="true">🔎</span><input id="pmWorkQ" class="pmsearchin" type="search" autocomplete="off" placeholder="작업명 검색" aria-label="입금 대상 작업 검색" value="${esc(searchQ)}" oninput="_pmWorkSearch(this.value)"><button type="button" class="pmsearchx" title="검색어 지우기" aria-label="검색어 지우기" onclick="_pmClearWorkSearch()">✕</button></div>${managerButton('','전체')}${managers.map(name=>managerButton(name,name)).join('')}</div><div class="pmworkhead"><strong>작업 선택</strong><span id="pmWorkHint">${_pmWorkHintHtml(visibleWorks.length,allWorkKeys.length)}</span></div><div class="pmworklist">${workRows||(searchQ.trim()?`<div class="pmworkempty">‘${esc(searchQ.trim())}’ 와 일치하는 작업이 없습니다.</div>`:'<div class="empty">선택할 작업이 없습니다.</div>')}${memoRows}</div></div><aside class="pmsummary" aria-label="선택 항목 요약"><div><div class="pmsummarytitle">선택한 입금 항목</div><p class="pmsummarycopy">선택된 작업의 체크된 입금 항목만 서식에 포함합니다.</p></div><div class="pmresultgrid"><div class="pmresult"><span>입금 대상자 수</span><strong>${recipientCount}명</strong></div><div class="pmresult total"><span>선택 항목 합계</span><strong>${_pmNum(selectedTotal)}원</strong></div></div><div class="pmdownloadtitle">선택 항목 서식 다운로드</div><div class="pmdownloads">${downloadButton('kbank','케이뱅크')}${downloadButton('hana','하나은행')}</div><p class="pmdownloadnote">은행별 서식으로 각각 내려받습니다.</p>${(STATE.pmDirect||[]).length?`<p class="pmdownloadnote pmdirnote">직접 추가 줄 ${['kbank','hana'].filter(b=>_pmDirLines(b).length).map(b=>`${_pmDirBankName(b)} ${_pmDirLines(b).length}건(${_pmNum(_pmDirectSum(b))}원)`).join(' · ')}은 위 숫자에 <b>포함되지 않고</b> 그 은행 서식의 리뷰웹 줄 <b>뒤에</b> 더해집니다.</p>`:''}</aside></div></section>`;
 }
 
 function _pmRender(){
@@ -15338,33 +15338,63 @@ function _pmDirKey(l){
   return _pmDirLinked(l.kind) ? [l.kind,l.sheetId,l.tabName,l.rowIndex,l.amount].join('|')
     : ['external_work',String(l.workName||'').replace(/\s+/g,' ').trim().toLowerCase(),String(l.bankAccount||'').replace(/\D/g,''),l.amount].join('|');
 }
-function _pmDirectSum(){ return (STATE.pmDirect||[]).reduce((a,l)=>a+(Number(l.amount)||0),0); }
+const _pmDirBank=l=>(l&&l.bank)||'kbank';   // 차액·보상은 언제나 케이뱅크 · 밖 작업은 담을 때 고른 은행
+const _pmDirBankName=b=>b==='hana'?'하나은행':'케이뱅크';
+function _pmDirLines(bank){ return (STATE.pmDirect||[]).filter(l=>_pmDirBank(l)===bank); }
+function _pmDirectSum(bank){ return (bank?_pmDirLines(bank):(STATE.pmDirect||[])).reduce((a,l)=>a+(Number(l.amount)||0),0); }
+/** 목록 묶음 — 같은 붙여넣기(같은 은행·작업 이름·사유)의 밖 작업 줄은 한 묶음으로 접어 보인다(수백 줄을 한 줄씩 늘어놓지 않는다) · 연결 종류는 줄마다 */
+function _pmDirGroups(){
+  const gs=[], idx=new Map();
+  (STATE.pmDirect||[]).forEach((l,i)=>{
+    const k=_pmDirLinked(l.kind)?'L|'+l.id:['E',_pmDirBank(l),l.workName,l.reason].join('|');
+    let g=idx.get(k); if(!g){ g={key:k,kind:l.kind,bank:_pmDirBank(l),workName:l.workName,reason:l.reason,items:[]}; idx.set(k,g); gs.push(g); }
+    g.items.push({l,i});
+  });
+  return gs;
+}
 
 /* ── 목록(내려받기 전에 뺄 수 있다) ── */
 function _pmDirectListHtml(){
   const list=STATE.pmDirect||[];
   if(!list.length) return '';
-  const rows=list.map((l,i)=>{
+  const open=STATE.pmDirOpen||(STATE.pmDirOpen={});
+  const lineRow=(l,i,sub)=>{
     const who=_pmDirLinked(l.kind)
       ? `<b>${esc(l.name||'')}</b><span class="pmdirsub">${esc(l.workLabel||'')} · ${esc(l.bankName||'')} …${esc(l.accountTail||'')}</span>`
-      : `<b>${esc(l.workName||'')}</b><span class="pmdirsub">${esc(l.accountHolder||'')} · ${esc(l.bankName||'')} …${esc(String(l.bankAccount||'').slice(-4))}${l.manualRef?` · 선지급 줄 연결`:''}</span>`;
-    return `<div class="pmdirrow${STATE.pmDirectErr===i?' err':''}" data-pdi="${i}"><span class="pmdirbadge">직접</span><span class="pmdirkind">${esc(_pmDirKindName(l.kind))}</span>`
+      : `<b>${esc(l.accountHolder||'')}</b><span class="pmdirsub">${esc(l.bankName||'')} …${esc(String(l.bankAccount||'').slice(-4))}${l.allowDuplicate?' · 같은 줄 확인함':''}</span>`;
+    return `<div class="pmdirrow${sub?' sub':''}${STATE.pmDirectErr===l.id?' err':''}" data-pdi="${i}"><span class="pmdirbadge">${sub?'줄':'직접'}</span><span class="pmdirkind">${esc(_pmDirKindName(l.kind))}${_pmDirLinked(l.kind)?' · 케이뱅크':''}</span>`
       +`<span class="pmdirwho">${who}</span><span class="pmdiramt">${_pmNum(l.amount)}원<small>상품 ${_pmNum(l.productAmount)} + 리뷰비 ${_pmNum(l.feeAmount)}</small></span>`
-      +`<span class="pmdirwhy">${esc(l.reason||'')}</span><button type="button" class="btn sm" onclick="_pmDirectRemove(${i})">빼기</button></div>`;
+      +`<span class="pmdirwhy">${sub?'':esc(l.reason||'')}</span><button type="button" class="btn sm" onclick="_pmDirectRemove(${i})">빼기</button></div>`;
+  };
+  const rows=_pmDirGroups().map(g=>{
+    if(_pmDirLinked(g.kind)) return lineRow(g.items[0].l,g.items[0].i,false);
+    const sum=g.items.reduce((a,x)=>a+(Number(x.l.amount)||0),0), isOpen=!!open[g.key], err=g.items.some(x=>STATE.pmDirectErr===x.l.id);
+    const shown=isOpen?g.items.slice(0,200).map(x=>lineRow(x.l,x.i,true)).join('')+(g.items.length>200?`<div class="pmdirmore">…외 ${g.items.length-200}줄은 접어 두었습니다(합계에는 포함)</div>`:''):'';
+    return `<div class="pmdirrow pmdirgrp${err?' err':''}"><span class="pmdirbadge">직접</span><span class="pmdirkind">리뷰웹 밖 작업 · ${_pmDirBankName(g.bank)}</span>`
+      +`<span class="pmdirwho"><b>${esc(g.workName||'')}</b><span class="pmdirsub">${g.items.length}줄</span></span><span class="pmdiramt">${_pmNum(sum)}원<small>${g.items.length}줄 합계</small></span>`
+      +`<span class="pmdirwhy">${esc(g.reason||'')}</span><span class="pmdiracts"><button type="button" class="btn sm" data-k="${esc(g.key)}" onclick="_pmDirToggle(this.dataset.k)">${isOpen?'줄 접기':'줄 보기'}</button><button type="button" class="btn sm" data-k="${esc(g.key)}" onclick="_pmDirectRemoveGroup(this.dataset.k)">전체 빼기</button></span></div>${shown}`;
   }).join('');
+  const per=['kbank','hana'].filter(b=>_pmDirLines(b).length).map(b=>`${_pmDirBankName(b)} ${_pmDirLines(b).length}줄 · ${_pmNum(_pmDirectSum(b))}원`).join(' / ');
   return `<section class="pmdirlist2" aria-label="직접 추가 줄"><div class="pmdirhead"><b>직접 추가 줄 ${list.length}건 · ${_pmNum(_pmDirectSum())}원</b>`
-    +`<span>케이뱅크 서식에 보통 줄과 함께 들어갑니다 · 내려받기 전에는 [빼기]로 뺄 수 있습니다</span></div>${rows}</section>`;
+    +`<span>${esc(per)} — 그 은행 서식의 리뷰웹 줄 뒤에 붙습니다 · 내려받기 전에는 [빼기]로 뺄 수 있습니다</span></div>${rows}</section>`;
 }
 function _pmDirectRemove(i){
   const list=STATE.pmDirect||[]; if(!list[i]) return;
   list.splice(i,1); STATE.pmDirectErr=null; _pmRender();
 }
+function _pmDirectRemoveGroup(key){
+  const keep=[]; const g=_pmDirGroups().find(x=>x.key===key); if(!g) return;
+  const drop=new Set(g.items.map(x=>x.l.id));
+  STATE.pmDirect=(STATE.pmDirect||[]).filter(l=>!drop.has(l.id)); STATE.pmDirectErr=null; _pmRender();
+}
+function _pmDirToggle(key){ const o=STATE.pmDirOpen||(STATE.pmDirOpen={}); o[key]=!o[key]; _pmRender(); }
 
 /* ── 담기 창 ── */
-function _pmDirectOpen(){
-  STATE.pmDirDlg={ kind:'external_work', work:null, row:null, works:null, rows:null };
+function _pmDirectOpen(bank){
+  STATE.pmDirDlg={ kind:'external_work', bank:bank==='hana'?'hana':'kbank', work:null, row:null, works:null, rows:null,
+    text:'', rolesOverride:null, cols:[], notes:[], ambiguous:false, delimiter:'', headerSkipped:false, lines:[], gen:0, busy:false, dirty:false, err:'', view:'all', manual:null };
   _pmDialog({
-    title:'직접 추가 줄', sub:'리뷰웹 밖에서 보내야 하는 돈을 케이뱅크 대량이체에 직접 담습니다. 담은 줄은 목록에 보이고, 내려받기 전에 뺄 수 있습니다.',
+    title:'직접 추가 줄', sub:'리뷰웹 밖에서 보내야 하는 돈을 대량이체 파일에 직접 담습니다. 담은 줄은 목록에 보이고, 내려받기 전에 뺄 수 있습니다.',
     okLabel:'목록에 담기', body:_pmDirectBodyHtml(), onOk:_pmDirectCommit,
   });
   const dlg=document.querySelector('#pmFixOverlay .pmdlg'); if(dlg) dlg.classList.add('pmdirdlg');
@@ -15375,17 +15405,17 @@ function _pmDirectBodyHtml(){
   return `<div class="pmdirform">
     <div class="pmf"><label>종류</label><div class="pmdirkinds" id="pmDirKinds">${kinds}</div></div>
     <div id="pmDirTarget"></div>
-    <div class="pmf"><label>금액</label><div class="pmdiramts">
+    <div class="pmf" id="pmDirAmtBox"><label>금액</label><div class="pmdiramts">
       <label>상품값<input id="pmDirProduct" inputmode="numeric" autocomplete="off" placeholder="0" oninput="_pmDirectSumPaint()"></label>
       <label>리뷰비<input id="pmDirFee" inputmode="numeric" autocomplete="off" placeholder="0" oninput="_pmDirectSumPaint()"></label>
       <span class="pmdirsum" id="pmDirSum">합계 0원</span></div>
       <div class="hint">원 단위 숫자만. 한 줄은 1,000,000원까지입니다(자릿수 실수 방지) — 더 보낼 때는 줄을 나눠 주세요.</div></div>
-    <div class="pmf"><label>사유 <small style="font-weight:600;color:#8B94A1">(필수 · 짧게)</small></label><input id="pmDirReason" maxlength="100" autocomplete="off" placeholder="예) 결제금액이 달라서 차액 지급"></div>
+    <div class="pmf"><label>사유 <small style="font-weight:600;color:#8B94A1">(필수 · 짧게 · 붙여 넣은 줄 전체에 같이 적용)</small></label><input id="pmDirReason" maxlength="100" autocomplete="off" placeholder="예) 블로그 체험단 리뷰비 · 결제금액이 달라서 차액 지급"></div>
   </div>`;
 }
 function _pmDirectKind(k){
   const d=STATE.pmDirDlg; if(!d || d.kind===k) return;
-  d.kind=k; d.work=null; d.row=null; d.rows=null; d.manual=null;
+  d.kind=k; d.work=null; d.row=null; d.rows=null; d.manual=null; d.gen++;
   _pmDirectSections();
 }
 function _pmDirectSumPaint(){
@@ -15393,11 +15423,12 @@ function _pmDirectSumPaint(){
   const p=_pmDirAmt((document.getElementById('pmDirProduct')||{}).value), f=_pmDirAmt((document.getElementById('pmDirFee')||{}).value);
   el.textContent='합계 '+_pmNum(p+f)+'원';
 }
-/** 종류에 따라 바뀌는 칸만 다시 그린다(금액·사유 입력칸은 그대로 — 입력 중인 글이 지워지지 않게) */
+/** 종류에 따라 바뀌는 칸만 다시 그린다(사유 입력칸은 그대로 — 입력 중인 글이 지워지지 않게) */
 function _pmDirectSections(){
   const d=STATE.pmDirDlg; if(!d) return;
   document.querySelectorAll('#pmDirKinds .pmdirkindbtn').forEach(b=>{ const on=b.dataset.k===d.kind; b.classList.toggle('on',on); b.setAttribute('aria-pressed',String(on)); });
   const box=document.getElementById('pmDirTarget'); if(!box) return;
+  const amt=document.getElementById('pmDirAmtBox'); if(amt) amt.style.display=_pmDirLinked(d.kind)?'':'none';
   if(_pmDirLinked(d.kind)){
     box.innerHTML=`<div class="pmf"><label>작업</label>
         <input id="pmDirWorkQ" type="search" autocomplete="off" placeholder="작업 이름 검색 (케이뱅크로 입금 완료된 줄이 있는 작업)" oninput="_pmDirWorkSearch(this.value)">
@@ -15405,31 +15436,196 @@ function _pmDirectSections(){
       <div class="pmf" id="pmDirRowBox" style="display:none"><label id="pmDirRowLabel">리뷰어</label>
         <input id="pmDirRowQ" type="search" autocomplete="off" placeholder="리뷰어 이름 검색" oninput="_pmDirRowSearch(this.value)">
         <div class="pmdirpick" id="pmDirRowList"></div></div>
-      <div class="pmwho" id="pmDirWho" style="display:none"></div>`;
+      <div class="pmwho" id="pmDirWho" style="display:none"></div>
+      <div class="hint">결제금액 차액·반품·보상은 <b>케이뱅크</b> 대량이체에만 담깁니다(연결한 줄의 케이뱅크 입금 계좌로 나가기 때문입니다).</div>`;
     _pmDirWorkSearch('');
   }else{
-    const ml=STATE.pmPrefund && !STATE.pmPrefund.error && Array.isArray(STATE.pmPrefund.manualLines) ? STATE.pmPrefund.manualLines : null;
-    const mlHtml = ml===null ? '' : (ml.length
-      ? `<div class="pmf"><label>인트라넷 선지급 줄 <small style="font-weight:600;color:#8B94A1">(고르면 그 줄에 나간 돈으로 셉니다 · 고르지 않아도 됩니다)</small></label>
-          <select id="pmDirManual" onchange="_pmDirManualPick(this.value)"><option value="">연결하지 않음 (미리 보낸 돈 없이)</option>${ml.map(m=>`<option value="${esc(m.id)}">${esc(m.label)} · 남은 돈 ${m.remaining==null?'-':_pmNum(m.remaining)}원</option>`).join('')}</select></div>`
-      : `<div class="pmf"><div class="hint">인트라넷에 등록된 「리뷰웹 밖 작업」 선지급 줄이 없습니다 — 작업 이름만 적습니다.</div></div>`);
-    box.innerHTML=`<div class="pmf"><label>작업 이름</label><input id="pmDirWorkName" maxlength="60" autocomplete="off" placeholder="예) 12월 블로그체험단 가짜식당"></div>${mlHtml}
-      <div class="pmf"><label>받는 사람</label><div class="pmdirbank">
-        <input id="pmDirBank" autocomplete="off" placeholder="은행 (예: 국민은행)" list="pmDirBankList">
-        <input id="pmDirHolder" autocomplete="off" placeholder="예금주">
-        <input id="pmDirAcct" inputmode="numeric" autocomplete="off" placeholder="계좌번호 (숫자)">
-        <input id="pmDirAcct2" inputmode="numeric" autocomplete="off" placeholder="계좌번호 한 번 더">
-        <input id="pmDirMemo" maxlength="12" autocomplete="off" placeholder="받는분 통장표시 (선택)"></div>
-        <datalist id="pmDirBankList">${PM_DIRECT_BANK_HINTS.map(n=>`<option value="${n}">`).join('')}</datalist>
-        <div class="hint">은행 이름은 정식 이름과 정확히 같아야 합니다(비슷한 이름을 추측하지 않습니다). 계좌번호는 틀리면 남의 계좌로 가므로 두 번 적습니다.</div></div>`;
+    box.innerHTML=`<div class="pmf"><label>보낼 은행 <small style="font-weight:600;color:#8B94A1">(내려받을 대량이체 파일 — 잔액을 보고 고르세요)</small></label>
+        <div class="pmdirbankpick" id="pmDirBankPick" role="group" aria-label="보낼 은행">${['kbank','hana'].map(b=>`<button type="button" class="pmdirkindbtn" data-b="${b}" aria-pressed="false" onclick="_pmDirBankPick('${b}')"><b>${_pmDirBankName(b)}</b><span>${b==='hana'?'하나은행 파일(.xls)에 리뷰웹 줄 뒤로 붙습니다':'케이뱅크 파일(.xlsx)에 리뷰웹 줄 뒤로 붙습니다'}</span></button>`).join('')}</div></div>
+      <div class="pmf"><label>붙여넣기 <small style="font-weight:600;color:#8B94A1">구글 시트(리뷰웹 밖 작업)에서 은행 · 계좌 · 예금주 · 이체금액 칸을 끌어서 복사해 그대로 붙여 넣으세요</small></label>
+        <textarea id="pmDirPaste" class="pmdirpaste" rows="6" spellcheck="false" autocomplete="off" oninput="_pmDirPasteChanged()" placeholder="예)&#10;국민은행&#9;110-123-456789&#9;홍길동&#9;30,000&#10;신한은행&#9;110123456780&#9;김가짜&#9;25,000&#10;&#10;머리글 줄은 건너뜁니다 · 탭·쉼표·공백 여러 칸으로 나뉜 글도 읽습니다"></textarea>
+        <div class="hint">한 번에 2,000줄까지 · 한 줄 1,000,000원까지. 칸 순서가 달라도 모양(은행 이름·계좌 숫자·금액)으로 알아봅니다 — 잘못 읽었으면 아래에서 칸 역할을 바꾸세요.</div></div>
+      <div id="pmDirMap"></div>
+      <div id="pmDirPrev"></div>
+      <div class="pmf"><label>작업 이름 <small style="font-weight:600;color:#8B94A1">(필수 · 붙여 넣은 줄 전체)</small></label><input id="pmDirWorkName" maxlength="60" autocomplete="off" placeholder="예) 12월 블로그체험단 가짜식당" oninput="_pmDirWorkNameChanged()"></div>
+      <div id="pmDirManualBox"></div>`;
+    _pmDirBankPick(d.bank);
+    _pmDirPrevFull();
   }
 }
 const PM_DIRECT_BANK_HINTS=['국민은행','신한은행','우리은행','하나은행','NH농협은행','기업은행','카카오뱅크','케이뱅크','토스뱅크','SC제일은행','새마을금고','우체국','신협','수협은행','부산은행','대구은행','광주은행','전북은행','경남은행','제주은행'];
+function _pmDirManualHtml(d){
+  if(d.bank!=='kbank') return `<div class="pmf"><div class="hint">하나은행 줄은 인트라넷 선지급 줄과 연결하지 않습니다(미리 보낸 돈은 케이뱅크 통장에 있습니다).</div></div>`;
+  const ml=STATE.pmPrefund && !STATE.pmPrefund.error && Array.isArray(STATE.pmPrefund.manualLines) ? STATE.pmPrefund.manualLines : null;
+  return ml===null ? '' : (ml.length
+    ? `<div class="pmf"><label>인트라넷 선지급 줄 <small style="font-weight:600;color:#8B94A1">(고르면 그 줄에 나간 돈으로 셉니다 · 고르지 않아도 됩니다)</small></label>
+        <select id="pmDirManual" onchange="_pmDirManualPick(this.value)"><option value="">연결하지 않음 (미리 보낸 돈 없이)</option>${ml.map(m=>`<option value="${esc(m.id)}"${d.manual&&d.manual.id===m.id?' selected':''}>${esc(m.label)} · 남은 돈 ${m.remaining==null?'-':_pmNum(m.remaining)}원</option>`).join('')}</select></div>`
+    : `<div class="pmf"><div class="hint">인트라넷에 등록된 「리뷰웹 밖 작업」 선지급 줄이 없습니다 — 작업 이름만 적습니다.</div></div>`);
+}
+function _pmDirBankPick(b){
+  const d=STATE.pmDirDlg; if(!d||_pmDirLinked(d.kind)) return;
+  d.bank=b==='hana'?'hana':'kbank'; if(d.bank!=='kbank') d.manual=null;
+  document.querySelectorAll('#pmDirBankPick .pmdirkindbtn').forEach(x=>{ const on=x.dataset.b===d.bank; x.classList.toggle('on',on); x.setAttribute('aria-pressed',String(on)); });
+  const mb=document.getElementById('pmDirManualBox'); if(mb) mb.innerHTML=_pmDirManualHtml(d);
+}
+
+/* ── 붙여넣기 미리보기 ──
+   해석·문제 찾기는 서버(utils/directPasteParse — 은행 이름 표·계좌 정규화 단일 출처)가 한다. 화면은 받은 대로 그리고, 직원이 고친 줄을 다시 보내 검사한다.
+   ★ 빨간 줄이 하나라도 있으면 담기지 않는다 — 고치거나 빼야 한다(조용히 빼고 나머지를 담지 않는다). */
+const PM_DIR_ROLES=[['bank','은행'],['account','계좌'],['holder','예금주'],['product','금액(상품값)'],['fee','리뷰비'],['skip','쓰지 않음']];
+const PM_DIR_PROBLEM={
+  bank_missing:'은행이 비어 있습니다', bank_unknown:'은행 이름을 알 수 없습니다 — 정식 이름이나 표에 있는 별칭으로 고쳐 주세요', account_missing:'계좌번호가 비어 있습니다',
+  account_bad:'계좌번호는 숫자 8~16자리여야 합니다', holder_missing:'예금주가 비어 있습니다', amount_zero:'금액이 0원입니다', amount_bad:'금액은 0보다 큰 정수(원)여야 합니다',
+  amount_too_big:'한 줄은 1,000,000원까지입니다', dup_in_paste:'붙여 넣은 글 안에 같은 줄이 있습니다', dup_staged:'이미 목록에 담아 둔 같은 줄이 있습니다', dup_existing:'같은 작업·계좌·금액이 이미 다른 대량이체에 있습니다',
+};
+const _pmDirIsDup=p=>/^dup_/.test(p);
+const _pmDirRowRed=r=>((r&&r.problems)||[]).filter(p=>!(r.dupOk&&_pmDirIsDup(p)));
+function _pmDirProbText(r){
+  return _pmDirRowRed(r).map(p=>{
+    let t=PM_DIR_PROBLEM[p]||p;
+    if(p==='dup_existing'&&r.dupExistingStatus) t+=r.dupExistingStatus==='paid'?' (입금 완료)':' (대기 중)';
+    return t;
+  }).join(' · ');
+}
+function _pmDirLineFromServer(sr,prev){
+  const keep=prev||{};
+  return { n:sr.n, cells:prev?(keep.cells||[]):(sr.cells||[]),
+    bankIn: prev?keep.bankIn:(sr.bankRaw||''), accountIn: prev?keep.accountIn:(sr.accountRaw||''), holderIn: prev?keep.holderIn:(sr.accountHolder||''),
+    productIn: prev?keep.productIn:(sr.productRaw!=null?sr.productRaw:(sr.productAmount||'')), feeIn: prev?keep.feeIn:(sr.feeRaw!=null?sr.feeRaw:(sr.feeAmount||'')),
+    dupOk: prev?!!keep.dupOk:false, problems:(sr.problems||[]).slice(), dupExistingStatus:sr.dupExistingStatus||'',
+    bankName:sr.bankName||'', bankCode:sr.bankCode||'', bankAccount:sr.bankAccount||'', accountHolder:sr.accountHolder||'',
+    productAmount:Number(sr.productAmount)||0, feeAmount:Number(sr.feeAmount)||0, amount:Number(sr.amount)||0 };
+}
+/** 이미 목록에 담아 둔 같은 줄(같은 작업 이름·계좌·금액)은 화면이 알려 준다(서버 확인과 별개 — 서버는 대기/입금 완료 줄을 본다) */
+function _pmDirMarkStaged(d){
+  const wn=String((document.getElementById('pmDirWorkName')||{}).value||'').replace(/\s+/g,' ').trim().toLowerCase();
+  const have=new Set((STATE.pmDirect||[]).filter(l=>l.kind==='external_work').map(l=>[String(l.workName||'').replace(/\s+/g,' ').trim().toLowerCase(),String(l.bankAccount||'').replace(/\D/g,''),l.amount].join('|')));
+  for(const r of d.lines){
+    r.problems=(r.problems||[]).filter(p=>p!=='dup_staged');
+    if(wn&&r.bankAccount&&r.amount&&have.has([wn,r.bankAccount,r.amount].join('|'))) r.problems.push('dup_staged');
+  }
+}
+function _pmDirRevalBody(d){
+  const wn=String((document.getElementById('pmDirWorkName')||{}).value||'').trim();
+  return { workName:wn, rows:d.lines.map(r=>({ n:r.n, bankName:r.bankIn, bankAccount:r.accountIn, accountHolder:r.holderIn, productAmount:r.productIn, feeAmount:r.feeIn, dupOk:!!r.dupOk })) };
+}
+async function _pmDirPreview(mode){   // mode: 'text' (붙여넣은 글을 처음부터 해석) | 'rows' (직원이 고친 줄 다시 검사)
+  const d=STATE.pmDirDlg; if(!d||d.kind!=='external_work') return;
+  const gen=++d.gen; d.busy=true; d.err=''; _pmDirPrevBusy();
+  const wn=String((document.getElementById('pmDirWorkName')||{}).value||'').trim();
+  const body=mode==='rows'?_pmDirRevalBody(d):{ text:d.text, workName:wn, ...(d.rolesOverride?{roles:d.rolesOverride}:{}) };
+  let r=null; try{ r=await api('/api/trackb/payment/direct/paste-preview',{ method:'POST', body:JSON.stringify(body) }); }catch(_){}
+  if(STATE.pmDirDlg!==d||gen!==d.gen) return;   // 늦게 온 응답은 버린다
+  d.busy=false;
+  if(!r||!r.ok){
+    d.err=(r&&r.error)||'미리보기를 불러오지 못했습니다. 잠시 뒤 다시 붙여 넣어 주세요.';
+    if(mode==='text'){ d.lines=[]; d.cols=[]; d.notes=[]; }
+    d.dirty=true; _pmDirPrevFull(); return;
+  }
+  if(mode==='rows'){
+    const byN=new Map(d.lines.map(x=>[x.n,x]));
+    d.lines=(r.rows||[]).map(sr=>_pmDirLineFromServer(sr,byN.get(sr.n)));
+  }else{
+    d.lines=(r.rows||[]).map(sr=>_pmDirLineFromServer(sr,null));
+    d.cols=r.columns||[]; d.notes=r.notes||[]; d.ambiguous=!!r.ambiguous; d.delimiter=r.delimiter||''; d.headerSkipped=!!r.headerSkipped; d.roles=r.roles||[];
+  }
+  d.dirty=false; _pmDirMarkStaged(d);
+  if(mode==='text') _pmDirPrevFull(); else _pmDirPrevStatus();
+}
+let _pmDirPasteTimer=null, _pmDirRevalTimer=null;
+function _pmDirPasteChanged(){
+  const d=STATE.pmDirDlg; if(!d) return;
+  d.text=String((document.getElementById('pmDirPaste')||{}).value||'');
+  d.rolesOverride=null; d.dirty=true; d.err='';   // 새로 붙여 넣으면 칸 역할은 처음부터 다시 알아맞힌다
+  clearTimeout(_pmDirPasteTimer);
+  if(!d.text.trim()){ d.lines=[]; d.cols=[]; d.notes=[]; d.dirty=false; d.gen++; _pmDirPrevFull(); return; }
+  _pmDirPasteTimer=setTimeout(()=>_pmDirPreview('text'),300);
+}
+function _pmDirWorkNameChanged(){   // 작업 이름이 바뀌면 「이미 있는 같은 줄」 판정이 달라진다 — 줄이 있으면 다시 검사
+  const d=STATE.pmDirDlg; if(!d||!d.lines.length) return;
+  d.dirty=true; clearTimeout(_pmDirRevalTimer); _pmDirRevalTimer=setTimeout(()=>_pmDirPreview('rows'),400);
+}
+function _pmDirRoleSet(col,role){
+  const d=STATE.pmDirDlg; if(!d) return;
+  const roles=(d.cols||[]).map(c=>c.role); roles[col]=role;
+  d.rolesOverride=roles; d.dirty=true; _pmDirPreview('text');
+}
+function _pmDirEdit(i,f,v){
+  const d=STATE.pmDirDlg; const r=d&&d.lines[i]; if(!r) return;
+  r[f]=v; r.dupOk=false; d.dirty=true;
+  clearTimeout(_pmDirRevalTimer); _pmDirRevalTimer=setTimeout(()=>_pmDirPreview('rows'),400);
+  _pmDirPrevSummary();
+}
+function _pmDirLineRemove(i){
+  const d=STATE.pmDirDlg; if(!d||!d.lines[i]) return;
+  d.lines.splice(i,1); d.dirty=true; _pmDirPrevFull();
+  clearTimeout(_pmDirRevalTimer); if(d.lines.length) _pmDirRevalTimer=setTimeout(()=>_pmDirPreview('rows'),200); else d.dirty=false;
+}
+function _pmDirDupOk(i){ const d=STATE.pmDirDlg; if(!d||!d.lines[i]) return; d.lines[i].dupOk=true; _pmDirPrevStatus(); }
+function _pmDirView(v){ const d=STATE.pmDirDlg; if(!d) return; d.view=v; _pmDirPrevFull(); }
+
+function _pmDirPrevBusy(){ const el=document.getElementById('pmDirPrevSum'); if(el) el.classList.add('busy'); }
+function _pmDirPrevSummary(){
+  const d=STATE.pmDirDlg, el=document.getElementById('pmDirPrevSum'); if(!d||!el) return;
+  const red=d.lines.filter(r=>_pmDirRowRed(r).length).length, sum=d.lines.reduce((a,r)=>a+(Number(r.amount)||0),0);
+  el.classList.remove('busy'); el.classList.toggle('bad',red>0||!!d.err);
+  el.innerHTML=d.err?esc(d.err)
+    :`<b>${_pmNum(d.lines.length)}줄</b> · 합계 <b>${_pmNum(sum)}원</b> · `+(red?`<span class="pmdirbadtxt">문제 ${_pmNum(red)}줄 — 고치거나 빼야 담을 수 있습니다</span>`:'<span class="pmdirgoodtxt">문제 없음</span>')
+      +(d.headerSkipped?' · 머리글 줄은 건너뛰었습니다':'')+(d.dirty&&!d.busy?' · 다시 확인하는 중…':'');
+}
+/** 줄마다 문제·합계만 갱신한다(입력칸은 그대로 — 고치는 중인 글이 지워지지 않게) */
+function _pmDirPrevStatus(){
+  const d=STATE.pmDirDlg; if(!d) return;
+  d.lines.forEach((r,i)=>{
+    const el=document.querySelector(`#pmDirPrev [data-i="${i}"]`); if(!el) return;
+    const red=_pmDirRowRed(r), why=_pmDirProbText(r);
+    el.classList.toggle('red',red.length>0); el.classList.toggle('ok',red.length===0&&(r.problems||[]).some(_pmDirIsDup)&&!!r.dupOk);
+    const w=el.querySelector('.pmdirprwhy'); if(w) w.textContent=why||((r.problems||[]).some(_pmDirIsDup)&&r.dupOk?'같은 줄 — 확인하고 담기로 했습니다':'');
+    const res=el.querySelector('.pmdirres'); if(res) res.textContent=r.bankCode?`→ ${r.bankName} (${r.bankCode})`:'';
+    const sm=el.querySelector('.pmdirprsum'); if(sm) sm.textContent=_pmNum(r.amount||0);
+    const dup=el.querySelector('.pmdirdupbtn'); if(dup) dup.style.display=(r.problems||[]).some(_pmDirIsDup)&&!r.dupOk&&red.every(_pmDirIsDup)?'':'none';
+  });
+  _pmDirPrevSummary();
+}
+function _pmDirMapHtml(d){
+  if(!d.cols||!d.cols.length) return '';
+  const first=d.lines[0]||{cells:[]};
+  const chips=d.cols.map((c,i)=>`<div class="pmdircol"><select aria-label="칸 ${i+1} 역할" onchange="_pmDirRoleSet(${i},this.value)">${PM_DIR_ROLES.map(([v,n])=>`<option value="${v}"${c.role===v?' selected':''}>${n}</option>`).join('')}</select><span title="${esc(first.cells[i]||'')}">${esc(c.header||first.cells[i]||'(빈 칸)')}</span></div>`).join('');
+  return `<div class="pmf"><label>칸 읽기 <small style="font-weight:600;color:${d.ambiguous?'#9A6108':'#1F7A4D'}">${d.ambiguous?'⚠ 자동으로 읽었지만 확인이 필요합니다':'✓ 자동으로 읽었습니다'}</small></label>
+    <div class="pmdircols">${chips}</div>${(d.notes||[]).length?`<div class="pmdirnote">${d.notes.map(n=>esc(n)).join('<br>')}</div>`:''}</div>`;
+}
+const PM_DIR_RENDER_MAX=300;
+function _pmDirPrevFull(){
+  const d=STATE.pmDirDlg; const box=document.getElementById('pmDirPrev'), map=document.getElementById('pmDirMap'); if(!d||!box) return;
+  if(map) map.innerHTML=_pmDirMapHtml(d);
+  if(!d.lines.length){ box.innerHTML=d.err?`<div class="pmdirsum2 bad" id="pmDirPrevSum">${esc(d.err)}</div>`:''; return; }
+  const redIdx=new Set(d.lines.map((r,i)=>_pmDirRowRed(r).length?i:-1).filter(i=>i>=0));
+  let show=d.lines.map((_,i)=>i);
+  if(d.view==='problems') show=show.filter(i=>redIdx.has(i));
+  else if(d.lines.length>PM_DIR_RENDER_MAX){ const rest=Math.max(50,PM_DIR_RENDER_MAX-redIdx.size); let n=0; show=show.filter(i=>redIdx.has(i)||(n++<rest)); }
+  const inp=(i,f,v,ph,extra)=>`<input data-f="${f}" value="${esc(v==null?'':v)}" placeholder="${ph}" autocomplete="off" ${extra||''} oninput="_pmDirEdit(${i},'${f}',this.value)">`;
+  const rows=show.map(i=>{
+    const r=d.lines[i], red=_pmDirRowRed(r);
+    return `<div class="pmdirpr${red.length?' red':''}" data-i="${i}"><span class="pmdirprn">${r.n}</span>`
+      +`<span class="pmdirprbank">${inp(i,'bankIn',r.bankIn,'은행')}<small class="pmdirres">${r.bankCode?'→ '+esc(r.bankName)+' ('+esc(r.bankCode)+')':''}</small></span>`
+      +inp(i,'accountIn',r.accountIn,'계좌번호','inputmode="numeric"')+inp(i,'holderIn',r.holderIn,'예금주')
+      +inp(i,'productIn',r.productIn,'금액(상품값)','inputmode="numeric"')+inp(i,'feeIn',r.feeIn,'리뷰비','inputmode="numeric"')
+      +`<span class="pmdirprsum">${_pmNum(r.amount||0)}</span><span class="pmdirprwhy">${esc(_pmDirProbText(r))}</span>`
+      +`<span class="pmdirpracts"><button type="button" class="btn sm pmdirdupbtn" style="display:${(r.problems||[]).some(_pmDirIsDup)&&!r.dupOk&&red.every(_pmDirIsDup)?'':'none'}" onclick="_pmDirDupOk(${i})">그래도 담기</button><button type="button" class="btn sm" onclick="_pmDirLineRemove(${i})">빼기</button></span></div>`;
+  }).join('');
+  const hidden=d.view==='problems'?0:d.lines.length-show.length;
+  box.innerHTML=`<div class="pmdirsum2" id="pmDirPrevSum"></div>
+    <div class="pmdirviews"><button type="button" class="btn sm${d.view!=='problems'?' on':''}" onclick="_pmDirView('all')">전체 줄</button><button type="button" class="btn sm${d.view==='problems'?' on':''}" onclick="_pmDirView('problems')">문제 줄만</button></div>
+    <div class="pmdirprev" role="table" aria-label="붙여 넣은 줄 미리보기"><div class="pmdirprhead"><span>#</span><span>은행</span><span>계좌번호</span><span>예금주</span><span>금액(상품값)</span><span>리뷰비</span><span>합계</span><span>문제</span><span></span></div>${rows||'<div class="pmdirmore">문제 있는 줄이 없습니다.</div>'}</div>
+    ${hidden?`<div class="pmdirmore">…문제 없는 ${_pmNum(hidden)}줄은 접어 두었습니다(합계에는 포함 · 위 「전체 줄」을 눌러도 처음 ${PM_DIR_RENDER_MAX}줄까지 보입니다)</div>`:''}`;
+  _pmDirPrevSummary();
+}
+
 function _pmDirManualPick(id){
   const d=STATE.pmDirDlg; if(!d) return;
   const ml=(STATE.pmPrefund&&STATE.pmPrefund.manualLines)||[]; const m=ml.find(x=>x.id===id)||null;
   d.manual=m;
-  const nm=document.getElementById('pmDirWorkName'); if(m && nm && !nm.value.trim()) nm.value=m.label;
+  const nm=document.getElementById('pmDirWorkName'); if(m && nm && !nm.value.trim()){ nm.value=m.label; _pmDirWorkNameChanged(); }
 }
 /* 작업 검색 — 입력칸 DOM 은 다시 만들지 않는다(한글 조합 보호) · 늦게 온 응답은 버린다 */
 function _pmDirWorkSearch(q){
@@ -15489,28 +15685,20 @@ function _pmDirWhoPaint(){
 function _pmDirectCommit(){
   const d=STATE.pmDirDlg; if(!d) return false;
   const v=id=>String((document.getElementById(id)||{}).value||'').trim();
-  const productAmount=_pmDirAmt(v('pmDirProduct')), feeAmount=_pmDirAmt(v('pmDirFee')), amount=productAmount+feeAmount, reason=v('pmDirReason');
   const no=m=>{ toast(m,2600); return false; };
+  if(d.kind==='external_work') return _pmDirExtCommit(d,v,no);
+  const productAmount=_pmDirAmt(v('pmDirProduct')), feeAmount=_pmDirAmt(v('pmDirFee')), amount=productAmount+feeAmount, reason=v('pmDirReason');
   if(amount<=0) return no('금액이 0원입니다 — 상품값이나 리뷰비를 적어 주세요.');
   if(amount>1000000) return no('한 줄은 1,000,000원까지입니다 — 자릿수를 확인하거나 줄을 나눠 주세요.');
   if(!reason) return no('사유를 적어 주세요(짧게).');
-  const line={ id:'d'+(++_pmDirSeq), kind:d.kind, reason, productAmount, feeAmount, amount, allowDuplicate:false };
-  if(_pmDirLinked(d.kind)){
-    if(!d.work) return no('작업을 먼저 골라 주세요.');
-    if(!d.row) return no('리뷰어 줄을 골라 주세요.');
-    Object.assign(line,{ sheetId:d.work.sheetId, tabName:d.work.tabName, rowIndex:d.row.rowIndex, workLabel:d.work.label, name:d.row.reviewerName||'', bankName:d.row.bankName||'', accountTail:d.row.accountTail||'' });
-  }else{
-    const workName=v('pmDirWorkName'), bankName=v('pmDirBank'), holder=v('pmDirHolder'), a1=v('pmDirAcct').replace(/\D/g,''), a2=v('pmDirAcct2').replace(/\D/g,'');
-    if(!workName) return no('리뷰웹 밖 작업 이름을 적어 주세요.');
-    if(!bankName||!holder||!a1) return no('받는 사람의 은행·예금주·계좌번호를 모두 적어 주세요.');
-    if(a1.length<8||a1.length>16) return no('계좌번호는 숫자 8~16자리로 적어 주세요.');
-    if(a1!==a2) return no('계좌번호 두 칸이 서로 다릅니다 — 다시 확인해 주세요.');
-    Object.assign(line,{ workName, manualRef:(d.manual&&d.manual.id)||null, bankName, bankAccount:a1, accountHolder:holder, memo:v('pmDirMemo') });
-  }
+  const line={ id:'d'+(++_pmDirSeq), kind:d.kind, bank:'kbank', reason, productAmount, feeAmount, amount, allowDuplicate:false };
+  if(!d.work) return no('작업을 먼저 골라 주세요.');
+  if(!d.row) return no('리뷰어 줄을 골라 주세요.');
+  Object.assign(line,{ sheetId:d.work.sheetId, tabName:d.work.tabName, rowIndex:d.row.rowIndex, workLabel:d.work.label, name:d.row.reviewerName||'', bankName:d.row.bankName||'', accountTail:d.row.accountTail||'' });
   // 같은 줄 안내 — 서버도 다시 막는다(allowDuplicate 가 없으면 회차 자체를 안 만든다)
   const k=_pmDirKey(line);
   const dupList=(STATE.pmDirect||[]).some(x=>_pmDirKey(x)===k);
-  const dupDb=_pmDirLinked(d.kind) && ((d.row&&d.row.directLines)||[]).some(x=>x.kind===d.kind&&Number(x.amount)===amount);
+  const dupDb=((d.row&&d.row.directLines)||[]).some(x=>x.kind===d.kind&&Number(x.amount)===amount);
   if(dupList||dupDb){
     if(!confirm('같은 줄이 이미 있습니다'+(dupList?' (목록에 같은 줄이 있습니다)':' (이 리뷰어에게 같은 종류·같은 금액이 이미 담겨 있습니다)')+'.\n\n그래도 추가할까요? 같은 돈이 두 번 나갈 수 있습니다.')) return false;
     line.allowDuplicate=true;
@@ -15520,19 +15708,39 @@ function _pmDirectCommit(){
   _pmRender();
   return true;
 }
+/** 리뷰웹 밖 작업 — 붙여 넣은 줄 전체를 한 묶음으로. 빨간 줄이 하나라도 있으면 아무것도 담지 않는다. */
+function _pmDirExtCommit(d,v,no){
+  const workName=v('pmDirWorkName'), reason=v('pmDirReason');
+  if(!d.lines||!d.lines.length) return no('붙여 넣은 줄이 없습니다 — 구글 시트에서 은행·계좌·예금주·이체금액 칸을 복사해 붙여 넣어 주세요.');
+  if(d.busy||d.dirty) return no('줄을 확인하는 중입니다 — 잠시 뒤 다시 눌러 주세요.');
+  const red=d.lines.filter(r=>_pmDirRowRed(r).length);
+  if(red.length) return no(`문제가 있는 줄이 ${red.length}건 있습니다 — 빨간 줄을 고치거나 빼야 담을 수 있습니다.`);
+  if(!workName) return no('리뷰웹 밖 작업 이름을 적어 주세요.');
+  if(!reason) return no('사유를 적어 주세요(짧게).');
+  if(d.lines.length>2000) return no('한 번에 2,000줄까지 담을 수 있습니다.');
+  const bank=d.bank==='hana'?'hana':'kbank';
+  const manualRef=bank==='kbank'&&d.manual&&d.manual.id?d.manual.id:null;   // 선지급 줄 연결은 케이뱅크만(미리 보낸 돈이 케이뱅크 통장에 있다)
+  const lines=d.lines.map(r=>({ id:'d'+(++_pmDirSeq), kind:'external_work', bank, reason, workName, manualRef,
+    bankName:r.bankName||r.bankIn, bankAccount:String(r.bankAccount||r.accountIn||'').replace(/\D/g,''), accountHolder:r.holderIn.trim(),
+    productAmount:r.productAmount, feeAmount:r.feeAmount, amount:r.amount, memo:'', allowDuplicate:!!r.dupOk }));
+  (STATE.pmDirect||(STATE.pmDirect=[])).push(...lines);
+  STATE.pmDirectErr=null; STATE.pmDirDlg=null;
+  _pmRender();
+  return true;
+}
 
-/** 내려받기 요청에 실리는 모양(서버가 모든 것을 다시 검증한다) */
-function _pmDirectPayload(){
-  return (STATE.pmDirect||[]).map(l=>_pmDirLinked(l.kind)
+/** 내려받기 요청에 실리는 모양(서버가 모든 것을 다시 검증한다) — 그 은행에 담은 줄만 */
+function _pmDirectPayload(bank){
+  return _pmDirLines(bank||'kbank').map(l=>_pmDirLinked(l.kind)
     ? { kind:l.kind, reason:l.reason, productAmount:l.productAmount, feeAmount:l.feeAmount, sheetId:l.sheetId, tabName:l.tabName, rowIndex:l.rowIndex, allowDuplicate:!!l.allowDuplicate }
     : { kind:l.kind, reason:l.reason, productAmount:l.productAmount, feeAmount:l.feeAmount, workName:l.workName, manualRef:l.manualRef||null,
         bankName:l.bankName, bankAccount:l.bankAccount, accountHolder:l.accountHolder, memo:l.memo||'', allowDuplicate:!!l.allowDuplicate });
 }
-/** 확인창에 직접 추가 줄을 따로 읽어 준다(건수·합계 · 종류별) */
-function _pmDirectConfirmLines(){
-  const list=STATE.pmDirect||[]; if(!list.length) return '';
+/** 확인창에 직접 추가 줄을 따로 읽어 준다(건수·합계 · 종류별) — 그 은행에 담은 줄만 */
+function _pmDirectConfirmLines(bank){
+  const list=_pmDirLines(bank||'kbank'); if(!list.length) return '';
   const byKind=PM_DIRECT_KINDS.map(([k,n])=>{ const xs=list.filter(l=>l.kind===k); return xs.length?`${n} ${xs.length}건(${_pmNum(xs.reduce((a,l)=>a+l.amount,0))}원)`:''; }).filter(Boolean).join(' · ');
-  return `직접 추가 줄 ${list.length}건(${_pmNum(_pmDirectSum())}원): ${byKind}\n(보통 줄과 따로 센 숫자입니다 — 파일에는 같이 들어갑니다)\n\n`;
+  return `직접 추가 줄 ${list.length}건(${_pmNum(_pmDirectSum(bank||'kbank'))}원): ${byKind}\n(보통 줄과 따로 센 숫자입니다 — 파일에는 리뷰웹 줄 뒤에 붙어 같이 들어갑니다)\n\n`;
 }
 
 /* ── 실패한 줄 다시 담기 (보통 경로로 — 직접 줄이 아니다) ── */
@@ -15556,9 +15764,9 @@ async function _pmRetryFailed(i){
   let directBack=0;
   for(const x of (r.direct||[])){
     const line=_pmDirLinked(x.kind)
-      ? { id:'d'+(++_pmDirSeq), kind:x.kind, reason:x.reason||'(다시 담기)', productAmount:x.productAmount, feeAmount:x.feeAmount, amount:x.amount, allowDuplicate:false,
+      ? { id:'d'+(++_pmDirSeq), kind:x.kind, bank:'kbank', reason:x.reason||'(다시 담기)', productAmount:x.productAmount, feeAmount:x.feeAmount, amount:x.amount, allowDuplicate:false,
           sheetId:x.sheetId, tabName:x.tabName, rowIndex:x.rowIndex, workLabel:x.tabLabel||x.tabName, name:x.reviewerName||'', bankName:'', accountTail:'' }
-      : { id:'d'+(++_pmDirSeq), kind:x.kind, reason:x.reason||'(다시 담기)', productAmount:x.productAmount, feeAmount:x.feeAmount, amount:x.amount, allowDuplicate:false,
+      : { id:'d'+(++_pmDirSeq), kind:x.kind, bank:b.bank==='hana'?'hana':'kbank', reason:x.reason||'(다시 담기)', productAmount:x.productAmount, feeAmount:x.feeAmount, amount:x.amount, allowDuplicate:false,
           workName:x.workName, manualRef:x.manualRef||null, bankName:x.bankName, bankAccount:x.bankAccount, accountHolder:x.accountHolder, memo:x.memo||'' };
     const list=STATE.pmDirect||(STATE.pmDirect=[]);
     if(list.some(y=>_pmDirKey(y)===_pmDirKey(line))) continue;
@@ -15596,7 +15804,7 @@ function _pmOpenDualFix(it){
 /* ★★ 확인창은 **무엇이 담기는지**를 그대로 읽어 준다(회차 #18 사고) — 담당자·작업이
    화면 선택과 다르면 여기서 눈에 걸려야 한다. 회차는 만들면 잠기므로, 마지막으로
    되돌릴 수 있는 자리가 이 창이다. */
-function _pmDownloadConfirmText(label, picked, withDirect){
+function _pmDownloadConfirmText(label, picked, directBank){
   const filter=_pmFilterState();
   const works=[...new Set(picked.map(it=>it.tabLabel||it.tabName||_pmWorkKey(it)))];
   const shown=works.slice(0,8).join(', ')+(works.length>8?` 외 ${works.length-8}개`:'');
@@ -15605,7 +15813,7 @@ function _pmDownloadConfirmText(label, picked, withDirect){
     + `담당자: ${_pmManagerLabel(filter.manager)}\n`
     + `작업 ${works.length}개: ${shown}\n\n`
     + _pmPrefundConfirmLines(picked)
-    + (withDirect ? _pmDirectConfirmLines() : '')   // 결정 453 — 직접 추가 줄은 건수·합계를 따로 읽어 준다
+    + (directBank ? _pmDirectConfirmLines(directBank) : '')   // 결정 453 — 직접 추가 줄은 건수·합계를 따로 읽어 준다(그 은행에 담은 줄만)
     + `다운로드하면 이 건들은 잠겨서 다음 목록에 다시 나오지 않습니다.\n`
     + `(잘못 뽑았다면 [대량이체 취소]로 되돌릴 수 있어요)`;
 }
@@ -15622,27 +15830,31 @@ async function _pmDownload(bank){
   // payoutMode = 지금 화면이 본 입금 방식(제품비를 누가 보내는지) — 그 사이 바뀌면 금액 구성이 달라져 서버가 회차를 만들지 않는다(결정 292)
   const rows = picked.map(it=>({sheetId:it.sheetId, tabName:it.tabName, rowIndex:it.rowIndex, payoutFp:it.payoutFp,
     ...(it.payoutMode?{payoutMode:it.payoutMode}:{})}));
-  const directLines = bank==='kbank' ? _pmDirectPayload() : [];   // 결정 453 — 직접 추가 줄은 케이뱅크 회차에만
+  const directLines = _pmDirectPayload(bank);   // 결정 453 — 그 은행에 담은 직접 추가 줄만(차액·보상은 케이뱅크만 · 밖 작업은 담을 때 고른 은행)
+  const sent = _pmDirLines(bank);                 // directLines 와 같은 순서 — 서버가 돌려주는 줄 번호(directIndex)를 화면 줄로 되돌린다
   if(!rows.length && !directLines.length){ toast('담을 건이 없습니다.'); return; }
   const label = (PAY_BANKS.find(b=>b[0]===bank)||[])[1]||bank;
-  if(!confirm(_pmDownloadConfirmText(label, picked, bank==='kbank'))) return;
+  if(!confirm(_pmDownloadConfirmText(label, picked, bank))) return;
   let r = await api('/api/trackb/payment/batch', { method:'POST', body: JSON.stringify({ bank, rows, ...(directLines.length?{directLines}:{}) }) });
-  /* 같은 줄 확인(409) — 직원이 「그래도 추가」를 고른 줄만 allowDuplicate 를 실어 다시 보낸다(서버가 처음부터 다시 검증한다) */
-  while(r && !r.ok && r.code==='direct_duplicate' && Number.isInteger(r.directIndex) && directLines[r.directIndex]){
-    const l=(STATE.pmDirect||[])[r.directIndex];
-    if(!confirm(`같은 줄이 이미 있습니다 — ${l?_pmDirKindName(l.kind)+' '+_pmNum(l.amount)+'원':'직접 추가 줄'}.\n\n그래도 추가할까요? 같은 돈이 두 번 나갈 수 있습니다.`)){ STATE.pmDirectErr=r.directIndex; _pmRender(); return; }
-    directLines[r.directIndex].allowDuplicate=true; if(l) l.allowDuplicate=true;
+  /* 같은 줄 확인(409) — 같은 줄이 여럿이어도 **한 번만** 묻는다(서버가 directIndexes 로 모아 돌려준다). 확인한 줄만 allowDuplicate 를 실어 다시 보낸다(서버가 처음부터 다시 검증한다) */
+  while(r && !r.ok && r.code==='direct_duplicate'){
+    const idxs=(Array.isArray(r.directIndexes)&&r.directIndexes.length?r.directIndexes:[r.directIndex]).filter(i=>Number.isInteger(i)&&sent[i]);
+    if(!idxs.length) break;
+    const sample=sent[idxs[0]];
+    const what=idxs.length===1?`${_pmDirKindName(sample.kind)} ${_pmNum(sample.amount)}원`:`${idxs.length}줄(예: ${sample.accountHolder||sample.name||''} ${_pmNum(sample.amount)}원)`;
+    if(!confirm(`같은 줄이 이미 있습니다 — ${what}.\n\n그래도 추가할까요? 같은 돈이 두 번 나갈 수 있습니다.`)){ STATE.pmDirectErr=sample.id; _pmRender(); return; }
+    idxs.forEach(i=>{ directLines[i].allowDuplicate=true; sent[i].allowDuplicate=true; });
     r = await api('/api/trackb/payment/batch', { method:'POST', body: JSON.stringify({ bank, rows, directLines }) });
   }
   if(!r || !r.ok){
     toast((r&&r.error)||'대량이체 생성 실패', 4200);
-    if(r && Number.isInteger(r.directIndex) && r.directIndex>=0){ STATE.pmDirectErr=r.directIndex; _pmRender(); }   // 어느 줄이 문제인지 목록에서 붉게
+    if(r && Number.isInteger(r.directIndex) && sent[r.directIndex]){ STATE.pmDirectErr=sent[r.directIndex].id; _pmRender(); }   // 어느 줄이 문제인지 목록에서 붉게
     return;
   }
   if((r.skipped||[]).length) toast(`${r.batch.itemCount}건 생성 · ${r.skipped.length}건은 제외됐습니다`);
   await _pmRefile(r.batch.id);
   STATE.pmExcluded = {};
-  if(bank==='kbank'){ STATE.pmDirect=[]; STATE.pmDirectErr=null; }
+  { const gone=new Set(sent.map(l=>l.id)); STATE.pmDirect=(STATE.pmDirect||[]).filter(l=>!gone.has(l.id)); STATE.pmDirectErr=null; }   // 보낸 은행의 줄만 비운다(다른 은행에 담아 둔 줄은 그대로)
   STATE.pmRetryNote=null;
   await _pmLoad(true);
 }
