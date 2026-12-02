@@ -338,7 +338,7 @@ test('L5-4 제출 화면 탭·링크 이름은 「리뷰어 등록」 하나 (se
   assert.ok(!/회원가입|인애드 등록/.test(visible), '화면에 보이는 글에 「회원가입」·「인애드 등록」 없음');
 });
 
-test('?v= — search-app.js 새 판을 받게 올렸다(login-signup · 20261202)', () => {
+test('?v= — search-app.js 새 판을 받게 올렸다(20261202 이후 · 결정 456 이 뒤 이름표를 바꿨다)', () => {
   const v = /js\/search-app\.js\?v=(\d{8})-([\w-]+)/.exec(SEARCH_HTML);
-  assert.ok(v && v[1] >= '20261202' && /login-signup/.test(v[2]), v && v[0]);
+  assert.ok(v && v[1] >= '20261202', v && v[0]);
 });

@@ -4779,6 +4779,12 @@ function _rvFailReason(x, fallback) {
   if (typeof apiFriendlyErrorMessage !== "function" && /[가-힣]/.test(raw)) return raw;
   return _ofFriendlyErr(o, fallback || "제출하지 못했어요. 잠시 후 다시 눌러 주세요.");
 }
+/** ★ 결정 456(L4) — 칸 이름 뒤에 붙는 「이/가」: 마지막 글자 받침으로 고른다(한글이 아니면 「이(가)」). */
+function _rvJosa(word, withBatchim, without) {
+  const c = String(word || "").trim().slice(-1).charCodeAt(0);
+  if (!(c >= 0xAC00 && c <= 0xD7A3)) return withBatchim + "(" + without + ")";
+  return (c - 0xAC00) % 28 ? withBatchim : without;
+}
 /** 실패 결과(업로드·기록 응답 또는 예외)를 쉬운 문구의 Error 로 — catch 에서 다시 바꾸지 않는다. */
 function _rvFailErr(x, fallback) {
   const e = new Error(_rvFailReason(x, fallback));
@@ -4829,7 +4835,7 @@ function _rvFailNoticeShow(btn, title, lines, tail) {
   return el;
 }
 /** 완료 창 제목·[실패한 건 다시 내기] 단추 — 일부만 제출됐을 때만 바꾼다(그 밖엔 종전 모양 「제출 완료!」 · 단추 1개). */
-function _rvSuccessModalPrep(partialLeft) {
+function _rvSuccessModalPrep(partialLeft, headingOnly) {
   const modal = document.getElementById("successModal");
   if (!modal || typeof modal.querySelector !== "function") return;
   const h2 = modal.querySelector("h2");
@@ -4842,6 +4848,7 @@ function _rvSuccessModalPrep(partialLeft) {
     const ic = circle.querySelector("i");
     if (ic) ic.className = partialLeft > 0 ? "fas fa-exclamation" : "fas fa-check";
   }
+  if (headingOnly) return;   // ★ 결정 456(L4) — 동시진행 칸 부분 제출: 머리글·아이콘만 바꾼다(「닫고 실패한 N건 다시 내기」 단추는 여러 건 화면 것이다)
   let rb = document.getElementById("btnSuccessRetryFailed");
   if (!partialLeft) { if (rb && typeof rb.remove === "function") rb.remove(); return; }
   const box = modal.querySelector(".modal-box");
@@ -5151,6 +5158,14 @@ async function _submitReviewSlots(item) {
         coveredKeys.has(s.key) ? `${escHtml(s.label || s.key)} ✓` : `${escHtml(s.label || s.key)} <span style="color:#DC2626">미제출</span>`
       ).join(" / ");
       const missLabels = missing.map(slotLabel).map(escHtml).join(", ");
+      if (dualReview) {
+        // ★ 결정 456(L4) — 동시진행: 큰 글씨 「제출 완료!」가 아니라 「일부만 제출됐어요」(주황 느낌표) · 「을(를)」 대신 칸 이름에 맞춘 이/가 · 어떻게 보완하는지 한 줄
+        const missRaw = missing.map(slotLabel);
+        _rvSuccessModalPrep(missRaw.length || 1, true);
+        document.getElementById("successMessage").innerHTML =
+          `올린 캡처는 저장됐어요.<br><span style="font-size:.82rem">${doneList}</span>`
+          + `<br><span style="font-size:.82rem;color:#DC2626">아직 ${missLabels}${_rvJosa(missRaw[missRaw.length - 1], "이", "가")} 안 올라갔어요. 리뷰 내역에서 이 건을 다시 열어 올려 주세요.</span>`;
+      } else
       document.getElementById("successMessage").innerHTML =
         `일부 캡처가 제출되었습니다.<br><span style="font-size:.82rem">${doneList}</span>`
         + `<br><span style="font-size:.82rem;color:#DC2626">${missLabels} 을(를) 보완 제출하면 완료됩니다.</span>`;

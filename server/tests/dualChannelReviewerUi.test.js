@@ -215,7 +215,7 @@ test('dual review without server channel/role/revision asks for refresh and send
 test('dual review partial completion follows the server decision and a stage conflict never calls legacy paths',async()=>{
  let r=await runReviewSlots(searchSource(),{item:dualItem(),slots:dualSlots(),filesBySlot:{review:[{b64:'QUFB',type:'image/png',size:3}]},
   fetchImpl:stagingServer({'review-complete':()=>({ok:true,json:async()=>({ok:true,complete:false,reasons:['missing_coupang_review'],submittedSlots:['review']})})})});
- assert.match(r.nodes.successMessage.innerHTML,/쿠팡 리뷰 을\(를\) 보완 제출/);assert.equal(r.calls.upload.length+r.calls.post.length,0);
+ assert.match(r.nodes.successMessage.innerHTML,/아직 쿠팡 리뷰가 안 올라갔어요/);   // ★ 결정 456(L4) — 「을(를) 보완 제출」 → 「아직 …이/가 안 올라갔어요」(동시진행만)assert.equal(r.calls.upload.length+r.calls.post.length,0);
  r=await runReviewSlots(searchSource(),{item:dualItem(),slots:dualSlots(),filesBySlot:{review:[{b64:'QUFB',type:'image/png',size:3}]},
   fetchImpl:stagingServer({'review-stage':()=>({ok:false,status:409,json:async()=>({ok:false,code:'review_revision_changed',error:'사진이 바뀌었습니다. 새로고침해주세요.'})})})});
  assert.equal(r.calls.fetch.length,1);assert.equal(r.calls.upload.length+r.calls.post.length,0);assert.match([...r.calls.toast,...r.calls.notice].join(' '),/사진이 바뀌었습니다/);
