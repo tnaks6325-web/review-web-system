@@ -223,6 +223,16 @@ function adapter(db) {
     assert.strictEqual(dl.parseDirectLines(Array.from({ length: 51 }, () => ext())).length, 51, '줄 수 50 제한은 없다');
     assert.throws(() => dl.parseDirectLines(Array.from({ length: 2001 }, () => ext())), e => e.code === 'direct_too_many' && /2,000줄/.test(e.message));
   });
+  await ta('§3c-2 [리뷰 P2] 금액 글자 그대로 들어와도 거부 — 「1,000.50」→100050 · 「-1,500」→1500 처럼 조용히 바뀌지 않는다(숫자 글자만 · 정수만)', async () => {
+    const mk = (v) => () => dl.parseDirectLines([ext({ productAmount: v, feeAmount: 0 })]);
+    for (const v of ['1,000.50', '-1,500', '1,500', '1.5', '1e3', '0x10', ' 12 ', '1 000', '１２３', 'abc', '+5', '--1', '12원']) {
+      assert.throws(mk(v), e => e.code === 'direct_bad_amount', JSON.stringify(v));
+    }
+    assert.strictEqual(dl.parseDirectLines([ext({ productAmount: '1500', feeAmount: '' })])[0].amount, 1500, '숫자만 있는 글자는 정수로');
+    assert.strictEqual(dl.parseDirectLines([ext({ productAmount: 1500, feeAmount: null })])[0].amount, 1500);
+    assert.throws(() => dl.parseDirectLines([lnk('price_diff', 5, { productAmount: '1,000.50' })]), e => e.code === 'direct_bad_amount');
+    assert.throws(() => dl.parseDirectLines([lnk('return_comp', 5, { productAmount: 0, feeAmount: '-1500' })]), e => e.code === 'direct_bad_amount');
+  });
 
   /* ═══ §4 계좌 고정 ═══ */
   await ta('§4 차액·보상은 연결 줄의 마지막 입금 계좌로만 — 복사된 계좌·통장표시·작업 좌표', async () => {

@@ -127,6 +127,20 @@ const _live = (d) => d.grid.filter(r => !_blankRow(r));
     assert.strictEqual(commit(w), true); assert.strictEqual(w.STATE.pmDirect.length, 1);
     assert.strictEqual(w.STATE.pmDirect[0].bank, 'kbank', '차액·보상은 언제나 케이뱅크');
   });
+  await ta('§1c [리뷰 P2] 연결 종류 금액 칸 — 입력한 글자를 그대로 검사한다: 「1,000.50」「-1,500」「12.5」「1e3」·글자 섞임은 거부(조용히 숫자만 남기지 않는다) · 천 단위 쉼표와 끝의 「원」은 허용 · 사유를 보여 준다', () => {
+    const tryAmt = (product, fee = '0') => { const w = world({ dom: dom({ pmDirProduct: product, pmDirFee: fee, pmDirReason: '사유' }), state: { pmDirDlg: linkedDlg() } }); const ok = commit(w); return { ok, w }; };
+    for (const [v, re] of [['1,000.50', /소수점/], ['-1,500', /마이너스|음수/], ['12.5', /소수점/], ['1e3', /숫자와 쉼표/], ['3a000', /숫자와 쉼표/], ['1,00', /쉼표/], ['１２３', /숫자와 쉼표/]]) {
+      const { ok, w } = tryAmt(v); assert.strictEqual(ok, false, v); assert.strictEqual(w.STATE.pmDirect.length, 0, v); assert.match(w.__log.toasts.join('|'), re, v);
+      const f = tryAmt('0', v); assert.strictEqual(f.ok, false, '리뷰비 칸도 같다: ' + v); assert.strictEqual(f.w.STATE.pmDirect.length, 0);
+    }
+    for (const [v, n] of [['1,500', 1500], ['1500원', 1500], [' 1,500 원 ', 1500], ['3000', 3000], ['', 0]]) {
+      const { ok, w } = tryAmt(v, v === '' ? '2000' : '0'); assert.strictEqual(ok, true, JSON.stringify(v)); assert.strictEqual(w.STATE.pmDirect[0].amount, v === '' ? 2000 : n);
+    }
+    // 합계 줄(입력 중 표시)에도 바로 보인다
+    const els = dom({ pmDirProduct: '1,000.50', pmDirFee: '0', pmDirSum: '' }); const w = world({ dom: els, state: { pmDirDlg: linkedDlg() } });
+    run(w, '_pmDirectSumPaint()'); assert.match(els.pmDirSum.textContent, /소수점/);
+    els.pmDirProduct.value = '1,500'; run(w, '_pmDirectSumPaint()'); assert.strictEqual(els.pmDirSum.textContent, '합계 1,500원');
+  });
   await ta('§1b 같은 줄 — 목록·이미 담긴 직접 줄과 같으면 확인(취소하면 안 올라간다 · 확인하면 allowDuplicate)', () => {
     const row = { id: 'i1', rowIndex: 4, reviewerName: '가짜하나', bankName: '국민은행', accountTail: '1002', directLines: [{ kind: 'price_diff', amount: 3000, status: 'paid' }] };
     const w = world({ confirms: [false, true], dom: dom({ pmDirProduct: '3000', pmDirFee: '0', pmDirReason: '사유' }), state: { pmDirDlg: linkedDlg({ row }) } });

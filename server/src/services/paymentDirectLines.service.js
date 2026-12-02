@@ -36,10 +36,12 @@ class DirectLineError extends Error {
 }
 
 const _str = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
+/** 금액 값 → 정수 | null(비어 있음) | NaN(거부). 글자로 오면 **숫자(0-9)만**으로 된 것만 받는다 — 「1,000.50」「-1,500」「1e3」「0x10」「 12 」를 Number() 가 알아서 바꾸지 않게. */
 const _intOrNull = (v) => {
   if (v === '' || v == null) return null;
-  const n = Number(v);
-  return Number.isInteger(n) ? n : NaN;
+  if (typeof v === 'number') return Number.isInteger(v) ? v : NaN;
+  if (typeof v === 'string') return /^\d{1,9}$/.test(v) ? Number(v) : NaN;
+  return NaN;
 };
 
 /**
