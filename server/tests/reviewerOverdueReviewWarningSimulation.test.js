@@ -60,8 +60,12 @@ const target = {
 };
 const pendingItem = { ...target, name: '테스트 리뷰어', isOrderPending: false };
 
+// 결정 454(L11) — 홈의 날짜 글자는 카드 모듈의 한국 시간 도우미(CampCards.kst)를 쓴다. 이 시험은 카드 모듈을 올리지 않으므로 같은 계약의 대역을 둔다
+// (진짜 도우미는 pwaStartAndTabs.test.js 가 실제 모듈로 확인한다).
+const kstStub = (v) => { const t = new Date(v).getTime(); if (!isFinite(t)) return null; const k = new Date(t + 9 * 3600 * 1000); return { y: k.getUTCFullYear(), mo: k.getUTCMonth() + 1, d: k.getUTCDate(), h: k.getUTCHours(), mi: k.getUTCMinutes() }; };
 const context = vm.createContext({
   console,
+  CampCards: { kst: kstStub },
   Date,
   Intl,
   Math,
@@ -109,7 +113,7 @@ async function run(code) {
   assert.equal(elements.overdueReviewWarning.attributes['aria-hidden'], 'false');
   assert.equal(elements.orwElapsed.textContent, '리뷰 미제출 · 12일 경과');
   assert.equal(elements.orwTaskName.textContent, target.displayName);
-  assert.match(elements.orwSubmittedAt.textContent, /^구매양식 제출 /);
+  assert.match(elements.orwSubmittedAt.textContent, /^구매양식 제출 (2026\/)?9\/2 14:18$/, '한국 시간 M/D HH:MM');
   console.log('  ✓ 로그인 후 대상 작업·경과일·구매양식 제출시간 표시');
 
   // 2. X 닫기 → 팝업 상태 재조회, 캠페인 참여 버튼은 그대로 활성

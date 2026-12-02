@@ -632,9 +632,9 @@ function legacyRecruitBlock(c) {
     const lab = c.closedKind === 'holiday' ? '공휴일 미게시' : '주말 미게시';
     return { kind: 'weekend', label: String(c.stateMessage || (lab + ' · 다음 진행일 재개')) };
   }
-  if ((status && status !== 'active') || (state && state !== 'active')) return { kind: 'closed', label: '모집 마감' };
+  if ((status && status !== 'active') || (state && state !== 'active')) return { kind: 'closed', label: '모집 종료' };
   const max = Number(c.max_slots) || 0;
-  if (max > 0 && (Number(c.current_slots) || 0) >= max) return { kind: 'full', label: '모집 마감' };
+  if (max > 0 && (Number(c.current_slots) || 0) >= max) return { kind: 'full', label: '모집 종료' };
   return null;
 }
 

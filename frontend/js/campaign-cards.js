@@ -426,6 +426,15 @@
       .pcard .ptitle a{color:inherit;text-decoration:none;display:inline}
       .pcard .ptitle a:focus-visible{outline:2px solid #3182f6;outline-offset:2px;border-radius:4px}
       .pcard .pbtn[tabindex="-1"]:focus-visible{outline:2px solid #3182f6;outline-offset:2px}
+      /* 결정 454 — 공고 화면 머리 카드 글자·누르는 곳 하한 (남은화면 점검 B · L12·L13)
+         공고 화면 머리 카드(#preCard)는 .pcards-grid 밖이라 아래 441 하한이 안 닿았다(9~10.9px 글자 · 리본·배지·「오늘 구매마감까지」 등) → 같은 값(.69rem)을 #preCard 범위로.
+         리뷰어 카드 [참여하기]는 높이 40px 이상(홈 30px · 공유 목록 33px 였다). 관리자 격자(.pc-admin)는 :not 으로 제외 — 직원 화면 불변. ★ 이 값을 낮추지 않는다(완화 금지 — 결정 454). */
+      #preCard .pcard .pt-badge, #preCard .pcard .pt-ribbon, #preCard .pcard .pt-pop, #preCard .pcard .pt-ovl .ol,
+      #preCard .pcard .pt-ovl .lab, #preCard .pcard .pt-ovl .live-pill, #preCard .pcard .pt-live, #preCard .pcard .pt-fee,
+      #preCard .pcard .pmeta, #preCard .pcard .pg-row, #preCard .pcard .pg-lb, #preCard .pcard .pg-vl,
+      #preCard .pcard .pnote, #preCard .pcard .poptchip, #preCard .pcard .ppausechip{font-size:.69rem !important}
+      .pcards-grid:not(.pc-admin) .pcard .pbtn{min-height:40px}
+      /* /결정 454 */
       /* 결정 441 — 리뷰어 카드 글자 하한(모집안내 점검 M7): 9~10px 글자를 손가락으로 읽기 어렵다 → 11px(.69rem) 이상.
          ★ 관리자 격자(.pc-admin)는 :not 으로 제외 — 직원 화면 불변. 위의 기존 규칙은 그대로 두고 아래에서 덮는다(행 보기 규칙도 이긴다). */
       .pcards-grid:not(.pc-admin) .pcard .pt-badge{font-size:.69rem}
@@ -1712,5 +1721,5 @@
     });
   }
 
-  window.CampCards = { renderInto, cardHtml, sourceOrderDeletedHtml: _sourceOrderDeletedHtml, seedThumbs, gridHtml, _thumbMiss, _thumbOk, _more, _closeMenu, toggleArchive, setServerNow, startTicker, _fmtCountdown, _fmtHM, _fmtOpenLabel, _fmtMD, serverNow: _now, _onCardClick, openAdminEdit, togglePopular, openManualOrder, openWorkdesk, sortByAvailability, qnaFirst, initChipMarquee: _initChipMarquee, needsFieldCleanup: _campNeedsFieldCleanup, _caeCarry, reviewerNow };
+  window.CampCards = { kst: _kst, renderInto, cardHtml, sourceOrderDeletedHtml: _sourceOrderDeletedHtml, seedThumbs, gridHtml, _thumbMiss, _thumbOk, _more, _closeMenu, toggleArchive, setServerNow, startTicker, _fmtCountdown, _fmtHM, _fmtOpenLabel, _fmtMD, serverNow: _now, _onCardClick, openAdminEdit, togglePopular, openManualOrder, openWorkdesk, sortByAvailability, qnaFirst, initChipMarquee: _initChipMarquee, needsFieldCleanup: _campNeedsFieldCleanup, _caeCarry, reviewerNow };
 })();
