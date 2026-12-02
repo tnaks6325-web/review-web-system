@@ -1,6 +1,6 @@
 'use strict';
 /**
- * 회귀가드 — 케이뱅크 대량이체 「직접 추가 줄」 (결정 453 · migration 234)
+ * 회귀가드 — 케이뱅크 대량이체 「직접 추가 줄」 (결정 455 · migration 234)
  *
  * 실행: node tests/paymentDirectLines.test.js   (PGlite 로 실제 SQL — 외부 호출 0 · 가짜 데이터 · 가짜 계좌)
  *       ★ 단독 실행 때 PGLITE_MODULE 이 없으면 건너뜀(SKIP) — run-tests.js 가 세팅한다. 빈 줄 SKIP 은 통과가 아니다.
@@ -49,7 +49,7 @@ function adapter(db) {
 }
 
 (async () => {
-  console.log('\n▶ 직접 추가 줄 회귀가드 (결정 453)\n');
+  console.log('\n▶ 직접 추가 줄 회귀가드 (결정 455)\n');
   const db = new PGlite();
   await db.exec(`CREATE TABLE recruit_campaigns (id TEXT PRIMARY KEY, linked_sheet_id TEXT, linked_tab_name TEXT, transfer_bank TEXT, transfer_memo TEXT)`);
   const tables001 = fs.readFileSync(path.join(ROOT, 'migrations/001_create_tables.sql'), 'utf8');

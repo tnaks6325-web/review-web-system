@@ -7592,7 +7592,7 @@ function _runPendingCndFix(){
   STATE.pendingCndFix=null;
   const t=STATE.cur;
   if(!t || t.sheetId!==p.sheetId || t.tabName!==p.tabName) return;
-  if(p.kind==='dual'){   // 결정 453 — 입금관리 [보완하러 가기](동시진행 보류) → 작업보드가 열리면 기존 「외부모집 수동제출」 창(동시진행 보완 목록)을 연다
+  if(p.kind==='dual'){   // 결정 455 — 입금관리 [보완하러 가기](동시진행 보류) → 작업보드가 열리면 기존 「외부모집 수동제출」 창(동시진행 보완 목록)을 연다
     setTimeout(()=>{
       if(STATE.cur!==t) return;
       if(typeof canOpenExternalManualOrder==='function' && canOpenExternalManualOrder()) openExternalManualOrder();
@@ -13928,7 +13928,7 @@ const PAY_FIX_KIND = {
   no_bank:'work', order_goods_by_advertiser:'work', booking_payout_mode:'work', receipt_payout_mode:'work',
   // ★ 결정 411 때 되살림 — 369 에서 위 주석이 같은 줄의 계좌 세 칸을 삼켜, 표의 계좌 보류 줄에 [보완] 버튼이 사라져 있었다
   bank_unknown:'account', no_account:'account', no_holder:'account',
-  // 결정 349·453 — 동시진행 보류는 기존 보완 창구(작업보드 › 외부모집 수동제출 › 동시진행 보완 목록)로 보낸다(새 우회로 없음)
+  // 결정 349·455 — 동시진행 보류는 기존 보완 창구(작업보드 › 외부모집 수동제출 › 동시진행 보완 목록)로 보낸다(새 우회로 없음)
   dual_bundle_incomplete:'dual',
 };
 /* 결정 411 — 예약리뷰 「담당자 확인」 사유(금액을 추측하지 않고 멈춘 줄). 보완 카드가 작업마다 한 줄로 센다 —
@@ -14356,7 +14356,7 @@ function _pmFilterBar(allItems){
   const memoRows=_pmMemoWorkRowsHtml(allItems,filter.manager)+_pmUnassignedWorkRowsHtml(allItems,filter.manager);
   const downloadButton=(bank,label)=>{
     const bankItems=selectedItems.filter(it=>it.bank===bank);
-    const directN=_pmDirLines(bank).length;   // 결정 453 — 직접 추가 줄은 그 은행 서식에 리뷰웹 줄 뒤로 같이 들어간다
+    const directN=_pmDirLines(bank).length;   // 결정 455 — 직접 추가 줄은 그 은행 서식에 리뷰웹 줄 뒤로 같이 들어간다
     const main=(bankItems.length+directN)
       ? `<button class="btn primary pmdownload" onclick="_pmDownload('${bank}')">${label} 서식 다운로드 · ${bankItems.length+directN}건</button>`
       : `<button class="btn pmdownload" disabled>${label} 대상 없음</button>`;
@@ -14621,7 +14621,7 @@ function _pmBatchActions(b,i){
   const extCount=Number(b.resultExternalCount||0);   // 결정 317 — 다 표시한 뒤에도 되돌리기 입구를 남긴다(Codex P2)
   const unconfirmedAction=unconfirmed ? `<button class="btn sm" style="color:#9A6108;border-color:#E5BF79;background:#FFF9ED" onclick="_pmOpenBatchUnconfirmed(${i})">미확인 ${unconfirmed}건 조치</button>`
     : extCount ? `<button class="btn sm" onclick="_pmOpenBatchUnconfirmed(${i})">리뷰웹 밖 작업 ${extCount}건</button>` : '';
-  // 결정 453 — 실패한 줄이 있으면 [실패한 줄 다시 담기](보통 경로로 입금 대상에 다시 담는다 · 직접 추가 줄 없이)
+  // 결정 455 — 실패한 줄이 있으면 [실패한 줄 다시 담기](보통 경로로 입금 대상에 다시 담는다 · 직접 추가 줄 없이)
   const retry = Number(b.failedCount||0)>0 && b.status!=='cancelled' && !b.historyOnly
     ? `<button class="btn sm" onclick="_pmRetryFailed(${i})" title="이 대량이체에서 실패한 줄을 입금 대상에 다시 담습니다 — 손으로 파일에 끼워 넣지 마세요">실패한 줄 다시 담기 ${b.failedCount}건</button>` : '';
   return manage + result + bankAction + unconfirmedAction + retry + resultUpload;
@@ -15297,7 +15297,7 @@ function _pmRowFix(idx){
   const f=STATE.pmFix||{works:[],accts:[]};
   const it=(STATE.pmItems||[])[idx]; if(!it) return;
   const iss=it.issues||[];
-  if(iss.includes('dual_bundle_incomplete')) return _pmOpenDualFix(it);   // 결정 453 — 동시진행 보완하러 가기
+  if(iss.includes('dual_bundle_incomplete')) return _pmOpenDualFix(it);   // 결정 455 — 동시진행 보완하러 가기
   if(iss.includes('no_bank') || iss.includes('order_goods_by_advertiser') || iss.includes('booking_payout_mode') || iss.includes('receipt_payout_mode')){   // 결정 369·411·437 — 같은 창구(작업 조건 › 이체은행)
     const i=f.works.findIndex(w=>w.sheetId===it.sheetId&&w.tabName===it.tabName);
     if(i>=0) return _pmOpenBoard(i);      // 작업 조건 카드에서 정한다(창구 하나)
@@ -15318,7 +15318,7 @@ function _pmRowMemo(idx){
 }
 
 /* ══════════════════════════════════════════════════════════════
-   케이뱅크 「직접 추가 줄」 (결정 453) — 직원이 내려받은 엑셀에 손으로 넣던 줄을 회차에 정식으로 담는다.
+   케이뱅크 「직접 추가 줄」 (결정 455) — 직원이 내려받은 엑셀에 손으로 넣던 줄을 회차에 정식으로 담는다.
    ★ 이 화면은 줄을 **모으기만** 한다 — 받는 계좌·중복·연결 줄 판정은 전부 서버가 다시 한다(화면 값을 믿지 않는다).
    ★ 차액·보상은 받는 계좌를 고를 수 없다(연결한 줄의 마지막 입금 계좌로 고정) — 그래서 입력칸 자체가 없다.
    ★ 목록 줄(STATE.pmDirect)은 보통 줄 선택(STATE.pmExcluded)과 따로 산다 — 서로의 잠금·합계를 건드리지 않는다.
@@ -15948,7 +15948,7 @@ function _pmDownloadConfirmText(label, picked, directBank){
     + `담당자: ${_pmManagerLabel(filter.manager)}\n`
     + `작업 ${works.length}개: ${shown}\n\n`
     + _pmPrefundConfirmLines(picked)
-    + (directBank ? _pmDirectConfirmLines(directBank) : '')   // 결정 453 — 직접 추가 줄은 건수·합계를 따로 읽어 준다(그 은행에 담은 줄만)
+    + (directBank ? _pmDirectConfirmLines(directBank) : '')   // 결정 455 — 직접 추가 줄은 건수·합계를 따로 읽어 준다(그 은행에 담은 줄만)
     + `다운로드하면 이 건들은 잠겨서 다음 목록에 다시 나오지 않습니다.\n`
     + `(잘못 뽑았다면 [대량이체 취소]로 되돌릴 수 있어요)`;
 }
@@ -15965,7 +15965,7 @@ async function _pmDownload(bank){
   // payoutMode = 지금 화면이 본 입금 방식(제품비를 누가 보내는지) — 그 사이 바뀌면 금액 구성이 달라져 서버가 회차를 만들지 않는다(결정 292)
   const rows = picked.map(it=>({sheetId:it.sheetId, tabName:it.tabName, rowIndex:it.rowIndex, payoutFp:it.payoutFp,
     ...(it.payoutMode?{payoutMode:it.payoutMode}:{})}));
-  const directLines = _pmDirectPayload(bank);   // 결정 453 — 그 은행에 담은 직접 추가 줄만(차액·보상은 케이뱅크만 · 밖 작업은 담을 때 고른 은행)
+  const directLines = _pmDirectPayload(bank);   // 결정 455 — 그 은행에 담은 직접 추가 줄만(차액·보상은 케이뱅크만 · 밖 작업은 담을 때 고른 은행)
   const sent = _pmDirLines(bank);                 // directLines 와 같은 순서 — 서버가 돌려주는 줄 번호(directIndex)를 화면 줄로 되돌린다
   if(!rows.length && !directLines.length){ toast('담을 건이 없습니다.'); return; }
   const label = (PAY_BANKS.find(b=>b[0]===bank)||[])[1]||bank;

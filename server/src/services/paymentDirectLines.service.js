@@ -1,5 +1,5 @@
 /**
- * paymentDirectLines.service.js — 케이뱅크 대량이체 「직접 추가 줄」 (결정 453)
+ * paymentDirectLines.service.js — 케이뱅크 대량이체 「직접 추가 줄」 (결정 455)
  *
  * 직원이 내려받은 엑셀에 손으로 넣던 줄(리뷰웹 밖 작업 · 결제금액 차액 · 반품·보상)을 회차에 정식으로 담는다.
  *

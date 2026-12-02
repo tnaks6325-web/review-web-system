@@ -83,7 +83,7 @@ async function batchSummaries(db = pool) {
 /** 지급 건이 있는 작업(탭)마다 계약·작업오더·업체 연결. */
 async function tabLinks(db = pool) {
   const { rows } = await db.query(
-    `WITH t AS (SELECT DISTINCT sheet_id, tab_name FROM payment_batch_items WHERE status = 'paid' AND sheet_id <> '')   -- 결정 453 — 리뷰웹 밖 작업(작업표 없음)은 작업 연결 대상이 아니다
+    `WITH t AS (SELECT DISTINCT sheet_id, tab_name FROM payment_batch_items WHERE status = 'paid' AND sheet_id <> '')   -- 결정 455 — 리뷰웹 밖 작업(작업표 없음)은 작업 연결 대상이 아니다
      SELECT t.sheet_id, t.tab_name,
             COALESCE(NULLIF(tc.display_name, ''), t.tab_name) AS tab_label,
             sl.sales_id AS link_sales_id, sl.contract_number AS link_contract_number,
@@ -166,7 +166,7 @@ async function batchItems(batchIds, db = pool) {
       };
       if (!r.direct_kind) return base;   // 보통 항목 — 모양 그대로(키를 더하지 않는다 · 은행은 batch_id → 회차 summaries 의 bank)
       // 직접 추가 줄만 `bank`(그 회차의 은행: kbank|hana)를 같이 싣는다 — 인트라넷이 케이뱅크·하나은행 직접 줄을 가르는 용도(리뷰웹 밖 작업은 하나은행 회차에도 담긴다)
-      /* ★ 결정 453 — 직접 추가 줄. 보통 항목 모양에 `direct_kind` 를 더한다(리뷰어 이름·계좌·사유 글은 싣지 않는다 — 결정 290).
+      /* ★ 결정 455 — 직접 추가 줄. 보통 항목 모양에 `direct_kind` 를 더한다(리뷰어 이름·계좌·사유 글은 싣지 않는다 — 결정 290).
            · 연결 종류(price_diff · return_comp): sheet_id·tab_name = 연결한 작업 → 그 작업의 나간 돈으로 센다 · row_index = null · link_row_index = 연결 줄(참고).
            · 리뷰웹 밖 작업(external_work): sheet_id·tab_name = null · external = { work_name, intranet_manual_ref(없으면 null) }. */
       if (r.direct_kind === 'external_work') {

@@ -265,7 +265,7 @@ const item = (id, amount, status = 'pending', resultStatus = '') => ({ id, amoun
     assert.match(svc, /result\._commitBatchOutcome\(\{/);
     assert.doesNotMatch(svc, /UPDATE payment_batch_items/);
     assert.doesNotMatch(svc, /INSERT INTO payment_records|recordDeposits\(/);
-    assert.match(res, /const \{ paidItems,(?: directPaid,)? board, notified, notifyTargets \} = await _commitBatchOutcome\(\{/);   // 결정 453 — directPaid(직접 추가 줄 반영 건수)가 더해졌다 · 같은 단일 경로
+    assert.match(res, /const \{ paidItems,(?: directPaid,)? board, notified, notifyTargets \} = await _commitBatchOutcome\(\{/);   // 결정 455 — directPaid(직접 추가 줄 반영 건수)가 더해졌다 · 같은 단일 경로
   });
   await t('6b 통장 확정은 남은 건이 있으면 회차를 반영완료로 바꾸지 않는다', () => {
     assert.match(svc, /markApplied: 'when_done'/);

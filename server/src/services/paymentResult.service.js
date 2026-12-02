@@ -163,7 +163,7 @@ function _itemView(r) {
     isQna: r.is_qna === true,   // 결정 321 4단계 — isFeeOnlyItem 판정 재료
     zeroPricePurchase: r.zero_price_purchase === true,   // 결정 376 — 0원 구매 · 리뷰비만(isFeeOnlyItem 판정 재료)
     status: r.status, failReason: r.fail_reason || '', resultStatus: r.result_status || '',
-    directKind: r.direct_kind || null,   // 결정 453 — 직접 추가 줄(수동 대조·입금 기록 대상이 아니다)
+    directKind: r.direct_kind || null,   // 결정 455 — 직접 추가 줄(수동 대조·입금 기록 대상이 아니다)
   };
 }
 
@@ -946,7 +946,7 @@ async function reconcileAccountMismatch({ batchId, uploadId, itemId, resultSeq, 
     const row = batchItems.find(x => String(x.id) === String(itemId));
     if (!row) throw new ResultError('not_found', '대량이체 대상 항목을 찾을 수 없습니다.');
     const item = _itemView(row);
-    // 결정 453 — 직접 추가 줄은 작업표 줄이 없어 이 수동 대조(입금 원장·작업보드 기록)로 처리하지 않는다
+    // 결정 455 — 직접 추가 줄은 작업표 줄이 없어 이 수동 대조(입금 원장·작업보드 기록)로 처리하지 않는다
     if (item.directKind) throw new ResultError('not_eligible', '직접 추가 줄은 이 방법으로 대조할 수 없습니다 — 이체결과 파일 반영으로 처리됩니다.');
     const { rows: [paidState] } = await client.query(
       `SELECT ri.is_submitted2 AS "isSubmitted2",
@@ -1066,7 +1066,7 @@ async function reconcileAmountMismatch({ batchId, uploadId, itemId, resultSeq, n
       'SELECT * FROM payment_batch_items WHERE batch_id = $1 FOR UPDATE', [batchId]);
     const row = batchItems.find(x => String(x.id) === String(itemId));
     if (!row) throw new ResultError('not_found', '대량이체 대상 항목을 찾을 수 없습니다.');
-    // 결정 453 — 직접 추가 줄은 작업표 줄이 없어 이 수동 대조(입금 원장·작업보드 기록)로 처리하지 않는다
+    // 결정 455 — 직접 추가 줄은 작업표 줄이 없어 이 수동 대조(입금 원장·작업보드 기록)로 처리하지 않는다
     if (row.direct_kind) throw new ResultError('not_eligible', '직접 추가 줄은 이 방법으로 대조할 수 없습니다 — 이체결과 파일 반영으로 처리됩니다.');
     const displayedAmounts = await loadWorkboardAmounts(client, batchItems.map(item => ({
       sheetId: item.sheet_id, tabName: item.tab_name, rowIndex: item.row_index,
@@ -1225,7 +1225,7 @@ async function _commitBatchOutcome({ batchId, by, notifyFailed, duplicateSha = n
   const failedItems = [];   // 실패 안내(1:1문의) 대상 — 아직 안내를 보내지 않은 건만
   let failedCount = 0;
   let remaining = 0;
-  let directPaid = 0;   // 결정 453 — 직접 추가 줄로 paid 가 된 건수(입금 원장·작업보드는 안 씀)
+  let directPaid = 0;   // 결정 455 — 직접 추가 줄로 paid 가 된 건수(입금 원장·작업보드는 안 씀)
   const client = await _db().connect();
   try {
     await client.query('BEGIN');
@@ -1259,7 +1259,7 @@ async function _commitBatchOutcome({ batchId, by, notifyFailed, duplicateSha = n
         RETURNING direct_kind`,
         [it.id, p.paidAtIso || null, p.statusRaw || '', p.seq == null ? null : p.seq]);
       if (!r.rowCount) continue;
-      /* ★★ 결정 453 — 직접 추가 줄(리뷰웹 밖 작업·결제금액 차액·반품·보상)은 항목 상태만 바꾼다.
+      /* ★★ 결정 455 — 직접 추가 줄(리뷰웹 밖 작업·결제금액 차액·반품·보상)은 항목 상태만 바꾼다.
            입금 원장(recordDeposits)·작업보드 입금칸·「입금 완료」 표시는 **쓰지 않는다** — 그 줄은 작업표 줄이 아니고,
            차액·보상이 연결 줄을 「한 번 더 입금됨」으로 보이게 하면 입금 상태가 거짓이 된다(판정은 DB 가 돌려준 direct_kind). */
       if (r.rows[0] && r.rows[0].direct_kind) { directPaid++; continue; }
@@ -1281,7 +1281,7 @@ async function _commitBatchOutcome({ batchId, by, notifyFailed, duplicateSha = n
         RETURNING notified_at, direct_kind`,
         [it.id, p.statusRaw || '', p.seq == null ? null : p.seq, p.reason || '이체 실패']);
       if (r.rowCount) failedCount++;
-      // ★ 이미 안내를 보낸 건은 다시 보내지 않는다(재반영 시 도배 방지) · 직접 추가 줄은 리뷰어 문의 안내를 보내지 않는다(결정 453 — 직원이 다시 담는다)
+      // ★ 이미 안내를 보낸 건은 다시 보내지 않는다(재반영 시 도배 방지) · 직접 추가 줄은 리뷰어 문의 안내를 보내지 않는다(결정 455 — 직원이 다시 담는다)
       if (r.rowCount && !r.rows[0].notified_at && !r.rows[0].direct_kind) failedItems.push(it);
     }
 
@@ -1418,7 +1418,7 @@ async function applyResultFile({ batchId, fileName, base64, uploadId, by, notify
     uploadId: uploadId || null,
     notified,
     notifyTargets,
-    applied: paidItems.length + (directPaid || 0),   // 결정 453 — 직접 추가 줄 성공도 반영 건수에 센다(입금칸 기록 대상은 아님)
+    applied: paidItems.length + (directPaid || 0),   // 결정 455 — 직접 추가 줄 성공도 반영 건수에 센다(입금칸 기록 대상은 아님)
     board,
     failed: failed.length + notInFile.length,
     notInFile: notInFile.length,
@@ -1539,7 +1539,7 @@ async function backfillPaidDepositStamp({ batchId, by }) {
          LEFT JOIN tab_configs target_tc
            ON target_tc.sheet_id = COALESCE(p.sheet_id, i.sheet_id)
           AND target_tc.tab_name = COALESCE(p.tab_name, i.tab_name)
-        WHERE i.batch_id = $1 AND i.status = 'paid' AND i.direct_kind IS NULL   -- 결정 453 — 직접 추가 줄은 작업보드 입금칸에 쓰지 않는다
+        WHERE i.batch_id = $1 AND i.status = 'paid' AND i.direct_kind IS NULL   -- 결정 455 — 직접 추가 줄은 작업보드 입금칸에 쓰지 않는다
         ORDER BY i.created_at, i.id`, [batchId]);
     items = rows.map(r => ({
       sheetId: r.target_sheet_id, tabName: r.target_tab_name, rowIndex: r.target_row_index,

@@ -1977,7 +1977,7 @@ async function createBatch({ bank, rows, by, directLines }) {
   const want = Array.isArray(rows) ? rows : [];
   const wantDirect = Array.isArray(directLines) ? directLines : [];
   if (!want.length && !wantDirect.length) return { ok: false, error: '선택된 건이 없습니다.' };
-  /* ★★ 결정 453 — 직접 추가 줄: 리뷰웹 밖 작업은 케이뱅크·하나은행, 결제금액 차액·반품·보상은 케이뱅크 회차에만.
+  /* ★★ 결정 455 — 직접 추가 줄: 리뷰웹 밖 작업은 케이뱅크·하나은행, 결제금액 차액·반품·보상은 케이뱅크 회차에만.
        요청 모양은 여기서 한 번에 검증한다 — 하나라도 틀리면 회차를 만들지 않는다(보통 줄처럼 조용히 건너뛰지 않는다). */
   const directSvc = require('./paymentDirectLines.service');
   let direct = [];
@@ -2118,7 +2118,7 @@ async function createBatch({ bank, rows, by, directLines }) {
         else throw e;
       }
     }
-    /* ★★ 결정 453 — 직접 추가 줄은 보통 줄 뒤에 **같은 트랜잭션**으로 넣는다(줄 잠금·작업보드 입금칸은 건드리지 않는다).
+    /* ★★ 결정 455 — 직접 추가 줄은 보통 줄 뒤에 **같은 트랜잭션**으로 넣는다(줄 잠금·작업보드 입금칸은 건드리지 않는다).
          하나라도 거부되면(연결 줄이 입금 완료가 아님 · 같은 줄 중복 · 계좌 칸 직접 입력 …) 회차 전체를 되돌린다. */
     let directSaved = [];
     if (direct.length) {
@@ -2256,7 +2256,7 @@ async function checkBatchAccountSnapshots({ batch, items }, { db = pool } = {}) 
 /** 최초 이체파일 생성 직전, 회차 생성 후 바뀐 영수증 검수 상태를 현재 원장으로 다시 확인한다. */
 async function checkBatchReceiptEligibility({ items } = {}, { db = pool, lock = false, lockedScope } = {}) {
   const dual=await require('./dualChannelPayout.service').checkBatchDualEligibility({items},{db,lock,lockedScope});
-  // ★ 결정 453 — 직접 추가 줄은 작업표 줄이 아니다(줄 번호 없음 · 현금영수증·동시진행 줄 판정 대상이 아님)
+  // ★ 결정 455 — 직접 추가 줄은 작업표 줄이 아니다(줄 번호 없음 · 현금영수증·동시진행 줄 판정 대상이 아님)
   const live = (items || []).filter(item => item.status !== 'cancelled' && !item.order_submission_id && !item.direct_kind);
   const coords = live.map(item => ({
     sheetId: item.sheet_id, tabName: item.tab_name, rowIndex: item.row_index,
@@ -2429,7 +2429,7 @@ async function buildWorkbook(bank, items) {
   //   화면에서 이름을 고쳐 놓고 파일엔 옛 이름이 나가면 은행이 거부한다.
   await _bankOv.ensureBankOverrides();
   const fmt = batchFileFormat(bank);
-  /* ★ 결정 453 — 직접 추가 줄(리뷰웹 밖 작업 · 차액 · 보상)은 **항상 리뷰웹 줄 뒤**에 붙는다(직원이 손으로 아래에 붙이던 모양).
+  /* ★ 결정 455 — 직접 추가 줄(리뷰웹 밖 작업 · 차액 · 보상)은 **항상 리뷰웹 줄 뒤**에 붙는다(직원이 손으로 아래에 붙이던 모양).
        안정 정렬이라 각 묶음 안의 순서는 그대로(직접 줄은 담은 순서 — created_at 을 1ms 씩 늦춰 넣는다). 케이뱅크·하나은행 모두 같은 규칙. */
   { const isDirect = (it) => !!(it && (it.direct_kind || it.directKind));
     items = [...items.filter(it => !isDirect(it)), ...items.filter(isDirect)]; }

@@ -88,7 +88,7 @@
 #rcbody .rcnote{margin:8px 0 0;font-size:10.5px;color:#75839A;line-height:1.5}
 @media(max-width:720px){ #rcbody .rcgrid{grid-template-columns:1fr} #rcbody .rccol:first-child{display:none} }
 
-/* ── 케이뱅크 「직접 추가 줄」(결정 453) — 버튼 · 목록 · 담기 창 · 다시 담기 안내 ── */
+/* ── 케이뱅크 「직접 추가 줄」(결정 455) — 버튼 · 목록 · 담기 창 · 다시 담기 안내 ── */
 :is(#pmbody,#rcbody) .pmdirectbtn{width:100%;justify-content:center;border-radius:6px;font:inherit;font-size:11px;font-weight:800;padding:7px 9px;border-style:dashed;border-color:#8FB2EC;color:#1F5BC6;background:#fff}
 :is(#pmbody,#rcbody) .pmdirectbtn:hover{background:#F2F7FF}
 :is(#pmbody,#rcbody) .pmdirnote b{color:#8A5700}
@@ -141,7 +141,7 @@
   .pmdirbank{grid-template-columns:1fr}
 }
 
-/* ── 직접 추가 줄 — 붙여넣기 표(리뷰웹 밖 작업) · 은행 고르기 · 줄 묶음 (결정 453) ── */
+/* ── 직접 추가 줄 — 붙여넣기 표(리뷰웹 밖 작업) · 은행 고르기 · 줄 묶음 (결정 455) ── */
 .pmdirbankpick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .pmg-hint{margin:0 0 8px;padding:8px 12px;border:1.5px dashed #8FB2EC;border-radius:8px;background:#F7FAFF;color:#1F4E8F;font-size:12.5px;font-weight:700;line-height:1.5}
 .pmdirsum2{padding:8px 12px;border-radius:8px;background:#F2F7FF;border:1px solid #CFE0FB;color:#172033;font-size:12.5px}

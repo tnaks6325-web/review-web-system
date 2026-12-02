@@ -1,6 +1,6 @@
 'use strict';
 /**
- * 회귀가드 — 「리뷰웹 밖 작업」 붙여넣기 해석 (결정 453 · utils/directPasteParse.js · 순수 함수, DB 없음)
+ * 회귀가드 — 「리뷰웹 밖 작업」 붙여넣기 해석 (결정 455 · utils/directPasteParse.js · 순수 함수, DB 없음)
  *
  * 직원은 구글 시트에서 은행/계좌/예금주/이체금액 칸을 끌어 복사해 붙여 넣는다. 이 시험은 그 글을 어떻게 읽는지(가짜 이름·가짜 계좌)를 고정한다.
  *   §1 나누기 — TSV(머리글 있음/없음) · CRLF/CR · 빈 줄 · 따옴표 칸 · 공백 여러 칸 · 쉼표(천 단위 쉼표 보존) · 공백 한 칸
@@ -20,7 +20,7 @@ function ta(name, fn) {
 }
 const simple = (r) => r.rows.map(x => [x.bankName, x.bankAccount, x.accountHolder, x.productAmount, x.feeAmount, x.problems.join('+')]);
 
-console.log('\n▶ 붙여넣기 해석 회귀가드 (결정 453)\n');
+console.log('\n▶ 붙여넣기 해석 회귀가드 (결정 455)\n');
 
 ta('§1 TSV + 머리글 + CRLF + 빈 줄 — 머리글은 건너뛰고 빈 줄은 무시', () => {
   const r = P.parsePaste('은행\t계좌번호\t예금주\t이체금액\r\n국민은행\t110-123-456789\t가짜하나\t30,000\r\n\r\n   \r\n카카오뱅크\t3333123456789\t가짜둘\t24900원\r\n');

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * 회귀가드 — 입금관리 「직접 추가 줄」 화면 (결정 453) · 실제 workdesk.html 함수를 vm 에서 실행한다(정규식 문자열 검사가 아니라 동작).
+ * 회귀가드 — 입금관리 「직접 추가 줄」 화면 (결정 455) · 실제 workdesk.html 함수를 vm 에서 실행한다(정규식 문자열 검사가 아니라 동작).
  *   ★ 미리보기 서버(/direct/paste-preview)는 **진짜 파서(utils/directPasteParse)** 로 흉내 낸다 — 화면 ↔ 파서 계약이 어긋나면 여기서 깨진다.
  *
  * 고정하는 것:
@@ -110,7 +110,7 @@ const _blankRow = (r) => r.cells.every(c => !String(c).trim());
 const _live = (d) => d.grid.filter(r => !_blankRow(r));
 
 (async () => {
-  console.log('\n▶ 직접 추가 줄 화면 회귀가드 (결정 453)\n');
+  console.log('\n▶ 직접 추가 줄 화면 회귀가드 (결정 455)\n');
 
   await ta('§1 연결 종류 담기 검증 — 금액 0 · 상한 초과 · 사유 없음 · 작업·리뷰어 미선택은 목록에 못 올린다', () => {
     const cases = [
