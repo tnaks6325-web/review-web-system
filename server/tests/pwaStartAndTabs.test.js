@@ -209,6 +209,11 @@ test('L4-1 새 배포가 있으면(화면 표식이 바뀜) 돌아왔을 때 「
   assert.ok(go, '[새로고침] 단추');
   assert.strictEqual(p.calls.reload, 0, '사용자가 누르기 전에 새로고침했다(쓰던 내용 유실 위험)');
   assert.match(n.attrs.role || '', /status|alert/, '화면 읽기 프로그램에 알린다');
+  // 모양(실제 브라우저 실측에서 잡은 결함): 가운데 맞춤을 left:50% 로 하면 폭이 절반으로 잡혀 글자가 세로로 쪼개진다
+  assert.ok(!/left:\s*50%/.test(n.style.cssText), '가운데 맞춤이 left:50% 방식');
+  assert.match(n.style.cssText, /width:\s*fit-content/);
+  for (const e of all.filter((x) => x.tag === 'button')) assert.match(e.style.cssText, /white-space:\s*nowrap/, '단추 글자가 줄바꿈된다');
+  for (const e of all.filter((x) => x.tag === 'button')) assert.match(e.style.cssText, /min-height:\s*4\d+px/, '누르는 칸 40px');
   go.handlers.click();
   assert.strictEqual(p.calls.reload, 1);
 });

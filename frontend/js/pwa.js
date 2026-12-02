@@ -133,6 +133,8 @@
    ══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
+  // 이 묶음이 어떤 이유로 실패해도(옛 브라우저·대역 환경) 위 인앱 안내·서비스워커 등록에 영향이 없도록 통째로 감싼다 — 실패하면 조용히 아무것도 안 한다
+  try {
   try { if (window.top !== window) return; } catch (_) { return; }
   if (typeof fetch !== 'function') return;
 
@@ -169,8 +171,9 @@
     bar.id = 'iarev-update';
     bar.setAttribute('role', 'status');
     bar.setAttribute('aria-live', 'polite');
-    bar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(' + (off + 12) + 'px + env(safe-area-inset-bottom));' +
-      'z-index:2147483000;display:flex;align-items:center;gap:6px;max-width:calc(100% - 24px);padding:4px 4px 4px 16px;' +
+    // ★ left:50%+translate 로 가운데 맞추면 폭 계산이 화면의 절반으로 잡혀 글자가 세로로 쪼개진다(실측) → 양쪽 12px + 내용 폭 + 자동 여백
+    bar.style.cssText = 'position:fixed;left:12px;right:12px;margin:0 auto;width:fit-content;max-width:calc(100% - 24px);bottom:calc(' + (off + 12) + 'px + env(safe-area-inset-bottom));' +
+      'z-index:2147483000;display:flex;align-items:center;gap:6px;padding:4px 4px 4px 16px;' +
       'background:#191F28;color:#fff;border-radius:999px;box-shadow:0 6px 24px rgba(0,0,0,.28);' +
       'font:600 13px/1.3 -apple-system,BlinkMacSystemFont,"Noto Sans KR",sans-serif;';
     var msg = document.createElement('span');
@@ -179,12 +182,12 @@
     var go = document.createElement('button');
     go.textContent = '새로고침';
     go.setAttribute('type', 'button');
-    go.style.cssText = 'min-height:40px;padding:0 16px;border:0;border-radius:999px;background:#3182f6;color:#fff;font-weight:800;font-size:13px;line-height:1;font-family:inherit;cursor:pointer;';
+    go.style.cssText = 'min-height:40px;min-width:44px;padding:0 16px;white-space:nowrap;border:0;border-radius:999px;background:#3182f6;color:#fff;font-weight:800;font-size:13px;line-height:1;font-family:inherit;cursor:pointer;';
     go.addEventListener('click', function () { try { location.reload(); } catch (_) {} });
     var later = document.createElement('button');
     later.textContent = '나중에';
     later.setAttribute('type', 'button');
-    later.style.cssText = 'min-height:40px;padding:0 12px;border:0;background:transparent;color:#C2C8D2;font-weight:600;font-size:13px;line-height:1;font-family:inherit;cursor:pointer;';
+    later.style.cssText = 'min-height:40px;min-width:44px;padding:0 12px;white-space:nowrap;border:0;background:transparent;color:#C2C8D2;font-weight:600;font-size:13px;line-height:1;font-family:inherit;cursor:pointer;';
     later.addEventListener('click', function () { dismissedFor = stamp; shown = false; try { bar.remove(); } catch (_) { noop(); } });
     bar.appendChild(msg); bar.appendChild(go); bar.appendChild(later);
     document.body.appendChild(bar);
@@ -212,4 +215,5 @@
   document.addEventListener('visibilitychange', onBack);
   setInterval(onBack, TICK_MS);
   if (sw && sw.addEventListener) sw.addEventListener('controllerchange', function () { if (hadController) notify('sw'); });
+  } catch (_) { /* fail-silent */ }
 })();
