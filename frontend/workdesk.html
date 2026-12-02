@@ -15392,7 +15392,8 @@ function _pmDirToggle(key){ const o=STATE.pmDirOpen||(STATE.pmDirOpen={}); o[key
 /* ── 담기 창 ── */
 function _pmDirectOpen(bank){
   STATE.pmDirDlg={ kind:'external_work', bank:bank==='hana'?'hana':'kbank', work:null, row:null, works:null, rows:null,
-    text:'', rolesOverride:null, cols:[], notes:[], ambiguous:false, delimiter:'', headerSkipped:false, lines:[], gen:0, busy:false, dirty:false, err:'', view:'all', manual:null };
+    manual:null };
+  _pmDirGridInit(STATE.pmDirDlg);
   _pmDialog({
     title:'직접 추가 줄', sub:'리뷰웹 밖에서 보내야 하는 돈을 대량이체 파일에 직접 담습니다. 담은 줄은 목록에 보이고, 내려받기 전에 뺄 수 있습니다.',
     okLabel:'목록에 담기', body:_pmDirectBodyHtml(), onOk:_pmDirectCommit,
@@ -15442,15 +15443,12 @@ function _pmDirectSections(){
   }else{
     box.innerHTML=`<div class="pmf"><label>보낼 은행 <small style="font-weight:600;color:#8B94A1">(내려받을 대량이체 파일 — 잔액을 보고 고르세요)</small></label>
         <div class="pmdirbankpick" id="pmDirBankPick" role="group" aria-label="보낼 은행">${['kbank','hana'].map(b=>`<button type="button" class="pmdirkindbtn" data-b="${b}" aria-pressed="false" onclick="_pmDirBankPick('${b}')"><b>${_pmDirBankName(b)}</b><span>${b==='hana'?'하나은행 파일(.xls)에 리뷰웹 줄 뒤로 붙습니다':'케이뱅크 파일(.xlsx)에 리뷰웹 줄 뒤로 붙습니다'}</span></button>`).join('')}</div></div>
-      <div class="pmf"><label>붙여넣기 <small style="font-weight:600;color:#8B94A1">구글 시트(리뷰웹 밖 작업)에서 은행 · 계좌 · 예금주 · 이체금액 칸을 끌어서 복사해 그대로 붙여 넣으세요</small></label>
-        <textarea id="pmDirPaste" class="pmdirpaste" rows="6" spellcheck="false" autocomplete="off" oninput="_pmDirPasteChanged()" placeholder="예)&#10;국민은행&#9;110-123-456789&#9;홍길동&#9;30,000&#10;신한은행&#9;110123456780&#9;김가짜&#9;25,000&#10;&#10;머리글 줄은 건너뜁니다 · 탭·쉼표·공백 여러 칸으로 나뉜 글도 읽습니다"></textarea>
-        <div class="hint">한 번에 2,000줄까지 · 한 줄 1,000,000원까지. 칸 순서가 달라도 모양(은행 이름·계좌 숫자·금액)으로 알아봅니다 — 잘못 읽었으면 아래에서 칸 역할을 바꾸세요.</div></div>
-      <div id="pmDirMap"></div>
-      <div id="pmDirPrev"></div>
+      <div class="pmf"><label>줄 <small style="font-weight:600;color:#8B94A1">구글 시트(리뷰웹 밖 작업)에서 은행 · 계좌 · 예금주 · 이체금액 칸을 복사해 표에 붙여 넣으세요 — 한 번에 2,000줄까지 · 한 줄 1,000,000원까지</small></label>
+        <div id="pmDirGridBox"></div></div>
       <div class="pmf"><label>작업 이름 <small style="font-weight:600;color:#8B94A1">(필수 · 붙여 넣은 줄 전체)</small></label><input id="pmDirWorkName" maxlength="60" autocomplete="off" placeholder="예) 12월 블로그체험단 가짜식당" oninput="_pmDirWorkNameChanged()"></div>
       <div id="pmDirManualBox"></div>`;
     _pmDirBankPick(d.bank);
-    _pmDirPrevFull();
+    _pmDirGridRender();
   }
 }
 const PM_DIRECT_BANK_HINTS=['국민은행','신한은행','우리은행','하나은행','NH농협은행','기업은행','카카오뱅크','케이뱅크','토스뱅크','SC제일은행','새마을금고','우체국','신협','수협은행','부산은행','대구은행','광주은행','전북은행','경남은행','제주은행'];
@@ -15469,158 +15467,294 @@ function _pmDirBankPick(b){
   const mb=document.getElementById('pmDirManualBox'); if(mb) mb.innerHTML=_pmDirManualHtml(d);
 }
 
-/* ── 붙여넣기 미리보기 ──
-   해석·문제 찾기는 서버(utils/directPasteParse — 은행 이름 표·계좌 정규화 단일 출처)가 한다. 화면은 받은 대로 그리고, 직원이 고친 줄을 다시 보내 검사한다.
-   ★ 빨간 줄이 하나라도 있으면 담기지 않는다 — 고치거나 빼야 한다(조용히 빼고 나머지를 담지 않는다). */
-const PM_DIR_ROLES=[['bank','은행'],['account','계좌'],['holder','예금주'],['product','금액(상품값)'],['fee','리뷰비'],['skip','쓰지 않음']];
+/* ── 붙여넣기 표(그리드) ──
+   입력칸 자체가 표다 — 구글 시트에서 복사해 표의 아무 칸에서 붙이면 그 칸부터 스프레드시트처럼 채워진다(여러 줄·여러 칸 · 줄은 필요한 만큼 늘어난다).
+   해석·문제 찾기는 서버(utils/directPasteParse — 은행 이름 표·계좌 정규화 단일 출처)가 한다. 이 표는 칸을 모아 보내고, 받은 문제를 칸에 칠할 뿐이다.
+   (화면에 은행 이름 표나 검사 규칙 사본을 두지 않는다 — 어느 칸이 붉은지만 문제 코드→칸 역할로 옮긴다.)
+   ★ 빨간 줄이 하나라도 있으면 담기지 않는다 — 고치거나 × 로 빼야 한다(조용히 빼고 나머지를 담지 않는다). */
+const PM_DIR_ROLES=[['bank','은행'],['account','계좌'],['holder','예금주'],['product','금액(상품값)'],['fee','리뷰비'],['skip','무시']];
+const PM_DIR_ROLE_DEFAULT=['bank','account','holder','product','fee'];
+const PM_DIR_HINT_EMPTY='구글 시트에서 칸을 끌어 복사한 뒤 여기 첫 칸을 누르고 붙여 넣으세요 (Ctrl/⌘+V)';
+const PM_DIR_HINT_FILLED='다른 칸을 눌러 붙여 넣으면 그 칸부터 채워집니다 · 칸을 눌러 바로 고칠 수 있습니다 (Tab·Enter·방향키로 이동 · Delete로 지우기 · Shift+클릭으로 범위)';
+const PM_DIR_MAX_ROWS=2000, PM_DIR_MAX_COLS=8, PM_DIR_MIN_ROWS=5;
 const PM_DIR_PROBLEM={
   bank_missing:'은행이 비어 있습니다', bank_unknown:'은행 이름을 알 수 없습니다 — 정식 이름이나 표에 있는 별칭으로 고쳐 주세요', account_missing:'계좌번호가 비어 있습니다',
   account_bad:'계좌번호는 숫자 8~16자리여야 합니다', holder_missing:'예금주가 비어 있습니다', amount_zero:'금액이 0원입니다', amount_bad:'금액은 0보다 큰 정수(원)여야 합니다',
   amount_too_big:'한 줄은 1,000,000원까지입니다', dup_in_paste:'붙여 넣은 글 안에 같은 줄이 있습니다', dup_staged:'이미 목록에 담아 둔 같은 줄이 있습니다', dup_existing:'같은 작업·계좌·금액이 이미 다른 대량이체에 있습니다',
 };
+/* 문제 코드 → 붉게 칠할 칸의 역할(문구·판정은 서버 것 — 여기서는 어느 칸인지만) */
+const PM_DIR_PROB_ROLE={ bank_missing:['bank'], bank_unknown:['bank'], account_missing:['account'], account_bad:['account'], holder_missing:['holder'],
+  amount_zero:['product','fee'], amount_bad:['product','fee'], amount_too_big:['product','fee'] };
 const _pmDirIsDup=p=>/^dup_/.test(p);
+/** 담기를 막는 문제 — 직원이 「그래도 담기」로 확인한 같은 줄(dup_*)만 풀린다 */
 const _pmDirRowRed=r=>((r&&r.problems)||[]).filter(p=>!(r.dupOk&&_pmDirIsDup(p)));
-function _pmDirProbText(r){
-  return _pmDirRowRed(r).map(p=>{
+const _pmDirRed=row=>_pmDirRowRed({ problems:(row.res&&row.res.problems)||[], dupOk:row.dupOk });
+function _pmDirProbText(row){
+  const res=row.res||{};
+  return _pmDirRed(row).map(p=>{
     let t=PM_DIR_PROBLEM[p]||p;
-    if(p==='dup_existing'&&r.dupExistingStatus) t+=r.dupExistingStatus==='paid'?' (입금 완료)':' (대기 중)';
+    if(p==='dup_existing'&&res.dupExistingStatus) t+=res.dupExistingStatus==='paid'?' (입금 완료)':' (대기 중)';
     return t;
   }).join(' · ');
 }
-function _pmDirLineFromServer(sr,prev){
-  const keep=prev||{};
-  return { n:sr.n, cells:prev?(keep.cells||[]):(sr.cells||[]),
-    bankIn: prev?keep.bankIn:(sr.bankRaw||''), accountIn: prev?keep.accountIn:(sr.accountRaw||''), holderIn: prev?keep.holderIn:(sr.accountHolder||''),
-    productIn: prev?keep.productIn:(sr.productRaw!=null?sr.productRaw:(sr.productAmount||'')), feeIn: prev?keep.feeIn:(sr.feeRaw!=null?sr.feeRaw:(sr.feeAmount||'')),
-    dupOk: prev?!!keep.dupOk:false, problems:(sr.problems||[]).slice(), dupExistingStatus:sr.dupExistingStatus||'',
-    bankName:sr.bankName||'', bankCode:sr.bankCode||'', bankAccount:sr.bankAccount||'', accountHolder:sr.accountHolder||'',
-    productAmount:Number(sr.productAmount)||0, feeAmount:Number(sr.feeAmount)||0, amount:Number(sr.amount)||0 };
+const _pmDirBlank=row=>row.cells.every(c=>!String(c==null?'':c).trim());
+const _pmDirBlankRow=n=>({ cells:Array.from({length:n},()=>''), dupOk:false, res:null });
+function _pmDirGridInit(d){
+  d.roles=PM_DIR_ROLE_DEFAULT.slice();
+  d.grid=Array.from({length:PM_DIR_MIN_ROWS},()=>_pmDirBlankRow(d.roles.length));
+  d.sel=null; d.notes=[]; d.ambiguous=false; d.headerSkipped=false; d.delimiter=''; d.view='all'; d.err=''; d.gen=0; d.busy=false; d.dirty=false;
+}
+function _pmDirLive(d){ return d.grid.map((row,i)=>({row,i})).filter(x=>!_pmDirBlank(x.row)); }
+/** 줄이 모자라면 빈 줄을 채운다 — 마지막 줄 아래에는 언제나 빈 줄이 하나 있다(바로 이어서 붙이거나 칠 수 있게) */
+function _pmDirEnsureRows(d,min){
+  const before=d.grid.length;
+  while(d.grid.length<Math.min(PM_DIR_MAX_ROWS,Math.max(min,PM_DIR_MIN_ROWS))) d.grid.push(_pmDirBlankRow(d.roles.length));
+  let last=-1; d.grid.forEach((r,i)=>{ if(!_pmDirBlank(r)) last=i; });
+  while(d.grid.length<Math.min(PM_DIR_MAX_ROWS,last+2)) d.grid.push(_pmDirBlankRow(d.roles.length));
+  return before;
+}
+const _pmDirColOf=(d,role)=>d.roles.indexOf(role);
+const _pmDirCellOf=(d,row,role)=>{ const c=_pmDirColOf(d,role); return c>=0?String(row.cells[c]==null?'':row.cells[c]):''; };
+/** 서버로 보낼 줄 — 비어 있지 않은 줄만 · n = 표의 줄 번호(1부터) */
+function _pmDirRowsBody(d){
+  return _pmDirLive(d).map(({row,i})=>({ n:i+1, bankName:_pmDirCellOf(d,row,'bank'), bankAccount:_pmDirCellOf(d,row,'account'), accountHolder:_pmDirCellOf(d,row,'holder'),
+    productAmount:_pmDirCellOf(d,row,'product'), feeAmount:_pmDirCellOf(d,row,'fee'), dupOk:!!row.dupOk }));
+}
+/** 어느 칸을 붉게 칠하나 — 금액 문제는 값이 적힌 금액 칸(둘 다 비었으면 상품값 칸) */
+function _pmDirCellRed(d,row,c){
+  const role=d.roles[c]; const reds=_pmDirRed(row);
+  if(!reds.length||role==='skip') return false;
+  return reds.some(p=>{
+    const roles=PM_DIR_PROB_ROLE[p]; if(!roles||!roles.includes(role)) return false;
+    if(role==='product'||role==='fee'){
+      const filled=['product','fee'].filter(x=>_pmDirCellOf(d,row,x).trim());
+      if(filled.length) return filled.includes(role);
+      return role===(_pmDirColOf(d,'product')>=0?'product':'fee');
+    }
+    return true;
+  });
 }
 /** 이미 목록에 담아 둔 같은 줄(같은 작업 이름·계좌·금액)은 화면이 알려 준다(서버 확인과 별개 — 서버는 대기/입금 완료 줄을 본다) */
 function _pmDirMarkStaged(d){
   const wn=String((document.getElementById('pmDirWorkName')||{}).value||'').replace(/\s+/g,' ').trim().toLowerCase();
   const have=new Set((STATE.pmDirect||[]).filter(l=>l.kind==='external_work').map(l=>[String(l.workName||'').replace(/\s+/g,' ').trim().toLowerCase(),String(l.bankAccount||'').replace(/\D/g,''),l.amount].join('|')));
-  for(const r of d.lines){
-    r.problems=(r.problems||[]).filter(p=>p!=='dup_staged');
-    if(wn&&r.bankAccount&&r.amount&&have.has([wn,r.bankAccount,r.amount].join('|'))) r.problems.push('dup_staged');
+  for(const {row} of _pmDirLive(d)){
+    const res=row.res; if(!res) continue;
+    res.problems=(res.problems||[]).filter(p=>p!=='dup_staged');
+    if(wn&&res.bankAccount&&res.amount&&have.has([wn,res.bankAccount,res.amount].join('|'))) res.problems.push('dup_staged');
   }
 }
-function _pmDirRevalBody(d){
-  const wn=String((document.getElementById('pmDirWorkName')||{}).value||'').trim();
-  return { workName:wn, rows:d.lines.map(r=>({ n:r.n, bankName:r.bankIn, bankAccount:r.accountIn, accountHolder:r.holderIn, productAmount:r.productIn, feeAmount:r.feeIn, dupOk:!!r.dupOk })) };
-}
-async function _pmDirPreview(mode){   // mode: 'text' (붙여넣은 글을 처음부터 해석) | 'rows' (직원이 고친 줄 다시 검사)
+/* ── 서버에 다시 검사시키기(붙인 뒤 · 고친 뒤 · 칸 역할을 바꾼 뒤) ── */
+async function _pmDirRevalidate(){
   const d=STATE.pmDirDlg; if(!d||d.kind!=='external_work') return;
-  const gen=++d.gen; d.busy=true; d.err=''; _pmDirPrevBusy();
+  const gen=++d.gen; d.busy=true; d.err=''; _pmDirGridSummary();
+  const rows=_pmDirRowsBody(d);
+  if(!rows.length){ d.busy=false; d.dirty=false; _pmDirGridStatus(); return; }
   const wn=String((document.getElementById('pmDirWorkName')||{}).value||'').trim();
-  const body=mode==='rows'?_pmDirRevalBody(d):{ text:d.text, workName:wn, ...(d.rolesOverride?{roles:d.rolesOverride}:{}) };
-  let r=null; try{ r=await api('/api/trackb/payment/direct/paste-preview',{ method:'POST', body:JSON.stringify(body) }); }catch(_){}
+  let r=null; try{ r=await api('/api/trackb/payment/direct/paste-preview',{ method:'POST', body:JSON.stringify({ rows, workName:wn }) }); }catch(_){}
   if(STATE.pmDirDlg!==d||gen!==d.gen) return;   // 늦게 온 응답은 버린다
   d.busy=false;
-  if(!r||!r.ok){
-    d.err=(r&&r.error)||'미리보기를 불러오지 못했습니다. 잠시 뒤 다시 붙여 넣어 주세요.';
-    if(mode==='text'){ d.lines=[]; d.cols=[]; d.notes=[]; }
-    d.dirty=true; _pmDirPrevFull(); return;
-  }
-  if(mode==='rows'){
-    const byN=new Map(d.lines.map(x=>[x.n,x]));
-    d.lines=(r.rows||[]).map(sr=>_pmDirLineFromServer(sr,byN.get(sr.n)));
-  }else{
-    d.lines=(r.rows||[]).map(sr=>_pmDirLineFromServer(sr,null));
-    d.cols=r.columns||[]; d.notes=r.notes||[]; d.ambiguous=!!r.ambiguous; d.delimiter=r.delimiter||''; d.headerSkipped=!!r.headerSkipped; d.roles=r.roles||[];
-  }
-  d.dirty=false; _pmDirMarkStaged(d);
-  if(mode==='text') _pmDirPrevFull(); else _pmDirPrevStatus();
+  if(!r||!r.ok){ d.err=(r&&r.error)||'줄을 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.'; d.dirty=true; _pmDirGridStatus(); return; }
+  const byN=new Map((r.rows||[]).map(x=>[x.n,x]));
+  for(let i=0;i<d.grid.length;i++){ const row=d.grid[i]; row.res=_pmDirBlank(row)?null:(byN.get(i+1)||null); }
+  d.dirty=false; _pmDirMarkStaged(d); _pmDirGridStatus();
 }
-let _pmDirPasteTimer=null, _pmDirRevalTimer=null;
-function _pmDirPasteChanged(){
-  const d=STATE.pmDirDlg; if(!d) return;
-  d.text=String((document.getElementById('pmDirPaste')||{}).value||'');
-  d.rolesOverride=null; d.dirty=true; d.err='';   // 새로 붙여 넣으면 칸 역할은 처음부터 다시 알아맞힌다
-  clearTimeout(_pmDirPasteTimer);
-  if(!d.text.trim()){ d.lines=[]; d.cols=[]; d.notes=[]; d.dirty=false; d.gen++; _pmDirPrevFull(); return; }
-  _pmDirPasteTimer=setTimeout(()=>_pmDirPreview('text'),300);
-}
-function _pmDirWorkNameChanged(){   // 작업 이름이 바뀌면 「이미 있는 같은 줄」 판정이 달라진다 — 줄이 있으면 다시 검사
-  const d=STATE.pmDirDlg; if(!d||!d.lines.length) return;
-  d.dirty=true; clearTimeout(_pmDirRevalTimer); _pmDirRevalTimer=setTimeout(()=>_pmDirPreview('rows'),400);
-}
-function _pmDirRoleSet(col,role){
-  const d=STATE.pmDirDlg; if(!d) return;
-  const roles=(d.cols||[]).map(c=>c.role); roles[col]=role;
-  d.rolesOverride=roles; d.dirty=true; _pmDirPreview('text');
-}
-function _pmDirEdit(i,f,v){
-  const d=STATE.pmDirDlg; const r=d&&d.lines[i]; if(!r) return;
-  r[f]=v; r.dupOk=false; d.dirty=true;
-  clearTimeout(_pmDirRevalTimer); _pmDirRevalTimer=setTimeout(()=>_pmDirPreview('rows'),400);
-  _pmDirPrevSummary();
-}
-function _pmDirLineRemove(i){
-  const d=STATE.pmDirDlg; if(!d||!d.lines[i]) return;
-  d.lines.splice(i,1); d.dirty=true; _pmDirPrevFull();
-  clearTimeout(_pmDirRevalTimer); if(d.lines.length) _pmDirRevalTimer=setTimeout(()=>_pmDirPreview('rows'),200); else d.dirty=false;
-}
-function _pmDirDupOk(i){ const d=STATE.pmDirDlg; if(!d||!d.lines[i]) return; d.lines[i].dupOk=true; _pmDirPrevStatus(); }
-function _pmDirView(v){ const d=STATE.pmDirDlg; if(!d) return; d.view=v; _pmDirPrevFull(); }
+let _pmDirRevalTimer=null;
+function _pmDirRevalidateSoon(ms){ const d=STATE.pmDirDlg; if(!d) return; d.dirty=true; clearTimeout(_pmDirRevalTimer); _pmDirRevalTimer=setTimeout(_pmDirRevalidate,ms==null?400:ms); }
+function _pmDirWorkNameChanged(){ const d=STATE.pmDirDlg; if(!d||!_pmDirLive(d).length) return; _pmDirRevalidateSoon(); }   // 작업 이름이 바뀌면 「이미 있는 같은 줄」 판정이 달라진다
 
-function _pmDirPrevBusy(){ const el=document.getElementById('pmDirPrevSum'); if(el) el.classList.add('busy'); }
-function _pmDirPrevSummary(){
-  const d=STATE.pmDirDlg, el=document.getElementById('pmDirPrevSum'); if(!d||!el) return;
-  const red=d.lines.filter(r=>_pmDirRowRed(r).length).length, sum=d.lines.reduce((a,r)=>a+(Number(r.amount)||0),0);
-  el.classList.remove('busy'); el.classList.toggle('bad',red>0||!!d.err);
-  el.innerHTML=d.err?esc(d.err)
-    :`<b>${_pmNum(d.lines.length)}줄</b> · 합계 <b>${_pmNum(sum)}원</b> · `+(red?`<span class="pmdirbadtxt">문제 ${_pmNum(red)}줄 — 고치거나 빼야 담을 수 있습니다</span>`:'<span class="pmdirgoodtxt">문제 없음</span>')
-      +(d.headerSkipped?' · 머리글 줄은 건너뛰었습니다':'')+(d.dirty&&!d.busy?' · 다시 확인하는 중…':'');
+/* ── 편집 ── */
+function _pmDirCellEdit(r,c,v){
+  const d=STATE.pmDirDlg; const row=d&&d.grid[r]; if(!row) return;
+  row.cells[c]=v; row.dupOk=false;
+  const before=d.grid.length; _pmDirEnsureRows(d,d.grid.length); _pmDirGridAppend(before);
+  _pmDirRevalidateSoon(); _pmDirGridSummary();
 }
-/** 줄마다 문제·합계만 갱신한다(입력칸은 그대로 — 고치는 중인 글이 지워지지 않게) */
-function _pmDirPrevStatus(){
+function _pmDirRoleSet(c,role){
+  const d=STATE.pmDirDlg; if(!d||c<0||c>=d.roles.length) return;
+  if(role!=='skip') d.roles=d.roles.map((x,i)=>i!==c&&x===role?'skip':x);   // 같은 역할은 한 칸만 — 먼저 있던 칸은 「무시」
+  d.roles[c]=role; d.notes=[]; d.ambiguous=false;
+  _pmDirGridRender(); _pmDirRevalidateSoon(0);
+}
+function _pmDirRowDel(r){
+  const d=STATE.pmDirDlg; if(!d||!d.grid[r]) return;
+  d.grid.splice(r,1); _pmDirEnsureRows(d,0); d.sel=null;
+  _pmDirGridRender(); _pmDirRevalidateSoon(0);
+}
+function _pmDirDupOk(r){ const d=STATE.pmDirDlg; if(!d||!d.grid[r]) return; d.grid[r].dupOk=true; _pmDirGridStatus(); }
+function _pmDirView(v){ const d=STATE.pmDirDlg; if(!d) return; d.view=v==='problems'?'problems':'all'; _pmDirGridRender(); }
+function _pmDirGridClear(){
   const d=STATE.pmDirDlg; if(!d) return;
-  d.lines.forEach((r,i)=>{
-    const el=document.querySelector(`#pmDirPrev [data-i="${i}"]`); if(!el) return;
-    const red=_pmDirRowRed(r), why=_pmDirProbText(r);
-    el.classList.toggle('red',red.length>0); el.classList.toggle('ok',red.length===0&&(r.problems||[]).some(_pmDirIsDup)&&!!r.dupOk);
-    const w=el.querySelector('.pmdirprwhy'); if(w) w.textContent=why||((r.problems||[]).some(_pmDirIsDup)&&r.dupOk?'같은 줄 — 확인하고 담기로 했습니다':'');
-    const res=el.querySelector('.pmdirres'); if(res) res.textContent=r.bankCode?`→ ${r.bankName} (${r.bankCode})`:'';
-    const sm=el.querySelector('.pmdirprsum'); if(sm) sm.textContent=_pmNum(r.amount||0);
-    const dup=el.querySelector('.pmdirdupbtn'); if(dup) dup.style.display=(r.problems||[]).some(_pmDirIsDup)&&!r.dupOk&&red.every(_pmDirIsDup)?'':'none';
+  if(_pmDirLive(d).length && !confirm('붙여 넣은 줄을 모두 지울까요?')) return;
+  _pmDirGridInit(d); _pmDirGridRender();
+}
+/** 선택한 칸(범위)을 비운다 */
+function _pmDirSelRect(d){
+  const s=d.sel; if(!s) return null;
+  return { r1:Math.min(s.ar,s.fr), r2:Math.max(s.ar,s.fr), c1:Math.min(s.ac,s.fc), c2:Math.max(s.ac,s.fc) };
+}
+function _pmDirSelClear(){
+  const d=STATE.pmDirDlg; const q=_pmDirSelRect(d||{}); if(!d||!q) return false;
+  for(let r=q.r1;r<=q.r2;r++){ const row=d.grid[r]; if(!row) continue; for(let c=q.c1;c<=q.c2;c++) row.cells[c]=''; row.dupOk=false; row.res=null; }
+  _pmDirGridRender(); _pmDirRevalidateSoon(0); return true;
+}
+/** 키보드 이동 — 순수(시험 대상). null 이면 입력칸의 기본 동작에 맡긴다. */
+function _pmDirNavTarget(d,key,shift,r,c,atStart,atEnd){
+  const rows=d.grid.length, cols=d.roles.length;
+  if(key==='Enter') return { r:shift?Math.max(0,r-1):r+1, c };
+  if(key==='Tab'){
+    if(shift) return c>0?{r,c:c-1}:(r>0?{r:r-1,c:cols-1}:null);
+    return c<cols-1?{r,c:c+1}:{r:r+1,c:0};
+  }
+  if(key==='ArrowDown') return { r:r+1, c };
+  if(key==='ArrowUp') return r>0?{ r:r-1, c }:null;
+  if(key==='ArrowRight') return atEnd&&c<cols-1?{ r, c:c+1 }:null;
+  if(key==='ArrowLeft') return atStart&&c>0?{ r, c:c-1 }:null;
+  return null;
+}
+function _pmDirFocusCell(r,c){
+  const d=STATE.pmDirDlg; if(!d) return;
+  if(r>=d.grid.length){ const before=d.grid.length; _pmDirEnsureRows(d,r+1); _pmDirGridAppend(before); }
+  const el=document.querySelector(`#pmDirGrid input[data-r="${r}"][data-c="${c}"]`); if(el){ el.focus(); el.select(); }
+}
+function _pmDirGridKey(ev,r,c,el){
+  const d=STATE.pmDirDlg; if(!d) return;
+  const key=ev.key, shift=!!ev.shiftKey;
+  if((key==='Delete'||key==='Backspace')){
+    const q=_pmDirSelRect(d);
+    if(q&&(q.r2>q.r1||q.c2>q.c1)){ ev.preventDefault(); _pmDirSelClear(); return; }
+    return;   // 한 칸이면 입력칸 기본 동작(이동해 온 칸은 글이 전부 선택돼 있어 한 번에 지워진다)
+  }
+  const atStart=!el||(el.selectionStart===0&&el.selectionEnd===0), atEnd=!el||(el.selectionStart===String(el.value||'').length);
+  if(shift&&/^Arrow/.test(key)&&(key==='ArrowUp'||key==='ArrowDown'||(key==='ArrowLeft'&&atStart)||(key==='ArrowRight'&&atEnd))){   // 범위 넓히기
+    ev.preventDefault();
+    const s=d.sel||{ar:r,ac:c,fr:r,fc:c};
+    const dr=key==='ArrowDown'?1:key==='ArrowUp'?-1:0, dc=key==='ArrowRight'?1:key==='ArrowLeft'?-1:0;
+    d.sel={ ar:s.ar, ac:s.ac, fr:Math.max(0,Math.min(d.grid.length-1,s.fr+dr)), fc:Math.max(0,Math.min(d.roles.length-1,s.fc+dc)) };
+    _pmDirSelPaint(); return;
+  }
+  const t=_pmDirNavTarget(d,key,shift,r,c,atStart,atEnd);
+  if(!t) return;
+  ev.preventDefault(); d.sel={ ar:t.r, ac:t.c, fr:t.r, fc:t.c };
+  _pmDirFocusCell(t.r,t.c); _pmDirSelPaint();
+}
+function _pmDirMouse(ev){ const d=STATE.pmDirDlg; if(d) d.shiftHold=!!(ev&&ev.shiftKey); }   // 시프트+클릭 = 범위(포커스가 먼저 와서 기준 칸을 덮어쓰지 않게 표시해 둔다)
+function _pmDirFocus(r,c){
+  const d=STATE.pmDirDlg; if(!d) return;
+  if(d.shiftHold&&d.sel){ d.sel={ ar:d.sel.ar, ac:d.sel.ac, fr:r, fc:c }; d.shiftHold=false; _pmDirSelPaint(); return; }
+  const s=d.sel; if(s&&s.ar===r&&s.ac===c&&s.fr===r&&s.fc===c) return;
+  d.sel={ ar:r, ac:c, fr:r, fc:c }; _pmDirSelPaint();
+}
+function _pmDirSelPaint(){
+  const d=STATE.pmDirDlg; const root=document.getElementById('pmDirGrid'); if(!d||!root) return;
+  const q=_pmDirSelRect(d);
+  root.querySelectorAll('td[data-c].sel').forEach(td=>td.classList.remove('sel'));
+  if(!q||(q.r1===q.r2&&q.c1===q.c2)) return;   // 한 칸은 입력칸의 포커스 표시로 충분
+  for(let r=q.r1;r<=q.r2;r++) for(let c=q.c1;c<=q.c2;c++){ const td=root.querySelector(`td[data-r="${r}"][data-c="${c}"]`); if(td) td.classList.add('sel'); }
+}
+
+/* ── 붙여넣기 — 누른 칸부터 스프레드시트처럼 ── */
+function _pmDirPaste(ev,r,c){
+  const d=STATE.pmDirDlg; if(!d) return;
+  const cd=ev&&(ev.clipboardData||(typeof window!=='undefined'&&window.clipboardData)); if(!cd) return;
+  const text=String(cd.getData('text/plain')||cd.getData('text')||'');
+  if(!/[\t\r\n]/.test(text.replace(/[\r\n]+$/,''))) return;   // 한 칸짜리 글은 입력칸이 그냥 붙인다
+  ev.preventDefault();
+  return _pmDirPasteText(text,r,c);
+}
+async function _pmDirPasteText(text,r,c){
+  const d=STATE.pmDirDlg; if(!d) return;
+  const gen=++d.gen; d.busy=true; d.err=''; _pmDirGridSummary();
+  let g=null; try{ g=await api('/api/trackb/payment/direct/paste-preview',{ method:'POST', body:JSON.stringify({ text, split:true }) }); }catch(_){}
+  if(STATE.pmDirDlg!==d||gen!==d.gen) return;
+  d.busy=false;
+  if(!g||!g.ok){ d.err=(g&&g.error)||'붙여 넣은 글을 읽지 못했습니다. 잠시 뒤 다시 붙여 넣어 주세요.'; _pmDirGridSummary(); return; }
+  return _pmDirPlace(g,r,c);
+}
+/** 받은 칸 배열을 (r,c) 부터 놓는다 — 줄·칸은 필요한 만큼 늘어난다. 빈 표에 처음(첫 칸에서) 붙일 때만 알아맞힌 칸 역할을 쓴다. */
+function _pmDirPlace(g,r,c){
+  const d=STATE.pmDirDlg; if(!d) return false;
+  const wasEmpty0=_pmDirLive(d).length===0;
+  const fresh=wasEmpty0&&r===0&&c===0&&(g.matrix||[]).length>0;   // 빈 표 첫 칸에 붙일 때만 머리글을 건너뛰고 칸 역할을 알아맞힌다 — 그 밖에는 스프레드시트처럼 글자 그대로 놓는다
+  const m=((fresh&&(g.matrix||[]).length)?g.matrix:(g.full||g.matrix))||[]; if(!m.length) return false;
+  if(r+m.length>PM_DIR_MAX_ROWS){ d.err=`한 번에 ${_pmNum(PM_DIR_MAX_ROWS)}줄까지 담을 수 있습니다 — 여기에 붙이면 ${_pmNum(r+m.length)}줄이 됩니다. 나눠서 붙여 넣어 주세요.`; _pmDirGridSummary(); return false; }
+  const w=Math.max(...m.map(x=>x.length));
+  let cols=Math.min(PM_DIR_MAX_COLS,c+w); const clipped=c+w>PM_DIR_MAX_COLS;
+  if(fresh&&(g.roles||[]).length>=3){
+    const det=g.roles.slice(0,PM_DIR_MAX_COLS), used=new Set(det.filter(x=>x!=='skip'));
+    const next=det.slice();
+    for(let i=det.length;i<d.roles.length;i++){ const old=d.roles[i]; next.push(old!=='skip'&&!used.has(old)?old:'skip'); if(old!=='skip') used.add(old); }
+    d.roles=next; d.notes=(g.notes||[]).slice(); d.ambiguous=!!g.ambiguous; d.headerSkipped=!!g.headerSkipped; d.delimiter=g.delimiter||'';
+  }else if(fresh&&g.headerSkipped){ d.headerSkipped=true; }
+  cols=Math.max(cols,d.roles.length);
+  while(d.roles.length<cols){ d.roles.push('skip'); d.grid.forEach(x=>x.cells.push('')); }
+  d.grid.forEach(x=>{ while(x.cells.length<d.roles.length) x.cells.push(''); });
+  _pmDirEnsureRows(d,r+m.length);
+  m.forEach((line,i)=>{ const row=d.grid[r+i]; line.forEach((v,j)=>{ if(c+j<d.roles.length) row.cells[c+j]=String(v==null?'':v); }); row.dupOk=false; row.res=null; });
+  if(clipped) d.err=`칸은 ${PM_DIR_MAX_COLS}칸까지 읽습니다 — 넘는 칸은 붙이지 않았습니다.`;
+  _pmDirEnsureRows(d,0);
+  d.sel={ ar:r, ac:c, fr:r+m.length-1, fc:Math.min(d.roles.length-1,c+w-1) };
+  _pmDirGridRender(); _pmDirRevalidateSoon(0);
+  return true;
+}
+
+/* ── 그리기 ── */
+function _pmDirRowHtml(d,i){
+  const row=d.grid[i];
+  const cells=d.roles.map((_,c)=>`<td data-r="${i}" data-c="${c}"><input value="${esc(row.cells[c]||'')}" data-r="${i}" data-c="${c}" autocomplete="off" spellcheck="false" aria-label="${i+1}줄 ${esc((PM_DIR_ROLES.find(x=>x[0]===d.roles[c])||[])[1]||'')}"`
+    +` oninput="_pmDirCellEdit(${i},${c},this.value)" onkeydown="_pmDirGridKey(event,${i},${c},this)" onpaste="_pmDirPaste(event,${i},${c})" onfocus="_pmDirFocus(${i},${c});this.select()" onmousedown="_pmDirMouse(event)">`
+    +(d.roles[c]==='bank'?`<small class="pmgres"></small>`:'')+`</td>`).join('');
+  return `<tr class="pmg-row" data-r="${i}"><th class="pmg-n" scope="row">${i+1}</th>${cells}<td class="pmg-sum"></td>`
+    +`<td class="pmg-act"><button type="button" class="btn sm pmg-dup" style="display:none" onclick="_pmDirDupOk(${i})">그래도 담기</button><button type="button" class="pmg-x" aria-label="${i+1}줄 지우기" title="이 줄 지우기" onclick="_pmDirRowDel(${i})">×</button></td></tr>`
+    +`<tr class="pmg-note" data-nr="${i}" style="display:none"><td colspan="${d.roles.length+3}"><span></span></td></tr>`;
+}
+function _pmDirGridRender(){
+  const d=STATE.pmDirDlg, box=document.getElementById('pmDirGridBox'); if(!d||!box) return;
+  const head=d.roles.map((role,c)=>`<th class="pmg-h" data-c="${c}"><select aria-label="${c+1}번째 칸 역할" onchange="_pmDirRoleSet(${c},this.value)">${PM_DIR_ROLES.map(([v,n])=>`<option value="${v}"${role===v?' selected':''}>${n}</option>`).join('')}</select></th>`).join('');
+  const live=_pmDirLive(d).length;
+  box.innerHTML=`<div class="pmg-hint" id="pmDirGridHint">${live?PM_DIR_HINT_FILLED:PM_DIR_HINT_EMPTY}</div>
+    <div class="pmdirsum2" id="pmDirGridSum"></div>
+    <div id="pmDirGridNotes"></div>
+    <div class="pmdirviews"><button type="button" class="btn sm${d.view!=='problems'?' on':''}" onclick="_pmDirView('all')">전체 줄</button><button type="button" class="btn sm${d.view==='problems'?' on':''}" onclick="_pmDirView('problems')">문제 줄만</button><button type="button" class="btn sm" onclick="_pmDirGridClear()">표 비우기</button></div>
+    <div class="pmg-wrap"><table class="pmgrid" id="pmDirGrid" data-view="${d.view==='problems'?'problems':'all'}" role="grid" aria-label="붙여 넣을 줄 표"><thead><tr><th class="pmg-n">#</th>${head}<th class="pmg-s">합계</th><th class="pmg-a"></th></tr></thead>
+    <tbody id="pmDirGridBody">${d.grid.map((_,i)=>_pmDirRowHtml(d,i)).join('')}</tbody></table></div>`;
+  _pmDirGridStatus(); _pmDirSelPaint();
+}
+/** 줄이 늘었을 때 새 줄만 덧붙인다(입력 중인 칸의 포커스가 유지된다) */
+function _pmDirGridAppend(from){
+  const d=STATE.pmDirDlg, body=document.getElementById('pmDirGridBody'); if(!d||!body) return;
+  if(d.grid.length<=from) return;
+  let h=''; for(let i=from;i<d.grid.length;i++) h+=_pmDirRowHtml(d,i);
+  body.insertAdjacentHTML('beforeend',h);
+}
+function _pmDirGridSummary(){
+  const d=STATE.pmDirDlg, el=document.getElementById('pmDirGridSum'); if(!d||!el) return;
+  const hint=document.getElementById('pmDirGridHint');
+  const live=_pmDirLive(d), red=live.filter(x=>_pmDirRed(x.row).length).length, sum=live.reduce((a,x)=>a+((x.row.res&&x.row.res.amount)||0),0);
+  if(hint) hint.textContent=live.length?PM_DIR_HINT_FILLED:PM_DIR_HINT_EMPTY;
+  el.classList.toggle('bad',red>0||!!d.err); el.classList.toggle('busy',!!d.busy);
+  el.innerHTML=d.err?`<span class="pmdirbadtxt">${esc(d.err)}</span>`
+    :`<b>${_pmNum(live.length)}줄</b> · 합계 <b>${_pmNum(sum)}원</b> · `+(red?`<span class="pmdirbadtxt">문제 ${_pmNum(red)}줄</span> — 빨간 칸을 고치거나 줄 끝 ×로 지워야 담을 수 있습니다`:'<span class="pmdirgoodtxt">문제 0줄</span>')
+      +(d.headerSkipped?' · 머리글 줄은 건너뛰었습니다':'')+((d.dirty||d.busy)&&live.length?' · 확인하는 중…':'');
+  const nb=document.getElementById('pmDirGridNotes');
+  if(nb) nb.innerHTML=(d.notes||[]).length?`<div class="pmdirnote">${d.ambiguous?'⚠ 칸을 이렇게 읽었습니다 — 맞는지 위 칸 이름을 확인해 주세요.<br>':''}${d.notes.map(n=>esc(n)).join('<br>')}</div>`:'';
+}
+/** 칸 색·줄 아래 문제 문장·합계·「그래도 담기」만 갱신한다(입력칸은 그대로 — 고치는 중인 글이 지워지지 않게) */
+function _pmDirGridStatus(){
+  const d=STATE.pmDirDlg, root=document.getElementById('pmDirGrid'); if(!d) return;
+  if(root) d.grid.forEach((row,i)=>{
+    const tr=root.querySelector(`tr.pmg-row[data-r="${i}"]`); if(!tr) return;
+    const red=_pmDirRed(row), res=row.res, dupAll=(res&&res.problems||[]).some(_pmDirIsDup);
+    tr.classList.toggle('red',red.length>0); tr.classList.toggle('ok',!red.length&&dupAll&&!!row.dupOk);
+    d.roles.forEach((_,c)=>{ const td=tr.querySelector(`td[data-c="${c}"]`); if(td) td.classList.toggle('bad',_pmDirCellRed(d,row,c)); });
+    const bank=tr.querySelector('.pmgres'); if(bank) bank.textContent=res&&res.bankCode?`→ ${res.bankName} (${res.bankCode})`:'';
+    const sm=tr.querySelector('.pmg-sum'); if(sm) sm.textContent=res&&res.amount?_pmNum(res.amount):'';
+    const dup=tr.querySelector('.pmg-dup'); if(dup) dup.style.display=dupAll&&!row.dupOk&&red.every(_pmDirIsDup)?'':'none';
+    const nt=root.querySelector(`tr.pmg-note[data-nr="${i}"]`);
+    if(nt){ const why=_pmDirProbText(row)||(dupAll&&row.dupOk?'같은 줄 — 확인하고 담기로 했습니다':''); nt.style.display=why?'':'none'; nt.classList.toggle('red',red.length>0); const sp=nt.querySelector('span'); if(sp) sp.textContent=why; }
   });
-  _pmDirPrevSummary();
+  _pmDirGridSummary();
 }
-function _pmDirMapHtml(d){
-  if(!d.cols||!d.cols.length) return '';
-  const first=d.lines[0]||{cells:[]};
-  const chips=d.cols.map((c,i)=>`<div class="pmdircol"><select aria-label="칸 ${i+1} 역할" onchange="_pmDirRoleSet(${i},this.value)">${PM_DIR_ROLES.map(([v,n])=>`<option value="${v}"${c.role===v?' selected':''}>${n}</option>`).join('')}</select><span title="${esc(first.cells[i]||'')}">${esc(c.header||first.cells[i]||'(빈 칸)')}</span></div>`).join('');
-  return `<div class="pmf"><label>칸 읽기 <small style="font-weight:600;color:${d.ambiguous?'#9A6108':'#1F7A4D'}">${d.ambiguous?'⚠ 자동으로 읽었지만 확인이 필요합니다':'✓ 자동으로 읽었습니다'}</small></label>
-    <div class="pmdircols">${chips}</div>${(d.notes||[]).length?`<div class="pmdirnote">${d.notes.map(n=>esc(n)).join('<br>')}</div>`:''}</div>`;
-}
-const PM_DIR_RENDER_MAX=300;
-function _pmDirPrevFull(){
-  const d=STATE.pmDirDlg; const box=document.getElementById('pmDirPrev'), map=document.getElementById('pmDirMap'); if(!d||!box) return;
-  if(map) map.innerHTML=_pmDirMapHtml(d);
-  if(!d.lines.length){ box.innerHTML=d.err?`<div class="pmdirsum2 bad" id="pmDirPrevSum">${esc(d.err)}</div>`:''; return; }
-  const redIdx=new Set(d.lines.map((r,i)=>_pmDirRowRed(r).length?i:-1).filter(i=>i>=0));
-  let show=d.lines.map((_,i)=>i);
-  if(d.view==='problems') show=show.filter(i=>redIdx.has(i));
-  else if(d.lines.length>PM_DIR_RENDER_MAX){ const rest=Math.max(50,PM_DIR_RENDER_MAX-redIdx.size); let n=0; show=show.filter(i=>redIdx.has(i)||(n++<rest)); }
-  const inp=(i,f,v,ph,extra)=>`<input data-f="${f}" value="${esc(v==null?'':v)}" placeholder="${ph}" autocomplete="off" ${extra||''} oninput="_pmDirEdit(${i},'${f}',this.value)">`;
-  const rows=show.map(i=>{
-    const r=d.lines[i], red=_pmDirRowRed(r);
-    return `<div class="pmdirpr${red.length?' red':''}" data-i="${i}"><span class="pmdirprn">${r.n}</span>`
-      +`<span class="pmdirprbank">${inp(i,'bankIn',r.bankIn,'은행')}<small class="pmdirres">${r.bankCode?'→ '+esc(r.bankName)+' ('+esc(r.bankCode)+')':''}</small></span>`
-      +inp(i,'accountIn',r.accountIn,'계좌번호','inputmode="numeric"')+inp(i,'holderIn',r.holderIn,'예금주')
-      +inp(i,'productIn',r.productIn,'금액(상품값)','inputmode="numeric"')+inp(i,'feeIn',r.feeIn,'리뷰비','inputmode="numeric"')
-      +`<span class="pmdirprsum">${_pmNum(r.amount||0)}</span><span class="pmdirprwhy">${esc(_pmDirProbText(r))}</span>`
-      +`<span class="pmdirpracts"><button type="button" class="btn sm pmdirdupbtn" style="display:${(r.problems||[]).some(_pmDirIsDup)&&!r.dupOk&&red.every(_pmDirIsDup)?'':'none'}" onclick="_pmDirDupOk(${i})">그래도 담기</button><button type="button" class="btn sm" onclick="_pmDirLineRemove(${i})">빼기</button></span></div>`;
-  }).join('');
-  const hidden=d.view==='problems'?0:d.lines.length-show.length;
-  box.innerHTML=`<div class="pmdirsum2" id="pmDirPrevSum"></div>
-    <div class="pmdirviews"><button type="button" class="btn sm${d.view!=='problems'?' on':''}" onclick="_pmDirView('all')">전체 줄</button><button type="button" class="btn sm${d.view==='problems'?' on':''}" onclick="_pmDirView('problems')">문제 줄만</button></div>
-    <div class="pmdirprev" role="table" aria-label="붙여 넣은 줄 미리보기"><div class="pmdirprhead"><span>#</span><span>은행</span><span>계좌번호</span><span>예금주</span><span>금액(상품값)</span><span>리뷰비</span><span>합계</span><span>문제</span><span></span></div>${rows||'<div class="pmdirmore">문제 있는 줄이 없습니다.</div>'}</div>
-    ${hidden?`<div class="pmdirmore">…문제 없는 ${_pmNum(hidden)}줄은 접어 두었습니다(합계에는 포함 · 위 「전체 줄」을 눌러도 처음 ${PM_DIR_RENDER_MAX}줄까지 보입니다)</div>`:''}`;
-  _pmDirPrevSummary();
-}
-
 function _pmDirManualPick(id){
   const d=STATE.pmDirDlg; if(!d) return;
   const ml=(STATE.pmPrefund&&STATE.pmPrefund.manualLines)||[]; const m=ml.find(x=>x.id===id)||null;
@@ -15708,21 +15842,22 @@ function _pmDirectCommit(){
   _pmRender();
   return true;
 }
-/** 리뷰웹 밖 작업 — 붙여 넣은 줄 전체를 한 묶음으로. 빨간 줄이 하나라도 있으면 아무것도 담지 않는다. */
+/** 리뷰웹 밖 작업 — 표의 줄 전체를 한 묶음으로. 빨간 줄이 하나라도 있으면 아무것도 담지 않는다. */
 function _pmDirExtCommit(d,v,no){
   const workName=v('pmDirWorkName'), reason=v('pmDirReason');
-  if(!d.lines||!d.lines.length) return no('붙여 넣은 줄이 없습니다 — 구글 시트에서 은행·계좌·예금주·이체금액 칸을 복사해 붙여 넣어 주세요.');
-  if(d.busy||d.dirty) return no('줄을 확인하는 중입니다 — 잠시 뒤 다시 눌러 주세요.');
-  const red=d.lines.filter(r=>_pmDirRowRed(r).length);
-  if(red.length) return no(`문제가 있는 줄이 ${red.length}건 있습니다 — 빨간 줄을 고치거나 빼야 담을 수 있습니다.`);
+  const live=_pmDirLive(d);
+  if(!live.length) return no('표에 줄이 없습니다 — 구글 시트에서 은행·계좌·예금주·이체금액 칸을 복사해 표에 붙여 넣어 주세요.');
+  if(d.busy||d.dirty||live.some(x=>!x.row.res)) return no('줄을 확인하는 중입니다 — 잠시 뒤 다시 눌러 주세요.');
+  const red=live.filter(x=>_pmDirRed(x.row).length);
+  if(red.length) return no(`문제가 있는 줄이 ${red.length}건 있습니다 — 빨간 칸을 고치거나 줄 끝 ×로 지워야 담을 수 있습니다.`);
   if(!workName) return no('리뷰웹 밖 작업 이름을 적어 주세요.');
   if(!reason) return no('사유를 적어 주세요(짧게).');
-  if(d.lines.length>2000) return no('한 번에 2,000줄까지 담을 수 있습니다.');
+  if(live.length>2000) return no('한 번에 2,000줄까지 담을 수 있습니다.');
   const bank=d.bank==='hana'?'hana':'kbank';
   const manualRef=bank==='kbank'&&d.manual&&d.manual.id?d.manual.id:null;   // 선지급 줄 연결은 케이뱅크만(미리 보낸 돈이 케이뱅크 통장에 있다)
-  const lines=d.lines.map(r=>({ id:'d'+(++_pmDirSeq), kind:'external_work', bank, reason, workName, manualRef,
-    bankName:r.bankName||r.bankIn, bankAccount:String(r.bankAccount||r.accountIn||'').replace(/\D/g,''), accountHolder:r.holderIn.trim(),
-    productAmount:r.productAmount, feeAmount:r.feeAmount, amount:r.amount, memo:'', allowDuplicate:!!r.dupOk }));
+  const lines=live.map(({row})=>{ const r=row.res; return { id:'d'+(++_pmDirSeq), kind:'external_work', bank, reason, workName, manualRef,
+    bankName:r.bankName, bankAccount:String(r.bankAccount||'').replace(/\D/g,''), accountHolder:r.accountHolder,   // 서버가 알아본 정식 은행 이름 · 숫자만 남긴 계좌 · 정리된 예금주
+    productAmount:r.productAmount, feeAmount:r.feeAmount, amount:r.amount, memo:'', allowDuplicate:!!row.dupOk }; });
   (STATE.pmDirect||(STATE.pmDirect=[])).push(...lines);
   STATE.pmDirectErr=null; STATE.pmDirDlg=null;
   _pmRender();

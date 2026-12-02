@@ -5,7 +5,7 @@
  *
  * 고정하는 것:
  *   §1 연결 종류(차액·반품·보상) 담기 — 금액 0/상한 초과/사유 없음/작업·리뷰어 미선택은 목록에 못 올린다 · 같은 줄은 확인
- *   §2 붙여넣기 담기 — 빨간 줄이 하나라도 있으면 **아무것도 안 담긴다** · 고치면 담긴다 · 빼면 담긴다 · 같은 줄은 「그래도 담기」를 눌러야 · 이미 담은 같은 줄 표시 · 칸 역할을 바꾸면 다시 읽는다
+ *   §2 붙여넣기 **표** — 아무 칸에서 붙이면 그 칸부터 채움 · 직접 고치기 · × · 역할 바꾸기 · 키보드 · 빨간 칸 · 빨간 줄이 하나라도 있으면 **아무것도 안 담긴다** · 고치면 담긴다 · 빼면 담긴다 · 같은 줄은 「그래도 담기」를 눌러야 · 이미 담은 같은 줄 표시 · 칸 역할을 바꾸면 다시 읽는다
  *   §3 요청 모양 — 차액·보상은 계좌 칸을 안 보낸다 · 밖 작업은 서버가 알아본 정식 은행 이름 · 선지급 줄 연결은 케이뱅크만 · 은행 묶음별로 따로 나간다
  *   §4 내려받기 — 은행별 줄만 · 직접 줄만 있어도 가능 · 409 는 한 번만 묻고 확인한 줄만 allowDuplicate · 성공하면 그 은행 줄만 비운다 · 실패하면 그 줄이 붉게
  *   §5 확인창 — 그 은행의 직접 줄 건수·합계를 따로 읽어 준다
@@ -35,6 +35,7 @@ const PENDING = grab('function _runPendingCndFix(){', '// ══ 업체 뷰어')
 
 /** /direct/paste-preview 를 진짜 파서로 흉내 낸다(서버 서비스가 하는 일 중 DB 를 뺀 것 — 이미 있는 같은 줄은 existing 으로 준다) */
 function fakePreview(body, existing = new Set()) {
+  if (body.split) return P.gridFromText(body.text);   // 표에 붙여 넣기 — 칸 나누기만
   const out = Array.isArray(body.rows) ? { ok: true, ...P.revalidateRows(body.rows), roles: null, columns: null, notes: [], ambiguous: false } : P.parsePaste(body.text, { roles: body.roles });
   if (!out.ok) return out;
   const wn = String(body.workName || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -90,15 +91,23 @@ const linkedDlg = (over = {}) => ({ kind: 'price_diff', work: { sheetId: 'S', ta
 const target = (row, o = {}) => ({ sheetId: 'S1', tabName: 'T1', tabLabel: 'T1', rowIndex: row, reviewerName: '가짜' + row, amount: 1000 * row, payable: true, issues: [], warnings: [], bank: 'kbank', payoutFp: 'fp', ...o });
 const GOOD = '국민은행\t110-123-456789\t가짜하나\t30,000\n신한\t110123456780\t가짜둘\t25000\n카카오뱅크\t3333123456789\t가짜셋\t24900원';
 const BAD1 = '국민은행\t110-123-456789\t가짜하나\t30,000\n없는은행\t110123456780\t가짜둘\t25000\n카카오뱅크\t3333123456789\t가짜셋\t24900원';
-/** 붙여넣기 창을 열고(은행 선택) 글을 넣어 미리보기까지 — 화면 함수 그대로 */
-async function openPaste(w, { text, bank = 'kbank', workName = '가짜 블로그 체험단', reason = '블로그 체험단 리뷰비', manual = null } = {}) {
-  w.__dom = dom({ pmDirWorkName: workName, pmDirReason: reason, pmDirPaste: text });
-  run(w, `STATE.pmDirDlg={ kind:'external_work', bank:${JSON.stringify(bank)}, work:null,row:null,works:null,rows:null,text:${JSON.stringify(text)},rolesOverride:null,cols:[],notes:[],ambiguous:false,delimiter:'',headerSkipped:false,lines:[],gen:0,busy:false,dirty:false,err:'',view:'all',manual:${JSON.stringify(manual)} }`);
-  await run(w, "_pmDirPreview('text')");
+/** 붙여넣기 표를 열고(은행 선택) — 화면 함수 그대로 */
+async function openGrid(w, { bank = 'kbank', workName = '가짜 블로그 체험단', reason = '블로그 체험단 리뷰비', manual = null } = {}) {
+  w.__dom = dom({ pmDirWorkName: workName, pmDirReason: reason });
+  run(w, `STATE.pmDirDlg={ kind:'external_work', bank:${JSON.stringify(bank)}, work:null, row:null, works:null, rows:null, manual:${JSON.stringify(manual)} }; _pmDirGridInit(STATE.pmDirDlg)`);
   return w.STATE.pmDirDlg;
 }
+const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); };
+/** 진짜 붙여넣기 이벤트 모양(clipboardData.getData) 으로 (r,c) 칸에서 붙인다 — 화면의 onpaste 함수 그대로 */
+async function pasteAt(w, text, r, c) {
+  w.__ev = { clipboardData: { getData: () => text }, preventDefault() { this.prevented = true; } };
+  const p = run(w, `_pmDirPaste(__ev,${r},${c})`); if (p && p.then) await p; await settle();
+  return w.__ev;
+}
 const commit = (w) => run(w, '_pmDirectCommit()');
-const red = (w) => w.STATE.pmDirDlg.lines.filter(r => run(w, `_pmDirRowRed(${JSON.stringify(r)})`).length).length;
+const redN = (w) => w.STATE.pmDirDlg.grid.filter(r => run(w, `_pmDirRed(${JSON.stringify(r)})`).length).length;
+const _blankRow = (r) => r.cells.every(c => !String(c).trim());
+const _live = (d) => d.grid.filter(r => !_blankRow(r));
 
 (async () => {
   console.log('\n▶ 직접 추가 줄 화면 회귀가드 (결정 453)\n');
@@ -127,96 +136,194 @@ const red = (w) => w.STATE.pmDirDlg.lines.filter(r => run(w, `_pmDirRowRed(${JSO
     assert.strictEqual(commit(w2), true); assert.strictEqual(w2.__log.confirms.length, 0);
   });
 
-  /* ═══ §2 붙여넣기 담기 ═══ */
-  await ta('§2 전부 초록이면 담긴다 — 줄마다 정식 은행 이름 · 사유·작업 이름은 전체에 같이 · 한 묶음', async () => {
-    const w = world(); const d = await openPaste(w, { text: GOOD });
-    assert.strictEqual(d.lines.length, 3); assert.strictEqual(red(w), 0); assert.strictEqual(d.busy, false); assert.strictEqual(d.dirty, false);
-    assert.strictEqual(commit(w), true);
+  /* ═══ §2 붙여넣기 표 ═══ */
+  await ta('§2 빈 표의 첫 칸에 붙이면 칸 역할을 알아맞혀 채운다 · 머리글은 건너뛴다 · 전부 초록이면 담긴다(정식 은행 이름 · 사유/작업 이름은 전체에)', async () => {
+    const w = world(); await openGrid(w);
+    assert.strictEqual(w.STATE.pmDirDlg.grid.length, 5, '빈 표 = 빈 줄 5개'); assert.deepStrictEqual(Array.from(w.STATE.pmDirDlg.roles), ['bank', 'account', 'holder', 'product', 'fee']);
+    await pasteAt(w, '은행\t계좌번호\t예금주\t이체금액\n' + GOOD, 0, 0);
+    const d = w.STATE.pmDirDlg;
+    assert.strictEqual(d.headerSkipped, true); assert.deepStrictEqual(d.roles.slice(0, 4), ['bank', 'account', 'holder', 'product']);
+    assert.deepStrictEqual(d.grid.slice(0, 3).map(r => r.cells.slice(0, 4)), [['국민은행', '110-123-456789', '가짜하나', '30,000'], ['신한', '110123456780', '가짜둘', '25000'], ['카카오뱅크', '3333123456789', '가짜셋', '24900원']]);
+    assert.strictEqual(d.grid.length, 5); assert.ok(_blankRow(d.grid[3]) && _blankRow(d.grid[4]), '아래는 빈 줄');
+    assert.strictEqual(redN(w), 0); assert.strictEqual(commit(w), true);
     assert.deepStrictEqual(w.STATE.pmDirect.map(l => [l.kind, l.bank, l.workName, l.reason, l.bankName, l.bankAccount, l.accountHolder, l.productAmount, l.feeAmount, l.amount, l.manualRef]),
       [['external_work', 'kbank', '가짜 블로그 체험단', '블로그 체험단 리뷰비', '국민은행', '110123456789', '가짜하나', 30000, 0, 30000, null],
         ['external_work', 'kbank', '가짜 블로그 체험단', '블로그 체험단 리뷰비', '신한은행', '110123456780', '가짜둘', 25000, 0, 25000, null],
         ['external_work', 'kbank', '가짜 블로그 체험단', '블로그 체험단 리뷰비', '카카오뱅크', '3333123456789', '가짜셋', 24900, 0, 24900, null]]);
     assert.strictEqual(w.STATE.pmDirDlg, null); assert.ok(w.STATE.pmDirect.every(l => l.allowDuplicate === false));
   });
-  await ta('§2b ★ 빨간 줄이 하나라도 있으면 아무것도 담지 않는다 — 고치기 전에는 · 문제 줄 수를 말한다', async () => {
-    const w = world(); const d = await openPaste(w, { text: BAD1 });
-    assert.strictEqual(d.lines.length, 3); assert.strictEqual(red(w), 1); assert.deepStrictEqual(d.lines[1].problems, ['bank_unknown']);
+  await ta('§2a ★ 표의 3번째 줄 · 2번째 칸에서 붙이면 그 칸부터 채운다(스프레드시트처럼) — 위·왼쪽은 그대로 · 줄·칸은 필요한 만큼 늘어난다', async () => {
+    const w = world(); await openGrid(w);
+    await pasteAt(w, GOOD, 0, 0);
+    const before = JSON.parse(JSON.stringify(w.STATE.pmDirDlg.grid.map(r => r.cells)));
+    await pasteAt(w, 'AA\tBB\nCC\tDD', 2, 1);   // 3번째 줄(r=2) · 2번째 칸(c=1)
+    const d = w.STATE.pmDirDlg;
+    assert.deepStrictEqual(d.grid[2].cells.slice(0, 4), [before[2][0], 'AA', 'BB', before[2][3]], '3번째 줄: 첫 칸·넷째 칸은 그대로, 2·3번째 칸이 덮어써짐');
+    assert.deepStrictEqual(d.grid[3].cells.slice(0, 4), ['', 'CC', 'DD', ''], '4번째 줄(빈 줄)도 2번째 칸부터');
+    assert.deepStrictEqual(d.grid[0].cells, before[0]); assert.deepStrictEqual(d.grid[1].cells, before[1]);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(d.sel)), { ar: 2, ac: 1, fr: 3, fc: 2 }, '붙인 범위가 선택돼 보인다');
+    // 줄이 모자라면 늘어난다
+    await pasteAt(w, 'x1\ty1\nx2\ty2\nx3\ty3\nx4\ty4', 4, 0);
+    assert.ok(d.grid.length >= 8); assert.deepStrictEqual(d.grid[7].cells.slice(0, 2), ['x4', 'y4']); assert.ok(_blankRow(d.grid[d.grid.length - 1]), '맨 아래는 늘 빈 줄');
+    // 칸이 모자라면 늘어난다(새 칸은 무시 역할)
+    await pasteAt(w, 'p\tq\tr', 0, 4);
+    assert.strictEqual(d.roles.length, 7); assert.deepStrictEqual(d.roles.slice(5), ['skip', 'skip']); assert.deepStrictEqual(d.grid[0].cells.slice(4), ['p', 'q', 'r']); assert.ok(d.grid.every(r => r.cells.length === 7));
+    // 한 칸짜리 글(탭·줄바꿈 없음)은 가로채지 않는다 — 입력칸이 그냥 붙인다
+    let prevented = false; const r = run(w, '_pmDirPaste(' + '{ clipboardData:{ getData:()=>"110123456789" }, preventDefault(){ globalThis.__pd=true } }' + ',1,1)');
+    assert.strictEqual(r, undefined); assert.ok(!w.__pd);
+  });
+  await ta('§2b ★ 빨간 칸이 하나라도 있으면 아무것도 담지 않는다 — 어느 칸이 붉은지(은행 칸) · 줄 아래 사유 문장 · 문제 줄 수', async () => {
+    const w = world(); await openGrid(w); await pasteAt(w, BAD1, 0, 0);
+    const d = w.STATE.pmDirDlg; assert.strictEqual(redN(w), 1);
+    assert.deepStrictEqual(d.grid.map((r, i) => d.roles.map((_, c) => run(w, `_pmDirCellRed(STATE.pmDirDlg, STATE.pmDirDlg.grid[${i}], ${c})`)).filter(Boolean).length), [0, 1, 0, 0, 0]);
+    assert.strictEqual(run(w, '_pmDirCellRed(STATE.pmDirDlg, STATE.pmDirDlg.grid[1], 0)'), true, '2번째 줄의 은행 칸만 붉다'); assert.strictEqual(run(w, '_pmDirCellRed(STATE.pmDirDlg, STATE.pmDirDlg.grid[1], 1)'), false);
+    assert.match(run(w, '_pmDirProbText(STATE.pmDirDlg.grid[1])'), /은행 이름을 알 수 없습니다/);
     assert.strictEqual(commit(w), false); assert.strictEqual(w.STATE.pmDirect.length, 0); assert.match(w.__log.toasts.join('|'), /문제가 있는 줄이 1건/); assert.ok(w.STATE.pmDirDlg, '창은 그대로');
-    assert.match(run(w, `_pmDirProbText(${JSON.stringify(d.lines[1])})`), /은행 이름을 알 수 없습니다/);
   });
-  await ta('§2c 인라인으로 고치면(은행 이름 정정) 다시 검사해 초록이 되고 담긴다 · 입력값은 그대로 · 고친 줄 이외는 안 바뀐다', async () => {
-    const w = world(); const d = await openPaste(w, { text: BAD1 });
-    run(w, "_pmDirEdit(1,'bankIn','신한은행')");
-    assert.strictEqual(d.dirty, true, '고치는 중 — 확인 전에는 담기지 않는다'); assert.strictEqual(commit(w), false);
-    await run(w, "_pmDirPreview('rows')");
-    assert.strictEqual(red(w), 0); assert.strictEqual(d.lines[1].bankIn, '신한은행'); assert.strictEqual(d.lines[1].bankName, '신한은행'); assert.strictEqual(d.lines[0].holderIn, '가짜하나');
-    assert.strictEqual(commit(w), true); assert.strictEqual(w.STATE.pmDirect.length, 3);
-    assert.deepStrictEqual(w.STATE.pmDirect.map(l => l.bankName), ['국민은행', '신한은행', '카카오뱅크']);
+  await ta('§2c 칸에 직접 쳐서 고치면 서버가 다시 검사한다 — 확인 전에는 담기지 않는다 · 고친 칸만 바뀐다 · 맨 아래 빈 줄 유지', async () => {
+    const w = world(); await openGrid(w); await pasteAt(w, BAD1, 0, 0);
+    const calls = w.__log.api.length;
+    run(w, "_pmDirCellEdit(1,0,'신한은행')");
+    const d = w.STATE.pmDirDlg; assert.strictEqual(d.dirty, true); assert.strictEqual(commit(w), false);
+    await settle(w);
+    assert.strictEqual(redN(w), 0); assert.strictEqual(d.grid[1].res.bankName, '신한은행'); assert.strictEqual(d.grid[0].cells[2], '가짜하나'); assert.ok(w.__log.api.length > calls);
+    assert.strictEqual(commit(w), true); assert.strictEqual(w.STATE.pmDirect.length, 3); assert.deepStrictEqual(w.STATE.pmDirect.map(l => l.bankName), ['국민은행', '신한은행', '카카오뱅크']);
+    // 마지막 줄까지 채우면 아래에 빈 줄이 새로 생긴다
+    const e = world(); await openGrid(e); run(e, "_pmDirCellEdit(4,0,'국민은행')"); assert.ok(e.STATE.pmDirDlg.grid.length >= 6 && _blankRow(e.STATE.pmDirDlg.grid[e.STATE.pmDirDlg.grid.length - 1]));
   });
-  await ta('§2d 문제 줄을 빼면 나머지가 담긴다 · 다 빼면 담을 줄이 없다', async () => {
-    const w = world(); const d = await openPaste(w, { text: BAD1 });
-    run(w, '_pmDirLineRemove(1)'); await run(w, "_pmDirPreview('rows')");
-    assert.strictEqual(d.lines.length, 2); assert.strictEqual(red(w), 0);
+  await ta('§2d 줄 끝 ×로 줄을 지우면 다시 검사 — 빨간 줄을 지우면 나머지가 담긴다 · 다 지워도 빈 줄 5개는 남는다', async () => {
+    const w = world(); await openGrid(w); await pasteAt(w, BAD1, 0, 0);
+    const calls0 = w.__log.api.length;
+    run(w, '_pmDirRowDel(1)'); await settle(w);
+    assert.ok(w.__log.api.length > calls0, '줄을 지우면 다시 검사한다'); assert.deepStrictEqual(w.__log.api[w.__log.api.length - 1].body.rows.map(x => x.n), [1, 2], '남은 줄은 번호를 다시 매겨 보낸다');
+    const d = w.STATE.pmDirDlg; assert.strictEqual(_live(d).length, 2); assert.strictEqual(redN(w), 0);
+    // 같은 줄의 앞쪽을 지우면 뒤쪽은 더 이상 같은 줄이 아니다 — 다시 검사해야 풀린다(그래도 담기 없이)
+    const dp = world(); await openGrid(dp); await pasteAt(dp, '국민은행\t110123456789\t가짜\t30000\n국민은행\t110-123-456789\t가짜\t30000', 0, 0);
+    assert.strictEqual(redN(dp), 1); run(dp, '_pmDirRowDel(0)'); await settle(dp);
+    assert.strictEqual(redN(dp), 0); assert.deepStrictEqual(dp.STATE.pmDirDlg.grid[0].res.problems, []); assert.strictEqual(commit(dp), true); assert.deepStrictEqual(dp.STATE.pmDirect.map(l => l.allowDuplicate), [false]);
     assert.strictEqual(commit(w), true); assert.deepStrictEqual(w.STATE.pmDirect.map(l => l.accountHolder), ['가짜하나', '가짜셋']);
-    const e = world(); const d2 = await openPaste(e, { text: BAD1 });
-    d2.lines.splice(0, 3); assert.strictEqual(commit(e), false); assert.match(e.__log.toasts.join('|'), /붙여 넣은 줄이 없습니다/);
+    const e = world(); await openGrid(e); await pasteAt(e, BAD1, 0, 0);
+    for (let i = 0; i < 3; i++) run(e, '_pmDirRowDel(0)');
+    assert.strictEqual(e.STATE.pmDirDlg.grid.length >= 5, true); assert.strictEqual(_live(e.STATE.pmDirDlg).length, 0); assert.strictEqual(commit(e), false); assert.match(e.__log.toasts.join('|'), /표에 줄이 없습니다/);
   });
-  await ta('§2e 금액·계좌·예금주 문제도 같다 — 0원 · 소수 · 음수 · 상한 초과 · 짧은 계좌 · 예금주 없음 모두 빨강(담기 거부)', async () => {
+  await ta('§2e 금액·계좌·예금주 문제도 같다 — 어느 칸이 붉은지(금액 칸·계좌 칸·예금주 칸) · 담기 거부', async () => {
     const txt = ['국민은행\t110123456781\t가짜일\t0', '국민은행\t110123456782\t가짜이\t1000.5', '국민은행\t110123456783\t가짜삼\t-1', '국민은행\t110123456784\t가짜사\t1000001', '국민은행\t12345\t가짜오\t1000', '국민은행\t110123456786\t\t1000', '국민은행\t110123456787\t가짜칠\t1000'].join('\n');
-    const w = world(); const d = await openPaste(w, { text: txt });
-    assert.strictEqual(red(w), 6); assert.deepStrictEqual(d.lines.map(r => r.problems[0] || ''), ['amount_zero', 'amount_bad', 'amount_bad', 'amount_too_big', 'account_bad', 'holder_missing', '']);
+    const w = world(); await openGrid(w); await pasteAt(w, txt, 0, 0); const d = w.STATE.pmDirDlg;
+    assert.strictEqual(redN(w), 6); assert.deepStrictEqual(d.grid.slice(0, 7).map(r => (r.res.problems[0] || '')), ['amount_zero', 'amount_bad', 'amount_bad', 'amount_too_big', 'account_bad', 'holder_missing', '']);
+    const redCols = i => d.roles.map((_, c) => c).filter(c => run(w, `_pmDirCellRed(STATE.pmDirDlg, STATE.pmDirDlg.grid[${i}], ${c})`));
+    assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6].map(redCols), [[3], [3], [3], [3], [1], [2], []], '문제가 있는 칸만 붉다(금액 문제는 값이 적힌 금액 칸)');
     assert.strictEqual(commit(w), false); assert.strictEqual(w.STATE.pmDirect.length, 0);
   });
-  await ta('§2f 붙여 넣은 글 안의 같은 줄 — 「그래도 담기」를 눌러야 풀리고 그 줄만 allowDuplicate · 눌러도 다른 문제는 계속 막는다', async () => {
+  await ta('§2f 같은 줄 — 「그래도 담기」를 눌러야 풀리고 그 줄만 allowDuplicate · 눌러도 다른 문제는 계속 막는다', async () => {
     const txt = '국민은행\t110123456789\t가짜\t30000\nKB국민\t110-123-456789\t가짜\t30,000\n신한은행\t110123456780\t가짜둘\t1000';
-    const w = world(); const d = await openPaste(w, { text: txt });
-    assert.deepStrictEqual(d.lines.map(r => r.problems), [[], ['dup_in_paste'], []]); assert.strictEqual(red(w), 1); assert.strictEqual(commit(w), false);
-    run(w, '_pmDirDupOk(1)'); assert.strictEqual(red(w), 0); assert.strictEqual(commit(w), true);
+    const w = world(); await openGrid(w); await pasteAt(w, txt, 0, 0); const d = w.STATE.pmDirDlg;
+    assert.deepStrictEqual(d.grid.slice(0, 3).map(r => r.res.problems), [[], ['dup_in_paste'], []]); assert.strictEqual(redN(w), 1); assert.strictEqual(commit(w), false);
+    run(w, '_pmDirDupOk(1)'); assert.strictEqual(redN(w), 0); assert.strictEqual(commit(w), true);
     assert.deepStrictEqual(w.STATE.pmDirect.map(l => l.allowDuplicate), [false, true, false]);
-    const e = world(); await openPaste(e, { text: txt + '\n국민은행\t110123456781\t가짜\t0' });
-    run(e, '_pmDirDupOk(1)'); assert.strictEqual(red(e), 1, '0원 줄은 계속 빨강'); assert.strictEqual(commit(e), false);
+    const e = world(); await openGrid(e); await pasteAt(e, txt + '\n국민은행\t110123456781\t가짜\t0', 0, 0);
+    run(e, '_pmDirDupOk(1)'); assert.strictEqual(redN(e), 1, '0원 줄은 계속 빨강'); assert.strictEqual(commit(e), false);
+    // 같은 줄이면서 예금주도 비었다 — 「그래도 담기」는 같은 줄만 풀고 예금주 문제는 그대로 막는다
+    const h = world(); await openGrid(h); await pasteAt(h, '국민은행\t110123456789\t가짜\t30000\n국민은행\t110123456789\t\t30000', 0, 0);
+    assert.deepStrictEqual(h.STATE.pmDirDlg.grid[1].res.problems.slice().sort(), ['dup_in_paste', 'holder_missing']);
+    run(h, '_pmDirDupOk(1)'); assert.deepStrictEqual(run(h, '_pmDirRed(STATE.pmDirDlg.grid[1])'), ['holder_missing']); assert.strictEqual(commit(h), false); assert.strictEqual(h.STATE.pmDirect.length, 0);
+    // 고치면 확인은 풀린다(내용이 달라졌으므로)
+    const f = world(); await openGrid(f); await pasteAt(f, txt, 0, 0); run(f, '_pmDirDupOk(1)'); run(f, "_pmDirCellEdit(1,3,'30,001')"); assert.strictEqual(f.STATE.pmDirDlg.grid[1].dupOk, false);
   });
-  await ta('§2g 이미 있는 같은 줄(서버 확인 · 대기/입금 완료)과 이미 목록에 담은 같은 줄 — 둘 다 빨강 · 작업 이름이 다르면 같은 줄이 아니다', async () => {
+  await ta('§2g 이미 있는 같은 줄(서버 확인)과 이미 목록에 담은 같은 줄 — 둘 다 빨강 · 작업 이름이 다르면 같은 줄이 아니다', async () => {
     const existing = new Set(['가짜 블로그 체험단|110123456789|30000']);
-    const w = world({ existing }); const d = await openPaste(w, { text: GOOD });
-    assert.deepStrictEqual(d.lines[0].problems, ['dup_existing']); assert.strictEqual(d.lines[0].dupExistingStatus, 'pending'); assert.match(run(w, `_pmDirProbText(${JSON.stringify(d.lines[0])})`), /이미 다른 대량이체에 있습니다 \(대기 중\)/);
+    const w = world({ existing }); await openGrid(w); await pasteAt(w, GOOD, 0, 0); const d = w.STATE.pmDirDlg;
+    assert.deepStrictEqual(d.grid[0].res.problems, ['dup_existing']); assert.match(run(w, '_pmDirProbText(STATE.pmDirDlg.grid[0])'), /이미 다른 대량이체에 있습니다 \(대기 중\)/);
     assert.strictEqual(commit(w), false);
-    const o = world({ existing }); await openPaste(o, { text: GOOD, workName: '다른 작업' }); assert.strictEqual(red(o), 0);
-    const s = world(); await openPaste(s, { text: GOOD }); assert.strictEqual(commit(s), true);
-    const d3 = await openPaste(s, { text: GOOD }); assert.deepStrictEqual(d3.lines.map(r => r.problems), [['dup_staged'], ['dup_staged'], ['dup_staged']]); assert.strictEqual(commit(s), false);
+    const o = world({ existing }); await openGrid(o, { workName: '다른 작업' }); await pasteAt(o, GOOD, 0, 0); assert.strictEqual(redN(o), 0);
+    const s = world(); await openGrid(s); await pasteAt(s, GOOD, 0, 0); assert.strictEqual(commit(s), true);
+    await openGrid(s); await pasteAt(s, GOOD, 0, 0); assert.deepStrictEqual(s.STATE.pmDirDlg.grid.slice(0, 3).map(r => r.res.problems), [['dup_staged'], ['dup_staged'], ['dup_staged']]); assert.strictEqual(commit(s), false);
     assert.strictEqual(s.STATE.pmDirect.length, 3, '두 번째는 담기지 않았다');
   });
-  await ta('§2h 칸 역할 바꾸기 — 직원이 고른 역할을 그대로 서버에 보내고(roles) · 금액 칸을 리뷰비로 바꾸면 리뷰비로 담긴다', async () => {
+  await ta('§2h 머리글 칸의 역할을 바꾸면 다시 읽고 다시 검사한다 — 같은 역할은 한 칸만(먼저 있던 칸은 무시) · 금액 칸을 리뷰비로 바꾸면 리뷰비로 담긴다', async () => {
     const txt = '국민은행\t110123456789\t가짜하나\t30000\t3000\n신한은행\t110123456780\t가짜둘\t25000\t3000';
-    const w = world(); const d = await openPaste(w, { text: txt });
-    assert.deepStrictEqual(d.cols.map(c => c.role), ['bank', 'account', 'holder', 'product', 'fee']); assert.strictEqual(d.ambiguous, true);
-    run(w, "_pmDirRoleSet(3,'skip')"); await new Promise(r => setImmediate(r));
-    const sent = w.__log.api.filter(a => /paste-preview/.test(a.p)).map(a => a.body);
-    assert.deepStrictEqual(sent[sent.length - 1].roles, ['bank', 'account', 'holder', 'skip', 'fee']);
-    assert.deepStrictEqual(w.STATE.pmDirDlg.lines.map(r => [r.productAmount, r.feeAmount]), [[0, 3000], [0, 3000]]);
-    assert.strictEqual(commit(w), true); assert.deepStrictEqual(w.STATE.pmDirect.map(l => [l.productAmount, l.feeAmount, l.amount]), [[0, 3000, 3000], [0, 3000, 3000]]);
+    const w = world(); await openGrid(w); await pasteAt(w, txt, 0, 0); const d = w.STATE.pmDirDlg;
+    assert.deepStrictEqual(d.roles.slice(0, 5), ['bank', 'account', 'holder', 'product', 'fee']); assert.strictEqual(d.ambiguous, true);
+    assert.deepStrictEqual(d.grid.slice(0, 2).map(r => [r.res.productAmount, r.res.feeAmount]), [[30000, 3000], [25000, 3000]]);
+    const calls = w.__log.api.length;
+    run(w, "_pmDirRoleSet(3,'fee')");   // 4번째 칸을 리뷰비로 → 먼저 리뷰비였던 5번째 칸은 무시
+    assert.deepStrictEqual(d.roles.slice(0, 5), ['bank', 'account', 'holder', 'fee', 'skip']); await settle(w);
+    assert.ok(w.__log.api.length > calls, '역할을 바꾸면 다시 검사한다'); assert.deepStrictEqual(d.grid.slice(0, 2).map(r => [r.res.productAmount, r.res.feeAmount]), [[0, 30000], [0, 25000]]);
+    const sent = w.__log.api.filter(a => /paste-preview/.test(a.p) && a.body.rows).pop().body.rows;
+    assert.deepStrictEqual(sent.map(x => [x.productAmount, x.feeAmount]), [['', '30000'], ['', '25000']]);
+    assert.strictEqual(d.notes.length, 0, '직원이 고르면 자동 읽기 안내는 지운다');
+    assert.strictEqual(commit(w), true); assert.deepStrictEqual(w.STATE.pmDirect.map(l => [l.productAmount, l.feeAmount, l.amount]), [[0, 30000, 30000], [0, 25000, 25000]]);
+    // 은행 칸이 없으면 모든 줄이 은행 없음(빨강)
+    const e = world(); await openGrid(e); await pasteAt(e, txt, 0, 0); run(e, "_pmDirRoleSet(0,'skip')"); await settle(e);
+    assert.deepStrictEqual(e.STATE.pmDirDlg.grid.slice(0, 2).map(r => r.res.problems), [['bank_missing'], ['bank_missing']]); assert.strictEqual(commit(e), false);
   });
-  await ta('§2i 2,001줄은 거부 문구를 보여 주고 담기지 않는다 · 확인 중(busy/dirty)에도 안 담긴다', async () => {
+  await ta('§2i 한도 — 2,001줄 글은 서버가 거절(문구 표시 · 표는 그대로) · 붙이면 2,000줄을 넘는 위치도 거절 · 확인 중에는 안 담긴다 · 서버가 못 줄 때도', async () => {
     const big = Array.from({ length: 2001 }, (_, i) => `국민은행\t${2000000000000 + i}\t가짜${i}\t1000`).join('\n');
-    const w = world(); const d = await openPaste(w, { text: big });
-    assert.strictEqual(d.lines.length, 0); assert.match(d.err, /2,000줄/); assert.strictEqual(commit(w), false); assert.strictEqual(w.STATE.pmDirect.length, 0);
-    const w3 = world(); const d3 = await openPaste(w3, { text: GOOD }); d3.busy = true; assert.strictEqual(commit(w3), false); assert.match(w3.__log.toasts.join('|'), /확인하는 중/);
+    const w = world(); await openGrid(w); await pasteAt(w, big, 0, 0);
+    assert.match(w.STATE.pmDirDlg.err, /2,000줄/); assert.strictEqual(_live(w.STATE.pmDirDlg).length, 0); assert.strictEqual(commit(w), false);
+    const two = Array.from({ length: 1999 }, (_, i) => `국민은행\t${2000000000000 + i}\t가짜${i}\t1000`).join('\n');
+    const x = world(); await openGrid(x); await pasteAt(x, two, 0, 0); assert.strictEqual(_live(x.STATE.pmDirDlg).length, 1999);
+    await pasteAt(x, '국민은행\t1\t가\t1\n국민은행\t2\t나\t1', 1999, 0);   // 2000번째·2001번째 줄 → 거절
+    assert.match(x.STATE.pmDirDlg.err, /2,000줄/); assert.strictEqual(_live(x.STATE.pmDirDlg).length, 1999);
+    const w3 = world(); await openGrid(w3); await pasteAt(w3, GOOD, 0, 0); const d3 = w3.STATE.pmDirDlg; d3.busy = true; assert.strictEqual(commit(w3), false); assert.match(w3.__log.toasts.join('|'), /확인하는 중/);
     d3.busy = false; d3.dirty = true; assert.strictEqual(commit(w3), false);
-    // 서버가 못 줄 때
-    const g = world(); g.__dom = dom({ pmDirWorkName: 'w', pmDirReason: 'r', pmDirPaste: GOOD }); g.api = async () => null;
-    run(g, "STATE.pmDirDlg={kind:'external_work',bank:'kbank',text:'x',rolesOverride:null,cols:[],notes:[],lines:[],gen:0,busy:false,dirty:false,err:'',view:'all'}");
-    await run(g, "_pmDirPreview('text')"); assert.match(g.STATE.pmDirDlg.err, /불러오지 못했습니다/); assert.strictEqual(commit(g), false);
+    const g = world(); await openGrid(g); await pasteAt(g, GOOD, 0, 0); g.api = async () => null; run(g, "_pmDirCellEdit(0,0,'신한은행')"); await settle(g);
+    assert.match(g.STATE.pmDirDlg.err, /확인하지 못했습니다/); assert.strictEqual(commit(g), false);
   });
   await ta('§2j 작업 이름·사유가 비면 안 담긴다', async () => {
     for (const [o, re] of [[{ workName: '' }, /작업 이름/], [{ reason: ' ' }, /사유/]]) {
-      const w = world(); await openPaste(w, { text: GOOD, ...o });
+      const w = world(); await openGrid(w, o); await pasteAt(w, GOOD, 0, 0);
       assert.strictEqual(commit(w), false); assert.match(w.__log.toasts.join('|'), re); assert.strictEqual(w.STATE.pmDirect.length, 0);
     }
+  });
+  await ta('§2k 키보드 — Enter/Shift+Enter 아래·위 · Tab/Shift+Tab 오른쪽·왼쪽(줄 끝에서 다음 줄 첫 칸) · 화살표 위·아래 · 왼쪽/오른쪽은 글 끝에서만 · 맨 위 위쪽은 기본 동작', async () => {
+    const w = world(); await openGrid(w); const nav = (...a) => JSON.stringify(run(w, `_pmDirNavTarget(STATE.pmDirDlg,${a.map(x => JSON.stringify(x)).join(',')})`));
+    assert.strictEqual(nav('Enter', false, 1, 2, false, false), '{"r":2,"c":2}'); assert.strictEqual(nav('Enter', true, 1, 2, false, false), '{"r":0,"c":2}');
+    assert.strictEqual(nav('Tab', false, 0, 1, false, false), '{"r":0,"c":2}'); assert.strictEqual(nav('Tab', false, 0, 4, false, false), '{"r":1,"c":0}', '줄 끝 → 다음 줄 첫 칸');
+    assert.strictEqual(nav('Tab', true, 1, 0, false, false), '{"r":0,"c":4}'); assert.strictEqual(nav('Tab', true, 0, 0, false, false), 'null');
+    assert.strictEqual(nav('ArrowDown', false, 0, 0, false, false), '{"r":1,"c":0}'); assert.strictEqual(nav('ArrowUp', false, 0, 0, false, false), 'null');
+    assert.strictEqual(nav('ArrowRight', false, 0, 0, false, false), 'null', '글 중간이면 입력칸이 처리'); assert.strictEqual(nav('ArrowRight', false, 0, 0, false, true), '{"r":0,"c":1}'); assert.strictEqual(nav('ArrowRight', false, 0, 4, false, true), 'null');
+    assert.strictEqual(nav('ArrowLeft', false, 0, 2, true, false), '{"r":0,"c":1}'); assert.strictEqual(nav('ArrowLeft', false, 0, 0, true, false), 'null'); assert.strictEqual(nav('a', false, 0, 0, true, true), 'null');
+    // 키 이벤트 → 포커스 이동 요청(DOM 없이: 선택만 확인)
+    const ev = { key: 'Enter', shiftKey: false, preventDefault() { this.stopped = true; } };
+    run(w, 'globalThis.__ev=null'); w.__ev = ev; run(w, '_pmDirGridKey(__ev,0,1,null)'); assert.ok(ev.stopped); assert.deepStrictEqual(JSON.parse(JSON.stringify(w.STATE.pmDirDlg.sel)), { ar: 1, ac: 1, fr: 1, fc: 1 });
+  });
+  await ta('§2l Delete/Backspace — 여러 칸을 선택했으면 그 범위를 비우고 다시 검사 · 한 칸이면 입력칸 기본 동작에 맡긴다 · Shift+방향키로 범위 넓히기', async () => {
+    const w = world(); await openGrid(w); await pasteAt(w, GOOD, 0, 0); const d = w.STATE.pmDirDlg;
+    d.sel = { ar: 0, ac: 2, fr: 1, fc: 3 };
+    const del = { key: 'Delete', preventDefault() { this.stopped = true; } }; w.__ev = del; run(w, '_pmDirGridKey(__ev,0,2,null)');
+    assert.ok(del.stopped, '범위 삭제는 기본 동작을 막는다'); assert.deepStrictEqual([d.grid[0].cells[2], d.grid[0].cells[3], d.grid[1].cells[2], d.grid[1].cells[3]], ['', '', '', '']); assert.strictEqual(d.grid[2].cells[2], '가짜셋', '범위 밖은 그대로');
+    await settle(w); assert.ok(redN(w) >= 2, '비운 칸이 있으면 다시 검사해 붉게');
+    const one = { key: 'Backspace', preventDefault() { this.stopped = true; } }; d.sel = { ar: 2, ac: 2, fr: 2, fc: 2 }; w.__ev = one; run(w, '_pmDirGridKey(__ev,2,2,null)');
+    assert.ok(!one.stopped); assert.strictEqual(d.grid[2].cells[2], '가짜셋', '한 칸은 직접 지우지 않는다(입력칸이 지운다)');
+    const sh = { key: 'ArrowDown', shiftKey: true, preventDefault() { this.stopped = true; } }; d.sel = { ar: 0, ac: 0, fr: 0, fc: 0 }; w.__ev = sh; run(w, '_pmDirGridKey(__ev,0,0,null)');
+    assert.ok(sh.stopped); assert.deepStrictEqual(JSON.parse(JSON.stringify(d.sel)), { ar: 0, ac: 0, fr: 1, fc: 0 });
+  });
+  await ta('§2m 칸 색 · 줄 아래 문장 · 합계 · 「그래도 담기」 단추 그리기 — 붉은 칸만 .bad · 문제 문장은 줄 바로 아래에 항상 보인다(마우스 올리기 불필요) · 요약 한 줄', async () => {
+    const els = {}; const mk = () => { const set = new Set(); const kids = {}; const e = { style: {}, textContent: '', innerHTML: '', classList: { toggle: (n, on) => { on ? set.add(n) : set.delete(n); }, add: n => set.add(n), remove: n => set.delete(n), has: n => set.has(n) }, querySelector: s => (kids[s] = kids[s] || mk()), querySelectorAll: () => [] }; return e; };
+    const root = mk(); const sum = mk(), hint = mk(), notes = mk();
+    const w = world({ dom: { pmDirGrid: root, pmDirGridSum: sum, pmDirGridHint: hint, pmDirGridNotes: notes } });
+    w.document.getElementById = id => ({ pmDirGrid: root, pmDirGridSum: sum, pmDirGridHint: hint, pmDirGridNotes: notes, pmDirWorkName: { value: '가짜 블로그 체험단' }, pmDirReason: { value: '사유' } })[id] || null;
+    w.api = async (p, o) => { const body = JSON.parse(o.body); return body.split ? P.gridFromText(body.text) : fakePreview(body); };
+    run(w, "STATE.pmDirDlg={kind:'external_work',bank:'kbank',manual:null}; _pmDirGridInit(STATE.pmDirDlg)");
+    await pasteAt(w, BAD1, 0, 0, true);
+    const tr = i => root.querySelector(`tr.pmg-row[data-r="${i}"]`), note = i => root.querySelector(`tr.pmg-note[data-nr="${i}"]`);
+    assert.ok(tr(1).classList.has('red')); assert.ok(!tr(0).classList.has('red')); assert.ok(tr(1).querySelector('td[data-c="0"]').classList.has('bad')); assert.ok(!tr(1).querySelector('td[data-c="1"]').classList.has('bad'));
+    assert.strictEqual(note(1).style.display, ''); assert.match(note(1).querySelector('span').textContent, /은행 이름을 알 수 없습니다/); assert.strictEqual(note(0).style.display, 'none');
+    assert.strictEqual(tr(0).querySelector('.pmg-sum').textContent, '30,000'); assert.strictEqual(tr(0).querySelector('.pmgres').textContent, '→ 국민은행 (004)');
+    assert.strictEqual(tr(1).querySelector('.pmg-dup').style.display, 'none', '일반 문제 줄에는 「그래도 담기」가 없다');
+    assert.match(sum.innerHTML, /<b>3줄<\/b> · 합계 <b>79,900원<\/b> · .*문제 1줄/); assert.ok(sum.classList.has('bad'));
+    // 같은 줄 — 「그래도 담기」가 줄 안에 보인다
+    await pasteAt(w, '국민은행\t110123456789\t가짜\t30000\nKB국민\t110-123-456789\t가짜\t30,000', 0, 0, true);
+    assert.strictEqual(tr(1).querySelector('.pmg-dup').style.display, ''); assert.match(note(1).querySelector('span').textContent, /같은 줄이 있습니다/);
+    run(w, '_pmDirDupOk(1)'); assert.strictEqual(tr(1).querySelector('.pmg-dup').style.display, 'none'); assert.ok(tr(1).classList.has('ok')); assert.match(note(1).querySelector('span').textContent, /확인하고 담기로/);
+    // 행 HTML — 입력칸 · 문제 줄 · 지우기 ×
+    const html1 = run(w, '_pmDirRowHtml(STATE.pmDirDlg,0)');
+    assert.strictEqual((html1.match(/<input /g) || []).length, 5); assert.match(html1, /class="pmg-x"/); assert.match(html1, /onpaste="_pmDirPaste\(event,0,0\)"/); assert.match(html1, /class="pmg-note"|<tr class="pmg-note" data-nr="0"/);
   });
 
   /* ═══ §3 요청 모양 · 은행 묶음 ═══ */
   await ta('§3 요청 모양 — 차액·보상은 계좌 칸을 보내지 않는다(연결 줄 좌표만) · 밖 작업은 서버가 알아본 정식 은행 이름 · 줄마다 그 은행의 줄만', async () => {
-    const w = world(); await openPaste(w, { text: GOOD }); commit(w);
+    const w = world(); await openGrid(w); await pasteAt(w, GOOD, 0, 0); commit(w);
     w.STATE.pmDirDlg = linkedDlg(); w.__dom = dom({ pmDirProduct: '3000', pmDirFee: '0', pmDirReason: '차액' }); commit(w);
     const p = JSON.parse(run(w, "JSON.stringify(_pmDirectPayload('kbank'))"));
     assert.strictEqual(p.length, 4);
@@ -229,14 +336,15 @@ const red = (w) => w.STATE.pmDirDlg.lines.filter(r => run(w, `_pmDirRowRed(${JSO
   });
   await ta('§3b 하나은행 묶음 — 줄에 bank:hana · 선지급 줄 연결은 담기지 않는다 · 케이뱅크 묶음은 연결 유지 · 창에서 하나은행으로 바꾸면 연결 해제 · 은행별 합계', async () => {
     const man = { id: 'ml_1', label: '가짜 선지급', remaining: 100 };
-    const h = world(); await openPaste(h, { text: GOOD, bank: 'hana', manual: man }); commit(h);
+    const h = world(); await openGrid(h, { bank: 'hana', manual: man }); await pasteAt(h, GOOD, 0, 0); commit(h);
     assert.ok(h.STATE.pmDirect.every(l => l.bank === 'hana' && l.manualRef === null));
     assert.strictEqual(JSON.parse(run(h, "JSON.stringify(_pmDirectPayload('hana'))")).length, 3); assert.strictEqual(JSON.parse(run(h, "JSON.stringify(_pmDirectPayload('kbank'))")).length, 0);
-    const k = world(); await openPaste(k, { text: GOOD, bank: 'kbank', manual: man }); commit(k);
+    const k = world(); await openGrid(k, { bank: 'kbank', manual: man }); await pasteAt(k, GOOD, 0, 0); commit(k);
     assert.ok(k.STATE.pmDirect.every(l => l.bank === 'kbank' && l.manualRef === 'ml_1'));
     const s = world(); s.__dom = dom({});
-    run(s, "STATE.pmDirDlg={kind:'external_work',bank:'kbank',manual:{id:'ml_1'},lines:[]}; _pmDirBankPick('hana')"); assert.strictEqual(s.STATE.pmDirDlg.bank, 'hana'); assert.strictEqual(s.STATE.pmDirDlg.manual, null);
-    const m = world(); await openPaste(m, { text: GOOD, bank: 'hana' }); commit(m); await openPaste(m, { text: '국민은행\t110123456700\t가짜넷\t1000', bank: 'kbank', workName: '다른 작업' }); commit(m);
+    run(s, "STATE.pmDirDlg={kind:'external_work',bank:'kbank',manual:{id:'ml_1'}}; _pmDirGridInit(STATE.pmDirDlg); _pmDirBankPick('hana')"); assert.strictEqual(s.STATE.pmDirDlg.bank, 'hana'); assert.strictEqual(s.STATE.pmDirDlg.manual, null);
+    const m = world(); await openGrid(m, { bank: 'hana' }); await pasteAt(m, GOOD, 0, 0); commit(m);
+    await openGrid(m, { bank: 'kbank', workName: '다른 작업' }); await pasteAt(m, '국민은행\t110123456700\t가짜넷\t1000', 0, 0); commit(m);
     assert.deepStrictEqual([run(m, "_pmDirLines('hana').length"), run(m, "_pmDirLines('kbank').length"), run(m, "_pmDirectSum('hana')"), run(m, "_pmDirectSum('kbank')"), run(m, '_pmDirectSum()')], [3, 1, 79900, 1000, 80900]);
   });
 
@@ -343,15 +451,18 @@ const red = (w) => w.STATE.pmDirDlg.lines.filter(r => run(w, `_pmDirRowRed(${JSO
     run(w, `_pmDirectRemoveGroup(${JSON.stringify(key)})`); assert.deepStrictEqual(w.STATE.pmDirect.map(l => l.id), ['l1']);
     run(w, '_pmDirectRemove(0)'); assert.strictEqual(w.STATE.pmDirect.length, 0); assert.strictEqual(run(w, '_pmDirectListHtml()'), '');
   });
-  await ta('§8b 미리보기 — 문제 줄은 반드시 그려진다(많은 줄이어도 접히지 않는다) · 문제 줄만 보기', () => {
-    const lines = Array.from({ length: 700 }, (_, i) => ({ n: i + 1, cells: [], bankIn: '국민은행', accountIn: '11012345' + String(1000 + i), holderIn: '가' + i, productIn: '1000', feeIn: '', problems: i === 650 ? ['bank_unknown'] : [], bankName: '국민은행', bankCode: '004', bankAccount: '', amount: 1000 }));
-    const els = { pmDirPrev: { innerHTML: '' }, pmDirMap: { innerHTML: '' }, pmDirPrevSum: { classList: { remove() {}, toggle() {}, add() {} }, innerHTML: '' } };
-    const w = world({ dom: els, state: { pmDirDlg: { kind: 'external_work', bank: 'kbank', lines, cols: [], notes: [], view: 'all', err: '', busy: false, dirty: false } } });
-    run(w, '_pmDirPrevFull()');
-    const box = els.pmDirPrev;
-    assert.ok(/data-i="650"/.test(box.innerHTML), '문제 줄(651번째)은 접히지 않는다'); assert.strictEqual((box.innerHTML.match(/class="pmdirpr[ "]/g) || []).length, 300); assert.match(box.innerHTML, /문제 없는 400줄은 접어 두었습니다/);
-    run(w, "_pmDirView('problems')"); assert.strictEqual((box.innerHTML.match(/class="pmdirpr[ "]/g) || []).length, 1);
-    assert.match(els.pmDirPrevSum.innerHTML, /700줄/); assert.match(els.pmDirPrevSum.innerHTML, /문제 1줄/);
+  await ta('§8b 표 그리기 — 빈 표는 머리글(역할 선택 6가지) · 빈 줄 5개 · 안내 문구 · 줄이 많아도 문제 줄이 그려진다 · 「문제 줄만」은 표 속성으로', () => {
+    const box = { innerHTML: '' };
+    const w = world({ dom: { pmDirGridBox: box } });
+    run(w, "STATE.pmDirDlg={kind:'external_work',bank:'kbank',manual:null}; _pmDirGridInit(STATE.pmDirDlg); _pmDirGridRender()");
+    assert.match(box.innerHTML, /구글 시트에서 칸을 끌어 복사한 뒤 여기 첫 칸을 누르고 붙여 넣으세요 \(Ctrl\/⌘\+V\)/);
+    assert.strictEqual((box.innerHTML.match(/<tr class="pmg-row"/g) || []).length, 5); assert.strictEqual((box.innerHTML.match(/<th class="pmg-h"/g) || []).length, 5);
+    for (const t of ['은행', '계좌', '예금주', '금액(상품값)', '리뷰비', '무시']) assert.ok(box.innerHTML.includes('>' + t + '</option>'), t);
+    assert.ok(!/<textarea/.test(box.innerHTML), '입력칸은 표다 — 글상자가 아니다');
+    run(w, "STATE.pmDirDlg.grid=Array.from({length:700},(_,i)=>({cells:['국민은행','11012345'+String(1000+i),'가'+i,'1000',''],dupOk:false,res:{problems:i===650?['bank_unknown']:[],amount:1000}})); _pmDirGridRender()");
+    assert.strictEqual((box.innerHTML.match(/<tr class="pmg-row"/g) || []).length, 700); assert.ok(/data-r="650"/.test(box.innerHTML));
+    assert.match(box.innerHTML, /data-view="all"/); run(w, "_pmDirView('problems')"); assert.match(box.innerHTML, /data-view="problems"/);
+    assert.match(box.innerHTML, /다른 칸을 눌러 붙여 넣으면 그 칸부터 채워집니다/);
   });
 
   /* ═══ §9 소스 ═══ */
@@ -364,6 +475,8 @@ const red = (w) => w.STATE.pmDirDlg.lines.filter(r => run(w, `_pmDirRowRed(${JSO
     assert.ok(/onclick="_pmDirectOpen\('\$\{bank\}'\)"/.test(html), '케이뱅크·하나은행 모두 [+ 직접 추가 줄]');
     assert.ok(!/한 번에 50줄|50줄까지/.test(BLOCK), '50줄 제한 문구 없음');
     assert.ok(/paste-preview/.test(BLOCK) && !/resolveBank|PM_DIRECT_BANK_RESOLVE/.test(BLOCK), '은행 이름 판정은 서버(사본 표 없음)');
+    assert.ok(!/id="pmDirPaste"|<textarea[^>]*pmDirPaste/.test(html), '붙여넣기 입력은 글상자가 아니라 표');
+    assert.ok(/id="pmDirGridBox"/.test(html) && /_pmDirGridRender\(\)/.test(grab('function _pmDirectOpen', '/** 리뷰웹 밖 작업')), '창에 표가 들어간다');
   });
 
   console.log(`\n${fail ? '✗' : '✓'} 통과 ${pass} / 실패 ${fail}\n`);

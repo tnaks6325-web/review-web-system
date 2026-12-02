@@ -622,6 +622,10 @@ function adapter(db) {
     assert.deepStrictEqual(fixed.rows.map(r => r.problems), [[], ['account_bad', 'amount_zero']]);
     assert.strictEqual((await q(`SELECT COUNT(*)::int n FROM payment_batch_items`))[0].n, before + 1, '미리보기는 쓰지 않는다(위 createBatch 한 줄만 늘었다)');
     assert.strictEqual((await dl.previewPaste({ text: Array.from({ length: 2001 }, (_, i) => `국민은행\t110123456${String(i).padStart(3, '0')}\t가짜\t1000`).join('\n') })).code, 'direct_too_many');
+    // 표에 붙이는 칸 나누기(split) — 해석하지 않고 칸 배열만 · 쓰기 0
+    const gp = await dl.previewPaste({ text: '은행\t계좌\t예금주\t금액\n국민은행\t110-123-456789\t가짜\t1000', split: true });
+    assert.strictEqual(gp.ok, true); assert.deepStrictEqual(gp.matrix, [['국민은행', '110-123-456789', '가짜', '1000']]); assert.strictEqual(gp.rows, undefined);
+    assert.strictEqual((await q(`SELECT COUNT(*)::int n FROM payment_batch_items`))[0].n, before + 1, '칸 나누기도 쓰지 않는다');
     await db.query(`UPDATE payment_batch_items SET status='cancelled' WHERE batch_id=$1`, [ex.batch.id]);
   });
 

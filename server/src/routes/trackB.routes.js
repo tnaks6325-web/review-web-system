@@ -4230,6 +4230,7 @@ router.post('/payment/direct/paste-preview', authMiddleware, adminOrMasterMiddle
       roles: Array.isArray(b.roles) ? b.roles : undefined,
       rows: Array.isArray(b.rows) ? b.rows : undefined,
       workName: String(b.workName || ''),
+      split: b.split === true,
     });
     res.status(out.ok ? 200 : 400).json(out);
   } catch (err) { next(err); }

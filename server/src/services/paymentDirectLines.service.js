@@ -219,8 +219,9 @@ async function insertDirectLines(client, batchId, lines) {
  * 줄 해석·문제 찾기는 utils/directPasteParse(순수) · 여기서는 은행 표기 오버레이를 읽고 **이미 있는 같은 줄**(같은 작업·계좌·금액이 대기/입금 완료)만 DB 로 더한다.
  * @param {{ text?: string, roles?: string[], rows?: Array, workName?: string, db?: object }} opt
  */
-async function previewPaste({ text, roles, rows, workName, db = pool } = {}) {
+async function previewPaste({ text, roles, rows, workName, split = false, db = pool } = {}) {
   await require('./bankNameOverride.service').ensureBankOverrides();   // 화면에서 고친 은행 표기를 보게(resolveBank 단일 출처)
+  if (split) return paste.gridFromText(text);   // 표에 붙여 넣기 — 칸 배열만(해석은 rows 로 다시 보낸다)
   const out = Array.isArray(rows) ? { ok: true, ...paste.revalidateRows(rows), roles: null, columns: null, notes: [], ambiguous: false }
     : paste.parsePaste(text, { roles });
   if (!out.ok) return out;

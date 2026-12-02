@@ -146,6 +146,20 @@ ta('§6 직원이 고친 줄 다시 검사 — 은행 이름 바로잡으면 문
   assert.strictEqual(r.problemCount, 2, '확인한 중복(n=4)은 막지 않는다'); assert.strictEqual(r.rows[4].amount, 25000); assert.strictEqual(r.count, 5);
 });
 
+ta('§6b 표에 붙이는 칸 나누기(gridFromText) — 머리글을 뺀 줄 matrix 와 글자 그대로의 full · 칸 역할 · 한 줄짜리 머리글 모양도 거절하지 않는다 · 2,001줄 거절', () => {
+  const g = P.gridFromText('은행\t계좌번호\t예금주\t이체금액\r\n국민은행\t110-123-456789\t가짜하나\t30,000\r\n\r\n신한\t110123456780\t가짜둘\t25000\r\n');
+  assert.strictEqual(g.ok, true); assert.strictEqual(g.headerSkipped, true); assert.deepStrictEqual(g.roles, ['bank', 'account', 'holder', 'product']);
+  assert.deepStrictEqual(g.matrix, [['국민은행', '110-123-456789', '가짜하나', '30,000'], ['신한', '110123456780', '가짜둘', '25000']]);
+  assert.deepStrictEqual(g.full[0], ['은행', '계좌번호', '예금주', '이체금액']); assert.strictEqual(g.full.length, 3);
+  const h = P.gridFromText('AA\tBB\nCC\tDD'); assert.strictEqual(h.ok, true); assert.deepStrictEqual(h.full, [['AA', 'BB'], ['CC', 'DD']], '표 중간에 붙이는 글은 한 줄도 버리지 않는다');
+  const one = P.gridFromText('p\tq\tr'); assert.strictEqual(one.ok, true); assert.deepStrictEqual(one.matrix, []); assert.deepStrictEqual(one.full, [['p', 'q', 'r']]);
+  assert.strictEqual(P.gridFromText('   ').ok, false);
+  const big = P.gridFromText(Array.from({ length: 2001 }, (_, i) => `국민은행\t${2000000000000 + i}\t가${i}\t1000`).join('\n'));
+  assert.strictEqual(big.ok, false); assert.strictEqual(big.code, 'direct_too_many'); assert.match(big.error, /2,000줄/);
+  assert.strictEqual(P.gridFromText(Array.from({ length: 2000 }, (_, i) => `국민은행\t${2000000000000 + i}\t가${i}\t1000`).join('\n')).ok, true);
+  const q = P.gridFromText('국민은행\t"110123456789"\t"가짜, 하나"\t30000'); assert.deepStrictEqual(q.matrix[0], ['국민은행', '110123456789', '가짜, 하나', '30000']);
+});
+
 ta('§7 소스 가드 — 은행 판정은 bankCodes.resolveBank · 계좌는 normalizeAccount 단일 출처(사본 표 없음)', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'utils', 'directPasteParse.js'), 'utf8');
   assert.ok(/require\('\.\/bankCodes'\)/.test(src) && /resolveBank\(/.test(src) && /normalizeAccount\(/.test(src));

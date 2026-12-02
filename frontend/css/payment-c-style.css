@@ -141,56 +141,53 @@
   .pmdirbank{grid-template-columns:1fr}
 }
 
-/* ── 직접 추가 줄 — 붙여넣기(리뷰웹 밖 작업) · 은행 고르기 · 줄 묶음 (결정 453) ── */
+/* ── 직접 추가 줄 — 붙여넣기 표(리뷰웹 밖 작업) · 은행 고르기 · 줄 묶음 (결정 453) ── */
 .pmdirbankpick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.pmdirpaste{width:100%;box-sizing:border-box;min-height:132px;resize:vertical;padding:10px 12px;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;border:1.5px dashed #8FB2EC;border-radius:8px;background:#F7FAFF;color:var(--t1,#1B1F24);white-space:pre;overflow:auto}
-.pmdirpaste:focus{outline:none;border-style:solid;border-color:#1B4F9C;background:#fff}
-.pmdircols{display:flex;flex-wrap:wrap;gap:6px 8px}
-.pmdircol{display:flex;flex-direction:column;gap:3px;min-width:110px;max-width:170px;flex:1 1 110px}
-.pmdircol select{width:100%;box-sizing:border-box;padding:6px 8px;font-size:12px;font-weight:700;border:1px solid var(--line,#D8DDE5);border-radius:7px;background:#fff;color:var(--t1,#1B1F24)}
-.pmdircol span{font-size:10.5px;color:var(--t3,#8B94A1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pmdirnote{margin-top:6px;padding:7px 10px;border-radius:7px;background:#FFF6E3;border:1px solid #F0D4A8;color:#7A5200;font-size:11.5px;line-height:1.5}
+.pmg-hint{margin:0 0 8px;padding:8px 12px;border:1.5px dashed #8FB2EC;border-radius:8px;background:#F7FAFF;color:#1F4E8F;font-size:12.5px;font-weight:700;line-height:1.5}
 .pmdirsum2{padding:8px 12px;border-radius:8px;background:#F2F7FF;border:1px solid #CFE0FB;color:#172033;font-size:12.5px}
 .pmdirsum2.bad{background:#FFF1EF;border-color:#F2B8B0}
-.pmdirsum2.busy{opacity:.6}
+.pmdirsum2.busy{opacity:.65}
 .pmdirbadtxt{color:#C23B2E;font-weight:800}
 .pmdirgoodtxt{color:#1F7A4D;font-weight:800}
-.pmdirviews{display:flex;gap:6px;margin:8px 0 6px}
+.pmdirnote{margin-top:6px;padding:7px 10px;border-radius:7px;background:#FFF6E3;border:1px solid #F0D4A8;color:#7A5200;font-size:11.5px;line-height:1.5}
+.pmdirviews{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 6px}
 .pmdirviews .btn.on{background:#E0EDFF;border-color:#1B4F9C;color:#1B4F9C}
-.pmdirprev{border:1px solid #D9E1EC;border-radius:8px;background:#fff;max-height:340px;overflow:auto}
-.pmdirprhead,.pmdirpr{display:grid;grid-template-columns:34px minmax(110px,1.1fr) minmax(130px,1.3fr) minmax(90px,1fr) 92px 78px 74px minmax(150px,1.6fr) auto;gap:6px 8px;align-items:center;padding:6px 10px;font-size:12px}
-.pmdirprhead{position:sticky;top:0;z-index:1;background:#F7F9FC;border-bottom:1px solid #E7ECF3;color:#75839A;font-size:10.5px;font-weight:800}
-.pmdirpr{border-top:1px solid #EEF1F6}
-.pmdirpr input{width:100%;min-width:0;box-sizing:border-box;padding:5px 7px;font:inherit;font-size:12px;border:1px solid #D8DDE5;border-radius:6px;background:#fff;color:var(--t1,#1B1F24)}
-.pmdirpr input:focus{outline:none;border-color:#1B4F9C}
-.pmdirpr.red{background:#FFF1EF;box-shadow:inset 3px 0 0 #D5473A}
-.pmdirpr.red input{border-color:#E7A29A}
-.pmdirpr.ok{background:#FFF9E8;box-shadow:inset 3px 0 0 #E2A92B}
-.pmdirprn{color:#75839A;font-size:11px;font-variant-numeric:tabular-nums}
-.pmdirprbank{display:flex;flex-direction:column;gap:2px;min-width:0}
-.pmdirres{font-size:10px;color:#1F7A4D;min-height:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pmdirpr.red .pmdirres{color:#C23B2E}
-.pmdirprsum{font-weight:800;font-variant-numeric:tabular-nums;text-align:right}
-.pmdirprwhy{font-size:11px;color:#C23B2E;line-height:1.4;word-break:keep-all}
-.pmdirpr.ok .pmdirprwhy{color:#7A5200}
-.pmdirpracts{display:flex;gap:4px}
 .pmdirmore{padding:8px 12px;color:#75839A;font-size:11.5px}
+/* 표 — 가로로 밀리면 표 안에서만 스크롤(창은 넘치지 않는다) */
+.pmg-wrap{border:1px solid #CBD5E3;border-radius:8px;background:#fff;max-height:380px;overflow:auto;-webkit-overflow-scrolling:touch}
+table.pmgrid{border-collapse:separate;border-spacing:0;width:100%;min-width:860px;font-size:12.5px}
+table.pmgrid th,table.pmgrid td{padding:0;border-right:1px solid #E3E8F0;border-bottom:1px solid #E3E8F0;background:#fff;vertical-align:middle}
+table.pmgrid thead th{position:sticky;top:0;z-index:2;background:#F1F4F9;padding:5px 6px;font-size:11px;color:#51607A;font-weight:800;text-align:left}
+table.pmgrid th.pmg-n{width:34px;min-width:34px;text-align:center;background:#F1F4F9;color:#8A97AD;font-weight:700;font-size:11px;position:sticky;left:0;z-index:1}
+table.pmgrid thead th.pmg-n{z-index:3}
+table.pmgrid th.pmg-h select{width:100%;box-sizing:border-box;padding:5px 6px;font:inherit;font-size:12px;font-weight:800;border:1px solid #BCC8DA;border-radius:6px;background:#fff;color:#1B4F9C}
+table.pmgrid th.pmg-s{width:84px;min-width:84px;text-align:right}
+table.pmgrid th.pmg-a{width:100px;min-width:100px}
+table.pmgrid td[data-c]{min-width:126px;position:relative}
+table.pmgrid td input{font-weight:600;display:block;width:100%;box-sizing:border-box;border:0;border-radius:0;background:transparent;padding:8px 9px;font:inherit;font-size:12.5px;color:var(--t1,#1B1F24);outline:none}
+table.pmgrid td input:focus{box-shadow:inset 0 0 0 2px #1B4F9C;background:#fff}
+table.pmgrid td.sel{background:#EEF4FF}
+table.pmgrid td.sel input{background:transparent}
+table.pmgrid td.bad{background:#FFE3DF}
+table.pmgrid td.bad input{color:#9E2418;font-weight:700}
+table.pmgrid tr.pmg-row.red th.pmg-n{background:#F8C9C3;color:#9E2418}
+table.pmgrid tr.pmg-row.ok td{background:#FFF7DD}
+table.pmgrid td.pmg-sum{padding:0 10px;text-align:right;font-weight:800;font-variant-numeric:tabular-nums;color:#172033;min-width:84px}
+table.pmgrid td.pmg-act{padding:3px 6px;white-space:nowrap;text-align:right}
+table.pmgrid .pmg-x{width:26px;height:26px;border:1px solid #D3DAE6;border-radius:6px;background:#fff;color:#8A97AD;font-size:16px;line-height:1;cursor:pointer}
+table.pmgrid .pmg-x:hover{background:#FFF1EF;border-color:#E7A29A;color:#C23B2E}
+table.pmgrid .pmgres{display:block;padding:0 9px 4px;font-size:10px;color:#1F7A4D;min-height:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+table.pmgrid .pmgres:empty{display:none}
+table.pmgrid tr.pmg-note td{padding:3px 10px 5px 44px;background:#FFF1EF;color:#B3291C;font-size:11.5px;line-height:1.45;font-weight:700;border-bottom:1px solid #F2B8B0;position:sticky;left:0}
+table.pmgrid tr.pmg-note td span{display:block;position:sticky;left:42px;width:max-content;max-width:min(calc(100vw - 120px),640px);white-space:normal}
+table.pmgrid tr.pmg-note:not(.red) td{background:#FFF9E8;color:#7A5200;border-bottom-color:#F0D4A8}
+table.pmgrid[data-view="problems"] tr.pmg-row:not(.red){display:none}
+/* 묶음 목록 */
 :is(#pmbody,#rcbody) .pmdirgrp{background:#F7FAFF}
 :is(#pmbody,#rcbody) .pmdirrow.sub{background:#FBFCFE;padding-left:24px}
 :is(#pmbody,#rcbody) .pmdiracts{display:flex;gap:4px}
 @media(max-width:720px){
   .pmdirbankpick{grid-template-columns:1fr}
-  .pmdirprev{max-height:420px}
-  .pmdirprhead{display:none}
-  .pmdirpr{grid-template-columns:1fr 1fr;grid-template-areas:"n n" "bank acct" "holder holder" "prod fee" "sum why" "acts acts"}
-  .pmdirpr>.pmdirprn{grid-area:n}
-  .pmdirpr>.pmdirprbank{grid-area:bank}
-  .pmdirpr>input[data-f="accountIn"]{grid-area:acct}
-  .pmdirpr>input[data-f="holderIn"]{grid-area:holder}
-  .pmdirpr>input[data-f="productIn"]{grid-area:prod}
-  .pmdirpr>input[data-f="feeIn"]{grid-area:fee}
-  .pmdirpr>.pmdirprsum{grid-area:sum;text-align:left}
-  .pmdirpr>.pmdirprwhy{grid-area:why}
-  .pmdirpr>.pmdirpracts{grid-area:acts}
+  .pmg-wrap{max-height:420px}
   :is(#pmbody,#rcbody) .pmdiracts{grid-area:x}
 }

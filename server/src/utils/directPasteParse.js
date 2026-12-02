@@ -277,6 +277,31 @@ function parsePaste(text, opt = {}) {
     rows, count: rows.length, total: rows.reduce((a, r) => a + (r.amount || 0), 0), problemCount };
 }
 
+/**
+ * 표(그리드)에 붙여 넣을 칸 나누기 — 줄을 해석하지 않고 **칸 배열만** 돌려준다(어느 칸에 놓을지는 화면이 정한다).
+ * 머리글 줄은 건너뛰고, 칸 역할은 알아맞혀 함께 돌려준다(화면은 빈 표에 처음 붙일 때만 그 역할을 쓴다).
+ * @returns {{ ok, error?, code?, delimiter, headerSkipped, matrix: string[][], width, roles, ambiguous, notes, columns }}
+ */
+function gridFromText(text) {
+  const { delimiter, matrix: all } = splitText(text);
+  if (!all.length) return { ok: false, error: '붙여 넣은 글이 비어 있습니다.', matrix: [], width: 0 };
+  let header = null, matrix = all;
+  if (isHeaderRow(all[0])) { header = all[0]; matrix = all.slice(1); }
+  if (!matrix.length) {   // 글자 한 줄이 머리글처럼 보여도 표에 붙일 때는 그대로 놓는다(표 중간에 붙이는 한 줄일 수 있다)
+    const w0 = Math.max(...all.map(r => r.length));
+    return { ok: true, delimiter, headerSkipped: false, matrix: [], full: all.map(r => Array.from({ length: w0 }, (_, c) => _cell(r[c]))), width: w0, roles: [], ambiguous: false, notes: [], columns: [], count: all.length };
+  }
+  if (matrix.length > MAX_PASTE_ROWS) {
+    return { ok: false, code: 'direct_too_many', error: `한 번에 ${MAX_PASTE_ROWS.toLocaleString('en-US')}줄까지 담을 수 있습니다 — 지금 ${matrix.length.toLocaleString('en-US')}줄입니다. 나눠서 붙여 넣어 주세요.`, matrix: [], width: 0, count: matrix.length };
+  }
+  const width = Math.max(...matrix.map(r => r.length), header ? header.length : 0);
+  const det = detectColumns(matrix, header);
+  const pad = (r) => Array.from({ length: width }, (_, c) => _cell(r[c]));
+  // matrix = 머리글을 뺀 줄(빈 표 첫 칸에 붙일 때) · full = 머리글 포함 그대로(표 중간에 붙일 때는 스프레드시트처럼 글자 그대로 놓는다)
+  return { ok: true, delimiter, headerSkipped: !!header, matrix: matrix.map(pad), full: all.map(pad), width,
+    roles: det.roles, ambiguous: det.ambiguous, notes: det.notes, columns: det.columns, count: matrix.length };
+}
+
 /** 직원이 표에서 고친 줄(구조화된 값)을 다시 해석한다 — 글 나누기 없이 같은 규칙으로. */
 function revalidateRows(list) {
   const arr = Array.isArray(list) ? list : [];
@@ -299,5 +324,5 @@ function blockingProblems(row) {
 module.exports = {
   DUP_PROBLEMS, blockingProblems,
   ROLES, ROLE_LABEL, PROBLEM_TEXT, MAX_PASTE_ROWS, MAX_LINE_AMOUNT,
-  looksAccount, looksAmount, looksBank, parseAmountCell, splitText, isHeaderRow, detectColumns, interpretRow, markPasteDuplicates, parsePaste, revalidateRows,
+  looksAccount, looksAmount, looksBank, parseAmountCell, splitText, isHeaderRow, detectColumns, interpretRow, markPasteDuplicates, parsePaste, gridFromText, revalidateRows,
 };
