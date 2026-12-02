@@ -180,8 +180,9 @@
     bar.setAttribute('role', 'status');
     bar.setAttribute('aria-live', 'polite');
     // ★ left:50%+translate 로 가운데 맞추면 폭 계산이 화면의 절반으로 잡혀 글자가 세로로 쪼개진다(실측) → 양쪽 12px + 내용 폭 + 자동 여백
+    // ★ z-index 300 = 아래 탭·위쪽 띠(60~200) 위, 아래에서 올라오는 창·확대 창(400 이상) 아래 — 창이 열리면 창의 단추를 덮지 않는다
     bar.style.cssText = 'position:fixed;left:12px;right:12px;margin:0 auto;width:fit-content;max-width:calc(100% - 24px);bottom:calc(' + (off + 12) + 'px + env(safe-area-inset-bottom));' +
-      'z-index:2147483000;display:flex;align-items:center;gap:6px;padding:4px 4px 4px 16px;' +
+      'z-index:300;display:flex;align-items:center;gap:6px;padding:4px 4px 4px 16px;' +
       'background:#191F28;color:#fff;border-radius:999px;box-shadow:0 6px 24px rgba(0,0,0,.28);' +
       'font:600 13px/1.3 -apple-system,BlinkMacSystemFont,"Noto Sans KR",sans-serif;';
     var msg = document.createElement('span');
