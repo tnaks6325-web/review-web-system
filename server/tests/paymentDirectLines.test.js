@@ -563,6 +563,47 @@ function adapter(db) {
     await db.query(`UPDATE payment_batch_items SET status='cancelled' WHERE batch_id = ANY($1::uuid[])`, [[hb, he.batch.id]]);
   });
 
+  await ta('§14b ★ [리뷰 P1] 은행이 이름을 자른 줄(김철)이 리뷰웹 줄(김철수)과 직접 줄(김철민)에 **둘 다** 맞을 수 있으면 — 리뷰웹 줄도 통장으로 완료하지 않는다(결과 파일로) · 정확히 한쪽만 맞는 줄은 종전대로', async () => {
+    const bankSvc = require('../src/services/paymentBank.service');
+    const T0 = Date.now() + 5000;
+    const it = (id, holder, amount, direct) => ({ id, amount, holder: bankSvc.normPayee(holder), createdAt: T0 - 60000, direct: !!direct, status: 'pending' });
+    const row = (tid, name, amount) => ({ tid, at: T0, amount, kind: 'bulk_out', name: bankSvc.normPayee(name) });
+    // 정확한 재현 — isolateDirectLines → matchByName → planConfirm
+    const items = [it('N', '김철수', 6000), it('E', '김철민', 6000, true)];
+    const rowsT = [row('t1', '김철', 6000)];
+    const pool_ = bankSvc.isolateDirectLines(items, rowsT);
+    const matched = bankSvc.matchByName(rowsT, pool_);
+    assert.strictEqual(matched.size, 0, '잘린 이름(김철)은 김철수·김철민 둘 다에 맞을 수 있다 — 어느 쪽 이체인지 알 수 없으니 누구와도 짝짓지 않는다');
+    const rec = { mode: 'name', matched: new Map([...matched].map(([tid, id]) => [id, T0])) };
+    const plan = bankSvc.planConfirm(rec, items.filter(x => !x.direct));
+    assert.deepStrictEqual(plan.paid.map(x => x.item.id), [], '리뷰웹 줄(김철수)이 이체 완료로 적히지 않는다'); assert.strictEqual(plan.unresolved.length, 1);
+    // 통장 줄을 넘기지 않는 호출은 종전 규칙만(③ 건너뜀) — 그래서 호출하는 곳이 반드시 넘긴다(아래 소스 가드)
+    assert.deepStrictEqual(bankSvc.isolateDirectLines(items).map(x => x.id), ['N']);
+    assert.ok(/isolateDirectLines\(items\.map\([\s\S]*?direct: !!it\.direct_kind \}\)\), rows\)/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'services', 'paymentBank.service.js'), 'utf8')), '_matchNames 는 통장 줄(rows)을 넘긴다');
+    // 은행이 전체 이름을 찍었으면 정확히 한쪽에만 맞는다 — 리뷰웹 줄은 종전대로 맞는다
+    const full = [row('f1', '김철수', 6000), row('f2', '김철민', 6000)];
+    const p2 = bankSvc.isolateDirectLines(items, full); assert.deepStrictEqual(p2.map(x => x.id), ['N']); assert.deepStrictEqual([...bankSvc.matchByName(full, p2).entries()], [['f1', 'N']]);
+    const only = [row('o1', '김철수', 6000)]; assert.deepStrictEqual(bankSvc.isolateDirectLines(items, only).map(x => x.id), ['N'], '김철수 줄 하나뿐이면 김철민(직접)에는 맞지 않는다');
+    // 금액이 다르거나 시간 창 밖이면 상관없다
+    assert.deepStrictEqual(bankSvc.isolateDirectLines(items, [row('x', '김철', 7000)]).map(x => x.id), ['N'], '다른 금액의 잘린 줄은 상관없다');
+    assert.deepStrictEqual(bankSvc.isolateDirectLines(items, [{ ...row('y', '김철', 6000), at: T0 + 30 * 24 * 3600 * 1000 }]).map(x => x.id), ['N'], '시간 창 밖의 줄은 상관없다');
+    // 한 글자(김)는 맞추지 않는 규칙 그대로 — 한 글자 이름 줄은 어느 쪽도 막지 않는다
+    assert.deepStrictEqual(bankSvc.isolateDirectLines(items, [row('z', '김', 6000)]).map(x => x.id), ['N']);
+    // 리뷰웹 줄끼리(직접 줄 없음)는 종전 그대로
+    assert.deepStrictEqual(bankSvc.isolateDirectLines([it('A', '김철수', 6000), it('B', '김철민', 6000)], rowsT).map(x => x.id), ['A', 'B']);
+    // (진짜 SQL) 같은 흐름 — _matchNames 가 통장 줄을 함께 넘긴다
+    const hb = await mkBatch('hana', 'downloaded');
+    const nId = (await q(`INSERT INTO payment_batch_items (batch_id, sheet_id, tab_name, row_index, reviewer_name, bank_name, bank_code, bank_account, account_holder, product_price, review_fee, amount, status)
+      VALUES ($1,'sheet-H','작업H',$2,'김철수','하나은행','081','9990000222','김철수',6002,0,6002,'pending') RETURNING id`, [hb, 700 + Math.floor(Math.random() * 1e6)]))[0].id;
+    const he = await pay.createBatch({ bank: 'hana', rows: [], directLines: [ext({ workName: '잘린 이름', feeAmount: 6002, bankAccount: '880000222001', accountHolder: '김철민' })], by: 't' });
+    assert.ok(he.ok);
+    const out = await bankSvc.__matchNamesForTest(pg, 'hana', [row('q1', '김철', 6002)], Date.now() - 3600 * 1000);
+    assert.strictEqual(out.size, 0, '잘린 줄은 리뷰웹 줄(김철수)에도 직접 줄(김철민)에도 짝짓지 않는다'); assert.ok(![...out.values()].includes(String(nId)));
+    const out2 = await bankSvc.__matchNamesForTest(pg, 'hana', [row('q2', '김철수', 6002)], Date.now() - 3600 * 1000);
+    assert.deepStrictEqual([...out2.entries()], [['q2', String(nId)]], '전체 이름이 찍힌 줄은 종전대로 리뷰웹 줄과 맞는다');
+    await db.query(`UPDATE payment_batch_items SET status='cancelled' WHERE batch_id = ANY($1::uuid[])`, [[hb, he.batch.id]]);
+  });
+
   /* ═══ §15 하나은행 결과 파일 반영 ═══ */
   await ta('§15 하나은행 결과 파일 — 직접 줄도 paid/failed(입금 원장·작업보드 0) · 보통 줄은 종전대로 · 계좌+금액으로 짝(이름·표시는 쓰지 않는다)', async () => {
     const b = await mkBatch('hana', 'downloaded');
