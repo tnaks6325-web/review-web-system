@@ -200,7 +200,7 @@ function freshSvc() {
     assert.equal(lines(null, [it('S1', 'T1', 1)]), '', '아직 받는 중이면 말없이 넘어간다');
     // 확인창 본문과 「케이뱅크로」
     const c = mkCtx(OK);
-    vm.runInContext(grab('function _pmDownloadConfirmText(label, picked){', '// 「…으로/…로」'), c);
+    vm.runInContext(grab('function _pmDownloadConfirmText(', '// 「…으로/…로」'), c);
     c._pmFilterState = () => ({ manager: '' }); c._pmManagerLabel = () => '전체 담당자';
     c.picked = [it('S1', 'T1', 100)];
     vm.runInContext('this.a = _pmDownloadConfirmText("케이뱅크", picked); this.b = _pmDownloadConfirmText("하나은행", picked);', c);

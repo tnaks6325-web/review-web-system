@@ -37,7 +37,7 @@ function adapter(db) {
   // 진짜 마이그레이션(대량이체 · 조정 승인 · 통장 대조 · 작업오더 링크 · 작업 마감) + 이 시험이 읽는 칸만 가진 최소 표
   await db.exec(`CREATE TABLE recruit_campaigns (id TEXT PRIMARY KEY, title TEXT, linked_sheet_id TEXT, linked_tab_name TEXT, review_fee INTEGER,
     delivery_review_fee_mix JSONB, transfer_bank TEXT, transfer_memo TEXT, start_date DATE, work_kind TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
-  for (const f of ['086_payment_batches.sql', '100_payment_result_apply.sql', '150_payment_amount_mismatch_reconciliations.sql', '203_payment_bank_reconcile.sql']) {
+  for (const f of ['086_payment_batches.sql', '100_payment_result_apply.sql', '150_payment_amount_mismatch_reconciliations.sql', '203_payment_bank_reconcile.sql', '234_payment_direct_lines.sql']) {
     const file = fs.readdirSync(path.join(ROOT, 'migrations')).find(x => x.startsWith(f.split('_')[0] + '_'));
     await db.exec(R('migrations/' + file).replace(/CREATE EXTENSION[^;]*;/gi, ''));
   }
