@@ -202,11 +202,11 @@
     .pf-nm { display:flex; align-items:center; gap:7px; flex-wrap:wrap; line-height:1.2; }
     .pf-who { font-size:.88rem; font-weight:700; color:var(--t1); }        /* 카드에서 유일한 굵은 글씨 */
     .pf-ph { font-size:.74rem; font-weight:400; color:var(--t2); font-variant-numeric:tabular-nums; }
-    .pf-chip { font-size:.55rem; font-weight:500; padding:2px 7px; border-radius:999px; }
+    .pf-chip { font-size:.55rem; font-weight:500; padding:.5px 7px; border-radius:999px; }
     .pf-chip-self { background:var(--p); color:#fff; }
     .pf-chip-idx { background:var(--p-light); color:var(--p-dark); }
     .pf-acts { display:flex; gap:5px; flex:none; }
-    .pf-mini { font-size:.62rem; font-weight:500; padding:4px 9px; border-radius:7px; border:1px solid var(--border); background:#fff; color:var(--t2); cursor:pointer; font-family:inherit; }
+    .pf-mini { font-size:.62rem; font-weight:500; padding:2.5px 9px; border-radius:7px; border:1px solid var(--border); background:#fff; color:var(--t2); cursor:pointer; font-family:inherit; }
     .pf-mini-danger { color:#DC2626; border-color:#f3d3d3; background:#fef2f2; }
     .pf-lines { padding:6px 13px 10px; display:flex; flex-direction:column; }
     .pf-ln { display:grid; grid-template-columns:42px 1fr; gap:10px; align-items:baseline; padding:5px 0; border-top:1px solid #f1f3f7; }
@@ -223,7 +223,7 @@
     .pf-subhead { display:flex; align-items:center; justify-content:space-between; margin:0 2px 8px; }
     .pf-subtitle { font-size:.82rem; font-weight:700; color:var(--t1); }
     .pf-subcount { font-size:.64rem; font-weight:500; color:var(--t3); margin-left:4px; }
-    .pf-subadd { font-size:.68rem; font-weight:500; color:var(--p-dark); background:var(--p-light); border:none; border-radius:8px; padding:6px 11px; cursor:pointer; font-family:inherit; }
+    .pf-subadd { font-size:.68rem; font-weight:500; color:var(--p-dark); background:var(--p-light); border:none; border-radius:8px; padding:5.5px 11px; cursor:pointer; font-family:inherit; }
     .pf-subadd:disabled { opacity:.5; cursor:default; }
     .pf-sublist { display:flex; flex-direction:column; gap:9px; }
     .pf-subempty { text-align:center; padding:14px 10px; color:var(--t3); font-size:.76rem; background:var(--card); border:1px dashed var(--border); border-radius:12px; }
@@ -273,12 +273,12 @@
     /* 완료 건의 입금완료 배지는 상태 배지 아래에 유지한다. */
     .result-right.rr-col { flex-direction:column; align-items:flex-end; gap:4px; }
     .result-right .rr-row { display:flex; align-items:center; gap:6px; }
-    .status-badge-order.todo, .status-badge-order.wait { padding:5px 9px; white-space:nowrap; }
+    .status-badge-order.todo, .status-badge-order.wait { padding:3.5px 9px; white-space:nowrap; }
     /* 결정 422 — 네이버예약리뷰 리뷰 마감 안내(마감 날 「오늘 마감」 빨강 · 전날 「내일 마감」 주황 · 글자·날짜는 서버 KST) */
     .dl-chip { font-size:.62rem; font-weight:800; padding:3px 8px; border-radius:6px; white-space:nowrap; background:#FEF3C7; color:#B45309; }
     .dl-chip.today { background:#FEE2E2; color:#B91C1C; }
     /* 못 누르는 카드의 이유 한 줄(결정 371) — 눌러도 아무 일이 없던 이유와 할 일 */
-    .c-reason { display:flex; align-items:flex-start; gap:5px; margin-top:6px; font-size:.66rem; font-weight:600; line-height:1.45; color:var(--t3); word-break:keep-all; }
+    .c-reason { display:flex; align-items:flex-start; gap:5px; margin-top:6px; font-size:.66rem; font-weight:600; line-height:1.35; color:var(--t3); word-break:keep-all; }
     .c-reason i { flex:none; margin-top:2px; font-size:.62rem; color:#9CA3AF; }
     .c-reason b { color:var(--t2); font-weight:800; }
     .result-group-reason { padding:0 14px 10px; }
@@ -286,7 +286,7 @@
     .result-group-reason .c-reason + .c-reason { margin-top:4px; }
     .c-name { font-size:.83rem; font-weight:700; color:var(--t1); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin:2px 0 6px; }
     .fee-line { display:flex; align-items:center; gap:4px 6px; flex-wrap:wrap; overflow:visible; }
-    .fee { font-size:.63rem; font-weight:800; padding:3px 8px; border-radius:7px; white-space:nowrap; font-variant-numeric:tabular-nums; flex:none; }
+    .fee { font-size:.63rem; font-weight:800; padding:2px 8px; border-radius:7px; white-space:nowrap; font-variant-numeric:tabular-nums; flex:none; }
     .fee.prod { background:#EEF2FF; color:#3730A3; }
     .fee.rev  { background:var(--ok-light); color:#065F46; }
     .fee.rev.none { background:#F1F3F6; color:#6B7280; }
@@ -306,7 +306,7 @@
     .sumtot { display:flex; align-items:baseline; justify-content:space-between; }
     .sumtot .k { font-size:.82rem; font-weight:800; color:var(--t1); }
     .sumtot .v { font-size:1.28rem; font-weight:800; color:var(--p-dark); font-variant-numeric:tabular-nums; letter-spacing:-.01em; }
-    .sumnote { font-size:.62rem; color:var(--t3); margin-top:7px; line-height:1.5; }
+    .sumnote { font-size:.62rem; color:var(--t3); margin-top:7px; line-height:1.35; }
     /* 제출완료 탭 = 누적 금액(초록 계열) — 같은 자리·같은 뼈대에서 색과 문구만 바뀐다 */
     .sumcard.sum-done { border-color:#CDEBD9; box-shadow:0 1px 5px rgba(18,160,95,.08); }
     .sumcard.sum-done .h .cnt { color:#0A7040; background:#E4F7EC; }
@@ -325,7 +325,7 @@
     }
     .result-group-name { font-size:.82rem; font-weight:700; color:var(--t1); }
     .result-group-badge {
-      font-size:.62rem; font-weight:700; padding:2px 8px; border-radius:6px;
+      font-size:.62rem; font-weight:700; padding:.5px 8px; border-radius:6px;
       background:var(--p-light); color:var(--p); white-space:nowrap;
     }
     .result-group-items { padding:8px 14px; }
@@ -335,7 +335,7 @@
     }
     .result-group-item:last-child { border-bottom:none; }
     .result-group-item-label { flex:1; font-size:.72rem; color:var(--t2); min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .result-group-item-badge { font-size:.6rem; font-weight:700; padding:2px 6px; border-radius:5px; background:var(--warn-light); color:#92400E; }
+    .result-group-item-badge { font-size:.6rem; font-weight:700; padding:.5px 6px; border-radius:5px; background:var(--warn-light); color:#92400E; }
 
     /* ─── Results Section Header ─── */
     .results-header { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
@@ -360,7 +360,7 @@
     .review-subtab.active:hover { background:var(--p-dark); }
     .review-subtab .cnt {
       font-size:.64rem; font-weight:700; background:#EEF2F7; color:var(--t2);
-      border-radius:9px; padding:1px 7px; min-width:20px; text-align:center;
+      border-radius:9px; padding:0 7px; min-width:20px; text-align:center;
     }
     .review-subtab.active .cnt { background:rgba(255,255,255,.28); color:#fff; }
     /* 제출완료 정렬 줄 — 「제출완료 내역 N건」 + [최근 제출순 ▾] (사용자 요청 2026-11-05) */
@@ -432,7 +432,7 @@
     /* ─── 내 문의함 (1:1문의 탭 인라인) ─── */
     .cs-general-btn {
       margin-left:auto; font-size:.68rem; font-weight:700; color:var(--p-dark);
-      background:var(--p-light); border:none; border-radius:8px; padding:6px 11px;
+      background:var(--p-light); border:none; border-radius:8px; padding:5.5px 11px;
       cursor:pointer; font-family:inherit; flex-shrink:0;
     }
     .cs-group-title { font-size:.7rem; font-weight:800; color:var(--t3); margin:2px 2px 7px; }
@@ -4980,7 +4980,7 @@ function _renderRecruitPreview(json) {
               <div class="rc-inline-form" id="rcForm_${c.id}" style="display:none">
                 <div class="rc-form-fields">
                   <input type="text" class="rc-input" id="rcName_${c.id}" placeholder="이름">
-                  <input type="tel" class="rc-input" id="rcPhone_${c.id}" placeholder="연락처 (010-XXXX-XXXX)">
+                  <input type="tel" class="rc-input" id="rcPhone_${c.id}" placeholder="연락처 (010-XX-XXXX)">
                 </div>
                 <div class="rc-form-actions">
                   <button class="rc-submit-btn" onclick="submitInlineApply('${c.id}',this)"><i class="fas fa-check"></i> 신청 완료</button>
