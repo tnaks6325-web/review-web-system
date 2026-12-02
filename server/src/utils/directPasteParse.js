@@ -114,11 +114,24 @@ const HEADER_ROLE = [
 ];
 const _headerRole = (h) => { const t = _cell(h); if (!t) return null; for (const [r, re] of HEADER_ROLE) if (re.test(t)) return r; return null; };
 
-/** 첫 줄이 머리글인가 — 계좌 모양·금액 모양 칸이 하나도 없고 글자 칸뿐이면 머리글. */
+/** 머리글 낱말(칸 전체가 이 낱말일 때만 — 공백·괄호 속 설명은 뺀다). 「국민은행」「홍길동」 같은 수취인 값은 낱말이 아니다. */
+const HEADER_WORDS = new Set([
+  '은행', '은행명', '입금은행', '이체은행', '받는은행', '금융기관', 'bank', 'bankname',
+  '계좌', '계좌번호', '입금계좌', '이체계좌', '입금계좌번호', 'account', 'accountnumber',
+  '예금주', '예금주명', '받는분', '받는사람', '수취인', '수취인명', '성명', '이름', '리뷰어', 'name',
+  '금액', '이체금액', '입금액', '송금액', '보낼금액', '상품값', '상품금액', '상품', '제품값', '리뷰비', '리뷰비용', '수수료', 'amount',
+]);
+const _headerWord = (c) => HEADER_WORDS.has(String(c || '').replace(/\([^)]*\)|（[^）]*）/g, '').replace(/\s+/g, '').toLowerCase());
+
+/**
+ * 첫 줄이 머리글인가 — **머리글 낱말이 칸 둘 이상**이고 계좌·금액 모양 칸이 없을 때만.
+ * (계좌·금액이 비었거나 글자인 첫 수취인 줄을 머리글로 오해해 조용히 버리면 그 사람 돈이 빠진다 — 낱말 증거가 없으면 남겨 두고 검사에서 빨갛게 한다.)
+ */
 function isHeaderRow(row) {
   const cells = (row || []).map(_cell).filter(Boolean);
-  if (!cells.length) return false;
-  return !cells.some(c => looksAccount(c) || looksAmount(c));
+  if (cells.length < 2) return false;
+  if (cells.some(c => looksAccount(c) || looksAmount(c))) return false;
+  return cells.filter(_headerWord).length >= 2;
 }
 
 /* ── 칸 역할 알아맞히기 ───────────────────────────────── */

@@ -152,12 +152,31 @@ ta('§6b 표에 붙이는 칸 나누기(gridFromText) — 머리글을 뺀 줄 m
   assert.deepStrictEqual(g.matrix, [['국민은행', '110-123-456789', '가짜하나', '30,000'], ['신한', '110123456780', '가짜둘', '25000']]);
   assert.deepStrictEqual(g.full[0], ['은행', '계좌번호', '예금주', '이체금액']); assert.strictEqual(g.full.length, 3);
   const h = P.gridFromText('AA\tBB\nCC\tDD'); assert.strictEqual(h.ok, true); assert.deepStrictEqual(h.full, [['AA', 'BB'], ['CC', 'DD']], '표 중간에 붙이는 글은 한 줄도 버리지 않는다');
-  const one = P.gridFromText('p\tq\tr'); assert.strictEqual(one.ok, true); assert.deepStrictEqual(one.matrix, []); assert.deepStrictEqual(one.full, [['p', 'q', 'r']]);
+  const one = P.gridFromText('p\tq\tr'); assert.strictEqual(one.ok, true); assert.deepStrictEqual(one.full, [['p', 'q', 'r']]); assert.strictEqual(one.headerSkipped, false, '낱말 증거 없는 한 줄은 머리글이 아니다');
+  const hd = P.gridFromText('은행\t계좌번호\t예금주\t이체금액'); assert.strictEqual(hd.ok, true); assert.deepStrictEqual(hd.matrix, []); assert.deepStrictEqual(hd.full, [['은행', '계좌번호', '예금주', '이체금액']], '머리글만 있는 글도 거절하지 않고 글자 그대로 놓을 수 있다');
   assert.strictEqual(P.gridFromText('   ').ok, false);
   const big = P.gridFromText(Array.from({ length: 2001 }, (_, i) => `국민은행\t${2000000000000 + i}\t가${i}\t1000`).join('\n'));
   assert.strictEqual(big.ok, false); assert.strictEqual(big.code, 'direct_too_many'); assert.match(big.error, /2,000줄/);
   assert.strictEqual(P.gridFromText(Array.from({ length: 2000 }, (_, i) => `국민은행\t${2000000000000 + i}\t가${i}\t1000`).join('\n')).ok, true);
   const q = P.gridFromText('국민은행\t"110123456789"\t"가짜, 하나"\t30000'); assert.deepStrictEqual(q.matrix[0], ['국민은행', '110123456789', '가짜, 하나', '30000']);
+});
+
+ta('§1c [리뷰 P4] 머리글은 **머리글 낱말이 있어야** 버린다 — 계좌·금액이 비었거나 글자인 첫 수취인 줄을 조용히 버리지 않는다(빨갛게 남아 담기를 막는다)', () => {
+  const T = '국민은행\t\t홍길동\t\n신한은행\t110123456780\t김둘\t25000';
+  const r = P.parsePaste(T); assert.strictEqual(r.ok, true); assert.strictEqual(r.headerSkipped, false);
+  assert.strictEqual(r.rows.length, 2, '첫 줄을 버리지 않는다'); assert.deepStrictEqual(r.rows[0].problems.slice().sort(), ['account_missing', 'amount_zero'].sort()); assert.deepStrictEqual(r.rows[1].problems, []);
+  assert.strictEqual(r.problemCount, 1);
+  for (const first of ['국민은행\t없음\t홍길동\t미정', '국민은행\t계좌 미확인\t홍길동\t협의', '국민은행\t(확인중)\t이름\t금액미정']) {
+    const x = P.parsePaste(first + '\n신한은행\t110123456780\t김둘\t25000'); assert.strictEqual(x.rows.length, 2, first); assert.strictEqual(x.headerSkipped, false, first); assert.ok(x.rows[0].problems.length > 0, first);
+  }
+  const g = P.gridFromText(T); assert.strictEqual(g.headerSkipped, false); assert.strictEqual(g.matrix.length, 2); assert.deepStrictEqual(g.matrix[0], ['국민은행', '', '홍길동', '']);
+  // 진짜 머리글(낱말 둘 이상)은 그대로 건너뛴다 — 다양한 표기
+  for (const h of ['은행\t계좌번호\t예금주\t이체금액', '은행명\t계좌\t예금주명\t금액(원)', 'Bank\tAccount\tName\tAmount', '입금은행\t입금계좌\t받는분\t입금액', '은행\t계좌번호\t예금주\t상품값\t리뷰비']) {
+    const x = P.parsePaste(h + '\n국민은행\t110123456789\t가짜\t30000'); assert.strictEqual(x.headerSkipped, true, h); assert.strictEqual(x.rows.length, 1, h);
+  }
+  // 낱말이 하나뿐이면 머리글이 아니다(은행 이름 칸 「국민은행」 등)
+  assert.strictEqual(P.parsePaste('국민은행\t\t\n신한은행\t110123456780\t김둘\t25000').headerSkipped, false);
+  assert.strictEqual(P.parsePaste('계좌\t홍길동\n신한은행\t110123456780\t김둘\t25000').headerSkipped, false, '낱말 하나(계좌)만으로는 버리지 않는다');
 });
 
 ta('§7 소스 가드 — 은행 판정은 bankCodes.resolveBank · 계좌는 normalizeAccount 단일 출처(사본 표 없음)', () => {

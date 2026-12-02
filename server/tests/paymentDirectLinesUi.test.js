@@ -382,6 +382,16 @@ const _live = (d) => d.grid.filter(r => !_blankRow(r));
     assert.strictEqual(commit(q), false); assert.strictEqual(q.STATE.pmDirect.length, 0);
   });
 
+  await ta('§2o [리뷰 P4] 계좌·금액이 빈 첫 수취인 줄 + 정상 둘째 줄을 붙이면 — 두 줄 모두 표에 있고 첫 줄은 빨강 · 담기 거부(첫 줄을 머리글로 버리지 않는다)', async () => {
+    const w = world(); await openGrid(w);
+    await pasteAt(w, '국민은행\t\t홍길동\t\n신한은행\t110123456780\t김둘\t25000', 0, 0);
+    const d = w.STATE.pmDirDlg; assert.strictEqual(_live(d).length, 2); assert.strictEqual(d.headerSkipped, false);
+    assert.deepStrictEqual(d.grid.slice(0, 2).map(r => r.cells.slice(0, 4)), [['국민은행', '', '홍길동', ''], ['신한은행', '110123456780', '김둘', '25000']]);
+    assert.strictEqual(redN(w), 1); assert.ok(run(w, '_pmDirRed(STATE.pmDirDlg.grid[0])').length > 0);
+    assert.strictEqual(commit(w), false); assert.strictEqual(w.STATE.pmDirect.length, 0); assert.match(w.__log.toasts.join('|'), /문제가 있는 줄이 1건/);
+    run(w, '_pmDirRowDel(0)'); await settle(w); assert.strictEqual(commit(w), true); assert.strictEqual(w.STATE.pmDirect.length, 1);
+  });
+
   /* ═══ §3 요청 모양 · 은행 묶음 ═══ */
   await ta('§3 요청 모양 — 차액·보상은 계좌 칸을 보내지 않는다(연결 줄 좌표만) · 밖 작업은 서버가 알아본 정식 은행 이름 · 줄마다 그 은행의 줄만', async () => {
     const w = world(); await openGrid(w); await pasteAt(w, GOOD, 0, 0); commit(w);
