@@ -87,3 +87,56 @@
 #rcbody .rcpick:focus-visible{outline:3px solid rgba(47,112,232,.28);outline-offset:2px}
 #rcbody .rcnote{margin:8px 0 0;font-size:10.5px;color:#75839A;line-height:1.5}
 @media(max-width:720px){ #rcbody .rcgrid{grid-template-columns:1fr} #rcbody .rccol:first-child{display:none} }
+
+/* ── 케이뱅크 「직접 추가 줄」(결정 453) — 버튼 · 목록 · 담기 창 · 다시 담기 안내 ── */
+:is(#pmbody,#rcbody) .pmdirectbtn{width:100%;justify-content:center;border-radius:6px;font:inherit;font-size:11px;font-weight:800;padding:7px 9px;border-style:dashed;border-color:#8FB2EC;color:#1F5BC6;background:#fff}
+:is(#pmbody,#rcbody) .pmdirectbtn:hover{background:#F2F7FF}
+:is(#pmbody,#rcbody) .pmdirnote b{color:#8A5700}
+:is(#pmbody,#rcbody) .pmdirlist2{margin:0 0 12px;border:1px solid #D9E1EC;border-radius:8px;background:#fff;overflow:hidden}
+:is(#pmbody,#rcbody) .pmdirhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:9px 12px;background:#F7F9FC;border-bottom:1px solid #E7ECF3;color:#172033;font-size:12px}
+:is(#pmbody,#rcbody) .pmdirhead span{font-size:10.5px;color:#75839A}
+:is(#pmbody,#rcbody) .pmdirrow{display:grid;grid-template-columns:auto 96px minmax(0,1.4fr) 128px minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:8px 12px;border-top:1px solid #EEF1F6;font-size:11.5px;color:#172033}
+:is(#pmbody,#rcbody) .pmdirrow:first-of-type{border-top:0}
+:is(#pmbody,#rcbody) .pmdirrow.err{background:#FFF1EF;box-shadow:inset 3px 0 0 #D5473A}
+:is(#pmbody,#rcbody) .pmdirbadge{display:inline-block;padding:2px 7px;border-radius:999px;background:#E7F0FF;color:#1F5BC6;font-size:10.5px;font-weight:850}
+:is(#pmbody,#rcbody) .pmdirkind{font-weight:800}
+:is(#pmbody,#rcbody) .pmdirwho{min-width:0;display:flex;flex-direction:column;gap:1px}
+:is(#pmbody,#rcbody) .pmdirwho b,:is(#pmbody,#rcbody) .pmdirsub,:is(#pmbody,#rcbody) .pmdirwhy{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:is(#pmbody,#rcbody) .pmdirsub{font-size:10.5px;color:#75839A}
+:is(#pmbody,#rcbody) .pmdiramt{font-weight:800;font-variant-numeric:tabular-nums;display:flex;flex-direction:column}
+:is(#pmbody,#rcbody) .pmdiramt small{font-size:10px;font-weight:600;color:#75839A}
+:is(#pmbody,#rcbody) .pmdirwhy{color:#60718D}
+:is(#pmbody,#rcbody) .pmretry{display:flex;flex-direction:column;gap:8px}
+:is(#pmbody,#rcbody) .pmretrygrp{display:flex;flex-direction:column;gap:4px;padding-top:6px;border-top:1px solid #F0D4A8}
+:is(#pmbody,#rcbody) .pmretryrow{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;font-size:11px}
+:is(#pmbody,#rcbody) .pmretryrow span:not(.pmwarn){color:#7A6A4A}
+/* 담기 창(공용 .pmdlg 를 넓힌다) */
+.pmdlg.pmdirdlg{width:min(640px,100%)}
+.pmdirkinds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pmdirkindbtn{display:flex;flex-direction:column;gap:3px;text-align:left;padding:9px 10px;border:1px solid var(--line,#D8DDE5);border-radius:8px;background:var(--card,#fff);color:var(--t1,#1B1F24);cursor:pointer;font:inherit}
+.pmdirkindbtn b{font-size:12.5px}
+.pmdirkindbtn span{font-size:11px;line-height:1.45;color:var(--t3,#8B94A1)}
+.pmdirkindbtn.on{border-color:#1B4F9C;background:#E0EDFF}
+.pmdirkindbtn.on b{color:#1B4F9C}
+.pmdirpick{display:flex;flex-direction:column;gap:4px;max-height:168px;overflow:auto;margin-top:6px}
+.pmdirpickrow{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;text-align:left;padding:7px 10px;border:1px solid var(--line,#D8DDE5);border-radius:7px;background:var(--card,#fff);color:var(--t1,#1B1F24);cursor:pointer;font:inherit;font-size:12px}
+.pmdirpickrow span{font-size:11px;color:var(--t3,#8B94A1)}
+.pmdirpickrow span em{font-style:normal;color:#9A6108;font-weight:700}
+.pmdirpickrow.on{border-color:#1B4F9C;background:#E0EDFF}
+.pmdiramts{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px}
+.pmdiramts label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;font-weight:700;flex:1 1 130px}
+.pmdirsum{font-size:13px;font-weight:850;color:#8A5700;padding-bottom:8px}
+.pmdirbank{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pmdirbank input:last-child{grid-column:1 / -1}
+.pmf select{width:100%;box-sizing:border-box;padding:8px 10px;font-size:13px;border:1px solid var(--line,#D8DDE5);border-radius:8px;background:var(--card,#fff);color:var(--t1,#1B1F24)}
+@media(max-width:720px){
+  :is(#pmbody,#rcbody) .pmdirrow{grid-template-columns:auto 1fr auto;grid-template-areas:"b k a" "w w w" "r r x"}
+  :is(#pmbody,#rcbody) .pmdirbadge{grid-area:b}
+  :is(#pmbody,#rcbody) .pmdirkind{grid-area:k}
+  :is(#pmbody,#rcbody) .pmdiramt{grid-area:a;text-align:right}
+  :is(#pmbody,#rcbody) .pmdirwho{grid-area:w}
+  :is(#pmbody,#rcbody) .pmdirwhy{grid-area:r}
+  :is(#pmbody,#rcbody) .pmdirrow .btn{grid-area:x}
+  .pmdirkinds{grid-template-columns:1fr}
+  .pmdirbank{grid-template-columns:1fr}
+}
