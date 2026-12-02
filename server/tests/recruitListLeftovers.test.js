@@ -7,7 +7,7 @@
  *       · 로그인 기록이 없으면 요청 0 · 조회가 실패·지연(15초 제한)·401 이어도 목록은 바로 뜨고 그대로(fail-open)
  *       · 결과 도착 뒤 다시 그리기는 받아 둔 목록으로만(목록 재요청 0 · 카드 두 벌 0 · 서버 시계 그대로 — 결정 430)
  *   L5. 옛 방식(참여형 아님) 공고 카드 — 정원이 찼거나(current_slots ≥ max_slots) 서버가 「주말 미게시」 등
- *       열리지 않은 상태(state)를 보내면 [참여 신청하기] 대신 꺼진 버튼(「모집 마감」 / 서버 거절 문구).
+ *       열리지 않은 상태(state)를 보내면 [참여 신청하기] 대신 꺼진 버튼(「모집 종료」 / 서버 거절 문구).
  *       공유 목록·리뷰어 홈이 같은 함수(api.js legacyRecruitBlock)로 정한다.
  *
  * 방법: recruit.html 인라인 스크립트를 통째로 vm 에 올려 **원래 진입점**(loadCampaigns · setRecruitKind)을 가짜 fetch·DOM 으로
@@ -264,7 +264,7 @@ function recruitLegacyCard(pg, id) {
   return parts.find(p => p.includes(`data-legacy-id="${id}"`) || p.includes(`openApplyModal('${id}'`)) || '';
 }
 
-test('L5-a 공유 목록 옛 카드: 정원 찬 공고 = 꺼진 「모집 마감」 · 주말 미게시 = 꺼진 서버 거절 문구 · 열린 공고는 [참여 신청하기]', async () => {
+test('L5-a 공유 목록 옛 카드: 정원 찬 공고 = 꺼진 「모집 종료」 · 주말 미게시 = 꺼진 서버 거절 문구 · 열린 공고는 [참여 신청하기]', async () => {
   const pg = makePage(server({ list: LEGACY_SET }));
   pg.run('loadCampaigns()'); await flush();
   const open = recruitLegacyCard(pg, 'l_open');
@@ -274,13 +274,13 @@ test('L5-a 공유 목록 옛 카드: 정원 찬 공고 = 꺼진 「모집 마감
   assert.ok(full, '정원 찬 카드를 못 찾음 :: ' + pg.els.rcList.innerHTML.slice(0, 600));
   assert.ok(!/참여 신청하기/.test(full), '정원 찬 옛 공고에 [참여 신청하기] :: ' + full);
   assert.ok(!/openApplyModal/.test(full), '정원 찬 옛 공고가 신청 창을 연다');
-  assert.match(full, /<button[^>]*disabled[^>]*>[\s\S]*모집 마감/);
+  assert.match(full, /<button[^>]*disabled[^>]*>[\s\S]*모집 종료/);
   const wk = recruitLegacyCard(pg, 'l_wk');
   assert.ok(wk && !/참여 신청하기|openApplyModal/.test(wk), '주말 미게시 옛 공고에 [참여 신청하기] :: ' + wk);
   assert.ok(wk.includes(WEEKEND_MSG), '서버 거절 문구(stateMessage)가 버튼에 없다 :: ' + wk);
   assert.match(wk, /<button[^>]*disabled/);
   const old = recruitLegacyCard(pg, 'l_oldsrv_full');
-  assert.ok(old && /모집 마감/.test(old) && !/openApplyModal/.test(old), '옛 서버 모양(state 없음)에서도 정원은 본다 :: ' + old);
+  assert.ok(old && /모집 종료/.test(old) && !/openApplyModal/.test(old), '옛 서버 모양(state 없음)에서도 정원은 본다 :: ' + old);
 });
 
 /* 홈 — index.html _renderRecruitPreview 를 잘라 실제로 그린다(옛 카드 갈래만 본다) */
@@ -309,20 +309,20 @@ function homeCard(html, id) {
   return html.split('<div class="rc-card"').slice(1).find(p => p.includes(`rcForm_${id}"`)) || '';
 }
 
-test('L5-b 리뷰어 홈 옛 카드: 정원 찬 공고 「모집 마감」(종전) · 주말 미게시도 꺼진 서버 거절 문구 · 열린 공고는 [참여 신청하기]', () => {
+test('L5-b 리뷰어 홈 옛 카드: 정원 찬 공고 「모집 종료」(결정 454 — 「모집 마감」을 한 가지로) · 주말 미게시도 꺼진 서버 거절 문구 · 열린 공고는 [참여 신청하기]', () => {
   const html = renderHome(LEGACY_SET);
   assert.ok(!/렌더 실패/.test(html), html.slice(0, 300));
   const open = homeCard(html, 'l_open');
   assert.match(open, /참여 신청하기/);
   const full = homeCard(html, 'l_full');
-  assert.match(full, /<button class="rc-apply-btn rc-closed" disabled>[\s\S]*모집 마감/);
+  assert.match(full, /<button class="rc-apply-btn rc-closed" disabled>[\s\S]*모집 종료/);
   assert.ok(!/참여 신청하기/.test(full));
   const wk = homeCard(html, 'l_wk');
   assert.ok(wk && !/참여 신청하기|handleApplyClick/.test(wk), '홈 주말 미게시 옛 공고에 [참여 신청하기] :: ' + wk);
   assert.ok(wk.includes(WEEKEND_MSG), '서버 거절 문구가 없다 :: ' + wk);
   assert.match(wk, /<button class="rc-apply-btn rc-closed" disabled>/);
   assert.ok(!/>모집중</.test(wk), '주말 미게시인데 「모집중」 표시 :: ' + wk);
-  assert.match(homeCard(html, 'l_oldsrv_full'), /모집 마감/);
+  assert.match(homeCard(html, 'l_oldsrv_full'), /모집 종료/);
 });
 
 test('L5-c 판정은 한 곳(api.js legacyRecruitBlock) — 두 화면이 그 함수를 부른다 · 순서는 신청 관문과 같다', () => {
@@ -332,11 +332,11 @@ test('L5-c 판정은 한 곳(api.js legacyRecruitBlock) — 두 화면이 그 �
   const b = (o) => JSON.parse(JSON.stringify(ctx.legacyRecruitBlock(L(o))));
   assert.strictEqual(ctx.legacyRecruitBlock(L({ max_slots: 10, current_slots: 9 })), null);
   assert.strictEqual(ctx.legacyRecruitBlock(L({ max_slots: 0, current_slots: 99 })), null, '정원 0 = 제한 없음');
-  assert.deepStrictEqual(b({ max_slots: 10, current_slots: 10 }), { kind: 'full', label: '모집 마감' });
+  assert.deepStrictEqual(b({ max_slots: 10, current_slots: 10 }), { kind: 'full', label: '모집 종료' });
   assert.deepStrictEqual(b({ state: 'weekend_unpublished', stateMessage: WEEKEND_MSG, max_slots: 1, current_slots: 1 }), { kind: 'weekend', label: WEEKEND_MSG }, '쉬는 날이 정원보다 먼저(관문 순서)');
   assert.deepStrictEqual(b({ state: 'weekend_unpublished', closedKind: 'holiday' }), { kind: 'weekend', label: '공휴일 미게시 · 다음 진행일 재개' });
-  assert.deepStrictEqual(b({ state: 'closed', stateReason: 'archived' }), { kind: 'closed', label: '모집 마감' }, '보관(서버가 closed 로 덮음)');
-  assert.deepStrictEqual(b({ status: 'closed', state: undefined }), { kind: 'closed', label: '모집 마감' });
+  assert.deepStrictEqual(b({ state: 'closed', stateReason: 'archived' }), { kind: 'closed', label: '모집 종료' }, '보관(서버가 closed 로 덮음)');
+  assert.deepStrictEqual(b({ status: 'closed', state: undefined }), { kind: 'closed', label: '모집 종료' });
   const rs = pageScript();
   assert.match(rs, /legacyRecruitBlock\(/, 'recruit.html 이 공용 판정을 부르지 않는다');
   const home = fnSrc(INDEX, '_renderRecruitPreview');

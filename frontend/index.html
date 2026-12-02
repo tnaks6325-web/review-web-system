@@ -33,7 +33,7 @@
   <script src="js/image-shrink.js"></script>
   <link rel="stylesheet" href="css/reviewer-purchase-capture.css?v=20261120-sheet-button-32"/>
   <script src="js/reviewer-purchase-capture.js?v=20261113-home-banner-back"></script>
-  <script src="js/campaign-cards.js?v=20261130-thumb-fb"></script>
+  <script src="js/campaign-cards.js?v=20261202-pwa-polish"></script>
   <script src="js/campaign-workdetail.js"></script>
   <style>
     :root {
@@ -202,11 +202,11 @@
     .pf-nm { display:flex; align-items:center; gap:7px; flex-wrap:wrap; line-height:1.2; }
     .pf-who { font-size:.88rem; font-weight:700; color:var(--t1); }        /* 카드에서 유일한 굵은 글씨 */
     .pf-ph { font-size:.74rem; font-weight:400; color:var(--t2); font-variant-numeric:tabular-nums; }
-    .pf-chip { font-size:.55rem; font-weight:500; padding:2px 7px; border-radius:999px; }
+    .pf-chip { font-size:.55rem; font-weight:500; padding:.5px 7px; border-radius:999px; }
     .pf-chip-self { background:var(--p); color:#fff; }
     .pf-chip-idx { background:var(--p-light); color:var(--p-dark); }
     .pf-acts { display:flex; gap:5px; flex:none; }
-    .pf-mini { font-size:.62rem; font-weight:500; padding:4px 9px; border-radius:7px; border:1px solid var(--border); background:#fff; color:var(--t2); cursor:pointer; font-family:inherit; }
+    .pf-mini { font-size:.62rem; font-weight:500; padding:2.5px 9px; border-radius:7px; border:1px solid var(--border); background:#fff; color:var(--t2); cursor:pointer; font-family:inherit; }
     .pf-mini-danger { color:#DC2626; border-color:#f3d3d3; background:#fef2f2; }
     .pf-lines { padding:6px 13px 10px; display:flex; flex-direction:column; }
     .pf-ln { display:grid; grid-template-columns:42px 1fr; gap:10px; align-items:baseline; padding:5px 0; border-top:1px solid #f1f3f7; }
@@ -223,7 +223,7 @@
     .pf-subhead { display:flex; align-items:center; justify-content:space-between; margin:0 2px 8px; }
     .pf-subtitle { font-size:.82rem; font-weight:700; color:var(--t1); }
     .pf-subcount { font-size:.64rem; font-weight:500; color:var(--t3); margin-left:4px; }
-    .pf-subadd { font-size:.68rem; font-weight:500; color:var(--p-dark); background:var(--p-light); border:none; border-radius:8px; padding:6px 11px; cursor:pointer; font-family:inherit; }
+    .pf-subadd { font-size:.68rem; font-weight:500; color:var(--p-dark); background:var(--p-light); border:none; border-radius:8px; padding:5.5px 11px; cursor:pointer; font-family:inherit; }
     .pf-subadd:disabled { opacity:.5; cursor:default; }
     .pf-sublist { display:flex; flex-direction:column; gap:9px; }
     .pf-subempty { text-align:center; padding:14px 10px; color:var(--t3); font-size:.76rem; background:var(--card); border:1px dashed var(--border); border-radius:12px; }
@@ -273,12 +273,12 @@
     /* 완료 건의 입금완료 배지는 상태 배지 아래에 유지한다. */
     .result-right.rr-col { flex-direction:column; align-items:flex-end; gap:4px; }
     .result-right .rr-row { display:flex; align-items:center; gap:6px; }
-    .status-badge-order.todo, .status-badge-order.wait { padding:5px 9px; white-space:nowrap; }
+    .status-badge-order.todo, .status-badge-order.wait { padding:3.5px 9px; white-space:nowrap; }
     /* 결정 422 — 네이버예약리뷰 리뷰 마감 안내(마감 날 「오늘 마감」 빨강 · 전날 「내일 마감」 주황 · 글자·날짜는 서버 KST) */
     .dl-chip { font-size:.62rem; font-weight:800; padding:3px 8px; border-radius:6px; white-space:nowrap; background:#FEF3C7; color:#B45309; }
     .dl-chip.today { background:#FEE2E2; color:#B91C1C; }
     /* 못 누르는 카드의 이유 한 줄(결정 371) — 눌러도 아무 일이 없던 이유와 할 일 */
-    .c-reason { display:flex; align-items:flex-start; gap:5px; margin-top:6px; font-size:.66rem; font-weight:600; line-height:1.45; color:var(--t3); word-break:keep-all; }
+    .c-reason { display:flex; align-items:flex-start; gap:5px; margin-top:6px; font-size:.66rem; font-weight:600; line-height:1.35; color:var(--t3); word-break:keep-all; }
     .c-reason i { flex:none; margin-top:2px; font-size:.62rem; color:#9CA3AF; }
     .c-reason b { color:var(--t2); font-weight:800; }
     .result-group-reason { padding:0 14px 10px; }
@@ -286,7 +286,7 @@
     .result-group-reason .c-reason + .c-reason { margin-top:4px; }
     .c-name { font-size:.83rem; font-weight:700; color:var(--t1); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin:2px 0 6px; }
     .fee-line { display:flex; align-items:center; gap:4px 6px; flex-wrap:wrap; overflow:visible; }
-    .fee { font-size:.63rem; font-weight:800; padding:3px 8px; border-radius:7px; white-space:nowrap; font-variant-numeric:tabular-nums; flex:none; }
+    .fee { font-size:.63rem; font-weight:800; padding:2px 8px; border-radius:7px; white-space:nowrap; font-variant-numeric:tabular-nums; flex:none; }
     .fee.prod { background:#EEF2FF; color:#3730A3; }
     .fee.rev  { background:var(--ok-light); color:#065F46; }
     .fee.rev.none { background:#F1F3F6; color:#6B7280; }
@@ -306,7 +306,7 @@
     .sumtot { display:flex; align-items:baseline; justify-content:space-between; }
     .sumtot .k { font-size:.82rem; font-weight:800; color:var(--t1); }
     .sumtot .v { font-size:1.28rem; font-weight:800; color:var(--p-dark); font-variant-numeric:tabular-nums; letter-spacing:-.01em; }
-    .sumnote { font-size:.62rem; color:var(--t3); margin-top:7px; line-height:1.5; }
+    .sumnote { font-size:.62rem; color:var(--t3); margin-top:7px; line-height:1.35; }
     /* 제출완료 탭 = 누적 금액(초록 계열) — 같은 자리·같은 뼈대에서 색과 문구만 바뀐다 */
     .sumcard.sum-done { border-color:#CDEBD9; box-shadow:0 1px 5px rgba(18,160,95,.08); }
     .sumcard.sum-done .h .cnt { color:#0A7040; background:#E4F7EC; }
@@ -325,7 +325,7 @@
     }
     .result-group-name { font-size:.82rem; font-weight:700; color:var(--t1); }
     .result-group-badge {
-      font-size:.62rem; font-weight:700; padding:2px 8px; border-radius:6px;
+      font-size:.62rem; font-weight:700; padding:.5px 8px; border-radius:6px;
       background:var(--p-light); color:var(--p); white-space:nowrap;
     }
     .result-group-items { padding:8px 14px; }
@@ -335,7 +335,7 @@
     }
     .result-group-item:last-child { border-bottom:none; }
     .result-group-item-label { flex:1; font-size:.72rem; color:var(--t2); min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .result-group-item-badge { font-size:.6rem; font-weight:700; padding:2px 6px; border-radius:5px; background:var(--warn-light); color:#92400E; }
+    .result-group-item-badge { font-size:.6rem; font-weight:700; padding:.5px 6px; border-radius:5px; background:var(--warn-light); color:#92400E; }
 
     /* ─── Results Section Header ─── */
     .results-header { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
@@ -360,7 +360,7 @@
     .review-subtab.active:hover { background:var(--p-dark); }
     .review-subtab .cnt {
       font-size:.64rem; font-weight:700; background:#EEF2F7; color:var(--t2);
-      border-radius:9px; padding:1px 7px; min-width:20px; text-align:center;
+      border-radius:9px; padding:0 7px; min-width:20px; text-align:center;
     }
     .review-subtab.active .cnt { background:rgba(255,255,255,.28); color:#fff; }
     /* 제출완료 정렬 줄 — 「제출완료 내역 N건」 + [최근 제출순 ▾] (사용자 요청 2026-11-05) */
@@ -432,7 +432,7 @@
     /* ─── 내 문의함 (1:1문의 탭 인라인) ─── */
     .cs-general-btn {
       margin-left:auto; font-size:.68rem; font-weight:700; color:var(--p-dark);
-      background:var(--p-light); border:none; border-radius:8px; padding:6px 11px;
+      background:var(--p-light); border:none; border-radius:8px; padding:5.5px 11px;
       cursor:pointer; font-family:inherit; flex-shrink:0;
     }
     .cs-group-title { font-size:.7rem; font-weight:800; color:var(--t3); margin:2px 2px 7px; }
@@ -795,6 +795,36 @@
   @keyframes orwIn{ from{opacity:0;transform:translateY(14px) scale(.97)} to{opacity:1;transform:none} }
   @media(prefers-reduced-motion:reduce){ .orw-layer.on,.orw-modal{ animation:none; } }
 
+  /* ═══ 결정 454(L12·L13) — 리뷰어 홈 글자 하한 · 누르는 곳 하한 (남은화면 점검 B) ═══
+     결정 441 이 공고 카드(campaign-cards.js)에만 걸었던 「글자 11px · 누르는 곳 40px」을 홈 나머지에도 같은 값으로 건다.
+     ★ 위의 기존 규칙은 그대로 두고 여기서 덮는다(같은 선택자 뒤쪽 = 이김 · 인라인 style 은 !important). 보이는 모양은 크기만 조금 달라진다.
+     ★ 이 두 블록의 값을 낮추거나 지우지 않는다(완화 금지 — 결정 454). 회귀가드 = tests/pwaStartAndTabs.test.js */
+  /* 결정 454 — 글자 하한 : 11px = .69rem */
+  .tabbar button, #rcsTabDot, #viewHome .home-header-actions a,
+  .rc-thumb-ch, .rc-channel, .rc-status, .rc-badge,
+  .sumcard .h .cnt, .sumrow .k small, .sumnote, .sumnote b, .results-badge,
+  .review-subtab .cnt, .fee, .status-badge-order, .result-group-badge, .result-group-item-badge,
+  .c-reason, .re-edit-minibtn, .part-info-cancel-reason,
+  .cs-general-btn, .cs-room .cs-tm, .cs-room .cs-n, .cs-room .cs-closed, .cs-hint, .cs-hint b, #csInboxCount,
+  .pf-chip, .pf-mini, .pf-k, .pf-subadd, #inlineSubCount,
+  .orw-task-date, .orw-note,
+  [style*="font-size:.5"], [style*="font-size:.6"] { font-size:.69rem !important; }
+  /* /결정 454 */
+  /* 결정 454 — 누르는 곳 하한 : 하단 탭만 실제 높이 44px · 나머지는 **보이는 크기는 그대로, 누르는 자리(::after)만** 40px 이상으로 넓힘
+     (후속 2026-12-02 — 사용자가 카드·화면이 길어지는 것을 싫어함: 입력칸 min-height·서브탭/타계정 추가/일반 문의 min-height 를 걷고 ::after 로 바꿈) */
+  .tabbar{ padding:4px 0 max(4px,env(safe-area-inset-bottom)); }
+  .tabbar button{ min-height:44px; justify-content:center; }
+  .review-subtab, .rc-vt-list, .rc-vt-card, .cs-general-btn, .pf-subadd, .pf-mini{ position:relative; }
+  .review-subtab::after{ content:""; position:absolute; inset:-5px 0; }
+  .rc-vt-list::after, .rc-vt-card::after{ content:""; position:absolute; inset:-3px 0; }
+  .cs-general-btn::after{ content:""; position:absolute; inset:-8px -4px; }
+  .pf-subadd::after{ content:""; position:absolute; inset:-8px -4px; }
+  .pf-edit::after{ inset:-9px -4px; }
+  .pf-eye::after{ inset:-9px -8px; }
+  .pf-mini::after{ content:""; position:absolute; inset:-10px -4px; }
+  #viewHome .home-header-actions a{ position:relative; }
+  #viewHome .home-header-actions a::after{ content:""; position:absolute; inset:-9px -4px; }
+  /* /결정 454 */
   </style>
 <link rel="stylesheet" href="css/toss-theme.css"/>
 </head>
@@ -1133,11 +1163,11 @@
       <!-- 받을 예정 금액 (참여중 캠페인 기준 상품비 + 리뷰비 자동합계) -->
       <div class="sumcard" id="reviewEarnings" style="display:none">
         <div class="h"><div class="t" id="reTitle">💰 받을 예정 금액</div><div class="cnt" id="reCnt">참여중 0건</div></div>
-        <div class="sumrow"><span class="k" id="reProdK">상품비용 <small>(구매 후 돌려받을 금액)</small></span><span class="v" id="reProd">0원</span></div>
+        <div class="sumrow"><span class="k" id="reProdK">상품비용 <small>(구매 후 환급받을 금액)</small></span><span class="v" id="reProd">0원</span></div>
         <div class="sumrow"><span class="k">리뷰비 <small>(적립)</small></span><span class="v" id="reRev">0원</span></div>
         <div class="sumdiv"></div>
         <div class="sumtot"><span class="k" id="reTotK">받을 금액 합계</span><span class="v" id="reTot">0원</span></div>
-        <div class="sumnote" id="reNote">※ 참여중 캠페인의 <b>실제 제출한 결제금액 + 리뷰비</b> 자동합계. 정산·입금 상태에 따라 실지급액은 달라질 수 있어요.</div>
+        <div class="sumnote" id="reNote">※ 참여중 캠페인의 <b>실제 제출한 결제금액 + 리뷰비</b> 자동합계. 입금 상태에 따라 실제 입금액은 달라질 수 있어요.</div>
       </div>
       <!-- 참여중 / 제출완료 서브탭 -->
       <div class="review-subtabs">
@@ -2213,8 +2243,8 @@ function renderReviewSummary() {
   set('reTitle', isDone ? '🏆 누적 금액' : '💰 받을 예정 금액');
   set('reCnt', isDone ? ('입금완료 ' + t.count + '건') : ('참여중 ' + t.count + '건'));
   setH('reProdK', isDone
-    ? '상품비용 <small>(구매 후 돌려받은 금액)</small>'
-    : '상품비용 <small>(구매 후 돌려받을 금액)</small>');
+    ? '상품비용 <small>(구매 후 환급받은 금액)</small>'
+    : '상품비용 <small>(구매 후 환급받을 금액)</small>');
   set('reProd', _wonComma(t.productTotal));
   set('reRev', _wonComma(t.reviewTotal));
   set('reTot', _wonComma(t.grandTotal));
@@ -2223,7 +2253,7 @@ function renderReviewSummary() {
   if (note) {
     const base = isDone
       ? '※ <b>입금완료된 건</b>의 결제금액 + 리뷰비 누적합계예요.'
-      : '※ 참여중 캠페인의 <b>실제 제출한 결제금액 + 리뷰비</b> 자동합계. 정산·입금 상태에 따라 실지급액은 달라질 수 있어요.';
+      : '※ 참여중 캠페인의 <b>실제 제출한 결제금액 + 리뷰비</b> 자동합계. 입금 상태에 따라 실제 입금액은 달라질 수 있어요.';
     let extra = '';
     if (isDone && t.unpaidCount) extra += `<br>※ 아직 입금되지 않은 <b>${t.unpaidCount}건</b>은 누적 합계에 포함되지 않았어요.`;
     if (t.productUnknown) extra += `<br>※ 결제금액이 확인되지 않은 <b>${t.productUnknown}건</b>은 상품비 합계에서 제외됐어요.`;
@@ -2298,15 +2328,34 @@ function _orwMarkShown(user) {
   try { sessionStorage.setItem(key, _orwToday()); } catch (_) { /* 못 남기면 다음 화면에서도 띄운다 */ }
 }
 
+/* ★ 결정 454(L11) — 날짜·시각 표기는 한 가지, 늘 **한국 시간**이다(휴대폰 시간대와 상관없이).
+   종전엔 제출일을 getDate() 등 기기 시간대로 그려 해외·VPN 기기에서 하루 어긋났고(LA 에서 11.28 ↔ 11.27), 표기도 5가지였다
+   (11.24 · 2026.11.24 14:05 · 오후 12:06 · 2026. 11. 24. …). 한국 시간 도우미는 새로 만들지 않고 카드 모듈의 `_kst`(결정 434)를
+   `CampCards.kst` 로 내보내 그대로 쓴다 — 못 읽으면(모듈 없음·값 깨짐) 빈칸(틀린 날짜를 그리지 않는다).
+   표기 = 날짜 `M/D`(0 없음 · 공고 카드 「12/3(목)」과 같은 꼴 · 지난 해만 `YYYY/M/D`) · 시각 `HH:MM`(24시간). */
+function _rvKst(v) {
+  const k = (typeof CampCards !== 'undefined' && CampCards) ? CampCards.kst : null;   // 카드 모듈이 window.CampCards 로 올려 두는 전역
+  return typeof k === 'function' ? k(v) : null;
+}
+function _rvFmtMD(v) {
+  const d = _rvKst(v);
+  if (!d) return '';
+  const now = _rvKst(Date.now());
+  return (now && d.y !== now.y) ? `${d.y}/${d.mo}/${d.d}` : `${d.mo}/${d.d}`;
+}
+function _rvFmtHM(v) {
+  const d = _rvKst(v);
+  return d ? String(d.h).padStart(2, '0') + ':' + String(d.mi).padStart(2, '0') : '';
+}
+function _rvFmtMDHM(v) {
+  const md = _rvFmtMD(v), hm = _rvFmtHM(v);
+  return (md && hm) ? md + ' ' + hm : '';
+}
+
 function _orwFormatSubmittedAt(value) {
-  if (!value) return '';
-  const date = new Date(value);
-  if (isNaN(date.getTime())) return '';
-  const parts = new Intl.DateTimeFormat('ko-KR', {
-    timeZone:'Asia/Seoul', year:'numeric', month:'2-digit', day:'2-digit',
-    hour:'2-digit', minute:'2-digit', hour12:false,
-  }).formatToParts(date).reduce((acc, part) => { acc[part.type] = part.value; return acc; }, {});
-  return `구매양식 제출 ${parts.year}.${parts.month}.${parts.day} ${parts.hour}:${parts.minute}`;
+  // ★ 결정 454(L11) — 날짜 표기 한 가지(M/D HH:MM · 한국 시간) — 아래 _rvFmtMDHM
+  const md = _rvFmtMDHM(value);
+  return md ? `구매양식 제출 ${md}` : '';
 }
 
 function _orwPaint(item) {
@@ -2599,23 +2648,14 @@ function switchReviewSubTab(key) {
   if (_reviewSubTab === 'done') _loadAllDoneHistory();
 }
 
-/** yyyy.mm.dd 포맷 (제출완료 카드의 제출일 표시용) */
+/** 제출완료 카드·묶음 줄의 제출일 — 한국 시간 `M/D` (결정 454) */
 function _fmtReviewDate(v) {
-  if (!v) return '';
-  const d = new Date(v);
-  if (isNaN(d.getTime())) return '';
-  return d.getFullYear() + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + String(d.getDate()).padStart(2, '0');
+  return _rvFmtMD(v);
 }
 
-/** 카드 첫 줄 꼬리용 짧은 제출일 — 올해면 MM.DD, 지난 해면 YY.MM.DD (한 줄 유지) */
+/** 카드 첫 줄 꼬리용 제출일 — 묶음 줄과 같은 `M/D`(결정 454 — 종전 MM.DD/YY.MM.DD 와 yyyy.mm.dd 두 가지를 한 가지로) */
 function _fmtReviewDateMeta(v) {
-  if (!v) return '';
-  const d = new Date(v);
-  if (isNaN(d.getTime())) return '';
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  const y = d.getFullYear();
-  return (y === new Date().getFullYear()) ? `${mm}.${dd}` : `${String(y).slice(2)}.${mm}.${dd}`;
+  return _rvFmtMD(v);
 }
 
 /** 제출완료 정렬 — 카드의 「제출 MM.DD」와 같은 값(reviewFileAt) 기준.
@@ -2797,9 +2837,9 @@ function renderReviewSubTab() {
       const dlHtml = (!isDone && item.reviewDeadlineNotice)
         ? `<span class="dl-chip${item.reviewDeadlineState === 'today' ? ' today' : ''}">${escHtml(item.reviewDeadlineNotice)}</span>` : '';
       const receiptBadgeHtml = isDone && _hasPendingCashReceipt(item)
-        ? '<span style="font-size:.62rem;font-weight:800;color:#B45309">현금영수증 미제출</span>' : '';
+        ? '<span style="font-size:.69rem;font-weight:800;color:#B45309">현금영수증 미제출</span>' : '';
       const roundBadge = item.round
-        ? `<span style="display:inline-block;font-size:.6rem;font-weight:700;padding:1px 6px;border-radius:10px;background:#e8f1fe;color:#1b64da;border:1px solid #cce0fb;margin-left:4px;vertical-align:middle">${escHtml(item.round)}</span>`
+        ? `<span style="display:inline-block;font-size:.69rem;font-weight:700;padding:1px 6px;border-radius:10px;background:#e8f1fe;color:#1b64da;border:1px solid #cce0fb;margin-left:4px;vertical-align:middle">${escHtml(item.round)}</span>`
         : "";
 
       const taskDate = item.startDate || "";
@@ -3737,10 +3777,8 @@ function _partInfoOpenReEdit(){
 function _partInfoOpenChat(){ if (_partInfoChatUrl) window.open(_partInfoChatUrl, '_blank', 'noopener'); }
 function _partInfoOpenProduct(){ if (_partInfoProductUrl) window.open(_partInfoProductUrl, '_blank', 'noopener'); }
 function _partInfoCaptureTime(v){
-  if (!v) return '';
-  const d = new Date(v); if (isNaN(d)) return '';
-  try { return new Intl.DateTimeFormat('ko-KR', { timeZone:'Asia/Seoul', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }).format(d); }
-  catch (_) { return ''; }
+  // ★ 결정 454(L11) — 한국 시간 `M/D HH:MM`(종전 「2026. 11. 24. 14:05」)
+  return _rvFmtMDHM(v);
 }
 function _partInfoBindCaptureEsc(){
   if (window._partInfoCaptureEscBound) return;
@@ -4571,15 +4609,16 @@ async function loadCsInbox() {
 }
 
 function _csTimeLabel(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return '';
-  const now = new Date();
-  const sameDay = d.toDateString() === now.toDateString();
-  if (sameDay) return d.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
-  const y = new Date(now); y.setDate(y.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return '어제';
-  return (d.getMonth() + 1) + '/' + d.getDate();
+  // ★ 결정 454(L11) — 한국 시간 · 오늘 HH:MM(24시간 · 「오후 12:06」 아님) · 어제 · 그 밖 M/D
+  const d = _rvKst(iso);
+  if (!d) return '';
+  const now = _rvKst(Date.now());
+  if (!now) return _rvFmtMD(iso);
+  const key = (x) => x.y * 10000 + x.mo * 100 + x.d;
+  if (key(d) === key(now)) return _rvFmtHM(iso);
+  const y = _rvKst(Date.now() - 86400000);
+  if (y && key(d) === key(y)) return '어제';
+  return _rvFmtMD(iso);
 }
 
 function renderCsInbox() {
@@ -4673,7 +4712,7 @@ async function loadReviewerNoticesHome() {
       return;
     }
     wrap.innerHTML = list.map(n => {
-      const d = n.createdAt ? new Date(n.createdAt).toLocaleDateString("ko-KR", { year:'2-digit', month:'2-digit', day:'2-digit' }) : "";
+      const d = n.createdAt ? _fmtReviewDate(n.createdAt) : "";
       const title = escHtml(n.title || "");
       const body = escHtml(n.body || "").replace(/\n/g, "<br>");
       return `<div style="background:#fff;border:1px solid #EEF0F5;border-radius:12px;padding:12px 14px;margin-bottom:8px;box-shadow:0 1px 4px rgba(17,24,40,.03)">
@@ -4900,7 +4939,7 @@ function _renderRecruitPreview(json) {
           // ★ 결정 435(L5): 신청을 받는지는 api.js legacyRecruitBlock 한 곳(공유 목록과 같은 말) — 정원 + 서버 state(주말·공휴일 미게시).
           //   옛 api.js 캐시면 종전처럼 정원만 본다.
           const _blk = typeof legacyRecruitBlock === "function" ? legacyRecruitBlock(c)
-            : ((c.max_slots > 0 && (c.current_slots || 0) >= c.max_slots) ? { kind: "full", label: "모집 마감" } : null);
+            : ((c.max_slots > 0 && (c.current_slots || 0) >= c.max_slots) ? { kind: "full", label: "모집 종료" } : null);
           const isFull = !!_blk;
 
           let actionBtn = "";
@@ -4923,7 +4962,7 @@ function _renderRecruitPreview(json) {
                 <div class="rc-body">
                   <div class="rc-card-top">
                     ${channel ? `<span class="rc-channel">${escHtml(channel)}</span>` : ""}
-                    <span class="rc-status${isFull?" rc-status-full":""}">${!isFull?"모집중":_blk.kind==="weekend"?(c.closedKind==="holiday"?"공휴일 미게시":"주말 미게시"):"모집마감"}</span>
+                    <span class="rc-status${isFull?" rc-status-full":""}">${!isFull?"모집중":_blk.kind==="weekend"?(c.closedKind==="holiday"?"공휴일 미게시":"주말 미게시"):"모집 종료"}</span>
                     ${c.manager ? `<span class="rc-manager">${managerEmoji} ${escHtml(c.manager)}</span>` : ""}
                   </div>
                   <div class="rc-title">${escHtml(c.title)}</div>
@@ -4941,7 +4980,7 @@ function _renderRecruitPreview(json) {
               <div class="rc-inline-form" id="rcForm_${c.id}" style="display:none">
                 <div class="rc-form-fields">
                   <input type="text" class="rc-input" id="rcName_${c.id}" placeholder="이름">
-                  <input type="tel" class="rc-input" id="rcPhone_${c.id}" placeholder="연락처 (010-XXXX-XXXX)">
+                  <input type="tel" class="rc-input" id="rcPhone_${c.id}" placeholder="연락처 (010-XX-XXXX)">
                 </div>
                 <div class="rc-form-actions">
                   <button class="rc-submit-btn" onclick="submitInlineApply('${c.id}',this)"><i class="fas fa-check"></i> 신청 완료</button>
@@ -5091,7 +5130,7 @@ function applyRecruitView(){
 function openOnboard(){ const o=document.getElementById('onboard'); if(o) { o.classList.add('on'); _rhSheetOpened('guide', closeOnboard); } }
 function closeOnboard(){ const o=document.getElementById('onboard'); if(o) o.classList.remove('on'); _rhSheetClosed('guide'); localStorage.setItem('inad_onboarded','1'); }
 </script>
-<script src="js/pwa.js"></script>
+<script src="js/pwa.js?v=20261202-app-polish"></script>
 <!-- 리뷰어 C/S 문의창구 -->
 <!-- C/S 대화 안의 리뷰캡처 교체요청 카드 — 관리자·리뷰어 화면 공용 렌더러 -->
 <script src="js/cs-review-edit-card.js"></script>
