@@ -106,7 +106,7 @@ gh api repos/tnaks6325-web/review-web-system/commits/$SHA/check-runs --jq '.chec
 - ★★★ **리뷰웹에 `PUT /api/order/intake/source/:id` 를 직접 보내지 말 것(완화 금지)** — 리뷰웹은 `source_revision` 이 **정확히 +1** 일 때만 받는다(`order.routes`). 인트라넷을 건너뛰면 두 시스템의 번호가 어긋나 **그 오더는 앞으로 인트라넷에서 영영 수정되지 않는다**(409 "이미 처리된 원본 버전"). 확인은 반드시 인트라넷 정식 경로로.
 - ★ **호출 도구**: `~/.Codex/scripts/inadd-api.sh`(권한 700) — 인트라넷 API 전용 호출기. 자격을 저장소 밖에서 읽어 **명령줄에 비밀번호가 남지 않고**, 호출 대상이 한 호스트로 고정된다.
   사용 `bash ~/.Codex/scripts/inadd-api.sh <METHOD> </api/...> [본문.json]` · 허용 규칙 한 줄 = `Bash(bash /Users/sooman/.Codex/scripts/inadd-api.sh:*)`.
-- ★ **인트라넷 DB 읽기는 이미 허용돼 있다** — `npx wrangler d1 execute inadd-production --remote -y --command "SELECT ..."`. 대상 오더 찾기·현재 값 기록은 이걸로 한다(쓰기는 자동 모드가 막는다).
+- ★ **인트라넷 DB 읽기는 이미 허용돼 있다** — `npx wrangler d1 execute inadd-production-apac --remote -y --command "SELECT ..."`. 대상 오더 찾기·현재 값 기록은 이걸로 한다(쓰기는 자동 모드가 막는다). ★ 2026-12-02 인트라넷 DB 가 아시아(APAC)로 이사해 이름이 `inadd-production-apac` 로 바뀌었다 — 옛 `inadd-production` 은 이사 시점에 멈춘 사본이라 읽으면 낡은 값이 나온다.
 - ⚠ **자동 모드(auto mode)가 막는 것** — ㉮ 권한을 올리는 쓰기(「Permission Grant」) ㉯ 검사 없이 머지(`gh pr merge --admin`).
   우회하지 않는다. 막히면 **하던 일을 최대한 끝내고 멈춘 뒤**, 사용자에게 **붙여넣을 허용 규칙 한 줄**을 그대로 준다.
   ★ 허용 규칙은 **`:*` 없이 그 명령 전체를 그대로** 적으면 딱 그 한 줄만 열린다 — 저장 위치는 **Project settings (local)**(저장소에 안 올라간다).
