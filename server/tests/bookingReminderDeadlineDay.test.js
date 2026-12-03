@@ -49,9 +49,14 @@ logger.warn = (m) => warns.push(String(m));
 logger.info = () => {};
 
 const DAY = 86400000;
-const NOW = Date.now();
 const kstYmd = (ms) => new Date(ms + 9 * 3600000).toISOString().slice(0, 10);
-const TODAY = kstYmd(NOW);
+// ★ 시계에 기대지 않는다: 기준 시각 NOW = 「오늘(KST 날짜) 14:00」로 고정 — 밤·새벽에 돌려도 같은 결과.
+//   (예전엔 NOW = Date.now() 라서 KST 07:12 전이면 「14.3일 전 구매 + 2회 보냄」 줄이 구매 후 15번째 날로 넘어가
+//    3차 기간(구매 후 14번째 날 끝)이 이미 끝나 3차 재료가 사라졌다.)
+//   · 날짜(TODAY)는 실제 KST 오늘 그대로 — DB 의 NOW() 로 날짜를 거르는 SQL(예약 후보 = 마감일이 DB 오늘인 줄)과 같은 날이어야 한다.
+//   · 모든 줄의 구매·이용 시각 · 서비스에 넣는 now · 「N시간 전 보냄」 기록이 이 기준에서 나온다(Date.now() 를 더 쓰지 않는다).
+const TODAY = kstYmd(Date.now());
+const NOW = new Date(TODAY + 'T14:00:00+09:00').getTime();
 const ymdAdd = (ymd, n) => { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 const dayStart = (ymd) => new Date(ymd + 'T00:00:00+09:00').getTime();
 const dayEnd = (ymd) => new Date(ymd + 'T23:59:59.999+09:00').getTime();
