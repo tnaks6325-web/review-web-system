@@ -142,12 +142,12 @@ test('M4 서버: 참여상품 정보의 취소 창 재료 — 예약 줄만 사�
   const recv = (await brief('recv')).brief.cancelable;
   assert.deepEqual(recv.reasons.map(r => r.key), ['price', 'personal']); assert.equal(recv.copy.title, '참여를 취소할까요?');
 });
-test('M4 서버: 일반 줄의 사유 목록·상수는 바탕(e308763c)과 같다', () => {
-  const base = require('child_process').execFileSync('git', ['show', 'e308763c:server/src/services/reviewerOrderCancel.service.js'], { cwd: path.join(SERVER, '..'), encoding: 'utf8' });
-  const m = base.match(/const CANCEL_REASONS = \[[\s\S]*?\n\];/);
-  assert.ok(m); const cur = fs.readFileSync(path.join(SERVER, 'src/services/reviewerOrderCancel.service.js'), 'utf8');
+test('M4 서버: 일반 줄의 사유 목록·상수는 바탕(e308763c)에서 뽑아 둔 값과 같다', () => {
+  const { frozen } = require('./helpers/newKindsFrozen');
+  const m = [frozen('cancel.CANCEL_REASONS')];
+  assert.ok(m[0]); const cur = fs.readFileSync(path.join(SERVER, 'src/services/reviewerOrderCancel.service.js'), 'utf8');
   assert.ok(cur.includes(m[0]), '일반 사유 목록이 바뀜');
-  const rc = base.match(/const RECEIPT_CANCEL_COPY = Object\.freeze\(\{[\s\S]*?\}\);/);
+  const rc = [frozen('cancel.RECEIPT_CANCEL_COPY')];
   assert.ok(cur.includes(rc[0]), '영수증 창 문구가 바뀜');
 });
 test('M4 화면: 취소 창은 서버가 준 사유·문구를 그린다 — 화면에 예약 문구 사본이 없다', () => {

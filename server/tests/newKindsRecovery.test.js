@@ -22,8 +22,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'new-kinds-recovery-test-secr
 const SERVER = path.join(__dirname, '..');
 const ROOT = path.join(SERVER, '..');
 const FRONT = (p) => fs.readFileSync(path.join(ROOT, 'frontend', p), 'utf8');
-const BASE_SHA = 'e308763c';   // 이 작업의 바탕(origin/main) — 「일반 공고는 안 달라진다」 대조용
-const baseFile = (p) => require('child_process').execFileSync('git', ['show', `${BASE_SHA}:${p}`], { cwd: ROOT, encoding: 'utf8' });
+const { frozen } = require('./helpers/newKindsFrozen');   // 「일반 공고는 안 달라진다」 대조 = 바탕(e308763c)에서 뽑아 둔 고정 기대값
 
 const OWNER = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -219,10 +218,10 @@ test('H1 화면: 영수증·예약 공고의 one_per_person 은 서버 문장을
 });
 
 test('H1 화면: 일반 공고의 one_per_person 문장은 종전과 바이트까지 같다 (바탕 e308763c 와 대조)', () => {
-  const now = CAMP_JS(FRONT('campaign.html')), base = CAMP_JS(baseFile('frontend/campaign.html'));
+  const now = CAMP_JS(FRONT('campaign.html'));
   for (const kind of ['', 'review', 'blog', 'qna']) {
     for (const j of [{ reason: 'one_per_person', error: '이 공고는 1인 1회예요 — 다른 명의로 이미 참여 중이에요.' }, { reason: 'one_per_person', error: 'X', own: true }, { reason: 'closed' }, { error: '서버 문장' }, {}]) {
-      assert.equal(reasonText(now, { work_kind: kind }, j), reasonText(base, { work_kind: kind }, j), `kind=${kind} ${JSON.stringify(j)}`);
+      assert.equal(reasonText(now, { work_kind: kind }, j), frozen('recovery.reason.' + JSON.stringify([kind, j])), `kind=${kind} ${JSON.stringify(j)}`);
     }
   }
   assert.equal(reasonText(now, { work_kind: '' }, { reason: 'one_per_person', error: '다름' }), '이 공고는 1인 1회예요 — 다른 명의로 이미 참여했어요');
@@ -278,15 +277,15 @@ function cardTimeText(src, c) {
   return g.t;
 }
 test('L2: 시간 표기가 없는 영수증·예약 카드에는 「자율주문」을 붙이지 않는다 · 일반 카드는 종전 그대로', () => {
-  const now = FRONT('js/campaign-cards.js'), base = baseFile('frontend/js/campaign-cards.js');
+  const now = FRONT('js/campaign-cards.js');
   for (const kind of ['receipt', 'booking']) {
     assert.equal(cardTimeText(now, { work_kind: kind, participation_mode: true }), '', kind + ' 카드에 자율주문');
-    assert.equal(cardTimeText(base, { work_kind: kind, participation_mode: true }), '자율주문', '대조: 바탕은 자율주문이었다');
+    assert.equal(frozen('recovery.baseAuto.' + kind), '자율주문', '대조: 바탕은 자율주문이었다');
     assert.equal(cardTimeText(now, { work_kind: kind, participation_mode: true, time_range: '방문 후 리뷰' }), '방문 후 리뷰', '직접 적은 시간 표기는 그대로');
   }
   for (const kind of ['', 'review', 'blog', 'qna']) for (const c of [
     { work_kind: kind, participation_mode: true }, { work_kind: kind, participation_mode: true, time_range: '14~16시' },
     { work_kind: kind, participation_mode: false }, { work_kind: kind, participation_mode: true, opensAt: '2026-12-02T01:00:00Z', closesAt: '2026-12-02T05:00:00Z' }]) {
-    assert.equal(cardTimeText(now, c), cardTimeText(base, c), `일반 카드가 달라짐 kind=${kind} ${JSON.stringify(c)}`);
+    assert.equal(cardTimeText(now, c), frozen('recovery.card.' + JSON.stringify(c)), `일반 카드가 달라짐 kind=${kind} ${JSON.stringify(c)}`);
   }
 });

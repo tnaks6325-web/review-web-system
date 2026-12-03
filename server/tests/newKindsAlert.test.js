@@ -11,8 +11,8 @@ const path = require('path');
 const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '../..');
-const BASE = require('child_process').execFileSync('git', ['show', 'e308763c:frontend/campaign.html'], { cwd: ROOT, encoding: 'utf8' });
 const NOW = fs.readFileSync(path.join(ROOT, 'frontend/campaign.html'), 'utf8');
+const { frozen } = require('./helpers/newKindsFrozen');
 const script = (h) => (h.match(/<script>([\s\S]*?)<\/script>/) || [])[1] || '';
 function braceEnd(src, k) {
   let depth = 0;
@@ -52,12 +52,12 @@ test('L5: 영수증 카드(참여 확인·리뷰 단계 모두)의 오류 칸 #r
   }
 });
 test('L5: 글자를 넣고 보이게 하는 동작은 종전 그대로(_bkErr · _rcErr) — 바탕과 함수 본문 같음', () => {
-  for (const n of ['_bkErr', '_rcErr']) assert.equal(fn(script(NOW), n), fn(script(BASE), n), n);
+  for (const n of ['_bkErr', '_rcErr']) assert.equal(fn(script(NOW), n), frozen('alert.fn.' + n), n);
 });
 test('L5: 그 밖의 카드 모양은 role 한 칸 말고 바탕과 같다(글자·순서 불변)', () => {
   const strip = (h) => h.replace(/ role="alert"/g, '');
   for (const [which, detail, camp, key] of [['renderBookingCard', bk('applied'), { work_kind: 'booking' }, 'bookingBody'], ['renderBookingCard', bk('submitted'), { work_kind: 'booking' }, 'bookingBody'], ['renderReceiptCard', rc(true), { work_kind: 'receipt' }, 'receiptBody']]) {
-    const a = render(script(NOW), which, detail, camp).els[key].innerHTML, b = render(script(BASE), which, detail, camp).els[key].innerHTML;
+    const a = render(script(NOW), which, detail, camp).els[key].innerHTML, b = frozen('alert.card.' + which + '.' + detail.application.status);
     // 456 이 입력칸 oninput·placeholder 를 바꿨다 — 이 시험은 오류 칸 한 줄만 본다
     const tail = (h) => h.slice(h.lastIndexOf('<div class="qna-err"'));
     assert.equal(strip(tail(a)), tail(b), which);

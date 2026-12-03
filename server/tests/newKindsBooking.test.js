@@ -17,11 +17,10 @@ const path = require('path');
 const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '../..');
-const BASE_SHA = 'e308763c';
 const NOW = fs.readFileSync(path.join(ROOT, 'frontend/campaign.html'), 'utf8');
-const BASE = require('child_process').execFileSync('git', ['show', `${BASE_SHA}:frontend/campaign.html`], { cwd: ROOT, encoding: 'utf8' });
 const script = (html) => (html.match(/<script>([\s\S]*?)<\/script>/) || [])[1] || '';
-const S_NOW = script(NOW), S_BASE = script(BASE);
+const { frozen } = require('./helpers/newKindsFrozen');
+const S_NOW = script(NOW);
 
 function braceEnd(src, k) {
   let depth = 0;
@@ -106,7 +105,7 @@ test('M1: 일반 공고의 만료 안내는 바탕과 같은 입력에서 같은
   for (const kind of ['', 'review', 'blog', 'qna']) {
     for (const camp of [{ state: 'open' }, { state: 'closed' }, { state: 'open', soldoutPaused: true }, null]) {
       const c = camp && Object.assign({ work_kind: kind }, camp);
-      const a = guideWorld(S_NOW, c), b = guideWorld(S_BASE, c);
+      const a = guideWorld(S_NOW, c), b = frozen('booking.guide.' + JSON.stringify([kind, camp]));
       assert.deepEqual(a.lead, b.lead); assert.deepEqual(a.bought, b.bought); assert.equal(a.btn, b.btn);
       assert.equal(a.boxHidden, false, '일반 공고에서 구매 카드가 숨겨짐');
       assert.equal(a.why, '', '일반 공고에서 첫 문장을 건드림(정적 HTML 그대로여야 한다)');

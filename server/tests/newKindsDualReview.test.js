@@ -14,9 +14,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const ROOT = path.resolve(__dirname, '../..');
-const BASE_SHA = 'e308763c';
 const searchSource = () => fs.readFileSync(path.join(ROOT, 'frontend/js/search-app.js'), 'utf8');
-const baseSource = () => require('child_process').execFileSync('git', ['show', `${BASE_SHA}:frontend/js/search-app.js`], { cwd: ROOT, encoding: 'utf8' });
+const { frozen } = require('./helpers/newKindsFrozen');
 
 function topLevelFunctions(source, names) {
   return names.map((name) => {
@@ -95,19 +94,19 @@ test('L4: 받침 있는 칸 이름은 「이」 · 여러 칸은 마지막 칸�
 });
 test('L4: 두 칸 모두 올라간 완료는 종전 그대로(머리글 「제출 완료!」 · 문구 바이트 같음)', async () => {
   const args = (src) => runReviewSlots(src, { item: dualItem(), slots: dualSlots(), filesBySlot: { review: [{ b64: 'QUFB', type: 'image/png', size: 3 }], slot2: [{ b64: 'QkJC', type: 'image/png', size: 3 }] }, fetchImpl: stagingServer(), modal: true });
-  const a = await args(searchSource()), b = await args(baseSource());
-  assert.equal(a.nodes.successMessage.innerHTML, b.nodes.successMessage.innerHTML);
+  const a = await args(searchSource()), b = frozen('dual.complete');
+  assert.equal(a.nodes.successMessage.innerHTML, b.html);
   assert.notEqual(a.nodes.__h2.textContent, '일부만 제출됐어요');
 });
 test('L4: 일반(구매) 리뷰의 캡처 칸 부분 제출은 바탕과 바이트까지 같다 — 문구도 머리글도 안 바뀐다', async () => {
   const item = () => ({ ...dualItem(), purchaseConditionSnapshot: undefined, orderSubmissionId: undefined, purchaseBundleRevision: undefined });
   const slots = () => [{ key: 'review', label: '리뷰' }, { key: 'slot2', label: '추가 캡처' }, { key: 'receipt', label: '현금영수증', required: false }];
   const run = (src) => runReviewSlots(src, { item: item(), slots: slots(), filesBySlot: { review: [{ b64: 'QUFB', type: 'image/png', size: 3 }] }, fetchImpl: stagingServer(), postImpl: () => ({ ok: true, complete: false, missingSlots: ['slot2'] }), modal: true });
-  const a = await run(searchSource()), b = await run(baseSource());
-  assert.equal(a.nodes.successMessage.innerHTML, b.nodes.successMessage.innerHTML);
+  const a = await run(searchSource()), b = frozen('dual.partialNormal');
+  assert.equal(a.nodes.successMessage.innerHTML, b.html);
   assert.match(a.nodes.successMessage.innerHTML, /추가 캡처 을\(를\) 보완 제출하면 완료됩니다/, '대조: 일반은 종전 문구');
-  assert.equal(a.nodes.__h2.textContent, b.nodes.__h2.textContent);
-  assert.deepEqual(a.calls.upload.map((p) => p.replace(/"value":"[^"]*"/, '')), b.calls.upload.map((p) => p.replace(/"value":"[^"]*"/, '')));
+  assert.equal(a.nodes.__h2.textContent, b.h2);
+  assert.deepEqual(a.calls.upload.map((p) => p.replace(/"value":"[^"]*"/, '')), b.upload);
 });
 
 /* ═════════ M3 (457) — 동시진행 오류를 공용 쉬운 문구 한 길로 ═════════
@@ -183,11 +182,12 @@ test('M3: 일반(구매) 리뷰의 캡처 칸 제출 요청·안내는 바탕과
   const item = () => ({ ...dualItem(), purchaseConditionSnapshot: undefined, orderSubmissionId: undefined, purchaseBundleRevision: undefined });
   const slots = () => [{ key: 'review', label: '리뷰' }, { key: 'slot2', label: '추가 캡처' }, { key: 'receipt', label: '현금영수증', required: false }];
   const files = () => ({ review: [{ b64: 'QUFB', type: 'image/png', size: 3 }], slot2: [{ b64: 'Q0ND', type: '', size: 3 }] });
+  let ui = 0;
   for (const upload of [undefined, () => ({ ok: false, error: '사진이 바뀌었습니다. 새로고침해주세요.', _httpStatus: 409 }), () => ({ ok: false, error: 'x', _httpStatus: 413 })]) {
     const run = (src) => runReviewSlots(src, { item: item(), slots: slots(), filesBySlot: files(), fetchImpl: stagingServer(), uploadImpl: upload });
-    const a = await run(searchSource()), b = await run(baseSource());
+    const a = await run(searchSource()), b = frozen('dual.normalSubmit.' + (ui++));
     assert.equal(a.calls.fetch.length, 0);
-    assert.deepEqual(a.calls.toast, b.calls.toast); assert.deepEqual(a.calls.notice, b.calls.notice);
-    assert.deepEqual(a.calls.upload.map((p) => p.replace(/"value":"[^"]*"/, '')), b.calls.upload.map((p) => p.replace(/"value":"[^"]*"/, '')));
+    assert.deepEqual(a.calls.toast, b.toast); assert.deepEqual(a.calls.notice, b.notice);
+    assert.deepEqual(a.calls.upload.map((p) => p.replace(/"value":"[^"]*"/, '')), b.upload);
   }
 });
