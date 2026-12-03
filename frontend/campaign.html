@@ -3170,6 +3170,12 @@ function renderBookingCard(j, h){
   const free = p.payMode === 'free';
   const submitted = !!(j.application && j.application.status === 'submitted');
   const day = _qnaDateLabel(b.date) || '';
+  // ★ 결정 456 리뷰 보강 — 같은 신청의 리뷰 단계를 다시 그릴 때(예약내역 사진 다시 올리기 성공 · 재연결 등) 고르다 만 리뷰 캡처를 지우지 않는다.
+  //   다른 신청(명의 바꿈)·다른 단계면 종전처럼 비운다(남의 사진이 따라가지 않게) — 신청 번호·단계는 카드 상자에 적어 둔다.
+  const _appId = (j.application && j.application.id != null) ? String(j.application.id) : '';
+  const _bx = $('bookingBox'), _bxd = (_bx && _bx.dataset) || {};
+  const _keep = (submitted && _bkReviewB64 && _appId && _bxd.stage === 'review' && _bxd.app === _appId)
+    ? { b64:_bkReviewB64, html:String(($('bkReviewFileTxt') || {}).innerHTML || '') } : null;
   const _dr = (typeof _bkDraftFor === 'function') ? _bkDraftFor(submitted ? 'review' : 'resv') : null;   // ★ 결정 456(M2) — 이 탭 초안(글자만 · 사진은 없다)
   const link = /^https?:\/\//i.test(String(p.bookingUrl || ''))
     ? '<a class="bk-link" href="' + _escAttr(p.bookingUrl) + '" target="_blank" rel="noopener">네이버 예약 열기</a>' : '';
@@ -3212,7 +3218,7 @@ function renderBookingCard(j, h){
       + '<ol class="qna-steps"><li><b>' + _escAttr(day) + '</b>에 방문</li><li>네이버 예약 리뷰를 남기고 <b>캡처</b></li>'
       + '<li>아래에서 캡처 1장을 올리고 <b>리뷰 캡처 제출</b></li></ol>'
       + (b.reviewDeadline ? '<div class="muted" style="margin-bottom:10px;color:var(--t1)">리뷰 마감 <b>' + _escAttr(_qnaDateLabel(b.reviewDeadline)) + '</b>까지</div>' : '')
-      + (_dr && _dr.photo ? _bkDraftNoteHtml('bkPhotoNote', '리뷰 캡처') : '')
+      + (_dr && _dr.photo && !_keep ? _bkDraftNoteHtml('bkPhotoNote', '리뷰 캡처') : '')
       + '<label class="qna-file"><input type="file" accept="image/*" style="display:none" onchange="onBookingFile(this,\'review\')"/>'
       + '<span id="bkReviewFileTxt">리뷰 캡처 선택</span></label>'
       + '<button class="btn" type="button" id="bkReviewBtn" onclick="onBookingReviewSubmit()">리뷰 캡처 제출</button>';
@@ -3220,9 +3226,14 @@ function renderBookingCard(j, h){
   html += '<div class="qna-err" id="bkErr" role="alert" style="display:none"></div>';
   $('bookingBody').innerHTML = html;
   $('bookingBox').dataset.stage = submitted ? 'review' : 'resv';   // ★ 결정 416 — 단계가 바뀌면 show() 가 카드 맨 위를 띠 아래로
+  $('bookingBox').dataset.app = _appId;   // ★ 결정 456 리뷰 보강 — 다음에 다시 그릴 때 「같은 신청」인지 가르는 이름표
   // 예약내역을 낸 뒤에는 서버가 취소를 받지 않는다(제출확정 = 취소 대상 아님) — 눌러도 막히는 버튼을 남기지 않는다(막다른 길 0)
   if($('joinedCancelBtn')) $('joinedCancelBtn').style.display = submitted ? 'none' : '';
   _bkResvB64 = ''; _bkReviewB64 = '';
+  if(_keep){   // ★ 결정 456 리뷰 보강 — 고른 리뷰 캡처(바이트)와 미리보기를 새 칸에 그대로 옮긴다
+    _bkReviewB64 = _keep.b64;
+    const _t = $('bkReviewFileTxt'); if(_t && _keep.html) _t.innerHTML = _keep.html;
+  }
   // ★ 결정 456(M2) — 새로고침 뒤에도 쓰던 예약번호·결제금액 글자를 되살린다(사진만 지워진다 — 위 안내)
   if(_dr && !submitted){
     const noEl = $('bkResvNo'), payEl2 = $('bkPay');
@@ -3305,7 +3316,8 @@ async function onBookingResvRetry(){
       displayName:'', tabName:s.target.tabName, round:'', sheetId:s.target.sheetId, orderSubmissionId:s.orderSubmissionId,
       captureSessionId:cs.id, captureSessionToken:cs.token, captureIndex:1 }, 180000, { quiet:true });
     if(!up || !up.ok) throw new Error((up && up.error) || '사진을 올리지 못했어요. 다시 눌러 주세요.');
-    if(typeof _bkDraftClear === 'function') _bkDraftClear();   // 저장됐다 — 실패 표시를 거둔다
+    // 저장됐다 — 실패 표시만 거둔다. ★ 결정 456 리뷰 보강 — 리뷰 캡처를 먼저 골라 둔 사람의 「사진을 넣었다」 표시(photo)는 남긴다(없으면 초안을 통째로 비운다 · 종전)
+    if(typeof _bkDraftClear === 'function'){ const _d = (typeof _bkDraftFor === 'function') ? _bkDraftFor('review') : null; if(_d && _d.photo) _bkDraftSave({ stage:'review', capFail:false }); else _bkDraftClear(); }
     toast('예약내역 사진을 저장했어요');
     await enterJoined();
   }catch(e){
@@ -3400,6 +3412,11 @@ function renderReceiptCard(j, h){
   const b = j.receiptSeat || {};
   const p = b.place || {};
   const joined = !!(j.application && j.application.status === 'submitted' && b.joined);
+  // ★ 결정 456 리뷰 보강 — 같은 신청의 카드를 다시 그릴 때(재연결 등) 고르다 만 리뷰 캡처를 지우지 않는다(예약 카드와 같은 규칙 · 다른 신청이면 종전처럼 비운다)
+  const _appId = (j.application && j.application.id != null) ? String(j.application.id) : '';
+  const _bx = $('receiptBox'), _bxd = (_bx && _bx.dataset) || {};
+  const _keep = (joined && _rcReviewB64 && _appId && _bxd.stage === 'review' && _bxd.app === _appId)
+    ? { b64:_rcReviewB64, html:String(($('rcReviewFileTxt') || {}).innerHTML || '') } : null;
   const _dr = (joined && typeof _bkDraftFor === 'function') ? _bkDraftFor('review') : null;   // ★ 결정 456(M2) — 새로고침 전에 리뷰 캡처를 넣었었나(사진은 보관하지 않는다 · 표시만)
   let html = '<div class="qna-meta">' + (b.receiptNo ? '<span class="qna-chip">영수증 ' + Number(b.receiptNo) + '번</span>' : '')
     + (b.joinedDate ? '<span class="qna-chip priv">' + _escAttr(_bkShort(b.joinedDate)) + ' 참여</span>' : '') + '</div>'
@@ -3430,7 +3447,7 @@ function renderReceiptCard(j, h){
       + '<li>아래에서 캡처 1장을 올리고 <b>리뷰 캡처 제출</b></li></ol>'
       + (b.reviewDeadline ? '<div class="muted" style="margin-bottom:10px;color:var(--t1)">리뷰 마감 <b>' + _escAttr(_qnaDateLabel(b.reviewDeadline)) + '</b>까지'
         + (b.reviewDeadlineNotice ? ' <span class="dl-chip' + (b.reviewDeadlineState === 'today' ? ' today' : '') + '">' + _escAttr(b.reviewDeadlineNotice) + '</span>' : '') + '</div>' : '')
-      + (_dr && _dr.photo ? _bkDraftNoteHtml('rcPhotoNote', '리뷰 캡처') : '')
+      + (_dr && _dr.photo && !_keep ? _bkDraftNoteHtml('rcPhotoNote', '리뷰 캡처') : '')
       + '<label class="qna-file"><input type="file" accept="image/*" style="display:none" onchange="onReceiptFile(this)"/>'
       + '<span id="rcReviewFileTxt">리뷰 캡처 선택</span></label>'
       + '<button class="btn" type="button" id="rcReviewBtn" onclick="onReceiptReviewSubmit()">리뷰 캡처 제출</button>';
@@ -3438,10 +3455,12 @@ function renderReceiptCard(j, h){
   html += '<div class="qna-err" id="rcErr" role="alert" style="display:none"></div>';
   $('receiptBody').innerHTML = html;
   $('receiptBox').dataset.stage = joined ? 'review' : 'join';   // ★ 결정 416 — 단계가 바뀌면 카드 맨 위를 띠 아래로
+  $('receiptBox').dataset.app = _appId;   // ★ 결정 456 리뷰 보강 — 「같은 신청인가」 이름표
   // ★ 결정 434 사용자 확정(2026-11-28 ①) — 영수증을 받은 뒤에도 리뷰를 내기 전이면 [참여 취소]를 보인다(서버가 리뷰 전 취소를 받는다 ·
   //   리뷰 낸 뒤 = 완료 화면이라 이 카드가 그려지지 않는다 · 그래도 누르면 서버 409 「리뷰를 이미 제출하셨어요」).
   if($('joinedCancelBtn')) $('joinedCancelBtn').style.display = '';
   _rcReviewB64 = '';
+  if(_keep){ _rcReviewB64 = _keep.b64; const _t = $('rcReviewFileTxt'); if(_t && _keep.html) _t.innerHTML = _keep.html; }   // ★ 결정 456 리뷰 보강
   if(joined) _rcLoadImage();
   else if(!PREVIEW) onReceiptJoin();
 }
