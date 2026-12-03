@@ -49,11 +49,15 @@ logger.warn = (m) => warns.push(String(m));
 logger.info = () => {};
 
 const DAY = 86400000;
-const NOW = Date.now();
 const kstYmd = (ms) => new Date(ms + 9 * 3600000).toISOString().slice(0, 10);
-const TODAY = kstYmd(NOW);
+const TODAY = kstYmd(Date.now());
 const ymdAdd = (ymd, n) => { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 const dayStart = (ymd) => new Date(ymd + 'T00:00:00+09:00').getTime();
+/* ★ 시험의 '지금' = 오늘(KST) 정오로 고정한다 — 실제 시각(Date.now)을 쓰면 안 된다.
+ *   서비스는 회차를 KST 날 경계로 정하는데(구매일 + 7·13·14일째 날), 재료는 `NOW - 14.3일` 같은 상대 시각이라
+ *   실제 시각이 KST 07:12 전이면 '14.3일 전' 이 하루 더 앞 날로 넘어가 3차 차례 재료가 빠지고(깜빡임 · 2026-12-04 새벽 실측),
+ *   07:12 이후면 3차 차례가 된다. 정오로 고정하면 어느 시각에 돌려도 재료의 KST 날짜가 같다(날 경계에서 가장 먼 시각). */
+const NOW = dayStart(TODAY) + 12 * 3600000;
 const dayEnd = (ymd) => new Date(ymd + 'T23:59:59.999+09:00').getTime();
 const dotted = (ymd) => ymd.replace(/-/g, '.');
 const ago = (d) => new Date(NOW - d * DAY).toISOString();
