@@ -1,4 +1,5 @@
 const { normName, normPhone8 } = require('./identity.service');
+const { isReceiptKind, isBookingKind } = require('../utils/workKind');
 
 function parseSubAccounts(value) {
   let rows = value;
@@ -56,26 +57,35 @@ async function recoverActiveHolds(db, { campaignId, session }) {
   const phone8s = [...byPhone.keys()];
   const { rows } = await db.query(
     `SELECT id, status, expires_at, applied_at, option_key, hold_token, phone8,
-            owner_phone8, applicant_name, turn_starts_at
+            owner_phone8, applicant_name, turn_starts_at,
+            (SELECT rc.work_kind FROM recruit_campaigns rc WHERE rc.id = campaign_applications.campaign_id) AS campaign_work_kind
        FROM campaign_applications
       WHERE campaign_id = $1
         AND phone8 = ANY($4::text[])
         AND hold_token IS NOT NULL AND hold_token <> ''
-        AND (status = 'blog_pending' OR (status = 'applied' AND expires_at > NOW()))
+        AND (status = 'blog_pending' OR (status = 'applied' AND expires_at > NOW())
+          OR (status = 'submitted'
+              AND EXISTS (SELECT 1 FROM recruit_campaigns rck WHERE rck.id = campaign_applications.campaign_id AND rck.work_kind IN ('receipt', 'booking'))
+              AND (order_submission_id IS NULL OR EXISTS (
+                    SELECT 1 FROM order_submissions os_live
+                     WHERE os_live.id = campaign_applications.order_submission_id AND os_live.deleted_at IS NULL))))
         AND (
           owner_reviewer_id = $2::uuid
           OR (owner_reviewer_id IS NULL AND owner_phone8 = $3)
         )
-      ORDER BY CASE WHEN status = 'applied' THEN 0 ELSE 1 END, applied_at DESC`,
+      ORDER BY CASE WHEN status = 'applied' THEN 0 WHEN status = 'submitted' THEN 2 ELSE 1 END, applied_at DESC`,
     [campaignId, session.ownerReviewerId, scope.ownerPhone8, phone8s]
   );
 
   const used = new Set();
   const holds = [];
   for (const row of rows) {
+    // ★ 결정 455 — 참여 확정(submitted)은 영수증·예약 공고에서만 되찾는다(영수증 사진·예약 카드는 확정 뒤 며칠 이 화면에서만 본다).
+    //   일반 공고의 확정 참여는 종전처럼 내려주지 않는다(종류를 모르면 = 내려주지 않음 · fail-closed). 신원 범위·명의당 1건은 위 그대로.
     const active = row.status === 'blog_pending'
       || (row.status === 'applied' && Number.isFinite(new Date(row.expires_at).getTime())
-        && new Date(row.expires_at).getTime() > Date.now());
+        && new Date(row.expires_at).getTime() > Date.now())
+      || (row.status === 'submitted' && (isReceiptKind(row.campaign_work_kind) || isBookingKind(row.campaign_work_kind)));
     if (!active) continue;
     const phone8 = normPhone8(row.phone8);
     const applicantName = normName(row.applicant_name);

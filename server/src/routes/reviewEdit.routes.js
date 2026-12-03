@@ -474,6 +474,9 @@ router.get('/participation-brief', reviewerSessionMiddleware, async (req, res) =
       /* ★ 결정 438(Q7 ①) — 영수증리뷰 줄: 「품절」 사유를 빼고 영수증용 문구를 싣는다(판정 = 영수증 탭 · 조회 실패 = 영수증 탭). 옛 화면은 copy 를 몰라 종전 문구로 그린다. */
       if (await require('../services/receiptPool.service').isReceiptPoolTab(pool, sheetId, tabName)) {
         cancelable = { ...cancelable, reasons: roc.RECEIPT_CANCEL_REASONS, copy: roc.RECEIPT_CANCEL_COPY };
+      } else if (await require('../services/bookingSlots.service').isBookingTab(pool, sheetId, tabName)) {
+        /* ★ 결정 457(M4) — 예약리뷰 줄도 같다: 「품절」·「가격」 사유를 빼고 예약용 문구를 싣는다(판정 = 예약 탭 · 조회 실패 = 예약 탭). */
+        cancelable = { ...cancelable, reasons: roc.BOOKING_CANCEL_REASONS, copy: roc.BOOKING_CANCEL_COPY };
       }
     } catch (_) { /* 표시용 — fail-soft */ }
 
@@ -563,11 +566,16 @@ router.post('/order-cancel', imageApiLimiter, async (req, res) => {
     if (_receiptRow && !roc.RECEIPT_CANCEL_REASONS.some(r => r.key === String(b.reasonKey))) {
       return res.status(400).json({ ok: false, code: 'reason_not_allowed', error: '영수증리뷰 참여에는 이 취소 사유를 쓸 수 없어요. 다른 사유를 선택해주세요.' });
     }
+    /* ★ 결정 457(M4) — 예약리뷰 줄도 「품절」·「가격」 사유를 **서버가** 받지 않는다(2명이 「품절」을 고르면 그 예약 공고 전체가 자동으로 멈춘다 — 결정 229·259). 영수증이 아니면 예약 탭인지 본다. */
+    const _bookingRow = !_receiptRow && await require('../services/bookingSlots.service').isBookingTab(pool, sheetId, tabName);
+    if (_bookingRow && !roc.BOOKING_CANCEL_REASONS.some(r => r.key === String(b.reasonKey))) {
+      return res.status(400).json({ ok: false, code: 'reason_not_allowed', error: '예약리뷰 참여에는 이 취소 사유를 쓸 수 없어요. 다른 사유를 선택해주세요.' });
+    }
     const out = await roc.cancelOrderByReviewer({
       sheetId, tabName, rowIndex, phone8: p8,
       reviewerName: String(b.name || '').trim().slice(0, 60),
       reasonKey: b.reasonKey, reasonEtc: b.reasonEtc,
-      ...(_receiptRow ? { kind: 'receipt' } : {}),
+      ...(_receiptRow ? { kind: 'receipt' } : _bookingRow ? { kind: 'booking' } : {}),
     });
     if (!out.ok) return res.status(409).json(out);
     res.json(out);

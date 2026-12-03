@@ -416,7 +416,7 @@ test('S-2 부르는 자리 — 구매양식을 연 끝 · 제출 완료 화면 �
   for (const [name, re] of [['_processCardImgFile', /_ofPhChanged\(\)/], ['_setCardImg2', /_ofPhChanged\(\)/], ['removeCardImg', /_ofPhChanged\(\)/],
     ['removeCardImg2', /_ofPhChanged\(\)/], ['removeOrderCard', /_ofPhChanged\(cid\)/]]) assert.match(fn(name), re, name);
   const ver = /js\/search-app\.js\?v=(\d{8})-([\w-]+)/.exec(HTML);
-  assert.ok(ver && ver[1] >= '20261125' && /^(photo-reattach|login-[\w-]+)$/.test(ver[2]), 'search-app.js 새 판: ' + (ver && ver[0]));   // 결정 448 — 첫 로그인 묶음이 search-app.js 를 다시 올렸다(뜻 그대로: 사진 다시 붙이기 판 이후로 올렸는가)
+  assert.ok(ver && ver[1] >= '20261125', 'search-app.js 새 판: ' + (ver && ver[0]));   // 결정 448·456 — 뒤 이름표를 고정하지 않는다(후속 변경이 search-app.js 를 다시 올려도 뜻 그대로: 사진 다시 붙이기 판 이후로 올렸는가)
   assert.match(CSCRIPT, /if\(d\.type === 'embed-photos' && _srcFr\)\{ if\(!PREVIEW\) _framePhotosSync\(\); return; \}/, '공고 화면이 틀 알림을 받는다');
   // 틀은 스스로 beforeunload 를 걸지 않는다(공고 틀 안)
   assert.match(fn('_ofPhArm'), /if \(_EMBED_CTX && w\.parent !== w\) \{ _embedPost\(\{ type: "embed-photos"/);

@@ -4724,18 +4724,46 @@ async function _dualReviewPost(path, body, timeoutMs) {
   let response;
   try {
     response = await fetch(API_BASE_URL + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ..._getAuthHeaders() }, body: JSON.stringify(body), signal: controller.signal });
-  } catch (_) {
-    throw new Error('연결을 확인하지 못했습니다. 잠시 후 다시 시도해주세요.');
+  } catch (e) {
+    // ★ 결정 457 — 끊김·시간 초과는 공용 문구(인터넷 연결 · 오래 걸림)가 말한다
+    throw Object.assign(new Error('연결을 확인하지 못했습니다. 잠시 후 다시 시도해주세요.'), { _transport: true, timeout: !!(e && e.name === 'AbortError') });
   } finally { clearTimeout(timer); }
   let data = null;
   try { data = await response.json(); } catch (_) { data = null; }
-  if (!response.ok || !data || data.ok !== true) {
-    const message = response.status === 404 || response.status === 503 || !data
-      ? '동시진행 리뷰 제출이 아직 준비 중입니다. 잠시 후 새로고침해주세요.'
-      : (data.error || '리뷰 사진을 저장하지 못했습니다. 새로고침 후 다시 시도해주세요.');
-    throw Object.assign(new Error(message), { status: response.status, code: data && data.code });
-  }
+  if (!response.ok || !data || data.ok !== true) throw _dualReviewFailure(response.status, data);
   return data;
+}
+/** ★ 결정 457(M3) — 동시진행 리뷰의 거절을 쉬운 한국어로(서버 응답은 그대로 · 문구 표는 여기 한 곳).
+ *  서버가 4xx 로 거절하면 영문 코드(`duplicate_evidence` …)를 error 로 보낸다. 413·429·5xx·끊김은 공용 문구(_rvFailReason)가 맡도록 상태 코드만 붙이고,
+ *  다시 눌러도 같은 거절인 것은 closed(= 「다시 눌러」 꼬리를 붙이지 않음). 「새로고침」은 권하지 않는다(넣은 사진이 지워진다). */
+function _dualReviewFailure(status, data) {
+  const STALE = ["이 화면의 정보가 오래됐어요. 리뷰 내역에서 이 건을 다시 열어 주세요 (넣은 사진은 다시 넣어야 할 수 있어요).", true];
+  const ASK = ["이 건은 지금 이 화면에서 제출할 수 없어요. 담당자에게 문의해 주세요.", true];
+  const NOT_READY = "동시진행 리뷰 제출이 아직 준비 중이에요. 잠시 후 다시 시도해 주세요.";
+  const T = {
+    duplicate_evidence: ["이미 낸 사진과 같아요. 다른 사진으로 바꾼 뒤 다시 제출해 주세요.", false],
+    review_image_invalid: ["사진을 읽을 수 없어요. 다른 사진으로 바꾼 뒤 다시 제출해 주세요.", false],
+    review_board_write_failed: ["제출 기록을 남기지 못했어요. 잠시 후 다시 눌러 주세요.", false],
+    dual_channel_not_ready: [NOT_READY, false],
+    review_revision_changed: STALE, review_scope_changed_retry: STALE, review_file_changed: STALE, review_upload_proof_invalid: STALE, order_target_changed: STALE,
+    order_cancelled: ["취소된 주문이에요. 이 건은 리뷰를 낼 수 없어요. 궁금한 점은 담당자에게 문의해 주세요.", true],
+    reviewer_auth_required: ["로그인이 풀렸어요. 리뷰어 홈에서 다시 로그인한 뒤 이 건을 다시 열어 주세요.", true],
+    review_owner_changed: ASK, dual_slot_invalid: ASK, dual_order_required: ASK, order_target_ambiguous: ASK, review_scope_incomplete: ASK,
+    review_folder_missing: ASK, dual_body_invalid: ASK, staff_actor_required: ASK,
+  };
+  const code = data && typeof data.code === "string" ? data.code : "";
+  const serverText = data && typeof data.error === "string" ? data.error.trim() : "";
+  const korean = /[가-힣]/.test(serverText);
+  let text = "", closed = false, friendly = false;
+  if (T[code]) { text = T[code][0]; closed = T[code][1]; friendly = true; }
+  else if (status === 404) { text = NOT_READY; friendly = true; }   // 경로 자체가 없다 = 정말 아직 준비 중
+  else if (status === 401 || status === 403) { text = korean ? serverText : "로그인이 풀렸어요. 리뷰어 홈에서 다시 로그인한 뒤 이 건을 다시 열어 주세요."; closed = true; friendly = true; }
+  else if (status === 413 || status === 429 || status >= 500 || !data) { /* 공용 문구(_rvFailReason)가 상태 코드로 말한다 */ }
+  else if (korean) { text = serverText; friendly = true; }   // 서버가 한국어로 말한 4xx 는 그대로
+  else { text = ASK[0]; closed = true; friendly = true; }   // 모르는 영문 코드 = 다시 눌러도 안 되는 거절
+  return Object.assign(new Error(text || serverText || "dual review failed"), {
+    status, _httpStatus: status, code, badResponse: !data, rvFriendly: friendly, rvClosed: closed,
+  });
 }
 function _dualReviewTarget(item) {
   return { orderSubmissionId: item.orderSubmissionId, sheetId: item.sheetId, tabName: item.tabName, rowIndex: item.rowIndex };
@@ -4750,7 +4778,7 @@ async function _dualReviewStageSlot(item, slot, files, tokens) {
       slotKey: slot.key, imageBase64: fo.b64, mimeType: fo.type || "image/jpeg", expectedRevision }, 180000);
     if (staged.slotKey !== slot.key || staged.channel !== slot.channel || staged.role !== slot.role
       || staged.revision !== expectedRevision + 1 || typeof staged.uploadToken !== 'string' || !staged.uploadToken) {
-      throw new Error('서버의 리뷰 정보가 바뀌었습니다. 새로고침해주세요.');
+      throw _dualReviewFailure(409, { code: 'review_revision_changed' });   // ★ 결정 457 — 서버가 준 번호가 어긋남 = 화면 정보가 낡음(새로고침을 권하지 않는다)
     }
     slot.evidenceRevision = staged.revision;
     fo._dualReviewToken = staged.uploadToken;
@@ -4778,6 +4806,12 @@ function _rvFailReason(x, fallback) {
   const raw = String(o.message != null && o.message !== "" ? o.message : (o.error || "")).trim();
   if (typeof apiFriendlyErrorMessage !== "function" && /[가-힣]/.test(raw)) return raw;
   return _ofFriendlyErr(o, fallback || "제출하지 못했어요. 잠시 후 다시 눌러 주세요.");
+}
+/** ★ 결정 456(L4) — 칸 이름 뒤에 붙는 「이/가」: 마지막 글자 받침으로 고른다(한글이 아니면 「이(가)」). */
+function _rvJosa(word, withBatchim, without) {
+  const c = String(word || "").trim().slice(-1).charCodeAt(0);
+  if (!(c >= 0xAC00 && c <= 0xD7A3)) return withBatchim + "(" + without + ")";
+  return (c - 0xAC00) % 28 ? withBatchim : without;
 }
 /** 실패 결과(업로드·기록 응답 또는 예외)를 쉬운 문구의 Error 로 — catch 에서 다시 바꾸지 않는다. */
 function _rvFailErr(x, fallback) {
@@ -4829,7 +4863,7 @@ function _rvFailNoticeShow(btn, title, lines, tail) {
   return el;
 }
 /** 완료 창 제목·[실패한 건 다시 내기] 단추 — 일부만 제출됐을 때만 바꾼다(그 밖엔 종전 모양 「제출 완료!」 · 단추 1개). */
-function _rvSuccessModalPrep(partialLeft) {
+function _rvSuccessModalPrep(partialLeft, headingOnly) {
   const modal = document.getElementById("successModal");
   if (!modal || typeof modal.querySelector !== "function") return;
   const h2 = modal.querySelector("h2");
@@ -4842,6 +4876,7 @@ function _rvSuccessModalPrep(partialLeft) {
     const ic = circle.querySelector("i");
     if (ic) ic.className = partialLeft > 0 ? "fas fa-exclamation" : "fas fa-check";
   }
+  if (headingOnly) return;   // ★ 결정 456(L4) — 동시진행 칸 부분 제출: 머리글·아이콘만 바꾼다(「닫고 실패한 N건 다시 내기」 단추는 여러 건 화면 것이다)
   let rb = document.getElementById("btnSuccessRetryFailed");
   if (!partialLeft) { if (rb && typeof rb.remove === "function") rb.remove(); return; }
   const box = modal.querySelector(".modal-box");
@@ -4881,7 +4916,7 @@ async function _submitReviewSlots(item) {
   S.slotSubmitTrigger = null;
   const dualReview = _dualReviewItem(item);
   if (dualReview && !_dualReviewSlotsReady(slots)) {
-    showToast("두 구매처 리뷰 정보를 불러오지 못했습니다. 새로고침해주세요.", "error");
+    showToast("두 구매처 리뷰 정보를 불러오지 못했어요. 리뷰 내역에서 이 건을 다시 열어 주세요.", "error");   // ★ 결정 457 — 새로고침을 권하지 않는다(넣은 사진이 지워진다)
     return;
   }
 
@@ -5061,7 +5096,7 @@ async function _submitReviewSlots(item) {
     if (dualReview) {
       // 완료 판정은 서버(두 리뷰 모두 확인)가 한다 — 영수증만 추가해도 완료 시각을 다시 쓰지 않는다.
       dualDone = await _dualReviewPost('/api/image/dual/review-complete', { ..._dualReviewTarget(item), uploadTokens: dualUploadTokens }, 60000);
-      if (typeof dualDone.complete !== 'boolean' || !Array.isArray(dualDone.submittedSlots)) throw new Error("서버의 리뷰 완료 확인이 없습니다. 새로고침 후 확인해주세요.");
+      if (typeof dualDone.complete !== 'boolean' || !Array.isArray(dualDone.submittedSlots)) throw Object.assign(new Error("리뷰 제출이 끝났는지 확인하지 못했어요. 리뷰 내역에서 이 건의 상태를 확인해 주세요."), { rvFriendly: true, rvClosed: true });   // ★ 결정 457 — 새로고침을 권하지 않는다
       const doneKeys = new Set(dualDone.submittedSlots);
       result = { success: true, ok: true, complete: dualDone.complete,
         missingSlots: slots.filter(s => s.role === 'review' && !doneKeys.has(s.key)).map(s => s.key) };
@@ -5151,6 +5186,14 @@ async function _submitReviewSlots(item) {
         coveredKeys.has(s.key) ? `${escHtml(s.label || s.key)} ✓` : `${escHtml(s.label || s.key)} <span style="color:#DC2626">미제출</span>`
       ).join(" / ");
       const missLabels = missing.map(slotLabel).map(escHtml).join(", ");
+      if (dualReview) {
+        // ★ 결정 456(L4) — 동시진행: 큰 글씨 「제출 완료!」가 아니라 「일부만 제출됐어요」(주황 느낌표) · 「을(를)」 대신 칸 이름에 맞춘 이/가 · 어떻게 보완하는지 한 줄
+        const missRaw = missing.map(slotLabel);
+        _rvSuccessModalPrep(missRaw.length || 1, true);
+        document.getElementById("successMessage").innerHTML =
+          `올린 캡처는 저장됐어요.<br><span style="font-size:.82rem">${doneList}</span>`
+          + `<br><span style="font-size:.82rem;color:#DC2626">아직 ${missLabels}${_rvJosa(missRaw[missRaw.length - 1], "이", "가")} 안 올라갔어요. 리뷰 내역에서 이 건을 다시 열어 올려 주세요.</span>`;
+      } else
       document.getElementById("successMessage").innerHTML =
         `일부 캡처가 제출되었습니다.<br><span style="font-size:.82rem">${doneList}</span>`
         + `<br><span style="font-size:.82rem;color:#DC2626">${missLabels} 을(를) 보완 제출하면 완료됩니다.</span>`;

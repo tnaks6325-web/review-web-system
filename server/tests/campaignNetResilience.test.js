@@ -271,7 +271,7 @@ test('M2: loadCampaign — 502 HTML 은 「캠페인을 찾을 수 없어요」�
 
 /* ───────────────────────── M3 · L2 · [참여하기] ───────────────────────── */
 function applyWorld(fetchImpl, { recoverHold = false, view = 'vPre' } = {}) {
-  const w = world({ view, hold: null, fetchImpl, fns: ['_doApply', '_applyLostRecover', '_applyReasonText', '_isEndedRefusal', '_applyEndedMask'] });
+  const w = world({ view, hold: null, fetchImpl, fns: ['_doApply', '_applyLostRecover', '_applyReasonText', '_isEndedRefusal', '_applyEndedMask', '_ownParticipationRecover', 'isBookingCampaign', 'isReceiptCampaign'] });   // ★ 결정 455 — 영수증·예약 판정 함수 3개를 함께 올린다(검사 뜻 그대로 · 일반 공고 상태 _camp 는 둘 다 false)
   // ★ 결정 400(L4) — _doApply 의 거절 문구는 화면의 단일 사유표(_APPLY_REASON_TEXT)를 쓴다 → 같은 표를 함께 올린다(검사 뜻 그대로)
   { const a = SCRIPT.indexOf('const _APPLY_REASON_TEXT = {'); w.run(SCRIPT.slice(a, SCRIPT.indexOf('\n};', a) + 3)); }
   // ★ 결정 432 — _doApply 가 「끝났다」 거절(보관·모집 종료) 판정·덮기 함수를 부른다 → 그 표와 함수를 함께 올린다(검사 뜻 그대로)

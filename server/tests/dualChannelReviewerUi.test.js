@@ -209,16 +209,16 @@ test('dual review without server channel/role/revision asks for refresh and send
   const slots=dualSlots();broken(slots);
   const {calls}=await runReviewSlots(searchSource(),{item:dualItem(),slots,filesBySlot:{review:[{b64:'QUFB',type:'image/png',size:3}]},fetchImpl:stagingServer()});
   assert.equal(calls.fetch.length+calls.upload.length+calls.post.length,0);
-  assert.match(calls.toast.join(' '),/새로고침/);
+  assert.match(calls.toast.join(' '),/다시 열어 주세요/);assert.doesNotMatch(calls.toast.join(' '),/새로고침/);   // ★ 결정 457 — 새로고침(넣은 사진이 지워진다) 대신 리뷰 내역에서 다시 열기
  }
 });
 test('dual review partial completion follows the server decision and a stage conflict never calls legacy paths',async()=>{
  let r=await runReviewSlots(searchSource(),{item:dualItem(),slots:dualSlots(),filesBySlot:{review:[{b64:'QUFB',type:'image/png',size:3}]},
   fetchImpl:stagingServer({'review-complete':()=>({ok:true,json:async()=>({ok:true,complete:false,reasons:['missing_coupang_review'],submittedSlots:['review']})})})});
- assert.match(r.nodes.successMessage.innerHTML,/쿠팡 리뷰 을\(를\) 보완 제출/);assert.equal(r.calls.upload.length+r.calls.post.length,0);
+ assert.match(r.nodes.successMessage.innerHTML,/아직 쿠팡 리뷰가 안 올라갔어요/);   // ★ 결정 456(L4) — 「을(를) 보완 제출」 → 「아직 …이/가 안 올라갔어요」(동시진행만)assert.equal(r.calls.upload.length+r.calls.post.length,0);
  r=await runReviewSlots(searchSource(),{item:dualItem(),slots:dualSlots(),filesBySlot:{review:[{b64:'QUFB',type:'image/png',size:3}]},
   fetchImpl:stagingServer({'review-stage':()=>({ok:false,status:409,json:async()=>({ok:false,code:'review_revision_changed',error:'사진이 바뀌었습니다. 새로고침해주세요.'})})})});
- assert.equal(r.calls.fetch.length,1);assert.equal(r.calls.upload.length+r.calls.post.length,0);assert.match([...r.calls.toast,...r.calls.notice].join(' '),/사진이 바뀌었습니다/);
+ assert.equal(r.calls.fetch.length,1);assert.equal(r.calls.upload.length+r.calls.post.length,0);assert.match([...r.calls.toast,...r.calls.notice].join(' '),/화면의 정보가 오래됐어요/);assert.doesNotMatch([...r.calls.toast,...r.calls.notice].join(' '),/새로고침|review_revision_changed/);   // ★ 결정 457 — 영문 코드 review_revision_changed 는 한국어 표로(새로고침 권하지 않음)
  r=await runReviewSlots(searchSource(),{item:dualItem(),slots:dualSlots(),filesBySlot:{review:[{b64:'QUFB',type:'image/png',size:3}]},
   fetchImpl:stagingServer({'review-stage':()=>({ok:false,status:404,json:async()=>{throw Error('html');}})})});
  assert.match([...r.calls.toast,...r.calls.notice].join(' '),/준비 중/);assert.equal(r.calls.fetch.length,1);
