@@ -886,7 +886,8 @@ function recoverActiveHolds(preferredPhone){
           applicationId:h.applicationId, holdToken:String(h.holdToken), phone8:p8,
           expiresAt:h.expiresAt || null, optionKey:h.optionKey || '', name:h.name || '',
           isSub:!!h.isSub, ownerPhone8:_p8(h.ownerPhone8 || s.phone8),
-          startsAt:h.startsAt || null, chainState:h.chainState || null   // ★ 결정 356 — 서버가 준 차례 정보(없으면 종전)
+          startsAt:h.startsAt || null, chainState:h.chainState || null,   // ★ 결정 356 — 서버가 준 차례 정보(없으면 종전)
+          status:h.status || ''   // ★ 결정 455 리뷰 보강 — 확정(submitted) 참여는 만료 확인 길(_tickTabs·_confirmHoldExpiry)에 들어가지 않는다(상태를 버리면 만료된 홀드로 읽혀 요청이 되풀이된다)
         };
         if(!recovered.includes(p8)) recovered.push(p8);
       }
@@ -925,6 +926,7 @@ function _applyChainView(list){
 const _expiryAsk = {};
 async function _confirmHoldExpiry(p8, opt){
   const h = getHold(p8); if(!h) return;
+  if(h.status === 'submitted') return;   // ★ 결정 455 리뷰 보강 — 확정 참여는 시간제한이 없다(리뷰 마감만 있다) · 만료 확인을 묻지 않는다
   const active = !!(opt && opt.active), st = _expiryAsk[p8] || (_expiryAsk[p8] = { at: 0, n: 0 });
   if(Date.now() - st.at < Math.min(60000, 4000 * Math.pow(2, st.n))) return;
   st.at = Date.now();
@@ -941,6 +943,8 @@ async function _confirmHoldExpiry(p8, opt){
     delete _expiryAsk[p8];
     if(j.serverNow) CampCards.setServerNow(j.serverNow);
     if(!_applyChainView(j.chain) && j.application && j.application.expiresAt){ const m = _allHolds(); if(m[p8]){ m[p8].expiresAt = j.application.expiresAt; _saveHolds(m); } }
+    // ★ 결정 455 리뷰 보강 — 서버가 「확정」이라 답하면(상태를 모르던 옛 홀드·Q&A 캡처 대기 포함) 표시를 남긴다 → 다음 틱부터 묻지 않는다(완료가 아니어도 renderAcctTabs 가 같은 요청을 되풀이하지 않게)
+    if(j.application && j.application.status === 'submitted'){ const m = _allHolds(); if(m[p8] && m[p8].status !== 'submitted'){ m[p8].status = 'submitted'; _saveHolds(m); } }
     if(_isDoneDetail(j)){ if(active){ if(!_tabDoneActive()) renderDone(); } else _onTabSubmittedP8(p8, {}); return; }
     if(active){ if(alone) show('vJoined'); startHoldCountdown(j.application.expiresAt); }
     renderAcctTabs(); return;
@@ -2005,6 +2009,7 @@ function _tickTabs(){
     const p8 = el.dataset.tabTime, h = m[p8]; if(!h) return;
     const left = Date.parse(h.expiresAt || '') - now;
     const tab = el.closest('.acct-tab');
+    if(h.status === 'submitted'){ el.textContent = '접수됨'; if(tab){ tab.classList.remove('waiting'); tab.classList.remove('soon'); } return; }   // ★ 결정 455 리뷰 보강 — 확정 참여는 남은 시간이 없다(만료 확인으로 보내지 않는다)
     const ws = h.chainState === 'waiting' ? Date.parse(h.startsAt || '') : NaN;   // ★ 결정 356 — 차례 대기
     if(tab) tab.classList.toggle('waiting', ws > now);
     if(ws > now){ el.textContent = '대기 · ' + CampCards._fmtHM(h.startsAt) + '부터'; return; }
