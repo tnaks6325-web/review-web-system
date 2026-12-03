@@ -174,12 +174,12 @@ function arrangeByOptionDaily({ rowOptions = [], caps, daily, startDate, skipWee
   if (!per || !parseYmd(startDate) || !(caps instanceof Map) || !rowOptions.length) return null;
   if (rowOptions.some(k => !k)) return null;
   const keys = [...new Set(rowOptions)];
-  if (keys.length < 2 || keys.some(k => !(Number.isInteger(caps.get(k)) && caps.get(k) > 0))) return null;
+  const capOf = k => caps.has(k) ? caps.get(k) : caps.get(String(k).toLowerCase());   // v1 은 소문자 키(옵션 이름 합치기와 같은 규칙)
+  if (keys.length < 2 || keys.some(k => !(Number.isInteger(capOf(k)) && capOf(k) > 0))) return null;
   const left = new Map(keys.map(k => [k, rowOptions.filter(x => x === k).length]));
-  // 필요한 날 수의 상한 = 가장 오래 걸리는 상품(남은 수 ÷ 일건수) 또는 하루 건수 기준 중 큰 값 — 넉넉히 받아 남으면 버린다
-  const needDays = Math.max(Math.ceil(rowOptions.length / per),
-    ...keys.map(k => Math.ceil(left.get(k) / caps.get(k))));
-  const cal = businessDays({ count: needDays, startDate, skipWeekends, holidays });
+  // ★ 날 수는 미리 셈하지 않는다(리뷰 P2) — 일건수 합 > 하루 건수 + 상품 수가 고르지 않으면 하한 계산이 모자라 마지막 줄이
+  //   날짜 없이 남았다. 줄마다 하루 이상은 쓰므로 줄 수만큼 받고, 다 깔면 멈춘다(달력 백스톱 MAX_DAYS 는 businessDays 가 지킨다).
+  const cal = businessDays({ count: rowOptions.length, startDate, skipWeekends, holidays });
   const outOptions = [], rowDates = [], days = [];
   let ptr = 0;   // ★ 순환 위치는 날짜를 넘어 이어진다(종전 순환 배분처럼 1→2→3 이 날짜 경계에서 끊기지 않게)
   for (const day of cal) {
@@ -189,7 +189,7 @@ function arrangeByOptionDaily({ rowOptions = [], caps, daily, startDate, skipWee
     while (take < per && idle < keys.length) {
       const k = keys[ptr % keys.length];
       ptr = (ptr + 1) % keys.length;
-      if ((left.get(k) || 0) <= 0 || (used.get(k) || 0) >= caps.get(k)) { idle++; continue; }
+      if ((left.get(k) || 0) <= 0 || (used.get(k) || 0) >= capOf(k)) { idle++; continue; }
       outOptions.push(k); rowDates.push({ date: day.date, label: day.label });
       left.set(k, left.get(k) - 1); used.set(k, (used.get(k) || 0) + 1); take++; idle = 0;
     }
@@ -214,10 +214,19 @@ function optionDailyCapsFromWorkOrder(wo, isV2) {
         if (String(p?.product_mode || '') === 'none') { put(selectionKey(productName, '', ''), p?.base?.daily); continue; }
         for (const o of opts) put(selectionKey(productName, String(o?.option_1?.value || '').trim(), String(o?.option_2?.value || '').trim()), o?.daily);
       } else {
-        for (const o of opts) put(String((o && (o.label != null ? o.label : o)) || '').trim(), o && o.daily);
+        /* ★ v1 은 같은 옵션 이름이 여러 상품에 걸치면 줄 수를 합친다(optionKeysFromWorkOrder · 소문자 키) — 일건수도 같은 규칙으로
+             합친다(리뷰 P2). 그중 하나라도 일건수가 없으면 그 이름은 판정 불가(NaN) → 종전 배분. */
+        for (const o of opts) {
+          const k = String((o && (o.label != null ? o.label : o)) || '').trim().toLowerCase();
+          if (!k || /^(옵션\s*없음|없음|단일|해당\s*없음|무옵션|n\/?a)$/i.test(k)) continue;
+          const n = parseInt(o && o.daily, 10);
+          const prev = caps.has(k) ? caps.get(k) : 0;
+          caps.set(k, (Number.isInteger(n) && n > 0 && !Number.isNaN(prev)) ? prev + n : NaN);
+        }
       }
     }
   } catch (_) { /* 깨진 JSON = 일건수 없음 → 종전 배분 */ }
+  for (const [k, v] of caps) if (!(Number.isInteger(v) && v > 0)) caps.delete(k);
   return caps;
 }
 

@@ -80,6 +80,28 @@ const legacy = (wo) => {
   assert.deepStrictEqual(a.rows.map(r => [r.date, r.optionKey]), rowDates.map((d, i) => [d && d.date, rowOptions[i]]));
 };
 t('순환 위치가 날짜를 넘어 이어진다(일건수 1·1, 하루 1 = 종전과 같은 검정·흰색·검정…)', () => legacy(woOf([opt('검정', 3, 1), opt('흰색', 2, 1)], { daily_count: 1 })));
+t('일건수 합이 하루 건수보다 크고 상품 수가 고르지 않아도 모든 줄에 날짜가 있다(리뷰 P2)', () => {
+  const plan = P.buildWorktablePlan({ workOrder: woOf([opt('A', 10, 2), opt('B', 5, 2)], { daily_count: 3 }), template: TPL });
+  assert.strictEqual(plan.rows.length, 15);
+  assert.ok(plan.rows.every(r => r.date), 'null date: ' + plan.rows.filter(r => !r.date).length);
+  for (const [, g] of byDay(plan)) assert.ok((g.A || 0) <= 2 && (g.B || 0) <= 2);
+});
+t('v1 — 두 상품이 같은 옵션 이름을 쓰면 일건수도 합친다(합친 줄 수와 같은 규칙 · 리뷰 P2)', () => {
+  const v1 = (label, count, daily) => ({ label, count, daily, pay: 1000 });
+  const wo = { recruit_count: 6, daily_count: 3, start_date: '2026-12-02', skip_weekends: true, product_url: 'https://smartstore.naver.com/x/products/1',
+    product_options_json: JSON.stringify([{ name: 'P1', options: [v1('A', 2, 1), v1('B', 2, 1)] }, { name: 'P2', options: [v1('A', 2, 1)] }]) };
+  const plan = P.buildWorktablePlan({ workOrder: wo, template: TPL });
+  assert.strictEqual(plan.rows.length, 6);
+  assert.deepStrictEqual(plan.dates.map(x => x.count), [3, 3]);   // A 2·B 1 씩 이틀
+  const caps = P.optionDailyCapsFromWorkOrder(wo, false);
+  assert.strictEqual(caps.get('a'), 2);
+});
+t('v1 — 같은 이름 중 하나라도 일건수가 없으면 종전 배분', () => {
+  const v1 = (label, count, daily) => ({ label, count, daily, pay: 1000 });
+  const wo = { recruit_count: 6, daily_count: 3, start_date: '2026-12-02', skip_weekends: true, product_url: 'https://smartstore.naver.com/x/products/1',
+    product_options_json: JSON.stringify([{ name: 'P1', options: [v1('A', 2, 1), v1('B', 2, 1)] }, { name: 'P2', options: [v1('A', 2, 0)] }]) };
+  assert.ok(!P.optionDailyCapsFromWorkOrder(wo, false).has('a'));
+});
 t('일건수가 하나라도 없으면 종전 그대로', () => legacy(woOf([opt('A', 10, 3), opt('B', 10, 0)])));
 t('일건수가 모두 같아도 결과가 종전과 같다(3·3·3 하루 9)', () => {
   const wo = woOf([opt('A', 9, 3), opt('B', 9, 3), opt('C', 9, 3)], { daily_count: 9 });
