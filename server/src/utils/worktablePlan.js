@@ -160,7 +160,7 @@ function distributeDates({ total, daily, startDate, skipWeekends = true, holiday
 }
 
 /**
- * ★★ 결정 456(2026-12-04 제주도아) — 상품마다 일건수가 있으면 **그날 줄의 상품 구성 = 상품 일건수**.
+ * ★★ 결정 458(2026-12-04 제주도아) — 상품마다 일건수가 있으면 **그날 줄의 상품 구성 = 상품 일건수**.
  *   종전에는 상품을 줄마다 한 번씩 돌려 적은 뒤(distributeOptions) 하루 건수로 끊어(distributeDates), 일건수가
  *   다른 상품(왕특3·특대2·대왕3)이 날마다 3·3·2 로 깔렸다 → 대왕 세 번째 구매자가 다음 날 대왕 줄을 가져가
  *   날짜를 오늘로 바꾸고, 오늘 특대 줄 하나가 빈 채 남아 "하루 8건인데 9명"으로 보였다(sheetlessOrder._pickOpenSlot
@@ -1149,7 +1149,7 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
      날짜를 깔면 리뷰 규칙(그날 정원 파생)이 잘못 작동하므로 구매일자 칸을 통째로 비워 둔다 —
      바를참스킨 0804 시트(번호 1~50 + 구매일자 빈 칸)가 곧 블로그 표의 정상 모양이다.
      ★ v2 작업표도 같다(2026-11-03) — v2 도입(#1264) 때 v1 에만 걸려 v2 블로그 표에 날짜가 깔렸다. */
-  /* ★★ 결정 456 — 상품마다 일건수가 있으면 날짜별 상품 구성을 일건수에 맞춘다(순환 배분일 때만 · 날짜를 까는 리뷰 작업만). */
+  /* ★★ 결정 458 — 상품마다 일건수가 있으면 날짜별 상품 구성을 일건수에 맞춘다(순환 배분일 때만 · 날짜를 까는 리뷰 작업만). */
   const dailyArranged = (!isSlotPlan && !isBlogPlan && productDistributionMode === 'balanced')
     ? arrangeByOptionDaily({ rowOptions, caps: optionDailyCapsFromWorkOrder(wo, isV2), daily, startDate, skipWeekends, holidays })
     : null;
@@ -1506,7 +1506,7 @@ function planCellHeaders(headers) {
 module.exports = {
   DUAL_PURCHASE_HEADERS,
   buildWorktablePlan, buildColumns, distributeDates, distributeOptions, normalizeProductDistributionMode,
-  arrangeByOptionDaily, optionDailyCapsFromWorkOrder,   // 결정 456
+  arrangeByOptionDaily, optionDailyCapsFromWorkOrder,   // 결정 458
   distributeReviewTypes, reviewMixFromWorkOrder, optionReviewMixesFromWorkOrder,
   BLOG_REQUIRED_HEADERS, ensureBlogColumns, isBlogWorkOrder,
   QNA_DATE_HEADER, QNA_VISIBILITY_HEADER, QNA_TEXT_HEADER, QNA_PLAN_HEADERS, ensureQnaColumns, isQnaWorkOrder, businessDays, normalizeHolidayList,
