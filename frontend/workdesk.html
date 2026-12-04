@@ -3338,6 +3338,16 @@ async function api(path, opts){ const o=Object.assign({headers:{}},opts||{}); o.
     return new Promise(()=>{});   // 종결 상태: 화면이 로그인으로 교체됐으므로 대기 중이던 렌더 콜백을 영구 보류(사라진 요소 접근 차단)
   }
   return r.json(); }
+/* ★ 결정 460: 화면을 불러오지 못했을 때의 한 벌 — 「불러오는 중…」 자리를 이 상자로 끝낸다(_loadSysLogs 와 같은 모양).
+   api() 는 연결 끊김·서버 오류 화면(JSON 이 아닌 502)에서 예외를 던지므로, 자리표시자를 깐 함수는 이걸로 끝내야 한다(결정 150).
+   retryJs 는 고정된 함수 호출 문자열만 넣는다(사람·시트에서 온 값을 onclick 에 넣지 않는다). */
+function _wdLoadFailHtml(msg, retryJs){
+  return `<div class="empty">${esc(msg)}<br>잠시 후 다시 시도해 주세요.${retryJs?`<br><br><button class="btn" onclick="${retryJs}">다시 시도</button>`:''}</div>`;
+}
+/* 작업표 [다시 시도] — 지금 열려던 작업을 목록에서 다시 찾아 연다(목록이 새로 받아져 배열이 바뀌었어도 같은 작업). 기록은 다시 쌓지 않는다. */
+function _selTabRetry(){ const c=STATE.cur; if(!c) return;
+  const i=(STATE.tabs||[]).findIndex(x=>x===c||(x.sheetId===c.sheetId&&x.tabName===c.tabName));
+  if(i>=0) selTab(i,{nav:true}); }
 const $=(s,el)=>(el||document).querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function toast(m, ms){ const t=$('#toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast._h); toast._h=setTimeout(()=>t.classList.remove('show'),ms||1800); }   // ms = 오래 보여야 하는 요약(붙여넣기 실패 건수 등) · 앞 토스트의 타이머가 뒤 토스트를 일찍 끄지 않게 마지막 것만 센다
@@ -3371,6 +3381,7 @@ function parseTabMeta(name){ const s=String(name||''); const m={};
   return m; }
 
 let STATE = { role:'', name:'', view:'', tabs:[], cur:null, wd:null, freezeUpto:null,   // view '' = 첫 진입 기본(홈/광고주 workdesk)은 renderShell 이 결정
+              tabsState:'loading',               // ★ 결정 460: 작업 목록을 한 번이라도 받았나 — 'loading'|'failed'|'ok'. 받기 전·실패 시 홈이 「작업 없음·0」으로 보이지 않게
               canManageEditors:null,             // 서버가 판정한 편집 허용명단 관리 권한
               favs:null, _favLoaded:false,   // 작업목록 즐겨찾기(localStorage 영속)
               railTab:'thread',              // 우측 레일 탭(기본=협업/댓글)
@@ -4039,6 +4050,7 @@ async function loadTabs(){
     if(t.recruitQuota) _prevRq[k]=t.recruitQuota;   // 결정 335: 탭 총건수도 같은 이월(작업바 로드엔 안 실린다)
     if(t.finished) _prevFin[k]={finishedAt:t.finishedAt,finishedBy:t.finishedBy}; });
   STATE.tabs=r.tabs||[];
+  STATE.tabsState='ok';   // 결정 460: 목록을 받았다 — 이제 빈 목록은 정말 「작업 없음」이다
   STATE.finTruncated=!!r.truncated;
   STATE.finUnavailable=!!r.finishedUnavailable;
   STATE.tabs.forEach(t=>{ const k=t.sheetId+'\t'+t.tabName;
@@ -6628,9 +6640,18 @@ function _finRenderList(){
   const fin=STATE.finTab==='fin';
   const all=(STATE.tabs||[]).filter(t=>!t.archived);   // 결정 258: 보관 작업은 홈 건수에서 뺀다(_finVisible 과 같은 기준)
   const nRun=all.filter(t=>!isFinished(t)).length, nFin=all.filter(t=>isFinished(t)).length;
+  // ★ 결정 460: 목록을 아직 못 받았거나(받는 중) 받다가 실패했으면 「진행 중 0 · 작업이 없습니다」로 그리지 않는다.
+  const unk=(STATE.tabsState==='loading'||STATE.tabsState==='failed')&&!(STATE.tabs||[]).length;
   // ★ 히어로 "진행 중 작업"도 **여기서만** 쓴다 — 두 곳에서 세면 마감 직후 히어로는 3, 목록은 2로 갈린다
   //   (실제로 브라우저 검증이 이 어긋남을 잡았다). 같은 재료·한 명의 writer = 구조적으로 일치.
-  const hero=document.getElementById('hmStTabs'); if(hero) hero.textContent=String(nRun);
+  const hero=document.getElementById('hmStTabs'); if(hero) hero.textContent=unk?'?':String(nRun);
+  if(unk){
+    host.innerHTML=`<div class="wbl-box"><div class="wbl-h"><span class="wbl-ttl">📋 작업 목록</span></div>
+      <div id="wblBody"><div class="wbl-empty">${STATE.tabsState==='failed'
+        ?'작업 목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.<br><br><button class="wbl-b" onclick="_homeTabsRetry()">다시 시도</button>'
+        :'작업 목록을 불러오는 중…'}</div></div></div>`;
+    return;
+  }
   const mgrs=[...new Set(all.filter(t=>isFinished(t)===fin).map(t=>(t.stats&&t.stats.manager)||'').filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
   const filt=fin?'':(STATE.finFilter||'');
   // 전체 렌더 = 화면을 새로 그리는 시점이라 검색 높이 고정을 푼다(다음 검색 입력이 그때 높이로 다시 잡는다).
@@ -7293,7 +7314,12 @@ async function selTab(i, opt){ const t=STATE.tabs[i]; if(!t) return; if(STATE.gW
   $('#main').innerHTML=`<div class="empty">불러오는 중…</div>`;
   const q=`sheetId=${encodeURIComponent(t.sheetId)}&tabName=${encodeURIComponent(t.tabName)}&tabGid=${encodeURIComponent(t.tabGid||'')}${t.archived?'&archived=1':''}`;
   // 주문 반영 직후에도 같은 URL을 다시 읽으므로, 이전 응답을 재사용하지 않고 최신 작업표를 받는다.
-  renderWorkdesk(await api('/api/trackb/workdesk?'+q,{cache:'no-store'})); if(!t.archived) loadParity(t);
+  // ★ 결정 460: 통신 실패(연결 끊김·서버 오류 화면)에도 「불러오는 중…」으로 남기지 않는다 + [다시 시도].
+  //   ★ 응답을 기다리는 사이 다른 작업을 열었으면(STATE.cur 교체) 늦게 온 이 응답은 버린다 — 새 작업 화면을 덮지 않게.
+  let wd; try{ wd=await api('/api/trackb/workdesk?'+q,{cache:'no-store'}); }
+  catch(_){ if(STATE.cur!==t) return; const m=$('#main'); if(m) m.innerHTML=_wdLoadFailHtml('작업표를 불러오지 못했습니다.','_selTabRetry()'); return; }
+  if(STATE.cur!==t) return;
+  renderWorkdesk(wd); if(!t.archived) loadParity(t);
   // ★ 결정 227: 작업보드를 열 때마다 공고 총원 ↔ 상품별 남은 자리 어긋남을 묻고, 어긋났으면 팝업(조건 카드 저장 뒤 다시 읽기는 제외)
   const _qbSkip=STATE._qbSkipOnce===t; STATE._qbSkipOnce=null;
   if(!t.archived && !_qbSkip) _wdQuotaAlert(t); }
@@ -7480,7 +7506,7 @@ async function _copyContact(kind,btn){
   if(btn) btn.textContent=ok?'복사됨':'복사 실패';
 }
 function renderWorkdesk(wd){
-  if(!wd||!wd.ok){ $('#main').innerHTML=`<div class="empty">${esc((wd&&wd.error)||'조회 실패')}</div>`; return; }
+  if(!wd||!wd.ok){ $('#main').innerHTML=`<div class="empty">${esc((wd&&wd.error)||'작업표를 불러오지 못했습니다.')}${STATE.cur?'<br><br><button class="btn" onclick="_selTabRetry()">다시 시도</button>':''}</div>`; return; }
   STATE.wd=wd; STATE.canEdit=(STATE.role!=='advertiser'&&!wd.archived);   // 아카이브·광고주는 열람 전용
   _loadReviewerContacts(wd);   // 리뷰어 연락처·카톡 아이디(비차단 — 도착하면 이름 옆 TALK 자리만 채운다)
   const d=wd.detail||{},m=wd.meta||{},c=wd.counts||{}, isMaster=STATE.role==='master', canEdit=STATE.canEdit;
@@ -13077,7 +13103,8 @@ function _woLabel(st){ return (window.WO_LABELS && window.WO_LABELS[st]) || st |
 
 async function _loadPerm(){
   if(STATE.canEdit!=null && STATE.canManageEditors!=null) return STATE.canEdit;
-  const r=await api('/api/trackb/perm');
+  // ★ 결정 460: 통신 실패도 「판정 실패」와 같이 접는다(편집 버튼 숨김 · 서버가 최종 방어) — 예외로 화면 그리기를 멈추지 않는다.
+  const r=await api('/api/trackb/perm').catch(()=>null);
   STATE.canEdit = !!(r && r.ok && r.canEdit);
   STATE.canManageEditors = !!(r && r.ok && r.canManageEditors);
   return STATE.canEdit;
@@ -13094,10 +13121,11 @@ async function _loadOrders(){
   if(STATE.woStatus) qs.set('status',STATE.woStatus);
   if(STATE.woq) qs.set('q',STATE.woq);
   const seq=STATE._woReqSeq=(STATE._woReqSeq||0)+1;
-  const r=await api('/api/trackb/work-orders/list'+(qs.toString()?'?'+qs:''));
+  // ★ 결정 460: 통신 실패(연결 끊김·서버 오류 화면)도 「불러오는 중…」으로 남기지 않는다.
+  let r; try{ r=await api('/api/trackb/work-orders/list'+(qs.toString()?'?'+qs:'')); }catch(_){ r=null; }
   if(seq!==STATE._woReqSeq) return;   // ★ 늦게 도착한 옛 응답이 새 목록을 덮지 않게(새 작업오더 알림이 연달아 올 때 — Codex P2)
   const b=$('#wobody');
-  if(!r||!r.ok){ if(b) b.innerHTML=`<div class="empty">작업오더를 불러오지 못했습니다.</div>`; return; }
+  if(!r||!r.ok){ if(b) b.innerHTML=_wdLoadFailHtml('작업오더를 불러오지 못했습니다.','_loadOrders()'); return; }
   STATE.wo=r.data||[]; STATE.woCounts=r.counts||{};
   if(typeof r.canEdit==='boolean') STATE.canEdit=r.canEdit;
   // ★ 응답을 기다리는 사이 다른 화면으로 갔거나 로그아웃했으면(새 작업오더 알림이 부른 갱신 등) 표는 그리지 않고 배지만 맞춘다.
@@ -13634,7 +13662,7 @@ async function renderCampaignsView(){
   /* ★ 머리말을 **먼저** 그린다 — 종전엔 카드 렌더 훅에서만 그려서 **공고가 0건이면 머리말 자체가
      없었다**(＋새 공고·보관함·정리 버튼이 통째로 사라져 아무것도 시작할 수 없는 막다른 길).
      건수는 목록이 도착하면 그 훅이 다시 채운다. */
-  _rcRenderHead(0);
+  _rcRenderHead(null);
   /* 연결 탭 드롭다운 재료 — 관리자 대시보드는 모집공고 탭 진입 시 목록과 **함께** 채운다
      (index-app.js switchAdminTab). 여기만 빠져 있어 카드 [✏️ 수정]으로 연 모달의
      시트 선택이 통째로 비어 있었다. 모달도 스스로 보장하지만(index-recruit), 뷰 진입 때
@@ -13645,8 +13673,9 @@ async function renderCampaignsView(){
 }
 /** index-recruit.js 가 기대하는 컨테이너·전역을 리뷰웹시스템[3버전]에 맞춰 채운다(사본 금지) */
 function _rcRenderHead(total){
+  // ★ 결정 460: 목록이 도착하기 전(null)에는 건수를 「0건」으로 그리지 않는다 — 실패하면 0 이 「공고 없음」으로 읽힌다.
   $('#rchead').innerHTML=`<div class="mh"><h1>모집공고</h1>
-    <span class="bd g">${total|0}건</span><span class="sp" style="flex:1"></span>
+    ${total==null?'':`<span class="bd g">${total|0}건</span>`}<span class="sp" style="flex:1"></span>
     ${STATE.campEdit===true?'<button class="btn pri" onclick="openRecruitModal()">＋ 새 공고</button>':''}
     <button class="btn" id="recruitArchiveBtn" onclick="toggleRecruitArchivedView()" title="보관(폐기)한 공고 보기 — 끝난 공고는 카드 [⋯] → [📦 보관]">📦 보관함</button>
     ${_taskDelAllowed()?'<button class="btn" onclick="openOrphanCampaigns()" title="작업이 삭제됐는데 남아 있는 공고를 찾아 정리합니다(무엇이 지워질지 먼저 보여줍니다)">🧹 지워진 작업의 공고</button>':''}
@@ -17370,16 +17399,32 @@ function renderHomeView(){
   if(STATE.tabs&&STATE.tabs.length) _finRenderList();   // 이미 받아둔 목록으로 즉시 렌더(도착 후 _homeLoad 가 갱신)
   _homeLoad();
 }
+/* ★ 결정 460: 홈 작업 목록 받기 — 실패는 「작업 없음·0」이 아니라 「불러오지 못했습니다 + [다시 시도]」로 말한다.
+   이미 한 번 받은 목록(작업바 로드 등)이 있으면 실패해도 그 목록을 그대로 둔다(덮지 않는다 · 통계 실패 표시는 _finAbsorb 규율 그대로). */
+function _homeLoadTabs(){
+  return api('/api/trackb/tabs?limit=300&stats=1').then(r=>{
+    if(!(r && r.ok && Array.isArray(r.tabs))){ _homeTabsFail(); return; }
+    STATE.tabs=[]; _finAbsorb(r); STATE._finStatsAt=Date.now();   // 흡수 = 실패 플래그·잘림 고지까지 함께 반영
+    STATE.tabsState='ok';
+    _finRenderList();   // 목록 렌더가 히어로 "진행 중 작업" 숫자까지 함께 쓴다(단일 writer)
+  }, ()=>{ _homeTabsFail(); });
+}
+function _homeTabsFail(){
+  if(STATE.tabsState==='ok') return;   // 이미 받은 목록이 있다 — 그 목록이 사실이다
+  STATE.tabsState='failed';
+  if(document.getElementById('wblMount')) _finRenderList();
+}
+function _homeTabsRetry(){
+  STATE.tabsState='loading';
+  if(document.getElementById('wblMount')) _finRenderList();
+  return _homeLoadTabs();
+}
 /** 히어로 숫자 채우기 — 전부 기존 엔드포인트 재사용, 건별 fail-soft('?' 유지). 반환 promise 는 테스트용. */
 async function _homeLoad(){
   await Promise.allSettled([
     // ★ 작업 목록 블록과 **같은 응답**을 쓴다(신규 API 0) — stats=1 은 담당자·인원/제출/입금 표의 재료.
     //   히어로 "진행 중 작업"도 마감분을 뺀 수 = 목록의 [진행 중] 개수와 구조적으로 일치한다.
-    api('/api/trackb/tabs?limit=300&stats=1').then(r=>{
-      if(!(r && r.ok && Array.isArray(r.tabs))) return;
-      STATE.tabs=[]; _finAbsorb(r); STATE._finStatsAt=Date.now();   // 흡수 = 실패 플래그·잘림 고지까지 함께 반영
-      _finRenderList();   // 목록 렌더가 히어로 "진행 중 작업" 숫자까지 함께 쓴다(단일 writer)
-    }),
+    _homeLoadTabs(),
     // 서버 편집 권한 — 도착하면 [공고발행] 노출이 확정된다(그 전엔 비활성 표기).
     //   ★ typeof 가드는 레포 관용구(_homeSyncBadges 와 같은 이유): 런타임엔 항상 있지만 **블록 단위
     //     vm 추출 회귀가드**(workdeskHome)의 sandbox 에는 이 함수가 없어 가드 없이는 그 테스트가 죽는다.
@@ -20023,8 +20068,9 @@ async function _lgBootBadge(){
 }
 async function _loadLogs(){
   const un = STATE.logAll ? '' : '&unresolved=1';
-  const r = await api('/api/trackb/reviewer-logs?limit=200'+un);
-  if(!r || !r.ok){ const b=$('#lgbody'); if(b) b.innerHTML=`<div class="empty">로그를 불러오지 못했습니다.</div>`; return; }
+  // ★ 결정 460: 통신 실패도 「불러오는 중…」으로 남기지 않는다 + [다시 시도](시스템 오류로그 _loadSysLogs 와 같은 모양).
+  let r; try{ r = await api('/api/trackb/reviewer-logs?limit=200'+un); }catch(_){ r = null; }
+  if(!r || !r.ok){ const b=$('#lgbody'); if(b) b.innerHTML=_wdLoadFailHtml('로그를 불러오지 못했습니다.','_loadLogs()'); return; }
   STATE.logs = r.items||[]; STATE.logCounts = r.counts||{total:0,critical:0};
   _renderLogsHead(); _renderLogsBody(STATE.logq||'');
   _renderLogSegs();
@@ -20485,8 +20531,10 @@ async function _sysCopyTransfer(id){
 
 async function renderOverviewView(){
   $('#viewroot').innerHTML=`<div class="ovwrap"><div id="ovhead"></div><div id="ovbody"><div class="empty">불러오는 중…</div></div></div>`;
-  const r=await api('/api/trackb/overview');
-  if(!r||!r.ok){ $('#ovbody').innerHTML=`<div class="empty">관측 데이터를 불러오지 못했습니다(내부 담당자 권한 필요)</div>`; return; }
+  // ★ 결정 460: 통신 실패도 「불러오는 중…」으로 남기지 않는다 + [다시 시도]. 서버가 거절한 경우의 권한 안내는 종전 그대로.
+  let r; try{ r=await api('/api/trackb/overview'); }
+  catch(_){ const b=$('#ovbody'); if(b) b.innerHTML=_wdLoadFailHtml('관측 데이터를 불러오지 못했습니다.','renderOverviewView()'); return; }
+  if(!r||!r.ok){ const b=$('#ovbody'); if(b) b.innerHTML=`<div class="empty">관측 데이터를 불러오지 못했습니다(내부 담당자 권한 필요)</div>`; return; }
   STATE.ov=r.items||[];
   // 투영 커버리지(읽기 전용 요약). ★ undefined(구버전 백엔드 = 필드 자체가 없음)와 null(조회 실패)을
   //   구분해 담는다 — 전자는 칩을 아예 안 그리고, 후자는 '?'로 모른다고 말한다(허위 정상 차단).
@@ -20782,7 +20830,11 @@ function openExternalManualOrder(){
 }
 async function reloadWorkdesk(){ _clearCellUndoHistory(); const t=STATE.cur; if(!t)return;
   const q=`sheetId=${encodeURIComponent(t.sheetId)}&tabName=${encodeURIComponent(t.tabName)}&tabGid=${encodeURIComponent(t.tabGid||'')}`;
-  renderWorkdesk(await api('/api/trackb/workdesk?'+q,{cache:'no-store'})); loadParity(t);
+  // ★ 결정 460: 기다리는 사이 다른 작업으로 넘어갔으면 늦게 온 이 응답으로 새 작업 화면을 덮지 않는다(selTab 과 같은 확인).
+  //   통신 실패는 종전처럼 부른 쪽으로 넘긴다 — 여기는 「불러오는 중…」을 깔지 않아 보던 표가 그대로 남는다.
+  const wd=await api('/api/trackb/workdesk?'+q,{cache:'no-store'});
+  if(STATE.cur!==t) return;
+  renderWorkdesk(wd); loadParity(t);
 }
 /* 리뷰어 구매제출 → 현재 열어 둔 작업보드 근실시간 갱신.
    ★ 전역 알림에는 다른 작업 제출도 섞인다. sheetId+tabName이 현재 작업과 정확히 같을 때만 읽는다.
