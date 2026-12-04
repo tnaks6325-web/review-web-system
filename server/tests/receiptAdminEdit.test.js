@@ -183,6 +183,21 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
     const srev = async () => Number((await rowOf(C.wo.id)).source_revision);
     const fl = ids => ids.map(file_id => ({ file_id }));
 
+    /* ── 0') 관리자 반영 전 — 같은 재현(이 기능과 무관한 기존 상태인지 가르는 대조) ── */
+    const REAL = { weekends: 1, structure: 1, rename: 1, reviewtype: 1, delivery: 1, mode: 1, receipts: 1 };
+    const curRecs = async () => JSON.parse((await rowOf(C.wo.id)).product_options_json)[0].receipt.receipts;
+    const probe14 = async tag => {
+      for (const [label, sw14] of [['스위치 코드 기본값(campaign_edit off · publish_reconcile off)', { campaign_edit: 'off', publish_reconcile: 'off' }], ['campaign_edit on', { campaign_edit: 'on', publish_reconcile: 'off' }]]) {
+        await setSw(sw14);
+        const cr14 = await curRecs(); const srcRev14 = await srev();
+        const wk0 = await q(`SELECT skip_weekends FROM work_orders WHERE id = $1`, [C.wo.id]);
+        const r14 = await revC(srcRev14 + 1, cr14, { flags: REAL, recOver: { place_address: `서울 가짜구 가짜로 14 (${tag} · ${label})` } });
+        t(`★★★ [운영 재현 ①] ${tag} — 인트라넷 원본 수정(주소만) · ${label} → 200 · 「주말 제외」 칸이 막히지 않는다`, r14.statusCode === 200 && r14.body && r14.body.ok !== false && !/주말 제외/.test(JSON.stringify(r14.body)), { status: r14.statusCode, body: JSON.stringify(r14.body).slice(0, 300), wo_skip: wk0.rows[0] });
+      }
+      await setSw();
+    };
+    await probe14('관리자 반영 전');
+
     const runChain = async (method, p, { token, params = {}, query = {}, body = {}, router = campaignRoutes, baseUrl = '/api/campaign' } = {}) => {
       const layer = router.stack.find(l => l.route && l.route.path === p && l.route.methods[method]);
       assert(layer, '라우트: ' + method + ' ' + p);
@@ -394,6 +409,23 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
       const other = await runChain('get', '/admin/:id/receipt-image', { token: tok('admin'), params: { id: 'camp_nope' }, query: { no: '3' } });
       t('다른(없는) 공고 = 404 · 드라이브 읽기 0', other.statusCode === 404 && dl.length === 0, other.statusCode);
     } finally { drive.downloadFile = realDl; }
+
+    /* ── 14) ★ 운영 재현 — 실제 인트라넷 7단계 창이 영수증 오더에 보내는 본문 ──
+       영수증 오더는 날짜 칸(시작일·주말 제외·휴일)이 의미가 없어 인트라넷이 본문에서 뺀다(REVIEW_ORDER_RECEIPT_OMIT_FIELDS) · 그런데 같은 창은 bidir.weekends=1 을 싣는다.
+       종전 시험 본문(intranetBody)은 weekends 표시가 없어 이 갈래를 못 밟았다. 스위치는 코드 기본값(campaign_edit off · publish_reconcile off)과 켠 값 둘 다. */
+    console.log('\n14) 운영 재현 — 영수증 오더 + 실제 창 표시(weekends·structure·…·receipts) · 날짜 칸 없는 본문');
+    await probe14('관리자 반영 뒤');
+    {   // ② 관리자 공고 창의 기존 큰 [저장] — 창이 받은 값을 그대로 돌려보낸다(영수증 칸은 건드리지 않음 · 이름만 바꿔 저장)
+      await setSw({ campaign_edit: 'on', publish_reconcile: 'off' });
+      const dd = (await detail()).body || {};
+      const body2 = { ...(dd.data || {}), title: ((dd.data && dd.data.title) || '가짜') + ' (큰 저장)', options: dd.options || [], skip_weekends: (dd.data && dd.data.skip_weekends) === true };
+      const wk2 = (await q(`SELECT skip_weekends, recruit_count FROM work_orders WHERE id = $1`, [C.wo.id])).rows[0];
+      const sv2 = await runChain('put', '/admin/:id', { token: tok('admin'), params: { id: C.campId }, body: body2 });
+      const wk2b = (await q(`SELECT skip_weekends, recruit_count FROM work_orders WHERE id = $1`, [C.wo.id])).rows[0];
+      t('★★★ [운영 재현 ②] 관리자 공고 창 기존 큰 [저장](campaign_edit on) → 200 · 「주말 제외」에 막히지 않는다 · 영수증·인원 그대로', sv2.statusCode === 200 && !/주말 제외|field_not_editable/.test(JSON.stringify(sv2.body)) && wk2b.recruit_count === wk2.recruit_count, { status: sv2.statusCode, body: JSON.stringify(sv2.body).slice(0, 300), wk2, wk2b });
+      await setSw();
+    }
+    await setSw();
 
     /* ── 13) 워크데스크 길(Track B 프록시) — 이 창은 실제로 /api/trackb/campaigns 로 열린다 ── */
     console.log('\n13) 워크데스크 길 — /api/trackb/campaigns/:id/receipts · receipt-image · /api/trackb/receipt-review-image');

@@ -2253,13 +2253,17 @@ async function applySharedPatch(p, inTxClient = null) {
       }
     }
     // ★ 7단계-③ 같은 장치 — 주말을 모르는 인트라넷(`bidir.weekends` 없음)은 잠긴 주말 칸의 옛 사본 값을 다시 보낸다 → 받지 않는다(기록)
-    if (p.origin === 'intranet' && p.weekendsCapable === false) {
+    /* ★ 결정 459 — 영수증 오더는 날짜 칸(시작일·주말 제외·휴일)이 의미가 없다: 인트라넷이 본문에서 뺀다(REVIEW_ORDER_RECEIPT_OMIT_FIELDS) · 그런데 주말을 아는 창(bidir.weekends=1)이라 빠진 칸이 「비우기」로 읽혀
+       원본 수정이 통째로 409 field_not_editable(주말 제외)로 막혔다(영수증 연결 오더 전부 · 결정 459 이전 main 에서도 재현). 영수증 작업의 인트라넷 저장은 주말 칸을 비교·쓰기에서 뺀다
+       (영수증은 주말 제외가 작업표 줄에 영향이 없다 — 438·444 잠금 표는 날짜 칸을 잠그지 않는다). 영수증이 아닌 작업의 주말 판정은 그대로. */
+    const _recvNoDates = p.origin === 'intranet' && CANON.workKind(theirs.work_kind || wo.work_kind) === 'receipt';
+    if (p.origin === 'intranet' && (p.weekendsCapable === false || _recvNoDates)) {
       const isW = w => w.meta && w.meta.kind === 'field' && PHASE7W_SHARED_FIELDS.includes(w.meta.key);
       const dw = [...plan.writes, ...plan.conflicts].filter(isW).map(w => w.path);
       if (dw.length) {
         plan.writes = plan.writes.filter(w => !isW(w));
         plan.conflicts = plan.conflicts.filter(w => !isW(w));
-        logger.info(`[bidir/apply] ${wo.id} 주말을 모르는 옛 인트라넷 저장 — 주말 칸은 받지 않음`);
+        logger.info(`[bidir/apply] ${wo.id} ${p.weekendsCapable === false ? '주말을 모르는 옛 인트라넷 저장' : '영수증 오더(날짜 칸 없음)'} — 주말 칸은 받지 않음`);
       }
     }
     let droppedMoney = [];
