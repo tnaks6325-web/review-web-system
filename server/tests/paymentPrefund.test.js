@@ -792,16 +792,38 @@ function freshSvc() {
     assert.match(st('ambiguous'), /같은 금액의 입금 대기가 둘 이상/);
     assert.match(st('conflict'), /다른 곳에서 먼저 보낸 작업이 있어 자동 완료하지 못했습니다/);
     for (const s of ['stale', 'ambiguous', 'conflict']) assert.doesNotMatch(st(s), /채워 넣으면 통장 기록을 확인해/, s + ' 은 안내 대신 경고');
-    const d = html1({ ...PST, pendings: [P({ state: 'done', done_at: 1764800100000, tran_date: '2026-12-04', tran_time: '10:30' })] });
-    assert.match(d, /✓ 통장 출금 확인 10:30 — 500,500원 자동으로 보냄 완료 \(2개\)/);
-    assert.match(d, /입금 대기 0건/);
+    // 「오늘」 판정(한국)은 Date.now 에 걸려 있다 — vm 안의 Date.now 를 2026-12-04 12:00 KST 로 고정한다
+    const htmlAt = st => { const q = mkPre(st); q.run('Date.now = () => Date.parse("2026-12-04T03:00:00Z");'); return q.run('_pmPrefundHtml()'); };
+    const d = htmlAt({ ...PST, pendings: [P({ state: 'done', done_at: 1764800100000, tran_date: '2026-12-04', tran_time: '10:30' })] });
+    assert.match(d, /✓ 통장 출금 확인 10:30 — 500,500원 자동으로 보냄 완료 \(2개\)/, '오늘 출금 = 날짜 없음');
+    assert.match(d, /<b>오늘 자동 완료<\/b>/, '살아 있는 대기 0건 + 완료만 → 「오늘 자동 완료」');
+    assert.doesNotMatch(d, /입금 대기 \d+건/);
     assert.doesNotMatch(d, /금액 복사/, '끝난 줄에는 복사·취소 없음');
-    const d2 = html1({ ...PST, pendings: [P({ state: 'done', tran_time: '1030' })] });
-    assert.match(d2, /통장 출금 확인 10:30 —/, '옛 HHMM 도 읽는다');
+    assert.match(d, /title="[^"]*인트라넷\(계좌관리 › 리뷰 페이백\)에서 되돌릴 수 있습니다"/, '잘못 짝지어졌으면 인트라넷에서 되돌린다');
+    // 어제 날짜 출금 → 「12/3 10:30」 · 시간만 있고 날짜 없음/옛 HHMM → 날짜 없음
+    const y = htmlAt({ ...PST, pendings: [P({ state: 'done', tran_date: '2026-12-03', tran_time: '10:30' })] });
+    assert.match(y, /✓ 통장 출금 확인 12\/3 10:30 — 500,500원/);
+    const y2 = htmlAt({ ...PST, pendings: [P({ state: 'done', tran_date: '2026-12-03T00:00:00Z', tran_time: '10:30:59' })] });
+    assert.match(y2, /통장 출금 확인 12\/3 10:30:59 —/, '날짜는 앞 10자로 판정');
+    // 한국 날짜 기준 — UTC 로는 어제(12/3 20:00Z = 12/4 05:00 KST)여도 KST 12/4 면 오늘
+    const kq = mkPre({ ...PST, pendings: [P({ state: 'done', tran_date: '2026-12-04', tran_time: '05:00' })] }); kq.run('Date.now = () => Date.parse("2026-12-03T20:00:00Z");');
+    assert.match(kq.run('_pmPrefundHtml()'), /통장 출금 확인 05:00 —/, 'KST 오늘이면 날짜 없음');
+    const d2 = htmlAt({ ...PST, pendings: [P({ state: 'done', tran_time: '1030' })] });
+    assert.match(d2, /통장 출금 확인 10:30 —/, '옛 HHMM 도 읽는다 · 날짜 없으면 붙이지 않는다');
+    // 살아 있는 대기가 있으면 머리글은 「입금 대기 N건」(완료 줄이 같이 있어도)
+    const mix = htmlAt({ ...PST, pendings: [P(), P({ id: 'p9', state: 'done', tran_date: '2026-12-04', tran_time: '10:30' })] });
+    assert.match(mix, /<b>입금 대기 1건<\/b>/);
+    assert.doesNotMatch(mix, /오늘 자동 완료/);
     const e = html1({ ...PST, pendings: [], matchError: '통장 받기 실패' });
     assert.match(e, /통장 기록과 맞춰 보지 못했습니다 — 통장 받기 실패/);
+    assert.match(e, /<b>입금 확인<\/b>/, '대기도 완료도 없고 오류만 있으면 머리글은 「입금 확인」');
+    assert.doesNotMatch(e, /오늘 자동 완료|입금 대기 \d+건/);
+    const e2 = html1({ ...PST, pendings: [P({ state: 'done', tran_time: '10:30' })], matchError: '통장 받기 실패' });
+    assert.match(e2, /<b>오늘 자동 완료<\/b>/, '완료 줄이 있으면 오류가 있어도 「오늘 자동 완료」');
+    assert.match(e2, /통장 기록과 맞춰 보지 못했습니다/);
+    assert.match(html1({ ...PST, pendings: [P()], matchError: '통장 받기 실패' }), /<b>입금 대기 1건<\/b>/, '살아 있는 대기가 있으면 오류가 있어도 「입금 대기 N건」');
     const none = html1({ ...PST, pendings: [] });
-    assert.doesNotMatch(none, /입금 대기 \d+건/, '대기도 오류도 없으면 칸을 그리지 않는다');
+    assert.doesNotMatch(none, /입금 대기 \d+건|오늘 자동 완료/, '대기도 오류도 없으면 칸을 그리지 않는다');
     const evil = '<script>alert(1)</script>';
     const x = html1({ ...PST, matchError: evil, pendings: [P({ id: 'a"b', items: [{ kind: 'work', label: evil, amount: 1, sheet_id: null, tab_name: null }] }), P({ id: 'p2', state: 'done', items: [] })],
       todayItems: [{ ...WORK, label: evil, detail: '<img onerror=x>' }] });
