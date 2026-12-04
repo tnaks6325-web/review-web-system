@@ -531,36 +531,7 @@
     .rc-apply-btn:active { transform:scale(.98); }
     .rc-apply-btn.rc-kakao { background:#FEE500; color:#3C1E1E; }
     .rc-apply-btn.rc-kakao:hover { background:#F5DC00; }
-    .rc-apply-btn.rc-default { background:var(--p); color:#fff; }
-    .rc-apply-btn.rc-default:hover { background:var(--p-dark); }
     .rc-apply-btn.rc-closed { background:#E2E8F0; color:var(--t3); cursor:not-allowed; }
-
-    /* ─── Inline Apply Form ─── */
-    .rc-inline-form {
-      margin-top:10px; padding:12px; background:#F8FAFC;
-      border:1px solid var(--border); border-radius:8px;
-      animation: rcFormIn .2s ease;
-    }
-    @keyframes rcFormIn { from { opacity:0; transform:translateY(-6px); } }
-    .rc-form-fields { display:flex; gap:8px; margin-bottom:8px; }
-    .rc-input {
-      flex:1; padding:10px 12px; border:1.5px solid var(--border); border-radius:8px;
-      font-size:.82rem; font-family:inherit; outline:none; transition:border-color .15s;
-    }
-    .rc-input:focus { border-color:var(--p); box-shadow:0 0 0 3px #3182f620; }
-    .rc-form-actions { display:flex; gap:8px; }
-    .rc-submit-btn {
-      flex:1; padding:10px; background:var(--ok); color:#fff; border:none;
-      border-radius:8px; font-size:.82rem; font-weight:700; cursor:pointer;
-      font-family:inherit; transition:background .2s;
-    }
-    .rc-submit-btn:hover { background:#0ca678; }
-    .rc-cancel-btn {
-      padding:10px 14px; background:#E2E8F0; color:var(--t2); border:none;
-      border-radius:8px; font-size:.82rem; font-weight:600; cursor:pointer;
-      font-family:inherit;
-    }
-    .rc-cancel-btn:hover { background:#CBD5E1; }
 
     /* ─── Recruit Preview ─── */
     .recruit-preview-item {
@@ -659,7 +630,6 @@
   .rc-list.rc-view-card .rc-notes{ display:none; }
   .rc-list.rc-view-card .rc-meta{ font-size:.7rem; }
   .rc-list.rc-view-card .rc-apply-btn{ padding:9px !important; font-size:.78rem; margin-top:auto; }
-  .rc-list.rc-view-card .rc-form-fields{ flex-direction:column; }
   @media(max-width:380px){ .rc-list.rc-view-card{ grid-template-columns:1fr; } }
 
   /* ===== 모바일 앱 셸 (폰 프레임 + 하단 탭바) ===== */
@@ -4853,21 +4823,15 @@ async function _rcLoadRepurchaseStatus(ids) {
    · 다시 받기는 loadRecruitPreview 그대로 — 받는 동안 목록을 비우지 않고(로딩 표시 없음), 받으면 한 번에 바꿔 끼워 보던 자리(스크롤)가
      그대로다. 실패하면 보던 목록을 그대로 둔다(결정 359).
    · 재참여 대기(재참여 가능일)도 다시 묻는다 — 재참여 조회 키를 비워 둔다(정렬 전에 붙는 값 · 결정 432).
-   · 옛 방식 신청칸(이름·연락처)을 연 채면 다시 그리지 않는다 — 다시 그리면 쓰던 입력이 지워진다. */
+   · (결정 459: 옛 방식 신청칸을 걷어 「신청칸을 연 채면 안 그린다」 보류도 없앴다 — 지울 입력이 없다.) */
 const _RC_RETURN_HIDDEN_MS = 30000;
 let _rcHiddenAt = 0;
 let _rcReturnBusy = false;
 let _rcReturnLastAt = 0;
-function _rcInlineFormOpen() {
-  try {
-    return Array.from(document.querySelectorAll(".rc-inline-form")).some(f => f.style.display !== "none" && f.getClientRects().length > 0);
-  } catch (_) { return false; }
-}
 function _rcRefreshOnReturn() {
   if (_rcReturnBusy) return false;
   const now = Date.now();
   if (_rcReturnLastAt && now - _rcReturnLastAt < 3000) return false;
-  if (_rcInlineFormOpen()) return false;
   _rcReturnBusy = true;
   _rcReturnLastAt = now;
   _rcRepurchaseFetchKey = "";
@@ -4949,7 +4913,8 @@ function _renderRecruitPreview(json) {
             // 카톡 주소는 onclick 코드에 끼우지 않고 data- 속성 글자로 읽는다(따옴표가 든 값이 스크립트로 실행되던 구멍 — 점검 L3)
             actionBtn = `<button class="rc-apply-btn rc-kakao" data-chat-url="${_escAttrX(c.chat_url)}" onclick="handleApplyClick(this.dataset.chatUrl)"><i class="fas fa-comment"></i> 참여 신청하기</button>`;
           } else {
-            actionBtn = `<button class="rc-apply-btn rc-default" onclick="handleApplyClick(null,'${c.id}',this)"><i class="fas fa-hand-pointer"></i> 참여 신청하기</button>`;
+            // ★ 결정 459: 로그인 없는 인라인 신청칸을 걷었다 — 카톡 링크가 없는 옛 방식 공고는 꺼진 안내 버튼(서버도 410)
+            actionBtn = `<button class="rc-apply-btn rc-closed" disabled><i class="fas fa-comment-dots"></i> 담당자에게 문의해 주세요</button>`;
           }
 
           return `
@@ -4977,16 +4942,6 @@ function _renderRecruitPreview(json) {
               </div>
               ${c.notes ? `<div class="rc-notes">${escHtml(c.notes)}</div>` : ""}
               ${actionBtn}
-              <div class="rc-inline-form" id="rcForm_${c.id}" style="display:none">
-                <div class="rc-form-fields">
-                  <input type="text" class="rc-input" id="rcName_${c.id}" placeholder="이름">
-                  <input type="tel" class="rc-input" id="rcPhone_${c.id}" placeholder="연락처 (010-XX-XXXX)">
-                </div>
-                <div class="rc-form-actions">
-                  <button class="rc-submit-btn" onclick="submitInlineApply('${c.id}',this)"><i class="fas fa-check"></i> 신청 완료</button>
-                  <button class="rc-cancel-btn" onclick="closeInlineApply('${c.id}',this)">취소</button>
-                </div>
-              </div>
             </div>`;
         }).join(""));
 
@@ -5007,8 +4962,9 @@ function _renderRecruitPreview(json) {
   }
 }
 
-/* ═══ 참여 신청 핸들러 ═══ */
-function handleApplyClick(chatUrl, campId, el) {
+/* ═══ 옛 방식 공고의 카톡 신청 링크 ═══
+   결정 459: 로그인 없이 이름·번호만 받던 인라인 신청칸(+ 서버 신청 입구)을 걷었다 — 남은 건 직원이 넣은 카톡 오픈채팅 주소를 여는 것뿐. */
+function handleApplyClick(chatUrl) {
   const user = getSavedUser();
   if (!user) {
     showToast('로그인 후 참여하실 수 있습니다');
@@ -5019,69 +4975,7 @@ function handleApplyClick(chatUrl, campId, el) {
   if (chatUrl) {
     // 직원이 넣은 주소가 javascript:·data: 이면 새 창에서 이 사이트 권한으로 실행된다 → 열지 않는다(점검 L3)
     if (/^\s*(javascript|data|vbscript):/i.test(chatUrl)) { showToast('참여 링크가 올바르지 않습니다. 1:1 문의로 알려주세요'); return; }
-    window.open(chatUrl, '_blank'); return;
-  }
-  if (campId) openInlineApply(campId, el);
-}
-
-/* 같은 옛 방식 공고 카드가 로그인 화면 목록(#recruitPreviewList)과 홈 목록(#recruitPreviewList2)에
-   두 벌 그려져 신청칸 id(rcForm_·rcName_·rcPhone_)가 겹친다 → getElementById 는 먼저 나오는
-   「숨겨진 로그인 화면」 쪽을 열어 눌러도 아무 일이 없었다(2026-11-09 점검).
-   누른 버튼이 든 카드 안의 신청칸을 쓰고, 버튼을 못 받으면 보이는 카드 쪽을 고른다. */
-function _rcInlineForm(campId, el) {
-  const card = el && el.closest ? el.closest('.rc-card') : null;
-  const own = card ? card.querySelector('.rc-inline-form') : null;
-  if (own) return own;
-  const all = Array.from(document.querySelectorAll('.rc-inline-form')).filter(f => f.id === 'rcForm_' + campId);
-  return all.find(f => { const c = f.closest('.rc-card'); return !!c && c.getClientRects().length > 0; }) || all[0] || null;
-}
-
-function openInlineApply(campId, el) {
-  document.querySelectorAll('.rc-inline-form').forEach(f => f.style.display = 'none');
-  const form = _rcInlineForm(campId, el);
-  if (!form) return;
-  form.style.display = '';
-  const user = getSavedUser();
-  if (user) {
-    const nameInput = form.querySelector('input[type="text"]');
-    const phoneInput = form.querySelector('input[type="tel"]');
-    if (nameInput && user.name) nameInput.value = user.name;
-    if (phoneInput && user.phone) phoneInput.value = user.phone;
-    else if (phoneInput && user.phone8) phoneInput.value = user.phone8;
-  }
-}
-
-function closeInlineApply(campId, el) {
-  const form = _rcInlineForm(campId, el);
-  if (form) form.style.display = 'none';
-}
-
-async function submitInlineApply(campId, el) {
-  const form = _rcInlineForm(campId, el);
-  const nameInput = form ? form.querySelector('input[type="text"]') : null;
-  const phoneInput = form ? form.querySelector('input[type="tel"]') : null;
-  const name = (nameInput ? nameInput.value : '').trim();
-  const phone = (phoneInput ? phoneInput.value : '').trim();
-
-  if (!name) { showToast('이름을 입력해주세요'); return; }
-  if (!phone) { showToast('연락처를 입력해주세요'); return; }
-
-  try {
-    const res = await fetch(API_BASE_URL + '/api/campaign/' + campId + '/apply', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, phone })
-    });
-    const json = await res.json();
-    if (json.ok) {
-      showToast('✅ 참여 신청이 완료되었습니다!');
-      closeInlineApply(campId, el);
-      loadRecruitPreview();
-    } else {
-      showToast(json.error || '신청 실패');
-    }
-  } catch(e) {
-    showToast('신청 오류: ' + e.message);
+    window.open(chatUrl, '_blank');
   }
 }
 

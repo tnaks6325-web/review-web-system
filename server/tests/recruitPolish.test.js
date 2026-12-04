@@ -165,9 +165,9 @@ test('L2-2 공유 목록 안내문 — 지금 흐름(참여 뒤 정해진 시간
   assert.ok(!/자동으로 등록|정원 초과|🎯/.test(m[1]), '옛 안내가 남았다 :: ' + m[1]);
   assert.match(m[1], /정해진 시간 안에/);
 });
-test('L2-3 옛 방식 신청 창: 연락처 안내와 예시가 어긋나지 않는다(뒷자리 4~8자리 ≠ 11자리 예시)', () => {
+test('L2-3 옛 방식 신청 창은 없다(결정 459 — 연락처 안내·예시 칸 자체가 없어졌다. 옛 「뒷자리 4~8자리」 안내도 그대로 없다)', () => {
   assert.ok(!/뒷자리 4~8자리/.test(RECRUIT));
-  assert.match(RECRUIT, /<label><i class="fas fa-phone"><\/i> 연락처 \(휴대폰 번호\)<\/label>/);
+  assert.ok(!/연락처 \(휴대폰 번호\)/.test(RECRUIT), '신청 창의 연락처 칸이 남아 있다');
 });
 test('L2-4 「오늘 마감」 한 가지 말 — 리본·사진 위·버튼 (금일 모집완료 · 오늘 모집 완료 · 오늘은 마감 · 오늘 참여 마감 폐기)', () => {
   const CC = loadCards();
@@ -235,7 +235,7 @@ test('L3-3 공유 목록 머리 숫자 = 「지금 참여 가능 N건」 — 품
     set textContent(v) { this._h = String(v); }, get textContent() { return this._h; },
     appendChild(c) { this.kids.push(c); return c; }, setAttribute() {}, addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; },
     classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } } });
-  for (const id of ['rcLoading', 'rcEmpty', 'rcError', 'rcList', 'rcActiveCount', 'rcToast', 'rcApplyModal']) els[id] = mkEl(id);
+  for (const id of ['rcLoading', 'rcEmpty', 'rcError', 'rcList', 'rcActiveCount', 'rcToast']) els[id] = mkEl(id);
   const j = (id, state, extra) => ({ id, participation_mode: true, status: 'active', state, work_kind: '', ...extra });
   const data = [j('a', 'open'), j('b', 'open'), j('c', 'open', { soldoutPaused: true }), j('d', 'cutoff'), j('e', 'daily_done'),
     j('f', 'closed'), j('g', 'preopen'), j('h', 'open', { work_kind: 'qna' }),
@@ -258,8 +258,8 @@ test('L3-3 공유 목록 머리 숫자 = 「지금 참여 가능 N건」 — 품
   await vm.runInContext('loadCampaigns()', ctx);
   for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
   const t = els.rcActiveCount.textContent;
-  // 참여 가능 = a, b, h(Q&A — 리뷰 탭 맨 앞) + 옛 방식 L1(L2 는 정원 참)
-  assert.strictEqual(t, '지금 참여 가능 4건', '머리 숫자 :: ' + t);
+  // 참여 가능 = a, b, h(Q&A — 리뷰 탭 맨 앞). ★ 결정 459: 옛 방식 L1(정원 여유)도 신청 창이 없어져 세지 않는다(L2 는 정원 참)
+  assert.strictEqual(t, '지금 참여 가능 3건', '머리 숫자 :: ' + t);
 });
 
 /* ═══ L8 성능 ═══════════════════════════════════════════════════ */

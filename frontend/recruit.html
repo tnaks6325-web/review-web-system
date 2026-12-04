@@ -165,47 +165,6 @@ body{font-family:'Pretendard',sans-serif;background:var(--bg);color:var(--t1);mi
   text-align:center;
 }
 
-/* ── 모달 ── */
-.rc-modal-overlay{
-  position:fixed;inset:0;background:rgba(0,0,0,.5);
-  display:flex;align-items:center;justify-content:center;
-  z-index:1000;padding:20px;
-  opacity:0;pointer-events:none;transition:opacity .2s
-}
-.rc-modal-overlay.show{opacity:1;pointer-events:auto}
-.rc-modal{
-  background:#fff;border-radius:20px;
-  width:100%;max-width:400px;
-  box-shadow:var(--shm);
-  overflow:hidden;transform:translateY(20px);transition:transform .2s
-}
-.rc-modal-overlay.show .rc-modal{transform:translateY(0)}
-.rc-modal-header{
-  background:linear-gradient(135deg,#144a9e 0%,#3182f6 100%);
-  padding:20px;color:#fff;text-align:center
-}
-.rc-modal-header h3{font-size:1.1rem;font-weight:700}
-.rc-modal-header p{font-size:.78rem;opacity:.8;margin-top:4px}
-.rc-modal-body{padding:20px;display:flex;flex-direction:column;gap:14px}
-.rc-form-group{display:flex;flex-direction:column;gap:5px}
-.rc-form-group label{font-size:.78rem;font-weight:600;color:var(--t2)}
-.rc-form-group input{
-  padding:12px 14px;border:1.5px solid var(--border);border-radius:10px;
-  font-size:.88rem;font-family:inherit;transition:border-color .15s
-}
-.rc-form-group input:focus{outline:none;border-color:var(--p)}
-.rc-modal-footer{padding:0 20px 20px;display:flex;gap:10px}
-.rc-modal-btn{
-  flex:1;padding:13px;border:none;border-radius:10px;
-  font-size:.88rem;font-weight:700;cursor:pointer;
-  transition:background .15s
-}
-.rc-modal-btn.primary{background:var(--p);color:#fff}
-.rc-modal-btn.primary:hover{background:#1b64da}
-.rc-modal-btn.primary:disabled{background:#9CA3AF;cursor:not-allowed}
-.rc-modal-btn.secondary{background:#F3F4F6;color:var(--t2)}
-.rc-modal-btn.secondary:hover{background:#E5E7EB}
-
 /* ── Toast ── */
 .rc-toast{
   position:fixed;top:20px;left:50%;transform:translateX(-50%);
@@ -320,36 +279,6 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
   <div id="rcList"></div>
 </div>
 
-<!-- 참여 신청 모달 -->
-<div class="rc-modal-overlay" id="rcApplyModal">
-  <div class="rc-modal">
-    <div class="rc-modal-header">
-      <h3 id="rcApplyTitle">참여 신청</h3>
-      <p id="rcApplyCampName"></p>
-    </div>
-    <div class="rc-modal-body">
-      <div class="rc-form-group">
-        <label><i class="fas fa-user"></i> 이름 (수취인명)</label>
-        <input type="text" id="rcApplyName" placeholder="실명 입력" autocomplete="name">
-      </div>
-      <div class="rc-form-group">
-        <label><i class="fas fa-phone"></i> 연락처 (휴대폰 번호)</label>
-        <input type="tel" id="rcApplyPhone" placeholder="예: 01012345678" autocomplete="tel">
-      </div>
-      <div class="rc-form-group">
-        <label><i class="fas fa-id-badge"></i> 인애드명 (선택)</label>
-        <input type="text" id="rcApplyInad" placeholder="인애드 닉네임 (없으면 비워두세요)">
-      </div>
-    </div>
-    <div class="rc-modal-footer">
-      <button class="rc-modal-btn secondary" onclick="closeApplyModal()">취소</button>
-      <button class="rc-modal-btn primary" id="rcApplySubmitBtn" onclick="submitApplication()">
-        <i class="fas fa-check"></i> 신청하기
-      </button>
-    </div>
-  </div>
-</div>
-
 <!-- Toast -->
 <div class="rc-toast" id="rcToast"></div>
 
@@ -357,7 +286,6 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
 /* ═══════════════════════════════════
    전역 상태
 ═══════════════════════════════════ */
-let _applyCampaignId = null;
 
 /* 결정 436: 예전 호스팅의 설정 표(tables/app_settings)를 읽던 「설정값 로드」·하단 카톡 아이디 복사·입금 일정 띠는 지웠다
    — 지금 서버에 그 주소가 없어 한 번도 보인 적이 없고 헛요청만 나갔다(모집안내 점검 L6 · 사용자 선택 ①). 제목은 위 HTML 고정값. */
@@ -561,9 +489,9 @@ function _rcRender(json) {
       document.getElementById("rcActiveCount").textContent = "";
     } else {
       document.getElementById("rcEmpty").style.display = "none";
-      // ★ 결정 441(L3): 「진행중」이 품절로 멈춘 공고·오늘 구매마감이 지난 공고까지 셌다 → 「지금 참여 가능」 = 카드의 띠·버튼과 같은 판정(CampCards.reviewerNow === 'join') + 옛 방식은 신청을 받는 공고(legacyRecruitBlock 없음)
-      const _joinNow = parts.filter(c => (window.CampCards && CampCards.reviewerNow ? CampCards.reviewerNow(c) : (c.state === "open" ? "join" : c.state)) === "join").length
-        + activeList.filter(c => !(typeof legacyRecruitBlock === "function" ? legacyRecruitBlock(c) : ((c.max_slots > 0 && (c.current_slots || 0) >= c.max_slots) ? 1 : null))).length;
+      // ★ 결정 441(L3): 「진행중」이 품절로 멈춘 공고·오늘 구매마감이 지난 공고까지 셌다 → 「지금 참여 가능」 = 카드의 띠·버튼과 같은 판정(CampCards.reviewerNow === 'join').
+      //   ★ 결정 459: 옛 방식 공고는 신청을 받지 않으므로(꺼진 버튼) 세지 않는다.
+      const _joinNow = parts.filter(c => (window.CampCards && CampCards.reviewerNow ? CampCards.reviewerNow(c) : (c.state === "open" ? "join" : c.state)) === "join").length;
       document.getElementById("rcActiveCount").textContent = `지금 참여 가능 ${_joinNow}건`;
       container.appendChild(frag);
     }
@@ -594,9 +522,9 @@ function _buildCard(c) {
     : "";
 
   let footerHtml = "";
-  // ★ 결정 435(L5): 신청을 받는지는 api.js legacyRecruitBlock 한 곳(리뷰어 홈 옛 카드와 같은 말) — 정원이 찼거나
-  //   서버가 주말·공휴일 미게시(state)를 보내면 [참여 신청하기] 대신 꺼진 버튼(「모집 종료」 / 서버 거절 문구).
-  //   옛 api.js 캐시면 정원만 본다.
+  // ★ 결정 459: 옛 방식 공고(참여형 아님)는 더 이상 이 화면에서 신청을 받지 않는다(로그인 없는 신청 창을 걷었다 — 서버도 410).
+  //   ★ 결정 435(L5)의 「왜 못 받는지」 말(정원 찼음·주말·공휴일 미게시)은 그대로 — api.js legacyRecruitBlock 한 곳.
+  //   막힌 이유가 없어도 열린 버튼은 없다: 꺼진 [담당자에게 문의해 주세요](서버 거절 문구와 같은 말). 옛 api.js 캐시면 정원만 본다.
   const blk = isClosed ? null : (typeof legacyRecruitBlock === "function" ? legacyRecruitBlock(c)
     : ((c.max_slots > 0 && (c.current_slots || 0) >= c.max_slots) ? { kind: "full", label: "모집 종료" } : null));
   if (isClosed) {
@@ -604,7 +532,7 @@ function _buildCard(c) {
   } else if (blk) {
     footerHtml = `<button type="button" class="rc-join-btn" disabled data-legacy-id="${_esc(c.id)}"><i class="fas ${blk.kind === "weekend" ? "fa-moon" : "fa-lock"}"></i> ${_esc(blk.label)}</button>`;
   } else {
-    footerHtml = `<button class="rc-join-btn" onclick="openApplyModal('${_esc(c.id)}', '${_esc(c.title)}')"><i class="fas fa-hand-point-up"></i> 참여 신청하기</button>`;
+    footerHtml = `<button type="button" class="rc-join-btn" disabled data-legacy-id="${_esc(c.id)}"><i class="fas fa-comment-dots"></i> 담당자에게 문의해 주세요</button>`;
   }
 
   const div = document.createElement("div");
@@ -635,58 +563,6 @@ function _buildCard(c) {
     </div>
   `;
   return div;
-}
-
-/* ═══════════════════════════════════
-   참여 신청 모달
-═══════════════════════════════════ */
-function openApplyModal(campaignId, campTitle) {
-  _applyCampaignId = campaignId;
-  document.getElementById("rcApplyCampName").textContent = campTitle;
-  document.getElementById("rcApplyName").value = "";
-  document.getElementById("rcApplyPhone").value = "";
-  document.getElementById("rcApplyInad").value = "";
-  document.getElementById("rcApplySubmitBtn").disabled = false;
-  document.getElementById("rcApplyModal").classList.add("show");
-}
-
-function closeApplyModal() {
-  document.getElementById("rcApplyModal").classList.remove("show");
-  _applyCampaignId = null;
-}
-
-async function submitApplication() {
-  const name  = document.getElementById("rcApplyName").value.trim();
-  const phone = document.getElementById("rcApplyPhone").value.trim();
-  const inad  = document.getElementById("rcApplyInad").value.trim();
-
-  if (!name) { rcShowToast("이름을 입력해주세요.", "error"); return; }
-  if (!phone || phone.length < 4) { rcShowToast("연락처를 입력해주세요. (4자리 이상)", "error"); return; }
-
-  const btn = document.getElementById("rcApplySubmitBtn");
-  btn.disabled = true;
-  btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> 신청 중...';
-
-  try {
-    const res = await fetch(API_BASE_URL + `/api/campaign/${_applyCampaignId}/apply`, {
-      method: "POST",
-      headers: {"Content-Type":"application/json"},
-      body: JSON.stringify({ name, phone, inad })
-    });
-    const data = await res.json();
-    if (!res.ok || !data.ok) {
-      throw new Error(data.error || "신청에 실패했습니다.");
-    }
-    rcShowToast("🎉 " + (data.message || "참여 신청이 완료되었습니다!"), "success");
-    closeApplyModal();
-    // 목록 새로고침 (정원 업데이트) — 결정 430: 비우지 않고 받은 뒤 바꿔 끼운다(실패하면 보던 목록 유지)
-    loadCampaigns();
-  } catch(e) {
-    rcShowToast(e.message, "error");
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = '<i class="fas fa-check"></i> 신청하기';
-  }
 }
 
 /* ═══════════════════════════════════
