@@ -1888,6 +1888,8 @@ const _campHandlers = {
   blogReject: _handler(_campRoutes, 'adminBlogReject'),     // 127 블로그 반려
   archive: _handler(_campRoutes, 'adminArchive'),           // 130 보관/보관 해제
   optionMerge: _handler(_campRoutes, 'adminOptionMerge'), // 갈라진 선택지 합치기(이름 바꾸기 이전분)
+  receiptEdit: _handler(_campRoutes, 'adminReceiptEdit'),   // ★ 결정 459 — 영수증 붙이기·빼기 반영(관리자 공고 수정 창)
+  receiptImage: _handler(_campRoutes, 'adminReceiptImage'), // ★ 결정 459 — 영수증 썸네일(번호로 가리킴)
 };
 router.get('/campaigns/list', authMiddleware, internalMiddleware, async (req, res, next) => {
   // 편집 가능 여부를 함께 실어 준다 — 프론트가 버튼 노출을 정한다(서버 게이트가 최종 방어)
@@ -1934,6 +1936,20 @@ router.post('/campaigns/create', authMiddleware, internalMiddleware, campaignEdi
   _campHandlers.create(req, res, next));
 router.put('/campaigns/:id', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.update(req, res, next));
+/* ★★★ 결정 459 — 관리자 공고 수정 창(워크데스크 모달)의 영수증 사진 칸. 이 창은 `CAMPAIGN_ADMIN_API=/api/trackb/campaigns` 로 열린다 — 같은 핸들러를 이름으로 부른다(사본 0).
+   · 반영·썸네일 = **관리자(master·admin)만**(직원은 칸을 보기만 — 서버가 상세 응답 admin_edit 로 알린다). 올리기는 아래 프록시(직원도 · 올리기만).
+   · 반영은 되돌릴 수 없는 일이라 결정 380 의 「직원 전원」 편집 게이트보다 좁게 둔다(원본 `/api/campaign/admin/*` 와 같은 게이트). */
+router.post('/campaigns/:id/receipts', authMiddleware, adminOrMasterMiddleware, (req, res, next) =>
+  _campHandlers.receiptEdit(req, res, next));
+router.get('/campaigns/:id/receipt-image', authMiddleware, adminOrMasterMiddleware, (req, res, next) =>
+  _campHandlers.receiptImage(req, res, next));
+/* 영수증 사진 올리기 프록시 — 인트라넷 SSO 토큰(via:'intranet')은 `/api/order/*` 에 직접 못 와서(그 입구가 SSO 토큰을 거절한다) 워크데스크에서는 올릴 수 없었다.
+   ★ 로그인 확인(authMiddleware) + 내부 직원 + 편집 가능한 로그인 토큰을 여기서 마치고, 서버 안에서만 표시(`_trackbReceiptUploader`)를 붙여 같은 핸들러를 부른다 — 올리기 규칙(비공개 · 목록 기록 · 형식)은 원본 한 곳.
+   ★ 공개 안내 사진 통로(guide-image)가 아니다(결정 420). */
+router.post('/receipt-review-image', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) => {
+  Object.defineProperty(req, '_trackbReceiptUploader', { value: true, enumerable: false, configurable: true });
+  return _handler(_orderRoutes, 'receiptReviewImageUpload')(req, res, next);
+});
 router.post('/campaigns/:id/flags', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.flags(req, res, next));
 // 갈라진 선택지 합치기 — 참여 기록을 옮기고 마감 행을 지우는 데이터 정리라 관리자 전용(원본과 같은 게이트).

@@ -1700,6 +1700,30 @@ async function _intakeSourceRevisionHandler(req, res, next) {
       if (lk.receipt.includes('receipts_removed') && !lk.fields.length) {
         lk = _receiptLockedFields(current, b, optionsJson, { unassignedFileIds: await require('../services/receiptPool.service').unassignedFileIds(pool, current.id) });
       }
+      /* ★★ 결정 459(A-4-3 · 스위치 receipt_admin_edit 가 켜진 동안만) — 영수증 목록이 요청에 실리는 저장인데 새 창 표시(bidir.receipts)가 없으면 거절한다.
+         옛 창은 리뷰웹이 바꾼 영수증 목록을 따라오지 못한 사본으로 열려, 그대로 받으면 「관리자가 붙인 영수증을 조용히 뺀다」. 글 칸만 고친 저장·스위치 off 는 영향 0. */
+      if (lk.append.length || lk.remove.length || lk.receipt.includes('receipts_removed')) {
+        const _rb = (b.bidir && typeof b.bidir === 'object' && !Array.isArray(b.bidir)) ? b.bidir : null;
+        const _rbOk = !!(_rb && (_rb.receipts === 1 || _rb.receipts === true || _rb.receipts === '1'));
+        if (!_rbOk && (await readBidirSwitch(pool)).receipt_admin_edit === 'on') {
+          return res.status(409).json({ ok: false, code: 'receipt_window_outdated', work_order_id: current.id, error: require('../utils/receiptPool').RECEIPT_ADMIN_MESSAGES.window_outdated });
+        }
+      }
+      /* ★★ 결정 459(스위치 on · 새 창 표시가 있는 창만) — 창을 연 뒤 영수증 목록이 바뀌었으면(관리자가 붙이거나 뺌) 이 저장은 옛 목록을 들고 온 것이다.
+         종전엔 이 갈래가 「총 모집인원 … 되돌려 저장」(receipt_source_locked)으로 나와 사용자가 엉뚱한 칸을 되돌리려 했다 — 원인을 그대로 알린다(설계서 H1).
+         창이 연 기준 버전의 영수증 목록(공유 상태 스냅숏)과 지금 목록이 다르면 쓰기 전에 거절한다(쓰기 0 · 잠금 판정보다 먼저). 기준 버전이 같거나 스냅숏이 없으면 건너뛴다(뒤의 기존 판정이 맡는다). */
+      {
+        const _sb = (b.bidir && typeof b.bidir === 'object' && !Array.isArray(b.bidir)) ? b.bidir : null;
+        const _sbOk = !!(_sb && (_sb.receipts === 1 || _sb.receipts === true || _sb.receipts === '1'));
+        const _sbv = _sb ? Number(_sb.base_sync_version) : 0;
+        if (_sbOk && _sbv > 0 && _sbv !== Number(current.sync_version || 0) && (await readBidirSwitch(pool)).receipt_admin_edit === 'on') {
+          const { rows: _sbr } = await pool.query('SELECT state FROM work_order_shared_snapshots WHERE work_order_id = $1 AND sync_version = $2', [current.id, _sbv]);
+          const _rcp = require('../utils/receiptPool');
+          if (_sbr.length && _rcp.receiptListKey(_sbr[0].state && _sbr[0].state.product_options_json) !== _rcp.receiptListKey(current.product_options_json)) {
+            return res.status(409).json({ ok: false, code: 'receipt_list_stale', work_order_id: current.id, error: _rcp.RECEIPT_ADMIN_MESSAGES.stale });
+          }
+        }
+      }
       if (_receiptLockHit(lk)) return res.status(409).json(_receiptLockBody(current, lk));
       if (_receiptHasChange(lk)) {
         const step = await _receiptAppendStep({ current, b, optionsJson, lk });
@@ -2672,6 +2696,12 @@ router.get('/guide-image/:id', async (req, res) => {
 // ═══════════════════════════════════════════════════════════
 const RECEIPT_REVIEW_IMAGE_MIME = /^image\/(?:jpe?g|png|webp|heic|heif|gif)$/i;
 function _receiptReviewImageAuth(req) {
+  /* ★ 결정 459 — Track B 프록시(`POST /api/trackb/receipt-review-image`)가 로그인 확인(authMiddleware + 내부 직원 + 로그인 토큰)을 끝낸 요청에만 서버 안에서 붙이는 표시.
+       워크데스크는 인트라넷 SSO 토큰(via:'intranet')으로 열려 아래 직접 판정이 늘 거절한다 — 그 사람들도 영수증 사진을 올릴 수 있게 한다(올리기만 · 오더를 바꾸지 않음).
+       HTTP 입력으로 만들 수 없는 own-property 다(`_trustedAdminView` 와 같은 장치). 이 표시가 없는 직접 호출은 종전 그대로(SSO 토큰 거절). */
+  if (Object.prototype.hasOwnProperty.call(req, '_trackbReceiptUploader') && req._trackbReceiptUploader === true && req.admin && ['master', 'admin', 'staff'].includes(req.admin.role)) {
+    return { who: 'staff', by: String(req.admin.name || req.admin.role) };
+  }
   const intakeKey = req.headers['x-intake-key'] || (req.body && typeof req.body === 'object' ? req.body.intakeKey : undefined);
   if (process.env.ORDER_INTAKE_KEY && intakeKey === process.env.ORDER_INTAKE_KEY) return { who: 'intranet', by: 'intranet' };
   try {
@@ -3393,6 +3423,120 @@ function _d10(v) {
 }
 
 // (PUT /api/order/admin/edit 공개 경로는 삭제 — Track B 프록시가 이 핸들러를 이름으로 부른다 · 결정 270)
+/**
+ * ★★★ 결정 459 — 관리자 공고 수정 창의 영수증 붙이기·빼기 반영 입구: `POST /api/campaign/admin/:id/receipts`(campaign 라우트가 이 핸들러를 **이름으로** 부른다 — 사본 0).
+ *   본문 { append:[{file_id}], remove:[영수증 번호(pool_seq)], base_sync_version?, op_id? } — **파일 번호는 서버가 번호로 바꾼다**(화면은 파일 번호를 모른다 · 응답에도 싣지 않는다).
+ *   ★ 새 판정·새 실행·새 SQL 0 — 판정 `_receiptLockedFields`(= receiptAppendDecision) · 준비 `_receiptAppendStep` · 실행 `receiptPool.applyReceiptEditInTx`(결정 444)를
+ *     `applySharedPatch`(origin rw_admin) 안에서 부른다(잠금 순서 = L1 → 작업오더 행 → 탭 → 공고 행 → 빼는 줄 → 재확인 → 쓰기 · 444 그대로).
+ *   ★ `PUT /intake/source` 를 부르지 않고 `source_revision` 을 올리지 않는다(인트라넷 +1 규칙 · AGENTS 「직접 PUT 금지」).
+ *   ★ 열림 = `receiptAdminEditGate`(연결 on + in2rw apply + push on + 스위치 receipt_admin_edit on) — 아니면 409 · 쓰기 0(인트라넷이 따라올 수 없는 상태에서 목록이 갈라지는 것을 막는다).
+ *   ★ 응답 200 + `{error}` 함정 — 거절은 늘 4xx/5xx 로 명시한다. 응답에 파일 번호 0.
+ */
+_handlers.orderAdminReceiptEdit = async (req, res, next) => {
+  try {
+    await _ensureTables();
+    const rcp = require('../utils/receiptPool');
+    const rps = require('../services/receiptPool.service');
+    const A = rcp.RECEIPT_ADMIN_MESSAGES;
+    const fail = (status, code, error, extra = {}) => res.status(status).json({ ok: false, code, error, ...extra });
+    const campaignId = String(req.params.id || '').trim();
+    const b = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    // ① 요청 모양 — 파일 번호는 모양만 본다(올린 사진인지는 아래에서 비공개 목록으로 확인)
+    if ((b.append !== undefined && !Array.isArray(b.append)) || (b.remove !== undefined && !Array.isArray(b.remove))) return fail(400, 'receipt_bad_request', A.bad_request);
+    const appendIds = (b.append || []).map(x => (x && typeof x === 'object' && !Array.isArray(x) && typeof x.file_id === 'string') ? x.file_id.trim() : '');
+    if (appendIds.some(id => !rcp.isReceiptFileId(id))) return fail(400, 'receipt_file_invalid', A.bad_request);
+    const removeNos = (b.remove || []).map(n => (typeof n === 'number' || (typeof n === 'string' && /^\d+$/.test(n.trim()))) ? Number(n) : NaN);
+    if (removeNos.some(n => !Number.isSafeInteger(n) || n < 1)) return fail(400, 'receipt_bad_request', A.bad_request);
+    if (!appendIds.length && !removeNos.length) return fail(400, 'receipt_bad_request', A.bad_request);
+    if (appendIds.length > 100) return fail(400, 'receipt_too_many_append', A.too_many_append);
+    if (new Set(appendIds).size !== appendIds.length) return fail(409, 'receipt_file_duplicate', A.duplicate);
+    const removeSet = [...new Set(removeNos)];
+    // ② 공고 → 연결 작업오더(한 규칙: linkedWorkOrdersForCampaigns) · 열림 판정(단일 출처)
+    const { rows: camps } = await pool.query('SELECT id FROM recruit_campaigns WHERE id = $1 AND archived_at IS NULL', [campaignId]);
+    if (!camps.length) return fail(404, 'campaign_not_found', '공고를 찾을 수 없어요.');
+    const linkedMap = await require('../services/linkedRecruitQuota.service').linkedWorkOrdersForCampaigns(pool, [campaignId], ['id']);
+    const linkedId = linkedMap.get(campaignId) && linkedMap.get(campaignId).id;
+    const { rows: woRows } = linkedId ? await pool.query('SELECT * FROM work_orders WHERE id = $1', [linkedId]) : { rows: [] };
+    const current = woRows[0] || null;
+    const sw = await readBidirSwitch(pool);
+    const gate = rcp.receiptAdminEditGate({ wo: current, sw, accepted: current ? await _receiptPoolLocked(current) : false, role: req.admin && req.admin.role });
+    if (!gate.ok) return fail(gate.status, gate.code, gate.error, { reason: gate.reason });
+    if (current.deleted_at || current.status === 'done') return fail(409, 'receipt_admin_order_done', '삭제되었거나 완료된 작업이라 영수증을 바꿀 수 없어요.');
+    const live = await require('../services/linkedRecruitQuota.service').liveCampaignForWorkOrders(pool, [current.id]);
+    if (!live || String(live.id) !== campaignId) return fail(409, 'receipt_admin_link_required', A.campaign_not_live, { reason: 'campaign_not_live' });
+    // ③ 기준 버전 — 화면이 연 뒤 다른 저장이 있었으면 거절(쓰기 0)
+    if (b.base_sync_version !== undefined && b.base_sync_version !== null) {
+      const bv = Number(b.base_sync_version);
+      if (!Number.isSafeInteger(bv) || bv !== Number(current.sync_version || 0)) return fail(409, 'receipt_base_stale', A.stale, { sync_version: Number(current.sync_version || 0) });
+    }
+    // ④ 번호 → 파일(서버 안에서만) · 지금 목록 = 오더 상품 구성(판정이 비교하는 값)
+    const files = await rps.receiptFilesByNo(pool, current.id);
+    if (!files) return fail(503, 'receipt_read_failed', A.read_failed);
+    const byNo = new Map(files.map(f => [f.no, f]));
+    const toRemove = [];
+    for (const no of removeSet) {
+      const f = byNo.get(no);
+      if (!f) return fail(409, 'receipt_no_unknown', A.unknown_no);
+      if (f.status === 'open') toRemove.push(f.fileId);   // 이미 뺀(cancelled) 번호 = 재전송 — 다시 빼지 않는다(멱등)
+    }
+    const { spec: curSpec } = rcp.receiptReviewSpecFromWorkOrder(current);
+    if (!curSpec) return fail(409, 'receipt_source_changed', rcp.RECEIPT_EDIT_MESSAGES.source_changed);
+    const curList = curSpec.receipts.map(x => x.fileId);
+    const curSet = new Set(curList);
+    if (toRemove.some(id => !curSet.has(id))) return fail(409, 'receipt_base_stale', A.stale);
+    const known = new Set(files.map(f => f.fileId));
+    const appendNew = appendIds.filter(id => !curSet.has(id));   // 이미 붙은 사진 = 재전송(멱등) · 한 번 뺀 사진은 아래 실행부가 receipt_file_removed_before 로 막는다
+    const items0 = () => rps.receiptItemsForWorkOrder(pool, current.id);
+    if (!toRemove.length && !appendNew.length) {
+      return res.json({ ok: true, noop: true, sync_version: Number(current.sync_version || 0), total: curList.length, items: await items0() });
+    }
+    if (appendNew.length) {
+      let missing;
+      try { missing = await rps.unregisteredFiles(pool, appendNew.filter(id => !known.has(id))); } catch (e) { return fail(503, 'receipt_read_failed', A.read_failed); }
+      if (missing.length) return fail(409, 'receipt_file_unregistered', A.unregistered);
+    }
+    const newList = [...curList.filter(id => !toRemove.includes(id)), ...appendNew];
+    if (!newList.length) return fail(409, 'receipt_no_files', A.no_files);
+    if (newList.length > rcp.MAX_RECEIPTS) return fail(409, 'receipt_too_many', `영수증은 한 작업에 ${rcp.MAX_RECEIPTS}장까지예요.`);
+    // ⑤ 새 상품 구성 = 지금 구성에서 영수증 목록·장수만 바꾼 것(다른 칸은 한 글자도 안 건드린다)
+    const optionsJson = (() => {
+      const arr = JSON.parse(typeof current.product_options_json === 'string' ? current.product_options_json : JSON.stringify(current.product_options_json));
+      const i = arr.findIndex(p => p && typeof p === 'object' && !p.closed);
+      const prev = new Map((arr[i].receipt.receipts || []).map(x => [String(x && x.file_id || ''), x]));
+      arr[i] = { ...arr[i], receipt: { ...arr[i].receipt, receipts: newList.map(id => prev.get(id) || { file_id: id }) }, base: { ...(arr[i].base || {}), count: newList.length } };
+      return JSON.stringify(arr);
+    })();
+    const nb = { recruit_count: newList.length };
+    let candidates;
+    if (toRemove.length) { candidates = await rps.unassignedFileIds(pool, current.id); if (candidates == null) return fail(503, 'receipt_read_failed', A.read_failed); }
+    const lk = _receiptLockedFields(current, nb, optionsJson, toRemove.length ? { unassignedFileIds: candidates } : undefined);
+    if (lk.receipt.includes('receipts_removed')) return fail(409, 'receipt_remove_assigned', rcp.RECEIPT_EDIT_MESSAGES.remove_assigned);
+    if (_receiptLockHit(lk)) return res.status(409).json(_receiptLockBody(current, lk));
+    if (!_receiptHasChange(lk)) return fail(409, 'receipt_source_changed', rcp.RECEIPT_EDIT_MESSAGES.source_changed);
+    const step = await _receiptAppendStep({ current, b: nb, optionsJson, lk });
+    if (step.respond) return res.status(step.respond.status).json(step.respond.body);
+    const run = step.run;
+    if (!run.bidir) return fail(409, 'receipt_admin_link_required', A.link_required, { reason: 'sync_off' });   // 판정 뒤 스위치가 꺼졌다 — 종전 훅 길로 쓰지 않는다(fail-closed)
+    const mine = require('../services/sharedPatch.service').readSharedState(current);
+    mine.product_options_json = optionsJson;
+    mine.recruit_count = String(newList.length);
+    const out = await applySharedPatch({
+      workOrderId: current.id, mine, baseVersion: Number(current.sync_version || 0), origin: 'rw_admin',
+      opId: b.op_id ? String(b.op_id).slice(0, 120) : '', actor: (req.admin && req.admin.name) || '', receiptRun: run,
+    });
+    if (out.status !== 200 || !out.body || !out.body.ok) return res.status(out.status || 500).json({ ...(out.body || {}), ok: false, ...(out.body && out.body.data ? { data: undefined } : {}) });
+    const after = out.body.idempotent ? {} : await _receiptRunAfterCommit(run);   // 커밋 뒤 장부 다시 만들기 + 안내
+    logger.info(`[order/receipt-admin] ${current.id} 영수증 +${lk.append.length} −${lk.remove.length} (${lk.from}→${lk.to}) by ${(req.admin && req.admin.name) || '?'}`);
+    return res.json({ ok: true, sync_version: Number(out.body.sync_version || 0), ...(out.body.idempotent ? { idempotent: true } : {}), ...after, total: newList.length, items: await items0() });
+  } catch (err) {
+    if (err && err.receiptEdit) return res.status(err.status || 409).json({ ok: false, code: err.code, error: err.message });
+    /* ★ 이 앱의 오류 처리기는 잡히지 않은 예외를 HTTP 200 + {error} 로 돌려준다 — 화면이 성공으로 읽지 않게 여기서 4xx/5xx 로 명시한다(아무것도 바뀌지 않았다: 전부 ROLLBACK). */
+    logger.error(`[order/receipt-admin] 영수증 반영 실패(전부 되돌림): ${err && err.message}`);
+    if (err && ['55P03', '40P01', '40001'].includes(String(err.code))) return res.status(409).json({ ok: false, code: 'receipt_busy_retry', error: '다른 작업과 겹쳐 아무것도 바꾸지 않았습니다 — 잠시 뒤 다시 눌러 주세요.' });
+    return res.status(500).json({ ok: false, code: 'receipt_admin_failed', error: '영수증을 반영하지 못했습니다 — 아무것도 바꾸지 않았습니다. 잠시 뒤 다시 시도해 주세요.' });
+  }
+};
+
 _handlers.orderAdminEdit = async (req, res, next) => {
   try {
     await _ensureTables();
