@@ -436,21 +436,43 @@ const _uploadProgress = {
           <div id="_upBar" style="height:100%;width:0%;background:linear-gradient(90deg,#6366f1,#8b5cf6);border-radius:8px;transition:width .3s ease"></div>
         </div>
         <div id="_upPct" style="font-size:12px;color:#64748b">0%</div>
-        <div style="font-size:11px;color:#94a3b8;margin-top:8px">네트워크 상태에 따라 시간이 걸릴 수 있습니다</div>
+        <div id="_upHint" style="font-size:11px;color:#94a3b8;margin-top:8px">네트워크 상태에 따라 시간이 걸릴 수 있습니다</div>
+        <button type="button" id="_upCancel" style="display:none;margin-top:14px;width:100%;padding:10px 14px;border-radius:10px;border:1.5px solid #d2d2d7;background:#fff;color:#1d1d1f;font-size:14px;font-weight:600;cursor:pointer">멈추고 다시 하기</button>
       </div>`;
     document.body.appendChild(overlay);
     this._el = overlay;
     this._bar = overlay.querySelector('#_upBar');
     this._text = overlay.querySelector('#_upText');
     this._pct = overlay.querySelector('#_upPct');
+    this._hint = overlay.querySelector('#_upHint');
+    this._cancel = overlay.querySelector('#_upCancel');
+    this._cancel.onclick = () => { const f = this._onCancel; this._onCancel = null; if (typeof f === 'function') f(); };
   },
 
-  show(label) {
+  /* ★ 결정 461 — cancel = { after: ms, onCancel: fn } 을 주면 그 시간이 지나도 끝나지 않을 때 [멈추고 다시 하기]를 보인다.
+     종전엔 응답이 안 오면 「서버 처리 중… 100%」 창이 닫을 길 없이 최대 3분 떠 있었다. 안 주면 종전 그대로(버튼 없음). */
+  show(label, cancel) {
     this._ensure();
+    this._clearCancel();
     this._bar.style.width = '0%';
     this._pct.textContent = '0%';
     this._text.textContent = label || '이미지 업로드 중...';
+    this._hint.textContent = '네트워크 상태에 따라 시간이 걸릴 수 있습니다';
     this._el.style.display = 'flex';
+    if (cancel && typeof cancel.onCancel === 'function') {
+      this._onCancel = cancel.onCancel;
+      this._cancelTimer = setTimeout(() => {
+        if (!this._el || this._el.style.display === 'none' || !this._onCancel) return;
+        this._hint.textContent = '오래 걸리고 있어요. 멈춘 뒤 다시 눌러도 사진은 그대로 남아 있어요.';
+        this._cancel.style.display = 'block';
+      }, Math.max(0, Number(cancel.after) || 0));
+    }
+  },
+
+  _clearCancel() {
+    if (this._cancelTimer) { clearTimeout(this._cancelTimer); this._cancelTimer = null; }
+    this._onCancel = null;
+    if (this._cancel) this._cancel.style.display = 'none';
   },
 
   update(percent) {
@@ -462,6 +484,7 @@ const _uploadProgress = {
   },
 
   hide() {
+    this._clearCancel();
     if (this._el) this._el.style.display = 'none';
   }
 };
@@ -481,9 +504,10 @@ function _apiToast(msg, type, duration) {
 }
 
 /** XHR 기반 POST — 업로드 진행률 지원 */
-function _xhrPost(url, jsonBody, timeoutMs, onProgress) {
+function _xhrPost(url, jsonBody, timeoutMs, onProgress, onXhr) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    if (typeof onXhr === 'function') { try { onXhr(xhr); } catch (_) {} }   // 결정 461 — 부른 쪽이 [멈추고 다시 하기]로 끊을 수 있게
     xhr.open('POST', url, true);
     xhr.setRequestHeader('Content-Type', 'application/json');
     // JWT 인증 헤더
@@ -518,6 +542,8 @@ function _xhrPost(url, jsonBody, timeoutMs, onProgress) {
 
 /** 이미지 업로드 전용 gasPost — 진행률 표시 + 실패 안내
  *  opts.quiet = true 면 실패 토스트를 띄우지 않는다(부르는 화면이 그 실패를 직접 안내할 때 — 같은 말을 두 번 하지 않게 · 결정 410).
+ *  opts.cancelAfterMs = N 이면 N ms 뒤에도 안 끝날 때 진행 창에 [멈추고 다시 하기]를 보인다(결정 461) — 누르면 요청을 끊고
+ *    시간 초과와 같은 모양 + cancelled:true 로 돌려준다(부른 화면의 실패 안내·사진 유지 길을 그대로 탄다). 안 주면 종전 그대로.
  *  돌려주는 결과 모양은 quiet 와 상관없이 같다. */
 async function gasPostUpload(body, timeout, opts) {
   const quiet = !!(opts && opts.quiet);
@@ -537,16 +563,24 @@ async function gasPostUpload(body, timeout, opts) {
     uploadReviewImage: '리뷰 캡처 업로드 중...',
     extractOrderImage: 'AI 이미지 분석 중...',
   };
-  _uploadProgress.show(actionLabels[action] || '업로드 중...');
+  let _xhr = null, cancelled = false;
+  const cancelAfter = opts && Number(opts.cancelAfterMs) > 0 ? Number(opts.cancelAfterMs) : 0;
+  _uploadProgress.show(actionLabels[action] || '업로드 중...',
+    cancelAfter ? { after: cancelAfter, onCancel: () => { cancelled = true; try { _xhr && _xhr.abort(); } catch (_) {} } } : null);
 
   try {
     const json = await _xhrPost(url, payload, timeoutMs, (pct) => {
       _uploadProgress.update(pct);
-    });
+    }, (x) => { _xhr = x; });
     _uploadProgress.hide();
     return json;
   } catch (err) {
     _uploadProgress.hide();
+    if (cancelled) {
+      // ★ 결정 461 — 리뷰어가 직접 멈췄다. 네트워크 탓으로 말하지 않는다(쉬운 한국어 — apiFriendlyErrorMessage 가 그대로 통과).
+      if (!quiet) _apiToast('사진 올리기를 멈췄어요. 다시 눌러 주세요.', 'error', 5000);
+      return { ok: false, networkError: true, cancelled: true, error: '사진 올리기를 멈췄어요. 다시 눌러 주세요.', _transport: true };
+    }
     const isTimeout = err.message === 'timeout';
     const isAborted = err.message === 'aborted';
     const isNetwork = err.message.includes('네트워크');

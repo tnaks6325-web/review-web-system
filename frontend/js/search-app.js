@@ -4797,6 +4797,7 @@ function _rvFailReason(x, fallback) {
   if (o.rvFriendly) return o.message;   // 이미 바꾼 문구(_rvFailErr)
   const st = Number(o._httpStatus || o.httpStatus) || 0;
   if (o.code === "REVIEW_CLOSED_NO_REVIEW") return "리뷰 제출 기한이 지나 마감된 건이에요. 궁금한 점은 담당자에게 문의해 주세요.";
+  if (o.cancelled || o.rvCancelled) return "사진 올리기를 멈췄어요. 다시 눌러 주세요.";   // ★ 결정 461 — 리뷰어가 [멈추고 다시 하기]를 누름(인터넷 탓으로 말하지 않는다)
   if (st === 413) return "사진 용량이 너무 커서 보내지 못했어요. 사진 수를 줄여 다시 제출해 주세요.";
   if (st === 429) return "사진 올리기 요청이 잠시 많았어요. 1분 뒤 [제출하기]를 다시 눌러 주세요.";
   if (o._transport && o.timeout) return "사진을 올리는 데 시간이 너무 오래 걸렸어요. 인터넷 연결이 좋은 곳에서 다시 눌러 주세요.";
@@ -4818,6 +4819,7 @@ function _rvFailErr(x, fallback) {
   const e = new Error(_rvFailReason(x, fallback));
   e.rvFriendly = true;
   e.rvClosed = !!(x && typeof x === "object" && (x.code === "REVIEW_CLOSED_NO_REVIEW" || x.rvClosed));   // 마감 = 다시 눌러도 안 된다
+  e.rvCancelled = !!(x && typeof x === "object" && (x.cancelled || x.rvCancelled));   // 결정 461 — 리뷰어가 멈춤 = 남은 업로드도 멈춘다
   return e;
 }
 /** 여러 건 화면에서 그 건을 가리키는 말 — 「2번 ○○상품(옵션)」 */
@@ -5022,7 +5024,7 @@ async function _submitReviewSlots(item) {
             mimeType: files[fi].type || "image/jpeg",
             data:     b64,
           }))
-        }, 180000, { quiet: true });   // ★ 결정 410 — 실패는 이 화면이 한 번만 알린다(업로드 도구의 토스트 끔)
+        }, 180000, { quiet: true, cancelAfterMs: 20000 });   // ★ 결정 410 — 실패는 이 화면이 한 번만 알린다 · 결정 461 — 20초 넘으면 [멈추고 다시 하기]
         replacedCurrent = replacedCurrent || !!(upRes && upRes.replacedCurrent);
         if (!upRes || (!upRes.ok && !upRes.success)) {
           // 전부 중복 반려로 실패한 경우 — 그 슬롯에 빨간 안내를 남기고 실패로 처리
@@ -5077,7 +5079,15 @@ async function _submitReviewSlots(item) {
         uploadErrors.push(`${slot.label || slot.key}: ${why}`);
         if (slotErr && slotErr.rvClosed) uploadErrors.closed = true;
         if (status) { status.textContent = "✗ 실패"; status.className = "mr-slot-status wait"; }
+        if (slotErr && slotErr.rvCancelled) { uploadErrors.cancelled = why; break; }   // ★ 결정 461 — 멈춤 = 남은 칸도 올리지 않는다
       }
+    }
+
+    // ★ 결정 461 — 리뷰어가 [멈추고 다시 하기]를 눌렀으면 제출 기록을 남기지 않고 멈춘다(앞 칸이 올라갔어도 — 다시 누르면 전부 다시 올린다).
+    if (uploadErrors.cancelled) {
+      hideLoading();
+      _rvFailNoticeShow(btn, "제출을 멈췄어요", [uploadErrors.cancelled], _rvRetryTail(btn, false, uploadErrors.cancelled));
+      return;
     }
 
     // ★ `slotsToUpload` 가 0건(blog 의 URL-only 제출)이면 0===0 이 참이 되어
@@ -5362,7 +5372,7 @@ async function submitReview() {
               mimeType: files[fi].type || "image/jpeg",
               data:     b64,
             }))
-          }, 180000, { quiet: true });   // ★ 결정 410 — 실패는 이 화면이 한 번만 알린다(업로드 도구의 토스트 끔)
+          }, 180000, { quiet: true, cancelAfterMs: 20000 });   // ★ 결정 410 — 실패는 이 화면이 한 번만 알린다 · 결정 461 — 20초 넘으면 [멈추고 다시 하기]
           replacedCurrent = replacedCurrent || !!(uploadResult && uploadResult.replacedCurrent);
           if (uploadResult && uploadResult.uploadBatchId) reviewUploadBatchId = uploadResult.uploadBatchId;
 
@@ -5432,11 +5442,20 @@ async function submitReview() {
       } catch (itemErr) {
         hideLoading();
         errors.push({ label: _rvItemLabel(item, idx),
-          reason: _rvFailReason(itemErr, "제출하지 못했어요. 잠시 후 다시 눌러 주세요."), closed: !!(itemErr && itemErr.rvClosed) });
+          reason: _rvFailReason(itemErr, "제출하지 못했어요. 잠시 후 다시 눌러 주세요."), closed: !!(itemErr && itemErr.rvClosed),
+          cancelled: !!(itemErr && itemErr.rvCancelled) });   // 결정 461 — 멈춤은 제목도 「제출을 멈췄어요」
         console.error(`[submitReview] ${idx+1}번 실패:`, itemErr);
         if (isMulti) {
           const slotStatus = document.getElementById("mrSlotStatus_" + idx);
           if (slotStatus) { slotStatus.textContent = "✗ 실패"; slotStatus.className = "mr-slot-status wait"; }
+        }
+        // ★ 결정 461 — 리뷰어가 [멈추고 다시 하기]를 눌렀으면 남은 건도 올리지 않는다(아직 안 낸 건은 「다시 내기」 대상으로 남는다)
+        if (itemErr && itemErr.rvCancelled) {
+          for (let j = idx + 1; j < items.length; j++) {
+            if (isMulti && S.mrDoneKeys && S.mrDoneKeys.has(_rvItemKey(items[j]))) continue;
+            errors.push({ label: _rvItemLabel(items[j], j), reason: "멈춰서 아직 내지 않았어요. 다시 눌러 주세요.", closed: false });
+          }
+          break;
         }
       }
     } // end for loop
@@ -5479,7 +5498,7 @@ async function submitReview() {
       if (isMulti && retryable > 0) _rvBackOpened("successModal", _rvCloseForRetry);
     } else {
       // ★ 결정 410 — 모두 실패: 3.5초 토스트 대신 [제출하기] 위에 남는 안내 · 한 건이면 「1번」·「모든」 없이
-      _rvFailNoticeShow(btnNow, isMulti ? "리뷰가 제출되지 않았어요" : "제출되지 않았어요",
+      _rvFailNoticeShow(btnNow, isMulti ? "리뷰가 제출되지 않았어요" : (errors[0] && errors[0].cancelled ? "제출을 멈췄어요" : "제출되지 않았어요"),
         isMulti ? errors.map(e => `${e.label}: ${e.reason}`) : errors.map(e => e.reason),
         isMulti ? (allClosed ? "" : "넣은 사진과 비고는 그대로 있어요. 확인한 뒤 아래 버튼을 다시 눌러 주세요.") : _rvRetryTail(btnNow, allClosed, errors[0] && errors[0].reason));
     }
@@ -5948,6 +5967,38 @@ async function _popularGateBeforeSubmit() {
  * 페이지 로드 시 URL 파라미터에 mode=form 이 있으면
  * 구매양식 전용 화면을 표시하고 true 반환 (일반 초기화 스킵)
  */
+/* ★ 결정 461 — 구매양식 단축링크(?r=코드)를 열지 못했을 때의 안내 화면.
+   종전: 영어 섞인 알림창(alert) 뒤에 **모든 화면이 숨겨진 빈 화면**만 남았다(나갈 길 없음).
+   kind = "invalid"(서버가 그런 코드 없음이라고 답함 → 새 링크를 받아야 한다)
+        | "transient"(연결 끊김·15초 초과·서버 오류 → [다시 시도]).
+   ★ 어느 쪽이든 [홈으로 가기]가 있다(막다른 길 금지). 문구에 서버 원문·영어를 싣지 않는다. */
+function _shortLinkFailHide() { const el = document.getElementById("shortLinkFail"); if (el) el.remove(); }
+function _shortLinkFailShow(kind) {
+  _shortLinkFailHide();
+  const invalid = kind === "invalid";
+  const ov = document.createElement("div");
+  ov.id = "shortLinkFail";
+  ov.setAttribute("role", "alert");
+  ov.style.cssText = "position:fixed;inset:0;z-index:9998;background:#fff;display:flex;align-items:center;justify-content:center;padding:24px";
+  ov.innerHTML =
+    '<div style="max-width:340px;width:100%;text-align:center">' +
+      '<div style="font-size:2rem;margin-bottom:10px" aria-hidden="true">' + (invalid ? "🔗" : "📡") + '</div>' +
+      '<div style="font-size:1.05rem;font-weight:700;color:#1d1d1f;margin-bottom:8px">' + (invalid ? "링크를 열 수 없어요" : "링크를 확인하지 못했어요") + '</div>' +
+      '<div style="font-size:.9rem;line-height:1.6;color:#515154;margin-bottom:20px">' +
+        (invalid ? "잘못됐거나 더 이상 쓸 수 없는 링크예요.<br>담당자에게 새 링크를 받아 주세요."
+                 : "인터넷 연결을 확인한 뒤<br>다시 시도해 주세요.") + '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:8px">' +
+        (invalid ? "" : '<button type="button" class="btn-primary" id="shortLinkRetry" style="width:100%">다시 시도</button>') +
+        '<button type="button" class="' + (invalid ? "btn-primary" : "btn-ghost") + '" id="shortLinkHome" style="width:100%;justify-content:center">홈으로 가기</button>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(ov);
+  _ofFramePlace(ov);   // 화면 고정 창 공용 규칙(틀 안이면 보이는 자리에 · 틀 밖이면 무동작)
+  const retry = document.getElementById("shortLinkRetry");
+  if (retry) retry.onclick = () => { _shortLinkFailHide(); initOrderFormMode(); };
+  document.getElementById("shortLinkHome").onclick = () => { location.href = "/"; };
+}
+
 function initOrderFormMode() {
   const params = new URLSearchParams(location.search);
 
@@ -5965,8 +6016,14 @@ function initOrderFormMode() {
 
     const resolveViaApi = async () => {
       if (apiBase) {
-        const resp = await fetch(apiBase + '/api/short/resolve?code=' + encodeURIComponent(shortCode));
-        return await resp.json();
+        // ★ 결정 461: 15초 제한 · 서버 오류(5xx·JSON 아님)는 「잠깐 문제」로 던진다 — 「없는 링크」와 가른다.
+        const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+        const tm = ctl ? setTimeout(() => { try { ctl.abort(); } catch (_) {} }, 15000) : null;
+        try {
+          const resp = await fetch(apiBase + '/api/short/resolve?code=' + encodeURIComponent(shortCode), ctl ? { signal: ctl.signal } : undefined);
+          if (!resp.ok) throw new Error('short_resolve_http_' + resp.status);
+          return await resp.json();
+        } finally { if (tm) clearTimeout(tm); }
       }
       // GAS 폴백 (JSONP)
       const savedUrl = (() => { try { return JSON.parse(localStorage.getItem("reviewAppConfig") || "{}").GAS_WEB_APP_URL || ""; } catch(_){ return ""; } })();
@@ -5975,11 +6032,13 @@ function initOrderFormMode() {
       return await _jsonpGet(gasUrl + "?action=resolveShort&code=" + encodeURIComponent(shortCode), 10000);
     };
 
+    _shortLinkFailHide();
     resolveViaApi()
       .then(data => {
         if (loadingEl) loadingEl.style.display = "none";
         if (!data || !data.success) {
-          alert("유효하지 않거나 만료된 링크입니다.\n(" + (data && data.error ? data.error : "알 수 없는 오류") + ")");
+          // ★ 결정 461: 알림창 뒤 빈 화면 대신 화면 안 안내 — 서버가 「그런 코드 없음」이라고 답한 경우
+          _shortLinkFailShow("invalid");
           return;
         }
         // 옵션 유무 상관없이 → 복원된 파라미터로 URL 교체 후 폼 진입
@@ -5989,10 +6048,11 @@ function initOrderFormMode() {
         history.replaceState(null, "", newUrl);
         // 재귀 호출 (복원된 파라미터로 폼 진입)
         initOrderFormMode();
-      })
-      .catch(err => {
+      }, () => {
+        // ★ 두 번째 인자로 받는다 — 링크 확인 실패만 이 안내로 간다(폼 진입 중 오류를 「링크 확인 실패」로 잘못 말하지 않게)
         if (loadingEl) loadingEl.style.display = "none";
-        alert("링크 복원 중 오류가 발생했습니다: " + err.message);
+        // ★ 결정 461: 연결 끊김·시간 초과·서버 오류 — 영어 원문 알림 + 빈 화면 대신 [다시 시도]가 있는 안내
+        _shortLinkFailShow("transient");
       });
     return true; // 비동기 처리 중 — 일반 초기화 스킵
   }
@@ -8412,6 +8472,14 @@ async function saveIncomeInfoInline() {
    ═══════════════════════════════════════════════════ */
 
 /** 인라인 타계정 폼 토글 (추가 모드) */
+/* ★ 결정 461 — 타계정 추가·수정 칸을 연 뒤 이름 칸을 화면 가운데로(리뷰어 홈 index.html 과 같은 함수 · 폼이 화면 아래에 열려 안 보이던 것). */
+function _inlineSubFormReveal() {
+  const inp = document.getElementById("inlineSubName");
+  if (!inp) return;
+  try { inp.focus({ preventScroll: true }); } catch (_) { inp.focus(); }
+  if (inp.scrollIntoView) inp.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
 function toggleInlineSubForm() {
   const form = document.getElementById("inlineSubForm");
   if (!form) return;
@@ -8433,7 +8501,7 @@ function toggleInlineSubForm() {
   document.getElementById("inlineSubIncomeName").value = "";
   document.getElementById("inlineSubJumin").value = "";
   form.style.display = "";
-  document.getElementById("inlineSubName").focus();
+  _inlineSubFormReveal();
 }
 
 /** 인라인 타계정 폼 수정 모드 열기 */
@@ -8456,7 +8524,7 @@ function editInlineSubAccount(idx) {
   const jd = (sub.jumin || sub.residentNo || "").replace(/[^0-9]/g, "");
   document.getElementById("inlineSubJumin").value = jd.length > 6 ? jd.slice(0,6)+"-"+jd.slice(6) : jd;
   form.style.display = "";
-  document.getElementById("inlineSubName").focus();
+  _inlineSubFormReveal();
 }
 
 /** 인라인 타계정 폼 취소 */
