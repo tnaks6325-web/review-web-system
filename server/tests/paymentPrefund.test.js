@@ -10,7 +10,7 @@
  *   §6 작업별 남은 돈 — 새 방식 작업만 문구가 붙고 예전 방식·목록에 없는 작업은 아무것도 더하지 않는다 · 확인창 문구 · 「케이뱅크로」
  *   §8 (결정 452 · 2026-12-04 오후) 입금 대기 정규화 · 만들기/취소는 검증 뒤 인트라넷에 전달만(저장 0) · 오류 상태·문장 보존 · 연결 실패/키 문제 502 · 성공하면 캐시 비움
  *   §7 금지 UI — ↗ 아이콘·이니셜 아바타·체크박스 없음 · 이 화면의 쓰기 호출은 입금 대기 만들기·취소 두 주소뿐
- *   §9 입금 대기 화면 — 고르기(옛 인트라넷이면 꺼짐) · 합계·버튼 · 만들기(응답 유실이면 같은 req_id 재사용 · 0원 이하 막힘)·취소 · 대기 카드·경고 · 이스케이프
+ *   §9 입금 대기 화면 — 고르기(옛 인트라넷이면 꺼짐) · 합계·버튼 · 만들기(응답 유실·unknown 이면 같은 req_id 재사용 · 0원 이하 막힘)·취소 · 메시지 · 세션 끝 풀림 · 대기 카드·경고 · 이스케이프
  *
  * 실행: node tests/paymentPrefund.test.js
  */
@@ -340,13 +340,40 @@ function freshSvc() {
     assert.equal((await go(async () => jsonResp(500, { ok: false, error: '서버 오류' }))).body.error, '서버 오류');
     assert.equal((await go(async () => jsonResp(200, { ok: false, error: '거절' }))).status, 502, '2xx 인데 ok 아님');
     assert.equal((await go(async () => jsonResp(200, { id: 'x' }))).status, 502, '모양 다름 = 성공으로 접지 않는다');
-    assert.deepEqual(await go(async () => ({ ok: false, status: 500, json: async () => { throw new Error('not json'); } })), { status: 502, body: { ok: false, error: '인트라넷이 요청을 처리하지 못했습니다.' } });
+    assert.deepEqual(await go(async () => ({ ok: false, status: 500, json: async () => { throw new Error('not json'); } })), { status: 502, body: { ok: false, error: '인트라넷에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.', unknown: true } }, '읽을 수 없는 5xx = 받았는지 모름');
     const denied = { status: 502, body: { ok: false, error: '인트라넷 연결 설정(키)을 확인해 주세요.' } };
     assert.deepEqual(await go(async () => jsonResp(401, { ok: false, error: 'x' })), denied);
     assert.deepEqual(await go(async () => jsonResp(403, { ok: false, error: 'x' })), denied);
-    const down = { status: 502, body: { ok: false, error: '인트라넷에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.' } };
+    const down = { status: 502, body: { ok: false, error: '인트라넷에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.', unknown: true } };
     assert.deepEqual(await go(async () => { throw new Error('down'); }), down);
     assert.deepEqual(await go(async () => { const e = new Error('aborted'); e.name = 'AbortError'; throw e; }), down, '타임아웃');
+  });
+  await ta('§8 unknown:true — 인트라넷이 요청을 받았는지 모르는 경우(연결 실패·시간 초과·5xx·읽을 수 없는/모양 다른 2xx)에만 붙는다 · 키 오류·4xx·ok:false 거절에는 없다', async () => {
+    const svc = freshSvc();
+    const create = async impl => { global.fetch = impl; return svc.intranetPaybackPendingCreate({ reqId: 'r', items: [ITEMS[0]], expectTotal: 1, actor: '관리자' }); };
+    const cancel = async impl => { global.fetch = impl; return svc.intranetPaybackPendingCancel({ id: 'p1', actor: '관리자' }); };
+    for (const [name, f] of [['만들기', create], ['취소', cancel]]) {
+      // 모름 → 502 + unknown:true
+      let r = await f(async () => { throw new Error('ECONNREFUSED'); });
+      assert.equal(r.status, 502, name + ' 연결 실패'); assert.strictEqual(r.body.unknown, true); assert.equal(r.body.ok, false);
+      r = await f(async () => { const e = new Error('aborted'); e.name = 'AbortError'; throw e; });
+      assert.equal(r.status, 502, name + ' 시간 초과'); assert.strictEqual(r.body.unknown, true);
+      for (const st of [500, 502, 503, 504]) { r = await f(async () => jsonResp(st, { ok: false, error: '서버 오류' })); assert.equal(r.status, 502, name + ' ' + st); assert.strictEqual(r.body.unknown, true, name + ' ' + st); assert.equal(r.body.error, '서버 오류', '인트라넷 문장은 보존'); }
+      r = await f(async () => ({ ok: false, status: 500, json: async () => { throw new Error('bad json'); } })); assert.equal(r.status, 502); assert.strictEqual(r.body.unknown, true, name + ' 5xx 본문 파싱 실패');
+      r = await f(async () => ({ ok: true, status: 200, json: async () => { throw new Error('bad json'); } })); assert.equal(r.status, 502); assert.strictEqual(r.body.unknown, true, name + ' 2xx 본문 파싱 실패');
+      r = await f(async () => jsonResp(200, { id: 'x' })); assert.equal(r.status, 502); assert.strictEqual(r.body.unknown, true, name + ' 2xx 모양 다름');
+      // 분명한 거절·키 오류 → unknown 없음
+      for (const st of [400, 404, 409, 422]) { r = await f(async () => jsonResp(st, { ok: false, error: '거절' })); assert.equal(r.status, st, name + ' ' + st); assert.ok(!('unknown' in r.body), name + ' ' + st + ' unknown 없음'); }
+      r = await f(async () => ({ ok: false, status: 409, json: async () => { throw new Error('bad json'); } })); assert.equal(r.status, 409); assert.ok(!('unknown' in r.body), name + ' 읽을 수 없는 4xx 도 분명한 거절');
+      r = await f(async () => jsonResp(200, { ok: false, error: '거절' })); assert.equal(r.status, 502); assert.ok(!('unknown' in r.body), name + ' 2xx ok:false = 분명한 거절');
+      for (const st of [401, 403]) { r = await f(async () => jsonResp(st, {})); assert.equal(r.status, 502); assert.ok(!('unknown' in r.body), name + ' 키 오류 ' + st); assert.equal(r.body.error, '인트라넷 연결 설정(키)을 확인해 주세요.'); }
+      r = await f(async () => jsonResp(200, { ok: true, id: 'p', amount: 1 })); assert.equal(r.status, 200); assert.ok(!('unknown' in r.body), name + ' 성공');
+    }
+    // 검증 실패 400 은 인트라넷에 안 보낸 것이라 unknown 없음
+    const bad = await svc.intranetPaybackPendingCreate({ reqId: '', items: [], expectTotal: 1 }); assert.equal(bad.status, 400); assert.ok(!('unknown' in bad.body));
+    // 돌려준 본문을 바꿔도 다음 응답에 새지 않는다(공유 상수가 오염되지 않는다)
+    const a = await create(async () => { throw new Error('x'); }); a.body.extra = 1;
+    const b = await create(async () => { throw new Error('x'); }); assert.ok(!('extra' in b.body), '상수가 오염되지 않는다');
   });
   await ta('§8 취소 — 검증(id) · 주소·본문·헤더 · 거절 상태 보존 · 연결 실패 502', async () => {
     const svc = freshSvc();
@@ -763,6 +790,23 @@ function freshSvc() {
     await q.run('_pmPreCreate()');
     assert.equal(idsOf(q)[2], qi[1], '같은 고르기는 순서가 달라도 같은 번호');
     assert.equal(q.run('STATE.pmPreReq'), null);
+    // 서버가 {ok:false, unknown:true} 로 답해도(인트라넷이 받았는지 모름: 연결 실패·시간 초과·5xx) 예외와 똑같이 번호를 유지한다
+    let u = 0;
+    const w = mkPre(PST, () => { u++; return u === 1 ? { ok: false, error: '인트라넷에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.', unknown: true } : { ok: true, id: 'p', amount: 500000 }; });
+    w.sel(['work|S1|T1']);
+    await w.run('_pmPreCreate()');
+    assert.equal(w.run('_pmPreMsg.bad'), true);
+    assert.match(w.run('_pmPreMsg.text'), /인트라넷이 받았는지 확인하지 못했습니다/, '서버 문장 대신 「받았는지 확인하지 못했습니다」 안내');
+    assert.equal(w.run('STATE.pmPreReq.id'), idsOf(w)[0], 'unknown:true 응답 → 번호 유지');
+    assert.deepEqual(selKeys(w), ['work|S1|T1'], '고른 것 유지');
+    await w.run('_pmPreCreate()');
+    assert.equal(idsOf(w)[0], idsOf(w)[1], 'unknown:true 뒤 다시 눌러도 같은 req_id');
+    assert.equal(w.run('STATE.pmPreReq'), null, '성공하면 버린다');
+    // unknown 이 아닌 거절({ok:false}, unknown 없음/false)은 번호를 버린다
+    for (const rej of [{ ok: false, error: 'x' }, { ok: false, error: 'x', unknown: false }]) {
+      const v = mkPre(PST, () => rej); v.sel(['work|S1|T1']); await v.run('_pmPreCreate()');
+      assert.equal(v.run('STATE.pmPreReq'), null, JSON.stringify(rej) + ' → 번호 버림');
+    }
     // 인트라넷이 JSON 으로 거절({ok:false}) — 번호를 버리므로 다시 누르면 새 번호
     let m = 0;
     const r = mkPre(PST, () => { m++; return m === 1 ? { ok: false, error: '이미 담긴 항목이 있습니다' } : { ok: true, id: 'p', amount: 500000 }; });
@@ -850,6 +894,45 @@ function freshSvc() {
     // _pmPrePicked 는 pending_id 줄을 돌려주지 않는다
     const r = mkPre(PST); r.sel(['work|S7|T7', 'work|S1|T1', 'manual|77']);
     assert.deepEqual(vm_json(r.run('JSON.stringify(_pmPrePicked(STATE.pmPrefund).map(_pmPreItemKey))')), ['work|S1|T1', 'manual|77']);
+  });
+  await ta('§9 (i) 고를 줄이 하나도 없어 [입금 대기로 만들기] 칸이 안 그려져도 메시지(취소 실패/성공)는 목록 안에 보인다', async () => {
+    const ALLHELD = { ...PST, todayItems: [HELD, { ...HELD, label: '대기 중 작업 2', sheet_id: 'S8', tab_name: 'T8', pending_id: 'pend-2' }],
+      pendings: [{ id: 'pend-1', amount: 1400000, source: 'review-web', created_at: 1764800000000, state: 'waiting', done_at: null, tran_date: null, tran_time: null, items: [] }] };
+    const p = mkPre(ALLHELD, () => ({ ok: false, error: '이미 보냄 완료된 대기입니다.' }));
+    const before = p.run('_pmPrefundHtml()');
+    assert.doesNotMatch(before, /입금 대기로 만들기/, '고를 줄이 없으면 만들기 칸이 없다');
+    assert.doesNotMatch(before, /이미 보냄 완료된 대기입니다/);
+    await p.run('_pmPreCancel("pend-1")');
+    const after = p.run('_pmPrefundHtml()');
+    assert.doesNotMatch(after, /입금 대기로 만들기/);
+    assert.match(after, /<div class="pmpre-line warn">이미 보냄 완료된 대기입니다\.<\/div>/, '취소 거절 문장이 목록 안에 보인다');
+    // 성공 문장은 ok 로
+    const q = mkPre(ALLHELD, () => ({ ok: true }));
+    await q.run('_pmPreCancel("pend-1")');
+    assert.match(q.run('_pmPrefundHtml()'), /<div class="pmpre-line ok">입금 대기를 취소했습니다<\/div>/);
+    // 고를 줄이 있으면 문장은 만들기 칸 안(span)에만 — 같은 문장이 두 번 나오지 않는다
+    const r = mkPre(PST, () => ({ ok: false, error: '이미 보냄 완료된 대기입니다.' }));
+    await r.run('_pmPreCancel("p1")');
+    const out = r.run('_pmPrefundHtml()');
+    assert.equal((out.match(/이미 보냄 완료된 대기입니다/g) || []).length, 1);
+    assert.match(out, /<span class="pmpre-msg bad">이미 보냄 완료된 대기입니다\.<\/span>/);
+    // 옛 인트라넷(고르기 꺼짐)에서는 문장 칸을 그리지 않는다
+    const o = mkPre({ ...PST, pendings: null }); o.run('_pmPreMsg = { text: "남은 문장", bad: true };');
+    assert.doesNotMatch(o.run('_pmPrefundHtml()'), /남은 문장/);
+  });
+  await ta('§9 (j) 세션이 끝나면(_dropSession) 만드는 중·메시지 상태를 푼다 — 다시 로그인하면 버튼이 풀린다', async () => {
+    const m = html.match(/function _dropSession\(msg\)\{\s*(try\{[^\n]*?\}catch\(_\)\{ \})/);
+    assert.ok(m, '_dropSession 첫 줄');
+    assert.match(m[1], /_pmPreBusy=false;\s*_pmPreMsg=\{ text:'', bad:false \};/, '첫 줄에서 풀어 준다(뒤 코드가 예외로 끊겨도 풀리게)');
+    // 실제로 실행해 확인 — 그 첫 문장만 같은 vm 에서 돌린다
+    const p = mkPre(PST);
+    p.run('_pmPreBusy = true; _pmPreMsg = { text: "남은 문장", bad: true };');
+    assert.equal(p.run('_pmPreBusy'), true);
+    p.run('(function(){ ' + m[1] + ' })()');
+    assert.equal(p.run('_pmPreBusy'), false, '_dropSession 뒤 만드는 중 아님');
+    assert.deepEqual(vm_json(p.run('JSON.stringify(_pmPreMsg)')), { text: '', bad: false });
+    p.sel(['work|S1|T1']);
+    assert.match(p.run('_pmPreActionHtml(STATE.pmPrefund)'), /<button class="btn pmpre-go"\s+onclick="_pmPreCreate\(\)">입금 대기로 만들기/, '버튼 활성');
   });
   await ta('§9 (h) 취소 — 주소 /api/trackb/payment/prefund/pending/<encodeURIComponent(id)>/cancel · POST · 성공이면 다시 받기 · 실패면 오류 문장', async () => {
     const p = mkPre(PST, () => ({ ok: true }));

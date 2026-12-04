@@ -1500,7 +1500,9 @@ async function intranetPaybackPrefund({ force = false } = {}) {
 /* 입금관리 「입금 대기」 만들기·취소(결정 452 · 2026-12-04 오후) — 저장은 인트라넷 한 곳. 리뷰웹은 검증해서 전달만 한다(리뷰웹 DB 쓰기 0).
    인트라넷 POST /api/review-paybacks/pendings · POST /api/review-paybacks/pendings/:id/cancel (같은 서버간 키 X-Api-Key).
    돌려주는 값 = { status, body } — 라우트가 같은 상태로 답한다. 인트라넷 오류 메시지·상태는 보존하고, 연결 실패·키 문제는 502 로 접는다. */
-const PAYBACK_PENDING_UNREACHABLE = { status: 502, body: { ok: false, error: '인트라넷에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.' } };
+// unknown:true = 인트라넷이 요청을 받았는지 모르는 경우(연결 실패·시간 초과·5xx·읽을 수 없는 응답) — 화면은 같은 요청 번호로 다시 확인해야 한다(두 번 만들어지지 않게).
+//   키 오류(PAYBACK_PENDING_DENIED)와 인트라넷이 분명히 거절한 응답(4xx · ok:false)에는 붙이지 않는다.
+const PAYBACK_PENDING_UNREACHABLE = { status: 502, body: { ok: false, error: '인트라넷에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.', unknown: true } };
 const PAYBACK_PENDING_DENIED = { status: 502, body: { ok: false, error: '인트라넷 연결 설정(키)을 확인해 주세요.' } };
 function _pendingBad(error) { return { status: 400, body: { ok: false, error } }; }
 function _pendingActor(actor) { return (typeof actor === 'string' ? actor.trim() : '').slice(0, 40) || '리뷰웹'; }
@@ -1529,7 +1531,7 @@ async function _intranetPendingPost(path, body) {
   const timer = setTimeout(() => ctrl.abort(), 15000);
   try {
     const resp = await fetch(`${_intranetBase()}${path}`, { method: 'POST', signal: ctrl.signal, headers: { ..._intranetHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (resp.status === 401 || resp.status === 403) return PAYBACK_PENDING_DENIED;
+    if (resp.status === 401 || resp.status === 403) return { status: PAYBACK_PENDING_DENIED.status, body: { ...PAYBACK_PENDING_DENIED.body } };
     let j = null;
     try { j = await resp.json(); } catch { j = null; }
     if (resp.ok && j && j.ok === true) {
@@ -1540,12 +1542,15 @@ async function _intranetPendingPost(path, body) {
       if (typeof j.already === 'boolean') out.already = j.already;
       return { status: 200, body: out };
     }
-    const msg = (j && typeof j.error === 'string' && j.error.trim()) ? j.error.slice(0, 200) : '인트라넷이 요청을 처리하지 못했습니다.';
-    // 인트라넷의 400대 거절은 같은 상태로, 그 밖(5xx · 2xx 인데 ok 아님 · 모양 다름)은 502
-    return { status: !resp.ok && resp.status >= 400 && resp.status < 500 ? resp.status : 502, body: { ok: false, error: msg } };
+    const msg = (j && typeof j.error === 'string' && j.error.trim()) ? j.error.slice(0, 200) : '';
+    // 분명한 거절 — 인트라넷의 4xx(읽을 수 없는 본문이어도 4xx 는 만들지 않은 것) · 2xx 인데 JSON 이 ok:false 라고 말한 경우: 상태·문장 보존, unknown 없음
+    if (!resp.ok && resp.status >= 400 && resp.status < 500) return { status: resp.status, body: { ok: false, error: msg || '인트라넷이 요청을 처리하지 못했습니다.' } };
+    if (resp.ok && j && j.ok === false) return { status: 502, body: { ok: false, error: msg || '인트라넷이 요청을 처리하지 못했습니다.' } };
+    // 그 밖(5xx · 2xx 인데 읽을 수 없거나 모양 다름) = 받았는지 모른다 → 502 + unknown:true (인트라넷 오류 문장이 있으면 보존)
+    return { status: 502, body: { ok: false, error: msg || PAYBACK_PENDING_UNREACHABLE.body.error, unknown: true } };
   } catch (e) {
     logger.warn(`[trackB] 인트라넷 입금 대기 전달 실패(${path.replace(/[0-9a-zA-Z_-]{20,}/g, ':id')}): ${e.message}`);
-    return PAYBACK_PENDING_UNREACHABLE;
+    return { status: PAYBACK_PENDING_UNREACHABLE.status, body: { ...PAYBACK_PENDING_UNREACHABLE.body } };   // 공유 상수를 그대로 내주지 않는다(받는 쪽이 고쳐도 다음 응답에 새지 않게)
   } finally { clearTimeout(timer); }
 }
 async function intranetPaybackPendingCreate(args) {
