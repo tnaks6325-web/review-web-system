@@ -5976,11 +5976,11 @@ function _shortLinkFailHide() { const el = document.getElementById("shortLinkFai
 function _shortLinkFailShow(kind) {
   _shortLinkFailHide();
   const invalid = kind === "invalid";
-  const box = document.createElement("div");
-  box.id = "shortLinkFail";
-  box.setAttribute("role", "alert");
-  box.style.cssText = "position:fixed;inset:0;z-index:9998;background:#fff;display:flex;align-items:center;justify-content:center;padding:24px";
-  box.innerHTML =
+  const ov = document.createElement("div");
+  ov.id = "shortLinkFail";
+  ov.setAttribute("role", "alert");
+  ov.style.cssText = "position:fixed;inset:0;z-index:9998;background:#fff;display:flex;align-items:center;justify-content:center;padding:24px";
+  ov.innerHTML =
     '<div style="max-width:340px;width:100%;text-align:center">' +
       '<div style="font-size:2rem;margin-bottom:10px" aria-hidden="true">' + (invalid ? "🔗" : "📡") + '</div>' +
       '<div style="font-size:1.05rem;font-weight:700;color:#1d1d1f;margin-bottom:8px">' + (invalid ? "링크를 열 수 없어요" : "링크를 확인하지 못했어요") + '</div>' +
@@ -5992,7 +5992,8 @@ function _shortLinkFailShow(kind) {
         '<button type="button" class="' + (invalid ? "btn-primary" : "btn-ghost") + '" id="shortLinkHome" style="width:100%;justify-content:center">홈으로 가기</button>' +
       '</div>' +
     '</div>';
-  document.body.appendChild(box);
+  document.body.appendChild(ov);
+  _ofFramePlace(ov);   // 화면 고정 창 공용 규칙(틀 안이면 보이는 자리에 · 틀 밖이면 무동작)
   const retry = document.getElementById("shortLinkRetry");
   if (retry) retry.onclick = () => { _shortLinkFailHide(); initOrderFormMode(); };
   document.getElementById("shortLinkHome").onclick = () => { location.href = "/"; };

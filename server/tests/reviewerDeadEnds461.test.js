@@ -84,6 +84,7 @@ function fakeDom() {
       // 성공 뒤 다시 부를 때(?s=…)는 로그인 화면 갈래로 간다 — 그 갈래가 부르는 것만 흉내
       _EMBED_CTX: null, _PREVIEW_MODE: false, APP_CONFIG: {}, _loadAuthSession: () => null,
       showScreen() {}, _switchAuthTab() {}, _embedPost() {}, showToast() {},
+      _ofFramePlace: () => false,   // 화면 고정 창 공용 자리잡기(틀 밖 = 무동작)
     };
     Object.defineProperty(sb, 'location', { value: { get search() { return search; }, pathname: '/search.html', set href(v) { nav.push(v); } } });
     sb.window = sb;
