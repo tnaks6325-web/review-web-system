@@ -883,7 +883,7 @@
 #recruitModal .ig-msg.warn{color:#B45309}
 #recruitModal .ig-msg.bad{color:#DC2626}
 #recruitModal .ig-msg.ok{color:#15803D}
-/* ★ 결정 462 — 관리자 창 영수증 사진 칸(기존 사진 칸 클래스 그대로 · 줄바꿈 격자 · 많으면 스크롤) */
+/* ★ 결정 459 — 관리자 창 영수증 사진 칸(기존 사진 칸 클래스 그대로 · 줄바꿈 격자 · 많으면 스크롤) */
 #recruitModal .rcp-wrap{margin-top:10px;padding-top:10px;border-top:1px dashed #CBD5E1}
 #recruitModal .rcp-wrap,#recruitModal .rcp-wrap *{box-sizing:border-box}
 #recruitModal .rcp-h{font-size:.82rem;color:#0F766E;margin-bottom:6px}

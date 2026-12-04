@@ -1,5 +1,5 @@
 /**
- * 결정 462 — 관리자 공고 수정 창에서 영수증 붙이기·빼기(`POST /api/campaign/admin/:id/receipts`) + 인트라넷이 영수증 목록을 따라가는 짝(새 창 표시 `bidir.receipts` 검사).
+ * 결정 459 — 관리자 공고 수정 창에서 영수증 붙이기·빼기(`POST /api/campaign/admin/:id/receipts`) + 인트라넷이 영수증 목록을 따라가는 짝(새 창 표시 `bidir.receipts` 검사).
  *  ① 어긋남 재현(RED) — 관리자가 붙인 뒤 옛 창의 원본 수정이 붙인 영수증을 조용히 빼지 않는다(스위치 on: receipt_window_outdated 409 · 쓰기 0)
  *  ② 스위치 off = 종전 동작 100% (관리자 입구 닫힘 · 인트라넷발 영수증 저장 종전 그대로)
  *  ③ 관리자 붙이기·빼기 — 한 실행부(444)를 공유 저장(origin rw_admin) 안에서 · 원본 번호 불변 · 응답에 파일 번호 0
@@ -99,7 +99,7 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
 
 
 (async () => {
-  console.log('\n▶ 결정 462 — 관리자 공고 수정 창 영수증 붙이기·빼기 + 인트라넷 새 창 표시 검사\n');
+  console.log('\n▶ 결정 459 — 관리자 공고 수정 창 영수증 붙이기·빼기 + 인트라넷 새 창 표시 검사\n');
   const wdog = setTimeout(() => { console.error('❌ 시험이 멈췄다'); process.exit(2); }, 280000);
   const wk = require('../src/utils/workKind');
   const shipped = wk.NOT_READY_WORK_KINDS.slice();
@@ -183,10 +183,10 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
     const srev = async () => Number((await rowOf(C.wo.id)).source_revision);
     const fl = ids => ids.map(file_id => ({ file_id }));
 
-    const runChain = async (method, p, { token, params = {}, query = {}, body = {} } = {}) => {
-      const layer = campaignRoutes.stack.find(l => l.route && l.route.path === p && l.route.methods[method]);
+    const runChain = async (method, p, { token, params = {}, query = {}, body = {}, router = campaignRoutes, baseUrl = '/api/campaign' } = {}) => {
+      const layer = router.stack.find(l => l.route && l.route.path === p && l.route.methods[method]);
       assert(layer, '라우트: ' + method + ' ' + p);
-      const res = fakeRes(); const req = { body, params, query, headers: token ? { authorization: 'Bearer ' + token } : {}, ip: '127.0.0.1', baseUrl: '/api/campaign', path: p, get: () => '', method: method.toUpperCase() };
+      const res = fakeRes(); const req = { body, params, query, headers: token ? { authorization: 'Bearer ' + token } : {}, ip: '127.0.0.1', baseUrl, path: p, get: () => '', method: method.toUpperCase() };
       const hs = layer.route.stack.map(s => s.handle);
       let i = 0;
       await new Promise(resolve => {
@@ -394,6 +394,57 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
       const other = await runChain('get', '/admin/:id/receipt-image', { token: tok('admin'), params: { id: 'camp_nope' }, query: { no: '3' } });
       t('다른(없는) 공고 = 404 · 드라이브 읽기 0', other.statusCode === 404 && dl.length === 0, other.statusCode);
     } finally { drive.downloadFile = realDl; }
+
+    /* ── 13) 워크데스크 길(Track B 프록시) — 이 창은 실제로 /api/trackb/campaigns 로 열린다 ── */
+    console.log('\n13) 워크데스크 길 — /api/trackb/campaigns/:id/receipts · receipt-image · /api/trackb/receipt-review-image');
+    {
+      const tb = require('../src/routes/trackB.routes');
+      const TB = { router: tb, baseUrl: '/api/trackb' };
+      const sso = (role, extra = {}) => jwt.sign({ name: 'sso-' + role, role, id: 11, via: 'intranet', ...extra }, process.env.JWT_SECRET, { expiresIn: '1h' });
+      const b13 = await snap(C.wo.id);
+      const noA = await runChain('post', '/campaigns/:id/receipts', { ...TB, params: { id: C.campId }, body: { append: fl([FID(61)]) } });
+      t('무인증 = 401 · 쓰기 0', noA.statusCode === 401 && (await snap(C.wo.id)) === b13, noA.body);
+      const stf = await runChain('post', '/campaigns/:id/receipts', { ...TB, token: sso('staff'), params: { id: C.campId }, body: { append: fl([FID(61)]) } });
+      t('★ 직원(staff · 인트라넷 SSO) = 403 · 쓰기 0 — 반영은 관리자만', stf.statusCode === 403 && (await snap(C.wo.id)) === b13, stf.body);
+      const adv = await runChain('post', '/campaigns/:id/receipts', { ...TB, token: jwt.sign({ name: '업체', role: 'advertiser', id: 9 }, process.env.JWT_SECRET, { expiresIn: '1h' }), params: { id: C.campId }, body: { append: fl([FID(61)]) } });
+      t('★ 업체 토큰 = 403 · 쓰기 0', adv.statusCode === 403 && (await snap(C.wo.id)) === b13, adv.body);
+      const okSso = await runChain('post', '/campaigns/:id/receipts', { ...TB, token: sso('admin'), params: { id: C.campId }, body: { append: fl([FID(61)]) } });
+      t('★★★ 관리자(admin · 인트라넷 SSO 토큰)가 워크데스크 경로로 붙이기 = 200 · 불변식', okSso.statusCode === 200 && okSso.body && okSso.body.ok === true && (await invariant(C.wo.id)).ok && !hasFileId(okSso.body), okSso.body || (okSso.error && okSso.error.stack));
+      // 상세: 직원은 칸을 보되 잠김(role) · 관리자는 열림
+      const dStaff = await runChain('get', '/campaigns/:id', { ...TB, token: sso('staff'), params: { id: C.campId } });
+      const rsS = dStaff.body && dStaff.body.receiptSpec;
+      t('★ 직원이 연 공고 상세: items 는 보이고 admin_edit = {ok:false, reason:role} + 안내 문구', rsS && Array.isArray(rsS.items) && rsS.admin_edit && rsS.admin_edit.ok === false && rsS.admin_edit.reason === 'role' && /관리자만/.test(rsS.admin_edit.message || ''), rsS && rsS.admin_edit);
+      const dAdm = await runChain('get', '/campaigns/:id', { ...TB, token: sso('admin'), params: { id: C.campId } });
+      t('관리자(SSO)가 연 공고 상세: admin_edit = {ok:true}', dAdm.body && dAdm.body.receiptSpec && dAdm.body.receiptSpec.admin_edit && dAdm.body.receiptSpec.admin_edit.ok === true, dAdm.body && dAdm.body.receiptSpec && dAdm.body.receiptSpec.admin_edit);
+      // 썸네일 프록시
+      const drive2 = require('../src/services/drive.service'); const dl2 = []; const realDl2 = drive2.downloadFile;
+      drive2.downloadFile = async id => { dl2.push(id); return { mimeType: 'image/png', buffer: Buffer.from('PNG') }; };
+      try {
+        const img = await runChain('get', '/campaigns/:id/receipt-image', { ...TB, token: sso('admin'), params: { id: C.campId }, query: { no: '3' } });
+        t('★ 워크데스크 썸네일(관리자 SSO) = 200 · no-store', img.statusCode === 200 && /no-store/.test(img.headers['Cache-Control'] || '') && dl2.length === 1, { st: img.statusCode, dl2 });
+        dl2.length = 0;
+        const imgS = await runChain('get', '/campaigns/:id/receipt-image', { ...TB, token: sso('staff'), params: { id: C.campId }, query: { no: '3' } });
+        t('★ 직원 SSO 는 썸네일 입구 403 · 드라이브 읽기 0', imgS.statusCode === 403 && dl2.length === 0, imgS.statusCode);
+      } finally { drive2.downloadFile = realDl2; }
+      // 올리기 프록시 — 직원도(올리기만) · 직접 입구는 SSO 를 계속 거절(결정 420 규율 불변)
+      process.env.RECEIPT_REVIEW_FOLDER_ID = 'fake-folder';
+      const up2 = []; const realUp = drive2.uploadFileBase64;
+      drive2.uploadFileBase64 = async (b64, name, mime, folder, opts) => { up2.push({ name, mime, folder, opts }); return { id: 'fake_receipt_rae_up_' + String(up2.length).padStart(4, '0') + '_abcdefghij' }; };
+      try {
+        const img1 = { imageBase64: Buffer.from('x').toString('base64'), mimeType: 'image/png', fileName: 'a.png' };
+        const upS = await runChain('post', '/receipt-review-image', { ...TB, token: sso('staff'), body: img1 });
+        t('★★ 워크데스크 올리기 프록시: 직원(SSO)도 올릴 수 있다 → {ok,id} · 드라이브 공개 권한 끔(shareAnyone:false) · 비공개 목록에 기록', upS.statusCode === 200 && upS.body && upS.body.ok === true && /^fake_receipt_rae_up_/.test(upS.body.id || '') && up2[0] && up2[0].opts && up2[0].opts.shareAnyone === false && (await q(`SELECT 1 FROM receipt_review_files WHERE file_id = $1`, [upS.body.id])).rows.length === 1, upS.body || (upS.error && upS.error.stack));
+        const advUp = await runChain('post', '/receipt-review-image', { ...TB, token: jwt.sign({ name: '업체', role: 'advertiser', id: 9 }, process.env.JWT_SECRET, { expiresIn: '1h' }), body: img1 });
+        t('★ 업체 토큰 올리기 프록시 = 403 · 드라이브 올리기 0', advUp.statusCode === 403 && up2.length === 1, advUp.statusCode);
+        const noUp = await runChain('post', '/receipt-review-image', { ...TB, body: img1 });
+        t('무인증 올리기 프록시 = 401 · 드라이브 올리기 0', noUp.statusCode === 401 && up2.length === 1, noUp.statusCode);
+        const ordR = require('../src/routes/order.routes');
+        const direct = await call(handlerOf(ordR, 'post', '/receipt-review-image'), { body: img1, headers: { authorization: 'Bearer ' + sso('admin') }, intake: false });
+        t('★★★ 직접 입구(/api/order/receipt-review-image)는 SSO 토큰을 계속 거절(401) — 표시는 프록시가 서버 안에서만 붙인다(결정 420 규율 불변)', direct.statusCode === 401 && up2.length === 1, direct.statusCode);
+        const spoof = await call(handlerOf(ordR, 'post', '/receipt-review-image'), { body: { ...img1, _trackbReceiptUploader: true }, headers: { authorization: 'Bearer ' + sso('staff'), '_trackbReceiptUploader': 'true' }, intake: false });
+        t('★ 본문·헤더로 표시를 흉내 내도 소용없다(own-property 만 인정) = 401', spoof.statusCode === 401 && up2.length === 1, spoof.statusCode);
+      } finally { drive2.uploadFileBase64 = realUp; delete process.env.RECEIPT_REVIEW_FOLDER_ID; }
+    }
   } finally {
     sse.broadcast = realBroadcast;
     delete process.env.BIDIR_HARD_OFF;
@@ -410,6 +461,9 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
   t('★★★ 새 입구는 `_receiptAppendStep` + `applySharedPatch(origin rw_admin)` 만 쓴다 · `applyReceiptEditInTx` 직접 호출 0(실행부 한 곳)', /_receiptAppendStep\(/.test(handlerSrc) && /applySharedPatch\(/.test(handlerSrc) && /origin: 'rw_admin'/.test(handlerSrc) && !/applyReceiptEditInTx\(/.test(handlerSrc) && (ord.match(/applyReceiptEditInTx\(/g) || []).length === 1);
   t('★★★ 새 입구는 인트라넷 PUT /intake/source 를 부르지 않고 source_revision 을 쓰지 않는다', !/intake\/source|source_revision|sourceRevision/.test(handlerSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')));
   t('★ 반영 입구는 adminOrMasterMiddleware(직원 불가) · 썸네일 입구도 같다', /router\.post\('\/admin\/:id\/receipts', authMiddleware, adminOrMasterMiddleware/.test(cmp) && /router\.get\('\/admin\/:id\/receipt-image', authMiddleware, adminOrMasterMiddleware/.test(cmp));
+  const tbSrc = S('src/routes/trackB.routes.js');
+  t('★ 워크데스크 프록시: 반영·썸네일 = adminOrMasterMiddleware · 올리기 = authMiddleware+internalMiddleware+campaignEditorMiddleware(그 뒤에만 표시를 붙인다)', /router\.post\('\/campaigns\/:id\/receipts', authMiddleware, adminOrMasterMiddleware/.test(tbSrc) && /router\.get\('\/campaigns\/:id\/receipt-image', authMiddleware, adminOrMasterMiddleware/.test(tbSrc) && /router\.post\('\/receipt-review-image', authMiddleware, internalMiddleware, campaignEditorMiddleware/.test(tbSrc));
+  t('★ 올리기 표시(_trackbReceiptUploader)는 own-property 만 인정하고 order.routes 의 한 곳에서만 읽는다', (ord.match(/req\._trackbReceiptUploader === true/g) || []).length === 1 && /hasOwnProperty\.call\(req, '_trackbReceiptUploader'\)/.test(ord) && (tbSrc.match(/defineProperty\(req, '_trackbReceiptUploader'/g) || []).length === 1);
   t('★ 열림 판정은 receiptAdminEditGate 한 곳(상세 응답과 입구가 같은 함수)', /receiptAdminEditGate\(/.test(handlerSrc) && /receiptAdminEditGate\(/.test(cmp) && (S('src/utils/receiptPool.js').match(/function receiptAdminEditGate/g) || []).length === 1);
   t('★ 썸네일 입구는 번호(pool_seq)로만 찾고 파일 번호를 응답·주소에 싣지 않는다', /pool_seq = \$2/.test(cmp) && !/req\.query\.(file|id|fileId)/.test(cmp.slice(cmp.indexOf("'/admin/:id/receipt-image'"), cmp.indexOf("'/admin/:id/receipt-image'") + 1800)));
   t('★ 새 스위치 receipt_admin_edit 는 기본 off · 모르는 값도 off', require('../src/utils/bidirSwitch').parseBidirSetting('{"in2rw":"apply","push":"on","receipt_admin_edit":"yes"}').receipt_admin_edit === 'off' && require('../src/utils/bidirSwitch').parseBidirSetting('{}').receipt_admin_edit === 'off');

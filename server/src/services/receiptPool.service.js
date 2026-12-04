@@ -565,7 +565,7 @@ async function receiptTakenStatusForWorkOrder(db, workOrderId) {
 }
 
 /**
- * ★ 결정 462 — 관리자 공고 수정 창이 영수증 칸을 그리는 재료: [{ no(= pool_seq · 영수증 번호), taken }] (빠진(cancelled) 영수증 제외 · 번호 순).
+ * ★ 결정 459 — 관리자 공고 수정 창이 영수증 칸을 그리는 재료: [{ no(= pool_seq · 영수증 번호), taken }] (빠진(cancelled) 영수증 제외 · 번호 순).
  *   ★ **파일 번호를 싣지 않는다**(번호로 가리킨다) · 판정 = `receiptTakenSql` 하나(위 상태 함수·빼기 실행부와 같은 SQL 조각 — 사본 금지).
  *   ★ 실패 = null — 호출부가 칸을 싣지 않고 화면은 「확인 못 함」(안 갔다로 꾸미지 않는다 · [영수증 반영] 잠금).
  */
@@ -747,7 +747,7 @@ async function assertListMatchesPool(db, workOrderId, optionsJson) {
 }
 
 module.exports = {
-  receiptTakenStatusForWorkOrder, receiptItemsForWorkOrder, receiptFilesByNo,   // 결정 462
+  receiptTakenStatusForWorkOrder, receiptItemsForWorkOrder, receiptFilesByNo,   // 결정 459
   registerReceiptUpload, unregisteredFiles, isRegisteredReceiptFile,
   insertPool, isReceiptPoolTab, isReceiptPoolCampaign, isPoolBoundRow, poolBoundSeqs, poolBoundRowSql,
   poolForTab, poolCounts, fileForRow, verifyRowsMatchPool, repairPoolIfMissing, sendReceiptImage,

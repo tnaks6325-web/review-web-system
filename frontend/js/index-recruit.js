@@ -3964,7 +3964,7 @@ function _rfApplyBookingUi(isBooking, kind) {
   }
   card.hidden = false;
   card.innerHTML = kind === "receipt" ? _rfRenderReceiptCard(window._rfReceiptSpec || null) : _rfRenderBookingCard(window._rfBookingSpec || null);
-  if (kind === "receipt") _rcpRender();   // ★ 결정 462 — 영수증 사진 칸(칸이 없는 화면은 아무 일도 안 한다)
+  if (kind === "receipt") _rcpRender();   // ★ 결정 459 — 영수증 사진 칸(칸이 없는 화면은 아무 일도 안 한다)
 }
 /** 🧾 결정 434 — 영수증리뷰 안내 카드(보기 전용). 재료 = 프리필의 receipt(서버 receiptSpecForScreen · 영수증 파일 번호 없음). */
 function _rfRenderReceiptCard(spec) {
@@ -3986,13 +3986,13 @@ function _rfRenderReceiptCard(spec) {
     + row("영수증", `<b>${Number(spec.total) || 0}장</b> = 모집 ${Number(spec.total) || 0}명 <span style="color:#64748B">(참여하는 순간 한 장씩 자동 배정)</span>`)
     + row("리뷰 기한", `참여한 날 + ${Number(spec.reviewDeadlineDays) || 3}일`)
     + warn
-    + (_rcpEnabled(spec) ? '<div id="rf_rcp_wrap" class="rcp-wrap"></div>' : "");   // ★ 결정 462 — 영수증 사진 칸(관리자 창 · 서버가 admin_edit 를 내렸을 때만)
+    + (_rcpEnabled(spec) ? '<div id="rf_rcp_wrap" class="rcp-wrap"></div>' : "");   // ★ 결정 459 — 영수증 사진 칸(관리자 창 · 서버가 admin_edit 를 내렸을 때만)
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════════════
-   ★★★ 결정 462 — 관리자 공고 수정 창의 영수증 사진 칸(붙이기·빼기·보기) + 따로 [영수증 반영]
+   ★★★ 결정 459 — 관리자 공고 수정 창의 영수증 사진 칸(붙이기·빼기·보기) + 따로 [영수증 반영]
    · 모양 = 기존 사진 칸(_igRender 의 .ig-thumb · .ig-n · .ig-x · .ig-add 클래스 그대로) — 다만 끌어서 순서 바꾸기 없음(영수증 번호 고정).
-   · ★★ 올리기는 **비공개 통로 `/api/order/receipt-review-image` 만** — 공개 안내 사진 통로(guide-image · _igUpload)를 부르지 않는다(결정 420 · 완화 금지).
+   · ★★ 올리기는 **비공개 통로(`/api/order/receipt-review-image` · 워크데스크는 그 프록시 `/api/trackb/receipt-review-image`) 만** — 공개 안내 사진 통로(guide-image · _igUpload)를 부르지 않는다(결정 420 · 완화 금지).
    · 보기 = 번호로 가리키는 읽기 입구(`/api/campaign/admin/:id/receipt-image?no=N`) → 헤더 인증 fetch → blob 주소(공개 주소·파일 번호 0). 닫으면 revoke.
    · 반영 = 창의 큰 [저장]과 **따로**(되돌릴 수 없는 일이라 전부-아니면-전무 한 번에). 서버 판정(`receiptSpec.admin_edit`)이 닫혀 있으면 칸은 보이되 잠긴다 — 판정 사본 없음.
    · 반영 직후 총원 입력칸·상품 표의 인원·기준 버전을 새로 맞춘다(안 맞추면 이어지는 큰 저장이 옛 총원을 보내 막다른 길).
@@ -4004,9 +4004,11 @@ const _RCP_MAX_SIDE = 2400;           // 긴 변 상한(인트라넷과 같은 �
 const _RCP_MAX_PENDING = 100;         // 한 번 반영에 붙일 수 있는 최대 장수(서버와 같은 값)
 let _rcp = null;                      // { spec, items, adds:[], rm:Set, urls:Map, hashes:Set, busy, applying, msg, kind }
 function _rcpEnabled(spec) {
-  // 관리자 화면(/api/campaign/admin)에서만 — 리뷰웹시스템[3버전](트랙B 위임 경로)에는 이 입구가 없다
-  return !!(spec && spec.admin_edit && typeof spec.admin_edit === "object" && _recruitEditId && !/\/api\/trackb\//.test(_campApi("")));
+  // 서버가 admin_edit(열림 판정)를 내린 영수증 공고 수정 창에서만(옛 서버·영수증 아님 = 칸 없음). 두 호스트 모두 — 워크데스크 모달은 /api/trackb/campaigns, 관리자 경로는 /api/campaign/admin.
+  return !!(spec && spec.admin_edit && typeof spec.admin_edit === "object" && _recruitEditId);
 }
+/** 올리기 입구 — 워크데스크(인트라넷 SSO 토큰)는 /api/order 에 직접 못 와서 Track B 프록시를 쓴다. 둘 다 같은 비공개 올리기 핸들러(결정 420) — 공개 안내 사진 통로가 아니다. */
+function _rcpUploadUrl() { return API_BASE_URL + (/\/api\/trackb\//.test(_campApi("")) ? "/api/trackb/receipt-review-image" : "/api/order/receipt-review-image"); }
 function _rcpReset() {
   if (_rcp) { _rcp.urls.forEach(u => { try { URL.revokeObjectURL(u); } catch (_) {} }); _rcp.adds.forEach(a => { if (a.src) { try { URL.revokeObjectURL(a.src); } catch (_) {} } }); if (_rcp.io) { try { _rcp.io.disconnect(); } catch (_) {} } }
   _rcp = null;
@@ -4177,7 +4179,7 @@ async function _rcpUploadOne(a) {
   a.state = "up"; _rcpRender();
   try {
     const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = rej; r.readAsDataURL(a.file); });
-    const resp = await fetch(API_BASE_URL + "/api/order/receipt-review-image", {
+    const resp = await fetch(_rcpUploadUrl(), {
       method: "POST", headers: { "Content-Type": "application/json", ..._getAuthHeaders() },
       body: JSON.stringify({ imageBase64: dataUrl.split(",")[1], mimeType: a.file.type || "image/jpeg", fileName: "admin_" + Date.now() + "_" + a.key }),
     });
@@ -4192,6 +4194,7 @@ function _rcpObserve() {
   const st = _rcpState();
   const imgs = [...document.querySelectorAll("#rf_rcp_grid img[data-rcpimg]")].filter(im => !im.getAttribute("src"));
   if (!imgs.length) return;
+  if (st.spec && st.spec.admin_edit && st.spec.admin_edit.reason === "role") return;   // 직원은 썸네일 입구(관리자 전용)를 못 연다 — 번호·표시만
   const want = no => { if (!st.urls.has(no) && !st.loading.has(no)) { st.loading.add(no); st.queue.push(no); _rcpPump(); } };
   if (typeof IntersectionObserver !== "function") { imgs.slice(0, 60).forEach(im => want(Number(im.getAttribute("data-rcpimg")))); return; }
   if (st.io) { try { st.io.disconnect(); } catch (_) {} }
@@ -4373,7 +4376,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
   _rfLinkedMiss = null; _rfSugCache = [];   // 지난 공고의 "탭 못 찾음" 사유가 새 모달에 남지 않게(로드보다 먼저)
   window._rfBookingSpec = null;   // ★ 결정 409: 지난 공고의 예약 정보가 새 공고에 남지 않게(종류 초기화보다 먼저)
   window._rfReceiptSpec = null;   // ★ 결정 434: 영수증리뷰도 같다
-  _rcpReset();   // ★ 결정 462 — 지난 공고의 영수증 사진 칸 상태(blob 주소 포함)가 새 공고에 남지 않게
+  _rcpReset();   // ★ 결정 459 — 지난 공고의 영수증 사진 칸 상태(blob 주소 포함)가 새 공고에 남지 않게
   { const _wk = document.getElementById("rf_work_kind"); if (_wk) _wk.value = ""; _rfApplyWorkKindUi(); }   // ★ 127: 종류 초기화(기본=리뷰)
   /* 저장 성공 시 버튼을 '✓ 저장됨'(비활성)으로 두고 모달을 닫으므로, 다시 열 때 되돌린다 */
   { const _sb = document.getElementById("recruitSaveBtn");
@@ -4938,7 +4941,7 @@ async function fetchProductInfo(opts) {
 }
 
 function closeRecruitModal() {
-  if (typeof _rcpReset === "function") _rcpReset();   // ★ 결정 462 — 닫으면 영수증 썸네일 blob 주소를 푼다
+  if (typeof _rcpReset === "function") _rcpReset();   // ★ 결정 459 — 닫으면 영수증 썸네일 blob 주소를 푼다
   const modal = document.getElementById("recruitModal");
   window.RecruitModal?.closeStartDateCalendar?.();
   modal.classList.add("hidden");
@@ -7158,7 +7161,7 @@ async function saveRecruitPostImpl() {
 // callable even when the host page's script scope is isolated.
 async function saveRecruitPost() {
   try {
-    if (!_rcpSaveGuard()) return;   // ★ 결정 462 — 영수증 반영 중이면 막고 · 아직 안 누른 변경이 있으면 한 번 묻는다
+    if (!_rcpSaveGuard()) return;   // ★ 결정 459 — 영수증 반영 중이면 막고 · 아직 안 누른 변경이 있으면 한 번 묻는다
     if (typeof recruitSaveBlockClear === "function") recruitSaveBlockClear();
     return await saveRecruitPostImpl();
   } catch (e) {

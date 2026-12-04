@@ -1700,7 +1700,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
       if (lk.receipt.includes('receipts_removed') && !lk.fields.length) {
         lk = _receiptLockedFields(current, b, optionsJson, { unassignedFileIds: await require('../services/receiptPool.service').unassignedFileIds(pool, current.id) });
       }
-      /* ★★ 결정 462(A-4-3 · 스위치 receipt_admin_edit 가 켜진 동안만) — 영수증 목록이 요청에 실리는 저장인데 새 창 표시(bidir.receipts)가 없으면 거절한다.
+      /* ★★ 결정 459(A-4-3 · 스위치 receipt_admin_edit 가 켜진 동안만) — 영수증 목록이 요청에 실리는 저장인데 새 창 표시(bidir.receipts)가 없으면 거절한다.
          옛 창은 리뷰웹이 바꾼 영수증 목록을 따라오지 못한 사본으로 열려, 그대로 받으면 「관리자가 붙인 영수증을 조용히 뺀다」. 글 칸만 고친 저장·스위치 off 는 영향 0. */
       if (lk.append.length || lk.remove.length || lk.receipt.includes('receipts_removed')) {
         const _rb = (b.bidir && typeof b.bidir === 'object' && !Array.isArray(b.bidir)) ? b.bidir : null;
@@ -2681,6 +2681,12 @@ router.get('/guide-image/:id', async (req, res) => {
 // ═══════════════════════════════════════════════════════════
 const RECEIPT_REVIEW_IMAGE_MIME = /^image\/(?:jpe?g|png|webp|heic|heif|gif)$/i;
 function _receiptReviewImageAuth(req) {
+  /* ★ 결정 459 — Track B 프록시(`POST /api/trackb/receipt-review-image`)가 로그인 확인(authMiddleware + 내부 직원 + 로그인 토큰)을 끝낸 요청에만 서버 안에서 붙이는 표시.
+       워크데스크는 인트라넷 SSO 토큰(via:'intranet')으로 열려 아래 직접 판정이 늘 거절한다 — 그 사람들도 영수증 사진을 올릴 수 있게 한다(올리기만 · 오더를 바꾸지 않음).
+       HTTP 입력으로 만들 수 없는 own-property 다(`_trustedAdminView` 와 같은 장치). 이 표시가 없는 직접 호출은 종전 그대로(SSO 토큰 거절). */
+  if (Object.prototype.hasOwnProperty.call(req, '_trackbReceiptUploader') && req._trackbReceiptUploader === true && req.admin && ['master', 'admin', 'staff'].includes(req.admin.role)) {
+    return { who: 'staff', by: String(req.admin.name || req.admin.role) };
+  }
   const intakeKey = req.headers['x-intake-key'] || (req.body && typeof req.body === 'object' ? req.body.intakeKey : undefined);
   if (process.env.ORDER_INTAKE_KEY && intakeKey === process.env.ORDER_INTAKE_KEY) return { who: 'intranet', by: 'intranet' };
   try {
@@ -3403,7 +3409,7 @@ function _d10(v) {
 
 // (PUT /api/order/admin/edit 공개 경로는 삭제 — Track B 프록시가 이 핸들러를 이름으로 부른다 · 결정 270)
 /**
- * ★★★ 결정 462 — 관리자 공고 수정 창의 영수증 붙이기·빼기 반영 입구: `POST /api/campaign/admin/:id/receipts`(campaign 라우트가 이 핸들러를 **이름으로** 부른다 — 사본 0).
+ * ★★★ 결정 459 — 관리자 공고 수정 창의 영수증 붙이기·빼기 반영 입구: `POST /api/campaign/admin/:id/receipts`(campaign 라우트가 이 핸들러를 **이름으로** 부른다 — 사본 0).
  *   본문 { append:[{file_id}], remove:[영수증 번호(pool_seq)], base_sync_version?, op_id? } — **파일 번호는 서버가 번호로 바꾼다**(화면은 파일 번호를 모른다 · 응답에도 싣지 않는다).
  *   ★ 새 판정·새 실행·새 SQL 0 — 판정 `_receiptLockedFields`(= receiptAppendDecision) · 준비 `_receiptAppendStep` · 실행 `receiptPool.applyReceiptEditInTx`(결정 444)를
  *     `applySharedPatch`(origin rw_admin) 안에서 부른다(잠금 순서 = L1 → 작업오더 행 → 탭 → 공고 행 → 빼는 줄 → 재확인 → 쓰기 · 444 그대로).
@@ -3438,7 +3444,7 @@ _handlers.orderAdminReceiptEdit = async (req, res, next) => {
     const { rows: woRows } = linkedId ? await pool.query('SELECT * FROM work_orders WHERE id = $1', [linkedId]) : { rows: [] };
     const current = woRows[0] || null;
     const sw = await readBidirSwitch(pool);
-    const gate = rcp.receiptAdminEditGate({ wo: current, sw, accepted: current ? await _receiptPoolLocked(current) : false });
+    const gate = rcp.receiptAdminEditGate({ wo: current, sw, accepted: current ? await _receiptPoolLocked(current) : false, role: req.admin && req.admin.role });
     if (!gate.ok) return fail(gate.status, gate.code, gate.error, { reason: gate.reason });
     if (current.deleted_at || current.status === 'done') return fail(409, 'receipt_admin_order_done', '삭제되었거나 완료된 작업이라 영수증을 바꿀 수 없어요.');
     const live = await require('../services/linkedRecruitQuota.service').liveCampaignForWorkOrders(pool, [current.id]);

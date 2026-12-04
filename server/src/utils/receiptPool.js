@@ -297,7 +297,7 @@ function receiptEditNotice({ appended = 0, removed = 0, from = 0, to = 0 } = {})
     : appended ? `영수증 ${appended}장을 더 붙였습니다` : removed ? `영수증 ${removed}장을 뺐습니다` : '영수증은 그대로입니다';
   return `${what} — 모집 인원 ${from}명 → ${to}명`;
 }
-/* ═══ 결정 462 — 관리자 공고 수정 창의 영수증 붙이기·빼기: 열림 판정(단일 출처) · 문구 ═══
+/* ═══ 결정 459 — 관리자 공고 수정 창의 영수증 붙이기·빼기: 열림 판정(단일 출처) · 문구 ═══
    영수증 목록의 진실원본은 리뷰웹이다 — 관리자가 붙이거나 뺀 목록을 인트라넷이 **따라올 수 있을 때만** 연다
    (연결 on + 인트라넷→리뷰웹 apply + 리뷰웹→인트라넷 push on + 스위치 receipt_admin_edit on · 비상정지 아님 · 인트라넷 원본 있음).
    화면(공고 상세 응답 receiptSpec.admin_edit)과 반영 입구(POST /campaign/admin/:id/receipts)가 **이 함수 하나**를 부른다(사본 금지). */
@@ -306,6 +306,7 @@ const RECEIPT_ADMIN_MESSAGES = Object.freeze({
   link_required: '이 작업은 인트라넷 리뷰오더와 연결돼 있지 않거나 연결 동기화가 꺼져 있어, 여기서 영수증을 바꿀 수 없어요 — 인트라넷 리뷰오더의 「원본 수정」에서 바꿔 주세요.',
   no_source: '이 작업은 인트라넷에 원본 리뷰오더가 없어 영수증을 바꿀 수 없어요.',
   not_receipt: '영수증리뷰 작업이 아니라 영수증을 바꿀 수 없어요.',
+  role: '영수증 붙이기·빼기는 관리자만 할 수 있어요 — 관리자에게 요청해 주세요.',
   not_accepted: '아직 접수되지 않은 작업이라 영수증을 바꿀 수 없어요 — 접수 전에는 리뷰오더에서 바꿔 주세요.',
   window_outdated: '이 수정 창은 옛 화면이라 영수증을 바꾸는 저장을 받지 않았습니다 — 페이지를 새로고침한 뒤 다시 열어 주세요.',
   stale: '영수증 목록이 그 사이 바뀌었어요 — 창을 닫고 다시 열어 주세요. 아무것도 바꾸지 않았습니다.',
@@ -319,13 +320,14 @@ const RECEIPT_ADMIN_MESSAGES = Object.freeze({
   campaign_not_live: '진행 중인 공고가 아니라 영수증을 바꿀 수 없어요.',
 });
 /**
- * @param {{ wo: object|null, sw: object|null, accepted?: boolean }} p  wo = 연결 작업오더 행 · sw = readBidirSwitch 결과 · accepted = 접수돼 영수증 묶음이 깔렸나
+ * @param {{ wo: object|null, sw: object|null, accepted?: boolean, role?: string }} p  role = 로그인 등급(주면 admin·master 만 연다 — 직원은 보기만) · wo = 연결 작업오더 행 · sw = readBidirSwitch 결과 · accepted = 접수돼 영수증 묶음이 깔렸나
  * @returns {{ ok: true } | { ok: false, code: string, reason: string, status: number, error: string }}
  *   ★ fail-closed — 스위치·연결 상태를 모르면(sw 없음) 닫힘.
  */
-function receiptAdminEditGate({ wo, sw, accepted = true } = {}) {
+function receiptAdminEditGate({ wo, sw, accepted = true, role } = {}) {
   const M = RECEIPT_ADMIN_MESSAGES;
   const no = (code, reason, error, status = 409) => ({ ok: false, code, reason, status, error });
+  if (role !== undefined && !['admin', 'master'].includes(role)) return no('receipt_admin_forbidden', 'role', M.role, 403);
   if (!wo) return no('receipt_admin_link_required', 'no_order', M.link_required);
   if (require('./workKind').normalizeWorkKind(wo.work_kind) !== 'receipt') return no('receipt_admin_not_receipt', 'not_receipt', M.not_receipt);
   if (!sw || typeof sw !== 'object') return no('receipt_admin_edit_off', 'switch_unknown', M.switch_off);
@@ -402,7 +404,7 @@ module.exports = {
   receiptRecruitFollow, receiptAppendDecision,   // 결정 420 사용자 확정 Q2·Q3(2026-11-25)
   RECEIPT_EDITABLE_AFTER_ACCEPT_KEYS, RECEIPT_LOCK_LABELS, receiptLockMessage,   // 결정 438 — 접수 뒤 잠금 표·문구
   RECEIPT_EDIT_MESSAGES, receiptEditNotice,   // 결정 444 — 덧붙이기·빼기 실행 문구
-  RECEIPT_ADMIN_MESSAGES, receiptAdminEditGate,   // 결정 462 — 관리자 공고 수정 창 영수증 붙이기·빼기
+  RECEIPT_ADMIN_MESSAGES, receiptAdminEditGate,   // 결정 459 — 관리자 공고 수정 창 영수증 붙이기·빼기
   receiptReviewSpecFromWorkOrder, buildReceiptPool, receiptPoolLabel, isReceiptFileId,
   RECEIPT_REVIEW_DEFAULT_DEADLINE_DAYS, RECEIPT_REVIEW_MAX_DEADLINE_DAYS, MAX_RECEIPTS, RECEIPT_FILE_ID_RE,
 };
