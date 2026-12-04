@@ -1391,10 +1391,72 @@ function normalizePaybackPrefund(j) {
       manualLines.push({ id: String(m.id).slice(0, 80), label: m.label.slice(0, 80), amount, paid: _prefundNum(m.paid), remaining: _prefundNum(m.remaining) });
     }
   }
+  /* 인트라넷이 이번에 더 보내는 선택적 키들 — 각 키는 독립(없거나 모양이 틀리면 그 키만 null = 「모름」 · 옛 인트라넷은 전부 없다).
+     배열 안의 줄 하나가 이상하면 그 줄만 건너뛰고(0 으로 꾸미지 않는다) 모르는 칸(created_by 등)은 버린다. 줄 안 칸 이름은 인트라넷 이름 그대로. */
+  const _str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
+  const _kindOk = k => typeof k === 'string' && k !== '';   // 모르는 종류도 받는다(화면 머리 합계는 인트라넷 값이라 줄을 빼면 목록 합과 어긋난다) — 문자열이 아니면 그 줄만 뺀다
+  const _lines = (arr, max, mk) => {
+    if (!Array.isArray(arr)) return null;
+    const out = [];
+    for (const x of arr.slice(0, max)) { if (!x || typeof x !== 'object') continue; const r = mk(x); if (r) out.push(r); }
+    return out;
+  };
+  const todayItems = _lines(j.today_items, 500, m => {
+    const amount = _prefundNum(m.amount);
+    if (!_kindOk(m.kind) || typeof m.label !== 'string' || amount == null) return null;
+    return { kind: m.kind.slice(0, 20), label: m.label.slice(0, 120), detail: _str(m.detail, 120) || '', amount, start_date: _str(m.start_date, 10), sheet_id: _str(m.sheet_id, 120), tab_name: _str(m.tab_name, 120) };
+  });
+  const proposals = _lines(j.proposals, 200, m => {
+    const diff = _prefundNum(m.diff);
+    if (typeof m.label !== 'string' || diff == null) return null;
+    return { label: m.label.slice(0, 120), diff };
+  });
+  const tomorrowItems = _lines(j.tomorrow_items, 200, m => {
+    const amount = _prefundNum(m.amount);
+    if (typeof m.label !== 'string' || amount == null) return null;
+    return { label: m.label.slice(0, 120), detail: _str(m.detail, 120) || '', amount, start_date: _str(m.start_date, 10) };
+  });
+  const sentToday = _lines(j.sent_today, 50, m => {
+    const at = _prefundNum(m.at), amount = _prefundNum(m.amount);
+    if (at == null || amount == null) return null;
+    const items = _lines(m.items, 300, it => {
+      const a = _prefundNum(it.amount);
+      if (!_kindOk(it.kind) || typeof it.label !== 'string' || a == null) return null;
+      return { kind: it.kind.slice(0, 20), label: it.label.slice(0, 120), amount: a };
+    }) || [];
+    return { at, amount, items };
+  });
+  // PR #1925 리뷰 — 「모름」과 「없음」 구분: last_send 가 정확히 null 이면 「보낸 기록 없음」(lastSendKnown:true), 키가 없거나 모양이 틀리면 「모름」(lastSendKnown:false).
+  let lastSend = null, lastSendKnown = false;
+  if (j.last_send === null) {
+    lastSendKnown = true;
+  } else if (j.last_send && typeof j.last_send === 'object' && !Array.isArray(j.last_send)) {
+    const ls = j.last_send, amount = _prefundNum(ls.amount);
+    if (typeof ls.date === 'string' && ls.date && amount != null) {
+      lastSend = { date: ls.date.slice(0, 10), amount, topped: _prefundNum(ls.topped), state: _str(ls.state, 40), diff: _prefundNum(ls.diff), is_today: typeof ls.is_today === 'boolean' ? ls.is_today : null };
+      lastSendKnown = true;
+    }
+  }
+  let leak = null;
+  if (j.leak && typeof j.leak === 'object' && !Array.isArray(j.leak)) {
+    const lk = j.leak, expected = _prefundNum(lk.expected);
+    if (expected != null) {
+      let externalFree = null;
+      if (lk.external_free && typeof lk.external_free === 'object') {
+        const ea = _prefundNum(lk.external_free.amount), ec = _prefundNum(lk.external_free.count);
+        if (ea != null && ec != null) externalFree = { amount: ea, count: ec };
+      }
+      leak = { expected, balance: _prefundNum(lk.balance), balance_at: _str(lk.balance_at, 40), gap: _prefundNum(lk.gap), external_free: externalFree };
+    }
+  }
   return {
     from: typeof j.from === 'string' ? j.from.slice(0, 10) : null,
     generatedAt: typeof j.generated_at === 'string' ? j.generated_at : null,
     today, works, manualLines,
+    todayItems, proposals, tomorrowItems, sentToday, lastSend, lastSendKnown, leak,
+    feedOk: typeof j.feed_ok === 'boolean' ? j.feed_ok : null,
+    paymentsSyncing: typeof j.payments_syncing === 'boolean' ? j.payments_syncing : null,
+    heldCount: _prefundNum(j.held_count),
   };
 }
 async function intranetPaybackPrefund({ force = false } = {}) {

@@ -2335,6 +2335,25 @@
 #pmbody .pmworkpre.wait{color:#8A5300}
 #pmbody .pmworkpre.warn{color:#C62F2F;font-weight:700}
 #pmbody .pmworkpre.done{color:#8A94A3}
+/* 「케이뱅크 미리 보낸 돈」 작업 목록 — 인트라넷 「오늘 보낼 돈」 카드와 같은 줄(보기만 · 체크·보냄 없음) */
+#pmbody .pmpre-list{margin-top:10px;border:1px solid #E6EBF2;border-radius:6px;overflow:hidden}
+#pmbody .pmpre-lh{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;padding:7px 10px;background:#F7F9FC;border-bottom:1px solid #E6EBF2;font-size:12px;color:#1F2733}
+#pmbody .pmpre-lh b{font-size:12.5px;font-variant-numeric:tabular-nums}
+#pmbody .pmpre-lh .m{color:#8A94A3;font-size:11.5px}
+#pmbody .pmpre-rows{max-height:420px;overflow:auto}
+#pmbody .pmpre-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(8.5em,max-content);gap:10px;align-items:center;text-align:left;padding:5px 10px;border-top:1px solid #F0F3F7;font-size:12.5px;color:#1F2733}
+#pmbody .pmpre-row:first-child{border-top:0}
+#pmbody .pmpre-row .n{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pmbody .pmpre-row .d{color:#8A94A3;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pmbody .pmpre-row .a{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+#pmbody .pmpre-row .a.minus{color:#2E66BA}
+#pmbody .pmpre-row.wait .n,#pmbody .pmpre-row.wait .a{color:#8A94A3}
+#pmbody .pmpre-row.sent .n::before{content:"✓ ";color:#2E66BA}
+#pmbody .pmpre-empty{padding:10px;text-align:center;font-size:12px;color:#8A94A3}
+#pmbody .pmpre-line{padding:6px 10px;border-top:1px solid #E6EBF2;font-size:11.5px;color:#5B6676}
+#pmbody .pmpre-line.warn{color:#A66A10;font-weight:700}
+#pmbody .pmpre-foot{margin-top:8px;display:grid;gap:2px;font-size:11.5px;color:#6B7585}
+@media(max-width:600px){#pmbody .pmpre-row{grid-template-columns:minmax(0,1fr) minmax(8.5em,max-content);gap:2px 10px}#pmbody .pmpre-row .d{grid-column:1/-1;grid-row:2}#pmbody .pmpre-row .n{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.35}#pmbody .pmpre-rows{max-height:none}}
 /* 결정 293 — 통장 자동 대조(케이뱅크 · 하나은행 결정 303 — 은행마다 한 줄) */
 #pmbody .pmbank{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 10px;padding:8px 10px;border:1px solid #D9E1EC;border-radius:7px;background:#F7F9FC;font-size:12px}
 #pmbody .pmbank.warn{border-color:#F0D4A8;background:#FFF8ED;color:#80500F}
@@ -14857,7 +14876,8 @@ function _pmPrefundHtml(){
   const t=st.today||{}; const won=n=>_pmNum(n)+'원';
   const signed=n=>n<0?'−'+won(-n):(n>0?'+'+won(n):won(0));
   const sent=(st.works||[]).filter(w=>w.state==='sent'||w.state==='settle_proposed');
-  const needs=(st.works||[]).filter(w=>w.state==='to_send').length;
+  // 작업 목록(todayItems)을 받은 인트라넷이면 개수는 목록이 말한다 — 이 문장은 옛 인트라넷(목록 없음)일 때만(모레 이후 시작 작업까지 세는 숫자라 인트라넷 화면과 다르다)
+  const needs=Array.isArray(st.todayItems) ? 0 : (st.works||[]).filter(w=>w.state==='to_send').length;
   const over=sent.filter(w=>w.remaining<0).length;
   const cell=(k,v,sub,cls)=>`<div><div class="k">${k}</div><div class="v ${cls||''}">${v}</div><div class="s">${sub||''}</div></div>`;
   return `<div class="pmpre">${head('<button class="btn xs" onclick="_pmPrefundRefresh(true)">다시 받기</button>')}
@@ -14866,8 +14886,70 @@ function _pmPrefundHtml(){
       ${cell('오늘 이미 보낸 돈',won(t.sent_today),'인트라넷에서 [보냄]을 누른 합계')}
       ${cell('마감 정산 전 작업',_pmNum(sent.length)+'개','미리 보내고 아직 끝나지 않은 작업'+(over?` · <span class="warn">${over}개는 미리 보낸 돈보다 더 나감</span>`:''))}
     </div>
+    ${_pmPrefundListHtml(st)}
     <div class="pmpre-note">보내기는 대표님이 인트라넷(계좌관리 › 리뷰 페이백)에서 합니다. 이 화면은 보기만 합니다.${st.from?` ${esc(st.from)} 이후 시작한 케이뱅크 작업부터 이 방식이고, 그 전 작업은 예전 방식 그대로입니다.`:''}${needs?` 아직 미리 보내지 않은 작업 ${needs}개.`:''}</div>
   </div>`;
+}
+// 인트라넷 「오늘 보낼 돈」 카드와 같은 목록 — 받은 그대로 그린다(다시 계산하지 않는다 · 결정 452). 체크·[보냄]은 인트라넷에만 있다.
+//   옛 인트라넷(목록 키 없음 = null)은 아무것도 그리지 않는다 — 빈 목록이나 0 으로 꾸미지 않는다.
+function _pmPreMan(n){   // 「393만 원」처럼 짧게 — 인트라넷 _paybackPfMan 과 같은 규칙
+  const v=Math.round(Number(n)||0), a=Math.abs(v);
+  const txt=a<10000 ? `${a.toLocaleString('ko-KR')}원` : `${(Math.round(a/1000)/10).toLocaleString('ko-KR')}만 원`;
+  return (v<0?'−':'')+txt;
+}
+function _pmPreWon(n){ const v=Number(n)||0; return (v<0?'−':'')+_pmNum(Math.abs(v))+'원'; }
+function _pmPreMd(ymd){ const m=String(ymd||'').match(/^\d{4}-(\d{2})-(\d{2})$/); return m?`${Number(m[1])}/${Number(m[2])}`:''; }
+function _pmPreTime(ms){ const d=new Date(Number(ms)); return isNaN(d) ? '' : `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
+function _pmPreRow(label,detail,amount,cls){
+  return `<div class="pmpre-row ${cls||''}"><span class="n" title="${esc(label)}">${esc(label)}</span><span class="d" title="${esc(detail||'')}">${esc(detail||'')}</span><span class="a${Number(amount)<0?' minus':''}">${_pmPreWon(amount)}</span></div>`;
+}
+// 맨 아래 첫째 줄 — 마지막으로 보낸 날과 그날 통장 대조(인트라넷 _paybackPfLastSendLine 과 같은 문장)
+function _pmPreLastSendText(ls){
+  if(!ls) return '아직 보낸 기록이 없습니다';
+  const base=`${_pmPreMd(ls.date)} 보낸 돈 ${_pmPreWon(ls.amount)}`;
+  if(ls.state==null) return base;
+  if(ls.state==='match' && ls.topped) return `${base} · 통장과 맞음`;
+  if(ls.is_today && !ls.topped) return `${base} · 통장 출금은 아직 안 보임`;
+  if(typeof ls.diff!=='number') return base;
+  return `${base} · 통장과 다름 (${_pmPreWon(Math.abs(ls.diff))} ${ls.diff>0?'더':'덜'} 나감)`;
+}
+// 맨 아래 둘째 줄 — 케이뱅크 잔액 ↔ 있어야 할 돈(인트라넷 _paybackPfLeakLine 과 같은 문장)
+function _pmPreLeakText(L){
+  if(!L || typeof L.expected!=='number') return '';
+  const gap=L.gap;
+  const gapTxt=typeof gap!=='number' ? '' : gap===0 ? ' · 차이 없음' : ` · 차이 ${gap>0?'+':''}${_pmPreMan(gap)}`;
+  const free=L.external_free && L.external_free.amount>0 ? ` · 리뷰웹 밖 작업(미리 보낸 돈 없이) ${_pmPreMan(L.external_free.amount)}` : '';
+  return `케이뱅크 잔액 ${typeof L.balance==='number'?_pmPreMan(L.balance):'받지 못함'} · 있어야 할 돈 ${_pmPreMan(L.expected)}${gapTxt}${free}`;
+}
+function _pmPrefundListHtml(st){
+  if(!st || !Array.isArray(st.todayItems)) return '';
+  const t=st.today||{};
+  const items=st.todayItems, props=Array.isArray(st.proposals)?st.proposals:[];
+  const rows=items.map(it=>_pmPreRow(it.label,it.detail,it.amount,''))
+    .concat(props.map(p=>_pmPreRow(p.label,`끝난 작업 ${p.diff>=0?'남은 돈':'모자란 돈'} ${_pmPreWon(Math.abs(p.diff))} · 인트라넷에서 확정 전`,-p.diff,'wait')));
+  const warn=[];
+  if(st.feedOk===false) warn.push('인트라넷이 리뷰웹 작업 정보를 아직 받지 않았습니다 — 인트라넷 리뷰 페이백에서 「지금 받기」를 눌러 주세요');
+  if(st.paymentsSyncing) warn.push(`인트라넷이 지급 기록을 받는 중입니다${st.heldCount?` · 끝난 작업 ${_pmNum(st.heldCount)}개 정산은 다 받은 뒤에 나옵니다`:''}`);
+  const tw=Array.isArray(st.tomorrowItems)&&st.tomorrowItems.length ? st.tomorrowItems : null;
+  const tomorrow=tw ? `<div class="pmpre-line" title="${esc(tw.map(x=>`${x.label} ${_pmPreWon(x.amount)}`).join('\n'))}">내일 시작 ${_pmNum(tw.length)}개 · ${_pmPreWon(tw.reduce((a,x)=>a+(Number(x.amount)||0),0))}</div>` : '';
+  const todo=`<div class="pmpre-list">
+      <div class="pmpre-lh"><b>오늘 보낼 작업 ${_pmNum(items.length)}개 · ${_pmPreWon(t.total)}</b><span class="m">체크와 [보냄]은 인트라넷에서</span></div>
+      ${warn.map(w=>`<div class="pmpre-line warn">${esc(w)}</div>`).join('')}
+      ${rows.length?`<div class="pmpre-rows">${rows.join('')}</div>`:'<div class="pmpre-empty">오늘 보낼 돈이 없습니다</div>'}
+      ${tomorrow}
+    </div>`;
+  const batches=Array.isArray(st.sentToday)?st.sentToday:[];
+  const sentItems=batches.flatMap(b=>Array.isArray(b.items)?b.items:[]);
+  const times=batches.map(b=>_pmPreTime(b.at)).filter(Boolean);
+  const sentHtml=sentItems.length ? `<div class="pmpre-list">
+      <div class="pmpre-lh"><b>오늘 보낸 작업 ${_pmNum(sentItems.length)}개 · ${_pmPreWon(t.sent_today)}</b><span class="m">${times.length?`[보냄] ${esc(times.join(' · '))}`:''}</span></div>
+      <div class="pmpre-rows">${sentItems.map(i=>_pmPreRow(i.label,i.kind==='settle'?'끝난 작업 정산':i.kind==='manual'?'직접 추가':'',i.amount,'sent')).join('')}</div>
+    </div>` : '';
+  const leak=_pmPreLeakText(st.leak);
+  // 마지막 보냄 줄 — 인트라넷이 「보낸 기록 없음(null)」을 확인해 준 때만 그 문장을 쓴다. 키가 없거나 모양이 틀리면(lastSendKnown 아님) 「모름」이라 줄을 그리지 않는다(PR #1925 리뷰).
+  const lastLine=st.lastSendKnown===true ? `<span>${esc(_pmPreLastSendText(st.lastSend))}</span>` : '';
+  const foot=(lastLine||leak) ? `<div class="pmpre-foot">${lastLine}${leak?`<span title="새 방식 작업과 보낸 리뷰웹 밖 작업 줄만 센 돈입니다. 예전 방식 작업과 손으로 넣은 줄도 같은 통장을 써서 차이가 0이 아닐 수 있습니다. +는 더 있음, −는 모자람.">${esc(leak)}</span>`:''}</div>` : '';
+  return todo+sentHtml+foot;
 }
 function _pmBankPaint(){
   const bar=document.getElementById('pmBankBar'); if(bar) bar.innerHTML=_pmBankBarHtml();
