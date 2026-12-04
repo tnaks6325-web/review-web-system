@@ -544,6 +544,26 @@ class ReceiptEditError extends Error {
   constructor(code, message, status = 409, extra = {}) { super(message); this.name = 'ReceiptEditError'; this.code = code; this.status = status; this.extra = extra; this.receiptEdit = true; }
 }
 
+/**
+ * ★ 인트라넷 원본 수정 창이 「이미 리뷰어에게 간 영수증」을 알아보게 하는 영수증별 상태 — `/intake/source/:id/shared` 가 싣는다.
+ *   [{ file_id, taken }] (영수증 번호 순 · 빠진(cancelled) 영수증 제외). `taken` = receiptTakenSql 그대로(리뷰 냄 · 제출 확정 신청 · 유예 안 홀드).
+ *   ★ 판정 사본 금지 — 빼기 실행부(`unassignedFileIds`)·남은 영수증 수와 같은 SQL 조각 하나. 표시는 편의일 뿐, 최종 문은 빼기 실행부(409).
+ *   ★ 읽기만 한다 · 신청자·전화 등 개인정보는 읽지도 싣지도 않는다(파일 번호는 인트라넷이 이미 아는 값).
+ *   ★ 실패 = null — 호출부가 칸을 싣지 않는다(「안 갔다」로 꾸미지 않는다 · 인트라넷은 종전처럼 ✕ 를 보이고 저장 때 리뷰웹이 막는다).
+ */
+async function receiptTakenStatusForWorkOrder(db, workOrderId) {
+  try {
+    const grace = require('./campaignHold.service').HOLD_GRACE_SEC;
+    const { rows } = await (db || _pool()).query(
+      `SELECT p.file_id, ${receiptTakenSql('p', '$2')} AS taken FROM receipt_pool p
+        WHERE p.work_order_id = $1 AND p.status = 'open' ORDER BY p.pool_seq`, [String(workOrderId), grace]);
+    return rows.map(r => ({ file_id: String(r.file_id), taken: r.taken === true }));
+  } catch (e) {
+    logger.warn(`[receiptPool] 영수증별 상태 조회 실패 — 칸을 싣지 않는다(인트라넷은 종전 그대로): ${e.message}`);
+    return null;
+  }
+}
+
 /** 이 오더의 「아직 아무에게도 안 간」 영수증 파일 번호(영수증 번호 순). 조회 실패 = null(호출부가 빼기를 잠근다 — fail-closed). ★ 후보일 뿐 — 빼기 실행부가 잠근 뒤 다시 확인한다. */
 async function unassignedFileIds(db, workOrderId) {
   try {
@@ -697,6 +717,7 @@ async function assertListMatchesPool(db, workOrderId, optionsJson) {
 }
 
 module.exports = {
+  receiptTakenStatusForWorkOrder,
   registerReceiptUpload, unregisteredFiles, isRegisteredReceiptFile,
   insertPool, isReceiptPoolTab, isReceiptPoolCampaign, isPoolBoundRow, poolBoundSeqs, poolBoundRowSql,
   poolForTab, poolCounts, fileForRow, verifyRowsMatchPool, repairPoolIfMissing, sendReceiptImage,
