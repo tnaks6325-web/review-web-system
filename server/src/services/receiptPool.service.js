@@ -564,6 +564,36 @@ async function receiptTakenStatusForWorkOrder(db, workOrderId) {
   }
 }
 
+/**
+ * ★ 결정 462 — 관리자 공고 수정 창이 영수증 칸을 그리는 재료: [{ no(= pool_seq · 영수증 번호), taken }] (빠진(cancelled) 영수증 제외 · 번호 순).
+ *   ★ **파일 번호를 싣지 않는다**(번호로 가리킨다) · 판정 = `receiptTakenSql` 하나(위 상태 함수·빼기 실행부와 같은 SQL 조각 — 사본 금지).
+ *   ★ 실패 = null — 호출부가 칸을 싣지 않고 화면은 「확인 못 함」(안 갔다로 꾸미지 않는다 · [영수증 반영] 잠금).
+ */
+async function receiptItemsForWorkOrder(db, workOrderId) {
+  try {
+    const grace = require('./campaignHold.service').HOLD_GRACE_SEC;
+    const { rows } = await (db || _pool()).query(
+      `SELECT p.pool_seq, ${receiptTakenSql('p', '$2')} AS taken FROM receipt_pool p
+        WHERE p.work_order_id = $1 AND p.status = 'open' ORDER BY p.pool_seq`, [String(workOrderId), grace]);
+    return rows.map(r => ({ no: Number(r.pool_seq), taken: r.taken === true }));
+  } catch (e) {
+    logger.warn(`[receiptPool] 관리자 창 영수증 목록 조회 실패 — 칸을 싣지 않는다(화면은 확인 못 함): ${e.message}`);
+    return null;
+  }
+}
+
+/** 영수증 번호(pool_seq) → 파일 번호 · 상태. 빠진 영수증도 상태로 돌려준다(재전송 멱등 판정). 실패 = null(호출부가 막는다). ★ 파일 번호는 서버 안에서만 쓰고 응답에 싣지 않는다. */
+async function receiptFilesByNo(db, workOrderId) {
+  try {
+    const { rows } = await (db || _pool()).query(
+      `SELECT pool_seq, file_id, status FROM receipt_pool WHERE work_order_id = $1 ORDER BY pool_seq`, [String(workOrderId)]);
+    return rows.map(r => ({ no: Number(r.pool_seq), fileId: String(r.file_id), status: String(r.status) }));
+  } catch (e) {
+    logger.warn(`[receiptPool] 영수증 번호 조회 실패(fail-closed): ${e.message}`);
+    return null;
+  }
+}
+
 /** 이 오더의 「아직 아무에게도 안 간」 영수증 파일 번호(영수증 번호 순). 조회 실패 = null(호출부가 빼기를 잠근다 — fail-closed). ★ 후보일 뿐 — 빼기 실행부가 잠근 뒤 다시 확인한다. */
 async function unassignedFileIds(db, workOrderId) {
   try {
@@ -717,7 +747,7 @@ async function assertListMatchesPool(db, workOrderId, optionsJson) {
 }
 
 module.exports = {
-  receiptTakenStatusForWorkOrder,
+  receiptTakenStatusForWorkOrder, receiptItemsForWorkOrder, receiptFilesByNo,   // 결정 462
   registerReceiptUpload, unregisteredFiles, isRegisteredReceiptFile,
   insertPool, isReceiptPoolTab, isReceiptPoolCampaign, isPoolBoundRow, poolBoundSeqs, poolBoundRowSql,
   poolForTab, poolCounts, fileForRow, verifyRowsMatchPool, repairPoolIfMissing, sendReceiptImage,

@@ -883,6 +883,27 @@
 #recruitModal .ig-msg.warn{color:#B45309}
 #recruitModal .ig-msg.bad{color:#DC2626}
 #recruitModal .ig-msg.ok{color:#15803D}
+/* ★ 결정 462 — 관리자 창 영수증 사진 칸(기존 사진 칸 클래스 그대로 · 줄바꿈 격자 · 많으면 스크롤) */
+#recruitModal .rcp-wrap{margin-top:10px;padding-top:10px;border-top:1px dashed #CBD5E1}
+#recruitModal .rcp-wrap,#recruitModal .rcp-wrap *{box-sizing:border-box}
+#recruitModal .rcp-h{font-size:.82rem;color:#0F766E;margin-bottom:6px}
+#recruitModal .rcp-sub{font-size:.72rem;font-weight:700;color:var(--t3,#64748B);margin-left:4px}
+#recruitModal .rcp-note{font-size:.72rem;color:#64748B;background:#fff;border:1px solid #E2E8F0;border-radius:7px;padding:6px 9px;margin-bottom:6px;line-height:1.5}
+#recruitModal .rcp-note.bad{color:#B42318;border-color:#FCA5A5;background:#FEF2F2}
+#recruitModal .rcp-grid{display:flex;flex-wrap:wrap;gap:5px;max-height:260px;overflow-y:auto;padding:4px;border:1px dashed var(--border,#E2E8F0);border-radius:9px;background:var(--bg2,#F8FAFC)}
+#recruitModal .rcp-grid .ig-thumb,#recruitModal .rcp-grid .ig-add{height:74px;cursor:zoom-in}
+#recruitModal .rcp-grid .ig-add{cursor:pointer}
+#recruitModal .rcp-grid .ig-x{cursor:pointer}
+#recruitModal .rcp-chip{position:absolute;left:3px;top:3px;max-width:calc(100% - 26px);font-size:.5rem;font-weight:800;line-height:1.3;padding:1px 4px;border-radius:4px;background:#92400E;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#recruitModal .rcp-chip-rm{background:#B42318}
+#recruitModal .rcp-chip-new{background:#0F766E}
+#recruitModal .ig-thumb.rcp-rm img{opacity:.3;filter:grayscale(.6)}
+#recruitModal .ig-thumb.rcp-rm{border-color:#FCA5A5}
+#recruitModal .ig-thumb.rcp-new{border-color:#5EEAD4}
+#recruitModal .rcp-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
+#recruitModal .rcp-apply{border:none;border-radius:8px;background:#0F766E;color:#fff;font-size:.78rem;font-weight:800;padding:8px 14px;cursor:pointer;font-family:inherit}
+#recruitModal .rcp-apply:disabled{background:#CBD5E1;color:#fff;cursor:not-allowed}
+#recruitModal .rcp-help{font-size:.68rem;color:#64748B;line-height:1.45;flex:1;min-width:180px}
 /* 좁은 화면: 스트립이 입력창 아래로(렌더러는 한 벌 — CSS만 바뀐다) */
 @media (max-width:1100px){
   #recruitModal .ig-wrap{flex-direction:column}
