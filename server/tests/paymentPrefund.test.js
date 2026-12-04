@@ -117,6 +117,7 @@ function freshSvc() {
     assert.deepEqual(n.tomorrowItems, NEW_KEYS.tomorrow_items);
     assert.deepEqual(n.sentToday, NEW_KEYS.sent_today);
     assert.deepEqual(n.lastSend, NEW_KEYS.last_send);
+    assert.strictEqual(n.lastSendKnown, true, '모양이 맞는 객체 = 알고 있음');
     assert.deepEqual(n.leak, NEW_KEYS.leak);
     assert.equal(n.feedOk, true);
     assert.equal(n.paymentsSyncing, false);
@@ -129,6 +130,7 @@ function freshSvc() {
     const n = svc.normalizePaybackPrefund(OK);
     assert.ok(n, 'ok:false 로 만들지 않는다');
     for (const k of ['todayItems', 'proposals', 'tomorrowItems', 'sentToday', 'lastSend', 'leak', 'feedOk', 'paymentsSyncing', 'heldCount']) assert.strictEqual(n[k], null, k + ' = 모름(null)');
+    assert.strictEqual(n.lastSendKnown, false, '키가 없음 = 모름(없음이 아님)');
     assert.deepEqual(n.today, OK.today);
     assert.equal(n.works.length, 5);
     assert.strictEqual(n.manualLines, null);
@@ -164,6 +166,7 @@ function freshSvc() {
     const n = svc.normalizePaybackPrefund({ ...OK, ...NEW_KEYS, leak: 'oops', last_send: { date: 5, amount: 'x' }, feed_ok: 'yes', held_count: '3' });
     assert.strictEqual(n.leak, null);
     assert.strictEqual(n.lastSend, null);
+    assert.strictEqual(n.lastSendKnown, false, '모양 틀림 = 모름');
     assert.strictEqual(n.feedOk, null, 'boolean 아니면 null');
     assert.strictEqual(n.heldCount, null);
     assert.deepEqual(n.todayItems, NEW_KEYS.today_items);
@@ -173,6 +176,20 @@ function freshSvc() {
     // leak 안의 external_free 가 틀리면 그 칸만 null
     const m = svc.normalizePaybackPrefund({ ...OK, leak: { expected: 1, balance: null, balance_at: null, gap: null, external_free: { amount: 'x', count: 1 } } });
     assert.deepEqual(m.leak, { expected: 1, balance: null, balance_at: null, gap: null, external_free: null });
+  });
+  await ta('§2 last_send 「없음」과 「모름」 구분 — null 이면 known:true, 키 없음·문자열·date 없음·amount 숫자 아님이면 known:false', async () => {
+    const svc = freshSvc();
+    const g = v => svc.normalizePaybackPrefund({ ...OK, last_send: v });
+    assert.deepEqual([g(null).lastSend, g(null).lastSendKnown], [null, true], 'null = 보낸 기록이 정말 없음');
+    assert.equal(g({ date: '2026-12-03', amount: 1 }).lastSendKnown, true);
+    assert.equal(g({ date: '2026-12-03', amount: 1 }).lastSend.date, '2026-12-03');
+    const missing = svc.normalizePaybackPrefund(OK);
+    assert.deepEqual([missing.lastSend, missing.lastSendKnown], [null, false], '키 없음 = 모름');
+    for (const bad of ['x', 5, [], {}, { amount: 1 }, { date: '2026-12-03' }, { date: '2026-12-03', amount: 'x' }, { date: 5, amount: 1 }]) {
+      const r = g(bad);
+      assert.deepEqual([r.lastSend, r.lastSendKnown], [null, false], '모양 틀림 = 모름: ' + JSON.stringify(bad));
+    }
+    assert.deepEqual([g(undefined).lastSend, g(undefined).lastSendKnown], [null, false], 'undefined = 모름');
   });
   await ta('§1 sent_today.items — created_by·모르는 칸은 버리고 이상한 줄은 건너뛴다 · 상한', async () => {
     const svc = freshSvc();
@@ -330,7 +347,7 @@ function freshSvc() {
     ],
     proposals: [{ label: '작업 C', diff: 10000 }],
     tomorrowItems: [{ label: '내일 작업 D', detail: '', amount: 250000, start_date: '2026-12-05' }],
-    sentToday: null, lastSend: null, leak: null, feedOk: null, paymentsSyncing: null, heldCount: null,
+    sentToday: null, lastSend: null, lastSendKnown: false, leak: null, feedOk: null, paymentsSyncing: null, heldCount: null,
   };
   const call = (st, expr) => { const c = mkCtx(st); vm.runInContext('this.out = ' + expr + ';', c); return c.out; };
 
@@ -364,8 +381,18 @@ function freshSvc() {
     assert.match(call(OK, '_pmPreLastSendText({ date: "2026-12-03", amount: 4000000, topped: 1000000, state: "match", diff: 0, is_today: false })'), /12\/3 보낸 돈 4,000,000원 · 통장과 맞음/);
     assert.match(call(OK, '_pmPreLastSendText({ date: "2026-12-04", amount: 4000000, topped: 0, state: "short", diff: null, is_today: true })'), /통장 출금은 아직 안 보임/);
     assert.match(call(OK, '_pmPreLastSendText({ date: "2026-12-03", amount: 100, topped: 1, state: "x", diff: 5000, is_today: false })'), /통장과 다름 \(5,000원 더 나감\)/);
-    // 화면 안에서도 lastSend null 이면 첫 문장이 나온다
-    assert.match(html1({ ...LIST_ST, lastSend: null }), /아직 보낸 기록이 없습니다/);
+    // 화면 안에서는 「없음」(lastSendKnown:true)일 때만 첫 문장이 나온다
+    assert.match(html1({ ...LIST_ST, lastSend: null, lastSendKnown: true }), /아직 보낸 기록이 없습니다/);
+    // 「모름」(lastSendKnown:false 또는 칸 없음)이면 그 문장이 없고, leak 줄은 그대로 나온다
+    const leakSt = { expected: 7000000, balance: 7000000, balance_at: null, gap: 0, external_free: null };
+    for (const unknown of [{ lastSendKnown: false }, {}]) {
+      const o = html1({ ...LIST_ST, lastSend: null, leak: leakSt, ...unknown });
+      assert.doesNotMatch(o, /아직 보낸 기록이 없습니다/, '모름일 때 거짓 안내 금지');
+      assert.match(o, /차이 없음/, 'leak 줄은 그대로');
+    }
+    // 통장과 맞음 등 다른 문장은 lastSendKnown:true 와 함께 유지
+    const withLast = html1({ ...LIST_ST, lastSendKnown: true, lastSend: { date: '2026-12-03', amount: 4000000, topped: 1000000, state: 'match', diff: 0, is_today: false } });
+    assert.match(withLast, /12\/3 보낸 돈 4,000,000원 · 통장과 맞음/);
   });
   await ta('§5 목록 (e) 잔액 ↔ 있어야 할 돈 — 잔액 모름은 「받지 못함」 · 차이 0 은 「차이 없음」', async () => {
     const a = call(OK, '_pmPreLeakText({ expected: 7000000, balance: null, balance_at: null, gap: null, external_free: null })');
@@ -382,7 +409,7 @@ function freshSvc() {
     assert.doesNotMatch(out, /아직 미리 보내지 않은 작업/);
   });
   await ta('§7 목록 (g) 쓰기 버튼 금지 — 체크박스·[보냄] 버튼이 칸 안에 없다(결정 452 완화 금지)', async () => {
-    const full = { ...LIST_ST, sentToday: [{ at: 1764800000000, amount: 1, items: [{ kind: 'work', label: 'x', amount: 1 }] }], lastSend: { date: '2026-12-03', amount: 1, topped: 1, state: 'match', diff: 0, is_today: false }, leak: { expected: 1, balance: 1, balance_at: null, gap: 0, external_free: null }, feedOk: false, paymentsSyncing: true, heldCount: 2 };
+    const full = { ...LIST_ST, sentToday: [{ at: 1764800000000, amount: 1, items: [{ kind: 'work', label: 'x', amount: 1 }] }], lastSend: { date: '2026-12-03', amount: 1, topped: 1, state: 'match', diff: 0, is_today: false }, lastSendKnown: true, leak: { expected: 1, balance: 1, balance_at: null, gap: 0, external_free: null }, feedOk: false, paymentsSyncing: true, heldCount: 2 };
     const list = call(full, '_pmPrefundListHtml(STATE.pmPrefund)');
     assert.ok(list.length > 100);
     assert.doesNotMatch(list, /<input|type="?checkbox/i);

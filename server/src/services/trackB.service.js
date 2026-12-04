@@ -1426,11 +1426,15 @@ function normalizePaybackPrefund(j) {
     }) || [];
     return { at, amount, items };
   });
-  let lastSend = null;
-  if (j.last_send && typeof j.last_send === 'object' && !Array.isArray(j.last_send)) {
+  // PR #1925 리뷰 — 「모름」과 「없음」 구분: last_send 가 정확히 null 이면 「보낸 기록 없음」(lastSendKnown:true), 키가 없거나 모양이 틀리면 「모름」(lastSendKnown:false).
+  let lastSend = null, lastSendKnown = false;
+  if (j.last_send === null) {
+    lastSendKnown = true;
+  } else if (j.last_send && typeof j.last_send === 'object' && !Array.isArray(j.last_send)) {
     const ls = j.last_send, amount = _prefundNum(ls.amount);
     if (typeof ls.date === 'string' && ls.date && amount != null) {
       lastSend = { date: ls.date.slice(0, 10), amount, topped: _prefundNum(ls.topped), state: _str(ls.state, 40), diff: _prefundNum(ls.diff), is_today: typeof ls.is_today === 'boolean' ? ls.is_today : null };
+      lastSendKnown = true;
     }
   }
   let leak = null;
@@ -1449,7 +1453,7 @@ function normalizePaybackPrefund(j) {
     from: typeof j.from === 'string' ? j.from.slice(0, 10) : null,
     generatedAt: typeof j.generated_at === 'string' ? j.generated_at : null,
     today, works, manualLines,
-    todayItems, proposals, tomorrowItems, sentToday, lastSend, leak,
+    todayItems, proposals, tomorrowItems, sentToday, lastSend, lastSendKnown, leak,
     feedOk: typeof j.feed_ok === 'boolean' ? j.feed_ok : null,
     paymentsSyncing: typeof j.payments_syncing === 'boolean' ? j.payments_syncing : null,
     heldCount: _prefundNum(j.held_count),

@@ -14946,7 +14946,9 @@ function _pmPrefundListHtml(st){
       <div class="pmpre-rows">${sentItems.map(i=>_pmPreRow(i.label,i.kind==='settle'?'끝난 작업 정산':i.kind==='manual'?'직접 추가':'',i.amount,'sent')).join('')}</div>
     </div>` : '';
   const leak=_pmPreLeakText(st.leak);
-  const foot=(st.lastSend!==undefined||leak) ? `<div class="pmpre-foot"><span>${esc(_pmPreLastSendText(st.lastSend))}</span>${leak?`<span title="새 방식 작업과 보낸 리뷰웹 밖 작업 줄만 센 돈입니다. 예전 방식 작업과 손으로 넣은 줄도 같은 통장을 써서 차이가 0이 아닐 수 있습니다. +는 더 있음, −는 모자람.">${esc(leak)}</span>`:''}</div>` : '';
+  // 마지막 보냄 줄 — 인트라넷이 「보낸 기록 없음(null)」을 확인해 준 때만 그 문장을 쓴다. 키가 없거나 모양이 틀리면(lastSendKnown 아님) 「모름」이라 줄을 그리지 않는다(PR #1925 리뷰).
+  const lastLine=st.lastSendKnown===true ? `<span>${esc(_pmPreLastSendText(st.lastSend))}</span>` : '';
+  const foot=(lastLine||leak) ? `<div class="pmpre-foot">${lastLine}${leak?`<span title="새 방식 작업과 보낸 리뷰웹 밖 작업 줄만 센 돈입니다. 예전 방식 작업과 손으로 넣은 줄도 같은 통장을 써서 차이가 0이 아닐 수 있습니다. +는 더 있음, −는 모자람.">${esc(leak)}</span>`:''}</div>` : '';
   return todo+sentHtml+foot;
 }
 function _pmBankPaint(){
