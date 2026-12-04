@@ -240,7 +240,7 @@ const wdEditors = require('../src/utils/workdeskEditors');
     /function _rcRenderHead\(total\)\{[\s\S]{0,400}\$\{STATE\.campEdit===true\?'<button class="btn pri" onclick="openRecruitModal\(\)">＋ 새 공고<\/button>'/.test(WD)
     && /\$\{STATE\.campEdit===true\?'':'<b style="color:var\(--muted\)">현재 계정은 열람 전용입니다\.<\/b>'\}/.test(WD));
   ok('H8 모집공고 탭은 머리말을 그리기 전에 공고 판정을 받아 둔다',
-    /async function renderCampaignsView\(\)\{[\s\S]{0,700}await _loadCampPerm\(\);[\s\S]{0,400}_rcRenderHead\(0\);/.test(WD));
+    /async function renderCampaignsView\(\)\{[\s\S]{0,700}await _loadCampPerm\(\);[\s\S]{0,400}_rcRenderHead\((?:0|null)\);/.test(WD));   // 결정 460: 도착 전 건수는 null(숫자 없이) — 뜻(판정 뒤에 머리말) 그대로
   ok('H9 명단을 바꾸면 수동제출 판정 캐시도 비운다',
     (WD.match(/STATE\.canEdit=null; STATE\.campEdit=null; STATE\.moEdit=null;/g) || []).length >= 2);
   ok('H10 초기 상태에 moEdit 칸(두 곳)', (WD.match(/campEdit:null,moEdit:null,/g) || []).length >= 2);
