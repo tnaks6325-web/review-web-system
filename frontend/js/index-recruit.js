@@ -3969,7 +3969,7 @@ function _rfApplyBookingUi(isBooking, kind) {
 /** 🧾 결정 434 — 영수증리뷰 안내 카드(보기 전용). 재료 = 프리필의 receipt(서버 receiptSpecForScreen · 영수증 파일 번호 없음). */
 function _rfRenderReceiptCard(spec) {
   const e = v => (typeof escHtml === "function" ? escHtml(String(v == null ? "" : v)) : String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
-  const head = '<div style="font-weight:800;color:#0F766E;margin-bottom:6px">🧾 영수증리뷰 · 리뷰오더에서 정한 매장 정보 <span style="font-weight:600;color:#64748B">(보기 전용)</span></div>';
+  const head = '<div style="font-weight:800;color:#0F766E;margin-bottom:6px">🧾 영수증리뷰 · 리뷰오더에서 정한 매장 정보 <span style="font-weight:600;color:#64748B">(' + (_rcpEnabled(spec) ? "매장 정보는 보기 전용" : "보기 전용") + ')</span></div>';
   if (!spec) return head + '<div style="color:#B42318">매장 정보를 불러오지 못했습니다 — 리뷰오더의 매장·영수증 사진을 확인해 주세요.</div>';
   const row = (k, v) => `<div style="display:flex;gap:8px"><span style="flex:0 0 64px;color:#64748B">${k}</span><span style="flex:1;min-width:0;word-break:break-all">${v}</span></div>`;
   const url = String(spec.placeUrl || "");

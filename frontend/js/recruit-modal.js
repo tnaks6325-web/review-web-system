@@ -895,6 +895,7 @@
 #recruitModal .rcp-grid .ig-add{cursor:pointer}
 #recruitModal .rcp-grid .ig-x{cursor:pointer}
 #recruitModal .rcp-chip{position:absolute;left:3px;top:3px;max-width:calc(100% - 26px);font-size:.5rem;font-weight:800;line-height:1.3;padding:1px 4px;border-radius:4px;background:#92400E;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#recruitModal .rcp-taken .rcp-chip{max-width:calc(100% - 6px);font-size:.48rem}
 #recruitModal .rcp-chip-rm{background:#B42318}
 #recruitModal .rcp-chip-new{background:#0F766E}
 #recruitModal .ig-thumb.rcp-rm img{opacity:.3;filter:grayscale(.6)}
