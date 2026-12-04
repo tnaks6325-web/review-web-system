@@ -217,6 +217,7 @@ function fakeDom() {
     assert.ok(/if \(uploadErrors\.cancelled\) \{[\s\S]{0,200}_rvFailNoticeShow\(btn, "제출을 멈췄어요"[\s\S]{0,120}return;/.test(slots), '멈추면 제출 기록을 남기지 않는다');
     assert.ok(slots.indexOf('if (uploadErrors.cancelled)') < slots.indexOf('action:       "submitReview"'), '제출 기록보다 앞에서 멈춘다');
     assert.ok(/if \(itemErr && itemErr\.rvCancelled\) \{[\s\S]{0,400}break;/.test(single), '여러 건 제출도 멈추면 남은 건을 올리지 않는다');
+    assert.ok(/cancelled: !!\(itemErr && itemErr\.rvCancelled\)/.test(single) && /errors\[0\] && errors\[0\]\.cancelled \? "제출을 멈췄어요" : "제출되지 않았어요"/.test(single), '한 건 제출도 멈춤이면 제목이 「제출을 멈췄어요」');
   });
 
   console.log('\n③ 타계정 추가·수정 칸이 하단 탭바 뒤에 숨지 않는다');

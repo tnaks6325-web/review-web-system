@@ -5442,7 +5442,8 @@ async function submitReview() {
       } catch (itemErr) {
         hideLoading();
         errors.push({ label: _rvItemLabel(item, idx),
-          reason: _rvFailReason(itemErr, "제출하지 못했어요. 잠시 후 다시 눌러 주세요."), closed: !!(itemErr && itemErr.rvClosed) });
+          reason: _rvFailReason(itemErr, "제출하지 못했어요. 잠시 후 다시 눌러 주세요."), closed: !!(itemErr && itemErr.rvClosed),
+          cancelled: !!(itemErr && itemErr.rvCancelled) });   // 결정 461 — 멈춤은 제목도 「제출을 멈췄어요」
         console.error(`[submitReview] ${idx+1}번 실패:`, itemErr);
         if (isMulti) {
           const slotStatus = document.getElementById("mrSlotStatus_" + idx);
@@ -5497,7 +5498,7 @@ async function submitReview() {
       if (isMulti && retryable > 0) _rvBackOpened("successModal", _rvCloseForRetry);
     } else {
       // ★ 결정 410 — 모두 실패: 3.5초 토스트 대신 [제출하기] 위에 남는 안내 · 한 건이면 「1번」·「모든」 없이
-      _rvFailNoticeShow(btnNow, isMulti ? "리뷰가 제출되지 않았어요" : "제출되지 않았어요",
+      _rvFailNoticeShow(btnNow, isMulti ? "리뷰가 제출되지 않았어요" : (errors[0] && errors[0].cancelled ? "제출을 멈췄어요" : "제출되지 않았어요"),
         isMulti ? errors.map(e => `${e.label}: ${e.reason}`) : errors.map(e => e.reason),
         isMulti ? (allClosed ? "" : "넣은 사진과 비고는 그대로 있어요. 확인한 뒤 아래 버튼을 다시 눌러 주세요.") : _rvRetryTail(btnNow, allClosed, errors[0] && errors[0].reason));
     }
