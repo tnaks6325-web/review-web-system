@@ -4007,6 +4007,7 @@ const _RCP_MAX_BATCH = 50;            // 한 번에 고르는 장수
 const _RCP_MAX_MB = 9.5;              // 한 장 최대 용량(서버 본문 한도 15MB ÷ base64 4/3)
 const _RCP_MAX_SIDE = 2400;           // 긴 변 상한(인트라넷과 같은 값)
 const _RCP_MAX_PENDING = 100;         // 한 번 반영에 붙일 수 있는 최대 장수(서버와 같은 값)
+let _rcpWin = 0;                      // ★ 결정 459(Codex P2) — 창의 세대 번호: 공고 수정 창을 열거나 닫을 때마다 올라간다. 늦게 끝난 요청이 「이 창의 것인지」 가르는 기준.
 let _rcp = null;                      // { spec, items, adds:[], rm:Set, urls:Map, hashes:Set, busy, applying, msg, kind }
 function _rcpEnabled(spec) {
   // 서버가 admin_edit(열림 판정)를 내린 영수증 공고 수정 창에서만(옛 서버·영수증 아님 = 칸 없음). 두 호스트 모두 — 워크데스크 모달은 /api/trackb/campaigns, 관리자 경로는 /api/campaign/admin.
@@ -4018,6 +4019,8 @@ function _rcpReset() {
   if (_rcp) { _rcp.urls.forEach(u => { try { URL.revokeObjectURL(u); } catch (_) {} }); _rcp.adds.forEach(a => { if (a.src) { try { URL.revokeObjectURL(a.src); } catch (_) {} } }); if (_rcp.io) { try { _rcp.io.disconnect(); } catch (_) {} } }
   _rcp = null;
 }
+/** 창을 열거나 닫을 때 — 영수증 칸 상태를 비우고 세대 번호를 올린다(열 때·닫을 때 둘 다 같은 함수). */
+function _rcpWindowReset() { _rcpWin++; _rcpReset(); }
 function _rcpState() {
   const spec = window._rfReceiptSpec;
   if (!_rcp || _rcp.spec !== spec) {
@@ -4094,7 +4097,7 @@ function _rcpBind() {
     if (ev.target.closest("[data-rcpadd]")) { document.getElementById("rf_rcp_file")?.click(); return; }
     if (ev.target.closest("[data-rcpapply]")) { _rcpApply(); return; }
     const nw = ev.target.closest("[data-rcpnew]");
-    if (nw) { const a = st.adds.find(q => q.key === Number(nw.getAttribute("data-rcpnew"))); if (a && a.state === "bad") _rcpUploadOne(a); return; }
+    if (nw) { const a = st.adds.find(q => q.key === Number(nw.getAttribute("data-rcpnew"))); if (a && a.state === "bad") _rcpUploadOne(a, st); return; }
     const th = ev.target.closest("[data-rcpno]");
     if (th) _rcpLightbox(Number(th.getAttribute("data-rcpno")));
   });
@@ -4160,9 +4163,11 @@ async function _rcpPick(files) {
   const fresh = [];
   for (const f of list) {
     const hash = await _rcpHash(f);
+    if (_rcp !== st) return;                      // ★ 창이 바뀜 — 옛 창의 일은 여기서 끝(새 창 화면·안내를 건드리지 않는다)
     if (st.hashes.has(hash)) { dup++; continue; }
     st.hashes.add(hash);
     const small = await _rcpShrink(f);
+    if (_rcp !== st) return;
     if (small.size > _RCP_MAX_MB * 1024 * 1024) { big++; st.hashes.delete(hash); continue; }
     const a = { key: ++st.seq, state: "up", file: small, hash, src: URL.createObjectURL(small), fileId: "", name: f.name || "receipt" };
     st.adds.push(a); fresh.push(a);
@@ -4173,15 +4178,16 @@ async function _rcpPick(files) {
   _rcpRender();
   // 동시 3장 — 장별로 실패하면 그 장만 [다시]
   let next = 0;
-  const worker = async () => { while (next < fresh.length) { const a = fresh[next++]; await _rcpUploadOne(a); } };
+  const worker = async () => { while (next < fresh.length && _rcp === st) { const a = fresh[next++]; await _rcpUploadOne(a, st); } };
   await Promise.all([worker(), worker(), worker()]);
+  if (_rcp !== st) return;                        // ★ 올리는 사이 창이 바뀜 — 안내·그리기 없음
   const bad = st.adds.filter(a => a.state === "bad").length;
   _rcpSay(bad ? bad + "장을 올리지 못했어요 — 그 사진을 눌러 다시 올리거나 ✕로 빼 주세요." : (fresh.length ? "사진을 올렸어요 — [영수증 반영]을 눌러야 들어가요." : st.msg), bad ? "bad" : "ok");
   _rcpRender();
 }
 /** ★ 비공개 통로로만 올린다(결정 420). 성공 판정 = res.ok && j.ok === true && j.id. */
-async function _rcpUploadOne(a) {
-  a.state = "up"; _rcpRender();
+async function _rcpUploadOne(a, st) {
+  a.state = "up"; if (_rcp === st) _rcpRender();
   try {
     const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = rej; r.readAsDataURL(a.file); });
     const resp = await fetch(_rcpUploadUrl(), {
@@ -4192,7 +4198,7 @@ async function _rcpUploadOne(a) {
     if (!resp.ok || j.ok !== true || !j.id || typeof j.id !== "string") throw new Error(j.error || "업로드 실패");
     a.fileId = j.id; a.state = "ok";
   } catch (_) { a.state = "bad"; }
-  _rcpRender();
+  if (_rcp === st) _rcpRender();                  // 옛 창의 올리기가 새 창 화면을 다시 그리지 않는다
 }
 /** 썸네일 — 보일 때만 읽는다(동시 4장 · 헤더 인증 fetch → blob 주소). 파일 번호는 주소에 없다(번호로 가리킨다). */
 function _rcpObserve() {
@@ -4266,15 +4272,20 @@ async function _rcpApply() {
   const t = _rcpTotals(st);
   if (st.adds.some(a => a.state === "bad")) { if (!confirm("올리지 못한 사진 " + st.adds.filter(a => a.state === "bad").length + "장은 빼고 반영할까요?")) return; }
   if (!confirm("영수증 " + t.add + "장을 붙이고 " + t.rm + "장을 뺍니다 — 모집 인원 " + t.cur + "명 → " + t.next + "명.\n한 번 뺀 사진은 다시 붙일 수 없어요. 반영할까요?")) return;
+  /* ★★ 결정 459(Codex P2) — 요청을 보내기 전에 「이 창」(공고 번호 + 창 세대)을 붙잡아 둔다. 응답이 오기 전에 창을 닫고 다른 공고를 열었으면(서버 반영은 이미 됐을 수 있다 —
+     다시 열면 서버 값으로 보인다) 응답 뒤 처리 전부(성공·오류·마무리)가 새 창의 총원·기준 버전·영수증 목록·카드·안내·잠금을 건드리지 않는다. */
+  const ctx = { id: _recruitEditId, win: _rcpWin };
+  const alive = () => ctx.win === _rcpWin && ctx.id === _recruitEditId && _rcp === st;
   st.applying = true; _rcpLockSave(true); _rcpSay("반영하는 중…", "warn"); _rcpRender();
   const opId = "rcp-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
   try {
-    const res = await fetch(_campApi("/" + encodeURIComponent(_recruitEditId) + "/receipts"), {
+    const res = await fetch(_campApi("/" + encodeURIComponent(ctx.id) + "/receipts"), {
       method: "POST", headers: { "Content-Type": "application/json", ..._getAuthHeaders() },
       body: JSON.stringify({ append: st.adds.filter(a => a.state === "ok").map(a => ({ file_id: a.fileId })), remove: [...st.rm].sort((x, y) => x - y),
         ...(window._rfBidirBase ? { base_sync_version: window._rfBidirBase } : {}), op_id: opId }),
     });
     const j = await res.json().catch(() => ({}));
+    if (!alive()) return;                                    // 창이 바뀜 — 화면·전역 값은 그대로(finally 가 이 요청의 잠금만 푼다)
     if (!res.ok || j.ok !== true) throw new Error(j.error || ("반영하지 못했어요 (HTTP " + res.status + ")"));
     const spec = window._rfReceiptSpec;
     const total = Number(j.total) || 0;
@@ -4289,10 +4300,12 @@ async function _rcpApply() {
     _rcpRender();
     _rcpSay(j.noop ? "이미 반영돼 있어요." : (j.notice || "영수증을 반영했어요.") + (items ? "" : " — 창을 닫고 다시 열면 사진 목록이 새로 보여요."), "ok");
   } catch (err) {
-    st.applying = false; _rcpSay(String(err && err.message || err), "bad"); _rcpRender();
+    if (alive()) { st.applying = false; _rcpSay(String(err && err.message || err), "bad"); _rcpRender(); }
+  } finally {
+    st.applying = false;                                       // 이 요청의 상태 객체(창이 바뀌었으면 이미 버려진 것)
+    if (ctx.win === _rcpWin && ctx.id === _recruitEditId) { const cur = _rcp; if (cur) cur.applying = false; _rcpLockSave(false); _rcpRender(); }   // 같은 창(성공으로 칸 상태가 새로 세워진 경우 포함)
+    else if (!(_rcp && _rcp.applying)) _rcpLockSave(false);   // 옛 창의 잠금만 푼다(새 창이 반영 중이면 그 잠금은 그대로)
   }
-  const cur = _rcp; if (cur) cur.applying = false;
-  _rcpLockSave(false); _rcpRender();
 }
 /** 「12/4 (금)」 — 작업보드 날짜 칸과 같은 표기. */
 function _rfBkDay(ymd) {
@@ -4381,7 +4394,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
   _rfLinkedMiss = null; _rfSugCache = [];   // 지난 공고의 "탭 못 찾음" 사유가 새 모달에 남지 않게(로드보다 먼저)
   window._rfBookingSpec = null;   // ★ 결정 409: 지난 공고의 예약 정보가 새 공고에 남지 않게(종류 초기화보다 먼저)
   window._rfReceiptSpec = null;   // ★ 결정 434: 영수증리뷰도 같다
-  _rcpReset();   // ★ 결정 459 — 지난 공고의 영수증 사진 칸 상태(blob 주소 포함)가 새 공고에 남지 않게
+  _rcpWindowReset();   // ★ 결정 459 — 지난 공고의 영수증 사진 칸 상태(blob 주소 포함)가 새 공고에 남지 않게
   { const _wk = document.getElementById("rf_work_kind"); if (_wk) _wk.value = ""; _rfApplyWorkKindUi(); }   // ★ 127: 종류 초기화(기본=리뷰)
   /* 저장 성공 시 버튼을 '✓ 저장됨'(비활성)으로 두고 모달을 닫으므로, 다시 열 때 되돌린다 */
   { const _sb = document.getElementById("recruitSaveBtn");
@@ -4946,7 +4959,7 @@ async function fetchProductInfo(opts) {
 }
 
 function closeRecruitModal() {
-  if (typeof _rcpReset === "function") _rcpReset();   // ★ 결정 459 — 닫으면 영수증 썸네일 blob 주소를 푼다
+  _rcpWindowReset();   // ★ 결정 459 — 칸 비움+창 세대
   const modal = document.getElementById("recruitModal");
   window.RecruitModal?.closeStartDateCalendar?.();
   modal.classList.add("hidden");
