@@ -2069,6 +2069,11 @@ router.get('/intake/source/:sourceReviewOrderId/shared', async (req, res, next) 
       kindChangeVerdict(rows[0]),
       caps.has('tiers') ? qte.withDeadline(qte.qtyTiersEditVerdict((t, v) => pool.query(t, v), { wo: rows[0], tiersCapable: true, active })) : Promise.resolve(null),
     ]);
+    /* ★ 영수증리뷰 — 영수증별 「리뷰어에게 갔다/안 갔다」(인트라넷 원본 수정 창이 ✕ 대신 「리뷰어에게 감」을 보이게). 판정 = receiptPool.service(receiptTakenSql 한 곳).
+       영수증 오더만 · 연결(bidir) 여부와 무관 · 조회 실패 = 칸 없음(모른다 — 「안 갔다」로 꾸미지 않는다). 표시는 편의일 뿐 최종 문은 저장 때 빼기 실행부 409. */
+    const receiptStatus = require('../utils/workKind').normalizeWorkKind(rows[0].work_kind) === 'receipt'
+      ? await require('../services/receiptPool.service').receiptTakenStatusForWorkOrder(pool, rows[0].id)
+      : null;
     res.json({
       ok: true,
       work_order_id: rows[0].id,
@@ -2097,6 +2102,7 @@ router.get('/intake/source/:sourceReviewOrderId/shared', async (req, res, next) 
          단계 고치기를 아는 창(caps=tiers)만 계산한다 — 옛 창은 칸 없음(null) = 인트라넷이 종전 잠금으로 읽는다. */
       qty_tiers_edit: qtyTiersEdit,
       capabilities: { bidir_v1: true, keep_names: true, manager: managerCapable, tiers: true },
+      ...(receiptStatus ? { receipt_status: receiptStatus } : {}),
     });
   } catch (err) {
     next(err);
