@@ -69,7 +69,10 @@ async function loadRecruitList() {
       headers: _getAuthHeaders()
     });
     const json = await res.json();
-    const list = json.data || [];
+    /* ★ 결정 460: 서버가 실패를 돌려준 응답(ok:false·목록 칸 없음)을 「등록된 공고가 없습니다」로 그리지 않는다 —
+       진짜 빈 목록(data: [])만 「없습니다」다(결정 430 공유 공고목록과 같은 규율). */
+    if (!res.ok || !json || json.ok === false || !Array.isArray(json.data)) throw new Error("list_failed");
+    const list = json.data;
     _recruitLastList = list;
     /* 보관 건수 — 목록에서 빠진 공고가 몇 건인지 말한다(조용히 사라지면 "공고가 없어졌다"가 된다).
        ★ null(구버전 백엔드·조회 실패)이면 버튼에 숫자를 붙이지 않는다(0 으로 위장 금지). */
@@ -84,7 +87,9 @@ async function loadRecruitList() {
     }
     _renderRecruitCards(list);
   } catch(e) {
-    wrap.innerHTML = `<div style="padding:30px;text-align:center;color:var(--err)"><i class="fas fa-exclamation-circle"></i> 불러오기 실패: ${escHtml(e.message)}</div>`;
+    // ★ 결정 460: 영어 오류 원문("Unexpected token '<'…"·"Failed to fetch") 대신 쉬운 안내 + [다시 시도].
+    try { console.warn('[recruit list]', e); } catch (_) {}
+    wrap.innerHTML = `<div style="padding:30px;text-align:center;color:var(--err)"><i class="fas fa-exclamation-circle"></i> 공고 목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.<br><button type="button" class="btn" style="margin-top:12px" onclick="loadRecruitList()">다시 시도</button></div>`;
   }
 }
 // workdesk.html is an inline runtime and can be evaluated before this file in a
