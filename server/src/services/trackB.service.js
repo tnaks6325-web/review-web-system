@@ -1360,6 +1360,7 @@ async function intranetPaybackGauge({ force = false } = {}) {
 //   게이지(결정 296)와 같은 규율 — 15초까지 기다림 · 1분 캐시 · 막힘/오류/모양 다름/연결 실패 = 0 으로 꾸미지 않고 ok:false.
 const PAYBACK_PREFUND_CACHE_MS = 60 * 1000;
 const PAYBACK_PREFUND_STATES = new Set(['to_send', 'sent', 'settle_proposed', 'settled', 'old_method']);
+const PAYBACK_PENDING_STATES = new Set(['waiting', 'stale', 'ambiguous', 'conflict', 'done', 'cancelled']);
 let _paybackPrefundCache = { at: 0, data: null };
 function _prefundNum(v) { return typeof v === 'number' && Number.isFinite(v) ? v : null; }
 /** 인트라넷 응답 → 화면용(검증된 칸만). 모양이 다르면 null — 호출부가 ok:false 로 접는다. 순수 함수(시험 대상). */
@@ -1404,7 +1405,9 @@ function normalizePaybackPrefund(j) {
   const todayItems = _lines(j.today_items, 500, m => {
     const amount = _prefundNum(m.amount);
     if (!_kindOk(m.kind) || typeof m.label !== 'string' || amount == null) return null;
-    return { kind: m.kind.slice(0, 20), label: m.label.slice(0, 120), detail: _str(m.detail, 120) || '', amount, start_date: _str(m.start_date, 10), sheet_id: _str(m.sheet_id, 120), tab_name: _str(m.tab_name, 120) };
+    return { kind: m.kind.slice(0, 20), label: m.label.slice(0, 120), detail: _str(m.detail, 120) || '', amount, start_date: _str(m.start_date, 10), sheet_id: _str(m.sheet_id, 120), tab_name: _str(m.tab_name, 120),
+      // 결정 452(2026-12-04 오후) — 이 줄을 담은 입금 대기 id(없으면 null) · 직접 추가 줄(kind='manual')의 줄 id(아니면 null)
+      pending_id: _str(m.pending_id, 80) || null, ref_id: _str(m.ref_id, 40) || null };
   });
   const proposals = _lines(j.proposals, 200, m => {
     const diff = _prefundNum(m.diff);
@@ -1427,6 +1430,18 @@ function normalizePaybackPrefund(j) {
     return { at, amount, items };
   });
   // PR #1925 리뷰 — 「모름」과 「없음」 구분: last_send 가 정확히 null 이면 「보낸 기록 없음」(lastSendKnown:true), 키가 없거나 모양이 틀리면 「모름」(lastSendKnown:false).
+  /* 결정 452(2026-12-04 오후) — 인트라넷 입금 대기 목록. 키 독립(없거나 배열이 아니면 null = 「모름」) · 이상한 줄만 건너뜀 · 모르는 칸(만든 사람 등) 버림. */
+  const pendings = _lines(j.pendings, 100, m => {
+    const amount = _prefundNum(m.amount);
+    if (typeof m.id !== 'string' || m.id === '' || amount == null || !PAYBACK_PENDING_STATES.has(m.state)) return null;
+    const items = _lines(m.items, 300, it => {
+      const a = _prefundNum(it.amount);
+      if (!_kindOk(it.kind) || typeof it.label !== 'string' || a == null) return null;
+      return { kind: it.kind.slice(0, 20), label: it.label.slice(0, 120), amount: a, sheet_id: _str(it.sheet_id, 120), tab_name: _str(it.tab_name, 120) };
+    }) || [];
+    return { id: m.id.slice(0, 80), amount, source: m.source === 'intranet' || m.source === 'review-web' ? m.source : null, created_at: _prefundNum(m.created_at), state: m.state,
+      done_at: _prefundNum(m.done_at), tran_date: _str(m.tran_date, 10), tran_time: _str(m.tran_time, 5), items };   // 'YYYY-MM-DD' · 'HH:MM' — 형식은 강제하지 않고 앞 10자/5자만
+  });
   let lastSend = null, lastSendKnown = false;
   if (j.last_send === null) {
     lastSendKnown = true;
@@ -1454,6 +1469,10 @@ function normalizePaybackPrefund(j) {
     generatedAt: typeof j.generated_at === 'string' ? j.generated_at : null,
     today, works, manualLines,
     todayItems, proposals, tomorrowItems, sentToday, lastSend, lastSendKnown, leak,
+    pendings,
+    pendingTotal: _prefundNum(j.today && j.today.pending_total),   // today 의 필수 7칸 검증과 따로 — 없으면 null(모름)
+    matchError: _str(j.match_error, 200) || null,
+    bankCollectedAt: _prefundNum(j.bank_collected_at),
     feedOk: typeof j.feed_ok === 'boolean' ? j.feed_ok : null,
     paymentsSyncing: typeof j.payments_syncing === 'boolean' ? j.payments_syncing : null,
     heldCount: _prefundNum(j.held_count),
@@ -1465,7 +1484,7 @@ async function intranetPaybackPrefund({ force = false } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 15000);
   try {
-    const resp = await fetch(`${_intranetBase()}/api/review-paybacks/prefund`, { signal: ctrl.signal, headers: _intranetHeaders() });
+    const resp = await fetch(`${_intranetBase()}/api/review-paybacks/prefund?collect=1`, { signal: ctrl.signal, headers: _intranetHeaders() });
     if (!resp.ok) return { ok: false, error: resp.status === 403 || resp.status === 401 ? 'intranet_denied' : 'intranet_error' };
     const n = normalizePaybackPrefund(await resp.json());
     if (!n) return { ok: false, error: 'intranet_error' };
@@ -1476,6 +1495,67 @@ async function intranetPaybackPrefund({ force = false } = {}) {
     logger.warn(`[trackB] 인트라넷 케이뱅크 미리 보낸 돈 조회 실패: ${e.message}`);
     return { ok: false, error: 'intranet_unreachable' };
   } finally { clearTimeout(timer); }
+}
+
+/* 입금관리 「입금 대기」 만들기·취소(결정 452 · 2026-12-04 오후) — 저장은 인트라넷 한 곳. 리뷰웹은 검증해서 전달만 한다(리뷰웹 DB 쓰기 0).
+   인트라넷 POST /api/review-paybacks/pendings · POST /api/review-paybacks/pendings/:id/cancel (같은 서버간 키 X-Api-Key).
+   돌려주는 값 = { status, body } — 라우트가 같은 상태로 답한다. 인트라넷 오류 메시지·상태는 보존하고, 연결 실패·키 문제는 502 로 접는다. */
+const PAYBACK_PENDING_UNREACHABLE = { status: 502, body: { ok: false, error: '인트라넷에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.' } };
+const PAYBACK_PENDING_DENIED = { status: 502, body: { ok: false, error: '인트라넷 연결 설정(키)을 확인해 주세요.' } };
+function _pendingBad(error) { return { status: 400, body: { ok: false, error } }; }
+function _pendingActor(actor) { return (typeof actor === 'string' ? actor.trim() : '').slice(0, 40) || '리뷰웹'; }
+/** 입금 대기 만들기 입력 검증 + 정리(모르는 칸 버림). 틀리면 { error }, 맞으면 { body }. 순수 함수(시험 대상). */
+function normalizePaybackPendingCreate({ reqId, items, expectTotal, actor } = {}) {
+  if (typeof reqId !== 'string' || reqId.trim() === '' || reqId.length > 80) return { error: '요청 번호가 올바르지 않습니다.' };
+  if (!Array.isArray(items) || items.length < 1 || items.length > 300) return { error: '입금 대기에 담을 항목을 1~300개 골라 주세요.' };
+  if (!Number.isInteger(expectTotal)) return { error: '합계 금액이 올바르지 않습니다.' };
+  const out = [];
+  for (const it of items) {
+    if (!it || typeof it !== 'object') return { error: '항목 모양이 올바르지 않습니다.' };
+    if (it.kind === 'work' || it.kind === 'settle') {
+      const ok = v => typeof v === 'string' && v !== '' && v.length <= 300;
+      if (!ok(it.sheet_id) || !ok(it.tab_name)) return { error: '항목 모양이 올바르지 않습니다.' };
+      out.push({ kind: it.kind, sheet_id: it.sheet_id, tab_name: it.tab_name });
+    } else if (it.kind === 'manual') {
+      const idOk = (typeof it.id === 'number' && Number.isFinite(it.id)) || (typeof it.id === 'string' && /^\d{1,20}$/.test(it.id));
+      if (!idOk) return { error: '항목 모양이 올바르지 않습니다.' };
+      out.push({ kind: 'manual', id: it.id });
+    } else return { error: '항목 모양이 올바르지 않습니다.' };
+  }
+  return { body: { req_id: reqId, items: out, expect_total: expectTotal, actor: _pendingActor(actor) } };
+}
+async function _intranetPendingPost(path, body) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const resp = await fetch(`${_intranetBase()}${path}`, { method: 'POST', signal: ctrl.signal, headers: { ..._intranetHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (resp.status === 401 || resp.status === 403) return PAYBACK_PENDING_DENIED;
+    let j = null;
+    try { j = await resp.json(); } catch { j = null; }
+    if (resp.ok && j && j.ok === true) {
+      _paybackPrefundCache = { at: 0, data: null };   // 다음 GET 이 새로 받게
+      const out = { ok: true };
+      if (typeof j.id === 'string' || typeof j.id === 'number') out.id = String(j.id).slice(0, 80);
+      if (_prefundNum(j.amount) != null) out.amount = j.amount;
+      if (typeof j.already === 'boolean') out.already = j.already;
+      return { status: 200, body: out };
+    }
+    const msg = (j && typeof j.error === 'string' && j.error.trim()) ? j.error.slice(0, 200) : '인트라넷이 요청을 처리하지 못했습니다.';
+    // 인트라넷의 400대 거절은 같은 상태로, 그 밖(5xx · 2xx 인데 ok 아님 · 모양 다름)은 502
+    return { status: !resp.ok && resp.status >= 400 && resp.status < 500 ? resp.status : 502, body: { ok: false, error: msg } };
+  } catch (e) {
+    logger.warn(`[trackB] 인트라넷 입금 대기 전달 실패(${path.replace(/[0-9a-zA-Z_-]{20,}/g, ':id')}): ${e.message}`);
+    return PAYBACK_PENDING_UNREACHABLE;
+  } finally { clearTimeout(timer); }
+}
+async function intranetPaybackPendingCreate(args) {
+  const v = normalizePaybackPendingCreate(args);
+  if (v.error) return _pendingBad(v.error);
+  return _intranetPendingPost('/api/review-paybacks/pendings', v.body);
+}
+async function intranetPaybackPendingCancel({ id, actor } = {}) {
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) return _pendingBad('입금 대기 번호가 올바르지 않습니다.');
+  return _intranetPendingPost(`/api/review-paybacks/pendings/${id}/cancel`, { actor: _pendingActor(actor) });
 }
 
 // 계약 검색(링크 UI). C-번호/업체명/작업명 — 인트라넷 범용 테이블 검색 프록시. 이름·상태·금액만 추림.
@@ -7421,6 +7501,7 @@ module.exports = {
   intranetAdvertisers, intranetStaffUsers, setAdvertiserInadPm,
   intranetSalesSearch,
   intranetPaybackGauge, intranetPaybackPrefund, normalizePaybackPrefund,
+  intranetPaybackPendingCreate, intranetPaybackPendingCancel, normalizePaybackPendingCreate,
   advertiserForTab,
   intranetSalesForAdvertiser,
   contractCandidatesForTab,
