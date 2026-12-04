@@ -1709,6 +1709,21 @@ async function _intakeSourceRevisionHandler(req, res, next) {
           return res.status(409).json({ ok: false, code: 'receipt_window_outdated', work_order_id: current.id, error: require('../utils/receiptPool').RECEIPT_ADMIN_MESSAGES.window_outdated });
         }
       }
+      /* ★★ 결정 459(스위치 on · 새 창 표시가 있는 창만) — 창을 연 뒤 영수증 목록이 바뀌었으면(관리자가 붙이거나 뺌) 이 저장은 옛 목록을 들고 온 것이다.
+         종전엔 이 갈래가 「총 모집인원 … 되돌려 저장」(receipt_source_locked)으로 나와 사용자가 엉뚱한 칸을 되돌리려 했다 — 원인을 그대로 알린다(설계서 H1).
+         창이 연 기준 버전의 영수증 목록(공유 상태 스냅숏)과 지금 목록이 다르면 쓰기 전에 거절한다(쓰기 0 · 잠금 판정보다 먼저). 기준 버전이 같거나 스냅숏이 없으면 건너뛴다(뒤의 기존 판정이 맡는다). */
+      {
+        const _sb = (b.bidir && typeof b.bidir === 'object' && !Array.isArray(b.bidir)) ? b.bidir : null;
+        const _sbOk = !!(_sb && (_sb.receipts === 1 || _sb.receipts === true || _sb.receipts === '1'));
+        const _sbv = _sb ? Number(_sb.base_sync_version) : 0;
+        if (_sbOk && _sbv > 0 && _sbv !== Number(current.sync_version || 0) && (await readBidirSwitch(pool)).receipt_admin_edit === 'on') {
+          const { rows: _sbr } = await pool.query('SELECT state FROM work_order_shared_snapshots WHERE work_order_id = $1 AND sync_version = $2', [current.id, _sbv]);
+          const _rcp = require('../utils/receiptPool');
+          if (_sbr.length && _rcp.receiptListKey(_sbr[0].state && _sbr[0].state.product_options_json) !== _rcp.receiptListKey(current.product_options_json)) {
+            return res.status(409).json({ ok: false, code: 'receipt_list_stale', work_order_id: current.id, error: _rcp.RECEIPT_ADMIN_MESSAGES.stale });
+          }
+        }
+      }
       if (_receiptLockHit(lk)) return res.status(409).json(_receiptLockBody(current, lk));
       if (_receiptHasChange(lk)) {
         const step = await _receiptAppendStep({ current, b, optionsJson, lk });

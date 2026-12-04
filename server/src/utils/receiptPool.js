@@ -399,7 +399,22 @@ function redactReceiptFileIds(raw) {
   return text != null ? JSON.stringify(out) : out;
 }
 
+/** 결정 459(설계서 H1) — 영수증 목록의 비교 키(오더 상품 JSON 의 영수증 파일 번호들 · 순서 그대로). 읽지 못하면 null(= 비교하지 않는다 · 같다고도 다르다고도 꾸미지 않음). */
+function receiptListKey(productOptionsJson) {
+  try {
+    const arr = typeof productOptionsJson === 'string' ? JSON.parse(productOptionsJson) : productOptionsJson;
+    if (!Array.isArray(arr)) return null;
+    const out = [];
+    for (const p of arr) {
+      const list = p && p.receipt && Array.isArray(p.receipt.receipts) ? p.receipt.receipts : null;
+      if (list) for (const r of list) out.push(String((r && r.file_id) || ''));
+    }
+    return out.join('\u0001');
+  } catch (_) { return null; }
+}
+
 module.exports = {
+  receiptListKey,
   redactReceiptFileIds, receiptSpecForScreen,   // receiptSpecForScreen = 결정 434 발행 폼 카드(파일 번호 없음)
   receiptRecruitFollow, receiptAppendDecision,   // 결정 420 사용자 확정 Q2·Q3(2026-11-25)
   RECEIPT_EDITABLE_AFTER_ACCEPT_KEYS, RECEIPT_LOCK_LABELS, receiptLockMessage,   // 결정 438 — 접수 뒤 잠금 표·문구

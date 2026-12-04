@@ -427,6 +427,27 @@ function intranetBody({ sid, rev, receipts = RECEIPTS(3), over = {}, placeOver =
     }
     await setSw();
 
+    /* ── 14-b) 열어 둔 옛 창 — 그 사이 영수증 목록이 바뀌면 정확한 문구(설계서 H1 receipt_list_stale) ── */
+    console.log('\n14-b) 열어 둔 옛 창 — 영수증 목록이 그 사이 바뀜 → 「영수증 목록이 그 사이 바뀌었어요」 · 아무것도 안 바뀜');
+    {
+      const STALE = require('../src/utils/receiptPool').RECEIPT_ADMIN_MESSAGES.stale;
+      const winRecs = await curRecs(); const winV = await baseV();        // 창이 열린 순간의 목록·기준 버전
+      const upS = FID(61);                                     // 그 사이 관리자가 1장 더 붙임
+      const apS = await admin({ append: fl([upS]), base_sync_version: winV, op_id: 'rae-stale-1' });
+      const before14 = JSON.stringify([(await rowOf(C.wo.id)).sync_version, (await rowOf(C.wo.id)).recruit_count, await srev()]);
+      const rS = await revC((await srev()) + 1, winRecs, { flags: { ...REAL, base_sync_version: winV }, recOver: { place_address: '서울 가짜구 옛 창에서 고침' } });
+      t('★★★ [RED→GREEN] 옛 창(그 사이 관리자 +1) 저장 = 409 receipt_list_stale · 정확한 문구(「영수증 목록이 그 사이 바뀌었어요」)', apS.statusCode === 200 && rS.statusCode === 409 && rS.body && rS.body.code === 'receipt_list_stale' && rS.body.error === STALE, { ap: apS.statusCode, st: rS.statusCode, code: rS.body && rS.body.code, err: rS.body && rS.body.error });
+      t('★ 그 거절은 아무것도 바꾸지 않는다(기준 버전·인원·원본 번호 그대로)', JSON.stringify([(await rowOf(C.wo.id)).sync_version, (await rowOf(C.wo.id)).recruit_count, await srev()]) === before14);
+      t('★ 새 창(지금 목록·지금 버전)으로 다시 저장하면 200', (await revC((await srev()) + 1, await curRecs(), { flags: REAL, recOver: { place_address: '서울 가짜구 새 창에서 고침' } })).statusCode === 200);
+      // 스위치 off = 종전 100%(이 검사는 걸리지 않는다 — 종전 막힘 문구 그대로)
+      await setSw({ receipt_admin_edit: 'off' });
+      const winRecs2 = await curRecs(); const winV2 = await baseV();
+      const upS2 = FID(62); await setSw(); const apS2 = await admin({ append: fl([upS2]), base_sync_version: winV2, op_id: 'rae-stale-2' }); await setSw({ receipt_admin_edit: 'off' });
+      const rS2 = await revC((await srev()) + 1, winRecs2, { flags: { ...REAL, base_sync_version: winV2 }, recOver: { place_address: '스위치 off 종전' } });
+      t('★ 스위치 off 에서는 receipt_list_stale 을 만들지 않는다(종전 동작)', apS2.statusCode === 200 && !(rS2.body && rS2.body.code === 'receipt_list_stale'), { st: rS2.statusCode, code: rS2.body && rS2.body.code });
+      await setSw();
+    }
+
     /* ── 13) 워크데스크 길(Track B 프록시) — 이 창은 실제로 /api/trackb/campaigns 로 열린다 ── */
     console.log('\n13) 워크데스크 길 — /api/trackb/campaigns/:id/receipts · receipt-image · /api/trackb/receipt-review-image');
     {
