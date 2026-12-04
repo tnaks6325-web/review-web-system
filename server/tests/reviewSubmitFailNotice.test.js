@@ -208,7 +208,7 @@ for (const [label, res, want] of CASES) {
     assert.ok((h.notice().text.match(/다시 눌러/g) || []).length <= 1, `★ 할 일을 두 번 말하지 않는다: ${h.notice().text}`);
     assert.match(h.notice().text, /넣은 사진과 비고는 그대로 있어요/);
     assert.equal(h.calls.toast.length, 0, `★ 같은 실패를 토스트로 또 말하지 않는다: ${JSON.stringify(h.calls.toast)}`);
-    assert.deepEqual(JSON.parse(JSON.stringify(h.calls.uploadOpts[0] || null)), { quiet: true }, '★ 업로드 도구의 자체 토스트를 끈다(두 번 말하기 방지)');
+    assert.strictEqual((JSON.parse(JSON.stringify(h.calls.uploadOpts[0] || null)) || {}).quiet, true, '★ 업로드 도구의 자체 토스트를 끈다(두 번 말하기 방지)');   // 결정 461: cancelAfterMs 가 함께 실려도 뜻 불변
   });
 }
 
@@ -270,7 +270,7 @@ test('M3-4 실패 문구는 한 곳(_rvFailReason) — 바탕은 결정 359 apiF
   for (const f of ['submitReview', '_submitReviewSlots']) {
     const b = code(fn(SA, f));
     assert.doesNotMatch(b, /모든 제출에 실패|번 오류|콘솔 확인|"제출 실패: "|"업로드 실패: "|일부 업로드 실패/, `${f} 에 옛 문구가 남았다`);
-    assert.match(b, /gasPostUpload\([\s\S]*?\}, 180000, \{ quiet: true \}\)/, `${f} 업로드는 quiet`);
+    assert.match(b, /gasPostUpload\([\s\S]*?\}, 180000, \{ quiet: true(?:, cancelAfterMs: \d+)? \}\)/, `${f} 업로드는 quiet`);   // 결정 461: [멈추고 다시 하기] 시간이 함께 실려도 뜻 불변
   }
 });
 

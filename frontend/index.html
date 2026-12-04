@@ -4213,6 +4213,17 @@ function _inlineSubPhoneValue(phoneLast8, editIdx) {
   return p.slice(0,3) + "-" + p.slice(3,7) + "-" + p.slice(7);
 }
 
+/* ★ 결정 461 — 타계정 추가·수정 칸을 연 뒤 이름 칸이 **화면 가운데**에 오게 한다.
+   종전엔 focus() 만 해서 폼이 내정보 맨 아래에 열리면 이름 칸이 하단 탭바 뒤에 숨어
+   「눌렀는데 아무 일도 없는」 것처럼 보였다(390 폭 실측: 입력칸 y=798 · 탭바 y=796).
+   같은 화면의 다른 칸 이동(scrollIntoView block:center)과 같은 방식. focus 는 스크롤을 다시 흔들지 않게 preventScroll. */
+function _inlineSubFormReveal() {
+  const inp = document.getElementById("inlineSubName");
+  if (!inp) return;
+  try { inp.focus({ preventScroll: true }); } catch (_) { inp.focus(); }
+  if (inp.scrollIntoView) inp.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
 function toggleInlineSubForm() {
   const form = document.getElementById("inlineSubForm");
   if (!form) return;
@@ -4234,7 +4245,7 @@ function toggleInlineSubForm() {
   const _ba = document.getElementById("inlineSubBankAccount");   if (_ba) _ba.value = "";
   const _bh = document.getElementById("inlineSubAccountHolder"); if (_bh) _bh.value = "";
   form.style.display = "";
-  document.getElementById("inlineSubName").focus();
+  _inlineSubFormReveal();
 }
 
 function editInlineSubAccount(idx) {
@@ -4266,7 +4277,7 @@ function editInlineSubAccount(idx) {
   const _ba = document.getElementById("inlineSubBankAccount");   if (_ba) _ba.value = sub.bankAccount || "";
   const _bh = document.getElementById("inlineSubAccountHolder"); if (_bh) _bh.value = sub.accountHolder || "";
   form.style.display = "";
-  document.getElementById("inlineSubName").focus();
+  _inlineSubFormReveal();
 }
 
 function cancelInlineSubForm() {

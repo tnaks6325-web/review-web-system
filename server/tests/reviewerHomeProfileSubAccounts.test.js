@@ -23,7 +23,7 @@ function extract(name) {
 }
 const FUNCS = ['_parseSubAccounts', 'loadInlineProfile', '_showInlineProfileLoadError', 'reloadInlineProfile',
   'renderSelfIncomeInfo', 'loadSecureIdentityProfile', 'renderInlineSubList', '_subAccountsBase', '_afterSubAccountsSaved',
-  'toggleInlineSubForm', 'editInlineSubAccount', 'cancelInlineSubForm', 'deleteInlineSubAccount', '_inlineSubSnapshot',
+  '_inlineSubFormReveal', 'toggleInlineSubForm', 'editInlineSubAccount', 'cancelInlineSubForm', 'deleteInlineSubAccount', '_inlineSubSnapshot',
   '_inlineSubPhoneValue', '_subSaveToast', 'confirmSaveInlineSubAccount', 'saveIncomeInfoInline', '_escAttrX'];
 
 function el(id) {
