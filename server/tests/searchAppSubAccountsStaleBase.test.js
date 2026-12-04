@@ -37,7 +37,7 @@ function extract(name) {
 }
 const FUNCS = ['_parseSubAccounts', '_subAccountsBase', '_subAccountSig', '_subAccountsNotLoaded', '_afterSubAccountsSaved',
   '_reloadAfterStaleSubAccounts', '_loadInlineProfile', '_loadSecureIdentityProfile', '_renderInlineSubList',
-  'toggleInlineSubForm', 'editInlineSubAccount', 'cancelInlineSubForm', 'deleteInlineSubAccount', '_inlineSubSnapshot',
+  '_inlineSubFormReveal', 'toggleInlineSubForm', 'editInlineSubAccount', 'cancelInlineSubForm', 'deleteInlineSubAccount', '_inlineSubSnapshot',
   'confirmSaveInlineSubAccount', 'deleteSubAccount', '_registerSubAccountFromOrder',
   // 결정 358 후속 2(W8) — 불러오기 실패 상자 · 순서 번호
   '_claimReviewerProfileSeq', '_receivedReviewerProfile', '_showInlineProfileLoadError', 'reloadInlineProfile',

@@ -4563,6 +4563,22 @@ router.get('/payment/payback-gauge', authMiddleware, adminOrMasterMiddleware, as
 router.get('/payment/prefund', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   try { res.json(await svc.intranetPaybackPrefund({ force: req.query.force === '1' })); } catch (err) { next(err); }
 });
+// 입금관리 「입금 대기」 만들기·취소(결정 452 · 2026-12-04 오후) — 저장은 인트라넷 한 곳. 리뷰웹은 검증해 전달만 한다(리뷰웹 DB 쓰기 0 · 금액 재계산 0).
+router.post('/payment/prefund/pending', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const r = await svc.intranetPaybackPendingCreate({ reqId: b.req_id, items: b.items, expectTotal: b.expect_total, actor: _by(req) });
+    logger.info(`[payment] 입금 대기 만들기 by=${_by(req)} items=${Array.isArray(b.items) ? b.items.length : 0} → ${r.status}`);
+    res.status(r.status).json(r.body);
+  } catch (err) { next(err); }
+});
+router.post('/payment/prefund/pending/:id/cancel', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const r = await svc.intranetPaybackPendingCancel({ id: req.params.id, actor: _by(req) });
+    logger.info(`[payment] 입금 대기 취소 by=${_by(req)} id=${String(req.params.id).slice(0, 80)} → ${r.status}`);
+    res.status(r.status).json(r.body);
+  } catch (err) { next(err); }
+});
 // 입금관리 맨 위: 통장 받은 상태 · 회차 밖으로 나간 돈 · 처리 안 된 회차별 대조(쓰기 0)
 router.get('/payment/bank', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   try { res.json(await paymentBankSvc.bankOverview()); } catch (err) { _bankErr(err, res, next); }
