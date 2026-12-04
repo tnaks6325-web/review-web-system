@@ -454,7 +454,7 @@ const ENDPOINTS = [
     assert.ok(/j\.code === 'REVIEWER_SUSPENDED'/.test(c) && /j\.code === 'REVIEWER_WITHDRAWN'/.test(c), '여러 명의 참여는 정지를 「모집 자체가 닫힘」처럼 한 번만 안내');
     const s = read('frontend/js/search-app.js');
     assert.ok(/if \(!res\.ok\) throw new Error\(res\.error\|\|"제출 실패"\)/.test(s), '구매양식 제출 거절 문구');
-    assert.ok(/data\.error \|\| '리뷰 사진을 저장하지 못했습니다/.test(s), '동시진행 리뷰 거절 문구');
+    assert.ok(/status === 401 \|\| status === 403\) \{ text = korean \? serverText :/.test(s) && /else if \(korean\) \{ text = serverText;/.test(s), '동시진행 리뷰 거절 문구 = 서버가 한국어로 준 error(정지 403 포함)를 그대로');   // ★ 결정 457 — 거절 문구는 _dualReviewFailure 한 곳이 서버 한국어 error 를 그대로 싣는다(행동은 newKindsDualReview 가 403 정지 문구로 확인)
     for (const f of ['frontend/js/search-app.js', 'frontend/campaign.html', 'frontend/api.js']) {
       assert.ok(!/REVIEWER_SUSPENDED[^\n]{0,80}(로그인|login)/i.test(read(f)), f + ' 가 정지를 로그인 안내로 처리');
     }

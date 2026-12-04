@@ -341,7 +341,7 @@ const freshIp = () => `20.0.0.${++ipSeq}`;
   });
   await t('search-app.js 를 새로 받게 ?v= 를 올렸다(login-guard)', () => {
     const v = /js\/search-app\.js\?v=(\d{8})-([\w-]+)/.exec(searchHtml);
-    assert.ok(v && v[1] >= '20261201' && /login-/.test(v[2]), v && v[0]);
+    assert.ok(v && v[1] >= '20261201', v && v[0]);   // ★ 결정 456 — 뒤 이름표(login-…)는 고정하지 않는다(후속 변경이 ?v= 를 다시 올려도 이 검사 뜻 「그날 이후 판」은 그대로)
   });
 
   server.close();
