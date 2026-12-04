@@ -13104,9 +13104,12 @@ function _woLabel(st){ return (window.WO_LABELS && window.WO_LABELS[st]) || st |
 async function _loadPerm(){
   if(STATE.canEdit!=null && STATE.canManageEditors!=null) return STATE.canEdit;
   // ★ 결정 460: 통신 실패도 「판정 실패」와 같이 접는다(편집 버튼 숨김 · 서버가 최종 방어) — 예외로 화면 그리기를 멈추지 않는다.
-  const r=await api('/api/trackb/perm').catch(()=>null);
+  //   ★ 단 통신 실패는 **굳히지 않는다**(canManageEditors=null) — 연결이 돌아오면 다음 진입에 다시 묻는다
+  //     (굳히면 권한 있는 관리자가 새로고침 전까지 「편집 허용명단」을 못 쓴다 · PR 1924 리뷰).
+  let net=false;
+  const r=await api('/api/trackb/perm').catch(()=>{ net=true; return null; });
   STATE.canEdit = !!(r && r.ok && r.canEdit);
-  STATE.canManageEditors = !!(r && r.ok && r.canManageEditors);
+  STATE.canManageEditors = net ? null : !!(r && r.ok && r.canManageEditors);
   return STATE.canEdit;
 }
 

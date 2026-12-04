@@ -92,6 +92,21 @@ function box(names, extra) {
     const h = sb.els['#wobody'].innerHTML;
     assert.ok(h.includes('작업오더를 불러오지 못했습니다') && h.includes('_loadOrders()'), h);
   });
+  await t('권한 조회가 통신 실패였으면 다음 진입에 다시 묻는다(실패를 「권한 없음」으로 굳히지 않음)', async () => {
+    let n = 0, up = false;
+    const sb = box(['_loadPerm'], { api: () => { n++; return up ? Promise.resolve({ ok: true, canEdit: true, canManageEditors: true }) : htmlFail(); } });
+    sb.STATE.canEdit = null; sb.STATE.canManageEditors = null;
+    assert.strictEqual(await vm.runInContext('_loadPerm()', sb), false, '모르는 동안은 편집 숨김');
+    up = true;
+    assert.strictEqual(await vm.runInContext('_loadPerm()', sb), true, '연결이 돌아오면 다시 물어 진짜 권한을 받는다');
+    assert.strictEqual(sb.STATE.canManageEditors, true);
+    assert.strictEqual(n, 2);
+    // 서버가 「권한 없음」이라고 답한 것은 종전처럼 굳힌다(다시 묻지 않음)
+    const sb2 = box(['_loadPerm'], { api: () => { n++; return Promise.resolve({ ok: true, canEdit: false, canManageEditors: false }); } });
+    sb2.STATE.canEdit = null; sb2.STATE.canManageEditors = null; n = 0;
+    await vm.runInContext('_loadPerm()', sb2); await vm.runInContext('_loadPerm()', sb2);
+    assert.strictEqual(n, 1);
+  });
   await t('리뷰어 비정상로그(_loadLogs) — 연결 실패면 실패 상자 + [다시 시도]', async () => {
     const sb = box(['_loadLogs', '_wdLoadFailHtml'], { api: () => Promise.reject(new TypeError('Failed to fetch')) });
     sb.els['#lgbody'] = el(); sb.els['#lgbody'].innerHTML = '<div class="empty">불러오는 중…</div>';
