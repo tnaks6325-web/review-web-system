@@ -268,7 +268,7 @@
       /* 오버레이: 오픈전(회색) / 모집중 시간창(구매마감 카운트다운, 라이브) */
       .pcard .pt-ovl{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px;text-align:center}
       .pcard .pt-ovl.pre{background:rgba(24,30,45,.62);backdrop-filter:grayscale(1)}
-      /* 결정 466: 아주 좁은 폰(≤360 · 2열 카드 폭 ≈137px)은 오른쪽 위 배지가 두 줄로 접혀 가운데 「지금 참여 가능」 알약·카운트다운을 덮었다 — 그 폭에서만 오버레이 글을 사진 아래쪽으로 */
+      /* 결정 467: 아주 좁은 폰(≤360 · 2열 카드 폭 ≈137px)은 오른쪽 위 배지가 두 줄로 접혀 가운데 「지금 참여 가능」 알약·카운트다운을 덮었다 — 그 폭에서만 오버레이 글을 사진 아래쪽으로 */
       @media(max-width:360px){.pcards-grid .pcard .pt-ovl.now{justify-content:flex-end;padding-bottom:10px}}
       .pcard .pt-ovl.now{background:linear-gradient(180deg,rgba(10,16,30,.26),rgba(10,16,30,.64))}
       .pcard .pt-ovl .ol{font-size:.6rem;font-weight:700;color:rgba(255,255,255,.86);letter-spacing:.04em}

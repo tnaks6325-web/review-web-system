@@ -1,6 +1,6 @@
 /**
- * reviewerSmallFixes466.test.js — 결정 466 회귀가드
- * 실행: node tests/reviewerSmallFixes466.test.js
+ * reviewerSmallFixes467.test.js — 결정 467 회귀가드
+ * 실행: node tests/reviewerSmallFixes467.test.js
  *
  * 리뷰어 화면 작은 문제(UI/UX 점검 R-03·R-05·R-06·R-07·R-08)
  *  ① 아주 좁은 폰(≤360) 리뷰 내역 카드 — 상품명 두 줄까지(낱말 단위) · 날짜·이름 줄 두 줄 · 묶음 줄 이름/제출일 한 줄 가득
@@ -58,4 +58,4 @@ t('④ 리뷰어 화면 용어 — 구매캡처 · 리뷰내역 · 1:1문의 · 
   const SV = fs.readFileSync(path.join(FE, '..', 'server', 'src', 'services', 'purchaseCaptureSelfService.service.js'), 'utf8');
   assert.ok(/single:'구매캡처'/.test(SV) && !/구매사진/.test(SV));
 });
-console.log(`\nreviewerSmallFixes466: ${pass} passed`);
+console.log(`\nreviewerSmallFixes467: ${pass} passed`);
