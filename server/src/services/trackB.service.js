@@ -1344,6 +1344,13 @@ async function intranetPaybackGauge({ force = false } = {}) {
         outside_kbank: num(g.outside_kbank), outside_hana: num(g.outside_hana),
         hana_from: typeof g.hana_from === 'string' ? g.hana_from.slice(0, 10) : null,
         hana_through: typeof g.hana_through === 'string' ? g.hana_through.slice(0, 10) : null,
+        // 기준점(인트라넷 baseline_date) 전/후로 나눈 「기록 없이 나간 돈」. 옛 인트라넷이면 전부 null(= 모름).
+        baseline_date: typeof g.baseline_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(g.baseline_date) ? g.baseline_date : null,
+        outside_kbank_before: num(g.outside_kbank_before), outside_kbank_after: num(g.outside_kbank_after),
+        outside_hana_before: num(g.outside_hana_before), outside_hana_after: num(g.outside_hana_after),
+        // 은행별로 실제 내역을 받은 마지막 날(인트라넷 kbank_covered_to / hana_covered_to). 없거나 이상하면 null.
+        kbank_covered_to: typeof g.kbank_covered_to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(g.kbank_covered_to) ? g.kbank_covered_to : null,
+        hana_covered_to: typeof g.hana_covered_to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(g.hana_covered_to) ? g.hana_covered_to : null,
       },
       fetchedAt: now,
     };
