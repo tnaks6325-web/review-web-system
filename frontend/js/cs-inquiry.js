@@ -230,9 +230,13 @@ async function csOpenConversation(threadId, reviewerName, reviewerPhone8) {
 
   const pane = document.getElementById("csConvPane");
   if (!pane) return;
+  // ★ 결정 465: 휴대폰(≤720)은 목록과 대화창을 나란히 둘 폭이 없다 — 대화창이 목록 자리를 대신하고 [‹ 목록]으로 돌아간다(PC 는 종전 나란히).
+  const tabEl = document.getElementById("tab-cs-inquiry");
+  if (tabEl) tabEl.classList.add("cs-conv-open");
   pane.innerHTML = `
     <div id="csConvHead" class="cs-conv-head" onclick="csToggleCtx(event)" title="클릭하면 아래 주문정보·참여이력이 접히거나 펼쳐집니다"
          style="padding:13px 16px;border-bottom:1px solid #eef2f7;display:flex;align-items:center;gap:8px">
+      <button type="button" class="cs-back" onclick="event.stopPropagation();csBackToList()" aria-label="문의 목록으로 돌아가기">‹ 목록</button>
       <i class="fas fa-comments" style="color:var(--p,#007aff)"></i>
       <div style="flex:1;min-width:0">
         <div style="font-weight:700;font-size:.9rem;color:var(--t1,#0F172A)">${escHtml(reviewerName)} <span style="color:#94a3b8;font-weight:400;font-size:.76rem;font-family:monospace">${escHtml((typeof fmtPhone==='function'?fmtPhone(reviewerPhone8):reviewerPhone8))}</span></div>
@@ -246,11 +250,11 @@ async function csOpenConversation(threadId, reviewerName, reviewerPhone8) {
     <div id="csCtxWrap" style="display:${_csCtxFolded() ? 'none' : 'flex'};gap:10px;padding:11px 15px;background:#fbfcfe;border-bottom:1px solid #eef2f7">
       <div style="flex:1;color:#9CA3AF;font-size:.78rem"><i class="fas fa-circle-notch fa-spin"></i> 주문정보 불러오는 중...</div>
     </div>
-    <div style="display:flex;flex:1;min-height:0">
+    <div class="cs-conv-body" style="display:flex;flex:1;min-height:0">
       <div id="csConvThread" style="flex:1;overflow-y:auto;padding:14px;background:#f9fafb;display:flex;flex-direction:column;gap:8px">
         <div style="text-align:center;color:#9CA3AF;font-size:.82rem"><i class="fas fa-circle-notch fa-spin"></i></div>
       </div>
-      <div style="width:210px;flex-shrink:0;border-left:1px solid #eef2f7;padding:12px;display:flex;flex-direction:column;background:#fffdf5">
+      <div class="cs-conv-memo" style="width:210px;flex-shrink:0;border-left:1px solid #eef2f7;padding:12px;display:flex;flex-direction:column;background:#fffdf5">
         <div style="font-size:.74rem;font-weight:700;color:#92400E;margin-bottom:6px"><i class="fas fa-lock"></i> 관리자 메모<div style="font-weight:400;font-size:.66rem;color:#b45309">리뷰어 비공개·영구저장</div></div>
         <textarea id="csMemoText" placeholder="이 리뷰어에 대한 메모..." style="flex:1;min-height:140px;resize:none;border:1px solid #FDE68A;border-radius:8px;padding:8px;font-size:.78rem;font-family:inherit;outline:none;background:#fff"></textarea>
         <button onclick="csSaveMemo('${(reviewerPhone8||'').replace(/'/g,"\\'")}')" style="margin-top:8px;padding:6px;background:#F59E0B;color:#fff;border:none;border-radius:8px;font-size:.76rem;font-weight:700;cursor:pointer">메모 저장</button>
@@ -688,8 +692,18 @@ async function csToggleStatus() {
   }
 }
 
+/* 결정 465: 휴대폰에서 대화창 → 목록. PC 에서는 [‹ 목록] 단추가 보이지 않는다. */
+function csBackToList() {
+  csCloseConversation();
+  // 목록 맨 위로 돌아온다(행 강조용 이동은 작업보드 한 벌 — 여기서는 화면 위치만)
+  const wrap = document.getElementById("csRoomListWrap");
+  if (wrap) window.scrollTo(0, Math.max(0, wrap.getBoundingClientRect().top + window.scrollY - 120));
+}
+
 function csCloseConversation() {
   _csActiveThreadId = null;
+  const tabEl = document.getElementById("tab-cs-inquiry");
+  if (tabEl) tabEl.classList.remove("cs-conv-open");
   document.querySelectorAll('.cs-room-row').forEach(el => el.classList.remove('cs-room-active'));
   const pane = document.getElementById("csConvPane");
   if (pane) pane.innerHTML = '<div style="margin:auto;text-align:center;color:var(--t3,#94A3B8);padding:40px"><i class="fas fa-comments" style="font-size:2rem;display:block;margin-bottom:10px;opacity:.4"></i>왼쪽에서 문의방을 선택하세요</div>';
@@ -840,6 +854,31 @@ function csReloadAfterReviewEdit() {
   HTML = HTML.replace('.cs-room-row{ cursor:pointer; transition:background .12s; }',
     '#tab-cs-inquiry .admin-section-header{display:block}.cs-room-controls{display:flex;gap:6px;width:360px;max-width:100%;margin-top:8px;align-items:center;box-sizing:border-box}.cs-list-control{height:32px;min-width:48px;padding:0 10px;border:1.5px solid var(--border,#E2E8F0);border-radius:7px;background:#fff;color:var(--t2,#475569);font-size:.76rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:background .12s,border-color .12s,color .12s}.cs-list-control:hover{border-color:var(--p,#007aff);color:var(--p,#007aff);background:#F7FAFF}.cs-list-control.cs-filter-active{background:var(--p,#007aff);border-color:var(--p,#007aff);color:#fff}.cs-refresh-control{width:32px;min-width:32px;padding:0}.cs-room-search{height:32px;min-width:0;flex:1;display:flex;align-items:center;gap:6px;padding:0 9px;border:1.5px solid var(--border,#E2E8F0);border-radius:7px;background:#fff;color:#98A2B3;box-sizing:border-box}.cs-room-search:focus-within{border-color:var(--p,#007aff);box-shadow:0 0 0 2px rgba(0,122,255,.12)}.cs-room-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--t1,#0F172A);font:inherit;font-size:.76rem}.cs-room-search input::placeholder{color:#98A2B3}.cs-room-group-head{cursor:pointer;user-select:none;transition:filter .12s}.cs-room-group-head:hover{filter:brightness(.98)}.cs-room-row{ cursor:pointer; transition:background .12s; }');
 
+  /* ★ 결정 465: 휴대폰(≤720) — 목록·대화창 나란히(360px + 나머지)는 폭이 모자라 대화창이 2px 로 화면 밖에 그려졌다.
+       목록만 폭 가득 → 방을 누르면 대화창이 그 자리를 대신(높이 = 화면) → [‹ 목록]. 분할 틀·목록·대화창의 인라인 폭은
+       PC 그대로 두고 이 묶음에서만 덮는다(!important = 인라인 style 을 이기기 위함). */
+  HTML = HTML.replace('<div style="display:flex;gap:12px;align-items:stretch;height:calc(100vh - 250px);min-height:480px">',
+    '<div class="cs-split" style="display:flex;gap:12px;align-items:stretch;height:calc(100vh - 250px);min-height:480px">');
+  HTML = HTML.replace('.cs-room-row{ cursor:pointer; transition:background .12s; }',
+    '.cs-back{display:none;flex:none;align-items:center;height:30px;padding:0 10px 0 6px;border:0;border-radius:7px;background:#f2f2f7;color:#0066cc;font-size:.82rem;font-weight:700;cursor:pointer}' +
+    '@media(max-width:720px){#tab-cs-inquiry{padding:10px 0 0 !important}' +
+    '#tab-cs-inquiry .cs-room-controls{width:100%}' +
+    '#tab-cs-inquiry .cs-split{display:block !important;height:auto !important;min-height:0 !important}' +
+    '#tab-cs-inquiry #csRoomListWrap{width:auto !important;max-width:100%;overflow-x:hidden}' +
+    '#tab-cs-inquiry #csConvPane{display:none !important;max-width:none !important}' +
+    '#tab-cs-inquiry.cs-conv-open #csRoomListWrap{display:none !important}' +
+    '#tab-cs-inquiry.cs-conv-open #csConvPane{display:flex !important;height:auto;overflow:visible}' +
+    '#tab-cs-inquiry #csCtxWrap{flex-direction:column}#tab-cs-inquiry #csCtxWrap>div{width:auto !important;flex:none !important}' +
+    '#tab-cs-inquiry .cs-conv-body{display:contents !important}' +
+    '#tab-cs-inquiry .cs-conv-memo{order:9}' +
+    '#tab-cs-inquiry #csConvThread{min-height:320px;max-height:62vh}' +
+    '#tab-cs-inquiry .cs-conv-memo{width:auto !important;border-left:0 !important;border-top:1px solid #eef2f7}' +
+    '#tab-cs-inquiry #csMemoText{min-height:72px !important}' +
+    '#tab-cs-inquiry .cs-back{display:inline-flex}' +
+    '#tab-cs-inquiry #csReplyText,#tab-cs-inquiry #csMemoText,#tab-cs-inquiry #csRoomSearchInput{font-size:16px !important}' +
+    '#tab-cs-inquiry .cs-conv-hint{display:none}}' +
+    '.cs-room-row{ cursor:pointer; transition:background .12s; }');
+
   function mount(hostId) {
     var host = document.getElementById(hostId || "csInquiryMount");
     if (!host) return false;
@@ -862,7 +901,7 @@ function csReloadAfterReviewEdit() {
     csSendReply: csSendReply, csSaveMemo: csSaveMemo, csToggleStatus: csToggleStatus,
     // 헤더 클릭 = 주문정보·참여이력 접기/펼치기(생성 HTML 의 onclick 문자열이 이름으로 찾는다)
     csToggleCtx: csToggleCtx,
-    csCloseConversation: csCloseConversation, csUpdateBadge: csUpdateBadge,
+    csCloseConversation: csCloseConversation, csBackToList: csBackToList, csUpdateBadge: csUpdateBadge,
     csRefreshBadge: csRefreshBadge, csOnSSE: csOnSSE,
     csApproveReviewEdit: csApproveReviewEdit, csRejectReviewEdit: csRejectReviewEdit,
     csCanActOnReviewEdit: csCanActOnReviewEdit, csReloadAfterReviewEdit: csReloadAfterReviewEdit,
