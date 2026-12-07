@@ -632,6 +632,124 @@ function apiFriendlyErrorMessage(err, fallback) {
 }
 
 /**
+ * ★ 결정 469(UI/UX 점검 2번) — 서버가 돌려준 **영어 코드**(`{ok:false, error:'row_not_found'}`)를 사람이 읽는 문장으로.
+ * 화면이 `'저장 거부: '+r.error` 처럼 코드를 그대로 띄우던 자리(직원 작업보드 120곳)가 이 표 한 벌을 쓴다.
+ * ★ 서버가 한국어 문장(error 또는 message)을 주면 그것이 우선이다 — 이 표는 코드만 올 때의 대신 말이다.
+ * ★ 모르는 코드는 지어내지 않는다 — 빈 문장을 돌려주고, 부르는 쪽이 자기 문장(「저장하지 못했어요」)만 쓴다.
+ */
+const API_ERROR_CODE_TEXT = {
+  row_not_found: '이 줄을 찾지 못했어요. 새로고침한 뒤 다시 해 주세요.',
+  row_not_found_or_not_order: '이 주문 줄을 찾지 못했어요. 새로고침한 뒤 다시 해 주세요.',
+  source_not_found: '원래 줄을 찾지 못했어요. 새로고침한 뒤 다시 해 주세요.',
+  order_not_found: '주문을 찾지 못했어요. 새로고침한 뒤 다시 해 주세요.',
+  work_order_not_found: '작업오더를 찾지 못했어요. 새로고침한 뒤 다시 해 주세요.',
+  column_not_found: '이 열을 찾지 못했어요. 새로고침한 뒤 다시 해 주세요.',
+  not_an_order_row: '주문이 들어온 줄이 아니에요.',
+  bad_request: '보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.',
+  bad_field: '고칠 수 없는 칸이에요.',
+  field_not_editable: '이 칸은 여기서 고칠 수 없어요.',
+  bad_date: '날짜 형식이 올바르지 않아요.',
+  empty_value: '빈 값으로는 저장할 수 없어요.',
+  invalid_color: '색 값이 올바르지 않아요.',
+  too_many_cells: '한 번에 고치는 칸이 너무 많아요. 나눠서 해 주세요.',
+  too_large: '파일이 너무 커요.',
+  not_image: '사진 파일이 아니에요.',
+  need_confirm: '확인 절차가 빠졌어요. 다시 눌러 주세요.',
+  not_sheetless: '이 작업은 구글시트에서 고쳐야 해요.',
+  status_column_locked: '상태 칸은 여기서 바꿀 수 없어요.',
+  status_column_lookup_failed: '상태 칸을 확인하지 못했어요. 잠시 후 다시 해 주세요.',
+  no_status_column: '이 작업에는 상태 칸이 없어요.',
+  no_date_column: '이 작업에는 날짜 칸이 없어요.',
+  lookup_failed: '확인하지 못했어요. 잠시 후 다시 해 주세요.',
+  concurrent_edit_conflict: '다른 사람이 같은 곳을 동시에 고쳤어요. 새로고침한 뒤 다시 해 주세요.',
+  capture_changed: '그사이 캡처가 바뀌었어요. 새로고침한 뒤 다시 해 주세요.',
+  no_stable_anchor: '이 줄의 기준 정보가 없어 처리할 수 없어요.',
+  no_owner: '로그인 정보를 확인하지 못했어요. 다시 로그인해 주세요.',
+  not_own_entry: '내 업체의 항목이 아니라 고칠 수 없어요.',
+  no_write_permission: '쓰기 권한이 없어요.',
+  ambiguous_order: '같은 정보의 주문이 여러 건이라 어느 주문인지 정하지 못했어요.',
+  ambiguous_identity: '같은 이름의 정보가 여러 개라 누구인지 정하지 못했어요.',
+  order_mismatch: '주문 정보가 맞지 않아요.',
+  order_lookup_failed: '주문을 확인하지 못했어요. 잠시 후 다시 해 주세요.',
+  already_numbered: '이미 번호가 있어요.',
+  already_submitted: '이미 제출됐어요.',
+  already_in_slot: '이미 자리에 들어가 있어요.',
+  claim_failed: '줄을 배정하지 못했어요. 잠시 후 다시 해 주세요.',
+  row_assignment_failed: '줄을 배정하지 못했어요. 잠시 후 다시 해 주세요.',
+  workboard_apply_pending: '작업표 반영이 아직 끝나지 않았어요. 잠시 후 다시 해 주세요.',
+  work_order_target_missing: '작업오더에 모집 건수가 없어요.',
+  intranet_unreachable: '인트라넷에 연결하지 못했어요. 잠시 후 다시 해 주세요.',
+  intranet_error: '인트라넷 응답이 올바르지 않아요. 잠시 후 다시 해 주세요.',
+  intranet_origin: '인트라넷에서 온 요청이 아니에요.',
+  drive_not_configured: '사진 저장 폴더가 설정돼 있지 않아요. 관리자에게 알려 주세요.',
+  cell_color_save_incomplete: '일부 칸의 색을 저장하지 못했어요. 새로고침해서 확인해 주세요.',
+  receipt_pool_cell_locked: '영수증 자리 줄이라 이 칸은 고칠 수 없어요.',
+  receipt_pool_date_locked: '영수증 자리 줄의 날짜는 옮길 수 없어요.',
+  receipt_pool_required: '영수증 자리가 필요해요.',
+  qna_slot_cell_locked: 'Q&A 자리 줄이라 이 칸은 고칠 수 없어요.',
+  qna_slot_date_locked: 'Q&A 자리 줄의 날짜는 옮길 수 없어요.',
+  qna_slot_required: 'Q&A 자리가 필요해요.',
+  booking_slot_cell_locked: '예약 자리 줄이라 이 칸은 고칠 수 없어요.',
+  booking_slot_date_locked: '예약 자리 줄의 날짜는 옮길 수 없어요.',
+  booking_slot_required: '예약 자리가 필요해요.',
+  dual_total_read_only: '두 구매처 합계는 직접 고칠 수 없어요.',
+  dual_amount_undo_forbidden: '두 구매처 금액은 되돌릴 수 없어요.',
+  dual_slot_required: '구매처를 골라 주세요.',
+  dual_capture_required: '구매처별 구매캡처가 필요해요.',
+  dual_reviews_incomplete: '두 구매처 리뷰가 아직 다 들어오지 않았어요.',
+  not_payout_target: '입금 대상이 아니에요.',
+  our_payout: '우리가 입금하는 건이라 업체 입금일은 적을 수 없어요.',
+  advertiser_payout_off: '이 작업은 업체 입금 방식이 아니에요.',
+  review_not_submitted: '리뷰가 아직 제출되지 않았어요.',
+  no_review: '리뷰가 없어요.',
+  review_history_missing: '리뷰 기록이 없어요.',
+  review_folder_missing: '리뷰 폴더가 없어요.',
+  review_file_not_owned: '이 리뷰의 파일이 아니에요.',
+  invalid_review_files: '리뷰 파일이 올바르지 않아요.',
+  closed_no_review: '리뷰 없이 마감된 건이에요.',
+  pending_edit_request: '처리 중인 수정 요청이 있어요.',
+  no_open_slot: '빈 자리가 없어요.',
+  no_order: '주문이 없어요.',
+  no_sheets: '시트가 없어요.',
+  submit_column_missing: '제출 칸이 없어요.',
+  current_evidence_required: '현재 증빙이 필요해요.',
+  individual_purchase_amount_required: '구매처별 결제금액을 넣어 주세요.',
+  order_cancel_forbidden: '이 주문은 취소할 수 없어요.',
+  target_required: '대상을 골라 주세요.',
+  not_ready: '아직 준비 중이에요. 잠시 후 다시 해 주세요.',
+  not_attempted: '처리하지 않았어요.',
+  no_response: '응답이 없어요. 잠시 후 다시 해 주세요.',
+  server_error: '서버에 일시적인 문제가 있어요. 잠시 후 다시 해 주세요.',
+  unexpected: '알 수 없는 문제가 생겼어요. 잠시 후 다시 해 주세요.'
+};
+
+/**
+ * 결정 469 — 실패의 「이유」 한 벌. src = 서버 응답({error,message}) · 던져진 오류(Error) · 문자열.
+ * 돌려주는 것: { text: 사람이 읽는 이유(없으면 ''), code: 화면에 작게 붙일 원래 코드(영어일 때만 · 없으면 '') }.
+ * 순서: 서버의 한국어 문장 → 코드 표 → 통신·응답 해석 실패(결정 359 apiFriendlyErrorMessage) → 모르는 영어는 이유 없이 코드만.
+ */
+function apiFailReason(src) {
+  const ko = (s) => typeof s === 'string' && /[가-힣]/.test(s);
+  const isCode = (s) => typeof s === 'string' && /^[a-z][a-z0-9_]{1,60}$/.test(s);
+  if (src == null || src === '') return { text: '', code: '' };
+  if (typeof src === 'string') src = { error: src };
+  if (typeof src !== 'object') return { text: '', code: '' };
+  const err = src.error != null ? src.error : '';
+  const msg = src.message != null ? src.message : '';
+  const errStr = typeof err === 'string' ? err.trim() : '';
+  if (ko(errStr)) return { text: errStr, code: '' };
+  if (ko(msg)) return { text: String(msg).trim(), code: isCode(errStr) ? errStr : '' };
+  if (isCode(errStr)) return { text: API_ERROR_CODE_TEXT[errStr] || '', code: errStr };
+  // 던져진 오류(Failed to fetch · Unexpected token '<' · AbortError)나 영어 문장 — 결정 359 의 쉬운 말로
+  const raw = String(msg || errStr || '').trim();
+  if (!raw && !src.name && src.networkError !== true && src.timeout !== true) return { text: '', code: '' };
+  const friendly = apiFriendlyErrorMessage(src.name || src.networkError || src.timeout ? src : { message: raw }, '\u0000');
+  if (friendly && friendly !== '\u0000') return { text: friendly, code: '' };
+  // 쉬운 말로 못 바꾸는 영어(「HTTP 200」 등) — 「서버 문제」라고 지어내지 않고 이유 없이 원문만 작게
+  return { text: '', code: raw.slice(0, 60) };
+}
+
+/**
  * ★ 결정 446(첫 로그인 점검 M1) — 리뷰어 로그인 「전화번호 뒤 8자리」 칸의 값 정리. 홈·공고 본인 확인 창·리뷰 제출 화면이 이 한 함수를 쓴다.
  * 숫자만 남기고, **01 로 시작하는 11자리**(010 을 포함해 친 번호)면 뒤 8자리만. 그 밖은 자르지 않는다(7·9·10·12자리는 그대로 두어
  * 「8자리를 입력해 주세요」 안내가 나가게 — 엉뚱한 번호로 잘라 로그인시키지 않는다). 서버(verifyReviewer)는 정확히 8자리만 받는다.

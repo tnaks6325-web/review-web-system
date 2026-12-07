@@ -759,7 +759,7 @@ async function withStubPool(handler, run) {
 
   t('6i onOk 예외를 삼키지 않고 사유를 말한다(조용히 버튼만 되살아나면 원인을 모른다)', () => {
     const dlg = HTML.slice(HTML.indexOf('function _pmDialog'), HTML.indexOf('function _pmCloseDialog'));
-    assert.ok(/catch\(e\)\{[\s\S]*?toast\(/.test(dlg), 'onOk 예외 안내가 없다');
+    assert.ok(/catch\(e\)\{[\s\S]*?toast(?:Err)?\(/.test(dlg), 'onOk 예외 안내가 없다');   // 결정 469: 실패는 빨간 toastErr
   });
 
   t('6j ★ 리뷰비·입금명·이체은행 저장은 **작업 조건 카드**가 같은 API 로 한다(신규 경로 0)', () => {

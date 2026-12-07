@@ -127,7 +127,7 @@ function stub() {
   ok('★ 오버레이는 body 직속', /ov\.id = 'hbOv';[\s\S]{0,500}document\.body\.appendChild\(ov\)/.test(HTML));
   ok('★ Esc 리스너는 최상위 1회', /window\._hbKeyBound/.test(HTML));
   ok('★ 조회 실패도 화면을 종결시킨다(무한 로딩 금지)',
-    /_HB\.busy = false; _HB\.err = '조회 실패/.test(HTML) && /다시 시도/.test(HTML));
+    /_HB\.busy = false; _HB\.err = _wdFail\('조회 실패/.test(HTML) && /다시 시도/.test(HTML));
   ok('★ onclick 은 인덱스만(시트발 문자열 보간 금지)',
     /onclick="hbPick\(\$\{i\}\)"/.test(HTML) && /onclick="ddHoldSkipped\(\$\{i\}\)"/.test(HTML));
 

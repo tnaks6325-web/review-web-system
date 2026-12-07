@@ -1,3 +1,4 @@
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 /**
  * workdeskInspectView.test.js — 리뷰웹시스템[3버전] "리뷰검수" 탭 무한로딩 회귀가드.
  *
@@ -101,7 +102,7 @@ function makeSandbox(role, api) {
     // ★ isAdmin 전역을 **두지 않는다** — 프리변수가 다시 들어오면 여기서 터져야 한다.
   };
   sandbox.window = sandbox;      // 위임이 `window.DriveThumb` 를 본다(브라우저와 같은 모양)
-  vm.createContext(sandbox);
+  Object.assign(sandbox, wdErrSandbox({ onErr: m => { const f = sandbox.toastErr0 || sandbox.toast || sandbox._toast; if (typeof f === 'function') f(m); } })); vm.createContext(sandbox);
   vm.runInContext(driveThumbSrc, sandbox);   // 공유 모듈 구현
   vm.runInContext(thumbBlock[0], sandbox);   // workdesk.html 의 위임 2개
   vm.runInContext(block[0], sandbox);
@@ -164,7 +165,7 @@ const OKRES = { ok: true, items: ITEMS, summary: { pass: 1, suspect: 2, fail: 3,
     const sb = makeSandbox('master', async () => { throw new TypeError('Failed to fetch'); });
     await vm.runInContext('_loadInspect()', sb);
     ok('★ 네트워크 실패에도 "불러오는 중…" 이 남지 않는다', !/불러오는 중/.test(sb.els['#ribody'].innerHTML));
-    ok('네트워크 실패 사유가 화면에 보인다', /Failed to fetch/.test(sb.els['#ribody'].innerHTML));
+    ok('네트워크 실패 사유가 화면에 보인다', /인터넷 연결이 불안정해요/.test(sb.els['#ribody'].innerHTML) && !/Failed to fetch/.test(sb.els['#ribody'].innerHTML));   // 결정 469: 쉬운 말
   }
 
   // B-4. 서버가 ok:false 로 거절해도 종결된다(기존 동작 유지)

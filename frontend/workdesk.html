@@ -727,11 +727,12 @@
   @keyframes rowhitpulse{0%,100%{background:#fef3c7}50%{background:#fde68a}}
   @media(prefers-reduced-motion:reduce){table.sheetgrid tbody tr.rowhit td{animation:none}}
   /* 안내 토스트(하단 중앙) — 흐름을 막지 않는 비모달 고지 */
-  .wdtoast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);z-index:60;
+  /* ★ 결정 469(사용자 확정 2026-12-08): 모든 알림은 화면 한가운데 — 위·아래 끝에 뜨면 표를 보다가 놓쳤다 */
+  .wdtoast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) translateY(8px);z-index:100500;
     background:var(--ink);color:#fff;font-size:12.5px;font-weight:600;padding:10px 16px;border-radius:10px;
     box-shadow:0 10px 30px rgba(16,24,40,.28);max-width:min(560px,92vw);opacity:0;pointer-events:none;
     transition:opacity .18s var(--ease),transform .18s var(--ease)}
-  .wdtoast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .wdtoast.show{opacity:1;transform:translate(-50%,-50%)}
   /* 편집 가능 셀 = td 자체(셀당 .ecell 스팬 제거 → DOM 노드 ~40%↓ = 렌더 비용 감소). 클릭=편집, edited=배경 강조. */
   table.sheetgrid td.gedit{cursor:cell}
   table.sheetgrid td.gedit:hover{background:var(--card2)}
@@ -1811,7 +1812,27 @@
      유지되므로(토스트 1회 이후 영구) 긴 오류 문구가 뜬 뒤엔 등록리뷰어DB·설정까지 통째로 안 눌린다.
      실측: 2560px 에서 "저장 실패…" 토스트 후 이미지 교체요청·리뷰검수·등록리뷰어DB·설정 4개 전부 9/9 지점 차단.
      같은 화면의 .wdtoast 는 처음부터 pointer-events:none 이라 무사했다 — 이쪽만 빠져 있었다. */
-  .toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:9px 18px;border-radius:10px;font-size:13px;z-index:99;opacity:0;pointer-events:none;transition:opacity .25s} .toast.show{opacity:1}
+  .toast{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--ink);color:var(--paper);padding:9px 18px;border-radius:10px;font-size:13px;z-index:100500;opacity:0;pointer-events:none;transition:opacity .25s} .toast.show{opacity:1}
+  /* ★ 결정 469: 알림이 열린 창(z 최대 100100) 뒤에 가려졌다 — 성공·실패 알림 모두 그 위(100500) · 화면 한가운데.
+     실패 = 「오류 창」(사용자 확정 2026-12-08) — 부드럽게 나타나고 사라짐 · [확인]을 눌러야 닫힘 · [오류 내용 복사] · 끝의 원래 코드는 작은 회색 글자(다.1).
+     덮개는 옅게만(뒤 화면이 보이게) — 바깥을 눌러도 닫히지 않는다(오류를 읽지 않고 지나치지 않게). */
+  .errpop{position:fixed;inset:0;z-index:100500;display:flex;align-items:center;justify-content:center;padding:20px;
+    background:rgba(15,23,42,.18);opacity:0;transition:opacity .2s ease;pointer-events:none}
+  .errpop.show{opacity:1;pointer-events:auto}
+  .errpop-card{width:min(460px,92vw);background:#fff;border-radius:16px;box-shadow:0 24px 60px rgba(15,23,42,.28),0 0 0 1px rgba(15,23,42,.06);
+    padding:24px 24px 18px;text-align:center;transform:translateY(10px) scale(.96);transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+  .errpop.show .errpop-card{transform:none}
+  .errpop-ic{width:44px;height:44px;border-radius:50%;background:#ffe5e7;color:#d70015;font-size:24px;font-weight:800;line-height:44px;margin:0 auto 12px}
+  .errpop-t{font-size:17px;font-weight:700;color:#1d1d1f;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line}
+  .errpop-m{font-size:14px;color:#3a3a3c;line-height:1.6;margin-top:8px;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line}
+  .errpop-code{font-size:11.5px;color:#8e8e93;margin-top:8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .errpop-more{font-size:12px;color:#8e8e93;margin-top:8px}
+  .errpop-btns{display:flex;gap:10px;margin-top:20px}
+  .errpop-btns button{flex:1;height:40px;border-radius:10px;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+  .errpop-copy{background:#f2f2f7;color:#1d1d1f;border:1px solid #e5e5ea} .errpop-copy:hover{background:#e9e9ef}
+  .errpop-ok{background:var(--accent,#007aff);color:#fff;border:1px solid var(--accent,#007aff)} .errpop-ok:hover{filter:brightness(.95)}
+  .errpop-btns button:focus-visible{outline:3px solid rgba(0,122,255,.35);outline-offset:2px}
+  @media(prefers-reduced-motion:reduce){.errpop,.errpop-card{transition:none}}
   /* 새 작업오더 도착 카드(결정 268) — 오른쪽 아래, 다른 팝업(품절·가격 알림 z 95xx)보다 아래 */
   .wonew{position:fixed;right:16px;bottom:16px;z-index:9400;display:flex;flex-direction:column;gap:8px;max-width:min(340px,calc(100vw - 32px))}
   .wonew-i{background:var(--card,#fff);border:1px solid var(--line,#E5E7EB);border-left:4px solid var(--accent,#007aff);border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.16);padding:10px 12px;font-size:13px}
@@ -3471,7 +3492,87 @@ function _selTabRetry(){ const c=STATE.cur; if(!c) return;
   if(i>=0) selTab(i,{nav:true}); }
 const $=(s,el)=>(el||document).querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function toast(m, ms){ const t=$('#toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast._h); toast._h=setTimeout(()=>t.classList.remove('show'),ms||1800); }   // ms = 오래 보여야 하는 요약(붙여넣기 실패 건수 등) · 앞 토스트의 타이머가 뒤 토스트를 일찍 끄지 않게 마지막 것만 센다
+function toast(m, ms){ if(typeof _toastSolo==='function') _toastSolo('toast'); const t=$('#toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast._h); toast._h=setTimeout(()=>t.classList.remove('show'),ms||1800); }   // ms = 오래 보여야 하는 요약(붙여넣기 실패 건수 등) · 앞 토스트의 타이머가 뒤 토스트를 일찍 끄지 않게 마지막 것만 센다
+/* ══ ★ 결정 469: 실패 알림 한 벌 — 서버가 준 영어 코드(row_not_found)·통신 오류(Failed to fetch)를 그대로 띄우지 않는다 ══
+   이유(사람 말)는 api.js `apiFailReason` 한 벌(서버 한국어 문장 → 코드 표 → 결정 359 쉬운 말)에서 받고, 원래 코드는 끝에 「(코드)」로 작게 붙인다.
+   _wdErr(src, 대신말)   = 이유가 있으면 이유, 없으면 대신말 — 종전 `(r&&r.error)||'대신말'` 자리
+   _wdFail(앞말, src, 대신이유) = 「앞말 — 이유」 — 종전 `'삭제 실패: '+r.error` 자리
+   toastErr(문장)       = 빨간 상자 6초(성공 토스트와 구분 · 열린 창 위). alert 자리는 alert 그대로 두고 문장만 이 두 함수로. */
+/* 결정 469: 검은 알림 둘(위·아래)이 한 자리(한가운데)라 겹치지 않게 — 새로 뜨는 것 하나만. 오류 창은 [확인]을 눌러야만 닫히므로 내리지 않는다. */
+function _toastSolo(keep){ try{ ['toast','wdtoast'].forEach(id=>{ if(id!==keep){ const e=document.getElementById(id); if(e) e.classList.remove('show'); } }); }catch(_){ } }
+function _wdReason(src){ try{ return typeof apiFailReason==='function' ? apiFailReason(src) : { text:'', code:'' }; }catch(_){ return { text:'', code:'' }; } }
+function _wdErr(src, fallback){ const f=_wdReason(src); return (f.text||fallback||'처리하지 못했어요. 잠시 후 다시 해 주세요.')+(f.code?' ('+f.code+')':''); }
+function _wdFail(prefix, src, fallbackReason){
+  const f=_wdReason(src); const p=String(prefix||'').replace(/[\s:—\-]+$/,''); const why=f.text||fallbackReason||'';
+  return (p&&why ? p+' — '+why : (p||why||'처리하지 못했어요. 잠시 후 다시 해 주세요.'))+(f.code?' ('+f.code+')':'');
+}
+/* 결정 469 — 오류 창(사용자 확정 2026-12-08): 부드럽게 나타남·사라짐 · [확인]을 눌러야 닫힘 · [오류 내용 복사].
+   「앞말 — 이유 (코드)」 문장을 제목(앞말)·설명(이유)·작은 코드로 나눠 보인다. 열린 동안 새 오류가 오면 줄 세워 두고 [확인] 뒤 차례로(놓치지 않게). */
+const _ERRPOP_Q=[];
+function _errpopParts(m){
+  const msg=String(m==null?'':m).trim();
+  const cm=/^([\s\S]*?) ?\(([A-Za-z][\w .:-]{0,60})\)$/.exec(msg);
+  const body=(cm?cm[1]:msg).trim(), code=cm?cm[2]:'';
+  const i=body.indexOf(' — ');
+  // 「앞말 — 이유」면 앞말이 제목·이유가 설명. 나눌 곳이 없으면 그 문장 하나가 제목(빈 문장이면 「처리하지 못했어요」)
+  const title=(i>0?body.slice(0,i):body).replace(/^⚠\s*/,'').trim();
+  const text=i>0?body.slice(i+3).trim():'';
+  return { title: title||'처리하지 못했어요', text, code, raw: msg };
+}
+function toastErr(m){
+  try{
+    const parts=_errpopParts(m);
+    if(document.getElementById('toastErr')){ _ERRPOP_Q.push(parts); _errpopMore(); return; }
+    _toastSolo(''); _errpopOpen(parts);
+  }catch(_){ try{ alert(String(m==null?'':m)); }catch(__){} }
+}
+function _errpopMore(){ const el=document.querySelector('#toastErr .errpop-more'); if(el) el.textContent=_ERRPOP_Q.length?('확인을 누르면 다음 오류 '+_ERRPOP_Q.length+'건이 이어서 보여요'):''; }
+function _errpopOpen(p){
+  const ov=document.createElement('div'); ov.id='toastErr'; ov.className='errpop';
+  ov.setAttribute('role','alertdialog'); ov.setAttribute('aria-modal','true'); ov.setAttribute('aria-labelledby','errpopT'); ov.setAttribute('aria-describedby','errpopM');
+  ov.innerHTML='<div class="errpop-card"><div class="errpop-ic" aria-hidden="true">!</div><div class="errpop-t" id="errpopT"></div>'
+    +'<div class="errpop-m" id="errpopM"></div><div class="errpop-code"></div><div class="errpop-more"></div>'
+    +'<div class="errpop-btns"><button type="button" class="errpop-copy">오류 내용 복사</button><button type="button" class="errpop-ok">확인</button></div></div>';
+  ov.querySelector('.errpop-t').textContent=p.title;
+  const me=ov.querySelector('.errpop-m'); if(p.text) me.textContent=p.text; else { me.remove(); ov.removeAttribute('aria-describedby'); }
+  const cd=ov.querySelector('.errpop-code'); if(p.code) cd.textContent='('+p.code+')'; else cd.remove();
+  ov._parts=p;
+  ov.querySelector('.errpop-copy').onclick=()=>_errpopCopy(ov);
+  ov.querySelector('.errpop-ok').onclick=()=>_errpopClose(ov);
+  // 단추를 눌러도 포커스를 빼앗지 않는다 — 뒤 입력칸(작업명 등)이 blur 되며 onblur 저장이 다시 돌던 것(리뷰 지적 P1) · 닫으면 그 칸에 그대로 이어서 친다
+  ov.querySelectorAll('.errpop-btns button').forEach(bt=>{ bt.addEventListener('mousedown',e=>e.preventDefault()); });
+  document.body.appendChild(ov); _errpopMore();
+  // ★ 포커스를 억지로 옮기지 않는다(리뷰 지적 P1) — 창 밖 입력칸의 onblur 저장이 다시 돌며 같은 요청·오류가 되풀이됐다.
+  //   키보드는 _errpopKey(창 열린 동안 window 캡처)가 받아 뒤 화면 처리(표 Enter=칸 편집 등)로 새지 않게 막는다.
+  if(!_errpopOpen._keys){ _errpopOpen._keys=true; window.addEventListener('keydown',_errpopKey,true); }
+  // [확인]에 포커스 — 단, 지금 입력칸(글을 치던 곳)에 있으면 그대로 둔다(옮기면 그 칸의 onblur 저장이 다시 돈다). 키는 어디 있든 _errpopKey 가 받는다.
+  requestAnimationFrame(()=>{ ov.classList.add('show'); try{ const a=document.activeElement; if(!(a&&a!==document.body&&a.matches&&a.matches('input,textarea,select,[contenteditable="true"]'))) ov.querySelector('.errpop-ok').focus({preventScroll:true}); }catch(_){ } });
+}
+/* 오류 창이 열린 동안의 키보드 — 창 밖(뒤 화면)으로 하나도 새지 않는다(리뷰 지적 P2: 표 선택이 남아 있으면 Enter 가 뒤 칸 편집을 열었다).
+   Enter·Space = 창 안 단추에 포커스가 있으면 그 단추, 아니면 [확인] · Tab = 두 단추 사이 · Esc·글자 = 막기만(Esc 로는 닫지 않는다). 한글 조합 중 키는 건드리지 않는다. */
+function _errpopKey(e){
+  const ov=document.getElementById('toastErr'); if(!ov||ov._closing) return;
+  if(e.isComposing||e.keyCode===229) return;
+  e.stopPropagation(); if(e.stopImmediatePropagation) e.stopImmediatePropagation();
+  const btns=[...ov.querySelectorAll('.errpop-btns button')]; const a=document.activeElement; const onBtn=btns.indexOf(a);
+  if(e.key==='Tab'){ e.preventDefault(); const i=onBtn<0?(e.shiftKey?0:btns.length-1):onBtn; btns[(i+(e.shiftKey?btns.length-1:1))%btns.length].focus(); return; }
+  if(e.key==='Enter'||e.key===' '||e.key==='Spacebar'){ e.preventDefault(); if(e.repeat) return; if(onBtn>=0) a.click(); else _errpopClose(ov); return; }
+  if((e.metaKey||e.ctrlKey)&&/^[cC]$/.test(e.key)) return;   // 창 글을 골라 ⌘C 복사하는 것은 막지 않는다
+  e.preventDefault();
+}
+function _errpopClose(ov){
+  if(!ov||ov._closing) return; ov._closing=true; ov.classList.remove('show');
+  const done=()=>{ if(ov.parentNode) ov.remove(); const nx=_ERRPOP_Q.shift(); if(nx) _errpopOpen(nx); };
+  setTimeout(done, matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches?0:200);
+}
+function _errpopCopy(ov){
+  const p=ov._parts||{}; const btn=ov.querySelector('.errpop-copy');
+  const where=(typeof STATE!=='undefined'&&STATE&&STATE.cur&&STATE.cur.tabName)?STATE.cur.tabName:'';
+  const txt=[p.title+(p.text?' — '+p.text:''), p.code?'코드: '+p.code:'', where?'작업: '+where:'', '화면: '+(document.title||'리뷰웹시스템')+' · '+location.pathname, '시각: '+new Date().toLocaleString('ko-KR')].filter(Boolean).join('\n');
+  const ok=()=>{ if(btn){ btn.textContent='복사했어요'; setTimeout(()=>{ if(btn.isConnected) btn.textContent='오류 내용 복사'; },1600); } };
+  const fallback=()=>{ try{ const ta=document.createElement('textarea'); ta.value=txt; ta.setAttribute('readonly',''); ta.style.cssText='position:fixed;left:-9999px;top:0'; ov.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); ok(); }catch(_){ if(btn) btn.textContent='복사하지 못했어요'; } };
+  try{ if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok,fallback); else fallback(); }catch(_){ fallback(); }
+}
 function parseJwt(t){ try{ const b=atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')); return JSON.parse(new TextDecoder().decode(Uint8Array.from(b,c=>c.charCodeAt(0)))); }catch(_){ return {}; } }   // base64url + UTF-8(한글 이름) 정상 디코드
 // ── Clarity 키트 헬퍼 ──
 // KPI 도넛 게이지(r=18, 둘레≈113). cls: ''(블루)/'g-safe'/'g-warn'
@@ -3626,7 +3727,7 @@ function _openPendingAdvertiserWork(loaded){
   if(w.invalid || loaded){
     STATE.pendingAdvertiserWork=null; _clearAdvertiserWorkHash();
     toast(w.invalid?'작업 링크 주소가 깨졌습니다. 담당자에게 다시 받아 주세요.':'지정한 작업을 더 이상 열 수 없습니다. 이 업체의 다른 작업을 선택해 주세요.');
-  }else toast('작업 목록을 불러오지 못해 지정한 작업을 확인하지 못했습니다. 새로고침해 다시 시도해 주세요.');
+  }else toastErr('작업 목록을 불러오지 못해 지정한 작업을 확인하지 못했습니다. 새로고침해 다시 시도해 주세요.');
   return true;
 }
 // 공유 링크 소비: 코드를 서버에 물어 대상(작업 or 업체)을 받아 예약한다.
@@ -3652,7 +3753,7 @@ async function _consumeShare(){
 //   띄운다(조용한 실패 금지 — 복사된 줄 알고 빈 메시지를 보내는 것이 가장 나쁘다).
 async function _shareLinkCopy(body, title){
   let r=null; try{ r=await api('/api/trackb/share-link',{method:'POST',body:JSON.stringify(body)}); }catch(_){ r=null; }
-  if(!r||!r.ok){ alert('링크를 만들지 못했습니다: '+((r&&r.error)||'서버 오류')); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('링크를 만들지 못했습니다: ',r)); return; }
   const url=location.origin+location.pathname+'#w='+r.code;
   if(await _copyText(url)){ _shareLinkOk('링크가 복사되었습니다'); return; }
   _shareLinkPopup(title, url, false);   // 자동 복사가 막힌 경우에만 — 손으로 복사할 길을 남긴다
@@ -3697,7 +3798,7 @@ function _shareLinkPopup(title, url, copied, hint){
 }
 function _shareLinkCopyAgain(){ const i=document.getElementById('shlUrl'); if(!i) return; i.select();
   _copyText(i.value).then(okc=>{ if(okc){ const o=document.getElementById('shlov'); if(o) o.remove(); _shareLinkOk('링크가 복사되었습니다'); }
-    else toast('복사에 실패했습니다 — 주소를 직접 선택해 복사하세요'); }); }
+    else toastErr('복사에 실패했습니다 — 주소를 직접 선택해 복사하세요'); }); }
 // 작업보드 상단 [🔗 링크 복사] — 지금 보고 있는 작업 하나로 직행하는 주소.
 function copyBoardLink(){ const t=STATE.cur; if(!t){ toast('작업을 먼저 여세요'); return; }
   const m=(STATE.wd&&STATE.wd.meta)||{};
@@ -3715,7 +3816,7 @@ async function copyAdvertiserLink(i){
   // ★ 미지정은 서버가 advertiser:null 로 **명시**할 때만 — 필드가 없는 응답(옛 서버 등)을 미지정으로 꾸미지 않는다.
   if(r&&r.ok&&r.advertiser===null){ alert('이 작업은 아직 업체(광고주)가 지정되지 않아 광고주 링크가 없습니다.\n업체관리에서 이 작업의 업체를 먼저 지정해 주세요.'); return; }
   const lk=r&&r.ok&&r.link;
-  if(!lk||!lk.token){ alert('광고주 링크를 불러오지 못했습니다: '+((r&&r.error)||'서버 오류')); return; }
+  if(!lk||!lk.token){ toastErr(_wdFail('광고주 링크를 불러오지 못했습니다: ',r)); return; }
   const name=(r.advertiser&&r.advertiser.name)||'업체';
   if(lk.active===false){ alert(`"${name}" 광고주 링크는 폐기된 상태라 복사하지 않았습니다.\n업체관리 → ${name} → 광고주 접속 링크에서 [다시 활성] 후 사용하세요.`); return; }
   // ★ 결정 419: 서버가 단축 코드를 주면 짧은 주소(`#k=`) — 긴 주소는 작업 이름의 `)` 에서 카톡 링크가 끊겼다.
@@ -3736,14 +3837,14 @@ async function copyFormLink(){
   copyFormLink._busy=true;
   let r=null; try{ r=await api('/api/trackb/form-link',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName})}); }catch(_){ r=null; }
   finally{ copyFormLink._busy=false; }
-  if(!(r&&r.ok&&r.code)){ alert('구매양식 링크를 만들지 못했습니다: '+((r&&r.error)||'서버 오류 — 잠시 뒤 다시 시도해 주세요')); return; }
+  if(!(r&&r.ok&&r.code)){ toastErr(_wdFail('구매양식 링크를 만들지 못했습니다: ',r,'서버 오류 — 잠시 뒤 다시 시도해 주세요')); return; }
   const url=API_BASE+'/r/'+encodeURIComponent(r.code);
   if(await _copyText(url)){ _shareLinkOk('구매양식 링크가 복사되었습니다', '리뷰어에게 보내면 로그인 뒤 이 작업의 구매양식을 냅니다'); return; }
   _shareLinkPopup('구매양식 링크 — '+(t.displayName||t.tabName||''), url, false, '리뷰어에게 보내면 로그인 뒤 이 작업의 구매양식을 냅니다.');
 }
 // 홈 작업목록 [🔗 링크] — 그 줄 작업의 공유 주소. 작업보드를 열지 않고 목록에서 바로 복사한다.
 //   ★ 인덱스만 넘긴다(시트에서 온 작업명을 onclick 문자열에 넣으면 따옴표 하나로 탈출된다).
-function copyTaskLinkFromHome(i){ const t=(STATE.tabs||[])[i]; if(!t){ toast('작업을 찾지 못했습니다'); return; }
+function copyTaskLinkFromHome(i){ const t=(STATE.tabs||[])[i]; if(!t){ toastErr('작업을 찾지 못했습니다'); return; }
   _shareLinkCopy({ kind:'tab', sheetId:t.sheetId, tabName:t.tabName, tabGid:t.tabGid||'' },
                  '작업보드 링크 — '+(t.displayName||t.tabName||'')); }
 function renderLogin(msg){
@@ -4448,7 +4549,7 @@ async function _brandsReload(){
   _renderAdvSidebar(); if((STATE.advView||'')==='brands') _renderAdvBrands();
   // ★ 조용한 실패 금지 — 이 요약 API 는 소유 탭 전수 + 인트라넷 정산 프록시를 도는 무거운 경로라
   //   느리거나 죽을 수 있다. 못 불러왔으면 화면이 그 사실을 말한다(사람이 재시도해 중복 오류를 보지 않게).
-  if(!s||!s.ok) toast('목록을 새로 불러오지 못했습니다 — 잠시 후 새로고침해 주세요');
+  if(!s||!s.ok) toastErr('목록을 새로 불러오지 못했습니다 — 잠시 후 새로고침해 주세요');
   return !!(s&&s.ok);
 }
 // 방금 만든 브랜드를 목록에 즉시 합류시킨다(같은 id 면 갱신). 서버 응답의 brand 를 그대로 쓴다 — 화면이 값을 지어내지 않는다.
@@ -4742,7 +4843,7 @@ async function brandAssignSave(id){
   document.querySelectorAll('#basList input[type=checkbox]').forEach(cb=>{
     if(cb.checked){ const it=items[+cb.dataset.ix]; if(it) tabs.push({sheetId:it.sheetId,tabName:it.tabName}); } });
   const r=await api('/api/trackb/brands/assign',{method:'POST',body:JSON.stringify({brandId:id,tabs})}).catch(()=>null);
-  if(!r||!r.ok) return alert((r&&r.error)||'저장에 실패했습니다.');
+  if(!r||!r.ok) return toastErr(_wdErr(r,'저장에 실패했습니다.'));
   const m=document.getElementById('wdModal'); if(m) m.remove();
   _brandsReload();
 }
@@ -5262,7 +5363,7 @@ async function ddPreview(){
       sheetId: tg.sheetId, tabName: tg.tabName, dryRun: true }) });
     if (!j || j.ok === false) { _DD.prev = null; _DD.err = (j && (j.error || j.message)) || '미리보기 실패'; }
     else _DD.prev = j;
-  } catch (e) { _DD.prev = null; _DD.err = '미리보기 실패: ' + (e.message || ''); }
+  } catch (e) { _DD.prev = null; _DD.err = _wdFail('미리보기 실패',e); }
   _DD.busy = false; _ddRender();
 }
 async function ddScanAll(){
@@ -5274,7 +5375,7 @@ async function ddScanAll(){
     const j = await api('/api/trackb/worktable/dedupe-scan', { method: 'POST', body: JSON.stringify({}) });
     if (!j || j.ok === false) _DD.err = (j && (j.error || j.message)) || '전체 점검 실패';
     else _DD.scan = j;
-  } catch (e) { _DD.err = '전체 점검 실패: ' + (e.message || ''); }
+  } catch (e) { _DD.err = _wdFail('전체 점검 실패',e); }
   _DD.busy = false; _ddRender();
 }
 /* 점검 목록에서 한 작업을 골라 **이 창 안에서** 미리보기 — 모달을 벗어나지 않고 순차 처리한다.
@@ -5327,7 +5428,7 @@ async function ddRun(){
     const idx = STATE.tabs.indexOf(STATE.cur);
     closeDedupeModal();
     if (idx >= 0) selTab(idx);
-  } catch (e) { _DD.busy = false; _DD.err = '정리 실패: ' + (e.message || ''); _ddRender(); }
+  } catch (e) { _DD.busy = false; _DD.err = _wdFail('정리 실패',e); _ddRender(); }
 }
 /* ── 🔎 ⚠중복 진단 (읽기 전용) ────────────────────────────────────────────────
    왜: 상단 `중복 줄 N` 배지와 [♻ 중복 줄 정리]는 **보는 집합도 판정 키도 다르다**.
@@ -5392,7 +5493,7 @@ async function _abLoad(){
   } catch (e) {
     /* ★ 자리표시자를 깐 창은 어떤 예외에도 화면을 종결시킨다(무한 '불러오는 중' 금지). */
     if (!_AB) return;
-    _AB.busy = false; _AB.err = '조회 실패: ' + (e.message || ''); _abRender();
+    _AB.busy = false; _AB.err = _wdFail('조회 실패',e); _abRender();
   }
 }
 /* ── 그룹별 수동 정리 (사용자 요청 2026-08-19) ────────────────────────────────
@@ -5463,7 +5564,7 @@ async function abResolve(i, ackPending){
     if (r.ledgerError) alert('줄은 내려갔지만 검색 명단 재생성에 실패했습니다: ' + r.ledgerError + '\n잠시 후 다시 실행해 주세요.');
     _abRender();
     _abLoad();                                  // 남은 그룹을 다시 센다(숫자가 그대로면 오독한다)
-  } catch (e) { p.busy = false; p.msg = '정리 실패: ' + (e.message || ''); _abRender(); }
+  } catch (e) { p.busy = false; p.msg = _wdFail('정리 실패',e); _abRender(); }
 }
 function _abGroupHtml(g, i){
   const can = _abCan();
@@ -5575,7 +5676,7 @@ async function _hbLoad(){
     _HB.busy = false; _HB.rows = j.rows || []; _hbRender();
   } catch (e) {
     /* 자리표시자를 깐 창은 어떤 예외에도 화면을 종결시킨다(무한 '불러오는 중' 금지). */
-    if (!_HB) return; _HB.busy = false; _HB.err = '조회 실패: ' + (e.message || ''); _hbRender();
+    if (!_HB) return; _HB.busy = false; _HB.err = _wdFail('조회 실패',e); _hbRender();
   }
 }
 function hbPick(i){
@@ -5622,7 +5723,7 @@ async function hbRestore(){
     closeHeldModal();
     toast(`${j.changed}줄을 표로 되돌렸습니다`);
     if (idx >= 0) selTab(idx);
-  } catch (e) { _HB.busy = false; _HB.err = '되돌리기 실패: ' + (e.message || ''); _hbRender(); }
+  } catch (e) { _HB.busy = false; _HB.err = _wdFail('되돌리기 실패',e); _hbRender(); }
 }
 /* 중복 정리 보류 목록에서 그 그룹의 **지울 줄만** 표에서 분리한다(남길 줄은 건드리지 않는다).
    ★ 대상·사유를 확인창이 그대로 말한다. 실행 후 미리보기를 다시 불러 목록을 갱신한다. */
@@ -5643,7 +5744,7 @@ async function ddHoldSkipped(i){
     if (!j || j.ok === false) { _DD.err = (j && (j.error || j.message)) || '분리 실패'; _ddRender(); return; }
     toast(`${j.changed}줄을 표에서 분리했습니다`);
     await ddPreview();
-  } catch (e) { _DD.busy = false; _DD.err = '분리 실패: ' + (e.message || ''); _ddRender(); }
+  } catch (e) { _DD.busy = false; _DD.err = _wdFail('분리 실패',e); _ddRender(); }
 }
 /* ── ＋ 블로거 추가 (블로그체험단 M5-2) ────────────────────────────────────────
    왜: 블로그체험단은 공고 밖(카톡·직접 섭외)으로 데려오는 블로거가 있는데, 그 사람은
@@ -5762,7 +5863,7 @@ async function brPreview(){
     _BR.busy = false;
     if (!j || j.ok === false) { _BR.err = (j && (j.error || j.message)) || '미리보기 실패'; return _brRender(); }
     _BR.preview = j; _BR.step = 'preview'; _brRender();
-  } catch (e) { _BR.busy = false; _BR.err = '미리보기 실패: ' + (e.message || ''); _brRender(); }
+  } catch (e) { _BR.busy = false; _BR.err = _wdFail('미리보기 실패',e); _brRender(); }
 }
 async function brSubmit(){
   if (!_BR || _BR.busy || _BR.step !== 'preview') return;
@@ -5780,7 +5881,7 @@ async function brSubmit(){
     toast(j.rows.length + '명을 표에 넣었습니다');
     const idx = STATE.tabs.indexOf(STATE.cur);
     if (idx >= 0 && STATE.cur && STATE.cur.sheetId === _BR.sheetId) _brRefreshBehind(idx);   // 표·검색 명단 갱신(창은 그대로)
-  } catch (e) { _BR.busy = false; _BR.err = '추가 실패: ' + (e.message || ''); _brRender(); }
+  } catch (e) { _BR.busy = false; _BR.err = _wdFail('추가 실패',e); _brRender(); }
 }
 /* 창을 연 채로 뒤의 작업보드만 다시 읽는다 — selTab 은 #main 만 다시 그리고 body 직속 창은 건드리지 않는다. */
 function _brRefreshBehind(idx){ try { selTab(idx); } catch (_) { } }
@@ -5846,7 +5947,7 @@ async function _fiLoad(elId,sheetId,tabName,mode){
   const el=document.getElementById(elId); if(!el) return;
   if(!(r&&r.ok)){
     el.innerHTML=_fiHead(_fiTitle(mode),`<button class="fi-tog" onclick="_fiRetry('${elId}')">다시 검사</button>`)+
-      `<div class="fi-empty warn">검사하지 못했습니다${r&&r.error?' — '+esc(r.error):''}. 문제가 없다는 뜻이 아닙니다.</div>`;
+      `<div class="fi-empty warn">검사하지 못했습니다${r&&r.error?' — '+esc(_wdErr(r,'')):''}. 문제가 없다는 뜻이 아닙니다.</div>`;
     return;
   }
   st.r=r; _fiRender(elId);
@@ -5916,7 +6017,7 @@ async function doFinish(){
   const t=_finTab(_FIN.sheetId,_FIN.tabName);
   const r=await api('/api/trackb/workdesk/tab-finish',{method:'POST',body:JSON.stringify({
     sheetId:_FIN.sheetId, tabName:_FIN.tabName, tabGid:(t&&t.tabGid)||'', finish:true, inspected:true })}).catch(()=>null);
-  if(!(r&&r.ok)){ toast((r&&r.error)||'마감 실패'); if(go) go.disabled=false; return; }
+  if(!(r&&r.ok)){ toastErr(_wdErr(r,'마감 실패')); if(go) go.disabled=false; return; }
   closeFinishModal(); toast('마감했습니다 — 홈 › 작업 목록 › 마감 보관함에서 볼 수 있어요');
   await _finRefresh();
 }
@@ -5927,7 +6028,7 @@ async function _finReopen(tab){
   //   됐을 때, 사용자가 그것을 알아챌 수 있는 유일한 장치다(마감 확인창은 이름이 보이지만 여긴 안 보였다).
   if(!confirm(`"${tabName}"\n\n이 작업을 진행중으로 되돌릴까요?\n작업보드 목록에 다시 나타납니다.`)) return;
   const r=await api('/api/trackb/workdesk/tab-finish',{method:'POST',body:JSON.stringify({sheetId,tabName,finish:false})}).catch(()=>null);
-  if(!(r&&r.ok)){ toast((r&&r.error)||'복귀 실패'); return; }
+  if(!(r&&r.ok)){ toastErr(_wdErr(r,'복귀 실패')); return; }
   // 0행 갱신 = 이미 마감이 아니었다(다른 직원이 먼저 되돌림). "되돌렸습니다"로 꾸미지 않는다.
   toast(r.reopened ? '진행중으로 되돌렸습니다' : '이미 진행중인 작업이었습니다');
   await _finRefresh();
@@ -6149,7 +6250,7 @@ async function _loadCampPerm(){
 }
 async function openTabCampaign(i){
   const t=(STATE.tabs||[])[i]; if(!t) return;
-  if(typeof openRecruitModal!=='function'){ toast('모집공고 모듈을 불러오지 못했습니다.'); return; }
+  if(typeof openRecruitModal!=='function'){ toastErr('모집공고 모듈을 불러오지 못했습니다.'); return; }
   const cs=Array.isArray(t.campaigns)?t.campaigns:[];
   if(cs.length>1) return _campPickerOpen(i);
   if(cs.length===1) return _campOpenModal(cs[0].id);
@@ -6180,7 +6281,7 @@ async function _campOpenModal(id, prefill, woOrderId){
   // 연결 탭 드롭다운은 _recruitTabList 에 의존한다 — 열기 전에 반드시 채운다(작업오더 경로와 같은 순서).
   try{ if(typeof loadRecruitTabOptions==='function') await loadRecruitTabOptions(); }catch(_){ }
   try{ await openRecruitModal(id||null, prefill, woOrderId||null); }
-  catch(e){ toast('모달 열기 실패: '+((e&&e.message)||'')); }
+  catch(e){ toastErr(_wdFail('모달 열기 실패: ',e)); }
 }
 /* 공고가 여럿인 작업 — 제목 + **생성일** + 상태를 보여주고 고르게 한다(사용자 확정). */
 function _campPickerOpen(i){
@@ -6224,7 +6325,7 @@ async function openCurrentCampaignDailyPlan(){
   if(!STATE.cur) return;
   let t=_curTabLive();
   if(!window.CampaignDailyPlan || typeof window.CampaignDailyPlan.open!=='function'){
-    toast('모집인원 조절 모듈을 불러오지 못했습니다. 새로고침 후 다시 시도하세요.'); return;
+    toastErr('모집인원 조절 모듈을 불러오지 못했습니다. 새로고침 후 다시 시도하세요.'); return;
   }
   // 작업보드에서 바로 연 경우에도 tabs 통계 응답의 연결 공고 주석을 먼저 확보한다.
   // 조회 실패를 "연결 없음"으로 해석하지 않는다.
@@ -6232,7 +6333,7 @@ async function openCurrentCampaignDailyPlan(){
     await _finEnsureStats(true);
     t=_curTabLive()||t;   // 통계를 받으며 목록 항목이 새로 붙었을 수 있다
   }
-  if(STATE.campsUnavailable){ toast('연결된 모집공고를 불러오지 못했습니다. 새로고침 후 다시 시도하세요.'); return; }
+  if(STATE.campsUnavailable){ toastErr('연결된 모집공고를 불러오지 못했습니다. 새로고침 후 다시 시도하세요.'); return; }
   const cs=Array.isArray(t.campaigns)?t.campaigns.filter(c=>c&&c.id):[];
   if(!cs.length){ toast('이 작업보드에는 연결된 모집공고가 없습니다.'); return; }
   if(cs.length===1){ window.CampaignDailyPlan.open(String(cs[0].id)); return; }
@@ -6255,7 +6356,7 @@ window.CAMPAIGN_DAILY_PLAN_SAVED=function(ev){
   if(!t||!campId||!Array.isArray(t.campaigns)||!t.campaigns.some(c=>String(c&&c.id||'')===campId)) return;
   const i=(STATE.tabs||[]).findIndex(x=>x===t || (x.sheetId===t.sheetId&&x.tabName===t.tabName));
   if(i<0) return;
-  selTab(i,{nav:true}).catch(()=>toast('모집계획은 저장됐습니다. 작업보드 새로고침에 실패했으니 새로고침해 주세요.'));
+  selTab(i,{nav:true}).catch(()=>toastErr('모집계획은 저장됐습니다. 작업보드 새로고침에 실패했으니 새로고침해 주세요.'));
 };
 /* 공고 저장/삭제 후 — 홈 목록이 떠 있으면 주석을 **강제로 새로 받아** 다시 그린다.
    ★ 서버 30초 캐시 때문에 그냥 새로고침하면 방금 발행한 공고가 한동안 안 잡혀
@@ -6329,7 +6430,7 @@ function openTaskMenu(i,el){
   const cur=document.getElementById('tmMenu'), same=cur&&cur.dataset.i===String(i);
   _closeTaskMenu(); if(same) return;                     // 같은 버튼 재클릭 = 닫기
   if(!_taskDelAllowed()) return;
-  const t=(STATE.tabs||[])[i]; if(!t){ toast('작업을 찾지 못했습니다'); return; }
+  const t=(STATE.tabs||[])[i]; if(!t){ toastErr('작업을 찾지 못했습니다'); return; }
   const m=document.createElement('div'); m.className='wbl-menu'; m.id='tmMenu'; m.dataset.i=String(i);
   m.innerHTML=`<button class="danger" onclick="event.stopPropagation();openTaskDelete(${i})">🗑 작업 삭제</button>`;
   document.body.appendChild(m);
@@ -6363,12 +6464,12 @@ function openTaskDeleteCurrent(){
   const w=document.getElementById('mhTools'); if(w) w.classList.remove('open');
   const c=STATE.cur; if(!c){ toast('작업을 먼저 여세요'); return; }
   const i=(STATE.tabs||[]).findIndex(t=>t.sheetId===c.sheetId&&t.tabName===c.tabName);
-  if(i<0){ toast('작업 목록에서 이 작업을 찾지 못했습니다 — 새로고침 후 다시 시도해 주세요'); return; }
+  if(i<0){ toastErr('작업 목록에서 이 작업을 찾지 못했습니다 — 새로고침 후 다시 시도해 주세요'); return; }
   openTaskDelete(i);
 }
 async function openTaskDelete(i){
   _closeTaskMenu();
-  const t=(STATE.tabs||[])[i]; if(!t){ toast('작업을 찾지 못했습니다'); return; }
+  const t=(STATE.tabs||[])[i]; if(!t){ toastErr('작업을 찾지 못했습니다'); return; }
   if(!_taskDelAllowed()){ toast('관리자만 삭제할 수 있습니다'); return; }
   STATE.tdI=i;
   _tdShell(`<div class="wbl-dh">🗑 작업 삭제</div>
@@ -6380,7 +6481,7 @@ async function openTaskDelete(i){
   if(!j||j.ok===false){
     _tdShell(`<div class="wbl-dh">🗑 작업 삭제</div>
       <div class="wbl-db"><b class="bad">삭제 대상을 확인하지 못했습니다</b>
-        <div class="wbl-sub">${esc((j&&(j.error||j.message))||'조회 실패')}</div>
+        <div class="wbl-sub">${esc(_wdErr(j,'조회 실패'))}</div>
         <div class="wbl-sub">확인하지 못한 상태로는 지우지 않습니다.</div></div>
       <div class="wbl-df"><button class="wbl-b" onclick="openTaskDelete(${i})">다시 시도</button>
         <button class="wbl-b" onclick="_tdClose()">닫기</button></div>`);
@@ -6465,7 +6566,7 @@ async function _tdGo(forcePayment){
     if(b){ b.disabled=false; b.textContent=label||'🗑 삭제'; }
     // ★ 미리보기 이후에 입금 회차에 담긴 경우(TOCTOU) — 사유를 알리고 확인 화면을 다시 그린다.
     if(j&&j.code==='payment_locked'){ toast('⚠ 그 사이 입금 기록이 생겼습니다 — 다시 확인해 주세요'); openTaskDelete(i); return; }
-    toast('⚠ 삭제 실패: '+((j&&(j.error||j.message))||''));
+    toastErr(_wdFail('⚠ 삭제 실패: ',j));
     return;
   }
   _tdClose();
@@ -6959,8 +7060,8 @@ async function openTabFolder(i,kind,src){
   try{
     const r=await api('/api/trackb/tab-folders?sheetId='+encodeURIComponent(t.sheetId)+'&tabName='+encodeURIComponent(t.tabName));
     if(r&&r.ok&&_folUrlOk(r.url)){ if(w) w.location=r.url; else window.open(r.url,'_blank','noopener'); }
-    else{ if(w) w.close(); toast((r&&r.error)||'현영 캡처가 아직 없어 폴더가 만들어지지 않았습니다.'); }
-  }catch(_){ if(w) w.close(); toast('폴더 정보를 불러오지 못했습니다.'); }
+    else{ if(w) w.close(); toastErr(_wdErr(r,'현영 캡처가 아직 없어 폴더가 만들어지지 않았습니다.')); }
+  }catch(_){ if(w) w.close(); toastErr('폴더 정보를 불러오지 못했습니다.'); }
   finally{ t._folBusy=false; }
 }
 // ★ 조회 실패·목록 잘림을 화면이 **말한다**(조용한 정상 위장 금지 — 관측 뷰 배포 스큐 규칙과 동일).
@@ -7094,8 +7195,8 @@ async function _wtPush(){
     const r=await api('/api/trackb/workdesk/worktabs',{method:'POST',body:JSON.stringify({tabs:STATE.worktabs||[]})});
     if(r&&r.ok){ STATE._wtDirty=false; return; }   // 저장 성공 = 서버와 같은 상태 → 다음 동기화를 받아들인다
     // ★ 저장 실패를 조용히 삼키지 않는다 — 삼키면 사용자는 다음 부팅에 줄이 사라진 것을 보고서야 안다.
-    if(!STATE._wtWarned){ STATE._wtWarned=true; toast((r&&r.error)||'열린 작업 줄을 저장하지 못했습니다'); }
-  }catch(_){ if(!STATE._wtWarned){ STATE._wtWarned=true; toast('열린 작업 줄을 저장하지 못했습니다'); } }
+    if(!STATE._wtWarned){ STATE._wtWarned=true; toastErr(_wdErr(r,'열린 작업 줄을 저장하지 못했습니다')); }
+  }catch(_){ if(!STATE._wtWarned){ STATE._wtWarned=true; toastErr('열린 작업 줄을 저장하지 못했습니다'); } }
 }
 function _wtList(){ if(!STATE._wtLoaded){ STATE.worktabs=_wtLoadLocal(); STATE._wtLoaded=true; } return STATE.worktabs||[]; }
 // 열린 줄 변경의 **단일 커밋 지점** — 로컬 즉시 반영 + dirty 표시 + 서버 push + 재렌더.
@@ -7227,8 +7328,8 @@ async function _advOrderPush(version){
   const savedVersion=version==null?(STATE._advOrderVersion||0):version, keys=(STATE.advOrder||[]).slice();
   try{ const r=await api('/api/trackb/workdesk/advertiser-order',{method:'POST',body:JSON.stringify({advertiserKeys:keys})});
     if(r&&r.ok){ if((STATE._advOrderVersion||0)===savedVersion) STATE._advOrderDirty=false; return; }
-    toast((r&&r.error)||'업체목록 순서를 저장하지 못했습니다.');
-  }catch(_){ toast('업체목록 순서를 저장하지 못했습니다.'); }
+    toastErr(_wdErr(r,'업체목록 순서를 저장하지 못했습니다.'));
+  }catch(_){ toastErr('업체목록 순서를 저장하지 못했습니다.'); }
 }
 function _advOrderCommit(keys){ STATE.advOrder=keys; STATE._advOrderLoaded=true; STATE._advOrderDirty=true; STATE._advOrderVersion=(STATE._advOrderVersion||0)+1; _advOrderSaveLocal(); _advOrderPush(STATE._advOrderVersion); _renderTabList(); }
 function _advOrderKeys(){ return _wGroups().filter(g=>g.key!==W_FAV&&g.key!=='').map(g=>g.key); }
@@ -7495,7 +7596,7 @@ async function saveWorkdeskTitle(inp){
     sheetId:STATE.cur.sheetId,tabName:STATE.cur.tabName,displayName
   })}).catch(()=>null);
   if(!j||!j.ok){
-    toast((j&&j.error)||'작업명 저장에 실패했습니다.');
+    toastErr(_wdErr(j,'작업명 저장에 실패했습니다.'));
     delete inp.dataset.busy; inp.disabled=false; inp.focus();   // ★ 입력 내용 유지
     return;
   }
@@ -7600,7 +7701,7 @@ async function _loadReviewerContacts(wd){
     if(!j||!j.ok) throw new Error((j&&j.error)||'조회 실패');
     st.map=new Map((j.items||[]).map(it=>[String(it.participantId),it]));
     st.kakaoUnavailable=!!j.kakaoUnavailable;
-  }catch(e){ st.error=e.message||'조회 실패'; }
+  }catch(e){ st.error=_wdErr(e,'조회 실패'); }
   st.loading=false;
   if(STATE.wd!==wd) return;   // 그 사이 다른 작업으로 옮겼다
   document.querySelectorAll('.talkslot[data-tk]').forEach(el=>{ el.innerHTML=_talkInner(el.getAttribute('data-tk')); });
@@ -7610,7 +7711,7 @@ function _menuWhoHtml(rowId){
   const st=STATE.wd&&STATE.wd._contacts;
   const wrap=h=>`<div class="gcmwho">${h}</div><div class="gcmdiv"></div>`;
   if(!st||st.loading) return wrap('<span class="wdim">리뷰어 정보 불러오는 중…</span>');
-  if(st.error) return wrap(`<span class="wdim">리뷰어 정보를 불러오지 못했습니다 — ${esc(st.error)}</span>`);
+  if(st.error) return wrap(`<span class="wdim">리뷰어 정보를 불러오지 못했습니다 — ${esc(_wdErr(st,''))}</span>`);
   const it=st.map&&st.map.get(String(rowId));
   if(!it) return wrap('<span class="wdim">이 줄의 리뷰어 정보가 없습니다</span>');
   if(!it.ok) return wrap(`<span class="wdim">${esc(it.reason||'리뷰어를 특정할 수 없습니다')}</span>`);
@@ -7630,7 +7731,7 @@ async function _copyContact(kind,btn){
   if(btn) btn.textContent=ok?'복사됨':'복사 실패';
 }
 function renderWorkdesk(wd){
-  if(!wd||!wd.ok){ $('#main').innerHTML=`<div class="empty">${esc((wd&&wd.error)||'작업표를 불러오지 못했습니다.')}${STATE.cur?'<br><br><button class="btn" onclick="_selTabRetry()">다시 시도</button>':''}</div>`; return; }
+  if(!wd||!wd.ok){ $('#main').innerHTML=`<div class="empty">${esc(_wdErr(wd,'작업표를 불러오지 못했습니다.'))}${STATE.cur?'<br><br><button class="btn" onclick="_selTabRetry()">다시 시도</button>':''}</div>`; return; }
   STATE.wd=wd; STATE.canEdit=(STATE.role!=='advertiser'&&!wd.archived);   // 아카이브·광고주는 열람 전용
   _loadReviewerContacts(wd);   // 리뷰어 연락처·카톡 아이디(비차단 — 도착하면 이름 옆 TALK 자리만 채운다)
   const d=wd.detail||{},m=wd.meta||{},c=wd.counts||{}, isMaster=STATE.role==='master', canEdit=STATE.canEdit;
@@ -7752,7 +7853,7 @@ function _runPendingCndFix(){
   }
   setTimeout(()=>{
     if(STATE.cur!==t) return;
-    if(!(STATE.wd&&STATE.wd.condition)){ _toast('이 작업의 작업 조건을 불러오지 못했습니다 — 작업 조건 카드에서 입금명을 설정해 주세요.'); return; }
+    if(!(STATE.wd&&STATE.wd.condition)){ toastErr('이 작업의 작업 조건을 불러오지 못했습니다 — 작업 조건 카드에서 입금명을 설정해 주세요.'); return; }
     _cndFix(p.kind);
   },0);
 }
@@ -7957,7 +8058,7 @@ async function _dualStaffMutation(button,path,method,extra){
     const result=await api('/api/trackb/dual-purchase/'+path,{method,body:JSON.stringify({orderSubmissionId:d.orderSubmissionId,expectedBundleHash:d.bundleHash,expectedArtifactRevisions:Object.fromEntries((d.artifacts||[]).filter(a=>a.role==='primary').map(a=>[a.channel,a.revision])),expectedRevision:d.revision,...extra})});
     if(!result || (result.ok!==true && result.success!==true)) throw Error(result?.error||'저장하지 못했습니다. 다시 시도해주세요.');
     await reloadWorkdesk(); // Read back the exact workdesk before showing success.
-  }catch(e){const error=button.closest('.rvmemo')?.querySelector('[data-dual-error]');if(error)error.textContent=e.message||'저장하지 못했습니다. 다시 시도해주세요.';}
+  }catch(e){const error=button.closest('.rvmemo')?.querySelector('[data-dual-error]');if(error)error.textContent=_wdErr(e,'저장하지 못했습니다. 다시 시도해주세요.');}
   finally{button.disabled=false;}
 }
 async function _dualConfirmIdentity(button){
@@ -8658,7 +8759,7 @@ async function _cndSale(i){
   let j=null;
   const body=o.whole?{whole:true,paused:pause}:{optKey:o.optKey,paused:pause};   // 결정 259
   try{ j=await api(`/api/trackb/campaigns/${encodeURIComponent(cd.campaignId)}/option-pause`,{method:'POST',body:JSON.stringify(body)}); }catch(_){ j=null; }
-  if(!j||!j.ok){ alert((j&&j.error)||'처리하지 못했습니다. 잠시 후 다시 시도해주세요.'); return; }
+  if(!j||!j.ok){ toastErr(_wdErr(j,'처리하지 못했습니다. 잠시 후 다시 시도해주세요.')); return; }
   await reloadWorkdesk();
 }
 /* [미설정] 창구 — 항목마다 **이미 있는 창구**로 보낸다(새 저장 경로 0).
@@ -8714,24 +8815,24 @@ async function _cndFix(kind){
   }
   if(kind==='order'||kind==='displayName'){
     if(!cd.campaignId) return _cndPublish(cd);
-    if(typeof openRecruitModal!=='function'){ _toast('모집공고 모듈을 불러오지 못했습니다.'); return; }
+    if(typeof openRecruitModal!=='function'){ toastErr('모집공고 모듈을 불러오지 못했습니다.'); return; }
     return openRecruitModal(String(cd.campaignId));
   }
   if(kind==='bank'&&!cd.campaignId) return _cndBankModal(cd);
   if((kind==='fee'||kind==='memo')&&!cd.campaignId) return _cndTabValueModal(kind,cd);
   if(kind==='rtype'&&!cd.campaignId) return _cndRtypeModal(cd);
   if(!cd.campaignId) return _cndPublish(cd);               // 구매채널·다계정 — 공고 발행으로
-  if(typeof openRecruitModal!=='function'){ _toast('모집공고 모듈을 불러오지 못했습니다.'); return; }
+  if(typeof openRecruitModal!=='function'){ toastErr('모집공고 모듈을 불러오지 못했습니다.'); return; }
   await openRecruitModal(String(cd.campaignId));
 }
 /* 작업오더 수정 — 원본 행(snake_case)을 다시 받아 넘긴다. 작업보드 응답의 detail 은 camelCase 라
    그대로 넘기면 폼이 빈 채로 열린다(그 상태로 저장하면 값이 지워진 것처럼 보인다). */
 async function _cndOrderModal(cd){
-  if(typeof woAdminEditModal!=='function'){ _toast('수정 모달 모듈(js/work-order-detail.js)을 불러오지 못했습니다.'); return; }
+  if(typeof woAdminEditModal!=='function'){ toastErr('수정 모달 모듈(js/work-order-detail.js)을 불러오지 못했습니다.'); return; }
   const t=STATE.cur; if(!t) return;
   const r=await api(`/api/trackb/work-orders?sheetId=${encodeURIComponent(t.sheetId)}&tabName=${encodeURIComponent(t.tabName)}`).catch(()=>null);
   const o=((r&&r.items)||[]).find(x=>String(x.id)===String(cd.workOrderId));
-  if(!o){ _toast('작업오더를 불러오지 못했습니다. 작업오더 탭에서 수정해 주세요.'); return; }
+  if(!o){ toastErr('작업오더를 불러오지 못했습니다. 작업오더 탭에서 수정해 주세요.'); return; }
   return woAdminEditModal(o,{
     canAssignManager: STATE.canEdit&&(STATE.role==='master'||STATE.role==='admin'),
     save: fields=>api('/api/trackb/work-orders/edit',{method:'PUT',body:JSON.stringify({id:o.id,...fields})}),
@@ -8766,7 +8867,7 @@ async function _cndAssignManager(value){
   document.querySelectorAll('.cndmgrbtn').forEach(b=>{ b.disabled=true; });
   try{
     const r=await api('/api/trackb/work-orders/edit',{method:'PUT',body:JSON.stringify({id,work_manager:value,manager_base_version:Number(e.syncVersion),manager_capable:1})});
-    if(!r||!r.ok){ alert((r&&r.error)||'담당자를 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.'); return; }
+    if(!r||!r.ok){ toastErr(_wdErr(r,'담당자를 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.')); return; }
     if(Array.isArray(STATE.wo)) STATE.wo=STATE.wo.map(o=>String(o.id)===id?{...o,...r.data}:o);
     // 작업을 옮긴 뒤 도착한 응답은 새 작업을 다시 그리지 않는다.
     if(STATE.cur!==t) return;
@@ -8805,7 +8906,7 @@ function _cndTabValueModal(kind,cd){
       const body={sheetId:t.sheetId,tabName:t.tabName};
       if(fee) body.reviewFee=v; else body.memo=v;
       const r=await api('/api/trackb/payment/transfer-setting',{method:'POST',body:JSON.stringify(body)}).catch(()=>null);
-      if(!r||!r.ok){ _toast('저장하지 못했습니다'+(r&&r.error?' — '+r.error:'')); return false; }
+      if(!r||!r.ok){ toastErr(_wdFail('저장하지 못했습니다',r)); return false; }
       return true;
     }
   });
@@ -8814,7 +8915,7 @@ function _cndRtypeModal(cd){
   /* 선택지 = 공유 표 RF_REVIEW_TYPE_LABELS(index-recruit.js — 회귀가드가 서버 REVIEW_TYPES 와
      일치를 고정). ★ 사본을 새로 적지 않는다. ★ '혼합'은 탭 창구에서 제외 — 행별 판정이라
      저장해도 카드가 계속 — 로 남아 "저장했는데 그대로"가 된다(공고 모달에는 있다). */
-  if(typeof RF_REVIEW_TYPE_LABELS==='undefined'){ _toast('리뷰타입 목록 모듈을 불러오지 못했습니다.'); return; }
+  if(typeof RF_REVIEW_TYPE_LABELS==='undefined'){ toastErr('리뷰타입 목록 모듈을 불러오지 못했습니다.'); return; }
   const opts=RF_REVIEW_TYPE_LABELS.filter(([k])=>k!=='mixed');
   _cndMini({
     title:'✅ 리뷰타입 — 탭 설정',
@@ -8826,7 +8927,7 @@ function _cndRtypeModal(cd){
       const t=STATE.cur;
       const r=await api('/api/trackb/tab/config',{method:'POST',
         body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,tabGid:t.tabGid||'',reviewType:sel.dataset.v})}).catch(()=>null);
-      if(!r||r.error){ _toast('저장하지 못했습니다'+(r&&r.error?' — '+r.error:'')); return false; }
+      if(!r||r.error){ toastErr(_wdFail('저장하지 못했습니다',r)); return false; }
       return true;
     }
   });
@@ -8870,7 +8971,7 @@ function _cndBankModal(cd){
       const t=STATE.cur;
       const r=await api('/api/trackb/payment/transfer-setting',{method:'POST',
         body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,bank:sel.dataset.v,disableAck:disabling})}).catch(()=>null);
-      if(!r||!r.ok){ _toast(r&&r.error?r.error:'저장하지 못했습니다'); return false; }
+      if(!r||!r.ok){ toastErr(_wdErr(r,'저장하지 못했습니다')); return false; }
       if(r.transferBankKept) setTimeout(()=>_toast(r.transferBankNotice||'이체은행 업체입금은 그대로 두었습니다.'),900);
       return true;
     }
@@ -8881,7 +8982,7 @@ function _cndRtPick(el){ document.querySelectorAll('#cndRtChips .wbl-b').forEach
 /* 공고 발행 — 이 작업(탭)·작업오더 프리필로 발행 모달을 연다. 발행하면 CAMP_ON_SAVED 훅이
    작업 조건을 다시 읽어 그 값이 카드에 반영된다. 발행 권한은 서버가 최종 방어. */
 async function _cndPublish(cd){
-  if(typeof openRecruitModal!=='function'){ _toast('모집공고 모듈을 불러오지 못했습니다.'); return; }
+  if(typeof openRecruitModal!=='function'){ toastErr('모집공고 모듈을 불러오지 못했습니다.'); return; }
   if(!(await _loadCampPerm())){ _toast('공고 발행 권한이 없습니다.'); return; }
   const t=STATE.cur; if(!t) return;
   if(cd.workOrderId){
@@ -8974,7 +9075,7 @@ async function _cndCashSave(){
   const r=await api('/api/trackb/tab/config',{method:'POST',
     body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,tabGid:t.tabGid||'',incomeType:v})}).catch(()=>null);
   // ★ 이 API 는 오류도 200 + {error} 로 돌려준다(GAS 호환) — 상태코드만 보고 성공으로 읽지 않는다.
-  if(!r||r.error){ _toast('저장하지 못했습니다'+(r&&r.error?' — '+r.error:'')); return; }
+  if(!r||r.error){ toastErr(_wdFail('저장하지 못했습니다',r)); return; }
   _cndCashClose(); _toast('🧾 진행방식 저장됨'); _cndReload();
 }
 /* 저장 뒤 작업 조건을 다시 읽는다 — 값이 어디에 저장됐든 화면이 같은 원장을 다시 본다. */
@@ -9063,7 +9164,7 @@ async function openCaptureFill(cid, offset, keep, kind){
   const j=await api('/api/trackb/campaigns/'+encodeURIComponent(cid)+'/capture-product-fill',
     {method:'POST',body:JSON.stringify({mode:'preview',offset:Number(offset)||0,...(cls?{target:'classify'}:{})})}).catch(()=>null);
   if(!document.getElementById('cfOv')) return;   // 기다리는 사이 닫았으면 그대로
-  if(!j||!j.ok){ _cfShell(`<p style="margin:0;color:var(--bad)">캡처를 읽지 못했습니다: ${esc((j&&j.error)||'서버 오류')}</p>`,
+  if(!j||!j.ok){ _cfShell(`<p style="margin:0;color:var(--bad)">캡처를 읽지 못했습니다: ${esc(_wdErr(j,'서버 오류'))}</p>`,
     `<button class="wbl-b" onclick="_cfClose()">닫기</button>`, title); return; }
   const picks=prev?{...prev.picks}:{}; const seen=prev?{...prev.seen}:{};
   (j.items||[]).forEach(it=>{ seen[it.orderId]=it; if(it.status==='matched'&&it.optKey&&!(it.orderId in picks)) picks[it.orderId]=it.optKey; });
@@ -9117,10 +9218,10 @@ async function _cfApply(){
   const fails=results.filter(x=>!x.ok);
   const msg=`${cls?'분류':'상품'} ${written}건을 채웠습니다`+(fails.length?` · ${fails.length}건은 적지 않음(${esc(fails[0].message||fails[0].reason||'')})`:'');
   if(!r||!r.ok){
-    if(!done){ if(b){ b.disabled=false; b.textContent=picks.length+'건 적용'; } alert('적용하지 못했습니다: '+((r&&r.error)||'서버 오류')); return; }
+    if(!done){ if(b){ b.disabled=false; b.textContent=picks.length+'건 적용'; } toastErr(_wdFail('적용하지 못했습니다: ',r)); return; }
     picks.slice(0,done).forEach(p=>{ delete cf.picks[p.orderId]; });
     toast(msg); _cfRender();
-    alert('적용하지 못했습니다: '+((r&&r.error)||'서버 오류'));
+    toastErr(_wdFail('적용하지 못했습니다: ',r));
     if(cls){ try{ if(typeof reloadWorkdesk==='function') await reloadWorkdesk(); }catch(_){ } }
     return;
   }
@@ -9168,7 +9269,7 @@ async function openClassifyCheck(rid){
   if(seq!==STATE._clsOpenSeq||STATE.cur!==t0||!ok0()) return;
   const c=STATE.wd.classifyColumn;
   const people=_rvPeople().filter(x=>_clsCanCheck(x.r)), idx=people.findIndex(x=>String(x.r.id)===String(rid));
-  if(idx<0){ toast('이 줄의 제출물을 찾지 못했습니다 — 새로고침 후 다시 눌러 주세요'); return; }
+  if(idx<0){ toastErr('이 줄의 제출물을 찾지 못했습니다 — 새로고침 후 다시 눌러 주세요'); return; }
   STATE.rvPop={people,allPeople:people,idx,i2:{cap:0,rev:0,receipt:0},filter:null,filterOpen:false,showReceipt:_rvReceiptActive(),
     cls:{colId:String(c.columnId),cands:c.candidates.slice(0,20),busy:false,msg:'',bad:false}};
   _rvPopRender(); _rvPopWarm(STATE.rvPop);
@@ -9191,7 +9292,7 @@ async function _clsPick(i){
   p.cls.busy=true; p.cls.msg='저장 중…'; p.cls.bad=false; _rvPopRender();
   let fail='';
   const ok=await commitCellEdit(cur.r.id,field,v,_clsCellTd(cur.r.id,p.cls.colId),{report:(kind,m)=>{ fail=m; }});
-  if(STATE.rvPop!==p){ if(ok!==true) toast(fail||'저장 실패'); return; }   // 기다리는 사이 창을 닫았으면 실패만 알린다
+  if(STATE.rvPop!==p){ if(ok!==true) toastErr(fail||'저장 실패'); return; }   // 기다리는 사이 창을 닫았으면 실패만 알린다
   p.cls.busy=false;
   if(ok!==true){ p.cls.msg=fail||'저장 실패'; p.cls.bad=true; _rvPopRender(); return; }
   p.cls.msg='';
@@ -9530,7 +9631,7 @@ async function _lkLoad(scope,q){
   const url=`/api/trackb/settlement/contract-candidates?sheetId=${encodeURIComponent(t.sheetId)}&tabName=${encodeURIComponent(t.tabName)}&scope=${encodeURIComponent(scope)}${q?'&q='+encodeURIComponent(q):''}`;
   let r=null; try{ r=await api(url); }catch(_){ }
   if(requestSeq!==_lkRequestSeq||!$('#lkbody')) return;        // 늦게 온 이전 검색/닫힌 모달 무시
-  if(!r||!r.ok){ resultBox.innerHTML=`<div class="empty" style="padding:20px">계약 목록을 불러오지 못했습니다.<br><span style="font-size:11px">${esc((r&&r.error)||'인트라넷 조회 실패')}</span><br><button class="btn xs" style="margin-top:10px" onclick="_lkLoad('${scope==='all'?'all':'advertiser'}','')">다시 시도</button></div>`; return; }
+  if(!r||!r.ok){ resultBox.innerHTML=`<div class="empty" style="padding:20px">계약 목록을 불러오지 못했습니다.<br><span style="font-size:11px">${esc(_wdErr(r,'인트라넷 조회 실패'))}</span><br><button class="btn xs" style="margin-top:10px" onclick="_lkLoad('${scope==='all'?'all':'advertiser'}','')">다시 시도</button></div>`; return; }
   _LK.items=r.items||[]; _LK.ownerName=(r.advertiser&&r.advertiser.name)||''; _lkRender(r,q||'');
 }
 function _lkRender(r,q){
@@ -9648,14 +9749,14 @@ async function pickSales(idx){
   const r=await api('/api/trackb/settlement/link',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,salesId:s.salesId})});
   if(r&&r.ok){ toast(r.mismatch?'계약 매칭됨 (업체 불일치 — 확인 필요)':'계약 매칭됨'); closeLinkModal();
     _contractMatchApplied(t.sheetId,t.tabName,s.salesId,s.contractNumber||''); }
-  else toast((r&&r.error)||'매칭 실패');
+  else toastErr(_wdErr(r,'매칭 실패'));
 }
 async function unlinkSettle(){
   const t=_lkTab(); if(!t) return;
   if(!confirm('이 작업의 계약 매칭을 해제할까요?\n(계약·견적 원본은 그대로이고, 이 작업과의 연결만 끊습니다)')) return;
   const r=await api('/api/trackb/settlement/unlink',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName})});
   if(r&&r.ok){ toast('매칭 해제'); closeLinkModal(); _contractMatchApplied(t.sheetId,t.tabName,null,''); }
-  else toast((r&&r.error)||'실패');
+  else toastErr(_wdErr(r,'실패'));
 }
 // ★★ 매칭/해제 후 동기화는 **여기 한 곳**에서만 — 두 화면(작업보드 정산 카드 · 업체관리 연결탭)이
 //    같은 결과를 본다. 화면마다 따로 갱신하면 "업체관리에서 매칭했는데 작업보드는 미매칭"으로 갈린다.
@@ -9681,7 +9782,7 @@ async function toggleSettleVis(advertiserId,visible){
   const r=await api('/api/trackb/settlement/visibility',{method:'POST',body:JSON.stringify({advertiserId,visible})});
   if(r&&r.ok){ toast(visible?'정산 노출 ON':'정산 노출 OFF'); const a=(STATE.advs||[]).find(x=>x.id===advertiserId); if(a) a.settlementVisible=visible;
     if(STATE.advCur&&STATE.advCur.id===advertiserId) STATE.advCur.settlementVisible=visible; }
-  else toast((r&&r.error)||'실패');
+  else toastErr(_wdErr(r,'실패'));
 }
 // ══ 우측 레일 탭 — [협업/댓글](기본) · [Parity]. 레일은 셸에 상주(탭 전환 시 재렌더 안 됨)라 1회 구성 ══
 function _ensureRailTabs(){
@@ -9759,17 +9860,17 @@ async function postThread(){
   const body=($('#thbody')&&$('#thbody').value||'').trim(); if(!body){ toast('내용을 입력하세요'); return; }
   const asRequest=!!($('#threq')&&$('#threq').checked), internalOnly=!!($('#thint')&&$('#thint').checked);
   const r=await api('/api/trackb/workdesk/thread',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,body,asRequest,internalOnly})});
-  if(r&&r.ok){ toast(asRequest?'확인요청 등록':'등록됨'); loadThread(t); } else toast((r&&r.error)||'등록 실패');
+  if(r&&r.ok){ toast(asRequest?'확인요청 등록':'등록됨'); loadThread(t); } else toastErr(_wdErr(r,'등록 실패'));
 }
 async function setThreadStatus(id,status){
   const st=STATE.thread; if(!st) return; const t=st.tab;
   const r=await api(`/api/trackb/workdesk/thread/${encodeURIComponent(id)}/status`,{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,status})});
-  if(r&&r.ok){ toast('상태 변경'); loadThread(t); } else toast((r&&r.error)||'실패');
+  if(r&&r.ok){ toast('상태 변경'); loadThread(t); } else toastErr(_wdErr(r,'실패'));
 }
 async function delThread(id){
   const st=STATE.thread; if(!st) return; const t=st.tab;
   const r=await api(`/api/trackb/workdesk/thread/${encodeURIComponent(id)}`,{method:'DELETE',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName})});
-  if(r&&r.ok){ loadThread(t); } else toast((r&&r.error)||'삭제 실패');
+  if(r&&r.ok){ loadThread(t); } else toastErr(_wdErr(r,'삭제 실패'));
 }
 // 미확인 배지: 현재 작업목록 탭들의 미확인 수를 받아 뱃지 갱신(상단 작업바 전용 — 관측/소유엔 미적용).
 async function refreshUnseen(){
@@ -9825,7 +9926,7 @@ function _gridSheetCols(wd,H){const cols=(H||[]).map(h=>({key:h,kind:'col'}));
 function _purchaseQtyDisplay(r){const q=Number(r&&r.purchaseQty)||0;return q>0?q+'개':(r&&r.filled?'1개':'');}
 function _gridAllColumns(wd){const idCols=STATE.role==='advertiser'?[]:[{key:'참여자',kind:'name'},{key:'연락처',kind:'phone'}];const custom=(wd&&wd.customColumns||[]).map(c=>({key:'ccol:'+c.id,kind:'custom',colId:c.id}));return [...idCols,..._cashReceiptColumn(wd),..._gridSheetCols(wd,wd&&wd.headers||[]),...custom];}
 function _gridApplyOneWidthToDom(col,width){const cols=STATE.gVCols||[],i=cols.findIndex(c=>c.key===col),tbl=document.querySelector('.gridscroll table.sheetgrid');if(i<0||!tbl)return;const w=_gridWidthClamp(width);if(w==null)return;STATE.gColWidths.set(col,w);tbl.querySelectorAll(`tr:not(.grouphd)>:nth-child(${i+1})`).forEach(cell=>{cell.style.minWidth=w+'px';cell.style.width=w+'px';});const head=tbl.tHead&&tbl.tHead.rows[0];if(head){if(head.cells[i])head.cells[i].classList.toggle('gwmanual',_gridHasManualWidth(col));let left=0;cols.forEach((c,ci)=>{const frozen=!!(head.cells[ci]&&head.cells[ci].classList.contains('gfz'));if(frozen){tbl.querySelectorAll(`tr:not(.grouphd)>:nth-child(${ci+1})`).forEach(cell=>{cell.style.left=left+'px';});left+=_colW(c.key);}});STATE.gFrozenW=left;}_fitGrid();}
-function _gridSetStoredWidth(col,width){const prefs=_gridLoadWidthPrefs(),w=_gridWidthClamp(width);if(w==null)return false;prefs[col]=w;if(!_gridSaveWidthPrefs(prefs)){toast('열 너비를 브라우저에 저장하지 못했습니다');return false;}return true;}
+function _gridSetStoredWidth(col,width){const prefs=_gridLoadWidthPrefs(),w=_gridWidthClamp(width);if(w==null)return false;prefs[col]=w;if(!_gridSaveWidthPrefs(prefs)){toastErr('열 너비를 브라우저에 저장하지 못했습니다');return false;}return true;}
 function _gridWidthEditorRows(query){const ed=STATE.gWidthEditor;if(!ed)return '';const q=String(query||'').trim().toLowerCase();let visible=0;const html=ed.cols.map(c=>{const label=_colLabel(c.key),show=!q||String(label).toLowerCase().includes(q);if(show)visible++;const auto=ed.auto.get(c.key)||_GRID_WIDTH_MIN,manual=Object.prototype.hasOwnProperty.call(ed.draft,c.key),width=manual?ed.draft[c.key]:_gridWidthClamp(auto),enc=_gridWidthKeyToken(c.key);return `<div class="gw-row" data-gw-row data-search="${esc(String(label).toLowerCase())}" data-col="${esc(enc)}"${show?'':' hidden'}><div class="gw-name" title="${esc(label)}">${esc(label)}</div><div class="gw-auto">자동 <b>${auto}px</b></div><input class="gw-range" type="range" min="${_GRID_WIDTH_MIN}" max="${_GRID_WIDTH_MAX}" step="1" value="${width}" aria-label="${esc(label)} 너비" oninput="_gridWidthChange('${enc}',this)"><input class="gw-number" type="number" min="${_GRID_WIDTH_MIN}" max="${_GRID_WIDTH_MAX}" value="${width}" aria-label="${esc(label)} 너비 픽셀" onchange="_gridWidthChange('${enc}',this)"><button class="gw-reset" type="button" onclick="_gridWidthReset('${enc}')"${manual?'':' disabled'}>자동</button></div>`;}).join('');return html+(visible?'':'<div class="gw-empty">검색 결과가 없습니다.</div>');}
 function _gridWidthPaintRows(query){const box=document.getElementById('gwRows');if(box)box.innerHTML=_gridWidthEditorRows(query);const n=document.getElementById('gwManualCount'),ed=STATE.gWidthEditor;if(n&&ed)n.textContent=Object.keys(ed.draft).length+'개 직접 설정';}
 function _gridWidthSearch(value){_gridWidthPaintRows(value);}
@@ -9833,7 +9934,7 @@ function _gridWidthChange(encoded,input){const ed=STATE.gWidthEditor;if(!ed)retu
 function _gridWidthReset(encoded){const ed=STATE.gWidthEditor;if(!ed)return;let col;try{col=decodeURIComponent(encoded);}catch(_){return;}delete ed.draft[col];const width=ed.auto.get(col)||_GRID_WIDTH_MIN;_gridApplyOneWidthToDom(col,width);_gridWidthPaintRows((document.querySelector('#gwidthov .gw-search')||{}).value||'');}
 function _gridWidthResetAll(){const ed=STATE.gWidthEditor;if(!ed)return;ed.draft=Object.create(null);ed.cols.forEach(c=>_gridApplyOneWidthToDom(c.key,ed.auto.get(c.key)||_GRID_WIDTH_MIN));_gridWidthPaintRows((document.querySelector('#gwidthov .gw-search')||{}).value||'');}
 function openGridWidthSettings(){if(!STATE.cur||!STATE.wd){toast('작업보드를 먼저 열어 주세요');return;}const cols=_gridAllColumns(STATE.wd);if(!cols.length){toast('너비를 설정할 컬럼이 없습니다');return;}closeGColMenu();closeGHidMenu();const scope=_gridWidthScope(),live=!!document.querySelector('.gridscroll table.sheetgrid');STATE.gWidthEditor={scope,cols,auto:_gridAutoColumnWidths(STATE.wd,cols),draft:_gridLoadWidthPrefs()};let ov=document.getElementById('gwidthov');if(!ov){ov=document.createElement('div');ov.id='gwidthov';ov.className='wbl-ov';document.body.appendChild(ov);}const task=(STATE.wd.meta&&STATE.wd.meta.displayName)||STATE.cur.displayName||STATE.cur.tabName;ov.innerHTML=`<section class="wbl-dlg" role="dialog" aria-modal="true" aria-labelledby="gwTitle"><header class="wbl-dh"><div class="gw-titlecopy"><b id="gwTitle">작업보드 열 너비</b><small>${esc(task)} · 헤더 오른쪽 경계를 드래그해도 저장됩니다</small></div><span class="gw-summary" id="gwManualCount"></span></header><div class="wbl-db"><div class="gw-guide"><input class="gw-search" type="search" placeholder="컬럼 이름 찾기" aria-label="컬럼 이름 찾기" oninput="_gridWidthSearch(this.value)"><button class="btn xs" type="button" onclick="_gridWidthResetAll()">전체 자동맞춤</button></div><div class="gw-head"><span>컬럼</span><span>자동 기준</span><span>빠른 조절</span><span>픽셀</span><span></span></div><div id="gwRows"></div></div><footer class="wbl-df"><span class="gw-footnote">52–900px · ${live?'저장 전까지 표에서 바로 미리 볼 수 있습니다':'저장 후 작업보드에서 적용됩니다'}</span><button class="wbl-b" type="button" onclick="closeGridWidthSettings(false)">취소</button><button class="wbl-b pri" type="button" onclick="closeGridWidthSettings(true)">저장</button></footer></section>`;_gridWidthPaintRows('');const search=ov.querySelector('.gw-search');if(search)search.focus();}
-function closeGridWidthSettings(save){const ed=STATE.gWidthEditor,ov=document.getElementById('gwidthov');if(!ed){if(ov)ov.remove();return;}if(save){if(_gridSaveWidthPrefs(ed.draft))toast('이 작업표의 열 너비를 저장했습니다');else toast('열 너비를 저장하지 못했습니다');}STATE.gWidthEditor=null;if(ov)ov.remove();_syncGridColumnWidths();}
+function closeGridWidthSettings(save){const ed=STATE.gWidthEditor,ov=document.getElementById('gwidthov');if(!ed){if(ov)ov.remove();return;}if(save){if(_gridSaveWidthPrefs(ed.draft))toast('이 작업표의 열 너비를 저장했습니다');else toastErr('열 너비를 저장하지 못했습니다');}STATE.gWidthEditor=null;if(ov)ov.remove();_syncGridColumnWidths();}
 function _renderGridWidthSettingsCard(){const host=document.getElementById('workdeskWidthSettingsMount');if(!host)return;const t=STATE.cur,wd=STATE.wd;if(!t||!wd){host.innerHTML=`<section class="gw-settings-card"><div class="copy"><b>작업보드 열 너비</b><span>작업보드에서 작업을 하나 연 뒤 돌아오면 컬럼별 너비를 조절할 수 있습니다.</span></div><button class="btn" type="button" onclick="switchView('workdesk')">작업보드 열기</button></section>`;return;}const task=(wd.meta&&wd.meta.displayName)||t.displayName||t.tabName,prefs=_gridLoadWidthPrefs();host.innerHTML=`<section class="gw-settings-card"><div class="copy"><b>작업보드 열 너비</b><span>${esc(task)} · ${Object.keys(prefs).length?Object.keys(prefs).length+'개 컬럼 직접 설정':'모든 컬럼 자동맞춤'} · 이 브라우저에 저장</span></div><button class="btn pri" type="button" onclick="openGridWidthSettings()">열 너비 조절</button></section>`;}
 // 광고주 그리드 전용 폭(한 줄 표시) — 내부 그리드(_COLW)와 분리. 각 값의 최대 표기와 셀 좌우 여백을 포함한다.
 //   ID열은 시트명 다양(쿠팡id/네이버아이디)이라 키가 아닌 패턴으로. 주소=680px로 긴 도로명 주소도 한 줄로 우선 표시한다.
@@ -9964,7 +10065,7 @@ function _workdeskXlsxValue(value){
   return /^[=+\-@]/.test(text) ? `'${text}` : text;
 }
 function downloadWorkdeskXlsx(){
-  if(typeof XLSX==='undefined'){ toast('엑셀 저장 모듈을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'); return; }
+  if(typeof XLSX==='undefined'){ toastErr('엑셀 저장 모듈을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'); return; }
   const cols=STATE.gVCols||[], rows=STATE.gRows||[];
   if(!cols.length){ toast('내려받을 작업보드가 없습니다.'); return; }
   const data=[cols.map(c=>_workdeskXlsxValue(_colLabel(c.key)))];
@@ -10041,7 +10142,7 @@ function _toast(msg){
   try{
     let el=document.getElementById('wdtoast');
     if(!el){ el=document.createElement('div'); el.id='wdtoast'; el.className='wdtoast'; document.body.appendChild(el); }
-    el.textContent=msg; el.classList.add('show');
+    if(typeof _toastSolo==='function') _toastSolo('wdtoast'); el.textContent=msg; el.classList.add('show');
     clearTimeout(_toast._t); _toast._t=setTimeout(()=>{ el.classList.remove('show'); }, 5200);
   }catch(_){ }
 }
@@ -10779,11 +10880,11 @@ function _undoLatestCellGroup(){
       let resp;
       if(entry.had){
         resp=await api('/api/trackb/workdesk/edit',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,rowId:entry.rowId,field:entry.field,value:entry.prev})});
-        if(!(resp&&resp.ok)){ toast(resp&&resp.error?('실행취소 실패: '+resp.error):'실행취소 실패'); return true; }
+        if(!(resp&&resp.ok)){ toastErr(_wdFail('실행취소 실패',resp)); return true; }
         r.cellEdits[entry.field.slice(4)]=entry.prev;
       }else{
         resp=await api('/api/trackb/workdesk/revert',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,rowId:entry.rowId,field:entry.field})});
-        if(!(resp&&resp.ok&&resp.reverted)){ toast(resp&&resp.error?('실행취소 실패: '+resp.error):'실행취소 실패'); return true; }
+        if(!(resp&&resp.ok&&resp.reverted)){ toastErr(_wdFail('실행취소 실패',resp)); return true; }
         delete r.cellEdits[entry.field.slice(4)];
       }
       _paintGridCell(r,entry.field,entry.td);
@@ -10791,7 +10892,7 @@ function _undoLatestCellGroup(){
     }
     _cellUndoStack.pop();
     toast(group.kind==='paste'?'붙여넣기를 되돌렸습니다':'셀 편집을 되돌렸습니다');
-  }catch(_){ toast('실행취소 실패 - 네트워크를 확인하세요'); }
+  }catch(_){ toastErr('실행취소 실패 - 네트워크를 확인하세요'); }
   finally{ _cellUndoBusy=false; }
   })();
   return true;
@@ -10886,9 +10987,9 @@ function _wdDpPick(d){
     .then(r=>{
       _wdDpClose();
       if(r&&r.ok){ toast(`구매일자 저장: ${r.value||iso}`+(r.via==='order'?' · 주문 원장도 함께 교정':'')); reloadWorkdesk(); }
-      else toast(r&&r.message?r.message:(r&&r.error==='not_sheetless'?'이 작업은 시트 기반이라 시트에서 고쳐야 합니다':(r&&r.error?('저장 거부: '+r.error):'저장 실패')));
+      else toastErr(_wdFail('저장 실패',r));
     })
-    .catch(()=>{ _wdDpClose(); toast('저장 실패 — 네트워크'); });
+    .catch(()=>{ _wdDpClose(); toastErr('저장 실패 — 네트워크'); });
 }
 /* ── 구매일자 달력 편집 (사용자 확정 2026-08-21: 구매일자 칸은 직접 타이핑 편집 X · 미니달력 선택) ──
    ★ 어느 칸이 구매일자인가 = 서버 campaignSchedule.DATE_HEADER_KEYWORDS 의 최소 사본 —
@@ -10959,10 +11060,10 @@ function commitIdentityEdit(rowId, field, kind, value, td){
         commitCellEdit(rowId, field, value, td);   // 오버레이 폴백(시트가 진실원본)
         return;
       }
-      toast(resp&&resp.error?('저장 거부: '+resp.error):'저장 실패');
+      toastErr(_wdFail('저장 실패',resp));
       return false;
     })
-    .catch(()=>{ rollback(); toast('저장 실패 — 네트워크'); return false; });
+    .catch(()=>{ rollback(); toastErr('저장 실패 — 네트워크'); return false; });
 }
 // 낙관적 커밋: 로컬 즉시 반영 → 백그라운드 저장. 실패 시 (아직 최신 값일 때만) 롤백해 더 새 편집 보호.
 function commitCellEdit(rowId, field, value, td, opt){
@@ -10974,14 +11075,14 @@ function commitCellEdit(rowId, field, value, td, opt){
     const had=(cid in r.customValues), prev=r.customValues[cid];
     r.customValues[cid]=value; _paintGridCell(r, field, td);
     const rollback=()=>{ if(r.customValues[cid]===value){ if(had) r.customValues[cid]=prev; else delete r.customValues[cid]; _paintGridCell(r, field, td); } };
-    const say=(opt&&opt.report)||((kind,m)=>toast(m));
+    const say=(opt&&opt.report)||((kind,m)=>(kind==='fail'||kind==='through'?toastErr(m):toast(m)));   // 결정 469: 실패는 빨간 알림
     const cbody={sheetId:t.sheetId,tabName:t.tabName,rowId,columnId:cid,value};
     const behind=!(opt&&opt.sendCustom)&&_cellPendingWrites.get(rowId+'|'+field);
     return ((opt&&opt.sendCustom)?opt.sendCustom(cbody):(behind?behind:Promise.resolve()).then(()=>api('/api/trackb/workdesk/custom-value',{method:'POST',body:JSON.stringify(cbody)})))
       .then(resp=>{
         if(resp&&resp.superseded) return 'superseded';
         if(resp&&resp.ok){ if(td&&td.classList){ td.classList.remove('cellfailed'); td.classList.add('cellsaved'); setTimeout(()=>{ td.classList.remove('cellsaved'); },600); } return true; }
-        rollback(); say('fail', resp&&resp.error?('저장 거부: '+resp.error):'저장 실패', td); return false;
+        rollback(); say('fail', _wdFail('저장 실패',resp), td); return false;
       })
       .catch(()=>{ rollback(); say('fail', '저장 실패 — 네트워크', td); return false; });
   }
@@ -10994,7 +11095,7 @@ function commitCellEdit(rowId, field, value, td, opt){
   const rollback=()=>{ if(r.cellEdits[h]===value){ if(had) r.cellEdits[h]=prev; else delete r.cellEdits[h]; _paintGridCell(r, field, td); } };
   // opt.send = 묶음 저장 대기열(붙여넣기, 결정 330) · opt.report = 칸별 토스트 대신 결과를 모아 한 번에 말한다.
   //   ★ 낙관 반영·실패 롤백·실행취소 기록은 한 칸 저장과 이 한 경로 그대로다(사본 0).
-  const say=(opt&&opt.report)||((kind,m)=>toast(m));
+  const say=(opt&&opt.report)||((kind,m)=>(kind==='fail'||kind==='through'?toastErr(m):toast(m)));   // 결정 469: 실패는 빨간 알림
   const ebody={sheetId:t.sheetId,tabName:t.tabName,rowId,field,value};
   const behind=!(opt&&opt.send)&&_cellPendingWrites.get(rowId+'|'+field);   // 같은 칸 붙여넣기 저장이 진행 중이면 그 뒤에(나중 편집이 이긴다)
   return ((opt&&opt.send)?opt.send(ebody):(behind?behind.then(()=>api('/api/trackb/workdesk/edit',{method:'POST',body:JSON.stringify(ebody)})):api('/api/trackb/workdesk/edit',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,rowId,field,value})})))
@@ -11012,10 +11113,10 @@ function commitCellEdit(rowId, field, value, td, opt){
       rollback();
       undoGroup.pending=Math.max(0,undoGroup.pending-1); if(!(opt&&opt.undoGroup)) _finishCellUndoGroup(undoGroup);
       if(resp&&resp.error==='concurrent_edit_conflict'){ if(opt&&opt.report) say('conflict','동시 편집 감지', td); else { toast('동시 편집 감지 — 최신 상태로 새로고침'); reloadWorkdesk(); } }
-      else say('fail', resp&&resp.message?resp.message:(resp&&resp.error?('편집 거부: '+resp.error):'편집 실패'), td);
+      else say('fail', resp&&resp.message?resp.message:(_wdFail('편집 실패',resp)), td);
       return false;
     })
-    .catch(()=>{ rollback(); undoGroup.pending=Math.max(0,undoGroup.pending-1); if(!(opt&&opt.undoGroup)) _finishCellUndoGroup(undoGroup); say('fail','편집 실패 — 네트워크', td); return false; });
+    .catch(()=>{ rollback(); undoGroup.pending=Math.max(0,undoGroup.pending-1); if(!(opt&&opt.undoGroup)) _finishCellUndoGroup(undoGroup); say('fail',_wdFail('편집 실패',{networkError:true}), td); return false; });
 }
 // 커밋 후 이동(Enter=아래·Tab=오른쪽·Shift+Tab=왼쪽) — 다음 편집 가능한 셀로 이어 편집.
 function _navFromCell(td, dir){
@@ -11100,7 +11201,7 @@ function openCellHistory(ev, el){
   api('/api/trackb/workdesk/cell-edits?'+q)
     .then(r=>{ if(_chState!==want) return;
       if(r&&r.ok) _chState.items=r.items||[];
-      else _chState.err=(r&&r.error)?('편집기록을 불러오지 못했습니다 — '+r.error):'편집기록을 불러오지 못했습니다.';
+      else _chState.err=_wdFail('편집기록을 불러오지 못했습니다',r);
       _chState.loading=false; _chRender(); })
     .catch(()=>{ if(_chState!==want) return; _chState.loading=false; _chState.err='편집기록을 불러오지 못했습니다 — 네트워크'; _chRender(); });
 }
@@ -11175,7 +11276,7 @@ function _wdDpSaveDeposit(iso){
       }
       toast(_depositErrText(r));
     })
-    .catch(()=>{ _wdDpClose(); toast('저장 실패 — 네트워크'); });
+    .catch(()=>{ _wdDpClose(); toastErr('저장 실패 — 네트워크'); });
 }
 const _DEPOSIT_ERRORS={
   not_sheetless:'구글시트를 아직 쓰는 작업이라 입금 칸은 시트에서 고쳐야 합니다.',
@@ -11195,7 +11296,7 @@ const _DEPOSIT_ERRORS={
 };
 function _depositErrText(r){
   const code=r&&r.error;
-  return _DEPOSIT_ERRORS[code]||(code?('입금 수정 거부: '+code):'입금 수정 실패');
+  return _DEPOSIT_ERRORS[code]||(code?_wdFail('입금 수정 실패',code):'입금 수정 실패');
 }
 function _wdDpClearDeposit(){
   const S=_wdDpState; if(!S||S.busy) return;
@@ -11217,8 +11318,8 @@ function addCustomColumnPrompt(){
         STATE.wd.customColumns=(STATE.wd.customColumns||[]).concat([resp.column]);
         (STATE.wd.roster||[]).forEach(r=>{ r.customValues=r.customValues||{}; });
         rerenderGrid(); toast(`'${name}' 열이 추가되었습니다`);
-      } else toast(resp&&resp.error?('열 추가 실패: '+resp.error):'열 추가 실패');
-    }).catch(()=>toast('열 추가 실패 — 네트워크'));
+      } else toastErr(_wdFail('열 추가 실패',resp));
+    }).catch(()=>toastErr('열 추가 실패 — 네트워크'));
 }
 function deleteCustomColumnPrompt(colKey){
   const t=STATE.cur; if(!t||!colKey||colKey.indexOf('ccol:')!==0) return;
@@ -11233,8 +11334,8 @@ function deleteCustomColumnPrompt(colKey){
         STATE.gHidden.delete(colKey); delete STATE.gFilters[colKey];
         if(STATE.gSort&&STATE.gSort.col===colKey) STATE.gSort=null;
         rerenderGrid(); toast('열이 삭제되었습니다');
-      } else toast(resp&&resp.error?('삭제 실패: '+resp.error):'삭제 실패');
-    }).catch(()=>toast('삭제 실패 — 네트워크'));
+      } else toastErr(_wdFail('삭제 실패',resp));
+    }).catch(()=>toastErr('삭제 실패 — 네트워크'));
 }
 /* ── 셀 범위 선택 = 복사/붙여넣기·배경색 · 편집은 우클릭으로만 (사용자 확정 2026-08-10) ────────
    ★★ **왼쪽 클릭은 더 이상 편집을 시작하지 않는다**(종전 `onclick="beginEditCell(this)"` 제거) —
@@ -11540,7 +11641,7 @@ function _copyFallback(text, done){
     ta.style.cssText='position:fixed;left:-9999px;top:0'; document.body.appendChild(ta); ta.select();
     const ok=document.execCommand('copy'); ta.remove(); if(ok){ done(); return; }
   }catch(_){ }
-  toast('복사 실패 — Ctrl+C 를 눌러주세요');
+  toastErr('복사 실패 — Ctrl+C 를 눌러주세요');
 }
 function pasteCellSelection(){
   _closeCellMenu();
@@ -11966,7 +12067,7 @@ async function _msLoad(){
     if(!_MS) return;
     if(!d||d.ok===false){ _MS.err=(d&&d.error)||'받는 사람을 확인하지 못했습니다.'; }
     else { _MS.items=d.items||[]; _MS.footer=d.footer||''; _MS.homeLink=d.homeLink||''; _MS.homeHost=d.homeHost||''; _MS.provider=d.providerConfigured!==false; _MS.billing=d.billing||null; }
-  }catch(e){ if(_MS) _MS.err='받는 사람을 확인하지 못했습니다. '+(e.message||'네트워크 오류'); }
+  }catch(e){ if(_MS) _MS.err='받는 사람을 확인하지 못했습니다. '+_wdErr(e,'네트워크 오류'); }
   if(!_MS) return;
   /* 문안 버튼은 리뷰웹 주소를 받은 뒤에만 연다(구버전 서버 = 주소 없음 → 계속 잠김) */
   _msTplEnable();
@@ -12100,7 +12201,7 @@ async function _msSendConfirmed(){
   try{
     d=await api('/api/trackb/workdesk/manual-send',{method:'POST',body:JSON.stringify({sheetId:_MS.sheetId,tabName:_MS.tabName,
       ids:_msOkItems().map(x=>x.participantId), kind, text, ...(key?{clientSendId:key}:{})})});
-  }catch(e){ d={ok:false,error:'발송 실패. '+(e.message||'네트워크 오류')}; }
+  }catch(e){ d={ok:false,error:'발송 실패. '+_wdErr(e,'네트워크 오류')}; }
   _msSettleKey(key,d);   // ★ 창을 이미 닫았어도 응답 기준으로 키를 정리한다
   if(!_MS) return;
   _MS.busy=false; _MS.confirming=false;
@@ -12113,7 +12214,7 @@ async function _msSendConfirmed(){
   const rs=document.getElementById('msResult');
   if(rs) rs.innerHTML = sent
     ? `<div class="msdone"><b>${sent}명에게 보냈습니다.</b>${results.length>sent?` 못 보낸 ${results.length-sent}건은 위 목록에 이유가 있습니다.`:''}</div>`
-    : `<div class="msdone msfail"><b>보내지 못했습니다.</b> ${esc((d&&d.error)||(results[0]&&results[0].reason)||'서버가 이유를 알려주지 않았습니다')}</div>`;
+    : `<div class="msdone msfail"><b>보내지 못했습니다.</b> ${esc((d&&d.error)?_wdErr(d,''):((results[0]&&results[0].reason)||'서버가 이유를 알려주지 않았습니다'))}</div>`;
   _msPaintList(); _msPaintBtns(); _msPlace();
   if(sent) toast(`${kind==='sms'?'문자':'알림톡'} ${sent}건을 보냈습니다`);
   /* 문안으로 보냈으면 그때 쓴 상품명을 이 작업의 이름으로 기억한다(다음에 그대로 채워진다). 실패는 조용히 무시 */
@@ -12122,8 +12223,8 @@ async function _msSendConfirmed(){
     const me=_MS;
     if(p&&p!==_MS_PH&&p!==_MS.shortName&&_msBytes(p)<=12){
       api('/api/trackb/workdesk/sms-product-name',{method:'POST',body:JSON.stringify({sheetId:me.sheetId,tabName:me.tabName,name:p,save:true})})
-        .then(d=>{ if(d&&d.ok){ if(_MS===me){ me.shortName=d.name; me.shortSource='manual'; } } else toast('고친 상품명을 기억하지 못했습니다'+(d&&d.error?' — '+d.error:'')); })
-        .catch(()=>toast('고친 상품명을 기억하지 못했습니다')); } }
+        .then(d=>{ if(d&&d.ok){ if(_MS===me){ me.shortName=d.name; me.shortSource='manual'; } } else toastErr(_wdFail('고친 상품명을 기억하지 못했습니다',d)); })
+        .catch(()=>toastErr('고친 상품명을 기억하지 못했습니다')); } }
 }
 /* ══ 💬 리뷰어에게 메시지 (우클릭 → 1:1 문의방을 관리자가 먼저 연다) ═══════════════
    종전에는 **리뷰어가 먼저 문의를 보내야만** 방이 생겼다. 이제 표에서 그 줄을 우클릭해
@@ -12225,7 +12326,7 @@ async function _rmLoad(){
     if(!_RM) return;
     if(!d||d.ok===false){ _RM.err=(d&&d.error)||'받는 사람을 확인하지 못했습니다.'; }
     else { _RM.items=d.items||[]; _RM.canOpen=!!d.canOpenThread; }
-  }catch(e){ if(_RM) _RM.err='받는 사람을 확인하지 못했습니다 — '+(e.message||'네트워크 오류'); }
+  }catch(e){ if(_RM) _RM.err='받는 사람을 확인하지 못했습니다 — '+_wdErr(e,'네트워크 오류'); }
   _rmPaint();
 }
 /* 틀은 한 번만 그린다 — 재렌더로 textarea 를 다시 만들면 **한글 IME 조합이 깨진다**
@@ -12316,7 +12417,7 @@ async function _rmUpload(file,item){
     if(!_RM||_RM.files.indexOf(item)<0) return;      // 그 사이 팝오버를 닫았거나 첨부를 뺐다
     if(!d||d.ok===false||!d.url){ item.busy=false; item.err=(d&&d.error)||'업로드 실패'; }
     else { item.busy=false; item.url=d.url; }
-  }catch(e){ if(item){ item.busy=false; item.err=e.message||'업로드 실패'; } }
+  }catch(e){ if(item){ item.busy=false; item.err=_wdErr(e,'업로드 실패'); } }
   _rmPaintAtt(); _rmPaintFoot();
 }
 function _rmDropAt(i){
@@ -12382,7 +12483,7 @@ async function _rmSend(){
   try{
     d=await api('/api/trackb/cs/notify-participants',{method:'POST',body:JSON.stringify({
       sheetId:_RM.sheetId, tabName:_RM.tabName, participantIds:pids, content, imageUrls, expect, clientMsgId })});
-  }catch(e){ d={ok:false,error:'전송 실패 — '+(e.message||'네트워크 오류')}; }
+  }catch(e){ d={ok:false,error:'전송 실패 — '+_wdErr(e,'네트워크 오류')}; }
   _rmSettleKey(keyer,clientMsgId,d);
   if(!_RM) return;
   _RM.busy=false;
@@ -12394,7 +12495,7 @@ async function _rmSend(){
     const why = fl.length
       ? fl.slice(0,5).map(x=>`<div class="rmitem"><div class="rmwho"><b>${esc(x.rowName||'')}</b></div><span class="rmwhy">${esc(x.reason||'')}</span></div>`).join('')
         + (fl.length>5?`<div class="rmwhy">외 ${fl.length-5}건</div>`:'')
-      : `<div class="rmwhy">${esc((d&&d.error)||'서버가 사유를 알려주지 않았습니다.')}</div>`;
+      : `<div class="rmwhy">${esc(_wdErr(d,'서버가 사유를 알려주지 않았습니다.'))}</div>`;
     const l=document.getElementById('rmList');
     const prev=document.getElementById('rmSendErr'); if(prev) prev.remove();
     if(l) l.insertAdjacentHTML('afterend',`<div class="rmbad" id="rmSendErr"><b>보내지 못했습니다</b>${why}</div>`);
@@ -12437,7 +12538,7 @@ function _rmOpenThread(){
     const row=document.querySelector(`.cs-room-row[data-tid="${tid}"]`);
     if(row){ row.click(); row.scrollIntoView({block:'center'}); return; }
     if(++n<40) setTimeout(tick,150);
-    else toast('문의방을 목록에서 찾지 못했습니다 — [새로고침]을 눌러 주세요');
+    else toastErr('문의방을 목록에서 찾지 못했습니다 — [새로고침]을 눌러 주세요');
   };
   setTimeout(tick,250);
 }
@@ -12621,7 +12722,7 @@ async function _manualReviewFinish(fileIds){
     if(!saved||!saved.ok) throw new Error(_manualReviewErr(saved&&saved.error,'제출 처리에 실패했습니다.'));
     _manualReviewClose(); await reloadWorkdesk(); toast('관리자 수동 리뷰제출이 완료되었습니다.');
   }catch(e){
-    if(_manualReviewState){ _manualReviewState.saving=false; _manualReviewState.err=(e&&e.message)?e.message:'처리에 실패했습니다.'; _manualReviewRender(); }
+    if(_manualReviewState){ _manualReviewState.saving=false; _manualReviewState.err=_wdErr(e,'처리에 실패했습니다.'); _manualReviewRender(); }
   }
 }
 async function _manualReviewSubmit(){
@@ -12635,7 +12736,7 @@ async function _manualReviewSubmit(){
     fileIds=(up&&up.files||[]).map(f=>f&&f.fileId).filter(Boolean);
     if(!up||!up.ok||fileIds.length!==files.length) throw new Error((up&&up.error)||'리뷰 캡처 업로드에 실패했습니다.');
   }catch(e){
-    if(_manualReviewState){ _manualReviewState.saving=false; _manualReviewState.err=(e&&e.message)?e.message:'처리에 실패했습니다.'; _manualReviewRender(); }
+    if(_manualReviewState){ _manualReviewState.saving=false; _manualReviewState.err=_wdErr(e,'처리에 실패했습니다.'); _manualReviewRender(); }
     return;
   }
   await _manualReviewFinish(fileIds);
@@ -12652,7 +12753,7 @@ async function _manualReviewDateOnly(){
     if(!r||!r.ok) throw new Error((r&&r.hint)||(r&&r.error)||'기록에 실패했습니다.');
     _manualReviewClose(); await reloadWorkdesk(); toast('리뷰제출일을 기록했습니다.');
   }catch(e){
-    if(_manualReviewState){ _manualReviewState.saving=false; _manualReviewState.err=(e&&e.message)?e.message:'기록에 실패했습니다.'; _manualReviewRender(); }
+    if(_manualReviewState){ _manualReviewState.saving=false; _manualReviewState.err=_wdErr(e,'기록에 실패했습니다.'); _manualReviewRender(); }
   }
 }
 /* ── 🛒 구매캡처 교체 (인라인 팝오버 · 붙여넣기 전용, 사용자 확정 2026-09-30) ──────────────
@@ -12885,7 +12986,7 @@ async function _capSubmit(){
       : `구매캡처${st.pick===1?' 2장째':''}를 올렸습니다`);
     await _capRefreshImages(t);
   }catch(e){
-    if(_capState===st){ st.saving=false; st.err=(e&&e.message)?e.message:'처리에 실패했습니다.'; _capRender(); }
+    if(_capState===st){ st.saving=false; st.err=_wdErr(e,'처리에 실패했습니다.'); _capRender(); }
   }
 }
 // 우클릭 [행 삭제]는 그 행을 실제로 없앤다 — 구매양식(주문)이 붙어 있으면 그 구매기록까지
@@ -12908,7 +13009,7 @@ async function _menuCloseReview(){
   STATE._reviewCloseBusy=true;
   try {
     const out=await api('/api/trackb/workdesk/review-close',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,rowId:r.id,expectedRevision:r.revision,confirm:true})});
-    if(!out||!out.ok){ alert((out&&out.message)||'종결하지 못했습니다. 새로고침 후 상태를 확인해 주세요.'); return; }
+    if(!out||!out.ok){ toastErr(_wdErr(out,'종결하지 못했습니다. 새로고침 후 상태를 확인해 주세요.')); return; }
     toast(out.alreadyClosed?'이미 미작성 종결된 행입니다.':'미작성 종결로 기록했습니다.');
     if(STATE.cur&&STATE.cur.sheetId===t.sheetId&&STATE.cur.tabName===t.tabName) await reloadWorkdesk();
   } catch (_) { alert('처리 결과를 확인하지 못했습니다. 새로고침 후 상태를 확인해 주세요.'); }
@@ -12943,8 +13044,8 @@ function _applyRangeColor(color){
   }
   if(!cells.length) return;
   api('/api/trackb/workdesk/cell-color',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,cells,color})})
-    .then(resp=>{ if(!resp||!resp.ok){ toast(resp&&resp.error?('배경색 저장 실패: '+resp.error):'배경색 저장 실패'); return _reloadWorkdeskAfterColorSaveFailure(t); } })
-    .catch(()=>{ toast('배경색 저장 실패 — 서버 상태로 되돌립니다'); return _reloadWorkdeskAfterColorSaveFailure(t); });
+    .then(resp=>{ if(!resp||!resp.ok){ toastErr(_wdFail('배경색 저장 실패',resp)); return _reloadWorkdeskAfterColorSaveFailure(t); } })
+    .catch(()=>{ toastErr('배경색 저장 실패 — 서버 상태로 되돌립니다'); return _reloadWorkdeskAfterColorSaveFailure(t); });
 }
 /* ══ 작업 로그 — 이 작업에 무슨 일이 있었나 (2026-08-23 사용자 확정) ══
    ★ 옛 [편집 이력] 모달을 대체한다 — 편집은 [편집] 탭 하나로 들어왔다.
@@ -13007,7 +13108,7 @@ async function _tlLoadInspect(){
     if(!r||!r.ok) throw new Error((r&&r.error)||'조회 실패');
     STATE.tlInspect={items:r.items||[], done:Object.create(null), truncated:!!r.truncated, summary:r.summary||null};
     _tlPaintTabs(); _tlPaintInspect();
-  }catch(e){ bd.innerHTML=`<div class="empty">검수 대상을 불러오지 못했습니다 — ${esc((e&&e.message)||'')}<br><button class="btn xs" style="margin-top:8px" onclick="_tlLoadInspect()">다시 시도</button></div>`; }
+  }catch(e){ bd.innerHTML=`<div class="empty">검수 대상을 불러오지 못했습니다 — ${esc(_wdErr(e,''))}<br><button class="btn xs" style="margin-top:8px" onclick="_tlLoadInspect()">다시 시도</button></div>`; }
 }
 function _tlPaintInspect(){
   const bd=document.getElementById('tlbd'), st=STATE.tlInspect||{items:[],done:{}}; if(!bd) return;
@@ -13086,7 +13187,7 @@ async function _tlLoad(){
     /* ★ 자리표시자를 깐 함수는 어떤 예외에도 화면을 종결시킨다(무한 "불러오는 중" 금지). */
     if(seq!==_tlSeq) return;
     _tlBusy=false;
-    if(bd) bd.innerHTML=`<div class="empty">로그를 불러오지 못했습니다 — ${esc((e&&e.message)||'')}<br>
+    if(bd) bd.innerHTML=`<div class="empty">로그를 불러오지 못했습니다 — ${esc(_wdErr(e,''))}<br>
       <button class="btn xs" style="margin-top:8px" onclick="_tlLoad()">다시 시도</button></div>`;
     return;
   }
@@ -13413,7 +13514,7 @@ function _rcSkipBtn(it){
 }
 async function _rcSkip(id,on){
   const r=await api('/api/trackb/bidir/reconcile/'+encodeURIComponent(id)+'/skip',{ method:'POST', body:JSON.stringify({ skip:!!on }) });
-  if(!r||!r.ok){ toast((r&&r.error)||'바꾸지 못했습니다'); return; }
+  if(!r||!r.ok){ toastErr(_wdErr(r,'바꾸지 못했습니다')); return; }
   toast(on?'따로 두었습니다 — 담당자 팝업이 더 묻지 않습니다':'담당자 팝업이 다시 묻습니다');
   await _rcLoad();
   if(window.ReconcilePrompt) window.ReconcilePrompt.refresh();
@@ -13492,7 +13593,7 @@ async function _rcApply(){
   const html=tried.map(x=>`<div style="margin:0 0 12px"><div style="font-weight:800;margin-bottom:4px">${x.ok?'':'⚠ '}${esc(x.it.title)}</div>`
     +(x.ok?`<ul style="margin:0;padding-left:18px;line-height:1.7">${_rcPickable(x.it).map(f=>line(x.it,f)).join('')}${(x.it.fields||[]).filter(f=>f.derived).map(f=>x.it.archived?`<li><b>오더·인트라넷</b> ${esc(f.label)}: ${esc(f.orderText)} → ${esc(f.campaignText)}</li>`:`<li><b>모집공고</b> ${esc(f.label)}: 옵션별 값의 합계로 다시 맞춥니다</li>`).join('')}</ul>`
       +((x.r.closed_options||[]).length?`<div style="margin-top:4px;color:#8A5A00">이미 참여한 분이 있어 지우지 않고 마감으로 남깁니다: ${x.r.closed_options.map(c=>esc([c.pName,c.oLabel].filter(Boolean).join(' / '))+` (${c.used}명)`).join(', ')}</div>`:'')
-      :`<div style="color:#B3382E">맞출 수 없습니다 — ${esc((x.r&&x.r.error)||'알 수 없는 오류')}</div>`)+`</div>`).join('');
+      :`<div style="color:#B3382E">맞출 수 없습니다 — ${esc(_wdErr(x.r,'알 수 없는 오류'))}</div>`)+`</div>`).join('');
   _modal('고른 대로 맞추기 — 확인', `${html}<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
     <button class="btn" onclick="document.getElementById('wdModal').remove()">취소</button>
     ${okList.length?`<button class="btn pri" id="rcGo" onclick="_rcCommit()">맞추고 연결 (${okList.length}개)</button>`:''}</div>`);
@@ -13506,7 +13607,7 @@ async function _rcCommit(){
     const it=(st.items||[]).find(x=>x.workOrderId===id); if(!it) continue;
     const r=await api('/api/trackb/bidir/reconcile/'+encodeURIComponent(id),{ method:'POST', body:JSON.stringify({ picks:st.picks[id], fingerprint:it.fingerprint, opId:'rc-'+id+'-'+it.fingerprint, ...(it.archived?{ archived:true }:{}) }) });
     if(r&&r.ok){ ok++; delete st.picks[id]; if(st.open===id) st.open=null; }
-    else fail.push(`${it.title}: ${(r&&r.error)||'알 수 없는 오류'}`);
+    else fail.push(`${it.title}: ${_wdErr(r,'알 수 없는 오류')}`);
   }
   const m=document.getElementById('wdModal'); if(m) m.remove();
   st.msg=`${ok}개 작업을 맞추고 연결했습니다.`+(fail.length?` 맞추지 못한 작업 ${fail.length}개 — ${fail.join(' / ')}`:'');
@@ -13613,7 +13714,7 @@ function _woEditActions(o){
 function _woAdminEdit(id){
   const o=(STATE.wo||[]).find(x=>x.id===id);
   if(!o){ _toast('오더를 찾을 수 없습니다.'); return; }
-  if(typeof woAdminEditModal!=='function'){ _toast('수정 모달 모듈(js/work-order-detail.js)을 불러오지 못했습니다.'); return; }
+  if(typeof woAdminEditModal!=='function'){ toastErr('수정 모달 모듈(js/work-order-detail.js)을 불러오지 못했습니다.'); return; }
   woAdminEditModal(o,{
     canAssignManager: STATE.canEdit&&(STATE.role==='master'||STATE.role==='admin'),
     save: fields=>api('/api/trackb/work-orders/edit',{method:'PUT',body:JSON.stringify({id,...fields})}),
@@ -13689,7 +13790,7 @@ async function _woAccept(id, pickGid, opts){
     const wt = r.worktable && r.worktable.rows ? ' · 작업표 '+r.worktable.rows+'줄' : '';
     _toast(r.skipped?'이미 등록된 오더입니다.'
       :((r.gidCorrected?'🔧 URL 교정 후 ':'')+'접수 완료'+(r.tabName?' — '+r.tabName:'')+(r.sheetless?' (무시트)'+wt:'')));
-    if(r.worktable&&r.worktable.error) _toast('⚠ 작업표 장부 생성 실패: '+r.worktable.error);
+    if(r.worktable&&r.worktable.error) toastErr(_wdFail('⚠ 작업표 장부 생성 실패',r.worktable.error));
     /* ★ 서버가 돌려준 접수 직후 행(`data` = UPDATE … RETURNING *)으로 STATE.wo 의 그 오더를 먼저 갈아 끼운다.
        _loadOrders() 는 기다리지 않으므로, 아래에서 곧바로 여는 공고(_woCampaign)가 **접수 전 사본**
        (linked_tab_* 빈 값)을 읽어 연결 작업표 칸이 빈 채로 열렸다. 목록 새로고침은 그대로 뒤에서 덮는다.
@@ -13721,9 +13822,9 @@ async function _woAccept(id, pickGid, opts){
   }
   // ★ 무시트 접수가 막힌 경우는 **왜 못 만드는지**(건수 0·표준 열 미설정 등)를 그대로 보여준다.
   else if(r&&r.sheetless&&r.blockers&&r.blockers.length){
-    _toast('⚠ 작업표를 만들 수 없습니다: '+r.blockers.map(b=>b&&b.message||'').filter(Boolean).join(' / '));
+    toastErr('⚠ 작업표를 만들 수 없습니다: '+r.blockers.map(b=>b&&b.message||'').filter(Boolean).join(' / '));
   }
-  else _toast('⚠ 접수 실패'+(r&&r.error?': '+r.error:''));
+  else toastErr(_wdFail('⚠ 접수 실패',r));
   return false;
 }
 /* ══════════════════════════════════════════════════════════════
@@ -13754,7 +13855,7 @@ async function _woStatusPick(id, to){
   const r=await api('/api/trackb/work-orders/status',
     {method:'PUT',body:JSON.stringify({id,status:to,admin_memo:memo})});
   if(r&&r.ok){ const m=document.getElementById('wdModal'); if(m)m.remove(); _toast(_woLabel(to)+'(으)로 바꿨습니다.'); _loadOrders(); }
-  else _toast('⚠ 변경 실패'+(r&&r.error?': '+r.error:''));
+  else toastErr(_wdFail('⚠ 변경 실패',r));
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -13770,7 +13871,7 @@ async function _woCampaign(id){
   const o=(STATE.wo||[]).find(x=>x.id===id);
   if(!o){ _toast('오더 정보를 찾을 수 없습니다. 새로고침 후 다시 시도하세요.'); return; }
   if(typeof openRecruitModal!=='function'||typeof _woCampaignPrefill!=='function'){
-    _toast('모집공고 모듈을 불러오지 못했습니다.'); return; }
+    toastErr('모집공고 모듈을 불러오지 못했습니다.'); return; }
   // 모집공고 화면으로 옮겨 놓고 연다 — 저장하면 그 자리에서 목록이 갱신된다.
   if(STATE.view!=='campaigns'){ switchView('campaigns'); }
   if(window.RecruitModal) RecruitModal.mount();
@@ -13781,7 +13882,7 @@ async function _woCampaign(id){
     // 작업오더 프리필 신규 발행으로 안전하게 전환하도록 원본과 오더 ID를 함께 넘긴다.
     if(o.linked_campaign_id) await openRecruitModal(o.linked_campaign_id, _woCampaignPrefill(o), id);
     else await openRecruitModal(null, _woCampaignPrefill(o), id);
-  }catch(e){ _toast('모달 열기 실패: '+(e&&e.message||'')); }
+  }catch(e){ toastErr(_wdFail('모달 열기 실패: ',e)); }
 }
 
 /* ── 모집공고 ─────────────────────────────────────────────── */
@@ -13840,7 +13941,7 @@ async function openOrphanCampaigns(){
   if(!j||j.ok===false){
     _ocShell(`<div class="wbl-dh">🧹 지워진 작업의 공고</div>
       <div class="wbl-db"><b class="bad">찾지 못했습니다</b>
-        <div class="wbl-sub">${esc((j&&(j.error||j.message))||'조회 실패')}</div>
+        <div class="wbl-sub">${esc(_wdErr(j,'조회 실패'))}</div>
         <div class="wbl-sub">확인하지 못한 상태로는 지우지 않습니다.</div></div>
       <div class="wbl-df"><button class="wbl-b" onclick="openOrphanCampaigns()">다시 시도</button>
         <button class="wbl-b" onclick="_ocClose()">닫기</button></div>`);
@@ -13886,7 +13987,7 @@ async function _ocGo(){
   catch(e){ j={ok:false,error:e&&e.message}; }
   if(!j||j.ok===false){
     if(b){ b.disabled=false; b.textContent=label||'🗑 삭제'; }
-    toast('⚠ 정리 실패: '+((j&&(j.error||j.message))||''));
+    toastErr(_wdFail('⚠ 정리 실패: ',j));
     return;
   }
   _ocClose();
@@ -13953,13 +14054,13 @@ async function _edAdd(){
   const r=await api('/api/trackb/workdesk-editors',{method:'POST',
     body:JSON.stringify({ name, username:meta.username||'', dept:meta.dept||'' })});
   if(r&&r.ok){ el.value=''; _toast(`'${name}' 을(를) 명단에 추가했습니다.`); _edLoad(); STATE.canEdit=null; STATE.campEdit=null; STATE.moEdit=null; }
-  else _toast('⚠ 추가 실패'+(r&&r.error?': '+r.error:''));
+  else toastErr(_wdFail('⚠ 추가 실패',r));
 }
 async function _edRemove(id,name){
   if(!confirm(`'${name}' 을(를) 명단에서 뺄까요?\n\n· 이후 접수·발행·수정을 할 수 없고 열람만 됩니다.`)) return;
   const r=await api('/api/trackb/workdesk-editors/'+encodeURIComponent(id),{method:'DELETE'});
   if(r&&r.ok){ _toast('명단에서 제외했습니다.'); _edLoad(); STATE.canEdit=null; STATE.campEdit=null; STATE.moEdit=null; }
-  else _toast('⚠ 제외 실패'+(r&&r.error?': '+r.error:''));
+  else toastErr(_wdFail('⚠ 제외 실패',r));
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -14178,7 +14279,7 @@ async function _pmLoad(force){
   if(generation!==_pmLoadGeneration) return;
   if(!t || !t.ok){
     const el=$('#pmbody');
-    if(el) el.innerHTML=`<div class="empty">입금대상을 불러오지 못했습니다.${t&&t.error?' ('+esc(t.error)+')':''}<br><button class="btn" onclick="_pmLoad()">다시 시도</button></div>`;
+    if(el) el.innerHTML=`<div class="empty">입금대상을 불러오지 못했습니다.${t&&t.error?' — '+esc(_wdErr(t,'')):''}<br><button class="btn" onclick="_pmLoad()">다시 시도</button></div>`;
     return;
   }
   STATE.pmItems = t.items||[]; STATE.pmSum = t.summary||{}; STATE.pmBatches = (b&&b.ok?b.items:[])||[];
@@ -14739,7 +14840,7 @@ async function _pmDepositBackfill(i){
   if(!confirm(`#${b.seq} 대량이체의 작업보드 입금일을 기록할까요?\n\n· 이미 이체 완료된 ${b.resultAppliedCount||b.paidCount||0}건의 입금일을 작업보드에 적습니다\n· 입금 기록(원장)과 대량이체 상태는 바뀌지 않습니다\n· 이미 적혀 있는 값은 그대로 유지됩니다`)) return;
   toast('입금일을 기록하는 중…');
   const r=await api('/api/trackb/payment/batch/'+b.id+'/deposit-date-backfill',{method:'POST',body:JSON.stringify({})});
-  if(!r||!r.ok){ toast('입금일 기록 실패'+(r&&r.error?' — '+r.error:'')); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('입금일 기록 실패',r)); return; }
   const msg=[`입금일 ${r.recorded||0}건 기록`];
   if(r.failed) msg.push(`실패 ${r.failed}건`);
   if(r.skipped) msg.push(`제외 ${r.skipped}건`);
@@ -14826,7 +14927,7 @@ async function _pmBankRefresh(force){
     if(sync) STATE.pmBankSyncAt=now;
     STATE.pmBank = r && r.ok ? r : { error:(r&&r.error)||'통장 상태를 불러오지 못했습니다' };
     const sr=r&&r.syncResult;
-    if(force && sr && sr.ok===false) toast('통장 확인 실패 — '+(sr.error||''));
+    if(force && sr && sr.ok===false) toastErr(_wdFail('통장 확인 실패 — ',sr));
     else if(force && sr && sr.ok) toast(sr.skipped?'통장 확인 완료':'통장 확인 완료 — 거래 '+(sr.fetched||0)+'건');
     const auto=(sr&&sr.autoConfirmed)||[];
     if(auto.length){
@@ -15227,7 +15328,7 @@ function _pmBankPaint(){
 function _pmBankBarHtml(){
   const k=STATE.pmBank;
   if(!k) return '<div class="pmbank"><span class="muted">통장 확인 중…</span></div>';
-  if(k.error) return `<div class="pmbank warn">통장 상태를 불러오지 못했습니다 — ${esc(k.error)}<span class="sp" style="flex:1"></span><button class="btn xs" onclick="_pmBankRefresh(true)">다시 확인</button></div>`;
+  if(k.error) return `<div class="pmbank warn">통장 상태를 불러오지 못했습니다 — ${esc(_wdErr(k,''))}<span class="sp" style="flex:1"></span><button class="btn xs" onclick="_pmBankRefresh(true)">다시 확인</button></div>`;
   if(!k.configured) return '<div class="pmbank"><span class="muted">통장(케이뱅크·하나은행)이 연결되어 있지 않습니다 — 관리자에게 알려 주세요(통장 대조·확인할 것이 멈춥니다).</span></div>';
   // 결정 303 — 은행마다 한 줄. 옛 서버(banks 없음)는 맨 위 값이 케이뱅크다.
   const banks=Array.isArray(k.banks)&&k.banks.length ? k.banks : [{ bank:'kbank', label:'케이뱅크', sync:k.sync, outside:k.outside }];
@@ -15235,7 +15336,7 @@ function _pmBankBarHtml(){
   const line=(bk,i)=>{
     const s=bk.sync||{};
     const last=s.lastSyncedAt?_pmDate(s.lastSyncedAt):'아직 없음';
-    const err=(s.ok===false&&s.error)?`<b style="color:#B24A3A">마지막 확인 실패 — ${esc(s.error)}</b>`:'';
+    const err=(s.ok===false&&s.error)?`<b style="color:#B24A3A">마지막 확인 실패 — ${esc(_wdErr(s,''))}</b>`:'';
     const o=bk.outside||{count:0,sum:0,days:[]};
     const out=o.count
       ? `<span class="pmbank-out">⚠ 최근 7일 <b>기록 없이 나간 돈 ${o.count}건 · ${_pmNum(o.sum)}원</b></span>`
@@ -15278,7 +15379,7 @@ async function _pmOpenBankPick(i){
 async function _pmOpenBankPickById(id){
   if(!id) return;
   const r=await api('/api/trackb/payment/batch/'+encodeURIComponent(id)+'/bank');
-  if(!r||!r.ok){ toast((r&&r.error)||'통장 대조를 불러오지 못했습니다'); return; }
+  if(!r||!r.ok){ toastErr(_wdErr(r,'통장 대조를 불러오지 못했습니다')); return; }
   STATE.pmBankPick={ batch:{ id:r.batchId||id, seq:r.seq }, data:r, picked:new Set() };
   _pmBankPickRender();
 }
@@ -15342,7 +15443,7 @@ async function _pmBankPickSubmit(){
   if(picks.length && !confirm(`고른 ${picks.length}명을 이체 실패로 기록합니다.\n실패 안내(1:1문의)가 그 리뷰어에게 나가고, 다음 대량이체 대상으로 돌아갑니다.\n\n계속할까요?`)) return;
   toast('통장으로 확정하는 중…');
   const r=await api('/api/trackb/payment/batch/'+st.batch.id+'/bank-confirm',{method:'POST',body:JSON.stringify({failedItemIds:picks})});
-  if(!r||!r.ok){ toast('확정 실패 — '+((r&&r.error)||'다시 시도해 주세요')); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('확정 실패 — ',r,'다시 시도해 주세요')); return; }
   _pmBankPickClose();
   toast(`이체 완료 ${r.applied||0}건${r.failed?` · 실패 ${r.failed}건`:''}${r.remaining?` · 확인 필요 ${r.remaining}건 남음`:''}`);
   STATE.pmBankSyncAt=0;
@@ -15628,7 +15729,7 @@ function _pmFixAcct(i){
       const r=await api('/api/trackb/payment/reviewer-account',{ method:'POST', body: JSON.stringify({
         reviewerId:a.ref.reviewerId, subPhone8:a.ref.subPhone8||null, subName:a.ref.subName||null,
         bankName:g('pmBankNameIn'), bankAccount:g('pmAcctIn'), accountHolder:g('pmHolderIn') }) });
-      if(!r||!r.ok){ toast((r&&r.error)||'저장하지 못했습니다'); return false; }
+      if(!r||!r.ok){ toastErr(_wdErr(r,'저장하지 못했습니다')); return false; }
       _pmAfterFix(`저장했습니다 — ${a.rows}건에 적용`);
       return true;
     }
@@ -15661,7 +15762,7 @@ function _pmDialog({title, sub, body, okLabel, onOk}){
     ok.disabled=true; const prev=ok.textContent; ok.textContent='저장 중…';
     // ★ 예외를 삼키지 않고 사유를 말한다 — 조용히 버튼만 되살아나면 담당자가 원인을 모른다.
     try{ if(await onOk()) _pmCloseDialog(); }
-    catch(e){ try{ toast('처리 중 오류: ' + (e && e.message || e)); }catch(_){} }
+    catch(e){ try{ toastErr(_wdFail('처리 중 오류: ',e)); }catch(_){} }
     finally{ if(document.body.contains(ov)){ ok.disabled=false; ok.textContent=prev; } }
   };
   ov._esc=e=>{ if(e.key==='Escape'){ e.preventDefault(); _pmCloseDialog(); } };
@@ -16289,7 +16390,7 @@ function _pmDirectConfirmLines(bank){
 async function _pmRetryFailed(i){
   const b=(STATE.pmBatches||[])[i]; if(!b) return;
   let r=null; try{ r=await api('/api/trackb/payment/batch/'+encodeURIComponent(b.id)+'/failed-items'); }catch(_){}
-  if(!r||!r.ok){ toast('실패한 줄을 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.',2600); return; }
+  if(!r||!r.ok){ toastErr('실패한 줄을 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.',2600); return; }
   const byKey=new Map((STATE.pmItems||[]).map((it,idx)=>[_pmKey(it),{it,idx}]));
   const put=[], fix=[], same=[], gone=[];
   STATE.pmExcluded=STATE.pmExcluded||{};
@@ -16405,7 +16506,7 @@ async function _pmDownload(bank){
     r = await api('/api/trackb/payment/batch', { method:'POST', body: JSON.stringify({ bank, rows, directLines }) });
   }
   if(!r || !r.ok){
-    toast((r&&r.error)||'대량이체 생성 실패', 4200);
+    toastErr(_wdErr(r,'대량이체 생성 실패'), 4200);
     if(r && Number.isInteger(r.directIndex) && sent[r.directIndex]){ STATE.pmDirectErr=sent[r.directIndex].id; _pmRender(); }   // 어느 줄이 문제인지 목록에서 붉게
     return;
   }
@@ -16420,7 +16521,7 @@ async function _pmDownload(bank){
 async function _pmRefile(id){
   try{
     const res = await fetch(API_BASE+'/api/trackb/payment/batch/'+id+'/file', { headers:{ Authorization:'Bearer '+token() } });
-    if(!res.ok){ const j=await res.json().catch(()=>({})); toast(j.error||'파일을 내려받지 못했습니다'); return; }
+    if(!res.ok){ const j=await res.json().catch(()=>({})); toastErr(_wdErr(j,'파일을 내려받지 못했습니다')); return; }
     // 서버가 준 파일명(RFC 5987 filename*) 사용 — 없으면 폴백
     let name='payment.xlsx';
     const cd=res.headers.get('Content-Disposition')||'';
@@ -16428,7 +16529,7 @@ async function _pmRefile(id){
     if(m){ try{ name=decodeURIComponent(m[1]); }catch(_){} }
     const blob=await res.blob(); const a=document.createElement('a');
     a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(a.href);
-  }catch(e){ toast('다운로드 실패: '+e.message); }
+  }catch(e){ toastErr(_wdFail('다운로드 실패: ',e)); }
 }
 
 async function _pmRefileByIndex(i){
@@ -16460,10 +16561,10 @@ async function _pmUploadResultFile(b, f){
   toast('결과 파일을 대조하는 중…');
   let base64;
   try { base64 = await _pmFileB64(f); }
-  catch(e){ toast('파일을 읽지 못했습니다: '+e.message); return; }
+  catch(e){ toastErr(_wdFail('파일을 읽지 못했습니다: ',e)); return; }
   const r = await api('/api/trackb/payment/batch/'+b.id+'/result-auto-apply',
     { method:'POST', body: JSON.stringify({ fileName:f.name, base64 }) });
-  if(!r || !r.ok){ toast((r&&r.error)||'결과 파일을 해석하지 못했습니다.'); return; }
+  if(!r || !r.ok){ toastErr(_wdErr(r,'결과 파일을 해석하지 못했습니다.')); return; }
   STATE.pmResult = { batch:b, file:{ name:f.name }, preview:r, persisted:true, autoApplied:r.autoApplied===true };
   _pmResultModal();
   await _pmLoad(true);
@@ -16481,10 +16582,10 @@ function _pmPickResult(i){
     toast('결과 파일을 읽는 중…');
     let base64;
     try { base64 = await _pmFileB64(f); }
-    catch(e){ toast('파일을 읽지 못했습니다: '+e.message); return; }
+    catch(e){ toastErr(_wdFail('파일을 읽지 못했습니다: ',e)); return; }
     const r = await api('/api/trackb/payment/batch/'+b.id+'/result-auto-apply',
       { method:'POST', body: JSON.stringify({ fileName:f.name, base64 }) });
-    if(!r || !r.ok){ toast((r&&r.error)||'결과 파일을 해석하지 못했습니다'); return; }
+    if(!r || !r.ok){ toastErr(_wdErr(r,'결과 파일을 해석하지 못했습니다')); return; }
     STATE.pmResult = { batch:b, file:{ name:f.name }, preview:r, persisted:true, autoApplied:r.autoApplied===true };
     _pmResultModal();
     await _pmLoad(true);
@@ -16540,8 +16641,8 @@ async function _pmUploadResultAny(f){
     toast('결과 파일에 맞는 대량이체를 찾는 중…');
     let r;
     try { r = await _pmPostResultFile(f); }
-    catch(e){ if(e.pmReadError){ toast('파일을 읽지 못했습니다: '+e.message); return; } throw e; }
-    if(!r || !r.ok){ toast((r&&r.error)||'결과 파일을 해석하지 못했습니다.'); return; }
+    catch(e){ if(e.pmReadError){ toastErr(_wdFail('파일을 읽지 못했습니다: ',e)); return; } throw e; }
+    if(!r || !r.ok){ toastErr(_wdErr(r,'결과 파일을 해석하지 못했습니다.')); return; }
     const fd=r.found||{};
     if(r.alreadyDone && !(r.unmatchedResults||[]).length){ toast(`#${fd.seq} 대량이체 결과 파일입니다 — 이미 모두 처리돼 바꿀 것이 없습니다`); await _pmLoad(true); return; }
     const known=(STATE.pmBatches||[]).find(x=>x.id===fd.batchId);
@@ -16579,7 +16680,7 @@ async function _pmOpenResult(i){
   if(!b) return;
   toast('저장된 이체결과를 불러오는 중…');
   const r = await api('/api/trackb/payment/batch/'+b.id+'/result-preview');
-  if(!r || !r.ok){ toast((r&&r.error)||'이체결과를 불러오지 못했습니다'); return; }
+  if(!r || !r.ok){ toastErr(_wdErr(r,'이체결과를 불러오지 못했습니다')); return; }
   if(!r.found){ toast('확인할 이체결과가 없습니다. 먼저 결과 파일을 업로드해 주세요.'); return; }
   STATE.pmResult = { batch:b, file:{ name:r.fileName||'결과 파일' }, preview:r, persisted:true };
   _pmResultModal();
@@ -16589,7 +16690,7 @@ async function _pmOpenBatchUnconfirmed(i){
   const b=(STATE.pmBatches||[])[i]; if(!b) return;
   toast('미확인 이체를 불러오는 중…');
   const r=await api('/api/trackb/payment/batch/'+b.id+'/result-preview');
-  if(!r||!r.ok){ toast((r&&r.error)||'이체결과를 불러오지 못했습니다'); return; }
+  if(!r||!r.ok){ toastErr(_wdErr(r,'이체결과를 불러오지 못했습니다')); return; }
   const outside=Array.isArray(r.unmatchedResults)?r.unmatchedResults:[];
   await _pmExtLoad(b.id, r.uploadId);   // 결정 317 — 리뷰웹 밖 작업으로 표시한 줄·최근 작업명
   if(!outside.length && !(STATE.pmExtMarks||[]).length){ toast('이 대량이체에 미확인 이체가 없습니다.'); return; }
@@ -16632,13 +16733,13 @@ async function _pmExtMark(){
   if(!seqs.length){ toast('표시할 줄을 고르세요.'); return; }
   if(!name){ toast('작업명을 적어 주세요(구글시트의 작업명 그대로).'); document.getElementById('pmExtName')?.focus(); return; }
   const r=await api('/api/trackb/payment/batch/'+R.batch.id+'/external-work',{method:'POST',body:JSON.stringify({uploadId:R.preview.uploadId,seqs,workName:name})});
-  if(!r||!r.ok){ toast((r&&r.error)||'표시하지 못했습니다.'); return; }
+  if(!r||!r.ok){ toastErr(_wdErr(r,'표시하지 못했습니다.')); return; }
   toast(`${r.marked}건을 「${name}」 리뷰웹 밖 작업으로 표시했습니다.`);
   await _pmExtRefresh();
 }
 async function _pmExtUndo(id){
   const r=await api('/api/trackb/payment/external-work/'+encodeURIComponent(id),{method:'DELETE'});
-  if(!r||!r.ok){ toast((r&&r.error)||'되돌리지 못했습니다.'); return; }
+  if(!r||!r.ok){ toastErr(_wdErr(r,'되돌리지 못했습니다.')); return; }
   toast('표시를 되돌렸습니다 — 다시 미확인으로 보입니다.');
   await _pmExtRefresh();
 }
@@ -16750,7 +16851,7 @@ async function _pmReconcileAmountMismatch(rowIndex){
   if(!note){ toast('금액 조정 승인 사유를 입력해 주세요.'); document.getElementById('pmAmountMismatchNote')?.focus(); return; }
   if(!confirm(`${x.reviewerName||'참여자'}\n\n대량이체 예정 ${_pmNum(x.expectedAmount)}원 → 현재 작업보드 ${_pmNum(x.workboardAmount)}원\n실제 이체 ${_pmNum(x.actualAmount)}원\n\n이 금액으로 입금완료 처리할까요? 감사 이력에 승인자와 사유가 남습니다.`)) return;
   const r=await api('/api/trackb/payment/batch/'+R.batch.id+'/amount-mismatch-reconcile',{method:'POST',body:JSON.stringify({uploadId:R.preview.uploadId,itemId:x.itemId,resultSeq:x.resultSeq,note,confirm:true})});
-  if(!r||!r.ok){ toast((r&&r.error)||'금액 조정 승인을 처리하지 못했습니다.'); return; }
+  if(!r||!r.ok){ toastErr(_wdErr(r,'금액 조정 승인을 처리하지 못했습니다.')); return; }
   _pmUnconfirmedClose();
   if(Number(r.board&&r.board.failed)>0) toast('금액 조정 승인은 완료됐지만 작업보드 입금일 기록에 실패했습니다. 재확인이 필요합니다.');
   else toast('실제 이체금액으로 입금완료 처리하고 감사 이력을 남겼습니다.');
@@ -16776,7 +16877,7 @@ async function _pmReviewUnconfirmedResult(rowIndex, action){
   } : undefined;
   if(action==='DUPLICATE' && !confirm('중복입금 후속관리 건을 생성할까요? 실제 회수·환불 이체는 실행되지 않습니다.')) return;
   const r=await api('/api/trackb/payment/batch/'+R.batch.id+'/unconfirmed-transfer-review',{method:'POST',body:JSON.stringify({uploadId:R.preview.uploadId,memo:c.group.memo,sheetId:c.active.candidate.sheetId,tabName:c.active.candidate.tabName,resultSeq:c.transfer.seq,action,caseInfo,confirm:true})});
-  if(!r||!r.ok){ toast((r&&r.error)||'대조 처리에 실패했습니다.'); return; }
+  if(!r||!r.ok){ toastErr(_wdErr(r,'대조 처리에 실패했습니다.')); return; }
   c.group.items.splice(c.rowIndex,1);
   _pmCloseUnconfirmedDecision();
   if(c.group.items.length){ _pmRenderUnconfirmedDirect(); }
@@ -16795,7 +16896,7 @@ async function _pmOpenDuplicateCaseManagement(){
   const R=STATE.pmResult, box=document.getElementById('pmUnconfirmedDecision'); if(!R||!box) return;
   box.style.display='block'; box.innerHTML='<p>중복입금 후속관리 건을 불러오는 중…</p>';
   const r=await api('/api/trackb/payment/batch/'+R.batch.id+'/duplicate-payment-cases');
-  if(!r||!r.ok){box.innerHTML=`<p>${esc((r&&r.error)||'중복입금 후속관리 건을 불러오지 못했습니다.')}</p>`;return;}
+  if(!r||!r.ok){box.innerHTML=`<p>${esc(_wdErr(r,'중복입금 후속관리 건을 불러오지 못했습니다.'))}</p>`;return;}
   const cases=Array.isArray(r.cases)?r.cases:[];
   if(!cases.length){box.innerHTML='<p>현재 대량이체에 열린 중복입금 후속관리 건이 없습니다.</p>';return;}
   box.innerHTML=`<p><b>중복입금 후속관리</b> · 실제 회수·환불 이체는 외부에서 처리하며, 아래에서 업무 상태와 담당·기한만 기록합니다.</p>${cases.map(x=>{const id=String(x.id);return `<div class="row" style="padding-top:8px;border-top:1px solid var(--line,#E1E5EB)"><span style="min-width:92px"><b>#${esc(x.resultSeq)}</b> · ${esc(x.transferMemo||'이체 결과')}</span><select id="pmCaseStatus-${id}">${_pmDuplicateStatusOptions(x.case_status)}</select><input id="pmCaseOwner-${id}" value="${esc(x.owner_name||'')}" placeholder="담당자"><input id="pmCaseDue-${id}" type="date" value="${esc(x.due_at||'')}"><input id="pmCaseMemo-${id}" class="memo" value="${esc(x.memo||'')}" placeholder="메모"><button class="btn xs" onclick="_pmUpdateDuplicatePaymentCase('${id}')">저장</button></div>`;}).join('')}<div class="row" style="justify-content:flex-end;margin-top:9px"><button class="btn xs" onclick="_pmCloseUnconfirmedDecision()">닫기</button></div>`;
@@ -16808,7 +16909,7 @@ async function _pmUpdateDuplicatePaymentCase(caseId){
   if(!status) return;
   if(!confirm('중복입금 후속관리 상태를 저장할까요? 실제 은행 이체는 실행되지 않습니다.')) return;
   const r=await api('/api/trackb/payment/duplicate-payment-case/'+encodeURIComponent(caseId),{method:'PATCH',body:JSON.stringify({caseStatus:status,ownerName,dueAt,memo})});
-  if(!r||!r.ok){toast((r&&r.error)||'후속관리 상태를 저장하지 못했습니다.');return;}
+  if(!r||!r.ok){toastErr(_wdErr(r,'후속관리 상태를 저장하지 못했습니다.'));return;}
   toast('중복입금 후속관리 상태를 저장했습니다.'); await _pmOpenDuplicateCaseManagement();
 }
 function _pmOpenUnconfirmedWorkSearch(){
@@ -16844,7 +16945,7 @@ async function _pmUnconfirmedSearch({ live=false }={}){
   out.innerHTML='<div class="muted" style="padding:9px 10px">작업을 찾는 중…</div>';
   const r=await api('/api/trackb/payment/unconfirmed-work-search?q='+encodeURIComponent(q));
   if(seq!==_pmUnconfirmedSearchSeq || !document.getElementById('pmUnconfirmedOv')) return;
-  if(!r||!r.ok){ out.innerHTML=`<div class="pmnote">${esc((r&&r.error)||'작업을 찾지 못했습니다.')}</div>`; return; }
+  if(!r||!r.ok){ out.innerHTML=`<div class="pmnote">${esc(_wdErr(r,'작업을 찾지 못했습니다.'))}</div>`; return; }
   const memo=String(el.dataset.memo||'');
   const candidates=r.candidates||[];
   STATE.pmUnconfirmed={ memo, candidates };
@@ -16880,7 +16981,7 @@ async function _pmUnconfirmedInspect(i){
   const out=document.getElementById('pmUnconfirmedCandidates');
   out.innerHTML='<div class="muted" style="padding:10px">참여·입금 이력을 대조하는 중…</div>';
   const r=await api('/api/trackb/payment/batch/'+R.batch.id+'/unconfirmed-work-inspect',{method:'POST',body:JSON.stringify({uploadId:R.preview.uploadId,memo:st.memo,sheetId:c.sheetId,tabName:c.tabName})});
-  if(!r||!r.ok){ out.innerHTML=`<div class="pmnote">${esc((r&&r.error)||'대조하지 못했습니다.')}</div>`; return; }
+  if(!r||!r.ok){ out.innerHTML=`<div class="pmnote">${esc(_wdErr(r,'대조하지 못했습니다.'))}</div>`; return; }
   out.innerHTML='';
   el.querySelector('.pm-unconfirmed-search')?.classList.remove('on');
   _pmRenderUnconfirmedDirect({candidate:c,...r});
@@ -16891,7 +16992,7 @@ async function _pmReconcileMismatch(rowIndex){
   if(!R||!x||!R.preview?.uploadId) return;
   if(!confirm(`${x.reviewerName} ${_pmNum(x.amount)}원\n\n등록 계좌 …${x.expectedAccountTail}와 실제 이체 계좌 …${x.resultAccountTail}가 다릅니다.\n계좌 소유를 확인했고 이 이체를 입금완료로 반영할까요?\n\n이 작업은 감사 이력에 기록되며 되돌릴 수 없습니다.`)) return;
   const r=await api('/api/trackb/payment/batch/'+R.batch.id+'/unconfirmed-reconcile',{method:'POST',body:JSON.stringify({uploadId:R.preview.uploadId,itemId:x.itemId,resultSeq:x.resultSeq,confirm:true})});
-  if(!r||!r.ok){ toast((r&&r.error)||'계좌 불일치 이체를 반영하지 못했습니다.'); return; }
+  if(!r||!r.ok){ toastErr(_wdErr(r,'계좌 불일치 이체를 반영하지 못했습니다.')); return; }
   _pmUnconfirmedClose(); toast('계좌 불일치 이체를 입금완료로 반영했습니다.'); await _pmLoad(true);
 }
 
@@ -16994,7 +17095,7 @@ async function _pmMarkApplied(i){
   if(!confirm(`#${b.seq} 대량이체를 적용완료로 처리할까요?\n\n이미 반영된 이체 결과가 있는 대량이체의 상태만 정리합니다.\n입금 기록·입금일·실패 상태는 새로 변경하지 않습니다.`)) return;
   const r = await api('/api/trackb/payment/batch/'+b.id+'/mark-applied',
     { method:'POST', body: JSON.stringify({ confirm:true }) });
-  if(!r || !r.ok){ toast((r&&r.error)||'적용완료 처리 실패'); return; }
+  if(!r || !r.ok){ toastErr(_wdErr(r,'적용완료 처리 실패')); return; }
   toast(`적용완료로 처리했습니다${r.remainingPending ? ` · 결과 확인 대기 ${r.remainingPending}건` : ''}`);
   await _pmLoad(true);
 }
@@ -17147,7 +17248,7 @@ async function _pmApplyOverlayFix(){
   if(t&&t.tabName) body.tabName=t.tabName;
   let r=null;
   try{ r=await api('/api/trackb/payment/repair/deposit-overlay-fix',{method:'POST',body:JSON.stringify(body)}); }catch(e){ r=null; }
-  if(!r||!r.ok){ toast((r&&r.error)||'복원에 실패했습니다.'); return; }
+  if(!r||!r.ok){ toastErr(_wdErr(r,'복원에 실패했습니다.')); return; }
   document.getElementById('pmovfixov')?.remove();
   toast(`복원 완료 · 원래 줄 ${r.keptRows||0}개 새김 · 번짐 제거 ${r.clearedRows||0}줄 · 표기 정리 ${r.revertedEdits||0}건${r.pickedByHuman?` · 직접 고른 ${r.pickedByHuman}건 포함`:''}`);
   await _pmLoad(true);
@@ -17207,7 +17308,7 @@ async function _pmApplyFanoutCleanup(){
   if(t&&t.tabName) body.tabName=t.tabName;
   let r=null;
   try{ r=await api('/api/trackb/payment/repair/deposit-fanout-cleanup',{method:'POST',body:JSON.stringify(body)}); }catch(e){ r=null; }
-  if(!r||!r.ok){ toast((r&&r.error)||'정리에 실패했습니다.'); return; }
+  if(!r||!r.ok){ toastErr(_wdErr(r,'정리에 실패했습니다.')); return; }
   document.getElementById('pmfanoutov')?.remove();
   toast(`정리 완료 · 입금일 회수 ${r.removedCells||0}줄 · 대량이체 항목 회수 ${r.cancelledItems||0}건 · 마커 재고정 ${r.reanchored||0}건`);
   await _pmLoad(true);
@@ -17237,7 +17338,7 @@ async function _pmApplyDepositDateCorrection(){
   const date=String(document.getElementById('pmdepositmovedate')?.value||'').trim();
   if(!sourceSeqs.length || sourceSeqs.length!==targetSeqs.length || sourceSeqs.some(v=>!Number.isInteger(v)||v<1) || targetSeqs.some(v=>!Number.isInteger(v)||v<1) || !date){ toast('기존/대상 순번과 입금일을 같은 건수로 입력해 주세요.'); return; }
   const r=await api('/api/trackb/payment/repair/move-deposit-date',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName,sourceSeqs,targetSeqs,date,confirm:true})});
-  if(!r||!r.ok){ toast((r&&r.error)||'입금일 이동에 실패했습니다.'); return; }
+  if(!r||!r.ok){ toastErr(_wdErr(r,'입금일 이동에 실패했습니다.')); return; }
   document.getElementById('pmdepositmoveov')?.remove();
   toast(`${r.date} 입금일 ${r.moved}건 이동 완료 · 기존 ${r.sourceRemoved}건 / 대상 ${r.targetRecorded}건 확인`);
   await _pmLoad(true);
@@ -17250,7 +17351,7 @@ async function _pmConfirmFailures(i){
   if(!confirm(`#${b.seq} 대량이체의 결과 미확인 ${n}건을 이체실패로 처리할까요?\n\n실패 처리된 건은 다음 대량이체에 다시 포함됩니다. 입금완료 건은 변경하지 않습니다.`)) return;
   const r = await api('/api/trackb/payment/batch/'+b.id+'/confirm-failures',
     { method:'POST', body: JSON.stringify({ confirm:true }) });
-  if(!r || !r.ok){ toast((r&&r.error)||'이체실패 처리 실패'); return; }
+  if(!r || !r.ok){ toastErr(_wdErr(r,'이체실패 처리 실패')); return; }
   toast(`${r.failed||0}건을 이체실패로 처리했습니다`);
   await _pmLoad(true);
 }
@@ -17258,7 +17359,7 @@ async function _pmConfirmFailures(i){
 async function _pmCancel(id, seq){
   if(!confirm(`#${seq} 대량이체를 취소할까요?\n\n담겨 있던 건들의 잠금이 풀려 다시 입금대상 목록에 나타납니다.\n(이미 은행에 올렸다면 취소하지 마세요 — 이중입금이 될 수 있습니다)`)) return;
   const r = await api('/api/trackb/payment/batch/'+id+'/cancel', { method:'POST', body: JSON.stringify({}) });
-  if(!r || !r.ok){ toast((r&&r.error)||'취소 실패'); return; }
+  if(!r || !r.ok){ toastErr(_wdErr(r,'취소 실패')); return; }
   toast('대량이체를 취소했습니다');
   await _pmLoad(true);
 }
@@ -17911,12 +18012,12 @@ async function _tckManagerAnswer(i,k){
   busy[c.id]=true;_tckPaint();
   try{
     const r=await api('/api/trackb/ops-checks/'+c.id+'/manager-answer',{method:'POST',body:JSON.stringify({choice,baseVersion:c.facts.baseVersion})});
-    if(!r||!r.ok) {toast('저장 실패 — '+((r&&r.error)||'새로고침한 뒤 다시 선택해 주세요'));return;}
+    if(!r||!r.ok) {toastErr(_wdFail('저장 실패 — ',r,'새로고침한 뒤 다시 선택해 주세요'));return;}
     const at=(STATE.tckManagerItems||[]).findIndex(x=>x===c);
     if(at>=0) STATE.tckManagerItems[at]=r.item;
     // 인트라넷 오더가 없는 작업(결정 323 · remoteSync='not_linked')은 전달할 곳이 없다 — '별도로 확인'이라고 말하지 않는다.
     toast(r.item&&r.item.remoteSync==='not_linked'?'리뷰웹에 담당자를 저장했습니다 — 인트라넷 오더가 없는 작업이라 리뷰웹에만 저장됩니다':'리뷰웹에 담당자와 답을 저장했습니다 — 인트라넷 전달 상태는 별도로 확인합니다');
-  }catch(_){toast('저장 결과를 받지 못했습니다 — 같은 선택으로 다시 시도해 주세요');}
+  }catch(_){toastErr('저장 결과를 받지 못했습니다 — 같은 선택으로 다시 시도해 주세요');}
   finally{delete busy[c.id];if(document.getElementById('tckHomeMount')) _tckPaint();}
 }
 /* 결정 324 — 작업표 빈 줄이 없어 구매양식이 작업표에 못 들어간 주문(홈 전용 · 서버가 준 lines 를 그대로 그린다).
@@ -17944,11 +18045,11 @@ async function _tckSlotAnswer(i,k){
   busy[c.id]=true;_tckPaint();
   try{
     const r=await api('/api/trackb/ops-checks/'+c.id+'/slot-answer',{method:'POST',body:JSON.stringify({choice})});
-    if(!r||!r.ok){toast((r&&r.error)||'저장 실패 — 새로고침한 뒤 다시 시도해 주세요');return;}
+    if(!r||!r.ok){toastErr(_wdErr(r,'저장 실패 — 새로고침한 뒤 다시 시도해 주세요'));return;}
     const at=(STATE.tckSlotItems||[]).findIndex(x=>x===c);
     if(at>=0) STATE.tckSlotItems[at]=r.item;
     toast(choice==='ack'?'확인함으로 닫았습니다':'다시 넣는 중입니다 — 들어가면 이 항목이 저절로 닫힙니다');
-  }catch(_){toast('결과를 받지 못했습니다 — 새로고침한 뒤 확인해 주세요');}
+  }catch(_){toastErr('결과를 받지 못했습니다 — 새로고침한 뒤 확인해 주세요');}
   finally{delete busy[c.id];if(document.getElementById('tckHomeMount')) _tckPaint();}
 }
 /* ★ 결정 438 — 영수증이 모두 사용되었어요: 관리자 품절 알림 팝업과 **같은 목록**(/api/trackb/option-alerts · 열린 receipt_out 알림)을 읽어 같은 카드 틀로 그린다.
@@ -17969,10 +18070,10 @@ async function _tckReceiptOutAck(i){
   busy[c.id]=true; _tckPaint();
   try{
     const r=await api('/api/trackb/option-alerts/'+encodeURIComponent(c.alertId)+'/resolve',{method:'POST',body:JSON.stringify({action:'ack'})});
-    if(!r||!r.ok){ toast((r&&r.error)||'처리하지 못했습니다 — 새로고침한 뒤 다시 시도해 주세요'); }
+    if(!r||!r.ok){ toastErr(_wdErr(r,'처리하지 못했습니다 — 새로고침한 뒤 다시 시도해 주세요')); }
     else toast(r.already?'이미 다른 분이 확인했어요':'확인했어요');
     if(window.OptionAlertPrompt) window.OptionAlertPrompt.refresh();
-  }catch(_){ toast('결과를 받지 못했습니다 — 새로고침한 뒤 확인해 주세요'); }
+  }catch(_){ toastErr('결과를 받지 못했습니다 — 새로고침한 뒤 확인해 주세요'); }
   finally{ delete busy[c.id]; await _tckLoadReceiptOut(null); }
 }
 function _tckSlotGo(i){
@@ -18171,7 +18272,7 @@ async function _tckSave(i,j,choice){
   const c=(STATE.tckView||[])[i]; const o=c&&((c.facts||{}).outside||[])[j]; if(!o) return;
   const memoEl=document.getElementById(`tckMemo_${i}_${j}`);
   const r=await api('/api/trackb/ops-checks/'+c.id+'/answer',{method:'POST',body:JSON.stringify({key:o.key,choice,memo:memoEl?memoEl.value:''})});
-  if(!r||!r.ok){ toast('저장 실패 — '+((r&&r.error)||'다시 시도해 주세요')); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('저장 실패 — ',r,'다시 시도해 주세요')); return; }
   const k=(STATE.tckItems||[]).findIndex(x=>x.id===c.id);
   if(k>=0) STATE.tckItems[k]=r.item;
   toast(r.item.status==='done'?'답을 저장했습니다 — 이 대량이체는 처리 완료입니다':'답을 저장했습니다');
@@ -18200,7 +18301,7 @@ async function _tckCopy(i){
   try{ await navigator.clipboard.writeText(text); toast('메시지를 복사했습니다'); }
   catch(_){
     const ta=document.createElement('textarea'); ta.value=text; document.body.appendChild(ta); ta.select();
-    try{ document.execCommand('copy'); toast('메시지를 복사했습니다'); }catch(__){ toast('복사하지 못했습니다'); }
+    try{ document.execCommand('copy'); toast('메시지를 복사했습니다'); }catch(__){ toastErr('복사하지 못했습니다'); }
     ta.remove();
   }
 }
@@ -18541,7 +18642,7 @@ function riZoom(i, which){
   const id = which==='dup' ? ((c.duplicate&&c.duplicate.matchFileId)||'') : (r.file_id||'');
   const url=_riImg(id);
   if(!url){ _toast('이 건에는 볼 수 있는 이미지가 없습니다.'); return; }
-  if(typeof woImageModal!=='function'){ _toast('이미지 보기 모듈(js/work-order-detail.js)을 불러오지 못했습니다.'); return; }
+  if(typeof woImageModal!=='function'){ toastErr('이미지 보기 모듈(js/work-order-detail.js)을 불러오지 못했습니다.'); return; }
   woImageModal(_fullUrl(id, url), url);   // 원본 빠른 길(o) — 실패하면 원본 프록시로 1회(woImageModal 두 번째 인자)
 }
 function _riImg(id){ return /^[-\w]{20,}$/.test(String(id||'')) ? API_BASE+'/api/drive/image/'+encodeURIComponent(id) : ''; }
@@ -18569,7 +18670,7 @@ async function _loadInspect(){
     let url = '/api/trackb/review-inspect/list?status='+encodeURIComponent(st);
     if(t) url += '&sheetId='+encodeURIComponent(t.sheetId)+'&tabName='+encodeURIComponent(t.tabName);
     const r = await api(url);
-    if(!r || !r.ok){ if(b) b.innerHTML=`<div class="empty">검수 목록을 불러오지 못했습니다.${r&&r.error?' ('+esc(r.error)+')':''}</div>`; _riRenderHead(null); return; }
+    if(!r || !r.ok){ if(b) b.innerHTML=`<div class="empty">검수 목록을 불러오지 못했습니다.${r&&r.error?' — '+esc(_wdErr(r,'')):''}</div>`; _riRenderHead(null); return; }
     STATE.ri = r.items || [];
     STATE.riSummary = r.summary || null;
     STATE.riScoped = !!r.scoped;
@@ -18587,7 +18688,7 @@ async function _loadInspect(){
     _riRenderBody();
     _riSyncNavBadge(Number.isFinite(r.openCount) ? r.openCount : null);
   }catch(e){
-    if(b) b.innerHTML=`<div class="empty">검수 목록을 표시하지 못했습니다. (${esc((e&&e.message)||e)})<br>
+    if(b) b.innerHTML=`<div class="empty">검수 목록을 표시하지 못했습니다. (${esc(_wdErr(e,''))})<br>
       <button class="btn" style="margin-top:8px" onclick="_loadInspect()">다시 시도</button></div>`;
   }
 }
@@ -19057,7 +19158,7 @@ async function _riRouteExec(i, target, notifyMsg){
   const r=(STATE.ri||[])[i]; if(!r||!r.file_id) return;
   const res=await api('/api/trackb/review-inspect/route-manual',{method:'POST',
     body:JSON.stringify({fileId:r.file_id, target, rejectMessage:notifyMsg||'', card:_riCardOf(r,'moved')})});
-  if(!res||!res.ok){ alert('이동 실패: '+((res&&res.error)||'')); return; }
+  if(!res||!res.ok){ toastErr(_wdFail('이동 실패: ',res)); return; }
   // 학습 결합(M3): 수동 분류 1회 = 학습 1건 — 대상 예시 슬롯에 자리가 있으면 승격 제안
   if(res.promote && confirm(`이동했습니다.\n\n이 실물을 [${res.promote.label}] 판별 예시로도 등록할까요?\n(같은 오제출을 AI가 더 정확히 잡게 됩니다)`)){
     const body = res.promote.kind==='receipt'
@@ -19065,7 +19166,7 @@ async function _riRouteExec(i, target, notifyMsg){
       : {kind:'route', key:res.promote.key, imageUrl:API_BASE+'/api/drive/image/'+r.file_id, mode:'add'};
     const pr=await api('/api/trackb/review-inspect/samples',{method:'POST',body:JSON.stringify(body)});
     if(pr&&pr.ok){ STATE._riSmpCache=null; alert('판별 예시로 등록했습니다.'); }
-    else alert('예시 등록 실패: '+((pr&&pr.error)||''));
+    else toastErr(_wdFail('예시 등록 실패: ',pr));
   }
   riCloseDetail();
   _riAfterAction(r.file_id,'ok');
@@ -19110,7 +19211,7 @@ async function _riDedupExec(i, notifyMsg){
   const res=await api('/api/trackb/review-inspect/dedup-manual',{method:'POST',
     body:JSON.stringify({fileId:r.file_id, rejectMessage:notifyMsg||'',
       card:_riCardOf(r,'duplicate',{ matchProduct: dup.matchReviewer?'':'', matchAt: dup.matchAt||null })})});
-  if(!res||!res.ok){ alert('제거 실패: '+((res&&res.error)||'')); return; }
+  if(!res||!res.ok){ toastErr(_wdFail('제거 실패: ',res)); return; }
   riCloseDetail();
   _riAfterAction(r.file_id,'bad');
 }
@@ -19202,7 +19303,7 @@ async function riOpenProductClusters(){
     _riProductLab={clusters:r.clusters||[],idx:0,totalRows:Number(r.totalRows)||0,totalClusters:Number(r.totalClusters)||0,singletonClusters:Number(r.singletonClusters)||0,autoPassClusters:Number(r.autoPassClusters)||0,autoPassRows:Number(r.autoPassRows)||0,autoPassSingletons:Number(r.autoPassSingletons)||0,triageReasons:r.triageReasons||{},truncated:!!r.truncated,busy:false,changed:false};
     _riProductLabRender();
   }catch(e){
-    m.innerHTML=`<div class="riplab-in"><div class="riplab-h"><b>🏷 상품명 군집판단</b><span class="sp" style="flex:1"></span><button class="btn" onclick="riProductLabClose()">닫기</button></div><div class="riplab-empty"><div><b>군집을 불러오지 못했습니다</b><span>${esc((e&&e.message)||e)}</span><button class="btn" style="margin-top:12px" onclick="riOpenProductClusters()">다시 시도</button></div></div></div>`;
+    m.innerHTML=`<div class="riplab-in"><div class="riplab-h"><b>🏷 상품명 군집판단</b><span class="sp" style="flex:1"></span><button class="btn" onclick="riProductLabClose()">닫기</button></div><div class="riplab-empty"><div><b>군집을 불러오지 못했습니다</b><span>${esc(_wdErr(e,''))}</span><button class="btn" style="margin-top:12px" onclick="riOpenProductClusters()">다시 시도</button></div></div></div>`;
   }
 }
 
@@ -19256,7 +19357,7 @@ async function riProductAutoResolve(){
     _toast(`고신뢰 상품명 ${_riN(r.processedClusters)}군집 · ${_riN(r.affected)}건 자동 통과`);
     await riOpenProductClusters();
     _riProductLab.changed=true;
-  }catch(e){_riProductLab.busy=false;alert('상품명 자동처리 실패: '+((e&&e.message)||e));}
+  }catch(e){_riProductLab.busy=false;toastErr(_wdFail('상품명 자동처리 실패: ',e));}
 }
 
 async function riDuplicateAutoResolve(){
@@ -19281,7 +19382,7 @@ async function riDuplicateAutoResolve(){
     const dm=$('#riModal');
     if(dm&&dm.style.display==='flex'&&dm.dataset.riKind==='detail'&&doneIds.has(String(dm.dataset.riFileId||''))) riCloseDetail();
     await _loadInspect();
-  }catch(e){alert('확정 중복 자동처리 실패: '+((e&&e.message)||e));}
+  }catch(e){toastErr(_wdFail('확정 중복 자동처리 실패: ',e));}
 }
 
 async function riProductDecide(verdict){
@@ -19301,7 +19402,7 @@ async function riProductDecide(verdict){
     if(_riProductLab.idx>=_riProductLab.clusters.length)_riProductLab.idx=Math.max(0,_riProductLab.clusters.length-1);
     _toast(`상품명 군집 ${_riN(r.affected||0)}건 처리${r.remainsOpen?` · 다른 사유 ${_riN(r.remainsOpen)}건은 계속 표시`:''}`);
     _riProductLab.busy=false;_riProductLabRender();
-  }catch(e){_riProductLab.busy=false;alert('상품명 판단 저장 실패: '+((e&&e.message)||e));}
+  }catch(e){_riProductLab.busy=false;toastErr(_wdFail('상품명 판단 저장 실패: ',e));}
 }
 
 document.addEventListener('keydown',(e)=>{
@@ -19405,7 +19506,7 @@ document.addEventListener('keydown', (e)=>{
    오탐률 관측·상품명 별칭 학습·판별 예시 승격의 원천 신호가 된다(수동 검수 = 학습 재료). */
 async function riResolve(fileId, resolution, close){
   const r=await api('/api/trackb/review-inspect/resolve',{method:'POST',body:JSON.stringify({fileId, resolution: resolution||''})});
-  if(!r||!r.ok){ alert('확인 처리 실패: '+((r&&r.error)||'')); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('확인 처리 실패: ',r)); return; }
   if(close) riCloseDetail();
   _riAfterAction(fileId,resolution);
 }
@@ -19482,10 +19583,10 @@ async function riBadSubmit(){
   const res=await api('/api/trackb/review-inspect/resolve',{method:'POST',
     body:JSON.stringify({fileId:r.file_id, resolution:'bad', rejectMessage:msg, card:_riCardOf(r,'reject')})});
   const p=document.getElementById('riBadPop'); if(p) p.remove();
-  if(!res||!res.ok){ alert('불량 처리 실패: '+((res&&res.error)||'')); return; }
+  if(!res||!res.ok){ toastErr(_wdFail('불량 처리 실패: ',res)); return; }
   // ★ 조용한 미전송 금지 — 전송을 켰는데 실패했으면 반드시 말한다(확인 자체는 완료됨).
   if(send && (!res.notify || !res.notify.sent))
-    alert('불량으로 확인했습니다.\n⚠ 반려 안내 전송 실패: '+((res.notify&&res.notify.error)||'알 수 없는 오류'));
+    toastErr(_wdFail('불량으로 확인했습니다.\n⚠ 반려 안내 전송 실패: ',res.notify,'알 수 없는 오류'));
   if(st.fromDetail) riCloseDetail();
   _riAfterAction(r.file_id,'bad');
 }
@@ -19495,7 +19596,7 @@ async function riResolveAllTab(){
   const t=STATE.riTab; if(!t){ alert('작업(탭)을 먼저 선택하세요. (카드의 작업명을 누르면 선택됩니다)'); return; }
   if(!confirm(`${t.tabName}\n\n이 작업의 미확인 의심·불량 건 전부를 [정상(오탐)]으로 확인 처리합니다.\n· 상품명 의심 건은 캡처 속 표기를 인정 상품명으로 학습해 같은 오탐이 다시 나오지 않게 합니다.\n· 실제 불량이 섞여 있으면 그 건들만 먼저 [✕ 불량]으로 처리한 뒤 실행하세요.\n진행할까요?`)) return;
   const r=await api('/api/trackb/review-inspect/resolve-bulk',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,resolution:'ok'})});
-  if(!r||!r.ok){ alert('일괄 처리 실패: '+((r&&r.error)||'')); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('일괄 처리 실패: ',r)); return; }
   alert(`일괄 확인 완료 — ${r.resolved||0}건 정상 처리${r.aliasAdded?` · 인정 상품명 ${r.aliasAdded}건 학습`:''}`);
   _loadInspect();
 }
@@ -19540,7 +19641,7 @@ async function riPromotePick(si){
     : {kind:'route', key:s.key, imageUrl, mode:'add'};
   const r=await api('/api/trackb/review-inspect/samples',{method:'POST',body:JSON.stringify(body)});
   const p=document.getElementById('riSmpPick'); if(p) p.remove();
-  if(!r||!r.ok){ alert('등록 실패: '+((r&&r.error)||'')); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('등록 실패: ',r)); return; }
   STATE._riSmpCache=null;   // 다음에 열 때 최신 등록 상태로
   alert('판별 예시로 등록했습니다 — 다음 판정부터 이 실물이 기준에 포함됩니다.');
 }
@@ -19558,13 +19659,13 @@ async function riOpenProductNames(tOverride){
   const v = prompt(msg, cur);
   if(v===null) return;
   const s=await api('/api/trackb/review-inspect/product-names',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,text:v})});
-  if(!s||!s.ok){ alert('저장 실패: '+((s&&s.error)||'')); return; }
+  if(!s||!s.ok){ toastErr(_wdFail('저장 실패: ',s)); return; }
   // 학습 별칭 관리(선택) — 자동 학습이지만 사람이 다듬을 수 있어야 조용한 자동수정이 아니다
   if(aliasList.length && confirm('학습된 인정 별칭도 수정할까요? (취소 = 그대로 둠)')){
     const v2 = prompt('인정 별칭 (한 줄에 하나 — 비우면 전부 삭제)', aliasList.join('\n'));
     if(v2!==null){
       const s2=await api('/api/trackb/review-inspect/product-names',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,aliases:v2})});
-      if(!s2||!s2.ok) alert('별칭 저장 실패: '+((s2&&s2.error)||''));
+      if(!s2||!s2.ok) toastErr(_wdFail('별칭 저장 실패: ',s2));
     }
   }
   _loadInspect();
@@ -19607,12 +19708,12 @@ async function riUploadSample(key, input){
     if(!s||!s.ok) throw new Error((s&&s.error)||'저장 실패');
     STATE._riSmpCache=null;
     riOpenSamples();
-  }catch(e){ alert('등록 실패: '+e.message); } finally { input.value=''; }
+  }catch(e){ toastErr(_wdFail('등록 실패: ',e)); } finally { input.value=''; }
 }
 async function riClearSample(key, idx){
   if(!confirm('이 예시이미지 한 장을 제거할까요?')) return;
   const s=await api('/api/trackb/review-inspect/samples',{method:'POST',body:JSON.stringify({key,mode:'remove',index:idx})});
-  if(!s||!s.ok){ alert('제거 실패: '+((s&&s.error)||'')); return; }
+  if(!s||!s.ok){ toastErr(_wdFail('제거 실패: ',s)); return; }
   STATE._riSmpCache=null;
   riOpenSamples();
 }
@@ -19646,7 +19747,7 @@ async function riReinspectTab(i){
   const body = byType ? { fileIds: byType, limit:100 }
                       : { sheetId:t.sheetId, tabName:t.tabName, limit:100 };
   const r=await api('/api/trackb/review-inspect/reinspect',{method:'POST',body:JSON.stringify(body)});
-  if(!r||!r.ok){ alert('재검수 실패: '+((r&&r.error)||'')); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('재검수 실패: ',r)); return; }
   if(r.busy){ alert(`판정 ${r.reset||0}건을 초기화했습니다.\n검수가 이미 돌고 있어 순서대로 다시 매겨집니다(최대 10분).`); _riAfterReinspect(); return; }
   alert(`재검수 완료 — 초기화 ${r.reset||0}건 / 재판정 ${r.done||0}건 / 실패 ${r.failed||0}건`);
   _riAfterReinspect();
@@ -19696,7 +19797,7 @@ async function _loadReviewers({preserveSearchInput=false}={}){
   const r = await api('/api/trackb/reviewers?'+qs.toString());
   if(requestId!==STATE.rvRequestId) return; // 느린 이전 검색 응답이 최신 실시간 결과를 덮지 않는다.
   const b=$('#rvbody');
-  if(!r || !r.ok){ if(b) b.innerHTML=`<div class="empty">리뷰어 목록을 불러오지 못했습니다.${r&&r.error?' ('+esc(r.error)+')':''}</div>`; preserveSearchInput?_refreshRvHead(0):_renderRvHead(0); return; }
+  if(!r || !r.ok){ if(b) b.innerHTML=`<div class="empty">리뷰어 목록을 불러오지 못했습니다.${r&&r.error?' — '+esc(_wdErr(r,'')):''}</div>`; preserveSearchInput?_refreshRvHead(0):_renderRvHead(0); return; }
   STATE.rv = r.items||[]; STATE.rvTotal = r.total|0;
   STATE.rvStatsUnavailable = r.statsUnavailable === true;   // 집계 실패 = '?' 표기(0으로 꾸미지 않음)
   if(preserveSearchInput) _refreshRvHead(r.total|0);
@@ -19742,10 +19843,10 @@ async function _rvImLoad(){
     : mode==='shared' ? '/api/trackb/identity-cards/shared-phones?limit=200'
     : '/api/trackb/identity-cards/decisions?limit=200';
   let r;
-  try{ r=await api(path); }catch(e){ r={ok:false,error:e.message}; }
+  try{ r=await api(path); }catch(e){ r={ok:false,error:_wdErr(e,'')}; }
   if(STATE.rvIm!==mode) return;
   if(!r || !r.ok){
-    b.innerHTML=`<div class="empty">불러오지 못했습니다.${r&&r.error?' ('+esc(r.error)+')':''} <button class="rvimlink" type="button" onclick="_rvImLoad()">다시 시도</button></div>`;
+    b.innerHTML=`<div class="empty">불러오지 못했습니다.${r&&r.error?' — '+esc(_wdErr(r,'')):''} <button class="rvimlink" type="button" onclick="_rvImLoad()">다시 시도</button></div>`;
     return;
   }
   STATE.rvImData=r;
@@ -19861,7 +19962,7 @@ async function _rvImMerge(gi){
   const selfIdx=g.cards.findIndex(c=>c.kind==='self');
   const sel= selfIdx>=0 ? selfIdx : STATE.rvImSel[g.groupKey];
   const keep=g.cards[sel]; if(!keep) return;
-  let r; try{ r=await api('/api/trackb/identity-cards/merge',{method:'POST',body:JSON.stringify({ownerId:g.ownerId,nameKey:g.nameKey,groupKey:g.groupKey,keepCardId:keep.cardId})}); }catch(e){ r={ok:false,error:e.message}; }
+  let r; try{ r=await api('/api/trackb/identity-cards/merge',{method:'POST',body:JSON.stringify({ownerId:g.ownerId,nameKey:g.nameKey,groupKey:g.groupKey,keepCardId:keep.cardId})}); }catch(e){ r={ok:false,error:_wdErr(e,'')}; }
   if(!r || !r.ok){ toast(_rvImFailMsg(r)); return; }
   STATE.rvImAsk=null;
   STATE.rvImDone[g.groupKey]={kind:'merge',decisionId:r.decisionId,text:`${keep.name} ${_fmtPhone(keep.phone||'')} 로 남김${r.filled&&Object.keys(r.filled).length?' · 빈 칸('+Object.keys(r.filled).length+'개) 채움':''}`};
@@ -19870,7 +19971,7 @@ async function _rvImMerge(gi){
 }
 async function _rvImKeep(gi){
   const g=(STATE.rvImData.groups||[])[gi]; if(!g) return;
-  let r; try{ r=await api('/api/trackb/identity-cards/keep-separate',{method:'POST',body:JSON.stringify({ownerId:g.ownerId,nameKey:g.nameKey,groupKey:g.groupKey})}); }catch(e){ r={ok:false,error:e.message}; }
+  let r; try{ r=await api('/api/trackb/identity-cards/keep-separate',{method:'POST',body:JSON.stringify({ownerId:g.ownerId,nameKey:g.nameKey,groupKey:g.groupKey})}); }catch(e){ r={ok:false,error:_wdErr(e,'')}; }
   if(!r || !r.ok){ toast(_rvImFailMsg(r)); return; }
   STATE.rvImAsk=null; STATE.rvImSel[g.groupKey]=null;
   STATE.rvImDone[g.groupKey]={kind:'keep',decisionId:r.decisionId};
@@ -19880,14 +19981,14 @@ async function _rvImKeep(gi){
 async function _rvImSharedOk(xi){
   const x=(STATE.rvImData.items||[])[xi]; if(!x) return;
   const memo=String((STATE.rvImMemo||{})[x.groupKey]||'').trim();
-  let r; try{ r=await api('/api/trackb/identity-cards/shared-phone-ok',{method:'POST',body:JSON.stringify({phone8:x.phone8,groupKey:x.groupKey,memo})}); }catch(e){ r={ok:false,error:e.message}; }
+  let r; try{ r=await api('/api/trackb/identity-cards/shared-phone-ok',{method:'POST',body:JSON.stringify({phone8:x.phone8,groupKey:x.groupKey,memo})}); }catch(e){ r={ok:false,error:_wdErr(e,'')}; }
   if(!r || !r.ok){ toast(_rvImFailMsg(r)); return; }
   STATE.rvImDone[x.groupKey]={kind:'shared',decisionId:r.decisionId,text:memo};
   if(STATE.rvImCounts && Number.isFinite(STATE.rvImCounts.sharedPhones)) STATE.rvImCounts.sharedPhones=Math.max(0,STATE.rvImCounts.sharedPhones-1);
   _rvImRefreshChips(); _rvImRender(); toast('확인함으로 표시했습니다');
 }
 async function _rvImUndoId(decisionId){
-  let r; try{ r=await api('/api/trackb/identity-cards/decision-undo',{method:'POST',body:JSON.stringify({decisionId})}); }catch(e){ r={ok:false,error:e.message}; }
+  let r; try{ r=await api('/api/trackb/identity-cards/decision-undo',{method:'POST',body:JSON.stringify({decisionId})}); }catch(e){ r={ok:false,error:_wdErr(e,'')}; }
   if(!r || !r.ok){ toast(_rvImFailMsg(r)); return false; }
   toast('되돌렸습니다'); return true;
 }
@@ -20018,7 +20119,7 @@ async function _rvOpenHome(i){
     const r=await api('/api/trackb/reviewers/home-link',{method:'POST',body:JSON.stringify({id:row.id})});
     if(!r || !r.ok || !r.ticket) throw new Error((r&&r.error)||'리뷰어 홈 링크를 만들지 못했습니다.');
     tab.location.href='/?admin_reviewer_ticket='+encodeURIComponent(r.ticket);
-  }catch(e){ tab.close(); toast(e&&e.message?e.message:'리뷰어 홈을 열지 못했습니다.'); }
+  }catch(e){ tab.close(); toastErr(_wdErr(e,'리뷰어 홈을 열지 못했습니다.')); }
 }
 /* ── 자동 블랙리뷰어 표시(091-2) — 누적참여·이전 리뷰·참여설정 토글 ──
    ★ 집계 실패(statsUnavailable)는 '?' — 0건·정상으로 꾸미지 않는다(무신호 금지).
@@ -20069,7 +20170,7 @@ async function _rvBlkToggle(i, el){
     // 실패 = 낙관 반영 롤백(화면이 서버와 어긋난 채 남지 않게)
     el.classList.toggle('on', !toOn);
     el.querySelector('.lb').textContent = !toOn?'블랙리스트':'참여가능';
-    toast('저장 실패'+(resp&&resp.error?': '+resp.error:''));
+    toastErr(_wdFail('저장 실패',resp));
   }
 }
 
@@ -20140,7 +20241,7 @@ async function _rvSaveMemo(el){
   const r=await api('/api/trackb/reviewers/memo',{method:'POST',body:JSON.stringify({id,memo})});
   el.disabled=false; if(btn) btn.textContent='저장';
   if(r&&r.ok){ row.memo=memo; if(btn) btn.classList.remove('pri'); _toast('메모를 저장했습니다.'); }
-  else { el.value=row.memo||''; _toast('⚠ 메모 저장 실패'+(r&&r.error?': '+r.error:'')); }   // 실패 시 화면값을 원래대로 되돌린다
+  else { el.value=row.memo||''; toastErr(_wdFail('⚠ 메모 저장 실패',r)); }   // 실패 시 화면값을 원래대로 되돌린다
   _rvMemoDirty(el);
 }
 
@@ -20198,7 +20299,7 @@ function _rvIdentityChange(i, memberNo){
   let current={name:row.name||'',phone:row.phone||''};
   if(memberNo>0){
     let subs=[]; try{ subs=typeof row.subAccounts==='string'?JSON.parse(row.subAccounts||'[]'):(row.subAccounts||[]); }catch(_){ subs=[]; }
-    if(!subs[memberNo-1]){ _toast('타계정 코드를 찾지 못했습니다. 목록을 새로고침 후 다시 시도해주세요.'); return; }
+    if(!subs[memberNo-1]){ toastErr('타계정 코드를 찾지 못했습니다. 목록을 새로고침 후 다시 시도해주세요.'); return; }
     current={name:subs[memberNo-1].name||'',phone:subs[memberNo-1].phone||''};
   }
   _rvPhClose();
@@ -20222,14 +20323,14 @@ async function _rvIdentityCheck(i, memberNo){
   if(!row||!out) return; if(go)go.disabled=true; out.innerHTML='<div style="font-size:.78rem;color:#6b7280">변경 가능 여부 확인 중…</div>';
   let r; try{r=await api('/api/trackb/reviewers/identity-codes/'+encodeURIComponent(row.id)+'/change',{method:'POST',body:JSON.stringify({memberNo,name,phone})});}catch(_){r=null;} if(go)go.disabled=false;
   if(!r){out.innerHTML='<div style="font-size:.78rem;color:#b91c1c">확인하지 못했습니다 — 잠시 후 다시 시도해주세요.</div>';return;}
-  if(r.error&&!r.needConfirm){out.innerHTML=`<div style="font-size:.78rem;color:#b91c1c">${esc(r.error)}</div>`;return;}
+  if(r.error&&!r.needConfirm){out.innerHTML=`<div style="font-size:.78rem;color:#b91c1c">${esc(_wdErr(r,''))}</div>`;return;}
   const p=r.requested||{}; out.innerHTML=`<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;font-size:.76rem;color:#334155;line-height:1.65"><b>${esc(r.code||'')}</b><br>${esc((r.current||{}).name||'')} · ${esc(_fmtPhone((r.current||{}).phone||''))} → <b>${esc(p.name||name)}</b> · <b>${esc(_fmtPhone(p.phone||phone))}</b></div><div style="display:flex;gap:8px;justify-content:flex-end;padding-top:10px"><button type="button" class="btn pri" onclick="_rvIdentityApply(${i},${memberNo})">이대로 변경</button></div>`;
 }
 async function _rvIdentityApply(i, memberNo){
   const row=(STATE.rv||[])[i], name=document.getElementById('rvIdName')?.value.trim(), phone=(document.getElementById('rvIdPhone')?.value||'').replace(/[^0-9]/g,''), out=document.getElementById('rvIdOut'); if(!row||!out)return;
   if(!confirm(`${row.name||''}의 실제 참여자 ${String(row.reviewerNo).padStart(4,'0')}-${memberNo} 정보를\n${name} / ${_fmtPhone(phone)} 로 변경할까요?\n\n과거 이름·번호는 이력으로 보존됩니다.`))return;
   out.innerHTML='<div style="font-size:.78rem;color:#6b7280">변경 중…</div>'; const r=await api('/api/trackb/reviewers/identity-codes/'+encodeURIComponent(row.id)+'/change',{method:'POST',body:JSON.stringify({memberNo,name,phone,confirm:true})});
-  if(r&&r.ok){_rvPhClose();_toast(`${r.code||'참여자'}의 이름 및 번호를 변경했습니다.`);_loadReviewers();}else out.innerHTML=`<div style="font-size:.78rem;color:#b91c1c">변경하지 못했습니다${r&&r.error?': '+esc(r.error):''}</div>`;
+  if(r&&r.ok){_rvPhClose();_toast(`${r.code||'참여자'}의 이름 및 번호를 변경했습니다.`);_loadReviewers();}else out.innerHTML=`<div style="font-size:.78rem;color:#b91c1c">변경하지 못했습니다${r&&r.error?' — '+esc(_wdErr(r,'')):''}</div>`;
 }
 /* 1단계 — 서버에 물어만 본다(쓰기 0). 차단 사유가 있으면 [변경] 버튼을 만들지 않는다. */
 async function _rvPhCheck(i){
@@ -20245,7 +20346,7 @@ async function _rvPhCheck(i){
   if(go) go.disabled=false;
   if(!r){ out.innerHTML='<div style="font-size:.78rem;color:#b91c1c">확인하지 못했습니다 — 잠시 후 다시 시도해주세요.</div>'; return; }
   if(r.error && !r.needConfirm){
-    out.innerHTML=`<div style="font-size:.78rem;color:#b91c1c">${esc(r.error)}</div>`; return;
+    out.innerHTML=`<div style="font-size:.78rem;color:#b91c1c">${esc(_wdErr(r,''))}</div>`; return;
   }
   const bl=r.blockers||[], c=r.counts||{};
   if(bl.length){
@@ -20282,7 +20383,7 @@ async function _rvPhApply(i){
     return;
   }
   const bl=(r&&r.blockers)||[];
-  out.innerHTML=`<div style="font-size:.78rem;color:#b91c1c;line-height:1.6">변경하지 못했습니다${r&&r.error?': '+esc(r.error):''}
+  out.innerHTML=`<div style="font-size:.78rem;color:#b91c1c;line-height:1.6">변경하지 못했습니다${r&&r.error?' — '+esc(_wdErr(r,'')):''}
     ${bl.length?'<ul style="margin:6px 0 0;padding-left:18px">'+bl.map(b=>`<li>${esc(b.message||'')}</li>`).join('')+'</ul>':''}</div>`;
 }
 
@@ -20328,7 +20429,7 @@ async function _rvSuspend(i){
   const payload=suspended?{id:row.id,suspend:false}:{id:row.id,suspend:true,reason};
   const r=await api('/api/trackb/reviewers/status',{method:'POST',body:JSON.stringify(payload)});
   if(r && r.ok){ _toast(suspended?`${who} 리뷰어의 정지를 풀었습니다.`:`${who} 리뷰어를 정지했습니다 — 바로 적용됩니다.`); _loadReviewers(); }
-  else _toast('⚠ '+(suspended?'정지 해제':'정지')+' 실패'+(r&&r.error?': '+r.error:''));
+  else toastErr(_wdFail('⚠ '+(suspended?'정지 해제':'정지')+' 실패',r));
 }
 async function _rvDelete(i){
   const row=(STATE.rv||[])[i];
@@ -20352,7 +20453,7 @@ async function _rvDelete(i){
     r=await api('/api/trackb/reviewers/delete',{method:'POST',body:JSON.stringify({id:row.id,force:true})});
   }
   if(r && r.ok){ _toast(`${who} 리뷰어를 삭제했습니다.`); _loadReviewers(); }
-  else _toast('⚠ 삭제 실패'+(r&&r.error?': '+r.error:''));
+  else toastErr(_wdFail('⚠ 삭제 실패',r));
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -20527,7 +20628,7 @@ async function _auditNoCapture(){
   const b=$('#ncBtn'); if(b){ b.disabled=true; b.textContent='대조 중…'; }
   try{
     const r=await api('/api/diag/no-capture-audit?days=3&limit=300');
-    if(!r||!r.ok){ alert('정밀확인 실패: '+((r&&r.error)||'조회 오류')); return; }
+    if(!r||!r.ok){ toastErr(_wdFail('정밀확인 실패: ',r)); return; }
     // ★ 판단은 current(연결기능 배포 이후)만 본다. legacy(배포 이전)는 미링크가 정상이라
     //   합산하면 "오탐 수백 건"으로 보이지만 알림이 나간 적 없는 과거 데이터다.
     const s=r.current||r.summary||{}, lg=r.legacy||{};
@@ -20558,7 +20659,7 @@ async function _auditNoCapture(){
         ${rows?`<table class="histtable" style="margin-top:10px"><thead><tr><th>작업명</th><th>이름</th><th>제출시각</th><th>Drive 파일</th><th>판정</th></tr></thead><tbody>${rows}</tbody></table>`
               :`<div class="empty">첨부됐는데 연결만 실패한 건은 없습니다.</div>`}
       </div></div>`;
-  }catch(e){ alert('정밀확인 실패: '+e.message); }
+  }catch(e){ toastErr(_wdFail('정밀확인 실패: ',e)); }
   finally{ if(b){ b.disabled=false; b.textContent='캡처 미첨부 정밀확인'; } }
 }
 // 확인(해결)은 전역 상태 변경이라 admin/master 전용(서버도 adminOrMaster로 강제) — staff는 열람만.
@@ -20570,13 +20671,13 @@ const _LOG_REVERTIBLE = new Set(['capture_routed']);
 async function _revertRouteLog(id){
   if(!confirm('이 캡처를 원래 칸(폴더)으로 되돌릴까요?\n\n· 파일이 원래 폴더로 이동하고 제출 원장의 슬롯도 원복됩니다.\n· 이 알림은 해결 처리됩니다.')) return;
   const r=await api('/api/trackb/reviewer-logs/route-revert',{method:'POST',body:JSON.stringify({id})});
-  if(!r||!r.ok){ alert('되돌리기 실패: '+((r&&r.error)||'')); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('되돌리기 실패: ',r)); return; }
   await _loadLogs();
 }
 async function _cancelLogOrder(id){
   if(!confirm('이 주문을 취소 처리할까요?\n\n· 시트에 다시 기록되지 않습니다.\n· 시트에 행이 남아 있으면 그 행을 비웁니다(다른 사람이 이미 쓴 행은 건드리지 않습니다).\n· 서버에서 취소 상태로 확정됩니다.')) return;
   const r=await api('/api/trackb/reviewer-logs/cancel-order',{method:'POST',body:JSON.stringify({id})});
-  if(!r||!r.ok){ alert('취소 처리 실패: '+((r&&r.error)||'')); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('취소 처리 실패: ',r)); return; }
   await _loadLogs();
 }
 async function _resolveLog(id){
@@ -20751,7 +20852,7 @@ function _toggleSysRow(id){
 async function _sysSetStatus(id,status){
   if(status==='ignored' && !confirm('이 오류를 무시로 처리할까요?\n\n· 목록 기본(미해결)에서 빠집니다.\n· 같은 유형이 또 발생해도 새 알림을 만들지 않고 횟수만 누적합니다.')) return;
   const r=await api('/api/trackb/error-logs/status',{method:'POST',body:JSON.stringify({id,status})});
-  if(!r||!r.ok){ alert('상태 변경 실패'+((r&&r.error)?': '+r.error:'')); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('상태 변경 실패',r)); return; }
   await _loadSysLogs();
 }
 /** 공유용 진단 정보 복사 — 상태는 바꾸지 않는다(읽기 전용 동작). */
@@ -20833,7 +20934,7 @@ async function _sysOpenAnalysis(id){
     <div class="modalbd" id="sysAiBody"><div class="empty">불러오는 중…</div></div></div>`;
   const r=await api('/api/trackb/error-logs/detail?id='+encodeURIComponent(id));
   const body=document.getElementById('sysAiBody'); if(!body) return;   // 그 사이 닫혔으면 그만
-  if(!r||!r.ok){ body.innerHTML=`<div class="empty">상세를 불러오지 못했습니다.${r&&r.error?' ('+esc(r.error)+')':''}</div>`; return; }
+  if(!r||!r.ok){ body.innerHTML=`<div class="empty">상세를 불러오지 못했습니다.${r&&r.error?' — '+esc(_wdErr(r,'')):''}</div>`; return; }
   _sysRenderAnalysis(id, r);
 }
 function _sysRenderAnalysis(id, d){
@@ -20861,13 +20962,13 @@ async function _sysRunAnalysis(id){
     const r=await api('/api/trackb/error-logs/analyze',{method:'POST',body:JSON.stringify({id})});
     clearInterval(timer);
     if(!document.getElementById('sysAiBody')) return;                  // 그 사이 닫힘
-    if(!r||!r.ok){ document.getElementById('sysAiBody').innerHTML=`<div class="empty">분석에 실패했습니다.${r&&r.error?' ('+esc(r.error)+')':''}</div>`; return; }
+    if(!r||!r.ok){ document.getElementById('sysAiBody').innerHTML=`<div class="empty">분석에 실패했습니다.${r&&r.error?' — '+esc(_wdErr(r,'')):''}</div>`; return; }
     // 분석 결과만 오므로 상세를 다시 받아 같은 렌더러로 그린다(표시 규칙 사본 금지)
     const d=await api('/api/trackb/error-logs/detail?id='+encodeURIComponent(id));
     if(d&&d.ok) _sysRenderAnalysis(id,d);
     _loadSysLogs();                                                    // 목록의 '분석됨' 배지 갱신
   }catch(e){ clearInterval(timer);
-    const b=document.getElementById('sysAiBody'); if(b) b.innerHTML=`<div class="empty">분석에 실패했습니다. (${esc(e.message||'')})</div>`; }
+    const b=document.getElementById('sysAiBody'); if(b) b.innerHTML=`<div class="empty">분석에 실패했습니다. (${esc(_wdErr(e,''))})</div>`; }
 }
 async function _sysCopyTransfer(id){
   const d=await api('/api/trackb/error-logs/detail?id='+encodeURIComponent(id));
@@ -20981,7 +21082,7 @@ async function runParityAll(){
   if(r&&r.ok){ const by={}; (r.results||[]).forEach(x=>by[x.sheetId+'\t'+x.tabName]=x.real);
     (STATE.ov||[]).forEach(o=>{ const v=by[o.sheetId+'\t'+o.tabName]; if(typeof v==='number'){ o.real=v; o.realAt=Date.now(); } });
     STATE.lastBatch=r.batchAt; renderOverviewHead(); renderOverviewBody(STATE.ovq); toast(`정밀 계산 완료 · 진짜불일치0 ${r.realZero}/${r.tabs}탭`); }
-  else toast('계산 실패');
+  else toastErr('계산 실패');
   const b2=document.getElementById('paBtn'); if(b2){b2.disabled=false;b2.textContent='전체 정밀 계산';}
 }
 function _spark(vals){ if(!vals.length)return ''; const w=520,h=46,pad=4,max=Math.max(1,...vals),n=vals.length;
@@ -21017,7 +21118,7 @@ async function saveEdit(rowId, field, value){
   const r=await api('/api/trackb/workdesk/edit',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,rowId,field,value})});
   if(r&&r.ok) toast('저장됨');
   else if(r&&r.error==='concurrent_edit_conflict') toast('동시 편집 감지 — 새로고침');
-  else toast(r&&r.error?('편집 거부: '+r.error):'편집 실패');
+  else toastErr(_wdFail('편집 실패',r));
   reloadWorkdesk();
 }
 async function toggleBool(rowId, field, cur){ await saveEdit(rowId, field, !cur); }
@@ -21109,12 +21210,12 @@ async function assignUnslottedOrder(rowId){
     const result=await api('/api/trackb/workdesk/assign-unslotted-order',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,rowId,confirm:true})});
     if(!result||!result.ok){
       const messages={no_open_slot:'목표 인원 안에 비어 있는 슬롯이 없습니다.',already_numbered:'이미 번호가 배정된 주문입니다.',work_order_target_missing:'작업오더 목표인원을 찾을 수 없습니다.',need_confirm:'확인 후 다시 시도해 주세요.',qna_slot_required:'Q&A 작업은 주문을 아무 빈 줄로 옮기지 않습니다 — 신청 때 고른 자리에만 들어갑니다.',receipt_pool_required:'영수증리뷰 작업은 주문을 아무 빈 줄로 옮기지 않습니다 — 참여 때 배정된 영수증 자리에만 들어갑니다.'};
-      toast(messages[result&&result.error]||(result&&result.error)||'번호 배정에 실패했습니다. 새로고침 후 다시 시도해 주세요.');
+      toastErr(messages[result&&result.error]||_wdErr(result,'번호 배정에 실패했습니다. 새로고침 후 다시 시도해 주세요.'));
       return;
     }
     toast(`${result.slotSeq}번 슬롯에 주문을 배정했습니다.`);
     await reloadWorkdesk();
-  }catch(_){ toast('번호 배정에 실패했습니다.'); }
+  }catch(_){ toastErr('번호 배정에 실패했습니다.'); }
   finally{ STATE._assignUnslottedBusy=false; }
 }
 // 구매양식 취소 경로. 호출부는 둘 — 이름 옆 [삭제] 버튼과 우클릭 [행 삭제 · 구매기록 취소].
@@ -21128,7 +21229,7 @@ async function deleteOrderRow(rowId, opts){
   finally{ STATE._orderDeleteBusy=false; }
   if(outcome==='no_order'){
     if(opts&&opts.onNoOrder) return opts.onNoOrder();
-    toast('삭제할 주문 행을 찾지 못했습니다. 새로고침 후 다시 시도해 주세요.');
+    toastErr('삭제할 주문 행을 찾지 못했습니다. 새로고침 후 다시 시도해 주세요.');
   }
 }
 async function _deleteOrderRowCore(t,rowId){
@@ -21136,17 +21237,17 @@ async function _deleteOrderRowCore(t,rowId){
     const preview=await api('/api/trackb/workdesk/order-delete-preview',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,rowId})});
     if(!preview||!preview.ok){
       if(preview&&preview.error==='row_not_found_or_not_order') return 'no_order';
-      toast((preview&&preview.error)||'삭제할 주문 행을 찾지 못했습니다. 새로고침 후 다시 시도해 주세요.'); return;
+      toastErr(_wdErr(preview,'삭제할 주문 행을 찾지 못했습니다. 새로고침 후 다시 시도해 주세요.')); return;
     }
     const b=preview.before||{},a=preview.after||{},row=preview.row||{};
     const who=(row.name||'선택한 참여자')+(row.seq!=null?` · ${row.seq}번 행`:'');
     const message=`${who}의 선택한 한 행만 삭제합니다.\n\n총인원  ${_orderDeleteCount(b.total)} → ${_orderDeleteCount(a.total)}명\n제출완료  ${_orderDeleteCount(b.submitted)} → ${_orderDeleteCount(a.submitted)}명\n입금완료  ${_orderDeleteCount(b.paid)} → ${_orderDeleteCount(a.paid)}명\n결제금액  ${_orderDeleteCount(b.paymentAmount)} → ${_orderDeleteCount(a.paymentAmount)}원\n\n같은 리뷰어의 다른 행은 남습니다. 이 행의 주문값은 시트에서도 비워집니다. 계속할까요?`;
     if(!confirm(message)) return;
     const result=await api('/api/trackb/workdesk/order-delete',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,rowId,confirm:true})});
-    if(!result||!result.ok){ toast((result&&result.error)||'행 삭제에 실패했습니다. 새로고침 후 다시 시도해 주세요.'); return; }
+    if(!result||!result.ok){ toastErr(_wdErr(result,'행 삭제에 실패했습니다. 새로고침 후 다시 시도해 주세요.')); return; }
     toast(result.cleared?'선택한 1행을 삭제했고 시트 주문값을 비우는 중입니다.':'선택한 1행을 삭제했습니다.');
     await reloadWorkdesk();
-  }catch(_){ toast('삭제 정보를 불러오지 못했습니다. 네트워크를 확인한 뒤 다시 시도해 주세요.'); }
+  }catch(_){ toastErr('삭제 정보를 불러오지 못했습니다. 네트워크를 확인한 뒤 다시 시도해 주세요.'); }
 }
 /** 외부모집 수동제출 노출 게이트 — 서버(`/api/trackb/manual-order/*` = master · AE · 편집 허용 명단)와 1:1.
  *  ★ AE(staff)와 명단에 있는 admin 이 실행할 수 있다. 서버 권한 판정이 아직 안 왔으면
@@ -21170,7 +21271,7 @@ function openExternalManualOrder(){
   const t=STATE.cur;
   if(!t){ toast('작업을 먼저 선택해 주세요.'); return; }
   if(!window.ManualOrder||typeof window.ManualOrder.open!=='function'){
-    toast('외부모집 수동제출 모듈을 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.');
+    toastErr('외부모집 수동제출 모듈을 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.');
     return;
   }
   const meta=(STATE.wd&&STATE.wd.meta)||{};
@@ -21180,7 +21281,7 @@ function openExternalManualOrder(){
     gid:t.tabGid?String(t.tabGid):'',
     campaignId:null, // 작업보드 탭 단위 진입: 참여형 정원 차감은 공고 화면에서만 처리
     title:meta.displayName||t.displayName||t.tabName||'',
-    onSubmitted:()=>{ reloadWorkdesk().catch(()=>toast('제출 결과를 반영하지 못했습니다. 새로고침해 주세요.')); },
+    onSubmitted:()=>{ reloadWorkdesk().catch(()=>toastErr('제출 결과를 반영하지 못했습니다. 새로고침해 주세요.')); },
   });
 }
 async function reloadWorkdesk(){ _clearCellUndoHistory(); const t=STATE.cur; if(!t)return;
@@ -21380,7 +21481,7 @@ async function openWorkOrderPicker(){
 async function linkWO(id){ const t=STATE.cur; if(!t)return;
   const r=await api('/api/trackb/work-order/link',{method:'POST',body:JSON.stringify({workOrderId:id,sheetId:t.sheetId,tabName:t.tabName,tabGid:t.tabGid||null})});
   const ov=document.getElementById('woov'); if(ov)ov.remove();
-  if(r&&r.ok){ toast('발주 연결됨'); reloadWorkdesk(); } else toast('연결 실패: '+((r&&r.error)||''));
+  if(r&&r.ok){ toast('발주 연결됨'); reloadWorkdesk(); } else toastErr(_wdFail('연결 실패: ',r));
 }
 /* ⚠ `unlinkWO` · `prepareRoster` 는 제거했다(사용자 확정 2026-08-23) — 위 `_woLinkedRow` 주석 참조.
    서버 라우트·서비스도 2026-09-28 제거(결정 186 11번). 되살릴 일이 생기면 그 주석의 결함
@@ -21437,7 +21538,7 @@ async function renderOwnershipView(){
     const ix=STATE.advs.findIndex(a=>a.id===pa.id);
     if(ix>=0){ _ovmRenderOverview({nav:true}); selAdv(ix,{nav:!!pa.__nav}); return; }
     // ★ 공유 링크로 들어왔는데 그 업체가 목록에 없으면(종료·삭제) 조용히 전체 개요로 떨어뜨리지 않는다.
-    if(!pa.__nav) setTimeout(()=>toast('링크의 업체를 목록에서 찾지 못했습니다(종료되었거나 삭제된 거래처일 수 있습니다)'),60); }
+    if(!pa.__nav) setTimeout(()=>toastErr('링크의 업체를 목록에서 찾지 못했습니다(종료되었거나 삭제된 거래처일 수 있습니다)'),60); }
   _ovmRenderOverview();   // 기본 화면 = 전체 개요 표(빈 거래처추가 폼으로 시작하지 않는다)
 }
 
@@ -21793,7 +21894,7 @@ async function _ovmmSuggestDismiss(i){
   let r=null;
   try{ r=await api('/api/trackb/advertisers/intranet-sync/dismiss',{method:'POST',body:JSON.stringify({advertiserId:g.id,intranetId:g.intranetId})}); }catch(e){ r={ok:false,error:e&&e.message}; }
   if(!document.getElementById('ovmmBox')) return;
-  if(!(r&&r.ok)){ _OVMM.sBusy=-1; _ovmmPaint(); toast('처리하지 못했습니다 — '+((r&&r.error)||'오류')); return; }
+  if(!(r&&r.ok)){ _OVMM.sBusy=-1; _ovmmPaint(); toastErr(_wdFail('처리하지 못했습니다 — ',r)); return; }
   toast('다른 회사로 표시했습니다 — 다시 묻지 않습니다');
   _OVMM.suggests.splice(i,1); _OVMM.sBusy=-1; _ovmmPaint();
 }
@@ -21803,7 +21904,7 @@ function _ovmmBoxHtml(){
   if(!_ovmmAllowed()) return '';
   const S=_OVMM;
   if(S.state==='idle'||S.state==='loading') return '';
-  if(S.state==='fail') return `<div class="ovm-mg-bn off"><span class="ic">?</span><span class="tx"><b>업체 중복 점검을 하지 못했습니다</b><small>${esc(S.error)} — 중복이 없다는 뜻은 아닙니다.</small></span><button class="btn" onclick="_ovmmLoad(true)">다시 시도</button></div>`;
+  if(S.state==='fail') return `<div class="ovm-mg-bn off"><span class="ic">?</span><span class="tx"><b>업체 중복 점검을 하지 못했습니다</b><small>${esc(_wdErr(S,''))} — 중복이 없다는 뜻은 아닙니다.</small></span><button class="btn" onclick="_ovmmLoad(true)">다시 시도</button></div>`;
   const n=S.pairs.length;
   if(!n&&S.suggests.length) return _ovmmSuggestHtml();
   if(!n) return `<div class="ovm-mg-bn ok"><span class="ic">✓</span><span class="tx"><b>같은 업체로 보이는 중복 업체가 없습니다</b><small>인트라넷 광고주와 매시간 대조합니다 · 인트라넷에서 이름이 바뀌면 자동으로 따라갑니다</small></span></div>`;
@@ -22059,7 +22160,7 @@ async function deleteAdv(i){
   if(r&&r.ok){ toast('업체 삭제: '+a.name);
     if(STATE.advCur&&STATE.advCur.id===a.id){ STATE.advCur=null; const p=$('#ownPanel'); if(p) p.innerHTML=`<div class="empty">왼쪽에서 업체를 선택하세요.</div>`; }
     await renderOwnershipView();
-  } else toast('삭제 실패'+(r&&r.error?': '+r.error:''));
+  } else toastErr(_wdFail('삭제 실패',r));
 }
 // 업체(거래처) 추가 — 기존 포털 거래처 원장(POST /api/portal/advertisers, adminOrMaster) 재사용.
 //   흐름: ① 캠페인 시트 먼저 선택(탭 미리보기로 어떤 캠페인인지 확인) → ② 거래처명 검색(인트라넷 자동완성)
@@ -22207,21 +22308,21 @@ async function advLinkGen(advertiserId, rotate){
   if(rotate && !confirm('링크를 새로 발급하면 이전 링크는 즉시 무효화됩니다. 계속할까요?')) return;
   const r=await api('/api/trackb/advertiser-link',{method:'POST',body:JSON.stringify({action:'generate',advertiserId})});
   if(r&&r.ok){ toast(rotate?'링크 회전 완료':'접속 링크 발급'); await _advLinkReload(); }
-  else toast('발급 실패'+(r&&r.error?': '+r.error:''));
+  else toastErr(_wdFail('발급 실패',r));
 }
 async function advLinkRevoke(advertiserId){
   if(!confirm('이 접속 링크를 폐기할까요?\n광고주는 이 링크로 더 이상 들어올 수 없게 됩니다(계정 로그인은 별개).')) return;
   const r=await api('/api/trackb/advertiser-link',{method:'POST',body:JSON.stringify({action:'revoke',advertiserId})});
-  if(r&&r.ok){ toast('링크 폐기'); await _advLinkReload(); } else toast('폐기 실패'+(r&&r.error?': '+r.error:''));
+  if(r&&r.ok){ toast('링크 폐기'); await _advLinkReload(); } else toastErr(_wdFail('폐기 실패',r));
 }
 async function advLinkEnable(advertiserId){
   const r=await api('/api/trackb/advertiser-link',{method:'POST',body:JSON.stringify({action:'enable',advertiserId})});
-  if(r&&r.ok){ toast('링크 다시 활성'); await _advLinkReload(); } else toast('실패'+(r&&r.error?': '+r.error:''));
+  if(r&&r.ok){ toast('링크 다시 활성'); await _advLinkReload(); } else toastErr(_wdFail('실패',r));
 }
 function advLinkCopy(){ const el=$('#advLinkUrl'); if(!el) return; el.select();
   const done=()=>toast('링크 복사됨 — 광고주에게 전달하세요');
   try{ navigator.clipboard.writeText(el.value).then(done).catch(()=>{ document.execCommand('copy'); done(); }); }
-  catch(_){ try{ document.execCommand('copy'); done(); }catch(e){ toast('복사 실패 — 수동 선택하세요'); } } }
+  catch(_){ try{ document.execCommand('copy'); done(); }catch(e){ toastErr('복사 실패 — 수동 선택하세요'); } } }
 // ── 광고주 로그인 계정(업체별) — master/admin 만. 광고주는 이 아이디/비번으로 리뷰웹시스템[3버전]에 로그인 →
 //   role='advertiser' → 이 업체 소유 탭만·마스킹·읽기전용으로 열람. 계정 CRUD = /api/trackb/advertiser-account. ──
 // 전용 링크는 모든 업체에 대해 항상 무로그인으로 열리도록 고정한다.
@@ -22264,13 +22365,13 @@ async function advAcctAdd(advertiserId){
   if(pw.length<4){ toast('비밀번호는 4자 이상'); return; }
   const r=await api('/api/trackb/advertiser-account',{method:'POST',body:JSON.stringify({action:'add',name:id,pw,advertiserId})});
   if(r&&r.success){ toast('계정 발급: '+id); await _advAcctReload(); }
-  else toast('발급 실패'+(r&&r.error?': '+r.error:''));
+  else toastErr(_wdFail('발급 실패',r));
 }
 async function advAcctResetPw(name){
   const pw=prompt('새 비밀번호(4자 이상) — '+name);
   if(pw===null) return; if(String(pw).trim().length<4){ toast('비밀번호는 4자 이상'); return; }
   const r=await api('/api/trackb/advertiser-account',{method:'POST',body:JSON.stringify({action:'edit',name,newPw:String(pw).trim()})});
-  if(r&&r.success){ toast('비밀번호 변경: '+name); } else toast('변경 실패'+(r&&r.error?': '+r.error:''));
+  if(r&&r.success){ toast('비밀번호 변경: '+name); } else toastErr(_wdFail('변경 실패',r));
 }
 // 마지막 활성 계정을 비활성/삭제하는데 "계정 사용"이 켜져 있으면 아무도 못 들어간다(링크도 로그인 화면).
 //   막지는 않되(관리자 의도일 수 있다) 반드시 사전에 알린다 — 조용한 잠금은 금지.
@@ -22281,14 +22382,14 @@ async function advAcctToggle(name,active){
   if(!active && !_advAcctLockoutOk(name)) return;
   const r=await api('/api/trackb/advertiser-account',{method:'POST',body:JSON.stringify({action:'edit',name,active})});
   if(r&&r.success){ toast((active?'활성화':'비활성화')+': '+name); await _advAcctReload(); }
-  else toast('변경 실패'+(r&&r.error?': '+r.error:''));
+  else toastErr(_wdFail('변경 실패',r));
 }
 async function advAcctDelete(name){
   if(!confirm(`광고주 계정 '${name}'을(를) 삭제할까요?\n이 계정으로는 더 이상 로그인할 수 없게 됩니다.`)) return;
   if(!_advAcctLockoutOk(name)) return;
   const r=await api('/api/trackb/advertiser-account',{method:'POST',body:JSON.stringify({action:'delete',name})});
   if(r&&r.success){ toast('계정 삭제: '+name); await _advAcctReload(); }
-  else toast('삭제 실패'+(r&&r.error?': '+r.error:''));
+  else toastErr(_wdFail('삭제 실패',r));
 }
 function buildTabIndex(list){ STATE.sheetMap={}; STATE.tabIndex={};
   for(const t of (list||STATE.tabs)){ if(!STATE.sheetMap[t.sheetId]) STATE.sheetMap[t.sheetId]={title:t.spreadsheetTitle||t.sheetId,tabs:[]};
@@ -22388,7 +22489,7 @@ async function saveAe(){ const a=STATE.advCur; if(!a) return;
     const i=(STATE.advs||[]).findIndex(x=>x.id===a.id);
     const cell=document.querySelector(`#ovmbRows .ovm-company[data-i="${i}"] .ovm-ae-cell`);
     if(cell){ cell.textContent=a.inadPm||'미지정'; cell.classList.toggle('dim',!a.inadPm); cell.style.color=a.inadPm?'':'var(--warn)'; }
-  } else toast('담당 AE 저장 실패'+(r&&r.error?': '+r.error:''));
+  } else toastErr(_wdFail('담당 AE 저장 실패',r));
   cancelAe();
 }
 /* ── 연결된 탭 섹션 — 도구줄(검색·상태필터·브랜드·열 묶음) + 표 ──────────────────────────
@@ -22658,7 +22759,7 @@ async function assignOwn(){ const a=STATE.advCur; if(!a) return;
   const t=Number.isFinite(i)?_ovmAddList[i]:null;
   if(!t){ toast('작업을 선택하세요'); return; }
   const r=await api('/api/trackb/ownership',{method:'POST',body:JSON.stringify({advertiserId:a.id, sheetId:t.sheetId, tabGid:_ovmTabGid(t)})}).catch(()=>null);
-  if(!(r&&r.ok)){ toast('소유 지정 실패'+((r&&r.error)?': '+r.error:'')); return; }
+  if(!(r&&r.ok)){ toastErr(_wdFail('소유 지정 실패',r)); return; }
   toast('소유 지정: '+t.tabName);
   await refreshAdvCounts();   // 작업 목록·미지정 배너·업체 정렬을 한 번에 최신화하고 현재 행을 다시 펼친다
 }
@@ -22696,7 +22797,7 @@ function ownMoveTab(i){
   const items=STATE.ownItems||[], g=_ovmTabGid(t);
   let k=g?items.findIndex(o=>o.sheetId===t.sheetId && String(o.tabGid==null?'':o.tabGid).trim()===g):-1;
   if(k<0) k=items.findIndex(o=>o.sheetId===t.sheetId && !o.tabGid);
-  if(k<0){ toast('이 작업의 업체 지정 정보를 아직 불러오지 못했습니다 — 잠시 뒤 다시 눌러 주세요'); return; }
+  if(k<0){ toastErr('이 작업의 업체 지정 정보를 아직 불러오지 못했습니다 — 잠시 뒤 다시 눌러 주세요'); return; }
   ownTransfer(k);
 }
 function ownTransfer(i){
@@ -22894,7 +22995,7 @@ async function ownTransferGo(){
   try{
     if(targetId==='__new__'){
       const r=await api('/api/trackb/advertisers',{method:'POST',body:JSON.stringify({name:S.newName, inad_pm:S.newPm||''})});
-      if(!(r&&r.ok&&r.data&&r.data.id)){ toast('거래처 등록 실패'+((r&&r.error)?': '+r.error:'')); return; }
+      if(!(r&&r.ok&&r.data&&r.data.id)){ toastErr(_wdFail('거래처 등록 실패',r)); return; }
       targetId=r.data.id; targetName=S.newName;
     }
     let okCnt=0, fail=null;
@@ -23026,7 +23127,7 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
      /api/reviewer/* 에 도달 자체가 불가능 → /api/trackb/settings/* 프록시). -->
 <script>window.ADMIN_SETTINGS_API = '/api/trackb/settings';</script>
 <script src="/js/admin-settings.js?v=20261207-macblue"></script>
-<script src="js/campaign-cards.js?v=20261207-reviewer-small"></script>
+<script src="js/campaign-cards.js?v=20261208-toast-center"></script>
 <!-- 공고별 참여 리뷰어 관리(블랙리스트 건별, 091) — 공유 모달(admin.html 과 한 벌) -->
 <script src="js/campaign-reviewer-gate.js"></script>
 <!-- 날짜별 모집인원 조절 + 차수(095) — 카드 [📅 인원] 버튼이 여는 공유 모달(admin.html 과 한 벌) -->
@@ -23057,7 +23158,8 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
 (function () {
   var W = window;
   if (typeof W.escHtml !== 'function') W.escHtml = function (v) { return esc(v); };
-  if (typeof W.showToast !== 'function') W.showToast = function (m) { _toast(String(m || '')); };
+  // 결정 469: 두 번째 인자 true(오류)를 버리지 않는다 — 실패는 빨간 알림
+  if (typeof W.showToast !== 'function') W.showToast = function (m, isErr) { if (isErr === true || isErr === 'error') toastErr(String(m || '')); else _toast(String(m || '')); };
   if (typeof W._getAuthHeaders !== 'function') {
     W._getAuthHeaders = function () { return { Authorization: 'Bearer ' + token() }; };
   }
@@ -23084,19 +23186,19 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
           const b = document.getElementById('wobody');
           return !!b && !/불러오는 중/.test(b.textContent || '');
         }, 8000);
-        if (!ok) { _toast('작업오더 목록을 불러오지 못했습니다 — 잠시 후 다시 시도해주세요.'); return; }
+        if (!ok) { toastErr('작업오더 목록을 불러오지 못했습니다 — 잠시 후 다시 시도해주세요.'); return; }
       }
       if (!(STATE.wo || []).length) { try { await _loadOrders(); } catch (_) {} }
       const i = (STATE.wo || []).findIndex(function (o) { return String(o.id) === String(id); });
-      if (i < 0) { _toast('그 작업오더를 목록에서 찾지 못했습니다 — 상태 필터를 확인하세요.'); return; }
+      if (i < 0) { toastErr('그 작업오더를 목록에서 찾지 못했습니다 — 상태 필터를 확인하세요.'); return; }
       // 목록은 그려졌는데 그 행만 아직이면 잠깐 더 기다린다(렌더 청크 대비)
       await _woWaitFor(function () { return !!document.getElementById('wolrow-' + i); }, 2000);
       const d = document.getElementById('woldetail-' + i);
       if (d && d.style.display === 'none') _woToggle(i);
       const row = document.getElementById('wolrow-' + i);
       if (row && row.scrollIntoView) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      else _toast('작업오더 행을 찾지 못했습니다 — 목록에서 직접 열어주세요.');
-    } catch (e) { try { _toast('작업오더 열기 실패'); } catch (_) {} }
+      else toastErr('작업오더 행을 찾지 못했습니다 — 목록에서 직접 열어주세요.');
+    } catch (e) { try { toastErr('작업오더 열기 실패'); } catch (_) {} }
   };
   /** 조건이 참이 될 때까지 폴링(최대 ms). ★ 무한 대기 금지 — 못 그려지면 사유를 말하고 끝낸다. */
   function _woWaitFor(fn, ms) {

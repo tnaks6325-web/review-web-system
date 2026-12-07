@@ -1,3 +1,4 @@
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 /**
  * manualMessageSendIdempotency.test.js — 결정 364 회귀가드 (migration 222)
  * 「작업보드 문자·알림톡 직접 보내기에서, 서버는 이미 보냈는데 응답만 못 받아(시간 초과·끊김) 같은 내용으로
@@ -367,7 +368,7 @@ const fnSrc = (src, name, prefix = 'function ') => {
       ctx._msPaintBtns = () => {}; ctx._msPaintList = () => {}; ctx._msPlace = () => {}; ctx._msTplProduct = () => ''; ctx._MS_PH = '○○○○○'; ctx._msBytes = (t) => String(t).length;
       ctx._msOkItems = () => [{ participantId: 'p1' }, { participantId: 'p2' }];
       ctx.reset = () => { ctx._MS = { sheetId: S, tabName: T, ids: ['p2', 'p1'], tab: 'sms', confirming: true, busy: false }; };
-      vm.createContext(ctx);
+      Object.assign(ctx, wdErrSandbox({ onErr: m => { const f = ctx.toastErr0 || ctx.toast || ctx._toast; if (typeof f === 'function') f(m); } })); vm.createContext(ctx);
       vm.runInContext((withKeyer ? keySrc : '') + '\n' + wdSrc + '\nthis._msSendConfirmed=_msSendConfirmed;', ctx);
       ctx.reset();
       return ctx;
