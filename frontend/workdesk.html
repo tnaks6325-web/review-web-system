@@ -3395,6 +3395,7 @@ async function api(path, opts){ const o=Object.assign({headers:{}},opts||{}); o.
    ★ 창마다 닫는 함수는 그대로 두고 **넘겨받기만** 한다 — 닫을 때 하는 정리(상태 비우기 등)는 그 창의 close 가 한다.
    ★ 바깥 클릭으로 일부러 안 닫히게 만든 창(결정 013·067·083·109·_rcPopup — 입력 보호)은 {backdrop:false}(Esc 만).
    ★ 「입력함」 = 사람이 그 창 안 칸에 실제로 치거나 고른 것(isTrusted input/change) — 화면이 채운 값·검색칸은 세지 않는다.
+     버튼으로 고르는 값처럼 칸 이벤트가 없는 변경은 창이 {isDirty} 로 알려 준다(관리자 수정 = 실제 값 비교).
    ★ Esc 는 **맨 위 창 하나만**: 다른 처리가 이미 같은 키를 썼거나(defaultPrevented) 한글 조합 중이거나,
      화면 왼쪽 위 구석에 이 창이 아닌 것이 덮여 있으면(그 위 다른 창·팝업) 손대지 않는다. [취소]·[닫기] 버튼은 그대로(묻지 않음). */
 const _OV_DIRTY_ASK='입력한 내용이 아직 저장되지 않았어요.\n창을 닫으면 사라져요. 닫을까요?';
@@ -3405,21 +3406,26 @@ function _ovMark(e){
   if(t.type==='search'||t.classList.contains('ovsearch')||/검색/.test(t.getAttribute('placeholder')||'')||t.hasAttribute('data-ov-nodirty')) return;
   t.setAttribute('data-ov-dirty','1');
 }
-function _ovDirty(ov){ try{ return !!(ov&&ov.querySelector('[data-ov-dirty]')); }catch(_){ return false; } }
+function _ovDirty(ov){
+  const r=ov&&ov._ovRule;
+  if(r&&r.isDirty){ try{ if(r.isDirty()) return true; }catch(_){ return true; } }   // 버튼으로 고른 값 등 창이 직접 아는 변경(PR 1931 리뷰 ①) — 판정 실패는 「바뀜」(묻는 쪽)
+  try{ return !!(ov&&ov.querySelector('[data-ov-dirty]')); }catch(_){ return false; }
+}
+function _ovPrune(){ for(let i=_OV_LIST.length-1;i>=0;i--) if(!_OV_LIST[i].isConnected) _OV_LIST.splice(i,1); }   // 사라진 창을 붙잡고 있지 않는다(PR 1931 리뷰 ②)
 function _ovTryClose(ov){
   const r=ov&&ov._ovRule; if(!r) return false;
   if(_ovDirty(ov)&&!confirm(_OV_DIRTY_ASK)) return false;
-  r.close(); return true;
+  r.close(); _ovPrune(); return true;
 }
 function _ovCloseRule(ov, close, opts){
   if(!ov||typeof close!=='function') return ov;
   const first=!ov._ovRule;
-  ov._ovRule={ close, backdrop:!(opts&&opts.backdrop===false) };
+  ov._ovRule={ close, backdrop:!(opts&&opts.backdrop===false), isDirty:(opts&&typeof opts.isDirty==='function')?opts.isDirty:null };
   if(first){
     ov.addEventListener('input',_ovMark,true); ov.addEventListener('change',_ovMark,true);
     ov.addEventListener('click',e=>{ if(e.target===ov&&ov._ovRule&&ov._ovRule.backdrop) _ovTryClose(ov); });
   }
-  const i=_OV_LIST.indexOf(ov); if(i>=0) _OV_LIST.splice(i,1); _OV_LIST.push(ov);   // 마지막에 연(다시 그린) 창이 맨 위
+  _ovPrune(); const i=_OV_LIST.indexOf(ov); if(i>=0) _OV_LIST.splice(i,1); _OV_LIST.push(ov);   // 마지막에 연(다시 그린) 창이 맨 위
   return ov;
 }
 function _ovTop(){

@@ -44,7 +44,7 @@ function makeEnv() {
     confirm(msg) { confirms.push(msg); return confirmAnswer; },
   };
   vm.createContext(ctx);
-  vm.runInContext(BLOCK + '\n;this._ovCloseRule=_ovCloseRule;this._ovMark=_ovMark;', ctx);
+  vm.runInContext(BLOCK + '\n;this._ovCloseRule=_ovCloseRule;this._ovMark=_ovMark;this._OV_LIST=_OV_LIST;', ctx);
   function overlay(z) {
     const h = {};
     const o = {
@@ -152,6 +152,31 @@ t('⑤ 같은 창을 다시 등록해도 바깥 클릭 리스너가 겹쳐 쌓�
   ov.fire('click', { target: ov }); assert.strictEqual(ov.closed, 1);
 });
 
+t('⑦ (PR 1931 리뷰 ①) 버튼으로만 고른 값도 창이 알려 주면(isDirty) 바깥 클릭·Esc 모두 먼저 묻는다', () => {
+  const E = makeEnv(); const ov = E.overlay(99998);
+  let changed = false;
+  E.ctx._ovCloseRule(ov, () => { ov.closed++; }, { isDirty: () => changed }); E.setTop(ov);
+  E.esc(); assert.strictEqual(ov.closed, 1, '바꾼 게 없으면 묻지 않고 닫는다'); assert.strictEqual(E.confirms.length, 0);
+  ov.closed = 0; changed = true; E.setAnswer(false);
+  E.esc(); ov.fire('click', { target: ov });
+  assert.strictEqual(ov.closed, 0); assert.strictEqual(E.confirms.length, 2);
+});
+t('⑦ isDirty 가 터져도 「바뀜」으로 접는다(묻는 쪽 — 내용 보호)', () => {
+  const E = makeEnv(); const ov = E.overlay(9000);
+  E.ctx._ovCloseRule(ov, () => { ov.closed++; }, { isDirty: () => { throw new Error('x'); } }); E.setAnswer(false);
+  ov.fire('click', { target: ov }); assert.strictEqual(ov.closed, 0); assert.strictEqual(E.confirms.length, 1);
+});
+t('⑧ (PR 1931 리뷰 ②) 마우스로 닫혀 사라진 창을 Esc 없이도 놓아준다 — 새 창을 열거나 규칙으로 닫을 때 정리', () => {
+  const E = makeEnv();
+  for (let i = 0; i < 50; i++) { const o = E.overlay(9000); E.ctx._ovCloseRule(o, () => {}); o.isConnected = false; }
+  assert.ok(E.ctx._OV_LIST.length <= 1, '등록 때 떨어져 나간 창을 비운다 — 남은 ' + E.ctx._OV_LIST.length);
+  const a = E.overlay(9000); E.ctx._ovCloseRule(a, () => { a.isConnected = false; });
+  a.fire('click', { target: a });
+  assert.strictEqual(E.ctx._OV_LIST.length, 0, '규칙으로 닫은 창은 바로 놓아준다');
+});
+t('⑦ 관리자 수정 창은 실제 값 비교(readers vs initial)를 isDirty 로 넘긴다', () => {
+  assert.ok(/_ovCloseRule\(ov, function \(\) \{ ov\.remove\(\); \}, \{ isDirty: function \(\) \{[\s\S]{0,200}readers\[f\]\(\) !== initial\[f\]/.test(WOD), '관리자 수정 isDirty');
+});
 t('⑥ 직원 화면 창 18곳이 규칙을 탄다', () => {
   const must = [
     "_ovCloseRule(ov,closeFinishModal)", "_ovCloseRule(ov,closeReviewCheck)", "_ovCloseRule(ov,_campPickerClose)",
@@ -174,7 +199,7 @@ t('⑥ 종전 「바깥 클릭 = 곧바로 닫기」 직결이 이 창들에 남
   }
 });
 t('⑥ 공용 작업오더 창 3곳(관리자 수정·탭 고르기·업체 연결) — 규칙이 있으면 타고, 없는 화면은 종전대로', () => {
-  const n = (WOD.match(/if \(typeof _ovCloseRule === "function"\) _ovCloseRule\(ov, function \(\) \{ ov\.remove\(\); \}\);\n\s*else ov\.addEventListener\("click", function \(e\) \{ if \(e\.target === ov\) ov\.remove\(\); \}\);/g) || []).length;
+  const n = (WOD.match(/if \(typeof _ovCloseRule === "function"\) _ovCloseRule\(ov, function \(\) \{ ov\.remove\(\); \}(?:, \{ isDirty: [\s\S]{0,300}?\})?\);\n\s*else ov\.addEventListener\("click", function \(e\) \{ if \(e\.target === ov\) ov\.remove\(\); \}\);/g) || []).length;
   assert.strictEqual(n, 3);
   assert.ok(/js\/work-order-detail\.js\?v=20261204-close-rule/.test(WD), '캐시 꼬리표를 올려 새 파일을 받게');
 });
