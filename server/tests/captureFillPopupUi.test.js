@@ -18,7 +18,7 @@ function harness(role, apiImpl) {
       addEventListener() {}, removeEventListener() {} },
     api: async (u, o) => { log.api.push([u, JSON.parse(o.body)]); return apiImpl(JSON.parse(o.body)); },
     toast: m => log.toast.push(m), alert: m => log.alert.push(m), _wdQuotaAlert: async () => {} };
-  Object.assign(ctx, wdErrSandbox({ onErr: m => log.toast.push(m) }));
+  Object.assign(ctx, wdErrSandbox({ onErr: m => log.alert.push(m) }));   // 결정 469: 실패 alert → 오류 창(같은 칸에 모은다)
   vm.createContext(ctx);
   vm.runInContext(['_cfCanUse', '_cfClose', '_cfShell', 'openCaptureFill', '_cfPick', '_cfRender', '_cfApply'].map(fn).join('\n') +
     '\nconst _CF_LABEL=' + html.match(/const _CF_LABEL=(\{[\s\S]*?\});/)[1] + ';', ctx);

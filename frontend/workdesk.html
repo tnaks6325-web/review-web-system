@@ -1813,11 +1813,26 @@
      실측: 2560px 에서 "저장 실패…" 토스트 후 이미지 교체요청·리뷰검수·등록리뷰어DB·설정 4개 전부 9/9 지점 차단.
      같은 화면의 .wdtoast 는 처음부터 pointer-events:none 이라 무사했다 — 이쪽만 빠져 있었다. */
   .toast{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--ink);color:var(--paper);padding:9px 18px;border-radius:10px;font-size:13px;z-index:100500;opacity:0;pointer-events:none;transition:opacity .25s} .toast.show{opacity:1}
-  /* ★ 결정 469: 알림이 열린 창(z 최대 100100) 뒤에 가려졌다 — 성공·실패 알림 모두 그 위(100500).
-     실패 알림 = 빨간 상자 · 6초 · 화면읽기 role=alert · 끝의 「(원래 코드)」는 작은 옅은 글자(사용자 선택 「다.1」 — 직원이 문의할 때 원인을 찾게) */
-  .toast-err{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:#d70015;color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;font-weight:600;line-height:1.45;
-    z-index:100500;opacity:0;pointer-events:none;transition:opacity .25s;max-width:min(620px,92vw);box-shadow:0 10px 30px rgba(16,24,40,.28)} .toast-err.show{opacity:1}
-  .toast-err .toast-code{font-size:11px;font-weight:500;color:rgba(255,255,255,.72);margin-left:6px;white-space:nowrap}
+  /* ★ 결정 469: 알림이 열린 창(z 최대 100100) 뒤에 가려졌다 — 성공·실패 알림 모두 그 위(100500) · 화면 한가운데.
+     실패 = 「오류 창」(사용자 확정 2026-12-08) — 부드럽게 나타나고 사라짐 · [확인]을 눌러야 닫힘 · [오류 내용 복사] · 끝의 원래 코드는 작은 회색 글자(다.1).
+     덮개는 옅게만(뒤 화면이 보이게) — 바깥을 눌러도 닫히지 않는다(오류를 읽지 않고 지나치지 않게). */
+  .errpop{position:fixed;inset:0;z-index:100500;display:flex;align-items:center;justify-content:center;padding:20px;
+    background:rgba(15,23,42,.18);opacity:0;transition:opacity .2s ease;pointer-events:none}
+  .errpop.show{opacity:1;pointer-events:auto}
+  .errpop-card{width:min(460px,92vw);background:#fff;border-radius:16px;box-shadow:0 24px 60px rgba(15,23,42,.28),0 0 0 1px rgba(15,23,42,.06);
+    padding:24px 24px 18px;text-align:center;transform:translateY(10px) scale(.96);transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+  .errpop.show .errpop-card{transform:none}
+  .errpop-ic{width:44px;height:44px;border-radius:50%;background:#ffe5e7;color:#d70015;font-size:24px;font-weight:800;line-height:44px;margin:0 auto 12px}
+  .errpop-t{font-size:17px;font-weight:700;color:#1d1d1f;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line}
+  .errpop-m{font-size:14px;color:#3a3a3c;line-height:1.6;margin-top:8px;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line}
+  .errpop-code{font-size:11.5px;color:#8e8e93;margin-top:8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .errpop-more{font-size:12px;color:#8e8e93;margin-top:8px}
+  .errpop-btns{display:flex;gap:10px;margin-top:20px}
+  .errpop-btns button{flex:1;height:40px;border-radius:10px;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+  .errpop-copy{background:#f2f2f7;color:#1d1d1f;border:1px solid #e5e5ea} .errpop-copy:hover{background:#e9e9ef}
+  .errpop-ok{background:var(--accent,#007aff);color:#fff;border:1px solid var(--accent,#007aff)} .errpop-ok:hover{filter:brightness(.95)}
+  .errpop-btns button:focus-visible{outline:3px solid rgba(0,122,255,.35);outline-offset:2px}
+  @media(prefers-reduced-motion:reduce){.errpop,.errpop-card{transition:none}}
   /* 새 작업오더 도착 카드(결정 268) — 오른쪽 아래, 다른 팝업(품절·가격 알림 z 95xx)보다 아래 */
   .wonew{position:fixed;right:16px;bottom:16px;z-index:9400;display:flex;flex-direction:column;gap:8px;max-width:min(340px,calc(100vw - 32px))}
   .wonew-i{background:var(--card,#fff);border:1px solid var(--line,#E5E7EB);border-left:4px solid var(--accent,#007aff);border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.16);padding:10px 12px;font-size:13px}
@@ -3477,29 +3492,74 @@ function _selTabRetry(){ const c=STATE.cur; if(!c) return;
   if(i>=0) selTab(i,{nav:true}); }
 const $=(s,el)=>(el||document).querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function toast(m, ms){ _toastSolo('toast'); const t=$('#toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast._h); toast._h=setTimeout(()=>t.classList.remove('show'),ms||1800); }   // ms = 오래 보여야 하는 요약(붙여넣기 실패 건수 등) · 앞 토스트의 타이머가 뒤 토스트를 일찍 끄지 않게 마지막 것만 센다
+function toast(m, ms){ if(typeof _toastSolo==='function') _toastSolo('toast'); const t=$('#toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast._h); toast._h=setTimeout(()=>t.classList.remove('show'),ms||1800); }   // ms = 오래 보여야 하는 요약(붙여넣기 실패 건수 등) · 앞 토스트의 타이머가 뒤 토스트를 일찍 끄지 않게 마지막 것만 센다
 /* ══ ★ 결정 469: 실패 알림 한 벌 — 서버가 준 영어 코드(row_not_found)·통신 오류(Failed to fetch)를 그대로 띄우지 않는다 ══
    이유(사람 말)는 api.js `apiFailReason` 한 벌(서버 한국어 문장 → 코드 표 → 결정 359 쉬운 말)에서 받고, 원래 코드는 끝에 「(코드)」로 작게 붙인다.
    _wdErr(src, 대신말)   = 이유가 있으면 이유, 없으면 대신말 — 종전 `(r&&r.error)||'대신말'` 자리
    _wdFail(앞말, src, 대신이유) = 「앞말 — 이유」 — 종전 `'삭제 실패: '+r.error` 자리
    toastErr(문장)       = 빨간 상자 6초(성공 토스트와 구분 · 열린 창 위). alert 자리는 alert 그대로 두고 문장만 이 두 함수로. */
-/* 결정 469: 세 알림이 모두 화면 한가운데라 겹치지 않게 — 새로 뜨는 알림 하나만 보인다(나중 것이 이긴다) */
-function _toastSolo(keep){ try{ ['toast','wdtoast','toastErr'].forEach(id=>{ if(id!==keep){ const e=document.getElementById(id); if(e) e.classList.remove('show'); } }); }catch(_){ } }
+/* 결정 469: 검은 알림 둘(위·아래)이 한 자리(한가운데)라 겹치지 않게 — 새로 뜨는 것 하나만. 오류 창은 [확인]을 눌러야만 닫히므로 내리지 않는다. */
+function _toastSolo(keep){ try{ ['toast','wdtoast'].forEach(id=>{ if(id!==keep){ const e=document.getElementById(id); if(e) e.classList.remove('show'); } }); }catch(_){ } }
 function _wdReason(src){ try{ return typeof apiFailReason==='function' ? apiFailReason(src) : { text:'', code:'' }; }catch(_){ return { text:'', code:'' }; } }
 function _wdErr(src, fallback){ const f=_wdReason(src); return (f.text||fallback||'처리하지 못했어요. 잠시 후 다시 해 주세요.')+(f.code?' ('+f.code+')':''); }
 function _wdFail(prefix, src, fallbackReason){
   const f=_wdReason(src); const p=String(prefix||'').replace(/[\s:—\-]+$/,''); const why=f.text||fallbackReason||'';
   return (p&&why ? p+' — '+why : (p||why||'처리하지 못했어요. 잠시 후 다시 해 주세요.'))+(f.code?' ('+f.code+')':'');
 }
-function toastErr(m, ms){
+/* 결정 469 — 오류 창(사용자 확정 2026-12-08): 부드럽게 나타남·사라짐 · [확인]을 눌러야 닫힘 · [오류 내용 복사].
+   「앞말 — 이유 (코드)」 문장을 제목(앞말)·설명(이유)·작은 코드로 나눠 보인다. 열린 동안 새 오류가 오면 줄 세워 두고 [확인] 뒤 차례로(놓치지 않게). */
+const _ERRPOP_Q=[];
+function _errpopParts(m){
+  const msg=String(m==null?'':m).trim();
+  const cm=/^([\s\S]*?) ?\(([A-Za-z][\w .:-]{0,60})\)$/.exec(msg);
+  const body=(cm?cm[1]:msg).trim(), code=cm?cm[2]:'';
+  const i=body.indexOf(' — ');
+  // 「앞말 — 이유」면 앞말이 제목·이유가 설명. 나눌 곳이 없으면 그 문장 하나가 제목(빈 문장이면 「처리하지 못했어요」)
+  const title=(i>0?body.slice(0,i):body).replace(/^⚠\s*/,'').trim();
+  const text=i>0?body.slice(i+3).trim():'';
+  return { title: title||'처리하지 못했어요', text, code, raw: msg };
+}
+function toastErr(m){
   try{
-    let t=document.getElementById('toastErr');
-    if(!t){ t=document.createElement('div'); t.id='toastErr'; t.className='toast-err'; t.setAttribute('role','alert'); document.body.appendChild(t); }
-    const msg=String(m==null?'':m); const cm=/^([\s\S]*?) \(([A-Za-z][\w .:-]{0,60})\)$/.exec(msg);
-    t.textContent=cm?cm[1]:msg;
-    if(cm){ const c=document.createElement('span'); c.className='toast-code'; c.textContent='('+cm[2]+')'; t.appendChild(c); }
-    _toastSolo('toastErr'); t.classList.add('show'); clearTimeout(toastErr._h); toastErr._h=setTimeout(()=>t.classList.remove('show'),Math.max(6000,ms||0));
-  }catch(_){ try{ toast(m, 6000); }catch(__){} }
+    const parts=_errpopParts(m);
+    if(document.getElementById('toastErr')){ _ERRPOP_Q.push(parts); _errpopMore(); return; }
+    _toastSolo(''); _errpopOpen(parts);
+  }catch(_){ try{ alert(String(m==null?'':m)); }catch(__){} }
+}
+function _errpopMore(){ const el=document.querySelector('#toastErr .errpop-more'); if(el) el.textContent=_ERRPOP_Q.length?('확인을 누르면 다음 오류 '+_ERRPOP_Q.length+'건이 이어서 보여요'):''; }
+function _errpopOpen(p){
+  const ov=document.createElement('div'); ov.id='toastErr'; ov.className='errpop';
+  ov.setAttribute('role','alertdialog'); ov.setAttribute('aria-modal','true'); ov.setAttribute('aria-labelledby','errpopT'); ov.setAttribute('aria-describedby','errpopM');
+  ov.innerHTML='<div class="errpop-card"><div class="errpop-ic" aria-hidden="true">!</div><div class="errpop-t" id="errpopT"></div>'
+    +'<div class="errpop-m" id="errpopM"></div><div class="errpop-code"></div><div class="errpop-more"></div>'
+    +'<div class="errpop-btns"><button type="button" class="errpop-copy">오류 내용 복사</button><button type="button" class="errpop-ok">확인</button></div></div>';
+  ov.querySelector('.errpop-t').textContent=p.title;
+  const me=ov.querySelector('.errpop-m'); if(p.text) me.textContent=p.text; else { me.remove(); ov.removeAttribute('aria-describedby'); }
+  const cd=ov.querySelector('.errpop-code'); if(p.code) cd.textContent='('+p.code+')'; else cd.remove();
+  ov._parts=p;
+  ov.querySelector('.errpop-copy').onclick=()=>_errpopCopy(ov);
+  ov.querySelector('.errpop-ok').onclick=()=>_errpopClose(ov);
+  // 키: Enter·Space 는 포커스된 단추가 처리 · Esc 로는 닫지 않는다([확인]을 눌러야 닫힘) · 다른 창의 Esc 처리로 새지 않게 막는다
+  ov.addEventListener('keydown',e=>{ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); }
+    if(e.key==='Tab'){ const b=[...ov.querySelectorAll('button')]; const i=b.indexOf(document.activeElement); e.preventDefault(); b[(i+(e.shiftKey?b.length-1:1))%b.length].focus(); } });
+  document.body.appendChild(ov); _errpopMore();
+  // 열려 있는 동안 키보드가 뒤 화면(표 칸 등)으로 새지 않게 — 포커스가 창 밖으로 나가면 [확인]으로 되돌린다
+  if(!_errpopOpen._trap){ _errpopOpen._trap=true; document.addEventListener('focusin',e=>{ const o=document.getElementById('toastErr'); if(o&&!o._closing&&!o.contains(e.target)){ try{ o.querySelector('.errpop-ok').focus({preventScroll:true}); }catch(_){ } } },true); }
+  try{ if(document.activeElement&&document.activeElement!==document.body&&!ov.contains(document.activeElement)) document.activeElement.blur(); }catch(_){ }
+  requestAnimationFrame(()=>{ ov.classList.add('show'); try{ ov.querySelector('.errpop-ok').focus({preventScroll:true}); }catch(_){ } });
+}
+function _errpopClose(ov){
+  if(!ov||ov._closing) return; ov._closing=true; ov.classList.remove('show');
+  const done=()=>{ if(ov.parentNode) ov.remove(); const nx=_ERRPOP_Q.shift(); if(nx) _errpopOpen(nx); };
+  setTimeout(done, matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches?0:200);
+}
+function _errpopCopy(ov){
+  const p=ov._parts||{}; const btn=ov.querySelector('.errpop-copy');
+  const where=(typeof STATE!=='undefined'&&STATE&&STATE.cur&&STATE.cur.tabName)?STATE.cur.tabName:'';
+  const txt=[p.title+(p.text?' — '+p.text:''), p.code?'코드: '+p.code:'', where?'작업: '+where:'', '화면: '+(document.title||'리뷰웹시스템')+' · '+location.pathname, '시각: '+new Date().toLocaleString('ko-KR')].filter(Boolean).join('\n');
+  const ok=()=>{ if(btn){ btn.textContent='복사했어요'; setTimeout(()=>{ if(btn.isConnected) btn.textContent='오류 내용 복사'; },1600); } };
+  const fallback=()=>{ try{ const ta=document.createElement('textarea'); ta.value=txt; ta.setAttribute('readonly',''); ta.style.cssText='position:fixed;left:-9999px;top:0'; ov.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); ok(); }catch(_){ if(btn) btn.textContent='복사하지 못했어요'; } };
+  try{ if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok,fallback); else fallback(); }catch(_){ fallback(); }
 }
 function parseJwt(t){ try{ const b=atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')); return JSON.parse(new TextDecoder().decode(Uint8Array.from(b,c=>c.charCodeAt(0)))); }catch(_){ return {}; } }   // base64url + UTF-8(한글 이름) 정상 디코드
 // ── Clarity 키트 헬퍼 ──
@@ -3681,7 +3741,7 @@ async function _consumeShare(){
 //   띄운다(조용한 실패 금지 — 복사된 줄 알고 빈 메시지를 보내는 것이 가장 나쁘다).
 async function _shareLinkCopy(body, title){
   let r=null; try{ r=await api('/api/trackb/share-link',{method:'POST',body:JSON.stringify(body)}); }catch(_){ r=null; }
-  if(!r||!r.ok){ alert(_wdFail('링크를 만들지 못했습니다: ',r)); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('링크를 만들지 못했습니다: ',r)); return; }
   const url=location.origin+location.pathname+'#w='+r.code;
   if(await _copyText(url)){ _shareLinkOk('링크가 복사되었습니다'); return; }
   _shareLinkPopup(title, url, false);   // 자동 복사가 막힌 경우에만 — 손으로 복사할 길을 남긴다
@@ -3744,7 +3804,7 @@ async function copyAdvertiserLink(i){
   // ★ 미지정은 서버가 advertiser:null 로 **명시**할 때만 — 필드가 없는 응답(옛 서버 등)을 미지정으로 꾸미지 않는다.
   if(r&&r.ok&&r.advertiser===null){ alert('이 작업은 아직 업체(광고주)가 지정되지 않아 광고주 링크가 없습니다.\n업체관리에서 이 작업의 업체를 먼저 지정해 주세요.'); return; }
   const lk=r&&r.ok&&r.link;
-  if(!lk||!lk.token){ alert(_wdFail('광고주 링크를 불러오지 못했습니다: ',r)); return; }
+  if(!lk||!lk.token){ toastErr(_wdFail('광고주 링크를 불러오지 못했습니다: ',r)); return; }
   const name=(r.advertiser&&r.advertiser.name)||'업체';
   if(lk.active===false){ alert(`"${name}" 광고주 링크는 폐기된 상태라 복사하지 않았습니다.\n업체관리 → ${name} → 광고주 접속 링크에서 [다시 활성] 후 사용하세요.`); return; }
   // ★ 결정 419: 서버가 단축 코드를 주면 짧은 주소(`#k=`) — 긴 주소는 작업 이름의 `)` 에서 카톡 링크가 끊겼다.
@@ -3765,7 +3825,7 @@ async function copyFormLink(){
   copyFormLink._busy=true;
   let r=null; try{ r=await api('/api/trackb/form-link',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName})}); }catch(_){ r=null; }
   finally{ copyFormLink._busy=false; }
-  if(!(r&&r.ok&&r.code)){ alert(_wdFail('구매양식 링크를 만들지 못했습니다: ',r,'서버 오류 — 잠시 뒤 다시 시도해 주세요')); return; }
+  if(!(r&&r.ok&&r.code)){ toastErr(_wdFail('구매양식 링크를 만들지 못했습니다: ',r,'서버 오류 — 잠시 뒤 다시 시도해 주세요')); return; }
   const url=API_BASE+'/r/'+encodeURIComponent(r.code);
   if(await _copyText(url)){ _shareLinkOk('구매양식 링크가 복사되었습니다', '리뷰어에게 보내면 로그인 뒤 이 작업의 구매양식을 냅니다'); return; }
   _shareLinkPopup('구매양식 링크 — '+(t.displayName||t.tabName||''), url, false, '리뷰어에게 보내면 로그인 뒤 이 작업의 구매양식을 냅니다.');
@@ -4771,7 +4831,7 @@ async function brandAssignSave(id){
   document.querySelectorAll('#basList input[type=checkbox]').forEach(cb=>{
     if(cb.checked){ const it=items[+cb.dataset.ix]; if(it) tabs.push({sheetId:it.sheetId,tabName:it.tabName}); } });
   const r=await api('/api/trackb/brands/assign',{method:'POST',body:JSON.stringify({brandId:id,tabs})}).catch(()=>null);
-  if(!r||!r.ok) return alert(_wdErr(r,'저장에 실패했습니다.'));
+  if(!r||!r.ok) return toastErr(_wdErr(r,'저장에 실패했습니다.'));
   const m=document.getElementById('wdModal'); if(m) m.remove();
   _brandsReload();
 }
@@ -8687,7 +8747,7 @@ async function _cndSale(i){
   let j=null;
   const body=o.whole?{whole:true,paused:pause}:{optKey:o.optKey,paused:pause};   // 결정 259
   try{ j=await api(`/api/trackb/campaigns/${encodeURIComponent(cd.campaignId)}/option-pause`,{method:'POST',body:JSON.stringify(body)}); }catch(_){ j=null; }
-  if(!j||!j.ok){ alert(_wdErr(j,'처리하지 못했습니다. 잠시 후 다시 시도해주세요.')); return; }
+  if(!j||!j.ok){ toastErr(_wdErr(j,'처리하지 못했습니다. 잠시 후 다시 시도해주세요.')); return; }
   await reloadWorkdesk();
 }
 /* [미설정] 창구 — 항목마다 **이미 있는 창구**로 보낸다(새 저장 경로 0).
@@ -8795,7 +8855,7 @@ async function _cndAssignManager(value){
   document.querySelectorAll('.cndmgrbtn').forEach(b=>{ b.disabled=true; });
   try{
     const r=await api('/api/trackb/work-orders/edit',{method:'PUT',body:JSON.stringify({id,work_manager:value,manager_base_version:Number(e.syncVersion),manager_capable:1})});
-    if(!r||!r.ok){ alert(_wdErr(r,'담당자를 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.')); return; }
+    if(!r||!r.ok){ toastErr(_wdErr(r,'담당자를 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.')); return; }
     if(Array.isArray(STATE.wo)) STATE.wo=STATE.wo.map(o=>String(o.id)===id?{...o,...r.data}:o);
     // 작업을 옮긴 뒤 도착한 응답은 새 작업을 다시 그리지 않는다.
     if(STATE.cur!==t) return;
@@ -9146,10 +9206,10 @@ async function _cfApply(){
   const fails=results.filter(x=>!x.ok);
   const msg=`${cls?'분류':'상품'} ${written}건을 채웠습니다`+(fails.length?` · ${fails.length}건은 적지 않음(${esc(fails[0].message||fails[0].reason||'')})`:'');
   if(!r||!r.ok){
-    if(!done){ if(b){ b.disabled=false; b.textContent=picks.length+'건 적용'; } alert(_wdFail('적용하지 못했습니다: ',r)); return; }
+    if(!done){ if(b){ b.disabled=false; b.textContent=picks.length+'건 적용'; } toastErr(_wdFail('적용하지 못했습니다: ',r)); return; }
     picks.slice(0,done).forEach(p=>{ delete cf.picks[p.orderId]; });
     toast(msg); _cfRender();
-    alert(_wdFail('적용하지 못했습니다: ',r));
+    toastErr(_wdFail('적용하지 못했습니다: ',r));
     if(cls){ try{ if(typeof reloadWorkdesk==='function') await reloadWorkdesk(); }catch(_){ } }
     return;
   }
@@ -10070,7 +10130,7 @@ function _toast(msg){
   try{
     let el=document.getElementById('wdtoast');
     if(!el){ el=document.createElement('div'); el.id='wdtoast'; el.className='wdtoast'; document.body.appendChild(el); }
-    _toastSolo('wdtoast'); el.textContent=msg; el.classList.add('show');
+    if(typeof _toastSolo==='function') _toastSolo('wdtoast'); el.textContent=msg; el.classList.add('show');
     clearTimeout(_toast._t); _toast._t=setTimeout(()=>{ el.classList.remove('show'); }, 5200);
   }catch(_){ }
 }
@@ -12937,7 +12997,7 @@ async function _menuCloseReview(){
   STATE._reviewCloseBusy=true;
   try {
     const out=await api('/api/trackb/workdesk/review-close',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,rowId:r.id,expectedRevision:r.revision,confirm:true})});
-    if(!out||!out.ok){ alert(_wdErr(out,'종결하지 못했습니다. 새로고침 후 상태를 확인해 주세요.')); return; }
+    if(!out||!out.ok){ toastErr(_wdErr(out,'종결하지 못했습니다. 새로고침 후 상태를 확인해 주세요.')); return; }
     toast(out.alreadyClosed?'이미 미작성 종결된 행입니다.':'미작성 종결로 기록했습니다.');
     if(STATE.cur&&STATE.cur.sheetId===t.sheetId&&STATE.cur.tabName===t.tabName) await reloadWorkdesk();
   } catch (_) { alert('처리 결과를 확인하지 못했습니다. 새로고침 후 상태를 확인해 주세요.'); }
@@ -19086,7 +19146,7 @@ async function _riRouteExec(i, target, notifyMsg){
   const r=(STATE.ri||[])[i]; if(!r||!r.file_id) return;
   const res=await api('/api/trackb/review-inspect/route-manual',{method:'POST',
     body:JSON.stringify({fileId:r.file_id, target, rejectMessage:notifyMsg||'', card:_riCardOf(r,'moved')})});
-  if(!res||!res.ok){ alert(_wdFail('이동 실패: ',res)); return; }
+  if(!res||!res.ok){ toastErr(_wdFail('이동 실패: ',res)); return; }
   // 학습 결합(M3): 수동 분류 1회 = 학습 1건 — 대상 예시 슬롯에 자리가 있으면 승격 제안
   if(res.promote && confirm(`이동했습니다.\n\n이 실물을 [${res.promote.label}] 판별 예시로도 등록할까요?\n(같은 오제출을 AI가 더 정확히 잡게 됩니다)`)){
     const body = res.promote.kind==='receipt'
@@ -19094,7 +19154,7 @@ async function _riRouteExec(i, target, notifyMsg){
       : {kind:'route', key:res.promote.key, imageUrl:API_BASE+'/api/drive/image/'+r.file_id, mode:'add'};
     const pr=await api('/api/trackb/review-inspect/samples',{method:'POST',body:JSON.stringify(body)});
     if(pr&&pr.ok){ STATE._riSmpCache=null; alert('판별 예시로 등록했습니다.'); }
-    else alert(_wdFail('예시 등록 실패: ',pr));
+    else toastErr(_wdFail('예시 등록 실패: ',pr));
   }
   riCloseDetail();
   _riAfterAction(r.file_id,'ok');
@@ -19139,7 +19199,7 @@ async function _riDedupExec(i, notifyMsg){
   const res=await api('/api/trackb/review-inspect/dedup-manual',{method:'POST',
     body:JSON.stringify({fileId:r.file_id, rejectMessage:notifyMsg||'',
       card:_riCardOf(r,'duplicate',{ matchProduct: dup.matchReviewer?'':'', matchAt: dup.matchAt||null })})});
-  if(!res||!res.ok){ alert(_wdFail('제거 실패: ',res)); return; }
+  if(!res||!res.ok){ toastErr(_wdFail('제거 실패: ',res)); return; }
   riCloseDetail();
   _riAfterAction(r.file_id,'bad');
 }
@@ -19285,7 +19345,7 @@ async function riProductAutoResolve(){
     _toast(`고신뢰 상품명 ${_riN(r.processedClusters)}군집 · ${_riN(r.affected)}건 자동 통과`);
     await riOpenProductClusters();
     _riProductLab.changed=true;
-  }catch(e){_riProductLab.busy=false;alert(_wdFail('상품명 자동처리 실패: ',e));}
+  }catch(e){_riProductLab.busy=false;toastErr(_wdFail('상품명 자동처리 실패: ',e));}
 }
 
 async function riDuplicateAutoResolve(){
@@ -19310,7 +19370,7 @@ async function riDuplicateAutoResolve(){
     const dm=$('#riModal');
     if(dm&&dm.style.display==='flex'&&dm.dataset.riKind==='detail'&&doneIds.has(String(dm.dataset.riFileId||''))) riCloseDetail();
     await _loadInspect();
-  }catch(e){alert(_wdFail('확정 중복 자동처리 실패: ',e));}
+  }catch(e){toastErr(_wdFail('확정 중복 자동처리 실패: ',e));}
 }
 
 async function riProductDecide(verdict){
@@ -19330,7 +19390,7 @@ async function riProductDecide(verdict){
     if(_riProductLab.idx>=_riProductLab.clusters.length)_riProductLab.idx=Math.max(0,_riProductLab.clusters.length-1);
     _toast(`상품명 군집 ${_riN(r.affected||0)}건 처리${r.remainsOpen?` · 다른 사유 ${_riN(r.remainsOpen)}건은 계속 표시`:''}`);
     _riProductLab.busy=false;_riProductLabRender();
-  }catch(e){_riProductLab.busy=false;alert(_wdFail('상품명 판단 저장 실패: ',e));}
+  }catch(e){_riProductLab.busy=false;toastErr(_wdFail('상품명 판단 저장 실패: ',e));}
 }
 
 document.addEventListener('keydown',(e)=>{
@@ -19434,7 +19494,7 @@ document.addEventListener('keydown', (e)=>{
    오탐률 관측·상품명 별칭 학습·판별 예시 승격의 원천 신호가 된다(수동 검수 = 학습 재료). */
 async function riResolve(fileId, resolution, close){
   const r=await api('/api/trackb/review-inspect/resolve',{method:'POST',body:JSON.stringify({fileId, resolution: resolution||''})});
-  if(!r||!r.ok){ alert(_wdFail('확인 처리 실패: ',r)); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('확인 처리 실패: ',r)); return; }
   if(close) riCloseDetail();
   _riAfterAction(fileId,resolution);
 }
@@ -19511,10 +19571,10 @@ async function riBadSubmit(){
   const res=await api('/api/trackb/review-inspect/resolve',{method:'POST',
     body:JSON.stringify({fileId:r.file_id, resolution:'bad', rejectMessage:msg, card:_riCardOf(r,'reject')})});
   const p=document.getElementById('riBadPop'); if(p) p.remove();
-  if(!res||!res.ok){ alert(_wdFail('불량 처리 실패: ',res)); return; }
+  if(!res||!res.ok){ toastErr(_wdFail('불량 처리 실패: ',res)); return; }
   // ★ 조용한 미전송 금지 — 전송을 켰는데 실패했으면 반드시 말한다(확인 자체는 완료됨).
   if(send && (!res.notify || !res.notify.sent))
-    alert(_wdFail('불량으로 확인했습니다.\n⚠ 반려 안내 전송 실패: ',res.notify,'알 수 없는 오류'));
+    toastErr(_wdFail('불량으로 확인했습니다.\n⚠ 반려 안내 전송 실패: ',res.notify,'알 수 없는 오류'));
   if(st.fromDetail) riCloseDetail();
   _riAfterAction(r.file_id,'bad');
 }
@@ -19524,7 +19584,7 @@ async function riResolveAllTab(){
   const t=STATE.riTab; if(!t){ alert('작업(탭)을 먼저 선택하세요. (카드의 작업명을 누르면 선택됩니다)'); return; }
   if(!confirm(`${t.tabName}\n\n이 작업의 미확인 의심·불량 건 전부를 [정상(오탐)]으로 확인 처리합니다.\n· 상품명 의심 건은 캡처 속 표기를 인정 상품명으로 학습해 같은 오탐이 다시 나오지 않게 합니다.\n· 실제 불량이 섞여 있으면 그 건들만 먼저 [✕ 불량]으로 처리한 뒤 실행하세요.\n진행할까요?`)) return;
   const r=await api('/api/trackb/review-inspect/resolve-bulk',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,resolution:'ok'})});
-  if(!r||!r.ok){ alert(_wdFail('일괄 처리 실패: ',r)); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('일괄 처리 실패: ',r)); return; }
   alert(`일괄 확인 완료 — ${r.resolved||0}건 정상 처리${r.aliasAdded?` · 인정 상품명 ${r.aliasAdded}건 학습`:''}`);
   _loadInspect();
 }
@@ -19569,7 +19629,7 @@ async function riPromotePick(si){
     : {kind:'route', key:s.key, imageUrl, mode:'add'};
   const r=await api('/api/trackb/review-inspect/samples',{method:'POST',body:JSON.stringify(body)});
   const p=document.getElementById('riSmpPick'); if(p) p.remove();
-  if(!r||!r.ok){ alert(_wdFail('등록 실패: ',r)); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('등록 실패: ',r)); return; }
   STATE._riSmpCache=null;   // 다음에 열 때 최신 등록 상태로
   alert('판별 예시로 등록했습니다 — 다음 판정부터 이 실물이 기준에 포함됩니다.');
 }
@@ -19587,13 +19647,13 @@ async function riOpenProductNames(tOverride){
   const v = prompt(msg, cur);
   if(v===null) return;
   const s=await api('/api/trackb/review-inspect/product-names',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,text:v})});
-  if(!s||!s.ok){ alert(_wdFail('저장 실패: ',s)); return; }
+  if(!s||!s.ok){ toastErr(_wdFail('저장 실패: ',s)); return; }
   // 학습 별칭 관리(선택) — 자동 학습이지만 사람이 다듬을 수 있어야 조용한 자동수정이 아니다
   if(aliasList.length && confirm('학습된 인정 별칭도 수정할까요? (취소 = 그대로 둠)')){
     const v2 = prompt('인정 별칭 (한 줄에 하나 — 비우면 전부 삭제)', aliasList.join('\n'));
     if(v2!==null){
       const s2=await api('/api/trackb/review-inspect/product-names',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,aliases:v2})});
-      if(!s2||!s2.ok) alert(_wdFail('별칭 저장 실패: ',s2));
+      if(!s2||!s2.ok) toastErr(_wdFail('별칭 저장 실패: ',s2));
     }
   }
   _loadInspect();
@@ -19636,12 +19696,12 @@ async function riUploadSample(key, input){
     if(!s||!s.ok) throw new Error((s&&s.error)||'저장 실패');
     STATE._riSmpCache=null;
     riOpenSamples();
-  }catch(e){ alert(_wdFail('등록 실패: ',e)); } finally { input.value=''; }
+  }catch(e){ toastErr(_wdFail('등록 실패: ',e)); } finally { input.value=''; }
 }
 async function riClearSample(key, idx){
   if(!confirm('이 예시이미지 한 장을 제거할까요?')) return;
   const s=await api('/api/trackb/review-inspect/samples',{method:'POST',body:JSON.stringify({key,mode:'remove',index:idx})});
-  if(!s||!s.ok){ alert(_wdFail('제거 실패: ',s)); return; }
+  if(!s||!s.ok){ toastErr(_wdFail('제거 실패: ',s)); return; }
   STATE._riSmpCache=null;
   riOpenSamples();
 }
@@ -19675,7 +19735,7 @@ async function riReinspectTab(i){
   const body = byType ? { fileIds: byType, limit:100 }
                       : { sheetId:t.sheetId, tabName:t.tabName, limit:100 };
   const r=await api('/api/trackb/review-inspect/reinspect',{method:'POST',body:JSON.stringify(body)});
-  if(!r||!r.ok){ alert(_wdFail('재검수 실패: ',r)); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('재검수 실패: ',r)); return; }
   if(r.busy){ alert(`판정 ${r.reset||0}건을 초기화했습니다.\n검수가 이미 돌고 있어 순서대로 다시 매겨집니다(최대 10분).`); _riAfterReinspect(); return; }
   alert(`재검수 완료 — 초기화 ${r.reset||0}건 / 재판정 ${r.done||0}건 / 실패 ${r.failed||0}건`);
   _riAfterReinspect();
@@ -20556,7 +20616,7 @@ async function _auditNoCapture(){
   const b=$('#ncBtn'); if(b){ b.disabled=true; b.textContent='대조 중…'; }
   try{
     const r=await api('/api/diag/no-capture-audit?days=3&limit=300');
-    if(!r||!r.ok){ alert(_wdFail('정밀확인 실패: ',r)); return; }
+    if(!r||!r.ok){ toastErr(_wdFail('정밀확인 실패: ',r)); return; }
     // ★ 판단은 current(연결기능 배포 이후)만 본다. legacy(배포 이전)는 미링크가 정상이라
     //   합산하면 "오탐 수백 건"으로 보이지만 알림이 나간 적 없는 과거 데이터다.
     const s=r.current||r.summary||{}, lg=r.legacy||{};
@@ -20587,7 +20647,7 @@ async function _auditNoCapture(){
         ${rows?`<table class="histtable" style="margin-top:10px"><thead><tr><th>작업명</th><th>이름</th><th>제출시각</th><th>Drive 파일</th><th>판정</th></tr></thead><tbody>${rows}</tbody></table>`
               :`<div class="empty">첨부됐는데 연결만 실패한 건은 없습니다.</div>`}
       </div></div>`;
-  }catch(e){ alert(_wdFail('정밀확인 실패: ',e)); }
+  }catch(e){ toastErr(_wdFail('정밀확인 실패: ',e)); }
   finally{ if(b){ b.disabled=false; b.textContent='캡처 미첨부 정밀확인'; } }
 }
 // 확인(해결)은 전역 상태 변경이라 admin/master 전용(서버도 adminOrMaster로 강제) — staff는 열람만.
@@ -20599,13 +20659,13 @@ const _LOG_REVERTIBLE = new Set(['capture_routed']);
 async function _revertRouteLog(id){
   if(!confirm('이 캡처를 원래 칸(폴더)으로 되돌릴까요?\n\n· 파일이 원래 폴더로 이동하고 제출 원장의 슬롯도 원복됩니다.\n· 이 알림은 해결 처리됩니다.')) return;
   const r=await api('/api/trackb/reviewer-logs/route-revert',{method:'POST',body:JSON.stringify({id})});
-  if(!r||!r.ok){ alert(_wdFail('되돌리기 실패: ',r)); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('되돌리기 실패: ',r)); return; }
   await _loadLogs();
 }
 async function _cancelLogOrder(id){
   if(!confirm('이 주문을 취소 처리할까요?\n\n· 시트에 다시 기록되지 않습니다.\n· 시트에 행이 남아 있으면 그 행을 비웁니다(다른 사람이 이미 쓴 행은 건드리지 않습니다).\n· 서버에서 취소 상태로 확정됩니다.')) return;
   const r=await api('/api/trackb/reviewer-logs/cancel-order',{method:'POST',body:JSON.stringify({id})});
-  if(!r||!r.ok){ alert(_wdFail('취소 처리 실패: ',r)); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('취소 처리 실패: ',r)); return; }
   await _loadLogs();
 }
 async function _resolveLog(id){
@@ -20780,7 +20840,7 @@ function _toggleSysRow(id){
 async function _sysSetStatus(id,status){
   if(status==='ignored' && !confirm('이 오류를 무시로 처리할까요?\n\n· 목록 기본(미해결)에서 빠집니다.\n· 같은 유형이 또 발생해도 새 알림을 만들지 않고 횟수만 누적합니다.')) return;
   const r=await api('/api/trackb/error-logs/status',{method:'POST',body:JSON.stringify({id,status})});
-  if(!r||!r.ok){ alert(_wdFail('상태 변경 실패',r)); return; }
+  if(!r||!r.ok){ toastErr(_wdFail('상태 변경 실패',r)); return; }
   await _loadSysLogs();
 }
 /** 공유용 진단 정보 복사 — 상태는 바꾸지 않는다(읽기 전용 동작). */

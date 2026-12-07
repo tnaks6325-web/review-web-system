@@ -107,21 +107,39 @@ t('② 작업보드 문장 조립 — _wdErr(src, 대신말) · _wdFail(앞말, 
   assert.ok(!/Failed to fetch|Unexpected token/.test(F('다운로드 실패: ', new SyntaxError("Unexpected token '<'"))));
 });
 
-t('③ 실패 알림 모양 — 빨강 · 6초 · role=alert · 코드 작은 글자 · 열린 창 위', () => {
-  assert.ok(/\.toast-err\{[^}]*background:#d70015;[^}]*z-index:100500;/.test(WD));
-  assert.ok(/\.toast-err \.toast-code\{font-size:11px;/.test(WD));
-  const fn = wdFn('toastErr');
-  assert.ok(/setAttribute\('role','alert'\)/.test(fn) && /Math\.max\(6000,ms\|\|0\)/.test(fn) && /toast-code/.test(fn));
-  assert.ok(/\.toast\{position:fixed;[^}]*z-index:100500;/.test(WD), '성공 토스트도 열린 창 위');
-  assert.ok(/\.wdtoast\{position:fixed;[^\n]*z-index:100500;/.test(WD), '아래 안내 토스트도 열린 창 위');
-  // 사용자 확정 2026-12-08: 모든 알림은 화면 한가운데 · 셋이 겹치지 않게 나중 것 하나만
-  assert.ok(/\.toast\{position:fixed;top:50%;left:50%;transform:translate\(-50%,-50%\);/.test(WD), '성공 알림 가운데');
-  assert.ok(/\.toast-err\{position:fixed;top:50%;left:50%;transform:translate\(-50%,-50%\);/.test(WD), '실패 알림 가운데');
-  assert.ok(/\.wdtoast\{position:fixed;left:50%;top:50%;transform:translate\(-50%,-50%\)/.test(WD) && /\.wdtoast\.show\{opacity:1;transform:translate\(-50%,-50%\)\}/.test(WD), '안내 알림 가운데');
+t('③ 오류 창 — 한가운데 · 부드럽게 나타남/사라짐 · [확인]을 눌러야 닫힘 · [오류 내용 복사] · 코드 작은 글자 · 열린 창 위', () => {
+  // 사용자 확정 2026-12-08: 빨간 상자 6초(나.1) → 오류 창(페이드 · 크게 · 확인으로만 닫힘 · 복사/확인 두 단추)
+  assert.ok(/\.errpop\{position:fixed;inset:0;z-index:100500;display:flex;align-items:center;justify-content:center;[^}]*opacity:0;transition:opacity \.2s ease;pointer-events:none\}/.test(WD), '한가운데 · 페이드');
+  assert.ok(/\.errpop\.show\{opacity:1;pointer-events:auto\}/.test(WD) && /\.errpop-card\{width:min\(460px,92vw\);/.test(WD), '크기 · 사라지는 동안엔 클릭을 막지 않음');
+  assert.ok(/@media\(prefers-reduced-motion:reduce\)\{\.errpop,\.errpop-card\{transition:none\}\}/.test(WD));
+  const open = wdFn('_errpopOpen');
+  assert.ok(/role','alertdialog'/.test(open) && /오류 내용 복사<\/button><button type="button" class="errpop-ok">확인<\/button>/.test(open), '두 단추');
+  assert.ok(/textContent=p\.title/.test(open) && /me\.textContent=p\.text/.test(open) && !/innerHTML=[^'\n]*p\./.test(open), '글은 textContent 로만(서버 문장 HTML 해석 금지)');
+  assert.ok(/e\.key==='Escape'\)\{ e\.preventDefault\(\); e\.stopPropagation\(\); \}/.test(open), 'Esc 로는 닫히지 않는다');
+  assert.ok(!/ov\.onclick|addEventListener\('click',e=>\{ if\(e\.target===ov/.test(open), '바깥 클릭으로 닫히지 않는다');
+  assert.ok(!/setTimeout\([^)]*_errpopClose/.test(WD) && !/toastErr\._h/.test(WD), '시간이 지나도 저절로 닫히지 않는다');
+  const err = wdFn('toastErr');
+  assert.ok(/_ERRPOP_Q\.push\(parts\)/.test(err), '열린 동안 온 오류는 줄 세운다(놓치지 않게)');
+  assert.ok(/const nx=_ERRPOP_Q\.shift\(\); if\(nx\) _errpopOpen\(nx\)/.test(wdFn('_errpopClose')));
+  const cp = wdFn('_errpopCopy');
+  assert.ok(/navigator\.clipboard/.test(cp) && /execCommand\('copy'\)/.test(cp) && /'코드: '\+p\.code/.test(cp) && /복사했어요/.test(cp));
+  // 문장 나누기 — vm
+  const c = {}; vm.createContext(c); vm.runInContext(wdFn('_errpopParts') + ';this.f=_errpopParts;', c);
+  const P = (m) => JSON.parse(JSON.stringify(c.f(m)));
+  assert.deepStrictEqual(P('편집 실패 — 이 줄을 찾지 못했어요. 새로고침한 뒤 다시 해 주세요. (row_not_found)'),
+    { title: '편집 실패', text: '이 줄을 찾지 못했어요. 새로고침한 뒤 다시 해 주세요.', code: 'row_not_found', raw: '편집 실패 — 이 줄을 찾지 못했어요. 새로고침한 뒤 다시 해 주세요. (row_not_found)' });
+  assert.deepStrictEqual(P('⚠ 삭제 실패').title, '삭제 실패');
+  assert.deepStrictEqual(P('작업을 찾지 못했습니다'), { title: '작업을 찾지 못했습니다', text: '', code: '', raw: '작업을 찾지 못했습니다' });
+  assert.deepStrictEqual(P('').title, '처리하지 못했어요');
+  assert.deepStrictEqual(P('마감 실패 (weird_code)'), { title: '마감 실패', text: '', code: 'weird_code', raw: '마감 실패 (weird_code)' });
+  // 알림 자리·층
+  assert.ok(/\.toast\{position:fixed;top:50%;left:50%;transform:translate\(-50%,-50%\);[^}]*z-index:100500;/.test(WD), '성공 알림 가운데 · 창 위');
+  assert.ok(/\.wdtoast\{position:fixed;left:50%;top:50%;transform:translate\(-50%,-50%\)[^\n]*z-index:100500;/.test(WD) && /\.wdtoast\.show\{opacity:1;transform:translate\(-50%,-50%\)\}/.test(WD), '안내 알림 가운데');
   const CC = fs.readFileSync(path.join(FE, 'js', 'campaign-cards.js'), 'utf8');
   assert.ok(/\.cae-toast\{position:fixed;left:50%;top:50%;transform:translate\(-50%,-50%\);/.test(CC), '공고 편집 알림 가운데');
-  assert.ok(/function _toastSolo\(keep\)/.test(WD));
-  for (const f of ['toast', '_toast', 'toastErr']) assert.ok(/_toastSolo\(/.test(wdFn(f)), f + ' 가 다른 알림을 내린다');
+  assert.ok(/if \(isErr && typeof window !== 'undefined' && typeof window\.toastErr === 'function'\) \{ window\.toastErr\(/.test(CC), '공고 편집 실패도 오류 창');
+  for (const f of ['toast', '_toast']) assert.ok(/_toastSolo\(/.test(wdFn(f)), f + ' 가 다른 검은 알림을 내린다');
+  assert.ok(/\['toast','wdtoast'\]\.forEach/.test(wdFn('_toastSolo')), '오류 창은 검은 알림이 내리지 않는다');
   const zs = (WD.match(/z-index:\s*(\d+)/g) || []).map(s => +s.replace(/\D/g, '')).filter(z => z !== 100500);
   assert.ok(Math.max(...zs) < 100500, '알림보다 위에 있는 층 없음 ' + Math.max(...zs));
 });

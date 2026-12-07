@@ -48,6 +48,6 @@ const cd={campaignId:42,optionSales:Array.from({length:24},(_,i)=>({optKey:'상�
  assert.doesNotMatch(c._cndSalesRow(c.STATE.wd.condition),/cndsalenm|cndsalestoggle/,'whole campaign keeps unnamed single action');
  await c._cndSale(0);assert.deepEqual(c.calls.at(-1).body,{whole:true,paused:true});
  const n=c.calls.length;c.confirm=()=>false;await c._cndSale(0);assert.equal(c.calls.length,n,'cancel confirmation never submits');
- c.confirm=()=>true;c.api=async()=>({ok:false,error:'권한 없음'});let alert='';c.alert=m=>alert=m;const reloads=c.reloads;await c._cndSale(0);assert.equal(alert,'권한 없음');assert.equal(c.reloads,reloads,'denied request does not redraw as success');
+ c.confirm=()=>true;c.api=async()=>({ok:false,error:'권한 없음'});let alert='';c.alert=m=>alert=m;c.toastErr=m=>alert=m;   /* 결정 469: 실패 alert → 오류 창 */const reloads=c.reloads;await c._cndSale(0);assert.equal(alert,'권한 없음');assert.equal(c.reloads,reloads,'denied request does not redraw as success');
  console.log('PASS collapsed/expanded/redraw/task isolation, 0/1/24, urgent order/original-index actions, readonly/advertiser, whole campaign, cancel/denied');
 })().catch(e=>{console.error(e);process.exitCode=1;});

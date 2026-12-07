@@ -10,7 +10,7 @@ function setup(){
  const t={sheetId:'FAKE',tabName:'가짜 작업',tabGid:'FAKE'},cd={workOrderId:'wo_FAKE',manager:{adminNick:''},managerEdit:{capable:true,workOrderId:'wo_FAKE',syncVersion:19}};
  const log={writes:[],alerts:[],rendered:[],toasts:[]},buttons=[{},{}];
  const x={STATE:{cur:t,wd:{condition:cd},canEdit:true,role:'master',wo:[{id:'wo_FAKE',work_manager:'랜덤'}]},Number,String,Set,Array,JSON,
- document:{querySelectorAll:()=>buttons},alert:m=>log.alerts.push(m),_toast:m=>log.toasts.push(m),...wdErrSandbox({onErr:m=>log.toasts.push(m)}),renderWorkdesk:w=>log.rendered.push(w),
+ document:{querySelectorAll:()=>buttons},alert:m=>log.alerts.push(m),_toast:m=>log.toasts.push(m),...wdErrSandbox({onErr:m=>log.alerts.push(m)}),renderWorkdesk:w=>log.rendered.push(w),
  api:async(url,opts)=>{if(opts&&opts.method==='PUT'){log.writes.push(JSON.parse(opts.body));return {ok:true,data:{id:'wo_FAKE',work_manager:'박세희'}};}return {ok:true,condition:{manager:{adminNick:'만두'}}};}};
  vm.createContext(x);vm.runInContext(code,x);return {x,cd,t,log,buttons};
 }

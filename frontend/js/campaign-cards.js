@@ -1287,6 +1287,8 @@
 
   function _toast(msg, isErr) {
     _injectStyles();
+    // 결정 469: 직원 작업보드에 실려 있으면 실패는 그 화면의 오류 창 한 벌로([확인]을 눌러야 닫힘)
+    if (isErr && typeof window !== 'undefined' && typeof window.toastErr === 'function') { window.toastErr(String(msg == null ? '' : msg)); return; }
     const t = document.createElement('div');
     t.className = 'cae-toast' + (isErr ? ' err' : '');
     t.textContent = msg;
