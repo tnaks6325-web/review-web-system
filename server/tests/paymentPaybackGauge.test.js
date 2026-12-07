@@ -30,8 +30,8 @@ const G = { contract_total: 301456420, contract_count: 91, paid_product: 2081317
 const GH = { outside: 34547916, rest: 58776238, outside_kbank: 32931516, outside_hana: 1616400, hana_from: '2026-10-01', hana_through: '2026-10-23' };
 
 // 기준점 전/후 칸(인트라넷 baseline_date) — 옛 인트라넷은 전부 없다 → null
-const NB = { baseline_date: null, outside_kbank_before: null, outside_kbank_after: null, outside_hana_before: null, outside_hana_after: null };
-const GB = { baseline_date: '2026-11-30', outside_kbank_before: 30000000, outside_kbank_after: 2931516, outside_hana_before: 1000000, outside_hana_after: 616400 };
+const NB = { baseline_date: null, outside_kbank_before: null, outside_kbank_after: null, outside_hana_before: null, outside_hana_after: null, kbank_covered_to: null, hana_covered_to: null };
+const GB = { baseline_date: '2026-11-30', outside_kbank_before: 30000000, outside_kbank_after: 2931516, outside_hana_before: 1000000, outside_hana_after: 616400, kbank_covered_to: '2026-12-05', hana_covered_to: '2026-12-03' };
 
 function freshSvc() {
   const p = require.resolve('../src/services/trackB.service');
@@ -65,12 +65,12 @@ function freshSvc() {
       global.fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, gauge: { ...G, ...GH, ...extra } }) });
       return (await freshSvc().intranetPaybackGauge({ force: true })).gauge;
     };
-    const pick = g => ({ baseline_date: g.baseline_date, outside_kbank_before: g.outside_kbank_before, outside_kbank_after: g.outside_kbank_after, outside_hana_before: g.outside_hana_before, outside_hana_after: g.outside_hana_after });
-    assert.deepEqual(pick(await get(GB)), GB, '새 키 5개를 그대로 옮긴다');
+    const pick = g => ({ baseline_date: g.baseline_date, outside_kbank_before: g.outside_kbank_before, outside_kbank_after: g.outside_kbank_after, outside_hana_before: g.outside_hana_before, outside_hana_after: g.outside_hana_after, kbank_covered_to: g.kbank_covered_to, hana_covered_to: g.hana_covered_to });
+    assert.deepEqual(pick(await get(GB)), GB, '새 키 7개를 그대로 옮긴다');
     assert.deepEqual(pick(await get({})), NB, '구버전 인트라넷(키 없음) → 전부 null');
-    assert.deepEqual(pick(await get({ baseline_date: '2026-11-30T00:00:00Z', outside_kbank_before: '100', outside_kbank_after: NaN, outside_hana_before: Infinity, outside_hana_after: null })), NB, '이상한 값 → null');
-    assert.deepEqual(pick(await get({ baseline_date: '2026/11/30' })), NB, '날짜 모양 아님 → null');
-    assert.deepEqual(pick(await get({ baseline_date: 20261130, outside_hana_after: {} })), NB, '문자열이 아닌 날짜 · 객체 → null');
+    assert.deepEqual(pick(await get({ baseline_date: '2026-11-30T00:00:00Z', outside_kbank_before: '100', outside_kbank_after: NaN, outside_hana_before: Infinity, outside_hana_after: null, kbank_covered_to: '2026-12-05T00:00:00Z', hana_covered_to: 20261203 })), NB, '이상한 값 → null');
+    assert.deepEqual(pick(await get({ baseline_date: '2026/11/30', kbank_covered_to: '2026/12/05', hana_covered_to: '' })), NB, '날짜 모양 아님 → null');
+    assert.deepEqual(pick(await get({ baseline_date: 20261130, outside_hana_after: {}, kbank_covered_to: {}, hana_covered_to: ['2026-12-03'] })), NB, '문자열이 아닌 날짜 · 객체 → null');
     assert.equal((await get({ ...GB, outside_kbank_before: 0 })).outside_kbank_before, 0, '0 은 0 으로 둔다(모름이 아님)');
   });
 

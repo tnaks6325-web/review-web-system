@@ -14809,7 +14809,9 @@ function _pmGaugeHtml(){
     const kb=G.outside_kbank_before, ka=G.outside_kbank_after, hb=H?G.outside_hana_before:0, ha=H?G.outside_hana_after:0;
     const split=(k,h)=>H?`케이뱅크 ${_pmNum(k)}원 · 하나은행 ${_pmNum(h)}원`:'케이뱅크';
     // 기준점 뒤 날의 실제 내역을 아직 안 받았으면 0 이 아니라 「확인 전」 — 받지 못한 것을 없다고 꾸미지 않는다(결정 296)
-    const notYet=[(G.through||'')>G.baseline_date?'':'케이뱅크', H&&!((G.hana_through||'')>G.baseline_date)?'하나은행':''].filter(Boolean);
+    // 판정은 「받은 마지막 날」(covered_to) — 거래가 없는 날도 받기는 끝났을 수 있다. 옛 인트라넷이면 거래 있는 마지막 날(through)로.
+    const upto=(c,t)=>typeof c==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(c)?c:(t||'');
+    const notYet=[upto(G.kbank_covered_to,G.through)>G.baseline_date?'':'케이뱅크', H&&!(upto(G.hana_covered_to,G.hana_through)>G.baseline_date)?'하나은행':''].filter(Boolean);
     return { thru:md(d0), from:md(d1), before:kb+hb, after:ka+ha, unknown:notYet.length>0,
       beforeSub:`${md(d0)}까지 지난 일 · ${split(kb,hb)}`,
       afterSub:notYet.length?`${md(d1)} 뒤 ${notYet.join(' · ')} 내역을 아직 받지 않았습니다`:ka+ha?`${md(d1)}부터 · ${split(ka,ha)}`:`${md(d1)}부터 없음` };
