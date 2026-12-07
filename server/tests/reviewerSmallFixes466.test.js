@@ -41,10 +41,16 @@ t('④ 리뷰어 화면 용어 — 구매캡처 · 리뷰내역 · 1:1문의 · 
   const FILES = ['index.html', 'search.html', 'campaign.html', 'recruit.html', 'api.js', 'js/search-app.js', 'js/campaign-cards.js',
     'js/campaign-workdetail.js', 'js/reviewer-purchase-capture.js', 'js/reviewer-cs.js', 'js/reviewer-history-loader.js', 'js/dual-channel-purchase.js'];
   const OLD = /구매사진|구매 캡처|구매캡쳐|리뷰 내역|1:1 문의|내 정보|② 리뷰 제출|>리뷰 제출하기</g;
-  const strip = (s) => s.replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:'"\\/])\/\/[^\n]*/g, '$1');
+  // 주석만 걷어낸다 — 「image/*」 같은 문자열 속 /* 를 주석 시작으로 오인하면 그 뒤 화면 문구가 통째로 검사에서 빠진다(실제로 밟았다)
+  const stripJs = (s) => s.replace(/(^|[\s;{}(),])\/\*[\s\S]*?\*\//g, '$1').replace(/(^|[\s;{}(),])\/\/[^\n]*/g, '$1');
   const left = [];
   for (const f of FILES) {
-    const hits = strip(fs.readFileSync(path.join(FE, f), 'utf8')).match(OLD) || [];
+    let src = fs.readFileSync(path.join(FE, f), 'utf8');
+    if (f.endsWith('.html')) {
+      src = src.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, ' ')
+        .replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script>)/g, (m, a, b, c) => a + stripJs(b) + c);
+    } else src = stripJs(src);
+    const hits = src.match(OLD) || [];
     if (hits.length) left.push(f + ':' + hits.join(','));
   }
   assert.deepStrictEqual(left, [], '옛 표기가 남은 화면 문구');
