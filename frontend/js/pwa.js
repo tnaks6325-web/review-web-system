@@ -132,12 +132,17 @@
 })();
 
 /* ══════════════════════════════════════════════════════════════
-   ★ 결정 454 — 새 배포 알림 (L4)  (위 인앱 브라우저 부분과 상관없는 따로 구분된 함수 묶음 — 파일 맨 끝)
+   ★ 결정 454 — 새 배포 알림 (L4 · 보강 2026-12-04)  (위 인앱 브라우저 부분과 상관없는 따로 구분된 함수 묶음 — 파일 맨 끝)
    며칠씩 켜 둔 홈 화면 앱은 배포 뒤에도 어제의 화면 코드로 돈다. 앱이 앞으로 돌아왔을 때(visibilitychange · 10분 이상 간격 ·
-   앞에 있는 동안은 30분마다) 이 화면 HTML 의 표식(ETag)이 처음 열 때와 달라졌으면, 또는 서비스워커가 바뀌어 넘어가면(controllerchange)
+   앞에 있는 동안은 30분마다) 이 화면이 처음 열 때와 달라졌으면, 또는 서비스워커가 바뀌어 넘어가면(controllerchange)
    「새 버전이 있어요 — 새로고침」 작은 안내를 띄운다.
+   ★ 무엇으로 비교하나(보강): ① 이 화면 HTML 의 표식(ETag/Last-Modified)이 있으면 그것(HEAD · 1순위).
+     ② ★ 운영 Cloudflare Pages 는 HTML 에 표식을 주지 않는다(실측 2026-12-04) → 표식이 없으면 같은 화면을 cache:'no-store' 로 GET 해서
+       **처음 열린 화면(DOM)에 없던 항목**이 하나라도 있으면 알린다. 항목 = <script src>·<link href> 의 쓴 그대로의 주소(?v= 포함) ·
+       직접 쓴 <script>·<style> 글자의 짧은 해시(FNV). 기준을 서버 글자가 아니라 DOM 에서 잡으므로 시작할 때 따로 받지 않는다.
+       앱이 나중에 DOM 에 더한 것은 「기준에 더 있는 쪽」이라 무시 · 우리 pwa.js 를 싣지 않은 응답(접속 포털 등)은 무시.
    ★ 스스로 새로고침하지 않는다 — 쓰던 입력·고른 사진·제출 중인 건을 잃을 수 있다. 눌러야만 새로고침하고, [나중에]로 닫을 수 있다(같은 배포로는 다시 안 뜬다).
-   ★ 표식을 못 읽거나 확인이 실패하면 아무 일도 하지 않는다(fail-silent) · 구매양식 틀(iframe) 안에서는 하지 않는다 · 서버 호출 0(자기 화면 HEAD 한 번뿐).
+   ★ 표식을 못 읽거나 확인이 실패하면 아무 일도 하지 않는다(fail-silent) · 구매양식 틀(iframe) 안에서는 하지 않는다 · 서버 API 호출 0(자기 화면 정적 파일 GET 한 번 — 압축 전송 14~90KB).
    ══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
@@ -150,7 +155,8 @@
   var TICK_MS = 30 * 60 * 1000;       // 계속 앞에 켜 둔 앱의 확인 간격
   var sw = navigator.serviceWorker || null;
   var hadController = !!(sw && sw.controller);   // 처음 설치(제어권 최초 획득)와 구분 — 그때는 안내하지 않는다
-  var base = '';                      // 이 화면을 열 때의 표식
+  var base = '';                      // 이 화면을 열 때의 표식(ETag 등 · 호스트가 안 주면 빈 값 → 내용 비교)
+  var baseItems = null;               // 이 화면을 열 때의 항목 목록(DOM 에서 · 내용 비교의 기준)
   var lastAt = Date.now();
   var shown = false;
   var dismissedFor = '';
@@ -166,6 +172,56 @@
     return Promise.resolve()
       .then(function () { return fetch(location.pathname, { method: 'HEAD', cache: 'no-store', credentials: 'same-origin' }); })
       .then(function (res) { return (res && res.ok) ? stampOf(res) : ''; })
+      .catch(function () { return ''; });
+  }
+
+  // ── 화면 내용 비교(표식이 없는 호스트용) ──
+  function fnv(str) {                 // 32비트 FNV-1a — 글자 길이를 함께 적어 우연히 같아질 일을 더 줄인다
+    var h = 0x811c9dc5;
+    for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0; }
+    return h.toString(36) + '.' + str.length;
+  }
+  function itemsOf(root) {            // 화면(DOM 또는 받은 글자를 해석한 문서)의 항목 → { 항목: 1 } · 못 읽으면 null
+    try {
+      var list = root.querySelectorAll('script,link,style'), out = {}, n = 0;
+      for (var i = 0; i < list.length; i++) {
+        var el = list[i], tag = String(el.tagName || '').toLowerCase(), v;
+        if (tag === 'script') {
+          v = el.getAttribute('src');
+          if (v) out['s:' + v] = 1;
+          else if ((v = String(el.textContent || '').replace(/\r\n?/g, '\n')).replace(/\s+/g, '')) out['i:' + fnv(v)] = 1;
+        } else if (tag === 'link') {
+          v = el.getAttribute('href'); if (v) out['l:' + v] = 1;
+        } else if (tag === 'style') {
+          v = String(el.textContent || '').replace(/\r\n?/g, '\n'); if (v.replace(/\s+/g, '')) out['c:' + fnv(v)] = 1;
+        } else continue;
+        n++;
+      }
+      return n ? out : null;
+    } catch (_) { return null; }
+  }
+  function captureBase() { if (!baseItems) baseItems = itemsOf(document); }
+  // 같은 화면(주소만 — ?id= 같은 쿼리는 HTML 이 같아 뺀다)을 새로 받아, 기준에 없던 항목이 있으면 그 목록의 지문을, 없으면 '' 를 돌려준다
+  function contentProbe() {
+    return Promise.resolve()
+      .then(function () {
+        if (!baseItems || typeof DOMParser !== 'function') return null;
+        return fetch(location.pathname, { cache: 'no-store', credentials: 'same-origin' });
+      })
+      .then(function (res) { return (res && res.ok && typeof res.text === 'function') ? res.text() : ''; })
+      .then(function (text) {
+        if (!text) return '';
+        var items = itemsOf(new DOMParser().parseFromString(text, 'text/html'));
+        if (!items) return '';
+        var ours = false, fresh = [], k;
+        for (k in items) {
+          if (/^s:(.*\/)?pwa\.js(\?|$)/.test(k)) ours = true;
+          if (!baseItems[k]) fresh.push(k);
+        }
+        if (!ours || !fresh.length) return '';      // 우리 화면이 아니거나(접속 포털 등) 새로운 게 없다
+        fresh.sort();
+        return 'c:' + fnv(fresh.join('\n'));
+      })
       .catch(function () { return ''; });
   }
 
@@ -205,10 +261,9 @@
   function check() {
     lastAt = Date.now();
     try { if (sw && sw.getRegistration) sw.getRegistration().then(function (r) { if (r && r.update) r.update().catch(noop); }).catch(noop); } catch (_) { noop(); }
-    probe().then(function (s) {
-      if (!s) return;
-      if (!base) { base = s; return; }    // 처음 표식을 못 잡았으면 이번 것을 기준으로(그 사이 배포는 놓칠 수 있음 — 오탐보다 낫다)
-      if (s !== base) notify(s);
+    // 표식이 있는 호스트(ETag)면 가벼운 HEAD, 없는 호스트(운영 Cloudflare Pages)면 내용 비교
+    (base ? probe() : contentProbe()).then(function (s) {
+      if (s && s !== base) notify(s);
     });
   }
   function onBack() {
@@ -217,8 +272,9 @@
     check();
   }
 
-  // 기준 표식 — 화면이 다 열린 뒤 조용히(첫 화면 요청을 늦추지 않는다)
-  function arm() { setTimeout(function () { probe().then(function (s) { if (s && !base) base = s; }); }, 2000); }
+  // 기준 — 항목은 화면이 다 열렸을 때 DOM 에서(받지 않음) · 표식은 다 열린 뒤 조용히 HEAD 한 번(첫 화면 요청을 늦추지 않는다)
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', captureBase); else captureBase();
+  function arm() { captureBase(); setTimeout(function () { probe().then(function (s) { if (s && !base) base = s; }); }, 2000); }
   if (document.readyState === 'complete') arm(); else window.addEventListener('load', arm);
 
   document.addEventListener('visibilitychange', onBack);

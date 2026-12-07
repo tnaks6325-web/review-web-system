@@ -196,7 +196,8 @@ async function e2e() {
     title: '가짜식당 마감점 방문 체험', participation_mode: true, status: 'active', work_kind: 'booking',
     linked_sheet_id: sheetId, linked_tab_name: tab, linked_tab_gid: gid, source_work_order_id: wo.id,
     recruit_total: 6, daily_limit: 6, max_slots: 6, hold_ttl_min: 20, review_fee: 5000,
-    window_start: '00:00', window_end: '23:59', close_buffer_min: 0, skip_weekends: false, multi_account_mode: false,
+    // ★ 종일 오픈 = '24:00'(자정 종료 창 — 서비스가 1440분으로 받는다). '23:59' 로 두면 KST 23:59:00~23:59:59 에 게이트가 daily_done 으로 닫혀(분 단위 비교) 그 1분에 도는 CI 가 깜빡였다(2026-12-07 23:59:46 KST 실측).
+    window_start: '00:00', window_end: '24:00', close_buffer_min: 0, skip_weekends: false, multi_account_mode: false,
     thumbnail_url: '', review_type: '', review_type_mix: [], delivery_type: '', channel: '네이버',
     transfer_bank: 'kbank', transfer_memo: '인애드', work_detail: { guide: '방문 후 솔직한 리뷰를 남겨 주세요.' },
     options: [{ optKey: '가짜식당 마감점', productName: '가짜식당 마감점', unitKind: 'product', payAmount: 25000, recruitTotal: 6, dailyLimit: 0,

@@ -3,7 +3,7 @@
  *
  *   M1a 리뷰어 홈 모집 목록은 화면으로 「돌아오면」 다시 받는다 — 저장된 화면 복원(pageshow persisted · 휴대폰 [뒤로])과
  *       30초 넘게 가려졌다가 다시 보일 때(visibilitychange). 짧게 가렸다 오면 안 받는다 · 겹쳐 와도 한 번 ·
- *       옛 신청칸에 쓰는 중이면 안 받는다 · 재참여 대기(재참여 조회)도 다시 묻는다 · 실패하면 보던 목록 그대로(결정 359) ·
+ *       (결정 470: 옛 신청칸을 걷어 「신청칸에 쓰는 중이면 안 받는다」 보류도 없앴다) · 재참여 대기(재참여 조회)도 다시 묻는다 · 실패하면 보던 목록 그대로(결정 359) ·
  *       받는 동안 목록을 비우지 않고 보던 자리(스크롤)도 그대로.
  *   M1b 공고 화면 위쪽 ← = 리뷰어 홈·공유 목록에서 들어왔으면 그 칸으로 되돌아간다(history.go · 기록 칸 0 · 보던 자리) ·
  *       아니면(바로 연 링크·다른 사이트·기록 없음) 홈을 replace(새 칸 0). 규칙은 도우미 RhSheetBack.back 한 곳(결정 413 규칙 5 와 같은 판단).
@@ -234,7 +234,7 @@ function homeBlock() {
   assert.ok(a >= 0 && b > a, 'index.html 에 결정 434 블록(돌아오면 다시 받기)이 있어야 한다');
   return HOME.slice(a, b);
 }
-function homeWorld({ formOpen = false, loadImpl } = {}) {
+function homeWorld({ loadImpl } = {}) {
   const listeners = { win: {}, doc: {} };
   let now = 1_000_000;
   const log = { loads: 0 };
@@ -244,7 +244,7 @@ function homeWorld({ formOpen = false, loadImpl } = {}) {
     document: {
       visibilityState: 'visible', hidden: false,
       addEventListener(t, fn) { (listeners.doc[t] = listeners.doc[t] || []).push(fn); },
-      querySelectorAll: (sel) => (sel.includes('rc-inline-form') && formOpen ? [{ style: { display: 'block' }, getClientRects: () => [1] }] : []),
+      querySelectorAll: () => [],
     },
     window: { addEventListener(t, fn) { (listeners.win[t] = listeners.win[t] || []).push(fn); } },
     loadRecruitPreview: loadImpl || (async () => { log.loads++; }),
@@ -294,12 +294,12 @@ test('VM M1a 복원(pageshow)과 다시 보임(visibilitychange)이 겹쳐 와�
   assert.strictEqual(h.log.loads, 2, '끝난 뒤엔 다시 받을 수 있다');
 });
 
-test('VM M1a 옛 신청칸(이름·연락처)을 쓰는 중이면 다시 그리지 않는다(입력이 지워지지 않게)', async () => {
-  const h = homeWorld({ formOpen: true });
+test('VM M1a (결정 470) 옛 신청칸이 없으니 「신청칸을 연 채면 다시 그리지 않는다」 보류도 없다 — 돌아오면 받는다', async () => {
+  assert.ok(!/_rcInlineFormOpen|rc-inline-form/.test(HOME), '신청칸 보류 코드가 남아 있다');
+  const h = homeWorld();
   h.fireWin('pageshow', { persisted: true });
-  h.setVis('hidden'); h.adv(60_000); h.setVis('visible');
   await h.tick();
-  assert.strictEqual(h.log.loads, 0);
+  assert.strictEqual(h.log.loads, 1);
 });
 
 test('VM M1a 다시 받다 실패해도 보던 목록 그대로(결정 359 · 진짜 loadRecruitPreview)', async () => {
