@@ -50,7 +50,7 @@ ok('버튼 출력 순서는 요청한 2열×3행 순서다',
 ok('캡처가 없으면 구매캡처보기 버튼을 비활성화한다',
   /class="part-info-btn capture" disabled/.test(render));
 ok('다건 리뷰 제출은 기존처럼 참여 건을 하나씩 선택한다',
-  /_partInfoSubmit\(' \+ i \+ '\)/.test(render) && /이 참여 건만 리뷰 제출/.test(render));
+  /_partInfoSubmit\(' \+ i \+ '\)/.test(render) && /이 참여 건만 리뷰제출/.test(render));
 ok('제출완료 현금영수증 버튼은 대기 항목이 있을 때만 보인다',
   /if \(submitItems\.length === 1\)[\s\S]*?현금영수증 제출하기/.test(render) &&
   /else if \(submitItems\.length > 1\)/.test(render));

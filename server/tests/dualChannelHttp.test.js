@@ -87,7 +87,7 @@ for (const field of ['status', 'statusCode']) {
         assert.equal(result.status, status);
         assert.deepEqual(result.body, {
           ok: false, code: 'dual_purchase_failed',
-          error: '구매사진을 처리하지 못했습니다. 잠시 후 다시 시도해주세요.',
+          error: '구매캡처를 처리하지 못했습니다. 잠시 후 다시 시도해주세요.',
         });
       });
     });

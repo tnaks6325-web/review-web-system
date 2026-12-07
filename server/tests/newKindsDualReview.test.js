@@ -79,7 +79,7 @@ const partialServer = () => stagingServer({ 'review-complete': () => ({ ok: true
 test('L4: 동시진행 부분 제출 — 머리글 「일부만 제출됐어요」 · 본문 「아직 쿠팡 리뷰가 안 올라갔어요」(이/가) · 「을(를)」·「제출 완료」 없음', async () => {
   const r = await runReviewSlots(searchSource(), { item: dualItem(), slots: dualSlots(), filesBySlot: { review: [{ b64: 'QUFB', type: 'image/png', size: 3 }] }, fetchImpl: partialServer(), modal: true });
   const html = r.nodes.successMessage.innerHTML;
-  assert.match(html, /아직 쿠팡 리뷰가 안 올라갔어요/); assert.match(html, /리뷰 내역에서 이 건을 다시 열어/);
+  assert.match(html, /아직 쿠팡 리뷰가 안 올라갔어요/); assert.match(html, /리뷰내역에서 이 건을 다시 열어/);
   assert.doesNotMatch(html, /을\(를\)|보완 제출하면 완료됩니다|일부 캡처가 제출되었습니다/);
   assert.match(html, /네이버 리뷰 ✓/);
   assert.equal(r.nodes.__h2.textContent, '일부만 제출됐어요'); assert.equal(r.nodes.__icon.className, 'fas fa-exclamation');

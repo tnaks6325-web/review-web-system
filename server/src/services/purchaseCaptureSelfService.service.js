@@ -81,7 +81,7 @@ function createService({db,drive,requestInTx}={}){
   const requests=(await client.query('SELECT * FROM purchase_capture_check_requests WHERE order_submission_id=$1 ORDER BY created_at DESC,id DESC',[context.order.id])).rows;
   const channels=context.channels.map(channel=>{
    const e=context.evidenceByChannel[channel],r=requests.find(r=>r.channel===channel&&r.evidence_hash===e.evidenceHash);
-   return {channel,label:{single:'구매사진',naver:'네이버',coupang:'쿠팡'}[channel],photos:e.photos,evidenceHash:e.evidenceHash,saveState:e.saveState,
+   return {channel,label:{single:'구매캡처',naver:'네이버',coupang:'쿠팡'}[channel],photos:e.photos,evidenceHash:e.evidenceHash,saveState:e.saveState,
     reviewState:r?.status||'not_requested',reason:r?.status==='needs_photo'?r.note:context.order.purchase_bundle_version&&context.order.purchase_identity_review?.status==='pending'?'명의 확인은 별도로 진행 중이에요. 사진 확인과 입금 승인은 별개예요.':null,
     request:publicRequest(r),capabilities:e.capabilities};
   });
@@ -199,7 +199,7 @@ function createService({db,drive,requestInTx}={}){
    const added=await client.query(`INSERT INTO purchase_capture_supplements(order_submission_id,channel,file_id,byte_sha256,mime_type,request_key,request_payload_hash,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,[orderSubmissionId,channel,fileId,byteHash,mimeType,requestKey,payloadHash,session.ownerReviewerId]);
    const context=await inspectInTx(client,{session,orderSubmissionId});
    if(input.requestCheck!==true)return {item:await viewInTx(client,context),request:null,created:false};
-   const requested=await (requestInTx||require('./purchaseCaptureCheck.service').requestInTx)(client,{context,channel,note:'구매사진을 추가했어요. 사진 확인을 부탁드려요.'});
+   const requested=await (requestInTx||require('./purchaseCaptureCheck.service').requestInTx)(client,{context,channel,note:'구매캡처를 추가했어요. 사진 확인을 부탁드려요.'});
    await client.query('UPDATE purchase_capture_supplements SET check_request_id=$2 WHERE id=$1',[added.rows[0].id,requested.request.id]);
    return {item:await viewInTx(client,context),request:publicRequest(requested.request),created:requested.created===true,...(requested.created&&requested.notification?{notification:requested.notification}:{})};
   });

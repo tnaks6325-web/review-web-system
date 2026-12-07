@@ -85,7 +85,7 @@
   function modal(opts,isStaff,compact) {
     const sheet=!isStaff&&compact===true;
     const dialog=el('dialog',null,'rpc rpc-dialog'+(sheet?' rpc-sheet':''));
-    const head=el('header');head.append(el('h2',isStaff?'구매사진 확인':sheet?'구매사진':'구매 캡처 확인'));
+    const head=el('header');head.append(el('h2',isStaff?'구매캡처 확인':sheet?'구매캡처':'구매캡처 확인'));
     const root=el('div');dialog.append(head,root);document.body.append(dialog);
     const c=context(opts,isStaff,root);c.dialog=dialog;c.compact=sheet;c.onClosed=sheet?opts.onClosed:null;
     const close=()=>{dispose(c);if(c.onClosed){try{c.onClosed();}catch(_){/* 홈 알림 새로고침 실패가 창 닫기를 막지 않는다 */}}};
@@ -171,16 +171,16 @@
   }
   function renderItem(c,item) {
     const box=el('section',null,'rpc-item');
-    box.append(el('h3',item.displayName||'구매사진'),el('p',item.participantName||'','rpc-muted'));
+    box.append(el('h3',item.displayName||'구매캡처'),el('p',item.participantName||'','rpc-muted'));
     for(const ch of item.channels) {
       const section=el('details');section.dataset.channel=ch.channel;
       const foldKey=JSON.stringify([String(item.orderSubmissionId),ch.channel]);
       section.dataset.foldKey=foldKey;
       section.open=c.folds.has(foldKey)?c.folds.get(foldKey):channelNeedsAction(ch);
       section.addEventListener('toggle',()=>{if(section.isConnected)c.folds.set(foldKey,section.open);});
-      const saveLabel=ch.saveState==='saved'?'구매사진 제출 완료':(saveLabels[ch.saveState]||'저장 상태 확인 불가');
+      const saveLabel=ch.saveState==='saved'?'구매캡처 제출 완료':(saveLabels[ch.saveState]||'저장 상태 확인 불가');
       const reviewLabel=Object.hasOwn(reviewLabels,ch.reviewState)?reviewLabels[ch.reviewState]:'확인 상태 없음';
-      const summary=el('summary');summary.append(el('strong',ch.channel==='single'?(ch.label||'구매사진'):(ch.label||ch.channel)+' 구매사진'),el('span',saveLabel+(reviewLabel?' · '+reviewLabel:'')));section.append(summary);
+      const summary=el('summary');summary.append(el('strong',ch.channel==='single'?(ch.label||'구매캡처'):(ch.label||ch.channel)+' 구매캡처'),el('span',saveLabel+(reviewLabel?' · '+reviewLabel:'')));section.append(summary);
       const body=el('div',null,'rpc-section');
       if(ch.reason)body.append(el('p',ch.reason,'rpc-reason'));
       const photos=el('div',null,'rpc-photos');(Array.isArray(ch.photos)?ch.photos:[]).forEach((p,i)=>photos.append(photo(c,p,i)));body.append(photos);
@@ -214,7 +214,7 @@
     const key='row:'+String(item.orderSubmissionId),open=c.folds.get(key)===true;
     const row=el('div',null,'rpc-row'+(open?' open':''));row.dataset.order=String(item.orderSubmissionId);
     const head=el('button',null,'rpc-rowhead');head.type='button';head.dataset.action='row';head.setAttribute('aria-expanded',open?'true':'false');
-    const main=el('span',null,'rpc-rowmain');main.append(el('span',item.displayName||'구매사진','rpc-rowname'),el('span',item.participantName||'','rpc-rowwho'));
+    const main=el('span',null,'rpc-rowmain');main.append(el('span',item.displayName||'구매캡처','rpc-rowname'),el('span',item.participantName||'','rpc-rowwho'));
     const chips=el('span',null,'rpc-chips');
     item.channels.forEach(ch=>{const [text,tone]=chipOf(ch);chips.append(el('span',(item.channels.length>1?(ch.label||ch.channel)+' ':'')+text,'rpc-chip '+tone));});
     head.append(productThumb(item),main,chips,el('span','›','rpc-caret'));
@@ -222,7 +222,7 @@
     row.append(head);
     if(open)for(const ch of item.channels){
       const body=el('div',null,'rpc-rowbody');body.dataset.channel=ch.channel;
-      if(item.channels.length>1)body.append(el('p',(ch.label||ch.channel)+' 구매사진','rpc-rowlabel'));
+      if(item.channels.length>1)body.append(el('p',(ch.label||ch.channel)+' 구매캡처','rpc-rowlabel'));
       if(ch.reason)body.append(el('p',ch.reason,'rpc-reason'));
       const photos=el('div',null,'rpc-photos');(Array.isArray(ch.photos)?ch.photos:[]).forEach((p,i)=>photos.append(photo(c,p,i)));if(photos.childNodes.length)body.append(photos);
       if(ch.request&&ch.request.note&&ch.request.note!==ch.reason)body.append(el('p',ch.request.note,'rpc-muted'));
@@ -235,7 +235,7 @@
     const group=(label,tone,list)=>{c.content.append(el('p',label,'rpc-grp'+(tone?' '+tone:'')));const g=el('div',null,'rpc-group');list.forEach(i=>g.append(compactRow(c,i)));c.content.append(g);};
     if(need.length)group('보완 필요 '+need.length+'건','bad',need);
     if(rest.length)group('사진 낸 주문 '+rest.length+'건','',rest);
-    if(!c.items.length)c.content.append(el('p','지금 표시할 구매사진 내역이 없어요.','rpc-muted'));
+    if(!c.items.length)c.content.append(el('p','지금 표시할 구매캡처 내역이 없어요.','rpc-muted'));
     if(c.hasMore)c.content.append(el('p','표시되지 않은 내역이 더 있을 수 있어요.','rpc-muted'));
     if(c.items.length)c.content.append(el('p','줄을 누르면 사진 추가·확인 요청을 할 수 있어요. 사진 확인과 명의·리뷰·입금 승인은 별개예요.','rpc-foot'));
   }
@@ -292,7 +292,7 @@
     c.content.querySelectorAll('details[data-fold-key]').forEach(n=>c.folds.set(n.dataset.foldKey,n.open));
     c.content.replaceChildren();
     if(c.items&&c.compact)renderCompact(c);
-    else if(c.items){for(const item of c.items)c.content.append(renderItem(c,item));if(!c.items.length)c.content.append(el('p','지금 표시할 구매사진 내역이 없어요.'));if(c.hasMore)c.content.append(el('p','표시되지 않은 내역이 더 있을 수 있어요.','rpc-muted'));}
+    else if(c.items){for(const item of c.items)c.content.append(renderItem(c,item));if(!c.items.length)c.content.append(el('p','지금 표시할 구매캡처 내역이 없어요.'));if(c.hasMore)c.content.append(el('p','표시되지 않은 내역이 더 있을 수 있어요.','rpc-muted'));}
     if(c.loadFailed)c.content.append(button('다시 조회','reload',()=>load(c)));
     if(c.staff&&c.item&&c.request) staffActions(c);
     if(c.busy) { c.root.querySelectorAll('button,input,textarea').forEach(n=>{n.disabled=true;}); }
@@ -346,13 +346,13 @@
     };
     let items;
     try{const data=await api(c,'/api/reviewer/purchase-captures');items=data.items;if(!Array.isArray(items)||!items.every(i=>itemValid(c,i)))throw new Error('invalid item');}
-    catch(e){if(e.stale||!alive(c))return;show('구매사진 내역을 불러오지 못했어요','','다시 조회','warn',()=>banner(opts));return;}
+    catch(e){if(e.stale||!alive(c))return;show('구매캡처 내역을 불러오지 못했어요','','다시 조회','warn',()=>banner(opts));return;}
     if(!alive(c))return;
     if(!items.length){root.replaceChildren();return;}
     const need=items.filter(needsAction).length;
     const openSheet=()=>{if(homeBanner===c&&alive(c))global.ReviewerPurchaseCapture.open({...opts,orderSubmissionId:null,compact:true,onClosed:()=>{if(homeBanner===c&&alive(c))banner(opts);}});};
-    if(need)show('구매사진 보완 필요',need+'건','확인하기','need',openSheet);
-    else show('구매사진',items.length+'건 접수','보기','',openSheet);
+    if(need)show('구매캡처 보완 필요',need+'건','확인하기','need',openSheet);
+    else show('구매캡처',items.length+'건 접수','보기','',openSheet);
   }
   global.ReviewerPurchaseCapture={
     banner:banner,

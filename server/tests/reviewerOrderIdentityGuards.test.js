@@ -85,7 +85,7 @@ ok('연속 캡처 분석의 늦은 응답은 request id로 폐기해 최신 캡�
 ok('공통 아이디 저장 체크는 카드 한 장만 선택 가능하다',
   /onchange="_selectShoppingIdSave\('\$\{cid\}'\)"/.test(appJs)
   && /other\.checked = false/.test(appJs));
-// ★ 조각 5(결정 181): 배송주소의 "내 정보에서 선택"은 명의 주소 선택기(_addressToolsMarkup — 칩·드롭다운·[저장])로
+// ★ 조각 5(결정 181): 배송주소의 "내정보에서 선택"은 명의 주소 선택기(_addressToolsMarkup — 칩·드롭다운·[저장])로
 //   바뀌었다. 검사 의미 불변 — 내정보 선택은 여전히 네 입력창 아래에만 있다(주소는 새 선택기 한 곳).
 ok('내정보 드롭다운은 아이디·수취인·연락처·배송주소 입력창 아래에만 둔다',
   (appJs.match(/\$\{_savedOrderInfoMarkup\(cid, "/g) || []).length === 3
@@ -128,7 +128,7 @@ ok('수취인 저장정보 선택은 쿠팡의 가림 연락처와 주소만 같
 ok('아이디와 배송주소 저장값이 없어도 빈 상태 선택창을 표시한다',
   /emptyLabel: "저장된 아이디 없음"/.test(appJs)
   && /emptyLabel: "저장된 주소 없음"/.test(appJs)
-  && /triggerLabel\.textContent = available\.length \? "내 정보에서 선택" : spec\.emptyLabel/.test(appJs)
+  && /triggerLabel\.textContent = available\.length \? "내정보에서 선택" : spec\.emptyLabel/.test(appJs)
   && /trigger\.disabled = available\.length === 0/.test(appJs)
   && /wrap\.hidden = false/.test(appJs)
   && !/wrap\.hidden = available\.length === 0/.test(appJs)

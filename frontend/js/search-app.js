@@ -61,7 +61,7 @@ async function _initDualChannelPurchase() {
   const add = document.getElementById('btnAddOrderCard');
   if(add) add.style.display='none';
   try {
-    if(!window.DualChannelPurchase) await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='/js/dual-channel-purchase.js?v=3';s.onload=resolve;s.onerror=reject;document.head.appendChild(s);});
+    if(!window.DualChannelPurchase) await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='/js/dual-channel-purchase.js?v=4';s.onload=resolve;s.onerror=reject;document.head.appendChild(s);});
     const loadDetail=async()=>{
       let response,detail;
       try{response=await fetch(API_BASE_URL+'/api/campaign/'+encodeURIComponent(_EMBED_CTX.campId)+'/work-detail?phone8='+encodeURIComponent(_EMBED_CTX.holdPhone8)+'&holdToken='+encodeURIComponent(_EMBED_CTX.holdToken),{headers:_getAuthHeaders(),cache:'no-store'});detail=await response.json();}
@@ -159,7 +159,7 @@ function _resetSavedIdentityPickerLabels(cid) {
     const trigger = wrap?.querySelector(".of-saved-info-trigger");
     const triggerLabel = trigger?.querySelector(".of-saved-info-trigger-label");
     if (!triggerLabel || trigger.disabled) return;
-    triggerLabel.textContent = "내 정보에서 선택";
+    triggerLabel.textContent = "내정보에서 선택";
   });
 }
 
@@ -190,12 +190,12 @@ const _SAVED_ORDER_INFO_FIELDS = Object.freeze({
 });
 
 function _savedOrderInfoMarkup(cid, field) {
-  const label = _SAVED_ORDER_INFO_FIELDS[field]?.label || "내 정보";
+  const label = _SAVED_ORDER_INFO_FIELDS[field]?.label || "내정보";
   const menuId = cid + "_" + field + "SavedInfoMenu";
   return '<div class="of-saved-info" id="' + cid + '_' + field + 'SavedInfo" hidden>'
     + '<button type="button" class="of-saved-info-trigger" data-cid="' + cid + '" data-field="' + field + '" '
-    + 'aria-label="' + label + ' 내 정보에서 선택" aria-expanded="false" aria-controls="' + menuId + '">'
-    + '<span class="of-saved-info-trigger-label">내 정보에서 선택</span><span class="of-saved-info-chevron" aria-hidden="true">⌄</span></button>'
+    + 'aria-label="' + label + ' 내정보에서 선택" aria-expanded="false" aria-controls="' + menuId + '">'
+    + '<span class="of-saved-info-trigger-label">내정보에서 선택</span><span class="of-saved-info-chevron" aria-hidden="true">⌄</span></button>'
     + '<div class="of-saved-info-menu" id="' + menuId + '" aria-label="' + label + ' 저장 정보 목록" hidden></div>'
     + '</div>';
 }
@@ -487,7 +487,7 @@ function _renderSavedOrderInfoPickers() {
         const head = document.createElement("div");
         head.className = "of-saved-info-menu-head";
         const ownerName = String(_activeIdentityContext?.selectedIdentity?.name || "").trim();
-        head.textContent = spec.label + " · " + (ownerName ? ownerName + " 명의 정보" : "내 정보");
+        head.textContent = spec.label + " · " + (ownerName ? ownerName + " 명의 정보" : "내정보");
         menu.appendChild(head);
       }
       available.forEach((item) => {
@@ -511,7 +511,7 @@ function _renderSavedOrderInfoPickers() {
         option.addEventListener("click", () => { window._applySavedOrderInfo(option); _syncMaskNotes(cid); });
         menu.appendChild(option);
       });
-      triggerLabel.textContent = available.length ? "내 정보에서 선택" : spec.emptyLabel;
+      triggerLabel.textContent = available.length ? "내정보에서 선택" : spec.emptyLabel;
       trigger.disabled = available.length === 0;
       wrap.classList.remove("is-open");
       trigger.setAttribute("aria-expanded", "false");
@@ -1448,7 +1448,7 @@ function _batchMountDropzone() {
   const box = document.createElement("div");
   box.id = "batchDropZone";
   box.style.cssText = "border:2px dashed #93C5FD;background:#F8FBFF;border-radius:12px;padding:14px;margin-bottom:12px;text-align:center;cursor:pointer";
-  box.innerHTML = '<div style="font-weight:800;font-size:.86rem;color:#1D4ED8">📸 구매 캡처를 한 번에 올리세요</div>'
+  box.innerHTML = '<div style="font-weight:800;font-size:.86rem;color:#1D4ED8">📸 구매캡처를 한 번에 올리세요</div>'
     + '<div style="font-size:.72rem;color:#6B7280;margin-top:4px">고른 순서대로 <b>위 카드부터</b> 들어가요. 사람이 다르면 카드에서 알려드려요.</div>'
     + '<input type="file" id="batchFiles" accept="image/*" multiple style="display:none">';
   host.parentNode.insertBefore(box, host);
@@ -4737,7 +4737,7 @@ async function _dualReviewPost(path, body, timeoutMs) {
  *  서버가 4xx 로 거절하면 영문 코드(`duplicate_evidence` …)를 error 로 보낸다. 413·429·5xx·끊김은 공용 문구(_rvFailReason)가 맡도록 상태 코드만 붙이고,
  *  다시 눌러도 같은 거절인 것은 closed(= 「다시 눌러」 꼬리를 붙이지 않음). 「새로고침」은 권하지 않는다(넣은 사진이 지워진다). */
 function _dualReviewFailure(status, data) {
-  const STALE = ["이 화면의 정보가 오래됐어요. 리뷰 내역에서 이 건을 다시 열어 주세요 (넣은 사진은 다시 넣어야 할 수 있어요).", true];
+  const STALE = ["이 화면의 정보가 오래됐어요. 리뷰내역에서 이 건을 다시 열어 주세요 (넣은 사진은 다시 넣어야 할 수 있어요).", true];
   const ASK = ["이 건은 지금 이 화면에서 제출할 수 없어요. 담당자에게 문의해 주세요.", true];
   const NOT_READY = "동시진행 리뷰 제출이 아직 준비 중이에요. 잠시 후 다시 시도해 주세요.";
   const T = {
@@ -4918,7 +4918,7 @@ async function _submitReviewSlots(item) {
   S.slotSubmitTrigger = null;
   const dualReview = _dualReviewItem(item);
   if (dualReview && !_dualReviewSlotsReady(slots)) {
-    showToast("두 구매처 리뷰 정보를 불러오지 못했어요. 리뷰 내역에서 이 건을 다시 열어 주세요.", "error");   // ★ 결정 457 — 새로고침을 권하지 않는다(넣은 사진이 지워진다)
+    showToast("두 구매처 리뷰 정보를 불러오지 못했어요. 리뷰내역에서 이 건을 다시 열어 주세요.", "error");   // ★ 결정 457 — 새로고침을 권하지 않는다(넣은 사진이 지워진다)
     return;
   }
 
@@ -5106,7 +5106,7 @@ async function _submitReviewSlots(item) {
     if (dualReview) {
       // 완료 판정은 서버(두 리뷰 모두 확인)가 한다 — 영수증만 추가해도 완료 시각을 다시 쓰지 않는다.
       dualDone = await _dualReviewPost('/api/image/dual/review-complete', { ..._dualReviewTarget(item), uploadTokens: dualUploadTokens }, 60000);
-      if (typeof dualDone.complete !== 'boolean' || !Array.isArray(dualDone.submittedSlots)) throw Object.assign(new Error("리뷰 제출이 끝났는지 확인하지 못했어요. 리뷰 내역에서 이 건의 상태를 확인해 주세요."), { rvFriendly: true, rvClosed: true });   // ★ 결정 457 — 새로고침을 권하지 않는다
+      if (typeof dualDone.complete !== 'boolean' || !Array.isArray(dualDone.submittedSlots)) throw Object.assign(new Error("리뷰 제출이 끝났는지 확인하지 못했어요. 리뷰내역에서 이 건의 상태를 확인해 주세요."), { rvFriendly: true, rvClosed: true });   // ★ 결정 457 — 새로고침을 권하지 않는다
       const doneKeys = new Set(dualDone.submittedSlots);
       result = { success: true, ok: true, complete: dualDone.complete,
         missingSlots: slots.filter(s => s.role === 'review' && !doneKeys.has(s.key)).map(s => s.key) };
@@ -5202,7 +5202,7 @@ async function _submitReviewSlots(item) {
         _rvSuccessModalPrep(missRaw.length || 1, true);
         document.getElementById("successMessage").innerHTML =
           `올린 캡처는 저장됐어요.<br><span style="font-size:.82rem">${doneList}</span>`
-          + `<br><span style="font-size:.82rem;color:#DC2626">아직 ${missLabels}${_rvJosa(missRaw[missRaw.length - 1], "이", "가")} 안 올라갔어요. 리뷰 내역에서 이 건을 다시 열어 올려 주세요.</span>`;
+          + `<br><span style="font-size:.82rem;color:#DC2626">아직 ${missLabels}${_rvJosa(missRaw[missRaw.length - 1], "이", "가")} 안 올라갔어요. 리뷰내역에서 이 건을 다시 열어 올려 주세요.</span>`;
       } else
       document.getElementById("successMessage").innerHTML =
         `일부 캡처가 제출되었습니다.<br><span style="font-size:.82rem">${doneList}</span>`
@@ -5214,7 +5214,7 @@ async function _submitReviewSlots(item) {
       // ★ 결정 410 — 완료 창 안에서 어느 칸을 못 올렸는지·무엇을 하면 되는지(종전: 창 뒤 5초 토스트 「일부 업로드 실패」)
       const sm = document.getElementById("successMessage");
       if (sm) sm.innerHTML += `<br><span style="font-size:.82rem;color:#DC2626">올리지 못한 칸 — ${uploadErrors.map(escHtml).join(" / ")}</span>`
-        + `<br><span style="font-size:.78rem;color:#7F1D1D">리뷰 내역에서 이 건을 다시 열어 그 칸을 다시 제출해 주세요.</span>`;
+        + `<br><span style="font-size:.78rem;color:#7F1D1D">리뷰내역에서 이 건을 다시 열어 그 칸을 다시 제출해 주세요.</span>`;
     }
   } catch (err) {
     hideLoading();
@@ -7093,7 +7093,7 @@ function _buildCoupangCardHtml(cid) {
 
     <!-- AI 캡처 추출 섹션 -->
     <div class="ofc-ai-section">
-      <div class="ofc-ai-section-title">쿠팡 구매사진 <span class="of-req">필수</span></div>
+      <div class="ofc-ai-section-title">쿠팡 구매캡처 <span class="of-req">필수</span></div>
       <div class="of-img-zone" id="${cid}_imgZone"
            ondragover="event.preventDefault();this.classList.add('drag-over')"
            ondragleave="this.classList.remove('drag-over')"
@@ -7408,9 +7408,9 @@ function _buildOrderCardHtml(cid, idx, type) {
       ${isFirst ? "" : `<button class="ofc-remove-btn" onclick="removeOrderCard('${cid}')"><i class="fas fa-times"></i> 삭제</button>`}
     </div>
 
-    <!-- AI 캡처 추출 섹션 — 개편 1단계: 접는 구획 "구매사진" (칸 아이디·순서는 그대로) -->
+    <!-- AI 캡처 추출 섹션 — 개편 1단계: 접는 구획 "구매캡처" (칸 아이디·순서는 그대로) -->
     <details class="of-fold" data-fold="photo" open>
-    <summary class="of-fold-sum"><span class="of-fold-title">구매사진 <span class="of-req">필수</span></span></summary>
+    <summary class="of-fold-sum"><span class="of-fold-title">구매캡처 <span class="of-req">필수</span></span></summary>
     <div class="ofc-ai-section">
       <div class="of-img-zone" id="${cid}_imgZone"
            ondragover="event.preventDefault();this.classList.add('drag-over')"
@@ -8347,7 +8347,7 @@ function _subAccountSig(sub) {
 
 /** 내 정보를 못 받은 화면에서 타계정을 고치려 할 때 — 보내지 않고 안내한 뒤 다시 불러온다(막다른 길 방지). */
 function _subAccountsNotLoaded() {
-  showToast("내 정보를 아직 불러오지 못했어요. 다시 불러오는 중이니 잠시 뒤 다시 눌러 주세요.", "warning");
+  showToast("내정보를 아직 불러오지 못했어요. 다시 불러오는 중이니 잠시 뒤 다시 눌러 주세요.", "warning");
   if (typeof _loadInlineProfile === "function") _loadInlineProfile();
 }
 
@@ -8735,7 +8735,7 @@ async function confirmSaveInlineSubAccount() {
           // 없어졌거나(다른 곳에서 지움·이름/번호 변경) 다시 받지 못했으면 — 옛 순번으로 엉뚱한 칸을 덮지 않게 폼을 닫는다.
           cancelInlineSubForm();
           showToast(fresh ? "수정하던 타계정이 다른 곳에서 바뀌었거나 지워졌어요. 목록을 확인한 뒤 다시 수정해 주세요."
-            : "내 정보를 다시 불러오지 못했어요. 잠시 뒤 목록을 확인하고 다시 수정해 주세요.", "warning");
+            : "내정보를 다시 불러오지 못했어요. 잠시 뒤 목록을 확인하고 다시 수정해 주세요.", "warning");
         }
       }
     } else {
@@ -8972,7 +8972,7 @@ function _ofpRender(cid) {
     h += '<button type="button" class="ofp-more" data-ofp-cid="' + cid + '" data-ofp-more="1">다른 상품을 샀어요</button>';
   } else {
     if (_OFP.aiDone[cid] && !ai) h += '<div class="ofp-read miss">' + icoMiss + "<span>캡처에서 상품명을 찾지 못했어요. 산 상품을 골라주세요.</span></div>";
-    else if (!_OFP.aiDone[cid] && !pick) h += '<div class="ofp-hint">구매 캡처를 올리면 산 상품을 찾아 골라 드려요.</div>';
+    else if (!_OFP.aiDone[cid] && !pick) h += '<div class="ofp-hint">구매캡처를 올리면 산 상품을 찾아 골라 드려요.</div>';
     h += '<div class="ofp-list" role="radiogroup" aria-label="구매한 상품">' + P.map((_, i) => row(i)).join("") + "</div>";
     if (ai && pick && pick !== ai) h += '<div class="ofp-hint">캡처와 다르게 고르면 담당자에게 표시됩니다.</div>';
   }
@@ -9578,10 +9578,10 @@ function _identityMismatchNotice(st) {
   return '<div class="identity-mismatch-notice" style="margin-bottom:8px"><b>'
     + (otherOwner ? "다른 명의의 주문 캡처로 보입니다" : "캡처의 주문자가 참여한 명의와 다릅니다")
     + '</b><div>' + _safeText(otherOwner
-      ? "이 캡처는 " + who + "가 아닌, 내 정보에 저장된 다른 이름의 명의 주문으로 보입니다."
+      ? "이 캡처는 " + who + "가 아닌, 내정보에 저장된 다른 이름의 명의 주문으로 보입니다."
       : "캡처에서 읽은 주문자 이름이 " + who + "와 다릅니다.")
     + '</div><div>' + _safeText(who + "로 구매한 주문의 캡처를 올려주세요. 다른 명의로 구매했다면 그 명의로 다시 참여해야 합니다.")
-    + '</div><div style="margin-top:4px;color:#6b7280">' + _safeText("캡처가 맞는데도 이 안내가 계속 뜨면 1:1 문의로 알려주세요.")
+    + '</div><div style="margin-top:4px;color:#6b7280">' + _safeText("캡처가 맞는데도 이 안내가 계속 뜨면 1:1문의로 알려주세요.")
     + '</div></div>';
 }
 
@@ -9632,14 +9632,14 @@ function _renderIdentityMatchState(cid, status, reasons, canManual) {
   if (needsNewCapture) box.innerHTML = _identityMismatchNotice(st) + box.innerHTML;
   else if (!st.approvalToken && (st.identityReasonCodes || []).includes("duplicate_name_identity")) {
     const dupName = String(_activeIdentityContext?.selectedIdentity?.name || "").trim() || "같은";
-    box.innerHTML = '<div style="margin-bottom:8px">' + _safeText("내 정보에 " + dupName + " 이름의 명의가 두 번 저장돼 있어 자동으로 확인하지 못했습니다. 참여한 명의의 주문이 맞다면 [내 주문이 맞습니다]를 눌러주세요.") + '</div>' + box.innerHTML;
+    box.innerHTML = '<div style="margin-bottom:8px">' + _safeText("내정보에 " + dupName + " 이름의 명의가 두 번 저장돼 있어 자동으로 확인하지 못했습니다. 참여한 명의의 주문이 맞다면 [내 주문이 맞습니다]를 눌러주세요.") + '</div>' + box.innerHTML;
   }
   // 결정 226 — 가린 번호로 온 다른 이름 주문: 서버가 연락처를 내 번호로 채워 돌려준다(resolved). 내 번호면 확인 한 번으로 통과.
   else if (!st.approvalToken && (st.identityReasonCodes || []).includes("owner_phone_recipient_masked")) {
-    box.innerHTML = '<div style="margin-bottom:8px">' + _safeText("받는 사람 이름이 내 이름과 달라요. 가려진 연락처를 내 정보에 등록한 내 번호로 채웠어요. 내 번호로 받은 주문이 맞다면 [내 주문이 맞습니다]를 눌러주세요.") + '</div>' + box.innerHTML;
+    box.innerHTML = '<div style="margin-bottom:8px">' + _safeText("받는 사람 이름이 내 이름과 달라요. 가려진 연락처를 내정보에 등록한 내 번호로 채웠어요. 내 번호로 받은 주문이 맞다면 [내 주문이 맞습니다]를 눌러주세요.") + '</div>' + box.innerHTML;
   }
   if (!st.approvalToken && !canManual && !st.identityBusy) box.innerHTML += '<button type="button" class="identity-issue-link" onclick="_retrySubmissionIdentity(\'' + cid + '\')">'
-    + (needsNewCapture ? '다른 캡처 올리기' : st.lastBase64 ? '캡처 다시 분석하기' : '구매 캡처 선택하기') + '</button>';
+    + (needsNewCapture ? '다른 캡처 올리기' : st.lastBase64 ? '캡처 다시 분석하기' : '구매캡처 선택하기') + '</button>';
   _syncSubmissionIdentityAction();
 }
 
@@ -10277,7 +10277,7 @@ async function _runIdentityPrecheck(auth, orders) {
           showToast("타계정 등록 후에도 입력 정보가 일치하지 않습니다. 이름과 연락처를 확인해주세요.", "error");
           return false;
         }
-        const msg = "⚠️ 내 정보와 다른 정보가 감지되었습니다.\n\n"
+        const msg = "⚠️ 내정보와 다른 정보가 감지되었습니다.\n\n"
           + `이름: ${idn.name || "-"}\n연락처: ${(typeof fmtPhone==='function'?fmtPhone(idn.phone):idn.phone) || "-"}\n주소: ${idn.address || "-"}\n`
           + `계좌: ${idn.bankName || ""} ${idn.bankAccount || "-"} (${idn.accountHolder || "-"})\n\n`
           + "현재 입력값을 나의 타계정으로 등록할까요?\n(등록해야 제출을 계속할 수 있습니다)";
@@ -10451,7 +10451,7 @@ function confirmOrderSubmit() {
     window._captureGateCids = missing;
     const msg = document.getElementById("captureGateMsg");
     if (msg && missing.length > 1) {
-      msg.innerHTML = `주문 <b style="color:#111827">${missing.length}건</b>에 구매 캡처가 없습니다.<br>`
+      msg.innerHTML = `주문 <b style="color:#111827">${missing.length}건</b>에 구매캡처가 없습니다.<br>`
         + `캡처는 <b style="color:#111827">구매 확인과 리뷰비 정산</b>에 쓰입니다.`;
     }
     gate.style.display = "flex";
@@ -11122,7 +11122,7 @@ async function submitOrderForm() {
         }
       } else if (!res.ok && res.code === "NEED_SUB_REGISTER") {
         const idn = res.identity || {};
-        const msgR = `⚠️ ${i+1}번째 주문: 내 정보와 다른 정보가 감지되었습니다.\n\n`
+        const msgR = `⚠️ ${i+1}번째 주문: 내정보와 다른 정보가 감지되었습니다.\n\n`
           + `이름: ${idn.name || "-"}\n연락처: ${(typeof fmtPhone==='function'?fmtPhone(idn.phone):idn.phone) || "-"}\n\n현재 입력값을 나의 타계정으로 등록하고 제출할까요?`;
         if (confirm(msgR)) {
           const reg2 = await _registerSubAccountFromOrder(window._slotAuth || {}, idn);
@@ -11285,7 +11285,7 @@ async function submitOrderForm() {
             if (first) _capSlot.status = "ok";
             else {
               _capSlot.status = "fail";
-              try { showToast(`${_idx}번째 주문의 구매캡쳐 업로드에 실패했습니다. 네트워크 확인 후 캡처를 다시 첨부해주세요.`, "error"); } catch(_) {}
+              try { showToast(`${_idx}번째 주문의 구매캡처 업로드에 실패했습니다. 네트워크 확인 후 캡처를 다시 첨부해주세요.`, "error"); } catch(_) {}
             }
           } catch(upErr) { _capSlot.status = "fail"; console.warn(`[이미지 업로드 ${_idx}] 백그라운드 오류:`, upErr.message); }
           /* 결정 288 — 두 번째 장(선택)은 첫 장이 **성공한 뒤에만** 이어서 올린다(같은 세션 · 자기 칸에만 연결).
@@ -11425,7 +11425,7 @@ async function submitOrderForm() {
         + `<div style="font-size:.82rem;color:#7C2D12">다시 제출하지 마세요. 자동 복구 후에도 반영되지 않으면 운영자에게 문의해 주세요.</div></div>`
       : `<div style="margin-top:14px;padding:12px 14px;border-radius:10px;background:#ECFDF5;border:1px solid #A7F3D0;text-align:left;line-height:1.6">`
         + `<div style="display:inline-flex;align-items:center;gap:5px;font-weight:800;color:#065F46;font-size:.72rem;background:#D1FAE5;border:1px solid #A7F3D0;padding:3px 9px;border-radius:999px;margin-bottom:8px"><i class="fas fa-hard-drive"></i> 서버 저장 성공!</div>`
-        + `<div style="font-size:.82rem;color:#334155"><b>내정보 / 현황</b>에서 참여한 내역을 확인하세요. 구글시트·리뷰 내역 반영은 <b>몇 분</b> 걸릴 수 있으며 "구매양식 반영중"으로 먼저 표시됩니다.<br><b style="color:#B91C1C">이미 제출됐으니 다시 제출하지 마세요.</b></div>`
+        + `<div style="font-size:.82rem;color:#334155"><b>내정보 / 현황</b>에서 참여한 내역을 확인하세요. 구글시트·리뷰내역 반영은 <b>몇 분</b> 걸릴 수 있으며 "구매양식 반영중"으로 먼저 표시됩니다.<br><b style="color:#B91C1C">이미 제출됐으니 다시 제출하지 마세요.</b></div>`
         + `</div>`;
     doneMsgEl.innerHTML = `${headline}${reflectNote}<div id="capChecklist" style="margin-top:12px"></div>`;
   }
@@ -11483,11 +11483,11 @@ function _renderCaptureChecklist() {
   const many      = list.length > 1;
 
   let html = "";
-  if (okCount)   html += row("✓", "#22C55E", "#F0FDF4", "#BBF7D0", `구매 캡처 첨부 완료${many ? ` (${okCount}건)` : ""}`, "증빙이 정상 보관되었습니다");
-  if (uploading) html += row("↑", "#3182f6", "#EBF3FE", "#cce0fb", `구매 캡처 업로드 중${many ? ` (${uploading}건)` : ""}`, "<b>업로드가 끝날 때까지 창을 닫지 말아주세요</b>");
-  if (failed)    html += row("!", "#E5484D", "#FEF2F2", "#FEE2E2", `구매 캡처 업로드 실패${many ? ` (${failed}건)` : ""}`, "네트워크 확인 후 아래에서 다시 첨부해주세요");
-  if (failed2)   html += row("!", "#E5484D", "#FEF2F2", "#FEE2E2", `구매 캡처 2장째 업로드 실패${many ? ` (${failed2}건)` : ""}`, "첫 장은 보관됐어요 · <b>2장째 사진은 담당자에게 보내주세요</b>");
-  if (missing)   html += row("!", "#E5484D", "#FEF2F2", "#FEE2E2", `구매 캡처 미첨부${many ? ` (${missing}건)` : ""}`, "증빙이 없으면 <b>정산이 지연될 수 있어요</b>");
+  if (okCount)   html += row("✓", "#22C55E", "#F0FDF4", "#BBF7D0", `구매캡처 첨부 완료${many ? ` (${okCount}건)` : ""}`, "증빙이 정상 보관되었습니다");
+  if (uploading) html += row("↑", "#3182f6", "#EBF3FE", "#cce0fb", `구매캡처 업로드 중${many ? ` (${uploading}건)` : ""}`, "<b>업로드가 끝날 때까지 창을 닫지 말아주세요</b>");
+  if (failed)    html += row("!", "#E5484D", "#FEF2F2", "#FEE2E2", `구매캡처 업로드 실패${many ? ` (${failed}건)` : ""}`, "네트워크 확인 후 아래에서 다시 첨부해주세요");
+  if (failed2)   html += row("!", "#E5484D", "#FEF2F2", "#FEE2E2", `구매캡처 2장째 업로드 실패${many ? ` (${failed2}건)` : ""}`, "첫 장은 보관됐어요 · <b>2장째 사진은 담당자에게 보내주세요</b>");
+  if (missing)   html += row("!", "#E5484D", "#FEF2F2", "#FEE2E2", `구매캡처 미첨부${many ? ` (${missing}건)` : ""}`, "증빙이 없으면 <b>정산이 지연될 수 있어요</b>");
 
   if (missing || failed) {
     html += `<div style="font-size:.75rem;color:#6B7280;text-align:center;margin-top:9px;line-height:1.6">`

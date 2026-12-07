@@ -1,5 +1,5 @@
 'use strict';
-// 결정 370 — 리뷰어 홈 구매사진: 홈 탭 맨 위 한 줄 알림 + 누르면 아래에서 올라오는 창(주문 한 줄씩).
+// 결정 370 — 리뷰어 홈 구매캡처: 홈 탭 맨 위 한 줄 알림 + 누르면 아래에서 올라오는 창(주문 한 줄씩).
 // 정적 계약(VM ·)은 항상 돈다. 실제 브라우저 검사는 Playwright 가 있을 때만 돌고, 없으면 skip 으로 드러낸다(가짜 통과 금지).
 const {test:nodeTest}=require('node:test');
 const assert=require('node:assert/strict');
@@ -42,7 +42,7 @@ test('VM 홈은 한 줄 알림(옛 모듈이면 종전 목록) · 리뷰내역·
   const tab=fnBody(HOME,'switchTab');
   assert.match(tab,/captureSelfService === '1'\) mc\.style\.display = key === 'home' \? '' : 'none'/);
   assert.match(tab,/else if \(key === 'cs'\) mc\.style\.display = 'none';/,'옛 서버용 목록은 종전대로');
-  assert.match(HOME,/reviewer-purchase-capture\.js\?v=20261113-home-banner/);
+  assert.match(HOME,/reviewer-purchase-capture\.js\?v=20261207-reviewer-small/);
   // CSS 는 한 줄 알림 이후 판(2026-11-13 이후 날짜)이어야 캐시가 갱신된다 — 뒤 판(예: 2026-11-20 단추 낮춤)도 받는다
   const cssV=(HOME.match(/reviewer-purchase-capture\.css\?v=(\d{8})-[\w-]+/)||[])[1];
   assert.ok(cssV&&cssV>='20261113','CSS 판 '+cssV);
@@ -60,8 +60,8 @@ test('VM 새 모양은 홈 알림·리뷰어 창 안에서만 — 직원 창·�
   assert.match(JS,/reset:function\(\)\{dispose\(reviewer\);reviewer=null;dispose\(homeBanner\);homeBanner=null;\}/,'로그아웃 때 알림도 지운다');
 });
 
-const need=(id,name,extra={})=>({orderSubmissionId:id,displayName:name,participantName:'가상 리뷰어',channels:[{channel:'single',label:'구매사진',photos:[],evidenceHash:'h'+id,saveState:'missing',reviewState:'not_requested',reason:null,request:null,capabilities:{canAdd:true,canRequestCheck:true}}],...extra});
-const done=(id,name,reviewState='not_requested')=>({orderSubmissionId:id,displayName:name,participantName:'가상 리뷰어',channels:[{channel:'single',label:'구매사진',photos:[{id:'p'+id,fileId:'photo_'+id+'000000000',isSupplement:false}],evidenceHash:'h'+id,saveState:'saved',reviewState,reason:null,request:null,capabilities:{canAdd:true,canRequestCheck:true}}]});
+const need=(id,name,extra={})=>({orderSubmissionId:id,displayName:name,participantName:'가상 리뷰어',channels:[{channel:'single',label:'구매캡처',photos:[],evidenceHash:'h'+id,saveState:'missing',reviewState:'not_requested',reason:null,request:null,capabilities:{canAdd:true,canRequestCheck:true}}],...extra});
+const done=(id,name,reviewState='not_requested')=>({orderSubmissionId:id,displayName:name,participantName:'가상 리뷰어',channels:[{channel:'single',label:'구매캡처',photos:[{id:'p'+id,fileId:'photo_'+id+'000000000',isSupplement:false}],evidenceHash:'h'+id,saveState:'saved',reviewState,reason:null,request:null,capabilities:{canAdd:true,canRequestCheck:true}}]});
 const dual=(id)=>({orderSubmissionId:id,displayName:'동시진행 주문',participantName:'가상 타계정',channels:[{channel:'naver',label:'네이버',photos:[],evidenceHash:'n'+id,saveState:'missing',reviewState:'not_requested',request:null,capabilities:{canAdd:true,canRequestCheck:true}},{channel:'coupang',label:'쿠팡',photos:[{id:'c',fileId:'photo_c000000000',isSupplement:false}],evidenceHash:'c'+id,saveState:'saved',reviewState:'not_requested',request:null,capabilities:{canAdd:true,canRequestCheck:true}}]});
 
 async function harness(fn,{engine='chromium',width=390}={}){
@@ -99,7 +99,7 @@ for(const engine of ['chromium','webkit'])for(const width of [320,390,1280]){
     await serve(page,items);await banner(page);
     const b=page.locator('#sectionMissingCapture .rpc-banner');
     await b.waitFor();
-    assert.equal(await b.locator('.rpc-banner-text').innerText().then(t=>t.replace(/\s+/g,' ').trim()),'구매사진 보완 필요 2건');
+    assert.equal(await b.locator('.rpc-banner-text').innerText().then(t=>t.replace(/\s+/g,' ').trim()),'구매캡처 보완 필요 2건');
     assert.equal(await b.locator('.rpc-banner-go').innerText(),'확인하기');
     assert.equal(await page.locator('#sectionMissingCapture .rpc-item, #sectionMissingCapture details').count(),0,'홈에 카드를 쌓지 않는다');
     const h=await page.locator('#sectionMissingCapture').evaluate(n=>n.getBoundingClientRect().height);
@@ -144,7 +144,7 @@ for(const engine of ['chromium','webkit'])for(const width of [320,390,1280]){
 test('조회 실패는 「없음」으로 숨기지 않고 다시 조회를 준다 · 다 냈으면 접수 건수 · 내역 없으면 자리 차지 없음',()=>harness(async page=>{
   await serve(page,[done('3','a'),done('4','b')],{fail:1});await banner(page);
   const b=page.locator('#sectionMissingCapture .rpc-banner');await b.waitFor();
-  assert.equal((await b.innerText()).replace(/\s+/g,' ').trim(),'구매사진 내역을 불러오지 못했어요 다시 조회');
+  assert.equal((await b.innerText()).replace(/\s+/g,' ').trim(),'구매캡처 내역을 불러오지 못했어요 다시 조회');
   await b.click();
   await page.waitForFunction(()=>document.querySelector('#sectionMissingCapture .rpc-banner-text b')?.textContent==='2건 접수');
   assert.equal(await page.locator('#sectionMissingCapture .rpc-banner-go').innerText(),'보기');
@@ -187,7 +187,7 @@ test('줄 왼쪽 작은 상품 사진 — https 만 · 없거나 안 뜨면 회�
   assert.ok(rows.every(r=>r.first&&r.w===36&&r.h===36&&r.left===rows[0].left),JSON.stringify(rows));
 }));
 
-// 결정 372·370: 구매사진 창·사진 크게 보기도 휴대폰 뒤로가기 = 그 창만 닫기(실기 안드로이드에서 홈을 통째로 떠나던 문제).
+// 결정 372·370: 구매캡처 창·사진 크게 보기도 휴대폰 뒤로가기 = 그 창만 닫기(실기 안드로이드에서 홈을 통째로 떠나던 문제).
 async function backHarness(fn,engine){
   const server=http.createServer((req,res)=>{
     const p=req.url.split('?')[0];
@@ -203,7 +203,7 @@ async function backHarness(fn,engine){
   try{await page.goto(base+'/next');await page.click('#go');await page.waitForURL(base+'/');await fn(page,base);}
   finally{await browser.close();await new Promise(r=>server.close(r));}
 }
-for(const engine of ['chromium','webkit'])test(`${engine} 뒤로가기: 구매사진 창·사진 크게 보기는 그 창만 닫고 홈에 남는다 · 단추로 닫은 뒤엔 한 번에 나간다`,()=>backHarness(async(page,base)=>{
+for(const engine of ['chromium','webkit'])test(`${engine} 뒤로가기: 구매캡처 창·사진 크게 보기는 그 창만 닫고 홈에 남는다 · 단추로 닫은 뒤엔 한 번에 나간다`,()=>backHarness(async(page,base)=>{
   await serve(page,[done('3','사진 낸 주문'),need('1','사진 없는 주문')]);await banner(page);
   await page.locator('.rpc-banner').click();await page.locator('dialog.rpc-sheet .rpc-row').first().waitFor();
   await page.goBack();await page.waitForTimeout(300);

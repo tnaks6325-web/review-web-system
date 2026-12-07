@@ -7,7 +7,7 @@ const http=require('node:http');
 const root=path.resolve(__dirname,'../..');
 let pw;
 try{pw=require(process.env.PLAYWRIGHT_MODULE||'playwright');}catch(error){if(process.env.PLAYWRIGHT_MODULE)throw error;}
-const item={orderSubmissionId:'layout-only',displayName:'화면 확인용 베개커버 블루, 40x60cm',participantName:'가상 리뷰어',channels:[{channel:'single',label:'구매사진',saveState:'saved',reviewState:'not_requested',photos:[],evidenceHash:'local-fixture',capabilities:{canAdd:true,canRequestCheck:true}}]};
+const item={orderSubmissionId:'layout-only',displayName:'화면 확인용 베개커버 블루, 40x60cm',participantName:'가상 리뷰어',channels:[{channel:'single',label:'구매캡처',saveState:'saved',reviewState:'not_requested',photos:[],evidenceHash:'local-fixture',capabilities:{canAdd:true,canRequestCheck:true}}]};
 
 test('reviewer home keeps purchase text inside white section without changing dialog spacing',{skip:pw?false:'Playwright unavailable; set PLAYWRIGHT_MODULE for layout acceptance'},async t=>{
  const html=fs.readFileSync(path.join(root,'frontend/index.html'),'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'');

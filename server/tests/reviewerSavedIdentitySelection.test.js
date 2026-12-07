@@ -22,12 +22,12 @@ function harness(fields){
 }
 function pick(ctx,elements,field){const option=el();option.dataset={cid:'card',field,savedIdentityKey:'self:1'};option.textContent='김민수 · 본계정 — 선택';option.wrap=elements['card_'+field+'SavedInfo'];ctx._applySavedOrderInfo(option);}
 
-{ // 1) 기록을 비우면 칸 글자도 "내 정보에서 선택"으로 되돌린다(비활성 칸은 건드리지 않음)
+{ // 1) 기록을 비우면 칸 글자도 "내정보에서 선택"으로 되돌린다(비활성 칸은 건드리지 않음)
   const {ctx,elements}=harness({recipient:'김민수',phone:'010-1234-5678',address:'서울 등록길 502호'});
   elements.card_addressSavedInfo.children['.of-saved-info-trigger'].disabled=true;
   ctx._resetSavedIdentityPickerLabels('card');
-  assert.equal(elements.card_recipientSavedInfo.children['.of-saved-info-trigger-label'].textContent,'내 정보에서 선택');
-  assert.equal(elements.card_phoneSavedInfo.children['.of-saved-info-trigger-label'].textContent,'내 정보에서 선택');
+  assert.equal(elements.card_recipientSavedInfo.children['.of-saved-info-trigger-label'].textContent,'내정보에서 선택');
+  assert.equal(elements.card_phoneSavedInfo.children['.of-saved-info-trigger-label'].textContent,'내정보에서 선택');
   assert.equal(elements.card_addressSavedInfo.children['.of-saved-info-trigger-label'].textContent,'김민수 · 본계정 — 이전 선택');
   // 재분석·삭제 두 곳 모두 기록을 비우는 자리에서 글자도 되돌린다
   assert(/st\.savedIdentitySelections = \{\};\n  _resetSavedIdentityPickerLabels\(cid\);/.test(fn('_callCardExtractAi')));
