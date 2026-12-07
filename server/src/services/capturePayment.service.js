@@ -123,7 +123,21 @@ function computeCapturePrice(raw, settings) {
   const instant = q.instantDiscount || 0, coupon = q.couponDiscount || 0, points = q.pointsUsed || 0;
   const verified = q.finalPaid !== null;
   // 할인이 보이는데 판매가 할인인지 쿠폰인지 라벨로 구분이 안 되면 어느 쪽인지 모른다 → 옛 값(fail-open · 이유 기록).
-  if ((q.unclassifiedDiscount || 0) > 0) { out.reason = 'discount_unclassified'; return out; }
+  //   ★ 사용자 확정 2026-12-07: 구분 불가면 「최종결제 + (최종에서 빠진) 포인트 사용분」 — 할인은 이미 최종결제에 반영돼 있으니 쿠폰까지 뺀 값이 되지 않게 하는 안전한 옛 방식.
+  //     최종결제가 안 보이거나 부품이 안 맞으면 옛 단일 값. 이유(reason = discount_unclassified)는 priceInfo 에 남는다.
+  if ((q.unclassifiedDiscount || 0) > 0) {
+    out.reason = 'discount_unclassified';
+    if (verified && q.itemAmount > 0) {
+      const base = q.itemAmount + (q.shippingFee || 0) - instant - coupon - q.unclassifiedDiscount;
+      let p = null;
+      if (q.finalPaid === base) p = q.finalPaid;
+      else if (points > 0 && q.finalPaid === base - points) p = q.finalPaid + points;
+      if (p > 0) return { ...out, price: p, source: 'final_based', shippingScreen: q.shippingFee };
+    } else if (verified && !(q.itemAmount > 0) && q.finalPaid > 0) {
+      return { ...out, price: q.finalPaid, source: 'final_based' };
+    }
+    return out;
+  }
   const disc = instant + coupon;
   // 상품금액 줄을 못 읽었지만 최종결제가 보이면 거꾸로 알아낸다(최종 + 할인 − 배송비). 포인트는 결제수단이라 더하지 않는다.
   let itemDerived = false;
@@ -215,6 +229,7 @@ function recomputeFromBody(body, settings) {
 function reviewerNote(info) {
   if (!info || info.source === 'legacy') return '';
   const parts = [];
+  if (info.source === 'final_based') return '할인 종류를 구분하기 어려워 최종 결제금액 기준이에요. 포인트로 낸 금액도 포함돼요.';
   if (info.shippingFromSetting) parts.push(`캡처에 배송비가 안 보여 작업 설정의 배송비 ${_fmt(info.shippingApplied)}원을 더했어요.`);
   else if (info.shippingApplied > 0) parts.push('배송비를 포함한 금액이에요.');
   else parts.push('상품금액 기준이에요(배송비 없음).');

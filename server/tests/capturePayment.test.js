@@ -81,7 +81,11 @@ console.log('[A] 순수 계산');
   c = calc({ price: '12,900', payment: PI('25,000', '0', '', '12,100', '', '', '12,900') });
   eq('쿠폰만 있는 장 + 설정 없음 → 정가 그대로(쿠폰은 협의 없으면 안 뺌)', c.price, 25000);
   c = calc({ price: '12,900', payment: PI('25,000', '0', '', '', '12,100', '', '12,900') });
-  eq('구분 불가 할인이 있으면 옛 값으로(fail-open) · 이유 기록', [c.source, c.reason, c.price], ['legacy', 'discount_unclassified', 12900]);
+  eq('구분 불가 할인 → 「최종결제 기준」 안전한 옛 방식(12,900) · 이유 기록', [c.source, c.reason, c.price], ['final_based', 'discount_unclassified', 12900]);
+  c = calc({ price: '7,000', payment: PI('25,000', '0', '', '', '12,100', '5,000', '7,900') });
+  eq('구분 불가 + 포인트가 최종에서 빠진 모양 → 최종 + 포인트 사용분 = 12,900', [c.source, c.price], ['final_based', 12900]);
+  c = calc({ price: '12,900', payment: PI('25,000', '0', '', '', '12,100', '', '') });
+  eq('구분 불가 + 최종결제 안 보임 → 옛 단일 값(fail-open)', [c.source, c.reason, c.price], ['legacy', 'discount_unclassified', 12900]);
   // 포인트 = 결제수단(최종 그대로) 또는 최종에서 빠진 것 — 둘 다 일관
   c = calc({ price: '11,790', payment: PI('9,750', '3,000', '960', '', '', '11,790', '11,790') });
   eq('포인트 전액 결제(포인트 == 최종 == 상품+배송−할인): 9,750+3,000−960 = 11,790', [c.source, c.price], ['parts', 11790]);
