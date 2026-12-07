@@ -1,3 +1,4 @@
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 /**
  * 작업보드 열 너비 설정 회귀가드.
  * 실행: node tests/workboardColumnWidthSettings.test.js
@@ -38,6 +39,7 @@ const context = {
   gCellDisp: (row, key) => row[key] || '',
   toast: () => {},
 };
+Object.assign(context, wdErrSandbox());   // 결정 469
 vm.runInNewContext(`${src.slice(start, end)}
 globalThis.autoWidths=_gridAutoColumnWidths;
 globalThis.applyPrefs=_gridApplyWidthPrefs;

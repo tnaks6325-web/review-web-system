@@ -1,4 +1,5 @@
 'use strict';
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 /**
  * 회귀가드 — 입금관리 「직접 추가 줄」 화면 (결정 455) · 실제 workdesk.html 함수를 vm 에서 실행한다(정규식 문자열 검사가 아니라 동작).
  *   ★ 미리보기 서버(/direct/paste-preview)는 **진짜 파서(utils/directPasteParse)** 로 흉내 낸다 — 화면 ↔ 파서 계약이 어긋나면 여기서 깨진다.
@@ -52,7 +53,7 @@ function world(over = {}) {
     STATE: Object.assign({ pmItems: [], pmExcluded: {}, pmBatches: [], pmDirect: [], pmFilter: { manager: '', workKeys: null }, pmPrefund: null }, over.state || {}),
     esc: s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])),
     _pmNum: n => (Number(n) || 0).toLocaleString('en-US'),
-    toast: (m) => log.toasts.push(m), _toast: (m) => log.toasts.push(m),
+    toast: (m) => log.toasts.push(m), _toast: (m) => log.toasts.push(m), ...wdErrSandbox({ onErr: (m) => log.toasts.push(m) }),
     confirm: (m) => { log.confirms.push(m); return confirmQueue.length ? confirmQueue.shift() : true; },
     _pmRender: () => { log.renders++; },
     _pmFilterState: () => ctx.STATE.pmFilter, _pmManagerLabel: () => '전체 담당자',

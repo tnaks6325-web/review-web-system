@@ -1,4 +1,5 @@
 'use strict';
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 /**
  * 결정 385 — 작업보드 「분류」 칸(결정 383)이 빈 **구매양식 제출 주문**을 연한 노란 「확인」 칸으로 보이고,
  * 누르면 기존 「제출물 크게 보기」 팝업(구매캡처)을 그 주문들만 모아 열어 후보 중 하나를 골라 저장한다.
@@ -71,6 +72,7 @@ function setup({ reply, canEdit = true, classify = true, role = 'admin' } = {}) 
     _rvRender() {}, _rvBind() {}, _rvSelect() {},
   };
   sb.window = sb;
+  Object.assign(sb, wdErrSandbox({ onErr: (m) => log.toast.push(m) }));   // 결정 469
   vm.createContext(sb);
   const names = ['esc', '_rvUrl', '_rvNo', '_rvWho', '_rvReceiptApplies', '_rvReceiptSubmitted', '_rvKindFiles', '_rvPeople',
     '_CASH_RECEIPT_COL', '_PURCHASE_QTY_COL', '_FEE_DEPOSIT_COL', 'gCellDisp', 'gFilterValues',
@@ -200,7 +202,7 @@ test('D3) 저장 실패: 기존 문구로 그 자리에 알리고 같은 줄에 
   e.run('_clsPick(0)'); await e.tick();
   assert.equal(e.S.rvPop.people[e.S.rvPop.idx].r.id, 'r2', '같은 줄에 남음');
   assert.ok(!e.S.wd.roster[1].customValues[COL], '값 되돌림');
-  assert.match(e.pop(), /저장 거부: ambiguous_identity/);
+  assert.match(e.pop(), /저장 실패 — 같은 이름의 정보가 여러 개라 누구인지 정하지 못했어요\. \(ambiguous_identity\)/);   // 결정 469: 코드는 쉬운 말 + (코드)
   assert.ok(e.sb._clsNeedsCheck(e.S.wd.roster[1]));
   const e2 = setup({ reply: () => { throw new Error('net'); } });
   e2.run("openClassifyCheck('r2')"); e2.run('_clsPick(0)'); await e2.tick();

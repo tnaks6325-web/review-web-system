@@ -1,3 +1,4 @@
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 /**
  * csStaffSendIdempotency.test.js — 결정 362 회귀가드 (migration 221 칸 재사용 · 새 마이그레이션 0)
  * 「직원(관리자·AE)이 1:1문의 답장을 보냈는데 서버엔 저장되고 응답만 못 받아(시간 초과·끊김) 다시 보내면
@@ -349,7 +350,7 @@ const fnSrc = (src, name, prefix = 'async function ') => {
     }, extra || {});
     if (cryptoImpl !== undefined) ctx.crypto = cryptoImpl;
     ctx.window = ctx;
-    vm.createContext(ctx);
+    Object.assign(ctx, wdErrSandbox({ onErr: m => { const f = ctx.toastErr0 || ctx.toast || ctx._toast; if (typeof f === 'function') f(m); } })); vm.createContext(ctx);
     vm.runInContext(['_csNewClientMsgKey', '_csStaffAccountFp', 'createCsStaffDraftKey', 'apiFriendlyErrorMessage'].map((n) => fnSrc(API, n, 'function ')).join('\n')
       + '\n' + fnSrc(API, 'gasPost') + '\nthis.gasPost = gasPost; this.createCsStaffDraftKey = createCsStaffDraftKey;', ctx);
     return ctx;

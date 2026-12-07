@@ -234,7 +234,7 @@ const row = (o) => Object.assign({
       /ov\.id = 'abOv';[\s\S]{0,600}document\.body\.appendChild\(ov\)/.test(HTML));
     ok('★ Esc 리스너는 최상위 1회', /window\._abKeyBound/.test(HTML));
     ok('★★ 조회 실패도 화면을 종결시킨다(무한 로딩 금지)',
-      /_AB\.busy = false; _AB\.err = '조회 실패/.test(HTML) && /다시 시도/.test(HTML));
+      /_AB\.busy = false; _AB\.err = _wdFail\('조회 실패/.test(HTML) && /다시 시도/.test(HTML));
     ok('★ 화면은 서버 사유를 그대로 그린다(프론트 재판정 0)',
       /esc\(g\.detail \|\| g\.reason/.test(HTML));
     /* 표가 7칸이라 기본 460px 로는 가로가 잘린다(사용자 신고 2026-08-19). */

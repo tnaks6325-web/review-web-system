@@ -1,3 +1,4 @@
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 /**
  * brandShare.test.js — 브랜드 분류·화면 공유(094) 회귀가드.
  *   시안 = frontend/docs/design-vendor-search-quotes-brands.html §3 + design-brand-header-branding.html(A안 확정).
@@ -227,7 +228,7 @@ async function run() {
       _tabTip: (it) => it.tabName,
       _bnColor: () => '#2563eb',
     };
-    vm.createContext(box);
+    Object.assign(box, wdErrSandbox({ onErr: m => { const f = box.toastErr0 || box.toast || box._toast; if (typeof f === 'function') f(m); } })); vm.createContext(box);
     box.$ = (sel) => (box.dom && box.dom[sel]) || null;
     for (const [nm, kd] of [['_brandOpen'], ['brandToggleRows'], ['_brandRowsHtml'], ['_brandsMerge'],
       ['_awTarget'], ['_awFilled'], ['_awItems'], ['_bmList'], ['_bmCell'], ['_bmEditHtml'], ['bmEdit'], ['bmClose'], ['bmInput'],
