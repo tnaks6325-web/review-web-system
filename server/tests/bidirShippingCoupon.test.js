@@ -61,6 +61,13 @@ const diffKinds = (o, c, field) => compareOrderCampaign(o, c, []).filter(d => d.
   assert.deepStrictEqual(p.mine, {}, '모르는 값 = 미설정 = 바뀐 것 없음(없던 값을 꾸며 넣지 않는다)');
   assert.deepStrictEqual(E.driftFromCampaign({ agreed_coupon: 'has' }, { agreed_coupon: 'none' }), ['사전 협의 쿠폰'], '옛 화면(기준 없음) = 거부');
 }
+// Codex 리뷰(인트라넷 PR #944) — 배송비 금액 칸 step: 100 단위면 2,750원이 브라우저 검사(checkValidity)에서 걸려 저장 전체가 막힌다 → 1원 단위
+{
+  const html = require('fs').readFileSync(require('path').join(__dirname, '../../frontend/js/recruit-modal.js'), 'utf8');
+  const input = (html.match(/<input id="rf_shipping_fee"[^>]*>/) || [''])[0];
+  assert.ok(input, '배송비 금액 칸이 있다');
+  assert.match(input, /step="1"/); assert.doesNotMatch(input, /step="100"/);
+}
 console.log('bidirShippingCoupon: static passed');
 
 async function pg() {
@@ -214,6 +221,28 @@ async function pg() {
     r = await edit({ shipping_fee_type: 'paid', shipping_fee: 2800, agreed_coupon: 'none' }, 1);
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepStrictEqual(set3(await A.wo()), ['paid', '2800', 'none'], '접수 뒤 원본 수정이 설정을 고친다');
+    // ⑤-2 칸별 지움(Codex 리뷰 2) — 쿠폰 칸만 실려 와도(배송 종류 키 없이) 쿠폰만 미설정으로 지워지고 배송 칸은 그대로 · 공고 칸까지 따라간다 · 반대 방향도 같다
+    let e2n = 0;
+    const edit2 = async (extra) => {
+      const c = await A.wo(); const rev = Number(c.source_revision) + 1;
+      return call('PUT', `/api/order/intake/source/${A.sid}`, {
+        source_system: 'inadd_intranet', source_review_order_id: A.sid, source_revision: rev, idempotency_key: `${A.sid}:${rev}:d${++e2n}`,
+        title: c.title, recruit_count: c.recruit_count, daily_count: c.daily_count, review_fee: c.review_fee, purchase_time: c.purchase_time,
+        review_guide: c.review_guide, special_notes: c.special_notes, product_url: c.product_url, inflow_type: c.inflow_type, purchase_channel: c.purchase_channel,
+        delivery_type: c.delivery_type, review_type: c.review_type, skip_weekends: false, requester_name: '가짜AE',
+        product_options_json: c.product_options_json, product_option: c.product_option, pay_amount: c.pay_amount,
+        bidir: { base_sync_version: Number(c.sync_version) }, ...extra }, {});
+    };
+    r = await edit2({ agreed_coupon: '' });
+    assert.equal(r.status, 200, '쿠폰만 지움: ' + JSON.stringify(r.body));
+    assert.deepStrictEqual(set3(await A.wo()), ['paid', '2800', ''], '쿠폰만 미설정으로 — 배송 칸은 유지');
+    assert.deepStrictEqual(set3(await A.cRow()), ['paid', '2800', ''], '공고 칸도 따라간다(배송 칸 유지)');
+    r = await edit2({ agreed_coupon: 'has' }); assert.equal(r.status, 200, JSON.stringify(r.body));
+    r = await edit2({ shipping_fee_type: '', shipping_fee: '' });
+    assert.equal(r.status, 200, '배송만 지움: ' + JSON.stringify(r.body));
+    assert.deepStrictEqual(set3(await A.wo()), ['', '', 'has'], '배송만 미설정으로 — 쿠폰 칸은 유지');
+    assert.deepStrictEqual(set3(await A.cRow()), ['', '', 'has']);
+    r = await edit2({ shipping_fee_type: 'paid', shipping_fee: 2800, agreed_coupon: 'none' }); assert.equal(r.status, 200, JSON.stringify(r.body));
 
     // ── 연결 전 값이 다른 작업 = 맞추기 ──
     const B = await setup('b', { orderSet: { shipping_fee_type: 'free' }, campSet: {}, link: false });
