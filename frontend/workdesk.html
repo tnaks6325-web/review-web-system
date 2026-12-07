@@ -3388,6 +3388,64 @@ async function api(path, opts){ const o=Object.assign({headers:{}},opts||{}); o.
     return new Promise(()=>{});   // 종결 상태: 화면이 로그인으로 교체됐으므로 대기 중이던 렌더 콜백을 영구 보류(사라진 요소 접근 차단)
   }
   return r.json(); }
+/* ══ ★ 결정 462: 창 닫는 규칙 한 벌 — 「바깥을 눌러 닫히는 창은 Esc 로도 닫힌다 · 직접 입력한 내용이 있으면 닫기 전에 묻는다」 ══
+   종전: 창마다 제각각(바깥 클릭만 되고 Esc 는 안 되는 창 17곳) · 관리자 수정·보완&반려·수동 입금일 이동처럼
+   입력칸이 있는 창도 바깥을 한 번 잘못 누르면 경고 없이 사라졌다(사용자 확정 2026-12-04: 확인창 방식 —
+   광고 일정표 「저장하지 않은 조절이 있습니다. 닫을까요?」와 같은 결).
+   ★ 창마다 닫는 함수는 그대로 두고 **넘겨받기만** 한다 — 닫을 때 하는 정리(상태 비우기 등)는 그 창의 close 가 한다.
+   ★ 바깥 클릭으로 일부러 안 닫히게 만든 창(결정 013·067·083·109·_rcPopup — 입력 보호)은 {backdrop:false}(Esc 만).
+   ★ 「입력함」 = 사람이 그 창 안 칸에 실제로 치거나 고른 것(isTrusted input/change) — 화면이 채운 값·검색칸은 세지 않는다.
+     버튼으로 고르는 값처럼 칸 이벤트가 없는 변경은 창이 {isDirty} 로 알려 준다(관리자 수정 = 실제 값 비교).
+   ★ Esc 는 **맨 위 창 하나만**: 다른 처리가 이미 같은 키를 썼거나(defaultPrevented) 한글 조합 중이거나,
+     화면 왼쪽 위 구석에 이 창이 아닌 것이 덮여 있으면(그 위 다른 창·팝업) 손대지 않는다. [취소]·[닫기] 버튼은 그대로(묻지 않음). */
+const _OV_DIRTY_ASK='입력한 내용이 아직 저장되지 않았어요.\n창을 닫으면 사라져요. 닫을까요?';
+const _OV_LIST=[];
+function _ovMark(e){
+  const t=e&&e.target; if(!e.isTrusted||!t||!t.matches) return;
+  if(!t.matches('input,textarea,select')) return;
+  if(t.type==='search'||t.classList.contains('ovsearch')||/검색/.test(t.getAttribute('placeholder')||'')||t.hasAttribute('data-ov-nodirty')) return;
+  t.setAttribute('data-ov-dirty','1');
+}
+function _ovDirty(ov){
+  const r=ov&&ov._ovRule;
+  if(r&&r.isDirty){ try{ if(r.isDirty()) return true; }catch(_){ return true; } }   // 버튼으로 고른 값 등 창이 직접 아는 변경(PR 1931 리뷰 ①) — 판정 실패는 「바뀜」(묻는 쪽)
+  try{ return !!(ov&&ov.querySelector('[data-ov-dirty]')); }catch(_){ return false; }
+}
+function _ovPrune(){ for(let i=_OV_LIST.length-1;i>=0;i--) if(!_OV_LIST[i].isConnected) _OV_LIST.splice(i,1); }   // 사라진 창을 붙잡고 있지 않는다(PR 1931 리뷰 ②)
+function _ovTryClose(ov){
+  const r=ov&&ov._ovRule; if(!r) return false;
+  if(_ovDirty(ov)&&!confirm(_OV_DIRTY_ASK)) return false;
+  r.close(); _ovPrune(); return true;
+}
+function _ovCloseRule(ov, close, opts){
+  if(!ov||typeof close!=='function') return ov;
+  const first=!ov._ovRule;
+  ov._ovRule={ close, backdrop:!(opts&&opts.backdrop===false), isDirty:(opts&&typeof opts.isDirty==='function')?opts.isDirty:null };
+  if(first){
+    ov.addEventListener('input',_ovMark,true); ov.addEventListener('change',_ovMark,true);
+    ov.addEventListener('click',e=>{ if(e.target===ov&&ov._ovRule&&ov._ovRule.backdrop) _ovTryClose(ov); });
+  }
+  _ovPrune(); const i=_OV_LIST.indexOf(ov); if(i>=0) _OV_LIST.splice(i,1); _OV_LIST.push(ov);   // 마지막에 연(다시 그린) 창이 맨 위
+  return ov;
+}
+function _ovTop(){
+  let top=null, topZ=-Infinity;
+  for(let i=_OV_LIST.length-1;i>=0;i--){ const ov=_OV_LIST[i];
+    if(!ov.isConnected){ _OV_LIST.splice(i,1); continue; }
+    let cs=null; try{ cs=getComputedStyle(ov); }catch(_){}
+    if(cs&&(cs.display==='none'||cs.visibility==='hidden')) continue;
+    let z=cs?parseInt(cs.zIndex,10):0; if(!isFinite(z)) z=0;
+    if(z>topZ){ top=ov; topZ=z; }
+  }
+  return top;
+}
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||e.defaultPrevented||e.isComposing||e.keyCode===229) return;
+  const top=_ovTop(); if(!top) return;
+  let hit=null; try{ hit=document.elementFromPoint(2,2); }catch(_){}
+  if(hit&&!top.contains(hit)) return;   // 이 창 위에 다른 창·팝업이 떠 있다 — 그쪽 차례
+  e.preventDefault(); _ovTryClose(top);
+});
 /* ★ 결정 460: 화면을 불러오지 못했을 때의 한 벌 — 「불러오는 중…」 자리를 이 상자로 끝낸다(_loadSysLogs 와 같은 모양).
    api() 는 연결 끊김·서버 오류 화면(JSON 이 아닌 502)에서 예외를 던지므로, 자리표시자를 깐 함수는 이걸로 끝내야 한다(결정 150).
    retryJs 는 고정된 함수 호출 문자열만 넣는다(사람·시트에서 온 값을 onclick 에 넣지 않는다). */
@@ -3609,7 +3667,7 @@ function _shareLinkOk(msg, sub){
 function _shareLinkPopup(title, url, copied, hint){
   let ov=document.getElementById('shlov');
   if(!ov){ ov=document.createElement('div'); ov.id='shlov'; ov.className='modalov';
-    ov.addEventListener('click',e=>{ if(e.target===ov) ov.remove(); }); document.body.appendChild(ov); }
+    _ovCloseRule(ov,()=>ov.remove()); document.body.appendChild(ov); }
   if(!window._shlKeyBound){ window._shlKeyBound=true;   // ★ 리스너는 최상위 1회만(열 때마다 걸면 겹쳐 쌓인다)
     document.addEventListener('keydown',e=>{ if(e.key!=='Escape') return; const o=document.getElementById('shlov'); if(o) o.remove(); }); }
   ov.innerHTML=`<div class="modalbox" style="width:560px"><div class="modalhd"><b>🔗 ${esc(title)}</b>
@@ -5726,7 +5784,7 @@ async function _finOpen(tab){
     <div class="wbl-db" id="finBody"><div style="color:var(--faint)">불러오는 중…</div></div>
     <div class="wbl-df"><button class="wbl-b" onclick="closeFinishModal()">취소</button>
       <button class="wbl-b dark" id="finGo" disabled onclick="doFinish()">🏁 마감</button></div></div>`;
-  ov.addEventListener('click',e=>{ if(e.target===ov) closeFinishModal(); });
+  _ovCloseRule(ov,closeFinishModal);   // 결정 462 — 바깥·Esc
   document.body.appendChild(ov);        // ★ body 직속 — 뷰 스크롤 컨테이너에 넣으면 오버레이가 화면 흐름에 섞인다
   await _finEnsureStats();
   const body=document.getElementById('finBody'); if(!body) return;   // 그 사이 닫혔으면 중단
@@ -5828,7 +5886,7 @@ function openReviewCheck(){
   const ov=document.createElement('div'); ov.className='wbl-ov'; ov.id='rcOv';
   ov.innerHTML=`<div class="wbl-dlg"><div class="wbl-dh rc-dh">🔍 리뷰 점검<button class="rc-x" onclick="closeReviewCheck()" title="닫기">✕</button></div>
     <div class="wbl-db"><div id="rcInspect"></div></div></div>`;
-  ov.addEventListener('click',e=>{ if(e.target===ov) closeReviewCheck(); });
+  _ovCloseRule(ov,closeReviewCheck);   // 결정 462 — 바깥·Esc
   document.body.appendChild(ov);
   _fiLoad('rcInspect',t.sheetId,t.tabName,'tool');
 }
@@ -6118,7 +6176,7 @@ function _campPickerOpen(i){
       <span class="pm">${esc(_campDateFull(c.createdAt)||'생성일 미상')} 생성${_campLabel(c)?' · '+esc(_campLabel(c)):''}</span>
     </button>`).join('');
   const ov=document.createElement('div'); ov.className='wbl-ov'; ov.id='campPickOv';
-  ov.onclick=(e)=>{ if(e.target===ov) _campPickerClose(); };
+  _ovCloseRule(ov,_campPickerClose);   // 결정 462 — 바깥·Esc
   ov.innerHTML=`<div class="wbl-dlg"><div class="wbl-dh">📢 어느 공고를 여시겠어요?</div>
     <div class="wbl-db">이 작업에 <b>${cs.length}건</b>의 모집공고가 연결돼 있습니다(차수 재발행 등).
       <div class="wbl-sub" style="margin-top:3px">${esc(t.tabName)}</div>${rows}</div>
@@ -6169,7 +6227,7 @@ function _wbPlanPickerOpen(cs){
   _wbPlanPickerClose(); STATE.wbPlanCandidates=cs.slice();
   const rows=cs.map((c,i)=>`<button class="wbl-pick" onclick="_wbPlanPick(${i})"><span class="pt"><i class="wbl-cdot ${_campRank(c)===0?'open':(_campRank(c)===1?'pre':'')}"></i>${esc(c.title||'(제목 없음)')}</span><span class="pm">${esc(_campDateFull(c.createdAt)||'생성일 미상')} 생성${_campLabel(c)?' · '+esc(_campLabel(c)):''}</span></button>`).join('');
   const ov=document.createElement('div'); ov.className='wbl-ov'; ov.id='wbPlanPickOv';
-  ov.onclick=e=>{ if(e.target===ov) _wbPlanPickerClose(); };
+  _ovCloseRule(ov,_wbPlanPickerClose);   // 결정 462 — 바깥·Esc
   ov.innerHTML=`<div class="wbl-dlg"><div class="wbl-dh">📅 어느 모집공고의 인원을 조절할까요?</div><div class="wbl-db">연결된 공고가 여러 건입니다. 작업표와 동기화할 공고를 선택하세요.${rows}</div><div class="wbl-df"><button class="wbl-b" onclick="_wbPlanPickerClose()">취소</button></div></div>`;
   document.body.appendChild(ov);
 }
@@ -9430,7 +9488,7 @@ function openContractMatchModal(ctx){
       ${ctx.linked?`<button class="btn xs" onclick="unlinkSettle()">매칭 해제</button>`:''}
       <button class="btn xs" onclick="closeLinkModal()">닫기</button></div>
     <div class="modalbd" id="lkbody"><div class="empty" style="padding:20px">계약 후보를 불러오는 중…</div></div></div>`;
-  document.body.appendChild(wrap); wrap.addEventListener('click',e=>{ if(e.target===wrap) closeLinkModal(); });
+  document.body.appendChild(wrap); _ovCloseRule(wrap,closeLinkModal);   // 결정 462 — 바깥·Esc(검색칸은 「입력함」으로 세지 않는다)
   _lkLoad('advertiser','');
 }
 function closeLinkModal(){ const m=$('#linkmodal'); if(m) m.remove(); ++_lkRequestSeq; _LK={items:[],scope:'advertiser',ctx:null,composing:false}; }
@@ -13125,7 +13183,7 @@ function _modal(title, bodyHtml){
   let o=document.getElementById('wdModal');
   if(!o){ o=document.createElement('div'); o.id='wdModal';
     o.style.cssText='position:fixed;inset:0;z-index:100000;background:rgba(17,24,39,.5);display:flex;align-items:center;justify-content:center;padding:20px';
-    o.addEventListener('click',e=>{ if(e.target===o) o.remove(); });
+    _ovCloseRule(o,()=>o.remove());   // 결정 462 — 바깥·Esc · 보완&반려 사유·편집 허용명단 이름을 쳐 두었으면 묻는다
     document.body.appendChild(o); }
   const officialQuote=String(bodyHtml||'').includes('qdoc-official-page');
   o.innerHTML=`<div style="background:var(--card);border-radius:14px;width:${officialQuote?'860px':'720px'};max-width:96vw;max-height:${officialQuote?'95vh':'88vh'};display:flex;flex-direction:column;overflow:hidden">
@@ -16902,7 +16960,7 @@ async function _pmOpenDepositAnomalies(){
   if(t&&t.tabName) q.push('tabName='+encodeURIComponent(t.tabName));
   let ov=document.getElementById('pmanomalyov');
   if(!ov){ ov=document.createElement('div'); ov.id='pmanomalyov'; ov.className='modalov';
-    ov.addEventListener('click',e=>{if(e.target===ov)ov.remove();}); document.body.appendChild(ov); }
+    _ovCloseRule(ov,()=>ov.remove()); document.body.appendChild(ov); }
   const scopeLabel = (t&&t.tabName) ? esc(t.tabName) : '전체 작업';
   ov.innerHTML=`<div class="modalbox" style="width:760px"><div class="modalhd"><b>입금일 점검 · ${scopeLabel}</b><button class="btn xs" onclick="document.getElementById('pmanomalyov').remove()">닫기</button></div><div class="modalbd" id="pmanomalybd">불러오는 중…</div></div>`;
   let r=null;
@@ -16938,7 +16996,7 @@ async function _pmOpenOverlayFix(){
   if(t&&t.tabName) q.push('tabName='+encodeURIComponent(t.tabName));
   let ov=document.getElementById('pmovfixov');
   if(!ov){ ov=document.createElement('div'); ov.id='pmovfixov'; ov.className='modalov';
-    ov.addEventListener('click',e=>{if(e.target===ov)ov.remove();}); document.body.appendChild(ov); }
+    _ovCloseRule(ov,()=>ov.remove()); document.body.appendChild(ov); }
   ov.innerHTML=`<div class="modalbox" style="width:860px"><div class="modalhd"><b>직원이 적은 입금일 복원 · ${esc((t&&t.tabName)||'전체 작업')}</b><button class="btn xs" onclick="document.getElementById('pmovfixov').remove()">닫기</button></div><div class="modalbd" id="pmovfixbd">불러오는 중…</div></div>`;
   let r=null;
   try{ r=await api('/api/trackb/payment/repair/deposit-overlay-fix'+(q.length?'?'+q.join('&'):'')); }catch(e){ r=null; }
@@ -17058,7 +17116,7 @@ async function _pmOpenFanoutCleanup(stamp){
   if(t&&t.tabName) q.push('tabName='+encodeURIComponent(t.tabName));
   let ov=document.getElementById('pmfanoutov');
   if(!ov){ ov=document.createElement('div'); ov.id='pmfanoutov'; ov.className='modalov';
-    ov.addEventListener('click',e=>{if(e.target===ov)ov.remove();}); document.body.appendChild(ov); }
+    _ovCloseRule(ov,()=>ov.remove()); document.body.appendChild(ov); }
   ov.innerHTML=`<div class="modalbox" style="width:820px"><div class="modalhd"><b>번진 입금일 정리 · ${esc((t&&t.tabName)||'전체 작업')}</b><button class="btn xs" onclick="document.getElementById('pmfanoutov').remove()">닫기</button></div><div class="modalbd" id="pmfanoutbd">불러오는 중…</div></div>`;
   let r=null;
   try{ r=await api('/api/trackb/payment/repair/deposit-fanout-cleanup?'+q.join('&')); }catch(e){ r=null; }
@@ -17111,7 +17169,7 @@ function _pmOpenDepositDateCorrection(){
   const t=STATE.cur;
   if(!t || !t.sheetId || !t.tabName){ toast('작업보드에서 대상 작업을 연 뒤 입금관리로 이동해 주세요.'); return; }
   let ov=document.getElementById('pmdepositmoveov');
-  if(!ov){ ov=document.createElement('div'); ov.id='pmdepositmoveov'; ov.className='modalov'; ov.addEventListener('click',e=>{if(e.target===ov)ov.remove();}); document.body.appendChild(ov); }
+  if(!ov){ ov=document.createElement('div'); ov.id='pmdepositmoveov'; ov.className='modalov'; _ovCloseRule(ov,()=>ov.remove()); document.body.appendChild(ov); }
   ov.innerHTML=`<div class="modalbox" style="width:560px"><div class="modalhd"><b>수동 입금일 이동</b><button class="btn xs" onclick="document.getElementById('pmdepositmoveov').remove()">닫기</button></div><div class="modalbd">
     <div style="padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#f7faff;margin-bottom:14px;line-height:1.6"><b>${esc(t.tabName)}</b><br><span class="muted">기존 행에서는 지정한 입금일만 제거하고, 비어 있는 대상 행에는 같은 날짜를 기록합니다. 대상 입금칸이 비어 있지 않으면 적용하지 않습니다.</span></div>
     <label style="display:block;margin:10px 0 5px;font-weight:700">대상 작업명 <span class="muted">(화면과 다를 때만 수정)</span></label><input id="pmdepositmovetab" class="in" style="width:100%" value="${esc(t.tabName)}" autocomplete="off">
@@ -18864,6 +18922,7 @@ function _rcPopup(o){
   STATE._rcOk=o.onOk||null;
   let p=document.getElementById('rcPop');
   if(!p){ p=document.createElement('div'); p.id='rcPop'; document.body.appendChild(p); }
+  _ovCloseRule(p,riRcClose,{backdrop:false});   // 결정 462 — 주석대로 Esc = 취소(바깥 클릭은 종전대로 안 닫힘 · 문구를 고쳐 썼으면 묻는다)
   p.style.cssText='position:fixed;inset:0;z-index:10001;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:20px';
   /* ★ 바깥 클릭으로는 닫지 않는다(위와 같은 이유) — [취소] 버튼이 유일한 닫기다. */
   p.innerHTML=`<div style="background:#fff;color:#1e293b;border-radius:16px;width:100%;max-width:460px;max-height:88vh;overflow:auto;box-shadow:0 24px 64px rgba(15,23,42,.35)">
@@ -20398,7 +20457,7 @@ function _toggleLogRow(id){ const d=document.getElementById('lgdetail-'+id); if(
   const open=d.style.display==='none'; d.style.display=open?'':'none';
   const ch=document.getElementById('lgchev-'+id); if(ch) ch.textContent=open?'▴':'▾'; }
 function _logViewImage(fileId){ if(!/^[-\w]{20,}$/.test(String(fileId||'')))return; const url=_logImgUrl(fileId);
-  let ov=document.getElementById('lgimgov'); if(!ov){ ov=document.createElement('div'); ov.id='lgimgov'; ov.className='modalov'; ov.addEventListener('click',e=>{ if(e.target===ov) ov.remove(); }); document.body.appendChild(ov); }
+  let ov=document.getElementById('lgimgov'); if(!ov){ ov=document.createElement('div'); ov.id='lgimgov'; ov.className='modalov'; _ovCloseRule(ov,()=>ov.remove()); document.body.appendChild(ov); }
   ov.innerHTML=`<div class="modalbox" style="width:auto;max-width:96vw"><div class="modalhd"><b>제출 캡처</b> <a class="btn xs" href="${url}" target="_blank" rel="noopener">새 탭</a> <button class="btn xs" onclick="document.getElementById('lgimgov').remove()">닫기</button></div><div class="modalbd" style="text-align:center"><img src="${url}" style="max-width:92vw;max-height:80vh;border-radius:8px"></div></div>`;
 }
 // 로그 → 그 리뷰어가 있는 작업보드를 새 탭으로. 탭 지정+행 강조 정보를 프래그먼트(#)로 넘긴다
@@ -20431,7 +20490,7 @@ async function _auditNoCapture(){
         <td>${x.confidence==='high'?'<span class="bd no">오탐 확실</span>':'<span class="bd">이름만 일치</span>'}</td></tr>`).join('');
     let ov=document.getElementById('ncov');
     if(!ov){ ov=document.createElement('div'); ov.id='ncov'; ov.className='modalov';
-      ov.addEventListener('click',e=>{ if(e.target===ov) ov.remove(); }); document.body.appendChild(ov); }
+      _ovCloseRule(ov,()=>ov.remove()); document.body.appendChild(ov); }
     ov.innerHTML=`<div class="modalbox" style="width:860px"><div class="modalhd">
         <b>구매캡쳐 미첨부 정밀확인 (최근 ${r.days}일 · ${r.scanned}건 대조)</b>
         <button class="btn xs" onclick="document.getElementById('ncov').remove()">닫기</button></div>
@@ -20668,7 +20727,7 @@ async function _sysCopy(id){
 function _sysModal(){
   let ov=document.getElementById('sysAiOv');
   if(!ov){ ov=document.createElement('div'); ov.id='sysAiOv'; ov.className='modalov';
-    ov.addEventListener('click',e=>{ if(e.target===ov) ov.remove(); });
+    _ovCloseRule(ov,()=>ov.remove());
     document.body.appendChild(ov); }
   return ov;
 }
@@ -20883,7 +20942,7 @@ function _spark(vals){ if(!vals.length)return ''; const w=520,h=46,pad=4,max=Mat
   return `<svg width="100%" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="margin-bottom:10px;background:var(--card2);border-radius:8px">${n>1?`<polyline fill="none" stroke="${last===0?'var(--safe)':'var(--bad)'}" stroke-width="2" points="${pts}"/>`:''}${dots}</svg>`;
 }
 async function showTrend(i){ const o=STATE.ov[i];
-  let ov=document.getElementById('trendov'); if(!ov){ov=document.createElement('div');ov.id='trendov';ov.className='modalov';ov.addEventListener('click',e=>{if(e.target===ov)ov.remove();});document.body.appendChild(ov);}
+  let ov=document.getElementById('trendov'); if(!ov){ov=document.createElement('div');ov.id='trendov';ov.className='modalov';_ovCloseRule(ov,()=>ov.remove());document.body.appendChild(ov);}
   ov.innerHTML=`<div class="modalbox" style="width:600px"><div class="modalhd"><b>진짜 불일치 추이 · ${esc(o.tabName)}</b><button class="btn xs" onclick="document.getElementById('trendov').remove()">닫기</button></div><div class="modalbd" id="trendbd"><div class="empty">불러오는 중…</div></div></div>`;
   const r=await api(`/api/trackb/parity-trend?sheetId=${encodeURIComponent(o.sheetId)}&tabName=${encodeURIComponent(o.tabName)}`);
   const items=(r&&r.items)||[]; const bd=$('#trendbd'); if(!bd)return;
@@ -20978,7 +21037,7 @@ async function openReceiptPoolImage(seq, btn){
   let ov=document.getElementById('rpOv'); if(ov) ov.remove();
   ov=document.createElement('div'); ov.id='rpOv'; ov.className='wbl-ov';
   ov.innerHTML=`<section class="wbl-dlg" role="dialog" aria-modal="true" aria-labelledby="rpTitle"><header class="wbl-dh" id="rpTitle">🧾 영수증 ${esc(label||'')}</header><div class="wbl-db rp-body"><div class="rp-wait">영수증 사진을 불러오는 중…</div></div><footer class="wbl-df"><span class="rp-note">직원만 볼 수 있는 사진입니다 · 리뷰어에게는 참여한 사람에게만 보입니다</span><button class="wbl-b" type="button" onclick="closeReceiptPoolImage()">닫기</button></footer></section>`;
-  ov.addEventListener('click',e=>{ if(e.target===ov) closeReceiptPoolImage(); });
+  _ovCloseRule(ov,closeReceiptPoolImage);   // 결정 462 — 바깥·Esc
   document.body.appendChild(ov);
   const body=ov.querySelector('.rp-body');
   try{
@@ -21260,7 +21319,7 @@ function _woRawRowsHtml(d){
 }
 async function openWorkOrderPicker(){
   const t=STATE.cur; if(!t)return;
-  let ov=document.getElementById('woov'); if(!ov){ov=document.createElement('div');ov.id='woov';ov.className='modalov';ov.addEventListener('click',e=>{if(e.target===ov)ov.remove();});document.body.appendChild(ov);}
+  let ov=document.getElementById('woov'); if(!ov){ov=document.createElement('div');ov.id='woov';ov.className='modalov';_ovCloseRule(ov,()=>ov.remove());document.body.appendChild(ov);}
   ov.innerHTML=`<div class="modalbox"><div class="modalhd"><b>발주 연결 · ${esc(t.tabName)}</b><button class="btn xs" onclick="document.getElementById('woov').remove()">닫기</button></div><div class="modalbd" id="wobd"><div class="empty">불러오는 중…</div></div></div>`;
   const r=await api(`/api/trackb/work-orders?sheetId=${encodeURIComponent(t.sheetId)}&tabName=${encodeURIComponent(t.tabName)}`);
   const items=(r&&r.items)||[]; const bd=$('#wobd'); if(!bd)return;
@@ -22894,7 +22953,7 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
 <script src="js/drive-thumb.js"></script>
 <!-- 작업오더 상세 렌더러 — 관리자 대시보드(index-app.js)에서 이관한 공유 모듈.
      첨부 이미지 임베드·라이트박스·섹션 추출이 전부 여기 한 벌뿐이다. -->
-<script src="js/work-order-detail.js?v=20261105-dual-editor"></script>
+<script src="js/work-order-detail.js?v=20261204-close-rule"></script>
 <!-- C/S 문의창구 — 관리자 대시보드와 같은 화면 코드. 서버 경로만 Track B 네임스페이스로 돌린다
      (인트라넷 SSO 토큰은 /api/cs/* 에 도달 자체가 불가능 → /api/trackb/cs/* 프록시). -->
 <script>window.CS_API_BASE = '/api/trackb/cs';

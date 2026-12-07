@@ -1318,7 +1318,12 @@ function woAdminEditModal(order, opts) {
     });
   });
 
-  ov.addEventListener("click", function (e) { if (e.target === ov) ov.remove(); });
+  // 결정 462 — 직원 화면의 창 닫기 규칙(바깥·Esc · 직접 입력한 내용이 있으면 묻는다). 규칙이 없는 화면은 종전대로.
+  // 버튼으로 고른 값(상태 등)은 칸 이벤트가 없어 — 실제 값 비교로 「바꾼 게 있나」를 알려 준다(PR 1931 리뷰 ①)
+  if (typeof _ovCloseRule === "function") _ovCloseRule(ov, function () { ov.remove(); }, { isDirty: function () {
+    for (var f in readers) { if (Object.prototype.hasOwnProperty.call(readers, f) && readers[f]() !== initial[f]) return true; }
+    return false; } });
+  else ov.addEventListener("click", function (e) { if (e.target === ov) ov.remove(); });
   document.body.appendChild(ov);
 }
 
@@ -1382,7 +1387,9 @@ function woAcceptTabPicker(resp, onPick) {
   foot.appendChild(cancel);
   box.appendChild(head); box.appendChild(list); box.appendChild(foot);
   ov.appendChild(box);
-  ov.addEventListener("click", function (e) { if (e.target === ov) ov.remove(); });
+  // 결정 462 — 직원 화면의 창 닫기 규칙(바깥·Esc · 직접 입력한 내용이 있으면 묻는다). 규칙이 없는 화면은 종전대로.
+  if (typeof _ovCloseRule === "function") _ovCloseRule(ov, function () { ov.remove(); });
+  else ov.addEventListener("click", function (e) { if (e.target === ov) ov.remove(); });
   document.body.appendChild(ov);
 }
 
@@ -1519,7 +1526,9 @@ function woAdvertiserLinkPicker(resp, onLink) {
 
   box.appendChild(head); box.appendChild(src); box.appendChild(list); box.appendChild(note); box.appendChild(foot);
   ov.appendChild(box);
-  ov.addEventListener("click", function (e) { if (e.target === ov) ov.remove(); });
+  // 결정 462 — 직원 화면의 창 닫기 규칙(바깥·Esc · 직접 입력한 내용이 있으면 묻는다). 규칙이 없는 화면은 종전대로.
+  if (typeof _ovCloseRule === "function") _ovCloseRule(ov, function () { ov.remove(); });
+  else ov.addEventListener("click", function (e) { if (e.target === ov) ov.remove(); });
   document.body.appendChild(ov);
 }
 
