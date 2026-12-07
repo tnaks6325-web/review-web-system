@@ -14797,23 +14797,23 @@ async function _pmGaugeRefresh(force){
   finally{ _pmGaugeBusy=false; }
   const el=document.getElementById('pmGauge'); if(el) el.innerHTML=_pmGaugeHtml();
 }
-// 게이지 기준점 나누기 — 인트라넷(paybackGauge)이 준 기준점 이전·이후 값이 온전할 때만(여기서 다시 계산하지 않는다 · 결정 296). 이전 + 이후 = 기록 없이 나간 돈 전체.
-function _pmGaugeBaseline(G, real, H){
-  const n=v=>typeof v==='number'&&Number.isFinite(v);
-  if(!real || !/^\d{4}-\d{2}-\d{2}$/.test(G.baseline_date||'')) return null;
-  if(!n(G.outside_kbank_before)||!n(G.outside_kbank_after)) return null;
-  if(H&&(!n(G.outside_hana_before)||!n(G.outside_hana_after))) return null;
-  const md=d=>`${d.getUTCMonth()+1}/${d.getUTCDate()}`;
-  const d0=new Date(`${G.baseline_date}T00:00:00Z`), d1=new Date(d0.getTime()+86400000);
-  const kb=G.outside_kbank_before, ka=G.outside_kbank_after, hb=H?G.outside_hana_before:0, ha=H?G.outside_hana_after:0;
-  const split=(k,h)=>H?`케이뱅크 ${_pmNum(k)}원 · 하나은행 ${_pmNum(h)}원`:'케이뱅크';
-  // 기준점 뒤 날의 실제 내역을 아직 안 받았으면 0 이 아니라 「확인 전」 — 받지 못한 것을 없다고 꾸미지 않는다(결정 296)
-  const notYet=[(G.through||'')>G.baseline_date?'':'케이뱅크', H&&!((G.hana_through||'')>G.baseline_date)?'하나은행':''].filter(Boolean);
-  return { thru:md(d0), from:md(d1), before:kb+hb, after:ka+ha, unknown:notYet.length>0,
-    beforeSub:`${md(d0)}까지 지난 일 · ${split(kb,hb)}`,
-    afterSub:notYet.length?`${md(d1)} 뒤 ${notYet.join(' · ')} 내역을 아직 받지 않았습니다`:ka+ha?`${md(d1)}부터 · ${split(ka,ha)}`:`${md(d1)}부터 없음` };
-}
 function _pmGaugeHtml(){
+  // 게이지 기준점 나누기 — 인트라넷(paybackGauge)이 준 기준점 이전·이후 값이 온전할 때만(여기서 다시 계산하지 않는다 · 결정 296). 이전 + 이후 = 기록 없이 나간 돈 전체.
+  function _pmGaugeBaseline(G, real, H){
+    const n=v=>typeof v==='number'&&Number.isFinite(v);
+    if(!real || !/^\d{4}-\d{2}-\d{2}$/.test(G.baseline_date||'')) return null;
+    if(!n(G.outside_kbank_before)||!n(G.outside_kbank_after)) return null;
+    if(H&&(!n(G.outside_hana_before)||!n(G.outside_hana_after))) return null;
+    const md=d=>`${d.getUTCMonth()+1}/${d.getUTCDate()}`;
+    const d0=new Date(`${G.baseline_date}T00:00:00Z`), d1=new Date(d0.getTime()+86400000);
+    const kb=G.outside_kbank_before, ka=G.outside_kbank_after, hb=H?G.outside_hana_before:0, ha=H?G.outside_hana_after:0;
+    const split=(k,h)=>H?`케이뱅크 ${_pmNum(k)}원 · 하나은행 ${_pmNum(h)}원`:'케이뱅크';
+    // 기준점 뒤 날의 실제 내역을 아직 안 받았으면 0 이 아니라 「확인 전」 — 받지 못한 것을 없다고 꾸미지 않는다(결정 296)
+    const notYet=[(G.through||'')>G.baseline_date?'':'케이뱅크', H&&!((G.hana_through||'')>G.baseline_date)?'하나은행':''].filter(Boolean);
+    return { thru:md(d0), from:md(d1), before:kb+hb, after:ka+ha, unknown:notYet.length>0,
+      beforeSub:`${md(d0)}까지 지난 일 · ${split(kb,hb)}`,
+      afterSub:notYet.length?`${md(d1)} 뒤 ${notYet.join(' · ')} 내역을 아직 받지 않았습니다`:ka+ha?`${md(d1)}부터 · ${split(ka,ha)}`:`${md(d1)}부터 없음` };
+  }
   const st=STATE.pmGauge;
   if(!st) return '<div class="pmgauge"><span class="muted">상품구입비 총액을 인트라넷에서 받는 중…</span></div>';
   if(st.error) return `<div class="pmgauge"><span class="muted">상품구입비 총액을 인트라넷에서 받지 못했습니다${st.error==='intranet_denied'?' — 인트라넷 연결 설정을 확인해 주세요':''}.</span> <button class="btn xs" onclick="_pmGaugeRefresh(true)">다시 받기</button></div>`;
