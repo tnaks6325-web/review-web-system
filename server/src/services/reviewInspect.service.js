@@ -451,9 +451,14 @@ async function loadRouteSamples() {
   }
 }
 
+/* 주문정보 추출에 붙는 예시 상한 = 1장(가장 최근 등록). 사용자 결정 2026-12-07(결정 465).
+ * 실측(같은 사진 30장 전·후): 4장으로 늘리면 핵심 칸 정확도는 그대로인데 요청 1.26→2.43MB ·
+ * 비용 +68% · 응답 중앙값 1.5→2.4초. 다시 늘리려면 전·후 비교가 먼저다. 리뷰 판별 등 다른 경로는 이 상수와 무관. */
+const ORDER_EXTRACT_SAMPLE_CAP = 1;
+
 /** 주문정보 OCR 전용 구매캡처 기준이미지.
- * 구매확정 예시는 필드 추출 기준이 아니므로 제외하고, 비용·지연을 제한하면서 사용자가
- * 등록한 쿠팡/네이버 모바일·PC가 모두 들어가도록 최근 4장만 동봉한다. */
+ * 구매확정 예시는 필드 추출 기준이 아니므로 제외하고, 비용·지연을 제한하려고
+ * 최근 등록 ORDER_EXTRACT_SAMPLE_CAP(=1)장만 동봉한다. */
 async function loadOrderExtractionSamples() {
   if (!SAMPLES_ENABLED) return [];
   try {
@@ -461,7 +466,7 @@ async function loadOrderExtractionSamples() {
     const slots = ROUTE_SAMPLE_KINDS
       .filter(s => s.kind === 'order_capture')
       .map(s => ({ key: 'extract_' + s.key, label: s.label, settingKey: s.settingKey, kind: s.kind }));
-    return _trimSamples(await _loadSampleSlots(slots), 4);
+    return _trimSamples(await _loadSampleSlots(slots), ORDER_EXTRACT_SAMPLE_CAP);
   } catch (e) {
     logger.warn(`[reviewInspect] 주문추출 예시 준비 실패(미동봉): ${e.message}`);
     return [];

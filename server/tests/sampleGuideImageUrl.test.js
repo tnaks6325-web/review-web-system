@@ -94,11 +94,16 @@ const okAllow = (...ids) => Object.fromEntries(ids.map(i => [i, { private: false
   reset({ allow: okAllow(...o) });
   RI.__setPoolForTest(settingsPool({ route_sample_order_capture: orderVal }));
   let ex = await RI.loadOrderExtractionSamples();
-  ok('★★ 구매캡처 예시 5장(옛 1+새 4) → 주문추출 상한 4장이 붙는다(예전엔 1장)', ex.length === 4);
-  ok('최근 등록 우선 — 새 모양 4장이 붙는다', ex.length === 4 && ex.every(s => s.data && s.mimeType === 'image/png'));
+  /* 사용자 결정 2026-12-07 — 주문정보 추출은 예시 1장(가장 최근 등록)만. 4장으로 늘렸더니 정확도 이득 없이
+     요청 1.26→2.43MB · 비용 +68%(결정 465). 다른 읽기 경로(리뷰 판별·현금영수증·자동분류)는 상한 그대로. */
+  ok('★★ 구매캡처 예시 5장(옛 1+새 4) → 주문추출에는 최근 등록 1장만 붙는다(상한 1)', ex.length === 1);
+  ok('최근 등록 우선 — 맨 뒤(가장 최근) 새 모양 1장이 붙는다', ex.length === 1 && ex[0].data && ex[0].mimeType === 'image/png'
+    && ex[0].data === Buffer.from('IMG:' + o[4]).toString('base64'));
   ok('★ 새 모양 번호도 드라이브 받기에 그대로 쓰인다', o.slice(1).every(id => _dl.includes(id)));
   const keysAfter = ex.map(s => s.key).join('|');
-  ok('예시마다 key 가 다르다(주소 해시 접미)', new Set(ex.map(s => s.key)).size === 4);
+  ok('키에 주소 해시 접미가 붙는다', ex.length === 1 && /^extract_order_capture#[0-9a-f]{8}$/.test(ex[0].key));
+  ok('★ 같은 구성을 다른 읽기 경로(자동분류)로 읽으면 상한 1에 걸리지 않고 5장 전부 읽는다(나머지 경로 불변)',
+    (await RI.loadRouteSamples()).filter(s => s.kind === 'order_capture').length === 5);
 
   reset({ allow: okAllow(...o) });
   RI.__setPoolForTest(settingsPool({ route_sample_order_capture: JSON.stringify([drv(o[0])]) }));
