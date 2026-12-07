@@ -1294,7 +1294,7 @@ function _renderStartDateOriginNote() {
     box.id = "rf_start_date_order_note";
     // ★ 행 **바깥**에 둔다 — 행에 날짜 피커 onclick 이 걸려 있어 안에 두면 안내를 누를 때마다 열린다.
     box.style.cssText = "margin:4px 0 0;padding:5px 7px;border-radius:6px;font-size:10px;font-weight:800;"
-      + "line-height:1.5;background:#EFF6FF;color:#1E40AF;border:1px solid #BFDBFE";
+      + "line-height:1.5;background:#EFF6FF;color:#0066cc;border:1px solid #BFDBFE";
     row.parentNode.insertBefore(box, row.nextSibling);
   }
   // ★ 결정 279: 리뷰오더 시작일 = 희망 시작일 · 공고 시작일 = 실제 시작일(여기서 정함 · 안 정하면 첫 참여일)
@@ -4315,14 +4315,14 @@ function _rfBkDay(ymd) {
 /** 예약 안내 카드 HTML(보기 전용). spec 없음 = 못 읽었다고 말한다(빈 카드로 꾸미지 않는다). */
 function _rfRenderBookingCard(spec) {
   const e = v => (typeof escHtml === "function" ? escHtml(String(v == null ? "" : v)) : String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
-  const head = '<div style="font-weight:800;color:#1D4ED8;margin-bottom:6px">📅 네이버예약리뷰 · 리뷰오더에서 정한 예약 정보 <span style="font-weight:600;color:#64748B">(보기 전용)</span></div>';
+  const head = '<div style="font-weight:800;color:#0066cc;margin-bottom:6px">📅 네이버예약리뷰 · 리뷰오더에서 정한 예약 정보 <span style="font-weight:600;color:#64748B">(보기 전용)</span></div>';
   if (!spec) return head + '<div style="color:#B42318">예약 정보를 불러오지 못했습니다 — 리뷰오더의 매장·날짜별 인원을 확인해 주세요.</div>';
   const free = spec.payMode === "free";
   const won = n => Number(n || 0).toLocaleString("ko-KR") + "원";
   const row = (k, v) => `<div style="display:flex;gap:8px"><span style="flex:0 0 64px;color:#64748B">${k}</span><span style="flex:1;min-width:0;word-break:break-all">${v}</span></div>`;
   const url = String(spec.bookingUrl || "");
   const link = /^https?:\/\//i.test(url)
-    ? `<a href="${e(url)}" target="_blank" rel="noopener" style="color:#1D4ED8;font-weight:700;text-decoration:underline">네이버 예약 열기</a>`
+    ? `<a href="${e(url)}" target="_blank" rel="noopener" style="color:#0066cc;font-weight:700;text-decoration:underline">네이버 예약 열기</a>`
     : '<span style="color:#B42318">예약 주소 없음</span>';
   const dates = (Array.isArray(spec.dates) ? spec.dates : []).map(d =>
     `<span style="display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:999px;background:#fff;border:1px solid #CBD5E1;white-space:nowrap">${e(_rfBkDay(d.date))} <b>${Number(d.count) || 0}명</b></span>`).join("");
@@ -6018,7 +6018,7 @@ function _campBlogQueue(rows, campId) {
     const url = String(r.blog_url || "").trim();
     const safeUrl = /^https?:\/\/[^\s"'<>]+$/i.test(url) ? url : "";
     const link = safeUrl
-      ? `<a href="${escT(safeUrl)}" target="_blank" rel="noopener" style="color:#1D4ED8;word-break:break-all;font-size:.74rem">${escT(safeUrl)}</a>`
+      ? `<a href="${escT(safeUrl)}" target="_blank" rel="noopener" style="color:#0066cc;word-break:break-all;font-size:.74rem">${escT(safeUrl)}</a>`
       : `<span style="color:#9CA3AF;font-size:.72rem">블로그 주소 없음</span>`;
     return `<div style="padding:9px 4px;border-bottom:1px solid #F3F4F6;font-size:.8rem" data-bq="${i}">
       <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
@@ -6477,7 +6477,7 @@ async function _loadCampControl(campId) {
       const aid = parseInt(r.id, 10);
       // 구매확인 = 실제 구매 확인 → 자리 확정 / 취소확정(미참여) = 종료 처리(이후 숨김)
       const actions = (canConfirm || canDismiss) ? `<span style="display:inline-flex;gap:6px;flex-shrink:0">
-          ${canConfirm ? `<button onclick="campManualConfirm('${cid}',${aid},${r.late_order_id ? 1 : 0})" title="구매 완료 확인 → 자리 확정(카운터·모집 잔여 즉시 반영)" style="font-size:.7rem;font-weight:800;background:#e8f1fe;color:#1b64da;border:1px solid #a6c8fb;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">✅ 구매확인</button>` : ""}
+          ${canConfirm ? `<button onclick="campManualConfirm('${cid}',${aid},${r.late_order_id ? 1 : 0})" title="구매 완료 확인 → 자리 확정(카운터·모집 잔여 즉시 반영)" style="font-size:.7rem;font-weight:800;background:#e8f1fe;color:#0066cc;border:1px solid #a6c8fb;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">✅ 구매확인</button>` : ""}
           ${canDismiss ? `<button onclick="campDismiss('${cid}',${aid})" title="미참여로 취소 확정 → 이후 로그·알림에서 숨김" style="font-size:.7rem;font-weight:800;background:#FEF2F2;color:#DC2626;border:1px solid #FECACA;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">🚫 취소확정<span style="font-weight:600;opacity:.72"> ·미참여</span></button>` : ""}
         </span>` : "";
       return `<div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:9px 4px;border-bottom:1px solid #F3F4F6;font-size:.8rem">
@@ -7482,7 +7482,7 @@ function rfCleanPreview(kind) {
   const pv = document.getElementById("rf_clean_pv_" + kind);
   if (!pv) return;
   const btns = `<div class="rf-cpv-btns"><button type="button" class="rchan-btn" onclick="document.getElementById('rf_clean_pv_${kind}').innerHTML=''">취소</button>` +
-    `<button type="button" class="rchan-btn" style="background:var(--p,#3182F6);border-color:var(--p,#3182F6);color:#fff" onclick="rfCleanApply('${kind}')">적용</button></div>`;
+    `<button type="button" class="rchan-btn" style="background:var(--p,#007aff);border-color:var(--p,#007aff);color:#fff" onclick="rfCleanApply('${kind}')">적용</button></div>`;
   if (kind === "review") {
     const cur = _cleanNormText(document.getElementById("rf_wd_review").value);
     const cleaned = _cleanReviewValue(cur);

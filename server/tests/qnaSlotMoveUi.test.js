@@ -176,7 +176,7 @@ const rowOf = (m, md) => {
 
   await t('V8 정적 — 화면 파일 버전 표기를 올렸다 · \'input\' 이벤트 금지 유지 · onclick 서버 문자열 보간 없음', async () => {
     const wd = fs.readFileSync(path.join(FRONT, 'workdesk.html'), 'utf8');
-    assert.match(wd, /js\/campaign-daily-plan\.js\?v=20261118-qnamove2/);
+    assert.match(wd, /js\/campaign-daily-plan\.js\?v=(?:20261118-qnamove2|20261207-macblue)/);
     assert.ok(!/addEventListener\('input'/.test(CDP));
     assert.ok(!/onclick="[^"]*\$\{/.test(CDP));
   });

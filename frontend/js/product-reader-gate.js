@@ -69,12 +69,12 @@
     h.id = 'product-reader-gate-title';
     var p = el('p', 'margin:0;font-size:13px;line-height:1.7;color:#4f6079', '리뷰오더·리뷰웹 업무를 하는 직원은 「INADD 리뷰오더 상품정보 가져오기」를 설치해야 합니다. 설치는 1분이면 끝납니다.');
     var actions = el('div', 'display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:4px');
-    var a1 = el('a', 'display:inline-flex;align-items:center;min-height:38px;padding:8px 16px;border-radius:9px;background:#2469d8;color:#fff;font-size:13px;font-weight:800;text-decoration:none', '웹스토어에서 설치하기');
+    var a1 = el('a', 'display:inline-flex;align-items:center;min-height:38px;padding:8px 16px;border-radius:9px;background:#007aff;color:#fff;font-size:13px;font-weight:800;text-decoration:none', '웹스토어에서 설치하기');
     a1.href = STORE_URL; a1.target = '_blank'; a1.rel = 'noopener';
-    var a2 = el('a', 'display:inline-flex;align-items:center;min-height:38px;padding:8px 16px;border-radius:9px;border:1px solid #a9c6f9;background:#f5f9ff;color:#2469d8;font-size:13px;font-weight:800;text-decoration:none', '설치 가이드 보기(사진)');
+    var a2 = el('a', 'display:inline-flex;align-items:center;min-height:38px;padding:8px 16px;border-radius:9px;border:1px solid #a9c6f9;background:#f5f9ff;color:#0066cc;font-size:13px;font-weight:800;text-decoration:none', '설치 가이드 보기(사진)');
     a2.href = GUIDE_URL; a2.target = '_blank'; a2.rel = 'noopener';
     actions.appendChild(a1); actions.appendChild(a2);
-    var reload = el('button', 'border:0;background:transparent;color:#2469d8;font-size:12.5px;font-weight:700;text-decoration:underline;cursor:pointer', '설치했어요 · 새로고침');
+    var reload = el('button', 'border:0;background:transparent;color:#0066cc;font-size:12.5px;font-weight:700;text-decoration:underline;cursor:pointer', '설치했어요 · 새로고침');
     reload.type = 'button';
     reload.addEventListener('click', function () { location.reload(); });
     var sub = el('p', 'margin:0;font-size:11.5px;color:#7a879b', '설치한 뒤 이 화면을 새로고침하면 인식됩니다. 크롬·웨일·엣지 모두 같은 웹스토어에서 설치합니다.');
