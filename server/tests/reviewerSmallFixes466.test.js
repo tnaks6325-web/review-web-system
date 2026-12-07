@@ -1,0 +1,40 @@
+/**
+ * reviewerSmallFixes466.test.js — 결정 466 회귀가드
+ * 실행: node tests/reviewerSmallFixes466.test.js
+ *
+ * 리뷰어 화면 작은 문제(UI/UX 점검 R-03·R-05·R-06·R-07·R-08)
+ *  ① 아주 좁은 폰(≤360) 리뷰 내역 카드 — 상품명 두 줄까지(낱말 단위) · 날짜·이름 줄 두 줄 · 묶음 줄 이름/제출일 한 줄 가득
+ *     (360 초과 폭은 종전 한 줄 말줄임 — 카드 높이 불변)
+ *  ② [내역 더 보기] 는 앱 단추(rv-more) · 리뷰 내역 실패의 [다시 불러오기] 3곳은 홈 공고 실패와 같은 파란 단추(cs-go)
+ *  ③ 공고 카드(2열 격자) ≤360 — 오른쪽 위 배지가 두 줄로 접혀도 가운데 「지금 참여 가능」·카운트다운을 덮지 않게 오버레이 글을 아래쪽으로
+ */
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const FE = path.resolve(__dirname, '..', '..', 'frontend');
+const IX = fs.readFileSync(path.join(FE, 'index.html'), 'utf8');
+const CC = fs.readFileSync(path.join(FE, 'js', 'campaign-cards.js'), 'utf8');
+let pass = 0;
+function t(name, fn) { fn(); pass++; console.log('  ✓ ' + name); }
+
+t('① ≤360 리뷰 내역 카드 — 상품명 두 줄 · 메타 두 줄 · 묶음 줄 가득', () => {
+  const m = /@media \(max-width:360px\) \{ \.c-name \{([^}]*)\}([\s\S]*?)\} \}/.exec(IX);
+  assert.ok(m, '≤360 묶음');
+  assert.ok(/-webkit-line-clamp:2/.test(m[1]) && /word-break:keep-all/.test(m[1]) && /white-space:normal/.test(m[1]), '상품명 두 줄·낱말 단위');
+  assert.ok(/\.c-meta \{ white-space:normal;[^}]*-webkit-line-clamp:2/.test(m[2]), '날짜·이름 두 줄');
+  assert.ok(/\.result-group-item \{ flex-wrap:wrap; \} \.result-group-item-label \{ flex:1 1 100%; white-space:normal; \}/.test(IX), "묶음 줄");
+  assert.ok(/\.c-name \{ font-size:\.83rem; font-weight:700; color:var\(--t1\); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;/.test(IX), '360 초과는 종전 한 줄');
+});
+t('② [내역 더 보기]·[다시 불러오기] — 기본 회색 단추 없음', () => {
+  assert.ok(/const more=document\.createElement\('button'\);more\.type='button';more\.className='rv-more';more\.textContent='내역 더 보기';/.test(IX));
+  assert.ok(/\.rv-more \{ display:block; width:100%;/.test(IX));
+  assert.strictEqual((IX.match(/<button type="button" class="cs-go" onclick="loadReviewList\(getSavedUser\(\),\{force:true\}\)">다시 불러오기/g) || []).length, 2);
+  assert.ok(/retry\.type='button';retry\.className='cs-go';retry\.textContent='다시 불러오기';/.test(IX));
+  assert.ok(!/<button onclick="loadReviewList\(getSavedUser\(\),\{force:true\}\)">/.test(IX), '클래스 없는 다시 불러오기 0');
+});
+t('③ 공고 카드 ≤360 — 오버레이 글을 아래쪽으로(배지와 겹침 방지)', () => {
+  assert.ok(/@media\(max-width:360px\)\{\.pcards-grid \.pcard \.pt-ovl\.now\{justify-content:flex-end;padding-bottom:10px\}\}/.test(CC));
+  assert.ok(/\.pcard \.pt-ovl\{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;/.test(CC), '넓은 폭은 종전 가운데');
+});
+console.log(`\nreviewerSmallFixes466: ${pass} passed`);
