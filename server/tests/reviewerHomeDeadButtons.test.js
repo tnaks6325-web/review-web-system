@@ -2,9 +2,9 @@
  * 리뷰어 홈 「눌러도 안 되는 버튼 · 화면 밀림」 회귀 가드 (2026-11-09 리뷰어 홈 점검 W3).
  *
  * 고정하는 것:
- *   (a) 옛 방식 모집공고(카톡방 없음) [참여 신청하기] — 같은 신청칸이 로그인 화면 목록과 홈 목록에
- *       두 벌 그려져 id 가 겹친다. 누른 버튼이 든 카드의 신청칸을 열고, 그 칸의 값으로 신청한다.
- *       (종전: getElementById 가 숨겨진 로그인 화면 쪽을 열어 화면 변화 0 = 막다른 길)
+ *   (a) 옛 방식 모집공고(카톡방 없음) — 결정 470: 로그인 없는 인라인 신청칸(·서버 신청 입구)을 걷었다.
+ *       종전엔 같은 신청칸이 로그인 화면 목록과 홈 목록에 두 벌 그려져 id 가 겹쳤다(눌러도 화면 변화 0 = 막다른 길).
+ *       지금은 카톡 링크가 없으면 꺼진 「담당자에게 문의해 주세요」(막다른 길이 아니라 안내) · 카톡 링크가 있으면 링크 버튼.
  *   (f) L3 카톡 주소·채널명은 따옴표까지 바꾸는 _escAttrX 로 속성에 넣고, 주소는 onclick 코드가 아니라
  *       data- 속성 글자로 읽는다. javascript:/data:/vbscript: 주소는 열지 않는다.
  *   (d) L4 [리뷰제출하기] 잘못된 번호 → 없는 함수 toast 대신 showToast.
@@ -33,96 +33,54 @@ function slice(src, startMarker, endMarker) {
   return src.slice(s, e);
 }
 
-// ── 아주 작은 가짜 DOM ─────────────────────────────────────────────
-function mkInput(type) { return { type, value: '' }; }
-function mkForm(id, visibleCard) {
-  const name = mkInput('text'), phone = mkInput('tel');
-  const form = {
-    id, style: { display: 'none' }, _name: name, _phone: phone,
-    querySelector(sel) { if (/type="?text/.test(sel)) return name; if (/type="?tel/.test(sel)) return phone; return null; },
-  };
-  const card = {
-    _form: form,
-    querySelector(sel) { return sel === '.rc-inline-form' ? form : null; },
-    getClientRects() { return visibleCard ? [{}] : []; },
-  };
-  form.closest = (sel) => (sel === '.rc-card' ? card : null);
-  return { form, card };
-}
-
-// ── (a) 신청칸은 누른 카드 안에서 찾는다 ───────────────────────────
+// ── (a) 신청칸 없음 — handleApplyClick 은 카톡 링크만 연다 ───────────────────────────
 {
-  const handlers = slice(page, '/* ═══ 참여 신청 핸들러 ═══ */', '/* ═══ 👥 타계정 등록 후 공고 복귀');
-  const hidden = mkForm('rcForm_l_form', false);   // 로그인 화면 목록(먼저 나온다·숨김)
-  const shown = mkForm('rcForm_l_form', true);     // 홈 목록(보임)
-  const forms = [hidden.form, shown.form];
+  const handlers = slice(page, '/* ═══ 옛 방식 공고의 카톡 신청 링크 ═══', '/* ═══ 👥 타계정 등록 후 공고 복귀');
+  ok('(a) 인라인 신청칸 함수가 없다(열기·닫기·보내기·찾기)', !/openInlineApply|closeInlineApply|submitInlineApply|_rcInlineForm|rc-inline-form/.test(page));
+  ok('(a) 홈이 /api/campaign/:id/apply 를 부르지 않는다', !/\/apply['"`]/.test(page));
   const toasts = [], opened = [], fetches = [];
+  let user = null;
   const sandbox = {
-    document: {
-      getElementById: (id) => forms.find(f => f.id === id) || (id === 'loginPhone' ? null : null),
-      querySelectorAll: (sel) => (sel === '.rc-inline-form' ? forms : []),
-    },
-    getSavedUser: () => ({ name: '김예시', phone: '010-0000-0000' }),
+    document: { getElementById: () => null, querySelectorAll: () => [] },
+    getSavedUser: () => user,
     showToast: (m) => toasts.push(m),
     window: { open: (u) => opened.push(u) },
-    fetch: async (url, opt) => { fetches.push({ url, body: JSON.parse(opt.body) }); return { json: async () => ({ ok: true }) }; },
+    fetch: async (url, opt) => { fetches.push({ url, opt }); return { json: async () => ({ ok: true }) }; },
     API_BASE_URL: 'http://x',
-    loadRecruitPreview: () => {},
     console,
   };
   vm.createContext(sandbox);
   vm.runInContext(handlers, sandbox);
 
-  // 홈 목록 카드의 버튼을 누른다
-  const btn = { closest: (sel) => (sel === '.rc-card' ? shown.card : null) };
-  sandbox.__btn = btn;
-  vm.runInContext("handleApplyClick(null, 'l_form', __btn)", sandbox);
-  ok('(a) 누른 카드(홈 목록)의 신청칸이 열린다', shown.form.style.display === '');
-  ok('(a) 숨겨진 로그인 화면 쪽 신청칸은 그대로 닫혀 있다', hidden.form.style.display === 'none');
-  ok('(a) 열린 칸에 로그인한 이름·연락처가 채워진다', shown.form._name.value === '김예시' && shown.form._phone.value === '010-0000-0000');
+  // 로그인 안 했으면 링크를 열지 않는다
+  vm.runInContext("handleApplyClick('https://open.kakao.com/o/abc')", sandbox);
+  ok('(a) 로그인 전에는 카톡 링크를 열지 않고 안내만', opened.length === 0 && toasts.includes('로그인 후 참여하실 수 있습니다'));
+  user = { name: '김예시', phone: '010-0000-0000' };
+  // 예전 호출 모양(공고 id 를 넘김)이 와도 서버를 부르지 않는다
+  vm.runInContext("handleApplyClick(null, 'l_form', {})", sandbox);
+  ok('(a) 링크 없이 공고 id 만 와도(예전 호출) 서버 요청·창 열기 0', fetches.length === 0 && opened.length === 0);
 
-  // 버튼 요소 없이 불려도(옛 호출) 보이는 쪽을 고른다
-  shown.form.style.display = 'none';
-  vm.runInContext("openInlineApply('l_form')", sandbox);
-  ok('(a) 버튼 없이 불려도 보이는 카드의 신청칸을 연다', shown.form.style.display === '' && hidden.form.style.display === 'none');
-
-  // [신청 완료] — 그 칸의 값으로 보낸다
-  shown.form._name.value = '김예시'; shown.form._phone.value = '010-1111-2222';
-  hidden.form._name.value = ''; hidden.form._phone.value = '';
-  const submitBtn = { closest: (sel) => (sel === '.rc-card' ? shown.card : null) };
-  sandbox.__sb = submitBtn;
-  vm.runInContext("submitInlineApply('l_form', __sb)", sandbox);
-  setImmediate(() => {
-    assert.equal(fetches.length, 1, '(a) 신청 요청 1건');
-    assert.equal(fetches[0].url, 'http://x/api/campaign/l_form/apply');
-    assert.deepStrictEqual(fetches[0].body, { name: '김예시', phone: '010-1111-2222' }, '(a) 보이는 칸의 값으로 신청');
-    assert.ok(!toasts.includes('이름을 입력해주세요'), '(a) 숨겨진 빈 칸을 읽어 "이름을 입력" 으로 막히지 않는다');
-    n += 3; console.log('  ✓ (a) [신청 완료] 는 보이는 칸의 이름·연락처로 /apply 를 부른다');
-    ok('(a) 신청 성공 뒤 그 칸이 닫힌다', shown.form.style.display === 'none');
-
-    // (f) 위험한 주소는 열지 않는다 / 정상 카톡 주소는 연다
-    vm.runInContext("handleApplyClick('javascript:window.__pwn=1')", sandbox);
-    vm.runInContext("handleApplyClick(' JavaScript:alert(1)')", sandbox);
-    vm.runInContext("handleApplyClick('data:text/html,<script>1</script>')", sandbox);
-    ok('(f) javascript:/data: 주소는 새 창으로 열지 않는다', opened.length === 0);
-    vm.runInContext("handleApplyClick('https://open.kakao.com/o/abc')", sandbox);
-    ok('(f) 정상 카톡 주소는 그대로 연다', opened.length === 1 && opened[0] === 'https://open.kakao.com/o/abc');
-    rest();
-  });
+  // (f) 위험한 주소는 열지 않는다 / 정상 카톡 주소는 연다
+  vm.runInContext("handleApplyClick('javascript:window.__pwn=1')", sandbox);
+  vm.runInContext("handleApplyClick(' JavaScript:alert(1)')", sandbox);
+  vm.runInContext("handleApplyClick('data:text/html,<script>1</script>')", sandbox);
+  ok('(f) javascript:/data: 주소는 새 창으로 열지 않는다', opened.length === 0);
+  vm.runInContext("handleApplyClick('https://open.kakao.com/o/abc')", sandbox);
+  ok('(f) 정상 카톡 주소는 그대로 연다', opened.length === 1 && opened[0] === 'https://open.kakao.com/o/abc');
+  rest();
 }
 
 function rest() {
   // ── (a)(f) 카드 템플릿 ───────────────────────────────────────────
-  const tpl = slice(page, 'function _renderRecruitPreview(json)', '/* ═══ 참여 신청 핸들러 ═══ */');
+  const tpl = slice(page, 'function _renderRecruitPreview(json)', '/* ═══ 옛 방식 공고의 카톡 신청 링크 ═══');
   ok('(f) 카톡 주소를 onclick 코드 안에 넣지 않는다(따옴표 주입 차단)',
     !/handleApplyClick\('\$\{[^}]*chat_url/.test(tpl) && !/&apos;/.test(tpl));
   ok('(f) 카톡 주소는 _escAttrX 로 data- 속성에 넣고 글자로 읽는다',
     /data-chat-url="\$\{_escAttrX\(c\.chat_url\)\}"\s+onclick="handleApplyClick\(this\.dataset\.chatUrl\)"/.test(tpl));
   ok('(f) 채널명 속성도 _escAttrX(큰따옴표 차단)', /data-ch="\$\{_escAttrX\(channel\)\}"/.test(tpl) && !/data-ch="\$\{escHtml/.test(tpl));
-  ok('(a) [참여 신청하기]·[신청 완료]·[취소] 가 누른 버튼(this)을 넘긴다',
-    /handleApplyClick\(null,'\$\{c\.id\}',this\)/.test(tpl)
-    && /submitInlineApply\('\$\{c\.id\}',this\)/.test(tpl)
-    && /closeInlineApply\('\$\{c\.id\}',this\)/.test(tpl));
+  ok('(a) 카톡 링크 없는 옛 카드 = 꺼진 안내 버튼(눌림·신청칸 없음)',
+    /<button class="rc-apply-btn rc-closed" disabled><i class="fas fa-comment-dots"><\/i> 담당자에게 문의해 주세요<\/button>/.test(tpl)
+    && !/handleApplyClick\(null/.test(tpl) && !/submitInlineApply|closeInlineApply|rc-inline-form/.test(tpl));
   const esc = vm.runInNewContext(slice(page, 'function _escAttrX(s)', '\n') + '; _escAttrX', {});
   const attr = esc(`https://x/o/a');window.__pwn2=1;//"x`);
   ok('(f) _escAttrX 는 큰따옴표를 바꿔 속성 밖으로 못 나가게 한다', !attr.includes('"'));

@@ -3387,7 +3387,7 @@ async function _applyParticipation(req, res, next, campPre) {
 router.post('/:id/apply', applyLimiter, async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { name, phone, inad } = req.body;
+    const { name, phone } = req.body;
 
     if (!name || !name.trim()) {
       return res.status(400).json({ ok: false, error: '이름을 입력해주세요.' });
@@ -3396,9 +3396,7 @@ router.post('/:id/apply', applyLimiter, async (req, res, next) => {
       return res.status(400).json({ ok: false, error: '연락처를 입력해주세요.' });
     }
 
-    const trimName = name.trim();
     const trimPhone = phone.trim();
-    const trimInad = (inad || '').trim();
 
     // ★ 결정 450 — 정지(·탈퇴) 리뷰어는 새 참여·홀드·타계정 참여를 받지 않는다(로그인표가 아직 유효해도). 한 도우미 · 조회 오류는 통과(fail-open).
     if (await assertReviewerActive(req, res, { phone8: trimPhone })) return;
@@ -3421,97 +3419,21 @@ router.post('/:id/apply', applyLimiter, async (req, res, next) => {
       return res.status(403).json({ ok: false, reason: 'archived', error: '모집이 종료된 공고입니다.' });
     }
 
-    /* ★★ 참여형 공고는 여기서 쉬는 날을 판정하지 않는다 — 날짜별 계획(095)을 본 판정이
-       `_applyParticipation` 의 잠금 뒤 관문에 있다. 여기서 계획 없이 막으면 사람이 인원을 넣어
-       연 주말·공휴일도 첫 관문에서 막혀 "카드는 열렸는데 참여는 거부"가 된다(2026-09-23).
-       레거시 공고는 날짜별 계획 개념이 없으므로 종전대로 여기서 판정한다. */
+    /* ★★ 결정 470(사용자 확정 2026-12-04): 「옛 방식 공고 신청」(로그인 없이 이름·번호만으로 자리를 잡던 길)을 걷었다.
+       옛 방식 = 참여형이 아닌 공고(participation_mode 가 false·NULL). 이 문은 **쓰기 전에** 410 으로 닫는다 —
+       자리 증가·자동 마감·글자 비교 중복 기록·시트 행 추가가 모두 없다(운영 옛 방식 공고 0건이라 막히는 사람은 없다).
+       참여형 공고는 아래 한 줄로 종전 그대로 `_applyParticipation`(홀드 경로)에 들어간다 — 쉬는 날 판정도 그쪽(날짜별 계획 095)이 한다.
+       (보관 공고는 위에서 403 archived 가 먼저 — 옛 방식도 같은 말.) */
     if (!camp.participation_mode) {
-      const weekend = weekendPublicationState(camp);
-      if (weekend.blocked) {
-        return res.status(403).json({
-          ok: false,
-          reason: weekend.reason,
-          closedKind: weekend.closedKind || 'weekend',
-          resumesOn: weekend.resumesOn,
-          error: weekend.message,
-        });
-      }
-    }
-
-    // ★ 참여형 공고는 레거시 경로(슬롯 증가·시트 행 추가) 진입 금지 — 홀드 기반 신규 경로로 처리
-    if (camp.participation_mode) {
-      return _applyParticipation(req, res, next, camp);
-    }
-
-    if (camp.status !== 'active') {
-      return res.status(400).json({ ok: false, error: '모집이 마감된 캠페인입니다.' });
-    }
-
-    // 2. 정원 초과 확인
-    if (camp.max_slots > 0 && camp.current_slots >= camp.max_slots) {
-      // 자동 마감 처리
-      await pool.query("UPDATE recruit_campaigns SET status = 'closed', updated_at = NOW() WHERE id = $1", [id]);
-      return res.status(400).json({ ok: false, error: '정원이 초과되어 모집이 마감되었습니다.' });
-    }
-
-    // 3. 중복 신청 확인
-    const { rows: dupRows } = await pool.query(
-      `SELECT id FROM campaign_applications 
-       WHERE campaign_id = $1 AND applicant_name = $2 AND applicant_phone = $3 AND status = 'confirmed'`,
-      [id, trimName, trimPhone]
-    );
-    if (dupRows.length > 0) {
-      return res.status(400).json({ ok: false, error: '이미 참여 신청한 캠페인입니다.' });
-    }
-
-    // 4. 참여 기록 저장
-    await pool.query(
-      `INSERT INTO campaign_applications (campaign_id, applicant_name, applicant_phone, applicant_inad, status)
-       VALUES ($1, $2, $3, $4, 'confirmed')`,
-      [id, trimName, trimPhone, trimInad]
-    );
-
-    // 5. current_slots 증가
-    const { rows: updatedRows } = await pool.query(
-      `UPDATE recruit_campaigns SET current_slots = current_slots + 1, updated_at = NOW() WHERE id = $1 RETURNING current_slots, max_slots`,
-      [id]
-    );
-    const updatedCamp = updatedRows[0];
-
-    // 6. 정원 꽉 찬 경우 자동 마감
-    if (updatedCamp.max_slots > 0 && updatedCamp.current_slots >= updatedCamp.max_slots) {
-      await pool.query("UPDATE recruit_campaigns SET status = 'closed', updated_at = NOW() WHERE id = $1", [id]);
-    }
-
-    // 7. 스프레드시트에 행 자동 추가 (비동기 — 실패해도 참여 확정됨)
-    if (camp.linked_sheet_id && camp.linked_tab_name) {
-      setImmediate(async () => {
-        try {
-          await _addApplicationToSheet(camp, { name: trimName, phone: trimPhone, inad: trimInad });
-          // 시트 추가 성공 기록
-          await pool.query(
-            `UPDATE campaign_applications SET sheet_row_added = TRUE 
-             WHERE campaign_id = $1 AND applicant_name = $2 AND applicant_phone = $3`,
-            [id, trimName, trimPhone]
-          );
-          logger.info(`[campaign/apply] 시트 행 추가 성공: ${camp.title} - ${trimName}`);
-        } catch (sheetErr) {
-          logger.error(`[campaign/apply] 시트 행 추가 실패: ${sheetErr.message}`);
-        }
+      return res.status(410).json({
+        ok: false,
+        code: 'legacy_apply_removed',
+        error: '이 공고는 더 이상 이 방식으로 신청받지 않아요. 담당자에게 문의해 주세요.',
       });
     }
 
-    res.json({
-      ok: true,
-      message: '참여 신청이 완료되었습니다!',
-      currentSlots: updatedCamp.current_slots,
-      maxSlots: updatedCamp.max_slots,
-    });
+    return _applyParticipation(req, res, next, camp);
   } catch (err) {
-    // 유니크 제약 위반 (동시 요청 방어)
-    if (err.code === '23505') {
-      return res.status(400).json({ ok: false, error: '이미 참여 신청한 캠페인입니다.' });
-    }
     next(err);
   }
 });

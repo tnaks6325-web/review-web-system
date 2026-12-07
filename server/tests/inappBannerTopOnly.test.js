@@ -153,7 +153,7 @@ test('pwa.js 를 싣는 화면은 index·recruit·search·campaign 4곳이고 �
   assert.deepStrictEqual(loads.map((x) => x[0]).sort(), ['campaign.html', 'index.html', 'recruit.html', 'search.html']);
   const vs = new Set(loads.map((x) => x[1][1]));
   assert.strictEqual(vs.size, 1, '화면마다 ?v= 가 다르다: ' + [...vs]);
-  assert.ok(/^\?v=20261202-/.test([...vs][0]), '?v= 가 없거나 옛 값: ' + [...vs]);
+  assert.ok(/^\?v=\d{8}-/.test([...vs][0]), '?v= 가 없거나 날짜 모양이 아님: ' + [...vs]);   // 4화면이 같은 값이면 됨(값 자체는 배포마다 올라간다 — 결정 454 보강)
 });
 test('틀로 끼우는 곳 = campaign.html 의 구매양식 틀(search.html?embed=1)뿐 — pwa.js 의 맨 위 판정 한 곳이 전부 덮는다', () => {
   assert.ok(/window\.top\s*===\s*window/.test(PWA), 'pwa.js 에 맨 위 화면 판정이 없다');
