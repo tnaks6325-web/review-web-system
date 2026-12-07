@@ -2860,7 +2860,14 @@ table.wbl-t td.wbl-setl{padding:5px 4px}
 table.wbl-t td.wbl-setl .tp3docs{margin-top:0;grid-template-columns:repeat(3,62px);gap:4px}
 /* 정산 버튼이 두 줄(이름 + 날짜)이라 줄이 이미 높다 — 그 높이 안에서 작업명을 두 줄까지 접어 칸 폭을 돌려받는다
    (종전: 한 줄 + 280px 말줄임). 전체 이름은 줄에 마우스를 올리면 뜨는 설명(_tabTip)에 그대로 있다. 휴대폰 규칙은 따로(아래 미디어쿼리). */
-@media(min-width:721px){table.wbl-t td .wbl-nm{max-width:190px;min-width:150px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-all}}
+@media(min-width:721px){table.wbl-t td .wbl-nm{max-width:190px;min-width:150px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:keep-all;overflow-wrap:anywhere}}
+/* ★ 결정 464: 작업명은 낱말 단위로 접는다(keep-all) — break-all 은 「50건」을 「5 / 0건」, 「세라모크림」을 「세라모크 / 림」으로 쪼갰다.
+   띄어쓰기 없는 아주 긴 이름만 overflow-wrap:anywhere 로 칸 안에서 끊는다(칸 밖으로 넘치지 않게).
+   1280~1439 PC 는 칸 좌우 여백을 9→4px 로 줄여 맨 오른쪽 「업체 접속」 칸이 옆으로 밀지 않아도 보이게 한다(결정 421 의 1280 넘침 92px). */
+@media(min-width:721px) and (max-width:1439px){table.wbl-t th,table.wbl-t td{padding-left:4px;padding-right:4px}
+  table.wbl-t td .wbl-nm{min-width:136px}   /* 칸이 모자라면 작업명이 먼저 양보(두 줄 · 낱말 단위) */
+  /* 보관함의 [↩ 진행중으로 복귀]는 이 폭에서만 두 줄로 접는다(글자는 그대로 — 안내 문구들이 이 이름을 부른다) */
+  table.wbl-t .wbl-b[onclick*="doReopen("]{white-space:normal;word-break:keep-all;width:70px;line-height:1.25}}
 table.wbl-t td.wbl-setl .tp3match{padding:5px 8px;white-space:nowrap}
 /* 칸이 하나 늘어 표가 좁아질 때 담당 이름이 세로로 한 글자씩 꺾이지 않게(짧은 이름 칸) */
 table.wbl-t td[data-label="담당"]{white-space:nowrap}
