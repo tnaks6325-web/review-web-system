@@ -328,7 +328,7 @@ const freshIp = () => `20.0.0.${++ipSeq}`;
     assert.ok(searchApp.includes('_hideLoginBlocked()'), '다시 시도 때 지움');
   });
   await t('홈·공고 창은 서버 error 를 그대로 보인다(문구 사본 없음) · 429 도 같은 길', () => {
-    assert.ok(/showToast\(json\.error \|\|/.test(home), '홈 doLogin');
+    assert.ok(/_loginMsg\(json\.error \|\|/.test(home), '홈 doLogin');   // 결정 446: 실패 안내는 칸 아래 문장(_loginMsg) — 옛 패턴(showToast)은 결정 466 이 걷은 옛 신청칸에서만 맞고 있었다(검사 의미: 홈 로그인이 서버 문구를 그대로 보인다)
     assert.ok(/const msg = j && j\.error \? j\.error :|_liMsg\(j && j\.error \? j\.error :/.test(camp), '공고 doVerify');   // 결정 446 이 실패 안내를 창 안 문장으로 옮긴 뒤의 모양도 같은 뜻(서버 error 그대로)
     assert.ok(!home.includes('이용이 제한된 계정입니다') && !camp.includes('이용이 제한된 계정입니다'), '문구는 서버 한 곳');
   });
