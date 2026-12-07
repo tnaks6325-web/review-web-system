@@ -13,7 +13,7 @@ function suspendedGate(operation) {
 }
 const { imageApiLimiter, imageUploadLimiter } = require('../middleware/rateLimit.middleware');
 
-const PURCHASE_TEXT = { code: 'dual_purchase_failed', expected: '구매사진을 다시 확인해주세요.', masked: '구매사진을 처리하지 못했습니다. 잠시 후 다시 시도해주세요.' };
+const PURCHASE_TEXT = { code: 'dual_purchase_failed', expected: '구매캡처를 다시 확인해주세요.', masked: '구매캡처를 처리하지 못했습니다. 잠시 후 다시 시도해주세요.' };
 const REVIEW_TEXT = { code: 'dual_review_failed', expected: '리뷰 사진을 다시 확인해주세요.', masked: '리뷰 사진을 처리하지 못했습니다. 잠시 후 다시 시도해주세요.' };
 
 function failureResponse(res, error, fallbackStatus, text = PURCHASE_TEXT) {
@@ -66,7 +66,7 @@ function createDualPurchaseImageRouter({ purchaseService, reviewService } = {}) 
     router.post(route, reviewerSessionMiddleware, route === '/extract' ? imageApiLimiter : imageUploadLimiter, suspendedGate('purchase'), async (req, res) => {
       try {
         if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
-          return res.status(400).json({ ok: false, code: 'dual_body_invalid', error: '구매사진 요청을 다시 확인해주세요.' });
+          return res.status(400).json({ ok: false, code: 'dual_body_invalid', error: '구매캡처 요청을 다시 확인해주세요.' });
         }
         const body = { ...req.body };
         delete body.folderId;

@@ -227,7 +227,7 @@ test('H1 화면: 일반 공고의 one_per_person 문장은 종전과 바이트�
   assert.equal(reasonText(now, { work_kind: '' }, { reason: 'one_per_person', error: '다름' }), '이 공고는 1인 1회예요 — 다른 명의로 이미 참여했어요');
 });
 
-test('H1 화면: 같은 명의 재참여(own) → 홀드를 서버에서 다시 받아 내 영수증·예약 카드로 간다 · 못 받으면 홈 리뷰 내역 안내 한 줄', async () => {
+test('H1 화면: 같은 명의 재참여(own) → 홀드를 서버에서 다시 받아 내 영수증·예약 카드로 간다 · 못 받으면 홈 리뷰내역 안내 한 줄', async () => {
   const src = CAMP_JS(FRONT('campaign.html'));
   const body = fnSrc(src, '_doApply');
   assert.match(body, /await _ownParticipationRecover\(j, sub, s\)/, '_doApply 가 own 거절을 복구로 잇지 않는다');
@@ -244,7 +244,7 @@ test('H1 화면: 같은 명의 재참여(own) → 홀드를 서버에서 다시 
   assert.equal(ok.handled, true); assert.equal(ok.log.entered, 1);
   const no = await run(false);
   assert.equal(no.handled, true); assert.equal(no.log.entered, 0);
-  assert.match(no.log.toasts.join(' '), /이미 참여했어요/); assert.match(no.log.toasts.join(' '), /리뷰어 홈[\s\S]*리뷰 내역/);
+  assert.match(no.log.toasts.join(' '), /이미 참여했어요/); assert.match(no.log.toasts.join(' '), /리뷰어 홈[\s\S]*리뷰내역/);
   // 일반 거절(own 없음)은 이 도우미가 건드리지 않는다
   const g2 = { toast() {}, recoverActiveHolds: async () => true, enterJoined: async () => {}, isBookingCampaign: () => false, isReceiptCampaign: () => false };
   vm.runInNewContext(fnSrc(src, '_ownParticipationRecover') + '\nthis.f=_ownParticipationRecover;', g2);

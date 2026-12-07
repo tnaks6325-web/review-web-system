@@ -137,7 +137,7 @@
   //   여기서 팝업 목록을 다시 만들면 진입 경로가 둘이 되어 어긋나므로 만들지 않는다.
   function openInbox() {
     if (typeof switchTab === "function") { try { switchTab("cs"); return; } catch (_) {} }
-    toast("리뷰 내역에서 문의할 작업을 선택해 주세요");
+    toast("리뷰내역에서 문의할 작업을 선택해 주세요");
   }
   // 대화창 닫기(뒤로) → 내 문의함 목록 갱신
   function backToInbox() {

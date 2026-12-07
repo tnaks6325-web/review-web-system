@@ -48,7 +48,7 @@ async function listCurrentDualCaptures(db, orderSubmissionId) {
   );
   const seen = {};
   return rows.map(r => {
-    const base = CHANNEL_LABELS[r.channel] || '구매사진';
+    const base = CHANNEL_LABELS[r.channel] || '구매캡처';
     seen[base] = (seen[base] || 0) + 1;
     return {
       fileId: String(r.file_id),

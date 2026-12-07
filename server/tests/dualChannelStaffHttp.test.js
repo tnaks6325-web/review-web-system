@@ -43,7 +43,7 @@ test('actual staff HTTP rejects untrusted roles and body readiness, then forward
     runtime.__setReadinessForTest({ version: 1, settings: true, roundtrip: true, recruitment: true, purchase: true, review: true, payment: true, operationalEnabled: true });
     for (const [method, route, target] of routes) {
       if (target === 'replacePurchaseArtifact') {
-        // 1차 운영: 준비가 모두 켜져도 구매사진 교체·복원은 닫혀 있고 서비스는 불리지 않는다(dualPhase1Manual.test.js).
+        // 1차 운영: 준비가 모두 켜져도 구매캡처 교체·복원은 닫혀 있고 서비스는 불리지 않는다(dualPhase1Manual.test.js).
         const closed = await request(method, route, { orderSubmissionId: orderId }, token('staff'));
         assert.equal(closed.status, 409); assert.equal(closed.body.code, 'dual_phase1_manual');
         continue;

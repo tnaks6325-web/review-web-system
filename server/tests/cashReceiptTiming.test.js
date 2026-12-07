@@ -107,7 +107,7 @@ ok('발행방법 다시 보기(_csLoadCrGuides) — 영수증 슬롯이 있을 �
 ok('가이드 이미지는 https 절대 URL만 + 따옴표 포함 값 폐기(속성 breakout 방지)',
   /\^https:\\\/\\\/\[\^"'<>\\s\]\+\$/.test(app));
 ok('★★ 리뷰어 화면은 현금영수증 대상 작업만 3단계(정보 → 리뷰 → 현금영수증)',
-  /id="sl2"[^>]*>② 리뷰 제출</.test(searchHtml)
+  /id="sl2"[^>]*>② 리뷰제출</.test(searchHtml)
   && /id="sl3"[^>]*>③ 현금영수증</.test(searchHtml)
   && /id="step3"/.test(searchHtml)
   && /const steps = S\.receiptStepMode \? \[1, 2, 3\] : \[1, 2\]/.test(app));

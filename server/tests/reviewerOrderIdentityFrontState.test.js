@@ -40,7 +40,7 @@ function harness(){
  assert(e.card_identityStatus.innerHTML.includes('다른 캡처 올리기'));assert(!e.card_identityStatus.innerHTML.includes('캡처 다시 분석하기'));
  c._purchasePrimaryAction();assert.equal(reanalyzed,0);assert.equal(e.card_imgInput.clicked,1);assert.equal(e.card_imgInput.value,'');assert.equal(k().submissions,0);assert(!e.card_recipient.focused);
  s2.identityReasonCodes=['selected_identity_conflict'];c._renderIdentityMatchState('card','MISMATCH',['이름 불일치'],false);
- assert(e.card_identityStatus.innerHTML.includes('캡처의 주문자가 참여한 명의와 다릅니다'));assert(e.card_identityStatus.innerHTML.includes('1:1 문의'));assert.equal(e.btnOrderFormSubmit.textContent,'다른 캡처 올리기');
+ assert(e.card_identityStatus.innerHTML.includes('캡처의 주문자가 참여한 명의와 다릅니다'));assert(e.card_identityStatus.innerHTML.includes('1:1문의'));assert.equal(e.btnOrderFormSubmit.textContent,'다른 캡처 올리기');
  s2.identityReasonCodes=['x<b>'];c._activeIdentityContext.selectedIdentity.name='<img>';c._renderIdentityMatchState('card','MISMATCH',[],false);assert(!e.card_identityStatus.innerHTML.includes('<img>'));
  console.log('PASS 명의 불일치 = 재분석 반복 금지 · 사유 안내 · 다른 캡처 선택');
  }
