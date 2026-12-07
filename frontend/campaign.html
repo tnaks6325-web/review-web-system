@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
   <script src="api.js"></script>
   <script src="js/drive-thumb.js"></script>
-  <script src="js/campaign-cards.js?v=20261202-new-kinds2"></script>
+  <script src="js/campaign-cards.js?v=20261207-reviewer-small"></script>
   <script src="js/campaign-workdetail.js"></script>
   <script src="js/reviewer-sheet-back.js?v=20261128-kst-back"></script>
   <style>
@@ -270,10 +270,10 @@
   <div id="vMissing" style="display:none">
     <div class="sec">
       <div class="cardbx lockcard">
-        <div class="e">🧾</div><div class="m">내 정보를 먼저 등록해주세요</div>
+        <div class="e">🧾</div><div class="m">내정보를 먼저 등록해주세요</div>
         <div class="s">참여 후에는 <b id="missTtl">20분</b> 안에 구매와 구매양식 제출까지 끝나야 해서,<br/>지금 미리 등록해두는 거예요. <b>아직 자리는 차지하지 않았어요.</b></div>
         <div class="misslist" id="missList"></div>
-        <button class="btn" onclick="goRegisterSelf()">리뷰어 홈에서 내 정보 등록하기</button>
+        <button class="btn" onclick="goRegisterSelf()">리뷰어 홈에서 내정보 등록하기</button>
         <button class="btn ghost" style="margin-top:8px" onclick="showPre()">다음에 할게요</button>
       </div>
     </div>
@@ -1018,7 +1018,7 @@ function _renderGateBlocked(j){
       + '<div style="font-size:.8rem;color:#6b7280;line-height:1.6;margin-top:4px">'
       + String(j.error || '이전 리뷰 미작성 또는 리뷰 기한 경과로 인해 공고 참여가 불가합니다')
           .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
-      + '<br>궁금한 점은 리뷰 내역 → 1:1 문의를 이용해주세요.</div>';
+      + '<br>궁금한 점은 리뷰내역 → 1:1문의를 이용해주세요.</div>';
     return;
   }
   // 마감 위장(기본) — 카드 리본·버튼까지 진짜 마감과 동일해야 한다
@@ -2483,7 +2483,7 @@ async function _ownParticipationRecover(j, sub, s){
     await enterJoined();
     return true;
   }
-  toast(_applyReasonText(j) + ' 리뷰 제출은 리뷰어 홈 → 리뷰 내역에서 할 수 있어요');
+  toast(_applyReasonText(j) + ' 리뷰 제출은 리뷰어 홈 → 리뷰내역에서 할 수 있어요');
   return true;
 }
 const _APPLY_REASON_TEXT = {
@@ -3724,7 +3724,7 @@ function _capSaveHold(on, failed){
   const box = (bg, bd, fg) => `margin:0 0 12px;padding:12px 14px;border-radius:10px;background:${bg};border:1px solid ${bd};color:${fg};font-size:.86rem;line-height:1.55;text-align:left`;
   if(on){
     note.style.cssText = box('#EFF6FF', '#BFDBFE', '#1E3A8A');
-    note.innerHTML = '<b><i class="fas fa-circle-notch fa-spin"></i> 구매 캡처를 저장하고 있어요</b><br>저장이 끝날 때까지 이 화면을 닫거나 다른 화면으로 이동하지 마세요.';
+    note.innerHTML = '<b><i class="fas fa-circle-notch fa-spin"></i> 구매캡처를 저장하고 있어요</b><br>저장이 끝날 때까지 이 화면을 닫거나 다른 화면으로 이동하지 마세요.';
     btns.forEach(b => { b.disabled = true; b.style.opacity = '.45'; });
     window.addEventListener('beforeunload', _capSaveBeforeUnload);
     _capSaveTimer = setTimeout(() => _capSaveHold(false, -1), 150000);
@@ -3734,12 +3734,12 @@ function _capSaveHold(on, failed){
   btns.forEach(b => { b.disabled = false; b.style.opacity = ''; });
   if(failed === 0){
     note.style.cssText = box('#ECFDF5', '#A7F3D0', '#065F46');
-    note.innerHTML = '<b><i class="fas fa-check"></i> 구매 캡처 저장 완료</b>';
+    note.innerHTML = '<b><i class="fas fa-check"></i> 구매캡처 저장 완료</b>';
   } else {
     note.style.cssText = box('#FEF2F2', '#FCA5A5', '#991B1B');
     note.innerHTML = failed > 0
-      ? '<b>구매 캡처 ' + failed + '건을 저장하지 못했어요.</b><br>주문은 접수됐어요. 담당자에게 캡처 사진을 보내 주세요.'
-      : '<b>구매 캡처 저장이 늦어지고 있어요.</b><br>주문은 접수됐어요. 잠시 뒤 참여현황에서 확인하고, 사진이 없으면 담당자에게 보내 주세요.';
+      ? '<b>구매캡처 ' + failed + '건을 저장하지 못했어요.</b><br>주문은 접수됐어요. 담당자에게 캡처 사진을 보내 주세요.'
+      : '<b>구매캡처 저장이 늦어지고 있어요.</b><br>주문은 접수됐어요. 잠시 뒤 참여현황에서 확인하고, 사진이 없으면 담당자에게 보내 주세요.';
   }
 }
 
@@ -3759,7 +3759,7 @@ window.addEventListener('message', (ev)=>{
     _uploadsPendingP8.delete(_srcFr.dataset.p8);
     if(!_uploadsPendingP8.size) window.removeEventListener('beforeunload', _capSaveBeforeUnload);
     if(!_uploadsPendingP8.size && $('vDone').style.display !== 'none') _capSaveHold(false, Number(d.failed) || 0);
-    else if(Number(d.failed)) toast(nm + ' 명의의 구매 캡처 일부를 저장하지 못했어요 — 그 탭에서 다시 올려 주세요');
+    else if(Number(d.failed)) toast(nm + ' 명의의 구매캡처 일부를 저장하지 못했어요 — 그 탭에서 다시 올려 주세요');
     return;
   }
   if(d.type === 'purchase-field-focus'){

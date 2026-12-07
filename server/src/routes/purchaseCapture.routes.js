@@ -19,7 +19,7 @@ function sendError(res,error){
   if(!expected){
     require('../utils/logger').logger.error('[purchase-capture] 요청 처리 실패',{code:String(error&&error.code||'unknown').slice(0,80)});
   }
-  return res.status(status).json({ok:false,code,error:expected?String(error.message||'요청을 다시 확인해 주세요.').slice(0,500):'구매사진을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.'});
+  return res.status(status).json({ok:false,code,error:expected?String(error.message||'요청을 다시 확인해 주세요.').slice(0,500):'구매캡처를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.'});
 }
 function createPurchaseCaptureRouters({core,checks,uploadLimiter=imageUploadLimiter}={}){
   const reviewerRouter=express.Router(),staffRouter=express.Router();

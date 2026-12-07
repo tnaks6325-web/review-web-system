@@ -21,11 +21,11 @@ function ok(name, value) {
 
 console.log('\n▶ 리뷰 제출 완료 복귀 내비게이션\n');
 
-ok('완료 팝업은 레거시 resetApp이 아니라 리뷰 내역 복귀를 호출',
+ok('완료 팝업은 레거시 resetApp이 아니라 리뷰내역 복귀를 호출',
   /onclick="goToReviewerMain\('review'\)"/.test(searchHtml) &&
   !/<button class="btn-primary full-width" onclick="resetApp\(\)">/.test(searchHtml));
 ok('버튼 문구와 아이콘이 이동 목적을 정확히 알림',
-  /fa-clipboard-list"><\/i>\s*리뷰 내역으로/.test(searchHtml));
+  /fa-clipboard-list"><\/i>\s*리뷰내역으로/.test(searchHtml));
 ok('리뷰 복귀는 index.html#review로 이동',
   /tab === "review" \? "index\.html#review" : "index\.html"/.test(searchApp));
 ok('독립 검색 로그인의 인증을 리뷰어 홈 저장소로 승계',

@@ -251,7 +251,7 @@ const FRONT = p => fs.readFileSync(path.join(ROOT, '..', 'frontend', p), 'utf8')
     const fn = sa.slice(sa.indexOf('function _renderCaptureChecklist()'), sa.indexOf('function resetOrderFormForReentry()'));
     assert.match(fn, /const failed2   = list\.filter\(x => x\.status === "ok" && x\.status2 === "fail"\)\.length;/);
     assert.match(fn, /const okCount   = list\.filter\(x => x\.status === "ok" && x\.status2 !== "uploading" && x\.status2 !== "fail"\)\.length;/);
-    assert.match(fn, /구매 캡처 2장째 업로드 실패/);
+    assert.match(fn, /구매캡처 2장째 업로드 실패/);
   });
 
   console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
