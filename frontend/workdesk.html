@@ -10166,13 +10166,11 @@ function buildGrid(wd){
   const fset=new Set(['참여자','연락처',_CASH_RECEIPT_COL, ...H.slice(0, fzIdx+1)]);             // 고정 대상 집합(key)
   { const pi=H.findIndex(h=>/결제\s*금액|^금액$/.test(String(h||'').trim())); if(pi>=0&&pi<fzIdx) fset.add(_PURCHASE_QTY_COL); }   // 결제금액 뒤에 끼운 구매수량 칸 — 고정 범위가 그 뒤까지면 함께 고정(빠지면 고정이 거기서 끊긴다)
   let frozenN=0; for(const c of vcols){ if(fset.has(c.key)) frozenN++; else break; } // 표시 컬럼 기준 연속 고정 접두수
-  /* ★ 결정 465: 휴대폰 + 기본 고정(사람이 고르지 않음)이면 고정 칸 폭을 화면의 45% 안으로 줄인다(최소 1칸 = 참여자).
+  /* ★ 결정 465: 휴대폰 + 기본 고정(사람이 고르지 않음)이면 **고정 칸 없음** — 표 전체가 함께 밀린다(사용자 확정 2026-12-07).
        종전: 수취인까지 7칸(≈733px)이 폰 표 창(≈331px)보다 넓어 옆으로 밀어도 주소·계좌·입금 칸이 영영 안 나왔다.
-       사람이 [○○까지 고정]을 고르면 그대로 따른다(PC·태블릿은 종전). */
-  if(STATE.freezeUpto==null&&_gridNarrow()){
-    const cap=Math.max(120,Math.round((document.documentElement.clientWidth||innerWidth)*0.45));
-    while(frozenN>1&&vcols.slice(0,frozenN).reduce((s,c)=>s+_colW(c.key),0)>cap) frozenN--;
-  }
+       이름 칸 하나만 남겨도 이름이 세 글자를 넘으면 폰 화면의 절반 가까이를 덮어 다른 칸을 보기 어렵다.
+       사람이 [○○까지 고정]을 고르면 그대로 따른다(PC·태블릿은 종전 「수취인까지」). */
+  if(STATE.freezeUpto==null&&_gridNarrow()) frozenN=0;
   const lefts=[]; let acc=0; for(let i=0;i<vcols.length;i++){ lefts[i]=acc; acc+=_colW(vcols[i].key); }
   const cstyle=(i)=>{ const w=_colW(vcols[i].key); let s=`min-width:${w}px;width:${w}px;`; if(i<frozenN){ s+=`left:${lefts[i]}px;`; if(i===frozenN-1)s+='box-shadow:2px 0 0 var(--line2);'; } return s; };
   const cls=(i,extra)=>`class="${i<frozenN?'gfz ':''}${extra||''}"`;
@@ -10315,7 +10313,7 @@ function buildGrid(wd){
   STATE._gridGen=(STATE._gridGen||0)+1;
   STATE._pendingBody = (bodyArr.length>_GRID_CHUNK) ? { gen:STATE._gridGen, rows:bodyArr.slice(_GRID_CHUNK) } : null;
   // 툴바(고정 열 · 행 그룹 · 접기/펼치기 · 숨긴 열 · 필터 초기화 · 편집 이력)
-  const fzOpts=[`<option value=""${STATE.freezeUpto==null?' selected':''}>${_gridNarrow()?'기본(폰: 앞 칸만)':'기본(수취인까지)'}</option>`]
+  const fzOpts=[`<option value=""${STATE.freezeUpto==null?' selected':''}>${_gridNarrow()?'기본(폰: 고정 없음)':'기본(수취인까지)'}</option>`]
     .concat(H.filter(h=>['번호','담당자','구매일자','인애드명단','주문자제출','수취인','수취인명','수령인','받는 분','주소'].includes(h))
       .map(h=>`<option value="${esc(h)}"${STATE.freezeUpto!=null&&STATE.freezeUpto===h?' selected':''}>${esc(h)}까지 고정</option>`)).join('');
   const grpOpts=['<option value="">그룹 없음</option>']
