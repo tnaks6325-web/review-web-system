@@ -8,6 +8,7 @@
  *       · 결과 도착 뒤 다시 그리기는 받아 둔 목록으로만(목록 재요청 0 · 카드 두 벌 0 · 서버 시계 그대로 — 결정 430)
  *   L5. 옛 방식(참여형 아님) 공고 카드 — 정원이 찼거나(current_slots ≥ max_slots) 서버가 「주말 미게시」 등
  *       열리지 않은 상태(state)를 보내면 [참여 신청하기] 대신 꺼진 버튼(「모집 종료」 / 서버 거절 문구).
+ *       ★ 결정 470: 로그인 없는 신청 창을 걷어, 막히지 않은 옛 카드도 꺼진 「담당자에게 문의해 주세요」(홈은 카톡 링크가 있으면 링크 버튼).
  *       공유 목록·리뷰어 홈이 같은 함수(api.js legacyRecruitBlock)로 정한다.
  *
  * 방법: recruit.html 인라인 스크립트를 통째로 vm 에 올려 **원래 진입점**(loadCampaigns · setRecruitKind)을 가짜 fetch·DOM 으로
@@ -86,8 +87,7 @@ function cardsStub(ctx) {
 function makePage(fetchImpl, { local, session } = {}) {
   const els = {};
   for (const id of ['rcLoading', 'rcEmpty', 'rcError', 'rcList', 'rcActiveCount', 'rcPageTitle', 'rcFooter',
-    'rcPaymentInfo', 'rcKakaoBtnMandu', 'rcKakaoBtnMango', 'rcToast', 'rcApplyModal', 'rcApplyCampName',
-    'rcApplyName', 'rcApplyPhone', 'rcApplyInad', 'rcApplySubmitBtn']) {
+    'rcPaymentInfo', 'rcKakaoBtnMandu', 'rcKakaoBtnMango', 'rcToast']) {
     const s = staticDiv(id);
     const el = mkEl('div', id);
     if (s) { el._html = s.html; if (s.hidden) el.style.display = 'none'; }
@@ -249,12 +249,13 @@ test('L4-d 결과 도착 뒤 탭을 바꿔도 받아 둔 결과로 그린다(재
 
 const L = (o) => Object.assign({ id: 'l1', participation_mode: false, status: 'active', state: 'active', title: '옛 공고', work_kind: '' }, o);
 const WEEKEND_MSG = '주말 미게시 · 12/1(월) 재개';
+// 카드는 제목으로 찾는다(홈 카드엔 id 가 안 실린다 — 결정 470 로 신청칸 id 가 없어졌다)
 const LEGACY_SET = [
-  L({ id: 'l_open', max_slots: 10, current_slots: 3 }),
-  L({ id: 'l_full', max_slots: 10, current_slots: 10 }),
-  L({ id: 'l_wk', max_slots: 10, current_slots: 1, state: 'weekend_unpublished', stateReason: 'weekend_unpublished', stateMessage: WEEKEND_MSG, closedKind: 'weekend' }),
+  L({ id: 'l_open', title: 'T_l_open', max_slots: 10, current_slots: 3 }),
+  L({ id: 'l_full', title: 'T_l_full', max_slots: 10, current_slots: 10 }),
+  L({ id: 'l_wk', title: 'T_l_wk', max_slots: 10, current_slots: 1, state: 'weekend_unpublished', stateReason: 'weekend_unpublished', stateMessage: WEEKEND_MSG, closedKind: 'weekend' }),
   // 옛 서버(state 없음)에서도 정원은 본다
-  L({ id: 'l_oldsrv_full', max_slots: 5, current_slots: 7, state: undefined }),
+  L({ id: 'l_oldsrv_full', title: 'T_l_oldsrv_full', max_slots: 5, current_slots: 7, state: undefined }),
 ];
 
 function recruitLegacyCard(pg, id) {
@@ -264,12 +265,13 @@ function recruitLegacyCard(pg, id) {
   return parts.find(p => p.includes(`data-legacy-id="${id}"`) || p.includes(`openApplyModal('${id}'`)) || '';
 }
 
-test('L5-a 공유 목록 옛 카드: 정원 찬 공고 = 꺼진 「모집 종료」 · 주말 미게시 = 꺼진 서버 거절 문구 · 열린 공고는 [참여 신청하기]', async () => {
+test('L5-a 공유 목록 옛 카드: 정원 찬 공고 = 꺼진 「모집 종료」 · 주말 미게시 = 꺼진 서버 거절 문구 · 열린 공고도 꺼진 「담당자에게 문의」(결정 470 — 신청 창 없음)', async () => {
   const pg = makePage(server({ list: LEGACY_SET }));
   pg.run('loadCampaigns()'); await flush();
   const open = recruitLegacyCard(pg, 'l_open');
-  assert.match(open, /참여 신청하기/);
-  assert.match(open, /openApplyModal\('l_open'/);
+  assert.ok(open, '열린 옛 카드를 못 찾음 :: ' + pg.els.rcList.innerHTML.slice(0, 600));
+  assert.match(open, /<button[^>]*disabled[^>]*>[\s\S]*담당자에게 문의해 주세요/);
+  assert.ok(!/참여 신청하기|openApplyModal|onclick/.test(open), '열린 옛 공고가 신청 창·눌림 버튼을 가졌다 :: ' + open);
   const full = recruitLegacyCard(pg, 'l_full');
   assert.ok(full, '정원 찬 카드를 못 찾음 :: ' + pg.els.rcList.innerHTML.slice(0, 600));
   assert.ok(!/참여 신청하기/.test(full), '정원 찬 옛 공고에 [참여 신청하기] :: ' + full);
@@ -306,21 +308,26 @@ function renderHome(data) {
   return els.recruitPreviewList.innerHTML;
 }
 function homeCard(html, id) {
-  return html.split('<div class="rc-card"').slice(1).find(p => p.includes(`rcForm_${id}"`)) || '';
+  // 결정 470: 신청칸(rcForm_<id>)이 없어져 제목(T_<id>)으로 찾는다
+  return html.split('<div class="rc-card"').slice(1).find(p => p.includes('>T_' + id + '<')) || '';
 }
 
-test('L5-b 리뷰어 홈 옛 카드: 정원 찬 공고 「모집 종료」(결정 454 — 「모집 마감」을 한 가지로) · 주말 미게시도 꺼진 서버 거절 문구 · 열린 공고는 [참여 신청하기]', () => {
-  const html = renderHome(LEGACY_SET);
+test('L5-b 리뷰어 홈 옛 카드: 정원 찬 공고 「모집 종료」(결정 454 — 「모집 마감」을 한 가지로) · 주말 미게시도 꺼진 서버 거절 문구 · 열린 공고(카톡 링크 없음)는 꺼진 「담당자에게 문의」 · 카톡 링크가 있으면 링크 버튼(결정 470)', () => {
+  const html = renderHome(LEGACY_SET.concat([L({ id: 'l_chat', title: 'T_l_chat', max_slots: 10, current_slots: 2, chat_url: 'https://open.kakao.com/o/x' })]));
   assert.ok(!/렌더 실패/.test(html), html.slice(0, 300));
   const open = homeCard(html, 'l_open');
-  assert.match(open, /참여 신청하기/);
+  assert.ok(open, '열린 옛 카드를 못 찾음 :: ' + html.slice(0, 400));
+  assert.match(open, /<button class=\"rc-apply-btn rc-closed\" disabled>[\s\S]*담당자에게 문의해 주세요/);
+  assert.ok(!/참여 신청하기|handleApplyClick|submitInlineApply|rc-inline-form/.test(open), '열린 옛 공고가 신청칸·눌림 버튼을 가졌다 :: ' + open);
+  const chat = homeCard(html, 'l_chat');
+  assert.match(chat, /class=\"rc-apply-btn rc-kakao\"[^>]*data-chat-url=\"https:\/\/open\.kakao\.com\/o\/x\"[^>]*onclick=\"handleApplyClick\(this\.dataset\.chatUrl\)\"/, '카톡 링크 버튼은 그대로 :: ' + chat);
   const full = homeCard(html, 'l_full');
-  assert.match(full, /<button class="rc-apply-btn rc-closed" disabled>[\s\S]*모집 종료/);
+  assert.match(full, /<button class=\"rc-apply-btn rc-closed\" disabled>[\s\S]*모집 종료/);
   assert.ok(!/참여 신청하기/.test(full));
   const wk = homeCard(html, 'l_wk');
   assert.ok(wk && !/참여 신청하기|handleApplyClick/.test(wk), '홈 주말 미게시 옛 공고에 [참여 신청하기] :: ' + wk);
   assert.ok(wk.includes(WEEKEND_MSG), '서버 거절 문구가 없다 :: ' + wk);
-  assert.match(wk, /<button class="rc-apply-btn rc-closed" disabled>/);
+  assert.match(wk, /<button class=\"rc-apply-btn rc-closed\" disabled>/);
   assert.ok(!/>모집중</.test(wk), '주말 미게시인데 「모집중」 표시 :: ' + wk);
   assert.match(homeCard(html, 'l_oldsrv_full'), /모집 종료/);
 });

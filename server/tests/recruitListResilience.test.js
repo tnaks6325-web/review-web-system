@@ -68,8 +68,7 @@ function mkEl(tag, id) {
 function makePage(fetchImpl) {
   const els = {};
   for (const id of ['rcLoading', 'rcEmpty', 'rcError', 'rcList', 'rcActiveCount', 'rcPageTitle', 'rcFooter',
-    'rcPaymentInfo', 'rcKakaoBtnMandu', 'rcKakaoBtnMango', 'rcToast', 'rcApplyModal', 'rcApplyCampName',
-    'rcApplyName', 'rcApplyPhone', 'rcApplyInad', 'rcApplySubmitBtn']) {
+    'rcPaymentInfo', 'rcKakaoBtnMandu', 'rcKakaoBtnMango', 'rcToast']) {
     const s = staticDiv(id);
     if (!s && (id === 'rcError')) continue;   // 옛 화면엔 실패 상자가 없다
     const el = mkEl('div', id);
