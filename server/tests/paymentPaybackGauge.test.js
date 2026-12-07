@@ -136,6 +136,43 @@ function freshSvc() {
     assert.equal(run({ ok: true, gauge: { ...G, contract_total: 0 } }), '');
   });
 
+  await ta('§4b 화면 — 기준점 이전(회색)·이후(빨강/없음/확인 전) 칸 · 남은 상품구입비는 그대로', async () => {
+    const BASE = { ...G, ...GH, baseline_date: '2026-12-04', outside_kbank_before: 30000000, outside_hana_before: 1000000, outside_kbank_after: 0, outside_hana_after: 0, kbank_covered_to: '2026-12-05', hana_covered_to: '2026-12-05' };
+    const RESTV = /남은 상품구입비<\/div><div class="v ">58,776,238원/;
+    // 1) 받기 끝남 + 이후 0원 → 이전 칸(past) + 이후 0원 + 「12/5부터 없음」, 옛 케이뱅크 칸 없음
+    const a = run({ ok: true, gauge: BASE });
+    assert.match(a, /기준점 이전 · 기록 없이 나간 돈<\/div><div class="v past">31,000,000원/, '이전 = kbank_before + hana_before');
+    assert.match(a, /기준점 이후 · 기록 없이 나간 돈<\/div><div class="v ">0원/);
+    assert.match(a, /12\/5부터 없음/);
+    assert.doesNotMatch(a, /기록 없이 나간 돈 · 케이뱅크</, '옛 칸 없음');
+    assert.doesNotMatch(a, /기록 없이 나간 돈 · 하나은행</);
+    assert.doesNotMatch(a, /확인 전/);
+    assert.match(a, RESTV, '남은 상품구입비 그대로');
+    // 2) 이후 > 0 → 빨강 + 금액
+    const b = run({ ok: true, gauge: { ...BASE, outside_kbank_after: 2931516, outside_hana_after: 616400 } });
+    assert.match(b, /기준점 이후 · 기록 없이 나간 돈<\/div><div class="v red">3,547,916원/);
+    assert.match(b, /12\/5부터 · 케이뱅크 2,931,516원 · 하나은행 616,400원/);
+    assert.match(b, /기준점 이전 · 기록 없이 나간 돈<\/div><div class="v past">31,000,000원/);
+    assert.match(b, RESTV);
+    // 3) 하나은행을 기준일 이후까지 못 받음 → 「확인 전」 + 「하나은행」, 범례에 이후 항목 없음
+    const c = run({ ok: true, gauge: { ...BASE, hana_covered_to: '2026-12-03' } });
+    assert.match(c, /기준점 이후 · 기록 없이 나간 돈<\/div><div class="v past">확인 전/);
+    assert.match(c, /12\/5 뒤 하나은행 내역을 아직 받지 않았습니다/);
+    assert.doesNotMatch(c, /케이뱅크 내역을 아직/);
+    assert.doesNotMatch(c, /부터 기록 없이 나간 돈\(기준점 이후\)/);
+    assert.match(c, RESTV);
+    // 3b) 받은 마지막 날 키가 둘 다 없으면(옛 인트라넷) 거래 있는 마지막 날로 판정 — 기준일 이전이면 확인 전
+    const d = run({ ok: true, gauge: { ...BASE, kbank_covered_to: null, hana_covered_to: null, through: '2026-12-03', hana_through: '2026-12-03' } });
+    assert.match(d, /기준점 이후 · 기록 없이 나간 돈<\/div><div class="v past">확인 전/);
+    assert.match(d, /12\/5 뒤 케이뱅크 · 하나은행 내역을 아직 받지 않았습니다/);
+    assert.doesNotMatch(d, /부터 기록 없이 나간 돈\(기준점 이후\)/);
+    assert.match(d, RESTV);
+    // 3c) 거래 없는 날이라 거래 마지막 날은 기준일 이전이어도 받은 마지막 날이 이후면 확인 전이 아님
+    const e = run({ ok: true, gauge: { ...BASE, through: '2026-12-03', hana_through: '2026-12-03' } });
+    assert.doesNotMatch(e, /확인 전/);
+    assert.match(e, /12\/5부터 없음/);
+  });
+
   await ta('§5 라우트 권한 = 입금관리와 같음 · 입금관리를 열 때 부른다 · 맨 위 자리', async () => {
     const routes = read('server/src/routes/trackB.routes.js');
     assert.match(routes, /router\.get\('\/payment\/payback-gauge', authMiddleware, adminOrMasterMiddleware, async/);
