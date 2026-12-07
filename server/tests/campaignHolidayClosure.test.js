@@ -230,7 +230,7 @@ const modalP = (async () => {
 console.log('\n[8] 신청 관문 · 목록');
 {
   const cr = read('src/routes/campaign.routes.js');
-  ok('★★ 첫 관문은 레거시 공고만 막는다(결정 466: 옛 방식은 쓰기 전 410 · 참여형은 첫 관문에서 쉬는 날을 판정하지 않고 계획을 보는 잠금 뒤 관문으로)',
+  ok('★★ 첫 관문은 레거시 공고만 막는다(결정 470: 옛 방식은 쓰기 전 410 · 참여형은 첫 관문에서 쉬는 날을 판정하지 않고 계획을 보는 잠금 뒤 관문으로)',
     /if \(!camp\.participation_mode\) \{[\s\S]{0,400}?legacy_apply_removed[\s\S]{0,300}?\}\s*\n\s*return _applyParticipation\(req, res, next, camp\);/.test(cr)
     && !/router\.post\('\/:id\/apply'[\s\S]{0,3000}?weekendPublicationState\(camp\)/.test(cr));
   ok('★★ 참여형 관문은 날짜별 계획을 넘긴다',

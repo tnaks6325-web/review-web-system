@@ -165,7 +165,7 @@ test('L2-2 공유 목록 안내문 — 지금 흐름(참여 뒤 정해진 시간
   assert.ok(!/자동으로 등록|정원 초과|🎯/.test(m[1]), '옛 안내가 남았다 :: ' + m[1]);
   assert.match(m[1], /정해진 시간 안에/);
 });
-test('L2-3 옛 방식 신청 창은 없다(결정 466 — 연락처 안내·예시 칸 자체가 없어졌다. 옛 「뒷자리 4~8자리」 안내도 그대로 없다)', () => {
+test('L2-3 옛 방식 신청 창은 없다(결정 470 — 연락처 안내·예시 칸 자체가 없어졌다. 옛 「뒷자리 4~8자리」 안내도 그대로 없다)', () => {
   assert.ok(!/뒷자리 4~8자리/.test(RECRUIT));
   assert.ok(!/연락처 \(휴대폰 번호\)/.test(RECRUIT), '신청 창의 연락처 칸이 남아 있다');
 });
@@ -258,7 +258,7 @@ test('L3-3 공유 목록 머리 숫자 = 「지금 참여 가능 N건」 — 품
   await vm.runInContext('loadCampaigns()', ctx);
   for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
   const t = els.rcActiveCount.textContent;
-  // 참여 가능 = a, b, h(Q&A — 리뷰 탭 맨 앞). ★ 결정 466: 옛 방식 L1(정원 여유)도 신청 창이 없어져 세지 않는다(L2 는 정원 참)
+  // 참여 가능 = a, b, h(Q&A — 리뷰 탭 맨 앞). ★ 결정 470: 옛 방식 L1(정원 여유)도 신청 창이 없어져 세지 않는다(L2 는 정원 참)
   assert.strictEqual(t, '지금 참여 가능 3건', '머리 숫자 :: ' + t);
 });
 

@@ -1,5 +1,5 @@
 'use strict';
-// 결정 466 — 「옛 방식 공고 신청 창」(로그인 없이 이름·번호만으로 자리를 잡는 길)을 걷었다.
+// 결정 470 — 「옛 방식 공고 신청 창」(로그인 없이 이름·번호만으로 자리를 잡는 길)을 걷었다.
 //   ① 서버: POST /api/campaign/:id/apply — 옛 방식(participation_mode 가 참(true)이 아님 = false·null) 공고는
 //      **쓰기 전에** 410 {ok:false, code:'legacy_apply_removed'} 로 거절한다(자리·자동마감·시트 행 0).
 //   ② 참여형 공고는 같은 입구로 종전 그대로 `_applyParticipation`(홀드 경로)에 들어간다.
