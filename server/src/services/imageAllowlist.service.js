@@ -118,6 +118,26 @@ async function check(kind, id, opts = {}) {
   return p;
 }
 
+/**
+ * 사진 통로 주소 → { kind:'drive'|'guide', id } (아니면 null) — **주소 모양 판정의 단일 출처**.
+ *   저장된 값(AI 판별 예시 등)은 주소째 들어 있고, 두 통로 중 어느 쪽 주소인지에 따라 허용 목록이 다르다.
+ *   예시를 읽는 쪽(reviewInspect)이 정규식 사본을 두면 새 모양이 생길 때 한쪽만 놓친다
+ *   (2026-12: guide-image 모양으로 저장된 예시 17장이 drive 모양만 알아보는 사본 때문에 조용히 빠졌다).
+ *   번호 모양은 두 통로 라우트의 `^[-\w]{20,}$` 와 같다.
+ */
+const PROXY_URL_SHAPES = Object.freeze([
+  { kind: 'drive', re: /\/api\/drive\/image\/([-\w]{20,})/ },
+  { kind: 'guide', re: /\/api\/order\/guide-image\/([-\w]{20,})/ },
+]);
+function proxyImageRef(url) {
+  const s = String(url == null ? '' : url);
+  for (const sh of PROXY_URL_SHAPES) {
+    const m = sh.re.exec(s);
+    if (m) return { kind: sh.kind, id: m[1] };
+  }
+  return null;
+}
+
 /** 조회 실패(fail-open) 때 내줘도 되는 파일인가 — 사진만. 이체결과(엑셀·CSV)는 여기서 걸린다. */
 function isImageMime(mime) { return /^image\//i.test(String(mime || '')); }
 
@@ -154,6 +174,7 @@ module.exports = {
   checkGuideImage: (id) => check('guide', id),
   checkFresh,
   isImageMime,
+  proxyImageRef,
   registerGuideImage,
   DRIVE_IMAGE_SOURCES,
   PRIVATE_SOURCES,

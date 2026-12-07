@@ -261,14 +261,36 @@ async function _mutateSampleList(settingKey, { imageUrl, mode, index } = {}) {
   return list;
 }
 
-/** Drive 프록시 URL → base64. 실패는 null(그 예시만 빠지고 판정은 계속). */
+/* 예시를 못 받은 사실은 로그로 말한다(조용한 절단 금지) — 같은 주소는 TTL 안에 1번만(판정마다 쏟아내지 않게) */
+const _sampleWarned = new Map();   // url → ts
+function _warnSampleSkipped(url, why) {
+  const now = Date.now();
+  const last = _sampleWarned.get(url);
+  if (last && now - last < SAMPLE_TTL) return;
+  if (_sampleWarned.size >= 200) _sampleWarned.delete(_sampleWarned.keys().next().value);
+  _sampleWarned.set(url, now);
+  const shown = String(url || '').replace(/[?#].*$/, '').slice(-90);
+  logger.warn(`[reviewInspect] 예시이미지 건너뜀(${why}) — 그 예시만 빠지고 판정은 계속: …${shown}`);
+}
+
+/**
+ * 사진 통로 주소(옛 `/api/drive/image/<id>` · 새 `/api/order/guide-image/<id>`) → base64.
+ * ★ 두 모양을 **같은 안전 규칙**으로 받는다 — 주소 모양 판정과 허용 목록은 imageAllowlist 한 곳(사본 금지):
+ *   그 통로가 404 로 거절할 번호(목록 밖 · 이체결과 · 영수증)는 여기서도 드라이브를 읽지 않는다(결정 352),
+ *   판정 조회가 실패하면(fail-open) 내려받은 파일이 사진(image/*)일 때만 쓴다.
+ * 실패는 null(그 예시만 빠지고 판정은 계속) — 단 이유는 로그로 남는다.
+ */
 async function _fetchSample(url) {
   try {
-    const m = /\/api\/drive\/image\/([-\w]{20,})/.exec(String(url || ''));
-    if (!m) return null;
+    const allow = require('./imageAllowlist.service');
+    const ref = allow.proxyImageRef(url);
+    if (!ref) { _warnSampleSkipped(url, '모르는 주소 모양'); return null; }
+    const verdict = ref.kind === 'guide' ? await allow.checkGuideImage(ref.id) : await allow.checkDriveImage(ref.id);
+    if (!verdict.ok) { _warnSampleSkipped(url, '사진 통로 허용 목록 밖이거나 거절 대상'); return null; }
     const { downloadFile } = require('./drive.service');
-    const f = await downloadFile(m[1]);
-    if (!f || !f.buffer) return null;
+    const f = await downloadFile(ref.id);
+    if (!f || !f.buffer) { _warnSampleSkipped(url, '파일이 비어 있음'); return null; }
+    if (verdict.failOpen && !allow.isImageMime(f.mimeType)) { _warnSampleSkipped(url, '허용 판정 조회 실패 중 사진이 아닌 파일'); return null; }
     return { data: f.buffer.toString('base64'), mimeType: f.mimeType || 'image/jpeg' };
   } catch (e) {
     logger.warn(`[reviewInspect] 예시이미지 로드 실패(생략): ${e.message}`);
