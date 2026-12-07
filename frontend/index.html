@@ -5120,7 +5120,7 @@ function showSubReturnBanner(){
   // ★ 결정 449 M6 — 공고의 「내 정보를 먼저 등록해주세요」로 온 본계정(reg=self)은 본계정 문장 + 「등록 후 공고로 돌아가기」. 파라미터가 없으면(타계정) 종전 문장·글자 그대로.
   const selfReg = new URLSearchParams(location.search).get('reg') === 'self';
   const msg = selfReg ? '🧾 내정보(계좌 등)를 등록한 뒤 공고로 돌아가면 참여를 이어갈 수 있어요.'
-    : '👥 타계정을 추가한 뒤 공고로 돌아가면 그 명의로 바로 참여할 수 있어요.';
+    : '👥 타계정을 추가한 뒤 공고로 돌아가면 그 타계정으로 바로 참여할 수 있어요.';
   bar.innerHTML =
     '<div style="flex:1;min-width:180px;font-size:.84rem;font-weight:700;color:#5B21B6">' + msg + '</div>' +
     '<button type="button" id="subReturnGo" style="background:linear-gradient(135deg,#7C3AED,#6D28D9);color:#fff;border:none;border-radius:9px;padding:9px 14px;font-size:.8rem;font-weight:800;cursor:pointer;font-family:inherit">' + (selfReg ? '등록 후 공고로 돌아가기' : '공고로 돌아가기') + '</button>';
