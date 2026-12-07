@@ -6,17 +6,17 @@
 :is(#pmbody,#rcbody) .pmselectionleft{min-width:0;padding:11px 12px 12px}
 :is(#pmbody,#rcbody) .pmmanagers{display:flex;gap:6px;flex-wrap:wrap;padding:0 0 11px}
 :is(#pmbody,#rcbody) .pmmgr{border:1px solid #D9E1EC;border-radius:6px;background:#fff;color:#60718D;padding:6px 11px;font:inherit;font-size:11px;font-weight:800;cursor:pointer;transition:background .16s,border-color .16s,color .16s}
-:is(#pmbody,#rcbody) .pmmgr:hover{border-color:#9FB9E3;color:#2865D5}
-:is(#pmbody,#rcbody) .pmmgr.on{background:#E7F0FF;border-color:#8FB2EC;color:#1F5BC6}
+:is(#pmbody,#rcbody) .pmmgr:hover{border-color:#9FB9E3;color:#0066cc}
+:is(#pmbody,#rcbody) .pmmgr.on{background:#E7F0FF;border-color:#80bdff;color:#0066cc}
 :is(#pmbody,#rcbody) .pmworkhead{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #E7ECF3;padding:9px 0 7px}
 :is(#pmbody,#rcbody) .pmworkhead span{font-size:10.5px;color:#75839A}
 :is(#pmbody,#rcbody) .pmworklist{display:flex;flex-direction:column;gap:6px;max-height:310px;overflow:auto}
 :is(#pmbody,#rcbody) .pmworkpick{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px;border:1px solid #D9E1EC;border-radius:7px;background:#fff;color:#172033;padding:9px 10px;text-align:left;font:inherit;cursor:pointer;transition:background .16s,border-color .16s,box-shadow .16s}
 :is(#pmbody,#rcbody) .pmworkpick:hover{border-color:#AABFE0;background:#F7FAFF}
-:is(#pmbody,#rcbody) .pmworkpick.on{border-color:#8FB2EC;background:#EAF3FF;box-shadow:0 5px 13px rgba(46,102,186,.08)}
+:is(#pmbody,#rcbody) .pmworkpick.on{border-color:#80bdff;background:#EAF3FF;box-shadow:0 5px 13px rgba(0,122,255,.08)}
 :is(#pmbody,#rcbody) .pmworkname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:800}
 :is(#pmbody,#rcbody) .pmworkmeta{font-size:10.5px;color:#60718D;font-variant-numeric:tabular-nums;white-space:nowrap}
-:is(#pmbody,#rcbody) .pmworkcheck{width:19px;height:19px;display:none;place-items:center;border-radius:50%;background:#2865D5;color:#fff}
+:is(#pmbody,#rcbody) .pmworkcheck{width:19px;height:19px;display:none;place-items:center;border-radius:50%;background:#007aff;color:#fff}
 :is(#pmbody,#rcbody) .pmworkpick.on .pmworkcheck{display:grid}
 :is(#pmbody,#rcbody) .pmworkcheck svg{width:13px;height:13px}
 :is(#pmbody,#rcbody) .pmsummary{display:flex;flex-direction:column;gap:11px;padding:14px;border-left:1px solid #E7ECF3;background:#F7F9FC}
@@ -32,7 +32,7 @@
 :is(#pmbody,#rcbody) .pmdownloads{display:grid;gap:6px}
 :is(#pmbody,#rcbody) .pmdownload{width:100%;justify-content:center;border-radius:6px;font:inherit;font-size:11px;font-weight:850;padding:8px 9px}
 :is(#pmbody,#rcbody) .pmdownloadnote{margin:0;color:#75839A;font-size:10px;line-height:1.45}
-:is(#pmbody,#rcbody) .pmmgr:focus-visible,:is(#pmbody,#rcbody) .pmworkpick:focus-visible,:is(#pmbody,#rcbody) .pmdownload:focus-visible{outline:3px solid rgba(47,112,232,.28);outline-offset:2px}
+:is(#pmbody,#rcbody) .pmmgr:focus-visible,:is(#pmbody,#rcbody) .pmworkpick:focus-visible,:is(#pmbody,#rcbody) .pmdownload:focus-visible{outline:3px solid rgba(0,122,255,.28);outline-offset:2px}
 
 @media(max-width:720px){
   :is(#pmbody,#rcbody) .pmselecthead{align-items:flex-start;flex-direction:column;gap:4px}
@@ -48,11 +48,11 @@
 :is(#pmbody,#rcbody) .pmsearch{position:relative;display:flex;align-items:center;margin-right:2px}
 :is(#pmbody,#rcbody) .pmsearchin{width:210px;max-width:100%;border:1px solid #D9E1EC;border-radius:6px;background:#fff;color:#172033;font:inherit;font-size:11px;font-weight:700;padding:6px 26px 6px 26px;transition:border-color .16s,box-shadow .16s}
 :is(#pmbody,#rcbody) .pmsearchin::placeholder{color:#9AA7BB;font-weight:700}
-:is(#pmbody,#rcbody) .pmsearchin:focus{outline:none;border-color:#8FB2EC;box-shadow:0 0 0 3px rgba(47,112,232,.16)}
+:is(#pmbody,#rcbody) .pmsearchin:focus{outline:none;border-color:#80bdff;box-shadow:0 0 0 3px rgba(0,122,255,.16)}
 :is(#pmbody,#rcbody) .pmsearchic{position:absolute;left:8px;font-size:10.5px;color:#9AA7BB;pointer-events:none;line-height:1}
 :is(#pmbody,#rcbody) .pmsearchx{position:absolute;right:4px;width:18px;height:18px;display:none;place-items:center;border:0;border-radius:50%;background:transparent;color:#75839A;font:inherit;font-size:12px;line-height:1;cursor:pointer}
 :is(#pmbody,#rcbody) .pmsearch.has .pmsearchx{display:grid}
-:is(#pmbody,#rcbody) .pmsearchx:hover{background:#EDF1F7;color:#2865D5}
+:is(#pmbody,#rcbody) .pmsearchx:hover{background:#EDF1F7;color:#0066cc}
 :is(#pmbody,#rcbody) .pmworkempty{padding:14px 10px;color:#75839A;font-size:11px;font-weight:700;text-align:center}
 
 @media(max-width:720px){
@@ -78,18 +78,18 @@
 #rcbody .rcname{display:flex;align-items:center;font-size:11.5px;font-weight:800;color:#3B4A63;min-width:0;overflow-wrap:anywhere}
 #rcbody .rcpick{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:8px;border:1px solid #D9E1EC;border-radius:7px;background:#fff;color:#172033;padding:8px 10px;text-align:left;font:inherit;cursor:pointer;transition:background .16s,border-color .16s,box-shadow .16s}
 #rcbody .rcpick:hover{border-color:#AABFE0;background:#F7FAFF}
-#rcbody .rcpick.on{border-color:#8FB2EC;background:#EAF3FF;box-shadow:0 5px 13px rgba(46,102,186,.08)}
+#rcbody .rcpick.on{border-color:#80bdff;background:#EAF3FF;box-shadow:0 5px 13px rgba(0,122,255,.08)}
 #rcbody .rcpick:disabled{opacity:.55;cursor:not-allowed;background:#F6F7F9;box-shadow:none}
 #rcbody .rcval{grid-column:1;font-size:12px;font-weight:800;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #rcbody .rcsub{grid-column:1;font-size:10px;color:#75839A;margin-top:2px;line-height:1.45}
 #rcbody .rcck{grid-column:2;grid-row:1 / span 2}
 #rcbody .rcpick.on .rcck{display:grid}
-#rcbody .rcpick:focus-visible{outline:3px solid rgba(47,112,232,.28);outline-offset:2px}
+#rcbody .rcpick:focus-visible{outline:3px solid rgba(0,122,255,.28);outline-offset:2px}
 #rcbody .rcnote{margin:8px 0 0;font-size:10.5px;color:#75839A;line-height:1.5}
 @media(max-width:720px){ #rcbody .rcgrid{grid-template-columns:1fr} #rcbody .rccol:first-child{display:none} }
 
 /* ── 케이뱅크 「직접 추가 줄」(결정 455) — 버튼 · 목록 · 담기 창 · 다시 담기 안내 ── */
-:is(#pmbody,#rcbody) .pmdirectbtn{width:100%;justify-content:center;border-radius:6px;font:inherit;font-size:11px;font-weight:800;padding:7px 9px;border-style:dashed;border-color:#8FB2EC;color:#1F5BC6;background:#fff}
+:is(#pmbody,#rcbody) .pmdirectbtn{width:100%;justify-content:center;border-radius:6px;font:inherit;font-size:11px;font-weight:800;padding:7px 9px;border-style:dashed;border-color:#80bdff;color:#0066cc;background:#fff}
 :is(#pmbody,#rcbody) .pmdirectbtn:hover{background:#F2F7FF}
 :is(#pmbody,#rcbody) .pmdirnote b{color:#8A5700}
 :is(#pmbody,#rcbody) .pmdirlist2{margin:0 0 12px;border:1px solid #D9E1EC;border-radius:8px;background:#fff;overflow:hidden}
@@ -98,7 +98,7 @@
 :is(#pmbody,#rcbody) .pmdirrow{display:grid;grid-template-columns:auto 96px minmax(0,1.4fr) 128px minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:8px 12px;border-top:1px solid #EEF1F6;font-size:11.5px;color:#172033}
 :is(#pmbody,#rcbody) .pmdirrow:first-of-type{border-top:0}
 :is(#pmbody,#rcbody) .pmdirrow.err{background:#FFF1EF;box-shadow:inset 3px 0 0 #D5473A}
-:is(#pmbody,#rcbody) .pmdirbadge{display:inline-block;padding:2px 7px;border-radius:999px;background:#E7F0FF;color:#1F5BC6;font-size:10.5px;font-weight:850}
+:is(#pmbody,#rcbody) .pmdirbadge{display:inline-block;padding:2px 7px;border-radius:999px;background:#E7F0FF;color:#0066cc;font-size:10.5px;font-weight:850}
 :is(#pmbody,#rcbody) .pmdirkind{font-weight:800}
 :is(#pmbody,#rcbody) .pmdirwho{min-width:0;display:flex;flex-direction:column;gap:1px}
 :is(#pmbody,#rcbody) .pmdirwho b,:is(#pmbody,#rcbody) .pmdirsub,:is(#pmbody,#rcbody) .pmdirwhy{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -143,7 +143,7 @@
 
 /* ── 직접 추가 줄 — 붙여넣기 표(리뷰웹 밖 작업) · 은행 고르기 · 줄 묶음 (결정 455) ── */
 .pmdirbankpick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.pmg-hint{margin:0 0 8px;padding:8px 12px;border:1.5px dashed #8FB2EC;border-radius:8px;background:#F7FAFF;color:#1F4E8F;font-size:12.5px;font-weight:700;line-height:1.5}
+.pmg-hint{margin:0 0 8px;padding:8px 12px;border:1.5px dashed #80bdff;border-radius:8px;background:#F7FAFF;color:#1F4E8F;font-size:12.5px;font-weight:700;line-height:1.5}
 .pmdirsum2{padding:8px 12px;border-radius:8px;background:#F2F7FF;border:1px solid #CFE0FB;color:#172033;font-size:12.5px}
 .pmdirsum2.bad{background:#FFF1EF;border-color:#F2B8B0}
 .pmdirsum2.busy{opacity:.65}

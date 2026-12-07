@@ -22,14 +22,14 @@
 .prz-cell+.prz-cell{border-left:1.5px dashed var(--line,#cbd5e1)}
 button.prz-cell,label.prz-cell{cursor:pointer;border-radius:0 !important}
 button.prz-cell:active,label.prz-cell:active{transform:none}
-button.prz-cell:hover,label.prz-cell:hover{background:#eff6ff;color:#1d4ed8}
-button.prz-cell:focus-visible{outline:2px solid #2563eb;outline-offset:-3px}
+button.prz-cell:hover,label.prz-cell:hover{background:#eff6ff;color:#0066cc}
+button.prz-cell:focus-visible{outline:2px solid #007aff;outline-offset:-3px}
 .prz-cell b{font-size:12px;font-weight:800}
 .prz-sub{font-size:10.5px;color:var(--faint,#94a3b8);font-weight:500}
 .prz-ic{font-size:17px;line-height:1}
-.prz-keys{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:#1d4ed8;font-weight:800}
+.prz-keys{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:#0066cc;font-weight:800}
 .prz-keys kbd{display:inline-block;min-width:22px;padding:2px 5px;border:1px solid #93c5fd;border-bottom-width:2.5px;border-radius:5px;
-  background:#fff;font:800 11px/1.2 inherit;color:#1d4ed8;box-shadow:0 1px 0 rgba(37,99,235,.15)}
+  background:#fff;font:800 11px/1.2 inherit;color:#0066cc;box-shadow:0 1px 0 rgba(0,122,255,.15)}
 .prz-paste{background:#eff6ff}
 .prz-state{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:6px;font-size:11px;font-weight:700;color:#15803d}
 .prz-dot{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 0 rgba(34,197,94,.55);animation:przPulse 1.6s ease-out infinite;flex:none}
@@ -40,10 +40,10 @@ html.prz-blur .prz-dot{background:#f59e0b;animation:none}
 html.prz-blur .prz-on{display:none}
 html.prz-blur .prz-off{display:inline}
 /* 준비된 칸 = 실선 파란 테두리 + 고리 */
-.prz-host{border-style:solid !important;border-color:#60a5fa !important;box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+.prz-host{border-style:solid !important;border-color:#80bdff !important;box-shadow:0 0 0 3px rgba(0,122,255,.12)}
 html.prz-blur .prz-host{border-color:#fbbf24 !important;box-shadow:0 0 0 3px rgba(245,158,11,.14)}
-.prz-host.over,.prz-host.drag-over{border-color:#2563eb !important;background:#eff6ff !important}
-.prz-host.over .prz-drop,.prz-host.drag-over .prz-drop{background:#dbeafe;color:#1d4ed8}
+.prz-host.over,.prz-host.drag-over{border-color:#007aff !important;background:#eff6ff !important}
+.prz-host.over .prz-drop,.prz-host.drag-over .prz-drop{background:#dbeafe;color:#0066cc}
 .prz-host.prz-got{border-color:#16a34a !important;box-shadow:0 0 0 4px rgba(22,163,74,.22) !important;transition:box-shadow .2s}
 .prz-host.prz-got .prz-on::after{content:" · ✓ 붙여넣었어요"}
 /* 사진이 들어간 뒤 = 한 줄짜리 막대 */
