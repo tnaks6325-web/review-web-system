@@ -177,7 +177,7 @@ t('5a 제출 라우트 — 홀드에서 개수·금액을 같은 왕복으로 �
   assert.ok(/ca\.purchase_qty, ca\.qty_tier_amount/.test(r));
   assert.ok(/ctx\.purchaseQty = rows\[0\]\.purchase_qty == null \? null/.test(r));
   const iProd = r.indexOf("code: 'PRODUCT_WRONG_PURCHASE', chosen: decision.chosen");
-  const iQty = r.indexOf("pv.decideQtyAtSubmit({ holdCtx, capturePrice: b.productCapturePrice, confirmedQty: b.confirmedPurchaseQty })");
+  const iQty = r.indexOf("pv.decideQtyAtSubmit({ holdCtx, capturePrice: b.productCapturePrice, confirmedQty: b.confirmedPurchaseQty, captureItemPrice })");
   const iId = r.indexOf('B안 — 구매양식 링크로 들어온 리뷰어가 고른');
   assert.ok(iProd > 0 && iQty > iProd && iId > iQty, '순서: 상품 판정 → 개수 판정 → 그 뒤 단계');
   assert.ok(/code: 'PRODUCT_QTY_MISMATCH'/.test(r) && /화면을 새로고침한 뒤 다시 제출해 주세요/.test(r.slice(iQty, iQty + 1200)));

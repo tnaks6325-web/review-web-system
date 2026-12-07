@@ -1389,12 +1389,40 @@ router.post('/order', async (req, res, next) => {
     /* ★★ 결정 319 — 캡처 확인 🚩(작업보드 내부만). 리뷰어가 「고른 상품·개수가 맞다」고 답했지만 AI 가 캡처에서 다른 상품·개수를
        분명히 읽은 주문, 결제금액이 공고 금액과 다른 주문을 접수하되 담당자가 캡처를 보게 남긴다(order_submissions.capture_flags). */
     const captureFlags = [];
+    /* ★★ 결제금액 규칙(2026-12-07) — 화면이 보낸 판독 부품(productCapturePayment)을 **같은 계산(capturePayment 단일 출처)**으로 다시 돌려
+       ① 캡처의 상품금액(배송비 뺀 값) = captureItemPrice → 아래 상품·개수·금액 차이 판정이 「공고 금액이 상품가만인 작업」에서 오경고를 내지 않게
+       ② 작업 설정(배송비 조건)과 화면 배송비가 다르면 직원용 표시(shipping_differs)를 남긴다(막지 않는다 · 새 판정 사본 없음).
+       ★ 화면이 보낸 값이라 믿는 용도가 아니다(직원용 표시 한 줄 · 오경고 방지뿐). 못 읽음·조회 실패 = 종전 판정(fail-open). */
+    let captureItemPrice = '';
+    let shippingDiffers = null;
+    try {
+      const cp = require('../services/capturePayment.service');
+      if (b.productCapturePayment) {
+        const stg = await cp.loadSettings({ holdCtx, sheetId: orderScope.sheetId, tabName: orderScope.tabName });
+        // 판독 지문 대조(Codex 리뷰 2026-12-08) — 부품이 **지금 제출하는 캡처의 판독**에서 나온 것인지: 부품에 찍힌 판독 지문(imageHash)이
+        //   명의 승인 서명의 지문과 다르면(사진을 바꿨는데 이전 사진의 부품이 남은 경우) 부품을 버린다(= 종전 판정). 어느 한쪽에 지문이 없으면 대조할 수 없어 그대로 둔다(옛 화면 호환).
+        let partsStale = false;
+        try {
+          const pb = typeof b.productCapturePayment === 'string' ? JSON.parse(b.productCapturePayment) : b.productCapturePayment;
+          const partsHash = pb && typeof pb === 'object' ? String(pb.imageHash || '') : '';
+          const approvedHash = partsHash ? reviewerOrderIdentity.readApprovalImageHash(b.identityApprovalToken) : '';
+          partsStale = !!(partsHash && approvedHash && partsHash !== approvedHash);
+        } catch (_) { partsStale = false; }
+        if (partsStale) logger.warn('[submit/order] 결제금액 부품의 판독 지문이 제출 캡처와 달라 버립니다(종전 판정)');
+        const rc = partsStale ? null : cp.recomputeFromBody(b, stg);
+        if (rc) {
+          captureItemPrice = rc.itemAmount || '';
+          if (rc.flags.includes('shipping_differs')) shippingDiffers = { setting: cp.settingLabel(stg), screen: rc.shippingScreen == null ? 0 : rc.shippingScreen, paid: rc.price };
+        }
+      }
+    } catch (e) { logger.warn(`[submit/order] 결제금액 부품 재계산 실패(무시 — 종전 판정): ${(e && e.message) || e}`); }
+    if (shippingDiffers) captureFlags.push(require('../services/capturePayment.service').shippingDiffersFlag(shippingDiffers));
     if (holdCtx && holdCtx.verified && holdCtx.optionKey) {
       const pv = require('../services/productMismatchVerify.service');
       const captureText = [b.productCaptureName, b.productCaptureOption]
         .map(v => String(v == null ? '' : v).slice(0, 300).trim()).filter(Boolean).join(' ');
       const captureOption = String(b.productCaptureOption == null ? '' : b.productCaptureOption).slice(0, 300).trim();
-      const decision = await pv.decideAtSubmit({ holdCtx, captureText, captureOption, capturePrice: b.productCapturePrice, confirmedKey: b.confirmedProductKey,
+      const decision = await pv.decideAtSubmit({ holdCtx, captureText, captureOption, capturePrice: b.productCapturePrice, captureItemPrice, confirmedKey: b.confirmedProductKey,
         priceAck: b.priceRecheckAck === true || b.priceRecheckAck === 'true' });
       if (decision.action === 'prompt') {
         return res.json({
@@ -1443,7 +1471,7 @@ router.post('/order', async (req, res, next) => {
        ★ 단계 없음·금액 모름·판정 실패 = 종전대로 접수(fail-open). 스위치 CAMPAIGN_PRODUCT_VERIFY=0 · CAMPAIGN_QTY_TIERS=0 이면 보지 않는다. */
     if (holdCtx && holdCtx.verified && holdCtx.purchaseQty != null && holdCtx.qtyTierAmount) {
       const pv = require('../services/productMismatchVerify.service');
-      const qd = await pv.decideQtyAtSubmit({ holdCtx, capturePrice: b.productCapturePrice, confirmedQty: b.confirmedPurchaseQty });
+      const qd = await pv.decideQtyAtSubmit({ holdCtx, capturePrice: b.productCapturePrice, confirmedQty: b.confirmedPurchaseQty, captureItemPrice });
       if (qd.action === 'prompt') {
         // 옛 화면(이 코드를 모름)은 이 문구를 실패 알림으로 보여 주고 제출을 멈춘다 — 새로고침하면 묻는 창이 뜬다.
         return res.json({
@@ -1779,7 +1807,7 @@ router.post('/order', async (req, res, next) => {
     {
       const cpc = require('../services/capturePriceCheck.service');
       const _ack = b.capturePriceAck === true || b.capturePriceAck === 'true' || b.priceRecheckAck === true || b.priceRecheckAck === 'true';
-      const pd = await cpc.decideAtSubmit({ holdCtx, capturePrice: b.productCapturePrice, typedPrice: price,
+      const pd = await cpc.decideAtSubmit({ holdCtx, capturePrice: b.productCapturePrice, typedPrice: price, captureItemPrice,
         staffReview: b.capturePriceStaffReview === true || b.capturePriceStaffReview === 'true', ack: _ack });
       if (pd.action === 'block' || pd.action === 'warn') {
         logger.info(`[submit/order] 결제금액 ${pd.action === 'block' ? '초과로 접수 안 함' : '불일치 확인 요청'} — 공고 ${pd.expected} · 결제 ${pd.paid}(${pd.paidSource}) · ${orderScope.tabName}`);

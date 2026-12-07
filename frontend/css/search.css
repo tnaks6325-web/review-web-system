@@ -616,6 +616,7 @@ input,textarea,button{font-family:inherit}
 .of-input--error{border-color:#EF4444!important;background:#FFF5F5!important;box-shadow:0 0 0 3px rgba(239,68,68,.12)!important}
 .of-error-msg{display:none;font-size:.72rem;color:#EF4444;font-weight:600;margin-top:3px;margin-left:66px;align-items:center;gap:4px}
 .of-error-msg.visible{display:flex}
+.of-price-note{font-size:.72rem;color:#64748B;margin:3px 0 4px 66px;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
 .of-error-msg i{font-size:.68rem}
 
 /* ════ 다건(多件) 주문카드 레이아웃 ════ */
@@ -741,6 +742,7 @@ input,textarea,button{font-family:inherit}
   #screenOrderForm .of-save-id{grid-column:2;margin:5px 0 1px!important;font-size:.67rem!important;line-height:1.35}
   #screenOrderForm .of-save-id input{flex:0 0 auto}
   #screenOrderForm .of-error-msg{margin-top:-3px;margin-bottom:6px;margin-left:84px}
+  #screenOrderForm .of-price-note{margin-left:84px}
   #screenOrderForm .of-option-picker{margin-bottom:10px;padding:10px 11px}
   #screenOrderForm .ofc-orderer-note,#screenOrderForm .ofc-shared-notice{margin-bottom:8px;padding:7px 9px}
   #screenOrderForm .nc-addr-notice,#screenOrderForm .nc-verify-box,#screenOrderForm .nc-manual-check{margin-bottom:8px;padding:8px 10px}

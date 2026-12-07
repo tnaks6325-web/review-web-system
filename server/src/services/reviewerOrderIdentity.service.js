@@ -102,6 +102,11 @@ function verifyScoped(token, purpose) {
   return payload;
 }
 
+/** 명의 승인 서명에 묶인 첫 장 판독 지문(imageHash). 서명이 없거나 틀리면 ''(= 대조할 수 없음 · 던지지 않는다). 결제금액 부품이 지금 캡처의 것인지 가릴 때만 쓴다. */
+function readApprovalImageHash(token) {
+  try { return String(verifyScoped(token, PURPOSE_APPROVAL).imageHash || ''); } catch (_) { return ''; }
+}
+
 function issueExtractionProof({ imageHash, extracted, ok, errorCode = '' }) {
   const normalized = fieldsObject(extracted);
   const token = signScoped({
@@ -1241,6 +1246,7 @@ module.exports = {
   submissionIdentityHash,
   hashImageBase64,
   issueExtractionProof,
+  readApprovalImageHash,
   verifyExtractionProof,
   issueDeliveryMemoProof,
   readDeliveryMemoProof,

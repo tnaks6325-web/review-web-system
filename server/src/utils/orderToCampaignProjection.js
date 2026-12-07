@@ -27,6 +27,12 @@ const _memo = (v) => require('../services/requiredDeliveryMemo.service').normali
 
 function _mix(v) { return CANON.reviewTypeMix(v); }
 
+/** 구매캡처 결제금액 규칙(2026-12-07) — 배송비 조건·금액·사전 협의 쿠폰. 오더·공고 행 모두 같은 칸 이름 · 정규화 단일 출처 = capturePayment. */
+function _shipCoupon(row) {
+  const s = require('../services/capturePayment.service').normalizeSettings(row || {});
+  return { shipping_fee_type: s.shippingType, shipping_fee: s.shippingFee == null ? '' : String(s.shippingFee), agreed_coupon: s.agreedCoupon };
+}
+
 
 function _optionShape(r, summaryInflow = '') {
   const unitKind = _s(r.unitKind) || 'option';
@@ -96,6 +102,7 @@ function projectOrderToCampaign(order) {
     //   어느 쪽과도 같다고 보지 않아 연결 판정에서 직원이 고르게 한다(설계 완화 금지 11 · 운영 0건 2026-10-20).
     skip_weekends: (order && (order.skip_weekends === null || order.skip_weekends === undefined || order.skip_weekends === '')) ? 'unset' : (p.skip_weekends ? '1' : '0'),
     required_delivery_memo: _memo(p.required_delivery_memo),
+    ..._shipCoupon(order),
     ...(p.dualChannelProduct === undefined ? {} : {
       dual_channel_product: normalizeDualChannelProduct(p.dualChannelProduct),
     }),
@@ -130,6 +137,7 @@ function readCampaignShared(c, optionRows) {
     thumbnail_url: _s(camp.thumbnail_url),
     skip_weekends: camp.skip_weekends ? '1' : '0',
     required_delivery_memo: _memo(camp.required_delivery_memo),
+    ..._shipCoupon(camp),
     ...(wd && Object.prototype.hasOwnProperty.call(wd, 'dualChannelProduct') ? {
       dual_channel_product: normalizeDualChannelProduct(wd.dualChannelProduct),
     } : {}),
@@ -148,7 +156,7 @@ function readCampaignShared(c, optionRows) {
 
 const SCALAR_KEYS = ['time_range', 'review_fee', 'recruit_total', 'daily_limit', 'delivery_type', 'delivery_type_mix',
   'recall_courier', 'recall_product', 'review_type', 'review_type_mix', 'work_kind', 'thumbnail_url', 'skip_weekends',
-  'channel', 'landing_url', 'required_delivery_memo'];
+  'channel', 'landing_url', 'required_delivery_memo', 'shipping_fee_type', 'shipping_fee', 'agreed_coupon'];
 const OPTION_KEYS = ['unit_kind', 'option_url', 'pay_amount', 'recruit_total', 'daily_limit', 'review_type_mix',
   'inflow_guide_html', 'inflow_guide_images', 'status'];
 /** 빈 값도 뜻이 있는 칸 — 오더가 비고 공고에 값이 있어도 "채우기(fill)" 가 아니라 다름이다.

@@ -1036,6 +1036,10 @@ function _woCampaignPrefill(o) {
     skip_weekends:  o.skip_weekends === true,
     // 결정 260·287: 필수 배송메세지(예: 00)는 오더·공고 양방향 공유 칸 — 발행 때 오더 값을 그대로 가져온다(빈 값 = 확인 안 함).
     required_delivery_memo: String(o.required_delivery_memo || "").replace(/\s+/g, " ").trim().slice(0, 30),
+    // 구매캡처 결제금액 규칙(2026-12-07): 배송비 조건·금액·사전 협의 쿠폰 — 오더 값이 그대로 공고 칸이 된다(모르는 값 = 미설정 · 금액은 유료일 때만).
+    shipping_fee_type: (o.shipping_fee_type === "free" || o.shipping_fee_type === "paid") ? o.shipping_fee_type : "",
+    shipping_fee: o.shipping_fee_type === "paid" && /^\d{1,9}$/.test(String(o.shipping_fee == null ? "" : o.shipping_fee).replace(/[,\s원]/g, "")) ? String(o.shipping_fee).replace(/[,\s원]/g, "") : "",
+    agreed_coupon: (o.agreed_coupon === "none" || o.agreed_coupon === "has") ? o.agreed_coupon : "",
     daily_limit:    o.daily_count || (String(o.daily_count_text || "").match(/\d+/) || [])[0] || "",  // 인트라넷 text형("일 10건") 폴백
     recruit_total:  o.recruit_count || 0,
     purchase_time:  o.purchase_time || "",
