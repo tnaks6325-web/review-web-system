@@ -1471,6 +1471,44 @@ function rfToggleFeeSchedule() {
 }
 window.rfToggleFeeSchedule = rfToggleFeeSchedule;
 
+/* ═══ 구매캡처 결제금액 규칙(2026-12-07) — 배송비 조건(미설정/무료/유료+금액) · 사전 협의 쿠폰(미설정/없음/있음) ═══
+   인트라넷 리뷰오더가 주 입력, 이 창은 보조 — 연결 공고는 양방향 공유 칸(필수 배송메세지와 같은 길). 값 의미·정규화는 서버 capturePayment 가 단일 출처. */
+function rfSetShippingFeeType(type, button) {
+  const t = type === "free" || type === "paid" ? type : "";
+  const input = document.getElementById("rf_shipping_fee_type"); if (input) input.value = t;
+  document.getElementById("rf_shipping_toggle")?.querySelectorAll("button").forEach((el) => el.classList.toggle("active", el.dataset.shipping === t));
+  const fee = document.getElementById("rf_shipping_fee");
+  if (fee) { fee.hidden = t !== "paid"; if (t !== "paid") fee.value = ""; }
+}
+window.rfSetShippingFeeType = rfSetShippingFeeType;
+function rfSetAgreedCoupon(value, button) {
+  const v = value === "none" || value === "has" ? value : "";
+  const input = document.getElementById("rf_agreed_coupon"); if (input) input.value = v;
+  document.getElementById("rf_coupon_toggle")?.querySelectorAll("button").forEach((el) => el.classList.toggle("active", el.dataset.coupon === v));
+}
+window.rfSetAgreedCoupon = rfSetAgreedCoupon;
+/** 저장된 값(공고 행·오더 프리필)으로 세운다 — 값이 없으면 미설정. */
+function rfApplyShippingCoupon(src) {
+  const o = src || {};
+  rfSetShippingFeeType(o.shipping_fee_type);
+  const fee = document.getElementById("rf_shipping_fee");
+  if (fee && o.shipping_fee_type === "paid") fee.value = /^\d{1,9}$/.test(String(o.shipping_fee == null ? "" : o.shipping_fee)) ? String(o.shipping_fee) : "";
+  rfSetAgreedCoupon(o.agreed_coupon);
+}
+/** 저장 payload 조각 — 칸이 없는 화면은 빈 객체(= 미전송). 금액은 유료일 때만 싣고 아니면 '' . */
+function rfShippingCouponPayload() {
+  const typeEl = document.getElementById("rf_shipping_fee_type"), couponEl = document.getElementById("rf_agreed_coupon");
+  const out = {};
+  if (typeEl) {
+    const t = typeEl.value === "free" || typeEl.value === "paid" ? typeEl.value : "";
+    out.shipping_fee_type = t;
+    out.shipping_fee = t === "paid" ? String((document.getElementById("rf_shipping_fee")?.value || "").replace(/[^0-9]/g, "")) : "";
+  }
+  if (couponEl) out.agreed_coupon = couponEl.value === "none" || couponEl.value === "has" ? couponEl.value : "";
+  return out;
+}
+window.rfApplyShippingCoupon = rfApplyShippingCoupon;
+
 function rfSetWeekendPolicy(skip, button) {
   const input = document.getElementById("rf_skip_weekends");
   if (input) input.checked = !!skip;
@@ -3934,6 +3972,8 @@ function _rfApplyWorkKindUi() {
     }
     note.style.display = "";
   } else if (note) note.style.display = "none";
+  // 결제금액 규칙(2026-12-07) — 배송비 조건·사전 협의 쿠폰은 구매하는 종류(리뷰·블로그)만: Q&A 는 구매하지 않는다(예약·영수증은 아래 _rfApplyBookingUi 가 숨긴다)
+  ["rf_shipping_row", "rf_agreed_coupon_row"].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = _kind === "qna" ? "none" : ""; });
   _rfApplyBookingUi(_kind === "booking" || _kind === "receipt", _kind);   // ★ 결정 434: 영수증리뷰도 같은 칸을 숨기고 안내 카드를 보인다
 }
 
@@ -3944,7 +3984,7 @@ function _rfApplyWorkKindUi() {
      택배·옵션·구매수량 단계·주소·주문번호가 없는 작업이다(결정 404 확정 7). 리뷰타입 숨김은 위 noReviewType 이 한다.
    ★ 값을 지우지는 않는다(저장 payload 가 예약 공고에서 무시·정규화한다) — 종류가 바뀌면 그대로 다시 보인다. */
 const _RF_BOOKING_HIDE_IDS = ["rf_channel_btns", "rf_delivery_toggle", "rf_delivery_type", "rf_delivery_mix_row", "rf_delivery_fee_row",
-  "rf_recall_row", "rf_required_delivery_memo", "rf_skip_weekends_toggle", "rf_inflow_type_ui", "rf_product_main_url"];
+  "rf_recall_row", "rf_required_delivery_memo", "rf_shipping_row", "rf_agreed_coupon_row", "rf_skip_weekends_toggle", "rf_inflow_type_ui", "rf_product_main_url"];
 function _rfApplyBookingUi(isBooking, kind) {
   _RF_BOOKING_HIDE_IDS.forEach(id => {
     const el = document.getElementById(id);
@@ -4460,6 +4500,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
   const _skipWeekendsEl = document.getElementById("rf_skip_weekends");
   if (_skipWeekendsEl) _skipWeekendsEl.checked = false;
   const _cashReceiptRequiredEl = document.getElementById("rf_cash_receipt_required"); if (_cashReceiptRequiredEl) _cashReceiptRequiredEl.checked = false; { const _rdmEl = document.getElementById("rf_required_delivery_memo"); if (_rdmEl) _rdmEl.value = ""; }   // 결정 260
+  if (typeof rfApplyShippingCoupon === "function") rfApplyShippingCoupon({});   // 결제금액 규칙(2026-12-07) — 새 공고는 미설정으로 시작(지난 공고 값이 남지 않게)
   /* 결정 383: 분류 후보 — 지난 공고의 후보가 새 공고에 남아 저장되지 않게(Codex 리뷰 #1843: 주석 뒤에 붙어 실행되지 않았다) */
   { const _rfEl = document.getElementById("rf_classify_candidates"); if (_rfEl) _rfEl.value = ""; }
   rfSetChatRoom(false);
@@ -4578,6 +4619,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
       const _cashReceiptRequiredEl = document.getElementById("rf_cash_receipt_required"); if (_cashReceiptRequiredEl) _cashReceiptRequiredEl.checked = c.cash_receipt_required === true;
       /* 결정 260: 필수 배송메세지(예: 00) — 빈 값 = 확인 안 함 */
       { const _rdmEl = document.getElementById("rf_required_delivery_memo"); if (_rdmEl) _rdmEl.value = c.required_delivery_memo || ""; }
+      rfApplyShippingCoupon(c);   // 결제금액 규칙(2026-12-07): 배송비 조건·금액·사전 협의 쿠폰 — 빈 값 = 미설정
       /* 결정 383: 분류 후보(옵션 없는 택1 공고 — 예: 피치, 레몬, 스트로베리) — 빈 값 = 사용 안 함 */
       { const _rfEl = document.getElementById("rf_classify_candidates"); if (_rfEl) _rfEl.value = c.classify_candidates || ""; }
 
@@ -4850,6 +4892,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
         const _skipWeekendsEl = document.getElementById("rf_skip_weekends");
         if (_skipWeekendsEl) _skipWeekendsEl.checked = prefill.skip_weekends === true;
         setV("rf_required_delivery_memo", prefill.required_delivery_memo);   // 결정 287 — 오더의 필수 배송메세지
+        rfApplyShippingCoupon(prefill);   // 결제금액 규칙(2026-12-07) — 오더의 배송비 조건·사전 협의 쿠폰
         setV("rf_daily_limit", prefill.daily_limit);
         setV("rf_recruit_total", prefill.recruit_total);
         rfApplyPurchaseTime({ timeRange: prefill.purchase_time || prefill.time_range || "" });
@@ -6553,6 +6596,7 @@ const _RF_DIFF_FIELDS = [
   ["time_range",        "구매시간대"],
   ["delivery_type",     "배송유형"],
   ["required_delivery_memo", "필수 배송메세지"],   // 결정 260
+  ["shipping_fee_type", "배송비 조건"], ["shipping_fee", "배송비 금액"], ["agreed_coupon", "사전 협의 쿠폰"],   // 결제금액 규칙(2026-12-07)
   ["classify_candidates", "분류 후보"],          // 결정 383
   ["review_fee",        "리뷰비"],
   ["notes",             "유의사항"],
@@ -6734,6 +6778,8 @@ async function saveRecruitPostImpl() {
     // ★ 결정 260: 필수 배송메세지 — 입력칸이 있는 화면에서만 싣는다(미전송 = 서버 유지 · 옛 화면이 저장해도 안 지워진다).
     ...(document.getElementById("rf_required_delivery_memo")
       ? { required_delivery_memo: document.getElementById("rf_required_delivery_memo").value.trim() } : {}),
+    // ★ 결제금액 규칙(2026-12-07): 배송비 조건·금액·사전 협의 쿠폰 — 입력칸이 있는 화면에서만 싣는다(미전송 = 서버 유지 · 옛 화면이 저장해도 안 지워진다). 미설정도 '' 로 보낸다(되돌리기).
+    ...rfShippingCouponPayload(),
     // ★ 결정 383: 분류 후보 — 입력칸이 있는 화면에서만 싣는다(미전송 = 서버 유지).
     ...(document.getElementById("rf_classify_candidates")
       ? { classify_candidates: document.getElementById("rf_classify_candidates").value.trim() } : {}),

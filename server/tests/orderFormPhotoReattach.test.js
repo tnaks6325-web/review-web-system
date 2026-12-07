@@ -148,7 +148,7 @@ function page({ embed = true, ss = store(), parentDiffers = embed, ctxShoppingId
     _ofFriendlyErr: (e, d) => d, _safeText: (v) => String(v), _renderIdentityHead() {}, _renderSavedOrderInfoPickers() {},
     _renderOrderInfoSuggestions() {}, _renderAddressTools() {},
     _ofHideCaptureView() {}, _resetSavedIdentityPickerLabels() {}, _syncSubmissionIdentityAction() {}, _ofpOnCaptureCleared() {},
-    _addrState: () => ({}), _syncAddressTools() {}, _clearImg2Product() {}, _callCardExtractAi2() {}, _rdmNeedImg2() {},
+    _addrState: () => ({}), _syncAddressTools() {}, _setPriceNote() {}, _clearImg2Product() {}, _callCardExtractAi2() {}, _rdmNeedImg2() {},
     _updateCardCountBadge() {}, _ofFramePlaceToast() {}, escHtml: (s) => String(s),
     _callCardExtractAi: async (cid, b64) => { ctx._cardAiState[cid].lastBase64 = b64; },
     FileReader: function () { this.readAsDataURL = (f) => { const self = this; Promise.resolve().then(() => self.onload({ target: { result: 'data:image/png;base64,' + f.b64 } })); }; },

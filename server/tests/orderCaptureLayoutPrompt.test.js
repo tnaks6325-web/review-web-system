@@ -40,7 +40,7 @@ const diag = fs.readFileSync(path.join(__dirname, '../src/routes/diag.routes.js'
 const inspect = fs.readFileSync(path.join(__dirname, '../src/services/reviewInspect.service.js'), 'utf8');
 ok('image-extract가 구매캡처 기준이미지를 로드해 추출 함수에 전달한다',
   /loadOrderExtractionSamples\(\)/.test(diag)
-  && /extractOrderFromImage\(imageBase64,[\s\S]{0,120}\{ samples: extractionSamples(, allowSecondCapture: secondCapture)? \}/.test(diag));
+  && /extractOrderFromImage\(imageBase64,[\s\S]{0,120}\{ samples: extractionSamples(, allowSecondCapture: secondCapture)?(, paymentSettings)? \}/.test(diag));
 ok('주문추출에는 구매확정 예시를 제외하고 최근 1장만 사용한다(결정 466 — 상한은 ORDER_EXTRACT_SAMPLE_CAP 한 상수)',
   /const ORDER_EXTRACT_SAMPLE_CAP = 1;/.test(inspect)
   && /async function loadOrderExtractionSamples\(\)[\s\S]{0,500}filter\(s => s\.kind === 'order_capture'\)[\s\S]{0,300}_trimSamples\([\s\S]{0,80}, ORDER_EXTRACT_SAMPLE_CAP\)/.test(inspect));

@@ -117,7 +117,7 @@ const ok = (name, cond, extra) => { assert.ok(cond, name + (extra ? ' :: ' + ext
   {
     const src = require('fs').readFileSync(SVC, 'utf8');
     ok('카카오 주문완료 화면: 「주문번호」가 없으면 「장바구니 번호」를 주문번호로', /장바구니 번호"만 있으면 그 번호를 orderNumber로 쓴다/.test(src));
-    ok('캐시 접두 extract7 (옛 판독을 다시 쓰지 않음)', /const EXTRACT_CACHE_VERSION = 'extract7';/.test(src));
+    ok('캐시 접두 extract9 (옛 판독을 다시 쓰지 않음 — 결제금액 부품·판매가 할인/쿠폰 나눠 읽기·도로명 규칙으로 올림)', /const EXTRACT_CACHE_VERSION = 'extract9';/.test(src));
   }
   delete require.cache[SDK]; delete require.cache[SVC];
   console.log(`geminiModelMigration: ${n} checks passed`);

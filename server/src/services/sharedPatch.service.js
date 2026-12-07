@@ -34,6 +34,8 @@ const NEXT_VERSION_SQL = `GREATEST(sync_version + 1, (EXTRACT(EPOCH FROM clock_t
 const PHASE3_SHARED_FIELDS = Object.freeze([
   'review_guide', 'special_notes', 'guide_images', 'inflow_guide', 'inflow_type', 'thumbnail_url',
   'purchase_time', 'product_url', 'purchase_channel', 'purchase_channel_custom', 'required_delivery_memo',
+  // 구매캡처 결제금액 규칙(2026-12-07) — 작업 설정 칸 2개(배송비 조건[+금액] · 사전 협의 쿠폰). 필수 배송메세지와 같은 공유 칸 묶음.
+  'shipping_fee_type', 'shipping_fee', 'agreed_coupon',
 ]);
 /** 5단계에 양방향으로 여는 금액 칸 — 상품 구성 안의 결제금액은 칸이 아니라 경로(`writablePath`)로 연다. */
 const PHASE5_SHARED_FIELDS = Object.freeze(['review_fee']);
@@ -1646,6 +1648,17 @@ async function projectToCampaignInTx(client, camp, next, writtenKeys, productsTo
     const { rowCount } = await client.query(
       'UPDATE recruit_campaigns SET required_delivery_memo = $2, updated_at = NOW() WHERE id = $1 AND required_delivery_memo IS DISTINCT FROM $2', [camp.id, want]);
     if (rowCount) applied.push('required_memo');
+  }
+  // 구매캡처 결제금액 규칙 — 배송비 조건·사전 협의 쿠폰(양방향 공유 칸) → 공고 칸(구매양식 판독이 매 호출 읽는 곳). 정규화는 capturePayment 단일 출처.
+  if (has('shipping_fee_type') || has('shipping_fee') || has('agreed_coupon')) {
+    const st = require('./capturePayment.service').normalizeSettings({
+      shipping_fee_type: next.shipping_fee_type, shipping_fee: next.shipping_fee, agreed_coupon: next.agreed_coupon });
+    const wantFee = st.shippingFee == null ? '' : String(st.shippingFee);
+    const { rowCount } = await client.query(
+      `UPDATE recruit_campaigns SET shipping_fee_type = $2, shipping_fee = $3, agreed_coupon = $4, updated_at = NOW()
+        WHERE id = $1 AND (shipping_fee_type IS DISTINCT FROM $2 OR shipping_fee IS DISTINCT FROM $3 OR agreed_coupon IS DISTINCT FROM $4)`,
+      [camp.id, st.shippingType, wantFee, st.agreedCoupon]);
+    if (rowCount) applied.push('shipping_coupon');
   }
   if (extra.quantityChanged) {
     const r = await _projectQuantityInTx(client, camp, extra.prev || {}, next, { preferRetireIds: structureOut && structureOut.preferRetireIds, r1: extra.r1 === true,

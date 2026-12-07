@@ -386,8 +386,9 @@ async function _insertWorkOrder(b, createdBy, sourceContract) {
        source_review_order_id, source_revision, workboard_schema_version, intake_idempotency_key, intranet_advertiser_id,
        intranet_advertiser_name, intranet_advertiser_contact, intranet_advertiser_business_number,
        status, created_by, work_kind, delivery_type_mix, recall_courier, recall_product,
-       work_series_id, work_round, thumbnail_url, required_delivery_memo)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,'submitted',$42,$43,$44,$45,$46,$47,$48,$49,$50)
+       work_series_id, work_round, thumbnail_url, required_delivery_memo,
+       shipping_fee_type, shipping_fee, agreed_coupon)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,'submitted',$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,$52,$53)
      RETURNING *`,
     [
       _genOrderId(),
@@ -452,6 +453,10 @@ async function _insertWorkOrder(b, createdBy, sourceContract) {
       _thumbnailUrl(b.thumbnail_url),
       // ★ 결정 287: 필수 배송메세지(결정 260 · 196 칸) — 발행 프리필이 공고 칸으로 옮긴다. 미전송 = 빈 값(확인 안 함).
       _requiredMemo(b.required_delivery_memo),
+      // ★ 구매캡처 결제금액 규칙(2026-12-07): 배송비 조건·금액·사전 협의 쿠폰 — 발행 프리필이 공고 칸으로 옮긴다. 미전송 = 빈 값(미설정 · 기본 규칙).
+      _shipCouponForStore(b).shipping_fee_type ?? '',
+      _shipCouponForStore(b).shipping_fee ?? '',
+      _shipCouponForStore(b).agreed_coupon ?? '',
     ]
   );
   return rows[0];
@@ -662,6 +667,8 @@ function _sourceContentNextValues(b, derived) {
     ...(b.thumbnail_url === undefined ? {} : { thumbnail_url: _thumbnailUrl(b.thumbnail_url) }),
     /* ★ 결정 287 필수 배송메세지 — 썸네일과 같은 규율(보냈을 때만 비교 · 이 칸을 모르는 인트라넷 창이 지우지 않게). */
     ...(b.required_delivery_memo === undefined ? {} : { required_delivery_memo: _requiredMemo(b.required_delivery_memo) }),
+    /* ★ 결제금액 규칙(2026-12-07) 배송비 조건·금액·사전 협의 쿠폰 — 필수 배송메세지와 같은 규율(보냈을 때만 비교 · 이 칸을 모르는 인트라넷이 지우지 않게). */
+    ...(() => { const s = _shipCouponForStore(b); const o = {}; for (const k of ['shipping_fee_type', 'shipping_fee', 'agreed_coupon']) if (s[k] !== null) o[k] = s[k]; return o; })(),
     delivery_type: derived.deliveryType,
     courier_proxy: derived.courierProxy,
     review_type: b.review_type || '',
@@ -706,6 +713,8 @@ const SOURCE_EDIT_AFTER_ACCEPT = ['title', 'manager_name', 'product_url', 'inflo
   'inflow_guide', 'guide_images', 'review_guide', 'special_notes', 'pay_amount',
   //   ★ 163 썸네일 — 작업표 열·줄·정원·금액 어디에도 쓰이지 않는다(공고 카드 그림 하나).
   'thumbnail_url',
+  /* ★ 결제금액 규칙(2026-12-07) 배송비 조건·금액·사전 협의 쿠폰 — 작업표 열·줄·정원·금액 어디에도 쓰이지 않는다(판독·구매양식 안내용 설정일 뿐 · 접수 뒤에도 고칠 수 있다). */
+  'shipping_fee_type', 'shipping_fee', 'agreed_coupon',
   /* ★★ 유입방식·구매시간대(사용자 확정 2026-09-22) — 둘 다 **작업표와 무관**하다(작업표를 만드는
      `utils/worktablePlan` 에 유입·구매시간 참조가 한 건도 없다). 열·줄·날짜 배치를 바꾸지 않으므로
      접수 뒤에도 고칠 수 있다. 대신 **공고까지 전파**해야 리뷰어 화면이 따라온다(아래 전파 호출). */
@@ -729,6 +738,21 @@ const SOURCE_EDIT_AFTER_ACCEPT = ['title', 'manager_name', 'product_url', 'inflo
  */
 /** 결정 287 — 필수 배송메세지 저장 규칙(공백 하나로·30자) 단일 출처. */
 function _requiredMemo(v) { return require('../services/requiredDeliveryMemo.service').normalizeRequired(v); }
+
+/** 구매캡처 결제금액 규칙(2026-12-07) — 배송비 조건·금액·사전 협의 쿠폰 저장 값. 정규화 단일 출처 = capturePayment.
+ *  보내지 않은 칸 = null(= 유지 · 접수 INSERT 는 ''). 금액은 조건을 함께 보냈을 때만 다룬다(유료가 아니면 ''). 모르는 값 = 미설정('' — 무료로 꾸미지 않는다). */
+function _shipCouponForStore(b) {
+  const bb = b || {};
+  const typeSent = bb.shipping_fee_type !== undefined && bb.shipping_fee_type !== null;
+  const couponSent = bb.agreed_coupon !== undefined && bb.agreed_coupon !== null;
+  const st = require('../services/capturePayment.service').normalizeSettings({
+    shipping_fee_type: bb.shipping_fee_type, shipping_fee: bb.shipping_fee, agreed_coupon: bb.agreed_coupon });
+  return {
+    shipping_fee_type: typeSent ? st.shippingType : null,
+    shipping_fee: typeSent ? (st.shippingFee == null ? '' : String(st.shippingFee)) : null,
+    agreed_coupon: couponSent ? st.agreedCoupon : null,
+  };
+}
 
 function _thumbnailUrl(v) {
   const s = String(v == null ? '' : v).trim();
@@ -782,6 +806,7 @@ const SOURCE_FIELD_LABELS = {
   manager_name: '담당AE', work_manager: '작업담당', skip_weekends: '주말 제외',
   delivery_type_mix: '실배송·빈박스 건수', recall_courier: '회수 택배사', recall_product: '회수 상품명칭',
   holidays: '휴무일', work_kind: '체험단 종류', thumbnail_url: '공고 썸네일', required_delivery_memo: '필수 배송메세지',
+  shipping_fee_type: '배송비 조건', shipping_fee: '배송비 금액', agreed_coupon: '사전 협의 쿠폰',
 };
 const _sourceFieldLabel = column => SOURCE_FIELD_LABELS[column] || column;
 
@@ -1248,6 +1273,7 @@ function _sourceSharedMine(b, derived, source) {
   mine.intranet_advertiser_id = source.intranetAdvertiserId;
   if (b.purchase_channel_custom !== undefined) mine.purchase_channel_custom = _isTrue(b.purchase_channel_custom);
   if (b.required_delivery_memo !== undefined) mine.required_delivery_memo = String(b.required_delivery_memo || '').trim();
+  { const s = _shipCouponForStore(b); for (const k of ['shipping_fee_type', 'shipping_fee', 'agreed_coupon']) if (s[k] !== null) mine[k] = s[k]; }   // 결제금액 규칙(2026-12-07) — 보냈을 때만
   // ★ 5단계 — 금액은 **보냈을 때만**(blank-only): 빈 칸을 0원으로 읽으면 리뷰비 칸을 비운 저장 한 번에 리뷰비가 0원이 되고
   //   지난 참여 금액 고정까지 돈다. 결제합계도 안 보냈으면 리뷰웹이 차이로 계산한다.
   const blank = v => v === undefined || v === null || String(v).trim() === '';
@@ -1990,6 +2016,8 @@ async function _intakeSourceRevisionHandler(req, res, next) {
          delivery_type_mix = $40, recall_courier = $41, recall_product = $42, product_distribution_mode = $43,
          thumbnail_url = $44,
          required_delivery_memo = COALESCE($46, required_delivery_memo),   -- 결정 287: 미전송 = 유지
+         shipping_fee_type = COALESCE($47, shipping_fee_type), shipping_fee = COALESCE($48, shipping_fee),
+         agreed_coupon = COALESCE($49, agreed_coupon),                    -- 결제금액 규칙: 미전송 = 유지
          updated_at = NOW()
        WHERE id = $1 AND source_review_order_id = $39 AND COALESCE(source_revision, 0) = $45
        RETURNING *`,
@@ -2011,6 +2039,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
         _thumbnailUrl(b.thumbnail_url),
         currentRevision,                                   // $45 ★ 1단계: 읽은 번호 그대로일 때만 쓴다
         b.required_delivery_memo === undefined ? null : _requiredMemo(b.required_delivery_memo),   // $46 결정 287
+        _shipCouponForStore(b).shipping_fee_type, _shipCouponForStore(b).shipping_fee, _shipCouponForStore(b).agreed_coupon,   // $47~$49 결제금액 규칙
       ], { current, managerValue, beforeUpdate: receiptRun ? receiptRun.beforeUpdate : null, afterUpdate: receiptRun ? receiptRun.afterUpdate : null })); }
     catch (e) { const failed = await _receiptEditFail(e, res, sourceReviewOrderId, source); if (failed) return failed; throw e; }
     let updated = rows[0];

@@ -78,6 +78,9 @@ const REQUIRED_SCHEMA = [
   ['order_submissions', 'delivery_memo_check'],    // 192 — 필수 배송메세지 확인 결과(주문 저장 INSERT·작업보드 명단 🚩)
   ['order_submissions', 'capture_flags'],          // 209 — 캡처 확인 🚩(결제금액·상품·개수 차이 · 주문 저장 INSERT·작업보드 명단)
   ['recruit_campaigns', 'required_delivery_memo'],  // 192 — 공고별 필수 배송메세지(구매양식 제출 게이트·공고 설정 창)
+  ['recruit_campaigns', 'shipping_fee_type'],       // 235 — 배송비 조건(구매캡처 결제금액 규칙 · 판독이 매 호출 읽는다)
+  ['recruit_campaigns', 'shipping_fee'],
+  ['recruit_campaigns', 'agreed_coupon'],
   ['recruit_campaigns', 'classify_candidates'],     // 225 — 공고별 분류 후보(결정 383 · 공고 창 저장·작업보드 「분류」 칸·제출 뒤 자동 분류)
   ['order_submissions', 'rule_flags'],              // 187 — 바로 구매 규칙 위반 표시(작업보드·공고 카드·참여 관리 읽기)
   ['reviewers', 'kakao_id'],                       // 170 — 리뷰어 가입 INSERT·내정보 저장(없으면 가입 전면 42703)
@@ -208,6 +211,10 @@ const REQUIRED_SCHEMA = [
   ['work_orders', 'intranet_acked_version'],
   ['work_orders', 'purchase_channel_custom'],
   ['work_orders', 'required_delivery_memo'],
+  // 235 — 배송비 조건·사전 협의 쿠폰(오더 접수 INSERT·원본 수정 UPDATE 가 쓴다 — 없으면 접수가 전면 42703, 결정 163 교훈)
+  ['work_orders', 'shipping_fee_type'],
+  ['work_orders', 'shipping_fee'],
+  ['work_orders', 'agreed_coupon'],
 ];
 
 // V2 상태 표시는 열 이름 추측을 하지 않고, 생성 시점의 위치를 이 표에 고정한다.

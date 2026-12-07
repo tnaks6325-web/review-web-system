@@ -29,6 +29,13 @@ const LABELS = {
   reviewGuide: '리뷰가이드', specialNotes: '특이사항', reviewGuideImages: '리뷰가이드 사진', specialNotesImages: '특이사항 사진',
   inflowType: '유입방식', thumbnail_url: '썸네일', time_range: '구매시간', landing_url: '상품 페이지 주소', channel: '구매채널',
   required_delivery_memo: '필수 배송메세지',
+  shipping_fee_type: '배송비 조건', shipping_fee: '배송비 금액', agreed_coupon: '사전 협의 쿠폰',
+};
+/** 구매캡처 결제금액 규칙(2026-12-07) — 정규화 단일 출처 = capturePayment(조건·금액·쿠폰 짝: 금액은 유료일 때만 남는다). */
+const _SHIP_KEYS = ['shipping_fee_type', 'shipping_fee', 'agreed_coupon'];
+const _shipCoupon = (row) => {
+  const s = require('../services/capturePayment.service').normalizeSettings(row || {});
+  return { shipping_fee_type: s.shippingType, shipping_fee: s.shippingFee == null ? '' : String(s.shippingFee), agreed_coupon: s.agreedCoupon };
 };
 /** 필수 배송메세지(결정 260·287) — 저장 규칙 단일 출처. */
 const _memo = v => require('../services/requiredDeliveryMemo.service').normalizeRequired(v);
@@ -50,6 +57,9 @@ function norm(key, v) {
   if (key === 'time_range') return CANON.time(v);
   if (key === 'channel') return _t(v);
   if (key === 'required_delivery_memo') return _memo(v);
+  if (key === 'shipping_fee_type') return _shipCoupon({ shipping_fee_type: v }).shipping_fee_type;
+  if (key === 'agreed_coupon') return _shipCoupon({ agreed_coupon: v }).agreed_coupon;
+  if (key === 'shipping_fee') return require('../services/capturePayment.service').normalizeShippingFee(v) == null ? '' : String(require('../services/capturePayment.service').normalizeShippingFee(v));
   return _t(v);
 }
 
@@ -77,6 +87,7 @@ function campaignViewOf(state, camp) {
     channel: channel === '직접입력' ? channelCustom : channel,
     // 결정 287: 오더 값이 그대로 공고 칸이 된다(빈 값도 — projectToCampaignInTx 가 늘 쓴다)
     required_delivery_memo: _memo(o.required_delivery_memo),
+    ..._shipCoupon(o),   // 결제금액 규칙: 오더 값이 그대로 공고 칸이 된다(빈 값 = 미설정도 — projectToCampaignInTx 가 늘 쓴다)
   };
 }
 
@@ -92,6 +103,9 @@ function bodyView(body, { landingShared = true } = {}) {
   if (landingShared && b.landing_url !== undefined && b.landing_url !== null) out.landing_url = b.landing_url;
   if (b.channel !== undefined && b.channel !== null) out.channel = _t(b.channel) === '직접입력' ? _t(b.channel_custom) : _t(b.channel);
   if (b.required_delivery_memo !== undefined && b.required_delivery_memo !== null) out.required_delivery_memo = b.required_delivery_memo;   // 결정 287 — 칸이 있는 화면만 보낸다
+  // 결제금액 규칙 — 칸이 있는 화면만 보낸다(미전송 = 건드리지 않음 · 옛 화면이 저장해도 안 지워진다). 유료가 아니면 금액은 비운 것으로 본다.
+  for (const k of _SHIP_KEYS) if (b[k] !== undefined && b[k] !== null) out[k] = b[k];
+  if (out.shipping_fee_type !== undefined && norm('shipping_fee_type', out.shipping_fee_type) !== 'paid') out.shipping_fee = '';
   return out;
 }
 
@@ -105,6 +119,7 @@ function campaignRowView(camp) {
     inflowType: wd.inflowType || 'link', thumbnail_url: c.thumbnail_url || '', time_range: c.time_range || '',
     landing_url: c.landing_url || '', channel: _t(c.channel) === '직접입력' ? _t(c.channel_custom) : _t(c.channel),
     required_delivery_memo: _memo(c.required_delivery_memo),
+    ..._shipCoupon(c),
   };
 }
 
@@ -182,6 +197,7 @@ function planCampaignSharedEdit({ baseState, camp, body }) {
     else if (k === 'time_range') mine.purchase_time = _t(v);
     else if (k === 'channel') { mine.purchase_channel = _t(v); mine.purchase_channel_custom = !KNOWN_CHANNELS.has(_t(v)); }
     else if (k === 'required_delivery_memo') mine.required_delivery_memo = _memo(v);   // 결정 287
+    else if (_SHIP_KEYS.includes(k)) mine[k] = norm(k, v);   // 결제금액 규칙(2026-12-07)
     else if (k === 'landing_url') {
       // 랜딩 = (링크유입) 유입가이드 첫 주소 || 상품 주소. 가이드에 주소가 있으면 상품 주소를 바꿔도 랜딩이 안 바뀐다 → 왕복 검사에서 걸린다.
       mine.product_url = _t(v);

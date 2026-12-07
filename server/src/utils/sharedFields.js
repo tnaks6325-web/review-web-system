@@ -149,6 +149,10 @@ const SHARED_FIELDS = Object.freeze([
   { key: 'recall_product',   owner: 'shared',   canon: 'text',     label: '회수 상품명' },
   { key: 'purchase_time',    owner: 'shared',   canon: 'time',     label: '구매 시간대' },
   { key: 'required_delivery_memo', owner: 'shared', canon: 'text', label: '필수 배송메세지' },
+  // 구매캡처 결제금액 규칙(2026-12-07) — 빈 값 = 미설정(「모름」 · 필수 배송메세지의 「확인 안 함」 결정과 달리 fill 로 접혀도 안전)
+  { key: 'shipping_fee_type', owner: 'shared', canon: 'text', label: '배송비 조건' },
+  { key: 'shipping_fee',      owner: 'shared', canon: 'int',  label: '배송비 금액' },
+  { key: 'agreed_coupon',     owner: 'shared', canon: 'text', label: '사전 협의 쿠폰' },
   { key: 'skip_weekends',    owner: 'shared',   canon: 'bool',     label: '주말 제외' },
   { key: 'inflow_guide',     owner: 'shared',   canon: 'text',     label: '유입가이드' },
   { key: 'review_guide',     owner: 'shared',   canon: 'text',     label: '리뷰가이드' },

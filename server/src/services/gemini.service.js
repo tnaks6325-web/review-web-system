@@ -19,6 +19,7 @@
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const crypto = require('crypto');
 const { logger } = require('../utils/logger');
+const capturePayment = require('./capturePayment.service');
 
 // ── 멀티 키 라운드로빈 풀 ──
 const _modelPool = [];    // [{ genAI, model, keyLabel }]
@@ -202,8 +203,17 @@ const EXTRACT_PROMPT = `당신은 한국 온라인 쇼핑몰 주문 캡쳐 이�
   "orderNumber": "주문번호",
   "recipient": "수취인/받는분 이름",
   "phone": "연락처/전화번호",
-  "address": "배송지 주소",
+  "address": "배송지 주소(도로명 주소 하나)",
   "price": "결제금액/상품금액",
+  "payment": {
+    "itemAmount": "상품금액 합계(화면의 「상품금액」·「총 상품가격」 값. 상품이 여럿이면 합계)",
+    "shippingFee": "배송비 숫자. 「무료」·「0원」이면 0. 배송비 줄이 화면에 안 보이거나 잘렸으면 빈 문자열",
+    "instantDiscount": "판매가 할인·상품할인·즉시할인·판매자 할인처럼 **누구나 받는 가격 할인**으로 깎인 금액 합계(양수). 정가→판매가로 내려간 부분. 없으면 빈 문자열",
+    "couponDiscount": "**쿠폰** 할인 금액 합계(양수) — 「쿠폰」·「할인쿠폰」·「쿠폰할인」 라벨(쿠폰함·장바구니 쿠폰·첫구매 쿠폰 등 구매자가 가진 쿠폰). 없으면 빈 문자열",
+    "unclassifiedDiscount": "깎인 금액이 보이는데 라벨만으로 판매가 할인인지 쿠폰인지 **확실히 구분이 안 될 때만** 그 금액(양수). 구분이 되면 빈 문자열",
+    "pointsUsed": "포인트·적립금·충전머니·캐시로 낸 금액 합계(양수). 없으면 빈 문자열",
+    "finalPaid": "할인·포인트까지 모두 반영한 맨 마지막 최종결제금액. 안 보이면 빈 문자열"
+  },
   "orderer": "주문자 이름",
   "productName": "상품명",
   "productOption": "주문한 상품의 옵션(사이즈·색상·모델 등 화면에 보이는 그대로, 없으면 빈 문자열)",
@@ -215,11 +225,17 @@ const EXTRACT_PROMPT = `당신은 한국 온라인 쇼핑몰 주문 캡쳐 이�
 주의사항:
 - 전화번호는 하이픈(-) 포함 그대로 추출 (예: 010-1234-5678)
 - 금액은 숫자와 쉼표만 추출 (예: 15,900)
-- 주소는 전체 주소를 한 줄로 추출
+- 주소는 전체 주소를 한 줄로 추출. 도로명 주소와 지번 주소가 둘 다 보이면(예: 「도로명 : …」 「지 번 : …」 두 줄) address 에는 **도로명 주소 하나만**(건물 동·호 포함) 넣고 지번 주소는 넣지 않는다.
+  도로명 주소가 안 보이고 지번 주소만 보이면 그 지번 주소 그대로 넣는다(도로명으로 바꾸거나 추정하지 말 것)
 - 이름은 자연스러운 이름으로 추정하거나 교정하지 말고 화면에 보이는 글자를 그대로 옮길 것
 - 별표(*)로 가려진 이름·전화번호·주소는 별표를 그대로 보존할 것
 - 화면에 주문자 이름이 따로 없으면 수취인과 같다고 추정하지 말고 orderer를 빈 문자열로 둘 것
 - 결제금액은 상품가격·할인 전 가격이 아니라 실제 "총 결제금액" 또는 "주문금액"을 우선할 것
+- payment 칸은 화면에 적힌 금액을 **그대로 옮기기만** 한다. 더하거나 빼서 계산하지 말 것(합계는 서버가 계산한다).
+  화면 라벨 예: 상품금액·총 상품가격 → itemAmount / 배송비 → shippingFee /
+  상품할인·즉시할인·판매가 할인·판매자 할인(네이버 「상품할인」, 쿠팡 「즉시할인」, 올리브영 「상품할인」) → instantDiscount /
+  쿠폰·할인쿠폰·쿠폰할인(쿠폰함·장바구니 쿠폰·첫구매 쿠폰) → couponDiscount / 멤버십·카드 청구할인처럼 어느 쪽인지 모르겠는 할인 → unclassifiedDiscount /
+  네이버페이 포인트·적립금·충전머니·쿠팡캐시 사용 → pointsUsed / 최종결제금액·총 결제금액 → finalPaid. 화면에 없는 칸은 빈 문자열
 - deliveryMemo는 "배송요청사항"·"배송메모"·"배송 요청사항"·"요청사항" 라벨 옆(또는 아래)의 글을 옮길 것.
   라벨이 있으면 아이콘이 없어도 그 글을 그대로 옮긴다(쿠팡 등).
   여기에 더해, 네이버는 라벨 없이 배송지 카드의 주소·전화번호 바로 아래 줄에 메모(문서) 모양 아이콘과 함께 배송메모를 보여 준다 —
@@ -247,7 +263,9 @@ const EXTRACT_PROMPT = `당신은 한국 온라인 쇼핑몰 주문 캡쳐 이�
 // extract5 (결정 245): deliveryMemo(배송메세지) 칸 추가 — 옛 캐시는 이 칸이 없어 그 이미지의 배송메세지가 비어 남는다.
 // extract6 (결정 300): 네이버의 라벨 없는 배송메모(주소 아래 메모 아이콘 줄) — 옛 캐시는 그 줄을 빈칸으로 들고 있다.
 // extract7 (결정 451): 모델 전환(3.5 Flash-Lite) · 카카오 「장바구니 번호」 규칙 · 네이버 주문번호 자릿수 재확인 — 옛 판독을 다시 쓰지 않는다.
-const EXTRACT_CACHE_VERSION = 'extract7';
+// extract9 = extract8 + 판매가 할인/쿠폰 나눠 읽기(instantDiscount·unclassifiedDiscount)
+// extract8 (결제금액 규칙 · 2026-12-07): payment 부품 칸(상품금액·배송비·쿠폰·포인트·최종결제) 추가 · 주소는 도로명 하나 — 옛 캐시는 이 칸이 없다.
+const EXTRACT_CACHE_VERSION = 'extract9';
 // Gemini inline 요청 한도(20MB)에 JSON/프롬프트 여유를 남긴 실제 base64 문자 예산.
 const EXTRACT_INLINE_CHAR_BUDGET = 18 * 1024 * 1024;
 
@@ -273,6 +291,30 @@ async function _recheckOrderNumber(imagePart) {
     const d = String((v && v.orderNumber) || '').replace(/[^0-9]/g, '');
     return /^20\d{14}$/.test(d) ? d : '';
   } catch (_) { return ''; }
+}
+
+/* 결제금액 규칙(2026-12-07) — AI 가 읽은 부품(payment)을 정리하고, 도로명·지번이 한 줄로 붙어 오면 도로명만 남긴다.
+   ★ fail-open: 어떤 정리도 실패하면 읽은 그대로 둔다(옛 단일 값 price 가 그대로 쓰인다). */
+const _ROAD_JIBUN_RE = /도로명\s*(?:주소)?\s*[:：]?\s*([\s\S]*?)\s*지\s*번\s*(?:주소)?\s*[:：]?\s*[\s\S]*$/;
+function _roadAddressOnly(address) {
+  const raw = String(address == null ? '' : address);
+  const m = _ROAD_JIBUN_RE.exec(raw);
+  const road = m ? m[1].trim() : '';
+  if (road) return road;
+  // 한쪽 라벨만 붙어 온 경우(「지 번 : …」만 보이는 화면) — 라벨만 떼고 주소는 그대로(변환·추정 금지).
+  return raw.replace(/^\s*(?:도로명|지\s*번)\s*(?:주소)?\s*[:：]\s*/, '').trim() || raw;
+}
+function _normalizeExtractedPayment(extracted) {
+  try {
+    if (!extracted || typeof extracted !== 'object') return;
+    if (extracted.payment && typeof extracted.payment === 'object' && !Array.isArray(extracted.payment)) {
+      const p = extracted.payment;
+      extracted.payment = { itemAmount: p.itemAmount, shippingFee: p.shippingFee, instantDiscount: p.instantDiscount, couponDiscount: p.couponDiscount, unclassifiedDiscount: p.unclassifiedDiscount, pointsUsed: p.pointsUsed, finalPaid: p.finalPaid };
+    } else {
+      delete extracted.payment;
+    }
+    if (typeof extracted.address === 'string') extracted.address = _roadAddressOnly(extracted.address);
+  } catch (_) { /* 정리 실패 = 읽은 그대로 */ }
 }
 
 function _fitExtractionSamples(samples, targetBase64) {
@@ -315,7 +357,7 @@ async function extractOrderFromImage(base64Data, mimeType = 'image/jpeg', opts =
   if (cached) {
     const elapsed = Date.now() - startTime;
     logger.info(`[Gemini] 캐시 HIT: ${elapsed}ms (hash=${cacheHash.slice(0, 8)})`);
-    return { ...cached, elapsed, cached: true };
+    return { ...capturePayment.applyToExtracted(cached, opts.paymentSettings), elapsed, cached: true };
   }
 
   try {
@@ -363,6 +405,9 @@ async function extractOrderFromImage(base64Data, mimeType = 'image/jpeg', opts =
       extracted = _fallbackParse(text);
     }
 
+    // 결제금액 부품·주소 정리(캐시에는 읽은 값만 둔다 — 계산은 호출마다 · 결제금액 규칙 2026-12-07)
+    _normalizeExtractedPayment(extracted);
+
     // 결정 451: 네이버 주문번호 자릿수가 어긋나면 주문번호만 한 번 더 읽는다(16자리로 읽힐 때만 교체 · 실패는 처음 값 유지).
     if (_suspiciousOrderNumber(extracted)) {
       const fixed = await _recheckOrderNumber(imagePart);
@@ -392,7 +437,7 @@ async function extractOrderFromImage(base64Data, mimeType = 'image/jpeg', opts =
     // ── 4번: 결과 캐시 저장 (성공한 결과만 · 상품만 있는 결과는 제외 — 결정 232) ──
     if (!productOnly && !secondOnly) _putToCache(cacheHash, finalResult);
 
-    return { ...finalResult, elapsed };
+    return { ...capturePayment.applyToExtracted(finalResult, opts.paymentSettings), elapsed };
   } catch (err) {
     const elapsed = Date.now() - startTime;
     logger.error(`[Gemini] 이미지 분석 실패 (${elapsed}ms, 오류=${_errorSummary(err)})`);
@@ -923,4 +968,5 @@ module.exports = {
   suggestShortProductName,
   analyzeErrorAgents,
   getGeminiStatus,
+  _test: { _roadAddressOnly, _normalizeExtractedPayment, EXTRACT_PROMPT, EXTRACT_CACHE_VERSION },
 };

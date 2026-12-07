@@ -1477,7 +1477,7 @@
     const cap = row.capture;
     row.extractPending = (async () => {
       try {
-        const r = await api('/api/image/image-extract', { method: 'POST', body: JSON.stringify({ imageBase64: cap.base64, mimeType: cap.mime }) });
+        const r = await api('/api/image/image-extract', { method: 'POST', body: JSON.stringify({ imageBase64: cap.base64, mimeType: cap.mime, sheetId: (CTX && CTX.sheetId) || '', tabName: (CTX && CTX.tabName) || '' }) });   // 결제금액 규칙(2026-12-07): 작업 좌표를 보내면 서버가 그 작업의 배송비·협의 쿠폰 설정으로 계산한다
         if (r && r.ok && row.capture === cap) row.extract = r;
       } catch (_) { /* 추출 실패는 무시 */ }
       finally { if (row.capture === cap) row.extractPending = null; }

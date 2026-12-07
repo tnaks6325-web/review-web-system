@@ -228,6 +228,15 @@ async function scopedEditSharedBlock({ campaignId, body, db } = {}) {
   if (b.time_range !== undefined && t(b.time_range) !== t(now.time_range)) changed.push('구매시간');
   if (b.required_delivery_memo !== undefined && b.required_delivery_memo !== null
       && require('./requiredDeliveryMemo.service').normalizeRequired(b.required_delivery_memo) !== now.required_delivery_memo) changed.push('필수 배송메세지');   // 결정 287
+  // 결제금액 규칙(2026-12-07) — 배송비 조건·금액·사전 협의 쿠폰(칸이 있는 화면이 보냈을 때만 비교 · 정규화 단일 출처 capturePayment)
+  {
+    const cp = require('./capturePayment.service');
+    const sentS = cp.normalizeSettings({ shipping_fee_type: b.shipping_fee_type, shipping_fee: b.shipping_fee, agreed_coupon: b.agreed_coupon });
+    const has = k => b[k] !== undefined && b[k] !== null;
+    if (has('shipping_fee_type') && sentS.shippingType !== now.shipping_fee_type) changed.push('배송비 조건');
+    if (has('shipping_fee') && (sentS.shippingFee == null ? '' : String(sentS.shippingFee)) !== now.shipping_fee) changed.push('배송비 금액');
+    if (has('agreed_coupon') && sentS.agreedCoupon !== now.agreed_coupon) changed.push('사전 협의 쿠폰');
+  }
   if (b.review_fee !== undefined && b.review_fee !== null && b.review_fee !== ''
       && (Number(b.review_fee) || 0) !== (Number(link.camp.review_fee) || 0)) changed.push('리뷰비');
   // 7단계 — 총모집·일건수는 작업표 칸(연결 오더와 같이 맞춘다). 이 화면은 기준 버전을 몰라 연결 공고에서는 바꾸지 못한다.

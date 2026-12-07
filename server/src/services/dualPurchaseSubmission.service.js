@@ -87,7 +87,9 @@ function createService(deps={}) {
   const ctx=await context(body,reviewerSession);
   proof.bytes(body.imageBase64);proof.scope({...body,context:ctx});
   let r;
-  try{r=await (deps.extractAI || require('./gemini.service').extractOrderFromImage)(body.imageBase64,body.mimeType,{allowSecondCapture:body.role==='supplement'});}
+  let paymentSettings;
+  try{paymentSettings=await require('./capturePayment.service').loadSettings({campaignId:ctx.application.campaign_id,db});}catch(_){paymentSettings=undefined;}
+  try{r=await (deps.extractAI || require('./gemini.service').extractOrderFromImage)(body.imageBase64,body.mimeType,{allowSecondCapture:body.role==='supplement',paymentSettings});}
   catch(_){r={ok:false,data:{}};}
   const extracted=r.data || r.extracted || r;
   return {...proof.issueChannelExtraction({...body,context:ctx,extracted,ok:r.ok===true}),extracted,extractionOk:r.ok===true};
@@ -182,7 +184,7 @@ function createService(deps={}) {
   const captureFlags=[];
   for(const channel of channels){
    const a=artifacts.find(a=>a.channel===channel&&a.role==='primary').extraction_json;
-   const d=require('./capturePriceCheck.service').decideForExpected({channel,expected:snapshot.channels[channel].pay,capturePrice:a.ok===false?'':a.extracted.price,typedPrice:purchases[channel].paidAmount,staffReview:body.purchases[channel].capturePriceStaffReview===true,ack:body.purchases[channel].capturePriceAck===true});
+   const d=require('./capturePriceCheck.service').decideForExpected({channel,expected:snapshot.channels[channel].pay,capturePrice:a.ok===false?'':a.extracted.price,captureItemPrice:a.ok===false?'':((a.extracted.priceInfo&&a.extracted.priceInfo.itemAmount)||''),typedPrice:purchases[channel].paidAmount,staffReview:body.purchases[channel].capturePriceStaffReview===true,ack:body.purchases[channel].capturePriceAck===true});
    if(d.action==='block'||d.action==='warn')proof.fail(d.action==='block'?'CAPTURE_PRICE_OVER':'CAPTURE_PRICE_DIFF',d.error);
    if(d.action==='flag')captureFlags.push({channel,...d});
   }

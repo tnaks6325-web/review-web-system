@@ -111,7 +111,13 @@ async function saveCampaignSettingsInTx(client, { campaignId, body, actor = '', 
     }
     if (shared.active && shared.keepProductLines) wd.productLines = fresh[0].work_detail?.productLines;
     const columns = ['title','manager','notes','chat_url','status','sort_order','max_slots','deadline','description','participation_mode','thumbnail_url','landing_url','window_start','window_end','close_buffer_min','hold_ttl_min','start_date','multi_account_mode','multi_daily_limit','sub_hold_ttl_min','repurchase_days','reviewer_hidden','transfer_bank','transfer_memo','carry_mode','carry_strategy','cash_receipt_required','badges'];
-    if (!shared.active) columns.push('channel','channel_custom','review_fee','time_range','delivery_type','work_kind','review_type','review_type_mix','skip_weekends','recruit_total','daily_limit','required_delivery_memo');
+    if (!shared.active) columns.push('channel','channel_custom','review_fee','time_range','delivery_type','work_kind','review_type','review_type_mix','skip_weekends','recruit_total','daily_limit','required_delivery_memo','shipping_fee_type','shipping_fee','agreed_coupon');
+    if (!shared.active) {   // 결제금액 규칙(2026-12-07) — 공고 창이 보낸 값을 저장 규칙(capturePayment 단일 출처)으로 다듬는다. 보내지 않은 칸은 건드리지 않는다.
+      const cp = require('./capturePayment.service');
+      if (b.shipping_fee_type != null) { const st = cp.normalizeSettings(b); b.shipping_fee_type = st.shippingType; b.shipping_fee = st.shippingFee == null ? '' : String(st.shippingFee); }
+      else delete b.shipping_fee;
+      if (b.agreed_coupon != null) b.agreed_coupon = cp.normalizeAgreedCoupon(b.agreed_coupon);
+    }
     const params = [campaignId, JSON.stringify(wd)];
     const sets = ['work_detail=$2::jsonb'];
     for (const key of columns) if (b[key] !== undefined && b[key] !== null) {

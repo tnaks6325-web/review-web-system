@@ -9188,6 +9188,7 @@ function removeCardImg(cid) {
   }
   [cid+"_recipient", cid+"_phone", cid+"_address",
    cid+"_orderNumber", cid+"_price"].forEach(_unlockAiField);
+  _setPriceNote(cid, "");
   _addrState(cid).aiValue = null; _syncAddressTools(cid, false);
   // oninput 핸들러 복원 (price)
   const priceEl = document.getElementById(cid+"_price");
@@ -9431,6 +9432,9 @@ async function _callCardExtractAi(cid, base64, mimeType) {
     st.imageHash = json.imageHash || "";
     st.deliveryMemoToken = json.deliveryMemoToken || "";   // 결정 245: 배송메세지 — 서버 서명 그대로 제출에 싣는다
     st.extracted = { orderNumber: json.orderNumber||"", recipient: json.recipient||"", phone: json.phone||"", address: json.address||"", price: json.price||"", orderer:json.orderer||"", store:json.store||"" };
+    // 결제금액 규칙(2026-12-07): 서버가 「상품+배송비」로 계산한 금액의 안내 한 줄 · 읽은 부품(제출 때 서버가 같은 계산을 다시 해 직원용 표시·오경고 방지에 쓴다)
+    st.priceNote = json.priceNote || "";
+    st.priceParts = json.payment && typeof json.payment === "object" ? { legacy: json.priceLegacy || "", payment: json.payment } : null;
     _ofpOnExtracted(cid, json.productLabel || "", json.productName || "", typeof json.productOption === "string" ? json.productOption : "");
     // extractToken은 AI 원본 추출값의 해시에 결속된다. 서버가 가림정보를 보완한
     // st.extracted와 섞지 않고 재확인 때 동일 증명을 검증할 수 있도록 원본을 보존한다.
@@ -9736,6 +9740,24 @@ function _hasIdentityMask(value) {
   return /[*＊●○◯◉•·xX]/.test(String(value || ""));
 }
 
+/* 결제금액 규칙(2026-12-07) — 자동채움 금액 칸 아래 안내 한 줄(Q4). 칸이 AI 값 그대로면 보이고, 비우면(재분석·AI 값 해제) 지운다.
+   ★ 금액 칸은 계속 고칠 수 있다 — 이 줄은 설명일 뿐 값을 바꾸지 않는다. */
+function _setPriceNote(cid, text) {
+  const input = document.getElementById(cid + "_price");
+  if (!input) return;
+  const host = input.parentElement;
+  if (!host) return;
+  let note = document.getElementById(cid + "_priceNote");
+  if (!text) { if (note) note.remove(); return; }
+  if (!note) {
+    note = document.createElement("div");
+    note.id = cid + "_priceNote";
+    note.className = "of-price-note";
+    host.insertAdjacentElement("afterend", note);
+  }
+  note.textContent = text;
+}
+
 function _showCardAiResult(cid, data) {
   const setV = (id, val) => { const el=document.getElementById(id); if(!el)return; el.textContent=val||"추출 실패"; val?el.classList.remove("empty"):el.classList.add("empty"); };
   setV(cid+"_aiOrder",     data.orderNumber);
@@ -9908,6 +9930,8 @@ function applyCardAiResult(cid) {
       }
     }
   }
+
+  _setPriceNote(cid, d.price ? ((_cardAiState[cid] && _cardAiState[cid].priceNote) || "") : "");
 
   if (hasAsterisk) {
     showToast("⚠️ AI 추출 정보가 적용되었습니다. 별표(*) 포함 필드는 직접 수정해주세요." + (d.orderNumber ? " (주문번호: "+d.orderNumber+")" : ""), "warn");
@@ -10860,6 +10884,7 @@ async function submitOrderForm() {
       productCaptureRaw:    _OFP.capName[cid] || "",
       productCaptureOptRaw: _OFP.capOpt[cid] || "",
       productCapturePriceRaw: (_cardAiState[cid] && _cardAiState[cid].extracted && _cardAiState[cid].extracted.price) || "",
+      productCapturePaymentRaw: (_cardAiState[cid] && _cardAiState[cid].priceParts) ? JSON.stringify(_cardAiState[cid].priceParts) : "",
       deliveryMemoToken:  (_cardAiState[cid] && _cardAiState[cid].deliveryMemoToken) || "",
       // ★ 결정 288: 구매캡처 두 번째 장(선택) — 사진과 그 사진에서 읽은 배송메세지 서명. 첫 장이 없으면 싣지 않는다.
       img2Src:            (document.getElementById(cid+"_imgThumb")?.src || "").startsWith("data:") ? (_cardAiState[cid]?.img2?.dataUrl || "") : "",
@@ -10991,6 +11016,8 @@ async function submitOrderForm() {
       productCaptureName: o.productCaptureName || o.productCaptureRaw || "",
       productCaptureOption: o.productCaptureOptRaw || "",
       productCapturePrice:  (bh || (_EMBED_CTX && _EMBED_CTX.app)) ? (o.productCapturePriceRaw || "") : "",
+      // ★ 읽은 부품이 없으면 키 자체를 싣지 않는다 — 종전 제출 payload 와 바이트까지 같게(dualChannelReviewerUi 가드).
+      ...(((bh || (_EMBED_CTX && _EMBED_CTX.app)) && o.productCapturePaymentRaw) ? { productCapturePayment: o.productCapturePaymentRaw } : {}),
       // ★ 결정 245: 캡처에서 AI 가 읽은 배송메세지(서버 서명) — 서버가 서명에서만 글을 꺼내 주문에 남긴다.
       deliveryMemoToken:  o.deliveryMemoToken || "",
       // ★ 결정 288: 첫 장에 배송메세지가 없으면(잘림) 서버가 두 번째 장의 서명을 쓴다.

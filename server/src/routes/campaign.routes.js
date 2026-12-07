@@ -3884,6 +3884,31 @@ async function _saveRequiredDeliveryMemo(id, value, row) {
   }
 }
 
+/* ★★ 결제금액 규칙(2026-12-07) — 공고별 「배송비 조건」「사전 협의 쿠폰」. 필수 배송메세지(결정 260)와 같은 방식: 거대한 INSERT/UPDATE 자리표에 끼우지 않고
+   저장 직후 이 칸들만 따로 쓴다. undefined = 유지(이 칸이 없는 화면·리뷰어앱 편집) · 조건을 보냈을 때만 금액을 다룬다(유료가 아니면 '').
+   정규화는 capturePayment 단일 출처(모르는 값 = 미설정). ★ 실패는 숨기지 않는다 — 안 저장되면 판독이 기본 규칙으로 돈다(응답 경고). */
+async function _saveShippingCoupon(id, body, row, db = pool) {
+  const b = body || {};
+  const has = k => b[k] !== undefined && b[k] !== null;
+  if (!has('shipping_fee_type') && !has('agreed_coupon')) return null;
+  const st = require('../services/capturePayment.service').normalizeSettings(b);
+  const sets = []; const params = [id];
+  const add = v => { params.push(v); return `$${params.length}`; };
+  if (has('shipping_fee_type')) {
+    sets.push(`shipping_fee_type = ${add(st.shippingType)}`);
+    sets.push(`shipping_fee = ${add(st.shippingFee == null ? '' : String(st.shippingFee))}`);
+  }
+  if (has('agreed_coupon')) sets.push(`agreed_coupon = ${add(st.agreedCoupon)}`);
+  try {
+    await db.query(`UPDATE recruit_campaigns SET ${sets.join(', ')} WHERE id = $1`, params);
+    if (row) { if (has('shipping_fee_type')) { row.shipping_fee_type = st.shippingType; row.shipping_fee = st.shippingFee == null ? '' : String(st.shippingFee); } if (has('agreed_coupon')) row.agreed_coupon = st.agreedCoupon; }
+    return null;
+  } catch (e) {
+    logger.warn(`[campaign] 배송비 조건·협의 쿠폰 저장 실패(${id}): ${e.message}`);
+    return '배송비 조건·사전 협의 쿠폰 저장 실패: ' + e.message;
+  }
+}
+
 /* ★★ 결정 383 — 공고별 「분류 후보」(옵션 없는 「택1」 공고: `피치, 레몬, 스트로베리`). 리뷰웹 전용 칸(인트라넷 공유 칸 아님) —
    거대한 INSERT/UPDATE 자리표에 끼우지 않고 저장 직후 이 칸만 따로 쓴다(결정 260 과 같은 이유). undefined = 유지(이 칸이 없는 화면).
    후보가 둘 이상이고 분류할 수 있는 공고면 연결 작업표에 「분류」 칸(추가 열)을 미리 만든다 — **옵션 저장 뒤에** 불러야 옵션 수를 바로 본다.
@@ -3935,6 +3960,7 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
       work_kind, // ★ 099: 체험단 종류(review|blog) — 빈 값=리뷰체험단(기존 동작). 블로그면 리뷰타입 미사용
       cash_receipt_required, // 모집공고 직접 설정 — 무시트 공고도 구매 안내·배지에 반영
       required_delivery_memo, // ★ 결정 260: 필수 배송메세지(''=확인 안 함) — 아래 _saveRequiredDeliveryMemo 가 따로 저장
+      shipping_fee_type, shipping_fee, agreed_coupon, // ★ 결제금액 규칙(2026-12-07): 배송비 조건·금액·사전 협의 쿠폰 — 아래 _saveShippingCoupon 이 따로 저장
       classify_candidates, // ★ 결정 383: 분류 후보(''=사용 안 함) — 아래 _saveClassifyCandidates 가 따로 저장
       workboard_display_name, // 탭 단위 표시 별칭(실제 상품명·주문/참여 이력은 무접촉)
       // ★ 135: 회수·혼합 부속정보. 배송유형이 그 기본형일 때만 저장하고, 아니면 비운다
@@ -4196,6 +4222,7 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
         const memo = require('../services/requiredDeliveryMemo.service').normalizeRequired(required_delivery_memo);
         await _insClient.query('UPDATE recruit_campaigns SET required_delivery_memo=$2 WHERE id=$1', [rows[0].id, memo]);
         rows[0].required_delivery_memo = memo;
+        await _saveShippingCoupon(rows[0].id, { shipping_fee_type, shipping_fee, agreed_coupon }, rows[0], _insClient);   // 결제금액 규칙(동시진행 공고도 같은 설정)
         await _saveFeeSchedules(rows[0].id, normalizeFeeSchedules(fee_schedules), _insClient);
         if (rows[0].status === 'active') await _insClient.query('UPDATE recruit_campaigns SET published_at=NOW() WHERE id=$1', [rows[0].id]);
         // Read-only discovery after INSERT validates the campaign just reserved
@@ -4228,7 +4255,8 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
       .invalidateCashReceiptContext(rows[0].linked_sheet_id, rows[0].linked_tab_name);
     // ★ 061: 상품옵션 저장(제공 시). 원자 저장(캠페인 락) — 실패 시 응답에 경고 표면화(조용한 정원 오염 방지, 레드 #7).
     let optionsWarning = null;
-    const requiredMemoWarning = await _saveRequiredDeliveryMemo(rows[0].id, required_delivery_memo, rows[0]);   // ★ 결정 260
+    const requiredMemoWarning = (await _saveRequiredDeliveryMemo(rows[0].id, required_delivery_memo, rows[0]))   // ★ 결정 260
+      || (await _saveShippingCoupon(rows[0].id, { shipping_fee_type, shipping_fee, agreed_coupon }, rows[0]));   // 결제금액 규칙(2026-12-07)
     /* ★★ 결정 050 개정(사용자 확정 2026-11-05 「b」): 새 공고에도 블랙리스트 전원을 「참여 불가」로 넣는다(「모두 차단」을 누르지 않아도).
        fail-soft — 실패해도 공고는 만들어진다(종전처럼 팝업 「모두 차단」으로 넣을 수 있다) · 응답·로그에 남긴다. */
     let blacklistWarning = null;
@@ -4353,6 +4381,7 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
       carry_strategy, // ★ 139: 이월 배치 전략 next|spread|extend — undefined=유지
       cash_receipt_required, // undefined=유지 / true·false=모집공고 직접 설정
       required_delivery_memo, // ★ 결정 260: undefined=유지 / ''=확인 안 함 — 아래 _saveRequiredDeliveryMemo 가 따로 저장
+      shipping_fee_type, shipping_fee, agreed_coupon, // ★ 결제금액 규칙(2026-12-07): undefined=유지 / ''=미설정 — 아래 _saveShippingCoupon 이 따로 저장
       classify_candidates, // ★ 결정 383: undefined=유지 / ''=사용 안 함 — 아래 _saveClassifyCandidates 가 따로 저장
       workboard_display_name, // undefined=유지 / ''=표시명 해제(실제 상품명으로 폴백)
       skip_weekends, // undefined=유지 / true·false=주말 게시 직접 설정
@@ -4950,7 +4979,10 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
        그 사이 인트라넷 수정이 끼었을 때 옛 값으로 공고만 되돌려 오더와 어긋난다(Codex P2, PR #1687).
        연결 안 된 공고·칸이 없는 화면(미전송 = undefined)은 종전대로. */
     const _rdmStore = _bx ? undefined : required_delivery_memo;
-    const requiredMemoWarning = await _saveRequiredDeliveryMemo(id, _rdmStore, rows[0]);   // ★ 결정 260
+    // 결제금액 규칙(2026-12-07) 배송비 조건·사전 협의 쿠폰도 같은 규율 — 연결 공고(_bx)는 위 공유 저장이 한 트랜잭션 안에서 오더·공고에 이미 썼다(여기서 다시 쓰지 않는다).
+    const _scBody = _bx ? {} : { shipping_fee_type, shipping_fee, agreed_coupon };
+    const requiredMemoWarning = (await _saveRequiredDeliveryMemo(id, _rdmStore, rows[0]))   // ★ 결정 260
+      || (await _saveShippingCoupon(id, _scBody, rows[0]));
     if (normOpts) { try { await _saveCampaignOptions(id, normOpts, { linked: _bx }); } catch (e) { optionsWarning = '옵션 저장 실패: ' + e.message; logger.warn('[campaign/update] ' + optionsWarning); } }
     if (hasWorkboardDisplayName) {
       rows[0].workboard_display_name = await _saveWorkboardDisplayName({

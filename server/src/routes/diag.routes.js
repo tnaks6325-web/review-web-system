@@ -175,7 +175,15 @@ router.post('/image-extract', imageApiLimiter, async (req, res, next) => {
     /* 결정 288 — 구매캡처 두 번째 장 판독: 배송메세지·상품만 있어도 성공으로 받고(allowSecondCapture),
        명의 확인 증명에는 쓰지 않는다(화면이 첫 장 증명만 제출에 싣는다). */
     const secondCapture = Number(req.body && req.body.captureIndex) === 2;
-    const result = await extractOrderFromImage(imageBase64, mimeType || 'image/jpeg', { samples: extractionSamples, allowSecondCapture: secondCapture });
+    /* 결제금액 규칙(2026-12-07) — 작업 설정(배송비 조건·사전 협의 쿠폰)을 읽어 판독 계산에 태운다(계산은 capturePayment 단일 출처).
+       작업 좌표가 없거나 조회가 실패하면 미설정(= 기본 규칙: 상품+배송비, 쿠폰·포인트 안 뺌) — 어떤 실패도 판독을 막지 않는다. */
+    let paymentSettings;
+    try {
+      paymentSettings = await require('../services/capturePayment.service').loadSettings({
+        sheetId: String((req.body && req.body.sheetId) || '').trim(), tabName: String((req.body && req.body.tabName) || '').trim() });
+    } catch (_) { paymentSettings = undefined; }
+    const result = await extractOrderFromImage(imageBase64, mimeType || 'image/jpeg', { samples: extractionSamples, allowSecondCapture: secondCapture, paymentSettings });
+    result.priceNote = require('../services/capturePayment.service').reviewerNote(result.priceInfo);
     // result: { ok, orderNumber, recipient, phone, address, price, orderer, productName, orderDate, store, elapsed }
 
     // ── SSE 알림: AI 분석 완료 ──
