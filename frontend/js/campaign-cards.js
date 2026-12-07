@@ -411,7 +411,8 @@
       .cae-btn.pri{background:linear-gradient(135deg,#3182f6,#1b64da);color:#fff;flex:1}
       .cae-btn.gho{background:#EEF1F7;color:#4B5563}
       .cae-note{font-size:.64rem;color:#9CA3AF;margin-top:3px}
-      .cae-toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);z-index:100001;background:#111827;color:#fff;
+      .cae-toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:100001;   /* 결정 469: 알림은 화면 한가운데 */
+        background:#111827;color:#fff;
         font-size:.8rem;font-weight:700;border-radius:10px;padding:10px 16px;max-width:86vw;box-shadow:0 4px 16px rgba(0,0,0,.3)}
       .cae-toast.err{background:#DC2626}
       /* ★ 재참여(재구매) 기간 안내 — 썸네일 하단 띠(시안 A, 사용자 확정 2026-08-24).

@@ -114,6 +114,14 @@ t('③ 실패 알림 모양 — 빨강 · 6초 · role=alert · 코드 작은 �
   assert.ok(/setAttribute\('role','alert'\)/.test(fn) && /Math\.max\(6000,ms\|\|0\)/.test(fn) && /toast-code/.test(fn));
   assert.ok(/\.toast\{position:fixed;[^}]*z-index:100500;/.test(WD), '성공 토스트도 열린 창 위');
   assert.ok(/\.wdtoast\{position:fixed;[^\n]*z-index:100500;/.test(WD), '아래 안내 토스트도 열린 창 위');
+  // 사용자 확정 2026-12-08: 모든 알림은 화면 한가운데 · 셋이 겹치지 않게 나중 것 하나만
+  assert.ok(/\.toast\{position:fixed;top:50%;left:50%;transform:translate\(-50%,-50%\);/.test(WD), '성공 알림 가운데');
+  assert.ok(/\.toast-err\{position:fixed;top:50%;left:50%;transform:translate\(-50%,-50%\);/.test(WD), '실패 알림 가운데');
+  assert.ok(/\.wdtoast\{position:fixed;left:50%;top:50%;transform:translate\(-50%,-50%\)/.test(WD) && /\.wdtoast\.show\{opacity:1;transform:translate\(-50%,-50%\)\}/.test(WD), '안내 알림 가운데');
+  const CC = fs.readFileSync(path.join(FE, 'js', 'campaign-cards.js'), 'utf8');
+  assert.ok(/\.cae-toast\{position:fixed;left:50%;top:50%;transform:translate\(-50%,-50%\);/.test(CC), '공고 편집 알림 가운데');
+  assert.ok(/function _toastSolo\(keep\)/.test(WD));
+  for (const f of ['toast', '_toast', 'toastErr']) assert.ok(/_toastSolo\(/.test(wdFn(f)), f + ' 가 다른 알림을 내린다');
   const zs = (WD.match(/z-index:\s*(\d+)/g) || []).map(s => +s.replace(/\D/g, '')).filter(z => z !== 100500);
   assert.ok(Math.max(...zs) < 100500, '알림보다 위에 있는 층 없음 ' + Math.max(...zs));
 });

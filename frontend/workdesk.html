@@ -727,11 +727,12 @@
   @keyframes rowhitpulse{0%,100%{background:#fef3c7}50%{background:#fde68a}}
   @media(prefers-reduced-motion:reduce){table.sheetgrid tbody tr.rowhit td{animation:none}}
   /* 안내 토스트(하단 중앙) — 흐름을 막지 않는 비모달 고지 */
-  .wdtoast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);z-index:100500;
+  /* ★ 결정 469(사용자 확정 2026-12-08): 모든 알림은 화면 한가운데 — 위·아래 끝에 뜨면 표를 보다가 놓쳤다 */
+  .wdtoast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) translateY(8px);z-index:100500;
     background:var(--ink);color:#fff;font-size:12.5px;font-weight:600;padding:10px 16px;border-radius:10px;
     box-shadow:0 10px 30px rgba(16,24,40,.28);max-width:min(560px,92vw);opacity:0;pointer-events:none;
     transition:opacity .18s var(--ease),transform .18s var(--ease)}
-  .wdtoast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .wdtoast.show{opacity:1;transform:translate(-50%,-50%)}
   /* 편집 가능 셀 = td 자체(셀당 .ecell 스팬 제거 → DOM 노드 ~40%↓ = 렌더 비용 감소). 클릭=편집, edited=배경 강조. */
   table.sheetgrid td.gedit{cursor:cell}
   table.sheetgrid td.gedit:hover{background:var(--card2)}
@@ -1811,10 +1812,10 @@
      유지되므로(토스트 1회 이후 영구) 긴 오류 문구가 뜬 뒤엔 등록리뷰어DB·설정까지 통째로 안 눌린다.
      실측: 2560px 에서 "저장 실패…" 토스트 후 이미지 교체요청·리뷰검수·등록리뷰어DB·설정 4개 전부 9/9 지점 차단.
      같은 화면의 .wdtoast 는 처음부터 pointer-events:none 이라 무사했다 — 이쪽만 빠져 있었다. */
-  .toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:9px 18px;border-radius:10px;font-size:13px;z-index:100500;opacity:0;pointer-events:none;transition:opacity .25s} .toast.show{opacity:1}
+  .toast{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--ink);color:var(--paper);padding:9px 18px;border-radius:10px;font-size:13px;z-index:100500;opacity:0;pointer-events:none;transition:opacity .25s} .toast.show{opacity:1}
   /* ★ 결정 469: 알림이 열린 창(z 최대 100100) 뒤에 가려졌다 — 성공·실패 알림 모두 그 위(100500).
      실패 알림 = 빨간 상자 · 6초 · 화면읽기 role=alert · 끝의 「(원래 코드)」는 작은 옅은 글자(사용자 선택 「다.1」 — 직원이 문의할 때 원인을 찾게) */
-  .toast-err{position:fixed;top:16px;left:50%;transform:translateX(-50%);background:#d70015;color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;font-weight:600;line-height:1.45;
+  .toast-err{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:#d70015;color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;font-weight:600;line-height:1.45;
     z-index:100500;opacity:0;pointer-events:none;transition:opacity .25s;max-width:min(620px,92vw);box-shadow:0 10px 30px rgba(16,24,40,.28)} .toast-err.show{opacity:1}
   .toast-err .toast-code{font-size:11px;font-weight:500;color:rgba(255,255,255,.72);margin-left:6px;white-space:nowrap}
   /* 새 작업오더 도착 카드(결정 268) — 오른쪽 아래, 다른 팝업(품절·가격 알림 z 95xx)보다 아래 */
@@ -3476,12 +3477,14 @@ function _selTabRetry(){ const c=STATE.cur; if(!c) return;
   if(i>=0) selTab(i,{nav:true}); }
 const $=(s,el)=>(el||document).querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function toast(m, ms){ const t=$('#toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast._h); toast._h=setTimeout(()=>t.classList.remove('show'),ms||1800); }   // ms = 오래 보여야 하는 요약(붙여넣기 실패 건수 등) · 앞 토스트의 타이머가 뒤 토스트를 일찍 끄지 않게 마지막 것만 센다
+function toast(m, ms){ _toastSolo('toast'); const t=$('#toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast._h); toast._h=setTimeout(()=>t.classList.remove('show'),ms||1800); }   // ms = 오래 보여야 하는 요약(붙여넣기 실패 건수 등) · 앞 토스트의 타이머가 뒤 토스트를 일찍 끄지 않게 마지막 것만 센다
 /* ══ ★ 결정 469: 실패 알림 한 벌 — 서버가 준 영어 코드(row_not_found)·통신 오류(Failed to fetch)를 그대로 띄우지 않는다 ══
    이유(사람 말)는 api.js `apiFailReason` 한 벌(서버 한국어 문장 → 코드 표 → 결정 359 쉬운 말)에서 받고, 원래 코드는 끝에 「(코드)」로 작게 붙인다.
    _wdErr(src, 대신말)   = 이유가 있으면 이유, 없으면 대신말 — 종전 `(r&&r.error)||'대신말'` 자리
    _wdFail(앞말, src, 대신이유) = 「앞말 — 이유」 — 종전 `'삭제 실패: '+r.error` 자리
    toastErr(문장)       = 빨간 상자 6초(성공 토스트와 구분 · 열린 창 위). alert 자리는 alert 그대로 두고 문장만 이 두 함수로. */
+/* 결정 469: 세 알림이 모두 화면 한가운데라 겹치지 않게 — 새로 뜨는 알림 하나만 보인다(나중 것이 이긴다) */
+function _toastSolo(keep){ try{ ['toast','wdtoast','toastErr'].forEach(id=>{ if(id!==keep){ const e=document.getElementById(id); if(e) e.classList.remove('show'); } }); }catch(_){ } }
 function _wdReason(src){ try{ return typeof apiFailReason==='function' ? apiFailReason(src) : { text:'', code:'' }; }catch(_){ return { text:'', code:'' }; } }
 function _wdErr(src, fallback){ const f=_wdReason(src); return (f.text||fallback||'처리하지 못했어요. 잠시 후 다시 해 주세요.')+(f.code?' ('+f.code+')':''); }
 function _wdFail(prefix, src, fallbackReason){
@@ -3495,7 +3498,7 @@ function toastErr(m, ms){
     const msg=String(m==null?'':m); const cm=/^([\s\S]*?) \(([A-Za-z][\w .:-]{0,60})\)$/.exec(msg);
     t.textContent=cm?cm[1]:msg;
     if(cm){ const c=document.createElement('span'); c.className='toast-code'; c.textContent='('+cm[2]+')'; t.appendChild(c); }
-    t.classList.add('show'); clearTimeout(toastErr._h); toastErr._h=setTimeout(()=>t.classList.remove('show'),Math.max(6000,ms||0));
+    _toastSolo('toastErr'); t.classList.add('show'); clearTimeout(toastErr._h); toastErr._h=setTimeout(()=>t.classList.remove('show'),Math.max(6000,ms||0));
   }catch(_){ try{ toast(m, 6000); }catch(__){} }
 }
 function parseJwt(t){ try{ const b=atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')); return JSON.parse(new TextDecoder().decode(Uint8Array.from(b,c=>c.charCodeAt(0)))); }catch(_){ return {}; } }   // base64url + UTF-8(한글 이름) 정상 디코드
@@ -10067,7 +10070,7 @@ function _toast(msg){
   try{
     let el=document.getElementById('wdtoast');
     if(!el){ el=document.createElement('div'); el.id='wdtoast'; el.className='wdtoast'; document.body.appendChild(el); }
-    el.textContent=msg; el.classList.add('show');
+    _toastSolo('wdtoast'); el.textContent=msg; el.classList.add('show');
     clearTimeout(_toast._t); _toast._t=setTimeout(()=>{ el.classList.remove('show'); }, 5200);
   }catch(_){ }
 }
@@ -23052,7 +23055,7 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
      /api/reviewer/* 에 도달 자체가 불가능 → /api/trackb/settings/* 프록시). -->
 <script>window.ADMIN_SETTINGS_API = '/api/trackb/settings';</script>
 <script src="/js/admin-settings.js?v=20261207-macblue"></script>
-<script src="js/campaign-cards.js?v=20261207-reviewer-small"></script>
+<script src="js/campaign-cards.js?v=20261208-toast-center"></script>
 <!-- 공고별 참여 리뷰어 관리(블랙리스트 건별, 091) — 공유 모달(admin.html 과 한 벌) -->
 <script src="js/campaign-reviewer-gate.js"></script>
 <!-- 날짜별 모집인원 조절 + 차수(095) — 카드 [📅 인원] 버튼이 여는 공유 모달(admin.html 과 한 벌) -->
