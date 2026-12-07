@@ -3539,14 +3539,26 @@ function _errpopOpen(p){
   ov._parts=p;
   ov.querySelector('.errpop-copy').onclick=()=>_errpopCopy(ov);
   ov.querySelector('.errpop-ok').onclick=()=>_errpopClose(ov);
-  // 키: Enter·Space 는 포커스된 단추가 처리 · Esc 로는 닫지 않는다([확인]을 눌러야 닫힘) · 다른 창의 Esc 처리로 새지 않게 막는다
-  ov.addEventListener('keydown',e=>{ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); }
-    if(e.key==='Tab'){ const b=[...ov.querySelectorAll('button')]; const i=b.indexOf(document.activeElement); e.preventDefault(); b[(i+(e.shiftKey?b.length-1:1))%b.length].focus(); } });
+  // 단추를 눌러도 포커스를 빼앗지 않는다 — 뒤 입력칸(작업명 등)이 blur 되며 onblur 저장이 다시 돌던 것(리뷰 지적 P1) · 닫으면 그 칸에 그대로 이어서 친다
+  ov.querySelectorAll('.errpop-btns button').forEach(bt=>{ bt.addEventListener('mousedown',e=>e.preventDefault()); });
   document.body.appendChild(ov); _errpopMore();
-  // 열려 있는 동안 키보드가 뒤 화면(표 칸 등)으로 새지 않게 — 포커스가 창 밖으로 나가면 [확인]으로 되돌린다
-  if(!_errpopOpen._trap){ _errpopOpen._trap=true; document.addEventListener('focusin',e=>{ const o=document.getElementById('toastErr'); if(o&&!o._closing&&!o.contains(e.target)){ try{ o.querySelector('.errpop-ok').focus({preventScroll:true}); }catch(_){ } } },true); }
-  try{ if(document.activeElement&&document.activeElement!==document.body&&!ov.contains(document.activeElement)) document.activeElement.blur(); }catch(_){ }
-  requestAnimationFrame(()=>{ ov.classList.add('show'); try{ ov.querySelector('.errpop-ok').focus({preventScroll:true}); }catch(_){ } });
+  // ★ 포커스를 억지로 옮기지 않는다(리뷰 지적 P1) — 창 밖 입력칸의 onblur 저장이 다시 돌며 같은 요청·오류가 되풀이됐다.
+  //   키보드는 _errpopKey(창 열린 동안 window 캡처)가 받아 뒤 화면 처리(표 Enter=칸 편집 등)로 새지 않게 막는다.
+  if(!_errpopOpen._keys){ _errpopOpen._keys=true; window.addEventListener('keydown',_errpopKey,true); }
+  // [확인]에 포커스 — 단, 지금 입력칸(글을 치던 곳)에 있으면 그대로 둔다(옮기면 그 칸의 onblur 저장이 다시 돈다). 키는 어디 있든 _errpopKey 가 받는다.
+  requestAnimationFrame(()=>{ ov.classList.add('show'); try{ const a=document.activeElement; if(!(a&&a!==document.body&&a.matches&&a.matches('input,textarea,select,[contenteditable="true"]'))) ov.querySelector('.errpop-ok').focus({preventScroll:true}); }catch(_){ } });
+}
+/* 오류 창이 열린 동안의 키보드 — 창 밖(뒤 화면)으로 하나도 새지 않는다(리뷰 지적 P2: 표 선택이 남아 있으면 Enter 가 뒤 칸 편집을 열었다).
+   Enter·Space = 창 안 단추에 포커스가 있으면 그 단추, 아니면 [확인] · Tab = 두 단추 사이 · Esc·글자 = 막기만(Esc 로는 닫지 않는다). 한글 조합 중 키는 건드리지 않는다. */
+function _errpopKey(e){
+  const ov=document.getElementById('toastErr'); if(!ov||ov._closing) return;
+  if(e.isComposing||e.keyCode===229) return;
+  e.stopPropagation(); if(e.stopImmediatePropagation) e.stopImmediatePropagation();
+  const btns=[...ov.querySelectorAll('.errpop-btns button')]; const a=document.activeElement; const onBtn=btns.indexOf(a);
+  if(e.key==='Tab'){ e.preventDefault(); const i=onBtn<0?(e.shiftKey?0:btns.length-1):onBtn; btns[(i+(e.shiftKey?btns.length-1:1))%btns.length].focus(); return; }
+  if(e.key==='Enter'||e.key===' '||e.key==='Spacebar'){ e.preventDefault(); if(e.repeat) return; if(onBtn>=0) a.click(); else _errpopClose(ov); return; }
+  if((e.metaKey||e.ctrlKey)&&/^[cC]$/.test(e.key)) return;   // 창 글을 골라 ⌘C 복사하는 것은 막지 않는다
+  e.preventDefault();
 }
 function _errpopClose(ov){
   if(!ov||ov._closing) return; ov._closing=true; ov.classList.remove('show');

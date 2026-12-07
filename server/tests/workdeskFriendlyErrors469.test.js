@@ -115,7 +115,32 @@ t('③ 오류 창 — 한가운데 · 부드럽게 나타남/사라짐 · [확�
   const open = wdFn('_errpopOpen');
   assert.ok(/role','alertdialog'/.test(open) && /오류 내용 복사<\/button><button type="button" class="errpop-ok">확인<\/button>/.test(open), '두 단추');
   assert.ok(/textContent=p\.title/.test(open) && /me\.textContent=p\.text/.test(open) && !/innerHTML=[^'\n]*p\./.test(open), '글은 textContent 로만(서버 문장 HTML 해석 금지)');
-  assert.ok(/e\.key==='Escape'\)\{ e\.preventDefault\(\); e\.stopPropagation\(\); \}/.test(open), 'Esc 로는 닫히지 않는다');
+  // 리뷰 지적 P1(작업명 저장 실패가 저절로 수천 번 되풀이) · P2(표 선택이 남으면 Enter 가 뒤 칸 편집을 열고 창은 안 닫힘)
+  assert.ok(!/focusin/.test(WD), '포커스를 억지로 되돌리지 않는다(뒤 입력칸 onblur 저장 되풀이)');
+  assert.ok(/bt\.addEventListener\('mousedown',e=>e\.preventDefault\(\)\)/.test(open), '단추를 눌러도 뒤 입력칸 포커스를 빼앗지 않는다');
+  assert.ok(/a\.matches\('input,textarea,select,\[contenteditable="true"\]'\)\)\) ov\.querySelector\('\.errpop-ok'\)\.focus/.test(open), '입력칸에 있으면 포커스를 옮기지 않는다');
+  assert.ok(/window\.addEventListener\('keydown',_errpopKey,true\)/.test(open), '키는 window 캡처로 먼저 받는다');
+  {
+    const K = {}; vm.createContext(K);
+    vm.runInContext(wdFn('_errpopKey') + ';this.k=_errpopKey;', K);
+    const mk = (key, extra) => Object.assign({ key, keyCode: 0, isComposing: false, repeat: false, stopped: 0, prevented: 0,
+      stopPropagation() { this.stopped++; }, stopImmediatePropagation() { this.stopped++; }, preventDefault() { this.prevented++; } }, extra || {});
+    let closed = 0, clicked = '';
+    const okB = { cls: 'ok', focus() { K.document.activeElement = okB; }, click() { clicked = 'ok'; } };
+    const cpB = { cls: 'copy', focus() { K.document.activeElement = cpB; }, click() { clicked = 'copy'; } };
+    const behind = { tag: 'INPUT' };
+    const ov = { _closing: false, querySelectorAll: () => [cpB, okB] };
+    K.document = { getElementById: () => ov, activeElement: behind };
+    K._errpopClose = () => { closed++; };
+    let e = mk('Enter'); K.k(e); assert.ok(closed === 1 && e.stopped && e.prevented, '뒤 입력칸에 포커스가 있어도 Enter = 확인 · 뒤로 안 샘');
+    K.document.activeElement = cpB; e = mk('Enter'); K.k(e); assert.strictEqual(clicked, 'copy', '복사 단추에서 Enter = 복사');
+    e = mk('Escape'); K.k(e); assert.ok(e.stopped && e.prevented && closed === 1, 'Esc 는 막기만(닫지 않음)');
+    e = mk('a'); K.k(e); assert.ok(e.stopped && e.prevented, '글자도 뒤로 안 샘');
+    e = mk('c', { metaKey: true }); K.k(e); assert.ok(e.stopped && !e.prevented, '⌘C 복사는 허용');
+    K.document.activeElement = okB; e = mk('Tab'); K.k(e); assert.strictEqual(K.document.activeElement, cpB, 'Tab = 두 단추 사이');
+    e = mk('Enter', { isComposing: true }); K.k(e); assert.ok(!e.stopped, '한글 조합 중 키는 건드리지 않는다');
+    ov._closing = true; e = mk('Enter'); K.k(e); assert.ok(!e.stopped, '닫히는 중이면 손 떼기');
+  }
   assert.ok(!/ov\.onclick|addEventListener\('click',e=>\{ if\(e\.target===ov/.test(open), '바깥 클릭으로 닫히지 않는다');
   assert.ok(!/setTimeout\([^)]*_errpopClose/.test(WD) && !/toastErr\._h/.test(WD), '시간이 지나도 저절로 닫히지 않는다');
   const err = wdFn('toastErr');
