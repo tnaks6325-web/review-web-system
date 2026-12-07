@@ -255,7 +255,8 @@ function intranetBody({ sid, rev, mode, over = {}, productsOver = null }) {
       title: `가짜식당 강남점 방문 체험(${o.mode})`, participation_mode: true, status: 'active', work_kind: 'booking',
       linked_sheet_id: o.sheetId, linked_tab_name: o.tab, linked_tab_gid: o.gid, source_work_order_id: o.wo.id,
       recruit_total: 6, daily_limit: 6, max_slots: 6, hold_ttl_min: 20, review_fee: o.mode === 'free' ? 3000 : 5000,
-      window_start: '00:00', window_end: '23:59', close_buffer_min: 0, skip_weekends: false, multi_account_mode: false,
+      // ★ 종일 오픈 = '24:00'(자정 종료 창 — 서비스가 1440분으로 받는다). '23:59' 로 두면 KST 23:59:00~23:59:59 에 게이트가 daily_done 으로 닫혀(분 단위 비교) 그 1분에 도는 CI 가 깜빡였다(2026-12-07 23:59:46 KST 실측).
+      window_start: '00:00', window_end: '24:00', close_buffer_min: 0, skip_weekends: false, multi_account_mode: false,
       thumbnail_url: '', review_type: '', review_type_mix: [], delivery_type: '', channel: '네이버',   // 발행 폼 프리필 = 예약 주소 호스트(_woChannel) · 화면에는 숨김
       transfer_bank: 'kbank', transfer_memo: '인애드', work_detail: { guide: '방문 후 솔직한 리뷰를 남겨 주세요.' },   // 이체은행 = 직원이 고른 값(예약 오더는 물건비 칸이 없어 [자동]이면 「이체은행 없음」 보류 — 다른 종류와 같은 규칙)
       options: [{ optKey: '가짜식당 강남점', productName: '가짜식당 강남점', unitKind: 'product', payAmount: o.mode === 'free' ? 0 : 25000, recruitTotal: 6, dailyLimit: 0,
