@@ -1,11 +1,12 @@
 'use strict';
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 // Execute the production renderer and action handler: no copy of stock rules.
 const assert=require('assert/strict');
 const fs=require('fs');
 const vm=require('vm');
 const wd=fs.readFileSync(require('path').join(__dirname,'../../frontend/workdesk.html'),'utf8');
 function setup(){
- const c={STATE:{role:'master',canEdit:true,cur:{sheetId:'s',tabName:'a',tabGid:'1'}},esc:s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'),confirm:()=>true,alert:()=>{},calls:[],reloads:0};
+ const c={STATE:{role:'master',canEdit:true,cur:{sheetId:'s',tabName:'a',tabGid:'1'}},esc:s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'),confirm:()=>true,alert:()=>{},calls:[],reloads:0,...wdErrSandbox()};
  c.api=async(url,opts)=>{c.calls.push({url,body:JSON.parse(opts.body)});return {ok:true};};
  c.reloadWorkdesk=async()=>c.reloads++;
  vm.createContext(c);

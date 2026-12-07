@@ -156,7 +156,7 @@ const stub = (impl) => { SQL = []; pool.query = async (q, p) => { SQL.push({ q: 
   // ★ 응답이 온 실패(ok:false)와 네트워크 예외(catch) **둘 다** 알려야 한다 — 한쪽만 보면
   //   다른 쪽을 지워도 가드가 통과한다(변이시험이 실제로 통과시켰다).
   t('★ 저장 실패를 조용히 삼키지 않는다 — 응답 실패 경로',
-    /if\(r&&r\.ok\)\{ STATE\._wtDirty=false; return; \}[\s\S]{0,200}toast\(\(r&&r\.error\)\|\|'열린 작업 줄을 저장하지 못했습니다'\)/.test(WD));
+    /if\(r&&r\.ok\)\{ STATE\._wtDirty=false; return; \}[\s\S]{0,200}toastErr\(_wdErr\(r,'열린 작업 줄을 저장하지 못했습니다'\)\)/.test(WD));   // 결정 469
   t('★ 저장 실패를 조용히 삼키지 않는다 — 네트워크 예외 경로',
     /catch\(_\)\{ if\(!STATE\._wtWarned\)\{ STATE\._wtWarned=true; toast\('열린 작업 줄을 저장하지 못했습니다'\); \} \}/.test(WD));
   t('★ 조회 실패 시 로컬을 유지하고 고지한다(서버 빈 배열로 로컬을 덮지 않는다)',

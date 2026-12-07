@@ -446,7 +446,7 @@ const ENDPOINTS = [
     assert.ok(!/r\.status==='inactive'\?'<span class="bd">비활성<\/span>':'<span class="bd g">활성<\/span>'/.test(w), '옛 상태 칸 표현식이 남음');
     assert.ok(/<option value="정지"/.test(w));
     const fn = w.slice(w.indexOf('async function _rvSuspend'));
-    assert.ok(/not_ready|r\.error/.test(fn.slice(0, 2500)));
+    assert.ok(/not_ready|r\.error|_wdFail\([^)]*,r\)/.test(fn.slice(0, 2500)));   // 결정 469: 서버 이유는 _wdFail 이 그대로(코드면 쉬운 말) 싣는다
   });
   await t('리뷰어 화면 — 참여(campaign.html)·구매양식·리뷰 제출(search-app.js)·동시진행은 서버 error 를 그대로 보인다(로그인 안내로 안 샌다)', () => {
     const c = read('frontend/campaign.html');

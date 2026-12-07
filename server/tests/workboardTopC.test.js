@@ -619,7 +619,7 @@ t('★★ 캡처 칸이 직접 설정된 탭이면 "바꿔도 안 바뀐다"고 
   /cd\.slotsPinned\?`<div class="cndwarnbox">/.test(cash)
   && /slotsPinned: Array\.isArray\(meta\.captureSlots\)/.test(cond));
 t('★ 이 API 는 오류도 200 + {error} 로 온다 — 상태코드만 보고 성공으로 읽지 않는다',
-  /if\(!r\|\|r\.error\)\{ _toast\('저장하지 못했습니다'/.test(wd));
+  /if\(!r\|\|r\.error\)\{ toastErr\(_wdFail\('저장하지 못했습니다'/.test(wd));   // 결정 469: 실패 알림 한 벌
 t('★ 팝업은 body 직속 · 바깥 클릭으로 닫지 않는다(입력값 보호) · Esc 리스너는 닫을 때 해제',
   /document\.body\.appendChild\(ov\)/.test(cash) && !/ov\.onclick=/.test(cash)
   && /removeEventListener\('keydown',STATE\._cndCashEsc\)/.test(wd));
