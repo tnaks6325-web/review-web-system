@@ -1399,14 +1399,24 @@ router.post('/order', async (req, res, next) => {
       const cp = require('../services/capturePayment.service');
       if (b.productCapturePayment) {
         const stg = await cp.loadSettings({ holdCtx, sheetId: orderScope.sheetId, tabName: orderScope.tabName });
-        const rc = cp.recomputeFromBody(b, stg);
+        // 판독 지문 대조(Codex 리뷰 2026-12-08) — 부품이 **지금 제출하는 캡처의 판독**에서 나온 것인지: 부품에 찍힌 판독 지문(imageHash)이
+        //   명의 승인 서명의 지문과 다르면(사진을 바꿨는데 이전 사진의 부품이 남은 경우) 부품을 버린다(= 종전 판정). 어느 한쪽에 지문이 없으면 대조할 수 없어 그대로 둔다(옛 화면 호환).
+        let partsStale = false;
+        try {
+          const pb = typeof b.productCapturePayment === 'string' ? JSON.parse(b.productCapturePayment) : b.productCapturePayment;
+          const partsHash = pb && typeof pb === 'object' ? String(pb.imageHash || '') : '';
+          const approvedHash = partsHash ? reviewerOrderIdentity.readApprovalImageHash(b.identityApprovalToken) : '';
+          partsStale = !!(partsHash && approvedHash && partsHash !== approvedHash);
+        } catch (_) { partsStale = false; }
+        if (partsStale) logger.warn('[submit/order] 결제금액 부품의 판독 지문이 제출 캡처와 달라 버립니다(종전 판정)');
+        const rc = partsStale ? null : cp.recomputeFromBody(b, stg);
         if (rc) {
           captureItemPrice = rc.itemAmount || '';
-          if (rc.flags.includes('shipping_differs')) shippingDiffers = { setting: stg.shippingType === 'paid' && stg.shippingFee ? 'paid:' + stg.shippingFee : stg.shippingType, screen: rc.shippingScreen == null ? 0 : rc.shippingScreen, paid: rc.price };
+          if (rc.flags.includes('shipping_differs')) shippingDiffers = { setting: cp.settingLabel(stg), screen: rc.shippingScreen == null ? 0 : rc.shippingScreen, paid: rc.price };
         }
       }
     } catch (e) { logger.warn(`[submit/order] 결제금액 부품 재계산 실패(무시 — 종전 판정): ${(e && e.message) || e}`); }
-    if (shippingDiffers) captureFlags.push({ code: 'shipping_differs', setting: shippingDiffers.setting, screen: shippingDiffers.screen, paid: shippingDiffers.paid });
+    if (shippingDiffers) captureFlags.push(require('../services/capturePayment.service').shippingDiffersFlag(shippingDiffers));
     if (holdCtx && holdCtx.verified && holdCtx.optionKey) {
       const pv = require('../services/productMismatchVerify.service');
       const captureText = [b.productCaptureName, b.productCaptureOption]

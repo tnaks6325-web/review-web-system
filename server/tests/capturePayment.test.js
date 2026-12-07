@@ -62,7 +62,7 @@ console.log('[A] 순수 계산');
 
   // 배송비 줄을 못 읽었지만 최종결제가 상품보다 큰 만큼 = 배송비(판독 전후 시험에서 나온 모양)
   c = calc({ price: '17,630', payment: P('15,130', '', '', '', '17,630') });
-  eq('배송비 줄을 못 읽음 + 최종결제 − 상품 = 2,500 → 배송비로 본다', [c.price, c.source, c.shippingApplied, c.shippingDerived], [17630, 'parts', 2500, true]);
+  eq('배송비 줄을 못 읽음 + 최종결제 − 상품 = 2,500 → 배송비로 본다', [c.price, c.source, c.shippingApplied, c.shippingDerived], [17630, 'parts_derived', 2500, true]);
   c = calc({ price: '17,630', payment: P('17,800', '', '0', '0', '17,630') });
   eq('차액이 음수(상품 17,800 > 최종 17,630 · 쿠폰 0)는 건드리지 않고 옛 값(fail-open)', [c.source, c.reason, c.price], ['legacy', 'parts_inconsistent', 17630]);
   c = calc({ price: '12,000', payment: P('9,000', '', '1,000', '', '11,000') });
@@ -95,7 +95,7 @@ console.log('[A] 순수 계산');
   eq('포인트가 최종에서 빠진 모양(15,900 − 5,401 = 10,499)도 일관 → 포인트는 안 뺌 = 15,900', [c.source, c.price], ['parts', 15900]);
   // 상품금액 줄이 없고 최종만 보이면 거꾸로
   c = calc({ price: '44,800', payment: PI('', '4,000', '', '', '', '', '44,800') });
-  eq('상품금액을 못 읽음 + 배송비·최종 있음 → 최종 + 할인 − 배송비 로 상품금액을 알아낸다', [c.source, c.price, c.itemDerived], ['parts', 44800, true]);
+  eq('상품금액을 못 읽음 + 배송비·최종 있음 → 최종 + 할인 − 배송비 로 상품금액을 알아낸다', [c.source, c.price, c.itemDerived], ['parts_derived', 44800, true]);
   // fail-open: 옛 단일 값
   c = calc({ price: '12,400' });
   eq('부품 없음(옛 캐시·모델이 못 따름) → 옛 단일 값', [c.price, c.source, c.reason], [12400, 'legacy', 'no_parts']);
@@ -269,7 +269,7 @@ console.log('[E] 제출 재계산 · 설정 조회');
     ok('제출: 부품이 없으면 키를 싣지 않는다(종전 payload 바이트 동일)', /\.\.\.\(\(\(bh \|\| \(_EMBED_CTX && _EMBED_CTX\.app\)\) && o\.productCapturePaymentRaw\) \? \{ productCapturePayment: o\.productCapturePaymentRaw \} : \{\}\)/.test(SA));
     const SR = fs.readFileSync(path.join(ROOT, 'server/src/routes/submit.routes.js'), 'utf8');
     ok('서버는 화면이 보낸 금액을 믿지 않고 같은 계산(capturePayment)으로 다시 돌린다', /cp\.recomputeFromBody\(b, stg\)/.test(SR) && /cp\.loadSettings\(\{ holdCtx/.test(SR));
-    ok('직원용 표시 = 기존 captureFlags 관용(새 판정 사본 없음)', /captureFlags\.push\(\{ code: 'shipping_differs'/.test(SR));
+    ok('직원용 표시 = 기존 captureFlags 관용(새 판정 사본 없음)', /captureFlags\.push\(require\('\.\.\/services\/capturePayment\.service'\)\.shippingDiffersFlag\(shippingDiffers\)\)/.test(SR));
     // 입금 계산 경로는 바꾸지 않는다
     for (const f of ['server/src/services/payment.service.js', 'server/src/services/depositCalc.service.js']) {
       if (fs.existsSync(path.join(ROOT, f))) ok(f + ' 는 새 규칙을 모른다(입금 = 제출값 그대로)', !/capturePayment|shipping_fee|agreed_coupon/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));

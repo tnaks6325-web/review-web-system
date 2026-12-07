@@ -60,6 +60,16 @@ function normalizeSettings(row) {
   };
 }
 
+/** 직원용 표시에 쓰는 설정 라벨 — 'free' | 'paid:2500' | 'paid' | ''. */
+function settingLabel(st) {
+  const s = st || {};
+  return s.shippingType === 'paid' && s.shippingFee ? 'paid:' + s.shippingFee : (s.shippingType || '');
+}
+/** 직원용 표시 한 건(captureFlags 에 넣는 모양 — 일반 제출·동시진행 묶음 제출이 같은 모양을 쓴다 · 문구는 trackB._captureCheckLabels). */
+function shippingDiffersFlag({ setting, screen, paid }) {
+  return { code: 'shipping_differs', setting: String(setting || ''), screen: screen == null ? 0 : Number(screen), paid: Number(paid) || 0 };
+}
+
 const EMPTY_SETTINGS = Object.freeze({ shippingType: '', shippingFee: null, agreedCoupon: '' });
 
 /** 글자 → 원(정수). 빈 값·숫자 없음 = null · 0 은 0(무료 표기). */
@@ -140,16 +150,30 @@ function computeCapturePrice(raw, settings) {
   }
   const disc = instant + coupon;
   // 상품금액 줄을 못 읽었지만 최종결제가 보이면 거꾸로 알아낸다(최종 + 할인 − 배송비). 포인트는 결제수단이라 더하지 않는다.
+  //   ★ Codex 리뷰(2026-12-08) — 포인트가 최종결제를 줄인 화면이면(최종 ≠ 포인트) 최종 = 상품+배송−할인−포인트 라서 위 식은 포인트만큼 상품을 **작게** 구한다.
+  //     포인트가 있으면 어느 모양인지 모르므로 거꾸로 구하지 않고 옛 값을 유지한다(reason = parts_ambiguous). 포인트 전액 결제(포인트 == 최종)는 모양이 분명해 그대로 구한다.
+  const pointsAmbiguous = points > 0 && q.finalPaid !== points;
   let itemDerived = false;
-  if (!(q.itemAmount > 0) && verified && q.finalPaid > 0) { q.itemAmount = q.finalPaid + disc - (q.shippingFee || 0); itemDerived = q.itemAmount > 0; }
+  if (!(q.itemAmount > 0) && verified && q.finalPaid > 0) {
+    if (pointsAmbiguous) { out.reason = 'parts_ambiguous'; return out; }
+    q.itemAmount = q.finalPaid + disc - (q.shippingFee || 0); itemDerived = q.itemAmount > 0;
+  }
   if (!(q.itemAmount > 0)) { out.reason = 'parts_unreadable'; return out; }
   // 배송비 줄을 못 읽었는데(null) 최종결제가 「상품 − 할인」보다 **큰** 만큼은 상품 말고 더 낸 돈(= 배송비)이다 → 그 차액을 배송비로 본다.
   //   (판독 전후 시험: 올리브영 주문서에서 상품 15,130 · 최종 17,630 인데 배송비 줄을 못 읽은 장 — 차액 2,500 = 배송비.)
   //   차액이 0 이하면 건드리지 않는다(안 맞으면 아래 일관성 검사가 옛 값으로 되돌린다).
   let shippingDerived = false;
+  //   ★ Codex 리뷰(2026-12-08) — 포인트가 최종결제를 줄였을 수 있다(최종 = 상품+배송−할인−포인트). 그러면 차액은 「배송비 − 포인트」라 배송비를 작게 구한다
+  //     (상품 10,000 · 최종 10,500 · 포인트 2,000 → 차액 500 이 아니라 배송비 2,500). 두 모양(차액 · 차액+포인트) 중 **설정 배송비와 맞는 쪽 하나**만 받고,
+  //     못 가리면 옛 값을 유지한다(reason = shipping_ambiguous).
   if (verified && q.shippingFee === null) {
     const gap = q.finalPaid - q.itemAmount + disc;
-    if (gap > 0) { q.shippingFee = gap; shippingDerived = true; }
+    if (gap > 0 && pointsAmbiguous) {
+      const want = st.shippingType === 'paid' && st.shippingFee > 0 ? st.shippingFee : null;
+      const pick = want === null ? [] : [gap, gap + points].filter((v) => v === want);
+      if (pick.length !== 1) { out.reason = 'shipping_ambiguous'; return out; }
+      q.shippingFee = pick[0]; shippingDerived = true;
+    } else if (gap > 0) { q.shippingFee = gap; shippingDerived = true; }
   }
   if (verified) {
     // 상품 + 배송 − 할인 = 최종결제. 포인트는 「낸 방법」일 수도(최종 그대로) 「최종에서 빠진 것」일 수도 있어 두 모양 다 받는다.
@@ -185,8 +209,11 @@ function computeCapturePrice(raw, settings) {
   const price = q.itemAmount + applied - deducted;
   if (!(price > 0)) { out.reason = 'non_positive'; return out; }
   return {
-    price, legacy, source: verified ? 'parts' : 'parts_unverified', reason: '',
-    itemAmount: q.itemAmount - instantDeducted, shippingScreen: q.shippingFee, shippingApplied: applied,   // itemAmount = 판매가(판매가 할인 뺀 상품금액)
+    // 거꾸로 구한 값(상품금액·배송비)이 들어간 계산은 「확인된 값(parts)」으로 표시하지 않는다(Codex 리뷰 2026-12-08)
+    price, legacy, source: (shippingDerived || itemDerived) ? 'parts_derived' : (verified ? 'parts' : 'parts_unverified'), reason: '',
+    // itemAmount = 비교용 상품금액(판매가 할인 · **협의 쿠폰 있음으로 뺀 쿠폰**까지 뺀 값 — 공고 금액은 쿠폰 적용 후 금액이므로 · Codex 리뷰 2026-12-08)
+    itemAmount: q.itemAmount - instantDeducted - couponDeducted, shippingScreen: q.shippingFee, shippingApplied: applied,
+    shippingSetting: settingLabel(st),
     shippingFromSetting: fromSetting, shippingDerived, itemDerived, couponDeducted, instantDeducted, flags,
   };
 }
@@ -205,7 +232,7 @@ function applyToExtracted(extracted, settings) {
   if (c.source !== 'legacy') out.price = _fmt(c.price);
   out.priceInfo = {
     source: c.source, reason: c.reason, itemAmount: c.itemAmount, shippingScreen: c.shippingScreen,
-    shippingApplied: c.shippingApplied, shippingFromSetting: c.shippingFromSetting, shippingDerived: c.shippingDerived, itemDerived: c.itemDerived, couponDeducted: c.couponDeducted, instantDeducted: c.instantDeducted, flags: c.flags,
+    shippingApplied: c.shippingApplied, shippingSetting: c.shippingSetting || '', shippingFromSetting: c.shippingFromSetting, shippingDerived: c.shippingDerived, itemDerived: c.itemDerived, couponDeducted: c.couponDeducted, instantDeducted: c.instantDeducted, flags: c.flags,
   };
   if (parts) out.payment = parts;
   return out;
@@ -281,6 +308,6 @@ async function loadSettings({ holdCtx, campaignId, sheetId, tabName, db } = {}) 
 
 module.exports = {
   DEDUCT_INSTANT_DISCOUNT,
-  EMPTY_SETTINGS, normalizeShippingType, normalizeShippingFee, normalizeAgreedCoupon, normalizeSettings,
+  EMPTY_SETTINGS, settingLabel, shippingDiffersFlag, normalizeShippingType, normalizeShippingFee, normalizeAgreedCoupon, normalizeSettings,
   parseWon, readParts, computeCapturePrice, applyToExtracted, recomputeFromBody, reviewerNote, loadSettings, __setPoolForTest,
 };

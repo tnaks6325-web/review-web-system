@@ -1667,6 +1667,7 @@ function _batchRestoreCaps() {
     _cardAiState[cid].lastBase64 = String(s.dataUrl).split(",")[1] || "";
     _cardAiState[cid].lastMime = "image/jpeg";
     if (s.extracted) _cardAiState[cid].extracted = s.extracted;
+    _cardAiState[cid].priceParts = null;   // 복원된 사진은 금액 부품을 모른다 — 남아 있던 부품을 버린다
     r.ok++;
   });
   return r;
@@ -9156,7 +9157,7 @@ function onCardImgDrop(e, cid) {
 function removeCardImg(cid) {
   _ofHideCaptureView(cid);
   const st = _cardAiState[cid];
-  if (st) { if (st.abortCtrl) { st.abortCtrl.abort(); st.abortCtrl = null; } if (st.countdownId) { clearInterval(st.countdownId); st.countdownId = null; } st.analysisRequestId=(Number(st.analysisRequestId)||0)+1; st.lastBase64=""; st.lastMime=""; st.extracted=null; st.proofExtracted=null; st.extractToken=""; st.deliveryMemoToken=""; st.approvalToken=""; st.priorApprovalToken=""; st.reviewToken=""; st.matchError=false; }
+  if (st) { if (st.abortCtrl) { st.abortCtrl.abort(); st.abortCtrl = null; } if (st.countdownId) { clearInterval(st.countdownId); st.countdownId = null; } st.analysisRequestId=(Number(st.analysisRequestId)||0)+1; st.lastBase64=""; st.lastMime=""; st.extracted=null; st.proofExtracted=null; st.extractToken=""; st.imageHash=""; st.deliveryMemoToken=""; st.priceParts=null; st.priceNote=""; st.approvalToken=""; st.priorApprovalToken=""; st.reviewToken=""; st.matchError=false; }
   if (st) { st.identityBusy = false; st.identityStatus = ""; st.identityCanManual = false; st.identityChecks = []; st.identityReasonCodes = []; st.savedIdentitySelections = {}; }
   _resetSavedIdentityPickerLabels(cid);
   _syncSubmissionIdentityAction();
@@ -9354,6 +9355,7 @@ async function _callCardExtractAi(cid, base64, mimeType) {
   // 새 캡처를 분석하기 시작하는 순간 이전 캡처의 추출/검토/승인 증명은 모두 폐기한다.
   // 새 분석이 실패해도 과거 승인토큰으로 제출되는 stale-capture 우회를 막는다.
   st.extracted = null; st.proofExtracted = null; st.extractToken = ""; st.imageHash = ""; st.deliveryMemoToken = "";
+  st.priceParts = null; st.priceNote = "";   // 결제금액 부품·안내도 같이 비운다 — 새 판독이 실패해도 이전 사진의 금액 부품이 제출에 실리지 않게(Codex 리뷰 2026-12-08)
   st.approvalToken = ""; st.priorApprovalToken = ""; st.reviewToken = ""; st.matchError = false;
   st.savedIdentitySelections = {};
   _resetSavedIdentityPickerLabels(cid);
@@ -9434,7 +9436,8 @@ async function _callCardExtractAi(cid, base64, mimeType) {
     st.extracted = { orderNumber: json.orderNumber||"", recipient: json.recipient||"", phone: json.phone||"", address: json.address||"", price: json.price||"", orderer:json.orderer||"", store:json.store||"" };
     // 결제금액 규칙(2026-12-07): 서버가 「상품+배송비」로 계산한 금액의 안내 한 줄 · 읽은 부품(제출 때 서버가 같은 계산을 다시 해 직원용 표시·오경고 방지에 쓴다)
     st.priceNote = json.priceNote || "";
-    st.priceParts = json.payment && typeof json.payment === "object" ? { legacy: json.priceLegacy || "", payment: json.payment } : null;
+    //   imageHash = 이 부품이 어느 사진의 판독인지(서버가 명의 승인 서명의 지문과 대조한다)
+    st.priceParts = json.payment && typeof json.payment === "object" ? { legacy: json.priceLegacy || "", payment: json.payment, imageHash: json.imageHash || "" } : null;
     _ofpOnExtracted(cid, json.productLabel || "", json.productName || "", typeof json.productOption === "string" ? json.productOption : "");
     // extractToken은 AI 원본 추출값의 해시에 결속된다. 서버가 가림정보를 보완한
     // st.extracted와 섞지 않고 재확인 때 동일 증명을 검증할 수 있도록 원본을 보존한다.
@@ -10884,7 +10887,8 @@ async function submitOrderForm() {
       productCaptureRaw:    _OFP.capName[cid] || "",
       productCaptureOptRaw: _OFP.capOpt[cid] || "",
       productCapturePriceRaw: (_cardAiState[cid] && _cardAiState[cid].extracted && _cardAiState[cid].extracted.price) || "",
-      productCapturePaymentRaw: (_cardAiState[cid] && _cardAiState[cid].priceParts) ? JSON.stringify(_cardAiState[cid].priceParts) : "",
+      // 부품은 지금 판독(extracted)이 있고 그 사진의 것일 때만 싣는다(캡처를 바꾸거나 지운 뒤 남은 부품 방지 · Codex 리뷰 2026-12-08)
+      productCapturePaymentRaw: (() => { const s0 = _cardAiState[cid]; return (s0 && s0.extracted && s0.priceParts && (!s0.priceParts.imageHash || s0.priceParts.imageHash === s0.imageHash)) ? JSON.stringify(s0.priceParts) : ""; })(),
       deliveryMemoToken:  (_cardAiState[cid] && _cardAiState[cid].deliveryMemoToken) || "",
       // ★ 결정 288: 구매캡처 두 번째 장(선택) — 사진과 그 사진에서 읽은 배송메세지 서명. 첫 장이 없으면 싣지 않는다.
       img2Src:            (document.getElementById(cid+"_imgThumb")?.src || "").startsWith("data:") ? (_cardAiState[cid]?.img2?.dataUrl || "") : "",
