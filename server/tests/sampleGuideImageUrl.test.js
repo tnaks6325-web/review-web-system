@@ -95,7 +95,7 @@ const okAllow = (...ids) => Object.fromEntries(ids.map(i => [i, { private: false
   RI.__setPoolForTest(settingsPool({ route_sample_order_capture: orderVal }));
   let ex = await RI.loadOrderExtractionSamples();
   /* 사용자 결정 2026-12-07 — 주문정보 추출은 예시 1장(가장 최근 등록)만. 4장으로 늘렸더니 정확도 이득 없이
-     요청 1.26→2.43MB · 비용 +68%(결정 465). 다른 읽기 경로(리뷰 판별·현금영수증·자동분류)는 상한 그대로. */
+     요청 1.26→2.43MB · 비용 +68%(결정 466). 다른 읽기 경로(리뷰 판별·현금영수증·자동분류)는 상한 그대로. */
   ok('★★ 구매캡처 예시 5장(옛 1+새 4) → 주문추출에는 최근 등록 1장만 붙는다(상한 1)', ex.length === 1);
   ok('최근 등록 우선 — 맨 뒤(가장 최근) 새 모양 1장이 붙는다', ex.length === 1 && ex[0].data && ex[0].mimeType === 'image/png'
     && ex[0].data === Buffer.from('IMG:' + o[4]).toString('base64'));
