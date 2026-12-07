@@ -2312,6 +2312,7 @@
 #pmbody .pmgauge-tot .v{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;color:#1F2733}
 #pmbody .pmgauge-tot .v.red{color:#C62F2F}
 #pmbody .pmgauge-tot .v.warn{color:#A66A10}
+#pmbody .pmgauge-tot .v.past{color:#8A94A3}
 #pmbody .pmgauge-tot .s{font-size:11px;color:#8A94A3}
 #pmbody .pmgauge-bar{display:flex;height:16px;margin:10px 0 8px;border-radius:6px;overflow:hidden;background:#EEF1F5}
 #pmbody .pmgauge-leg{display:flex;flex-wrap:wrap;gap:4px 22px;font-size:12px;color:#4A5463}
@@ -14796,6 +14797,22 @@ async function _pmGaugeRefresh(force){
   finally{ _pmGaugeBusy=false; }
   const el=document.getElementById('pmGauge'); if(el) el.innerHTML=_pmGaugeHtml();
 }
+// 게이지 기준점 나누기 — 인트라넷(paybackGauge)이 준 기준점 이전·이후 값이 온전할 때만(여기서 다시 계산하지 않는다 · 결정 296). 이전 + 이후 = 기록 없이 나간 돈 전체.
+function _pmGaugeBaseline(G, real, H){
+  const n=v=>typeof v==='number'&&Number.isFinite(v);
+  if(!real || !/^\d{4}-\d{2}-\d{2}$/.test(G.baseline_date||'')) return null;
+  if(!n(G.outside_kbank_before)||!n(G.outside_kbank_after)) return null;
+  if(H&&(!n(G.outside_hana_before)||!n(G.outside_hana_after))) return null;
+  const md=d=>`${d.getUTCMonth()+1}/${d.getUTCDate()}`;
+  const d0=new Date(`${G.baseline_date}T00:00:00Z`), d1=new Date(d0.getTime()+86400000);
+  const kb=G.outside_kbank_before, ka=G.outside_kbank_after, hb=H?G.outside_hana_before:0, ha=H?G.outside_hana_after:0;
+  const split=(k,h)=>H?`케이뱅크 ${_pmNum(k)}원 · 하나은행 ${_pmNum(h)}원`:'케이뱅크';
+  // 기준점 뒤 날의 실제 내역을 아직 안 받았으면 0 이 아니라 「확인 전」 — 받지 못한 것을 없다고 꾸미지 않는다(결정 296)
+  const notYet=[(G.through||'')>G.baseline_date?'':'케이뱅크', H&&!((G.hana_through||'')>G.baseline_date)?'하나은행':''].filter(Boolean);
+  return { thru:md(d0), from:md(d1), before:kb+hb, after:ka+ha, unknown:notYet.length>0,
+    beforeSub:`${md(d0)}까지 지난 일 · ${split(kb,hb)}`,
+    afterSub:notYet.length?`${md(d1)} 뒤 ${notYet.join(' · ')} 내역을 아직 받지 않았습니다`:ka+ha?`${md(d1)}부터 · ${split(ka,ha)}`:`${md(d1)}부터 없음` };
+}
 function _pmGaugeHtml(){
   const st=STATE.pmGauge;
   if(!st) return '<div class="pmgauge"><span class="muted">상품구입비 총액을 인트라넷에서 받는 중…</span></div>';
@@ -14810,7 +14827,14 @@ function _pmGaugeHtml(){
   const outK=H?(G.outside_kbank||0):outside, outH=H?G.outside_hana:0;
   const rest=G.rest;
   const base=Math.max(G.contract_total, G.paid_product+outside);
-  const segs=[
+  // 기준점(첫 작업별 입금일) — 그날까지 기록 없이 나간 돈은 지난 일로 회색, 다음 날부터만 빨간색. 인트라넷이 나눠 준 값이 없으면(구버전) 예전 모양.
+  const BL=_pmGaugeBaseline(G, real, H);
+  const segs=BL?[
+    { label:'리뷰웹으로 돌려준 상품값', amount:G.paid_product, color:'#2563eb' },
+    { label:`${BL.thru}까지 기록 없이 나간 돈(기준점 이전)`, amount:BL.before, color:'#9ca3af' },
+    ...(BL.unknown?[]:[{ label:`${BL.from}부터 기록 없이 나간 돈(기준점 이후)`, amount:BL.after, color:'#ef4444', red:true }]),
+    { label:'남은 상품구입비', amount:Math.max(rest,0), color:'#10b981' },
+  ]:[
     { label:'리뷰웹으로 돌려준 상품값', amount:G.paid_product, color:'#2563eb' },
     ...(real?[{ label:H?'기록 없이 나간 돈 · 케이뱅크':'기록 없이 나간 돈', amount:outK, color:'#ef4444', red:true }]:[]),
     ...(H?[{ label:'기록 없이 나간 돈 · 하나은행', amount:outH, color:'#f97316', red:true }]:[]),
@@ -14824,14 +14848,16 @@ function _pmGaugeHtml(){
   const notes=[];
   if(rest<0) notes.push(`<span class="warn">계약에 넣은 상품구입비보다 ${won(-rest)} 더 나갔습니다.</span>`);
   if(G.unlinked_paid_product) notes.push(`계약에 잇지 않은 작업에 돌려준 상품값 ${won(G.unlinked_paid_product)}은 넣지 않았습니다(인트라넷 리뷰 페이백에서 계약을 이으면 들어갑니다).`);
+  if(BL) notes.push(`기준점 = ${BL.thru} 첫 작업별 입금. 그날까지 기록 없이 나간 돈은 지난 일로 회색으로 두고(숫자는 그대로 뺍니다), ${BL.from}부터 나간 것만 빨간색으로 보입니다.`);
   if(H) notes.push(`기록 없이 나간 돈은 케이뱅크 ${esc(G.through||'')}까지 · 하나은행 ${esc(G.hana_from||'')}~${esc(G.hana_through||'')} 실제 내역 기준입니다(인트라넷에서 받은 통장 내역).`);
   else if(real) notes.push(`기록 없이 나간 돈은 ${esc(G.through||'')}까지 케이뱅크 실제 내역 기준입니다(인트라넷에서 받은 통장 내역).`);
   return `<div class="pmgauge">
     <div class="pmgauge-tot">
       ${tot('상품구입비 총액',G.contract_total,`계약 ${_pmNum(G.contract_count)}건에 넣은 상품구입비 · 취소·업체입금 제외`)}
       ${tot('리뷰웹으로 돌려준 상품값',G.paid_product,'리뷰웹 지급 기록(리뷰비 제외)')}
-      ${real?tot(H?'기록 없이 나간 돈 · 케이뱅크':'기록 없이 나간 돈',outK,'리뷰웹 기록 없이 케이뱅크에서 나간 돈',outK?'red':''):''}
-      ${H?tot('기록 없이 나간 돈 · 하나은행',outH,'리뷰웹 기록 없이 하나은행에서 나간 돈',outH?'red':''):''}
+      ${BL?tot('기준점 이전 · 기록 없이 나간 돈',BL.before,BL.beforeSub,'past')+(BL.unknown?`<div><div class="k">기준점 이후 · 기록 없이 나간 돈</div><div class="v past">확인 전</div><div class="s">${esc(BL.afterSub)}</div></div>`:tot('기준점 이후 · 기록 없이 나간 돈',BL.after,BL.afterSub,BL.after?'red':'')):''}
+      ${real&&!BL?tot(H?'기록 없이 나간 돈 · 케이뱅크':'기록 없이 나간 돈',outK,'리뷰웹 기록 없이 케이뱅크에서 나간 돈',outK?'red':''):''}
+      ${H&&!BL?tot('기록 없이 나간 돈 · 하나은행',outH,'리뷰웹 기록 없이 하나은행에서 나간 돈',outH?'red':''):''}
       ${tot('남은 상품구입비',rest,'아직 리뷰어에게 돌려주지 않은 상품구입비',rest<0?'warn':'')}
     </div>
     <div class="pmgauge-bar">${bar}</div>
