@@ -7408,7 +7408,7 @@ function _buildOrderCardHtml(cid, idx, type) {
       ${isFirst ? "" : `<button class="ofc-remove-btn" onclick="removeOrderCard('${cid}')"><i class="fas fa-times"></i> 삭제</button>`}
     </div>
 
-    <!-- AI 캡처 추출 섹션 — 개편 1단계: 접는 구획 "구매사진" (칸 아이디·순서는 그대로) -->
+    <!-- AI 캡처 추출 섹션 — 개편 1단계: 접는 구획 "구매캡처" (칸 아이디·순서는 그대로) -->
     <details class="of-fold" data-fold="photo" open>
     <summary class="of-fold-sum"><span class="of-fold-title">구매캡처 <span class="of-req">필수</span></span></summary>
     <div class="ofc-ai-section">
