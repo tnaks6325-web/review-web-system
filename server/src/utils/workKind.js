@@ -139,6 +139,17 @@ function isReceiptKind(raw) {
 }
 
 /**
+ * 인트라넷 원본 수정이 **날짜 칸(시작일·주말 제외·제외일)을 본문에 싣지 않는 종류**인가 — 영수증리뷰(결정 418 · `REVIEW_ORDER_RECEIPT_OMIT_FIELDS`)·네이버예약리뷰(결정 407 ·
+ * `REVIEW_ORDER_BOOKING_OMIT_FIELDS` — 날짜는 업체가 정한 날짜표/자리표가 정한다). 모르면 false(= 종전 경로).
+ * ★ 판정 단일 출처(결정 459 후속) — 그 칸을 「빠졌다 = 비웠다」로 읽어 원본 수정이 409 field_not_editable(주말 제외)로 막히는 막다른 길을 막는 곳(`sharedPatch`)이 이것 하나를 본다.
+ *   영수증용·예약용 사본을 따로 두지 말 것. 리뷰·블로그·Q&A 는 이 칸들을 싣는다(화면 칸이 있다) → false.
+ */
+function workKindOmitsDateFields(raw) {
+  const k = normalizeWorkKind(raw);
+  return k === 'receipt' || k === 'booking';
+}
+
+/**
  * 이 종류를 지금 저장해도 되나 — 빈 값·리뷰·블로그·Q&A·예약리뷰·모르는 값 = true(종전 그대로), `NOT_READY_WORK_KINDS`(지금 영수증리뷰) = false.
  * ★ 저장 입구는 **아무것도 쓰기 전에** 이것을 본다(결정 404 · fail-closed).
  */
@@ -201,6 +212,6 @@ function workKindForStore(raw) {
 
 module.exports = {
   WORK_KINDS, WORK_KIND_KEYS, WORK_KIND_LABELS, DEFAULT_WORK_KIND, NOT_READY_WORK_KINDS,
-  workKindLabel, normalizeWorkKind, isBlogKind, isQnaKind, isBookingKind, isReceiptKind, resolveWorkKind, workKindForStore,
+  workKindLabel, normalizeWorkKind, isBlogKind, isQnaKind, isBookingKind, isReceiptKind, workKindOmitsDateFields, resolveWorkKind, workKindForStore,
   isWorkKindReady, workKindNotReadyBody,
 };

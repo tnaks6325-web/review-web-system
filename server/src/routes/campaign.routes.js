@@ -1826,6 +1826,21 @@ async function getCampaignDetail(req, res, next) {
         if (wo && require('../utils/workKind').isReceiptKind(wo.work_kind)) {
           try { receiptSpec = require('../utils/receiptPool').receiptSpecForScreen(wo); }
           catch (e) { logger.warn(`[campaign/detail] 영수증 안내 변환 실패(카드는 못 읽었다고 표시) camp=${id}: ${e.message}`); }
+          /* ★★ 결정 459 — 영수증 사진 칸 재료(파일 번호 없음): items = [{no, taken}](빠진 영수증 제외) · admin_edit = 붙이기·빼기 열림 판정(서버가 정한다 — 화면은 판정 사본을 갖지 않는다).
+             items 조회 실패 = 칸 없음(화면은 「확인 못 함」 · 반영 잠금) · 판정 실패 = 닫힘(fail-closed). 영수증 공고만(다른 종류 응답 바이트 불변). */
+          if (receiptSpec) {
+            try {
+              const rps = require('../services/receiptPool.service'), rcp = require('../utils/receiptPool');
+              const items = await rps.receiptItemsForWorkOrder(pool, wo.id);
+              let gate = { ok: false, code: 'receipt_admin_edit_off', reason: 'switch_unknown', error: rcp.RECEIPT_ADMIN_MESSAGES.switch_off };
+              try {
+                const sw = await require('../utils/bidirSwitch').readBidirSwitch(pool);
+                const full = (await pool.query('SELECT * FROM work_orders WHERE id = $1', [wo.id])).rows[0];
+                gate = rcp.receiptAdminEditGate({ wo: full, sw, accepted: !!(items && items.length), role: req.admin && req.admin.role });
+              } catch (e) { logger.warn(`[campaign/detail] 영수증 붙이기·빼기 열림 판정 실패(닫힘) camp=${id}: ${e.message}`); }
+              receiptSpec = { ...receiptSpec, ...(items ? { items } : {}), admin_edit: gate.ok ? { ok: true } : { ok: false, reason: gate.reason, message: gate.error } };
+            } catch (e) { logger.warn(`[campaign/detail] 영수증 사진 칸 재료 실패(칸 없음) camp=${id}: ${e.message}`); }
+          }
         }
       } catch (e) {
         logger.warn(`[campaign] 작업오더 프리필(혼합 조합·유입방식·시작일·안내값) 실패 camp=${id}: ${e.message}`);
@@ -1914,6 +1929,39 @@ async function getCampaignDetail(req, res, next) {
 // 관리자 수정 모달은 /admin 네임스페이스를 사용한다. 기존 상세 핸들러를
 // 재사용해 공개 뷰로 축약되지 않으면서도 Track B와 동일한 프리필 응답을 유지한다.
 router.get('/admin/:id', authMiddleware, adminOrMasterMiddleware, getCampaignDetail);
+
+/* ★★★ 결정 459 — 관리자 공고 수정 창의 영수증 사진 칸(붙이기·빼기·보기). 새 판정·실행은 만들지 않는다 — 반영은 order.routes 의 핸들러를 **이름으로** 부른다(결정 444 실행부 하나).
+   · POST /admin/:id/receipts      — [영수증 반영]. 본문 { append:[{file_id}], remove:[영수증 번호], base_sync_version, op_id }. admin·master 만(staff 불가 · 사진 올리기는 기존 비공개 통로가 직원도 허용).
+   · GET  /admin/:id/receipt-image?no=N — 썸네일. **번호(pool_seq)로 가리킨다 — 파일 번호가 주소·응답에 나오지 않는다**. 공개 주소 금지(결정 420): 헤더 인증 + private, no-store.
+     그 공고의 연결 오더 영수증 묶음 안의 번호만(목록 밖·빠진 영수증 = 404 · 조회 실패 = 503 · 드라이브 읽기 0). */
+router.post('/admin/:id/receipts', authMiddleware, adminOrMasterMiddleware, (req, res, next) => {
+  const h = require('./order.routes').handlers && require('./order.routes').handlers.orderAdminReceiptEdit;
+  if (typeof h !== 'function') return res.status(503).json({ ok: false, code: 'receipt_admin_unavailable', error: '영수증 반영 기능을 쓸 수 없어요. 잠시 뒤 다시 시도해 주세요.' });
+  return h(req, res, next);
+});
+_handlers.adminReceiptEdit = lastRouteHandler(router);   // Track B 프록시가 이 이름으로 부른다(결정 270 · 459)
+router.get('/admin/:id/receipt-image', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const no = /^\d{1,6}$/.test(String(req.query.no || '')) ? Number(req.query.no) : 0;
+    if (!no) return res.status(400).json({ ok: false, error: '영수증 번호가 필요해요.' });
+    const campaignId = String(req.params.id || '').trim();
+    const m = await require('../services/linkedRecruitQuota.service').linkedWorkOrdersForCampaigns(pool, [campaignId], ['id', 'work_kind']);
+    const wo = m.get(campaignId);
+    if (!wo || !require('../utils/workKind').isReceiptKind(wo.work_kind)) return res.status(404).send('not found');
+    let fileId = null;
+    try {
+      const { rows } = await pool.query(`SELECT file_id FROM receipt_pool WHERE work_order_id = $1 AND pool_seq = $2 AND status = 'open' LIMIT 1`, [String(wo.id), no]);
+      fileId = rows[0] ? String(rows[0].file_id) : null;
+    } catch (e) {
+      logger.warn(`[campaign/receipt-image] 영수증 번호 조회 실패 — 내주지 않음(fail-closed): ${e.message}`);
+      return res.status(503).json({ ok: false, error: '잠시 뒤 다시 시도해 주세요.' });
+    }
+    if (!fileId) return res.status(404).send('not found');
+    return require('../services/receiptPool.service').sendReceiptImage(res, fileId);
+  } catch (err) { next(err); }
+});
+_handlers.adminReceiptImage = lastRouteHandler(router);   // Track B 프록시가 이 이름으로 부른다(결정 270 · 459)
 router.get('/:id', getCampaignDetail);
 
 // GET /api/campaign/:id/applications — 참여 카운트 (공개)

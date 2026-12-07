@@ -63,10 +63,9 @@
       : rooms.length
         ? rooms.map(room => {
             const selected = String(room.id) === String(state.activeThreadId);
-            const initial = esc(String(room.reviewerName || '?').trim().charAt(0) || '?');
             const unread = Number(room.adminUnread || 0);
             return `<button type="button" class="wdcsmini-room${selected ? ' on' : ''}" data-thread-id="${esc(room.id)}" title="${esc(room.reviewerName || '리뷰어')} 대화 열기">`+
-              `<span class="wdcsmini-avatar">${initial}</span><span class="wdcsmini-roomcopy"><b>${esc(room.reviewerName || '리뷰어')}</b><small>${esc(room.lastMessagePreview || '메시지 없음')}</small></span>`+
+              `<span class="wdcsmini-roomcopy"><b>${esc(room.reviewerName || '리뷰어')}</b><small>${esc(room.lastMessagePreview || '메시지 없음')}</small></span>`+
               (unread > 0 ? `<em>${unread}</em>` : '') + '</button>';
           }).join('')
         : '<div class="wdcsmini-empty">이 작업의 C/S 대화가 없습니다.</div>';

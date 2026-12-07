@@ -100,6 +100,7 @@ const vm = require('vm');
     document: { createElement: () => ov, body: { appendChild() {} },
       getElementById: id => (id === 'pmanomalybd' ? bd : null) },
     api: null, console,
+    _ovCloseRule() {},   // 결정 462 — workdesk 최상위 전역(창 닫기 규칙 한 벌). 다른 함수 스코프 변수가 아니다
   };
   vm.createContext(sandbox);
   vm.runInContext(src, sandbox);

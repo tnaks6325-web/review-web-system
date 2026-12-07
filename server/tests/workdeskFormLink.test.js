@@ -217,7 +217,8 @@ function loadSvc(pool) {
     for (const ev of ['source_contract_match', 'source_partial_edit', 'source_revision']) assert.ok(srv.includes(ev), ev + ' 이벤트가 서버에 있다(이름이 바뀌면 이 거름이 깨진다)');
   });
   await ta('작업오더 목록·배지 갱신은 마지막 요청만 반영(_woReqSeq) · 버튼 연타 방지', () => {
-    assert.match(wd, /const seq=STATE\._woReqSeq=\(STATE\._woReqSeq\|\|0\)\+1;\s*const r=await api\('\/api\/trackb\/work-orders\/list'/);
+    // 결정 460: 통신 실패를 받아내는 try 로 감쌌다(let r; try{ r=await api(…) }) — 「마지막 요청만 반영」 뜻은 그대로
+    assert.match(wd, /const seq=STATE\._woReqSeq=\(STATE\._woReqSeq\|\|0\)\+1;[\s\S]{0,120}?(?:const r=await api|let r; try\{ r=await api)\('\/api\/trackb\/work-orders\/list'/);
     assert.match(wd, /if\(seq!==STATE\._woReqSeq\) return;/);
     assert.match(wd, /if\(copyFormLink\._busy\) return;/);
   });

@@ -1380,7 +1380,7 @@ console.log('\n[3] 계획 로더 fail-open + counts 동봉');
     && /class="cdp-d' \+ \(dk \? ' ' \+ dk : ''\)/.test(CDP)
     && /cdp-tag hol/.test(CDP));
   ok('8-6 색은 리터럴(테마 없는 호스트에도 얹힌다)',
-    /\.cdp-d\.hol\{color:#dc2626/.test(CDP) && /\.cdp-d\.sat\{color:#2563eb/.test(CDP));
+    /\.cdp-d\.hol\{color:#dc2626/.test(CDP) && /\.cdp-d\.sat\{color:#0066cc/.test(CDP));   // 결정 463: 토요일 파랑도 맥 파랑(글자용 진한 쪽) — 리터럴 유지
 
   /* ══ §9 고른 이월 방식은 저장·재조회·재오픈에도 유지된다 (사용자 신고 2026-08-07) ══ */
   console.log('\n[9] 이월 방식 유지 — 저장 후 게이지가 조절 전으로 되돌아가지 않는다');
