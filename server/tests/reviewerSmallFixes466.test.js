@@ -37,4 +37,19 @@ t('③ 공고 카드 ≤360 — 오버레이 글을 아래쪽으로(배지와 �
   assert.ok(/@media\(max-width:360px\)\{\.pcards-grid \.pcard \.pt-ovl\.now\{justify-content:flex-end;padding-bottom:10px\}\}/.test(CC));
   assert.ok(/\.pcard \.pt-ovl\{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;/.test(CC), '넓은 폭은 종전 가운데');
 });
+t('④ 리뷰어 화면 용어 — 구매캡처 · 리뷰내역 · 1:1문의 · 내정보 (주석 밖 화면 문구에 옛 표기 0)', () => {
+  const FILES = ['index.html', 'search.html', 'campaign.html', 'recruit.html', 'api.js', 'js/search-app.js', 'js/campaign-cards.js',
+    'js/campaign-workdetail.js', 'js/reviewer-purchase-capture.js', 'js/reviewer-cs.js', 'js/reviewer-history-loader.js', 'js/dual-channel-purchase.js'];
+  const OLD = /구매사진|구매 캡처|구매캡쳐|리뷰 내역|1:1 문의|내 정보|② 리뷰 제출|>리뷰 제출하기</g;
+  const strip = (s) => s.replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:'"\\/])\/\/[^\n]*/g, '$1');
+  const left = [];
+  for (const f of FILES) {
+    const hits = strip(fs.readFileSync(path.join(FE, f), 'utf8')).match(OLD) || [];
+    if (hits.length) left.push(f + ':' + hits.join(','));
+  }
+  assert.deepStrictEqual(left, [], '옛 표기가 남은 화면 문구');
+  // 서버가 화면 이름표로 내려주는 단일 구매처 이름
+  const SV = fs.readFileSync(path.join(FE, '..', 'server', 'src', 'services', 'purchaseCaptureSelfService.service.js'), 'utf8');
+  assert.ok(/single:'구매캡처'/.test(SV) && !/구매사진/.test(SV));
+});
 console.log(`\nreviewerSmallFixes466: ${pass} passed`);
