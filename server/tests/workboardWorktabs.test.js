@@ -158,7 +158,7 @@ const stub = (impl) => { SQL = []; pool.query = async (q, p) => { SQL.push({ q: 
   t('★ 저장 실패를 조용히 삼키지 않는다 — 응답 실패 경로',
     /if\(r&&r\.ok\)\{ STATE\._wtDirty=false; return; \}[\s\S]{0,200}toastErr\(_wdErr\(r,'열린 작업 줄을 저장하지 못했습니다'\)\)/.test(WD));   // 결정 469
   t('★ 저장 실패를 조용히 삼키지 않는다 — 네트워크 예외 경로',
-    /catch\(_\)\{ if\(!STATE\._wtWarned\)\{ STATE\._wtWarned=true; toast\('열린 작업 줄을 저장하지 못했습니다'\); \} \}/.test(WD));
+    /catch\(_\)\{ if\(!STATE\._wtWarned\)\{ STATE\._wtWarned=true; toastErr\('열린 작업 줄을 저장하지 못했습니다'\); \} \}/.test(WD));
   t('★ 조회 실패 시 로컬을 유지하고 고지한다(서버 빈 배열로 로컬을 덮지 않는다)',
     /if\(r\.worktabsUnavailable\)\{ STATE\.worktabsUnavailable=true; _renderWorktabs\(\); return; \}/.test(WD)
     && /worktabsUnavailable[\s\S]{0,140}열린 작업 줄을 불러오지 못했습니다/.test(WD));

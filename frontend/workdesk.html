@@ -9217,7 +9217,7 @@ async function _clsPick(i){
   p.cls.busy=true; p.cls.msg='저장 중…'; p.cls.bad=false; _rvPopRender();
   let fail='';
   const ok=await commitCellEdit(cur.r.id,field,v,_clsCellTd(cur.r.id,p.cls.colId),{report:(kind,m)=>{ fail=m; }});
-  if(STATE.rvPop!==p){ if(ok!==true) toast(fail||'저장 실패'); return; }   // 기다리는 사이 창을 닫았으면 실패만 알린다
+  if(STATE.rvPop!==p){ if(ok!==true) toastErr(fail||'저장 실패'); return; }   // 기다리는 사이 창을 닫았으면 실패만 알린다
   p.cls.busy=false;
   if(ok!==true){ p.cls.msg=fail||'저장 실패'; p.cls.bad=true; _rvPopRender(); return; }
   p.cls.msg='';

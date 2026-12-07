@@ -1,3 +1,4 @@
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 /* 작업표 묶음 저장(POST /workdesk/edit-batch) 회귀가드 — 결정 330 (2026-11-03)
  *
  *   사고: 큰 붙여넣기가 칸마다 저장 요청 1개를 한꺼번에 보내 직원별 요청 한도(분당 300)를 넘기고,
@@ -367,7 +368,7 @@ function pasteSandbox(base, tok, N) {
   const tds = Array.from({ length: N }, (_, i) => mkTd(i));
   const ctx = { fetch, API_BASE: base, token: () => tok, rows, console, setTimeout, clearTimeout, Promise, JSON, Math, Object, Array, String, Number, Date,
     toasts: [], STATE: { cur: { sheetId: 's', tabName: 't' } }, tds };
-  vm.createContext(ctx);
+  Object.assign(ctx, wdErrSandbox({ onErr: m => { const f = ctx.toastErr0 || ctx.toast || ctx._toast; if (typeof f === 'function') f(m); } })); vm.createContext(ctx);
   const names = ['_beginCellUndoGroup', '_finishCellUndoGroup', '_recordCellUndo', 'commitCellEdit', '_wdPostStatus', '_cellLocalIs', '_wdCellSaveQueue', '_pasteSummary'];
   vm.runInContext(`
     function toast(m){ toasts.push(String(m)); }

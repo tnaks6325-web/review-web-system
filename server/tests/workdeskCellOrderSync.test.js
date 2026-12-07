@@ -1,3 +1,4 @@
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 /**
  * 회귀가드 — 작업보드 그리드 셀 편집 → 주문 원장(order_submissions) through-write
  *
@@ -727,6 +728,7 @@ function makeCtx(apiImpl) {
     _cellPendingWrites: new Map(),   // 결정 330: 붙여넣기 대기열과의 같은 칸 쓰기 순서 표(여기선 비어 있음)
     _toasts: toasts,
   };
+  Object.assign(ctx, wdErrSandbox({ onErr: (msg) => { toasts.push(msg); } }));   // 결정 469
   vm.createContext(ctx);
   vm.runInContext(grabFn(WD, 'commitCellEdit'), ctx);
   return ctx;
@@ -753,7 +755,7 @@ await ta('10d throughWrite 가 null(대상 아닌 필드·미시도)이면 조�
 await ta('10e ★ 편집 자체 실패(resp.ok=false)는 종전 오류 토스트만 뜬다(through-write 문구와 안 섞인다)', async () => {
   const ctx = makeCtx(async () => ({ ok: false, error: 'field_not_editable' }));
   await ctx.commitCellEdit('r1', 'col:연락처', '010-7728-0891', null, {});
-  assert.ok(ctx._toasts.some(m => /편집 거부/.test(m)));
+  assert.ok(ctx._toasts.some(m => /편집 실패 — 이 칸은 여기서 고칠 수 없어요\. \(field_not_editable\)/.test(m)), JSON.stringify(ctx._toasts));   // 결정 469: 「편집 거부: 코드」 → 쉬운 말 + (코드)
   assert.ok(!ctx._toasts.some(m => /주문 원장 반영/.test(m)));
 });
 

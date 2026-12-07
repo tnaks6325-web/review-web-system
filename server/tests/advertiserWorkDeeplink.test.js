@@ -1,4 +1,5 @@
 'use strict';
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 // Actual boot → advertiser loadTabs receiver with fake auth/data. No server/clipboard IO.
 const assert=require('assert/strict'),fs=require('fs'),path=require('path'),vm=require('vm');
 const html=fs.readFileSync(path.resolve(__dirname,'../../frontend/workdesk.html'),'utf8');
@@ -28,7 +29,7 @@ function receiver(hash,opts={}){
    if(opts.rejectTabs)throw Error('fake failed query');return opts.tabs===undefined?{ok:true,tabs:rows.map(x=>({...x}))}:opts.tabs;},
   renderShell(){ctx.loaded=ctx.loadTabs();},renderLogin:m=>log.messages.push(m)
  };
- vm.createContext(ctx);
+ Object.assign(ctx, wdErrSandbox({ onErr: m => { const f = ctx.toastErr0 || ctx.toast || ctx._toast; if (typeof f === 'function') f(m); } })); vm.createContext(ctx);
  vm.runInContext(['_readAdvertiserWork','_consumeAdvertiserWork','_clearAdvertiserWorkHash','_openPendingAdvertiserWork'].map(n=>fn(n,true)).join('\n')+'\n'+['boot','_consumeGo','_consumeShare','loadTabs'].map(n=>fn(n)).join('\n'),ctx);
  // Mirror the real pre-initToken capture. A baseline without the feature still boots normally.
  ctx._ADV_WORK=ctx._readAdvertiserWork?ctx._readAdvertiserWork(hash):null;
@@ -78,7 +79,7 @@ async function t(name,f){await f();count++;console.log('  ✓ '+name);}
   for(const v of['%E0%A4%A','null','[]',encodeURIComponent(JSON.stringify({s:[],t:'X'})),encodeURIComponent(JSON.stringify({s:'S',t:''}))]){const h=receiver('#a=fake-access&work='+v);await h.boot();assert.equal(h.log.opened.length,0);assert.match(h.log.messages.join(' '),/주소|링크/);assert.equal(h.ctx.location.hash,'#a=fake-access');}
  });
  await t('representative URL keeps its exact value; work URL includes only coordinates',()=>{
-  const ctx={location:{origin:'https://preview.invalid'},encodeURIComponent,JSON};vm.createContext(ctx);vm.runInContext(fn('_advLinkUrl')+'\n'+fn('_advWorkLinkUrl'),ctx);assert.equal(ctx._advLinkUrl('fake'),'https://preview.invalid/workdesk#a=fake');const u=new URL(ctx._advWorkLinkUrl('fake',{sheetId:'S',tabName:'한글 & "작업"',phone:'never',name:'never'}));const p=new URLSearchParams(u.hash.slice(1));assert.deepEqual(JSON.parse(p.get('work')),{s:'S',t:'한글 & "작업"'});assert.equal(p.get('a'),'fake');
+  const ctx={location:{origin:'https://preview.invalid'},encodeURIComponent,JSON};Object.assign(ctx, wdErrSandbox({ onErr: m => { const f = ctx.toastErr0 || ctx.toast || ctx._toast; if (typeof f === 'function') f(m); } })); vm.createContext(ctx);vm.runInContext(fn('_advLinkUrl')+'\n'+fn('_advWorkLinkUrl'),ctx);assert.equal(ctx._advLinkUrl('fake'),'https://preview.invalid/workdesk#a=fake');const u=new URL(ctx._advWorkLinkUrl('fake',{sheetId:'S',tabName:'한글 & "작업"',phone:'never',name:'never'}));const p=new URLSearchParams(u.hash.slice(1));assert.deepEqual(JSON.parse(p.get('work')),{s:'S',t:'한글 & "작업"'});assert.equal(p.get('a'),'fake');
  });
  console.log(`advertiserWorkDeeplink: ${count} passed`);
 })().catch(e=>{console.error(e);process.exit(1);});
