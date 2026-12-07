@@ -3,7 +3,7 @@
  *
  *   M5 로그인 주소(GET /api/reviewer/verify?phone8=…&name=…)가 서버 접속 기록(morgan combined)에 이름·번호째 남았다
  *      → 접속 기록의 주소 칸에서 phone8·phone·name·holdToken 값을 ***로 가린다(줄 모양은 그대로).
- *   M6 공고 「내 정보를 먼저 등록해주세요」 단추가 홈 첫 탭(/)으로 보냈다 → 타계정과 같은 길(index.html?returnCamp=<id>#my)로,
+ *   M6 공고 「내정보를 먼저 등록해주세요」 단추가 홈 첫 탭(/)으로 보냈다 → 타계정과 같은 길(index.html?returnCamp=<id>#my)로,
  *      홈 배너는 본계정 문장 + [등록 후 공고로 돌아가기].
  *   M7 가입 화면: 소득정보 저장을 기다린 뒤 내정보를 그린다 · 저장 실패는 확인을 누를 때까지 남는 안내 ·
  *      주민번호는 정확히 13자리(화면 + 서버 saveIncomeInfo).
@@ -99,7 +99,7 @@ test('M5-4 서버는 이 기록기 하나만 쓴다(날것 morgan combined 가 �
   assert.ok(!/morgan\(\s*['"]combined['"]\s*\)/.test(APP_JS), '★ 날것 morgan(combined)은 주소 전체를 남긴다');
 });
 
-/* ═════════════ M6 — 「내 정보를 먼저 등록해주세요」 → 내정보 탭 + 공고 복귀 ═════════════ */
+/* ═════════════ M6 — 「내정보를 먼저 등록해주세요」 → 내정보 탭 + 공고 복귀 ═════════════ */
 function campWorld(id = 'c1') {
   const left = [];
   const ss = { m: {}, setItem(k, v) { this.m[k] = String(v); }, getItem(k) { return k in this.m ? this.m[k] : null; } };
@@ -110,7 +110,7 @@ function campWorld(id = 'c1') {
 }
 const MISSING_VIEW = CAMP.slice(CAMP.indexOf('id="vMissing"'), CAMP.indexOf('<!-- 참여 후 -->'));
 
-test('M6-1 미비 안내의 [내 정보 등록하기]는 홈 첫 탭(/)이 아니라 내정보 탭 + 돌아올 공고 길로 간다', () => {
+test('M6-1 미비 안내의 [내정보 등록하기]는 홈 첫 탭(/)이 아니라 내정보 탭 + 돌아올 공고 길로 간다', () => {
   assert.ok(MISSING_VIEW.length > 100, '미비 안내 화면');
   assert.ok(!/location\.href\s*=\s*'\/'/.test(MISSING_VIEW.split('다음에 할게요')[0]), '★ 홈 첫 탭으로 보내던 길 제거');
   assert.match(MISSING_VIEW, /onclick="goRegisterSelf\(\)"/, '같은 길을 만드는 함수 한 곳');
@@ -155,13 +155,13 @@ test('M6-3 홈은 returnCamp 로 열리면 내정보 탭 + 「등록 후 공고�
   assert.deepStrictEqual(self.sb.switchTabCalls, ['my'], '내정보 탭');
   assert.match(self.bar.innerHTML, /등록 후 공고로 돌아가기/, '★ 단추 글자');
   assert.ok(!/타계정/.test(self.bar.innerHTML), '★ 본계정 문장에 타계정 말이 없다');
-  assert.match(self.bar.innerHTML, /내 정보/, '본계정 문장');
+  assert.match(self.bar.innerHTML, /내정보/, '본계정 문장');
   self.btn.onclick();
   assert.strictEqual(self.loc.href, 'campaign.html?id=c1', '같은 사이트 공고로');
 
   const sub = bannerWorld('?returnCamp=c1');
   sub.run('showSubReturnBanner()');
-  assert.match(sub.bar.innerHTML, /타계정을 추가한 뒤 공고로 돌아가면 그 명의로 바로 참여할 수 있어요/, '타계정 문장 종전 그대로');
+  assert.match(sub.bar.innerHTML, /타계정을 추가한 뒤 공고로 돌아가면 그 타계정으로 바로 참여할 수 있어요/, "타계정 문장(결정 468 — 그 명의 → 그 타계정)");
   assert.match(sub.bar.innerHTML, />공고로 돌아가기</, '타계정 단추 글자 종전 그대로');
 
   const bad = bannerWorld('?returnCamp=' + encodeURIComponent('//evil.example') + '&reg=self');

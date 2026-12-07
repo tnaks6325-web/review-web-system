@@ -268,6 +268,8 @@
       /* 오버레이: 오픈전(회색) / 모집중 시간창(구매마감 카운트다운, 라이브) */
       .pcard .pt-ovl{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px;text-align:center}
       .pcard .pt-ovl.pre{background:rgba(24,30,45,.62);backdrop-filter:grayscale(1)}
+      /* 결정 467: 아주 좁은 폰(≤360 · 2열 카드 폭 ≈137px)은 오른쪽 위 배지가 두 줄로 접혀 가운데 「지금 참여 가능」 알약·카운트다운을 덮었다 — 그 폭에서만 오버레이 글을 사진 아래쪽으로 */
+      @media(max-width:360px){.pcards-grid .pcard .pt-ovl.now{justify-content:flex-end;padding-bottom:10px}}
       .pcard .pt-ovl.now{background:linear-gradient(180deg,rgba(10,16,30,.26),rgba(10,16,30,.64))}
       .pcard .pt-ovl .ol{font-size:.6rem;font-weight:700;color:rgba(255,255,255,.86);letter-spacing:.04em}
       .pcard .pt-ovl .lab{font-size:.62rem;font-weight:800;color:rgba(255,255,255,.92)}
@@ -1263,7 +1265,7 @@
        리뷰 내역·리뷰 제출·리뷰비 입금 경로(search.service·reviewer.routes·payment.service·submit.routes)에는
        보관 필터가 **한 곳도 없다** — 이 문장이 그 사실을 그대로 말해야 한다. */
     const msg = archived
-      ? '이 공고를 보관할까요?\n\n· 리뷰어 공고 목록에서 빠지고 새 참여 신청이 닫힙니다\n· 이미 참여한 리뷰어는 영향 없습니다 — 리뷰 내역·리뷰 제출·리뷰비 입금 모두 그대로 진행됩니다\n· [⋯] → [↩ 보관 해제]로 언제든 되돌릴 수 있습니다'
+      ? '이 공고를 보관할까요?\n\n· 리뷰어 공고 목록에서 빠지고 새 참여 신청이 닫힙니다\n· 이미 참여한 리뷰어는 영향 없습니다 — 리뷰내역·리뷰제출·리뷰비 입금 모두 그대로 진행됩니다\n· [⋯] → [↩ 보관 해제]로 언제든 되돌릴 수 있습니다'
       : '보관을 해제할까요?\n\n공고 상태(게시/임시저장/마감)대로 목록에 다시 나타납니다.';
     if (typeof window !== 'undefined' && window.confirm && !window.confirm(msg)) return;
     try {

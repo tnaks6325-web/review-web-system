@@ -52,5 +52,5 @@ test('배선 — 크기·위치가 바뀔 때마다 · 창을 그린 직후에�
   assert.match(SRC, /visualViewport\.addEventListener\("scroll", fitToVisible\)/);
   const open = fnSrc(SRC, 'openChat');
   assert.ok(open.indexOf('fitToVisible();') > open.indexOf('ov.innerHTML = `<div style="${SHEET}">'), '창 내용을 그린 뒤 다시 맞춰야 창 높이 제한이 걸린다');
-  assert.match(IX, /js\/reviewer-cs\.js\?v=20261120-kbfit/, '캐시 버전을 올려야 옛 파일이 남지 않는다');
+  assert.match(IX, /js\/reviewer-cs\.js\?v=20261207-reviewer-small/, '캐시 버전을 올려야 옛 파일이 남지 않는다');
 });
