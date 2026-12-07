@@ -616,7 +616,7 @@ input,textarea,button{font-family:inherit}
 .of-input--error{border-color:#EF4444!important;background:#FFF5F5!important;box-shadow:0 0 0 3px rgba(239,68,68,.12)!important}
 .of-error-msg{display:none;font-size:.72rem;color:#EF4444;font-weight:600;margin-top:3px;margin-left:66px;align-items:center;gap:4px}
 .of-error-msg.visible{display:flex}
-.of-price-note{font-size:.72rem;color:#64748B;margin:3px 0 4px 66px;line-height:1.4}
+.of-price-note{font-size:.72rem;color:#64748B;margin:3px 0 4px 66px;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
 .of-error-msg i{font-size:.68rem}
 
 /* ════ 다건(多件) 주문카드 레이아웃 ════ */
