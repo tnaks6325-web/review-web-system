@@ -452,7 +452,7 @@
 <div class="sheet-ovl" id="acctEmpty">
   <div class="sheet">
     <h3>등록된 타계정이 없어요</h3>
-    <p>타계정(다른 명의)의 이름과 전화번호를 먼저 등록하면,<br/>그 명의로 이 공고에 추가 참여할 수 있어요.</p>
+    <p>타계정의 이름과 전화번호를 먼저 등록하면,<br/>그 타계정으로 이 공고에 추가 참여할 수 있어요.</p>
     <button class="btn" onclick="goRegisterSub()">타계정 정보 먼저 등록하기</button>
     <button class="btn ghost" style="margin-top:8px" onclick="hideAcctEmpty()">다음에 할게요</button>
   </div>
@@ -1275,9 +1275,9 @@ function renderPopNotice(){
       //   등록한 타계정이 아예 없으면 그 문장 자체가 성립하지 않으므로 그리지 않는다.
       const _n = Object.keys(_popSubCredits).length;
       if(_popUnknown){
-        line += '<div style="margin-top:4px;font-size:.8rem;color:#92400E">일부 타계정 명의는 확인하지 못했어요 — 참여를 누르면 확인해 드려요</div>';
+        line += '<div style="margin-top:4px;font-size:.8rem;color:#92400E">일부 타계정은 확인하지 못했어요 — 참여를 누르면 확인해 드려요</div>';
       }else if(_n){
-        line += '<div style="margin-top:4px;font-size:.8rem;color:#DC2626">등록한 타계정 ' + _n + '개 명의도 참여권이 없어요</div>';
+        line += '<div style="margin-top:4px;font-size:.8rem;color:#DC2626">등록한 타계정 ' + _n + '개도 참여권이 없어요</div>';
       }
     }
   }

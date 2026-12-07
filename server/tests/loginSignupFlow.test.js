@@ -161,7 +161,7 @@ test('M6-3 홈은 returnCamp 로 열리면 내정보 탭 + 「등록 후 공고�
 
   const sub = bannerWorld('?returnCamp=c1');
   sub.run('showSubReturnBanner()');
-  assert.match(sub.bar.innerHTML, /타계정을 추가한 뒤 공고로 돌아가면 그 명의로 바로 참여할 수 있어요/, '타계정 문장 종전 그대로');
+  assert.match(sub.bar.innerHTML, /타계정을 추가한 뒤 공고로 돌아가면 그 타계정으로 바로 참여할 수 있어요/, "타계정 문장(결정 468 — 그 명의 → 그 타계정)");
   assert.match(sub.bar.innerHTML, />공고로 돌아가기</, '타계정 단추 글자 종전 그대로');
 
   const bad = bannerWorld('?returnCamp=' + encodeURIComponent('//evil.example') + '&reg=self');

@@ -206,8 +206,8 @@ const POP_MULTI = { is_popular: true, multi_account_mode: true };
                                 campaign.indexOf('async function openPopGate('));
   assert(/if\(_popUnknown\)\{[\s\S]{0,200}확인하지 못했어요/.test(notice),
     '한 명의라도 모르면 "참여권이 없다"고 단정하지 않는다');
-  assert(/\}else if\(_n\)\{[\s\S]{0,200}명의도 참여권이 없어요/.test(notice),
-    '등록한 타계정이 있을 때만 "타계정 명의도 없다"를 말한다(0개면 그 문장이 성립하지 않는다)');
+  assert(/\}else if\(_n\)\{[\s\S]{0,200}개도 참여권이 없어요/.test(notice),
+    '등록한 타계정이 있을 때만 "타계정 N개도 없다"를 말한다(0개면 그 문장이 성립하지 않는다)');
 }
 
 (async () => {
