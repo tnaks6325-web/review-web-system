@@ -23,7 +23,10 @@ t('① ≤360 리뷰 내역 카드 — 상품명 두 줄 · 메타 두 줄 · �
   assert.ok(m, '≤360 묶음');
   assert.ok(/-webkit-line-clamp:2/.test(m[1]) && /word-break:keep-all/.test(m[1]) && /white-space:normal/.test(m[1]), '상품명 두 줄·낱말 단위');
   assert.ok(/\.c-meta \{ white-space:normal;[^}]*-webkit-line-clamp:2/.test(m[2]), '날짜·이름 두 줄');
-  assert.ok(/\.result-group-item \{ flex-wrap:wrap; \} \.result-group-item-label \{ flex:1 1 100%; white-space:normal; \}/.test(IX), "묶음 줄");
+  // 묶음 줄 덮어쓰기는 기본 규칙(.result-group-item-label { flex:1; … nowrap })보다 **뒤**에 있어야 이긴다(같은 우선순위 — 리뷰 지적)
+  const baseAt = IX.indexOf('    .result-group-item-label { flex:1;');
+  const narrow = /@media \(max-width:360px\) \{ \.result-group-item \{ flex-wrap:wrap; \} \.result-group-item-label \{ flex:1 1 100%; white-space:normal; \} \}/.exec(IX);
+  assert.ok(baseAt > 0 && narrow && narrow.index > baseAt, '묶음 줄 ≤360 규칙이 기본 규칙 뒤');
   assert.ok(/\.c-name \{ font-size:\.83rem; font-weight:700; color:var\(--t1\); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;/.test(IX), '360 초과는 종전 한 줄');
 });
 t('② [내역 더 보기]·[다시 불러오기] — 기본 회색 단추 없음', () => {
