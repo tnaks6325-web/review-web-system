@@ -4834,7 +4834,7 @@ async function _rcLoadRepurchaseStatus(ids) {
    · 다시 받기는 loadRecruitPreview 그대로 — 받는 동안 목록을 비우지 않고(로딩 표시 없음), 받으면 한 번에 바꿔 끼워 보던 자리(스크롤)가
      그대로다. 실패하면 보던 목록을 그대로 둔다(결정 359).
    · 재참여 대기(재참여 가능일)도 다시 묻는다 — 재참여 조회 키를 비워 둔다(정렬 전에 붙는 값 · 결정 432).
-   · (결정 459: 옛 방식 신청칸을 걷어 「신청칸을 연 채면 안 그린다」 보류도 없앴다 — 지울 입력이 없다.) */
+   · (결정 466: 옛 방식 신청칸을 걷어 「신청칸을 연 채면 안 그린다」 보류도 없앴다 — 지울 입력이 없다.) */
 const _RC_RETURN_HIDDEN_MS = 30000;
 let _rcHiddenAt = 0;
 let _rcReturnBusy = false;
@@ -4924,7 +4924,7 @@ function _renderRecruitPreview(json) {
             // 카톡 주소는 onclick 코드에 끼우지 않고 data- 속성 글자로 읽는다(따옴표가 든 값이 스크립트로 실행되던 구멍 — 점검 L3)
             actionBtn = `<button class="rc-apply-btn rc-kakao" data-chat-url="${_escAttrX(c.chat_url)}" onclick="handleApplyClick(this.dataset.chatUrl)"><i class="fas fa-comment"></i> 참여 신청하기</button>`;
           } else {
-            // ★ 결정 459: 로그인 없는 인라인 신청칸을 걷었다 — 카톡 링크가 없는 옛 방식 공고는 꺼진 안내 버튼(서버도 410)
+            // ★ 결정 466: 로그인 없는 인라인 신청칸을 걷었다 — 카톡 링크가 없는 옛 방식 공고는 꺼진 안내 버튼(서버도 410)
             actionBtn = `<button class="rc-apply-btn rc-closed" disabled><i class="fas fa-comment-dots"></i> 담당자에게 문의해 주세요</button>`;
           }
 
@@ -4974,7 +4974,7 @@ function _renderRecruitPreview(json) {
 }
 
 /* ═══ 옛 방식 공고의 카톡 신청 링크 ═══
-   결정 459: 로그인 없이 이름·번호만 받던 인라인 신청칸(+ 서버 신청 입구)을 걷었다 — 남은 건 직원이 넣은 카톡 오픈채팅 주소를 여는 것뿐. */
+   결정 466: 로그인 없이 이름·번호만 받던 인라인 신청칸(+ 서버 신청 입구)을 걷었다 — 남은 건 직원이 넣은 카톡 오픈채팅 주소를 여는 것뿐. */
 function handleApplyClick(chatUrl) {
   const user = getSavedUser();
   if (!user) {

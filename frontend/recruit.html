@@ -490,7 +490,7 @@ function _rcRender(json) {
     } else {
       document.getElementById("rcEmpty").style.display = "none";
       // ★ 결정 441(L3): 「진행중」이 품절로 멈춘 공고·오늘 구매마감이 지난 공고까지 셌다 → 「지금 참여 가능」 = 카드의 띠·버튼과 같은 판정(CampCards.reviewerNow === 'join').
-      //   ★ 결정 459: 옛 방식 공고는 신청을 받지 않으므로(꺼진 버튼) 세지 않는다.
+      //   ★ 결정 466: 옛 방식 공고는 신청을 받지 않으므로(꺼진 버튼) 세지 않는다.
       const _joinNow = parts.filter(c => (window.CampCards && CampCards.reviewerNow ? CampCards.reviewerNow(c) : (c.state === "open" ? "join" : c.state)) === "join").length;
       document.getElementById("rcActiveCount").textContent = `지금 참여 가능 ${_joinNow}건`;
       container.appendChild(frag);
@@ -522,7 +522,7 @@ function _buildCard(c) {
     : "";
 
   let footerHtml = "";
-  // ★ 결정 459: 옛 방식 공고(참여형 아님)는 더 이상 이 화면에서 신청을 받지 않는다(로그인 없는 신청 창을 걷었다 — 서버도 410).
+  // ★ 결정 466: 옛 방식 공고(참여형 아님)는 더 이상 이 화면에서 신청을 받지 않는다(로그인 없는 신청 창을 걷었다 — 서버도 410).
   //   ★ 결정 435(L5)의 「왜 못 받는지」 말(정원 찼음·주말·공휴일 미게시)은 그대로 — api.js legacyRecruitBlock 한 곳.
   //   막힌 이유가 없어도 열린 버튼은 없다: 꺼진 [담당자에게 문의해 주세요](서버 거절 문구와 같은 말). 옛 api.js 캐시면 정원만 본다.
   const blk = isClosed ? null : (typeof legacyRecruitBlock === "function" ? legacyRecruitBlock(c)
