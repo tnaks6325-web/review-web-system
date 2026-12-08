@@ -15,6 +15,7 @@ function editor() {
   vm.runInContext(harness.slice(0, harness.indexOf('/* ══════════════ A.')), context);
   const table = vm.runInContext('makeTable()', context);
   table.load = name => table.run((name === 'saveRecruitPostImpl' ? 'async ' : '') + context.grab(source, name));
+  table.load('_irFail');   // 결정 472: 실패 문장 도우미(실물)
   table.dom.add('rf_channel', 'input');
   table.dom.add('rf_channel_custom', 'input');
   table.dom.add('rf_channel_btns');

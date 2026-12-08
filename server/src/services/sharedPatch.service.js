@@ -34,6 +34,8 @@ const NEXT_VERSION_SQL = `GREATEST(sync_version + 1, (EXTRACT(EPOCH FROM clock_t
 const PHASE3_SHARED_FIELDS = Object.freeze([
   'review_guide', 'special_notes', 'guide_images', 'inflow_guide', 'inflow_type', 'thumbnail_url',
   'purchase_time', 'product_url', 'purchase_channel', 'purchase_channel_custom', 'required_delivery_memo',
+  // 구매캡처 결제금액 규칙(2026-12-07) — 작업 설정 칸 2개(배송비 조건[+금액] · 사전 협의 쿠폰). 필수 배송메세지와 같은 공유 칸 묶음.
+  'shipping_fee_type', 'shipping_fee', 'agreed_coupon',
 ]);
 /** 5단계에 양방향으로 여는 금액 칸 — 상품 구성 안의 결제금액은 칸이 아니라 경로(`writablePath`)로 연다. */
 const PHASE5_SHARED_FIELDS = Object.freeze(['review_fee']);
@@ -158,6 +160,9 @@ function writablePath(row, origin) {
   const set = WRITABLE_BY_ORIGIN[origin];
   if (!set) return false;
   const m = row.meta || {};
+  /* ★ 결정 444(6b-2) — 영수증 덧붙이기·빼기 저장의 영수증 목록·총 모집·상품 장수 칸: 같은 저장 안의 영수증 판정(receiptAppendDecision)이 「영수증 말고 잠긴 칸은 안 바뀜」으로 확인하고
+     실행부가 받은 줄에만 `receiptRunOk` 가 붙는다(표시 없으면 종전처럼 막는다 · fail-closed). */
+  if (row.receiptRunOk === true) return true;
   // 7단계-④ — 상품·옵션 더하기·지우기. 더하거나 지우는 상품·옵션 안의 칸(covered)은 그 줄과 한 묶음이다.
   //   구조를 모르는 옛 인트라넷 창(noStructure)은 막는다(종전과 같은 409 — 그 창은 이 버튼이 잠겨 있어 보낼 일이 없다).
   if (m.kind === 'product' || m.kind === 'option') {
@@ -189,6 +194,9 @@ function writablePath(row, origin) {
   /* ★ 결정 414 — 예약 설정(booking) 칸: 같은 저장 안의 예약 잠금 판정(bookingLockedChanges)이 「안내용 칸(매장 주소)만 바뀜」으로 확인한 줄만 쓴다
      (`bookingOk` — 판정이 붙인다). 표시 없으면 종전처럼 막는다(fail-closed). 옵션에는 이 칸이 없다. */
   if (m.key === 'booking') return row.bookingOk === true && !String(m.parent || '').includes('|o:');
+  /* ★ 결정 438(사용자 확정 2026-11-30 Q9) — 영수증 설정(receipt) 칸: 같은 저장 안의 영수증 잠금 판정(receiptAppendDecision)이 「안내용 칸(매장 주소)만 바뀜」으로 확인한 줄만 쓴다
+     (`receiptOk` — 판정이 붙인다). 표시 없으면 종전처럼 막는다(fail-closed). 옵션에는 이 칸이 없다. */
+  if (m.key === 'receipt') return row.receiptOk === true && !String(m.parent || '').includes('|o:');
   /* ★ 결정 392(R1 · 289 「가」 범위 좁힘) — 구매수량 단계 칸은 **단계 고치기를 아는 인트라넷 새 창**(bidir.tiers=1 → 판정 행 tiersCapable)만 쓴다.
      열어도 저장 안에서 판정(qtyTiersEditVerdict — 신청 0·채운 줄 0 …)을 통과해야 실제로 쓴다. 옛 창·다른 출처 = 종전 영구 금지(quantity_tiers_locked). */
   if (m.key === 'qty_tiers') return origin === 'intranet' && row.tiersCapable === true && !String(m.parent || '').includes('|o:');
@@ -570,6 +578,9 @@ function applyWrites(theirs, mine, writes) {
     }
     // ★ 결정 414 — 예약 설정은 통째로 옮긴다(판정이 안내용 칸만 바뀐 줄에만 bookingOk 를 붙인다 · 날짜·인원·돈 방식은 저장 전에 막힘)
     else if (leaf === 'booking') { if (mp.booking === undefined) delete tp.booking; else tp.booking = JSON.parse(JSON.stringify(mp.booking)); }
+    // ★ 결정 438 — 영수증 설정은 통째로 옮긴다(예약 booking 과 같다). 판정(receiptAppendDecision)이 「안내용 칸(매장 주소)만 바뀜」으로 확인한 줄에만 `receiptOk` 가 붙고,
+    //   영수증 목록·마감 일수·모르는 키가 바뀐 저장은 같은 함수로 저장 전에 막힌다(여기까지 오지 못한다).
+    else if (leaf === 'receipt') { if (mp.receipt === undefined) delete tp.receipt; else tp.receipt = JSON.parse(JSON.stringify(mp.receipt)); }
     else if (leaf === 'url') { tp.url = mp.url; urlTouched = true; }
     else if (leaf === 'guide') { if (mp.guide === undefined) delete tp.guide; else tp.guide = mp.guide; guideTouched = true; }
     // ★ 결정 333 — 상품별 유입방식(키 없음 = 오더 전체 값을 따름 — 섞이지 않으면 인트라넷이 키를 뺀다)
@@ -1638,6 +1649,17 @@ async function projectToCampaignInTx(client, camp, next, writtenKeys, productsTo
       'UPDATE recruit_campaigns SET required_delivery_memo = $2, updated_at = NOW() WHERE id = $1 AND required_delivery_memo IS DISTINCT FROM $2', [camp.id, want]);
     if (rowCount) applied.push('required_memo');
   }
+  // 구매캡처 결제금액 규칙 — 배송비 조건·사전 협의 쿠폰(양방향 공유 칸) → 공고 칸(구매양식 판독이 매 호출 읽는 곳). 정규화는 capturePayment 단일 출처.
+  if (has('shipping_fee_type') || has('shipping_fee') || has('agreed_coupon')) {
+    const st = require('./capturePayment.service').normalizeSettings({
+      shipping_fee_type: next.shipping_fee_type, shipping_fee: next.shipping_fee, agreed_coupon: next.agreed_coupon });
+    const wantFee = st.shippingFee == null ? '' : String(st.shippingFee);
+    const { rowCount } = await client.query(
+      `UPDATE recruit_campaigns SET shipping_fee_type = $2, shipping_fee = $3, agreed_coupon = $4, updated_at = NOW()
+        WHERE id = $1 AND (shipping_fee_type IS DISTINCT FROM $2 OR shipping_fee IS DISTINCT FROM $3 OR agreed_coupon IS DISTINCT FROM $4)`,
+      [camp.id, st.shippingType, wantFee, st.agreedCoupon]);
+    if (rowCount) applied.push('shipping_coupon');
+  }
   if (extra.quantityChanged) {
     const r = await _projectQuantityInTx(client, camp, extra.prev || {}, next, { preferRetireIds: structureOut && structureOut.preferRetireIds, r1: extra.r1 === true,
       origin: extra.origin || '', actor: extra.actor || '' });
@@ -1922,10 +1944,16 @@ function _optionCountIntent(wo, mine) {
   } catch (_) { return false; }
 }
 
+/** 영수증 파일 번호 목록 → 비교용 글자(순서 무시). 응답·로그에 싣지 않는다. */
+const _receiptKey = list => [...list].map(String).sort().join('\n');
+
 async function applySharedPatch(p, inTxClient = null) {
   if (String(process.env.BIDIR_HARD_OFF || '').trim() === '1') return { status: 503, body: { ok: false, code: 'bidir_off', error: '양방향 동기화가 꺼져 있습니다.' } };
   const managerOnly = p && p.managerOnly === true && ['rw_manager', 'intranet_manager'].includes(p.origin);
   const lrq = require('./linkedRecruitQuota.service');
+  /* ★ 결정 444(6b-2) — 영수증 덧붙이기·빼기를 같은 트랜잭션 안에서 실행한다(원본 수정의 연결 오더 길만 넘긴다 · 바깥 트랜잭션(inTxClient)은 이 단계에서 받지 않는다 — 그쪽 잠금 순서를 모른다). */
+  const receiptRun = (p && p.receiptRun && !inTxClient) ? p.receiptRun : null;
+  const receiptIntent = !!receiptRun;
   const client = inTxClient || await (p.db || getPool()).connect();
   const _abort = async (_client, status, body) => {
     if (!inTxClient) { try { await client.query('ROLLBACK'); } catch (_) { /* noop */ } }
@@ -2036,6 +2064,12 @@ async function applySharedPatch(p, inTxClient = null) {
       if (p.managerCommitHook) await p.managerCommitHook(client, saved);
       if (!inTxClient) await client.query('COMMIT');
       return { status: 200, body: { ok: true, data: saved, sync_version: Number(saved.sync_version), applied: ['work_manager'], manager_only: true } };
+    }
+    /* ★★ 결정 444(6b-2) — 영수증 덧붙이기·빼기는 **공고 행보다 먼저** 탭 잠금을 잡는다(탭 → 공고 · 결정 392·439 와 같은 방향). 잠금 순서 = L1 → 작업오더 행 → 탭 → 공고 행 → 빼는 영수증 줄 →
+       (별도 문장) 간 영수증 재확인 → 작업표 줄 → 공고 총원. 참여 신청은 공고 행 → 영수증 줄(SKIP LOCKED — 기다리지 않는다)이라 기다림 순환이 없다. */
+    if (receiptIntent) {
+      if (!wo.linked_tab_sheet_id || !wo.linked_tab_name) return await _abort(client, 409, { ok: false, code: 'receipt_pool_missing', error: '영수증 작업표를 찾지 못해 저장하지 않았습니다. 잠시 뒤 다시 시도해 주세요.' });
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`sheetless_worktable:${wo.linked_tab_sheet_id}:${wo.linked_tab_name}`]);
     }
     const peek = await lrq.liveCampaignForWorkOrders(client, [wo.id]);                          // 보관(마감) 공고 제외
     let camp = null;
@@ -2154,6 +2188,48 @@ async function applySharedPatch(p, inTxClient = null) {
         _bkRows.forEach(w => { if (_bkLeaf(w)) w.bookingOk = true; });
       }
     }
+    let receiptEdit = false;   // 결정 444(6b-2) — 이 저장이 영수증 덧붙이기·빼기를 실행하나(아래 영수증 판정이 켠다)
+    /* ★★ 영수증리뷰(결정 438 · 완화 금지 · 사용자 확정 Q9) — 예약 잠금의 짝. 판정 = receiptPool.receiptAppendDecision 단일 출처(원본 수정·옛 수정·관리자 수정과 같은 함수 · 같은 문구).
+       이 저장을 그대로 적용한 **다음 상태**로 비교한다(쓰기 전 · applyWrites 로 계산만). 매장 주소만 바뀐 줄에만 `receiptOk` 를 붙여 영수증 설정 칸(receipt)을 옮긴다.
+       ★ 덧붙이기·「안 간 영수증 빼기」는 6a 에서 실행하지 않는다(6b) — 어느 출처로 와도 같은 「아직 못 함」 409 · receipt 칸을 보내는데 영수증 작업이 아니면 막는다(fail-closed). */
+    {
+      const _rcRows = [...plan.writes, ...plan.conflicts];
+      const _rcLeaf = w => w.meta && w.meta.kind === 'leaf' && w.meta.key === 'receipt';
+      if (CANON.workKind(theirs.work_kind) === 'receipt' || _rcRows.some(_rcLeaf)) {
+        const rcp = require('../utils/receiptPool');
+        const r = CANON.workKind(theirs.work_kind) === 'receipt'
+          ? rcp.receiptAppendDecision({ ...wo, ...theirs }, { ...wo, ...theirs, ...applyWrites(theirs, p.mine, _rcRows).next },
+            receiptRun && receiptRun.removeIds.length ? { unassignedFileIds: receiptRun.candidates } : undefined)
+          : { locked: ['receipt_shape'], invalid: [], append: [], remove: [] };
+        let pending = !r.locked.length && !r.invalid.length && (r.append.length > 0 || r.remove.length > 0);
+        if (receiptRun && !r.locked.length && !r.invalid.length) {
+          /* ★ 결정 444(6b-2 · PR #1908 리뷰) — 원본 수정 길이 미리 판정한 덧붙이기·빼기 계획과, 오더 행을 잠근 뒤 합친 다음 상태에서 다시 낸 판정이 **같은 영수증들**일 때만 실행한다.
+             ★★ 판정이 pending 이든 아니든 **늘** 대조한다 — 합친 결과에 영수증 변경이 없는데(상품 칸을 버린 저장 `skip_products` · 기준 버전이 옛것인 창 등) 요청엔 있었다면
+             조용히 200(원본 번호만 오름 · 영수증은 그대로)이 되기 때문이다. 다르면 쓰기 전에 통째로 거절(fail-closed · 쓰기 0 · 원본 번호 그대로). 판정 단일 출처 = receiptAppendDecision. */
+          if (_receiptKey(r.append.map(x => x.fileId)) !== _receiptKey(receiptRun.appendIds) || _receiptKey(r.remove.map(x => x.fileId)) !== _receiptKey(receiptRun.removeIds)) {
+            return await _abort(client, 409, { ok: false, code: 'receipt_source_changed', sync_version: curVersion, error: rcp.RECEIPT_EDIT_MESSAGES.source_changed });
+          }
+          if (pending) { receiptEdit = true; pending = false; }
+        }
+        if (r.locked.length || r.invalid.length || pending) {
+          return await _abort(client, 409, { ok: false, code: 'receipt_source_locked', sync_version: curVersion,
+            fields: _rcRows.filter(w => _rcLeaf(w) || (w.meta && w.meta.kind === 'field' && w.meta.key === 'recruit_count') || w.rename || (w.meta && w.meta.key === 'base'))
+              .map(w => ({ path: w.path, label: _label(w) })), receipt_locked: r.locked, receipt_invalid: r.invalid,
+            ...(pending ? { receipt_append_pending: true } : {}),
+            error: rcp.receiptLockMessage({ locked: r.locked, invalid: r.invalid, pending }) });
+        }
+        _rcRows.forEach(w => {
+          if (_rcLeaf(w)) w.receiptOk = true;
+          // 영수증 실행 저장 — 영수증 목록(receipt 칸) · 총 모집(recruit_count) · 상품 장수(base 칸)는 영수증 실행부가 받은 줄만 쓴다(그 밖은 종전 판정 그대로)
+          if (receiptEdit && w.meta && ((w.meta.kind === 'field' && w.meta.key === 'recruit_count') || (w.meta.kind === 'leaf' && (w.meta.key === 'receipt' || w.meta.key === 'base') && !String(w.meta.parent || '').includes('|o:')))) w.receiptRunOk = true;
+        });
+      }
+    }
+
+    // ★★★ 결정 444(PR #1908 리뷰) — 영수증 실행 계획이 있는데 위 판정이 실행으로 이어지지 않았으면(영수증 작업이 아니라서 판정을 건너뜀 등) 쓰기 전에 거절한다(fail-closed)
+    if (receiptRun && !receiptEdit) {
+      return await _abort(client, 409, { ok: false, code: 'receipt_source_changed', sync_version: curVersion, error: require('../utils/receiptPool').RECEIPT_EDIT_MESSAGES.source_changed });
+    }
 
     /* ★ 배포 순서 안전장치(5단계 · 검토 2026-10-20) — 금액을 모르는 옛 인트라넷(저장 본문에 `bidir.money` 표시 없음)은 리뷰비·상품 금액을
        인트라넷 사본 값(리뷰웹에서 바뀐 금액을 못 받은 옛 값)으로 늘 다시 보낸다. 그대로 쓰면 저장할 때마다 리뷰웹 금액이 옛 값으로 되돌아간다.
@@ -2181,21 +2257,28 @@ async function applySharedPatch(p, inTxClient = null) {
     }
     // ★ 7단계-② 같은 장치 — 인원을 모르는 인트라넷(`bidir.counts` 없음)은 잠긴 인원 칸의 옛 사본 값을 다시 보낸다 → 인원 경로는 받지 않는다(기록)
     if (p.origin === 'intranet' && p.countsCapable === false) {
-      const dq = [...plan.writes, ...plan.conflicts].filter(_isQuantityPath).map(w => w.path);
+      const _dropQ = w => _isQuantityPath(w) && !w.receiptRunOk;   // 영수증 실행 저장의 총 모집·상품 장수는 영수증 수가 정한다 — 인원을 모르는 창이어도 버리지 않는다(실행부가 영수증 수와 맞는지 확인한다)
+      const dq = [...plan.writes, ...plan.conflicts].filter(_dropQ).map(w => w.path);
       if (dq.length) {
-        plan.writes = plan.writes.filter(w => !_isQuantityPath(w));
-        plan.conflicts = plan.conflicts.filter(w => !_isQuantityPath(w));
+        plan.writes = plan.writes.filter(w => !_dropQ(w));
+        plan.conflicts = plan.conflicts.filter(w => !_dropQ(w));
         logger.info(`[bidir/apply] ${wo.id} 인원을 모르는 옛 인트라넷 저장 — 인원 칸은 받지 않음: ${dq.join(', ')}`);
       }
     }
     // ★ 7단계-③ 같은 장치 — 주말을 모르는 인트라넷(`bidir.weekends` 없음)은 잠긴 주말 칸의 옛 사본 값을 다시 보낸다 → 받지 않는다(기록)
-    if (p.origin === 'intranet' && p.weekendsCapable === false) {
+    /* ★ 결정 459(+ 예약리뷰 후속) — 영수증·예약리뷰 오더는 인트라넷이 날짜 칸(주말 제외·제외일 · 영수증은 시작일도)을 본문에서 뺀다(REVIEW_ORDER_RECEIPT_OMIT_FIELDS · REVIEW_ORDER_BOOKING_OMIT_FIELDS)
+       그런데 주말을 아는 창(bidir.weekends=1)이라 빠진 칸이 「비우기」로 읽혀 원본 수정이 통째로 409 field_not_editable(주말 제외)로 막혔다(연결 오더 전부 — 주소만 고쳐도).
+       이 종류의 인트라넷 저장은 주말 칸을 비교·쓰기에서 뺀다. 판정 = `workKind.workKindOmitsDateFields` **한 곳**(영수증용·예약용 사본 금지).
+       영수증은 주말 제외가 작업표 줄에 영향이 없고(438·444 잠금 표는 날짜 칸을 잠그지 않는다), 예약은 자리표가 업체가 정한 날짜표대로 깔려 주말 칸을 읽지 않는다(407·414 —
+       날짜·날짜별 인원 잠금은 위의 bookingLockedChanges 가 이미 먼저 판정했다 · 이 줄은 그 판정을 건드리지 않는다). 다른 종류의 주말 판정은 그대로. */
+    const _recvNoDates = p.origin === 'intranet' && require('../utils/workKind').workKindOmitsDateFields(CANON.workKind(theirs.work_kind || wo.work_kind));
+    if (p.origin === 'intranet' && (p.weekendsCapable === false || _recvNoDates)) {
       const isW = w => w.meta && w.meta.kind === 'field' && PHASE7W_SHARED_FIELDS.includes(w.meta.key);
       const dw = [...plan.writes, ...plan.conflicts].filter(isW).map(w => w.path);
       if (dw.length) {
         plan.writes = plan.writes.filter(w => !isW(w));
         plan.conflicts = plan.conflicts.filter(w => !isW(w));
-        logger.info(`[bidir/apply] ${wo.id} 주말을 모르는 옛 인트라넷 저장 — 주말 칸은 받지 않음`);
+        logger.info(`[bidir/apply] ${wo.id} ${p.weekendsCapable === false ? '주말을 모르는 옛 인트라넷 저장' : '영수증·예약 오더(날짜 칸 없음)'} — 주말 칸은 받지 않음`);
       }
     }
     let droppedMoney = [];
@@ -2431,6 +2514,24 @@ async function applySharedPatch(p, inTxClient = null) {
     }
     if (derived.summaryKept) logger.info(`[bidir/apply] ${wo.id} 상품 요약 문장은 옛 문장 유지(${derived.summaryKept}) — 결제금액만 바뀜`);
 
+    /* ★★★ 결정 444(6b-2) — 영수증 덧붙이기·빼기 실행: 원본 수정 길이 넘긴 **같은 실행부**를 이 트랜잭션 안에서 부른다(오더 UPDATE 앞 · 종전 길의 훅과 같은 자리).
+       줄·묶음·삭제·공고 총원이 하나라도 실패하면 아래 오더 UPDATE·스냅숏·보낼 거리까지 전부 ROLLBACK(원본 번호·sync_version 도 그대로 → 같은 번호로 재전송 가능).
+       총 모집 = 합친 다음 상태의 값(= 영수증 장수 — 어긋나면 실행부가 던진다). 인원 투영(_projectQuantityInTx)은 아래에서 건너뛴다 — 공고 총원·작업표 줄은 이 실행부가 영수증 번호대로 맞춘다. */
+    if (receiptEdit) {
+      /* 실제로 쓸 상태(next — 버림·합치기를 다 거친 값)로 한 번 더 — 요청한 영수증 변경이 거기 그대로 있고(상품 칸이 실제로 쓰인다) 다른 잠긴 칸이 안 바뀌었는지 */
+      const rcp3 = require('../utils/receiptPool');
+      const r3 = rcp3.receiptAppendDecision({ ...wo, ...theirs }, { ...wo, ...theirs, ...next }, receiptRun.removeIds.length ? { unassignedFileIds: receiptRun.candidates } : undefined);
+      if (r3.locked.length || r3.invalid.length || !productsTouched || _receiptKey(r3.append.map(x => x.fileId)) !== _receiptKey(receiptRun.appendIds) || _receiptKey(r3.remove.map(x => x.fileId)) !== _receiptKey(receiptRun.removeIds)) {
+        return await _abort(client, 409, { ok: false, code: 'receipt_source_changed', sync_version: curVersion, error: rcp3.RECEIPT_EDIT_MESSAGES.source_changed });
+      }
+      const _rcTotal = Math.max(0, Math.floor(Number(next.recruit_count) || 0));
+      try { await receiptRun.apply(client, wo, _rcTotal, next.product_options_json); }
+      catch (e) {
+        if (e && e.receiptEdit) return await _abort(client, e.status || 409, { ok: false, code: e.code, sync_version: curVersion, error: e.message, ...(e.extra || {}) });
+        throw e;
+      }
+    }
+
     // ── 오더 쓰기(쓴 칸 + 함께 쓰는 칸) ──
     const sets = []; const params = [wo.id];
     const add = v => { params.push(v); return `$${params.length}`; };
@@ -2469,12 +2570,20 @@ async function applySharedPatch(p, inTxClient = null) {
     if (!upd.length) return await _abort(client, 409, { ok: false, code: 'version_race', error: '같은 오더의 다른 저장이 먼저 처리됐습니다. 다시 시도해 주세요.' });
     const saved = upd[0];
     const newVersion = Number(saved.sync_version);
+    // ★ 결정 444(PR #1908 리뷰) — 영수증 실행: 실제로 쓰인 오더 행의 영수증 목록이 방금 맞춘 묶음과 같은지 마지막으로 본다(다르면 통째 ROLLBACK)
+    if (receiptEdit) {
+      try { await receiptRun.afterUpdate(client, saved); }
+      catch (e) {
+        if (e && e.receiptEdit) return await _abort(client, e.status || 409, { ok: false, code: e.code, sync_version: curVersion, error: e.message, ...(e.extra || {}) });
+        throw e;
+      }
+    }
 
     // ── 공고 반영(같은 트랜잭션) ──
     let campaign = { applied: [] };
     if (camp && !recArchived && (plan.writes.length || rec)) {   // 결정 312: 보관 공고에는 쓰지 않는다
       campaign = await projectToCampaignInTx(client, camp, next, writtenKeys, productsTouched,
-        { prev: theirs, payTouched, urlTouched: urlTouched || !!(rec && recPlan.force.urlTouched), guideTouched, inflowUnitTouched: inflowUnitTouched || !!(rec && recPlan.force.inflow), quantityChanged: quantityChanged || !!(rec && recPlan.force.quantity), structureTouched, structure, reviewTypeChanged: reviewTypeWritten || writtenKeys.has('review_type_mix'), actor: p.actor || p.origin,
+        { prev: theirs, payTouched, urlTouched: urlTouched || !!(rec && recPlan.force.urlTouched), guideTouched, inflowUnitTouched: inflowUnitTouched || !!(rec && recPlan.force.inflow), quantityChanged: (quantityChanged && !receiptEdit) || !!(rec && recPlan.force.quantity), structureTouched, structure, reviewTypeChanged: reviewTypeWritten || writtenKeys.has('review_type_mix'), actor: p.actor || p.origin,
           r1: tiersTouched === true, origin: p.origin });
       if (campaign.reject) {
         const { campaignSyncNotice } = require('./campaignPayAmountSync.service');

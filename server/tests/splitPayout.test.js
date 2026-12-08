@@ -59,7 +59,9 @@ async function t(name, fn) {
     assert.match(ps, /\n    `NOT EXISTS \(SELECT 1 FROM reviewer_participations p WHERE/);
   });
   await t('2c ★ 우리 원장 잠금 예외 — 업체가 비운 기록은 정정이 아니고, split 후보에서는 예외 없음', () => {
-    assert.match(ps, /AND \(\$\{inSplit\} OR NOT EXISTS \(/);
+    // 결정 452 — 같은 조건이 paymentRecordLockSql 한 곳으로 옮겨졌다(피드와 공유). 검사 의미 불변: split 이면 예외 없음 + 입금 대상 목록이 inSplit 을 넘긴다
+    assert.match(ps, /AND \(\$\{splitSql\} OR NOT EXISTS \(/);
+    assert.match(ps, /paymentRecordLockSql\(inSplit\)/);
     assert.match(ps, /AND left\(COALESCE\(pe\.created_by, ''\), 3\) <> '업체#'/);
   });
   await t('2d 회차 — 화면이 본 입금 방식 대조(split 이면 필수) · 잠금 안 재확인 · 제품비 0 박제', () => {

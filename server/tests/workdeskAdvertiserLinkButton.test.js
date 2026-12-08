@@ -1,4 +1,5 @@
 'use strict';
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 /**
  * workdeskAdvertiserLinkButton.test.js — 작업보드 [🏢 광고주링크] (사용자 요청 2026-10-09)
  * 이 작업의 소유 업체(광고주) 접속 링크를 즉시 복사한다. 링크는 업체관리의 「광고주 접속 링크」와 같은 것.
@@ -19,7 +20,7 @@ function harness(cur, apiResult, copyOk = true) {
   const log = { alerts: [], ok: [], popup: [], calls: [], copied: [] };
   const ctx = {
     STATE: { cur }, location: { origin: 'https://review-web-system.pages.dev' },
-    toast: m => log.alerts.push('toast:' + m), alert: m => log.alerts.push(m),
+    toast: m => log.alerts.push('toast:' + m), alert: m => log.alerts.push(m), ...wdErrSandbox({ onErr: m => log.alerts.push('toast:' + m) }),
     api: async (url, o) => { log.calls.push([url, JSON.parse(o.body)]); if (apiResult instanceof Error) throw apiResult; return apiResult; },
     _copyText: async t => { log.copied.push(t); return copyOk; },
     _shareLinkOk: (m, sub) => log.ok.push([m, sub]), _shareLinkPopup: (...a) => log.popup.push(a),

@@ -36,6 +36,27 @@ const CANCEL_REASONS = [
   { key: 'price', label: '화면과 가격이 달라요' },
   { key: 'personal', label: '개인 사정으로 진행이 어려워요' },
 ];
+/** ★ 결정 438(Q7 ①) — 영수증리뷰 줄의 사유 선택지: 「품절」을 뺀다(서버가 목록을 만들고 화면은 그대로 그린다 · 받는 쪽도 같은 목록으로 거절한다). */
+const RECEIPT_CANCEL_REASONS = CANCEL_REASONS.filter(r => r.key !== 'soldout');
+/** 영수증 줄 취소 창 문구(서버가 싣는다 — 화면에 문구 사본 0). */
+const RECEIPT_CANCEL_COPY = Object.freeze({
+  title: '참여를 취소할까요?',
+  warn: '받은 영수증은 다른 분께 넘어가고 작업 명단에서도 빠집니다.',
+  go: '참여 취소하기',
+  doneTitle: '참여가 취소되었습니다',
+  doneBody: ['받은 영수증은 다른 분께 넘어가고', '작업 명단에서도 빠졌어요.'],
+});
+/** ★ 결정 457(M4) — 예약리뷰 줄의 사유 선택지: 「품절」·「가격」을 뺀다(예약에는 사 올 상품이 없다 · 영수증 438 Q7 과 같은 방식 — 서버가 목록을 만들고 화면은 그대로 그린다 · 받는 쪽도 같은 목록으로 거절한다).
+ *  ★ 새 판정을 세우지 않는다 — 영수증처럼 「이 줄이 예약 탭인가」(bookingSlots.isBookingTab)는 호출부(라우트)가 정하고 `kind:'booking'` 으로 넘긴다. */
+const BOOKING_CANCEL_REASONS = CANCEL_REASONS.filter(r => r.key === 'personal');
+/** 예약 줄 취소 창 문구(서버가 싣는다 — 화면에 문구 사본 0). */
+const BOOKING_CANCEL_COPY = Object.freeze({
+  title: '예약을 취소할까요?',
+  warn: '제출한 예약내역이 무효가 되고 예약 자리는 다른 분께 넘어갑니다. 작업 명단에서도 빠집니다.',
+  go: '예약 취소하기',
+  doneTitle: '예약이 취소되었습니다',
+  doneBody: ['예약 자리는 다른 분께 넘어가고', '작업 명단에서도 빠졌어요.'],
+});
 function cancelReasonLabel(key) {
   const r = CANCEL_REASONS.find(x => x.key === String(key || ''));
   return r ? r.label : '';
@@ -87,10 +108,18 @@ async function assessReviewerCancel(db, { sheetId, tabName, rowIndex } = {}) {
  * 실제 취소. 게이트를 **다시 통과시킨 뒤**(TOCTOU) 작업보드와 같은 실행부를 부른다.
  * 로그·1:1문의 안내는 **커밋 뒤**에 하고, 실패해도 취소를 되돌리지 않는다(이미 끝난 일).
  */
-async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', reviewerName = '', reasonKey = '', reasonEtc = '', pool } = {}) {
+async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', reviewerName = '', reasonKey = '', reasonEtc = '', pool,
+  kind = '', expectedOrderSubmissionId = null } = {}) {
   const db = pool || require('../db/pool');
   const gate = await assessReviewerCancel(db, { sheetId, tabName, rowIndex });
   if (!gate.cancelable) return { ok: false, code: gate.reason, error: gate.message };
+  /* ★ 결정 434(2026-11-28 ①) — 영수증리뷰 참여 취소는 라우트가 그 참여의 주문 번호를 함께 준다. 그 줄에 앉은 주문이 다르면(줄이 바뀜)
+       지우지 않는다(남의 줄을 지목하지 못한다 — fail-closed). 옛 호출부(주문취소 창구)는 넘기지 않아 동작 불변. */
+  if (expectedOrderSubmissionId && String(gate.orderSubmissionId || '') !== String(expectedOrderSubmissionId)) {
+    return { ok: false, code: 'no_row', error: CANCEL_BLOCK_REASONS.no_row };
+  }
+  const isReceipt = kind === 'receipt';
+  const isBooking = kind === 'booking';   // ★ 결정 457(M4) — 예약리뷰 줄: 품절·가격 신고로 세지 않는다(영수증과 같은 길)
 
   const label = cancelReasonLabel(reasonKey);
   const etc = String(reasonEtc || '').trim().slice(0, 200);
@@ -100,7 +129,8 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
   const by = `reviewer:${String(phone8 || '').slice(-4)}`;
   /* ★ `actorRole` 을 넘기지 않는다 — 그 게이트는 "담당자가 남의 구매기록을 지우는" 경우를 막는
        것이고, 여기는 **본인 것**이다(소유권은 라우트가 강한 키로 이미 확인했다). */
-  const out = await trackB.hideWorkdeskRow({ sheetId, tabName, rowId: gate.rowId, by });
+  // ★ requireNoReview — 판정(assess)과 실행 사이에 리뷰가 들어와도 지우지 않는다(잠근 줄에서 다시 본다 · 결정 434 2026-11-28 ①).
+  const out = await trackB.hideWorkdeskRow({ sheetId, tabName, rowId: gate.rowId, by, requireNoReview: true });
   if (!out || out.ok !== true) {
     return { ok: false, code: (out && out.error) || 'cancel_failed', error: CANCEL_BLOCK_REASONS[(out && out.error)] || '취소하지 못했습니다. 잠시 후 다시 시도해주세요.' };
   }
@@ -115,7 +145,11 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
       severity: 'info',
       // ★ resolved=true — 담당자가 손볼 것이 없는 '사실 기록'이다(미확인 알림으로 쌓지 않는다).
       resolved: true,
-      message: `${reviewerName || '리뷰어'} 님이 주문을 취소했습니다${reasonText ? ` — ${reasonText}` : ''}`,
+      message: isReceipt
+        ? `${reviewerName || '리뷰어'} 님이 영수증리뷰 참여를 취소했습니다(리뷰 전 — 영수증은 다음 참여자에게 갑니다)`
+        : isBooking
+        ? `${reviewerName || '리뷰어'} 님이 예약리뷰 참여를 취소했습니다${reasonText ? ` — ${reasonText}` : ''}`
+        : `${reviewerName || '리뷰어'} 님이 주문을 취소했습니다${reasonText ? ` — ${reasonText}` : ''}`,
       context: { rowIndex: Number(rowIndex), reasonKey: String(reasonKey || ''), reasonEtc: etc },
       orderSubmissionId: gate.orderSubmissionId,
     });
@@ -127,9 +161,17 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
     const note = await csBridge.postAdminNotice({
       sheetId, tabName, rowIndex: Number(rowIndex), reviewerName, phone8,
       by: '시스템',
-      message: `주문취소가 접수되었습니다${reasonText ? `\n사유: ${reasonText}` : ''}\n\n`
-        + '구매양식 제출이 무효 처리되고 작업 명단에서도 빠졌어요.\n'
-        + '착오가 있거나 다시 진행하고 싶으시면 이 채팅으로 알려주세요.',
+      message: isReceipt
+        ? '영수증리뷰 참여 취소가 접수되었습니다\n\n'
+          + '받은 영수증은 다른 분께 넘어가고 작업 명단에서도 빠졌어요.\n'
+          + '착오가 있거나 다시 진행하고 싶으시면 이 채팅으로 알려주세요.'
+        : isBooking
+        ? `예약 취소가 접수되었습니다${reasonText ? `\n사유: ${reasonText}` : ''}\n\n`
+          + '제출한 예약내역이 무효 처리되고 예약 자리는 다른 분께 넘어갔어요. 작업 명단에서도 빠졌어요.\n'
+          + '착오가 있거나 다시 진행하고 싶으시면 이 채팅으로 알려주세요.'
+        : `주문취소가 접수되었습니다${reasonText ? `\n사유: ${reasonText}` : ''}\n\n`
+          + '구매양식 제출이 무효 처리되고 작업 명단에서도 빠졌어요.\n'
+          + '착오가 있거나 다시 진행하고 싶으시면 이 채팅으로 알려주세요.',
     });
     notified = !!note;
   } catch (e) { logger.warn(`[reviewer-cancel] 문의방 안내 실패(무시): ${(e && e.message) || e}`); }
@@ -137,7 +179,8 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
   /* ★ 결정 229: "품절이라 구매하지 못했어요" = 품절 신고 — 다른 리뷰어 2명이면 그 상품을 자동으로 멈추고 관리자 전원에게 알린다.
        커밋 뒤 후처리(실패해도 취소는 유효) · 판정·쓰기는 campaignOptionPause 단일 출처. */
   let soldout = null;
-  if (String(reasonKey || '') === 'soldout') {
+  // ★ 결정 438(사용자 확정 2026-11-30 Q7 ①) — 영수증리뷰 줄의 취소는 품절 신고로 세지 않는다(2명이면 공고가 자동으로 멈춘다 — 영수증 공고에는 멈출 상품이 없고, 영수증은 다음 분께 간다).
+  if (!isReceipt && !isBooking && String(reasonKey || '') === 'soldout') {
     try {
       const r = await require('./campaignOptionPause.service').recordSoldoutReport({ orderSubmissionId: gate.orderSubmissionId, phone8, pool: db });
       soldout = r && r.action ? r.action : null;
@@ -146,7 +189,8 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
   /* ★ 결정 266: "화면과 가격이 달라요" = 가격 신고 — 다른 리뷰어 2명이면 관리자 전원 팝업(금액은 사람이 고친다 · 자동 변경 없음).
        커밋 뒤 후처리(실패해도 취소는 유효) · 판정·쓰기는 campaignPriceReport 단일 출처. */
   let priceReport = null;
-  if (String(reasonKey || '') === 'price') {
+  // 결정 438 — 영수증 줄에는 가격이 없다(가격 신고로 세지 않는다)
+  if (!isReceipt && !isBooking && String(reasonKey || '') === 'price') {
     try {
       const r = await require('./campaignPriceReport.service').recordPriceReport({ orderSubmissionId: gate.orderSubmissionId, phone8, pool: db });
       priceReport = r && r.action ? r.action : null;
@@ -157,4 +201,4 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
   return { ok: true, logged, notified, orderSubmissionId: gate.orderSubmissionId };
 }
 
-module.exports = { CANCEL_REASONS, CANCEL_BLOCK_REASONS, cancelReasonLabel, assessReviewerCancel, cancelOrderByReviewer };
+module.exports = { CANCEL_REASONS, RECEIPT_CANCEL_REASONS, RECEIPT_CANCEL_COPY, BOOKING_CANCEL_REASONS, BOOKING_CANCEL_COPY, CANCEL_BLOCK_REASONS, cancelReasonLabel, assessReviewerCancel, cancelOrderByReviewer };

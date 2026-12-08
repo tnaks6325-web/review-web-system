@@ -26,9 +26,11 @@ const { logger } = require('../utils/logger');
 
 /* ── 정규화 헬퍼 ─────────────────────────────────────────── */
 
-/** 이름 정규화: 공백 제거 + trim (한글 이름 비교용) */
+/** 이름 정규화: NFC(완성형) + 공백 제거 + trim (한글 이름 비교용)
+ *  ★ 결정 448 리뷰 보강 — 로그인표 이름은 NFC 로 돌려주므로(utils/reviewerName) 저장된 NFD 이름과도 같은 이름으로 본다.
+ *    글자 조합만 정리한다(표준 동등) — 다른 이름이 같아지지 않는다. 이름 비교의 단일 출처 — 사본 금지. */
 function normName(s) {
-  return String(s || '').replace(/\s+/g, '').trim();
+  return String(s || '').normalize('NFC').replace(/\s+/g, '').trim();
 }
 
 /** 전화 정규화: 숫자만 남기고 뒤 8자리 */
@@ -212,7 +214,7 @@ function findSubAccount(subs, name, phone8) {
  *   가린 번호는 구매양식 명의 확인이 "내 번호로 채움 → 확인"(reviewerOrderIdentity)으로 따로 다룬다.
  * ★ 구매양식의 두 판정(옛 판정 resolveOrderIdentity · 참여 명의 확인 evaluateSelectedIdentity)이 함께 쓴다 — 사본 금지.
  */
-const OWNER_PHONE_MASK_RE = /[*＊●○◯◉•·xX]/;
+const { LOOSE_CHAR_RE: OWNER_PHONE_MASK_RE, keepWithMask } = require('../utils/maskedText');   // 결정 475 — 가림 글자 단일 출처
 function isOwnerPhoneRecipient(ownerPhone, orderPhone) {
   const raw = String(orderPhone || '');
   if (!raw.trim() || OWNER_PHONE_MASK_RE.test(raw)) return false;
@@ -228,7 +230,7 @@ function isOwnerPhoneRecipient(ownerPhone, orderPhone) {
 function isMaskedOwnerPhone(ownerPhone, orderPhone) {
   const raw = String(orderPhone || '');
   if (!OWNER_PHONE_MASK_RE.test(raw)) return false;
-  const a = raw.replace(/[^0-9*＊●○◯◉•·xX]/g, '');
+  const a = keepWithMask(raw, '0-9');
   const own = String(ownerPhone || '').replace(/\D/g, '');
   if (own.length < 10 || a.length !== own.length) return false;
   let visibleTail = 0;

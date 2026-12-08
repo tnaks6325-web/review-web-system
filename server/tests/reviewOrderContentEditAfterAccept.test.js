@@ -124,7 +124,9 @@ const ALLOWED = ['title', 'manager_name', 'product_url', 'inflow_keyword',
   //   (회귀가드 `inflowSourceEdit` 가 작업표 코드에 참조 0건을 고정한다).
   'inflow_type', 'purchase_time',
   // ★ 결정 287(사용자 확정 2026-10-24 계획 「진행해」) — 구매양식 제출 검사의 기준 글자. 작업표 계산은 이 칸을 보지 않는다(아래 ③-2 가 고정).
-  'required_delivery_memo'];
+  'required_delivery_memo',
+  // ★ 구매캡처 결제금액 규칙(사용자 확정 2026-12-07 「접수 뒤에도 고칠 수 있게」) — 판독 계산·안내용 설정이라 작업표 계산이 보지 않는다(③-3 이 고정).
+  'shipping_fee_type', 'shipping_fee', 'agreed_coupon'];
 const BLOCKED_SAMPLES = {
   recruit_count: 500, daily_count: 99, start_date: '2026-12-25',
   review_fee: 1, purchase_channel: '쿠팡', review_type: '텍스트', delivery_type: '빈박스',
@@ -151,6 +153,7 @@ async function run() {
       thumbnail_url: 'https://api.example.com/api/order/guide-image/1AbCdEfGhIjKlMnOp',   // ★ 163
       inflow_type: 'guide', purchase_time: '오후 2시 ~ 5시',   // ★ 사용자 확정 2026-09-22 — 작업표 무관
       required_delivery_memo: '00',   // ★ 결정 287
+      shipping_fee_type: 'paid', shipping_fee: '2500', agreed_coupon: 'has',   // ★ 결제금액 규칙(2026-12-07) — 작업표 무관
     });
     const { res } = await call(baseOrder(), body);
     assert.strictEqual(res.statusCode, 200, 'body=' + JSON.stringify(res.body));
@@ -218,6 +221,12 @@ async function run() {
   await t('③-2 필수 배송메세지는 작업표 계산이 보지 않는다(결정 287 — 허용 칸 자격)', async () => {
     for (const f of ['src/utils/worktablePlan.js', 'src/services/sheetlessOrder.service.js', 'src/services/campaignPlan.service.js']) {
       assert.ok(!/required_delivery_memo/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')), f + ' 가 필수 배송메세지를 읽는다 — 허용 칸 자격이 없어진다');
+    }
+  });
+
+  await t('③-3 배송비 조건·금액·사전 협의 쿠폰은 작업표 계산이 보지 않는다(결제금액 규칙 2026-12-07 — 허용 칸 자격)', async () => {
+    for (const f of ['src/utils/worktablePlan.js', 'src/services/sheetlessOrder.service.js', 'src/services/campaignPlan.service.js']) {
+      assert.ok(!/shipping_fee_type|agreed_coupon/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')), f + ' 가 배송비 조건·협의 쿠폰을 읽는다 — 허용 칸 자격이 없어진다');
     }
   });
 

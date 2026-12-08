@@ -436,21 +436,43 @@ const _uploadProgress = {
           <div id="_upBar" style="height:100%;width:0%;background:linear-gradient(90deg,#6366f1,#8b5cf6);border-radius:8px;transition:width .3s ease"></div>
         </div>
         <div id="_upPct" style="font-size:12px;color:#64748b">0%</div>
-        <div style="font-size:11px;color:#94a3b8;margin-top:8px">네트워크 상태에 따라 시간이 걸릴 수 있습니다</div>
+        <div id="_upHint" style="font-size:11px;color:#94a3b8;margin-top:8px">네트워크 상태에 따라 시간이 걸릴 수 있습니다</div>
+        <button type="button" id="_upCancel" style="display:none;margin-top:14px;width:100%;padding:10px 14px;border-radius:10px;border:1.5px solid #d2d2d7;background:#fff;color:#1d1d1f;font-size:14px;font-weight:600;cursor:pointer">멈추고 다시 하기</button>
       </div>`;
     document.body.appendChild(overlay);
     this._el = overlay;
     this._bar = overlay.querySelector('#_upBar');
     this._text = overlay.querySelector('#_upText');
     this._pct = overlay.querySelector('#_upPct');
+    this._hint = overlay.querySelector('#_upHint');
+    this._cancel = overlay.querySelector('#_upCancel');
+    this._cancel.onclick = () => { const f = this._onCancel; this._onCancel = null; if (typeof f === 'function') f(); };
   },
 
-  show(label) {
+  /* ★ 결정 461 — cancel = { after: ms, onCancel: fn } 을 주면 그 시간이 지나도 끝나지 않을 때 [멈추고 다시 하기]를 보인다.
+     종전엔 응답이 안 오면 「서버 처리 중… 100%」 창이 닫을 길 없이 최대 3분 떠 있었다. 안 주면 종전 그대로(버튼 없음). */
+  show(label, cancel) {
     this._ensure();
+    this._clearCancel();
     this._bar.style.width = '0%';
     this._pct.textContent = '0%';
     this._text.textContent = label || '이미지 업로드 중...';
+    this._hint.textContent = '네트워크 상태에 따라 시간이 걸릴 수 있습니다';
     this._el.style.display = 'flex';
+    if (cancel && typeof cancel.onCancel === 'function') {
+      this._onCancel = cancel.onCancel;
+      this._cancelTimer = setTimeout(() => {
+        if (!this._el || this._el.style.display === 'none' || !this._onCancel) return;
+        this._hint.textContent = '오래 걸리고 있어요. 멈춘 뒤 다시 눌러도 사진은 그대로 남아 있어요.';
+        this._cancel.style.display = 'block';
+      }, Math.max(0, Number(cancel.after) || 0));
+    }
+  },
+
+  _clearCancel() {
+    if (this._cancelTimer) { clearTimeout(this._cancelTimer); this._cancelTimer = null; }
+    this._onCancel = null;
+    if (this._cancel) this._cancel.style.display = 'none';
   },
 
   update(percent) {
@@ -462,6 +484,7 @@ const _uploadProgress = {
   },
 
   hide() {
+    this._clearCancel();
     if (this._el) this._el.style.display = 'none';
   }
 };
@@ -481,9 +504,10 @@ function _apiToast(msg, type, duration) {
 }
 
 /** XHR 기반 POST — 업로드 진행률 지원 */
-function _xhrPost(url, jsonBody, timeoutMs, onProgress) {
+function _xhrPost(url, jsonBody, timeoutMs, onProgress, onXhr) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    if (typeof onXhr === 'function') { try { onXhr(xhr); } catch (_) {} }   // 결정 461 — 부른 쪽이 [멈추고 다시 하기]로 끊을 수 있게
     xhr.open('POST', url, true);
     xhr.setRequestHeader('Content-Type', 'application/json');
     // JWT 인증 헤더
@@ -518,6 +542,8 @@ function _xhrPost(url, jsonBody, timeoutMs, onProgress) {
 
 /** 이미지 업로드 전용 gasPost — 진행률 표시 + 실패 안내
  *  opts.quiet = true 면 실패 토스트를 띄우지 않는다(부르는 화면이 그 실패를 직접 안내할 때 — 같은 말을 두 번 하지 않게 · 결정 410).
+ *  opts.cancelAfterMs = N 이면 N ms 뒤에도 안 끝날 때 진행 창에 [멈추고 다시 하기]를 보인다(결정 461) — 누르면 요청을 끊고
+ *    시간 초과와 같은 모양 + cancelled:true 로 돌려준다(부른 화면의 실패 안내·사진 유지 길을 그대로 탄다). 안 주면 종전 그대로.
  *  돌려주는 결과 모양은 quiet 와 상관없이 같다. */
 async function gasPostUpload(body, timeout, opts) {
   const quiet = !!(opts && opts.quiet);
@@ -537,16 +563,24 @@ async function gasPostUpload(body, timeout, opts) {
     uploadReviewImage: '리뷰 캡처 업로드 중...',
     extractOrderImage: 'AI 이미지 분석 중...',
   };
-  _uploadProgress.show(actionLabels[action] || '업로드 중...');
+  let _xhr = null, cancelled = false;
+  const cancelAfter = opts && Number(opts.cancelAfterMs) > 0 ? Number(opts.cancelAfterMs) : 0;
+  _uploadProgress.show(actionLabels[action] || '업로드 중...',
+    cancelAfter ? { after: cancelAfter, onCancel: () => { cancelled = true; try { _xhr && _xhr.abort(); } catch (_) {} } } : null);
 
   try {
     const json = await _xhrPost(url, payload, timeoutMs, (pct) => {
       _uploadProgress.update(pct);
-    });
+    }, (x) => { _xhr = x; });
     _uploadProgress.hide();
     return json;
   } catch (err) {
     _uploadProgress.hide();
+    if (cancelled) {
+      // ★ 결정 461 — 리뷰어가 직접 멈췄다. 네트워크 탓으로 말하지 않는다(쉬운 한국어 — apiFriendlyErrorMessage 가 그대로 통과).
+      if (!quiet) _apiToast('사진 올리기를 멈췄어요. 다시 눌러 주세요.', 'error', 5000);
+      return { ok: false, networkError: true, cancelled: true, error: '사진 올리기를 멈췄어요. 다시 눌러 주세요.', _transport: true };
+    }
     const isTimeout = err.message === 'timeout';
     const isAborted = err.message === 'aborted';
     const isNetwork = err.message.includes('네트워크');
@@ -595,6 +629,285 @@ function apiFriendlyErrorMessage(err, fallback) {
   if (e.name === 'SyntaxError' || /is not valid json|unexpected token|unexpected end of json|json\.parse|internal server error|bad gateway|service unavailable|gateway time-?out|서버 응답 파싱 실패/i.test(msg)) return SERVER;
   if (msg && /[가-힣]/.test(msg)) return msg;
   return fallback || SERVER;
+}
+
+/**
+ * ★ 결정 469(UI/UX 점검 2번) — 서버가 돌려준 **영어 코드**(`{ok:false, error:'row_not_found'}`)를 사람이 읽는 문장으로.
+ * 화면이 `'저장 거부: '+r.error` 처럼 코드를 그대로 띄우던 자리(직원 작업보드 120곳)가 이 표 한 벌을 쓴다.
+ * ★ 서버가 한국어 문장(error 또는 message)을 주면 그것이 우선이다 — 이 표는 코드만 올 때의 대신 말이다.
+ * ★ 모르는 코드는 지어내지 않는다 — 빈 문장을 돌려주고, 부르는 쪽이 자기 문장(「저장하지 못했어요」)만 쓴다.
+ */
+const API_ERROR_CODE_TEXT = {
+  row_not_found: '이 줄을 찾지 못했어요. 새로고침한 뒤 다시 해 주세요.',
+  row_not_found_or_not_order: '이 주문 줄을 찾지 못했어요. 새로고침한 뒤 다시 해 주세요.',
+  source_not_found: '원래 줄을 찾지 못했어요. 새로고침한 뒤 다시 해 주세요.',
+  order_not_found: '주문을 찾지 못했어요. 새로고침한 뒤 다시 해 주세요.',
+  work_order_not_found: '작업오더를 찾지 못했어요. 새로고침한 뒤 다시 해 주세요.',
+  column_not_found: '이 열을 찾지 못했어요. 새로고침한 뒤 다시 해 주세요.',
+  not_an_order_row: '주문이 들어온 줄이 아니에요.',
+  bad_request: '보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.',
+  bad_field: '고칠 수 없는 칸이에요.',
+  field_not_editable: '이 칸은 여기서 고칠 수 없어요.',
+  bad_date: '날짜 형식이 올바르지 않아요.',
+  empty_value: '빈 값으로는 저장할 수 없어요.',
+  invalid_color: '색 값이 올바르지 않아요.',
+  too_many_cells: '한 번에 고치는 칸이 너무 많아요. 나눠서 해 주세요.',
+  too_large: '파일이 너무 커요.',
+  not_image: '사진 파일이 아니에요.',
+  need_confirm: '확인 절차가 빠졌어요. 다시 눌러 주세요.',
+  not_sheetless: '이 작업은 구글시트에서 고쳐야 해요.',
+  status_column_locked: '상태 칸은 여기서 바꿀 수 없어요.',
+  status_column_lookup_failed: '상태 칸을 확인하지 못했어요. 잠시 후 다시 해 주세요.',
+  no_status_column: '이 작업에는 상태 칸이 없어요.',
+  no_date_column: '이 작업에는 날짜 칸이 없어요.',
+  lookup_failed: '확인하지 못했어요. 잠시 후 다시 해 주세요.',
+  concurrent_edit_conflict: '다른 사람이 같은 곳을 동시에 고쳤어요. 새로고침한 뒤 다시 해 주세요.',
+  capture_changed: '그사이 캡처가 바뀌었어요. 새로고침한 뒤 다시 해 주세요.',
+  no_stable_anchor: '이 줄의 기준 정보가 없어 처리할 수 없어요.',
+  no_owner: '로그인 정보를 확인하지 못했어요. 다시 로그인해 주세요.',
+  not_own_entry: '내 업체의 항목이 아니라 고칠 수 없어요.',
+  no_write_permission: '쓰기 권한이 없어요.',
+  ambiguous_order: '같은 정보의 주문이 여러 건이라 어느 주문인지 정하지 못했어요.',
+  ambiguous_identity: '같은 이름의 정보가 여러 개라 누구인지 정하지 못했어요.',
+  order_mismatch: '주문 정보가 맞지 않아요.',
+  order_lookup_failed: '주문을 확인하지 못했어요. 잠시 후 다시 해 주세요.',
+  already_numbered: '이미 번호가 있어요.',
+  already_submitted: '이미 제출됐어요.',
+  already_in_slot: '이미 자리에 들어가 있어요.',
+  claim_failed: '줄을 배정하지 못했어요. 잠시 후 다시 해 주세요.',
+  row_assignment_failed: '줄을 배정하지 못했어요. 잠시 후 다시 해 주세요.',
+  workboard_apply_pending: '작업표 반영이 아직 끝나지 않았어요. 잠시 후 다시 해 주세요.',
+  work_order_target_missing: '작업오더에 모집 건수가 없어요.',
+  intranet_unreachable: '인트라넷에 연결하지 못했어요. 잠시 후 다시 해 주세요.',
+  intranet_error: '인트라넷 응답이 올바르지 않아요. 잠시 후 다시 해 주세요.',
+  intranet_origin: '인트라넷에서 온 요청이 아니에요.',
+  drive_not_configured: '사진 저장 폴더가 설정돼 있지 않아요. 관리자에게 알려 주세요.',
+  cell_color_save_incomplete: '일부 칸의 색을 저장하지 못했어요. 새로고침해서 확인해 주세요.',
+  receipt_pool_cell_locked: '영수증 자리 줄이라 이 칸은 고칠 수 없어요.',
+  receipt_pool_date_locked: '영수증 자리 줄의 날짜는 옮길 수 없어요.',
+  receipt_pool_required: '영수증 자리가 필요해요.',
+  qna_slot_cell_locked: 'Q&A 자리 줄이라 이 칸은 고칠 수 없어요.',
+  qna_slot_date_locked: 'Q&A 자리 줄의 날짜는 옮길 수 없어요.',
+  qna_slot_required: 'Q&A 자리가 필요해요.',
+  booking_slot_cell_locked: '예약 자리 줄이라 이 칸은 고칠 수 없어요.',
+  booking_slot_date_locked: '예약 자리 줄의 날짜는 옮길 수 없어요.',
+  booking_slot_required: '예약 자리가 필요해요.',
+  dual_total_read_only: '두 구매처 합계는 직접 고칠 수 없어요.',
+  dual_amount_undo_forbidden: '두 구매처 금액은 되돌릴 수 없어요.',
+  dual_slot_required: '구매처를 골라 주세요.',
+  dual_capture_required: '구매처별 구매캡처가 필요해요.',
+  dual_reviews_incomplete: '두 구매처 리뷰가 아직 다 들어오지 않았어요.',
+  not_payout_target: '입금 대상이 아니에요.',
+  our_payout: '우리가 입금하는 건이라 업체 입금일은 적을 수 없어요.',
+  advertiser_payout_off: '이 작업은 업체 입금 방식이 아니에요.',
+  review_not_submitted: '리뷰가 아직 제출되지 않았어요.',
+  no_review: '리뷰가 없어요.',
+  review_history_missing: '리뷰 기록이 없어요.',
+  review_folder_missing: '리뷰 폴더가 없어요.',
+  review_file_not_owned: '이 리뷰의 파일이 아니에요.',
+  invalid_review_files: '리뷰 파일이 올바르지 않아요.',
+  closed_no_review: '리뷰 없이 마감된 건이에요.',
+  pending_edit_request: '처리 중인 수정 요청이 있어요.',
+  no_open_slot: '빈 자리가 없어요.',
+  no_order: '주문이 없어요.',
+  no_sheets: '시트가 없어요.',
+  submit_column_missing: '제출 칸이 없어요.',
+  current_evidence_required: '현재 증빙이 필요해요.',
+  individual_purchase_amount_required: '구매처별 결제금액을 넣어 주세요.',
+  order_cancel_forbidden: '이 주문은 취소할 수 없어요.',
+  target_required: '대상을 골라 주세요.',
+  not_ready: '아직 준비 중이에요. 잠시 후 다시 해 주세요.',
+  not_attempted: '처리하지 않았어요.',
+  no_response: '응답이 없어요. 잠시 후 다시 해 주세요.',
+  server_error: '서버에 일시적인 문제가 있어요. 잠시 후 다시 해 주세요.',
+  unexpected: '알 수 없는 문제가 생겼어요. 잠시 후 다시 해 주세요.'
+};
+
+/**
+ * 결정 469 — 실패의 「이유」 한 벌. src = 서버 응답({error,message}) · 던져진 오류(Error) · 문자열.
+ * 돌려주는 것: { text: 사람이 읽는 이유(없으면 ''), code: 화면에 작게 붙일 원래 코드(영어일 때만 · 없으면 '') }.
+ * 순서: 서버의 한국어 문장 → 코드 표 → 통신·응답 해석 실패(결정 359 apiFriendlyErrorMessage) → 모르는 영어는 이유 없이 코드만.
+ */
+function apiFailReason(src) {
+  const ko = (s) => typeof s === 'string' && /[가-힣]/.test(s);
+  const isCode = (s) => typeof s === 'string' && /^[a-z][a-z0-9_]{1,60}$/.test(s);
+  if (src == null || src === '') return { text: '', code: '' };
+  if (typeof src === 'string') src = { error: src };
+  if (typeof src !== 'object') return { text: '', code: '' };
+  const err = src.error != null ? src.error : '';
+  const msg = src.message != null ? src.message : '';
+  const errStr = typeof err === 'string' ? err.trim() : '';
+  if (ko(errStr)) return { text: errStr, code: '' };
+  if (ko(msg)) return { text: String(msg).trim(), code: isCode(errStr) ? errStr : '' };
+  if (isCode(errStr)) return { text: API_ERROR_CODE_TEXT[errStr] || '', code: errStr };
+  // ★ 결정 472 — 던져진 오류에 코드가 실려 온 것(`throw new Error(j.error)` → message 'row_not_found')도 같은 표로
+  if (!errStr && isCode(String(msg).trim())) { const c = String(msg).trim(); return { text: API_ERROR_CODE_TEXT[c] || '', code: c }; }
+  // ★ 결정 472 — 「HTTP 500」처럼 상태 번호만 온 것: 번호의 뜻은 정해져 있으므로 쉬운 말로(번호는 작게 남긴다)
+  const httpM = /^HTTP\s?(\d{3})$/i.exec(String(msg || errStr || '').trim());
+  if (httpM) {
+    const n = +httpM[1];
+    const t = n === 401 ? '로그인이 끊겼어요. 다시 로그인한 뒤 해 주세요.'
+      : n === 403 ? '이 일을 할 권한이 없어요.'
+      : n === 404 ? '찾지 못했어요. 새로고침한 뒤 다시 해 주세요.'
+      : n === 413 ? '보내는 내용이 너무 커요. 크기를 줄여 다시 해 주세요.'
+      : n === 429 ? '요청이 너무 잦아요. 잠시 후 다시 해 주세요.'
+      : n >= 500 ? '서버에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요.' : '';
+    return { text: t, code: 'HTTP ' + n };
+  }
+  // 던져진 오류(Failed to fetch · Unexpected token '<' · AbortError)나 영어 문장 — 결정 359 의 쉬운 말로
+  const raw = String(msg || errStr || '').trim();
+  if (!raw && !src.name && src.networkError !== true && src.timeout !== true) return { text: '', code: '' };
+  const friendly = apiFriendlyErrorMessage(src.name || src.networkError || src.timeout ? src : { message: raw }, '\u0000');
+  if (friendly && friendly !== '\u0000') return { text: friendly, code: '' };
+  // 쉬운 말로 못 바꾸는 영어(「HTTP 200」 등) — 「서버 문제」라고 지어내지 않고 이유 없이 원문만 작게
+  return { text: '', code: raw.slice(0, 60) };
+}
+
+/**
+ * 결정 469·472·473 — 실패 문장 한 벌: 「앞말 — 이유 (원래 코드)」. 작업보드(`_wdFail`)와 그 화면이 싣는 모듈(설정·모집계획·모집공고·문의·수동제출 …)이 함께 쓴다.
+ * 이유가 없으면 앞말만(모르는 영어를 「서버 문제」로 지어내지 않는다) · 앞말도 없으면 「처리하지 못했어요…」.
+ */
+function apiFailText(prefix, src, fallbackReason, opts) {
+  const f = apiFailReason(src);
+  // ★ 결정 473 — 리뷰어 화면(opts.code === false)은 원래 코드를 숨기고, 이유가 없으면 「잠시 후 다시 시도해 주세요」(결정 469 다.1)
+  const hide = !!(opts && opts.code === false);
+  if (hide) { f.code = ''; if (!f.text && !fallbackReason) fallbackReason = '잠시 후 다시 시도해 주세요.'; }
+  const p = String(prefix || '').replace(/[\s:—\-]+$/, '');
+  let why = f.text || fallbackReason || '';
+  // 모듈이 서버 이유 없을 때 던지는 대신 말(「저장 실패」「업로드 실패」)은 앞말과 겹치므로 이유로 쓰지 않는다
+  if (/^[가-힣\s]{0,12}실패$/.test(String(why).trim())) why = fallbackReason && fallbackReason !== why ? fallbackReason : '';
+  return (p && why ? p + ' — ' + why : (p || why || '처리하지 못했어요. 잠시 후 다시 해 주세요.')) + (f.code ? ' (' + f.code + ')' : '');
+}
+
+/**
+ * ★ 결정 473(UI/UX 점검 2-다) — 리뷰어 화면 실패 창 한 벌. 홈·리뷰 제출·공고·모집 화면이 모두 이것을 쓴다(사용자 확정 2026-12-09 「가1」).
+ *   · 화면 한가운데 흰 창 · 부드럽게 나타나고 사라짐(움직임 줄이기면 없음) · 단추는 [확인] 하나 — 눌러야만 닫힌다(시간·바깥 누름·Esc 로 안 닫힘).
+ *   · 원래 코드는 보이지 않는다(apiFailText(…, {code:false})). 「앞말 — 이유」면 앞말이 제목·이유가 설명.
+ *   · 열려 있는 동안 온 오류는 줄 세워 [확인] 뒤 차례로 · **같은 문장은 한 번만**(되풀이 확인·자동 다시 불러오기가 창을 쌓지 않게).
+ *   · 포커스를 억지로 옮기지 않는다(입력칸이면 그대로 — 결정 469 P1: onblur 저장 되풀이) · 열린 동안 키는 window 캡처로 받아 뒤 화면으로 새지 않는다.
+ *   · opts.place(ov) — 공고 화면 틀(iframe) 안이면 그 화면이 「지금 보이는 자리」로 옮긴다(결정 399 `_ofFramePlace`).
+ *   ★ 직원 작업보드는 자기 오류 창(`toastErr` — [오류 내용 복사] · 코드 표시)을 쓴다. 두 창은 보여 줄 것이 달라 따로 둔다(코드·복사 유무).
+ */
+const _API_ERRDLG_Q = [];
+function apiErrorDialog(msg, opts) {
+  try {
+    const text = String(msg == null ? '' : msg).replace(/^\s*(?:❌|⚠️?)\s*/, '').trim() || '처리하지 못했어요. 잠시 후 다시 시도해 주세요.';
+    const cur = document.getElementById('apiErrDlg');
+    if (cur) {   // ★ 닫히는 0.2초 사이에 온 것도 줄을 선다 — 닫힘이 끝나면 차례로 연다(창·덮개 두 겹 금지 · 리뷰 지적 P2)
+      if ((!cur._closing && cur._text === text) || _API_ERRDLG_Q.some((q) => q.text === text)) return;
+      _API_ERRDLG_Q.push({ text, opts }); _apiErrDlgMore(); return;
+    }
+    _apiErrDlgOpen(text, opts);
+  } catch (_) { try { alert(String(msg == null ? '' : msg)); } catch (__) {} }
+}
+function _apiErrDlgStyle() {
+  if (document.getElementById('apiErrDlgCss')) return;
+  const st = document.createElement('style'); st.id = 'apiErrDlgCss';
+  st.textContent = '.apierr{position:fixed;inset:0;z-index:100500;display:flex;align-items:center;justify-content:center;padding:20px;'
+    + 'background:rgba(15,23,42,.28);opacity:0;transition:opacity .2s ease;pointer-events:none;-webkit-tap-highlight-color:transparent}'
+    + '.apierr.show{opacity:1;pointer-events:auto}'
+    + '.apierr-card{width:min(360px,92vw);max-height:100%;box-sizing:border-box;display:flex;flex-direction:column;background:#fff;border-radius:16px;padding:24px 22px 18px;box-shadow:0 18px 48px rgba(15,23,42,.24);'
+    + 'text-align:center;transform:scale(.96);transition:transform .2s ease;font-family:inherit}'
+    + '.apierr-ic,.apierr-t,.apierr-more{flex:none}'
+    + '.apierr.show .apierr-card{transform:scale(1)}'
+    + '.apierr-ic{width:40px;height:40px;border-radius:50%;background:#fee2e2;color:#dc2626;font-weight:800;font-size:22px;line-height:40px;margin:0 auto 12px}'
+    + '.apierr-t{font-size:17px;font-weight:700;color:#1d1d1f;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line}'
+    + '.apierr-m{margin-top:8px;font-size:15px;color:#3a3a3c;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line;overflow-y:auto;-webkit-overflow-scrolling:touch;min-height:0;flex:0 1 auto}'
+    + '.apierr-m:empty{display:none}'
+    + '.apierr-more{margin-top:10px;font-size:13px;color:#6e6e73}.apierr-more:empty{display:none}'
+    + '.apierr-ok{flex:none;display:block;width:100%;margin-top:18px;min-height:48px;border:0;border-radius:12px;background:#007aff;color:#fff;font-size:16px;font-weight:700;cursor:pointer;font-family:inherit}'
+    + '.apierr-ok:active{background:#0062cc}'
+    + '@media (prefers-reduced-motion:reduce){.apierr,.apierr-card{transition:none}}';
+  document.head.appendChild(st);
+}
+function _apiErrDlgMore() {
+  const el = document.querySelector('#apiErrDlg .apierr-more');
+  if (el) el.textContent = _API_ERRDLG_Q.length ? '확인을 누르면 다음 안내 ' + _API_ERRDLG_Q.length + '건이 이어서 보여요' : '';
+}
+function _apiErrDlgOpen(text, opts) {
+  _apiErrDlgStyle();
+  const i = text.indexOf(' — ');
+  const title = (i > 0 ? text.slice(0, i) : text).trim();
+  const body = i > 0 ? text.slice(i + 3).trim() : '';
+  const ov = document.createElement('div');
+  ov.id = 'apiErrDlg'; ov.className = 'apierr'; ov._text = text;
+  ov.setAttribute('role', 'alertdialog'); ov.setAttribute('aria-modal', 'true');
+  ov.setAttribute('aria-labelledby', 'apiErrDlgT'); ov.setAttribute('aria-describedby', 'apiErrDlgM');
+  ov.innerHTML = '<div class="apierr-card"><div class="apierr-ic" aria-hidden="true">!</div><div class="apierr-t" id="apiErrDlgT"></div>'
+    + '<div class="apierr-m" id="apiErrDlgM"></div><div class="apierr-more"></div><button type="button" class="apierr-ok">확인</button></div>';
+  ov.querySelector('.apierr-t').textContent = title;      // 글은 textContent 로만(서버 문장을 HTML 로 읽지 않는다)
+  ov.querySelector('.apierr-m').textContent = body;
+  const ok = ov.querySelector('.apierr-ok');
+  ok.addEventListener('mousedown', (e) => e.preventDefault());   // 눌러도 뒤 입력칸 포커스를 빼앗지 않는다
+  ok.onclick = () => _apiErrDlgClose(ov);
+  document.body.appendChild(ov); _apiErrDlgMore();
+  if (!_apiErrDlgOpen._keys) { _apiErrDlgOpen._keys = true; window.addEventListener('keydown', _apiErrDlgKey, true); }
+  try { if (opts && typeof opts.place === 'function') opts.place(ov); } catch (_) {}
+  requestAnimationFrame(() => {
+    ov.classList.add('show');
+    try { const a = document.activeElement; if (!(a && a !== document.body && a.matches && a.matches('input,textarea,select,[contenteditable="true"]'))) ok.focus({ preventScroll: true }); } catch (_) {}
+  });
+}
+function _apiErrDlgKey(e) {
+  const ov = document.getElementById('apiErrDlg'); if (!ov || ov._closing) return;
+  if (e.isComposing || e.keyCode === 229) return;
+  e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+  if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); if (!e.repeat) _apiErrDlgClose(ov); return; }
+  if (e.key === 'Tab') { e.preventDefault(); try { ov.querySelector('.apierr-ok').focus(); } catch (_) {} return; }
+  if ((e.metaKey || e.ctrlKey) && /^[cC]$/.test(e.key)) return;
+  e.preventDefault();
+}
+function _apiErrDlgClose(ov) {
+  if (!ov || ov._closing) return; ov._closing = true;
+  ov.classList.remove('show');
+  const done = () => {
+    if (ov.parentNode) ov.remove();
+    const next = _API_ERRDLG_Q.shift();
+    if (next) _apiErrDlgOpen(next.text, next.opts);
+  };
+  const reduce = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (_) { return false; } })();
+  if (reduce) done(); else setTimeout(done, 200);
+}
+
+/**
+ * ★ 결정 446(첫 로그인 점검 M1) — 리뷰어 로그인 「전화번호 뒤 8자리」 칸의 값 정리. 홈·공고 본인 확인 창·리뷰 제출 화면이 이 한 함수를 쓴다.
+ * 숫자만 남기고, **01 로 시작하는 11자리**(010 을 포함해 친 번호)면 뒤 8자리만. 그 밖은 자르지 않는다(7·9·10·12자리는 그대로 두어
+ * 「8자리를 입력해 주세요」 안내가 나가게 — 엉뚱한 번호로 잘라 로그인시키지 않는다). 서버(verifyReviewer)는 정확히 8자리만 받는다.
+ */
+function normalizeReviewerPhone8(raw) {
+  let d = String(raw == null ? '' : raw).replace(/\D/g, '');
+  if (d.length === 11 && d.slice(0, 2) === '01') d = d.slice(3);
+  return d;
+}
+/** 칸의 oninput 에서: 값이 바뀔 때만 다시 쓴다(고치지 않은 값을 다시 쓰면 커서가 끝으로 튄다). */
+function reviewerPhoneInput(input) {
+  if (!input) return;
+  const v = normalizeReviewerPhone8(input.value);
+  if (v !== input.value) input.value = v;
+}
+
+/**
+ * ★ 결정 435(모집안내 점검 L5) — 옛 방식(참여형 아님) 공고 카드가 **지금 신청을 받는지** 한 곳에서 정한다.
+ * 부르는 곳: 공유 목록 `recruit.html _buildCard` · 리뷰어 홈 `index.html _renderRecruitPreview` 옛 카드 갈래(두 화면이 같은 말).
+ * 재료 = 서버 공개 뷰(campaign.routes `_publicView` 옛 갈래)가 싣는 `state`(주말·공휴일 미게시면 'weekend_unpublished',
+ * 보관이면 'closed', 그 밖엔 status) · `stateMessage` · `closedKind` + 정원(`current_slots ≥ max_slots`, 0 = 제한 없음).
+ * 순서는 신청 관문(POST /:id/apply)이 거절하는 순서와 같다: 쉬는 날 → 모집 상태(active 아님) → 정원.
+ * 돌려주는 값: null = 신청 가능 / { kind:'weekend'|'closed'|'full', label } = 꺼진 버튼에 쓸 말.
+ *   쉬는 날 글자 = 서버 거절 문구(stateMessage — 관문 403 의 error 와 같은 문자열 「주말 미게시 · 12/1(월) 재개」) 그대로.
+ * ★ 옛 서버(state 없음)면 status·정원만 본다(종전 홈 카드와 같은 결과).
+ */
+function legacyRecruitBlock(c) {
+  if (!c) return null;
+  const status = String(c.status || '');
+  const state = String(c.state || status);
+  if (state === 'weekend_unpublished') {
+    const lab = c.closedKind === 'holiday' ? '공휴일 미게시' : '주말 미게시';
+    return { kind: 'weekend', label: String(c.stateMessage || (lab + ' · 다음 진행일 재개')) };
+  }
+  if ((status && status !== 'active') || (state && state !== 'active')) return { kind: 'closed', label: '모집 종료' };
+  const max = Number(c.max_slots) || 0;
+  if (max > 0 && (Number(c.current_slots) || 0) >= max) return { kind: 'full', label: '모집 종료' };
+  return null;
 }
 
 /** 세션 정리 (로그아웃) */

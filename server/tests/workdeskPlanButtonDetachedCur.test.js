@@ -1,3 +1,4 @@
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 /**
  * 작업보드 [📅 모집인원 조절] — 작업 목록을 다시 받아 STATE.cur 가 옛 객체로 남아도 연결 공고로 열린다 (2026-11-06 실사례)
  *   주소 링크(#w=…)로 바로 연 작업에서 목록이 새로 도착하면 STATE.tabs 는 새 객체가 되고, 공고 주석(campaigns)은 새 항목에만 붙는다.
@@ -40,7 +41,7 @@ function ctx() {
     _wbPlanPickerOpen: cs => opened.push('picker:' + cs.length),
     selTab: async (i) => { selected.push(i); },
   };
-  vm.createContext(c);
+  Object.assign(c, wdErrSandbox({ onErr: m => { const f = c.toastErr0 || c.toast || c._toast; if (typeof f === 'function') f(m); } })); vm.createContext(c);
   const has = /function _curTabLive\(/.test(html);
   vm.runInContext((has ? fnSrc('_curTabLive') + '\n' : '') + fnSrc('openCurrentCampaignDailyPlan') + '\n' + savedSrc(), c);
   return c;

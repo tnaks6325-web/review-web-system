@@ -129,7 +129,7 @@ const WO = (mut, top = {}) => { const p = place(); if (mut) mut(p); return { id:
   console.log('\n④ 구매수량 단계 거절 문구');
   {
     const { tierRejectText } = require('../src/services/qtyTiersEdit.service');
-    t('★ kind_no_tiers 문구에 네이버예약리뷰(블로그·Q&A 그대로)', /블로그·Q&A·네이버예약리뷰 체험단은 구매수량 단계를 쓰지 않습니다/.test(tierRejectText('kind_no_tiers')), tierRejectText('kind_no_tiers'));
+    t('★ kind_no_tiers 문구에 네이버예약리뷰(블로그·Q&A 그대로)', /블로그·Q&A·네이버예약리뷰·영수증리뷰 체험단은 구매수량 단계를 쓰지 않습니다/.test(tierRejectText('kind_no_tiers')), tierRejectText('kind_no_tiers'));
   }
 
   /* ⑤ 작업 카드 [공고 발행] — 실제 함수 실행 */

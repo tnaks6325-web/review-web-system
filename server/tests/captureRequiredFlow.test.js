@@ -17,8 +17,8 @@ const t = (name, fn) => { fn(); console.log('  ok   ' + name); pass++; };
 t('1. 캡처 섹션에서 "(선택)" 표기가 사라지고 [필수] 배지가 붙었다', () => {
   assert.ok(!/주문 캡처 자동추출 <span[^>]*>\(선택\)/.test(SA),
     '"(선택)" 표기가 남아 있으면 리뷰어는 안 올려도 되는 줄 안다 — 미첨부의 최대 원인');
-  // 개편 1단계(시안 v18): 구획 제목이 "구매사진"이 됐다 — 두 카드 모두 [필수] 표시는 그대로(의미 불변).
-  const badges = (SA.match(/구매사진 <span class="of-req">필수<\/span>/g) || []);
+  // 개편 1단계(시안 v18): 구획 제목이 "구매캡처"이 됐다 — 두 카드 모두 [필수] 표시는 그대로(의미 불변).
+  const badges = (SA.match(/구매캡처 <span class="of-req">필수<\/span>/g) || []);
   assert.strictEqual(badges.length, 2, '쿠팡·일반 두 카드 모두 [필수] 배지가 있어야 함: ' + badges.length);
 });
 
@@ -89,7 +89,7 @@ t('10. 완료화면에 캡처 체크리스트가 렌더된다', () => {
 
 t('11. 체크리스트가 미첨부·실패를 눈에 띄게 알리고 보완 경로를 준다', () => {
   const fn = SA.slice(SA.indexOf('function _renderCaptureChecklist'), SA.indexOf('/** ★ 제출 완료/실패 후'));
-  assert.ok(/구매 캡처 미첨부/.test(fn) && /업로드 실패/.test(fn), '미첨부·실패 표시 없음');
+  assert.ok(/구매캡처 미첨부/.test(fn) && /업로드 실패/.test(fn), '미첨부·실패 표시 없음');
   assert.ok(/창을 닫지 말아주세요/.test(fn), '업로드 중 창 닫음 방지 안내 없음');
   assert.ok(/리뷰어 홈/.test(fn), '사후 보완 경로 안내 없음');
   assert.ok(/_safeText\(/.test(fn), '값 이스케이프 없음');
@@ -133,7 +133,7 @@ t('15. 홈: 조회 실패는 조용히 넘어가고 목록 값은 이스케이�
   assert.ok(/esc2\(/.test(rend), '탭명·업체명 이스케이프 없음');
 });
 
-t('16. 홈: 리뷰 내역 로드 후 자동 호출된다', () => {
+t('16. 홈: 리뷰내역 로드 후 자동 호출된다', () => {
   assert.ok(/_loadMissingCaptures\(phone8\)/.test(IX), '자동 호출 배선 없음');
 });
 

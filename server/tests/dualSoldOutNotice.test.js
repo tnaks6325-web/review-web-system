@@ -12,7 +12,7 @@ const M = vm.runInNewContext(fs.readFileSync(path.join(root, 'campaign-workdetai
 
 const SOLD_OUT = '한 곳이라도 품절이면 진행할 수 없어요.';
 const CANCELLED = '구매 후 한 곳 주문이 취소되면 진행이 중단되고 리뷰비는 지급되지 않아요';
-const CONTACT = '리뷰 내역 → 1:1 문의로 담당자에게 알려 주세요.';
+const CONTACT = '리뷰내역 → 1:1문의로 담당자에게 알려 주세요.';
 const SAME = '두 곳의 아이디는 달라도 되지만 받는 사람·연락처·배송 주소는 같아야 해요.';
 const ALL = [SOLD_OUT, CANCELLED, CONTACT, SAME];
 const count = (html, text) => html.split(text).length - 1;

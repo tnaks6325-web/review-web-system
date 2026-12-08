@@ -5,6 +5,7 @@
  *      배포로 확실히 끄는 비상 스위치).
  *   ② `app_settings` 키 `bidir_sync` = `{"in2rw":"off|observe|apply","push":"off|on","campaign_edit":"off|on","publish_reconcile":"off|on"}`
  *      — 재배포 없이 끄고 켠다. 10초 캐시. publish_reconcile = 발행 때 값이 다르면 오더를 공고 값으로 자동 맞추기(결정 313).
+ *      receipt_admin_edit = 관리자 공고 수정 창의 영수증 붙이기·빼기(+ 인트라넷발 영수증 변경의 새 창 표시 검사 · 결정 459). 기본 off · 모르면 off.
  *   ③ 오더별 `work_orders.bidir_state` — 이 모듈 밖(적용 단계)에서 본다.
  *
  * ★★ fail-closed — 값이 없거나·깨졌거나·모르는 값이거나·읽다가 실패하면 **전부 꺼짐**으로 접는다.
@@ -14,8 +15,8 @@
 
 const SETTING_KEY = 'bidir_sync';
 const CACHE_MS = 10_000;
-const OFF = Object.freeze({ in2rw: 'off', push: 'off', campaign_edit: 'off', publish_reconcile: 'off', hardOff: false });
-const ALLOWED = { in2rw: ['off', 'observe', 'apply'], push: ['off', 'on'], campaign_edit: ['off', 'on'], publish_reconcile: ['off', 'on'] };
+const OFF = Object.freeze({ in2rw: 'off', push: 'off', campaign_edit: 'off', publish_reconcile: 'off', receipt_admin_edit: 'off', hardOff: false });
+const ALLOWED = { in2rw: ['off', 'observe', 'apply'], push: ['off', 'on'], campaign_edit: ['off', 'on'], publish_reconcile: ['off', 'on'], receipt_admin_edit: ['off', 'on'] };
 
 let _cache = null;   // { at, value }
 

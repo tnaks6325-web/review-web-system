@@ -129,7 +129,7 @@ const R = (round, name = '홍길동') => ({ round, name, submitted: false, paid:
     const staff = makeSandbox({ role: 'staff', roster: [R('1'), R('2')], dedupe: 5 });
     const hs = vm.runInContext('_mhMenuHtml()', staff);
     ok('★ staff 에게도 안 띄운다', !/openDedupeModal/.test(hs));
-    ok('staff 는 ＋ 블로거 추가 + 🗑 작업 삭제(결정 428)', /openBloggerModal/.test(hs) && /openTaskDeleteCurrent/.test(hs));
+    ok('staff 는 ＋ 블로거 추가 + 🗑 작업 삭제(결정 476)', /openBloggerModal/.test(hs) && /openTaskDeleteCurrent/.test(hs));
     ok('★ [⋯] 자체는 띄울 것이 있을 때만',
       vm.runInContext('_mhToolsVisible()', makeSandbox({ role: 'advertiser', cur: null })) === false);
   }

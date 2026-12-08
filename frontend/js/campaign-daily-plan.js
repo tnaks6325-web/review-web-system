@@ -889,11 +889,11 @@
         try {
           var fresh = await _req('GET', EP + encodeURIComponent(campId) + '/daily-plan');
           if (S && S.campId === campId) applyOverview(fresh);
-          toast(msg);
-        } catch (e2) { toast(msg + ' (다시 불러오지 못했습니다 — 창을 닫고 다시 열어 주세요)'); if (S) render(); }
+          _cdpErr(_cdpFail('옮기지 못했습니다', e));
+        } catch (e2) { _cdpErr(_cdpFail('옮기지 못했고 다시 불러오지도 못했습니다(창을 닫고 다시 열어 주세요)', e)); if (S) render(); }
         return;
       }
-      toast('옮기지 못했습니다: ' + msg);
+      _cdpErr(_cdpFail('옮기지 못했습니다', e));
       if (S) render();   // 고른 이동은 남긴다(고쳐서 다시 저장)
       return;
     }
@@ -905,7 +905,7 @@
     }).join(' / ');
     try {
       if (j.reload) await _odReload(campId); else applyOverview(j);
-    } catch (e3) { toast('옮겼지만 화면을 다시 그리지 못했습니다 — 창을 닫고 다시 열어 주세요 (' + (e3.message || e3) + ')'); refreshHost(); return; }
+    } catch (e3) { _cdpErr(_cdpFail('옮겼지만 화면을 다시 그리지 못했습니다', e3, '창을 닫고 다시 열어 주세요.')); refreshHost(); return; }
     toast('빈 자리 ' + (j.moved | 0) + '개를 옮겼습니다' + (said ? ' — ' + said : ''));
     refreshHost();
   }
@@ -1037,19 +1037,19 @@
   async function _qnaExtra() {
     if (!S || !S.qna || !S.qna.extra) return;
     var P = window.SequentialEndPrompt;
-    if (!P || typeof P.openFor !== 'function') { toast('추가 모집 창을 열 수 없습니다 — 화면을 새로고침한 뒤 다시 눌러 주세요'); return; }
+    if (!P || typeof P.openFor !== 'function') { _cdpErr('추가 모집 창을 열 수 없습니다 — 화면을 새로고침한 뒤 다시 눌러 주세요'); return; }
     var campId = S.campId;
     var r;
     try {
       r = await P.openFor(campId, { onDone: function () {
         if (!S || S.campId !== campId) return;
         _odReload(campId).then(function () { toast('추가 모집을 반영했습니다 — 날짜별 자리를 다시 불러왔습니다'); })
-          .catch(function (e) { toast('반영은 됐지만 이 창을 다시 그리지 못했습니다 — 창을 닫고 다시 열어 주세요 (' + (e.message || e) + ')'); });
+          .catch(function (e) { _cdpErr(_cdpFail('반영은 됐지만 이 창을 다시 그리지 못했습니다', e, '창을 닫고 다시 열어 주세요.')); });
       } });
     } catch (e) { r = { ok: false, reason: 'load_failed' }; }
     if (r && r.ok) return;
     var why = r && r.reason;
-    toast(why === 'not_listed' ? '이 공고의 추가 모집은 공고 담당자·오더를 보낸 사람·관리자가 정합니다(이미 처리됐을 수도 있습니다)'
+    (why === 'not_listed' ? toast : _cdpErr)(why === 'not_listed' ? '이 공고의 추가 모집은 공고 담당자·오더를 보낸 사람·관리자가 정합니다(이미 처리됐을 수도 있습니다)'
       : why === 'not_started' ? '추가 모집 창이 아직 준비되지 않았습니다 — 화면을 새로고침한 뒤 다시 눌러 주세요'
       : '추가 모집 창을 불러오지 못했습니다 — 잠시 뒤 다시 눌러 주세요');
   }
@@ -1123,7 +1123,7 @@
         S.pj.loading = false; S.pj.err = null;
       } catch (e) {
         if (!S || !S.pj || seq !== S.pj.seq) return;
-        S.pj.loading = false; S.pj.err = String(e.message || e);
+        S.pj.loading = false; S.pj.err = _cdpFail('', e);
       }
       render();
     }, PJ_PREVIEW_MS);
@@ -1255,14 +1255,14 @@
     } catch (e) {
       b.disabled = false; b.textContent = '바꾸기';
       _odEl('cdpOdStep1').hidden = false; _odEl('cdpOdStep2').hidden = true;
-      _odEl('cdpOdErr').textContent = String(e.message || e);
+      _odEl('cdpOdErr').textContent = _cdpFail('', e);
       // ★ 그 사이 누가 바꿨으면(검토 2026-11-06) 새 값을 다시 불러와 팝업을 새 값으로 다시 연다 — 옛 값으로 계속 409 나는 막다른 길 금지
       if (e.code === 'option_daily_stale') {
         var msg = String(e.message || e);
         try {
           if (await _odReload(campId) && S && odCapNow() != null) { _odOpen(); _odEl('cdpOdErr').textContent = msg; }
-          else { _odCancel(); toast(msg); }
-        } catch (e2) { _odCancel(); toast(msg + ' (다시 불러오지 못했습니다: ' + (e2.message || e2) + ')'); }
+          else { _odCancel(); _cdpErr(msg); }
+        } catch (e2) { _odCancel(); _cdpErr(_cdpFail(msg + ' — 다시 불러오지도 못했습니다', e2)); }
       }
       return;
     }
@@ -1277,7 +1277,7 @@
       applyOverview(r);
       _odRestore(keep);
     } catch (e3) {
-      toast('바꾼 값은 저장됐지만 화면을 다시 그리지 못했습니다 — 창을 닫고 다시 열어 주세요 (' + (e3.message || e3) + ')');
+      _cdpErr(_cdpFail('바꾼 값은 저장됐지만 화면을 다시 그리지 못했습니다', e3, '창을 닫고 다시 열어 주세요.'));
     }
   }
   function renderProj() {
@@ -1344,7 +1344,7 @@
       + (S.pj.loading ? ' · <span style="color:#64748b">다시 계산 중…</span>' : '')
       + (unplaced > 0 ? ' — <b>' + unplaced + '명</b>은 날짜를 정할 수 없습니다(일건수가 0이거나 기간이 너무 깁니다)' : '')
       + '</div></div></div>'
-      + (S.pj.err ? '<div class="cdp-note err">예상 인원을 다시 계산하지 못했습니다: ' + _esc(S.pj.err) + ' — 표의 숫자는 마지막으로 받은 값입니다.</div>' : '');
+      + (S.pj.err ? '<div class="cdp-note err">예상 인원을 다시 계산하지 못했습니다 — ' + _esc(S.pj.err) + ' · 표의 숫자는 마지막으로 받은 값입니다.</div>' : '');
     var mode = S.carryMode || j.carryStrategy || 'next';
     var modeDesc = { next: '못 채운 인원을 <b>다음 진행일</b>에 더합니다(하루 최대 일건수의 2배).',
       spread: '못 채운 인원을 <b>원래 종료일까지 남은 진행일</b>에 고르게 나눠 담습니다.',
@@ -1424,7 +1424,7 @@
     + '#cdpModal .cdp-fix{padding:14px 18px 0;flex:0 0 auto}'
     + '#cdpModal .cdp-sc{padding:0 18px 14px;overflow-y:auto;flex:1 1 auto;min-height:0}'
     + '#cdpModal .cdp-sub{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px;margin-bottom:8px;font-size:.72rem;color:var(--t3,#6b7280)}'
-    + '#cdpModal .cdp-sub b{color:#1b64da}'
+    + '#cdpModal .cdp-sub b{color:#0066cc}'
     + '#cdpModal .cdp-note{background:var(--bg2,#f9fafb);border:1px solid var(--border,#e5e7eb);border-left:4px solid #94a3b8;border-radius:8px;padding:8px 12px;font-size:.72rem;margin:8px 0;color:var(--t2,#475569)}'
     + '#cdpModal .cdp-note.warn{border-left-color:#f59e0b;background:#fffbeb;color:#92400e}'
     + '#cdpModal .cdp-note.err{border-left-color:#dc2626;background:#fef2f2;color:#991b1b}'
@@ -1432,11 +1432,11 @@
     + '#cdpModal .cdp-stat{box-sizing:border-box;border:1px solid var(--border,#dde3ee);border-radius:11px;padding:11px 13px;margin-bottom:10px;background:var(--bg2,#fbfcff)}'
     + '#cdpModal .cdp-stat .r1{display:flex;align-items:center;gap:9px;flex-wrap:wrap}'
     + '#cdpModal .cdp-stat .big{font-size:.98rem;font-weight:800;letter-spacing:-.3px}'
-    + '#cdpModal .cdp-stat .big em{font-style:normal;color:#2f6fed}'
+    + '#cdpModal .cdp-stat .big em{font-style:normal;color:#0066cc}'
     + '#cdpModal .cdp-cb{background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:.7rem;font-weight:800;padding:2px 9px;border-radius:999px}'
     + '#cdpModal .cdp-cb.un{background:#f1f5f9;border-color:#cbd5e1;color:#64748b}'
     + '#cdpModal .cdp-stat .bar{height:8px;border-radius:5px;background:#e6ebf4;margin:9px 0 8px;overflow:hidden}'
-    + '#cdpModal .cdp-stat .bar i{display:block;height:100%;background:linear-gradient(90deg,#4b87f5,#2f6fed);border-radius:5px}'
+    + '#cdpModal .cdp-stat .bar i{display:block;height:100%;background:linear-gradient(90deg,#80bdff,#007aff);border-radius:5px}'
     + '#cdpModal .cdp-stat .kv{display:flex;gap:15px;flex-wrap:wrap;font-size:.72rem;color:var(--t2,#4d5768)}'
     + '#cdpModal .cdp-stat .kv b{color:var(--t1,#1f2430)}'
     + '#cdpModal .cdp-stat .kv .end{color:#b45309}'
@@ -1447,7 +1447,7 @@
     + '#cdpModal .cdp-carry .d{font-size:.68rem;color:#7b6a52;line-height:1.55;margin-bottom:9px}'
     + '#cdpModal .cdp-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:0;background:#f3ede3;border-radius:9px;padding:3px}'
     + '#cdpModal .cdp-seg button{border:0;background:none;padding:8px 5px;border-radius:7px;cursor:pointer;font-family:inherit;font-size:.71rem;font-weight:700;color:#6b6152;line-height:1.35}'
-    + '#cdpModal .cdp-seg button.on{background:#eef4ff;border-color:#5d83e6;color:#315aba;box-shadow:0 1px 4px rgba(60,40,10,.12)}'
+    + '#cdpModal .cdp-seg button.on{background:#eef4ff;border-color:#80bdff;color:#0066cc;box-shadow:0 1px 4px rgba(60,40,10,.12)}'
     + '#cdpModal .cdp-seg button small{display:block;font-weight:600;font-size:.6rem;color:#a1937f;margin-top:2px}'
     + '#cdpModal .cdp-seg button.on small{color:#5875b7}'
     + '#cdpModal .cdp-seg .df{display:inline-block;font-size:.54rem;background:#fde68a;color:#78350f;border-radius:4px;padding:0 4px;margin-left:3px;vertical-align:1px}'
@@ -1481,7 +1481,7 @@
     + '#cdpModal .cdp-bal .num{font-variant-numeric:tabular-nums}'
     + '#cdpModal .cdp-bal.ok{background:#ecfdf3;border-color:#86dfae;color:#14653a}'
     + '#cdpModal .cdp-bal.over{background:#fef2f2;border-color:#f4a9a9;color:#a81f1f}'
-    + '#cdpModal .cdp-bal.under{background:#eff5ff;border-color:#a9c6f6;color:#1b46a8}'
+    + '#cdpModal .cdp-bal.under{background:#eff5ff;border-color:#a9c6f6;color:#0066cc}'
     + '@media (max-width:700px){#cdpModal .cdp-layout{display:block}#cdpModal .cdp-side{border-right:0;border-bottom:1px solid var(--border,#e5e7eb)}#cdpModal .cdp-main{padding:16px}#cdpModal .cdp-stat .kv{display:flex;gap:8px;flex-wrap:wrap}#cdpModal .cdp-stat .kv span{width:auto;border:0;padding:0}#cdpModal .cdp-carry .d,#cdpModal .cdp-carry .where,#cdpModal .cdp-carry .cmp{display:block}#cdpModal .cdp-seg{grid-template-columns:1fr}#cdpModal .cdp-colhead,#cdpModal .cdp-row{grid-template-columns:88px 44px 42px minmax(120px,1fr);column-gap:7px}#cdpModal .cdp-row{padding:6px 2px}#cdpModal .cdp-ctl{gap:4px}#cdpModal .cdp-st{width:24px;height:24px}#cdpModal .cdp-d{font-size:.68rem}#cdpModal .cdp-state{font-size:.6rem}}'
     + '@media (max-width:560px){#cdpModal .cdp-bal{height:auto;min-height:41px;padding:9px 12px;flex-wrap:wrap}'
     + '#cdpModal .cdp-bal .l1{white-space:normal}#cdpModal .cdp-seg{grid-template-columns:1fr}}'
@@ -1496,22 +1496,22 @@
     + '#cdpModal .cdp-row.zero{opacity:.72}'
     + '#cdpModal .cdp-d{font-size:.76rem;font-weight:800;color:var(--t2,#334155)}'
     + '#cdpModal .cdp-tag{display:inline-block;font-size:.6rem;font-weight:800;border-radius:999px;padding:0 6px;margin-left:4px;vertical-align:1px}'
-    + '#cdpModal .cdp-tag.tdy{color:#1d4ed8;background:#dbeafe}'
+    + '#cdpModal .cdp-tag.tdy{color:#0066cc;background:#dbeafe}'
     + '#cdpModal .cdp-tag.adj{color:#92400e;background:#fef3c7}'
     + '#cdpModal .cdp-tag.rst{color:#7c8698;background:#eef1f7}'
     // 공휴일·일요일 = 빨강 / 토요일 = 파랑(달력 관용) — 색은 리터럴(테마 없는 호스트에도 얹힌다)
     + '#cdpModal .cdp-d.hol{color:#dc2626;font-weight:800}'
-    + '#cdpModal .cdp-d.sat{color:#2563eb;font-weight:800}'
+    + '#cdpModal .cdp-d.sat{color:#0066cc;font-weight:800}'
     + '#cdpModal .cdp-tag.hol{color:#b91c1c;background:#fee2e2;max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
     + '#cdpModal .cdp-d .cdp-tag{display:block;width:fit-content;margin:3px 0 0;vertical-align:0}'
-    + '#cdpModal .cdp-state{font-size:.68rem;color:var(--t3,#7b8799)}#cdpModal .cdp-state.open{color:#3866c9;font-weight:700}'
+    + '#cdpModal .cdp-state{font-size:.68rem;color:var(--t3,#7b8799)}#cdpModal .cdp-state.open{color:#0066cc;font-weight:700}'
     + '#cdpModal .cdp-g{position:relative;height:8px;border-radius:8px;background:var(--bg2,#f1f5f9);cursor:ew-resize;user-select:none;touch-action:none;flex:1}'
-    + '#cdpModal .cdp-g .f{position:absolute;left:0;top:0;bottom:0;border-radius:12px;background:linear-gradient(90deg,#60a5fa,#3b82f6)}'
+    + '#cdpModal .cdp-g .f{position:absolute;left:0;top:0;bottom:0;border-radius:12px;background:linear-gradient(90deg,#80bdff,#007aff)}'
     // 이월분은 같은 막대 안에서 주황으로 이어 붙여 "여기에 이월이 얹혔다"를 눈으로 보여준다
     + '#cdpModal .cdp-g .cy{position:absolute;top:0;bottom:0;border-radius:0 12px 12px 0;background:linear-gradient(90deg,#fbbf24,#f59e0b);pointer-events:none}'
-    + '#cdpModal .cdp-g .c{position:absolute;left:0;top:0;bottom:0;border-radius:12px 0 0 12px;background:#1d4ed8;opacity:.5;pointer-events:none}'
+    + '#cdpModal .cdp-g .c{position:absolute;left:0;top:0;bottom:0;border-radius:12px 0 0 12px;background:#0066cc;opacity:.5;pointer-events:none}'
     + '#cdpModal .cdp-g .b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--t3,#94a3b8);pointer-events:none}'
-    + '#cdpModal .cdp-g .k{position:absolute;top:50%;transform:translate(-50%,-50%);width:15px;height:15px;border-radius:50%;background:#fff;border:3px solid #2563eb;box-shadow:0 1px 4px rgba(15,23,42,.25);pointer-events:none}'
+    + '#cdpModal .cdp-g .k{position:absolute;top:50%;transform:translate(-50%,-50%);width:15px;height:15px;border-radius:50%;background:#fff;border:3px solid #007aff;box-shadow:0 1px 4px rgba(15,23,42,.25);pointer-events:none}'
     + '#cdpModal .cdp-ctl{display:flex;align-items:center;gap:9px;min-width:0}'
     + '#cdpModal .cdp-num{text-align:right;font-weight:800;font-size:.92rem;font-variant-numeric:tabular-nums}'
     + '#cdpModal .cdp-num small{display:none}'
@@ -1520,7 +1520,7 @@
        얹혔는지가 화면에서 사라진다(주황 막대만 남아 숫자를 못 읽는다). 줄 높이가 조금 늘 뿐이다. */
     + '#cdpModal .cdp-num small em{font-style:normal;color:#b45309;font-weight:800}'
     + '#cdpModal .cdp-in{box-sizing:border-box;width:100%;border:1px solid transparent;background:none;text-align:center;font-family:inherit;font-size:.84rem;font-weight:800;color:var(--t1,#1f2430);padding:1px 2px;border-radius:5px;font-variant-numeric:tabular-nums}'
-    + '#cdpModal .cdp-in:focus{border-color:#2f6fed;background:var(--card,#fff);outline:none}'
+    + '#cdpModal .cdp-in:focus{border-color:#007aff;background:var(--card,#fff);outline:none}'
     + '#cdpModal .cdp-st{width:27px;height:27px;flex:0 0 auto;border-radius:7px;border:1px solid var(--border,#cbd5e1);background:var(--card,#fff);color:var(--t1,#334155);font-size:.9rem;font-weight:800;cursor:pointer;line-height:1}'
     + '#cdpModal .cdp-reset{border:0;background:none;color:var(--t3,#94a3b8);font-size:.62rem;cursor:pointer;text-decoration:underline;padding:0}'
     /* ★ 휴대폰(≤560px) = 게이지 대신 숫자 입력 조절(사용자 확정 2026-09-26): [−][숫자][＋].
@@ -1534,7 +1534,7 @@
     + '#cdpModal .cdp-in{border-color:var(--border,#cbd5e1);background:var(--card,#fff);height:36px;font-size:16px}'
     + '#cdpModal .cdp-colhead{grid-template-columns:minmax(0,1fr) auto 134px;column-gap:6px}#cdpModal .cdp-colhead .n{display:none}#cdpModal .cdp-colhead span:last-child{text-align:center}}'
     + '#cdpModal .cdp-end{margin-top:10px;background:var(--bg2,#f8fafc);border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:9px 13px;font-size:.76rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}'
-    + '#cdpModal .cdp-end b{color:#1b64da}'
+    + '#cdpModal .cdp-end b{color:#0066cc}'
     + '#cdpModal .cdp-end .chg{color:#b45309;font-weight:700;font-size:.68rem}'
     + '#cdpModal .cdp-heldblk{border:1.5px solid #DDD6FE;background:#F5F3FF;border-radius:12px;padding:11px 13px;margin-bottom:12px}'
     + '#cdpModal .cdp-heldblk .hh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:7px}'
@@ -1548,11 +1548,11 @@
     + '#cdpModal .cdp-sec{margin-top:14px;border-top:1px solid var(--border,#e2e8f0);padding-top:11px}'
     + '#cdpModal .cdp-sec .h{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px;font-weight:800;font-size:.76rem}'
     + '#cdpModal .cdp-rr{display:flex;align-items:center;gap:9px;font-size:.73rem;padding:4px 2px}'
-    + '#cdpModal .cdp-rno{font-weight:800;background:#e0e7ff;color:#3730a3;border-radius:6px;padding:1px 7px;font-size:.64rem}'
+    + '#cdpModal .cdp-rno{font-weight:800;background:#e0e7ff;color:#0066cc;border-radius:6px;padding:1px 7px;font-size:.64rem}'
     + '#cdpModal .cdp-rmeta{color:var(--t3,#64748b)}'
     + '#cdpModal .cdp-rprog{margin-left:auto;font-weight:700}'
     + '#cdpModal .cdp-btn{border:1px solid var(--border,#d1d5db);background:var(--card,#fff);color:var(--t1,#374151);border-radius:8px;padding:6px 12px;font-size:.72rem;font-weight:700;cursor:pointer}'
-    + '#cdpModal .cdp-btn.pri{background:#2563eb;border-color:#2563eb;color:#fff}'
+    + '#cdpModal .cdp-btn.pri{background:#007aff;border-color:#007aff;color:#fff}'
     + '#cdpModal .cdp-btn:disabled{opacity:.45;cursor:default}'
     + '#cdpModal .cdp-radd{display:none;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}'
     + '#cdpModal .cdp-radd.on{display:flex}'
@@ -1571,7 +1571,7 @@
     + '#cdpChoice h4{font-size:.84rem;margin:0 0 5px}'
     + '#cdpChoice .cd{font-size:.74rem;color:var(--t3,#475569);margin-bottom:12px}'
     + '#cdpChoice .op{display:block;width:100%;text-align:left;border:1.5px solid var(--border,#cbd5e1);border-radius:10px;background:var(--card,#fff);color:var(--t1,#1f2937);padding:10px 13px;margin-bottom:7px;cursor:pointer;font-size:.74rem}'
-    + '#cdpChoice .op:hover{border-color:#2563eb}'
+    + '#cdpChoice .op:hover{border-color:#007aff}'
     + '#cdpChoice .op b{display:block;font-size:.76rem;margin-bottom:2px}'
     + '#cdpChoice .op small{color:var(--t3,#64748b);font-size:.68rem;line-height:1.45;display:block}'
     + '#cdpChoice .op:disabled{opacity:.45;cursor:default}'
@@ -1579,8 +1579,8 @@
     /* 결정 377 — Q&A 자리표 화면 전용(새 클래스만 — 일반 공고 화면에는 닿지 않는다) */
     + '#cdpModal .cdp-qnote{font-size:.7rem;color:var(--t3,#64748b);line-height:1.45;min-width:0;overflow-wrap:anywhere}'
     + '#cdpModal .cdp-qnote.warn{color:#b45309;font-weight:700}'
-    + '#cdpModal .cdp-qnote .cdp-reset{margin-left:6px;font-size:.68rem;color:#2563eb}'
-    + '#cdpModal .cdp-qlead{border-left-color:#2563eb;background:#eff5ff;color:#1e3a8a}'
+    + '#cdpModal .cdp-qnote .cdp-reset{margin-left:6px;font-size:.68rem;color:#0066cc}'
+    + '#cdpModal .cdp-qlead{border-left-color:#007aff;background:#eff5ff;color:#1e3a8a}'
     + '#cdpModal .cdp-side>.cdp-qside{background:#eff5ff;color:#1e3a8a;line-height:1.55}'
     + '#cdpModal .cdp-qextra .cdp-btn{white-space:nowrap}#cdpModal .cdp-qwho{font-size:.68rem;color:#92400e}'
     /* 결정 379 — Q&A 빈 자리 옮기기 줄(새 클래스만 — 일반 공고 화면·결정 377 화면에는 닿지 않는다) */
@@ -1608,7 +1608,7 @@
     + '#cdpOd .err{color:#b42318;font-size:.74rem;margin-top:6px;min-height:1em}'
     + '#cdpOd .ft{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}'
     + '#cdpOd .cdp-btn{border:1px solid var(--border,#d1d5db);background:var(--card,#fff);color:var(--t1,#374151);border-radius:8px;padding:7px 14px;font-size:.76rem;font-weight:700;cursor:pointer}'
-    + '#cdpOd .cdp-btn.pri{background:#2563eb;border-color:#2563eb;color:#fff}#cdpOd .cdp-btn:disabled{opacity:.45;cursor:default}'
+    + '#cdpOd .cdp-btn.pri{background:#007aff;border-color:#007aff;color:#fff}#cdpOd .cdp-btn:disabled{opacity:.45;cursor:default}'
     + '@media (max-width:560px){#cdpOd{align-items:flex-end;padding:0}#cdpOd .ch-box{border-radius:14px 14px 0 0;width:100%}}';
 
   function ensureMount() {
@@ -1667,7 +1667,7 @@
     } catch (e) {
       // 로딩 자리표시자를 깐 함수는 어떤 예외에도 화면을 종결시킨다(무한로딩 금지)
       document.getElementById('cdpBody').innerHTML =
-        '<div class="cdp-note err">불러오지 못했습니다: ' + _esc(e.message || e) + '</div>'
+        '<div class="cdp-note err">' + _esc(_cdpFail('불러오지 못했습니다', e)) + '</div>'
         + '<button type="button" class="cdp-btn" onclick="CampaignDailyPlan._retry()">다시 시도</button>';
     }
   }
@@ -2328,7 +2328,7 @@
       return '<div class="cdp-rr"><span class="cdp-rno">' + r.roundNo + '차</span>'
         + '<span>' + (r.count || 0) + '건</span>'
         + '<span class="cdp-rmeta">' + _esc((r.startDate ? fmtMD(r.startDate) + ' 시작' : '시작일 없음') + (r.label ? ' · ' + r.label : '')) + '</span>'
-        + '<span class="cdp-rprog" style="color:' + (done ? '#16a34a' : '#1b64da') + '">' + got + '/' + (r.count || 0) + (done ? ' 완료' : '') + '</span></div>';
+        + '<span class="cdp-rprog" style="color:' + (done ? '#16a34a' : '#0066cc') + '">' + got + '/' + (r.count || 0) + (done ? ' 완료' : '') + '</span></div>';
     }).join('');
     return '<div class="cdp-sec"><div class="h"><span>차수 (물량 추가 이력)</span>'
       + '<span><button type="button" class="cdp-btn" onclick="CampaignDailyPlan._roundForm()">＋ 차수 추가</button>'
@@ -2551,7 +2551,7 @@
         toast('이월 방식을 바꿨습니다 — 예상 종료일 ' + (e2 ? fmtMD(e2) : '-') + ' · 작업표 날짜도 따라갔습니다');
         refreshHost();
       } catch (e) {
-        toast('모집이월 방식 저장 실패: ' + (e.message || e));
+        _cdpErr(_cdpFail('모집이월 방식 저장 실패', e));
       }
       return;
     }
@@ -2568,7 +2568,7 @@
         S.carryMode = before;
         _saveMode(before);
         render();
-        toast('모집이월 방식 저장 실패: ' + (e.message || e));
+        _cdpErr(_cdpFail('모집이월 방식 저장 실패', e));
         return;
       }
     }
@@ -2590,12 +2590,12 @@
       } else if (proposal.reason === 'unlinked') {
         toast('작업표 연결을 확인할 수 없어 종료일 뒤 계획을 만들지 않았습니다');
       } else {
-        toast('기본 일건수 또는 저장 가능 날짜 수를 확인할 수 없어 종료일 연장안을 만들지 못했습니다');
+        _cdpErr('기본 일건수 또는 저장 가능 날짜 수를 확인할 수 없어 종료일 연장안을 만들지 못했습니다');
       }
       return;
     }
     if (m === before) return;
-    if (!applyCarryMode(m)) { toast('이 방식으로는 구간을 펼치지 못했습니다'); return; }
+    if (!applyCarryMode(m)) { _cdpErr('이 방식으로는 구간을 펼치지 못했습니다'); return; }
     var e = endDate();
     toast(m === 'next' ? '이월을 다음 진행일에 얹었습니다 — 종료일 ' + (e ? fmtMD(e) : '-')
       : m === 'spread' ? '이월을 진행일에 나눠 담았습니다 — 종료일 ' + (e ? fmtMD(e) : '-')
@@ -2725,7 +2725,7 @@
       // ★ 시트 일정 공고는 보류가 적용되지 않는다(정원을 시트가 정한다) — "잔량 조회 실패"로
       //   뭉뚱그리면 담당자가 원인을 잘못 찾는다. 사유를 정확히 말하고 갈 곳을 알려준다.
       if (j.scheduleDriven === true) { toast('시트 일정 공고에는 이월 보류가 적용되지 않습니다 — [📅 인원]에서 날짜별로 조절하세요'); return; }
-      if (j.carryHeld == null) { toast('보류 잔량을 계산하지 못했습니다 — [📅 인원]에서 확인해주세요'); return; }
+      if (j.carryHeld == null) { _cdpErr('보류 잔량을 계산하지 못했습니다 — [📅 인원]에서 확인해주세요'); return; }
       var held = Math.max(0, Number(j.carryHeld) || 0);
       if (held <= 0) { toast('반영할 보류 이월이 없습니다'); return; }
       if (j.planEnabled === false) { toast('킬스위치(CAMPAIGN_DAILY_PLAN=0)로 계획이 꺼져 있어 반영할 수 없습니다'); return; }
@@ -2741,7 +2741,7 @@
       document.getElementById('cdpQGoTx').textContent = '오늘 정원에 +' + held + ' 반영';
       document.getElementById('cdpQuick').style.display = 'flex';
     } catch (e) {
-      toast('보류 정보를 불러오지 못했습니다: ' + (e.message || e));
+      _cdpErr(_cdpFail('보류 정보를 불러오지 못했습니다', e));
     }
   }
   async function _quickDo() {
@@ -2758,7 +2758,7 @@
       toast('오늘 정원에 +' + q.held + ' 반영했습니다 — 카드·리뷰어 화면에 바로 표시됩니다');
       refreshHost();
     } catch (e) {
-      toast('반영 실패: ' + (e.message || e));
+      _cdpErr(_cdpFail('반영 실패', e));
     }
   }
   function _quickDetail() {
@@ -2915,7 +2915,7 @@
       S.notes = [];
       applyOverview(j);
       if (j.worktableProjection && j.worktableProjection.ok === false) {
-        toast('모집계획은 저장됐지만 작업보드 갱신에 실패했습니다 — 다시 저장해 재시도해주세요', 'warning');
+        _cdpErr('모집계획은 저장됐지만 작업보드 갱신에 실패했습니다 — 다시 저장해 재시도해주세요');
       } else if (j.worktableSync && j.worktableSync.warn) {
         /* ★ 작업표의 줄이 안 바뀐 경우를 "저장 완료"로 뭉뚱그리지 않는다 —
            지금은 모든 작업이 무시트라 이 상태 자체가 이상 신호(전환 누락)다. */
@@ -2924,8 +2924,8 @@
                  && j.worktableSync.rebuild.reason !== 'no_worktable_rows') {   // 줄이 아직 없는 작업표 = 맞출 것이 없음(실패 아님)
         /* ★ 저장 후 자동 재구성(오늘 이후 전체)이 실패한 경우 — 조절은 저장됐지만 미래 자리는
            그대로다. 조용히 "저장 완료"라고 말하면 "왜 스케줄이 안 바뀌지"가 원인 불명으로 남는다. */
-        toast('조절은 저장됐지만 오늘 이후 자리 재구성에 실패했습니다 — '
-              + (j.worktableSync.rebuild.message || '매일 새벽 4시 20분에 자동으로 다시 맞춥니다(날짜별 인원이나 공고 설정을 다시 바꿔도 그때 맞춰집니다)'), 'warning');
+        _cdpErr('조절은 저장됐지만 오늘 이후 자리 재구성에 실패했습니다 — '
+              + (j.worktableSync.rebuild.message || '매일 새벽 4시 20분에 자동으로 다시 맞춥니다(날짜별 인원이나 공고 설정을 다시 바꿔도 그때 맞춰집니다)'));
       } else if (j.worktableSync && j.worktableSync.rebuild && Number(j.worktableSync.rebuild.productMismatch) > 0) {
         /* ★ 결정 228(Codex P2): 순서대로 진행하는 공고에서 그날 상품 줄이 모자라 다른 상품 줄을 날짜에 맞췄다 — 조용히 넘기지 않는다 */
         toast('저장했습니다 — 다만 작업보드 ' + j.worktableSync.rebuild.productMismatch + '줄은 상품이 날짜별 일정과 다릅니다. 작업보드에서 그 줄의 상품을 확인해 주세요', 'warning');
@@ -2939,7 +2939,7 @@
       }
       refreshHost();
     } catch (e) {
-      toast('저장 실패: ' + (e.message || e));
+      _cdpErr(_cdpFail('저장 실패', e));
       if (S) S.saving = false;
       render();   // 저장 버튼 되살림(스테이징 유지 — 다시 시도 가능)
     } finally {
@@ -2970,7 +2970,7 @@
         + (j.reopened ? ' · ✅ 가득 차서 마감됐던 공고라 모집을 다시 열었습니다' : '')
         + (!j.reopened && j.status && j.status !== 'active' ? ' · ⚠ 게시를 켜야 모집이 재개됩니다' : ''));
       refreshHost();
-    } catch (e) { toast('차수 추가 실패: ' + (e.message || e)); }
+    } catch (e) { _cdpErr(_cdpFail('차수 추가 실패', e)); }
   }
   async function _roundRemove() {
     if (!S || !S.data) return;
@@ -2983,7 +2983,7 @@
       applyOverview(j);
       toast(j.removedRoundNo + '차 제거 — 총량 ' + j.newTotal + '건');
       refreshHost();
-    } catch (e) { toast('차수 제거 실패: ' + (e.message || e)); }
+    } catch (e) { _cdpErr(_cdpFail('차수 제거 실패', e)); }
   }
 
   /* ── 호스트 목록 갱신(별표 토글과 같은 순서) ── */
@@ -3000,7 +3000,17 @@
     } catch (_) {}
   }
 
+  // 결정 472: 실패 문장은 api.js apiFailText 한 벌(「앞말 — 쉬운 이유 (원래 코드)」) — 없으면(검사 샌드박스 등) 「앞말 — 원문」
+  function _cdpFail(p, src, fb) {
+    if (typeof apiFailText === 'function') return apiFailText(p, src, fb);
+    var m = src == null ? '' : (typeof src === 'string' ? src : (src.message || src.error || '')); m = m || fb || '';
+    return p ? p + (m ? ' — ' + m : '') : String(m);
+  }
+  // 결정 472: 실패는 작업보드 오류 창([확인]을 눌러야 닫힘 · [오류 내용 복사]) — 없는 화면은 아래 알림으로
+  function _cdpErr(m) { if (typeof window.toastErr === 'function') return window.toastErr(String(m == null ? '' : m)); toast(m); }
   function toast(msg) {
+    // 결정 472: 작업보드에선 그 화면의 알림 한 벌(화면 한가운데 · 나중 알림 하나만 · 열린 창 위)로 — 이 모달 전용 아래쪽 알림은 없는 화면에서만
+    if (typeof window.toast === 'function' && window.toast !== toast) { try { window.toast(String(msg == null ? '' : msg), 2600); return; } catch (_) {} }
     var t = document.getElementById('cdpToast');
     if (!t) {
       t = document.createElement('div');

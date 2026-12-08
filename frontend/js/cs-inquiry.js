@@ -35,6 +35,12 @@
     if (typeof window._toast === "function") return window._toast(msg);
     console.log("[cs]", msg);
   };
+  // 결정 472: 실패 문장은 api.js apiFailText 한 벌(「앞말 — 쉬운 이유 (원래 코드)」) — 없으면(검사 샌드박스 등) 「앞말 — 원문」
+  function _csFail(p, src, fb) {
+    if (typeof apiFailText === 'function') return apiFailText(p, src, fb);
+    var m = src == null ? '' : (typeof src === 'string' ? src : (src.message || src.error || '')); m = m || fb || '';
+    return p ? p + (m ? ' — ' + m : '') : String(m);
+  }
 
 /* ══════════════════════════════════════════════════════════════
    ★ C/S 문의창구 — 관리자
@@ -64,7 +70,7 @@ async function loadCsRooms() {
     csUpdateBadge(data.totalUnread || 0);
     if (data.hasMore) void _csLoadRemainingRooms(generation, pageSize, _csRooms.length);
   } catch (err) {
-    wrap.innerHTML = `<div style="padding:30px;text-align:center;color:#EF4444;font-size:.85rem">오류: ${escHtml(err.message)}</div>`;
+    wrap.innerHTML = `<div style="padding:30px;text-align:center;color:#EF4444;font-size:.85rem">${escHtml(_csFail("불러오지 못했습니다", err))}</div>`;
   }
 }
 
@@ -183,7 +189,7 @@ function _renderCsRooms(list) {
     html += `<div class="cs-room-group-head" role="button" tabindex="0" aria-expanded="${isFolded ? 'false' : 'true'}" onclick="csToggleGroup(${groupIndex})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();csToggleGroup(${groupIndex})}" style="padding:10px 13px;background:${isGeneral ? '#F7F5FF' : '#f1f6ff'};border-bottom:1px solid ${isGeneral ? '#E3DDFF' : '#e3ecfa'}">
       <div style="display:flex;align-items:center;gap:7px">
         <i class="fas fa-chevron-${isFolded ? 'right' : 'down'}" style="color:#94A3B8;font-size:.65rem;width:9px"></i>
-        <i class="fas ${isGeneral ? 'fa-comment-dots' : 'fa-bullhorn'}" style="color:${isGeneral ? '#7C3AED' : '#3182f6'};font-size:.78rem;flex-shrink:0"></i>
+        <i class="fas ${isGeneral ? 'fa-comment-dots' : 'fa-bullhorn'}" style="color:${isGeneral ? '#7C3AED' : '#007aff'};font-size:.78rem;flex-shrink:0"></i>
         <span style="font-weight:800;color:${isGeneral ? '#5B21B6' : '#1E3A8A'};font-size:.82rem;line-height:1.4;flex:1;min-width:0">${escHtml(campLabel)}</span>
         ${unread > 0 ? `<span style="background:#EF4444;color:#fff;font-size:.64rem;font-weight:800;padding:1px 7px;border-radius:9px;flex-shrink:0">미확인 ${unread}</span>` : ''}
       </div>
@@ -192,12 +198,10 @@ function _renderCsRooms(list) {
     if (!isFolded) rooms.forEach(r => {
       const nameSafe = (r.reviewerName || "").replace(/'/g, "\\'");
       const phoneSafe = (r.reviewerPhone8 || "").replace(/'/g, "\\'");
-      const initial = escHtml((r.reviewerName || "?").trim().charAt(0) || "?");
       const closedChip = r.status === 'closed'
         ? '<span style="background:#F3F4F6;color:#6B7280;font-size:.64rem;padding:1px 6px;border-radius:7px;flex-shrink:0">종료</span>' : '';
       html += `<div class="cs-room-row" data-tid="${r.id}" onclick="csOpenConversation('${r.id}','${nameSafe}','${phoneSafe}')"
         style="padding:9px 13px 9px 20px;border-bottom:1px solid #f3f4f6;display:flex;align-items:center;gap:9px">
-        <div style="width:26px;height:26px;border-radius:50%;background:#E2E8F0;color:#64748B;display:flex;align-items:center;justify-content:center;font-size:.68rem;font-weight:700;flex-shrink:0">${initial}</div>
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;gap:5px">
             <span style="font-weight:700;color:var(--t1,#0F172A);font-size:.8rem">${escHtml(r.reviewerName || '-')}</span>
@@ -232,10 +236,14 @@ async function csOpenConversation(threadId, reviewerName, reviewerPhone8) {
 
   const pane = document.getElementById("csConvPane");
   if (!pane) return;
+  // ★ 결정 465: 휴대폰(≤720)은 목록과 대화창을 나란히 둘 폭이 없다 — 대화창이 목록 자리를 대신하고 [‹ 목록]으로 돌아간다(PC 는 종전 나란히).
+  const tabEl = document.getElementById("tab-cs-inquiry");
+  if (tabEl) tabEl.classList.add("cs-conv-open");
   pane.innerHTML = `
     <div id="csConvHead" class="cs-conv-head" onclick="csToggleCtx(event)" title="클릭하면 아래 주문정보·참여이력이 접히거나 펼쳐집니다"
          style="padding:13px 16px;border-bottom:1px solid #eef2f7;display:flex;align-items:center;gap:8px">
-      <i class="fas fa-comments" style="color:var(--p,#3182F6)"></i>
+      <button type="button" class="cs-back" onclick="event.stopPropagation();csBackToList()" aria-label="문의 목록으로 돌아가기">‹ 목록</button>
+      <i class="fas fa-comments" style="color:var(--p,#007aff)"></i>
       <div style="flex:1;min-width:0">
         <div style="font-weight:700;font-size:.9rem;color:var(--t1,#0F172A)">${escHtml(reviewerName)} <span style="color:#94a3b8;font-weight:400;font-size:.76rem;font-family:monospace">${escHtml((typeof fmtPhone==='function'?fmtPhone(reviewerPhone8):reviewerPhone8))}</span></div>
         <div id="csConvCampaign" style="font-size:.74rem;color:var(--t3,#94A3B8)">불러오는 중...</div>
@@ -248,11 +256,11 @@ async function csOpenConversation(threadId, reviewerName, reviewerPhone8) {
     <div id="csCtxWrap" style="display:${_csCtxFolded() ? 'none' : 'flex'};gap:10px;padding:11px 15px;background:#fbfcfe;border-bottom:1px solid #eef2f7">
       <div style="flex:1;color:#9CA3AF;font-size:.78rem"><i class="fas fa-circle-notch fa-spin"></i> 주문정보 불러오는 중...</div>
     </div>
-    <div style="display:flex;flex:1;min-height:0">
+    <div class="cs-conv-body" style="display:flex;flex:1;min-height:0">
       <div id="csConvThread" style="flex:1;overflow-y:auto;padding:14px;background:#f9fafb;display:flex;flex-direction:column;gap:8px">
         <div style="text-align:center;color:#9CA3AF;font-size:.82rem"><i class="fas fa-circle-notch fa-spin"></i></div>
       </div>
-      <div style="width:210px;flex-shrink:0;border-left:1px solid #eef2f7;padding:12px;display:flex;flex-direction:column;background:#fffdf5">
+      <div class="cs-conv-memo" style="width:210px;flex-shrink:0;border-left:1px solid #eef2f7;padding:12px;display:flex;flex-direction:column;background:#fffdf5">
         <div style="font-size:.74rem;font-weight:700;color:#92400E;margin-bottom:6px"><i class="fas fa-lock"></i> 관리자 메모<div style="font-weight:400;font-size:.66rem;color:#b45309">리뷰어 비공개·영구저장</div></div>
         <textarea id="csMemoText" placeholder="이 리뷰어에 대한 메모..." style="flex:1;min-height:140px;resize:none;border:1px solid #FDE68A;border-radius:8px;padding:8px;font-size:.78rem;font-family:inherit;outline:none;background:#fff"></textarea>
         <button onclick="csSaveMemo('${(reviewerPhone8||'').replace(/'/g,"\\'")}')" style="margin-top:8px;padding:6px;background:#F59E0B;color:#fff;border:none;border-radius:8px;font-size:.76rem;font-weight:700;cursor:pointer">메모 저장</button>
@@ -266,8 +274,8 @@ async function csOpenConversation(threadId, reviewerName, reviewerPhone8) {
       <textarea id="csReplyText" rows="2" placeholder="답장 입력... (Shift+Enter 줄바꿈, 사진 붙여넣기·드래그 가능)" style="flex:1;resize:none;border:1px solid #e5e7eb;border-radius:10px;padding:9px;font-size:.82rem;font-family:inherit;outline:none"
         onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();csSendReply('${threadId}');}"
         onpaste="csHandlePaste(event)"></textarea>
-      <button onclick="csSendReply('${threadId}')" style="padding:10px 16px;background:#3182f6;color:#fff;border:none;border-radius:10px;font-weight:700;font-size:.82rem;cursor:pointer;white-space:nowrap"><i class="fas fa-paper-plane"></i></button>
-      <div id="csDropOverlay" style="display:none;position:absolute;inset:0;background:rgba(49,130,246,.08);border:2px dashed #3182f6;border-radius:10px;align-items:center;justify-content:center;color:#1B64DA;font-size:.82rem;font-weight:700;pointer-events:none">
+      <button onclick="csSendReply('${threadId}')" style="padding:10px 16px;background:#007aff;color:#fff;border:none;border-radius:10px;font-weight:700;font-size:.82rem;cursor:pointer;white-space:nowrap"><i class="fas fa-paper-plane"></i></button>
+      <div id="csDropOverlay" style="display:none;position:absolute;inset:0;background:rgba(0,122,255,.08);border:2px dashed #007aff;border-radius:10px;align-items:center;justify-content:center;color:#0066cc;font-size:.82rem;font-weight:700;pointer-events:none">
         <i class="fas fa-image" style="margin-right:6px"></i> 여기에 이미지를 놓으세요
       </div>
     </div>`;
@@ -290,7 +298,7 @@ function csRenderAttachBar() {
   bar.innerHTML = _csPending.map((p, i) => `
     <div style="position:relative;width:58px;height:58px;border-radius:9px;overflow:hidden;border:1px solid #E5E7EB;background:#F3F4F6">
       <img src="${escHtml(p.dataUrl)}" style="width:100%;height:100%;object-fit:cover;${p.url ? '' : 'opacity:.5'}">
-      ${p.url ? '' : '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#3182f6"><i class="fas fa-circle-notch fa-spin"></i></div>'}
+      ${p.url ? '' : '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#0066cc"><i class="fas fa-circle-notch fa-spin"></i></div>'}
       <button onclick="csRemoveAttach(${i})" style="position:absolute;top:2px;right:2px;width:17px;height:17px;border:none;border-radius:50%;background:rgba(17,24,39,.65);color:#fff;font-size:.58rem;cursor:pointer;line-height:1">✕</button>
     </div>`).join("");
 }
@@ -310,7 +318,7 @@ async function _csUploadFile(f) {
     if (!d || d.ok === false || !d.url) throw new Error((d && d.error) || "업로드 실패");
     item.url = d.url;
   } catch (e) {
-    showToast("사진 업로드 실패: " + e.message, true);
+    showToast(_csFail("사진 업로드 실패", e), true);
     const idx = _csPending.indexOf(item);
     if (idx > -1) _csPending.splice(idx, 1);
   }
@@ -400,7 +408,7 @@ async function csLoadOrderContext(threadId) {
     }
   } catch (err) {
     if (_csActiveThreadId !== threadId) return;
-    wrap.innerHTML = `<div style="flex:1;color:#9CA3AF;font-size:.76rem">주문정보를 불러오지 못했습니다 (${escHtml(err.message)})</div>`;
+    wrap.innerHTML = `<div style="flex:1;color:#9CA3AF;font-size:.76rem">${escHtml(_csFail("주문정보를 불러오지 못했습니다", err))}</div>`;
   }
 }
 
@@ -408,7 +416,7 @@ function _csCtxHtml(d) {
   const o = d.order, s = d.sheet, h = d.history || {};
   const kv = (k, v) => `<div style="color:#94A3B8">${k}</div><div style="color:#334155;font-weight:600;word-break:break-all">${escHtml(v || '-')}</div>`;
   const chip = (t, c) => {
-    const col = { g:['#D1FAE5','#065F46'], y:['#FEF3C7','#92400E'], r:['#FEE2E2','#991B1B'], b:['#E0EDFF','#1D4ED8'] }[c] || ['#F3F4F6','#6B7280'];
+    const col = { g:['#D1FAE5','#065F46'], y:['#FEF3C7','#92400E'], r:['#FEE2E2','#991B1B'], b:['#E0EDFF','#0066cc'] }[c] || ['#F3F4F6','#6B7280'];
     return `<span style="font-size:.66rem;font-weight:700;padding:2px 7px;border-radius:6px;background:${col[0]};color:${col[1]}">${escHtml(t)}</span>`;
   };
   // 주문정보 카드
@@ -542,7 +550,7 @@ async function csReloadConversation(threadId) {
     csRefreshBadge();
   } catch (err) {
     const thread = document.getElementById("csConvThread");
-    if (thread) thread.innerHTML = `<div style="text-align:center;color:#EF4444;font-size:.82rem">오류: ${escHtml(err.message)}</div>`;
+    if (thread) thread.innerHTML = `<div style="text-align:center;color:#EF4444;font-size:.82rem">${escHtml(_csFail("불러오지 못했습니다", err))}</div>`;
   }
 }
 
@@ -552,7 +560,7 @@ function _csPurchaseCaptureCheckHtml(message) {
   const requestId = message && message.meta && message.meta.purchaseCaptureCheck && message.meta.purchaseCaptureCheck.requestId;
   if (typeof requestId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) return '';
   if (!window.PurchaseCaptureStaff || typeof window.CS_PURCHASE_CAPTURE_CAN_ACT !== 'function' || !window.CS_PURCHASE_CAPTURE_CAN_ACT()) return '';
-  return `<button type="button" onclick="csOpenPurchaseCaptureCheck('${requestId}')" style="margin-top:6px;border:0;background:transparent;color:#0066cc;font-size:.78rem;cursor:pointer;padding:5px 0">구매사진 확인 · 보완 처리</button>`;
+  return `<button type="button" onclick="csOpenPurchaseCaptureCheck('${requestId}')" style="margin-top:6px;border:0;background:transparent;color:#0066cc;font-size:.78rem;cursor:pointer;padding:5px 0">구매캡처 확인 · 보완 처리</button>`;
 }
 function csOpenPurchaseCaptureCheck(requestId) {
   if (!window.PurchaseCaptureStaff || typeof window.CS_PURCHASE_CAPTURE_CAN_ACT !== 'function' || !window.CS_PURCHASE_CAPTURE_CAN_ACT()) return;
@@ -605,7 +613,7 @@ function _csRenderMessages(messages) {
         <div style="font-size:.62rem;color:#cbd5e1;margin-top:2px">${ts0}</div>
       </div>`;
     }
-    const textHtml = m.content ? `<div style="max-width:78%;background:${isAdmin ? '#3182f6' : '#fff'};color:${isAdmin ? '#fff' : '#111827'};border:1px solid ${isAdmin ? '#3182f6' : '#e5e7eb'};padding:8px 11px;border-radius:12px;font-size:.83rem;line-height:1.45;white-space:pre-wrap;word-break:break-word">${escHtml(m.content)}</div>` : '';
+    const textHtml = m.content ? `<div style="max-width:78%;background:${isAdmin ? '#007aff' : '#fff'};color:${isAdmin ? '#fff' : '#111827'};border:1px solid ${isAdmin ? '#007aff' : '#e5e7eb'};padding:8px 11px;border-radius:12px;font-size:.83rem;line-height:1.45;white-space:pre-wrap;word-break:break-word">${escHtml(m.content)}</div>` : '';
     return `<div style="display:flex;flex-direction:column;align-items:${isAdmin ? 'flex-end' : 'flex-start'}">
       <div style="font-size:.66rem;color:#9CA3AF;margin-bottom:2px">${escHtml(m.senderName || (isAdmin ? '관리자' : '리뷰어'))}</div>
       ${textHtml}${imgHtml}${_csPurchaseCaptureCheckHtml(m)}
@@ -657,7 +665,7 @@ async function csSendReply(threadId) {
     await csReloadConversation(threadId);
     loadCsRooms();
   } catch (err) {
-    showToast("전송 오류: " + err.message, true);
+    showToast(_csFail("전송 실패", err), true);
     ta.value = content;
     _csPending = sentAttach; csRenderAttachBar();   // 실패 시 첨부 복구
   }
@@ -671,7 +679,7 @@ async function csSaveMemo(phone8) {
     showToast("메모가 저장되었습니다.");
     loadCsRooms(); // 좌측 목록의 메모 표시 갱신
   } catch (err) {
-    showToast("메모 저장 오류: " + err.message, true);
+    showToast(_csFail("메모 저장 실패", err), true);
   }
 }
 
@@ -686,12 +694,22 @@ async function csToggleStatus() {
     await csReloadConversation(_csActiveThreadId);
     loadCsRooms();
   } catch (err) {
-    showToast("상태 변경 오류: " + err.message, true);
+    showToast(_csFail("상태 변경 실패", err), true);
   }
+}
+
+/* 결정 465: 휴대폰에서 대화창 → 목록. PC 에서는 [‹ 목록] 단추가 보이지 않는다. */
+function csBackToList() {
+  csCloseConversation();
+  // 목록 맨 위로 돌아온다(행 강조용 이동은 작업보드 한 벌 — 여기서는 화면 위치만)
+  const wrap = document.getElementById("csRoomListWrap");
+  if (wrap) window.scrollTo(0, Math.max(0, wrap.getBoundingClientRect().top + window.scrollY - 120));
 }
 
 function csCloseConversation() {
   _csActiveThreadId = null;
+  const tabEl = document.getElementById("tab-cs-inquiry");
+  if (tabEl) tabEl.classList.remove("cs-conv-open");
   document.querySelectorAll('.cs-room-row').forEach(el => el.classList.remove('cs-room-active'));
   const pane = document.getElementById("csConvPane");
   if (pane) pane.innerHTML = '<div style="margin:auto;text-align:center;color:var(--t3,#94A3B8);padding:40px"><i class="fas fa-comments" style="font-size:2rem;display:block;margin-bottom:10px;opacity:.4"></i>왼쪽에서 문의방을 선택하세요</div>';
@@ -769,14 +787,14 @@ async function csApproveReviewEdit(requestId, opts) {
   _reInflight.add(String(requestId));
   let r;
   try { r = await _reCall('/approve', { id: requestId }); }
-  catch (e) { r = { ok: false, error: (e && e.message) || '네트워크 오류' }; }
+  catch (e) { r = { ok: false, error: (e && e.message) || '', networkError: true }; }
   finally { _reInflight.delete(String(requestId)); }
   if (r && r.ok) {
     showToast('승인했습니다. 리뷰어에게 안내가 전송되었습니다.');
     if (!opts.skipReload) csReloadAfterReviewEdit();
     return true;
   }
-  showToast('승인 실패: ' + ((r && r.error) || '알 수 없는 오류'), true);
+  showToast(_csFail('승인 실패', r), true);
   return false;
 }
 async function csRejectReviewEdit(requestId, opts) {
@@ -792,14 +810,14 @@ async function csRejectReviewEdit(requestId, opts) {
   _reInflight.add(String(requestId));
   let r;
   try { r = await _reCall('/reject', { id: requestId, note: String(note).trim() }); }
-  catch (e) { r = { ok: false, error: (e && e.message) || '네트워크 오류' }; }
+  catch (e) { r = { ok: false, error: (e && e.message) || '', networkError: true }; }
   finally { _reInflight.delete(String(requestId)); }
   if (r && r.ok) {
     showToast('반려했습니다. 사유가 리뷰어에게 전송되었습니다.');
     if (!opts.skipReload) csReloadAfterReviewEdit();
     return true;
   }
-  showToast('반려 실패: ' + ((r && r.error) || '알 수 없는 오류'), true);
+  showToast(_csFail('반려 실패', r), true);
   return false;
 }
 function csReloadAfterReviewEdit() {
@@ -824,7 +842,7 @@ function csReloadAfterReviewEdit() {
        고정)은 그대로 두고 대화창만 상한을 받으므로, 남는 폭은 부모 flex row(gap:12px)
        안에서 오른쪽으로 자연히 흘러간다 — 별도 스페이서 요소가 필요 없다(flex:1 이
        max-width 에서 멈추고, 형제가 없어 남는 공간을 아무도 못 가져간다). */
-  var HTML = "      <div id=\"tab-cs-inquiry\" class=\"admin-tab-pane\" style=\"padding:16px\">\n        <div class=\"admin-section-header\" style=\"margin-bottom:12px\">\n          <span style=\"font-size:.95rem;font-weight:700;color:var(--t1,#0F172A)\"><i class=\"fas fa-comments\" style=\"color:var(--p,#3182F6);margin-right:6px\"></i>\ub9ac\ubdf0\uc5b4 C/S \ubb38\uc758</span>\n          <div style=\"display:flex;gap:6px;margin-left:auto;align-items:center\">\n            <input id=\"csSearchInput\" type=\"text\" placeholder=\"\ub9ac\ubdf0\uc5b4/\ucea0\ud398\uc778 \uac80\uc0c9...\"\n              style=\"padding:6px 10px;border:1.5px solid var(--border,#E2E8F0);border-radius:8px;font-size:.82rem;outline:none;width:150px\"\n              oninput=\"csFilterRooms(this.value)\">\n            <select id=\"csStatusFilter\" onchange=\"loadCsRooms()\"\n              style=\"padding:6px 10px;border:1.5px solid var(--border,#E2E8F0);border-radius:8px;font-size:.82rem;outline:none\">\n              <option value=\"all\">\uc804\uccb4</option>\n              <option value=\"open\" selected>\uc9c4\ud589\uc911</option>\n              <option value=\"closed\">\uc885\ub8cc</option>\n            </select>\n            <button onclick=\"loadCsRooms()\" style=\"padding:6px 12px;background:var(--p,#3182F6);color:#fff;border:none;border-radius:8px;font-size:.8rem;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:5px\">\n              <i class=\"fas fa-sync-alt\"></i> \uc0c8\ub85c\uace0\uce68\n            </button>\n          </div>\n        </div>\n        <style>\n          .cs-room-row{ cursor:pointer; transition:background .12s; }\n          .cs-room-row:hover{ background:#f9fafb; }\n          .cs-room-active{ background:#eef5ff !important; box-shadow:inset 3px 0 0 #3182f6; }\n          .cs-conv-head{ cursor:pointer; user-select:none; transition:background .12s; }\n          .cs-conv-head:hover{ background:#f7fafd; }\n          .cs-conv-hint{ opacity:0; transition:opacity .15s; font-size:.68rem; color:#94A3B8; }\n          .cs-conv-head:hover .cs-conv-hint{ opacity:1; }\n          .cs-conv-chev{ color:#94A3B8; font-size:.78rem; transition:transform .18s; }\n          .cs-conv-chev[data-fold]{ transform:rotate(-90deg); }\n          .cs-camp-link{ color:#2563EB; font-weight:600; text-decoration:underline; text-decoration-style:dotted; text-underline-offset:2px; cursor:pointer; }\n          .cs-camp-link:hover{ color:#1D4ED8; text-decoration-style:solid; }\n        </style>\n        <!-- \uc88c\uce21: \ucc44\ud305\ubc29 \ubaa9\ub85d / \uc6b0\uce21: \ub300\ud654\ucc3d (\uc778\ub77c\uc778 \ubd84\ud560) -->\n        <div style=\"display:flex;gap:12px;align-items:stretch;height:calc(100vh - 250px);min-height:480px\">\n          <div id=\"csRoomListWrap\" style=\"width:360px;flex-shrink:0;overflow-y:auto;background:var(--card,#FFFFFF);border-radius:var(--r,14px);border:1px solid var(--border,#E2E8F0);box-shadow:var(--sh,0 1px 4px rgba(15,23,42,.07))\">\n            <div style=\"padding:30px;text-align:center;color:var(--t3,#94A3B8)\">\n              <i class=\"fas fa-circle-notch fa-spin\"></i> \ubd88\ub7ec\uc624\ub294 \uc911...\n            </div>\n          </div>\n          <div id=\"csConvPane\" style=\"flex:1;min-width:0;max-width:860px;display:flex;flex-direction:column;background:var(--card,#FFFFFF);border-radius:var(--r,14px);border:1px solid var(--border,#E2E8F0);box-shadow:var(--sh,0 1px 4px rgba(15,23,42,.07));overflow:hidden\">\n            <div style=\"margin:auto;text-align:center;color:var(--t3,#94A3B8);padding:40px\">\n              <i class=\"fas fa-comments\" style=\"font-size:2rem;display:block;margin-bottom:10px;opacity:.4\"></i>\n              \uc67c\ucabd\uc5d0\uc11c \ubb38\uc758\ubc29\uc744 \uc120\ud0dd\ud558\uc138\uc694\n            </div>\n          </div>\n        </div>\n      </div><!-- /tab-cs-inquiry -->";
+  var HTML = "      <div id=\"tab-cs-inquiry\" class=\"admin-tab-pane\" style=\"padding:16px\">\n        <div class=\"admin-section-header\" style=\"margin-bottom:12px\">\n          <span style=\"font-size:.95rem;font-weight:700;color:var(--t1,#0F172A)\"><i class=\"fas fa-comments\" style=\"color:var(--p,#007aff);margin-right:6px\"></i>\ub9ac\ubdf0\uc5b4 C/S \ubb38\uc758</span>\n          <div style=\"display:flex;gap:6px;margin-left:auto;align-items:center\">\n            <input id=\"csSearchInput\" type=\"text\" placeholder=\"\ub9ac\ubdf0\uc5b4/\ucea0\ud398\uc778 \uac80\uc0c9...\"\n              style=\"padding:6px 10px;border:1.5px solid var(--border,#E2E8F0);border-radius:8px;font-size:.82rem;outline:none;width:150px\"\n              oninput=\"csFilterRooms(this.value)\">\n            <select id=\"csStatusFilter\" onchange=\"loadCsRooms()\"\n              style=\"padding:6px 10px;border:1.5px solid var(--border,#E2E8F0);border-radius:8px;font-size:.82rem;outline:none\">\n              <option value=\"all\">\uc804\uccb4</option>\n              <option value=\"open\" selected>\uc9c4\ud589\uc911</option>\n              <option value=\"closed\">\uc885\ub8cc</option>\n            </select>\n            <button onclick=\"loadCsRooms()\" style=\"padding:6px 12px;background:var(--p,#007aff);color:#fff;border:none;border-radius:8px;font-size:.8rem;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:5px\">\n              <i class=\"fas fa-sync-alt\"></i> \uc0c8\ub85c\uace0\uce68\n            </button>\n          </div>\n        </div>\n        <style>\n          .cs-room-row{ cursor:pointer; transition:background .12s; }\n          .cs-room-row:hover{ background:#f9fafb; }\n          .cs-room-active{ background:#eef5ff !important; box-shadow:inset 3px 0 0 #007aff; }\n          .cs-conv-head{ cursor:pointer; user-select:none; transition:background .12s; }\n          .cs-conv-head:hover{ background:#f7fafd; }\n          .cs-conv-hint{ opacity:0; transition:opacity .15s; font-size:.68rem; color:#94A3B8; }\n          .cs-conv-head:hover .cs-conv-hint{ opacity:1; }\n          .cs-conv-chev{ color:#94A3B8; font-size:.78rem; transition:transform .18s; }\n          .cs-conv-chev[data-fold]{ transform:rotate(-90deg); }\n          .cs-camp-link{ color:#0066cc; font-weight:600; text-decoration:underline; text-decoration-style:dotted; text-underline-offset:2px; cursor:pointer; }\n          .cs-camp-link:hover{ color:#0066cc; text-decoration-style:solid; }\n        </style>\n        <!-- \uc88c\uce21: \ucc44\ud305\ubc29 \ubaa9\ub85d / \uc6b0\uce21: \ub300\ud654\ucc3d (\uc778\ub77c\uc778 \ubd84\ud560) -->\n        <div style=\"display:flex;gap:12px;align-items:stretch;height:calc(100vh - 250px);min-height:480px\">\n          <div id=\"csRoomListWrap\" style=\"width:360px;flex-shrink:0;overflow-y:auto;background:var(--card,#FFFFFF);border-radius:var(--r,14px);border:1px solid var(--border,#E2E8F0);box-shadow:var(--sh,0 1px 4px rgba(15,23,42,.07))\">\n            <div style=\"padding:30px;text-align:center;color:var(--t3,#94A3B8)\">\n              <i class=\"fas fa-circle-notch fa-spin\"></i> \ubd88\ub7ec\uc624\ub294 \uc911...\n            </div>\n          </div>\n          <div id=\"csConvPane\" style=\"flex:1;min-width:0;max-width:860px;display:flex;flex-direction:column;background:var(--card,#FFFFFF);border-radius:var(--r,14px);border:1px solid var(--border,#E2E8F0);box-shadow:var(--sh,0 1px 4px rgba(15,23,42,.07));overflow:hidden\">\n            <div style=\"margin:auto;text-align:center;color:var(--t3,#94A3B8);padding:40px\">\n              <i class=\"fas fa-comments\" style=\"font-size:2rem;display:block;margin-bottom:10px;opacity:.4\"></i>\n              \uc67c\ucabd\uc5d0\uc11c \ubb38\uc758\ubc29\uc744 \uc120\ud0dd\ud558\uc138\uc694\n            </div>\n          </div>\n        </div>\n      </div><!-- /tab-cs-inquiry -->";
 
   // 진행상태 드롭다운은 제거한다. 목록 제어는 채팅방 세로선(360px) 안에 맞춰 둔다.
   // 검색창은 새로고침 바로 오른쪽의 남은 폭을 모두 써서, 목록과 대화창의 경계에 정확히 맞는다.
@@ -840,7 +858,32 @@ function csReloadAfterReviewEdit() {
             </label>
           </div>`);
   HTML = HTML.replace('.cs-room-row{ cursor:pointer; transition:background .12s; }',
-    '#tab-cs-inquiry .admin-section-header{display:block}.cs-room-controls{display:flex;gap:6px;width:360px;max-width:100%;margin-top:8px;align-items:center;box-sizing:border-box}.cs-list-control{height:32px;min-width:48px;padding:0 10px;border:1.5px solid var(--border,#E2E8F0);border-radius:7px;background:#fff;color:var(--t2,#475569);font-size:.76rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:background .12s,border-color .12s,color .12s}.cs-list-control:hover{border-color:var(--p,#3182F6);color:var(--p,#3182F6);background:#F7FAFF}.cs-list-control.cs-filter-active{background:var(--p,#3182F6);border-color:var(--p,#3182F6);color:#fff}.cs-refresh-control{width:32px;min-width:32px;padding:0}.cs-room-search{height:32px;min-width:0;flex:1;display:flex;align-items:center;gap:6px;padding:0 9px;border:1.5px solid var(--border,#E2E8F0);border-radius:7px;background:#fff;color:#98A2B3;box-sizing:border-box}.cs-room-search:focus-within{border-color:var(--p,#3182F6);box-shadow:0 0 0 2px rgba(49,130,246,.12)}.cs-room-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--t1,#0F172A);font:inherit;font-size:.76rem}.cs-room-search input::placeholder{color:#98A2B3}.cs-room-group-head{cursor:pointer;user-select:none;transition:filter .12s}.cs-room-group-head:hover{filter:brightness(.98)}.cs-room-row{ cursor:pointer; transition:background .12s; }');
+    '#tab-cs-inquiry .admin-section-header{display:block}.cs-room-controls{display:flex;gap:6px;width:360px;max-width:100%;margin-top:8px;align-items:center;box-sizing:border-box}.cs-list-control{height:32px;min-width:48px;padding:0 10px;border:1.5px solid var(--border,#E2E8F0);border-radius:7px;background:#fff;color:var(--t2,#475569);font-size:.76rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:background .12s,border-color .12s,color .12s}.cs-list-control:hover{border-color:var(--p,#007aff);color:var(--p,#007aff);background:#F7FAFF}.cs-list-control.cs-filter-active{background:var(--p,#007aff);border-color:var(--p,#007aff);color:#fff}.cs-refresh-control{width:32px;min-width:32px;padding:0}.cs-room-search{height:32px;min-width:0;flex:1;display:flex;align-items:center;gap:6px;padding:0 9px;border:1.5px solid var(--border,#E2E8F0);border-radius:7px;background:#fff;color:#98A2B3;box-sizing:border-box}.cs-room-search:focus-within{border-color:var(--p,#007aff);box-shadow:0 0 0 2px rgba(0,122,255,.12)}.cs-room-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--t1,#0F172A);font:inherit;font-size:.76rem}.cs-room-search input::placeholder{color:#98A2B3}.cs-room-group-head{cursor:pointer;user-select:none;transition:filter .12s}.cs-room-group-head:hover{filter:brightness(.98)}.cs-room-row{ cursor:pointer; transition:background .12s; }');
+
+  /* ★ 결정 465: 휴대폰(≤720) — 목록·대화창 나란히(360px + 나머지)는 폭이 모자라 대화창이 2px 로 화면 밖에 그려졌다.
+       목록만 폭 가득 → 방을 누르면 대화창이 그 자리를 대신(높이 = 화면) → [‹ 목록]. 분할 틀·목록·대화창의 인라인 폭은
+       PC 그대로 두고 이 묶음에서만 덮는다(!important = 인라인 style 을 이기기 위함). */
+  HTML = HTML.replace('<div style="display:flex;gap:12px;align-items:stretch;height:calc(100vh - 250px);min-height:480px">',
+    '<div class="cs-split" style="display:flex;gap:12px;align-items:stretch;height:calc(100vh - 250px);min-height:480px">');
+  HTML = HTML.replace('.cs-room-row{ cursor:pointer; transition:background .12s; }',
+    '.cs-back{display:none;flex:none;align-items:center;height:30px;padding:0 10px 0 6px;border:0;border-radius:7px;background:#f2f2f7;color:#0066cc;font-size:.82rem;font-weight:700;cursor:pointer}' +
+    '@media(max-width:720px){#tab-cs-inquiry{padding:10px 0 0 !important}' +
+    '#tab-cs-inquiry .cs-room-controls{width:100%}' +
+    '#tab-cs-inquiry .cs-split{display:block !important;height:auto !important;min-height:0 !important}' +
+    '#tab-cs-inquiry #csRoomListWrap{width:auto !important;max-width:100%;overflow-x:hidden}' +
+    '#tab-cs-inquiry #csConvPane{display:none !important;max-width:none !important}' +
+    '#tab-cs-inquiry.cs-conv-open #csRoomListWrap{display:none !important}' +
+    '#tab-cs-inquiry.cs-conv-open #csConvPane{display:flex !important;height:auto;overflow:visible}' +
+    '#tab-cs-inquiry #csCtxWrap{flex-direction:column}#tab-cs-inquiry #csCtxWrap>div{width:auto !important;flex:none !important}' +
+    '#tab-cs-inquiry .cs-conv-body{display:contents !important}' +
+    '#tab-cs-inquiry .cs-conv-memo{order:9}' +
+    '#tab-cs-inquiry #csConvThread{min-height:320px;max-height:62vh}' +
+    '#tab-cs-inquiry .cs-conv-memo{width:auto !important;border-left:0 !important;border-top:1px solid #eef2f7}' +
+    '#tab-cs-inquiry #csMemoText{min-height:72px !important}' +
+    '#tab-cs-inquiry .cs-back{display:inline-flex}' +
+    '#tab-cs-inquiry #csReplyText,#tab-cs-inquiry #csMemoText,#tab-cs-inquiry #csRoomSearchInput{font-size:16px !important}' +
+    '#tab-cs-inquiry .cs-conv-hint{display:none}}' +
+    '.cs-room-row{ cursor:pointer; transition:background .12s; }');
 
   function mount(hostId) {
     var host = document.getElementById(hostId || "csInquiryMount");
@@ -864,7 +907,7 @@ function csReloadAfterReviewEdit() {
     csSendReply: csSendReply, csSaveMemo: csSaveMemo, csToggleStatus: csToggleStatus,
     // 헤더 클릭 = 주문정보·참여이력 접기/펼치기(생성 HTML 의 onclick 문자열이 이름으로 찾는다)
     csToggleCtx: csToggleCtx,
-    csCloseConversation: csCloseConversation, csUpdateBadge: csUpdateBadge,
+    csCloseConversation: csCloseConversation, csBackToList: csBackToList, csUpdateBadge: csUpdateBadge,
     csRefreshBadge: csRefreshBadge, csOnSSE: csOnSSE,
     csApproveReviewEdit: csApproveReviewEdit, csRejectReviewEdit: csRejectReviewEdit,
     csCanActOnReviewEdit: csCanActOnReviewEdit, csReloadAfterReviewEdit: csReloadAfterReviewEdit,

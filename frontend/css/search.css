@@ -32,8 +32,8 @@ input,textarea,button{font-family:inherit}
 .spinner-ring{width:44px;height:44px;border:4px solid var(--p-l);border-top-color:var(--p);border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 12px}
 @keyframes spin{to{transform:rotate(360deg)}}
 .loading-spinner p{font-size:.88rem;color:var(--t3)}
-#toastContainer{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:8000;display:flex;flex-direction:column;gap:8px;width:min(360px,calc(100vw - 32px));pointer-events:none}
-.toast{display:flex;align-items:center;gap:10px;background:var(--t1);color:#fff;padding:12px 16px;border-radius:var(--rs);font-size:.87rem;box-shadow:var(--shm);animation:toastIn .22s ease;pointer-events:auto}
+#toastContainer{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:100400;/* 결정 473: 알림은 화면 한가운데 */display:flex;flex-direction:column;gap:8px;width:min(360px,calc(100vw - 32px));pointer-events:none}
+.toast{display:flex;align-items:center;gap:10px;background:var(--t1);color:#fff;padding:12px 16px;border-radius:var(--rs);font-size:.87rem;box-shadow:var(--shm);animation:toastIn .22s ease;pointer-events:none}/* 결정 473: 가운데 알림이 아래 단추를 막지 않게 */
 .toast.success{background:var(--ok)}.toast.error{background:var(--err)}.toast.warning{background:var(--warn);color:var(--t1)}
 @keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px;z-index:5000;backdrop-filter:blur(4px);animation:fadeIn .2s ease}
@@ -418,6 +418,37 @@ input,textarea,button{font-family:inherit}
 .of-order-info-address{display:-webkit-box;overflow:hidden;color:#64748b;font-size:.68rem;font-weight:550;line-height:1.35;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .of-order-info-dismiss{display:flex;align-items:center;justify-content:center;min-width:38px;border:0;border-left:1px solid #dbeafe;background:#fff;color:#94a3b8;font:inherit;font-size:1rem;font-weight:500;cursor:pointer}
 .of-order-info-dismiss:hover,.of-order-info-dismiss:focus-visible{background:#fff7ed;color:#c2410c;outline:2px solid #fdba74;outline-offset:-2px}
+/* ── 저장된 배송정보(결정 475) — 「자주 쓰는 주문정보」 줄·버튼 모양 그대로, 줄 끝 × 대신 [고치기]·[지우기] ── */
+.of-sd-row{grid-template-columns:minmax(0,1fr) auto}
+.of-sd-row .of-order-info-top,.of-sd-row .of-order-info-address,.of-sd-edit-label,.of-sd-empty,.of-sd-full,.of-sd-prompt-text{word-break:keep-all;overflow-wrap:break-word}
+.of-sd-row .of-order-info-top{flex-wrap:wrap;row-gap:2px}
+.of-sd-row .of-order-info-top strong{white-space:normal;overflow:visible}
+.of-sd-row .of-order-info-address{display:block;-webkit-line-clamp:unset}
+.of-sd-row.is-need-fix .of-order-info-apply{background:#fff7f7}
+.of-sd-fix{margin-left:auto;padding:1px 6px;border-radius:999px;background:#fee2e2;color:#b91c1c;font-size:.62rem;font-weight:800;white-space:nowrap}
+.of-sd-actions{display:flex;flex-direction:column;justify-content:center;gap:4px;padding:6px 8px;border-left:1px solid #dbeafe;background:#fff}
+.of-sd-ask{color:#b91c1c;font-size:.68rem;font-weight:700;text-align:center;white-space:nowrap}
+.of-sd-btn{font-family:inherit;font-size:.72rem;font-weight:800;min-height:32px;padding:5px 10px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#334155;cursor:pointer;white-space:nowrap;word-break:keep-all}
+.of-sd-btn:disabled{cursor:default;opacity:.55}
+.of-sd-btn.is-del{color:#b91c1c;border-color:#fecaca}
+.of-sd-btn.is-primary{background:#3182f6;border-color:#3182f6;color:#fff}
+.of-sd-foot{display:grid;gap:6px;padding:6px 8px 8px;background:#fff}
+.of-sd-foot[hidden]{display:none}
+.of-sd-add{width:100%;min-height:38px;border-style:dashed;color:#1d4ed8}
+.of-sd-empty,.of-sd-full{padding:8px 10px;color:#64748b;font-size:.72rem;line-height:1.5;background:#fff}
+.of-sd-full{padding:2px 2px}
+.of-sd-prompt{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:7px 9px;border:1px solid #bfdbfe;border-radius:9px;background:#eff6ff}
+.of-sd-prompt-text{flex:1 1 140px;min-width:0;color:#1e3a8a;font-size:.74rem;font-weight:700}
+.of-sd-edit{display:grid;gap:8px;padding:9px;background:#fff}
+.of-sd-edit-field{display:grid;gap:3px;min-width:0}
+.of-sd-edit-label{color:#475569;font-size:.7rem;font-weight:700}
+#screenOrderForm .of-sd-edit .of-sd-input{width:100%;box-sizing:border-box;min-height:40px;padding:7px 10px;font-size:16px;line-height:22px}
+.of-sd-edit textarea.of-sd-input{resize:vertical}
+.of-sd-edit-msg{color:#b91c1c;font-size:.74rem;font-weight:700;line-height:1.5;word-break:keep-all;overflow-wrap:break-word}
+.of-sd-edit-msg:empty{display:none}
+.of-sd-edit-btns{display:flex;gap:6px;justify-content:flex-end}
+/* 가림(*)이 남은 칸 = 빨강(채워야 제출된다) */
+.of-input.is-mask-need,#screenOrderForm .of-input.is-mask-need{border-color:#dc2626!important;background:#fef2f2!important;box-shadow:0 0 0 3px rgba(220,38,38,.12)!important}
 .of-identity-context{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:7px;margin:0 0 9px;padding:9px 10px;color:#5B21B6;border:1px solid #DDD6FE;border-left:4px solid #6D28D9;border-radius:10px;background:#F5F3FF;font-size:.72rem;line-height:1.35}
 .of-identity-context .of-identity-kicker{font-size:.62rem;font-weight:800;color:#7C3AED;letter-spacing:.04em;white-space:nowrap}
 .of-identity-context .of-identity-name{min-width:0;overflow:hidden;color:#4C1D95;font-size:.82rem;font-weight:800;text-overflow:ellipsis;white-space:nowrap}
@@ -616,6 +647,7 @@ input,textarea,button{font-family:inherit}
 .of-input--error{border-color:#EF4444!important;background:#FFF5F5!important;box-shadow:0 0 0 3px rgba(239,68,68,.12)!important}
 .of-error-msg{display:none;font-size:.72rem;color:#EF4444;font-weight:600;margin-top:3px;margin-left:66px;align-items:center;gap:4px}
 .of-error-msg.visible{display:flex}
+.of-price-note{font-size:.72rem;color:#64748B;margin:3px 0 4px 66px;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
 .of-error-msg i{font-size:.68rem}
 
 /* ════ 다건(多件) 주문카드 레이아웃 ════ */
@@ -741,6 +773,7 @@ input,textarea,button{font-family:inherit}
   #screenOrderForm .of-save-id{grid-column:2;margin:5px 0 1px!important;font-size:.67rem!important;line-height:1.35}
   #screenOrderForm .of-save-id input{flex:0 0 auto}
   #screenOrderForm .of-error-msg{margin-top:-3px;margin-bottom:6px;margin-left:84px}
+  #screenOrderForm .of-price-note{margin-left:84px}
   #screenOrderForm .of-option-picker{margin-bottom:10px;padding:10px 11px}
   #screenOrderForm .ofc-orderer-note,#screenOrderForm .ofc-shared-notice{margin-bottom:8px;padding:7px 9px}
   #screenOrderForm .nc-addr-notice,#screenOrderForm .nc-verify-box,#screenOrderForm .nc-manual-check{margin-bottom:8px;padding:8px 10px}
@@ -895,6 +928,11 @@ input,textarea,button{font-family:inherit}
 #screenOrderForm details.of-fold .of-order-info-top{font-size:13px}
 #screenOrderForm details.of-fold .of-order-info-address{font-size:12px;color:#6e6e73}
 #screenOrderForm details.of-fold .of-order-info-dismiss{border-left-color:#e5e5ea}
+#screenOrderForm details.of-fold .of-sd-actions{border-left-color:#e5e5ea}
+#screenOrderForm details.of-fold .of-sd-btn{font-size:12px;font-weight:600}
+#screenOrderForm details.of-fold .of-sd-edit-label,#screenOrderForm details.of-fold .of-sd-empty,#screenOrderForm details.of-fold .of-sd-full{font-size:12px;color:#6e6e73}
+#screenOrderForm details.of-fold .of-sd-prompt{border-color:#e5e5ea;background:#f5f5f7}
+#screenOrderForm details.of-fold .of-sd-prompt-text{color:#1d1d1f;font-size:13px;font-weight:600}
 /* 제출 버튼: 맥 파랑 한 개 · 안내 한 줄은 작게 */
 #screenOrderForm #ofFinalGuide{font-size:12px!important;color:#6e6e73!important;font-weight:400!important}
 #screenOrderForm #btnOrderFormSubmit{min-height:46px;border-radius:10px!important;background:#007aff!important;box-shadow:none!important;font-size:16px!important;font-weight:600}
@@ -1474,3 +1512,10 @@ body.col-resizing .col-drag-handle{pointer-events:auto!important}
 .pmv-box .modal-actions .btn-primary.pmv-btn-stop{background:#d92d20!important;box-shadow:none!important}
 /* 참여 공고 틀 안: 문서 전체를 덮고 창은 _pmvPlace 가 보이는 자리에 놓는다(폰 바텀시트 규칙의 !important 를 이긴다) */
 .pmv-overlay.pmv-in-frame{position:absolute!important;inset:auto!important;top:0!important;left:0!important;right:0!important;align-items:flex-start!important;padding:0!important}
+
+/* 결정 475 보강 — 지난 주문에서 가져오기(저장 목록 아래 · 같은 줄·버튼 관용, 「지난 주문」 표시만 더함) */
+.of-sd-recent-head{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:8px 10px;background:#f8fafc;border-bottom:1px solid #e2e8f0;word-break:keep-all;overflow-wrap:break-word}
+.of-sd-recent .of-order-info-heading-help{margin-left:0}
+.of-sd-recent-tag{padding:1px 6px;border-radius:999px;background:#eef2f7;color:#475569;font-size:.62rem;font-weight:800;white-space:nowrap}
+.of-sd-recent-row.of-sd-recent-nosave{grid-template-columns:minmax(0,1fr)}
+#screenOrderForm details.of-fold .of-sd-recent-head{background:#fafafa;border-bottom-color:#e5e5ea}

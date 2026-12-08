@@ -579,7 +579,12 @@ router.get('/parity-trend', authMiddleware, internalMiddleware, async (req, res,
 function _bookingSpecOf(row) {
   return require('../utils/bookingCalendar').bookingSpecForScreen(row);
 }
-const _withBookingSpec = (row) => { const b = _bookingSpecOf(row); return b ? { booking_spec: b } : {}; };
+const _withBookingSpec = (row) => {
+  const b = _bookingSpecOf(row);
+  // ★ 결정 434 — 영수증리뷰 오더에는 발행 폼 보기 전용 매장 정보(receipt_spec · 영수증 파일 번호 없음 — 장수만)를 같은 자리에서 붙인다.
+  const r = require('../utils/receiptPool').receiptSpecForScreen(row);
+  return { ...(b ? { booking_spec: b } : {}), ...(r ? { receipt_spec: r } : {}) };
+};
 
 router.get('/work-orders', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   try {
@@ -1883,6 +1888,8 @@ const _campHandlers = {
   blogReject: _handler(_campRoutes, 'adminBlogReject'),     // 127 블로그 반려
   archive: _handler(_campRoutes, 'adminArchive'),           // 130 보관/보관 해제
   optionMerge: _handler(_campRoutes, 'adminOptionMerge'), // 갈라진 선택지 합치기(이름 바꾸기 이전분)
+  receiptEdit: _handler(_campRoutes, 'adminReceiptEdit'),   // ★ 결정 459 — 영수증 붙이기·빼기 반영(관리자 공고 수정 창)
+  receiptImage: _handler(_campRoutes, 'adminReceiptImage'), // ★ 결정 459 — 영수증 썸네일(번호로 가리킴)
 };
 router.get('/campaigns/list', authMiddleware, internalMiddleware, async (req, res, next) => {
   // 편집 가능 여부를 함께 실어 준다 — 프론트가 버튼 노출을 정한다(서버 게이트가 최종 방어)
@@ -1929,6 +1936,20 @@ router.post('/campaigns/create', authMiddleware, internalMiddleware, campaignEdi
   _campHandlers.create(req, res, next));
 router.put('/campaigns/:id', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.update(req, res, next));
+/* ★★★ 결정 459 — 관리자 공고 수정 창(워크데스크 모달)의 영수증 사진 칸. 이 창은 `CAMPAIGN_ADMIN_API=/api/trackb/campaigns` 로 열린다 — 같은 핸들러를 이름으로 부른다(사본 0).
+   · 반영·썸네일 = **관리자(master·admin)만**(직원은 칸을 보기만 — 서버가 상세 응답 admin_edit 로 알린다). 올리기는 아래 프록시(직원도 · 올리기만).
+   · 반영은 되돌릴 수 없는 일이라 결정 380 의 「직원 전원」 편집 게이트보다 좁게 둔다(원본 `/api/campaign/admin/*` 와 같은 게이트). */
+router.post('/campaigns/:id/receipts', authMiddleware, adminOrMasterMiddleware, (req, res, next) =>
+  _campHandlers.receiptEdit(req, res, next));
+router.get('/campaigns/:id/receipt-image', authMiddleware, adminOrMasterMiddleware, (req, res, next) =>
+  _campHandlers.receiptImage(req, res, next));
+/* 영수증 사진 올리기 프록시 — 인트라넷 SSO 토큰(via:'intranet')은 `/api/order/*` 에 직접 못 와서(그 입구가 SSO 토큰을 거절한다) 워크데스크에서는 올릴 수 없었다.
+   ★ 로그인 확인(authMiddleware) + 내부 직원 + 편집 가능한 로그인 토큰을 여기서 마치고, 서버 안에서만 표시(`_trackbReceiptUploader`)를 붙여 같은 핸들러를 부른다 — 올리기 규칙(비공개 · 목록 기록 · 형식)은 원본 한 곳.
+   ★ 공개 안내 사진 통로(guide-image)가 아니다(결정 420). */
+router.post('/receipt-review-image', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) => {
+  Object.defineProperty(req, '_trackbReceiptUploader', { value: true, enumerable: false, configurable: true });
+  return _handler(_orderRoutes, 'receiptReviewImageUpload')(req, res, next);
+});
 router.post('/campaigns/:id/flags', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.flags(req, res, next));
 // 갈라진 선택지 합치기 — 참여 기록을 옮기고 마감 행을 지우는 데이터 정리라 관리자 전용(원본과 같은 게이트).
@@ -3322,6 +3343,14 @@ router.get('/reviewers', authMiddleware, adminOrMasterMiddleware, async (req, re
         ORDER BY registered_at DESC
         LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
 
+    // ── 정지 감사 칸(결정 450): 정지 행의 사유·담당자·시각 — 별도 fail-soft 조회(칸이 없어도·실패해도 목록은 산다) ──
+    {
+      const aud = await require('../services/reviewerSuspension.service').auditForSuspended(rows);
+      rows.forEach((r) => {
+        const a = aud.get(String(r.id));
+        if (a) { r.statusReason = a.status_reason || null; r.statusChangedBy = a.status_changed_by || null; r.statusChangedAt = a.status_changed_at || null; }
+      });
+    }
     // ── 자동 블랙리뷰어 주석(091-2): 누적참여(타계정 포함)·미작성/기한경과·블랙리스트 상태 ──
     //   페이지 행(≤200)만 배치 집계 — 저장 없음(컬럼 박제 금지, 조회 시 파생).
     //   ★ 실패는 fail-soft + statsUnavailable — 프론트가 '?' 표기(0·정상으로 꾸미지 않는다, 088 규율).
@@ -3447,6 +3476,19 @@ router.post('/reviewers/blacklist', authMiddleware, adminOrMasterMiddleware, asy
     if (/전화번호/.test(err && err.message)) return res.status(400).json({ ok: false, error: err.message });
     next(err);
   }
+});
+
+/* 리뷰어 「정지」/「정지 해제」(결정 450 · 사용자 확정 2026-12-01) — 직원이 고를 수 있는 값은 이 둘뿐이다(탈퇴 선택지 없음).
+   정지하면 reviewers.status = '정지' → 로그인(448)뿐 아니라 참여·구매양식·리뷰 제출 입구가 **즉시** 막는다(로그인표가 유효해도).
+   실행부 = reviewerSuspension.service.setReviewerSuspended(사유 필수 · 이전 값 보관 · 해제하면 복원 · 탈퇴 행 409 · 멱등).
+   마이그레이션 233 전 = 200 {ok:false, code:'not_ready'}(reviewers/phone 과 같은 방식). 권한 = 블랙리스트와 같은 adminOrMaster. */
+router.post('/reviewers/status', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const { setReviewerSuspended } = require('../services/reviewerSuspension.service');
+    const b = req.body || {};
+    const out = await setReviewerSuspended({ id: b.id, suspend: b.suspend, reason: b.reason, by: _by(req) });
+    res.status(out.http).json(out.body);
+  } catch (err) { next(err); }
 });
 
 // 관리자 메모만 수정(사용자 확정: 다른 필드는 조회 전용 — 정산·신원 필드를 여기서 고치지 않는다)
@@ -3825,7 +3867,7 @@ router.post('/worktable/repair-link', authMiddleware, adminOrMasterMiddleware, a
       ③ 돈 기록(입금 회차·원장·수기 표기·미확인 이체)이 걸린 작업은 **확인해도 거부**한다.
    ★ 게이트 = adminOrMaster — AE 에게는 화면에도 그리지 않는다(눌러도 403 인 버튼 금지).
    ══════════════════════════════════════════════════════════════════════════ */
-/* ★ 결정 428(사용자 확정 2026-11-25): 작업 삭제는 내부 직원(master/admin/staff=AE) 모두 — AE 도 모든 작업을 지울 수 있다(관리자와 같다).
+/* ★ 결정 476(사용자 확정 2026-11-25): 작업 삭제는 내부 직원(master/admin/staff=AE) 모두 — AE 도 모든 작업을 지울 수 있다(관리자와 같다).
    ★★ 단 입금 기록이 걸린 작업은 관리자만 — AE 요청은 forcePayment 를 서버가 false 로 접는다(이중 송금 방지 · 화면 안내와 1:1). */
 router.get('/work-tab/delete-preview', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
@@ -3852,7 +3894,7 @@ router.post('/work-tab/delete', authMiddleware, internalMiddleware, async (req, 
       const out = await deleteTask({
         sheetId: String(b.sheetId || ''), tabName: String(b.tabName || ''),
         // ★ 입금 기록까지 지우는 것은 **별도 확인**이다 — 일반 confirm 으로는 열리지 않는다.
-        //   ★★ 결정 428: 그 확인은 관리자만 — AE(staff)가 보내면 무시해 payment_locked(409)로 막힌다.
+        //   ★★ 결정 476: 그 확인은 관리자만 — AE(staff)가 보내면 무시해 payment_locked(409)로 막힌다.
         confirm: b.confirm === true, forcePayment: b.forcePayment === true && ['master', 'admin'].includes(_role(req)),
         // ★ 드라이브 폴더 삭제도 **별도 확인**이다 — 일반 confirm 으로는 열리지 않는다.
         deleteDrive: b.deleteDrive === true, by: _by(req),
@@ -4188,9 +4230,49 @@ router.post('/payment/batch', authMiddleware, adminOrMasterMiddleware, async (re
     const out = await paymentSvc.createBatch({
       bank: String(b.bank || '').trim(),
       rows: Array.isArray(b.rows) ? b.rows : [],
+      directLines: Array.isArray(b.directLines) ? b.directLines : [],   // 결정 455 — 직접 추가 줄(케이뱅크만 · 서버가 다시 검증)
       by: _by(req),
     });
+    // 같은 줄 중복은 「확인 후 다시」라서 409 — 화면이 확인창을 띄우고 allowDuplicate 를 실어 다시 보낸다
+    res.status(out.ok ? 200 : (out.code === 'direct_duplicate' ? 409 : 400)).json(out);
+  } catch (err) { next(err); }
+});
+
+/* 결정 455 — 「리뷰웹 밖 작업」 붙여넣기 미리보기(쓰기 0). text(+선택 roles) 또는 직원이 고친 rows 를 받아 줄마다 문제를 알려 준다. 담는 판단은 회차 만들 때 서버가 다시 한다. */
+router.post('/payment/direct/paste-preview', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    if (typeof b.text === 'string' && b.text.length > 600000) return res.status(413).json({ ok: false, error: '붙여 넣은 글이 너무 깁니다.' });
+    if (Array.isArray(b.rows) && b.rows.length > 2000) return res.status(400).json({ ok: false, code: 'direct_too_many', error: '한 번에 2,000줄까지 담을 수 있습니다.' });
+    const out = await require('../services/paymentDirectLines.service').previewPaste({
+      text: typeof b.text === 'string' ? b.text : undefined,
+      roles: Array.isArray(b.roles) ? b.roles : undefined,
+      rows: Array.isArray(b.rows) ? b.rows : undefined,
+      workName: String(b.workName || ''),
+      split: b.split === true,
+    });
     res.status(out.ok ? 200 : 400).json(out);
+  } catch (err) { next(err); }
+});
+
+/* ── 결정 455 — 직접 추가 줄 고르기 재료(읽기 전용 · 입금관리와 같은 adminOrMaster) ──
+   works = 케이뱅크로 입금 완료된 줄이 있는 리뷰웹 작업 검색 · rows = 그 작업의 연결 가능한 리뷰어 줄(계좌는 뒤 4자리만)
+   failed-items = 회차의 실패한 줄(다시 담기 재료). 쓰기 0. */
+router.get('/payment/direct/works', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try { res.json({ ok: true, items: await require('../services/paymentDirectLines.service').searchDirectWorks({ q: String(req.query.q || ''), limit: parseInt(req.query.limit, 10) || 20 }) }); }
+  catch (err) { next(err); }
+});
+router.get('/payment/direct/rows', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const sheetId = String(req.query.sheetId || '').trim(), tabName = String(req.query.tabName || '').trim();
+    if (!sheetId || !tabName) return res.status(400).json({ ok: false, error: '작업을 먼저 골라 주세요.' });
+    res.json({ ok: true, items: await require('../services/paymentDirectLines.service').listDirectRows({ sheetId, tabName, q: String(req.query.q || '') }) });
+  } catch (err) { next(err); }
+});
+router.get('/payment/batch/:id/failed-items', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(req.params.id || ''))) return res.status(400).json({ ok: false, error: '대량이체 번호가 올바르지 않습니다.' });
+    res.json({ ok: true, ...(await require('../services/paymentDirectLines.service').listFailedItems(req.params.id)) });
   } catch (err) { next(err); }
 });
 
@@ -4479,6 +4561,26 @@ function _bankErr(err, res, next) {
 // 입금관리 맨 위 상품구입비 게이지(결정 296) — 인트라넷 리뷰 페이백 장부와 같은 숫자(합계만) · 쓰기 0
 router.get('/payment/payback-gauge', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   try { res.json(await svc.intranetPaybackGauge({ force: req.query.force === '1' })); } catch (err) { next(err); }
+});
+// 입금관리 「케이뱅크 미리 보낸 돈」(결정 452) — 인트라넷이 계산한 오늘 보낼 돈·작업별 남은 돈을 받아 그대로(읽기 전용 · 쓰기 0)
+router.get('/payment/prefund', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try { res.json(await svc.intranetPaybackPrefund({ force: req.query.force === '1' })); } catch (err) { next(err); }
+});
+// 입금관리 「입금 대기」 만들기·취소(결정 452 · 2026-12-04 오후) — 저장은 인트라넷 한 곳. 리뷰웹은 검증해 전달만 한다(리뷰웹 DB 쓰기 0 · 금액 재계산 0).
+router.post('/payment/prefund/pending', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const r = await svc.intranetPaybackPendingCreate({ reqId: b.req_id, items: b.items, expectTotal: b.expect_total, actor: _by(req) });
+    logger.info(`[payment] 입금 대기 만들기 by=${_by(req)} items=${Array.isArray(b.items) ? b.items.length : 0} → ${r.status}`);
+    res.status(r.status).json(r.body);
+  } catch (err) { next(err); }
+});
+router.post('/payment/prefund/pending/:id/cancel', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const r = await svc.intranetPaybackPendingCancel({ id: req.params.id, actor: _by(req) });
+    logger.info(`[payment] 입금 대기 취소 by=${_by(req)} id=${String(req.params.id).slice(0, 80)} → ${r.status}`);
+    res.status(r.status).json(r.body);
+  } catch (err) { next(err); }
 });
 // 입금관리 맨 위: 통장 받은 상태 · 회차 밖으로 나간 돈 · 처리 안 된 회차별 대조(쓰기 0)
 router.get('/payment/bank', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {

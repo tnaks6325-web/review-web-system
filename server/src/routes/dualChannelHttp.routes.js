@@ -1,9 +1,19 @@
 'use strict';
 const express = require('express');
 const { reviewerSessionMiddleware } = require('../services/reviewerSession.service');
+const { rejectSuspendedReviewer } = require('../services/reviewerSuspension.service');   // ★ 결정 450 — 정지 리뷰어는 동시진행 구매·리뷰 사진도 즉시 막는다(한 도우미)
+// 준비 상태가 닫혀 있으면 DB 를 보지 않는다 — 「닫힘 = 409 · DB 0」 계약(기본 출시 상태에서는 늘 열려 있어 항상 도우미를 탄다).
+//   닫힌 동안은 서비스가 어차피 409 로 거절하므로 정지 리뷰어가 얻는 것도 없다.
+function suspendedGate(operation) {
+  return (req, res, next) => {
+    let ready = true;
+    try { ready = require('../services/dualChannelRuntime.service').isDualChannelReady(operation); } catch (_) { ready = true; }
+    return ready ? rejectSuspendedReviewer(req, res, next) : next();
+  };
+}
 const { imageApiLimiter, imageUploadLimiter } = require('../middleware/rateLimit.middleware');
 
-const PURCHASE_TEXT = { code: 'dual_purchase_failed', expected: '구매사진을 다시 확인해주세요.', masked: '구매사진을 처리하지 못했습니다. 잠시 후 다시 시도해주세요.' };
+const PURCHASE_TEXT = { code: 'dual_purchase_failed', expected: '구매캡처를 다시 확인해주세요.', masked: '구매캡처를 처리하지 못했습니다. 잠시 후 다시 시도해주세요.' };
 const REVIEW_TEXT = { code: 'dual_review_failed', expected: '리뷰 사진을 다시 확인해주세요.', masked: '리뷰 사진을 처리하지 못했습니다. 잠시 후 다시 시도해주세요.' };
 
 function failureResponse(res, error, fallbackStatus, text = PURCHASE_TEXT) {
@@ -53,10 +63,10 @@ function createDualPurchaseImageRouter({ purchaseService, reviewService } = {}) 
     ['/artifacts', 'stagePurchaseArtifact'],
     ['/approve', 'issueBundleApproval'],
   ]) {
-    router.post(route, reviewerSessionMiddleware, route === '/extract' ? imageApiLimiter : imageUploadLimiter, async (req, res) => {
+    router.post(route, reviewerSessionMiddleware, route === '/extract' ? imageApiLimiter : imageUploadLimiter, suspendedGate('purchase'), async (req, res) => {
       try {
         if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
-          return res.status(400).json({ ok: false, code: 'dual_body_invalid', error: '구매사진 요청을 다시 확인해주세요.' });
+          return res.status(400).json({ ok: false, code: 'dual_body_invalid', error: '구매캡처 요청을 다시 확인해주세요.' });
         }
         const body = { ...req.body };
         delete body.folderId;
@@ -70,7 +80,7 @@ function createDualPurchaseImageRouter({ purchaseService, reviewService } = {}) 
     });
   }
   for (const [route, method, keys] of REVIEW_ROUTES) {
-    router.post(route, reviewerSessionMiddleware, imageUploadLimiter, async (req, res) => {
+    router.post(route, reviewerSessionMiddleware, imageUploadLimiter, suspendedGate('review'), async (req, res) => {
       try {
         const raw = req.body;
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)

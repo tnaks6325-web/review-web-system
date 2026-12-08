@@ -290,7 +290,9 @@ function handlerOf(router, method, p) {
     vm.createContext(ctx);
     const consts = wd.match(/const PAY_BOOKING_CHECK_ISSUES = \[[^\]]*\];/);
     t('예약리뷰 확인 사유 목록 하나(PAY_BOOKING_CHECK_ISSUES)', !!consts);
-    vm.runInContext((consts ? consts[0].replace('const ', 'var ') : '') + '\n' + fn + '\nthis.b = _pmBuildFix;', ctx);
+    // 결정 437 — _pmBuildFix 가 영수증리뷰 확인 사유 목록도 읽는다(소스에서 그대로 가져온다 · 검사 의미 불변)
+    const rcConsts = wd.match(/const PAY_RECEIPT_CHECK_ISSUES = \[[^\]]*\];/);
+    vm.runInContext((consts ? consts[0].replace('const ', 'var ') : '') + (rcConsts ? '\n' + rcConsts[0].replace('const ', 'var ') : '') + '\n' + fn + '\nthis.b = _pmBuildFix;', ctx);
     const fix = ctx.b([
       { sheetId: 's', tabName: '예약', rowIndex: 1, tabLabel: '예약', issues: ['booking_pay_over'], warnings: [], bookingPayCap: 25000 },
       { sheetId: 's', tabName: '예약', rowIndex: 2, tabLabel: '예약', issues: ['booking_no_reservation'], warnings: [], bookingPayCap: 25000 },
@@ -316,7 +318,7 @@ function handlerOf(router, method, p) {
   t('★ 상품비 판정 식 그대로(작업보드 표시값 → 주문 원장)', /const productPrice = workboardPrice \|\| orderPrice;/.test(svc));
   t('★ 예약 설정 = bookingSlots.placeInfoForTabs(접수·예약내역 창구와 같은 bookingSpecFromWorkOrder)', /placeInfoForTabs/.test(svc)
     && /bookingSpecFromWorkOrder/.test(S('src/services/bookingSlots.service.js').slice(S('src/services/bookingSlots.service.js').indexOf('function _placeFromWorkOrderRow'))));
-  t('★ 회차 담기의 0원 구매 표시 = 서버가 다시 계산한 값 · 모양(제품비 0 · 금액 = 리뷰비) 확인 그대로', /\(it\.zeroPricePurchase === true \|\| it\.bookingFree === true\) && Number\(it\.productPrice\) === 0 && Number\(it\.amount\) === Number\(it\.reviewFee\)/.test(svc));
+  t('★ 회차 담기의 0원 구매 표시 = 서버가 다시 계산한 값 · 모양(제품비 0 · 금액 = 리뷰비) 확인 그대로', /\(it\.zeroPricePurchase === true \|\| it\.bookingFree === true(?: \|\| it\.receiptFree === true)?\) && Number\(it\.productPrice\) === 0 && Number\(it\.amount\) === Number\(it\.reviewFee\)/.test(svc));
   t('★ 결정 376 판정 함수는 건드리지 않았다(예약리뷰로 넓히지 않음)', /function zeroPricePurchaseOf\(\{ payoutMode, isQna, productPrice, workboardAmountZero, orderPrices, workOrder, fee \} = \{\}\) \{\n  if \(payoutMode !== 'ours' \|\| isQna === true\) return false;/.test(svc));
 
   console.log(`\n✅ ${pass}개 통과\n`);

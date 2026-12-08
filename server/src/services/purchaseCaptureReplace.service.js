@@ -79,7 +79,7 @@ async function previewReplace({ sheetId, tabName, rowId }) {
   if (!sheetId || !tabName || !rowId) return { ok: false, error: 'bad_request' };
   const r = await resolveRowOrder(_db(), { sheetId, tabName, rowId });
   if (!r.ok) return { ok: false, error: r.error };
-  if(r.order.purchase_bundle_version)return {ok:false,error:'dual_capture_required',message:'구매처별 구매사진 교체를 이용해 주세요.'};
+  if(r.order.purchase_bundle_version)return {ok:false,error:'dual_capture_required',message:'구매처별 구매캡처 교체를 이용해 주세요.'};
   return {
     ok: true,
     orderSubmissionId: r.order.id,
@@ -125,7 +125,7 @@ async function replaceCapture({ sheetId, tabName, rowId, imageBase64, mimeType, 
   const db = _db();
   const r = await resolveRowOrder(db, { sheetId, tabName, rowId });
   if (!r.ok) return { ok: false, error: r.error };
-  if(r.order.purchase_bundle_version)return {ok:false,error:'dual_capture_required',message:'구매처별 구매사진 교체를 이용해 주세요.'};
+  if(r.order.purchase_bundle_version)return {ok:false,error:'dual_capture_required',message:'구매처별 구매캡처 교체를 이용해 주세요.'};
   const orderId = r.order.id;
   const before = String(r.order[col] || '');
   if (String(expectFileId || '') !== before) return { ok: false, error: 'capture_changed' };

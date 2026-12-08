@@ -14,13 +14,13 @@ for(const engine of ['chromium','webkit'])test(engine+' normal saved photo needs
   await page.route('**/*',route=>{if(new URL(route.request().url()).hostname!=='127.0.0.1'){external.push(route.request().url());return route.abort();}return route.continue();});
   await page.goto('http://127.0.0.1:'+server.address().port);
   await page.evaluate(async base64=>{
-   window.writes=[];window.fixture={orderSubmissionId:'test-order',displayName:'로컬 가상 구매',participantName:'가상 리뷰어',channels:[{channel:'single',label:'구매사진',photos:[{id:'original',fileId:'original-photo'}],evidenceHash:'original-hash',saveState:'saved',reviewState:'not_requested',request:null,capabilities:{canAdd:true,canRequestCheck:true,canSaveWithoutCheck:true}}]};
+   window.writes=[];window.fixture={orderSubmissionId:'test-order',displayName:'로컬 가상 구매',participantName:'가상 리뷰어',channels:[{channel:'single',label:'구매캡처',photos:[{id:'original',fileId:'original-photo'}],evidenceHash:'original-hash',saveState:'saved',reviewState:'not_requested',request:null,capabilities:{canAdd:true,canRequestCheck:true,canSaveWithoutCheck:true}}]};
    window.ImageShrink={fromFile:async()=>({base64,mime:'image/png'})};
    window.fetch=async(url,opts={})=>{if(opts.method==='POST'){writes.push({url,body:JSON.parse(opts.body)});fixture.channels[0].photos.push({id:'extra',fileId:'extra-photo',isSupplement:true});fixture.channels[0].evidenceHash='new-hash';}return {ok:true,status:200,json:async()=>structuredClone({ok:true,items:[fixture],item:fixture,request:null})};};
    window.mount=()=>ReviewerPurchaseCapture.mount({container:document.querySelector('#root'),user:{id:'fake-owner'},getToken:async()=> 'fake-token'});await mount();
   },photo);
   const section=page.locator('[data-channel="single"]');
-  assert.match(await section.locator('summary').innerText(),/구매사진 제출 완료/);
+  assert.match(await section.locator('summary').innerText(),/구매캡처 제출 완료/);
   assert.doesNotMatch(await section.locator('summary').innerText(),/확인 요청 전/);
   await section.locator('summary').click();
   assert.equal(await section.locator('[data-action="request"]').isVisible(),false);

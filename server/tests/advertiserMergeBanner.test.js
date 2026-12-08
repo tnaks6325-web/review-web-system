@@ -1,3 +1,4 @@
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 /**
  * 회귀가드: 업체관리 「같은 업체로 보이는 업체」 알림 배너 + 합치기 (시안 B · 사용자 확정 2026-10-01).
  *
@@ -27,7 +28,7 @@ function sandbox(role) {
     esc: s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
     document: { getElementById: () => null }, Date,
   };
-  vm.createContext(sb);
+  Object.assign(sb, wdErrSandbox({ onErr: m => { const f = sb.toastErr0 || sb.toast || sb._toast; if (typeof f === 'function') f(m); } })); vm.createContext(sb);
   vm.runInContext(block.replace(/^let _OVMM=/m, 'var _OVMM=') + '\nthis._OVMM_=()=>_OVMM;', sb);
   return sb;
 }

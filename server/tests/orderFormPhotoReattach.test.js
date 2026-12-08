@@ -146,9 +146,9 @@ function page({ embed = true, ss = store(), parentDiffers = embed, ctxShoppingId
     _embedPost: (m) => posted.push(m),
     _ofPostJson: async () => ({ response: { ok: true }, data: { ok: true, selectedIdentity: { name: '김예시', type: 'self', phone: '010-1234-5678', shoppingId: ctxShoppingId } }, error: '' }),
     _ofFriendlyErr: (e, d) => d, _safeText: (v) => String(v), _renderIdentityHead() {}, _renderSavedOrderInfoPickers() {},
-    _renderOrderInfoSuggestions() {}, _renderAddressTools() {},
+    _renderSavedDelivery() {}, _renderAddressTools() {},
     _ofHideCaptureView() {}, _resetSavedIdentityPickerLabels() {}, _syncSubmissionIdentityAction() {}, _ofpOnCaptureCleared() {},
-    _addrState: () => ({}), _syncAddressTools() {}, _clearImg2Product() {}, _callCardExtractAi2() {}, _rdmNeedImg2() {},
+    _addrState: () => ({}), _syncAddressTools() {}, _setPriceNote() {}, _clearImg2Product() {}, _callCardExtractAi2() {}, _rdmNeedImg2() {},
     _updateCardCountBadge() {}, _ofFramePlaceToast() {}, escHtml: (s) => String(s),
     _callCardExtractAi: async (cid, b64) => { ctx._cardAiState[cid].lastBase64 = b64; },
     FileReader: function () { this.readAsDataURL = (f) => { const self = this; Promise.resolve().then(() => self.onload({ target: { result: 'data:image/png;base64,' + f.b64 } })); }; },
@@ -416,7 +416,7 @@ test('S-2 부르는 자리 — 구매양식을 연 끝 · 제출 완료 화면 �
   for (const [name, re] of [['_processCardImgFile', /_ofPhChanged\(\)/], ['_setCardImg2', /_ofPhChanged\(\)/], ['removeCardImg', /_ofPhChanged\(\)/],
     ['removeCardImg2', /_ofPhChanged\(\)/], ['removeOrderCard', /_ofPhChanged\(cid\)/]]) assert.match(fn(name), re, name);
   const ver = /js\/search-app\.js\?v=(\d{8})-([\w-]+)/.exec(HTML);
-  assert.ok(ver && ver[1] >= '20261125' && ver[2] === 'photo-reattach', 'search-app.js 새 판: ' + (ver && ver[0]));
+  assert.ok(ver && ver[1] >= '20261125', 'search-app.js 새 판: ' + (ver && ver[0]));   // 결정 448·456 — 뒤 이름표를 고정하지 않는다(후속 변경이 search-app.js 를 다시 올려도 뜻 그대로: 사진 다시 붙이기 판 이후로 올렸는가)
   assert.match(CSCRIPT, /if\(d\.type === 'embed-photos' && _srcFr\)\{ if\(!PREVIEW\) _framePhotosSync\(\); return; \}/, '공고 화면이 틀 알림을 받는다');
   // 틀은 스스로 beforeunload 를 걸지 않는다(공고 틀 안)
   assert.match(fn('_ofPhArm'), /if \(_EMBED_CTX && w\.parent !== w\) \{ _embedPost\(\{ type: "embed-photos"/);

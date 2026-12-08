@@ -260,7 +260,7 @@ let _pool = null;
    ══════════════════════════════════════════════════════════════════════════ */
 const DRIVE_FOLDER_KINDS = [
   { kind: 'review', column: 'folder_url', label: '리뷰 캡처 폴더' },
-  { kind: 'capture', column: 'capture_folder_url', label: '구매 캡처 폴더' },
+  { kind: 'capture', column: 'capture_folder_url', label: '구매캡처 폴더' },
 ];
 
 function _drive() { return require('./drive.service'); }

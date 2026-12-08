@@ -1,3 +1,4 @@
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 /**
  * csStaffSendIdempotency.test.js — 결정 362 회귀가드 (migration 221 칸 재사용 · 새 마이그레이션 0)
  * 「직원(관리자·AE)이 1:1문의 답장을 보냈는데 서버엔 저장되고 응답만 못 받아(시간 초과·끊김) 다시 보내면
@@ -349,7 +350,7 @@ const fnSrc = (src, name, prefix = 'async function ') => {
     }, extra || {});
     if (cryptoImpl !== undefined) ctx.crypto = cryptoImpl;
     ctx.window = ctx;
-    vm.createContext(ctx);
+    Object.assign(ctx, wdErrSandbox({ onErr: m => { const f = ctx.toastErr0 || ctx.toast || ctx._toast; if (typeof f === 'function') f(m); } })); vm.createContext(ctx);
     vm.runInContext(['_csNewClientMsgKey', '_csStaffAccountFp', 'createCsStaffDraftKey', 'apiFriendlyErrorMessage'].map((n) => fnSrc(API, n, 'function ')).join('\n')
       + '\n' + fnSrc(API, 'gasPost') + '\nthis.gasPost = gasPost; this.createCsStaffDraftKey = createCsStaffDraftKey;', ctx);
     return ctx;
@@ -365,7 +366,7 @@ const fnSrc = (src, name, prefix = 'async function ') => {
     const ctx = mkCtx(uuidCrypto, {
       showToast: (m) => toasts.push(String(m)), csRenderAttachBar() {}, csReloadConversation: async () => {}, loadCsRooms() {},
     });
-    vm.runInContext('var _csPending = [];\n' + keyLine[0].replace(/^const /, 'var ') + '\n' + fnSrc(CSI, 'csSendReply') + '\nthis.csSendReply = csSendReply; this.setPending = (p) => { _csPending = p; }; this.getPending = () => _csPending;', ctx);
+    vm.runInContext('var _csPending = [];\n' + keyLine[0].replace(/^const /, 'var ') + '\n' + fnSrc(CSI, '_csFail', 'function ') + '\n' /* 결정 472: 실패 문장 도우미 */ + fnSrc(CSI, 'csSendReply') + '\nthis.csSendReply = csSendReply; this.setPending = (p) => { _csPending = p; }; this.getPending = () => _csPending;', ctx);
     el('csReplyText');
     for (const m of ['savedThenTimeout', 'savedThenDrop']) {
       await db.query(`DELETE FROM cs_messages WHERE content='배송 다시 보내드릴게요'`);
@@ -373,7 +374,7 @@ const fnSrc = (src, name, prefix = 'async function ') => {
       els.csReplyText.value = '배송 다시 보내드릴게요';
       ctx.setPending([{ url: G('Z1') }]);
       await ctx.csSendReply(TV);
-      ok(`[대화창 · ${m}] 첫 답장: 서버엔 저장(1) · 화면은 실패 안내 · 글·사진 그대로`, (await nMsg('배송 다시 보내드릴게요')) === 1 && toasts.some((t) => /전송 오류/.test(t)) && els.csReplyText.value === '배송 다시 보내드릴게요' && ctx.getPending().length === 1, { toasts, v: els.csReplyText.value });
+      ok(`[대화창 · ${m}] 첫 답장: 서버엔 저장(1) · 화면은 실패 안내 · 글·사진 그대로`, (await nMsg('배송 다시 보내드릴게요')) === 1 && toasts.some((t) => /전송 (?:오류|실패)/.test(t) /* 결정 472: 「전송 실패 — 이유」 */) && els.csReplyText.value === '배송 다시 보내드릴게요' && ctx.getPending().length === 1, { toasts, v: els.csReplyText.value });
       mode = 'normal';
       await ctx.csSendReply(TV);
       ok(`★ [대화창 · ${m}] 다시 보내기 = 같은 키 → 답장 하나`, sentBodies.length === 2 && sentBodies[0].clientMsgId && sentBodies[0].clientMsgId === sentBodies[1].clientMsgId && (await nMsg('배송 다시 보내드릴게요')) === 1, sentBodies.map((b) => b.clientMsgId));
@@ -432,13 +433,14 @@ const fnSrc = (src, name, prefix = 'async function ') => {
       var notify = (m) => showToast(m, true);
       ${reqErr[0].replace(/^const /, 'var ')}
       ${keyLine[0].replace(/^const /, 'var ')}
+      ${fnSrc(MINI, '_mcFail', 'function ')}
       ${fnSrc(MINI, 'send')}
       this.miniSend = () => send({ preventDefault() {}, currentTarget: { querySelector: () => input } });
       this.miniInput = input; this.miniState = state;`, ctx);
     mode = 'savedThenDrop'; sentBodies.length = 0;
     ctx.miniInput.value = '작업보드에서 답장';
     await ctx.miniSend();
-    ok('[미니] 첫 답장: 서버엔 저장 · 실패 안내 · 초안 그대로', (await nMsg('작업보드에서 답장')) === 1 && ctx.miniState.draft === '작업보드에서 답장' && notes.some((t) => /전송 오류/.test(t)));
+    ok('[미니] 첫 답장: 서버엔 저장 · 실패 안내 · 초안 그대로', (await nMsg('작업보드에서 답장')) === 1 && ctx.miniState.draft === '작업보드에서 답장' && notes.some((t) => /전송 (?:오류|실패)/.test(t) /* 결정 472: 「전송 실패 — 이유」 */));
     mode = 'normal';
     ctx.miniInput.value = ctx.miniState.draft;
     await ctx.miniSend();

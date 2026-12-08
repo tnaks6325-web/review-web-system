@@ -126,7 +126,7 @@ const rowOf = (m, md) => {
     await m.win.CampaignDailyPlan.open(FX.qna.campaignId); await tick();
     step(m, '11/18 (수)', -1); step(m, '11/17 (화)', 1); await tick();
     await m.win.CampaignDailyPlan._save(); await tick(40);
-    assert.match(toastText(m), /옮기지 못했습니다: 11\/17은 상품별 하루 건수가 이미 차서/);
+    assert.match(toastText(m), /옮기지 못했습니다(?::| —) 11\/17은 상품별 하루 건수가 이미 차서/);   // 결정 472: 사유 문장 한 벌 — 검사 의미 불변
     assert.match(body(m), /cdp-state">변경</);
     assert.equal(saveBtn(m).disabled, false);
   });
@@ -176,7 +176,7 @@ const rowOf = (m, md) => {
 
   await t('V8 정적 — 화면 파일 버전 표기를 올렸다 · \'input\' 이벤트 금지 유지 · onclick 서버 문자열 보간 없음', async () => {
     const wd = fs.readFileSync(path.join(FRONT, 'workdesk.html'), 'utf8');
-    assert.match(wd, /js\/campaign-daily-plan\.js\?v=20261118-qnamove2/);
+    assert.match(wd, /js\/campaign-daily-plan\.js\?v=(?:20261118-qnamove2|20261207-macblue|20261209-failtext)/);
     assert.ok(!/addEventListener\('input'/.test(CDP));
     assert.ok(!/onclick="[^"]*\$\{/.test(CDP));
   });

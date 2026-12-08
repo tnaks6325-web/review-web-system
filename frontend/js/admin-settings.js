@@ -43,6 +43,12 @@
     if (typeof window.toast === "function") return window.toast(String(msg || ""));
     console.log("[admin-settings]", msg);
   }
+  // 결정 472: 실패 문장은 api.js apiFailText 한 벌(「앞말 — 쉬운 이유 (원래 코드)」) — 없으면(검사 샌드박스 등) 「앞말 — 원문」
+  function _asFail(p, src, fb) {
+    if (typeof apiFailText === 'function') return apiFailText(p, src, fb);
+    var m = src == null ? '' : (typeof src === 'string' ? src : (src.message || src.error || '')); m = m || fb || '';
+    return p ? p + (m ? ' — ' + m : '') : String(m);
+  }
 
   /* ── 서버 경로 ────────────────────────────────────────────────
      기본값 = 관리자 대시보드가 지금 쓰는 경로 그대로(동작 불변).
@@ -155,11 +161,11 @@ async function loadMyNickname() {
     _setNavBadge('nickname', d.nickname ? d.nickname : '미설정', d.nickname ? '' : 'warn');
     if (hint) {
       hint.innerHTML = d.nickname
-        ? `리뷰어에게는 <b style="color:#1B64DA">${escHtml(d.nickname)}</b> 이름으로 보입니다.`
+        ? `리뷰어에게는 <b style="color:#0066cc">${escHtml(d.nickname)}</b> 이름으로 보입니다.`
         : `아직 닉네임이 없어 리뷰어에게는 <b>관리자</b>로만 보입니다.`;
     }
   } catch (e) {
-    if (hint) hint.textContent = '닉네임을 불러오지 못했습니다: ' + e.message;
+    if (hint) hint.textContent = _asFail('닉네임을 불러오지 못했습니다', e);
   }
 }
 
@@ -176,7 +182,7 @@ async function saveMyNickname() {
     // 활성 threadId 는 그 모듈 스코프에 있어 여기서 직접 읽을 수 없다)
     try { if (typeof window.csReloadActiveConversation === 'function') window.csReloadActiveConversation(); } catch (_) {}
   } catch (e) {
-    showToast('저장 실패: ' + e.message, true);
+    showToast(_asFail('저장 실패', e), true);
   }
 }
 
@@ -318,7 +324,7 @@ async function uploadCashReceiptGuide(channel, input) {
     _setCashReceiptGuideDisplay(channel, uj.url);
     showToast('✅ ' + _crGuideChannel(channel).label + ' 발행방법 이미지가 등록되었습니다.');
   } catch (e) {
-    showToast('❌ 등록 실패: ' + e.message, true);
+    showToast(_asFail('등록 실패', e), true);
   } finally { input.value = ''; }
 }
 
@@ -330,7 +336,7 @@ async function clearCashReceiptGuide(channel) {
     _setCashReceiptGuideDisplay(channel, '');
     showToast('제거했습니다.');
   } catch (e) {
-    showToast('❌ 제거 실패: ' + e.message, true);
+    showToast(_asFail('제거 실패', e), true);
   }
 }
 
@@ -344,10 +350,10 @@ async function saveCompanyBusinessNo() {
     if (data && data.ok) {
       showToast('✅ 회사 사업자번호가 저장되었습니다.');
     } else {
-      showToast('❌ 저장 실패: ' + ((data && data.error) || '알 수 없는 오류'), true);
+      showToast(_asFail('저장 실패', data), true);
     }
   } catch (e) {
-    showToast('❌ 저장 오류: ' + e.message, true);
+    showToast(_asFail('저장 실패', e), true);
   }
 }
 
@@ -384,7 +390,7 @@ function _aisamplesHtml() {
         <!-- AI 판별 예시이미지 (현금영수증 · 리뷰) -->
         <div class="admin-section-header">
           <span style="font-size:.95rem;font-weight:700;color:var(--t1)">
-            <i class="fas fa-robot" style="color:#2563A8;margin-right:6px"></i>AI 판별 예시이미지 (자동검수 기준)
+            <i class="fas fa-robot" style="color:#0066cc;margin-right:6px"></i>AI 판별 예시이미지 (자동검수 기준)
           </span>
           <button onclick="loadAiSamples()" style="padding:4px 10px;background:#F3F4F6;color:#374151;border:none;border-radius:7px;font-size:.72rem;font-weight:600;cursor:pointer"><i class="fas fa-sync-alt"></i> 새로고침</button>
         </div>
@@ -570,7 +576,7 @@ async function loadAiSamples() {
     _smpBadge(j);
     _rtLoadStats();  // 자동분류 정확도(지연·fail-soft — 구백엔드면 안내만)
   } catch (e) {
-    var msg = '<div class="as-smpload">불러오지 못했습니다: ' + escHtml(e.message) + '</div>';
+    var msg = '<div class="as-smpload">' + escHtml(_asFail('불러오지 못했습니다', e)) + '</div>';
     rc.innerHTML = msg;
     var rv = document.getElementById('asSmpReview');
     if (rv) rv.innerHTML = msg;
@@ -590,7 +596,7 @@ function _inspectmsgHtml() {
   return `
         <div class="admin-section-header">
           <span style="font-size:.95rem;font-weight:700;color:var(--t1)">
-            <i class="fas fa-comment-dots" style="color:#2563A8;margin-right:6px"></i>리뷰어 안내문구 (검수 결과)
+            <i class="fas fa-comment-dots" style="color:#0066cc;margin-right:6px"></i>리뷰어 안내문구 (검수 결과)
           </span>
           <button onclick="loadInspectMessages()" style="padding:4px 10px;background:#F3F4F6;color:#374151;border:none;border-radius:7px;font-size:.72rem;font-weight:600;cursor:pointer"><i class="fas fa-sync-alt"></i> 새로고침</button>
         </div>
@@ -605,7 +611,7 @@ function _inspectmsgHtml() {
         </div>
         <div class="as-imsg-grid" id="asImsgList"><div class="as-smpload">불러오는 중…</div></div>
         <div style="display:flex;gap:8px;align-items:center;margin-top:12px">
-          <button onclick="saveInspectMessages()" style="padding:8px 16px;background:#2563A8;color:#fff;border:none;border-radius:8px;font-size:.8rem;font-weight:700;cursor:pointer">저장</button>
+          <button onclick="saveInspectMessages()" style="padding:8px 16px;background:#0066cc;color:#fff;border:none;border-radius:8px;font-size:.8rem;font-weight:700;cursor:pointer">저장</button>
           <span id="asImsgMsg" style="font-size:.76rem;color:#6B7280"></span>
         </div>`;
 }
@@ -641,7 +647,7 @@ async function loadInspectMessages() {
     });
     _setNavBadge('inspectmsg', _imsgKinds.length + '종', '');
   } catch (e) {
-    box.innerHTML = '<div class="as-smpload">불러오지 못했습니다: ' + escHtml(e.message) + '</div>';
+    box.innerHTML = '<div class="as-smpload">' + escHtml(_asFail('불러오지 못했습니다', e)) + '</div>';
   }
 }
 
@@ -672,8 +678,8 @@ async function saveInspectMessages() {
     if (msg) { msg.textContent = '✅ 저장했습니다.'; setTimeout(function () { msg.textContent = ''; }, 2500); }
     showToast('✅ 안내문구를 저장했습니다.');
   } catch (e) {
-    if (msg) msg.textContent = '❌ 저장 실패: ' + e.message;
-    showToast('❌ 저장 실패: ' + e.message, true);
+    if (msg) msg.textContent = _asFail('저장 실패', e);
+    showToast(_asFail('저장 실패', e), true);
   }
 }
 
@@ -699,7 +705,7 @@ async function _rtLoadStats() {
         ? '일치율이 95% 이상입니다 — Railway 에서 <code>AUTO_FILE_ROUTE=auto</code> 전환을 검토할 수 있습니다(전환은 사람이 결정).'
         : '미탐·상이 건의 실물을 위 판별 예시에 추가하면 일치율이 올라갑니다(수동 분류 완료 팝업의 등록 제안 이용).');
   } catch (e) {
-    el.textContent = '통계를 불러오지 못했습니다: ' + e.message;
+    el.textContent = _asFail('통계를 불러오지 못했습니다', e);
   }
 }
 
@@ -730,7 +736,7 @@ async function uploadAiSample(kind, key, input) {
     showToast('✅ 예시이미지가 추가되었습니다.');
     loadAiSamples();
   } catch (e) {
-    showToast('❌ 등록 실패: ' + e.message, true);
+    showToast(_asFail('등록 실패', e), true);
   } finally { input.value = ''; }
 }
 
@@ -746,7 +752,7 @@ async function clearAiSample(kind, key, idx) {
     showToast('제거했습니다.');
     loadAiSamples();
   } catch (e) {
-    showToast('❌ 제거 실패: ' + e.message, true);
+    showToast(_asFail('제거 실패', e), true);
   }
 }
 
@@ -759,12 +765,12 @@ function _homeBannerHtml() {
   return '<div class="as-noticebox" style="min-width:0;border:1px solid #E5E7EB;border-radius:12px;background:#fff;padding:16px 18px">' +
     '<div class="admin-section-header"><span style="font-size:.95rem;font-weight:700;color:var(--t1)">리뷰홈 배너광고</span></div>' +
     '<p style="font-size:.78rem;color:var(--t3);margin:0 0 12px;line-height:1.6">리뷰어 홈의 공지와 모집공고 사이에 노출됩니다. <b>권장 이미지 크기: 1080 × 240px (4.5:1)</b></p>' +
-    '<div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap"><div style="width:216px;height:48px;border:1px dashed #CBD5E1;border-radius:8px;overflow:hidden;background:#F8FAFC;display:grid;place-items:center"><img id="rvHomeBannerPreview" alt="배너 미리보기" style="display:none;width:100%;height:100%;object-fit:cover"><span id="rvHomeBannerEmpty" style="font-size:.7rem;color:#94A3B8">이미지 없음</span></div><div style="flex:1;min-width:220px"><label class="as-btn" for="rvHomeBannerFile">이미지 첨부</label><input class="as-file" id="rvHomeBannerFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" onchange="uploadReviewerHomeBanner(this)"><div style="font-size:.7rem;color:#94A3B8;margin-top:6px">PNG, JPG, WebP, GIF · 최대 5MB</div><input id="rvHomeBannerUrl" type="url" maxlength="2048" placeholder="https:// 클릭 시 새 창으로 열 URL" style="margin-top:10px;width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #D1D5DB;border-radius:7px;font:inherit;font-size:.78rem"><label style="display:flex;align-items:center;gap:6px;font-size:.78rem;color:var(--t2);margin-top:10px"><input id="rvHomeBannerActive" type="checkbox"> 배너 노출</label><button class="as-btn" style="margin-top:10px;background:#2563EB;color:#fff;border-color:#2563EB" onclick="saveReviewerHomeBanner()">저장</button></div></div></div>';
+    '<div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap"><div style="width:216px;height:48px;border:1px dashed #CBD5E1;border-radius:8px;overflow:hidden;background:#F8FAFC;display:grid;place-items:center"><img id="rvHomeBannerPreview" alt="배너 미리보기" style="display:none;width:100%;height:100%;object-fit:cover"><span id="rvHomeBannerEmpty" style="font-size:.7rem;color:#94A3B8">이미지 없음</span></div><div style="flex:1;min-width:220px"><label class="as-btn" for="rvHomeBannerFile">이미지 첨부</label><input class="as-file" id="rvHomeBannerFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" onchange="uploadReviewerHomeBanner(this)"><div style="font-size:.7rem;color:#94A3B8;margin-top:6px">PNG, JPG, WebP, GIF · 최대 5MB</div><input id="rvHomeBannerUrl" type="url" maxlength="2048" placeholder="https:// 클릭 시 새 창으로 열 URL" style="margin-top:10px;width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #D1D5DB;border-radius:7px;font:inherit;font-size:.78rem"><label style="display:flex;align-items:center;gap:6px;font-size:.78rem;color:var(--t2);margin-top:10px"><input id="rvHomeBannerActive" type="checkbox"> 배너 노출</label><button class="as-btn" style="margin-top:10px;background:#007aff;color:#fff;border-color:#007aff" onclick="saveReviewerHomeBanner()">저장</button></div></div></div>';
 }
 function _setHomeBannerPreview(url) { var img=document.getElementById('rvHomeBannerPreview'), empty=document.getElementById('rvHomeBannerEmpty'); if(!img||!empty)return; img.src=url||''; img.style.display=url?'':'none'; empty.style.display=url?'none':''; }
-async function loadReviewerHomeBanner() { if(!document.getElementById('rvHomeBannerUrl'))return; try { var j=await _get('homeBanner'),b=(j&&j.banner)||{}; document.getElementById('rvHomeBannerUrl').value=b.clickUrl||''; document.getElementById('rvHomeBannerActive').checked=!!b.active; window._rvHomeBannerImageUrl=b.imageUrl||''; _setHomeBannerPreview(b.imageUrl||''); } catch(e){showToast('배너 설정을 불러오지 못했습니다: '+e.message,true);} }
-async function uploadReviewerHomeBanner(input) { var file=input&&input.files&&input.files[0]; if(!file)return; if(!/^image\/(png|jpeg|webp|gif)$/.test(file.type)||file.size>5*1024*1024){showToast('PNG, JPG, WebP, GIF 파일만 최대 5MB까지 올릴 수 있습니다.',true);input.value='';return;} var data=await new Promise(function(resolve,reject){var r=new FileReader();r.onload=function(){resolve(r.result);};r.onerror=reject;r.readAsDataURL(file);}); try {var j=await _post('guideImage',{imageBase64:data,mimeType:file.type,fileName:'reviewer_home_banner_'+Date.now()+'_'+file.name});if(!j||!j.ok||!j.url)throw new Error((j&&j.error)||'업로드 실패');window._rvHomeBannerImageUrl=j.url;_setHomeBannerPreview(j.url);showToast('배너 이미지를 올렸습니다. 저장하면 반영됩니다.');}catch(e){showToast('이미지 업로드 실패: '+e.message,true);} }
-async function saveReviewerHomeBanner() { try {var j=await _post('homeBannerSave',{active:document.getElementById('rvHomeBannerActive').checked,imageUrl:window._rvHomeBannerImageUrl||'',clickUrl:(document.getElementById('rvHomeBannerUrl').value||'').trim()});if(!j||!j.ok)throw new Error((j&&j.error)||'저장 실패');window._rvHomeBannerImageUrl=j.banner.imageUrl;_setHomeBannerPreview(j.banner.imageUrl);showToast('리뷰홈 배너광고를 저장했습니다.');}catch(e){showToast('배너 저장 실패: '+e.message,true);} }
+async function loadReviewerHomeBanner() { if(!document.getElementById('rvHomeBannerUrl'))return; try { var j=await _get('homeBanner'),b=(j&&j.banner)||{}; document.getElementById('rvHomeBannerUrl').value=b.clickUrl||''; document.getElementById('rvHomeBannerActive').checked=!!b.active; window._rvHomeBannerImageUrl=b.imageUrl||''; _setHomeBannerPreview(b.imageUrl||''); } catch(e){showToast(_asFail('배너 설정을 불러오지 못했습니다',e),true);} }
+async function uploadReviewerHomeBanner(input) { var file=input&&input.files&&input.files[0]; if(!file)return; if(!/^image\/(png|jpeg|webp|gif)$/.test(file.type)||file.size>5*1024*1024){showToast('PNG, JPG, WebP, GIF 파일만 최대 5MB까지 올릴 수 있습니다.',true);input.value='';return;} var data=await new Promise(function(resolve,reject){var r=new FileReader();r.onload=function(){resolve(r.result);};r.onerror=reject;r.readAsDataURL(file);}); try {var j=await _post('guideImage',{imageBase64:data,mimeType:file.type,fileName:'reviewer_home_banner_'+Date.now()+'_'+file.name});if(!j||!j.ok||!j.url)throw new Error((j&&j.error)||'업로드 실패');window._rvHomeBannerImageUrl=j.url;_setHomeBannerPreview(j.url);showToast('배너 이미지를 올렸습니다. 저장하면 반영됩니다.');}catch(e){showToast(_asFail('이미지 업로드 실패',e),true);} }
+async function saveReviewerHomeBanner() { try {var j=await _post('homeBannerSave',{active:document.getElementById('rvHomeBannerActive').checked,imageUrl:window._rvHomeBannerImageUrl||'',clickUrl:(document.getElementById('rvHomeBannerUrl').value||'').trim()});if(!j||!j.ok)throw new Error((j&&j.error)||'저장 실패');window._rvHomeBannerImageUrl=j.banner.imageUrl;_setHomeBannerPreview(j.banner.imageUrl);showToast('리뷰홈 배너광고를 저장했습니다.');}catch(e){showToast(_asFail('배너 저장 실패',e),true);} }
 
 function _noticeHtml() {
   return `
@@ -803,7 +809,7 @@ async function loadReviewerNoticesAdmin() {
     _renderReviewerNoticesAdmin(_rvNotices);
     _setNavBadge('notice', String(_rvNotices.length) + '건', _rvNotices.length ? '' : 'warn');
   } catch (err) {
-    wrap.innerHTML = `<div style="text-align:center;color:#EF4444;font-size:.8rem;padding:10px">오류: ${escHtml(err.message)}</div>`;
+    wrap.innerHTML = `<div style="text-align:center;color:#EF4444;font-size:.8rem;padding:10px">${escHtml(_asFail('불러오지 못했습니다', err))}</div>`;
   }
 }
 
@@ -827,7 +833,7 @@ function _renderReviewerNoticesAdmin(list) {
       ${n.body ? `<div style="font-size:.76rem;color:var(--t2);line-height:1.5;white-space:pre-wrap;word-break:break-word;margin-bottom:6px">${escHtml(n.body)}</div>` : ''}
       <div style="display:flex;gap:5px;justify-content:flex-end">
         <button onclick="toggleReviewerNotice('${n.id}')" style="padding:3px 9px;background:#F3F4F6;color:#374151;border:none;border-radius:6px;font-size:.68rem;font-weight:600;cursor:pointer">${hidden ? '노출' : '숨김'}</button>
-        <button onclick="editReviewerNotice('${n.id}')" style="padding:3px 9px;background:#EFF6FF;color:#2563EB;border:1px solid #BFDBFE;border-radius:6px;font-size:.68rem;font-weight:600;cursor:pointer">수정</button>
+        <button onclick="editReviewerNotice('${n.id}')" style="padding:3px 9px;background:#EFF6FF;color:#0066cc;border:1px solid #BFDBFE;border-radius:6px;font-size:.68rem;font-weight:600;cursor:pointer">수정</button>
         <button onclick="deleteReviewerNotice('${n.id}')" style="padding:3px 9px;background:#FEF2F2;color:#DC2626;border:1px solid #FECACA;border-radius:6px;font-size:.68rem;font-weight:600;cursor:pointer">삭제</button>
       </div>
     </div>`;
@@ -851,7 +857,7 @@ async function saveReviewerNotice() {
     cancelReviewerNoticeEdit();
     loadReviewerNoticesAdmin();
   } catch (err) {
-    showToast("저장 오류: " + err.message, true);
+    showToast(_asFail('저장 실패', err), true);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -903,7 +909,7 @@ async function toggleReviewerNotice(id) {
     showToast(!n.active ? "노출로 변경했습니다" : "숨김으로 변경했습니다");
     loadReviewerNoticesAdmin();
   } catch (err) {
-    showToast("변경 오류: " + err.message, true);
+    showToast(_asFail('변경 실패', err), true);
   }
 }
 
@@ -915,7 +921,7 @@ async function deleteReviewerNotice(id) {
     showToast("공지가 삭제되었습니다");
     loadReviewerNoticesAdmin();
   } catch (err) {
-    showToast("삭제 오류: " + err.message, true);
+    showToast(_asFail('삭제 실패', err), true);
   }
 }
 
@@ -1029,7 +1035,7 @@ function _worktableHtml() {
           <button onclick="wtLoadPreset()" style="padding:7px 13px;background:#fff;color:#374151;border:1.5px solid #D1D5DB;border-radius:8px;font-size:.8rem;font-weight:600;cursor:pointer">
             <i class="fas fa-rotate-left"></i> 공통을 기본 ${WT_PRESET_CORE.length}열로
           </button>
-          <button onclick="wtLoadSuggested()" style="padding:7px 13px;background:#EFF6FF;color:#1D4ED8;border:1.5px solid #BFDBFE;border-radius:8px;font-size:.8rem;font-weight:600;cursor:pointer">
+          <button onclick="wtLoadSuggested()" style="padding:7px 13px;background:#EFF6FF;color:#0066cc;border:1.5px solid #BFDBFE;border-radius:8px;font-size:.8rem;font-weight:600;cursor:pointer">
             <i class="fas fa-wand-magic-sparkles"></i> 통계에서 불러오기
           </button>
           <span style="font-size:.73rem;color:var(--t3)">둘 다 <b>공통 열</b>만 통째로 바꿉니다(채널·유형 열은 그대로).</span>
@@ -1342,7 +1348,7 @@ async function _wtRenderAddPop(focus) {
     _wtRenderCands();
   } catch (e) {
     var c = document.getElementById('wtAddCands');
-    if (c) c.innerHTML = '<div class="as-wtpicknone">후보 목록을 불러오지 못했습니다: ' + escHtml(e.message) + ' — 이름을 직접 적어 담으세요.</div>';
+    if (c) c.innerHTML = '<div class="as-wtpicknone">' + escHtml(_asFail('후보 목록을 불러오지 못했습니다', e)) + ' · 이름을 직접 적어 담으세요.</div>';
   }
 }
 function _wtAddFilter() { _wtRenderCands(); }
@@ -1575,7 +1581,7 @@ async function wtReloadTriggers() {
     await loadWorktableTemplate();
     _wtRenderTypeModal();
     showToast(_wtTriggers().length ? '조건 목록을 불러왔습니다' : '아직 불러오지 못했습니다 — 잠시 후 다시 시도해 주세요', !_wtTriggers().length);
-  } catch (err) { showToast('불러오기 실패: ' + err.message, true); }
+  } catch (err) { showToast(_asFail('불러오기 실패', err), true); }
 }
 
 /** 입력값을 편집 중 객체에 담는다(다시 그릴 때 값이 날아가지 않게 — 한 벌로 읽는다). */
@@ -1824,7 +1830,7 @@ async function wtLoadSuggested() {
     _wtTpl.core = s.slice();
     _wtSyncColumns();
     showToast(s.length + '개 열을 불러왔습니다 — 확인 후 저장하세요');
-  } catch (e) { showToast('불러오기 실패: ' + e.message, true); }
+  } catch (e) { showToast(_asFail('불러오기 실패', e), true); }
 }
 
 async function loadWorktableTemplate() {
@@ -1850,7 +1856,7 @@ async function loadWorktableTemplate() {
     _wtDirty(false);
   } catch (e) {
     var box = document.getElementById('wtColList');
-    if (box) box.innerHTML = '<div class="as-wtempty">표준 열을 불러오지 못했습니다: ' + escHtml(e.message) + '</div>';
+    if (box) box.innerHTML = '<div class="as-wtempty">' + escHtml(_asFail('표준 열을 불러오지 못했습니다', e)) + '</div>';
   }
 }
 
@@ -1890,7 +1896,7 @@ async function wtRestoreTemplate(i) {
     var j = await _wtFetch(WT_EP.template, { restore: x.at });
     _wtApplySaved(j.data);
     showToast('되돌렸습니다 (공통 ' + ((_wtTpl.core || []).length) + '개)');
-  } catch (e) { showToast('되돌리기 실패: ' + e.message, true); }
+  } catch (e) { showToast(_asFail('되돌리기 실패', e), true); }
 }
 
 /** 저장·복구 응답을 화면에 반영 — 두 경로가 같은 것을 쓴다(사본 금지). */
@@ -1944,7 +1950,7 @@ async function wtSaveTemplate() {
     }
     _wtApplySaved(j.data);
     showToast('작업표 표준 열을 저장했습니다 (' + (_wtTpl.core || []).length + '개)');
-  } catch (e) { showToast('저장 실패: ' + e.message, true); }
+  } catch (e) { showToast(_asFail('저장 실패', e), true); }
 }
 
 /* ── 헤더 학습 리포트(펼칠 때 1회 로드 — 설정 화면을 열 때마다 무거운 집계를 돌리지 않는다) ── */
@@ -1964,7 +1970,7 @@ async function wtToggleReport() {
     await _wtEnsureStats();
     _wtRenderReport(_wtStats);
   } catch (e) {
-    box.innerHTML = '<div class="as-wtempty">리포트를 불러오지 못했습니다: ' + escHtml(e.message) + '</div>';
+    box.innerHTML = '<div class="as-wtempty">' + escHtml(_asFail('리포트를 불러오지 못했습니다', e)) + '</div>';
   }
 }
 
@@ -2091,7 +2097,7 @@ async function reviewTypeCleanupRun(dryRun) {
       _setNavBadge('reviewtype', '완료');
     }
   } catch (e) {
-    out.innerHTML = '<span style="color:#B42318">실패: ' + escHtml(e.message) + '</span>';
+    out.innerHTML = '<span style="color:#B42318">' + escHtml(_asFail('실패', e)) + '</span>';
   }
 }
 
@@ -2170,7 +2176,7 @@ async function deliveryCleanupRun(dryRun) {
       _setNavBadge('deliverycleanup', '완료');
     }
   } catch (e) {
-    out.innerHTML = '<span style="color:#B42318">실패: ' + escHtml(e.message) + '</span>';
+    out.innerHTML = '<span style="color:#B42318">' + escHtml(_asFail('실패', e)) + '</span>';
   }
 }
 
@@ -2244,7 +2250,7 @@ async function managerCleanupRun(dryRun) {
       _setNavBadge('managercleanup', '완료');
     }
   } catch (e) {
-    out.innerHTML = '<span style="color:#B42318">실패: ' + escHtml(e.message) + '</span>';
+    out.innerHTML = '<span style="color:#B42318">' + escHtml(_asFail('실패', e)) + '</span>';
   }
 }
 
@@ -2260,7 +2266,7 @@ var CLB_EP = '/api/trackb/capture-link/backfill';
 function _captureLinkHtml() {
   return `
         <div class="admin-section-header">
-          <span style="font-size:.95rem;font-weight:700;color:var(--t1)">📎 구매 캡처 연결 복구</span>
+          <span style="font-size:.95rem;font-weight:700;color:var(--t1)">📎 구매캡처 연결 복구</span>
         </div>
         <p style="font-size:.78rem;color:var(--t3);margin:0 0 12px;line-height:1.6">
           리뷰어는 캡처를 올렸는데 <b>주문과의 연결만 끊긴</b> 건을 찾아 이어 붙입니다.
@@ -2345,7 +2351,7 @@ async function captureLinkRun(dryRun) {
       _setNavBadge('capturelink', (j.linked || 0) + '건 연결');
     }
   } catch (e) {
-    out.innerHTML = '<span style="color:#B42318">실패: ' + escHtml(e.message) + '</span>';
+    out.innerHTML = '<span style="color:#B42318">' + escHtml(_asFail('실패', e)) + '</span>';
   } finally {
     if (applyBtn) applyBtn.disabled = false;
     if (prevBtn) prevBtn.disabled = false;
@@ -2414,7 +2420,7 @@ async function saveGateCriteria() {
     if (msg) { msg.textContent = '저장했습니다'; msg.style.color = '#0F7B4F'; }
     loadGateCriteria();
   } catch (e) {
-    if (msg) { msg.textContent = '실패: ' + (e.message || e); msg.style.color = '#B42318'; }
+    if (msg) { msg.textContent = _asFail('실패', e); msg.style.color = '#B42318'; }
   }
 }
 
@@ -2435,7 +2441,7 @@ function _staffNoticeHtml() {
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
             <span style="font-size:.88rem;font-weight:700;color:var(--t1)"><i class="fas fa-bullhorn" style="color:#F59E0B;margin-right:6px"></i>직원 공지 <span style="font-size:.65rem;font-weight:400;color:#6B7280">(작업보드 접속 시 팝업)</span></span>
             <div style="display:flex;gap:6px">
-              <button id="snWriteBtn" onclick="toggleStaffNoticeForm()" style="padding:4px 12px;background:#2563EB;color:#fff;border:none;border-radius:7px;font-size:.72rem;font-weight:700;cursor:pointer"><i class="fas fa-pen"></i> 작성</button>
+              <button id="snWriteBtn" onclick="toggleStaffNoticeForm()" style="padding:4px 12px;background:#007aff;color:#fff;border:none;border-radius:7px;font-size:.72rem;font-weight:700;cursor:pointer"><i class="fas fa-pen"></i> 작성</button>
               <button onclick="loadStaffNotices()" style="padding:4px 10px;background:#F3F4F6;color:#374151;border:none;border-radius:7px;font-size:.72rem;font-weight:600;cursor:pointer"><i class="fas fa-sync-alt"></i> 새로고침</button>
             </div>
           </div>
@@ -2453,7 +2459,7 @@ function _staffNoticeHtml() {
             </div>
             <div style="display:flex;justify-content:flex-end;gap:6px">
               <button id="snCancelBtn" onclick="cancelStaffNoticeEdit()" style="padding:7px 14px;background:#fff;color:var(--t2);border:1px solid #D1D5DB;border-radius:7px;font-size:.78rem;font-weight:600;cursor:pointer">취소</button>
-              <button id="snSaveBtn" onclick="saveStaffNotice()" style="padding:7px 16px;background:#2563EB;color:#fff;border:none;border-radius:7px;font-size:.78rem;font-weight:700;cursor:pointer"><i class="fas fa-paper-plane"></i> 공지 올리기</button>
+              <button id="snSaveBtn" onclick="saveStaffNotice()" style="padding:7px 16px;background:#007aff;color:#fff;border:none;border-radius:7px;font-size:.78rem;font-weight:700;cursor:pointer"><i class="fas fa-paper-plane"></i> 공지 올리기</button>
             </div>
           </div>
           <div id="snList" style="max-height:420px;overflow-y:auto"><div style="text-align:center;color:#9CA3AF;font-size:.8rem;padding:10px">불러오는 중...</div></div>
@@ -2471,7 +2477,7 @@ async function loadStaffNotices() {
     const live = _snNotices.filter(n => n.is_active && new Date(n.expires_at) > new Date()).length;
     _setNavBadge('staffnotice', live ? (live + '건') : '없음', '');
   } catch (err) {
-    wrap.innerHTML = `<div style="text-align:center;color:#EF4444;font-size:.8rem;padding:10px">오류: ${escHtml(err.message)}</div>`;
+    wrap.innerHTML = `<div style="text-align:center;color:#EF4444;font-size:.8rem;padding:10px">${escHtml(_asFail('불러오지 못했습니다', err))}</div>`;
   }
 }
 
@@ -2503,7 +2509,7 @@ function _renderStaffNotices(list) {
         <span>${_snDate(n.created_at)} ~ ${_snDate(n.expires_at)}</span>
         <span>작성 ${escHtml(n.created_by || '')}</span>
         <span style="margin-left:auto;display:flex;gap:5px">
-          <button onclick="editStaffNotice(${Number(n.id) || 0})" style="padding:3px 9px;background:#EFF6FF;color:#2563EB;border:1px solid #BFDBFE;border-radius:6px;font-size:.68rem;font-weight:600;cursor:pointer">수정</button>
+          <button onclick="editStaffNotice(${Number(n.id) || 0})" style="padding:3px 9px;background:#EFF6FF;color:#0066cc;border:1px solid #BFDBFE;border-radius:6px;font-size:.68rem;font-weight:600;cursor:pointer">수정</button>
           <button onclick="deleteStaffNotice(${Number(n.id) || 0})" style="padding:3px 9px;background:#FEF2F2;color:#DC2626;border:1px solid #FECACA;border-radius:6px;font-size:.68rem;font-weight:600;cursor:pointer">삭제</button>
         </span>
       </div>
@@ -2568,7 +2574,7 @@ async function saveStaffNotice() {
     cancelStaffNoticeEdit();
     loadStaffNotices();
   } catch (err) {
-    showToast("저장 오류: " + err.message, true);
+    showToast(_asFail('저장 실패', err), true);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -2582,7 +2588,7 @@ async function deleteStaffNotice(id) {
     showToast("공지를 삭제했습니다");
     loadStaffNotices();
   } catch (err) {
-    showToast("삭제 오류: " + err.message, true);
+    showToast(_asFail('삭제 실패', err), true);
   }
 }
 
@@ -2600,7 +2606,7 @@ async function deleteStaffNotice(id) {
     reviewtype: { ic: '✅', nm: '리뷰타입 정리' },
     managercleanup: { ic: '👥', nm: '담당자 표기 정리' },
     deliverycleanup: { ic: '🚚', nm: '배송유형 표기 정리' },
-    capturelink: { ic: '📎', nm: '구매 캡처 연결 복구' },
+    capturelink: { ic: '📎', nm: '구매캡처 연결 복구' },
     gatecriteria: { ic: '🚫', nm: '블랙리스트 관리기준' },
     notice:    { ic: '📣', nm: '리뷰어 공지' },
     staffnotice: { ic: '📢', nm: '직원 공지' },
@@ -2634,7 +2640,7 @@ async function deleteStaffNotice(id) {
     var st = document.createElement('style');
     st.id = 'adminSettingsStyles';
     st.textContent =
-      '.as-standalone{--t1:#0F172A;--t2:#475569;--t3:#94A3B8;--t4:#9CA3AF;--p:#3182f6;--border:#E5E7EB;color:var(--t1)}' +
+      '.as-standalone{--t1:#0F172A;--t2:#475569;--t3:#94A3B8;--t4:#9CA3AF;--p:#007aff;--border:#E5E7EB;color:var(--t1)}' +
       '.as-standalone .admin-section-header{display:flex;align-items:center;justify-content:space-between;margin:0 0 4px;padding-bottom:8px;border-bottom:1px solid var(--border)}' +
       /* ══ 시안 B — 좌측 목차 + 한 번에 한 묶음 (frontend/docs/design-admin-settings-wireframe.html ?v=B) ══
          ★ 색은 전부 리터럴 — 호스트 테마(--t1·--p)는 리뷰웹시스템[3버전]에 없어 무효값이 된다.
@@ -2646,13 +2652,13 @@ async function deleteStaffNotice(id) {
       '.as-bitem{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;border:none;background:none;' +
         'border-radius:9px;font:inherit;font-size:.82rem;font-weight:700;color:#667085;cursor:pointer;text-align:left}' +
       '.as-bitem:hover{background:#F5F7FA}' +
-      '.as-bitem.on{background:#EFF6FF;color:#1D4ED8}' +
+      '.as-bitem.on{background:#EFF6FF;color:#0066cc}' +
       '.as-bitem .ic{width:20px;text-align:center;font-size:.95rem;flex:none}' +
       '.as-bitem .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
       '.as-bbadge{flex:none;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' +
         'font-size:.66rem;font-weight:750;color:#6B7280;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:999px;padding:1px 7px}' +
       '.as-bbadge.warn{background:#FFFBEB;border-color:#FDE68A;color:#B45309}' +
-      '.as-bitem.on .as-bbadge{background:#fff;border-color:#BFDBFE;color:#1D4ED8}' +
+      '.as-bitem.on .as-bbadge{background:#fff;border-color:#BFDBFE;color:#0066cc}' +
       '.as-bnavfoot{font-size:.7rem;color:#9CA3AF;line-height:1.55;padding:9px 10px 3px;border-top:1px solid #F1F3F6;margin-top:7px}' +
       '.as-bnavfoot b{color:#6B7280}' +
       '.as-bmain{min-width:0;background:#fff;border:1px solid #E5E7EB;border-radius:13px;padding:16px 20px;' +
@@ -2709,10 +2715,10 @@ async function deleteStaffNotice(id) {
       '.as-imsg-label{font-size:.82rem;font-weight:750;color:#1F2937;line-height:1.4}' +
       '.as-imsg-desc{font-size:.71rem;color:#8491A0;line-height:1.5;margin-top:4px}' +
       '.as-imsg-reset{margin-top:6px;padding:0;border:none;background:transparent;color:#526E88;font:inherit;font-size:.7rem;font-weight:650;text-decoration:underline;text-underline-offset:3px;cursor:pointer}' +
-      '.as-imsg-reset:hover{color:#2563A8}.as-imsg-reset:focus-visible{outline:2px solid #2563A8;outline-offset:3px;border-radius:2px}' +
+      '.as-imsg-reset:hover{color:#0066cc}.as-imsg-reset:focus-visible{outline:2px solid #0066cc;outline-offset:3px;border-radius:2px}' +
       '.as-imsg-field{min-width:0;padding:8px 12px;border-left:1px solid #DCE3EC}' +
       '.as-imsg-input{display:block;width:100%;min-height:66px;padding:6px 10px;border:1px solid #C9D5E1;border-radius:7px;background:#fff;color:#1F2937;font:inherit;font-size:.78rem;line-height:1.55;resize:vertical;outline:none;box-sizing:border-box}' +
-      '.as-imsg-input:focus{border-color:#2563A8;box-shadow:0 0 0 3px rgba(37,99,168,.13)}' +
+      '.as-imsg-input:focus{border-color:#0066cc;box-shadow:0 0 0 3px rgba(0,122,255,.13)}' +
       '.as-imsg-help{margin-top:5px;color:#94A3B8;font-size:.68rem;line-height:1.4}' +
       '@media (max-width:640px){.as-imsg-colhead{display:none}.as-imsg-row{grid-template-columns:1fr}.as-imsg-meta{padding:8px 12px 6px}.as-imsg-field{padding:0 12px 8px;border-left:none}.as-imsg-input{min-height:76px}}' +
       /* AI 판별 예시이미지 — ★ 색·크기 리터럴 고정(호스트 테마 없이도 같은 모양) */
@@ -2720,7 +2726,7 @@ async function deleteStaffNotice(id) {
       /* 등록 예시 썸네일 — 클릭하면 크게 본다(40px 로는 내용 확인이 불가능했다) */
       '.as-smpth{position:relative;display:inline-block;margin-right:7px}' +
       '.as-smpth img{width:54px;height:70px;object-fit:cover;border-radius:6px;border:1px solid #E5E7EB;display:block;cursor:zoom-in}' +
-      '.as-smpth img:hover{border-color:#2563A8;box-shadow:0 0 0 2px rgba(37,99,168,.15)}' +
+      '.as-smpth img:hover{border-color:#0066cc;box-shadow:0 0 0 2px rgba(0,122,255,.15)}' +
       '.as-smpx{position:absolute;top:-6px;right:-3px;width:16px;height:16px;border-radius:999px;background:#EF4444;' +
         'color:#fff;border:none;font-size:9px;cursor:pointer;line-height:1;padding:0}' +
       /* 크게 보기 오버레이 — body 직속, 리터럴 색 */
@@ -2742,7 +2748,7 @@ async function deleteStaffNotice(id) {
       '.as-wtrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid #E5E7EB;border-radius:8px;padding:7px 10px;background:#fff}' +
       '.as-wtno{font-size:.72rem;color:#9CA3AF;min-width:18px;font-variant-numeric:tabular-nums}' +
       '.as-wtname{font-size:.85rem;font-weight:650;color:#111827;min-width:90px}' +
-      '.as-wtrole{font-size:.72rem;color:#1D4ED8;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:5px;padding:2px 7px}' +
+      '.as-wtrole{font-size:.72rem;color:#0066cc;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:5px;padding:2px 7px}' +
       '.as-wtrole.none{color:#6B7280;background:#F3F4F6;border-color:#E5E7EB}' +
       '.as-wtrole.pending{color:#B45309;background:#FFFBEB;border-color:#FDE68A}' +
       '.as-wtwarn{font-size:.72rem;color:#B45309;background:#FEF3C7;border:1px solid #FDE68A;border-radius:5px;padding:2px 7px}' +
@@ -2763,7 +2769,7 @@ async function deleteStaffNotice(id) {
       '.as-wtr{margin-left:auto;font-size:.72rem;color:#6B7280;font-variant-numeric:tabular-nums}' +
       '.as-wtv{margin-top:5px;font-size:.71rem;color:#9CA3AF;line-height:1.6;word-break:break-all}' +
       '.as-wtlayer{font-size:.65rem;font-weight:700;padding:1px 6px;border-radius:4px;border:1px solid transparent}' +
-      '.as-wtlayer.core{background:#E9F0F9;border-color:#B7CFE9;color:#2563A8}' +
+      '.as-wtlayer.core{background:#E9F0F9;border-color:#B7CFE9;color:#0066cc}' +
       '.as-wtlayer.auto{background:#E5F3EE;border-color:#A6D6C6;color:#127A5E}' +
       '.as-wtlayer.channel{background:#FBF2E1;border-color:#E7D2A3;color:#9A6414}' +
       '.as-wtlayer.work{background:#F3E9F9;border-color:#D8BCE9;color:#7A3FA8}' +
@@ -2773,7 +2779,7 @@ async function deleteStaffNotice(id) {
       '.as-wtfreq.common{background:#FBF2E1;color:#9A6414}' +
       '.as-wtfreq.rare{background:#FAE9E7;color:#B3382E}' +
       '.as-wtbar{height:4px;border-radius:2px;background:#E5E7EB;margin-top:6px;overflow:hidden}' +
-      '.as-wtbar i{display:block;height:100%;background:#2563A8}' +
+      '.as-wtbar i{display:block;height:100%;background:#0066cc}' +
       /* 채널별 추가 열 — 채널 한 줄 = 라벨 + 블록들 + 추가 입력 */
       '.as-wtchbox{display:flex;flex-direction:column;gap:7px}' +
       '.as-wtchrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #E5E7EB;border-radius:9px;padding:8px 12px;background:#fff}' +
@@ -2781,15 +2787,15 @@ async function deleteStaffNotice(id) {
       '.as-wtchips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1;min-width:200px}' +
       '.as-wtchnone{font-size:.74rem;color:#9CA3AF}' +
       '.as-wtchip{display:inline-flex;align-items:center;gap:3px;border:1px solid #BFDBFE;background:#EFF6FF;border-radius:7px;padding:3px 6px}' +
-      '.as-wtchip b{font-size:.79rem;font-weight:650;color:#1D4ED8;padding:0 3px}' +
-      '.as-wtchip button{width:20px;height:20px;border:none;background:transparent;border-radius:5px;cursor:pointer;font-size:.62rem;color:#60A5FA;line-height:1;padding:0}' +
-      '.as-wtchip button:hover:not(:disabled){background:#DBEAFE;color:#1D4ED8}' +
+      '.as-wtchip b{font-size:.79rem;font-weight:650;color:#0066cc;padding:0 3px}' +
+      '.as-wtchip button{width:20px;height:20px;border:none;background:transparent;border-radius:5px;cursor:pointer;font-size:.62rem;color:#80bdff;line-height:1;padding:0}' +
+      '.as-wtchip button:hover:not(:disabled){background:#DBEAFE;color:#0066cc}' +
       '.as-wtchip button:disabled{opacity:.25;cursor:default}' +
       '.as-wtchip button.x{color:#F87171;font-size:.68rem}' +
       '.as-wtchip button.x:hover{background:#FEE2E2;color:#B91C1C}' +
       /* 담긴 열 요약(읽기 전용) — 조절은 미리보기에서 한다 */
       '.as-wtchsum{display:flex;gap:5px;flex-wrap:wrap;align-items:center}' +
-      '.as-wtchsum .as-wtchip{font-size:.76rem;font-weight:650;color:#1D4ED8;padding:2px 8px}' +
+      '.as-wtchsum .as-wtchip{font-size:.76rem;font-weight:650;color:#0066cc;padding:2px 8px}' +
       '@media (max-width:640px){.as-wtchlabel{width:100%}}' +
       /* 지금 쓰는 열에서 고르기 — 후보 패널 */
       '.as-wtchgroup{display:flex;flex-direction:column;gap:5px}' +
@@ -2802,14 +2808,14 @@ async function deleteStaffNotice(id) {
       '.as-wtpillrow .pl{font-size:.68rem;font-weight:750;color:#9CA3AF;margin-right:3px;flex:none}' +
       '.as-wtpillrow .sp{flex:1;min-width:8px}' +
       '.as-wtpvp.gear{border-color:#D1D5DB;background:#fff;color:#6B7280}' +
-      '.as-wtpvp.addp{border-style:dashed;border-color:#BFDBFE;background:#F8FBFF;color:#1D4ED8}' +
+      '.as-wtpvp.addp{border-style:dashed;border-color:#BFDBFE;background:#F8FBFF;color:#0066cc}' +
       '.as-wtpvp.addp:hover{background:#EFF6FF}' +
       /* [＋ 열 추가] 팝오버 · [⚙ 관리] 팝오버 */
       '.as-wtpop{border:1.5px solid #BFDBFE;background:#fff;border-radius:10px;padding:10px 12px;margin-top:8px;' +
         'box-shadow:0 6px 20px rgba(20,23,29,.08);max-width:520px}' +
       '.as-wtpop.mgr{max-width:560px;border-color:#D1D5DB}' +
       '.as-wtpoph{font-size:.73rem;color:#6B7280;margin-bottom:8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}' +
-      '.as-wtpoph b{color:#1D4ED8;font-size:.78rem}' +
+      '.as-wtpoph b{color:#0066cc;font-size:.78rem}' +
       '.as-wtpoph span{color:#9CA3AF}' +
       '.as-wtpopx{margin-left:auto;border:1px solid #D1D5DB;background:#fff;color:#6B7280;border-radius:6px;' +
         'font-size:.7rem;padding:2px 9px;cursor:pointer}' +
@@ -2817,7 +2823,7 @@ async function deleteStaffNotice(id) {
       '.as-wtpopin{display:flex;gap:6px;align-items:center;margin-bottom:8px}' +
       '.as-wtpopin input{flex:1;min-width:120px;padding:6px 10px;border:1.5px solid #D1D5DB;border-radius:8px;' +
         'font-size:.8rem;outline:none;background:#fff;color:#111827}' +
-      '.as-wtpopadd{flex:none;border:1.5px solid #2563EB;background:#2563EB;color:#fff;border-radius:8px;' +
+      '.as-wtpopadd{flex:none;border:1.5px solid #007aff;background:#007aff;color:#fff;border-radius:8px;' +
         'font-size:.78rem;font-weight:700;padding:6px 14px;cursor:pointer}' +
       '.as-wtpopfoot{font-size:.68rem;color:#9CA3AF;margin-top:7px}' +
       '.as-wtmgrrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid #E5E7EB;border-radius:8px;' +
@@ -2842,7 +2848,7 @@ async function deleteStaffNotice(id) {
       '.as-wtmodal .mf{padding:12px 16px;border-top:1px solid #E5E7EB;display:flex;gap:8px;align-items:center}' +
       '.as-wtmodal .mf button{border:1.5px solid #D1D5DB;background:#fff;color:#374151;border-radius:8px;' +
         'font-size:.8rem;font-weight:700;padding:6px 15px;cursor:pointer}' +
-      '.as-wtmodal .mf button.pri{border-color:#2563EB;background:#2563EB;color:#fff}' +
+      '.as-wtmodal .mf button.pri{border-color:#007aff;background:#007aff;color:#fff}' +
       '.as-wtmodalnote{font-size:.75rem;color:#6B7280;background:#F9FAFB;border:1px solid #E5E7EB;' +
         'border-radius:8px;padding:8px 11px;line-height:1.6}' +
       '.as-wtmodal .fld{display:flex;flex-direction:column;gap:4px}' +
@@ -2867,7 +2873,7 @@ async function deleteStaffNotice(id) {
       '.as-wtpvp{border:1.5px solid #D1D5DB;background:#fff;color:#6B7280;border-radius:999px;' +
         'font-size:.71rem;font-weight:700;padding:3px 11px;cursor:pointer;line-height:1.4}' +
       '.as-wtpvp:hover{background:#F9FAFB}' +
-      '.as-wtpvp.on{border-color:#2563EB;background:#EFF6FF;color:#1D4ED8}' +
+      '.as-wtpvp.on{border-color:#007aff;background:#EFF6FF;color:#0066cc}' +
       '.as-wtpvp.t.on{border-color:#A855F7;background:#F3E9F9;color:#7A3FA8}' +
       '.as-wtpvh{font-size:.71rem;font-weight:750;color:#4B5563;margin-bottom:6px}' +
       '.as-wtpvh span{font-weight:400;color:#9CA3AF}' +
@@ -2881,8 +2887,8 @@ async function deleteStaffNotice(id) {
         'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-right:1px solid #EDF0F4;background:#F8FAFC}' +
       '.as-wtpvc:last-child{border-right:none}' +
       /* 선택 칸 — 조절 대상 표시(outline 은 안쪽으로 그려 한 줄 높이 불변) */
-      '.as-wtpvc.sel{outline:2px solid #2563EB;outline-offset:-2px}' +
-      '.as-wtpvc.core{background:#E9F0F9;color:#2563A8}' +
+      '.as-wtpvc.sel{outline:2px solid #007aff;outline-offset:-2px}' +
+      '.as-wtpvc.core{background:#E9F0F9;color:#0066cc}' +
       '.as-wtpvc.auto{background:#E5F3EE;color:#127A5E}' +
       '.as-wtpvc.channel{background:#FBF2E1;color:#9A6414}' +
       '.as-wtpvc.work{background:#F3E9F9;color:#7A3FA8}' +
@@ -2895,9 +2901,9 @@ async function deleteStaffNotice(id) {
       /* 선택 열 조절 툴바 — 미리보기 줄 아래 별도 행(줄 자체는 계속 한 줄 유지) */
       '.as-wtpvtool{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:7px;padding:6px 9px;' +
         'border:1px solid #DBEAFE;background:#F5F9FF;border-radius:7px;font-size:.74rem}' +
-      '.as-wtpvtool b{color:#1D4ED8;font-size:.76rem}' +
+      '.as-wtpvtool b{color:#0066cc;font-size:.76rem}' +
       '.as-wtpvtool .m{color:#6B7280}' +
-      '.as-wtpvtool button{border:1px solid #BFDBFE;background:#fff;color:#1D4ED8;border-radius:6px;font-size:.71rem;font-weight:650;padding:3px 9px;cursor:pointer;line-height:1.3}' +
+      '.as-wtpvtool button{border:1px solid #BFDBFE;background:#fff;color:#0066cc;border-radius:6px;font-size:.71rem;font-weight:650;padding:3px 9px;cursor:pointer;line-height:1.3}' +
       '.as-wtpvtool button:hover:not(:disabled){background:#DBEAFE}' +
       '.as-wtpvtool button:disabled{opacity:.35;cursor:default}' +
       '.as-wtpvtool button.x{color:#B91C1C;border-color:#FECACA}' +
@@ -2905,17 +2911,17 @@ async function deleteStaffNotice(id) {
       '.as-wtpvtool button.c{margin-left:auto;color:#6B7280;border-color:#D1D5DB}' +
       /* 공통 행 — 채널 행보다 한 단계 강조(모든 채널에 들어가는 열이라 성격이 다르다) */
       '.as-wtchgroup.common .as-wtchrow{border-color:#BFDBFE;background:#F8FBFF}' +
-      '.as-wtchgroup.common .as-wtchlabel{color:#1D4ED8}' +
+      '.as-wtchgroup.common .as-wtchlabel{color:#0066cc}' +
       '.as-wtchlabel i{font-style:normal;font-weight:500;font-size:.7rem;color:#9CA3AF;display:block}' +
       '.as-wtpick{border:1px solid #BFDBFE;background:#F8FBFF;border-radius:9px;padding:9px 11px;margin:2px 0 4px}' +
       '.as-wtpickhead{font-size:.73rem;color:#6B7280;line-height:1.6;margin-bottom:7px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}' +
-      '.as-wtpickhead b{color:#1D4ED8}' +
+      '.as-wtpickhead b{color:#0066cc}' +
       '.as-wtpickx{margin-left:auto;border:1px solid #D1D5DB;background:#fff;color:#6B7280;border-radius:6px;font-size:.7rem;padding:2px 8px;cursor:pointer}' +
       '.as-wtpicknone{font-size:.74rem;color:#9CA3AF;padding:4px 2px}' +
       '.as-wtpicklist{display:flex;flex-wrap:wrap;gap:5px;max-height:190px;overflow-y:auto}' +
       '.as-wtpickchip{display:inline-flex;align-items:center;gap:4px;border:1px solid #D1D5DB;background:#fff;color:#111827;' +
         'border-radius:7px;padding:4px 8px;font-size:.78rem;cursor:pointer;line-height:1.2}' +
-      '.as-wtpickchip:hover:not(:disabled){border-color:#60A5FA;background:#EFF6FF;color:#1D4ED8}' +
+      '.as-wtpickchip:hover:not(:disabled){border-color:#80bdff;background:#EFF6FF;color:#0066cc}' +
       '.as-wtpickchip.dup{opacity:.5;cursor:default;background:#F3F4F6}' +
       '.as-wtpickn{font-style:normal;font-size:.68rem;color:#9CA3AF;background:#F3F4F6;border-radius:4px;padding:1px 4px}' +
       '.as-wtpickok{font-style:normal;color:#127A5E;font-size:.72rem}';

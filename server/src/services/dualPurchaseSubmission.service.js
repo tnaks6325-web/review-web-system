@@ -5,13 +5,16 @@ const channels=['naver','coupang'];
 const commands=new WeakMap();
 const identityDefault=require('./reviewerOrderIdentity.service');
 const {addressHeuristic}=require('./identity.service');
-const mask=/[*＊●○◯◉•·xX]/;
+const mask=require('../utils/maskedText').LOOSE_CHAR_RE;   // 결정 475 — 가림 글자 단일 출처(옛 판정 그대로: 가려졌으면 uncertain)
 function cleanPurchase(p={}) {
  const out={};
  for(const key of ['orderNum','userId','recipient','phone','address']) {
   if(typeof p[key]!=='string' || !p[key].trim() || p[key].length>500) proof.fail('DUAL_FIELDS_REQUIRED');
   out[key]=p[key].trim();
  }
+ // 결정 475 — 가림(*)이 남은 이름·연락처·주소는 리뷰어 제출·직원 대리 모두 받지 않는다(쓰기 앞 · 직원은 실제 값을 넣으면 통과).
+ const masked=require('../utils/maskedText').maskedReject(out);
+ if(masked)proof.fail(masked.code,masked.error,400);
  if(!Number.isSafeInteger(p.paidAmount) || p.paidAmount<0 || p.paidAmount>2147483647) proof.fail('DUAL_AMOUNT_INVALID');
  out.paidAmount=p.paidAmount;return out;
 }
@@ -87,7 +90,9 @@ function createService(deps={}) {
   const ctx=await context(body,reviewerSession);
   proof.bytes(body.imageBase64);proof.scope({...body,context:ctx});
   let r;
-  try{r=await (deps.extractAI || require('./gemini.service').extractOrderFromImage)(body.imageBase64,body.mimeType,{allowSecondCapture:body.role==='supplement'});}
+  let paymentSettings;
+  try{paymentSettings=await require('./capturePayment.service').loadSettings({campaignId:ctx.application.campaign_id,db});}catch(_){paymentSettings=undefined;}
+  try{r=await (deps.extractAI || require('./gemini.service').extractOrderFromImage)(body.imageBase64,body.mimeType,{allowSecondCapture:body.role==='supplement',paymentSettings});}
   catch(_){r={ok:false,data:{}};}
   const extracted=r.data || r.extracted || r;
   return {...proof.issueChannelExtraction({...body,context:ctx,extracted,ok:r.ok===true}),extracted,extractionOk:r.ok===true};
@@ -182,9 +187,15 @@ function createService(deps={}) {
   const captureFlags=[];
   for(const channel of channels){
    const a=artifacts.find(a=>a.channel===channel&&a.role==='primary').extraction_json;
-   const d=require('./capturePriceCheck.service').decideForExpected({channel,expected:snapshot.channels[channel].pay,capturePrice:a.ok===false?'':a.extracted.price,typedPrice:purchases[channel].paidAmount,staffReview:body.purchases[channel].capturePriceStaffReview===true,ack:body.purchases[channel].capturePriceAck===true});
+   const d=require('./capturePriceCheck.service').decideForExpected({channel,expected:snapshot.channels[channel].pay,capturePrice:a.ok===false?'':a.extracted.price,captureItemPrice:a.ok===false?'':((a.extracted.priceInfo&&a.extracted.priceInfo.itemAmount)||''),typedPrice:purchases[channel].paidAmount,staffReview:body.purchases[channel].capturePriceStaffReview===true,ack:body.purchases[channel].capturePriceAck===true});
    if(d.action==='block'||d.action==='warn')proof.fail(d.action==='block'?'CAPTURE_PRICE_OVER':'CAPTURE_PRICE_DIFF',d.error);
    if(d.action==='flag')captureFlags.push({channel,...d});
+   // 결제금액 규칙 — 작업 설정(배송비 조건)과 화면 배송비가 다르면 직원용 표시(일반 제출과 같은 모양 · 채널 표시를 더한다 · 막지 않는다)
+   const pi=a.ok===false?null:(a.extracted&&a.extracted.priceInfo);
+   if(pi&&Array.isArray(pi.flags)&&pi.flags.includes('shipping_differs')){
+    const cp=require('./capturePayment.service');
+    captureFlags.push({channel,...cp.shippingDiffersFlag({setting:pi.shippingSetting,screen:pi.shippingScreen,paid:cp.parseWon(a.extracted.price)})});
+   }
   }
   const input={applicationId:ctx.application.id,purchases,captureFlags,artifactRefs:artifacts.map(a=>({id:a.id,revision:a.revision,sha:a.byte_sha256})),bank:body.bank,account:body.account,depositor:body.depositor};
   for(const k of ['bank','account','depositor'])if(typeof input[k]!=='string'||!input[k].trim())proof.fail('DUAL_ACCOUNT_REQUIRED');

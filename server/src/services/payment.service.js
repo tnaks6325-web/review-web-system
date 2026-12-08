@@ -117,6 +117,22 @@ function normalizeBankChoice(v) {
 /** `tab_configs.transfer_bank` 에 **되돌려 쓸 때** 의 표기(= 기존 화면이 읽는 한글 라벨) */
 function tabBankLabel(bank) { return BANK_LABEL[bank] || ''; }
 
+/**
+ * 한 작업의 **리뷰비·제품비가 나가는 은행** — 입금관리(listPaymentTargets)와 인트라넷 피드(works)가 같이 읽는 단일 출처.
+ * 순서 = 제품비 업체(split)면 그 안의 은행 → 공고 이체은행 → 탭 이체은행 → 작업오더 물건비 자동판정(현금=하나 · 계산서/수수료=케이뱅크).
+ * @returns {{mode:'ours'|'advertiser'|'split', bank:'kbank'|'hana'|null, bankSource:'campaign'|'tab'|'auto'|null}}
+ *   mode 'advertiser'(업체입금)는 우리가 보내지 않는 작업이다 — 입금관리는 이 작업을 따로 보류하고, bank 는 위 순서의 값 그대로다.
+ */
+function resolveWorkBank({ campRaw, tabRaw, goodsCostType } = {}) {
+  const payout = payoutModeFrom(campRaw, tabRaw);
+  if (payout.mode === 'split') return { mode: 'split', bank: payout.bank, bankSource: payout.source };
+  const campBank = normalizeBankChoice(campRaw);
+  const tabBank = normalizeBankChoice(tabRaw);
+  const autoBank = bankFromGoodsCostType(goodsCostType);
+  const bank = campBank || tabBank || autoBank || null;
+  return { mode: payout.mode, bank, bankSource: campBank ? 'campaign' : tabBank ? 'tab' : bank ? 'auto' : null };
+}
+
 /** 입금관리의 담당자는 `utils/workManager.resolveWorkManager` 를 그대로 부른다(사본 금지).
  *  판정 규칙·사고 경위는 그 함수의 문서를 참고 — 여기서 다시 적으면 두 문서가 갈린다. */
 
@@ -129,6 +145,37 @@ function _int(v) {
  *  ★ **호출 시점에 읽는다** — Railway 에서 `PAYMENT_FORM_ACCOUNT_FIRST=0` 만 넣으면
  *    재배포 없이 종전 동작(등록 계좌 우선)으로 즉시 되돌아간다. */
 function _formAccountFirst() { return process.env.PAYMENT_FORM_ACCOUNT_FIRST !== '0'; }
+
+/**
+ * 「이 줄에 우리 입금 원장(payment_records)이 있어 다시 보내지 않는다」 — 입금 대상 목록과 인트라넷 피드(works.open_count)가 **같이 읽는** 단일 조건.
+ *  · 원장은 줄을 잠근다(실제 입금 원장은 성공했는데 작업보드 표시·장부 재생성만 누락된 경우도 재지급 대상으로 살려내지 않는다).
+ *  · 단, 관리자가 나중에 그 줄을 '미입금'으로 명시 정정(participant_edits is_paid=false · setWorkdeskDepositDateInTx)하면 **그 정정보다 이른 원장**만 푼다.
+ *    정정 뒤에 새 입금 원장이 생기면 시각 비교로 다시 잠겨 중복 이체를 막는다.
+ *  · ★ 결정 292 — ① 업체가 자기 입금 기록을 비운 것(created_by 업체#…)은 우리 원장을 푸는 정정이 아니다
+ *    ② split 후보 작업에서는 이 예외를 쓰지 않는다 — 그 작업의 입금 칸은 업체 제품비 기록이라, 칸을 비워도 우리 리뷰비는 나간 돈이다.
+ * @param {string} splitSql  그 줄의 작업이 split 인지 말하는 SQL 불리언 식(없으면 'FALSE'). 바깥 쿼리의 줄 별칭은 `ri`(sheet_id·tab_name·row_index).
+ * 사본을 만들지 말 것 — 피드가 입금관리보다 적게 「남은 줄」을 세면 정정된 줄이 상계에서 빠진다(결정 452).
+ */
+function paymentRecordLockSql(splitSql = 'FALSE') {
+  return `NOT EXISTS (
+        SELECT 1
+          FROM payment_records pr
+         WHERE pr.sheet_id = ri.sheet_id AND pr.tab_name = ri.tab_name
+           AND pr.row_index = ri.row_index
+           AND (${splitSql} OR NOT EXISTS (
+             SELECT 1
+               FROM campaign_participants cp
+               JOIN participant_edits pe
+                 ON pe.sheet_id = cp.sheet_id AND pe.tab_name = cp.tab_name
+                AND ((pe.anchor_type = 'order' AND cp.order_submission_id::text = pe.anchor_value)
+                  OR (pe.anchor_type = 'manual' AND cp.id::text = pe.anchor_value)
+                  OR (pe.anchor_type = 'identity' AND cp.identity_key = pe.anchor_value))
+              WHERE cp.sheet_id = ri.sheet_id AND cp.tab_name = ri.tab_name
+                AND cp.seq = ri.row_index AND cp.deleted_at IS NULL AND cp.active = TRUE
+                AND pe.field = 'is_paid' AND pe.kind = 'bool' AND pe.value_bool = FALSE
+                AND left(COALESCE(pe.created_by, ''), 3) <> '업체#'
+                AND pe.reverted_at IS NULL AND pe.created_at > pr.paid_at)))`;
+}
 
 /* ══════════════════════════════════════════════════════════
    1) 입금대상 추출
@@ -217,24 +264,7 @@ async function listPaymentTargets(opts = {}) {
     // 정정 후 새 입금 원장이 생기면 시각 비교로 다시 잠겨 중복 이체를 막는다.
     // ★ 결정 292 — ① 업체가 자기 입금 기록을 비운 것(created_by 업체#…)은 우리 원장을 푸는 정정이 아니다
     //   ② split 후보 작업에서는 이 예외를 쓰지 않는다 — 그 작업의 입금 칸은 업체 제품비 기록이라, 칸을 비워도 우리 리뷰비는 나간 돈이다.
-    `NOT EXISTS (
-        SELECT 1
-          FROM payment_records pr
-         WHERE pr.sheet_id = ri.sheet_id AND pr.tab_name = ri.tab_name
-           AND pr.row_index = ri.row_index
-           AND (${inSplit} OR NOT EXISTS (
-             SELECT 1
-               FROM campaign_participants cp
-               JOIN participant_edits pe
-                 ON pe.sheet_id = cp.sheet_id AND pe.tab_name = cp.tab_name
-                AND ((pe.anchor_type = 'order' AND cp.order_submission_id::text = pe.anchor_value)
-                  OR (pe.anchor_type = 'manual' AND cp.id::text = pe.anchor_value)
-                  OR (pe.anchor_type = 'identity' AND cp.identity_key = pe.anchor_value))
-              WHERE cp.sheet_id = ri.sheet_id AND cp.tab_name = ri.tab_name
-                AND cp.seq = ri.row_index AND cp.deleted_at IS NULL AND cp.active = TRUE
-                AND pe.field = 'is_paid' AND pe.kind = 'bool' AND pe.value_bool = FALSE
-                AND left(COALESCE(pe.created_by, ''), 3) <> '업체#'
-                AND pe.reverted_at IS NULL AND pe.created_at > pr.paid_at)))`,
+    paymentRecordLockSql(inSplit),
   ];
   /* ★ 결정 247(2026-10-15 사용자 요청 "업체입금이면 리뷰 등록 여부와 상관없이 계좌 상시 공개") — **업체 화면 계좌 전용 모드**.
        리뷰 제출·입금·회차·종결·현금영수증 같은 "지금 보낼 건인가" 조건을 모두 빼고, 그 작업의 **모든 참여 줄**의 송금 계좌만 계산한다.
@@ -360,8 +390,11 @@ async function listPaymentTargets(opts = {}) {
     [...new Set(rows.map(r => r.sheetId + '||' + r.tabName))], campMap, tabMap);
   /* ★ 결정 411 재료 — 예약리뷰 작업의 매장 안내(환급형/무료체험형 · 1건 결제금액). 자리표가 있는 작업만 키가 생긴다.
        조회 실패 = null → 예약리뷰로 판정된 줄은 「확인 필요」 보류(fail-closed) · 예약 아닌 줄은 종전 그대로. */
-  const bookingPlaces = await require('./bookingSlots.service').placeInfoForTabs(_db(),
-    [...new Map(rows.map(r => [r.sheetId + '||' + r.tabName, { sheetId: r.sheetId, tabName: r.tabName }])).values()]);
+  const _tabPairs = [...new Map(rows.map(r => [r.sheetId + '||' + r.tabName, { sheetId: r.sheetId, tabName: r.tabName }])).values()];
+  const bookingPlaces = await require('./bookingSlots.service').placeInfoForTabs(_db(), _tabPairs);
+  /* ★★ 결정 437 재료 — 영수증리뷰 작업의 매장 안내 + 영수증 자리(작업표 줄 번호). 영수증 묶음이 있는 작업만 키가 생긴다.
+       조회 실패 = null → 종류 칸이 receipt 인 줄은 「확인 필요」 보류(fail-closed) · 영수증 아닌 줄은 종전 그대로. */
+  const receiptSeats = await require('./receiptPool.service').payoutInfoForTabs(_db(), _tabPairs);
 
   const items = rows.map(r => {
     const key = r.sheetId + '||' + r.tabName;
@@ -556,14 +589,14 @@ async function listPaymentTargets(opts = {}) {
     // 은행 우선순위 = 공고(사람이 정한 값) → **탭 설정** → 작업오더 물건비 자동판정.
     // ★ 탭 설정(`tab_configs.transfer_bank`)은 관리자 대시보드 탭설정에서 예전부터 채워 온 칸인데
     //   M1 이 그것을 안 봐서, 공고가 없는 옛 작업이 전부 '이체은행 미지정' 으로 잠겨 있었다.
-    const campBank = normalizeBankChoice(camp && camp.transferBank);
-    const tabBank = normalizeBankChoice(tab && tab.transferBank);
-    const autoBank = bankFromGoodsCostType((camp && camp.goodsCostType) || (tab && tab.goodsCostType));
-    /* ★ 결정 292 — 제품비 업체 · 리뷰비 우리: 리뷰비를 보낼 은행이 이체은행 값에 들어 있다(공고 → 탭 순서 · 같은 판정). */
+    /* ★ 결정 292 — 제품비 업체 · 리뷰비 우리: 리뷰비를 보낼 은행이 이체은행 값에 들어 있다(공고 → 탭 순서 · 같은 판정).
+       ★ 은행 판정 단일 출처 = resolveWorkBank (케이뱅크 미리 보내기 피드도 같은 함수를 읽는다 · 결정 452). */
     const payout = _modeOf(key);
     const goodsByAdvertiser = payout.mode === 'split';
-    const bank = goodsByAdvertiser ? payout.bank : (campBank || tabBank || autoBank || null);
-    const bankSource = goodsByAdvertiser ? payout.source : campBank ? 'campaign' : tabBank ? 'tab' : bank ? 'auto' : null;
+    const { bank, bankSource } = resolveWorkBank({
+      campRaw: camp && camp.transferBank, tabRaw: tab && tab.transferBank,
+      goodsCostType: (camp && camp.goodsCostType) || (tab && tab.goodsCostType),
+    });
     const bankAuto = bankSource === 'auto';
 
     const resolved = acct ? resolveBank(acct.bankName) : null;
@@ -585,12 +618,20 @@ async function listPaymentTargets(opts = {}) {
       isBooking, place: bookingPlaces ? (bookingPlaces.get(key) || null) : null, payoutMode: payout.mode, productPrice,
       reservationNo: displayed.rowJson ? displayed.rowJson[BOOKING_NUMBER_HEADER] : '',
     });
-    const payPrice = booking ? booking.productPrice : productPrice;   // 금액 식에 들어갈 제품비(예약리뷰만 다를 수 있다)
+    /* ★★ 결정 437 — 영수증리뷰: 리뷰비만(제품비 0). 결제금액 칸·주문 금액·영수증 금액을 **어디서도 읽지 않는다**(판정 = receiptPayoutOf 하나 ·
+         그 함수는 금액 인자를 받지 않는다). 영수증리뷰 여부 = 공고 > 탭 종류(receipt) **또는** 그 작업에 영수증 묶음이 있음(종류 칸이 어긋나도
+         영수증 규칙 쪽으로 — fail-closed). Q&A·예약리뷰가 먼저다. 모르면(묶음 조회 실패·오더 계약 못 읽음) 지급으로 접지 않고 보류한다. */
+    const isReceipt = !isQna && !isBooking && (resolveWorkKind({ campaignKind: camp && camp.workKind, tabKind: tab && tab.workKind }) === 'receipt'
+      || !!(receiptSeats && receiptSeats.has(key)));
+    const receipt = receiptPayoutOf({
+      isReceipt, seat: receiptSeats ? (receiptSeats.get(key) || null) : null, rowIndex: r.rowIndex, payoutMode: payout.mode,
+    });
+    const payPrice = booking ? booking.productPrice : receipt ? 0 : productPrice;   // 금액 식에 들어갈 제품비(예약리뷰만 다를 수 있다 · 영수증리뷰는 언제나 0)
     /* ★★ 결정 376(사용자 확정 2026-11-16 "결제금액 0원 작업은 리뷰비만 입금관리에 올라오게") — 일반(우리 은행) 작업에서
          리뷰어가 **0원에 구매**한 줄은 제품비 없이 리뷰비만 보낸다. 판정 = zeroPricePurchaseOf 하나(fail-closed — 모르면 보류).
          금액은 아래 식 그대로(productPrice 0 + 리뷰비) — 금액 식을 바꾸지 않는다. 회차 항목에 zero_price_purchase 로 박제(createBatch).
-         ★ 예약리뷰는 이 판정을 타지 않는다(자기 규칙 bookingPayoutOf — 결정 411). */
-    const zeroPricePurchase = !booking && zeroPricePurchaseOf({
+         ★ 예약리뷰는 이 판정을 타지 않는다(자기 규칙 bookingPayoutOf — 결정 411) · 영수증리뷰도 타지 않는다(receiptPayoutOf — 결정 437). */
+    const zeroPricePurchase = !booking && !receipt && zeroPricePurchaseOf({
       payoutMode: payout.mode, isQna, productPrice,
       workboardAmountZero: rowAmountIsExplicitZero(displayed.rowJson || r.amountCells),
       orderPrices: linkedOrderPrices === null ? null
@@ -612,8 +653,10 @@ async function listPaymentTargets(opts = {}) {
     }
     // split: 제품비 값이 없다 = 아직 구매(투입) 전 — 리뷰비도 구매가 끝난 줄에만 보낸다(사용자 확정 2026-10-26).
     // ★ 결정 411 — 예약리뷰는 이 줄 대신 bookingPayoutOf 의 사유(결제금액 없음·1건 금액 초과·예약내역 없음·설정 모름)를 싣는다.
-    if (!productPrice && !isQna && !zeroPricePurchase && !booking) issues.push(goodsByAdvertiser ? 'not_purchased' : 'no_price');
+    // ★ 결정 437 — 영수증리뷰는 제품비가 없는 것이 정상이다(no_price·not_purchased 로 막지 않는다) — 영수증 사유(이체은행·설정 모름·자리 아님)를 싣는다.
+    if (!productPrice && !isQna && !zeroPricePurchase && !booking && !receipt) issues.push(goodsByAdvertiser ? 'not_purchased' : 'no_price');
     if (booking) for (const x of booking.issues) issues.push(x);
+    if (receipt) for (const x of receipt.issues) issues.push(x);
     if (amount <= 0) issues.push(goodsByAdvertiser ? 'split_no_fee' : 'zero_amount');
     /* ★★ 결정 369 — 리뷰오더 물건비는 「업체입금」인데 이체은행이 우리 은행(케이뱅크·하나·자동)인 작업은 **보류**.
          그대로 두면 제품비까지 우리가 보낸다(업체도 보내면 이중 입금 · 2026-11-13 플라워민트·누룽칩 3차가 이 상태였다).
@@ -697,7 +740,8 @@ async function listPaymentTargets(opts = {}) {
       /* 양식 계좌로 보내는데 등록DB 계좌가 **다를 때만** 실린다(같거나 등록 계좌가 없으면 null).
          화면은 이 값을 **그리기만** 한다 — 판정 사본을 만들지 않는다. */
       accountMismatch: acctMismatch,
-      productPrice: payPrice, reviewFee: fee, amount, priceSource, feeSource, deliveryKind,
+      // ★ 결정 437 — 영수증 줄은 금액 칸 옆 「수정값/원장」 딱지·금액 불일치 표시를 달지 않는다(금액은 0 인데 「작업보드 값을 적용했다」는 설명이 거짓이 된다)
+      productPrice: payPrice, reviewFee: fee, amount, priceSource: receipt ? null : priceSource, feeSource, deliveryKind,
       // 결정 292 — 입금 방식(ours|advertiser|split). split = 제품비는 업체, 금액은 리뷰비만. 화면이 받은 값을 회차 만들 때 되돌려 대조한다.
       payoutMode: payout.mode, goodsByAdvertiser,
       isQna,   // 결정 321 4단계 — createBatch 가 회차 항목에 is_qna 로 박제(isFeeOnlyItem 에서 빠지는 근거)
@@ -706,7 +750,9 @@ async function listPaymentTargets(opts = {}) {
       //   (bookingFree = createBatch 가 zero_price_purchase 로 박제 — 리뷰비만이 정상인 항목 · isFeeOnlyItem 에서 빠지는 근거)
       bookingPayMode: booking ? booking.payMode : null, bookingPayCap: booking ? booking.cap : null,
       bookingFree: !!(booking && booking.free),
-      workboardPrice, orderPrice, priceMismatch,
+      // 결정 437 — 영수증리뷰(리뷰비만 · 결제금액·주문 금액을 읽지 않음): createBatch 가 zero_price_purchase 로 박제 · isFeeOnlyItem 에서 빠지는 근거
+      receiptFree: !!(receipt && receipt.free),
+      workboardPrice, orderPrice, priceMismatch: receipt ? false : priceMismatch,
       qtyTierAmount: (ord && ord.qtyTierAmount) || linkedTierMap[key + '||' + r.rowIndex] || null,
       tabReviewFee: tabFee, campaignReviewFee: campFee,
       transferMemo: memo, memoSource,
@@ -918,7 +964,11 @@ async function _loadCampaigns(sheetIds, tabNames) {
       }
       for (const k of Object.keys(map)) map[k].schedules = by.get(map[k].id) || [];
     }
-  } catch (e) { logger.warn('[payment] 리뷰비 구간 조회 실패(기존 값 사용): ' + e.message); }
+  } catch (e) {
+    logger.warn('[payment] 리뷰비 구간 조회 실패(기존 값 사용): ' + e.message);
+    // 입금 대상 계산은 종전대로 공고 값으로 계속한다(fail-soft). 다만 **실패했다는 사실**은 피드가 볼 수 있게 남긴다(열거되지 않는 표식 — 키 목록·순회 불변).
+    Object.defineProperty(map, 'schedulesFailed', { value: true, enumerable: false });
+  }
   return map;
 }
 
@@ -991,6 +1041,30 @@ function bookingPayoutOf({ isBooking, place, payoutMode, productPrice, reservati
   if (!price) issues.push('booking_pay_missing');
   else if (price > cap) issues.push('booking_pay_over');
   return { payMode: 'refund', cap, productPrice: price, free: false, issues };
+}
+
+/**
+ * ★★ 결정 437 — 영수증리뷰(work_kind 'receipt') 입금 판정 **단일 출처**(사용자 확정 「영수증리뷰 = 리뷰비만 입금 · 결제금액 없음 ·
+ *    영수증에 찍힌 금액은 어디서도 확인하지 않는다」 · 2026-11-30 Q2 ① 영수증 자리가 아닌 줄 = 담당자 확인).
+ *
+ * 금액 식은 종전 그대로(`제품비 + 리뷰비`)인데 영수증리뷰의 제품비 자리는 **언제나 0** — 이 함수는 **금액 인자를 아예 받지 않는다**
+ * (결제금액 칸·주문 금액·영수증 금액을 읽을 길이 없다 · 과지급 0). 여기서는 **막을지**만 정한다.
+ *   - 이체은행이 「제품비 업체 · 리뷰비 …」(split)면 `receipt_payout_mode` — 영수증리뷰는 우리 은행에서 리뷰비를 보낸다
+ *       (결정 292 「제품비 업체」 규칙과 섞지 않는다 · 작업 조건 › 이체은행을 바꾸면 풀린다). 업체입금은 종전처럼 목록에서 빠진다.
+ *   - 영수증 안내(오더 계약의 매장·영수증)를 모름(계약 못 읽음 · 묶음 없음 · 조회 실패) = `receipt_place_unknown`(fail-closed).
+ *   - 그 줄이 영수증 자리(receipt_pool.seq = 작업표 줄 번호)가 아님(직원이 손으로 넣은 줄 등) = `receipt_no_seat`(담당자 확인).
+ *   - 리뷰 제출(대상 SQL `ri.is_submitted`)·계좌·종결·회차 잠금·업체입금 제외·현금영수증 게이트 등 나머지는 종전 그대로.
+ *   - 회차 항목에는 「0원 구매」 표시(zero_price_purchase)로 박제해 「리뷰비만 보낸 건」(split) 판정에서 뺀다(createBatch).
+ * @param {{ isReceipt:boolean, seat:{place:object|null, seatSeqs:Set<number>}|null, rowIndex:number|string, payoutMode:string }} arg
+ * @returns {null | { productPrice:0, free:true, issues:string[] }}  영수증리뷰가 아니면 null(종전 규칙).
+ */
+function receiptPayoutOf({ isReceipt, seat, rowIndex, payoutMode } = {}) {
+  if (!isReceipt) return null;
+  const issues = [];
+  if (payoutMode === 'split') issues.push('receipt_payout_mode');
+  if (!seat || !seat.place) issues.push('receipt_place_unknown');
+  else if (!(seat.seatSeqs instanceof Set) || !seat.seatSeqs.has(Number(rowIndex))) issues.push('receipt_no_seat');
+  return { productPrice: 0, free: true, issues };
 }
 
 /**
@@ -1698,6 +1772,8 @@ function isFeeOnlyItem(it) {
   if (it.zeroPricePurchase === true || it.zero_price_purchase === true) return false;
   // 결정 411 — 예약리뷰 무료체험형(리뷰비만이 정상 · 회차 항목에는 zero_price_purchase 로 박제된다)
   if (it.bookingFree === true) return false;
+  // 결정 437 — 영수증리뷰(리뷰비만이 정상 · 회차 항목에는 zero_price_purchase 로 박제된다)
+  if (it.receiptFree === true) return false;
   const pp = Number(it.productPrice != null ? it.productPrice : it.product_price);
   const fee = Number(it.reviewFee != null ? it.reviewFee : it.review_fee);
   const amt = Number(it.amount);
@@ -1896,15 +1972,26 @@ function tabSheetUrl({ sheetId, tabGid }) {
  *   "그 사이 다른 담당자가 먼저 담았다"는 뜻이라 **그 건만 건너뛰고** 나머지는 진행한다
  *   (전체 실패로 만들면 매번 처음부터 다시 골라야 한다).
  */
-async function createBatch({ bank, rows, by }) {
+async function createBatch({ bank, rows, by, directLines }) {
   if (!BANK_LABEL[bank]) return { ok: false, error: '이체 은행이 올바르지 않습니다.' };
   const want = Array.isArray(rows) ? rows : [];
-  if (!want.length) return { ok: false, error: '선택된 건이 없습니다.' };
+  const wantDirect = Array.isArray(directLines) ? directLines : [];
+  if (!want.length && !wantDirect.length) return { ok: false, error: '선택된 건이 없습니다.' };
+  /* ★★ 결정 455 — 직접 추가 줄: 리뷰웹 밖 작업은 케이뱅크·하나은행, 결제금액 차액·반품·보상은 케이뱅크 회차에만.
+       요청 모양은 여기서 한 번에 검증한다 — 하나라도 틀리면 회차를 만들지 않는다(보통 줄처럼 조용히 건너뛰지 않는다). */
+  const directSvc = require('./paymentDirectLines.service');
+  let direct = [];
+  if (wantDirect.length) {
+    // 결제금액 차액·반품·보상은 케이뱅크만(parseDirectLine 이 막는다) · 리뷰웹 밖 작업은 케이뱅크·하나은행 모두(인트라넷 선지급 줄 연결은 케이뱅크만)
+    await _bankOv.ensureBankOverrides();   // 은행 이름 판정(resolveBank)이 화면에서 고친 표기를 보게
+    try { direct = directSvc.parseDirectLines(wantDirect, { bank }); }
+    catch (e) { if (e instanceof directSvc.DirectLineError) return { ok: false, code: e.code, error: e.message, directIndex: e.index }; throw e; }
+  }
 
   // 화면 값은 신뢰하지 않는다 — 대상 목록을 서버에서 다시 계산해 교집합만 담는다.
   // ★ 마감 작업도 포함해 계산한다 — 화면에서 펼쳐 고른 건을 '대상 아님'으로 튕기지 않게.
   // ★ 업체 직접 입금 작업도 포함해 계산한다 — 담지 않되 '대상 아님'이 아니라 그 사유(advertiser_pays)로 말한다(결정 247).
-  const { items: fresh } = await listPaymentTargets({ includeFinished: true, includeAdvertiserPaid: true });
+  const fresh = want.length ? (await listPaymentTargets({ includeFinished: true, includeAdvertiserPaid: true })).items : [];
   const freshMap = new Map(fresh.map(it => [it.sheetId + '||' + it.tabName + '||' + it.rowIndex, it]));
 
   const picked = [];
@@ -1935,7 +2022,7 @@ async function createBatch({ bank, rows, by }) {
   if (skipped.some(s => s.reason === 'payout_mode_changed')) {
     return { ok: false, error: '화면을 연 뒤 입금 방식(제품비를 누가 보내는지)이 바뀐 작업이 있습니다 — 새로고침해서 금액을 확인한 뒤 다시 받아 주세요.', skipped };
   }
-  if (!picked.length) return { ok: false, error: '담을 수 있는 건이 없습니다.', skipped };
+  if (!picked.length && !direct.length) return { ok: false, error: '담을 수 있는 건이 없습니다.', skipped };
 
   const lifecycle=picked.some(it=>it.orderSubmissionId)?require('./dualChannelLifecycle.service'):null;
   const scope=lifecycle?await lifecycle.discoverDualScope(pool,picked.map(it=>({sheetId:it.sheetId,tabName:it.tabName}))):null;
@@ -2021,7 +2108,8 @@ async function createBatch({ bank, rows, by }) {
            // 결정 376 — 0원 구매 표시는 서버가 다시 계산한 값이고, 모양(제품비 0 · 금액 = 리뷰비)이 맞을 때만 박제(어긋나면 FALSE = 종전 판정)
            (it.goodsByAdvertiser || it.isQna) ? 0 : it.productPrice, it.reviewFee, it.amount, it.transferMemo, it.isQna === true,
            // 결정 411 — 예약리뷰 무료체험형도 같은 표시(리뷰어가 0원을 낸 방문 · 리뷰비만이 정상인 항목 — 판정은 bookingPayoutOf · 모양 확인은 그대로)
-           (it.zeroPricePurchase === true || it.bookingFree === true) && Number(it.productPrice) === 0 && Number(it.amount) === Number(it.reviewFee),...(it.orderSubmissionId?[it.orderSubmissionId,it.eligibilityFingerprint]:[])]);
+           // 결정 437 — 영수증리뷰도 같은 표시(매장 비용은 업체 부담 · 리뷰비만이 정상인 항목 — 판정은 receiptPayoutOf · 모양 확인은 그대로)
+           (it.zeroPricePurchase === true || it.bookingFree === true || it.receiptFree === true) && Number(it.productPrice) === 0 && Number(it.amount) === Number(it.reviewFee),...(it.orderSubmissionId?[it.orderSubmissionId,it.eligibilityFingerprint]:[])]);
         await client.query('RELEASE SAVEPOINT sp_item');
         saved.push({ ...it, id: row.id, ...((it.goodsByAdvertiser || it.isQna) ? { productPrice: 0 } : {}) });
       } catch (e) {
@@ -2030,16 +2118,28 @@ async function createBatch({ bank, rows, by }) {
         else throw e;
       }
     }
-    if (!saved.length) {
+    /* ★★ 결정 455 — 직접 추가 줄은 보통 줄 뒤에 **같은 트랜잭션**으로 넣는다(줄 잠금·작업보드 입금칸은 건드리지 않는다).
+         하나라도 거부되면(연결 줄이 입금 완료가 아님 · 같은 줄 중복 · 계좌 칸 직접 입력 …) 회차 전체를 되돌린다. */
+    let directSaved = [];
+    if (direct.length) {
+      try { directSaved = await directSvc.insertDirectLines(client, batch.id, direct); }
+      catch (e) {
+        if (!(e instanceof directSvc.DirectLineError)) throw e;
+        await client.query('ROLLBACK');
+        return { ok: false, code: e.code, error: e.message, directIndex: e.index, ...(e.indexes ? { directIndexes: e.indexes } : {}), ...(e.needsConfirm ? { needsConfirm: true } : {}), skipped };
+      }
+    }
+    if (!saved.length && !directSaved.length) {
       await client.query('ROLLBACK');
       return { ok: false, error: '담을 수 있는 건이 없습니다(이미 다른 대량이체에 포함).', skipped };
     }
-    const total = saved.reduce((a, b) => a + b.amount, 0);
+    const total = saved.reduce((a, b) => a + b.amount, 0) + directSaved.reduce((a, b) => a + Number(b.amount), 0);
     const { rows: [updated] } = await client.query(
       `UPDATE payment_batches SET item_count = $2, total_amount = $3 WHERE id = $1 RETURNING *`,
-      [batch.id, saved.length, total]);
+      [batch.id, saved.length + directSaved.length, total]);
     await client.query('COMMIT');
-    return { ok: true, batch: _batchView(updated), items: saved, skipped };
+    return { ok: true, batch: _batchView(updated), items: saved, skipped,
+      directItems: directSaved.map(r => ({ id: r.id, kind: r.direct_kind, amount: Number(r.amount) })) };
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch (_) {}
     throw err;
@@ -2156,7 +2256,8 @@ async function checkBatchAccountSnapshots({ batch, items }, { db = pool } = {}) 
 /** 최초 이체파일 생성 직전, 회차 생성 후 바뀐 영수증 검수 상태를 현재 원장으로 다시 확인한다. */
 async function checkBatchReceiptEligibility({ items } = {}, { db = pool, lock = false, lockedScope } = {}) {
   const dual=await require('./dualChannelPayout.service').checkBatchDualEligibility({items},{db,lock,lockedScope});
-  const live = (items || []).filter(item => item.status !== 'cancelled' && !item.order_submission_id);
+  // ★ 결정 455 — 직접 추가 줄은 작업표 줄이 아니다(줄 번호 없음 · 현금영수증·동시진행 줄 판정 대상이 아님)
+  const live = (items || []).filter(item => item.status !== 'cancelled' && !item.order_submission_id && !item.direct_kind);
   const coords = live.map(item => ({
     sheetId: item.sheet_id, tabName: item.tab_name, rowIndex: item.row_index,
   }));
@@ -2328,6 +2429,10 @@ async function buildWorkbook(bank, items) {
   //   화면에서 이름을 고쳐 놓고 파일엔 옛 이름이 나가면 은행이 거부한다.
   await _bankOv.ensureBankOverrides();
   const fmt = batchFileFormat(bank);
+  /* ★ 결정 455 — 직접 추가 줄(리뷰웹 밖 작업 · 차액 · 보상)은 **항상 리뷰웹 줄 뒤**에 붙는다(직원이 손으로 아래에 붙이던 모양).
+       안정 정렬이라 각 묶음 안의 순서는 그대로(직접 줄은 담은 순서 — created_at 을 1ms 씩 늦춰 넣는다). 케이뱅크·하나은행 모두 같은 규칙. */
+  { const isDirect = (it) => !!(it && (it.direct_kind || it.directKind));
+    items = [...items.filter(it => !isDirect(it)), ...items.filter(isDirect)]; }
   const rows = [];
   let widths;
 
@@ -2594,6 +2699,16 @@ function financialFromPaymentItem(r){
    payoutMode:r.payoutMode,reviewFee:r.reviewFee,productPrice:r.productPrice,bank:r.bank,
    transferMemo:r.transferMemo,reasons:r.issues};
 }
+/** 작업(탭)들의 공고·탭 설정·리뷰오더 물건비 — 입금 대상 계산이 읽는 **그 로더 그대로**(케이뱅크 미리 보내기 피드가 은행·리뷰비를 같은 재료로 판정한다 · 결정 452).
+ *  @returns {{campMap:object, tabMap:object, failed:boolean}} 키 = `sheetId||tabName` */
+async function loadWorkPayoutMeta(db, sheetIds, tabNames) {
+  return paymentDbContext.run(db, async () => {
+    const [campMap, tabMap] = await Promise.all([_loadCampaigns(sheetIds, tabNames), _loadTabMeta(sheetIds, tabNames)]);
+    // failed = 탭 설정 또는 리뷰비 구간표를 못 읽었다 — 입금 대상 계산은 fail-soft 로 계속하지만 피드는 이 값을 믿고 계획 금액을 만들면 안 된다.
+    return { campMap, tabMap, failed: !!(tabMap.failed || campMap.schedulesFailed) };
+  });
+}
+
 /** Reuse the complete production account precedence, fee and payout resolver, not a second policy. */
 async function resolveDualFinancialContext(db, target) {
   return paymentDbContext.run(db, async () => {
@@ -2609,7 +2724,7 @@ module.exports = {
   resolveDualFinancialContext,
   campaignForTab,
 
-  BANK_LABEL, bankFromGoodsCostType, goodsCostSaysAdvertiser, normalizeBankChoice, tabBankLabel, tabSheetUrl,
+  BANK_LABEL, bankFromGoodsCostType, goodsCostSaysAdvertiser, normalizeBankChoice, resolveWorkBank, loadWorkPayoutMeta, paymentRecordLockSql, tabBankLabel, tabSheetUrl,
   listPaymentTargets, createBatch, cancelBatch, listBatches, getBatch, markDownloaded,
   checkBatchReceiptEligibility,
   buildWorkbook, batchFileName, batchFileFormat,
@@ -2618,7 +2733,7 @@ module.exports = {
   _acctChangedAt, _holderKey,
   advertiserPayoutAccounts, advertiserPayoutLocked, advertiserPaysFrom, isAdvertiserPayoutChoice,
   __splitCandidateKeysForTest: _splitCandidateKeys,
-  payoutModeFrom, payoutModeLocked, advertiserGoodsFrom, splitBankOf, transferBankCodeOf, isFeeOnlyItem, feeOnlyItemSql, zeroPricePurchaseOf, bookingPayoutOf, SPLIT_PAYOUT, SPLIT_PAYOUT_LABEL,
+  payoutModeFrom, payoutModeLocked, advertiserGoodsFrom, splitBankOf, transferBankCodeOf, isFeeOnlyItem, feeOnlyItemSql, zeroPricePurchaseOf, bookingPayoutOf, receiptPayoutOf, SPLIT_PAYOUT, SPLIT_PAYOUT_LABEL,
   ADVERTISER_PAYOUT, ADVERTISER_PAYOUT_LABEL, _classifyAdvertiserPayout,
   _loadLinkedQtyTierAmounts,
 };

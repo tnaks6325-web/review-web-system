@@ -37,7 +37,7 @@
         headers:{'X-Reviewer-Token':token},signal:ctrl.signal});
       if(response.status===404) return {ok:true,mode:'legacy'};
       const data=await response.json();
-      if(!response.ok||!data.ok){const e=new Error(data.error||'리뷰 내역을 불러오지 못했습니다.');e.code=data.code;throw e;}
+      if(!response.ok||!data.ok){const e=new Error(data.error||'리뷰내역을 불러오지 못했습니다.');e.code=data.code;throw e;}
       return data;
     }finally{clearTimeout(timer);}
   }

@@ -102,7 +102,7 @@ test('ordinary and existing NC final payload bytes equal untouched HEAD through 
   for(const [i,cid]of ids.entries())for(const [k,v]of Object.entries({orderer:'시험명',userId:'id-'+i,recipient:'시험명',phone:'01000000000',address:'시험시 시험로 '+(i+1),price:i?'10000':'9000',orderNumber:'order-'+i,memo:'memo-'+i,bank:'시험은행',account:'000000',depositor:'시험명',imgThumb:''}))nodes[cid+'_'+k]={value:v,src:k==='imgThumb'?'data:image/png;base64,ZmFrZQ==':'',style:{}};
   const state=Object.fromEntries(ids.map(cid=>[cid,{extracted:{recipient:'사진명',phone:'01000000000',address:'사진주소',price:'9000'},deliveryMemoToken:'memo-primary',img2:{dataUrl:'data:image/png;base64,c2Vjb25k',mime:'image/png',memoToken:'memo-second',capture2Token:'capture-second'}}]));
   const FixedDate=class extends Date {constructor(...args){super(...(args.length?args:['2026-11-06T00:00:00Z']));}};
-  const g={Date:FixedDate,console:{log(){},warn(){},error(){}},setTimeout,URLSearchParams,location:{search:''},_dualPurchaseController:null,_dualPurchaseLoading:false,_PREVIEW_MODE:false,_EMBED_CTX:nc?null:{campId:'campaign',app:11,holdToken:'hold',holdPhone8:'00000000'},_BATCH:null,_activeIdentityContext:null,_orderCardIds:ids,_cardAiState:state,_selectedOptKey:'상품',_reviewerSelectedOptions:null,_OFP:{pick:{},capName:{of:'상품',oc2:'상품'},capOpt:{}},document:{getElementById:id=>nodes[id]||null,querySelector:()=>null},window:{_ncMode:nc,_ncVerifyPassed:true,_slotAuth:{name:'로그인명',phone8:'00000000'},_orderFormCtx:{sheetId:'sheet',tabName:'tab',gid:'0'}},_popularGateBeforeSubmit:async()=>true,_optionFullBeforeSubmit:async()=>true,_syncAllSharedBeforeSubmit(){},_batchIdentityGuard:()=>true,_ordererPickerOn:()=>true,_ofpActive:()=>false,_validateIncomeInput:()=>true,_prepareIdentityApprovals:async orders=>{orders.forEach(o=>o.identityApprovalToken='approved');return true;},_runIdentityPrecheck:async()=>true,
+  const MT=require('../../frontend/js/masked-text');const g={MaskedText:MT,_SD_MASK_MSG:MT.MESSAGE,_hasIdentityMask:(v,f)=>MT.hasMask(v,f||'address'),Date:FixedDate,console:{log(){},warn(){},error(){}},setTimeout,URLSearchParams,location:{search:''},_dualPurchaseController:null,_dualPurchaseLoading:false,_PREVIEW_MODE:false,_EMBED_CTX:nc?null:{campId:'campaign',app:11,holdToken:'hold',holdPhone8:'00000000'},_BATCH:null,_activeIdentityContext:null,_orderCardIds:ids,_cardAiState:state,_selectedOptKey:'상품',_reviewerSelectedOptions:null,_OFP:{pick:{},capName:{of:'상품',oc2:'상품'},capOpt:{}},document:{getElementById:id=>nodes[id]||null,querySelector:()=>null},window:{_ncMode:nc,_ncVerifyPassed:true,_slotAuth:{name:'로그인명',phone8:'00000000'},_orderFormCtx:{sheetId:'sheet',tabName:'tab',gid:'0'}},_popularGateBeforeSubmit:async()=>true,_optionFullBeforeSubmit:async()=>true,_syncAllSharedBeforeSubmit(){},_batchIdentityGuard:()=>true,_ordererPickerOn:()=>true,_ofpActive:()=>false,_validateIncomeInput:()=>true,_prepareIdentityApprovals:async orders=>{orders.forEach(o=>o.identityApprovalToken='approved');return true;},_runIdentityPrecheck:async()=>true,
    gasPost:async p=>{if(p.action==='findSlot')return {ok:true,mode:'append'};payloads.push(JSON.stringify(p));if(payloads.length===ids.length){done();return new Promise(()=>{});}return {ok:true,alreadySubmitted:true};}};
   vm.runInNewContext('('+source.slice(start,end)+')',g)();await captured;return payloads;
  }
@@ -209,16 +209,16 @@ test('dual review without server channel/role/revision asks for refresh and send
   const slots=dualSlots();broken(slots);
   const {calls}=await runReviewSlots(searchSource(),{item:dualItem(),slots,filesBySlot:{review:[{b64:'QUFB',type:'image/png',size:3}]},fetchImpl:stagingServer()});
   assert.equal(calls.fetch.length+calls.upload.length+calls.post.length,0);
-  assert.match(calls.toast.join(' '),/새로고침/);
+  assert.match(calls.toast.join(' '),/다시 열어 주세요/);assert.doesNotMatch(calls.toast.join(' '),/새로고침/);   // ★ 결정 457 — 새로고침(넣은 사진이 지워진다) 대신 리뷰 내역에서 다시 열기
  }
 });
 test('dual review partial completion follows the server decision and a stage conflict never calls legacy paths',async()=>{
  let r=await runReviewSlots(searchSource(),{item:dualItem(),slots:dualSlots(),filesBySlot:{review:[{b64:'QUFB',type:'image/png',size:3}]},
   fetchImpl:stagingServer({'review-complete':()=>({ok:true,json:async()=>({ok:true,complete:false,reasons:['missing_coupang_review'],submittedSlots:['review']})})})});
- assert.match(r.nodes.successMessage.innerHTML,/쿠팡 리뷰 을\(를\) 보완 제출/);assert.equal(r.calls.upload.length+r.calls.post.length,0);
+ assert.match(r.nodes.successMessage.innerHTML,/아직 쿠팡 리뷰가 안 올라갔어요/);   // ★ 결정 456(L4) — 「을(를) 보완 제출」 → 「아직 …이/가 안 올라갔어요」(동시진행만)assert.equal(r.calls.upload.length+r.calls.post.length,0);
  r=await runReviewSlots(searchSource(),{item:dualItem(),slots:dualSlots(),filesBySlot:{review:[{b64:'QUFB',type:'image/png',size:3}]},
   fetchImpl:stagingServer({'review-stage':()=>({ok:false,status:409,json:async()=>({ok:false,code:'review_revision_changed',error:'사진이 바뀌었습니다. 새로고침해주세요.'})})})});
- assert.equal(r.calls.fetch.length,1);assert.equal(r.calls.upload.length+r.calls.post.length,0);assert.match([...r.calls.toast,...r.calls.notice].join(' '),/사진이 바뀌었습니다/);
+ assert.equal(r.calls.fetch.length,1);assert.equal(r.calls.upload.length+r.calls.post.length,0);assert.match([...r.calls.toast,...r.calls.notice].join(' '),/화면의 정보가 오래됐어요/);assert.doesNotMatch([...r.calls.toast,...r.calls.notice].join(' '),/새로고침|review_revision_changed/);   // ★ 결정 457 — 영문 코드 review_revision_changed 는 한국어 표로(새로고침 권하지 않음)
  r=await runReviewSlots(searchSource(),{item:dualItem(),slots:dualSlots(),filesBySlot:{review:[{b64:'QUFB',type:'image/png',size:3}]},
   fetchImpl:stagingServer({'review-stage':()=>({ok:false,status:404,json:async()=>{throw Error('html');}})})});
  assert.match([...r.calls.toast,...r.calls.notice].join(' '),/준비 중/);assert.equal(r.calls.fetch.length,1);
@@ -241,7 +241,7 @@ test('ordinary review slot submission bytes and requests equal untouched HEAD; n
 test('a dual order cannot enter the grouped multi-row legacy review submission',()=>{
  const source=searchSource();const toasts=[];const S={};
  const g={S,showToast:m=>toasts.push(m),console};
- vm.runInNewContext(topLevelFunctions(source,['_dualSlotsForItem','openSubmitMulti',...dualReviewHelperNames(source)])+'\nthis.__open=openSubmitMulti;',g);
+ vm.runInNewContext(topLevelFunctions(source,['_rvFail' /* 결정 473 */,'_dualSlotsForItem','openSubmitMulti',...dualReviewHelperNames(source)])+'\nthis.__open=openSubmitMulti;',g);
  g.__open([{...dualItem(),captureSlots:dualSlots()},{sheetId:'sheet',tabName:'tab',rowIndex:8,captureSlots:[]}]);
  assert.equal(toasts.length,1);assert.match(toasts[0],/동시진행/);assert.equal(S.selectedRows,undefined);
 });

@@ -23,6 +23,7 @@ const { reviewTypeForTab } = require('../services/reviewTypeContext.service');
 const purchaseSessions = require('../services/purchaseSubmissionSession.service');
 const reviewerOrderIdentity = require('../services/reviewerOrderIdentity.service');
 const { verifyReviewerSession } = require('../services/reviewerSession.service');
+const { assertReviewerActive } = require('../services/reviewerSuspension.service');   // ★ 결정 450 — 정지 리뷰어는 제출 입구에서 즉시 막는다(한 도우미)
 
 // (블로그체험단 memo 열 고르기 utils/memoColumn 은 무시트 작업표 기록 쪽이 쓴다 — 이 파일의 시트 직접 쓰기는 결정 274 로 제거.)
 const { workKindForTab } = require('../services/workKindContext.service');
@@ -127,6 +128,8 @@ router.post('/review', async (req, res, next) => {
         return res.status(401).json({ ok: false, code: 'REVIEWER_AUTH_REQUIRED', error: '리뷰어 로그인을 다시 확인해주세요.' });
       }
     }
+    // ★ 결정 450 — 정지(·탈퇴) 리뷰어의 리뷰 제출은 로그인표가 아직 유효해도 받지 않는다(직원 JWT 대행 경로는 reviewerSession 이 없어 해당 없음).
+    if (reviewerSession && await assertReviewerActive(req, res, { ownerReviewerId: reviewerSession.ownerReviewerId })) return;
     /* ★ 결정 338 — 동시진행 묶음 주문 행은 구매처·역할 메타데이터가 있는 전용 업로드 완료만 받는다.
        옛 완료(메타데이터 없음)는 고정 코드로 거부(쓰기 0). 판정 = dualChannelReview.bundleTargetForRow 단일 출처.
        조회 실패는 여기서 막지 않는다(일반 리뷰 응답 불변) — 완료 트랜잭션 안에서 같은 판정을 다시 한다. */
@@ -440,6 +443,9 @@ router.post('/review', async (req, res, next) => {
         await completionClient.query('COMMIT');
         completionClient.release(); completionClient=null;
 
+        /* ★ 결정 434(PR #1897 리뷰 ①) — 영수증리뷰 「리뷰 냄」은 위 완료 트랜잭션 안에서 이미 새겼다(무시트 「리뷰제출」 칸 기록 실행부
+             `sheetlessStatus.markStatusCell` → `receiptPool.markReceiptReviewedInTx` — 담당자 완료 길과 같은 단일 출처). 커밋 뒤 따로 쓰지 않는다. */
+
         // Optional review memo failure does not undo completion. Required blog URL
         // was already saved inside the transaction; never write it a second time here.
         if (!_isBlog) try {
@@ -584,9 +590,9 @@ async function _authoritativeHold(ctx) {
   if (!ctx || !ctx.applicationId || !ctx.holdToken) return ctx;
   try {
     const { rows } = await pool.query(
-      `SELECT ca.phone8, ca.option_key, ca.owner_phone8, ca.blog_url, ca.status,
+      `SELECT ca.phone8, ca.option_key, ca.owner_phone8, ca.owner_reviewer_id, ca.blog_url, ca.status,
               ca.order_submission_id, ca.late_order_id, ca.applied_at,
-              ca.purchase_qty, ca.qty_tier_amount, ca.qna_slot_id, ca.booking_slot_id,
+              ca.purchase_qty, ca.qty_tier_amount, ca.qna_slot_id, ca.booking_slot_id, ca.receipt_pool_id,
               co.unit_kind AS unit_kind,
               co.product_name AS product_name,
               (so.id IS NOT NULL) AS sub_alive,
@@ -613,6 +619,9 @@ async function _authoritativeHold(ctx) {
     const srv = String(rows[0].phone8 || '').replace(/\D/g, '').slice(-8);
     const ownerPhone8 = String(rows[0].owner_phone8 || '').replace(/\D/g, '').slice(-8);
     ctx.isSub = ownerPhone8.length === 8 && srv.length === 8 && ownerPhone8 !== srv;
+    // ★ 결정 450 — 이 홀드의 주인(본계정 id · 번호). 구매양식의 정지 확인은 헤더·본문 번호가 아니라 이 값도 본다(`_assertHoldOwnerActive`).
+    ctx.ownerReviewerId = rows[0].owner_reviewer_id ? String(rows[0].owner_reviewer_id) : null;
+    ctx.ownerPhone8 = ownerPhone8.length === 8 ? ownerPhone8 : '';
     if (srv.length === 8 && srv !== ctx.phone8) {
       logger.warn(`[submit/order] holdPhone8 보정 app=${ctx.applicationId} ` +
         `클라=${ctx.phone8 || '∅'} → 서버=***${srv.slice(-4)} (구버전 프론트/문맥 불일치 의심)`);
@@ -638,6 +647,8 @@ async function _authoritativeHold(ctx) {
     ctx.qnaSlotId = rows[0].qna_slot_id == null ? null : Number(rows[0].qna_slot_id);
     // ★ 결정 409: 예약 자리에 묶인 신청인가(같은 왕복 · 순증 0). 칸은 부팅 필수 스키마(228)라 늘 있다.
     ctx.bookingSlotId = rows[0].booking_slot_id == null ? null : Number(rows[0].booking_slot_id);
+    // ★ 결정 434: 영수증이 배정된 신청인가(같은 왕복 · 순증 0). 칸은 부팅 필수 스키마(232)라 늘 있다.
+    ctx.receiptPoolId = rows[0].receipt_pool_id == null ? null : Number(rows[0].receipt_pool_id);
     // ★ 멱등 판정 재료: 이 홀드로 이미 접수된 "살아있는" 주문이 있는가.
     //   status='submitted' 확정건뿐 아니라 late_order_id(지각 접수)도 포함해야 한다 —
     //   confirmHoldInTx 의 late UPDATE 는 `late_order_id IS NULL` 조건이라 2회차 재제출은
@@ -654,6 +665,25 @@ async function _authoritativeHold(ctx) {
     logger.warn(`[submit/order] 홀드 서버확정 실패(클라값 유지): ${e.message}`);
     return ctx;                                       // fail-open — 라이브 핫패스 보호
   }
+}
+
+/** ★ 결정 450 「리뷰 보강」 — 구매양식은 리뷰어 열쇠 없이 **홀드 열쇠(신청번호+홀드토큰)** 만으로도 받는다(서버가 홀드로 명의를 확정하는 길).
+ *  그 길이 실제로 믿고 일하는 신원 = 홀드가 가리키는 신청의 소유자 → 헤더·본문 번호와 별개로 그 소유자의 정지 여부를 같은 도우미로 본다.
+ *  이미 본 신원(헤더 열쇠의 소유자 · 본문 loginPhone8)과 같으면 다시 읽지 않는다. 홀드 미확인(verified 아님)·소유자 모름·조회 오류 = 통과(fail-open).
+ *  막으면 응답을 보내고 true. */
+async function _assertHoldOwnerActive(req, res, holdCtx, loginPhone8) {
+  if (!holdCtx || !holdCtx.verified) return false;
+  let hdrOwner = null;
+  try { hdrOwner = verifyReviewerSession(req.headers['x-reviewer-token']).ownerReviewerId || null; } catch (_) { hdrOwner = null; }
+  if (holdCtx.ownerReviewerId) {
+    if (hdrOwner && String(hdrOwner) === String(holdCtx.ownerReviewerId)) return false;
+    return assertReviewerActive(req, res, { ownerReviewerId: holdCtx.ownerReviewerId });
+  }
+  // 소유자 id 칸이 비어 있는 옛 홀드 — 소유자 번호(없으면 명의 번호)로 본다. 타계정 신청이면 소유자 번호가 본계정이다.
+  const own8 = holdCtx.ownerPhone8 || String(holdCtx.phone8 || '').replace(/\D/g, '').slice(-8);
+  const login8 = String(loginPhone8 || '').replace(/\D/g, '').slice(-8);
+  if (own8.length === 8 && own8 !== login8) return assertReviewerActive(req, res, { phone8: own8 });
+  return false;
 }
 
 /**
@@ -720,6 +750,7 @@ async function _issueCaptureSession(orderSubmissionId, target, source = 'order_s
 router.post('/qna', async (req, res, next) => {
   try {
     const b = req.body || {};
+    if (await assertReviewerActive(req, res, { phone8: b.loginPhone8 })) return;   // ★ 결정 450
     let session = null;
     try { session = verifyReviewerSession(req.headers['x-reviewer-token']); } catch (_) { session = null; }
     if (!session || !session.ownerReviewerId) {
@@ -871,6 +902,7 @@ router.post('/qna', async (req, res, next) => {
 router.post('/booking', async (req, res, next) => {
   try {
     const b = req.body || {};
+    if (await assertReviewerActive(req, res, { phone8: b.loginPhone8 })) return;   // ★ 결정 450
     if (!require('../utils/workKind').isWorkKindReady('booking')) {
       return res.status(409).json({ ok: false, code: 'work_kind_not_ready', error: '이 공고는 아직 제출을 받을 준비가 안 됐어요. 운영자에게 문의해주세요.' });
     }
@@ -1057,10 +1089,201 @@ router.post('/booking', async (req, res, next) => {
   }
 });
 
+/* ═══ ★★ 결정 434 — 영수증리뷰 참여 확정 · 내 영수증 보기 ═══
+   참여(POST /api/campaign/:id/apply)가 안 쓴 영수증 한 장을 신청에 묶은 뒤, 화면이 곧바로(입력 없이) 이 창구를 부른다:
+     ① 최소 장부 줄(source='receipt_join' · 이름·연락처·입금 계좌 · 참여일자) + 홀드 확정(같은 트랜잭션)
+     ② **배정된 영수증 줄 번호로만** 작업표 기록(남의 줄 안 덮음) + 「리뷰마감일」 칸 — 참여일·마감일은 배정 때 영수증 줄에 새긴 값(사본 0)
+   리뷰 단계도 이 창구로 줄 위치를 받는다(이미 확정 = 멱등). 리뷰어가 내는 것은 리뷰 캡처뿐이다(구매양식·영수증 캡처 없음). */
+async function _receiptCtx(req, res, code) {
+  const b = req.body || {};
+  if (!require('../utils/workKind').isWorkKindReady('receipt')) {
+    res.status(409).json({ ok: false, code: 'work_kind_not_ready', error: '이 공고는 아직 참여를 받을 준비가 안 됐어요. 운영자에게 문의해주세요.' });
+    return null;
+  }
+  let session = null;
+  try { session = verifyReviewerSession(req.headers['x-reviewer-token']); } catch (_) { session = null; }
+  if (!session || !session.ownerReviewerId) {
+    res.status(401).json({ ok: false, code: 'REVIEWER_AUTH_REQUIRED', error: '리뷰어 로그인을 다시 확인해주세요.' });
+    return null;
+  }
+  const loginPhone8 = String(session.loginPhone8 || b.loginPhone8 || '').replace(/\D/g, '').slice(-8);
+  const holdCtx = await _authoritativeHold(_campaignHoldCtx(b, loginPhone8));
+  if (!holdCtx || !holdCtx.verified || !holdCtx.receiptPoolId) {
+    res.status(403).json({ ok: false, code: code + '_HOLD_INVALID', error: '참여 내역을 찾을 수 없어요. 새로고침 후 다시 시도해주세요.' });
+    return null;
+  }
+  const { rows: apps } = await pool.query(
+    `SELECT ca.status, ca.expires_at, ca.applicant_name, ca.applicant_phone, ca.owner_phone8, ca.owner_reviewer_id, ca.campaign_id,
+            (ca.expires_at > NOW() - make_interval(secs => $2)) AS in_time
+       FROM campaign_applications ca WHERE ca.id = $1`,
+    [holdCtx.applicationId, require('../services/campaignHold.service').HOLD_GRACE_SEC]);
+  const app = apps[0];
+  if (!app) { res.status(403).json({ ok: false, code: code + '_HOLD_INVALID', error: '참여 내역을 찾을 수 없어요.' }); return null; }
+  // ★ 본인 확인 — 이 참여의 소유자가 아닌 세션은 거절(영수증 사진은 배정된 리뷰어 본인만 본다)
+  if (!app.owner_reviewer_id || String(app.owner_reviewer_id) !== String(session.ownerReviewerId)) {
+    res.status(403).json({ ok: false, code: code + '_FORBIDDEN', error: '이 참여를 볼 권한이 없어요.' });
+    return null;
+  }
+  const receiptPool = require('../services/receiptPool.service');
+  const rp = await receiptPool.poolForApplication(pool, holdCtx.applicationId);
+  if (!rp || rp.seq == null || rp.status === 'cancelled') {
+    res.status(409).json({ ok: false, code: code + '_NOT_BOUND', error: '영수증이 배정된 참여가 아니에요.' });
+    return null;
+  }
+  return { b, session, loginPhone8, holdCtx, app, rp, receiptPool };
+}
+
+router.post('/receipt', async (req, res, next) => {
+  try {
+    if (await assertReviewerActive(req, res, { phone8: (req.body || {}).loginPhone8 })) return;   // ★ 결정 450
+    const c = await _receiptCtx(req, res, 'RECEIPT');
+    if (!c) return;
+    const { session, loginPhone8, holdCtx, app, rp } = c;
+    const scope = await _resolveCampaignOrderScope({ holdCtx });
+    const wt = scope && scope.worktable;
+    if (!wt || wt.sheetId !== rp.sheet_id || wt.tabName !== rp.tab_name) {
+      logger.error(`[submit/receipt] 공고 작업표와 영수증 묶음이 다름 app=${holdCtx.applicationId} pool=${rp.id}`);
+      return res.status(409).json({ ok: false, code: 'RECEIPT_TARGET_MISMATCH', error: '작업표를 찾지 못했어요. 담당자에게 알려주세요.' });
+    }
+    const target = { sheetId: wt.sheetId, tabName: wt.tabName, gid: wt.tabGid || '', rowIndex: Number(rp.seq) };
+    const { RECEIPT_DEADLINE_HEADER } = require('../utils/worktablePlan');
+    const { writeOrderToWorktable } = require('../services/sheetlessOrder.service');
+    const dates = rp.joined_date && rp.review_deadline
+      ? { joinedLabel: c.receiptPool.joinDatesFor(rp.joined_date, 0).joinedLabel,
+          reviewDeadlineLabel: c.receiptPool.joinDatesFor(rp.review_deadline, 0).joinedLabel }
+      : null;
+    // 「리뷰마감일」 칸 — 리뷰어 구매양식 매퍼가 덮지 않는 시스템 칸이라 그 줄(우리 주문이 앉은 줄)에만 따로 적는다
+    const writeDeadlineCell = async (orderSubmissionId) => {
+      if (!dates) return;
+      await pool.query(
+        `UPDATE campaign_participants SET row_json = jsonb_set(COALESCE(row_json, '{}'::jsonb), ARRAY[$4::text], to_jsonb($5::text), true),
+                updated_by = 'receipt-join', updated_at = NOW()
+          WHERE sheet_id = $1 AND tab_name = $2 AND seq = $3 AND deleted_at IS NULL AND order_submission_id = $6::uuid`,
+        [target.sheetId, target.tabName, target.rowIndex, RECEIPT_DEADLINE_HEADER, dates.reviewDeadlineLabel, orderSubmissionId]);
+    };
+    const ensureRow = async (orderSubmissionId, orderData) => {
+      const { rows: cur } = await pool.query(
+        `SELECT order_submission_id FROM campaign_participants
+          WHERE sheet_id = $1 AND tab_name = $2 AND seq = $3 AND deleted_at IS NULL LIMIT 1`,
+        [target.sheetId, target.tabName, target.rowIndex]);
+      if (!cur.length) return { ok: false, reason: 'receipt_row_missing' };
+      if (cur[0].order_submission_id && String(cur[0].order_submission_id) !== String(orderSubmissionId)) return { ok: false, reason: 'receipt_row_taken' };   // 다른 주문이 앉은 줄 — 덮지 않는다
+      let w = { ok: true, already: true };
+      if (!cur[0].order_submission_id) {
+        w = await writeOrderToWorktable({
+          sheetId: target.sheetId, tabName: target.tabName, tabGid: target.gid, workboardId: wt.workboardId || null,
+          sheetRow: target.rowIndex, orderData, orderSubmissionId,
+          loginPhone8, loginName: orderData.orderer,
+          requireEmptyOrSame: true,   // 바깥 확인 뒤 줄 잠금 안에서 한 번 더(남의 주문 줄을 덮지 않는다)
+        });
+      }
+      if (w && w.ok) await writeDeadlineCell(orderSubmissionId);
+      return w;
+    };
+
+    if (holdCtx.doneKind === 'confirmed') {
+      // 재시도(·리뷰 캡처 단계) — 줄 기록만 다시 맞춘다(원장에 있는 값 그대로)
+      const { rows: os } = await pool.query('SELECT * FROM order_submissions WHERE id = $1 AND deleted_at IS NULL', [holdCtx.doneOrderId]);
+      const w = os.length
+        ? await ensureRow(holdCtx.doneOrderId, require('../services/orderLedger.service')._osRowToOrderData(os[0]))
+        : { ok: false, reason: 'order_missing' };
+      if (!w.ok) {
+        logger.error(`[submit/receipt] 재시도 줄 기록 실패 app=${holdCtx.applicationId} ${w.reason}`);
+        return res.status(500).json({ ok: false, code: 'RECEIPT_ROW_WRITE_FAILED', retryable: true, error: '작업표 기록에 실패했어요. 잠시 후 다시 눌러주세요.' });
+      }
+      return res.json({ ok: true, alreadySubmitted: true, orderSubmissionId: holdCtx.doneOrderId, target });
+    }
+    if (!dates) return res.status(409).json({ ok: false, code: 'RECEIPT_DATES_UNKNOWN', error: '참여 날짜를 불러오지 못했어요. 담당자에게 알려주세요.' });
+    if (app.status !== 'applied' || !app.in_time) {
+      return res.status(409).json({ ok: false, code: 'RECEIPT_EXPIRED', error: '참여 확인 시간이 지났어요. 영수증이 다른 분께 넘어갔을 수 있어요 — 다시 참여해 주세요.' });
+    }
+
+    // 장부 줄 재료 — 이름·연락처 = 신청 명의(서버 기록), 입금 계좌 = 명의가 타계정이면 그 타계정 계좌(없으면 본계정)
+    const { rows: rv } = await pool.query(
+      `SELECT name, phone, bank_name, bank_account, account_holder, sub_accounts FROM reviewers WHERE id = $1::uuid LIMIT 1`,
+      [session.ownerReviewerId]);
+    const owner = rv[0] || {};
+    let bank = owner.bank_name || '', account = owner.bank_account || '', depositor = owner.account_holder || '';
+    if (holdCtx.isSub) {
+      const hit = require('../services/identity.service').findSubAccount(owner.sub_accounts, app.applicant_name, holdCtx.phone8);
+      const sub = hit && hit.sub;
+      if (sub && String(sub.bankAccount || '').trim()) {
+        bank = sub.bankName || ''; account = sub.bankAccount || ''; depositor = sub.accountHolder || app.applicant_name || '';
+      }
+    }
+    const orderData = {
+      orderer: String(app.applicant_name || '').trim(), recipient: String(app.applicant_name || '').trim(),
+      phone: String(app.applicant_phone || '').trim(), bank, account, depositor,
+      dateStr: dates.joinedLabel,   // 「참여일자」 칸(이름에 「일자」 → 매퍼의 날짜 역할) = 배정 때 새긴 참여일(KST)
+    };
+    const receiptLedger = await createOrderLedgerEntry({
+      sheetId: scope.sheetId, tabName: scope.tabName, gid: '',
+      skipSheetMirror: true, orderData, loginPhone8, loginName: orderData.orderer, source: 'receipt_join',
+      campaignHold: { ...holdCtx, expectedOptKey: holdCtx.optionKey || null, orderIdentity: { phone: orderData.phone }, skipTabBinding: true },
+    });
+    if (!receiptLedger || !receiptLedger.orderSubmissionId) {
+      return res.status(500).json({ ok: false, code: 'RECEIPT_LEDGER_FAILED', retryable: true, error: '참여 확인에 실패했어요. 다시 눌러주세요.' });
+    }
+    if (receiptLedger.holdResult !== 'confirmed') {
+      // 확인과 확정 사이에 기한이 지난 경우 — 장부 줄을 남기지 않는다(영수증 없는 참여는 갈 곳이 없다)
+      await pool.query(`UPDATE order_submissions SET deleted_at = NOW(), mirror_status = 'canceled', sheet_error = 'receipt_hold_not_confirmed' WHERE id = $1`, [receiptLedger.orderSubmissionId]);
+      await pool.query(`UPDATE campaign_applications SET late_order_id = NULL WHERE id = $1 AND late_order_id = $2`, [holdCtx.applicationId, receiptLedger.orderSubmissionId]);
+      logger.warn(`[submit/receipt] 홀드 확정 안 됨(${receiptLedger.holdResult}) — 장부 줄 취소 app=${holdCtx.applicationId} os=${receiptLedger.orderSubmissionId}`);
+      const { rows: done } = await pool.query(
+        `SELECT ca.order_submission_id FROM campaign_applications ca
+           JOIN order_submissions os ON os.id = ca.order_submission_id AND os.deleted_at IS NULL
+          WHERE ca.id = $1 AND ca.status = 'submitted' LIMIT 1`, [holdCtx.applicationId]);
+      if (done.length) return res.json({ ok: true, alreadySubmitted: true, orderSubmissionId: done[0].order_submission_id, target });
+      return res.status(409).json({ ok: false, code: 'RECEIPT_EXPIRED', error: '참여 확인 시간이 지났어요. 영수증이 다른 분께 넘어갔을 수 있어요 — 다시 참여해 주세요.' });
+    }
+    if (wt.workboardId) {
+      await pool.query(`UPDATE order_submissions SET workboard_id = $2::uuid, updated_at = NOW() WHERE id = $1::uuid AND workboard_id IS NULL`,
+        [receiptLedger.orderSubmissionId, wt.workboardId]);
+    }
+    let w;
+    try { w = await ensureRow(receiptLedger.orderSubmissionId, orderData); } catch (e) { w = { ok: false, reason: 'exception', message: e.message }; }
+    if (!w || !w.ok) {
+      try { await markOrderMirrorFailed(receiptLedger.orderSubmissionId, (w && (w.message || w.reason)) || 'receipt_row_write_failed'); } catch (_) { /* noop */ }
+      logAbnormal({
+        flow: 'receipt_join', step: 'worktable_write', severity: 'critical',
+        error: new Error(`영수증리뷰 작업표 기록 실패: ${w && w.reason}`),
+        context: { campaignId: holdCtx.campaignId, applicationId: holdCtx.applicationId, orderSubmissionId: receiptLedger.orderSubmissionId, seq: target.rowIndex },
+      });
+      return res.status(500).json({ ok: false, code: 'RECEIPT_ROW_WRITE_FAILED', retryable: true, error: '작업표 기록에 실패했어요. 잠시 후 다시 눌러주세요.' });
+    }
+    logger.info(`[submit/receipt] 참여 확정 app=${holdCtx.applicationId} os=${receiptLedger.orderSubmissionId} seq=${target.rowIndex} 영수증=${rp.pool_seq}번`);
+    try { emitOrderSubmit({ sheetId: target.sheetId, tabName: target.tabName, orderer: orderData.orderer }); } catch (_) { /* noop */ }
+    return res.json({ ok: true, orderSubmissionId: receiptLedger.orderSubmissionId, target });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/* 내 영수증 사진 — 배정된 리뷰어 본인만(리뷰어 세션 + 그 참여의 홀드 토큰 + 소유자 일치 + 참여 확정 뒤).
+   ★★ 무인증 사진 통로(drive/image·guide-image)·엣지로는 절대 내주지 않는다(receipt_review_files = 거절 목록 · 결정 352·420).
+   ★ 비공개 목록 밖 파일 = 404(드라이브 읽기 0) · 캐시 금지(private, no-store) · 파일 번호는 응답에 싣지 않는다. */
+router.post('/receipt/image', async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const c = await _receiptCtx(req, res, 'RECEIPT_IMAGE');
+    if (!c) return;
+    if (c.app.status !== 'submitted') {
+      return res.status(409).json({ ok: false, code: 'RECEIPT_NOT_JOINED', error: '참여 확인이 끝나면 영수증이 보여요. 새로고침해 주세요.' });
+    }
+    if (!(await c.receiptPool.isRegisteredReceiptFile(c.rp.file_id))) return res.status(404).send('not found');
+    return c.receiptPool.sendReceiptImage(res, c.rp.file_id);
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post('/order', async (req, res, next) => {
   try {
     const b = req.body;
+    // ★ 결정 450 — 정지(·탈퇴) 리뷰어의 구매양식 제출은 로그인표가 아직 유효해도 받지 않는다(동시진행 묶음 포함 · 신원 게이트·원장 쓰기 앞).
+    //   동시진행 묶음은 `_submitDualOrder` 가 준비 상태·로그인표를 먼저 본 뒤(준비 전 = DB 0 · 무인증 = DB 0 계약) 거기서 같은 도우미로 막는다.
     if (_isDualOrderBody(b)) return await _submitDualOrder(req, res);
+    if (await assertReviewerActive(req, res, { phone8: b && b.loginPhone8 })) return;
     const { sheetId, gid, tabName, orderer, recipient, userId, phone,
             address, bank, account, depositor, price, dateStr, orderNum,
             memo, selectedOptKey, isCoupang, ncMode,
@@ -1085,6 +1308,13 @@ router.post('/order', async (req, res, next) => {
          "검증은 통과인데 원장은 빈 주문자"로 갈린다. */
     const _orderer = String(orderer || '').trim() || String(loginName || '').trim();
 
+    /* ★★ 결정 475 — 가림(*)이 남은 받는 분·연락처·주소는 **어느 길로 와도** 받지 않는다(서버 최종 거절 · 쓰기 0건).
+         공고 참여 구매양식·구매양식 직접 링크·옛 화면·직접 호출 모두 같은 자리에서 한 문장으로 거절한다.
+         명의 확인의 「별표 자리 맞추기」는 화면이 펼친 **뒤의 값**이 여기로 오므로 그대로 산다(펼친 뒤에도 별표가 남으면 여기서 거절).
+         ★ 이 판정을 빼거나 신원 게이트 뒤로 옮기지 말 것 — 별표 값이 주문 장부로 들어가 중복 판정·리뷰 짝짓기·입금 키가 어긋난다. */
+    { const _masked = require('../utils/maskedText').maskedReject({ recipient, phone, address });
+      if (_masked) return res.status(400).json({ ok: false, code: _masked.code, field: _masked.field, fields: _masked.fields, error: _masked.error }); }
+
     // ═══ 신원 게이트: 내정보(사용자명/전화/주소/계좌) 완비 + 제출정보 유사도 검증 ═══
     // - loginPhone8이 있는 리뷰어 제출에만 적용 (레거시/관리자 경유 제출은 통과)
     // - identityConfirmed='true'면 NEED_CONFIRM 단계는 리뷰어가 확인한 것으로 간주(로그만 남김)
@@ -1092,6 +1322,7 @@ router.post('/order', async (req, res, next) => {
     const _idPhone8 = String(loginPhone8 || '').replace(/[^0-9]/g, '').slice(-8);
     // ★ 참여형 홀드 문맥(단일 출처, 063) — 신원게이트 owner 폴백·옵션 서버권위·확정 문맥 공용(1회 계산)
     const holdCtx = await _authoritativeHold(_campaignHoldCtx(b, loginPhone8));
+    if (await _assertHoldOwnerActive(req, res, holdCtx, loginPhone8)) return;   // ★ 결정 450 「리뷰 보강」 — 홀드 열쇠만 든 요청도 신청 소유자의 정지를 본다
     // ★ 결정 338 — 동시진행 공고는 일반(단일 구매처) 구매양식으로 받지 않는다(이미 접수된 묶음의 재전송 포함 · 쓰기 0).
     if (holdCtx && holdCtx.verified && holdCtx.dualCampaign) return _dualBundleRequired(res);
     /* ★ 결정 321: Q&A 자리에 묶인 신청은 구매양식으로 받지 않는다 — 구매가 없고, 이 길로 들어오면
@@ -1106,6 +1337,12 @@ router.post('/order', async (req, res, next) => {
     if (holdCtx && holdCtx.verified && holdCtx.bookingSlotId) {
       return res.status(409).json({ ok: false, reason: 'booking_use_reservation',
         error: '예약 참여는 구매양식이 아니라 예약내역으로 제출해요. 화면을 새로고침해주세요.' });
+    }
+    /* ★ 결정 434: 영수증이 배정된 신청도 구매양식으로 받지 않는다 — 이 길로 들어오면 배정된 영수증 줄이 아닌 아무 빈 줄에 들어간다.
+         참여 확정 창구는 POST /api/submit/receipt 하나다(리뷰어는 리뷰 캡처만 낸다). */
+    if (holdCtx && holdCtx.verified && holdCtx.receiptPoolId) {
+      return res.status(409).json({ ok: false, reason: 'receipt_use_join',
+        error: '영수증리뷰 참여는 구매양식을 내지 않아요. 화면을 새로고침해주세요.' });
     }
     const orderScope = await _resolveCampaignOrderScope({ sheetId, gid, tabName, holdCtx });
     if (!orderScope) {
@@ -1159,12 +1396,40 @@ router.post('/order', async (req, res, next) => {
     /* ★★ 결정 319 — 캡처 확인 🚩(작업보드 내부만). 리뷰어가 「고른 상품·개수가 맞다」고 답했지만 AI 가 캡처에서 다른 상품·개수를
        분명히 읽은 주문, 결제금액이 공고 금액과 다른 주문을 접수하되 담당자가 캡처를 보게 남긴다(order_submissions.capture_flags). */
     const captureFlags = [];
+    /* ★★ 결제금액 규칙(2026-12-07) — 화면이 보낸 판독 부품(productCapturePayment)을 **같은 계산(capturePayment 단일 출처)**으로 다시 돌려
+       ① 캡처의 상품금액(배송비 뺀 값) = captureItemPrice → 아래 상품·개수·금액 차이 판정이 「공고 금액이 상품가만인 작업」에서 오경고를 내지 않게
+       ② 작업 설정(배송비 조건)과 화면 배송비가 다르면 직원용 표시(shipping_differs)를 남긴다(막지 않는다 · 새 판정 사본 없음).
+       ★ 화면이 보낸 값이라 믿는 용도가 아니다(직원용 표시 한 줄 · 오경고 방지뿐). 못 읽음·조회 실패 = 종전 판정(fail-open). */
+    let captureItemPrice = '';
+    let shippingDiffers = null;
+    try {
+      const cp = require('../services/capturePayment.service');
+      if (b.productCapturePayment) {
+        const stg = await cp.loadSettings({ holdCtx, sheetId: orderScope.sheetId, tabName: orderScope.tabName });
+        // 판독 지문 대조(Codex 리뷰 2026-12-08) — 부품이 **지금 제출하는 캡처의 판독**에서 나온 것인지: 부품에 찍힌 판독 지문(imageHash)이
+        //   명의 승인 서명의 지문과 다르면(사진을 바꿨는데 이전 사진의 부품이 남은 경우) 부품을 버린다(= 종전 판정). 어느 한쪽에 지문이 없으면 대조할 수 없어 그대로 둔다(옛 화면 호환).
+        let partsStale = false;
+        try {
+          const pb = typeof b.productCapturePayment === 'string' ? JSON.parse(b.productCapturePayment) : b.productCapturePayment;
+          const partsHash = pb && typeof pb === 'object' ? String(pb.imageHash || '') : '';
+          const approvedHash = partsHash ? reviewerOrderIdentity.readApprovalImageHash(b.identityApprovalToken) : '';
+          partsStale = !!(partsHash && approvedHash && partsHash !== approvedHash);
+        } catch (_) { partsStale = false; }
+        if (partsStale) logger.warn('[submit/order] 결제금액 부품의 판독 지문이 제출 캡처와 달라 버립니다(종전 판정)');
+        const rc = partsStale ? null : cp.recomputeFromBody(b, stg);
+        if (rc) {
+          captureItemPrice = rc.itemAmount || '';
+          if (rc.flags.includes('shipping_differs')) shippingDiffers = { setting: cp.settingLabel(stg), screen: rc.shippingScreen == null ? 0 : rc.shippingScreen, paid: rc.price };
+        }
+      }
+    } catch (e) { logger.warn(`[submit/order] 결제금액 부품 재계산 실패(무시 — 종전 판정): ${(e && e.message) || e}`); }
+    if (shippingDiffers) captureFlags.push(require('../services/capturePayment.service').shippingDiffersFlag(shippingDiffers));
     if (holdCtx && holdCtx.verified && holdCtx.optionKey) {
       const pv = require('../services/productMismatchVerify.service');
       const captureText = [b.productCaptureName, b.productCaptureOption]
         .map(v => String(v == null ? '' : v).slice(0, 300).trim()).filter(Boolean).join(' ');
       const captureOption = String(b.productCaptureOption == null ? '' : b.productCaptureOption).slice(0, 300).trim();
-      const decision = await pv.decideAtSubmit({ holdCtx, captureText, captureOption, capturePrice: b.productCapturePrice, confirmedKey: b.confirmedProductKey,
+      const decision = await pv.decideAtSubmit({ holdCtx, captureText, captureOption, capturePrice: b.productCapturePrice, captureItemPrice, confirmedKey: b.confirmedProductKey,
         priceAck: b.priceRecheckAck === true || b.priceRecheckAck === 'true' });
       if (decision.action === 'prompt') {
         return res.json({
@@ -1213,7 +1478,7 @@ router.post('/order', async (req, res, next) => {
        ★ 단계 없음·금액 모름·판정 실패 = 종전대로 접수(fail-open). 스위치 CAMPAIGN_PRODUCT_VERIFY=0 · CAMPAIGN_QTY_TIERS=0 이면 보지 않는다. */
     if (holdCtx && holdCtx.verified && holdCtx.purchaseQty != null && holdCtx.qtyTierAmount) {
       const pv = require('../services/productMismatchVerify.service');
-      const qd = await pv.decideQtyAtSubmit({ holdCtx, capturePrice: b.productCapturePrice, confirmedQty: b.confirmedPurchaseQty });
+      const qd = await pv.decideQtyAtSubmit({ holdCtx, capturePrice: b.productCapturePrice, confirmedQty: b.confirmedPurchaseQty, captureItemPrice });
       if (qd.action === 'prompt') {
         // 옛 화면(이 코드를 모름)은 이 문구를 실패 알림으로 보여 주고 제출을 멈춘다 — 새로고침하면 묻는 창이 뜬다.
         return res.json({
@@ -1549,7 +1814,7 @@ router.post('/order', async (req, res, next) => {
     {
       const cpc = require('../services/capturePriceCheck.service');
       const _ack = b.capturePriceAck === true || b.capturePriceAck === 'true' || b.priceRecheckAck === true || b.priceRecheckAck === 'true';
-      const pd = await cpc.decideAtSubmit({ holdCtx, capturePrice: b.productCapturePrice, typedPrice: price,
+      const pd = await cpc.decideAtSubmit({ holdCtx, capturePrice: b.productCapturePrice, typedPrice: price, captureItemPrice,
         staffReview: b.capturePriceStaffReview === true || b.capturePriceStaffReview === 'true', ack: _ack });
       if (pd.action === 'block' || pd.action === 'warn') {
         logger.info(`[submit/order] 결제금액 ${pd.action === 'block' ? '초과로 접수 안 함' : '불일치 확인 요청'} — 공고 ${pd.expected} · 결제 ${pd.paid}(${pd.paidSource}) · ${orderScope.tabName}`);
@@ -1796,7 +2061,7 @@ router.post('/order', async (req, res, next) => {
         sheetId: orderScope.sheetId, tabName: orderScope.tabName,
         reviewerName: String(loginName || recipient || ''), phone8: String(loginPhone8 || ''),
         eventType: 'product_capture_mismatch', severity: 'warn',
-        message: `『${orderScope.tabName}』에 ${String(loginName || recipient || '리뷰어')} 리뷰어가 구매 캡처와 다른 상품을 골라 제출했습니다.`,
+        message: `『${orderScope.tabName}』에 ${String(loginName || recipient || '리뷰어')} 리뷰어가 구매캡처와 다른 상품을 골라 제출했습니다.`,
         context: { picked: formPickedProduct, capture: formCaptureProduct, row: ledger.sheetRow || null },
         orderSubmissionId: ledger.orderSubmissionId,
       }).catch(e => logger.warn(`[submit/order] 상품 불일치 로그 실패(무시): ${e.message}`));
@@ -1908,6 +2173,7 @@ async function _submitDualOrder(req, res) {
     try { reviewerSession = verifyReviewerSession(reviewerToken); } catch (_) {
       return res.status(401).json({ ok: false, code: 'REVIEWER_AUTH_INVALID', error: '리뷰어 로그인이 만료되었거나 유효하지 않습니다.' });
     }
+    if (await assertReviewerActive(req, res, { ownerReviewerId: reviewerSession.ownerReviewerId })) return;   // ★ 결정 450 — 준비 상태·로그인표를 본 뒤 같은 도우미로
     const raw = req.body;
     const appRaw = raw.campaignApplicationId;
     const applicationId = typeof appRaw === 'string' && /^[1-9][0-9]{0,9}$/.test(appRaw) ? Number(appRaw) : appRaw;

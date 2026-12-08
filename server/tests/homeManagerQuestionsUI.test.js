@@ -1,9 +1,10 @@
 'use strict';
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 const assert=require('assert'),fs=require('fs'),path=require('path'),vm=require('vm');
 const html=fs.readFileSync(path.join(__dirname,'../../frontend/workdesk.html'),'utf8');
 const src=html.slice(html.indexOf('const TCK_CHOICES='),html.indexOf('/** nav 뱃지',html.indexOf('const TCK_CHOICES=')));
 const ctx={STATE:{},window:{addEventListener(){}},document:{getElementById:()=>null},esc:s=>String(s||'').replaceAll('<','&lt;'),toast(){},matchMedia:()=>({matches:false,addEventListener(){}})};
-vm.createContext(ctx);vm.runInContext(src,ctx);
+Object.assign(ctx, wdErrSandbox({ onErr: m => { const f = ctx.toastErr0 || ctx.toast || ctx._toast; if (typeof f === 'function') f(m); } })); vm.createContext(ctx);vm.runInContext(src,ctx);
 (async()=>{
  const q={id:501,kind:'manager_assignment',canAnswer:true,status:'open',facts:{workOrderId:'fake',title:'가짜 <상품>',baseVersion:0},lines:[{key:'manager',text:'작업담당이 미지정입니다. 만두·망고 중 누가 맡을까요?'}],answers:{}};
  ctx.STATE.tckItems=[];ctx.STATE.tckManagerItems=[q];

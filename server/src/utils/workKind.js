@@ -76,7 +76,7 @@ const CASH_RECEIPT_WORDS = /(?:현금|지출\s*증빙\s*용?)\s*영수증|\bcash
  * ★★ 결정 418(2026-11-25) — 영수증리뷰(receipt) 1단계: 판정만 넣고 여기 둔다. 2~5단계(영수증 묶음·리뷰어 화면·검수·입금)와
  *   접수 뒤 잠금이 **모두** 생긴 뒤(6단계 개방)에만 뺀다 — 하나만 생겼다고 빼지 않는다(완화 금지).
  */
-const NOT_READY_WORK_KINDS = ['receipt'];
+const NOT_READY_WORK_KINDS = [];   // 결정 444(6b) — 영수증리뷰(receipt) 안전핀 해제: 1~5단계 + 6a(접수 뒤 잠금·알림) + 6b(덧붙이기·빼기)가 모두 생겼다. 빈 목록 = 모두 준비됨(판정 함수·거절 본문은 다음 새 종류를 위해 그대로 둔다)
 
 /** key → label. 모르는 key 는 빈 문자열. */
 function workKindLabel(key) {
@@ -136,6 +136,17 @@ function isBookingKind(raw) {
  *  ★ 현금영수증(캡처 칸·발행 안내)과 무관 — 그 판정은 `captureSlots`(칸 설정·진행방식·공고 설정)이 하고 이 값을 보지 않는다. */
 function isReceiptKind(raw) {
   return normalizeWorkKind(raw) === 'receipt';
+}
+
+/**
+ * 인트라넷 원본 수정이 **날짜 칸(시작일·주말 제외·제외일)을 본문에 싣지 않는 종류**인가 — 영수증리뷰(결정 418 · `REVIEW_ORDER_RECEIPT_OMIT_FIELDS`)·네이버예약리뷰(결정 407 ·
+ * `REVIEW_ORDER_BOOKING_OMIT_FIELDS` — 날짜는 업체가 정한 날짜표/자리표가 정한다). 모르면 false(= 종전 경로).
+ * ★ 판정 단일 출처(결정 459 후속) — 그 칸을 「빠졌다 = 비웠다」로 읽어 원본 수정이 409 field_not_editable(주말 제외)로 막히는 막다른 길을 막는 곳(`sharedPatch`)이 이것 하나를 본다.
+ *   영수증용·예약용 사본을 따로 두지 말 것. 리뷰·블로그·Q&A 는 이 칸들을 싣는다(화면 칸이 있다) → false.
+ */
+function workKindOmitsDateFields(raw) {
+  const k = normalizeWorkKind(raw);
+  return k === 'receipt' || k === 'booking';
 }
 
 /**
@@ -201,6 +212,6 @@ function workKindForStore(raw) {
 
 module.exports = {
   WORK_KINDS, WORK_KIND_KEYS, WORK_KIND_LABELS, DEFAULT_WORK_KIND, NOT_READY_WORK_KINDS,
-  workKindLabel, normalizeWorkKind, isBlogKind, isQnaKind, isBookingKind, isReceiptKind, resolveWorkKind, workKindForStore,
+  workKindLabel, normalizeWorkKind, isBlogKind, isQnaKind, isBookingKind, isReceiptKind, workKindOmitsDateFields, resolveWorkKind, workKindForStore,
   isWorkKindReady, workKindNotReadyBody,
 };

@@ -199,6 +199,16 @@ function receiptRecruitFollow(workKind, raw) {
   return { applied: true, count, json: JSON.stringify(next), requested };
 }
 
+/** receipt 설정에서 「영수증 목록·마감 일수·매장 주소」를 뺀 나머지 모양(글자 비교용) — 모르는 키가 접수 뒤에 조용히 바뀌지 않게 한다. 못 읽으면 null. */
+function _receiptRest(wo) {
+  const products = _parseProducts(wo);
+  const live = Array.isArray(products) ? products.filter(p => p && typeof p === 'object' && !p.closed) : [];
+  const r = live.length === 1 && live[0].receipt && typeof live[0].receipt === 'object' && !Array.isArray(live[0].receipt) ? live[0].receipt : null;
+  if (!r) return null;
+  const rest = {};
+  for (const k of Object.keys(r).sort()) if (!['receipts', 'review_deadline_days'].includes(k) && !RECEIPT_EDITABLE_AFTER_ACCEPT_KEYS.includes(k)) rest[k] = r[k];
+  return JSON.stringify(rest);
+}
 /**
  * ★★ 접수 뒤 영수증 덧붙이기 판정(결정 420 사용자 확정 Q3 · 2026-11-25) — 이전 오더 → 새 오더(둘 다 저장 입구 맞춤 뒤 값).
  *   허용 = **뒤에 덧붙이기만**(모집 인원 = 이전 장수 + 덧붙인 장수). 이미 있는 영수증을 빼기·바꾸기·순서 바꾸기 = 잠금
@@ -209,26 +219,148 @@ function receiptRecruitFollow(workKind, raw) {
  * ★ 2단계 = 판정만. 실제 줄·묶음 덧붙이기(같은 트랜잭션 · 유일 색인)는 안전핀을 푸는 단계가 원본 수정 경로에 잇는다.
  * @returns {{ append: Array<{poolSeq,fileId}>, locked: string[], invalid: string[], fromTotal: number|null, toTotal: number|null }}
  */
-function receiptAppendDecision(cur = {}, next = {}) {
+function receiptAppendDecision(cur = {}, next = {}, opts = {}) {
   const a = receiptReviewSpecFromWorkOrder(cur || {});
   const z = receiptReviewSpecFromWorkOrder(next || {});
   const locked = [];
   let append = [];
+  let remove = [];
   if (!a.spec || !z.spec) {
-    locked.push('receipt_shape');
+    // ★ 한쪽 계약을 못 읽음 — 비교 근거가 없다. 상품 구성이 조금이라도 다르면(또는 새 쪽을 못 읽으면) 잠금(fail-closed).
+    //   양쪽이 글자 그대로 같으면(글 칸만 고치는 저장) 막지 않는다 — 이미 깨진 오더의 가이드 수정까지 영영 막는 막다른 길 방지(예약 414 와 같다).
+    const canonJ = v => { try { return JSON.stringify(typeof v === 'string' ? JSON.parse(v || '[]') : (v || [])); } catch (_) { return String(v); } };
+    if (!z.spec || canonJ(cur && cur.product_options_json) !== canonJ(next && next.product_options_json)) locked.push('receipt_shape');
   } else {
     if (a.spec.placeName !== z.spec.placeName) locked.push('place_name');
     if (a.spec.reviewDeadlineDays !== z.spec.reviewDeadlineDays) locked.push('review_deadline_days');
+    if (_receiptRest(cur) !== _receiptRest(next)) locked.push('receipt_shape');   // 영수증 설정 안의 모르는 키(안내용 칸 밖)가 바뀜
     const aIds = a.spec.receipts.map(x => x.fileId);
     const zIds = z.spec.receipts.map(x => x.fileId);
-    if (zIds.length < aIds.length || !aIds.every((id, i) => zIds[i] === id)) locked.push('receipts_removed');
-    else append = z.spec.receipts.slice(aIds.length).map(x => ({ poolSeq: x.poolSeq, fileId: x.fileId }));
-    if ((_strictInt(next && next.recruit_count) || 0) !== a.spec.total + append.length) locked.push('total');
+    /* ★★ 결정 444(6b · 사용자 확정 Q6 ② + Opus D7) — 새 목록 = 「남기는 영수증(이전 목록의 순서 그대로인 부분 목록)」 + 「뒤에 덧붙이는 새 사진」.
+         · 남기지 않는 영수증(빼기)은 전부 **아직 아무에게도 안 간 것**이어야 한다 — 「어느 것이 안 갔나」는 이 순수 함수가 모른다: 호출자가
+           `opts.unassignedFileIds`(배열/Set)로 넘긴다(후보일 뿐 — 실행부가 잠근 뒤 다시 읽는다 · 결정 444).
+           넘기지 않음(undefined) = 빼기 잠금 · null = 못 알아냄(조회 실패) → 잠금(fail-closed).
+         · 새 사진이 가운데에 끼거나(순서 바꾸기·바꿔치기) 남기는 영수증의 순서가 바뀌면 잠금(`receipts_removed`).
+         · 빼기와 덧붙이기를 한 요청에 섞어도 한 판정이다(한 트랜잭션으로 같이 반영 · 하나라도 안 되면 전부 안 됨).
+         · 전부 빼도 새 사진이 같이 오면(= 안 간 영수증을 전부 새 사진으로 갈아 끼움) 같은 규칙이다 — 영수증 0장이 되는 목록은 계약이 막는다(`receipt_no_files`). */
+    const aSet = new Set(aIds);
+    let split = zIds.findIndex(id => !aSet.has(id));
+    if (split < 0) split = zIds.length;
+    const kept = zIds.slice(0, split);
+    const tailIsAllNew = zIds.slice(split).every(id => !aSet.has(id));
+    let k = 0; for (const id of aIds) if (k < kept.length && kept[k] === id) k++;
+    const keptInOrder = k === kept.length;   // 남기는 영수증 = 이전 목록의 순서 그대로인 부분 목록
+    const keptSet = new Set(kept);
+    const gone = a.spec.receipts.filter(x => !keptSet.has(x.fileId));
+    if (tailIsAllNew && keptInOrder) {
+      const free = opts && opts.unassignedFileIds != null ? new Set(Array.from(opts.unassignedFileIds)) : null;
+      if (!gone.length) {
+        append = z.spec.receipts.slice(split).map(x => ({ poolSeq: x.poolSeq, fileId: x.fileId }));
+      } else if (free && gone.every(x => free.has(x.fileId))) {
+        remove = gone.map(x => ({ poolSeq: x.poolSeq, fileId: x.fileId }));
+        append = z.spec.receipts.slice(split).map(x => ({ poolSeq: x.poolSeq, fileId: x.fileId }));
+      } else locked.push('receipts_removed');
+    } else locked.push('receipts_removed');
+    if ((_strictInt(next && next.recruit_count) || 0) !== a.spec.total + append.length - remove.length) locked.push('total');
   }
   const had = new Set((a.blockers || []).map(b => b.code));
   const invalid = (z.blockers || []).filter(b => !had.has(b.code)).map(b => b.message);
-  if (locked.length || invalid.length) append = [];
-  return { append, locked: [...new Set(locked)], invalid, fromTotal: a.spec ? a.spec.total : null, toTotal: z.spec ? z.spec.total : null };
+  if (locked.length || invalid.length) { append = []; remove = []; }
+  return { append, remove, locked: [...new Set(locked)], invalid, fromTotal: a.spec ? a.spec.total : null, toTotal: z.spec ? z.spec.total : null };
+}
+
+/* ═══ 결정 438 — 접수 뒤 잠금 표(7단계 인트라넷이 **이 표 그대로** 잠근다) ═══
+   판정 = `receiptAppendDecision`(단일 출처) · 칸 이름표·문구 = 아래 둘(사본 금지). 예약 `bookingCalendar.BOOKING_LOCK_LABELS`·`bookingLockMessage` 의 짝. */
+/** 영수증 설정(receipt) 안에서 접수 뒤에도 고칠 수 있는 키 — 안내용 칸만. 넓히지 말 것(완화 금지). */
+const RECEIPT_EDITABLE_AFTER_ACCEPT_KEYS = Object.freeze(['place_address']);
+const RECEIPT_LOCK_LABELS = Object.freeze({
+  place_name: '매장 이름', review_deadline_days: '리뷰 마감(참여한 날 + N일)', receipts_removed: '이미 붙인 영수증(바꾸기·순서·이미 받은 분이 있는 영수증 빼기)',
+  receipt_shape: '매장 구성(매장 하나 · 옵션 없음)', total: '총 모집인원(영수증 장수)',
+});
+const RECEIPT_OPEN_FIELDS_TEXT = '매장 주소·네이버 플레이스 링크·리뷰비·가이드·특이사항은 고칠 수 있습니다.';
+/**
+ * ★★ 결정 444(6b) — 영수증 덧붙이기·빼기 실행의 사람이 읽는 문구(인트라넷이 실패 사유·성공 안내로 그대로 보여 준다). 한곳에 둔다(사본 금지).
+ *   ★ 「추가 모집」이라는 말을 쓰지 않는다(인트라넷 실패 안내가 Q&A 안내로 바꿔 보인다) · 파일 번호를 싣지 않는다.
+ */
+const RECEIPT_EDIT_MESSAGES = Object.freeze({
+  file_removed_before: '한 번 뺀 영수증 사진은 다시 붙일 수 없어요 — 다른 사진으로 붙여 주세요',
+  remove_assigned: '빼려는 영수증 중 방금 리뷰어에게 간 것이 있어 이번 저장은 아무것도 바꾸지 않았습니다. 영수증 목록을 다시 확인한 뒤 저장해 주세요.',
+  source_changed: '다른 수정이 먼저 반영돼 이번 저장은 아무것도 바꾸지 않았습니다. 수정 창을 닫고 다시 열어 주세요.',
+  table_mismatch: '작업표의 줄 수가 영수증 장수와 맞지 않아 이번 저장은 아무것도 바꾸지 않았습니다 — 리뷰웹시스템 담당자에게 알려 주세요.',
+  pool_missing: '이 오더의 영수증 묶음을 찾지 못해 이번 저장은 아무것도 바꾸지 않았습니다 — 리뷰웹시스템 담당자에게 알려 주세요.',
+  plan_failed: '영수증 작업표 줄을 만들지 못해 이번 저장은 아무것도 바꾸지 않았습니다 — 리뷰웹시스템 담당자에게 알려 주세요.',
+  with_manager: '작업담당을 바꾸는 저장과 영수증을 더 붙이거나 빼는 저장은 따로 해 주세요 — 이번 저장은 아무것도 바꾸지 않았습니다.',
+});
+/** 덧붙이기·빼기 성공 안내(사람이 읽는 한 줄 · 인트라넷 응답 `notice`). */
+function receiptEditNotice({ appended = 0, removed = 0, from = 0, to = 0 } = {}) {
+  const what = appended && removed ? `영수증 ${appended}장을 더 붙였고 ${removed}장을 뺐습니다`
+    : appended ? `영수증 ${appended}장을 더 붙였습니다` : removed ? `영수증 ${removed}장을 뺐습니다` : '영수증은 그대로입니다';
+  return `${what} — 모집 인원 ${from}명 → ${to}명`;
+}
+/* ═══ 결정 459 — 관리자 공고 수정 창의 영수증 붙이기·빼기: 열림 판정(단일 출처) · 문구 ═══
+   영수증 목록의 진실원본은 리뷰웹이다 — 관리자가 붙이거나 뺀 목록을 인트라넷이 **따라올 수 있을 때만** 연다
+   (연결 on + 인트라넷→리뷰웹 apply + 리뷰웹→인트라넷 push on + 스위치 receipt_admin_edit on · 비상정지 아님 · 인트라넷 원본 있음).
+   화면(공고 상세 응답 receiptSpec.admin_edit)과 반영 입구(POST /campaign/admin/:id/receipts)가 **이 함수 하나**를 부른다(사본 금지). */
+const RECEIPT_ADMIN_MESSAGES = Object.freeze({
+  switch_off: '영수증 붙이기·빼기는 아직 이 화면에서 쓸 수 없어요 — 인트라넷 리뷰오더의 「원본 수정」에서 바꿔 주세요.',
+  link_required: '이 작업은 인트라넷 리뷰오더와 연결돼 있지 않거나 연결 동기화가 꺼져 있어, 여기서 영수증을 바꿀 수 없어요 — 인트라넷 리뷰오더의 「원본 수정」에서 바꿔 주세요.',
+  no_source: '이 작업은 인트라넷에 원본 리뷰오더가 없어 영수증을 바꿀 수 없어요.',
+  not_receipt: '영수증리뷰 작업이 아니라 영수증을 바꿀 수 없어요.',
+  role: '영수증 붙이기·빼기는 관리자만 할 수 있어요 — 관리자에게 요청해 주세요.',
+  not_accepted: '아직 접수되지 않은 작업이라 영수증을 바꿀 수 없어요 — 접수 전에는 리뷰오더에서 바꿔 주세요.',
+  window_outdated: '이 수정 창은 옛 화면이라 영수증을 바꾸는 저장을 받지 않았습니다 — 페이지를 새로고침한 뒤 다시 열어 주세요.',
+  stale: '영수증 목록이 그 사이 바뀌었어요 — 창을 닫고 다시 열어 주세요. 아무것도 바꾸지 않았습니다.',
+  no_files: '영수증을 전부 뺄 수는 없어요 — 한 장은 남아 있어야 해요.',
+  unknown_no: '없는 영수증 번호예요 — 창을 닫고 다시 열어 주세요. 아무것도 바꾸지 않았습니다.',
+  bad_request: '영수증 요청이 올바르지 않아요.',
+  unregistered: '올리지 않은 사진이 섞여 있어요 — 사진을 다시 올려 주세요.',
+  duplicate: '같은 영수증 사진이 두 번 들어 있어요.',
+  too_many_append: '한 번에 붙일 수 있는 영수증은 100장까지예요.',
+  read_failed: '영수증 상태를 확인하지 못해 아무것도 바꾸지 않았습니다 — 잠시 뒤 다시 시도해 주세요.',
+  campaign_not_live: '진행 중인 공고가 아니라 영수증을 바꿀 수 없어요.',
+});
+/**
+ * @param {{ wo: object|null, sw: object|null, accepted?: boolean, role?: string }} p  role = 로그인 등급(주면 admin·master 만 연다 — 직원은 보기만) · wo = 연결 작업오더 행 · sw = readBidirSwitch 결과 · accepted = 접수돼 영수증 묶음이 깔렸나
+ * @returns {{ ok: true } | { ok: false, code: string, reason: string, status: number, error: string }}
+ *   ★ fail-closed — 스위치·연결 상태를 모르면(sw 없음) 닫힘.
+ */
+function receiptAdminEditGate({ wo, sw, accepted = true, role } = {}) {
+  const M = RECEIPT_ADMIN_MESSAGES;
+  const no = (code, reason, error, status = 409) => ({ ok: false, code, reason, status, error });
+  if (role !== undefined && !['admin', 'master'].includes(role)) return no('receipt_admin_forbidden', 'role', M.role, 403);
+  if (!wo) return no('receipt_admin_link_required', 'no_order', M.link_required);
+  if (require('./workKind').normalizeWorkKind(wo.work_kind) !== 'receipt') return no('receipt_admin_not_receipt', 'not_receipt', M.not_receipt);
+  if (!sw || typeof sw !== 'object') return no('receipt_admin_edit_off', 'switch_unknown', M.switch_off);
+  if (sw.hardOff === true) return no('receipt_admin_link_required', 'bidir_off', M.link_required, 503);
+  if (sw.receipt_admin_edit !== 'on') return no('receipt_admin_edit_off', 'switch_off', M.switch_off);
+  if (!String(wo.source_review_order_id || '').trim()) return no('receipt_admin_link_required', 'no_source', M.no_source);
+  if (wo.bidir_state !== 'on') return no('receipt_admin_link_required', 'not_linked', M.link_required);
+  if (sw.in2rw !== 'apply' || sw.push !== 'on') return no('receipt_admin_link_required', 'sync_off', M.link_required);
+  if (!accepted) return no('receipt_admin_not_accepted', 'not_accepted', M.not_accepted);
+  return { ok: true };
+}
+
+/**
+ * 접수 뒤 잠금 409 문구 — 인트라넷이 실패 사유로 그대로 보여 준다.
+ * ★ 「추가 모집」이라는 말을 쓰지 않는다 — 인트라넷 실패 안내(reviewOrderDeliveryFailMessage)가 그 말을 보면 Q&A 안내로 바꿔 보여 준다.
+ *   「새 리뷰오더」가 있으면 인트라넷이 새 리뷰오더 안내를 고른다.
+ * @param {{locked?:string[], invalid?:string[], topLabels?:string[], pending?:boolean}} p  pending = 덧붙이기·빼기 저장인데 이 길에서는 실행하지 않음(옛 수정·관리자 수정 — 인트라넷 원본 수정만 실행한다 · 결정 444 6b-2: 양방향 연결 오더도 원본 수정이면 실행)
+ */
+function receiptLockMessage({ locked = [], invalid = [], topLabels = [], pending = false } = {}) {
+  if (pending) {
+    return '영수증을 더 붙이거나 빼는 저장은 이 길에서는 받지 않아 이번 저장은 반영하지 않았습니다 — 인트라넷 리뷰오더의 「원본 수정」으로 저장해 주세요. '
+      + `영수증을 바꾸려면 새 리뷰오더로 접수해 주세요. ${RECEIPT_OPEN_FIELDS_TEXT}`;
+  }
+  const names = [...new Set([...topLabels, ...locked.map(k => RECEIPT_LOCK_LABELS[k] || k)])];
+  if (names.length) {
+    return `영수증리뷰 작업은 접수 뒤 이 칸을 바꿀 수 없습니다: ${names.join(', ')} — 영수증 자리가 이 값으로 이미 깔렸습니다. `
+      + '원래 값으로 되돌려 저장해 주세요. '
+      + '영수증은 뒤에 더 붙일 수 있고, 아직 아무에게도 안 간 영수증만 뺄 수 있습니다. '
+      + '매장 이름·리뷰 마감 날수를 바꾸거나, 영수증 순서를 바꾸거나, 이미 리뷰어에게 간 영수증을 빼려면 새 리뷰오더로 접수해 주세요. '
+      + RECEIPT_OPEN_FIELDS_TEXT;
+  }
+  return `영수증리뷰 설정이 맞지 않아 저장하지 않았습니다 — ${invalid.join(' ')} 고쳐서 다시 저장해 주세요. `
+    + '매장·영수증을 바꿔야 한다면 새 리뷰오더로 접수해 주세요(리뷰웹시스템 작업보드에서도 바꿀 수 없습니다).';
 }
 
 /**
@@ -236,6 +368,20 @@ function receiptAppendDecision(cur = {}, next = {}) {
  * ★ 작업보드 응답(workdeskTab `detail`)은 업체(광고주) 화면에도 나간다 — 파일 번호가 실리면 비공개 사진의 열쇠가 퍼진다.
  * ★ 영수증 목록이 없는 글은 **받은 값 그대로** 돌려준다(리뷰·블로그·Q&A·예약 오더 응답 바이트 불변).
  */
+/**
+ * ★ 결정 434 — 발행 폼 보기 전용 카드용 계약(작업오더 목록 프리필). **영수증 파일 번호를 싣지 않는다**(장수만).
+ * 영수증리뷰가 아니거나 못 읽으면 undefined(키 없음 — 화면은 「불러오지 못했다」고 말한다).
+ */
+function receiptSpecForScreen(row) {
+  try {
+    if (!row || String(row.work_kind || '').trim() !== 'receipt') return undefined;
+    const { spec, blockers } = receiptReviewSpecFromWorkOrder(row);
+    if (!spec) return undefined;
+    return { placeName: spec.placeName, placeAddress: spec.placeAddress, placeUrl: spec.placeUrl,
+      total: spec.total, reviewDeadlineDays: spec.reviewDeadlineDays, blockers: (blockers || []).map(b => b.message) };
+  } catch (_) { return undefined; }
+}
+
 function redactReceiptFileIds(raw) {
   if (raw == null) return raw;
   const text = typeof raw === 'string' ? raw : null;
@@ -253,9 +399,27 @@ function redactReceiptFileIds(raw) {
   return text != null ? JSON.stringify(out) : out;
 }
 
+/** 결정 459(설계서 H1) — 영수증 목록의 비교 키(오더 상품 JSON 의 영수증 파일 번호들 · 순서 그대로). 읽지 못하면 null(= 비교하지 않는다 · 같다고도 다르다고도 꾸미지 않음). */
+function receiptListKey(productOptionsJson) {
+  try {
+    const arr = typeof productOptionsJson === 'string' ? JSON.parse(productOptionsJson) : productOptionsJson;
+    if (!Array.isArray(arr)) return null;
+    const out = [];
+    for (const p of arr) {
+      const list = p && p.receipt && Array.isArray(p.receipt.receipts) ? p.receipt.receipts : null;
+      if (list) for (const r of list) out.push(String((r && r.file_id) || ''));
+    }
+    return out.join('\u0001');
+  } catch (_) { return null; }
+}
+
 module.exports = {
-  redactReceiptFileIds,
+  receiptListKey,
+  redactReceiptFileIds, receiptSpecForScreen,   // receiptSpecForScreen = 결정 434 발행 폼 카드(파일 번호 없음)
   receiptRecruitFollow, receiptAppendDecision,   // 결정 420 사용자 확정 Q2·Q3(2026-11-25)
+  RECEIPT_EDITABLE_AFTER_ACCEPT_KEYS, RECEIPT_LOCK_LABELS, receiptLockMessage,   // 결정 438 — 접수 뒤 잠금 표·문구
+  RECEIPT_EDIT_MESSAGES, receiptEditNotice,   // 결정 444 — 덧붙이기·빼기 실행 문구
+  RECEIPT_ADMIN_MESSAGES, receiptAdminEditGate,   // 결정 459 — 관리자 공고 수정 창 영수증 붙이기·빼기
   receiptReviewSpecFromWorkOrder, buildReceiptPool, receiptPoolLabel, isReceiptFileId,
   RECEIPT_REVIEW_DEFAULT_DEADLINE_DAYS, RECEIPT_REVIEW_MAX_DEADLINE_DAYS, MAX_RECEIPTS, RECEIPT_FILE_ID_RE,
 };

@@ -43,20 +43,59 @@
   }
 
   /* 결정 354 — 카드 썸네일 빠른 길. 우리 가이드 사진 통로 주소만 drive-thumb 사다리(빠른 길 → 종전 주소),
-     그 밖(쇼핑몰 CDN 등)·모듈 없음 = 종전과 같은 src 한 개. 서명은 목록 응답의 thumbs(seedThumbs). */
+     그 밖(쇼핑몰 CDN 등)·모듈 없음 = 종전과 같은 src 한 개. 서명은 목록 응답의 thumbs(seedThumbs).
+     ★ 결정 443 — 사진을 못 불러오면 회색 칸 + 쇼핑백 그림 + 「사진을 불러오지 / 못했어요」.
+       · 우리 통로 주소 = guideAttrs 세 번째 인자 → **사다리가 끝까지 실패했을 때만**(빠른 길 → 종전 주소 사이의 중간 실패는 부르지 않는다 = 깜빡임 0).
+       · 쇼핑몰 주소 = onerror 한 번(재시도는 새로 만들지 않는다). 둘 다 onload 가 대체 칸을 끈다(swapIn 이 나중에 살려도 같다).
+       · ★ <img> 는 지우거나 갈아 끼우지 않는다 — 클래스(pt-miss)만 켜고 끈다(결정 354 swapIn 이 되살릴 사진이 남아 있어야 한다). */
   function _ptImgAttrs(u) {
-    if (window.DriveThumb && DriveThumb.guideAttrs && DriveThumb.guideId(u)) return DriveThumb.guideAttrs(u, 400);
-    return ' src="' + _esc(u) + '"';
+    const miss = 'CampCards._thumbMiss(this)';
+    const ok = ' onload="CampCards._thumbOk(this)" data-pt-u="' + _esc(u) + '"';   // data-pt-u = 처음 주소(src 가 바뀌어도 같은 키로 기억·삭제)
+    if (window.DriveThumb && DriveThumb.guideAttrs && DriveThumb.guideId(u)) return DriveThumb.guideAttrs(u, 400, miss) + ok;
+    return ' src="' + _esc(u) + '" onerror="' + miss + '"' + ok;
   }
+  /* 결정 443 — 이 페이지에서 못 불러온 사진 주소(페이지 수명만). 목록을 다시 그릴 때 새 <img> 가 또 실패하기 전까지 대체 칸이 꺼져 깜빡이지 않게
+     처음부터 켜 둔다. 사진이 한 번이라도 뜨면(onload) 잊는다. */
+  const _thumbDead = Object.create(null);
+  function _thumbKey(img) { return img && img.getAttribute ? (img.getAttribute('data-pt-u') || '') : ''; }
+  function _thumbHost(img) { return img && img.closest ? img.closest('.pthumb') : null; }
+  /** <img> 가 (사다리 끝까지) 실패했다 → .pthumb 에 pt-miss. <img> 는 그대로 둔다. */
+  function _thumbMiss(img) {
+    const th = _thumbHost(img); if (!th) return;
+    const k = _thumbKey(img); if (k) _thumbDead[k] = 1;
+    th.classList.add('pt-miss');
+  }
+  /** 사진이 떴다(처음이든 swapIn 으로 되살아났든) → pt-miss 를 끄고 기억도 지운다. */
+  function _thumbOk(img) {
+    const th = _thumbHost(img); if (!th) return;
+    const k = _thumbKey(img); if (k) delete _thumbDead[k];
+    th.classList.remove('pt-miss');
+  }
+  // 쇼핑백 선 그림(시안 「모집안내-사진대체-3번-시안」 #opt3 그대로) — 이모지가 아니라 코드로 그린 그림. 장식이라 화면 읽기에서는 뺀다.
+  const _FB_ICO = '<svg class="fb-ico" viewBox="0 0 48 48" width="40" height="40" fill="none" stroke="#9AA2AF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 17h26l-1.8 20.6A3 3 0 0 1 32.2 40H15.8a3 3 0 0 1-3-2.4L11 17z"/><path d="M18 22v-6a6 6 0 0 1 12 0v6"/></svg>';
   /** 목록 응답(/api/campaign/list)이 실어 준 썸네일 서명(t)을 넣는다 — 카드를 그리기 전에 부른다. */
   function seedThumbs(j) {
     if (j && Array.isArray(j.thumbs) && window.DriveThumb && DriveThumb.seed) DriveThumb.seed(j.thumbs);
   }
 
+  /* ★ 결정 434(모집안내 점검 L7) — 카드의 시각·날짜 글자는 휴대폰 시간대와 상관없이 **한국 시간**으로 그린다.
+     종전엔 getHours()·getDate() 가 기기 시간대라 해외(LA)에서 「13:10~21:10」이 「20:10~04:10」으로 보였다.
+     한국은 서머타임이 없어 +9시간 고정 = Asia/Seoul(저장소 관행 `9*3600*1000` 과 같은 방식 · Intl 없는 옛 브라우저도 같음).
+     카운트다운(남은 시간)은 시각 차이라 시간대와 무관 — 종전 그대로(서버 시계 보정 _now). 값이 없거나 깨지면 null. */
+  const _KST_MS = 9 * 3600 * 1000;
+  function _kst(v) {
+    if (v == null || v === '') return null;
+    const t = (v instanceof Date ? v : new Date(v)).getTime();
+    if (!isFinite(t)) return null;
+    const k = new Date(t + _KST_MS);
+    return { y: k.getUTCFullYear(), mo: k.getUTCMonth() + 1, d: k.getUTCDate(), h: k.getUTCHours(), mi: k.getUTCMinutes(), dow: k.getUTCDay() };
+  }
+  const _YO = ['일', '월', '화', '수', '목', '금', '토'];
+
   function _fmtHM(iso) {
-    if (!iso) return '';
-    const d = new Date(iso);
-    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    const k = _kst(iso);
+    if (!k) return '';
+    return String(k.h).padStart(2, '0') + ':' + String(k.mi).padStart(2, '0');
   }
 
   function _fmtCountdown(ms) {
@@ -114,14 +153,13 @@
    *  미래 날짜(시작일 전 게시)면 "M/D(요일) 오픈"(자정 오픈은 시각 생략) */
   /** 오픈 "시점"만(뒤에 '오픈'·'다시 오픈'·'재개' 를 붙여 쓰는 조각) */
   function _fmtOpenWhen(iso) {
-    if (!iso) return '';
-    const d = new Date(iso);
-    const now = new Date(_now());
-    const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    const d = _kst(iso);
+    if (!d) return '';
+    const now = _kst(_now());   // 「오늘」도 한국 날짜(서버 시계 보정)
+    const sameDay = !!now && d.y === now.y && d.mo === now.mo && d.d === now.d;
     if (sameDay) return '매일 ' + _fmtHM(iso);
-    const yo = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()];
     const hm = _fmtHM(iso);
-    return (d.getMonth() + 1) + '/' + d.getDate() + '(' + yo + ')' + (hm === '00:00' ? '' : ' ' + hm);
+    return d.mo + '/' + d.d + '(' + _YO[d.dow] + ')' + (hm === '00:00' ? '' : ' ' + hm);
   }
   function _fmtOpenLabel(iso) {
     const when = _fmtOpenWhen(iso);
@@ -147,7 +185,18 @@
       /* 썸네일: 정사각 전체 노출(잘림 없음) */
       .pcard .pthumb{position:relative;width:100%;aspect-ratio:1/1;background:#F1F4FA;overflow:hidden}
       .pcard .pt-img{width:100%;height:100%;object-fit:contain;display:block}
-      .pcard .pt-ph{width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#94A3B8;font-size:1.9rem}
+      .pcard .pt-ph{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;background:#eef0f3;color:#94A3B8;font-size:1.9rem}
+      /* 결정 443 — 사진을 못 불러왔을 때(.pthumb.pt-miss) 회색 칸 + 쇼핑백 그림 + 「사진을 불러오지 / 못했어요」. 사진 없는 카드(.pt-ph)도 같은 칸·같은 그림 + 「사진 없는 공고」(사용자 확정 2026-11-30).
+         ★ 대체 칸은 흐름 안(in-flow)에 둔다 — 행 보기는 .pthumb 가 position:static 이라 absolute 로 겹치면 카드 전체를 덮는다.
+         ★ <img> 는 지우지 않고 1px·투명으로만 뺀다(결정 354 swapIn 이 나중에 되살릴 수 있게 · onload 가 pt-miss 를 끈다). 글자는 11px(.69rem) 이상(결정 441). */
+      .pcard .pt-fb{display:none;width:100%;height:100%;flex-direction:column;align-items:center;justify-content:center;gap:7px;background:#eef0f3;text-align:center}
+      .pcard .pthumb.pt-miss .pt-fb{display:flex}
+      .pcard .pthumb.pt-miss .pt-img{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+      .pcard .pt-ph .fb-ico,.pcard .pt-fb .fb-ico{flex:none}
+      .pcard .pt-fb .fb-t,.pcard .pt-ph .fb-t{font-size:.69rem;font-weight:600;color:#6b7280;letter-spacing:-.01em;line-height:1.35;word-break:keep-all}
+      /* 카운트다운 덮개(.pt-ovl)가 칸 가운데를 덮는 카드 — 글자도 그림도 숨긴다(카운트다운만 읽힌다. 옅게 남겨 캡처해 보니 덮개 밑에서 거의 안 보여 숨김이 더 깔끔 — 결정 443) */
+      .pcard .pthumb.pt-hasovl .fb-t{display:none}
+      .pcard .pthumb.pt-hasovl .fb-ico{display:none}
       /* 우측 상단: 채널·배송 배지 */
       .pcard .pt-badges{position:absolute;top:8px;right:8px;z-index:6;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:82%}
       .pcard .pt-badge{font-size:.6rem;font-weight:800;border-radius:6px;padding:2px 6px;box-shadow:0 1px 3px rgba(0,0,0,.16);white-space:nowrap}
@@ -173,6 +222,8 @@
       .rc-view-row .pcard .pthumb{position:static;width:92px;flex:0 0 92px;aspect-ratio:auto;min-height:92px}
       .rc-view-row .pcard .pt-img{height:100%;object-fit:cover}
       .rc-view-row .pcard .pt-ph{height:100%;font-size:1.5rem}
+      .rc-view-row .pcard .pt-ph,.rc-view-row .pcard .pt-fb{gap:5px}
+      .rc-view-row .pcard .pt-ph .fb-ico,.rc-view-row .pcard .pt-fb .fb-ico{width:30px;height:30px}
       /* 카운트다운 오버레이는 썸네일 영역에만 (좌측 92px) — 카드와 동일한 "썸네일 위 카운트다운" */
       .rc-view-row .pcard .pt-ovl{right:auto;width:92px;padding:4px}
       .rc-view-row .pcard .pt-ovl .ot{font-size:.76rem}
@@ -217,6 +268,8 @@
       /* 오버레이: 오픈전(회색) / 모집중 시간창(구매마감 카운트다운, 라이브) */
       .pcard .pt-ovl{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px;text-align:center}
       .pcard .pt-ovl.pre{background:rgba(24,30,45,.62);backdrop-filter:grayscale(1)}
+      /* 결정 467: 아주 좁은 폰(≤360 · 2열 카드 폭 ≈137px)은 오른쪽 위 배지가 두 줄로 접혀 가운데 「지금 참여 가능」 알약·카운트다운을 덮었다 — 그 폭에서만 오버레이 글을 사진 아래쪽으로 */
+      @media(max-width:360px){.pcards-grid .pcard .pt-ovl.now{justify-content:flex-end;padding-bottom:10px}}
       .pcard .pt-ovl.now{background:linear-gradient(180deg,rgba(10,16,30,.26),rgba(10,16,30,.64))}
       .pcard .pt-ovl .ol{font-size:.6rem;font-weight:700;color:rgba(255,255,255,.86);letter-spacing:.04em}
       .pcard .pt-ovl .lab{font-size:.62rem;font-weight:800;color:rgba(255,255,255,.92)}
@@ -358,7 +411,8 @@
       .cae-btn.pri{background:linear-gradient(135deg,#3182f6,#1b64da);color:#fff;flex:1}
       .cae-btn.gho{background:#EEF1F7;color:#4B5563}
       .cae-note{font-size:.64rem;color:#9CA3AF;margin-top:3px}
-      .cae-toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);z-index:100001;background:#111827;color:#fff;
+      .cae-toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:100001;   /* 결정 469: 알림은 화면 한가운데 */
+        background:#111827;color:#fff;
         font-size:.8rem;font-weight:700;border-radius:10px;padding:10px 16px;max-width:86vw;box-shadow:0 4px 16px rgba(0,0,0,.3)}
       .cae-toast.err{background:#DC2626}
       /* ★ 재참여(재구매) 기간 안내 — 썸네일 하단 띠(시안 A, 사용자 확정 2026-08-24).
@@ -371,18 +425,48 @@
         border-radius:99px;padding:1px 8px;flex-shrink:0}
       .pcard .pt-sash.ready{background:linear-gradient(0deg,rgba(11,122,91,.88),rgba(18,184,134,.72))}
       .pcard .pt-sash.ready .ps-t{color:#fff;font-size:.64rem;font-weight:900}
+      /* 결정 441 — 카드 제목은 진짜 링크(길게 눌러 새 탭 · 화면 읽기 프로그램). 모양은 제목 글자 그대로, 키보드로 올 때만 테두리 */
+      .pcard .ptitle a{color:inherit;text-decoration:none;display:inline}
+      .pcard .ptitle a:focus-visible{outline:2px solid #3182f6;outline-offset:2px;border-radius:4px}
+      .pcard .pbtn[tabindex="-1"]:focus-visible{outline:2px solid #3182f6;outline-offset:2px}
+      /* 결정 454 — 공고 화면 머리 카드 글자·누르는 곳 하한 (남은화면 점검 B · L12·L13)
+         공고 화면 머리 카드(#preCard)는 .pcards-grid 밖이라 아래 441 하한이 안 닿았다(9~10.9px 글자 · 리본·배지·「오늘 구매마감까지」 등) → 같은 값(.69rem)을 #preCard 범위로.
+         리뷰어 카드 [참여하기]는 누르는 자리 40px 이상(::after · 보이는 높이는 홈 30px · 공유 목록 33px 그대로). 관리자 격자(.pc-admin)는 :not 으로 제외 — 직원 화면 불변. ★ 이 값을 낮추지 않는다(완화 금지 — 결정 454). */
+      #preCard .pcard .pt-badge, #preCard .pcard .pt-ribbon, #preCard .pcard .pt-pop, #preCard .pcard .pt-ovl .ol,
+      #preCard .pcard .pt-ovl .lab, #preCard .pcard .pt-ovl .live-pill, #preCard .pcard .pt-live, #preCard .pcard .pt-fee,
+      #preCard .pcard .pmeta, #preCard .pcard .pg-row, #preCard .pcard .pg-lb, #preCard .pcard .pg-vl,
+      #preCard .pcard .pnote, #preCard .pcard .poptchip, #preCard .pcard .ppausechip{font-size:.69rem !important}
+      /* [참여하기] — 보이는 높이는 그대로(홈 30px · 공유 목록 33px · 카드가 길어지지 않게), 누르는 자리(::after)만 위아래 6px 씩 넓혀 40px 이상 */
+      .pcards-grid:not(.pc-admin) .pcard .pbtn{position:relative}
+      .pcards-grid:not(.pc-admin) .pcard .pbtn::after{content:"";position:absolute;left:0;right:0;top:-6px;bottom:-6px}
+      /* /결정 454 */
+      /* 결정 441 — 리뷰어 카드 글자 하한(모집안내 점검 M7): 9~10px 글자를 손가락으로 읽기 어렵다 → 11px(.69rem) 이상.
+         ★ 관리자 격자(.pc-admin)는 :not 으로 제외 — 직원 화면 불변. 위의 기존 규칙은 그대로 두고 아래에서 덮는다(행 보기 규칙도 이긴다). */
+      .pcards-grid:not(.pc-admin) .pcard .pt-badge{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-ribbon{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-pop{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-ovl .ol{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-ovl .lab{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-ovl .live-pill{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-live{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pmeta{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pg-row{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pnote{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-sash.lock .ps-t{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-sash.lock .ps-d{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .pt-sash.ready .ps-t{font-size:.69rem}
+      .pcards-grid:not(.pc-admin) .pcard .ppausechip{font-size:.69rem !important}
+      .pcards-grid:not(.pc-admin) .pcard .poptchip{font-size:.69rem !important}
     `;
     document.head.appendChild(st);
   }
 
-  /** 'YYYY-MM-DD'가 아닌 일반 ISO 일시 → 'M/D(요일)'(요일만 로컬 규칙, 시각은 버림).
+  /** 'YYYY-MM-DD'가 아닌 일반 ISO 일시 → 'M/D(요일)'(한국 날짜 · 시각은 버림).
    *  재참여 가능일은 "참여 시각 + N일"이라 시:분까지 있는데, 안내 문구엔 날짜만 필요하다. */
   function _fmtDateKo(iso) {
-    if (!iso) return '';
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return '';
-    const yo = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()];
-    return (d.getMonth() + 1) + '/' + d.getDate() + '(' + yo + ')';
+    const d = _kst(iso);   // ★ 결정 434 — 재참여 가능일도 한국 날짜
+    if (!d) return '';
+    return d.mo + '/' + d.d + '(' + _YO[d.dow] + ')';
   }
 
   /** 참여형 카드 1장 HTML. c = /api/campaign/list 의 참여형 행.
@@ -391,14 +475,40 @@
    *  모집중(시간창 안)은 썸네일 중앙 "오늘 구매마감까지" 카운트다운(cutoffAt), 오픈전은 "오픈까지"(opensAt). */
   /** ★ 결정 259: 공고 전체 품절 멈춤 — 공개 목록은 soldoutPaused(서버 스위치 반영), 관리자 목록은 원본 칸. */
   function _soldoutPaused(c) { return !!(c && (c.soldoutPaused === true || c.soldout_paused_at)); }
+  /** 재참여(재구매) 기간 — 이 리뷰어의 고를 수 있는 명의(login_only 제외)가 **모두** 잠겼나.
+   *  값은 서버(GET /my-repurchase-status → 화면이 c.repurchase 로 붙임)가 준다. 없으면(조회 전·옛 서버) false. */
+  function _repurchaseLocked(c) {
+    const accts = (c && c.repurchase && Array.isArray(c.repurchase.accounts)) ? c.repurchase.accounts : [];
+    const usable = accts.filter(a => a && a.status !== 'login_only');
+    return usable.length > 0 && usable.every(a => a.status === 'locked');
+  }
+  /**
+   * ★★ 결정 432(모집안내 점검 M3·L1) — 「지금 이 사람이 이 카드로 할 수 있는 일」 **한 곳**.
+   *   'join'            지금 참여할 수 있다(서버 상태 open · 품절 멈춤 아님 · 재참여 잠금 아님)
+   *   'paused'          품절로 잠시 멈춤(결정 259 — 서버 apply 가 campaign_paused 로 막는다)
+   *   'repurchase_wait' 재참여 대기(모든 명의가 재참여 기간 안 — 서버 apply 가 repurchase_window 로 막는다)
+   *   그 밖             서버 상태 그대로(preopen · cutoff · daily_done · soft_full · closed · weekend_unpublished …)
+   * 사진 위 「● 지금 구매 가능」 띠 · 아래 버튼 · 「바로참여」 표시 · 목록 정렬 등급이 **이 값 하나**를 본다 —
+   * 종전엔 띠는 state 만, 버튼은 멈춤·잠금까지, 정렬은 멈춤만 봐서 한 카드가 「지금 구매 가능」+「재참여 대기 중」을 함께 말했다.
+   * ★ 관리자 카드(admin)는 종전대로 서버 상태만 본다(집계 화면 — 품절은 _pauseChip 이 따로 말한다 · 직원 화면 불변).
+   */
+  function reviewerNow(c, o) {
+    if (!c) return '';
+    const st = c.state || '';
+    if (st !== 'open') return st;
+    if (o && o.admin) return 'join';
+    if (_soldoutPaused(c)) return 'paused';
+    if (_repurchaseLocked(c)) return 'repurchase_wait';
+    return 'join';
+  }
   /** ★ 결정 389 — 「원본 오더 삭제됨」 한 줄(관리자 카드 · 공고 수정 창이 같은 조각을 쓴다 — 문구 사본 0).
    *  모양·글자 = 홈 작업 목록의 같은 표시(workdesk 상태 칸 · 결정 254): 빨간 굵은 작은 글자, 배경 없음.
    *  값(sod) = 서버가 **직원 응답에만** 싣는 { deletedAt } — 지운 직원 이름은 오지도 않고 그리지도 않는다.
    *  값이 없으면 '' (옛 서버·조회 실패·해당 없음 = 아무것도 그리지 않는다). */
   function _sourceOrderDeletedHtml(sod, o) {
     if (!sod) return '';
-    const d = sod.deletedAt ? new Date(sod.deletedAt) : null;
-    const at = d && !isNaN(d) ? `${d.getMonth() + 1}/${d.getDate()}` : '';
+    const d = sod.deletedAt ? _kst(sod.deletedAt) : null;   // ★ 결정 434 — 한국 날짜
+    const at = d ? `${d.mo}/${d.d}` : '';
     const archived = !!(o && o.archived);
     const tip = `이 공고의 원본 오더가 삭제됐습니다${at ? '(' + at + ')' : ''}. 인트라넷에서 오더를 고쳐도 더 이상 이 공고에 반영되지 않습니다`
       + (archived ? '.' : ' — 공고는 보관하기 전까지 그대로 남으니, 필요 없으면 카드 [⋯] → [📦 보관]으로 내리세요.');
@@ -413,6 +523,7 @@
     const opts = (c && c.options) || [];
     if (!opts.length) return '';
     if (c.work_kind === 'booking') return '';   // 📅 결정 409: 예약 공고는 매장 하나 — 고를 것은 날짜(공고 화면 날짜 칸)
+    if (c.work_kind === 'receipt') return '';   // 🧾 결정 434: 영수증리뷰도 매장 하나 — 남은 수는 영수증 칩이 말한다
     const open = opts.filter(o => o.status === 'open').length;
     // ★ 결정 212: 순차진행의 대기(waiting) 선택지는 마감이 아니다 — "N종 마감"에 세지 않는다.
     // ★ 결정 229: 품절로 잠시 멈춘(paused) 선택지도 마감이 아니다 — 따로 센다(담당자가 다시 열 수 있다).
@@ -715,6 +826,7 @@
     const isClosed = c.state === 'closed' || c.status === 'closed';
     const isPre = c.state === 'preopen';
     const isDaily = c.state === 'daily_done';
+    const now = reviewerNow(c, { admin });   // ★ 결정 432 — 띠·버튼·「바로참여」가 이 값 하나를 본다
     const quota = Number(c.dailyQuota) || 0;
     const today = Number(c.todayCount) || 0;
     // ★★ 표 기준 오늘 참여(사용자 확정 2026-08-10, B안) — **관리자 카드에서만** 이 값을 쓴다.
@@ -735,9 +847,12 @@
     const isFull = quota > 0 && today >= quota;
     const pct = quota > 0 ? Math.max(3, Math.min(100, Math.round((today / quota) * 100))) : 0;
 
+    // ★ 결정 443 — 사진 주소가 있으면 <img> + 숨은 대체 칸(실패하면 .pthumb.pt-miss 가 켠다), 아예 없으면 같은 회색 칸 + 같은 쇼핑백 그림(글자 없음).
+    //   종전엔 사진 없음 = 🛍️ 이모지(기기마다 모양이 다름)였고 못 불러온 사진은 설명 없는 빈 칸 + 깨진 아이콘이었다.
     const thumbInner = c.thumbnail_url
-      ? `<img class="pt-img"${_ptImgAttrs(c.thumbnail_url)} alt="" loading="lazy">`
-      : `<div class="pt-ph">🛍️</div>`;
+      ? `<img class="pt-img"${_ptImgAttrs(c.thumbnail_url)} alt="" width="400" height="400" loading="lazy" decoding="async"><div class="pt-fb">${_FB_ICO}<span class="fb-t">사진을 불러오지<br>못했어요</span></div>`
+      : `<div class="pt-ph">${_FB_ICO}<span class="fb-t">사진 없는 공고</span></div>`;
+    const thumbCls = (c.thumbnail_url && _thumbDead[c.thumbnail_url] ? ' pt-miss' : '');
     // 인기상품만 관리자에게 ON/OFF로 제공한다. 별표 우선노출은 제거됐다.
     const popToggle = c.participation_mode && (admin || _realAdminTok())
       ? `<button type="button" class="pt-pop-toggle${c.is_popular === true ? ' on' : ''}" title="${c.is_popular === true ? '인기 설정 해제' : '인기 설정'}"
@@ -752,7 +867,9 @@
       // 💬 결정 321: Q&A체험단 배지(확정 2) — 같은 자리·같은 규칙(정확 일치)
       : c.work_kind === 'qna' ? `<span class="pt-badge" style="background:#1b64da;color:#fff">Q&amp;A</span>`
       // 📅 결정 409: 네이버예약리뷰 배지 — 같은 자리·같은 규칙(정확 일치)
-      : c.work_kind === 'booking' ? `<span class="pt-badge" style="background:#03C75A;color:#fff">📅 네이버 예약</span>` : '';
+      : c.work_kind === 'booking' ? `<span class="pt-badge" style="background:#03C75A;color:#fff">📅 네이버 예약</span>`
+      // 🧾 결정 434: 영수증리뷰 배지 + 남은 영수증(서버 receiptLeft = 아직 아무에게도 안 간 장 · 숫자만)
+      : c.work_kind === 'receipt' ? `<span class="pt-badge" style="background:#0f766e;color:#fff">🧾 영수증리뷰</span>${typeof c.receiptLeft === 'number' && Number.isFinite(c.receiptLeft) ? `<span class="pt-badge" style="background:#ecfdf5;color:#065f46">영수증 ${Number(c.receiptLeft)}장 남음</span>` : ''}` : '';
     const badges = (channel || c.delivery_type || crChip || blogChip)
       ? `<div class="pt-badges">${blogChip}${channel ? `<span class="pt-badge ch">${_esc(channel)}</span>` : ''}${c.delivery_type ? `<span class="pt-badge dl">${_esc(_dlBadge(c.delivery_type))}</span>` : ''}${crChip}</div>`
       : '';
@@ -760,7 +877,7 @@
     // 오늘 마감 카드는 썸네일 가운데 카운트다운 오버레이가 같은 말을 하므로 리본을 겹치지 않는다
     const dailyOverlay = isDaily && !!c.reopensAt;
     const ribbon = isDraft ? `<span class="pt-ribbon draftr">임시저장</span>`
-                 : (isDaily && !dailyOverlay) ? `<span class="pt-ribbon done">금일 모집완료</span>`
+                 : (isDaily && !dailyOverlay) ? `<span class="pt-ribbon done">오늘 마감</span>`
                  : isClosed ? `<span class="pt-ribbon closedr">모집 종료</span>` : '';
     // 리뷰어 홈에서만 쓰는 인라인 수정 칩 — 관리자 페이지는 하단 액션 바에 [수정]이 있어 불필요
     const editChip = (!admin && _adminTok())
@@ -815,10 +932,11 @@
     } else if (isDaily && c.reopensAt) {
       // 오늘 마감 = 썸네일을 덮어 회색으로 낮추고 가운데에 다시 열릴 때까지를 흰 글씨로 센다.
       // ★ 기준은 `reopensAt`(다음 오픈) — `opensAt`은 **오늘의** 오픈 시각이라 이미 지났다(카운트다운 0 고착).
-      overlay = `<div class="pt-ovl pre"><span class="ol">오늘 모집 완료</span><span class="ot" data-camp-countdown="${_esc(c.reopensAt)}">--:--:--</span><span class="ol">${_esc(_fmtOpenWhen(c.reopensAt))} 다시 오픈</span></div>`;
-    } else if (c.state === 'open' && c.cutoffAt) {
+      overlay = `<div class="pt-ovl pre"><span class="ol">오늘 마감</span><span class="ot" data-camp-countdown="${_esc(c.reopensAt)}">--:--:--</span><span class="ol">${_esc(_fmtOpenWhen(c.reopensAt))} 다시 오픈</span></div>`;
+    } else if (now === 'join' && c.cutoffAt) {
+      // ★ 결정 432: 품절 멈춤·재참여 대기 카드엔 「지금 구매 가능」 띠를 그리지 않는다(아래 버튼과 같은 말 — 한 카드 한 말).
       // 💬 결정 321: Q&A 는 구매가 없다 — 같은 카운트다운, 말만 "참여·신청"
-      overlay = `<div class="pt-ovl now"><span class="live-pill"><span class="dot"></span>${(c.work_kind === 'qna' || c.work_kind === 'booking') ? '지금 참여 가능' : '지금 구매 가능'}</span><span class="lab">${(c.work_kind === 'qna' || c.work_kind === 'booking') ? '오늘 신청마감까지' : '오늘 구매마감까지'}</span><span class="ot" data-camp-countdown="${_esc(c.cutoffAt)}">--:--:--</span></div>`;
+      overlay = `<div class="pt-ovl now"><span class="live-pill"><span class="dot"></span>${(c.work_kind === 'qna' || c.work_kind === 'booking' || c.work_kind === 'receipt') ? '지금 참여 가능' : '지금 구매 가능'}</span><span class="lab">${(c.work_kind === 'qna' || c.work_kind === 'booking' || c.work_kind === 'receipt') ? '오늘 신청마감까지' : '오늘 구매마감까지'}</span><span class="ot" data-camp-countdown="${_esc(c.cutoffAt)}">--:--:--</span></div>`;
     }
 
     // ★ 재참여(재구매) 기간 안내(사용자 확정 2026-08-24) — 리뷰어 개인별. 관리자 카드는 집계
@@ -833,7 +951,7 @@
     const repLocked = repUsable.filter(a => a.status === 'locked');
     const repUnknown = repUsable.filter(a => a.status === 'unknown');
     let repurchaseSash = '';
-    const repurchaseLocked = !admin && repUsable.length > 0 && repUsable.every(a => a.status === 'locked');
+    const repurchaseLocked = !admin && _repurchaseLocked(c);   // 판정은 reviewerNow 와 같은 함수(사본 0)
     if (!admin && repReady.length) repurchaseSash = `<div class="pt-sash ready"><span class="ps-t">✅ ${(repReady[0].type === 'sub' ? '타계정 ' : '본계정 ') + _esc(repReady[0].displayName || '')}로 재참여 가능</span></div>`;
     else if (!admin && repUnknown.length) repurchaseSash = '<div class="pt-sash lock"><span class="ps-t">타계정 참여 시 재참여 이력 확인</span></div>';
     else if (repurchaseLocked) {
@@ -845,7 +963,7 @@
     }
 
     const timeTxt = (c.opensAt && c.closesAt) ? _fmtHM(c.opensAt) + '~' + _fmtHM(c.closesAt)
-                  : (c.time_range ? c.time_range : (c.participation_mode && !c.opensAt ? '자율주문' : ''));
+                  : (c.time_range ? c.time_range : (c.participation_mode && !c.opensAt && c.work_kind !== 'receipt' && c.work_kind !== 'booking' ? '자율주문' : ''));   // ★ 결정 455(L2) — 영수증·예약은 주문이 없는 종류라 「자율주문」을 붙이지 않는다
     const timeIcon = (c.opensAt && c.closesAt) ? '🕑' : '⏱';
 
     // 비관리자 게이지 — 관리자 계정으로 보는 중이면 표 기준 숫자로 그린다(작업보드 툴바와 동기화).
@@ -854,7 +972,7 @@
     const pubFull = quota > 0 && pubN >= quota;
     const pubPct = quota > 0 ? Math.max(3, Math.min(100, Math.round((pubN / quota) * 100))) : 0;
     let gauge = (!isPre && !isClosed && quota > 0)
-      ? `<div class="pgauge${pubFull ? ' full' : ''}"${todayFilled != null ? ` title="작업표에 오늘 채워진 줄 ${pubN}명 / 오늘 정원 ${quota}명 · 공고를 거쳐 확정된 건 ${today}명"` : ''}><div class="pg-row"><span class="pg-lb">${isDaily ? '오늘 모집' : '모집 현황'}</span><span class="pg-vl"><b>${pubN}</b> / ${quota}명${isDaily ? ' 완료' : ''}</span></div><div class="pg-track"><div class="pg-fill" style="width:${pubPct}%"></div></div></div>`
+      ? `<div class="pgauge${pubFull ? ' full' : ''}"${todayFilled != null ? ` title="작업표에 오늘 채워진 줄 ${pubN}명 / 오늘 정원 ${quota}명 · 공고를 거쳐 확정된 건 ${today}명"` : ''}><div class="pg-row"><span class="pg-lb">오늘 모집</span><span class="pg-vl"><b>${pubN}</b> / ${quota}명${isDaily ? ' 완료' : ''}</span></div><div class="pg-track"><div class="pg-fill" style="width:${pubPct}%"></div></div></div>`
       : '';
     if (admin) {
       // [작업보드] 바로가기 — 게이지 유무·상태와 무관하게 **같은 자리**에 둔다(두 갈래 공용 조각)
@@ -932,27 +1050,38 @@
     const restDay = c.stateReason === 'rest_day';
     const ended = c.stateReason === 'schedule_ended';
     let footer = '';
-    if (c.state === 'open' && _soldoutPaused(c)) {
+    if (now === 'paused') {
       // ★ 결정 259: 서버(apply 게이트)가 막는다 — 버튼도 그 사실을 보여준다(열려 보이는데 눌러도 거부 금지).
       footer = `<button type="button" class="pbtn off">품절로 잠시 멈춤</button><div class="pnote">다시 열리면 참여할 수 있어요</div>`;
-    } else if (c.state === 'open' && repurchaseLocked) {
+    } else if (now === 'repurchase_wait') {
       // ★ 참여는 실제로 서버(apply 게이트)에서 막히므로, 버튼도 그 사실을 보여준다 —
       //   안 그러면 "카드는 열려 보이는데 눌러도 거부"라는 헷갈리는 상태가 된다.
       footer = `<button type="button" class="pbtn off">재참여 대기 중</button><div class="pnote">재참여 가능일 이후 다시 참여할 수 있어요</div>`;
-    } else if (c.state === 'open') footer = isBlogCard
+    } else if (now === 'join') footer = isBlogCard
       ? `<button type="button" class="pbtn go">신청하기</button><div class="pnote">블로그 주소 제출 → 관리자 승인 후 구매 진행</div>`
       : c.work_kind === 'qna'
         ? `<button type="button" class="pbtn go">참여하기</button><div class="pnote">구매 없음 · 문의 등록 후 캡처 제출</div>`
         : c.work_kind === 'booking'
           ? `<button type="button" class="pbtn go">참여하기</button><div class="pnote">날짜 골라 네이버 예약 · 방문 후 리뷰</div>`
-          : `<button type="button" class="pbtn go">참여하기</button>`;
+          : c.work_kind === 'receipt'
+            ? `<button type="button" class="pbtn go">참여하기</button><div class="pnote">참여하면 영수증 1장 · 매장 방문 후 영수증 리뷰</div>`
+            : `<button type="button" class="pbtn go">참여하기</button>`;
     else if (weekendUnpublished) footer = `<button type="button" class="pbtn off">${_esc(_closedLabel(c))}</button><div class="pnote">${_esc(c.stateMessage || (_closedLabel(c) + ' · 다음 진행일 재개'))}</div>`;
-    else if (c.state === 'cutoff') footer = `<button type="button" class="pbtn off">오늘 참여 마감</button><div class="pnote">진행 중인 분은 ${_fmtHM(c.closesAt)}까지 제출</div>`;
+    else if (c.state === 'cutoff') footer = `<button type="button" class="pbtn off">오늘 마감</button><div class="pnote">진행 중인 분은 ${_fmtHM(c.closesAt)}까지 제출</div>`;
     else if (ended) footer = `<button type="button" class="pbtn off">모집 종료</button><div class="pnote">${_esc(_fmtMD(c.endDate))} 일정이 끝났어요</div>`;
     else if (restDay) footer = `<button type="button" class="pbtn off">오늘은 진행 없음</button><div class="pnote">${c.nextWorkDate ? '다음 진행일 ' + _esc(_fmtMD(c.nextWorkDate)) : '다음 진행일 안내 예정'}</div>`;
     // ★ '내일'을 문구에 박아 두면 주말 제외·0명 조절 공고에서 거짓이 된다 — reopensAt(서버 판정) 우선.
-    else if (isDaily) footer = `<button type="button" class="pbtn off">오늘은 마감</button><div class="pnote">${c.reopensAt ? _esc(_fmtOpenLabel(c.reopensAt)) : (c.opensAt ? '내일 ' + _fmtHM(c.opensAt) + ' 오픈' : '내일 다시 오픈')}</div>`;
-    else if (c.state === 'soft_full') footer = `<button type="button" class="pbtn off">잔여 대기 중</button>`;
+    else if (isDaily) footer = `<button type="button" class="pbtn off">오늘 마감</button><div class="pnote">${c.reopensAt ? _esc(_fmtOpenLabel(c.reopensAt)) : (c.opensAt ? '내일 ' + _fmtHM(c.opensAt) + ' 오픈' : '내일 다시 오픈')}</div>`;
+    else if (c.state === 'soft_full' && (c.stateReason === 'receipt_full' || c.work_kind === 'receipt')) footer = `<button type="button" class="pbtn off">마감</button><div class="pnote">영수증이 모두 나갔어요</div>`;   // 🧾 결정 434
+    else if (c.state === 'soft_full') footer = `<button type="button" class="pbtn off">잔여 대기 중</button><div class="pnote">자리가 나면 다시 열려요</div>`;   // 결정 441(L2): 무엇을 기다리는지
+
+    // ★ 결정 441(M7): 카드 안 단추(리뷰어 카드만)는 화면 읽기 프로그램이 「참여하기 단추」만 줄줄이 읽지 않게 공고 제목을 이름에 넣고,
+    //   탭 키 순서는 제목 링크가 맡는다(같은 곳으로 가는 단추까지 서면 카드마다 두 번 선다). 눌러서 가는 동작은 종전(카드 전체 클릭) 그대로.
+    if (!admin && footer) {
+      const _ttl = _esc(c.title || '(제목 없음)');
+      footer = footer.replace(/<button type="button" class="(pbtn [a-z]+)">([^<]*)<\/button>/g,
+        (m, cls, label) => `<button type="button" class="${cls}" tabindex="-1" aria-label="${label} — ${_ttl}">${label}</button>`);
+    }
 
     if (admin) {
       // 관리자: 카드 본문을 눌러도 이동하지 않는다(작업은 하단 액션 바로 명시적으로).
@@ -969,7 +1098,7 @@
       <article class="pcard${isClosed && !isDraft ? ' is-closed' : ''}${isDaily ? ' is-dim' : ''}${isDraft ? ' pc-draft' : ''}${delMode ? ' pc-del' : ''}${picked ? ' pc-picked' : ''}"
            data-camp-id="${_esc(c.id)}" style="cursor:default">
         ${delOvl}
-        <div class="pthumb">${thumbInner}${overlay}${badges}${topleft}</div>
+        <div class="pthumb${thumbCls}${overlay ? ' pt-hasovl' : ''}">${thumbInner}${overlay}${badges}${topleft}</div>
         <div class="pbody">
           <h3 class="ptitle">${_esc(c.title || '(제목 없음)')}</h3>${sodHtml ? `
           <div class="pt-sodrow" style="margin:-2px 0 4px;line-height:1.3">${sodHtml}</div>` : ''}
@@ -982,14 +1111,16 @@
         </div>
       </article>`;
     }
+    // ★ 결정 432(L1): 초록 「바로참여」는 지금 바로 참여할 수 있는 카드(now==='join')에만 — 종료·오늘 마감·오픈 전·멈춤·재참여 대기엔 없다.
+    //   블로그 「승인제」는 종류를 말하는 글자라 그대로. 관리자 카드는 종전 그대로.
     return `
       <article class="pcard${isClosed ? ' is-closed' : ''}${isDaily ? ' is-dim' : ''}" data-camp-id="${_esc(c.id)}"
            onclick="location.href='campaign.html?id=${encodeURIComponent(c.id)}'">
-        <div class="pthumb">${thumbInner}${overlay}${badges}${topleft}${repurchaseSash}${editChip}${moChip}</div>
+        <div class="pthumb${thumbCls}${overlay ? ' pt-hasovl' : ''}">${thumbInner}${overlay}${badges}${topleft}${repurchaseSash}${editChip}${moChip}</div>
         <div class="pbody">
-          <h3 class="ptitle">${_esc(c.title || '(제목 없음)')}</h3>
+          <h3 class="ptitle"><a href="campaign.html?id=${encodeURIComponent(c.id)}" onclick="event.stopPropagation()">${_esc(c.title || '(제목 없음)')}</a></h3>
           ${c.nowRecruiting ? `<div class="pt-now" style="font-size:.74rem;font-weight:700;color:#1D4ED8;margin:-2px 0 4px">지금 모집: ${_esc(c.nowRecruiting)}</div>` : ''}
-          <div class="pmeta">${timeTxt ? `<span>${timeIcon} ${_esc(timeTxt)}</span>` : ''}<span class="pt-live">${isBlogCard ? '승인제' : '바로참여'}</span>${fee ? `<span class="pt-fee">💰 ${_esc(fee)}</span>` : ''}</div>
+          <div class="pmeta">${timeTxt ? `<span>${timeIcon} ${_esc(timeTxt)}</span>` : ''}${isBlogCard ? '<span class="pt-live">승인제</span>' : (now === 'join' ? '<span class="pt-live">바로참여</span>' : '')}${fee ? `<span class="pt-fee">💰 ${_esc(fee)}</span>` : ''}</div>
           ${_optChip(c)}
           ${gauge}
           ${footer}
@@ -1006,11 +1137,12 @@
    *
    * 등급 0 지금 참여 가능 / 1 곧 열림·잔여 대기 / 2 오늘 마감(내일 다시 오픈) / 3 완전 종료
    */
-  const _AVAIL_RANK = { open: 0, preopen: 1, soft_full: 1, cutoff: 2, daily_done: 2, weekend_unpublished: 2, closed: 3 };
+  // ★ 결정 259·432: 품절로 멈춘 공고·재참여 대기 공고는 지금 참여할 수 없다 — 오늘 마감과 같은 등급(2).
+  //   등급 재료 = reviewerNow(카드의 띠·버튼과 같은 함수). open 은 reviewerNow 가 join/paused/repurchase_wait 로 나눈다.
+  const _AVAIL_RANK = { open: 0, join: 0, preopen: 1, soft_full: 1, paused: 2, repurchase_wait: 2, cutoff: 2, daily_done: 2, weekend_unpublished: 2, closed: 3 };
   function sortByAvailability(list) {
     return (list || [])
-      // ★ 결정 259: 품절로 멈춘 공고는 지금 참여할 수 없다 — 오늘 마감과 같은 등급(2)
-      .map((c, i) => ({ c, i, r: (c && c.state === 'open' && _soldoutPaused(c)) ? 2 : (_AVAIL_RANK[c && c.state] != null ? _AVAIL_RANK[c.state] : 1) }))
+      .map((c, i) => { const k = reviewerNow(c); return { c, i, r: _AVAIL_RANK[k] != null ? _AVAIL_RANK[k] : 1 }; })
       .sort((a, b) => (a.r - b.r) || (a.i - b.i))   // 안정 정렬(원래 순서를 tie-break로)
       .map(x => x.c);
   }
@@ -1134,7 +1266,7 @@
        리뷰 내역·리뷰 제출·리뷰비 입금 경로(search.service·reviewer.routes·payment.service·submit.routes)에는
        보관 필터가 **한 곳도 없다** — 이 문장이 그 사실을 그대로 말해야 한다. */
     const msg = archived
-      ? '이 공고를 보관할까요?\n\n· 리뷰어 공고 목록에서 빠지고 새 참여 신청이 닫힙니다\n· 이미 참여한 리뷰어는 영향 없습니다 — 리뷰 내역·리뷰 제출·리뷰비 입금 모두 그대로 진행됩니다\n· [⋯] → [↩ 보관 해제]로 언제든 되돌릴 수 있습니다'
+      ? '이 공고를 보관할까요?\n\n· 리뷰어 공고 목록에서 빠지고 새 참여 신청이 닫힙니다\n· 이미 참여한 리뷰어는 영향 없습니다 — 리뷰내역·리뷰제출·리뷰비 입금 모두 그대로 진행됩니다\n· [⋯] → [↩ 보관 해제]로 언제든 되돌릴 수 있습니다'
       : '보관을 해제할까요?\n\n공고 상태(게시/임시저장/마감)대로 목록에 다시 나타납니다.';
     if (typeof window !== 'undefined' && window.confirm && !window.confirm(msg)) return;
     try {
@@ -1149,12 +1281,22 @@
       if (typeof window.loadRecruitList === 'function') await window.loadRecruitList();
       else if (typeof window.loadRecruitPreview === 'function') await window.loadRecruitPreview();
     } catch (e) {
-      _toast(e.message, true);
+      _toast(_ccFail(archived ? '보관하지 못했습니다' : '보관을 해제하지 못했습니다', e), true);
     }
   }
 
+  // 결정 472: 실패 문장은 api.js apiFailText 한 벌(「앞말 — 쉬운 이유 (원래 코드)」) — 없으면(검사 샌드박스 등) 「앞말 — 원문」
+  function _ccFail(p, src, fb) {
+    if (typeof apiFailText === 'function') return apiFailText(p, src, fb);
+    var m = src == null ? '' : (typeof src === 'string' ? src : (src.message || src.error || '')); m = m || fb || '';
+    return p ? p + (m ? ' — ' + m : '') : String(m);
+  }
+  // 결정 472: 실패 alert 도 작업보드 오류 창으로 — 없는 화면은 종전 alert
+  function _ccErr(m) { if (typeof window !== 'undefined' && typeof window.toastErr === 'function') return window.toastErr(String(m == null ? '' : m)); alert(m); }
   function _toast(msg, isErr) {
     _injectStyles();
+    // 결정 469: 직원 작업보드에 실려 있으면 실패는 그 화면의 오류 창 한 벌로([확인]을 눌러야 닫힘)
+    if (isErr && typeof window !== 'undefined' && typeof window.toastErr === 'function') { window.toastErr(String(msg == null ? '' : msg)); return; }
     const t = document.createElement('div');
     t.className = 'cae-toast' + (isErr ? ' err' : '');
     t.textContent = msg;
@@ -1347,7 +1489,7 @@
       } else {
         _toast((j && j.hint) || '상품 정보를 가져오지 못했습니다. 수동 입력하세요.', true);
       }
-    } catch (e) { _toast('가져오기 실패: ' + e.message, true); }
+    } catch (e) { _toast(_ccFail('가져오기 실패', e), true); }
   }
 
   async function openAdminEdit(id) {
@@ -1362,7 +1504,7 @@
       if (!r.ok || !j.ok) throw new Error(j.error || '조회 실패');
       data = j.data;
     } catch (e) {
-      _toast('공고 조회 실패: ' + e.message, true);
+      _toast(_ccFail('공고 조회 실패', e), true);
       return;
     }
     // 공개 화이트리스트 응답(sort_order 없음) = 토큰 만료/무효 — 부분 프리필로 저장하면 오염되므로 차단
@@ -1458,7 +1600,7 @@
       _toast('저장되었습니다 — 관리자 대시보드와 동기화 완료. [닫기]로 닫으세요.');
       if (typeof _onNeedRefresh === 'function') { try { _onNeedRefresh(); } catch (_) { /* noop */ } }
     } catch (e) {
-      _toast(e.message, true);
+      _toast(_ccFail('저장 실패', e), true);
     } finally {
       btn.disabled = false; btn.textContent = '저장';
     }
@@ -1494,7 +1636,7 @@
           .forEach(b => { b.classList.toggle('on', on === true); b.textContent = on ? '🔥 ON' : '🔥 OFF'; });
       }
     } catch (e) {
-      alert('인기 설정 실패: ' + (e && e.message ? e.message : e));
+      _ccErr(_ccFail('인기 설정 실패', e));
     }
   }
 
@@ -1578,7 +1720,7 @@
 
   /** 공고 id로 외부모집 수동제출 모달 열기(카드 칩·로그 팝업 공용) */
   async function openManualOrder(id) {
-    if (!window.ManualOrder) { alert('수동제출 모듈을 불러오지 못했습니다. 새로고침해 주세요.'); return; }
+    if (!window.ManualOrder) { _ccErr('수동제출 모듈을 불러오지 못했습니다 — 새로고침해 주세요.'); return; }
     const tok = _realAdminTok();
     if (!tok) { alert('관리자 로그인이 필요합니다.'); return; }
     // 공개 목록 응답엔 연결 탭이 없다 → 관리자 조회로 보충(작업보드 바로가기와 같은 헬퍼)
@@ -1594,5 +1736,5 @@
     });
   }
 
-  window.CampCards = { renderInto, cardHtml, sourceOrderDeletedHtml: _sourceOrderDeletedHtml, seedThumbs, gridHtml, _more, _closeMenu, toggleArchive, setServerNow, startTicker, _fmtCountdown, _fmtHM, _fmtOpenLabel, _fmtMD, serverNow: _now, _onCardClick, openAdminEdit, togglePopular, openManualOrder, openWorkdesk, sortByAvailability, qnaFirst, initChipMarquee: _initChipMarquee, needsFieldCleanup: _campNeedsFieldCleanup, _caeCarry };
+  window.CampCards = { kst: _kst, renderInto, cardHtml, sourceOrderDeletedHtml: _sourceOrderDeletedHtml, seedThumbs, gridHtml, _thumbMiss, _thumbOk, _more, _closeMenu, toggleArchive, setServerNow, startTicker, _fmtCountdown, _fmtHM, _fmtOpenLabel, _fmtMD, serverNow: _now, _onCardClick, openAdminEdit, togglePopular, openManualOrder, openWorkdesk, sortByAvailability, qnaFirst, initChipMarquee: _initChipMarquee, needsFieldCleanup: _campNeedsFieldCleanup, _caeCarry, reviewerNow };
 })();

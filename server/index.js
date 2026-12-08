@@ -48,11 +48,15 @@ const REQUIRED_SCHEMA = [
     'created_at'].map(c => ['purchase_capture_artifacts', c]),
   ['payment_batch_items', 'is_qna'],               // 212 — Q&A 입금 항목 표시(없으면 회차 담기 INSERT 실패)
   ['payment_batch_items', 'zero_price_purchase'],  // 224 — 0원 구매 · 리뷰비만 표시(결정 376 · 없으면 회차 담기 INSERT 실패)
+  ...['direct_kind', 'direct_link_item_id'].map(c => ['payment_batch_items', c]),   // 234 — 직접 추가 줄(결정 455 · 없으면 결과 반영 UPDATE 가 통째로 42703)
   ['campaign_applications', 'turn_starts_at'],   // 217 — 차례 타이머(결정 356): 참여 후속 UPDATE·취소 잠금 판정·작업조회·당기기(없으면 /apply 42703)
   ['campaign_applications', 'chain_ttl_min'],    // 217
   ['campaign_applications', 'qna_slot_id'],      // 211 — Q&A 신청 ↔ 날짜별 자리(없으면 Q&A 신청·인기 참여권 집계 실패)
   ['campaign_applications', 'booking_slot_id'],  // 228 — 네이버예약리뷰 신청 ↔ 고른 날 자리(결정 409 · 없으면 구매양식 홀드 조회·참여 상세가 42703)
   ['campaign_applications', 'booking_reservation_no'],   // 228 — 예약번호(같은 공고 중복 거절 · 결정 409)
+  ['campaign_applications', 'receipt_pool_id'],  // 232 — 영수증리뷰 신청 ↔ 배정된 영수증(결정 434 · 없으면 구매양식 홀드 조회·참여 상세가 42703)
+  ['receipt_pool', 'review_deadline'],           // 232 — 배정된 참여의 리뷰마감일(결정 434 · 마감 안내·작업보드 「마감 지남」)
+  ['receipt_pool', 'reviewed_at'],               // 232 — 리뷰 낸 영수증(결정 434 · 취소돼도 다시 배정하지 않는 근거)
   ['shared_sync_outbox', 'view_scope'],             // 206 — 담당자 단독 송신과 전체 공유 송신의 durable scope(없으면 공유 저장·송신 실패)
   ['campaign_participants', 'review_participation_id'],
   ['workdesk_review_resolutions', 'review_participation_id'],
@@ -74,6 +78,9 @@ const REQUIRED_SCHEMA = [
   ['order_submissions', 'delivery_memo_check'],    // 192 — 필수 배송메세지 확인 결과(주문 저장 INSERT·작업보드 명단 🚩)
   ['order_submissions', 'capture_flags'],          // 209 — 캡처 확인 🚩(결제금액·상품·개수 차이 · 주문 저장 INSERT·작업보드 명단)
   ['recruit_campaigns', 'required_delivery_memo'],  // 192 — 공고별 필수 배송메세지(구매양식 제출 게이트·공고 설정 창)
+  ['recruit_campaigns', 'shipping_fee_type'],       // 235 — 배송비 조건(구매캡처 결제금액 규칙 · 판독이 매 호출 읽는다)
+  ['recruit_campaigns', 'shipping_fee'],
+  ['recruit_campaigns', 'agreed_coupon'],
   ['recruit_campaigns', 'classify_candidates'],     // 225 — 공고별 분류 후보(결정 383 · 공고 창 저장·작업보드 「분류」 칸·제출 뒤 자동 분류)
   ['order_submissions', 'rule_flags'],              // 187 — 바로 구매 규칙 위반 표시(작업보드·공고 카드·참여 관리 읽기)
   ['reviewers', 'kakao_id'],                       // 170 — 리뷰어 가입 INSERT·내정보 저장(없으면 가입 전면 42703)
@@ -194,6 +201,12 @@ const REQUIRED_SCHEMA = [
   ['reviewer_identity_decisions', 'notice_dismissed_at'],
   // 186 — 본계정 추가 배송지. 정리(fold)가 이 표에 주소를 남기지 못하면 정리 자체가 되돌려진다 — 표 없이 서버가 뜨지 않게.
   ['reviewer_delivery_addresses', 'address_key'],
+  // 236 — 저장된 배송정보(결정 475). 없으면 구매양식 저장 목록이 42703 으로 비어 보인다 — 칸 없이 서버가 뜨지 않게.
+  ['reviewer_delivery_addresses', 'phone'],
+  ['reviewer_delivery_addresses', 'scope_key'],
+  // 237 — 명의 확인 근거 줄 숨김·승격 기록(결정 475 · Codex P2). 없으면 저장 목록·정리(fold)가 42703.
+  ['reviewer_delivery_addresses', 'hidden_at'],
+  ['reviewer_delivery_addresses', 'prior_scope_key'],
   // 193 — 공고 전체 품절 멈춤(결정 259). 작업조건 카드·품절 알림·멈추기가 이 칸을 명시 SELECT/UPDATE 한다(없으면 42703).
   ['recruit_campaigns', 'soldout_paused_at'],
   ['recruit_campaigns', 'soldout_paused_by'],
@@ -204,6 +217,10 @@ const REQUIRED_SCHEMA = [
   ['work_orders', 'intranet_acked_version'],
   ['work_orders', 'purchase_channel_custom'],
   ['work_orders', 'required_delivery_memo'],
+  // 235 — 배송비 조건·사전 협의 쿠폰(오더 접수 INSERT·원본 수정 UPDATE 가 쓴다 — 없으면 접수가 전면 42703, 결정 163 교훈)
+  ['work_orders', 'shipping_fee_type'],
+  ['work_orders', 'shipping_fee'],
+  ['work_orders', 'agreed_coupon'],
 ];
 
 // V2 상태 표시는 열 이름 추측을 하지 않고, 생성 시점의 위치를 이 표에 고정한다.

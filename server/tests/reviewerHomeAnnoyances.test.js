@@ -278,6 +278,78 @@ test('VM 내정보 작은 단추는 누르는 자리 28px 이상 · 예금주·�
   assert.match(rule('.pf-v'), /min-width:\s*0/, '좁은 화면에서 [저장] 단추가 칸 밖으로 밀리지 않게');
 });
 
+/* ── ⑥ [주문취소] 창도 뒤로가기 칸에 등록(결정 445 · 결정 403 의 도우미 한 벌) ──
+ * 종전: 참여상품 정보 창 위에 [주문취소]로 연 창(pcOvl)은 등록돼 있지 않아, 연 채 [뒤로]를 누르면
+ *       취소 창은 남고 아래 참여상품 정보 창만 닫혔다. 진짜 도우미 + index.html 의 진짜 취소 창 함수를 vm 에서 돌린다. */
+function cancelWorld() {
+  const w = fakeWindow();
+  vm.createContext(w);
+  vm.runInContext(SB, w);
+  const els = {}; const body = { style: {}, appendChild(c) { if (c.id) els[c.id] = c; return c; } };
+  const mk = (id) => { const s = new Set(); return { id, innerHTML: '', textContent: '', value: '', checked: false, disabled: false, children: [], dataset: {},
+    style: { display: '', set cssText(v) { const m = /display:\s*(\w+)/.exec(v); this.display = m ? m[1] : ''; } },
+    classList: { add: c => s.add(c), remove: c => s.delete(c), contains: c => s.has(c) },
+    addEventListener() {}, querySelectorAll() { return []; }, querySelector() { return null; }, getAttribute() { return null; } }; };
+  els.partInfoOvl = mk('partInfoOvl'); els.partInfoCaptureOvl = mk('partInfoCaptureOvl');
+  w.document = { getElementById: id => els[id] || null, createElement: () => mk(''), body, addEventListener() {} };
+  Object.assign(w, { escHtml: s => String(s), showToast() {}, getSavedUser: () => ({ phone8: '20000001', name: '가짜' }), loadReviewList() {}, API_BASE_URL: 'http://x' });
+  const start = HOME.indexOf('let _pcReason'); const end = HOME.indexOf('/* ═══ 참여상품 정보 팝업 → 1:1 문의');
+  assert.ok(start > 0 && end > start, '취소 창 함수 묶음을 찾아야 한다');
+  vm.runInContext('var _partInfoBriefSeq = 0, _partInfoCoord = { sheetId: "s", tabName: "t", rowIndex: 3 }, _partInfoCoordLabel = "가짜 상품",' +
+    ' _partInfoCancelable = { ok: true, reasons: [{ key: "r1", label: "사정" }] };\n' +
+    ['_rhSheetOpened', '_rhSheetClosed', 'closePartInfo'].map(n => fnSrc(HOME, n)).join('\n') + '\n' + HOME.slice(start, end), w);
+  const pc = () => els.pcOvl && els.pcOvl.style.display === 'flex';
+  const part = () => els.partInfoOvl.classList.contains('on');
+  const openPart = () => { els.partInfoOvl.classList.add('on'); w._rhSheetOpened('partInfo', w.closePartInfo); };   // openPartInfoSheet 의 여는 줄과 같다
+  const back = async () => { w.history.back(); await tick(); };
+  return { w, els, pc, part, openPart, back };
+}
+
+test('VM [주문취소] 창을 연 채 뒤로가기 = 그 창만 닫힘(참여상품 정보는 그대로) · 한 번 더 = 참여상품 정보 닫힘 · 한 번 더 = 페이지 떠남', async () => {
+  const c = cancelWorld(); c.openPart(); c.w._partInfoOpenCancel();
+  assert.equal(c.pc(), true, '취소 창이 열려 있다'); assert.equal(c.part(), true);
+  await c.back();
+  assert.equal(c.pc(), false, '뒤로가기 한 번 = 취소 창이 닫힌다');
+  assert.equal(c.part(), true, '아래 참여상품 정보 창은 그대로');
+  await c.back();
+  assert.equal(c.part(), false, '한 번 더 = 참여상품 정보가 닫힌다'); assert.equal(c.w.left, 0);
+  await c.back(); assert.equal(c.w.left, 1, '창이 없으면 그대로 나간다');
+});
+
+test('VM [그대로 두기]·Esc 로 취소 창을 닫으면 쌓은 칸을 되돌린다 — 다음 뒤로가기는 한 단계(참여상품 정보 닫기)만', async () => {
+  const c = cancelWorld(); c.openPart(); c.w._partInfoOpenCancel();
+  c.w._pcClose(); await tick(); await tick();
+  assert.equal(c.pc(), false); assert.equal(c.part(), true);
+  await c.back();
+  assert.equal(c.part(), false, '헛 누름 없이 한 번에 참여상품 정보가 닫힌다'); assert.equal(c.w.left, 0);
+  await c.back(); assert.equal(c.w.left, 1);
+});
+
+test('VM 취소 창을 닫았다가 다시 열어도(칸 되돌리기 직후) 뒤로가기는 그 창만 닫는다', async () => {
+  const c = cancelWorld(); c.openPart();
+  c.w._partInfoOpenCancel(); c.w._pcClose(); c.w._partInfoOpenCancel(); await tick(); await tick();
+  assert.equal(c.pc(), true, '다시 연 창이 되돌리기에 닫히지 않는다');
+  await c.back(); assert.equal(c.pc(), false); assert.equal(c.part(), true);
+  await c.back(); assert.equal(c.part(), false);
+});
+
+test('VM 취소 완료 화면에서 뒤로가기 = 그 화면만 닫힘 · [리뷰 내역으로]로 닫으면 두 창 모두 닫히고 뒤로가기 한 번에 떠난다', async () => {
+  const c = cancelWorld(); c.openPart(); c.w._partInfoOpenCancel(); c.w._pcDone();
+  await c.back(); assert.equal(c.pc(), false, '완료 화면도 같은 창 — 뒤로가기로 닫힌다'); assert.equal(c.part(), true);
+  const d = cancelWorld(); d.openPart(); d.w._partInfoOpenCancel(); d.w._pcDone(); d.w._pcAfter(); await tick(); await tick();
+  assert.equal(d.pc(), false); assert.equal(d.part(), false);
+  await d.back(); assert.equal(d.w.left, 1, '단추로 다 닫은 뒤 뒤로가기 한 번 = 페이지 떠남(헛 누름 0)');
+});
+
+test('VM 취소 창 배선 — 여는 줄은 _rhSheetOpened · 닫는 곳은 _pcClose 하나(_rhSheetClosed) · 창을 직접 보이기·숨기기는 그 두 곳뿐', () => {
+  assert.match(fnSrc(HOME, '_partInfoOpenCancel'), /_rhSheetOpened\('orderCancel', _pcClose\)/);
+  assert.match(fnSrc(HOME, '_pcClose'), /_rhSheetClosed\('orderCancel'\)/);
+  const slice = HOME.slice(HOME.indexOf('let _pcReason'), HOME.indexOf('/* ═══ 참여상품 정보 팝업 → 1:1 문의'));
+  assert.equal((slice.match(/\.style\.display\s*=\s*'none'/g) || []).length, 1, '숨기는 곳은 _pcClose 하나');
+  assert.equal((slice.match(/\.style\.display\s*=\s*'flex'/g) || []).length, 1, '보이는 곳은 _partInfoOpenCancel 하나');
+  assert.doesNotMatch(slice, /pushState|popstate/, '방문 기록은 도우미 하나로(화면에 따로 두지 않는다)');
+});
+
 /* ════ 실제 브라우저(실 http 오리진 + 가짜 API) ════ */
 const FAKE_ITEM = { sheetId: 'sh_a', tabName: '탭A', gid: '0', rowIndex: 3, startDate: '11/05', displayName: '가상 탈취제', productName: '', isSubmitted: false, isPaid: false, isOrderPending: false, recipientName: '가상 리뷰어', row: { '수취인': '가상 리뷰어' } };
 function fakeJwt() { const b = o => Buffer.from(JSON.stringify(o)).toString('base64url'); return b({ alg: 'HS256' }) + '.' + b({ exp: Math.floor(Date.now() / 1000) + 86400 }) + '.x'; }

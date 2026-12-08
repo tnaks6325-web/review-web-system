@@ -261,14 +261,36 @@ async function _mutateSampleList(settingKey, { imageUrl, mode, index } = {}) {
   return list;
 }
 
-/** Drive 프록시 URL → base64. 실패는 null(그 예시만 빠지고 판정은 계속). */
+/* 예시를 못 받은 사실은 로그로 말한다(조용한 절단 금지) — 같은 주소는 TTL 안에 1번만(판정마다 쏟아내지 않게) */
+const _sampleWarned = new Map();   // url → ts
+function _warnSampleSkipped(url, why) {
+  const now = Date.now();
+  const last = _sampleWarned.get(url);
+  if (last && now - last < SAMPLE_TTL) return;
+  if (_sampleWarned.size >= 200) _sampleWarned.delete(_sampleWarned.keys().next().value);
+  _sampleWarned.set(url, now);
+  const shown = String(url || '').replace(/[?#].*$/, '').slice(-90);
+  logger.warn(`[reviewInspect] 예시이미지 건너뜀(${why}) — 그 예시만 빠지고 판정은 계속: …${shown}`);
+}
+
+/**
+ * 사진 통로 주소(옛 `/api/drive/image/<id>` · 새 `/api/order/guide-image/<id>`) → base64.
+ * ★ 두 모양을 **같은 안전 규칙**으로 받는다 — 주소 모양 판정과 허용 목록은 imageAllowlist 한 곳(사본 금지):
+ *   그 통로가 404 로 거절할 번호(목록 밖 · 이체결과 · 영수증)는 여기서도 드라이브를 읽지 않는다(결정 352),
+ *   판정 조회가 실패하면(fail-open) 내려받은 파일이 사진(image/*)일 때만 쓴다.
+ * 실패는 null(그 예시만 빠지고 판정은 계속) — 단 이유는 로그로 남는다.
+ */
 async function _fetchSample(url) {
   try {
-    const m = /\/api\/drive\/image\/([-\w]{20,})/.exec(String(url || ''));
-    if (!m) return null;
+    const allow = require('./imageAllowlist.service');
+    const ref = allow.proxyImageRef(url);
+    if (!ref) { _warnSampleSkipped(url, '모르는 주소 모양'); return null; }
+    const verdict = ref.kind === 'guide' ? await allow.checkGuideImage(ref.id) : await allow.checkDriveImage(ref.id);
+    if (!verdict.ok) { _warnSampleSkipped(url, '사진 통로 허용 목록 밖이거나 거절 대상'); return null; }
     const { downloadFile } = require('./drive.service');
-    const f = await downloadFile(m[1]);
-    if (!f || !f.buffer) return null;
+    const f = await downloadFile(ref.id);
+    if (!f || !f.buffer) { _warnSampleSkipped(url, '파일이 비어 있음'); return null; }
+    if (verdict.failOpen && !allow.isImageMime(f.mimeType)) { _warnSampleSkipped(url, '허용 판정 조회 실패 중 사진이 아닌 파일'); return null; }
     return { data: f.buffer.toString('base64'), mimeType: f.mimeType || 'image/jpeg' };
   } catch (e) {
     logger.warn(`[reviewInspect] 예시이미지 로드 실패(생략): ${e.message}`);
@@ -429,9 +451,14 @@ async function loadRouteSamples() {
   }
 }
 
+/* 주문정보 추출에 붙는 예시 상한 = 1장(가장 최근 등록). 사용자 결정 2026-12-07(결정 466).
+ * 실측(같은 사진 30장 전·후): 4장으로 늘리면 핵심 칸 정확도는 그대로인데 요청 1.26→2.43MB ·
+ * 비용 +68% · 응답 중앙값 1.5→2.4초. 다시 늘리려면 전·후 비교가 먼저다. 리뷰 판별 등 다른 경로는 이 상수와 무관. */
+const ORDER_EXTRACT_SAMPLE_CAP = 1;
+
 /** 주문정보 OCR 전용 구매캡처 기준이미지.
- * 구매확정 예시는 필드 추출 기준이 아니므로 제외하고, 비용·지연을 제한하면서 사용자가
- * 등록한 쿠팡/네이버 모바일·PC가 모두 들어가도록 최근 4장만 동봉한다. */
+ * 구매확정 예시는 필드 추출 기준이 아니므로 제외하고, 비용·지연을 제한하려고
+ * 최근 등록 ORDER_EXTRACT_SAMPLE_CAP(=1)장만 동봉한다. */
 async function loadOrderExtractionSamples() {
   if (!SAMPLES_ENABLED) return [];
   try {
@@ -439,7 +466,7 @@ async function loadOrderExtractionSamples() {
     const slots = ROUTE_SAMPLE_KINDS
       .filter(s => s.kind === 'order_capture')
       .map(s => ({ key: 'extract_' + s.key, label: s.label, settingKey: s.settingKey, kind: s.kind }));
-    return _trimSamples(await _loadSampleSlots(slots), 4);
+    return _trimSamples(await _loadSampleSlots(slots), ORDER_EXTRACT_SAMPLE_CAP);
   } catch (e) {
     logger.warn(`[reviewInspect] 주문추출 예시 준비 실패(미동봉): ${e.message}`);
     return [];
@@ -1258,12 +1285,18 @@ async function inspectSubmissionCore({
        상품 리뷰 판정 셋(형식·상품명·본문겹침)의 격리(결정 404)는 아래 _isBlogTab 갈래 그대로 · 같은 파일 검사도 그대로.
        AI 호출 수는 종전과 같다(classify 1번 → 예약 판독 1번). 판정은 bookingCaptureCheck.judgeReview 한 곳. */
     const _bookingReview = isReview && exp.workKind === 'booking';
+    /* ★★ 결정 440 — 영수증리뷰 4단계: 영수증리뷰(receipt) 탭의 리뷰 칸도 **같은 판독 한 번**(예약리뷰와 같은 판독·같은 프롬프트·같은 캐시)으로
+       「네이버 플레이스 방문자 리뷰인가 · 그 매장인가」만 본다(사용자 확정 2026-11-30 — 「영수증 인증」 표시는 보지 않는다).
+       기대 매장 = 영수증 오더 계약(receiptPool.placeInfoForTab) · 판정 = 같은 judgeReview · 담당자 표시만(리뷰어를 막지 않는다).
+       종전엔 영수증 탭도 쓰지 않는 상품 리뷰 판별(classify)을 불렀다(결과는 아래 격리로 버려짐) → 판독 1번으로 바뀐다(순증 ≤ 0). */
+    const _receiptReview = isReview && exp.workKind === 'receipt';
+    const _placeReview = _bookingReview || _receiptReview;
     let bookingRead = null;
-    if (_bookingReview && base64) {
+    if (_placeReview && base64) {
       try { bookingRead = await require('./gemini.service').readBookingCapture(base64, mimeType || 'image/jpeg', { purpose: 'review' }); }
       catch (_) { bookingRead = null; }   // fail-open — 판정 불가로 남는다(통과 아님)
     }
-    if (base64 && !_bookingReview) {
+    if (base64 && !_placeReview) {
       try {
         // ★ 첨부 시점 1차 필터가 이미 같은 이미지를 판정했다면 캐시 히트 = AI 콜 0
         const { classifySubmissionImage } = require('./gemini.service');
@@ -1373,17 +1406,24 @@ async function inspectSubmissionCore({
       : { verdict: 'skip' };
 
     // ⑤ 작성자 — 실명 대조는 하지 않는다(마스킹이라 불가). 대신 **같은 표기의 재사용**만 본다.
-    const _authorMask = _bookingReview ? (bookingRead && bookingRead.authorMask) : (cls && cls.authorMask);
+    const _authorMask = _placeReview ? (bookingRead && bookingRead.authorMask) : (cls && cls.authorMask);
     checks.author = isReview
       ? await findAuthorReuse({ authorMask: _authorMask, fileId, sheetId, tabName, reviewerName })
       : { verdict: 'skip', ocr: (cls && cls.authorMask) || '' };
 
     // ⑥ 결정 412 — 네이버예약리뷰: 네이버 플레이스 방문자 리뷰 · 공고 매장과 같은 매장인가(담당자 표시만 · 막지 않음).
     //   매장 이름 = 자리표의 오더(bookingSlots.placeInfoForTab — 리뷰어 화면·예약내역 검사와 같은 출처). 조회 실패 = 비교 불가(판정 불가).
-    if (_bookingReview) {
+    //   ★ 결정 440 — 영수증리뷰도 같은 판정(judgeReview 한 곳 · 사본 0). 기대 매장 = 영수증 오더 계약의 매장 이름(receiptPool.placeInfoForTab —
+    //   리뷰어 화면과 같은 출처). 조회 실패·계약 못 읽음·묶음 없음(null) = 빈 이름 → no_expected_place(판정 불가 · 통과 아님).
+    //   영수증 금액·번호·방문일은 읽어도 비교하지 않는다.
+    if (_placeReview) {
       let _placeName = '';
-      try { const _pl = await require('./bookingSlots.service').placeInfoForTab(_db(), sheetId, tabName); _placeName = (_pl && _pl.placeName) || ''; }
-      catch (_) { _placeName = ''; }
+      try {
+        const _pl = _receiptReview
+          ? await require('./receiptPool.service').placeInfoForTab(_db(), sheetId, tabName)
+          : await require('./bookingSlots.service').placeInfoForTab(_db(), sheetId, tabName);
+        _placeName = (_pl && _pl.placeName) || '';
+      } catch (_) { _placeName = ''; }
       checks.place = require('./bookingCaptureCheck.service').judgeReview({ read: base64 ? bookingRead : null, expected: { placeName: _placeName } });
     }
 

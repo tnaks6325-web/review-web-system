@@ -39,7 +39,7 @@ function makeCtx(responder) {
     gasPostUpload: async () => responder(),
   };
   vm.createContext(ctx);
-  vm.runInContext(fnSrc('async function _callCardExtractAi(') + '\n' + fnSrc('function _showCardAiError(') +
+  vm.runInContext(fnSrc('function _rvFail(') /* 결정 473: 실패 문장 도우미(실물) */ + '\n' + fnSrc('async function _callCardExtractAi(') + '\n' + fnSrc('function _showCardAiError(') +
     '\nthis._run = _callCardExtractAi;', ctx);
   ctx.label = () => elFor('c1_imgLabel').textContent;
   ctx.errShown = () => elFor('c1_aiError').style.display === 'block';

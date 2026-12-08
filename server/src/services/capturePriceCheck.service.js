@@ -94,6 +94,12 @@ function diffSentence(expected, paid) {
     : `제출하신 구매캡처 속 결제금액(${_wonText(p)}원)이 작업 조건 결제금액(${_wonText(e)}원)보다 ${_wonText(diff)}원 더 쌉니다(${pctText}% 적음).`;
 }
 
+/** 캡처의 상품금액(배송비 뺀 값)이 공고 금액과 OTHER_DIFF_WON 안이면 true — 공고 금액이 상품가만인 작업의 오경고 방지(결제금액 규칙 2026-12-07). 값이 없으면 false(종전 판정). */
+function itemMatchesExpected(captureItemPrice, expected) {
+  const i = _won(captureItemPrice), e = _won(expected);
+  return !!i && !!e && Math.abs(i - e) <= OTHER_DIFF_WON;
+}
+
 /**
  * 순수 판정 — 쓰기 0 · 예외 없음.
  * @returns {{action:'none'}|{action:'block',kind,expected,paid,error}|{action:'warn',kind,expected,paid,error}|{action:'flag',kind,expected,paid,code}}
@@ -146,7 +152,7 @@ async function loadExpected({ holdCtx, db = getPool() }) {
  * 제출 때 판정 — 쓰기 0. 실패 = none(fail-open).
  * @param {{holdCtx, capturePrice, typedPrice, staffReview, ack}} p
  */
-async function decideAtSubmit({ holdCtx, capturePrice = '', typedPrice = '', staffReview = false, ack = false, db = getPool() } = {}) {
+async function decideAtSubmit({ holdCtx, capturePrice = '', typedPrice = '', staffReview = false, ack = false, captureItemPrice = '', db = getPool() } = {}) {
   if (!isEnabled()) return { action: 'none' };
   if (!holdCtx || !holdCtx.verified || holdCtx.doneKind) return { action: 'none' };
   const paid = _won(capturePrice) || _won(typedPrice);
@@ -156,6 +162,9 @@ async function decideAtSubmit({ holdCtx, capturePrice = '', typedPrice = '', sta
     if (!ex) return { action: 'none' };
     // ★ 양식 금액 = 공고 금액이면 통과(결정 319 개정 2026-11-05) — 캡처는 배송비가 잘려 상품가만 보일 수 있다.
     if (_won(typedPrice) === ex.expected) return { action: 'none', typedMatch: true };
+    // ★ 결제금액 규칙(2026-12-07) — 캡처 금액이 이제 「상품+배송비」다. 공고 금액이 상품가만 적힌 작업(운영 30일: 캡처가 공고보다 2,500·3,500원 비싼 28건)에서
+    //   배송비만큼 더 비싸다고 오경고가 나지 않게, 캡처의 상품금액(배송비 뺀 값)이 공고 금액과 가까우면 통과한다(양쪽 해석 모두 맞는 것으로 본다).
+    if (itemMatchesExpected(captureItemPrice, ex.expected)) return { action: 'none', itemMatch: true };
     const d = judge({ kind: ex.kind, expected: ex.expected, paid, staffReview, ack });
     return d.action === 'none' ? d : { ...d, paidSource: _won(capturePrice) ? 'capture' : 'typed' };
   } catch (e) {
@@ -165,16 +174,17 @@ async function decideAtSubmit({ holdCtx, capturePrice = '', typedPrice = '', sta
 }
 
 // Same judge and exact typed-price exception, applied to one channel snapshot.
-function decideForExpected({channel,expected,capturePrice,typedPrice,staffReview=false,ack=false}={}) {
+function decideForExpected({channel,expected,capturePrice,typedPrice,staffReview=false,ack=false,captureItemPrice=''}={}) {
   if(!isEnabled())return {action:'none'};
   const e=_won(expected),paid=_won(capturePrice)||_won(typedPrice);
   if(!e||!paid)return {action:'none'};
   if(_won(typedPrice)===e)return {action:'none',typedMatch:true};
+  if(itemMatchesExpected(captureItemPrice,e))return {action:'none',itemMatch:true};
   const d=judge({kind:channelKind(channel),expected:e,paid,staffReview,ack});
   return d.action==='none'?d:{...d,paidSource:_won(capturePrice)?'capture':'typed'};
 }
 module.exports = {
   decideForExpected,
-  COUPANG_OVER_RATIO, OTHER_DIFF_WON,
+  COUPANG_OVER_RATIO, OTHER_DIFF_WON, itemMatchesExpected,
   isEnabled, channelKind, diffSentence, uniquePayFromProductLines, wholeCampaignPay, judge, loadExpected, decideAtSubmit, __setPoolForTest,
 };

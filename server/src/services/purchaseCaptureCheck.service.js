@@ -53,7 +53,7 @@ function createService({ db, core, notify = notifyCreated } = {}) {
     if (!/^\d{8}$/.test(phone8)) throw fault(409,'CS_RECIPIENT_UNAVAILABLE','문의받을 본계정 정보를 확인할 수 없습니다.');
     const campaignKey = require('./csBridge.service').campaignKeyOf(context.order.sheet_id,context.order.tab_name);
     const hasSupplements = context.evidenceByChannel[channel].photos?.some(photo => photo.isSupplement === true);
-    const content = (hasSupplements ? '추가사진을 제출하고 확인을 요청했어요.' : '리뷰어가 구매사진 확인을 요청했어요.') + (textNote ? `\n${textNote}` : '');
+    const content = (hasSupplements ? '추가사진을 제출하고 확인을 요청했어요.' : '리뷰어가 구매캡처 확인을 요청했어요.') + (textNote ? `\n${textNote}` : '');
     const thread = (await client.query(`INSERT INTO cs_threads
       (reviewer_phone8,reviewer_name,campaign_key,campaign_label,campaign_source,status,admin_unread_count)
       VALUES($1,$2,$3,$4,'review_index','open',0)

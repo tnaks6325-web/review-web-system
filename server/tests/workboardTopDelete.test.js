@@ -1,4 +1,5 @@
 'use strict';
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 /**
  * workboardTopDelete.test.js — 작업보드 상단 [⋯] → [🗑 작업 삭제] (결정 424 · 사용자 확정 2026-11-25)
  *   실행: node tests/workboardTopDelete.test.js
@@ -41,7 +42,7 @@ function sandbox(role, cur) {
     _favKey: t => t.sheetId + '␟' + t.tabName, _wtList: () => ['S␟네이버 ㅂㅂ 미소 누룽칩', 'S␟다른 작업'],
     wtClose: (_e, k) => log.closed.push(k), JSON,
   };
-  vm.createContext(sb);
+  Object.assign(sb, wdErrSandbox({ onErr: m => { const f = sb.toastErr0 || sb.toast || sb._toast; if (typeof f === 'function') f(m); } })); vm.createContext(sb);
   vm.runInContext([grab('_taskDelAllowed'), grab('_taskDelAdmin'), grab('_ddCan'), grab('_brCanAdd'), grab('_ddCount'), grab('_mhKey'),
     grab('_mhToolsVisible'), grab('_mhMenuHtml'), grab('openTaskDeleteCurrent'), grab('_tdGo')].join('\n'), sb);
   return sb;
@@ -49,7 +50,7 @@ function sandbox(role, cur) {
 
 (async () => {
   console.log('\n── 노출 = 홈 [⋯] 와 같은 게이트 ──');
-  await ok('admin·master·AE(staff) 에게는 작업보드 [⋯] 가 뜨고 그 안에 [🗑 작업 삭제](결정 428)', () => {
+  await ok('admin·master·AE(staff) 에게는 작업보드 [⋯] 가 뜨고 그 안에 [🗑 작업 삭제](결정 476)', () => {
     for (const r of ['admin', 'master', 'staff']) {
       const sb = sandbox(r, { ...TABS[1], sheetless: false, workKind: 'review' });
       assert.equal(vm.runInContext('_mhToolsVisible()', sb), true, r);
@@ -90,7 +91,7 @@ function sandbox(role, cur) {
     assert.deepEqual(sb.log.closed, ['S␟다른 작업']);
   });
 
-  console.log('\n── AE 와 입금 기록(결정 428) ──');
+  console.log('\n── AE 와 입금 기록(결정 476) ──');
   await ok('★ AE 화면: 입금 기록이 걸린 작업은 삭제 버튼 없이 "관리자만" 사유와 [닫기]만', async () => {
     let html = '';
     const sb = sandbox('staff', { ...TABS[1] });

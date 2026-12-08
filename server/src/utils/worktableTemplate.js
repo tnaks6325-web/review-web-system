@@ -98,7 +98,7 @@ const ROLE_META = {
   price:     { label: '결제금액',  tier: 'core',    order: 120,
                fill: '구매양식 [결제금액] 입력값이 들어갑니다' },
   orderNum:  { label: '주문번호',  tier: 'core',    order: 130,
-               fill: '구매양식 [주문번호] 입력값이 들어갑니다(구매 캡처에서 자동 인식되면 그 값)' },
+               fill: '구매양식 [주문번호] 입력값이 들어갑니다(구매캡처에서 자동 인식되면 그 값)' },
   submit:    { label: '리뷰',      tier: 'status',  order: 140,
                fill: '구매양식 제출값 없음 — 리뷰 캡처가 접수되면 시스템·관리자가 표시하는 상태 칸입니다' },
   paid:      { label: '입금일',    tier: 'status',  order: 150,

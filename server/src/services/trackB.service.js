@@ -1344,6 +1344,13 @@ async function intranetPaybackGauge({ force = false } = {}) {
         outside_kbank: num(g.outside_kbank), outside_hana: num(g.outside_hana),
         hana_from: typeof g.hana_from === 'string' ? g.hana_from.slice(0, 10) : null,
         hana_through: typeof g.hana_through === 'string' ? g.hana_through.slice(0, 10) : null,
+        // 기준점(인트라넷 baseline_date) 전/후로 나눈 「기록 없이 나간 돈」. 옛 인트라넷이면 전부 null(= 모름).
+        baseline_date: typeof g.baseline_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(g.baseline_date) ? g.baseline_date : null,
+        outside_kbank_before: num(g.outside_kbank_before), outside_kbank_after: num(g.outside_kbank_after),
+        outside_hana_before: num(g.outside_hana_before), outside_hana_after: num(g.outside_hana_after),
+        // 은행별로 실제 내역을 받은 마지막 날(인트라넷 kbank_covered_to / hana_covered_to). 없거나 이상하면 null.
+        kbank_covered_to: typeof g.kbank_covered_to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(g.kbank_covered_to) ? g.kbank_covered_to : null,
+        hana_covered_to: typeof g.hana_covered_to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(g.hana_covered_to) ? g.hana_covered_to : null,
       },
       fetchedAt: now,
     };
@@ -1353,6 +1360,214 @@ async function intranetPaybackGauge({ force = false } = {}) {
     logger.warn(`[trackB] 인트라넷 상품구입비 게이지 조회 실패: ${e.message}`);
     return { ok: false, error: 'intranet_unreachable' };
   } finally { clearTimeout(timer); }
+}
+
+// 입금관리 「케이뱅크 미리 보낸 돈」(결정 452) — 인트라넷 계좌관리 › 리뷰 페이백이 계산·보관한 숫자를 받아 그대로 보여 준다(단일 출처 = 인트라넷 · 쓰기 0).
+//   인트라넷 GET /api/review-paybacks/prefund(게이지와 같은 서버간 키 · 이 GET 하나만 열림) · 합계·작업별 숫자만(리뷰어 이름 없음).
+//   게이지(결정 296)와 같은 규율 — 15초까지 기다림 · 1분 캐시 · 막힘/오류/모양 다름/연결 실패 = 0 으로 꾸미지 않고 ok:false.
+const PAYBACK_PREFUND_CACHE_MS = 60 * 1000;
+const PAYBACK_PREFUND_STATES = new Set(['to_send', 'sent', 'settle_proposed', 'settled', 'old_method']);
+const PAYBACK_PENDING_STATES = new Set(['waiting', 'stale', 'ambiguous', 'conflict', 'done', 'cancelled']);
+let _paybackPrefundCache = { at: 0, data: null };
+function _prefundNum(v) { return typeof v === 'number' && Number.isFinite(v) ? v : null; }
+/** 인트라넷 응답 → 화면용(검증된 칸만). 모양이 다르면 null — 호출부가 ok:false 로 접는다. 순수 함수(시험 대상). */
+function normalizePaybackPrefund(j) {
+  if (!j || j.ok !== true || !j.today || typeof j.today !== 'object' || !Array.isArray(j.works)) return null;
+  const t = j.today;
+  const today = {};
+  for (const k of ['total', 'new_works_total', 'new_works_count', 'settle_total', 'settle_count', 'manual_total', 'sent_today']) {
+    const n = _prefundNum(t[k]);
+    if (n == null) return null;   // 하나라도 숫자가 아니면 모양이 다른 것 — 빈 칸을 0 으로 채우지 않는다
+    today[k] = n;
+  }
+  const works = [];
+  for (const w of j.works.slice(0, 5000)) {
+    if (!w || typeof w.sheet_id !== 'string' || typeof w.tab_name !== 'string' || !PAYBACK_PREFUND_STATES.has(w.state)) continue;
+    const prefunded = _prefundNum(w.prefunded), paid = _prefundNum(w.paid), remaining = _prefundNum(w.remaining);
+    if (w.state !== 'old_method' && (prefunded == null || paid == null || remaining == null)) continue;
+    works.push({ sheet_id: w.sheet_id, tab_name: w.tab_name, state: w.state, prefunded, paid, remaining, settle_diff: _prefundNum(w.settle_diff) });
+  }
+  /* 결정 455 — 인트라넷 「리뷰웹 밖 작업」 선지급 줄 [{ id, label, amount, paid, remaining }]. 옛 인트라넷은 이 키가 없다 →
+     null(= 「없음」이 아니라 「모름」 · 화면은 작업 이름 글자만 받는다). 모양이 다른 줄은 건너뛰고(0 으로 꾸미지 않는다) 나머지를 쓴다. */
+  let manualLines = null;
+  if (Array.isArray(j.manual_lines)) {
+    manualLines = [];
+    for (const m of j.manual_lines.slice(0, 500)) {
+      if (!m || (typeof m.id !== 'string' && typeof m.id !== 'number') || String(m.id).trim() === '') continue;
+      const amount = _prefundNum(m.amount);
+      if (typeof m.label !== 'string' || amount == null) continue;
+      manualLines.push({ id: String(m.id).slice(0, 80), label: m.label.slice(0, 80), amount, paid: _prefundNum(m.paid), remaining: _prefundNum(m.remaining) });
+    }
+  }
+  /* 인트라넷이 이번에 더 보내는 선택적 키들 — 각 키는 독립(없거나 모양이 틀리면 그 키만 null = 「모름」 · 옛 인트라넷은 전부 없다).
+     배열 안의 줄 하나가 이상하면 그 줄만 건너뛰고(0 으로 꾸미지 않는다) 모르는 칸(created_by 등)은 버린다. 줄 안 칸 이름은 인트라넷 이름 그대로. */
+  const _str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
+  const _kindOk = k => typeof k === 'string' && k !== '';   // 모르는 종류도 받는다(화면 머리 합계는 인트라넷 값이라 줄을 빼면 목록 합과 어긋난다) — 문자열이 아니면 그 줄만 뺀다
+  const _lines = (arr, max, mk) => {
+    if (!Array.isArray(arr)) return null;
+    const out = [];
+    for (const x of arr.slice(0, max)) { if (!x || typeof x !== 'object') continue; const r = mk(x); if (r) out.push(r); }
+    return out;
+  };
+  const todayItems = _lines(j.today_items, 500, m => {
+    const amount = _prefundNum(m.amount);
+    if (!_kindOk(m.kind) || typeof m.label !== 'string' || amount == null) return null;
+    return { kind: m.kind.slice(0, 20), label: m.label.slice(0, 120), detail: _str(m.detail, 120) || '', amount, start_date: _str(m.start_date, 10), sheet_id: _str(m.sheet_id, 120), tab_name: _str(m.tab_name, 120),
+      // 결정 452(2026-12-04 오후) — 이 줄을 담은 입금 대기 id(없으면 null) · 직접 추가 줄(kind='manual')의 줄 id(아니면 null)
+      pending_id: _str(m.pending_id, 80) || null, ref_id: _str(m.ref_id, 40) || null };
+  });
+  const proposals = _lines(j.proposals, 200, m => {
+    const diff = _prefundNum(m.diff);
+    if (typeof m.label !== 'string' || diff == null) return null;
+    return { label: m.label.slice(0, 120), diff };
+  });
+  const tomorrowItems = _lines(j.tomorrow_items, 200, m => {
+    const amount = _prefundNum(m.amount);
+    if (typeof m.label !== 'string' || amount == null) return null;
+    return { label: m.label.slice(0, 120), detail: _str(m.detail, 120) || '', amount, start_date: _str(m.start_date, 10) };
+  });
+  const sentToday = _lines(j.sent_today, 50, m => {
+    const at = _prefundNum(m.at), amount = _prefundNum(m.amount);
+    if (at == null || amount == null) return null;
+    const items = _lines(m.items, 300, it => {
+      const a = _prefundNum(it.amount);
+      if (!_kindOk(it.kind) || typeof it.label !== 'string' || a == null) return null;
+      return { kind: it.kind.slice(0, 20), label: it.label.slice(0, 120), amount: a };
+    }) || [];
+    return { at, amount, items };
+  });
+  // PR #1925 리뷰 — 「모름」과 「없음」 구분: last_send 가 정확히 null 이면 「보낸 기록 없음」(lastSendKnown:true), 키가 없거나 모양이 틀리면 「모름」(lastSendKnown:false).
+  /* 결정 452(2026-12-04 오후) — 인트라넷 입금 대기 목록. 키 독립(없거나 배열이 아니면 null = 「모름」) · 이상한 줄만 건너뜀 · 모르는 칸(만든 사람 등) 버림. */
+  const pendings = _lines(j.pendings, 100, m => {
+    const amount = _prefundNum(m.amount);
+    if (typeof m.id !== 'string' || m.id === '' || amount == null || !PAYBACK_PENDING_STATES.has(m.state)) return null;
+    const items = _lines(m.items, 300, it => {
+      const a = _prefundNum(it.amount);
+      if (!_kindOk(it.kind) || typeof it.label !== 'string' || a == null) return null;
+      return { kind: it.kind.slice(0, 20), label: it.label.slice(0, 120), amount: a, sheet_id: _str(it.sheet_id, 120), tab_name: _str(it.tab_name, 120) };
+    }) || [];
+    return { id: m.id.slice(0, 80), amount, source: m.source === 'intranet' || m.source === 'review-web' ? m.source : null, created_at: _prefundNum(m.created_at), state: m.state,
+      done_at: _prefundNum(m.done_at), tran_date: _str(m.tran_date, 10), tran_time: _str(m.tran_time, 5), items };   // 'YYYY-MM-DD' · 'HH:MM' — 형식은 강제하지 않고 앞 10자/5자만
+  });
+  let lastSend = null, lastSendKnown = false;
+  if (j.last_send === null) {
+    lastSendKnown = true;
+  } else if (j.last_send && typeof j.last_send === 'object' && !Array.isArray(j.last_send)) {
+    const ls = j.last_send, amount = _prefundNum(ls.amount);
+    if (typeof ls.date === 'string' && ls.date && amount != null) {
+      lastSend = { date: ls.date.slice(0, 10), amount, topped: _prefundNum(ls.topped), state: _str(ls.state, 40), diff: _prefundNum(ls.diff), is_today: typeof ls.is_today === 'boolean' ? ls.is_today : null };
+      lastSendKnown = true;
+    }
+  }
+  let leak = null;
+  if (j.leak && typeof j.leak === 'object' && !Array.isArray(j.leak)) {
+    const lk = j.leak, expected = _prefundNum(lk.expected);
+    if (expected != null) {
+      let externalFree = null;
+      if (lk.external_free && typeof lk.external_free === 'object') {
+        const ea = _prefundNum(lk.external_free.amount), ec = _prefundNum(lk.external_free.count);
+        if (ea != null && ec != null) externalFree = { amount: ea, count: ec };
+      }
+      leak = { expected, balance: _prefundNum(lk.balance), balance_at: _str(lk.balance_at, 40), gap: _prefundNum(lk.gap), external_free: externalFree };
+    }
+  }
+  return {
+    from: typeof j.from === 'string' ? j.from.slice(0, 10) : null,
+    generatedAt: typeof j.generated_at === 'string' ? j.generated_at : null,
+    today, works, manualLines,
+    todayItems, proposals, tomorrowItems, sentToday, lastSend, lastSendKnown, leak,
+    pendings,
+    pendingTotal: _prefundNum(j.today && j.today.pending_total),   // today 의 필수 7칸 검증과 따로 — 없으면 null(모름)
+    matchError: _str(j.match_error, 200) || null,
+    bankCollectedAt: _prefundNum(j.bank_collected_at),
+    feedOk: typeof j.feed_ok === 'boolean' ? j.feed_ok : null,
+    paymentsSyncing: typeof j.payments_syncing === 'boolean' ? j.payments_syncing : null,
+    heldCount: _prefundNum(j.held_count),
+  };
+}
+async function intranetPaybackPrefund({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && _paybackPrefundCache.data && now - _paybackPrefundCache.at < PAYBACK_PREFUND_CACHE_MS) return _paybackPrefundCache.data;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const resp = await fetch(`${_intranetBase()}/api/review-paybacks/prefund?collect=1`, { signal: ctrl.signal, headers: _intranetHeaders() });
+    if (!resp.ok) return { ok: false, error: resp.status === 403 || resp.status === 401 ? 'intranet_denied' : 'intranet_error' };
+    const n = normalizePaybackPrefund(await resp.json());
+    if (!n) return { ok: false, error: 'intranet_error' };
+    const data = { ok: true, ...n, fetchedAt: now };
+    _paybackPrefundCache = { at: now, data };
+    return data;
+  } catch (e) {
+    logger.warn(`[trackB] 인트라넷 케이뱅크 미리 보낸 돈 조회 실패: ${e.message}`);
+    return { ok: false, error: 'intranet_unreachable' };
+  } finally { clearTimeout(timer); }
+}
+
+/* 입금관리 「입금 대기」 만들기·취소(결정 452 · 2026-12-04 오후) — 저장은 인트라넷 한 곳. 리뷰웹은 검증해서 전달만 한다(리뷰웹 DB 쓰기 0).
+   인트라넷 POST /api/review-paybacks/pendings · POST /api/review-paybacks/pendings/:id/cancel (같은 서버간 키 X-Api-Key).
+   돌려주는 값 = { status, body } — 라우트가 같은 상태로 답한다. 인트라넷 오류 메시지·상태는 보존하고, 연결 실패·키 문제는 502 로 접는다. */
+// unknown:true = 인트라넷이 요청을 받았는지 모르는 경우(연결 실패·시간 초과·5xx·읽을 수 없는 응답) — 화면은 같은 요청 번호로 다시 확인해야 한다(두 번 만들어지지 않게).
+//   키 오류(PAYBACK_PENDING_DENIED)와 인트라넷이 분명히 거절한 응답(4xx · ok:false)에는 붙이지 않는다.
+const PAYBACK_PENDING_UNREACHABLE = { status: 502, body: { ok: false, error: '인트라넷에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.', unknown: true } };
+const PAYBACK_PENDING_DENIED = { status: 502, body: { ok: false, error: '인트라넷 연결 설정(키)을 확인해 주세요.' } };
+function _pendingBad(error) { return { status: 400, body: { ok: false, error } }; }
+function _pendingActor(actor) { return (typeof actor === 'string' ? actor.trim() : '').slice(0, 40) || '리뷰웹'; }
+/** 입금 대기 만들기 입력 검증 + 정리(모르는 칸 버림). 틀리면 { error }, 맞으면 { body }. 순수 함수(시험 대상). */
+function normalizePaybackPendingCreate({ reqId, items, expectTotal, actor } = {}) {
+  if (typeof reqId !== 'string' || reqId.trim() === '' || reqId.length > 80) return { error: '요청 번호가 올바르지 않습니다.' };
+  if (!Array.isArray(items) || items.length < 1 || items.length > 300) return { error: '입금 대기에 담을 항목을 1~300개 골라 주세요.' };
+  if (!Number.isInteger(expectTotal)) return { error: '합계 금액이 올바르지 않습니다.' };
+  const out = [];
+  for (const it of items) {
+    if (!it || typeof it !== 'object') return { error: '항목 모양이 올바르지 않습니다.' };
+    if (it.kind === 'work' || it.kind === 'settle') {
+      const ok = v => typeof v === 'string' && v !== '' && v.length <= 300;
+      if (!ok(it.sheet_id) || !ok(it.tab_name)) return { error: '항목 모양이 올바르지 않습니다.' };
+      out.push({ kind: it.kind, sheet_id: it.sheet_id, tab_name: it.tab_name });
+    } else if (it.kind === 'manual') {
+      const idOk = (typeof it.id === 'number' && Number.isFinite(it.id)) || (typeof it.id === 'string' && /^\d{1,20}$/.test(it.id));
+      if (!idOk) return { error: '항목 모양이 올바르지 않습니다.' };
+      out.push({ kind: 'manual', id: it.id });
+    } else return { error: '항목 모양이 올바르지 않습니다.' };
+  }
+  return { body: { req_id: reqId, items: out, expect_total: expectTotal, actor: _pendingActor(actor) } };
+}
+async function _intranetPendingPost(path, body) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const resp = await fetch(`${_intranetBase()}${path}`, { method: 'POST', signal: ctrl.signal, headers: { ..._intranetHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (resp.status === 401 || resp.status === 403) return { status: PAYBACK_PENDING_DENIED.status, body: { ...PAYBACK_PENDING_DENIED.body } };
+    let j = null;
+    try { j = await resp.json(); } catch { j = null; }
+    if (resp.ok && j && j.ok === true) {
+      _paybackPrefundCache = { at: 0, data: null };   // 다음 GET 이 새로 받게
+      const out = { ok: true };
+      if (typeof j.id === 'string' || typeof j.id === 'number') out.id = String(j.id).slice(0, 80);
+      if (_prefundNum(j.amount) != null) out.amount = j.amount;
+      if (typeof j.already === 'boolean') out.already = j.already;
+      return { status: 200, body: out };
+    }
+    const msg = (j && typeof j.error === 'string' && j.error.trim()) ? j.error.slice(0, 200) : '';
+    // 분명한 거절 — 인트라넷의 4xx(읽을 수 없는 본문이어도 4xx 는 만들지 않은 것) · 2xx 인데 JSON 이 ok:false 라고 말한 경우: 상태·문장 보존, unknown 없음
+    if (!resp.ok && resp.status >= 400 && resp.status < 500) return { status: resp.status, body: { ok: false, error: msg || '인트라넷이 요청을 처리하지 못했습니다.' } };
+    if (resp.ok && j && j.ok === false) return { status: 502, body: { ok: false, error: msg || '인트라넷이 요청을 처리하지 못했습니다.' } };
+    // 그 밖(5xx · 2xx 인데 읽을 수 없거나 모양 다름) = 받았는지 모른다 → 502 + unknown:true (인트라넷 오류 문장이 있으면 보존)
+    return { status: 502, body: { ok: false, error: msg || PAYBACK_PENDING_UNREACHABLE.body.error, unknown: true } };
+  } catch (e) {
+    logger.warn(`[trackB] 인트라넷 입금 대기 전달 실패(${path.replace(/[0-9a-zA-Z_-]{20,}/g, ':id')}): ${e.message}`);
+    return { status: PAYBACK_PENDING_UNREACHABLE.status, body: { ...PAYBACK_PENDING_UNREACHABLE.body } };   // 공유 상수를 그대로 내주지 않는다(받는 쪽이 고쳐도 다음 응답에 새지 않게)
+  } finally { clearTimeout(timer); }
+}
+async function intranetPaybackPendingCreate(args) {
+  const v = normalizePaybackPendingCreate(args);
+  if (v.error) return _pendingBad(v.error);
+  return _intranetPendingPost('/api/review-paybacks/pendings', v.body);
+}
+async function intranetPaybackPendingCancel({ id, actor } = {}) {
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) return _pendingBad('입금 대기 번호가 올바르지 않습니다.');
+  return _intranetPendingPost(`/api/review-paybacks/pendings/${id}/cancel`, { actor: _pendingActor(actor) });
 }
 
 // 계약 검색(링크 UI). C-번호/업체명/작업명 — 인트라넷 범용 테이블 검색 프록시. 이름·상태·금액만 추림.
@@ -3154,6 +3369,11 @@ function _captureCheckLabels(raw) {
     if (f.code === 'price_over') out.push(`결제금액 ${won(f.paid)} — 공고 ${won(f.expected)}보다 30% 넘게 많음(리뷰어 직원 확인 요청)`);
     else if (f.code === 'price_diff') out.push(`결제금액 ${won(f.paid)} — 공고 ${won(f.expected)}과 다름(리뷰어 확인 후 제출)`);
     else if (f.code === 'product_differs') out.push(`캡처는 「${String(f.captured || '').slice(0, 60)}」로 보이는데 리뷰어가 고른 「${String(f.chosen || '').slice(0, 60)}」가 맞다고 함`);
+    else if (f.code === 'shipping_differs') {
+      const set = String(f.setting || '');
+      const want = set === 'free' ? '무료배송' : /^paid:\d+$/.test(set) ? `유료배송 ${won(Number(set.slice(5)))}` : '유료배송';
+      out.push(`작업 설정은 ${want}인데 캡처 배송비는 ${won(f.screen)} — 결제금액 ${won(f.paid)}은 캡처 화면 그대로(맞으면 그대로 두세요)`);
+    }
     else if (f.code === 'qty_differs') out.push(`결제금액 ${won(f.paid)}은 ${String(f.captured || '')} 금액인데 리뷰어가 고른 ${String(f.chosen || '')}가 맞다고 함`);
   }
   return out;
@@ -4092,7 +4312,7 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
       // 결정 292 — 리뷰비만 보낸 회차 항목(제품비 업체 작업)은 업체의 제품비 기록을 막지 않는다(우리가 보낸 건 리뷰비뿐).
       const { rows: bi } = await db.query(
         `SELECT DISTINCT row_index FROM payment_batch_items
-          WHERE sheet_id=$1 AND tab_name=$2 AND status IN ('pending','paid')
+          WHERE sheet_id=$1 AND tab_name=$2 AND status IN ('pending','paid') AND direct_kind IS NULL   -- 결정 455 — 직접 추가 줄은 작업표 줄이 아니다
             AND NOT ${require('./payment.service').feeOnlyItemSql()}`, [sheetId, tabName]);
       advPayout.batchSeqs = new Set(bi.map(x => Number(x.row_index)));
       /* ★ 화면에 보이는 입금 칸(tabPaidHeader)과 서버가 기록하는 칸(statusHeaderForTab)이 다르면 잠근다 —
@@ -4134,7 +4354,7 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
           const { rows: fi } = await db.query(
             `SELECT row_index, phone8, status, to_char(paid_at AT TIME ZONE 'Asia/Seoul', 'FMMM/FMDD') AS d
                FROM payment_batch_items
-              WHERE sheet_id=$1 AND tab_name=$2 AND status IN ('paid','pending')
+              WHERE sheet_id=$1 AND tab_name=$2 AND status IN ('paid','pending') AND direct_kind IS NULL   -- 결정 455 — 직접 추가 줄은 줄별 입금일이 아니다
                 -- ★ 리뷰비가 실제로 든 항목만(리뷰비 전용 · 제품비+리뷰비). 제품비만 보낸 항목을 "리뷰비 입금일"로 보이지 않는다(Codex P2).
                 AND COALESCE(review_fee, 0) > 0
               ORDER BY (status='paid') DESC, paid_at DESC NULLS LAST, created_at DESC`, [sheetId, tabName]);
@@ -4171,7 +4391,9 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
   if (showEdits) {
     try {
       const { rows: bkr } = await db.query(
-        `SELECT seq, to_char(review_deadline, 'YYYY-MM-DD') AS d FROM booking_slots WHERE sheet_id=$1 AND tab_name=$2`, [sheetId, tabName]);
+        `SELECT seq, to_char(review_deadline, 'YYYY-MM-DD') AS d FROM booking_slots WHERE sheet_id=$1 AND tab_name=$2
+         UNION ALL SELECT seq, to_char(review_deadline, 'YYYY-MM-DD') FROM receipt_pool
+          WHERE sheet_id=$1 AND tab_name=$2 AND seq IS NOT NULL AND review_deadline IS NOT NULL`, [sheetId, tabName]);   // ★ 결정 434 — 영수증리뷰 줄도 같은 「마감 지남」
       if (bkr.length) bookingDeadlines = new Map(bkr.filter(x => x.d).map(x => [Number(x.seq), x.d]));
     } catch (e) {
       logger.warn(`[trackB] 예약리뷰 리뷰마감일 조회 실패(「마감 지남」 없이 종전 표) sheet=${sheetId} tab=${tabName}: ${e.message}`);
@@ -5067,6 +5289,10 @@ async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId,
       `UPDATE index_master SET submitted_count = submitted_count + 1
         WHERE sheet_id=$1 AND tab_name=$2 AND submitted_count < row_count`,
       [sheetId, tabName]).catch(() => null);
+    /* ★★ 결정 434(PR #1897 리뷰 ①) — 담당자 [수동 리뷰제출]도 리뷰 완료다. 이 길은 상태 칸 실행부(sheetlessStatus)를 거치지 않으므로
+         같은 트랜잭션에서 직접 「리뷰 냄」을 새긴다(단일 출처 `markReceiptReviewedInTx` · 영수증 줄 아니면 0줄 · 실패는 격리·경고만).
+         안 새기면 담당자가 이 줄을 지울 때 영수증이 보충 줄로 옮겨 가 이미 쓴 영수증이 다음 참여자에게 간다. */
+    await require('./receiptPool.service').markReceiptReviewedInTx(client, { sheetId, tabName, rowIndex: participant.seq });
 
     return { ok: true, rowId, rowIndex: participant.seq, submitColumn: submitCol, submitValue: updated[0] && updated[0].submit_value, _reviewer: participant.reviewer_name || '' };
 }
@@ -5075,6 +5301,21 @@ async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId,
 // 행 삭제 실패 사유. 트랜잭션 본문은 이 예외로만 중단한다.
 class HideRowError extends Error {
   constructor(code) { super(code); this.name = 'HideRowError'; this.code = code; }
+}
+
+/**
+ * 이 작업표 줄은 리뷰를 냈나 — 작업표 줄 표시 · 리뷰 색인 · 영수증 줄 「리뷰 냄」 셋 중 하나라도면 true.
+ * ★ 쓰는 곳 = 리뷰어 취소 잠금 안 재확인(requireNoReview · 결정 434 ①) · 줄 삭제가 영수증을 옮기기 전 받침(PR #1897 리뷰 ①) — 같은 판정(사본 0).
+ * @returns {Promise<boolean|null>} 빈 결과 = null(모름 — 호출부가 「리뷰 낸 것」 쪽으로 접는다)
+ */
+async function _rowReviewDoneInTx(client, { rowId, sheetId, tabName, seq }) {
+  const { rows: rv } = await client.query(
+    `SELECT (COALESCE((SELECT cp.is_submitted FROM campaign_participants cp WHERE cp.id = $1), FALSE)
+             OR EXISTS (SELECT 1 FROM review_index ri WHERE ri.sheet_id = $2 AND ri.tab_name = $3 AND ri.row_index = $4 AND ri.is_submitted = TRUE)
+             OR EXISTS (SELECT 1 FROM receipt_pool rcp WHERE rcp.sheet_id = $2 AND rcp.tab_name = $3 AND rcp.seq = $4 AND rcp.reviewed_at IS NOT NULL)) AS done`,
+    [rowId, sheetId, tabName, seq]);
+  if (!rv.length || typeof rv[0].done !== 'boolean') return null;
+  return rv[0].done;
 }
 
 // 주문(구매양식) 취소와 같은 트랜잭션 안에서 돌 수 있도록 client 를 주입받는다.
@@ -5131,7 +5372,7 @@ async function _inheritSlotPlanInTx(client, { sheetId, tabName, row, headers }) 
   return { cells, optionText };
 }
 
-async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision, requireCancelledOrder = false }) {
+async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision, requireCancelledOrder = false, requireNoReview = false, noReplenish = false }) {
     // 작업표 행과 리뷰어 참여내역은 같은 참여 단위다. 기존처럼 화면 오버레이만
     // 숨기면 review_index/order_submissions 쪽의 "내 참여내역"이 남아 서로 다른
     // 사실을 말하게 된다. 행을 잠근 뒤, 이 행에만 연결된 신원·참여 링크를 함께 해제한다.
@@ -5145,6 +5386,13 @@ async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expec
     const row = rows[0];
 
     if (expectedRevision && row.revision !== expectedRevision) throw new HideRowError('row_changed');
+    /* ★ 결정 434(2026-11-28 ①) — 리뷰어 스스로 취소(reviewerOrderCancel)는 **잠근 줄에서** 리뷰 제출 여부를 다시 본다(판정과 실행 사이에
+         리뷰가 들어와도 지우지 않는다 — 이 트랜잭션 통째 되돌림). 작업표 줄 · 리뷰 색인 · 영수증 줄 「리뷰 냄」 셋 중 하나라도면 거절.
+       ★ 담당자 [줄 삭제]는 이 옵션을 넘기지 않는다(동작 불변 — 리뷰 낸 줄도 담당자는 지울 수 있다). */
+    if (requireNoReview) {
+      const done = await _rowReviewDoneInTx(client, { rowId, sheetId, tabName, seq: row.seq });
+      if (done !== false) throw new HideRowError('review_submitted');   // 모르면(빈 결과) 지우지 않는다(fail-closed)
+    }
     if (requireCancelledOrder && row.order_submission_id) {
       const current = await client.query('SELECT deleted_at FROM order_submissions WHERE id=$1', [row.order_submission_id]);
       if (current.rows.length !== 1 || !current.rows[0].deleted_at) throw new HideRowError('row_changed');
@@ -5279,8 +5527,17 @@ async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expec
     const _qnaBound = _qnaTab && await require('./qnaSlots.service').isBoundRow(client, sheetId, tabName, row.seq);
     const _bookingBound = _bookingTab && await require('./bookingSlots.service').isBoundRow(client, sheetId, tabName, row.seq);
     const _slotBound = _qnaBound || _bookingBound;
-    const _receiptBound = _receiptTab && await require('./receiptPool.service').isPoolBoundRow(client, sheetId, tabName, row.seq);
-
+    /* ★★ 결정 444(6b) — `noReplenish`: 영수증 「빼기」(receiptPool.service.applyReceiptEditInTx)만 넘긴다 — 빼는 영수증의 줄은 **보충 줄 없이** 지운다(모집 인원이 그만큼 줄어든다).
+         그 줄은 이미 `cancelled` 로 표시돼 영수증 자리로 취급하지 않는다(= `_receiptBound` 꺼짐 → 보충·번호 옮기기·「리뷰 냄」 받침을 하지 않는다).
+         기본값 꺼짐 = 다른 모든 호출부는 종전 그대로(담당자 [줄 삭제]·리뷰어 참여 취소는 늘 보충). */
+    const _receiptBound = !noReplenish && _receiptTab && await require('./receiptPool.service').isPoolBoundRow(client, sheetId, tabName, row.seq);
+    /* ★★ 결정 434(PR #1897 리뷰 ①) 받침 — 영수증이 줄을 옮기는 곳은 여기 하나다(아래 보충 줄로 seq 이동). 지우는 줄이 리뷰를 낸 줄이면
+         옮기기 **전에** 그 영수증에 「리뷰 냄」을 굳힌다 — 리뷰 완료를 새기지 않은 길(시트 반영·옛 데이터 등)이 있어도 쓴 영수증이
+         보충 줄로 옮겨 가 다음 참여자에게 가지 않는다. 판정 = requireNoReview 와 같은 함수(_rowReviewDoneInTx · 모르면 리뷰 낸 것으로 본다).
+         지우기 전(줄이 아직 있을 때) 판정한다. 리뷰 전 줄은 그대로(영수증이 다음 사람에게 간다 — 사용자 확정 2026-11-27). */
+    if (_receiptBound && await _rowReviewDoneInTx(client, { rowId, sheetId, tabName, seq: row.seq }) !== false) {
+      await require('./receiptPool.service').markReceiptReviewedInTx(client, { sheetId, tabName, rowIndex: row.seq });
+    }
     // 행 자체는 실제 삭제한다. 삭제 표식은 별도 최소 테이블에 두어, 작업표 행을
     // 논리삭제 레코드로 남기지 않으면서도 재투영에 의해 같은 seq가 되살지 않게 한다.
     await client.query(
@@ -5442,7 +5699,33 @@ async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expec
 // ★ 목표 수 이내에서는 총 모집인원을 줄이지 않는다 — 지운 자리는 마지막 진행일의 빈 자리로
 //   보충한다. 이미 목표를 초과한 표는 삭제 뒤 목표 수 이상이면 보충하지 않아 초과분을 되살리지 않는다.
 // ★ 주문 취소와 행 제거는 반드시 한 트랜잭션 — 한쪽만 반영되면 원장과 작업표가 갈린다.
-async function hideWorkdeskRow({ sheetId, tabName, rowId, by = 'admin', actorRole = null, expectedRevision } = {}) {
+//
+// ★★★ 결정 439(2026-11-28 · 완화 금지) — 잠금 순서: 이 실행부의 **모든 트랜잭션은 첫 잠금으로 탭 잠금**(`sheetless_worktable:<시트>:<탭>`)을 잡는다
+//   (동시진행 범위 잠금 lifecycle 뒤 · 주문 행·내 줄·공고 행·탭 줄 잠금 앞). 주문 기록·정원 보충·직원 셀 수정·날짜 맞추기와 같은 키·같은 자리(결정 182).
+//   종전엔 「내 줄 → 공고 행 → 탭의 모든 줄」 순이라, 같은 탭에서 줄 삭제·참여 취소가 몰리면 A(내 줄 쥠 → 공고 대기) ↔ B(공고 쥠 → A 의 줄 대기)로
+//   교착(40P01)했다(실 PG 실측: 5건 동시 → 첫 시도 1건만 성공). 탭 잠금에서 줄을 서면 같은 탭의 삭제끼리는 순환이 생길 수 없다.
+//   ★ 탭 잠금을 이 트랜잭션 **중간에**(내 줄·공고를 잠근 뒤) 잡지 말 것 — 구매 기록(탭 → 줄)과 순서가 뒤집혀 교착한다(결정 182 원래 경고).
+//   ★ 날짜 맞추기(relay)·장부 재생성은 종전대로 커밋 **뒤**(자기 트랜잭션 · 자기 탭 잠금).
+function _hideTabLockKey(sheetId, tabName) { return `sheetless_worktable:${sheetId}:${tabName}`; }
+async function _lockHideTabFirstInTx(client, { sheetId, tabName }) {
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [_hideTabLockKey(sheetId, tabName)]);
+}
+// ★ 결정 439 — 추가 방어 한 겹(뿌리 처방은 위 잠금 순서). 다른 기능과의 드문 역순 쌍(예: 수동 작업 삭제 — 결정 392)이 교착으로
+//   이 트랜잭션을 끊으면, Postgres 가 통째로 되돌린 상태라 **처음부터 다시** 해도 안전하다(커밋 전 · 커밋 뒤 단계는 성공한 시도에서만 돈다).
+//   40P01 만 · 최대 3번 · 짧은 무작위 대기. 그 밖의 실패·업무 거절은 다시 하지 않는다(종전 그대로 알린다).
+const HIDE_DEADLOCK_ATTEMPTS = 3;
+async function hideWorkdeskRow(args = {}) {
+  let out;
+  for (let attempt = 1; attempt <= HIDE_DEADLOCK_ATTEMPTS; attempt++) {
+    out = await _hideWorkdeskRowOnce(args);
+    const deadlocked = !!(out && out.ok === false && out.error === 'unexpected' && out.pgCode === '40P01');
+    if (!deadlocked || attempt === HIDE_DEADLOCK_ATTEMPTS) return out;
+    logger.warn(`[trackB] 행 삭제 교착(40P01) — 다시 시도 ${attempt + 1}/${HIDE_DEADLOCK_ATTEMPTS} tab=${args.tabName} row=${args.rowId}`);
+    await new Promise(r => setTimeout(r, 20 + Math.floor(Math.random() * 80) * attempt));
+  }
+  return out;
+}
+async function _hideWorkdeskRowOnce({ sheetId, tabName, rowId, by = 'admin', actorRole = null, expectedRevision, requireNoReview = false } = {}) {
   const db = getPool();
   // 살아 있는 구매양식이 붙은 행인지 먼저 본다(짧은 조회 — 잠금 없음).
   let liveOrderId = null;
@@ -5466,8 +5749,11 @@ async function hideWorkdeskRow({ sheetId, tabName, rowId, by = 'admin', actorRol
     return { ok: false, error: 'order_cancel_forbidden' };
   }
 
-  const runInOwnTx = () => _runWorkdeskMutation({ sheetId, tabName, rowId }, client =>
-    _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision, requireCancelledOrder: true }));
+  // ★ 결정 439 — 탭 잠금이 이 트랜잭션의 첫 잠금(lifecycle 뒤 · 내 줄 앞).
+  const runInOwnTx = () => _runWorkdeskMutation({ sheetId, tabName, rowId }, async client => {
+    await _lockHideTabFirstInTx(client, { sheetId, tabName });
+    return _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision, requireCancelledOrder: true, requireNoReview });
+  });
 
   let result = null;
   let orderCanceled = false;
@@ -5480,6 +5766,8 @@ async function hideWorkdeskRow({ sheetId, tabName, rowId, by = 'admin', actorRol
         canceledBy: by,
         pool: db,
         lifecycleTargets: [{ sheetId, tabName }],
+        // ★ 결정 439 — 탭 잠금을 주문 행보다 먼저(lifecycle·주문 작업 잠금 뒤 · 이 트랜잭션의 첫 행 잠금 앞).
+        beforeOrderLock: (client) => _lockHideTabFirstInTx(client, { sheetId, tabName }),
         // This callback runs after upper locks, before the first cancellation write.
         beforeCancelMutation: async (client) => {
           const { rows } = await client.query(`SELECT order_submission_id FROM campaign_participants
@@ -5487,7 +5775,7 @@ async function hideWorkdeskRow({ sheetId, tabName, rowId, by = 'admin', actorRol
           if (rows.length !== 1 || String(rows[0].order_submission_id || '') !== String(liveOrderId)) throw new HideRowError('row_changed');
         },
         // 행 제거·총원 보충을 주문 취소와 같은 트랜잭션에 둔다. 여기서 throw 하면 취소도 롤백된다.
-        beforeCancelCommit: async (client) => { result = await _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision }); },
+        beforeCancelCommit: async (client) => { result = await _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision, requireNoReview }); },
       });
       if (!canceled || !canceled.ok) return { ok: false, error: (canceled && canceled.code) || 'order_cancel_failed' };
       // 그 사이 다른 경로가 먼저 취소했다면 본문이 돌지 않았다 — 행 제거만 이어서 한다.
@@ -5510,8 +5798,9 @@ async function hideWorkdeskRow({ sheetId, tabName, rowId, by = 'admin', actorRol
     };
   }
 
-  /* ★ 결정 182 — 보충 줄의 날짜를 규칙(날짜별 예상 인원)에 맞춘다. 커밋 **뒤**에 한다: 행 삭제 트랜잭션은
-     줄을 잠근 채라, 그 안에서 탭 잠금을 잡으면 구매 기록(탭 잠금 → 줄 잠금)과 순서가 뒤집혀 교착한다.
+  /* ★ 결정 182 — 보충 줄의 날짜를 규칙(날짜별 예상 인원)에 맞춘다. 커밋 **뒤**에 한다(자기 트랜잭션·자기 탭 잠금).
+     ★ 결정 439 — 행 삭제 트랜잭션도 이제 탭 잠금을 **첫 잠금**으로 쥔다. 그래서 그 트랜잭션이 끝나기 전에 다른 연결로
+       relay 를 부르면 자기 탭 잠금을 기다리며 멈춘다 — 커밋 뒤 자리를 지킨다.
      ★ 절대 throw 없음 — 날짜 맞추기 실패가 행 삭제를 되돌리지 않는다. */
   let worktableRelay = null;
   if (result && result.campaignId) {
@@ -7091,7 +7380,7 @@ async function ambiguousRowReport({ sheetId, tabName, maxGroups = 200, dedupeFn 
   const payRows = new Set();
   await db.query(
     `SELECT row_index FROM payment_batch_items
-      WHERE sheet_id=$1 AND tab_name=$2 AND status IN ('pending','paid')`, [sheetId, tabName])
+      WHERE sheet_id=$1 AND tab_name=$2 AND status IN ('pending','paid') AND direct_kind IS NULL`, [sheetId, tabName])   // 결정 455 — 줄 번호 없는 직접 추가 줄 제외
     .then(({ rows }) => rows.forEach(r => payRows.add(Number(r.row_index))))
     .catch(() => { /* fail-soft — 아래 payUnavailable 로 고지 */ payRows.add(NaN); });
   const payUnavailable = payRows.has(NaN);
@@ -7186,6 +7475,7 @@ async function ambiguousRowReport({ sheetId, tabName, maxGroups = 200, dedupeFn 
 }
 
 module.exports = {
+  hideParticipantInTx: _hideParticipantInTx,   // 결정 444 — 영수증 빼기가 줄 삭제 실행부(결정 439)를 재사용한다(새 삭제 함수 0)
   ambiguousRowReport,
   getWorkdeskFavorites,
   setWorkdeskFavorites,
@@ -7227,7 +7517,8 @@ module.exports = {
   isRegisteredIntranetAdvertiser, findSameAdvertiser, intranetAdvertiserIndex,
   intranetAdvertisers, intranetStaffUsers, setAdvertiserInadPm,
   intranetSalesSearch,
-  intranetPaybackGauge,
+  intranetPaybackGauge, intranetPaybackPrefund, normalizePaybackPrefund,
+  intranetPaybackPendingCreate, intranetPaybackPendingCancel, normalizePaybackPendingCreate,
   advertiserForTab,
   intranetSalesForAdvertiser,
   contractCandidatesForTab,

@@ -2,15 +2,19 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
-  <title>캠페인 참여 — 아이에이리뷰</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <script id="ios-zoom-441">/* 결정 441(점검 M7) — 손가락 확대를 막지 않는다. 종전엔 viewport 에 user-scalable=no·maximum-scale=1 이 있어 안드로이드에서 글자를 키울 수 없었다.
+     결정 388 과 같은 방식: 아이폰 사파리는 16px 보다 작은 입력칸을 누르면 화면을 확대하고 키보드를 닫아도 둔다 → 아이폰에서만 maximum-scale=1 을 붙인다
+     (사파리는 이 값으로 「누를 때 자동 확대」만 막고 손가락 벌려 확대는 그대로 허용). 안드로이드 크롬은 자동 확대가 없고 이 값이 핀치까지 막으므로 붙이지 않는다. */
+  (function(){try{var ua=navigator.userAgent||'';var ios=/iP(hone|od|ad)/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);if(!ios)return;var m=document.querySelector('meta[name="viewport"]');if(m&&!/maximum-scale/.test(m.content))m.setAttribute('content',m.getAttribute('content')+', maximum-scale=1.0');}catch(_){}})();</script>
+  <title>모집공고 — 아이에이리뷰</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css"/>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
   <script src="api.js"></script>
   <script src="js/drive-thumb.js"></script>
-  <script src="js/campaign-cards.js?v=20261104-inflow"></script>
+  <script src="js/campaign-cards.js?v=20261209-failtext"></script>
   <script src="js/campaign-workdetail.js"></script>
-  <script src="js/reviewer-sheet-back.js?v=20261124-leaveback"></script>
+  <script src="js/reviewer-sheet-back.js?v=20261128-kst-back"></script>
   <style>
     :root{ --p:#3182f6; --p-light:#e8f1fe; --p-dark:#1b64da; --ok:#12b886; --ok-light:#D1FAE5;
       --warn:#F59E0B; --warn-light:#FEF3C7; --err:#EF4444; --err-light:#FEE2E2;
@@ -21,7 +25,7 @@
     .hd{background:linear-gradient(135deg,var(--p) 0%,#3182f6 100%);position:sticky;top:0;z-index:100;box-shadow:0 2px 16px #3182f630}
     .hd-in{display:flex;align-items:center;gap:10px;padding:14px 16px;max-width:600px;margin:0 auto}
     .hd-back{background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:10px;
-      width:36px;height:36px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;text-decoration:none}
+      width:40px;height:40px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;text-decoration:none}   /* 결정 441(M7): 누르는 자리 36→40px */
     .hd-tt{color:#fff;font-weight:700;font-size:1rem;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .sec{padding:12px 14px 0}
     .cardbx{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 2px 12px rgba(0,0,0,.05)}
@@ -63,6 +67,21 @@
     .bk-in label{flex:0 0 72px;font-size:.8rem;font-weight:700;color:var(--t2)}
     .bk-in input{flex:1;min-width:0;box-sizing:border-box;border:1.5px solid var(--border);border-radius:10px;padding:10px 11px;font-size:.95rem;font-family:inherit}
     .bk-done{font-size:.84rem;color:#0ca678;font-weight:800;margin-bottom:8px}
+    .bk-note{font-size:.8rem;line-height:1.5;color:#92400E;background:#FFF8E1;border:1px solid #FDE68A;border-radius:10px;padding:8px 10px;margin:8px 0}   /* 결정 456 — 새로고침으로 사진이 지워졌어요(결정 427 의 노란 상자) */
+    .bk-capfail{font-size:.84rem;line-height:1.55;color:#B42318;background:#FEF3F2;border:1px solid #FECDCA;border-radius:10px;padding:10px 12px;margin:8px 0 10px}   /* 결정 456(M5) — 예약내역 사진 저장 실패는 카드 안에 남는다 */
+    .bk-capfail b{font-weight:800}
+    /* 🧾 결정 434 — 영수증리뷰: 남은 영수증 · 내 영수증 사진(보기·저장·크게 보기) */
+    .dl-chip{display:inline-block;padding:2px 8px;border-radius:6px;font-size:.74rem;font-weight:800;white-space:nowrap;background:#FEF3C7;color:#B45309;vertical-align:middle}   /* 리뷰어 홈(index.html)과 같은 색 — 결정 422 */
+    .dl-chip.today{background:#FEE2E2;color:#B91C1C}
+    .rc-left{display:inline-block;margin-top:8px;padding:4px 10px;border-radius:999px;background:#ecfdf5;color:#065f46;font-size:.84rem;font-weight:800}
+    .rc-img{display:block;width:100%;max-height:360px;object-fit:contain;border:1px solid var(--border);border-radius:10px;background:#fafbfd;cursor:zoom-in}
+    .rc-imgbox{margin:10px 0 6px}
+    .rc-imgmsg{font-size:.82rem;color:var(--t2);text-align:center;padding:18px 8px;border:1.5px dashed var(--border);border-radius:10px}
+    .rc-acts{display:flex;gap:8px;margin:8px 0 12px}
+    .rc-acts .btn{flex:1;margin:0}
+    .rc-zoom{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9999;display:flex;align-items:center;justify-content:center;overflow:auto;touch-action:pinch-zoom}
+    .rc-zoom img{max-width:100%;max-height:100%;object-fit:contain}
+    .rc-zoom button{position:fixed;top:12px;right:12px;border:0;border-radius:999px;padding:8px 14px;font-weight:800;background:#fff;color:#111;font-size:.9rem}
     .wd-body{font-size:.88rem;color:var(--t1);white-space:pre-wrap;word-break:break-word;line-height:1.65}
     .wd-body img{max-width:100%;border-radius:10px;margin:6px 0}
     .lockcard{text-align:center;padding:26px 14px}
@@ -83,8 +102,14 @@
     .li-reg{margin-top:14px;text-align:center;font-size:.78rem;color:var(--t3)}
     .li-reg a{color:var(--p);text-decoration:none;font-weight:600;display:inline-block;padding:6px 2px}
     .inp{width:100%;padding:13px;border:1.5px solid var(--border);border-radius:10px;font-size:.95rem;font-family:inherit;margin-bottom:10px}
-    .toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;font-size:.82rem;
-      font-weight:600;border-radius:10px;padding:11px 18px;z-index:2000;display:none;max-width:88vw;text-align:center}
+    /* ★ 결정 446 — 본인 확인 창: 화면에 안 보이는 이름표(.sr-only) · 전화번호 칸의 「010」 접두(리뷰어 홈 로그인과 같은 모양) */
+    .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+    .li-phone-row{display:flex;align-items:stretch;border:1.5px solid var(--border);border-radius:10px;margin-bottom:10px;overflow:hidden;background:#fff}
+    .li-phone-row:focus-within{border-color:var(--p)}
+    .li-phone-pre{display:flex;align-items:center;padding:0 12px 0 14px;font-size:.95rem;font-weight:700;color:var(--p);background:#f2f7ff;border-right:1.5px solid var(--border);user-select:none}
+    .li-phone-row .inp{border:none;border-radius:0;margin-bottom:0;outline:none;min-width:0;flex:1}
+    .toast{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none;/* 결정 473: 알림은 화면 한가운데 */background:#111827;color:#fff;font-size:.82rem;
+      font-weight:600;border-radius:10px;padding:11px 18px;z-index:100400;display:none;max-width:88vw;text-align:center}
     .statebig{text-align:center;padding:40px 16px}
     .statebig .e{font-size:2.6rem}
     .statebig h2{font-size:1.1rem;margin-top:10px}
@@ -198,8 +223,8 @@
 </div>
 <div class="wrap">
   <div class="hd"><div class="hd-in">
-    <a class="hd-back" href="/"><i class="fas fa-arrow-left"></i></a>
-    <div class="hd-tt" id="hdTitle">캠페인</div>
+    <a class="hd-back" href="/" onclick="return _campHeaderBack(event)" aria-label="뒤로"><i class="fas fa-arrow-left"></i></a>
+    <div class="hd-tt" id="hdTitle">모집공고</div>
   </div></div>
 
   <!-- 로딩 -->
@@ -221,6 +246,8 @@
     <div class="sec"><div id="preCard"></div>
       <!-- 📅 결정 409: 네이버예약리뷰 — 매장 안내 + 방문할 날짜 고르기(예약 공고에서만 보임) -->
       <div class="cardbx" id="bkPreBox" style="display:none;border-color:var(--p)"></div>
+      <!-- 🧾 결정 434: 영수증리뷰 — 매장 안내 + 남은 영수증(영수증 공고에서만 보임) -->
+      <div class="cardbx" id="rcPreBox" style="display:none;border-color:var(--p)"></div>
       <div class="cardbx" id="preOptionsBox" style="display:none">
         <div class="wd-tt">🧩 상품 옵션 · 남은 자리</div>
         <div id="preOptions"></div>
@@ -243,10 +270,10 @@
   <div id="vMissing" style="display:none">
     <div class="sec">
       <div class="cardbx lockcard">
-        <div class="e">🧾</div><div class="m">내 정보를 먼저 등록해주세요</div>
+        <div class="e">🧾</div><div class="m">내정보를 먼저 등록해주세요</div>
         <div class="s">참여 후에는 <b id="missTtl">20분</b> 안에 구매와 구매양식 제출까지 끝나야 해서,<br/>지금 미리 등록해두는 거예요. <b>아직 자리는 차지하지 않았어요.</b></div>
         <div class="misslist" id="missList"></div>
-        <button class="btn" onclick="location.href='/'">리뷰어 홈에서 내 정보 등록하기</button>
+        <button class="btn" onclick="goRegisterSelf()">리뷰어 홈에서 내정보 등록하기</button>
         <button class="btn ghost" style="margin-top:8px" onclick="showPre()">다음에 할게요</button>
       </div>
     </div>
@@ -285,6 +312,11 @@
       <div class="cardbx" id="bookingBox" style="display:none;border-color:var(--p)">
         <div class="wd-tt" style="color:var(--p-dark)" id="bookingTitle">📅 예약하고 예약내역을 제출하세요</div>
         <div id="bookingBody"></div>
+      </div>
+      <!-- 🧾 결정 434: 영수증리뷰 — 구매양식 대신 내 영수증 + 리뷰 캡처 제출 (영수증 공고에서만 보임) -->
+      <div class="cardbx" id="receiptBox" style="display:none;border-color:var(--p)">
+        <div class="wd-tt" style="color:var(--p-dark)" id="receiptTitle">🧾 매장에 방문해 영수증 리뷰를 남겨 주세요</div>
+        <div id="receiptBody"></div>
       </div>
       <div class="cardbx" id="orderBox" style="border-color:var(--p)">
         <div class="wd-tt" style="color:var(--p-dark)">🧾 구매양식 — 구매를 마친 뒤 여기서 바로 제출하세요</div>
@@ -335,11 +367,11 @@
   <!-- 개편 1단계(사용자 확정 2026-11-07): 제한시간 0이 되면 바로 이 화면(이미 누른 제출은 끊지 않음 — _onHoldTimeUp) -->
   <div id="vExpired" class="statebig" style="display:none">
     <div class="e">⌛</div><h2>제한시간이 만료되었어요</h2>
-    <p>시간 안에 구매양식이 제출되지 않아 참여가 자동 취소되었어요.<br/><span id="expiredLead">구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.</span></p>
+    <p><span id="expiredWhy">시간 안에 구매양식이 제출되지 않아 참여가 자동 취소되었어요.</span><br/><span id="expiredLead">구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.</span></p>
     <div class="sec">
       <button class="btn" id="expiredRejoinBtn" onclick="rejoinAfterExpired()">다시 참여하기</button>
       <!-- ★ 결정 400(사용자 확정 2026-11-23 「가」): 서버 만료 안내(work-detail expired)와 같은 두 문장. 다시 참여할 수 없는 상태면 _renderExpiredGuide 가 바꾼다 -->
-      <div class="cardbx lockcard"><div class="e">🛍️</div><div class="m">이미 구매하셨나요?</div>
+      <div class="cardbx lockcard" id="expiredBoughtBox"><div class="e">🛍️</div><div class="m">이미 구매하셨나요?</div>
         <div class="s" id="expiredBoughtText">[다시 참여하기]로 새 구매양식을 열어 제출하세요. 자리가 없으면 운영자에게 문의해주세요.</div>
       </div>
       <button class="btn ghost" onclick="location.href='/'">홈으로</button>
@@ -420,7 +452,7 @@
 <div class="sheet-ovl" id="acctEmpty">
   <div class="sheet">
     <h3>등록된 타계정이 없어요</h3>
-    <p>타계정(다른 명의)의 이름과 전화번호를 먼저 등록하면,<br/>그 명의로 이 공고에 추가 참여할 수 있어요.</p>
+    <p>타계정의 이름과 전화번호를 먼저 등록하면,<br/>그 타계정으로 이 공고에 추가 참여할 수 있어요.</p>
     <button class="btn" onclick="goRegisterSub()">타계정 정보 먼저 등록하기</button>
     <button class="btn ghost" style="margin-top:8px" onclick="hideAcctEmpty()">다음에 할게요</button>
   </div>
@@ -444,10 +476,13 @@
   <div class="sheet">
     <h3>본인 확인</h3>
     <p>등록된 리뷰어인지 확인 후 참여할 수 있어요.</p>
-    <input class="inp" id="liName" placeholder="이름 (실명)" autocomplete="name"/>
-    <input class="inp" id="liPhone" placeholder="전화번호 뒤 8자리" inputmode="numeric" maxlength="8"/>
+    <!-- 결정 446(L7) — 이름표는 화면에 안 보여도 화면 읽기 프로그램이 읽는다(.sr-only) · (M1) 전화 칸은 홈처럼 「010」 접두 + 숫자 키패드 · (L2) Enter = 확인 -->
+    <label class="sr-only" for="liName">이름 (실명)</label>
+    <input class="inp" id="liName" placeholder="이름 (실명)" autocomplete="name" enterkeyhint="next" oninput="_liMsg('')" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('liPhone').focus()}"/>
+    <label class="sr-only" for="liPhone">전화번호 뒤 8자리 (010 제외)</label>
+    <div class="li-phone-row"><span class="li-phone-pre" aria-hidden="true">010</span><input class="inp" id="liPhone" type="tel" placeholder="전화번호 뒤 8자리" inputmode="numeric" maxlength="13" enterkeyhint="go" oninput="reviewerPhoneInput(this);_liMsg('')" onkeydown="if(event.key==='Enter'){event.preventDefault();doVerify()}"/></div>
     <div class="li-msg" id="liMsg" role="alert" style="display:none"></div>
-    <button class="btn" onclick="doVerify()">확인하고 계속하기</button>
+    <button class="btn" id="liSubmit" onclick="doVerify()">확인하고 계속하기</button>
     <button class="btn ghost" style="margin-top:8px" onclick="hideSheet()">취소</button>
     <div class="li-reg">처음이신가요? <a href="/search#register" onclick="return goRegisterNew()">리뷰어 등록하기 →</a></div>
   </div>
@@ -480,6 +515,19 @@ let _pvForceOpen = true;   // 미리보기 ①단계를 '모집중'으로 가정
 let _pvSimSubmitted = false; // 미리보기 가상 제출 완료 여부(브라우저 메모리에만 존재)
 
 function $(id){ return document.getElementById(id); }
+
+/* ★ 결정 434(모집안내 점검 M1) — 위쪽 ← = 이 공고 화면을 떠나 들어온 목록으로.
+   리뷰어 홈·공유 목록(recruit)에서 들어왔으면 그 칸으로 되돌아간다(보던 자리 그대로 · 방문 기록 새 칸 0 · 그 화면은 돌아오면 목록을 다시 받는다),
+   아니면(카톡 링크로 바로 엶·다른 화면·다른 사이트·기록 없음) 리뷰어 홈을 replace. 판단은 도우미 RhSheetBack.back 한 곳(결정 413 규칙 5 와 같음) —
+   이 화면에 따로 두지 않는다. 참여 전·참여 후·완료 단계는 방문 기록을 쓰지 않으므로 ← 는 단계가 아니라 화면을 떠난다(결정 403·416).
+   도우미가 없거나 옛 도우미(back 없음)면 true — 종전 href="/" 그대로 간다. */
+function _campHeaderBack(ev){
+  const B = window.RhSheetBack;
+  if(!B || typeof B.back !== 'function') return true;
+  try{ if(ev && ev.preventDefault) ev.preventDefault(); }catch(_){}
+  B.back('/', /^\/(index(\.html)?|recruit(\.html)?)?$/);
+  return false;
+}
 
 /* ═══ ★ 결정 403 — 휴대폰 [뒤로] = 열린 창(바텀시트) 하나만 닫기 ═══
    리뷰어 홈과 같은 도우미(js/reviewer-sheet-back.js · RhSheetBack, 결정 370·372)를 그대로 쓴다 — 이 화면에서 방문 기록
@@ -515,7 +563,15 @@ function _sheetLeave(url){
   try{ if(window.RhSheetBack && typeof window.RhSheetBack.leave === 'function'){ window.RhSheetBack.leave(url); return; } }catch(_){}
   location.href = url;
 }
-function toast(msg){ const t=$('toast'); t.textContent=msg; t.style.display='block';
+/* ★ 결정 473 — 실패 문장 = api.js apiFailText 한 벌(원래 코드는 숨김) · 실패는 리뷰어 실패 창 한 벌(apiErrorDialog · 가운데 · [확인]을 눌러야 닫힘). 옛 api.js 면 종전대로. */
+function _rvFail(p, src, fb){
+  if(typeof apiFailText === 'function') return apiFailText(p, src, fb, { code:false });
+  const m = (src && typeof src === 'object' ? (src.message || src.error) : src) || fb || '';
+  return p ? p + (m ? ' — ' + m : '') : String(m);
+}
+function toast(msg, isErr){
+  if(isErr === true && typeof apiErrorDialog === 'function'){ apiErrorDialog(String(msg == null ? '' : msg)); return; }
+  const t=$('toast'); t.textContent=msg; t.style.display='block';
   clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none', 3200); }
 function show(view){ ['vLoading','vPre','vMissing','vJoined','vExpired','vDone','vBlogPending','vBlogRejected','vReconnect'].forEach(v=>$(v).style.display = v===view?'':'none');
   try{ _stageAfterShow(view); }catch(_){ /* 스크롤 실패가 화면 바꾸기를 막지 않는다 */ } }
@@ -535,7 +591,8 @@ let _stageArmed = false;  // 시작 경로가 끝났나 — 그 전(첫 화면)�
 function _stageArm(){ _stageArmed = true; }
 function _stageAfterShow(view){
   if(view === 'vLoading') return;
-  const bk = $('bookingBox');
+  const _rcb = $('receiptBox');
+  const bk = (_rcb && _rcb.style.display !== 'none') ? _rcb : $('bookingBox');   // 🧾 434 — 영수증 카드도 같은 단계 스크롤(결정 416)
   const sub = (view === 'vJoined' && bk && bk.style.display !== 'none' && bk.dataset && bk.dataset.stage) ? String(bk.dataset.stage) : '';
   const key = view + (sub ? ':' + sub : '');
   const prev = _stageSeen;
@@ -610,6 +667,7 @@ async function _campFetch(url, opts, o){
     catch(e){ throw (e && e.transport) ? e : _campNetErr(!!(e && e.name === 'AbortError')); }
     let j = {}, bad = false;
     try{
+      if(o && o.blob){ const b = await Promise.race([r.blob(), expire]); return { ok: !!r.ok, status: r.status, headers: r.headers, j, bad: false, blob: b }; }   // 🧾 434 — 내 영수증 사진(본문 = 사진)
       const v = await Promise.race([r.json(), expire]);
       if(v && typeof v === 'object') j = v; else bad = true;
     }catch(e){ if(e && e.transport) throw e; bad = true; }
@@ -646,7 +704,59 @@ function saveSession(name, phone8, reviewerToken){
   try{ localStorage.setItem('iad_reviewer_user', JSON.stringify({name, phone:phone8, phone8:session.phone8, reviewerToken:session.reviewerToken})); }catch(_){}
   return session;
 }
-function needLogin(then){ _afterLogin = then || null; const m = $('liMsg'); if(m){ m.textContent = ''; m.style.display = 'none'; } _sheetOpen('loginSheet'); }
+/* ═══ ★ 결정 447 L1 — 조용한 다시 로그인 ═══
+   공용 로그인 기록은 12시간이면 끝난다. 어제 로그인한 리뷰어가 카톡 공고 링크로 들어와 [참여]를 누를 때마다 이름·번호를 처음부터 치지 않게,
+   본인 확인 창을 띄우기 전에 이 기기에 저장된 이름·번호(홈이 읽는 iad_reviewer_user — 홈 getSavedUser 와 같은 출처)로 **한 번** 조용히 확인한다(15초 제한, 홈과 같음).
+   · 성공 = 기존 saveSession 으로 기록하고 하려던 동작을 이어서 한 번 — 창은 뜨지 않는다. 쓰는 함수를 새로 만들지 않는다.
+   · 거절·끊김·서버 오류 = 그제서야 창(마지막 이름·번호 채움 + 안내는 창 안). 같은 화면에서 또 필요하면 되풀이하지 않고 곧장 창.
+   · 관리자 홈 탭(탭 한정 신원·로그인 칸이 있음)은 하지 않는다 — saveSession 이 일반 로그인 칸에 쓰므로 미리보기가 실제 로그인으로 번진다(결정 246·417).
+   · 성공 직후 5분 안에 또 필요해지면(서버가 그 열쇠를 또 거절하는 길) 조용한 확인을 되풀이하지 않고 창 — 무한 되풀이 방지. */
+function _storedReviewerIdentity(){
+  try{
+    if(sessionStorage.getItem('rapp_reviewer_auth') !== null || sessionStorage.getItem('iad_reviewer_home_session') !== null) return null;
+    const u = JSON.parse(localStorage.getItem('iad_reviewer_user') || 'null');
+    const name = String((u && u.name) || '').trim();
+    const p8 = String((u && (u.phone8 || u.phone)) || '').replace(/\D/g,'').slice(-8);
+    return (name && p8.length === 8) ? { name, phone8: p8 } : null;
+  }catch(_){ return null; }
+}
+/** true = 조용한 확인을 시작했거나 진행 중이다(창은 부르는 쪽이 열지 않는다). false = 창을 열라(칸은 채워 둔다). */
+function _silentReloginStart(){
+  const st = _silentReloginStart._st || (_silentReloginStart._st = { phase: 0, okAt: 0 });   // phase 0 대기 · 1 진행 중 · 2 이 화면에서는 이미 한 번 실패
+  const id = _storedReviewerIdentity();
+  if(!id) return false;
+  if(st.phase === 1) return true;
+  if(st.phase === 0 && Date.now() - st.okAt > 5 * 60 * 1000){ st.phase = 1; _silentRelogin(id, st); return true; }
+  const n = $('liName'), p = $('liPhone');
+  if(n && !n.value) n.value = id.name;
+  if(p && !p.value) p.value = id.phone8;
+  return false;
+}
+async function _silentRelogin(id, st){
+  let msg = '';
+  const WAIT = '로그인 정보를 확인하고 있어요…';
+  const clearWait = () => { const t = $('toast'); if(t && t.textContent === WAIT){ t.style.display = 'none'; } };   // 끝나면 걷는다 — 창 [취소]를 덮지 않게
+  try{
+    toast(WAIT);
+    const r = await _campFetch(API_BASE_URL + '/api/reviewer/verify?phone8=' + encodeURIComponent(id.phone8) + '&name=' + encodeURIComponent(id.name));
+    const j = r.j;
+    if(_campTempFail(r)) msg = _CAMP_MSG_SERVER;                         // 서버 일시 오류를 「등록된 리뷰어 없음」으로 말하지 않는다(결정 397)
+    else if(j && j.ok && j.reviewerToken){
+      clearWait();
+      saveSession(j.name || id.name, id.phone8, j.reviewerToken);
+      st.phase = 0; st.okAt = Date.now();
+      const fn = _afterLogin; _afterLogin = null;
+      if(fn) fn();
+      return;
+    }
+    else msg = (j && j.error) || '';
+  }catch(e){ msg = _campErrText(e); }
+  clearWait();
+  st.phase = 2;                      // 이 화면에서는 다시 조용히 확인하지 않는다 — needLogin 이 곧장 창을 열고(칸 채움) 창 여는 곳은 한 곳으로 둔다
+  needLogin(_afterLogin);
+  if(msg) _liMsg(msg);
+}
+function needLogin(then){ _afterLogin = then || null; if(typeof _silentReloginStart === 'function' && _silentReloginStart()) return; const m = $('liMsg'); if(m){ m.textContent = ''; m.style.display = 'none'; } _sheetOpen('loginSheet'); }
 function hideSheet(){ _sheetClose('loginSheet'); }
 /** ★ 결정 417 — 본인 확인 실패 안내를 창 안에 남긴다(토스트는 3초 뒤 사라지고 [취소]를 덮는다). 문구는 서버가 준 그대로. */
 function _liMsg(text){
@@ -654,22 +764,33 @@ function _liMsg(text){
   m.textContent = text || '';
   m.style.display = text ? '' : 'none';
 }
+/** ★ 결정 446(L2) — 확인하는 동안 단추를 「확인 중…」으로 잠근다(두 번 눌러도 요청 1번 · 응답이 느린 동안 표시가 있다). */
+function _liBusy(on){
+  const b = $('liSubmit'); if(!b) return;
+  b.disabled = !!on;
+  b.textContent = on ? '확인 중…' : '확인하고 계속하기';
+}
 async function doVerify(){
+  const btn = $('liSubmit');
+  if(btn && btn.disabled) return;    // ★ 결정 446(L2) — 이미 확인 중(Enter·단추를 두 번 눌러도 1번)
   const name = $('liName').value.trim();
-  const p8 = $('liPhone').value.replace(/\D/g,'');
-  if(!name) return toast('이름을 입력해주세요');
-  if(p8.length!==8) return toast('전화번호 뒤 8자리를 입력해주세요');
+  const p8 = normalizeReviewerPhone8($('liPhone').value);   // ★ 결정 446(M1) — 010 포함 11자리면 뒤 8자리(세 화면 한 함수)
+  // ★ 결정 446(M2) — 실패·검사 안내는 창 안 문장(_liMsg)으로만. 토스트는 3초 뒤 사라지고 아래 [취소] 를 덮는다(결정 417 이 창 안 문장을 더했고, 이번에 토스트를 뺐다).
+  if(!name){ _liMsg('이름을 입력해주세요'); $('liName').focus(); return; }
+  if(p8.length!==8){ _liMsg('전화번호 뒤 8자리를 입력해주세요'); $('liPhone').focus(); return; }
   _liMsg('');
+  _liBusy(true);
   try{
     const r = await _campFetch(API_BASE_URL + '/api/reviewer/verify?phone8=' + encodeURIComponent(p8) + '&name=' + encodeURIComponent(name));
     const j = r.j;
-    if(_campTempFail(r)){ toast(_CAMP_MSG_SERVER); _liMsg(_CAMP_MSG_SERVER); return; }   // ★ 결정 397 — 서버 일시 오류를 「등록된 리뷰어 없음」으로 말하지 않는다
-    if(!j || !j.ok){ const msg = j && j.error ? j.error : '등록된 리뷰어를 찾을 수 없어요'; toast(msg); _liMsg(msg); return; }
+    if(_campTempFail(r)){ _liMsg(_CAMP_MSG_SERVER); return; }   // ★ 결정 397 — 서버 일시 오류를 「등록된 리뷰어 없음」으로 말하지 않는다
+    if(!j || !j.ok){ _liMsg(j && j.error ? j.error : '등록된 리뷰어를 찾을 수 없어요'); return; }
     saveSession(j.name || name, p8, j.reviewerToken);
     hideSheet();
     const fn = _afterLogin; _afterLogin = null;
     if(fn) fn();
-  }catch(e){ const msg = _campErrText(e); toast(msg); _liMsg(msg); }
+  }catch(e){ _liMsg(_campErrText(e)); }
+  finally{ _liBusy(false); }
 }
 /** ★ 결정 417 — 본인 확인 창의 「처음이신가요? 리뷰어 등록하기」: 등록 화면에 돌아올 공고를 넘기고(결정 045 returnCamp 와 같은 방식 ·
  *  등록 화면이 형식을 다시 검사한다), 등록이 끝나면 등록 화면이 이 공고로 돌려보낸다. 창을 연 채 떠나므로 _sheetLeave(결정 403). */
@@ -773,7 +894,8 @@ function recoverActiveHolds(preferredPhone){
           applicationId:h.applicationId, holdToken:String(h.holdToken), phone8:p8,
           expiresAt:h.expiresAt || null, optionKey:h.optionKey || '', name:h.name || '',
           isSub:!!h.isSub, ownerPhone8:_p8(h.ownerPhone8 || s.phone8),
-          startsAt:h.startsAt || null, chainState:h.chainState || null   // ★ 결정 356 — 서버가 준 차례 정보(없으면 종전)
+          startsAt:h.startsAt || null, chainState:h.chainState || null,   // ★ 결정 356 — 서버가 준 차례 정보(없으면 종전)
+          status:h.status || ''   // ★ 결정 455 리뷰 보강 — 확정(submitted) 참여는 만료 확인 길(_tickTabs·_confirmHoldExpiry)에 들어가지 않는다(상태를 버리면 만료된 홀드로 읽혀 요청이 되풀이된다)
         };
         if(!recovered.includes(p8)) recovered.push(p8);
       }
@@ -812,6 +934,7 @@ function _applyChainView(list){
 const _expiryAsk = {};
 async function _confirmHoldExpiry(p8, opt){
   const h = getHold(p8); if(!h) return;
+  if(h.status === 'submitted') return;   // ★ 결정 455 리뷰 보강 — 확정 참여는 시간제한이 없다(리뷰 마감만 있다) · 만료 확인을 묻지 않는다
   const active = !!(opt && opt.active), st = _expiryAsk[p8] || (_expiryAsk[p8] = { at: 0, n: 0 });
   if(Date.now() - st.at < Math.min(60000, 4000 * Math.pow(2, st.n))) return;
   st.at = Date.now();
@@ -828,6 +951,8 @@ async function _confirmHoldExpiry(p8, opt){
     delete _expiryAsk[p8];
     if(j.serverNow) CampCards.setServerNow(j.serverNow);
     if(!_applyChainView(j.chain) && j.application && j.application.expiresAt){ const m = _allHolds(); if(m[p8]){ m[p8].expiresAt = j.application.expiresAt; _saveHolds(m); } }
+    // ★ 결정 455 리뷰 보강 — 서버가 「확정」이라 답하면(상태를 모르던 옛 홀드·Q&A 캡처 대기 포함) 표시를 남긴다 → 다음 틱부터 묻지 않는다(완료가 아니어도 renderAcctTabs 가 같은 요청을 되풀이하지 않게)
+    if(j.application && j.application.status === 'submitted'){ const m = _allHolds(); if(m[p8] && m[p8].status !== 'submitted'){ m[p8].status = 'submitted'; _saveHolds(m); } }
     if(_isDoneDetail(j)){ if(active){ if(!_tabDoneActive()) renderDone(); } else _onTabSubmittedP8(p8, {}); return; }
     if(active){ if(alone) show('vJoined'); startHoldCountdown(j.application.expiresAt); }
     renderAcctTabs(); return;
@@ -901,7 +1026,7 @@ function _renderGateBlocked(j){
       + '<div style="font-size:.8rem;color:#6b7280;line-height:1.6;margin-top:4px">'
       + String(j.error || '이전 리뷰 미작성 또는 리뷰 기한 경과로 인해 공고 참여가 불가합니다')
           .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
-      + '<br>궁금한 점은 리뷰 내역 → 1:1 문의를 이용해주세요.</div>';
+      + '<br>궁금한 점은 리뷰내역 → 1:1문의를 이용해주세요.</div>';
     return;
   }
   // 마감 위장(기본) — 카드 리본·버튼까지 진짜 마감과 동일해야 한다
@@ -910,10 +1035,28 @@ function _renderGateBlocked(j){
   renderPre();
 }
 
+/* ═══ ★★ 결정 432(모집안내 점검 M2) — 「이 공고는 끝났다」는 참여 거절 ═══
+   보관된 공고(403 archived)·모집 종료(409 closed)는 다시 눌러도 같은 답이다. 그 거절을 받으면 화면을 **끝난 모습**으로 바꾸고,
+   다시 받아도(15초 갱신·카운트다운 — 옛 서버는 보관 공고를 여전히 'open' 으로 보낸다) 그 모습을 유지한다.
+   종전엔 토스트 뒤 다시 받은 상태가 'open' 이라 [참여하기]가 되살아나 리뷰어가 같은 거절을 반복해서 받았다.
+   ★ 다시 열릴 수 있는 거절(오늘 마감·잔여 대기·품절 멈춤·오픈 전·명의 사유)은 넣지 않는다 — 그건 다시 받은 상태를 따른다.
+   ★ 덮기는 이 화면(탭)이 살아 있는 동안만 — 새로 열면 서버 상태부터 다시 본다(서버가 언제나 최종 권위). */
+const _ENDED_REFUSALS = ['archived', 'closed'];
+let _endedMask = null;   // null | 'archived' | 'closed'
+function _isEndedRefusal(j){
+  return !!(j && typeof j.reason === 'string' && _ENDED_REFUSALS.indexOf(j.reason) >= 0);
+}
+function _applyEndedMask(c){
+  if(!_endedMask || !c) return c;
+  if(c.state !== 'closed'){ c.state = 'closed'; c.stateReason = _endedMask === 'archived' ? 'archived' : ''; }
+  if(_endedMask === 'archived' && !c.stateReason) c.stateReason = 'archived';
+  return c;
+}
+
 /* ═══ 참여 전 화면 ═══ */
 function renderPre(){
   const c = _camp;
-  $('hdTitle').textContent = c.title || '캠페인';
+  $('hdTitle').textContent = c.title || '모집공고';
   CampCards.startTicker(loadCampaign);   // 카드 CSS 주입 + preopen 카운트다운 틱(S2)
   // ★ 미리보기 '모집중 가정' — 카드도 열린 모습으로 그린다(리본 '모집 종료'·회색 오버레이 제거).
   //   서버 데이터(_camp)는 건드리지 않고 **그리는 값만** 덮는다(토글을 끄면 즉시 실제 상태로 복귀).
@@ -927,17 +1070,20 @@ function renderPre(){
     const b = pc.querySelector('.pbtn'); if(b) b.style.display='none'; }
   const ttl = holdTtlText();
   // 💬 321: Q&A 는 구매가 없다 — 신청하면 오늘 자리가 정해지고 1시간(그날 자정 중 빠른 쪽) 안에 캡처 제출
-  $('preNotice').textContent = isBookingCampaign()
+  $('preNotice').textContent = isReceiptCampaign()
+    ? '참여하면 이 매장의 영수증 1장이 바로 정해져요. 기간 안에 편한 날 매장에 방문해 그 영수증으로 네이버 영수증 리뷰를 남기고 리뷰 캡처를 올려 주세요. 결제는 하지 않아요(업체 부담) — 리뷰를 올리면 리뷰비를 드려요.'
+    : isBookingCampaign()
     ? '방문할 날짜를 고르고 참여하면 그 날 자리가 바로 잡혀요. ' + (c.cutoffAt ? '늦어도 ' + CampCards._fmtHM(c.closesAt) + '까지' : ttl + ' 안에') +
       ' 네이버 예약을 마치고 예약번호와 예약내역 캡처를 제출해야 해요. 방문 뒤에는 리뷰 캡처를 올려 주세요.'
     : isQnaCampaign()
     ? '참여하면 오늘 남길 문의가 바로 정해져요. 1시간 안에(밤 12시를 넘기지 않게) 상품 페이지에 문의를 등록하고 캡처를 제출해야 해요. 밤 11시 50분부터는 새로 참여할 수 없어요.\n' +
-      '이 캠페인은 상품을 사지 않아요. 문의를 남기고 캡처를 내면 참여비를 받아요.'
+      '이 공고는 상품을 사지 않아요. 문의를 남기고 캡처를 내면 참여비를 받아요.'
     : '지금 참여하면 ' + (c.cutoffAt ? '늦어도 ' + CampCards._fmtHM(c.closesAt) + '까지' : ttl + ' 안에') +
     ' 구매와 구매양식 제출까지 완료해야 해요. 시간이 지나 자동 취소돼도 구매양식을 제출하지 않았다면 다시 참여할 수 있어요.\n' +
-    '이 캠페인은 상품을 직접 구매(선결제)한 뒤 리뷰비와 함께 환급받는 방식이에요.';
-  if($('preLockBox')) $('preLockBox').style.display = isBookingCampaign() ? 'none' : '';   // 📅 409: 예약 공고는 위 매장 안내가 대신한다(세로 길이 줄이기)
+    '이 공고는 상품을 직접 구매(선결제)한 뒤 리뷰비와 함께 환급받는 방식이에요.';
+  if($('preLockBox')) $('preLockBox').style.display = (isBookingCampaign() || isReceiptCampaign()) ? 'none' : '';   // 📅 409: 예약 공고는 위 매장 안내가 대신한다(세로 길이 줄이기) · 🧾 434 영수증도
   renderBookingPre();
+  renderReceiptPre();
   if($('preLockText')) $('preLockText').innerHTML = isQnaCampaign()
     ? '남길 문의(공개 문구 또는 비밀글)와 캡처 제출 창은<br/>참여 후에 확인할 수 있어요.'
     : '상품·옵션·결제금액, 유입가이드, 구매양식은<br/>참여 후에 확인할 수 있어요.';
@@ -946,14 +1092,15 @@ function renderPre(){
   jb.disabled = st !== 'open';
   jb.textContent = st==='open' ? '참여하기'
     : st==='preopen' ? ((CampCards._fmtOpenLabel ? CampCards._fmtOpenLabel(c.opensAt).replace(/^매일 /, '').replace(/ 오픈$/, '') : CampCards._fmtHM(c.opensAt)) + ' 오픈 예정')
-    : st==='cutoff' ? '오늘 참여 마감'
+    : st==='cutoff' ? '오늘 마감'
     : c.stateReason==='rest_day' ? '오늘은 진행이 없어요'
-    : st==='daily_done' ? '오늘은 마감되었어요'
+    : st==='daily_done' ? '오늘 마감'
     : st==='soft_full' ? '잔여 대기 중'
     : '모집 종료';
   const _md = (CampCards._fmtMD ? CampCards._fmtMD : () => '');
   $('preFootNote').textContent =
-      c.stateReason==='rest_day' ? (c.nextWorkDate ? '다음 진행일은 ' + _md(c.nextWorkDate) + '이에요' : '다음 진행일이 정해지면 다시 열려요')
+      c.stateReason==='archived' ? (c.stateMessage || '모집이 끝난 공고예요')   // ★ 결정 432 — 보관(내린) 공고
+    : c.stateReason==='rest_day' ? (c.nextWorkDate ? '다음 진행일은 ' + _md(c.nextWorkDate) + '이에요' : '다음 진행일이 정해지면 다시 열려요')
     : c.stateReason==='schedule_ended' ? (c.endDate ? _md(c.endDate) + '로 일정이 끝났어요' : '일정이 끝났어요')
     : (st==='daily_done' && c.opensAt) ? ('내일 ' + CampCards._fmtHM(c.opensAt) + ' 다시 오픈돼요') : '';
   // 옵션 등록 캠페인인데 선택 가능한 옵션이 0이면 캠페인이 open이어도 마감 표시(리뷰 나잇 #1)
@@ -969,6 +1116,11 @@ function renderPre(){
   if(_gateMask === 'policy'){ jb.disabled = true; jb.textContent = '참여 불가'; }
   // 📅 결정 409: 예약 공고인데 날짜 정보를 못 받았으면 참여를 막는다(fail-closed — 날짜 없이 신청하면 서버도 거절한다)
   if(isBookingCampaign() && !(c && c.booking) && !(PREVIEW && _pvForceOpen)){ jb.disabled = true; jb.textContent = '날짜 정보를 불러오지 못했어요'; }
+  // 🧾 결정 434: 영수증 공고인데 안내를 못 받았으면 참여를 막는다(fail-closed) · 남은 영수증 0 = 「마감」
+  if(isReceiptCampaign() && !(PREVIEW && _pvForceOpen)){
+    if(!(c && c.receipt)){ jb.disabled = true; jb.textContent = '매장 정보를 불러오지 못했어요'; }
+    else if(st === 'soft_full' || !(Number(c.receipt.free) > 0)){ jb.disabled = true; jb.textContent = '마감 — 영수증이 모두 나갔어요'; }
+  }
   renderPreOptions();   // 옵션명+잔여(옵션 등록 캠페인만)
   renderPopNotice();    // ★ 064: 인기상품 참여 조건 안내(인기 공고만)
   _applyPopLock();      // ★ 참여권 0건이면 [참여하기] 잠금(모르면 잠그지 않는다 — 서버가 최종 권위)
@@ -1131,9 +1283,9 @@ function renderPopNotice(){
       //   등록한 타계정이 아예 없으면 그 문장 자체가 성립하지 않으므로 그리지 않는다.
       const _n = Object.keys(_popSubCredits).length;
       if(_popUnknown){
-        line += '<div style="margin-top:4px;font-size:.8rem;color:#92400E">일부 타계정 명의는 확인하지 못했어요 — 참여를 누르면 확인해 드려요</div>';
+        line += '<div style="margin-top:4px;font-size:.8rem;color:#92400E">일부 타계정은 확인하지 못했어요 — 참여를 누르면 확인해 드려요</div>';
       }else if(_n){
-        line += '<div style="margin-top:4px;font-size:.8rem;color:#DC2626">등록한 타계정 ' + _n + '개 명의도 참여권이 없어요</div>';
+        line += '<div style="margin-top:4px;font-size:.8rem;color:#DC2626">등록한 타계정 ' + _n + '개도 참여권이 없어요</div>';
       }
     }
   }
@@ -1295,7 +1447,7 @@ function _optGroupEl(text){
 function renderPreOptions(){
   const opts = (_camp && _camp.options) || [];
   const box = $('preOptionsBox');
-  if(!opts.length || isBookingCampaign()){ box.style.display = 'none'; return; }   // 📅 409: 매장 하나 — 남은 자리는 날짜 칸이 말한다
+  if(!opts.length || isBookingCampaign() || isReceiptCampaign()){ box.style.display = 'none'; return; }   // 📅 409: 매장 하나 — 남은 자리는 날짜 칸이 말한다
   box.style.display = '';
   const wrap = $('preOptions'); wrap.innerHTML = '';
   _optListItems(opts).forEach(it => {
@@ -1424,7 +1576,7 @@ function openChangeQtySheet(){
 /** 서버가 단계 사유로 돌려보낸 응답 → 최신 자리로 개수 창을 다시 띄운다(참여·옵션 바꾸기 공용). */
 function _qtyRetryFromServer(j, p){
   if(!['tier_required','tier_invalid','tier_soldout'].includes(j && j.reason)) return false;
-  toast(j.reason === 'tier_required' ? '몇 개 구매할지 선택해주세요' : (j.error || '선택한 구매수량은 마감됐어요. 다른 개수를 선택해주세요'));
+  toast(j.reason === 'tier_required' ? '몇 개 구매할지 선택해주세요' : _rvFail('', j, '선택한 구매수량은 마감됐어요. 다른 개수를 선택해주세요'), true);
   openQtySheet({ ...p, views: (j.qtyTiers && j.qtyTiers.length) ? j.qtyTiers : (p.views || []) });
   return true;
 }
@@ -1441,8 +1593,8 @@ async function _doChangeQty(qty){
     if(r.ok && j.ok){ toast(j.unchanged ? '같은 개수예요' : '구매수량이 바뀌었어요'); await enterJoined(); return; }
     const q = _detail && _detail.qty;
     if(_qtyRetryFromServer(j, { mode:'change', cur: q && q.purchaseQty, views: q && q.tiers })) return;
-    if(j.reason === 'not_changeable'){ toast('지금은 바꿀 수 없어요'); await enterJoined(); return; }
-    toast(_campTempFail(r) ? _CAMP_MSG_SERVER : (j.error || '구매수량을 바꿀 수 없어요'));
+    if(j.reason === 'not_changeable'){ toast('지금은 바꿀 수 없어요', true); await enterJoined(); return; }
+    toast(_campTempFail(r) ? _CAMP_MSG_SERVER : _rvFail('', j, '구매수량을 바꿀 수 없어요'), true);
   }catch(e){ toast(_campErrText(e)); }
 }
 function renderJoinedQty(j){
@@ -1469,7 +1621,7 @@ let _initialAcctSel = null;
    자리를 잡은 명의만 탭이 된다. 옵션·구매수량은 한 번만 골라 모두 같게(답 3A). */
 let _acctSelMany = [];      // 시트에서 체크한 명의들(화면 순서)
 let _initialAcctSels = null; // 옵션 고르기로 넘어갈 때 들고 가는 체크 목록(2개 이상일 때만)
-function _acctMultiPick(){ return multiEnabled() && !isBlogCampaign() && !isQnaCampaign() && !isBookingCampaign(); }   // 📅 409: 예약은 명의마다 날짜를 고른다
+function _acctMultiPick(){ return multiEnabled() && !isBlogCampaign() && !isQnaCampaign() && !isBookingCampaign() && !isReceiptCampaign(); }   // 📅 409: 예약은 명의마다 날짜를 고른다
 const _acctBlocked = {};   // 서버가 거절한 명의 p8 → 사유문구(재선택 유도용, 세션 한정)
 const _chainLate = new Set(); // ★ 결정 356 — chain_after_close 로 잠근 명의(시트를 다시 열 때 새로 판정)
 let _repurchaseAccounts = {};
@@ -1537,7 +1689,7 @@ function _acctStateText(r){
   return r.state === 'joined' ? '이 공고에 참여중'
     : r.state === 'same_phone' ? '본계정과 같은 번호 — 별도 참여 불가'
     : r.state === 'invalid' ? '전화번호를 확인해주세요'
-    : r.state === 'repurchase' ? new Date(r.repurchase.availableFrom).toLocaleDateString('ko-KR',{month:'numeric',day:'numeric'}) + ' 이후 재참여 가능'
+    : r.state === 'repurchase' ? new Date(r.repurchase.availableFrom).toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric'}) + ' 이후 재참여 가능'
     : r.state === 'verify' ? '신청 시 재참여 이력 확인'
     : r.state === 'login_only' ? '현재 로그인한 명의만 선택 가능'
     : r.state === 'nocredit' ? base + '참여권 없음 — 최근 1일 일반 모집 제출 후 가능'
@@ -1623,7 +1775,7 @@ async function openAcctSheet(optionKey, next){
   _acctOptKey = optionKey || null;
   _acctNext = next || 'apply';
   await loadSubs();
-  if(_subsLoadError){ toast('명의 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요'); return; }
+  if(_subsLoadError){ toast('명의 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요', true); return; }
   await loadPopCredit();          // ★ 명의별 참여권이 도착한 뒤에 그린다(모르면 종전대로 그린다)
   // ★ 결정 356 — 차례 어림은 서버 마감으로(다른 기기 홀드 포함). 차례 거절은 매번 새로 판정(앞 명의가 끝나면 다시 고를 수 있다)
   _chainLate.forEach(p => { delete _acctBlocked[p]; }); _chainLate.clear();
@@ -1650,7 +1802,16 @@ function hideAcctEmpty(){ _sheetClose('acctEmpty'); }
 /** 타계정 등록 화면으로 — 돌아올 공고를 기록해 등록 후 "참여 이어가기" 안내 */
 function goRegisterSub(){
   try{ sessionStorage.setItem('sub_return_camp', CAMP_ID); }catch(_){}
-  _sheetLeave('/index.html?returnCamp=' + encodeURIComponent(CAMP_ID) + '#my');   // ★ 결정 403 — 안내 창을 연 채 떠난다
+  _sheetLeave(_registerInfoUrl(false));   // ★ 결정 403 — 안내 창을 연 채 떠난다
+}
+/** 내정보 탭 + 돌아올 공고 주소를 만드는 곳 한 곳(결정 449 M6). 타계정은 종전 주소 그대로, 본계정(self)은 `&reg=self` 만 더한다 — 홈 배너가 문장을 고르는 표시. */
+function _registerInfoUrl(self){
+  return '/index.html?returnCamp=' + encodeURIComponent(CAMP_ID) + (self ? '&reg=self' : '') + '#my';
+}
+/** 「내 정보를 먼저 등록해주세요」 → 내정보 탭 + 「등록 후 공고로 돌아가기」(결정 449 M6 — 종전엔 홈 첫 탭(/)으로 보내 내정보 탭도 돌아올 길도 없었다). */
+function goRegisterSelf(){
+  try{ sessionStorage.setItem('sub_return_camp', CAMP_ID); }catch(_){}
+  _sheetLeave(_registerInfoUrl(true));
 }
 function onAcctSheetConfirm(){
   if(!_acctSel) return toast('참여할 명의를 선택해주세요');
@@ -1696,7 +1857,7 @@ async function onAddSubJoin(){
   if(PREVIEW) return _pvBlock('타계정 추가참여');
   const s = getSession(); if(!s) return needLogin(onAddSubJoin);
   await loadSubs();
-  if(_subsLoadError) return toast('명의 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요');
+  if(_subsLoadError) return toast('명의 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요', true);
   if(!(_subs || []).length) return openAcctEmpty();
   return openAcctSheet(null, 'option');
 }
@@ -1856,6 +2017,7 @@ function _tickTabs(){
     const p8 = el.dataset.tabTime, h = m[p8]; if(!h) return;
     const left = Date.parse(h.expiresAt || '') - now;
     const tab = el.closest('.acct-tab');
+    if(h.status === 'submitted'){ el.textContent = '접수됨'; if(tab){ tab.classList.remove('waiting'); tab.classList.remove('soon'); } return; }   // ★ 결정 455 리뷰 보강 — 확정 참여는 남은 시간이 없다(만료 확인으로 보내지 않는다)
     const ws = h.chainState === 'waiting' ? Date.parse(h.startsAt || '') : NaN;   // ★ 결정 356 — 차례 대기
     if(tab) tab.classList.toggle('waiting', ws > now);
     if(ws > now){ el.textContent = '대기 · ' + CampCards._fmtHM(h.startsAt) + '부터'; return; }
@@ -1952,6 +2114,7 @@ function _isBlogUrl(v){
 function isBlogCampaign(){ return !!(_camp && _camp.work_kind === 'blog'); }
 function isQnaCampaign(){ return !!(_camp && _camp.work_kind === 'qna'); }
 function isBookingCampaign(){ return !!(_camp && _camp.work_kind === 'booking'); }   // 📅 결정 409
+function isReceiptCampaign(){ return !!(_camp && _camp.work_kind === 'receipt'); }   // 🧾 결정 434
 let _blogUrl     = '';     // 이번 참여에 쓸 값(확인된 뒤에만 채운다)
 let _blogPending = null;   // 시트 확인 후 이어서 실행할 apply 인자 {optionKey, sub}
 function openBlogSheet(optionKey, sub, msg){
@@ -1987,7 +2150,7 @@ async function onJoin(){
     if(!s) return needLogin(onJoin);
     if(acctChoiceEnabled()) {
       await loadSubs();
-      if(_subsLoadError) return toast('명의 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요');
+      if(_subsLoadError) return toast('명의 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요', true);
       // 타계정이 하나 이상이면 명의를 먼저 고른다(1인 1회·타계정 허용 공통).
       if((_subs || []).length) return openAcctSheet(null, 'option');
     }
@@ -2153,9 +2316,11 @@ async function _doApply(optionKey, sub, purchaseQty){
     }
     // ★ 결정 289 ③-나: 개수 미선택·없는 개수·그 개수 마감 → 서버가 준 최신 자리로 개수 창 다시(자리는 점유되지 않았다)
     if(_qtyRetryFromServer(j, { mode:'join', optionKey, sub, views: _qtyViewsFor(optionKey) })) return;
-    if(j.reason === 'tier_unavailable'){ toast(j.error || '지금은 참여할 수 없어요'); await loadCampaign(); return; }
+    if(j.reason === 'tier_unavailable'){ toast(_rvFail('', j, '지금은 참여할 수 없어요'), true); await loadCampaign(); return; }
     if(j.reason === 'not_registered'){ toast('리뷰어 등록 후 참여할 수 있어요'); setTimeout(goRegisterNew, 900); return; }   // ★ 결정 417 — 등록 뒤 이 공고로 돌아온다
     // 📅 결정 409: 고른 날짜가 막 찼거나 고를 수 없는 날 — 자리는 잡히지 않았다. 남은 자리를 다시 받아 날짜를 다시 고르게 한다.
+    // 🧾 결정 434: 마지막 영수증이 방금 나갔다 — 영수증은 잡히지 않았다. 공고를 다시 받아 「마감」을 보여 준다.
+    if(j.reason === 'receipt_sold_out' || j.reason === 'receipt_place_unknown'){ hideAcctSheet(); toast(_applyReasonText(j)); await loadCampaign(); return; }
     if(['booking_date_full','booking_date_closed','booking_date_invalid','booking_date_required'].includes(j.reason)){
       hideAcctSheet(); toast(_applyReasonText(j)); _bkDate = ''; await loadCampaign(); _bkScrollToDates(); return;
     }
@@ -2175,6 +2340,7 @@ async function _doApply(optionKey, sub, purchaseQty){
       await enterJoined();
       return;
     }
+    if(await _ownParticipationRecover(j, sub, s)) return;   // ★ 결정 455(H1) — 영수증·예약: 내 명의로 이미 확정한 참여 → 내 영수증·예약 카드
     const msg = _applyReasonText(j);   // ★ 결정 400(L4) — 거절 사유 문구표는 _APPLY_REASON_TEXT 하나(여러 명의 _applyMany 와 같은 표)
     // 타계정 명의 사유면 그 명의를 시트에서 잠그고 재선택 유도(자리는 점유되지 않았음)
     if(sub && ['duplicate_hold','sub_not_registered','sub_is_registered_reviewer',
@@ -2186,11 +2352,20 @@ async function _doApply(optionKey, sub, purchaseQty){
       _sheetOpen('acctSheet');
       return;
     }
+    // ★ 결정 432(M2): 보관·모집 종료 거절 = 끝난 공고 — 끝난 모습으로 바꾸고 [참여하기]를 되살리지 않는다(아래 finally 도 그 상태 말로 다시 그린다)
+    if(_isEndedRefusal(j)){ _endedMask = j.reason; hideAcctSheet(); toast(msg);
+      try{ await loadCampaign(); }catch(_){ /* 못 받아도 끝난 모습은 지금 그린다 */ }
+      // 참여 전 화면일 때만 끝난 모습으로 다시 그린다 — 이미 참여해 구매·제출 화면을 보던 사람이 「타계정으로 추가참여」를
+      // 거절당한 것이면 보던 화면(자리는 살아 있다)을 덮지 않는다(loadCampaign 과 같은 가드 · #1895 리뷰).
+      if(_camp){ _applyEndedMask(_camp); if($('vPre').style.display !== 'none' || $('vLoading').style.display !== 'none') renderPre(); }
+      return; }
     toast(msg);
     await loadCampaign(); // 카운터/상태 갱신
   }catch(e){ await _applyLostRecover(sub, s, _campErrText(e)); }   // ★ 결정 397(L2) — 끊김·시간 초과: 응답만 못 받았을 수 있다
   finally{ if($('vPre').style.display !== 'none'){ const c=_camp; $('joinBtn').disabled = !(c && c.state==='open'); $('joinBtn').textContent='참여하기';
-    if(c && c.state==='open' && c.soldoutPaused === true){ $('joinBtn').disabled = true; $('joinBtn').textContent = '품절로 잠시 멈춤'; } } }   // 결정 259: 거절 뒤에도 멈춤 표시 유지
+    if(c && c.state==='open' && c.soldoutPaused === true){ $('joinBtn').disabled = true; $('joinBtn').textContent = '품절로 잠시 멈춤'; }   // 결정 259: 거절 뒤에도 멈춤 표시 유지
+    // ★ 결정 432: 열려 있지 않은 공고(끝남·마감·대기)면 회색 「참여하기」로 남기지 않고 그 상태 말로 다시 그린다(renderPre 한 곳)
+    if(c && c.state !== 'open') renderPre(); } }
 }
 
 /** ★ 결정 397(L2) — [참여하기]의 응답만 못 받았을 때(끊김·시간 초과·서버 일시 오류).
@@ -2201,7 +2376,7 @@ async function _applyLostRecover(sub, s, msg){
   let got = false;
   try{ got = !!(await recoverActiveHolds(want)) && !!_allHolds()[want]; }catch(_){ got = false; }
   if(got){ toast('참여가 확인됐어요 — 구매양식을 이어서 열게요'); await enterJoined(); return; }
-  toast(msg || _CAMP_MSG_NET);
+  toast(msg || _CAMP_MSG_NET, true);
 }
 
 /* ═══ ★ 결정 353 — 체크한 명의마다 자리 잡기 ═══
@@ -2263,7 +2438,7 @@ async function _applyMany(optionKey, sels, purchaseQty){
       if(sub && _MANY_IDENTITY_REASONS.includes(j.reason)) _acctBlocked[_p8(sub.phone)] = why;
       if(j.reason === 'chain_after_close'){ const _cp = _p8(sub ? sub.phone : s.phone8); _acctBlocked[_cp] = why; _chainLate.add(_cp); }   // ★ 356 본계정도
       // 모집 자체가 닫힌 이유면 나머지 명의도 같은 이유 — 더 보내지 않는다
-      if(['closed','cutoff','daily_done','soft_full','campaign_paused','preopen','rate_limited','tier_unavailable','not_registered','profile_missing','reviewer_blocked'].includes(j.reason)) {
+      if(['closed','archived','cutoff','daily_done','soft_full','campaign_paused','preopen','rate_limited','tier_unavailable','not_registered','profile_missing','reviewer_blocked'].includes(j.reason) || j.code === 'REVIEWER_SUSPENDED' || j.code === 'REVIEWER_WITHDRAWN') {   // ★ 결정 432 — 보관도 공고 전체 사유 · ★ 결정 450 — 정지·탈퇴는 명의마다 같은 거절을 되풀이하지 않는다
         for(let k = i + 1; k < sels.length; k++) fail.push({ sel: sels[k], why });
         break;
       }
@@ -2280,7 +2455,7 @@ async function _applyMany(optionKey, sels, purchaseQty){
     if(_manyLost && sels.some(x => _allHolds()[_p8(x.phone || x.phone8)])){
       toast('참여가 확인된 명의로 구매양식을 이어서 열게요'); await enterJoined(); return;
     }
-    toast(fail.map(f => (f.sel.name || '명의') + ': ' + f.why).join(' / ') || '지금은 참여할 수 없어요');
+    toast(fail.map(f => (f.sel.name || '명의') + ': ' + f.why).join(' / ') || '지금은 참여할 수 없어요', true);
     renderAcctList(); _sheetOpen('acctSheet');
     return;
   }
@@ -2300,12 +2475,30 @@ async function _applyMany(optionKey, sels, purchaseQty){
  *  (예전엔 _doApply 안에 사본이 있어 같은 사유가 두 화면에서 다르게 보였다). 모르는 사유는 서버 문구(한국어) → 그것도 없으면 기본 문구.
  *  ★ 서버가 더 이상 보내지 않는 옛 「오늘 이미 참여」·「이미 참여 완료」 사유(재참여 기간 판정 repurchase_window 로 바뀜)는 두지 않는다. */
 function _applyReasonText(j){
+  // ★ 결정 455(H1) — 영수증·예약 공고의 「이미 참여」는 서버 문장이 정확하다(「이 영수증리뷰 공고에는 이미 참여했어요」 — 내 명의로 한 건데 사유 표가
+  //   「다른 명의로」라고 덮었다). 이 두 종류에서만 서버 문장을 먼저 쓴다 — 일반 공고는 종전 표 그대로.
+  if(j && j.reason === 'one_per_person' && j.error && (isReceiptCampaign() || isBookingCampaign())) return j.error;
   return (j && j.reason && _APPLY_REASON_TEXT[j.reason]) || (j && j.error) || '지금은 참여할 수 없어요';
+}
+/** ★ 결정 455(H1) — 영수증·예약 공고에서 「내 명의로 이미 확정한 참여」라는 거절(own)을 받으면: 서버에서 내 참여를 다시 받아 내 영수증·예약 카드로 간다.
+ *  못 받으면(저장소·서버 모두 못 찾음) 서버 문장 + 리뷰어 홈 안내 한 줄(막다른 길 없음). 처리했으면 true. 일반 공고·다른 명의 거절은 false(종전 경로). */
+async function _ownParticipationRecover(j, sub, s){
+  if(!(j && j.reason === 'one_per_person' && j.own === true && (isReceiptCampaign() || isBookingCampaign()))) return false;
+  let got = false;
+  try{ got = !!(await recoverActiveHolds((sub && sub.phone) || (s && s.phone8))); }catch(_){ got = false; }
+  if(got && getHold()){
+    toast('이미 참여 중이에요 — 내 ' + (isReceiptCampaign() ? '영수증' : '예약') + '을 열었어요');
+    await enterJoined();
+    return true;
+  }
+  toast(_applyReasonText(j) + ' 리뷰 제출은 리뷰어 홈 → 리뷰내역에서 할 수 있어요');
+  return true;
 }
 const _APPLY_REASON_TEXT = {
   // 공고 상태(서버 st.state)
   preopen:'아직 오픈 전이에요', cutoff:'오늘 참여가 마감됐어요', daily_done:'오늘 인원이 모두 찼어요',
   soft_full:'잔여 대기 중이에요 — 자리가 나면 열려요', closed:'모집이 종료됐어요',
+  archived:'모집이 종료됐어요',   // ★ 결정 432 — 보관(내린) 공고 = 리뷰어에게는 모집 종료와 같은 말
   campaign_paused:'지금은 품절로 잠시 멈춘 공고예요. 다시 열리면 참여할 수 있어요',   // 결정 259
   // 한도·중복
   duplicate_hold:'이미 참여 중이에요', hold_cap:'동시에 참여 가능한 캠페인은 2개까지예요',
@@ -2328,6 +2521,9 @@ const _APPLY_REASON_TEXT = {
   booking_date_invalid:'날짜를 읽지 못했어요. 다시 골라 주세요',
   booking_date_closed:'오늘·지난 날짜는 고를 수 없어요. 내일 이후 날짜를 골라 주세요',
   booking_date_full:'그 날짜는 방금 자리가 모두 찼어요. 다른 날짜를 골라 주세요',
+  // 🧾 결정 434 — 영수증리뷰(서버 _RECEIPT_APPLY_MSG 와 같은 뜻)
+  receipt_sold_out:'영수증이 모두 나갔어요 — 이 공고는 마감됐어요',
+  receipt_place_unknown:'매장 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요',
 };
 
 async function _doChangeOption(newKey, purchaseQty){
@@ -2351,10 +2547,10 @@ async function _doChangeOption(newKey, purchaseQty){
     if(j.reason === 'option_waiting'){ toast('앞 상품이 마감된 뒤에 열리는 상품이에요'); await enterJoined(); return; }
     if(j.reason === 'option_paused'){ toast('품절로 잠시 멈춘 상품이에요. 다른 상품을 선택해주세요'); await enterJoined(); return; }   // ★ 결정 229
     if(['option_soldout','option_today_done','option_closed','option_invalid'].includes(j.reason)){
-      toast('그 옵션은 마감됐어요. 다른 옵션을 선택해주세요'); await enterJoined(); return;
+      toast('그 옵션은 마감됐어요. 다른 옵션을 선택해주세요', true); await enterJoined(); return;
     }
-    if(j.reason === 'not_changeable'){ toast('지금은 옵션을 변경할 수 없어요'); await enterJoined(); return; } // 만료/제출됨 → 화면 재동기화(리뷰 나잇 #2)
-    toast(_campTempFail(r) ? _CAMP_MSG_SERVER : (j.error || '옵션을 변경할 수 없어요'));
+    if(j.reason === 'not_changeable'){ toast('지금은 옵션을 변경할 수 없어요', true); await enterJoined(); return; } // 만료/제출됨 → 화면 재동기화(리뷰 나잇 #2)
+    toast(_campTempFail(r) ? _CAMP_MSG_SERVER : _rvFail('', j, '옵션을 변경할 수 없어요'), true);
   }catch(e){ toast(_campErrText(e)); }
 }
 
@@ -2440,6 +2636,18 @@ function _expiredCanRejoin(){
 function _renderExpiredGuide(){
   const can = _expiredCanRejoin();
   const btn = $('expiredRejoinBtn'), lead = $('expiredLead'), bought = $('expiredBoughtText');
+  // ★ 결정 456(M1) — 예약·영수증은 구매양식이 없다: 「구매양식을 제출하지 않아…」「이미 구매하셨나요?」 대신 그 종류의 말로 · 구매 묶음은 숨긴다.
+  //   (종류는 _camp 를 직접 읽는다 — 이 함수만 올려 돌리는 시험이 있다.) 일반 공고는 아래 종전 글자 그대로(정적 HTML 의 첫 문장도 건드리지 않는다).
+  const _kind = (_camp && _camp.work_kind) || '';
+  if(_kind === 'booking' || _kind === 'receipt'){
+    const why = $('expiredWhy'), box = $('expiredBoughtBox');
+    if(why) why.textContent = _kind === 'booking' ? '예약내역을 제출하지 않아 자리가 다른 분께 넘어갔어요.' : '영수증 확인을 끝내지 못해 참여가 취소됐어요.';
+    if(box) box.style.display = 'none';
+    if(btn) btn.style.display = can === false ? 'none' : '';
+    if(lead) lead.textContent = can === false ? '지금은 이 공고에 새로 참여할 수 없어요. 궁금한 점은 운영자에게 문의해주세요.'
+      : (_kind === 'booking' ? '자리가 남아 있으면 [다시 참여하기]로 날짜를 다시 골라 참여할 수 있어요.' : '영수증이 남아 있으면 [다시 참여하기]로 다시 참여할 수 있어요.');
+    return;
+  }
   if(can === false){
     if(btn) btn.style.display = 'none';
     if(lead) lead.textContent = '지금은 이 공고에 새로 참여할 수 없어요.';
@@ -2502,15 +2710,22 @@ async function enterJoined(){
     if(isQnaCampaign() && j.application && j.application.status === 'submitted' && !j.qnaSlot){
       _qnaSlotRetry++;   // 위에서 _detailRetry 를 0 으로 되돌리므로 따로 센다(무한 재시도 방지)
       if(_qnaSlotRetry <= 6) setTimeout(enterJoined, _qnaSlotRetry <= 2 ? 3000 : 8000);
-      else toast('정보를 불러오지 못했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)');
+      else toast('정보를 불러오지 못했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)', true);
       return;
     }
     _qnaSlotRetry = 0;
     // 📅 409: 예약 공고도 같다 — 자리 정보를 못 받았으면 완료 화면으로 넘기지 않고 다시 불러온다(리뷰 캡처를 안 낸 사람이 「완료」를 보면 기한을 놓친다)
+    // 🧾 434: 영수증 공고도 같다 — 배정 정보를 못 받았으면 완료로 넘기지 않고 다시 불러온다
+    if(isReceiptCampaign() && j.application && j.application.status === 'submitted' && !j.receiptSeat){
+      _qnaSlotRetry++;
+      if(_qnaSlotRetry <= 6) setTimeout(enterJoined, _qnaSlotRetry <= 2 ? 3000 : 8000);
+      else toast('정보를 불러오지 못했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)', true);
+      return;
+    }
     if(isBookingCampaign() && j.application && j.application.status === 'submitted' && !j.bookingSlot){
       _qnaSlotRetry++;
       if(_qnaSlotRetry <= 6) setTimeout(enterJoined, _qnaSlotRetry <= 2 ? 3000 : 8000);
-      else toast('정보를 불러오지 못했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)');
+      else toast('정보를 불러오지 못했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)', true);
       return;
     }
     if(_isDoneDetail(j)){ if(_tabDoneActive()) return; renderDone(); return; }
@@ -2536,7 +2751,7 @@ function _detailTempFail(why, temp){
       if(_detailRetry >= 3) toast('서버 연결이 원활하지 않아요 — 자동으로 다시 시도합니다');
       _detailRetryTimer = setTimeout(_retryEnterJoined, _detailRetry <= 2 ? 3000 : 8000);
     } else {
-      toast('연결에 실패했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)');
+      toast('연결에 실패했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)', true);
     }
     return;
   }
@@ -2587,13 +2802,21 @@ function _renderJoinedView(j, h){
       cashReceipt: j.cashReceipt,   // 현영 탭 공고만 서버가 내려줌(발행 안내 카드)
       requiredDeliveryMemo: j.requiredDeliveryMemo,   // ★ 결정 386: 필수 배송메세지 카드(없으면 카드 없음)
       qty: j.qty,                   // ★ 결정 289: 고른 개수 단계 — 상품 카드 결제금액을 그 단계 금액으로(1개 금액과 둘로 갈리지 않게)
-    }, { showOption: false, apiBase: API_BASE_URL, showInflow: !j.qnaSlot && !j.bookingSlot, showProduct: !j.qnaSlot && !j.bookingSlot, layout: 'v18' });
+    }, { showOption: false, apiBase: API_BASE_URL, showInflow: !j.qnaSlot && !j.bookingSlot && !j.receiptSeat, showProduct: !j.qnaSlot && !j.bookingSlot && !j.receiptSeat, layout: 'v18' });
     // 💬 321: Q&A 공고는 구매양식(iframe) 대신 문의 카드 — 구매가 없다
     const _qna = !!j.qnaSlot;
     const _bk = !!j.bookingSlot;   // 📅 409: 예약 공고는 구매양식 대신 예약 카드(예약내역 → 방문 뒤 리뷰 캡처)
     $('qnaBox').style.display = _qna ? '' : 'none';
     $('bookingBox').style.display = _bk ? '' : 'none';
-    $('orderBox').style.display = (_qna || _bk) ? 'none' : '';
+    const _rc = !!j.receiptSeat;   // 🧾 434: 영수증 공고는 구매양식 대신 영수증 카드(참여 확정 → 내 영수증 → 리뷰 캡처)
+    if($('receiptBox')) $('receiptBox').style.display = _rc ? '' : 'none';
+    $('orderBox').style.display = (_qna || _bk || _rc) ? 'none' : '';
+    if(_rc){
+      renderReceiptCard(j, h);
+      if(!PREVIEW) startPolling();
+      show('vJoined');
+      return;
+    }
     if(_bk){
       renderBookingCard(j, h);
       if(!PREVIEW) startPolling();
@@ -2874,6 +3097,65 @@ function onBookingPickDate(el){
   renderBookingPre();
 }
 function _bkErr(msg){ const e = $('bkErr'); if(!e) return; e.textContent = msg || ''; e.style.display = msg ? '' : 'none'; }
+/* ═══ 결정 456(M2) — 예약·영수증 카드 입력 초안 · 이 탭 sessionStorage 한 칸 `camp_bkdraft_<공고>` ═══
+   {v:1, at, app(신청 번호), stage:'resv'|'review', no(예약번호 글자), pay(결제금액 글자), photo(사진을 넣었던 적 있다), capFail(예약내역 사진 저장 실패)}
+   ★ 사진은 어디에도 보관하지 않는다(결정 427) — 「넣었던 적 있다」 표시만. 새로고침하면 글자는 되살리고 사진은 다시 넣으라고 알린다.
+   ★ 3시간 안·같은 신청·같은 단계의 것만 믿는다 · 읽기/쓰기 실패는 삼킨다(fail-open — 초안이 없으면 종전 빈 칸). 미리보기에선 쓰지 않는다. */
+function _bkDraftKey(){ return 'camp_bkdraft_' + CAMP_ID; }
+function _bkDraftApp(){ return (typeof _detail !== 'undefined' && _detail && _detail.application && _detail.application.id != null) ? String(_detail.application.id) : ''; }
+function _bkDraftRead(){
+  try{
+    const d = JSON.parse(sessionStorage.getItem(_bkDraftKey()) || 'null');
+    if(!d || d.v !== 1 || !(Date.now() - Number(d.at) < 3 * 3600 * 1000) || d.app == null) return null;
+    return d;
+  }catch(_){ return null; }
+}
+/** 지금 신청·이 단계의 초안(아니면 null) */
+function _bkDraftFor(stage){
+  const d = _bkDraftRead();
+  return (d && String(d.app) === _bkDraftApp() && d.stage === stage) ? d : null;
+}
+function _bkDraftSave(patch){
+  if(PREVIEW) return;
+  try{
+    const app = _bkDraftApp(); if(!app) return;
+    const stage = patch && patch.stage;
+    const cur = _bkDraftFor(stage) || {};
+    const next = { v:1, at:Date.now(), app:Number(app) || app, stage:stage };
+    ['no','pay','photo','capFail'].forEach(k => { const v = (patch && k in patch) ? patch[k] : cur[k]; if(v) next[k] = v; });
+    sessionStorage.setItem(_bkDraftKey(), JSON.stringify(next));
+  }catch(_){ /* 저장소가 막혀도 입력은 막지 않는다 */ }
+}
+function _bkDraftClear(){ try{ sessionStorage.removeItem(_bkDraftKey()); }catch(_){} }
+/** 입력칸 oninput — 예약번호·결제금액 글자만(사진·계좌·이름은 담지 않는다) */
+function _bkDraftInput(){
+  const no = $('bkResvNo'), pay = $('bkPay');
+  _bkDraftSave({ stage:'resv', no: no ? String(no.value || '').slice(0, 60) : '', pay: pay ? String(pay.value || '').slice(0, 30) : '' });
+}
+/** 「새로고침해서 넣은 사진이 지워졌어요」 노란 상자(결정 413·427 문구) */
+function _bkDraftNoteHtml(id, what){
+  return '<div class="bk-note" id="' + id + '" role="status">새로고침해서 넣은 사진이 지워졌어요. ' + _escAttr(what) + '를 다시 넣어 주세요.</div>';
+}
+/** 결제금액 글자 → 원 단위 숫자. 숫자·쉼표·원·만(원)·천(원) 만 읽는다(「1.5만」=15000 · 「2만5천원」=25000). 못 읽으면 보내지 않는다. */
+function _bkParsePay(raw){
+  const NEED = '결제한 금액을 숫자로 적어 주세요.';
+  const t = String(raw == null ? '' : raw).replace(/[\s,]/g, '').replace(/원$/, '');
+  if(!t) return { ok:false, msg: NEED };
+  const re = /(\d+(?:\.\d+)?)(만|천)?/y;
+  let sum = 0, pos = 0, m;
+  while(pos < t.length){
+    re.lastIndex = pos;
+    m = re.exec(t);
+    if(!m) return { ok:false, msg:'결제금액을 숫자로 적어 주세요. 예) 15000 · 15,000원 · 1.5만원' };
+    if(m[1].indexOf('.') >= 0 && !m[2]) return { ok:false, msg:'결제금액을 숫자로 적어 주세요. 예) 15000 · 15,000원 · 1.5만원' };   // 소수는 만·천 앞에서만
+    sum += Number(m[1]) * (m[2] === '만' ? 10000 : (m[2] === '천' ? 1000 : 1));
+    pos = re.lastIndex;
+  }
+  if(!(sum > 0) || Math.abs(sum - Math.round(sum)) > 1e-6) return { ok:false, msg: sum > 0 ? '결제금액을 숫자로 적어 주세요. 예) 15000 · 15,000원 · 1.5만원' : NEED };
+  sum = Math.round(sum);
+  if(sum > 10000000) return { ok:false, msg:'금액이 너무 커요(1,000만원 이하). 다시 확인해 주세요.' };
+  return { ok:true, value:sum };
+}
 async function onBookingFile(inp, kind){
   const f = inp.files && inp.files[0];
   if(kind === 'review') _bkReviewB64 = ''; else _bkResvB64 = '';
@@ -2884,6 +3166,10 @@ async function onBookingFile(inp, kind){
     if(kind === 'review') _bkReviewB64 = r.b64; else _bkResvB64 = r.b64;
     const t = $(kind === 'review' ? 'bkReviewFileTxt' : 'bkResvFileTxt');
     if(t) t.innerHTML = '<img src="' + r.url + '" alt="선택한 캡처"/>다른 사진으로 바꾸려면 누르세요';
+    // ★ 결정 456(M2) — 사진을 넣었다는 표시만(바이트 아님) · 새로고침 뒤 「다시 넣어 주세요」 안내의 재료 · 지금은 사진이 있으니 안내를 거둔다
+    const _atReview = !!($('bookingBox') && $('bookingBox').dataset && $('bookingBox').dataset.stage === 'review');
+    if(typeof _bkDraftSave === 'function' && !(kind !== 'review' && _atReview)) _bkDraftSave({ stage: kind === 'review' ? 'review' : 'resv', photo:true });   // 리뷰 단계에서 예약내역 사진을 다시 올리는 길(M5)은 표시를 만들지 않는다
+    const note = $('bkPhotoNote'); if(note) note.style.display = 'none';
   }catch(e){ _bkErr(e.message); }
 }
 function renderBookingCard(j, h){
@@ -2892,6 +3178,13 @@ function renderBookingCard(j, h){
   const free = p.payMode === 'free';
   const submitted = !!(j.application && j.application.status === 'submitted');
   const day = _qnaDateLabel(b.date) || '';
+  // ★ 결정 456 리뷰 보강 — 같은 신청의 리뷰 단계를 다시 그릴 때(예약내역 사진 다시 올리기 성공 · 재연결 등) 고르다 만 리뷰 캡처를 지우지 않는다.
+  //   다른 신청(명의 바꿈)·다른 단계면 종전처럼 비운다(남의 사진이 따라가지 않게) — 신청 번호·단계는 카드 상자에 적어 둔다.
+  const _appId = (j.application && j.application.id != null) ? String(j.application.id) : '';
+  const _bx = $('bookingBox'), _bxd = (_bx && _bx.dataset) || {};
+  const _keep = (submitted && _bkReviewB64 && _appId && _bxd.stage === 'review' && _bxd.app === _appId)
+    ? { b64:_bkReviewB64, html:String(($('bkReviewFileTxt') || {}).innerHTML || '') } : null;
+  const _dr = (typeof _bkDraftFor === 'function') ? _bkDraftFor(submitted ? 'review' : 'resv') : null;   // ★ 결정 456(M2) — 이 탭 초안(글자만 · 사진은 없다)
   const link = /^https?:\/\//i.test(String(p.bookingUrl || ''))
     ? '<a class="bk-link" href="' + _escAttr(p.bookingUrl) + '" target="_blank" rel="noopener">네이버 예약 열기</a>' : '';
   let html = '<div class="qna-meta"><span class="qna-chip">' + _escAttr(_bkShort(b.date)) + ' 방문</span>'
@@ -2907,8 +3200,9 @@ function renderBookingCard(j, h){
       + '<li><b>네이버 예약 열기</b> → <b>' + _escAttr(day) + '</b>로 예약' + (free ? ' — <b>현장에서 업체가 무료로 처리해요, 예약만 해 주세요</b>' : '하고 결제') + '</li>'
       + '<li>예약 완료 화면(예약번호가 보이게)을 <b>캡처</b></li>'
       + '<li>아래에 예약번호' + (free ? '' : '·결제금액') + '·캡처를 넣고 <b>예약내역 제출</b></li></ol>'
-      + '<div class="bk-in"><label for="bkResvNo">예약번호</label><input id="bkResvNo" inputmode="text" autocomplete="off" placeholder="예) 1234567890"/></div>'
-      + (free ? '' : '<div class="bk-in"><label for="bkPay">결제금액</label><input id="bkPay" inputmode="numeric" autocomplete="off" placeholder="원 (숫자만)"/></div>')
+      + '<div class="bk-in"><label for="bkResvNo">예약번호</label><input id="bkResvNo" inputmode="text" autocomplete="off" placeholder="예) 1234567890" oninput="_bkDraftInput()"/></div>'
+      + (free ? '' : '<div class="bk-in"><label for="bkPay">결제금액</label><input id="bkPay" inputmode="text" autocomplete="off" placeholder="원 · 예) 15000 또는 1.5만원" oninput="_bkDraftInput()"/></div>')
+      + (_dr && _dr.photo ? _bkDraftNoteHtml('bkPhotoNote', '예약내역 캡처') : '')
       + '<label class="qna-file"><input type="file" accept="image/*" style="display:none" onchange="onBookingFile(this,\'resv\')"/>'
       + '<span id="bkResvFileTxt">예약내역 캡처 선택</span></label>'
       + '<button class="btn" type="button" id="bkResvBtn" onclick="onBookingResvSubmit()">예약내역 제출</button>'
@@ -2923,19 +3217,37 @@ function renderBookingCard(j, h){
     $('holdCd').textContent = b.reviewDeadline ? _bkShort(b.reviewDeadline) : '-';
     $('joinedFootNote').textContent = '리뷰 캡처를 올리면 참여가 끝나요.';
     html += '<div class="bk-done" style="margin-top:8px">✅ 예약내역 접수됨' + (b.reservationNo ? ' · 예약번호 ' + _escAttr(b.reservationNo) : '') + '</div>'
+      // ★ 결정 456(M5) — 예약내역 사진 저장이 실패했으면 카드 안에 남는 빨간 안내 + 다시 올리기(토스트 3초로 끝내지 않는다 · 새로고침해도 이 탭에선 남는다)
+      + (_dr && _dr.capFail
+        ? '<div class="bk-capfail" id="bkCapFail" role="alert"><b>예약내역은 접수됐어요. 그런데 예약내역 사진은 아직 저장되지 않았어요.</b><br/>담당자가 사진 없이 받게 되니 아래에서 예약내역 캡처를 다시 올려 주세요.'
+          + '<label class="qna-file" style="margin:8px 0 8px"><input type="file" accept="image/*" style="display:none" onchange="onBookingFile(this,\'resv\')"/><span id="bkResvFileTxt">예약내역 캡처 선택</span></label>'
+          + '<button class="btn" type="button" id="bkResvRetryBtn" onclick="onBookingResvRetry()">예약내역 사진 다시 올리기</button>'
+          + '<div class="qna-err" id="bkCapFailMsg" role="alert" style="display:none"></div></div>' : '')
       + '<ol class="qna-steps"><li><b>' + _escAttr(day) + '</b>에 방문</li><li>네이버 예약 리뷰를 남기고 <b>캡처</b></li>'
       + '<li>아래에서 캡처 1장을 올리고 <b>리뷰 캡처 제출</b></li></ol>'
       + (b.reviewDeadline ? '<div class="muted" style="margin-bottom:10px;color:var(--t1)">리뷰 마감 <b>' + _escAttr(_qnaDateLabel(b.reviewDeadline)) + '</b>까지</div>' : '')
+      + (_dr && _dr.photo && !_keep ? _bkDraftNoteHtml('bkPhotoNote', '리뷰 캡처') : '')
       + '<label class="qna-file"><input type="file" accept="image/*" style="display:none" onchange="onBookingFile(this,\'review\')"/>'
       + '<span id="bkReviewFileTxt">리뷰 캡처 선택</span></label>'
       + '<button class="btn" type="button" id="bkReviewBtn" onclick="onBookingReviewSubmit()">리뷰 캡처 제출</button>';
   }
-  html += '<div class="qna-err" id="bkErr" style="display:none"></div>';
+  html += '<div class="qna-err" id="bkErr" role="alert" style="display:none"></div>';
   $('bookingBody').innerHTML = html;
   $('bookingBox').dataset.stage = submitted ? 'review' : 'resv';   // ★ 결정 416 — 단계가 바뀌면 show() 가 카드 맨 위를 띠 아래로
+  $('bookingBox').dataset.app = _appId;   // ★ 결정 456 리뷰 보강 — 다음에 다시 그릴 때 「같은 신청」인지 가르는 이름표
   // 예약내역을 낸 뒤에는 서버가 취소를 받지 않는다(제출확정 = 취소 대상 아님) — 눌러도 막히는 버튼을 남기지 않는다(막다른 길 0)
   if($('joinedCancelBtn')) $('joinedCancelBtn').style.display = submitted ? 'none' : '';
   _bkResvB64 = ''; _bkReviewB64 = '';
+  if(_keep){   // ★ 결정 456 리뷰 보강 — 고른 리뷰 캡처(바이트)와 미리보기를 새 칸에 그대로 옮긴다
+    _bkReviewB64 = _keep.b64;
+    const _t = $('bkReviewFileTxt'); if(_t && _keep.html) _t.innerHTML = _keep.html;
+  }
+  // ★ 결정 456(M2) — 새로고침 뒤에도 쓰던 예약번호·결제금액 글자를 되살린다(사진만 지워진다 — 위 안내)
+  if(_dr && !submitted){
+    const noEl = $('bkResvNo'), payEl2 = $('bkPay');
+    if(noEl && _dr.no) noEl.value = String(_dr.no);
+    if(payEl2 && _dr.pay) payEl2.value = String(_dr.pay);
+  }
 }
 /** 예약 제출 창구 호출(첫 제출 · 다시 누름 · 리뷰 단계의 줄 위치 받기 공용). */
 async function _bkSubmitCall(extra){
@@ -2953,9 +3265,11 @@ async function onBookingResvSubmit(){
   if(!sess || !sess.reviewerToken) return needLogin(onBookingResvSubmit);
   const no = String(($('bkResvNo') || {}).value || '').trim();
   const payEl = $('bkPay');
-  const pay = payEl ? String(payEl.value || '').replace(/[^\d]/g, '') : '';
+  // ★ 결정 456(L6) — 「15,000원」「1.5만원」「2만5천원」을 읽는다(종전: 숫자만 남겨 「1.5만」→15). 못 읽으면 보내지 않고 안내(틀린 금액이 환급에 들어가지 않게).
+  const parsed = payEl ? _bkParsePay(payEl.value) : null;
+  const pay = parsed && parsed.ok ? String(parsed.value) : '';
   if(!no) return _bkErr('예약번호를 적어 주세요.');
-  if(payEl && !(Number(pay) > 0)) return _bkErr('결제한 금액을 숫자로 적어 주세요.');
+  if(payEl && !(parsed && parsed.ok)) return _bkErr((parsed && parsed.msg) || '결제한 금액을 숫자로 적어 주세요.');
   if(!_bkResvB64) return _bkErr('예약내역 캡처를 먼저 선택해 주세요.');
   const btn = $('bkResvBtn'); btn.disabled = true; btn.textContent = '제출 중…'; _bkErr('');
   try{
@@ -2968,18 +3282,55 @@ async function onBookingResvSubmit(){
       throw new Error(s.error || '제출에 실패했어요. 다시 눌러 주세요.');
     }
     // ② 예약내역 캡처 — 구매캡처와 같은 저장 길(받은 세션으로만 · 자기 주문 칸에만 연결)
+    //   ★ 결정 456(M5·L7) — 사진 저장이 실패(또는 세션을 못 받음)하면 3초 토스트로 끝내지 않는다: 이 탭에 「실패」를 남기고 다음 화면(리뷰 단계 카드)이 빨간 안내 + 다시 올리기를 그린다.
+    //   업로드는 quiet — 실패를 이 화면이 한 번만 말한다(전역 토스트와 같은 말이 두 번 나오지 않게).
     const cs = s.captureSession;
+    let capOk = false;
     if(cs && cs.id && cs.token){
       const name = (h.name || sess.name || '').trim();
       const up = await gasPostUpload({ action:'uploadOrderImage', imageBase64:_bkResvB64, mimeType:'image/jpeg', fileName:(name || '예약내역') + '_예약내역.jpg',
         displayName:'', tabName:s.target.tabName, round:'', sheetId:s.target.sheetId, orderSubmissionId:s.orderSubmissionId,
-        captureSessionId:cs.id, captureSessionToken:cs.token, captureIndex:1 }, 180000);
-      if(!up || !up.ok) toast('예약내역은 접수됐어요. 사진 저장은 실패했어요 — 리뷰어 홈 「구매사진」에서 다시 올려 주세요');
+        captureSessionId:cs.id, captureSessionToken:cs.token, captureIndex:1 }, 180000, { quiet:true });
+      capOk = !!(up && up.ok);
     }
+    if(typeof _bkDraftClear === 'function'){ _bkDraftClear(); if(!capOk) _bkDraftSave({ stage:'review', capFail:true }); }   // 접수됐으니 글자 초안은 지운다
     await enterJoined();   // 리뷰 캡처 단계로(서버가 단일 출처)
   }catch(e){
     _bkErr(_campErrText(e, '제출에 실패했어요. 다시 눌러 주세요.'));
     btn.disabled = false; btn.textContent = '예약내역 제출';
+  }
+}
+/** ★ 결정 456(M5) — 예약내역 사진 다시 올리기. 예약내역은 이미 접수돼 있어 같은 창구가 같은 줄 + 새 사진 세션만 돌려준다(wantCaptureSession). 실패는 카드 안(#bkCapFailMsg)에 다시 말한다. */
+async function onBookingResvRetry(){
+  if(PREVIEW) return toast('미리보기에서는 제출되지 않아요');
+  const h = getHold(); const sess = getSession();
+  const msgEl = $('bkCapFailMsg');
+  const say = (m) => { if(msgEl){ msgEl.textContent = m || ''; msgEl.style.display = m ? '' : 'none'; } };
+  if(!h || !_detail || !_detail.application) return say('참여 정보를 다시 불러와 주세요.');
+  if(!sess || !sess.reviewerToken) return needLogin(onBookingResvRetry);
+  if(!_bkResvB64) return say('예약내역 사진을 먼저 선택해 주세요.');
+  const btn = $('bkResvRetryBtn'); if(btn){ btn.disabled = true; btn.textContent = '올리는 중…'; } say('');
+  try{
+    const r = await _bkSubmitCall({ wantCaptureSession:true });
+    const s = r.j;
+    if(!r.ok || !s.ok){
+      if(_campTempFail(r)) throw _campServerErr(r.status);
+      throw new Error(s.error || '사진을 올리지 못했어요. 다시 눌러 주세요.');
+    }
+    const cs = s.captureSession;
+    if(!(cs && cs.id && cs.token)) throw new Error('사진을 올릴 준비가 안 됐어요. 잠시 후 다시 눌러 주세요.');
+    const name = (h.name || sess.name || '').trim();
+    const up = await gasPostUpload({ action:'uploadOrderImage', imageBase64:_bkResvB64, mimeType:'image/jpeg', fileName:(name || '예약내역') + '_예약내역.jpg',
+      displayName:'', tabName:s.target.tabName, round:'', sheetId:s.target.sheetId, orderSubmissionId:s.orderSubmissionId,
+      captureSessionId:cs.id, captureSessionToken:cs.token, captureIndex:1 }, 180000, { quiet:true });
+    if(!up || !up.ok) throw new Error((up && up.error) || '사진을 올리지 못했어요. 다시 눌러 주세요.');
+    // 저장됐다 — 실패 표시만 거둔다. ★ 결정 456 리뷰 보강 — 리뷰 캡처를 먼저 골라 둔 사람의 「사진을 넣었다」 표시(photo)는 남긴다(없으면 초안을 통째로 비운다 · 종전)
+    if(typeof _bkDraftClear === 'function'){ const _d = (typeof _bkDraftFor === 'function') ? _bkDraftFor('review') : null; if(_d && _d.photo) _bkDraftSave({ stage:'review', capFail:false }); else _bkDraftClear(); }
+    toast('예약내역 사진을 저장했어요');
+    await enterJoined();
+  }catch(e){
+    say(_campErrText(e, '사진을 올리지 못했어요. 다시 눌러 주세요.'));
+    if(btn){ btn.disabled = false; btn.textContent = '예약내역 사진 다시 올리기'; }
   }
 }
 async function onBookingReviewSubmit(){
@@ -2998,19 +3349,228 @@ async function onBookingReviewSubmit(){
       throw new Error(s.error || '제출에 실패했어요. 다시 눌러 주세요.');
     }
     const t = s.target;
-    // ② 리뷰 캡처 업로드(기존 리뷰 캡처 경로 그대로) ③ 제출 완료
-    const name = (h.name || sess.name || '').trim();
-    const up = await gasPostUpload({ action:'uploadReviewImage', sheetId:t.sheetId, tabName:t.tabName, gid:t.gid || '', rowIndex:t.rowIndex,
-      reviewerName:name, slotKey:'review', files:[{ name: name + '_1', mimeType:'image/jpeg', data:_bkReviewB64 }] }, 180000);
-    if(!up || (!up.ok && !up.success)) throw new Error((up && up.error) || '캡처를 올리지 못했어요. 다시 눌러 주세요.');
-    const now = new Date();
-    const fin = await gasPost({ action:'submitReview', sheetId:t.sheetId, tabName:t.tabName, gid:t.gid || '', rowIndex:t.rowIndex,
-      reviewerName:name, value: (now.getMonth()+1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2,'0') + ':' + String(now.getMinutes()).padStart(2,'0'),
-      uploadBatchId: up.uploadBatchId }, 30000);
-    if(!fin || (!fin.success && !fin.ok)) throw new Error((fin && fin.error) || '제출 기록에 실패했어요. 다시 눌러 주세요.');
+    // ② 리뷰 캡처 업로드(기존 리뷰 캡처 경로 그대로) ③ 제출 완료 — 영수증리뷰(434)와 같은 도우미 하나
+    await _campReviewCaptureSubmit(t, (h.name || sess.name || '').trim(), _bkReviewB64);
     renderDone();
   }catch(e){
     _bkErr(_campErrText(e, '제출에 실패했어요. 다시 눌러 주세요.'));
+    btn.disabled = false; btn.textContent = '리뷰 캡처 제출';
+  }
+}
+
+/* ═══ 🧾 결정 434 — 영수증리뷰 ═══
+   참여 전: 매장 안내(이름·주소·리뷰 기한) + 남은 영수증(서버 receipt.free = 아직 아무에게도 안 간 장).
+   참여 순간: 서버가 안 쓴 영수증 한 장을 묶는다(동시에 마지막 한 장 → 한 명만 · 나머지는 「마감」).
+   참여 후: ① 참여 확정 — 입력 없이 /api/submit/receipt(그 영수증 줄 기록 · 참여일자·리뷰마감일) 를 바로 부른다
+            ② 내 영수증 — 본인 확인 통로(POST /api/submit/receipt/image · 헤더 인증 · 캐시 금지)로 받아 화면 안에서만 보여 준다(blob)
+            ③ 리뷰 — 리뷰 캡처 1장 → 기존 리뷰 캡처 업로드(uploadReviewImage) → submitReview(같은 줄 · 예약리뷰와 같은 길).
+   ★ 리뷰 캡처까지 내야 완료(_isDoneDetail) · 리뷰어는 결제·영수증 캡처를 내지 않는다(금액 확인 없음). */
+let _rcReviewB64 = '', _rcImgUrl = '', _rcJoinTry = 0, _rcImgSeq = 0;
+/** 리뷰 캡처 1장 → 기존 리뷰 캡처 업로드(uploadReviewImage) → submitReview(같은 줄) — 예약(409)·영수증(434) 공용(사본 0). 실패는 던진다. */
+async function _campReviewCaptureSubmit(t, name, b64){
+  const up = await gasPostUpload({ action:'uploadReviewImage', sheetId:t.sheetId, tabName:t.tabName, gid:t.gid || '', rowIndex:t.rowIndex,
+    reviewerName:name, slotKey:'review', files:[{ name: name + '_1', mimeType:'image/jpeg', data:b64 }] }, 180000, { quiet:true });   // ★ 결정 456(L7) — 실패는 카드 안에서 한 번만 말한다(리뷰 제출 화면 결정 410 과 같은 규칙)
+  if(!up || (!up.ok && !up.success)) throw new Error((up && up.error) || '캡처를 올리지 못했어요. 다시 눌러 주세요.');
+  const now = new Date();
+  const fin = await gasPost({ action:'submitReview', sheetId:t.sheetId, tabName:t.tabName, gid:t.gid || '', rowIndex:t.rowIndex,
+    reviewerName:name, value: (now.getMonth()+1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2,'0') + ':' + String(now.getMinutes()).padStart(2,'0'),
+    uploadBatchId: up.uploadBatchId }, 30000);
+  if(!fin || (!fin.success && !fin.ok)) throw new Error((fin && fin.error) || '제출 기록에 실패했어요. 다시 눌러 주세요.');
+}
+function renderReceiptPre(){
+  const box = $('rcPreBox'); if(!box) return;
+  if(!isReceiptCampaign()){ box.style.display = 'none'; return; }
+  box.style.display = '';
+  const rc = _camp && _camp.receipt;
+  if(!rc){
+    box.innerHTML = '<div class="wd-tt" style="color:var(--p-dark)">🧾 영수증리뷰 체험단</div><div class="qna-err">매장 정보를 불러오지 못했어요. 잠시 후 새로고침해 주세요.</div>';
+    return;   // [참여하기] 잠금은 renderPre 끝에서
+  }
+  const left = Math.max(0, Number(rc.free) || 0);
+  box.innerHTML = '<div class="wd-tt" style="color:var(--p-dark)">🧾 매장 방문 영수증리뷰</div>'
+    + '<div class="bk-place">' + _escAttr(rc.placeName || '') + '</div>'
+    + (rc.placeAddress ? '<div class="bk-addr">' + _escAttr(rc.placeAddress) + '</div>' : '')
+    + '<div class="bk-pay"><span class="qna-chip">결제 없음</span> 매장 비용은 업체가 내요. <b>영수증 리뷰</b>를 올리면 리뷰비를 드려요.'
+    + (rc.reviewDeadlineDays ? '<br/>리뷰는 <b>참여한 날 + ' + Number(rc.reviewDeadlineDays) + '일</b> 안에 올려 주세요(기간 안 아무 날 방문).' : '') + '</div>'
+    + (left > 0 ? '<div class="rc-left" id="rcLeft">영수증 ' + left + '장 남음</div>' : '<div class="rc-left" id="rcLeft" style="background:#f1f3f5;color:#495057">마감 — 영수증이 모두 나갔어요</div>');
+}
+function _rcErr(msg){ const e = $('rcErr'); if(!e) return; e.textContent = msg || ''; e.style.display = msg ? '' : 'none'; }
+async function onReceiptFile(inp){
+  const f = inp.files && inp.files[0];
+  _rcReviewB64 = ''; _rcErr('');
+  if(!f) return;
+  try{
+    const r = await _campShrinkImage(f);   // Q&A·예약 캡처와 같은 축소 하나
+    _rcReviewB64 = r.b64;
+    const t = $('rcReviewFileTxt');
+    if(t) t.innerHTML = '<img src="' + r.url + '" alt="선택한 캡처"/>다른 사진으로 바꾸려면 누르세요';
+    if(typeof _bkDraftSave === 'function') _bkDraftSave({ stage:'review', photo:true });   // ★ 결정 456(M2) — 넣었다는 표시만(사진은 보관하지 않는다)
+    const note = $('rcPhotoNote'); if(note) note.style.display = 'none';
+  }catch(e){ _rcErr(e.message); }
+}
+/** 참여 확정 창구(첫 확정 · 리뷰 단계의 줄 위치 받기 공용 — 멱등). */
+async function _rcSubmitCall(){
+  const h = getHold(); const sess = getSession();
+  return _campFetch(API_BASE_URL + '/api/submit/receipt', { method:'POST',
+    headers: { 'Content-Type':'application/json', ..._getAuthHeaders() },
+    body: JSON.stringify({ campaignId: CAMP_ID, campaignApplicationId: _detail.application.id, holdToken: h.holdToken,
+      holdPhone8: h.phone8, loginPhone8: sess.phone8, loginName: sess.name }) }, { timeoutMs: 30000 });
+}
+function renderReceiptCard(j, h){
+  const b = j.receiptSeat || {};
+  const p = b.place || {};
+  const joined = !!(j.application && j.application.status === 'submitted' && b.joined);
+  // ★ 결정 456 리뷰 보강 — 같은 신청의 카드를 다시 그릴 때(재연결 등) 고르다 만 리뷰 캡처를 지우지 않는다(예약 카드와 같은 규칙 · 다른 신청이면 종전처럼 비운다)
+  const _appId = (j.application && j.application.id != null) ? String(j.application.id) : '';
+  const _bx = $('receiptBox'), _bxd = (_bx && _bx.dataset) || {};
+  const _keep = (joined && _rcReviewB64 && _appId && _bxd.stage === 'review' && _bxd.app === _appId)
+    ? { b64:_rcReviewB64, html:String(($('rcReviewFileTxt') || {}).innerHTML || '') } : null;
+  const _dr = (joined && typeof _bkDraftFor === 'function') ? _bkDraftFor('review') : null;   // ★ 결정 456(M2) — 새로고침 전에 리뷰 캡처를 넣었었나(사진은 보관하지 않는다 · 표시만)
+  let html = '<div class="qna-meta">' + (b.receiptNo ? '<span class="qna-chip">영수증 ' + Number(b.receiptNo) + '번</span>' : '')
+    + (b.joinedDate ? '<span class="qna-chip priv">' + _escAttr(_bkShort(b.joinedDate)) + ' 참여</span>' : '') + '</div>'
+    + '<div class="bk-place">' + _escAttr(p.placeName || '') + '</div>'
+    + (p.placeAddress ? '<div class="bk-addr">' + _escAttr(p.placeAddress) + '</div>' : '')
+    + (/^https?:\/\//i.test(String(p.placeUrl || '')) ? '<a class="bk-link" href="' + _escAttr(p.placeUrl) + '" target="_blank" rel="noopener">네이버 플레이스 열기</a>' : '');
+  clearInterval(_holdTick);
+  if(!joined){
+    $('receiptTitle').textContent = '🧾 영수증을 받는 중이에요';
+    $('holdLabel').textContent = '영수증 받는 중';
+    $('holdCd').textContent = '…';
+    $('joinedFootNote').textContent = '잠시만 기다려 주세요.';
+    html += '<div class="muted" style="margin-top:10px" id="rcJoinMsg">참여를 확인하고 있어요…</div>'
+      + '<button class="btn" type="button" id="rcJoinBtn" style="display:none" onclick="onReceiptJoin()">다시 시도</button>';
+  } else {
+    $('receiptTitle').textContent = '🧾 매장에 방문해 영수증 리뷰를 남겨 주세요';
+    // ★ 결정 422 — 마감 날·전날 「· 오늘 마감」/「· 내일 마감」 + 「곧 마감」 색(is-soon) — 글자·날짜는 서버 KST · 표시만(지나도 제출은 그대로)
+    $('holdLabel').textContent = '리뷰 마감' + (b.reviewDeadlineNotice ? ' · ' + b.reviewDeadlineNotice : '');
+    { const _bar = $('holdLabel').closest('.holdbar'); if(_bar) _bar.classList.toggle('is-soon', !!b.reviewDeadlineNotice); }
+    $('holdCd').textContent = b.reviewDeadline ? _bkShort(b.reviewDeadline) : '-';
+    $('joinedFootNote').textContent = '리뷰 캡처를 올리면 참여가 끝나요.';
+    html += '<div class="wd-tt" style="margin:12px 0 4px">내 영수증</div>'
+      + '<div class="rc-imgbox" id="rcImgBox"><div class="rc-imgmsg">영수증을 불러오는 중…</div></div>'
+      + '<div class="rc-acts"><button class="btn ghost" type="button" onclick="onReceiptZoom()">크게 보기</button>'
+      + '<button class="btn ghost" type="button" onclick="onReceiptSave()">사진 저장</button></div>'
+      + '<ol class="qna-steps"><li>리뷰 마감 전 편한 날 <b>매장에 방문</b></li>'
+      + '<li>네이버에서 <b>위 영수증으로 영수증 리뷰</b>를 남기고 <b>캡처</b></li>'
+      + '<li>아래에서 캡처 1장을 올리고 <b>리뷰 캡처 제출</b></li></ol>'
+      + (b.reviewDeadline ? '<div class="muted" style="margin-bottom:10px;color:var(--t1)">리뷰 마감 <b>' + _escAttr(_qnaDateLabel(b.reviewDeadline)) + '</b>까지'
+        + (b.reviewDeadlineNotice ? ' <span class="dl-chip' + (b.reviewDeadlineState === 'today' ? ' today' : '') + '">' + _escAttr(b.reviewDeadlineNotice) + '</span>' : '') + '</div>' : '')
+      + (_dr && _dr.photo && !_keep ? _bkDraftNoteHtml('rcPhotoNote', '리뷰 캡처') : '')
+      + '<label class="qna-file"><input type="file" accept="image/*" style="display:none" onchange="onReceiptFile(this)"/>'
+      + '<span id="rcReviewFileTxt">리뷰 캡처 선택</span></label>'
+      + '<button class="btn" type="button" id="rcReviewBtn" onclick="onReceiptReviewSubmit()">리뷰 캡처 제출</button>';
+  }
+  html += '<div class="qna-err" id="rcErr" role="alert" style="display:none"></div>';
+  $('receiptBody').innerHTML = html;
+  $('receiptBox').dataset.stage = joined ? 'review' : 'join';   // ★ 결정 416 — 단계가 바뀌면 카드 맨 위를 띠 아래로
+  $('receiptBox').dataset.app = _appId;   // ★ 결정 456 리뷰 보강 — 「같은 신청인가」 이름표
+  // ★ 결정 434 사용자 확정(2026-11-28 ①) — 영수증을 받은 뒤에도 리뷰를 내기 전이면 [참여 취소]를 보인다(서버가 리뷰 전 취소를 받는다 ·
+  //   리뷰 낸 뒤 = 완료 화면이라 이 카드가 그려지지 않는다 · 그래도 누르면 서버 409 「리뷰를 이미 제출하셨어요」).
+  if($('joinedCancelBtn')) $('joinedCancelBtn').style.display = '';
+  _rcReviewB64 = '';
+  if(_keep){ _rcReviewB64 = _keep.b64; const _t = $('rcReviewFileTxt'); if(_t && _keep.html) _t.innerHTML = _keep.html; }   // ★ 결정 456 리뷰 보강
+  if(joined) _rcLoadImage();
+  else if(!PREVIEW) onReceiptJoin();
+}
+/** 참여 확정 — 입력 없이 한 번(실패하면 [다시 시도]). 확정되면 서버 값으로 다시 그린다. */
+async function onReceiptJoin(){
+  const h = getHold(); const sess = getSession();
+  if(!h || !_detail || !_detail.application) return;
+  if(!sess || !sess.reviewerToken) return needLogin(onReceiptJoin);
+  const btn = $('rcJoinBtn'), msg = $('rcJoinMsg');
+  if(btn) btn.style.display = 'none';
+  if(msg) msg.textContent = '참여를 확인하고 있어요…';
+  try{
+    const r = await _rcSubmitCall();
+    const s2 = r.j;
+    if(!r.ok || !s2.ok){
+      if(s2 && s2.code === 'RECEIPT_EXPIRED'){ await releaseExpiredHold(h); return; }
+      if(_campTempFail(r)) throw _campServerErr(r.status);
+      throw new Error((s2 && s2.error) || '참여 확인에 실패했어요. 다시 눌러 주세요.');
+    }
+    _rcJoinTry = 0;
+    await enterJoined();
+  }catch(e){
+    _rcJoinTry++;
+    if(msg) msg.textContent = _campErrText(e, '참여 확인에 실패했어요. 다시 눌러 주세요.');
+    if(btn) btn.style.display = '';
+  }
+}
+/** 내 영수증 사진을 화면에서 지운다 — 참여 취소 뒤(영수증이 다른 분께 넘어감). 늦게 오는 사진 응답도 버린다(번호 올림). */
+function _rcDropImage(){
+  _rcImgSeq++;
+  const u = _rcImgUrl; _rcImgUrl = '';
+  if(u){ try{ URL.revokeObjectURL(u); }catch(_){} }
+  const box = $('rcImgBox'); if(box) box.innerHTML = '';
+  document.querySelectorAll('.rc-zoom').forEach(z => z.remove());
+  try{ if(window.RhSheetBack) window.RhSheetBack.closed('rcZoom'); }catch(_){}
+}
+/** 내 영수증 사진 — 헤더 인증 fetch → blob(주소를 만들지 않는다 · 화면 안에서만). */
+async function _rcLoadImage(){
+  const box = $('rcImgBox'); if(!box) return;
+  if(PREVIEW){ box.innerHTML = '<div class="rc-imgmsg">미리보기에서는 영수증을 보여 주지 않아요</div>'; return; }
+  const h = getHold(); const sess = getSession();
+  const seq = ++_rcImgSeq;   // 카드가 연달아 다시 그려지면(재방문 복원 등) 늦게 온 앞 응답이 지금 사진 주소를 지우지 않게 — 마지막 요청만 쓴다
+  try{
+    const resp = await _campFetch(API_BASE_URL + '/api/submit/receipt/image', { method:'POST', cache:'no-store',
+      headers: { 'Content-Type':'application/json', ..._getAuthHeaders() },
+      body: JSON.stringify({ campaignId: CAMP_ID, campaignApplicationId: _detail.application.id, holdToken: h.holdToken,
+        holdPhone8: h.phone8, loginPhone8: sess && sess.phone8 }) }, { blob: true, timeoutMs: 30000 });
+    if(!resp.ok || !resp.blob) throw new Error('HTTP ' + resp.status);
+    const blob = resp.blob;
+    if(seq !== _rcImgSeq) return;   // 더 새 요청이 있다 — 그쪽이 그린다
+    const prev = _rcImgUrl;
+    _rcImgUrl = URL.createObjectURL(blob);
+    const cur = $('rcImgBox'); if(!cur) return;
+    cur.innerHTML = '<img class="rc-img" id="rcImg" alt="내 영수증" src="' + _rcImgUrl + '" onclick="onReceiptZoom()"/>';
+    if(prev && prev !== _rcImgUrl) setTimeout(() => { try{ URL.revokeObjectURL(prev); }catch(_){} }, 0);
+  }catch(e){
+    if(seq !== _rcImgSeq) return;
+    box.innerHTML = '<div class="rc-imgmsg">영수증을 불러오지 못했어요. <a href="#" onclick="_rcLoadImage();return false">다시 불러오기</a></div>';
+  }
+}
+function onReceiptZoom(){
+  if(!_rcImgUrl) return toast('영수증을 불러온 뒤에 볼 수 있어요');
+  const z = document.createElement('div'); z.className = 'rc-zoom'; z.setAttribute('role','dialog'); z.setAttribute('aria-label','내 영수증 크게 보기');
+  z.innerHTML = '<img alt="내 영수증" src="' + _rcImgUrl + '"/><button type="button">닫기</button>';
+  /* ★ 결정 403 규칙 그대로 — 휴대폰 [뒤로] = 이 창만 닫기 · [닫기]/바깥으로 닫으면 쌓은 칸을 조용히 되돌려 다음 [뒤로] 한 번에 떠난다.
+       같은 도우미(RhSheetBack) 한 곳만 쓴다(방문 기록을 화면에서 따로 만지지 않는다). 실기 확인(안드로이드 크롬)에서 연 채 [뒤로]가 공고를 떠났다. */
+  const drop = () => { if(z.parentNode) z.remove(); };
+  z.onclick = (ev) => {
+    if(ev.target !== z && ev.target.tagName !== 'BUTTON') return;
+    drop();
+    try{ if(window.RhSheetBack) window.RhSheetBack.closed('rcZoom'); }catch(_){}
+  };
+  document.body.appendChild(z);
+  try{ if(window.RhSheetBack) window.RhSheetBack.opened('rcZoom', drop); }catch(_){}
+}
+function onReceiptSave(){
+  if(!_rcImgUrl) return toast('영수증을 불러온 뒤에 저장할 수 있어요');
+  const a = document.createElement('a'); a.href = _rcImgUrl; a.download = '영수증.jpg';
+  document.body.appendChild(a); a.click(); a.remove();
+  toast('저장이 안 되면 사진을 길게 눌러 저장해 주세요');
+}
+async function onReceiptReviewSubmit(){
+  if(PREVIEW) return toast('미리보기에서는 제출되지 않아요');
+  const h = getHold(); const sess = getSession();
+  if(!h || !_detail || !_detail.application) return toast('참여 정보를 다시 불러와 주세요');
+  if(!sess || !sess.reviewerToken) return needLogin(onReceiptReviewSubmit);
+  if(!_rcReviewB64) return _rcErr('리뷰 캡처를 먼저 선택해 주세요.');
+  const btn = $('rcReviewBtn'); btn.disabled = true; btn.textContent = '제출 중…'; _rcErr('');
+  try{
+    // ① 그 영수증 줄 위치(멱등 — 참여 확정 때와 같은 줄)
+    const r = await _rcSubmitCall();
+    const s2 = r.j;
+    if(!r.ok || !s2.ok){
+      if(_campTempFail(r)) throw _campServerErr(r.status);
+      throw new Error((s2 && s2.error) || '제출에 실패했어요. 다시 눌러 주세요.');
+    }
+    const t = s2.target;
+    // ② 리뷰 캡처 업로드 ③ 제출 완료 — 예약리뷰와 같은 도우미(사본 0)
+    await _campReviewCaptureSubmit(t, (h.name || sess.name || '').trim(), _rcReviewB64);
+    renderDone();
+  }catch(e){
+    _rcErr(_campErrText(e, '제출에 실패했어요. 다시 눌러 주세요.'));
     btn.disabled = false; btn.textContent = '리뷰 캡처 제출';
   }
 }
@@ -3082,10 +3642,12 @@ function _isDoneDetail(j){
   if(!(j && j.application && j.application.status === 'submitted')) return false;
   if(isQnaCampaign() || j.qnaSlot) return !!(j.qnaSlot && j.qnaSlot.captureDone === true);
   if(isBookingCampaign() || j.bookingSlot) return !!(j.bookingSlot && j.bookingSlot.reviewDone === true);   // 📅 409: 리뷰 캡처까지 내야 끝(예약내역만 = 아직)
+  if(isReceiptCampaign() || j.receiptSeat) return !!(j.receiptSeat && j.receiptSeat.reviewDone === true);   // 🧾 434: 리뷰 캡처까지 내야 끝
   return true;
 }
 function renderDone(pendingConfirm){
   clearInterval(_pollTimer); clearInterval(_holdTick);
+  if(typeof _bkDraftClear === 'function') _bkDraftClear();   // ★ 결정 456(M2) — 끝났으니 이 탭의 입력 초안·사진 표시를 지운다
   // chatUrl은 제출확정 후에만 서버가 반환 → 제출 직후 _detail(제출 전 응답)엔 비어있어 1회 재조회로 채운다
   if(!PREVIEW) _ensureDoneChat();
   if(PREVIEW){
@@ -3125,7 +3687,7 @@ function renderDone(pendingConfirm){
   }
   // 💬 321: Q&A 는 구매양식이 없다 — 완료 문구만 바꾼다(다른 경우는 종전 문구 그대로)
   if(!pendingConfirm && !PREVIEW){
-    $('vDone').querySelector('p').innerHTML = isBookingCampaign()
+    $('vDone').querySelector('p').innerHTML = (isBookingCampaign() || isReceiptCampaign())
       ? '리뷰 캡처까지 제출되었어요.<br/>진행 상황은 리뷰어 홈의 참여현황에서 확인할 수 있어요.'
       : isQnaCampaign()
       ? '문의 캡처가 제출되었어요.<br/>진행 상황은 리뷰어 홈의 참여현황에서 확인할 수 있어요.'
@@ -3170,7 +3732,7 @@ function _capSaveHold(on, failed){
   const box = (bg, bd, fg) => `margin:0 0 12px;padding:12px 14px;border-radius:10px;background:${bg};border:1px solid ${bd};color:${fg};font-size:.86rem;line-height:1.55;text-align:left`;
   if(on){
     note.style.cssText = box('#EFF6FF', '#BFDBFE', '#1E3A8A');
-    note.innerHTML = '<b><i class="fas fa-circle-notch fa-spin"></i> 구매 캡처를 저장하고 있어요</b><br>저장이 끝날 때까지 이 화면을 닫거나 다른 화면으로 이동하지 마세요.';
+    note.innerHTML = '<b><i class="fas fa-circle-notch fa-spin"></i> 구매캡처를 저장하고 있어요</b><br>저장이 끝날 때까지 이 화면을 닫거나 다른 화면으로 이동하지 마세요.';
     btns.forEach(b => { b.disabled = true; b.style.opacity = '.45'; });
     window.addEventListener('beforeunload', _capSaveBeforeUnload);
     _capSaveTimer = setTimeout(() => _capSaveHold(false, -1), 150000);
@@ -3180,12 +3742,12 @@ function _capSaveHold(on, failed){
   btns.forEach(b => { b.disabled = false; b.style.opacity = ''; });
   if(failed === 0){
     note.style.cssText = box('#ECFDF5', '#A7F3D0', '#065F46');
-    note.innerHTML = '<b><i class="fas fa-check"></i> 구매 캡처 저장 완료</b>';
+    note.innerHTML = '<b><i class="fas fa-check"></i> 구매캡처 저장 완료</b>';
   } else {
     note.style.cssText = box('#FEF2F2', '#FCA5A5', '#991B1B');
     note.innerHTML = failed > 0
-      ? '<b>구매 캡처 ' + failed + '건을 저장하지 못했어요.</b><br>주문은 접수됐어요. 담당자에게 캡처 사진을 보내 주세요.'
-      : '<b>구매 캡처 저장이 늦어지고 있어요.</b><br>주문은 접수됐어요. 잠시 뒤 참여현황에서 확인하고, 사진이 없으면 담당자에게 보내 주세요.';
+      ? '<b>구매캡처 ' + failed + '건을 저장하지 못했어요.</b><br>주문은 접수됐어요. 담당자에게 캡처 사진을 보내 주세요.'
+      : '<b>구매캡처 저장이 늦어지고 있어요.</b><br>주문은 접수됐어요. 잠시 뒤 참여현황에서 확인하고, 사진이 없으면 담당자에게 보내 주세요.';
   }
 }
 
@@ -3205,7 +3767,7 @@ window.addEventListener('message', (ev)=>{
     _uploadsPendingP8.delete(_srcFr.dataset.p8);
     if(!_uploadsPendingP8.size) window.removeEventListener('beforeunload', _capSaveBeforeUnload);
     if(!_uploadsPendingP8.size && $('vDone').style.display !== 'none') _capSaveHold(false, Number(d.failed) || 0);
-    else if(Number(d.failed)) toast(nm + ' 명의의 구매 캡처 일부를 저장하지 못했어요 — 그 탭에서 다시 올려 주세요');
+    else if(Number(d.failed)) toast(nm + ' 명의의 구매캡처 일부를 저장하지 못했어요 — 그 탭에서 다시 올려 주세요', true);
     return;
   }
   if(d.type === 'purchase-field-focus'){
@@ -3320,12 +3882,14 @@ async function onCancel(){
   const h = getHold(); if(!h) return;
   // ★ 결정 353 보강: 여러 명의 탭 화면에서는 "지금 보는 명의 하나만" 취소한다(다른 명의 자리는 그대로).
   const _many = _tabsOn() && Object.keys(_allHolds()).length > 1;
-  if(!confirm(_many
+  const _rcCancel = isReceiptCampaign();   // 🧾 434(2026-11-28 ①): 영수증리뷰는 리뷰 전이면 영수증을 받은 뒤에도 취소 — 그 영수증은 다음 참여자에게
+  if(!confirm(_rcCancel ? '참여를 취소할까요?\n받은 영수증은 다른 분께 넘어가고 다시 볼 수 없어요.' : _many
     ? (h.name || '이') + ' 명의 참여만 취소할까요?\n다른 명의는 그대로 진행돼요. 구매양식을 제출하지 않았다면 이 명의로 오늘 다시 참여할 수 있어요.'
     : '참여를 취소할까요?\n구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.')) return;
   try{
     const r = await _campFetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) + '/cancel', {
-      method:'POST', headers:{'Content-Type':'application/json'},
+      // 리뷰어 세션 헤더 — 영수증을 받은 참여의 취소는 서버가 본인(세션 소유자 = 참여 소유자)을 확인한다(다른 참여는 종전처럼 무시)
+      method:'POST', headers:{'Content-Type':'application/json', ...(typeof _getAuthHeaders === 'function' ? _getAuthHeaders() : {})},
       body: JSON.stringify({ phone8: h.phone8, holdToken: h.holdToken })
     });
     const j = r.j;
@@ -3333,6 +3897,7 @@ async function onCancel(){
     //   (작업가이드 보던 중 카운트다운 재조회에 튕기지 않게 한 가드) 여기서는 renderPre를 명시 호출한다.
     if(r.ok && j.ok){
       clearInterval(_pollTimer); clearInterval(_holdTick); clearHold(h.phone8);
+      if(_rcCancel) _rcDropImage();   // 받은 영수증은 이제 남의 것 — 화면에 남기지 않는다
       // ★ 남은 명의가 있으면 참여 전 화면으로 보내지 않는다 — 다음 명의 탭으로(그 명의들의 시간은 계속 흐른다)
       if(Object.keys(_allHolds()).length){
         _releaseFrame(h.phone8);
@@ -3341,9 +3906,9 @@ async function onCancel(){
         await enterJoined();
         return;
       }
-      toast('참여가 취소되었어요'); await loadCampaign(); if(_camp) renderPre();
+      toast(_rcCancel ? '참여를 취소했어요 — 받은 영수증은 다른 분께 넘어갔어요' : '참여가 취소되었어요'); await loadCampaign(); if(_camp) renderPre();
     }
-    else toast(_campTempFail(r) ? _CAMP_MSG_SERVER : (j.error || '취소할 수 없어요'));
+    else toast(_campTempFail(r) ? _CAMP_MSG_SERVER : _rvFail('', j, '취소할 수 없어요'), true);
   }catch(e){ toast(_campErrText(e)); }   // ★ 결정 397 — 취소가 됐는지 모른다: 화면·토큰은 그대로(다음 확인이 서버 상태를 맞춘다)
 }
 
@@ -3501,6 +4066,7 @@ function loadCampaign(){
   // ★ 공고별 참여 리뷰어 게이트(091) — 마감 위장: 서버가 reviewer_blocked(gate:'closed')를 준 뒤에는
   //   폴링·카운트다운 재조회가 화면을 '모집중'으로 되돌리면 위장이 깨진다 → 상태를 계속 마감으로 덮는다.
   if(_gateMask === 'closed'){ _camp.state = 'closed'; _camp.stateReason = ''; }
+  _applyEndedMask(_camp);   // ★ 결정 432 — 「끝났다」 거절을 받은 뒤에는 다시 받아도 끝난 모습 그대로
   // ★ 카운트다운 0 도달 시 카드 티커가 이 함수를 재호출한다(CampCards.startTicker).
   //   그때 무조건 renderPre()를 하면 **작업가이드·제출완료를 보고 있던 화면이 참여 전으로 튕긴다**
   //   (리뷰어가 구매 진행 중 cutoff를 맞으면 구매양식이 사라지는 기존 버그). 참여 전 화면일 때만 다시 그린다.
@@ -3592,11 +4158,14 @@ async function _campInit(){
     }
     // ★ 결정 397 — 이 기기에 잡아 둔 자리가 있으면 확인이 끝날 때까지 참여 전 화면([참여하기])을 보이지 않는다
     const _hadHold = !!getHold();
+    // ★ 결정 455(H1) — 영수증·예약은 참여를 확정한 뒤에도 서버에서 내 참여를 되찾는다 → 저장소가 비어도(로그인한 리뷰어면) 확인이 끝날 때까지 [참여하기]를 보이지 않는다(일반 공고는 조건이 거짓 = 종전 그대로)
+    const _mayRecover = !_hadHold && !!getSession() && (isReceiptCampaign() || isBookingCampaign());
     if(_hadHold) _setLoadingView('참여 중인 구매양식을 여는 중…');
+    else if(_mayRecover) _setLoadingView('내 참여 내역을 확인하는 중…');
     await recoverActiveHolds();
     const h = getHold();
     if(h) await enterJoined();      // 재방문: 홀드 있으면 참여 후 화면 복원(만료면 만료 화면)
-    else if(_hadHold) renderPre();
+    else if(_hadHold || _mayRecover) renderPre();
     _stageArm();   // ★ 결정 416 — 여기까지가 처음 열기(새로고침 자리 그대로). 이제부터 단계가 바뀌면 새 단계 맨 위로
     // 참여 전 화면 카운터 갱신(15초)
     setInterval(_preRefreshTick, 15000);
@@ -3606,5 +4175,6 @@ async function _campInit(){
 }
 _campInit();
 </script>
+<script src="js/pwa.js?v=20261204-update-content"></script>
 </body>
 </html>

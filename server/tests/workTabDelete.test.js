@@ -272,7 +272,7 @@ console.log('\n[B] 입금 기록 — 기본 거부(쓰기 0건) · 두 번째 �
       ok(`${method.toUpperCase()} ${p} 등록`, !!layer && !!layer.route.methods[method]);
       const names = layer.route.stack.map(s => s.name);
       ok(`${p} — authMiddleware 를 먼저 탄다`, names[0] === 'authMiddleware', names.join(','));
-      // ★ 결정 428(사용자 확정 2026-11-25): AE(staff)도 작업 삭제 — 게이트는 내부 직원(internalMiddleware) · 광고주는 여전히 차단.
+      // ★ 결정 476(사용자 확정 2026-11-25): AE(staff)도 작업 삭제 — 게이트는 내부 직원(internalMiddleware) · 광고주는 여전히 차단.
       ok(`${p} — 내부 직원 게이트(internalMiddleware · 광고주 차단)`, names.includes('internalMiddleware'), names.join(','));
       ok(`${p} — editorOnly 등 다른 게이트로 바꾸지 않았다`, !names.some(n => /editorOnly/i.test(n)));
     }
@@ -280,13 +280,13 @@ console.log('\n[B] 입금 기록 — 기본 거부(쓰기 0건) · 두 번째 �
     const i = src.indexOf("router.post('/work-tab/delete'");
     const body = src.slice(i, src.indexOf('\nrouter.', i + 10));
     ok('★ confirm 은 엄격 비교로 서버에서 다시 판정한다', /confirm:\s*b\.confirm\s*===\s*true/.test(body));
-    ok('★★ 입금 기록까지 지우는 확인(forcePayment)은 관리자만 — AE 가 보내도 접힌다(결정 428)',
+    ok('★★ 입금 기록까지 지우는 확인(forcePayment)은 관리자만 — AE 가 보내도 접힌다(결정 476)',
       /forcePayment:\s*b\.forcePayment\s*===\s*true\s*&&\s*\['master',\s*'admin'\]\.includes\(_role\(req\)\)/.test(body));
     ok('거부 사유는 400대로(500 마스킹에 묻히지 않는다)', /payment_locked[\s\S]{0,120}status\(/.test(body));
   }
   {
     const WD = read('frontend/workdesk.html');
-    ok('★ 버튼은 내부 직원(master/admin/staff)에만(서버 internalMiddleware 와 1:1 — 결정 428)',
+    ok('★ 버튼은 내부 직원(master/admin/staff)에만(서버 internalMiddleware 와 1:1 — 결정 476)',
       /function _taskDelAllowed\(\)\{\s*return STATE\.role==='master'\|\|STATE\.role==='admin'\|\|STATE\.role==='staff';/.test(WD));
     ok('★★ 입금 기록이 걸린 작업은 AE 화면에 삭제 버튼 없이 사유만(서버 forcePayment 접기와 1:1)',
       /if\(j\.blocked && !_taskDelAdmin\(\)\)\{[\s\S]{0,1200}관리자만[\s\S]{0,400}_tdClose\(\)">닫기<\/button><\/div>`\);\s*return;/.test(WD));
@@ -400,7 +400,7 @@ console.log('\n[B] 입금 기록 — 기본 거부(쓰기 0건) · 두 번째 �
       DEL.indexOf("await client.query('COMMIT')") >= 0
       && DEL.indexOf("await client.query('COMMIT')") < DEL.indexOf('_trashDriveFolders(driveTargets'));
     ok('★ 대상은 그 탭의 두 폴더뿐(리뷰·구매캡처) — 다른 폴더는 건드리지 않는다',
-      /folder_url', label: '리뷰 캡처 폴더'/.test(SRC) && /capture_folder_url', label: '구매 캡처 폴더'/.test(SRC));
+      /folder_url', label: '리뷰 캡처 폴더'/.test(SRC) && /capture_folder_url', label: '구매캡처 폴더'/.test(SRC));
 
     // 스텁 drive/pool 로 실제 실행 — 무접촉·휴지통·공유 건너뛰기 세 갈래
     const REV = 'https://drive.google.com/drive/folders/1AAAAAAAAAAAAAAAAAAAA';

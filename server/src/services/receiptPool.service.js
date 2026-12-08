@@ -104,8 +104,7 @@ async function insertPool({ db, workOrderId, sheetId, tabName, slots = [], by = 
 
 /* 판정 = 묶음이 있거나, 탭이 영수증리뷰로 등록돼 있다(묶음 저장이 실패한 영수증 탭도 리뷰 탭처럼 정리되지 않게).
    탭 종류는 접수 때 tab_configs.work_kind 에 기록된다. */
-const IS_RECEIPT_POOL_TAB_SQL = `SELECT (EXISTS (SELECT 1 FROM receipt_pool WHERE sheet_id = $1 AND tab_name = $2)
-                                     OR EXISTS (SELECT 1 FROM tab_configs WHERE sheet_id = $1 AND tab_name = $2 AND work_kind = 'receipt')) AS b`;
+const IS_RECEIPT_POOL_TAB_SQL = `SELECT ${require('../utils/receiptTabSql').receiptTabSql('$1', '$2')} AS b`;   // 판정 조각 단일 출처(utils/receiptTabSql)
 
 /**
  * 이 탭이 영수증 탭인가.
@@ -124,6 +123,18 @@ async function isPoolBoundRow(db, sheetId, tabName, seq) {
   return _probe(db, 'receipt_pool_bound_probe', 'SELECT 1 FROM receipt_pool WHERE sheet_id = $1 AND tab_name = $2 AND seq = $3 LIMIT 1',
     [sheetId, tabName, Number(seq)], rows => rows.length > 0, true, '영수증 자리 묶임');
 }
+
+/**
+ * ★★ 결정 438(사용자 확정 2026-11-30 Q8 ①) — 영수증리뷰 공고·작업에는 현금영수증(칸·안내)을 켤 수 없다: **켜는 모든 쓰기가 이 판정 하나**를 태운다
+ *   (공고 만들기·수정 · 탭 설정 소득유형/캡처 칸). 영수증 오더·탭이면 true. 조회 실패 = 영수증 탭(`isReceiptPoolTab` fail-closed) = 막는 쪽 — 켜기만 막는다.
+ *   ★ 다른 종류의 현금영수증 기능은 이 판정이 false 라 종전 그대로(얼린 사본 대조 시험).
+ */
+async function cashReceiptBlocked(db, { workKind, sheetId, tabName } = {}) {
+  if (require('../utils/workKind').isReceiptKind(workKind)) return true;
+  return await isReceiptPoolTab(db, sheetId, tabName);
+}
+const CASH_RECEIPT_BLOCK = Object.freeze({ code: 'receipt_no_cash_receipt',
+  message: '영수증리뷰 작업에는 현금영수증을 켤 수 없습니다 — 리뷰어는 매장을 방문해 리뷰 캡처만 내고 리뷰비만 입금됩니다.' });
 
 /**
  * 이 모집공고가 영수증 탭에 연결돼 있나(차수 같은 인원 조작을 막는 데 쓴다).
@@ -256,8 +267,495 @@ async function sendReceiptImage(res, fileId) {
   return res.send(f.buffer);
 }
 
+/* ═══ ★★ 결정 434 — 3단계: 참여 = 안 쓴 영수증 한 장 배정 (migration 232) ═══
+   영수증이 비었는지 판정은 **이 SQL 조각 하나**(`receiptTakenSql`)다 — 배정(pickReceiptInTx)·남은 영수증 수(공고 카드·정원)가 함께 쓴다.
+     쓴 영수증 = ㉮ 그 영수증으로 리뷰를 낸 적 있음(reviewed_at) 또는 ㉯ 살아 있는 신청(제출 확정 · 유예 안의 홀드)이 쥐고 있음.
+   ★★ 「되돌리기」 쓰기가 따로 없다 — 신청 표가 단일 출처라, 신청이 취소·만료·줄 삭제로 살아 있지 않게 되는 순간
+     (campaignHoldChainSites ① 표의 모든 status 변경 자리) 영수증이 저절로 다음 참여자에게 돌아간다(예약 228 과 같은 방식).
+     리뷰를 이미 낸 영수증은 ㉮ 때문에 돌아가지 않는다(사용자 확정 2026-11-27). */
+
+/** SQL 조각 — 이 영수증(alias)이 쓰였다(리뷰 냄 · 또는 살아 있는 신청이 쥠). graceParam = 홀드 유예 초 자리 번호. */
+function receiptTakenSql(alias, graceParam) {
+  return `(${alias}.reviewed_at IS NOT NULL
+           OR EXISTS (SELECT 1 FROM campaign_applications ca
+                       WHERE ca.receipt_pool_id = ${alias}.id
+                         AND (ca.status = 'submitted'
+                              OR (ca.status = 'applied' AND (ca.expires_at IS NULL OR ca.expires_at > NOW() - make_interval(secs => ${graceParam}))))))`;
+}
+
+/** 탭의 남은 영수증 — { total(취소 제외), free(아직 아무에게도 안 간 장) }. */
+async function freeCountsForTab(db, sheetId, tabName) {
+  const grace = require('./campaignHold.service').HOLD_GRACE_SEC;
+  const { rows } = await (db || _pool()).query(
+    `SELECT COUNT(*) FILTER (WHERE p.status <> 'cancelled')::int AS total,
+            COUNT(*) FILTER (WHERE p.status = 'open' AND p.seq IS NOT NULL AND NOT ${receiptTakenSql('p', '$3')})::int AS free
+       FROM receipt_pool p WHERE p.sheet_id = $1 AND p.tab_name = $2`, [sheetId, tabName, grace]);
+  return { total: Number(rows[0] ? rows[0].total : 0), free: Number(rows[0] ? rows[0].free : 0) };
+}
+
+/**
+ * 공고별 남은 영수증 — Map(campaignId → { free, total }). 영수증 탭에 연결된 공고만 싣는다.
+ * ★ 공고 정원의 단일 출처 재료 — `campaignState.fetchCampaignCounts` 가 맨 뒤에서 `counts.receiptFree` 로 싣는다.
+ * ★ 실패 = null(덮지 않음 — 표시는 종전). 실제 참여는 배정(`pickReceiptInTx`)이 fail-closed 로 다시 막는다.
+ */
+async function loadFreeByCampaign(db, campaignIds) {
+  const ids = (campaignIds || []).filter(Boolean).map(String);
+  if (!ids.length) return new Map();
+  const q = db || _pool();
+  let sp = false;
+  try {
+    if (_inTx(db)) { try { await q.query('SAVEPOINT receipt_free'); sp = true; } catch (_) { sp = false; } }
+    const grace = require('./campaignHold.service').HOLD_GRACE_SEC;
+    const { rows } = await q.query(
+      `SELECT rc.id::text AS campaign_id,
+              COUNT(*) FILTER (WHERE p.status <> 'cancelled')::int AS total,
+              COUNT(*) FILTER (WHERE p.status = 'open' AND p.seq IS NOT NULL AND NOT ${receiptTakenSql('p', '$2')})::int AS free
+         FROM recruit_campaigns rc
+         JOIN receipt_pool p ON p.sheet_id = rc.linked_sheet_id AND p.tab_name = rc.linked_tab_name
+        WHERE rc.id::text = ANY($1::text[])
+        GROUP BY 1`, [ids, grace]);
+    if (sp) await q.query('RELEASE SAVEPOINT receipt_free');
+    const out = new Map();
+    for (const r of rows) out.set(String(r.campaign_id), { free: Number(r.free) || 0, total: Number(r.total) || 0 });
+    return out;
+  } catch (e) {
+    if (sp) await q.query('ROLLBACK TO SAVEPOINT receipt_free').catch(() => {});
+    logger.warn(`[receiptPool] 남은 영수증 조회 실패(표시는 종전 · 참여는 배정이 막는다): ${e.message}`);
+    return null;
+  }
+}
+
+/**
+ * 안 쓴 영수증 한 장을 고른다(영수증 번호 앞부터).
+ * ★ 반드시 신청 트랜잭션 안·작업표 잠금(`camp_tab_daily`) 뒤에서 부른다. 고른 줄은 `FOR UPDATE SKIP LOCKED` —
+ *   다른 트랜잭션이 막 쥔 장은 건너뛰고 다음 장을 본다. 마지막 장을 둘이 노리면 하나만 받는다(뒤에는 부분 유일 색인 232 이 받친다).
+ * ★ 마감이 지났는데 아직 스윕이 정리하지 않은 홀드는 먼저 정리한다(부분 유일 색인이 그 신청을 살아 있다고 본다).
+ */
+async function pickReceiptInTx(client, { sheetId, tabName, graceSec } = {}) {
+  if (!client || !sheetId || !tabName) return null;
+  if (graceSec == null) graceSec = require('./campaignHold.service').HOLD_GRACE_SEC;
+  await client.query(
+    `UPDATE campaign_applications ca SET status = 'expired'
+       FROM receipt_pool p
+      WHERE ca.receipt_pool_id = p.id AND p.sheet_id = $1 AND p.tab_name = $2
+        AND ca.status = 'applied' AND ca.expires_at <= NOW() - make_interval(secs => $3)`,
+    [sheetId, tabName, graceSec]);
+  const { rows } = await client.query(
+    `SELECT p.id, p.work_order_id, p.seq, p.pool_seq
+       FROM receipt_pool p
+      WHERE p.sheet_id = $1 AND p.tab_name = $2 AND p.status = 'open' AND p.seq IS NOT NULL
+        AND p.reviewed_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM campaign_applications ca
+                         WHERE ca.receipt_pool_id = p.id AND ca.status IN ('applied', 'submitted'))
+      ORDER BY p.pool_seq
+      LIMIT 1
+      FOR UPDATE OF p SKIP LOCKED`, [sheetId, tabName]);
+  return rows[0] ? { ...rows[0], id: Number(rows[0].id), seq: Number(rows[0].seq), pool_seq: Number(rows[0].pool_seq) } : null;
+}
+
+/** 오늘(KST) YYYY-MM-DD — 서버 시계(휴대폰 시계 안 씀 · 결정 415·422 와 같은 방향). */
+function _kstToday(now = new Date()) { return require('./qnaSlots.service').kstDateStr(now); }
+
+/** 참여일 → { joinedDate, joinedLabel, reviewDeadline, reviewDeadlineLabel } (달력 날 · 날짜 더하기 단일 출처 = bookingCalendar.reviewDeadlineOf). */
+function joinDatesFor(joinYmd, days) {
+  const { reviewDeadlineOf } = require('../utils/bookingCalendar');
+  const j = reviewDeadlineOf(joinYmd, 0);
+  const d = reviewDeadlineOf(joinYmd, days);
+  if (!j || !d) return null;
+  return { joinedDate: j.date, joinedLabel: j.label, reviewDeadline: d.date, reviewDeadlineLabel: d.label };
+}
+
+/**
+ * 매장 안내(매장 이름·주소·네이버 플레이스 주소·리뷰 마감 N일) — 작업오더 계약(`receiptReviewSpecFromWorkOrder`) 단일 출처.
+ * ★ 파일 번호는 싣지 않는다. 오더를 못 읽으면 null(호출부가 참여를 막는다 — fail-closed).
+ */
+async function placeInfoForTab(db, sheetId, tabName) {
+  const { rows } = await (db || _pool()).query(
+    `SELECT wo.id, wo.work_kind, wo.workboard_schema_version, wo.recruit_count, wo.pay_amount, wo.product_url, wo.product_options_json, wo.review_fee
+       FROM receipt_pool p JOIN work_orders wo ON wo.id::text = p.work_order_id::text
+      WHERE p.sheet_id = $1 AND p.tab_name = $2 ORDER BY p.pool_seq LIMIT 1`, [sheetId, tabName]);
+  if (!rows.length) return null;
+  return _placeFromWorkOrderRow(rows[0]);
+}
+
+/** 오더 한 줄 → 매장 안내(placeInfoForTab · payoutInfoForTabs 가 같은 변환을 탄다 — 사본 0). 계약을 못 읽으면 null. */
+function _placeFromWorkOrderRow(row) {
+  const { spec } = require('../utils/receiptPool').receiptReviewSpecFromWorkOrder(row);
+  if (!spec) return null;
+  return { placeName: spec.placeName, placeAddress: spec.placeAddress, placeUrl: spec.placeUrl, reviewDeadlineDays: spec.reviewDeadlineDays };
+}
+
+/**
+ * ★ 결정 437(5단계 입금) — 여러 작업의 영수증 안내를 한 번에. 영수증리뷰 입금 판정(`payment.receiptPayoutOf`)의 재료.
+ * 고르는 오더 = placeInfoForTab 과 같다(그 탭 묶음 중 영수증 번호가 가장 작은 줄의 오더 · 같은 변환).
+ * @param {Array<{sheetId,tabName}>} pairs
+ * @returns {Promise<Map<string,{place:object|null, seatSeqs:Set<number>}>|null>}
+ *   키 `시트||탭` · 영수증 묶음이 있는 작업만 키가 생긴다(오더 계약을 못 읽으면 place null) ·
+ *   seatSeqs = 그 탭 영수증 자리의 작업표 줄 번호(receipt_pool.seq · 취소된 자리·줄 없는 자리 제외) ·
+ *   ★ 조회 실패 = null(호출부가 영수증 줄을 「확인 필요」로 보류한다 — fail-closed · 경고 로그).
+ */
+async function payoutInfoForTabs(db, pairs = []) {
+  const uniq = [...new Map((pairs || []).filter(p => p && p.sheetId && p.tabName)
+    .map(p => [String(p.sheetId) + '||' + String(p.tabName), { sheetId: String(p.sheetId), tabName: String(p.tabName) }])).values()];
+  const out = new Map();
+  if (!uniq.length) return out;
+  try {
+    const { rows } = await (db || _pool()).query(
+      `/* receipt_payout_seats */
+       SELECT p.sheet_id AS "sheetId", p.tab_name AS "tabName", p.seq, p.status, p.pool_seq AS "poolSeq",
+              wo.id, wo.work_kind, wo.workboard_schema_version, wo.recruit_count, wo.pay_amount, wo.product_url, wo.product_options_json, wo.review_fee
+         FROM receipt_pool p JOIN work_orders wo ON wo.id::text = p.work_order_id::text
+         JOIN jsonb_to_recordset($1::jsonb) AS x("sheetId" text, "tabName" text) ON x."sheetId" = p.sheet_id AND x."tabName" = p.tab_name
+        ORDER BY p.sheet_id, p.tab_name, p.pool_seq`, [JSON.stringify(uniq)]);
+    for (const r of rows) {
+      if (!r || !r.sheetId || !r.tabName) continue;
+      const key = r.sheetId + '||' + r.tabName;
+      let e = out.get(key);
+      if (!e) { e = { place: _placeFromWorkOrderRow(r), seatSeqs: new Set() }; out.set(key, e); }   // 첫 줄(영수증 번호가 가장 작은 줄)의 오더 = placeInfoForTab 과 같다
+      if (r.seq != null && String(r.status) !== 'cancelled' && Number.isInteger(Number(r.seq))) e.seatSeqs.add(Number(r.seq));
+    }
+    return out;
+  } catch (e) {
+    logger.warn('[receiptPool] 영수증 자리 묶음 조회 실패(영수증리뷰 입금은 확인 필요로 보류): ' + e.message);
+    return null;
+  }
+}
+
+/**
+ * 신청 트랜잭션 안에서 영수증 한 장을 이 신청에 묶는다 — 고르기 · 신청 행에 새기기 · 참여일·리뷰마감일 새기기(같은 트랜잭션).
+ * @returns {Promise<{ok:true, pool, dates}|{ok:false, reason:'receipt_sold_out'|'receipt_place_unknown'}>}
+ *   ★ 못 고르면·오더 계약을 못 읽으면 묶지 않는다(fail-closed — 영수증 없는 참여는 할 일이 없다).
+ */
+async function bindReceiptForApply(client, { sheetId, tabName, applicationId, now = new Date() } = {}) {
+  if (!sheetId || !tabName || !applicationId) return { ok: false, reason: 'receipt_sold_out' };
+  const place = await placeInfoForTab(client, sheetId, tabName);
+  if (!place) return { ok: false, reason: 'receipt_place_unknown' };
+  const picked = await pickReceiptInTx(client, { sheetId, tabName });
+  if (!picked) return { ok: false, reason: 'receipt_sold_out' };
+  const dates = joinDatesFor(_kstToday(now), place.reviewDeadlineDays);
+  if (!dates) return { ok: false, reason: 'receipt_place_unknown' };
+  // 새기기 — 그 사이 다른 신청이 같은 장을 쥐었으면 0줄(조건) · 진짜 동시면 부분 유일 색인이 23505 로 막는다.
+  //   ★ 둘 다 「마감」으로 접는다 — 호출부(신청)가 곧바로 ROLLBACK 하므로 깨진 트랜잭션을 이어 쓰지 않는다(SAVEPOINT 불필요).
+  let upd;
+  try {
+    upd = await client.query(
+      `UPDATE campaign_applications SET receipt_pool_id = $2
+        WHERE id = $1
+          AND NOT EXISTS (SELECT 1 FROM campaign_applications o
+                           WHERE o.receipt_pool_id = $2 AND o.id <> $1 AND o.status IN ('applied', 'submitted'))`,
+      [applicationId, picked.id]);
+  } catch (e) {
+    if (e && e.code === '23505') return { ok: false, reason: 'receipt_sold_out' };   // 부분 유일 색인 — 같은 장을 다른 신청이 먼저 쥠
+    throw e;
+  }
+  if (!upd || !(upd.rowCount > 0)) return { ok: false, reason: 'receipt_sold_out' };
+  await client.query(
+    `UPDATE receipt_pool SET joined_date = $2::date, review_deadline = $3::date, updated_at = NOW() WHERE id = $1`,
+    [picked.id, dates.joinedDate, dates.reviewDeadline]);
+  return { ok: true, pool: picked, dates, place };
+}
+
+/** 신청에 배정된 영수증(없으면 null). 참여 상세·참여 확정·영수증 보기 통로가 읽는다. ★ file_id 는 서버 안에서만 쓴다(응답에 싣지 말 것). */
+async function poolForApplication(db, applicationId) {
+  const { rows } = await (db || _pool()).query(
+    `SELECT p.id, p.work_order_id, p.sheet_id, p.tab_name, p.seq, p.pool_seq, p.file_id, p.status,
+            to_char(p.joined_date, 'YYYY-MM-DD') AS joined_date, to_char(p.review_deadline, 'YYYY-MM-DD') AS review_deadline,
+            p.reviewed_at
+       FROM campaign_applications ca JOIN receipt_pool p ON p.id = ca.receipt_pool_id
+      WHERE ca.id = $1 LIMIT 1`, [Number(applicationId) || 0]);
+  return rows[0] ? { ...rows[0], id: Number(rows[0].id), seq: rows[0].seq == null ? null : Number(rows[0].seq) } : null;
+}
+
+/**
+ * 참여 전 공고 상세의 영수증리뷰 안내 — 매장 이름·주소·리뷰 기한 + 남은 영수증 수. 영수증 탭이 아니면 null.
+ * ★ 네이버 플레이스 주소·영수증 사진(파일 번호)은 **참여 후**에만(결정 041 · 431 공개 칸 허용목록 밖).
+ */
+async function receiptPublicView(db, camp) {
+  if (!camp || !camp.linked_sheet_id || !camp.linked_tab_name) return null;
+  const c = await freeCountsForTab(db, camp.linked_sheet_id, camp.linked_tab_name);
+  if (!c.total) return null;
+  const place = await placeInfoForTab(db, camp.linked_sheet_id, camp.linked_tab_name);
+  return {
+    placeName: place ? place.placeName : '', placeAddress: place ? place.placeAddress : '',
+    reviewDeadlineDays: place ? place.reviewDeadlineDays : null,
+    placeKnown: !!place, total: c.total, free: c.free,
+  };
+}
+
+/** 참여 상세(work-detail)의 영수증 칸 — 할 일·마감만(작업표 위치·파일 번호 없음). 마감 안내 = bookingSlots.reviewerDeadlineView 하나(결정 422). */
+function reviewerSeatView(poolRow, place, now = new Date()) {
+  if (!poolRow) return null;
+  const dl = require('./bookingSlots.service').reviewerDeadlineView(poolRow.review_deadline || null, now);
+  return {
+    receiptNo: Number(poolRow.pool_seq) || null,
+    joinedDate: poolRow.joined_date || null,
+    reviewDeadline: dl.reviewDeadline, reviewDeadlineState: dl.reviewDeadlineState, reviewDeadlineNotice: dl.reviewDeadlineNotice,
+    place: place ? { placeName: place.placeName, placeAddress: place.placeAddress, placeUrl: place.placeUrl, reviewDeadlineDays: place.reviewDeadlineDays } : null,
+  };
+}
+
+/**
+ * ★★ 결정 434(PR #1897 리뷰 ①) — 「이 영수증으로 리뷰를 냈다」(receipt_pool.reviewed_at)를 새기는 **단일 출처**.
+ *   그 뒤 신청이 취소되거나 담당자가 줄을 지워 영수증이 보충 줄로 옮겨 가도 다시 주지 않는 근거(receiptTakenSql ㉮ · pickReceiptInTx).
+ * ★ 부르는 곳 = 리뷰 완료를 쓰는 **모든** 트랜잭션 안(커밋과 함께 굳고, 완료가 되돌려지면 같이 되돌려진다):
+ *     ㉠ 무시트 상태 칸 「리뷰제출」 기록 단일 실행부 `sheetlessStatus._writeCellAndRebuild(kind='submit')`
+ *        = 리뷰어 리뷰 캡처 제출 · 담당자 [리뷰제출일 기록] · 동시진행 묶음 완료
+ *     ㉡ 그 실행부를 거치지 않는 담당자 [수동 리뷰제출] `trackB.manualWorkdeskReviewSubmitInTx`
+ *     ㉢ 받침 — 담당자 [줄 삭제]가 리뷰 낸 줄의 영수증을 보충 줄로 옮기기 직전(`trackB._hideParticipantInTx` — 영수증이 줄을 옮기는 유일한 곳)
+ * ★ 영수증 줄이 아니면 0줄(다른 종류 작업 쓰기 0). 트랜잭션 안이면 SAVEPOINT 로 격리 — 실패해도 리뷰 완료를 되돌리지 않는다
+ *   (경고만 · 그 사이에는 제출 확정 신청이 영수증을 쥐고 있고, 줄을 지울 때 ㉢ 받침이 다시 새긴다).
+ * @returns {Promise<number>} 새긴 줄 수(0 = 영수증 줄 아님 · 이미 새김 · 실패)
+ */
+async function markReceiptReviewedInTx(client, { sheetId, tabName, rowIndex } = {}) {
+  const n = parseInt(rowIndex, 10);
+  if (!sheetId || !tabName || !Number.isInteger(n)) return 0;
+  const q = client || _pool();
+  const sp = _inTx(client);
+  try {
+    if (sp) await q.query('SAVEPOINT receipt_reviewed');
+    const r = await q.query(
+      `UPDATE receipt_pool SET reviewed_at = NOW(), updated_at = NOW()
+        WHERE sheet_id = $1 AND tab_name = $2 AND seq = $3 AND reviewed_at IS NULL`, [sheetId, tabName, n]);
+    if (sp) await q.query('RELEASE SAVEPOINT receipt_reviewed');
+    return (r && r.rowCount) || 0;
+  } catch (e) {
+    if (sp) {
+      try { await q.query('ROLLBACK TO SAVEPOINT receipt_reviewed'); await q.query('RELEASE SAVEPOINT receipt_reviewed'); } catch (_) { /* 바깥 트랜잭션이 정리한다 */ }
+    }
+    logger.warn(`[receiptPool] 리뷰 낸 영수증 표시 실패(리뷰 완료는 그대로 · 줄 삭제 때 다시 새김) tab=${tabName} seq=${n}: ${e.message}`);
+    return 0;
+  }
+}
+
+/** 옛 이름(시험·호출 호환) — 같은 실행부(`markReceiptReviewedInTx`)로만 간다. */
+async function markReviewedRow(db, sheetId, tabName, seq) {
+  return markReceiptReviewedInTx(db, { sheetId, tabName, rowIndex: seq });
+}
+
+
+/* ═══ ★★★ 결정 444 — 6단계(b): 접수 뒤 영수증 덧붙이기 · 「아직 안 간 영수증 빼기」 실행 ═══
+   한 요청 = 한 트랜잭션(호출부 `order.routes._sourceUpdateWithManagerRepair` 의 `beforeUpdate` 훅 안 — 원본 오더 행 잠금 뒤 · 오더 UPDATE 앞).
+   ★ 빼기 = 줄 삭제가 아니라 `receipt_pool.status = 'cancelled'`(마이그레이션 0 · 이 파일의 모든 읽기가 이미 cancelled 를 뺀다) — 영수증 번호(pool_seq)·작업표 줄 번호는
+     다시 매기지 않고 다시 쓰지도 않는다(덧붙이기 = 취소분 포함 최댓값 + 1). 같은 사진(file_id)은 다시 붙일 수 없다(uq_receipt_pool_file · 되살리기 없음).
+   ★ 잠금 순서(결정 439 · 지시서 4.4): [호출부: L1 → 오더 행] → 탭 잠금 → 빼는 줄 `FOR UPDATE`(pool_seq 오름차순 · SKIP 없음) → **별도 문장**으로 receiptTakenSql 재확인
+     → 작업표 줄(`trackB._hideParticipantInTx` = 결정 439 줄 삭제 실행부 · 보충 줄 없음) → [호출부: 공고 총원 동기화]. 참여 배정(pickReceiptInTx)은 같은 줄을 SKIP LOCKED 로 지나가므로 둘이 기다림 순환을 만들 수 없다.
+   ★ 「간 영수증」 판정은 `receiptTakenSql` 하나(홀드 유예 포함) — 사본 판정 금지. 호출자가 준 「안 간 영수증」 목록은 후보일 뿐 믿지 않는다. */
+class ReceiptEditError extends Error {
+  constructor(code, message, status = 409, extra = {}) { super(message); this.name = 'ReceiptEditError'; this.code = code; this.status = status; this.extra = extra; this.receiptEdit = true; }
+}
+
+/**
+ * ★ 인트라넷 원본 수정 창이 「이미 리뷰어에게 간 영수증」을 알아보게 하는 영수증별 상태 — `/intake/source/:id/shared` 가 싣는다.
+ *   [{ file_id, taken }] (영수증 번호 순 · 빠진(cancelled) 영수증 제외). `taken` = receiptTakenSql 그대로(리뷰 냄 · 제출 확정 신청 · 유예 안 홀드).
+ *   ★ 판정 사본 금지 — 빼기 실행부(`unassignedFileIds`)·남은 영수증 수와 같은 SQL 조각 하나. 표시는 편의일 뿐, 최종 문은 빼기 실행부(409).
+ *   ★ 읽기만 한다 · 신청자·전화 등 개인정보는 읽지도 싣지도 않는다(파일 번호는 인트라넷이 이미 아는 값).
+ *   ★ 실패 = null — 호출부가 칸을 싣지 않는다(「안 갔다」로 꾸미지 않는다 · 인트라넷은 종전처럼 ✕ 를 보이고 저장 때 리뷰웹이 막는다).
+ */
+async function receiptTakenStatusForWorkOrder(db, workOrderId) {
+  try {
+    const grace = require('./campaignHold.service').HOLD_GRACE_SEC;
+    const { rows } = await (db || _pool()).query(
+      `SELECT p.file_id, ${receiptTakenSql('p', '$2')} AS taken FROM receipt_pool p
+        WHERE p.work_order_id = $1 AND p.status = 'open' ORDER BY p.pool_seq`, [String(workOrderId), grace]);
+    return rows.map(r => ({ file_id: String(r.file_id), taken: r.taken === true }));
+  } catch (e) {
+    logger.warn(`[receiptPool] 영수증별 상태 조회 실패 — 칸을 싣지 않는다(인트라넷은 종전 그대로): ${e.message}`);
+    return null;
+  }
+}
+
+/**
+ * ★ 결정 459 — 관리자 공고 수정 창이 영수증 칸을 그리는 재료: [{ no(= pool_seq · 영수증 번호), taken }] (빠진(cancelled) 영수증 제외 · 번호 순).
+ *   ★ **파일 번호를 싣지 않는다**(번호로 가리킨다) · 판정 = `receiptTakenSql` 하나(위 상태 함수·빼기 실행부와 같은 SQL 조각 — 사본 금지).
+ *   ★ 실패 = null — 호출부가 칸을 싣지 않고 화면은 「확인 못 함」(안 갔다로 꾸미지 않는다 · [영수증 반영] 잠금).
+ */
+async function receiptItemsForWorkOrder(db, workOrderId) {
+  try {
+    const grace = require('./campaignHold.service').HOLD_GRACE_SEC;
+    const { rows } = await (db || _pool()).query(
+      `SELECT p.pool_seq, ${receiptTakenSql('p', '$2')} AS taken FROM receipt_pool p
+        WHERE p.work_order_id = $1 AND p.status = 'open' ORDER BY p.pool_seq`, [String(workOrderId), grace]);
+    return rows.map(r => ({ no: Number(r.pool_seq), taken: r.taken === true }));
+  } catch (e) {
+    logger.warn(`[receiptPool] 관리자 창 영수증 목록 조회 실패 — 칸을 싣지 않는다(화면은 확인 못 함): ${e.message}`);
+    return null;
+  }
+}
+
+/** 영수증 번호(pool_seq) → 파일 번호 · 상태. 빠진 영수증도 상태로 돌려준다(재전송 멱등 판정). 실패 = null(호출부가 막는다). ★ 파일 번호는 서버 안에서만 쓰고 응답에 싣지 않는다. */
+async function receiptFilesByNo(db, workOrderId) {
+  try {
+    const { rows } = await (db || _pool()).query(
+      `SELECT pool_seq, file_id, status FROM receipt_pool WHERE work_order_id = $1 ORDER BY pool_seq`, [String(workOrderId)]);
+    return rows.map(r => ({ no: Number(r.pool_seq), fileId: String(r.file_id), status: String(r.status) }));
+  } catch (e) {
+    logger.warn(`[receiptPool] 영수증 번호 조회 실패(fail-closed): ${e.message}`);
+    return null;
+  }
+}
+
+/** 이 오더의 「아직 아무에게도 안 간」 영수증 파일 번호(영수증 번호 순). 조회 실패 = null(호출부가 빼기를 잠근다 — fail-closed). ★ 후보일 뿐 — 빼기 실행부가 잠근 뒤 다시 확인한다. */
+async function unassignedFileIds(db, workOrderId) {
+  try {
+    const grace = require('./campaignHold.service').HOLD_GRACE_SEC;
+    const { rows } = await (db || _pool()).query(
+      `SELECT p.file_id FROM receipt_pool p
+        WHERE p.work_order_id = $1 AND p.status = 'open' AND NOT ${receiptTakenSql('p', '$2')}
+        ORDER BY p.pool_seq`, [String(workOrderId), grace]);
+    return rows.map(r => String(r.file_id));
+  } catch (e) {
+    logger.warn(`[receiptPool] 안 간 영수증 목록 조회 실패 — 빼기는 잠금(fail-closed): ${e.message}`);
+    return null;
+  }
+}
+
+/**
+ * 덧붙이기·빼기를 **호출부의 트랜잭션 안에서** 실행한다(커밋·롤백은 호출부). 어느 곳에서 던져도 호출부가 통째로 되돌린다.
+ * @param {object} client  트랜잭션 중인 연결(★ 이 안에서 다른 연결을 빌리지 않는다)
+ * @param {object} p
+ * @param {string} p.workOrderId
+ * @param {Array<{fileId:string}>} [p.append]  덧붙일 사진(목록 순서대로)
+ * @param {string[]} [p.removeFileIds]  뺄 사진 — 후보일 뿐, 여기서 잠근 뒤 다시 확인한다
+ * @param {Map<string,{rowJson:object,optionText:string|null,startDate:string|null}>} [p.planRows]  덧붙이는 영수증의 작업표 줄 내용(접수 계획 함수가 만든 값 — 줄 하나 = 영수증 하나)
+ * @param {number|null} p.expectedTotal  끝났을 때 cancelled 아닌 영수증 수(= 새 모집 인원) — 다르면 던진다(불변식)
+ * @returns {Promise<{sheetId:string, tabName:string, appended:object[], removed:object[], total:number}>}
+ */
+async function applyReceiptEditInTx(client, { workOrderId, append = [], removeFileIds = [], planRows = null, expectedTotal = null, by = 'intake-source' } = {}) {
+  const E = ReceiptEditError;
+  const M = require('../utils/receiptPool').RECEIPT_EDIT_MESSAGES;
+  const wid = String(workOrderId || '');
+  const { rows: tabs } = await client.query('SELECT sheet_id, tab_name FROM receipt_pool WHERE work_order_id = $1 ORDER BY pool_seq LIMIT 1', [wid]);
+  if (!tabs.length) throw new E('receipt_pool_missing', M.pool_missing);
+  const sheetId = tabs[0].sheet_id, tabName = tabs[0].tab_name;
+  // ① 탭 잠금 — 결정 439(줄 삭제·구매 기록·정원 보충과 같은 키 · 같은 자리). 호출부가 오더 행을 이미 잠갔다(오더 → 탭).
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`sheetless_worktable:${sheetId}:${tabName}`]);
+  const grace = require('./campaignHold.service').HOLD_GRACE_SEC;
+
+  // ② 같은 사진 다시 붙이기 금지(D2) — 한 번 뺀(cancelled) 줄도 uq_receipt_pool_file 이 쥔다.
+  if (append.length) {
+    const { rows: dup } = await client.query('SELECT file_id FROM receipt_pool WHERE sheet_id = $1 AND tab_name = $2 AND file_id = ANY($3::text[])', [sheetId, tabName, append.map(a => String(a.fileId))]);
+    if (dup.length) throw new E('receipt_file_removed_before', M.file_removed_before);
+  }
+
+  // ③ 빼기 — 대상 줄 잠금(pool_seq 오름차순 · SKIP 없음) → 별도 문장으로 「간 영수증」 재확인 → cancelled 표시 → 작업표 줄 지우기(결정 439 실행부 · 보충 없음)
+  const removed = [];
+  if (removeFileIds.length) {
+    const rmIds = [...new Set(removeFileIds.map(String))];
+    const { rows: locked } = await client.query(
+      `SELECT id, pool_seq, seq, file_id, status FROM receipt_pool
+        WHERE sheet_id = $1 AND tab_name = $2 AND file_id = ANY($3::text[])
+        ORDER BY pool_seq
+        FOR UPDATE`, [sheetId, tabName, rmIds]);
+    if (locked.length !== rmIds.length) throw new E('receipt_remove_assigned', M.remove_assigned);
+    const { rows: busy } = await client.query(
+      `SELECT p.id FROM receipt_pool p
+        WHERE p.id = ANY($1::bigint[]) AND (p.status <> 'open' OR ${receiptTakenSql('p', '$2')})`, [locked.map(r => r.id), grace]);
+    if (busy.length) throw new E('receipt_remove_assigned', M.remove_assigned);
+    const up = await client.query(`UPDATE receipt_pool SET status = 'cancelled', updated_at = NOW() WHERE id = ANY($1::bigint[]) AND status = 'open'`, [locked.map(r => r.id)]);
+    if ((up.rowCount || 0) !== locked.length) throw new E('receipt_remove_assigned', M.remove_assigned);
+    const trackB = require('./trackB.service');
+    for (const r of locked) {
+      removed.push({ poolSeq: Number(r.pool_seq), seq: r.seq == null ? null : Number(r.seq), fileId: String(r.file_id) });
+      if (r.seq == null) continue;
+      const { rows: part } = await client.query(
+        `SELECT id, order_submission_id, reviewer_name, recipient_name, phone8 FROM campaign_participants
+          WHERE sheet_id = $1 AND tab_name = $2 AND seq = $3 AND deleted_at IS NULL`, [sheetId, tabName, r.seq]);
+      if (!part.length) continue;   // 줄이 이미 없다 — 지울 것이 없다
+      const row = part[0];
+      if (row.order_submission_id || String(row.reviewer_name || '').trim() || String(row.recipient_name || '').trim() || String(row.phone8 || '').trim()) throw new E('receipt_remove_assigned', M.remove_assigned);
+      try {
+        await trackB.hideParticipantInTx(client, { sheetId, tabName, rowId: row.id, by, requireNoReview: true, noReplenish: true });
+      } catch (e) {
+        if (e && e.name === 'HideRowError') throw new E('receipt_remove_assigned', M.remove_assigned, 409, { hide: e.code });
+        throw e;
+      }
+    }
+  }
+
+  // ④ 덧붙이기 — 번호는 취소분까지 센 최댓값 + 1 · 줄 번호는 지운 줄·삭제 표식까지 센 최댓값 + 1(재사용 0)
+  const appended = [];
+  if (append.length) {
+    const { RECEIPT_POOL_HEADER } = require('../utils/worktablePlan');
+    const { receiptPoolLabel } = require('../utils/receiptPool');
+    const participants = require('./participants.service');
+    const { rows: mx } = await client.query('SELECT COALESCE(MAX(pool_seq), 0)::int AS max_pool, COALESCE(MAX(seq), 0)::int AS max_seq FROM receipt_pool WHERE sheet_id = $1 AND tab_name = $2', [sheetId, tabName]);
+    const { rows: mk } = await client.query('SELECT COALESCE(MAX(seq), 0)::int AS m FROM workdesk_participant_deletions WHERE sheet_id = $1 AND tab_name = $2', [sheetId, tabName]);
+    const { rows: tabRows } = await client.query(`SELECT tab_gid, row_json FROM campaign_participants WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL AND active = TRUE ORDER BY seq LIMIT 200`, [sheetId, tabName]);
+    const headers = [];
+    for (const tr of tabRows) for (const key of Object.keys(tr.row_json || {})) if (key && !headers.includes(key)) headers.push(key);
+    const tabGid = (tabRows.find(tr => tr.tab_gid != null) || {}).tab_gid || null;
+    const floor = Math.max(Number(mx[0].max_seq) || 0, Number(mk[0].m) || 0) + 1;
+    let poolSeq = Number(mx[0].max_pool) || 0;
+    const slots = [];
+    for (const a of append) {
+      poolSeq++;
+      const plan = planRows && planRows.get(String(a.fileId));
+      if (!plan) throw new E('receipt_plan_failed', M.plan_failed);
+      const rowJson = {};
+      headers.forEach(h => { rowJson[h] = ''; });
+      for (const [k, v] of Object.entries(plan.rowJson || {})) if (!headers.length || headers.includes(k)) rowJson[k] = v == null ? '' : String(v);
+      rowJson[RECEIPT_POOL_HEADER] = receiptPoolLabel(poolSeq);
+      let seq = null;
+      for (let attempt = 0; attempt < 5 && seq == null; attempt++) {
+        const ins = await client.query(
+          `INSERT INTO campaign_participants
+             (sheet_id, tab_gid, tab_name, seq, start_date, row_json, option_text, source, updated_by, updated_at)
+           SELECT $1, $2, $3, GREATEST(COALESCE(MAX(seq) FILTER (WHERE seq < ${participants.MANUAL_SEQ_BASE}), 0) + 1, $7::int), $4, $5::jsonb, $6, 'worktable', $8, NOW()
+             FROM campaign_participants WHERE sheet_id = $1 AND tab_name = $3
+           ON CONFLICT (sheet_id, tab_name, seq) DO NOTHING
+           RETURNING seq`,
+          [sheetId, tabGid, tabName, plan.startDate || null, JSON.stringify(rowJson), plan.optionText || null, floor, String(by).slice(0, 100)]);
+        if (ins.rows.length) seq = Number(ins.rows[0].seq);
+      }
+      if (seq == null) throw new E('receipt_table_mismatch', M.table_mismatch);
+      slots.push({ rowSeq: seq, poolSeq, fileId: String(a.fileId) });
+      appended.push({ poolSeq, seq, fileId: String(a.fileId) });
+    }
+    let ins;
+    try { ins = await insertPool({ db: client, workOrderId: wid, sheetId, tabName, slots, by: `intake-source:${by}` }); }
+    catch (e) { if (e && e.code === 'receipt_file_unregistered') throw new E('receipt_pool_failed', e.message); throw e; }
+    if ((ins.inserted || 0) !== slots.length) throw new E('receipt_pool_failed', M.table_mismatch);
+  }
+  if (removed.length || appended.length) {
+    await require('./rowNumbering.service').renumberTabInTx(client, { sheetId, tabName, by: `receipt-edit:${by}`.slice(0, 100) });
+  }
+
+  // ⑤ 불변식 — 모집 인원 = cancelled 아닌 영수증 수. 다르면 전부 되돌린다(호출부 ROLLBACK).
+  const { rows: cnt } = await client.query(`SELECT COUNT(*) FILTER (WHERE status <> 'cancelled')::int AS n FROM receipt_pool WHERE sheet_id = $1 AND tab_name = $2`, [sheetId, tabName]);
+  const total = Number(cnt[0] ? cnt[0].n : 0);
+  if (expectedTotal != null && total !== Number(expectedTotal)) throw new E('receipt_table_mismatch', M.table_mismatch);
+  return { sheetId, tabName, appended, removed, total };
+}
+
+/**
+ * ★★★ 결정 444(PR #1908 리뷰) — 실행부의 마지막 문: **오더에 쓰려는 영수증 목록(상품 원본)이 방금 맞춘 묶음(cancelled 아닌 영수증 · 번호 순)과 같은 영수증들**인가.
+ *   다르면 「요청한 변경이 오더에 안 써지는데 묶음·작업표만 바뀐」 반쪽 저장이다 → `receipt_source_changed` 로 던진다(호출부 ROLLBACK · 쓰기 0 · 원본 번호 그대로).
+ *   종전 길(원본 수정 훅)과 연결 오더(공유 저장)가 같은 `apply` 끝에서 부른다 — 사본 판정 0.
+ */
+async function assertListMatchesPool(db, workOrderId, optionsJson) {
+  const M = require('../utils/receiptPool').RECEIPT_EDIT_MESSAGES;
+  let list = null;
+  try {
+    const arr = typeof optionsJson === 'string' ? JSON.parse(optionsJson) : optionsJson;
+    const live = (Array.isArray(arr) ? arr : []).filter(p => p && typeof p === 'object' && !p.closed);
+    const r = live.length === 1 && live[0].receipt && typeof live[0].receipt === 'object' ? live[0].receipt : null;
+    if (r && Array.isArray(r.receipts)) list = r.receipts.map(x => String(x && x.file_id || ''));
+  } catch (_) { list = null; }
+  const { rows } = await db.query(`SELECT file_id FROM receipt_pool WHERE work_order_id = $1 AND status <> 'cancelled' ORDER BY pool_seq`, [String(workOrderId || '')]);
+  if (!list || list.length !== rows.length || list.some((id, i) => id !== String(rows[i].file_id))) throw new ReceiptEditError('receipt_source_changed', M.source_changed);
+  return true;
+}
+
 module.exports = {
+  receiptTakenStatusForWorkOrder, receiptItemsForWorkOrder, receiptFilesByNo,   // 결정 459
   registerReceiptUpload, unregisteredFiles, isRegisteredReceiptFile,
   insertPool, isReceiptPoolTab, isReceiptPoolCampaign, isPoolBoundRow, poolBoundSeqs, poolBoundRowSql,
   poolForTab, poolCounts, fileForRow, verifyRowsMatchPool, repairPoolIfMissing, sendReceiptImage,
+  // 3단계(결정 434)
+  receiptTakenSql, freeCountsForTab, loadFreeByCampaign, pickReceiptInTx, joinDatesFor, placeInfoForTab, payoutInfoForTabs,
+  bindReceiptForApply, poolForApplication, receiptPublicView, reviewerSeatView, markReviewedRow, markReceiptReviewedInTx,
+  // 6a(결정 438) — 현금영수증을 켤 수 없다(Q8)
+  cashReceiptBlocked, CASH_RECEIPT_BLOCK,
+  // 6b(결정 444) — 덧붙이기·빼기 실행
+  unassignedFileIds, applyReceiptEditInTx, assertListMatchesPool, ReceiptEditError,
 };

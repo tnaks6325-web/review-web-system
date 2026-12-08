@@ -1,4 +1,5 @@
 'use strict';
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 
 /* ★★ 입금관리 — 입금명(통장표시)이 없는 작업은 **선택할 수 없고**, 누르면 그 작업의 작업보드로 가서
    **입금명 설정 창을 바로 연다**(사용자 확정 2026-10-08). 종전에는 경고만 하고 은행 서식에 담겨
@@ -48,6 +49,7 @@ function load() {
   S.switchView = v => S.calls.push(['switchView', v]);
   S._cndFix = k => S.calls.push(['cndFix', k]);
   S._toast = m => S.calls.push(['toast', m]);
+  Object.assign(S, wdErrSandbox({ onErr: m => S.calls.push(['toast', m]) }));   // 결정 469
   vm.createContext(S);
   vm.runInContext([
     constSource('_pmNeedsMemo'), constSource('_pmOn'), constSource('_pmSelectableRow'), constSource('_pmKey'), constSource('PM_MANAGER_NICK'),

@@ -5,7 +5,7 @@ const { lastRouteHandler } = require('../utils/routeHandlers');
 const _handlers = {};
 const jwt = require('jsonwebtoken');
 const { authMiddleware, adminOrMasterMiddleware } = require('../middleware/auth.middleware');
-const { registerLimiter, imageApiLimiter, intranetLoginLimiter } = require('../middleware/rateLimit.middleware');
+const { registerLimiter, loginAttemptGuard, imageApiLimiter, intranetLoginLimiter } = require('../middleware/rateLimit.middleware');
 const { issueCampaignTokenForIntranetAdmin } = require('../services/reviewerCampaignEditor.service');
 const {
   registerReviewer,
@@ -30,6 +30,7 @@ const {
   verifyReviewerSession,
   reviewerSessionMiddleware,
 } = require('../services/reviewerSession.service');
+const { rejectSuspendedReviewer } = require('../services/reviewerSuspension.service');   // ★ 결정 450 — 정지 리뷰어는 구매양식 명의 확인 단계도 못 연다(한 도우미)
 const reviewerOrderIdentity = require('../services/reviewerOrderIdentity.service');
 const { earningsCandidates } = require('../services/reviewEarningsCandidates.service');
 const { boundedReviewRead } = require('../services/boundedReviewRead.service');
@@ -263,11 +264,17 @@ router.post('/home-session', async (req, res, next) => {
 });
 
 // GET /api/reviewer/verify — 리뷰어 인증 (GAS: verifyReviewer)
-router.get('/verify', async (req, res, next) => {
+//   ★ 결정 448 S1 ㉉ — loginAttemptGuard: 이름·번호가 빗나간 시도만 센다(주소별 30 · 주소+번호별 10 / 10분 → 429).
+//   정지·탈퇴 리뷰어(L6 ②)는 이름·번호가 맞아도 200 + ok:false + status + 안내 문구로 거절한다(표 없음).
+router.get('/verify', loginAttemptGuard, async (req, res, next) => {
   try {
     const { name, phone8 } = req.query;
     const result = await verifyReviewer(name, phone8);
-    if (!result.ok) return res.json(result);
+    if (!result.ok) {
+      const { _miss, ...publicFail } = result;
+      if (_miss) res.locals.loginMiss = true;
+      return res.json(publicFail);
+    }
     const reviewerToken = issueReviewerSession({
       ownerReviewerId: result._ownerReviewerId,
       loginName: result.name,
@@ -277,16 +284,19 @@ router.get('/verify', async (req, res, next) => {
     const { _ownerReviewerId, _loginPhone8, _loginKind, ...publicResult } = result;
     res.json({ ...publicResult, reviewerToken });
   } catch (err) {
+    // ★ 결정 446(M4) — 내부 오류 원문(DB 접속 끊김 등 영어 개발자 말)을 리뷰어 화면에 보내지 않는다. 원문은 서버 기록에만.
     console.error('[verify] Error:', err.message, err.stack);
-    res.status(500).json({ ok: false, error: '로그인 처리 중 오류: ' + err.message });
+    res.status(500).json({ ok: false, error: '잠시 후 다시 시도해 주세요.' });
   }
 });
 
 // GET /api/reviewer/lookup — 전화번호로 이름 조회 (GAS: lookupPhone)
-router.get('/lookup', async (req, res, next) => {
+//   ★ 결정 448 S1 ㉉ — verify 와 같은 번호 찍어 보기 길이라 같은 제한(loginAttemptGuard)을 쓴다. 화면 소비처는 0곳.
+router.get('/lookup', loginAttemptGuard, async (req, res, next) => {
   try {
     const { phone8 } = req.query;
-    const result = await lookupPhone(phone8);
+    const { _miss, ...result } = await lookupPhone(phone8);
+    if (_miss) res.locals.loginMiss = true;
     res.json(result);
   } catch (err) {
     next(err);
@@ -333,19 +343,51 @@ router.patch('/profile/identities/:identityKey/address', reviewerSessionMiddlewa
   } catch (err) { return sendReviewerIdentityError(res, err, next); }
 });
 
-router.post('/order-identity-context', reviewerSessionMiddleware, async (req, res, next) => {
+// ── 저장된 배송정보(결정 475) — 로그인한 리뷰어 본인 것만(소유자 id 는 서명된 로그인표에서만 읽는다 · 다른 id 를 받는 칸이 없다) ──
+//   받는 분·연락처·주소 한 묶음을 명의당 최대 5개. 값(이름·연락처·주소)은 로그에 남기지 않는다.
+function sendSavedDeliveryError(res, err, next) {
+  const SD = require('../services/reviewerSavedDelivery.service');
+  if (err instanceof SD.SavedDeliveryError) {
+    return res.status(err.status || 400).json({ ok: false, code: err.code, field: err.field || undefined, max: err.max || undefined, error: err.message });
+  }
+  return sendReviewerIdentityError(res, err, next);
+}
+router.get('/saved-delivery', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
+  try {
+    res.json(await require('../services/reviewerSavedDelivery.service').list(req.reviewer.ownerReviewerId, String(req.query.identityKey || '')));
+  } catch (err) { return sendSavedDeliveryError(res, err, next); }
+});
+router.post('/saved-delivery', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    res.json(await require('../services/reviewerSavedDelivery.service').create(req.reviewer.ownerReviewerId, String(b.identityKey || ''), b));
+  } catch (err) { return sendSavedDeliveryError(res, err, next); }
+});
+router.patch('/saved-delivery/:id', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    res.json(await require('../services/reviewerSavedDelivery.service').update(req.reviewer.ownerReviewerId, String(b.identityKey || ''), req.params.id, b));
+  } catch (err) { return sendSavedDeliveryError(res, err, next); }
+});
+router.delete('/saved-delivery/:id', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
+  try {
+    res.json(await require('../services/reviewerSavedDelivery.service').remove(req.reviewer.ownerReviewerId, String(req.query.identityKey || (req.body && req.body.identityKey) || ''), req.params.id));
+  } catch (err) { return sendSavedDeliveryError(res, err, next); }
+});
+
+router.post('/order-identity-context', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
   try {
     res.json(await reviewerOrderIdentity.getParticipationIdentityContext(req.body || {}, req.reviewer));
   } catch (err) { return sendReviewerIdentityError(res, err, next); }
 });
 
-router.post('/order-identity-match', imageApiLimiter, reviewerSessionMiddleware, async (req, res, next) => {
+router.post('/order-identity-match', imageApiLimiter, reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
   try {
     res.json(await reviewerOrderIdentity.matchCapture(req.body || {}, req.reviewer));
   } catch (err) { return sendReviewerIdentityError(res, err, next); }
 });
 
-router.post('/order-identity-match/manual-confirm', imageApiLimiter, reviewerSessionMiddleware, async (req, res, next) => {
+router.post('/order-identity-match/manual-confirm', imageApiLimiter, reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
   try {
     res.json(await reviewerOrderIdentity.manualConfirm(req.body || {}, req.reviewer));
   } catch (err) { return sendReviewerIdentityError(res, err, next); }
@@ -403,7 +445,9 @@ router.post('/identity-precheck', imageApiLimiter, bindProfileOwnerWhenEnabled, 
     res.json({ ok: true, profileMissing: [], results });
   } catch (err) {
     // fail-open — 프론트는 ok:false면 사전검증 생략(서버 최종게이트가 방어)
-    res.json({ ok: false, error: err.message });
+    // ★ 결정 446(M4) — 내부 오류 원문은 기록에만, 응답은 한국어 고정 문구(같은 갈래 — 리뷰어가 받는 응답에 err.message 금지)
+    logger.warn(`[order-precheck] 사전검증 실패(생략으로 통과): ${err.message}`);
+    res.json({ ok: false, error: '잠시 후 다시 시도해 주세요.' });
   }
 });
 
@@ -782,7 +826,7 @@ router.post('/identity-fold-notice/dismiss', reviewerSessionMiddleware, async (r
 });
 
 // GET /api/reviewer/overdue-review-warning — 로그인 시 보여줄 가장 오래된 리뷰 미제출 1건.
-// 구매양식 제출 뒤 10일이 지난 주문 중 현재 리뷰내역의 참여행과 연결된 건만 고른다.
+// 구매양식 제출 뒤 10일이 지난 주문 중 현재 리뷰내역의 참여행과 연결된 건만 고른다(네이버예약리뷰 줄 제외 — 결정 425).
 // 경고 표시 여부는 캠페인 참여 제한과 무관하며 이 API는 읽기만 수행한다.
 router.get('/overdue-review-warning', reviewerSessionMiddleware, async (req, res, next) => {
   try {
@@ -952,6 +996,14 @@ router.get('/overdue-review-warning', reviewerSessionMiddleware, async (req, res
          AND NOT COALESCE(cp.owner_work_submitted, FALSE)
          AND NOT COALESCE(ri.is_submitted, FALSE)
          AND ${require('../services/reviewObligation.service').unfulfilledSql('ri')}
+         /* 결정 425(사용자 확정 2026-11-25 「①」): 네이버예약리뷰 줄은 이 경고에서 뺀다 — 「제출 뒤 10일」의 제출 = 예약 직후 낸
+            예약내역이라 방문도 하기 전에 「리뷰 미제출 · N일 경과」가 뜬다. 예약 줄은 결정 422 의 「내일/오늘 마감」(이용일 기준)만.
+            ★ 화면이 아니라 여기서 빼는 이유: 가장 오래된 1건이 예약 줄이면 다른 종류의 진짜 경고까지 같이 사라진다(다음 건을 고른다).
+            ★ 판정 = bookingTabSql 하나(자리표가 있거나 탭 종류 booking) — 확실히 예약일 때만 뺀다(종류 모름 = 종전대로 띄운다). */
+         AND NOT ${require('../utils/bookingTabSql').bookingTabSql('ri.sheet_id', 'ri.tab_name')}
+         /* 결정 434 사용자 확정(2026-11-28): 영수증리뷰 줄도 뺀다(425 를 영수증에도) — 리뷰 기한(참여 + N일 · 최대 30)이 10일보다 길면
+            마감 전에 「N일 경과」가 뜬다. 영수증 줄은 「내일/오늘 마감」 안내 + 마감 전날 알림톡만. 판정 = utils/receiptTabSql 하나(확실히 영수증일 때만). */
+         AND NOT ${require('../utils/receiptTabSql').receiptTabSql('ri.sheet_id', 'ri.tab_name')}
          AND COALESCE(cp.owner_link_count, 1) = 1
          AND NOT EXISTS (
            SELECT 1 FROM review_closed_targets rrs
@@ -2145,7 +2197,7 @@ router.get('/my-missing-captures', async (req, res, next) => {
          /* ★★ 네이버·쿠팡 동시진행 묶음 주문은 사진을 구매처별 표에 두고 위 옛 칸을 채우지 않는다(결정 338).
             두 구매처 사진이 다 있으면 보완 대상이 아니다(결정 355 — 2026-11-09 묶음 17건 전부 오판). */
          AND NOT ${dualCaptureCompleteSql('os')}
-         /* 구매 캡처가 빠졌더라도, 연결된 참여 작업의 리뷰가 제출완료라면 이미 끝난
+         /* 구매캡처가 빠졌더라도, 연결된 참여 작업의 리뷰가 제출완료라면 이미 끝난
             작업이다. 홈과 리뷰 내역 상단의 보완 알림에서 다시 독촉하지 않는다.
             campaign_participants.order_submission_id → 작업표 행의 불변 주문 링크로만
             확인한다. 시트/행 좌표만으로 묶으면 과거 완료 행과 새 참여가 충돌할 수 있으므로,

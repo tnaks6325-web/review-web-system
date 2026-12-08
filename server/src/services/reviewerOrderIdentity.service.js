@@ -6,8 +6,10 @@ const { syncCardsAfterWrite } = cards;
 const { addressSame, addressHeuristic, normAddress, isOwnerPhoneRecipient, isMaskedOwnerPhone } = require('./identity.service');
 const { logger } = require('../utils/logger');
 
-const MASK_RE = /[*＊●○◯◉•·xX]/;
-const MASK_RUN_RE = /[*＊●○◯◉•·xX]+/g;
+const maskedText = require('../utils/maskedText');   // 결정 475 — 가림 글자 판정 단일 출처
+// 「별표 자리 맞추기」 정렬용 넓은 글자 집합(옛 판정 보존). ★ 제출·저장을 막는 판정에는 maskedText.hasMask 를 쓴다.
+const MASK_RE = maskedText.LOOSE_CHAR_RE;
+const MASK_RUN_RE = maskedText.LOOSE_RUN_RE;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PURPOSE_EXTRACT = 'reviewer_capture_extract';
 const PURPOSE_MATCH_REVIEW = 'reviewer_identity_review';
@@ -100,6 +102,11 @@ function verifyScoped(token, purpose) {
     throw new ReviewerOrderIdentityError('IDENTITY_TOKEN_INVALID', '명의 확인 단계가 올바르지 않습니다.', 401);
   }
   return payload;
+}
+
+/** 명의 승인 서명에 묶인 첫 장 판독 지문(imageHash). 서명이 없거나 틀리면 ''(= 대조할 수 없음 · 던지지 않는다). 결제금액 부품이 지금 캡처의 것인지 가릴 때만 쓴다. */
+function readApprovalImageHash(token) {
+  try { return String(verifyScoped(token, PURPOSE_APPROVAL).imageHash || ''); } catch (_) { return ''; }
 }
 
 function issueExtractionProof({ imageHash, extracted, ok, errorCode = '' }) {
@@ -342,8 +349,8 @@ async function loadOrderInfoSuggestions(context, db = pool) {
           AND NULLIF(BTRIM(os.recipient), '') IS NOT NULL
           AND LENGTH(REGEXP_REPLACE(COALESCE(os.phone, ''), '\\D', '', 'g')) BETWEEN 10 AND 11
           AND NULLIF(BTRIM(os.address), '') IS NOT NULL
-          AND os.recipient !~ '[*＊●○◯◉•·xX]'
-          AND os.address !~ '[*＊●○◯◉•·xX]'
+          AND os.recipient !~ '${maskedText.LOOSE_SQL_CLASS}'
+          AND os.address !~ '${maskedText.LOOSE_SQL_CLASS}'
      ), grouped AS (
        SELECT recipient_key, phone_key, address_key,
               COUNT(*)::int AS use_count,
@@ -441,8 +448,8 @@ async function saveIdentityAddress(ownerReviewerId, identityKey, address) {
     throw new ReviewerOrderIdentityError('ADDRESS_INVALID', '배송 주소를 확인해주세요 (5~300자).', 400);
   }
   // 쇼핑몰이 가린(*) 주소는 명의 주소로 굳히지 않는다 — 가린 부분을 고친 뒤에만 저장.
-  if (/[*＊●○◯◉•]/.test(value)) {
-    throw new ReviewerOrderIdentityError('ADDRESS_MASKED', '가려진 부분(*)을 고친 뒤 저장해주세요.', 400);
+  if (maskedText.hasMask(value, 'address')) {
+    throw new ReviewerOrderIdentityError('ADDRESS_MASKED', maskedText.MASK_MESSAGE, 400);
   }
   const client = await pool.connect();
   try {
@@ -585,9 +592,9 @@ function maskedCompatible(rawValue, storedValue, mode) {
   const stored = String(storedValue || '').trim();
   if (!raw || !stored || !MASK_RE.test(raw)) return false;
   const norm = (value) => {
-    if (mode === 'phone') return String(value || '').replace(/[^0-9*＊●○◯◉•·xX]/g, '');
+    if (mode === 'phone') return maskedText.keepWithMask(value, '0-9');
     if (mode === 'name') return String(value || '').replace(/\s+/g, '');
-    return String(value || '').toLowerCase().replace(/[^0-9a-z가-힣*＊●○◯◉•·xX]/g, '');
+    return maskedText.keepWithMask(String(value || '').toLowerCase(), '0-9a-z가-힣');
   };
   const a = norm(raw), b = norm(stored);
   if (a.length === b.length) {
@@ -933,8 +940,19 @@ async function getParticipationIdentityContext(body, reviewer) {
     // 추천은 입력 편의 기능이다. 조회 장애로 구매양식 자체를 막지 않는다.
     logger.warn(`[reviewer-order-identity] 주문정보 추천 조회 실패(숨김): ${err.message}`);
   }
+  // 결정 475 — 저장된 배송정보(이 명의 몫). 읽기 실패·표 없음은 빈 목록 + ready:false(구매양식을 막지 않는다 · 화면은 저장 버튼만 숨긴다).
+  let savedDelivery = { ready: false, available: false, max: 5, items: [] };
+  try {
+    const sd = require('./reviewerSavedDelivery.service');
+    const scopeKey = sd.scopeKeyOf(context.selected, context.owner && context.owner.phone);
+    const listed = await sd.listForScope(pool, context.owner.id, scopeKey);
+    savedDelivery = { ready: listed.ready, available: !!scopeKey, max: sd.MAX_SAVED, items: listed.items };
+  } catch (err) {
+    logger.warn(`[reviewer-order-identity] 저장된 배송정보 조회 실패(빈 목록): ${err && err.code || ''}`);
+  }
   return {
     ok: true, enabled: isEnabled(), multiAccountMode: !!context.application.multi_account_mode,
+    savedDelivery,
     selectedIdentity: publicIdentity(context.selected, { includeBank: true }),
     // 본계정으로 참여할 때만 — 「내 정보에서 선택」·주소 고르기에 본계정 주소와 함께 나온다.
     deliveryAddresses: context.selected.type === 'self'
@@ -1036,7 +1054,7 @@ async function manualConfirm(body, reviewer) {
       const maskedField = requiredSavedFields.find((field) => {
         if (field === 'recipient') return false;
         const value = String(body.formFields?.[field] || '').trim();
-        if (!value || MASK_RE.test(value)) return true;
+        if (!value || maskedText.hasMask(value, field)) return true;
         // 저장값과 달라도 받는 만큼 쓸 수 있는 값인지는 본다(Codex P2) — 연락처 9~12자리 · 주소 5~300자(ADDRESS_INVALID 와 같은 기준).
         if (field === 'phone') return digits(value).length < 9 || digits(value).length > 12;
         return value.length < 5 || value.length > 300;
@@ -1044,7 +1062,12 @@ async function manualConfirm(body, reviewer) {
       if (maskedField) {
         throw new ReviewerOrderIdentityError(
           'IDENTITY_FIELDS_REQUIRED',
-          `${maskedField === 'phone' ? '연락처' : '배송주소'}를 가림(*) 없는 실제 정보로 정확히 적어주세요.`,
+          // 결정 475 — 가림·빈칸은 한 문장으로(길이만 틀린 경우는 종전 문구).
+          (() => {
+            const left = String(body.formFields?.[maskedField] || '').trim();
+            return (!left || maskedText.hasMask(left, maskedField)) ? maskedText.MASK_MESSAGE
+              : `${maskedField === 'phone' ? '연락처' : '배송주소'}를 실제 정보로 정확히 적어주세요.`;
+          })(),
           409
         );
       }
@@ -1126,10 +1149,10 @@ async function manualConfirm(body, reviewer) {
   if (explicitlyConfirmedPlainName) {
     const missingOrMasked = ['recipient', 'phone', 'address'].find((field) => {
       const value = String(body.formFields?.[field] || '').trim();
-      return !value || MASK_RE.test(value);
+      return !value || maskedText.hasMask(value, field);
     });
     if (missingOrMasked) {
-      throw new ReviewerOrderIdentityError('IDENTITY_FIELDS_REQUIRED', '수취인·연락처·배송주소를 실제 정보로 입력해주세요.', 409);
+      throw new ReviewerOrderIdentityError('IDENTITY_FIELDS_REQUIRED', maskedText.MASK_MESSAGE, 409);
     }
   }
   if (check.status === 'MISMATCH' && !explicitlyConfirmedPlainName) {
@@ -1142,8 +1165,8 @@ async function manualConfirm(body, reviewer) {
     throw new ReviewerOrderIdentityError('IDENTITY_FIELDS_REQUIRED', '배송주소가 가려져 있어 어느 주소인지 알 수 없어요. 「내 정보에서 선택」으로 실제 배송주소를 골라주세요.', 409);
   }
   if (check.reasonCodes.includes('delivery_address_changed')
-      && [check.selectedScore.fields.recipient, check.selectedScore.fields.phone].some((v) => MASK_RE.test(v))) {
-    throw new ReviewerOrderIdentityError('IDENTITY_FIELDS_REQUIRED', '다른 배송지를 사용하려면 수취인과 연락처의 가림문자를 실제 정보로 수정해주세요.', 409);
+      && (maskedText.hasMask(check.selectedScore.fields.recipient, 'recipient') || maskedText.hasMask(check.selectedScore.fields.phone, 'phone'))) {
+    throw new ReviewerOrderIdentityError('IDENTITY_FIELDS_REQUIRED', maskedText.MASK_MESSAGE, 409);
   }
   reasonCodes = [...new Set(reasonCodes.concat(check.reasonCodes))];
   boundHash = submissionIdentityHash(body.formFields || {});
@@ -1241,6 +1264,7 @@ module.exports = {
   submissionIdentityHash,
   hashImageBase64,
   issueExtractionProof,
+  readApprovalImageHash,
   verifyExtractionProof,
   issueDeliveryMemoProof,
   readDeliveryMemoProof,

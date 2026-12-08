@@ -1,0 +1,204 @@
+{
+ "alert.card.renderBookingCard.applied": "<div class=\"qna-meta\"><span class=\"qna-chip\">2026-12-10 방문</span><span class=\"qna-chip priv\">환급형</span></div><div class=\"bk-place\">식당</div><ol class=\"qna-steps\"><li><b>네이버 예약 열기</b> → <b>2026-12-10</b>로 예약하고 결제</li><li>예약 완료 화면(예약번호가 보이게)을 <b>캡처</b></li><li>아래에 예약번호·결제금액·캡처를 넣고 <b>예약내역 제출</b></li></ol><div class=\"bk-in\"><label for=\"bkResvNo\">예약번호</label><input id=\"bkResvNo\" inputmode=\"text\" autocomplete=\"off\" placeholder=\"예) 1234567890\"/></div><div class=\"bk-in\"><label for=\"bkPay\">결제금액</label><input id=\"bkPay\" inputmode=\"numeric\" autocomplete=\"off\" placeholder=\"원 (숫자만)\"/></div><label class=\"qna-file\"><input type=\"file\" accept=\"image/*\" style=\"display:none\" onchange=\"onBookingFile(this,'resv')\"/><span id=\"bkResvFileTxt\">예약내역 캡처 선택</span></label><button class=\"btn\" type=\"button\" id=\"bkResvBtn\" onclick=\"onBookingResvSubmit()\">예약내역 제출</button><div class=\"muted\" style=\"margin-top:8px\">제출 기한 <b>x</b>까지 — 지나면 자리가 다른 분께 넘어가요.</div><div class=\"qna-err\" id=\"bkErr\" style=\"display:none\"></div>",
+ "alert.card.renderBookingCard.submitted": "<div class=\"qna-meta\"><span class=\"qna-chip\">2026-12-10 방문</span><span class=\"qna-chip priv\">환급형</span></div><div class=\"bk-place\">식당</div><div class=\"bk-done\" style=\"margin-top:8px\">✅ 예약내역 접수됨</div><ol class=\"qna-steps\"><li><b>2026-12-10</b>에 방문</li><li>네이버 예약 리뷰를 남기고 <b>캡처</b></li><li>아래에서 캡처 1장을 올리고 <b>리뷰 캡처 제출</b></li></ol><div class=\"muted\" style=\"margin-bottom:10px;color:var(--t1)\">리뷰 마감 <b>2026-12-20</b>까지</div><label class=\"qna-file\"><input type=\"file\" accept=\"image/*\" style=\"display:none\" onchange=\"onBookingFile(this,'review')\"/><span id=\"bkReviewFileTxt\">리뷰 캡처 선택</span></label><button class=\"btn\" type=\"button\" id=\"bkReviewBtn\" onclick=\"onBookingReviewSubmit()\">리뷰 캡처 제출</button><div class=\"qna-err\" id=\"bkErr\" style=\"display:none\"></div>",
+ "alert.card.renderReceiptCard.submitted": "<div class=\"qna-meta\"><span class=\"qna-chip\">영수증 1번</span></div><div class=\"bk-place\">카페</div><div class=\"wd-tt\" style=\"margin:12px 0 4px\">내 영수증</div><div class=\"rc-imgbox\" id=\"rcImgBox\"><div class=\"rc-imgmsg\">영수증을 불러오는 중…</div></div><div class=\"rc-acts\"><button class=\"btn ghost\" type=\"button\" onclick=\"onReceiptZoom()\">크게 보기</button><button class=\"btn ghost\" type=\"button\" onclick=\"onReceiptSave()\">사진 저장</button></div><ol class=\"qna-steps\"><li>리뷰 마감 전 편한 날 <b>매장에 방문</b></li><li>네이버에서 <b>위 영수증으로 영수증 리뷰</b>를 남기고 <b>캡처</b></li><li>아래에서 캡처 1장을 올리고 <b>리뷰 캡처 제출</b></li></ol><div class=\"muted\" style=\"margin-bottom:10px;color:var(--t1)\">리뷰 마감 <b>2026-12-20</b>까지</div><label class=\"qna-file\"><input type=\"file\" accept=\"image/*\" style=\"display:none\" onchange=\"onReceiptFile(this)\"/><span id=\"rcReviewFileTxt\">리뷰 캡처 선택</span></label><button class=\"btn\" type=\"button\" id=\"rcReviewBtn\" onclick=\"onReceiptReviewSubmit()\">리뷰 캡처 제출</button><div class=\"qna-err\" id=\"rcErr\" style=\"display:none\"></div>",
+ "alert.fn._bkErr": "function _bkErr(msg){ const e = $('bkErr'); if(!e) return; e.textContent = msg || ''; e.style.display = msg ? '' : 'none'; }\n",
+ "alert.fn._rcErr": "function _rcErr(msg){ const e = $('rcErr'); if(!e) return; e.textContent = msg || ''; e.style.display = msg ? '' : 'none'; }\n",
+ "booking.guide.[\"\",null]": {
+  "why": "",
+  "lead": "구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.",
+  "bought": "[다시 참여하기]로 새 구매양식을 열어 제출하세요. 자리가 없으면 운영자에게 문의해주세요.",
+  "boxHidden": false,
+  "btn": ""
+ },
+ "booking.guide.[\"\",{\"state\":\"closed\"}]": {
+  "why": "",
+  "lead": "지금은 이 공고에 새로 참여할 수 없어요.",
+  "bought": "운영자에게 문의해주세요.",
+  "boxHidden": false,
+  "btn": "none"
+ },
+ "booking.guide.[\"\",{\"state\":\"open\",\"soldoutPaused\":true}]": {
+  "why": "",
+  "lead": "지금은 이 공고에 새로 참여할 수 없어요.",
+  "bought": "운영자에게 문의해주세요.",
+  "boxHidden": false,
+  "btn": "none"
+ },
+ "booking.guide.[\"\",{\"state\":\"open\"}]": {
+  "why": "",
+  "lead": "구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.",
+  "bought": "[다시 참여하기]로 새 구매양식을 열어 제출하세요. 자리가 없으면 운영자에게 문의해주세요.",
+  "boxHidden": false,
+  "btn": ""
+ },
+ "booking.guide.[\"blog\",null]": {
+  "why": "",
+  "lead": "구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.",
+  "bought": "[다시 참여하기]로 새 구매양식을 열어 제출하세요. 자리가 없으면 운영자에게 문의해주세요.",
+  "boxHidden": false,
+  "btn": ""
+ },
+ "booking.guide.[\"blog\",{\"state\":\"closed\"}]": {
+  "why": "",
+  "lead": "지금은 이 공고에 새로 참여할 수 없어요.",
+  "bought": "운영자에게 문의해주세요.",
+  "boxHidden": false,
+  "btn": "none"
+ },
+ "booking.guide.[\"blog\",{\"state\":\"open\",\"soldoutPaused\":true}]": {
+  "why": "",
+  "lead": "지금은 이 공고에 새로 참여할 수 없어요.",
+  "bought": "운영자에게 문의해주세요.",
+  "boxHidden": false,
+  "btn": "none"
+ },
+ "booking.guide.[\"blog\",{\"state\":\"open\"}]": {
+  "why": "",
+  "lead": "구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.",
+  "bought": "[다시 참여하기]로 새 구매양식을 열어 제출하세요. 자리가 없으면 운영자에게 문의해주세요.",
+  "boxHidden": false,
+  "btn": ""
+ },
+ "booking.guide.[\"qna\",null]": {
+  "why": "",
+  "lead": "구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.",
+  "bought": "[다시 참여하기]로 새 구매양식을 열어 제출하세요. 자리가 없으면 운영자에게 문의해주세요.",
+  "boxHidden": false,
+  "btn": ""
+ },
+ "booking.guide.[\"qna\",{\"state\":\"closed\"}]": {
+  "why": "",
+  "lead": "지금은 이 공고에 새로 참여할 수 없어요.",
+  "bought": "운영자에게 문의해주세요.",
+  "boxHidden": false,
+  "btn": "none"
+ },
+ "booking.guide.[\"qna\",{\"state\":\"open\",\"soldoutPaused\":true}]": {
+  "why": "",
+  "lead": "지금은 이 공고에 새로 참여할 수 없어요.",
+  "bought": "운영자에게 문의해주세요.",
+  "boxHidden": false,
+  "btn": "none"
+ },
+ "booking.guide.[\"qna\",{\"state\":\"open\"}]": {
+  "why": "",
+  "lead": "구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.",
+  "bought": "[다시 참여하기]로 새 구매양식을 열어 제출하세요. 자리가 없으면 운영자에게 문의해주세요.",
+  "boxHidden": false,
+  "btn": ""
+ },
+ "booking.guide.[\"review\",null]": {
+  "why": "",
+  "lead": "구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.",
+  "bought": "[다시 참여하기]로 새 구매양식을 열어 제출하세요. 자리가 없으면 운영자에게 문의해주세요.",
+  "boxHidden": false,
+  "btn": ""
+ },
+ "booking.guide.[\"review\",{\"state\":\"closed\"}]": {
+  "why": "",
+  "lead": "지금은 이 공고에 새로 참여할 수 없어요.",
+  "bought": "운영자에게 문의해주세요.",
+  "boxHidden": false,
+  "btn": "none"
+ },
+ "booking.guide.[\"review\",{\"state\":\"open\",\"soldoutPaused\":true}]": {
+  "why": "",
+  "lead": "지금은 이 공고에 새로 참여할 수 없어요.",
+  "bought": "운영자에게 문의해주세요.",
+  "boxHidden": false,
+  "btn": "none"
+ },
+ "booking.guide.[\"review\",{\"state\":\"open\"}]": {
+  "why": "",
+  "lead": "구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.",
+  "bought": "[다시 참여하기]로 새 구매양식을 열어 제출하세요. 자리가 없으면 운영자에게 문의해주세요.",
+  "boxHidden": false,
+  "btn": ""
+ },
+ "cancel.CANCEL_REASONS": "const CANCEL_REASONS = [\n  { key: 'soldout', label: '품절이라 구매하지 못했어요' },\n  { key: 'price', label: '화면과 가격이 달라요' },\n  { key: 'personal', label: '개인 사정으로 진행이 어려워요' },\n];",
+ "cancel.RECEIPT_CANCEL_COPY": "const RECEIPT_CANCEL_COPY = Object.freeze({\n  title: '참여를 취소할까요?',\n  warn: '받은 영수증은 다른 분께 넘어가고 작업 명단에서도 빠집니다.',\n  go: '참여 취소하기',\n  doneTitle: '참여가 취소되었습니다',\n  doneBody: ['받은 영수증은 다른 분께 넘어가고', '작업 명단에서도 빠졌어요.'],\n});",
+ "dual.complete": {
+  "html": "<strong>시험명</strong>님의 리뷰가 제출되었습니다 😊<br><span style=\"font-size:.82rem;color:#16a34a\">네이버 리뷰 ✓ / 쿠팡 리뷰 ✓ / 네이버 현금영수증 <span style=\"color:#B45309\">나중에 제출</span></span>",
+  "h2": "제출 완료!",
+  "toast": [],
+  "notice": [],
+  "upload": []
+ },
+ "dual.normalSubmit.0": {
+  "html": "<strong>시험명</strong>님의 리뷰가 제출되었습니다 😊<br><span style=\"font-size:.82rem;color:#16a34a\">리뷰 ✓ / 추가 캡처 ✓ / 현금영수증 <span style=\"color:#B45309\">나중에 제출</span></span>",
+  "toast": [],
+  "notice": [],
+  "upload": [
+   "{\"action\":\"uploadReviewImage\",\"sheetId\":\"sheet\",\"tabName\":\"tab\",\"gid\":\"0\",\"rowIndex\":7,\"reviewerName\":\"시험명\",\"submitCol\":\"리뷰제출\",\"campaignName\":\"공고\",\"optionFolderName\":\"옵션A\",\"memo\":\"메모\",\"slotKey\":\"review\",\"files\":[{\"name\":\"시험명_1\",\"mimeType\":\"image/png\",\"data\":\"QUFB\"}]}",
+   "{\"action\":\"uploadReviewImage\",\"sheetId\":\"sheet\",\"tabName\":\"tab\",\"gid\":\"0\",\"rowIndex\":7,\"reviewerName\":\"시험명\",\"submitCol\":\"리뷰제출\",\"campaignName\":\"공고\",\"optionFolderName\":\"옵션A\",\"memo\":\"메모\",\"slotKey\":\"slot2\",\"files\":[{\"name\":\"시험명_1\",\"mimeType\":\"image/jpeg\",\"data\":\"Q0ND\"}]}"
+  ]
+ },
+ "dual.normalSubmit.1": {
+  "toast": [],
+  "notice": [
+   "제출되지 않았어요 리뷰: 사진이 바뀌었습니다. 새로고침해주세요. 추가 캡처: 사진이 바뀌었습니다. 새로고침해주세요. 넣은 사진과 비고는 그대로 있어요. 확인한 뒤 [제출하기]를 다시 눌러 주세요."
+  ],
+  "upload": [
+   "{\"action\":\"uploadReviewImage\",\"sheetId\":\"sheet\",\"tabName\":\"tab\",\"gid\":\"0\",\"rowIndex\":7,\"reviewerName\":\"시험명\",\"submitCol\":\"리뷰제출\",\"campaignName\":\"공고\",\"optionFolderName\":\"옵션A\",\"memo\":\"메모\",\"slotKey\":\"review\",\"files\":[{\"name\":\"시험명_1\",\"mimeType\":\"image/png\",\"data\":\"QUFB\"}]}",
+   "{\"action\":\"uploadReviewImage\",\"sheetId\":\"sheet\",\"tabName\":\"tab\",\"gid\":\"0\",\"rowIndex\":7,\"reviewerName\":\"시험명\",\"submitCol\":\"리뷰제출\",\"campaignName\":\"공고\",\"optionFolderName\":\"옵션A\",\"memo\":\"메모\",\"slotKey\":\"slot2\",\"files\":[{\"name\":\"시험명_1\",\"mimeType\":\"image/jpeg\",\"data\":\"Q0ND\"}]}"
+  ]
+ },
+ "dual.normalSubmit.2": {
+  "toast": [],
+  "notice": [
+   "제출되지 않았어요 리뷰: 사진 용량이 너무 커서 보내지 못했어요. 사진 수를 줄여 다시 제출해 주세요. 추가 캡처: 사진 용량이 너무 커서 보내지 못했어요. 사진 수를 줄여 다시 제출해 주세요. 넣은 사진과 비고는 그대로 있어요. 확인한 뒤 [제출하기]를 다시 눌러 주세요."
+  ],
+  "upload": [
+   "{\"action\":\"uploadReviewImage\",\"sheetId\":\"sheet\",\"tabName\":\"tab\",\"gid\":\"0\",\"rowIndex\":7,\"reviewerName\":\"시험명\",\"submitCol\":\"리뷰제출\",\"campaignName\":\"공고\",\"optionFolderName\":\"옵션A\",\"memo\":\"메모\",\"slotKey\":\"review\",\"files\":[{\"name\":\"시험명_1\",\"mimeType\":\"image/png\",\"data\":\"QUFB\"}]}",
+   "{\"action\":\"uploadReviewImage\",\"sheetId\":\"sheet\",\"tabName\":\"tab\",\"gid\":\"0\",\"rowIndex\":7,\"reviewerName\":\"시험명\",\"submitCol\":\"리뷰제출\",\"campaignName\":\"공고\",\"optionFolderName\":\"옵션A\",\"memo\":\"메모\",\"slotKey\":\"slot2\",\"files\":[{\"name\":\"시험명_1\",\"mimeType\":\"image/jpeg\",\"data\":\"Q0ND\"}]}"
+  ]
+ },
+ "dual.partialNormal": {
+  "html": "일부 캡처가 제출되었습니다.<br><span style=\"font-size:.82rem\">리뷰 ✓ / 추가 캡처 <span style=\"color:#DC2626\">미제출</span> / 현금영수증 <span style=\"color:#DC2626\">미제출</span></span><br><span style=\"font-size:.82rem;color:#DC2626\">추가 캡처 을(를) 보완 제출하면 완료됩니다.</span>",
+  "h2": "제출 완료!",
+  "toast": [],
+  "notice": [],
+  "upload": [
+   "{\"action\":\"uploadReviewImage\",\"sheetId\":\"sheet\",\"tabName\":\"tab\",\"gid\":\"0\",\"rowIndex\":7,\"reviewerName\":\"시험명\",\"submitCol\":\"리뷰제출\",\"campaignName\":\"공고\",\"optionFolderName\":\"옵션A\",\"memo\":\"메모\",\"slotKey\":\"review\",\"files\":[{\"name\":\"시험명_1\",\"mimeType\":\"image/png\",\"data\":\"QUFB\"}]}"
+  ]
+ },
+ "recovery.baseAuto.booking": "자율주문",
+ "recovery.baseAuto.receipt": "자율주문",
+ "recovery.card.{\"work_kind\":\"\",\"participation_mode\":false}": "",
+ "recovery.card.{\"work_kind\":\"\",\"participation_mode\":true,\"opensAt\":\"2026-12-02T01:00:00Z\",\"closesAt\":\"2026-12-02T05:00:00Z\"}": "2026-12-02T01:00:00Z~2026-12-02T05:00:00Z",
+ "recovery.card.{\"work_kind\":\"\",\"participation_mode\":true,\"time_range\":\"14~16시\"}": "14~16시",
+ "recovery.card.{\"work_kind\":\"\",\"participation_mode\":true}": "자율주문",
+ "recovery.card.{\"work_kind\":\"blog\",\"participation_mode\":false}": "",
+ "recovery.card.{\"work_kind\":\"blog\",\"participation_mode\":true,\"opensAt\":\"2026-12-02T01:00:00Z\",\"closesAt\":\"2026-12-02T05:00:00Z\"}": "2026-12-02T01:00:00Z~2026-12-02T05:00:00Z",
+ "recovery.card.{\"work_kind\":\"blog\",\"participation_mode\":true,\"time_range\":\"14~16시\"}": "14~16시",
+ "recovery.card.{\"work_kind\":\"blog\",\"participation_mode\":true}": "자율주문",
+ "recovery.card.{\"work_kind\":\"qna\",\"participation_mode\":false}": "",
+ "recovery.card.{\"work_kind\":\"qna\",\"participation_mode\":true,\"opensAt\":\"2026-12-02T01:00:00Z\",\"closesAt\":\"2026-12-02T05:00:00Z\"}": "2026-12-02T01:00:00Z~2026-12-02T05:00:00Z",
+ "recovery.card.{\"work_kind\":\"qna\",\"participation_mode\":true,\"time_range\":\"14~16시\"}": "14~16시",
+ "recovery.card.{\"work_kind\":\"qna\",\"participation_mode\":true}": "자율주문",
+ "recovery.card.{\"work_kind\":\"review\",\"participation_mode\":false}": "",
+ "recovery.card.{\"work_kind\":\"review\",\"participation_mode\":true,\"opensAt\":\"2026-12-02T01:00:00Z\",\"closesAt\":\"2026-12-02T05:00:00Z\"}": "2026-12-02T01:00:00Z~2026-12-02T05:00:00Z",
+ "recovery.card.{\"work_kind\":\"review\",\"participation_mode\":true,\"time_range\":\"14~16시\"}": "14~16시",
+ "recovery.card.{\"work_kind\":\"review\",\"participation_mode\":true}": "자율주문",
+ "recovery.reason.[\"\",{\"error\":\"서버 문장\"}]": "서버 문장",
+ "recovery.reason.[\"\",{\"reason\":\"closed\"}]": "모집이 종료됐어요",
+ "recovery.reason.[\"\",{\"reason\":\"one_per_person\",\"error\":\"X\",\"own\":true}]": "이 공고는 1인 1회예요 — 다른 명의로 이미 참여했어요",
+ "recovery.reason.[\"\",{\"reason\":\"one_per_person\",\"error\":\"이 공고는 1인 1회예요 — 다른 명의로 이미 참여 중이에요.\"}]": "이 공고는 1인 1회예요 — 다른 명의로 이미 참여했어요",
+ "recovery.reason.[\"\",{}]": "지금은 참여할 수 없어요",
+ "recovery.reason.[\"blog\",{\"error\":\"서버 문장\"}]": "서버 문장",
+ "recovery.reason.[\"blog\",{\"reason\":\"closed\"}]": "모집이 종료됐어요",
+ "recovery.reason.[\"blog\",{\"reason\":\"one_per_person\",\"error\":\"X\",\"own\":true}]": "이 공고는 1인 1회예요 — 다른 명의로 이미 참여했어요",
+ "recovery.reason.[\"blog\",{\"reason\":\"one_per_person\",\"error\":\"이 공고는 1인 1회예요 — 다른 명의로 이미 참여 중이에요.\"}]": "이 공고는 1인 1회예요 — 다른 명의로 이미 참여했어요",
+ "recovery.reason.[\"blog\",{}]": "지금은 참여할 수 없어요",
+ "recovery.reason.[\"qna\",{\"error\":\"서버 문장\"}]": "서버 문장",
+ "recovery.reason.[\"qna\",{\"reason\":\"closed\"}]": "모집이 종료됐어요",
+ "recovery.reason.[\"qna\",{\"reason\":\"one_per_person\",\"error\":\"X\",\"own\":true}]": "이 공고는 1인 1회예요 — 다른 명의로 이미 참여했어요",
+ "recovery.reason.[\"qna\",{\"reason\":\"one_per_person\",\"error\":\"이 공고는 1인 1회예요 — 다른 명의로 이미 참여 중이에요.\"}]": "이 공고는 1인 1회예요 — 다른 명의로 이미 참여했어요",
+ "recovery.reason.[\"qna\",{}]": "지금은 참여할 수 없어요",
+ "recovery.reason.[\"review\",{\"error\":\"서버 문장\"}]": "서버 문장",
+ "recovery.reason.[\"review\",{\"reason\":\"closed\"}]": "모집이 종료됐어요",
+ "recovery.reason.[\"review\",{\"reason\":\"one_per_person\",\"error\":\"X\",\"own\":true}]": "이 공고는 1인 1회예요 — 다른 명의로 이미 참여했어요",
+ "recovery.reason.[\"review\",{\"reason\":\"one_per_person\",\"error\":\"이 공고는 1인 1회예요 — 다른 명의로 이미 참여 중이에요.\"}]": "이 공고는 1인 1회예요 — 다른 명의로 이미 참여했어요",
+ "recovery.reason.[\"review\",{}]": "지금은 참여할 수 없어요"
+}

@@ -1,7 +1,7 @@
 const express = require('express');
 const cors    = require('cors');
 const helmet  = require('helmet');
-const morgan  = require('morgan');
+const { createAccessLogger } = require('./utils/accessLog');   // 결정 449 M5 — 접속 기록에서 이름·번호 값을 가린다(morgan combined 와 같은 줄)
 require('dotenv').config();
 
 const { corsOptions }     = require('./middleware/cors.middleware');
@@ -46,7 +46,7 @@ app.use(cors(corsOptions));
 // 프론트가 허용하는 10MB 이미지의 base64(JSON)는 약 13.4MB다. 10MB 본문 상한이면
 // UI에서 통과한 파일이 서버에서 413으로 실패하므로 인코딩 여유만큼 맞춘다(업로드 리미터는 별도 유지).
 app.use(express.json({ limit: '15mb' }));
-app.use(morgan('combined'));
+app.use(createAccessLogger());   // ★ 날것 combined 형식으로 되돌리지 않는다 — 주소의 phone8·name 이 그대로 남는다(결정 449)
 // 제한기에 의해 바로 끝나는 429도 관측해야 실제 제한 경로를 추적할 수 있다.
 // rateLimiter 뒤에 두면 429는 finish 메트릭 자체를 남기지 못해 오류율 0%로 보인다.
 app.use(metricsMiddleware);

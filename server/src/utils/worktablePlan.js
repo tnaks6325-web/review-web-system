@@ -159,6 +159,77 @@ function distributeDates({ total, daily, startDate, skipWeekends = true, holiday
   return { days, rowDates };
 }
 
+/**
+ * ★★ 결정 458(2026-12-04 제주도아) — 상품마다 일건수가 있으면 **그날 줄의 상품 구성 = 상품 일건수**.
+ *   종전에는 상품을 줄마다 한 번씩 돌려 적은 뒤(distributeOptions) 하루 건수로 끊어(distributeDates), 일건수가
+ *   다른 상품(왕특3·특대2·대왕3)이 날마다 3·3·2 로 깔렸다 → 대왕 세 번째 구매자가 다음 날 대왕 줄을 가져가
+ *   날짜를 오늘로 바꾸고, 오늘 특대 줄 하나가 빈 채 남아 "하루 8건인데 9명"으로 보였다(sheetlessOrder._pickOpenSlot
+ *   은 같은 상품 줄을 날짜보다 먼저 고른다).
+ * 규칙: 하루마다 상품을 입력 순서대로 돌며(그날 일건수·남은 수·하루 건수 한도 안에서) 한 줄씩 깐다.
+ *   총 줄 수·상품별 줄 수는 그대로이고 날짜(=날 수)만 일건수에 맞게 정해진다.
+ * 적용하지 않음(null → 종전 그대로): 상품 2종 미만 · 일건수가 하나라도 없음 · 하루 건수/시작일 없음 · 빈 상품 줄 있음.
+ */
+function arrangeByOptionDaily({ rowOptions = [], caps, daily, startDate, skipWeekends = true, holidays = [] } = {}) {
+  const per = Math.max(0, parseInt(daily, 10) || 0);
+  if (!per || !parseYmd(startDate) || !(caps instanceof Map) || !rowOptions.length) return null;
+  if (rowOptions.some(k => !k)) return null;
+  const keys = [...new Set(rowOptions)];
+  const capOf = k => caps.has(k) ? caps.get(k) : caps.get(String(k).toLowerCase());   // v1 은 소문자 키(옵션 이름 합치기와 같은 규칙)
+  if (keys.length < 2 || keys.some(k => !(Number.isInteger(capOf(k)) && capOf(k) > 0))) return null;
+  const left = new Map(keys.map(k => [k, rowOptions.filter(x => x === k).length]));
+  // ★ 날 수는 미리 셈하지 않는다(리뷰 P2) — 일건수 합 > 하루 건수 + 상품 수가 고르지 않으면 하한 계산이 모자라 마지막 줄이
+  //   날짜 없이 남았다. 줄마다 하루 이상은 쓰므로 줄 수만큼 받고, 다 깔면 멈춘다(달력 백스톱 MAX_DAYS 는 businessDays 가 지킨다).
+  const cal = businessDays({ count: rowOptions.length, startDate, skipWeekends, holidays });
+  const outOptions = [], rowDates = [], days = [];
+  let ptr = 0;   // ★ 순환 위치는 날짜를 넘어 이어진다(종전 순환 배분처럼 1→2→3 이 날짜 경계에서 끊기지 않게)
+  for (const day of cal) {
+    if (outOptions.length >= rowOptions.length) break;
+    const used = new Map();
+    let take = 0, idle = 0;
+    while (take < per && idle < keys.length) {
+      const k = keys[ptr % keys.length];
+      ptr = (ptr + 1) % keys.length;
+      if ((left.get(k) || 0) <= 0 || (used.get(k) || 0) >= capOf(k)) { idle++; continue; }
+      outOptions.push(k); rowDates.push({ date: day.date, label: day.label });
+      left.set(k, left.get(k) - 1); used.set(k, (used.get(k) || 0) + 1); take++; idle = 0;
+    }
+    if (take) days.push({ date: day.date, label: day.label, dow: day.dow, count: take });
+  }
+  // MAX_DAYS 백스톱에 걸린 나머지 — 날짜 없이 남은 상품 순서대로(종전 distributeDates 와 같은 처리)
+  for (const k of keys) while ((left.get(k) || 0) > 0) { outOptions.push(k); rowDates.push(null); left.set(k, left.get(k) - 1); }
+  return { rowOptions: outOptions, rowDates, days };
+}
+
+/** 상품(선택) 키 → 일건수. v2 = 선택 키(stagedSelections 와 같은 키) · v1 = 옵션 라벨. 없거나 0 이면 넣지 않는다. */
+function optionDailyCapsFromWorkOrder(wo, isV2) {
+  const caps = new Map();
+  try {
+    const arr = JSON.parse((wo && wo.product_options_json) || '[]');
+    if (!Array.isArray(arr)) return caps;
+    for (const p of arr) {
+      const productName = String(p?.name || '').trim();
+      const opts = Array.isArray(p?.options) ? p.options : [];
+      const put = (k, d) => { const n = parseInt(d, 10); if (k && Number.isInteger(n) && n > 0) caps.set(k, n); };
+      if (isV2) {
+        if (String(p?.product_mode || '') === 'none') { put(selectionKey(productName, '', ''), p?.base?.daily); continue; }
+        for (const o of opts) put(selectionKey(productName, String(o?.option_1?.value || '').trim(), String(o?.option_2?.value || '').trim()), o?.daily);
+      } else {
+        /* ★ v1 은 같은 옵션 이름이 여러 상품에 걸치면 줄 수를 합친다(optionKeysFromWorkOrder · 소문자 키) — 일건수도 같은 규칙으로
+             합친다(리뷰 P2). 그중 하나라도 일건수가 없으면 그 이름은 판정 불가(NaN) → 종전 배분. */
+        for (const o of opts) {
+          const k = String((o && (o.label != null ? o.label : o)) || '').trim().toLowerCase();
+          if (!k || /^(옵션\s*없음|없음|단일|해당\s*없음|무옵션|n\/?a)$/i.test(k)) continue;
+          const n = parseInt(o && o.daily, 10);
+          const prev = caps.has(k) ? caps.get(k) : 0;
+          caps.set(k, (Number.isInteger(n) && n > 0 && !Number.isNaN(prev)) ? prev + n : NaN);
+        }
+      }
+    }
+  } catch (_) { /* 깨진 JSON = 일건수 없음 → 종전 배분 */ }
+  for (const [k, v] of caps) if (!(Number.isInteger(v) && v > 0)) caps.delete(k);
+  return caps;
+}
+
 /* ── 옵션 ────────────────────────────────────────────────────────────────
    작업오더 `product_options_json` = [{ name, base:{pay}, options:[{label,pay,count,review_type_mix}] }]
    (프론트 `_woOptionRows`·reviewInspect 와 같은 형태). 옵션 라벨이 곧 시트 옵션 칸 기입값이다.
@@ -1076,7 +1147,7 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
   const productDistributionMode = normalizeProductDistributionMode(
     o.productDistributionMode != null ? o.productDistributionMode : wo.product_distribution_mode,
   );
-  const { buckets, rowOptions } = isQnaPlan
+  let { buckets, rowOptions } = isQnaPlan
     ? { buckets: [], rowOptions: qnaCal.slots.map(s => s.unitKey) }
     : isBookingPlan
       ? { buckets: [], rowOptions: bookingCal.slots.map(s => s.unitKey) }
@@ -1087,7 +1158,14 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
      날짜를 깔면 리뷰 규칙(그날 정원 파생)이 잘못 작동하므로 구매일자 칸을 통째로 비워 둔다 —
      바를참스킨 0804 시트(번호 1~50 + 구매일자 빈 칸)가 곧 블로그 표의 정상 모양이다.
      ★ v2 작업표도 같다(2026-11-03) — v2 도입(#1264) 때 v1 에만 걸려 v2 블로그 표에 날짜가 깔렸다. */
-  const { days, rowDates } = isQnaPlan
+  /* ★★ 결정 458 — 상품마다 일건수가 있으면 날짜별 상품 구성을 일건수에 맞춘다(순환 배분일 때만 · 날짜를 까는 리뷰 작업만). */
+  const dailyArranged = (!isSlotPlan && !isBlogPlan && productDistributionMode === 'balanced')
+    ? arrangeByOptionDaily({ rowOptions, caps: optionDailyCapsFromWorkOrder(wo, isV2), daily, startDate, skipWeekends, holidays })
+    : null;
+  if (dailyArranged) rowOptions = dailyArranged.rowOptions;
+  const { days, rowDates } = dailyArranged
+    ? { days: dailyArranged.days, rowDates: dailyArranged.rowDates }
+    : isQnaPlan
     ? _qnaDays(qnaCal.slots)
     : isBookingPlan
       ? { days: bookingCal.days.map(d => ({ date: d.date, label: d.label, dow: d.dow, count: d.count })),
@@ -1437,6 +1515,7 @@ function planCellHeaders(headers) {
 module.exports = {
   DUAL_PURCHASE_HEADERS,
   buildWorktablePlan, buildColumns, distributeDates, distributeOptions, normalizeProductDistributionMode,
+  arrangeByOptionDaily, optionDailyCapsFromWorkOrder,   // 결정 458
   distributeReviewTypes, reviewMixFromWorkOrder, optionReviewMixesFromWorkOrder,
   BLOG_REQUIRED_HEADERS, ensureBlogColumns, isBlogWorkOrder,
   QNA_DATE_HEADER, QNA_VISIBILITY_HEADER, QNA_TEXT_HEADER, QNA_PLAN_HEADERS, ensureQnaColumns, isQnaWorkOrder, businessDays, normalizeHolidayList,

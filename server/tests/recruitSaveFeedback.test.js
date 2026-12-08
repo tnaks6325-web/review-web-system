@@ -387,7 +387,7 @@ ok('H12. _restoreLinkedTab 이 성공 여부를 돌려준다(목록에 없으면
     /불러오지 못했어요/.test(noteFn) && /작업 탭이 없어요/.test(noteFn));
   ok('H27. ★ 못 불러온 것과 진짜 0건을 구분한다(실패를 0건으로 위장하지 않는다)',
     /_rfTabsErr\s*\n?\s*\?/.test(noteFn) && /let _rfTabsErr = null/.test(recruit) &&
-    /_rfTabsErr = \(e && e\.message\)/.test(recruit) && /_rfTabsErr = null;/.test(recruit));
+    /_rfTabsErr = (?:\(e && e\.message\)|_irFail\("", e)/.test(recruit) /* 결정 472: 사유 문장 한 벌(검사 의미 불변) */ && /_rfTabsErr = null;/.test(recruit));
   ok('H28. 목록이 빈 화면에서는 "① 시트명부터 직접 골라주세요"라고 하지 않는다(따를 수 없는 지시)',
     (() => {
       const i = noteFn.indexOf('const noTabs');

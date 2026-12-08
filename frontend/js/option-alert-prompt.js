@@ -59,12 +59,12 @@
       '#oaOv .oa-meta{color:#5b6478;font-size:.8rem}',
       '#oaOv .oa-acts{display:flex;flex-wrap:wrap;gap:6px}',
       '#oaOv .oa-b{font:inherit;font-size:.8rem;border-radius:9px;border:1px solid #dfe3ea;background:#fff;color:#1d2433;padding:6px 10px;cursor:pointer}',
-      '#oaOv .oa-b.pri{border-color:#2f5bd3;background:#2f5bd3;color:#fff}',
+      '#oaOv .oa-b.pri{border-color:#007aff;background:#007aff;color:#fff}',
       '#oaOv .oa-b.warn{border-color:#b42318;background:#b42318;color:#fff}',
       '#oaOv .oa-b:disabled{opacity:.45;cursor:not-allowed}',
-      '#oaOv .oa-b:focus-visible,#oaOv .oa-x:focus-visible,#oaOv .oa-nb:focus-visible{outline:2px solid #2f5bd3;outline-offset:2px}',
+      '#oaOv .oa-b:focus-visible,#oaOv .oa-x:focus-visible,#oaOv .oa-nb:focus-visible{outline:2px solid #007aff;outline-offset:2px}',
       '#oaOv .oa-ft{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 18px;border-top:1px solid #dfe3ea;color:#5b6478;font-size:.8rem}',
-      '#oaOv .oa-nb{font:inherit;font-size:.8rem;border-radius:9px;border:1px solid #2f5bd3;background:#eef2fb;color:#2f5bd3;padding:6px 10px;cursor:pointer;font-weight:700}',
+      '#oaOv .oa-nb{font:inherit;font-size:.8rem;border-radius:9px;border:1px solid #007aff;background:#eef2fb;color:#0066cc;padding:6px 10px;cursor:pointer;font-weight:700}',
       '#oaMsg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9600;pointer-events:none;background:#1d2433;color:#fff;border-radius:14px;padding:16px 22px;display:grid;gap:6px;text-align:center;max-width:calc(100vw - 32px);box-shadow:0 10px 30px rgba(0,0,0,.25);font-family:inherit}',
       '#oaMsg b{font-size:1.05rem}#oaMsg span{font-size:.82rem;opacity:.85}#oaMsg .bad{color:#ffb4a8;opacity:1}',
     ].join('\n');
@@ -83,7 +83,20 @@
   }
   function notifSupported() { return typeof window.Notification === 'function'; }
 
+  /* ★ 결정 438 — 영수증이 모두 사용되었어요(kind 'receipt_out'): 제목·본문은 **서버가 만든 notice** 를 그대로 그린다(홈 카드와 같은 글 · 사본 0). [확인했어요]만(멈추기·다시 열기 없음). */
+  function receiptOutHtml(it, i) {
+    var n = it.notice || {};
+    var title = n.title || ('🧾 영수증이 모두 사용되었어요 — ' + (it.title || ''));
+    var dis = S.busy ? ' disabled' : '';
+    return '<div class="oa-item">' + thumbHtml(it) +
+      '<div class="oa-body"><div class="oa-top"><b>' + esc(title) + '</b></div>' +
+      '<div class="oa-meta">' + esc(n.body || '') + '</div>' +
+      '<div class="oa-meta">' + esc([it.tabName ? '작업 ' + it.tabName : '', fmtTime(it.updatedAt || it.createdAt)].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="oa-acts"><button type="button" class="oa-b pri" data-i="' + i + '" data-a="ack"' + dis + '>확인했어요</button></div></div></div>';
+  }
+
   function itemHtml(it, i) {
+    if (it.kind === 'receipt_out') return receiptOutHtml(it, i);
     var auto = it.kind === 'auto_paused';
     var tag = auto ? '<span class="oa-tag auto">자동으로 멈춤 · 신고 ' + (it.reportCount | 0) + '명</span>'
       : '<span class="oa-tag">품절 신고 ' + (it.reportCount | 0) + '명</span>';
@@ -191,7 +204,8 @@
       if (seen[k]) return;
       seen[k] = now; changed = true;
       try {
-        var title = it.kind === 'auto_paused' ? '품절로 자동 멈춤 — ' + (it.optKey || it.title) : '품절 신고 — ' + (it.optKey || it.title);
+        var title = it.kind === 'receipt_out' ? ((it.notice && it.notice.title) || ('영수증이 모두 사용되었어요 — ' + it.title))
+          : it.kind === 'auto_paused' ? '품절로 자동 멈춤 — ' + (it.optKey || it.title) : '품절 신고 — ' + (it.optKey || it.title);
         var n = new Notification(title, { body: it.title + ' · 리뷰웹시스템에서 확인해 주세요', tag: 'optalert_' + k, requireInteraction: true });
         n.onclick = function () { try { window.focus(); } catch (_) { /* noop */ } try { n.close(); } catch (_) { /* noop */ } render(); };
       } catch (_) { /* 알림 생성 미지원(모바일 등) — 화면 팝업이 1차 통로 */ }

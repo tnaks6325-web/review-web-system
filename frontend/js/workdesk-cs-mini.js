@@ -5,6 +5,12 @@
 (function () {
   'use strict';
 
+  // 결정 472: 실패 문장은 api.js apiFailText 한 벌(「앞말 — 쉬운 이유 (원래 코드)」) — 없으면(검사 샌드박스 등) 「앞말 — 원문」
+  function _mcFail(p, src, fb) {
+    if (typeof apiFailText === 'function') return apiFailText(p, src, fb);
+    var m = src == null ? '' : (typeof src === 'string' ? src : (src.message || src.error || '')); m = m || fb || '';
+    return p ? p + (m ? ' — ' + m : '') : String(m);
+  }
   let state = null;
   let mountRevision = 0;
   // 다시 보내기 키(결정 362) — api.js createCsStaffDraftKey 단일 출처. 없으면 키 없이 종전 동작.
@@ -63,10 +69,9 @@
       : rooms.length
         ? rooms.map(room => {
             const selected = String(room.id) === String(state.activeThreadId);
-            const initial = esc(String(room.reviewerName || '?').trim().charAt(0) || '?');
             const unread = Number(room.adminUnread || 0);
             return `<button type="button" class="wdcsmini-room${selected ? ' on' : ''}" data-thread-id="${esc(room.id)}" title="${esc(room.reviewerName || '리뷰어')} 대화 열기">`+
-              `<span class="wdcsmini-avatar">${initial}</span><span class="wdcsmini-roomcopy"><b>${esc(room.reviewerName || '리뷰어')}</b><small>${esc(room.lastMessagePreview || '메시지 없음')}</small></span>`+
+              `<span class="wdcsmini-roomcopy"><b>${esc(room.reviewerName || '리뷰어')}</b><small>${esc(room.lastMessagePreview || '메시지 없음')}</small></span>`+
               (unread > 0 ? `<em>${unread}</em>` : '') + '</button>';
           }).join('')
         : '<div class="wdcsmini-empty">이 작업의 C/S 대화가 없습니다.</div>';
@@ -189,7 +194,7 @@
       if (!state || state.revision !== revision || state.generation !== generation) return;
       state.loading = false;
       const root = host();
-      if (root) root.innerHTML = `<div class="wdcsmini wdcsmini-error">C/S 대화를 불러오지 못했습니다. ${esc(error.message)}</div>`;
+      if (root) root.innerHTML = `<div class="wdcsmini wdcsmini-error">${esc(_mcFail('C/S 대화를 불러오지 못했습니다', error))}</div>`;
     }
   }
 
@@ -220,7 +225,7 @@
       state.loadingThread = false;
       state.messages = [];
       render();
-      if (typeof window.showToast === 'function') window.showToast('C/S 대화 불러오기 오류: ' + error.message, true);
+      if (typeof window.showToast === 'function') window.showToast(_mcFail('C/S 대화를 불러오지 못했습니다', error), true);
     }
   }
 
@@ -262,7 +267,7 @@
       render();
       const retryInput = host() && host().querySelector('.wdcsmini-compose input[type="text"]');
       if (retryInput) retryInput.focus();
-      notify('C/S 답장 전송 오류: ' + error.message, true);
+      notify(_mcFail('C/S 답장 전송 실패', error), true);
     }
   }
 
@@ -300,7 +305,7 @@
     } catch (error) {
       if (state !== uploadState) return;
       removeUpload(item);
-      notify('사진 업로드 실패: ' + error.message, true);
+      notify(_mcFail('사진 업로드 실패', error), true);
     }
     if (state === uploadState) render();
   }

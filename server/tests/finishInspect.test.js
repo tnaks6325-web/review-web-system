@@ -1,4 +1,5 @@
 'use strict';
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 /**
  * 🏁 마감자료 검수(결정 297) — 판정 · 라우트 배선 · 화면 렌더.
  *   ★ 사본 0: 명단 = _closeoutRoster+isFilledRow, 줄별 사진 = reviewImagesForTab(제출물 미리보기와 같은 함수).
@@ -89,7 +90,7 @@ const boxes = {};
 const mkEl = id => (boxes[id] = boxes[id] || { innerHTML: '' });
 const ctx = { document: { getElementById: id => (['finInspect', 'rcInspect'].includes(id) ? mkEl(id) : null) }, esc: s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`),
   _FIN: { sheetId: 'S', tabName: 'T' }, STATE: { role: 'admin' }, console };
-vm.createContext(ctx);
+Object.assign(ctx, wdErrSandbox({ onErr: m => { const f = ctx.toastErr0 || ctx.toast || ctx._toast; if (typeof f === 'function') f(m); } })); vm.createContext(ctx);
 vm.runInContext(`const _FIS={};${grab('_fiHead')}${grab('_fiTitle')}${grab('_fiRender')}${grab('_fiToggle')}async ${grab('_fiLoad')}${grab('_fiRetry')}`, ctx);
 const show = (id, res, mode, role) => { ctx.STATE.role = role || 'admin'; vm.runInContext(`_FIS['${id}']={sheetId:'S',tabName:'T',mode:'${mode}',seq:1,r:this.__r,open:{}};_fiRender('${id}')`, Object.assign(ctx, { __r: res })); return boxes[id].innerHTML; };
 let h = show('finInspect', r, 'finish');

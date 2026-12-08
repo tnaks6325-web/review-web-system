@@ -57,7 +57,7 @@ async function schema(db) {
     '109_payment_result_file_archive.sql', '110_payment_batch_board_write.sql',
     '117_manual_811_transfer_ledger.sql', '119_payment_account_mismatch_reconciliations.sql',
     '122_payment_mismatch_reconciliation_upload_scope.sql', '150_payment_amount_mismatch_reconciliations.sql',
-    '212_payment_item_qna.sql']) await db.exec(fs.readFileSync(path.join(root, 'migrations', name), 'utf8'));
+    '212_payment_item_qna.sql', '234_payment_direct_lines.sql']) await db.exec(fs.readFileSync(path.join(root, 'migrations', name), 'utf8'));
   // Exact CREATE statements; skip unrelated tables and optional pgcrypto
   // extension (gen_random_uuid is built in), not any payment constraints.
   await db.exec(tableSql('124_unconfirmed_transfer_reviews.sql', 'unconfirmed_transfer_reviews'));

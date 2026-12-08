@@ -1,4 +1,5 @@
 'use strict';
+const { wdErrSandbox } = require('./helpers/wdErrSandbox');  // 결정 469 — 실패 문장 한 벌을 실어 준다
 // 결정 324 — 홈 「오늘 확인할 것」의 「작업표 꽉 참」 항목을 실제로 그려 본다(vm · homeManagerQuestionsUI 와 같은 방식).
 const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
 const html = fs.readFileSync(path.join(__dirname, '../../frontend/workdesk.html'), 'utf8');
@@ -9,6 +10,7 @@ const ctx = { STATE: {role:'admin',view:'home'}, window: { HomePaymentResult:req
   location: { pathname: '/workdesk' }, document: { getElementById: () => null },
   esc: s => String(s == null ? '' : s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
   toast() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) };
+Object.assign(ctx, wdErrSandbox({ onErr: m => ctx.toast(m) }));
 vm.createContext(ctx); vm.runInContext(src, ctx);
 (async () => {
   const item = { id: 701, kind: 'workboard_no_slot', status: 'open', canAnswer: true, queueState: 'blocked',

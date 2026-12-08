@@ -319,6 +319,35 @@ async function setOptionPaused({ campaignId, optKey, op, whole = false, by = '',
 }
 
 /**
+ * ★★ 결정 438(영수증리뷰 6a · 사용자 확정 Q4 ①+②) — 영수증이 모두 나갔다는 담당자 알림 한 건을 연다(상품키 '' = 공고 전체 · 열린 알림 하나 — 부분 유일 색인).
+ *   이미 열린 알림(어느 종류든)이 있으면 새로 만들지 않는다(ON CONFLICT DO NOTHING). 새로 열면 실시간 신호(내용 없이 「바뀌었다」만).
+ *   ★ 신청 처리기가 **COMMIT 뒤** 부른다(응답을 바꾸지 않고 기다리지 않는다 — 실패가 참여를 되돌리면 안 된다). 끄는 스위치 = CAMPAIGN_OPTION_PAUSE=0(목록 전체).
+ *   ★ 닫는 쪽은 `listOpenAlerts`(영수증이 돌아오면 `returned`) · 사람이 누르는 [확인했어요](`ack`)뿐 — 쓰기는 이 함수 하나.
+ * @returns {Promise<{ok:boolean, opened?:boolean, skipped?:string}>}
+ */
+async function openReceiptOutAlert(campaignId, { pool: dbPool } = {}) {
+  if (!ENABLED) return { ok: true, opened: false, skipped: 'disabled' };
+  const cid = String(campaignId || '');
+  if (!cid) return { ok: false, opened: false, skipped: 'no_campaign' };
+  const db = dbPool || pool;
+  const { rows } = await db.query(
+    `INSERT INTO campaign_option_alerts (campaign_id, opt_key, kind, report_count)
+     VALUES ($1, $2, 'receipt_out', 0)
+     ON CONFLICT (campaign_id, opt_key) WHERE resolved_at IS NULL DO NOTHING
+     RETURNING id`, [cid, WHOLE]);
+  if (rows[0]) _emit({ alertId: rows[0].id, kind: 'receipt_out', campaignId: cid });
+  return { ok: true, opened: !!rows[0] };
+}
+
+/** 영수증 다 나감 알림 문구 — **서버가 만든다**(관리자 팝업·홈 카드가 같은 글을 그대로 그린다 · 옛 화면은 이 칸을 몰라 종전 제목으로 그린다). */
+function receiptOutNotice({ title = '', manager = '' } = {}) {
+  return {
+    title: `🧾 영수증이 모두 사용되었어요 — ${title || '공고'}`,
+    body: `${manager ? `담당 ${manager} · ` : ''}새 참여는 받지 않고 있어요. 인트라넷 리뷰오더 → 원본 수정에서 영수증 사진을 더 붙이면 다시 열립니다. 리뷰 전에 그만둔 분의 영수증은 저절로 다음 분께 갑니다.`,
+  };
+}
+
+/**
  * 열린 알림 목록(관리자 전원 공용). 상품이 사라졌거나 마감된 알림은 정리한다(보여줄 대상이 없다).
  * @returns {{ok:true, items:Array}}
  */
@@ -328,7 +357,7 @@ async function listOpenAlerts({ pool: dbPool } = {}) {
   const { rows } = await db.query(
     `SELECT a.id, a.campaign_id, a.opt_key, a.kind, a.report_count, a.created_at, a.updated_at,
             rc.title, rc.thumbnail_url, rc.manager, rc.linked_tab_name, rc.status AS camp_status, rc.archived_at,
-            rc.soldout_paused_at, rc.soldout_paused_reason, rc.participation_mode,
+            rc.soldout_paused_at, rc.soldout_paused_reason, rc.participation_mode, rc.linked_sheet_id,
             (a.opt_key = '' AND EXISTS (SELECT 1 FROM campaign_options lo WHERE lo.campaign_id = a.campaign_id
                                           AND COALESCE(lo.status,'active') <> 'closed')) AS whole_has_live,
             co.status AS opt_status, co.paused_at, co.paused_reason, co.thumbnail_url AS opt_thumb,
@@ -340,10 +369,26 @@ async function listOpenAlerts({ pool: dbPool } = {}) {
       ORDER BY a.created_at DESC
       LIMIT 50`);
   const gone = [];
+  const returned = [];   // 결정 438 — 영수증이 돌아와 닫는 알림
   const items = [];
   for (const r of rows) {
     const vanished = !r.title || r.archived_at || (r.opt_key !== '' && (!r.opt_exists || String(r.opt_status || 'active') === 'closed'));
     if (vanished) { gone.push(r.id); continue; }
+    if (r.kind === 'receipt_out') {
+      /* ★ 결정 438 — 영수증이 돌아왔으면(리뷰 전 취소·만료·줄 삭제·덧붙이기) 알림을 닫고 목록에서 뺀다(`returned`). 남은 수 = 남은 영수증 단일 출처(freeCountsForTab).
+         조회 실패 = 닫지 않는다(보이는 쪽 — 모르는 것을 「돌아왔다」로 꾸미지 않는다). 팝업·홈 카드가 이 목록 하나를 읽어 어긋남이 없다. */
+      let left = null;
+      try { left = await require('./receiptPool.service').freeCountsForTab(db, r.linked_sheet_id, r.linked_tab_name); }
+      catch (e) { logger.warn(`[option-pause] 영수증 남은 수 조회 실패(알림은 그대로 보임) camp=${r.campaign_id}: ${(e && e.message) || e}`); }
+      if (left && left.free > 0) { returned.push(r.id); continue; }
+      items.push({
+        id: Number(r.id), campaignId: String(r.campaign_id), optKey: '', kind: 'receipt_out', reportCount: 0,
+        createdAt: r.created_at, updatedAt: r.updated_at, title: r.title || '', thumbnailUrl: r.thumbnail_url || '', manager: r.manager || '',
+        tabName: r.linked_tab_name || '', campaignActive: r.camp_status === 'active', paused: false, pausedReason: '', hasOptions: false, wholeCampaign: false,
+        notice: receiptOutNotice({ title: r.title, manager: r.manager }),
+      });
+      continue;
+    }
     items.push({
       id: Number(r.id), campaignId: String(r.campaign_id), optKey: r.opt_key, kind: r.kind,
       reportCount: Number(r.report_count) || 0, createdAt: r.created_at, updatedAt: r.updated_at,
@@ -359,10 +404,27 @@ async function listOpenAlerts({ pool: dbPool } = {}) {
       wholeCampaign: r.opt_key === '' && (!!r.soldout_paused_at || (r.participation_mode === true && !r.whole_has_live)),
     });
   }
+  /* ★★ 결정 438(PR #1905 리뷰 + 후속) — 이 목록이 알림을 스스로 닫는 두 갈래(gone·returned) 모두, **실제로 닫은 줄이 있을 때만**(rowCount>0)
+     기존 option_alert 신호를 **한 번** 낸다(내용 없이 「바뀌었다」만 · 두 갈래가 한 번에 닫혀도 한 번).
+     안 내면 팝업은 바로 사라져도 홈 빨간 카드(처음 로드·이 신호·확인 단추에서만 다시 읽음)가 새로고침 전까지 남는다.
+     닫을 것이 없으면(이미 닫힘·동시에 읽은 다른 쪽이 먼저 닫음) 신호 0 → 폴링마다 신호가 쏟아지지 않는다.
+     닫기 실패는 목록 응답을 막지 않는다(삼키고 경고 — 닫지 못했으니 신호도 없고 다음 읽기에서 다시 닫는다). */
+  let closedGone = 0, closedReturned = 0;
   if (gone.length) {
-    db.query(`UPDATE campaign_option_alerts SET resolved_at = NOW(), resolved_by = 'system', resolution = 'gone', updated_at = NOW()
-               WHERE id = ANY($1::bigint[]) AND resolved_at IS NULL`, [gone]).catch(() => {});
+    try {
+      const r = await db.query(`UPDATE campaign_option_alerts SET resolved_at = NOW(), resolved_by = 'system', resolution = 'gone', updated_at = NOW()
+                                 WHERE id = ANY($1::bigint[]) AND resolved_at IS NULL`, [gone]);
+      closedGone = (r && r.rowCount) || 0;
+    } catch (e) { logger.warn(`[option-pause] 사라진 공고·상품 알림 닫기 실패(무시): ${(e && e.message) || e}`); }
   }
+  if (returned.length) {
+    try {
+      const r = await db.query(`UPDATE campaign_option_alerts SET resolved_at = NOW(), resolved_by = 'system', resolution = 'returned', updated_at = NOW()
+                                 WHERE id = ANY($1::bigint[]) AND resolved_at IS NULL AND kind = 'receipt_out'`, [returned]);
+      closedReturned = (r && r.rowCount) || 0;
+    } catch (e) { logger.warn(`[option-pause] 돌아온 영수증 알림 닫기 실패(무시): ${(e && e.message) || e}`); }
+  }
+  if (closedGone + closedReturned > 0) _emit({ kind: closedReturned > 0 ? 'returned' : 'gone' });
   return { ok: true, items };
 }
 
@@ -377,7 +439,7 @@ async function listOpenAlerts({ pool: dbPool } = {}) {
  *   그사이 두 번째 신고로 자동 멈춤이 됐으면, 알림만 닫히고 상품은 아무도 모르게 멈춘 채 남는다.
  *   공고 행을 잠근 뒤 다시 읽고(신고 처리와 줄 세움), 종류가 안 맞으면 "상황이 바뀌었어요"로 거절한다(changed=true → 화면이 다시 읽는다).
  */
-const ACTIONS_BY_KIND = { soldout_report: ['pause', 'not_soldout'], auto_paused: ['reopen', 'keep'] };
+const ACTIONS_BY_KIND = { soldout_report: ['pause', 'not_soldout'], auto_paused: ['reopen', 'keep'], receipt_out: ['ack'] };   // 결정 438 — 영수증 다 나감은 [확인했어요]만(멈추기·다시 열기 없음)
 async function resolveAlert({ id, action, by = '', pool: dbPool } = {}) {
   const db = dbPool || pool;
   const aid = Number(id);
@@ -495,6 +557,8 @@ module.exports = {
   setOptionPaused,
   closeStaleForCampaign,
   listOpenAlerts,
+  openReceiptOutAlert,
+  receiptOutNotice,
   resolveAlert,
   optionSalesForCampaign,
   _resolveOrderTarget,

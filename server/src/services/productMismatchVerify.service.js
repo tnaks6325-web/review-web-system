@@ -68,7 +68,25 @@ const _wonText = (n) => Number(n || 0).toLocaleString('ko-KR');
  * 상품 가격이 2종 이상이고, 결제금액이 고른 상품 가격과 다르며, **다른 상품 하나의 가격과 정확히 같을 때만** 그 상품을 돌려준다.
  * 가격이 같은 상품끼리·어느 가격과도 안 맞는 금액(쿠폰 등)·고른 상품 가격 모름 = null(근거 없음 — 묻지 않는다).
  */
-function priceOtherOption(opts, heldKey, paidRaw, tierCtx = null, heldAmount = 0) {
+function priceOtherOption(opts, heldKey, paidRaw, tierCtx = null, heldAmount = 0, itemPaidRaw = '') {
+  const po = _priceOtherOptionCore(opts, heldKey, paidRaw, tierCtx, heldAmount);
+  if (!po) return null;
+  /* ★ 결제금액 규칙(2026-12-07) — 캡처 금액이 이제 「상품+배송비」라, 상품가만 적힌 공고에서 (상품+배송비)가 우연히 다른 상품 가격과 같아질 수 있다.
+     캡처의 상품금액(배송비 뺀 값)이 고른 상품 가격이면 근거가 아니다(양쪽 해석 중 하나라도 고른 상품이면 묻지 않는다). */
+  const item = _won(itemPaidRaw);
+  if (item && _paidIsHeld(opts, heldKey, item, tierCtx, _won(heldAmount))) return null;
+  return po;
+}
+
+function _paidIsHeld(opts, heldKey, paid, tierCtx, heldAmount) {
+  const heldOpt = (opts || []).find(o => o.opt_key === heldKey);
+  if (!heldOpt) return false;
+  if (!tierCtx) return _won(heldOpt.pay_amount) === paid;
+  const qt = require('./campaignQtyTiers.service');
+  return paid === heldAmount || _amountsOf(heldOpt, qt.scopeFor(tierCtx, heldKey)).has(paid);
+}
+
+function _priceOtherOptionCore(opts, heldKey, paidRaw, tierCtx = null, heldAmount = 0) {
   const paid = _won(paidRaw);
   if (!paid || !Array.isArray(opts)) return null;
   if (tierCtx) return _priceOtherOptionTiered(opts, heldKey, paid, tierCtx, _won(heldAmount));
@@ -145,7 +163,7 @@ function qtyOtherTier(tierCtx, heldKey, heldQty, heldAmount, paidRaw, opts = [])
  *   chosen/captured/bought = { qty, label:'N개', amount }
  *   ★ 리뷰어 답(confirmedQty)은 **그 범위의 단계 개수일 때만** 받는다 — 아니면 답이 없는 것으로 보고 다시 묻는다.
  */
-async function decideQtyAtSubmit({ holdCtx, capturePrice = '', confirmedQty, db = getPool() }) {
+async function decideQtyAtSubmit({ holdCtx, capturePrice = '', captureItemPrice = '', confirmedQty, db = getPool() }) {
   if (!isEnabled()) return { action: 'none' };
   if (!holdCtx || !holdCtx.verified || holdCtx.doneKind || holdCtx.purchaseQty == null || !holdCtx.qtyTierAmount) return { action: 'none' };
   try {
@@ -155,6 +173,8 @@ async function decideQtyAtSubmit({ holdCtx, capturePrice = '', confirmedQty, db 
     const held = holdCtx.optionKey ? String(holdCtx.optionKey) : null;
     const qo = qtyOtherTier(tierCtx, held, holdCtx.purchaseQty, holdCtx.qtyTierAmount, capturePrice, opts);
     if (!qo) return { action: 'none' };
+    // 결제금액 규칙(2026-12-07) — 캡처의 상품금액(배송비 뺀 값)이 고른 개수의 금액이면 개수가 다르다는 근거가 아니다.
+    if (_won(captureItemPrice) && _won(captureItemPrice) === _won(holdCtx.qtyTierAmount)) return { action: 'none' };
     const scope = require('./campaignQtyTiers.service').scopeFor(tierCtx, held);
     const amountOf = (q) => { const t = scope.tiers.find(x => Math.floor(Number(x.qty) || 0) === q); return t ? _won(t.pay_amount) : (q === qo.qty ? qo.paid : 0); };
     const view = (q) => ({ qty: q, label: `${q}개`, amount: q === qo.heldQty ? qo.heldAmount : amountOf(q) });
@@ -181,7 +201,7 @@ async function decideQtyAtSubmit({ holdCtx, capturePrice = '', confirmedQty, db 
  *   recheck = "고른 상품을 샀다"고 했는데 결제금액이 다른 상품 하나의 가격 → 한 번 더 묻는다(④ · 쓰기 0)
  *   wrong   = 리뷰어가 "다른 상품을 샀다"고 확인 → 잘못 구매 · 제출 불가
  */
-async function decideAtSubmit({ holdCtx, captureText, captureOption = '', capturePrice = '', confirmedKey, priceAck = false, db = getPool() }) {
+async function decideAtSubmit({ holdCtx, captureText, captureOption = '', capturePrice = '', captureItemPrice = '', confirmedKey, priceAck = false, db = getPool() }) {
   if (!isEnabled()) return { action: 'none' };
   if (!holdCtx || !holdCtx.verified || !holdCtx.optionKey || holdCtx.doneKind) return { action: 'none' };
   try {
@@ -196,7 +216,7 @@ async function decideAtSubmit({ holdCtx, captureText, captureOption = '', captur
         try { _tier = await _loadTierCtx(db, holdCtx.campaignId); }
         catch (e) { _tier = null; logger.warn(`[product-verify] 단계 금액 조회 실패 — 종전 금액 판정: ${(e && e.message) || e}`); }
       }
-      return priceOtherOption(opts, held, capturePrice, _tier, _tier ? (holdCtx.qtyTierAmount || 0) : 0);
+      return priceOtherOption(opts, held, capturePrice, _tier, _tier ? (holdCtx.qtyTierAmount || 0) : 0, captureItemPrice);
     };
     // 화면이 보낸 값은 **그 공고의 상품일 때만** 답으로 받는다 — 아니면 답이 없는 것으로 보고 아래 판정을 그대로 한다
     // (결정 236 코드리뷰: 지어낸 값으로 경고·다시 묻기를 기록 없이 건너뛰지 못하게).
@@ -362,7 +382,7 @@ async function checkManualEntries({ campaignId, items, db = getPool() }) {
         const capText = [it.captureName, it.captureOption].map(v => String(v == null ? '' : v).slice(0, 300).trim()).filter(Boolean).join(' ');
         const other = capText ? capturedOtherOption(capText, opts, chosen, { shortText: String(it.captureOption || '').slice(0, 300) }) : '';
         if (other) {
-          notes.push(`구매 캡처에는 「${_label(other)}」로 보입니다`); kinds.push('capture');
+          notes.push(`구매캡처에는 「${_label(other)}」로 보입니다`); kinds.push('capture');
           if (!suggestKey) suggestKey = other;
         }
       }

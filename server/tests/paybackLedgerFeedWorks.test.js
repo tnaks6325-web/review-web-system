@@ -1,0 +1,372 @@
+'use strict';
+/**
+ * 회귀가드 — 인트라넷 피드 `works` · `kbank_balance` (케이뱅크 미리 보내기 · 결정 452 · 계약 A)
+ *
+ * 실행: node tests/paybackLedgerFeedWorks.test.js   (PGlite 로 실제 SQL — 외부 호출 0 · 가짜 데이터)
+ *
+ * 고정하는 것(완화 금지):
+ *   §1 계획 금액 — planned_product = work_orders.pay_amount(합계) · 리뷰비 = 082 단일 출처(구간표 → 공고 → 탭) · work_orders.review_fee 는 읽지 않는다
+ *   §2 은행 = payment.resolveWorkBank(입금관리와 같은 함수) — 공고 > 탭 > 물건비 자동판정 · 업체입금 'advertiser' · 제품비 업체는 제품비 0
+ *   §3 마감 = 🏁 trackb_tab_finished(활성) 또는 옛 ⬛ tab_configs.is_closed · 되돌린(deleted_at) 🏁 는 마감 아님
+ *   §4 남은 줄 — 대량이체 pending + 제출했는데 입금·대량이체 없는 줄 · 입금 끝난 줄·종결 줄은 제외 · 제품비 업체는 입금 칸을 풀어 센다
+ *   §5 범위 — 시작일 2026-10-01 이후 · 연결된 탭만 · 삭제된 작업오더는 deleted:true 로 함께(계산 없음)
+ *   §6 kbank_balance — 가장 최근 거래의 잔액 · 없으면 null · 잔액 칸이 비면 null(옛 잔액으로 꾸미지 않는다)
+ *   §7 라우트 — 기존 키 불변 · works 계산이 실패하면 그 키만 빠진다(빈 목록으로 꾸미지 않는다) · 개인정보 열 없음
+ */
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const { PGlite } = require('@electric-sql/pglite');
+
+const ROOT = path.join(__dirname, '..');
+const R = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
+
+let pass = 0, fail = 0;
+async function ta(name, fn) {
+  try { await fn(); console.log('  ✓ ' + name); pass++; }
+  catch (e) { console.log('  ✗ ' + name + '\n      ' + (e && e.stack || e)); fail++; }
+}
+function adapter(db) {
+  const run = async (sql, params = []) => { const out = await db.query(sql, params); return { ...out, rowCount: out.affectedRows ?? out.rows.length }; };
+  return { query: run, connect: async () => ({ query: run, release() {} }), on() {}, end: async () => {} };
+}
+
+(async () => {
+  console.log('\n▶ paybackLedgerFeed works/kbank_balance 회귀가드 (결정 452)\n');
+  const db = new PGlite();
+  // 진짜 마이그레이션(대량이체 · 조정 승인 · 통장 대조 · 작업오더 링크 · 작업 마감) + 이 시험이 읽는 칸만 가진 최소 표
+  await db.exec(`CREATE TABLE recruit_campaigns (id TEXT PRIMARY KEY, title TEXT, linked_sheet_id TEXT, linked_tab_name TEXT, review_fee INTEGER,
+    delivery_review_fee_mix JSONB, transfer_bank TEXT, transfer_memo TEXT, start_date DATE, work_kind TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
+  for (const f of ['086_payment_batches.sql', '100_payment_result_apply.sql', '150_payment_amount_mismatch_reconciliations.sql', '203_payment_bank_reconcile.sql', '234_payment_direct_lines.sql']) {
+    const file = fs.readdirSync(path.join(ROOT, 'migrations')).find(x => x.startsWith(f.split('_')[0] + '_'));
+    await db.exec(R('migrations/' + file).replace(/CREATE EXTENSION[^;]*;/gi, ''));
+  }
+  await db.exec(`
+    CREATE TABLE work_orders (id TEXT PRIMARY KEY, title TEXT, start_date DATE, recruit_count INTEGER DEFAULT 0, pay_amount INTEGER DEFAULT 0,
+      review_fee INTEGER DEFAULT 0, goods_cost_type TEXT DEFAULT '', sales_id TEXT, contract_number TEXT, deleted_at TIMESTAMPTZ,
+      linked_tab_sheet_id TEXT DEFAULT '', linked_tab_name TEXT DEFAULT '', product_options_json JSONB, work_manager TEXT,
+      created_at TIMESTAMPTZ DEFAULT NOW(), source_review_order_id TEXT, intranet_advertiser_id TEXT, intranet_advertiser_name TEXT);
+    CREATE TABLE trackb_settlement_links (sheet_id TEXT, tab_name TEXT, sales_id TEXT, contract_number TEXT, deleted_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW());
+    CREATE TABLE trackb_work_order_links (id BIGSERIAL PRIMARY KEY, sheet_id TEXT, tab_name TEXT, work_order_id TEXT, deleted_at TIMESTAMPTZ);
+    CREATE TABLE campaign_fee_schedules (campaign_id TEXT, effective_from DATE, review_fee INTEGER);
+    CREATE TABLE tab_configs (sheet_id TEXT, tab_name TEXT, display_name TEXT, manager TEXT, transfer_bank TEXT, deposit_name TEXT,
+      review_fee INTEGER, tab_gid TEXT, sheetless BOOLEAN DEFAULT FALSE, work_kind TEXT, is_closed BOOLEAN DEFAULT FALSE);
+    CREATE TABLE trackb_tab_finished (sheet_id TEXT, tab_name TEXT, tab_gid TEXT, finished_at TIMESTAMPTZ DEFAULT NOW(), finished_by TEXT, deleted_at TIMESTAMPTZ);
+    CREATE TABLE review_index (sheet_id TEXT, tab_name TEXT, row_index INTEGER, is_submitted BOOLEAN DEFAULT FALSE, is_submitted2 TEXT DEFAULT 'NONE',
+      row_json JSONB, phone8 TEXT);
+    CREATE TABLE payment_records (sheet_id TEXT, tab_name TEXT, row_index INTEGER, paid_at TIMESTAMPTZ DEFAULT NOW());
+    CREATE TABLE campaign_participants (id BIGSERIAL PRIMARY KEY, sheet_id TEXT, tab_name TEXT, seq INTEGER, order_submission_id TEXT, identity_key TEXT,
+      deleted_at TIMESTAMPTZ, active BOOLEAN DEFAULT TRUE);
+    CREATE TABLE participant_edits (sheet_id TEXT, tab_name TEXT, anchor_type TEXT, anchor_value TEXT, field TEXT, kind TEXT, value_bool BOOLEAN,
+      created_by TEXT, reverted_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW());
+    CREATE TABLE review_closed_targets (sheet_id TEXT, tab_name TEXT, row_index INTEGER, review_status TEXT);
+  `);
+  const pg = adapter(db);
+  const poolPath = require.resolve('../src/db/pool');
+  require.cache[poolPath] = { id: poolPath, filename: poolPath, loaded: true, exports: pg };
+  const feed = require('../src/services/paybackLedgerFeed.service');
+  const pay = require('../src/services/payment.service');
+
+  let seq = 0;
+  async function mkWork(o) {
+    seq++; const id = o.id || 'wo_' + seq;
+    const sheet = o.sheet === undefined ? 'S' + seq : o.sheet, tab = o.tab === undefined ? 'T' + seq : o.tab;
+    await db.query(
+      `INSERT INTO work_orders (id, title, start_date, recruit_count, pay_amount, review_fee, goods_cost_type, sales_id, contract_number, deleted_at, linked_tab_sheet_id, linked_tab_name)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [id, o.title || '작업' + seq, o.start || '2026-12-02', o.count ?? 100, o.pay ?? 2200000, o.woFee ?? 0, o.goods || '', o.sales || null, o.contract || null,
+        o.deleted ? '2026-12-01T00:00:00Z' : null, o.link === false ? '' : (sheet || ''), o.link === false ? '' : (tab || '')]);
+    if (sheet && tab) {
+      await db.query(`INSERT INTO tab_configs (sheet_id, tab_name, display_name, transfer_bank, review_fee, is_closed) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [sheet, tab, o.label || tab, o.tabBank ?? null, o.tabFee ?? null, !!o.isClosed]);
+    }
+    if (o.campBank !== undefined || o.campFee !== undefined) {
+      await db.query(`INSERT INTO recruit_campaigns (id, title, linked_sheet_id, linked_tab_name, review_fee, transfer_bank, work_kind) VALUES ($1,'c',$2,$3,$4,$5,$6)`,
+        ['camp_' + id, sheet, tab, o.campFee ?? null, o.campBank ?? null, o.kind || null]);
+      for (const [from, fee] of (o.schedule || [])) await db.query(`INSERT INTO campaign_fee_schedules VALUES ($1,$2,$3)`, ['camp_' + id, from, fee]);
+    }
+    return { id, sheet, tab };
+  }
+  const byId = (arr, id) => arr.find(w => w.work_order_id === id);
+  const addRow = (w, row, o = {}) => db.query(`INSERT INTO review_index (sheet_id, tab_name, row_index, is_submitted, is_submitted2, row_json, phone8) VALUES ($1,$2,$3,$4,$5,$6,'12345678')`,
+    [w.sheet, w.tab, row, o.submitted !== false, o.paid ? 'PAID' : 'NONE', o.cell ? JSON.stringify(o.cell) : null]);
+
+  /* ═══ §1 계획 금액 ═══ */
+  await ta('§1 순수 함수 — 합계 = 계획 제품비 + 모집인원 × 리뷰비 단가 (음수·문자열·NaN 은 0)', () => {
+    assert.deepStrictEqual(feed.planWork({ payAmount: 2200000, recruitCount: 100, feeUnit: 1000 }),
+      { planned_product: 2200000, recruit_count: 100, review_fee_unit: 1000, planned_fee: 100000, planned_total: 2300000 });
+    assert.strictEqual(feed.planWork({ payAmount: 2200000, recruitCount: 100, feeUnit: 1000, noProduct: true }).planned_total, 100000);
+    assert.deepStrictEqual(feed.planWork({ payAmount: '-5', recruitCount: 'x', feeUnit: null }).planned_total, 0);
+  });
+
+  const W = {};
+  W.plain = await mkWork({ id: 'wo_plain', campBank: 'kbank', campFee: 1000, pay: 2200000, count: 100, sales: 'sales-1', contract: 'C-1' });
+  W.sched = await mkWork({ id: 'wo_sched', campBank: 'kbank', campFee: 500, schedule: [['2026-11-01', 800], ['2026-12-05', 1500]], start: '2026-12-02', count: 10, pay: 100000 });
+  W.sched2 = await mkWork({ id: 'wo_sched2', campBank: 'kbank', campFee: 500, schedule: [['2026-11-01', 800], ['2026-12-05', 1500]], start: '2026-12-06', count: 10, pay: 100000 });
+  W.tabFee = await mkWork({ id: 'wo_tabfee', tabBank: '케이뱅크', tabFee: 700, count: 20, pay: 40000, woFee: 9999 });
+  await ta('§1 리뷰비 — 시작일 기준 구간표 > 공고 값 > 탭 값 · work_orders.review_fee(9999)는 읽지 않는다', async () => {
+    const out = await feed.works(pg);
+    assert.strictEqual(byId(out, 'wo_plain').review_fee_unit, 1000);
+    assert.strictEqual(byId(out, 'wo_plain').planned_fee, 100000);
+    assert.strictEqual(byId(out, 'wo_plain').planned_product, 2200000, 'pay_amount 는 작업 합계 그대로');
+    assert.strictEqual(byId(out, 'wo_plain').planned_total, 2300000);
+    assert.strictEqual(byId(out, 'wo_sched').review_fee_unit, 800, '시작일 12/02 → 11/01 구간');
+    assert.strictEqual(byId(out, 'wo_sched2').review_fee_unit, 1500, '시작일 12/06 → 12/05 구간');
+    assert.strictEqual(byId(out, 'wo_tabfee').review_fee_unit, 700);
+    assert.strictEqual(byId(out, 'wo_tabfee').planned_fee, 14000);
+    const p = byId(out, 'wo_plain');
+    assert.deepStrictEqual(Object.keys(p), ['work_order_id', 'sheet_id', 'tab_name', 'tab_label', 'title', 'start_date', 'recruit_count', 'planned_product',
+      'review_fee_unit', 'planned_fee', 'planned_total', 'bank', 'closed', 'tab_count', 'open_count', 'open_amount', 'deleted', 'sales_id', 'contract_number'], '계약 A 의 키 + 가산 키 tab_count');
+    assert.strictEqual(p.sales_id, 'sales-1'); assert.strictEqual(p.contract_number, 'C-1'); assert.strictEqual(p.start_date, '2026-12-02');
+  });
+
+  /* ═══ §2 은행 ═══ */
+  const B = {};
+  B.camp = await mkWork({ id: 'wo_bcamp', campBank: 'kbank', tabBank: '하나은행' });
+  B.tab = await mkWork({ id: 'wo_btab', tabBank: '케이뱅크' });
+  B.autoK = await mkWork({ id: 'wo_autok', goods: '세금계산서' });
+  B.autoH = await mkWork({ id: 'wo_autoh', goods: '현금이체' });
+  B.none = await mkWork({ id: 'wo_none' });
+  B.adv = await mkWork({ id: 'wo_adv', campBank: 'advertiser' });
+  B.advTab = await mkWork({ id: 'wo_advtab', tabBank: '업체입금' });
+  B.split = await mkWork({ id: 'wo_split', campBank: 'split_kbank', campFee: 1000, count: 50, pay: 1000000 });
+  B.splitHana = await mkWork({ id: 'wo_splith', campBank: 'split_hana', campFee: 1000 });
+  B.qna = await mkWork({ id: 'wo_qna', campBank: 'kbank', campFee: 300, count: 10, pay: 50000, kind: 'qna' });
+  B.receipt = await mkWork({ id: 'wo_receipt', campBank: 'kbank', campFee: 300, count: 10, pay: 50000, kind: 'receipt' });
+  await ta('§2 은행 — 공고 > 탭 > 물건비 자동 · 모르면 null · 업체입금은 advertiser', async () => {
+    const out = await feed.works(pg);
+    const bank = id => byId(out, id).bank;
+    assert.strictEqual(bank('wo_bcamp'), 'kbank', '공고가 탭보다 먼저');
+    assert.strictEqual(bank('wo_btab'), 'kbank');
+    assert.strictEqual(bank('wo_autok'), 'kbank');
+    assert.strictEqual(bank('wo_autoh'), 'hana');
+    assert.strictEqual(bank('wo_none'), null);
+    assert.strictEqual(bank('wo_adv'), 'advertiser');
+    assert.strictEqual(bank('wo_advtab'), 'advertiser');
+    assert.strictEqual(bank('wo_split'), 'kbank');
+    assert.strictEqual(bank('wo_splith'), 'hana');
+  });
+  await ta('§2 은행 판정은 입금관리와 같은 함수 — resolveWorkBank 가 listPaymentTargets 의 은행 식과 같은 결과', () => {
+    const cases = [['kbank', '하나은행', ''], [null, '케이뱅크', ''], ['', '', '계산서'], ['', '', '현금'], ['hana', '케이뱅크', '계산서'], ['split_kbank', '하나은행', '현금'], ['xyz', '', '']];
+    for (const [c, t, g] of cases) {
+      const wb = pay.resolveWorkBank({ campRaw: c, tabRaw: t, goodsCostType: g });
+      const payout = pay.payoutModeFrom(c, t);
+      const expect = payout.mode === 'split' ? payout.bank
+        : (pay.normalizeBankChoice(c) || pay.normalizeBankChoice(t) || pay.bankFromGoodsCostType(g) || null);
+      assert.strictEqual(wb.bank, expect, JSON.stringify([c, t, g]));
+    }
+    const src = R('src/services/payment.service.js');
+    assert(/const \{ bank, bankSource \} = resolveWorkBank\(/.test(src), '입금 대상 계산이 resolveWorkBank 를 읽어야 한다(사본 금지)');
+    assert(!/const bank = goodsByAdvertiser \? payout\.bank/.test(src), '옛 인라인 은행 식으로 되돌아가지 않는다');
+  });
+  await ta('§2 제품비를 우리가 안 보내는 작업(제품비 업체 · Q&A · 영수증) — 계획 제품비 0, 리뷰비만', async () => {
+    const out = await feed.works(pg);
+    for (const [id, fee, count] of [['wo_split', 1000, 50], ['wo_qna', 300, 10], ['wo_receipt', 300, 10]]) {
+      const w = byId(out, id);
+      assert.strictEqual(w.planned_product, 0, id);
+      assert.strictEqual(w.planned_total, fee * count, id);
+    }
+  });
+
+  /* ═══ §3 마감 ═══ */
+  const C = {};
+  C.open = await mkWork({ id: 'wo_copen', campBank: 'kbank' });
+  C.fin = await mkWork({ id: 'wo_cfin', campBank: 'kbank' });
+  C.reopened = await mkWork({ id: 'wo_creopen', campBank: 'kbank' });
+  C.legacy = await mkWork({ id: 'wo_clegacy', campBank: 'kbank', isClosed: true });
+  await db.query(`INSERT INTO trackb_tab_finished (sheet_id, tab_name) VALUES ($1,$2)`, [C.fin.sheet, C.fin.tab]);
+  await db.query(`INSERT INTO trackb_tab_finished (sheet_id, tab_name, deleted_at) VALUES ($1,$2,NOW())`, [C.reopened.sheet, C.reopened.tab]);
+  await ta('§3 마감 — 🏁 활성 또는 옛 ⬛ · 되돌린 🏁 는 아님', async () => {
+    const out = await feed.works(pg);
+    assert.strictEqual(byId(out, 'wo_copen').closed, false);
+    assert.strictEqual(byId(out, 'wo_cfin').closed, true);
+    assert.strictEqual(byId(out, 'wo_creopen').closed, false);
+    assert.strictEqual(byId(out, 'wo_clegacy').closed, true);
+  });
+
+  /* ═══ §4 남은 줄 ═══ */
+  const O = await mkWork({ id: 'wo_open', campBank: 'kbank', campFee: 1000, count: 10, pay: 100000 });   // 줄당 제품비 10,000 + 리뷰비 1,000
+  await addRow(O, 1);                                                  // 제출 · 입금 아직 — 남음
+  await addRow(O, 2);                                                  // 제출 · 입금 아직 — 남음
+  await addRow(O, 3, { paid: true });                                  // 입금 표시(PAID) — 제외
+  await addRow(O, 4, { cell: { '입금일': '12/03' } });                  // 입금 칸에 값 — 제외
+  await addRow(O, 5, { submitted: false });                            // 미제출 — 제외
+  await addRow(O, 6);                                                  // 대량이체 pending 에 담김 — pending 으로만 센다
+  await addRow(O, 7);                                                  // 이미 paid 항목 — 제외
+  await addRow(O, 8);                                                  // payment_records 있음 — 제외
+  await addRow(O, 9);                                                  // 리뷰 안 써서 종결 — 제외
+  await db.query(`INSERT INTO payment_records VALUES ($1,$2,8)`, [O.sheet, O.tab]);
+  await db.query(`INSERT INTO review_closed_targets VALUES ($1,$2,9,'closed_no_review')`, [O.sheet, O.tab]);
+  const { rows: [bt] } = await db.query(`INSERT INTO payment_batches (bank, status, created_by) VALUES ('kbank','downloaded','t') RETURNING id`);
+  for (const [row, st, amt] of [[6, 'pending', 11000], [7, 'paid', 11000], [10, 'failed', 11000]]) {
+    await db.query(`INSERT INTO payment_batch_items (batch_id, sheet_id, tab_name, row_index, product_price, review_fee, amount, status) VALUES ($1,$2,$3,$4,10000,1000,$5,$6)`,
+      [bt.id, O.sheet, O.tab, row, amt, st]);
+  }
+  const S = await mkWork({ id: 'wo_splitopen', campBank: 'split_kbank', campFee: 1000, count: 5, pay: 500000 });
+  await addRow(S, 1, { cell: { '입금일': '업체가 보낸 제품비' } });      // 제품비 업체 — 입금 칸은 업체 기록이라 남은 줄로 센다
+  await addRow(S, 2, { paid: true });                                  // split: PAID 표시도 업체 제품비 기록 — 센다
+  await ta('§4 남은 줄 — pending + 제출했는데 입금·대량이체 없는 줄(입금 끝남·종결·미제출·실패 항목은 제외)', async () => {
+    const w = byId(await feed.works(pg), 'wo_open');
+    // 남음: 행1·2(어림) + pending 행6(11,000 그대로) → 건수 3 · 금액 2×(10,000+1,000) + 11,000
+    assert.strictEqual(w.open_count, 3);
+    assert.strictEqual(w.open_amount, 2 * 11000 + 11000);
+  });
+  await ta('§4 제품비 업체(split) — 입금 칸·PAID 표시를 풀고 센다 · 줄당 어림 = 리뷰비만', async () => {
+    const w = byId(await feed.works(pg), 'wo_splitopen');
+    assert.strictEqual(w.open_count, 2);
+    assert.strictEqual(w.open_amount, 2 * 1000);
+  });
+  await ta('§4 줄이 하나도 없는 작업 = 0(null 아님) · 삭제된 작업오더는 null', async () => {
+    const out = await feed.works(pg);
+    assert.strictEqual(byId(out, 'wo_plain').open_count, 0);
+    assert.strictEqual(byId(out, 'wo_plain').open_amount, 0);
+  });
+
+  /* ═══ §5 범위 ═══ */
+  await mkWork({ id: 'wo_old', campBank: 'kbank', start: '2026-09-30' });
+  await mkWork({ id: 'wo_nolink', campBank: 'kbank', link: false });
+  await mkWork({ id: 'wo_deleted', campBank: 'kbank', deleted: true });
+  await mkWork({ id: 'wo_deleted_nolink', sheet: '', tab: '', deleted: true, link: false });
+  await mkWork({ id: 'wo_deleted_old', deleted: true, start: '2026-09-01' });
+  const L = await mkWork({ id: 'wo_viaLink', link: false, sheet: 'SL', tab: 'TL', campBank: 'kbank' });
+  await db.query(`INSERT INTO trackb_work_order_links (sheet_id, tab_name, work_order_id) VALUES ('SL','TL','wo_viaLink')`);
+  await ta('§5 범위 — 10/01 이후 · 연결된 탭만 · 삭제된 오더는 deleted:true(계산 없음)', async () => {
+    const out = await feed.works(pg);
+    assert(!byId(out, 'wo_old'), '10월 이전 제외');
+    assert(!byId(out, 'wo_nolink'), '연결 없는 살아 있는 오더 제외');
+    assert(!byId(out, 'wo_deleted_old'), '10월 이전 삭제 오더 제외');
+    const d = byId(out, 'wo_deleted');
+    assert.strictEqual(d.deleted, true); assert.strictEqual(d.open_count, null); assert.strictEqual(d.open_amount, null);
+    const d2 = byId(out, 'wo_deleted_nolink');
+    assert.strictEqual(d2.deleted, true); assert.strictEqual(d2.sheet_id, null); assert.strictEqual(d2.bank, null);
+    assert.strictEqual(byId(out, 'wo_viaLink').sheet_id, 'SL', '명시 링크로 연결된 오더');
+    assert.strictEqual(byId(out, 'wo_viaLink').bank, 'kbank');
+    for (const w of out) assert(w.deleted === false || w.deleted === true);
+  });
+  await ta('§5 개인정보 열을 읽지 않는다', () => {
+    const src = R('src/services/paybackLedgerFeed.service.js');
+    const body = src.slice(src.indexOf('async function works('), src.indexOf('async function kbankBalance('));
+    for (const col of ['reviewer_name', 'phone8_value', 'bank_account', 'account_holder', 'bank_name']) assert(!new RegExp('\\b' + col + '\\b').test(body.replace(/COALESCE\(ri\.phone8[^)]*\)/g, '')), col);
+    assert(!/ri\.reviewer_name|ri\.phone8\s*[,)]\s*FROM/.test(body));
+  });
+
+  /* ═══ §6 케이뱅크 잔액 ═══ */
+  await ta('§6 kbank_balance — 기록이 없으면 null', async () => { assert.strictEqual(await feed.kbankBalance(pg), null); });
+  await db.query(`INSERT INTO payment_bank_rows (bank, tid, traded_at, amount, kind, balance) VALUES
+    ('kbank','a','2026-12-01T01:00:00Z',1000,'other_out',5000000), ('kbank','b','2026-12-01T05:00:00Z',2000,'bulk_out',4998000),
+    ('hana','c','2026-12-01T09:00:00Z',3000,'other_out',1)`);
+  await ta('§6 kbank_balance — 케이뱅크 가장 최근 거래의 잔액(하나은행 기록은 안 섞는다)', async () => {
+    assert.deepStrictEqual(await feed.kbankBalance(pg), { balance: 4998000, at: '2026-12-01T05:00:00.000Z' });
+  });
+  await db.query(`INSERT INTO payment_bank_rows (bank, tid, traded_at, amount, kind, balance) VALUES ('kbank','d','2026-12-01T08:00:00Z',10,'other_out',NULL)`);
+  await ta('§6 kbank_balance — 가장 최근 거래의 잔액 칸이 비면 null(옛 잔액으로 꾸미지 않는다)', async () => { assert.strictEqual(await feed.kbankBalance(pg), null); });
+
+  /* ═══ §7 라우트 ═══ */
+  await ta('§7 summary 라우트 — 기존 키 불변 + works·kbank_balance · works 가 실패하면 그 키만 빠진다', async () => {
+    process.env.ORDER_INTAKE_KEY = 'k-test';
+    const router = require('../src/routes/order.routes');
+    const layer = router.stack.find(l => l.route && l.route.path === '/payback-ledger/summary');
+    const handler = layer.route.stack[layer.route.stack.length - 1].handle;
+    const call = async () => { const res = { body: null, code: 200, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } };
+      await handler({ headers: { 'x-intake-key': 'k-test' }, query: {} }, res, e => { throw e; }); return res; };
+    const ok = await call();
+    assert.strictEqual(ok.body.ok, true);
+    for (const k of ['generated_at', 'batches', 'tabs', 'works', 'kbank_balance']) assert(k in ok.body, k);
+    assert(Array.isArray(ok.body.works) && ok.body.works.length > 10);
+    const orig = feed.works;
+    feed.works = async () => { throw new Error('boom'); };
+    try {
+      const bad = await call();
+      assert.strictEqual(bad.body.ok, true);
+      assert(!('works' in bad.body), 'works 계산 실패 — 키를 싣지 않는다(빈 목록 아님)');
+      assert('batches' in bad.body && 'tabs' in bad.body && 'kbank_balance' in bad.body);
+    } finally { feed.works = orig; delete process.env.ORDER_INTAKE_KEY; }
+  });
+
+  /* ═══ §8 한 작업오더에 탭이 여러 개 (리뷰 P1 · 결정 452) ═══ */
+  // trackb_work_order_links 의 유일 색인은 탭당이지 오더당이 아니다 — 한 오더가 탭 여럿을 가질 수 있다.
+  // 인트라넷은 「탭 하나」 기준으로 나간 돈을 합치므로 여러 탭 오더는 절대 자동 상계 대상이 되면 안 된다(closed:false + tab_count).
+  const M = await mkWork({ id: 'wo_multi', campBank: 'kbank', campFee: 1000, count: 10, pay: 100000 });          // 주 탭(직접 연결)
+  const M2 = await mkWork({ id: 'wo_multi_x2', sheet: 'SM2', tab: 'TM2', campBank: 'kbank', campFee: 1000, link: false, start: '2026-09-01' });   // 두 번째 탭의 설정 보관용(10월 이전 오더 · 피드에 안 나감)
+  await db.query(`INSERT INTO trackb_work_order_links (sheet_id, tab_name, work_order_id) VALUES ('SM2','TM2','wo_multi')`);
+  await db.query(`INSERT INTO trackb_tab_finished (sheet_id, tab_name) VALUES ($1,$2), ('SM2','TM2')`, [M.sheet, M.tab]);   // 두 탭 모두 마감
+  await addRow(M, 1);                    // 주 탭에 남은 줄 1
+  await addRow({ sheet: 'SM2', tab: 'TM2' }, 1); await addRow({ sheet: 'SM2', tab: 'TM2' }, 2);   // 두 번째 탭에 남은 줄 2
+  await ta('§8 탭이 둘인 오더 — closed:false(두 탭 다 마감이어도) · tab_count 2 · 남은 줄은 두 탭을 합친다 · 보이는 탭은 주 탭(명시 링크 우선)', async () => {
+    const out = await feed.works(pg);
+    const w = byId(out, 'wo_multi');
+    assert.strictEqual(w.tab_count, 2);
+    assert.strictEqual(w.closed, false, '여러 탭 오더는 자동 상계 대상이 아니다');
+    assert.strictEqual(w.open_count, 3, '주 탭 1 + 두 번째 탭 2');
+    assert.strictEqual(w.open_amount, 3 * (10000 + 1000));
+    assert.strictEqual(w.sheet_id, 'SM2', '명시 Track B 링크가 직접 연결보다 먼저(주 탭)');
+    // 탭이 하나뿐인 오더는 종전 그대로
+    assert.strictEqual(byId(out, 'wo_cfin').tab_count, 1);
+    assert.strictEqual(byId(out, 'wo_cfin').closed, true);
+    assert.strictEqual(byId(out, 'wo_copen').closed, false);
+  });
+  await ta('§8 탭이 둘이고 한쪽만 마감이어도 closed:false · 삭제된 오더는 tab_count 0', async () => {
+    await db.query(`DELETE FROM trackb_tab_finished WHERE sheet_id = 'SM2'`);
+    const out = await feed.works(pg);
+    assert.strictEqual(byId(out, 'wo_multi').closed, false);
+    assert.strictEqual(byId(out, 'wo_multi').tab_count, 2);
+    assert.strictEqual(byId(out, 'wo_deleted_nolink').tab_count, 0);
+  });
+
+  /* ═══ §9 공고 리뷰비 구간표 조회가 실패하면 works 를 싣지 않는다 (리뷰 P2) ═══ */
+  await ta('§9 구간표 조회 실패 — works() 가 거절(조용히 공고 값으로 계산하지 않는다) · 입금대상 쪽 로더는 종전대로 값을 돌려준다', async () => {
+    const failing = { ...pg, query: (sql, params) => /campaign_fee_schedules/.test(String(sql)) ? Promise.reject(new Error('schedule boom')) : pg.query(sql, params) };
+    await assert.rejects(() => feed.works(failing), /구간표|schedule/);
+    // 입금관리(listPaymentTargets)가 읽는 로더는 실패를 삼키고 공고 값으로 계속한다 — 동작 불변
+    const meta = await pay.loadWorkPayoutMeta(failing, [W.sched.sheet], [W.sched.tab]);
+    const k = W.sched.sheet + '||' + W.sched.tab;
+    assert.deepStrictEqual(meta.campMap[k].schedules, [], '구간표를 못 읽으면 빈 목록(종전 동작)');
+    assert.strictEqual(meta.campMap[k].reviewFee, 500);
+    assert.strictEqual(Object.keys(meta.campMap).join(), k, '표시용 실패 표식은 열거되지 않는다(키 목록 불변)');
+    assert.strictEqual(meta.failed, true, '피드가 볼 수 있는 실패 표식');
+    const okMeta = await pay.loadWorkPayoutMeta(pg, [W.sched.sheet], [W.sched.tab]);
+    assert.strictEqual(okMeta.failed, false);
+    assert.strictEqual((await feed.works(pg)).length > 10, true, '정상일 때는 그대로');
+  });
+
+  /* ═══ §10 「미입금 정정」을 읽는다 (리뷰 P1) ═══ */
+  // 입금일을 잘못 적어 지운 줄: payment_records 는 남고, 관리자가 is_paid=false 정정(participant_edits)을 남긴다 →
+  // 입금 대상 목록은 정정보다 오래된 원장을 무시한다. 피드도 같은 조건으로 남은 줄로 센다.
+  const K = await mkWork({ id: 'wo_corr', campBank: 'kbank', campFee: 1000, count: 10, pay: 100000 });
+  const KS = await mkWork({ id: 'wo_corr_split', campBank: 'split_kbank', campFee: 1000, count: 10, pay: 100000 });
+  const corr = async (w, row, { at, by = '관리자', paidAt = '2026-12-01T01:00:00Z', anchorKey = 'ik-' + row } = {}) => {
+    await db.query(`INSERT INTO campaign_participants (sheet_id, tab_name, seq, identity_key) VALUES ($1,$2,$3,$4)`, [w.sheet, w.tab, row, anchorKey]);
+    await db.query(`INSERT INTO payment_records (sheet_id, tab_name, row_index, paid_at) VALUES ($1,$2,$3,$4)`, [w.sheet, w.tab, row, paidAt]);
+    if (at) await db.query(`INSERT INTO participant_edits (sheet_id, tab_name, anchor_type, anchor_value, field, kind, value_bool, created_by, created_at)
+      VALUES ($1,$2,'identity',$3,'is_paid','bool',FALSE,$4,$5)`, [w.sheet, w.tab, anchorKey, by, at]);
+  };
+  await addRow(K, 1); await corr(K, 1, { at: '2026-12-01T05:00:00Z' });                       // 원장 → 이후 정정 = 남은 줄
+  await addRow(K, 2); await corr(K, 2);                                                       // 원장만(정정 없음) = 나간 돈
+  await addRow(K, 3); await corr(K, 3, { at: '2026-12-01T05:00:00Z' });                       // 정정 뒤에 새 원장이 또 생김 = 나간 돈
+  await db.query(`INSERT INTO payment_records (sheet_id, tab_name, row_index, paid_at) VALUES ($1,$2,3,'2026-12-01T09:00:00Z')`, [K.sheet, K.tab]);
+  await addRow(K, 4); await corr(K, 4, { at: '2026-12-01T05:00:00Z', by: '업체#홍' });        // 업체가 자기 기록을 비운 것 = 우리 원장을 푸는 정정이 아님
+  await addRow(K, 5); await corr(K, 5, { at: '2026-11-30T05:00:00Z' });                       // 원장보다 이른 정정 = 무시(나간 돈)
+  await addRow(KS, 1); await corr(KS, 1, { at: '2026-12-01T05:00:00Z' });                     // 제품비 업체 작업은 정정 예외를 쓰지 않는다(원장이 있으면 나간 돈)
+  await ta('§10 정정된 줄 — 정정이 더 늦은 원장만 풀려 남은 줄로 센다(입금 대상 목록과 같은 조건)', async () => {
+    const w = byId(await feed.works(pg), 'wo_corr');
+    assert.strictEqual(w.open_count, 1, '행 1 만 남은 줄');
+    assert.strictEqual(w.open_amount, 11000);
+  });
+  await ta('§10 제품비 업체(split) — 입금 대상 목록과 같게 원장 예외를 쓰지 않는다(원장이 있으면 우리 리뷰비는 나간 돈) → 센 줄 0', async () => {
+    const w = byId(await feed.works(pg), 'wo_corr_split');
+    assert.strictEqual(w.open_count, 0);
+  });
+  await ta('§10 같은 조건 한 벌 — payment.paymentRecordLockSql 을 입금 대상 목록과 피드가 함께 읽는다(사본 0)', async () => {
+    const payRepo = R('src/services/payment.service.js');
+    const feedSrc = R('src/services/paybackLedgerFeed.service.js');
+    assert(/function paymentRecordLockSql\(/.test(payRepo));
+    assert(/paymentRecordLockSql\(inSplit\)/.test(payRepo), '입금 대상 목록이 같은 함수를 읽는다');
+    assert(/paymentRecordLockSql,/.test(payRepo), 'export');
+    assert(/paymentRecordLockSql\(/.test(feedSrc), '피드가 같은 함수를 읽는다');
+    assert(!/pe\.field = 'is_paid'/.test(feedSrc), '정정 조건을 피드에 베끼지 않는다');
+    assert.strictEqual((payRepo.match(/pe\.field = 'is_paid' AND pe\.kind = 'bool'/g) || []).length, 1, '정정 조건은 payment.service 에 한 군데');
+  });
+
+  console.log(`\n  ${pass} passed, ${fail} failed\n`);
+  process.exit(fail ? 1 : 0);
+})();

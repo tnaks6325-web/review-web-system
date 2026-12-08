@@ -14,6 +14,7 @@
  *   ⑧ 구매양식 계좌 자동완성(_prefillBankFromProfile)도 받은 전체 목록이면 found:true(기준) — 단 가장 나중에 시작한 응답일 때만
  */
 const assert = require('assert');
+const { rvFailSrc } = require('./helpers/rvFailSandbox');   // 결정 473: 실패 문장 도우미(실물)
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -37,7 +38,7 @@ function extract(name) {
 }
 const FUNCS = ['_parseSubAccounts', '_subAccountsBase', '_subAccountSig', '_subAccountsNotLoaded', '_afterSubAccountsSaved',
   '_reloadAfterStaleSubAccounts', '_loadInlineProfile', '_loadSecureIdentityProfile', '_renderInlineSubList',
-  'toggleInlineSubForm', 'editInlineSubAccount', 'cancelInlineSubForm', 'deleteInlineSubAccount', '_inlineSubSnapshot',
+  '_inlineSubFormReveal', 'toggleInlineSubForm', 'editInlineSubAccount', 'cancelInlineSubForm', 'deleteInlineSubAccount', '_inlineSubSnapshot',
   'confirmSaveInlineSubAccount', 'deleteSubAccount', '_registerSubAccountFromOrder',
   // 결정 358 후속 2(W8) — 불러오기 실패 상자 · 순서 번호
   '_claimReviewerProfileSeq', '_receivedReviewerProfile', '_showInlineProfileLoadError', 'reloadInlineProfile',
@@ -78,7 +79,7 @@ function makeCtx({ server, saveImpl } = {}) {
     fetch: async () => { calls.fetches++; return { ok: true, json: async () => ({ ok: true, profile: { identities: [{ type: 'self', identityKey: 'self' }] } }) }; },
   };
   ctx.window = ctx;
-  vm.createContext(ctx);
+  vm.createContext(ctx);vm.runInContext(rvFailSrc(), ctx);
   vm.runInContext(SEQ_DECL, ctx);
   for (const f of FUNCS) vm.runInContext(extract(f), ctx);
   return { ctx, calls, getEl, store };
