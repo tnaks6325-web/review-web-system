@@ -26,6 +26,11 @@ const read = (p) => fs.readFileSync(path.resolve(__dirname, '..', p), 'utf8');
     assert(/IN \('fold', 'user'\)/.test(sql));
     assert(!/DROP (TABLE|COLUMN|INDEX)/i.test(sql), '삭제 금지');
     assert(!/\b(UPDATE|DELETE)\b/.test(sql.replace(/--.*$/gm, '')), '운영 데이터 변경 금지');
+    // 237 — 이미 적용된 236 을 고치지 않고 새 칸은 다음 파일로(러너는 적용된 파일 이름을 건너뛴다).
+    const sql237 = read('migrations/237_reviewer_saved_delivery_evidence.sql');
+    assert(/ADD COLUMN IF NOT EXISTS hidden_at/.test(sql237) && /ADD COLUMN IF NOT EXISTS prior_scope_key/.test(sql237));
+    assert(!/hidden_at|prior_scope_key/.test(sql.replace(/--.*$/gm, '')), '236 에 새 칸을 덧붙이지 않는다');
+    assert(!/CREATE TABLE|DROP (TABLE|COLUMN|INDEX)/i.test(sql237) && !/\b(UPDATE|DELETE)\b/.test(sql237.replace(/--.*$/gm, '')));
     assert(/\['reviewer_delivery_addresses', 'phone'\]/.test(read('index.js')) && /\['reviewer_delivery_addresses', 'scope_key'\]/.test(read('index.js')));
   });
   await test('명의 확인 근거(등록 주소 인정·승인 증명)는 source=fold 줄만 읽는다 · fold 가 사용자 줄을 가져가지 않는다', async () => {
