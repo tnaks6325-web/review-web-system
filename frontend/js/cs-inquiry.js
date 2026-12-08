@@ -35,6 +35,12 @@
     if (typeof window._toast === "function") return window._toast(msg);
     console.log("[cs]", msg);
   };
+  // 결정 472: 실패 문장은 api.js apiFailText 한 벌(「앞말 — 쉬운 이유 (원래 코드)」) — 없으면(검사 샌드박스 등) 「앞말 — 원문」
+  function _csFail(p, src, fb) {
+    if (typeof apiFailText === 'function') return apiFailText(p, src, fb);
+    var m = src == null ? '' : (typeof src === 'string' ? src : (src.message || src.error || '')); m = m || fb || '';
+    return p ? p + (m ? ' — ' + m : '') : String(m);
+  }
 
 /* ══════════════════════════════════════════════════════════════
    ★ C/S 문의창구 — 관리자
@@ -64,7 +70,7 @@ async function loadCsRooms() {
     csUpdateBadge(data.totalUnread || 0);
     if (data.hasMore) void _csLoadRemainingRooms(generation, pageSize, _csRooms.length);
   } catch (err) {
-    wrap.innerHTML = `<div style="padding:30px;text-align:center;color:#EF4444;font-size:.85rem">오류: ${escHtml(err.message)}</div>`;
+    wrap.innerHTML = `<div style="padding:30px;text-align:center;color:#EF4444;font-size:.85rem">${escHtml(_csFail("불러오지 못했습니다", err))}</div>`;
   }
 }
 
@@ -312,7 +318,7 @@ async function _csUploadFile(f) {
     if (!d || d.ok === false || !d.url) throw new Error((d && d.error) || "업로드 실패");
     item.url = d.url;
   } catch (e) {
-    showToast("사진 업로드 실패: " + e.message, true);
+    showToast(_csFail("사진 업로드 실패", e), true);
     const idx = _csPending.indexOf(item);
     if (idx > -1) _csPending.splice(idx, 1);
   }
@@ -402,7 +408,7 @@ async function csLoadOrderContext(threadId) {
     }
   } catch (err) {
     if (_csActiveThreadId !== threadId) return;
-    wrap.innerHTML = `<div style="flex:1;color:#9CA3AF;font-size:.76rem">주문정보를 불러오지 못했습니다 (${escHtml(err.message)})</div>`;
+    wrap.innerHTML = `<div style="flex:1;color:#9CA3AF;font-size:.76rem">${escHtml(_csFail("주문정보를 불러오지 못했습니다", err))}</div>`;
   }
 }
 
@@ -544,7 +550,7 @@ async function csReloadConversation(threadId) {
     csRefreshBadge();
   } catch (err) {
     const thread = document.getElementById("csConvThread");
-    if (thread) thread.innerHTML = `<div style="text-align:center;color:#EF4444;font-size:.82rem">오류: ${escHtml(err.message)}</div>`;
+    if (thread) thread.innerHTML = `<div style="text-align:center;color:#EF4444;font-size:.82rem">${escHtml(_csFail("불러오지 못했습니다", err))}</div>`;
   }
 }
 
@@ -659,7 +665,7 @@ async function csSendReply(threadId) {
     await csReloadConversation(threadId);
     loadCsRooms();
   } catch (err) {
-    showToast("전송 오류: " + err.message, true);
+    showToast(_csFail("전송 실패", err), true);
     ta.value = content;
     _csPending = sentAttach; csRenderAttachBar();   // 실패 시 첨부 복구
   }
@@ -673,7 +679,7 @@ async function csSaveMemo(phone8) {
     showToast("메모가 저장되었습니다.");
     loadCsRooms(); // 좌측 목록의 메모 표시 갱신
   } catch (err) {
-    showToast("메모 저장 오류: " + err.message, true);
+    showToast(_csFail("메모 저장 실패", err), true);
   }
 }
 
@@ -688,7 +694,7 @@ async function csToggleStatus() {
     await csReloadConversation(_csActiveThreadId);
     loadCsRooms();
   } catch (err) {
-    showToast("상태 변경 오류: " + err.message, true);
+    showToast(_csFail("상태 변경 실패", err), true);
   }
 }
 
@@ -781,14 +787,14 @@ async function csApproveReviewEdit(requestId, opts) {
   _reInflight.add(String(requestId));
   let r;
   try { r = await _reCall('/approve', { id: requestId }); }
-  catch (e) { r = { ok: false, error: (e && e.message) || '네트워크 오류' }; }
+  catch (e) { r = { ok: false, error: (e && e.message) || '', networkError: true }; }
   finally { _reInflight.delete(String(requestId)); }
   if (r && r.ok) {
     showToast('승인했습니다. 리뷰어에게 안내가 전송되었습니다.');
     if (!opts.skipReload) csReloadAfterReviewEdit();
     return true;
   }
-  showToast('승인 실패: ' + ((r && r.error) || '알 수 없는 오류'), true);
+  showToast(_csFail('승인 실패', r), true);
   return false;
 }
 async function csRejectReviewEdit(requestId, opts) {
@@ -804,14 +810,14 @@ async function csRejectReviewEdit(requestId, opts) {
   _reInflight.add(String(requestId));
   let r;
   try { r = await _reCall('/reject', { id: requestId, note: String(note).trim() }); }
-  catch (e) { r = { ok: false, error: (e && e.message) || '네트워크 오류' }; }
+  catch (e) { r = { ok: false, error: (e && e.message) || '', networkError: true }; }
   finally { _reInflight.delete(String(requestId)); }
   if (r && r.ok) {
     showToast('반려했습니다. 사유가 리뷰어에게 전송되었습니다.');
     if (!opts.skipReload) csReloadAfterReviewEdit();
     return true;
   }
-  showToast('반려 실패: ' + ((r && r.error) || '알 수 없는 오류'), true);
+  showToast(_csFail('반려 실패', r), true);
   return false;
 }
 function csReloadAfterReviewEdit() {

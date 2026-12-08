@@ -18,6 +18,15 @@
 (function () {
   "use strict";
 
+// 결정 472: 실패 문장은 api.js apiFailText 한 벌(「앞말 — 쉬운 이유 (원래 코드)」) — 없으면(검사 샌드박스 등) 「앞말 — 원문」
+function _wodFail(p, src, fb) {
+  if (typeof apiFailText === 'function') return apiFailText(p, src, fb);
+  var m = src == null ? '' : (typeof src === 'string' ? src : (src.message || src.error || '')); m = m || fb || '';
+  return p ? p + (m ? ' — ' + m : '') : String(m);
+}
+// 결정 472: 실패는 작업보드 오류 창([확인]을 눌러야 닫힘 · [오류 내용 복사]) — 없는 화면은 종전 alert
+function _wodErr(m) { if (typeof window.toastErr === 'function') return window.toastErr(String(m == null ? '' : m)); alert(m); }
+
   /* escHtml — 호스트(index-app.js)의 것을 쓰되 **호출 시점에** 찾는다.
      ★ 로드 시점에 캡처하면 안 된다: 이 모듈은 index-app.js **앞에** 로드되므로
        그때는 window.escHtml 이 아직 없어 늘 폴백이 잡힌다. 폴백이 원본과 한 글자라도
@@ -1314,11 +1323,11 @@ function woAdminEditModal(order, opts) {
         if (typeof onSaved === "function") onSaved(r);
       } else {
         saveBtn.disabled = false; saveBtn.textContent = "저장";
-        alert("저장 실패: " + ((r && r.error) || "서버 오류"));
+        _wodErr(_wodFail("저장 실패", r));
       }
     }).catch(function (e) {
       saveBtn.disabled = false; saveBtn.textContent = "저장";
-      alert("저장 실패: " + e.message);
+      _wodErr(_wodFail("저장 실패", e));
     });
   });
 

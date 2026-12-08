@@ -889,11 +889,11 @@
         try {
           var fresh = await _req('GET', EP + encodeURIComponent(campId) + '/daily-plan');
           if (S && S.campId === campId) applyOverview(fresh);
-          toast(msg);
-        } catch (e2) { toast(msg + ' (다시 불러오지 못했습니다 — 창을 닫고 다시 열어 주세요)'); if (S) render(); }
+          _cdpErr(_cdpFail('옮기지 못했습니다', e));
+        } catch (e2) { _cdpErr(_cdpFail('옮기지 못했고 다시 불러오지도 못했습니다(창을 닫고 다시 열어 주세요)', e)); if (S) render(); }
         return;
       }
-      toast('옮기지 못했습니다: ' + msg);
+      _cdpErr(_cdpFail('옮기지 못했습니다', e));
       if (S) render();   // 고른 이동은 남긴다(고쳐서 다시 저장)
       return;
     }
@@ -905,7 +905,7 @@
     }).join(' / ');
     try {
       if (j.reload) await _odReload(campId); else applyOverview(j);
-    } catch (e3) { toast('옮겼지만 화면을 다시 그리지 못했습니다 — 창을 닫고 다시 열어 주세요 (' + (e3.message || e3) + ')'); refreshHost(); return; }
+    } catch (e3) { _cdpErr(_cdpFail('옮겼지만 화면을 다시 그리지 못했습니다', e3, '창을 닫고 다시 열어 주세요.')); refreshHost(); return; }
     toast('빈 자리 ' + (j.moved | 0) + '개를 옮겼습니다' + (said ? ' — ' + said : ''));
     refreshHost();
   }
@@ -1037,19 +1037,19 @@
   async function _qnaExtra() {
     if (!S || !S.qna || !S.qna.extra) return;
     var P = window.SequentialEndPrompt;
-    if (!P || typeof P.openFor !== 'function') { toast('추가 모집 창을 열 수 없습니다 — 화면을 새로고침한 뒤 다시 눌러 주세요'); return; }
+    if (!P || typeof P.openFor !== 'function') { _cdpErr('추가 모집 창을 열 수 없습니다 — 화면을 새로고침한 뒤 다시 눌러 주세요'); return; }
     var campId = S.campId;
     var r;
     try {
       r = await P.openFor(campId, { onDone: function () {
         if (!S || S.campId !== campId) return;
         _odReload(campId).then(function () { toast('추가 모집을 반영했습니다 — 날짜별 자리를 다시 불러왔습니다'); })
-          .catch(function (e) { toast('반영은 됐지만 이 창을 다시 그리지 못했습니다 — 창을 닫고 다시 열어 주세요 (' + (e.message || e) + ')'); });
+          .catch(function (e) { _cdpErr(_cdpFail('반영은 됐지만 이 창을 다시 그리지 못했습니다', e, '창을 닫고 다시 열어 주세요.')); });
       } });
     } catch (e) { r = { ok: false, reason: 'load_failed' }; }
     if (r && r.ok) return;
     var why = r && r.reason;
-    toast(why === 'not_listed' ? '이 공고의 추가 모집은 공고 담당자·오더를 보낸 사람·관리자가 정합니다(이미 처리됐을 수도 있습니다)'
+    (why === 'not_listed' ? toast : _cdpErr)(why === 'not_listed' ? '이 공고의 추가 모집은 공고 담당자·오더를 보낸 사람·관리자가 정합니다(이미 처리됐을 수도 있습니다)'
       : why === 'not_started' ? '추가 모집 창이 아직 준비되지 않았습니다 — 화면을 새로고침한 뒤 다시 눌러 주세요'
       : '추가 모집 창을 불러오지 못했습니다 — 잠시 뒤 다시 눌러 주세요');
   }
@@ -1123,7 +1123,7 @@
         S.pj.loading = false; S.pj.err = null;
       } catch (e) {
         if (!S || !S.pj || seq !== S.pj.seq) return;
-        S.pj.loading = false; S.pj.err = String(e.message || e);
+        S.pj.loading = false; S.pj.err = _cdpFail('', e);
       }
       render();
     }, PJ_PREVIEW_MS);
@@ -1255,14 +1255,14 @@
     } catch (e) {
       b.disabled = false; b.textContent = '바꾸기';
       _odEl('cdpOdStep1').hidden = false; _odEl('cdpOdStep2').hidden = true;
-      _odEl('cdpOdErr').textContent = String(e.message || e);
+      _odEl('cdpOdErr').textContent = _cdpFail('', e);
       // ★ 그 사이 누가 바꿨으면(검토 2026-11-06) 새 값을 다시 불러와 팝업을 새 값으로 다시 연다 — 옛 값으로 계속 409 나는 막다른 길 금지
       if (e.code === 'option_daily_stale') {
         var msg = String(e.message || e);
         try {
           if (await _odReload(campId) && S && odCapNow() != null) { _odOpen(); _odEl('cdpOdErr').textContent = msg; }
-          else { _odCancel(); toast(msg); }
-        } catch (e2) { _odCancel(); toast(msg + ' (다시 불러오지 못했습니다: ' + (e2.message || e2) + ')'); }
+          else { _odCancel(); _cdpErr(msg); }
+        } catch (e2) { _odCancel(); _cdpErr(_cdpFail(msg + ' — 다시 불러오지도 못했습니다', e2)); }
       }
       return;
     }
@@ -1277,7 +1277,7 @@
       applyOverview(r);
       _odRestore(keep);
     } catch (e3) {
-      toast('바꾼 값은 저장됐지만 화면을 다시 그리지 못했습니다 — 창을 닫고 다시 열어 주세요 (' + (e3.message || e3) + ')');
+      _cdpErr(_cdpFail('바꾼 값은 저장됐지만 화면을 다시 그리지 못했습니다', e3, '창을 닫고 다시 열어 주세요.'));
     }
   }
   function renderProj() {
@@ -1344,7 +1344,7 @@
       + (S.pj.loading ? ' · <span style="color:#64748b">다시 계산 중…</span>' : '')
       + (unplaced > 0 ? ' — <b>' + unplaced + '명</b>은 날짜를 정할 수 없습니다(일건수가 0이거나 기간이 너무 깁니다)' : '')
       + '</div></div></div>'
-      + (S.pj.err ? '<div class="cdp-note err">예상 인원을 다시 계산하지 못했습니다: ' + _esc(S.pj.err) + ' — 표의 숫자는 마지막으로 받은 값입니다.</div>' : '');
+      + (S.pj.err ? '<div class="cdp-note err">예상 인원을 다시 계산하지 못했습니다 — ' + _esc(S.pj.err) + ' · 표의 숫자는 마지막으로 받은 값입니다.</div>' : '');
     var mode = S.carryMode || j.carryStrategy || 'next';
     var modeDesc = { next: '못 채운 인원을 <b>다음 진행일</b>에 더합니다(하루 최대 일건수의 2배).',
       spread: '못 채운 인원을 <b>원래 종료일까지 남은 진행일</b>에 고르게 나눠 담습니다.',
@@ -1667,7 +1667,7 @@
     } catch (e) {
       // 로딩 자리표시자를 깐 함수는 어떤 예외에도 화면을 종결시킨다(무한로딩 금지)
       document.getElementById('cdpBody').innerHTML =
-        '<div class="cdp-note err">불러오지 못했습니다: ' + _esc(e.message || e) + '</div>'
+        '<div class="cdp-note err">' + _esc(_cdpFail('불러오지 못했습니다', e)) + '</div>'
         + '<button type="button" class="cdp-btn" onclick="CampaignDailyPlan._retry()">다시 시도</button>';
     }
   }
@@ -2551,7 +2551,7 @@
         toast('이월 방식을 바꿨습니다 — 예상 종료일 ' + (e2 ? fmtMD(e2) : '-') + ' · 작업표 날짜도 따라갔습니다');
         refreshHost();
       } catch (e) {
-        toast('모집이월 방식 저장 실패: ' + (e.message || e));
+        _cdpErr(_cdpFail('모집이월 방식 저장 실패', e));
       }
       return;
     }
@@ -2568,7 +2568,7 @@
         S.carryMode = before;
         _saveMode(before);
         render();
-        toast('모집이월 방식 저장 실패: ' + (e.message || e));
+        _cdpErr(_cdpFail('모집이월 방식 저장 실패', e));
         return;
       }
     }
@@ -2590,12 +2590,12 @@
       } else if (proposal.reason === 'unlinked') {
         toast('작업표 연결을 확인할 수 없어 종료일 뒤 계획을 만들지 않았습니다');
       } else {
-        toast('기본 일건수 또는 저장 가능 날짜 수를 확인할 수 없어 종료일 연장안을 만들지 못했습니다');
+        _cdpErr('기본 일건수 또는 저장 가능 날짜 수를 확인할 수 없어 종료일 연장안을 만들지 못했습니다');
       }
       return;
     }
     if (m === before) return;
-    if (!applyCarryMode(m)) { toast('이 방식으로는 구간을 펼치지 못했습니다'); return; }
+    if (!applyCarryMode(m)) { _cdpErr('이 방식으로는 구간을 펼치지 못했습니다'); return; }
     var e = endDate();
     toast(m === 'next' ? '이월을 다음 진행일에 얹었습니다 — 종료일 ' + (e ? fmtMD(e) : '-')
       : m === 'spread' ? '이월을 진행일에 나눠 담았습니다 — 종료일 ' + (e ? fmtMD(e) : '-')
@@ -2725,7 +2725,7 @@
       // ★ 시트 일정 공고는 보류가 적용되지 않는다(정원을 시트가 정한다) — "잔량 조회 실패"로
       //   뭉뚱그리면 담당자가 원인을 잘못 찾는다. 사유를 정확히 말하고 갈 곳을 알려준다.
       if (j.scheduleDriven === true) { toast('시트 일정 공고에는 이월 보류가 적용되지 않습니다 — [📅 인원]에서 날짜별로 조절하세요'); return; }
-      if (j.carryHeld == null) { toast('보류 잔량을 계산하지 못했습니다 — [📅 인원]에서 확인해주세요'); return; }
+      if (j.carryHeld == null) { _cdpErr('보류 잔량을 계산하지 못했습니다 — [📅 인원]에서 확인해주세요'); return; }
       var held = Math.max(0, Number(j.carryHeld) || 0);
       if (held <= 0) { toast('반영할 보류 이월이 없습니다'); return; }
       if (j.planEnabled === false) { toast('킬스위치(CAMPAIGN_DAILY_PLAN=0)로 계획이 꺼져 있어 반영할 수 없습니다'); return; }
@@ -2741,7 +2741,7 @@
       document.getElementById('cdpQGoTx').textContent = '오늘 정원에 +' + held + ' 반영';
       document.getElementById('cdpQuick').style.display = 'flex';
     } catch (e) {
-      toast('보류 정보를 불러오지 못했습니다: ' + (e.message || e));
+      _cdpErr(_cdpFail('보류 정보를 불러오지 못했습니다', e));
     }
   }
   async function _quickDo() {
@@ -2758,7 +2758,7 @@
       toast('오늘 정원에 +' + q.held + ' 반영했습니다 — 카드·리뷰어 화면에 바로 표시됩니다');
       refreshHost();
     } catch (e) {
-      toast('반영 실패: ' + (e.message || e));
+      _cdpErr(_cdpFail('반영 실패', e));
     }
   }
   function _quickDetail() {
@@ -2915,7 +2915,7 @@
       S.notes = [];
       applyOverview(j);
       if (j.worktableProjection && j.worktableProjection.ok === false) {
-        toast('모집계획은 저장됐지만 작업보드 갱신에 실패했습니다 — 다시 저장해 재시도해주세요', 'warning');
+        _cdpErr('모집계획은 저장됐지만 작업보드 갱신에 실패했습니다 — 다시 저장해 재시도해주세요');
       } else if (j.worktableSync && j.worktableSync.warn) {
         /* ★ 작업표의 줄이 안 바뀐 경우를 "저장 완료"로 뭉뚱그리지 않는다 —
            지금은 모든 작업이 무시트라 이 상태 자체가 이상 신호(전환 누락)다. */
@@ -2924,8 +2924,8 @@
                  && j.worktableSync.rebuild.reason !== 'no_worktable_rows') {   // 줄이 아직 없는 작업표 = 맞출 것이 없음(실패 아님)
         /* ★ 저장 후 자동 재구성(오늘 이후 전체)이 실패한 경우 — 조절은 저장됐지만 미래 자리는
            그대로다. 조용히 "저장 완료"라고 말하면 "왜 스케줄이 안 바뀌지"가 원인 불명으로 남는다. */
-        toast('조절은 저장됐지만 오늘 이후 자리 재구성에 실패했습니다 — '
-              + (j.worktableSync.rebuild.message || '매일 새벽 4시 20분에 자동으로 다시 맞춥니다(날짜별 인원이나 공고 설정을 다시 바꿔도 그때 맞춰집니다)'), 'warning');
+        _cdpErr('조절은 저장됐지만 오늘 이후 자리 재구성에 실패했습니다 — '
+              + (j.worktableSync.rebuild.message || '매일 새벽 4시 20분에 자동으로 다시 맞춥니다(날짜별 인원이나 공고 설정을 다시 바꿔도 그때 맞춰집니다)'));
       } else if (j.worktableSync && j.worktableSync.rebuild && Number(j.worktableSync.rebuild.productMismatch) > 0) {
         /* ★ 결정 228(Codex P2): 순서대로 진행하는 공고에서 그날 상품 줄이 모자라 다른 상품 줄을 날짜에 맞췄다 — 조용히 넘기지 않는다 */
         toast('저장했습니다 — 다만 작업보드 ' + j.worktableSync.rebuild.productMismatch + '줄은 상품이 날짜별 일정과 다릅니다. 작업보드에서 그 줄의 상품을 확인해 주세요', 'warning');
@@ -2939,7 +2939,7 @@
       }
       refreshHost();
     } catch (e) {
-      toast('저장 실패: ' + (e.message || e));
+      _cdpErr(_cdpFail('저장 실패', e));
       if (S) S.saving = false;
       render();   // 저장 버튼 되살림(스테이징 유지 — 다시 시도 가능)
     } finally {
@@ -2970,7 +2970,7 @@
         + (j.reopened ? ' · ✅ 가득 차서 마감됐던 공고라 모집을 다시 열었습니다' : '')
         + (!j.reopened && j.status && j.status !== 'active' ? ' · ⚠ 게시를 켜야 모집이 재개됩니다' : ''));
       refreshHost();
-    } catch (e) { toast('차수 추가 실패: ' + (e.message || e)); }
+    } catch (e) { _cdpErr(_cdpFail('차수 추가 실패', e)); }
   }
   async function _roundRemove() {
     if (!S || !S.data) return;
@@ -2983,7 +2983,7 @@
       applyOverview(j);
       toast(j.removedRoundNo + '차 제거 — 총량 ' + j.newTotal + '건');
       refreshHost();
-    } catch (e) { toast('차수 제거 실패: ' + (e.message || e)); }
+    } catch (e) { _cdpErr(_cdpFail('차수 제거 실패', e)); }
   }
 
   /* ── 호스트 목록 갱신(별표 토글과 같은 순서) ── */
@@ -3000,7 +3000,17 @@
     } catch (_) {}
   }
 
+  // 결정 472: 실패 문장은 api.js apiFailText 한 벌(「앞말 — 쉬운 이유 (원래 코드)」) — 없으면(검사 샌드박스 등) 「앞말 — 원문」
+  function _cdpFail(p, src, fb) {
+    if (typeof apiFailText === 'function') return apiFailText(p, src, fb);
+    var m = src == null ? '' : (typeof src === 'string' ? src : (src.message || src.error || '')); m = m || fb || '';
+    return p ? p + (m ? ' — ' + m : '') : String(m);
+  }
+  // 결정 472: 실패는 작업보드 오류 창([확인]을 눌러야 닫힘 · [오류 내용 복사]) — 없는 화면은 아래 알림으로
+  function _cdpErr(m) { if (typeof window.toastErr === 'function') return window.toastErr(String(m == null ? '' : m)); toast(m); }
   function toast(msg) {
+    // 결정 472: 작업보드에선 그 화면의 알림 한 벌(화면 한가운데 · 나중 알림 하나만 · 열린 창 위)로 — 이 모달 전용 아래쪽 알림은 없는 화면에서만
+    if (typeof window.toast === 'function' && window.toast !== toast) { try { window.toast(String(msg == null ? '' : msg), 2600); return; } catch (_) {} }
     var t = document.getElementById('cdpToast');
     if (!t) {
       t = document.createElement('div');
