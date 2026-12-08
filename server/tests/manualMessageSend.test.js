@@ -56,16 +56,39 @@ pool.connect = async () => ({
   ok('발신 전용 안내와 1:1 문의 주소가 자동으로 붙는다', /발신 전용 번호라 답장을 확인할 수 없습니다/.test(full) && /review-web-system\.pages\.dev\/#cs$/.test(full));
   {
     const env = { REVIEW_WEB_HOME_URL: '' };
-    const tpl = '[IA리뷰] 비타민젤리 리뷰 작성 기한이 7일 남았습니다.\nreview-web-system.pages.dev/#cs';
+    const tpl = '[IA리뷰] 비타민젤리 리뷰 기한이 7일 남았습니다.\nhttps://review-web-system.pages.dev/#cs';
     ok('본문에 리뷰웹 주소가 있으면 안내 문구를 붙이지 않는다(단문 문안)', svc.composeSms(tpl, env) === tpl);
+    // 결정 478 — 앞(https://)이 빠진 주소는 안드로이드 구글 메시지가 링크로 알아보지 못한다(에뮬레이터 실측)
+    ok('[478] 끝에 붙는 주소는 https:// 로 시작한다', svc.homeLink(env) === 'https://review-web-system.pages.dev/#cs'
+      && /\nhttps:\/\/review-web-system\.pages\.dev\/#cs$/.test(svc.composeSms('리뷰 부탁', env)));
+    ok('[478] 직원이 앞 없이 쓴 우리 주소에 https:// 를 붙인다', svc.composeSms('확인 부탁\nreview-web-system.pages.dev/#cs', env)
+      === '확인 부탁\nhttps://review-web-system.pages.dev/#cs');
+    ok('[478] 이미 https:// · http:// 인 주소와 비슷한 다른 주소는 그대로', svc.linkifyHome('https://review-web-system.pages.dev/x', env) === 'https://review-web-system.pages.dev/x'
+      && svc.linkifyHome('http://review-web-system.pages.dev', env) === 'http://review-web-system.pages.dev'
+      && svc.linkifyHome('notreview-web-system.pages.dev a.review-web-system.pages.dev', env) === 'notreview-web-system.pages.dev a.review-web-system.pages.dev');
+    ok('[478] 한 글에 두 번 쓴 주소 모두 · 대소문자 무시', svc.linkifyHome('A REVIEW-WEB-SYSTEM.PAGES.DEV b (review-web-system.pages.dev/#cs)', env)
+      === 'A https://REVIEW-WEB-SYSTEM.PAGES.DEV b (https://review-web-system.pages.dev/#cs)');
     ok('주소 판정은 대소문자 무시', svc.hasHomeLink('REVIEW-WEB-SYSTEM.PAGES.DEV', env));
     ok('비슷한 주소는 우리 주소로 보지 않는다(호스트 경계)', !svc.hasHomeLink('notreview-web-system.pages.dev', env)
       && !svc.hasHomeLink('review-web-system.pages.dev.example.com', env) && svc.hasHomeLink('https://review-web-system.pages.dev/x', env));
     ok('주소가 없으면 종전대로 안내 문구를 붙인다', svc.composeSms('리뷰 부탁', env).includes('발신 전용'));
-    ok('단문 문안(상품명 5자) = 84바이트로 단문 한도 안', solapi.smsBytes(svc.composeSms(tpl, env)) === 84);
+    ok('단문 문안(상품명 5자) = 87바이트로 단문 한도 안(결정 478 — https 주소 포함)', solapi.smsBytes(svc.composeSms(tpl, env)) === 87);
   }
-  ok('주소는 설정으로 바꿀 수 있다', svc.homeLink({ REVIEW_WEB_HOME_URL: 'https://x.example/' }) === 'x.example/#cs');
+  ok('주소는 설정으로 바꿀 수 있다', svc.homeLink({ REVIEW_WEB_HOME_URL: 'https://x.example/' }) === 'https://x.example/#cs'
+    && svc.homeHost({ REVIEW_WEB_HOME_URL: 'https://x.example/' }) === 'x.example');
   ok('리뷰어 홈이 #cs 로 들어오면 1:1 문의 탭을 연다', /location\.hash === "#cs"[\s\S]{0,200}switchTab\("cs"\)/.test(read('frontend/index.html')));
+  {
+    // 결정 478 — 로그인 전에 링크로 들어온 리뷰어도 로그인 직후 그 탭이 열린다(종전: 마지막 탭/홈으로 덮임)
+    const idx = read('frontend/index.html');
+    const fn = idx.slice(idx.indexOf('function _applyEntryHashTab()'), idx.indexOf('document.addEventListener("DOMContentLoaded"', idx.indexOf('function _applyEntryHashTab()')));
+    const login = idx.slice(idx.indexOf('async function doLogin()'), idx.indexOf('function _loginMsg('));
+    ok('[478] 해시 탭 열기는 한 벌(첫 화면·로그인 직후 둘 다 같은 함수)', fn.length > 0 && /_applyEntryHashTab\(\);/.test(idx.slice(idx.indexOf('document.addEventListener("DOMContentLoaded"')))
+      && /showHome\(user\);\s*_applyEntryHashTab\(\);/.test(login) && (idx.match(/location\.hash === "#cs"/g) || []).length === 1);
+    const vm = require('vm'); const tabs = [];
+    const S = { location: { hash: '#cs' }, switchTab: t => tabs.push(t), switchReviewSubTab: () => tabs.push('sub:done') };
+    vm.runInNewContext(fn + '\n_applyEntryHashTab(); location.hash="#review"; _applyEntryHashTab(); location.hash=""; _applyEntryHashTab();', S);
+    ok('[478] #cs → 문의 탭 · #review → 완료내역 · 해시 없음 → 그대로', tabs.join() === 'cs,sub:done,review');
+  }
 
   _contacts = [
     { participantId: 'a', ok: true, name: '김리뷰', phoneFull: '01011112222', phone8: '11112222' },
@@ -233,6 +256,21 @@ pool.connect = async () => ({
     S._MS.homeHost = '';
     ok('주소 재료를 못 받으면(구버전 서버) 안내 문구가 붙는 것으로 센다', S.full('x review-web-system.pages.dev').includes('발신 전용'));
   }
+  {
+    // 결정 478 — 새 서버(https 주소)에서는 화면도 서버(composeSms)와 같은 글로 센다 · 문안은 상품명 6자여도 단문
+    const vm = require('vm');
+    const ta = { value: '', focus(){}, select(){}, setSelectionRange(){} };
+    const env = { REVIEW_WEB_HOME_URL: '' };
+    const S = { _MS: { homeHost: svc.homeHost(env), homeLink: svc.homeLink(env), footer: svc.smsFooter(env), shortName: '가나다라마바' },
+      document: { getElementById: () => ta, execCommand: () => false }, _msPaintMeta(){} };
+    vm.runInNewContext(wd.slice(wd.indexOf('function _msBytes'), wd.indexOf('function openManualSend'))
+      + '\nthis.use=_msUseTpl;this.full=_msFull;this.T=_MS_TPL;this.bytes=_msBytes;', S);
+    const sizes = S.T.map((t, i) => { S.use(i); return [ta.value, S.bytes(S.full(ta.value))]; });
+    ok('[478] 문안 3개 모두 https 주소로 끝나고 상품명 6자여도 90바이트 이하(줄바꿈 2바이트로 세도)',
+      sizes.every(([v, n]) => /\nhttps:\/\/review-web-system\.pages\.dev\/#cs$/.test(v) && n + 1 <= 90 && solapi.smsBytes(svc.composeSms(v, env)) === n), sizes.map(x => x[1]));
+    for (const txt of ['리뷰 부탁', '확인\nreview-web-system.pages.dev/#cs', 'A REVIEW-WEB-SYSTEM.PAGES.DEV b', 'notreview-web-system.pages.dev', 'https://review-web-system.pages.dev/x'])
+      ok(`[478] 화면 글 = 서버가 보낼 글: ${JSON.stringify(txt).slice(0, 30)}`, S.full(txt) === svc.composeSms(txt, env));
+  }
   ok('문안 버튼은 처음엔 잠겨 있고 주소와 추천(또는 5초)을 받은 뒤 연다', /data-tpl="\$\{i\}" disabled/.test(wd)
     && /const on=!!_MS\.homeLink&&!!_MS\.shortDone/.test(wd) && /setTimeout\(\(\)=>\{ if\(_MS===me\)\{ me\.shortDone=true/.test(wd));
   ok('늦게 온 추천은 다른 작업 창에 들어가지 않는다', /const me=_MS;[\s\S]{0,600}if\(_MS!==me\) return;/.test(wd));
@@ -279,8 +317,8 @@ pool.connect = async () => ({
       document: { getElementById: () => ta, execCommand: () => false }, _msPaintMeta(){} };
     vm.runInNewContext(blk + '\nthis.use=_msUseTpl;this.prod=_msTplProduct;', S);
     S.use(1);
-    ok('추천 상품명이 채워지고 그 자리가 선택된다', ta.value.startsWith('[IA리뷰] 유산균 리뷰 작성 기한이 내일까지') && ta.sel[0] === 7 && ta.sel[1] === 10);
-    ok('문안에서 고쳐 쓴 상품명을 읽어낸다', S.prod('[IA리뷰] 수딩선크림 리뷰 작성 기한이 내일까지입니다.\nx') === '수딩선크림' && S.prod('직접 쓴 문자') === '');
+    ok('추천 상품명이 채워지고 그 자리가 선택된다', ta.value.startsWith('[IA리뷰] 유산균 리뷰 기한이 내일까지') && ta.sel[0] === 7 && ta.sel[1] === 10);
+    ok('문안에서 고쳐 쓴 상품명을 읽어낸다', S.prod('[IA리뷰] 수딩선크림 리뷰 기한이 내일까지입니다.\nx') === '수딩선크림' && S.prod('직접 쓴 문자') === '');
   }
   ok('문안으로 보낸 상품명을 그 작업 이름으로 기억한다', /_msTplProduct\(text\)[\s\S]{0,300}save:true/.test(wd));
   console.log(`\n✅ manualMessageSend: ${passed}개 통과`);

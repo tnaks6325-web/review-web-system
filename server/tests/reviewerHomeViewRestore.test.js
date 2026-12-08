@@ -107,8 +107,12 @@ vm.runInContext('_saveReviewerHomeView()', t.sandbox);
 vm.runInContext('_clearReviewerHomeView(getSavedUser())', t.sandbox);
 ok('로그아웃하면 현재 리뷰어의 화면 위치를 삭제', t.localStorage.value(normalKey) === null);
 
+// 결정 478 — 해시 탭 열기는 _applyEntryHashTab() 한 벌. 첫 화면은 initPage(저장 화면 복원) 뒤에,
+// 로그인은 showHome(저장 화면 복원) 뒤에 부른다 — 검사 의미 불변(+로그인 직후 갈래 추가).
 ok('직접 이동 주소는 로그인 복원 뒤 실행되어 저장 화면보다 우선',
-  /await initPage\(\);[\s\S]{0,500}location\.hash === "#review"[\s\S]{0,180}switchReviewSubTab\("done"\)[\s\S]{0,100}switchTab\("review"\)/.test(source)
+  /await initPage\(\);[\s\S]{0,200}_applyEntryHashTab\(\);/.test(source)
+    && /showHome\(user\);\s*_applyEntryHashTab\(\);/.test(source)
+    && /function _applyEntryHashTab\(\) \{\s*if \(location\.hash === "#review"\)[\s\S]{0,180}switchReviewSubTab\("done"\)[\s\S]{0,100}switchTab\("review"\)/.test(source)
     && /else if \(location\.hash === "#my" \|\| location\.hash === "#info"\)[\s\S]{0,100}switchTab\("my"\)/.test(source));
 
 ok('하단 탭과 리뷰 서브탭 전환이 모두 화면 위치를 저장',

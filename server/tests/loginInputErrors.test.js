@@ -168,6 +168,7 @@ function homeWorld({ res, fetchImpl } = {}) {
     localStorage: { setItem: (k, v) => { log.store[k] = v; }, getItem: () => null, removeItem() {} },
     API_BASE_URL: 'http://api.test', USER_KEY: 'iad_reviewer_user',
     showToast: (m) => log.toasts.push(m), showHome: (u) => log.shown.push(u),
+    _applyEntryHashTab: () => { log.hashTab = (log.hashTab || 0) + 1; },   // 결정 478 — 로그인 직후 #cs 등 링크 탭 열기(이 하네스 밖 함수)
     fetch: async (url) => { log.urls.push(url); if (fetchImpl) return fetchImpl(url); return res; },
   };
   vm.createContext(sb);
@@ -199,6 +200,7 @@ test('M2-2 홈 — 이름 없음·번호 자리수 모자람 검사도 같은 �
   h.els.loginPhone.value = '12345678';
   await h.sb.doLogin(); await settle();
   assert.strictEqual(h.log.shown.length, 1, '성공은 종전 그대로 홈으로');
+  assert.strictEqual(h.log.hashTab, 1, '결정 478 — 성공 직후 링크(해시) 탭 열기를 한 번 부른다');
   assert.strictEqual(h.els.loginMsg.style.display, 'none', '성공하면 안내는 없다');
 });
 

@@ -32,15 +32,18 @@ const SEND_REASON = {
 };
 const TEXT_MAX_BYTES = solapi.LMS_MAX_BYTES;
 
-function homeLink(env = process.env) {
+/* ★ 결정 478 — 문자 속 주소는 반드시 https:// 로 시작한다. 「review-web-system.pages.dev/#cs」처럼 앞이 빠진 주소는
+   안드로이드 구글 메시지가 링크로 알아보지 못해 눌러도 아무 일이 없었다(2026-12-08 에뮬레이터 실측 · 446건 전부 해당). */
+function _hostOnly(env = process.env) {
   return String(env.REVIEW_WEB_HOME_URL || 'review-web-system.pages.dev')
-    .trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '') + '/#cs';
+    .trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
 }
+function homeLink(env = process.env) { return 'https://' + _hostOnly(env) + '/#cs'; }
 function smsFooter(env = process.env) {
   return `\n\n※ 발신 전용 번호라 답장을 확인할 수 없습니다. 문의는 리뷰웹 1:1 문의로 남겨 주세요.\n${homeLink(env)}`;
 }
 /** 리뷰웹 주소(호스트) — 본문에 이미 있으면 안내 문구를 붙이지 않는다(단문 문안 · 사용자 확정 2026-10-01). */
-function homeHost(env = process.env) { return homeLink(env).replace(/\/#cs$/, ''); }
+function homeHost(env = process.env) { return _hostOnly(env); }
 /* ★ 호스트 경계까지 본다 — `notreview-web-system.pages.dev`·`…pages.dev.example.com` 같은 비슷한 주소를
    우리 주소로 보고 안내 문구를 빼면 답할 길이 없는 문자가 나간다. 화면(_msHasLink)과 같은 정규식. */
 function hasHomeLink(text, env = process.env) {
@@ -48,8 +51,16 @@ function hasHomeLink(text, env = process.env) {
   const re = new RegExp('(^|[^A-Za-z0-9.-])' + h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=$|[/?#:\\s])', 'i');
   return re.test(String(text || ''));
 }
+/* ★ 결정 478 — 직원이 본문에 앞(https://) 없이 쓴 우리 주소에 https:// 를 붙인다. 앞에 '/'(이미 https://)·
+   주소 글자가 붙어 있으면 건드리지 않는다(호스트 경계는 hasHomeLink 와 같음). 화면 사본 = workdesk `_msLinkify`. */
+function linkifyHome(text, env = process.env) {
+  const h = homeHost(env); const s = String(text || '');
+  if (!h) return s;
+  const re = new RegExp('(^|[^A-Za-z0-9./-])(' + h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')(?=$|[/?#:\\s])', 'gi');
+  return s.replace(re, '$1https://$2');
+}
 function composeSms(text, env = process.env) {
-  const body = String(text || '').trim();
+  const body = linkifyHome(String(text || '').trim(), env);
   return hasHomeLink(body, env) ? body : body + smsFooter(env);
 }
 
@@ -569,7 +580,7 @@ async function sendManualAlimtalk({ sheetId, tabName, ids, by, clientSendId }) {
    ★ 작업마다 app_settings 한 키(`sms_short_name:<시트>||<탭>`) — 동시 저장이 서로를 지우지 않게 키를 나눈다.
    ★ 직원이 정한 이름(manual)이 언제나 이긴다 · AI 추천은 원래 상품명이 바뀌면 다시 만든다.
    ★ 한글 6자(12바이트) 이내만 인정한다 — 넘으면 단문 문안이 장문이 된다(그때는 추천 없음). */
-const SHORT_MAX_BYTES = 12;   // 한글 6자 — 가장 긴 문안(74바이트)+12 = 86 ≤ 90, 줄바꿈을 2바이트로 세는 경우까지 여유
+const SHORT_MAX_BYTES = 12;   // 한글 6자 — 가장 긴 문안(77바이트 · 결정 478 https 주소 포함)+12 = 89 ≤ 90, 줄바꿈을 2바이트로 세도 90
 function _shortKey(sheetId, tabName) { return `sms_short_name:${sheetId}||${tabName}`; }
 function normalizeShortName(v) {
   const s = String(v || '').replace(/["'“”‘’\[\]()<>{}]/g, '').replace(/\s+/g, '').trim();
@@ -632,4 +643,4 @@ async function saveShortName({ sheetId, tabName, name, by }) {
   return { ok: true, name: n };
 }
 
-module.exports = { SMS_SAME_TEXT, SMS_BUSY, SMS_WINDOW_ENV, SMS_WINDOW_DEFAULT_MIN, smsSameTextWindowMin, smsWindowReason, smsTextKey, smsPhoneKey, SMS_BUSY_MSG, SEND_CONFLICT, SEND_IN_PROGRESS, SEND_UNKNOWN, PENDING_STALE_MS, productShortName, saveShortName, normalizeShortName, derivedFromSource, cleanProductSource: _cleanProductSource, SHORT_MAX_BYTES, previewManualSend, sendManualSms, sendManualAlimtalk, composeSms, smsFooter, homeLink, homeHost, hasHomeLink, MAX_ROWS };
+module.exports = { SMS_SAME_TEXT, SMS_BUSY, SMS_WINDOW_ENV, SMS_WINDOW_DEFAULT_MIN, smsSameTextWindowMin, smsWindowReason, smsTextKey, smsPhoneKey, SMS_BUSY_MSG, SEND_CONFLICT, SEND_IN_PROGRESS, SEND_UNKNOWN, PENDING_STALE_MS, productShortName, saveShortName, normalizeShortName, derivedFromSource, cleanProductSource: _cleanProductSource, SHORT_MAX_BYTES, previewManualSend, sendManualSms, sendManualAlimtalk, composeSms, smsFooter, homeLink, homeHost, hasHomeLink, linkifyHome, MAX_ROWS };
