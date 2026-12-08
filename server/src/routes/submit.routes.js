@@ -2054,7 +2054,7 @@ router.post('/order', async (req, res, next) => {
         sheetId: orderScope.sheetId, tabName: orderScope.tabName,
         reviewerName: String(loginName || recipient || ''), phone8: String(loginPhone8 || ''),
         eventType: 'product_capture_mismatch', severity: 'warn',
-        message: `『${orderScope.tabName}』에 ${String(loginName || recipient || '리뷰어')} 리뷰어가 구매 캡처와 다른 상품을 골라 제출했습니다.`,
+        message: `『${orderScope.tabName}』에 ${String(loginName || recipient || '리뷰어')} 리뷰어가 구매캡처와 다른 상품을 골라 제출했습니다.`,
         context: { picked: formPickedProduct, capture: formCaptureProduct, row: ledger.sheetRow || null },
         orderSubmissionId: ledger.orderSubmissionId,
       }).catch(e => logger.warn(`[submit/order] 상품 불일치 로그 실패(무시): ${e.message}`));

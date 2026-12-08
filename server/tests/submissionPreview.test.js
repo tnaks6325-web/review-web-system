@@ -60,7 +60,7 @@ console.log('\nB) 제출현황 줄');
     // 4 = 아무것도 없음
   };
   const h = sb._rvStatHtml();
-  ok('구매 캡처 = 그 갈래를 낸 줄 수 / 채워진 줄', /🛒<\/span><span class="lb">구매 캡처<\/span><span class="nm">2<small> \/ 500</.test(h), h);
+  ok('구매캡처 = 그 갈래를 낸 줄 수 / 채워진 줄', /🛒<\/span><span class="lb">구매캡처<\/span><span class="nm">2<small> \/ 500</.test(h), h);
   ok('리뷰 캡처도 같은 규칙', /📷<\/span><span class="lb">리뷰 캡처<\/span><span class="nm">2<small> \/ 500</.test(h), h);
   ok('★ 분모는 counts.total(512) 이 아니라 게이지와 같은 filled(500)', !/\/ 512/.test(h));
 
@@ -183,7 +183,7 @@ console.log('\nD) 팝업 무대 — 좌우 동시');
   sb.STATE.rvPop = { people: [], idx: 0, i2: { cap: 0, rev: 0 } };
   const files = [{ slot: 'order_capture', url: 'u1' }, { slot: 'order_capture', url: 'u2' }, { slot: 'review', url: 'u3' }];
   const cap = sb._rvPopCol('cap', files), rev = sb._rvPopCol('rev', files);
-  ok('구매 칸은 구매만(2장)', /구매 캡처<span class="cnt">2</.test(cap) && /src="u1"/.test(cap) && !/src="u3"/.test(cap));
+  ok('구매 칸은 구매만(2장)', /구매캡처<span class="cnt">2</.test(cap) && /src="u1"/.test(cap) && !/src="u3"/.test(cap));
   ok('리뷰 칸은 리뷰만(1장)', /리뷰 캡처<span class="cnt">1</.test(rev) && /src="u3"/.test(rev));
   ok('★ 2장 이상이면 넘김 줄이 뜬다', /_rvPopStep2\('cap',1,2\)/.test(cap));
   ok('★ 1장이면 넘김 줄은 자리만 지킨다(두 칸 높이가 어긋나지 않게)', /style="visibility:hidden"/.test(rev));
@@ -274,7 +274,7 @@ ok('★ 현영 비대상·업체에서는 label 이 빈 문자열이라 종전 �
   /* 구매캡처 교체 버튼(2026-09-30)은 흐름 밖(절대배치)이라 본문 높이에 기여하지 않는다 */
   && /\.rv2 \.rvcaprep\{position:absolute;/.test(WD));
 ok('★ title 은 남는다 — 이미지 alt(접근성)·빈 상태 문구가 어느 칸인지 말한다',
-  /alt="\$\{esc\(title\)\}"/.test(WD) && /const left=col\('cap','구매 캡처'/.test(WD)
+  /alt="\$\{esc\(title\)\}"/.test(WD) && /const left=col\('cap','구매캡처'/.test(WD)
   && /const right=col\('rev','리뷰 캡처'/.test(WD));
 ok('★ 캡처 칸 여백은 사방 같다(좌우=상하)', /border-radius:9px;background:var\(--card2\);padding:8px\}/.test(WD));
 ok('★ 미리보기 패널 여백은 제목행 돌출을 포함해 현재 규격을 유지한다',
