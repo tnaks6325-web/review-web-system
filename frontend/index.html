@@ -25,6 +25,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css"/>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
   <script src="api.js"></script>
+  <script src="js/masked-text.js?v=20261208-mask"></script>
   <script src="js/reviewer-sheet-back.js?v=20261128-kst-back"></script>
   <script src="js/list-scroll-keep.js?v=20261128-scrollkeep"></script>
   <script src="js/reviewer-history-loader.js"></script>
@@ -3995,6 +3996,8 @@ async function saveKakaoIdInline() {
 async function saveAddressInline() {
   const address = (document.getElementById("inlineAddressInput")?.value || "").trim();
   if (!address) { showToast("주소를 입력해주세요"); return; }
+  // 결정 473 — 별표(*)로 가려진 주소는 저장하지 않는다(서버도 같은 판정으로 거절 · 이미 저장돼 있던 값 그대로는 통과).
+  if (window.MaskedText && MaskedText.hasMask(address, "address") && address !== String((window._reviewerProfile && window._reviewerProfile.address) || "").trim()) { showToast(MaskedText.MESSAGE); return; }
   const user = getSavedUser();
   if (!user || !user.name || !user.phone8) { showToast("세션이 만료되었습니다"); return; }
   const btn = document.getElementById("btnSaveAddress");
@@ -4418,6 +4421,13 @@ async function confirmSaveInlineSubAccount() {
   } else {
     if (subs.length >= 10) { showToast("타계정은 최대 10개까지 등록 가능합니다"); return; }
     subs.push(newSub);
+  }
+
+  // 결정 473 — 새로 쓰거나 바꾼 가림(*) 이름·주소는 저장하지 않는다(이미 저장돼 있던 값 그대로면 통과 — 서버도 같은 판정).
+  if (window.MaskedText) {
+    const _old = (editIdx >= 0 && base[editIdx]) || {};
+    const _bad = [["name", "recipient"], ["address", "address"]].find(([k, f]) => newSub[k] && MaskedText.hasMask(newSub[k], f) && newSub[k] !== String(_old[k] || "").trim());
+    if (_bad) { showToast(MaskedText.MESSAGE); return; }
   }
 
   const btn = document.getElementById("btnInlineSubSave");

@@ -11,13 +11,13 @@ function harness(fields){
   for(const [f,v] of Object.entries(fields))elements['card_'+f]=el(v);
   for(const f of ['recipient','phone','address']){const label=el();label.textContent='김민수 · 본계정 — 이전 선택';const trigger=el();trigger.children={'.of-saved-info-trigger-label':label};const wrap=el();wrap.children={'.of-saved-info-trigger':trigger,'.of-saved-info-trigger-label':label};elements['card_'+f+'SavedInfo']=wrap;}
   const identity={identityKey:'self:1',name:'김민수',phone:'010-1234-5678',address:'서울 등록길 502호',type:'self'};
-  const ctx={_cardAiState:{card:{savedIdentitySelections:{recipient:'self:1',phone:'self:1'}}},_activeIdentityContext:{selectedIdentity:identity},_scopedSavedOrderIdentities:()=>[identity],
+  const ctx={MaskedText:require('../../frontend/js/masked-text'),_cardAiState:{card:{savedIdentitySelections:{recipient:'self:1',phone:'self:1'}}},_activeIdentityContext:{selectedIdentity:identity},_scopedSavedOrderIdentities:()=>[identity],
     document:{getElementById:id=>elements[id]||null},formatPhoneInput(){},_restoreSavedInfoInputHandler(){},_ofClearError(){},_invalidateIdentityApproval(){},_closeSavedInfoDropdowns(){},
     _addrState:()=>({}),_syncAddressTools(){},_embedSaveForm(){},_syncSubmissionIdentityAction(){},showToast(){}};
   ctx.window=ctx;vm.createContext(ctx);
   vm.runInContext(block('const _SAVED_ORDER_INFO_FIELDS','\n\n'),ctx);
   for(const name of ['_hasIdentityMask','_addrKey','_resetSavedIdentityPickerLabels','_clearSavedIdentitySelection','_savedIdentitySelections','_sameSavedIdentityValue'])vm.runInContext(fn(name),ctx);
-  vm.runInContext(block('window._applySavedOrderInfo = function','\nfunction _loadDismissedOrderInfoIds'),ctx);
+  vm.runInContext(block('window._applySavedOrderInfo = function','\n/* ═══ 저장된 배송정보'),ctx);
   return {ctx,elements,identity};
 }
 function pick(ctx,elements,field){const option=el();option.dataset={cid:'card',field,savedIdentityKey:'self:1'};option.textContent='김민수 · 본계정 — 선택';option.wrap=elements['card_'+field+'SavedInfo'];ctx._applySavedOrderInfo(option);}

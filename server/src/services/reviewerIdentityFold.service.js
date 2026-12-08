@@ -36,7 +36,7 @@ const MAX_SUB_SLOTS = 50;   // reviewer.service saveSubAccounts 상한과 같다
 // 타계정 칸의 주민번호는 화면·시기에 따라 키 이름이 다르다(Codex P1) — 판정·기록 모두 이 키들을 함께 본다.
 const JUMIN_KEYS = ['jumin', 'residentNo', 'resident_num', 'residentNum'];
 const juminOf = (s) => { for (const k of JUMIN_KEYS) if (s && digits(s[k])) return digits(s[k]); return ''; };
-const ADDR_MASK_RE = /[*＊●○◯◉•·xX]/;   // reviewerOrderIdentity MASK_RE 와 같다(x·X 가림 포함 · Codex P2)
+const { hasMask: _hasMask } = require('../utils/maskedText');   // 결정 473 — 가림 판정 단일 출처(영문 건물명·가운뎃점 오탐 없음)
 // identity.service normAddress 와 같은 규칙(소문자 · 기호→공백 · 공백 압축) — 추가 배송지 중복 막기 키
 const addrKey = (v) => String(v == null ? '' : v).toLowerCase().replace(/[()\[\],./·]/g, ' ').replace(/\s+/g, ' ').trim();
 const sigHash = (name, phone) => stableHash(`fold|${nk(name)}|${p8(phone)}`).slice(0, 32);
@@ -238,14 +238,15 @@ async function _foldOne(client, { ownerId, sig, by, runId }) {
   //   본계정 주소와 같거나 가림(*)이면 남기지 않는다. 실패하면 정리 자체를 되돌린다(주소를 잃은 채 칸을 지우지 않는다).
   let deliveryAddress = null;
   const slotAddr = String(slot.address || '').trim();
-  if (slotAddr && !ADDR_MASK_RE.test(slotAddr) && addrKey(slotAddr) !== addrKey(owner.address)) {
+  if (slotAddr && !_hasMask(slotAddr, 'address') && addrKey(slotAddr) !== addrKey(owner.address)) {
     const { rows: [da] } = await client.query(
       `INSERT INTO reviewer_delivery_addresses (owner_reviewer_id, recipient, address, address_key, source, decision_id)
        VALUES ($1, $2, $3, $4, 'fold', $5)
        ON CONFLICT (owner_reviewer_id, address_key, recipient) DO UPDATE SET decision_id = EXCLUDED.decision_id
         -- 앞서 되돌린 정리가 남겨 둔 줄이면 이번 정리 몫으로 가져온다(다음 되돌리기가 지울 수 있게 · Codex P2).
-        WHERE reviewer_delivery_addresses.decision_id IS NULL
-           OR EXISTS (SELECT 1 FROM reviewer_identity_decisions x WHERE x.id = reviewer_delivery_addresses.decision_id AND x.undone_at IS NOT NULL)
+        WHERE reviewer_delivery_addresses.source = 'fold'   -- 결정 473 — 리뷰어가 직접 저장·고친 줄(source='user')은 정리 몫으로 가져가지 않는다
+          AND (reviewer_delivery_addresses.decision_id IS NULL
+           OR EXISTS (SELECT 1 FROM reviewer_identity_decisions x WHERE x.id = reviewer_delivery_addresses.decision_id AND x.undone_at IS NOT NULL))
        RETURNING id`,
       [ownerId, String(slot.name || '').trim(), slotAddr, addrKey(slotAddr), decisionId]);
     deliveryAddress = da ? String(da.id) : 'existing';
@@ -527,7 +528,8 @@ async function loadDeliveryAddresses(db, ownerId) {
   if (!ownerId) return [];
   try {
     const { rows } = await db.query(
-      `SELECT id, recipient, address FROM reviewer_delivery_addresses WHERE owner_reviewer_id = $1 ORDER BY id`, [ownerId]);
+      // 결정 473 — 명의 확인 근거는 옛 정리(fold)가 남긴 줄만 읽는다. 리뷰어가 직접 저장한 줄(source='user')은 목록용이고 승인 증명(profileHash)·등록 주소 인정에 섞이지 않는다.
+      `SELECT id, recipient, address FROM reviewer_delivery_addresses WHERE owner_reviewer_id = $1 AND source = 'fold' ORDER BY id`, [ownerId]);
     return rows.map((r) => ({ id: String(r.id), recipient: r.recipient || '', address: r.address || '' }));
   } catch (err) {
     if (!err || !['42P01', '42703'].includes(err.code)) logger.warn(`[identity-fold] 추가 배송지 조회 실패(빈 목록으로): ${err && err.code || ''} ${err && err.message}`);

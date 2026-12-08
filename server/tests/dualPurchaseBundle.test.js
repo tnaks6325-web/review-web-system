@@ -10,7 +10,7 @@ function identityWithDb(db) {
 async function fixture(){
  const pg=new PGlite();const db={query:(...a)=>pg.query(...a),connect:async()=>({...db,release(){}})};
  await pg.exec(`CREATE TABLE reviewers(id uuid PRIMARY KEY,name text,phone text,phone8 text,address text,bank_name text,bank_account text,account_holder text,sub_accounts jsonb,shopping_id text,reviewer_no int);
- CREATE TABLE reviewer_delivery_addresses(id uuid,recipient text,address text,owner_reviewer_id uuid);
+ CREATE TABLE reviewer_delivery_addresses(id uuid,recipient text,address text,owner_reviewer_id uuid,source text NOT NULL DEFAULT 'fold');
  CREATE TABLE reviewer_identity_cards(id uuid,kind text,name_key text,phone8 text,status text,merged_into uuid,owner_reviewer_id uuid);
  CREATE TABLE reviewer_identities(id uuid,member_no int,current_name text,current_phone text,current_phone8 text,shopping_id text,owner_reviewer_id uuid,status text);
  CREATE TABLE IF NOT EXISTS tab_configs(sheet_id text,tab_name text,income_type text);

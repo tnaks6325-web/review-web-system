@@ -1308,6 +1308,13 @@ router.post('/order', async (req, res, next) => {
          "검증은 통과인데 원장은 빈 주문자"로 갈린다. */
     const _orderer = String(orderer || '').trim() || String(loginName || '').trim();
 
+    /* ★★ 결정 473 — 가림(*)이 남은 받는 분·연락처·주소는 **어느 길로 와도** 받지 않는다(서버 최종 거절 · 쓰기 0건).
+         공고 참여 구매양식·구매양식 직접 링크·옛 화면·직접 호출 모두 같은 자리에서 한 문장으로 거절한다.
+         명의 확인의 「별표 자리 맞추기」는 화면이 펼친 **뒤의 값**이 여기로 오므로 그대로 산다(펼친 뒤에도 별표가 남으면 여기서 거절).
+         ★ 이 판정을 빼거나 신원 게이트 뒤로 옮기지 말 것 — 별표 값이 주문 장부로 들어가 중복 판정·리뷰 짝짓기·입금 키가 어긋난다. */
+    { const _masked = require('../utils/maskedText').maskedReject({ recipient, phone, address });
+      if (_masked) return res.status(400).json({ ok: false, code: _masked.code, field: _masked.field, fields: _masked.fields, error: _masked.error }); }
+
     // ═══ 신원 게이트: 내정보(사용자명/전화/주소/계좌) 완비 + 제출정보 유사도 검증 ═══
     // - loginPhone8이 있는 리뷰어 제출에만 적용 (레거시/관리자 경유 제출은 통과)
     // - identityConfirmed='true'면 NEED_CONFIRM 단계는 리뷰어가 확인한 것으로 간주(로그만 남김)

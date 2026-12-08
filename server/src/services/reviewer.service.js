@@ -2,6 +2,7 @@ const pool = require('../db/pool');
 const { mutateSubAccounts } = require('./reviewerIdentityCards.service');
 const { normalizeKakaoId, KAKAO_ID_HINT } = require('../utils/kakaoId');
 const { normalizeReviewerName } = require('../utils/reviewerName');
+const maskedText = require('../utils/maskedText');   // 결정 473 — 가림(*) 판정·문구 단일 출처
 
 /**
  * ★ 결정 448 L6 ② — 이용 정지·탈퇴 리뷰어는 로그인하지 못한다(사용자 확정 2026-12-01).
@@ -419,6 +420,7 @@ async function handleReviewerProfile(body = {}) {
     // 정확한 이름+전화 매칭을 우선하고, 이름/전화 자체를 편집한 1개 행은 같은 인덱스로 보존한다.
     let droppedFolded = 0;
     let staleBase = false;
+    let maskedHit = '';
     const saved = await mutateSubAccounts(owner.id, async (currentSubs, _rv, txClient) => {
       const usedOld = new Set();
       // 잠금을 잡은 뒤 한 번 더 — 위에서 읽은 뒤 잠금을 기다리는 사이에 정리가 끝났을 수 있다(레드팀 2).
@@ -456,6 +458,21 @@ async function handleReviewerProfile(body = {}) {
         droppedFolded += subs.length - keep.length;
         subs.length = 0; subs.push(...keep);
       }
+      // ★ 결정 473 — 새로 들어오거나 바뀐 가림(*) 이름·연락처·주소는 저장하지 않는다. 이미 저장돼 있던 값 그대로면 통과시킨다
+      //   (옛 가림 주소 69칸·53명이 내정보에서 다른 것 하나도 저장 못 하는 막다른 길이 되지 않게 — 읽을 때 「보완 필요」로 보여 준다).
+      const _usedForMask = new Set();
+      for (let idx = 0; idx < subs.length && !maskedHit; idx++) {
+        const s = subs[idx] || {};
+        let oi = currentSubs.findIndex((old, i) => !_usedForMask.has(i) && sig(old) === sig(s));
+        if (oi < 0 && currentSubs[idx] && !_usedForMask.has(idx)) oi = idx;
+        if (oi >= 0) _usedForMask.add(oi);
+        const old = oi >= 0 ? (currentSubs[oi] || {}) : {};
+        for (const [key, kind] of [['name', 'recipient'], ['phone', 'phone'], ['address', 'address']]) {
+          const v = String(s[key] == null ? '' : s[key]).trim();
+          if (v && maskedText.hasMask(v, kind) && v !== String(old[key] == null ? '' : old[key]).trim()) { maskedHit = key; break; }
+        }
+      }
+      if (maskedHit) return null;
       subs.forEach((sub, idx) => {
         let oldIdx = currentSubs.findIndex((old, i) => !usedOld.has(i) && sig(old) === sig(sub));
         if (oldIdx < 0 && currentSubs[idx] && !usedOld.has(idx)) oldIdx = idx;
@@ -470,6 +487,9 @@ async function handleReviewerProfile(body = {}) {
       });
       return subs;
     }, { source: _fromOrderForm ? 'order_form_register' : 'profile' });
+    if (maskedHit) {
+      return { ok: false, code: maskedText.MASKED_CODE, field: maskedHit, error: maskedText.MASK_MESSAGE };
+    }
     if (staleBase) {
       return { ok: false, code: 'stale_sub_accounts',
         error: '타계정 정보가 그사이 다른 곳에서 바뀌었어요. 내 정보를 다시 불러온 뒤 한 번 더 저장해 주세요.' };
@@ -564,6 +584,15 @@ async function handleReviewerProfile(body = {}) {
   if (action === 'saveAddress') {
     // 본인 주소 저장(빈 문자열이면 초기화 허용)
     const addr = (address == null ? '' : address).toString().trim();
+    // ★ 결정 473 — 새로 쓰는 가림(*) 주소는 저장하지 않는다(지금 저장된 값과 같으면 통과 · 비우기는 종전대로 허용).
+    if (addr && maskedText.hasMask(addr, 'address')) {
+      let same = false;
+      try {
+        const { rows: cur } = await pool.query(`SELECT address FROM reviewers WHERE ${scopeColumn} = $1 LIMIT 2`, [scopeValue]);
+        same = cur.length > 0 && cur.every((r) => String(r.address || '').trim() === addr);
+      } catch (_) { same = false; }
+      if (!same) return { ok: false, code: maskedText.MASKED_CODE, field: 'address', error: maskedText.MASK_MESSAGE };
+    }
     const _addrRes = await pool.query(`UPDATE reviewers SET address = $1 WHERE ${scopeColumn} = $2 RETURNING id`, [addr, scopeValue]);
     _syncCardsSoon(_addrRes && _addrRes.rows, 'address');
     return { ok: true };
