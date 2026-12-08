@@ -793,9 +793,9 @@ function apiErrorDialog(msg, opts) {
   try {
     const text = String(msg == null ? '' : msg).replace(/^\s*(?:❌|⚠️?)\s*/, '').trim() || '처리하지 못했어요. 잠시 후 다시 시도해 주세요.';
     const cur = document.getElementById('apiErrDlg');
-    if (cur && !cur._closing) {
-      if (cur._text === text || _API_ERRDLG_Q.some((q) => q.text === text)) return;
-      _API_ERRDLG_Q.push({ text, opts }); return;
+    if (cur) {   // ★ 닫히는 0.2초 사이에 온 것도 줄을 선다 — 닫힘이 끝나면 차례로 연다(창·덮개 두 겹 금지 · 리뷰 지적 P2)
+      if ((!cur._closing && cur._text === text) || _API_ERRDLG_Q.some((q) => q.text === text)) return;
+      _API_ERRDLG_Q.push({ text, opts }); _apiErrDlgMore(); return;
     }
     _apiErrDlgOpen(text, opts);
   } catch (_) { try { alert(String(msg == null ? '' : msg)); } catch (__) {} }
@@ -806,15 +806,16 @@ function _apiErrDlgStyle() {
   st.textContent = '.apierr{position:fixed;inset:0;z-index:100500;display:flex;align-items:center;justify-content:center;padding:20px;'
     + 'background:rgba(15,23,42,.28);opacity:0;transition:opacity .2s ease;pointer-events:none;-webkit-tap-highlight-color:transparent}'
     + '.apierr.show{opacity:1;pointer-events:auto}'
-    + '.apierr-card{width:min(360px,92vw);background:#fff;border-radius:16px;padding:24px 22px 18px;box-shadow:0 18px 48px rgba(15,23,42,.24);'
+    + '.apierr-card{width:min(360px,92vw);max-height:100%;box-sizing:border-box;display:flex;flex-direction:column;background:#fff;border-radius:16px;padding:24px 22px 18px;box-shadow:0 18px 48px rgba(15,23,42,.24);'
     + 'text-align:center;transform:scale(.96);transition:transform .2s ease;font-family:inherit}'
+    + '.apierr-ic,.apierr-t,.apierr-more{flex:none}'
     + '.apierr.show .apierr-card{transform:scale(1)}'
     + '.apierr-ic{width:40px;height:40px;border-radius:50%;background:#fee2e2;color:#dc2626;font-weight:800;font-size:22px;line-height:40px;margin:0 auto 12px}'
     + '.apierr-t{font-size:17px;font-weight:700;color:#1d1d1f;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line}'
-    + '.apierr-m{margin-top:8px;font-size:15px;color:#3a3a3c;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line}'
+    + '.apierr-m{margin-top:8px;font-size:15px;color:#3a3a3c;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line;overflow-y:auto;-webkit-overflow-scrolling:touch;min-height:0;flex:0 1 auto}'
     + '.apierr-m:empty{display:none}'
     + '.apierr-more{margin-top:10px;font-size:13px;color:#6e6e73}.apierr-more:empty{display:none}'
-    + '.apierr-ok{display:block;width:100%;margin-top:18px;min-height:48px;border:0;border-radius:12px;background:#007aff;color:#fff;font-size:16px;font-weight:700;cursor:pointer;font-family:inherit}'
+    + '.apierr-ok{flex:none;display:block;width:100%;margin-top:18px;min-height:48px;border:0;border-radius:12px;background:#007aff;color:#fff;font-size:16px;font-weight:700;cursor:pointer;font-family:inherit}'
     + '.apierr-ok:active{background:#0062cc}'
     + '@media (prefers-reduced-motion:reduce){.apierr,.apierr-card{transition:none}}';
   document.head.appendChild(st);

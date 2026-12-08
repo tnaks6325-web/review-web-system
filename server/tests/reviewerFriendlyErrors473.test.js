@@ -61,8 +61,20 @@ t('② 실패 창 한 벌 apiErrorDialog — 가운데 · [확인] 하나 · 눌
   assert.ok(/ok\.addEventListener\('mousedown', \(e\) => e\.preventDefault\(\)\)/.test(open), '단추가 뒤 입력칸 포커스를 빼앗지 않는다');
   assert.ok(/a\.matches\('input,textarea,select,\[contenteditable="true"\]'\)\)\) ok\.focus/.test(open), '입력칸에 있으면 포커스 그대로');
   assert.ok(/window\.addEventListener\('keydown', _apiErrDlgKey, true\)/.test(open) && !/focusin/.test(API), '키는 window 캡처 · focusin 되돌리기 없음');
-  assert.ok(/cur\._text === text \|\| _API_ERRDLG_Q\.some\(\(q\) => q\.text === text\)\) return;/.test(dlg), '같은 문장은 한 번만');
+  assert.ok(/\(!cur\._closing && cur\._text === text\) \|\| _API_ERRDLG_Q\.some\(\(q\) => q\.text === text\)\) return;/.test(dlg), '같은 문장은 한 번만');
   assert.ok(/opts\.place\(ov\)/.test(open), '틀 안 자리 맞춤 훅');
+  // 리뷰 지적(P2) — 닫히는 0.2초 사이에 온 실패도 줄을 선다(창 두 개 · 덮개 두 겹 금지) · 긴 문장은 창 안에서 넘겨 본다([확인]이 화면 밖으로 안 나감)
+  {
+    const D = {}; vm.createContext(D);
+    vm.runInContext('const _API_ERRDLG_Q = [];' + dlg + ';this.d=apiErrorDialog;this.q=_API_ERRDLG_Q;', D);
+    let opened = 0; D._apiErrDlgOpen = () => { opened++; }; D._apiErrDlgMore = () => {};
+    const cur = { _closing: true, _text: '앞 오류' }; D.document = { getElementById: () => cur };
+    D.d('새 오류'); assert.strictEqual(opened, 0, '닫히는 중인 창이 있는데 새 창을 바로 띄웠다'); assert.strictEqual(D.q.length, 1, '닫히는 중에 온 실패가 줄에 서지 않았다');
+    D.d('새 오류'); assert.strictEqual(D.q.length, 1, '같은 문장이 줄에 두 번');
+    cur._closing = false; D.d('앞 오류'); assert.strictEqual(D.q.length, 1, '지금 보이는 것과 같은 문장');
+    D.document = { getElementById: () => null }; D.d('다른 오류'); assert.strictEqual(opened, 1);
+  }
+  assert.ok(/\.apierr-card\{[^}]*max-height:100%;[^}]*display:flex;flex-direction:column/.test(css) && /\.apierr-m\{[^}]*overflow-y:auto;[^}]*min-height:0/.test(css) && /\.apierr-ok\{[^}]*flex:none/.test(css), '긴 문장은 설명 칸 안에서 넘겨 보고 [확인]은 늘 보인다');
   // 키 동작 vm
   const K = {}; vm.createContext(K); vm.runInContext(key + ';this.k=_apiErrDlgKey;', K);
   let closed = 0; const ov = { _closing: false, querySelector: () => ({ focus() {} }) };
