@@ -3867,7 +3867,9 @@ router.post('/worktable/repair-link', authMiddleware, adminOrMasterMiddleware, a
       ③ 돈 기록(입금 회차·원장·수기 표기·미확인 이체)이 걸린 작업은 **확인해도 거부**한다.
    ★ 게이트 = adminOrMaster — AE 에게는 화면에도 그리지 않는다(눌러도 403 인 버튼 금지).
    ══════════════════════════════════════════════════════════════════════════ */
-router.get('/work-tab/delete-preview', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+/* ★ 결정 477(사용자 확정 2026-11-25): 작업 삭제는 내부 직원(master/admin/staff=AE) 모두 — AE 도 모든 작업을 지울 수 있다(관리자와 같다).
+   ★★ 단 입금 기록이 걸린 작업은 관리자만 — AE 요청은 forcePayment 를 서버가 false 로 접는다(이중 송금 방지 · 화면 안내와 1:1). */
+router.get('/work-tab/delete-preview', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const { previewTaskDelete } = require('../services/workTabDelete.service');
     try {
@@ -3884,7 +3886,7 @@ router.get('/work-tab/delete-preview', authMiddleware, adminOrMasterMiddleware, 
   } catch (err) { next(err); }
 });
 
-router.post('/work-tab/delete', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/work-tab/delete', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const { deleteTask } = require('../services/workTabDelete.service');
     const b = req.body || {};
@@ -3892,7 +3894,8 @@ router.post('/work-tab/delete', authMiddleware, adminOrMasterMiddleware, async (
       const out = await deleteTask({
         sheetId: String(b.sheetId || ''), tabName: String(b.tabName || ''),
         // ★ 입금 기록까지 지우는 것은 **별도 확인**이다 — 일반 confirm 으로는 열리지 않는다.
-        confirm: b.confirm === true, forcePayment: b.forcePayment === true,
+        //   ★★ 결정 477: 그 확인은 관리자만 — AE(staff)가 보내면 무시해 payment_locked(409)로 막힌다.
+        confirm: b.confirm === true, forcePayment: b.forcePayment === true && ['master', 'admin'].includes(_role(req)),
         // ★ 드라이브 폴더 삭제도 **별도 확인**이다 — 일반 confirm 으로는 열리지 않는다.
         deleteDrive: b.deleteDrive === true, by: _by(req),
       });
