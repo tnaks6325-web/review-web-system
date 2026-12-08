@@ -106,7 +106,7 @@ const DS = require('../src/services/drive.service');
       _reCall: (p, body) => { calls.push(p + ':' + body.id); return new Promise((r) => { release = () => r({ ok: true }); }); },
     };
     vm.createContext(ctx);
-    vm.runInContext(CS.slice(s, e) + '\nthis.approve = csApproveReviewEdit; this.reject = csRejectReviewEdit;', ctx);
+    vm.runInContext(CS.slice(CS.indexOf('function _csFail('), CS.indexOf('\n  }\n', CS.indexOf('function _csFail(')) + 4) /* 결정 472: 실패 문장 도우미 */ + CS.slice(s, e) + '\nthis.approve = csApproveReviewEdit; this.reject = csRejectReviewEdit;', ctx);
     const p1 = ctx.approve('REQ1', { skipConfirm: true, skipReload: true });
     const r2 = await within(ctx.approve('REQ1', { skipConfirm: true, skipReload: true }), 500, '두 번째 승인이 막히지 않고 서버를 기다린다');
     const r3 = await within(ctx.reject('REQ1', { note: '흐림', skipReload: true }), 500, '처리 중 반려가 막히지 않고 서버를 기다린다');

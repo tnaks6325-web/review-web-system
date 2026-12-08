@@ -201,7 +201,7 @@ t('⑥ 종전 「바깥 클릭 = 곧바로 닫기」 직결이 이 창들에 남
 t('⑥ 공용 작업오더 창 3곳(관리자 수정·탭 고르기·업체 연결) — 규칙이 있으면 타고, 없는 화면은 종전대로', () => {
   const n = (WOD.match(/if \(typeof _ovCloseRule === "function"\) _ovCloseRule\(ov, function \(\) \{ ov\.remove\(\); \}(?:, \{ isDirty: [\s\S]{0,300}?\})?\);\n\s*else ov\.addEventListener\("click", function \(e\) \{ if \(e\.target === ov\) ov\.remove\(\); \}\);/g) || []).length;
   assert.strictEqual(n, 3);
-  assert.ok(/js\/work-order-detail\.js\?v=(?:20261204-close-rule|20261207-macblue)/.test(WD), '캐시 꼬리표를 올려 새 파일을 받게');
+  assert.ok(/js\/work-order-detail\.js\?v=(?:20261204-close-rule|20261207-macblue|20261209-failtext)/.test(WD), '캐시 꼬리표를 올려 새 파일을 받게');
 });
 
 console.log(`\nworkdeskCloseRule462: ${pass} passed`);

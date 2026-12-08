@@ -210,7 +210,7 @@ test('347-② 나누기 실패(서버 오류)는 값을 지어내지 않고 그 
   const B = boot(async p => (/preview$/.test(p) ? { ok: false, error: '권한 없음' } : { ok: true }));
   open(B);
   await B.paste(0, LINE.KIM);
-  assert.ok(B.rows()[0].st.startsWith('e:나누기 실패: 권한 없음'));
+  assert.ok(/^e:나누기 실패(?::| —) 권한 없음/.test(B.rows()[0].st));   // 결정 472: 사유 문장 한 벌(「앞말 — 이유」) — 검사 의미 불변
   assert.ok(/id="moSubmit" disabled/.test(B.html()));
 });
 

@@ -21,7 +21,7 @@ function cut(src, name) {
 function apiPart(api) {
   const a = api.indexOf('function apiFriendlyErrorMessage(');
   const b = api.indexOf('function apiFailReason(');
-  return api.slice(a, api.indexOf('const API_ERROR_CODE_TEXT')) + api.slice(api.indexOf('const API_ERROR_CODE_TEXT'), b) + cut(api, 'apiFailReason');
+  return api.slice(a, api.indexOf('const API_ERROR_CODE_TEXT')) + api.slice(api.indexOf('const API_ERROR_CODE_TEXT'), b) + cut(api, 'apiFailReason') + '\n' + cut(api, 'apiFailText');   // 결정 472: 문장 조립 한 벌
 }
 function wdErrSandbox(opts) {
   const o = opts || {};

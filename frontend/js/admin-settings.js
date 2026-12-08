@@ -43,6 +43,12 @@
     if (typeof window.toast === "function") return window.toast(String(msg || ""));
     console.log("[admin-settings]", msg);
   }
+  // 결정 472: 실패 문장은 api.js apiFailText 한 벌(「앞말 — 쉬운 이유 (원래 코드)」) — 없으면(검사 샌드박스 등) 「앞말 — 원문」
+  function _asFail(p, src, fb) {
+    if (typeof apiFailText === 'function') return apiFailText(p, src, fb);
+    var m = src == null ? '' : (typeof src === 'string' ? src : (src.message || src.error || '')); m = m || fb || '';
+    return p ? p + (m ? ' — ' + m : '') : String(m);
+  }
 
   /* ── 서버 경로 ────────────────────────────────────────────────
      기본값 = 관리자 대시보드가 지금 쓰는 경로 그대로(동작 불변).
@@ -159,7 +165,7 @@ async function loadMyNickname() {
         : `아직 닉네임이 없어 리뷰어에게는 <b>관리자</b>로만 보입니다.`;
     }
   } catch (e) {
-    if (hint) hint.textContent = '닉네임을 불러오지 못했습니다: ' + e.message;
+    if (hint) hint.textContent = _asFail('닉네임을 불러오지 못했습니다', e);
   }
 }
 
@@ -176,7 +182,7 @@ async function saveMyNickname() {
     // 활성 threadId 는 그 모듈 스코프에 있어 여기서 직접 읽을 수 없다)
     try { if (typeof window.csReloadActiveConversation === 'function') window.csReloadActiveConversation(); } catch (_) {}
   } catch (e) {
-    showToast('저장 실패: ' + e.message, true);
+    showToast(_asFail('저장 실패', e), true);
   }
 }
 
@@ -318,7 +324,7 @@ async function uploadCashReceiptGuide(channel, input) {
     _setCashReceiptGuideDisplay(channel, uj.url);
     showToast('✅ ' + _crGuideChannel(channel).label + ' 발행방법 이미지가 등록되었습니다.');
   } catch (e) {
-    showToast('❌ 등록 실패: ' + e.message, true);
+    showToast(_asFail('등록 실패', e), true);
   } finally { input.value = ''; }
 }
 
@@ -330,7 +336,7 @@ async function clearCashReceiptGuide(channel) {
     _setCashReceiptGuideDisplay(channel, '');
     showToast('제거했습니다.');
   } catch (e) {
-    showToast('❌ 제거 실패: ' + e.message, true);
+    showToast(_asFail('제거 실패', e), true);
   }
 }
 
@@ -344,10 +350,10 @@ async function saveCompanyBusinessNo() {
     if (data && data.ok) {
       showToast('✅ 회사 사업자번호가 저장되었습니다.');
     } else {
-      showToast('❌ 저장 실패: ' + ((data && data.error) || '알 수 없는 오류'), true);
+      showToast(_asFail('저장 실패', data), true);
     }
   } catch (e) {
-    showToast('❌ 저장 오류: ' + e.message, true);
+    showToast(_asFail('저장 실패', e), true);
   }
 }
 
@@ -570,7 +576,7 @@ async function loadAiSamples() {
     _smpBadge(j);
     _rtLoadStats();  // 자동분류 정확도(지연·fail-soft — 구백엔드면 안내만)
   } catch (e) {
-    var msg = '<div class="as-smpload">불러오지 못했습니다: ' + escHtml(e.message) + '</div>';
+    var msg = '<div class="as-smpload">' + escHtml(_asFail('불러오지 못했습니다', e)) + '</div>';
     rc.innerHTML = msg;
     var rv = document.getElementById('asSmpReview');
     if (rv) rv.innerHTML = msg;
@@ -641,7 +647,7 @@ async function loadInspectMessages() {
     });
     _setNavBadge('inspectmsg', _imsgKinds.length + '종', '');
   } catch (e) {
-    box.innerHTML = '<div class="as-smpload">불러오지 못했습니다: ' + escHtml(e.message) + '</div>';
+    box.innerHTML = '<div class="as-smpload">' + escHtml(_asFail('불러오지 못했습니다', e)) + '</div>';
   }
 }
 
@@ -672,8 +678,8 @@ async function saveInspectMessages() {
     if (msg) { msg.textContent = '✅ 저장했습니다.'; setTimeout(function () { msg.textContent = ''; }, 2500); }
     showToast('✅ 안내문구를 저장했습니다.');
   } catch (e) {
-    if (msg) msg.textContent = '❌ 저장 실패: ' + e.message;
-    showToast('❌ 저장 실패: ' + e.message, true);
+    if (msg) msg.textContent = _asFail('저장 실패', e);
+    showToast(_asFail('저장 실패', e), true);
   }
 }
 
@@ -699,7 +705,7 @@ async function _rtLoadStats() {
         ? '일치율이 95% 이상입니다 — Railway 에서 <code>AUTO_FILE_ROUTE=auto</code> 전환을 검토할 수 있습니다(전환은 사람이 결정).'
         : '미탐·상이 건의 실물을 위 판별 예시에 추가하면 일치율이 올라갑니다(수동 분류 완료 팝업의 등록 제안 이용).');
   } catch (e) {
-    el.textContent = '통계를 불러오지 못했습니다: ' + e.message;
+    el.textContent = _asFail('통계를 불러오지 못했습니다', e);
   }
 }
 
@@ -730,7 +736,7 @@ async function uploadAiSample(kind, key, input) {
     showToast('✅ 예시이미지가 추가되었습니다.');
     loadAiSamples();
   } catch (e) {
-    showToast('❌ 등록 실패: ' + e.message, true);
+    showToast(_asFail('등록 실패', e), true);
   } finally { input.value = ''; }
 }
 
@@ -746,7 +752,7 @@ async function clearAiSample(kind, key, idx) {
     showToast('제거했습니다.');
     loadAiSamples();
   } catch (e) {
-    showToast('❌ 제거 실패: ' + e.message, true);
+    showToast(_asFail('제거 실패', e), true);
   }
 }
 
@@ -762,9 +768,9 @@ function _homeBannerHtml() {
     '<div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap"><div style="width:216px;height:48px;border:1px dashed #CBD5E1;border-radius:8px;overflow:hidden;background:#F8FAFC;display:grid;place-items:center"><img id="rvHomeBannerPreview" alt="배너 미리보기" style="display:none;width:100%;height:100%;object-fit:cover"><span id="rvHomeBannerEmpty" style="font-size:.7rem;color:#94A3B8">이미지 없음</span></div><div style="flex:1;min-width:220px"><label class="as-btn" for="rvHomeBannerFile">이미지 첨부</label><input class="as-file" id="rvHomeBannerFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" onchange="uploadReviewerHomeBanner(this)"><div style="font-size:.7rem;color:#94A3B8;margin-top:6px">PNG, JPG, WebP, GIF · 최대 5MB</div><input id="rvHomeBannerUrl" type="url" maxlength="2048" placeholder="https:// 클릭 시 새 창으로 열 URL" style="margin-top:10px;width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #D1D5DB;border-radius:7px;font:inherit;font-size:.78rem"><label style="display:flex;align-items:center;gap:6px;font-size:.78rem;color:var(--t2);margin-top:10px"><input id="rvHomeBannerActive" type="checkbox"> 배너 노출</label><button class="as-btn" style="margin-top:10px;background:#007aff;color:#fff;border-color:#007aff" onclick="saveReviewerHomeBanner()">저장</button></div></div></div>';
 }
 function _setHomeBannerPreview(url) { var img=document.getElementById('rvHomeBannerPreview'), empty=document.getElementById('rvHomeBannerEmpty'); if(!img||!empty)return; img.src=url||''; img.style.display=url?'':'none'; empty.style.display=url?'none':''; }
-async function loadReviewerHomeBanner() { if(!document.getElementById('rvHomeBannerUrl'))return; try { var j=await _get('homeBanner'),b=(j&&j.banner)||{}; document.getElementById('rvHomeBannerUrl').value=b.clickUrl||''; document.getElementById('rvHomeBannerActive').checked=!!b.active; window._rvHomeBannerImageUrl=b.imageUrl||''; _setHomeBannerPreview(b.imageUrl||''); } catch(e){showToast('배너 설정을 불러오지 못했습니다: '+e.message,true);} }
-async function uploadReviewerHomeBanner(input) { var file=input&&input.files&&input.files[0]; if(!file)return; if(!/^image\/(png|jpeg|webp|gif)$/.test(file.type)||file.size>5*1024*1024){showToast('PNG, JPG, WebP, GIF 파일만 최대 5MB까지 올릴 수 있습니다.',true);input.value='';return;} var data=await new Promise(function(resolve,reject){var r=new FileReader();r.onload=function(){resolve(r.result);};r.onerror=reject;r.readAsDataURL(file);}); try {var j=await _post('guideImage',{imageBase64:data,mimeType:file.type,fileName:'reviewer_home_banner_'+Date.now()+'_'+file.name});if(!j||!j.ok||!j.url)throw new Error((j&&j.error)||'업로드 실패');window._rvHomeBannerImageUrl=j.url;_setHomeBannerPreview(j.url);showToast('배너 이미지를 올렸습니다. 저장하면 반영됩니다.');}catch(e){showToast('이미지 업로드 실패: '+e.message,true);} }
-async function saveReviewerHomeBanner() { try {var j=await _post('homeBannerSave',{active:document.getElementById('rvHomeBannerActive').checked,imageUrl:window._rvHomeBannerImageUrl||'',clickUrl:(document.getElementById('rvHomeBannerUrl').value||'').trim()});if(!j||!j.ok)throw new Error((j&&j.error)||'저장 실패');window._rvHomeBannerImageUrl=j.banner.imageUrl;_setHomeBannerPreview(j.banner.imageUrl);showToast('리뷰홈 배너광고를 저장했습니다.');}catch(e){showToast('배너 저장 실패: '+e.message,true);} }
+async function loadReviewerHomeBanner() { if(!document.getElementById('rvHomeBannerUrl'))return; try { var j=await _get('homeBanner'),b=(j&&j.banner)||{}; document.getElementById('rvHomeBannerUrl').value=b.clickUrl||''; document.getElementById('rvHomeBannerActive').checked=!!b.active; window._rvHomeBannerImageUrl=b.imageUrl||''; _setHomeBannerPreview(b.imageUrl||''); } catch(e){showToast(_asFail('배너 설정을 불러오지 못했습니다',e),true);} }
+async function uploadReviewerHomeBanner(input) { var file=input&&input.files&&input.files[0]; if(!file)return; if(!/^image\/(png|jpeg|webp|gif)$/.test(file.type)||file.size>5*1024*1024){showToast('PNG, JPG, WebP, GIF 파일만 최대 5MB까지 올릴 수 있습니다.',true);input.value='';return;} var data=await new Promise(function(resolve,reject){var r=new FileReader();r.onload=function(){resolve(r.result);};r.onerror=reject;r.readAsDataURL(file);}); try {var j=await _post('guideImage',{imageBase64:data,mimeType:file.type,fileName:'reviewer_home_banner_'+Date.now()+'_'+file.name});if(!j||!j.ok||!j.url)throw new Error((j&&j.error)||'업로드 실패');window._rvHomeBannerImageUrl=j.url;_setHomeBannerPreview(j.url);showToast('배너 이미지를 올렸습니다. 저장하면 반영됩니다.');}catch(e){showToast(_asFail('이미지 업로드 실패',e),true);} }
+async function saveReviewerHomeBanner() { try {var j=await _post('homeBannerSave',{active:document.getElementById('rvHomeBannerActive').checked,imageUrl:window._rvHomeBannerImageUrl||'',clickUrl:(document.getElementById('rvHomeBannerUrl').value||'').trim()});if(!j||!j.ok)throw new Error((j&&j.error)||'저장 실패');window._rvHomeBannerImageUrl=j.banner.imageUrl;_setHomeBannerPreview(j.banner.imageUrl);showToast('리뷰홈 배너광고를 저장했습니다.');}catch(e){showToast(_asFail('배너 저장 실패',e),true);} }
 
 function _noticeHtml() {
   return `
@@ -803,7 +809,7 @@ async function loadReviewerNoticesAdmin() {
     _renderReviewerNoticesAdmin(_rvNotices);
     _setNavBadge('notice', String(_rvNotices.length) + '건', _rvNotices.length ? '' : 'warn');
   } catch (err) {
-    wrap.innerHTML = `<div style="text-align:center;color:#EF4444;font-size:.8rem;padding:10px">오류: ${escHtml(err.message)}</div>`;
+    wrap.innerHTML = `<div style="text-align:center;color:#EF4444;font-size:.8rem;padding:10px">${escHtml(_asFail('불러오지 못했습니다', err))}</div>`;
   }
 }
 
@@ -851,7 +857,7 @@ async function saveReviewerNotice() {
     cancelReviewerNoticeEdit();
     loadReviewerNoticesAdmin();
   } catch (err) {
-    showToast("저장 오류: " + err.message, true);
+    showToast(_asFail('저장 실패', err), true);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -903,7 +909,7 @@ async function toggleReviewerNotice(id) {
     showToast(!n.active ? "노출로 변경했습니다" : "숨김으로 변경했습니다");
     loadReviewerNoticesAdmin();
   } catch (err) {
-    showToast("변경 오류: " + err.message, true);
+    showToast(_asFail('변경 실패', err), true);
   }
 }
 
@@ -915,7 +921,7 @@ async function deleteReviewerNotice(id) {
     showToast("공지가 삭제되었습니다");
     loadReviewerNoticesAdmin();
   } catch (err) {
-    showToast("삭제 오류: " + err.message, true);
+    showToast(_asFail('삭제 실패', err), true);
   }
 }
 
@@ -1342,7 +1348,7 @@ async function _wtRenderAddPop(focus) {
     _wtRenderCands();
   } catch (e) {
     var c = document.getElementById('wtAddCands');
-    if (c) c.innerHTML = '<div class="as-wtpicknone">후보 목록을 불러오지 못했습니다: ' + escHtml(e.message) + ' — 이름을 직접 적어 담으세요.</div>';
+    if (c) c.innerHTML = '<div class="as-wtpicknone">' + escHtml(_asFail('후보 목록을 불러오지 못했습니다', e)) + ' · 이름을 직접 적어 담으세요.</div>';
   }
 }
 function _wtAddFilter() { _wtRenderCands(); }
@@ -1575,7 +1581,7 @@ async function wtReloadTriggers() {
     await loadWorktableTemplate();
     _wtRenderTypeModal();
     showToast(_wtTriggers().length ? '조건 목록을 불러왔습니다' : '아직 불러오지 못했습니다 — 잠시 후 다시 시도해 주세요', !_wtTriggers().length);
-  } catch (err) { showToast('불러오기 실패: ' + err.message, true); }
+  } catch (err) { showToast(_asFail('불러오기 실패', err), true); }
 }
 
 /** 입력값을 편집 중 객체에 담는다(다시 그릴 때 값이 날아가지 않게 — 한 벌로 읽는다). */
@@ -1824,7 +1830,7 @@ async function wtLoadSuggested() {
     _wtTpl.core = s.slice();
     _wtSyncColumns();
     showToast(s.length + '개 열을 불러왔습니다 — 확인 후 저장하세요');
-  } catch (e) { showToast('불러오기 실패: ' + e.message, true); }
+  } catch (e) { showToast(_asFail('불러오기 실패', e), true); }
 }
 
 async function loadWorktableTemplate() {
@@ -1850,7 +1856,7 @@ async function loadWorktableTemplate() {
     _wtDirty(false);
   } catch (e) {
     var box = document.getElementById('wtColList');
-    if (box) box.innerHTML = '<div class="as-wtempty">표준 열을 불러오지 못했습니다: ' + escHtml(e.message) + '</div>';
+    if (box) box.innerHTML = '<div class="as-wtempty">' + escHtml(_asFail('표준 열을 불러오지 못했습니다', e)) + '</div>';
   }
 }
 
@@ -1890,7 +1896,7 @@ async function wtRestoreTemplate(i) {
     var j = await _wtFetch(WT_EP.template, { restore: x.at });
     _wtApplySaved(j.data);
     showToast('되돌렸습니다 (공통 ' + ((_wtTpl.core || []).length) + '개)');
-  } catch (e) { showToast('되돌리기 실패: ' + e.message, true); }
+  } catch (e) { showToast(_asFail('되돌리기 실패', e), true); }
 }
 
 /** 저장·복구 응답을 화면에 반영 — 두 경로가 같은 것을 쓴다(사본 금지). */
@@ -1944,7 +1950,7 @@ async function wtSaveTemplate() {
     }
     _wtApplySaved(j.data);
     showToast('작업표 표준 열을 저장했습니다 (' + (_wtTpl.core || []).length + '개)');
-  } catch (e) { showToast('저장 실패: ' + e.message, true); }
+  } catch (e) { showToast(_asFail('저장 실패', e), true); }
 }
 
 /* ── 헤더 학습 리포트(펼칠 때 1회 로드 — 설정 화면을 열 때마다 무거운 집계를 돌리지 않는다) ── */
@@ -1964,7 +1970,7 @@ async function wtToggleReport() {
     await _wtEnsureStats();
     _wtRenderReport(_wtStats);
   } catch (e) {
-    box.innerHTML = '<div class="as-wtempty">리포트를 불러오지 못했습니다: ' + escHtml(e.message) + '</div>';
+    box.innerHTML = '<div class="as-wtempty">' + escHtml(_asFail('리포트를 불러오지 못했습니다', e)) + '</div>';
   }
 }
 
@@ -2091,7 +2097,7 @@ async function reviewTypeCleanupRun(dryRun) {
       _setNavBadge('reviewtype', '완료');
     }
   } catch (e) {
-    out.innerHTML = '<span style="color:#B42318">실패: ' + escHtml(e.message) + '</span>';
+    out.innerHTML = '<span style="color:#B42318">' + escHtml(_asFail('실패', e)) + '</span>';
   }
 }
 
@@ -2170,7 +2176,7 @@ async function deliveryCleanupRun(dryRun) {
       _setNavBadge('deliverycleanup', '완료');
     }
   } catch (e) {
-    out.innerHTML = '<span style="color:#B42318">실패: ' + escHtml(e.message) + '</span>';
+    out.innerHTML = '<span style="color:#B42318">' + escHtml(_asFail('실패', e)) + '</span>';
   }
 }
 
@@ -2244,7 +2250,7 @@ async function managerCleanupRun(dryRun) {
       _setNavBadge('managercleanup', '완료');
     }
   } catch (e) {
-    out.innerHTML = '<span style="color:#B42318">실패: ' + escHtml(e.message) + '</span>';
+    out.innerHTML = '<span style="color:#B42318">' + escHtml(_asFail('실패', e)) + '</span>';
   }
 }
 
@@ -2345,7 +2351,7 @@ async function captureLinkRun(dryRun) {
       _setNavBadge('capturelink', (j.linked || 0) + '건 연결');
     }
   } catch (e) {
-    out.innerHTML = '<span style="color:#B42318">실패: ' + escHtml(e.message) + '</span>';
+    out.innerHTML = '<span style="color:#B42318">' + escHtml(_asFail('실패', e)) + '</span>';
   } finally {
     if (applyBtn) applyBtn.disabled = false;
     if (prevBtn) prevBtn.disabled = false;
@@ -2414,7 +2420,7 @@ async function saveGateCriteria() {
     if (msg) { msg.textContent = '저장했습니다'; msg.style.color = '#0F7B4F'; }
     loadGateCriteria();
   } catch (e) {
-    if (msg) { msg.textContent = '실패: ' + (e.message || e); msg.style.color = '#B42318'; }
+    if (msg) { msg.textContent = _asFail('실패', e); msg.style.color = '#B42318'; }
   }
 }
 
@@ -2471,7 +2477,7 @@ async function loadStaffNotices() {
     const live = _snNotices.filter(n => n.is_active && new Date(n.expires_at) > new Date()).length;
     _setNavBadge('staffnotice', live ? (live + '건') : '없음', '');
   } catch (err) {
-    wrap.innerHTML = `<div style="text-align:center;color:#EF4444;font-size:.8rem;padding:10px">오류: ${escHtml(err.message)}</div>`;
+    wrap.innerHTML = `<div style="text-align:center;color:#EF4444;font-size:.8rem;padding:10px">${escHtml(_asFail('불러오지 못했습니다', err))}</div>`;
   }
 }
 
@@ -2568,7 +2574,7 @@ async function saveStaffNotice() {
     cancelStaffNoticeEdit();
     loadStaffNotices();
   } catch (err) {
-    showToast("저장 오류: " + err.message, true);
+    showToast(_asFail('저장 실패', err), true);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -2582,7 +2588,7 @@ async function deleteStaffNotice(id) {
     showToast("공지를 삭제했습니다");
     loadStaffNotices();
   } catch (err) {
-    showToast("삭제 오류: " + err.message, true);
+    showToast(_asFail('삭제 실패', err), true);
   }
 }
 

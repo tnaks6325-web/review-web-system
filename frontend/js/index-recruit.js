@@ -5,6 +5,13 @@
  * ★ 두 네임스페이스는 **경로 모양이 동일**해서 베이스 문자열만 갈아끼우면 된다 —
  *   이 파일을 포크하지 않고 두 화면이 같은 발행·수정 로직을 쓰는 유일한 방법.
  */
+// 결정 472: 실패 문장은 api.js apiFailText 한 벌(「앞말 — 쉬운 이유 (원래 코드)」) — 없으면(검사 샌드박스 등) 「앞말 — 원문」
+function _irFail(p, src, fb) {
+  if (typeof apiFailText === 'function') return apiFailText(p, src, fb);
+  var m = src == null ? '' : (typeof src === 'string' ? src : (src.message || src.error || '')); m = m || fb || '';
+  return p ? p + (m ? ' — ' + m : '') : String(m);
+}
+
 function _campApi(path) {
   const configured = (typeof window !== 'undefined' && window.CAMPAIGN_ADMIN_API) || '';
   const onWorkdesk = typeof location !== 'undefined' && /^\/workdesk(?:\/|$)/.test(location.pathname || '');
@@ -292,7 +299,7 @@ async function toggleCampFlag(campId, kind, on) {
     showToast(on ? "🔥 인기 설정 — 최근 1일 일반 모집 제출완료 1건당 인기 1건 참여 조건이 적용됩니다" : "인기 설정을 해제했습니다",
       "success");
   } catch (e) {
-    showToast("설정 실패: " + e.message, "error");
+    showToast(_irFail("설정 실패", e), "error");
   }
 }
 
@@ -346,7 +353,7 @@ async function toggleRecruitPublish(id, checked, inputEl) {
     showToast(checked ? "공고를 게시했습니다." : "공고 게시를 중단했습니다.", "success");
     loadRecruitList();
   } catch (e) {
-    showToast("상태 변경 실패: " + e.message, "error");
+    showToast(_irFail("상태 변경 실패", e), "error");
     if (inputEl) { inputEl.checked = !checked; inputEl.disabled = false; }
   }
 }
@@ -419,7 +426,7 @@ async function loadRecruitTabOptions() {
     _rfRepopulateLinkedSelects();
   } catch(e) {
     console.warn("[recruit] 탭 옵션 로드 실패:", e);
-    _rfTabsErr = (e && e.message) || "불러오기 실패";
+    _rfTabsErr = _irFail("", e, "불러오지 못했어요.");
     /* API 실패 시 DOM fallback */
     const rows = document.querySelectorAll("[data-tabkey]");
     const seen = new Set();
@@ -2192,7 +2199,7 @@ async function _igUpload(field, file) {
     _igSay(field, _igBusy() ? "사진을 올리는 중…" : "사진이 추가되었습니다.", _igBusy() ? "warn" : "ok");
   } catch (e) {
     item.state = "bad";
-    _igSay(field, "사진을 올리지 못했어요 (" + e.message + ") — ✕로 빼고 다시 넣어주세요.", "bad");
+    _igSay(field, _irFail("사진을 올리지 못했어요", e) + " · ✕로 빼고 다시 넣어주세요.", "bad");
   }
   _igRender(field);
   _onPreviewInput();
@@ -4340,7 +4347,7 @@ async function _rcpApply() {
     _rcpRender();
     _rcpSay(j.noop ? "이미 반영돼 있어요." : (j.notice || "영수증을 반영했어요.") + (items ? "" : " — 창을 닫고 다시 열면 사진 목록이 새로 보여요."), "ok");
   } catch (err) {
-    if (alive()) { st.applying = false; _rcpSay(String(err && err.message || err), "bad"); _rcpRender(); }
+    if (alive()) { st.applying = false; _rcpSay(_irFail("", err), "bad"); _rcpRender(); }
   } finally {
     st.applying = false;                                       // 이 요청의 상태 객체(창이 바뀌었으면 이미 버려진 것)
     if (ctx.win === _rcpWin && ctx.id === _recruitEditId) { const cur = _rcp; if (cur) cur.applying = false; _rcpLockSave(false); _rcpRender(); }   // 같은 창(성공으로 칸 상태가 새로 세워진 경우 포함)
@@ -4820,7 +4827,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
     } catch(e) {
       // ★ B1: 로드 실패 상태에서 저장하면 참여형 필드가 미복원 기본값으로 덮일 수 있음 → 저장 시 참여형 필드 미전송 플래그
       window._recruitEditLoadFailed = true;
-      showToast("공고 데이터 로드 실패: " + e.message, "error");
+      showToast(_irFail("공고 데이터를 불러오지 못했습니다", e), "error");
     }
   } else {
     titleEl.innerHTML = `<i class="fas fa-bullhorn"></i> 모집공고 설정`;
@@ -4997,7 +5004,7 @@ async function fetchProductInfo(opts) {
     const nEl = document.getElementById("rf_product_name");
     const pEl = document.getElementById("rf_price");
     const hasBase = !!((nEl && nEl.value) || (pEl && pEl.value));
-    showToast(hasBase ? "상품정보 자동수집 실패 — 작업오더에 입력된 상품명/가격을 유지합니다." : ("오류: " + e.message), true);
+    showToast(hasBase ? "상품정보 자동수집 실패 — 작업오더에 입력된 상품명/가격을 유지합니다." : _irFail("상품 정보를 가져오지 못했습니다", e, "수동으로 입력해 주세요."), true);
   }
 }
 
@@ -5749,7 +5756,7 @@ async function _uploadImageToProxy(file, prefix) {
     // 절대 프록시 URL — 프론트(pages.dev)와 API(railway) 오리진이 달라 절대 URL이어야 카드에 뜬다
     return j.url;
   } catch (e) {
-    showToast("사진 업로드 실패: " + e.message, "error");
+    showToast(_irFail("사진 업로드 실패", e), "error");
     return "";
   }
 }
@@ -5801,7 +5808,7 @@ async function fetchCampThumbFromUrl() {
     showToast("썸네일이 등록되었습니다.", "success");
     _onPreviewInput();
   } catch (e) {
-    showToast("썸네일 수집 실패: " + e.message, "error");
+    showToast(_irFail("썸네일 수집 실패", e), "error");
   }
 }
 
@@ -5962,7 +5969,7 @@ async function _ccLogLoad() {
   } catch (error) {
     if (seq !== _ccLogSeq || _ccMode !== "log") return;
     _ccLogBusy = false;
-    if (body) body.innerHTML = `<div class="cc-empty cc-error">로그를 불러오지 못했습니다 — ${_ccLogEsc(error.message)}<br><button class="cc-small-btn" onclick="_ccLogLoad()">다시 시도</button></div>`;
+    if (body) body.innerHTML = `<div class="cc-empty cc-error">${_ccLogEsc(_irFail("로그를 불러오지 못했습니다", error))}<br><button class="cc-small-btn" onclick="_ccLogLoad()">다시 시도</button></div>`;
   }
 }
 async function _ccLogMore() {
@@ -5980,7 +5987,7 @@ async function _ccLogMore() {
     if (added.length) _ccLogAfterGrow();
   } catch (error) {
     if (seq !== _ccLogSeq || _ccMode !== "log") return;
-    _ccLogBusy = false; _ccLogErr = error.message || "조회 실패"; _ccLogPaintFoot();
+    _ccLogBusy = false; _ccLogErr = _irFail("", error, "조회하지 못했어요."); _ccLogPaintFoot();
   }
 }
 function _ccLogTake(result) {
@@ -6102,7 +6109,7 @@ async function campBlogApprove(idx) {
     showToast("승인했습니다 — 블로거에게 안내가 전송됐어요", "success");
     await _loadCampControl(_bqCampId);
     if (typeof loadRecruitList === "function") loadRecruitList();   // 카드 배지 갱신
-  } catch (e) { showToast("승인 실패: " + e.message, "error"); }
+  } catch (e) { showToast(_irFail("승인 실패", e), "error"); }
 }
 function campBlogRejectOpen(idx) {
   const box = document.getElementById("bqRejectBox_" + idx);
@@ -6122,7 +6129,7 @@ async function campBlogReject(idx) {
     showToast("반려했습니다 — 사유가 블로거에게 전달됐어요", "success");
     await _loadCampControl(_bqCampId);
     if (typeof loadRecruitList === "function") loadRecruitList();
-  } catch (e) { showToast("반려 실패: " + e.message, "error"); }
+  } catch (e) { showToast(_irFail("반려 실패", e), "error"); }
 }
 
 /** 🧩 관제 옵션별 현황표(061 3단계): 옵션 뷰(정원·상태) + 신청행 기반 오늘 집계.
@@ -6535,7 +6542,7 @@ async function _loadCampControl(campId) {
     _campBindPurposeButtons(body);
   } catch (e) {
     if (manageSeq !== _ccManageSeq || _ccMode !== "manage" || String(campId) !== String(_ccCampId)) return;
-    body.innerHTML = `<div style="padding:24px;text-align:center;color:#DC2626">불러오기 실패: ${String(e.message).replace(/</g, "&lt;")}</div>`;
+    body.innerHTML = `<div style="padding:24px;text-align:center;color:#DC2626">${String(_irFail("불러오기 실패", e)).replace(/</g, "&lt;")}</div>`;
   }
 }
 
@@ -6555,7 +6562,7 @@ async function campManualConfirm(campId, appId, hasLate) {
     showToast(j.already ? "이미 구매확인된 신청입니다." : "구매확인되었습니다.", "success");
     await _loadCampControl(campId);
   } catch (e) {
-    showToast("구매확인 실패: " + e.message, "error");
+    showToast(_irFail("구매확인 실패", e), "error");
   }
 }
 
@@ -6573,7 +6580,7 @@ async function campDismiss(campId, appId) {
     showToast(j.already ? "이미 취소확정된 신청입니다." : "취소 확정되었습니다.", "success");
     await _loadCampControl(campId);
   } catch (e) {
-    showToast("취소확정 실패: " + e.message, "error");
+    showToast(_irFail("취소확정 실패", e), "error");
   }
 }
 
@@ -6742,7 +6749,7 @@ async function saveRecruitPostImpl() {
       || window._recruitEditLoaded?.work_detail?.dualChannelProduct) {
     try { _rfDualProduct = rfDualSaveProduct(); }
     catch (e) {
-      _rfSaveBlocked("동시진행 공고를 저장할 수 없습니다 — " + ((e && e.message) || "두 구매처 입력을 확인해주세요."));
+      _rfSaveBlocked(_irFail("동시진행 공고를 저장할 수 없습니다", e, "두 구매처 입력을 확인해주세요."));
       return;
     }
   }
@@ -7021,7 +7028,7 @@ async function saveRecruitPostImpl() {
      (서버 dualChannelSettings.normalizeCampaignSettings 계약 · 선택지 표는 빈 배열). 어긋나면 보내지 않는다. */
   if (_rfDualProduct) {
     try { rfDualApplyToPayload(payload, _rfDualProduct); }
-    catch (e) { _rfSaveBlocked("동시진행 공고를 저장할 수 없습니다 — " + ((e && e.message) || "두 구매처 입력을 확인해주세요.")); return; }
+    catch (e) { _rfSaveBlocked(_irFail("동시진행 공고를 저장할 수 없습니다", e, "두 구매처 입력을 확인해주세요.")); return; }
   }
 
   /* ★ 양방향 5단계(사용자 확정 D3): 리뷰오더와 맞춰지는 공고의 결제금액·리뷰비는 리뷰어 화면과 리뷰오더까지 바로 바뀐다 — 저장 전에 확인받는다. */
@@ -7210,7 +7217,7 @@ async function saveRecruitPostImpl() {
   } catch(e) {
     /* ★ 실패는 자동으로 사라지지 않는다 — 모달을 열어 둔 채 사유를 남긴다.
        (토스트로 내보내면 모달 덮개 아래로 깔려 "아무 반응 없음"이 된다) */
-    _rfSaveBlocked("저장하지 못했습니다 — " + (e && e.message ? e.message : "잠시 후 다시 시도해주세요"));
+    _rfSaveBlocked(_irFail("저장하지 못했습니다", e, "잠시 후 다시 시도해주세요"));
   } finally {
     if (!_ok) {
       btn.disabled = false;
@@ -7229,8 +7236,7 @@ async function saveRecruitPost() {
     if (typeof recruitSaveBlockClear === "function") recruitSaveBlockClear();
     return await saveRecruitPostImpl();
   } catch (e) {
-    const reason = e && e.message ? e.message : '알 수 없는 저장 전 오류';
-    _rfSaveBlocked(`저장 전 처리 중 오류가 발생했습니다: ${reason}`);
+    _rfSaveBlocked(_irFail('저장 전 처리 중 오류가 발생했습니다', e));
     console.error('[recruit] save preflight failed', e);
   }
 }
@@ -7250,7 +7256,7 @@ async function deleteRecruitPost(id, title) {
     showToast("공고가 삭제되었습니다.", "success");
     loadRecruitList();
   } catch(e) {
-    showToast("삭제 실패: " + e.message, "error");
+    showToast(_irFail("삭제 실패", e), "error");
   }
 }
 

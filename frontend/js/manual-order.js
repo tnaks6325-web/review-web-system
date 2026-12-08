@@ -72,6 +72,14 @@
     try { if (typeof window.toast === 'function') { window.toast(m); return; } } catch (_) {}
     try { console.info('[ManualOrder] ' + m); } catch (_) {}
   }
+  // 결정 472: 실패 문장은 api.js apiFailText 한 벌(「앞말 — 쉬운 이유 (원래 코드)」) — 없으면(검사 샌드박스 등) 「앞말 — 원문」
+  function _moFail(p, src, fb) {
+    if (typeof apiFailText === 'function') return apiFailText(p, src, fb);
+    var m = src == null ? '' : (typeof src === 'string' ? src : (src.message || src.error || '')); m = m || fb || '';
+    return p ? p + (m ? ' — ' + m : '') : String(m);
+  }
+  // 결정 472: 실패는 작업보드 오류 창([확인]을 눌러야 닫힘 · [오류 내용 복사]) — 없는 화면은 종전 alert
+  function _moErr(m) { if (typeof window.toastErr === 'function') return window.toastErr(String(m == null ? '' : m)); alert(m); }
   const sleep = ms => new Promise(res => setTimeout(res, ms));
 
   let CTX = null;      // { sheetId, tabName, gid, campaignId, title, view:'table'|'result', apps, retry }
@@ -582,7 +590,7 @@
       if (!CTX) return;   // 기다리는 사이 창을 닫았다
       if (!r || !r.ok) {
         // 나누기 실패 — 값을 지어내지 않는다. 그 줄에 이유를 남기고, 칸을 벗어나거나 고치면 다시 나눈다.
-        part.forEach((row, j) => { row.parsing = false; if (row.ver !== vers[j]) return; row.netErr = '나누기 실패: ' + ((r && r.error) || '오류'); row.ok = false; row.done = row.ver; });
+        part.forEach((row, j) => { row.parsing = false; if (row.ver !== vers[j]) return; row.netErr = _moFail('나누기 실패', r); row.ok = false; row.done = row.ver; });
         continue;
       }
       // ★ 결정 211: 공고 화면 경로(campaignId)는 신청 선택이 옵션을 정하므로 상품 칸을 띄우지 않는다. 남은 자리는 늘 최신 응답으로.
@@ -1507,7 +1515,7 @@
       const shrunk = await shrink(file);
       if (sl.capJob === job) { sl.capBusy = false; sl.capJob = null; }
       if (list.indexOf(row) < 0 || !CTX) return;   // 그사이 줄을 지웠거나 창을 닫았다
-      if (!shrunk || !shrunk.base64) { alert('이미지를 읽지 못했습니다.'); paint(); return; }
+      if (!shrunk || !shrunk.base64) { _moErr('이미지를 읽지 못했습니다.'); paint(); return; }
       const b64 = shrunk.base64;
       sl.capture = { base64: b64, mime: shrunk.mime };
       row.productWarn = null;   // 캡처가 바뀌면 상품 확인 이유도 다시 판정한다(결정 236)
@@ -1688,10 +1696,10 @@
               out.okCount = out.results.filter(r => r && r.ok).length;
               out.failCount = out.results.length - out.okCount;
             } else {
-              alert('다시 접수 실패: ' + ((out2 && (out2.error || out2.needConfirm)) || '오류') + '\n(처음 접수된 건은 그대로입니다)'
-                + (out2 && out2.needConfirm === 'product_check' ? '\n상품 확인이 필요한 건입니다 — 그 줄만 다시 붙여넣어 제출하면 확인창이 뜹니다.' : ''));
+              _moErr(_moFail('다시 접수 실패(처음 접수된 건은 그대로예요)', out2 && (out2.error ? out2 : { error: out2.needConfirm || '' }),
+                out2 && out2.needConfirm === 'product_check' ? '상품 확인이 필요한 건이에요. 그 줄만 다시 붙여넣어 제출하면 확인창이 떠요.' : ''));
             }
-          } catch (e) { alert('다시 접수 실패: ' + e.message + '\n(처음 접수된 건은 그대로입니다)'); }
+          } catch (e) { _moErr(_moFail('다시 접수 실패(처음 접수된 건은 그대로예요)', e)); }
         }
       }
     } catch (e) { out = { ok: false, error: e.message }; }
@@ -1700,7 +1708,7 @@
       BUSY = false;
       if (btn) { btn.disabled = false; btn.textContent = targets.length + '건 제출'; }
       // ★ 결정 344: 동시진행 작업 등 서버가 막은 이유는 서버 문구 그대로 보여준다
-      alert('제출 실패: ' + ((out && out.error) || '오류'));
+      _moErr(_moFail('제출 실패', out));
       return;
     }
 
@@ -1754,7 +1762,7 @@
         });
         res.captureAttached = !!(up && up.ok);
         if (!res.captureAttached) {
-          (res.warnings = res.warnings || []).push('구매캡쳐 첨부 실패: ' + ((up && up.error) || '알 수 없는 오류'));
+          (res.warnings = res.warnings || []).push(_moFail('구매캡처 첨부 실패', up));
         }
       } catch (e) {
         res.captureAttached = false;
@@ -2152,7 +2160,7 @@
       }
       return `<div class="mo-res no"><span class="ci"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i></span><div>
         <div class="t">${esc(r.name || '')} — 실패</div>
-        <div class="s">${esc(r.error || '알 수 없는 오류')}</div></div></div>`;
+        <div class="s">${esc(_moFail('', r))}</div></div></div>`;
     }).join('');
     shell(`
         ${rows}

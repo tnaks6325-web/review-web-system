@@ -1281,10 +1281,18 @@
       if (typeof window.loadRecruitList === 'function') await window.loadRecruitList();
       else if (typeof window.loadRecruitPreview === 'function') await window.loadRecruitPreview();
     } catch (e) {
-      _toast(e.message, true);
+      _toast(_ccFail(archived ? '보관하지 못했습니다' : '보관을 해제하지 못했습니다', e), true);
     }
   }
 
+  // 결정 472: 실패 문장은 api.js apiFailText 한 벌(「앞말 — 쉬운 이유 (원래 코드)」) — 없으면(검사 샌드박스 등) 「앞말 — 원문」
+  function _ccFail(p, src, fb) {
+    if (typeof apiFailText === 'function') return apiFailText(p, src, fb);
+    var m = src == null ? '' : (typeof src === 'string' ? src : (src.message || src.error || '')); m = m || fb || '';
+    return p ? p + (m ? ' — ' + m : '') : String(m);
+  }
+  // 결정 472: 실패 alert 도 작업보드 오류 창으로 — 없는 화면은 종전 alert
+  function _ccErr(m) { if (typeof window !== 'undefined' && typeof window.toastErr === 'function') return window.toastErr(String(m == null ? '' : m)); alert(m); }
   function _toast(msg, isErr) {
     _injectStyles();
     // 결정 469: 직원 작업보드에 실려 있으면 실패는 그 화면의 오류 창 한 벌로([확인]을 눌러야 닫힘)
@@ -1481,7 +1489,7 @@
       } else {
         _toast((j && j.hint) || '상품 정보를 가져오지 못했습니다. 수동 입력하세요.', true);
       }
-    } catch (e) { _toast('가져오기 실패: ' + e.message, true); }
+    } catch (e) { _toast(_ccFail('가져오기 실패', e), true); }
   }
 
   async function openAdminEdit(id) {
@@ -1496,7 +1504,7 @@
       if (!r.ok || !j.ok) throw new Error(j.error || '조회 실패');
       data = j.data;
     } catch (e) {
-      _toast('공고 조회 실패: ' + e.message, true);
+      _toast(_ccFail('공고 조회 실패', e), true);
       return;
     }
     // 공개 화이트리스트 응답(sort_order 없음) = 토큰 만료/무효 — 부분 프리필로 저장하면 오염되므로 차단
@@ -1592,7 +1600,7 @@
       _toast('저장되었습니다 — 관리자 대시보드와 동기화 완료. [닫기]로 닫으세요.');
       if (typeof _onNeedRefresh === 'function') { try { _onNeedRefresh(); } catch (_) { /* noop */ } }
     } catch (e) {
-      _toast(e.message, true);
+      _toast(_ccFail('저장 실패', e), true);
     } finally {
       btn.disabled = false; btn.textContent = '저장';
     }
@@ -1628,7 +1636,7 @@
           .forEach(b => { b.classList.toggle('on', on === true); b.textContent = on ? '🔥 ON' : '🔥 OFF'; });
       }
     } catch (e) {
-      alert('인기 설정 실패: ' + (e && e.message ? e.message : e));
+      _ccErr(_ccFail('인기 설정 실패', e));
     }
   }
 
@@ -1712,7 +1720,7 @@
 
   /** 공고 id로 외부모집 수동제출 모달 열기(카드 칩·로그 팝업 공용) */
   async function openManualOrder(id) {
-    if (!window.ManualOrder) { alert('수동제출 모듈을 불러오지 못했습니다. 새로고침해 주세요.'); return; }
+    if (!window.ManualOrder) { _ccErr('수동제출 모듈을 불러오지 못했습니다 — 새로고침해 주세요.'); return; }
     const tok = _realAdminTok();
     if (!tok) { alert('관리자 로그인이 필요합니다.'); return; }
     // 공개 목록 응답엔 연결 탭이 없다 → 관리자 조회로 보충(작업보드 바로가기와 같은 헬퍼)

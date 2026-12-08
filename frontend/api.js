@@ -740,6 +740,20 @@ function apiFailReason(src) {
   if (ko(errStr)) return { text: errStr, code: '' };
   if (ko(msg)) return { text: String(msg).trim(), code: isCode(errStr) ? errStr : '' };
   if (isCode(errStr)) return { text: API_ERROR_CODE_TEXT[errStr] || '', code: errStr };
+  // ★ 결정 472 — 던져진 오류에 코드가 실려 온 것(`throw new Error(j.error)` → message 'row_not_found')도 같은 표로
+  if (!errStr && isCode(String(msg).trim())) { const c = String(msg).trim(); return { text: API_ERROR_CODE_TEXT[c] || '', code: c }; }
+  // ★ 결정 472 — 「HTTP 500」처럼 상태 번호만 온 것: 번호의 뜻은 정해져 있으므로 쉬운 말로(번호는 작게 남긴다)
+  const httpM = /^HTTP\s?(\d{3})$/i.exec(String(msg || errStr || '').trim());
+  if (httpM) {
+    const n = +httpM[1];
+    const t = n === 401 ? '로그인이 끊겼어요. 다시 로그인한 뒤 해 주세요.'
+      : n === 403 ? '이 일을 할 권한이 없어요.'
+      : n === 404 ? '찾지 못했어요. 새로고침한 뒤 다시 해 주세요.'
+      : n === 413 ? '보내는 내용이 너무 커요. 크기를 줄여 다시 해 주세요.'
+      : n === 429 ? '요청이 너무 잦아요. 잠시 후 다시 해 주세요.'
+      : n >= 500 ? '서버에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요.' : '';
+    return { text: t, code: 'HTTP ' + n };
+  }
   // 던져진 오류(Failed to fetch · Unexpected token '<' · AbortError)나 영어 문장 — 결정 359 의 쉬운 말로
   const raw = String(msg || errStr || '').trim();
   if (!raw && !src.name && src.networkError !== true && src.timeout !== true) return { text: '', code: '' };
@@ -747,6 +761,19 @@ function apiFailReason(src) {
   if (friendly && friendly !== '\u0000') return { text: friendly, code: '' };
   // 쉬운 말로 못 바꾸는 영어(「HTTP 200」 등) — 「서버 문제」라고 지어내지 않고 이유 없이 원문만 작게
   return { text: '', code: raw.slice(0, 60) };
+}
+
+/**
+ * 결정 469·470 — 실패 문장 한 벌: 「앞말 — 이유 (원래 코드)」. 작업보드(`_wdFail`)와 그 화면이 싣는 모듈(설정·모집계획·모집공고·문의·수동제출 …)이 함께 쓴다.
+ * 이유가 없으면 앞말만(모르는 영어를 「서버 문제」로 지어내지 않는다) · 앞말도 없으면 「처리하지 못했어요…」.
+ */
+function apiFailText(prefix, src, fallbackReason) {
+  const f = apiFailReason(src);
+  const p = String(prefix || '').replace(/[\s:—\-]+$/, '');
+  let why = f.text || fallbackReason || '';
+  // 모듈이 서버 이유 없을 때 던지는 대신 말(「저장 실패」「업로드 실패」)은 앞말과 겹치므로 이유로 쓰지 않는다
+  if (/^[가-힣\s]{0,12}실패$/.test(String(why).trim())) why = fallbackReason && fallbackReason !== why ? fallbackReason : '';
+  return (p && why ? p + ' — ' + why : (p || why || '처리하지 못했어요. 잠시 후 다시 해 주세요.')) + (f.code ? ' (' + f.code + ')' : '');
 }
 
 /**

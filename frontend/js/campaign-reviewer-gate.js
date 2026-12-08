@@ -27,6 +27,14 @@
     if (token) h['Authorization'] = 'Bearer ' + token;
     return h;
   }
+  // 결정 472: 실패 문장은 api.js apiFailText 한 벌(「앞말 — 쉬운 이유 (원래 코드)」) — 없으면(검사 샌드박스 등) 「앞말 — 원문」
+  function _rgFail(p, src, fb) {
+    if (typeof apiFailText === 'function') return apiFailText(p, src, fb);
+    var m = src == null ? '' : (typeof src === 'string' ? src : (src.message || src.error || '')); m = m || fb || '';
+    return p ? p + (m ? ' — ' + m : '') : String(m);
+  }
+  // 결정 472: 실패는 작업보드 오류 창([확인]을 눌러야 닫힘 · [오류 내용 복사]) — 없는 화면은 종전 alert
+  function _rgErr(m) { if (typeof window.toastErr === 'function') return window.toastErr(String(m == null ? '' : m)); alert(m); }
   function _esc(s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -135,7 +143,7 @@
     } catch (e) {
       // ★ 로딩 자리표시자를 깐 화면은 어떤 예외에도 종결시킨다(무한로딩 금지)
       document.getElementById('rgBody').innerHTML =
-        '<div style="padding:24px;text-align:center;color:#b91c1c">' + _esc(e.message || '불러오지 못했습니다')
+        '<div style="padding:24px;text-align:center;color:#b91c1c">' + _esc(_rgFail('불러오지 못했습니다', e))
         + '<br><br><button type="button" class="rg-btn" onclick="ReviewerGate.open(\'' + _esc(campId) + '\')">다시 시도</button></div>';
     }
   }
@@ -258,7 +266,7 @@
       render();
       var more = document.getElementById('rgMore');
       if (more) more.textContent = j.hasMore ? '⚠ 결과가 50건을 넘습니다 — 검색어를 좁혀주세요(전체를 불러오지 않습니다)' : ('검색 결과 ' + (j.total | 0) + '건을 표에 추가했습니다');
-    } catch (e) { alert('검색 실패: ' + (e.message || e)); }
+    } catch (e) { _rgErr(_rgFail('검색 실패', e)); }
   }
 
   async function _apply() {
@@ -281,7 +289,7 @@
       S.items.forEach(function (it) { it.gate = act[it.phone8] || null; });
       render();
       alert('적용했습니다 (차단 ' + ((j.counts || {}).block | 0) + '명 · 허용 예외 ' + ((j.counts || {}).allow | 0) + '명)');
-    } catch (e) { alert('저장 실패: ' + (e.message || e)); }
+    } catch (e) { _rgErr(_rgFail('저장 실패', e)); }
   }
 
   /* [블랙리스트 모두 차단] — 전역 블랙리스트 중 아직 차단/허용 예외가 아닌 인원을 일괄 스테이징.
