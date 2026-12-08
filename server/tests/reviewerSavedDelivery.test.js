@@ -161,7 +161,7 @@ const read = (p) => fs.readFileSync(path.resolve(__dirname, '..', p), 'utf8');
     await sd.remove(A, selfKey, ok.id);
   });
 
-  await test('고치기 — 같은 줄이 바뀐다 · 옛 줄(fold)을 고치면 사용자 줄이 된다', async () => {
+  await test('고치기 — 같은 줄이 바뀐다 · 옛 줄(fold)의 연락처만 고치면 줄은 fold 그대로(명의 확인 근거 불변 — 값을 바꾸는 고치기는 reviewerSavedDeliveryEvidence 가 본다)', async () => {
     const out = await sd.update(A, selfKey, firstId, { recipient: '김민수', phone: '010-1234-5678', address: '서울 강남구 테헤란로 99' });
     const row = out.items.find((i) => i.id === firstId);
     assert.strictEqual(row.address, '서울 강남구 테헤란로 99');
@@ -170,7 +170,7 @@ const read = (p) => fs.readFileSync(path.resolve(__dirname, '..', p), 'utf8');
     const fixed = await sd.update(A, selfKey, old.id, { recipient: '옛받는분', phone: '010-3000-4000', address: '서울 종로구 옛주소 7' });
     assert.strictEqual(fixed.items.find((i) => i.id === old.id).phone, '01030004000');
     const { rows: [src] } = await pool.query('SELECT source FROM reviewer_delivery_addresses WHERE id = $1', [old.id]);
-    assert.strictEqual(src.source, 'user');
+    assert.strictEqual(src.source, 'fold', '결정 474 보강 — fold 줄은 고쳐도 출처가 바뀌지 않는다(바뀌면 승인 증명이 낡아진다)');
     await assert.rejects(() => sd.update(A, selfKey, firstId, { recipient: '옛받는분', phone: '010-3000-4000', address: '서울 종로구 옛주소 7' }), (e) => e.code === 'SAVED_DELIVERY_DUPLICATE');
     await assert.rejects(() => sd.update(A, selfKey, firstId, { recipient: '김*수', phone: '010-1234-5678', address: '서울 강남구 테헤란로 99' }), (e) => e.code === 'MASKED_INFO_REMAINS');
   });

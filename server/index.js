@@ -204,6 +204,8 @@ const REQUIRED_SCHEMA = [
   // 236 — 저장된 배송정보(결정 474). 없으면 구매양식 저장 목록이 42703 으로 비어 보인다 — 칸 없이 서버가 뜨지 않게.
   ['reviewer_delivery_addresses', 'phone'],
   ['reviewer_delivery_addresses', 'scope_key'],
+  ['reviewer_delivery_addresses', 'hidden_at'],
+  ['reviewer_delivery_addresses', 'prior_scope_key'],
   // 193 — 공고 전체 품절 멈춤(결정 259). 작업조건 카드·품절 알림·멈추기가 이 칸을 명시 SELECT/UPDATE 한다(없으면 42703).
   ['recruit_campaigns', 'soldout_paused_at'],
   ['recruit_campaigns', 'soldout_paused_by'],

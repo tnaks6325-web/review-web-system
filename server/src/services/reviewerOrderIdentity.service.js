@@ -944,7 +944,7 @@ async function getParticipationIdentityContext(body, reviewer) {
   let savedDelivery = { ready: false, available: false, max: 5, items: [] };
   try {
     const sd = require('./reviewerSavedDelivery.service');
-    const scopeKey = sd.scopeKeyOf(context.selected);
+    const scopeKey = sd.scopeKeyOf(context.selected, context.owner && context.owner.phone);
     const listed = await sd.listForScope(pool, context.owner.id, scopeKey);
     savedDelivery = { ready: listed.ready, available: !!scopeKey, max: sd.MAX_SAVED, items: listed.items };
   } catch (err) {

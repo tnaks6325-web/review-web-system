@@ -13,6 +13,12 @@
 ALTER TABLE reviewer_delivery_addresses ADD COLUMN IF NOT EXISTS phone      TEXT NOT NULL DEFAULT '';
 ALTER TABLE reviewer_delivery_addresses ADD COLUMN IF NOT EXISTS scope_key  TEXT NOT NULL DEFAULT 'self';
 ALTER TABLE reviewer_delivery_addresses ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+-- ★ 명의 확인 근거(source='fold' 줄)는 리뷰어의 저장 목록 조작(고치기·지우기)으로 흔들리면 안 된다 — 줄을 바꾸거나 지우면 승인 증명(profileHash)이 달라져
+--   이미 받은 승인이 IDENTITY_APPROVAL_STALE 로 거절된다(Codex P2). 그래서 fold 줄은 고치지도 지우지도 않고:
+--   · hidden_at  — 리뷰어가 목록에서 지운(또는 다른 값으로 고쳐서 대체한) fold 줄. 목록·5개 세기에서만 빠지고 명의 확인은 그대로 읽는다.
+--   · prior_scope_key — 정리(fold)가 리뷰어의 사용자 줄을 명의 확인 근거(fold)로 승격하면서 옮기기 전 범위('self' | 'card:<id>'). 되돌리기가 이 값으로 사용자 줄로 되돌린다(NULL = 승격 아님).
+ALTER TABLE reviewer_delivery_addresses ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ;
+ALTER TABLE reviewer_delivery_addresses ADD COLUMN IF NOT EXISTS prior_scope_key TEXT;
 
 DO $$
 BEGIN
