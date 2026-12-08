@@ -126,7 +126,7 @@ const rowOf = (m, md) => {
     await m.win.CampaignDailyPlan.open(FX.qna.campaignId); await tick();
     step(m, '11/18 (수)', -1); step(m, '11/17 (화)', 1); await tick();
     await m.win.CampaignDailyPlan._save(); await tick(40);
-    assert.match(toastText(m), /옮기지 못했습니다: 11\/17은 상품별 하루 건수가 이미 차서/);
+    assert.match(toastText(m), /옮기지 못했습니다(?::| —) 11\/17은 상품별 하루 건수가 이미 차서/);   // 결정 472: 사유 문장 한 벌 — 검사 의미 불변
     assert.match(body(m), /cdp-state">변경</);
     assert.equal(saveBtn(m).disabled, false);
   });
