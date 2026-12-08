@@ -33,7 +33,7 @@ ok('[저장]은 저장 자리가 있고 5개가 안 찼을 때만 — 차면 숨
 ok('줄을 누르면 칸이 채워진다 — 저장 줄과 같은 채움 함수(_sdApply) 한 벌', /_sdApply\(cid, item\.id\)/.test(fn('_sdRecentRowEl')) && /_recentOrders\.find/.test(fn('_sdApply')));
 ok('줄 모양은 저장 줄과 같은 관용(of-order-info-row of-sd-row) · 새 디자인·이니셜·↗ 없음', /of-order-info-row of-sd-row of-sd-recent-row/.test(fn('_sdRecentRowEl')) && !/↗|border-radius:50%/.test(fn('_sdRecentRowEl')));
 ok('낱말 단위 줄바꿈 CSS', /\.of-sd-recent[^{]*\{[^}]*word-break:keep-all/.test(css) || /\.of-sd-recent-tag/.test(css));
-ok('그리기는 저장 목록 그리기와 같은 자리에서 불린다(저장·지우기 뒤에도 겹침 제외가 다시 계산됨)', /_renderRecentOrders\(\)/.test(fn('_renderSavedDelivery')));
+ok('그리기는 저장 목록 그리기와 같은 자리에서 불린다(저장·지우기 뒤에도 겹침 제외가 다시 계산됨)', /_renderRecentOrders\(onlyCid\)/.test(fn("_renderSavedDelivery")));
 
 // 3) 후보 규칙(vm)
 const ctx = { MaskedText, _SD_MASK_MSG: MaskedText.MESSAGE, _addrKey: (v) => String(v || '').replace(/[()\[\],./·]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase(),
