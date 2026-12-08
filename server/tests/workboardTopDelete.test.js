@@ -50,7 +50,7 @@ function sandbox(role, cur) {
 
 (async () => {
   console.log('\n── 노출 = 홈 [⋯] 와 같은 게이트 ──');
-  await ok('admin·master·AE(staff) 에게는 작업보드 [⋯] 가 뜨고 그 안에 [🗑 작업 삭제](결정 476)', () => {
+  await ok('admin·master·AE(staff) 에게는 작업보드 [⋯] 가 뜨고 그 안에 [🗑 작업 삭제](결정 477)', () => {
     for (const r of ['admin', 'master', 'staff']) {
       const sb = sandbox(r, { ...TABS[1], sheetless: false, workKind: 'review' });
       assert.equal(vm.runInContext('_mhToolsVisible()', sb), true, r);
@@ -91,7 +91,7 @@ function sandbox(role, cur) {
     assert.deepEqual(sb.log.closed, ['S␟다른 작업']);
   });
 
-  console.log('\n── AE 와 입금 기록(결정 476) ──');
+  console.log('\n── AE 와 입금 기록(결정 477) ──');
   await ok('★ AE 화면: 입금 기록이 걸린 작업은 삭제 버튼 없이 "관리자만" 사유와 [닫기]만', async () => {
     let html = '';
     const sb = sandbox('staff', { ...TABS[1] });
