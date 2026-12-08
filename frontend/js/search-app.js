@@ -497,7 +497,8 @@ function _renderSavedOrderInfoPickers() {
         const kind = item.type === "sub" ? "타계정" : "본계정";
         const optTitle = document.createElement("span");
         optTitle.className = "of-saved-info-option-title";
-        optTitle.textContent = (item.name || "저장 정보") + " · " + kind;
+        optTitle.textContent = (item.name || "저장 정보") + " · " + kind
+          + (field !== "userId" && _hasIdentityMask(item[spec.key], field) ? " · 보완 필요" : "");   // 결정 473 — 별표째 저장된 값은 지우지 않고 표시
         const optHelp = document.createElement("span");
         optHelp.className = "of-saved-info-option-help";
         optHelp.textContent = field === "phone"
@@ -1072,7 +1073,8 @@ function _sdApply(cid, id) {
     if (!input) continue;
     if (!value) { missing.push(field); continue; }
     input.value = value;
-    if (field === "phone") formatPhoneInput(input);
+    // 가림(*)이 든 연락처는 모양을 다듬지 않는다 — 다듬기는 숫자만 남겨 별표를 지워 「보완 필요」 표시가 사라진다.
+    if (field === "phone" && !_hasIdentityMask(value, "phone")) formatPhoneInput(input);
     input.classList.remove("ai-filled", "ai-filled-asterisk", "ai-locked", "of-participant-phone");
     input.readOnly = false;
     input.removeAttribute("tabindex");

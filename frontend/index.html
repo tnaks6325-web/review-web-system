@@ -3863,7 +3863,8 @@ function renderInlineSubList(subs) {
   listEl.innerHTML = subs.map((sub, idx) => {
     const subJd = (sub.jumin || sub.residentNo || "").replace(/[^0-9]/g, "");
     const addr = (sub.address || "").trim();
-    const addrHtml = addr ? escHtml(addr) : '<span class="pf-muted">본인과 동일 / 미입력</span>';
+    // 결정 473 — 예전에 별표(*)째 저장된 주소는 지우지 않고 「보완 필요」로 알린다(고치기에서 실제 주소로 채우면 풀린다).
+    const addrHtml = addr ? escHtml(addr) + ((window.MaskedText && MaskedText.hasMask(addr, "address")) ? ' <span class="pf-fix" style="color:#b91c1c;font-weight:700;white-space:nowrap">보완 필요</span>' : '') : '<span class="pf-muted">본인과 동일 / 미입력</span>';
     // 결정 372: 은행·예금주 이름은 좁은 화면에서도 중간에서 끊지 않는다(본인 계좌 줄과 같은 규칙). 계좌번호는 어느 칸이 비어도 숫자 모양.
     const bankParts = [];
     if (sub.bankName) bankParts.push('<span class="pf-keep">' + escHtml(sub.bankName) + '</span>');
