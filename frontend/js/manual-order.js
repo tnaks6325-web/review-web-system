@@ -734,7 +734,7 @@
     const nm0 = it && it.fields && it.fields.recipient;
     if (!ex || !ex.recipient || !nm0) return '';
     const norm = s => String(s || '').replace(/\s+/g, '');
-    const MASK = /[*＊●○]/;
+    const MASK = { test: (v) => !!(window.MaskedText && window.MaskedText.hasMask(v, 'recipient')) };   // 결정 475 — 가림 판정 단일 출처(masked-text.js)
     const cap = norm(ex.recipient), nm = norm(nm0);
     if (!MASK.test(cap)) return cap === nm ? '' : String(ex.recipient);
     const a = Array.from(cap), b = Array.from(nm);

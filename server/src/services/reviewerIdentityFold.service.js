@@ -36,7 +36,7 @@ const MAX_SUB_SLOTS = 50;   // reviewer.service saveSubAccounts 상한과 같다
 // 타계정 칸의 주민번호는 화면·시기에 따라 키 이름이 다르다(Codex P1) — 판정·기록 모두 이 키들을 함께 본다.
 const JUMIN_KEYS = ['jumin', 'residentNo', 'resident_num', 'residentNum'];
 const juminOf = (s) => { for (const k of JUMIN_KEYS) if (s && digits(s[k])) return digits(s[k]); return ''; };
-const ADDR_MASK_RE = /[*＊●○◯◉•·xX]/;   // reviewerOrderIdentity MASK_RE 와 같다(x·X 가림 포함 · Codex P2)
+const { hasMask: _hasMask } = require('../utils/maskedText');   // 결정 475 — 가림 판정 단일 출처(영문 건물명·가운뎃점 오탐 없음)
 // identity.service normAddress 와 같은 규칙(소문자 · 기호→공백 · 공백 압축) — 추가 배송지 중복 막기 키
 const addrKey = (v) => String(v == null ? '' : v).toLowerCase().replace(/[()\[\],./·]/g, ' ').replace(/\s+/g, ' ').trim();
 const sigHash = (name, phone) => stableHash(`fold|${nk(name)}|${p8(phone)}`).slice(0, 32);
@@ -146,6 +146,43 @@ async function preview({ db = pool, record = true } = {}) {
   return { ok: true, runId, summary, items };
 }
 
+/**
+ * 정리하는 타계정의 받는 주소를 본계정 추가 배송지(source='fold' · scope 'self')로 보존한다 — 호출자 트랜잭션 안(소유자 행 잠금을 쥔 채).
+ *   inserted : 새 fold 줄을 만들었다 · 앞서 되돌린 정리의 줄을 이번 몫으로 가져왔다
+ *   existing : 이미 fold 줄로 있다(다른 정리 몫이거나 앞서 보존됨) — 명의 확인 근거가 이미 있다
+ *   promoted : 같은 (받는 분·주소)의 **리뷰어 저장 줄(source='user')** 이 있어 그 줄을 본계정 범위의 fold 줄로 승격했다(연락처 보존 ·
+ *              prior_scope_key 에 옛 범위를 적어 되돌리기가 사용자 줄로 되돌린다). 옛 범위가 본계정이 아니면 본계정 보이는 줄이 5개 미만일 때만.
+ *   blocked  : 승격하려는데 본계정 범위가 가득(5개) — 호출자가 정리를 중단한다.
+ */
+async function preserveSlotAddress(client, { ownerId, recipient, address, decisionId }) {
+  const key = addrKey(address);
+  const { rows: [da] } = await client.query(
+    `INSERT INTO reviewer_delivery_addresses (owner_reviewer_id, recipient, address, address_key, source, decision_id)
+     VALUES ($1, $2, $3, $4, 'fold', $5)
+     ON CONFLICT (owner_reviewer_id, address_key, recipient) DO UPDATE SET decision_id = EXCLUDED.decision_id
+      -- 앞서 되돌린 정리가 남겨 둔 줄이면 이번 정리 몫으로 가져온다(다음 되돌리기가 지울 수 있게 · Codex P2).
+      WHERE reviewer_delivery_addresses.source = 'fold'   -- 결정 475 — 리뷰어가 직접 저장·고친 줄(source='user')은 정리 몫으로 가져가지 않는다(아래에서 따로 승격)
+        AND (reviewer_delivery_addresses.decision_id IS NULL
+         OR EXISTS (SELECT 1 FROM reviewer_identity_decisions x WHERE x.id = reviewer_delivery_addresses.decision_id AND x.undone_at IS NOT NULL))
+     RETURNING id`,
+    [ownerId, recipient, address, key, decisionId]);
+  if (da) return { kind: 'inserted', id: String(da.id) };
+  const { rows: [ex] } = await client.query(
+    `SELECT id, source, scope_key FROM reviewer_delivery_addresses WHERE owner_reviewer_id = $1 AND address_key = $2 AND recipient = $3 FOR UPDATE`, [ownerId, key, recipient]);
+  if (!ex) throw new Error('delivery address conflict row vanished');   // 잠금 안에서 있을 수 없는 경우 — 조용히 넘기지 않는다
+  if (ex.source === 'fold') return { kind: 'existing', id: String(ex.id) };
+  if (ex.scope_key !== 'self') {
+    const { rows: [cnt] } = await client.query(
+      `SELECT COUNT(*)::int AS n FROM reviewer_delivery_addresses WHERE owner_reviewer_id = $1 AND scope_key = 'self' AND hidden_at IS NULL`, [ownerId]);
+    if (cnt.n >= 5) return { kind: 'blocked' };   // 저장 목록 상한(reviewerSavedDelivery.MAX_SAVED)과 같은 수
+  }
+  await client.query(
+    `UPDATE reviewer_delivery_addresses
+        SET source = 'fold', scope_key = 'self', decision_id = $2, prior_scope_key = $3, hidden_at = NULL, updated_at = NOW()
+      WHERE id = $1`, [ex.id, decisionId, ex.scope_key]);
+  return { kind: 'promoted', id: String(ex.id) };
+}
+
 /** 한 칸 정리(호출자가 연 트랜잭션 안). */
 async function _foldOne(client, { ownerId, sig, by, runId }) {
   const { rows: [owner] } = await client.query(`SELECT ${REVIEWER_COLS} FROM reviewers WHERE id = $1 FOR NO KEY UPDATE`, [ownerId]);
@@ -238,17 +275,14 @@ async function _foldOne(client, { ownerId, sig, by, runId }) {
   //   본계정 주소와 같거나 가림(*)이면 남기지 않는다. 실패하면 정리 자체를 되돌린다(주소를 잃은 채 칸을 지우지 않는다).
   let deliveryAddress = null;
   const slotAddr = String(slot.address || '').trim();
-  if (slotAddr && !ADDR_MASK_RE.test(slotAddr) && addrKey(slotAddr) !== addrKey(owner.address)) {
-    const { rows: [da] } = await client.query(
-      `INSERT INTO reviewer_delivery_addresses (owner_reviewer_id, recipient, address, address_key, source, decision_id)
-       VALUES ($1, $2, $3, $4, 'fold', $5)
-       ON CONFLICT (owner_reviewer_id, address_key, recipient) DO UPDATE SET decision_id = EXCLUDED.decision_id
-        -- 앞서 되돌린 정리가 남겨 둔 줄이면 이번 정리 몫으로 가져온다(다음 되돌리기가 지울 수 있게 · Codex P2).
-        WHERE reviewer_delivery_addresses.decision_id IS NULL
-           OR EXISTS (SELECT 1 FROM reviewer_identity_decisions x WHERE x.id = reviewer_delivery_addresses.decision_id AND x.undone_at IS NOT NULL)
-       RETURNING id`,
-      [ownerId, String(slot.name || '').trim(), slotAddr, addrKey(slotAddr), decisionId]);
-    deliveryAddress = da ? String(da.id) : 'existing';
+  if (slotAddr && !_hasMask(slotAddr, 'address') && addrKey(slotAddr) !== addrKey(owner.address)) {
+    const kept = await preserveSlotAddress(client, { ownerId, recipient: String(slot.name || '').trim(), address: slotAddr, decisionId });
+    // ★ 0행을 「이미 보존됨」으로 뭉뚱그리지 않는다(Codex P2) — 같은 주소의 리뷰어 저장 줄이 있어 보존할 수 없으면 정리를 중단한다(전체 롤백 · 타계정 칸·카드·줄 그대로).
+    if (kept.kind === 'blocked') {
+      logger.warn(`[identity-fold] 정리 중단 — 같은 주소의 저장 줄을 본계정 범위로 옮길 수 없음(5개 가득) owner=${ownerId}`);
+      return { result: 'saved_address_conflict', reasons: ['saved_address_scope_full'] };
+    }
+    deliveryAddress = kept.id;
   }
   // ⑤ 카드 merged → 칸 지우기(이 순서여야 거울이 카드를 되살리지 않는다)
   if (subCard) {
@@ -317,7 +351,7 @@ async function apply({ previewRunId, db = pool, by = 'switch', lockTimeoutMs = 2
   for (const it of todo) results.push({ ownerId: it.ownerId, index: it.index, result: 'busy' });
   const count = (k) => results.filter((r) => r.result === k).length;
   const summary = { previewRunId: String(id), folded: count('folded'), alreadyDone: count('already_done'), stale: count('stale'),
-    wait: count('wait'), busy: count('busy'), failed: count('failed'), noSelfCard: count('no_self_card'), noSubCard: count('no_sub_card'),
+    wait: count('wait'), busy: count('busy'), failed: count('failed'), savedAddressConflict: count('saved_address_conflict'), noSelfCard: count('no_self_card'), noSubCard: count('no_sub_card'),
     ordersMoved: results.reduce((a, r) => a + (r.moved ? r.moved.orders : 0), 0),
     applicationsMoved: results.reduce((a, r) => a + (r.moved ? r.moved.applications : 0), 0),
     hashesShifted: results.reduce((a, r) => a + (r.moved ? r.moved.shifted : 0), 0) };
@@ -401,6 +435,12 @@ async function undoFoldInTx(client, d) {
       `SELECT id, snapshot->'sub'->>'address' AS address, snapshot->'sub'->>'name' AS name FROM reviewer_identity_decisions
         WHERE kind = 'fold_self' AND owner_reviewer_id = $1 AND undone_at IS NULL AND id <> $2`, [d.owner_reviewer_id, d.id]);
     for (const row of mine) {
+      // 정리가 리뷰어 저장 줄을 승격한 것이면(prior_scope_key) 지우지 않고 원래 사용자 줄·범위로 되돌린다 — 리뷰어가 저장한 줄을 잃지 않는다.
+      const { rows: [pr] } = await client.query(`SELECT prior_scope_key FROM reviewer_delivery_addresses WHERE id = $1`, [row.id]);
+      if (pr && pr.prior_scope_key) {
+        await client.query(`UPDATE reviewer_delivery_addresses SET source = 'user', scope_key = $2, decision_id = NULL, prior_scope_key = NULL, updated_at = NOW() WHERE id = $1`, [row.id, pr.prior_scope_key]);
+        continue;
+      }
       const heir = others.find((o) => addrKey(o.address) === row.address_key && String(o.name || '').trim() === row.recipient);
       if (heir) await client.query(`UPDATE reviewer_delivery_addresses SET decision_id = $2 WHERE id = $1`, [row.id, heir.id]);
       else { await client.query(`DELETE FROM reviewer_delivery_addresses WHERE id = $1`, [row.id]); restored.deliveryAddresses++; }
@@ -527,7 +567,8 @@ async function loadDeliveryAddresses(db, ownerId) {
   if (!ownerId) return [];
   try {
     const { rows } = await db.query(
-      `SELECT id, recipient, address FROM reviewer_delivery_addresses WHERE owner_reviewer_id = $1 ORDER BY id`, [ownerId]);
+      // 결정 475 — 명의 확인 근거는 옛 정리(fold)가 남긴 줄만 읽는다. 리뷰어가 직접 저장한 줄(source='user')은 목록용이고 승인 증명(profileHash)·등록 주소 인정에 섞이지 않는다.
+      `SELECT id, recipient, address FROM reviewer_delivery_addresses WHERE owner_reviewer_id = $1 AND source = 'fold' ORDER BY id`, [ownerId]);
     return rows.map((r) => ({ id: String(r.id), recipient: r.recipient || '', address: r.address || '' }));
   } catch (err) {
     if (!err || !['42P01', '42703'].includes(err.code)) logger.warn(`[identity-fold] 추가 배송지 조회 실패(빈 목록으로): ${err && err.code || ''} ${err && err.message}`);
@@ -558,5 +599,5 @@ async function dismissNotice(ownerId, { db = pool } = {}) {
 
 module.exports = {
   IdentityFoldError, classifyOwner, preview, apply, undoFoldInTx, undoRun, parseMode, runFromSwitch,
-  pendingNotice, dismissNotice, loadDeliveryAddresses, _test: { legacyKey, sigHash, groupKeyOf, SELF_HASH, remapLegacyHash },
+  pendingNotice, dismissNotice, loadDeliveryAddresses, preserveSlotAddress, _test: { legacyKey, sigHash, groupKeyOf, SELF_HASH, remapLegacyHash },
 };

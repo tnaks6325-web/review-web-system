@@ -343,6 +343,38 @@ router.patch('/profile/identities/:identityKey/address', reviewerSessionMiddlewa
   } catch (err) { return sendReviewerIdentityError(res, err, next); }
 });
 
+// ── 저장된 배송정보(결정 475) — 로그인한 리뷰어 본인 것만(소유자 id 는 서명된 로그인표에서만 읽는다 · 다른 id 를 받는 칸이 없다) ──
+//   받는 분·연락처·주소 한 묶음을 명의당 최대 5개. 값(이름·연락처·주소)은 로그에 남기지 않는다.
+function sendSavedDeliveryError(res, err, next) {
+  const SD = require('../services/reviewerSavedDelivery.service');
+  if (err instanceof SD.SavedDeliveryError) {
+    return res.status(err.status || 400).json({ ok: false, code: err.code, field: err.field || undefined, max: err.max || undefined, error: err.message });
+  }
+  return sendReviewerIdentityError(res, err, next);
+}
+router.get('/saved-delivery', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
+  try {
+    res.json(await require('../services/reviewerSavedDelivery.service').list(req.reviewer.ownerReviewerId, String(req.query.identityKey || '')));
+  } catch (err) { return sendSavedDeliveryError(res, err, next); }
+});
+router.post('/saved-delivery', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    res.json(await require('../services/reviewerSavedDelivery.service').create(req.reviewer.ownerReviewerId, String(b.identityKey || ''), b));
+  } catch (err) { return sendSavedDeliveryError(res, err, next); }
+});
+router.patch('/saved-delivery/:id', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    res.json(await require('../services/reviewerSavedDelivery.service').update(req.reviewer.ownerReviewerId, String(b.identityKey || ''), req.params.id, b));
+  } catch (err) { return sendSavedDeliveryError(res, err, next); }
+});
+router.delete('/saved-delivery/:id', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
+  try {
+    res.json(await require('../services/reviewerSavedDelivery.service').remove(req.reviewer.ownerReviewerId, String(req.query.identityKey || (req.body && req.body.identityKey) || ''), req.params.id));
+  } catch (err) { return sendSavedDeliveryError(res, err, next); }
+});
+
 router.post('/order-identity-context', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
   try {
     res.json(await reviewerOrderIdentity.getParticipationIdentityContext(req.body || {}, req.reviewer));

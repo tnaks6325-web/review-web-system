@@ -64,7 +64,8 @@ ok('다른 명의만 맞으면 하드 차단하고 선택 명의도 충분히 �
 // 배송지 예외/명의 불일치 차단은 reviewerOrderIdentity.test.js와 Flow 테스트에서
 // 실제 판정 및 승인토큰 검증으로 확인한다.
 ok('가림 주소는 모든 연속 가림문자를 제거해 비교한다',
-  /MASK_RUN_RE = \/\[\*＊●○◯◉•·xX\]\+\/g/.test(service)
+  /MASK_RUN_RE = maskedText\.LOOSE_RUN_RE/.test(service)
+  && /LOOSE_CHAR_CLASS = '\*＊●○◯◉•·xX'/.test(read('src/utils/maskedText.js'))
   && /replace\(MASK_RUN_RE, ' '\)/.test(service));
 ok('타계정 편집 API는 전용 경로의 shoppingId를 구버전 화면에서도 보존한다',
   /mutateSubAccounts\(owner\.id, (async )?\(currentSubs[,)]/.test(reviewerServiceSource)
@@ -123,7 +124,7 @@ ok('전체 이름 OCR 보정은 주소·다른 명의 유사도 대신 현재 �
 ok('수취인 저장정보 선택은 쿠팡의 가림 연락처와 주소만 같은 명의 값으로 함께 보완한다',
   /if \(field === "recipient"\)/.test(appJs)
   && /\[\["phone", "phone"\], \["address", "address"\]\]/.test(appJs)
-  && /_hasIdentityMask\(related\.value\)/.test(appJs)
+  && /_hasIdentityMask\(related\.value, relatedField\)/.test(appJs)
   && /appliedFields\.push\(targetField\)/.test(appJs));
 ok('아이디와 배송주소 저장값이 없어도 빈 상태 선택창을 표시한다',
   /emptyLabel: "저장된 아이디 없음"/.test(appJs)
@@ -195,13 +196,14 @@ ok('추천 조회 장애는 구매양식을 막지 않고 빈 추천으로 접�
   /let orderInfoSuggestions = \[\]/.test(service)
   && /orderInfoSuggestions = await loadOrderInfoSuggestions\(context\)/.test(service)
   && /주문정보 추천 조회 실패\(숨김\)/.test(service));
-ok('조합 추천은 한 번에 세 필드를 적용하고 원장 삭제 없이 브라우저에서만 숨긴다',
-  /자주 쓰는 주문정보/.test(appJs)
-  && /누르면 수취인·연락처·주소가 함께 입력돼요/.test(appJs)
-  && /\["recipient", item\.recipient\][\s\S]{0,100}?\["phone", item\.phone\][\s\S]{0,100}?\["address", item\.address\]/.test(appJs)
+ok('저장된 배송정보(옛 자주 쓰는 주문정보 자리)는 한 번에 세 필드를 적용하고, 지우기는 서버 저장 줄만 지운다(주문 원장은 안 건드린다 · 기기 localStorage 숨기기는 폐기)',
+  /저장된 배송정보/.test(appJs)
+  && /누르면 받는 분·연락처·주소가 함께 입력돼요/.test(appJs)
+  && /\[\["recipient", item\.recipient\], \["phone", item\.phone\], \["address", item\.address\]\]/.test(appJs)
   && /_invalidateIdentityApproval\(cid\)/.test(appJs)
-  && /rapp_order_info_dismissed_v1/.test(appJs)
-  && /_dismissedOrderInfoIds = Object\.fromEntries\(entries\)/.test(appJs)
+  && /\/api\/reviewer\/saved-delivery/.test(appJs)
+  && !/rapp_order_info_dismissed_v1/.test(appJs)
+  && !/_dismissedOrderInfoIds/.test(appJs)
   && !/DELETE FROM order_submissions/.test(service));
 const unlockAiField = appJs.slice(appJs.indexOf('function _unlockAiField(fid)'), appJs.indexOf('/** ★ Promise 반환'));
 ok('캡처를 삭제한 뒤에도 구매양식 연락처는 수정할 수 있다',

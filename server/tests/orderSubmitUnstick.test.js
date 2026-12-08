@@ -68,7 +68,7 @@ function harness(opts = {}) {
     _batchIdentityGuard: () => true, _ordererPickerOn: () => true, _ofpActive: () => false, _validateIncomeInput: () => true,
     _validateCardIncomeInput: () => ({ ok: true }), _ofShowError() {}, _ofReveal: (x) => x, _buildReviewerOptKey: () => '',
     _runIdentityPrecheck: async () => true, _syncSubmissionIdentityAction() {}, _renderIdentityHead() {},
-    _renderSavedOrderInfoPickers() {}, _renderOrderInfoSuggestions() {}, _renderAddressTools() {},
+    _renderSavedOrderInfoPickers() {}, _renderSavedDelivery() {}, _renderAddressTools() {},
     _renderIdentityMatchState() {}, _renderCaptureChecklist() {}, _batchClearDraft() {}, _getReviewerSession: () => null,
     _safeText: (v) => String(v), _getAuthHeaders: () => ({}),
     showToast: (m, t) => toasts.push({ m: String(m), t }), showCenterAlert: (m) => alerts.push(String(m)),
@@ -87,6 +87,7 @@ function harness(opts = {}) {
       return Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true }) });
     },
   };
+  ctx.MaskedText = require('../../frontend/js/masked-text'); ctx._SD_MASK_MSG = ctx.MaskedText.MESSAGE;   // 결정 475 — 제출 직전 가림 검사가 읽는 단일 출처(검사 의미 불변)
   ctx.window = ctx; ctx.parent = ctx;
   ctx.window._captureSkipped = true;        // [캡처 없이 제출] 을 고른 상태
   ctx.window._slotAuth = {};
@@ -94,7 +95,7 @@ function harness(opts = {}) {
   vm.createContext(ctx); vm.runInContext(rvFailSrc(), ctx);
   // 결정 398 단일 출처(api.js) — 화면과 같은 문구표를 쓴다.
   vm.runInContext(cut(API, 'apiFriendlyErrorMessage'), ctx);
-  const names = ['_reviewerIdentityRequestBody', '_loadOrderIdentityContext', '_prepareIdentityApprovals', 'submitOrderForm',
+  const names = ['_hasIdentityMask', '_reviewerIdentityRequestBody', '_loadOrderIdentityContext', '_prepareIdentityApprovals', 'submitOrderForm',
     'confirmOrderSubmit', '_closeOrderConfirm', '_proceedOrderSubmit', '_openOrderConfirm', '_cardsMissingCapture', '_finishPreviewSubmit'];
   // 새 도우미(없으면 옛 코드 — 동작으로 실패해야 한다)
   const optional = ['_ofFriendlyErr', '_ofPostJson', '_submitOrderFormEscaped',

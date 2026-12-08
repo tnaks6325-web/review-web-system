@@ -90,7 +90,7 @@ const between = (s, a, b) => { const i = s.indexOf(a); const j = s.indexOf(b, i 
       _activeIdentityContext: { selectedIdentity: selected, savedIdentities: [selected, ...others] },
       _orderInfoSuggestions: suggestions, _orderCardIds: ['c'], _cardAiState: { c: cardState || { analysisRequestId: 1 } },
       _identityContextPromise: 'cached', API_BASE_URL: 'http://x', _getAuthHeaders: () => ({ Authorization: 'Bearer t' }),
-      _hasIdentityMask: (v) => /[*＊●○◯◉•·xX]/.test(String(v || '')),
+      _hasIdentityMask: (v) => /[*＊●○◯◉•·xX]/.test(String(v || '')), _SD_MASK_MSG: '가려진(*) 글자를 실제 정보로 채워 주세요',
       showToast: (m, e) => log.toasts.push([m, e]), _ofClearError: () => {}, _embedSaveForm: () => {}, _syncSubmissionIdentityAction: () => {},
       _invalidateIdentityApproval: () => { log.invalidated++; },
       _loadOrderIdentityContext: async () => { log.ctxLoads++; },
@@ -116,7 +116,8 @@ const between = (s, a, b) => { const i = s.indexOf(a); const j = s.indexOf(b, i 
     assert.strictEqual(t.els.c_addrSaveBtn.disabled, false);
     t.els.c_address.value = '서울 강남구 테헤란로 1**'; t.sync(true);
     assert.strictEqual(t.els.c_addrSaveBtn.disabled, true, '가린 주소');
-    assert.ok(/고치면 저장할 수 있어요/.test(t.els.c_addrHelp.textContent) && t.els.c_addrHelp.classList.contains('is-warn'));
+    assert.strictEqual(t.els.c_addrHelp.textContent, '* 가려진(*) 글자를 실제 정보로 채워 주세요', '결정 475 — 가림 안내는 한 문장');
+    assert.ok(t.els.c_addrHelp.classList.contains('is-warn'));
     t.els.c_address.value = '서울'; t.sync(true);
     assert.strictEqual(t.els.c_addrSaveBtn.disabled, true, '짧은 주소');
     const t2 = ui({ selected: { ...SUB(), address: '부산 해운대구 센텀로 45' }, fetchImpl: okRes({}) });
@@ -132,28 +133,26 @@ const between = (s, a, b) => { const i = s.indexOf(a); const j = s.indexOf(b, i 
     assert.strictEqual(t.els.c_addrHelp.textContent, '* 직접 수정한 주소');
     assert.ok(!/AI 자동입력/.test(appJs), '"AI 자동입력" 배지 문구가 남아 있지 않다');
   });
-  await test('고르는 주소 = 이 명의 저장 주소 + 이 명의 지난 주문 주소(다른 명의 주소 X · 가린 주소 X · 최대 3개 · 저장 주소 먼저)', async () => {
+  await test('고르는 주소 = 이 명의 내 정보에 등록된 주소 하나(가린 주소 X · 다른 명의 주소 X) — 지난 주문·추가 배송지는 「저장된 배송정보」 목록으로 합쳤다(결정 475)', async () => {
     const t = ui({
       selected: { ...SUB(), address: '서울 강남구 테헤란로 123' },
       others: [{ identityKey: 'self', type: 'self', name: '본인', address: '서울 마포구 월드컵로 12' }],
-      suggestions: [
-        { address: '경기 성남시 분당구 판교역로 235', useCount: 2 }, { address: '서울 강남구 테헤란로 123', useCount: 4 },
-        { address: '부산 *** 1**호', useCount: 9 }, { address: '대전 유성구 대학로 99', useCount: 1 }, { address: '광주 북구 용봉로 77', useCount: 1 },
-      ],
+      suggestions: [{ address: '경기 성남시 분당구 판교역로 235', useCount: 2 }],
       fetchImpl: okRes({}),
     });
-    const list = vm.runInContext('_addressChoices()', t.sb).map((c) => [c.address, c.saved, c.uses]);
-    assert.deepStrictEqual(list[0], ['서울 강남구 테헤란로 123', true, 4], '저장 주소 먼저 · 같은 주소는 합친다');
-    assert.strictEqual(list.length, 3);
-    assert.ok(!list.some(([a]) => /\*/.test(a)), '가린 주소 제외');
-    assert.ok(!list.some(([a]) => a === '서울 마포구 월드컵로 12'), '다른 명의 주소는 섞지 않는다');
+    const list = vm.runInContext('_addressChoices()', t.sb).map((c) => [c.address, c.saved]);
+    assert.strictEqual(JSON.stringify(list), JSON.stringify([['서울 강남구 테헤란로 123', true]]), '이 명의 등록 주소 하나');
+    const masked = ui({ selected: { ...SUB(), address: '서울 강남구 ***동' }, fetchImpl: okRes({}) });
+    assert.strictEqual(vm.runInContext('_addressChoices()', masked.sb).length, 0, '가린 주소는 제외');
   });
   await test('1개 = 칸 위 칩 [적용] · 2개 이상 = 칸 아래 한 줄 드롭다운', async () => {
     const one = ui({ selected: { ...SUB(), address: '서울 강남구 테헤란로 123' }, fetchImpl: okRes({}) });
     one.sync(false);
     assert.strictEqual(one.els.c_addrChip.hidden, false); assert.strictEqual(one.els.c_addrPick.hidden, true);
     assert.ok(/_applyAddressChoice/.test(one.els.c_addrChip.innerHTML));
-    const two = ui({ selected: { ...SUB(), address: '서울 강남구 테헤란로 123' }, suggestions: [{ address: '경기 성남시 분당구 판교역로 235', useCount: 2 }], fetchImpl: okRes({}) });
+    const two = ui({ selected: { ...SUB(), address: '서울 강남구 테헤란로 123' }, fetchImpl: okRes({}) });
+    // 2개 이상 드롭다운 모양은 그대로 둔다(고르는 주소 후보가 둘 이상일 때) — 지금 후보 출처는 하나라 후보 함수를 둘로 바꿔 모양만 시험한다.
+    vm.runInContext("_addressChoices = () => [{ address: '서울 강남구 테헤란로 123', saved: true, uses: 0 }, { address: '경기 성남시 분당구 판교역로 235', saved: false, uses: 2 }]", two.sb);
     two.sync(false);
     assert.strictEqual(two.els.c_addrChip.hidden, true); assert.strictEqual(two.els.c_addrPick.hidden, false);
     assert.ok(!/of-addr-pick-menu/.test(two.els.c_addrPick.innerHTML), '평소엔 접혀 있다(한 줄)');

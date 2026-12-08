@@ -92,7 +92,7 @@ async function bundleFixture() {
     connect: async () => ({ query: (sql, args) => pg.query(sql, args), release() {} }),
   };
   await pg.exec(`CREATE TABLE reviewers(id uuid PRIMARY KEY,name text,phone text,phone8 text,address text,bank_name text,bank_account text,account_holder text,sub_accounts jsonb,shopping_id text,reviewer_no int);
- CREATE TABLE reviewer_delivery_addresses(id uuid,recipient text,address text,owner_reviewer_id uuid);
+ CREATE TABLE reviewer_delivery_addresses(id uuid,recipient text,address text,owner_reviewer_id uuid,source text NOT NULL DEFAULT 'fold');
  CREATE TABLE reviewer_identity_cards(id uuid,kind text,name_key text,phone8 text,status text,merged_into uuid,owner_reviewer_id uuid);
  CREATE TABLE reviewer_identities(id uuid,member_no int,current_name text,current_phone text,current_phone8 text,shopping_id text,owner_reviewer_id uuid,status text);
  CREATE TABLE recruit_campaigns(id text PRIMARY KEY,multi_account_mode boolean,work_detail jsonb,channel text,channel_custom text,source_work_order_id text,linked_sheet_id text,linked_tab_name text,linked_tab_gid text,participation_mode boolean,status text,recruit_total int,updated_at timestamptz,workboard_id uuid,cash_receipt_required boolean DEFAULT false);

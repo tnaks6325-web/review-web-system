@@ -25,6 +25,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css"/>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
   <script src="api.js"></script>
+  <script src="js/masked-text.js?v=20261208-mask"></script>
   <script src="js/reviewer-sheet-back.js?v=20261128-kst-back"></script>
   <script src="js/list-scroll-keep.js?v=20261128-scrollkeep"></script>
   <script src="js/reviewer-history-loader.js"></script>
@@ -3869,7 +3870,8 @@ function renderInlineSubList(subs) {
   listEl.innerHTML = subs.map((sub, idx) => {
     const subJd = (sub.jumin || sub.residentNo || "").replace(/[^0-9]/g, "");
     const addr = (sub.address || "").trim();
-    const addrHtml = addr ? escHtml(addr) : '<span class="pf-muted">본인과 동일 / 미입력</span>';
+    // 결정 475 — 예전에 별표(*)째 저장된 주소는 지우지 않고 「보완 필요」로 알린다(고치기에서 실제 주소로 채우면 풀린다).
+    const addrHtml = addr ? escHtml(addr) + ((window.MaskedText && MaskedText.hasMask(addr, "address")) ? ' <span class="pf-fix" style="color:#b91c1c;font-weight:700;white-space:nowrap">보완 필요</span>' : '') : '<span class="pf-muted">본인과 동일 / 미입력</span>';
     // 결정 372: 은행·예금주 이름은 좁은 화면에서도 중간에서 끊지 않는다(본인 계좌 줄과 같은 규칙). 계좌번호는 어느 칸이 비어도 숫자 모양.
     const bankParts = [];
     if (sub.bankName) bankParts.push('<span class="pf-keep">' + escHtml(sub.bankName) + '</span>');
@@ -4002,6 +4004,8 @@ async function saveKakaoIdInline() {
 async function saveAddressInline() {
   const address = (document.getElementById("inlineAddressInput")?.value || "").trim();
   if (!address) { showToast("주소를 입력해주세요"); return; }
+  // 결정 475 — 별표(*)로 가려진 주소는 저장하지 않는다(서버도 같은 판정으로 거절 · 이미 저장돼 있던 값 그대로는 통과).
+  if (window.MaskedText && MaskedText.hasMask(address, "address") && address !== String((window._reviewerProfile && window._reviewerProfile.address) || "").trim()) { showToast(MaskedText.MESSAGE); return; }
   const user = getSavedUser();
   if (!user || !user.name || !user.phone8) { showToast("세션이 만료되었습니다"); return; }
   const btn = document.getElementById("btnSaveAddress");
@@ -4425,6 +4429,13 @@ async function confirmSaveInlineSubAccount() {
   } else {
     if (subs.length >= 10) { showToast("타계정은 최대 10개까지 등록 가능합니다"); return; }
     subs.push(newSub);
+  }
+
+  // 결정 475 — 새로 쓰거나 바꾼 가림(*) 이름·주소는 저장하지 않는다(이미 저장돼 있던 값 그대로면 통과 — 서버도 같은 판정).
+  if (window.MaskedText) {
+    const _old = (editIdx >= 0 && base[editIdx]) || {};
+    const _bad = [["name", "recipient"], ["address", "address"]].find(([k, f]) => newSub[k] && MaskedText.hasMask(newSub[k], f) && newSub[k] !== String(_old[k] || "").trim());
+    if (_bad) { showToast(MaskedText.MESSAGE); return; }
   }
 
   const btn = document.getElementById("btnInlineSubSave");

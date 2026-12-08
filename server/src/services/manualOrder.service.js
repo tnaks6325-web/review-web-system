@@ -633,6 +633,9 @@ async function submitExternalOrder({
   if (dualBlocked) return dualBlocked;
   const warnings = [];
   const f = fields || {};
+  // ★ 결정 475 — 가림(*)이 남은 받는 분·연락처·주소는 직원 수동 제출도 받지 않는다(쓰기 0건 · 직원이 실제 값을 적으면 통과 — 막다른 길 아님).
+  { const _masked = require('../utils/maskedText').maskedReject({ recipient: f.recipient, phone: f.phone, address: f.address });
+    if (_masked) return { ok: false, code: _masked.code, field: _masked.field, error: _masked.error }; }
   const phoneDigits = digits(f.phone);
   const p8 = phoneDigits.slice(-8);
   if (phoneDigits.length < 10) {
