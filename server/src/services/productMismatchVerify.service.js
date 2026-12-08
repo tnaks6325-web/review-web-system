@@ -382,7 +382,7 @@ async function checkManualEntries({ campaignId, items, db = getPool() }) {
         const capText = [it.captureName, it.captureOption].map(v => String(v == null ? '' : v).slice(0, 300).trim()).filter(Boolean).join(' ');
         const other = capText ? capturedOtherOption(capText, opts, chosen, { shortText: String(it.captureOption || '').slice(0, 300) }) : '';
         if (other) {
-          notes.push(`구매 캡처에는 「${_label(other)}」로 보입니다`); kinds.push('capture');
+          notes.push(`구매캡처에는 「${_label(other)}」로 보입니다`); kinds.push('capture');
           if (!suggestKey) suggestKey = other;
         }
       }

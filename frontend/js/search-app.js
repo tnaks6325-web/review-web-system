@@ -76,9 +76,9 @@ async function _initDualChannelPurchase() {
   finally { _dualPurchaseLoading=false; }
 }
 let _identityContextPromise = null;
-// 결정 474 — 저장된 배송정보(받는 분·연락처·주소 묶음, 명의당 최대 5개 · 서버 저장). 옛 「자주 쓰는 주문정보」(지난 주문 3개 계산 · 숨기기는 이 기기 localStorage)를 이것 하나로 합쳤다.
+// 결정 475 — 저장된 배송정보(받는 분·연락처·주소 묶음, 명의당 최대 5개 · 서버 저장). 옛 「자주 쓰는 주문정보」(지난 주문 3개 계산 · 숨기기는 이 기기 localStorage)를 이것 하나로 합쳤다.
 let _savedDelivery = { ready: false, available: false, max: 5, items: [] };
-// 결정 474 보강 — 「지난 주문에서 가져오기」: 옛 「자주 쓰는 주문정보」의 서버 데이터(최근 주문 3개 · 가림 제외) 그대로. 숨기기(기기 저장소)는 되살리지 않는다.
+// 결정 475 보강 — 「지난 주문에서 가져오기」: 옛 「자주 쓰는 주문정보」의 서버 데이터(최근 주문 3개 · 가림 제외) 그대로. 숨기기(기기 저장소)는 되살리지 않는다.
 let _recentOrders = [];
 
 function _reviewerIdentityRequestBody(extra) {
@@ -459,7 +459,7 @@ function _scopedSavedOrderIdentities() {
     identities = identities.filter((item) => item.identityKey === selected.identityKey);
     if (!identities.length) identities = [selected];
   }
-  // ★ 결정 474 — 본계정 「추가 배송지」는 저장된 배송정보 목록(한 곳)으로 합쳤다. 「내 정보에서 선택」에는 이 명의의 내 정보만 남는다.
+  // ★ 결정 475 — 본계정 「추가 배송지」는 저장된 배송정보 목록(한 곳)으로 합쳤다. 「내 정보에서 선택」에는 이 명의의 내 정보만 남는다.
   return identities;
 }
 
@@ -511,7 +511,7 @@ function _renderSavedOrderInfoPickers() {
         const optTitle = document.createElement("span");
         optTitle.className = "of-saved-info-option-title";
         optTitle.textContent = (item.name || "저장 정보") + " · " + kind
-          + (field !== "userId" && _hasIdentityMask(item[spec.key], field) ? " · 보완 필요" : "");   // 결정 474 — 별표째 저장된 값은 지우지 않고 표시
+          + (field !== "userId" && _hasIdentityMask(item[spec.key], field) ? " · 보완 필요" : "");   // 결정 475 — 별표째 저장된 값은 지우지 않고 표시
         const optHelp = document.createElement("span");
         optHelp.className = "of-saved-info-option-help";
         optHelp.textContent = field === "phone"
@@ -554,7 +554,7 @@ function _addrKey(v) { return String(v || "").replace(/[()\[\],./·]/g, " ").rep
 function _addrSelected() { return (_activeIdentityContext && _activeIdentityContext.selectedIdentity) || null; }
 
 /** 이 참여 명의가 고를 수 있는 주소 — 이 명의의 내 정보에 등록된 주소 하나(가림(*) 주소는 뺀다).
- *  ★ 결정 474 — 지난 주문 주소·추가 배송지는 「저장된 배송정보」 목록(받는 분·연락처·주소 묶음) 한 곳으로 합쳤다(중복 UI 금지).
+ *  ★ 결정 475 — 지난 주문 주소·추가 배송지는 「저장된 배송정보」 목록(받는 분·연락처·주소 묶음) 한 곳으로 합쳤다(중복 UI 금지).
  *  다른 명의 주소는 여전히 섞지 않는다(결정 181 ④ — 저장 목록도 명의별로 나뉜다). */
 function _addressChoices() {
   const sel = _addrSelected(); if (!sel) return [];
@@ -618,7 +618,7 @@ function _syncAddressTools(cid, fromInput) {
   const help = document.getElementById(cid + "_addrHelp");
   if (help) {
     let msg = ""; let warn = false;
-    if (value && masked) { msg = "* " + _SD_MASK_MSG; warn = true; }   // 결정 474 — 가림 안내는 한 문장
+    if (value && masked) { msg = "* " + _SD_MASK_MSG; warn = true; }   // 결정 475 — 가림 안내는 한 문장
     else if (ui.aiValue != null && value) msg = _addrKey(value) === _addrKey(ui.aiValue) ? "* AI 자동추출 주소 · 오탈자는 직접 수정 가능" : "* 직접 수정한 주소";
     help.textContent = msg; help.hidden = !msg; help.classList.toggle("is-warn", warn);
   }
@@ -909,7 +909,7 @@ window._applySavedOrderInfo = function (option) {
     : spec.label + "를 적용했습니다."), "success");
 };
 
-/* ═══ 저장된 배송정보 (결정 474 · 사용자 확정 2026-12-08) ═══
+/* ═══ 저장된 배송정보 (결정 475 · 사용자 확정 2026-12-08) ═══
    「받는 분 · 연락처 · 주소」 한 묶음을 이 명의(리뷰어 계정)에 서버로 최대 5개 저장해 두고, 구매양식 안에서 바로 고르기·고치기·지우기 한다.
    ★ 옛 「자주 쓰는 주문정보」(지난 주문에서 계산한 3개 · 숨기기는 이 기기 localStorage)와 「추가 배송지」 고르기·주소 후보를 이것 하나로 합쳤다(중복 UI 금지).
    ★ 줄을 누르면 세 칸을 채울 뿐 — 자동으로 덮어쓰지 않는다. 가림(*)이 남은 줄은 「보완 필요」 + 누르면 별표 칸이 빨갛게 되고 채워야 제출된다.
@@ -7788,7 +7788,7 @@ function _buildOrderCardHtml(cid, idx, type) {
     <label class="of-save-id" style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:.7rem;color:#4B5563;cursor:pointer"><input id="${cid}_saveIdChk" type="checkbox" onchange="_selectShoppingIdSave('${cid}')"> 수정한 아이디를 이 명의에 저장</label>
     </details>
 
-    <!-- 개편 1단계: 접는 구획 "받는 사람·배송지" — 저장된 배송정보(결정 474) → 수취인 → 연락처 → 배송주소 → 현재 참여 명의(두 줄) -->
+    <!-- 개편 1단계: 접는 구획 "받는 사람·배송지" — 저장된 배송정보(결정 475) → 수취인 → 연락처 → 배송주소 → 현재 참여 명의(두 줄) -->
     <details class="of-fold" data-fold="delivery" open>
     <summary class="of-fold-sum"><span class="of-fold-title">받는 사람·배송지</span></summary>
 
@@ -10071,7 +10071,7 @@ function applyCardAiResult(cid) {
         const badge = document.createElement("span");
         badge.className = "ai-lock-badge";
         badge.style.cssText = "background:#FFF1F2;color:#BE123C;border:1px solid #FDA4AF;position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:.62rem;padding:2px 8px;border-radius:6px;white-space:nowrap";
-        badge.innerHTML = '<i class="fas fa-exclamation-triangle"></i> 보완 필요';   // 결정 474 — 긴 안내 문장은 칸 아래 한 줄(_syncMaskNotes)이 맡는다
+        badge.innerHTML = '<i class="fas fa-exclamation-triangle"></i> 보완 필요';   // 결정 475 — 긴 안내 문장은 칸 아래 한 줄(_syncMaskNotes)이 맡는다
         parent.style.position = "relative";
         parent.appendChild(badge);
       }
@@ -10376,7 +10376,7 @@ function _syncMaskNotes(cid) {
     const el = document.getElementById(cid + "_" + f);
     const masked = !!el && _hasIdentityMask(String(el.value || ""), f);
     if (note.hidden === masked) note.hidden = !masked;
-    // 결정 474 — 가림(*)이 남은 칸은 빨갛게(채워야 제출된다). 실제 값으로 채우면 풀린다.
+    // 결정 475 — 가림(*)이 남은 칸은 빨갛게(채워야 제출된다). 실제 값으로 채우면 풀린다.
     if (el && el.classList.contains("is-mask-need") !== masked) el.classList.toggle("is-mask-need", masked);
   }
 }
@@ -11001,7 +11001,7 @@ async function submitOrderForm() {
     _resetBtn(); return;
   }
 
-  // ★ 가림문자 포함 검사(결정 474): 별표가 남은 받는 분·연락처·주소는 **어느 길로 들어온 구매양식이든** 제출하지 않는다
+  // ★ 가림문자 포함 검사(결정 475): 별표가 남은 받는 분·연락처·주소는 **어느 길로 들어온 구매양식이든** 제출하지 않는다
   //   (공고 구매양식·직접 링크 공통 · 서버도 같은 판정으로 한 번 더 거절한다). 판정 = MaskedText 한 곳.
   {
     let maskField = null;

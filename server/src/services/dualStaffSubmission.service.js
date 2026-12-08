@@ -159,7 +159,7 @@ function createService(deps = {}) {
     const staff = staffLabel(body.staff);
     const { sheetId, tabName, gid = '' } = body;
     const f = body.fields || {};
-    // ★ 결정 474 — 가림(*)이 남은 값은 직원 대리 제출도 받지 않는다(쓰기 앞). 부모 주문행은 f.recipient·f.phone 을 그대로 쓰므로
+    // ★ 결정 475 — 가림(*)이 남은 값은 직원 대리 제출도 받지 않는다(쓰기 앞). 부모 주문행은 f.recipient·f.phone 을 그대로 쓰므로
     //   구매처별 값(cleanPurchase 가 거르는 값)과 별개로 여기서도 본다 — 직원은 실제 값을 넣으면 통과한다.
     { const masked = require('../utils/maskedText').maskedReject({ recipient: f.recipient, phone: f.phone, address: f.address });
       if (masked) fail(masked.code, masked.error, 400); }

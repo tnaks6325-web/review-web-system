@@ -87,7 +87,7 @@ function harness(opts = {}) {
       return Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true }) });
     },
   };
-  ctx.MaskedText = require('../../frontend/js/masked-text'); ctx._SD_MASK_MSG = ctx.MaskedText.MESSAGE;   // 결정 474 — 제출 직전 가림 검사가 읽는 단일 출처(검사 의미 불변)
+  ctx.MaskedText = require('../../frontend/js/masked-text'); ctx._SD_MASK_MSG = ctx.MaskedText.MESSAGE;   // 결정 475 — 제출 직전 가림 검사가 읽는 단일 출처(검사 의미 불변)
   ctx.window = ctx; ctx.parent = ctx;
   ctx.window._captureSkipped = true;        // [캡처 없이 제출] 을 고른 상태
   ctx.window._slotAuth = {};

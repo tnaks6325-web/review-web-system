@@ -101,7 +101,7 @@
         }
         if(!s.approvalToken) throw Error(match.status==='REVIEW'?'입력값을 확인한 뒤 [내 주문 확인]을 눌러주세요.':'명의 승인을 받지 못했습니다. 사진과 참여 명의를 확인해주세요.');
         for(const key of Object.keys(fields)) if(String(p[key]??'').trim()==='') throw Error(fields[key]+'을 입력해주세요.');
-        if(root.MaskedText && root.MaskedText.maskedFields(p).length) throw Error(root.MaskedText.MESSAGE);   // 결정 474 — 가림(*)이 남은 이름·연락처·주소는 서버도 거절한다(같은 문장)
+        if(root.MaskedText && root.MaskedText.maskedFields(p).length) throw Error(root.MaskedText.MESSAGE);   // 결정 475 — 가림(*)이 남은 이름·연락처·주소는 서버도 거절한다(같은 문장)
         if(!Number.isSafeInteger(Number(p.paidAmount)) || Number(p.paidAmount)<0) throw Error('결제금액을 확인해주세요.');
         const purchase=purchaseValues(p);
         const staged=await request('/api/image/dual/artifacts',envelope({...ctx,...s.image,extractionToken:s.extractionToken,extracted:s.extracted,identityApprovalToken:s.approvalToken,purchase,expectedArtifactId:s.artifact?.id||null}));

@@ -1,5 +1,5 @@
 'use strict';
-// 결정 474 — 구매양식 「저장된 배송정보」 화면 규율 + 가림(*) 안내 한 문장 + 제출 막기(공고·직접 링크 공통)
+// 결정 475 — 구매양식 「저장된 배송정보」 화면 규율 + 가림(*) 안내 한 문장 + 제출 막기(공고·직접 링크 공통)
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -26,7 +26,7 @@ ok('화면에 가림 글자 집합을 손으로 다시 적은 정규식이 없�
 ok('저장 목록은 서버 API 로만(기기 저장소 X)', /\/api\/reviewer\/saved-delivery/.test(app) && !/localStorage\.(set|get)Item\([^)]*saved.?delivery/i.test(app));
 
 // 2) 화면 모양 규율 — 이니셜 동그라미·↗ 없음 · 낱말 줄바꿈 · 입력 16px
-const sdCss = css.slice(css.indexOf('저장된 배송정보(결정 474)'), css.indexOf('가림(*)이 남은 칸 = 빨강') + 400);
+const sdCss = css.slice(css.indexOf('저장된 배송정보(결정 475)'), css.indexOf('가림(*)이 남은 칸 = 빨강') + 400);
 ok('새 모양을 만들지 않았다 — 옛 줄·버튼 클래스(of-order-info-*) 재사용 · 이니셜 동그라미·↗ 아이콘 없음', /of-order-info-row of-sd-row/.test(app) && !/↗|border-radius:50%|initial/i.test(sdCss + fn('_sdRowEl')));
 ok('낱말 단위 줄바꿈(word-break:keep-all) · 고치기 입력 16px(확대 없음) · 가림 칸 빨강', /word-break:keep-all;overflow-wrap:break-word/.test(sdCss) && /\.of-sd-input\{[^}]*font-size:16px/.test(sdCss) && /is-mask-need\{border-color:#dc2626/.test(sdCss));
 
@@ -80,7 +80,7 @@ ok('이름은 이 목록으로 바뀌지 않는다 — 내 정보 이름 칸·�
 ok('「내 정보에서 선택」에서 추가 배송지·지난 주문 후보는 빠졌다(중복 UI 없음)', !/_activeIdentityContext\?\.deliveryAddresses/.test(app) && !/_orderInfoSuggestions/.test(app));
 ok('search.html 이 masked-text.js 를 search-app.js 앞에 싣는다', fs.readFileSync(path.join(front, 'search.html'), 'utf8').indexOf('js/masked-text.js') < fs.readFileSync(path.join(front, 'search.html'), 'utf8').indexOf('js/search-app.js'));
 
-// 5) 주문 카드가 여러 장일 때 — 한 카드의 조작이 다른 카드의 고치기 초안을 지우지 않는다(Codex P2 · 결정 474 보강)
+// 5) 주문 카드가 여러 장일 때 — 한 카드의 조작이 다른 카드의 고치기 초안을 지우지 않는다(Codex P2 · 결정 475 보강)
 //    실제 브라우저 확인: 카드 2장 흐름 4장면(rw-fake-masked/masked-two-cards.js) — 여기서는 구조를 고정한다.
 ok('다시 그리기는 onlyCid 로 한 카드만 그릴 수 있다 · 초안을 적어 두는 함수와 편집기가 그 초안으로 시작한다', /function _renderSavedDelivery\(onlyCid\)/.test(app)
   && /\(onlyCid \? \[onlyCid\] : \(_orderCardIds \|\| \[\]\)\)/.test(fn('_renderSavedDelivery')) && /_sdCaptureDraft\(cid\)/.test(fn('_renderSavedDelivery'))

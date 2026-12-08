@@ -6,7 +6,7 @@ const { syncCardsAfterWrite } = cards;
 const { addressSame, addressHeuristic, normAddress, isOwnerPhoneRecipient, isMaskedOwnerPhone } = require('./identity.service');
 const { logger } = require('../utils/logger');
 
-const maskedText = require('../utils/maskedText');   // 결정 474 — 가림 글자 판정 단일 출처
+const maskedText = require('../utils/maskedText');   // 결정 475 — 가림 글자 판정 단일 출처
 // 「별표 자리 맞추기」 정렬용 넓은 글자 집합(옛 판정 보존). ★ 제출·저장을 막는 판정에는 maskedText.hasMask 를 쓴다.
 const MASK_RE = maskedText.LOOSE_CHAR_RE;
 const MASK_RUN_RE = maskedText.LOOSE_RUN_RE;
@@ -940,7 +940,7 @@ async function getParticipationIdentityContext(body, reviewer) {
     // 추천은 입력 편의 기능이다. 조회 장애로 구매양식 자체를 막지 않는다.
     logger.warn(`[reviewer-order-identity] 주문정보 추천 조회 실패(숨김): ${err.message}`);
   }
-  // 결정 474 — 저장된 배송정보(이 명의 몫). 읽기 실패·표 없음은 빈 목록 + ready:false(구매양식을 막지 않는다 · 화면은 저장 버튼만 숨긴다).
+  // 결정 475 — 저장된 배송정보(이 명의 몫). 읽기 실패·표 없음은 빈 목록 + ready:false(구매양식을 막지 않는다 · 화면은 저장 버튼만 숨긴다).
   let savedDelivery = { ready: false, available: false, max: 5, items: [] };
   try {
     const sd = require('./reviewerSavedDelivery.service');
@@ -1062,7 +1062,7 @@ async function manualConfirm(body, reviewer) {
       if (maskedField) {
         throw new ReviewerOrderIdentityError(
           'IDENTITY_FIELDS_REQUIRED',
-          // 결정 474 — 가림·빈칸은 한 문장으로(길이만 틀린 경우는 종전 문구).
+          // 결정 475 — 가림·빈칸은 한 문장으로(길이만 틀린 경우는 종전 문구).
           (() => {
             const left = String(body.formFields?.[maskedField] || '').trim();
             return (!left || maskedText.hasMask(left, maskedField)) ? maskedText.MASK_MESSAGE

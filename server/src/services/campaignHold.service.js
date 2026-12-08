@@ -292,7 +292,7 @@ async function logIdentityBlockedExpiries(pool, ids) {
         sheetId: r.linked_sheet_id || '', tabName: r.linked_tab_name || '', tabGid: r.linked_tab_gid || null,
         reviewerName: r.applicant_name || '', phone8: r.phone8 || '',
         eventType: 'identity_blocked_expired', severity: 'warn',
-        message: `${who} 리뷰어가 구매 캡처의 명의 확인에 막혀 구매양식을 내지 못하고 참여가 만료됐습니다.`,
+        message: `${who} 리뷰어가 구매캡처의 명의 확인에 막혀 구매양식을 내지 못하고 참여가 만료됐습니다.`,
         context: { applicationId: r.id, blockedTries: Number(r.blocked_tries) || 0 },
       }).catch((e) => logger.warn(`[campaignHold] 명의막힘 만료 로그 실패 app=${r.id}: ${e.message}`));
     }

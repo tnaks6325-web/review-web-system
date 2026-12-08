@@ -560,7 +560,7 @@ function _csPurchaseCaptureCheckHtml(message) {
   const requestId = message && message.meta && message.meta.purchaseCaptureCheck && message.meta.purchaseCaptureCheck.requestId;
   if (typeof requestId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) return '';
   if (!window.PurchaseCaptureStaff || typeof window.CS_PURCHASE_CAPTURE_CAN_ACT !== 'function' || !window.CS_PURCHASE_CAPTURE_CAN_ACT()) return '';
-  return `<button type="button" onclick="csOpenPurchaseCaptureCheck('${requestId}')" style="margin-top:6px;border:0;background:transparent;color:#0066cc;font-size:.78rem;cursor:pointer;padding:5px 0">구매사진 확인 · 보완 처리</button>`;
+  return `<button type="button" onclick="csOpenPurchaseCaptureCheck('${requestId}')" style="margin-top:6px;border:0;background:transparent;color:#0066cc;font-size:.78rem;cursor:pointer;padding:5px 0">구매캡처 확인 · 보완 처리</button>`;
 }
 function csOpenPurchaseCaptureCheck(requestId) {
   if (!window.PurchaseCaptureStaff || typeof window.CS_PURCHASE_CAPTURE_CAN_ACT !== 'function' || !window.CS_PURCHASE_CAPTURE_CAN_ACT()) return;

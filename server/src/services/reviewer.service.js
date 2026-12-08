@@ -2,7 +2,7 @@ const pool = require('../db/pool');
 const { mutateSubAccounts } = require('./reviewerIdentityCards.service');
 const { normalizeKakaoId, KAKAO_ID_HINT } = require('../utils/kakaoId');
 const { normalizeReviewerName } = require('../utils/reviewerName');
-const maskedText = require('../utils/maskedText');   // 결정 474 — 가림(*) 판정·문구 단일 출처
+const maskedText = require('../utils/maskedText');   // 결정 475 — 가림(*) 판정·문구 단일 출처
 
 /**
  * ★ 결정 448 L6 ② — 이용 정지·탈퇴 리뷰어는 로그인하지 못한다(사용자 확정 2026-12-01).
@@ -458,7 +458,7 @@ async function handleReviewerProfile(body = {}) {
         droppedFolded += subs.length - keep.length;
         subs.length = 0; subs.push(...keep);
       }
-      // ★ 결정 474 — 새로 들어오거나 바뀐 가림(*) 이름·연락처·주소는 저장하지 않는다. 이미 저장돼 있던 값 그대로면 통과시킨다
+      // ★ 결정 475 — 새로 들어오거나 바뀐 가림(*) 이름·연락처·주소는 저장하지 않는다. 이미 저장돼 있던 값 그대로면 통과시킨다
       //   (옛 가림 주소 69칸·53명이 내정보에서 다른 것 하나도 저장 못 하는 막다른 길이 되지 않게 — 읽을 때 「보완 필요」로 보여 준다).
       const _usedForMask = new Set();
       for (let idx = 0; idx < subs.length && !maskedHit; idx++) {
@@ -584,7 +584,7 @@ async function handleReviewerProfile(body = {}) {
   if (action === 'saveAddress') {
     // 본인 주소 저장(빈 문자열이면 초기화 허용)
     const addr = (address == null ? '' : address).toString().trim();
-    // ★ 결정 474 — 새로 쓰는 가림(*) 주소는 저장하지 않는다(지금 저장된 값과 같으면 통과 · 비우기는 종전대로 허용).
+    // ★ 결정 475 — 새로 쓰는 가림(*) 주소는 저장하지 않는다(지금 저장된 값과 같으면 통과 · 비우기는 종전대로 허용).
     if (addr && maskedText.hasMask(addr, 'address')) {
       let same = false;
       try {

@@ -1,6 +1,6 @@
 'use strict';
 /*
- * 저장된 배송정보 + 가림(*) 거절 — 결정 474 (migration 236 · 사용자 확정 2026-12-08)
+ * 저장된 배송정보 + 가림(*) 거절 — 결정 475 (migration 236 · 사용자 확정 2026-12-08)
  *   A. 배선·판정(DB 없음): 새 표 없음(기존 reviewer_delivery_addresses 확장) · 명의 확인은 source='fold' 만 읽음 · 세션 라우트 4개 · 서버 최종 거절 입구
  *   B. PGTEST_URL(전체 마이그레이션 DB) 있으면 진짜 PG + 진짜 http 라우터:
  *      옛 97행 모양 줄이 그대로 보임 · 저장/갱신/고치기/지우기 · 5개 상한 · 가림 거절 · 다른 리뷰어·다른 명의 접근 0 ·
@@ -170,7 +170,7 @@ const read = (p) => fs.readFileSync(path.resolve(__dirname, '..', p), 'utf8');
     const fixed = await sd.update(A, selfKey, old.id, { recipient: '옛받는분', phone: '010-3000-4000', address: '서울 종로구 옛주소 7' });
     assert.strictEqual(fixed.items.find((i) => i.id === old.id).phone, '01030004000');
     const { rows: [src] } = await pool.query('SELECT source FROM reviewer_delivery_addresses WHERE id = $1', [old.id]);
-    assert.strictEqual(src.source, 'fold', '결정 474 보강 — fold 줄은 고쳐도 출처가 바뀌지 않는다(바뀌면 승인 증명이 낡아진다)');
+    assert.strictEqual(src.source, 'fold', '결정 475 보강 — fold 줄은 고쳐도 출처가 바뀌지 않는다(바뀌면 승인 증명이 낡아진다)');
     await assert.rejects(() => sd.update(A, selfKey, firstId, { recipient: '옛받는분', phone: '010-3000-4000', address: '서울 종로구 옛주소 7' }), (e) => e.code === 'SAVED_DELIVERY_DUPLICATE');
     await assert.rejects(() => sd.update(A, selfKey, firstId, { recipient: '김*수', phone: '010-1234-5678', address: '서울 강남구 테헤란로 99' }), (e) => e.code === 'MASKED_INFO_REMAINS');
   });

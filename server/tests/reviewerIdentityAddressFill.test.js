@@ -116,7 +116,7 @@ const between = (s, a, b) => { const i = s.indexOf(a); const j = s.indexOf(b, i 
     assert.strictEqual(t.els.c_addrSaveBtn.disabled, false);
     t.els.c_address.value = '서울 강남구 테헤란로 1**'; t.sync(true);
     assert.strictEqual(t.els.c_addrSaveBtn.disabled, true, '가린 주소');
-    assert.strictEqual(t.els.c_addrHelp.textContent, '* 가려진(*) 글자를 실제 정보로 채워 주세요', '결정 474 — 가림 안내는 한 문장');
+    assert.strictEqual(t.els.c_addrHelp.textContent, '* 가려진(*) 글자를 실제 정보로 채워 주세요', '결정 475 — 가림 안내는 한 문장');
     assert.ok(t.els.c_addrHelp.classList.contains('is-warn'));
     t.els.c_address.value = '서울'; t.sync(true);
     assert.strictEqual(t.els.c_addrSaveBtn.disabled, true, '짧은 주소');
@@ -133,7 +133,7 @@ const between = (s, a, b) => { const i = s.indexOf(a); const j = s.indexOf(b, i 
     assert.strictEqual(t.els.c_addrHelp.textContent, '* 직접 수정한 주소');
     assert.ok(!/AI 자동입력/.test(appJs), '"AI 자동입력" 배지 문구가 남아 있지 않다');
   });
-  await test('고르는 주소 = 이 명의 내 정보에 등록된 주소 하나(가린 주소 X · 다른 명의 주소 X) — 지난 주문·추가 배송지는 「저장된 배송정보」 목록으로 합쳤다(결정 474)', async () => {
+  await test('고르는 주소 = 이 명의 내 정보에 등록된 주소 하나(가린 주소 X · 다른 명의 주소 X) — 지난 주문·추가 배송지는 「저장된 배송정보」 목록으로 합쳤다(결정 475)', async () => {
     const t = ui({
       selected: { ...SUB(), address: '서울 강남구 테헤란로 123' },
       others: [{ identityKey: 'self', type: 'self', name: '본인', address: '서울 마포구 월드컵로 12' }],

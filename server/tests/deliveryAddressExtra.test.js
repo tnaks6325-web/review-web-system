@@ -118,7 +118,7 @@ const read = (p) => fs.readFileSync(path.resolve(__dirname, '..', p), 'utf8');
     const id = read('src/services/identity.service.js');
     assert.strictEqual((id.match(/await _registeredAddressCheck\(reviewer, idAddr,/g) || []).length, 2);
   });
-  await test('화면 — 추가 배송지는 「저장된 배송정보」 목록 한 곳으로 합쳤다(「내 정보에서 선택」·주소 고르기에서 빠짐 · 중복 UI 금지, 결정 474) · 타계정 참여에는 명의별로 따로', async () => {
+  await test('화면 — 추가 배송지는 「저장된 배송정보」 목록 한 곳으로 합쳤다(「내 정보에서 선택」·주소 고르기에서 빠짐 · 중복 UI 금지, 결정 475) · 타계정 참여에는 명의별로 따로', async () => {
     const f = fs.readFileSync(path.resolve(__dirname, '../../frontend/js/search-app.js'), 'utf8');
     const scoped = f.slice(f.indexOf('function _scopedSavedOrderIdentities'), f.indexOf('function _scopedSavedOrderIdentities') + 1400);
     assert.ok(!/deliveryAddresses/.test(scoped), '내 정보에서 선택에 추가 배송지를 또 싣지 않는다');
@@ -131,7 +131,7 @@ const read = (p) => fs.readFileSync(path.resolve(__dirname, '..', p), 'utf8');
     const out = await fold.loadDeliveryAddresses({ query: async () => { const e = new Error('x'); e.code = '42P01'; throw e; } }, 'o');
     assert.deepStrictEqual(out, []);
     assert.ok(/\['reviewer_delivery_addresses', 'address_key'\]/.test(read('index.js')));
-    // 정리는 가림 주소를 추가 배송지로 남기지 않는다(판정은 단일 출처 maskedText.hasMask — 영문 건물명 x 는 가림이 아니다, 결정 474)
+    // 정리는 가림 주소를 추가 배송지로 남기지 않는다(판정은 단일 출처 maskedText.hasMask — 영문 건물명 x 는 가림이 아니다, 결정 475)
     const foldSrc = read('src/services/reviewerIdentityFold.service.js');
     assert.ok(/require\('\.\.\/utils\/maskedText'\)/.test(foldSrc) && /!_hasMask\(slotAddr, 'address'\)/.test(foldSrc));
   });

@@ -1,6 +1,6 @@
 'use strict';
 /*
- * 저장된 배송정보 핵심 규칙(PGlite 실제 SQL · 외부 호출 0 · CI 에서 돈다) — 결정 474 보강 (Codex 리뷰 P2)
+ * 저장된 배송정보 핵심 규칙(PGlite 실제 SQL · 외부 호출 0 · CI 에서 돈다) — 결정 475 보강 (Codex 리뷰 P2)
  *   ① fold 줄(명의 확인 근거)은 저장 목록 고치기·지우기로 변하지 않는다 → profileHash(실물 함수)가 그대로
  *   ③ 정리(fold)의 주소 보존 — 새 줄 · 이미 fold 줄 · 같은 주소의 리뷰어 저장 줄은 본계정 fold 줄로 승격 · 본계정 5개면 중단
  * 사람이 쓰는 전체 흐름(본계정·타계정·정리 실행·되돌리기)은 reviewerSavedDeliveryEvidence.test.js(PGTEST_URL).
