@@ -764,16 +764,108 @@ function apiFailReason(src) {
 }
 
 /**
- * 결정 469·470 — 실패 문장 한 벌: 「앞말 — 이유 (원래 코드)」. 작업보드(`_wdFail`)와 그 화면이 싣는 모듈(설정·모집계획·모집공고·문의·수동제출 …)이 함께 쓴다.
+ * 결정 469·472·473 — 실패 문장 한 벌: 「앞말 — 이유 (원래 코드)」. 작업보드(`_wdFail`)와 그 화면이 싣는 모듈(설정·모집계획·모집공고·문의·수동제출 …)이 함께 쓴다.
  * 이유가 없으면 앞말만(모르는 영어를 「서버 문제」로 지어내지 않는다) · 앞말도 없으면 「처리하지 못했어요…」.
  */
-function apiFailText(prefix, src, fallbackReason) {
+function apiFailText(prefix, src, fallbackReason, opts) {
   const f = apiFailReason(src);
+  // ★ 결정 473 — 리뷰어 화면(opts.code === false)은 원래 코드를 숨기고, 이유가 없으면 「잠시 후 다시 시도해 주세요」(결정 469 다.1)
+  const hide = !!(opts && opts.code === false);
+  if (hide) { f.code = ''; if (!f.text && !fallbackReason) fallbackReason = '잠시 후 다시 시도해 주세요.'; }
   const p = String(prefix || '').replace(/[\s:—\-]+$/, '');
   let why = f.text || fallbackReason || '';
   // 모듈이 서버 이유 없을 때 던지는 대신 말(「저장 실패」「업로드 실패」)은 앞말과 겹치므로 이유로 쓰지 않는다
   if (/^[가-힣\s]{0,12}실패$/.test(String(why).trim())) why = fallbackReason && fallbackReason !== why ? fallbackReason : '';
   return (p && why ? p + ' — ' + why : (p || why || '처리하지 못했어요. 잠시 후 다시 해 주세요.')) + (f.code ? ' (' + f.code + ')' : '');
+}
+
+/**
+ * ★ 결정 473(UI/UX 점검 2-다) — 리뷰어 화면 실패 창 한 벌. 홈·리뷰 제출·공고·모집 화면이 모두 이것을 쓴다(사용자 확정 2026-12-09 「가1」).
+ *   · 화면 한가운데 흰 창 · 부드럽게 나타나고 사라짐(움직임 줄이기면 없음) · 단추는 [확인] 하나 — 눌러야만 닫힌다(시간·바깥 누름·Esc 로 안 닫힘).
+ *   · 원래 코드는 보이지 않는다(apiFailText(…, {code:false})). 「앞말 — 이유」면 앞말이 제목·이유가 설명.
+ *   · 열려 있는 동안 온 오류는 줄 세워 [확인] 뒤 차례로 · **같은 문장은 한 번만**(되풀이 확인·자동 다시 불러오기가 창을 쌓지 않게).
+ *   · 포커스를 억지로 옮기지 않는다(입력칸이면 그대로 — 결정 469 P1: onblur 저장 되풀이) · 열린 동안 키는 window 캡처로 받아 뒤 화면으로 새지 않는다.
+ *   · opts.place(ov) — 공고 화면 틀(iframe) 안이면 그 화면이 「지금 보이는 자리」로 옮긴다(결정 399 `_ofFramePlace`).
+ *   ★ 직원 작업보드는 자기 오류 창(`toastErr` — [오류 내용 복사] · 코드 표시)을 쓴다. 두 창은 보여 줄 것이 달라 따로 둔다(코드·복사 유무).
+ */
+const _API_ERRDLG_Q = [];
+function apiErrorDialog(msg, opts) {
+  try {
+    const text = String(msg == null ? '' : msg).replace(/^\s*(?:❌|⚠️?)\s*/, '').trim() || '처리하지 못했어요. 잠시 후 다시 시도해 주세요.';
+    const cur = document.getElementById('apiErrDlg');
+    if (cur && !cur._closing) {
+      if (cur._text === text || _API_ERRDLG_Q.some((q) => q.text === text)) return;
+      _API_ERRDLG_Q.push({ text, opts }); return;
+    }
+    _apiErrDlgOpen(text, opts);
+  } catch (_) { try { alert(String(msg == null ? '' : msg)); } catch (__) {} }
+}
+function _apiErrDlgStyle() {
+  if (document.getElementById('apiErrDlgCss')) return;
+  const st = document.createElement('style'); st.id = 'apiErrDlgCss';
+  st.textContent = '.apierr{position:fixed;inset:0;z-index:100500;display:flex;align-items:center;justify-content:center;padding:20px;'
+    + 'background:rgba(15,23,42,.28);opacity:0;transition:opacity .2s ease;pointer-events:none;-webkit-tap-highlight-color:transparent}'
+    + '.apierr.show{opacity:1;pointer-events:auto}'
+    + '.apierr-card{width:min(360px,92vw);background:#fff;border-radius:16px;padding:24px 22px 18px;box-shadow:0 18px 48px rgba(15,23,42,.24);'
+    + 'text-align:center;transform:scale(.96);transition:transform .2s ease;font-family:inherit}'
+    + '.apierr.show .apierr-card{transform:scale(1)}'
+    + '.apierr-ic{width:40px;height:40px;border-radius:50%;background:#fee2e2;color:#dc2626;font-weight:800;font-size:22px;line-height:40px;margin:0 auto 12px}'
+    + '.apierr-t{font-size:17px;font-weight:700;color:#1d1d1f;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line}'
+    + '.apierr-m{margin-top:8px;font-size:15px;color:#3a3a3c;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line}'
+    + '.apierr-m:empty{display:none}'
+    + '.apierr-more{margin-top:10px;font-size:13px;color:#6e6e73}.apierr-more:empty{display:none}'
+    + '.apierr-ok{display:block;width:100%;margin-top:18px;min-height:48px;border:0;border-radius:12px;background:#007aff;color:#fff;font-size:16px;font-weight:700;cursor:pointer;font-family:inherit}'
+    + '.apierr-ok:active{background:#0062cc}'
+    + '@media (prefers-reduced-motion:reduce){.apierr,.apierr-card{transition:none}}';
+  document.head.appendChild(st);
+}
+function _apiErrDlgMore() {
+  const el = document.querySelector('#apiErrDlg .apierr-more');
+  if (el) el.textContent = _API_ERRDLG_Q.length ? '확인을 누르면 다음 안내 ' + _API_ERRDLG_Q.length + '건이 이어서 보여요' : '';
+}
+function _apiErrDlgOpen(text, opts) {
+  _apiErrDlgStyle();
+  const i = text.indexOf(' — ');
+  const title = (i > 0 ? text.slice(0, i) : text).trim();
+  const body = i > 0 ? text.slice(i + 3).trim() : '';
+  const ov = document.createElement('div');
+  ov.id = 'apiErrDlg'; ov.className = 'apierr'; ov._text = text;
+  ov.setAttribute('role', 'alertdialog'); ov.setAttribute('aria-modal', 'true');
+  ov.setAttribute('aria-labelledby', 'apiErrDlgT'); ov.setAttribute('aria-describedby', 'apiErrDlgM');
+  ov.innerHTML = '<div class="apierr-card"><div class="apierr-ic" aria-hidden="true">!</div><div class="apierr-t" id="apiErrDlgT"></div>'
+    + '<div class="apierr-m" id="apiErrDlgM"></div><div class="apierr-more"></div><button type="button" class="apierr-ok">확인</button></div>';
+  ov.querySelector('.apierr-t').textContent = title;      // 글은 textContent 로만(서버 문장을 HTML 로 읽지 않는다)
+  ov.querySelector('.apierr-m').textContent = body;
+  const ok = ov.querySelector('.apierr-ok');
+  ok.addEventListener('mousedown', (e) => e.preventDefault());   // 눌러도 뒤 입력칸 포커스를 빼앗지 않는다
+  ok.onclick = () => _apiErrDlgClose(ov);
+  document.body.appendChild(ov); _apiErrDlgMore();
+  if (!_apiErrDlgOpen._keys) { _apiErrDlgOpen._keys = true; window.addEventListener('keydown', _apiErrDlgKey, true); }
+  try { if (opts && typeof opts.place === 'function') opts.place(ov); } catch (_) {}
+  requestAnimationFrame(() => {
+    ov.classList.add('show');
+    try { const a = document.activeElement; if (!(a && a !== document.body && a.matches && a.matches('input,textarea,select,[contenteditable="true"]'))) ok.focus({ preventScroll: true }); } catch (_) {}
+  });
+}
+function _apiErrDlgKey(e) {
+  const ov = document.getElementById('apiErrDlg'); if (!ov || ov._closing) return;
+  if (e.isComposing || e.keyCode === 229) return;
+  e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+  if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); if (!e.repeat) _apiErrDlgClose(ov); return; }
+  if (e.key === 'Tab') { e.preventDefault(); try { ov.querySelector('.apierr-ok').focus(); } catch (_) {} return; }
+  if ((e.metaKey || e.ctrlKey) && /^[cC]$/.test(e.key)) return;
+  e.preventDefault();
+}
+function _apiErrDlgClose(ov) {
+  if (!ov || ov._closing) return; ov._closing = true;
+  ov.classList.remove('show');
+  const done = () => {
+    if (ov.parentNode) ov.remove();
+    const next = _API_ERRDLG_Q.shift();
+    if (next) _apiErrDlgOpen(next.text, next.opts);
+  };
+  const reduce = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (_) { return false; } })();
+  if (reduce) done(); else setTimeout(done, 200);
 }
 
 /**

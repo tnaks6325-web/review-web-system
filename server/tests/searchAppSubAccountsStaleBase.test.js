@@ -14,6 +14,7 @@
  *   ⑧ 구매양식 계좌 자동완성(_prefillBankFromProfile)도 받은 전체 목록이면 found:true(기준) — 단 가장 나중에 시작한 응답일 때만
  */
 const assert = require('assert');
+const { rvFailSrc } = require('./helpers/rvFailSandbox');   // 결정 473: 실패 문장 도우미(실물)
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -78,7 +79,7 @@ function makeCtx({ server, saveImpl } = {}) {
     fetch: async () => { calls.fetches++; return { ok: true, json: async () => ({ ok: true, profile: { identities: [{ type: 'self', identityKey: 'self' }] } }) }; },
   };
   ctx.window = ctx;
-  vm.createContext(ctx);
+  vm.createContext(ctx);vm.runInContext(rvFailSrc(), ctx);
   vm.runInContext(SEQ_DECL, ctx);
   for (const f of FUNCS) vm.runInContext(extract(f), ctx);
   return { ctx, calls, getEl, store };

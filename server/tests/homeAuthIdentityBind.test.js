@@ -9,6 +9,7 @@
  * 실행: cd server && nice -n 10 node --test tests/homeAuthIdentityBind.test.js
  */
 const test = require('node:test');
+const { rvFailSrc } = require('./helpers/rvFailSandbox');   // 결정 473: 실패 문장 도우미(실물)
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
@@ -116,7 +117,7 @@ function world({ home, shared, verify = 'network', verifyOk } = {}) {
     }
     return json({ ok: false, error: 'unknown' }, 404);
   };
-  vm.createContext(sb);
+  vm.createContext(sb);vm.runInContext(rvFailSrc(), sb);
   vm.runInContext(
     'const USER_KEY = "iad_reviewer_user"; const HOME_SESSION_KEY = "iad_reviewer_home_session"; const _REVIEWER_AUTH_STORAGE_KEY = "rapp_reviewer_auth";\n'
     + 'let _inlineProfileGen = 0, _secureProfileGen = 0, _inlineProfileUser = null;\n'

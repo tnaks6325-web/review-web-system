@@ -167,14 +167,14 @@ body{font-family:'Pretendard',sans-serif;background:var(--bg);color:var(--t1);mi
 
 /* ── Toast ── */
 .rc-toast{
-  position:fixed;top:20px;left:50%;transform:translateX(-50%);
+  position:fixed;top:50%;left:50%;transform:translateX(-50%);/* 결정 473: 알림은 화면 한가운데 */pointer-events:none;
   padding:12px 24px;border-radius:12px;
   font-size:.85rem;font-weight:600;
   box-shadow:0 4px 20px rgba(0,0,0,.15);
-  z-index:2000;opacity:0;transition:opacity .3s,transform .3s;
-  transform:translateX(-50%) translateY(-10px)
+  z-index:100400;opacity:0;transition:opacity .3s,transform .3s;
+  transform:translate(-50%,calc(-50% - 10px))
 }
-.rc-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.rc-toast.show{opacity:1;transform:translate(-50%,-50%)}
 .rc-toast.success{background:#065F46;color:#fff}
 .rc-toast.error{background:#DC2626;color:#fff}
 

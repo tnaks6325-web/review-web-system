@@ -14,6 +14,7 @@
  *   ⑥ 주문이 이미 접수된 뒤 예외가 나면 [제출]을 다시 살리지 않는다(이중 제출 금지) — 표시만 푼다
  */
 const test = require('node:test');
+const { rvFailSrc } = require('./helpers/rvFailSandbox');   // 결정 473: 실패 문장 도우미(실물)
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
@@ -90,7 +91,7 @@ function harness(opts = {}) {
   ctx.window._captureSkipped = true;        // [캡처 없이 제출] 을 고른 상태
   ctx.window._slotAuth = {};
   ctx.window._orderFormCtx = {};
-  vm.createContext(ctx);
+  vm.createContext(ctx); vm.runInContext(rvFailSrc(), ctx);
   // 결정 398 단일 출처(api.js) — 화면과 같은 문구표를 쓴다.
   vm.runInContext(cut(API, 'apiFriendlyErrorMessage'), ctx);
   const names = ['_reviewerIdentityRequestBody', '_loadOrderIdentityContext', '_prepareIdentityApprovals', 'submitOrderForm',
@@ -277,7 +278,7 @@ test('_ofPostJson: 끊김·HTML 502·무응답은 예외 없이 error 문구 · 
 });
 
 test('_ofFriendlyErr: 옛 api.js(문구 함수 없음)여도 한국어로 접는다 · 서버 한국어 사유는 그대로', () => {
-  const ctx = {}; vm.createContext(ctx); vm.runInContext(cut(SA, '_ofFriendlyErr'), ctx);
+  const ctx = {}; vm.createContext(ctx); vm.runInContext(rvFailSrc(), ctx); vm.runInContext(cut(SA, '_ofFriendlyErr'), ctx);
   assert.match(ctx._ofFriendlyErr(new TypeError('Failed to fetch')), NET_KO);
   assert.equal(ctx._ofFriendlyErr(new Error('x'), '다시 눌러 주세요'), '다시 눌러 주세요');
   const h = harness();

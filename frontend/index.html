@@ -491,11 +491,11 @@
     .home-footer a:hover { color:var(--p); }
 
     /* ─── Toast ─── */
-    .toast { position:fixed; top:20px; left:50%; transform:translateX(-50%); z-index:9999;
+    .toast { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:100400; pointer-events:none; /* 결정 473: 알림은 화면 한가운데 */
       background:var(--t1); color:#fff; padding:10px 20px; border-radius:8px;
       font-size:.82rem; font-weight:600; box-shadow:0 6px 24px rgba(0,0,0,.11);
       animation: toastIn .22s ease; }
-    @keyframes toastIn { from { opacity:0; transform:translateX(-50%) translateY(-8px); } }
+    @keyframes toastIn { from { opacity:0; transform:translate(-50%,calc(-50% + 8px)); } }
 
     /* ─── Recruit Card ─── */
     .rc-card {
@@ -1379,6 +1379,13 @@ async function _refreshReviewerHomeSession(user, opts) {
      서버가 준 한국어 사유는 그대로 둔다. 단일 출처는 api.js apiFriendlyErrorMessage — 옛 api.js 캐시면 종전 문구.
    _rhFetchJson: 시간 제한(AbortController) + 상태코드·본문(ok:false·error) 판정을 한 번에 — 실패는 예외로 던진다.
      이 API 는 실패를 HTTP 200 + {error} 로 주는 경로가 많아 상태코드만 보면 안 된다(결정 028). */
+/* ★ 결정 473 — 실패 문장 = api.js apiFailText 한 벌(원래 코드는 숨김 · 이유 없으면 「잠시 후 다시 시도해 주세요」). 옛 api.js 면 「앞말 — 원문」. */
+function _rvFail(p, src, fb) {
+  if (typeof apiFailText === 'function') return apiFailText(p, src, fb, { code: false });
+  const m = (src && typeof src === 'object' ? (src.message || src.error) : src) || fb || '';
+  return p ? p + (m ? ' — ' + m : '') : String(m);
+}
+function _rvErrAlert(m) { if (typeof apiErrorDialog === 'function') apiErrorDialog(m); else alert(m); }
 function _rhErrMsg(e, fallback) {
   try { if (typeof apiFriendlyErrorMessage === 'function') return apiFriendlyErrorMessage(e, fallback); } catch (_) {}
   return (e && (e.message || e.error)) || fallback || '잠시 후 다시 시도해 주세요.';
@@ -1413,7 +1420,7 @@ async function consumeAdminReviewerHomeLink() {
     return true;
   } catch (e) {
     history.replaceState(null, '', location.pathname + location.hash);
-    showToast(e && e.message ? e.message : '리뷰어 홈 로그인에 실패했습니다.');
+    showToast(_rvFail('', e, '리뷰어 홈 로그인에 실패했습니다.'), true);
     return false;
   }
 }
@@ -2034,7 +2041,7 @@ async function saveIdentityShoppingId(subIndex) {
     input.dataset.savedValue = data.shoppingId || "";
     showToast("아이디가 이 명의에 저장되었습니다.");
     await loadSecureIdentityProfile();
-  } catch (e) { showToast(e.message || "아이디 저장에 실패했습니다."); }
+  } catch (e) { showToast(_rvFail("아이디를 저장하지 못했어요", e), true); }
 }
 
 /* ═══════════════════════════════════════
@@ -2566,12 +2573,12 @@ function _mcOnFile(input) {
     if (!b64) {   // 모듈 부재·축소 실패 → 원본으로 폴백(첨부 자체를 막지 않는다)
       b64 = await new Promise(res => { const r0 = new FileReader(); r0.onload = () => res(String(r0.result || '').split(',')[1] || ''); r0.onerror = () => res(''); r0.readAsDataURL(f); });
     }
-    if (!b64) { alert('이미지를 읽지 못했습니다.'); return; }
+    if (!b64) { _rvErrAlert('이미지를 읽지 못했습니다.'); return; }
     const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
     const nameBase = (it.recipient || it.orderer || '주문캡처');
     const capSession = it.captureSession || {};
     if (!capSession.id || !capSession.token) {
-      alert('구매캡처 제출 세션을 발급받지 못했습니다. 목록을 새로고침한 뒤 다시 시도해주세요.');
+      _rvErrAlert('구매캡처 제출 세션을 발급받지 못했습니다. 목록을 새로고침한 뒤 다시 시도해주세요.');
       return;
     }
     try {
@@ -2591,7 +2598,7 @@ function _mcOnFile(input) {
       _renderMissingCaptures();
       alert('구매캡처가 첨부되었습니다. 감사합니다!');
     } catch (e) {
-      alert('업로드에 실패했습니다. 네트워크 확인 후 다시 시도해주세요.');
+      _rvErrAlert('업로드에 실패했습니다. 네트워크 확인 후 다시 시도해주세요.');
     } finally { _mcTargetId = ''; }
   })();
 }
@@ -3161,7 +3168,7 @@ async function _reEditPickFile(input){
     const prev = document.getElementById('reEditNewPrev');
     if (prev) prev.innerHTML = '<img src="data:image/jpeg;base64,' + b64 + '">';
     const btn = document.getElementById('reEditSubmitBtn'); if (btn) btn.disabled = false;
-  }catch(e){ showToast('이미지 처리 실패: ' + (e.message || '')); }
+  }catch(e){ showToast(_rvFail('이미지를 처리하지 못했어요', e), true); }
 }
 
 function _reEditCompress(file){
@@ -3206,7 +3213,7 @@ async function _reEditSubmit(){
     _reEditNewB64 = null; _reEditTargetOldId = null;
     await _reEditLoadFiles();
   }catch(e){
-    showToast(_rhErrMsg(e, '요청을 보내지 못했어요. 잠시 후 다시 시도해 주세요.'));
+    showToast(_rhErrMsg(e, '요청을 보내지 못했어요. 잠시 후 다시 시도해 주세요.'), true);
     if (btn){ btn.disabled = false; btn.innerHTML = '<i class="fas fa-paper-plane"></i> 수정 요청 보내기'; }
   }
 }
@@ -3220,7 +3227,7 @@ async function _reEditCancel(id){
     if (!res || res.ok === false || res.error) throw new Error(_rhErrMsg(res, '취소하지 못했어요. 잠시 후 다시 시도해 주세요.'));
     showToast('요청을 취소했습니다.');
     await _reEditLoadFiles();
-  }catch(e){ showToast(_rhErrMsg(e, '취소하지 못했어요. 잠시 후 다시 시도해 주세요.')); }
+  }catch(e){ showToast(_rhErrMsg(e, '취소하지 못했어요. 잠시 후 다시 시도해 주세요.'), true); }
 }
 
 async function _reEditLoadMyRequests(){
@@ -3702,7 +3709,7 @@ async function _pcSubmit(){
   }catch(e){
     /* ★ 실패해도 입력한 사유를 지우지 않는다 — 다시 누르면 그대로 이어서 보낸다. */
     _pcBusy = false; if (go) go.textContent = _pcGoText; _pcSync();
-    try{ showToast((e && e.message) || '취소하지 못했습니다.'); }catch(_){}
+    try{ showToast(_rvFail('', e, '취소하지 못했습니다.'), true); }catch(_){}
   }
 }
 function _pcDone(){
@@ -3792,7 +3799,7 @@ function _partInfoOpenCapture(index){
     return;
   }
   const capture = captures[Number.isInteger(selectedIndex) ? selectedIndex : 0];
-  if (!capture) { try { showToast('구매캡처를 찾지 못했습니다.'); } catch (_){} return; }
+  if (!capture) { try { showToast('구매캡처를 찾지 못했습니다.', true); } catch (_){} return; }
   const at = _partInfoCaptureTime(capture.uploadedAt);
   ovl.innerHTML = '<div class="re-edit-sheet" style="max-width:440px">'
     + '<div class="re-edit-head"><div><i class="fas fa-camera" style="color:#17643A"></i> 내가 제출한 구매캡처</div>'
@@ -3983,10 +3990,10 @@ async function saveKakaoIdInline() {
       if (window._reviewerProfile) window._reviewerProfile.kakaoId = res.kakaoId || kakaoId;
       renderSelfKakaoId(res.kakaoId || kakaoId);
     } else {
-      showToast((res && res.error) || "저장에 실패했습니다");
+      showToast(_rvFail("저장하지 못했어요", res), true);
     }
   } catch (e) {
-    showToast("저장 중 오류: " + e.message);
+    showToast(_rvFail("저장하지 못했어요", e), true);
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "저장"; }
   }
@@ -4008,10 +4015,10 @@ async function saveAddressInline() {
       renderSelfAddress(address);
       cancelAddressForm();
     } else {
-      showToast((res && res.error) || "저장에 실패했습니다");
+      showToast(_rvFail("저장하지 못했어요", res), true);
     }
   } catch (e) {
-    showToast("저장 중 오류: " + e.message);
+    showToast(_rvFail("저장하지 못했어요", e), true);
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "저장"; }
   }
@@ -4087,10 +4094,10 @@ async function saveBankInfoInline() {
       renderBankInfo(bankName, account, holder);
       cancelBankForm();
     } else {
-      showToast((res && res.error) || "저장에 실패했습니다");
+      showToast(_rvFail("저장하지 못했어요", res), true);
     }
   } catch (e) {
-    showToast("저장 중 오류: " + e.message);
+    showToast(_rvFail("저장하지 못했어요", e), true);
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "저장"; }
   }
@@ -4144,10 +4151,10 @@ async function saveIncomeInfoInline() {
       renderSelfIncomeInfo(prof.incomeType, prof.residentNum);
       cancelIncomeInfoForm();
     } else {
-      showToast("❌ " + (res?.error || "저장 실패"));
+      showToast(_rvFail("저장하지 못했어요", res), true);
     }
   } catch(e) {
-    showToast("❌ 오류: " + e.message);
+    showToast(_rvFail("처리하지 못했어요", e), true);
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "저장"; }
   }
@@ -4207,7 +4214,7 @@ function toggleInlineSubForm() {
   if (!form) return;
   if (form.style.display !== "none") { form.style.display = "none"; return; }
   const base = _subAccountsBase();
-  if (!base) { showToast("내정보를 불러오지 못했어요. [다시 불러오기] 후 이용해 주세요"); return; }
+  if (!base) { showToast("내정보를 불러오지 못했어요. [다시 불러오기] 후 이용해 주세요", true); return; }
   const subs = base;
   if (subs.length >= 10) { showToast("타계정은 최대 10개까지 등록 가능합니다"); return; }
   document.getElementById("inlineSubFormTitle").textContent = "타계정 추가";
@@ -4228,7 +4235,7 @@ function toggleInlineSubForm() {
 
 function editInlineSubAccount(idx) {
   const subs = _subAccountsBase();
-  if (!subs) { showToast("내정보를 불러오지 못했어요. [다시 불러오기] 후 이용해 주세요"); return; }
+  if (!subs) { showToast("내정보를 불러오지 못했어요. [다시 불러오기] 후 이용해 주세요", true); return; }
   if (idx < 0 || idx >= subs.length) return;
   const sub = subs[idx];
   const form = document.getElementById("inlineSubForm");
@@ -4267,7 +4274,7 @@ function cancelInlineSubForm() {
 
 async function deleteInlineSubAccount(idx) {
   const base = _subAccountsBase();
-  if (!base) { showToast("내정보를 불러오지 못했어요. [다시 불러오기] 후 이용해 주세요"); return; }
+  if (!base) { showToast("내정보를 불러오지 못했어요. [다시 불러오기] 후 이용해 주세요", true); return; }
   if (!confirm((idx+1) + "번 타계정을 삭제하시겠습니까?")) return;
   const user = getSavedUser();
   if (!user || !user.name || !user.phone8) { showToast("세션이 만료되었습니다"); return; }
@@ -4285,13 +4292,13 @@ async function deleteInlineSubAccount(idx) {
       _afterSubAccountsSaved(Array.isArray(res.subAccounts) ? res.subAccounts : subs);
       cancelInlineSubForm();
     } else if (res && res.code === "stale_sub_accounts") {
-      showToast("❌ " + res.error);
+      showToast(_rvFail("", res), true);
       cancelInlineSubForm();
       reloadInlineProfile();
     } else {
-      showToast("❌ " + (res?.error || "삭제 실패"));
+      showToast(_rvFail("삭제하지 못했어요", res), true);
     }
-  } catch(e) { showToast("❌ 오류: " + e.message); }
+  } catch(e) { showToast(_rvFail("처리하지 못했어요", e), true); }
 }
 
 /** ★ 결정 222(3-3) — 타계정 저장 확인 단계의 미리 알림. 지금은 막지 않는다(서버 명의 규칙은 관찰 모드).
@@ -4394,7 +4401,7 @@ async function confirmSaveInlineSubAccount() {
 
   // ★ 결정 358(S1) — 프로필을 못 받은 화면에서는 저장하지 않는다(빈 목록 기준 통째 저장 = 기존 타계정 삭제).
   const base = _subAccountsBase();
-  if (!base) { showToast("내정보를 불러오지 못했어요. [다시 불러오기] 후 이용해 주세요"); return; }
+  if (!base) { showToast("내정보를 불러오지 못했어요. [다시 불러오기] 후 이용해 주세요", true); return; }
 
   const confirmEl = document.getElementById("inlineSubConfirm");
   if (confirmEl) confirmEl.remove();
@@ -4434,14 +4441,14 @@ async function confirmSaveInlineSubAccount() {
     } else if (res && res.code === "stale_sub_accounts") {
       // 그사이 다른 곳(다른 기기·구매양식 자동등록 등)에서 바뀌었다 — 덮지 않고 다시 불러온다.
       //   추가 중이던 입력은 남겨 다시 [저장]할 수 있게, 수정은 순번이 바뀌었을 수 있어 닫는다.
-      showToast("❌ " + res.error);
+      showToast(_rvFail("", res), true);
       if (editIdx >= 0) cancelInlineSubForm();
       reloadInlineProfile();
     } else {
-      showToast("❌ " + (res?.error || "저장에 실패했습니다."));
+      showToast(_rvFail("저장하지 못했어요", res), true);
     }
   } catch(e) {
-    showToast("❌ 오류: " + e.message);
+    showToast(_rvFail("처리하지 못했어요", e), true);
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "저장"; }
   }
@@ -4472,7 +4479,9 @@ function escHtml(s) {
   return d.innerHTML;
 }
 
-function showToast(msg) {
+function showToast(msg, isErr) {
+  // ★ 결정 473 — 실패는 리뷰어 실패 창 한 벌(api.js apiErrorDialog · 가운데 · [확인]을 눌러야 닫힘). 그 밖의 알림은 아래 검은 상자(화면 한가운데).
+  if (isErr === true && typeof apiErrorDialog === 'function') { apiErrorDialog(String(msg == null ? '' : msg)); return; }
   const existing = document.querySelector(".toast");
   if (existing) existing.remove();
   const t = document.createElement("div");
@@ -5047,7 +5056,7 @@ function closeOnboard(){ const o=document.getElementById('onboard'); if(o) o.cla
 <!-- 리뷰어 C/S 문의창구 -->
 <!-- C/S 대화 안의 리뷰캡처 교체요청 카드 — 관리자·리뷰어 화면 공용 렌더러 -->
 <script src="js/cs-review-edit-card.js"></script>
-<script src="js/reviewer-cs.js?v=20261207-reviewer-small"></script>
+<script src="js/reviewer-cs.js?v=20261209-rverr"></script>
     <!-- 리뷰어 앱 공고수정 로그인 — 인트라넷에서 관리자로 지정된 직원만 (결정 257).
          ★ body 직속: 로그인 전 화면(viewLogin)·홈(viewHome) 어느 쪽에서 눌러도 보여야 한다 — viewHome 안에 두면 로그인 전엔 숨은 부모에 갇힌다. -->
     <div id="campEditLoginOvl" style="display:none;position:fixed;inset:0;z-index:100002;background:rgba(17,24,39,.5);align-items:center;justify-content:center;padding:20px">
