@@ -1745,7 +1745,7 @@
       const capSession = res.captureSession || {};
       if (!capSession.id || !capSession.token) {
         res.captureAttached = false;
-        (res.warnings = res.warnings || []).push('구매캡쳐 제출 세션을 발급받지 못했습니다');
+        (res.warnings = res.warnings || []).push('구매캡처 제출 세션을 발급받지 못했습니다');
         continue;
       }
       try {
@@ -1766,7 +1766,7 @@
         }
       } catch (e) {
         res.captureAttached = false;
-        (res.warnings = res.warnings || []).push('구매캡쳐 첨부 실패: ' + (e && e.message ? e.message : '오류'));
+        (res.warnings = res.warnings || []).push('구매캡처 첨부 실패: ' + (e && e.message ? e.message : '오류'));
       }
     }
 
@@ -2149,7 +2149,7 @@
           if (r.completed && r.row) bits.push(`작업표 ${Number(r.row)}번 줄 그대로`);
         }
         if (r.quotaCounted) bits.push('모집인원 1명 차감');
-        if (r.captureAttached) bits.push('구매캡쳐 첨부됨');
+        if (r.captureAttached) bits.push('구매캡처 첨부됨');
         // ★ 결정 345 ⑦: 무시트 작업표에 바로 적혔으면 서버가 줄 번호를 준다 — "자동복구 대기"로 잘못 말하지 않는다
         if (!(r.dual && (r.idempotent || r.completed))) bits.push(r.worktableRow ? `작업표 ${Number(r.worktableRow)}번 줄에 기록됨` : r.queued ? '시트 기록 예약됨' : '시트 기록은 자동복구 대기');
         const warn = (r.warnings || []).length

@@ -119,7 +119,7 @@ function describeEvent(row = {}) {
       };
     case 'identity_blocked_expired':
       return {
-        problem: `구매 캡처가 참여 명의와 맞지 않아 제출이 막힌 채 참여가 만료됨${at(c.blockedTries) ? `(명의 확인 ${at(c.blockedTries)}회 막힘)` : ''}.`,
+        problem: `구매캡처가 참여 명의와 맞지 않아 제출이 막힌 채 참여가 만료됨${at(c.blockedTries) ? `(명의 확인 ${at(c.blockedTries)}회 막힘)` : ''}.`,
         action: '실제로 구매했는지 1:1 문의로 확인하고, 내 정보에 같은 이름이 두 번 저장돼 있거나 주소가 비어 있으면 정리해주세요.',
       };
     case 'order_row_shifted':
@@ -146,8 +146,8 @@ function describeEvent(row = {}) {
     }
     case 'product_capture_mismatch':
       return {
-        problem: `리뷰어가 고른 상품(${at(c.picked) || '?'})이 구매 캡처에서 읽은 상품(${at(c.capture) || '?'})과 다름.`,
-        action: '구매 캡처를 열어 실제로 산 상품을 확인하고, 다르면 작업보드 상품 칸을 고쳐주세요.',
+        problem: `리뷰어가 고른 상품(${at(c.picked) || '?'})이 구매캡처에서 읽은 상품(${at(c.capture) || '?'})과 다름.`,
+        action: '구매캡처를 열어 실제로 산 상품을 확인하고, 다르면 작업보드 상품 칸을 고쳐주세요.',
       };
     case 'order_option_full_blocked':
       return {
@@ -155,7 +155,7 @@ function describeEvent(row = {}) {
         action: '리뷰어에게는 쿠팡 주문 취소를 안내했습니다. 업체가 추가분을 받기로 했다면 공고 정원을 늘리거나 담당자 수동 입력으로 넣어주세요.',
       };
     case 'order_no_capture':
-      return { problem: '구매양식을 제출했으나, 구매캡쳐를 첨부하지 않았음.', action: '구매캡쳐 보완 필요.' };
+      return { problem: '구매양식을 제출했으나, 구매캡처를 첨부하지 않았음.', action: '구매캡처 보완 필요.' };
     case 'capture_replaced':
       return {
         problem: `직원이 구매캡처를 ${c.oldFileId ? '새 사진으로 교체함' : '새로 올림'}${at(c.by) ? `(${at(c.by)})` : ''}.`,

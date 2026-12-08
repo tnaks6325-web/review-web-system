@@ -172,7 +172,7 @@ async function run() {
     const r1 = await wv.detectMissingCaptures();
     assert.equal(r1.flagged, 1);
     const log = pool2.calls.find(c => /INSERT INTO reviewer_event_logs/.test(c.s));
-    assert.ok(log && /구매캡쳐를 첨부하지 않았습니다/.test(JSON.stringify(log.params)), '캡처 미첨부 한글 문장');
+    assert.ok(log && /구매캡처를 첨부하지 않았습니다/.test(JSON.stringify(log.params)), '캡처 미첨부 한글 문장');
   }
 
   // ═══ 7a. [리뷰 치명#1] 강한 키 없는 주문 = 판정 불가 → 절대 소실로 오판하지 않는다 ═══
