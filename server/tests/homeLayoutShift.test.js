@@ -258,6 +258,26 @@ function fakeEl() {
     assert.strictEqual(h.earnFetches(), 1, '시간 초과해도 요청은 한 번뿐');
   });
 
+  await t('③ (리뷰 P2) 첫 요약이 시간 초과로 멈춰 있어도, 다시 불러오기(강제)는 요약을 새로 요청한다 — 멈춘 첫 요청에 묶이지 않고, 뒤늦은 옛 값이 새 값을 덮지 않는다', async () => {
+    const h = reviewListCtx({});
+    const calls = [];
+    h.ctx.fetch = url => {
+      if (/review-earnings/.test(url)) { const d = deferred(); calls.push(d); return d.p.then(v => ({ json: async () => v })); }
+      throw new Error('모르는 요청 ' + url);
+    };
+    const p = h.ctx.loadReviewList(USER); await flush();
+    h.hist.resolve(HISTORY); await flush();
+    await h.tm.advance(1600); await p; await flush();
+    assert.strictEqual(calls.length, 1, '처음엔 한 번');
+    const p2 = h.ctx.loadReviewList(USER, { force: true }); await flush();
+    assert.strictEqual(calls.length, 2, '강제 다시 불러오기는 요약을 새로 요청한다(멈춘 첫 요청을 다시 쓰지 않는다)');
+    const NEW = { ok: true, totals: { count: 2, productTotal: 1500, reviewTotal: 500, grandTotal: 2000 }, doneTotals: null, items: {} };
+    calls[1].resolve(NEW); await flush(); await h.tm.advance(1600); await p2; await flush();
+    assert.strictEqual(vm.runInContext('_reviewEarnings.totals.grandTotal', h.ctx), 2000);
+    calls[0].resolve(EARN); await flush();
+    assert.strictEqual(vm.runInContext('_reviewEarnings.totals.grandTotal', h.ctx), 2000, '멈췄던 첫 요청이 뒤늦게 와도 새 값을 덮지 않는다');
+  });
+
   await t('③ 요약 요청이 실패해도 목록은 그려진다(요약 칸만 숨김 · 종전과 같다)', async () => {
     const h = reviewListCtx({ earningsMode: 'fail' });
     const p = h.ctx.loadReviewList(USER); await flush(); h.hist.resolve(HISTORY); await p; await flush();

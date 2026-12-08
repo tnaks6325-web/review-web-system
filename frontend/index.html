@@ -2187,7 +2187,12 @@ async function loadReviewList(user, opts = {}) {
     const got = await _rhWaitMax(earnFirst, 1500);
     if (sessionKey !== _historySessionKey) return;
     if (got) _applyReviewEarnings(got);
-    else earnFirst.then(late => { if (sessionKey !== _historySessionKey) return; _applyReviewEarnings(late); renderReviewSubTab(); });
+    else {
+      // 시간 초과 — 멈춘 첫 요청을 붙잡아 두면 다음 [다시 불러오기]도 그 요청을 다시 써서 영영 안 고쳐진다(리뷰 P2) → 놓아 주고 다음엔 새로 받는다.
+      if (_reviewEarningsFirst && _reviewEarningsFirst.p === earnFirst) _reviewEarningsFirst = null;
+      // 뒤늦게 오면 종전처럼 반영 — 단 그사이 새 요청이 먼저 반영됐으면(옛 값) 덮지 않는다
+      earnFirst.then(late => { if (sessionKey !== _historySessionKey || _reviewEarningsReady) return; _applyReviewEarnings(late); renderReviewSubTab(); });
+    }
   }
   _reviewListLoading = false;
   renderReviewSubTab();
