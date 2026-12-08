@@ -78,6 +78,8 @@ async function _initDualChannelPurchase() {
 let _identityContextPromise = null;
 // 결정 473 — 저장된 배송정보(받는 분·연락처·주소 묶음, 명의당 최대 5개 · 서버 저장). 옛 「자주 쓰는 주문정보」(지난 주문 3개 계산 · 숨기기는 이 기기 localStorage)를 이것 하나로 합쳤다.
 let _savedDelivery = { ready: false, available: false, max: 5, items: [] };
+// 결정 473 보강 — 「지난 주문에서 가져오기」: 옛 「자주 쓰는 주문정보」의 서버 데이터(최근 주문 3개 · 가림 제외) 그대로. 숨기기(기기 저장소)는 되살리지 않는다.
+let _recentOrders = [];
 
 function _reviewerIdentityRequestBody(extra) {
   return Object.assign({
@@ -100,6 +102,7 @@ async function _loadOrderIdentityContext() {
     _savedDelivery = (data.savedDelivery && typeof data.savedDelivery === "object")
       ? { ready: !!data.savedDelivery.ready, available: !!data.savedDelivery.available, max: Number(data.savedDelivery.max) || 5, items: Array.isArray(data.savedDelivery.items) ? data.savedDelivery.items : [] }
       : { ready: false, available: false, max: 5, items: [] };
+    _recentOrders = Array.isArray(data.orderInfoSuggestions) ? data.orderInfoSuggestions : [];
     const identity = data.selectedIdentity || {};
     (_orderCardIds || []).forEach((cid) => {
       const idEl = document.getElementById(cid + "_userId");
@@ -213,6 +216,15 @@ function _savedDeliveryMarkup(cid) {
     + '<i class="fas fa-chevron-up of-order-info-chevron" aria-hidden="true"></i></button>'
     + '<div class="of-order-info-list" id="' + listId + '"></div>'
     + '<div class="of-sd-foot" id="' + cid + '_savedDeliveryFoot"></div>'
+    + '</section>';
+}
+
+function _recentOrdersMarkup(cid) {
+  return '<section class="of-order-info-suggestions of-sd of-sd-recent" id="' + cid + '_recentOrders" hidden>'
+    + '<div class="of-sd-recent-head"><span class="of-order-info-heading-main"><i class="fas fa-clock-rotate-left" aria-hidden="true"></i>'
+    + '<strong>지난 주문에서 가져오기</strong><span class="of-order-info-count"></span></span>'
+    + '<span class="of-order-info-heading-help">누르면 받는 분·연락처·주소가 함께 입력돼요</span></div>'
+    + '<div class="of-order-info-list" id="' + cid + '_recentOrdersList"></div>'
     + '</section>';
 }
 
@@ -1059,11 +1071,70 @@ function _renderSavedDelivery() {
     }
     if (st.busy) foot.querySelectorAll(".of-sd-btn").forEach((b) => { b.disabled = true; });
   });
+  _renderRecentOrders();   // 저장·지우기 뒤에는 겹침 제외를 다시 계산한다
+}
+
+/** 지난 주문 줄 후보 — 저장 목록과 겹치는 것(받는 분·연락처·주소 같음)과 가림(*)이 든 것은 뺀다. 서버가 이미 가림을 빼지만 안전망으로 한 번 더. 최대 3개. */
+function _sdRecentItems() {
+  const have = new Set((_savedDelivery.items || []).map((x) => _sdKey(x)));
+  return (_recentOrders || []).filter((x) => x && x.id && String(x.recipient || "").trim() && String(x.address || "").trim()
+    && !_sdMaskedFields({ recipient: x.recipient, phone: x.phone, address: x.address }).length && !have.has(_sdKey(x))).slice(0, 3);
+}
+/** [저장]은 저장 자리(명의 카드)가 있고 5개가 안 찼을 때만 — 차면 숨긴다. */
+function _sdRecentCanSave() {
+  return !!(_savedDelivery.ready && _savedDelivery.available && _savedDelivery.items.length < _savedDelivery.max);
+}
+function _sdRecentRowEl(cid, item) {
+  const row = document.createElement("div");
+  row.className = "of-order-info-row of-sd-row of-sd-recent-row";
+  const apply = document.createElement("button");
+  apply.type = "button"; apply.className = "of-order-info-apply";
+  apply.setAttribute("aria-label", (item.recipient || "") + " 지난 주문 정보 입력");
+  const top = document.createElement("span"); top.className = "of-order-info-top";
+  const rec = document.createElement("strong"); rec.textContent = item.recipient || "받는 분 없음";
+  const ph = document.createElement("span"); ph.textContent = item.phone ? _sdPhoneShown(item.phone) : "연락처 없음";
+  const tag = document.createElement("span"); tag.className = "of-sd-recent-tag"; tag.textContent = "지난 주문";
+  top.append(rec, ph, tag);
+  const addr = document.createElement("span"); addr.className = "of-order-info-address"; addr.textContent = item.address || "";
+  apply.append(top, addr);
+  apply.addEventListener("click", () => _sdApply(cid, item.id));
+  row.appendChild(apply);
+  if (_sdRecentCanSave()) {
+    const actions = document.createElement("div"); actions.className = "of-sd-actions";
+    actions.appendChild(_sdButton("저장", "", () => _sdSaveRecent(cid, item), (item.recipient || "") + " 지난 주문 정보를 저장 목록에 저장"));
+    row.appendChild(actions);
+  } else { row.classList.add("of-sd-recent-nosave"); }
+  return row;
+}
+function _renderRecentOrders() {
+  const list = _sdRecentItems();
+  (_orderCardIds || []).forEach((cid) => {
+    const wrap = document.getElementById(cid + "_recentOrders");
+    const box = document.getElementById(cid + "_recentOrdersList");
+    const count = wrap?.querySelector(".of-order-info-count");
+    if (!wrap || !box || !count) return;
+    box.replaceChildren();
+    count.textContent = list.length ? list.length + "개" : "";
+    wrap.hidden = list.length === 0;
+    list.forEach((item) => box.appendChild(_sdRecentRowEl(cid, item)));
+  });
+}
+async function _sdSaveRecent(cid, item) {
+  const st = _sdState(cid); if (st.busy) return;
+  const v = _sdValidate({ recipient: item.recipient, phone: item.phone, address: item.address });
+  if (v.problem) { showToast(v.message, v.problem === "mask" ? "warning" : "error"); return; }
+  _sdSetBusy(cid, true);
+  const r = await _sdCall("POST", "", v.value);
+  _sdSetBusy(cid, false);
+  if (!r.ok) { showToast(r.error, "error"); _renderSavedDelivery(); return; }
+  st.saved[_sdKey(v.value)] = true;
+  _renderSavedDelivery();
+  showToast("저장 목록에 넣었어요. 다음에도 눌러서 바로 쓸 수 있어요.", "success");
 }
 
 /** 줄을 누르면 세 칸을 채운다(자동 덮어쓰기 없음 — 누른 것만). 가림(*)이 남은 줄이면 그 칸을 빨갛게 하고 채우라고 알린다. */
 function _sdApply(cid, id) {
-  const item = _savedDelivery.items.find((x) => x.id === id);
+  const item = _savedDelivery.items.find((x) => x.id === id) || _recentOrders.find((x) => x && x.id === id);
   if (!item) return;
   const pairs = [["recipient", item.recipient], ["phone", item.phone], ["address", item.address]];
   const missing = [];
@@ -7708,6 +7779,7 @@ function _buildOrderCardHtml(cid, idx, type) {
 
     <!-- 수취인 -->
     ${_savedDeliveryMarkup(cid)}
+    ${_recentOrdersMarkup(cid)}
     <div class="of-field">
       <label class="of-label of-label-required" for="${cid}_recipient">수취인</label>
       <div class="of-field-control">
