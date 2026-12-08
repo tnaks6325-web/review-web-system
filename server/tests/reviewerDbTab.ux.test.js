@@ -101,7 +101,7 @@ ok('홈 세션 교환도 status와 무관하게 현재 등록 레코드를 다�
   && /rows\.length !== 1/.test(reviewerRoutes));
 ok('만료·실패한 관리자 홈 링크는 기존 localStorage 리뷰어로 폴백하지 않는다',
   /hasAdminReviewerTicket && !exchanged[\s\S]{0,400}?viewLogin/.test(home));
-// 결정 477 — 해시 탭 처리는 _applyEntryHashTab() 한 벌로 옮겼다(검사 의미 불변: initPage 뒤에 부른다)
+// 결정 478 — 해시 탭 처리는 _applyEntryHashTab() 한 벌로 옮겼다(검사 의미 불변: initPage 뒤에 부른다)
 ok('관리자 링크 교환이 끝난 뒤에만 해시 탭을 처리한다',
   /DOMContentLoaded", async \(\) => \{\s*await initPage\(\);[\s\S]{0,500}?_applyEntryHashTab\(\);/.test(home)
     && /function _applyEntryHashTab\(\) \{\s*if \(location\.hash/.test(home));

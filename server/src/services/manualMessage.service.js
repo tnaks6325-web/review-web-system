@@ -32,7 +32,7 @@ const SEND_REASON = {
 };
 const TEXT_MAX_BYTES = solapi.LMS_MAX_BYTES;
 
-/* ★ 결정 477 — 문자 속 주소는 반드시 https:// 로 시작한다. 「review-web-system.pages.dev/#cs」처럼 앞이 빠진 주소는
+/* ★ 결정 478 — 문자 속 주소는 반드시 https:// 로 시작한다. 「review-web-system.pages.dev/#cs」처럼 앞이 빠진 주소는
    안드로이드 구글 메시지가 링크로 알아보지 못해 눌러도 아무 일이 없었다(2026-12-08 에뮬레이터 실측 · 446건 전부 해당). */
 function _hostOnly(env = process.env) {
   return String(env.REVIEW_WEB_HOME_URL || 'review-web-system.pages.dev')
@@ -51,7 +51,7 @@ function hasHomeLink(text, env = process.env) {
   const re = new RegExp('(^|[^A-Za-z0-9.-])' + h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=$|[/?#:\\s])', 'i');
   return re.test(String(text || ''));
 }
-/* ★ 결정 477 — 직원이 본문에 앞(https://) 없이 쓴 우리 주소에 https:// 를 붙인다. 앞에 '/'(이미 https://)·
+/* ★ 결정 478 — 직원이 본문에 앞(https://) 없이 쓴 우리 주소에 https:// 를 붙인다. 앞에 '/'(이미 https://)·
    주소 글자가 붙어 있으면 건드리지 않는다(호스트 경계는 hasHomeLink 와 같음). 화면 사본 = workdesk `_msLinkify`. */
 function linkifyHome(text, env = process.env) {
   const h = homeHost(env); const s = String(text || '');
@@ -580,7 +580,7 @@ async function sendManualAlimtalk({ sheetId, tabName, ids, by, clientSendId }) {
    ★ 작업마다 app_settings 한 키(`sms_short_name:<시트>||<탭>`) — 동시 저장이 서로를 지우지 않게 키를 나눈다.
    ★ 직원이 정한 이름(manual)이 언제나 이긴다 · AI 추천은 원래 상품명이 바뀌면 다시 만든다.
    ★ 한글 6자(12바이트) 이내만 인정한다 — 넘으면 단문 문안이 장문이 된다(그때는 추천 없음). */
-const SHORT_MAX_BYTES = 12;   // 한글 6자 — 가장 긴 문안(77바이트 · 결정 477 https 주소 포함)+12 = 89 ≤ 90, 줄바꿈을 2바이트로 세도 90
+const SHORT_MAX_BYTES = 12;   // 한글 6자 — 가장 긴 문안(77바이트 · 결정 478 https 주소 포함)+12 = 89 ≤ 90, 줄바꿈을 2바이트로 세도 90
 function _shortKey(sheetId, tabName) { return `sms_short_name:${sheetId}||${tabName}`; }
 function normalizeShortName(v) {
   const s = String(v || '').replace(/["'“”‘’\[\]()<>{}]/g, '').replace(/\s+/g, '').trim();

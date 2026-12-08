@@ -11986,7 +11986,7 @@ function _msBytes(t){ let n=0; for(const ch of String(t||'')) n+=ch.charCodeAt(0
    주소 판정 재료(homeHost)는 서버가 준 값만 쓴다 — 못 받았으면(구버전 서버) 종전대로 항상 붙는 것으로 센다. */
 function _msHasLink(txt){ const h=_MS&&_MS.homeHost; if(!h) return false;
   return new RegExp('(^|[^A-Za-z0-9.-])'+String(h).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?=$|[/?#:\\s])','i').test(String(txt||'')); }
-/* ★ 결정 477 — 서버(manualMessage.linkifyHome)가 앞(https://) 없이 쓴 우리 주소에 https:// 를 붙여 보낸다. 화면도 같은 글로 길이를 센다.
+/* ★ 결정 478 — 서버(manualMessage.linkifyHome)가 앞(https://) 없이 쓴 우리 주소에 https:// 를 붙여 보낸다. 화면도 같은 글로 길이를 센다.
    서버가 https 주소를 준 경우(=새 서버)에만 붙인다 — 구버전 서버는 붙이지 않으므로 종전 그대로 센다. */
 function _msLinkify(txt){ const h=_MS&&_MS.homeHost, s=String(txt||''); if(!h||!/^https:\/\//i.test(String(_MS.homeLink||''))) return s;
   return s.replace(new RegExp('(^|[^A-Za-z0-9./-])('+String(h).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')(?=$|[/?#:\\s])','gi'),'$1https://$2'); }
@@ -12025,7 +12025,7 @@ function _msTplEnable(){
   document.querySelectorAll('#msOv .mstpl button').forEach(b=>{ b.disabled=!on;
     b.title=on?'':(_MS.items&&!_MS.homeLink?'리뷰웹 주소를 받지 못해 문안을 쓸 수 없습니다':'준비 중…'); });
 }
-/* ★ 결정 477 — 주소에 https:// (8바이트)가 붙어 문안에서 「작성」을 뺐다 — 상품명 6자(12바이트)까지 넣어도 90바이트 단문 안(89). */
+/* ★ 결정 478 — 주소에 https:// (8바이트)가 붙어 문안에서 「작성」을 뺐다 — 상품명 6자(12바이트)까지 넣어도 90바이트 단문 안(89). */
 const _MS_TPL=[
   { key:'r1', label:'1차', sub:'마감 7일 전', body:'리뷰 기한이 7일 남았습니다.' },
   { key:'r2', label:'2차', sub:'마감 전날', body:'리뷰 기한이 내일까지입니다.' },
