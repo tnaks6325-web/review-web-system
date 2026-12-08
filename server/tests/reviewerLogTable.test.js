@@ -30,8 +30,8 @@ t('2. order_unmirrored(자동복구 대기): 수동필요와 다른 문구 — �
 
 t('3. order_no_capture: 캡처 보완 안내', () => {
   const d = describeEvent({ eventType: 'order_no_capture', context: {} });
-  assert.ok(/구매캡쳐를 첨부하지 않았음/.test(d.problem));
-  assert.ok(/구매캡쳐 보완/.test(d.action));
+  assert.ok(/구매캡처를 첨부하지 않았음/.test(d.problem));
+  assert.ok(/구매캡처 보완/.test(d.action));
 });
 
 t('4. order_lost: 사라진 행 번호가 오류내용에 포함되고 조치는 자동 재기록 안내', () => {
@@ -87,7 +87,7 @@ t('10. context가 비어도(과거 로그) 크래시 없이 문장이 만들어�
 
 t('11. snake_case 행(DB 원본 형태)도 인식한다', () => {
   const d = describeEvent({ event_type: 'order_no_capture', context: {} });
-  assert.ok(/구매캡쳐/.test(d.problem), 'event_type(스네이크) 미인식');
+  assert.ok(/구매캡처/.test(d.problem), 'event_type(스네이크) 미인식');
 });
 
 // ── 2) 서버 배선: 목록 응답에 problem/action 동봉 ──────────────

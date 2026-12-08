@@ -343,6 +343,38 @@ router.patch('/profile/identities/:identityKey/address', reviewerSessionMiddlewa
   } catch (err) { return sendReviewerIdentityError(res, err, next); }
 });
 
+// ── 저장된 배송정보(결정 475) — 로그인한 리뷰어 본인 것만(소유자 id 는 서명된 로그인표에서만 읽는다 · 다른 id 를 받는 칸이 없다) ──
+//   받는 분·연락처·주소 한 묶음을 명의당 최대 5개. 값(이름·연락처·주소)은 로그에 남기지 않는다.
+function sendSavedDeliveryError(res, err, next) {
+  const SD = require('../services/reviewerSavedDelivery.service');
+  if (err instanceof SD.SavedDeliveryError) {
+    return res.status(err.status || 400).json({ ok: false, code: err.code, field: err.field || undefined, max: err.max || undefined, error: err.message });
+  }
+  return sendReviewerIdentityError(res, err, next);
+}
+router.get('/saved-delivery', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
+  try {
+    res.json(await require('../services/reviewerSavedDelivery.service').list(req.reviewer.ownerReviewerId, String(req.query.identityKey || '')));
+  } catch (err) { return sendSavedDeliveryError(res, err, next); }
+});
+router.post('/saved-delivery', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    res.json(await require('../services/reviewerSavedDelivery.service').create(req.reviewer.ownerReviewerId, String(b.identityKey || ''), b));
+  } catch (err) { return sendSavedDeliveryError(res, err, next); }
+});
+router.patch('/saved-delivery/:id', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    res.json(await require('../services/reviewerSavedDelivery.service').update(req.reviewer.ownerReviewerId, String(b.identityKey || ''), req.params.id, b));
+  } catch (err) { return sendSavedDeliveryError(res, err, next); }
+});
+router.delete('/saved-delivery/:id', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
+  try {
+    res.json(await require('../services/reviewerSavedDelivery.service').remove(req.reviewer.ownerReviewerId, String(req.query.identityKey || (req.body && req.body.identityKey) || ''), req.params.id));
+  } catch (err) { return sendSavedDeliveryError(res, err, next); }
+});
+
 router.post('/order-identity-context', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
   try {
     res.json(await reviewerOrderIdentity.getParticipationIdentityContext(req.body || {}, req.reviewer));
@@ -2165,7 +2197,7 @@ router.get('/my-missing-captures', async (req, res, next) => {
          /* ★★ 네이버·쿠팡 동시진행 묶음 주문은 사진을 구매처별 표에 두고 위 옛 칸을 채우지 않는다(결정 338).
             두 구매처 사진이 다 있으면 보완 대상이 아니다(결정 355 — 2026-11-09 묶음 17건 전부 오판). */
          AND NOT ${dualCaptureCompleteSql('os')}
-         /* 구매 캡처가 빠졌더라도, 연결된 참여 작업의 리뷰가 제출완료라면 이미 끝난
+         /* 구매캡처가 빠졌더라도, 연결된 참여 작업의 리뷰가 제출완료라면 이미 끝난
             작업이다. 홈과 리뷰 내역 상단의 보완 알림에서 다시 독촉하지 않는다.
             campaign_participants.order_submission_id → 작업표 행의 불변 주문 링크로만
             확인한다. 시트/행 좌표만으로 묶으면 과거 완료 행과 새 참여가 충돌할 수 있으므로,

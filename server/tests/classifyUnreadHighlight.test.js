@@ -133,7 +133,7 @@ test('C) 칸 그리기: 노란 「확인」은 화면 글자만 — data-val·�
   assert.equal(td.getAttribute('data-val'), '', '복사·편집 값은 빈칸');
   assert.equal(e.sb._cellCopyText(td), '', '복사하면 빈칸');
   assert.equal(e.sb.gCellDisp(r2, 'ccol:' + COL), '', '내려받기·정렬 값은 빈칸');
-  assert.match(td.getAttribute('title'), /구매 캡처/);
+  assert.match(td.getAttribute('title'), /구매캡처/);
   r2.customValues[COL] = '레몬';
   e.sb._paintGridCell(r2, 'ccol:' + COL, td);
   assert.ok(!td.classList.contains('gclschk'));
@@ -169,7 +169,7 @@ test('D1) 누르면: 「확인」 줄만 모은 크게 보기 팝업 · 누른 �
   // 캡처 없는 제출(r5)로 넘어가면 「캡처 없음」 안내
   e.run('_rvPopPick(2)');
   assert.match(e.pop(), /캡처 없음/);
-  assert.match(e.pop(), /이 주문은 구매 캡처가 없습니다/);
+  assert.match(e.pop(), /이 주문은 구매캡처가 없습니다/);
   // 누른 줄이 r3 이면 r3 부터
   e.run('_rvPopClose()'); e.run("openClassifyCheck('r3')");
   assert.equal(e.S.rvPop.people[e.S.rvPop.idx].r.id, 'r3');

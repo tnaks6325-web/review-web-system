@@ -2266,7 +2266,7 @@ var CLB_EP = '/api/trackb/capture-link/backfill';
 function _captureLinkHtml() {
   return `
         <div class="admin-section-header">
-          <span style="font-size:.95rem;font-weight:700;color:var(--t1)">📎 구매 캡처 연결 복구</span>
+          <span style="font-size:.95rem;font-weight:700;color:var(--t1)">📎 구매캡처 연결 복구</span>
         </div>
         <p style="font-size:.78rem;color:var(--t3);margin:0 0 12px;line-height:1.6">
           리뷰어는 캡처를 올렸는데 <b>주문과의 연결만 끊긴</b> 건을 찾아 이어 붙입니다.
@@ -2606,7 +2606,7 @@ async function deleteStaffNotice(id) {
     reviewtype: { ic: '✅', nm: '리뷰타입 정리' },
     managercleanup: { ic: '👥', nm: '담당자 표기 정리' },
     deliverycleanup: { ic: '🚚', nm: '배송유형 표기 정리' },
-    capturelink: { ic: '📎', nm: '구매 캡처 연결 복구' },
+    capturelink: { ic: '📎', nm: '구매캡처 연결 복구' },
     gatecriteria: { ic: '🚫', nm: '블랙리스트 관리기준' },
     notice:    { ic: '📣', nm: '리뷰어 공지' },
     staffnotice: { ic: '📢', nm: '직원 공지' },

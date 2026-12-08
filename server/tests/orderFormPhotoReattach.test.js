@@ -146,7 +146,7 @@ function page({ embed = true, ss = store(), parentDiffers = embed, ctxShoppingId
     _embedPost: (m) => posted.push(m),
     _ofPostJson: async () => ({ response: { ok: true }, data: { ok: true, selectedIdentity: { name: '김예시', type: 'self', phone: '010-1234-5678', shoppingId: ctxShoppingId } }, error: '' }),
     _ofFriendlyErr: (e, d) => d, _safeText: (v) => String(v), _renderIdentityHead() {}, _renderSavedOrderInfoPickers() {},
-    _renderOrderInfoSuggestions() {}, _renderAddressTools() {},
+    _renderSavedDelivery() {}, _renderAddressTools() {},
     _ofHideCaptureView() {}, _resetSavedIdentityPickerLabels() {}, _syncSubmissionIdentityAction() {}, _ofpOnCaptureCleared() {},
     _addrState: () => ({}), _syncAddressTools() {}, _setPriceNote() {}, _clearImg2Product() {}, _callCardExtractAi2() {}, _rdmNeedImg2() {},
     _updateCardCountBadge() {}, _ofFramePlaceToast() {}, escHtml: (s) => String(s),

@@ -132,7 +132,7 @@ t('3a ★ 결제금액: 킹을 골랐는데 69,800원(퀸더블 가격) → 걸�
 });
 t('3b 붙인 캡처 글자가 다른 상품 → 걸림', async () => {
   const r = await pv.checkManualEntries({ campaignId: 'camp_mat', items: [{ ...base, captureName: '곰표한일 탄소매트', captureOption: '육각 그레이 퀸더블' }], db: manualDb() });
-  assert.strictEqual(r.length, 1); assert.ok(/구매 캡처에는 「3\. 퀸더블/.test(r[0].notes[0]));
+  assert.strictEqual(r.length, 1); assert.ok(/구매캡처에는 「3\. 퀸더블/.test(r[0].notes[0]));
 });
 t('3c ★ 참여 신청 기록: 최근 다른 공고(탄소매트 미니싱글)에 신청한 연락처를 가습기로 넣으면 걸림 (조○○ 사례)', async () => {
   const apps = [{ campaign_id: 'camp_other', option_key: '1. 미니싱글/배송메세지00<<넣어서구매', applied_at: new Date('2026-10-12T05:04:00Z'), title: '곰표 탄소매트 26건' }];

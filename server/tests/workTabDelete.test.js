@@ -394,7 +394,7 @@ console.log('\n[B] 입금 기록 — 기본 거부(쓰기 0건) · 두 번째 �
       DEL.indexOf("await client.query('COMMIT')") >= 0
       && DEL.indexOf("await client.query('COMMIT')") < DEL.indexOf('_trashDriveFolders(driveTargets'));
     ok('★ 대상은 그 탭의 두 폴더뿐(리뷰·구매캡처) — 다른 폴더는 건드리지 않는다',
-      /folder_url', label: '리뷰 캡처 폴더'/.test(SRC) && /capture_folder_url', label: '구매 캡처 폴더'/.test(SRC));
+      /folder_url', label: '리뷰 캡처 폴더'/.test(SRC) && /capture_folder_url', label: '구매캡처 폴더'/.test(SRC));
 
     // 스텁 drive/pool 로 실제 실행 — 무접촉·휴지통·공유 건너뛰기 세 갈래
     const REV = 'https://drive.google.com/drive/folders/1AAAAAAAAAAAAAAAAAAAA';

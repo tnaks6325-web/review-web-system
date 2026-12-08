@@ -118,20 +118,22 @@ const read = (p) => fs.readFileSync(path.resolve(__dirname, '..', p), 'utf8');
     const id = read('src/services/identity.service.js');
     assert.strictEqual((id.match(/await _registeredAddressCheck\(reviewer, idAddr,/g) || []).length, 2);
   });
-  await test('화면 — 「내 정보에서 선택」에 "추가 배송지"로 · 주소 고르기에 저장 주소로 · 타계정 참여에는 안 붙음', async () => {
+  await test('화면 — 추가 배송지는 「저장된 배송정보」 목록 한 곳으로 합쳤다(「내 정보에서 선택」·주소 고르기에서 빠짐 · 중복 UI 금지, 결정 475) · 타계정 참여에는 명의별로 따로', async () => {
     const f = fs.readFileSync(path.resolve(__dirname, '../../frontend/js/search-app.js'), 'utf8');
     const scoped = f.slice(f.indexOf('function _scopedSavedOrderIdentities'), f.indexOf('function _scopedSavedOrderIdentities') + 1400);
-    assert.ok(/selected\?\.type === "sub"[\s\S]*\} else if \(selected\) \{[\s\S]*deliveryAddresses/.test(scoped));
-    assert.ok(/item\.type === "delivery" \? "추가 배송지"/.test(f));
-    assert.ok(/if \(sel\.type !== "sub"\) \(Array\.isArray\(_activeIdentityContext\?\.deliveryAddresses\)/.test(f));
+    assert.ok(!/deliveryAddresses/.test(scoped), '내 정보에서 선택에 추가 배송지를 또 싣지 않는다');
+    assert.ok(!/type === "delivery"/.test(f));
+    assert.ok(!/_activeIdentityContext\?\.deliveryAddresses/.test(f), '화면이 deliveryAddresses 를 읽지 않는다(서버 필드는 옛 화면용으로 남김)');
+    assert.ok(/function _savedDeliveryMarkup/.test(f) && /_savedDelivery\.items/.test(f));
   });
   await test('조회 실패는 빈 목록(종전 동작) · 시작 점검에 186', async () => {
     const fold = require('../src/services/reviewerIdentityFold.service');
     const out = await fold.loadDeliveryAddresses({ query: async () => { const e = new Error('x'); e.code = '42P01'; throw e; } }, 'o');
     assert.deepStrictEqual(out, []);
     assert.ok(/\['reviewer_delivery_addresses', 'address_key'\]/.test(read('index.js')));
-    // 정리는 x·X 가림 주소도 추가 배송지로 남기지 않는다(명의 확인 MASK_RE 와 같은 규칙)
-    assert.ok(/const ADDR_MASK_RE = \/\[\*＊●○◯◉•·xX\]\/;/.test(read('src/services/reviewerIdentityFold.service.js')));
+    // 정리는 가림 주소를 추가 배송지로 남기지 않는다(판정은 단일 출처 maskedText.hasMask — 영문 건물명 x 는 가림이 아니다, 결정 475)
+    const foldSrc = read('src/services/reviewerIdentityFold.service.js');
+    assert.ok(/require\('\.\.\/utils\/maskedText'\)/.test(foldSrc) && /!_hasMask\(slotAddr, 'address'\)/.test(foldSrc));
   });
 
   console.log(`\n✅ deliveryAddressExtra: ${passed}개 통과`);

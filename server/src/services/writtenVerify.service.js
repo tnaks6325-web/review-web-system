@@ -364,7 +364,7 @@ async function detectMissingCaptures({ limit = 50 } = {}) {
       sheetId: os.sheetId, tabName: os.tabName, tabGid: os.tabGid,
       reviewerName: _who(os), phone8: os.phone8,
       eventType: 'order_no_capture', severity: 'warn',
-      message: `『${_label(os)}』에 ${_who(os)} 리뷰어가 구매양식을 제출했으나, 구매캡쳐를 첨부하지 않았습니다.`,
+      message: `『${_label(os)}』에 ${_who(os)} 리뷰어가 구매양식을 제출했으나, 구매캡처를 첨부하지 않았습니다.`,
       context: {}, orderSubmissionId: os.id,
     });
     if (r.ok && !r.skipped) flagged++;
