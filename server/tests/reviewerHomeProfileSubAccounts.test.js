@@ -8,6 +8,7 @@
  *   L7 고치지 않은 옛 01x 번호는 그대로 보낸다
  */
 const assert = require('assert');
+const { rvFailSrc } = require('./helpers/rvFailSandbox');   // 결정 473: 실패 문장 도우미(실물)
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -58,7 +59,7 @@ function makeCtx({ gasGet, gasPost, secure } = {}) {
     },
     _inlineProfileGen: 0, _secureProfileGen: 0, _inlineProfileUser: null,
   };
-  vm.createContext(ctx);
+  vm.createContext(ctx);vm.runInContext(rvFailSrc(), ctx);
   vm.runInContext('var _inlineProfileGen = 0, _secureProfileGen = 0, _inlineProfileUser = null;', ctx);
   for (const f of FUNCS) vm.runInContext(extract(f), ctx);
   return { ctx, getEl, selfCard, subsec, calls, setSecure: (q) => { secureQueue = q.slice(); } };

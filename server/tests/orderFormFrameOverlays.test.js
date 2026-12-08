@@ -253,19 +253,20 @@ test('③ 키보드가 뜬 보이는 영역 — 안드로이드형(offsetTop) ·
   }
 });
 
-test('④ 토스트 — 제출 버튼 근처를 볼 때 · 맨 위 사진 구획을 볼 때 모두 보이는 자리 아래 끝 위', () => {
+test('④ 토스트 — 제출 버튼 근처를 볼 때 · 맨 위 사진 구획을 볼 때 모두 보이는 자리 한가운데(결정 473)', () => {
   for (const [label, frameTop, docTop, band] of [
     ['제출 버튼 근처', -1200, -1500, PHONE_BAND],
     ['맨 위 사진 구획', 200, -100, { top: 0, bottom: 844 - 200 }],
   ]) {
     const parent = makeParent({ docTop, vv: { height: 844, pageTop: -docTop, offsetTop: 0 } });
     const h = harness({ framed: { parent, frameTop, frameH: 2284 } });
-    h.ctx.showToast('인터넷 연결이 불안정해요. 연결을 확인하고 다시 시도해 주세요.', 'error');
-    const bottomCss = parseFloat(h.dom.getComputedStyle(h.toastC).bottom);
-    const toastBottomY = 2284 - bottomCss;              // 토스트 상자 아래 끝(틀 좌표)
-    assert.ok(toastBottomY <= band.bottom && toastBottomY - 60 >= band.top,
-      `${label}: 토스트(아래 끝 ${toastBottomY})가 보이는 자리(${band.top}~${band.bottom}) 밖이다`);
-    assert.equal(Math.round(band.bottom - toastBottomY), 24, `${label}: 보이는 아래 끝에서 종전과 같은 24px 띄움이 아니다`);
+    h.ctx.showToast('인터넷 연결이 불안정해요. 연결을 확인하고 다시 시도해 주세요.', 'info');
+    // ★ 결정 473 — 알림은 「지금 보이는 자리」의 한가운데(종전: 아래 끝에서 24px). 상자 가운데 = style.top(CSS translate -50%).
+    const toastMidY = parseFloat(h.toastC.style.top);    // 토스트 상자 가운데(틀 좌표)
+    assert.ok(toastMidY - 30 >= band.top && toastMidY + 30 <= band.bottom,
+      `${label}: 토스트(가운데 ${toastMidY})가 보이는 자리(${band.top}~${band.bottom}) 밖이다`);
+    assert.ok(Math.abs(toastMidY - (band.top + band.bottom) / 2) <= 1, `${label}: 보이는 자리의 한가운데가 아니다`);
+    assert.equal(h.toastC.style.bottom, 'auto', `${label}: 아래 끝 고정이 남아 가운데를 끌어내린다`);
   }
 });
 

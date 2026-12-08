@@ -9,6 +9,7 @@
  *   C. PGTEST_URL(전체 마이그레이션 적용 DB) 있으면 진짜 PG: 빈 주소만 채우고 이미 있는 주소는 덮지 않는다 · 카드가 즉시 맞춰진다
  */
 const assert = require('assert');
+const { rvFailSrc } = require('./helpers/rvFailSandbox');   // 결정 473: 실패 문장 도우미(실물)
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -99,7 +100,7 @@ const between = (s, a, b) => { const i = s.indexOf(a); const j = s.indexOf(b, i 
       document: { getElementById: (id) => els[id] || null, createElement: () => fakeEl('opt'), addEventListener: (k, f) => { log['doc_' + k] = f; } },
     };
     sb.window = sb;
-    vm.createContext(sb);
+    vm.createContext(sb);vm.runInContext(rvFailSrc(), sb);
     vm.runInContext(block, sb);
     return { sb, els, log, sync: (fromInput) => vm.runInContext(`_syncAddressTools('c', ${!!fromInput})`, sb) };
   }
@@ -222,7 +223,7 @@ const between = (s, a, b) => { const i = s.indexOf(a); const j = s.indexOf(b, i 
     const fnSrc = between(campHtml, 'function renderMissing(missing){', '\n}\n');
     const els = { missTtl: {}, missList: {} };
     const sb = { $: (id) => els[id], holdTtlText: () => '30분', show: () => {} };
-    vm.createContext(sb); vm.runInContext(fnSrc + '\n}', sb);
+    vm.createContext(sb);vm.runInContext(rvFailSrc(), sb); vm.runInContext(fnSrc + '\n}', sb);
     sb.renderMissing(['계좌']);
     assert.ok(!/주소/.test(els.missList.innerHTML), '주소는 참여 조건이 아니다');
     assert.ok(/✗ 계좌/.test(els.missList.innerHTML) && /✓ 사용자명/.test(els.missList.innerHTML));
