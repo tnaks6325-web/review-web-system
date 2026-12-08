@@ -28,6 +28,7 @@
   <script src="js/masked-text.js?v=20261208-mask"></script>
   <script src="js/reviewer-sheet-back.js?v=20261128-kst-back"></script>
   <script src="js/list-scroll-keep.js?v=20261128-scrollkeep"></script>
+  <script src="js/layout-settle.js?v=20261208-settle"></script>
   <script src="js/reviewer-history-loader.js"></script>
   <script src="js/drive-thumb.js"></script>
   <!-- 업로드 직전 이미지 축소(단일 출처) — 구매 캡처 보완 첨부가 413 되는 것 방지 -->
@@ -1520,6 +1521,16 @@ async function initPage() {
   }
 }
 
+/* ★ 결정 473 — 홈 첫 화면 덜컹 방지: 소식·공지(위)와 광고 배너가 응답으로 길어지는 동안, 아래 모집공고 칸이 먼저 보이면
+   그 칸 전체가 아래로 밀린다(실측: 느린 망 0.22 + 0.06). 모집공고 칸을 **자리는 그대로**(visibility) 두고 위 두 칸의 응답이 정리될 때까지만 가린다.
+   최종 화면(높이·배치) 불변 · 응답 실패·2.5초 초과·도우미 없음 = 그냥 보인다(fail-open) · 요청 수·순서 불변. 도우미 = js/layout-settle.js */
+function _rhHoldRecruit(promises) {
+  try {
+    const el = document.getElementById('sectionRecruit');
+    if (el && window.RhSettle && typeof window.RhSettle.holdUntil === 'function') window.RhSettle.holdUntil(el, promises, 2500);
+  } catch (_) { /* 가리지 못해도 홈은 종전대로 */ }
+}
+
 function showHome(user) {
   document.getElementById("viewLogin").style.display = "none";
   document.getElementById("viewHome").style.display = "";
@@ -1543,8 +1554,9 @@ function showHome(user) {
   const overdueLoad = loadOverdueReviewWarning(user);
   const foldLoad = loadIdentityFoldNotice(user);
   Promise.all([overdueLoad, foldLoad]).finally(() => _ifnShowIfReady());
-  loadReviewerNoticesHome();
-  loadReviewerHomeBanner();
+  const noticesP = loadReviewerNoticesHome();
+  const bannerP = loadReviewerHomeBanner();
+  _rhHoldRecruit([noticesP, bannerP]);   // ★ 결정 473 — 위 칸(소식·광고배너)이 자리 잡기 전엔 모집공고 칸을 가려 둔다(밀림 방지)
 
   // 마지막으로 보던 탭을 복원한다. 저장값이 없거나 손상되면 종전처럼 홈에서 시작한다.
   _restoreReviewerHomeView(user);
@@ -1867,7 +1879,7 @@ function doLogout() {
   sessionStorage.removeItem("admin_token");
   if (window.ReviewerPurchaseCapture) window.ReviewerPurchaseCapture.reset();
   _historyCoordinator.reset(); _historySessionKey='';
-  _reviewListData={pending:[],done:[]}; _reviewEarnings={totals:null,doneTotals:null,items:{}};
+  _reviewListData={pending:[],done:[]}; _reviewEarnings={totals:null,doneTotals:null,items:{}}; _reviewEarningsReady=false; _reviewEarningsFirst=null;
   window._reviewerProfile = null;
   location.reload();
 }
@@ -2118,14 +2130,17 @@ async function loadReviewList(user, opts = {}) {
   if(opts.force||sessionKey!==_historySessionKey){_historyGeneration++;_historyMoreBusy=false;}
   if(sessionKey!==_historySessionKey){
     _historySessionKey=sessionKey;_reviewListData={pending:[],done:[]};_historyCounts=null;
-    _historyCursors={pending:null,done:null};_reviewListError='';_reviewEarnings={totals:null,doneTotals:null,items:{}};
+    _historyCursors={pending:null,done:null};_reviewListError='';_reviewEarnings={totals:null,doneTotals:null,items:{}};_reviewEarningsReady=false;_reviewEarningsFirst=null;
     if(_orderPollTimer) clearTimeout(_orderPollTimer);
   }
   const name = user.name || "";
   const phone8 = user.phone8 || "";
   const silent = !!opts.silent;   // 폴링 재조회는 스피너 깜빡임/에러표시 없이
+  // ★ 결정 473 — 처음 한 번은 「받을 예정 금액」 요약을 목록 요청과 함께 먼저 받아 둔다(목록 위에 끼어들어 밀던 것 방지). 이미 받았거나 조용한 재조회면 종전 그대로.
+  const earnFirst = (!silent && !_reviewEarningsReady && phone8.length === 8) ? _reviewEarningsFirstFor(phone8) : null;
 
   if (!silent) { _reviewListLoading = !_reviewListData.pending.length&&!_reviewListData.done.length; renderReviewSubTab(); }
+  if (_reviewListLoading) _rhHoldReviewList();   // ★ 결정 473 — 처음 불러오는 동안 [참여중·제출완료] 줄·목록 칸을 가려 요약 칸 등장에 밀리지 않게
   try {
     // includeSubmitted=1 → 제출완료 건 포함 응답 (isSubmitted로 대기/완료 분리)
     const loaded=await _historyCoordinator.load(sessionKey,()=>_fetchReviewHistory(user),{force:!!opts.force});
@@ -2168,12 +2183,25 @@ async function loadReviewList(user, opts = {}) {
     }
     _reviewListError = e.name==='AbortError'?'응답이 늦어지고 있습니다. 다시 불러와 주세요.':_rhErrMsg(e,'조회하지 못했습니다.');
   }
+  // ★ 결정 473 — 목록을 처음 그리기 전에, 목록 요청과 함께 나간 요약을 (최대 1.5초) 받아 함께 그린다. 못 받으면 종전처럼 목록부터.
+  if (earnFirst) {
+    const got = await _rhWaitMax(earnFirst, 1500);
+    if (sessionKey !== _historySessionKey) return;
+    if (got) _applyReviewEarnings(got);
+    else {
+      // 시간 초과 — 멈춘 첫 요청을 붙잡아 두면 다음 [다시 불러오기]도 그 요청을 다시 써서 영영 안 고쳐진다(리뷰 P2) → 놓아 주고 다음엔 새로 받는다.
+      if (_reviewEarningsFirst && _reviewEarningsFirst.p === earnFirst) _reviewEarningsFirst = null;
+      // 뒤늦게 오면 종전처럼 반영 — 단 그사이 새 요청이 먼저 반영됐으면(옛 값) 덮지 않는다
+      earnFirst.then(late => { if (sessionKey !== _historySessionKey || _reviewEarningsReady) return; _applyReviewEarnings(late); renderReviewSubTab(); });
+    }
+  }
   _reviewListLoading = false;
   renderReviewSubTab();
+  _rhReleaseReviewList();   // ★ 결정 473 — 목록(오류 화면 포함)이 그려졌으니 [참여중·제출완료] 줄·목록 칸이 함께 보인다
   if (_reviewSubTab === 'done') _loadAllDoneHistory();
   _scheduleOrderPendingRefresh(user);
   _loadMissingCaptures(phone8);   // ⑤ 캡처 빠진 주문 보완 안내(해당 없으면 영역 자체가 숨겨짐)
-  _loadReviewEarnings(phone8);    // ★ 리뷰내역 탭 상단 '받을 예정 금액' + 카드별 상품비/리뷰비(best-effort)
+  if (!earnFirst) _loadReviewEarnings(phone8);    // ★ 리뷰내역 탭 상단 '받을 예정 금액' + 카드별 상품비/리뷰비(best-effort) — 처음 한 번은 위에서 이미 받았다
 }
 
 /* ═══ 받을 예정 금액 (참여중 캠페인 기준 상품비 + 리뷰비 자동합계) ═══
@@ -2196,23 +2224,62 @@ function _feeForItem(item) {
   const fallback = _reviewEarnings.items[(item.sheetId || '') + '||' + (item.tabName || '') + '||order'] || null;
   return fallback || exact;
 }
-async function _loadReviewEarnings(phone8) {
-  const sessionKey=_historySessionKey;
-  if (!phone8 || phone8.length !== 8) { _reviewEarnings = { totals: null, doneTotals: null, items: {} }; renderReviewSummary(); return; }
+/* ★ 결정 473 — 「받을 예정 금액」 요약이 목록보다 늦게 오면 목록 위에 끼어들어 목록 전체를 아래로 밀었다(실측: 느린 망 0.21 — 참여중 6건 카드가 208px 밀림).
+   처음 한 번은 요약을 **목록 요청과 함께 먼저 받아 두고**, 목록을 처음 그릴 때 이미 담아 한 번에 그린다(최대 1.5초만 기다림 — 넘으면 종전처럼 목록부터 · 늦게 오면 다시 그림).
+   요청 수·주소·인증은 그대로(처음 한 번 목록과 같이 나가는 것뿐 · 끝에서 또 받지 않는다). 실패 = 요약 칸만 숨김(종전). 이미 받은 뒤의 재조회·조용한 재조회는 종전 그대로. */
+let _reviewEarningsReady = false;   // 처음 받은 요약이 이미 반영됐는가(계정 바뀜·로그아웃 때 false)
+let _reviewEarningsFirst = null;    // { key, p } — 처음 받는 요약 요청(같은 계정의 겹친 조회가 한 번만 부르게)
+async function _fetchReviewEarningsState(phone8) {
+  const empty = () => ({ totals: null, doneTotals: null, items: {} });
+  if (!phone8 || phone8.length !== 8) return empty();
   try {
     const base = (typeof API_BASE_URL !== 'undefined' && API_BASE_URL) ? API_BASE_URL : '';
     const r = await fetch(base + '/api/reviewer/review-earnings?phone8=' + encodeURIComponent(phone8), {
       headers: { ..._getAuthHeaders() },
     }).then(x => x.json());
-    if(sessionKey!==_historySessionKey) return;
-    _reviewEarnings = r && r.ok
+    return r && r.ok
       ? { totals: r.totals || null, doneTotals: r.doneTotals || null, items: r.items || {} }
-      : { totals: null, doneTotals: null, items: {} };
-  } catch (_) {
-    if(sessionKey!==_historySessionKey) return;
-    _reviewEarnings = { totals: null, doneTotals: null, items: {} };
-  }
+      : empty();
+  } catch (_) { return empty(); }
+}
+function _reviewEarningsFirstFor(phone8) {
+  const key = _historySessionKey + '|' + phone8;
+  if (!_reviewEarningsFirst || _reviewEarningsFirst.key !== key) _reviewEarningsFirst = { key, p: _fetchReviewEarningsState(phone8) };
+  return _reviewEarningsFirst.p;
+}
+/** p 가 ms 안에 오면 그 값, 아니면(시간 초과·실패) null */
+function _rhWaitMax(p, ms) {
+  return new Promise(res => {
+    const tm = setTimeout(() => res(null), ms);
+    p.then(v => { clearTimeout(tm); res(v); }, () => { clearTimeout(tm); res(null); });
+  });
+}
+/* 처음 불러오는 동안은 [참여중 · 제출완료] 줄과 목록 칸을 자리만 두고 가려 둔다 — 요약 칸이 그 위에 나타나면 이 둘이 통째로 아래로 밀리기 때문이다
+   (목록 칸은 「불러오는 중」 줄이 카드들로 바뀌며 같은 칸이 208px 내려앉는 것으로 잡힌다). 「불러오는 중」 줄(rh-keep)은 그대로 보인다.
+   목록이 그려지면(성공이든 오류든) 바로 함께 풀린다 · 2.5초 초과·도우미 없음 = 그냥 보인다. */
+let _rhReviewHold = null;
+function _rhHoldReviewList() {
+  if (_rhReviewHold) return;
+  try {
+    const els = [document.querySelector('#sectionReviewList .review-subtabs'), document.getElementById('reviewResultsList')].filter(Boolean);
+    if (!els.length || !window.RhSettle || typeof window.RhSettle.holdUntil !== 'function') return;
+    let done; const p = new Promise(r => { done = r; });
+    _rhReviewHold = { done: () => { _rhReviewHold = null; done(); } };
+    els.forEach(el => window.RhSettle.holdUntil(el, [p], 2500));
+  } catch (_) { _rhReviewHold = null; }
+}
+function _rhReleaseReviewList() { if (_rhReviewHold) _rhReviewHold.done(); }
+function _applyReviewEarnings(state) {
+  _reviewEarnings = state;
+  _reviewEarningsReady = true;
   renderReviewSummary();
+}
+async function _loadReviewEarnings(phone8) {
+  const sessionKey=_historySessionKey;
+  if (!phone8 || phone8.length !== 8) { _reviewEarnings = { totals: null, doneTotals: null, items: {} }; renderReviewSummary(); return; }
+  const state = await _fetchReviewEarningsState(phone8);
+  if(sessionKey!==_historySessionKey) return;
+  _applyReviewEarnings(state);
   renderReviewSubTab();   // 카드별 상품비/리뷰비 배지 채우기(도착 후 재렌더)
 }
 /** 상단 금액 요약 카드 — 참여중=💰 받을 예정 금액 / 제출완료=🏆 누적 금액(입금완료 건만) */
@@ -2761,7 +2828,7 @@ function renderReviewSubTab() {
   const setHeadStatus = (text) => { if (!countEl) return; countEl.textContent = text; countEl.hidden = !text; };
   if (_reviewListLoading) {
     setHeadStatus('');
-    listEl.innerHTML = `<div class="empty-state"><i class="fas fa-circle-notch fa-spin"></i> 불러오는 중...</div>`;
+    listEl.innerHTML = `<div class="empty-state rh-keep"><i class="fas fa-circle-notch fa-spin"></i> 불러오는 중...</div>`;   // rh-keep: 결정 473 — 목록 칸이 가려져 있어도 이 줄은 보인다
     return;
   }
 

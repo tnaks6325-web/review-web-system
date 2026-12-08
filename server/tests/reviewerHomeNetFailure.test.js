@@ -356,6 +356,8 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
         async function _refreshReviewerHomeSession(u){ refreshCalls++; return _refreshImpl(u); }
         function renderReviewSubTab(){ renders.push({ loading:_reviewListLoading, error:_reviewListError }); }
         function _loadAllDoneHistory(){} function _scheduleOrderPendingRefresh(){} function _loadMissingCaptures(){} function _loadReviewEarnings(){}
+        /* 결정 473 — 처음 한 번 요약을 목록과 함께 받는 갈래는 이 검사(오류·갱신 흐름) 밖이라 빈 요약으로 막아 둔다 */
+        var _reviewEarningsReady=false; function _reviewEarningsFirstFor(){ return Promise.resolve({totals:null,doneTotals:null,items:{}}); } function _rhWaitMax(p){ return p; } function _applyReviewEarnings(){} function _rhHoldReviewList(){} function _rhReleaseReviewList(){}
       ` + fnSrc(HTML, 'loadReviewList'), ctx);
       return ctx;
     };
