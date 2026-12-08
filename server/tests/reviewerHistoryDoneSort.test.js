@@ -158,7 +158,7 @@ const rows = [
 
   await t('6-1. 제출완료 탭으로 갈 때·목록을 새로 받을 때도 남은 페이지를 받는다', () => {
     assert.ok(/renderReviewSummary\(\);[^\n]*\n  if \(_reviewSubTab === 'done'\) _loadAllDoneHistory\(\);/.test(home), '탭 전환');
-    assert.ok(/_reviewListLoading = false;\n  renderReviewSubTab\(\);\n  if \(_reviewSubTab === 'done'\) _loadAllDoneHistory\(\);/.test(home), '목록 새로 받기');
+    assert.ok(/_reviewListLoading = false;\n  renderReviewSubTab\(\);\n(?:  _rhReleaseReviewList\(\);[^\n]*\n)?  if \(_reviewSubTab === 'done'\) _loadAllDoneHistory\(\);/.test(home), '목록 새로 받기');   // 결정 473: 가림 풀기 한 줄이 사이에 낄 수 있다(검사 의미 불변)
   });
 
   await t('7. 기본값은 최근 제출순', () => {

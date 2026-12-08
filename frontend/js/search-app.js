@@ -6213,17 +6213,21 @@ function initOrderFormMode() {
   const _uidInput = document.getElementById("of_userId");
   if (_uidInput) _uidInput.disabled = false;
 
+  // ★ 결정 473 — 아래 비동기 안내(제공정보·상품 고르기·옵션·내정보 안내)는 폼 위쪽·첫 구획 안에 끼어들어 구매캡처·주문정보 구획을 통째로 밀었다
+  //   (실측: 느린 망 0.10 — 제공정보 +93px · 상품 고르기 +92px). 응답이 정리될 때까지만 폼 본문을 가린다(_ofSettleHold). 요청 수·순서 불변.
+  const _ofSettle = [];
+
   // ── 인애드명단 자동완성 목록 비동기 로드 (화면 표시와 병렬)
   _loadInaedList(sheetId, gid, tabName, round);
 
   // ★ 옵션 데이터 비동기 로드 (화면 표시와 병렬)
-  _loadReviewerOptionData(sheetId, tabName, gid, round);
+  _ofSettle.push(_loadReviewerOptionData(sheetId, tabName, gid, round));
 
   // ★ 2026-10-02 B안: 상품이 여럿인 작업이면 「구매한 상품」 선택지를 받아 카드마다 그린다
-  _ofpLoad(sheetId, tabName);
+  _ofSettle.push(_ofpLoad(sheetId, tabName));
 
   // ★ 제공정보 추가안내(진행방식/사업자번호/특이사항) 비동기 로드
-  _loadProviderInfo(sheetId, tabName, incomeType);
+  _ofSettle.push(_loadProviderInfo(sheetId, tabName, incomeType));
 
   // ★ v9.14: 소득신고 섹션 초기화 (비동기, 병렬 로드)
   if (incomeType === "소득신고") {
@@ -6245,13 +6249,23 @@ function initOrderFormMode() {
     _prefillBankFromProfile().catch(e => console.warn("[bank prefill]", e.message));
 
     // ★ 내정보(사용자명/전화/주소/계좌) 미등록 안내 배너 (비차단 — 제출 시 차단)
-    _precheckProfileGateOnEntry(window._slotAuth || {});
+    _ofSettle.push(_precheckProfileGateOnEntry(window._slotAuth || {}));
   }
+  _ofSettleHold(_ofSettle);
 
   // ★ 결정 427 — 새로고침 전에 사진이 있었으면 어느 사진을 다시 넣을지 사진 칸 위에 알린다(카드를 그린 뒤 · 초안 저장보다 먼저 읽는다)
   if (typeof _ofPhStart === "function") _ofPhStart();
 
   return true;
+}
+
+/** ★ 결정 473 — 구매양식 본문(#screenOrderForm main)을 안내 응답들이 정리될 때까지만(최대 2.5초) 가려 둔다 — 자리·높이는 그대로(visibility).
+ *  응답 실패·시간 초과·도우미(js/layout-settle.js) 없음 = 그냥 보인다. 최종 화면 불변. */
+function _ofSettleHold(promises) {
+  try {
+    const main = document.querySelector("#screenOrderForm > main.screen-body");
+    if (main && window.RhSettle && typeof window.RhSettle.holdUntil === "function") window.RhSettle.holdUntil(main, promises, 2500);
+  } catch (_) { /* 가리지 못해도 폼은 종전대로 */ }
 }
 
 /** 저장된 리뷰어 계좌정보를 구매양식 1번 카드에 자동완성 (빈 칸만) */
