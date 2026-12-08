@@ -390,7 +390,7 @@ const ENDPOINTS = [
     assert.equal(count(files.dual, /rejectSuspendedReviewer/g), 2);   // import + 준비 상태 래퍼 한 곳(suspendedGate — 구매 3 · 리뷰 2 입구가 이것을 탄다)
     assert.equal(count(files.dual, /suspendedGate\('/g), 2);
     assert.equal(count(files.cap, /rejectSuspendedReviewer/g), 2);   // import + reviewerWrite 묶음 한 곳(supplements·check-requests 두 입구)
-    assert.equal(count(files.reviewer, /rejectSuspendedReviewer/g), 3 + 4 + 1);   // 3 입구 + 저장된 배송정보 4 입구(GET·POST·PATCH·DELETE — 결정 473, 같은 한 도우미) + import
+    assert.equal(count(files.reviewer, /rejectSuspendedReviewer/g), 3 + 4 + 1);   // 3 입구 + 저장된 배송정보 4 입구(GET·POST·PATCH·DELETE — 결정 474, 같은 한 도우미) + import
     // 문구·코드는 reviewer.service 한 곳 — 어디에도 사본 문자열을 두지 않는다
     for (const f of Object.values(files).concat(['server/src/services/reviewerSuspension.service.js'])) {
       assert.ok(!/이용이 제한된 계정입니다/.test(read(f)), f + ' 에 문구 사본');

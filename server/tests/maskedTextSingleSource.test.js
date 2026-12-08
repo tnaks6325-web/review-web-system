@@ -1,5 +1,5 @@
 'use strict';
-// 결정 473 — 가림(*) 판정 단일 출처. 서버 한 벌(utils/maskedText) · 화면 한 벌(frontend/js/masked-text.js) · 같은 답 · 사본 재발 금지.
+// 결정 474 — 가림(*) 판정 단일 출처. 서버 한 벌(utils/maskedText) · 화면 한 벌(frontend/js/masked-text.js) · 같은 답 · 사본 재발 금지.
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -27,7 +27,7 @@ const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
   assert.strictEqual(server.hasMask('서울 강남구 ○○동', 'address'), true);
   assert.strictEqual(server.hasMask('김xx', 'recipient'), true);
   for (const ch of ['x', 'X', '·']) assert.strictEqual(server.hasMask('김' + ch + '수', 'recipient'), true, '한글 이름의 ' + ch);
-  // ★ 실제 주소의 영문 x·가운뎃점은 정상(운영 읽기 집계 결정 473)
+  // ★ 실제 주소의 영문 x·가운뎃점은 정상(운영 읽기 집계 결정 474)
   assert.strictEqual(server.hasMask('서울 강남구 테헤란로 12 BOX타워 3층', 'address'), false);
   assert.strictEqual(server.hasMask('경기도 성남시 분당구 xo빌딩 301호', 'address'), false);
   assert.strictEqual(server.hasMask('광주·전남 혁신도시 101동 202호', 'address'), false);

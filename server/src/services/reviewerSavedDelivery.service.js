@@ -1,6 +1,6 @@
 'use strict';
 /**
- * 저장된 배송정보 — 리뷰어(명의)당 「받는 분 · 연락처 · 주소」 한 묶음을 최대 5개 (결정 473).
+ * 저장된 배송정보 — 리뷰어(명의)당 「받는 분 · 연락처 · 주소」 한 묶음을 최대 5개 (결정 474).
  *
  * ★ 새 표를 만들지 않는다 — 결정 226 의 본계정 추가 배송지 표(reviewer_delivery_addresses, 97행)를 확장해 쓴다(사본 금지).
  *    migration 236 이 칸 3개(phone · scope_key · updated_at)와 source 허용값 'user' 를 더했다. 옛 97행은 scope_key='self'·phone='' 그대로 목록에 보인다.

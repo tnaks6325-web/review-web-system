@@ -1,6 +1,7 @@
 'use strict';
 // 결정 222(3-3) — 타계정 저장 확인 단계의 미리 알림(막지 않음). 리뷰어 홈(index.html)·리뷰 제출 화면(search-app.js) 두 곳.
 const assert = require('assert');
+const { rvFailSrc } = require('./helpers/rvFailSandbox');   // 결정 473: 실패 문장 도우미(실물)
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -22,7 +23,7 @@ for (const [label, src] of Object.entries(files)) {
   const run = (profile, session, name, phone, editIdx = -1) => {
     const ctx = { window: { _reviewerProfile: profile }, _getReviewerSession: () => session,
       _parseSubAccounts: (v) => (Array.isArray(v) ? v : []) };
-    vm.createContext(ctx);
+    vm.createContext(ctx);vm.runInContext(rvFailSrc(), ctx);
     vm.runInContext(extract(src, '_subIdentityHint'), ctx);
     return ctx._subIdentityHint(name, phone, editIdx);
   };
@@ -48,7 +49,7 @@ for (const [label, src] of Object.entries(files)) {
       _getReviewerSession: () => ({ name: '인하늘', phone8: '41490001' }), window: { _reviewerProfile: { subAccounts: [], found: true } },
       _parseSubAccounts: () => [], renderInlineSubList() {}, _renderInlineSubList() {}, cancelInlineSubForm() {},
       loadSecureIdentityProfile() {}, reloadInlineProfile() {} };
-    vm.createContext(ctx);
+    vm.createContext(ctx);vm.runInContext(rvFailSrc(), ctx);
     // 결정 358 도우미(리뷰어 홈에만 있음) — 저장확정이 부르는 실제 함수를 그대로 싣는다.
     for (const helper of ['_subAccountsBase', '_inlineSubPhoneValue', '_afterSubAccountsSaved']) {
       if (src.includes('function ' + helper + '(')) vm.runInContext(extract(src, helper), ctx);

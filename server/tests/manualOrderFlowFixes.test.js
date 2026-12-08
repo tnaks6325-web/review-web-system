@@ -47,7 +47,7 @@ function boot(server, extraWin) {
   const toasts = [];
   const win = Object.assign({
     document, console, setTimeout, clearTimeout, Promise, JSON, Math, Date, Array, Object, String, Number, RegExp, Map, Set, Error,
-    MaskedText: require('../../frontend/js/masked-text'),   // 결정 473 — 화면의 가림 판정 단일 출처(index.html 이 manual-order.js 앞에 싣는다)
+    MaskedText: require('../../frontend/js/masked-text'),   // 결정 474 — 화면의 가림 판정 단일 출처(index.html 이 manual-order.js 앞에 싣는다)
     sessionStorage: { getItem: () => 'tok' }, localStorage: { getItem: () => '' },
     location: { hostname: 'x' }, API_BASE_URL: 'http://api',
     alert: m => dialogs.push('alert:' + m),

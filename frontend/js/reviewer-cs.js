@@ -281,7 +281,7 @@
         if (failed(d) || !d.url) throw new Error((d && d.error) || "업로드 실패");
         item.url = d.url;
       } catch (e) {
-        toast("사진 업로드 실패: " + friendlyErr(e, "잠시 후 다시 시도해 주세요."), true);
+        toast("사진 업로드 실패 — " + friendlyErr(e, "잠시 후 다시 시도해 주세요."), true);   // 결정 473: 「앞말 — 이유」(실패 창 제목·설명)
         const idx = _pending.indexOf(item);
         if (idx > -1) _pending.splice(idx, 1);
       }
@@ -359,7 +359,7 @@
       // 같은 키인데 내용이 다르다고 서버가 거절하면(드묾) 키를 버린다 — 다음 [보내기]는 새 메시지로 간다(막다른 길 방지).
       if (data && data.code === "cs_client_msg_conflict" && _draftKey && _draftKey.key === clientMsgId) _draftKey = null;
       // 입력칸·첨부는 건드리지 않는다 — 그대로 다시 [보내기] 누르면 된다(같은 키라 두 번 저장되지 않는다).
-      toast("전송하지 못했어요. " + friendlyErr(data, "잠시 후 다시 보내 주세요."), true);
+      toast("전송하지 못했어요 — " + friendlyErr(data, "잠시 후 다시 보내 주세요."), true);   // 결정 473: 「앞말 — 이유」
       return;
     }
     if (_draftKey && _draftKey.key === clientMsgId) _draftKey = null;   // 성공 확인 → 이 글의 키는 끝

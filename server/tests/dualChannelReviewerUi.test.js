@@ -241,7 +241,7 @@ test('ordinary review slot submission bytes and requests equal untouched HEAD; n
 test('a dual order cannot enter the grouped multi-row legacy review submission',()=>{
  const source=searchSource();const toasts=[];const S={};
  const g={S,showToast:m=>toasts.push(m),console};
- vm.runInNewContext(topLevelFunctions(source,['_dualSlotsForItem','openSubmitMulti',...dualReviewHelperNames(source)])+'\nthis.__open=openSubmitMulti;',g);
+ vm.runInNewContext(topLevelFunctions(source,['_rvFail' /* 결정 473 */,'_dualSlotsForItem','openSubmitMulti',...dualReviewHelperNames(source)])+'\nthis.__open=openSubmitMulti;',g);
  g.__open([{...dualItem(),captureSlots:dualSlots()},{sheetId:'sheet',tabName:'tab',rowIndex:8,captureSlots:[]}]);
  assert.equal(toasts.length,1);assert.match(toasts[0],/동시진행/);assert.equal(S.selectedRows,undefined);
 });

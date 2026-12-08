@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('assert');
+const { rvFailSrc } = require('./helpers/rvFailSandbox');   // 결정 473: 실패 문장 도우미(실물)
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -56,7 +57,7 @@ function makeContext({ profile, prechecks = [], saveResponse = { ok: true } }) {
     },
   };
   context.window = context;
-  vm.createContext(context);
+  vm.createContext(context);vm.runInContext(rvFailSrc(), context);
   vm.runInContext(`${functionSource('_registerSubAccountFromOrder')}\n${functionSource('_runIdentityPrecheck')}`, context);
   return { context, calls, toasts, confirmCount: () => confirmCount };
 }

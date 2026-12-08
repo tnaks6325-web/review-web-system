@@ -5,14 +5,14 @@ const channels=['naver','coupang'];
 const commands=new WeakMap();
 const identityDefault=require('./reviewerOrderIdentity.service');
 const {addressHeuristic}=require('./identity.service');
-const mask=require('../utils/maskedText').LOOSE_CHAR_RE;   // 결정 473 — 가림 글자 단일 출처(옛 판정 그대로: 가려졌으면 uncertain)
+const mask=require('../utils/maskedText').LOOSE_CHAR_RE;   // 결정 474 — 가림 글자 단일 출처(옛 판정 그대로: 가려졌으면 uncertain)
 function cleanPurchase(p={}) {
  const out={};
  for(const key of ['orderNum','userId','recipient','phone','address']) {
   if(typeof p[key]!=='string' || !p[key].trim() || p[key].length>500) proof.fail('DUAL_FIELDS_REQUIRED');
   out[key]=p[key].trim();
  }
- // 결정 473 — 가림(*)이 남은 이름·연락처·주소는 리뷰어 제출·직원 대리 모두 받지 않는다(쓰기 앞 · 직원은 실제 값을 넣으면 통과).
+ // 결정 474 — 가림(*)이 남은 이름·연락처·주소는 리뷰어 제출·직원 대리 모두 받지 않는다(쓰기 앞 · 직원은 실제 값을 넣으면 통과).
  const masked=require('../utils/maskedText').maskedReject(out);
  if(masked)proof.fail(masked.code,masked.error,400);
  if(!Number.isSafeInteger(p.paidAmount) || p.paidAmount<0 || p.paidAmount>2147483647) proof.fail('DUAL_AMOUNT_INVALID');

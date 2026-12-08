@@ -72,13 +72,13 @@ async function _initDualChannelPurchase() {
     };
     const detail=await loadDetail();
     _dualPurchaseController=DualChannelPurchase.mount(host,detail,{campaignId:_EMBED_CTX.campId,campaignApplicationId:_EMBED_CTX.app,campaignHoldToken:_EMBED_CTX.holdToken},DualChannelPurchase.apiRequest(API_BASE_URL,_getAuthHeaders),result=>_embedPost({type:'order-submitted',campaignHold:result.campaignHold}),{loadServerState:async()=>(await loadDetail()).dualPurchaseDraft});
-  } catch(e) { host.textContent=e.message || '동시진행 준비 중입니다. 새로고침해주세요.'; }
+  } catch(e) { host.textContent=_rvFail('', e, '동시진행 준비 중입니다. 새로고침해주세요.'); }
   finally { _dualPurchaseLoading=false; }
 }
 let _identityContextPromise = null;
-// 결정 473 — 저장된 배송정보(받는 분·연락처·주소 묶음, 명의당 최대 5개 · 서버 저장). 옛 「자주 쓰는 주문정보」(지난 주문 3개 계산 · 숨기기는 이 기기 localStorage)를 이것 하나로 합쳤다.
+// 결정 474 — 저장된 배송정보(받는 분·연락처·주소 묶음, 명의당 최대 5개 · 서버 저장). 옛 「자주 쓰는 주문정보」(지난 주문 3개 계산 · 숨기기는 이 기기 localStorage)를 이것 하나로 합쳤다.
 let _savedDelivery = { ready: false, available: false, max: 5, items: [] };
-// 결정 473 보강 — 「지난 주문에서 가져오기」: 옛 「자주 쓰는 주문정보」의 서버 데이터(최근 주문 3개 · 가림 제외) 그대로. 숨기기(기기 저장소)는 되살리지 않는다.
+// 결정 474 보강 — 「지난 주문에서 가져오기」: 옛 「자주 쓰는 주문정보」의 서버 데이터(최근 주문 3개 · 가림 제외) 그대로. 숨기기(기기 저장소)는 되살리지 않는다.
 let _recentOrders = [];
 
 function _reviewerIdentityRequestBody(extra) {
@@ -325,9 +325,10 @@ function _ofFrameApply(el) {
   const band = _ofVisibleBand();
   const H = window.innerHeight;
   if (el.getAttribute("data-of-framed") === "toast") {
-    if (el.dataset.ofBase == null) el.dataset.ofBase = String(parseFloat(getComputedStyle(el).bottom) || 24);
     if (!band.framed) return;
-    el.style.setProperty("bottom", Math.round(Math.max(0, H - band.bottom) + Number(el.dataset.ofBase)) + "px", "important");
+    // ★ 결정 473 — 알림은 「지금 보이는 자리」의 한가운데(모든 알림 화면 한가운데 · 사용자 확정 2026-12-08). 상자 가운데를 맞춘다(CSS translate -50%).
+    el.style.setProperty("top", Math.round((band.top + band.bottom) / 2) + "px", "important");
+    el.style.setProperty("bottom", "auto", "important");
     return;
   }
   const card = el.firstElementChild;
@@ -458,7 +459,7 @@ function _scopedSavedOrderIdentities() {
     identities = identities.filter((item) => item.identityKey === selected.identityKey);
     if (!identities.length) identities = [selected];
   }
-  // ★ 결정 473 — 본계정 「추가 배송지」는 저장된 배송정보 목록(한 곳)으로 합쳤다. 「내 정보에서 선택」에는 이 명의의 내 정보만 남는다.
+  // ★ 결정 474 — 본계정 「추가 배송지」는 저장된 배송정보 목록(한 곳)으로 합쳤다. 「내 정보에서 선택」에는 이 명의의 내 정보만 남는다.
   return identities;
 }
 
@@ -510,7 +511,7 @@ function _renderSavedOrderInfoPickers() {
         const optTitle = document.createElement("span");
         optTitle.className = "of-saved-info-option-title";
         optTitle.textContent = (item.name || "저장 정보") + " · " + kind
-          + (field !== "userId" && _hasIdentityMask(item[spec.key], field) ? " · 보완 필요" : "");   // 결정 473 — 별표째 저장된 값은 지우지 않고 표시
+          + (field !== "userId" && _hasIdentityMask(item[spec.key], field) ? " · 보완 필요" : "");   // 결정 474 — 별표째 저장된 값은 지우지 않고 표시
         const optHelp = document.createElement("span");
         optHelp.className = "of-saved-info-option-help";
         optHelp.textContent = field === "phone"
@@ -553,7 +554,7 @@ function _addrKey(v) { return String(v || "").replace(/[()\[\],./·]/g, " ").rep
 function _addrSelected() { return (_activeIdentityContext && _activeIdentityContext.selectedIdentity) || null; }
 
 /** 이 참여 명의가 고를 수 있는 주소 — 이 명의의 내 정보에 등록된 주소 하나(가림(*) 주소는 뺀다).
- *  ★ 결정 473 — 지난 주문 주소·추가 배송지는 「저장된 배송정보」 목록(받는 분·연락처·주소 묶음) 한 곳으로 합쳤다(중복 UI 금지).
+ *  ★ 결정 474 — 지난 주문 주소·추가 배송지는 「저장된 배송정보」 목록(받는 분·연락처·주소 묶음) 한 곳으로 합쳤다(중복 UI 금지).
  *  다른 명의 주소는 여전히 섞지 않는다(결정 181 ④ — 저장 목록도 명의별로 나뉜다). */
 function _addressChoices() {
   const sel = _addrSelected(); if (!sel) return [];
@@ -617,7 +618,7 @@ function _syncAddressTools(cid, fromInput) {
   const help = document.getElementById(cid + "_addrHelp");
   if (help) {
     let msg = ""; let warn = false;
-    if (value && masked) { msg = "* " + _SD_MASK_MSG; warn = true; }   // 결정 473 — 가림 안내는 한 문장
+    if (value && masked) { msg = "* " + _SD_MASK_MSG; warn = true; }   // 결정 474 — 가림 안내는 한 문장
     else if (ui.aiValue != null && value) msg = _addrKey(value) === _addrKey(ui.aiValue) ? "* AI 자동추출 주소 · 오탈자는 직접 수정 가능" : "* 직접 수정한 주소";
     help.textContent = msg; help.hidden = !msg; help.classList.toggle("is-warn", warn);
   }
@@ -731,7 +732,7 @@ window._saveCardAddress = async function (cid) {
     if (data.filled === false) showToast("이미 저장된 주소가 있어요");
   } catch (err) {
     ui.saving = false; _syncAddressTools(cid, false);
-    showToast(err.message || "주소를 저장하지 못했어요. 다시 눌러주세요.", "error");
+    showToast(_rvFail("주소를 저장하지 못했어요", err, "다시 눌러주세요."), "error");
     return;
   }
   await _recheckCardIdentity(cid);
@@ -908,7 +909,7 @@ window._applySavedOrderInfo = function (option) {
     : spec.label + "를 적용했습니다."), "success");
 };
 
-/* ═══ 저장된 배송정보 (결정 473 · 사용자 확정 2026-12-08) ═══
+/* ═══ 저장된 배송정보 (결정 474 · 사용자 확정 2026-12-08) ═══
    「받는 분 · 연락처 · 주소」 한 묶음을 이 명의(리뷰어 계정)에 서버로 최대 5개 저장해 두고, 구매양식 안에서 바로 고르기·고치기·지우기 한다.
    ★ 옛 「자주 쓰는 주문정보」(지난 주문에서 계산한 3개 · 숨기기는 이 기기 localStorage)와 「추가 배송지」 고르기·주소 후보를 이것 하나로 합쳤다(중복 UI 금지).
    ★ 줄을 누르면 세 칸을 채울 뿐 — 자동으로 덮어쓰지 않는다. 가림(*)이 남은 줄은 「보완 필요」 + 누르면 별표 칸이 빨갛게 되고 채워야 제출된다.
@@ -2109,7 +2110,7 @@ async function _doAdminSearch() {
     results.length === 0 ? _showNoResult(false) : renderResults(results);
   } catch(err) {
     stopProgress();
-    showToast("검색 오류: " + (err.message || "").substring(0, 80), "error");
+    showToast(_rvFail("검색하지 못했어요", err), "error");
   } finally {
     btn.disabled  = false;
     btn.innerHTML = '<i class="fas fa-search"></i> 조회';
@@ -2856,7 +2857,7 @@ _saveAuthSession(login.name || name, true, true, login.phone8 || regPhone8, logi
       _showRegErr((data && (data.error || data.message)) || "등록 중 오류가 발생했습니다.");
     }
   } catch (e) {
-    _showRegErr("오류: " + e.message);
+    _showRegErr(_rvFail("등록하지 못했어요", e));
   } finally {
     btn.disabled  = false;
     btn.innerHTML = '<i class="fas fa-user-plus"></i> 리뷰어 등록하기';
@@ -3438,7 +3439,7 @@ function openSubmitMulti(items) {
     items.forEach(_dualSlotsForItem);
     // 묶음(다건) 화면은 옛 업로드·완료 경로뿐이다 — 동시진행 주문은 그 길로 보내지 않는다.
     if (items.length > 1 && items.some(_dualReviewItem)) throw Error('동시진행 작업은 다른 작업과 묶어서 제출할 수 없습니다. 담당자에게 문의해주세요.');
-  } catch(e) { showToast(e.message,'error'); return; }
+  } catch(e) { showToast(_rvFail('', e),'error'); return; }
   S.selectedRows = items;
   S.selectedRow  = items[0];          // 하위 호환
   S.filesByIdx   = {};
@@ -6442,7 +6443,7 @@ function initOrderFormMode() {
   if (!_PREVIEW_MODE) {
     if (_EMBED_CTX) {
       _loadOrderIdentityContext().catch(e => {
-        showToast(e.message || "참여 명의를 확인하지 못했습니다.", "error");
+        showToast(_rvFail("", e, "참여 명의를 확인하지 못했습니다."), "error");
       });
     }
     _prefillBankFromProfile().catch(e => console.warn("[bank prefill]", e.message));
@@ -7773,7 +7774,7 @@ function _buildOrderCardHtml(cid, idx, type) {
     <label class="of-save-id" style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:.7rem;color:#4B5563;cursor:pointer"><input id="${cid}_saveIdChk" type="checkbox" onchange="_selectShoppingIdSave('${cid}')"> 수정한 아이디를 이 명의에 저장</label>
     </details>
 
-    <!-- 개편 1단계: 접는 구획 "받는 사람·배송지" — 저장된 배송정보(결정 473) → 수취인 → 연락처 → 배송주소 → 현재 참여 명의(두 줄) -->
+    <!-- 개편 1단계: 접는 구획 "받는 사람·배송지" — 저장된 배송정보(결정 474) → 수취인 → 연락처 → 배송주소 → 현재 참여 명의(두 줄) -->
     <details class="of-fold" data-fold="delivery" open>
     <summary class="of-fold-sum"><span class="of-fold-title">받는 사람·배송지</span></summary>
 
@@ -8407,7 +8408,7 @@ async function _saveIdentityShoppingId(position) {
     input.dataset.savedValue = data.shoppingId || "";
     showToast("아이디가 이 명의에 저장되었습니다.", "success");
     await _loadSecureIdentityProfile();
-  } catch (e) { showToast(e.message || "아이디 저장에 실패했습니다.", "error"); }
+  } catch (e) { showToast(_rvFail("아이디를 저장하지 못했어요", e), "error"); }
 }
 
 
@@ -8515,10 +8516,10 @@ async function deleteSubAccount(idx) {
       await _reloadAfterStaleSubAccounts(res);
       if (window._reviewerProfile) _renderReviewerProfileModal(window._reviewerProfile);
     } else {
-      showToast("❌ " + (res?.error || "삭제 실패"), "error");
+      showToast(_rvFail("삭제하지 못했어요", res), "error");
     }
   } catch(e) {
-    showToast("❌ 오류: " + e.message, "error");
+    showToast(_rvFail("처리하지 못했어요", e), "error");
   }
 }
 
@@ -8566,7 +8567,7 @@ function _afterSubAccountsSaved(subs) {
 
 /** 서버가 stale_sub_accounts 로 거절(쓰기 0) — 서버 안내를 보이고, 낡은 기준은 버린 뒤 내 정보를 다시 불러온다. */
 async function _reloadAfterStaleSubAccounts(res) {
-  showToast("❌ " + ((res && res.error) || "타계정 정보가 그사이 바뀌었어요. 다시 불러온 뒤 한 번 더 저장해 주세요."), "error");
+  showToast(_rvFail("", res, "타계정 정보가 그사이 바뀌었어요. 다시 불러온 뒤 한 번 더 저장해 주세요."), "error");
   if (window._reviewerProfile) window._reviewerProfile.found = false;   // 다시 받기 전에는 낡은 목록으로 저장하지 않는다
   if (typeof _loadInlineProfile === "function") await _loadInlineProfile();
 }
@@ -8661,10 +8662,10 @@ async function saveIncomeInfoInline() {
       }
       cancelIncomeInfoForm();
     } else {
-      showToast("❌ " + (res?.error || "저장 실패"), "error");
+      showToast(_rvFail("저장하지 못했어요", res), "error");
     }
   } catch(e) {
-    showToast("❌ 오류: " + e.message, "error");
+    showToast(_rvFail("처리하지 못했어요", e), "error");
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "저장"; }
   }
@@ -8763,9 +8764,9 @@ async function deleteInlineSubAccount(idx) {
       if (parseInt(document.getElementById("inlineSubEditIdx")?.value || "-1", 10) >= 0) cancelInlineSubForm();
       await _reloadAfterStaleSubAccounts(res);
     } else {
-      showToast("❌ " + (res?.error || "삭제 실패"), "error");
+      showToast(_rvFail("삭제하지 못했어요", res), "error");
     }
-  } catch(e) { showToast("❌ 오류: " + e.message, "error"); }
+  } catch(e) { showToast(_rvFail("처리하지 못했어요", e), "error"); }
 }
 
 /** 인라인 타계정 저장 (추가/수정) */
@@ -8942,10 +8943,10 @@ async function confirmSaveInlineSubAccount() {
         }
       }
     } else {
-      showToast("❌ " + (res?.error || "저장에 실패했습니다."), "error");
+      showToast(_rvFail("저장하지 못했어요", res), "error");
     }
   } catch(e) {
-    showToast("❌ 오류: " + e.message, "error");
+    showToast(_rvFail("처리하지 못했어요", e), "error");
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "저장"; }
   }
@@ -9664,7 +9665,7 @@ async function _callCardExtractAi(cid, base64, mimeType) {
     if (st.analysisRequestId !== requestId) return;
     _stopCardCountdown(cid);
     document.getElementById(cid+"_aiLoading").classList.remove("show");
-    _showCardAiError(cid, err.message, true);
+    _showCardAiError(cid, _rvFail("", err), true);
   } finally {
     if (st.analysisRequestId === requestId) { st.identityBusy = false; _renderIdentityMatchState(cid, st.identityStatus || "ERROR", st.identityReasons || [], !!st.identityCanManual); }
   }
@@ -9927,8 +9928,8 @@ async function _manualConfirmIdentity(cid) {
     _renderIdentityMatchState(cid, "MATCH", ["사용자가 주문 정보를 직접 확인했습니다."], false);
   } catch (err) {
     if (st.analysisRequestId !== requestId) return;
-    _renderIdentityMatchState(cid, "ERROR", [err.message], !err.needsAnalysis);
-    showToast(err.message, "error");
+    _renderIdentityMatchState(cid, "ERROR", [_rvFail("", err)], !err.needsAnalysis);
+    showToast(_rvFail("", err), "error");
   } finally { if (st.analysisRequestId === requestId) { st.identityBusy = false; _renderIdentityMatchState(cid, st.identityStatus || "ERROR", st.identityReasons || [], !!st.identityCanManual); } }
 }
 
@@ -10056,7 +10057,7 @@ function applyCardAiResult(cid) {
         const badge = document.createElement("span");
         badge.className = "ai-lock-badge";
         badge.style.cssText = "background:#FFF1F2;color:#BE123C;border:1px solid #FDA4AF;position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:.62rem;padding:2px 8px;border-radius:6px;white-space:nowrap";
-        badge.innerHTML = '<i class="fas fa-exclamation-triangle"></i> 보완 필요';   // 결정 473 — 긴 안내 문장은 칸 아래 한 줄(_syncMaskNotes)이 맡는다
+        badge.innerHTML = '<i class="fas fa-exclamation-triangle"></i> 보완 필요';   // 결정 474 — 긴 안내 문장은 칸 아래 한 줄(_syncMaskNotes)이 맡는다
         parent.style.position = "relative";
         parent.appendChild(badge);
       }
@@ -10361,7 +10362,7 @@ function _syncMaskNotes(cid) {
     const el = document.getElementById(cid + "_" + f);
     const masked = !!el && _hasIdentityMask(String(el.value || ""), f);
     if (note.hidden === masked) note.hidden = !masked;
-    // 결정 473 — 가림(*)이 남은 칸은 빨갛게(채워야 제출된다). 실제 값으로 채우면 풀린다.
+    // 결정 474 — 가림(*)이 남은 칸은 빨갛게(채워야 제출된다). 실제 값으로 채우면 풀린다.
     if (el && el.classList.contains("is-mask-need") !== masked) el.classList.toggle("is-mask-need", masked);
   }
 }
@@ -10460,7 +10461,7 @@ async function _runIdentityPrecheck(auth, orders) {
     }
     if (!pre || !pre.ok) {
       if (pass === 0) return true;
-      showToast(pre?.error || "타계정 등록 후 정보를 다시 확인하지 못했습니다. 잠시 후 다시 제출해주세요.", "error");
+      showToast(_rvFail("", pre, "타계정 등록 후 정보를 다시 확인하지 못했습니다. 잠시 후 다시 제출해주세요."), "error");
       return false;
     }
 
@@ -10496,7 +10497,7 @@ async function _runIdentityPrecheck(auth, orders) {
         }
         const reg = await _registerSubAccountFromOrder(auth, idn);
         if (!reg.ok) {
-          showToast(reg.error || "타계정 등록에 실패했습니다. 리뷰어 홈 > 내정보에서 확인해주세요.", "error");
+          showToast(_rvFail("", reg, "타계정 등록에 실패했습니다. 리뷰어 홈 > 내정보에서 확인해주세요."), "error");
           return false;
         }
         _handledIds.add(_idKey);
@@ -10684,6 +10685,12 @@ function _proceedOrderSubmit() {
 /* ★ 결정 398 — 구매양식 제출 앞단(명의 문맥·무캡처 확인)의 통신 실패는 「실패」로 접고 쉬운 한국어로 알린다.
  *   맨 fetch + response.json() 은 끊김(TypeError)·HTML 502(SyntaxError)를 밖으로 던지고 무응답이면 끝없이 기다려
  *   「선택 명의 확인 중…」이 영원히 남았다(점검 2026-11-21 H2). 문구 단일 출처 = api.js apiFriendlyErrorMessage(결정 359). */
+/* ★ 결정 473 — 리뷰어 화면 실패 문장 = api.js apiFailText 한 벌(원래 코드는 숨김 · 이유 없으면 「잠시 후 다시 시도해 주세요」). 옛 api.js 면 「앞말 — 원문」. */
+function _rvFail(p, src, fb) {
+  if (typeof apiFailText === "function") return apiFailText(p, src, fb, { code: false });
+  const m = (src && typeof src === "object" ? (src.message || src.error) : src) || fb || "";
+  return p ? p + (m ? " — " + m : "") : String(m);
+}
 function _ofFriendlyErr(err, fallback) {
   if (typeof apiFriendlyErrorMessage === "function") return apiFriendlyErrorMessage(err, fallback);
   return fallback || "인터넷 연결이 불안정해요. 잠시 후 다시 시도해 주세요.";   // 옛 api.js 가 캐시에 남은 경우
@@ -10980,7 +10987,7 @@ async function submitOrderForm() {
     _resetBtn(); return;
   }
 
-  // ★ 가림문자 포함 검사(결정 473): 별표가 남은 받는 분·연락처·주소는 **어느 길로 들어온 구매양식이든** 제출하지 않는다
+  // ★ 가림문자 포함 검사(결정 474): 별표가 남은 받는 분·연락처·주소는 **어느 길로 들어온 구매양식이든** 제출하지 않는다
   //   (공고 구매양식·직접 링크 공통 · 서버도 같은 판정으로 한 번 더 거절한다). 판정 = MaskedText 한 곳.
   {
     let maskField = null;
@@ -11513,7 +11520,7 @@ async function submitOrderForm() {
     } catch(err) {
       results.push({ phone8: bh ? bh.phone8 : "", name: bh ? bh.name : "", ok: false, error: err.message });
       // ★ err.message에 서버/AI 자유텍스트가 포함될 수 있어 escape (innerHTML 주입 방어)
-      showCenterAlert(`❌ ${bh ? bh.name : (i+1) + "번째 주문"} 제출 실패: ${_safeText(err.message)}`);
+      showCenterAlert(`❌ ${bh ? bh.name : (i+1) + "번째 주문"} 제출 실패 — ${_safeText(_rvFail("", err))}`);
       console.error(`[제출 ${i+1}] 오류:`, err);
     }
   }
@@ -12350,9 +12357,11 @@ function _toastType(type) {
   return (type === "error" || type === "success" || type === "warning" || type === "info") ? type : "info";
 }
 function showToast(msg, type="info", duration=3500) {
+  const kind = _toastType(type);
+  // ★ 결정 473 — 실패(오류 모양)는 리뷰어 실패 창 한 벌(api.js apiErrorDialog · 가운데 · [확인]을 눌러야 닫힘). 틀 안이면 보이는 자리로(결정 399).
+  if (kind === "error" && typeof apiErrorDialog === "function") { apiErrorDialog(String(msg == null ? "" : msg), { place: _ofFramePlace }); return; }
   const c = document.getElementById("toastContainer");
   if (!c) return;
-  const kind = _toastType(type);
   const t = document.createElement("div");
   t.className = `toast ${kind}`;
   const icons = { error:"fa-circle-xmark", success:"fa-circle-check", warning:"fa-triangle-exclamation", info:"fa-circle-info" };
@@ -12364,6 +12373,12 @@ function showToast(msg, type="info", duration=3500) {
 
 /** ★ 화면 중앙 팝업 알림 (에러/안내용) — 토스트 대신 화면 정중앙에 표시 */
 function showCenterAlert(msg, duration=4000) {
+  // ★ 결정 473 — 리뷰어 실패 창 한 벌로([확인]을 눌러야 닫힘 · 저절로 사라지지 않음). msg 는 HTML 조각일 수 있어 글자만 뽑는다(그려지지 않는 template 안에서).
+  if (typeof apiErrorDialog === "function") {
+    let text = String(msg == null ? "" : msg);
+    try { const tp = document.createElement("template"); tp.innerHTML = text; text = tp.content.textContent; } catch (_) {}
+    apiErrorDialog(text, { place: _ofFramePlace }); return;
+  }
   // 기존 팝업 제거
   const old = document.getElementById("_centerAlertOverlay");
   if (old) old.remove();

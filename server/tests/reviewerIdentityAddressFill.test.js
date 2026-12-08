@@ -9,6 +9,7 @@
  *   C. PGTEST_URL(전체 마이그레이션 적용 DB) 있으면 진짜 PG: 빈 주소만 채우고 이미 있는 주소는 덮지 않는다 · 카드가 즉시 맞춰진다
  */
 const assert = require('assert');
+const { rvFailSrc } = require('./helpers/rvFailSandbox');   // 결정 473: 실패 문장 도우미(실물)
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -99,7 +100,7 @@ const between = (s, a, b) => { const i = s.indexOf(a); const j = s.indexOf(b, i 
       document: { getElementById: (id) => els[id] || null, createElement: () => fakeEl('opt'), addEventListener: (k, f) => { log['doc_' + k] = f; } },
     };
     sb.window = sb;
-    vm.createContext(sb);
+    vm.createContext(sb);vm.runInContext(rvFailSrc(), sb);
     vm.runInContext(block, sb);
     return { sb, els, log, sync: (fromInput) => vm.runInContext(`_syncAddressTools('c', ${!!fromInput})`, sb) };
   }
@@ -115,7 +116,7 @@ const between = (s, a, b) => { const i = s.indexOf(a); const j = s.indexOf(b, i 
     assert.strictEqual(t.els.c_addrSaveBtn.disabled, false);
     t.els.c_address.value = '서울 강남구 테헤란로 1**'; t.sync(true);
     assert.strictEqual(t.els.c_addrSaveBtn.disabled, true, '가린 주소');
-    assert.strictEqual(t.els.c_addrHelp.textContent, '* 가려진(*) 글자를 실제 정보로 채워 주세요', '결정 473 — 가림 안내는 한 문장');
+    assert.strictEqual(t.els.c_addrHelp.textContent, '* 가려진(*) 글자를 실제 정보로 채워 주세요', '결정 474 — 가림 안내는 한 문장');
     assert.ok(t.els.c_addrHelp.classList.contains('is-warn'));
     t.els.c_address.value = '서울'; t.sync(true);
     assert.strictEqual(t.els.c_addrSaveBtn.disabled, true, '짧은 주소');
@@ -132,7 +133,7 @@ const between = (s, a, b) => { const i = s.indexOf(a); const j = s.indexOf(b, i 
     assert.strictEqual(t.els.c_addrHelp.textContent, '* 직접 수정한 주소');
     assert.ok(!/AI 자동입력/.test(appJs), '"AI 자동입력" 배지 문구가 남아 있지 않다');
   });
-  await test('고르는 주소 = 이 명의 내 정보에 등록된 주소 하나(가린 주소 X · 다른 명의 주소 X) — 지난 주문·추가 배송지는 「저장된 배송정보」 목록으로 합쳤다(결정 473)', async () => {
+  await test('고르는 주소 = 이 명의 내 정보에 등록된 주소 하나(가린 주소 X · 다른 명의 주소 X) — 지난 주문·추가 배송지는 「저장된 배송정보」 목록으로 합쳤다(결정 474)', async () => {
     const t = ui({
       selected: { ...SUB(), address: '서울 강남구 테헤란로 123' },
       others: [{ identityKey: 'self', type: 'self', name: '본인', address: '서울 마포구 월드컵로 12' }],
@@ -221,7 +222,7 @@ const between = (s, a, b) => { const i = s.indexOf(a); const j = s.indexOf(b, i 
     const fnSrc = between(campHtml, 'function renderMissing(missing){', '\n}\n');
     const els = { missTtl: {}, missList: {} };
     const sb = { $: (id) => els[id], holdTtlText: () => '30분', show: () => {} };
-    vm.createContext(sb); vm.runInContext(fnSrc + '\n}', sb);
+    vm.createContext(sb);vm.runInContext(rvFailSrc(), sb); vm.runInContext(fnSrc + '\n}', sb);
     sb.renderMissing(['계좌']);
     assert.ok(!/주소/.test(els.missList.innerHTML), '주소는 참여 조건이 아니다');
     assert.ok(/✗ 계좌/.test(els.missList.innerHTML) && /✓ 사용자명/.test(els.missList.innerHTML));

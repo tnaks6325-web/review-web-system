@@ -108,8 +108,8 @@
     .li-phone-row:focus-within{border-color:var(--p)}
     .li-phone-pre{display:flex;align-items:center;padding:0 12px 0 14px;font-size:.95rem;font-weight:700;color:var(--p);background:#f2f7ff;border-right:1.5px solid var(--border);user-select:none}
     .li-phone-row .inp{border:none;border-radius:0;margin-bottom:0;outline:none;min-width:0;flex:1}
-    .toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;font-size:.82rem;
-      font-weight:600;border-radius:10px;padding:11px 18px;z-index:2000;display:none;max-width:88vw;text-align:center}
+    .toast{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none;/* 결정 473: 알림은 화면 한가운데 */background:#111827;color:#fff;font-size:.82rem;
+      font-weight:600;border-radius:10px;padding:11px 18px;z-index:100400;display:none;max-width:88vw;text-align:center}
     .statebig{text-align:center;padding:40px 16px}
     .statebig .e{font-size:2.6rem}
     .statebig h2{font-size:1.1rem;margin-top:10px}
@@ -563,7 +563,15 @@ function _sheetLeave(url){
   try{ if(window.RhSheetBack && typeof window.RhSheetBack.leave === 'function'){ window.RhSheetBack.leave(url); return; } }catch(_){}
   location.href = url;
 }
-function toast(msg){ const t=$('toast'); t.textContent=msg; t.style.display='block';
+/* ★ 결정 473 — 실패 문장 = api.js apiFailText 한 벌(원래 코드는 숨김) · 실패는 리뷰어 실패 창 한 벌(apiErrorDialog · 가운데 · [확인]을 눌러야 닫힘). 옛 api.js 면 종전대로. */
+function _rvFail(p, src, fb){
+  if(typeof apiFailText === 'function') return apiFailText(p, src, fb, { code:false });
+  const m = (src && typeof src === 'object' ? (src.message || src.error) : src) || fb || '';
+  return p ? p + (m ? ' — ' + m : '') : String(m);
+}
+function toast(msg, isErr){
+  if(isErr === true && typeof apiErrorDialog === 'function'){ apiErrorDialog(String(msg == null ? '' : msg)); return; }
+  const t=$('toast'); t.textContent=msg; t.style.display='block';
   clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none', 3200); }
 function show(view){ ['vLoading','vPre','vMissing','vJoined','vExpired','vDone','vBlogPending','vBlogRejected','vReconnect'].forEach(v=>$(v).style.display = v===view?'':'none');
   try{ _stageAfterShow(view); }catch(_){ /* 스크롤 실패가 화면 바꾸기를 막지 않는다 */ } }
@@ -1568,7 +1576,7 @@ function openChangeQtySheet(){
 /** 서버가 단계 사유로 돌려보낸 응답 → 최신 자리로 개수 창을 다시 띄운다(참여·옵션 바꾸기 공용). */
 function _qtyRetryFromServer(j, p){
   if(!['tier_required','tier_invalid','tier_soldout'].includes(j && j.reason)) return false;
-  toast(j.reason === 'tier_required' ? '몇 개 구매할지 선택해주세요' : (j.error || '선택한 구매수량은 마감됐어요. 다른 개수를 선택해주세요'));
+  toast(j.reason === 'tier_required' ? '몇 개 구매할지 선택해주세요' : _rvFail('', j, '선택한 구매수량은 마감됐어요. 다른 개수를 선택해주세요'), true);
   openQtySheet({ ...p, views: (j.qtyTiers && j.qtyTiers.length) ? j.qtyTiers : (p.views || []) });
   return true;
 }
@@ -1585,8 +1593,8 @@ async function _doChangeQty(qty){
     if(r.ok && j.ok){ toast(j.unchanged ? '같은 개수예요' : '구매수량이 바뀌었어요'); await enterJoined(); return; }
     const q = _detail && _detail.qty;
     if(_qtyRetryFromServer(j, { mode:'change', cur: q && q.purchaseQty, views: q && q.tiers })) return;
-    if(j.reason === 'not_changeable'){ toast('지금은 바꿀 수 없어요'); await enterJoined(); return; }
-    toast(_campTempFail(r) ? _CAMP_MSG_SERVER : (j.error || '구매수량을 바꿀 수 없어요'));
+    if(j.reason === 'not_changeable'){ toast('지금은 바꿀 수 없어요', true); await enterJoined(); return; }
+    toast(_campTempFail(r) ? _CAMP_MSG_SERVER : _rvFail('', j, '구매수량을 바꿀 수 없어요'), true);
   }catch(e){ toast(_campErrText(e)); }
 }
 function renderJoinedQty(j){
@@ -1767,7 +1775,7 @@ async function openAcctSheet(optionKey, next){
   _acctOptKey = optionKey || null;
   _acctNext = next || 'apply';
   await loadSubs();
-  if(_subsLoadError){ toast('명의 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요'); return; }
+  if(_subsLoadError){ toast('명의 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요', true); return; }
   await loadPopCredit();          // ★ 명의별 참여권이 도착한 뒤에 그린다(모르면 종전대로 그린다)
   // ★ 결정 356 — 차례 어림은 서버 마감으로(다른 기기 홀드 포함). 차례 거절은 매번 새로 판정(앞 명의가 끝나면 다시 고를 수 있다)
   _chainLate.forEach(p => { delete _acctBlocked[p]; }); _chainLate.clear();
@@ -1849,7 +1857,7 @@ async function onAddSubJoin(){
   if(PREVIEW) return _pvBlock('타계정 추가참여');
   const s = getSession(); if(!s) return needLogin(onAddSubJoin);
   await loadSubs();
-  if(_subsLoadError) return toast('명의 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요');
+  if(_subsLoadError) return toast('명의 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요', true);
   if(!(_subs || []).length) return openAcctEmpty();
   return openAcctSheet(null, 'option');
 }
@@ -2142,7 +2150,7 @@ async function onJoin(){
     if(!s) return needLogin(onJoin);
     if(acctChoiceEnabled()) {
       await loadSubs();
-      if(_subsLoadError) return toast('명의 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요');
+      if(_subsLoadError) return toast('명의 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요', true);
       // 타계정이 하나 이상이면 명의를 먼저 고른다(1인 1회·타계정 허용 공통).
       if((_subs || []).length) return openAcctSheet(null, 'option');
     }
@@ -2308,7 +2316,7 @@ async function _doApply(optionKey, sub, purchaseQty){
     }
     // ★ 결정 289 ③-나: 개수 미선택·없는 개수·그 개수 마감 → 서버가 준 최신 자리로 개수 창 다시(자리는 점유되지 않았다)
     if(_qtyRetryFromServer(j, { mode:'join', optionKey, sub, views: _qtyViewsFor(optionKey) })) return;
-    if(j.reason === 'tier_unavailable'){ toast(j.error || '지금은 참여할 수 없어요'); await loadCampaign(); return; }
+    if(j.reason === 'tier_unavailable'){ toast(_rvFail('', j, '지금은 참여할 수 없어요'), true); await loadCampaign(); return; }
     if(j.reason === 'not_registered'){ toast('리뷰어 등록 후 참여할 수 있어요'); setTimeout(goRegisterNew, 900); return; }   // ★ 결정 417 — 등록 뒤 이 공고로 돌아온다
     // 📅 결정 409: 고른 날짜가 막 찼거나 고를 수 없는 날 — 자리는 잡히지 않았다. 남은 자리를 다시 받아 날짜를 다시 고르게 한다.
     // 🧾 결정 434: 마지막 영수증이 방금 나갔다 — 영수증은 잡히지 않았다. 공고를 다시 받아 「마감」을 보여 준다.
@@ -2368,7 +2376,7 @@ async function _applyLostRecover(sub, s, msg){
   let got = false;
   try{ got = !!(await recoverActiveHolds(want)) && !!_allHolds()[want]; }catch(_){ got = false; }
   if(got){ toast('참여가 확인됐어요 — 구매양식을 이어서 열게요'); await enterJoined(); return; }
-  toast(msg || _CAMP_MSG_NET);
+  toast(msg || _CAMP_MSG_NET, true);
 }
 
 /* ═══ ★ 결정 353 — 체크한 명의마다 자리 잡기 ═══
@@ -2447,7 +2455,7 @@ async function _applyMany(optionKey, sels, purchaseQty){
     if(_manyLost && sels.some(x => _allHolds()[_p8(x.phone || x.phone8)])){
       toast('참여가 확인된 명의로 구매양식을 이어서 열게요'); await enterJoined(); return;
     }
-    toast(fail.map(f => (f.sel.name || '명의') + ': ' + f.why).join(' / ') || '지금은 참여할 수 없어요');
+    toast(fail.map(f => (f.sel.name || '명의') + ': ' + f.why).join(' / ') || '지금은 참여할 수 없어요', true);
     renderAcctList(); _sheetOpen('acctSheet');
     return;
   }
@@ -2539,10 +2547,10 @@ async function _doChangeOption(newKey, purchaseQty){
     if(j.reason === 'option_waiting'){ toast('앞 상품이 마감된 뒤에 열리는 상품이에요'); await enterJoined(); return; }
     if(j.reason === 'option_paused'){ toast('품절로 잠시 멈춘 상품이에요. 다른 상품을 선택해주세요'); await enterJoined(); return; }   // ★ 결정 229
     if(['option_soldout','option_today_done','option_closed','option_invalid'].includes(j.reason)){
-      toast('그 옵션은 마감됐어요. 다른 옵션을 선택해주세요'); await enterJoined(); return;
+      toast('그 옵션은 마감됐어요. 다른 옵션을 선택해주세요', true); await enterJoined(); return;
     }
-    if(j.reason === 'not_changeable'){ toast('지금은 옵션을 변경할 수 없어요'); await enterJoined(); return; } // 만료/제출됨 → 화면 재동기화(리뷰 나잇 #2)
-    toast(_campTempFail(r) ? _CAMP_MSG_SERVER : (j.error || '옵션을 변경할 수 없어요'));
+    if(j.reason === 'not_changeable'){ toast('지금은 옵션을 변경할 수 없어요', true); await enterJoined(); return; } // 만료/제출됨 → 화면 재동기화(리뷰 나잇 #2)
+    toast(_campTempFail(r) ? _CAMP_MSG_SERVER : _rvFail('', j, '옵션을 변경할 수 없어요'), true);
   }catch(e){ toast(_campErrText(e)); }
 }
 
@@ -2702,7 +2710,7 @@ async function enterJoined(){
     if(isQnaCampaign() && j.application && j.application.status === 'submitted' && !j.qnaSlot){
       _qnaSlotRetry++;   // 위에서 _detailRetry 를 0 으로 되돌리므로 따로 센다(무한 재시도 방지)
       if(_qnaSlotRetry <= 6) setTimeout(enterJoined, _qnaSlotRetry <= 2 ? 3000 : 8000);
-      else toast('정보를 불러오지 못했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)');
+      else toast('정보를 불러오지 못했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)', true);
       return;
     }
     _qnaSlotRetry = 0;
@@ -2711,13 +2719,13 @@ async function enterJoined(){
     if(isReceiptCampaign() && j.application && j.application.status === 'submitted' && !j.receiptSeat){
       _qnaSlotRetry++;
       if(_qnaSlotRetry <= 6) setTimeout(enterJoined, _qnaSlotRetry <= 2 ? 3000 : 8000);
-      else toast('정보를 불러오지 못했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)');
+      else toast('정보를 불러오지 못했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)', true);
       return;
     }
     if(isBookingCampaign() && j.application && j.application.status === 'submitted' && !j.bookingSlot){
       _qnaSlotRetry++;
       if(_qnaSlotRetry <= 6) setTimeout(enterJoined, _qnaSlotRetry <= 2 ? 3000 : 8000);
-      else toast('정보를 불러오지 못했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)');
+      else toast('정보를 불러오지 못했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)', true);
       return;
     }
     if(_isDoneDetail(j)){ if(_tabDoneActive()) return; renderDone(); return; }
@@ -2743,7 +2751,7 @@ function _detailTempFail(why, temp){
       if(_detailRetry >= 3) toast('서버 연결이 원활하지 않아요 — 자동으로 다시 시도합니다');
       _detailRetryTimer = setTimeout(_retryEnterJoined, _detailRetry <= 2 ? 3000 : 8000);
     } else {
-      toast('연결에 실패했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)');
+      toast('연결에 실패했어요. 잠시 후 새로고침해주세요 (참여는 유지돼요)', true);
     }
     return;
   }
@@ -3759,7 +3767,7 @@ window.addEventListener('message', (ev)=>{
     _uploadsPendingP8.delete(_srcFr.dataset.p8);
     if(!_uploadsPendingP8.size) window.removeEventListener('beforeunload', _capSaveBeforeUnload);
     if(!_uploadsPendingP8.size && $('vDone').style.display !== 'none') _capSaveHold(false, Number(d.failed) || 0);
-    else if(Number(d.failed)) toast(nm + ' 명의의 구매캡처 일부를 저장하지 못했어요 — 그 탭에서 다시 올려 주세요');
+    else if(Number(d.failed)) toast(nm + ' 명의의 구매캡처 일부를 저장하지 못했어요 — 그 탭에서 다시 올려 주세요', true);
     return;
   }
   if(d.type === 'purchase-field-focus'){
@@ -3900,7 +3908,7 @@ async function onCancel(){
       }
       toast(_rcCancel ? '참여를 취소했어요 — 받은 영수증은 다른 분께 넘어갔어요' : '참여가 취소되었어요'); await loadCampaign(); if(_camp) renderPre();
     }
-    else toast(_campTempFail(r) ? _CAMP_MSG_SERVER : (j.error || '취소할 수 없어요'));
+    else toast(_campTempFail(r) ? _CAMP_MSG_SERVER : _rvFail('', j, '취소할 수 없어요'), true);
   }catch(e){ toast(_campErrText(e)); }   // ★ 결정 397 — 취소가 됐는지 모른다: 화면·토큰은 그대로(다음 확인이 서버 상태를 맞춘다)
 }
 
