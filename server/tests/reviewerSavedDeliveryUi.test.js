@@ -79,4 +79,18 @@ ok('옛 서버(savedDelivery 없음)면 목록만 숨기고 직접 입력은 그
 ok('이름은 이 목록으로 바뀌지 않는다 — 내 정보 이름 칸·명의 선택에 손대지 않음(받는 분만)', !/identityKey\s*=\s*.*_sdApply/.test(app));
 ok('「내 정보에서 선택」에서 추가 배송지·지난 주문 후보는 빠졌다(중복 UI 없음)', !/_activeIdentityContext\?\.deliveryAddresses/.test(app) && !/_orderInfoSuggestions/.test(app));
 ok('search.html 이 masked-text.js 를 search-app.js 앞에 싣는다', fs.readFileSync(path.join(front, 'search.html'), 'utf8').indexOf('js/masked-text.js') < fs.readFileSync(path.join(front, 'search.html'), 'utf8').indexOf('js/search-app.js'));
+
+// 5) 주문 카드가 여러 장일 때 — 한 카드의 조작이 다른 카드의 고치기 초안을 지우지 않는다(Codex P2 · 결정 474 보강)
+//    실제 브라우저 확인: 카드 2장 흐름 4장면(rw-fake-masked/masked-two-cards.js) — 여기서는 구조를 고정한다.
+ok('다시 그리기는 onlyCid 로 한 카드만 그릴 수 있다 · 초안을 적어 두는 함수와 편집기가 그 초안으로 시작한다', /function _renderSavedDelivery\(onlyCid\)/.test(app)
+  && /\(onlyCid \? \[onlyCid\] : \(_orderCardIds \|\| \[\]\)\)/.test(fn('_renderSavedDelivery')) && /_sdCaptureDraft\(cid\)/.test(fn('_renderSavedDelivery'))
+  && /_sdState\(cid\)\.draft/.test(fn('_sdEditEl')));
+{
+  const body = fn('_renderSavedDelivery') + fn('_sdRowEl') + fn('_sdEditEl') + fn('_sdRenderAsk') + fn('_sdSaveRecent') + fn('_sdSaveCurrent') + fn('_sdSaveEdit') + fn('_sdRemove');
+  const bare = (body.match(/_renderSavedDelivery\(\)/g) || []).length;
+  // 목록이 바뀌는 성공(저장·고치기·지우기 · 지난 주문 [저장])만 모든 카드를 다시 그린다 — 나머지(편집기 열기·취소·지우기 확인·저장 묻기·실패)는 그 카드만
+  ok('한 카드의 상태 변화(고치기 열기·취소·지우기 확인·저장 묻기·실패)는 그 카드만 다시 그린다 — 모든 카드 다시 그리기는 성공(목록 변경) 네 곳뿐', bare === 4, 'bare=' + bare);
+  ok('열기·취소·확인·묻기 호출은 카드 번호를 넘긴다', /_renderSavedDelivery\(cid\)/.test(fn('_sdRowEl')) && /_renderSavedDelivery\(cid\)/.test(fn('_sdEditEl')) && /_renderSavedDelivery\(cid\)/.test(fn('_sdRenderAsk')));
+}
+ok('목록에서 사라진 줄의 편집기·지우기 확인은 접는다(없는 줄을 그리지 않는다)', /st0\.editId && !sd\.items\.some/.test(fn('_renderSavedDelivery')) && /st0\.delId && !sd\.items\.some/.test(fn('_renderSavedDelivery')));
 console.log(`\n${passed} passed`);

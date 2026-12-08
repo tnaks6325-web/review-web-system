@@ -916,7 +916,7 @@ window._applySavedOrderInfo = function (option) {
    ★ 이름은 이 목록으로 바뀌지 않는다 — 리뷰어 본인 이름(명의)은 내 정보에서만(결정 174·221). 여기 「받는 분」은 배송받는 분이다. */
 const _SD_MASK_MSG = (typeof MaskedText !== "undefined" && MaskedText.MESSAGE) || "가려진(*) 글자를 실제 정보로 채워 주세요";
 const _sdUi = {};
-function _sdState(cid) { return _sdUi[cid] || (_sdUi[cid] = { editId: null, delId: null, busy: false, declined: {}, saved: {} }); }
+function _sdState(cid) { return _sdUi[cid] || (_sdUi[cid] = { editId: null, delId: null, busy: false, declined: {}, saved: {}, draft: null }); }
 function _sdIdentityKey() { return String(_activeIdentityContext?.selectedIdentity?.identityKey || ""); }
 function _sdMaskedFields(v) {
   return (typeof MaskedText !== "undefined") ? MaskedText.maskedFields(v) : [];
@@ -978,11 +978,11 @@ function _sdRowEl(cid, item) {
     const ask = document.createElement("span"); ask.className = "of-sd-ask"; ask.textContent = "지울까요?";
     actions.append(ask,
       _sdButton("지우기", "is-del", () => _sdRemove(cid, item.id), (item.recipient || "") + " 배송정보 지우기 확인"),
-      _sdButton("취소", "", () => { st.delId = null; _renderSavedDelivery(); }));
+      _sdButton("취소", "", () => { st.delId = null; _renderSavedDelivery(cid); }));
   } else {
     actions.append(
-      _sdButton("고치기", "", () => { st.editId = item.id; st.delId = null; _renderSavedDelivery(); _sdFocusEdit(cid); }, (item.recipient || "") + " 배송정보 고치기"),
-      _sdButton("지우기", "is-del", () => { st.delId = item.id; st.editId = null; _renderSavedDelivery(); }, (item.recipient || "") + " 배송정보 지우기"));
+      _sdButton("고치기", "", () => { st.editId = item.id; st.delId = null; _renderSavedDelivery(cid); _sdFocusEdit(cid); }, (item.recipient || "") + " 배송정보 고치기"),
+      _sdButton("지우기", "is-del", () => { st.delId = item.id; st.editId = null; _renderSavedDelivery(cid); }, (item.recipient || "") + " 배송정보 지우기"));
   }
   row.append(apply, actions);
   return row;
@@ -990,6 +990,7 @@ function _sdRowEl(cid, item) {
 function _sdEditEl(cid, item) {
   const box = document.createElement("div");
   box.className = "of-sd-edit"; box.dataset.sdId = item.id;
+  const dr = (_sdState(cid).draft && _sdState(cid).draft.id === item.id) ? _sdState(cid).draft : null;   // 다시 그려도 치던 글자는 그대로
   const mk = (field, label, tag, value, extra) => {
     const wrap = document.createElement("label"); wrap.className = "of-sd-edit-field";
     const cap = document.createElement("span"); cap.className = "of-sd-edit-label"; cap.textContent = label;
@@ -1005,14 +1006,14 @@ function _sdEditEl(cid, item) {
     return wrap;
   };
   box.append(
-    mk("recipient", "받는 분", "input", item.recipient, { type: "text" }),
-    mk("phone", "연락처", "input", item.phone ? _sdPhoneShown(item.phone) : "", { type: "tel", inputmode: "tel" }),
-    mk("address", "주소", "textarea", item.address, { rows: 2 }));
+    mk("recipient", "받는 분", "input", dr ? dr.recipient : item.recipient, { type: "text" }),
+    mk("phone", "연락처", "input", dr ? dr.phone : (item.phone ? _sdPhoneShown(item.phone) : ""), { type: "tel", inputmode: "tel" }),
+    mk("address", "주소", "textarea", dr ? dr.address : item.address, { rows: 2 }));
   const msg = document.createElement("div"); msg.className = "of-sd-edit-msg"; msg.setAttribute("role", "alert"); box.appendChild(msg);
   const btns = document.createElement("div"); btns.className = "of-sd-edit-btns";
   btns.append(
     _sdButton("저장", "is-primary", () => _sdSaveEdit(cid, item.id, box)),
-    _sdButton("취소", "", () => { _sdState(cid).editId = null; _renderSavedDelivery(); }));
+    _sdButton("취소", "", () => { _sdState(cid).editId = null; _renderSavedDelivery(cid); }));
   box.appendChild(btns);
   _sdMarkEdit(box);
   if (Array.isArray(item.needsFix) && item.needsFix.length) msg.textContent = _SD_MASK_MSG;
@@ -1034,14 +1035,27 @@ function _sdFocusEdit(cid) {
 function _sdSetBusy(cid, busy) { _sdState(cid).busy = busy; document.querySelectorAll("#" + cid + "_savedDelivery .of-sd-btn").forEach((b) => { b.disabled = busy; }); }
 
 /** 목록 다시 그리기 — 서버 목록(_savedDelivery.items)이 유일한 출처. 표 준비 전·저장 자리 없음이면 숨긴다(직접 입력은 그대로). */
-function _renderSavedDelivery() {
-  (_orderCardIds || []).forEach((cid) => {
+/** 고치기 칸에서 치던 글자를 상태에 적어 둔다 — 다시 그려도 사라지지 않게(Codex P2: 다른 카드의 조작이 이 카드의 초안을 지우면 안 된다). */
+function _sdCaptureDraft(cid) {
+  const st = _sdState(cid);
+  const box = document.querySelector("#" + cid + "_savedDeliveryList .of-sd-edit");
+  if (!st.editId || !box || box.dataset.sdId !== st.editId) { st.draft = null; return; }
+  const get = (f) => box.querySelector('[data-sd-field="' + f + '"]')?.value || "";
+  st.draft = { id: st.editId, recipient: get("recipient"), phone: get("phone"), address: get("address") };
+}
+/** 목록 다시 그리기 — onlyCid 가 있으면 그 카드만(편집기 열기·지우기 확인·저장 묻기 같은 한 카드의 상태 변화), 없으면 모든 카드(목록 자체가 바뀜 — 열려 있는 편집기의 초안은 보존). */
+function _renderSavedDelivery(onlyCid) {
+  (onlyCid ? [onlyCid] : (_orderCardIds || [])).forEach((cid) => {
     const wrap = document.getElementById(cid + "_savedDelivery");
     const list = document.getElementById(cid + "_savedDeliveryList");
     const foot = document.getElementById(cid + "_savedDeliveryFoot");
     const count = wrap?.querySelector(".of-order-info-count");
     if (!wrap || !list || !foot || !count) return;
     const sd = _savedDelivery;
+    _sdCaptureDraft(cid);
+    { const st0 = _sdState(cid);   // 목록에서 사라진 줄의 편집기·지우기 확인은 접는다
+      if (st0.editId && !sd.items.some((x) => x.id === st0.editId)) { st0.editId = null; st0.draft = null; }
+      if (st0.delId && !sd.items.some((x) => x.id === st0.delId)) st0.delId = null; }
     const show = !!(sd.ready && sd.available);
     wrap.hidden = !show;
     list.replaceChildren(); foot.replaceChildren();
@@ -1067,12 +1081,12 @@ function _renderSavedDelivery() {
       const t = document.createElement("span"); t.className = "of-sd-prompt-text"; t.textContent = "이 정보로 새로 저장할까요?";
       prompt.append(t,
         _sdButton("저장", "is-primary", () => _sdSaveCurrent(cid, true)),
-        _sdButton("안 해요", "", () => { st.declined[ask.key] = true; _renderSavedDelivery(); }));
+        _sdButton("안 해요", "", () => { st.declined[ask.key] = true; _renderSavedDelivery(cid); }));
       foot.appendChild(prompt);
     }
     if (st.busy) foot.querySelectorAll(".of-sd-btn").forEach((b) => { b.disabled = true; });
   });
-  _renderRecentOrders();   // 저장·지우기 뒤에는 겹침 제외를 다시 계산한다
+  _renderRecentOrders(onlyCid);   // 저장·지우기 뒤에는 겹침 제외를 다시 계산한다
 }
 
 /** 지난 주문 줄 후보 — 저장 목록과 겹치는 것(받는 분·연락처·주소 같음)과 가림(*)이 든 것은 뺀다. 서버가 이미 가림을 빼지만 안전망으로 한 번 더. 최대 3개. */
@@ -1107,9 +1121,9 @@ function _sdRecentRowEl(cid, item) {
   } else { row.classList.add("of-sd-recent-nosave"); }
   return row;
 }
-function _renderRecentOrders() {
+function _renderRecentOrders(onlyCid) {
   const list = _sdRecentItems();
-  (_orderCardIds || []).forEach((cid) => {
+  (onlyCid ? [onlyCid] : (_orderCardIds || [])).forEach((cid) => {
     const wrap = document.getElementById(cid + "_recentOrders");
     const box = document.getElementById(cid + "_recentOrdersList");
     const count = wrap?.querySelector(".of-order-info-count");
@@ -1127,7 +1141,7 @@ async function _sdSaveRecent(cid, item) {
   _sdSetBusy(cid, true);
   const r = await _sdCall("POST", "", v.value);
   _sdSetBusy(cid, false);
-  if (!r.ok) { showToast(r.error, "error"); _renderSavedDelivery(); return; }
+  if (!r.ok) { showToast(r.error, "error"); _renderSavedDelivery(cid); return; }
   st.saved[_sdKey(v.value)] = true;
   _renderSavedDelivery();
   showToast("저장 목록에 넣었어요. 다음에도 눌러서 바로 쓸 수 있어요.", "success");
@@ -1195,11 +1209,11 @@ async function _sdSaveCurrent(cid, fromPrompt) {
     return;
   }
   const key = _sdKey(v.value);
-  if (_savedDelivery.items.some((x) => _sdKey(x) === key)) { showToast("이미 저장돼 있어요.", "info"); _renderSavedDelivery(); return; }
+  if (_savedDelivery.items.some((x) => _sdKey(x) === key)) { showToast("이미 저장돼 있어요.", "info"); _renderSavedDelivery(cid); return; }
   _sdSetBusy(cid, true);
   const r = await _sdCall("POST", "", v.value);
   _sdSetBusy(cid, false);
-  if (!r.ok) { showToast(r.error, "error"); _renderSavedDelivery(); return; }
+  if (!r.ok) { showToast(r.error, "error"); _renderSavedDelivery(cid); return; }
   st.saved[key] = true;
   _renderSavedDelivery();
   showToast("저장했어요. 다음에도 눌러서 바로 쓸 수 있어요.", "success");
@@ -1224,7 +1238,7 @@ async function _sdRemove(cid, id) {
   const r = await _sdCall("DELETE", "/" + encodeURIComponent(id), {});
   _sdSetBusy(cid, false);
   st.delId = null;
-  if (!r.ok) { showToast(r.error, "error"); _renderSavedDelivery(); return; }
+  if (!r.ok) { showToast(r.error, "error"); _renderSavedDelivery(cid); return; }
   _renderSavedDelivery();
   showToast("지웠어요.", "success");
 }
@@ -1248,7 +1262,7 @@ function _sdRenderAsk(cid) {
   const cur = foot.querySelector(".of-sd-prompt");
   const ask = _sdCandidate(cid);
   if ((cur && cur.dataset.sdAsk) === (ask && ask.key)) return;   // 바뀐 것 없음 — 다시 그리지 않는다(입력 중 깜박임 방지)
-  _renderSavedDelivery();
+  _renderSavedDelivery(cid);   // 이 카드만 — 다른 카드에서 치던 고치기 초안을 건드리지 않는다
 }
 
 function _embedPost(msg) {
