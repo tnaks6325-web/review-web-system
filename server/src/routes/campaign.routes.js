@@ -346,6 +346,14 @@ function _optionThumbError(options) {
  * 공통 유입가이드는 레거시 공고를 읽는 호환값일 뿐, 신규 공고의 누락을 메우지 않는다. */
 /* ★ 결정 333 — 줄마다 **실제로 쓰는 유입방식**으로 본다(링크유입 상품 줄은 가이드가 필요 없다).
  *   줄이 유입방식을 안 보냈으면(null = 저장값 유지) 저장된 값(`storedTypes` optKey → 값)으로, 그것도 없으면 공고 전체 값으로 판정한다. */
+/* ★ 결정 481 — 네이버예약리뷰·영수증리뷰도 가이드유입을 고를 수 있다. 가이드유입이면 매장 카드의 예약·플레이스 주소를 응답에서 뺀다
+   (화면만 숨기면 주소가 응답에 남아 가이드를 건너뛰는 길이 된다 — 결정 124 의 취지). 판정 = 그 공고의 유입방식 값('guide') 하나.
+   값이 없거나 'link' 면 종전 그대로(옛 공고 불변 · 모르면 링크). 원본 객체는 바꾸지 않는다(검수·입금이 같은 함수를 쓴다). */
+function _storeLinkForInflow(place, key, inflowType) {
+  if (!place || String(inflowType || '') !== 'guide') return place;
+  return { ...place, [key]: '' };
+}
+
 function _validateActiveUnitInflowGuides(inflowType, options, storedTypes = null) {
   if (!Array.isArray(options)) return '';
   const rows = options
@@ -2113,7 +2121,7 @@ router.get('/:id/work-detail', detailLimiter, async (req, res, next) => {
       const slot = await bookingSlots.slotForApplication(pool, app.id);
       if (slot) {
         bookingSlot = bookingSlots.publicSlotView(slot, app.expires_at, now);   // ★ 결정 422 — 리뷰 마감 안내도 같은 서버 시각으로
-        bookingSlot.place = await bookingSlots.placeInfoForTab(pool, slot.sheet_id, slot.tab_name);
+        bookingSlot.place = _storeLinkForInflow(await bookingSlots.placeInfoForTab(pool, slot.sheet_id, slot.tab_name), 'bookingUrl', inflowType);
         bookingSlot.reservationDone = !!isSubmitted;
         bookingSlot.reservationNo = isSubmitted ? String(slot.booking_reservation_no || '') : '';
         bookingSlot.reviewDone = false;
@@ -2140,7 +2148,7 @@ router.get('/:id/work-detail', detailLimiter, async (req, res, next) => {
       const rp = await receiptPoolSvc.poolForApplication(pool, app.id);
       if (rp) {
         const place = await receiptPoolSvc.placeInfoForTab(pool, rp.sheet_id, rp.tab_name);
-        receiptSeat = receiptPoolSvc.reviewerSeatView(rp, place, now);
+        receiptSeat = receiptPoolSvc.reviewerSeatView(rp, _storeLinkForInflow(place, 'placeUrl', inflowType), now);
         receiptSeat.joined = !!isSubmitted;   // 참여 확정(작업표 줄 기록)까지 끝났나 — 끝나야 영수증을 보여 준다
         receiptSeat.reviewDone = false;
         if (isSubmitted && rp.seq != null) {

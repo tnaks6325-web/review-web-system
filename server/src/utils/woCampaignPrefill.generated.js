@@ -587,7 +587,9 @@ function _woCampaignPrefill(o) {
     wd_notes:       o.special_notes || "",
     wd_notes_images: _woGuideImages(o, "notes"),
     // ★ 상품 페이지 열기 버튼용 랜딩 — 링크유입일 때만(비링크는 product_url 폴백 제거 = 유입가이드형에 버튼 안 뜸)
-    landing_url:    o.inflow_type === "link"
+    // ★ 결정 481 — 네이버예약리뷰·영수증리뷰는 링크유입이어도 비운다: 예약·플레이스 주소는 참여 뒤 매장 카드(bookingSlot/receiptSeat.place)
+    //   한 곳에서만 준다(결정 409·434 — 공고 칸에 주소를 남기는 새 길을 만들지 않는다).
+    landing_url:    (o.inflow_type === "link" && !_woIsBookingKind(o.work_kind) && !_woIsReceiptKind(o.work_kind))
                       ? (((typeof _woGuideUrls === "function" ? _woGuideUrls(o.inflow_guide)[0] : "") || "") || o.product_url || "")
                       : "",
     // 🧩 상품 옵션 프리필: 새 인트라넷의 명시 모드를 우선하고, 옛 오더는 기존 추론을 유지한다.
