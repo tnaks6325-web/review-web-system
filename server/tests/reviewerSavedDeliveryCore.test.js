@@ -28,7 +28,8 @@ const OWNER2 = '22222222-2222-4222-8222-222222222222';
       source text NOT NULL DEFAULT 'fold' CHECK (source IN ('fold','user')),
       decision_id bigint REFERENCES reviewer_identity_decisions(id) ON DELETE SET NULL,
       created_at timestamptz NOT NULL DEFAULT now(),
-      phone text NOT NULL DEFAULT '', scope_key text NOT NULL DEFAULT 'self', updated_at timestamptz, hidden_at timestamptz, prior_scope_key text);
+      phone text NOT NULL DEFAULT '', scope_key text NOT NULL DEFAULT 'self', updated_at timestamptz, hidden_at timestamptz, prior_scope_key text,
+      label text NOT NULL DEFAULT '');   -- migration 238(결정 480)
     CREATE UNIQUE INDEX uq_rda ON reviewer_delivery_addresses (owner_reviewer_id, address_key, recipient);
     INSERT INTO reviewers VALUES ('${OWNER}'), ('${OWNER2}');
     INSERT INTO reviewer_identity_decisions DEFAULT VALUES;`);

@@ -60,7 +60,9 @@ async function _sessionPhoneList(session) {
   const { rows } = await pool.query('SELECT phone8, sub_accounts FROM reviewers WHERE id = $1 LIMIT 1', [ownerId]);
   if (rows.length !== 1) return [];
   const out = new Set();
-  const add = value => { const p = _p8(value); if (p.length === 8) out.add(p); };
+  // ★ 타계정 번호는 '010-2705-9518'(11자리)로 저장돼 있다 — 뒤 8자리로 맞춰야 review_index.phone8 과 같아진다.
+  //   그대로 길이 8만 받으면 타계정이 통째로 빠져 그 참여 건의 상품정보·리뷰가이드·취소가 403 이 된다.
+  const add = value => { const p = _p8(value).slice(-8); if (p.length === 8) out.add(p); };
   add(rows[0].phone8);
   for (const sub of (Array.isArray(rows[0].sub_accounts) ? rows[0].sub_accounts : [])) add(sub && sub.phone);
   try {
@@ -297,7 +299,7 @@ router.get('/participation-brief', reviewerSessionMiddleware, async (req, res) =
 
     let phoneList = await _sessionPhoneList(req.reviewer);
     if (req.reviewer && req.reviewer.loginKind === 'sub') {
-      const loginPhone8 = _p8(req.reviewer.loginPhone8);
+      const loginPhone8 = _p8(req.reviewer.loginPhone8).slice(-8);
       phoneList = phoneList.filter(phone => phone === loginPhone8);
     }
     if (!phoneList.includes(p8)) {

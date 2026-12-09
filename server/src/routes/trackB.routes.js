@@ -1258,7 +1258,7 @@ router.post('/workdesk/edit', authMiddleware, async (req, res, next) => {
    둘 다 이것을 부른다(단일 출처). 권한 게이트·금액 정규화·editWorkdeskRow(잠금·충돌·participant_edits)·
    주문 원장 through-write·참여 기록 맞춤·응답 상태코드가 칸마다 똑같이 적용된다.
    res 는 진짜 응답(한 칸) 또는 칸별 결과를 받아 두는 대용품(묶음)이다. */
-async function _workdeskEditCell(req, res, cell) {
+async function _workdeskEditCell(req, res, cell, opts = {}) {
   const { sheetId, tabName, rowId, field, value } = cell || {};
   if (!sheetId || !tabName || !rowId || !field) return res.status(400).json({ ok: false, error: 'sheetId, tabName, rowId, field 필수' });
   const g = await _ensureWorkdeskCellEditScope(req, { sheetId, tabName, field }); if (!g.ok) return res.status(g.code).json({ ok: false, error: g.error });
@@ -1299,7 +1299,14 @@ async function _workdeskEditCell(req, res, cell) {
       .syncApplicationFromWorkboard({ sheetId, tabName, rowId, field, by: _by(req) })
       .catch(() => ({ synced: false, reason: 'exception' }));   // 편집은 이미 저장됨 — 응답을 실패로 바꾸지 않는다
   }
-  res.status(out.ok ? 200 : (out.error === 'concurrent_edit_conflict' ? 409 : 400)).json({ ...out, throughWrite, applicationSync });
+  // ★ 결정 479: 리뷰옵션 칸이면 그 줄의 진짜 기록(row_json → 장부)까지 맞춘다(무시트 전용 · 커밋 뒤 별도 tx).
+  //   리뷰어 안내·캡처 검수가 줄 값을 읽기 때문이다. 실패해도 편집 결과는 그대로(응답을 실패로 바꾸지 않는다).
+  let rowSync = null;
+  if (out.ok && (role === 'master' || role === 'admin' || role === 'staff')) {
+    rowSync = await svc.syncWorkdeskReviewOptionCell({ sheetId, tabName, rowId, field, by: _by(req), deferRebuild: !!opts.deferRebuild })
+      .catch(() => ({ synced: false, reason: 'exception' }));
+  }
+  res.status(out.ok ? 200 : (out.error === 'concurrent_edit_conflict' ? 409 : 400)).json({ ...out, throughWrite, applicationSync, rowSync });
 }
 // ── 묶음 저장(결정 330) — 붙여넣기 수백 칸이 칸마다 요청 1개를 보내 직원별 요청 한도(분당 300)를 넘기고
 //   넘친 칸이 조용히 원래 값으로 돌아가던 사고(2026-10-15 300칸 중 3칸 누락)를 막는다.
@@ -1317,12 +1324,16 @@ router.post('/workdesk/edit-batch', authMiddleware, async (req, res, next) => {
       const cell = (c && typeof c === 'object') ? c : {};
       const cap = { code: 200, body: null, status(code) { this.code = code; return this; }, json(b) { this.body = b; return this; } };
       try {
-        await _workdeskEditCell(req, cap, { sheetId, tabName, rowId: cell.rowId, field: cell.field, value: cell.value });
+        await _workdeskEditCell(req, cap, { sheetId, tabName, rowId: cell.rowId, field: cell.field, value: cell.value }, { deferRebuild: true });
       } catch (e) {
         console.error('[workdesk/edit-batch] 칸 저장 예외', e && e.message);
         cap.code = 500; cap.body = { ok: false, error: 'server_error' };
       }
       results.push({ rowId: cell.rowId, field: cell.field, status: cap.code, ...(cap.body || { ok: false, error: 'no_response' }) });
+    }
+    // ★ 결정 479: 리뷰옵션 칸을 여러 줄 붙여넣으면 칸마다가 아니라 여기서 장부를 한 번만 다시 만든다.
+    if (results.some(r => r.rowSync && r.rowSync.synced === true)) {
+      await svc.rebuildWorkdeskLedgersAfterSync({ sheetId, tabName, by: _by(req) }).catch(() => null);
     }
     const saved = results.filter(r => r.ok === true).length;
     res.json({ ok: true, saved, failed: results.length - saved, results });
@@ -1342,7 +1353,13 @@ router.post('/workdesk/revert', authMiddleware, async (req, res, next) => {
         .syncApplicationFromWorkboard({ sheetId, tabName, rowId, field, by: _by(req) })
         .catch(() => ({ synced: false, reason: 'exception' }));   // 편집은 이미 저장됨 — 응답을 실패로 바꾸지 않는다
     }
-    res.json({ ...out, applicationSync });
+    // ★ 결정 479: 리뷰옵션 칸은 되돌린 뒤 남은 편집 값으로 그 줄의 진짜 기록도 맞춘다(남은 편집이 없으면 그대로).
+    let rowSync = null;
+    if (out && out.ok && (role === 'master' || role === 'admin' || role === 'staff')) {
+      rowSync = await svc.syncWorkdeskReviewOptionCell({ sheetId, tabName, rowId, field, by: _by(req) })
+        .catch(() => ({ synced: false, reason: 'exception' }));
+    }
+    res.json({ ...out, applicationSync, rowSync });
   } catch (err) { next(err); }
 });
 

@@ -207,6 +207,7 @@ const REQUIRED_SCHEMA = [
   // 237 — 명의 확인 근거 줄 숨김·승격 기록(결정 475 · Codex P2). 없으면 저장 목록·정리(fold)가 42703.
   ['reviewer_delivery_addresses', 'hidden_at'],
   ['reviewer_delivery_addresses', 'prior_scope_key'],
+  ['reviewer_delivery_addresses', 'label'],          // migration 238 — 저장된 배송정보 별명(결정 480)
   // 193 — 공고 전체 품절 멈춤(결정 259). 작업조건 카드·품절 알림·멈추기가 이 칸을 명시 SELECT/UPDATE 한다(없으면 42703).
   ['recruit_campaigns', 'soldout_paused_at'],
   ['recruit_campaigns', 'soldout_paused_by'],
