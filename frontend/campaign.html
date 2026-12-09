@@ -2793,6 +2793,7 @@ function _renderJoinedView(j, h){
     //   표시 직전 정규화(상품 금액 합치기·리뷰가이드 섹션 추출·첨부 이미지 병합)는 모듈이 담당.
     //   옵션 카드는 아래 renderJoinedOption이 [변경] 버튼과 함께 그리므로 여기선 제외.
     // 결정 354 — 가이드 사진 빠른 길 서명(m, 응답 가산 필드) · 없으면 종전 주소 그대로
+    // ★ 결정 479 — 예약·영수증 공고도 가이드유입이면 유입가이드 카드를 보인다(그때 서버는 매장 카드의 예약·플레이스 주소를 빼고 보낸다).
     if (window.DriveThumb && Array.isArray(j.guideThumbs)) DriveThumb.seed(j.guideThumbs);
     CampWorkDetail.renderInto($('wdCards'), {
       workDetail: j.workDetail || {},
@@ -2802,7 +2803,7 @@ function _renderJoinedView(j, h){
       cashReceipt: j.cashReceipt,   // 현영 탭 공고만 서버가 내려줌(발행 안내 카드)
       requiredDeliveryMemo: j.requiredDeliveryMemo,   // ★ 결정 386: 필수 배송메세지 카드(없으면 카드 없음)
       qty: j.qty,                   // ★ 결정 289: 고른 개수 단계 — 상품 카드 결제금액을 그 단계 금액으로(1개 금액과 둘로 갈리지 않게)
-    }, { showOption: false, apiBase: API_BASE_URL, showInflow: !j.qnaSlot && !j.bookingSlot && !j.receiptSeat, showProduct: !j.qnaSlot && !j.bookingSlot && !j.receiptSeat, layout: 'v18' });
+    }, { showOption: false, apiBase: API_BASE_URL, showInflow: !j.qnaSlot && ((!j.bookingSlot && !j.receiptSeat) || j.inflowType === 'guide'), showProduct: !j.qnaSlot && !j.bookingSlot && !j.receiptSeat, layout: 'v18' });
     // 💬 321: Q&A 공고는 구매양식(iframe) 대신 문의 카드 — 구매가 없다
     const _qna = !!j.qnaSlot;
     const _bk = !!j.bookingSlot;   // 📅 409: 예약 공고는 구매양식 대신 예약 카드(예약내역 → 방문 뒤 리뷰 캡처)
@@ -3185,6 +3186,7 @@ function renderBookingCard(j, h){
   const _keep = (submitted && _bkReviewB64 && _appId && _bxd.stage === 'review' && _bxd.app === _appId)
     ? { b64:_bkReviewB64, html:String(($('bkReviewFileTxt') || {}).innerHTML || '') } : null;
   const _dr = (typeof _bkDraftFor === 'function') ? _bkDraftFor(submitted ? 'review' : 'resv') : null;   // ★ 결정 456(M2) — 이 탭 초안(글자만 · 사진은 없다)
+  const _bkGuide = j.inflowType === 'guide';   // ★ 결정 479 — 가이드유입이면 예약 주소가 없다(서버가 뺌) · 1번 안내를 유입가이드로
   const link = /^https?:\/\//i.test(String(p.bookingUrl || ''))
     ? '<a class="bk-link" href="' + _escAttr(p.bookingUrl) + '" target="_blank" rel="noopener">네이버 예약 열기</a>' : '';
   let html = '<div class="qna-meta"><span class="qna-chip">' + _escAttr(_bkShort(b.date)) + ' 방문</span>'
@@ -3197,7 +3199,7 @@ function renderBookingCard(j, h){
     $('joinedFootNote').textContent = '예약내역을 제출하지 않았다면 자리가 다른 분께 넘어가요.';
     html += link
       + '<ol class="qna-steps">'
-      + '<li><b>네이버 예약 열기</b> → <b>' + _escAttr(day) + '</b>로 예약' + (free ? ' — <b>현장에서 업체가 무료로 처리해요, 예약만 해 주세요</b>' : '하고 결제') + '</li>'
+      + '<li>' + (_bkGuide ? '위 <b>유입가이드</b>대로 네이버에서 매장을 찾아' : '<b>네이버 예약 열기</b>') + ' → <b>' + _escAttr(day) + '</b>로 예약' + (free ? ' — <b>현장에서 업체가 무료로 처리해요, 예약만 해 주세요</b>' : '하고 결제') + '</li>'
       + '<li>예약 완료 화면(예약번호가 보이게)을 <b>캡처</b></li>'
       + '<li>아래에 예약번호' + (free ? '' : '·결제금액') + '·캡처를 넣고 <b>예약내역 제출</b></li></ol>'
       + '<div class="bk-in"><label for="bkResvNo">예약번호</label><input id="bkResvNo" inputmode="text" autocomplete="off" placeholder="예) 1234567890" oninput="_bkDraftInput()"/></div>'

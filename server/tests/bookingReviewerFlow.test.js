@@ -279,6 +279,26 @@ function handlerOf(router, method, p) {
       && v.place && v.place.placeName === '가짜식당 강남점' && v.place.payMode === 'refund' && v.reservationDone === false
       && /^https:\/\/booking\.naver\.com\//.test(v.place.bookingUrl) && v.place.pay === 25000);
     t('참여 상세: 예약 공고는 상품 바꾸기 없음', det.body.canChangeOption === false);
+    {
+      // ★ 결정 479 — 가이드유입 예약 공고: 매장 카드에서 예약 주소만 빠지고 나머지(매장·돈 방식·결제금액)는 그대로 · 응답 inflowType='guide'
+      const wd0 = (await q('SELECT work_detail FROM recruit_campaigns WHERE id = $1', [CAMP])).rows[0].work_detail;
+      await q(`UPDATE recruit_campaigns SET work_detail = COALESCE(work_detail, '{}'::jsonb) || '{"inflowType":"guide"}'::jsonb WHERE id = $1`, [CAMP]);
+      const g = await call(detailH, { params: { id: CAMP }, query: { phone8: '11112222', holdToken } });
+      const gv = g.body && g.body.bookingSlot;
+      t('★★ [479] 가이드유입이면 참여 상세에 예약 주소 없음(빈 값) · 매장·결제금액은 그대로', g.body.ok && g.body.inflowType === 'guide' && gv && gv.place
+        && gv.place.bookingUrl === '' && gv.place.placeName === '가짜식당 강남점' && gv.place.pay === 25000 && !/booking\.naver\.com/.test(JSON.stringify(g.body)));
+      await q('UPDATE recruit_campaigns SET work_detail = $2 WHERE id = $1', [CAMP, wd0]);
+      const back = await call(detailH, { params: { id: CAMP }, query: { phone8: '11112222', holdToken } });
+      t('[479] 유입방식 값이 없으면(옛 공고) 종전대로 예약 주소를 준다', /^https:\/\/booking\.naver\.com\//.test(back.body.bookingSlot.place.bookingUrl));
+      const { _woCampaignPrefill } = require('../src/utils/woCampaignPrefill.generated');
+      const pf = (kind, inflow) => _woCampaignPrefill({ work_kind: kind, inflow_type: inflow, product_url: 'https://booking.naver.com/x', inflow_guide: '', product_option: '' }).landing_url;
+      t('★★ [479] 예약·영수증 공고는 링크유입이어도 공고 랜딩 주소를 비운다(주소는 참여 뒤 매장 카드에서만 · 결정 409·434) · 일반 리뷰는 종전대로',
+        pf('booking', 'link') === '' && pf('영수증리뷰', 'link') === '' && pf('review', 'link') === 'https://booking.naver.com/x' && pf('booking', 'guide') === '');
+      const ch = F('campaign.html');
+      t('★ [479] 리뷰어 화면: 예약·영수증도 가이드유입이면 유입가이드 카드 · 예약 1번 안내는 유입가이드로',
+        /showInflow: !j\.qnaSlot && \(\(!j\.bookingSlot && !j\.receiptSeat\) \|\| j\.inflowType === 'guide'\)/.test(ch)
+        && /const _bkGuide = j\.inflowType === 'guide';/.test(ch) && /_bkGuide \? '위 <b>유입가이드<\/b>대로 네이버에서 매장을 찾아'/.test(ch));
+    }
 
     /* ── 7) 예약내역 제출 창구 ─────────────────────────────── */
     console.log('\n7) 예약내역 제출');
