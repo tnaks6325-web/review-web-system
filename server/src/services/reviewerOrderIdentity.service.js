@@ -946,7 +946,7 @@ async function getParticipationIdentityContext(body, reviewer) {
     const sd = require('./reviewerSavedDelivery.service');
     const scopeKey = sd.scopeKeyOf(context.selected, context.owner && context.owner.phone);
     const listed = await sd.listForScope(pool, context.owner.id, scopeKey);
-    savedDelivery = { ready: listed.ready, available: !!scopeKey, max: sd.MAX_SAVED, items: listed.items };
+    savedDelivery = { ready: listed.ready, available: !!scopeKey, max: sd.MAX_SAVED, labelMax: sd.LABEL_MAX, items: listed.items };
   } catch (err) {
     logger.warn(`[reviewer-order-identity] 저장된 배송정보 조회 실패(빈 목록): ${err && err.code || ''}`);
   }

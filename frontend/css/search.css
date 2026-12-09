@@ -425,6 +425,7 @@ input,textarea,button{font-family:inherit}
 .of-sd-row .of-order-info-top strong{white-space:normal;overflow:visible}
 .of-sd-row .of-order-info-address{display:block;-webkit-line-clamp:unset}
 .of-sd-row.is-need-fix .of-order-info-apply{background:#fff7f7}
+.of-sd-row .of-order-info-top>span.of-sd-label{flex:none;max-width:100%;padding:1px 7px;border-radius:6px;background:rgba(0,122,255,.10);color:#0066cc;font-size:.66rem;font-weight:800;white-space:nowrap}   /* 결정 480 — 별명 이름표(한 가지 색 · 글자만 진하게) */
 .of-sd-fix{margin-left:auto;padding:1px 6px;border-radius:999px;background:#fee2e2;color:#b91c1c;font-size:.62rem;font-weight:800;white-space:nowrap}
 .of-sd-actions{display:flex;flex-direction:column;justify-content:center;gap:4px;padding:6px 8px;border-left:1px solid #dbeafe;background:#fff}
 .of-sd-ask{color:#b91c1c;font-size:.68rem;font-weight:700;text-align:center;white-space:nowrap}

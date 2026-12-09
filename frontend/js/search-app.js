@@ -77,7 +77,7 @@ async function _initDualChannelPurchase() {
 }
 let _identityContextPromise = null;
 // 결정 475 — 저장된 배송정보(받는 분·연락처·주소 묶음, 명의당 최대 5개 · 서버 저장). 옛 「자주 쓰는 주문정보」(지난 주문 3개 계산 · 숨기기는 이 기기 localStorage)를 이것 하나로 합쳤다.
-let _savedDelivery = { ready: false, available: false, max: 5, items: [] };
+let _savedDelivery = { ready: false, available: false, max: 5, labelMax: 0, items: [] };   // labelMax — 결정 480 별명 상한(옛 서버면 0 = 별명 칸 없음)
 // 결정 475 보강 — 「지난 주문에서 가져오기」: 옛 「자주 쓰는 주문정보」의 서버 데이터(최근 주문 3개 · 가림 제외) 그대로. 숨기기(기기 저장소)는 되살리지 않는다.
 let _recentOrders = [];
 
@@ -100,8 +100,8 @@ async function _loadOrderIdentityContext() {
     _activeIdentityContext = data;
     // 옛 서버(savedDelivery 없음)면 저장 목록은 숨기고 직접 입력만 된다(막다른 길 아님).
     _savedDelivery = (data.savedDelivery && typeof data.savedDelivery === "object")
-      ? { ready: !!data.savedDelivery.ready, available: !!data.savedDelivery.available, max: Number(data.savedDelivery.max) || 5, items: Array.isArray(data.savedDelivery.items) ? data.savedDelivery.items : [] }
-      : { ready: false, available: false, max: 5, items: [] };
+      ? { ready: !!data.savedDelivery.ready, available: !!data.savedDelivery.available, max: Number(data.savedDelivery.max) || 5, labelMax: Number(data.savedDelivery.labelMax) || 0, items: Array.isArray(data.savedDelivery.items) ? data.savedDelivery.items : [] }
+      : { ready: false, available: false, max: 5, labelMax: 0, items: [] };
     _recentOrders = Array.isArray(data.orderInfoSuggestions) ? data.orderInfoSuggestions : [];
     const identity = data.selectedIdentity || {};
     (_orderCardIds || []).forEach((cid) => {
@@ -934,7 +934,14 @@ function _sdValidate(v) {
   const d = ph.replace(/\D/g, "");
   if (d.length < 9 || d.length > 12) return { problem: "invalid", field: "phone", message: "연락처를 확인해 주세요." };
   if (ad.length < 5 || ad.length > 300) return { problem: "invalid", field: "address", message: "배송 주소를 확인해 주세요 (5~300자)." };
-  return { problem: "", value: { recipient: rec, phone: d, address: ad } };
+  const value = { recipient: rec, phone: d, address: ad };
+  // 별명(결정 480) — 별명 칸이 있을 때만 보낸다(칸이 없으면 서버가 있던 별명을 그대로 둔다 · 빈 글자 = 지우기)
+  if (v.label !== undefined && _savedDelivery.labelMax > 0) {
+    const lb = String(v.label || "").replace(/\s+/g, " ").trim();
+    if (Array.from(lb).length > _savedDelivery.labelMax) return { problem: "invalid", field: "label", message: "별명은 " + _savedDelivery.labelMax + "자까지 적을 수 있어요." };
+    value.label = lb;
+  }
+  return { problem: "", value };
 }
 function _toggleSavedDelivery(cid) {
   const wrap = document.getElementById(cid + "_savedDelivery");
@@ -962,8 +969,11 @@ function _sdRowEl(cid, item) {
   row.dataset.sdId = item.id;
   const apply = document.createElement("button");
   apply.type = "button"; apply.className = "of-order-info-apply";
-  apply.setAttribute("aria-label", (item.recipient || "저장된") + " 배송정보 입력");
+  apply.setAttribute("aria-label", (item.label ? item.label + " · " : "") + (item.recipient || "저장된") + " 배송정보 입력");
   const top = document.createElement("span"); top.className = "of-order-info-top";
+  if (item.label) {   // 결정 480 — 줄 맨 앞 별명 이름표(한 가지 색 · 글자만 진하게)
+    const lb = document.createElement("span"); lb.className = "of-sd-label"; lb.textContent = item.label; top.appendChild(lb);
+  }
   const rec = document.createElement("strong"); rec.textContent = item.recipient || "받는 분 없음";
   const ph = document.createElement("span"); ph.textContent = item.phone ? _sdPhoneShown(item.phone) : "연락처 없음";
   top.append(rec, ph);
@@ -999,12 +1009,16 @@ function _sdEditEl(cid, item) {
     if (tag === "input") el.type = extra.type;
     if (extra.inputmode) el.setAttribute("inputmode", extra.inputmode);
     if (extra.rows) el.rows = extra.rows;
+    if (extra.maxLength) el.maxLength = extra.maxLength;
+    if (extra.placeholder) el.placeholder = extra.placeholder;
     el.setAttribute("autocomplete", "off");
     el.addEventListener("input", () => { box.querySelector(".of-sd-edit-msg").textContent = ""; _sdMarkEdit(box); });
     el.addEventListener("focus", () => { try { _ofReveal(el); if (window.parent !== window) window.parent.postMessage({ type: "purchase-field-focus", top: el.getBoundingClientRect().top + window.scrollY }, location.origin); } catch (_) { /* noop */ } });
     wrap.append(cap, el);
     return wrap;
   };
+  // 별명(결정 480) — 서버가 상한(labelMax)을 알려 줄 때만 칸을 보인다(옛 서버면 저장이 안 되므로 칸을 숨김)
+  if (_savedDelivery.labelMax > 0) box.append(mk("label", "별명 (선택)", "input", dr ? dr.label : item.label, { type: "text", maxLength: _savedDelivery.labelMax, placeholder: "예: 집, 회사, 부모님댁" }));
   box.append(
     mk("recipient", "받는 분", "input", dr ? dr.recipient : item.recipient, { type: "text" }),
     mk("phone", "연락처", "input", dr ? dr.phone : (item.phone ? _sdPhoneShown(item.phone) : ""), { type: "tel", inputmode: "tel" }),
@@ -1041,7 +1055,7 @@ function _sdCaptureDraft(cid) {
   const box = document.querySelector("#" + cid + "_savedDeliveryList .of-sd-edit");
   if (!st.editId || !box || box.dataset.sdId !== st.editId) { st.draft = null; return; }
   const get = (f) => box.querySelector('[data-sd-field="' + f + '"]')?.value || "";
-  st.draft = { id: st.editId, recipient: get("recipient"), phone: get("phone"), address: get("address") };
+  st.draft = { id: st.editId, label: get("label"), recipient: get("recipient"), phone: get("phone"), address: get("address") };
 }
 /** 목록 다시 그리기 — onlyCid 가 있으면 그 카드만(편집기 열기·지우기 확인·저장 묻기 같은 한 카드의 상태 변화), 없으면 모든 카드(목록 자체가 바뀜 — 열려 있는 편집기의 초안은 보존). */
 function _renderSavedDelivery(onlyCid) {
@@ -1195,7 +1209,7 @@ async function _sdCall(method, path, body) {
   const { response, data, error } = await _ofPostJson("/api/reviewer/saved-delivery" + path, Object.assign({ identityKey: _sdIdentityKey() }, body || {}), 15000, method);
   if (error) return { ok: false, error };
   if (!response.ok || !data || data.ok === false) return { ok: false, error: _ofFriendlyErr(data?.error, "저장하지 못했어요. 잠시 뒤 다시 시도해 주세요."), code: data && data.code, field: data && data.field };
-  if (Array.isArray(data.items)) _savedDelivery = Object.assign({}, _savedDelivery, { items: data.items, max: Number(data.max) || _savedDelivery.max, ready: true, available: true });
+  if (Array.isArray(data.items)) _savedDelivery = Object.assign({}, _savedDelivery, { items: data.items, max: Number(data.max) || _savedDelivery.max, labelMax: Number(data.labelMax) || _savedDelivery.labelMax, ready: true, available: true });
   return { ok: true, data };
 }
 async function _sdSaveCurrent(cid, fromPrompt) {
@@ -1221,7 +1235,8 @@ async function _sdSaveCurrent(cid, fromPrompt) {
 async function _sdSaveEdit(cid, id, box) {
   const st = _sdState(cid); if (st.busy) return;
   const get = (f) => box.querySelector('[data-sd-field="' + f + '"]')?.value || "";
-  const v = _sdValidate({ recipient: get("recipient"), phone: get("phone"), address: get("address") });
+  const labelEl = box.querySelector('[data-sd-field="label"]');
+  const v = _sdValidate({ recipient: get("recipient"), phone: get("phone"), address: get("address"), label: labelEl ? labelEl.value : undefined });
   const msg = box.querySelector(".of-sd-edit-msg");
   if (v.problem) { msg.textContent = v.message; _sdMarkEdit(box); try { box.querySelector('[data-sd-field="' + v.field + '"]')?.focus({ preventScroll: true }); } catch (_) { /* noop */ } return; }
   _sdSetBusy(cid, true);
