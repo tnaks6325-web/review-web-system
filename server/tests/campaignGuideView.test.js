@@ -141,7 +141,7 @@ ok('B-1 프리필 wd_review는 _woPickSections로 리뷰등록만(+메타 스트
 ok('B-2 유입가이드 HTML에 review_guide 첨부 이미지 승격(_woBuildInflowHtml)',
   /_woBuildInflowHtml/.test(app) && /wd_inflow_html: _wdInflowHtml/.test(app));
 ok('B-3 비링크 landing_url product_url 폴백 제거(유입가이드형에 버튼 안 뜸)',
-  // 결정 479 — 예약·영수증은 링크유입이어도 비우는 조건이 붙었다(검사 의미 불변: 비링크는 여전히 빈 값)
+  // 결정 481 — 예약·영수증은 링크유입이어도 비우는 조건이 붙었다(검사 의미 불변: 비링크는 여전히 빈 값)
   /\(o\.inflow_type === "link" && !_woIsBookingKind\(o\.work_kind\) && !_woIsReceiptKind\(o\.work_kind\)\)\s*\n?\s*\?[\s\S]{0,140}: "",/.test(app));
 ok('B-5 발행 저장 시 source_work_order_id 전송(신규+오더 프리필만)',
   /source_work_order_id: \(!_recruitEditId && _woPrefillOrderId\)/.test(rec));

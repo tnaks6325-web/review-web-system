@@ -264,12 +264,12 @@ function handlerOf(router, method, p) {
       && v0.place && /^https:\/\/map\.naver\.com\//.test(v0.place.placeUrl) && det0.body.canChangeOption === false);
     t('★★ 참여 상세에도 파일 번호 없음', !JSON.stringify(det0.body).includes('fake_receipt_'));
     {
-      // ★ 결정 479 — 가이드유입 영수증 공고: 플레이스 주소만 빠지고 매장 안내·영수증 번호는 그대로
+      // ★ 결정 481 — 가이드유입 영수증 공고: 플레이스 주소만 빠지고 매장 안내·영수증 번호는 그대로
       const wd0 = (await q('SELECT work_detail FROM recruit_campaigns WHERE id = $1', [CAMP])).rows[0].work_detail;
       await q(`UPDATE recruit_campaigns SET work_detail = COALESCE(work_detail, '{}'::jsonb) || '{"inflowType":"guide"}'::jsonb WHERE id = $1`, [CAMP]);
       const g = await call(detailH, { params: { id: CAMP }, query: { phone8: A.p8, holdToken: appA.holdToken } });
       const gv = g.body.receiptSeat;
-      t('★★ [479] 가이드유입이면 참여 상세에 플레이스 주소 없음 · 매장·영수증 번호 그대로', g.body.ok && g.body.inflowType === 'guide' && gv && gv.receiptNo === 1
+      t('★★ [481] 가이드유입이면 참여 상세에 플레이스 주소 없음 · 매장·영수증 번호 그대로', g.body.ok && g.body.inflowType === 'guide' && gv && gv.receiptNo === 1
         && gv.place && gv.place.placeUrl === '' && gv.place.placeName && !/map\.naver\.com/.test(JSON.stringify(g.body)));
       await q('UPDATE recruit_campaigns SET work_detail = $2 WHERE id = $1', [CAMP, wd0]);
     }

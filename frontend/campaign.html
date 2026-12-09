@@ -2793,7 +2793,7 @@ function _renderJoinedView(j, h){
     //   표시 직전 정규화(상품 금액 합치기·리뷰가이드 섹션 추출·첨부 이미지 병합)는 모듈이 담당.
     //   옵션 카드는 아래 renderJoinedOption이 [변경] 버튼과 함께 그리므로 여기선 제외.
     // 결정 354 — 가이드 사진 빠른 길 서명(m, 응답 가산 필드) · 없으면 종전 주소 그대로
-    // ★ 결정 479 — 예약·영수증 공고도 가이드유입이면 유입가이드 카드를 보인다(그때 서버는 매장 카드의 예약·플레이스 주소를 빼고 보낸다).
+    // ★ 결정 481 — 예약·영수증 공고도 가이드유입이면 유입가이드 카드를 보인다(그때 서버는 매장 카드의 예약·플레이스 주소를 빼고 보낸다).
     if (window.DriveThumb && Array.isArray(j.guideThumbs)) DriveThumb.seed(j.guideThumbs);
     CampWorkDetail.renderInto($('wdCards'), {
       workDetail: j.workDetail || {},
@@ -3186,7 +3186,7 @@ function renderBookingCard(j, h){
   const _keep = (submitted && _bkReviewB64 && _appId && _bxd.stage === 'review' && _bxd.app === _appId)
     ? { b64:_bkReviewB64, html:String(($('bkReviewFileTxt') || {}).innerHTML || '') } : null;
   const _dr = (typeof _bkDraftFor === 'function') ? _bkDraftFor(submitted ? 'review' : 'resv') : null;   // ★ 결정 456(M2) — 이 탭 초안(글자만 · 사진은 없다)
-  const _bkGuide = j.inflowType === 'guide';   // ★ 결정 479 — 가이드유입이면 예약 주소가 없다(서버가 뺌) · 1번 안내를 유입가이드로
+  const _bkGuide = j.inflowType === 'guide';   // ★ 결정 481 — 가이드유입이면 예약 주소가 없다(서버가 뺌) · 1번 안내를 유입가이드로
   const link = /^https?:\/\//i.test(String(p.bookingUrl || ''))
     ? '<a class="bk-link" href="' + _escAttr(p.bookingUrl) + '" target="_blank" rel="noopener">네이버 예약 열기</a>' : '';
   let html = '<div class="qna-meta"><span class="qna-chip">' + _escAttr(_bkShort(b.date)) + ' 방문</span>'

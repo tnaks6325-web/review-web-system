@@ -66,7 +66,7 @@ ok('리뷰 가이드는 [리뷰등록 가이드] 섹션만',
   && /\[리뷰등록 가이드\] 섹션만<\/b> 추출/.test(doc));
 ok('특이사항', /wd_notes:\s+o\.special_notes/.test(app) && /특이사항<\/span>/.test(doc));
 ok('랜딩 URL은 링크유입일 때만',
-  /landing_url:\s+\(o\.inflow_type === "link" && !_woIsBookingKind\(o\.work_kind\) && !_woIsReceiptKind\(o\.work_kind\)\)/.test(app)   /* 결정 479 — 예약·영수증 제외 조건 추가(의미 강화) */ && /링크유입일 때만<\/b>/.test(doc));
+  /landing_url:\s+\(o\.inflow_type === "link" && !_woIsBookingKind\(o\.work_kind\) && !_woIsReceiptKind\(o\.work_kind\)\)/.test(app)   /* 결정 481 — 예약·영수증 제외 조건 추가(의미 강화) */ && /링크유입일 때만<\/b>/.test(doc));
 ok('참여형 스위치는 항상 켜짐', /participation:\s+true/.test(app) && /항상 켜진 상태<\/b>로 열립니다/.test(doc));
 
 /* ── 065: '자동'으로 바뀐 3칸 — 문서와 코드가 함께 움직이는지 ──
