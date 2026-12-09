@@ -65,6 +65,16 @@ async function t(name, fn) { await fn(); pass++; console.log('  ✓ ' + name); }
       assert.strictEqual(rebuilds.length, 1, '장부(리뷰어·검수가 읽는 사본) 재생성');
     });
 
+    await t('A″. deferRebuild(묶음 저장) = 줄은 쓰되 장부 재생성은 호출자에게 맡긴다', async () => {
+      const pool = makePool({ orderId: 'os-1', edit: '텍스트' }); svc.__setPoolForTest(pool); rebuilds = [];
+      const r = await svc.syncWorkdeskReviewOptionCell({ ...base, deferRebuild: true });
+      assert.strictEqual(r.synced, true);
+      assert.ok(pool.q.some(x => /UPDATE campaign_participants SET row_json/.test(x.s)));
+      assert.strictEqual(rebuilds.length, 0);
+      await svc.rebuildWorkdeskLedgersAfterSync({ sheetId: 'S', tabName: 'T', by: 'm' });
+      assert.strictEqual(rebuilds.length, 1);
+    });
+
     await t('B. 탭 잠금 → 줄 잠금 → 쓰기 → 커밋 순서', async () => {
       const pool = makePool({ orderId: 'os-1', edit: '텍스트' }); svc.__setPoolForTest(pool);
       await svc.syncWorkdeskReviewOptionCell(base);
@@ -124,6 +134,10 @@ async function t(name, fn) { await fn(); pass++; console.log('  ✓ ' + name); }
       const rv = routes.slice(routes.indexOf("router.post('/workdesk/revert'"), routes.indexOf("router.get('/workdesk/manual-review-precheck'"));
       assert.ok(rv.indexOf('svc.revertWorkdeskEdit') < rv.indexOf('svc.syncWorkdeskReviewOptionCell'));
       assert.ok(/res\.json\(\{ \.\.\.out, applicationSync, rowSync \}\)/.test(rv));
+      const bt = routes.slice(routes.indexOf("router.post('/workdesk/edit-batch'"), routes.indexOf("router.post('/workdesk/revert'"));
+      assert.ok(/_workdeskEditCell\(req, cap, \{[^}]*\}, \{ deferRebuild: true \}\)/.test(bt), '묶음 저장은 칸마다 장부를 다시 만들지 않는다');
+      assert.ok(bt.indexOf('for (const c of cells)') < bt.indexOf('svc.rebuildWorkdeskLedgersAfterSync'), '끝에서 한 번');
+      assert.ok(/deferRebuild: !!opts\.deferRebuild/.test(cell), '한 칸 저장은 종전처럼 즉시 재생성');
     });
 
     const html = fs.readFileSync(path.resolve(__dirname, '../../frontend/workdesk.html'), 'utf8');

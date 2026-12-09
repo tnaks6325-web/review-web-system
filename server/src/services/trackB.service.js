@@ -5968,7 +5968,7 @@ async function setWorkdeskIdentityFieldInTx(client, { sheetId, tabName, rowId, f
  * @returns {{synced:boolean, reason?:string, header?:string, prior?:string, value?:string, ledger?:string}}
  */
 async function syncWorkdeskReviewOptionCell(input = {}) {
-  const { sheetId, tabName, rowId, field, by = 'admin' } = input;
+  const { sheetId, tabName, rowId, field, by = 'admin', deferRebuild = false } = input;
   if (!sheetId || !tabName || !rowId || typeof field !== 'string' || field.indexOf('col:') !== 0) {
     return { synced: false, reason: 'bad_request' };
   }
@@ -6006,10 +6006,16 @@ async function syncWorkdeskReviewOptionCell(input = {}) {
   });
   const res = { synced: !!(out && out.synced), reason: out && out.reason, header: out && out.header,
     prior: out && out.prior, value: out && out.value };
-  if (res.synced) {
+  // deferRebuild = 묶음 저장(붙여넣기)이 칸마다 장부를 다시 만들지 않고 끝에서 한 번만 만든다(호출자 책임).
+  if (res.synced && !deferRebuild) {
     try { await _rebuildWorkdeskLedgers({ sheetId, tabName, by }); } catch (_) { res.ledger = 'deferred'; }
   }
   return res;
+}
+/** 묶음 저장 끝의 장부 재생성 한 번(결정 479) — 실패해도 이미 쓴 줄 값은 그대로(다음 재생성이 따라잡는다). */
+async function rebuildWorkdeskLedgersAfterSync({ sheetId, tabName, by = 'admin' } = {}) {
+  try { await _rebuildWorkdeskLedgers({ sheetId, tabName, by }); return { ok: true }; }
+  catch (_) { return { ok: false, ledger: 'deferred' }; }
 }
 async function _workdeskStoredHeadersInTx(client, sheetId, tabName) {
   const { rows } = await client.query(`SELECT COALESCE(detected_headers, headers) AS h FROM raw_sheet_tabs
@@ -7633,6 +7639,7 @@ module.exports = {
   setWorkdeskDepositDate,
   setWorkdeskIdentityField,
   syncWorkdeskReviewOptionCell,   // 결정 479
+  rebuildWorkdeskLedgersAfterSync,   // 결정 479(묶음 저장 끝 한 번)
   listCellEdits,
   editWorkdeskRow,
   revertWorkdeskEdit,
