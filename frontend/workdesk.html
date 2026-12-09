@@ -11117,9 +11117,15 @@ function commitCellEdit(rowId, field, value, td, opt){
   return ((opt&&opt.send)?opt.send(ebody):(behind?behind.then(()=>api('/api/trackb/workdesk/edit',{method:'POST',body:JSON.stringify(ebody)})):api('/api/trackb/workdesk/edit',{method:'POST',body:JSON.stringify({sheetId:t.sheetId,tabName:t.tabName,rowId,field,value})})))
     .then(resp=>{
       if(resp&&resp.ok){
-        _recordCellUndo({rowId,field,value,had,prev,td},undoGroup);
+        /* ★ 결정 479: 리뷰옵션처럼 서버가 그 줄의 진짜 기록까지 바꾼 칸(rowSync.synced)은, 처음 고친 칸이라도
+           실행취소를 "원래 값으로 다시 저장"으로 기록한다 — 오버레이만 지우면(revert) 줄에는 새 값이 남아
+           화면은 원래 값·리뷰어 안내는 새 값으로 갈라진다. */
+        const _rs=!had&&!!(resp.rowSync&&resp.rowSync.synced===true);
+        _recordCellUndo({rowId,field,value,had:had||_rs,prev:_rs?String(resp.rowSync.prior==null?'':resp.rowSync.prior):prev,td},undoGroup);
         if(td&&td.classList){ td.classList.remove('cellfailed'); td.classList.add('cellsaved'); setTimeout(()=>{ td.classList.remove('cellsaved'); },600); }
-        if(resp.throughWrite&&resp.throughWrite.attempted===true&&resp.throughWrite.ok===false){
+        /* role_not_syncable = 그 칸은 주문 원장에 대응하는 값이 없다(리뷰옵션·비고·은행 등) — 실패가 아니다.
+           종전엔 이것도 "원장 반영 실패 — 다시 시도"라는 빨간 알림을 띄워, 저장된 편집을 실패로 보이게 했다(결정 479). */
+        if(resp.throughWrite&&resp.throughWrite.attempted===true&&resp.throughWrite.ok===false&&resp.throughWrite.reason!=='role_not_syncable'){
           say('through','표시는 저장됐지만 주문 원장 반영은 실패했습니다('+(resp.throughWrite.reason||'알 수 없음')+') — 다시 시도해주세요', td);
         }
         undoGroup.pending=Math.max(0,undoGroup.pending-1); if(!(opt&&opt.undoGroup)) _finishCellUndoGroup(undoGroup);

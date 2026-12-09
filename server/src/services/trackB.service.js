@@ -5951,6 +5951,66 @@ async function setWorkdeskIdentityFieldInTx(client, { sheetId, tabName, rowId, f
   await _writeWorkdeskCellInTx(client, { sheetId, tabName, rowId, header: headers[index], value: text, by });
   return { ok: true, seq: row.seq, value: text, via: 'cell' };
 }
+/* ★★ 결정 479 — 작업표 '리뷰옵션' 칸 편집 = 그 줄의 진짜 기록까지(무시트 전용 · 2026-12-09 실측).
+ *
+ * 왜: 셀 편집(`editWorkdeskRow`)은 표시용 오버레이(participant_edits)에만 남는다. 그런데 리뷰옵션을 읽는
+ *   곳 — 리뷰어 참여상품 팝업의 작업 옵션(`reviewEdit` brief.workOptions) · 캡처 검수의 행 리뷰타입
+ *   (`reviewTypeContext.reviewTypeForRow`) · 빈 줄 고르기(`sheetlessOrder` 리뷰옵션 선호) — 는 전부
+ *   작업표 줄(row_json → 장부 재생성 → review_index)을 읽는다. 그래서 「포토 → 텍스트」로 고쳐도 표에만
+ *   텍스트로 보이고 리뷰어 안내·검수는 포토로 남았다(로컬 재현: 표=텍스트 · 원본/리뷰어/검수=포토).
+ * 어떻게: 오버레이는 그대로 남기고(편집기록·실행취소·파란 표시 유지), **지금 화면에 보이는 값**(활성
+ *   오버레이 — 읽는 쪽과 같은 순서: 주 앵커 위, 물리행 앵커 밑)을 그 줄 row_json 에 옮긴 뒤 장부를 다시
+ *   만든다. 값은 요청 본문이 아니라 **잠근 뒤 오버레이에서** 읽는다 — 두 사람이 거의 동시에 고치면 뒤의
+ *   맞추기가 마지막 편집을 읽는다(동시 편집 역전 방지). 실행취소(revert)도 같은 함수를 지나 남은 값으로 맞춘다.
+ * ★ 칸 판정 = `reviewType.isReviewOptionHeader` 단일 출처(사본 0). 다른 칸은 손대지 않는다.
+ * ★ 시트 기반 탭은 시트가 원본이라 종전 그대로(표시 전용) — fail-closed(판정 실패 = 안 씀).
+ * ★ 잠금 순서 = 주문자·수취인 편집(`setWorkdeskIdentityField`)과 같다: 동시진행 범위 → 탭 → 줄.
+ * @returns {{synced:boolean, reason?:string, header?:string, prior?:string, value?:string, ledger?:string}}
+ */
+async function syncWorkdeskReviewOptionCell(input = {}) {
+  const { sheetId, tabName, rowId, field, by = 'admin' } = input;
+  if (!sheetId || !tabName || !rowId || typeof field !== 'string' || field.indexOf('col:') !== 0) {
+    return { synced: false, reason: 'bad_request' };
+  }
+  const header = field.slice(4);
+  if (!require('../utils/reviewType').isReviewOptionHeader(header)) return { synced: false, reason: 'not_review_option' };
+  let sheetless = false;
+  try { sheetless = await require('../utils/sheetlessScope').isSheetless(getPool(), sheetId, tabName); }
+  catch (_) { sheetless = false; }
+  if (!sheetless) return { synced: false, reason: 'not_sheetless' };
+
+  const out = await _runWorkdeskMutation(input, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`sheetless_worktable:${sheetId}:${tabName}`]);
+    const { rows: pr } = await client.query(
+      `SELECT id, source, order_submission_id, identity_key, phone8, recipient_name, option_text, row_json
+         FROM campaign_participants
+        WHERE id=$1 AND sheet_id=$2 AND tab_name=$3 AND deleted_at IS NULL FOR UPDATE`,
+      [rowId, sheetId, tabName]);
+    if (!pr.length) return { ok: false, synced: false, reason: 'row_not_found' };
+    const row = pr[0];
+    const a = _deriveAnchor(row);
+    const { rows: ed } = await client.query(
+      `SELECT value_text FROM participant_edits
+        WHERE sheet_id=$1 AND tab_name=$2 AND field=$3 AND reverted_at IS NULL AND kind='text'
+          AND ((anchor_type=$4 AND anchor_value=$5) OR (anchor_type='manual' AND anchor_value=$6))
+        ORDER BY (anchor_type=$4 AND anchor_value=$5) DESC, created_at DESC, id DESC LIMIT 1`,
+      [sheetId, tabName, field, a ? a.type : '', a ? a.value : '', String(row.id)]);
+    // 남은 편집이 없으면 화면 값 = 줄 값 그대로다 — 맞출 것이 없다(되돌린 값을 지어내지 않는다).
+    if (!ed.length) return { ok: false, synced: false, reason: 'no_edit' };
+    const rj = (row.row_json && typeof row.row_json === 'object') ? row.row_json : {};
+    const prior = rj[header] == null ? '' : String(rj[header]);
+    const next = ed[0].value_text == null ? '' : String(ed[0].value_text);
+    if (prior === next) return { ok: false, synced: false, reason: 'same' };
+    await _writeWorkdeskCellInTx(client, { sheetId, tabName, rowId, header, value: next, by });
+    return { ok: true, synced: true, header, prior, value: next };
+  });
+  const res = { synced: !!(out && out.synced), reason: out && out.reason, header: out && out.header,
+    prior: out && out.prior, value: out && out.value };
+  if (res.synced) {
+    try { await _rebuildWorkdeskLedgers({ sheetId, tabName, by }); } catch (_) { res.ledger = 'deferred'; }
+  }
+  return res;
+}
 async function _workdeskStoredHeadersInTx(client, sheetId, tabName) {
   const { rows } = await client.query(`SELECT COALESCE(detected_headers, headers) AS h FROM raw_sheet_tabs
     WHERE sheet_id=$1 AND tab_name=$2 ORDER BY mirrored_at DESC NULLS LAST LIMIT 1`, [sheetId, tabName]);
@@ -7572,6 +7632,7 @@ module.exports = {
   backfillWorkdeskReviewSubmitDate,
   setWorkdeskDepositDate,
   setWorkdeskIdentityField,
+  syncWorkdeskReviewOptionCell,   // 결정 479
   listCellEdits,
   editWorkdeskRow,
   revertWorkdeskEdit,

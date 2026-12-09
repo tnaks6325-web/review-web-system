@@ -1299,7 +1299,14 @@ async function _workdeskEditCell(req, res, cell) {
       .syncApplicationFromWorkboard({ sheetId, tabName, rowId, field, by: _by(req) })
       .catch(() => ({ synced: false, reason: 'exception' }));   // 편집은 이미 저장됨 — 응답을 실패로 바꾸지 않는다
   }
-  res.status(out.ok ? 200 : (out.error === 'concurrent_edit_conflict' ? 409 : 400)).json({ ...out, throughWrite, applicationSync });
+  // ★ 결정 479: 리뷰옵션 칸이면 그 줄의 진짜 기록(row_json → 장부)까지 맞춘다(무시트 전용 · 커밋 뒤 별도 tx).
+  //   리뷰어 안내·캡처 검수가 줄 값을 읽기 때문이다. 실패해도 편집 결과는 그대로(응답을 실패로 바꾸지 않는다).
+  let rowSync = null;
+  if (out.ok && (role === 'master' || role === 'admin' || role === 'staff')) {
+    rowSync = await svc.syncWorkdeskReviewOptionCell({ sheetId, tabName, rowId, field, by: _by(req) })
+      .catch(() => ({ synced: false, reason: 'exception' }));
+  }
+  res.status(out.ok ? 200 : (out.error === 'concurrent_edit_conflict' ? 409 : 400)).json({ ...out, throughWrite, applicationSync, rowSync });
 }
 // ── 묶음 저장(결정 330) — 붙여넣기 수백 칸이 칸마다 요청 1개를 보내 직원별 요청 한도(분당 300)를 넘기고
 //   넘친 칸이 조용히 원래 값으로 돌아가던 사고(2026-10-15 300칸 중 3칸 누락)를 막는다.
@@ -1342,7 +1349,13 @@ router.post('/workdesk/revert', authMiddleware, async (req, res, next) => {
         .syncApplicationFromWorkboard({ sheetId, tabName, rowId, field, by: _by(req) })
         .catch(() => ({ synced: false, reason: 'exception' }));   // 편집은 이미 저장됨 — 응답을 실패로 바꾸지 않는다
     }
-    res.json({ ...out, applicationSync });
+    // ★ 결정 479: 리뷰옵션 칸은 되돌린 뒤 남은 편집 값으로 그 줄의 진짜 기록도 맞춘다(남은 편집이 없으면 그대로).
+    let rowSync = null;
+    if (out && out.ok && (role === 'master' || role === 'admin' || role === 'staff')) {
+      rowSync = await svc.syncWorkdeskReviewOptionCell({ sheetId, tabName, rowId, field, by: _by(req) })
+        .catch(() => ({ synced: false, reason: 'exception' }));
+    }
+    res.json({ ...out, applicationSync, rowSync });
   } catch (err) { next(err); }
 });
 
