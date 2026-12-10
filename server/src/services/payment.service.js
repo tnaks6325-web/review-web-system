@@ -2309,7 +2309,10 @@ function _batchView(b) {
   // 결과 파일이 있으면 성공으로 매칭되지 않은 회차 항목은 이체실패(결과없음)로 처리한다.
   // 결정 293: 통장 확정은 '확인 필요' 건(pending)을 남길 수 있다 — 그건 실패가 아니다(실제 실패 수만).
   const resultSource = (b.result_summary && b.result_summary.source === 'bank') ? 'bank' : 'file';
-  const resultFailedCount = b.result_upload_id && resultSource === 'file'
+  // 결정 482 — 일부만 담긴 결과 파일: 파일에 없는 사람은 실패가 아니라 처리 전(pending)이다 → 「업로드 − 성공 = 실패」로 세지 않는다.
+  const resultPartial = !!(b.result_summary && ((b.result_summary.apply && b.result_summary.apply.partial === true)
+    || (preview && preview.summary && preview.summary.partial === true)));
+  const resultFailedCount = b.result_upload_id && resultSource === 'file' && !resultPartial
     ? Math.max(Number(b.result_failed_count || 0), Number(failedCount || 0), Math.max(0, itemCount - resultSuccessCount))
     : Math.max(Number(b.result_failed_count || 0), Number(failedCount || 0));
   return {
@@ -2327,6 +2330,7 @@ function _batchView(b) {
     pendingCount: b.pending_count == null ? undefined : Number(b.pending_count),
     resultUploadId: b.result_upload_id || '',
     resultSource,
+    resultPartial,
     resultFileName: b.result_file_name || '',
     resultRowCount: b.result_row_count == null ? undefined : Number(b.result_row_count),
     resultSuccessCount,

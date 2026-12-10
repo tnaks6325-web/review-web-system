@@ -4,7 +4,8 @@
  *
  * 고정하는 것:
  *  1. 대량이체를 고르지 않아도 파일 줄의 계좌+금액으로 그 대량이체를 찾는다(은행은 파일 모양으로)
- *  2. 모르면 반영하지 않는다 — 절반 넘게 맞는 대량이체가 없거나, 두 대량이체가 비슷하면 거부
+ *  2. 모르면 반영하지 않는다 — 맞는 줄이 없거나, 두 대량이체가 비슷하면 거부.
+ *     절반 기준(파일·대상)을 못 넘고 처리 전 사람과 맞으면 「일부만 담긴 파일」(결정 482 — 파일에 없는 사람은 실패로 적지 않음)
  *  3. 이미 다 처리된 대량이체(통장으로 먼저 완료)도 찾되 pending 0 을 알려 준다(라우트가 쓰지 않는다)
  *  4. 라우트·화면 배선 — 반영은 기존 autoApplyResultFile 하나 · 화면 전체 놓기는 다른 칸과 두 번 올라가지 않는다
  */
@@ -64,12 +65,13 @@ function stubPool(batches) {
     const f = await RES.findBatchForResultFile({ fileName: 'r.xlsx', base64: kFile });
     assert.strictEqual(f.batchId, 'A'); assert.strictEqual(f.pending, K.rows.length + 2);
   });
-  await t('2 ★ 파일 줄의 절반도, 그 대량이체 대상의 절반도 못 넘으면 거부(no_batch)', async () => {
+  await t('2 ★ 파일 줄의 절반도, 대상의 절반도 못 넘으면 「일부만 담긴 파일」(결정 482) — 처리 전 사람과 맞으면 고르되 partial 표시 · 맞는 줄 0 은 거부', async () => {
     const half = Math.floor(K.rows.length / 2);
-    // 대상 = 파일과 맞는 5명 + 파일에 없는 6명(11명 중 5명만 맞음) → 파일 절반(5/10)도, 대상 절반(5/11)도 못 넘는다
+    // 대상 = 파일과 맞는 5명 + 파일에 없는 6명(11명 중 5명만 맞음) → 파일 절반(5/10)도, 대상 절반(5/11)도 못 넘는다 → 일부 파일
     const others = Array.from({ length: half + 1 }, (_, i) => ({ bank_account: '9999000011' + i, amount: 1234, item_status: 'pending' }));
     RES.__setPoolForTest(stubPool([{ id: 'A', seq: 87, bank: 'kbank', items: [...itemsOf(K.rows.slice(0, half)), ...others] }]));
-    await assert.rejects(RES.findBatchForResultFile({ fileName: 'r.xlsx', base64: kFile }), e => e.code === 'no_batch' && /#87/.test(e.message));
+    const f = await RES.findBatchForResultFile({ fileName: 'r.xlsx', base64: kFile });
+    assert.deepStrictEqual([f.batchId, f.partial, f.matchedRows], ['A', true, half]);
     RES.__setPoolForTest(stubPool([]));
     await assert.rejects(RES.findBatchForResultFile({ fileName: 'r.xlsx', base64: kFile }), e => e.code === 'no_batch');
   });
@@ -79,8 +81,12 @@ function stubPool(batches) {
     const f = await RES.findBatchForResultFile({ fileName: 'r.xlsx', base64: kFile });
     assert.deepStrictEqual([f.batchId, f.matchedRows, f.fileRows], ['A', 4, K.rows.length]);
   });
-  await t('2e 대상 기준은 2줄 이상 맞을 때만 — 1명짜리 대량이체가 우연히 1줄 맞은 것으로는 찾지 않는다', async () => {
+  await t('2e 대상 기준은 2줄 이상 맞을 때만 — 1명짜리 대량이체가 1줄 맞으면 「전체」가 아니라 「일부」(파일에 없는 사람을 실패로 적지 않음 · 결정 482)', async () => {
     RES.__setPoolForTest(stubPool([{ id: 'A', seq: 90, bank: 'kbank', items: itemsOf(K.rows.slice(0, 1)) }]));
+    const f = await RES.findBatchForResultFile({ fileName: 'r.xlsx', base64: kFile });
+    assert.deepStrictEqual([f.batchId, f.partial], ['A', true]);
+    // 그 1명이 이미 처리됐으면 고르지 않는다(다 끝난 대량이체에 가짜 미확인을 만들지 않음)
+    RES.__setPoolForTest(stubPool([{ id: 'A', seq: 90, bank: 'kbank', items: itemsOf(K.rows.slice(0, 1), 'paid') }]));
     await assert.rejects(RES.findBatchForResultFile({ fileName: 'r.xlsx', base64: kFile }), e => e.code === 'no_batch');
   });
   await t('2b ★ 두 대량이체가 비슷하게 맞으면 거부(ambiguous) — 둘째가 첫째의 80% 이상', async () => {

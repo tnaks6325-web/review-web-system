@@ -14835,7 +14835,9 @@ function _pmBatchResult(b){
     return `<span style="display:inline-flex;flex-wrap:wrap;gap:4px 7px;font-size:11.5px;line-height:1.6"><span>통장 확인</span><b style="color:#167450">${b.paidCount||0}건 성공</b>${(b.failedCount||0)?`<b style="color:#B24A3A">${b.failedCount}건 실패</b>`:''}${(b.pendingCount||0)?(bank||`<b style="color:#A66A10">확인 필요 ${b.pendingCount}건</b>`):''}</span>`;
   }
   const unconfirmed=Number(b.resultUnconfirmedCount||0);
-  return `<span style="display:inline-flex;flex-wrap:wrap;gap:4px 7px;font-size:11.5px;line-height:1.6"><span>${b.itemCount}건 업로드</span><b style="color:#167450">${b.resultSuccessCount||0}건 성공</b><b style="color:#B24A3A">${b.resultFailedCount||0}건 실패</b>${unconfirmed?`<b style="color:#A66A10">미확인 ${unconfirmed}건</b>`:''}</span>`;
+  // 결정 482 — 일부만 담긴 결과 파일이면 파일에 없는 사람은 실패가 아니라 「그대로(처리 전)」다
+  const left=b.resultPartial ? Number(b.pendingCount||0) : 0;
+  return `<span style="display:inline-flex;flex-wrap:wrap;gap:4px 7px;font-size:11.5px;line-height:1.6"><span>${b.itemCount}건 업로드</span><b style="color:#167450">${b.resultSuccessCount||0}건 성공</b><b style="color:#B24A3A">${b.resultFailedCount||0}건 실패</b>${left?`<b style="color:#A66A10">그대로 ${left}건</b>`:''}${unconfirmed?`<b style="color:#A66A10">미확인 ${unconfirmed}건</b>`:''}</span>`;
 }
 function _pmBatchWorkboard(b,i){
   const recorded = b.boardRecordedCount||0;
@@ -14914,7 +14916,14 @@ function _pmBatchActions(b,i){
   // 결정 455 — 실패한 줄이 있으면 [실패한 줄 다시 담기](보통 경로로 입금 대상에 다시 담는다 · 직접 추가 줄 없이)
   const retry = Number(b.failedCount||0)>0 && b.status!=='cancelled' && !b.historyOnly
     ? `<button class="btn sm" onclick="_pmRetryFailed(${i})" title="이 대량이체에서 실패한 줄을 입금 대상에 다시 담습니다 — 손으로 파일에 끼워 넣지 마세요">실패한 줄 다시 담기 ${b.failedCount}건</button>` : '';
-  return manage + result + bankAction + unconfirmedAction + retry + resultUpload;
+  /* 결정 482 — 일부만 담긴 결과 파일을 반영하면 파일에 없는 사람은 처리 전으로 남는다. 입금된 사람이 있어 대량이체 취소가 막히므로
+       그 사람들을 풀 길(기존 confirm-failures — 남은 처리 전만 실패로 · 안내 발송 없음)을 결과 파일로 처리한 대량이체에만 연다.
+       ★ 「적용완료 처리」를 먼저 눌러 applied 가 된 일부 파일 대량이체에도 연다(Codex P2 — 안 열면 남은 사람이 영영 잠긴다).
+         applied 는 일부 파일(resultPartial)일 때만 — 옛 applied 대량이체(#3·4·6 남은 처리 전 · 2026-10-01 보류 결정)의 화면은 그대로. */
+  const leftover = (b.status==='downloaded' || (b.status==='applied' && b.resultPartial)) && b.resultUploadId && b.resultSource!=='bank' && !b.historyOnly
+    && Number(b.paidCount||0)>0 && Number(b.pendingCount||0)>0
+    ? `<button class="btn sm" onclick="_pmConfirmFailures(${i})" title="결과 파일에 없어 처리 전으로 남은 사람을 이체 안 됨으로 풀어 다음 대량이체에 다시 담을 수 있게 합니다">남은 ${b.pendingCount}명 풀기</button>` : '';
+  return manage + result + bankAction + unconfirmedAction + retry + leftover + resultUpload;
 }
 function _pmBatchTable(list){
   if(!list.length) return `<div class="empty">아직 만든 대량이체가 없습니다.</div>`;
@@ -17037,6 +17046,9 @@ function _pmOpenUnconfirmedMatch(memo, selectedGroupIndex=0){
 function _pmResultModal(){
   const R = STATE.pmResult; if(!R) return;
   const p = R.preview, s = p.summary || {};
+  /* 결정 482 — 일부만 담긴 파일: 파일에 없는 사람은 그대로(처리 전). 반영 뒤 응답은 leftPending, 반영 전 분석은 notInFile 이 그 수다. */
+  const pmLeft = s.partial ? Number(s.leftPending!=null ? s.leftPending : s.notInFile)||0 : 0;
+  const PMO = s.partial ? { ...PM_OUTCOME, not_in_file:'파일에 없음(그대로)' } : PM_OUTCOME;
   const auto = p.autoApply || { blockers: [] };
   const autoLabels = { match_below_90:'대량이체 항목 일치율이 90% 미만입니다', result_outside_batch:'기록 없는 이체 결과가 포함되어 있습니다', duplicate_file:'이미 반영된 동일 결과 파일입니다', no_pending_items:'반영할 미처리 항목이 없습니다', no_matched_results:'이 대량이체와 매칭된 이체결과가 없습니다' };
   const autoNote = p.autoApply ? (R.autoApplied
@@ -17047,7 +17059,7 @@ function _pmResultModal(){
     : R.persisted
     ? `<div class="pmnote">업로드한 결과 파일이 시스템에 보관되어 있습니다. ${p.applied ? '이 파일은 이미 반영된 이력입니다.' : (p.canApply ? '아래에서 원본 파일을 다시 올리지 않고 그대로 반영할 수 있습니다.' : '현재는 반영할 새 결과가 없습니다.')}</div>` : '';
   const rows = (p.items||[]).map(it=>`<tr>
-    <td><span class="pmoc ${it.outcome}">${PM_OUTCOME[it.outcome]||it.outcome}</span></td>
+    <td><span class="pmoc ${it.outcome}">${PMO[it.outcome]||it.outcome}</span></td>
     <td>${esc(it.tabName)}</td>
     <td>${esc(it.reviewerName)}</td>
     <td class="num">${_pmNum(it.amount)}</td>
@@ -17064,7 +17076,11 @@ function _pmResultModal(){
         <b>결과를 순서대로 배정</b>했습니다(${p.orderAssigned.map(g=>esc(g.reviewerName)+' '+_pmNum(g.amount)+'원 '+g.count+'건').join(' · ')}).
         같은 사람·같은 금액이라 입금 결과는 같지만, <b>어느 줄에 붙었는지는 임의</b>입니다.</div>`
     : '';
-  const nf = s.notInFile
+  const nf = s.partial
+    ? `<div class="pmnote">ℹ <b>이 파일에는 이 대량이체 사람 중 일부만 들어 있습니다.</b> 파일에 있는 사람만 결과대로 적었고,
+        파일에 없는 <b>${pmLeft}명은 그대로(처리 전)</b> 둡니다 — 이체실패로 바꾸지 않고 안내도 보내지 않습니다.
+        나머지 사람의 결과 파일을 올리거나, 이 대량이체로 보내지 않을 거면 대량이체 줄의 「남은 ${pmLeft}명 풀기」를 누르세요.</div>`
+    : s.notInFile
     ? `<div class="pmnote">⚠ <b>결과 파일에 없는 건 ${s.notInFile}건</b>은 <b>이체실패로 처리</b>되어 다음 대량이체에 다시 포함됩니다.</div>`
     : '';
   const outside = Array.isArray(p.unmatchedResults) ? p.unmatchedResults : [];
@@ -17088,13 +17104,15 @@ function _pmResultModal(){
       <div class="pmrsum">
         <div class="pmrs ok"><div class="k">입금완료로 기록</div><div class="v">${s.success||0}건</div></div>
         <div class="pmrs bad"><div class="k">이체실패</div><div class="v">${s.failed||0}건</div></div>
-        <div class="pmrs wait"><div class="k">결과없음 → 이체실패</div><div class="v">${s.notInFile||0}건</div></div>
+        ${s.partial
+          ? `<div class="pmrs wait"><div class="k">파일에 없음 → 그대로</div><div class="v">${pmLeft}건</div></div>`
+          : `<div class="pmrs wait"><div class="k">결과없음 → 이체실패</div><div class="v">${s.notInFile||0}건</div></div>`}
         <div class="pmrs"><div class="k">이미 입금</div><div class="v">${s.alreadyPaid||0}건</div></div>
       </div>
       ${archivedNote}${autoNote}${warn}${oa}${nf}${ur}
       <div class="pmnote" style="background:#EEF4FB;border-left-color:#7FA7D4;color:#1B4F9C">
         ${R.autoApplied ? '자동 반영으로' : '자동 반영 조건을 충족하면'} <b>입금완료 건만</b> 기록됩니다 — 시스템 입금 표시 + 작업표(또는 시트) 입금칸에
-        <b>결과 파일의 실제 이체시각</b>이 찍힙니다. 이체실패·결과없음 건은 잠금이 풀려 <b>다음 대량이체에 다시 담깁니다</b>.
+        <b>결과 파일의 실제 이체시각</b>이 찍힙니다. ${s.partial ? '이체실패 건은 잠금이 풀려 <b>다음 대량이체에 다시 담깁니다</b>. 파일에 없는 사람은 그대로 남습니다.' : '이체실패·결과없음 건은 잠금이 풀려 <b>다음 대량이체에 다시 담깁니다</b>.'}
       </div>
       <div class="lgwrap"><table class="lgtable pmtable">
         <thead><tr><th>결과</th><th>작업</th><th>리뷰어</th><th class="num">금액</th><th>계좌</th><th>예금주</th><th>이체시각</th><th>은행 응답</th></tr></thead>
@@ -17375,7 +17393,7 @@ async function _pmConfirmFailures(i){
   const b = (STATE.pmBatches||[])[i];
   if(!b) return;
   const n = b.pendingCount||0;
-  if(!confirm(`#${b.seq} 대량이체의 결과 미확인 ${n}건을 이체실패로 처리할까요?\n\n실패 처리된 건은 다음 대량이체에 다시 포함됩니다. 입금완료 건은 변경하지 않습니다.`)) return;
+  if(!confirm(`#${b.seq} 대량이체에서 아직 결과가 없는 ${n}명을 「이체 안 됨」(이체실패)으로 풀까요?\n\n· 푼 사람은 다음 대량이체에 다시 담깁니다(「실패한 줄 다시 담기」)\n· 입금완료 건은 바뀌지 않고, 리뷰어에게 안내도 보내지 않습니다\n· 은행에서 이미 보낸 사람이 있으면 먼저 그 결과 파일을 올려 주세요 — 그대로 풀면 두 번 입금될 수 있습니다`)) return;
   const r = await api('/api/trackb/payment/batch/'+b.id+'/confirm-failures',
     { method:'POST', body: JSON.stringify({ confirm:true }) });
   if(!r || !r.ok){ toastErr(_wdErr(r,'이체실패 처리 실패')); return; }
