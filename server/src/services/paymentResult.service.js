@@ -64,6 +64,37 @@ function decideAutoApply({ summary, duplicateApplied = false }) {
   return { allowed: blockers.length === 0, matchRate, blockers };
 }
 
+/**
+ * 결과 파일이 그 대량이체의 「전체 결과」인가 「일부만 담긴 파일」인가 — 판정 단일 출처(결정 482).
+ *   전체(full)  = 맞는 줄이 파일 줄의 절반 초과 · 또는 그 대량이체 대상의 절반 초과(2줄 이상) — 결정 309·317 기준 그대로.
+ *                 파일에 없는 대상 = 계좌 오류로 은행이 뺀 사람 = 이체 실패(종전 그대로).
+ *   일부(partial) = 맞는 줄이 1줄 이상이지만 위 둘 다 못 넘음 — 직원이 블로그 등 밖의 줄에 리뷰웹 사람 몇 명만 섞어 보낸 파일.
+ *                 ★ 맞는 사람만 결과대로 적고, 파일에 없는 대상은 실패로 바꾸지 않고 처리 전(pending)으로 둔다(실패 안내도 없음).
+ * @param {{ matched:number, fileRows:number, batchTotal:number }} c  맞는 줄 수 · 파일의 계좌+금액 줄 수 · 그 대량이체의 취소 안 된 대상 수
+ */
+function resultFileCoverage({ matched, fileRows, batchTotal }) {
+  const n = Number(matched) || 0;
+  if (n <= 0) return 'none';
+  const coversFile = n * 2 > (Number(fileRows) || 0);
+  const coversBatch = n >= 2 && n * 2 > (Number(batchTotal) || 0);
+  return (coversFile || coversBatch) ? 'full' : 'partial';
+}
+
+/** 파일 줄(계좌+금액이 있는 줄)과 대상 목록을 계좌 숫자+금액으로 1:1 소비해 맞는 줄 수를 센다(줄 순서 무관 · 결정 186). */
+function _countKeyOverlap(fileRows, items) {
+  const have = new Map();
+  for (const it of items) {
+    const k = `${digitsOnly(it.bankAccount != null ? it.bankAccount : it.bank_account)}|${Number(it.amount) || 0}`;
+    have.set(k, (have.get(k) || 0) + 1);
+  }
+  let n = 0;
+  for (const r of fileRows) {
+    const k = `${digitsOnly(r.accountDigits)}|${Number(r.amount) || 0}`;
+    if ((have.get(k) || 0) > 0) { have.set(k, have.get(k) - 1); n++; }
+  }
+  return n;
+}
+
 function _depositDateFromResultStamp(value) {
   const stamp = formatDepositStamp(value);
   return /^\d{1,2}\/\d{1,2} \d{2}:\d{2}$/.test(stamp) ? stamp : '';
@@ -276,6 +307,15 @@ async function _analyze(batchId, fileName, base64) {
   const labeled = matchResults(items.filter(it => it.status !== 'pending'), m.unmatchedResults);
   const donePairs = labeled.pairs.map(p => ({ ...p, reason: 'already' }));
 
+  /* 결정 482 — 이 파일이 이 대량이체의 전체 결과인가(파일에 없음 = 실패) · 일부만 담긴 파일인가(파일에 없음 = 그대로).
+       대상 = 취소 안 된 모든 항목(완료 포함) · 파일 줄 = 계좌+금액이 있는 줄 — findBatchForResultFile 과 같은 셈. */
+  const liveItems = items.filter(it => it.status !== 'cancelled');
+  const fileKeyRows = (parse.rows || []).filter(r => r && r.accountDigits && Number(r.amount));
+  const coverage = resultFileCoverage({
+    matched: _countKeyOverlap(fileKeyRows, liveItems), fileRows: fileKeyRows.length, batchTotal: liveItems.length,
+  });
+  const partial = coverage === 'partial';
+
   return {
     batch: b,
     parse,
@@ -296,7 +336,10 @@ async function _analyze(batchId, fileName, base64) {
       unmatchedResults: labeled.unmatchedResults.length,
       alreadyPaid: items.filter(it => it.status === 'paid').length,
       alreadyFailed: items.filter(it => it.status === 'failed').length,
+      /* 결정 482 — 일부만 담긴 파일이면 notInFile 은 「파일에 없음(그대로 둠)」이다(실패 아님). 화면은 이 표시로 말을 바꾼다. */
+      partial,
     },
+    partial,
     fileBuffer: buf,
   };
 }
@@ -403,34 +446,39 @@ async function findBatchForResultFile({ fileName, base64 }) {
     [parse.bank, RESULT_FIND_DAYS, createdBefore]);
   const byBatch = new Map();
   for (const r of cand) {
-    if (!byBatch.has(r.id)) byBatch.set(r.id, { id: r.id, seq: r.seq, status: r.status, have: new Map(), pending: 0, total: 0 });
+    if (!byBatch.has(r.id)) byBatch.set(r.id, { id: r.id, seq: r.seq, status: r.status, items: [], pendingItems: [] });
     const v = byBatch.get(r.id);
-    v.total++;
-    const k = `${digitsOnly(r.bank_account)}|${Number(r.amount) || 0}`;
-    v.have.set(k, (v.have.get(k) || 0) + 1);
-    if (r.item_status === 'pending') v.pending++;
+    v.items.push(r);
+    if (r.item_status === 'pending') v.pendingItems.push(r);
   }
   const scored = [];
   for (const v of byBatch.values()) {
-    const have = new Map(v.have);
-    let n = 0;
-    for (const r of rows) { const k = `${digitsOnly(r.accountDigits)}|${Number(r.amount) || 0}`; if ((have.get(k) || 0) > 0) { have.set(k, have.get(k) - 1); n++; } }
-    if (n) scored.push({ id: v.id, seq: v.seq, status: v.status, pending: v.pending, total: v.total, n });
+    const n = _countKeyOverlap(rows, v.items);
+    if (n) scored.push({ id: v.id, seq: v.seq, status: v.status, pending: v.pendingItems.length, total: v.items.length, n,
+      pendingN: _countKeyOverlap(rows, v.pendingItems) });
   }
   scored.sort((x, y) => y.n - x.n);
   const [best, second] = scored;
   /* 결정 317(방식 B) — 직원이 리뷰웹 밖 작업(블로그·예약자리뷰) 줄을 엑셀에 직접 넣어 같이 보내므로 파일 줄의 절반 넘게가
        리뷰웹 밖일 수 있다. 그래서 「파일 줄의 절반」 또는 「그 대량이체 대상의 절반」(2줄 이상) 중 하나만 넘으면 그 대량이체로 본다.
-       두 대량이체가 비슷하면 거부(아래)와 이체 시각 뒤에 만든 대량이체 제외(위)는 그대로다. */
-  const coversFile = best && best.n * 2 > rows.length;
-  const coversBatch = best && best.n >= 2 && best.n * 2 > best.total;
-  if (!best || !(coversFile || coversBatch)) {
-    throw new ResultError('no_batch', `어느 대량이체 결과인지 찾지 못했습니다(파일 ${rows.length}줄 중 가장 많이 맞는 대량이체가 ${best ? `#${best.seq} ${best.n}줄` : '없음'}). 최근 ${RESULT_FIND_DAYS}일 안에 만든 ${parse.bankLabel || ''} 대량이체의 결과 파일인지 확인해 주세요.`);
+     결정 482(사용자 확정 2026-12-10) — 둘 다 못 넘어도 1줄 이상 맞으면 「일부만 담긴 파일」로 그 대량이체를 고른다.
+       일부 파일은 반영 때 맞는 사람만 결과대로 적고 파일에 없는 대상은 실패로 바꾸지 않는다(_analyze 의 같은 판정).
+       두 대량이체가 비슷하면 거부(아래)와 이체 시각 뒤에 만든 대량이체 제외(위)는 그대로다.
+     ★ 일부 파일은 그 대량이체의 **처리 전(pending) 사람과 1줄 이상** 맞을 때만 고른다 — 이미 다 끝난 옛 대량이체에 우연히
+       한 줄 맞은 블로그 파일을 붙이면 그 옛 대량이체에 가짜 「미확인 이체」가 생긴다(결정 293 #76←#78 과 같은 갈래). */
+  let coverage = best ? resultFileCoverage({ matched: best.n, fileRows: rows.length, batchTotal: best.total }) : 'none';
+  if (coverage === 'partial' && !(best.pendingN > 0)) coverage = 'none';
+  if (!best || coverage === 'none') {
+    const why = best
+      ? `#${best.seq} 대량이체와 ${best.n}줄이 맞지만 그 사람들은 이미 처리됐습니다`
+      : '리뷰웹 대량이체와 맞는 줄이 없습니다';
+    throw new ResultError('no_batch', `어느 대량이체 결과인지 찾지 못했습니다(파일 ${rows.length}줄 중 ${why}). 최근 ${RESULT_FIND_DAYS}일 안에 만든(취소하지 않은) ${parse.bankLabel || ''} 대량이체의 결과 파일인지 확인해 주세요. 리뷰웹 밖에서만 보낸 이체라면 작업보드에서 입금일을 직접 적어 주세요.`);
   }
   if (second && second.n * 5 >= best.n * 4) {
     throw new ResultError('ambiguous', `#${best.seq}·#${second.seq} 두 대량이체에 비슷하게 맞아 어느 쪽 결과인지 정할 수 없습니다(${best.n}줄 · ${second.n}줄). 관리자에게 알려 주세요.`);
   }
-  return { batchId: best.id, seq: best.seq, bank: parse.bank, bankLabel: parse.bankLabel || '', matchedRows: best.n, fileRows: rows.length, pending: best.pending };
+  return { batchId: best.id, seq: best.seq, bank: parse.bank, bankLabel: parse.bankLabel || '', matchedRows: best.n, fileRows: rows.length, pending: best.pending,
+    partial: coverage === 'partial' };
 }
 
 /** Store every upload for audit, but change payment state only when the
@@ -1364,7 +1412,10 @@ async function applyResultFile({ batchId, fileName, base64, uploadId, by, notify
   const failed  = a.pairs.filter(p => p.result && !p.success);
   // 결과 파일에 없는 회차 대상도 이번 이체에서 실패한 것으로 확정한다.
   // 해당 항목은 failed 가 되어 다음 이체 회차 후보에 다시 포함된다.
-  const notInFile = a.pairs.filter(p => !p.result);
+  // ★ 결정 482 — 단 **일부만 담긴 파일**(a.partial)이면 파일에 없는 대상은 손대지 않는다(pending 그대로 · 실패 안내 없음).
+  //   직원이 몇 명만 골라 보낸 파일이라 「파일에 없음」이 「은행이 뺀 사람」이 아니다. 판정은 _analyze 한 곳(resultFileCoverage).
+  const notInFileAll = a.pairs.filter(p => !p.result);
+  const notInFile = a.partial ? [] : notInFileAll;
   if (!success.length && !failed.length && !notInFile.length) {
     throw new ResultError('empty', '이 대량이체에 반영할 결과가 없습니다(결과 파일과 짝지어진 건이 0건입니다).');
   }
@@ -1373,7 +1424,7 @@ async function applyResultFile({ batchId, fileName, base64, uploadId, by, notify
     const applySummary = JSON.stringify({ apply: {
       warnings: a.parse.warnings || [], orderAssigned: a.orderAssigned,
       unmatchedResults: a.unmatchedResults.length, notInFile: a.summary.notInFile,
-      remainingPending: remaining,
+      remainingPending: remaining, partial: !!a.partial,
     } });
     if (uploadId) {
       await client.query(
@@ -1405,11 +1456,12 @@ async function applyResultFile({ batchId, fileName, base64, uploadId, by, notify
     failed: [
       ...failed.map(p => ({ item: p.item, statusRaw: p.result.statusRaw || '', seq: p.result.seq,
         reason: `이체 실패 — 은행 처리상태: ${p.result.statusRaw || '(빈 값)'}` })),
-      // 결과 파일에 없는 회차 대상도 이번 이체에서 실패한 것으로 확정한다(다음 회차 후보로 돌아간다).
+      // 결과 파일에 없는 회차 대상도 이번 이체에서 실패한 것으로 확정한다(다음 회차 후보로 돌아간다). 일부 파일이면 빈 목록(결정 482).
       ...notInFile.map(p => ({ item: p.item, statusRaw: '결과 파일에 없음', seq: null,
         reason: '이체 실패 — 결과 파일에 해당 이체내역 없음' })),
     ],
-    markApplied: true,
+    // 결정 482 — 일부 파일은 남은 사람이 있으면 대량이체를 「반영완료」로 닫지 않는다(남은 사람의 결과 파일을 기다린다).
+    markApplied: a.partial ? 'when_done' : true,
     recordUpload: fileUpload,
   });
 
@@ -1422,12 +1474,16 @@ async function applyResultFile({ batchId, fileName, base64, uploadId, by, notify
     board,
     failed: failed.length + notInFile.length,
     notInFile: notInFile.length,
+    partial: !!a.partial,
+    /* 결정 482 — 일부 파일에서 그대로 둔(처리 전) 대상 수. 전체 파일이면 0(파일에 없음은 실패로 갔다). */
+    leftPending: a.partial ? notInFileAll.length : 0,
     /* preview.unmatchedResults 는 화면에 표시할 행 배열이다. 자동반영 응답에서
        같은 이름에 숫자를 덮어쓰면 프런트가 배열로 렌더링하다 중단된다. */
     unmatchedResultCount: a.unmatchedResults.length,
     orderAssigned: a.orderAssigned,
     warnings: a.parse.warnings || [],
-    summary: { ...a.summary, failed: failed.length + notInFile.length, notInFile: notInFile.length },
+    summary: { ...a.summary, failed: failed.length + notInFile.length, notInFile: notInFile.length,
+      leftPending: a.partial ? notInFileAll.length : 0 },
   };
 }
 
@@ -1595,4 +1651,4 @@ async function confirmOutstandingFailures({ batchId, by }) {
   }
 }
 
-module.exports = { previewResultFile, autoApplyResultFile, findBatchForResultFile, getLatestResultPreview, searchUnconfirmedWorkCandidates, inspectUnconfirmedWorkMatch, reviewUnconfirmedTransfer, createDuplicatePaymentCase, updateDuplicatePaymentCase, listDuplicatePaymentCases, findAccountMismatchCandidates, reconcileAccountMismatch, findAmountMismatchCandidates, reconcileAmountMismatch, applyResultFile, _commitBatchOutcome, markBatchApplied, backfillPaidDepositStamp, confirmOutstandingFailures, decideAutoApply, ResultError, MAX_BASE64, FAIL_NOTICE, __setPoolForTest, __setPaymentApplyForTest, __assertFileBelongsToBatchForTest: _assertFileBelongsToBatch };
+module.exports = { previewResultFile, autoApplyResultFile, findBatchForResultFile, getLatestResultPreview, searchUnconfirmedWorkCandidates, inspectUnconfirmedWorkMatch, reviewUnconfirmedTransfer, createDuplicatePaymentCase, updateDuplicatePaymentCase, listDuplicatePaymentCases, findAccountMismatchCandidates, reconcileAccountMismatch, findAmountMismatchCandidates, reconcileAmountMismatch, applyResultFile, _commitBatchOutcome, markBatchApplied, backfillPaidDepositStamp, confirmOutstandingFailures, decideAutoApply, resultFileCoverage, ResultError, MAX_BASE64, FAIL_NOTICE, __setPoolForTest, __setPaymentApplyForTest, __assertFileBelongsToBatchForTest: _assertFileBelongsToBatch };
