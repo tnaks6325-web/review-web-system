@@ -14917,8 +14917,10 @@ function _pmBatchActions(b,i){
   const retry = Number(b.failedCount||0)>0 && b.status!=='cancelled' && !b.historyOnly
     ? `<button class="btn sm" onclick="_pmRetryFailed(${i})" title="이 대량이체에서 실패한 줄을 입금 대상에 다시 담습니다 — 손으로 파일에 끼워 넣지 마세요">실패한 줄 다시 담기 ${b.failedCount}건</button>` : '';
   /* 결정 482 — 일부만 담긴 결과 파일을 반영하면 파일에 없는 사람은 처리 전으로 남는다. 입금된 사람이 있어 대량이체 취소가 막히므로
-       그 사람들을 풀 길(기존 confirm-failures — 남은 처리 전만 실패로 · 안내 발송 없음)을 결과 파일로 처리한 대량이체에만 연다. */
-  const leftover = b.status==='downloaded' && b.resultUploadId && b.resultSource!=='bank' && !b.historyOnly
+       그 사람들을 풀 길(기존 confirm-failures — 남은 처리 전만 실패로 · 안내 발송 없음)을 결과 파일로 처리한 대량이체에만 연다.
+       ★ 「적용완료 처리」를 먼저 눌러 applied 가 된 일부 파일 대량이체에도 연다(Codex P2 — 안 열면 남은 사람이 영영 잠긴다).
+         applied 는 일부 파일(resultPartial)일 때만 — 옛 applied 대량이체(#3·4·6 남은 처리 전 · 2026-10-01 보류 결정)의 화면은 그대로. */
+  const leftover = (b.status==='downloaded' || (b.status==='applied' && b.resultPartial)) && b.resultUploadId && b.resultSource!=='bank' && !b.historyOnly
     && Number(b.paidCount||0)>0 && Number(b.pendingCount||0)>0
     ? `<button class="btn sm" onclick="_pmConfirmFailures(${i})" title="결과 파일에 없어 처리 전으로 남은 사람을 이체 안 됨으로 풀어 다음 대량이체에 다시 담을 수 있게 합니다">남은 ${b.pendingCount}명 풀기</button>` : '';
   return manage + result + bankAction + unconfirmedAction + retry + leftover + resultUpload;

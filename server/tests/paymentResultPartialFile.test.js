@@ -183,7 +183,19 @@ function makePool(items) {
     assert.match(ps, /resultPartial,/);
     const wd = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'workdesk.html'), 'utf8');
     assert.match(wd, /onclick="_pmConfirmFailures\(\$\{i\}\)"[^>]*>남은 \$\{b\.pendingCount\}명 풀기<\/button>/);
-    assert.match(wd, /const leftover = b\.status==='downloaded' && b\.resultUploadId && b\.resultSource!=='bank'/);
+    // 실제 _pmBatchActions 를 돌려 본다 — 결과 대기 · 적용완료 처리 뒤(일부 파일) 모두 버튼 · 옛 applied(일부 파일 아님)·통장 확정은 없음
+    const vm = require('vm');
+    const fnSrc = wd.match(/function _pmBatchActions\(b,i\)\{[\s\S]*?\n\}\n/)[0];
+    const ctx = { STATE: { pmBank: { banks: [{ bank: 'kbank', confirmBy: 'file' }], batches: [] } }, _PM_RESULT_UPLOAD_ON: false,
+      _pmReconciledBanks: () => ['kbank'], _pmFileOnlyBank: () => true, _pmBankOf: () => null };
+    vm.createContext(ctx); vm.runInContext(fnSrc, ctx);
+    const base = { id: 'x', seq: 122, bank: 'kbank', resultUploadId: 'u', resultSource: 'file', paidCount: 3, pendingCount: 20, failedCount: 0 };
+    const has = b => /남은 20명 풀기/.test(ctx._pmBatchActions(b, 0));
+    assert.ok(has({ ...base, status: 'downloaded', resultPartial: true }), '결과 대기');
+    assert.ok(has({ ...base, status: 'applied', resultPartial: true }), '적용완료 처리 뒤에도(Codex P2)');
+    assert.ok(!has({ ...base, status: 'applied', resultPartial: false }), '옛 applied 대량이체 화면 그대로');
+    assert.ok(!has({ ...base, status: 'downloaded', resultSource: 'bank' }), '통장 확정 대량이체는 아님');
+    assert.ok(!has({ ...base, status: 'cancelled', resultPartial: true }), '취소됨은 아님');
     assert.match(wd, /파일에 없음 → 그대로/);
     assert.match(wd, /const PMO = s\.partial \? \{ \.\.\.PM_OUTCOME, not_in_file:'파일에 없음\(그대로\)' \} : PM_OUTCOME;/);
   });
