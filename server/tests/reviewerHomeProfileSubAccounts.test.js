@@ -48,7 +48,7 @@ function makeCtx({ gasGet, gasPost, secure } = {}) {
     confirm: () => true,
     showToast: (m) => calls.toasts.push(m),
     escHtml: (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
-    fmtPhone: (p) => p, renderSelfKakaoId() {}, renderSelfAddress() {}, renderBankInfo() {},
+    fmtPhone: (p) => p, renderSelfKakaoId() {}, renderNameEditBtn() {}, renderSelfAddress() {}, renderBankInfo() {},
     gasGet: gasGet || (async () => ({ error: 'Failed to fetch' })),
     gasPost: async (body) => { calls.posts.push(body); return gasPost ? gasPost(body) : { ok: true }; },
     fetch: async () => {
