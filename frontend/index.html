@@ -995,7 +995,17 @@
               <span class="pf-who" id="inlineSelfName">-</span>
               <span class="pf-ph" id="inlineSelfPhone">-</span>
               <span class="pf-chip pf-chip-self">본인</span>
+              <button type="button" id="btnEditName" class="pf-edit" style="display:none" onclick="openNameEdit()">이름 수정</button>
             </div></div>
+          </div>
+          <!-- 본인 이름 직접 수정(딱 1회) — 오타 가입 정정용. 지난 참여 기록의 이름은 그대로 둔다. -->
+          <div id="pfNameEdit" style="display:none;padding:9px 13px 10px;border-bottom:1px solid #f1f3f7">
+            <div style="display:flex;gap:6px;align-items:center">
+              <input id="pfNameInput" type="text" maxlength="20" placeholder="올바른 이름" autocomplete="off" style="min-width:0;flex:1;padding:6px 8px;border:1px solid #D1D5DB;border-radius:7px;font-size:.78rem" onkeydown="if(event.key==='Enter')saveNameInline()">
+              <button type="button" id="btnSaveName" class="pf-edit" onclick="saveNameInline()">저장</button>
+              <button type="button" class="pf-edit" onclick="closeNameEdit()">취소</button>
+            </div>
+            <div style="font-size:.66rem;color:var(--t3);margin-top:6px;line-height:1.5">이름은 <b>한 번만</b> 고칠 수 있어요. 이미 한 참여 기록의 이름은 바뀌지 않아요. 고친 뒤에는 새 이름으로 로그인해 주세요.</div>
           </div>
           <div class="pf-lines">
             <div class="pf-ln"><span class="pf-k">주소</span>
@@ -1932,6 +1942,7 @@ async function loadInlineProfile(user) {
     window._reviewerProfile = { ...res, ...p, subAccounts: subs, found: true };
     _showInlineProfileLoadError(false);
     if (nameEl) nameEl.textContent = p.name || name || "-";
+    renderNameEditBtn(p.nameChanged === true);
     const phoneEl = document.getElementById("inlineSelfPhone");
     if (phoneEl) phoneEl.textContent = (typeof fmtPhone==='function'?fmtPhone(p.phone):p.phone) || "-";
 
@@ -1950,6 +1961,64 @@ async function loadInlineProfile(user) {
     await loadSecureIdentityProfile();
   } catch(e) {
     console.warn("[inlineProfile]", e.message);
+  }
+}
+
+/* ── 본인 이름 직접 수정(딱 1회 · 사용자 확정 2026-12-09) ──
+   버튼은 서버가 알려 준 「아직 안 고침」일 때만 보인다(관리자 미리보기 탭은 숨김). 실제 1회 제한은 서버가 잠금 안에서 다시 판정한다. */
+function renderNameEditBtn(used) {
+  const btn = document.getElementById("btnEditName");
+  if (!btn) return;
+  const user = _inlineProfileUser || getSavedUser() || {};
+  btn.style.display = (!used && !user.adminPreview) ? "" : "none";
+  if (used) closeNameEdit();
+}
+function openNameEdit() {
+  const box = document.getElementById("pfNameEdit"), inp = document.getElementById("pfNameInput");
+  if (!box || !inp) return;
+  inp.value = (document.getElementById("inlineSelfName") || {}).textContent || "";
+  if (inp.value === "-") inp.value = "";
+  box.style.display = "";
+  try { inp.focus({ preventScroll: true }); } catch (_) { inp.focus(); }
+  if (inp.scrollIntoView) inp.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+function closeNameEdit() {
+  const box = document.getElementById("pfNameEdit"); if (box) box.style.display = "none";
+}
+async function saveNameInline() {
+  const inp = document.getElementById("pfNameInput"); if (!inp) return;
+  const newName = (inp.value || "").trim();
+  if (!newName) { showToast("이름을 입력해주세요"); inp.focus(); return; }
+  const cur = ((document.getElementById("inlineSelfName") || {}).textContent || "").trim();
+  if (newName === cur) { showToast("지금 이름과 같아요"); return; }
+  if (!confirm("이름을 '" + cur + "' → '" + newName + "' 로 바꿀까요?\n이름은 한 번만 고칠 수 있어요.")) return;
+  let user = getSavedUser();
+  if (!user || !user.phone8) { showToast("세션이 만료되었습니다"); return; }
+  const btn = document.getElementById("btnSaveName");
+  if (btn) { btn.disabled = true; btn.textContent = "저장 중..."; }
+  try {
+    if (!_reviewerTokenFresh(user.reviewerToken)) user = (await _refreshReviewerHomeSession(user)) || user;
+    const r = await fetch(API_BASE_URL + "/api/reviewer/profile/name", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", "X-Reviewer-Token": user.reviewerToken || "" },
+      body: JSON.stringify({ name: newName }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) { showToast(j.error || "저장하지 못했어요. 잠시 뒤 다시 시도해 주세요", true); if (j.code === "name_change_used") { renderNameEditBtn(true); } return; }
+    // 이 기기에 저장된 로그인 이름도 새 이름으로 — 안 바꾸면 다음 열쇠 갱신에서 옛 이름으로 거절된다.
+    const next = { ...user, name: j.name, reviewerToken: j.reviewerToken || user.reviewerToken };   // 새 이름으로 다시 발급된 로그인표(옛 이름이 든 표를 두면 구매 제출이 옛 이름으로 기록된다)
+    const inSession = !!sessionStorage.getItem(HOME_SESSION_KEY);
+    (inSession ? sessionStorage : localStorage).setItem(inSession ? HOME_SESSION_KEY : USER_KEY, JSON.stringify(next));
+    try { syncSearchSession(next); } catch (_) { /* 공용 세션 맞춤 실패는 이름 저장과 무관 */ }
+    _inlineProfileUser = next;
+    const nameEl = document.getElementById("inlineSelfName"); if (nameEl) nameEl.textContent = j.name;
+    if (window._reviewerProfile) { window._reviewerProfile.name = j.name; window._reviewerProfile.nameChanged = true; }
+    renderNameEditBtn(true);
+    showToast("✅ 이름이 '" + j.name + "'(으)로 바뀌었어요");
+  } catch (e) {
+    showToast(_rvFail("저장하지 못했어요", e), true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "저장"; }
   }
 }
 

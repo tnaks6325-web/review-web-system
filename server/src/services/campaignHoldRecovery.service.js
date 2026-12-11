@@ -27,6 +27,9 @@ function sessionIdentityScope(owner, session) {
     identities.push({ phone8: p8, name: normalizedName, displayName: String(name || '').trim(), type });
   };
   add(ownerPhone8, owner.name, 'self');
+  // ★ 이름을 직접 고친 리뷰어(결정 483) — 고치기 전 이름으로 잡힌 진행 중 참여(applicant_name)도 같은 본인 명의로 되찾는다.
+  //   지난 기록은 고치지 않으므로 옛 이름을 같은 번호의 본인 명의로 한 개 더 인정한다(로그인 이름은 지금 이름·옛 이름 어느 쪽이든 본인).
+  add(ownerPhone8, owner.previous_name, 'self');
   for (const sub of parseSubAccounts(owner.sub_accounts)) add(sub && sub.phone, sub && sub.name, 'sub');
 
   if (session.loginKind === 'sub') {
@@ -41,7 +44,9 @@ function sessionIdentityScope(owner, session) {
 async function recoverActiveHolds(db, { campaignId, session }) {
   if (!db || !campaignId || !session || !session.ownerReviewerId) return { authorized: false, holds: [] };
   const { rows: owners } = await db.query(
-    'SELECT id, name, phone, phone8, sub_accounts FROM reviewers WHERE id = $1 LIMIT 1',
+    `SELECT id, name, phone, phone8, sub_accounts,
+            to_jsonb(reviewers)->>'previous_name' AS previous_name   -- 칸(migration 239)이 아직 없어도 오류 없이 NULL
+       FROM reviewers WHERE id = $1 LIMIT 1`,
     [session.ownerReviewerId]
   );
   if (owners.length !== 1) return { authorized: false, holds: [] };

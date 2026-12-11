@@ -12,6 +12,7 @@ const {
   verifyReviewer,
   lookupPhone,
   handleReviewerProfile,
+  changeOwnerName,
 } = require('../services/reviewer.service');
 const pool = require('../db/pool');
 const { isDualBundleSql, dualCaptureCompleteSql } = require('../utils/dualCaptureComplete');
@@ -319,6 +320,28 @@ router.get('/profile/secure', reviewerSessionMiddleware, async (req, res, next) 
   try {
     res.json(await reviewerOrderIdentity.getSecureProfile(req.reviewer.ownerReviewerId));
   } catch (err) { return sendReviewerIdentityError(res, err, next); }
+});
+
+// 본인 이름 직접 수정(딱 1회 · 사용자 확정 2026-12-09). 서명된 세션 필수 — phone8 만으로는 못 부른다.
+// ★ 타계정으로 로그인한 세션은 본계정 이름을 못 바꾼다(타계정 이름은 기존 타계정 수정 칸에서).
+router.patch('/profile/name', reviewerSessionMiddleware, rejectSuspendedReviewer, async (req, res, next) => {
+  try {
+    if (req.reviewer && req.reviewer.loginKind === 'sub') {
+      return res.json({ ok: false, code: 'name_change_owner_only', error: '본인 계정으로 로그인했을 때만 이름을 고칠 수 있어요.' });
+    }
+    const result = await changeOwnerName(req.reviewer.ownerReviewerId, req.body && req.body.name);
+    // ★ 로그인표 안에 옛 이름(loginName)이 들어 있다 — 그대로 두면 이후 구매 제출이 옛 이름으로 기록된다.
+    //   새 이름으로 다시 발급해 돌려준다(화면이 바꿔 저장).
+    if (result && result.ok) {
+      result.reviewerToken = issueReviewerSession({
+        ownerReviewerId: req.reviewer.ownerReviewerId,
+        loginName: result.name,
+        loginPhone8: req.reviewer.loginPhone8,
+        loginKind: 'self',
+      });
+    }
+    res.json(result);
+  } catch (err) { next(err); }
 });
 
 // 명의별 공통 쇼핑 아이디. 구매양식의 체크박스를 선택한 경우에만 프론트가 이 경로를 호출한다.

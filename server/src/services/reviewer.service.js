@@ -333,6 +333,11 @@ async function handleReviewerProfile(body = {}) {
       try { profile.subAccounts = JSON.parse(profile.subAccounts); } catch(_) { profile.subAccounts = []; }
     }
     if (!Array.isArray(profile.subAccounts)) profile.subAccounts = [];
+    // 이름 직접 수정을 이미 썼는지(1회 제한). 칸이 아직 없으면(배포 순서) 「안 씀」으로 두고 서버가 쓰기에서 다시 막는다.
+    try {
+      const { rows: nc } = await pool.query(`SELECT (name_changed_at IS NOT NULL) AS used FROM reviewers WHERE ${scopeColumn} = $1 LIMIT 1`, [scopeValue]);
+      profile.nameChanged = !!(nc[0] && nc[0].used);
+    } catch (_) { profile.nameChanged = false; }
     return { ok: true, profile };
   }
 
@@ -610,6 +615,64 @@ async function handleReviewerProfile(body = {}) {
   return { ok: false, error: '알 수 없는 action' };
 }
 
+/**
+ * 리뷰어 본인 이름 직접 수정 — **딱 1회**(사용자 확정 2026-12-09, 사고: 오타 가입 시 고칠 길이 없었다).
+ * ★ 지난 참여·주문 기록의 이름은 건드리지 않는다(이 함수는 reviewers 본인 칸과 그 거울만 쓴다).
+ * ★ 1회 판정은 잠금 안에서 name_changed_at 으로 한다 — 두 번 눌러도 두 번 쓰이지 않는다.
+ * ★ 칸(migration 239)이 아직 없으면(42703) 쓰지 않고 「준비 중」으로 거절한다(fail-closed).
+ */
+async function changeOwnerName(ownerReviewerId, rawName) {
+  const id = String(ownerReviewerId || '');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, code: 'REVIEWER_AUTH_INVALID', error: '리뷰어 로그인이 필요합니다.' };
+  const newName = normalizeReviewerName(rawName);
+  if (!newName) return { ok: false, code: 'name_empty', error: '이름을 입력해 주세요.' };
+  if (newName.length > 20 || /[\u0000-\u001f\u007f*<>]/.test(newName)) {
+    return { ok: false, code: 'name_invalid', error: '이름을 다시 확인해 주세요. (20자 이내, 특수문자 제외)' };
+  }
+  const client = await pool.connect();
+  let done = null;
+  try {
+    await client.query('BEGIN');
+    let cur;
+    try {
+      cur = (await client.query('SELECT id, name, name_changed_at FROM reviewers WHERE id = $1 FOR UPDATE', [id])).rows[0];
+    } catch (e) {
+      await client.query('ROLLBACK');
+      if (e && e.code === '42703') return { ok: false, code: 'name_change_unavailable', error: '이름 수정을 준비 중이에요. 잠시 뒤 다시 시도해 주세요.' };
+      throw e;
+    }
+    if (!cur) { await client.query('ROLLBACK'); return { ok: false, code: 'REVIEWER_AUTH_INVALID', error: '리뷰어 정보를 찾을 수 없습니다.' }; }
+    if (cur.name_changed_at) {
+      await client.query('ROLLBACK');
+      return { ok: false, code: 'name_change_used', error: '이름은 한 번만 직접 고칠 수 있어요. 다시 고치려면 1:1 문의로 알려 주세요.' };
+    }
+    if (normalizeReviewerName(cur.name) === newName) {
+      await client.query('ROLLBACK');
+      return { ok: false, code: 'name_same', error: '지금 이름과 같아요. 바꿀 이름을 입력해 주세요.' };
+    }
+    const prevName = cur.name;
+    await client.query('UPDATE reviewers SET name = $2, previous_name = $3, name_changed_at = NOW() WHERE id = $1', [id, newName, prevName]);
+    // 번호 부여된(코드) 본인 명의 카드의 표시 이름도 같이 — 칸/표가 없으면 건너뛴다(없는 환경 fail-soft).
+    try {
+      await client.query('SAVEPOINT idn');
+      await client.query(`UPDATE reviewer_identities SET current_name = $2, updated_at = NOW()
+                           WHERE owner_reviewer_id = $1 AND member_no = 0 AND status <> 'separated'`, [id, newName]);
+    } catch (e) {
+      await client.query('ROLLBACK TO SAVEPOINT idn');
+      if (!e || !['42P01', '42703'].includes(e.code)) throw e;
+    }
+    await client.query('COMMIT');
+    done = { ok: true, name: newName, previousName: prevName };
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (_) { /* 이미 끝남 */ }
+    throw err;
+  } finally {
+    client.release();
+  }
+  _syncCardsSoon([{ id }], 'name_change');
+  return done;
+}
+
 /** 결정 223 — 본인 정보 저장 뒤 그 리뷰어 카드를 바로 맞춘다(기다리지 않음 · 실패는 저장 무영향). */
 function _syncCardsSoon(rows, source) {
   try {
@@ -625,4 +688,5 @@ module.exports = {
   verifyReviewer,
   lookupPhone,
   handleReviewerProfile,
+  changeOwnerName,
 };
