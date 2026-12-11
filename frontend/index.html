@@ -2006,7 +2006,7 @@ async function saveNameInline() {
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) { showToast(j.error || "저장하지 못했어요. 잠시 뒤 다시 시도해 주세요", true); if (j.code === "name_change_used") { renderNameEditBtn(true); } return; }
     // 이 기기에 저장된 로그인 이름도 새 이름으로 — 안 바꾸면 다음 열쇠 갱신에서 옛 이름으로 거절된다.
-    const next = { ...user, name: j.name };
+    const next = { ...user, name: j.name, reviewerToken: j.reviewerToken || user.reviewerToken };   // 새 이름으로 다시 발급된 로그인표(옛 이름이 든 표를 두면 구매 제출이 옛 이름으로 기록된다)
     const inSession = !!sessionStorage.getItem(HOME_SESSION_KEY);
     (inSession ? sessionStorage : localStorage).setItem(inSession ? HOME_SESSION_KEY : USER_KEY, JSON.stringify(next));
     try { syncSearchSession(next); } catch (_) { /* 공용 세션 맞춤 실패는 이름 저장과 무관 */ }

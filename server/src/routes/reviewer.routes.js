@@ -329,7 +329,18 @@ router.patch('/profile/name', reviewerSessionMiddleware, rejectSuspendedReviewer
     if (req.reviewer && req.reviewer.loginKind === 'sub') {
       return res.json({ ok: false, code: 'name_change_owner_only', error: '본인 계정으로 로그인했을 때만 이름을 고칠 수 있어요.' });
     }
-    res.json(await changeOwnerName(req.reviewer.ownerReviewerId, req.body && req.body.name));
+    const result = await changeOwnerName(req.reviewer.ownerReviewerId, req.body && req.body.name);
+    // ★ 로그인표 안에 옛 이름(loginName)이 들어 있다 — 그대로 두면 이후 구매 제출이 옛 이름으로 기록된다.
+    //   새 이름으로 다시 발급해 돌려준다(화면이 바꿔 저장).
+    if (result && result.ok) {
+      result.reviewerToken = issueReviewerSession({
+        ownerReviewerId: req.reviewer.ownerReviewerId,
+        loginName: result.name,
+        loginPhone8: req.reviewer.loginPhone8,
+        loginKind: 'self',
+      });
+    }
+    res.json(result);
   } catch (err) { next(err); }
 });
 

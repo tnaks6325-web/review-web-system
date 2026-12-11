@@ -48,6 +48,15 @@ const { changeOwnerName } = require('../src/services/reviewer.service');
   reset({ id: ID, name: '구하녕', name_changed_at: null }); missingColumn = true;
   const c = await changeOwnerName(ID, '구하영');
   assert.strictEqual(c.code, 'name_change_unavailable'); assert.strictEqual(writes.length, 0);
+  // 진행 중 참여(옛 이름으로 기록) 되찾기 — 이름을 고쳐도 같은 본인 명의로 인정(Codex P1)
+  const { sessionIdentityScope } = require('../src/services/campaignHoldRecovery.service');
+  const owner = { name: '구하영', previous_name: '구하녕', phone: '01052581219', phone8: '52581219', sub_accounts: [] };
+  for (const loginName of ['구하영', '구하녕']) {
+    const sc = sessionIdentityScope(owner, { loginName, loginPhone8: '52581219', loginKind: 'self' });
+    assert.ok(sc, loginName);
+    assert.deepStrictEqual(sc.identities.map(i => i.name).sort(), ['구하녕', '구하영']);
+  }
+  assert.strictEqual(sessionIdentityScope({ ...owner, previous_name: null }, { loginName: '구하녕', loginPhone8: '52581219' }), null, '고친 적 없으면 종전 그대로');
   console.log('reviewerNameChangeOnce OK');
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
