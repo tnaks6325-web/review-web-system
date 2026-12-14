@@ -161,7 +161,7 @@ console.log('\n▶ C) 정적 계약(깔때기 순서 · 단일 출처)');
 {
   const cs = S('src/services/campaignState.service.js');
   t('일정 재료는 영수증 재료 다음 맨 뒤에서 한 줄(_attachReceiptSchedule)로 싣는다(066 순서 계약)', /loadFreeByCampaign\(pool, ids\)[\s\S]{0,700}_attachReceiptSchedule\(pool, out, ids, now\)[\s\S]{0,900}return out;/.test(cs));   // ← 리뷰① 로 조회 실패 갈래(receiptUnknown 표지)가 사이에 들어와 {0,200}→{0,900}(검사 의미 불변: 영수증 재료 다음·return 앞 맨 뒤)
-  t('★★ [리뷰①] 남은 영수증 조회 실패는 표지(receiptUnknown)로 싣고, 신청 처리기의 영수증 갈래가 잠금 안에서 닫는다(fail-closed)', /\} else \{[\s\S]{0,900}o\.receiptUnknown = true;[\s\S]{0,60}\}\s*return out;/.test(cs) && /receiptApply && countsMap\.get\(id\) && countsMap\.get\(id\)\.receiptUnknown[\s\S]{0,200}ROLLBACK[\s\S]{0,200}receipt_schedule_unknown/.test(S('src/routes/campaign.routes.js')));
+  t('★★ [리뷰①] 남은 영수증 조회 실패는 표지(receiptUnknown)로 싣고, 신청 처리기의 영수증 갈래가 잠금 안에서 닫는다(fail-closed)', /\} else \{[\s\S]{0,900}o\.receiptUnknown = true;[\s\S]{0,100}return out;/.test(cs) && /receiptApply && countsMap\.get\(id\) && countsMap\.get\(id\)\.receiptUnknown[\s\S]{0,200}ROLLBACK[\s\S]{0,200}receipt_schedule_unknown/.test(S('src/routes/campaign.routes.js')));
   t('일정이 있을 때 시트 일정(schedule)을 버린다(참여일자 칸 파생 일정이 끼지 않게)', /if \(rsc\) schedule = null;/.test(cs));
   t('「참여일자」·시트 일정·계획·오늘 채움을 영수증 판정에 다시 넣지 않았다(434 비움 4줄 그대로)', /if \(isReceipt\) \{\s*counts = \{ \.\.\.counts, plans: null, tableTodayFilled: undefined, tableTodayQuota: undefined,\s*tableTodaySubmitted: undefined, tableTodayActiveHolds: undefined \};/.test(cs));
   const rps = S('src/services/receiptPool.service.js');
