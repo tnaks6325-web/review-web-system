@@ -2782,7 +2782,7 @@ function _reconnectNow(){ if(!document.hidden && $('vReconnect').style.display !
 document.addEventListener('visibilitychange', _reconnectNow);
 window.addEventListener('online', _reconnectNow);
 
-/* ★ 결정 485 — 참여한 뒤 화면 덜컹 밀림(CLS): 작업 카드의 가이드 사진은 크기 정보가 없어, 늦게 도착하면 카드가 수백 px 늘어나며
+/* ★ 결정 487 — 참여한 뒤 화면 덜컹 밀림(CLS): 작업 카드의 가이드 사진은 크기 정보가 없어, 늦게 도착하면 카드가 수백 px 늘어나며
    이미 보이던 아래 칸(구매양식 칸 #orderBox·참여 취소 버튼)을 통째로 밀었다(운영 #orderBox 0.677).
    고침 = 사진이 다 뜰 때까지(최대 2.5초) 이 화면의 칸(#vJoined .sec)을 「자리 그대로」(visibility) 가렸다가 함께 보인다(js/layout-settle.js 한 벌 재사용).
    · 최종 화면 불변(클래스 하나 · 높이·여백·display 0 변경) · 사진이 없거나 이미 도착했거나 접힌 줄 안이면 가림 0(종전 경로 그대로)
@@ -2829,7 +2829,7 @@ function _renderJoinedView(j, h){
       requiredDeliveryMemo: j.requiredDeliveryMemo,   // ★ 결정 386: 필수 배송메세지 카드(없으면 카드 없음)
       qty: j.qty,                   // ★ 결정 289: 고른 개수 단계 — 상품 카드 결제금액을 그 단계 금액으로(1개 금액과 둘로 갈리지 않게)
     }, { showOption: false, apiBase: API_BASE_URL, showInflow: !j.qnaSlot && ((!j.bookingSlot && !j.receiptSeat) || j.inflowType === 'guide'), showProduct: !j.qnaSlot && !j.bookingSlot && !j.receiptSeat, layout: 'v18' });
-    try{ _holdJoinedForPhotos(); }catch(_){}   // ★ 결정 485 — 가이드 사진이 뜰 때까지 아래 칸을 자리 그대로 가림(최대 2.5초 · 실패해도 그냥 보임)
+    try{ _holdJoinedForPhotos(); }catch(_){}   // ★ 결정 487 — 가이드 사진이 뜰 때까지 아래 칸을 자리 그대로 가림(최대 2.5초 · 실패해도 그냥 보임)
     // 💬 321: Q&A 공고는 구매양식(iframe) 대신 문의 카드 — 구매가 없다
     const _qna = !!j.qnaSlot;
     const _bk = !!j.bookingSlot;   // 📅 409: 예약 공고는 구매양식 대신 예약 카드(예약내역 → 방문 뒤 리뷰 캡처)
