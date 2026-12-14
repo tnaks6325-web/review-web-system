@@ -150,6 +150,20 @@ function readScheduleRaw(productOptionsJson) {
   return r ? { found: true, raw: r.schedule } : { found: false, raw: undefined };
 }
 
+/** 두 상품 원본의 일정이 (정규화한 값 기준으로) 다른가. 한쪽이라도 못 읽거나 모양이 틀리면 true(다르다고 본다 — 판정이 따로 막는다). */
+function scheduleKeyDiffers(aJson, bJson) {
+  const canon = (j) => {
+    const r = readScheduleRaw(j);
+    if (!r.found || r.raw === undefined) return 'none';
+    const n = normalizeSchedule(r.raw);
+    return n.blockers.length ? 'bad:' + JSON.stringify(r.raw) : JSON.stringify(n.list);
+  };
+  const a = canon(aJson), b = canon(bJson);
+  // 키 없음 ↔ 빈 배열은 같은 뜻(일정 없음)
+  const norm = x => (x === 'none' ? '[]' : x);
+  return norm(a) !== norm(b);
+}
+
 /**
  * ★ 원본 수정의 「모름 = 유지」 규칙 — 새 상품 원본에 일정 키가 없거나, 일정을 모르는 옛 창이 보낸 것이면 **기존 일정을 그대로 옮겨 넣은** 새 원본(글)을 돌려준다.
  *   · applyIncoming = true  → 받은 그대로(키가 있으면 그 값 · 없으면 기존 유지)
@@ -187,5 +201,5 @@ function shortfallNotice({ title = '', manager = '', date = '', short = 0, count
 module.exports = {
   SCHEDULE_MIN_COUNT, SCHEDULE_MAX_COUNT, SCHEDULE_MAX_DAYS, SCHEDULE_MESSAGES, LOCK_MESSAGES,
   isYmd, ymdLabel, normalizeSchedule, scheduleMap, scheduleTotal, nextScheduledDate, lastScheduledDate,
-  scheduleChangeDecision, scheduleLockBody, readScheduleRaw, carryScheduleForward, shortfallNotice,
+  scheduleChangeDecision, scheduleLockBody, readScheduleRaw, scheduleKeyDiffers, carryScheduleForward, shortfallNotice,
 };

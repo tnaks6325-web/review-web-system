@@ -555,6 +555,10 @@ router.post('/intake', async (req, res, next) => {
 
     // ★★ 결정 420 Q2 — 영수증리뷰: 모집 인원·상품 인원 = 붙인 영수증 장수(저장 전 · 영수증 오더가 아니면 그대로).
     _followReceiptRecruit(b);
+    {   // ★ 결정 485 — 참여 일정(receipt.schedule) 모양이 틀리면 저장 전에 거절한다(영수증 오더만 · 일정 키가 없으면 종전 그대로)
+      const bad = _receiptScheduleShapeError(b.work_kind, b.product_options_json !== undefined ? _requestOptionsJson(b) : '');
+      if (bad) return res.status(400).json({ ok: false, code: bad.code, error: bad.message });
+    }
 
     // A matching retry returns the original work order. A different key or
     // version for the same source is intentionally not treated as a new order.
@@ -988,7 +992,55 @@ function _receiptLockedFields(cur, b, optionsJson, opts) {
   for (const k of ['recruit_count', 'pay_amount', 'work_kind']) if (b[k] !== undefined) next[k] = b[k];
   if (optionsJson !== undefined) next.product_options_json = optionsJson;
   const r = require('../utils/receiptPool').receiptAppendDecision(cur, next, opts);
-  return { fields, receipt: r.locked, invalid: r.invalid, append: r.append, remove: r.remove, from: r.fromTotal, to: r.toTotal, candidates: opts && Array.isArray(opts.unassignedFileIds) ? opts.unassignedFileIds : null };
+  return { fields, receipt: r.locked, invalid: r.invalid, append: r.append, remove: r.remove, scheduleLock: r.scheduleLock || null, from: r.fromTotal, to: r.toTotal, candidates: opts && Array.isArray(opts.unassignedFileIds) ? opts.unassignedFileIds : null };
+}
+/* ═══ ★★ 결정 485 — 영수증 참여 일정(receipt.schedule) 수정 입구 ═══
+   일정을 고칠 수 있는 입구는 **인트라넷 원본 수정(PUT /intake/source) 하나**다(사용자 확정 Q6 — 리뷰웹 옛 수정·관리자 수정·영수증 붙이기는 일정이 바뀌면 receipt_shape 잠금).
+   판정 = `receiptSchedule.scheduleChangeDecision`(단일 출처 · `receiptAppendDecision` 이 옵트인으로 부른다) · 오늘·지난 날 참여 수는 **잠근 뒤 다시 읽는다**(아래 훅 / 공유 저장). */
+function _kstTodayYmd(now = new Date()) { return new Date(now.getTime() + 9 * 3600000).toISOString().slice(0, 10); }
+/** 새 일정 모양 검사(새 오더·원본 수정 입구) — 영수증 오더가 아니거나 일정 키가 없으면 null. 틀리면 { code, message }. */
+function _receiptScheduleShapeError(workKind, optionsJson) {
+  if (!require('../utils/workKind').isReceiptKind(workKind) || !optionsJson) return null;
+  const RS = require('../utils/receiptSchedule');
+  const raw = RS.readScheduleRaw(optionsJson);
+  if (!raw.found || raw.raw === undefined) return null;
+  const n = RS.normalizeSchedule(raw.raw);
+  return n.blockers[0] || null;
+}
+/** 일정 수정 판정 재료(잠그기 전 미리 읽기 — 빠른 거절용). 일정이 안 바뀌면 DB 를 읽지 않는다. 못 읽으면 takenToday null(오늘 칸 변경만 잠금 — fail-closed). */
+async function _scheduleEditOpts(current, optionsJson) {
+  const today = _kstTodayYmd();
+  if (!require('../utils/receiptSchedule').scheduleKeyDiffers(current.product_options_json, optionsJson)) return { today, takenToday: 0, takenByDate: {} };
+  try {
+    const m = await require('../services/receiptPool.service').scheduleTakenByDate(pool, [current.id], today);
+    const t = m.get(String(current.id)) || {};
+    return { today, takenToday: Number(t[today]) || 0, takenByDate: t };
+  } catch (e) {
+    logger.warn(`[order/receipt-schedule] 오늘 참여 수 미리 읽기 실패(오늘 칸 변경은 잠금) wo=${current.id}: ${e.message}`);
+    return { today, takenToday: null, takenByDate: null };
+  }
+}
+/** 일정 변경 저장의 **잠근 뒤** 재확인 훅(`_sourceUpdateWithManagerRepair` 의 beforeUpdate — L1 → 오더 행 뒤). 던지면 통째로 ROLLBACK(쓰기 0 · 원본 번호 그대로). */
+function _scheduleBeforeUpdate(nextOptionsJson) {
+  return async (client, locked) => {
+    const RS = require('../utils/receiptSchedule');
+    const curList = RS.normalizeSchedule(RS.readScheduleRaw(locked.product_options_json).raw).list;
+    const nextList = RS.normalizeSchedule(RS.readScheduleRaw(nextOptionsJson).raw).list;
+    let lt;
+    try { lt = await require('../services/receiptPool.service').lockedScheduleTakenInTx(client, { workOrderId: locked.id }); }
+    catch (e) {
+      logger.warn(`[order/receipt-schedule] 잠근 뒤 참여 수 읽기 실패(통째로 거절) wo=${locked.id}: ${e.message}`);
+      throw Object.assign(new Error('receipt_schedule_unreadable'), { scheduleLock: { reason: 'unreadable', date: _kstTodayYmd(), taken: null, error: RS.LOCK_MESSAGES.unreadable } });
+    }
+    const d = RS.scheduleChangeDecision(curList, nextList, { today: lt.today, takenToday: Number(lt.takenByDate[lt.today]) || 0, takenByDate: lt.takenByDate });
+    if (!d.ok) throw Object.assign(new Error('receipt_schedule_locked'), { scheduleLock: d });
+  };
+}
+/** 훅 둘을 차례로(앞이 던지면 뒤는 안 돈다). 하나도 없으면 null(종전 바이트 그대로). */
+function _chainBefore(...fns) {
+  const list = fns.filter(Boolean);
+  if (!list.length) return null;
+  return async (client, locked) => { for (const f of list) await f(client, locked); };
 }
 function _receiptLockBody(cur, lk, { pending = false } = {}) {
   const { receiptLockMessage } = require('../utils/receiptPool');
@@ -1017,7 +1069,10 @@ function _withNewReceipts(currentJson, nextJson) {
     const nxt = JSON.parse(typeof nextJson === 'string' ? nextJson : JSON.stringify(nextJson));
     const ci = cur.findIndex(p => p && typeof p === 'object' && !p.closed), ni = nxt.findIndex(p => p && typeof p === 'object' && !p.closed);
     if (ci < 0 || ni < 0) return null;
-    cur[ci] = { ...cur[ci], receipt: { ...(cur[ci].receipt || {}), receipts: nxt[ni].receipt.receipts }, base: { ...(cur[ci].base || {}), count: nxt[ni].base && nxt[ni].base.count } };
+    const _recv = { ...(cur[ci].receipt || {}), receipts: nxt[ni].receipt.receipts };
+    // ★ 결정 485 — 일정은 영수증 말고 「잠긴 칸」 비교에서 뺀다(일정 변경은 일정 판정이 따로 본다 — 붙이기·빼기와 같은 저장에 섞여도 영수증 목록만 맞춘 비교가 되게)
+    if (Object.prototype.hasOwnProperty.call(nxt[ni].receipt, 'schedule')) _recv.schedule = nxt[ni].receipt.schedule; else delete _recv.schedule;
+    cur[ci] = { ...cur[ci], receipt: _recv, base: { ...(cur[ci].base || {}), count: nxt[ni].base && nxt[ni].base.count } };
     return JSON.stringify(cur);
   } catch (_) { return null; }
 }
@@ -1084,6 +1139,7 @@ async function _receiptAppendStep({ current, b, optionsJson, lk }) {
 async function _receiptEditFail(e, res, sourceReviewOrderId, source) {
   if (e && e.receiptRace) return await _sourceRevisionRaceResponse(res, sourceReviewOrderId, source);
   if (e && e.receiptEdit) return res.status(e.status || 409).json({ ok: false, code: e.code, error: e.message, ...(e.extra || {}) });
+  if (e && e.scheduleLock) return res.status(409).json(require('../utils/receiptSchedule').scheduleLockBody(e.scheduleLock, e.workOrderId ? { work_order_id: e.workOrderId } : {}));   // ★ 결정 485 — 잠근 뒤 재확인이 일정 변경을 거절
   return null;
 }
 /** 커밋 뒤 — 작업표 장부 다시 만들기(실패는 경고만 · 덧붙이기·빼기는 이미 확정) + 응답에 싣는 사람이 읽는 안내(파일 번호 없음). */
@@ -1513,6 +1569,8 @@ async function _intakeSourceBidir(res, { b, source, current, optionsJson, delive
     modeCapable: !!(bid && (bid.mode === 1 || bid.mode === true || bid.mode === '1')),
     // ★ 결정 392(R1): 구매수량 단계 고치기도 그것을 아는 창만(리뷰웹 판정 칸 qty_tiers_edit 를 받은 창 — 옛 창은 단계를 저장본으로 고정해 보낸다 · 보내면 종전 409)
     tiersCapable: !!(bid && (bid.tiers === 1 || bid.tiers === true || bid.tiers === '1')),
+    // ★ 결정 485: 영수증 참여 일정도 그것을 아는 창만(옛 창은 낡은 사본의 일정을 다시 보낸다 — 위에서 이미 기존 일정으로 바꿔 넣었다 · 일정이 바뀌면 이 표시가 있어야 고친다)
+    scheduleCapable: !!(bid && (bid.receipt_schedule === 1 || bid.receipt_schedule === true || bid.receipt_schedule === '1')),
     managerRepairValue: !_sourceManagerCapability(b) && _hasExplicitWorkManager(b) ? pickWorkManager(b) : undefined,
     preHook: _sourceRevisionPreHook(source),
     receiptRun: receiptRun && receiptRun.bidir ? receiptRun : null,   // ★ 결정 444(6b-2) — 영수증 덧붙이기·빼기는 같은 실행부를 공유 저장 트랜잭션 안에서 부른다
@@ -1595,6 +1653,10 @@ async function _intakeSourceRevisionHandler(req, res, next) {
     }
     // ★★ 결정 420 Q2 — 영수증리뷰: 모집 인원·상품 인원 = 붙인 영수증 장수(옵션 읽기·잠금 비교 전).
     _followReceiptRecruit(b);
+    {   // ★ 결정 485 — 참여 일정(receipt.schedule) 모양이 틀리면 저장 전에 거절한다(영수증 오더만 · 일정 키가 없으면 종전 그대로)
+      const bad = _receiptScheduleShapeError(b.work_kind, b.product_options_json !== undefined ? _requestOptionsJson(b) : '');
+      if (bad) return res.status(400).json({ ok: false, code: bad.code, error: bad.message });
+    }
     try {
       assertSupportedWorkboardSchemaVersion(source.workboardSchemaVersion);
     } catch (err) {
@@ -1631,6 +1693,15 @@ async function _intakeSourceRevisionHandler(req, res, next) {
     } catch (err) {
       if (err instanceof ProductOptionsError) return res.status(400).json({ ok: false, code: err.code, error: err.message });
       throw err;
+    }
+    /* ★★ 결정 485 — 「모름 = 유지」: 일정 키가 없는 저장(일정을 모르는 옛 인트라넷)은 기존 일정을 지우지 않는다.
+       연결(bidir) 오더는 **새 창 표시(`bidir.receipt_schedule`)가 있는 창의 일정만** 받는다 — 표시 없는 옛 창이 낡은 사본의 일정을 보내도 무시하고 기존 일정을 보존한다.
+       빈 배열 = 「지움」(그래도 지난 날이 있으면 아래 판정이 잠근다). */
+    if (optionsJson && require('../utils/workKind').isReceiptKind(current.work_kind)) {
+      const _sb = (b.bidir && typeof b.bidir === 'object' && !Array.isArray(b.bidir)) ? b.bidir : null;
+      const _scheduleMark = !!(_sb && (_sb.receipt_schedule === 1 || _sb.receipt_schedule === true || _sb.receipt_schedule === '1'));
+      const carried = require('../utils/receiptSchedule').carryScheduleForward(current.product_options_json, optionsJson, { applyIncoming: _scheduleMark || current.bidir_state !== 'on' });
+      if (carried.kept) { optionsJson = carried.json; logger.info(`[order/receipt-schedule] ${current.id} 일정 키 없음/옛 창 — 기존 일정 유지`); }
     }
     const deliveryType = _canonicalDeliveryType(b.delivery_type, b.courier_proxy);
     const courierProxy = _courierProxyFromDelivery(deliveryType, b.courier_proxy);
@@ -1720,11 +1791,21 @@ async function _intakeSourceRevisionHandler(req, res, next) {
     /* ★★ 영수증리뷰(결정 438 · 완화 금지) — 영수증 묶음·작업표 줄이 깔린 오더는 매장 이름·리뷰 마감·이미 붙인 영수증·매장 구성을 원본에서 바꾸지 않는다
        (예약 잠금 바로 뒤 · 종류 바꾸기·작업담당·양방향 분기보다 **앞** — 연결 오더도 여기서 멈추고 원본 번호가 오르지 않는다 · 쓰기 0). */
     let receiptRun = null;   // ★ 결정 444(6b) — 영수증 덧붙이기·빼기 실행 준비(쓰기는 아래 원본 수정 트랜잭션 안에서)
+    let scheduleRun = null;  // ★ 결정 485 — 참여 일정을 바꾸는 저장의 「잠근 뒤 재확인」 훅(종전 길 전용 · 연결 오더는 공유 저장이 같은 판정을 한다)
     if (await _receiptPoolLocked(current)) {
-      let lk = _receiptLockedFields(current, b, optionsJson);
+      const _sched = await _scheduleEditOpts(current, optionsJson);   // 일정이 안 바뀌면 DB 를 읽지 않는다
+      let lk = _receiptLockedFields(current, b, optionsJson, { schedule: _sched });
       // 빼기 후보 = 「아직 아무에게도 안 간 영수증」 목록(후보일 뿐 — 실행부가 잠근 뒤 다시 읽는다). 조회 실패(null) = 빼기 잠금(fail-closed).
       if (lk.receipt.includes('receipts_removed') && !lk.fields.length) {
-        lk = _receiptLockedFields(current, b, optionsJson, { unassignedFileIds: await require('../services/receiptPool.service').unassignedFileIds(pool, current.id) });
+        lk = _receiptLockedFields(current, b, optionsJson, { unassignedFileIds: await require('../services/receiptPool.service').unassignedFileIds(pool, current.id), schedule: _sched });
+      }
+      /* ★★ 결정 485(사용자 확정 Q5) — 일정 변경이 잠겼으면 **전용 409**(code receipt_schedule_locked · reason · date · taken · 사람 문장 · 쓰기 0 · 원본 번호 그대로).
+         다른 잠금(매장 이름·마감 일수 등)이 같이 걸렸으면 종전 잠금 문장이 먼저다(일정 사유는 그것을 되돌린 뒤 다시 저장하면 나온다). */
+      if (lk.scheduleLock && !lk.fields.length && !lk.invalid.length && lk.receipt.every(k => k === 'schedule') && !_receiptHasChange(lk)) {
+        return res.status(409).json(require('../utils/receiptSchedule').scheduleLockBody(lk.scheduleLock, { work_order_id: current.id }));
+      }
+      if (!_receiptLockHit(lk) && require('../utils/receiptSchedule').scheduleKeyDiffers(current.product_options_json, optionsJson)) {
+        scheduleRun = { beforeUpdate: _scheduleBeforeUpdate(optionsJson), columns: new Set(['product_options_json']) };
       }
       /* ★★ 결정 459(A-4-3 · 스위치 receipt_admin_edit 가 켜진 동안만) — 영수증 목록이 요청에 실리는 저장인데 새 창 표시(bidir.receipts)가 없으면 거절한다.
          옛 창은 리뷰웹이 바꾼 영수증 목록을 따라오지 못한 사본으로 열려, 그대로 받으면 「관리자가 붙인 영수증을 조용히 뺀다」. 글 칸만 고친 저장·스위치 off 는 영향 0. */
@@ -1808,7 +1889,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
     // 접수 뒤에도 고칠 수 있는 칸(안내 문구·사진·이름)만 바뀐 요청이면 그 칸만 갱신한다.
     // 계약 후속 매칭(바뀐 내용 0)도 같은 경로다 — 잠긴 칸에는 어느 쪽도 손대지 못한다.
     // ★ 결정 444 — 영수증 덧붙이기·빼기가 판정을 통과했으면(receiptRun) 영수증 목록(상품 구성)·모집 인원은 이 저장이 바꾸는 칸이다(그 밖 잠긴 칸은 위 단계가 이미 막았다).
-    const _rcCols = receiptRun ? receiptRun.columns : null;
+    const _rcCols = receiptRun ? receiptRun.columns : (scheduleRun ? scheduleRun.columns : null);   // 결정 485 — 일정만 바꾸는 저장도 상품 구성 칸을 쓴다(잠근 뒤 재확인 훅이 지킨다)
     const blockedChanges = contentChanges.filter(column =>
       !_sourceEditAllowedAfterAccept(column, current, optionsJson) && !(_rcCols && _rcCols.has(column)));
     const partialEdit = contractMatchAllowed && blockedChanges.length === 0;
@@ -1892,7 +1973,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
       const managerValue = _hasExplicitWorkManager(b) ? pickWorkManager(b) : undefined;
       let matched;
       try {
-        ({ rows: matched } = await _sourceUpdateWithManagerRepair(sql, params, { current, managerValue, beforeUpdate: receiptRun ? receiptRun.beforeUpdate : null, afterUpdate: receiptRun ? receiptRun.afterUpdate : null }));
+        ({ rows: matched } = await _sourceUpdateWithManagerRepair(sql, params, { current, managerValue, beforeUpdate: _chainBefore(scheduleRun && scheduleRun.beforeUpdate, receiptRun && receiptRun.beforeUpdate), afterUpdate: receiptRun ? receiptRun.afterUpdate : null }));
       } catch (e) { const failed = await _receiptEditFail(e, res, sourceReviewOrderId, source); if (failed) return failed; throw e; }
       let linked = matched[0];
       // ★ 1단계: 읽은 뒤 그 사이 다른 요청이 번호를 올렸다 — 0행을 성공으로 접지 않는다(완화 금지).
@@ -2040,7 +2121,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
         currentRevision,                                   // $45 ★ 1단계: 읽은 번호 그대로일 때만 쓴다
         b.required_delivery_memo === undefined ? null : _requiredMemo(b.required_delivery_memo),   // $46 결정 287
         _shipCouponForStore(b).shipping_fee_type, _shipCouponForStore(b).shipping_fee, _shipCouponForStore(b).agreed_coupon,   // $47~$49 결제금액 규칙
-      ], { current, managerValue, beforeUpdate: receiptRun ? receiptRun.beforeUpdate : null, afterUpdate: receiptRun ? receiptRun.afterUpdate : null })); }
+      ], { current, managerValue, beforeUpdate: _chainBefore(scheduleRun && scheduleRun.beforeUpdate, receiptRun && receiptRun.beforeUpdate), afterUpdate: receiptRun ? receiptRun.afterUpdate : null })); }
     catch (e) { const failed = await _receiptEditFail(e, res, sourceReviewOrderId, source); if (failed) return failed; throw e; }
     let updated = rows[0];
     if (!updated) return await _sourceRevisionRaceResponse(res, sourceReviewOrderId, source);
@@ -2124,9 +2205,13 @@ router.get('/intake/source/:sourceReviewOrderId/shared', async (req, res, next) 
     ]);
     /* ★ 영수증리뷰 — 영수증별 「리뷰어에게 갔다/안 갔다」(인트라넷 원본 수정 창이 ✕ 대신 「리뷰어에게 감」을 보이게). 판정 = receiptPool.service(receiptTakenSql 한 곳).
        영수증 오더만 · 연결(bidir) 여부와 무관 · 조회 실패 = 칸 없음(모른다 — 「안 갔다」로 꾸미지 않는다). 표시는 편의일 뿐 최종 문은 저장 때 빼기 실행부 409. */
-    const receiptStatus = require('../utils/workKind').normalizeWorkKind(rows[0].work_kind) === 'receipt'
+    const _isReceiptOrder = require('../utils/workKind').normalizeWorkKind(rows[0].work_kind) === 'receipt';
+    const receiptStatus = _isReceiptOrder
       ? await require('../services/receiptPool.service').receiptTakenStatusForWorkOrder(pool, rows[0].id)
       : null;
+    /* ★ 결정 485 — 참여 일정: 인트라넷 수정 창이 지난 날·오늘 칸을 잠금 표시하는 재료(`receipt.schedule` · `schedule_taken`(오늘·지난 날만) · `schedule_today`(서버 한국 오늘)).
+       참여 수를 못 읽으면 taken·today 칸을 싣지 않는다(「모른다」를 0 으로 꾸미지 않는다 — 인트라넷은 잠금 표시 없이 서버 409 에 맡긴다). 일정이 없으면 칸 없음. */
+    const receiptSchedule = _isReceiptOrder ? await require('../services/receiptPool.service').scheduleSnapshotForWorkOrder(pool, rows[0]) : null;
     res.json({
       ok: true,
       work_order_id: rows[0].id,
@@ -2154,8 +2239,9 @@ router.get('/intake/source/:sourceReviewOrderId/shared', async (req, res, next) 
       /* ★ 결정 392(R1) — 이 오더에서 구매수량 단계를 고칠 수 있나(신청 0·채운 줄 0 … · 저장 때 같은 함수가 잠금 안에서 다시 본다).
          단계 고치기를 아는 창(caps=tiers)만 계산한다 — 옛 창은 칸 없음(null) = 인트라넷이 종전 잠금으로 읽는다. */
       qty_tiers_edit: qtyTiersEdit,
-      capabilities: { bidir_v1: true, keep_names: true, manager: managerCapable, tiers: true },
+      capabilities: { bidir_v1: true, keep_names: true, manager: managerCapable, tiers: true, receipt_schedule: true },
       ...(receiptStatus ? { receipt_status: receiptStatus } : {}),
+      ...(receiptSchedule ? { receipt: receiptSchedule } : {}),
     });
   } catch (err) {
     next(err);
