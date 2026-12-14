@@ -132,7 +132,9 @@
     if (!ov) { ov = document.createElement('div'); ov.id = 'oaOv'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-labelledby', 'oaTitle'); document.body.appendChild(ov); bind(ov); }
     var nb = (notifSupported() && Notification.permission === 'default')
       ? '<button type="button" class="oa-nb" data-n="1">컴퓨터 알림 켜기 — 다른 창을 보고 있어도 알려줘요</button>' : '';
-    ov.innerHTML = '<div class="oa-box"><div class="oa-hd"><h2 id="oaTitle">상품 품절 알림</h2>' +
+    // 결정 485: 일정 미달 알림만 떠 있으면 제목도 그 일로(「상품 품절」이라 부르면 엉뚱한 일로 읽힌다). 섞여 있으면 종전 제목.
+    var hd = list.every(function (it) { return it.kind === 'receipt_short'; }) ? '참여 일정 미달 알림' : '상품 품절 알림';
+    ov.innerHTML = '<div class="oa-box"><div class="oa-hd"><h2 id="oaTitle">' + hd + '</h2>' +
       '<button type="button" class="oa-x" data-x="1" aria-label="닫기">✕</button></div>' +
       '<p class="oa-lead">관리자 모두에게 보이는 알림이에요. 한 분이 처리하면 모두의 화면에서 사라져요.</p>' +
       '<div class="oa-list">' + list.map(itemHtml).join('') + '</div>' +
