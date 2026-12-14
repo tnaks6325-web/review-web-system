@@ -866,7 +866,9 @@ module.exports = {
   poolForTab, poolCounts, fileForRow, verifyRowsMatchPool, repairPoolIfMissing, sendReceiptImage,
   // 3단계(결정 434)
   receiptTakenSql, freeCountsForTab, loadFreeByCampaign, pickReceiptInTx,
-  loadScheduleByCampaign, scheduleTakenByDate, scheduleSnapshotForWorkOrder, lockedScheduleTakenInTx,   // 결정 485 — 참여 일정 joinDatesFor, placeInfoForTab, payoutInfoForTabs,
+  // 결정 485 — 참여 일정(그날 참여 한도)
+  loadScheduleByCampaign, scheduleTakenByDate, scheduleSnapshotForWorkOrder, lockedScheduleTakenInTx,
+  joinDatesFor, placeInfoForTab, payoutInfoForTabs,
   bindReceiptForApply, poolForApplication, receiptPublicView, reviewerSeatView, markReviewedRow, markReceiptReviewedInTx,
   // 6a(결정 438) — 현금영수증을 켤 수 없다(Q8)
   cashReceiptBlocked, CASH_RECEIPT_BLOCK,

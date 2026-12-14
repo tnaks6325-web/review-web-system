@@ -96,7 +96,8 @@
   }
 
   function itemHtml(it, i) {
-    if (it.kind === 'receipt_out' || it.kind === 'receipt_short') return receiptOutHtml(it, i);   // 결정 485 — 일정 미달도 같은 틀(서버 notice 그대로 · [확인했어요]만)
+    if (it.kind === 'receipt_out') return receiptOutHtml(it, i);
+    if (it.kind === 'receipt_short') return receiptOutHtml(it, i);   // 결정 485 — 일정 미달도 같은 틀(서버 notice 그대로 · [확인했어요]만)
     var auto = it.kind === 'auto_paused';
     var tag = auto ? '<span class="oa-tag auto">자동으로 멈춤 · 신고 ' + (it.reportCount | 0) + '명</span>'
       : '<span class="oa-tag">품절 신고 ' + (it.reportCount | 0) + '명</span>';

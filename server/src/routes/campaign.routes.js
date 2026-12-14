@@ -2520,6 +2520,15 @@ const _RECEIPT_APPLY_MSG = {
   schedule_ended: '참여 일정이 모두 끝났어요.',
   receipt_schedule_unknown: '참여 일정을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',
 };
+/** ★ 영수증 신청 거절 사유·문구 한 곳(결정 434 · 485) — 영수증이 아니면 호출하지 않는다. 열려 있으면 null.
+ *  · soft_full + receipt_schedule_unknown(결정 485): 일정을 못 읽음 = 닫힘 — 「영수증이 다 나간 것」과 문구가 다르다
+ *  · soft_full 그 밖: 영수증 다 나감 = 「마감」(결정 434) · 일정 상태(rest_day·receipt_day_full·schedule_ended): 서버 상태 사유 그대로 */
+function _receiptApplyRefusal(st) {
+  if (st.state === 'soft_full') return st.stateReason === 'receipt_schedule_unknown'
+    ? { reason: 'receipt_schedule_unknown', error: _RECEIPT_APPLY_MSG.receipt_schedule_unknown }
+    : { reason: 'receipt_sold_out', error: _RECEIPT_APPLY_MSG.receipt_sold_out };
+  return _RECEIPT_APPLY_MSG[st.stateReason] ? { reason: st.state, error: _RECEIPT_APPLY_MSG[st.stateReason] } : null;
+}
 const _BOOKING_DATE_MSG = {
   booking_date_required: '방문할 날짜를 먼저 골라 주세요.',
   booking_date_invalid: '날짜를 읽지 못했어요. 새로고침 후 다시 골라 주세요.',
@@ -2692,9 +2701,7 @@ async function _applyParticipation(req, res, next, campPre) {
     const st = computeCampaignState(camp, stateCounts, now, activeSchedule);
     if (st.state !== 'open') {
       await client.query('ROLLBACK');
-      if (receiptApply && st.state === 'soft_full' && st.stateReason === 'receipt_schedule_unknown') return res.status(409).json({ ok: false, reason: 'receipt_schedule_unknown', state: st, error: _RECEIPT_APPLY_MSG.receipt_schedule_unknown });   // ★ 결정 485 — 일정을 못 읽음 = 닫힘(영수증이 다 나간 것이 아니다 — 문구가 다르다)
-      if (receiptApply && st.state === 'soft_full') return res.status(409).json({ ok: false, reason: 'receipt_sold_out', state: st, error: _RECEIPT_APPLY_MSG.receipt_sold_out });   // ★ 결정 434 — 영수증 다 나감 = 「마감」
-      if (receiptApply && _RECEIPT_APPLY_MSG[st.stateReason]) return res.status(409).json({ ok: false, reason: st.state, state: st, error: _RECEIPT_APPLY_MSG[st.stateReason] });   // ★ 결정 485 — 일정: 오늘은 참여일이 아님(rest_day) · 오늘 한도 참(receipt_day_full) · 일정 끝(schedule_ended)
+      const rr = receiptApply && _receiptApplyRefusal(st); if (rr) return res.status(409).json({ ok: false, reason: rr.reason, state: st, error: rr.error });   // 영수증 거절 사유·문구 = _receiptApplyRefusal 하나
       return res.status(409).json({ ok: false, reason: st.state, state: st, error: '지금은 신청할 수 없습니다.' });
     }
     // ★★ 결정 259: 공고 전체 품절 멈춤 — 상태 엔진은 그대로 두고(하루 인원·앞날 예상 불변) **새 신청만** 여기서 막는다.

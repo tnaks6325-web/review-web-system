@@ -4054,15 +4054,15 @@ function _rfSchedCss() {
   st.id = "rfSchedCss";
   st.textContent = ".rsc{display:grid;gap:6px;max-width:420px;padding:8px;border:.5px solid #e5e7eb;border-radius:10px;background:#f7f8fa;font-size:13px;color:#1c1c1e}"
     + ".rsc-m{font-weight:600;font-size:13px}.rsc-g{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;min-width:0}"
-    + ".rsc-dow{text-align:center;font-size:11px;line-height:18px;color:#6b7280}.rsc-dow.s{color:#d92d20}.rsc-dow.t{color:#0062cc}"
+    + ".rsc-dow{text-align:center;font-size:11px;line-height:18px;color:#6b7280}.rsc-dow.s{color:#d92d20}.rsc-dow.t{color:#0066cc}"
     + ".rsc-b{height:38px}.rsc-c{position:relative;height:38px;min-width:0;border-radius:7px;background:#fff;box-shadow:0 0 0 .5px #d1d5db;display:flex;flex-direction:column;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}"
     + ".rsc-c .n{display:grid;place-items:center;min-width:16px;height:16px;border-radius:8px;font-size:12px;line-height:16px;padding:0 2px}"
     + ".rsc-c .k{font-size:11px;font-weight:600;line-height:13px;white-space:nowrap}"
     + ".rsc-c.on{background:#007aff;color:#fff;box-shadow:0 1px 2px rgba(0,60,140,.35)}"
-    + ".rsc-c.today .n{box-shadow:inset 0 0 0 1.5px #007aff;color:#0062cc;font-weight:700}.rsc-c.on.today .n{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.9);color:#fff}"
+    + ".rsc-c.today .n{box-shadow:inset 0 0 0 1.5px #007aff;color:#0066cc;font-weight:700}.rsc-c.on.today .n{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.9);color:#fff}"
     + ".rsc-c.past{background:transparent;box-shadow:none;color:#9ca3af}.rsc-c.past.on{background:#e8e8ed;color:#4b5563}"
     + ".rsc-c .lk{position:absolute;right:3px;top:3px;width:9px;height:9px;color:#6b7280}"
-    + ".rsc-sum{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}.rsc-sum .t{color:#0062cc}"
+    + ".rsc-sum{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}.rsc-sum .t{color:#0066cc}"
     + ".rsc-note{margin:0;font-size:11px;line-height:1.45;color:#6b7280}.rsc-note b{color:#1c1c1e}"
     + "@media(max-width:480px){.rsc-c,.rsc-b{height:36px}}";
   document.head.appendChild(st);
