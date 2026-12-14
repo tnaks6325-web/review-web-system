@@ -14,6 +14,7 @@
   <script src="js/drive-thumb.js"></script>
   <script src="js/campaign-cards.js?v=20261209-failtext"></script>
   <script src="js/campaign-workdetail.js"></script>
+  <script src="js/layout-settle.js?v=20261208-settle"></script>
   <script src="js/reviewer-sheet-back.js?v=20261128-kst-back"></script>
   <style>
     :root{ --p:#3182f6; --p-light:#e8f1fe; --p-dark:#1b64da; --ok:#12b886; --ok-light:#D1FAE5;
@@ -2795,6 +2796,30 @@ function _reconnectNow(){ if(!document.hidden && $('vReconnect').style.display !
 document.addEventListener('visibilitychange', _reconnectNow);
 window.addEventListener('online', _reconnectNow);
 
+/* ★ 결정 487 — 참여한 뒤 화면 덜컹 밀림(CLS): 작업 카드의 가이드 사진은 크기 정보가 없어, 늦게 도착하면 카드가 수백 px 늘어나며
+   이미 보이던 아래 칸(구매양식 칸 #orderBox·참여 취소 버튼)을 통째로 밀었다(운영 #orderBox 0.677).
+   고침 = 사진이 다 뜰 때까지(최대 2.5초) 이 화면의 칸(#vJoined .sec)을 「자리 그대로」(visibility) 가렸다가 함께 보인다(js/layout-settle.js 한 벌 재사용).
+   · 최종 화면 불변(클래스 하나 · 높이·여백·display 0 변경) · 사진이 없거나 이미 도착했거나 접힌 줄 안이면 가림 0(종전 경로 그대로)
+   · fail-open: 사진 오류 = 끝남 · 2.5초 제한 · 도우미 없음 = 가림 0 · 요청 수 불변(이미 요청한 사진의 load/error 를 듣기만 한다) */
+function _imgSettled(img){
+  return new Promise(res => {
+    const done = () => { img.removeEventListener('load', done); img.removeEventListener('error', onErr); res(); };
+    // 오류 직후 사진 사다리(drive-thumb onerror)가 다른 주소로 다시 받기 시작했으면 complete=false — 그건 끝이 아니다. 다음 load/error 를 더 기다린다(2.5초 상한).
+    const onErr = () => { setTimeout(() => { if(img.complete) done(); }, 0); };
+    img.addEventListener('load', done); img.addEventListener('error', onErr);
+    if(img.complete) done();
+  });
+}
+function _holdJoinedForPhotos(){
+  if(!window.RhSettle) return;   // 도우미(옛 캐시) 없음 = 가림 0 = 종전 그대로
+  const wd = $('wdCards'), sec = $('vJoined') && $('vJoined').querySelector('.sec');
+  if(!wd || !sec) return;
+  const waits = Array.prototype.slice.call(wd.querySelectorAll('img'))
+    .filter(i => !i.complete && !i.closest('details:not([open])'))   // 이미 도착한 사진·접힌 줄 안 사진(안 보이니 밀지도 않음)은 기다리지 않는다
+    .map(_imgSettled);
+  if(waits.length) window.RhSettle.holdUntil(sec, waits, 2500);
+}
+
 /** 참여 후(작업가이드) 화면 렌더 — 리뷰어(홀드 있음)와 관리자 미리보기(hold=null) 공용.
  *  ★ 렌더 내용은 양쪽 동일. 다른 것은 구매양식 iframe 파라미터와 폴링 여부뿐. */
 function _renderJoinedView(j, h){
@@ -2818,6 +2843,7 @@ function _renderJoinedView(j, h){
       requiredDeliveryMemo: j.requiredDeliveryMemo,   // ★ 결정 386: 필수 배송메세지 카드(없으면 카드 없음)
       qty: j.qty,                   // ★ 결정 289: 고른 개수 단계 — 상품 카드 결제금액을 그 단계 금액으로(1개 금액과 둘로 갈리지 않게)
     }, { showOption: false, apiBase: API_BASE_URL, showInflow: !j.qnaSlot && ((!j.bookingSlot && !j.receiptSeat) || j.inflowType === 'guide'), showProduct: !j.qnaSlot && !j.bookingSlot && !j.receiptSeat, layout: 'v18' });
+    try{ _holdJoinedForPhotos(); }catch(_){}   // ★ 결정 487 — 가이드 사진이 뜰 때까지 아래 칸을 자리 그대로 가림(최대 2.5초 · 실패해도 그냥 보임)
     // 💬 321: Q&A 공고는 구매양식(iframe) 대신 문의 카드 — 구매가 없다
     const _qna = !!j.qnaSlot;
     const _bk = !!j.bookingSlot;   // 📅 409: 예약 공고는 구매양식 대신 예약 카드(예약내역 → 방문 뒤 리뷰 캡처)
