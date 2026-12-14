@@ -522,6 +522,27 @@ function startCronJobs() {
     setTimeout(() => { void runFreeze('startup'); }, 60 * 1000).unref?.();
   }
 
+  // ── 영수증리뷰 참여 일정 미달 알림(결정 485 · 사용자 확정 Q3): 한국시간 자정 직후 + 매시간 따라잡기 + 서버 켜진 뒤 1분 ──
+  //   그날이 끝난 뒤 일정 건수보다 참여가 적으면 날짜마다 **한 번만** 담당자 알림을 연다(이미 열었거나 확인으로 닫았으면 다시 안 만든다 — 판정이 같은 날 여러 번 돌아도 안전).
+  //   끄기 = Railway `RECEIPT_SCHEDULE_ALERT_CRON=0`. 실패는 삼킨다(참여·상태 판정과 무관).
+  if (process.env.RECEIPT_SCHEDULE_ALERT_CRON !== '0') {
+    let rsaRunning = false;
+    const runShort = async (by) => {
+      if (rsaRunning) return;
+      rsaRunning = true;
+      try {
+        const { withJobLock } = require('../utils/jobLock');
+        const r = await withJobLock('receipt_schedule_shortfall', () => require('../services/campaignOptionPause.service').sweepReceiptShortfalls({ pool }));
+        if (r && r.opened) logger.info(`[CRON-ReceiptShortfall:${by}] 미달 알림 ${r.opened}건 열림`);
+      } catch (err) {
+        logger.error(`[CRON-ReceiptShortfall:${by}] error: ${err.message}`);
+      } finally { rsaRunning = false; }
+    };
+    cron.schedule(process.env.RECEIPT_SCHEDULE_ALERT_SCHEDULE || '3 0 * * *', () => { void runShort('midnight'); }, { timezone: 'Asia/Seoul' });
+    cron.schedule('17 * * * *', () => { void runShort('hourly'); }, { timezone: 'Asia/Seoul' });
+    setTimeout(() => { void runShort('startup'); }, 60 * 1000).unref?.();
+  }
+
   // ── 완료된 큐 항목 정리: 매일 새벽 3시 (24시간 이상 경과) ──
   cron.schedule('0 3 * * *', async () => {
     try {

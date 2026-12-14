@@ -528,6 +528,12 @@ function computeCampaignState(c, counts, now = new Date(), schedule = null) {
     counts = { ...counts, plans: null, tableTodayFilled: undefined, tableTodayQuota: undefined,
       tableTodaySubmitted: undefined, tableTodayActiveHolds: undefined };
   }
+  /* ★★ 결정 485(사용자 확정 2026-12-14) — 영수증 공고의 **참여 일정(receipt.schedule)**: 그날 참여 한도. 결정 434 의 「날짜 재료를 판정에 넣지 말 것」은 그대로다 —
+       여기서 읽는 것은 오더 계약의 일정 하나뿐이고(참여일자 칸·작업표·날짜별 계획·오늘 채움은 위에서 비운 그대로 · 시트 일정도 아래에서 비운다),
+       그날 참여 수는 영수증 표 참여일 + 살아 있는 신청(receiptTakenSql)이다. 일정이 없으면(receiptSchedule 없음) 종전 분기 그대로. */
+  const rsc = isReceipt && counts.receiptSchedule ? counts.receiptSchedule : null;
+  const rscOk = !!(rsc && !rsc.unknown && Array.isArray(rsc.list) && rsc.list.length);
+  if (rsc) schedule = null;
   if (isBooking) {
     counts = { ...counts, plans: null, tableTodayFilled: undefined, tableTodayQuota: undefined,
       tableTodaySubmitted: undefined, tableTodayActiveHolds: undefined };
@@ -598,11 +604,13 @@ function computeCampaignState(c, counts, now = new Date(), schedule = null) {
   const confirmedTodayCount = Number.isFinite(tableTodayFilled)
     ? Math.max(todaySubmitted, Math.max(0, tableTodayFilled))
     : todaySubmitted;
-  const todayCount = confirmedTodayCount + todayActiveHolds;
+  // ★ 결정 485 — 일정이 있는 영수증 공고의 「오늘 참여 수」 = 영수증 표 참여일이 오늘이고 지금 살아 있는 영수증 수(신청 시각·작업표가 아니라 참여 순간 새긴 값)
+  const todayCount = rscOk ? Math.max(0, Number(rsc.takenToday) || 0) : confirmedTodayCount + todayActiveHolds;
+  const rscCap = rscOk ? (Number(require('../utils/receiptSchedule').scheduleMap(rsc.list)[todayStr]) || 0) : 0;   // 오늘 일정 건수(없는 날 0)
   /* ★ 결정 409 — 예약 공고의 「오늘 정원」 = 오늘 쓴 수 + 고를 수 있는 남은 자리(남은 자리가 있으면 열림 · 0이면 아래에서 soft_full).
        하루 인원·이월·시트 일정 정원은 쓰지 않는다(날짜별 인원은 자리표가 정한다). */
   const quota = isBooking ? todayCount + Math.max(0, counts.bookingFree)
-    : isReceipt ? todayCount + Math.max(0, counts.receiptFree)   // ★ 결정 434 — 오늘 쓴 수 + 남은 영수증(하루 인원·이월 없음)
+    : isReceipt ? (rscOk ? Math.min(rscCap, todayCount + Math.max(0, counts.receiptFree)) : todayCount + Math.max(0, counts.receiptFree))   // ★ 결정 434 — 오늘 쓴 수 + 남은 영수증(하루 인원·이월 없음) · 결정 485 — 일정이 있으면 그날 한도로 더 줄인다
     : quota0;
   const opensAt = kstTodayAt(c.window_start, now);
   const closesAt = kstTodayAt(c.window_end, now);
@@ -760,9 +768,33 @@ function computeCampaignState(c, counts, now = new Date(), schedule = null) {
        홀드가 만료·취소되면 자리가 다시 나 저절로 열린다(영속하지 않음). */
   if (isBooking && !(counts.bookingFree > 0)) return { ...payload, state: 'soft_full', stateReason: 'booking_full' };
   /* ★ 결정 434 — 영수증 공고는 남은 영수증이 없으면 「마감」(soft_full · 「내일 다시 오픈」 아님). 리뷰 전 취소·만료로 영수증이 돌아오면 저절로 열린다. */
-  if (isReceipt && !(counts.receiptFree > 0)) return { ...payload, state: 'soft_full', stateReason: 'receipt_full' };
+  if (isReceipt && !(counts.receiptFree > 0)) return { ...payload, state: 'soft_full', stateReason: 'receipt_full' };   // ★ 결정 485 Q2 — 일정이 남아 있어도 영수증이 떨어지면 막힘(종전 그대로 · 영수증 우선)
+  if (rsc) {
+    const RS = require('../utils/receiptSchedule');
+    // 일정이 있다고 했는데 못 읽음(모양 오류·오더 못 찾음·조회 실패) = 닫힘(fail-closed) — 한도를 모르는 채 열어 두지 않는다. 영속하지 않으므로 읽히면 저절로 열린다.
+    if (rsc.unknown) return { ...payload, state: 'soft_full', stateReason: 'receipt_schedule_unknown' };
+    if (rscOk) {
+      const lastDay = RS.lastScheduledDate(rsc.list);
+      payload.endDate = lastDay;
+      payload.todaySlots = rscCap;
+      // 마지막 일정일이 지났다 = 일정 끝(기존 「모집 종료」 관용 · 영속하지 않음 — 담당자가 일정에 날을 더하면 다시 열린다)
+      if (todayStr > lastDay) return { ...payload, state: 'closed', stateReason: 'schedule_ended' };
+      // 오늘이 일정에 없다 = 오늘은 참여일이 아니다(기존 「휴무일 · 다음 오픈」 관용 — 다음 참여일을 싣는다)
+      if (!rscCap) {
+        const nw = RS.nextScheduledDate(rsc.list, todayStr);
+        const openIso = kstDateAtIso(nw, openMinutesFor(c));
+        return { ...payload, state: 'daily_done', stateReason: 'rest_day', nextWorkDate: nw,
+          opensAt: openIso || payload.opensAt, reopensAt: openIso || null };
+      }
+    }
+  }
 
   // 금일완료(홀드 만료 반환 시 open 복귀)
+  if (rscOk && todayCount >= quota) {   // ★ 결정 485 — 그날 한도가 찼다: 다음 오픈 = 다음 **일정일**(내일이 아닐 수 있다 · 없으면 일정 끝)
+    const nw = require('../utils/receiptSchedule').nextScheduledDate(rsc.list, todayStr);
+    const openIso = nw ? kstDateAtIso(nw, openMinutesFor(c)) : null;
+    return { ...payload, state: 'daily_done', stateReason: 'receipt_day_full', nextWorkDate: nw, reopensAt: openIso };
+  }
   if (todayCount >= quota) return { ...payload, state: 'daily_done', reopensAt: _reopenIso() };
 
   if (!allDay && t >= endMin - bufferMin) return { ...payload, state: 'cutoff' }; // 신규 신청만 차단
@@ -903,6 +935,8 @@ async function fetchCampaignCounts(pool, campaignIds, now = new Date()) {
       }
     }
   }
+  /* ★ 결정 485(PR #1956 리뷰 ①) — 이 조회가 **실패**(null · 「영수증 없음」과 다르다)하면 일정(참여 한도)도 같이 못 실린다. 영수증 공고인지 여기서는 알 수 없으니(재료가 receiptFree 하나)
+     표시는 종전 그대로 두고 `receiptUnknown` 표지만 싣는다 — 신청 처리기가 영수증 공고일 때 그 표지를 보고 잠금 안에서 닫는다(fail-closed). 영수증이 아닌 공고의 상태·동작은 불변. */
   /* ★ 결정 434: 영수증리뷰 공고의 남은 영수증 — 이 깔때기에 싣는다(목록 카드·상세·참여 게이트가 같은 수를 본다).
      쿼리 순서 계약(066)을 흔들지 않게 맨 뒤(예약 다음). 실패 = 미부착 = 종전 정원(참여는 영수증 배정이 다시 막는다). */
   const receiptMap = await require('./receiptPool.service').loadFreeByCampaign(pool, ids);
@@ -915,8 +949,21 @@ async function fetchCampaignCounts(pool, campaignIds, now = new Date()) {
         if (receiptIgnoresPlans(o)) o.plans = null;
       }
     }
-  }
+    await _attachReceiptSchedule(pool, out, ids, now);   // ★ 결정 485 — 영수증 다음 맨 뒤(066 순서 계약): 일정이 있는 영수증 공고의 그날 한도·참여 수
+  } else { for (const id of ids) { const o = out.get(id); if (o) o.receiptUnknown = true; } }   // 485 리뷰① 조회 실패 표지(위 주석)
   return out;
+}
+
+/** ★ 결정 485 — 영수증 재료가 실린 공고에만 참여 일정을 붙인다. 일정 없음 = 키를 만들지 않는다(종전 분기 그대로) · 조회 실패 = 전부 unknown(닫힘). */
+async function _attachReceiptSchedule(pool, out, ids, now) {
+  const rcIds = ids.filter(id => { const o = out.get(id); return o && receiptIgnoresPlans(o); });
+  if (!rcIds.length) return;
+  const m = await require('./receiptPool.service').loadScheduleByCampaign(pool, rcIds, now);
+  for (const id of rcIds) {
+    const o = out.get(id);
+    const v = m === null ? { unknown: true } : (m.has(String(id)) ? m.get(String(id)) : { unknown: true });
+    if (v) o.receiptSchedule = v;
+  }
 }
 
 /**

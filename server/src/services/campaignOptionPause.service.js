@@ -339,6 +339,59 @@ async function openReceiptOutAlert(campaignId, { pool: dbPool } = {}) {
   return { ok: true, opened: !!rows[0] };
 }
 
+/* ═══ ★★ 결정 485 — 영수증 참여 일정 **미달 알림**(사용자 확정 Q3: 못 채운 건수는 이월 없음 + 담당자에게 알림) ═══
+   그날이 끝난 뒤(한국시간 자정 이후 **최초 판정**) 일정 건수보다 참여가 적었으면 날짜마다 **한 번만** 연다(kind 'receipt_short' · opt_key = `short:YYYY-MM-DD:건수` · report_count = 미달 건수).
+   ★ 한 번만 = (공고, 날짜) 에 이미 알림이 **있었으면**(확인으로 닫힌 것 포함) 다시 만들지 않는다(부분 유일 색인은 열린 것만 막아서 NOT EXISTS 로 함께 지킨다).
+   ★ 닫는 쪽은 사람이 누르는 [확인했어요](`ack`)뿐 — 미달은 지난 일이라 「돌아오면 저절로 닫힘」이 없다. 공고가 보관·삭제되면 `gone` 으로 닫힌다(기존).
+   ★ 부가 신호(fail-open) — 실패는 삼키고 경고만(참여·상태 판정에 영향 0 · 다음 정기 판정이 다시 시도). 공고가 열린 날(공고 만든 날 이후)만 센다 — 공고가 없던 날은 채울 방법이 없었다.
+   판정 재료 = 오더 계약의 일정 + 영수증 표 참여일 + receiptTakenSql(날짜별 참여 수 단일 출처). 지난 14일까지만 본다(오랜 중단 뒤 한꺼번에 쏟아지지 않게). */
+const SHORTFALL_LOOKBACK_DAYS = 14;
+async function sweepReceiptShortfalls({ pool: dbPool, now = new Date() } = {}) {
+  if (!ENABLED) return { ok: true, opened: 0, skipped: 'disabled' };
+  const db = dbPool || pool;
+  const RS = require('../utils/receiptSchedule');
+  const rps = require('./receiptPool.service');
+  const kst = (d) => new Date(d.getTime() + 9 * 3600000).toISOString().slice(0, 10);
+  const today = kst(now);
+  const since = kst(new Date(now.getTime() - SHORTFALL_LOOKBACK_DAYS * 86400000));
+  let opened = 0;
+  try {
+    const { rows } = await db.query(
+      `SELECT DISTINCT ON (p.work_order_id) rc.id::text AS campaign_id, rc.title, rc.created_at AS camp_created, p.work_order_id::text AS wid, wo.product_options_json AS poj
+         FROM recruit_campaigns rc
+         JOIN receipt_pool p ON p.sheet_id = rc.linked_sheet_id AND p.tab_name = rc.linked_tab_name
+         JOIN work_orders wo ON wo.id::text = p.work_order_id::text
+        WHERE rc.status = 'active' AND rc.archived_at IS NULL AND rc.participation_mode = TRUE AND wo.deleted_at IS NULL
+          AND wo.product_options_json::text LIKE '%"schedule"%'
+        ORDER BY p.work_order_id, rc.created_at DESC`);
+    for (const r of rows) {
+      const raw = RS.readScheduleRaw(r.poj);
+      const sc = raw.found && raw.raw !== undefined ? RS.normalizeSchedule(raw.raw) : { list: [], blockers: [] };
+      if (sc.blockers.length || !sc.list.length) continue;
+      const created = r.camp_created ? kst(new Date(r.camp_created)) : '';
+      const days = sc.list.filter(x => x.date < today && x.date >= since && (!created || x.date >= created));
+      if (!days.length) continue;
+      const taken = (await rps.scheduleTakenByDate(db, [r.wid], today)).get(String(r.wid)) || {};
+      for (const day of days) {
+        const short = day.count - (Number(taken[day.date]) || 0);
+        if (short <= 0) continue;
+        const key = `short:${day.date}:${day.count}`;
+        const ins = await db.query(
+          `INSERT INTO campaign_option_alerts (campaign_id, opt_key, kind, report_count)
+           SELECT $1, $2, 'receipt_short', $3
+            WHERE NOT EXISTS (SELECT 1 FROM campaign_option_alerts WHERE campaign_id = $1 AND opt_key LIKE $4)
+           ON CONFLICT (campaign_id, opt_key) WHERE resolved_at IS NULL DO NOTHING
+           RETURNING id`, [r.campaign_id, key, short, `short:${day.date}:%`]);
+        if (ins.rows[0]) { opened++; _emit({ alertId: ins.rows[0].id, kind: 'receipt_short', campaignId: r.campaign_id }); }
+      }
+    }
+    return { ok: true, opened };
+  } catch (e) {
+    logger.warn(`[option-pause] 영수증 일정 미달 판정 실패(무시 — 다음 판정이 다시 시도): ${(e && e.message) || e}`);
+    return { ok: false, opened, error: (e && e.message) || String(e) };
+  }
+}
+
 /** 영수증 다 나감 알림 문구 — **서버가 만든다**(관리자 팝업·홈 카드가 같은 글을 그대로 그린다 · 옛 화면은 이 칸을 몰라 종전 제목으로 그린다). */
 function receiptOutNotice({ title = '', manager = '' } = {}) {
   return {
@@ -372,8 +425,19 @@ async function listOpenAlerts({ pool: dbPool } = {}) {
   const returned = [];   // 결정 438 — 영수증이 돌아와 닫는 알림
   const items = [];
   for (const r of rows) {
-    const vanished = !r.title || r.archived_at || (r.opt_key !== '' && (!r.opt_exists || String(r.opt_status || 'active') === 'closed'));
+    // ★ 결정 485 — 일정 미달 알림(opt_key = short:날짜:건수)은 상품 알림이 아니다 → 상품이 없다고 사라진 것으로 보지 않는다
+    const vanished = !r.title || r.archived_at || (r.opt_key !== '' && r.kind !== 'receipt_short' && (!r.opt_exists || String(r.opt_status || 'active') === 'closed'));
     if (vanished) { gone.push(r.id); continue; }
+    if (r.kind === 'receipt_short') {
+      const m = /^short:(\d{4}-\d{2}-\d{2}):(\d+)$/.exec(String(r.opt_key || ''));
+      items.push({
+        id: Number(r.id), campaignId: String(r.campaign_id), optKey: '', kind: 'receipt_short', reportCount: Number(r.report_count) || 0,
+        createdAt: r.created_at, updatedAt: r.updated_at, title: r.title || '', thumbnailUrl: r.thumbnail_url || '', manager: r.manager || '',
+        tabName: r.linked_tab_name || '', campaignActive: r.camp_status === 'active', paused: false, pausedReason: '', hasOptions: false, wholeCampaign: false,
+        notice: require('../utils/receiptSchedule').shortfallNotice({ title: r.title, manager: r.manager, date: m ? m[1] : '', short: Number(r.report_count) || 0, count: m ? Number(m[2]) : 0 }),
+      });
+      continue;
+    }
     if (r.kind === 'receipt_out') {
       /* ★ 결정 438 — 영수증이 돌아왔으면(리뷰 전 취소·만료·줄 삭제·덧붙이기) 알림을 닫고 목록에서 뺀다(`returned`). 남은 수 = 남은 영수증 단일 출처(freeCountsForTab).
          조회 실패 = 닫지 않는다(보이는 쪽 — 모르는 것을 「돌아왔다」로 꾸미지 않는다). 팝업·홈 카드가 이 목록 하나를 읽어 어긋남이 없다. */
@@ -439,7 +503,7 @@ async function listOpenAlerts({ pool: dbPool } = {}) {
  *   그사이 두 번째 신고로 자동 멈춤이 됐으면, 알림만 닫히고 상품은 아무도 모르게 멈춘 채 남는다.
  *   공고 행을 잠근 뒤 다시 읽고(신고 처리와 줄 세움), 종류가 안 맞으면 "상황이 바뀌었어요"로 거절한다(changed=true → 화면이 다시 읽는다).
  */
-const ACTIONS_BY_KIND = { soldout_report: ['pause', 'not_soldout'], auto_paused: ['reopen', 'keep'], receipt_out: ['ack'] };   // 결정 438 — 영수증 다 나감은 [확인했어요]만(멈추기·다시 열기 없음)
+const ACTIONS_BY_KIND = { soldout_report: ['pause', 'not_soldout'], auto_paused: ['reopen', 'keep'], receipt_out: ['ack'], receipt_short: ['ack'] };   // 결정 485 — 일정 미달도 [확인했어요]만   // 결정 438 — 영수증 다 나감은 [확인했어요]만(멈추기·다시 열기 없음)
 async function resolveAlert({ id, action, by = '', pool: dbPool } = {}) {
   const db = dbPool || pool;
   const aid = Number(id);
@@ -503,7 +567,10 @@ async function closeStaleForCampaign(client, campaignId) {
                              AND COALESCE(co.status,'active') <> 'closed')`;
   await client.query(
     `UPDATE campaign_option_alerts x SET resolved_at = NOW(), resolved_by = 'system', resolution = 'gone', updated_at = NOW()
-      WHERE x.campaign_id = $1 AND x.resolved_at IS NULL AND x.opt_key <> '' AND ${gone}`, [campaignId]);
+      WHERE x.campaign_id = $1 AND x.resolved_at IS NULL AND x.opt_key <> '' AND x.kind IS DISTINCT FROM 'receipt_short' AND ${gone}`, [campaignId]);
+  /* ★ 결정 485(PR #1956 리뷰 ②) — 일정 미달 알림(receipt_short · opt_key = short:날짜:건수)은 **상품 알림이 아니다**: 활성 옵션과 키가 안 맞는 게 정상이다.
+     여기서 「사라진 상품」으로 보고 gone 으로 닫으면 확인 없이 사라지고, 날짜마다 한 번만 만드는 규칙(NOT EXISTS) 때문에 다시 안 생긴다 — listOpenAlerts 와 같은 제외.
+     (receipt_out 은 opt_key '' 라 위 조건 `<> ''` 에서 이미 빠진다. 닫는 길은 사람이 누르는 [확인했어요]뿐.) */
   await client.query(
     `UPDATE campaign_option_soldout_reports x SET cleared_at = NOW()
       WHERE x.campaign_id = $1 AND x.cleared_at IS NULL AND x.opt_key <> '' AND ${gone}`, [campaignId]);
@@ -558,6 +625,7 @@ module.exports = {
   closeStaleForCampaign,
   listOpenAlerts,
   openReceiptOutAlert,
+  sweepReceiptShortfalls,   // 결정 485 — 영수증 일정 미달 알림(그날이 끝난 뒤 한 번)
   receiptOutNotice,
   resolveAlert,
   optionSalesForCampaign,

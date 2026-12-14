@@ -1946,6 +1946,8 @@ function _optionCountIntent(wo, mine) {
 
 /** 영수증 파일 번호 목록 → 비교용 글자(순서 무시). 응답·로그에 싣지 않는다. */
 const _receiptKey = list => [...list].map(String).sort().join('\n');
+/** 서버 기준 한국 오늘(YYYY-MM-DD) — 영수증 일정 판정용(시계를 읽는 곳을 한 군데로). */
+const rcpSvcToday = (now = new Date()) => new Date(now.getTime() + 9 * 3600000).toISOString().slice(0, 10);
 
 async function applySharedPatch(p, inTxClient = null) {
   if (String(process.env.BIDIR_HARD_OFF || '').trim() === '1') return { status: 503, body: { ok: false, code: 'bidir_off', error: '양방향 동기화가 꺼져 있습니다.' } };
@@ -2067,7 +2069,11 @@ async function applySharedPatch(p, inTxClient = null) {
     }
     /* ★★ 결정 444(6b-2) — 영수증 덧붙이기·빼기는 **공고 행보다 먼저** 탭 잠금을 잡는다(탭 → 공고 · 결정 392·439 와 같은 방향). 잠금 순서 = L1 → 작업오더 행 → 탭 → 공고 행 → 빼는 영수증 줄 →
        (별도 문장) 간 영수증 재확인 → 작업표 줄 → 공고 총원. 참여 신청은 공고 행 → 영수증 줄(SKIP LOCKED — 기다리지 않는다)이라 기다림 순환이 없다. */
-    if (receiptIntent) {
+    /* ★★ 결정 485(사용자 확정 Q5) — 영수증 **참여 일정을 바꾸는** 저장(일정을 아는 인트라넷 새 창 · 지금 일정 ≠ 보낸 일정)도 같은 자리에서 탭 잠금을 먼저 잡는다(L1 → 오더 행 → 탭 → 공고 행 …).
+       오늘·지난 날 참여 수는 이 잠금 + 공고 행 잠금을 쥔 채 **아래 판정 자리에서 다시 읽는다**(참여가 쥐는 탭 잠금까지 — 같은 날 한도와 경합 없게). 일정을 안 바꾸는 저장은 이 줄에 닿지 않는다(종전 그대로). */
+    const scheduleIntent = !inTxClient && p.origin === 'intranet' && p.scheduleCapable === true
+      && CANON.workKind(wo.work_kind) === 'receipt' && p.mine && p.mine.product_options_json !== undefined && require('../utils/receiptSchedule').scheduleKeyDiffers(wo.product_options_json, p.mine.product_options_json);
+    if (receiptIntent || scheduleIntent) {
       if (!wo.linked_tab_sheet_id || !wo.linked_tab_name) return await _abort(client, 409, { ok: false, code: 'receipt_pool_missing', error: '영수증 작업표를 찾지 못해 저장하지 않았습니다. 잠시 뒤 다시 시도해 주세요.' });
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`sheetless_worktable:${wo.linked_tab_sheet_id}:${wo.linked_tab_name}`]);
     }
@@ -2189,6 +2195,7 @@ async function applySharedPatch(p, inTxClient = null) {
       }
     }
     let receiptEdit = false;   // 결정 444(6b-2) — 이 저장이 영수증 덧붙이기·빼기를 실행하나(아래 영수증 판정이 켠다)
+    let schedOpts = null;      // 결정 485 — 일정을 고칠 수 있는 입구(인트라넷 새 창)만: { today, takenToday, takenByDate } (아래 영수증 판정이 채운다)
     /* ★★ 영수증리뷰(결정 438 · 완화 금지 · 사용자 확정 Q9) — 예약 잠금의 짝. 판정 = receiptPool.receiptAppendDecision 단일 출처(원본 수정·옛 수정·관리자 수정과 같은 함수 · 같은 문구).
        이 저장을 그대로 적용한 **다음 상태**로 비교한다(쓰기 전 · applyWrites 로 계산만). 매장 주소만 바뀐 줄에만 `receiptOk` 를 붙여 영수증 설정 칸(receipt)을 옮긴다.
        ★ 덧붙이기·「안 간 영수증 빼기」는 6a 에서 실행하지 않는다(6b) — 어느 출처로 와도 같은 「아직 못 함」 409 · receipt 칸을 보내는데 영수증 작업이 아니면 막는다(fail-closed). */
@@ -2197,10 +2204,25 @@ async function applySharedPatch(p, inTxClient = null) {
       const _rcLeaf = w => w.meta && w.meta.kind === 'leaf' && w.meta.key === 'receipt';
       if (CANON.workKind(theirs.work_kind) === 'receipt' || _rcRows.some(_rcLeaf)) {
         const rcp = require('../utils/receiptPool');
+        const rsch = require('../utils/receiptSchedule');
+        if (p.origin === 'intranet' && p.scheduleCapable === true && CANON.workKind(theirs.work_kind) === 'receipt') {
+          // 오늘 참여 수는 일정이 바뀔 때만 읽는다 — 탭 잠금(위)·공고 행 잠금을 쥔 채 참여가 쥐는 탭 잠금을 잡고 읽는다(경합 없음). 못 읽으면 오늘 칸 변경만 잠금(fail-closed).
+          schedOpts = { today: rcpSvcToday(), takenToday: 0, takenByDate: {} };
+          if (scheduleIntent) {
+            try { const lt = await require('./receiptPool.service').lockedScheduleTakenInTx(client, { workOrderId: wo.id }); schedOpts = { today: lt.today, takenToday: Number(lt.takenByDate[lt.today]) || 0, takenByDate: lt.takenByDate }; }
+            catch (e) {   // 읽기 실패는 이 트랜잭션을 못 쓰게 만든다(25P02) — 계속하지 않고 통째로 거절(쓰기 0 · 원본 번호 그대로)
+              logger.warn(`[bidir/apply] ${wo.id} 일정 참여 수 읽기 실패(통째로 거절): ${e.message}`);
+              return await _abort(client, 409, rsch.scheduleLockBody({ reason: 'unreadable', date: rcpSvcToday(), taken: null, error: rsch.LOCK_MESSAGES.unreadable }, { sync_version: curVersion }));
+            }
+          }
+        }
         const r = CANON.workKind(theirs.work_kind) === 'receipt'
           ? rcp.receiptAppendDecision({ ...wo, ...theirs }, { ...wo, ...theirs, ...applyWrites(theirs, p.mine, _rcRows).next },
-            receiptRun && receiptRun.removeIds.length ? { unassignedFileIds: receiptRun.candidates } : undefined)
+            (receiptRun && receiptRun.removeIds.length) || schedOpts ? { ...(receiptRun && receiptRun.removeIds.length ? { unassignedFileIds: receiptRun.candidates } : {}), ...(schedOpts ? { schedule: schedOpts } : {}) } : undefined)
           : { locked: ['receipt_shape'], invalid: [], append: [], remove: [] };
+        if (r.scheduleLock && !r.invalid.length && r.locked.every(k => k === 'schedule') && !(r.append.length || r.remove.length)) {
+          return await _abort(client, 409, rsch.scheduleLockBody(r.scheduleLock, { sync_version: curVersion }));   // ★ 결정 485 — 계약 409(receipt_schedule_locked · reason · date · taken · error)
+        }
         let pending = !r.locked.length && !r.invalid.length && (r.append.length > 0 || r.remove.length > 0);
         if (receiptRun && !r.locked.length && !r.invalid.length) {
           /* ★ 결정 444(6b-2 · PR #1908 리뷰) — 원본 수정 길이 미리 판정한 덧붙이기·빼기 계획과, 오더 행을 잠근 뒤 합친 다음 상태에서 다시 낸 판정이 **같은 영수증들**일 때만 실행한다.
@@ -2520,7 +2542,8 @@ async function applySharedPatch(p, inTxClient = null) {
     if (receiptEdit) {
       /* 실제로 쓸 상태(next — 버림·합치기를 다 거친 값)로 한 번 더 — 요청한 영수증 변경이 거기 그대로 있고(상품 칸이 실제로 쓰인다) 다른 잠긴 칸이 안 바뀌었는지 */
       const rcp3 = require('../utils/receiptPool');
-      const r3 = rcp3.receiptAppendDecision({ ...wo, ...theirs }, { ...wo, ...theirs, ...next }, receiptRun.removeIds.length ? { unassignedFileIds: receiptRun.candidates } : undefined);
+      const r3 = rcp3.receiptAppendDecision({ ...wo, ...theirs }, { ...wo, ...theirs, ...next },
+        receiptRun.removeIds.length || schedOpts ? { ...(receiptRun.removeIds.length ? { unassignedFileIds: receiptRun.candidates } : {}), ...(schedOpts ? { schedule: schedOpts } : {}) } : undefined);
       if (r3.locked.length || r3.invalid.length || !productsTouched || _receiptKey(r3.append.map(x => x.fileId)) !== _receiptKey(receiptRun.appendIds) || _receiptKey(r3.remove.map(x => x.fileId)) !== _receiptKey(receiptRun.removeIds)) {
         return await _abort(client, 409, { ok: false, code: 'receipt_source_changed', sync_version: curVersion, error: rcp3.RECEIPT_EDIT_MESSAGES.source_changed });
       }
