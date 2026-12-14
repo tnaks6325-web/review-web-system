@@ -305,12 +305,20 @@ async function run() {
   assert.equal(nArgs, maxPlaceholder, `8e: 파라미터 ${nArgs} ≡ 최대 자리표시자 $${maxPlaceholder}`);
 
   // 접수 자동 연결 — 기존 링크는 덮지 않고, 실패해도 접수는 성공(fail-soft)
+  // ★ 결정 489 — 규칙 본문은 settlementAutoLink.service 한 곳으로 옮겼다(접수·후속 계약 매칭 공용).
+  //   8f~8i 는 같은 의미를 서비스 쪽에서 검사하고(아래 ALS), 접수 쪽은 「그 함수만 부른다」를 고정한다. 검사 의미 불변·강화(8i 는 쓰기 표면을 명시 목록으로 좁혔다).
   const acc = ORDER.split('8b) 정산 계약 자동 연결')[1].split('res.json({')[0];
-  assert.ok(/if \(o\.sales_id\)/.test(acc), '8f: 계약 미첨부 오더는 종전 동작(자동 연결 안 함)');
-  assert.ok(/deleted_at IS NULL LIMIT 1/.test(acc) && /kept_existing/.test(acc), '8g: 기존 링크가 있으면 덮지 않는다');
-  assert.ok(/catch \(linkErr\)/.test(acc) && /접수는 완료/.test(acc), '8h: fail-soft — 연결 실패해도 접수 성공');
-  assert.ok(/INSERT INTO trackb_settlement_links/.test(acc) && !/UPDATE trackb_settlement_links/.test(acc),
-    '8i: 쓰기 표면은 링크 INSERT 하나(기존 행 UPDATE 없음)');
+  const ALS = fs.readFileSync(path.join(__dirname, '..', 'src', 'services', 'settlementAutoLink.service.js'), 'utf8');
+  assert.ok(/ensureSettlementLinkForWorkOrder\(pool,/.test(acc) && /salesId: o\.sales_id/.test(acc), '8f: 접수 자동 연결은 서비스 함수 하나만 부른다(규칙 사본 금지)');
+  assert.ok(!/trackb_settlement_links/.test(acc), '8f2: 접수 경로에 연결 표 SQL 사본이 없다');
+  assert.ok(/if \(!a\.salesId\) return null;/.test(ALS), '8f3: 계약 미첨부 오더는 종전 동작(자동 연결 안 함 · null)');
+  assert.ok(/deleted_at IS NULL LIMIT 1/.test(ALS) && /kept_existing/.test(ALS), '8g: 기존 링크가 있으면 덮지 않는다');
+  assert.ok(/catch \(e\) \{[\s\S]*return 'failed'/.test(ALS) && /저장은 완료/.test(ALS), '8h: fail-soft — 연결 실패해도 저장 성공');
+  assert.equal((ALS.match(/INSERT INTO trackb_settlement_links/g) || []).length, 1, '8i: 링크 INSERT 는 한 곳');
+  const upd = ALS.match(/UPDATE trackb_settlement_links SET[\s\S]*?\[/g) || [];
+  assert.equal(upd.length, 2, '8i2: 기존 행을 건드리는 UPDATE 는 둘뿐 — 빈칸 채우기 · 자동 연결 소프트삭제');
+  assert.ok(upd.some(u => /deleted_at=NOW\(\)[\s\S]*linked_by=\$2 AND sales_id=\$3/.test(u)), '8i3: 소프트삭제는 자동(작업오더)·이전 계약 조건을 UPDATE 에 다시 건다');
+  assert.ok(upd.some(u => /CASE WHEN COALESCE\(quote_id,''\)=''/.test(u) && !/sales_id\s*=/.test(u.split('WHERE')[0])), '8i4: 빈칸 채우기는 값 있는 칸·계약 번호(sales_id)를 바꾸지 않는다');
   assert.ok(/_woKv\("계약건", o\.contract_number\)/.test(WOD), '8j: 작업오더 상세에 계약건 표기');
   assert.ok(!/setlmatchbtn|openLinkModal\(\)/.test(HTML), '8k: 작업보드 진행 현황은 계약 매칭 대신 문서 3버튼만 둔다');
   console.log('  8. 작업오더 계약건(088) — 스키마·프리플라이트·INSERT 정합·자동 연결 ✓');

@@ -71,6 +71,7 @@ const { readBidirSwitch } = require('../utils/bidirSwitch');
 const { applySharedPatch } = require('../services/sharedPatch.service');
 const { assertWorkOrderQuota, syncWorkOrderRecruitTotal } = require('../services/linkedRecruitQuota.service');
 const { projectIntranetAdvertiser, ensureTabOwnership, ADVERTISER_NAME_CONFLICT } = require('../services/advertiserProjection.service');
+const { ensureSettlementLinkForWorkOrder } = require('../services/settlementAutoLink.service');
 const paybackLedgerFeed = require('../services/paybackLedgerFeed.service');
 
 // ═══════════════════════════════════════════════════════════
@@ -1257,6 +1258,35 @@ async function _sourceRevisionRaceResponse(res, sourceReviewOrderId, source) {
   });
 }
 
+/**
+ * ★★ 결정 489 — 인트라넷 원본 수정이 오더의 계약(sales_id·quote_id·contract_number)을 바꿨으면 **정산 연결도 따라가게** 한다.
+ *   「계약 후속 매칭」(부분 수정) · 전체 저장 · 양방향 저장 **세 저장 길 모두** 이 함수 하나를 부른다(사본 금지) —
+ *   한 길만 부르면 나머지 길로 붙인 계약은 연결이 안 생겨 사람이 손으로 메우게 된다.
+ * ★ 저장 **뒤에** 부른다 · fail-soft(절대 throw 없음 — 저장은 이미 끝났다) · 결과 코드를 응답 `settlement_link` 에 싣는다(가산).
+ * ★ 값은 저장 직후의 **DB 행**에서 읽는다(양방향 저장은 겹친 칸을 「나중 저장」으로 합치므로 요청 값이 그대로 저장됐다고 가정하지 않는다).
+ * ★ 계약이 안 바뀐 저장(안내 문구만 고침 등)은 건드리지 않는다 — 사람이 고친 연결을 매 저장마다 경고 로그로 흔들지 않는다.
+ * @param prev  저장 **전** 오더 행(current) · @returns 'linked'|'already'|'relinked'|'kept_existing'|'failed'|null(할 일 없음)
+ */
+async function _settlementLinkAfterSourceEdit(prev, reason) {
+  try {
+    const { rows } = await pool.query(
+      `SELECT sales_id, quote_id, contract_number, linked_tab_sheet_id, linked_tab_name FROM work_orders WHERE id = $1`, [prev.id]);
+    const now = rows[0];
+    if (!now) return null;
+    const t = v => String(v == null ? '' : v).trim();
+    const changed = t(prev.sales_id) !== t(now.sales_id) || t(prev.quote_id) !== t(now.quote_id) || t(prev.contract_number) !== t(now.contract_number);
+    if (!changed) return null;
+    return await ensureSettlementLinkForWorkOrder(pool, {
+      sheetId: now.linked_tab_sheet_id, tabName: now.linked_tab_name,
+      salesId: now.sales_id, quoteId: now.quote_id, contractNumber: now.contract_number,
+      prevSalesId: prev.sales_id, reason,
+    });
+  } catch (e) {
+    logger.warn(`[order/source] 정산 연결 보장 실패(저장은 완료): ${e.message}`);
+    return 'failed';
+  }
+}
+
 /* ── 양방향 원본 수정(결정 275 · 3단계) ───────────────────────────────────────────────── */
 /** 인트라넷 본문 → 공유 상태(저장 형태). 값 계산은 종전 원본 수정과 같은 `_sourceContentNextValues`(사본 0). */
 function _sourceSharedMine(b, derived, source) {
@@ -1531,6 +1561,10 @@ async function _intakeSourceBidir(res, { b, source, current, optionsJson, delive
   }
   if (out.status === 200 && out.body && !out.body.data) out.body.data = current;   // 인트라넷은 응답의 작업오더 ID 를 읽는다
   if (out.status === 200 && out.body && out.body.ok && receiptRun && receiptRun.bidir) Object.assign(out.body, await _receiptRunAfterCommit(receiptRun));   // 커밋 뒤 장부 다시 만들기 + 안내(실행 안 했으면 {})
+  if (out.status === 200 && out.body && out.body.ok && !out.body.idempotent) {   // ★ 결정 489 — 계약이 바뀐 저장이면 정산 연결도(결과는 응답에 가산)
+    const settlementLink = await _settlementLinkAfterSourceEdit(current, 'source_bidir');
+    if (settlementLink) out.body.settlement_link = settlementLink;
+  }
   const sent = res.status(out.status).json(out.body);
   _scheduleAutoManagerAfterSource(out, current, b);   // 결정 395 — 공유 저장이 작업담당을 랜덤으로 바꾼 경우만
   return sent;
@@ -1981,6 +2015,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
       }
       const contractOnly = contentChanges.length === 0;
       const receiptExtra = await _receiptRunAfterCommit(receiptRun);   // ★ 결정 444 — 커밋 뒤 장부 다시 만들기 + 안내(없으면 {})
+      const settlementLink = await _settlementLinkAfterSourceEdit(current, 'source_partial');   // ★ 결정 489 — 후속 계약 매칭이 정산 연결까지
       _emitWorkOrderNew(linked, {
         event: contractOnly ? 'source_contract_match' : 'source_partial_edit',
         source_revision: source.sourceRevision,
@@ -1990,6 +2025,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
         ...receiptExtra,
         contract_only: contractOnly,
         edited_fields: contentChanges,
+        ...(settlementLink ? { settlement_link: settlementLink } : {}),
         ...(campaignPaySync ? { campaign_pay_sync: campaignPaySync } : {}),
         ...(campaignThumbSync ? { campaign_thumb_sync: campaignThumbSync } : {}),
         ...(campaignInflowSync ? { campaign_inflow_sync: campaignInflowSync } : {}),
@@ -2048,8 +2084,9 @@ async function _intakeSourceRevisionHandler(req, res, next) {
     if (!updated) return await _sourceRevisionRaceResponse(res, sourceReviewOrderId, source);
     if (!receiptRun) await syncWorkOrderRecruitTotal({ workOrderId: updated.id, recruitTotal: updated.recruit_count });
     const receiptExtra = await _receiptRunAfterCommit(receiptRun);
+    const settlementLink = await _settlementLinkAfterSourceEdit(current, 'source_full');   // ★ 결정 489 — 접수 뒤(탭 있음)인데 잠기지 않은 오더의 계약 변경도
     _emitWorkOrderNew(updated, { event: 'source_revision', source_revision: source.sourceRevision });
-    res.json({ ok: true, data: updated, ...receiptExtra });
+    res.json({ ok: true, data: updated, ...receiptExtra, ...(settlementLink ? { settlement_link: settlementLink } : {}) });
   } catch (err) {
     next(err);
   }
@@ -3306,27 +3343,11 @@ _handlers.orderAdminAccept = async (req, res, next) => {
     //      들어온 과거 작업건을 메우는 용도로만 남는다.
     //   ★ 이미 링크가 있으면 **덮지 않는다** — 사람이 고쳐 놓은 매칭을 재접수 한 번으로 되돌리면 안 된다.
     //   ★ fail-soft: 실패해도 접수는 성공(계약은 나중에 화면에서 매칭할 수 있다).
-    let settlementLinked = null;
-    if (o.sales_id) {
-      try {
-        const { rows: exist } = await pool.query(
-          `SELECT sales_id FROM trackb_settlement_links
-            WHERE sheet_id=$1 AND tab_name=$2 AND deleted_at IS NULL LIMIT 1`, [sheetId, tabName]);
-        if (exist.length) {
-          settlementLinked = (exist[0].sales_id === o.sales_id) ? 'already' : 'kept_existing';
-        } else {
-          await pool.query(
-            `INSERT INTO trackb_settlement_links (sheet_id, tab_name, sales_id, quote_id, contract_number, linked_by)
-             VALUES ($1,$2,$3,$4,$5,$6)`,
-            [sheetId, tabName, o.sales_id, o.quote_id || null, o.contract_number || '', '자동(작업오더)']);
-          settlementLinked = 'linked';
-          logger.info(`[order/accept] 정산 계약 자동 연결: ${sheetId}/${tabName} → ${o.contract_number || o.sales_id}`);
-        }
-      } catch (linkErr) {
-        settlementLinked = 'failed';
-        logger.warn(`[order/accept] 정산 계약 자동 연결 실패 (접수는 완료): ${linkErr.message}`);
-      }
-    }
+    //   ★★ 규칙(없으면 만듦 · 같으면 빈칸만 채움 · 남의 연결은 안 덮음)은 서비스 한 곳 — 후속 계약 매칭(intake 수정)도 같은 함수를 쓴다(결정 489).
+    //      계약 미첨부 오더는 null(종전 동작 — 자동 연결 안 함).
+    const settlementLinked = await ensureSettlementLinkForWorkOrder(pool, {
+      sheetId, tabName, salesId: o.sales_id, quoteId: o.quote_id, contractNumber: o.contract_number, reason: 'accept',
+    });
 
     // 8c) 업체 소유 자동 지정 — 리뷰오더에서 고른 광고주(원본 연결된 업체)를 이 작업의 소유로 둔다.
     //   ★★ 없으면 광고주·계약이 다 붙어 있어도 업체관리·작업바에서 「미지정」으로 떨어진다(2026-09-23 실사고).
