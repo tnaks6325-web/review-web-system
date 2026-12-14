@@ -1061,6 +1061,8 @@ async function _receiptAppendStep({ current, b, optionsJson, lk }) {
     try {
       state.sync = await require('../services/linkedRecruitQuota.service').syncWorkOrderRecruitTotalInTx(client, { workOrderId: locked.id, recruitTotal: total, lockedScope: null });
     } catch (e) {
+      // ★ 결정 488 — 「인원을 나눌 모집 중 상품이 없다」는 실제 원인을 말한다(종전엔 이것까지 「작업표 줄 수가 영수증 장수와 안 맞는다」로 뭉갰다). 코드는 receipt_ 접두 유지(인트라넷이 접두로 읽는다).
+      if (e && e.code === 'recruit_quota_no_active_option') throw new rps.ReceiptEditError('receipt_no_active_product', M.no_active_product, 409, { quota: e.code });
       if (e && /^recruit_quota_/.test(String(e.code || ''))) throw new rps.ReceiptEditError('receipt_table_mismatch', M.table_mismatch, 409, { quota: e.code });
       throw e;
     }

@@ -562,6 +562,49 @@ function firstRoundQuota(rounds, target) {
   return { roundNo: sorted[0].round_no, slotCount: first };
 }
 
+/** ★ 결정 488 — 옵션 행이 있는데 활성이 하나도 없어 인원을 나눌 곳이 없을 때의 거절 문구(영수증 길·일반 길 공통 · 인트라넷은 이 문구를 그대로 보여 준다). */
+const NO_ACTIVE_OPTION_MESSAGE = '모집 중인 상품이 없어 인원을 나눌 수 없어요 — 공고의 상품 구성을 확인해 주세요.';
+
+/**
+ * ★★ 결정 488 — 연결 오더의 상품 구성이 「모든 상품이 명시적 옵션 없음(none)」인가(순수 판정 · 단일 출처).
+ *   상품 JSON 이 비었거나 깨졌거나, 상품 중 하나라도 모드 키가 없거나 'opt' 이거나 옵션 배열이 비어 있지 않으면 false(= 못 푼다 · fail-closed).
+ */
+function productsAllOptionless(raw) {
+  let list = raw;
+  if (typeof raw === 'string') {
+    if (!raw.trim()) return false;
+    try { list = JSON.parse(raw); } catch (_) { return false; }
+  }
+  if (!Array.isArray(list) || !list.length) return false;
+  return list.every(p => p && typeof p === 'object' && !Array.isArray(p)
+    && String(p.product_mode || '').trim() === 'none'
+    && (p.options == null || (Array.isArray(p.options) && p.options.length === 0)));
+}
+
+/**
+ * ★★★ 결정 488 — 「옵션 배분 단계를 건너뛰어도 되는 공고」 판정(단일 출처). 미리 검사(assertWorkOrderQuota)와 실제 맞추기
+ *   (_syncWorkOrderRecruitTotalInTx)가 **이 함수 하나**를 쓴다(종전엔 실제 쪽에만 동시진행 예외가 있어 두 곳이 갈라졌다).
+ *   풀리는 조건 = 공고 옵션 행 0건 AND (동시진행 OR 연결 오더 상품이 전부 명시적 none).
+ *   ★ 옵션 행이 하나라도 있으면(전부 마감이어도) 여기서 false — 「옵션이 있어야 하는데 활성 0」은 종전대로 allocateOptionQuotas 가 거절한다(완화 금지).
+ *   읽기 실패(상품 JSON 칸 없는 옛 스키마 포함)도 false. 호출부는 오더·공고 행을 이미 잠갔다.
+ */
+async function campaignIsOptionlessInTx(client, { campaignId, workOrderId, options }) {
+  if (Array.isArray(options) && options.length) return false;
+  const { rows: modeRows } = await client.query('SELECT to_jsonb(c) AS campaign FROM recruit_campaigns c WHERE c.id=$1', [campaignId]);
+  if (require('../utils/dualChannel').campaignHasDualChannels(modeRows[0]?.campaign)) return true;
+  if (!workOrderId) return false;
+  await client.query('SAVEPOINT linked_recruit_optionless');
+  try {
+    const { rows } = await client.query('SELECT product_options_json FROM work_orders WHERE id=$1', [workOrderId]);
+    await client.query('RELEASE SAVEPOINT linked_recruit_optionless');
+    return productsAllOptionless(rows[0] && rows[0].product_options_json);
+  } catch (err) {
+    await client.query('ROLLBACK TO SAVEPOINT linked_recruit_optionless');
+    if (err.code !== '42703') throw err;   // 상품 JSON 칸이 없는 환경 = 모른다 → 막힌 채
+    return false;
+  }
+}
+
 /** 테스트 가능하도록 DB 밖의 옵션 배분 규칙을 분리한다.
  * 닫힌 옵션은 기존 정원을 보존하고, 남은 정원을 활성 옵션의 기존 비율대로 배분한다.
  * 기존 비율이 모두 0이면 활성 옵션에 균등 배분한다. */
@@ -576,7 +619,7 @@ function allocateOptionQuotas(options, target, usedByKey = new Map()) {
     throw quotaError('이미 참여 또는 진행 중인 옵션 인원보다 낮게 정원을 설정할 수 없습니다.', 'recruit_quota_below_used');
   }
   if (!active.length) {
-    if (quota(target) !== fixedTotal) throw quotaError('조절 가능한 활성 옵션이 없어 총모집을 변경할 수 없습니다.', 'recruit_quota_no_active_option');
+    if (quota(target) !== fixedTotal) throw quotaError(NO_ACTIVE_OPTION_MESSAGE, 'recruit_quota_no_active_option');
     return new Map();
   }
   const min = active.map(r => quota(usedByKey.get(r.opt_key)));
@@ -709,7 +752,10 @@ async function assertWorkOrderQuota({ workOrderId, recruitTotal }) {
     );
     // 활성/마감 옵션의 하한도 미리 검사한다. 검사는 통과했는데 실제 작업오더만
     // 저장되고 옵션 동기화가 실패하는 반쪽 저장을 막는다.
-    allocateOptionQuotas(await _sequentialPastAsClosed(client, campaign.id, options), quota(recruitTotal), await usedByOption(client, campaign.id));
+    // ★ 결정 488 — 상품 구분이 없는 공고(옵션 행 0건 + 모든 상품 none · 동시진행)는 옵션 배분만 건너뛴다(아래 하한·회차·작업표는 그대로).
+    if (!await campaignIsOptionlessInTx(client, { campaignId: campaign.id, workOrderId, options })) {
+      allocateOptionQuotas(await _sequentialPastAsClosed(client, campaign.id, options), quota(recruitTotal), await usedByOption(client, campaign.id));
+    }
     await client.query('SAVEPOINT linked_recruit_assert_rounds');
     try {
       const { rows: rounds } = await client.query(
@@ -839,14 +885,10 @@ async function _syncWorkOrderRecruitTotalInTx(client, { workOrderId, recruitTota
     const { rows: options } = await client.query(
       `SELECT opt_key, recruit_total, status, sort_order FROM campaign_options WHERE campaign_id=$1 ORDER BY sort_order, id FOR UPDATE`, [campaign.id]
     );
-    // A dual product may legitimately have NO option-ledger row (product_mode=none).
-    // Keep the legacy allocation/error contract for ordinary campaigns unchanged.
-    let optionlessDual = false;
-    if (!options.length) {
-      const { rows: modeRows } = await client.query('SELECT to_jsonb(c) AS campaign FROM recruit_campaigns c WHERE c.id=$1', [campaign.id]);
-      optionlessDual = require('../utils/dualChannel').campaignHasDualChannels(modeRows[0]?.campaign);
-    }
-    const nextOptions = optionlessDual ? new Map()
+    // ★ 결정 488 — 옵션 행이 없는 공고(동시진행 · 상품 모드 none: 리뷰·영수증·예약·Q&A)는 옵션 배분만 건너뛴다.
+    //   미리 검사(assertWorkOrderQuota)와 같은 판정 함수 하나(campaignIsOptionlessInTx)를 쓴다. 그 밖(옵션이 있는데 활성 0 등)은 종전 거절.
+    const optionless = await campaignIsOptionlessInTx(client, { campaignId: campaign.id, workOrderId, options });
+    const nextOptions = optionless ? new Map()
       : allocateOptionQuotas(await _sequentialPastAsClosed(client, campaign.id, options), total, await usedByOption(client, campaign.id));
     for (const [optKey, optionTotal] of nextOptions) {
       await client.query('UPDATE campaign_options SET recruit_total=$3, updated_at=NOW() WHERE campaign_id=$1 AND opt_key=$2', [campaign.id, optKey, optionTotal]);
@@ -911,6 +953,9 @@ module.exports = {
   rebuildWorktableProjection,
   firstRoundQuota,
   allocateOptionQuotas,
+  campaignIsOptionlessInTx,
+  productsAllOptionless,
+  NO_ACTIVE_OPTION_MESSAGE,
   assertWorkOrderQuota,
   assertCampaignRecruitTotal,
   syncCampaignRecruitTotal,
