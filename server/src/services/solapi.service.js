@@ -135,6 +135,45 @@ async function sendReviewAlimTalk({ to, reminderNo, variables, customFields = {}
   };
 }
 
+/**
+ * 일반 알림톡 한 건 — 템플릿 번호·변수를 부르는 쪽이 정한다(투입 완료 알림 등 · 결정 484).
+ * ★ 문자 대체 발송은 끈다(disableSms) · 번호가 없으면 공급자를 부르지 않고 던진다.
+ * ★ 던지는 오류의 뜻: `err.status`(HTTP 응답을 받음 = 공급자가 거절) · `SOLAPI_NOT_CONFIGURED`·`SOLAPI_TEMPLATE_REQUIRED`(요청 전)
+ *   는 확실한 실패, 그 밖(시간 초과·연결 끊김)은 받았는지 모른다 — 부르는 쪽이 구분한다.
+ */
+async function sendTemplateAlimTalk({ to, templateId, variables = {}, customFields = {} }, opts = {}) {
+  const c = _config();
+  const tid = String(templateId || '').trim();
+  if (!tid) { const e = new Error('SOLAPI_TEMPLATE_REQUIRED'); e.code = 'SOLAPI_TEMPLATE_REQUIRED'; throw e; }
+  const phone = String(to || '').replace(/[^0-9]/g, '');
+  if (!phone) { const e = new Error('SOLAPI_PHONE_REQUIRED'); e.code = 'SOLAPI_PHONE_REQUIRED'; throw e; }
+  const payload = await _request(SEND_PATH, {
+    method: 'POST',
+    fetchImpl: opts.fetchImpl,
+    body: {
+      messages: [{
+        to: phone,
+        from: c.senderNumber,
+        type: 'ATA',
+        kakaoOptions: { pfId: c.pfId, templateId: tid, disableSms: true, variables },
+        customFields,
+      }],
+      strict: true,
+      allowDuplicates: false,
+      showMessageList: true,
+    },
+  });
+  const result = _firstResult(payload);
+  return {
+    accepted: result.accepted,
+    messageId: result.messageId || null,
+    groupId: (payload.groupInfo && payload.groupInfo.groupId) || result.groupId || null,
+    statusCode: String(result.statusCode || ''),
+    reason: String(result.statusMessage || result.reason || ''),
+    templateId: tid,
+  };
+}
+
 /* 문자 바이트 수 — 통신사 기준(한글 등 비ASCII 2바이트). 90바이트 초과는 장문(LMS). */
 function smsBytes(text) {
   let n = 0;
@@ -246,6 +285,7 @@ module.exports = {
   getSolapiStatus,
   createAuthorization,
   sendReviewAlimTalk,
+  sendTemplateAlimTalk,
   sendSms,
   smsBytes,
   SMS_MAX_BYTES,
