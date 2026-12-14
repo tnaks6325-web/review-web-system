@@ -567,7 +567,10 @@ async function closeStaleForCampaign(client, campaignId) {
                              AND COALESCE(co.status,'active') <> 'closed')`;
   await client.query(
     `UPDATE campaign_option_alerts x SET resolved_at = NOW(), resolved_by = 'system', resolution = 'gone', updated_at = NOW()
-      WHERE x.campaign_id = $1 AND x.resolved_at IS NULL AND x.opt_key <> '' AND ${gone}`, [campaignId]);
+      WHERE x.campaign_id = $1 AND x.resolved_at IS NULL AND x.opt_key <> '' AND x.kind IS DISTINCT FROM 'receipt_short' AND ${gone}`, [campaignId]);
+  /* ★ 결정 485(PR #1956 리뷰 ②) — 일정 미달 알림(receipt_short · opt_key = short:날짜:건수)은 **상품 알림이 아니다**: 활성 옵션과 키가 안 맞는 게 정상이다.
+     여기서 「사라진 상품」으로 보고 gone 으로 닫으면 확인 없이 사라지고, 날짜마다 한 번만 만드는 규칙(NOT EXISTS) 때문에 다시 안 생긴다 — listOpenAlerts 와 같은 제외.
+     (receipt_out 은 opt_key '' 라 위 조건 `<> ''` 에서 이미 빠진다. 닫는 길은 사람이 누르는 [확인했어요]뿐.) */
   await client.query(
     `UPDATE campaign_option_soldout_reports x SET cleared_at = NOW()
       WHERE x.campaign_id = $1 AND x.cleared_at IS NULL AND x.opt_key <> '' AND ${gone}`, [campaignId]);

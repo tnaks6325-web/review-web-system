@@ -948,6 +948,11 @@ async function fetchCampaignCounts(pool, campaignIds, now = new Date()) {
       }
     }
     await _attachReceiptSchedule(pool, out, ids, now);   // ★ 결정 485 — 영수증 다음 맨 뒤(066 순서 계약): 일정이 있는 영수증 공고의 그날 한도·참여 수
+  } else {
+    /* ★ 결정 485(PR #1956 리뷰 ①) — 남은 영수증 조회가 **실패**했다(null · 「영수증 없음」과 다르다). 영수증 공고인지 여기서는 알 수 없고(재료가 receiptFree 하나뿐),
+       일정(참여 한도)도 같이 못 실린다 → 표시는 종전 그대로 두되 **신청 처리기가 영수증 공고일 때 닫는다**(fail-closed — 한도를 모르는 채 영수증을 내주지 않는다).
+       값이 없을 때 모른다는 표지만 싣는다(영수증이 아닌 공고의 상태·동작은 불변 — 읽는 곳은 신청 처리기의 영수증 갈래 하나). */
+    for (const id of ids) { const o = out.get(id); if (o) o.receiptUnknown = true; }
   }
   return out;
 }

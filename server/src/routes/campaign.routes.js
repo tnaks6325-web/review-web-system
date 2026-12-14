@@ -2672,6 +2672,12 @@ async function _applyParticipation(req, res, next, campPre) {
     }
     const countsMap = await fetchCampaignCounts(client, [id], now);
     const stateCounts = await _withFreshTableTodayFilled(client, camp, countsMap.get(id), now);
+    /* ★ 결정 485(PR #1956 리뷰 ①) — 영수증 공고인데 남은 영수증 조회가 실패했으면(재료 null) 참여 일정(그날 한도)도 상태 엔진에 못 간다 →
+         일반 정원으로 떨어져 한도를 넘겨 영수증을 내주게 된다. 잠금 안 신선 재집계가 알 수 없으면 닫는다(fail-closed · 영수증 한 장 점유 0 · 다시 시도하면 열린다). */
+    if (receiptApply && countsMap.get(id) && countsMap.get(id).receiptUnknown) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, reason: 'receipt_schedule_unknown', error: _RECEIPT_APPLY_MSG.receipt_schedule_unknown });
+    }
     const weekend = weekendPublicationState(camp, now, countsMap.get(id) && countsMap.get(id).plans);
     if (weekend.blocked) {
       await client.query('ROLLBACK');

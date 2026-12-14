@@ -160,7 +160,8 @@ const sc = (list, taken = 0, extra = {}) => ({ ...base, receiptSchedule: { list,
 console.log('\n▶ C) 정적 계약(깔때기 순서 · 단일 출처)');
 {
   const cs = S('src/services/campaignState.service.js');
-  t('일정 재료는 영수증 재료 다음 맨 뒤에서 한 줄(_attachReceiptSchedule)로 싣는다(066 순서 계약)', /loadFreeByCampaign\(pool, ids\)[\s\S]{0,700}_attachReceiptSchedule\(pool, out, ids, now\)[\s\S]{0,200}return out;/.test(cs));
+  t('일정 재료는 영수증 재료 다음 맨 뒤에서 한 줄(_attachReceiptSchedule)로 싣는다(066 순서 계약)', /loadFreeByCampaign\(pool, ids\)[\s\S]{0,700}_attachReceiptSchedule\(pool, out, ids, now\)[\s\S]{0,900}return out;/.test(cs));   // ← 리뷰① 로 조회 실패 갈래(receiptUnknown 표지)가 사이에 들어와 {0,200}→{0,900}(검사 의미 불변: 영수증 재료 다음·return 앞 맨 뒤)
+  t('★★ [리뷰①] 남은 영수증 조회 실패는 표지(receiptUnknown)로 싣고, 신청 처리기의 영수증 갈래가 잠금 안에서 닫는다(fail-closed)', /\} else \{[\s\S]{0,900}o\.receiptUnknown = true;[\s\S]{0,60}\}\s*return out;/.test(cs) && /receiptApply && countsMap\.get\(id\) && countsMap\.get\(id\)\.receiptUnknown[\s\S]{0,200}ROLLBACK[\s\S]{0,200}receipt_schedule_unknown/.test(S('src/routes/campaign.routes.js')));
   t('일정이 있을 때 시트 일정(schedule)을 버린다(참여일자 칸 파생 일정이 끼지 않게)', /if \(rsc\) schedule = null;/.test(cs));
   t('「참여일자」·시트 일정·계획·오늘 채움을 영수증 판정에 다시 넣지 않았다(434 비움 4줄 그대로)', /if \(isReceipt\) \{\s*counts = \{ \.\.\.counts, plans: null, tableTodayFilled: undefined, tableTodayQuota: undefined,\s*tableTodaySubmitted: undefined, tableTodayActiveHolds: undefined \};/.test(cs));
   const rps = S('src/services/receiptPool.service.js');
@@ -351,6 +352,23 @@ function handlerOf(router, method, p) {
   t('★ 지난 날 중 미달인 날만 알림 1건(D-3: 5건 중 2건 참여 → 3건 미달) · 가득 찬 날·오늘·미래는 없음', o1.ok && o1.opened === 1);
   const list1 = (await ops.listOpenAlerts({ pool })).items.filter(x => x.kind === 'receipt_short');
   t('★ 알림 문장(서버 notice): 「M/D(요일) N건 미달 — 공고명」 · 이월 없음 안내', list1.length === 1 && list1[0].notice.title === `🧾 ${RS.ymdLabel(D(-3))} 3건 미달 — ${OPT}` && /다음 날로 넘어가지 않아요/.test(list1[0].notice.body) && /5건 중 2건/.test(list1[0].notice.body), list1[0] && list1[0].notice);
+  // ★ PR #1956 리뷰 ② — 미달 알림이 뜬 뒤 공고 옵션 저장(closeStaleForCampaign)이 「활성 옵션과 안 맞는 알림」으로 보고 지우면 확인 없이 사라지고 다시 안 생긴다
+  {
+    const cl = await pool.connect();
+    await ops.closeStaleForCampaign(cl, CAMP);
+    const stillOpen = (await ops.listOpenAlerts({ pool })).items.filter(x => x.kind === 'receipt_short');
+    const gone = (await q(`SELECT COUNT(*)::int AS n FROM campaign_option_alerts WHERE campaign_id = $1 AND kind = 'receipt_short' AND resolution = 'gone'`, [CAMP])).rows[0].n;
+    t('★★★ [리뷰②] 공고 옵션 저장(closeStaleForCampaign)이 미달 알림을 지우지 않는다 — 확인 전엔 그대로 열려 있다', stillOpen.length === 1 && gone === 0);
+    const o1b = await ops.sweepReceiptShortfalls({ pool, now: new Date(NOW) });
+    t('★★ 옵션 저장 뒤에도 같은 날 알림을 다시 만들지 않는다(한 번만)', o1b.opened === 0 && (await ops.listOpenAlerts({ pool })).items.filter(x => x.kind === 'receipt_short').length === 1);
+    // 같은 부류 점검 — 공고 전체 알림(receipt_out · opt_key '')도 안 지운다 · 사라진 상품의 일반 알림은 종전대로 닫는다
+    await q(`INSERT INTO campaign_option_alerts (campaign_id, opt_key, kind, report_count) VALUES ($1, '', 'receipt_out', 0), ($1, '없어진상품', 'soldout_report', 1)`, [CAMP]);
+    await ops.closeStaleForCampaign(cl, CAMP);
+    const open2 = (await q(`SELECT kind FROM campaign_option_alerts WHERE campaign_id = $1 AND resolved_at IS NULL ORDER BY kind`, [CAMP])).rows.map(r => r.kind);
+    t('[같은 부류] 공고 전체 알림(receipt_out)은 그대로 · 사라진 상품의 옛 알림은 종전대로 닫힘', open2.includes('receipt_out') && open2.includes('receipt_short') && !open2.includes('soldout_report'));
+    await q(`DELETE FROM campaign_option_alerts WHERE campaign_id = $1 AND kind = 'receipt_out'`, [CAMP]);
+    if (cl.release) cl.release();
+  }
   const o2 = await ops.sweepReceiptShortfalls({ pool, now: new Date(NOW) });
   t('★★ 같은 날 판정을 다시 돌려도 새로 열지 않는다(한 번만)', o2.ok && o2.opened === 0 && (await ops.listOpenAlerts({ pool })).items.filter(x => x.kind === 'receipt_short').length === 1);
   const ack = await ops.resolveAlert({ id: list1[0].id, action: 'ack', pool, by: '가짜관리자' });
@@ -378,6 +396,30 @@ function handlerOf(router, method, p) {
   const o6 = await ops.sweepReceiptShortfalls({ pool: failPool, now: new Date(NOW) });
   t('★ 판정 실패는 삼킨다(ok:false · 던지지 않음 — 참여·상태 판정과 무관)', o6.ok === false && o6.opened === 0);
   t('정적: 새벽 판정 · 매시간 따라잡기 · 시작 1분 뒤(끄기 RECEIPT_SCHEDULE_ALERT_CRON=0)', /RECEIPT_SCHEDULE_ALERT_CRON !== '0'[\s\S]{0,1200}'3 0 \* \* \*'[\s\S]{0,300}'17 \* \* \* \*'/.test(S('src/jobs/cron.js')));
+
+  /* ── F) PR #1956 리뷰 ① — 남은 영수증 조회가 실패해도 하루 한도를 넘겨 받지 않는다 ─────────── */
+  console.log('\n▶ F) 남은 영수증 조회 실패 + 하루 한도 — fail-closed');
+  await q(`UPDATE campaign_applications SET status = 'cancelled' WHERE campaign_id = $1 AND status IN ('applied','submitted')`, [CAMP]);
+  await q(`UPDATE receipt_pool SET joined_date = NULL, review_deadline = NULL, reviewed_at = NULL WHERE sheet_id = $1 AND tab_name = $2`, [sheetId, TAB]);
+  await q(`DELETE FROM campaign_option_alerts WHERE campaign_id = $1`, [CAMP]);
+  await setSchedule([{ date: T0, count: 2 }]);
+  const fA = await doApply(A), fB = await doApply(B);
+  t('준비: 한도 2 에 두 명 참여', fA.statusCode === 200 && fB.statusCode === 200 && await left() === 3);
+  const realFree = rp.loadFreeByCampaign;
+  rp.loadFreeByCampaign = async () => null;   // 남은 영수증 조회 실패(= null) — 일정 재료도 같이 못 실린다
+  let fC;
+  try { fC = await doApply(Cc); } finally { rp.loadFreeByCampaign = realFree; }
+  t('★★★ [리뷰①] 남은 영수증 조회가 실패해도 세 번째(한도 2 초과)는 받지 않는다(409) · 영수증 점유 0', fC.statusCode === 409 && !(fC.body && fC.body.ok) && await left() === 3);
+  const fCnt = (await q(`SELECT COUNT(*)::int AS n FROM campaign_applications WHERE campaign_id = $1 AND status IN ('applied','submitted')`, [CAMP])).rows[0].n;
+  t('살아 있는 신청은 둘뿐(세 번째가 새로 생기지 않음)', fCnt === 2);
+  const fC2 = await doApply(Cc);
+  t('조회가 돌아오면 같은 한도 판정(daily_done)으로 거절 — 종전 동작 그대로', fC2.statusCode === 409 && fC2.body.reason === 'daily_done');
+  // 다른 종류·일정 없음은 불변: 일정 없는 영수증 공고도 조회 실패 중에는 닫힘(영수증 한 장을 무심코 쓰지 않는다)이지만 조회가 돌아오면 종전대로 참여
+  await setSchedule(undefined);
+  const fC3 = await doApply(Cc);
+  t('일정 없음(Q4 호환) · 조회 정상 → 종전대로 참여', fC3.statusCode === 200 && fC3.body.ok);
+  await q(`UPDATE campaign_applications SET status = 'cancelled' WHERE campaign_id = $1 AND status IN ('applied','submitted')`, [CAMP]);
+  await q(`UPDATE receipt_pool SET joined_date = NULL, review_deadline = NULL, reviewed_at = NULL WHERE sheet_id = $1 AND tab_name = $2`, [sheetId, TAB]);
   global.__sched = { pool, q, rp, sheetId, TAB, CAMP, WO, setSchedule, call, doApply, A, B, Cc, Dd, stateNow, left };
-  console.log(`\n✅ 영수증 참여 일정 A~E ${pass}건 통과`);
+  console.log(`\n✅ 영수증 참여 일정 A~F ${pass}건 통과`);
 })().catch(e => { console.error('\n❌ 실패:', e && e.stack || e); process.exit(1); });
