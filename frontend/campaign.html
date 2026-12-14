@@ -2320,7 +2320,7 @@ async function _doApply(optionKey, sub, purchaseQty){
     if(j.reason === 'not_registered'){ toast('리뷰어 등록 후 참여할 수 있어요'); setTimeout(goRegisterNew, 900); return; }   // ★ 결정 417 — 등록 뒤 이 공고로 돌아온다
     // 📅 결정 409: 고른 날짜가 막 찼거나 고를 수 없는 날 — 자리는 잡히지 않았다. 남은 자리를 다시 받아 날짜를 다시 고르게 한다.
     // 🧾 결정 434: 마지막 영수증이 방금 나갔다 — 영수증은 잡히지 않았다. 공고를 다시 받아 「마감」을 보여 준다.
-    if(j.reason === 'receipt_sold_out' || j.reason === 'receipt_place_unknown'){ hideAcctSheet(); toast(_applyReasonText(j)); await loadCampaign(); return; }
+    if(j.reason === 'receipt_sold_out' || j.reason === 'receipt_place_unknown' || j.reason === 'receipt_schedule_unknown'){ hideAcctSheet(); toast(_applyReasonText(j)); await loadCampaign(); return; }
     if(['booking_date_full','booking_date_closed','booking_date_invalid','booking_date_required'].includes(j.reason)){
       hideAcctSheet(); toast(_applyReasonText(j)); _bkDate = ''; await loadCampaign(); _bkScrollToDates(); return;
     }
@@ -2478,6 +2478,8 @@ function _applyReasonText(j){
   // ★ 결정 455(H1) — 영수증·예약 공고의 「이미 참여」는 서버 문장이 정확하다(「이 영수증리뷰 공고에는 이미 참여했어요」 — 내 명의로 한 건데 사유 표가
   //   「다른 명의로」라고 덮었다). 이 두 종류에서만 서버 문장을 먼저 쓴다 — 일반 공고는 종전 표 그대로.
   if(j && j.reason === 'one_per_person' && j.error && (isReceiptCampaign() || isBookingCampaign())) return j.error;
+  // ★ 결정 485 — 영수증 참여 일정: 「오늘은 참여일이 아니에요」·「금일 완료」·「일정 끝」은 서버 문장이 정확하다(일반 표는 「내일 다시」로 말한다)
+  if(j && j.error && isReceiptCampaign() && (j.reason === 'daily_done' || j.reason === 'closed')) return j.error;
   return (j && j.reason && _APPLY_REASON_TEXT[j.reason]) || (j && j.error) || '지금은 참여할 수 없어요';
 }
 /** ★ 결정 455(H1) — 영수증·예약 공고에서 「내 명의로 이미 확정한 참여」라는 거절(own)을 받으면: 서버에서 내 참여를 다시 받아 내 영수증·예약 카드로 간다.

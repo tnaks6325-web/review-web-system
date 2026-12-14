@@ -2507,6 +2507,11 @@ function _publicTierView(v) {
 const _RECEIPT_APPLY_MSG = {
   receipt_sold_out: '영수증이 모두 나갔어요 — 이 공고는 마감됐어요.',
   receipt_place_unknown: '매장 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.',
+  // ★ 결정 485 — 참여 일정(그날 참여 한도). 키 = 상태 엔진의 stateReason(사용자 확정 2026-12-14)
+  rest_day: '오늘은 참여일이 아니에요. 다음 참여일에 다시 와 주세요.',
+  receipt_day_full: '오늘 받을 수 있는 참여가 모두 찼어요 — 금일 완료예요. 다음 참여일에 다시 와 주세요.',
+  schedule_ended: '참여 일정이 모두 끝났어요.',
+  receipt_schedule_unknown: '참여 일정을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',
 };
 const _BOOKING_DATE_MSG = {
   booking_date_required: '방문할 날짜를 먼저 골라 주세요.',
@@ -2680,7 +2685,9 @@ async function _applyParticipation(req, res, next, campPre) {
     const st = computeCampaignState(camp, stateCounts, now, activeSchedule);
     if (st.state !== 'open') {
       await client.query('ROLLBACK');
+      if (receiptApply && st.state === 'soft_full' && st.stateReason === 'receipt_schedule_unknown') return res.status(409).json({ ok: false, reason: 'receipt_schedule_unknown', state: st, error: _RECEIPT_APPLY_MSG.receipt_schedule_unknown });   // ★ 결정 485 — 일정을 못 읽음 = 닫힘(영수증이 다 나간 것이 아니다 — 문구가 다르다)
       if (receiptApply && st.state === 'soft_full') return res.status(409).json({ ok: false, reason: 'receipt_sold_out', state: st, error: _RECEIPT_APPLY_MSG.receipt_sold_out });   // ★ 결정 434 — 영수증 다 나감 = 「마감」
+      if (receiptApply && _RECEIPT_APPLY_MSG[st.stateReason]) return res.status(409).json({ ok: false, reason: st.state, state: st, error: _RECEIPT_APPLY_MSG[st.stateReason] });   // ★ 결정 485 — 일정: 오늘은 참여일이 아님(rest_day) · 오늘 한도 참(receipt_day_full) · 일정 끝(schedule_ended)
       return res.status(409).json({ ok: false, reason: st.state, state: st, error: '지금은 신청할 수 없습니다.' });
     }
     // ★★ 결정 259: 공고 전체 품절 멈춤 — 상태 엔진은 그대로 두고(하루 인원·앞날 예상 불변) **새 신청만** 여기서 막는다.

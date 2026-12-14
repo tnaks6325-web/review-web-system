@@ -325,6 +325,119 @@ async function loadFreeByCampaign(db, campaignIds) {
   }
 }
 
+/* ═══ ★★ 결정 485 — 참여 일정(receipt.schedule): 그날 참여 한도 ═══
+   일정은 오더 계약(`work_orders.product_options_json[0].receipt.schedule`)에만 있다 — 참여일자 칸·작업표·날짜별 계획은 **읽지 않는다**(결정 434 완화 금지가 막던 사고 — 아래 결정 문서).
+   그날 참여 수 = 영수증 표의 참여일(`joined_date` · 참여 순간 같은 트랜잭션에서 새긴 값) 이 그날이고 **지금 살아 있는**(`receiptTakenSql`) 영수증의 수.
+   → 리뷰 전 취소·만료로 영수증이 돌아오면 그날 칸도 같이 돌아온다(영수증 표·신청 표가 단일 출처 — 새 쓰기 0). */
+
+/** 날짜별 참여 수 — Map(오더 번호 → { 'YYYY-MM-DD': 수 }) · 참여일이 upToYmd 이하인 것만. 실패는 던진다(호출부가 방향을 정한다). */
+async function scheduleTakenByDate(db, workOrderIds, upToYmd) {
+  const ids = [...new Set((workOrderIds || []).filter(Boolean).map(String))];
+  const out = new Map(ids.map(id => [id, {}]));
+  if (!ids.length) return out;
+  const grace = require('./campaignHold.service').HOLD_GRACE_SEC;
+  const { rows } = await (db || _pool()).query(
+    `SELECT p.work_order_id::text AS wid, to_char(p.joined_date, 'YYYY-MM-DD') AS d, COUNT(*)::int AS n
+       FROM receipt_pool p
+      WHERE p.work_order_id::text = ANY($1::text[]) AND p.status <> 'cancelled'
+        AND p.joined_date IS NOT NULL AND p.joined_date <= $2::date
+        AND ${receiptTakenSql('p', '$3')}
+      GROUP BY 1, 2`, [ids, upToYmd, grace]);
+  for (const r of rows) { const m = out.get(String(r.wid)); if (m) m[String(r.d)] = Number(r.n) || 0; }
+  return out;
+}
+
+/**
+ * 공고별 참여 일정 재료 — Map(campaignId → null | { unknown:true } | { list, today, takenToday, takenByDate }).
+ *   · null(값) = 일정 없음(키 없음·빈 배열) = 종전 동작 · { unknown:true } = 일정이 있어야 하는데 못 읽음(모양 오류·오더 못 찾음) → 상태 엔진이 **닫는다**(fail-closed)
+ *   · 맵 자체가 null = 조회 실패 → 호출부가 영수증 공고 전부를 unknown 으로 둔다(fail-closed).
+ * ★ 영수증 탭에 연결된 공고 id 만 넘긴다(fetchCampaignCounts 가 영수증 재료가 실린 공고만 부른다).
+ */
+async function loadScheduleByCampaign(db, campaignIds, now = new Date()) {
+  const ids = (campaignIds || []).filter(Boolean).map(String);
+  if (!ids.length) return new Map();
+  const q = db || _pool();
+  let sp = false;
+  try {
+    if (_inTx(db)) { try { await q.query('SAVEPOINT receipt_schedule'); sp = true; } catch (_) { sp = false; } }
+    const { normalizeSchedule, readScheduleRaw } = require('../utils/receiptSchedule');
+    const { rows } = await q.query(
+      `SELECT DISTINCT ON (rc.id) rc.id::text AS campaign_id, p.work_order_id::text AS wid, wo.product_options_json AS poj, (wo.id IS NOT NULL) AS wo_found
+         FROM recruit_campaigns rc
+         JOIN receipt_pool p ON p.sheet_id = rc.linked_sheet_id AND p.tab_name = rc.linked_tab_name
+         LEFT JOIN work_orders wo ON wo.id::text = p.work_order_id::text
+        WHERE rc.id::text = ANY($1::text[])
+        ORDER BY rc.id, p.pool_seq`, [ids]);
+    const today = _kstToday(now);
+    const out = new Map();
+    const need = [];
+    for (const r of rows) {
+      if (!r.wo_found) { out.set(String(r.campaign_id), { unknown: true }); continue; }
+      const raw = readScheduleRaw(r.poj);
+      if (!raw.found || raw.raw === undefined) { out.set(String(r.campaign_id), null); continue; }
+      const sc = normalizeSchedule(raw.raw);
+      if (sc.blockers.length) { out.set(String(r.campaign_id), { unknown: true }); continue; }
+      if (!sc.list.length) { out.set(String(r.campaign_id), null); continue; }
+      out.set(String(r.campaign_id), { list: sc.list, today, takenToday: 0, takenByDate: {}, _wid: String(r.wid) });
+      need.push(String(r.wid));
+    }
+    if (need.length) {
+      const taken = await scheduleTakenByDate(q, need, today);
+      for (const [cid, v] of out) {
+        if (!v || v.unknown) continue;
+        const m = taken.get(v._wid) || {};
+        v.takenByDate = m; v.takenToday = Number(m[today]) || 0; delete v._wid;
+      }
+    }
+    if (sp) await q.query('RELEASE SAVEPOINT receipt_schedule');
+    return out;
+  } catch (e) {
+    if (sp) await q.query('ROLLBACK TO SAVEPOINT receipt_schedule').catch(() => {});
+    logger.warn(`[receiptPool] 참여 일정 조회 실패 — 영수증 공고를 닫아 둠(fail-closed · 다시 조회하면 열림): ${e.message}`);
+    return null;
+  }
+}
+
+/**
+ * ★ 오더 하나의 일정 스냅숏 — 공유 상태 응답(인트라넷 수정 창)·관리자 공고 상세가 읽는다.
+ *   { schedule:[{date,count}], schedule_today:'YYYY-MM-DD'(서버 한국 오늘), schedule_taken:{날짜:수}(오늘·지난 날만) }
+ *   일정 없음 = null · 일정은 읽었는데 참여 수를 못 읽음 = taken·today 칸 없음(「모른다」를 0 으로 꾸미지 않는다 — 인트라넷은 잠금 표시 없이 서버 409 에 맡긴다).
+ */
+async function scheduleSnapshotForWorkOrder(db, woRow, now = new Date()) {
+  try {
+    const { normalizeSchedule, readScheduleRaw } = require('../utils/receiptSchedule');
+    const raw = readScheduleRaw(woRow && woRow.product_options_json);
+    if (!raw.found || raw.raw === undefined) return null;
+    const sc = normalizeSchedule(raw.raw);
+    if (sc.blockers.length || !sc.list.length) return sc.blockers.length ? null : { schedule: [] };
+    const today = _kstToday(now);
+    let taken = null;
+    try { taken = (await scheduleTakenByDate(db, [woRow.id], today)).get(String(woRow.id)) || {}; }
+    catch (e) { logger.warn(`[receiptPool] 일정 참여 수 조회 실패 — 칸을 싣지 않는다(인트라넷은 서버 409 에 맡김): ${e.message}`); }
+    return { schedule: sc.list, ...(taken ? { schedule_today: today, schedule_taken: taken } : {}) };
+  } catch (e) {
+    logger.warn(`[receiptPool] 일정 스냅숏 실패 — 칸을 싣지 않는다: ${e.message}`);
+    return null;
+  }
+}
+
+/**
+ * ★ 수정 트랜잭션 안에서 「오늘 참여 수」를 **잠근 뒤** 다시 읽는다(사용자 확정 Q5 — 참여 트랜잭션과 경합 없게).
+ *   순서: [호출부: 공고 행들(L1) → 오더 행] → 탭 잠금(sheetless_worktable · 영수증 덧붙이기와 같은 키) → **참여가 쥐는 탭 잠금(`camp_tab_daily`)** → 읽기.
+ *   참여는 공고 행 → … → camp_tab_daily 순서로 쥐므로 같은 방향(순환 없음) — 이 안에서 읽은 값은 그 순간 이후 새 참여가 끼어들 수 없다(공고 행 잠금 + 탭 잠금).
+ * @returns {{ today:string, takenByDate:object }}  못 읽으면 던진다(호출부가 ROLLBACK · 409 unreadable)
+ */
+async function lockedScheduleTakenInTx(client, { workOrderId, now = new Date() } = {}) {
+  const wid = String(workOrderId || '');
+  const { rows: tabs } = await client.query('SELECT sheet_id, tab_name FROM receipt_pool WHERE work_order_id::text = $1 ORDER BY pool_seq LIMIT 1', [wid]);
+  const today = _kstToday(now);
+  if (!tabs.length) return { today, takenByDate: {} };   // 접수 전(묶음 없음) — 참여가 있을 수 없다
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`sheetless_worktable:${tabs[0].sheet_id}:${tabs[0].tab_name}`]);
+  await client.query(`SELECT pg_advisory_xact_lock(hashtext('camp_tab_daily:' || $1::text), hashtext($2::text))`, [tabs[0].sheet_id, tabs[0].tab_name]);
+  const m = await scheduleTakenByDate(client, [wid], today);
+  return { today, takenByDate: m.get(wid) || {} };
+}
+
 /**
  * 안 쓴 영수증 한 장을 고른다(영수증 번호 앞부터).
  * ★ 반드시 신청 트랜잭션 안·작업표 잠금(`camp_tab_daily`) 뒤에서 부른다. 고른 줄은 `FOR UPDATE SKIP LOCKED` —
@@ -752,7 +865,8 @@ module.exports = {
   insertPool, isReceiptPoolTab, isReceiptPoolCampaign, isPoolBoundRow, poolBoundSeqs, poolBoundRowSql,
   poolForTab, poolCounts, fileForRow, verifyRowsMatchPool, repairPoolIfMissing, sendReceiptImage,
   // 3단계(결정 434)
-  receiptTakenSql, freeCountsForTab, loadFreeByCampaign, pickReceiptInTx, joinDatesFor, placeInfoForTab, payoutInfoForTabs,
+  receiptTakenSql, freeCountsForTab, loadFreeByCampaign, pickReceiptInTx,
+  loadScheduleByCampaign, scheduleTakenByDate, scheduleSnapshotForWorkOrder, lockedScheduleTakenInTx,   // 결정 485 — 참여 일정 joinDatesFor, placeInfoForTab, payoutInfoForTabs,
   bindReceiptForApply, poolForApplication, receiptPublicView, reviewerSeatView, markReviewedRow, markReceiptReviewedInTx,
   // 6a(결정 438) — 현금영수증을 켤 수 없다(Q8)
   cashReceiptBlocked, CASH_RECEIPT_BLOCK,
