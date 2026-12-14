@@ -68,12 +68,13 @@ async function makeLinkDb() {
   return db;
 }
 async function call(order, body, { db, breakLinks = false } = {}) {
-  const linkSql = [];
+  const linkSql = [], all = [];
   // 저장 뒤의 작업오더 행 = 저장 전 행 + 이 요청의 계약 칸(스텁이 DB 대신 한다)
   const after = Object.assign({}, order, { source_revision: 2, sales_id: body.sales_id, contract_number: body.contract_number, quote_id: body.quote_id });
   let saved = false;
   const q = async (sql, params) => {
     const s = String(sql);
+    all.push(s.replace(/\s+/g, ' ').trim() + (params && params.length ? ' ' + JSON.stringify(params) : ''));
     if (/FROM work_orders WHERE id = \$1$/.test(s.trim()) && /linked_tab_sheet_id/.test(s)) return { rows: [saved ? after : order].map(r => ({ ...r })) };   // 저장 직후 행 다시 읽기
     if (/SELECT \* FROM work_orders WHERE (?:source_review_order_id|id = \$1 FOR UPDATE)/.test(s)) return { rows: [Object.assign({}, order)] };
     if (/UPDATE work_orders SET/.test(s)) { saved = true; return { rows: [Object.assign({}, after)] }; }
@@ -89,7 +90,7 @@ async function call(order, body, { db, breakLinks = false } = {}) {
   pool.connect = async () => ({ query: q, release() {} });
   const res = { statusCode: 200, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
   await handler({ body, params: { sourceReviewOrderId: body.source_review_order_id }, headers: {} }, res, err => { throw err; });
-  return { res, linkSql };
+  return { res, linkSql, all };
 }
 const links = async db => (await db.query('SELECT * FROM trackb_settlement_links ORDER BY id')).rows;
 
@@ -175,6 +176,19 @@ async function t(name, fn) {
     assert.strictEqual(res.statusCode, 200, JSON.stringify(res.body));
     assert.strictEqual(res.body.ok, true);
     assert.strictEqual(res.body.settlement_link, 'failed');
+  });
+
+  await t('⑨ 같은 오더의 연결 보장은 줄을 선다 — 오더별 잠금을 잡은 **뒤에** 저장된 행을 읽는다(겹친 두 수정이 옛 계약을 되살리지 않게)', async () => {
+    const db = await makeLinkDb();
+    const { res, all } = await call(baseOrder(), BODY, { db });
+    assert.strictEqual(res.body.settlement_link, 'linked');
+    const iUpd = all.findIndex(x => /^UPDATE work_orders SET/.test(x));
+    const iLock = all.findIndex((x, i) => i > iUpd && /pg_advisory_xact_lock.*settlement_link/.test(x));   // 저장 트랜잭션의 잠금이 아니라 연결 보장 전용 잠금
+    const iRead = all.findIndex(x => /^SELECT sales_id, quote_id, contract_number, linked_tab_sheet_id/.test(x));
+    assert.ok(iLock >= 0, '오더별 잠금을 안 잡는다');
+    assert.ok(iRead > iLock, '잠금보다 먼저 행을 읽는다(옛 값으로 덮을 수 있다)');
+    const iLink = all.findIndex(x => /trackb_settlement_links/.test(x));
+    assert.ok(iLink > iRead, '연결 쓰기는 읽은 뒤');
   });
 
   await t('⑧ 세 저장 길(부분·전체·양방향)이 모두 같은 함수를 부른다 · 연결 표 SQL 사본은 order.routes 에 없다', () => {

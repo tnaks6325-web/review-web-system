@@ -75,14 +75,16 @@ async function _decide(q, a) {
 }
 
 async function ensureSettlementLinkForWorkOrder(db, args = {}) {
+  // ★ 시트 id·탭 이름은 **그대로**(다듬지 않는다) — 연결 표의 키이고, 구글 시트 탭 이름은 앞뒤 공백이 있을 수 있다. 다듬으면 다른 탭이 된다(접수의 종전 INSERT 도 원문 그대로).
+  const raw = v => String(v == null ? '' : v);
   const a = {
-    sheetId: _s(args.sheetId), tabName: _s(args.tabName), salesId: _s(args.salesId),
+    sheetId: raw(args.sheetId), tabName: raw(args.tabName), salesId: _s(args.salesId),
     quoteId: _s(args.quoteId), contractNumber: _s(args.contractNumber), prevSalesId: _s(args.prevSalesId),
   };
   if (!a.salesId) return null;                                          // 규칙 1
   const tag = `${a.sheetId}/${a.tabName}`;
   const why = args.reason || 'work_order';
-  if (!a.sheetId || !a.tabName) return null;                            // 접수 전(탭 없음) — 접수 때 규칙 2 로 붙는다
+  if (!a.sheetId.trim() || !a.tabName.trim()) return null;                            // 접수 전(탭 없음) — 접수 때 규칙 2 로 붙는다
 
   const own = typeof db.connect === 'function';
   let q = db, client = null, sp = false;

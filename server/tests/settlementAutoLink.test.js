@@ -132,6 +132,15 @@ const rowsOf = async (pool, where = '') => (await pool.query(`SELECT * FROM trac
     assert.equal(await ensureSettlementLinkForWorkOrder(pool, ARGS), 'kept_existing');
   });
 
+  await t('탭 이름은 앞뒤 공백까지 그대로 저장한다(다듬으면 다른 탭이 된다 — 종전 접수 INSERT 와 같은 값)', async () => {
+    const { pool } = await makePool();
+    assert.equal(await ensureSettlementLinkForWorkOrder(pool, { ...ARGS, tabName: ' 작업A ' }), 'linked');
+    assert.deepEqual((await rowsOf(pool)).map(r => r.tab_name), [' 작업A ']);
+    assert.equal(await ensureSettlementLinkForWorkOrder(pool, { ...ARGS, tabName: ' 작업A ' }), 'already');
+    assert.equal((await rowsOf(pool)).length, 1);
+    assert.equal(await ensureSettlementLinkForWorkOrder(pool, { ...ARGS, tabName: '작업A' }), 'linked', '다듬은 이름은 다른 탭');
+  });
+
   await t('다른 탭은 서로 건드리지 않는다', async () => {
     const { pool } = await makePool();
     await ensureSettlementLinkForWorkOrder(pool, ARGS);

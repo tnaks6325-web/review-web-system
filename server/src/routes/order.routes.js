@@ -1268,22 +1268,34 @@ async function _sourceRevisionRaceResponse(res, sourceReviewOrderId, source) {
  * @param prev  저장 **전** 오더 행(current) · @returns 'linked'|'already'|'relinked'|'kept_existing'|'failed'|null(할 일 없음)
  */
 async function _settlementLinkAfterSourceEdit(prev, reason) {
+  let client = null;
   try {
-    const { rows } = await pool.query(
+    /* ★ 같은 오더의 연결 보장은 **줄을 선다**(오더별 트랜잭션 잠금) — 잠금을 잡은 **뒤에** 저장된 행을 읽는다.
+       잠금 없이 읽으면 겹친 두 수정(A→B 와 B→C)에서 먼저 읽은 쪽이 늦게 써서 옛 계약(B)으로 되돌려 놓을 수 있다.
+       잠금 뒤에는 항상 「그 시점 DB 의 최신 계약」을 보므로 마지막 저장의 계약으로 수렴한다. */
+    client = await pool.connect();
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`settlement_link:${prev.id}`]);
+    const { rows } = await client.query(
       `SELECT sales_id, quote_id, contract_number, linked_tab_sheet_id, linked_tab_name FROM work_orders WHERE id = $1`, [prev.id]);
     const now = rows[0];
-    if (!now) return null;
     const t = v => String(v == null ? '' : v).trim();
-    const changed = t(prev.sales_id) !== t(now.sales_id) || t(prev.quote_id) !== t(now.quote_id) || t(prev.contract_number) !== t(now.contract_number);
-    if (!changed) return null;
-    return await ensureSettlementLinkForWorkOrder(pool, {
-      sheetId: now.linked_tab_sheet_id, tabName: now.linked_tab_name,
-      salesId: now.sales_id, quoteId: now.quote_id, contractNumber: now.contract_number,
-      prevSalesId: prev.sales_id, reason,
-    });
+    let out = null;
+    if (now && (t(prev.sales_id) !== t(now.sales_id) || t(prev.quote_id) !== t(now.quote_id) || t(prev.contract_number) !== t(now.contract_number))) {
+      out = await ensureSettlementLinkForWorkOrder(client, {   // client = 이미 열린 트랜잭션 → 서비스가 SAVEPOINT 로 격리(실패해도 여기는 계속)
+        sheetId: now.linked_tab_sheet_id, tabName: now.linked_tab_name,
+        salesId: now.sales_id, quoteId: now.quote_id, contractNumber: now.contract_number,
+        prevSalesId: prev.sales_id, reason,
+      });
+    }
+    await client.query('COMMIT');
+    return out;
   } catch (e) {
+    if (client) { try { await client.query('ROLLBACK'); } catch (_) { /* 이미 끊김 */ } }
     logger.warn(`[order/source] 정산 연결 보장 실패(저장은 완료): ${e.message}`);
     return 'failed';
+  } finally {
+    if (client) client.release();
   }
 }
 
