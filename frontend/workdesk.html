@@ -18103,8 +18103,8 @@ async function _tckLoadReceiptOut(session){
   try{
     const r=await api('/api/trackb/option-alerts');
     if(session&&!_tckHomeCurrent(session)) return;
-    STATE.tckReceiptOutItems=(r&&r.ok&&Array.isArray(r.items)?r.items:[]).filter(a=>a&&a.kind==='receipt_out')
-      .map(a=>({kind:'receipt_out',status:'open',id:'ro'+a.id,alertId:a.id,notice:a.notice||null,title:a.title||'',manager:a.manager||'',tabName:a.tabName||'',updatedAt:a.updatedAt||a.createdAt}));
+    STATE.tckReceiptOutItems=(r&&r.ok&&Array.isArray(r.items)?r.items:[]).filter(a=>a&&(a.kind==='receipt_out'||a.kind==='receipt_short'))   // ★ 결정 485 — 일정 미달(receipt_short)도 같은 카드 틀(문장은 서버 notice)
+      .map(a=>({kind:'receipt_out',status:'open',id:'ro'+a.id,alertId:a.id,short:a.kind==='receipt_short',notice:a.notice||null,title:a.title||'',manager:a.manager||'',tabName:a.tabName||'',updatedAt:a.updatedAt||a.createdAt}));
   }catch(_){ STATE.tckReceiptOutItems=[]; }
   if(document.getElementById('tckHomeMount')&&(!session||_tckHomeCurrent(session))) _tckPaint();
 }
@@ -18163,7 +18163,7 @@ window.addEventListener('popstate',()=>{ if(STATE.tckSheetId!=null) _tckSheetClo
 function _tckRowHtml(c,i){
   const f=c.facts||{}; const bits=[];
   if(c.kind==='manager_assignment') return `<button type="button" class="tck-row" onclick="_tckSheetOpen(${i})"><b>${esc(f.title||f.tabName||'작업')}</b><span class="tck-rs">담당자 미지정 · 담당자 배정</span><span class="tck-go" aria-hidden="true">›</span></button>`;
-  if(c.kind==='receipt_out') return `<button type="button" class="tck-row" onclick="_tckSheetOpen(${i})"><b>${esc(c.title||'공고')}</b><span class="tck-rs">🧾 영수증이 모두 사용되었어요</span><span class="tck-go" aria-hidden="true">›</span></button>`;
+  if(c.kind==='receipt_out') return `<button type="button" class="tck-row" onclick="_tckSheetOpen(${i})"><b>${esc(c.title||'공고')}</b><span class="tck-rs">${c.short?'🧾 일정 미달':'🧾 영수증이 모두 사용되었어요'}</span><span class="tck-go" aria-hidden="true">›</span></button>`;
   if(c.kind==='workboard_no_slot') return `<button type="button" class="tck-row" onclick="_tckSheetOpen(${i})"><b>${esc(f.title||f.tabName||'작업')}</b><span class="tck-rs">${c.queueState==='retrying'?'다시 넣는 중':'작업표 꽉 참 · 구매양식 1건 못 들어감'}</span><span class="tck-go" aria-hidden="true">›</span></button>`;
   const miss=(f.short||[]).reduce((n,x)=>n+(Number(x.failures)||0),0);
   if(miss) bits.push(`통장에 없음 ${_tckNum(miss)}명`);
@@ -18255,7 +18255,7 @@ function _tckCardHtml(c,i,where){
   }
   if(c.kind==='receipt_out'){   // ★ 결정 438 — 영수증이 모두 사용되었어요(빨간 카드 · 문장은 서버 notice 그대로 · [확인했어요]만)
     const n=c.notice||{}, busy=!!(STATE.tckReceiptOutSaving||{})[c.id];
-    return `<div class="tck-card tck-red"><div class="tck-ch"><b>${esc(n.title||('🧾 영수증이 모두 사용되었어요 — '+(c.title||'')))}</b></div><div class="tck-line"><span class="tck-tx">${esc(n.body||'')}</span></div><div class="tck-line"><button type="button" class="tck-choice" ${busy?'disabled':''} onclick="_tckReceiptOutAck(${i})">확인했어요</button>${busy?'<span class="tck-sub">저장 중…</span>':''}</div></div>`;
+    return `<div class="tck-card tck-red"><div class="tck-ch"><b>${esc(n.title||((c.short?'🧾 영수증 일정 미달 — ':'🧾 영수증이 모두 사용되었어요 — ')+(c.title||'')))}</b></div><div class="tck-line"><span class="tck-tx">${esc(n.body||'')}</span></div><div class="tck-line"><button type="button" class="tck-choice" ${busy?'disabled':''} onclick="_tckReceiptOutAck(${i})">확인했어요</button>${busy?'<span class="tck-sub">저장 중…</span>':''}</div></div>`;
   }
   if(c.kind==='workboard_no_slot'){   // 결정 324 — 문장은 서버 lines 그대로(비어 있는 줄은 건너뜀)
     const busy=!!(STATE.tckSlotSaving||{})[c.id], retrying=c.queueState==='retrying';

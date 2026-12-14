@@ -96,7 +96,7 @@
   }
 
   function itemHtml(it, i) {
-    if (it.kind === 'receipt_out') return receiptOutHtml(it, i);
+    if (it.kind === 'receipt_out' || it.kind === 'receipt_short') return receiptOutHtml(it, i);   // 결정 485 — 일정 미달도 같은 틀(서버 notice 그대로 · [확인했어요]만)
     var auto = it.kind === 'auto_paused';
     var tag = auto ? '<span class="oa-tag auto">자동으로 멈춤 · 신고 ' + (it.reportCount | 0) + '명</span>'
       : '<span class="oa-tag">품절 신고 ' + (it.reportCount | 0) + '명</span>';
@@ -204,7 +204,7 @@
       if (seen[k]) return;
       seen[k] = now; changed = true;
       try {
-        var title = it.kind === 'receipt_out' ? ((it.notice && it.notice.title) || ('영수증이 모두 사용되었어요 — ' + it.title))
+        var title = (it.kind === 'receipt_out' || it.kind === 'receipt_short') ? ((it.notice && it.notice.title) || ((it.kind === 'receipt_short' ? '영수증 일정 미달 — ' : '영수증이 모두 사용되었어요 — ') + it.title))
           : it.kind === 'auto_paused' ? '품절로 자동 멈춤 — ' + (it.optKey || it.title) : '품절 신고 — ' + (it.optKey || it.title);
         var n = new Notification(title, { body: it.title + ' · 리뷰웹시스템에서 확인해 주세요', tag: 'optalert_' + k, requireInteraction: true });
         n.onclick = function () { try { window.focus(); } catch (_) { /* noop */ } try { n.close(); } catch (_) { /* noop */ } render(); };

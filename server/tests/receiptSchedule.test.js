@@ -330,7 +330,54 @@ function handlerOf(router, method, p) {
   t('★★ [Q2] 한도 9 가 남아도 영수증이 0 이면 막힘(종전 「영수증이 모두 나갔어요」 · receipt_sold_out)', rD5.statusCode === 409 && rD5.body.reason === 'receipt_sold_out' && s5.state === 'soft_full' && s5.stateReason === 'receipt_full');
   await q(`UPDATE receipt_pool SET reviewed_at = NULL, joined_date = NULL WHERE sheet_id = $1 AND tab_name = $2`, [sheetId, TAB]);
 
-  //@@E@@
+  /* ── E) 일정 미달 알림(사용자 확정 Q3) ─────────────────────────── */
+  console.log('\n▶ E) 미달 알림 — 그날이 끝난 뒤 한 번만 · 이월 없음');
+  const ops = require('../src/services/campaignOptionPause.service');
+  await q(`UPDATE campaign_applications SET status = 'cancelled' WHERE campaign_id = $1 AND status IN ('applied','submitted')`, [CAMP]);
+  await q(`UPDATE receipt_pool SET joined_date = NULL, review_deadline = NULL, reviewed_at = NULL WHERE sheet_id = $1 AND tab_name = $2`, [sheetId, TAB]);
+  await q(`UPDATE recruit_campaigns SET created_at = NOW() - interval '30 days' WHERE id = $1`, [CAMP]);
+  const poolIds = (await q('SELECT id FROM receipt_pool WHERE sheet_id = $1 AND tab_name = $2 ORDER BY pool_seq', [sheetId, TAB])).rows.map(r => r.id);
+  let tk = 0;
+  const takeOn = async (idx, day) => {
+    tk++;
+    await q(`INSERT INTO campaign_applications (campaign_id, applicant_name, applicant_phone, phone8, owner_phone8, status, expires_at, hold_token, receipt_pool_id, submitted_at)
+             VALUES ($1, '가짜시험', $2, $3, $3, 'submitted', NOW(), $4, $5, NOW())`, [CAMP, '0107777' + String(tk).padStart(4, '0'), '7777' + String(tk).padStart(4, '0'), 'sk' + tk, poolIds[idx]]);
+    await q('UPDATE receipt_pool SET joined_date = $2::date WHERE id = $1', [poolIds[idx], day]);
+  };
+  // D(-3) 한도 5 중 2건 참여 → 3건 미달 · D(-1) 한도 1 중 1건 → 미달 없음 · 오늘 한도 3 중 1건(아직 안 끝난 날) · 모레 한도 2
+  await setSchedule([{ date: D(-3), count: 5 }, { date: D(-1), count: 1 }, { date: T0, count: 3 }, { date: D(2), count: 2 }]);
+  await takeOn(0, D(-3)); await takeOn(1, D(-3)); await takeOn(2, D(-1)); await takeOn(3, T0);
+  const o1 = await ops.sweepReceiptShortfalls({ pool, now: new Date(NOW) });
+  t('★ 지난 날 중 미달인 날만 알림 1건(D-3: 5건 중 2건 참여 → 3건 미달) · 가득 찬 날·오늘·미래는 없음', o1.ok && o1.opened === 1);
+  const list1 = (await ops.listOpenAlerts({ pool })).items.filter(x => x.kind === 'receipt_short');
+  t('★ 알림 문장(서버 notice): 「M/D(요일) N건 미달 — 공고명」 · 이월 없음 안내', list1.length === 1 && list1[0].notice.title === `🧾 ${RS.ymdLabel(D(-3))} 3건 미달 — ${OPT}` && /다음 날로 넘어가지 않아요/.test(list1[0].notice.body) && /5건 중 2건/.test(list1[0].notice.body), list1[0] && list1[0].notice);
+  const o2 = await ops.sweepReceiptShortfalls({ pool, now: new Date(NOW) });
+  t('★★ 같은 날 판정을 다시 돌려도 새로 열지 않는다(한 번만)', o2.ok && o2.opened === 0 && (await ops.listOpenAlerts({ pool })).items.filter(x => x.kind === 'receipt_short').length === 1);
+  const ack = await ops.resolveAlert({ id: list1[0].id, action: 'ack', pool, by: '가짜관리자' });
+  t('[확인했어요] = 닫힘', ack.ok === true && (await ops.listOpenAlerts({ pool })).items.filter(x => x.kind === 'receipt_short').length === 0);
+  const o3 = await ops.sweepReceiptShortfalls({ pool, now: new Date(NOW) });
+  t('★★ 확인으로 닫은 알림을 다음 판정이 다시 만들지 않는다(날짜마다 한 번만)', o3.opened === 0 && (await ops.listOpenAlerts({ pool })).items.filter(x => x.kind === 'receipt_short').length === 0);
+  // 하루가 지나면(내일 자정 이후 최초 판정) 어제(오늘)의 미달이 열린다 — 오늘 한도 3 중 1건
+  const o4 = await ops.sweepReceiptShortfalls({ pool, now: new Date(NOW + DAY) });
+  const list4 = (await ops.listOpenAlerts({ pool })).items.filter(x => x.kind === 'receipt_short');
+  t('★ 그날이 끝난 뒤(다음 날 첫 판정) 비로소 열린다 — 오늘 3건 중 1건 참여 → 2건 미달', o4.opened === 1 && list4.length === 1 && list4[0].notice.title === `🧾 ${RS.ymdLabel(T0)} 2건 미달 — ${OPT}`, list4[0] && list4[0].notice);
+  await ops.resolveAlert({ id: list4[0].id, action: 'ack', pool, by: '가짜관리자' });
+  // 공고가 열리기 전 날은 세지 않는다
+  await q(`DELETE FROM campaign_option_alerts WHERE campaign_id = $1`, [CAMP]);
+  await q(`UPDATE recruit_campaigns SET created_at = $2::date + interval '9 hours' WHERE id = $1`, [CAMP, D(-2)]);
+  const o5 = await ops.sweepReceiptShortfalls({ pool, now: new Date(NOW) });
+  t('★ 공고가 만들어지기 전 날(D-3)은 채울 방법이 없었으므로 알림 없음', o5.opened === 0);
+  // 보관된 공고 · 일정 없는 오더는 알림 없음
+  await q(`UPDATE recruit_campaigns SET created_at = NOW() - interval '30 days', archived_at = NOW() WHERE id = $1`, [CAMP]);
+  t('보관된 공고는 알림 없음', (await ops.sweepReceiptShortfalls({ pool, now: new Date(NOW) })).opened === 0);
+  await q(`UPDATE recruit_campaigns SET archived_at = NULL WHERE id = $1`, [CAMP]);
+  await setSchedule(undefined);
+  t('★ [Q4 호환] 일정 없는 영수증 오더는 알림 없음(종전 동작)', (await ops.sweepReceiptShortfalls({ pool, now: new Date(NOW) })).opened === 0);
+  await setSchedule([{ date: D(-3), count: 5 }]);
+  const failPool = { query: async (sql, p) => { if (/FROM recruit_campaigns rc/.test(sql)) throw new Error('x'); return pool.query(sql, p); }, connect: pool.connect };
+  const o6 = await ops.sweepReceiptShortfalls({ pool: failPool, now: new Date(NOW) });
+  t('★ 판정 실패는 삼킨다(ok:false · 던지지 않음 — 참여·상태 판정과 무관)', o6.ok === false && o6.opened === 0);
+  t('정적: 새벽 판정 · 매시간 따라잡기 · 시작 1분 뒤(끄기 RECEIPT_SCHEDULE_ALERT_CRON=0)', /RECEIPT_SCHEDULE_ALERT_CRON !== '0'[\s\S]{0,1200}'3 0 \* \* \*'[\s\S]{0,300}'17 \* \* \* \*'/.test(S('src/jobs/cron.js')));
   global.__sched = { pool, q, rp, sheetId, TAB, CAMP, WO, setSchedule, call, doApply, A, B, Cc, Dd, stateNow, left };
-  console.log(`\n✅ 영수증 참여 일정 A~D ${pass}건 통과`);
+  console.log(`\n✅ 영수증 참여 일정 A~E ${pass}건 통과`);
 })().catch(e => { console.error('\n❌ 실패:', e && e.stack || e); process.exit(1); });
