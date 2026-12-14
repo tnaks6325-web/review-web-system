@@ -2198,7 +2198,7 @@ router.get('/payback-ledger/summary', async (req, res, next) => {
   }
 });
 
-// GET /api/order/quote-pay-groups?quote_id=<인트라넷 견적 id>&sales_id=<계약 id · 선택>
+// GET /api/order/quote-pay-groups?quote_id=<인트라넷 견적 id>&sales_id=<계약 id · 선택>  (결정 486)
 //   인트라넷 견적서 「상품비」 줄용 — 연결 탭 작업보드의 (상품 × 결제금액) 별 인원수. 인당 지급액 단위로 3.3% 원천징수를 계산하기 위함.
 //   키: X-Intake-Key 헤더만 · 읽기 전용 · 개인정보 0(탭 이름·건수·금액·상품만).
 router.get('/quote-pay-groups', async (req, res, next) => {
