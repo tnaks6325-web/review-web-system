@@ -2707,6 +2707,27 @@ async function _closeoutRosterCore(sheetId, tabName, { withCells = false } = {})
   return out;
 }
 
+/* 결정 489 — 견적(quote_id) → 없으면 계약(sales_id)으로 보낸 「접수 전」 작업오더 수. 연결 표 조회와 같은 순서(첫 키에서 찾으면 그 키).
+   접수 전 = 상태 submitted/revision 이고 작업보드 탭이 없는 것(탭 칸은 NULL 이 아니라 빈 글자일 수 있다 — `<> ''` 로 본다). 삭제된 작업은 뺀다.
+   실패는 null(= 모른다) — 호출부가 칸을 싣지 않는다. */
+async function _pendingOrdersFor(db, qid, sid) {
+  try {
+    for (const [col, val] of [['quote_id', qid], ['sales_id', sid]]) {
+      if (!val) continue;
+      const { rows } = await db.query(
+        `SELECT COUNT(*)::int AS n FROM work_orders
+          WHERE ${col} = $1 AND deleted_at IS NULL AND status IN ('submitted','revision')
+            AND COALESCE(linked_tab_name,'') = ''`, [val]);
+      const n = Number(rows[0] && rows[0].n) || 0;
+      if (n > 0) return n;
+    }
+    return 0;
+  } catch (e) {
+    logger.warn(`[trackB] 접수 전 작업 수 조회 실패(안내만 생략): ${e.message}`);
+    return null;
+  }
+}
+
 /* ── 견적 → 인당 결제금액 묶음 (인트라넷 견적서 「상품비」 줄 · 원천징수 3.3% 를 사람별로 계산하기 위한 재료) ─────
    인트라넷이 서버 간(X-Intake-Key)으로 부른다 — GET /api/order/quote-pay-groups.
    ★★ 명단·판정 사본 0 — 탭 명단 = `_closeoutRosterCore`(마감자료·홈 "아직 안 낸 사람"과 같은 활성 명단 + 편집 오버레이),
@@ -2728,7 +2749,12 @@ async function quotePayGroups({ quoteId, salesId } = {}) {
       `SELECT sheet_id AS "sheetId", tab_name AS "tabName" FROM trackb_settlement_links
         WHERE sales_id = $1 AND deleted_at IS NULL ORDER BY id ASC`, [sid]));
   }
-  if (!links.length) return { ok: true, linked: false, tabs: [], groups: [] };
+  // ★ 결정 489 — 「접수 전 작업 N건」: 이 견적(없으면 계약)으로 보낸 오더 중 아직 접수 전이라 작업보드(탭)가 없는 것.
+  //   명단이 없어 인원을 셀 수는 없지만, 불러오기 화면이 「연결 없음」 대신 「접수되면 불러올 수 있다」고 말하게 한다. 읽기 전용.
+  //   ★ 못 읽으면 칸을 **싣지 않는다**(0 으로 꾸미지 않는다 — 인트라넷은 칸이 없으면 안내를 생략한다).
+  const pending = await _pendingOrdersFor(db, qid, sid);
+  const pendingField = pending === null ? {} : { pendingOrders: pending };
+  if (!links.length) return { ok: true, linked: false, tabs: [], groups: [], ...pendingField };
   const tabs = [];
   const merged = new Map();   // product \t amount → count
   for (const l of links) {
@@ -2749,7 +2775,7 @@ async function quotePayGroups({ quoteId, salesId } = {}) {
     const i = k.lastIndexOf('\t');
     return { product: k.slice(0, i), amount: Number(k.slice(i + 1)), count };
   }).sort((a, b) => (a.product < b.product ? -1 : a.product > b.product ? 1 : a.amount - b.amount));
-  return { ok: true, linked: true, tabs, groups };
+  return { ok: true, linked: true, tabs, groups, ...pendingField };
 }
 
 /* ── 홈 작업목록 "아직 안 낸 사람" 목록 ────────────────────────────────────────

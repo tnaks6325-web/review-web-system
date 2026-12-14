@@ -27,7 +27,7 @@ const router = require(SRC('routes/order.routes'));
 
 // ── 스텁 pool ─────────────────────────────────────────────────────────────
 // links: [{ id, sheetId, tabName, quote_id, sales_id }]  parts: { 'sheet|tab': [campaign_participants 행] }  edits: { 'sheet|tab': [participant_edits 행] }
-function makePool({ links = [], parts = {}, edits = {} } = {}) {
+function makePool({ links = [], parts = {}, edits = {}, workOrders = [], breakPending = false } = {}) {
   const q = [];
   return {
     q,
@@ -35,6 +35,13 @@ function makePool({ links = [], parts = {}, edits = {} } = {}) {
       const s = String(sql).replace(/\s+/g, ' ').trim();
       q.push({ s, params });
       if (/^\s*(INSERT|UPDATE|DELETE)/i.test(s)) throw new Error('읽기 전용 위반: ' + s);
+      if (/FROM work_orders/.test(s)) {   // 결정 489 — 「접수 전 작업 N건」(읽기 전용 COUNT) · 견적 → 계약 순서
+        if (breakPending) throw new Error('work_orders 조회 고장(시험)');
+        assert.ok(/COUNT\(\*\)/.test(s) && /deleted_at IS NULL/.test(s) && /status IN \('submitted','revision'\)/.test(s) && /COALESCE\(linked_tab_name,''\) = ''/.test(s), '접수 전 판정 조건');
+        const col = /WHERE quote_id = \$1/.test(s) ? 'quote_id' : 'sales_id';
+        const n = workOrders.filter(w => w[col] === params[0] && !w.deleted && ['submitted', 'revision'].includes(w.status) && !w.tab).length;
+        return { rows: [{ n }] };
+      }
       if (/FROM trackb_settlement_links/.test(s)) {
         const byQuote = /quote_id = \$1/.test(s);
         const rows = links.filter(l => (byQuote ? l.quote_id === params[0] : l.sales_id === params[0]))
@@ -93,7 +100,7 @@ function emptySlot() {
       // 올바른 키 + 스텁 DB → 200 · 연결 없음
       const ok = await call({ 'x-intake-key': 'secret-key' }, { quote_id: 'q-none' });
       assert.strictEqual(ok.code, 200);
-      assert.deepStrictEqual(ok.body, { ok: true, linked: false, tabs: [], groups: [] });
+      assert.deepStrictEqual(ok.body, { ok: true, linked: false, tabs: [], groups: [], pendingOrders: 0 });
     } finally {
       svc.__setPoolForTest(null);
       if (saved === undefined) delete process.env.ORDER_INTAKE_KEY; else process.env.ORDER_INTAKE_KEY = saved;
@@ -115,9 +122,9 @@ function emptySlot() {
       assert.deepStrictEqual(bySales.tabs.map(t => t.tabName), ['B탭']);
       assert.deepStrictEqual(bySales.groups, [{ product: '', amount: 20000, count: 1 }]);
       const noSales = await svc.quotePayGroups({ quoteId: 'Q-없음' });
-      assert.deepStrictEqual(noSales, { ok: true, linked: false, tabs: [], groups: [] });
+      assert.deepStrictEqual(noSales, { ok: true, linked: false, tabs: [], groups: [], pendingOrders: 0 });
       const none = await svc.quotePayGroups({ quoteId: 'Q-없음', salesId: 'SALE-없음' });
-      assert.deepStrictEqual(none, { ok: true, linked: false, tabs: [], groups: [] });
+      assert.deepStrictEqual(none, { ok: true, linked: false, tabs: [], groups: [], pendingOrders: 0 });
     } finally { svc.__setPoolForTest(null); }
   });
 
@@ -204,9 +211,51 @@ function emptySlot() {
       for (const bad of ['PII-', 'SHEET-SECRET-ID', 'phone', 'name', 'account', 'address', 'order', '1234100']) {
         assert(!text.includes(bad), '응답에 새면 안 됨: ' + bad);
       }
-      assert.deepStrictEqual(Object.keys(r).sort(), ['groups', 'linked', 'ok', 'tabs']);
+      assert.deepStrictEqual(Object.keys(r).sort(), ['groups', 'linked', 'ok', 'pendingOrders', 'tabs']);
       assert.deepStrictEqual(Object.keys(r.tabs[0]).sort(), ['missing', 'people', 'tabName', 'withAmount']);
       assert.deepStrictEqual(Object.keys(r.groups[0]).sort(), ['amount', 'count', 'product']);
+    } finally { svc.__setPoolForTest(null); }
+  });
+
+  await ta('§7 접수 전 작업 N건(결정 489) — 연결 없음 + 접수 전 오더 → linked:false · pendingOrders:N (견적 우선 → 계약)', async () => {
+    const wo = [
+      { quote_id: 'Q7', sales_id: 'S7', status: 'submitted', tab: '' }, { quote_id: 'Q7', sales_id: 'S7', status: 'revision', tab: '' },
+      { quote_id: 'Q7', sales_id: 'S7', status: 'submitted', tab: '접수된탭' },   // 탭 있음 = 접수 뒤
+      { quote_id: 'Q7', sales_id: 'S7', status: 'submitted', tab: '', deleted: true },   // 삭제
+      { quote_id: 'Q7', sales_id: 'S7', status: 'reviewing', tab: '' },   // 접수 뒤 상태
+      { quote_id: 'Q-other', sales_id: 'S7', status: 'submitted', tab: '' },   // 같은 계약의 다른 견적
+    ];
+    svc.__setPoolForTest(makePool({ workOrders: wo }));
+    try {
+      assert.deepStrictEqual(await svc.quotePayGroups({ quoteId: 'Q7' }), { ok: true, linked: false, tabs: [], groups: [], pendingOrders: 2 });
+      // 견적으로 못 찾으면 계약으로(첫 키에서 찾으면 그 키)
+      assert.strictEqual((await svc.quotePayGroups({ quoteId: 'Q-없음', salesId: 'S7' })).pendingOrders, 3);
+      assert.strictEqual((await svc.quotePayGroups({ quoteId: 'Q7', salesId: 'S7' })).pendingOrders, 2, '견적에서 찾으면 계약은 안 본다');
+    } finally { svc.__setPoolForTest(null); }
+  });
+
+  await ta('§7 연결이 있어도 접수 전 작업 수를 함께 준다(묶음·탭은 종전 그대로)', async () => {
+    svc.__setPoolForTest(makePool({
+      links: [{ sheetId: 'S1', tabName: 'A탭', quote_id: 'Q1', sales_id: 'SALE1' }],
+      parts: { 'S1|A탭': [person({ amount: '10,000' })] },
+      workOrders: [{ quote_id: 'Q1', sales_id: 'SALE1', status: 'submitted', tab: '' }],
+    }));
+    try {
+      const r = await svc.quotePayGroups({ quoteId: 'Q1' });
+      assert.strictEqual(r.linked, true); assert.strictEqual(r.pendingOrders, 1);
+      assert.deepStrictEqual(r.groups, [{ product: '', amount: 10000, count: 1 }]);
+      assert.deepStrictEqual(r.tabs.map(t => t.tabName), ['A탭']);
+    } finally { svc.__setPoolForTest(null); }
+  });
+
+  await ta('§7 접수 전 작업 수를 못 읽어도 불러오기는 종전대로 · 칸을 싣지 않는다(0 으로 꾸미지 않는다)', async () => {
+    svc.__setPoolForTest(makePool({
+      links: [{ sheetId: 'S1', tabName: 'A탭', quote_id: 'Q1' }], parts: { 'S1|A탭': [person({ amount: '10,000' })] }, breakPending: true,
+    }));
+    try {
+      const r = await svc.quotePayGroups({ quoteId: 'Q1' });
+      assert.strictEqual(r.linked, true); assert.ok(!('pendingOrders' in r), '못 읽었는데 칸이 있다');
+      assert.deepStrictEqual(await svc.quotePayGroups({ quoteId: 'Q-없음' }), { ok: true, linked: false, tabs: [], groups: [] });
     } finally { svc.__setPoolForTest(null); }
   });
 
