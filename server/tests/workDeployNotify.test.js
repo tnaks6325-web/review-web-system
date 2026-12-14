@@ -423,7 +423,8 @@ const TPL = 'KA01TP-TEST-ID';
     for (const role of ['admin', 'master']) { ctx.STATE.role = role; assert.equal(vm.runInContext('_ovmNotifyCan()', ctx), true); }
     ctx.STATE.role = 'advertiser'; assert.equal(vm.runInContext('_ovmNotifyCan()', ctx), false);
     assert.ok(/\$\{_ovmNotifyCan\(\)\?`<button class="btn ovm-setbtn" onclick="_ovmOpenDrawer\('notify'\)">/.test(html));
-    assert.ok(/\.concat\(_ovmNotifyCan\(\)\?\['notify'\]:\[\]\)/.test(html));
+    assert.ok(/const keys=isAdmin\?\['link','acct','own'\]:\['own'\];[^\n]*\n\s*if\(_ovmNotifyCan\(\)\) keys\.push\('notify'\);/.test(html));
+    assert.ok(require('../src/services/advertiserMerge.service').MERGE_TABLES.includes('trackb_deploy_notify_sends'), '업체 합치기가 발송 기록을 옮긴다');
   });
   await ok('번호 검사는 서버와 같은 규칙(한국 휴대폰) · 표기는 하이픈', async () => {
     const ctx = vm.createContext({}); vm.runInContext(fnSrc('_ovmNotifyPhoneOk') + fnSrc('_ovmNotifyFmtPhone'), ctx);

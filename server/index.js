@@ -232,7 +232,6 @@ const REQUIRED_SCHEMA = [
 const REQUIRED_TABLES = [
   'order_purchase_channels',                      // 215 — two purchases under one parent
   'purchase_capture_artifacts',                   // 215 — staged/current/historical evidence
-  'trackb_deploy_notify_sends',                   // 240 — 투입 완료 알림톡 발송 장부(결정 484 · 없으면 자동 점검이 장부를 못 남겨 보내지 않는다)
   'qna_slots',                                    // 210 — Q&A 날짜별 자리표(결정 321 · 없으면 무시트 탭 자동 정리·행 삭제가 깨진다)
   'booking_slots',                                // 227 — 네이버예약리뷰 날짜별 자리표(결정 407 · 없으면 조회 실패 = 모든 탭을 예약 탭으로 보고 자동 정리를 쉰다)
   'receipt_pool',                                 // 230 — 영수증리뷰 영수증 묶음(결정 420 · 없으면 조회 실패 = 모든 탭을 영수증 탭으로 보고 자동 정리를 쉰다)
@@ -264,6 +263,7 @@ const REQUIRED_TABLES = [
   'purchase_capture_check_requests',               // 220 — independent photo check requests
   'purchase_capture_check_history',                // 220 — staff decisions, cascades with request
   'guide_image_files',                            // 216 — guide-image 허용 목록(결정 352 · 없으면 가이드·공고·C/S 사진 판정이 전부 fail-open)
+  'trackb_deploy_notify_sends',                   // 240 — 투입 완료 알림톡 발송 장부(결정 484 · 없으면 자동 점검이 장부를 못 남겨 보내지 않는다)
 ];
 
 async function _runOneMigration(pool, sql) {

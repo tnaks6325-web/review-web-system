@@ -22058,7 +22058,8 @@ function _ovmDrawerHtml(tab,a){
   else if(tab==='notify') body=_ovmNotifyCan()?_ovmNotifyHtml(a):'<div class="empty">투입 완료 알림톡은 관리자만 설정합니다.</div>';
   else if(tab==='add') body=_ovmAddAdvHtml();
   else if(tab==='unm') body=_ovmUnmatchedHtml();
-  const keys=isAdmin?['link','acct','own'].concat(_ovmNotifyCan()?['notify']:[]):['own'];   // staff 에게 "admin 만 관리합니다" 막다른 길을 주지 않는다
+  const keys=isAdmin?['link','acct','own']:['own'];   // staff 에게 "admin 만 관리합니다" 막다른 길을 주지 않는다
+  if(_ovmNotifyCan()) keys.push('notify');   // 투입 완료 알림톡(결정 484) — 관리자·마스터만(staff 는 소유 작업만 · 위 줄 불변)
   const tabs=(keys.indexOf(tab)>=0 && a && keys.length>1)
     ? `<div class="ovm-dtabs">`+keys.map(k=>
         `<span class="ovm-chip${tab===k?' on':''}" onclick="_ovmOpenDrawer('${k}')">${_OVM_DTITLE[k]}</span>`).join('')+`</div>`

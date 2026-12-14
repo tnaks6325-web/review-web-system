@@ -23,7 +23,7 @@ const { logger } = require('../utils/logger');
 const MERGE_TABLES = [
   'advertiser_campaigns', 'advertiser_users', 'portal_works', 'portal_comments', 'work_orders',
   'trackb_advertiser_links', 'trackb_advertiser_prefs', 'trackb_brands', 'trackb_brand_tab_map',
-  'trackb_share_links', 'trackb_tab_brand_managers',
+  'trackb_share_links', 'trackb_tab_brand_managers', 'trackb_deploy_notify_sends',
 ];
 const MERGE_LOG_KEY = 'advertiser_merge_log';
 
@@ -139,6 +139,8 @@ async function mergeAdvertisers({ sourceId, targetId, confirm = false, by = '' }
       `UPDATE trackb_advertiser_prefs SET advertiser_id = $2 WHERE advertiser_id = $1
           AND NOT EXISTS (SELECT 1 FROM trackb_advertiser_prefs x WHERE x.advertiser_id = $2)`, [src, tgt]);
     await client.query(`DELETE FROM trackb_advertiser_prefs WHERE advertiser_id = $1`, [src]);
+    // 4-1) 투입 완료 알림톡 발송 기록(결정 484) — 장부는 지우지 않고 남는 업체로 옮긴다(최근 발송 목록이 이어진다).
+    await client.query(`UPDATE trackb_deploy_notify_sends SET advertiser_id = $2 WHERE advertiser_id = $1`, [src, tgt]);
 
     // 5) 브랜드 — 같은 이름의 살아 있는 브랜드는 하나로 합치고(옛 브랜드 링크는 별칭), 나머지는 옮긴다.
     const { rows: tBrands } = await client.query(
