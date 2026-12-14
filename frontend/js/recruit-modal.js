@@ -1757,8 +1757,15 @@
     if (feeState) {
       var realFee = num('rf_delivery_real_review_fee');
       var emptyFee = num('rf_delivery_empty_review_fee');
-      feeState.textContent = '실배송 ' + realFee.toLocaleString() + '원 · 빈박스 ' + emptyFee.toLocaleString() + '원 — 입금관리 행별 적용';
-      feeState.className = 'rf-dvmix-state ' + (ok ? 'ok' : 'bad');
+      // 빈 칸은 0원이 아니다 — 0원도 입력해야 저장된다(별표 필수 · 서버도 같은 규칙으로 막는다). 빈 칸을 「0원」 으로 보여 주면 입력한 줄로 오해한다.
+      var blank = function (id) { var el = document.getElementById(id); return !el || String(el.value).trim() === ''; };
+      if (blank('rf_delivery_real_review_fee') || blank('rf_delivery_empty_review_fee')) {
+        feeState.textContent = '실배송·빈박스 리뷰비를 각각 입력해 주세요(0원이면 0 입력).';
+        feeState.className = 'rf-dvmix-state bad';
+      } else {
+        feeState.textContent = '실배송 ' + realFee.toLocaleString() + '원 · 빈박스 ' + emptyFee.toLocaleString() + '원 — 입금관리 행별 적용';
+        feeState.className = 'rf-dvmix-state ' + (ok ? 'ok' : 'bad');
+      }
     }
   }
 

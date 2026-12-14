@@ -38,10 +38,15 @@ assert.match(payment, /delivery_review_fee_mix AS "deliveryReviewFeeMix"/,
   '캠페인 설정을 입금 대상 조회까지 운반한다');
 
 const front = fs.readFileSync(path.join(__dirname, '../../frontend/js/index-recruit.js'), 'utf8');
-assert.match(front, /const hasDeliveryReviewFee = realReviewFee !== "" \|\| emptyReviewFee !== ""/,
-  '비어 있는 유형별 입력은 0원 매핑으로 보내지 않는다');
+/* ★ 2026-12-14 신고(실배송·빈박스 혼합인데 리뷰비 구분 안 됨): 혼합이면 **비어 있어도 보낸다** — 안 보내면 서버가
+   "구 화면" 으로 읽어 필수 검사를 건너뛰고 두 칸을 비운 채 저장돼 전부 한 칸 리뷰비로 나갔다.
+   검사 의미: 빈 칸을 0원으로 바꿔 보내지 않는다(불변) + 혼합이면 빈 칸도 서버로 보내 거절시킨다(강화). */
+assert.match(front, /const hasDeliveryReviewFee = base === "혼합" \|\| realReviewFee !== "" \|\| emptyReviewFee !== ""/,
+  '혼합이면 비어 있어도 보내 서버가 막게 한다(빈 칸을 0원으로 바꾸지는 않는다)');
+assert.match(front, /\[\{ type: "real", reviewFee: realReviewFee \},\s*\{ type: "empty", reviewFee: emptyReviewFee \}\]/,
+  '입력 글자 그대로 보낸다(빈 문자열 = 서버가 거절 · Number() 로 0원 변환 금지)');
 assert.match(front, /feeRow && hasDeliveryReviewFee/,
-  '유형별 금액을 실제 입력했을 때만 저장한다');
+  '유형별 입력 칸이 있는 화면에서만 보낸다(칸 없는 화면 = 미전송 = 서버 유지)');
 
 const hold = fs.readFileSync(path.join(__dirname, '../src/services/campaignHold.service.js'), 'utf8');
 assert.match(hold, /delivery_review_fee_mix_snapshot = COALESCE\(os\.delivery_review_fee_mix_snapshot, ca\.delivery_review_fee_mix_snapshot\)/,

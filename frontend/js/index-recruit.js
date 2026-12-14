@@ -1450,9 +1450,11 @@ function _rfDeliveryDetailPayload() {
   const str = (id) => String(document.getElementById(id)?.value || "").trim();
   const realReviewFee = str("rf_delivery_real_review_fee");
   const emptyReviewFee = str("rf_delivery_empty_review_fee");
-  // 둘 다 비어 있으면 기존 단일 리뷰비를 유지한다. 한 칸만 적으면 빈 값을 그대로
-  // 보내 서버의 혼합 2종 검증이 저장을 막는다(빈 칸을 0원으로 바꾸지 않는다).
-  const hasDeliveryReviewFee = realReviewFee !== "" || emptyReviewFee !== "";
+  // ★ 혼합이면 **비어 있어도 보낸다** — 안 보내면 서버가 "구 화면"으로 읽어 검사를 건너뛰고, 별표(필수)인데
+  //   두 칸을 비운 채 저장돼 실배송·빈박스가 전부 한 칸 리뷰비(0원 포함)로 나갔다(2026-12-14 신고).
+  //   빈 값은 0원으로 바꾸지 않고 그대로 보내 서버의 혼합 2종 검증이 저장을 막는다.
+  //   혼합이 아닌데 값이 남아 있으면 비우라고 빈 배열을 보낸다(옛 값 잔류 방지).
+  const hasDeliveryReviewFee = base === "혼합" || realReviewFee !== "" || emptyReviewFee !== "";
   return {
     delivery_type_mix: base === "혼합"
       ? [{ type: "real", quantity: num("rf_delivery_real_count") },
@@ -7285,7 +7287,8 @@ function _buildCardPreviewData() {
     channel: v("rf_channel"),
     channel_custom: v("rf_channel_custom"),
     delivery_type: v("rf_delivery_type"),
-    delivery_review_fee_mix: _rfDeliveryDetailPayload().delivery_review_fee_mix || [],
+    // 미리보기는 비어 있는 칸을 0원으로 보여주지 않는다(저장 때는 서버가 막는다) — 입력된 유형만 싣는다
+    delivery_review_fee_mix: (_rfDeliveryDetailPayload().delivery_review_fee_mix || []).filter(r => r && String(r.reviewFee) !== ""),
     cashReceiptRequired: !!document.getElementById("rf_cash_receipt_required")?.checked,
     // ★ 082: 구간을 켰으면 카드 미리보기도 **오늘 적용 금액**을 보여준다(서버 목록 응답과 같은 규칙)
     review_fee: _feePreviewToday(Number(v("rf_review_fee")) || 0),
