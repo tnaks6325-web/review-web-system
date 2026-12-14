@@ -34,7 +34,8 @@ const svc = require('../src/services/workTabDelete.service');
     assert.ok(!svc.UNTOUCHED_BLOCK_TABLES.includes('trackb_settlement_links'));
     assert.ok(/const SETTLEMENT_AUTO_BY = '자동\(작업오더\)';/.test(s));
     assert.ok(/AND COALESCE\(linked_by,''\) <> \$3\) AS x`, \[sheetId, tabName, SETTLEMENT_AUTO_BY\]\);\s*if \(sl\[0\] && sl\[0\]\.x\) reasons\.push\('trackb_settlement_links'\);/.test(s));
-    assert.ok(/'자동\(작업오더\)'\]\);/.test(read('server/src/routes/order.routes.js')), '접수 자동 연결 표기가 같다');
+    // ★ 결정 489 — 자동 연결 표기의 출처는 서비스 한 곳(접수·후속 계약 매칭 공용). 같은 글자여야 판정이 자동 연결을 알아본다(검사 의미 불변 — 파일만 이동).
+    assert.equal(require('../src/services/settlementAutoLink.service').AUTO_LINK_BY, '자동(작업오더)', '접수 자동 연결 표기가 같다');
   });
 
   await ok('채워진 줄 = 공용 판정(rowNumbering.filledSql — 배정만 되고 주문 전인 이름·연락처 줄도 채워진 줄) · 판정과 결과 검증이 같은 식', () => {
