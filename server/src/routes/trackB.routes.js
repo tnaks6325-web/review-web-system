@@ -2167,14 +2167,26 @@ router.post('/price-alerts/:id/resolve', authMiddleware, internalMiddleware, asy
   }
 });
 
+/* ★★ 결정 485(사용자 확정 Q6) — 영수증리뷰 공고의 날짜별 인원은 **참여 일정(receipt.schedule · 인트라넷 리뷰오더)이 정한다** — 이 조절 창(날짜별 계획·차수·상품 일건수)은 영수증 판정이 읽지 않아
+   「저장했는데 효과 없음」 막다른 길이 된다 → 열기·미리보기·저장·상품 일건수를 모두 같은 문장으로 거절한다(쓰기 0). 판정 = receiptPool.service.isReceiptPoolCampaign 하나(조회 실패 = 영수증 취급 = 막음).
+   ★ 다른 종류 공고는 이 줄을 지나도 아무것도 달라지지 않는다(false). */
+async function _receiptPlanLocked(req, res) {
+  let locked = false;
+  try { locked = await require('../services/receiptPool.service').isReceiptPoolCampaign(String(req.params.id)); } catch (_) { locked = true; }
+  if (!locked) return false;
+  res.status(409).json({ ok: false, code: 'plan_receipt_locked', error: '영수증리뷰는 날짜별 참여 건수를 일정으로 정해요 — 일정은 인트라넷 리뷰오더에서 고쳐 주세요. 이 창에서는 바꿀 수 없어요.' });
+  return true;
+}
 router.get('/campaigns/:id/daily-plan', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
+    if (await _receiptPlanLocked(req, res)) return;
     const { getPlanOverview } = require('../services/campaignPlan.service');
     res.json({ ok: true, ...(await getPlanOverview(String(req.params.id), { admin: req.admin })) });
   } catch (err) { if (!_cdpNotReady(res, err) && !_cdpFail(res, err)) next(err); }
 });
 router.post('/campaigns/:id/daily-plan', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
+    if (await _receiptPlanLocked(req, res)) return;
     const { savePlans, getPlanOverview } = require('../services/campaignPlan.service');
     const campaignId = String(req.params.id);
     const out = await savePlans(campaignId, req.body, _by(req));
@@ -2198,6 +2210,7 @@ router.post('/campaigns/:id/qna-move', authMiddleware, internalMiddleware, async
 /* 저장하지 않고 날짜별 예상 인원을 다시 계산(결정 182 — 조절 창이 바꾸는 즉시 보여준다). 쓰기 0건. */
 router.post('/campaigns/:id/daily-plan/preview', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
+    if (await _receiptPlanLocked(req, res)) return;
     const { previewPlanProjection } = require('../services/campaignPlan.service');
     res.json({ ok: true, ...(await previewPlanProjection(String(req.params.id), req.body)) });
   } catch (err) { if (!_cdpNotReady(res, err) && !_cdpFail(res, err)) next(err); }
@@ -2206,6 +2219,7 @@ router.post('/campaigns/:id/daily-plan/preview', authMiddleware, internalMiddlew
    권한 = 조절 창과 같은 내부 직원(사용자 확정 2026-11-06 「A」 — 차수·가격 고치기와 같은 급). 판정·쓰기는 campaignOptionDaily.service 한 곳. */
 router.post('/campaigns/:id/option-daily', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
+    if (await _receiptPlanLocked(req, res)) return;
     const campaignId = String(req.params.id);
     const out = await require('../services/campaignOptionDaily.service')
       .changeOptionDaily({ campaignId, body: req.body, actor: _by(req) });

@@ -1847,6 +1847,13 @@ async function getCampaignDetail(req, res, next) {
                 gate = rcp.receiptAdminEditGate({ wo: full, sw, accepted: !!(items && items.length), role: req.admin && req.admin.role });
               } catch (e) { logger.warn(`[campaign/detail] 영수증 붙이기·빼기 열림 판정 실패(닫힘) camp=${id}: ${e.message}`); }
               receiptSpec = { ...receiptSpec, ...(items ? { items } : {}), admin_edit: gate.ok ? { ok: true } : { ok: false, reason: gate.reason, message: gate.error } };
+              /* ★ 결정 485(Q6) — 참여 일정은 이 창에서 **보기만**: 일정(receiptSpecForScreen 이 이미 실음)에 서버 한국 오늘 + 오늘·지난 날 참여 수를 더한다(읽기 전용 달력 재료).
+                 참여 수를 못 읽으면 칸을 싣지 않는다(화면은 건수만 보인다 — 모른다를 0 으로 꾸미지 않음). 고치는 입구는 이 응답 어디에도 없다. */
+              try {
+                const woFull = (await pool.query('SELECT id, product_options_json FROM work_orders WHERE id = $1', [wo.id])).rows[0];
+                const ss = woFull ? await rps.scheduleSnapshotForWorkOrder(pool, woFull) : null;
+                if (ss && ss.schedule && ss.schedule.length && ss.schedule_taken) receiptSpec = { ...receiptSpec, schedule_today: ss.schedule_today, schedule_taken: ss.schedule_taken };
+              } catch (e) { logger.warn(`[campaign/detail] 영수증 일정 참여 수 읽기 실패(건수만 보임) camp=${id}: ${e.message}`); }
             } catch (e) { logger.warn(`[campaign/detail] 영수증 사진 칸 재료 실패(칸 없음) camp=${id}: ${e.message}`); }
           }
         }
