@@ -3513,7 +3513,7 @@ function renderBookingCard(j, h){
     startHoldCountdown(j.application.expiresAt || (h && h.expiresAt));
   } else {
     clearInterval(_holdTick);
-    const _lk = _lkOn(j);   // ★ 결정 492 — 서버가 「링크 제출」을 알릴 때만(없으면 종전 사진 칸 그대로)
+    const _lk = (typeof _lkOn === 'function') && _lkOn(j);   // ★ 결정 492 — 서버가 「링크 제출」을 알릴 때만(없으면 종전 사진 칸 그대로)
     $('bookingTitle').textContent = _lk ? '📅 방문 뒤 리뷰 링크를 붙여 넣어 주세요' : '📅 방문 뒤 리뷰 캡처를 올려 주세요';
     // ★ 결정 422: 마감 날·전날은 「· 오늘 마감」/「· 내일 마감」 + 기존 「곧 마감」 색(is-soon) — 글자·날짜는 서버 KST(휴대폰 시계 안 씀) · 표시만(지나도 제출은 그대로)
     $('holdLabel').textContent = '리뷰 마감' + (b.reviewDeadlineNotice ? ' · ' + b.reviewDeadlineNotice : '');
@@ -3543,7 +3543,7 @@ function renderBookingCard(j, h){
   // 예약내역을 낸 뒤에는 서버가 취소를 받지 않는다(제출확정 = 취소 대상 아님) — 눌러도 막히는 버튼을 남기지 않는다(막다른 길 0)
   if($('joinedCancelBtn')) $('joinedCancelBtn').style.display = submitted ? 'none' : '';
   _bkResvB64 = ''; _bkReviewB64 = '';
-  if(submitted && _lkOn(j)) _lkInit('booking', j);   // ★ 결정 492
+  if(submitted && typeof _lkOn === 'function' && _lkOn(j)) _lkInit('booking', j);   // ★ 결정 492
   if(_keep){   // ★ 결정 456 리뷰 보강 — 고른 리뷰 캡처(바이트)와 미리보기를 새 칸에 그대로 옮긴다
     _bkReviewB64 = _keep.b64;
     const _t = $('bkReviewFileTxt'); if(_t && _keep.html) _t.innerHTML = _keep.html;
@@ -3731,7 +3731,7 @@ function renderReceiptCard(j, h){
   const _bx = $('receiptBox'), _bxd = (_bx && _bx.dataset) || {};
   const _keep = (joined && _rcReviewB64 && _appId && _bxd.stage === 'review' && _bxd.app === _appId)
     ? { b64:_rcReviewB64, html:String(($('rcReviewFileTxt') || {}).innerHTML || '') } : null;
-  const _lkR = joined && _lkOn(j);   // ★ 결정 492 — 서버가 「링크 제출」을 알릴 때만(없으면 종전 사진 칸 그대로)
+  const _lkR = joined && (typeof _lkOn === 'function') && _lkOn(j);   // ★ 결정 492 — 서버가 「링크 제출」을 알릴 때만(없으면 종전 사진 칸 그대로)
   const _dr = (joined && typeof _bkDraftFor === 'function') ? _bkDraftFor('review') : null;   // ★ 결정 456(M2) — 새로고침 전에 리뷰 캡처를 넣었었나(사진은 보관하지 않는다 · 표시만)
   let html = '<div class="qna-meta">' + (b.receiptNo ? '<span class="qna-chip">영수증 ' + Number(b.receiptNo) + '번</span>' : '')
     + (b.joinedDate ? '<span class="qna-chip priv">' + _escAttr(_bkShort(b.joinedDate)) + ' 참여</span>' : '') + '</div>'

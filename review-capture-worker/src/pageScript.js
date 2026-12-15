@@ -44,6 +44,16 @@ function cardClip(rid){
   var body=card.querySelector('[data-pui-click-code$="rvshowmore"]');
   var textTop=null;
   if(body){ var br=body.getBoundingClientRect(); textTop=(br.top+scrollY-top)/Math.max(1,(bot-top)); }
+  // 미리보기는 매장 이름 줄에서 시작한다(위쪽 큰 사진 칸은 건너뛴다 — 매장 이름이 반려 근거라 잘리면 안 된다). 못 찾으면 본문 글자 위치 그대로.
+  try{
+    var t0=(card.innerText||'').split('\n').map(function(x){return x.trim()}).filter(Boolean)[0]||'';
+    if(t0){
+      var w=document.createTreeWalker(card,NodeFilter.SHOW_TEXT,null); var nd, hit=null;
+      while((nd=w.nextNode())){ if(nd.nodeValue.trim()===t0){ hit=nd; break; } }
+      if(hit){ var rg=document.createRange(); rg.selectNodeContents(hit); var rr=rg.getBoundingClientRect();
+        if(rr.height>0){ var st=(rr.top+scrollY-top)/Math.max(1,(bot-top)); if(st>=0&&st<1&&(textTop==null||st<=textTop)) textTop=st; } }
+    }
+  }catch(e){}
   return {x:0,y:Math.round(top),width:document.documentElement.clientWidth,height:Math.round(bot-top),textTop:textTop};
 }
 function waitImages(rid,ms){

@@ -18939,6 +18939,7 @@ function _riLinkEv(r){
 }
 function _riLinkY(l){ const y = l && l.previewY!=null ? Number(l.previewY)*100-3 : 0; return Math.max(0, Math.min(70, y)).toFixed(1); }
 async function _riLoadLinkThumbs(){
+  if(!(STATE.ri||[]).some(r => r && r.link_reject)) return;   // 자동 반려 카드가 없으면 건드릴 그림도 없다
   const imgs = document.querySelectorAll('#ribody img[data-lkimg]');
   for(const im of imgs){
     try{
