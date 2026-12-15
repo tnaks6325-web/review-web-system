@@ -26,7 +26,7 @@ function sourceOf(name) {
 let n = 0;
 function t(name, fn) { fn(); n++; console.log('  ✓ ' + name); }
 
-const TCK_FNS = ['_tckLoad', '_tckPaint', '_tckTitle', '_tckSub', '_tckNum', '_tckWhen', '_tckVisible', '_tckHtml', '_tckCardHtml', '_tckSetMgr', '_tckGo', '_tckPick', '_tckSave', '_tckAnswer', '_tckMemo', '_tckMessage', '_tckCopy', '_tckCompact', '_tckRowHtml', '_tckSheetOpen', '_tckSheetClose', '_tckSheetRender'];
+const TCK_FNS = ['_tckLoad', '_tckPaint', '_tckTitle', '_tckSub', '_tckNum', '_tckWhen', '_tckVisible', '_tckPayFolded', '_tckFoldToggle', '_tckHtml', '_tckCardHtml', '_tckSetMgr', '_tckGo', '_tckPick', '_tckSave', '_tckAnswer', '_tckMemo', '_tckMessage', '_tckCopy', '_tckCompact', '_tckRowHtml', '_tckSheetOpen', '_tckSheetClose', '_tckSheetRender'];
 const tckSrc = TCK_FNS.map(sourceOf).join('\n');
 
 t('onclick 에는 인덱스만 — 작업명·키·id 를 문자열로 끼우지 않는다', () => {
