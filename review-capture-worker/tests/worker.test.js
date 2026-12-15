@@ -4,6 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseStartUrl, navHostAllowed, reviewIdFromFinalUrl, tokenOk, clampDeadline } from '../src/guard.js';
 import { captureReview } from '../src/index.js';
+import vm from 'node:vm';
+import { PAGE_SCRIPT } from '../src/pageScript.js';
 
 test('시작 주소: naver.me · m.place.naver.com 의 https 만', () => {
   assert.equal(parseStartUrl('https://naver.me/GcAunNs8').ok, true);
@@ -93,4 +95,34 @@ test('timeout: 브라우저가 시한 뒤에야 떠도 그 브라우저를 닫�
   assert.equal(r.status, 'timeout');
   await new Promise(r => setTimeout(r, 400));
   assert.equal(log.closed, 1);
+});
+
+/* ── 사진 로딩 대기(waitImages) — 실측: 카드 틀이 뜬 뒤 사진 태그가 늦게 붙고, 50px 자리표시가 먼저 오고 원본(912px)이 나중에 겹친다 · 서서히 나타나는 중에 찍으면 회색 면 ── */
+function fakeCard({ imgs, photoBlock = true }) {
+  const rect = (r) => ({ top: r.top, left: r.left || 0, width: r.width, height: r.height, bottom: r.top + r.height, right: (r.left || 0) + r.width });
+  const mkImg = (o) => ({ complete: o.complete !== false, naturalWidth: o.nw, parentElement: { parentElement: null, __op: o.op ?? 1 }, __r: o, getBoundingClientRect: () => rect(o) });
+  const card = { getBoundingClientRect: () => rect({ top: 0, width: 390, height: 1100 }), querySelectorAll: (q) => q === 'img' ? imgs().map(mkImg) : (photoBlock ? [{ getBoundingClientRect: () => rect({ top: 0, width: 390, height: 488 }), innerText: '' }] : []) };
+  return card;
+}
+function runWait(card, ms) {
+  const ctx = { document: { getElementById: () => card, documentElement: {} }, scrollY: 0, getComputedStyle: (n) => ({ opacity: String(n && n.__op != null ? n.__op : 1) }), setTimeout, Date, parseFloat, isNaN, Math, Promise };
+  vm.createContext(ctx); vm.runInContext(PAGE_SCRIPT, ctx);
+  return vm.runInContext('waitImages("rid", ' + ms + ')', ctx);
+}
+test('사진 대기: 자리표시(50px)만 있고 원본이 안 붙으면 끝내지 않는다(시간이 다 되면 남은 개수 > 0)', async () => {
+  const left = await runWait(fakeCard({ imgs: () => [{ nw: 50, top: 0, width: 390, height: 488 }] }), 1500);
+  assert.ok(left > 0);
+});
+test('사진 대기: 원본(≥200px)이 같은 자리에 불러와져 1초 안정되면 끝난다(남은 개수 0)', async () => {
+  const t0 = Date.now();
+  const left = await runWait(fakeCard({ imgs: () => [{ nw: 50, top: 0, width: 390, height: 488 }, { nw: 912, top: 0, width: 390, height: 488 }] }), 4000);
+  assert.equal(left, 0); assert.ok(Date.now() - t0 >= 700);
+});
+test('사진 대기: 서서히 나타나는 중(투명도 0.3)이면 끝내지 않는다', async () => {
+  const left = await runWait(fakeCard({ imgs: () => [{ nw: 50, top: 0, width: 390, height: 488 }, { nw: 912, top: 0, width: 390, height: 488, op: 0.3 }] }), 1500);
+  assert.ok(left > 0);
+});
+test('사진 대기: 사진이 없는 리뷰(사진 자리 칸도 없음)는 1초만 지켜보고 끝난다', async () => {
+  const t0 = Date.now(); const left = await runWait(fakeCard({ imgs: () => [], photoBlock: false }), 4000);
+  assert.equal(left, 0); assert.ok(Date.now() - t0 < 2500);
 });

@@ -352,6 +352,15 @@ function finish(skippedPg) {
   t('★ 412·440 가드 줄 그대로: `_bookingReview` 줄은 글자 그대로', /const _bookingReview = isReview && exp\.workKind === 'booking';/.test(ins) && /const _receiptReview = isReview && exp\.workKind === 'receipt';/.test(ins));
   t('운영 스위치 이름 · 기본 꺼짐 · 새 환경변수 이름', svc.SETTING_KEY === 'review_link_capture' && /REVIEW_CAPTURE_URL/.test(S('src/services/reviewLinkCapture.service.js')) && /REVIEW_CAPTURE_TOKEN/.test(S('src/services/reviewLinkCapture.service.js')));
   t('직원 카드: 원문 열기는 naver 주소만 · 자동 반려 카드는 상세·조치 없음', /function _riLinkSafeUrl/.test(wd) && /if\(r\.link_reject\) return;/.test(wd));
+  // 결정 492 후속 — 직원 검수 카드: 글자 화면 썸네일 위에 배지를 얹지 않는다 · 확인 필요 카드는 매장 이름 줄부터 보여 준다
+  t('★ 직원 카드: 링크 반려·확인 필요 카드의 상태 배지는 머리 띠 안(그림 위 아님) — 그림 위 배지는 매장 이름·본문 첫 줄을 가렸다(실측 겹침 1144px² → 0)',
+    /const badgeInHead = p==='link_reject' \|\| \(p==='link_review' && r\.status!=='resolved'\);/.test(wd)
+    && /\$\{badgeInHead\?`<span class="ribdg \$\{cls\}">\$\{statusLabel\}<\/span>`:''\}<span class="tag">/.test(wd)
+    && /\$\{badgeInHead\?'':`<span class="ribdg \$\{cls\}">\$\{statusLabel\}<\/span>`\}/.test(wd)
+    && /\.nc-type \.ribdg\{margin-left:auto;position:static\}/.test(wd));
+  t('★ 직원 카드: 확인 필요 카드 썸네일은 previewY(매장 이름 줄)로 올려 보여 준다 · 반려 카드에 「이미지 없음」 글자를 겹쳐 두지 않는다',
+    /const lkShift = p==='link_review' && !!thumb && c\.link && c\.link\.previewY!=null;/.test(wd) && /\$\{lkShift\?` class="au-img" style="--y:\$\{_riLinkY\(c\.link\)\}%"`:''\}/.test(wd)
+    && /\(lkImg\?'':'<span class="rimeta">이미지 없음<\/span>'\)/.test(wd));
   t('안전핀 NOT_READY_WORK_KINDS 는 건드리지 않았다(이 변경은 목록을 바꾸지 않는다)', !/NOT_READY_WORK_KINDS/.test(S('src/services/reviewLinkCapture.service.js')));
   console.log(`\n${skippedPg ? '⚠ PG 부분 SKIP — ' : ''}✅ reviewLinkCapture — ${pass} 케이스 통과`);
   process.exit(0);   // 다른 PGlite 회귀가드와 같은 관용 — PGLITE_MODULE 없으면 SKIP 줄을 찍고 0(스위트가 환경 때문에 빨개지지 않게). SKIP 은 통과가 아니다.

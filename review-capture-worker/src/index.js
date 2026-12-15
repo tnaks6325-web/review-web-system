@@ -68,9 +68,12 @@ export async function captureReview(env, startUrl, deadlineMs, hooks = {}) {
     if (seen === 'private') { out.status = 'private'; return; }
     if (seen === 'blocked') { out.status = 'blocked'; return; }
     if (seen !== 'card') return;   // 시간 안에 카드가 안 나타남 — 바깥 경주가 timeout 으로 바꾼다
-    await page.evaluate('(function(){' + PAGE_SCRIPT + '\nreturn waitImages(' + JSON.stringify(rid) + ',' + Math.min(4000, Math.max(500, left() - 1500)) + ')})()').catch(() => {});
+    const tImg = Date.now();
+    const pendingImgs = await page.evaluate('(function(){' + PAGE_SCRIPT + '\nreturn waitImages(' + JSON.stringify(rid) + ',' + Math.min(3500, Math.max(500, left() - 1500)) + ')})()').catch(() => -1);
+    out.notes.push('imgs pending ' + pendingImgs + ' after ' + (Date.now() - tImg) + 'ms');   // 진단용 — 0 이 아니면 사진이 덜 떴을 수 있다
     await page.evaluate('(function(){' + PAGE_SCRIPT + '\nreturn hideOverlays(' + JSON.stringify(rid) + ')})()').catch(() => {});
     await new Promise((r) => setTimeout(r, 600));
+    try { out.notes.push('img ' + await page.evaluate('(function(){' + PAGE_SCRIPT + '\nreturn imgDiag(' + JSON.stringify(rid) + ')})()')); } catch (_) { /* 진단만 */ }
     out.data = await page.evaluate('(function(){' + PAGE_SCRIPT + '\nreturn extractCard(' + JSON.stringify(rid) + ')})()');
     const clip = await page.evaluate('(function(){' + PAGE_SCRIPT + '\nreturn cardClip(' + JSON.stringify(rid) + ')})()');
     const h = Math.min(MAX_CLIP_HEIGHT, Math.max(1, clip.height));
