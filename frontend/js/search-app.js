@@ -6475,9 +6475,9 @@ function initOrderFormMode() {
   //     관리자 브라우저에 남아 있던 세션의 계좌번호·예금주가 미리보기 화면에 찍힐 수 있다(PII 노출).
   if (!_PREVIEW_MODE) {
     if (_EMBED_CTX) {
-      _loadOrderIdentityContext().catch(e => {
-        showToast(_rvFail("", e, "참여 명의를 확인하지 못했습니다."), "error");
-      });
+      // ★ 결정 491 — 이 응답이 오면 「저장된 배송정보」·「지난 주문」·주소 칩·「내정보에서 선택」이 수취인 아래·주소 칸 위에 한꺼번에 끼어든다.
+      //   가림 목록에 없으면 다른 안내보다 늦게 올 때 가림이 풀린 뒤 끼어들어 주소 칸 아래 전체를 밀었다(가짜 서버 재현: +1.5초 → 틀 안 CLS 0.49).
+      _ofSettle.push(_ofLoadIdentityContext());
     }
     _prefillBankFromProfile().catch(e => console.warn("[bank prefill]", e.message));
 
@@ -6490,6 +6490,14 @@ function initOrderFormMode() {
   if (typeof _ofPhStart === "function") _ofPhStart();
 
   return true;
+}
+
+/** ★ 결정 491 — 참여 명의 응답(_loadOrderIdentityContext)을 부르고, 실패해도 던지지 않고(종전 토스트 그대로) 끝나는 약속을 돌려준다.
+ *  폼 본문 가림(_ofSettleHold)이 이 약속까지 기다리게 하려는 것 — 요청은 종전과 같은 한 번(메모이즈된 _identityContextPromise). */
+function _ofLoadIdentityContext() {
+  return _loadOrderIdentityContext().catch(e => {
+    showToast(_rvFail("", e, "참여 명의를 확인하지 못했습니다."), "error");
+  });
 }
 
 /** ★ 결정 473 — 구매양식 본문(#screenOrderForm main)을 안내 응답들이 정리될 때까지만(최대 2.5초) 가려 둔다 — 자리·높이는 그대로(visibility).
