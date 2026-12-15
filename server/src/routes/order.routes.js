@@ -64,6 +64,7 @@ const { LEGACY_DELIVERY_VALUES, normalizeReviewType } = require('../utils/review
 const { normalizeReviewTypeMix } = require('../utils/reviewTypeMix');
 const { deliveryBaseType, parseDeliveryType, canonicalDeliveryValue, isCourierProxyDelivery } = require('../utils/deliveryType');
 const { normalizeDeliveryTypeMix } = require('../utils/deliveryTypeMix');
+const { normalizeDeliveryReviewFeeMix, validateDeliveryReviewFeeMix } = require('../utils/deliveryReviewFee');
 const { workKindForStore, isWorkKindReady, workKindNotReadyBody } = require('../utils/workKind');   // 099 — 체험단 종류(리뷰/블로그) · 결정 404 아직 준비 안 된 종류 거절
 // 양방향 동기화(결정 275) — 칸 목록·스위치·공유 저장 단일 출처
 const { SHARED_FIELDS } = require('../utils/sharedFields');
@@ -111,6 +112,7 @@ const INTAKE_EDITABLE_FIELDS = [
   'inflow_keyword', 'inflow_type', 'inflow_guide',
   'delivery_type', 'courier_proxy',
   'delivery_type_mix', 'recall_courier', 'recall_product',   // 135 — 회수·혼합 부속정보(가산적: 미전송이면 문장 파싱 폴백)
+  'delivery_review_fee_mix',   // 240 — 혼합 배송 유형별 리뷰비(접수·공고 프리필용 · 미전송이면 건드리지 않는다)
   'review_type', 'review_type_mix', 'recruit_count',
   'review_guide', 'special_notes', 'product_url', 'work_sheet_url', 'goods_cost_type',
   'work_manager',   // 작업담당(박세희/박은비/랜덤) — 065
@@ -312,6 +314,36 @@ function _recallFields(b, deliveryType) {
   };
 }
 
+/* ── 혼합 배송 유형별 리뷰비(240) ───────────────────────────────────────
+   ★★ 이 칸은 **접수 때 한 번 받아 공고 폼에 미리 채우는 재료**다. 공고가 만들어진 뒤의 정본은 공고(`recruit_campaigns.delivery_review_fee_mix`)이고,
+     입금관리는 공고·참여 시점 스냅숏만 읽는다. 그래서 양방향 공유 칸(`sharedFields`)에 넣지 않는다 —
+     넣으면 인트라넷에서 금액을 고치는 순간 진행 중인 공고 금액이 바뀌어 이미 참여한 분의 입금액 고정 문제를 새로 만든다
+     (유형별 리뷰비 공고는 한 칸 리뷰비 변경도 이미 거절한다: `campaignFeeChange.feeChangeBlockReason`).
+   ★ 판정·정규화는 `utils/deliveryReviewFee` 단일 출처(사본 0). 혼합이 아니면 빈 배열 — 옛 값이 다음 오더로 번지지 않게. */
+function _deliveryFeeMixState(b) {
+  return normalizeDeliveryReviewFeeMix(b ? b.delivery_review_fee_mix : undefined);
+}
+/** 보냈는데 쓸 수 없는 값(혼합인데 두 금액이 안 맞음 등)이면 사람이 읽는 문구, 아니면 null. 미전송은 통과(옛 인트라넷). */
+function _deliveryFeeMixError(b, deliveryType) {
+  const base = deliveryBaseType(deliveryType);
+  if (base !== '혼합') return null;
+  const st = _deliveryFeeMixState(b);
+  if (!st.provided) return null;
+  return validateDeliveryReviewFeeMix(base, st, { requireWhenMixed: true });
+}
+/** 새 오더 저장값(JSON 글자). 혼합이 아니거나 안 보냈으면 '[]'. */
+function _deliveryFeeMixJson(b, deliveryType) {
+  if (deliveryBaseType(deliveryType) !== '혼합') return '[]';
+  const st = _deliveryFeeMixState(b);
+  return JSON.stringify(st.provided && !st.error && st.mix ? st.mix : []);
+}
+/** 수정 저장값 — null = 유지(혼합인데 안 보냈다). 혼합이 아니면 '[]' 로 비운다. */
+function _deliveryFeeMixParam(b, deliveryType) {
+  if (deliveryBaseType(deliveryType) !== '혼합') return '[]';
+  const st = _deliveryFeeMixState(b);
+  return st.provided && !st.error && st.mix ? JSON.stringify(st.mix) : null;
+}
+
 function _courierProxyFromDelivery(deliveryType, courierProxy) {
   return _isCourierProxyDeliveryType(deliveryType) || _isTrue(courierProxy);
 }
@@ -388,8 +420,8 @@ async function _insertWorkOrder(b, createdBy, sourceContract) {
        intranet_advertiser_name, intranet_advertiser_contact, intranet_advertiser_business_number,
        status, created_by, work_kind, delivery_type_mix, recall_courier, recall_product,
        work_series_id, work_round, thumbnail_url, required_delivery_memo,
-       shipping_fee_type, shipping_fee, agreed_coupon)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,'submitted',$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,$52,$53)
+       shipping_fee_type, shipping_fee, agreed_coupon, delivery_review_fee_mix)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,'submitted',$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,$52,$53,$54)
      RETURNING *`,
     [
       _genOrderId(),
@@ -458,6 +490,7 @@ async function _insertWorkOrder(b, createdBy, sourceContract) {
       _shipCouponForStore(b).shipping_fee_type ?? '',
       _shipCouponForStore(b).shipping_fee ?? '',
       _shipCouponForStore(b).agreed_coupon ?? '',
+      _deliveryFeeMixJson(b, deliveryType),   // $54 ★ 240: 혼합 유형별 리뷰비(미전송·혼합 아님 = '[]')
     ]
   );
   return rows[0];
@@ -603,6 +636,12 @@ router.post('/intake', async (req, res, next) => {
       });
     }
 
+    {
+      // ★ 240 — 혼합인데 유형별 리뷰비가 깨져 오면 접수하지 않는다(조용히 '[]' 로 접어 0원이 되지 않게). 안 보낸 옛 인트라넷은 통과.
+      const feeMixError = _deliveryFeeMixError(b, _canonicalDeliveryType(b.delivery_type, b.courier_proxy));
+      if (feeMixError) return res.status(400).json({ ok: false, code: 'delivery_fee_mix_invalid', error: feeMixError });
+    }
+
     let data;
     try {
       data = await _insertWorkOrder(b, requester, sourceContract);
@@ -696,6 +735,8 @@ function _sourceContentNextValues(b, derived) {
     ...(b.delivery_type_mix === undefined ? {} : { delivery_type_mix: _deliveryMixJson(b, derived.deliveryType) }),
     ...(b.recall_courier === undefined ? {} : { recall_courier: _recallFields(b, derived.deliveryType).courier }),
     ...(b.recall_product === undefined ? {} : { recall_product: _recallFields(b, derived.deliveryType).product }),
+    // ★ 240 혼합 유형별 리뷰비 — 보냈을 때만 비교한다(이 칸을 모르는 옛 인트라넷 payload 가 "바뀐 것" 으로 읽히지 않게 · 135 와 같은 규율).
+    ...(b.delivery_review_fee_mix === undefined ? {} : { delivery_review_fee_mix: _deliveryFeeMixJson(b, derived.deliveryType) }),
   };
 }
 
@@ -810,12 +851,13 @@ const SOURCE_FIELD_LABELS = {
   product_url: '상품 주소', work_sheet_url: '작업시트', goods_cost_type: '물건비',
   manager_name: '담당AE', work_manager: '작업담당', skip_weekends: '주말 제외',
   delivery_type_mix: '실배송·빈박스 건수', recall_courier: '회수 택배사', recall_product: '회수 상품명칭',
+  delivery_review_fee_mix: '실배송·빈박스 유형별 리뷰비',
   holidays: '휴무일', work_kind: '체험단 종류', thumbnail_url: '공고 썸네일', required_delivery_memo: '필수 배송메세지',
   shipping_fee_type: '배송비 조건', shipping_fee: '배송비 금액', agreed_coupon: '사전 협의 쿠폰',
 };
 const _sourceFieldLabel = column => SOURCE_FIELD_LABELS[column] || column;
 
-const _SOURCE_JSON_COLUMNS = new Set(['product_options_json', 'guide_images', 'review_type_mix', 'delivery_type_mix', 'holidays']);
+const _SOURCE_JSON_COLUMNS = new Set(['product_options_json', 'guide_images', 'review_type_mix', 'delivery_type_mix', 'delivery_review_fee_mix', 'holidays']);
 
 // 표기 차이(키 순서·공백·NULL/빈문자·DATE 객체)로 "바뀌었다"고 오판하지 않게 값을 맞춘다.
 function _sourceCanonicalJson(value) {
@@ -1558,6 +1600,15 @@ async function _intakeSourceBidir(res, { b, source, current, optionsJson, delive
     return res.status(409).json({ ok: false, code: 'edit_base_required', work_order_id: current.id,
       error: '리뷰웹과 연결된 오더입니다. 수정 창을 닫고 다시 열어 주세요.' });
   }
+  /* ★★ 240 — 혼합 유형별 리뷰비는 **양방향 공유 칸이 아니다**(공고가 만들어진 뒤 정본은 공고 · 위 `_deliveryFeeMixJson` 주석).
+     공유 저장은 공유 칸만 읽으므로 이 칸이 바뀐 저장을 그냥 흘리면 **200 ok 인데 값이 버려진다**(135 부속정보와 같은 사고) →
+     값이 실제로 달라졌으면 409 로 "공고에서 고쳐 달라" 고 말한다. 같은 값 재전송·안 보낸 옛 창은 통과(fail-open). */
+  if (b.delivery_review_fee_mix !== undefined && deliveryBaseType(deliveryType) === '혼합'   // 혼합이 아니게 바뀐 저장은 옛 값이 남아도 쓰는 곳이 없다(공고·입금은 혼합일 때만 읽는다)
+      && _sourceCompareValue('delivery_review_fee_mix', _deliveryFeeMixJson(b, deliveryType))
+         !== _sourceCompareValue('delivery_review_fee_mix', current.delivery_review_fee_mix)) {
+    return res.status(409).json({ ok: false, code: 'delivery_fee_mix_locked', work_order_id: current.id,
+      error: '리뷰웹과 연결된 오더라 실배송·빈박스 유형별 리뷰비는 여기서 바꿀 수 없습니다. 리뷰웹시스템 모집공고에서 고쳐 주세요.' });
+  }
   const m = _sourceSharedMine(b, { optionsJson, deliveryType, courierProxy }, source);
   // 담당자 capability 가 있는 새 창만 공유 저장 본체에 담당자를 포함한다.
   // 이전 창의 전체 저장은 담당자 원장을 보존하고 아래 repair flag 로 같은 트랜잭션에서 좁게 되돌려 보낸다.
@@ -1753,6 +1804,11 @@ async function _intakeSourceRevisionHandler(req, res, next) {
     }
     const deliveryType = _canonicalDeliveryType(b.delivery_type, b.courier_proxy);
     const courierProxy = _courierProxyFromDelivery(deliveryType, b.courier_proxy);
+    {
+      // ★ 240 — 접수와 같은 문(혼합인데 유형별 리뷰비가 깨져 왔으면 저장하지 않는다 · 안 보낸 옛 인트라넷은 통과).
+      const feeMixError = _deliveryFeeMixError(b, deliveryType);
+      if (feeMixError) return res.status(400).json({ ok: false, code: 'delivery_fee_mix_invalid', error: feeMixError });
+    }
 
     if (Number(current.workboard_schema_version || LEGACY_WORKBOARD_SCHEMA_VERSION) !== source.workboardSchemaVersion) {
       return res.status(409).json({ ok: false, code: 'workboard_schema_immutable', error: '작업표 규격은 원본 작업오더 생성 후 변경할 수 없습니다.', work_order_id: current.id });
@@ -2149,6 +2205,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
          required_delivery_memo = COALESCE($46, required_delivery_memo),   -- 결정 287: 미전송 = 유지
          shipping_fee_type = COALESCE($47, shipping_fee_type), shipping_fee = COALESCE($48, shipping_fee),
          agreed_coupon = COALESCE($49, agreed_coupon),                    -- 결제금액 규칙: 미전송 = 유지
+         delivery_review_fee_mix = COALESCE($50::jsonb, delivery_review_fee_mix),   -- 240: 미전송(혼합) = 유지 · 혼합 아님 = 비움
          updated_at = NOW()
        WHERE id = $1 AND source_review_order_id = $39 AND COALESCE(source_revision, 0) = $45
        RETURNING *`,
@@ -2171,6 +2228,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
         currentRevision,                                   // $45 ★ 1단계: 읽은 번호 그대로일 때만 쓴다
         b.required_delivery_memo === undefined ? null : _requiredMemo(b.required_delivery_memo),   // $46 결정 287
         _shipCouponForStore(b).shipping_fee_type, _shipCouponForStore(b).shipping_fee, _shipCouponForStore(b).agreed_coupon,   // $47~$49 결제금액 규칙
+        _deliveryFeeMixParam(b, deliveryType),             // $50 ★ 240
       ], { current, managerValue, beforeUpdate: _chainBefore(scheduleRun && scheduleRun.beforeUpdate, receiptRun && receiptRun.beforeUpdate), afterUpdate: receiptRun ? receiptRun.afterUpdate : null })); }
     catch (e) { const failed = await _receiptEditFail(e, res, sourceReviewOrderId, source); if (failed) return failed; throw e; }
     let updated = rows[0];
@@ -2583,7 +2641,7 @@ async function _intakeUpdateHandler(req, res, next) {
     const { rows: cur } = await pool.query(
       `SELECT id, status, deleted_at, delivery_type, courier_proxy, linked_campaign_id, bidir_state, advertiser_id,
               recruit_count, daily_count, daily_count_text, skip_weekends, holidays, review_type, review_type_mix, delivery_type_mix,
-              recall_courier, recall_product, work_kind, product_distribution_mode, start_date, product_options_json, linked_tab_name
+              recall_courier, recall_product, work_kind, product_distribution_mode, start_date, product_options_json, linked_tab_name, delivery_review_fee_mix
          FROM work_orders WHERE id = $1 LIMIT 1`, [id]
     );
     if (cur.length === 0) {
@@ -2669,6 +2727,22 @@ async function _intakeUpdateHandler(req, res, next) {
       const _rc = _recallFields(b, deliveryType);
       b.recall_courier = _rc.courier;
       b.recall_product = _rc.product;
+    }
+
+    /* ★ 240 — 혼합 유형별 리뷰비: 깨진 값은 400 · 접수된 오더의 혼합 금액은 이 옛 경로로도 바꾸지 않는다(공고가 정본 — 공유 칸 아님) ·
+       배송유형이 혼합이 아니게 바뀌면 비운다 · 안 보낸 혼합은 유지(SET 에서 뺀다). */
+    if (b.delivery_review_fee_mix !== undefined || b.delivery_type !== undefined || b.courier_proxy !== undefined) {
+      const effDelivery = (b.delivery_type !== undefined || b.courier_proxy !== undefined) ? b.delivery_type : cur[0].delivery_type;
+      const feeErr = _deliveryFeeMixError(b, effDelivery);
+      if (feeErr) return res.status(400).json({ ok: false, code: 'delivery_fee_mix_invalid', error: feeErr });
+      const feeParam = _deliveryFeeMixParam(b, effDelivery);
+      if (feeParam !== null && b.delivery_review_fee_mix !== undefined && isSourceEditLocked(cur[0])
+          && deliveryBaseType(effDelivery) === '혼합'
+          && _sourceCompareValue('delivery_review_fee_mix', feeParam) !== _sourceCompareValue('delivery_review_fee_mix', cur[0].delivery_review_fee_mix)) {
+        return res.status(409).json({ ok: false, code: 'delivery_fee_mix_locked', fields: ['delivery_review_fee_mix'],
+          error: '이미 접수된 오더라 실배송·빈박스 유형별 리뷰비는 여기서 바꿀 수 없습니다. 리뷰웹시스템 모집공고에서 고쳐 주세요.' });
+      }
+      if (feeParam === null) delete b.delivery_review_fee_mix; else b.delivery_review_fee_mix = feeParam;
     }
 
     // 동적 SET (전달된 수정 가능 필드만 — 부분 수정)
