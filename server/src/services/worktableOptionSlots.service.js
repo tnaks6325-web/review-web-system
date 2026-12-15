@@ -35,6 +35,7 @@ const ROW_RECORD_TABLES = {
   unconfirmed_transfer_reviews: _seqSql('unconfirmed_transfer_reviews', 'participant_row_index'),
   review_submissions: _seqSql('review_submissions', 'row_index'),
   review_inspections: _seqSql('review_inspections', 'row_index'),
+  review_link_checks: _seqSql('review_link_checks', 'row_index'),   // 결정 492 — 리뷰 링크 확인 기록(줄에 달린 사람 기록 → 그 줄은 옮기지 않는다)
   review_edit_requests: _seqSql('review_edit_requests', 'row_index'),
   review_reminder_states: _seqSql('review_reminder_states', 'row_index'),
   participation_links: _seqSql('participation_links', 'row_index'),

@@ -1,0 +1,12 @@
+# 리뷰 링크 자동 캐처 Worker — 시험 배포(staging) 전용 설정.
+# ★ 운영용 이름은 이 파일에 두지 않는다. 운영 배포는 같은 코드로 `wrangler deploy --name <운영 이름>` (운영 반영 절차 = docs/patch-notes).
+# ★ 비밀 열쇠(CAPTURE_TOKEN)는 파일에 적지 않는다 — `wrangler secret put CAPTURE_TOKEN`.
+name = "rw-review-capture-staging"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+compatibility_flags = ["nodejs_compat"]
+account_id = "68b8e64fc892743ecf639d310e5bb1ca"
+workers_dev = true
+
+[browser]
+binding = "BROWSER"
