@@ -13,6 +13,8 @@
 <!-- 직원 확장 프로그램 필수 설치(결정 235) — 맨 아래 첫 boot() 보다 **먼저** 읽혀야 한다. 뒤에 두면 재방문·SSO 입장 때
      boot() 가 window.productReaderGate 를 못 찾아 잠금을 건너뛴다(PR #1633 리뷰). 의존성 없음. -->
 <script src="js/product-reader-gate.js"></script>
+<!-- 결정 494 — 직원 윗줄 뱃지 도착 때 줄바꿈이 뒤집혀 화면 전체가 밀리는 것(#viewroot CLS)을 막는 「자리 그대로 가림」 도우미(index.html·search.html 과 같은 한 벌). 못 읽혀도 가림 0 = 종전. -->
+<script src="js/layout-settle.js?v=20261208-settle"></script>
 <link rel="stylesheet" href="css/payment-c-style.css"/>
 <style>
   /* ═══ Clarity Console 공용 UI 키트 토큰 — 단일 블루 액센트 + 쿨그레이 뉴트럴, tabular-nums ═══ */
@@ -3977,11 +3979,47 @@ function renderShell(){
     <div id="viewroot"></div>`;
   // 첫 진입 기본 뷰 = 홈(시안 B 타일 런처형 · ① nav 상시 유지). 광고주는 홈이 없다(전용 대시보드 유지).
   // 딥링크(#go=·#view=)는 boot 이 STATE.view 를 먼저 세팅하므로 종전대로 그 화면으로 직행한다.
+  // ★ 결정 494 — 윗줄 뱃지 요청(작업오더·C/S·교체요청·리뷰검수·로그)의 약속을 모은다. 새 요청은 0 — 이미 보내는 것의 약속만 받는다.
+  _NAVBOOT.on=true; _NAVBOOT.list.length=0;
+  try{
   switchView(STATE.view||(isAdv?'workdesk':'home'));
   if(isAdmin || isStaff) _csStartBadgePoll();
-  if(isAdmin || isStaff) _reBootBadge();   // 교체요청 대기 건수(AE 는 담당 탭만 서버가 센다)
-  if(isAdmin || isStaff) _riBootBadge();   // 리뷰검수 — 손볼 건수(의심+불량)   // 탭을 열지 않아도 미확인 문의 수가 보이게(집계는 서버가 준 값 그대로)
-  if(isAdmin || isStaff) _lgBootBadge();   // 로그 — 리뷰어 비정상 + 시스템 오류(admin/master만) 중요 건수 합
+  if(isAdmin || isStaff) _navBootNote(_reBootBadge());   // 교체요청 대기 건수(AE 는 담당 탭만 서버가 센다)
+  if(isAdmin || isStaff) _navBootNote(_riBootBadge());   // 리뷰검수 — 손볼 건수(의심+불량)   // 탭을 열지 않아도 미확인 문의 수가 보이게(집계는 서버가 준 값 그대로)
+  if(isAdmin || isStaff) _navBootNote(_lgBootBadge());   // 로그 — 리뷰어 비정상 + 시스템 오류(admin/master만) 중요 건수 합
+  }finally{ _NAVBOOT.on=false; }
+  // 뱃지가 채워지면 윗줄이 줄바꿈으로 뒤집힐 폭의 직원만, 그 요청이 정리될 때까지 본문(#viewroot)을 자리 그대로 가린다(아래 헬퍼).
+  if(isAdmin || isStaff) _holdViewrootForNavBadges(_NAVBOOT.list.splice(0));
+}
+/* ── 결정 494: 윗줄 뱃지 도착 → 줄바꿈 뒤집힘 → 화면 전체 덜컹(#viewroot CLS 0.916) 방지 ─────────────────────────────
+   메뉴 칸 4개(작업오더·C/S·리뷰검수·로그 뱃지 칸 — 글자는 각 *SyncNavBadge 한 곳만 쓴다)는 응답이 오면 ` 🔴3` 같은 글자가 채워져 메뉴가 넓어진다.
+   창 폭이 경계 근처면 `.top`(flex-wrap)이 그때 줄바꿈 상태로 뒤집혀 로그아웃·역할 배지가 창 폭만큼 날아가고 본문 전체가 밀린다.
+   ★ 최종 화면은 바꾸지 않는다 — 가림은 layout-settle.js 의 rh-hold(visibility 하나) 뿐이고, 윗줄 모양이 바뀔 폭의 직원에게만 건다
+     (위험 판정 = 뱃지 칸 4개에 임시로 가장 넓은 값을 넣어 윗줄 모양이 바뀌는지 보고 곧바로 되돌린다 · 같은 틱이라 화면에 안 보인다).
+   ★ fail-open — 판정이 던지거나 도우미가 없으면 가림 0(= 종전) · 약속 실패도 끝남 · **1초**(사용자 확정 2026-12-15: 직원은 하루 여러 번 열어
+     빈 화면이 길면 덜컹보다 더 불편 — 리뷰어 화면의 2.5초보다 짧게) · CSS 3초 보루. 새 요청 0. */
+const _NAVBOOT={ on:false, list:[] };
+function _navBootNote(p){ if(_NAVBOOT.on && p && typeof p.then==='function') _NAVBOOT.list.push(p); return p; }
+function _navBadgeFlipRisk(){
+  try{
+    const top=document.querySelector('.top'); if(!top) return false;
+    const spans=['woNavBadge','csNavBadge','riNavBadge','lgNavBadge'].map(id=>document.getElementById(id)).filter(Boolean);
+    if(!spans.length) return false;
+    const shape=()=>{ let s=String(top.offsetHeight); const ch=top.children||[]; for(let i=0;i<ch.length;i++) s+='|'+ch[i].offsetTop; return s; };
+    const was=spans.map(e=>e.textContent), before=shape();
+    let after=before;
+    try{ spans.forEach(e=>{ e.textContent=' 🔴9999'; }); after=shape(); }
+    finally{ spans.forEach((e,i)=>{ e.textContent=was[i]; }); }
+    return after!==before;
+  }catch(_){ return false; }
+}
+function _holdViewrootForNavBadges(promises){
+  try{
+    const S=window.RhSettle; if(!S || typeof S.holdUntil!=='function') return null;
+    if(!promises || !promises.length) return null;
+    if(!_navBadgeFlipRisk()) return null;
+    return S.holdUntil(document.getElementById('viewroot'), promises, 1000);   // 1초 — 사용자 확정 2026-12-15(위 주석)
+  }catch(_){ return null; }
 }
 /* ── C/S 미확인 뱃지 ────────────────────────────────────────
    리뷰웹시스템[3버전]에는 SSE 가 없어 부팅 1회만 받으면 그 뒤 들어온 문의가 영영 안 보인다
@@ -3990,7 +4028,7 @@ function renderShell(){
 const CS_BADGE_POLL_MS = 60000;
 let _csBadgeTimer = null;
 function _csStartBadgePoll(){
-  _csBadgeRefresh();
+  _navBootNote(_csBadgeRefresh());   // 결정 494 — 첫 갱신의 약속을 알린다(윗줄 뱃지 가림이 기다린다)
   if(_csBadgeTimer) clearInterval(_csBadgeTimer);
   _csBadgeTimer = setInterval(()=>{ if(document.visibilityState==='visible'){ _csBadgeRefresh(); } }, CS_BADGE_POLL_MS);
   if(!_csStartBadgePoll._bound){
@@ -17947,10 +17985,11 @@ async function _homeLoad(){
       const e1=document.getElementById('hmStOpen'); if(e1) e1.textContent=String(open);
       const e2=document.getElementById('hmStToday'); if(e2) e2.textContent=String(today);
     }),
-    api('/api/trackb/work-orders/list?status=submitted').then(r=>{
+    // 결정 494 — 이 요청의 약속을 윗줄 뱃지 가림에 알린다(typeof 가드 = 블록 단위 vm 추출 가드 관용구). 새 요청 0.
+    (typeof _navBootNote==='function'?_navBootNote:(p=>p))(api('/api/trackb/work-orders/list?status=submitted').then(r=>{
       // nav 뱃지와 같은 재료(STATE.woCounts)에 실어 같은 함수로 그린다 — 홈 전용 계산 금지
       if(r && r.ok){ STATE.woCounts=r.counts||{}; _woSyncNavBadge(); }
-    }),
+    })),
     // 결정 302 — 오늘 확인할 것(admin/master · 자리가 있을 때만). typeof 가드 = 블록 단위 vm 추출 가드 관용구.
     (document.getElementById('tckHomeMount') && typeof _tckLoad==='function') ? _tckLoad() : Promise.resolve(),
   ]);
