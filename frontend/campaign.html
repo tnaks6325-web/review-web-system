@@ -3294,8 +3294,10 @@ function _lkReset(){ clearTimeout(_LK.timer); clearInterval(_LK.tick); _LK.phase
 function _lkInit(kind, j){
   const app = (j && j.application && j.application.id != null) ? String(j.application.id) : '';
   const rl = (j && j.reviewLink) || {};
-  if(_LK.app !== app || _LK.kind !== kind){ _lkReset(); _LK.app = app; _LK.kind = kind; }   // 같은 신청을 다시 그릴 때는 하던 화면을 그대로(다른 신청이면 처음부터)
-  _LK.rejN = Math.max(_LK.rejN && _LK.app === app ? _LK.rejN : 0, Number(rl.rejects) || 0);
+  const changed = (_LK.app !== app || _LK.kind !== kind);
+  if(changed){ _lkReset(); _LK.rejN = 0; _LK.app = app; _LK.kind = kind; }   // 같은 신청을 다시 그릴 때는 하던 화면을 그대로(다른 신청이면 처음부터 — 반려 횟수도 0 에서 서버 값으로)
+  // ★ 횟수의 기준은 서버 값(참여 상세 `reviewLink.rejects`) — 같은 신청에서만 화면이 방금 센 값을 유지한다(_lkReset 은 횟수를 지우지 않는다: 같은 신청의 「다른 링크 넣기」는 횟수가 이어져야 한다).
+  _LK.rejN = Math.max(changed ? 0 : _LK.rejN, Number(rl.rejects) || 0);
   _LK.photoAfter = Number(rl.photoAfter) || 2; _LK.limitSec = Number(rl.limitSec) || 12;
   _lkRender();
 }
@@ -3542,11 +3544,12 @@ function renderBookingCard(j, h){
   $('bookingBox').dataset.app = _appId;   // ★ 결정 456 리뷰 보강 — 다음에 다시 그릴 때 「같은 신청」인지 가르는 이름표
   // 예약내역을 낸 뒤에는 서버가 취소를 받지 않는다(제출확정 = 취소 대상 아님) — 눌러도 막히는 버튼을 남기지 않는다(막다른 길 0)
   if($('joinedCancelBtn')) $('joinedCancelBtn').style.display = submitted ? 'none' : '';
-  _bkResvB64 = ''; _bkReviewB64 = '';
+  _bkResvB64 = ''; _bkReviewB64 = _keep ? _keep.b64 : '';   // ★ 결정 492 후속 — 링크 칸(_lkInit)이 사진 칸을 그릴 때 이미 고른 사진을 보도록 바이트를 **먼저** 되돌린다(늦으면 제출 버튼이 꺼진 채 그려진다)
   if(submitted && typeof _lkOn === 'function' && _lkOn(j)) _lkInit('booking', j);   // ★ 결정 492
   if(_keep){   // ★ 결정 456 리뷰 보강 — 고른 리뷰 캡처(바이트)와 미리보기를 새 칸에 그대로 옮긴다
     _bkReviewB64 = _keep.b64;
     const _t = $('bkReviewFileTxt'); if(_t && _keep.html) _t.innerHTML = _keep.html;
+    const _b = $('bkReviewBtn'); if(_b) _b.disabled = false;   // 사진이 있으니 제출 버튼은 켠다(링크 칸 안의 사진 칸 포함)
   }
   // ★ 결정 456(M2) — 새로고침 뒤에도 쓰던 예약번호·결제금액 글자를 되살린다(사진만 지워진다 — 위 안내)
   if(_dr && !submitted){
@@ -3775,9 +3778,9 @@ function renderReceiptCard(j, h){
   // ★ 결정 434 사용자 확정(2026-11-28 ①) — 영수증을 받은 뒤에도 리뷰를 내기 전이면 [참여 취소]를 보인다(서버가 리뷰 전 취소를 받는다 ·
   //   리뷰 낸 뒤 = 완료 화면이라 이 카드가 그려지지 않는다 · 그래도 누르면 서버 409 「리뷰를 이미 제출하셨어요」).
   if($('joinedCancelBtn')) $('joinedCancelBtn').style.display = '';
-  _rcReviewB64 = '';
+  _rcReviewB64 = _keep ? _keep.b64 : '';   // ★ 결정 492 후속 — 링크 칸이 사진 칸을 그릴 때 이미 고른 사진을 보도록 바이트를 **먼저** 되돌린다
   if(_lkR) _lkInit('receipt', j);   // ★ 결정 492
-  if(_keep){ _rcReviewB64 = _keep.b64; const _t = $('rcReviewFileTxt'); if(_t && _keep.html) _t.innerHTML = _keep.html; }   // ★ 결정 456 리뷰 보강
+  if(_keep){ _rcReviewB64 = _keep.b64; const _t = $('rcReviewFileTxt'); if(_t && _keep.html) _t.innerHTML = _keep.html; const _b = $('rcReviewBtn'); if(_b) _b.disabled = false; }   // ★ 결정 456 리뷰 보강
   if(joined) _rcLoadImage();
   else if(!PREVIEW) onReceiptJoin();
 }

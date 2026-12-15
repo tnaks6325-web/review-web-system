@@ -268,6 +268,34 @@ function _unavailable(reason, rejects) {
 }
 
 /**
+ * 기록 저장 — 「재사용 조회 → 기록」을 **한 트랜잭션 + 리뷰 id 키 잠금**으로 한다(결정 492 후속 · 코드리뷰 지적).
+ *   잠금 없이 조회와 저장을 따로 하면, 서로 다른 리뷰어가 같은 리뷰 id 를 동시에 확인할 때 둘 다 조회를 끝낸 뒤에야 저장해서
+ *   둘 다 `ok`(재사용 표시 0)가 된다(리뷰어별 동시 1건 상한은 소유자가 다르면 막지 못한다).
+ *   ★ 잠금 순서: 이 함수는 `pg_advisory_xact_lock(hashtext('review_link_rid'), hashtext(<리뷰 id>))` **하나만** 잡고(잎 잠금) 그 안에서
+ *     review_link_checks 읽기·쓰기만 한다 — 다른 advisory 잠금·행 잠금을 이어 잡지 않으므로 다른 경로와 순서가 엇갈릴 일이 없다.
+ *   반려(reject)·리뷰 id 없음은 재사용 판정을 하지 않으므로 잠금 없이 바로 쓴다. 트랜잭션을 못 열거나 실패하면 잠금 없는 한 줄 기록으로 접는다(기록은 남긴다).
+ * @returns {{row, reused:boolean}}  reused 이면 저장된 기록의 state='review' · reason='review_reused'
+ */
+async function recordCheck(db, rec) {
+  const plain = async () => ({ row: await _insert(db, rec), reused: false });
+  if (rec.state === 'reject' || !rec.reviewId || !db || typeof db.connect !== 'function') return plain();
+  let client = null;
+  try {
+    client = await db.connect();
+    await client.query('BEGIN');
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext('review_link_rid'), hashtext($1))`, [rec.reviewId]);
+    const reused = await _reusedByOther(client, rec.applicationId, rec.reviewId);
+    const row = await _insert(client, reused ? { ...rec, state: 'review', reason: 'review_reused' } : rec);
+    await client.query('COMMIT');
+    return { row, reused };
+  } catch (e) {
+    try { if (client) await client.query('ROLLBACK'); } catch (_) { /* 이미 끝남 */ }
+    logger.warn(`[reviewLink] 잠금 기록 실패 — 잠금 없이 한 줄 기록으로: ${e.message}`);
+    return plain();
+  } finally { try { if (client) client.release(); } catch (_) { /* 반납 실패는 무시 */ } }
+}
+
+/**
  * 링크 한 건 확인 — 던지지 않는다(어떤 실패도 `unavailable` 로 접혀 사진 길이 열린다).
  * @param ctx {db, kind, link, applicationId, campaignId, ownerReviewerId, target:{sheetId,tabName,rowIndex}, expectedPlace}
  * @param deps 시험용 {callWorker, now}
@@ -317,19 +345,16 @@ async function checkLink(ctx, deps = {}) {
     if (!fromCache) _cacheSet(key, worker, Date.now());
     const verdict = judge({ kind: ctx.kind, expectedPlace: ctx.expectedPlace, read: worker.data });
     let state = verdict.state, reason = verdict.reason;
-    if (state !== 'reject') {
-      let reused = false;
-      try { reused = await _reusedByOther(db, ctx.applicationId, baseRec.reviewId); } catch (_) { reused = false; }
-      if (reused) { state = 'review'; reason = 'review_reused'; }
-    }
     const jpegBuf = state === 'reject' ? Buffer.from(worker.image.base64, 'base64') : null;
     const hash = crypto.createHash('sha256').update(worker.image.base64).digest('hex');
     const readJson = { store: worker.data.store || '', storeFromTitle: worker.data.storeFromTitle || '', visitDate: worker.data.visitDate || '', visitDateLong: worker.data.visitDateLong || '',
       visitNth: worker.data.visitNth || '', verifyMethod: worker.data.verifyMethod || '', views: worker.data.views || '', rating: worker.data.rating || '' };
     let row = null;
     try {
-      row = await _insert(db, { ...baseRec, state, reason, storeVerdict: verdict.storeVerdict, methodVerdict: verdict.methodVerdict,
+      const rc = await recordCheck(db, { ...baseRec, state, reason, storeVerdict: verdict.storeVerdict, methodVerdict: verdict.methodVerdict,
         read: readJson, captureHash: hash, captureJpeg: jpegBuf, previewY: worker.image.textTop });
+      row = rc.row;
+      if (rc.reused) { state = 'review'; reason = 'review_reused'; }   // 재사용 판정은 저장과 같은 잠금 안에서 났다 — 응답도 그 결과를 따른다
     } catch (e) { logger.warn(`[reviewLink] 기록 실패(무시): ${e.message}`); }
     if (state === 'reject') { rejects = (row && row.reject_no) || rejects + 1; _pruneImages(db); }
     // 기록에 실패한 반려는 세어지지 않는다 — 반려로 막지 않고 「확인 필요」로 접는다(횟수를 못 세면 사진 길이 영영 안 열릴 수 있다)
@@ -421,13 +446,20 @@ function staffText(rec) {
  * 검수 항목(checks.link) — 그 작업 줄의 **가장 최근** 링크 확인 기록에서. 기록이 없으면 null(= checks 에 키를 만들지 않는다 · 종전과 같다).
  *   ok → pass · review → warn(link_review) · unavailable/reject 뒤 사진 제출 → warn(link_photo)
  */
-async function evidenceForRow(db, { sheetId, tabName, rowIndex } = {}) {
+async function evidenceForRow(db, { sheetId, tabName, rowIndex, fileId } = {}) {
   if (!sheetId || !tabName || !rowIndex) return null;
   try {
+    /* ★ 제출한 캡처에 묶는다(결정 492 후속 · 코드리뷰 지적): 파일 번호가 오면 **그 파일을 낸 시각 이전**의 가장 최근 확인만 본다.
+       리뷰는 「확인 → 제출」 순서라 그 캡처의 근거는 늘 낸 시각 이전에 있다 — 제출 뒤 다른(낡은) 탭에서 한 새 확인이 이미 낸 캡처에 붙어
+       재검수 때 「비공개라 사진으로 냈어요」 같은 일어나지 않은 경고를 만들지 못하게 한다. 원장에 그 파일이 아직 없으면(첫 검수가 원장보다 먼저) 시각 제한 없이 가장 최근(= 방금 한 확인).
+       파일 번호가 없는 호출(구버전)은 종전 그대로 줄의 가장 최근 확인. */
     const { rows } = await db.query(
-      `SELECT id, state, reason, link, final_url, review_id, store_verdict, method_verdict, read_json, expected_json, reject_no, preview_y
-         FROM review_link_checks WHERE sheet_id = $1 AND tab_name = $2 AND row_index = $3 ORDER BY id DESC LIMIT 1`,
-      [sheetId, tabName, Number(rowIndex)]);
+      `SELECT c.id, c.state, c.reason, c.link, c.final_url, c.review_id, c.store_verdict, c.method_verdict, c.read_json, c.expected_json, c.reject_no, c.preview_y
+         FROM review_link_checks c
+        WHERE c.sheet_id = $1 AND c.tab_name = $2 AND c.row_index = $3
+          AND ($4::text IS NULL OR c.created_at <= COALESCE((SELECT MIN(s.uploaded_at) FROM review_submissions s WHERE s.file_id = $4), 'infinity'::timestamptz))
+        ORDER BY c.id DESC LIMIT 1`,
+      [sheetId, tabName, Number(rowIndex), fileId ? String(fileId) : null]);
     const r = rows[0];
     if (!r) return null;
     const common = { checkId: Number(r.id), link: r.link, finalUrl: r.final_url, reviewId: r.review_id, previewY: r.preview_y == null ? null : Number(r.preview_y) };
@@ -438,28 +470,51 @@ async function evidenceForRow(db, { sheetId, tabName, rowIndex } = {}) {
   } catch (_) { return null; }
 }
 
-/** 직원 검수 목록에 끼울 「자동 반려됨」 카드 — 참여건마다 가장 최근 기록이 반려이고 그 뒤 리뷰 사진이 안 올라온 것만. */
-async function listRejectCards(db, { sheetId, tabName, tabs, limit = 100 } = {}) {
+/** 「자동 반려됨」 대상 조건 — 목록과 건수가 **같은 식**을 쓴다(둘이 어긋나면 칩 숫자와 카드 수가 갈린다). null = 담당 탭 0개(0건). */
+function _rejectScope({ sheetId, tabName, tabs } = {}) {
   const where = [], params = [];
   if (sheetId) { params.push(sheetId); where.push(`c.sheet_id = $${params.length}`); }
   if (tabName) { params.push(tabName); where.push(`c.tab_name = $${params.length}`); }
   if (Array.isArray(tabs)) {
-    if (!tabs.length) return [];   // 담당 탭 0개 = 0건(모르면 전체를 세지 않는다)
+    if (!tabs.length) return null;   // 담당 탭 0개 = 0건(모르면 전체를 세지 않는다)
     params.push(tabs.map(t => String((t && t.sheetId) || ''))); params.push(tabs.map(t => String((t && t.tabName) || '')));
     where.push(`(c.sheet_id, c.tab_name) IN (SELECT s, t FROM unnest($${params.length - 1}::text[], $${params.length}::text[]) AS x(s, t))`);
   }
-  params.push(Math.min(Number(limit) || 100, 300));
-  const { rows } = await db.query(
-    `SELECT * FROM (
-       SELECT DISTINCT ON (c.application_id) c.id, c.application_id, c.work_kind, c.sheet_id, c.tab_name, c.row_index, c.link, c.final_url, c.review_id,
-              c.state, c.reason, c.store_verdict, c.method_verdict, c.read_json, c.expected_json, c.reject_no, c.preview_y, c.created_at,
-              (c.capture_jpeg IS NOT NULL) AS has_image, ca.applicant_name
+  return { where, params };
+}
+const _REJECT_PENDING_SQL = (where, inner) => `SELECT * FROM (
+       SELECT DISTINCT ON (c.application_id) ${inner}
          FROM review_link_checks c LEFT JOIN campaign_applications ca ON ca.id = c.application_id
         WHERE c.created_at > NOW() - INTERVAL '${IMAGE_KEEP_DAYS} days' ${where.length ? 'AND ' + where.join(' AND ') : ''}
         ORDER BY c.application_id, c.id DESC) x
       WHERE x.state = 'reject'
         AND NOT EXISTS (SELECT 1 FROM review_submissions s WHERE s.sheet_id = x.sheet_id AND s.tab_name = x.tab_name AND s.row_index = x.row_index
-                          AND COALESCE(s.slot_key, 'review') = 'review' AND s.uploaded_at > x.created_at)
+                          AND COALESCE(s.slot_key, 'review') = 'review' AND s.uploaded_at > x.created_at)`;
+/** 자동 반려 대기 건수 — 카드 상한(limit)과 무관한 **전체** 건수(유형 칩 합계용). */
+async function countRejectCards(db, filter = {}) {
+  const sc = _rejectScope(filter);
+  if (!sc) return 0;
+  const { rows } = await db.query(`SELECT COUNT(*)::int AS n FROM (${_REJECT_PENDING_SQL(sc.where, 'c.id, c.application_id, c.sheet_id, c.tab_name, c.row_index, c.state, c.created_at')}) y`, sc.params);
+  return (rows[0] && rows[0].n) || 0;
+}
+/** 목록 + 전체 건수 + 잘림 여부 한 번에 — 라우트는 이것만 쓴다(길이를 건수로 더하지 않는다). 건수 조회가 실패하면 카드 수가 상한에 닿았는지로 잘림을 판단한다(모르면 잘렸다고 말한다). */
+async function rejectListSummary(db, filter = {}) {
+  const limit = Math.min(Number(filter.limit) || 100, 300);
+  const cards = await listRejectCards(db, { ...filter, limit });
+  let total = cards.length, exact = true;
+  try { total = await countRejectCards(db, filter); } catch (_) { exact = false; }
+  return { cards, total: Math.max(total, cards.length), truncated: exact ? total > cards.length : cards.length >= limit };
+}
+/** 직원 검수 목록에 끼울 「자동 반려됨」 카드 — 참여건마다 가장 최근 기록이 반려이고 그 뒤 리뷰 사진이 안 올라온 것만. */
+async function listRejectCards(db, { sheetId, tabName, tabs, limit = 100 } = {}) {
+  const sc = _rejectScope({ sheetId, tabName, tabs });
+  if (!sc) return [];
+  const params = sc.params.slice();
+  params.push(Math.min(Number(limit) || 100, 300));
+  const { rows } = await db.query(
+    `${_REJECT_PENDING_SQL(sc.where, `c.id, c.application_id, c.work_kind, c.sheet_id, c.tab_name, c.row_index, c.link, c.final_url, c.review_id,
+              c.state, c.reason, c.store_verdict, c.method_verdict, c.read_json, c.expected_json, c.reject_no, c.preview_y, c.created_at,
+              (c.capture_jpeg IS NOT NULL) AS has_image, ca.applicant_name`)}
       ORDER BY x.created_at DESC LIMIT $${params.length}`, params);
   return rows.map(r => {
     const t = staffText(r);
@@ -479,6 +534,6 @@ async function captureImage(db, id) {
 module.exports = {
   SETTING_KEY, WORKER_DEADLINE_MS, WORKER_FETCH_TIMEOUT_MS, REJECTS_FOR_PHOTO, PER_APP_PER_HOUR, MAX_CONCURRENT, BLOCK_COOLDOWN_MS,
   configured, parseSwitch, readSwitch, normalizeLink, compareStore, storeVerdict, methodOf, fmtVisit, judge,
-  callWorker, checkLink, expectedPlaceFor, detailView, rejectCount, staffText, evidenceForRow, listRejectCards, captureImage,
+  callWorker, checkLink, expectedPlaceFor, detailView, rejectCount, staffText, evidenceForRow, listRejectCards, countRejectCards, rejectListSummary, recordCheck, captureImage,
   _resetForTest,
 };

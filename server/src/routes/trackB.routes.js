@@ -2505,20 +2505,22 @@ router.get('/review-inspect/list', authMiddleware, _reInternal, async (req, res)
     } catch (_) { /* 표시 보조 — 목록을 죽이지 않는다 */ }
     /* ★ 결정 492 — 「자동 반려됨」 카드: 반려는 제출이 없어 검수 줄(review_inspections)이 없다 → 링크 확인 기록에서 끼운다.
          [의심＋불량] 목록(status=open)에서만 · 읽기 전용 · fail-soft(실패 = 카드만 안 보임, 목록은 그대로). 개수는 유형 집계에 더한다. */
-    let linkRejects = [];
+    let linkRejects = [], linkRejectTotal = 0, linkRejectTruncated = false;
     if (status === 'open') {
       try {
-        linkRejects = await require('../services/reviewLinkCapture.service')
-          .listRejectCards(require('../db/pool'), { sheetId: sc.sheetId, tabName: sc.tabName, tabs });
+        // ★ 카드는 상한(100)까지만 — **건수는 별도 COUNT**(전체)로 세고, 카드가 잘렸으면 truncated 에도 반영한다(길이를 건수로 더하지 않는다)
+        const rs = await require('../services/reviewLinkCapture.service')
+          .rejectListSummary(require('../db/pool'), { sheetId: sc.sheetId, tabName: sc.tabName, tabs });
+        linkRejects = rs.cards; linkRejectTotal = rs.total; linkRejectTruncated = rs.truncated;
       } catch (e) { logger.warn(`[review-inspect] 링크 자동 반려 카드 조회 실패(무시): ${e.message}`); }
     }
-    if (typeCounts && linkRejects.length) {
-      typeCounts.link_reject = (Number(typeCounts.link_reject) || 0) + linkRejects.length;
-      typeCounts.total = (Number(typeCounts.total) || 0) + linkRejects.length;
+    if (typeCounts && linkRejectTotal) {
+      typeCounts.link_reject = (Number(typeCounts.link_reject) || 0) + linkRejectTotal;
+      typeCounts.total = (Number(typeCounts.total) || 0) + linkRejectTotal;
     }
     res.json({
       ok: true, items: linkRejects.length ? items.concat(linkRejects) : items, summary, openCount: summary.open, scoped: !!sc.scoped, reviewTypes,
-      limit, truncated: items.length >= limit,
+      limit, truncated: items.length >= limit || linkRejectTruncated,
       ...(typeCounts ? { typeCounts } : {}),
     });
   } catch (err) {

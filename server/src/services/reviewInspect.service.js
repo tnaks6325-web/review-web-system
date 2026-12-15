@@ -1431,7 +1431,7 @@ async function inspectSubmissionCore({
        담당자 표시만 — 리뷰어를 막지 않는다(자동 반려는 제출 화면에서 이미 끝난 일이고, 여기는 받아들여진 건의 표시다). 조회 실패 = 키 없음(fail-open). */
     if (_placeReview) {
       try {
-        const _lk = await require('./reviewLinkCapture.service').evidenceForRow(_db(), { sheetId, tabName, rowIndex });
+        const _lk = await require('./reviewLinkCapture.service').evidenceForRow(_db(), { sheetId, tabName, rowIndex, fileId });
         if (_lk) checks.link = _lk;
       } catch (_) { /* 표시 보조 — 검수를 죽이지 않는다 */ }
     }
