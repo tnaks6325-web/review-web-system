@@ -60,7 +60,7 @@ function box(names, extra) {
 
   console.log('① 「불러오는 중…」 영구 정지 제거');
   await t('작업표 열기(selTab) — 연결 실패면 「작업표를 불러오지 못했습니다」 + [다시 시도]', async () => {
-    const sb = box(['selTab', '_wdLoadFailHtml', '_selTabRetry'], {
+    const sb = box(['selTab', '_rvFetchImages', '_wdLoadFailHtml', '_selTabRetry'], {
       api: () => htmlFail(),
       closeGridWidthSettings() {}, _clearCellUndoHistory() {}, _navPush() {}, _wGroups: () => [],
       closeGColMenu() {}, closeGHidMenu() {}, _renderTabList() {}, _wtOpen() {},
@@ -235,8 +235,9 @@ function box(names, extra) {
   function selBox() {
     const drawn = [];
     const q = {};
-    const sb = box(['selTab', 'reloadWorkdesk', '_wdLoadFailHtml', '_selTabRetry'], {
-      api: p => { const k = decodeURIComponent((p.match(/tabName=([^&]*)/) || [])[1] || ''); q[k] = q[k] || []; const d = deferred(); q[k].push(d); return d.p; },
+    const sb = box(['selTab', '_rvFetchImages', 'reloadWorkdesk', '_wdLoadFailHtml', '_selTabRetry'], {
+      // 결정 496: 처음 열 때 selTab 이 제출물 목록(review-images)을 작업표와 같은 순간 보낸다 — 이 시험은 작업표 응답 처리만 보므로 목록은 바로 답한다(검사 의미 불변)
+      api: p => { if (/review-images/.test(p)) return Promise.resolve({ ok: true }); const k = decodeURIComponent((p.match(/tabName=([^&]*)/) || [])[1] || ''); q[k] = q[k] || []; const d = deferred(); q[k].push(d); return d.p; },
       closeGridWidthSettings() {}, _clearCellUndoHistory() {}, _navPush() {}, _wGroups: () => [],
       closeGColMenu() {}, closeGHidMenu() {}, _renderTabList() {}, _wtOpen() {},
       renderWorkdesk: wd => drawn.push(wd.tab), loadParity() {}, _wdQuotaAlert() {},
