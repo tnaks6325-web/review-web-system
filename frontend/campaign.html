@@ -1104,6 +1104,16 @@ function renderPre(){
     : c.stateReason==='rest_day' ? (c.nextWorkDate ? '다음 진행일은 ' + _md(c.nextWorkDate) + '이에요' : '다음 진행일이 정해지면 다시 열려요')
     : c.stateReason==='schedule_ended' ? (c.endDate ? _md(c.endDate) + '로 일정이 끝났어요' : '일정이 끝났어요')
     : (st==='daily_done' && c.opensAt) ? ('내일 ' + CampCards._fmtHM(c.opensAt) + ' 다시 오픈돼요') : '';
+  // 🧾 결정 485 — 영수증 참여 일정(서버 stateReason 그대로 — 화면이 날짜를 새로 판정하지 않는다): 오늘은 참여일 아님 · 금일 완료 · 일정을 못 읽음
+  if(isReceiptCampaign() && !(PREVIEW && _pvForceOpen)){
+    if(c.stateReason === 'rest_day' || c.stateReason === 'receipt_day_full'){
+      jb.textContent = c.stateReason === 'rest_day' ? '오늘은 참여일이 아니에요' : '금일 완료';
+      $('preFootNote').textContent = c.nextWorkDate ? '다음 참여일은 ' + _md(c.nextWorkDate) + '이에요' : '참여 일정이 모두 끝났어요';
+    } else if(c.stateReason === 'receipt_schedule_unknown'){
+      jb.textContent = '참여 일정을 확인하고 있어요';
+      $('preFootNote').textContent = '잠시 뒤 다시 확인해 주세요';
+    }
+  }
   // 옵션 등록 캠페인인데 선택 가능한 옵션이 0이면 캠페인이 open이어도 마감 표시(리뷰 나잇 #1)
   const copts = c.options || [];
   if(st==='open' && copts.length && !copts.some(o=>o.selectable)){ jb.disabled = true; jb.textContent = '옵션 마감'; }
@@ -1120,6 +1130,7 @@ function renderPre(){
   // 🧾 결정 434: 영수증 공고인데 안내를 못 받았으면 참여를 막는다(fail-closed) · 남은 영수증 0 = 「마감」
   if(isReceiptCampaign() && !(PREVIEW && _pvForceOpen)){
     if(!(c && c.receipt)){ jb.disabled = true; jb.textContent = '매장 정보를 불러오지 못했어요'; }
+    else if(c.stateReason === 'receipt_schedule_unknown'){ jb.disabled = true; jb.textContent = '참여 일정을 확인하고 있어요'; }   // 결정 485 — 영수증이 다 나간 것이 아니다(일정을 못 읽음 = 닫힘)
     else if(st === 'soft_full' || !(Number(c.receipt.free) > 0)){ jb.disabled = true; jb.textContent = '마감 — 영수증이 모두 나갔어요'; }
   }
   renderPreOptions();   // 옵션명+잔여(옵션 등록 캠페인만)
@@ -2322,6 +2333,7 @@ async function _doApply(optionKey, sub, purchaseQty){
     // 📅 결정 409: 고른 날짜가 막 찼거나 고를 수 없는 날 — 자리는 잡히지 않았다. 남은 자리를 다시 받아 날짜를 다시 고르게 한다.
     // 🧾 결정 434: 마지막 영수증이 방금 나갔다 — 영수증은 잡히지 않았다. 공고를 다시 받아 「마감」을 보여 준다.
     if(j.reason === 'receipt_sold_out' || j.reason === 'receipt_place_unknown'){ hideAcctSheet(); toast(_applyReasonText(j)); await loadCampaign(); return; }
+    if(j.reason === 'receipt_schedule_unknown'){ hideAcctSheet(); toast(_applyReasonText(j)); await loadCampaign(); return; }   // 결정 485 — 일정을 못 읽음(영수증이 다 나간 것과 문구가 다르다)
     if(['booking_date_full','booking_date_closed','booking_date_invalid','booking_date_required'].includes(j.reason)){
       hideAcctSheet(); toast(_applyReasonText(j)); _bkDate = ''; await loadCampaign(); _bkScrollToDates(); return;
     }
@@ -2479,6 +2491,8 @@ function _applyReasonText(j){
   // ★ 결정 455(H1) — 영수증·예약 공고의 「이미 참여」는 서버 문장이 정확하다(「이 영수증리뷰 공고에는 이미 참여했어요」 — 내 명의로 한 건데 사유 표가
   //   「다른 명의로」라고 덮었다). 이 두 종류에서만 서버 문장을 먼저 쓴다 — 일반 공고는 종전 표 그대로.
   if(j && j.reason === 'one_per_person' && j.error && (isReceiptCampaign() || isBookingCampaign())) return j.error;
+  // ★ 결정 485 — 영수증 참여 일정: 「오늘은 참여일이 아니에요」·「금일 완료」·「일정 끝」은 서버 문장이 정확하다(일반 표는 「내일 다시」로 말한다)
+  if(j && j.error && (j.reason === 'daily_done' || j.reason === 'closed') && isReceiptCampaign()) return j.error;
   return (j && j.reason && _APPLY_REASON_TEXT[j.reason]) || (j && j.error) || '지금은 참여할 수 없어요';
 }
 /** ★ 결정 455(H1) — 영수증·예약 공고에서 「내 명의로 이미 확정한 참여」라는 거절(own)을 받으면: 서버에서 내 참여를 다시 받아 내 영수증·예약 카드로 간다.

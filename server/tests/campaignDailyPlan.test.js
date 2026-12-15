@@ -595,7 +595,7 @@ console.log('\n[3] 계획 로더 fail-open + counts 동봉');
   // 프론트 배선
   const cards = readF('js/campaign-cards.js');
   ok('카드 [📅 인원] 버튼 — 참여형 + 모듈 존재 게이트',
-    /c\.participation_mode && typeof window !== 'undefined' && window\.CampaignDailyPlan/.test(cards)
+    /c\.participation_mode && c\.work_kind !== 'receipt' && typeof window !== 'undefined' && window\.CampaignDailyPlan/.test(cards)   /* 결정 485 — 영수증 공고는 [📅 인원] 을 안 그린다(검사 의미 강화 — 참여형+모듈 게이트는 그대로) */
     && /CampaignDailyPlan\.open\('\$\{id\}'\)/.test(cards));
   ok('카드 "조절" 칩(planAdjusted — 이월로 위장 금지)', /pg-plan/.test(cards) && /c\.planAdjusted === true/.test(cards));
   // ★★ 오늘 정원 0인 카드도 칩(이월·조절·보류)을 그린다 — 종전엔 자리표시자가 통째로 덮어써

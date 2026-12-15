@@ -137,6 +137,13 @@
       const what = c.closedKind === 'holiday' ? '공휴일' : '주말';
       return { label: lab, desc: resume ? `${what}에는 신청할 수 없습니다 · ${resume} 재개` : `${what}에는 신청할 수 없습니다 · 다음 진행일 재개` };
     }
+    // 🧾 결정 485 — 영수증 참여 일정: 이 카드의 [📅 인원] 은 영수증에 없다(일정은 인트라넷 리뷰오더) — 문구가 없는 버튼을 가리키지 않는다
+    if (c.work_kind === 'receipt' && c.stateReason === 'receipt_schedule_unknown') return { label: '일정 확인 중', desc: '참여 일정을 읽지 못해 잠시 닫혀 있습니다 — 잠시 뒤 다시 확인해 주세요' };
+    if (c.work_kind === 'receipt' && c.stateReason === 'schedule_ended') return { label: '일정 종료', desc: '참여 일정의 마지막 날이 지났습니다 — 인트라넷 리뷰오더에서 일정에 날짜를 더하면 다시 열립니다' };
+    if (c.work_kind === 'receipt' && c.stateReason === 'rest_day') {
+      const nx = _fmtMD(c.nextWorkDate);
+      return { label: '오늘 참여일 아님', desc: nx ? `일정에 없는 날입니다 · 다음 참여일 ${nx}` : '일정에 없는 날입니다' };
+    }
     if (c.stateReason === 'rest_day') {
       const nx = _fmtMD(c.nextWorkDate);
       return { label: '오늘 휴무', desc: nx ? `오늘은 진행일이 아닙니다 · 다음 진행일 ${nx}` : '오늘은 진행일이 아닙니다' };
@@ -714,7 +721,8 @@
       : '';
     // 📅 인원조절(095) — 날짜별 모집 인원 조절·차수(물량 추가). apply 정원 게이트가 있는 참여형만
     //   의미가 있고(레거시는 dailyQuota 미사용), 모듈 미로드 화면에는 버튼을 안 그린다(게이트와 동일 규율).
-    const planBtn = (c.participation_mode && typeof window !== 'undefined' && window.CampaignDailyPlan)
+    // ★ 결정 485(Q6) — 영수증리뷰 공고는 날짜별 건수를 일정(인트라넷 리뷰오더)이 정한다 → 이 조절 버튼을 안 그린다(서버도 같은 이유로 거절)
+    const planBtn = (c.participation_mode && c.work_kind !== 'receipt' && typeof window !== 'undefined' && window.CampaignDailyPlan)
       ? `<button type="button" class="pcmi" onclick="${stop}CampaignDailyPlan.open('${id}')" title="날짜별 모집 인원 조절(오늘·미래) + 차수(물량 추가) 관리">📅 날짜별 인원 조절</button>`
       : '';
     // 👁 보기 = 리뷰어가 [참여하기]를 누르면 보는 화면(작업가이드·현금영수증 안내 포함) 미리보기.
@@ -1067,6 +1075,12 @@
             ? `<button type="button" class="pbtn go">참여하기</button><div class="pnote">참여하면 영수증 1장 · 매장 방문 후 영수증 리뷰</div>`
             : `<button type="button" class="pbtn go">참여하기</button>`;
     else if (weekendUnpublished) footer = `<button type="button" class="pbtn off">${_esc(_closedLabel(c))}</button><div class="pnote">${_esc(c.stateMessage || (_closedLabel(c) + ' · 다음 진행일 재개'))}</div>`;
+    // 🧾 결정 485 — 영수증 참여 일정: 오늘이 일정에 없음 / 오늘 한도가 참 / 일정을 못 읽음(서버 stateReason 그대로 · 화면이 날짜를 새로 판정하지 않는다)
+    else if (c.work_kind === 'receipt' && c.stateReason === 'receipt_schedule_unknown') footer = `<button type="button" class="pbtn off">참여 일정 확인 중</button><div class="pnote">잠시 뒤 다시 확인해 주세요</div>`;
+    else if (c.work_kind === 'receipt' && (restDay || c.stateReason === 'receipt_day_full')) {
+      const nx = _fmtMD(c.nextWorkDate);
+      footer = `<button type="button" class="pbtn off">${restDay ? '오늘은 참여일이 아니에요' : '금일 완료'}</button><div class="pnote">${nx ? '다음 참여일 ' + _esc(nx) : '일정이 모두 끝났어요'}</div>`;
+    }
     else if (c.state === 'cutoff') footer = `<button type="button" class="pbtn off">오늘 마감</button><div class="pnote">진행 중인 분은 ${_fmtHM(c.closesAt)}까지 제출</div>`;
     else if (ended) footer = `<button type="button" class="pbtn off">모집 종료</button><div class="pnote">${_esc(_fmtMD(c.endDate))} 일정이 끝났어요</div>`;
     else if (restDay) footer = `<button type="button" class="pbtn off">오늘은 진행 없음</button><div class="pnote">${c.nextWorkDate ? '다음 진행일 ' + _esc(_fmtMD(c.nextWorkDate)) : '다음 진행일 안내 예정'}</div>`;

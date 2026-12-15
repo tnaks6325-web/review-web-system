@@ -97,6 +97,7 @@
 
   function itemHtml(it, i) {
     if (it.kind === 'receipt_out') return receiptOutHtml(it, i);
+    if (it.kind === 'receipt_short') return receiptOutHtml(it, i);   // 결정 485 — 일정 미달도 같은 틀(서버 notice 그대로 · [확인했어요]만)
     var auto = it.kind === 'auto_paused';
     var tag = auto ? '<span class="oa-tag auto">자동으로 멈춤 · 신고 ' + (it.reportCount | 0) + '명</span>'
       : '<span class="oa-tag">품절 신고 ' + (it.reportCount | 0) + '명</span>';
@@ -131,7 +132,9 @@
     if (!ov) { ov = document.createElement('div'); ov.id = 'oaOv'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-labelledby', 'oaTitle'); document.body.appendChild(ov); bind(ov); }
     var nb = (notifSupported() && Notification.permission === 'default')
       ? '<button type="button" class="oa-nb" data-n="1">컴퓨터 알림 켜기 — 다른 창을 보고 있어도 알려줘요</button>' : '';
-    ov.innerHTML = '<div class="oa-box"><div class="oa-hd"><h2 id="oaTitle">상품 품절 알림</h2>' +
+    // 결정 485: 일정 미달 알림만 떠 있으면 제목도 그 일로(「상품 품절」이라 부르면 엉뚱한 일로 읽힌다). 섞여 있으면 종전 제목.
+    var hd = list.every(function (it) { return it.kind === 'receipt_short'; }) ? '참여 일정 미달 알림' : '상품 품절 알림';
+    ov.innerHTML = '<div class="oa-box"><div class="oa-hd"><h2 id="oaTitle">' + hd + '</h2>' +
       '<button type="button" class="oa-x" data-x="1" aria-label="닫기">✕</button></div>' +
       '<p class="oa-lead">관리자 모두에게 보이는 알림이에요. 한 분이 처리하면 모두의 화면에서 사라져요.</p>' +
       '<div class="oa-list">' + list.map(itemHtml).join('') + '</div>' +
@@ -204,7 +207,7 @@
       if (seen[k]) return;
       seen[k] = now; changed = true;
       try {
-        var title = it.kind === 'receipt_out' ? ((it.notice && it.notice.title) || ('영수증이 모두 사용되었어요 — ' + it.title))
+        var title = (it.kind === 'receipt_out' || it.kind === 'receipt_short') ? ((it.notice && it.notice.title) || ((it.kind === 'receipt_short' ? '영수증 일정 미달 — ' : '영수증이 모두 사용되었어요 — ') + it.title))
           : it.kind === 'auto_paused' ? '품절로 자동 멈춤 — ' + (it.optKey || it.title) : '품절 신고 — ' + (it.optKey || it.title);
         var n = new Notification(title, { body: it.title + ' · 리뷰웹시스템에서 확인해 주세요', tag: 'optalert_' + k, requireInteraction: true });
         n.onclick = function () { try { window.focus(); } catch (_) { /* noop */ } try { n.close(); } catch (_) { /* noop */ } render(); };
