@@ -134,12 +134,12 @@ function fakeTop(limit) {
     const tm = fakeTimers(); const v = fakeEl('viewroot'); const h = holdCtx(tm, { risk: false, vroot: v });
     h.f([deferred().p]); assert.strictEqual(h.calls.length, 0); assert.ok(!v._cls.has('rh-hold'));
   });
-  await t('③ fail-open: 약속 실패도 끝남 · 안 와도 2.5초 · 도우미 없음/칸 없음/약속 없음 = 가림 0 · 안 던진다', async () => {
+  await t('③ fail-open: 약속 실패도 끝남 · 안 와도 1초(사용자 확정 2026-12-15 — 직원은 하루 여러 번 열어 빈 화면이 길면 더 불편) · 도우미 없음/칸 없음/약속 없음 = 가림 0 · 안 던진다', async () => {
     const tm = fakeTimers(); const v = fakeEl('viewroot'); const a = deferred();
     holdCtx(tm, { risk: true, vroot: v }).f([a.p]); a.reject(new Error('x')); a.p.catch(() => {}); await flush();
     assert.ok(!v._cls.has('rh-hold'), '실패도 풀림');
     const v2 = fakeEl('viewroot'); holdCtx(tm, { risk: true, vroot: v2 }).f([deferred().p]);
-    assert.ok(v2._cls.has('rh-hold')); await tm.advance(2499); assert.ok(v2._cls.has('rh-hold')); await tm.advance(2); assert.ok(!v2._cls.has('rh-hold'), '2.5초 뒤 풀림');
+    assert.ok(v2._cls.has('rh-hold')); await tm.advance(999); assert.ok(v2._cls.has('rh-hold')); await tm.advance(2); assert.ok(!v2._cls.has('rh-hold'), '1초 뒤 풀림(2.5초까지 비워 두지 않는다)');
     assert.doesNotThrow(() => holdCtx(tm, { risk: true, noSettle: true, vroot: fakeEl('viewroot') }).f([deferred().p]));
     assert.doesNotThrow(() => holdCtx(tm, { risk: true, vroot: null }).f([deferred().p]));
     const v3 = fakeEl('viewroot'); holdCtx(tm, { risk: true, vroot: v3 }).f([]); assert.ok(!v3._cls.has('rh-hold'), '기다릴 약속이 없으면 가리지 않는다');

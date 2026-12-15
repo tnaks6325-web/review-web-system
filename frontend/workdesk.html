@@ -3996,7 +3996,8 @@ function renderShell(){
    창 폭이 경계 근처면 `.top`(flex-wrap)이 그때 줄바꿈 상태로 뒤집혀 로그아웃·역할 배지가 창 폭만큼 날아가고 본문 전체가 밀린다.
    ★ 최종 화면은 바꾸지 않는다 — 가림은 layout-settle.js 의 rh-hold(visibility 하나) 뿐이고, 윗줄 모양이 바뀔 폭의 직원에게만 건다
      (위험 판정 = 뱃지 칸 4개에 임시로 가장 넓은 값을 넣어 윗줄 모양이 바뀌는지 보고 곧바로 되돌린다 · 같은 틱이라 화면에 안 보인다).
-   ★ fail-open — 판정이 던지거나 도우미가 없으면 가림 0(= 종전) · 약속 실패도 끝남 · 2.5초(CSS 3초 보루). 새 요청 0. */
+   ★ fail-open — 판정이 던지거나 도우미가 없으면 가림 0(= 종전) · 약속 실패도 끝남 · **1초**(사용자 확정 2026-12-15: 직원은 하루 여러 번 열어
+     빈 화면이 길면 덜컹보다 더 불편 — 리뷰어 화면의 2.5초보다 짧게) · CSS 3초 보루. 새 요청 0. */
 const _NAVBOOT={ on:false, list:[] };
 function _navBootNote(p){ if(_NAVBOOT.on && p && typeof p.then==='function') _NAVBOOT.list.push(p); return p; }
 function _navBadgeFlipRisk(){
@@ -4017,7 +4018,7 @@ function _holdViewrootForNavBadges(promises){
     const S=window.RhSettle; if(!S || typeof S.holdUntil!=='function') return null;
     if(!promises || !promises.length) return null;
     if(!_navBadgeFlipRisk()) return null;
-    return S.holdUntil(document.getElementById('viewroot'), promises, 2500);
+    return S.holdUntil(document.getElementById('viewroot'), promises, 1000);   // 1초 — 사용자 확정 2026-12-15(위 주석)
   }catch(_){ return null; }
 }
 /* ── C/S 미확인 뱃지 ────────────────────────────────────────
