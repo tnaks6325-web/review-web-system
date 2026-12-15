@@ -601,7 +601,7 @@ const owner = (over = {}) => Object.assign({
     const head = html.slice(html.indexOf('<thead><tr><th>☑</th>'));
     // ★ `/<th/` 로 세면 `<thead>` 가 함께 잡혀 한 칸이 늘어난다(실측) — 여는 태그만 센다.
     const headCells = (head.slice(0, head.indexOf('</thead>')).match(/<th[\s>]/g) || []).length;
-    assert.strictEqual(headCells, 11, '입금대상 표는 11칸이다');
+    assert.strictEqual(headCells, 12, '입금대상 표는 12칸이다(구매일 옆 리뷰작성일 추가 · 결정 495)');
     const mmRow = html.match(/pmmm" data-pg="\$\{i\}"><td><\/td><td colspan="(\d+)">/);
     assert.ok(mmRow, '안내줄이 행 바로 아래에 붙는다');
     assert.strictEqual(1 + Number(mmRow[1]), headCells, '빈 칸 1 + colspan 이 헤더 칸 수와 같아야 한다');

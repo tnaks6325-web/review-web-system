@@ -2486,6 +2486,7 @@
 #pmbody .pmbatchpanel .pm-batch-scroll{max-height:calc(10 * 48px + 38px);overflow-y:auto;overscroll-behavior:contain}
 .pmtable td.num,.pmtable th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pmtable td.dim{color:var(--t3,#8B94A1);font-size:11.5px}
+.pmtable td.pmdate{white-space:nowrap;font-variant-numeric:tabular-nums}
 .pmtable tr.off{opacity:.45}
 /* ── 계좌 안내줄 — 양식 계좌로 보내는데 등록DB 계좌와 다를 때만(서버가 `accountMismatch` 를 줄 때만) ──
    ★ 체크를 풀면 위 행과 함께 흐려진다(`tr.off`) = 보류 상태가 눈으로 보인다. */
@@ -14815,7 +14816,7 @@ function _pmTargetTable(items){
     if(memoSig!==null) chips.push(`<span class="pmgk">통장표시</span>${memoCell(g.items[0], idx)}`);
     if(whySig!==null && whyText(g.items[0])) chips.push(
       `<span class="pmwarn">${esc(whyText(g.items[0]))}</span>${isFixable(g.items[0])?`<button class="btn sm" onclick="_pmRowFix(${idx})">${_pmFixLabel(g.items[0])}</button>`:''}`);
-    const head = `<tr class="pmgrp" data-pgh="${i}"><td colspan="11"><div class="pmgrph">`
+    const head = `<tr class="pmgrp" data-pgh="${i}"><td colspan="12"><div class="pmgrph">`
       + `<button class="pmfold" type="button" title="접기/펼치기" onclick="_pmFoldWork(${i})">${hidden?'▸':'▾'}</button>`
       + `<b class="nm" title="${esc(g.label||'')}">${esc(g.label||'')}</b>`
       + `<span class="n">${g.items.length}건</span>`
@@ -14834,7 +14835,7 @@ function _pmTargetTable(items){
       const mm = it.accountMismatch || null;
       const mmHtml = mm ? _pmAcctMismatchHtml(mm) : '';   // 예금주가 다를 때만 한 줄(간소화 — 결정 233)
       const mmRow = mmHtml
-        ? `<tr class="${on?'':'off'}${hidden?' pmhide':''} pmmm" data-pg="${i}"><td></td><td colspan="10">${mmHtml}</td></tr>`
+        ? `<tr class="${on?'':'off'}${hidden?' pmhide':''} pmmm" data-pg="${i}"><td></td><td colspan="11">${mmHtml}</td></tr>`
         : '';
       return `<tr class="${on?'':'off'}${hidden?' pmhide':''}" data-pg="${i}">
       <td>${!it.payable?'—':_pmNeedsMemo(it)?'<input type="checkbox" disabled title="입금명(통장표시)을 정해야 선택할 수 있습니다 — 통장표시 칸의 [미설정]을 누르세요">':`<input type="checkbox" ${on?'checked':''} onchange="_pmToggle(${idx},this.checked)">`}</td>
@@ -14843,7 +14844,8 @@ function _pmTargetTable(items){
       <td>${esc(it.reviewerName)}${it.isSub?`<span class="pmauto"${_pmAcctSrcTip(it)}>타계정</span>`:''}${
         mm ? _pmAcctChipHtml(mm) : ''}${
         it.failedAccountCount?`<span class="pmmmchip bad" title="이 줄은 이 계좌로 이미 ${Number(it.failedAccountCount)}번 이체가 실패했습니다 — 처음에는 체크가 풀려 있습니다. 고객이 계좌를 고치면 고친 계좌로 나가고, 은행 쪽 일시 오류였다면 체크해서 다시 담으세요.">이전 실패 계좌 ${Number(it.failedAccountCount)}회</span>`:''}</td>
-      <td>${esc(it.startDate)}</td>
+      <td class="pmdate">${esc(_pmKDate(it.purchaseDate, it.startDate))}</td>
+      <td class="pmdate">${esc(_pmKDate(it.reviewDate, ''))}</td>
       <td class="mono">${esc(it.bankOfficial||it.bankName||'-')} ${esc(it.bankAccount||'')}</td>
       <td>${esc(it.accountHolder||'-')}</td>
       <td class="num">${_pmNum(it.amount)}</td>
@@ -14855,11 +14857,21 @@ function _pmTargetTable(items){
   }).join('');
 
   return `<div class="lgwrap"><table class="lgtable pmtable">
-    <thead><tr><th>☑</th><th>작업</th><th>이체은행</th><th>리뷰어</th><th>구매일</th><th>은행/계좌</th><th>예금주</th>
+    <thead><tr><th>☑</th><th>작업</th><th>이체은행</th><th>리뷰어</th><th>구매일</th><th>리뷰작성일</th><th>은행/계좌</th><th>예금주</th>
       <th class="num">이체금액</th><th class="num">상품비+리뷰비</th><th>통장표시</th><th>보류 사유</th></tr></thead>
     <tbody>${body}</tbody></table></div>`;
 }
 
+/** 결정 495 — 입금관리 날짜 칸 「12 / 2 (수)」 표기. iso(YYYY-MM-DD)에서 요일을 계산한다.
+ *  ★ 구매일은 시트 원문에 이미 요일이 있으면 그 글자를 그대로 둔다(종전 화면 불변) — 요일이 없을 때만 iso 로 채운다.
+ *  판정 불가는 원문(없으면 '-') — 억지로 날짜를 만들지 않는다. */
+function _pmKDate(iso, raw){
+  const r=String(raw==null?'':raw).trim();
+  if(r && /\([일월화수목금토]\)/.test(r)) return r;
+  const m=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if(m){ const wd=['일','월','화','수','목','금','토'][new Date(Date.UTC(+m[1],+m[2]-1,+m[3])).getUTCDay()]; return `${+m[2]} / ${+m[3]} (${wd})`; }
+  return r||'-';
+}
 /** 작업 그룹 접기/펼치기 — **표시 전용**(체크 상태·다운로드 대상 무접촉)
  *  ★ 전체 재렌더 대신 그 그룹 줄만 감춘다(보던 스크롤 자리를 잃지 않게)
  *  ★ 인자는 그룹 인덱스(외부 문자열 보간 금지) */
@@ -18273,9 +18285,30 @@ function _tckVisible(where){
   const bank=(STATE.tckItems||[]).filter(c=>c.kind!=='manager_assignment' && (!mgr || c.manager===mgr));
   return where==='payment' ? bank : [...(STATE.tckReceiptOutItems||[]),...(STATE.tckManagerItems||[]),...(STATE.tckSlotItems||[]),...bank];
 }
+/* 입금관리 「오늘 확인할 것」 접기(사용자 확정 2026-12-15 · 처음엔 펼침 · 이 브라우저가 기억) — 홈은 접지 않는다.
+   표시 전용: 항목·상태·서버 호출은 건드리지 않는다. 접힌 줄에도 제목 + 열린 건수는 남긴다(접어도 할 일이 있는지 보이게). */
+function _tckPayFolded(){
+  if(STATE.tckPayFold===undefined){
+    let v=false; try{ v=localStorage.getItem('wd_tck_pay_fold_v1')==='1'; }catch(_){ v=false; }
+    STATE.tckPayFold=v;
+  }
+  return STATE.tckPayFold===true;
+}
+function _tckFoldToggle(){
+  STATE.tckPayFold=!_tckPayFolded();
+  try{ localStorage.setItem('wd_tck_pay_fold_v1', STATE.tckPayFold?'1':'0'); }catch(_){}
+  _tckPaint();
+}
 function _tckHtml(where){
   if(STATE.tckItems===undefined) return '';
-  if(STATE.tckItems===null && !(where==='home' && ((STATE.tckManagerItems||[]).length||(STATE.tckSlotItems||[]).length||(STATE.tckReceiptOutItems||[]).length))) return `<div class="tck-wrap"><div class="tck-hd"><span class="tck-t">오늘 확인할 것</span></div><div class="tck-empty">확인할 것을 불러오지 못했습니다(${esc(STATE.tckError||'')}) — 새로고침해 주세요.</div></div>`;
+  const folded=where==='payment' && _tckPayFolded();
+  const foldBtn=where==='payment'?`<button type="button" class="pmfold" title="접기/펼치기" onclick="_tckFoldToggle()">${folded?'▸':'▾'}</button>`:'';
+  if(folded){
+    const openAll=(STATE.tckItems||[]).filter(c=>c.kind!=='manager_assignment' && c.status==='open').length;
+    const badge=STATE.tckItems===null?'<span class="tck-sub">불러오지 못함</span>':STATE.tckError?'<span class="tck-sub">통장 목록 확인 불가</span>':openAll?`<span class="tck-n">${openAll}</span>`:'<span class="tck-sub">확인할 것 없음</span>';
+    return `<div class="tck-wrap"><div class="tck-hd">${foldBtn}<span class="tck-t">오늘 확인할 것</span>${badge}</div></div>`;
+  }
+  if(STATE.tckItems===null && !(where==='home' && ((STATE.tckManagerItems||[]).length||(STATE.tckSlotItems||[]).length||(STATE.tckReceiptOutItems||[]).length))) return `<div class="tck-wrap"><div class="tck-hd">${foldBtn}<span class="tck-t">오늘 확인할 것</span></div><div class="tck-empty">확인할 것을 불러오지 못했습니다(${esc(STATE.tckError||'')}) — 새로고침해 주세요.</div></div>`;
   const all=STATE.tckItems||[];
   const managers=[...new Set(all.map(c=>c.manager).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
   const mgr=STATE.tckMgr||'';
@@ -18283,7 +18316,7 @@ function _tckHtml(where){
   STATE.tckView=list;   // onclick 인덱스의 기준(그릴 때마다 새로)
   const open=list.filter(c=>c.status==='open');
   const chip=(v,l)=>`<button type="button" class="tck-mgr ${mgr===v?'on':''}" onclick="_tckSetMgr(${v?managers.indexOf(v):-1})">${esc(l)}</button>`;
-  const head=`<div class="tck-hd"><span class="tck-t">오늘 확인할 것</span>${STATE.tckError?'<span class="tck-sub">통장 목록 확인 불가</span>':open.length?`<span class="tck-n">${open.length}</span>`:''}<span class="sp"></span>${managers.length?chip('','전체')+managers.map(m=>chip(m,m)).join(''):''}</div>`;
+  const head=`<div class="tck-hd">${foldBtn}<span class="tck-t">오늘 확인할 것</span>${STATE.tckError?'<span class="tck-sub">통장 목록 확인 불가</span>':open.length?`<span class="tck-n">${open.length}</span>`:''}<span class="sp"></span>${managers.length?chip('','전체')+managers.map(m=>chip(m,m)).join(''):''}</div>`;
   const bankErr=STATE.tckError||STATE.tckItems===null?`<div class="tck-empty" role="alert">통장 확인 항목을 불러오지 못했습니다(${esc(STATE.tckError||'')}). 이전 목록일 수 있으니 새로고침해 주세요.</div>`:'';
   const slotErr=where==='home'&&STATE.tckSlotError?'<div class="tck-empty">작업표 빈 줄 확인 항목을 불러오지 못했습니다 — 새로고침해 주세요.</div>':'';
   if(!list.length) return `<div class="tck-wrap">${head}${bankErr}${slotErr}<div class="tck-empty">${where==='home'&&STATE.tckManagerError?'담당자 질문을 불러오지 못했습니다 — 새로고침해 주세요.':bankErr||slotErr?'전체 확인 항목을 확인하지 못했습니다.':'지금 확인할 것이 없습니다.'}</div></div>`;

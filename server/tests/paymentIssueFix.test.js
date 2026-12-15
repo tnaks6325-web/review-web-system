@@ -1105,7 +1105,7 @@ async function withStubPool(handler, run) {
       document: { querySelector: () => null },
     };
     vm.createContext(sandbox);
-    new vm.Script([pick('_pmWorkKey'), pick('_pmTargetTable'), pick('_pmFoldWork')].join('\n')).runInContext(sandbox);
+    new vm.Script([pick('_pmWorkKey'), pick('_pmKDate'), pick('_pmTargetTable'), pick('_pmFoldWork')].join('\n')).runInContext(sandbox);
     return sandbox;
   }
   /** 이체 가능한 한 줄(대상) */

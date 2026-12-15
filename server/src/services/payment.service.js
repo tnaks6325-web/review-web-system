@@ -334,7 +334,7 @@ async function listPaymentTargets(opts = {}) {
   const tabNames = [...new Set(rows.map(r => r.tabName))];
   const phone8s = [...new Set(rows.map(r => r.phone8).filter(Boolean))];
 
-  const [campMap, orderMap, acctMap, tabMap, workboardAmountMap, workboardPopulation] = await Promise.all([
+  const [campMap, orderMap, acctMap, tabMap, workboardAmountMap, workboardPopulation, reviewCellMap] = await Promise.all([
     _loadCampaigns(sheetIds, tabNames),
     _loadOrderPrices(sheetIds, tabNames),
     _loadAccounts(phone8s),
@@ -345,6 +345,7 @@ async function listPaymentTargets(opts = {}) {
       sheetId: r.sheetId, tabName: r.tabName, rowIndex: r.rowIndex, rowJson: r.amountCells,
     }))),
     loadWorkboardAmountPopulation(_db(), rows),
+    _loadReviewSubmitCells(rows),
   ]);
 
 
@@ -559,6 +560,9 @@ async function listPaymentTargets(opts = {}) {
     // ★ 폴백 순서만 이체은행·통장표시와 **같은 규율**로 넓혔다: 공고 값 → **탭 값**(128).
     //   공고가 없는 작업(옛 작업·외부모집)은 리뷰비를 넣을 칸이 아예 없어 상품비만 이체돼 왔다.
     // ★ 스냅샷·구간표는 여전히 최우선(완화 금지) — 탭 값은 그 뒤의 폴백일 뿐이다.
+    // 표시용 날짜(결정 495) — 판정 실패는 null(화면이 원문 그대로/빈 표시). 억지로 날짜를 만들지 않는다.
+    const purchaseDate = sheetDateToIso(r.startDate, camp ? camp.campStartDate : null);
+    const reviewDate = sheetDateToIso(reviewCellMap.get(_reviewCellKey(r)) || '', purchaseDate || (camp ? camp.campStartDate : null));
     const tabFee = tab && tab.reviewFee != null ? tab.reviewFee : null;
     const campFee = camp && camp.reviewFee != null ? camp.reviewFee : null;
     const feeInfo = resolveReviewFee({
@@ -706,6 +710,8 @@ async function listPaymentTargets(opts = {}) {
       ownerReviewerId: acct && acct.ownerReviewerId ? acct.ownerReviewerId : null,
       participantIdentityId: acct && acct.participantIdentityId ? acct.participantIdentityId : null,
       startDate: r.startDate || '', productName: r.productName || '',
+      // 표시 전용(결정 495) — 구매일·리뷰작성일을 「12 / 2 (수)」로 그리는 재료. 판정·금액·다운로드에는 쓰지 않는다.
+      purchaseDate, reviewDate,
       campaignId: camp ? camp.id : null,
       campaignTitle: camp ? camp.title : '',
       bank, bankAuto, bankSource, bankLabel: bank ? BANK_LABEL[bank] : '',
@@ -1889,6 +1895,42 @@ async function advertiserPayoutAccounts({ sheetId, tabName } = {}) {
  * ★ 작업오더 물건비를 **탭 기준**으로도 읽는 이유: `_loadCampaigns` 의 LATERAL 은 공고를 거치므로
  *   공고가 없는 작업은 자동판정까지 통째로 죽는다. 같은 조인이라 쿼리 순증은 0.
  */
+/* 결정 495 — 리뷰작성일 재료 = 작업표 「리뷰제출」 칸 글자(리뷰어가 제출하면 서버가 KST `M/D HH:MM` 로 찍는 칸).
+   칸 이름은 줄마다 `review_index.submit_col` 이 가리키고, 값은 작업보드 줄(campaign_participants.row_json)을 먼저·없으면 장부(review_index.row_json).
+   ★ 표시 전용 + fail-soft — 조회가 실패해도 입금 목록은 그대로(빈 맵 = 화면이 「-」). 후보 SQL 에는 손대지 않는다. */
+function _reviewCellKey(r) { return [String(r.sheetId), String(r.tabName), Number(r.rowIndex)].join('\t'); }
+async function _loadReviewSubmitCells(rows) {
+  const out = new Map();
+  const targets = (rows || []).filter(r => r && r.sheetId && r.tabName && Number.isInteger(Number(r.rowIndex)))
+    .map(r => ({ sheetId: String(r.sheetId), tabName: String(r.tabName), rowIndex: Number(r.rowIndex) }));
+  if (!targets.length) return out;
+  try {
+    const { rows: got } = await _db().query(
+      `WITH targets AS (
+         SELECT * FROM jsonb_to_recordset($1::jsonb) AS x("sheetId" text, "tabName" text, "rowIndex" integer)
+       )
+       SELECT t."sheetId", t."tabName", t."rowIndex",
+              COALESCE(NULLIF(btrim(cp.row_json ->> ix.submit_col), ''), NULLIF(btrim(ix.row_json ->> ix.submit_col), ''), '') AS "cell"
+         FROM targets t
+         LEFT JOIN LATERAL (
+           SELECT i.submit_col, i.row_json FROM review_index i
+            WHERE i.sheet_id = t."sheetId" AND i.tab_name = t."tabName" AND i.row_index = t."rowIndex"
+            ORDER BY i.built_at DESC NULLS LAST LIMIT 1
+         ) ix ON TRUE
+         LEFT JOIN LATERAL (
+           SELECT p.row_json FROM campaign_participants p
+            WHERE p.sheet_id = t."sheetId" AND p.tab_name = t."tabName" AND p.seq = t."rowIndex"
+              AND p.deleted_at IS NULL AND p.active = TRUE
+            ORDER BY p.updated_at DESC, p.id DESC LIMIT 1
+         ) cp ON TRUE`,
+      [JSON.stringify(targets)]);
+    for (const g of got || []) out.set(_reviewCellKey(g), String(g.cell || ''));
+  } catch (e) {
+    console.warn('[payment] 리뷰작성일 재료 조회 실패(표시만 비움):', e && e.message);
+  }
+  return out;
+}
+
 async function _loadTabMeta(sheetIds, tabNames) {
   const map = {};
   try {
