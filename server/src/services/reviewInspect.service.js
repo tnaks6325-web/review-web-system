@@ -1427,6 +1427,15 @@ async function inspectSubmissionCore({
       checks.place = require('./bookingCaptureCheck.service').judgeReview({ read: base64 ? bookingRead : null, expected: { placeName: _placeName } });
     }
 
+    /* ★★ 결정 492 — 리뷰 링크 제출의 확인 기록(그 작업 줄의 가장 최근 것)을 검수 항목으로. 기록이 없으면 키를 만들지 않는다(= 종전 `checks` 와 글자까지 같다).
+       담당자 표시만 — 리뷰어를 막지 않는다(자동 반려는 제출 화면에서 이미 끝난 일이고, 여기는 받아들여진 건의 표시다). 조회 실패 = 키 없음(fail-open). */
+    if (_placeReview) {
+      try {
+        const _lk = await require('./reviewLinkCapture.service').evidenceForRow(_db(), { sheetId, tabName, rowIndex });
+        if (_lk) checks.link = _lk;
+      } catch (_) { /* 표시 보조 — 검수를 죽이지 않는다 */ }
+    }
+
     const status = computeStatus(checks, { preserveReceiptPolicy: isReceipt });
     const persistence = await _upsertInspection({
       fileId, sheetId, tabName, rowIndex, reviewerName, slotKey, status, checks,

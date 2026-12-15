@@ -265,7 +265,7 @@ async function flushPending() { while (_pending.size) await Promise.allSettled([
 
 module.exports = {
   SCREEN_CONFIDENCE,
-  placeNameMatches, parseVisitDate, sameVisitDate,
+  placeNameMatches, normPlaceName: _normName, parseVisitDate, sameVisitDate,
   judgeReservation, judgeReview, reasonText, reservationCheckView,
   expectationsForOrder, checkReservationCapture, scheduleReservationCheck, flushPending,
 };

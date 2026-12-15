@@ -205,6 +205,58 @@
     #vExpired .lockcard{background:none;border:0;box-shadow:none;padding:16px 0}
     .pv-note{background:#F5F3FF;border:1.5px dashed #C4B5FD;color:#5B21B6;border-radius:12px;
       padding:14px;font-size:.78rem;line-height:1.6;text-align:center;margin-bottom:12px}
+/* ═══ 결정 492 — 리뷰 링크 제출(.lk-*) · 기존 변수·색·모서리만 쓴다(새 색 0: 반려 = .bk-capfail 색, 안내 = .bk-note 색) ═══ */
+#receiptBox,#bookingBox{container-type:inline-size}
+.lk{margin:6px 0 10px}
+.lk-lab{display:block;font-size:.8rem;font-weight:700;color:var(--t2);margin-bottom:6px}
+.lk-row{position:relative}
+.lk-in{display:block;width:100%;box-sizing:border-box;border:1.5px solid var(--border);border-radius:10px;padding:12px 74px 12px 12px;font-size:.95rem;font-family:inherit;color:var(--t1);background:#fff;min-height:46px}
+.lk-in::placeholder{color:var(--t3)}
+.lk-in:focus{outline:none;border-color:var(--p);box-shadow:0 0 0 3px #3182f620}
+.lk-in.bad{border-color:#F04438;background:#FEF3F2}
+.lk-in[readonly]{background:#FAFBFD;color:var(--t2)}
+.lk-clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:#EEF1F7;color:var(--t2);font:inherit;font-size:.78rem;font-weight:700;border-radius:8px;padding:0 12px;min-height:36px;cursor:pointer;white-space:nowrap}
+.lk-help{font-size:.78rem;color:var(--t2);line-height:1.6;margin-top:6px;word-break:keep-all}
+.lk-help b{color:var(--t1)}
+.lk-msg{font-size:.8rem;color:#B42318;line-height:1.5;margin-top:6px;font-weight:700;word-break:keep-all}
+.lk-wait{border:1.5px solid var(--border);border-radius:10px;background:#FAFBFD;padding:12px;margin-top:10px}
+.lk-wait b{display:block;font-size:.92rem;color:var(--t1)}
+.lk-wait span{display:block;font-size:.8rem;color:var(--t2);margin-top:2px;line-height:1.5;word-break:keep-all}
+.lk-bar{height:6px;border-radius:6px;background:var(--p-light);overflow:hidden;margin-bottom:10px}
+.lk-bar i{display:block;height:100%;background:var(--p);border-radius:6px;width:40%}
+.lk-bar.run i{animation:lkrun 1.4s ease-in-out infinite}
+@keyframes lkrun{0%{margin-left:-40%}100%{margin-left:100%}}
+@media (prefers-reduced-motion: reduce){.lk-bar.run i{animation:none;margin-left:0}}
+.lk-okrow{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.lk-prev{position:relative;aspect-ratio:330/255;overflow:hidden;border:1px solid var(--border);border-radius:10px;background:#fafbfd}
+.lk-prev.sm{aspect-ratio:330/140}
+.lk-prev img{position:absolute;left:0;top:0;width:100%;height:auto;display:block;transform:translateY(calc(var(--y,0%) * -1))}
+.lk-cap{font-size:.74rem;color:var(--t3);margin-top:4px}
+.lk-read{margin:0}
+.lk-rd{min-width:0}
+.lk-read>div{display:flex;align-items:baseline;gap:10px;padding:9px 0;border-bottom:1px solid #e5e5ea}
+.lk-read dt{flex:0 0 66px;color:var(--t2);font-size:.8rem;font-weight:700}
+.lk-read dd{margin:0;flex:1;min-width:0;font-size:.9rem;font-weight:800;color:var(--t1);word-break:keep-all}
+.lk-read dd small{display:block;font-weight:700;font-size:.74rem;color:#0ca678;margin-top:1px}
+.lk-sure{font-size:.8rem;color:var(--t2);margin:8px 0 2px;line-height:1.5;word-break:keep-all}
+@container (min-width:520px){.lk-okrow{flex-direction:row;align-items:flex-start}.lk-pw{flex:0 0 250px}.lk-rd{flex:1}}
+.lk-rej{font-size:.84rem;line-height:1.55;color:#B42318;background:#FEF3F2;border:1px solid #FECDCA;border-radius:10px;padding:10px 12px;margin:10px 0 0;word-break:keep-all}
+.lk-rej b{font-weight:800}
+.lk-cmp{width:100%;border-collapse:collapse;margin-top:10px;font-size:.82rem}
+.lk-cmp th{font-weight:700;color:var(--t2);text-align:left;font-size:.74rem;padding:4px 6px 4px 0}
+.lk-cmp td{padding:8px 6px 8px 0;border-top:1px solid #e5e5ea;vertical-align:top;word-break:keep-all}
+.lk-cmp td:first-child{color:var(--t2);font-weight:700;white-space:nowrap}
+.lk-cmp .no{color:#B42318;font-weight:800}
+.lk-cmp .yes{color:#0ca678;font-weight:800}
+.lk-note b{display:block;font-size:.88rem;margin-bottom:2px}
+.lk-note{word-break:keep-all}
+.lk-gap{height:10px}
+.lk-rej + .lk-pw{margin-top:10px}
+.qna-steps li{word-break:keep-all}
+.lk-done{margin-top:8px}
+.lk-done p{font-size:.84rem;color:var(--t2);line-height:1.6;margin-top:4px}
+.btn.lk-textbtn{margin-top:8px}
+.lk-photo{margin-top:10px}
   </style>
 </head>
 <body>
@@ -3213,6 +3265,215 @@ async function onBookingFile(inp, kind){
     const note = $('bkPhotoNote'); if(note) note.style.display = 'none';
   }catch(e){ _bkErr(e.message); }
 }
+/* ═══ ★★ 결정 492 — 리뷰 링크 제출(영수증리뷰 · 예약리뷰의 리뷰 단계) ═══
+   서버가 참여 상세에 `reviewLink:{on:true,…}` 를 실을 때만 리뷰 캡처 칸 자리에 「네이버 리뷰 링크」 칸이 선다(없으면 종전 사진 칸 — 구버전 서버·스위치 꺼짐 = 사진 길).
+   링크를 붙이면 곧바로 서버가 확인한다(POST /api/submit/review-link · 보통 6초 · 최대 12초) → 성공이면 서버가 찍어 준 리뷰 카드 사진을 **기존 리뷰 캡처 업로드(_campReviewCaptureSubmit)** 로 그대로 낸다.
+   ★ 자동 반려 = 매장·인증 수단이 확실히 다를 때만(같은 칸에서 다른 링크로 다시) · 같은 참여건 반려 2번이면 사진 길 · 비공개·안 열림·시간 초과 = 반려가 아니라 안내 + 사진 칸.
+   ★ 사진 칸·제출은 종전 함수(onReceiptFile/onBookingFile · onReceiptReviewSubmit/onBookingReviewSubmit)를 그대로 쓴다(사본 0 · quiet 업로드 그대로 — 결정 410·456).
+   ★ 링크 글자는 새로고침에 남기지 않는다(다시 붙이면 됨 — 새로고침이 자동 확인을 되풀이해 반려 횟수를 올리지 않게). 사진 바이트는 메모리에만(결정 427). */
+const _LK_NOT_NAVER = '네이버 리뷰 링크가 아니에요 — 내 리뷰의 [공유하기]에서 복사한 링크(naver.me/…)를 넣어 주세요.';
+const _LK_TRUNC = '링크가 끝까지 붙여졌는지 확인해 주세요.';
+const _LK = { app:'', kind:'', phase:'idle', link:'', invalid:'', res:null, b64:'', url:'', rejN:0, photoAfter:2, limitSec:12, seq:0, fail:'', photoHtml:'', timer:null, tick:null, elapsed:0 };
+function _lkOn(j){ return !!(typeof PREVIEW !== 'undefined' && !PREVIEW && j && j.reviewLink && j.reviewLink.on === true); }
+/** 붙여 넣은 글 → 허용 링크인가. 서버 `normalizeLink` 와 같은 규칙(사본 — 회귀가드가 같은 표본으로 대조). */
+function _lkCheck(raw){
+  const v = String(raw == null ? '' : raw).trim();
+  if(!v) return { ok:false, empty:true };
+  const m = v.match(/(?:https?:\/\/)?(naver\.me\/[A-Za-z0-9]+|m\.place\.naver\.com\/my\/[0-9a-fA-F]+\/reviewfeed\?[^\s"'<>]+)/i);
+  if(!m) return { ok:false, msg:_LK_NOT_NAVER };
+  const body = m[1];
+  if(/^naver\.me\//i.test(body)){
+    const code = body.split('/')[1] || '';
+    if(code.length < 6) return { ok:false, msg:_LK_TRUNC };
+    if(code.length > 24) return { ok:false, msg:_LK_NOT_NAVER };
+    return { ok:true };
+  }
+  return /[?&]reviewId=[0-9a-fA-F]{24}(?![0-9a-fA-F])/.test(body) ? { ok:true } : { ok:false, msg:_LK_TRUNC };
+}
+function _lkReset(){ clearTimeout(_LK.timer); clearInterval(_LK.tick); _LK.phase = 'idle'; _LK.link = ''; _LK.invalid = ''; _LK.res = null; _LK.b64 = ''; _LK.url = ''; _LK.fail = ''; _LK.photoHtml = ''; _LK.elapsed = 0; _LK.seq++; }
+function _lkInit(kind, j){
+  const app = (j && j.application && j.application.id != null) ? String(j.application.id) : '';
+  const rl = (j && j.reviewLink) || {};
+  if(_LK.app !== app || _LK.kind !== kind){ _lkReset(); _LK.app = app; _LK.kind = kind; }   // 같은 신청을 다시 그릴 때는 하던 화면을 그대로(다른 신청이면 처음부터)
+  _LK.rejN = Math.max(_LK.rejN && _LK.app === app ? _LK.rejN : 0, Number(rl.rejects) || 0);
+  _LK.photoAfter = Number(rl.photoAfter) || 2; _LK.limitSec = Number(rl.limitSec) || 12;
+  _lkRender();
+}
+function _lkErr(msg){ (_LK.kind === 'receipt' ? _rcErr : _bkErr)(msg); }
+function _lkMini(img, sm, tag){
+  if(!img || !img.url) return '';
+  return '<div class="lk-pw"><div class="lk-prev' + (sm ? ' sm' : '') + '" style="--y:' + (Number(img.y) || 0).toFixed(1) + '%"><img src="' + img.url + '" alt="자동으로 찍은 리뷰 카드"></div><div class="lk-cap">' + _escAttr(tag || '자동으로 찍은 내 리뷰 카드') + '</div></div>';
+}
+/** 본문 글자가 시작하는 위치까지 올려 보여 주기 — 위쪽 사진 칸만 보이지 않게(상자 크기 안에서 넘치지 않게 가둔다). */
+function _lkY(res, sm){
+  const im = res && res.image; if(!im || im.previewY == null) return 0;
+  const box = sm ? 330 / 140 : 330 / 255;
+  const frac = (im.width && im.height) ? Math.min(1, (im.width / im.height) / box) : 1;
+  return Math.max(0, Math.min(im.previewY * 100 - 3, 100 * (1 - frac)));
+}
+function _lkReadRows(res){
+  const r = res.read || {}, ex = res.expected || {};
+  return '<dl class="lk-read">'
+    + '<div><dt>매장</dt><dd>' + _escAttr(r.store || '-') + (res.storeSame === true ? '<small>공고와 같아요</small>' : '') + '</dd></div>'
+    + '<div><dt>방문일</dt><dd>' + _escAttr(r.visit || '-') + '</dd></div>'
+    + '<div><dt>인증 수단</dt><dd>' + _escAttr(r.method ? r.method + ' 리뷰' : '-') + (res.methodSame === true ? '<small>공고와 같아요</small>' : '') + '</dd></div></dl>';
+}
+function _lkPhotoBlock(){
+  const rc = _LK.kind === 'receipt', pfx = rc ? 'rc' : 'bk';
+  const has = !!(rc ? _rcReviewB64 : _bkReviewB64);
+  const inner = (has && _LK.photoHtml) ? _LK.photoHtml : '리뷰 캡처 선택';
+  return '<div class="lk-photo"><label class="qna-file"><input type="file" accept="image/*" style="display:none" onchange="_lkPick(this)"/>'
+    + '<span id="' + pfx + 'ReviewFileTxt">' + inner + '</span></label></div>'
+    + '<button class="btn" type="button" id="' + pfx + 'ReviewBtn" onclick="_lkAct(\'submitphoto\')"' + (has ? '' : ' disabled') + '>리뷰 캡처 제출</button>';
+}
+function _lkMainBtn(label, enabled, act){ return '<button class="btn" type="button" id="lkMain"' + (act ? ' onclick="_lkAct(\'' + act + '\')"' : '') + (enabled ? '' : ' disabled') + '>' + label + '</button>'; }
+function _lkHtml(){
+  const K = _LK, p = K.phase, v = K.link || '', res = K.res || {}, ex = res.expected || {};
+  const locked = (p === 'checking' || p === 'ok');
+  const bad = (p === 'reject') || !!K.invalid;
+  let h = '<div class="lk" id="lk"><label class="lk-lab" for="lkIn">네이버 리뷰 링크</label><div class="lk-row">'
+    + '<input id="lkIn" class="lk-in' + (bad ? ' bad' : '') + '" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="여기에 링크 붙여넣기" value="' + _escAttr(v) + '"' + (locked ? ' readonly' : '') + ' aria-describedby="lkHelp lkMsg"' + (bad ? ' aria-invalid="true"' : '') + '>'
+    + ((v && !locked) ? '<button type="button" class="lk-clear" onclick="_lkAct(\'clear\')" aria-label="링크 지우기">지우기</button>' : '') + '</div>';
+  h += '<div class="lk-help" id="lkHelp">링크 복사: 네이버 앱 → <b>내가 쓴 리뷰</b> → <b>[공유하기]</b> → <b>[링크 복사]</b></div>';
+  h += '<div class="lk-msg" id="lkMsg" role="alert" aria-live="polite"' + (K.invalid ? '' : ' hidden') + '>' + _escAttr(K.invalid) + '</div>';
+  let tail = '';
+  if(p === 'idle'){
+    tail = _lkMainBtn(K.invalid ? '네이버 리뷰 링크를 넣어 주세요' : '리뷰 링크를 붙여 넣어 주세요', false, '');
+    if(K.rejN >= K.photoAfter) tail += '<div class="lk-help" style="margin-top:10px">링크가 맞는데도 계속 반려되나요? 리뷰 캡처 사진으로 낼 수 있어요. 담당자가 사진을 직접 확인해요.</div>'
+      + '<button class="btn ghost lk-textbtn" type="button" onclick="_lkAct(\'tophoto\')">리뷰 캡처 사진으로 낼게요</button>';
+  } else if(p === 'checking'){
+    h += '<div class="lk-wait" role="status" aria-live="polite"><div class="lk-bar run"><i></i></div><b>리뷰를 확인하고 있어요</b><span>보통 6초쯤 걸려요(최대 ' + K.limitSec + '초). 이 화면을 닫지 말고 기다려 주세요.</span></div>'
+      + '<button class="btn ghost lk-textbtn" type="button" onclick="_lkAct(\'relink\')">링크 다시 넣기</button>';
+    tail = _lkMainBtn('확인 중…', false, '');
+  } else if(p === 'ok'){
+    const img = K.url ? { url:K.url, y:_lkY(res, false) } : null;
+    h += '<div class="bk-done" style="margin-top:12px">✅ 리뷰를 확인했어요</div><div class="lk-okrow">' + _lkMini(img, false) + '<div>' + _lkReadRows(res)
+      + '<div class="lk-sure">내 리뷰가 맞는지 보고 아래 <b>[리뷰 제출]</b>을 눌러 주세요.</div></div></div>'
+      + '<button class="btn ghost lk-textbtn" type="button" onclick="_lkAct(\'relink\')">다른 링크 넣기</button>';
+    tail = _lkMainBtn('리뷰 제출', true, 'submit');
+  } else if(p === 'reject'){
+    const store = (res.reason === 'store_differs');
+    const other = (ex.method === '영수증') ? '예약' : '영수증';
+    const head = store ? '공고한 매장의 리뷰가 아니에요' : '공고한 인증 수단의 리뷰가 아니에요';
+    const ask = store ? ((ex.store || '') + ' 리뷰 링크를 넣어 주세요') : ((ex.method || '') + ' 리뷰 링크를 넣어 주세요 (' + other + ' 리뷰는 안 돼요)');
+    h += '<div class="lk-rej" role="alert"><b>' + _escAttr(head) + '</b> — ' + _escAttr(ask) + '.</div>';
+    if(store && res.image) h += _lkMini({ url:'data:' + (res.image.mime || 'image/jpeg') + ';base64,' + res.image.base64, y:_lkY(res, true) }, true, '링크에서 읽은 리뷰');
+    const rm = (res.read && res.read.method) || '';
+    h += '<table class="lk-cmp"><thead><tr><th></th><th>링크에서 읽음</th><th>공고</th></tr></thead><tbody>'
+      + '<tr><td>매장</td><td class="' + (res.storeSame === false ? 'no' : 'yes') + '">' + _escAttr((res.read && res.read.store) || '-') + '</td><td>' + _escAttr(ex.store || '') + '</td></tr>'
+      + '<tr><td>인증 수단</td><td class="' + (res.methodSame === false ? 'no' : 'yes') + '">' + _escAttr(rm || '-') + '</td><td>' + _escAttr(ex.method || '') + '</td></tr></tbody></table>';
+    if(K.rejN >= K.photoAfter) h += '<div class="lk-help" style="margin-top:10px">링크가 맞는데도 계속 반려되나요? 리뷰 캡처 사진으로 낼 수 있어요. 담당자가 사진을 직접 확인해요.</div>'
+      + '<button class="btn ghost lk-textbtn" type="button" onclick="_lkAct(\'tophoto\')">리뷰 캡처 사진으로 낼게요</button>';
+    tail = '<div class="lk-gap"></div>' + _lkMainBtn('다른 링크를 넣어 주세요', false, '');
+  } else if(p === 'fail'){
+    const f = K.fail;
+    const T = { private:['리뷰 홈이 비공개라 확인할 수 없어요', '리뷰 캡처 사진을 올려 주세요. 리뷰어 홈을 공개로 바꾼 뒤 링크를 다시 넣어도 돼요.'],
+      open:['링크를 열 수 없어요', '링크가 맞는지 확인하고 다시 넣어 보세요. 계속 안 되면 리뷰 캡처 사진을 올려 주세요.'],
+      timeout:['확인이 오래 걸려 끝내지 못했어요', '잠시 뒤 다시 확인하거나, 지금 바로 리뷰 캡처 사진을 올려 주세요.'],
+      rejected:['리뷰 캡처 사진을 올려 주세요', '링크 확인 대신 사진으로 낼 수 있어요. 담당자가 사진을 직접 확인해요.'] }[f] || ['링크를 열 수 없어요', '리뷰 캡처 사진을 올려 주세요.'];
+    h += '<div class="bk-note lk-note" role="alert"><b>' + T[0] + '</b>' + T[1] + '</div>' + _lkPhotoBlock();
+    tail = '<div style="display:flex;gap:8px">' + (f === 'timeout' ? '<button class="btn ghost lk-textbtn" type="button" onclick="_lkAct(\'recheck\')" style="flex:1">다시 확인</button>' : '')
+      + '<button class="btn ghost lk-textbtn" type="button" onclick="_lkAct(\'relink\')" style="flex:1">링크 다시 넣기</button></div>';
+  }
+  return h + tail + '</div>';
+}
+function _lkRender(){
+  const m = $('lkMount'); if(!m) return;
+  m.innerHTML = _lkHtml();
+  const inp = $('lkIn');
+  if(inp && !inp.readOnly){
+    inp.addEventListener('input', () => _lkOnInput(inp.value, false));
+    inp.addEventListener('paste', () => setTimeout(() => _lkOnInput(inp.value, true), 0));
+  }
+}
+function _lkOnInput(v, pasted){
+  _LK.link = v; clearTimeout(_LK.timer);
+  const c = _lkCheck(v);
+  _LK.invalid = (!c.ok && !c.empty) ? (c.msg || '') : '';
+  if(c.ok){ _LK.invalid = ''; if(pasted) _lkStart(); else _LK.timer = setTimeout(_lkStart, 900); return; }   // 손으로 치는 중에는 잠깐 기다린다(잘린 링크로 서버를 부르지 않게)
+  const msg = $('lkMsg'), el = $('lkIn');
+  if(msg){ msg.hidden = !_LK.invalid; msg.textContent = _LK.invalid; }
+  if(el){ el.classList.toggle('bad', !!_LK.invalid); if(_LK.invalid) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid'); }
+  const btn = $('lkMain'); if(btn) btn.textContent = _LK.invalid ? '네이버 리뷰 링크를 넣어 주세요' : '리뷰 링크를 붙여 넣어 주세요';
+  const cl = document.querySelector('.lk-clear');
+  if(!cl && v){ _lkRender(); const i2 = $('lkIn'); if(i2){ i2.focus(); try{ i2.setSelectionRange(v.length, v.length); }catch(_){} } }
+}
+async function _lkImg(b64, mime){
+  const bin = atob(b64); const u8 = new Uint8Array(bin.length);
+  for(let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return _campShrinkImage(new Blob([u8], { type: mime || 'image/jpeg' }));   // 리뷰 캡처 사진과 같은 축소 하나(긴 변 1600 · JPEG 85%)
+}
+async function _lkStart(){
+  const link = _LK.link; const c = _lkCheck(link);
+  if(!c.ok) return;
+  const h = getHold(), sess = getSession();
+  if(!h || !_detail || !_detail.application) return toast('참여 정보를 다시 불러와 주세요');
+  if(!sess || !sess.reviewerToken) return needLogin(_lkStart);
+  const seq = ++_LK.seq;
+  _LK.phase = 'checking'; _LK.res = null; _LK.b64 = ''; _LK.url = ''; _LK.invalid = ''; _lkErr(''); _lkRender();
+  let res = null;
+  try{
+    const r = await _campFetch(API_BASE_URL + '/api/submit/review-link', { method:'POST', cache:'no-store',
+      headers: { 'Content-Type':'application/json', ..._getAuthHeaders() },
+      body: JSON.stringify({ campaignId: CAMP_ID, campaignApplicationId: _detail.application.id, holdToken: h.holdToken,
+        holdPhone8: h.phone8, loginPhone8: sess.phone8, loginName: sess.name, link }) }, { timeoutMs: (_LK.limitSec + 6) * 1000 });
+    if(seq !== _LK.seq) return;
+    if(r.ok && r.j && r.j.ok) res = r.j;
+    else if(r.status === 401 || r.status === 403 || r.status === 409){ _LK.phase = 'idle'; _lkRender(); _lkErr((r.j && r.j.error) || '확인하지 못했어요. 새로고침 후 다시 해 주세요.'); return; }
+  }catch(e){ if(seq !== _LK.seq) return; res = null; }
+  // 서버가 못 답했다 · 꺼져 있다 · 시간이 넘었다 = 반려가 아니라 안내 + 사진 칸(막다른 길 없음)
+  if(!res || res.enabled === false){ _LK.phase = 'fail'; _LK.fail = res ? 'open' : 'timeout'; _lkRender(); return; }
+  try{
+    if(res.state === 'invalid'){ _LK.phase = 'idle'; _LK.invalid = res.msg || _LK_NOT_NAVER; _lkRender(); return; }
+    if(res.state === 'ok' || res.state === 'review'){
+      const im = await _lkImg(res.image.base64, res.image.mime);
+      if(seq !== _LK.seq) return;
+      _LK.b64 = im.b64; _LK.url = im.url; _LK.res = res; _LK.phase = 'ok'; _lkRender(); return;
+    }
+    if(res.state === 'reject'){ _LK.res = res; _LK.rejN = Number(res.rejects) || (_LK.rejN + 1); _LK.phase = 'reject'; _lkRender(); return; }
+  }catch(_){ /* 사진을 못 읽음 — 아래 안내로 */ }
+  _LK.phase = 'fail'; _LK.fail = ({ private:'private', timeout:'timeout', not_found:'open' })[res.uiReason] || 'open'; _lkRender();
+}
+async function _lkPick(inp){
+  try{ if(_LK.kind === 'receipt') await onReceiptFile(inp); else await onBookingFile(inp, 'review'); }catch(_){ /* 각 함수가 안내한다 */ }
+  const pfx = _LK.kind === 'receipt' ? 'rc' : 'bk';
+  const t = $(pfx + 'ReviewFileTxt'); _LK.photoHtml = t ? t.innerHTML : '';
+  const btn = $(pfx + 'ReviewBtn'); if(btn) btn.disabled = !(_LK.kind === 'receipt' ? _rcReviewB64 : _bkReviewB64);
+}
+async function _lkSubmitLink(){
+  const h = getHold(), sess = getSession();
+  if(!h || !_detail || !_detail.application) return toast('참여 정보를 다시 불러와 주세요');
+  if(!sess || !sess.reviewerToken) return needLogin(_lkSubmitLink);
+  if(!_LK.b64) return _lkErr('리뷰 링크를 다시 확인해 주세요.');
+  const btn = $('lkMain'); if(btn){ btn.disabled = true; btn.textContent = '제출 중…'; } _lkErr('');
+  try{
+    const rc = _LK.kind === 'receipt';
+    const r = rc ? await _rcSubmitCall() : await _bkSubmitCall({});   // ① 그 줄 위치(멱등)
+    const s = r.j;
+    if(!r.ok || !s || !s.ok){
+      if(_campTempFail(r)) throw _campServerErr(r.status);
+      throw new Error((s && s.error) || '제출에 실패했어요. 다시 눌러 주세요.');
+    }
+    await _campReviewCaptureSubmit(s.target, (h.name || sess.name || '').trim(), _LK.b64);   // ② 기존 리뷰 캡처 업로드 ③ 제출 완료(사본 0)
+    _lkReset(); _LK.app = '';
+    renderDone();
+  }catch(e){
+    _lkErr(_campErrText(e, '제출에 실패했어요. 다시 눌러 주세요.'));
+    if(btn){ btn.disabled = false; btn.textContent = '리뷰 제출'; }
+  }
+}
+function _lkAct(a){
+  if(a === 'clear' || a === 'relink'){
+    _lkReset(); if(_LK.kind === 'receipt') _rcReviewB64 = ''; else _bkReviewB64 = '';
+    _lkErr(''); _lkRender(); const i = $('lkIn'); if(i) i.focus();
+  }
+  else if(a === 'recheck') _lkStart();
+  else if(a === 'tophoto'){ _LK.phase = 'fail'; _LK.fail = 'rejected'; _lkRender(); }
+  else if(a === 'submit') _lkSubmitLink();
+  else if(a === 'submitphoto') (_LK.kind === 'receipt' ? onReceiptReviewSubmit : onBookingReviewSubmit)();
+}
+/* ═══ 결정 492 끝 ═══ */
+
 function renderBookingCard(j, h){
   const b = j.bookingSlot || {};
   const p = b.place || {};
@@ -3252,12 +3513,13 @@ function renderBookingCard(j, h){
     startHoldCountdown(j.application.expiresAt || (h && h.expiresAt));
   } else {
     clearInterval(_holdTick);
-    $('bookingTitle').textContent = '📅 방문 뒤 리뷰 캡처를 올려 주세요';
+    const _lk = _lkOn(j);   // ★ 결정 492 — 서버가 「링크 제출」을 알릴 때만(없으면 종전 사진 칸 그대로)
+    $('bookingTitle').textContent = _lk ? '📅 방문 뒤 리뷰 링크를 붙여 넣어 주세요' : '📅 방문 뒤 리뷰 캡처를 올려 주세요';
     // ★ 결정 422: 마감 날·전날은 「· 오늘 마감」/「· 내일 마감」 + 기존 「곧 마감」 색(is-soon) — 글자·날짜는 서버 KST(휴대폰 시계 안 씀) · 표시만(지나도 제출은 그대로)
     $('holdLabel').textContent = '리뷰 마감' + (b.reviewDeadlineNotice ? ' · ' + b.reviewDeadlineNotice : '');
     { const _bar = $('holdLabel').closest('.holdbar'); if(_bar) _bar.classList.toggle('is-soon', !!b.reviewDeadlineNotice); }
     $('holdCd').textContent = b.reviewDeadline ? _bkShort(b.reviewDeadline) : '-';
-    $('joinedFootNote').textContent = '리뷰 캡처를 올리면 참여가 끝나요.';
+    $('joinedFootNote').textContent = _lk ? '리뷰를 올리면 참여가 끝나요.' : '리뷰 캡처를 올리면 참여가 끝나요.';
     html += '<div class="bk-done" style="margin-top:8px">✅ 예약내역 접수됨' + (b.reservationNo ? ' · 예약번호 ' + _escAttr(b.reservationNo) : '') + '</div>'
       // ★ 결정 456(M5) — 예약내역 사진 저장이 실패했으면 카드 안에 남는 빨간 안내 + 다시 올리기(토스트 3초로 끝내지 않는다 · 새로고침해도 이 탭에선 남는다)
       + (_dr && _dr.capFail
@@ -3265,13 +3527,14 @@ function renderBookingCard(j, h){
           + '<label class="qna-file" style="margin:8px 0 8px"><input type="file" accept="image/*" style="display:none" onchange="onBookingFile(this,\'resv\')"/><span id="bkResvFileTxt">예약내역 캡처 선택</span></label>'
           + '<button class="btn" type="button" id="bkResvRetryBtn" onclick="onBookingResvRetry()">예약내역 사진 다시 올리기</button>'
           + '<div class="qna-err" id="bkCapFailMsg" role="alert" style="display:none"></div></div>' : '')
-      + '<ol class="qna-steps"><li><b>' + _escAttr(day) + '</b>에 방문</li><li>네이버 예약 리뷰를 남기고 <b>캡처</b></li>'
-      + '<li>아래에서 캡처 1장을 올리고 <b>리뷰 캡처 제출</b></li></ol>'
+      + '<ol class="qna-steps"><li><b>' + _escAttr(day) + '</b>에 방문</li><li>네이버 예약 리뷰를 남기고 ' + (_lk ? '<b>[공유하기] 링크 복사</b>' : '<b>캡처</b>') + '</li>'
+      + (_lk ? '<li>아래에 <b>리뷰 링크</b>를 붙여 넣고 <b>리뷰 제출</b></li></ol>' : '<li>아래에서 캡처 1장을 올리고 <b>리뷰 캡처 제출</b></li></ol>')
       + (b.reviewDeadline ? '<div class="muted" style="margin-bottom:10px;color:var(--t1)">리뷰 마감 <b>' + _escAttr(_qnaDateLabel(b.reviewDeadline)) + '</b>까지</div>' : '')
-      + (_dr && _dr.photo && !_keep ? _bkDraftNoteHtml('bkPhotoNote', '리뷰 캡처') : '')
-      + '<label class="qna-file"><input type="file" accept="image/*" style="display:none" onchange="onBookingFile(this,\'review\')"/>'
-      + '<span id="bkReviewFileTxt">리뷰 캡처 선택</span></label>'
-      + '<button class="btn" type="button" id="bkReviewBtn" onclick="onBookingReviewSubmit()">리뷰 캡처 제출</button>';
+      + (_lk ? '<div id="lkMount"></div>'
+        : (_dr && _dr.photo && !_keep ? _bkDraftNoteHtml('bkPhotoNote', '리뷰 캡처') : '')
+        + '<label class="qna-file"><input type="file" accept="image/*" style="display:none" onchange="onBookingFile(this,\'review\')"/>'
+        + '<span id="bkReviewFileTxt">리뷰 캡처 선택</span></label>'
+        + '<button class="btn" type="button" id="bkReviewBtn" onclick="onBookingReviewSubmit()">리뷰 캡처 제출</button>');
   }
   html += '<div class="qna-err" id="bkErr" role="alert" style="display:none"></div>';
   $('bookingBody').innerHTML = html;
@@ -3280,6 +3543,7 @@ function renderBookingCard(j, h){
   // 예약내역을 낸 뒤에는 서버가 취소를 받지 않는다(제출확정 = 취소 대상 아님) — 눌러도 막히는 버튼을 남기지 않는다(막다른 길 0)
   if($('joinedCancelBtn')) $('joinedCancelBtn').style.display = submitted ? 'none' : '';
   _bkResvB64 = ''; _bkReviewB64 = '';
+  if(submitted && _lkOn(j)) _lkInit('booking', j);   // ★ 결정 492
   if(_keep){   // ★ 결정 456 리뷰 보강 — 고른 리뷰 캡처(바이트)와 미리보기를 새 칸에 그대로 옮긴다
     _bkReviewB64 = _keep.b64;
     const _t = $('bkReviewFileTxt'); if(_t && _keep.html) _t.innerHTML = _keep.html;
@@ -3467,6 +3731,7 @@ function renderReceiptCard(j, h){
   const _bx = $('receiptBox'), _bxd = (_bx && _bx.dataset) || {};
   const _keep = (joined && _rcReviewB64 && _appId && _bxd.stage === 'review' && _bxd.app === _appId)
     ? { b64:_rcReviewB64, html:String(($('rcReviewFileTxt') || {}).innerHTML || '') } : null;
+  const _lkR = joined && _lkOn(j);   // ★ 결정 492 — 서버가 「링크 제출」을 알릴 때만(없으면 종전 사진 칸 그대로)
   const _dr = (joined && typeof _bkDraftFor === 'function') ? _bkDraftFor('review') : null;   // ★ 결정 456(M2) — 새로고침 전에 리뷰 캡처를 넣었었나(사진은 보관하지 않는다 · 표시만)
   let html = '<div class="qna-meta">' + (b.receiptNo ? '<span class="qna-chip">영수증 ' + Number(b.receiptNo) + '번</span>' : '')
     + (b.joinedDate ? '<span class="qna-chip priv">' + _escAttr(_bkShort(b.joinedDate)) + ' 참여</span>' : '') + '</div>'
@@ -3487,20 +3752,21 @@ function renderReceiptCard(j, h){
     $('holdLabel').textContent = '리뷰 마감' + (b.reviewDeadlineNotice ? ' · ' + b.reviewDeadlineNotice : '');
     { const _bar = $('holdLabel').closest('.holdbar'); if(_bar) _bar.classList.toggle('is-soon', !!b.reviewDeadlineNotice); }
     $('holdCd').textContent = b.reviewDeadline ? _bkShort(b.reviewDeadline) : '-';
-    $('joinedFootNote').textContent = '리뷰 캡처를 올리면 참여가 끝나요.';
+    $('joinedFootNote').textContent = _lkR ? '리뷰를 올리면 참여가 끝나요.' : '리뷰 캡처를 올리면 참여가 끝나요.';
     html += '<div class="wd-tt" style="margin:12px 0 4px">내 영수증</div>'
       + '<div class="rc-imgbox" id="rcImgBox"><div class="rc-imgmsg">영수증을 불러오는 중…</div></div>'
       + '<div class="rc-acts"><button class="btn ghost" type="button" onclick="onReceiptZoom()">크게 보기</button>'
       + '<button class="btn ghost" type="button" onclick="onReceiptSave()">사진 저장</button></div>'
       + '<ol class="qna-steps"><li>리뷰 마감 전 편한 날 <b>매장에 방문</b></li>'
-      + '<li>네이버에서 <b>위 영수증으로 영수증 리뷰</b>를 남기고 <b>캡처</b></li>'
-      + '<li>아래에서 캡처 1장을 올리고 <b>리뷰 캡처 제출</b></li></ol>'
+      + (_lkR ? '<li>네이버에서 <b>위 영수증으로 영수증 리뷰</b>를 남기고 <b>[공유하기] 링크 복사</b></li><li>아래에 <b>리뷰 링크</b>를 붙여 넣고 <b>리뷰 제출</b></li></ol>'
+              : '<li>네이버에서 <b>위 영수증으로 영수증 리뷰</b>를 남기고 <b>캡처</b></li><li>아래에서 캡처 1장을 올리고 <b>리뷰 캡처 제출</b></li></ol>')
       + (b.reviewDeadline ? '<div class="muted" style="margin-bottom:10px;color:var(--t1)">리뷰 마감 <b>' + _escAttr(_qnaDateLabel(b.reviewDeadline)) + '</b>까지'
         + (b.reviewDeadlineNotice ? ' <span class="dl-chip' + (b.reviewDeadlineState === 'today' ? ' today' : '') + '">' + _escAttr(b.reviewDeadlineNotice) + '</span>' : '') + '</div>' : '')
-      + (_dr && _dr.photo && !_keep ? _bkDraftNoteHtml('rcPhotoNote', '리뷰 캡처') : '')
-      + '<label class="qna-file"><input type="file" accept="image/*" style="display:none" onchange="onReceiptFile(this)"/>'
-      + '<span id="rcReviewFileTxt">리뷰 캡처 선택</span></label>'
-      + '<button class="btn" type="button" id="rcReviewBtn" onclick="onReceiptReviewSubmit()">리뷰 캡처 제출</button>';
+      + (_lkR ? '<div id="lkMount"></div>'
+        : (_dr && _dr.photo && !_keep ? _bkDraftNoteHtml('rcPhotoNote', '리뷰 캡처') : '')
+        + '<label class="qna-file"><input type="file" accept="image/*" style="display:none" onchange="onReceiptFile(this)"/>'
+        + '<span id="rcReviewFileTxt">리뷰 캡처 선택</span></label>'
+        + '<button class="btn" type="button" id="rcReviewBtn" onclick="onReceiptReviewSubmit()">리뷰 캡처 제출</button>');
   }
   html += '<div class="qna-err" id="rcErr" role="alert" style="display:none"></div>';
   $('receiptBody').innerHTML = html;
@@ -3510,6 +3776,7 @@ function renderReceiptCard(j, h){
   //   리뷰 낸 뒤 = 완료 화면이라 이 카드가 그려지지 않는다 · 그래도 누르면 서버 409 「리뷰를 이미 제출하셨어요」).
   if($('joinedCancelBtn')) $('joinedCancelBtn').style.display = '';
   _rcReviewB64 = '';
+  if(_lkR) _lkInit('receipt', j);   // ★ 결정 492
   if(_keep){ _rcReviewB64 = _keep.b64; const _t = $('rcReviewFileTxt'); if(_t && _keep.html) _t.innerHTML = _keep.html; }   // ★ 결정 456 리뷰 보강
   if(joined) _rcLoadImage();
   else if(!PREVIEW) onReceiptJoin();

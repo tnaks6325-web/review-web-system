@@ -2172,6 +2172,13 @@ router.get('/:id/work-detail', detailLimiter, async (req, res, next) => {
       receiptSeat = null;
       logger.warn(`[campaign/work-detail] 영수증 배정 조회 실패 camp=${id}: ${e.message}`);
     }
+    /* ★ 결정 492 — 리뷰 링크 제출: 스위치가 켜져 있고(+환경변수) 영수증/예약 참여가 확정된 뒤에만 칸이 생긴다(없으면 구버전 화면과 같다 = 사진 길).
+         같은 참여건의 자동 반려 횟수도 서버가 실어 준다(새로고침해도 사진 길이 닫히지 않게). 실패 = 칸 없음(fail-open). */
+    let reviewLink = null;
+    if (isSubmitted && (receiptSeat || bookingSlot)) {
+      try { reviewLink = await require('../services/reviewLinkCapture.service').detailView(pool, { applicationId: app.id, kind: receiptSeat ? 'receipt' : 'booking' }); }
+      catch (_) { reviewLink = null; }
+    }
     let canChangeOption = validHold && options.length >= 2 && !qnaSlot && !bookingSlot && !receiptSeat;   // Q&A·예약은 상품 변경 없음(change-option 이 다시 막는다)
     if (canChangeOption) {
       try {
@@ -2237,6 +2244,7 @@ router.get('/:id/work-detail', detailLimiter, async (req, res, next) => {
       qnaSlot,               // ★ 결정 321: { date, visibility:'public'|'private', questionText, deadline } | null(Q&A 아님)
       bookingSlot,           // ★ 결정 409: { date, reviewDeadline, deadline, place, reservationDone, reservationNo, reviewDone } | null(예약 아님)
       receiptSeat,           // ★ 결정 434: { receiptNo, joinedDate, reviewDeadline(State/Notice), place, joined, reviewDone } | null(영수증리뷰 아님)
+      ...(reviewLink ? { reviewLink } : {}),   // ★ 결정 492: { on, rejects, photoAfter, kind, limitSec } — 없으면 링크 칸 없음(사진 길)
       qty,                   // ★ 결정 289 ③-나: { purchaseQty, amount, tiers:[{qty,status,remaining,buyMethod,payAmount}], canChange } | null(단계 없음)
       joinedDisplay: joinedView,   // ★ 결정 214: { title, thumbnailUrl } | null
       workDetail,                                                // HTML은 응답 직전 방어적 재정화

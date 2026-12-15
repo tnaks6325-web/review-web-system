@@ -1,0 +1,16 @@
+{
+  "name": "review-web-review-capture-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "deploy:staging": "wrangler deploy"
+  },
+  "dependencies": {
+    "@cloudflare/puppeteer": "2.0.1"
+  },
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}

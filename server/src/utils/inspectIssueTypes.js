@@ -88,6 +88,24 @@ const ISSUE_RULES = [
     js: (c) => !!(c.place && c.place.verdict === 'warn'),
     sql: (a) => `${a}->'place'->>'verdict' = 'warn'`,
   },
+  {
+    /* 결정 492 — 리뷰 링크 제출. checks.link 는 `reviewLinkCapture.evidenceForRow`(링크 확인 기록)가 만든다 — 기록이 없으면 키 자체가 없다.
+       link_review = 링크는 받았지만 애매해 직원이 볼 것(지점명 표기 차이·일부 못 읽음·같은 리뷰 재사용) · link_photo = 링크 확인이 안 돼 사진으로 낸 건 ·
+       link_reject = 시스템이 자동 반려한 건(제출이 없어 검수 줄이 아니라 링크 기록에서 목록에 끼워진다 — SQL 은 0 이 정상, 개수는 라우트가 더한다). */
+    key: 'link_review',
+    js: (c) => !!(c.link && c.link.verdict === 'warn' && c.link.kind === 'review'),
+    sql: (a) => `${a}->'link'->>'verdict' = 'warn' AND ${a}->'link'->>'kind' = 'review'`,
+  },
+  {
+    key: 'link_reject',
+    js: (c) => !!(c.link && c.link.kind === 'auto_reject'),
+    sql: (a) => `${a}->'link'->>'kind' = 'auto_reject'`,
+  },
+  {
+    key: 'link_photo',
+    js: (c) => !!(c.link && c.link.verdict === 'warn' && c.link.kind === 'photo'),
+    sql: (a) => `${a}->'link'->>'verdict' = 'warn' AND ${a}->'link'->>'kind' = 'photo'`,
+  },
 ];
 
 const ISSUE_KEYS = ISSUE_RULES.map(r => r.key);

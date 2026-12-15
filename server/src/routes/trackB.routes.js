@@ -2503,14 +2503,48 @@ router.get('/review-inspect/list', authMiddleware, _reInternal, async (req, res)
       reviewTypes = await require('../services/reviewTypeContext.service')
         .reviewTypeDetailsForTabs(items.map(it => ({ sheetId: it.sheet_id, tabName: it.tab_name })));
     } catch (_) { /* 표시 보조 — 목록을 죽이지 않는다 */ }
+    /* ★ 결정 492 — 「자동 반려됨」 카드: 반려는 제출이 없어 검수 줄(review_inspections)이 없다 → 링크 확인 기록에서 끼운다.
+         [의심＋불량] 목록(status=open)에서만 · 읽기 전용 · fail-soft(실패 = 카드만 안 보임, 목록은 그대로). 개수는 유형 집계에 더한다. */
+    let linkRejects = [];
+    if (status === 'open') {
+      try {
+        linkRejects = await require('../services/reviewLinkCapture.service')
+          .listRejectCards(require('../db/pool'), { sheetId: sc.sheetId, tabName: sc.tabName, tabs });
+      } catch (e) { logger.warn(`[review-inspect] 링크 자동 반려 카드 조회 실패(무시): ${e.message}`); }
+    }
+    if (typeCounts && linkRejects.length) {
+      typeCounts.link_reject = (Number(typeCounts.link_reject) || 0) + linkRejects.length;
+      typeCounts.total = (Number(typeCounts.total) || 0) + linkRejects.length;
+    }
     res.json({
-      ok: true, items, summary, openCount: summary.open, scoped: !!sc.scoped, reviewTypes,
+      ok: true, items: linkRejects.length ? items.concat(linkRejects) : items, summary, openCount: summary.open, scoped: !!sc.scoped, reviewTypes,
       limit, truncated: items.length >= limit,
       ...(typeCounts ? { typeCounts } : {}),
     });
   } catch (err) {
     logger.warn(`[review-inspect] 목록 실패: ${err.message}`);
     res.status(500).json({ ok: false, error: '검수 목록을 불러오지 못했습니다.' });
+  }
+});
+
+/* ★ 결정 492 — 자동 반려된 링크의 캡처 한 장(직원 카드 썸네일). 반려 건만(30일 뒤 비워짐) · 스코프는 그 작업 기준 · 캐시 금지. */
+router.get('/review-link/:id/image', authMiddleware, _reInternal, async (req, res) => {
+  try {
+    const id = Number(req.params.id) || 0;
+    const pool = require('../db/pool');
+    const { rows } = await pool.query(`SELECT sheet_id, tab_name FROM review_link_checks WHERE id = $1 AND state = 'reject' LIMIT 1`, [id]);
+    if (!rows.length) return res.status(404).send('not found');
+    const role = _role(req);
+    if (role !== 'master' && role !== 'admin') {
+      const okc = await svc.canAccessTab({ role: 'staff', staffName: req.admin && req.admin.name, sheetId: rows[0].sheet_id, tabName: rows[0].tab_name });
+      if (!okc) return res.status(403).send('forbidden');
+    }
+    const buf = await require('../services/reviewLinkCapture.service').captureImage(pool, id);
+    if (!buf) return res.status(404).send('not found');
+    res.set('Cache-Control', 'private, no-store').type('image/jpeg').send(buf);
+  } catch (err) {
+    logger.warn(`[review-link] 캡처 이미지 실패: ${err.message}`);
+    res.status(500).send('error');
   }
 });
 
