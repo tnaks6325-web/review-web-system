@@ -108,7 +108,7 @@
     S.title = title || (window._recruitCardTitles && window._recruitCardTitles[campId]) || campId;
     S.items = []; S.staged = {}; S.data = null; S.msgType = 'closed'; S.histOpen = false;
     S.src = { open: false, list: null, sel: '', msg: '', busy: false };
-    document.getElementById('rgTitle').textContent = '참여 리뷰어 관리 — ' + S.title;
+    document.getElementById('rgTitle').textContent = '타 공고 참여자 투입금지설정 — ' + S.title;
     document.getElementById('rgModal').style.display = 'flex';
     document.getElementById('rgBody').innerHTML = '<div style="padding:30px;text-align:center;color:#9ca3af">불러오는 중…</div>';
     try {

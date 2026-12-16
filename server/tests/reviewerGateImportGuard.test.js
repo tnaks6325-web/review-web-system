@@ -62,6 +62,6 @@ ok('저장 한도(MAX_APPLY=200): 불러오기가 합계를 넘기지 않고 · 
 ok('서버 저장 경로는 한도 밖을 조용히 자르지 않고 400 으로 거절한다', /reqChanges\.length > MAX_CHANGES\) \{\s*return res\.status\(400\)\.json\(\{ ok: false, error:/.test(routes));
 
 console.log('\n[D] 버전 표지');
-ok('workdesk.html 이 새 모듈을 ?v= 로 불러온다', /js\/campaign-reviewer-gate\.js\?v=20261216-gateimport/.test(read('../frontend/workdesk.html')));
+ok('workdesk.html 이 새 모듈을 ?v= 로 불러온다', /js\/campaign-reviewer-gate\.js\?v=20261216-gate(import|name)/.test(read('../frontend/workdesk.html')));
 
 console.log(`\nreviewerGateImportGuard: ${passed}개 통과`);

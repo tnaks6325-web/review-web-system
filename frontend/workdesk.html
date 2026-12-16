@@ -20324,7 +20324,7 @@ function _rvReviewCell(r){
 function _rvBlkSwitch(r,i){
   const on = !!r.blacklisted;
   const tip = on ? `블랙리스트 (${esc((r.blacklisted&&r.blacklisted.addedBy)||'')} 등록) — 누르면 참여가능으로 되돌립니다`
-                 : '누르면 블랙리스트로 등록합니다 (공고별 참여 리뷰어 관리 팝업 상단에 자동 표시)';
+                 : '누르면 블랙리스트로 등록합니다 (공고별 타 공고 참여자 투입금지설정 창 상단에 자동 표시)';
   return `<span class="rvsq${on?' on':''}" onclick="_rvBlkToggle(${i},this)" title="${esc(tip)}">
     <span class="sq"></span><span class="lb">${on?'블랙리스트':'참여가능'}</span></span>`;
 }
@@ -20348,7 +20348,7 @@ async function _rvBlkToggle(i, el){
       const rr = await api('/api/trackb/reviewers/campaign-blocks/release', { method:'POST', body: JSON.stringify({ phone:r.phone }) });
       if(rr && rr.ok) released = rr.released|0;
     }
-    toast(toOn ? '블랙리스트에 등록했습니다 — 공고별 [🚫 리뷰어] 팝업 상단에 표시됩니다'
+    toast(toOn ? '블랙리스트에 등록했습니다 — 공고별 [타 공고 참여자 투입금지설정] 창 상단에 표시됩니다'
       : '참여가능으로 되돌렸습니다'+(released>0?` — 공고 ${released}곳의 참여 불가도 함께 풀었습니다`:''));
   }else{
     // 실패 = 낙관 반영 롤백(화면이 서버와 어긋난 채 남지 않게)
@@ -23310,10 +23310,10 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
      서버 경로만 Track B 네임스페이스로 돌린다(인트라넷 SSO 토큰은 /api/admin/*·/api/tab/*·
      /api/reviewer/* 에 도달 자체가 불가능 → /api/trackb/settings/* 프록시). -->
 <script>window.ADMIN_SETTINGS_API = '/api/trackb/settings';</script>
-<script src="/js/admin-settings.js?v=20261209-failtext"></script>
-<script src="js/campaign-cards.js?v=20261209-failtext"></script>
+<script src="/js/admin-settings.js?v=20261216-gatename"></script>
+<script src="js/campaign-cards.js?v=20261216-gatename"></script>
 <!-- 공고별 참여 리뷰어 관리(블랙리스트 건별, 091) — 공유 모달(admin.html 과 한 벌) -->
-<script src="js/campaign-reviewer-gate.js?v=20261216-gateimport"></script>
+<script src="js/campaign-reviewer-gate.js?v=20261216-gatename"></script>
 <!-- 날짜별 모집인원 조절 + 차수(095) — 카드 [📅 인원] 버튼이 여는 공유 모달(admin.html 과 한 벌) -->
 <script src="js/campaign-daily-plan.js?v=20261209-failtext"></script>
 <script src="js/shortage-prompt.js?v=20261207-macblue"></script>
