@@ -1228,10 +1228,10 @@
 
   <!-- 하단 탭바 -->
   <div class="tabbar">
-    <button class="tab-home on" onclick="switchTab('home')"><i class="fas fa-house"></i>홈</button>
-    <button class="tab-review" onclick="switchTab('review')"><i class="fas fa-clipboard-list"></i>리뷰내역</button>
-    <button id="tabBtnCs" class="tab-cs" onclick="switchTab('cs')" style="position:relative"><i class="fas fa-headset"></i>1:1문의<span id="rcsTabDot" style="display:none;position:absolute;top:0;right:8px;min-width:16px;height:16px;padding:0 4px;background:#EF4444;color:#fff;font-size:.6rem;font-weight:800;line-height:16px;text-align:center;border-radius:8px;box-sizing:border-box"></span></button>
-    <button class="tab-my" onclick="switchTab('my')"><i class="fas fa-id-card"></i>내정보</button>
+    <button class="tab-home on" onclick="onBottomTabTap('home')"><i class="fas fa-house"></i>홈</button>
+    <button class="tab-review" onclick="onBottomTabTap('review')"><i class="fas fa-clipboard-list"></i>리뷰내역</button>
+    <button id="tabBtnCs" class="tab-cs" onclick="onBottomTabTap('cs')" style="position:relative"><i class="fas fa-headset"></i>1:1문의<span id="rcsTabDot" style="display:none;position:absolute;top:0;right:8px;min-width:16px;height:16px;padding:0 4px;background:#EF4444;color:#fff;font-size:.6rem;font-weight:800;line-height:16px;text-align:center;border-radius:8px;box-sizing:border-box"></span></button>
+    <button class="tab-my" onclick="onBottomTabTap('my')"><i class="fas fa-id-card"></i>내정보</button>
     <button onclick="openOnboard()"><i class="fas fa-book-open"></i>가이드</button>
   </div>
 
@@ -4692,13 +4692,38 @@ function _rhSyncHomeOnly() {
   if (banner) banner.style.display = (onHome && banner.dataset.hasBanner === '1') ? '' : 'none';
 }
 
+/* ★ 결정 499 — 키 정규화와 [앱바 제목 · 하단 탭 강조] 는 이 두 함수 한 곳(switchTab 과 사람이 누른 탭이 같이 쓴다). */
+function _rhTabKey(tab) {
+  return (tab === 'review') ? 'review'
+       : (tab === 'cs') ? 'cs'
+       : (tab === 'my' || tab === 'info' || tab === 'status') ? 'my'
+       : 'home';
+}
+function _rhPaintTabChrome(key) {
+  // 앱바 타이틀
+  const t = document.getElementById('greetingText');
+  if (t) t.textContent = key === 'my' ? '내정보 / 현황' : key === 'review' ? '리뷰내역' : key === 'cs' ? '1:1문의' : '홈';
+  // 하단 탭 활성 표시
+  document.querySelectorAll('.tabbar button').forEach(b => b.classList.remove('on'));
+  const ab = document.querySelector(key === 'my' ? '.tab-my' : key === 'review' ? '.tab-review' : key === 'cs' ? '.tab-cs' : '.tab-home');
+  if (ab) ab.classList.add('on');
+}
+/* 사람이 하단 탭을 눌렀을 때만 — 눌린 탭 강조·제목을 먼저 그리고(가벼움), 내용 바꾸기(switchTab)는 그 그림이 나간 다음 일감에서 한다.
+   프로그램이 부르는 switchTab(복원·딥링크·제출 뒤 이동 등)은 종전처럼 그 자리에서 바로 바뀐다. 빠르게 연달아 누르면 마지막 것만 실행. */
+let _rhTabTapSeq = 0;
+function onBottomTabTap(tab) {
+  const seq = ++_rhTabTapSeq;
+  try { _rhPaintTabChrome(_rhTabKey(tab)); } catch (_) {}
+  const run = () => { if (seq === _rhTabTapSeq) switchTab(tab); };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(run, 0));
+  else setTimeout(run, 0);
+}
+
 function switchTab(tab) {
   // 신규 4탭 체계: home(소식·공지 + 모집공고) / review(리뷰 내역) / cs(내 문의함) / my(내정보 + 참여현황)
   //   (구 호출 호환: recruit·all→home, status·info→my)
-  const key = (tab === 'review') ? 'review'
-            : (tab === 'cs') ? 'cs'
-            : (tab === 'my' || tab === 'info' || tab === 'status') ? 'my'
-            : 'home';
+  _rhTabTapSeq++;   // 프로그램이 먼저 바꿨으면 기다리던 탭 누름은 취소
+  const key = _rhTabKey(tab);
   _currentTab = key;
   const profile    = document.getElementById('sectionProfile');
   const reviewList = document.getElementById('sectionReviewList');
@@ -4721,13 +4746,7 @@ function switchTab(tab) {
     else if (key === 'cs') mc.style.display = 'none';
     else if (_mcItems.length) mc.style.display = '';
   }
-  // 앱바 타이틀
-  const t = document.getElementById('greetingText');
-  if (t) t.textContent = key === 'my' ? '내정보 / 현황' : key === 'review' ? '리뷰내역' : key === 'cs' ? '1:1문의' : '홈';
-  // 하단 탭 활성 표시
-  document.querySelectorAll('.tabbar button').forEach(b => b.classList.remove('on'));
-  const ab = document.querySelector(key === 'my' ? '.tab-my' : key === 'review' ? '.tab-review' : key === 'cs' ? '.tab-cs' : '.tab-home');
-  if (ab) ab.classList.add('on');
+  _rhPaintTabChrome(key);
   // 리뷰 내역 탭 진입 시 최신 데이터 재조회(로그인 상태일 때만)
   if (key === 'review') { try { const u = getSavedUser(); if (u && u.phone8) loadReviewList(u); } catch (_) {} }
   if (key === 'cs') { try { loadCsInbox(); } catch (_) {} }
