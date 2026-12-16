@@ -696,6 +696,27 @@ function startCronJobs() {
     }), {timezone:'Asia/Seoul'});
   }
 
+  // ── 체험단 투입 완료 알림톡(결정 484): 기본 OFF · 하드 스위치 WORK_DEPLOY_NOTIFY_ENABLED=1 일 때만 등록 ──
+  //   오늘(KST) 자리가 모두 찬 작업을 업체 번호로 하루 한 번 보낸다. 기본 5분마다 · 밤에도 보낸다(사용자 확정).
+  //   서비스가 스위치를 한 번 더 확인한다(이중 안전). 롤링배포 중복 실행 = 작업 잠금 + 장부 유일 색인.
+  if (process.env.WORK_DEPLOY_NOTIFY_ENABLED === '1') {
+    const wdSchedule = process.env.WORK_DEPLOY_NOTIFY_CRON_SCHEDULE || '*/5 * * * *';
+    let wdRunning = false;
+    cron.schedule(wdSchedule, async () => {
+      if (wdRunning) return;
+      wdRunning = true;
+      try {
+        const { withJobLock } = require('../utils/jobLock');
+        const r = await withJobLock('work_deploy_notify', () => require('../services/workDeployNotify.service').runSweep());
+        if (r && !r.skipped && (r.sent || r.held || r.error)) {
+          logger.info(`[CRON-WorkDeployNotify] checked=${r.checked} complete=${r.complete} accepted=${r.accepted || 0} failed=${r.failed || 0} unknown=${r.unknown || 0}`);
+        }
+      } catch (err) {
+        logger.error(`[CRON-WorkDeployNotify] ${err.message}`);
+      } finally { wdRunning = false; }
+    }, { timezone: 'Asia/Seoul' });
+  }
+
   // ── 리뷰 미작성 알림톡: 기본 OFF, KST 10~18시 매시 ──
   // 공급자 최종 성공(4000)만 회차로 세며, 3회 성공 뒤 final_due_at이 지나야 별도 상태로 종결한다.
   // 일일 상한은 서비스에서 다시 적용된다. 롤링배포 중복 실행은 advisory lock으로 막는다.
@@ -717,7 +738,7 @@ function startCronJobs() {
     }, { timezone: 'Asia/Seoul' });
   }
 
-  logger.info(`[CRON] 스케줄러 등록 완료: 큐워커=30초(작업보드 반영), 자동복구=매시간, 정리=매일03시, 이상로그정리=매일03시30분, 홀드스윕=매분, 통장자동받기=${process.env.PAYMENT_BANK_AUTO_SYNC !== '0' ? 'ON' : 'OFF'}, 리뷰알림=${process.env.REVIEW_REMINDER_ENABLED === '1' ? 'ON' : 'OFF'}`);
+  logger.info(`[CRON] 스케줄러 등록 완료: 큐워커=30초(작업보드 반영), 자동복구=매시간, 정리=매일03시, 이상로그정리=매일03시30분, 홀드스윕=매분, 통장자동받기=${process.env.PAYMENT_BANK_AUTO_SYNC !== '0' ? 'ON' : 'OFF'}, 리뷰알림=${process.env.REVIEW_REMINDER_ENABLED === '1' ? 'ON' : 'OFF'}, 투입완료알림=${process.env.WORK_DEPLOY_NOTIFY_ENABLED === '1' ? 'ON' : 'OFF'}`);
 }
 
 module.exports = { startCronJobs };

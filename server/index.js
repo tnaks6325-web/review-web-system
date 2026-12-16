@@ -22,6 +22,8 @@ const MIG_LOCK_RETRIES = 3;
 // 실행 코드가 요구하는 컬럼(없으면 사용자 대면 500). 마이그레이션이 실패해도 listen 하면
 // /health 는 통과하고 해당 기능만 42703 으로 죽어 "무신호 전면장애"가 된다.
 const REQUIRED_SCHEMA = [
+  // 240 — 체험단 투입 완료 알림톡 업체 설정(결정 484 · 없으면 설정 저장·자동 점검이 42703 으로 죽는다)
+  ['trackb_advertiser_prefs', 'deploy_notify_enabled'], ['trackb_advertiser_prefs', 'notify_phone'],
   // 222 — 작업보드 문자·알림톡 다시 보내기 중복 발송 방지(결정 364 · 없으면 키 경로가 종전 경로로 접혀 중복 방지만 빠진다)
   ...['client_send_id', 'client_send_fp', 'send_state', 'send_state_at'].map(c => ['manual_message_sends', c]),
   ['cs_messages', 'client_msg_id'],               // 221 — 1:1문의 다시 보내기 중복 방지(결정 361 · 없으면 키 경로가 종전 경로로 접혀 중복 방지만 빠진다)
@@ -262,6 +264,7 @@ const REQUIRED_TABLES = [
   'purchase_capture_check_requests',               // 220 — independent photo check requests
   'purchase_capture_check_history',                // 220 — staff decisions, cascades with request
   'guide_image_files',                            // 216 — guide-image 허용 목록(결정 352 · 없으면 가이드·공고·C/S 사진 판정이 전부 fail-open)
+  'trackb_deploy_notify_sends',                   // 240 — 투입 완료 알림톡 발송 장부(결정 484 · 없으면 자동 점검이 장부를 못 남겨 보내지 않는다)
 ];
 
 async function _runOneMigration(pool, sql) {
