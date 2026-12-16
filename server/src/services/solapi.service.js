@@ -25,13 +25,25 @@ function _config(env = process.env) {
   };
 }
 
-function getSolapiStatus(env = process.env) {
-  const c = _config(env);
+/** 공급자 공통 설정(키·비밀·채널·발신번호)만 본다 — 독촉 템플릿과 무관한 발송(투입 완료 알림 등 · 결정 484)의 문. */
+function _providerMissing(c) {
   const missing = [];
   if (!c.apiKey) missing.push('SOLAPI_API_KEY');
   if (!c.apiSecret) missing.push('SOLAPI_API_SECRET');
   if (!c.pfId) missing.push('SOLAPI_PF_ID');
   if (!c.senderNumber) missing.push('SOLAPI_SENDER_NUMBER');
+  return missing;
+}
+
+function getSolapiProviderStatus(env = process.env) {
+  const missing = _providerMissing(_config(env));
+  return { configured: missing.length === 0, missing };
+}
+
+/** 독촉(리마인더) 발송 설정 = 공급자 공통 + 독촉 템플릿 3개. 독촉·문자·수동 알림톡 호출부의 판정은 이대로 둔다. */
+function getSolapiStatus(env = process.env) {
+  const c = _config(env);
+  const missing = _providerMissing(c);
   for (let i = 1; i <= 3; i++) {
     if (!c.templateIds[i]) missing.push(`SOLAPI_REVIEW_TEMPLATE_ID_${i}`);
   }
@@ -47,10 +59,10 @@ function createAuthorization(apiKey, apiSecret, { date, salt } = {}) {
   return `HMAC-SHA256 apiKey=${apiKey}, date=${requestDate}, salt=${requestSalt}, signature=${signature}`;
 }
 
-async function _request(path, { method = 'GET', body, fetchImpl = global.fetch } = {}) {
+async function _request(path, { method = 'GET', body, fetchImpl = global.fetch, requireReminderTemplates = true } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('SOLAPI_FETCH_UNAVAILABLE');
   const c = _config();
-  const status = getSolapiStatus();
+  const status = requireReminderTemplates ? getSolapiStatus() : getSolapiProviderStatus();
   if (!status.configured) {
     const err = new Error(`SOLAPI_NOT_CONFIGURED:${status.missing.join(',')}`);
     err.code = 'SOLAPI_NOT_CONFIGURED';
@@ -150,6 +162,7 @@ async function sendTemplateAlimTalk({ to, templateId, variables = {}, customFiel
   const payload = await _request(SEND_PATH, {
     method: 'POST',
     fetchImpl: opts.fetchImpl,
+    requireReminderTemplates: false,
     body: {
       messages: [{
         to: phone,
@@ -283,6 +296,7 @@ async function getAccountBilling(opts = {}) {
 
 module.exports = {
   getSolapiStatus,
+  getSolapiProviderStatus,
   createAuthorization,
   sendReviewAlimTalk,
   sendTemplateAlimTalk,
