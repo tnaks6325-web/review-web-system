@@ -13,6 +13,7 @@
  * 실행: node tests/reviewerHomeNetFailure.test.js
  */
 const assert = require('assert');
+const { rhSlowSrc } = require('./helpers/rhSlowSandbox');   // 결정 498 — 늦음 안내 도우미(실물)
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -243,21 +244,21 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   {
     for (const [label, f] of Object.entries(fetchCases)) {
       const ctx = homeCtx({ fetch: f }); ctx.el('reviewerNoticeList');
-      vm.runInContext(fnSrc(HTML, 'loadReviewerNoticesHome'), ctx);
+      vm.runInContext(rhSlowSrc() + fnSrc(HTML, 'loadReviewerNoticesHome'), ctx);
       await vm.runInContext('loadReviewerNoticesHome()', ctx);
       const h = ctx.els.reviewerNoticeList.innerHTML;
       ok('소식 ' + label + ' → 「새로운 소식이 없습니다」 아님 · 오류 + 다시 불러오기 · 영어 없음',
         !/새로운 소식이 없습니다/.test(h) && /불러오지 못했습니다/.test(h) && /loadReviewerNoticesHome\(\)/.test(h) && !ENGLISH.test(h), h);
     }
     const ctx = homeCtx({ fetch: hangFetch, setTimeout: (fn, ms) => setTimeout(fn, 5) }); ctx.el('reviewerNoticeList');
-    vm.runInContext(fnSrc(HTML, 'loadReviewerNoticesHome'), ctx);
+    vm.runInContext(rhSlowSrc() + fnSrc(HTML, 'loadReviewerNoticesHome'), ctx);
     await vm.runInContext('loadReviewerNoticesHome()', ctx);
     ok('★ 소식: 서버가 멈추면 제한 시간 뒤 오류 + 다시 불러오기(끝없는 「불러오는 중」 아님)', /다시 불러오기/.test(ctx.els.reviewerNoticeList.innerHTML) && /늦어지고/.test(ctx.els.reviewerNoticeList.innerHTML));
     const okCtx = homeCtx({ fetch: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, notices: [] }) }) }); okCtx.el('reviewerNoticeList');
-    vm.runInContext(fnSrc(HTML, 'loadReviewerNoticesHome'), okCtx);
+    vm.runInContext(rhSlowSrc() + fnSrc(HTML, 'loadReviewerNoticesHome'), okCtx);
     await vm.runInContext('loadReviewerNoticesHome()', okCtx);
     ok('소식: 정상 0건은 종전대로 「새로운 소식이 없습니다」', /새로운 소식이 없습니다/.test(okCtx.els.reviewerNoticeList.innerHTML));
-    ok('소식 제한 시간 20초', /_rhFetchJson\(API_BASE_URL \+ "\/api\/reviewer\/notices", 20000\)/.test(fnSrc(HTML, 'loadReviewerNoticesHome')));
+    ok('소식 제한 시간 20초', /_rhFetchJson\(API_BASE_URL \+ "\/api\/reviewer\/notices"( \+ \(bust \? "\?_r=" \+ bust : ""\))?, 20000\)/.test(fnSrc(HTML, 'loadReviewerNoticesHome')));   /* 결정 498: [다시 불러오기]의 _r 도 허용(검사 의미 불변) */
   }
 
   // 모집공고
@@ -265,7 +266,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     const mk = (f, extra) => {
       const ctx = homeCtx(Object.assign({ fetch: f }, extra || {})); ctx.el('recruitPreviewList'); ctx.el('recruitPreviewList2');
       vm.runInContext('var _rcLastJson = null; var rendered = []; function _renderRecruitPreview(j){ rendered.push(j); document.getElementById("recruitPreviewList2").innerHTML = "LIST:" + (j.data||[]).length; }', ctx);
-      vm.runInContext(fnSrc(HTML, 'loadRecruitPreview'), ctx);
+      vm.runInContext(rhSlowSrc() + fnSrc(HTML, 'loadRecruitPreview'), ctx);
       return ctx;
     };
     for (const [label, f] of Object.entries(fetchCases)) {
@@ -293,7 +294,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     for (const failShape of [{ error: 'Failed to fetch' }, { ok: false, networkError: true, error: NET_KO }, { error: '서버 오류가 발생했습니다.' }]) {
       const ctx = homeCtx({ gasGet: async () => failShape, getSavedUser: () => ({ name: 'A', phone8: '12345678' }) });
       ctx.el('csInboxList'); ctx.el('csInboxCount');
-      vm.runInContext("let _csInbox = { threads: [], loading: false, error: '' };\n" + fnSrc(HTML, 'loadCsInbox') + '\n' + fnSrc(HTML, 'renderCsInbox', 'function ') + "\nfunction _csTimeLabel(){ return ''; }", ctx);
+      vm.runInContext(rhSlowSrc() + "let _csInbox = { threads: [], loading: false, error: '' };\n" + fnSrc(HTML, 'loadCsInbox') + '\n' + fnSrc(HTML, 'renderCsInbox', 'function ') + "\nfunction _csTimeLabel(){ return ''; }", ctx);
       await vm.runInContext('loadCsInbox()', ctx);
       const h = ctx.els.csInboxList.innerHTML;
       ok('★ 문의함 조회 실패(' + JSON.stringify(failShape).slice(0, 30) + ') → 「아직 남긴 문의가 없습니다」 아님 · 오류 + 다시 불러오기 · 건수 0건 아님',

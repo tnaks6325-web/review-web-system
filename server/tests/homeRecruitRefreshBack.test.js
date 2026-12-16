@@ -15,6 +15,7 @@
 'use strict';
 process.env.TZ = 'America/Los_Angeles';   // L7 — 휴대폰 시간대가 한국이 아닌 경우(이 파일의 모든 Date 가 LA 기준)
 const nodeTest = require('node:test');
+const { rhSlowSrc } = require('./helpers/rhSlowSandbox');   // 결정 498 — 늦음 안내 도우미(실물)
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
@@ -313,7 +314,7 @@ test('VM M1a 다시 받다 실패해도 보던 목록 그대로(결정 359 · �
     document: { getElementById: (id) => els[id] },
   };
   vm.createContext(sb);
-  vm.runInContext(fn, sb);
+  vm.runInContext(rhSlowSrc() + fn, sb);
   await sb.loadRecruitPreview();
   assert.strictEqual(els.recruitPreviewList2.innerHTML, 'OLD');
   assert.strictEqual(els.recruitPreviewList.innerHTML, 'OLD');

@@ -7,6 +7,7 @@
 //   ④ search-app.js 구매양식 — 제공정보·상품 고르기·옵션·내정보 안내가 정리된 뒤에 폼을 보인다
 // 어느 것도 「최종 화면」(다 도착한 뒤의 배치·높이)을 바꾸지 않는다 — 숨김은 visibility 뿐(자리 그대로), 실패·시간 초과는 그냥 보인다(fail-open).
 const assert = require('assert');
+const { rhSlowSrc } = require('./helpers/rhSlowSandbox');   // 결정 498 — 늦음 안내 도우미(실물)
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -167,7 +168,7 @@ function fakeEl() {
       ['loadReviewerHomeBanner', () => ({ fetch: () => Promise.reject(new Error('net')), API_BASE_URL: 'http://x', escHtml: s => s, _rhSyncHomeOnly() {} })]]) {
       const el = { innerHTML: '', style: {}, dataset: {} };
       const ctx = Object.assign({ document: { getElementById: () => el }, API_BASE_URL: 'http://x', console }, mk());
-      vm.createContext(ctx); vm.runInContext(extractFn(HOME, name) + '; this.f = ' + name + ';', ctx);
+      vm.createContext(ctx); vm.runInContext(rhSlowSrc() + extractFn(HOME, name) + '; this.f = ' + name + ';', ctx);
       const r = ctx.f(); assert.ok(r && typeof r.then === 'function', name + ' 은 약속을 돌려준다');
       await r;   // 거절되면 여기서 던진다
     }
