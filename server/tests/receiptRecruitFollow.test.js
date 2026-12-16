@@ -224,7 +224,7 @@ function handlerOf(router, method, p) {
   console.log('\n5) 맞춤 호출 자리 고정');
   const src = fs.readFileSync(path.join(SERVER, 'src/routes/order.routes.js'), 'utf8');
   const sliceOf = (start, end) => { const a = src.indexOf(start); const z = src.indexOf(end, a + 1); assert(a >= 0 && z > a, start); return src.slice(a, z); };
-  const intakeSrc = sliceOf("router.post('/intake', async", "\n});\n");
+  const intakeSrc = sliceOf("router.post('/intake', _withExcludeSourceOrders(async", "\n}));\n");
   t('★ 새 오더: 맞춤이 저장(_insertWorkOrder) 앞', intakeSrc.indexOf('_followReceiptRecruit(b') > 0 && intakeSrc.indexOf('_followReceiptRecruit(b') < intakeSrc.indexOf('_insertWorkOrder('));
   const revSrc = sliceOf('async function _intakeSourceRevisionHandler', "router.put('/intake/source/");
   t('★ 원본 수정: 맞춤이 옵션 읽기(_requestOptionsJson)·잠금 비교 앞', revSrc.indexOf('_followReceiptRecruit(b') > 0
