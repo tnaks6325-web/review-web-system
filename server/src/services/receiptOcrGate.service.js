@@ -62,6 +62,13 @@ const FIX_DEG = Object.freeze({ top_right: 270, top_left: 90, upside_down: 180 }
 const ORIENTATIONS = ['upright', 'top_right', 'top_left', 'upside_down', 'rotated_90'];
 const PROBLEMS = ['low_resolution', 'too_small_in_frame', 'rotated', 'blurry', 'cropped', 'faint', 'busy_background'];
 
+/** ★ 읽기 성공으로 칠 수 있는 응답 모양인가 — 판정에 쓰는 필수 칸(영수증인가 · 글자 방향 · 읽을 수 있나)이 제대로 있어야 한다.
+ *  {} · 오류 모양({error}) · 칸 일부 없음 · 모르는 방향 값은 읽기 실패로 친다(→ 확인 못 함). normalizeRead 는 빠진 칸을 기본값으로 메우므로 이걸 먼저 거친다. */
+function isCompleteRead(p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return false;
+  if (typeof p.isReceipt !== 'boolean' || typeof p.ocrUsable !== 'boolean') return false;
+  return ORIENTATIONS.includes(_s(p.orientation, 20).toLowerCase());
+}
 function normalizeRead(p) {
   if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
   const ori = _s(p.orientation, 20).toLowerCase();
@@ -189,7 +196,8 @@ function _release() {
   const next = _waiters.shift();
   if (next) next(); else _active = Math.max(0, _active - 1);
 }
-async function _limited(fn) { await _acquire(); try { return await fn(); } finally { _release(); } }
+/** ctx.cancelled = 이 올리기의 판정이 끝났다(시한 초과 등) → 줄 서 있던 읽기는 시작하지 않는다(Gemini 호출 낭비 · 새 올리기가 만료된 줄 뒤에서 기다리는 것을 막는다). 이미 시작한 읽기는 끝까지 둔다. */
+async function _limited(fn, ctx) { await _acquire(); try { if (ctx && ctx.cancelled) throw new Error('screen finished'); return await fn(); } finally { _release(); } }
 
 /* ── 사진 준비(방향 적용 · 크기 · 줄이기) ───────────────────────────── */
 let _sharp; let _sharpTried = false;
@@ -280,7 +288,8 @@ async function screen(raw, mime, opts = {}) {
   const read = opts.read || ((b, m, o) => require('./gemini.service').readReceiptPhoto(b, m, o));
   const t0 = Date.now(), deadlineMs = opts.deadlineMs || DEADLINE_MS;
   const callMs = () => Math.max(1000, Math.min(CALL_TIMEOUT_MS, deadlineMs - (Date.now() - t0)));   // 호출 한 번 8초 · 전체 시한 안에서 남은 만큼
-  const twoReads = (b, m) => { const one = () => _limited(() => read(b, m, { timeoutMs: callMs(), maxAttempts: 2 })).then(p => normalizeRead(p), () => null); return Promise.all([one(), one()]); };
+  const ctx = { cancelled: false };   // 판정이 끝나면 줄 선 읽기를 시작하지 않는다
+  const twoReads = (b, m) => { const one = () => _limited(() => read(b, m, { timeoutMs: callMs(), maxAttempts: 2 }), ctx).then(p => (isCompleteRead(p) ? normalizeRead(p) : null), () => null); return Promise.all([one(), one()]); };
   let timer;
   const deadline = new Promise(res => { timer = setTimeout(() => res('timeout'), deadlineMs); });
   try {
@@ -316,12 +325,12 @@ async function screen(raw, mime, opts = {}) {
   } catch (e) {
     logger.warn(`[receiptOcr] 검수 못 함(통과) ${String(e && e.name || 'Error').slice(0, 40)}`);
     return unchecked('error');
-  } finally { clearTimeout(timer); }
+  } finally { ctx.cancelled = true; clearTimeout(timer); }
 }
 
 function _resetForTest() { _swCache = null; _verdictCache.clear(); _active = 0; _waiters.length = 0; }
 
 module.exports = {
-  screen, judgeReads, normalizeRead, conflictingFields, readSwitch, parseSwitch, prepareImage, rotateUpright, FIX_DEG, _setSharpForTest,
+  screen, judgeReads, normalizeRead, isCompleteRead, conflictingFields, readSwitch, parseSwitch, prepareImage, rotateUpright, FIX_DEG, _setSharpForTest,
   MESSAGES, UNCHECKED_MESSAGE, MIN_SHORT_SIDE, ROTATE_MIN_READABLE, SETTING_KEY, DEADLINE_MS, _resetForTest,
 };

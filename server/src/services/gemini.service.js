@@ -984,6 +984,10 @@ JSON 으로만 답하세요. ★ 한글을 \\uXXXX 같은 이스케이프로 쓰
  * 영수증 사진 한 장을 **한 번** 읽는다(캐시 없음). 실패는 throw — 호출부 receiptOcrGate 가 「확인 못 함」으로 접는다(막지 않음).
  * @param {{timeoutMs?:number, maxAttempts?:number}} [opts]
  */
+/** 판정에 쓰는 필수 칸(영수증인가 · 글자 방향 · 읽을 수 있나)이 있는 응답인가 — 없으면 읽기 실패(호출부가 확인 못 함으로 접는다) */
+function _isReceiptReadShape(p) {
+  return !!p && typeof p === 'object' && !Array.isArray(p) && typeof p.isReceipt === 'boolean' && typeof p.ocrUsable === 'boolean' && typeof p.orientation === 'string' && p.orientation.trim() !== '';
+}
 async function readReceiptPhoto(base64Data, mimeType = 'image/jpeg', opts = {}) {
   if (!_initGemini()) throw Object.assign(new Error('Gemini API가 설정되지 않았습니다.'), { code: 'gemini_unconfigured' });
   const cleanBase64 = String(base64Data || '').replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '');
@@ -992,7 +996,7 @@ async function readReceiptPhoto(base64Data, mimeType = 'image/jpeg', opts = {}) 
     const { text } = await _runModel(parts, 'receipt_ocr', undefined, { timeoutMs: opts.timeoutMs, maxAttempts: opts.maxAttempts });
     try {
       const p = JSON.parse(String(text || '').replace(/```json\s*/g, '').replace(/```\s*/g, '').trim());
-      if (p && typeof p === 'object' && !Array.isArray(p)) return p;
+      if (_isReceiptReadShape(p)) return p;   // 모양이 틀린 응답({} · 오류 모양)도 깨진 응답처럼 한 번 더 묻는다
     } catch (_) { /* 깨진 응답 — 한 번 더 묻는다 */ }
   }
   throw Object.assign(new Error('AI 응답 모양이 올바르지 않습니다.'), { code: 'bad_json' });
