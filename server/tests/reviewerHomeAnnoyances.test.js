@@ -486,7 +486,7 @@ for (const engine of ['chromium', 'webkit']) {
         });
         scrollTo(0, document.body.scrollHeight);
         const holder = [...document.querySelectorAll('#pfBankLine .pf-keep')].map(s => s.getClientRects().length);
-        const spill = [...document.querySelectorAll('#sectionProfile .pf-edit')].filter(vis).filter(b => b.getBoundingClientRect().right > b.closest('.pf-ln, .pf-v, div').getBoundingClientRect().right + 0.5 || b.getBoundingClientRect().right > b.closest('.pf-ln').getBoundingClientRect().right + 0.5).map(b => b.textContent);
+        const spill = [...document.querySelectorAll('#sectionProfile .pf-edit')].filter(vis).filter(b => b.getBoundingClientRect().right > b.closest('.pf-ln, .pf-v, div').getBoundingClientRect().right + 0.5 || b.getBoundingClientRect().right > b.closest('.pf-ln, .pf-nm').getBoundingClientRect().right + 0.5)   /* 결정 483 「이름 수정」은 이름 줄(.pf-nm)에 있다 — 그 줄 기준(검사 의미 불변) */.map(b => b.textContent);
         return { below, btns, holder, spill, sw: document.documentElement.scrollWidth };
       });
       assert.deepEqual(m.below, [], '로그아웃 아래에 보이는 것이 없어야 한다');
