@@ -244,7 +244,7 @@ test('VM 광고 배너 — 홈 탭에서만 보이고, 배너가 없으면 홈�
     escHtml: s => String(s), API_BASE_URL: '',
     fetch: () => new Promise(r => { release = () => r({ json: async () => bannerJson }); }),
   });
-  vm.runInContext("let _currentTab = 'all'; let _mcItems = [];" + fnSrc(HOME, '_rhSyncHomeOnly') + fnSrc(HOME, 'switchTab') + fnSrc(HOME, 'loadReviewerHomeBanner') + ';this.sw=switchTab;this.lb=loadReviewerHomeBanner;', ctx);
+  vm.runInContext("let _currentTab = 'all'; let _mcItems = []; let _rhTabTapSeq = 0;" + fnSrc(HOME, '_rhSyncHomeOnly') + fnSrc(HOME, '_rhTabKey') + fnSrc(HOME, '_rhPaintTabChrome') + fnSrc(HOME, 'switchTab') + fnSrc(HOME, 'loadReviewerHomeBanner') + ';this.sw=switchTab;this.lb=loadReviewerHomeBanner;', ctx);
   const b = els.reviewerHomeBanner;
   const p = ctx.lb(); ctx.sw('my'); release(); await p;
   assert.equal(b.style.display, 'none', '내정보 탭에 있을 때 늦게 온 배너는 숨김');

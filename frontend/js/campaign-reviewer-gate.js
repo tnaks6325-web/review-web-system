@@ -15,8 +15,10 @@
 (function () {
   'use strict';
 
+  var MAX_APPLY = 200;                        // 서버 applyGateChanges 한 번의 한도(MAX_CHANGES)와 같다
   var EP = '/api/trackb/campaigns/';           // + <id>/reviewer-gate[...]
-  var S = { campId: null, title: '', items: [], staged: {}, data: null, msgType: 'closed', histOpen: false };
+  var S = { seq: 0, campId: null, title: '', items: [], staged: {}, data: null, msgType: 'closed', histOpen: false,
+            src: { open: false, list: null, sel: '', msg: '', busy: false } };
 
   function _apiBase() {
     return (typeof API_BASE_URL !== 'undefined' && API_BASE_URL) ? API_BASE_URL : '';
@@ -102,9 +104,10 @@
   /* ── 열기/닫기 ── */
   async function open(campId, title) {
     _mount();
-    S.campId = campId;
+    S.campId = campId; S.seq++;     // 창을 새로 열 때마다 번호가 바뀐다 — 늦게 온 옛 응답을 버리는 기준(결정 498)
     S.title = title || (window._recruitCardTitles && window._recruitCardTitles[campId]) || campId;
     S.items = []; S.staged = {}; S.data = null; S.msgType = 'closed'; S.histOpen = false;
+    S.src = { open: false, list: null, sel: '', msg: '', busy: false };
     document.getElementById('rgTitle').textContent = '참여 리뷰어 관리 — ' + S.title;
     document.getElementById('rgModal').style.display = 'flex';
     document.getElementById('rgBody').innerHTML = '<div style="padding:30px;text-align:center;color:#9ca3af">불러오는 중…</div>';
@@ -212,6 +215,7 @@
       + '</div>'
       + '<div class="rg-srch"><input id="rgQ" placeholder="이름 / 전화번호 뒤 4자리 / 등록 계좌번호 검색 (검색된 사람만 표에 추가됩니다)" onkeydown="if(event.key===\'Enter\')ReviewerGate._search()">'
       + '<button type="button" class="rg-btn" onclick="ReviewerGate._search()">🔍 검색</button></div>'
+      + _srcHtml()
       + '<div class="rg-split"><div class="rg-l">'
       + '<table><tr><th style="width:30px">✓</th><th>이름</th><th>연락처</th><th>계좌</th><th>이전 리뷰</th><th>전역 상태</th><th>이 공고</th></tr>'
       + (rows || '<tr><td colspan="7" style="text-align:center;color:#9ca3af;padding:18px">예외 없음 — 검색으로 리뷰어를 찾아 체크를 해제하면 이 공고에서 차단됩니다</td></tr>')
@@ -253,9 +257,11 @@
   async function _search() {
     var q = (document.getElementById('rgQ') || {}).value || '';
     if (!q.trim()) return;
+    var seq = S.seq;
     try {
       var j = await _get(EP + encodeURIComponent(S.campId) + '/reviewer-gate/search?q=' + encodeURIComponent(q));
       if (!j.ok) throw new Error(j.error || '검색 실패');
+      if (seq !== S.seq) return;                          // 옛 창의 검색 결과는 버린다
       // 기존 표에 병합(같은 phone8은 검색 결과로 갱신 — 이력·전역 상태가 더 풍부)
       var byP8 = {};
       S.items.forEach(function (it, i) { byP8[it.phone8] = i; });
@@ -269,9 +275,89 @@
     } catch (e) { _rgErr(_rgFail('검색 실패', e)); }
   }
 
+
+  /* ── 다른 공고 참여자 불러오기(결정 498) — 읽기 전용 조회 후 「차단 표시」만 한다.
+     ★ 저장은 종전 [선택 적용] 한 길 — 여기서는 S.staged 에 올릴 뿐이다(서버 쓰기 0).
+     ★ 사람이 정한 상태는 덮지 않는다: 허용 예외(allow)·이미 차단·이번 창에서 직접 건드린 사람은 그대로 둔다. */
+  function _srcHtml() {
+    var o = S.src;
+    var head = '<div class="rg-srch"><button type="button" class="rg-btn" onclick="ReviewerGate._srcToggle()">'
+      + (o.open ? '▾' : '▸') + ' 다른 공고 참여자 불러오기</button>'
+      + '<span class="rg-note" style="align-self:center;margin:0">이미 구매한 사람이 이 공고에 다시 들어오지 못하게 할 때</span></div>';
+    if (!o.open) return head;
+    var opts;
+    if (o.busy && !o.list) opts = '<option>불러오는 중…</option>';
+    else if (!o.list) opts = '<option value="">공고 목록을 불러오지 못했습니다</option>';
+    else if (!o.list.length) opts = '<option value="">불러올 다른 공고가 없습니다</option>';
+    else opts = '<option value="">공고를 고르세요</option>' + o.list.map(function (c) {
+      return '<option value="' + _esc(c.id) + '"' + (o.sel === c.id ? ' selected' : '') + '>'
+        + _esc(c.title || c.id) + ' · 참여 ' + (c.joined | 0) + '명</option>';
+    }).join('');
+    return head + '<div class="rg-srch"><select id="rgSrc" onchange="ReviewerGate._srcPick(this.value)" style="flex:1;border:1px solid var(--border,#d1d5db);border-radius:8px;padding:8px 12px;font-size:.78rem;background:var(--card,#fff);color:var(--t1,#111827)">' + opts + '</select>'
+      + '<button type="button" class="rg-btn" ' + (o.sel && !o.busy ? '' : 'disabled') + ' onclick="ReviewerGate._srcLoad()">' + (o.busy ? '불러오는 중…' : '참여자를 차단으로 표시') + '</button></div>'
+      + (o.msg ? '<div class="rg-note" style="margin:-4px 0 10px;color:var(--t1,#374151)">' + _esc(o.msg) + '</div>' : '');
+  }
+  async function _srcToggle() {
+    S.src.open = !S.src.open;
+    render();
+    if (S.src.open && !S.src.list) {
+      var seq = S.seq, src = S.src;                       // 이 창·이 공고 기준으로만 결과를 받는다
+      src.busy = true; render();
+      try {
+        var j = await _get(EP + encodeURIComponent(S.campId) + '/reviewer-gate/import-sources');
+        if (!j.ok) throw new Error(j.error || '조회 실패');
+        if (seq !== S.seq) return;                        // 그 사이 창이 닫혔거나 다른 공고로 열림 — 옛 응답은 버린다
+        src.list = j.items || [];
+      } catch (e) { if (seq !== S.seq) return; src.msg = _rgFail('공고 목록을 불러오지 못했습니다', e); }
+      src.busy = false; render();
+    }
+  }
+  function _srcPick(v) { S.src.sel = String(v || ''); S.src.msg = ''; render(); }
+  async function _srcLoad() {
+    var o = S.src, seq = S.seq;
+    if (!o.sel || o.busy) return;
+    o.busy = true; o.msg = ''; render();
+    try {
+      var j = await _get(EP + encodeURIComponent(S.campId) + '/reviewer-gate/import/' + encodeURIComponent(o.sel));
+      if (!j.ok) throw new Error(j.error || '조회 실패');
+      if (seq !== S.seq) return;                          // 그 사이 창이 닫혔거나 다른 공고로 열림 — 옛 응답은 버린다(남의 공고에 섞이지 않게)
+      var byP8 = {};
+      S.items.forEach(function (it, i) { byP8[it.phone8] = i; });
+      var marked = 0, kept = 0, over = 0;
+      (j.items || []).forEach(function (r) {
+        var idx = byP8[r.phone8];
+        var it;
+        if (idx == null) {
+          it = { name: r.name || '', phone8: r.phone8, phoneMasked: r.phoneMasked || '', accountTail: '', inGlobalBlacklist: false,
+                 gate: r.gateMode ? { mode: r.gateMode, messageType: '' } : null, history: null };
+          S.items.push(it); byP8[r.phone8] = S.items.length - 1;
+        } else { it = S.items[idx]; if (!it.name) it.name = r.name || ''; }
+        var cur = S.staged[r.phone8] ? S.staged[r.phone8].mode : ((it.gate && it.gate.mode) || r.gateMode || '');
+        if (cur) { kept++; return; }                       // 이미 차단·허용 예외·이번 창에서 직접 바꾼 사람 = 그대로
+        if (_stagedCount() >= MAX_APPLY) { over++; return; }   // 저장 한 번의 한도 — 넘는 사람은 표시하지 않고 알린다(조용히 잘리지 않게)
+        S.staged[r.phone8] = { phone8: r.phone8, name: it.name, mode: 'block', messageType: S.msgType };
+        marked++;
+      });
+      var msg;
+      if (!(j.items || []).length) msg = '그 공고에는 불러올 참여자가 없습니다.';
+      else if (marked) {
+        msg = '참여자 ' + (j.total | 0) + '명 중 ' + marked + '명을 차단으로 표시했습니다'
+          + (kept ? ' (이미 차단·허용 예외로 정해진 ' + kept + '명은 그대로)' : '') + '. 아직 저장 전입니다 — 아래 [선택 적용]을 눌러야 저장됩니다.';
+      } else if (over) msg = '저장할 변경이 이미 ' + MAX_APPLY + '건이라 더 표시하지 않았습니다 — 먼저 [선택 적용]으로 저장한 뒤 다시 불러와 주세요.';
+      else msg = '참여자 ' + (j.total | 0) + '명 모두 이미 차단·허용 예외로 정해져 있어 새로 표시할 사람이 없습니다.';
+      if (marked && (over || j.capped)) msg += ' ⚠ 한 번에 저장할 수 있는 ' + MAX_APPLY + '명을 넘는 사람은 표시하지 않았습니다 — [선택 적용]으로 저장한 뒤 다시 불러오면 나머지가 이어서 나옵니다.';
+      o.msg = msg;
+    } catch (e) { if (seq !== S.seq) return; o.msg = _rgFail('참여자를 불러오지 못했습니다', e); }
+    o.busy = false; render();
+  }
+
   async function _apply() {
     var changes = Object.keys(S.staged).map(function (k) { return S.staged[k]; });
     if (!changes.length) return;
+    if (changes.length > MAX_APPLY) {                   // 서버는 한도 밖을 조용히 자르므로, 저장하지 않고 변경은 그대로 둔다
+      _rgErr('한 번에 ' + MAX_APPLY + '건까지만 저장할 수 있습니다(지금 ' + changes.length + '건). 일부를 체크로 되돌려 ' + MAX_APPLY + '건 이하로 줄인 뒤 저장해 주세요.');
+      return;
+    }
     var lines = changes.map(function (c) {
       var what = c.mode === 'block' ? ('차단 (' + (c.messageType === 'policy' ? '사유 고지' : '마감 위장') + ')')
         : c.mode === 'allow' ? '허용 예외' : '기본으로 되돌림';
@@ -309,5 +395,6 @@
     render();
   }
 
-  window.ReviewerGate = { open: open, close: close, _toggle: _toggle, _msg: _msg, _hist: _hist, _search: _search, _apply: _apply, _blockAll: _blockAll };
+  window.ReviewerGate = { open: open, close: close, _toggle: _toggle, _msg: _msg, _hist: _hist, _search: _search, _apply: _apply, _blockAll: _blockAll,
+                          _srcToggle: _srcToggle, _srcPick: _srcPick, _srcLoad: _srcLoad };
 })();
