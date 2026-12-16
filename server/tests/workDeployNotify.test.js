@@ -31,6 +31,26 @@ const TPL = 'KA01TP-TEST-ID';
   const pool = {
     query: async (sql, params) => { const r = await db.query(sql, params || []); return { rows: r.rows, rowCount: r.affectedRows ?? r.rows.length }; },
   };
+  /* 풀 흉내 connect — pg_advisory_xact_lock(hashtext(키)) 를 같은 키끼리 줄 세워 흉내낸다(COMMIT·ROLLBACK·release 에서 풀림). BEGIN/COMMIT 은 자동 커밋으로 통과. */
+  const lockQ = new Map(); let lockCalls = 0;
+  pool.connect = async () => {
+    const held = [];
+    const rel = () => { while (held.length) held.pop()(); };
+    return {
+      query: async (sql, params) => {
+        if (/^\s*(BEGIN|COMMIT|ROLLBACK)\s*$/i.test(sql)) { if (!/BEGIN/i.test(sql)) rel(); return { rows: [] }; }
+        if (/pg_advisory_xact_lock\(hashtext\(\$1\)\)/.test(sql)) {
+          lockCalls++; const key = String(params[0]);
+          const prev = lockQ.get(key) || Promise.resolve();
+          let done; const mine = new Promise(r => { done = r; });
+          lockQ.set(key, prev.then(() => mine));
+          await prev; held.push(done); return { rows: [] };
+        }
+        return pool.query(sql, params);
+      },
+      release: rel,
+    };
+  };
   require('../src/services/workDeployNotify.service').__setPoolForTest(pool);
   require('../src/services/trackB.service').__setPoolForTest(pool);
   const svc = require('../src/services/workDeployNotify.service');
@@ -406,6 +426,52 @@ const TPL = 'KA01TP-TEST-ID';
     assert.ok(!/\b(DROP|DELETE|TRUNCATE|UPDATE)\b/i.test(m));
   });
 
+
+  /* ══ G. 코드리뷰 보완(PR #1955) ═════════════════════════════ */
+  console.log('\n── G. 코드리뷰 보완 ──');
+  await ok('[1] 작업보드에서 사람 칸을 편집해 채운 줄도 「찬 줄」로 센다(편집 오버레이)', async () => {
+    await fresh();
+    const w = await mkWork({ rows: [filled(), empty()] });
+    const { rows: [blank] } = await q(`SELECT id FROM campaign_participants WHERE sheet_id=$1 AND seq=2`, [w.sheetId]);
+    await q(`UPDATE campaign_participants SET source='manual' WHERE id=$1`, [blank.id]);
+    let j = await svc.judgeTabDay(pool, { sheetId: w.sheetId, tabName: w.tabName, day: TODAY });
+    assert.equal(j.complete, false, '편집 전 = 한 줄 비어 있음');
+    await q(`INSERT INTO participant_edits (sheet_id, tab_name, anchor_type, anchor_value, field, kind, value_text, created_by)
+             VALUES ($1,$2,'manual',$3,'reviewer_name','text','편집으로 적은 이름','staff')`, [w.sheetId, w.tabName, String(blank.id)]);
+    j = await svc.judgeTabDay(pool, { sheetId: w.sheetId, tabName: w.tabName, day: TODAY });
+    assert.equal(j.complete, true, JSON.stringify(j)); assert.equal(j.total, 2); assert.equal(j.done, 2);
+    await q(`UPDATE participant_edits SET reverted_at=NOW()`);
+    j = await svc.judgeTabDay(pool, { sheetId: w.sheetId, tabName: w.tabName, day: TODAY });
+    assert.equal(j.complete, false, '되돌린 편집은 세지 않는다');
+  });
+  await ok('[3] 탭 이름을 바꾸면 발송 장부도 새 이름을 따라간다(같은 날 두 번째 발송 없음)', async () => {
+    await fresh(); process.env.WORK_DEPLOY_NOTIFY_ENABLED = '1'; process.env.WORK_DEPLOY_TEMPLATE_ID = TPL;
+    const w = await mkWork({ title: '옛이름작업', rows: [filled()] });
+    await svc.runSweep({ now: KST_NOW });
+    assert.equal(provider.calls.length, 1);
+    const { renameTabState } = require('../src/services/tabRename.service');
+    const raw = await pool.connect();   // 이 시험 DB 에 없는 곁가지 표(확장 의존)는 건너뛰고 실제 있는 표만 갱신한다
+    const client = { query: async (sql, p) => { try { return await raw.query(sql, p); } catch (e) { if (e && e.code === '42P01') return { rows: [], rowCount: 0 }; throw e; } } };
+    await renameTabState(client, { sheetId: w.sheetId, oldTabName: '옛이름작업', newTabName: '새이름작업', tabGid: 'G' + n });
+    const l = await ledger();
+    assert.equal(l.length, 1); assert.equal(l[0].tab_name, '새이름작업');
+    await svc.runSweep({ now: KST_NOW });
+    assert.equal(provider.calls.length, 1, '이름만 바꿨는데 같은 날 또 보냈다');
+    assert.equal((await ledger()).length, 1);
+  });
+  await ok('[4] 시험 발송 — 같은 (작업, 번호) 동시 세 번 눌러도 공급자는 한 번만', async () => {
+    await fresh(); process.env.WORK_DEPLOY_TEMPLATE_ID = TPL; delete process.env.WORK_DEPLOY_NOTIFY_ENABLED;
+    const w = await mkWork({ rows: [filled()] });
+    provider.delay = 30; const before = lockCalls;
+    const args = { advertiserId: 'ADV1', sheetId: w.sheetId, tabName: w.tabName, phone: '010-9999-8888', by: 't', now: KST_NOW };
+    const rs = await Promise.all([svc.sendTest(args), svc.sendTest(args), svc.sendTest(args)]);
+    assert.equal(provider.calls.length, 1, JSON.stringify(rs));
+    assert.equal(rs.filter(r => r.ok).length, 1); assert.equal(rs.filter(r => r.code === 'too_soon').length, 2);
+    assert.ok(lockCalls > before, '장부 선점 전에 잠금을 잡는다');
+    assert.equal((await q(`SELECT 1 FROM trackb_deploy_notify_sends WHERE kind='test'`)).rows.length, 1);
+    const sv = fs.readFileSync(path.join(SERVER, 'src/services/workDeployNotify.service.js'), 'utf8');
+    assert.ok(sv.indexOf('pg_advisory_xact_lock') > 0 && sv.indexOf('pg_advisory_xact_lock') < sv.indexOf('await _callProvider('));
+  });
 
   /* ══ F. 화면(workdesk) ═════════════════════════════════════ */
   console.log('\n── F. 화면 ──');

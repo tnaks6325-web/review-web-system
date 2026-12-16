@@ -7,7 +7,7 @@
  *
  * ★★ 판정은 이 파일 `judgeTabDay` 한 곳 — 쓰는 곳(자동 점검 · 시험 발송)이 같은 함수를 부른다. 새 판정을 만들지 않고 기존 단일 출처를 태운다:
  *   - 오늘 = `campaignState.kstTodayStr` · 날짜 칸 = `campaignSchedule.findDateColumnIndex` + `utils/koreanDate.parseDateColumn`(fallbackAnchor 필수)
- *   - 「채워진 줄」 = `utils/rowNumbering.isFilledRow`(작업보드 「오늘 참여현황」과 같은 기준)
+ *   - 「채워진 줄」 = `utils/rowNumbering.filledOverlaySql`(편집 오버레이 포함 · 작업보드 「오늘 참여현황」과 같은 기준)
  *   - 예약 탭 = `bookingSlots.isBookingTab` · Q&A = `qnaSlots.isQnaTab` · 영수증 = `receiptPool.isReceiptPoolTab`
  *   - 탭 → 업체 = `trackB.advertiserForTab`
  * ★★ fail-closed: 모르는 것(오류·날짜 칸 없음·종류 판정 실패·업체 해석 실패)은 전부 「완료 아님」 = 보내지 않는다.
@@ -83,16 +83,23 @@ async function judgeTabDay(db, { sheetId, tabName, day } = {}) {
 }
 
 async function _judgeReview(db, { sheetId, tabName, day }) {
+  // ★ 「찬 줄」 = 작업보드와 같은 기준(편집 오버레이 포함) — rowNumbering.filledOverlaySql 단일 출처. 사람 칸을 작업보드에서 적어 넣은 줄도 사람이다.
+  const { filledOverlaySql, anchorColsSql } = require('../utils/rowNumbering');
   const { rows } = await db.query(
-    `SELECT id, seq, order_submission_id, reviewer_name, recipient_name, phone8, row_json
-       FROM campaign_participants
-      WHERE sheet_id=$1 AND tab_name=$2 AND deleted_at IS NULL AND active=TRUE
-      ORDER BY seq`, [sheetId, tabName]);
+    `WITH active_rows AS (
+       SELECT cp.id, cp.seq, cp.sheet_id, cp.tab_name, cp.row_json, cp.order_submission_id, cp.reviewer_name, cp.recipient_name, cp.phone8,
+              ${anchorColsSql('cp')}
+         FROM campaign_participants cp
+        WHERE cp.sheet_id=$1 AND cp.tab_name=$2 AND cp.deleted_at IS NULL AND cp.active=TRUE
+     ), cp AS (
+       SELECT ar.*, COUNT(*) OVER (PARTITION BY ar.anchor_type, ar.anchor_value) AS anchor_count FROM active_rows ar
+     )
+     SELECT cp.id, cp.seq, cp.row_json, ${filledOverlaySql('cp')} AS filled
+       FROM cp ORDER BY cp.seq`, [sheetId, tabName]);
   const out = (complete, reason, total = 0, done = 0) => ({ complete, kind: 'review', reason, total, done });
   if (!rows.length) return out(false, 'no_rows');
   const { findDateColumnIndex } = require('./campaignSchedule.service');
   const { parseDateColumn } = require('../utils/koreanDate');
-  const { isFilledRow } = require('../utils/rowNumbering');
   const headers = [];
   for (const r of rows) for (const k of Object.keys(r.row_json || {})) if (k && !headers.includes(k)) headers.push(k);
   const di = findDateColumnIndex(headers);
@@ -104,7 +111,7 @@ async function _judgeReview(db, { sheetId, tabName, day }) {
   rows.forEach((r, i) => {
     if (parsed[i] !== day) return;
     total++;
-    if (isFilledRow(r)) done++;
+    if (r.filled === true) done++;
   });
   if (total === 0) return out(false, 'no_rows_today');
   return out(done === total, done === total ? 'all_filled' : 'not_all_filled', total, done);
@@ -251,6 +258,34 @@ async function runSweep({ now = new Date(), db = getPool() } = {}) {
   return stat;
 }
 
+/**
+ * 시험 발송 선점 — (작업, 번호) 마다 한 줄씩 줄 세워(트랜잭션 + pg_advisory_xact_lock) 「60초 안 재요청 확인 + 장부 INSERT」 를 한 덩어리로 한다.
+ * ★ 잠금은 서버 여러 대·동시 요청에 걸친다. COMMIT(= 장부 줄 확정) 뒤에야 잠금이 풀리고, 공급자 호출은 그 뒤에 한다(선점이 공급자보다 앞).
+ * 반환: { tooSoon:true } | { rows:[{id}] }. 연결을 못 얻으면 던진다(→ 호출부가 ledger_error 로 접음 = fail-closed).
+ */
+async function _claimTest(db, { sheetId, tabName, day, advertiserId, workKind, phone, templateId, title, by }) {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`deploy_notify_test:${sheetId}:${tabName}:${maskPhone(phone)}`]);
+    const { rows: recent } = await client.query(
+      `SELECT 1 FROM trackb_deploy_notify_sends WHERE kind='test' AND sheet_id=$1 AND tab_name=$2 AND phone_masked=$3
+          AND created_at > NOW() - INTERVAL '60 seconds' LIMIT 1`, [sheetId, tabName, maskPhone(phone)]);
+    if (recent.length) { await client.query('ROLLBACK'); return { tooSoon: true, rows: [] }; }
+    const ins = await client.query(
+      `INSERT INTO trackb_deploy_notify_sends (kind, sheet_id, tab_name, day, advertiser_id, work_kind, state, phone_masked, template_id, work_title, created_by)
+       VALUES ('test',$1,$2,$3::date,$4,$5,'pending',$6,$7,$8,$9) RETURNING id`,
+      [sheetId, tabName, day, advertiserId, workKind || '', maskPhone(phone), templateId, title, by || '']);
+    await client.query('COMMIT');
+    return ins;
+  } catch (e) {
+    try { await client.query('ROLLBACK'); } catch (_) {}
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
 /** 한 작업·하루 발송(장부 선점 → 공급자 → 결과). 던지지 않는다. */
 async function _sendOne(db, { kind, sheetId, tabName, day, advertiserId, workKind, templateId, by, toPhone }) {
   try {
@@ -280,10 +315,8 @@ async function _sendOne(db, { kind, sheetId, tabName, day, advertiserId, workKin
            WHERE trackb_deploy_notify_sends.state='skipped'
          RETURNING id`,
         [sheetId, tabName, day, advertiserId, workKind || '', maskPhone(phone), templateId, title, by || ''])
-      : await db.query(
-        `INSERT INTO trackb_deploy_notify_sends (kind, sheet_id, tab_name, day, advertiser_id, work_kind, state, phone_masked, template_id, work_title, created_by)
-         VALUES ('test',$1,$2,$3::date,$4,$5,'pending',$6,$7,$8,$9) RETURNING id`,
-        [sheetId, tabName, day, advertiserId, workKind || '', maskPhone(phone), templateId, title, by || '']);
+      : await _claimTest(db, { sheetId, tabName, day, advertiserId, workKind, phone, templateId, title, by });
+    if (ins.tooSoon) return { state: null, reason: 'too_soon' };
     if (!ins.rows.length) return { state: null, reason: 'already_handled' };
     const id = ins.rows[0].id;
     const res = await _callProvider({
@@ -315,12 +348,9 @@ async function sendTest({ advertiserId, sheetId, tabName, phone, by = '', now = 
   const owner = await require('./trackB.service').advertiserForTab({ sheetId, tabName });
   if (!owner || String(owner.id) !== adv) return { ok: false, code: 'not_owned', error: '이 업체의 작업이 아닙니다.' };
   if (!(await _activeToken(db, adv))) return { ok: false, code: 'no_token', error: '이 업체의 접속 링크가 없거나 폐기되어 시험 발송을 할 수 없습니다. 업체관리에서 링크를 먼저 확인해 주세요.' };
-  const { rows: recent } = await db.query(
-    `SELECT 1 FROM trackb_deploy_notify_sends WHERE kind='test' AND sheet_id=$1 AND tab_name=$2 AND phone_masked=$3
-        AND created_at > NOW() - INTERVAL '60 seconds' LIMIT 1`, [sheetId, tabName, maskPhone(norm)]);
-  if (recent.length) return { ok: false, code: 'too_soon', error: '방금 같은 번호로 시험 발송을 했습니다. 1분 뒤에 다시 눌러 주세요.' };
   const day = require('./campaignState.service').kstTodayStr(now);
   const r = await _sendOne(db, { kind: 'test', sheetId, tabName, day, advertiserId: adv, workKind: '', templateId, by, toPhone: norm });
+  if (r.reason === 'too_soon' && !r.state) return { ok: false, code: 'too_soon', error: '방금 같은 번호로 시험 발송을 했습니다. 1분 뒤에 다시 눌러 주세요.' };
   if (r.state === 'accepted') return { ok: true, state: 'accepted' };
   if (r.state === 'unknown') return { ok: false, state: 'unknown', code: 'unknown', error: '발송 결과를 확인하지 못했습니다. 받았을 수 있으니 휴대폰을 확인한 뒤, 필요하면 잠시 후 다시 눌러 주세요.' };
   return { ok: false, state: r.state || 'failed', code: r.reason || 'failed', error: '발송에 실패했습니다. 사유: ' + (r.reason || '알 수 없음') };
