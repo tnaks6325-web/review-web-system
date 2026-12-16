@@ -1,0 +1,173 @@
+'use strict';
+/**
+ * orderExclusion.service.js — 인트라넷 리뷰오더의 「타 공고 참여자 투입금지설정」 (결정 499)
+ *
+ * 인트라넷 오더가 고른 「이전 오더」들의 공고 참여자를, 이 오더로 만든 공고의 「참여 불가」(campaign_reviewer_gates)에 맞춘다.
+ *
+ * ★ 한 함수(reconcileCampaign)가 다 한다 — 공고를 만들 때 · 오더를 고쳐 다시 보낼 때 · 직원이 [오더 기준으로 다시 맞추기]를 누를 때 같은 식.
+ *   멱등(여러 번 돌려도 같은 결과) · 늘 「원하는 상태」로 맞춘다: 빠진 사람은 넣고, 이 기능이 넣었는데 지금은 대상이 아닌 사람은 푼다.
+ * ★ 사람이 정한 것은 건드리지 않는다:
+ *     - 이미 활성 행(직원이 정한 차단·허용 예외 · 다른 자동 차단)이 있는 사람 = 그대로
+ *     - 이 기능이 넣은 차단을 직원이 직접 푼 사람(released_by 가 이 기능 표지가 아님) = 다시 넣지 않는다
+ *     - 푸는 것도 이 기능이 넣은 행(created_by = 표지)만
+ * ★ 오더 id → 공고: work_orders.source_review_order_id → linked_campaign_id(+ 그 오더를 원본으로 만든 공고). 아직 공고가 없는 오더는
+ *   「공고 없음」으로 돌려준다(조용히 0명으로 꾸미지 않는다).
+ * ★ 참여자 정의 = reviewerGate.service._PARTICIPANTS_SQL 한 곳(결정 498 · 사본 0).
+ */
+const pool = require('../db/pool');
+const { logger } = require('../utils/logger');
+const gate = require('./reviewerGate.service');
+
+const AUTO_BY = '타 공고 참여자 투입금지설정(오더)';
+const MAX_SOURCE_ORDERS = 20;
+
+/** 요청 값 → 깨끗한 인트라넷 오더 id 배열. undefined(옛 인트라넷) = undefined 그대로, 깨진 모양 = { error }. */
+function normalizeExcludeSourceOrders(raw, ownSourceId = '') {
+  if (raw === undefined) return { provided: false };
+  if (raw === null) return { provided: true, ids: [] };
+  let v = raw;
+  if (typeof v === 'string') { try { v = JSON.parse(v || '[]'); } catch (_) { return { provided: true, error: '타 공고 참여자 투입금지설정 값을 읽을 수 없습니다.' }; } }
+  if (!Array.isArray(v)) return { provided: true, error: '타 공고 참여자 투입금지설정 값을 읽을 수 없습니다.' };
+  const ids = [];
+  for (const x of v) {
+    const id = String(x == null ? '' : x).trim();
+    if (!id) continue;
+    if (id.length > 100) return { provided: true, error: '타 공고 참여자 투입금지설정의 오더 번호가 너무 깁니다.' };
+    if (id === String(ownSourceId || '')) continue;      // 자기 자신은 뺀다
+    if (!ids.includes(id)) ids.push(id);
+  }
+  if (ids.length > MAX_SOURCE_ORDERS) return { provided: true, error: `타 공고 참여자 투입금지설정은 오더 ${MAX_SOURCE_ORDERS}건까지 고를 수 있습니다.` };
+  return { provided: true, ids };
+}
+
+/** 인트라넷 오더 id 들 → { campaignIds, resolved:[{sourceOrderId, campaignIds}], unresolved:[sourceOrderId] } */
+async function resolveSourceOrders(sourceOrderIds, db = pool) {
+  const ids = (sourceOrderIds || []).map(String).filter(Boolean);
+  if (!ids.length) return { campaignIds: [], resolved: [], unresolved: [] };
+  const { rows } = await db.query(
+    `SELECT w.source_review_order_id AS sid,
+            COALESCE(ARRAY(
+              SELECT DISTINCT cid FROM (
+                SELECT NULLIF(w.linked_campaign_id, '') AS cid
+                UNION ALL SELECT c.id FROM recruit_campaigns c WHERE c.source_work_order_id = w.id
+              ) x WHERE cid IS NOT NULL), '{}') AS cids
+       FROM work_orders w
+      WHERE w.source_review_order_id = ANY($1::text[]) AND w.deleted_at IS NULL`, [ids]);
+  const bySid = new Map(rows.map(r => [r.sid, (r.cids || []).filter(Boolean)]));
+  const resolved = [], unresolved = [], all = [];
+  ids.forEach(id => {
+    const c = bySid.get(id) || [];
+    if (c.length) { resolved.push({ sourceOrderId: id, campaignIds: c }); c.forEach(x => all.push(x)); }
+    else unresolved.push(id);
+  });
+  return { campaignIds: Array.from(new Set(all)), resolved, unresolved };
+}
+
+/**
+ * 한 공고의 투입금지를 「원하는 상태」로 맞춘다.
+ * @param {string} campaignId  맞출 공고(이 오더로 만든 새 공고)
+ * @param {string[]} sourceOrderIds 인트라넷 오더 id 들(이 오더가 고른 이전 오더)
+ * @returns {Promise<{added:number, released:number, desired:number, unresolved:string[]}>}
+ */
+async function reconcileCampaign(campaignId, sourceOrderIds, db = pool) {
+  const cid = String(campaignId || '');
+  if (!cid) return { added: 0, released: 0, desired: 0, unresolved: [] };
+  const { campaignIds, unresolved } = await resolveSourceOrders(sourceOrderIds, db);
+  const people = (await gate.listParticipantsOfCampaigns(campaignIds.filter(x => x !== cid), db));
+  const desired = new Map(people.map(p => [p.phone8, p.name]));
+  const client = typeof db.connect === 'function' ? await db.connect() : null;
+  const q = client || db;
+  try {
+    if (client) await q.query('BEGIN');
+    // 1) 이 기능이 넣었는데 이제 대상이 아닌 사람 = 해제(소프트 — 이력 보존)
+    const keep = Array.from(desired.keys());
+    const rel = await q.query(
+      `UPDATE campaign_reviewer_gates SET released_at = NOW(), released_by = $2
+        WHERE campaign_id = $1 AND created_by = $2 AND released_at IS NULL AND mode = 'block'
+          AND NOT (phone8 = ANY($3::text[]))`, [cid, AUTO_BY, keep]);
+    // 2) 빠진 사람 = 넣는다. 이미 활성 행이 있거나, 직원이 이 기능의 차단을 직접 푼 사람은 건너뛴다.
+    let added = 0;
+    if (keep.length) {
+      const names = keep.map(p => String(desired.get(p) || '').slice(0, 40));
+      const ins = await q.query(
+        `INSERT INTO campaign_reviewer_gates (campaign_id, phone8, reviewer_name, mode, message_type, created_by)
+         SELECT $1, t.p8, t.nm, 'block', 'closed', $2
+           FROM UNNEST($3::text[], $4::text[]) AS t(p8, nm)
+          WHERE NOT EXISTS (SELECT 1 FROM campaign_reviewer_gates g
+                             WHERE g.campaign_id = $1 AND g.phone8 = t.p8 AND g.released_at IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM campaign_reviewer_gates g
+                             WHERE g.campaign_id = $1 AND g.phone8 = t.p8 AND g.created_by = $2
+                               AND g.released_at IS NOT NULL AND COALESCE(g.released_by, '') <> $2)
+         ON CONFLICT DO NOTHING`, [cid, AUTO_BY, keep, names]);
+      added = ins.rowCount | 0;
+    }
+    if (client) await q.query('COMMIT');
+    return { added, released: rel.rowCount | 0, desired: desired.size, unresolved };
+  } catch (err) {
+    if (client) { try { await q.query('ROLLBACK'); } catch (_) { /* noop */ } }
+    throw err;
+  } finally { if (client) client.release(); }
+}
+
+/** 작업오더(리뷰웹 id) 하나에 딸린 모든 공고를 그 오더의 현재 선택으로 맞춘다. 결과 = 공고별 합계. */
+async function reconcileForWorkOrder(workOrderId, db = pool) {
+  const { rows: [wo] } = await db.query(
+    `SELECT id, linked_campaign_id, exclude_source_orders FROM work_orders WHERE id = $1 AND deleted_at IS NULL`, [String(workOrderId || '')]);
+  if (!wo) return { ok: false, campaigns: 0, added: 0, released: 0, unresolved: [] };
+  const ids = Array.isArray(wo.exclude_source_orders) ? wo.exclude_source_orders.map(String) : [];
+  const { rows } = await db.query(
+    `SELECT DISTINCT cid FROM (
+        SELECT NULLIF($2, '') AS cid
+        UNION ALL SELECT c.id FROM recruit_campaigns c WHERE c.source_work_order_id = $1
+     ) x WHERE cid IS NOT NULL`, [wo.id, wo.linked_campaign_id || '']);
+  let added = 0, released = 0, unresolved = [];
+  for (const r of rows) {
+    const out = await reconcileCampaign(r.cid, ids, db);
+    added += out.added; released += out.released; unresolved = out.unresolved;
+  }
+  return { ok: true, campaigns: rows.length, added, released, unresolved };
+}
+
+/** 공고를 만든 직후 — 그 공고의 원본 오더(source_work_order_id)의 선택으로 맞춘다. 원본 오더가 없으면 아무것도 안 한다. */
+async function reconcileNewCampaign(campaignId, sourceWorkOrderId, db = pool) {
+  if (!campaignId || !sourceWorkOrderId) return { ok: true, skipped: true, added: 0, released: 0, unresolved: [] };
+  const { rows: [wo] } = await db.query(
+    `SELECT exclude_source_orders FROM work_orders WHERE id = $1 AND deleted_at IS NULL`, [String(sourceWorkOrderId)]);
+  const ids = wo && Array.isArray(wo.exclude_source_orders) ? wo.exclude_source_orders.map(String) : [];
+  if (!ids.length) return { ok: true, skipped: true, added: 0, released: 0, unresolved: [] };
+  return { ok: true, ...(await reconcileCampaign(campaignId, ids, db)) };
+}
+
+/** 공고 창 안내용 — 이 공고에 걸린 오더 선택이 무엇인지(읽기 전용). */
+async function describeForCampaign(campaignId, db = pool) {
+  const { rows: [c] } = await db.query(`SELECT id, source_work_order_id FROM recruit_campaigns WHERE id = $1`, [String(campaignId)]);
+  if (!c) return null;
+  const { rows: [wo] } = await db.query(
+    `SELECT id, title, exclude_source_orders FROM work_orders
+      WHERE deleted_at IS NULL AND (id = $2 OR linked_campaign_id = $1) ORDER BY (id = $2) DESC LIMIT 1`, [String(campaignId), String(c.source_work_order_id || '')]);
+  const ids = wo && Array.isArray(wo.exclude_source_orders) ? wo.exclude_source_orders.map(String) : [];
+  if (!wo || !ids.length) return { workOrderId: wo ? wo.id : '', sourceOrders: [] };
+  const { rows } = await db.query(
+    `SELECT source_review_order_id AS sid, title FROM work_orders WHERE source_review_order_id = ANY($1::text[]) AND deleted_at IS NULL`, [ids]);
+  const titleBy = new Map(rows.map(r => [r.sid, r.title || '']));
+  const { unresolved } = await resolveSourceOrders(ids, db);
+  return {
+    workOrderId: wo.id,
+    sourceOrders: ids.map(id => ({ sourceOrderId: id, title: titleBy.get(id) || '(리뷰웹에서 찾을 수 없는 오더)', hasCampaign: !unresolved.includes(id) })),
+  };
+}
+
+/** 직원이 [오더 기준으로 다시 맞추기]를 눌렀을 때 — 이 공고 하나를 그 공고에 걸린 오더의 현재 선택으로 맞춘다. */
+async function syncCampaign(campaignId, db = pool) {
+  const info = await describeForCampaign(campaignId, db);
+  if (!info || !info.workOrderId) return { ok: false, error: '이 공고와 연결된 인트라넷 오더를 찾을 수 없습니다.' };
+  const ids = info.sourceOrders.map(o => o.sourceOrderId);
+  const out = await reconcileCampaign(campaignId, ids, db);
+  return { ok: true, ...out, sourceOrders: info.sourceOrders };
+}
+
+module.exports = {
+  AUTO_BY, MAX_SOURCE_ORDERS,
+  normalizeExcludeSourceOrders, resolveSourceOrders,
+  reconcileCampaign, reconcileForWorkOrder, reconcileNewCampaign, describeForCampaign, syncCampaign,
+};

@@ -65,6 +65,7 @@ const { normalizeReviewTypeMix } = require('../utils/reviewTypeMix');
 const { deliveryBaseType, parseDeliveryType, canonicalDeliveryValue, isCourierProxyDelivery } = require('../utils/deliveryType');
 const { normalizeDeliveryTypeMix } = require('../utils/deliveryTypeMix');
 const { normalizeDeliveryReviewFeeMix, validateDeliveryReviewFeeMix } = require('../utils/deliveryReviewFee');
+const orderExclusion = require('../services/orderExclusion.service');   // 499 — 타 공고 참여자 투입금지설정
 const { workKindForStore, isWorkKindReady, workKindNotReadyBody } = require('../utils/workKind');   // 099 — 체험단 종류(리뷰/블로그) · 결정 404 아직 준비 안 된 종류 거절
 // 양방향 동기화(결정 275) — 칸 목록·스위치·공유 저장 단일 출처
 const { SHARED_FIELDS } = require('../utils/sharedFields');
@@ -522,7 +523,47 @@ function _emitWorkOrderNew(row, extra) {
 // 인트라넷 광고주 → 업체/포털 작업 원본 연결은 서비스 한 곳(advertiserProjection.service)이 맡는다.
 //   동일 이름 충돌 시의 "사람 확인 후 연결" 규칙까지 그 안에 있다(사본 금지).
 
-router.post('/intake', async (req, res, next) => {
+
+/* ── 타 공고 참여자 투입금지설정(499) ─────────────────────────────────────
+   ★ 인트라넷 오더가 고른 「이전 오더」 목록(`exclude_source_orders`)을 **접수·수정 어느 쪽이든** 받아 저장하고, 그 오더로 만든 공고가 있으면 바로 맞춘다.
+   ★ 양방향 공유 칸이 아니다 — 공유 저장은 공유 칸만 읽으므로 거기 넣으면 접수된 오더의 수정이 **200 ok 인데 조용히 버려진다**(135·240 와 같은 사고).
+     그래서 기존 저장 본체(접수·원본 수정 · 갈래가 많다)는 건드리지 않고, **성공 응답 직전**에 이 칸만 따로 저장한다 — 어느 갈래로 저장됐든 같은 길.
+   ★ 안 보낸 옛 인트라넷 = 아무것도 안 한다(fail-open · 저장된 선택 유지). 깨진 모양 = 400. 접수된 오더도 바꿀 수 있다(사용자 확정).
+   ★ 저장·맞추기가 실패하면 500 으로 돌려 인트라넷이 다시 보내게 한다(오더 저장은 유지 · 재전송은 멱등 통과 후 이 래퍼가 다시 돈다 — 조용히 접지 않는다). */
+function _withExcludeSourceOrders(handler) {
+  return (req, res, next) => {
+    const b = req.body || {};
+    const own = String((req.params && req.params.sourceReviewOrderId) || b.source_review_order_id || '').trim();
+    const ex = orderExclusion.normalizeExcludeSourceOrders(b.exclude_source_orders, own);
+    if (ex.error) return res.status(400).json({ ok: false, code: 'exclude_source_orders_invalid', error: ex.error });
+    if (!ex.provided) return handler(req, res, next);
+    const origJson = res.json.bind(res);
+    res.json = async function (body) {
+      try {
+        const id = body && body.ok && body.data && body.data.id;
+        if (id && res.statusCode >= 200 && res.statusCode < 300) {
+          const { rows: [prev] } = await pool.query(`SELECT exclude_source_orders AS v FROM work_orders WHERE id = $1`, [id]);
+          const before = JSON.stringify(prev && Array.isArray(prev.v) ? prev.v : []);
+          await pool.query(`UPDATE work_orders SET exclude_source_orders = $2::jsonb WHERE id = $1`, [id, JSON.stringify(ex.ids)]);
+          if (before !== JSON.stringify(ex.ids) || ex.ids.length) {
+            const out = await orderExclusion.reconcileForWorkOrder(id);
+            body = { ...body, exclusion: { added: out.added, released: out.released, campaigns: out.campaigns, unresolved: out.unresolved } };
+          }
+        }
+      } catch (e) {
+        /* 오더 저장은 이미 끝났다. 그래도 성공(200)으로 접으면 인트라넷은 「전송 완료」로 보고 이 선택은 영영 반영되지 않는다 → 500 으로 돌려
+           인트라넷이 같은 번호로 다시 보내게 한다(같은 원본 번호 재전송은 이미 처리된 저장으로 멱등 통과 → 이 래퍼가 다시 돈다 = 스스로 낫는다). */
+        logger.warn('[order/exclusion] 타 공고 참여자 투입금지설정 저장·맞추기 실패: ' + e.message);
+        res.status(500);
+        body = { ok: false, code: 'exclusion_apply_failed', error: '타 공고 참여자 투입금지설정을 리뷰웹에 반영하지 못했습니다 — 다시 전송해 주세요.' };
+      }
+      return origJson(body);
+    };
+    return handler(req, res, next);
+  };
+}
+
+router.post('/intake', _withExcludeSourceOrders(async (req, res, next) => {
   try {
     await _ensureTables();
     const b = req.body || {};
@@ -680,7 +721,7 @@ router.post('/intake', async (req, res, next) => {
     err.intakeHttp500 = true;
     next(err);
   }
-});
+}));
 
 // ── 계약 후속 매칭(인트라넷) 판정 ────────────────────────────────────────────
 // 인트라넷의 "계약 후속 매칭"은 접수가 끝난 뒤에 온다(공고가 이미 붙은 오더가 대부분).
@@ -2243,7 +2284,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
   }
 }
 
-router.put('/intake/source/:sourceReviewOrderId', _intakeSourceRevisionHandler);
+router.put('/intake/source/:sourceReviewOrderId', _withExcludeSourceOrders(_intakeSourceRevisionHandler));
 
 // ═══════════════════════════════════════════════════════════
 // 양방향 수정 기준(결정 275 · 3단계) — 인트라넷 수정 창이 열 때 부른다(X-Intake-Key).

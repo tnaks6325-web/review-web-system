@@ -3718,7 +3718,11 @@ router.get('/campaigns/:id/reviewer-gate', authMiddleware, internalMiddleware, a
     let globalBlacklist;
     try { globalBlacklist = await listGlobalBlacklist(String(req.params.id)); }
     catch (e) { logger.warn('[reviewer-gate] 블랙리스트 목록 실패(fail-soft): ' + e.message); }
-    res.json({ ok: true, ...data, criteria: await getCriteria(), ...(globalBlacklist ? { globalBlacklist } : {}) });
+    // 인트라넷 오더가 고른 「이전 오더」 안내(결정 499) — 조회 실패는 fail-soft(필드 미동봉 → 화면이 안내를 안 그린다 · 「없음」으로 꾸미지 않는다)
+    let orderExclusion;
+    try { orderExclusion = await require('../services/orderExclusion.service').describeForCampaign(String(req.params.id)); }
+    catch (e) { logger.warn('[reviewer-gate] 오더 투입금지 안내 조회 실패(fail-soft): ' + e.message); }
+    res.json({ ok: true, ...data, criteria: await getCriteria(), ...(globalBlacklist ? { globalBlacklist } : {}), ...(orderExclusion ? { orderExclusion } : {}) });
   } catch (err) { if (!_rgNotReady(res, err)) next(err); }
 });
 
@@ -3726,6 +3730,15 @@ router.get('/campaigns/:id/reviewer-gate/search', authMiddleware, internalMiddle
   try {
     const { searchReviewers } = require('../services/reviewerGate.service');
     res.json({ ok: true, ...(await searchReviewers(String(req.params.id), req.query.q)) });
+  } catch (err) { if (!_rgNotReady(res, err)) next(err); }
+});
+
+// 인트라넷 오더의 선택에 맞춰 이 공고의 투입금지를 다시 맞춘다(결정 499) — 멱등 · 직원이 정한 차단·허용 예외는 건드리지 않는다.
+router.post('/campaigns/:id/reviewer-gate/order-exclusion-sync', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const out = await require('../services/orderExclusion.service').syncCampaign(String(req.params.id));
+    logger.info(`[reviewerGate] ${_by(req)} 가 공고 ${req.params.id} 를 오더 기준으로 다시 맞춤: +${out.added | 0} −${out.released | 0}`);
+    res.status(out.ok ? 200 : 400).json(out);
   } catch (err) { if (!_rgNotReady(res, err)) next(err); }
 });
 
