@@ -7,7 +7,7 @@
  *  C. 서비스: 푸는 것은 이 기능이 넣은 행만 · 이미 활성 행·직원이 푼 사람은 건드리지 않음 · 행 삭제(DELETE) 없음
  *  D. 공고 생성(일반·동시진행 두 갈래)이 둘 다 자동 설정을 부르고 경고를 응답에 싣는다 · 화면이 그 경고를 띄운다
  *  E. 공고 창: 안내·[오더 기준으로 다시 맞추기] — 저장 전 변경이 있으면 막고 · 옛 응답은 버린다
- *  F. migration 242 는 칸 하나 추가뿐
+ *  F. migration 243 는 칸 하나 추가뿐
  */
 'use strict';
 const assert = require('assert');
@@ -62,8 +62,8 @@ ok('다시 맞추는 동안은 체크·일괄·검색·불러오기·저장이 �
 ok('공개 함수 _orderSync · 안내 영역(_orderExHtml)이 렌더에 들어간다', /_orderSync: _orderSync/.test(js) && /\+ _orderExHtml\(\)/.test(js));
 ok('안내의 오더 제목은 이스케이프한다', /_esc\(x\.title \|\| '\(제목 없음\)'\)/.test(js));
 
-console.log('\n[F] migration 242');
-const mig = strip(read('migrations/242_work_order_exclude_source_orders.sql'));
+console.log('\n[F] migration 243');
+const mig = strip(read('migrations/243_work_order_exclude_source_orders.sql'));
 ok('칸 하나 추가뿐(DROP·UPDATE·DELETE 없음)', /ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS exclude_source_orders JSONB NOT NULL DEFAULT '\[\]'::jsonb;/.test(mig) && !/\b(DROP|UPDATE|DELETE)\b/i.test(mig));
 
 console.log(`\norderExclusionGuard: ${passed}개 통과`);
