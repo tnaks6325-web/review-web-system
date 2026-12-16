@@ -16,6 +16,8 @@
  *   확인 못 함(unchecked) = AI 설정 없음·장애·시간 초과·응답 깨짐(재질문 1회 뒤에도)·사진을 못 열음·한쪽 읽기만 성공 — **막지 않는다**(올라가고 표시만)
  *   통과(ok)        = 위에 안 걸림
  *
+ *   ★ 자동 세우기(사용자 확정 2026-12-16): 두 읽기가 **같은 방향**(top_right → 시계 270° · top_left → 90° · upside_down → 180°)을 말하면 서버가 sharp 로 돌려 세우고(EXIF 먼저) **돌린 사진으로 두 번 읽기를 다시** 한다.
+ *     통과 = 돌린 바이트를 올린다(응답 rotated) · 다시 읽어도 못 읽으면 unreadable 거절(「세워서 다시」 문장 금지) · 방향이 엇갈리거나 돌릴 수 없거나(sharp 없음·오류·HEIC) 다시 읽기가 못 끝나면 **돌리지 않은 종전 거절**(잘못 통과시키지 않는다).
  * ★ fail 방향: 판정이 **못 끝나면** 항상 통과 + 「확인 못 함」. 막는 쪽은 두 번 읽은 결과가 같은 말을 할 때뿐이다(멀쩡한 영수증을 막는 쪽이 더 아프다).
  * ★ 스위치(운영): 기본 켜짐. 끄기 = app_settings.receipt_ocr_gate = {"mode":"off"} (재배포 없음 · 10초 캐시) 또는 환경변수 RECEIPT_OCR_GATE_OFF=1(비상).
  *   스위치 읽기 실패 = 검수를 건너뛴다(통과 + 확인 못 함). 꺼짐 = 종전 동작(응답에 ocr 칸이 아예 없다).
@@ -36,6 +38,10 @@ const DEADLINE_MS = parseInt(process.env.RECEIPT_OCR_DEADLINE_MS || '15000', 10)
 const CALL_TIMEOUT_MS = 8000;
 const MAX_CONCURRENT_READS = Math.max(2, parseInt(process.env.RECEIPT_OCR_CONCURRENCY || '8', 10) || 8);
 
+/** ★ 세워서 통과하려면 일반 사진보다 엄격하다(실측: 사용자 예시 같은 흐린 사진은 세워도 읽기마다 상호·전화·시각이 흔들리는데 값 불일치 「둘 이상」 규칙만으로는 6번 중 2번 통과했다).
+ *  — 두 읽기 모두 7칸 중 이 수 이상 읽고 · 값이 하나도 갈리지 않아야 한다. 못 채우면 세우기를 포기하고 거절(= 세우기 이전과 같은 결과 · 회귀 없음). */
+const ROTATE_MIN_READABLE = 6;
+
 /** AI 가 읽을 수 있는 형식 — gif 는 지원 목록 밖(통과 + 확인 못 함). */
 const AI_MIME = /^image\/(?:jpe?g|png|webp|heic|heif)$/i;
 
@@ -51,6 +57,9 @@ const UNCHECKED_MESSAGE = '글자 인식 검수를 하지 못했어요 — 사�
 const _s = (v, n = 200) => String(v == null ? '' : v).trim().slice(0, n);
 const _digits = v => _s(v, 80).replace(/\D/g, '');
 const _name = v => _s(v, 80).toLowerCase().replace(/[\s\-_.()·,\/\\'"`~!@#$%^&*+=:;<>?|\[\]{}]/g, '');
+/** 두 읽기가 같은 방향을 말할 때 시계 방향으로 돌려 세울 각도(top_right = 영수증 위쪽이 사진 오른쪽). 옛 값 rotated_90 은 방향을 몰라 돌리지 않는다. */
+const FIX_DEG = Object.freeze({ top_right: 270, top_left: 90, upside_down: 180 });
+const ORIENTATIONS = ['upright', 'top_right', 'top_left', 'upside_down', 'rotated_90'];
 const PROBLEMS = ['low_resolution', 'too_small_in_frame', 'rotated', 'blurry', 'cropped', 'faint', 'busy_background'];
 
 function normalizeRead(p) {
@@ -58,7 +67,7 @@ function normalizeRead(p) {
   const ori = _s(p.orientation, 20).toLowerCase();
   return {
     isReceipt: p.isReceipt === false ? false : true,   // 없으면 영수증으로 본다(모르는 것을 거절 근거로 쓰지 않는다)
-    orientation: ori === 'rotated_90' || ori === 'upside_down' ? ori : (ori === 'upright' ? 'upright' : 'unknown'),
+    orientation: ORIENTATIONS.includes(ori) ? ori : 'unknown',
     storeName: _s(p.storeName, 120), phoneOrBizNo: _s(p.phoneOrBizNo, 80), dateTime: _s(p.dateTime, 80),
     approvalNo: _s(p.approvalNo, 80), amount: _s(p.amount, 40),
     readableCount: Math.max(0, Math.min(7, parseInt(p.readableCount, 10) || 0)),
@@ -120,7 +129,8 @@ function judgeReads(reads) {
   const [a, b] = r;
   // ① 글자 방향 — 두 번 모두 눕거나 거꾸로(사진 가로세로가 아니라 글자 방향)
   if (a.orientation !== 'upright' && a.orientation !== 'unknown' && b.orientation !== 'upright' && b.orientation !== 'unknown') {
-    return { status: 'rejected', reason: (a.orientation === 'upside_down' && b.orientation === 'upside_down') ? 'upside_down' : 'rotated', detail: { orientation: [a.orientation, b.orientation] } };
+    const fix = (a.orientation === b.orientation && FIX_DEG[a.orientation]) || undefined;   // 같은 방향을 말할 때만 돌릴 각도가 생긴다
+    return { status: 'rejected', reason: (a.orientation === 'upside_down' && b.orientation === 'upside_down') ? 'upside_down' : 'rotated', fix, detail: { orientation: [a.orientation, b.orientation] } };
   }
   const tooSmallFlag = x => x.problems.includes('too_small_in_frame') || x.problems.includes('low_resolution');
   // ② 영수증이 아니다 — 두 번 모두
@@ -207,6 +217,26 @@ async function prepareImage(buf, mime) {
   } catch (_) { return null; }
 }
 
+function _setSharpForTest(v) { if (v === undefined) { _sharp = undefined; _sharpTried = false; } else { _sharp = v; _sharpTried = true; } }
+
+/**
+ * ★ 영수증을 돌려 세운다(시계 방향 deg = 90|180|270). EXIF 방향을 먼저 반영하고(.rotate()) 그 위에 deg 만큼 더 돌린다 — 결과 화소에 EXIF 방향 표시는 남지 않는다(이중 회전 없음).
+ * 같은 형식으로 다시 쓴다(jpeg q92 · png · webp). sharp 없음 · 돌릴 수 없는 형식(HEIC·gif) · 오류 = null(호출부가 돌리지 않은 종전 거절).
+ * @returns {Promise<{ buffer:Buffer, mime:string }|null>}
+ */
+async function rotateUpright(buf, mime, deg) {
+  const sharp = _getSharp();
+  const m = /^image\/(jpe?g|png|webp)$/i.exec(String(mime || ''));
+  if (!sharp || !m || ![90, 180, 270].includes(deg)) return null;
+  try {
+    const fmt = m[1].toLowerCase().replace('jpg', 'jpeg');
+    let im = sharp(buf, { failOn: 'none' }).rotate().rotate(deg);
+    im = fmt === 'jpeg' ? im.jpeg({ quality: 92 }) : (fmt === 'png' ? im.png() : im.webp({ quality: 92 }));
+    const out = await im.toBuffer();
+    return out && out.length ? { buffer: out, mime: 'image/' + fmt } : null;
+  } catch (_) { return null; }
+}
+
 /**
  * 사진 한 장 검수. 호출부(입구)는 status 만 보면 된다.
  * @param {string} raw  data:URL 또는 base64
@@ -225,7 +255,14 @@ async function screen(raw, mime, opts = {}) {
   if (!buf || !buf.length) return { run: true, status: 'unchecked', reason: 'undecodable', message: UNCHECKED_MESSAGE };
   const hash = crypto.createHash('sha256').update(buf).digest('hex');
   const hit = _cacheGet(hash, now);
-  if (hit) return { run: true, ...hit, cached: true };
+  if (hit) {
+    if (hit.status === 'ok' && hit.rotated) {   // 세워서 통과했던 사진 — AI 는 다시 부르지 않고 같은 각도로 다시 세운다
+      const again = await rotateUpright(buf, mime, hit.rotated);
+      if (!again) return { run: true, status: 'rejected', reason: hit.legacyReason, message: MESSAGES[hit.legacyReason], cached: true };
+      return { run: true, status: 'ok', rotated: hit.rotated, image: { base64: again.buffer.toString('base64'), mime: again.mime }, cached: true };
+    }
+    return { run: true, ...hit, cached: true };
+  }
 
   const finish = (v) => {
     if (v.status !== 'unchecked') _cachePut(hash, v, Date.now());   // 확정 판정만 기억(장애를 기억하면 장애가 길어진다)
@@ -241,17 +278,38 @@ async function screen(raw, mime, opts = {}) {
   const sendMime = prep ? prep.mime : mime;
 
   const read = opts.read || ((b, m, o) => require('./gemini.service').readReceiptPhoto(b, m, o));
-  const oneRead = () => _limited(() => read(sendB64, sendMime, { timeoutMs: CALL_TIMEOUT_MS, maxAttempts: 2 }))
-    .then(p => normalizeRead(p), () => null);
+  const t0 = Date.now(), deadlineMs = opts.deadlineMs || DEADLINE_MS;
+  const callMs = () => Math.max(1000, Math.min(CALL_TIMEOUT_MS, deadlineMs - (Date.now() - t0)));   // 호출 한 번 8초 · 전체 시한 안에서 남은 만큼
+  const twoReads = (b, m) => { const one = () => _limited(() => read(b, m, { timeoutMs: callMs(), maxAttempts: 2 })).then(p => normalizeRead(p), () => null); return Promise.all([one(), one()]); };
   let timer;
-  const deadline = new Promise(res => { timer = setTimeout(() => res('timeout'), opts.deadlineMs || DEADLINE_MS); });
+  const deadline = new Promise(res => { timer = setTimeout(() => res('timeout'), deadlineMs); });
   try {
-    const got = await Promise.race([Promise.all([oneRead(), oneRead()]), deadline]);
+    const got = await Promise.race([twoReads(sendB64, sendMime), deadline]);
     if (got === 'timeout') return unchecked('timeout');
     const v = judgeReads(got);
     if (v.status === 'rejected') {
       logger.info(`[receiptOcr] 거절 reason=${v.reason} ${prep ? prep.width + 'x' + prep.height : 'size?'} ${hash.slice(0, 8)}`);
-      return finish({ ...reject(v.reason), detail: v.detail });
+      const legacy = { ...reject(v.reason), detail: v.detail };
+      if (!v.fix) return finish(legacy);
+      /* ★ 자동 세우기 — 두 읽기가 같은 방향을 말했다. 돌릴 수 없거나(sharp 없음·오류·HEIC) 다시 읽기가 못 끝나면 **돌리지 않은 종전 거절**(잘못 통과시키지 않는다 · 일시 장애라 기억하지는 않는다). */
+      const rot = prep ? await rotateUpright(buf, mime, v.fix) : null;
+      if (!rot) return finish(legacy);
+      const prep2 = await prepareImage(rot.buffer, rot.mime);
+      const got2 = await Promise.race([twoReads(prep2 ? prep2.base64 : rot.buffer.toString('base64'), prep2 ? prep2.mime : rot.mime), deadline]);
+      const v2 = got2 === 'timeout' ? null : judgeReads(got2);
+      if (!v2 || v2.status === 'unchecked') { logger.warn(`[receiptOcr] 세운 뒤 다시 읽기 못 끝남 → 종전 거절 ${hash.slice(0, 8)}`); return { run: true, ...legacy }; }
+      if (v2.status === 'ok') {
+        const [x, y] = got2;
+        const solid = x.ocrUsable !== false && y.ocrUsable !== false && x.readableCount >= ROTATE_MIN_READABLE && y.readableCount >= ROTATE_MIN_READABLE && conflictingFields(x, y).length === 0;
+        if (!solid) { logger.info(`[receiptOcr] 세웠지만 읽기가 흔들려 거절 readable=${x.readableCount}/${y.readableCount} ${hash.slice(0, 8)}`); return finish({ ...reject('unreadable'), detail: { triedRotate: v.fix, shaky: true } }); }
+        logger.info(`[receiptOcr] 세움 rotated=${v.fix} ${prep.width}x${prep.height} ${hash.slice(0, 8)}`);
+        _cachePut(hash, { status: 'ok', rotated: v.fix, legacyReason: v.reason }, Date.now());
+        return { run: true, status: 'ok', rotated: v.fix, image: { base64: rot.buffer.toString('base64'), mime: rot.mime } };
+      }
+      // 세운 뒤에도 거절 — 이미 세웠으니 「세워서 다시」 문장은 쓰지 않는다(눕다/거꾸로 → 글자를 읽을 수 없어요)
+      const reason2 = (v2.reason === 'rotated' || v2.reason === 'upside_down') ? 'unreadable' : v2.reason;
+      logger.info(`[receiptOcr] 세운 뒤에도 거절 reason=${reason2} ${hash.slice(0, 8)}`);
+      return finish({ ...reject(reason2), detail: { ...(v2.detail || {}), triedRotate: v.fix } });
     }
     if (v.status === 'ok') return finish({ status: 'ok' });
     return unchecked(v.reason || 'ai_incomplete');
@@ -264,6 +322,6 @@ async function screen(raw, mime, opts = {}) {
 function _resetForTest() { _swCache = null; _verdictCache.clear(); _active = 0; _waiters.length = 0; }
 
 module.exports = {
-  screen, judgeReads, normalizeRead, conflictingFields, readSwitch, parseSwitch, prepareImage,
-  MESSAGES, UNCHECKED_MESSAGE, MIN_SHORT_SIDE, SETTING_KEY, DEADLINE_MS, _resetForTest,
+  screen, judgeReads, normalizeRead, conflictingFields, readSwitch, parseSwitch, prepareImage, rotateUpright, FIX_DEG, _setSharpForTest,
+  MESSAGES, UNCHECKED_MESSAGE, MIN_SHORT_SIDE, ROTATE_MIN_READABLE, SETTING_KEY, DEADLINE_MS, _resetForTest,
 };

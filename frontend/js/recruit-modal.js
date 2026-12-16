@@ -901,6 +901,8 @@
 #recruitModal .rcp-chip-rm{background:#B42318}
 #recruitModal .rcp-chip-new{background:#0F766E}
 #recruitModal .rcp-chip-unk{top:auto;bottom:3px;background:#B45309}
+/* ★ 결정 501 자동 세우기 — 서버가 눕거나 거꾸로 찍힌 영수증을 세워서 올렸다는 작은 표시(안내색 = 새 사진 칩과 같은 초록 계열 · 칸 폭 안에서 잘리지 않게 글자를 조금 줄임) */
+#recruitModal .rcp-chip-rot{top:auto;bottom:3px;left:2px;max-width:calc(100% - 4px);font-size:.44rem;padding:1px 3px;background:#047857}
 /* ★ 결정 501 — 글자 인식이 어려워 서버가 올리지 않은 사진: 썸네일 + 이유(기존 빨간 안내 .rcp-note.bad 와 같은 색) */
 #recruitModal .rcp-rejects{display:flex;flex-direction:column;gap:4px;margin-top:6px}
 #recruitModal .rcp-rej-h{font-size:.7rem;font-weight:800;color:#B42318}

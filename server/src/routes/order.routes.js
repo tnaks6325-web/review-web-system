@@ -2996,11 +2996,14 @@ router.post('/receipt-review-image', async (req, res, next) => {
     const ext = (mime.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
     let name = String(b.fileName || ('receipt_' + Date.now())).replace(/[\\/:*?"<>|]+/g, '_').slice(0, 120);
     if (!/\.[a-z0-9]+$/i.test(name)) name += '.' + ext;
-    const up = await drive.uploadFileBase64(raw, name, mime, folderId, { shareAnyone: false });
+    /* ★ 결정 501 자동 세우기: 서버가 돌려 세운 사진이면 **돌린 바이트**를 올린다(리뷰어는 세워진 사진을 받는다). 아니면 원본 그대로. */
+    const rotatedImg = ocrGate.run && ocrGate.status === 'ok' && ocrGate.image ? ocrGate.image : null;
+    const upBase64 = rotatedImg ? rotatedImg.base64 : raw, upMime = rotatedImg ? rotatedImg.mime : mime;
+    const up = await drive.uploadFileBase64(upBase64, name, upMime, folderId, { shareAnyone: false });
     // ★★ 주소(번호)를 돌려주기 **전에** 비공개 목록에 적는다 — 실패하면 올리기 실패(목록 밖 번호는 접수가 거절한다).
-    await require('../services/receiptPool.service').registerReceiptUpload(up.id, { source: `upload:${auth.who}`, mimeType: mime, by: auth.by });
+    await require('../services/receiptPool.service').registerReceiptUpload(up.id, { source: `upload:${auth.who}`, mimeType: upMime, by: auth.by });
     // 검수 결과 칸은 검수가 돈 경우에만(꺼짐 = 응답이 종전과 똑같다) — 모르는 칸을 무시하는 옛 화면은 그대로 동작한다.
-    res.json({ ok: true, id: up.id, ...(ocrGate.run ? { ocr: ocrGate.status === 'unchecked' ? { status: 'unchecked', reason: ocrGate.reason, message: ocrGate.message } : { status: 'ok' } } : {}) });
+    res.json({ ok: true, id: up.id, ...(ocrGate.run ? { ocr: ocrGate.status === 'unchecked' ? { status: 'unchecked', reason: ocrGate.reason, message: ocrGate.message } : { status: 'ok', ...(ocrGate.rotated ? { rotated: ocrGate.rotated } : {}) } } : {}) });
   } catch (err) {
     next(err);
   }

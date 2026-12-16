@@ -969,10 +969,11 @@ async function readBookingCapture(base64Data, mimeType = 'image/jpeg', opts = {}
 const RECEIPT_READ_PROMPT = `[네이버 영수증 리뷰 인증용 영수증 사진 판독]
 이 이미지는 네이버 MY플레이스 영수증 인증(OCR)에 쓸 영수증 사진이어야 합니다.
 화면에 실제로 읽히는 글자만 그대로 옮기세요. 추정하거나 고쳐 쓰지 말고, 안 읽히면 빈 문자열로 두세요.
-orientation 은 사진을 사람이 보는 그대로 두고 영수증 **글자**가 똑바른지 봅니다(사진이 가로로 찍혔어도 글자가 똑바르면 upright).
+orientation 은 영수증 **글자**의 방향입니다(사진이 가로로 찍혔어도 영수증 글자가 똑바로 서 있으면 upright). 먼저 영수증의 맨 위 끝(상호·가게 이름이 인쇄된 쪽)과 맨 아래 끝(합계·결제 정보 쪽)을 찾고, **맨 위 끝이 사진의 어느 가장자리에 가까운지**로 답합니다:
+ upright=사진의 위쪽 가장자리 · top_right=사진의 오른쪽 가장자리(영수증이 옆으로 누워 글자 줄이 세로로 흐름) · top_left=사진의 왼쪽 가장자리(옆으로 누움) · upside_down=사진의 아래쪽 가장자리(거꾸로).
 JSON 으로만 답하세요. ★ 한글을 \\uXXXX 같은 이스케이프로 쓰지 말고 읽은 글자 그대로 쓰세요(이스케이프로 쓰면 글자가 깨져 JSON 이 망가진다).
 {"isReceipt":true|false,
- "orientation":"upright|rotated_90|upside_down",
+ "orientation":"upright|top_right|top_left|upside_down",
  "storeName":"업체명","address":"업체 주소","phoneOrBizNo":"전화번호 또는 사업자등록번호",
  "payMethod":"결제 수단 정보","dateTime":"결제 일시","approvalNo":"결제 승인번호","amount":"결제 금액(숫자만)",
  "readableCount":0~7(위 7개 중 글자가 또렷이 읽힌 항목 수),

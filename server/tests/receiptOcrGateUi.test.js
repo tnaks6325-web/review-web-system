@@ -97,9 +97,32 @@ const file = (n, b) => ({ name: n, size: 3, lastModified: b, type: 'image/png', 
     t('★ 옛 서버·다른 오류(code 없음)는 종전처럼 bad(눌러 다시 올리기) — 거절 칸으로 오분류하지 않는다', st.adds.every(a => a.state === 'bad'), st.adds.map(a => a.state));
     t('종전 안내 문구 그대로(올리지 못했어요 — 그 사진을 눌러 다시 올리거나 ✕로 빼 주세요)', /2장을 올리지 못했어요 — 그 사진을 눌러 다시 올리거나 ✕로 빼 주세요\./.test(st.msg), st.msg);
   }
+  // ③-2 자동 세우기(ocr.rotated) — 서버가 눕거나 거꾸로 찍힌 영수증을 세워서 올렸다
+  {
+    const { c, mk } = ctxOf([
+      { status: 200, body: { ok: true, id: 'fake_receipt_upload_0011_abcdefghij', ocr: { status: 'ok', rotated: 270 } } },
+      { status: 200, body: { ok: true, id: 'fake_receipt_upload_0012_abcdefghij', ocr: { status: 'ok' } } },
+      { status: 200, body: { ok: true, id: 'fake_receipt_upload_0013_abcdefghij', ocr: { status: 'ok', rotated: 45 } } },
+    ]);
+    await vm.runInContext('_rcpPick', c)([file('lying.jpg', 21), file('plain.jpg', 22), file('weird.jpg', 23)]);
+    const st = vm.runInContext('_rcpState()', c);
+    const by = n => st.adds.find(a => a.name === n);
+    t('★ 세워서 올라간 사진 = state ok · rotated 270 · 일반 사진은 0 · 알 수 없는 각도(45)는 무시(0)', by('lying.jpg').state === 'ok' && by('lying.jpg').rotated === 270 && by('plain.jpg').rotated === 0 && by('weird.jpg').rotated === 0, st.adds.map(a => [a.name, a.rotated]));
+    const html = mk('rf_rcp_wrap').innerHTML;
+    t('★★ 화면: 세운 사진은 썸네일도 같은 각도로 돌려 보이고(transform:rotate(270deg)) 「자동으로 세웠어요」 표시가 1곳만', (html.match(/transform:rotate\(270deg\)/g) || []).length === 1 && (html.match(/>자동으로 세웠어요</g) || []).length === 1 && (html.match(/rcp-chip-rot/g) || []).length === 1, [(html.match(/자동으로 세웠어요/g) || []).length, (html.match(/rcp-chip-rot/g) || []).length]);
+    t('★ 반영 대상은 종전과 같다(올라간 3장 · 번호 3개)', vm.runInContext('_rcpTotals(_rcpState()).add', c) === 3);
+    const say = vm.runInContext('_rcpState().msg', c);
+    t('끝 안내에 「옆으로 누운 사진 1장은 자동으로 세웠어요」 + [영수증 반영] 안내(초록 = ok)', /옆으로 누운 사진 1장은 자동으로 세웠어요/.test(say) && /\[영수증 반영\]/.test(say) && vm.runInContext('_rcpState().kind', c) === 'ok', say);
+  }
+  {
+    const { c } = ctxOf([{ status: 200, body: { ok: true, id: 'fake_receipt_upload_0021_abcdefghij' } }]);   // 옛 서버(ocr 칸 없음)
+    await vm.runInContext('_rcpPick', c)([file('old.jpg', 31)]);
+    t('★ 옛 서버(ocr 칸 없음)는 표시 없이 종전 그대로(rotated 0 · 종전 안내)', vm.runInContext('_rcpState().adds[0].rotated', c) === 0 && /사진을 올렸어요 — \[영수증 반영\]을 눌러야 들어가요/.test(vm.runInContext('_rcpState().msg', c)));
+  }
   // ④ 정적
   t('★ 클릭: [data-rcprejx] 가 지우기(_rcpDropNew)로 이어진다 · 거절 줄 알림 role=alert', /\[data-rcprejx\]/.test(src) && /data-rcprejx="' \+ a\.key/.test(src) && /class="rcp-rejects" role="alert"/.test(src));
   t('★ 스타일: 거절 줄은 기존 빨간 안내(#FCA5A5 · #FEF2F2 · #B42318)와 같은 색 · 글자 줄바꿈(overflow-wrap:anywhere) · 칩 확인 못 함은 기존 칩 클래스', /\.rcp-rej\{[^}]*#FCA5A5[^}]*#FEF2F2/.test(css) && /\.rcp-rej-t\{[^}]*overflow-wrap:anywhere/.test(css) && /\.rcp-chip-unk\{/.test(css));
+  t('★ 스타일: 「자동으로 세웠어요」 칩(.rcp-chip-rot)은 칸 폭 안에서 잘리지 않게 폭 제한을 칸 전체로 · 아래쪽 · 기존 칩 클래스', /\.rcp-chip-rot\{[^}]*bottom:3px[^}]*max-width:calc\(100% - 4px\)/.test(css));
   t('★ 올리기 주소·성공 판정(res.ok && j.ok === true && j.id)은 종전 그대로', /if \(!resp\.ok \|\| j\.ok !== true \|\| !j\.id \|\| typeof j\.id !== "string"\) throw/.test(src));
   console.log(`\n✅ ${pass}개 통과\n`);
 })().catch(e => { console.error(e && e.stack || e); process.exit(1); });
