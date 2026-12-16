@@ -1193,7 +1193,7 @@ router.post('/settlement/visibility', authMiddleware, adminOrMasterMiddleware, a
   } catch (err) { next(err); }
 });
 
-// ══ 체험단 투입 완료 알림톡 업체 설정(결정 484 · migration 240) — 관리자·마스터만(정산 노출 설정과 같은 등급). ══
+// ══ 체험단 투입 완료 알림톡 업체 설정(결정 484 · migration 242) — 관리자·마스터만(정산 노출 설정과 같은 등급). ══
 //   받을 번호는 업체마다 여기서만 넣는다(인트라넷 값을 쓰지 않음). 시험 발송 = 담당자가 적은 번호로 같은 템플릿 한 번.
 const deployNotify = require('../services/workDeployNotify.service');
 router.get('/advertiser-notify/:advertiserId', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
@@ -2194,14 +2194,26 @@ router.post('/price-alerts/:id/resolve', authMiddleware, internalMiddleware, asy
   }
 });
 
+/* ★★ 결정 485(사용자 확정 Q6) — 영수증리뷰 공고의 날짜별 인원은 **참여 일정(receipt.schedule · 인트라넷 리뷰오더)이 정한다** — 이 조절 창(날짜별 계획·차수·상품 일건수)은 영수증 판정이 읽지 않아
+   「저장했는데 효과 없음」 막다른 길이 된다 → 열기·미리보기·저장·상품 일건수를 모두 같은 문장으로 거절한다(쓰기 0). 판정 = receiptPool.service.isReceiptPoolCampaign 하나(조회 실패 = 영수증 취급 = 막음).
+   ★ 다른 종류 공고는 이 줄을 지나도 아무것도 달라지지 않는다(false). */
+async function _receiptPlanLocked(req, res) {
+  let locked = false;
+  try { locked = await require('../services/receiptPool.service').isReceiptPoolCampaign(String(req.params.id)); } catch (_) { locked = true; }
+  if (!locked) return false;
+  res.status(409).json({ ok: false, code: 'plan_receipt_locked', error: '영수증리뷰는 날짜별 참여 건수를 일정으로 정해요 — 일정은 인트라넷 리뷰오더에서 고쳐 주세요. 이 창에서는 바꿀 수 없어요.' });
+  return true;
+}
 router.get('/campaigns/:id/daily-plan', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
+    if (await _receiptPlanLocked(req, res)) return;
     const { getPlanOverview } = require('../services/campaignPlan.service');
     res.json({ ok: true, ...(await getPlanOverview(String(req.params.id), { admin: req.admin })) });
   } catch (err) { if (!_cdpNotReady(res, err) && !_cdpFail(res, err)) next(err); }
 });
 router.post('/campaigns/:id/daily-plan', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
+    if (await _receiptPlanLocked(req, res)) return;
     const { savePlans, getPlanOverview } = require('../services/campaignPlan.service');
     const campaignId = String(req.params.id);
     const out = await savePlans(campaignId, req.body, _by(req));
@@ -2225,6 +2237,7 @@ router.post('/campaigns/:id/qna-move', authMiddleware, internalMiddleware, async
 /* 저장하지 않고 날짜별 예상 인원을 다시 계산(결정 182 — 조절 창이 바꾸는 즉시 보여준다). 쓰기 0건. */
 router.post('/campaigns/:id/daily-plan/preview', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
+    if (await _receiptPlanLocked(req, res)) return;
     const { previewPlanProjection } = require('../services/campaignPlan.service');
     res.json({ ok: true, ...(await previewPlanProjection(String(req.params.id), req.body)) });
   } catch (err) { if (!_cdpNotReady(res, err) && !_cdpFail(res, err)) next(err); }
@@ -2233,6 +2246,7 @@ router.post('/campaigns/:id/daily-plan/preview', authMiddleware, internalMiddlew
    권한 = 조절 창과 같은 내부 직원(사용자 확정 2026-11-06 「A」 — 차수·가격 고치기와 같은 급). 판정·쓰기는 campaignOptionDaily.service 한 곳. */
 router.post('/campaigns/:id/option-daily', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
+    if (await _receiptPlanLocked(req, res)) return;
     const campaignId = String(req.params.id);
     const out = await require('../services/campaignOptionDaily.service')
       .changeOptionDaily({ campaignId, body: req.body, actor: _by(req) });
@@ -2516,14 +2530,50 @@ router.get('/review-inspect/list', authMiddleware, _reInternal, async (req, res)
       reviewTypes = await require('../services/reviewTypeContext.service')
         .reviewTypeDetailsForTabs(items.map(it => ({ sheetId: it.sheet_id, tabName: it.tab_name })));
     } catch (_) { /* 표시 보조 — 목록을 죽이지 않는다 */ }
+    /* ★ 결정 492 — 「자동 반려됨」 카드: 반려는 제출이 없어 검수 줄(review_inspections)이 없다 → 링크 확인 기록에서 끼운다.
+         [의심＋불량] 목록(status=open)에서만 · 읽기 전용 · fail-soft(실패 = 카드만 안 보임, 목록은 그대로). 개수는 유형 집계에 더한다. */
+    let linkRejects = [], linkRejectTotal = 0, linkRejectTruncated = false;
+    if (status === 'open') {
+      try {
+        // ★ 카드는 상한(100)까지만 — **건수는 별도 COUNT**(전체)로 세고, 카드가 잘렸으면 truncated 에도 반영한다(길이를 건수로 더하지 않는다)
+        const rs = await require('../services/reviewLinkCapture.service')
+          .rejectListSummary(require('../db/pool'), { sheetId: sc.sheetId, tabName: sc.tabName, tabs });
+        linkRejects = rs.cards; linkRejectTotal = rs.total; linkRejectTruncated = rs.truncated;
+      } catch (e) { logger.warn(`[review-inspect] 링크 자동 반려 카드 조회 실패(무시): ${e.message}`); }
+    }
+    if (typeCounts && linkRejectTotal) {
+      typeCounts.link_reject = (Number(typeCounts.link_reject) || 0) + linkRejectTotal;
+      typeCounts.total = (Number(typeCounts.total) || 0) + linkRejectTotal;
+    }
     res.json({
-      ok: true, items, summary, openCount: summary.open, scoped: !!sc.scoped, reviewTypes,
-      limit, truncated: items.length >= limit,
+      ok: true, items: linkRejects.length ? items.concat(linkRejects) : items, summary, openCount: summary.open, scoped: !!sc.scoped, reviewTypes,
+      limit, truncated: items.length >= limit || linkRejectTruncated,
       ...(typeCounts ? { typeCounts } : {}),
     });
   } catch (err) {
     logger.warn(`[review-inspect] 목록 실패: ${err.message}`);
     res.status(500).json({ ok: false, error: '검수 목록을 불러오지 못했습니다.' });
+  }
+});
+
+/* ★ 결정 492 — 자동 반려된 링크의 캡처 한 장(직원 카드 썸네일). 반려 건만(30일 뒤 비워짐) · 스코프는 그 작업 기준 · 캐시 금지. */
+router.get('/review-link/:id/image', authMiddleware, _reInternal, async (req, res) => {
+  try {
+    const id = Number(req.params.id) || 0;
+    const pool = require('../db/pool');
+    const { rows } = await pool.query(`SELECT sheet_id, tab_name FROM review_link_checks WHERE id = $1 AND state = 'reject' LIMIT 1`, [id]);
+    if (!rows.length) return res.status(404).send('not found');
+    const role = _role(req);
+    if (role !== 'master' && role !== 'admin') {
+      const okc = await svc.canAccessTab({ role: 'staff', staffName: req.admin && req.admin.name, sheetId: rows[0].sheet_id, tabName: rows[0].tab_name });
+      if (!okc) return res.status(403).send('forbidden');
+    }
+    const buf = await require('../services/reviewLinkCapture.service').captureImage(pool, id);
+    if (!buf) return res.status(404).send('not found');
+    res.set('Cache-Control', 'private, no-store').type('image/jpeg').send(buf);
+  } catch (err) {
+    logger.warn(`[review-link] 캡처 이미지 실패: ${err.message}`);
+    res.status(500).send('error');
   }
 });
 

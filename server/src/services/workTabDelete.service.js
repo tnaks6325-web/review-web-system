@@ -53,6 +53,7 @@ const DELETE_TABLES = [
   'workdesk_participant_deletions',
   'review_submissions',
   'review_inspections',
+  'review_link_checks',            // 241 · 결정 492 — 리뷰 링크 자동 확인 기록(작업 줄에 매달린 기록 — 작업을 지우면 함께)
   'review_edit_requests',
   'review_report_links',
   'review_reminder_states',       // 발송이력은 FK CASCADE로 함께 삭제(160)

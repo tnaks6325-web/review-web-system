@@ -1847,6 +1847,13 @@ async function getCampaignDetail(req, res, next) {
                 gate = rcp.receiptAdminEditGate({ wo: full, sw, accepted: !!(items && items.length), role: req.admin && req.admin.role });
               } catch (e) { logger.warn(`[campaign/detail] 영수증 붙이기·빼기 열림 판정 실패(닫힘) camp=${id}: ${e.message}`); }
               receiptSpec = { ...receiptSpec, ...(items ? { items } : {}), admin_edit: gate.ok ? { ok: true } : { ok: false, reason: gate.reason, message: gate.error } };
+              /* ★ 결정 485(Q6) — 참여 일정은 이 창에서 **보기만**: 일정(receiptSpecForScreen 이 이미 실음)에 서버 한국 오늘 + 오늘·지난 날 참여 수를 더한다(읽기 전용 달력 재료).
+                 참여 수를 못 읽으면 칸을 싣지 않는다(화면은 건수만 보인다 — 모른다를 0 으로 꾸미지 않음). 고치는 입구는 이 응답 어디에도 없다. */
+              try {
+                const woFull = (await pool.query('SELECT id, product_options_json FROM work_orders WHERE id = $1', [wo.id])).rows[0];
+                const ss = woFull ? await rps.scheduleSnapshotForWorkOrder(pool, woFull) : null;
+                if (ss && ss.schedule && ss.schedule.length && ss.schedule_taken) receiptSpec = { ...receiptSpec, schedule_today: ss.schedule_today, schedule_taken: ss.schedule_taken };
+              } catch (e) { logger.warn(`[campaign/detail] 영수증 일정 참여 수 읽기 실패(건수만 보임) camp=${id}: ${e.message}`); }
             } catch (e) { logger.warn(`[campaign/detail] 영수증 사진 칸 재료 실패(칸 없음) camp=${id}: ${e.message}`); }
           }
         }
@@ -2165,6 +2172,13 @@ router.get('/:id/work-detail', detailLimiter, async (req, res, next) => {
       receiptSeat = null;
       logger.warn(`[campaign/work-detail] 영수증 배정 조회 실패 camp=${id}: ${e.message}`);
     }
+    /* ★ 결정 492 — 리뷰 링크 제출: 스위치가 켜져 있고(+환경변수) 영수증/예약 참여가 확정된 뒤에만 칸이 생긴다(없으면 구버전 화면과 같다 = 사진 길).
+         같은 참여건의 자동 반려 횟수도 서버가 실어 준다(새로고침해도 사진 길이 닫히지 않게). 실패 = 칸 없음(fail-open). */
+    let reviewLink = null;
+    if (isSubmitted && (receiptSeat || bookingSlot)) {
+      try { reviewLink = await require('../services/reviewLinkCapture.service').detailView(pool, { applicationId: app.id, kind: receiptSeat ? 'receipt' : 'booking' }); }
+      catch (_) { reviewLink = null; }
+    }
     let canChangeOption = validHold && options.length >= 2 && !qnaSlot && !bookingSlot && !receiptSeat;   // Q&A·예약은 상품 변경 없음(change-option 이 다시 막는다)
     if (canChangeOption) {
       try {
@@ -2230,6 +2244,7 @@ router.get('/:id/work-detail', detailLimiter, async (req, res, next) => {
       qnaSlot,               // ★ 결정 321: { date, visibility:'public'|'private', questionText, deadline } | null(Q&A 아님)
       bookingSlot,           // ★ 결정 409: { date, reviewDeadline, deadline, place, reservationDone, reservationNo, reviewDone } | null(예약 아님)
       receiptSeat,           // ★ 결정 434: { receiptNo, joinedDate, reviewDeadline(State/Notice), place, joined, reviewDone } | null(영수증리뷰 아님)
+      ...(reviewLink ? { reviewLink } : {}),   // ★ 결정 492: { on, rejects, photoAfter, kind, limitSec } — 없으면 링크 칸 없음(사진 길)
       qty,                   // ★ 결정 289 ③-나: { purchaseQty, amount, tiers:[{qty,status,remaining,buyMethod,payAmount}], canChange } | null(단계 없음)
       joinedDisplay: joinedView,   // ★ 결정 214: { title, thumbnailUrl } | null
       workDetail,                                                // HTML은 응답 직전 방어적 재정화
@@ -2507,7 +2522,21 @@ function _publicTierView(v) {
 const _RECEIPT_APPLY_MSG = {
   receipt_sold_out: '영수증이 모두 나갔어요 — 이 공고는 마감됐어요.',
   receipt_place_unknown: '매장 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.',
+  // ★ 결정 485 — 참여 일정(그날 참여 한도). 키 = 상태 엔진의 stateReason(사용자 확정 2026-12-14)
+  rest_day: '오늘은 참여일이 아니에요. 다음 참여일에 다시 와 주세요.',
+  receipt_day_full: '오늘 받을 수 있는 참여가 모두 찼어요 — 금일 완료예요. 다음 참여일에 다시 와 주세요.',
+  schedule_ended: '참여 일정이 모두 끝났어요.',
+  receipt_schedule_unknown: '참여 일정을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',
 };
+/** ★ 영수증 신청 거절 사유·문구 한 곳(결정 434 · 485) — 영수증이 아니면 호출하지 않는다. 열려 있으면 null.
+ *  · soft_full + receipt_schedule_unknown(결정 485): 일정을 못 읽음 = 닫힘 — 「영수증이 다 나간 것」과 문구가 다르다
+ *  · soft_full 그 밖: 영수증 다 나감 = 「마감」(결정 434) · 일정 상태(rest_day·receipt_day_full·schedule_ended): 서버 상태 사유 그대로 */
+function _receiptApplyRefusal(st) {
+  if (st.state === 'soft_full') return st.stateReason === 'receipt_schedule_unknown'
+    ? { reason: 'receipt_schedule_unknown', error: _RECEIPT_APPLY_MSG.receipt_schedule_unknown }
+    : { reason: 'receipt_sold_out', error: _RECEIPT_APPLY_MSG.receipt_sold_out };
+  return _RECEIPT_APPLY_MSG[st.stateReason] ? { reason: st.state, error: _RECEIPT_APPLY_MSG[st.stateReason] } : null;
+}
 const _BOOKING_DATE_MSG = {
   booking_date_required: '방문할 날짜를 먼저 골라 주세요.',
   booking_date_invalid: '날짜를 읽지 못했어요. 새로고침 후 다시 골라 주세요.',
@@ -2651,6 +2680,12 @@ async function _applyParticipation(req, res, next, campPre) {
     }
     const countsMap = await fetchCampaignCounts(client, [id], now);
     const stateCounts = await _withFreshTableTodayFilled(client, camp, countsMap.get(id), now);
+    /* ★ 결정 485(PR #1956 리뷰 ①) — 영수증 공고인데 남은 영수증 조회가 실패했으면(재료 null) 참여 일정(그날 한도)도 상태 엔진에 못 간다 →
+         일반 정원으로 떨어져 한도를 넘겨 영수증을 내주게 된다. 잠금 안 신선 재집계가 알 수 없으면 닫는다(fail-closed · 영수증 한 장 점유 0 · 다시 시도하면 열린다). */
+    if (receiptApply && countsMap.get(id) && countsMap.get(id).receiptUnknown) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, reason: 'receipt_schedule_unknown', error: _RECEIPT_APPLY_MSG.receipt_schedule_unknown });
+    }
     const weekend = weekendPublicationState(camp, now, countsMap.get(id) && countsMap.get(id).plans);
     if (weekend.blocked) {
       await client.query('ROLLBACK');
@@ -2680,7 +2715,7 @@ async function _applyParticipation(req, res, next, campPre) {
     const st = computeCampaignState(camp, stateCounts, now, activeSchedule);
     if (st.state !== 'open') {
       await client.query('ROLLBACK');
-      if (receiptApply && st.state === 'soft_full') return res.status(409).json({ ok: false, reason: 'receipt_sold_out', state: st, error: _RECEIPT_APPLY_MSG.receipt_sold_out });   // ★ 결정 434 — 영수증 다 나감 = 「마감」
+      const rr = receiptApply && _receiptApplyRefusal(st); if (rr) return res.status(409).json({ ok: false, reason: rr.reason, state: st, error: rr.error });   // 영수증 거절 사유·문구 = _receiptApplyRefusal 하나
       return res.status(409).json({ ok: false, reason: st.state, state: st, error: '지금은 신청할 수 없습니다.' });
     }
     // ★★ 결정 259: 공고 전체 품절 멈춤 — 상태 엔진은 그대로 두고(하루 인원·앞날 예상 불변) **새 신청만** 여기서 막는다.

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * workDeployNotify.test.js — 체험단 투입 완료 알림톡 회귀가드 (결정 484 · migration 240)
+ * workDeployNotify.test.js — 체험단 투입 완료 알림톡 회귀가드 (결정 484 · migration 242)
  *   실행: node tests/workDeployNotify.test.js   (PGlite + 저장소 migrations + 흉내 공급자 · 실제 서비스/라우트)
  *
  *   [A] 판정(judgeTabDay) — 전원 구매 / 한 명 빠짐 / 오늘 줄 0 / 취소+보충 / 예약 전원·일부 / Q&A·영수증·블로그 제외 / 업체 연결 없음
@@ -401,8 +401,8 @@ const TPL = 'KA01TP-TEST-ID';
     const idx = fs.readFileSync(path.join(SERVER, 'index.js'), 'utf8');
     assert.ok(/'trackb_deploy_notify_sends'/.test(idx) && /'deploy_notify_enabled'/.test(idx) && /'notify_phone'/.test(idx));
   });
-  await ok('마이그레이션 240 은 더하기만(DROP·DELETE·UPDATE 없음)', async () => {
-    const m = fs.readFileSync(path.join(SERVER, 'migrations/240_work_deploy_notify.sql'), 'utf8').replace(/--.*$/gm, '');
+  await ok('마이그레이션 242 은 더하기만(DROP·DELETE·UPDATE 없음)', async () => {
+    const m = fs.readFileSync(path.join(SERVER, 'migrations/242_work_deploy_notify.sql'), 'utf8').replace(/--.*$/gm, '');
     assert.ok(!/\b(DROP|DELETE|TRUNCATE|UPDATE)\b/i.test(m));
   });
 

@@ -1450,9 +1450,11 @@ function _rfDeliveryDetailPayload() {
   const str = (id) => String(document.getElementById(id)?.value || "").trim();
   const realReviewFee = str("rf_delivery_real_review_fee");
   const emptyReviewFee = str("rf_delivery_empty_review_fee");
-  // 둘 다 비어 있으면 기존 단일 리뷰비를 유지한다. 한 칸만 적으면 빈 값을 그대로
-  // 보내 서버의 혼합 2종 검증이 저장을 막는다(빈 칸을 0원으로 바꾸지 않는다).
-  const hasDeliveryReviewFee = realReviewFee !== "" || emptyReviewFee !== "";
+  // ★ 혼합이면 **비어 있어도 보낸다** — 안 보내면 서버가 "구 화면"으로 읽어 검사를 건너뛰고, 별표(필수)인데
+  //   두 칸을 비운 채 저장돼 실배송·빈박스가 전부 한 칸 리뷰비(0원 포함)로 나갔다(2026-12-14 신고).
+  //   빈 값은 0원으로 바꾸지 않고 그대로 보내 서버의 혼합 2종 검증이 저장을 막는다.
+  //   혼합이 아닌데 값이 남아 있으면 비우라고 빈 배열을 보낸다(옛 값 잔류 방지).
+  const hasDeliveryReviewFee = base === "혼합" || realReviewFee !== "" || emptyReviewFee !== "";
   return {
     delivery_type_mix: base === "혼합"
       ? [{ type: "real", quantity: num("rf_delivery_real_count") },
@@ -4037,8 +4039,69 @@ function _rfRenderReceiptCard(spec) {
     + row("돈 방식", "<b>결제 없음</b> — 매장 비용은 업체 부담 · 리뷰어는 리뷰비만 받음")
     + row("영수증", `<b>${Number(spec.total) || 0}장</b> = 모집 ${Number(spec.total) || 0}명 <span style="color:#64748B">(참여하는 순간 한 장씩 자동 배정)</span>`)
     + row("리뷰 기한", `참여한 날 + ${Number(spec.reviewDeadlineDays) || 3}일`)
+    + _rfScheduleRow(spec, row)   // ★ 결정 485(Q6) — 참여 일정(읽기 전용 달력 · 고치는 입구 없음)
     + warn
     + (_rcpEnabled(spec) ? '<div id="rf_rcp_wrap" class="rcp-wrap"></div>' : "");   // ★ 결정 459 — 영수증 사진 칸(관리자 창 · 서버가 admin_edit 를 내렸을 때만)
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════════════
+   ★★★ 결정 485(사용자 확정 2026-12-14 Q6) — 영수증리뷰 **참여 일정 · 읽기 전용 달력**(관리자 공고 창).
+   · 재료 = 서버가 준 receiptSpec.schedule([{date,count}]) · schedule_today(서버 한국 오늘) · schedule_taken({날짜:참여 수} — 오늘·지난 날만). 이 화면은 날짜·참여 수를 **새로 세지 않는다**(판정 사본 0).
+   · ★ 고치는 입구가 없다 — 칸에 입력·단추·링크 0(div 만). 일정은 인트라넷 리뷰오더에서만 고친다(리뷰웹 어느 길로도 못 고침). 일정이 없으면(옛 오더·종전 동작) 칸 자체를 그리지 않는다.
+   · 모양 = 시안 ⑥(사용자 「좋다」 확정): 일정 날 = 파란 칸 + 「N건」 · 오늘 = 파란 동그라미 숫자 + 「참여/한도」 · 지난 날 = 회색 + 자물쇠 + 「참여/한도」. 한 달 단위로 쌓아 보인다(월 이동 없음 — 읽기 전용이라 한눈에).
+   ═══════════════════════════════════════════════════════════════════════════════════ */
+function _rfSchedCss() {
+  if (document.getElementById("rfSchedCss")) return;
+  const st = document.createElement("style");
+  st.id = "rfSchedCss";
+  st.textContent = ".rsc{display:grid;gap:6px;max-width:420px;padding:8px;border:.5px solid #e5e7eb;border-radius:10px;background:#f7f8fa;font-size:13px;color:#1c1c1e}"
+    + ".rsc-m{font-weight:600;font-size:13px}.rsc-g{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;min-width:0}"
+    + ".rsc-dow{text-align:center;font-size:11px;line-height:18px;color:#6b7280}.rsc-dow.s{color:#d92d20}.rsc-dow.t{color:#0066cc}"
+    + ".rsc-b{height:38px}.rsc-c{position:relative;height:38px;min-width:0;border-radius:7px;background:#fff;box-shadow:0 0 0 .5px #d1d5db;display:flex;flex-direction:column;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}"
+    + ".rsc-c .n{display:grid;place-items:center;min-width:16px;height:16px;border-radius:8px;font-size:12px;line-height:16px;padding:0 2px}"
+    + ".rsc-c .k{font-size:11px;font-weight:600;line-height:13px;white-space:nowrap}"
+    + ".rsc-c.on{background:#007aff;color:#fff;box-shadow:0 1px 2px rgba(0,60,140,.35)}"
+    + ".rsc-c.today .n{box-shadow:inset 0 0 0 1.5px #007aff;color:#0066cc;font-weight:700}.rsc-c.on.today .n{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.9);color:#fff}"
+    + ".rsc-c.past{background:transparent;box-shadow:none;color:#9ca3af}.rsc-c.past.on{background:#e8e8ed;color:#4b5563}"
+    + ".rsc-c .lk{position:absolute;right:3px;top:3px;width:9px;height:9px;color:#6b7280}"
+    + ".rsc-sum{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}.rsc-sum .t{color:#0066cc}"
+    + ".rsc-note{margin:0;font-size:11px;line-height:1.45;color:#6b7280}.rsc-note b{color:#1c1c1e}"
+    + "@media(max-width:480px){.rsc-c,.rsc-b{height:36px}}";
+  document.head.appendChild(st);
+}
+function _rfScheduleRow(spec, row) {
+  const list = spec && Array.isArray(spec.schedule) ? spec.schedule.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(String(x.date)) && Number(x.count) > 0) : [];
+  if (!list.length) return "";   // 일정 없음 = 종전 동작(칸을 그리지 않는다) · 옛 서버(칸 없음)도 같다
+  _rfSchedCss();
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(spec.schedule_today || "")) ? String(spec.schedule_today) : "";
+  const taken = spec.schedule_taken && typeof spec.schedule_taken === "object" ? spec.schedule_taken : null;   // null = 참여 수를 모름(건수만 보인다)
+  const cnt = {}; list.forEach(x => { cnt[x.date] = Number(x.count); });
+  const months = [...new Set(list.map(x => x.date.slice(0, 7)))].slice(0, 6);
+  const more = list.filter(x => !months.includes(x.date.slice(0, 7)));
+  const lock = '<svg class="lk" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="5.2" width="8" height="5.6" rx="1.4" fill="currentColor"/><path d="M4 5.2V3.8a2 2 0 0 1 4 0v1.4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
+  const dow = ["일", "월", "화", "수", "목", "금", "토"];
+  let cal = "";
+  months.forEach(ym => {
+    const [yy, mm] = ym.split("-").map(Number);
+    const first = new Date(Date.UTC(yy, mm - 1, 1)).getUTCDay(), days = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+    let g = dow.map((d, i) => `<div class="rsc-dow${i === 0 ? " s" : i === 6 ? " t" : ""}">${d}</div>`).join("");
+    for (let i = 0; i < first; i++) g += '<div class="rsc-b"></div>';
+    for (let d = 1; d <= days; d++) {
+      const ymd = `${ym}-${String(d).padStart(2, "0")}`, c = cnt[ymd];
+      const past = !!today && ymd < today, isToday = !!today && ymd === today;
+      const tk = taken && (past || isToday) && c ? (Number(taken[ymd]) || 0) : null;
+      const k = c ? (tk !== null ? `${tk}/${c}` : `${c}건`) : "";
+      g += `<div class="rsc-c${c ? " on" : ""}${past ? " past" : ""}${isToday ? " today" : ""}" title="${c ? `${yy}년 ${mm}월 ${d}일 · 그날 ${c}건까지${tk !== null ? ` · 참여 ${tk}건` : ""}` : ""}"><span class="n">${d}</span>${k ? `<span class="k">${k}</span>` : ""}${past && c ? lock : ""}</div>`;
+    }
+    cal += `<div class="rsc-m">${yy}년 ${mm}월</div><div class="rsc-g">${g}</div>`;
+  });
+  const total = list.reduce((a, x) => a + Number(x.count), 0);
+  const todayCap = today && cnt[today] ? cnt[today] : 0;
+  const sum = `합계 ${total}건 · ${list.length}일` + (todayCap && taken ? ` <span class="t">· 오늘 참여 ${Number(taken[today]) || 0} / ${todayCap}</span>` : "");
+  const tail = more.length ? `<div class="rsc-note">이 밖의 일정 ${more.length}일: ${more.map(x => `${x.date.slice(5).replace("-", "/")} ${x.count}건`).join(" · ")}</div>` : "";
+  const html = `<div class="rsc" role="group" aria-label="참여 일정 (보기만)">${cal}<div class="rsc-sum">${sum}</div>${tail}`
+    + '<p class="rsc-note"><b>일정은 인트라넷 리뷰오더에서 고쳐 주세요</b> · 보기만 · 일정에 있는 날만 참여를 받고, 건수가 차면 그날은 닫혀요. 못 채운 건수는 다음 날로 넘어가지 않아요.</p></div>';
+  return row("참여 일정", html);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════════════
@@ -7285,7 +7348,8 @@ function _buildCardPreviewData() {
     channel: v("rf_channel"),
     channel_custom: v("rf_channel_custom"),
     delivery_type: v("rf_delivery_type"),
-    delivery_review_fee_mix: _rfDeliveryDetailPayload().delivery_review_fee_mix || [],
+    // 미리보기는 비어 있는 칸을 0원으로 보여주지 않는다(저장 때는 서버가 막는다) — 입력된 유형만 싣는다
+    delivery_review_fee_mix: (_rfDeliveryDetailPayload().delivery_review_fee_mix || []).filter(r => r && String(r.reviewFee) !== ""),
     cashReceiptRequired: !!document.getElementById("rf_cash_receipt_required")?.checked,
     // ★ 082: 구간을 켰으면 카드 미리보기도 **오늘 적용 금액**을 보여준다(서버 목록 응답과 같은 규칙)
     review_fee: _feePreviewToday(Number(v("rf_review_fee")) || 0),

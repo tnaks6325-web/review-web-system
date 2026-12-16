@@ -2134,12 +2134,13 @@ async function _doAdminSearch() {
     // phone8 파라미터 없이 호출 → 동명이인 전체 결과
     const data    = await gasGet({ action: "searchAll", query: q });
     stopProgress();
-    const results = data.results || [];
+    if (_searchFailed(data)) { _showSearchFail(data, _doAdminSearch); return; }   // ★ 결정 497 — 실패를 「참여 내역 없음」으로 접지 않고 캐시에도 넣지 않는다
+    const results = data.results;
     _setCachedSearch(qKey, results);
     results.length === 0 ? _showNoResult(false) : renderResults(results);
   } catch(err) {
     stopProgress();
-    showToast(_rvFail("검색하지 못했어요", err), "error");
+    _showSearchFail(err, _doAdminSearch);
   } finally {
     btn.disabled  = false;
     btn.innerHTML = '<i class="fas fa-search"></i> 조회';
@@ -3132,7 +3133,10 @@ async function doSearch() {
     if (phone8) searchParams.phone8 = phone8;
     const data    = await gasGet(searchParams);
     stopProgress();
-    const results    = data.results || [];
+    // ★ 결정 497 — gasGet 은 끊김·시간 초과·서버 오류·로그인 만료에도 던지지 않고 {ok:false,error} 를 돌려준다.
+    //   종전에는 results 가 없으니 빈 목록으로 보고 「아직 참여 내역이 없습니다」를 띄우고, 그 빈 결과를 5분 캐시에까지 넣었다(점검 2026-12-04).
+    if (_searchFailed(data)) { _showSearchFail(data, doSearch); return; }
+    const results    = data.results;
     const wasExpired = !!data.wasExpired; // ★ 인덱스 만료 후 재빌드 여부
 
     // ★ wasExpired 시 캐시 저장 안 함 (재빌드 직후라 재검색 유도)
@@ -3145,18 +3149,44 @@ async function doSearch() {
     }
   } catch (err) {
     stopProgress();
-    const emsg = err.message || "";
-    if (emsg === "요청 시간 초과" || emsg.includes("timeout") || emsg.includes("Timeout")) {
-      // ★ 타임아웃 → 서버 응답 지연 (동기화 중일 수 있음) → 짧은 자동 재시도
-      _showTimeoutRetry();
-      showToast("⏱ 서버 응답이 느립니다. 자동으로 다시 검색합니다.", "warning", 4000);
-    } else if (emsg.includes("fetch") || emsg.includes("Failed to fetch") || emsg.includes("NetworkError")) {
-      showToast("❌ 네트워크 오류 — GAS URL을 확인하거나 잠시 후 재시도하세요.", "error");
-    } else {
-      showToast("❌ 검색 오류: " + emsg.substring(0, 100), "error");
-    }
+    _showSearchFail(err, doSearch);   // ★ 결정 497 — 개발자 말(「GAS URL을 확인…」·영어 원문) 대신 쉬운 말 한 벌
     if (!APP_CONFIG.GAS_WEB_APP_URL) show("gasNotSet");
   }
+}
+
+/* ★ 결정 497 — 참여 내역 검색 실패 = 「불러오지 못했어요」 + [다시 검색] (「아직 참여 내역이 없습니다」로 위장 금지 · 캐시 금지).
+ *   gasGet 은 실패에도 던지지 않는다({ok:false, error, networkError|timeout|badResponse}) — 결과 배열이 없으면 실패다.
+ *   문장 = _rvFail(결정 473 · 원래 코드 숨김) · 안내는 가운데 창(showToast error → apiErrorDialog) + 화면 자리에도 실패 표시. */
+function _searchFailed(data) { return !data || typeof data !== "object" || data.ok === false || !Array.isArray(data.results); }
+function _showSearchFail(src, retry) {
+  cancelAutoRetry();
+  const view = document.getElementById("noResultView");
+  const msgEl = document.getElementById("noResultMsg");
+  const subEl = document.getElementById("noResultSub");
+  const notice = document.getElementById("indexRebuildNotice");
+  const why = _rvFail("", src, "잠시 후 다시 시도해 주세요.");
+  if (msgEl) msgEl.textContent = "참여 내역을 불러오지 못했어요";
+  if (subEl) subEl.textContent = why;
+  if (notice) notice.style.display = "none";
+  const ic = view && view.querySelector(":scope > i");
+  if (ic) ic.className = "fas fa-exclamation-circle";
+  let btn = document.getElementById("searchFailRetry");
+  if (!btn && view) {
+    btn = document.createElement("button");
+    btn.id = "searchFailRetry"; btn.type = "button"; btn.className = "btn-primary search-fail-retry";
+    btn.innerHTML = '<i class="fas fa-redo" aria-hidden="true"></i> 다시 검색';
+    btn.addEventListener("click", () => { _searchFailReset(); hide("noResultView"); (btn._retry || doSearch)(); });
+    if (subEl) subEl.after(btn); else view.appendChild(btn);
+  }
+  if (btn) { btn.hidden = false; btn._retry = typeof retry === "function" ? retry : doSearch; }
+  hide("resultsSection");
+  show("noResultView");
+  showToast(_rvFail("참여 내역을 불러오지 못했어요", src), "error");
+}
+/** 실패 표시를 걷는다(정상 「없음」·결과 화면으로 돌아갈 때) */
+function _searchFailReset() {
+  const btn = document.getElementById("searchFailRetry"); if (btn) btn.hidden = true;
+  const ic = document.querySelector("#noResultView > i"); if (ic) ic.className = "fas fa-clipboard-list";
 }
 
 /* ── 인덱스 만료 안내 & 자동 재시도 ── */
@@ -3181,6 +3211,7 @@ function _showTimeoutRetry() {
 }
 
 function _showNoResult(wasExpired) {
+  _searchFailReset();   // ★ 결정 497 — 앞선 실패 표시(아이콘·[다시 검색])를 걷는다
   // 기본 메시지 초기화
   const msgEl  = document.getElementById("noResultMsg");
   const subEl  = document.getElementById("noResultSub");
@@ -6475,9 +6506,9 @@ function initOrderFormMode() {
   //     관리자 브라우저에 남아 있던 세션의 계좌번호·예금주가 미리보기 화면에 찍힐 수 있다(PII 노출).
   if (!_PREVIEW_MODE) {
     if (_EMBED_CTX) {
-      _loadOrderIdentityContext().catch(e => {
-        showToast(_rvFail("", e, "참여 명의를 확인하지 못했습니다."), "error");
-      });
+      // ★ 결정 491 — 이 응답이 오면 「저장된 배송정보」·「지난 주문」·주소 칩·「내정보에서 선택」이 수취인 아래·주소 칸 위에 한꺼번에 끼어든다.
+      //   가림 목록에 없으면 다른 안내보다 늦게 올 때 가림이 풀린 뒤 끼어들어 주소 칸 아래 전체를 밀었다(가짜 서버 재현: +1.5초 → 틀 안 CLS 0.49).
+      _ofSettle.push(_ofLoadIdentityContext());
     }
     _prefillBankFromProfile().catch(e => console.warn("[bank prefill]", e.message));
 
@@ -6490,6 +6521,14 @@ function initOrderFormMode() {
   if (typeof _ofPhStart === "function") _ofPhStart();
 
   return true;
+}
+
+/** ★ 결정 491 — 참여 명의 응답(_loadOrderIdentityContext)을 부르고, 실패해도 던지지 않고(종전 토스트 그대로) 끝나는 약속을 돌려준다.
+ *  폼 본문 가림(_ofSettleHold)이 이 약속까지 기다리게 하려는 것 — 요청은 종전과 같은 한 번(메모이즈된 _identityContextPromise). */
+function _ofLoadIdentityContext() {
+  return _loadOrderIdentityContext().catch(e => {
+    showToast(_rvFail("", e, "참여 명의를 확인하지 못했습니다."), "error");
+  });
 }
 
 /** ★ 결정 473 — 구매양식 본문(#screenOrderForm main)을 안내 응답들이 정리될 때까지만(최대 2.5초) 가려 둔다 — 자리·높이는 그대로(visibility).

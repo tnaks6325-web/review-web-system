@@ -64,6 +64,7 @@ const { LEGACY_DELIVERY_VALUES, normalizeReviewType } = require('../utils/review
 const { normalizeReviewTypeMix } = require('../utils/reviewTypeMix');
 const { deliveryBaseType, parseDeliveryType, canonicalDeliveryValue, isCourierProxyDelivery } = require('../utils/deliveryType');
 const { normalizeDeliveryTypeMix } = require('../utils/deliveryTypeMix');
+const { normalizeDeliveryReviewFeeMix, validateDeliveryReviewFeeMix } = require('../utils/deliveryReviewFee');
 const { workKindForStore, isWorkKindReady, workKindNotReadyBody } = require('../utils/workKind');   // 099 — 체험단 종류(리뷰/블로그) · 결정 404 아직 준비 안 된 종류 거절
 // 양방향 동기화(결정 275) — 칸 목록·스위치·공유 저장 단일 출처
 const { SHARED_FIELDS } = require('../utils/sharedFields');
@@ -71,6 +72,7 @@ const { readBidirSwitch } = require('../utils/bidirSwitch');
 const { applySharedPatch } = require('../services/sharedPatch.service');
 const { assertWorkOrderQuota, syncWorkOrderRecruitTotal } = require('../services/linkedRecruitQuota.service');
 const { projectIntranetAdvertiser, ensureTabOwnership, ADVERTISER_NAME_CONFLICT } = require('../services/advertiserProjection.service');
+const { ensureSettlementLinkForWorkOrder } = require('../services/settlementAutoLink.service');
 const paybackLedgerFeed = require('../services/paybackLedgerFeed.service');
 
 // ═══════════════════════════════════════════════════════════
@@ -110,6 +112,7 @@ const INTAKE_EDITABLE_FIELDS = [
   'inflow_keyword', 'inflow_type', 'inflow_guide',
   'delivery_type', 'courier_proxy',
   'delivery_type_mix', 'recall_courier', 'recall_product',   // 135 — 회수·혼합 부속정보(가산적: 미전송이면 문장 파싱 폴백)
+  'delivery_review_fee_mix',   // 240 — 혼합 배송 유형별 리뷰비(접수·공고 프리필용 · 미전송이면 건드리지 않는다)
   'review_type', 'review_type_mix', 'recruit_count',
   'review_guide', 'special_notes', 'product_url', 'work_sheet_url', 'goods_cost_type',
   'work_manager',   // 작업담당(박세희/박은비/랜덤) — 065
@@ -311,6 +314,36 @@ function _recallFields(b, deliveryType) {
   };
 }
 
+/* ── 혼합 배송 유형별 리뷰비(240) ───────────────────────────────────────
+   ★★ 이 칸은 **접수 때 한 번 받아 공고 폼에 미리 채우는 재료**다. 공고가 만들어진 뒤의 정본은 공고(`recruit_campaigns.delivery_review_fee_mix`)이고,
+     입금관리는 공고·참여 시점 스냅숏만 읽는다. 그래서 양방향 공유 칸(`sharedFields`)에 넣지 않는다 —
+     넣으면 인트라넷에서 금액을 고치는 순간 진행 중인 공고 금액이 바뀌어 이미 참여한 분의 입금액 고정 문제를 새로 만든다
+     (유형별 리뷰비 공고는 한 칸 리뷰비 변경도 이미 거절한다: `campaignFeeChange.feeChangeBlockReason`).
+   ★ 판정·정규화는 `utils/deliveryReviewFee` 단일 출처(사본 0). 혼합이 아니면 빈 배열 — 옛 값이 다음 오더로 번지지 않게. */
+function _deliveryFeeMixState(b) {
+  return normalizeDeliveryReviewFeeMix(b ? b.delivery_review_fee_mix : undefined);
+}
+/** 보냈는데 쓸 수 없는 값(혼합인데 두 금액이 안 맞음 등)이면 사람이 읽는 문구, 아니면 null. 미전송은 통과(옛 인트라넷). */
+function _deliveryFeeMixError(b, deliveryType) {
+  const base = deliveryBaseType(deliveryType);
+  if (base !== '혼합') return null;
+  const st = _deliveryFeeMixState(b);
+  if (!st.provided) return null;
+  return validateDeliveryReviewFeeMix(base, st, { requireWhenMixed: true });
+}
+/** 새 오더 저장값(JSON 글자). 혼합이 아니거나 안 보냈으면 '[]'. */
+function _deliveryFeeMixJson(b, deliveryType) {
+  if (deliveryBaseType(deliveryType) !== '혼합') return '[]';
+  const st = _deliveryFeeMixState(b);
+  return JSON.stringify(st.provided && !st.error && st.mix ? st.mix : []);
+}
+/** 수정 저장값 — null = 유지(혼합인데 안 보냈다). 혼합이 아니면 '[]' 로 비운다. */
+function _deliveryFeeMixParam(b, deliveryType) {
+  if (deliveryBaseType(deliveryType) !== '혼합') return '[]';
+  const st = _deliveryFeeMixState(b);
+  return st.provided && !st.error && st.mix ? JSON.stringify(st.mix) : null;
+}
+
 function _courierProxyFromDelivery(deliveryType, courierProxy) {
   return _isCourierProxyDeliveryType(deliveryType) || _isTrue(courierProxy);
 }
@@ -387,8 +420,8 @@ async function _insertWorkOrder(b, createdBy, sourceContract) {
        intranet_advertiser_name, intranet_advertiser_contact, intranet_advertiser_business_number,
        status, created_by, work_kind, delivery_type_mix, recall_courier, recall_product,
        work_series_id, work_round, thumbnail_url, required_delivery_memo,
-       shipping_fee_type, shipping_fee, agreed_coupon)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,'submitted',$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,$52,$53)
+       shipping_fee_type, shipping_fee, agreed_coupon, delivery_review_fee_mix)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,'submitted',$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,$52,$53,$54)
      RETURNING *`,
     [
       _genOrderId(),
@@ -457,6 +490,7 @@ async function _insertWorkOrder(b, createdBy, sourceContract) {
       _shipCouponForStore(b).shipping_fee_type ?? '',
       _shipCouponForStore(b).shipping_fee ?? '',
       _shipCouponForStore(b).agreed_coupon ?? '',
+      _deliveryFeeMixJson(b, deliveryType),   // $54 ★ 240: 혼합 유형별 리뷰비(미전송·혼합 아님 = '[]')
     ]
   );
   return rows[0];
@@ -555,6 +589,10 @@ router.post('/intake', async (req, res, next) => {
 
     // ★★ 결정 420 Q2 — 영수증리뷰: 모집 인원·상품 인원 = 붙인 영수증 장수(저장 전 · 영수증 오더가 아니면 그대로).
     _followReceiptRecruit(b);
+    {   // ★ 결정 485 — 참여 일정(receipt.schedule) 모양이 틀리면 저장 전에 거절한다(영수증 오더만 · 일정 키가 없으면 종전 그대로)
+      const bad = _receiptScheduleShapeError(b.work_kind, b.product_options_json !== undefined ? _requestOptionsJson(b) : '');
+      if (bad) return res.status(400).json({ ok: false, code: bad.code, error: bad.message });
+    }
 
     // A matching retry returns the original work order. A different key or
     // version for the same source is intentionally not treated as a new order.
@@ -596,6 +634,12 @@ router.post('/intake', async (req, res, next) => {
         code: 'workboard_v2_disabled',
         error: '새 작업표 자동 규격은 현재 보류 중입니다. 기존 규격으로 다시 전송해 주세요.',
       });
+    }
+
+    {
+      // ★ 240 — 혼합인데 유형별 리뷰비가 깨져 오면 접수하지 않는다(조용히 '[]' 로 접어 0원이 되지 않게). 안 보낸 옛 인트라넷은 통과.
+      const feeMixError = _deliveryFeeMixError(b, _canonicalDeliveryType(b.delivery_type, b.courier_proxy));
+      if (feeMixError) return res.status(400).json({ ok: false, code: 'delivery_fee_mix_invalid', error: feeMixError });
     }
 
     let data;
@@ -691,6 +735,8 @@ function _sourceContentNextValues(b, derived) {
     ...(b.delivery_type_mix === undefined ? {} : { delivery_type_mix: _deliveryMixJson(b, derived.deliveryType) }),
     ...(b.recall_courier === undefined ? {} : { recall_courier: _recallFields(b, derived.deliveryType).courier }),
     ...(b.recall_product === undefined ? {} : { recall_product: _recallFields(b, derived.deliveryType).product }),
+    // ★ 240 혼합 유형별 리뷰비 — 보냈을 때만 비교한다(이 칸을 모르는 옛 인트라넷 payload 가 "바뀐 것" 으로 읽히지 않게 · 135 와 같은 규율).
+    ...(b.delivery_review_fee_mix === undefined ? {} : { delivery_review_fee_mix: _deliveryFeeMixJson(b, derived.deliveryType) }),
   };
 }
 
@@ -805,12 +851,13 @@ const SOURCE_FIELD_LABELS = {
   product_url: '상품 주소', work_sheet_url: '작업시트', goods_cost_type: '물건비',
   manager_name: '담당AE', work_manager: '작업담당', skip_weekends: '주말 제외',
   delivery_type_mix: '실배송·빈박스 건수', recall_courier: '회수 택배사', recall_product: '회수 상품명칭',
+  delivery_review_fee_mix: '실배송·빈박스 유형별 리뷰비',
   holidays: '휴무일', work_kind: '체험단 종류', thumbnail_url: '공고 썸네일', required_delivery_memo: '필수 배송메세지',
   shipping_fee_type: '배송비 조건', shipping_fee: '배송비 금액', agreed_coupon: '사전 협의 쿠폰',
 };
 const _sourceFieldLabel = column => SOURCE_FIELD_LABELS[column] || column;
 
-const _SOURCE_JSON_COLUMNS = new Set(['product_options_json', 'guide_images', 'review_type_mix', 'delivery_type_mix', 'holidays']);
+const _SOURCE_JSON_COLUMNS = new Set(['product_options_json', 'guide_images', 'review_type_mix', 'delivery_type_mix', 'delivery_review_fee_mix', 'holidays']);
 
 // 표기 차이(키 순서·공백·NULL/빈문자·DATE 객체)로 "바뀌었다"고 오판하지 않게 값을 맞춘다.
 function _sourceCanonicalJson(value) {
@@ -988,7 +1035,55 @@ function _receiptLockedFields(cur, b, optionsJson, opts) {
   for (const k of ['recruit_count', 'pay_amount', 'work_kind']) if (b[k] !== undefined) next[k] = b[k];
   if (optionsJson !== undefined) next.product_options_json = optionsJson;
   const r = require('../utils/receiptPool').receiptAppendDecision(cur, next, opts);
-  return { fields, receipt: r.locked, invalid: r.invalid, append: r.append, remove: r.remove, from: r.fromTotal, to: r.toTotal, candidates: opts && Array.isArray(opts.unassignedFileIds) ? opts.unassignedFileIds : null };
+  return { fields, receipt: r.locked, invalid: r.invalid, append: r.append, remove: r.remove, scheduleLock: r.scheduleLock || null, from: r.fromTotal, to: r.toTotal, candidates: opts && Array.isArray(opts.unassignedFileIds) ? opts.unassignedFileIds : null };
+}
+/* ═══ ★★ 결정 485 — 영수증 참여 일정(receipt.schedule) 수정 입구 ═══
+   일정을 고칠 수 있는 입구는 **인트라넷 원본 수정(PUT /intake/source) 하나**다(사용자 확정 Q6 — 리뷰웹 옛 수정·관리자 수정·영수증 붙이기는 일정이 바뀌면 receipt_shape 잠금).
+   판정 = `receiptSchedule.scheduleChangeDecision`(단일 출처 · `receiptAppendDecision` 이 옵트인으로 부른다) · 오늘·지난 날 참여 수는 **잠근 뒤 다시 읽는다**(아래 훅 / 공유 저장). */
+function _kstTodayYmd(now = new Date()) { return new Date(now.getTime() + 9 * 3600000).toISOString().slice(0, 10); }
+/** 새 일정 모양 검사(새 오더·원본 수정 입구) — 영수증 오더가 아니거나 일정 키가 없으면 null. 틀리면 { code, message }. */
+function _receiptScheduleShapeError(workKind, optionsJson) {
+  if (!require('../utils/workKind').isReceiptKind(workKind) || !optionsJson) return null;
+  const RS = require('../utils/receiptSchedule');
+  const raw = RS.readScheduleRaw(optionsJson);
+  if (!raw.found || raw.raw === undefined) return null;
+  const n = RS.normalizeSchedule(raw.raw);
+  return n.blockers[0] || null;
+}
+/** 일정 수정 판정 재료(잠그기 전 미리 읽기 — 빠른 거절용). 일정이 안 바뀌면 DB 를 읽지 않는다. 못 읽으면 takenToday null(오늘 칸 변경만 잠금 — fail-closed). */
+async function _scheduleEditOpts(current, optionsJson) {
+  const today = _kstTodayYmd();
+  if (!require('../utils/receiptSchedule').scheduleKeyDiffers(current.product_options_json, optionsJson)) return { today, takenToday: 0, takenByDate: {} };
+  try {
+    const m = await require('../services/receiptPool.service').scheduleTakenByDate(pool, [current.id], today);
+    const t = m.get(String(current.id)) || {};
+    return { today, takenToday: Number(t[today]) || 0, takenByDate: t };
+  } catch (e) {
+    logger.warn(`[order/receipt-schedule] 오늘 참여 수 미리 읽기 실패(오늘 칸 변경은 잠금) wo=${current.id}: ${e.message}`);
+    return { today, takenToday: null, takenByDate: null };
+  }
+}
+/** 일정 변경 저장의 **잠근 뒤** 재확인 훅(`_sourceUpdateWithManagerRepair` 의 beforeUpdate — L1 → 오더 행 뒤). 던지면 통째로 ROLLBACK(쓰기 0 · 원본 번호 그대로). */
+function _scheduleBeforeUpdate(nextOptionsJson) {
+  return async (client, locked) => {
+    const RS = require('../utils/receiptSchedule');
+    const curList = RS.normalizeSchedule(RS.readScheduleRaw(locked.product_options_json).raw).list;
+    const nextList = RS.normalizeSchedule(RS.readScheduleRaw(nextOptionsJson).raw).list;
+    let lt;
+    try { lt = await require('../services/receiptPool.service').lockedScheduleTakenInTx(client, { workOrderId: locked.id }); }
+    catch (e) {
+      logger.warn(`[order/receipt-schedule] 잠근 뒤 참여 수 읽기 실패(통째로 거절) wo=${locked.id}: ${e.message}`);
+      throw Object.assign(new Error('receipt_schedule_unreadable'), { scheduleLock: { reason: 'unreadable', date: _kstTodayYmd(), taken: null, error: RS.LOCK_MESSAGES.unreadable } });
+    }
+    const d = RS.scheduleChangeDecision(curList, nextList, { today: lt.today, takenToday: Number(lt.takenByDate[lt.today]) || 0, takenByDate: lt.takenByDate });
+    if (!d.ok) throw Object.assign(new Error('receipt_schedule_locked'), { scheduleLock: d });
+  };
+}
+/** 훅 둘을 차례로(앞이 던지면 뒤는 안 돈다). 하나도 없으면 null(종전 바이트 그대로). */
+function _chainBefore(...fns) {
+  const list = fns.filter(Boolean);
+  if (!list.length) return null;
+  return async (client, locked) => { for (const f of list) await f(client, locked); };
 }
 function _receiptLockBody(cur, lk, { pending = false } = {}) {
   const { receiptLockMessage } = require('../utils/receiptPool');
@@ -1017,7 +1112,10 @@ function _withNewReceipts(currentJson, nextJson) {
     const nxt = JSON.parse(typeof nextJson === 'string' ? nextJson : JSON.stringify(nextJson));
     const ci = cur.findIndex(p => p && typeof p === 'object' && !p.closed), ni = nxt.findIndex(p => p && typeof p === 'object' && !p.closed);
     if (ci < 0 || ni < 0) return null;
-    cur[ci] = { ...cur[ci], receipt: { ...(cur[ci].receipt || {}), receipts: nxt[ni].receipt.receipts }, base: { ...(cur[ci].base || {}), count: nxt[ni].base && nxt[ni].base.count } };
+    const _recv = { ...(cur[ci].receipt || {}), receipts: nxt[ni].receipt.receipts };
+    // ★ 결정 485 — 일정은 영수증 말고 「잠긴 칸」 비교에서 뺀다(일정 변경은 일정 판정이 따로 본다 — 붙이기·빼기와 같은 저장에 섞여도 영수증 목록만 맞춘 비교가 되게)
+    if (Object.prototype.hasOwnProperty.call(nxt[ni].receipt, 'schedule')) _recv.schedule = nxt[ni].receipt.schedule; else delete _recv.schedule;
+    cur[ci] = { ...cur[ci], receipt: _recv, base: { ...(cur[ci].base || {}), count: nxt[ni].base && nxt[ni].base.count } };
     return JSON.stringify(cur);
   } catch (_) { return null; }
 }
@@ -1061,6 +1159,8 @@ async function _receiptAppendStep({ current, b, optionsJson, lk }) {
     try {
       state.sync = await require('../services/linkedRecruitQuota.service').syncWorkOrderRecruitTotalInTx(client, { workOrderId: locked.id, recruitTotal: total, lockedScope: null });
     } catch (e) {
+      // ★ 결정 488 — 「인원을 나눌 모집 중 상품이 없다」는 실제 원인을 말한다(종전엔 이것까지 「작업표 줄 수가 영수증 장수와 안 맞는다」로 뭉갰다). 코드는 receipt_ 접두 유지(인트라넷이 접두로 읽는다).
+      if (e && e.code === 'recruit_quota_no_active_option') throw new rps.ReceiptEditError('receipt_no_active_product', M.no_active_product, 409, { quota: e.code });
       if (e && /^recruit_quota_/.test(String(e.code || ''))) throw new rps.ReceiptEditError('receipt_table_mismatch', M.table_mismatch, 409, { quota: e.code });
       throw e;
     }
@@ -1084,6 +1184,7 @@ async function _receiptAppendStep({ current, b, optionsJson, lk }) {
 async function _receiptEditFail(e, res, sourceReviewOrderId, source) {
   if (e && e.receiptRace) return await _sourceRevisionRaceResponse(res, sourceReviewOrderId, source);
   if (e && e.receiptEdit) return res.status(e.status || 409).json({ ok: false, code: e.code, error: e.message, ...(e.extra || {}) });
+  if (e && e.scheduleLock) return res.status(409).json(require('../utils/receiptSchedule').scheduleLockBody(e.scheduleLock, e.workOrderId ? { work_order_id: e.workOrderId } : {}));   // ★ 결정 485 — 잠근 뒤 재확인이 일정 변경을 거절
   return null;
 }
 /** 커밋 뒤 — 작업표 장부 다시 만들기(실패는 경고만 · 덧붙이기·빼기는 이미 확정) + 응답에 싣는 사람이 읽는 안내(파일 번호 없음). */
@@ -1253,6 +1354,47 @@ async function _sourceRevisionRaceResponse(res, sourceReviewOrderId, source) {
     work_order_id: cur ? cur.id : null,
     source_revision: cur ? Number(cur.source_revision || 0) : null,
   });
+}
+
+/**
+ * ★★ 결정 489 — 인트라넷 원본 수정이 오더의 계약(sales_id·quote_id·contract_number)을 바꿨으면 **정산 연결도 따라가게** 한다.
+ *   「계약 후속 매칭」(부분 수정) · 전체 저장 · 양방향 저장 **세 저장 길 모두** 이 함수 하나를 부른다(사본 금지) —
+ *   한 길만 부르면 나머지 길로 붙인 계약은 연결이 안 생겨 사람이 손으로 메우게 된다.
+ * ★ 저장 **뒤에** 부른다 · fail-soft(절대 throw 없음 — 저장은 이미 끝났다) · 결과 코드를 응답 `settlement_link` 에 싣는다(가산).
+ * ★ 값은 저장 직후의 **DB 행**에서 읽는다(양방향 저장은 겹친 칸을 「나중 저장」으로 합치므로 요청 값이 그대로 저장됐다고 가정하지 않는다).
+ * ★ 계약이 안 바뀐 저장(안내 문구만 고침 등)은 건드리지 않는다 — 사람이 고친 연결을 매 저장마다 경고 로그로 흔들지 않는다.
+ * @param prev  저장 **전** 오더 행(current) · @returns 'linked'|'already'|'relinked'|'kept_existing'|'failed'|null(할 일 없음)
+ */
+async function _settlementLinkAfterSourceEdit(prev, reason) {
+  let client = null;
+  try {
+    /* ★ 같은 오더의 연결 보장은 **줄을 선다**(오더별 트랜잭션 잠금) — 잠금을 잡은 **뒤에** 저장된 행을 읽는다.
+       잠금 없이 읽으면 겹친 두 수정(A→B 와 B→C)에서 먼저 읽은 쪽이 늦게 써서 옛 계약(B)으로 되돌려 놓을 수 있다.
+       잠금 뒤에는 항상 「그 시점 DB 의 최신 계약」을 보므로 마지막 저장의 계약으로 수렴한다. */
+    client = await pool.connect();
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`settlement_link:${prev.id}`]);
+    const { rows } = await client.query(
+      `SELECT sales_id, quote_id, contract_number, linked_tab_sheet_id, linked_tab_name FROM work_orders WHERE id = $1`, [prev.id]);
+    const now = rows[0];
+    const t = v => String(v == null ? '' : v).trim();
+    let out = null;
+    if (now && (t(prev.sales_id) !== t(now.sales_id) || t(prev.quote_id) !== t(now.quote_id) || t(prev.contract_number) !== t(now.contract_number))) {
+      out = await ensureSettlementLinkForWorkOrder(client, {   // client = 이미 열린 트랜잭션 → 서비스가 SAVEPOINT 로 격리(실패해도 여기는 계속)
+        sheetId: now.linked_tab_sheet_id, tabName: now.linked_tab_name,
+        salesId: now.sales_id, quoteId: now.quote_id, contractNumber: now.contract_number,
+        prevSalesId: prev.sales_id, reason,
+      });
+    }
+    await client.query('COMMIT');
+    return out;
+  } catch (e) {
+    if (client) { try { await client.query('ROLLBACK'); } catch (_) { /* 이미 끊김 */ } }
+    logger.warn(`[order/source] 정산 연결 보장 실패(저장은 완료): ${e.message}`);
+    return 'failed';
+  } finally {
+    if (client) client.release();
+  }
 }
 
 /* ── 양방향 원본 수정(결정 275 · 3단계) ───────────────────────────────────────────────── */
@@ -1458,6 +1600,15 @@ async function _intakeSourceBidir(res, { b, source, current, optionsJson, delive
     return res.status(409).json({ ok: false, code: 'edit_base_required', work_order_id: current.id,
       error: '리뷰웹과 연결된 오더입니다. 수정 창을 닫고 다시 열어 주세요.' });
   }
+  /* ★★ 240 — 혼합 유형별 리뷰비는 **양방향 공유 칸이 아니다**(공고가 만들어진 뒤 정본은 공고 · 위 `_deliveryFeeMixJson` 주석).
+     공유 저장은 공유 칸만 읽으므로 이 칸이 바뀐 저장을 그냥 흘리면 **200 ok 인데 값이 버려진다**(135 부속정보와 같은 사고) →
+     값이 실제로 달라졌으면 409 로 "공고에서 고쳐 달라" 고 말한다. 같은 값 재전송·안 보낸 옛 창은 통과(fail-open). */
+  if (b.delivery_review_fee_mix !== undefined && deliveryBaseType(deliveryType) === '혼합'   // 혼합이 아니게 바뀐 저장은 옛 값이 남아도 쓰는 곳이 없다(공고·입금은 혼합일 때만 읽는다)
+      && _sourceCompareValue('delivery_review_fee_mix', _deliveryFeeMixJson(b, deliveryType))
+         !== _sourceCompareValue('delivery_review_fee_mix', current.delivery_review_fee_mix)) {
+    return res.status(409).json({ ok: false, code: 'delivery_fee_mix_locked', work_order_id: current.id,
+      error: '리뷰웹과 연결된 오더라 실배송·빈박스 유형별 리뷰비는 여기서 바꿀 수 없습니다. 리뷰웹시스템 모집공고에서 고쳐 주세요.' });
+  }
   const m = _sourceSharedMine(b, { optionsJson, deliveryType, courierProxy }, source);
   // 담당자 capability 가 있는 새 창만 공유 저장 본체에 담당자를 포함한다.
   // 이전 창의 전체 저장은 담당자 원장을 보존하고 아래 repair flag 로 같은 트랜잭션에서 좁게 되돌려 보낸다.
@@ -1513,6 +1664,8 @@ async function _intakeSourceBidir(res, { b, source, current, optionsJson, delive
     modeCapable: !!(bid && (bid.mode === 1 || bid.mode === true || bid.mode === '1')),
     // ★ 결정 392(R1): 구매수량 단계 고치기도 그것을 아는 창만(리뷰웹 판정 칸 qty_tiers_edit 를 받은 창 — 옛 창은 단계를 저장본으로 고정해 보낸다 · 보내면 종전 409)
     tiersCapable: !!(bid && (bid.tiers === 1 || bid.tiers === true || bid.tiers === '1')),
+    // ★ 결정 485: 영수증 참여 일정도 그것을 아는 창만(옛 창은 낡은 사본의 일정을 다시 보낸다 — 위에서 이미 기존 일정으로 바꿔 넣었다 · 일정이 바뀌면 이 표시가 있어야 고친다)
+    scheduleCapable: !!(bid && (bid.receipt_schedule === 1 || bid.receipt_schedule === true || bid.receipt_schedule === '1')),
     managerRepairValue: !_sourceManagerCapability(b) && _hasExplicitWorkManager(b) ? pickWorkManager(b) : undefined,
     preHook: _sourceRevisionPreHook(source),
     receiptRun: receiptRun && receiptRun.bidir ? receiptRun : null,   // ★ 결정 444(6b-2) — 영수증 덧붙이기·빼기는 같은 실행부를 공유 저장 트랜잭션 안에서 부른다
@@ -1529,6 +1682,10 @@ async function _intakeSourceBidir(res, { b, source, current, optionsJson, delive
   }
   if (out.status === 200 && out.body && !out.body.data) out.body.data = current;   // 인트라넷은 응답의 작업오더 ID 를 읽는다
   if (out.status === 200 && out.body && out.body.ok && receiptRun && receiptRun.bidir) Object.assign(out.body, await _receiptRunAfterCommit(receiptRun));   // 커밋 뒤 장부 다시 만들기 + 안내(실행 안 했으면 {})
+  if (out.status === 200 && out.body && out.body.ok && !out.body.idempotent) {   // ★ 결정 489 — 계약이 바뀐 저장이면 정산 연결도(결과는 응답에 가산)
+    const settlementLink = await _settlementLinkAfterSourceEdit(current, 'source_bidir');
+    if (settlementLink) out.body.settlement_link = settlementLink;
+  }
   const sent = res.status(out.status).json(out.body);
   _scheduleAutoManagerAfterSource(out, current, b);   // 결정 395 — 공유 저장이 작업담당을 랜덤으로 바꾼 경우만
   return sent;
@@ -1595,6 +1752,10 @@ async function _intakeSourceRevisionHandler(req, res, next) {
     }
     // ★★ 결정 420 Q2 — 영수증리뷰: 모집 인원·상품 인원 = 붙인 영수증 장수(옵션 읽기·잠금 비교 전).
     _followReceiptRecruit(b);
+    {   // ★ 결정 485 — 참여 일정(receipt.schedule) 모양이 틀리면 저장 전에 거절한다(영수증 오더만 · 일정 키가 없으면 종전 그대로)
+      const bad = _receiptScheduleShapeError(b.work_kind, b.product_options_json !== undefined ? _requestOptionsJson(b) : '');
+      if (bad) return res.status(400).json({ ok: false, code: bad.code, error: bad.message });
+    }
     try {
       assertSupportedWorkboardSchemaVersion(source.workboardSchemaVersion);
     } catch (err) {
@@ -1632,8 +1793,22 @@ async function _intakeSourceRevisionHandler(req, res, next) {
       if (err instanceof ProductOptionsError) return res.status(400).json({ ok: false, code: err.code, error: err.message });
       throw err;
     }
+    /* ★★ 결정 485 — 「모름 = 유지」: 일정 키가 없는 저장(일정을 모르는 옛 인트라넷)은 기존 일정을 지우지 않는다.
+       연결(bidir) 오더는 **새 창 표시(`bidir.receipt_schedule`)가 있는 창의 일정만** 받는다 — 표시 없는 옛 창이 낡은 사본의 일정을 보내도 무시하고 기존 일정을 보존한다.
+       빈 배열 = 「지움」(그래도 지난 날이 있으면 아래 판정이 잠근다). */
+    if (optionsJson && require('../utils/workKind').isReceiptKind(current.work_kind)) {
+      const _sb = (b.bidir && typeof b.bidir === 'object' && !Array.isArray(b.bidir)) ? b.bidir : null;
+      const _scheduleMark = !!(_sb && (_sb.receipt_schedule === 1 || _sb.receipt_schedule === true || _sb.receipt_schedule === '1'));
+      const carried = require('../utils/receiptSchedule').carryScheduleForward(current.product_options_json, optionsJson, { applyIncoming: _scheduleMark || current.bidir_state !== 'on' });
+      if (carried.kept) { optionsJson = carried.json; logger.info(`[order/receipt-schedule] ${current.id} 일정 키 없음/옛 창 — 기존 일정 유지`); }
+    }
     const deliveryType = _canonicalDeliveryType(b.delivery_type, b.courier_proxy);
     const courierProxy = _courierProxyFromDelivery(deliveryType, b.courier_proxy);
+    {
+      // ★ 240 — 접수와 같은 문(혼합인데 유형별 리뷰비가 깨져 왔으면 저장하지 않는다 · 안 보낸 옛 인트라넷은 통과).
+      const feeMixError = _deliveryFeeMixError(b, deliveryType);
+      if (feeMixError) return res.status(400).json({ ok: false, code: 'delivery_fee_mix_invalid', error: feeMixError });
+    }
 
     if (Number(current.workboard_schema_version || LEGACY_WORKBOARD_SCHEMA_VERSION) !== source.workboardSchemaVersion) {
       return res.status(409).json({ ok: false, code: 'workboard_schema_immutable', error: '작업표 규격은 원본 작업오더 생성 후 변경할 수 없습니다.', work_order_id: current.id });
@@ -1720,11 +1895,21 @@ async function _intakeSourceRevisionHandler(req, res, next) {
     /* ★★ 영수증리뷰(결정 438 · 완화 금지) — 영수증 묶음·작업표 줄이 깔린 오더는 매장 이름·리뷰 마감·이미 붙인 영수증·매장 구성을 원본에서 바꾸지 않는다
        (예약 잠금 바로 뒤 · 종류 바꾸기·작업담당·양방향 분기보다 **앞** — 연결 오더도 여기서 멈추고 원본 번호가 오르지 않는다 · 쓰기 0). */
     let receiptRun = null;   // ★ 결정 444(6b) — 영수증 덧붙이기·빼기 실행 준비(쓰기는 아래 원본 수정 트랜잭션 안에서)
+    let scheduleRun = null;  // ★ 결정 485 — 참여 일정을 바꾸는 저장의 「잠근 뒤 재확인」 훅(종전 길 전용 · 연결 오더는 공유 저장이 같은 판정을 한다)
     if (await _receiptPoolLocked(current)) {
-      let lk = _receiptLockedFields(current, b, optionsJson);
+      const _sched = await _scheduleEditOpts(current, optionsJson);   // 일정이 안 바뀌면 DB 를 읽지 않는다
+      let lk = _receiptLockedFields(current, b, optionsJson, { schedule: _sched });
       // 빼기 후보 = 「아직 아무에게도 안 간 영수증」 목록(후보일 뿐 — 실행부가 잠근 뒤 다시 읽는다). 조회 실패(null) = 빼기 잠금(fail-closed).
       if (lk.receipt.includes('receipts_removed') && !lk.fields.length) {
-        lk = _receiptLockedFields(current, b, optionsJson, { unassignedFileIds: await require('../services/receiptPool.service').unassignedFileIds(pool, current.id) });
+        lk = _receiptLockedFields(current, b, optionsJson, { unassignedFileIds: await require('../services/receiptPool.service').unassignedFileIds(pool, current.id), schedule: _sched });
+      }
+      /* ★★ 결정 485(사용자 확정 Q5) — 일정 변경이 잠겼으면 **전용 409**(code receipt_schedule_locked · reason · date · taken · 사람 문장 · 쓰기 0 · 원본 번호 그대로).
+         다른 잠금(매장 이름·마감 일수 등)이 같이 걸렸으면 종전 잠금 문장이 먼저다(일정 사유는 그것을 되돌린 뒤 다시 저장하면 나온다). */
+      if (lk.scheduleLock && !lk.fields.length && !lk.invalid.length && lk.receipt.every(k => k === 'schedule') && !_receiptHasChange(lk)) {
+        return res.status(409).json(require('../utils/receiptSchedule').scheduleLockBody(lk.scheduleLock, { work_order_id: current.id }));
+      }
+      if (!_receiptLockHit(lk) && require('../utils/receiptSchedule').scheduleKeyDiffers(current.product_options_json, optionsJson)) {
+        scheduleRun = { beforeUpdate: _scheduleBeforeUpdate(optionsJson), columns: new Set(['product_options_json']) };
       }
       /* ★★ 결정 459(A-4-3 · 스위치 receipt_admin_edit 가 켜진 동안만) — 영수증 목록이 요청에 실리는 저장인데 새 창 표시(bidir.receipts)가 없으면 거절한다.
          옛 창은 리뷰웹이 바꾼 영수증 목록을 따라오지 못한 사본으로 열려, 그대로 받으면 「관리자가 붙인 영수증을 조용히 뺀다」. 글 칸만 고친 저장·스위치 off 는 영향 0. */
@@ -1808,7 +1993,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
     // 접수 뒤에도 고칠 수 있는 칸(안내 문구·사진·이름)만 바뀐 요청이면 그 칸만 갱신한다.
     // 계약 후속 매칭(바뀐 내용 0)도 같은 경로다 — 잠긴 칸에는 어느 쪽도 손대지 못한다.
     // ★ 결정 444 — 영수증 덧붙이기·빼기가 판정을 통과했으면(receiptRun) 영수증 목록(상품 구성)·모집 인원은 이 저장이 바꾸는 칸이다(그 밖 잠긴 칸은 위 단계가 이미 막았다).
-    const _rcCols = receiptRun ? receiptRun.columns : null;
+    const _rcCols = receiptRun ? receiptRun.columns : (scheduleRun ? scheduleRun.columns : null);   // 결정 485 — 일정만 바꾸는 저장도 상품 구성 칸을 쓴다(잠근 뒤 재확인 훅이 지킨다)
     const blockedChanges = contentChanges.filter(column =>
       !_sourceEditAllowedAfterAccept(column, current, optionsJson) && !(_rcCols && _rcCols.has(column)));
     const partialEdit = contractMatchAllowed && blockedChanges.length === 0;
@@ -1892,7 +2077,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
       const managerValue = _hasExplicitWorkManager(b) ? pickWorkManager(b) : undefined;
       let matched;
       try {
-        ({ rows: matched } = await _sourceUpdateWithManagerRepair(sql, params, { current, managerValue, beforeUpdate: receiptRun ? receiptRun.beforeUpdate : null, afterUpdate: receiptRun ? receiptRun.afterUpdate : null }));
+        ({ rows: matched } = await _sourceUpdateWithManagerRepair(sql, params, { current, managerValue, beforeUpdate: _chainBefore(scheduleRun && scheduleRun.beforeUpdate, receiptRun && receiptRun.beforeUpdate), afterUpdate: receiptRun ? receiptRun.afterUpdate : null }));
       } catch (e) { const failed = await _receiptEditFail(e, res, sourceReviewOrderId, source); if (failed) return failed; throw e; }
       let linked = matched[0];
       // ★ 1단계: 읽은 뒤 그 사이 다른 요청이 번호를 올렸다 — 0행을 성공으로 접지 않는다(완화 금지).
@@ -1979,6 +2164,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
       }
       const contractOnly = contentChanges.length === 0;
       const receiptExtra = await _receiptRunAfterCommit(receiptRun);   // ★ 결정 444 — 커밋 뒤 장부 다시 만들기 + 안내(없으면 {})
+      const settlementLink = await _settlementLinkAfterSourceEdit(current, 'source_partial');   // ★ 결정 489 — 후속 계약 매칭이 정산 연결까지
       _emitWorkOrderNew(linked, {
         event: contractOnly ? 'source_contract_match' : 'source_partial_edit',
         source_revision: source.sourceRevision,
@@ -1988,6 +2174,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
         ...receiptExtra,
         contract_only: contractOnly,
         edited_fields: contentChanges,
+        ...(settlementLink ? { settlement_link: settlementLink } : {}),
         ...(campaignPaySync ? { campaign_pay_sync: campaignPaySync } : {}),
         ...(campaignThumbSync ? { campaign_thumb_sync: campaignThumbSync } : {}),
         ...(campaignInflowSync ? { campaign_inflow_sync: campaignInflowSync } : {}),
@@ -2018,6 +2205,7 @@ async function _intakeSourceRevisionHandler(req, res, next) {
          required_delivery_memo = COALESCE($46, required_delivery_memo),   -- 결정 287: 미전송 = 유지
          shipping_fee_type = COALESCE($47, shipping_fee_type), shipping_fee = COALESCE($48, shipping_fee),
          agreed_coupon = COALESCE($49, agreed_coupon),                    -- 결제금액 규칙: 미전송 = 유지
+         delivery_review_fee_mix = COALESCE($50::jsonb, delivery_review_fee_mix),   -- 240: 미전송(혼합) = 유지 · 혼합 아님 = 비움
          updated_at = NOW()
        WHERE id = $1 AND source_review_order_id = $39 AND COALESCE(source_revision, 0) = $45
        RETURNING *`,
@@ -2040,14 +2228,16 @@ async function _intakeSourceRevisionHandler(req, res, next) {
         currentRevision,                                   // $45 ★ 1단계: 읽은 번호 그대로일 때만 쓴다
         b.required_delivery_memo === undefined ? null : _requiredMemo(b.required_delivery_memo),   // $46 결정 287
         _shipCouponForStore(b).shipping_fee_type, _shipCouponForStore(b).shipping_fee, _shipCouponForStore(b).agreed_coupon,   // $47~$49 결제금액 규칙
-      ], { current, managerValue, beforeUpdate: receiptRun ? receiptRun.beforeUpdate : null, afterUpdate: receiptRun ? receiptRun.afterUpdate : null })); }
+        _deliveryFeeMixParam(b, deliveryType),             // $50 ★ 240
+      ], { current, managerValue, beforeUpdate: _chainBefore(scheduleRun && scheduleRun.beforeUpdate, receiptRun && receiptRun.beforeUpdate), afterUpdate: receiptRun ? receiptRun.afterUpdate : null })); }
     catch (e) { const failed = await _receiptEditFail(e, res, sourceReviewOrderId, source); if (failed) return failed; throw e; }
     let updated = rows[0];
     if (!updated) return await _sourceRevisionRaceResponse(res, sourceReviewOrderId, source);
     if (!receiptRun) await syncWorkOrderRecruitTotal({ workOrderId: updated.id, recruitTotal: updated.recruit_count });
     const receiptExtra = await _receiptRunAfterCommit(receiptRun);
+    const settlementLink = await _settlementLinkAfterSourceEdit(current, 'source_full');   // ★ 결정 489 — 접수 뒤(탭 있음)인데 잠기지 않은 오더의 계약 변경도
     _emitWorkOrderNew(updated, { event: 'source_revision', source_revision: source.sourceRevision });
-    res.json({ ok: true, data: updated, ...receiptExtra });
+    res.json({ ok: true, data: updated, ...receiptExtra, ...(settlementLink ? { settlement_link: settlementLink } : {}) });
   } catch (err) {
     next(err);
   }
@@ -2124,9 +2314,13 @@ router.get('/intake/source/:sourceReviewOrderId/shared', async (req, res, next) 
     ]);
     /* ★ 영수증리뷰 — 영수증별 「리뷰어에게 갔다/안 갔다」(인트라넷 원본 수정 창이 ✕ 대신 「리뷰어에게 감」을 보이게). 판정 = receiptPool.service(receiptTakenSql 한 곳).
        영수증 오더만 · 연결(bidir) 여부와 무관 · 조회 실패 = 칸 없음(모른다 — 「안 갔다」로 꾸미지 않는다). 표시는 편의일 뿐 최종 문은 저장 때 빼기 실행부 409. */
-    const receiptStatus = require('../utils/workKind').normalizeWorkKind(rows[0].work_kind) === 'receipt'
+    const _isReceiptOrder = require('../utils/workKind').normalizeWorkKind(rows[0].work_kind) === 'receipt';
+    const receiptStatus = _isReceiptOrder
       ? await require('../services/receiptPool.service').receiptTakenStatusForWorkOrder(pool, rows[0].id)
       : null;
+    /* ★ 결정 485 — 참여 일정: 인트라넷 수정 창이 지난 날·오늘 칸을 잠금 표시하는 재료(`receipt.schedule` · `schedule_taken`(오늘·지난 날만) · `schedule_today`(서버 한국 오늘)).
+       참여 수를 못 읽으면 taken·today 칸을 싣지 않는다(「모른다」를 0 으로 꾸미지 않는다 — 인트라넷은 잠금 표시 없이 서버 409 에 맡긴다). 일정이 없으면 칸 없음. */
+    const receiptSchedule = _isReceiptOrder ? await require('../services/receiptPool.service').scheduleSnapshotForWorkOrder(pool, rows[0]) : null;
     res.json({
       ok: true,
       work_order_id: rows[0].id,
@@ -2154,8 +2348,9 @@ router.get('/intake/source/:sourceReviewOrderId/shared', async (req, res, next) 
       /* ★ 결정 392(R1) — 이 오더에서 구매수량 단계를 고칠 수 있나(신청 0·채운 줄 0 … · 저장 때 같은 함수가 잠금 안에서 다시 본다).
          단계 고치기를 아는 창(caps=tiers)만 계산한다 — 옛 창은 칸 없음(null) = 인트라넷이 종전 잠금으로 읽는다. */
       qty_tiers_edit: qtyTiersEdit,
-      capabilities: { bidir_v1: true, keep_names: true, manager: managerCapable, tiers: true },
+      capabilities: { bidir_v1: true, keep_names: true, manager: managerCapable, tiers: true, receipt_schedule: true },
       ...(receiptStatus ? { receipt_status: receiptStatus } : {}),
+      ...(receiptSchedule ? { receipt: receiptSchedule } : {}),
     });
   } catch (err) {
     next(err);
@@ -2193,6 +2388,21 @@ router.get('/payback-ledger/summary', async (req, res, next) => {
     if (balR.status === 'fulfilled') extra.kbank_balance = balR.value;
     else logger.warn(`[payback-ledger] kbank_balance 계산 실패(키 생략): ${balR.reason && balR.reason.message}`);
     res.json({ ok: true, generated_at: new Date().toISOString(), batches, tabs, ...extra });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/order/quote-pay-groups?quote_id=<인트라넷 견적 id>&sales_id=<계약 id · 선택>  (결정 486)
+//   인트라넷 견적서 「상품비」 줄용 — 연결 탭 작업보드의 (상품 × 결제금액) 별 인원수. 인당 지급액 단위로 3.3% 원천징수를 계산하기 위함.
+//   키: X-Intake-Key 헤더만 · 읽기 전용 · 개인정보 0(탭 이름·건수·금액·상품만).
+router.get('/quote-pay-groups', async (req, res, next) => {
+  try {
+    if (!_paybackLedgerAuth(req, res)) return;
+    const quoteId = String(req.query.quote_id || '').trim().slice(0, 200);
+    const salesId = String(req.query.sales_id || '').trim().slice(0, 200);
+    if (!quoteId && !salesId) return res.status(400).json({ ok: false, error: 'quote_id 가 필요합니다.' });
+    res.json(await require('../services/trackB.service').quotePayGroups({ quoteId, salesId }));
   } catch (err) {
     next(err);
   }
@@ -2431,7 +2641,7 @@ async function _intakeUpdateHandler(req, res, next) {
     const { rows: cur } = await pool.query(
       `SELECT id, status, deleted_at, delivery_type, courier_proxy, linked_campaign_id, bidir_state, advertiser_id,
               recruit_count, daily_count, daily_count_text, skip_weekends, holidays, review_type, review_type_mix, delivery_type_mix,
-              recall_courier, recall_product, work_kind, product_distribution_mode, start_date, product_options_json, linked_tab_name
+              recall_courier, recall_product, work_kind, product_distribution_mode, start_date, product_options_json, linked_tab_name, delivery_review_fee_mix
          FROM work_orders WHERE id = $1 LIMIT 1`, [id]
     );
     if (cur.length === 0) {
@@ -2517,6 +2727,22 @@ async function _intakeUpdateHandler(req, res, next) {
       const _rc = _recallFields(b, deliveryType);
       b.recall_courier = _rc.courier;
       b.recall_product = _rc.product;
+    }
+
+    /* ★ 240 — 혼합 유형별 리뷰비: 깨진 값은 400 · 접수된 오더의 혼합 금액은 이 옛 경로로도 바꾸지 않는다(공고가 정본 — 공유 칸 아님) ·
+       배송유형이 혼합이 아니게 바뀌면 비운다 · 안 보낸 혼합은 유지(SET 에서 뺀다). */
+    if (b.delivery_review_fee_mix !== undefined || b.delivery_type !== undefined || b.courier_proxy !== undefined) {
+      const effDelivery = (b.delivery_type !== undefined || b.courier_proxy !== undefined) ? b.delivery_type : cur[0].delivery_type;
+      const feeErr = _deliveryFeeMixError(b, effDelivery);
+      if (feeErr) return res.status(400).json({ ok: false, code: 'delivery_fee_mix_invalid', error: feeErr });
+      const feeParam = _deliveryFeeMixParam(b, effDelivery);
+      if (feeParam !== null && b.delivery_review_fee_mix !== undefined && isSourceEditLocked(cur[0])
+          && deliveryBaseType(effDelivery) === '혼합'
+          && _sourceCompareValue('delivery_review_fee_mix', feeParam) !== _sourceCompareValue('delivery_review_fee_mix', cur[0].delivery_review_fee_mix)) {
+        return res.status(409).json({ ok: false, code: 'delivery_fee_mix_locked', fields: ['delivery_review_fee_mix'],
+          error: '이미 접수된 오더라 실배송·빈박스 유형별 리뷰비는 여기서 바꿀 수 없습니다. 리뷰웹시스템 모집공고에서 고쳐 주세요.' });
+      }
+      if (feeParam === null) delete b.delivery_review_fee_mix; else b.delivery_review_fee_mix = feeParam;
     }
 
     // 동적 SET (전달된 수정 가능 필드만 — 부분 수정)
@@ -3289,27 +3515,11 @@ _handlers.orderAdminAccept = async (req, res, next) => {
     //      들어온 과거 작업건을 메우는 용도로만 남는다.
     //   ★ 이미 링크가 있으면 **덮지 않는다** — 사람이 고쳐 놓은 매칭을 재접수 한 번으로 되돌리면 안 된다.
     //   ★ fail-soft: 실패해도 접수는 성공(계약은 나중에 화면에서 매칭할 수 있다).
-    let settlementLinked = null;
-    if (o.sales_id) {
-      try {
-        const { rows: exist } = await pool.query(
-          `SELECT sales_id FROM trackb_settlement_links
-            WHERE sheet_id=$1 AND tab_name=$2 AND deleted_at IS NULL LIMIT 1`, [sheetId, tabName]);
-        if (exist.length) {
-          settlementLinked = (exist[0].sales_id === o.sales_id) ? 'already' : 'kept_existing';
-        } else {
-          await pool.query(
-            `INSERT INTO trackb_settlement_links (sheet_id, tab_name, sales_id, quote_id, contract_number, linked_by)
-             VALUES ($1,$2,$3,$4,$5,$6)`,
-            [sheetId, tabName, o.sales_id, o.quote_id || null, o.contract_number || '', '자동(작업오더)']);
-          settlementLinked = 'linked';
-          logger.info(`[order/accept] 정산 계약 자동 연결: ${sheetId}/${tabName} → ${o.contract_number || o.sales_id}`);
-        }
-      } catch (linkErr) {
-        settlementLinked = 'failed';
-        logger.warn(`[order/accept] 정산 계약 자동 연결 실패 (접수는 완료): ${linkErr.message}`);
-      }
-    }
+    //   ★★ 규칙(없으면 만듦 · 같으면 빈칸만 채움 · 남의 연결은 안 덮음)은 서비스 한 곳 — 후속 계약 매칭(intake 수정)도 같은 함수를 쓴다(결정 489).
+    //      계약 미첨부 오더는 null(종전 동작 — 자동 연결 안 함).
+    const settlementLinked = await ensureSettlementLinkForWorkOrder(pool, {
+      sheetId, tabName, salesId: o.sales_id, quoteId: o.quote_id, contractNumber: o.contract_number, reason: 'accept',
+    });
 
     // 8c) 업체 소유 자동 지정 — 리뷰오더에서 고른 광고주(원본 연결된 업체)를 이 작업의 소유로 둔다.
     //   ★★ 없으면 광고주·계약이 다 붙어 있어도 업체관리·작업바에서 「미지정」으로 떨어진다(2026-09-23 실사고).

@@ -2628,12 +2628,17 @@ function _normIntraDate(s) {
 // 활성 명단(투영 물리행 + participant_edits 오버레이 합성) — 마감자료 CSV·건수의 단일 소스.
 //     이름/수취인/차수/옵션/제출/입금 편집 보정도 반영 — workdeskTab 합성과 동일 규칙.
 async function _closeoutRoster(sheetId, tabName) {
+  return _closeoutRosterCore(sheetId, tabName, { withCells: false });
+}
+/* `withCells` = true 이면 줄마다 **작업보드 표시값**(결제금액 원문·상품)을 가산 필드로 더한다 —
+   견적 인당 금액 묶음(quotePayGroups)이 쓴다. 기본(false)은 쿼리·출력 모양이 종전과 같다(마감자료 CSV 무영향). */
+async function _closeoutRosterCore(sheetId, tabName, { withCells = false } = {}) {
   const db = getPool();
   const { rows } = await db.query(
     `SELECT id, seq, reviewer_name AS name, recipient_name AS recipient, phone8, round, option_text AS option,
             product_name AS product, is_submitted AS submitted, is_paid AS paid, submitted_at AS "submittedAt",
             start_date AS "startDate",
-            source, order_submission_id, identity_key
+            source, order_submission_id, identity_key${withCells ? ', row_json' : ''}
        FROM campaign_participants
       WHERE sheet_id=$1 AND tab_name=$2 AND active=TRUE AND deleted_at IS NULL
       ORDER BY seq ASC`, [sheetId, tabName]);
@@ -2675,8 +2680,102 @@ async function _closeoutRoster(sheetId, tabName) {
          `startDate` = 구매일자(표시 문자열) — 미제출 목록에서 "언제 산 사람인지"가 유일한 단서다. */
       hasOrder: !!r.order_submission_id, startDate: r.startDate,
     });
+    if (withCells) {
+      /* ★ 작업보드 표시값 — workdeskTab 합성과 같은 규칙: 물리행(manual) 앵커 편집을 밑에 깔고 현재 앵커 편집이 이긴다
+         (ambiguous 앵커면 둘 다 미적용). 결제금액 = 합성한 row_json 을 `extractAmountText`(결제금액 칸 판정 단일 출처)로 읽는다. */
+      let cov = {};
+      if (anchor) {
+        const k = _akey(anchor.type, anchor.value);
+        const ambiguous = anchor.type !== 'manual' && (anchorCount.get(k) || 0) > 1;
+        if (!ambiguous) {
+          if (editMap.has(k)) cov = editMap.get(k);
+          const rowKey = _akey('manual', _rowAnchorId(r));
+          if (anchor.value !== _rowAnchorId(r) && editMap.has(rowKey)) cov = { ...editMap.get(rowKey), ...cov };
+        }
+      }
+      const cells = { ...((r.row_json && typeof r.row_json === 'object') ? r.row_json : {}) };
+      for (const [f, v] of Object.entries(cov)) { if (f.indexOf('col:') === 0) cells[f.slice(4)] = v; }
+      const cur = out[out.length - 1];
+      cur.amountText = require('../utils/paymentAmount').extractAmountText(cells);
+      /* 상품 = 작업표 「상품」 칸(오버레이 포함) > 줄 상품(product_name · 편집 오버레이 포함). `campaignState.listDirectOrders` 의
+         `row_json->>'상품' > product_name` 우선순위와 같다. */
+      const pk = Object.keys(cells).find(h => String(h).replace(/\s/g, '') === '상품');
+      const cellProduct = pk ? String(cells[pk] == null ? '' : cells[pk]).trim() : '';
+      cur.displayProduct = cellProduct || String(Object.prototype.hasOwnProperty.call(cov, 'product_name') ? cov.product_name : (r.product || '')).trim();
+    }
   }
   return out;
+}
+
+/* 결정 489 — 견적(quote_id) → 없으면 계약(sales_id)으로 보낸 「접수 전」 작업오더 수. 연결 표 조회와 같은 순서(첫 키에서 찾으면 그 키).
+   접수 전 = 상태 submitted/revision 이고 작업보드 탭이 없는 것(탭 칸은 NULL 이 아니라 빈 글자일 수 있다 — `<> ''` 로 본다). 삭제된 작업은 뺀다.
+   실패는 null(= 모른다) — 호출부가 칸을 싣지 않는다. */
+async function _pendingOrdersFor(db, qid, sid) {
+  try {
+    for (const [col, val] of [['quote_id', qid], ['sales_id', sid]]) {
+      if (!val) continue;
+      const { rows } = await db.query(
+        `SELECT COUNT(*)::int AS n FROM work_orders
+          WHERE ${col} = $1 AND deleted_at IS NULL AND status IN ('submitted','revision')
+            AND COALESCE(linked_tab_name,'') = ''`, [val]);
+      const n = Number(rows[0] && rows[0].n) || 0;
+      if (n > 0) return n;
+    }
+    return 0;
+  } catch (e) {
+    logger.warn(`[trackB] 접수 전 작업 수 조회 실패(안내만 생략): ${e.message}`);
+    return null;
+  }
+}
+
+/* ── 견적 → 인당 결제금액 묶음 (인트라넷 견적서 「상품비」 줄 · 원천징수 3.3% 를 사람별로 계산하기 위한 재료) ─────
+   인트라넷이 서버 간(X-Intake-Key)으로 부른다 — GET /api/order/quote-pay-groups.
+   ★★ 명단·판정 사본 0 — 탭 명단 = `_closeoutRosterCore`(마감자료·홈 "아직 안 낸 사람"과 같은 활성 명단 + 편집 오버레이),
+     사람 = `isFilledRow`(채워진 줄 전부 — 제출/입금 여부와 무관 · 사용자 확정). 금액은 줄의 결제금액 **그대로**(합산·평균 금지).
+   ★ 개인정보 0 — 이름·연락처·계좌·주문번호를 읽어도 **응답에 싣지 않는다**(탭 이름·건수·금액·상품만).
+   ★ 읽기 전용 — SELECT 만(시트·드라이브 무접촉). 금액 없음/숫자 아님/0 = `missing`(묶음에서 제외 · 조용히 지어내지 않는다). */
+async function quotePayGroups({ quoteId, salesId } = {}) {
+  const db = getPool();
+  const qid = String(quoteId == null ? '' : quoteId).trim();
+  const sid = String(salesId == null ? '' : salesId).trim();
+  let links = [];
+  if (qid) {
+    ({ rows: links } = await db.query(
+      `SELECT sheet_id AS "sheetId", tab_name AS "tabName" FROM trackb_settlement_links
+        WHERE quote_id = $1 AND deleted_at IS NULL ORDER BY id ASC`, [qid]));
+  }
+  if (!links.length && sid) {
+    ({ rows: links } = await db.query(
+      `SELECT sheet_id AS "sheetId", tab_name AS "tabName" FROM trackb_settlement_links
+        WHERE sales_id = $1 AND deleted_at IS NULL ORDER BY id ASC`, [sid]));
+  }
+  // ★ 결정 489 — 「접수 전 작업 N건」: 이 견적(없으면 계약)으로 보낸 오더 중 아직 접수 전이라 작업보드(탭)가 없는 것.
+  //   명단이 없어 인원을 셀 수는 없지만, 불러오기 화면이 「연결 없음」 대신 「접수되면 불러올 수 있다」고 말하게 한다. 읽기 전용.
+  //   ★ 못 읽으면 칸을 **싣지 않는다**(0 으로 꾸미지 않는다 — 인트라넷은 칸이 없으면 안내를 생략한다).
+  const pending = await _pendingOrdersFor(db, qid, sid);
+  const pendingField = pending === null ? {} : { pendingOrders: pending };
+  if (!links.length) return { ok: true, linked: false, tabs: [], groups: [], ...pendingField };
+  const tabs = [];
+  const merged = new Map();   // product \t amount → count
+  for (const l of links) {
+    const roster = await _closeoutRosterCore(l.sheetId, l.tabName, { withCells: true });
+    const people = roster.filter(r => _isFilledRow(r));
+    let withAmount = 0, missing = 0;
+    for (const r of people) {
+      const digits = String(r.amountText || '').replace(/[^0-9]/g, '');
+      const amount = digits ? parseInt(digits, 10) : 0;
+      if (!Number.isSafeInteger(amount) || amount <= 0) { missing++; continue; }
+      withAmount++;
+      const key = (r.displayProduct || '') + '\t' + amount;
+      merged.set(key, (merged.get(key) || 0) + 1);
+    }
+    tabs.push({ tabName: l.tabName, people: people.length, withAmount, missing });
+  }
+  const groups = [...merged.entries()].map(([k, count]) => {
+    const i = k.lastIndexOf('\t');
+    return { product: k.slice(0, i), amount: Number(k.slice(i + 1)), count };
+  }).sort((a, b) => (a.product < b.product ? -1 : a.product > b.product ? 1 : a.amount - b.amount));
+  return { ok: true, linked: true, tabs, groups, ...pendingField };
 }
 
 /* ── 홈 작업목록 "아직 안 낸 사람" 목록 ────────────────────────────────────────
@@ -7592,6 +7691,7 @@ module.exports = {
   unlinkSettlement,
   setSettlementVisible,
   settlementForTab,
+  quotePayGroups,
   quoteDocForTab,
   invoiceDocForTab,
   brandsForAdvertiser, createBrand, updateBrand, assignBrandTabs, brandTabAllowed,

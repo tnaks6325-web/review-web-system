@@ -1277,6 +1277,80 @@ router.post('/receipt/image', async (req, res, next) => {
   }
 });
 
+/* ═══ ★★ 결정 492 — 리뷰 링크 제출(영수증리뷰·예약리뷰의 리뷰 단계) ═══
+   리뷰어가 낸 네이버 리뷰 공유 링크를 서버가 열어(Cloudflare Browser Run) 그 리뷰 카드 사진 + 매장·방문일·인증 수단을 읽고 공고와 맞는지 본다.
+   ★ 이 창구는 **사진을 저장하지 않는다** — 돌려받은 사진은 화면이 기존 리뷰 캡처 업로드(`_campReviewCaptureSubmit` → review-upload → submitReview)로 그대로 낸다.
+   ★ 사진 길은 서버가 막지 않는다(구버전 화면 · 결정 412·440 「리뷰어를 막지 않음」) — 이 창구의 자동 반려는 **링크 길의 확실한 다름**뿐이다.
+   ★ 스위치(app_settings.review_link_capture)·환경변수(REVIEW_CAPTURE_URL/TOKEN)가 없거나 꺼져 있으면 `{ok:true, enabled:false}` — 화면은 링크 칸을 그리지 않는다(= 종전).
+   ★ 본인 확인·정지 확인·참여 확정 확인은 영수증/예약 제출 창구와 같은 순서(홀드 토큰 + 소유자 일치 + 참여 확정 뒤). */
+async function _reviewLinkCtx(req, res) {
+  const b = req.body || {};
+  if (await assertReviewerActive(req, res, { phone8: b.loginPhone8 })) return null;   // ★ 결정 450
+  let session = null;
+  try { session = verifyReviewerSession(req.headers['x-reviewer-token']); } catch (_) { session = null; }
+  if (!session || !session.ownerReviewerId) {
+    res.status(401).json({ ok: false, code: 'REVIEWER_AUTH_REQUIRED', error: '리뷰어 로그인을 다시 확인해주세요.' });
+    return null;
+  }
+  const loginPhone8 = String(session.loginPhone8 || b.loginPhone8 || '').replace(/\D/g, '').slice(-8);
+  const holdCtx = await _authoritativeHold(_campaignHoldCtx(b, loginPhone8));
+  if (!holdCtx || !holdCtx.verified) {
+    res.status(403).json({ ok: false, code: 'REVIEW_LINK_HOLD_INVALID', error: '참여 내역을 찾을 수 없어요. 새로고침 후 다시 시도해주세요.' });
+    return null;
+  }
+  const kind = holdCtx.receiptPoolId ? 'receipt' : (holdCtx.bookingSlotId ? 'booking' : null);
+  if (!kind) { res.status(409).json({ ok: false, code: 'REVIEW_LINK_NOT_SUPPORTED', error: '리뷰 링크로 낼 수 없는 참여예요.' }); return null; }
+  if (!require('../utils/workKind').isWorkKindReady(kind)) {
+    res.status(409).json({ ok: false, code: 'work_kind_not_ready', error: '이 공고는 아직 제출을 받을 준비가 안 됐어요. 운영자에게 문의해주세요.' });
+    return null;
+  }
+  const { rows: apps } = await pool.query(
+    `SELECT ca.status, ca.owner_reviewer_id, ca.campaign_id FROM campaign_applications ca WHERE ca.id = $1`, [holdCtx.applicationId]);
+  const app = apps[0];
+  if (!app || !app.owner_reviewer_id || String(app.owner_reviewer_id) !== String(session.ownerReviewerId)) {
+    res.status(403).json({ ok: false, code: 'REVIEW_LINK_FORBIDDEN', error: '이 참여를 제출할 권한이 없어요.' });
+    return null;
+  }
+  if (app.status !== 'submitted') {
+    res.status(409).json({ ok: false, code: 'REVIEW_LINK_NOT_JOINED', error: '참여 확인이 끝난 뒤에 낼 수 있어요. 새로고침해 주세요.' });
+    return null;
+  }
+  const scope = await _resolveCampaignOrderScope({ holdCtx });
+  const wt = scope && scope.worktable;
+  let seq = null, sheetId = null, tabName = null;
+  if (kind === 'receipt') {
+    const rp = await require('../services/receiptPool.service').poolForApplication(pool, holdCtx.applicationId);
+    if (rp && rp.status !== 'cancelled') { seq = rp.seq; sheetId = rp.sheet_id; tabName = rp.tab_name; }
+  } else {
+    const slot = await require('../services/bookingSlots.service').slotForApplication(pool, holdCtx.applicationId);
+    if (slot) { seq = slot.seq; sheetId = slot.sheet_id; tabName = slot.tab_name; }
+  }
+  if (!wt || seq == null || wt.sheetId !== sheetId || wt.tabName !== tabName) {
+    res.status(409).json({ ok: false, code: 'REVIEW_LINK_TARGET_MISMATCH', error: '작업표를 찾지 못했어요. 담당자에게 알려주세요.' });
+    return null;
+  }
+  return { kind, session, holdCtx, app, target: { sheetId, tabName, rowIndex: Number(seq) } };
+}
+
+router.post('/review-link', async (req, res, next) => {
+  try {
+    const svc = require('../services/reviewLinkCapture.service');
+    const sw = await svc.readSwitch(pool);
+    if (!sw.on) return res.json({ ok: true, enabled: false });
+    const c = await _reviewLinkCtx(req, res);
+    if (!c) return;
+    const expectedPlace = await svc.expectedPlaceFor(pool, c.kind, c.target.sheetId, c.target.tabName);
+    const out = await svc.checkLink({
+      db: pool, kind: c.kind, link: (req.body || {}).link, applicationId: c.holdCtx.applicationId, campaignId: String(c.holdCtx.campaignId || ''),
+      ownerReviewerId: c.session.ownerReviewerId, target: c.target, expectedPlace,
+    });
+    res.set('Cache-Control', 'no-store');
+    return res.json({ ok: true, enabled: true, ...out });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post('/order', async (req, res, next) => {
   try {
     const b = req.body;
