@@ -3729,11 +3729,33 @@ router.get('/campaigns/:id/reviewer-gate/search', authMiddleware, internalMiddle
   } catch (err) { if (!_rgNotReady(res, err)) next(err); }
 });
 
+// 다른 공고 참여자 불러오기(결정 498) — 읽기 전용 두 경로. 차단 저장은 아래 POST 한 길만 쓴다.
+router.get('/campaigns/:id/reviewer-gate/import-sources', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const { listImportSources } = require('../services/reviewerGate.service');
+    res.json({ ok: true, items: await listImportSources(String(req.params.id)) });
+  } catch (err) { if (!_rgNotReady(res, err)) next(err); }
+});
+
+router.get('/campaigns/:id/reviewer-gate/import/:sourceId', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const { listImportParticipants } = require('../services/reviewerGate.service');
+    const out = await listImportParticipants(String(req.params.id), String(req.params.sourceId));
+    res.status(out.ok ? 200 : 400).json(out);
+  } catch (err) { if (!_rgNotReady(res, err)) next(err); }
+});
+
 router.post('/campaigns/:id/reviewer-gate', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const { applyGateChanges, listGates } = require('../services/reviewerGate.service');
     const campaignId = String(req.params.id);
-    const out = await applyGateChanges(campaignId, (req.body || {}).changes, _by(req));
+    const { MAX_CHANGES } = require('../services/reviewerGate.service');
+    const reqChanges = (req.body || {}).changes;
+    // 한도 밖은 조용히 자르지 않는다 — 일부만 저장되고 화면은 성공으로 보이는 일을 막는다(결정 498)
+    if (Array.isArray(reqChanges) && reqChanges.length > MAX_CHANGES) {
+      return res.status(400).json({ ok: false, error: `한 번에 ${MAX_CHANGES}건까지만 저장할 수 있습니다(지금 ${reqChanges.length}건). 나눠서 저장해 주세요.` });
+    }
+    const out = await applyGateChanges(campaignId, reqChanges, _by(req));
     logger.info(`[reviewerGate] ${_by(req)} 가 공고 ${campaignId} 예외 ${out.applied.length}건 적용`);
     res.json({ ok: true, ...out, ...(await listGates(campaignId)) });
   } catch (err) { if (!_rgNotReady(res, err)) next(err); }
