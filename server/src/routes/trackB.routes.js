@@ -3749,7 +3749,13 @@ router.post('/campaigns/:id/reviewer-gate', authMiddleware, internalMiddleware, 
   try {
     const { applyGateChanges, listGates } = require('../services/reviewerGate.service');
     const campaignId = String(req.params.id);
-    const out = await applyGateChanges(campaignId, (req.body || {}).changes, _by(req));
+    const { MAX_CHANGES } = require('../services/reviewerGate.service');
+    const reqChanges = (req.body || {}).changes;
+    // 한도 밖은 조용히 자르지 않는다 — 일부만 저장되고 화면은 성공으로 보이는 일을 막는다(결정 498)
+    if (Array.isArray(reqChanges) && reqChanges.length > MAX_CHANGES) {
+      return res.status(400).json({ ok: false, error: `한 번에 ${MAX_CHANGES}건까지만 저장할 수 있습니다(지금 ${reqChanges.length}건). 나눠서 저장해 주세요.` });
+    }
+    const out = await applyGateChanges(campaignId, reqChanges, _by(req));
     logger.info(`[reviewerGate] ${_by(req)} 가 공고 ${campaignId} 예외 ${out.applied.length}건 적용`);
     res.json({ ok: true, ...out, ...(await listGates(campaignId)) });
   } catch (err) { if (!_rgNotReady(res, err)) next(err); }
