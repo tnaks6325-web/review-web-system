@@ -111,6 +111,14 @@ async function _renameTabStateBody(client, { sheetId, oldTabName, newTabName, ta
     // 영수증리뷰 영수증 묶음(결정 420)도 같다 — 안 옮기면 묶음 잃은 영수증 탭이 리뷰 탭처럼 정리된다.
     await client.query(
       'UPDATE receipt_pool SET tab_name = $1, updated_at = NOW() WHERE sheet_id = $2 AND tab_name = $3', common);
+    // 투입 완료 알림톡 발송 장부(결정 484) — 안 옮기면 이름만 바꾼 작업이 같은 날 새 이름으로 한 번 더 발송된다.
+    // 새 이름에 같은 날 자동 줄이 이미 있으면(옛 작업 잔재) 유일 색인 충돌로 이름 바꾸기 전체가 막히지 않게 그 줄만 건너뛴다.
+    await client.query(
+      `UPDATE trackb_deploy_notify_sends s SET tab_name = $1, updated_at = NOW()
+        WHERE s.sheet_id = $2 AND s.tab_name = $3
+          AND (s.kind <> 'auto' OR NOT EXISTS (
+                SELECT 1 FROM trackb_deploy_notify_sends x
+                 WHERE x.kind = 'auto' AND x.sheet_id = s.sheet_id AND x.tab_name = $1 AND x.day = s.day))`, common);
 
     // 입금 전 pending 항목은 다운로드 여부와 무관하게 현재 행의 동일성 좌표를 따라간다.
     // 이미 만든 이체 파일의 표시명은 그 파일 자체가 스냅샷으로 보존한다. DB 좌표를 옛 이름에

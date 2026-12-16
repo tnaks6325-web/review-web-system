@@ -109,6 +109,7 @@ async function seedRename(f) {
     CREATE TABLE qna_slots(sheet_id text,tab_name text,updated_at timestamptz);
     CREATE TABLE booking_slots(sheet_id text,tab_name text,updated_at timestamptz);
     CREATE TABLE receipt_pool(sheet_id text,tab_name text,updated_at timestamptz);
+    CREATE TABLE trackb_deploy_notify_sends(sheet_id text,tab_name text,kind text,day date,updated_at timestamptz);
     CREATE TABLE payment_batches(id text PRIMARY KEY,historical_key text);
     CREATE TABLE payment_batch_items(id text PRIMARY KEY,batch_id text,sheet_id text,tab_name text,row_index int,status text,amount int);
     CREATE TABLE payment_records(sheet_id text,tab_name text,row_index int,status text,source_key text,amount int);
