@@ -51,7 +51,7 @@ const tog = fnBody(js, /async function _srcToggle\s*\(\)\s*\{/);
 ok('_srcToggle 실패도 문장 · busy 해제', /_rgFail\('공고 목록을 불러오지 못했습니다'/.test(tog) && /src\.busy = false/.test(tog));
 ok('공개 함수 3개가 window.ReviewerGate 에 있다', /_srcToggle: _srcToggle, _srcPick: _srcPick, _srcLoad: _srcLoad/.test(js));
 ok('공고 제목은 이스케이프해서 넣는다(외부 문자열 XSS 규율)', /_esc\(c\.title \|\| c\.id\)/.test(js) && /_esc\(c\.id\)/.test(js));
-ok('열 때마다 불러오기 상태를 초기화한다', /S\.src = \{ open: false, list: null, sel: '', msg: '', busy: false \};\s*document\.getElementById\('rgTitle'\)/.test(js));
+ok('열 때마다 불러오기 상태를 초기화한다', /S\.src = \{ open: false, list: null, sel: '', msg: '', busy: false \};[\s\S]{0,160}?document\.getElementById\('rgTitle'\)/.test(js));
 
 ok('창을 열 때마다 세션 번호가 바뀌고(S.seq++), 늦게 온 옛 응답은 버린다 — 불러오기·공고 목록·검색 세 곳', /S\.campId = campId; S\.seq\+\+;/.test(js)
   && (load.match(/seq !== S\.seq\) return/g) || []).length === 2 && (tog.match(/seq !== S\.seq\) return/g) || []).length === 2
@@ -62,6 +62,6 @@ ok('저장 한도(MAX_APPLY=200): 불러오기가 합계를 넘기지 않고 · 
 ok('서버 저장 경로는 한도 밖을 조용히 자르지 않고 400 으로 거절한다', /reqChanges\.length > MAX_CHANGES\) \{\s*return res\.status\(400\)\.json\(\{ ok: false, error:/.test(routes));
 
 console.log('\n[D] 버전 표지');
-ok('workdesk.html 이 새 모듈을 ?v= 로 불러온다', /js\/campaign-reviewer-gate\.js\?v=20261216-gateimport/.test(read('../frontend/workdesk.html')));
+ok('workdesk.html 이 새 모듈을 ?v= 로 불러온다', /js\/campaign-reviewer-gate\.js\?v=20261216-gate(import|name)/.test(read('../frontend/workdesk.html')));
 
 console.log(`\nreviewerGateImportGuard: ${passed}개 통과`);

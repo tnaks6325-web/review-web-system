@@ -18,7 +18,8 @@
   var MAX_APPLY = 200;                        // 서버 applyGateChanges 한 번의 한도(MAX_CHANGES)와 같다
   var EP = '/api/trackb/campaigns/';           // + <id>/reviewer-gate[...]
   var S = { seq: 0, campId: null, title: '', items: [], staged: {}, data: null, msgType: 'closed', histOpen: false,
-            src: { open: false, list: null, sel: '', msg: '', busy: false } };
+            src: { open: false, list: null, sel: '', msg: '', busy: false },
+            orderEx: null, orderExMsg: '', orderExBusy: false };
 
   function _apiBase() {
     return (typeof API_BASE_URL !== 'undefined' && API_BASE_URL) ? API_BASE_URL : '';
@@ -108,13 +109,15 @@
     S.title = title || (window._recruitCardTitles && window._recruitCardTitles[campId]) || campId;
     S.items = []; S.staged = {}; S.data = null; S.msgType = 'closed'; S.histOpen = false;
     S.src = { open: false, list: null, sel: '', msg: '', busy: false };
-    document.getElementById('rgTitle').textContent = '참여 리뷰어 관리 — ' + S.title;
+    S.orderEx = null; S.orderExMsg = ''; S.orderExBusy = false;
+    document.getElementById('rgTitle').textContent = '타 공고 참여자 투입금지설정 — ' + S.title;
     document.getElementById('rgModal').style.display = 'flex';
     document.getElementById('rgBody').innerHTML = '<div style="padding:30px;text-align:center;color:#9ca3af">불러오는 중…</div>';
     try {
       var j = await _get(EP + encodeURIComponent(campId) + '/reviewer-gate');
       if (!j.ok) throw new Error(j.error || '조회 실패');
       S.data = j;
+      S.orderEx = (j.orderExclusion && Array.isArray(j.orderExclusion.sourceOrders) && j.orderExclusion.sourceOrders.length) ? j.orderExclusion : null;   // 인트라넷 오더가 정한 이전 오더(결정 500)
       // 기본 화면 = 저장된 예외만 표에 올린다(전체 리뷰어 미로드)
       S.items = (j.blocks || []).concat(j.allows || []).map(function (r) {
         return { name: r.reviewer_name || '', phone8: r.phone8, phoneMasked: '***-' + String(r.phone8 || '').slice(-4),
@@ -213,6 +216,7 @@
             + '<div class="rg-cell" style="margin-left:auto;display:flex;align-items:center"><button type="button" class="rg-btn" style="border-color:#fca5a5;color:#b91c1c" onclick="ReviewerGate._blockAll()">🚫 블랙리스트 모두 차단</button></div>'
           : '<div class="rg-cell" style="margin-left:auto;border-color:#fcd34d;color:#b45309">전역 블랙리스트 조회 실패 — 표시 안 됨</div>')
       + '</div>'
+      + _orderExHtml()
       + '<div class="rg-srch"><input id="rgQ" placeholder="이름 / 전화번호 뒤 4자리 / 등록 계좌번호 검색 (검색된 사람만 표에 추가됩니다)" onkeydown="if(event.key===\'Enter\')ReviewerGate._search()">'
       + '<button type="button" class="rg-btn" onclick="ReviewerGate._search()">🔍 검색</button></div>'
       + _srcHtml()
@@ -229,7 +233,7 @@
       + '<div class="rg-panel" style="font-size:.66rem;color:#6b7280;line-height:1.55">블랙리스트 리뷰어도 체크하면 <b>이 공고만 허용</b>됩니다(건별 관리).<br>판정 기준(미작성/기한 경과 일수)은 설정탭 <b>블랙리스트 관리기준</b>에서 바꿉니다.</div>'
       + '<div style="display:flex;gap:8px;justify-content:flex-end">'
       + '<button type="button" class="rg-btn" onclick="ReviewerGate.close()">닫기</button>'
-      + '<button type="button" class="rg-btn pri" ' + (_stagedCount() ? '' : 'disabled') + ' onclick="ReviewerGate._apply()">선택 적용 (변경 ' + _stagedCount() + '건)</button>'
+      + '<button type="button" class="rg-btn pri" ' + ((_stagedCount() && !S.orderExBusy) ? '' : 'disabled') + ' onclick="ReviewerGate._apply()">선택 적용 (변경 ' + _stagedCount() + '건)</button>'
       + '</div></div></div>'
       + '<div style="margin-top:14px"><button type="button" class="rg-btn" onclick="ReviewerGate._hist()">' + (S.histOpen ? '▾' : '▸') + ' 관리 이력</button>'
       + (S.histOpen ? '<table style="margin-top:8px"><tr><th>일시</th><th>리뷰어</th><th>변경</th><th>처리자</th></tr>' + (histRows || '<tr><td colspan="4" style="text-align:center;color:#9ca3af;padding:12px">이력 없음</td></tr>') + '</table>' : '')
@@ -238,6 +242,7 @@
 
   /* ── 액션(전부 인덱스/내부 상태 기반 — 외부 문자열 onclick 보간 금지) ── */
   function _toggle(i) {
+    if (S.orderExBusy) return;                           // 다시 맞추는 동안은 고치지 못하게 — 끝나면 창을 다시 읽어 저장 전 변경이 사라진다
     var it = S.items[i]; if (!it) return;
     var checked = _isChecked(it);
     if (checked) {
@@ -255,6 +260,7 @@
   function _hist() { S.histOpen = !S.histOpen; render(); }
 
   async function _search() {
+    if (S.orderExBusy) return;
     var q = (document.getElementById('rgQ') || {}).value || '';
     if (!q.trim()) return;
     var seq = S.seq;
@@ -315,7 +321,7 @@
   function _srcPick(v) { S.src.sel = String(v || ''); S.src.msg = ''; render(); }
   async function _srcLoad() {
     var o = S.src, seq = S.seq;
-    if (!o.sel || o.busy) return;
+    if (!o.sel || o.busy || S.orderExBusy) return;
     o.busy = true; o.msg = ''; render();
     try {
       var j = await _get(EP + encodeURIComponent(S.campId) + '/reviewer-gate/import/' + encodeURIComponent(o.sel));
@@ -351,7 +357,41 @@
     o.busy = false; render();
   }
 
+  /* ── 인트라넷 오더가 정한 「타 공고 참여자 투입금지」 안내 + [오더 기준으로 다시 맞추기](결정 500) ──
+     ★ 자동 차단은 공고를 만들 때·오더를 고칠 때 걸린다. 이전 공고에 새 참여자가 들어왔거나 자동 설정이 실패했으면 여기서 다시 맞춘다.
+     ★ 직원이 정한 차단·허용 예외는 건드리지 않는다(서버 규칙). */
+  function _orderExHtml() {
+    var o = S.orderEx;
+    if (!o) return '';
+    var list = (o.sourceOrders || []).map(function (x) {
+      return '<b>' + _esc(x.title || '(제목 없음)') + '</b>' + (x.hasCampaign ? '' : ' <span style="color:#b45309">(아직 공고가 없어 막을 참여자 없음)</span>');
+    }).join(' · ');
+    return '<div class="rg-note" style="margin:0 0 10px;padding:9px 12px;border:1px solid var(--border,#e5e7eb);border-radius:10px;background:var(--bg2,#f9fafb);color:var(--t1,#374151);font-size:.74rem">'
+      + '인트라넷 오더에서 정한 투입금지 — 아래 오더의 참여자는 이 공고에 자동으로 참여 불가입니다.<br>' + list
+      + '<div style="margin-top:7px"><button type="button" class="rg-btn" ' + (S.orderExBusy ? 'disabled' : '') + ' onclick="ReviewerGate._orderSync()">' + (S.orderExBusy ? '맞추는 중…' : '오더 기준으로 다시 맞추기') + '</button>'
+      + (S.orderExMsg ? ' <span style="margin-left:8px">' + _esc(S.orderExMsg) + '</span>' : '') + '</div></div>';
+  }
+  async function _orderSync() {
+    if (S.orderExBusy) return;
+    if (_stagedCount()) { _rgErr('저장하지 않은 변경이 있습니다. [선택 적용]으로 먼저 저장한 뒤 맞춰 주세요.'); return; }   // 다시 읽으면 저장 전 변경이 사라진다
+    var seq = S.seq, campId = S.campId;
+    S.orderExBusy = true; S.orderExMsg = ''; render();
+    try {
+      var j = await _post(EP + encodeURIComponent(campId) + '/reviewer-gate/order-exclusion-sync', {});
+      if (!j.ok) throw new Error(j.error || '맞추기 실패');
+      if (seq !== S.seq) return;                          // 그 사이 창이 바뀜 — 옛 응답은 버린다
+      S.orderExBusy = false;
+      await open(campId, S.title);                       // 서버 상태로 표를 다시 읽는다
+      S.orderExMsg = '새로 ' + (j.added | 0) + '명을 차단했고 ' + (j.released | 0) + '명을 풀었습니다.';
+      render();
+    } catch (e) {
+      if (seq !== S.seq) return;
+      S.orderExBusy = false; S.orderExMsg = _rgFail('맞추지 못했습니다', e); render();
+    }
+  }
+
   async function _apply() {
+    if (S.orderExBusy) return;
     var changes = Object.keys(S.staged).map(function (k) { return S.staged[k]; });
     if (!changes.length) return;
     if (changes.length > MAX_APPLY) {                   // 서버는 한도 밖을 조용히 자르므로, 저장하지 않고 변경은 그대로 둔다
@@ -382,6 +422,7 @@
      ★ 사람이 명시한 허용 예외(allow)는 덮지 않는다(건별 허용은 의도된 결정 — 조용한 되돌림 금지).
      저장은 여전히 [선택 적용] confirm 경유(즉시 서버 반영 아님). */
   function _blockAll() {
+    if (S.orderExBusy) return;
     var n = 0;
     S.items.forEach(function (it) {
       if (!it.inGlobalBlacklist) return;
@@ -396,5 +437,5 @@
   }
 
   window.ReviewerGate = { open: open, close: close, _toggle: _toggle, _msg: _msg, _hist: _hist, _search: _search, _apply: _apply, _blockAll: _blockAll,
-                          _srcToggle: _srcToggle, _srcPick: _srcPick, _srcLoad: _srcLoad };
+                          _srcToggle: _srcToggle, _srcPick: _srcPick, _srcLoad: _srcLoad, _orderSync: _orderSync };
 })();

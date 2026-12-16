@@ -20324,7 +20324,7 @@ function _rvReviewCell(r){
 function _rvBlkSwitch(r,i){
   const on = !!r.blacklisted;
   const tip = on ? `블랙리스트 (${esc((r.blacklisted&&r.blacklisted.addedBy)||'')} 등록) — 누르면 참여가능으로 되돌립니다`
-                 : '누르면 블랙리스트로 등록합니다 (공고별 참여 리뷰어 관리 팝업 상단에 자동 표시)';
+                 : '누르면 블랙리스트로 등록합니다 (공고별 타 공고 참여자 투입금지설정 창 상단에 자동 표시)';
   return `<span class="rvsq${on?' on':''}" onclick="_rvBlkToggle(${i},this)" title="${esc(tip)}">
     <span class="sq"></span><span class="lb">${on?'블랙리스트':'참여가능'}</span></span>`;
 }
@@ -20348,7 +20348,7 @@ async function _rvBlkToggle(i, el){
       const rr = await api('/api/trackb/reviewers/campaign-blocks/release', { method:'POST', body: JSON.stringify({ phone:r.phone }) });
       if(rr && rr.ok) released = rr.released|0;
     }
-    toast(toOn ? '블랙리스트에 등록했습니다 — 공고별 [🚫 리뷰어] 팝업 상단에 표시됩니다'
+    toast(toOn ? '블랙리스트에 등록했습니다 — 공고별 [타 공고 참여자 투입금지설정] 창 상단에 표시됩니다'
       : '참여가능으로 되돌렸습니다'+(released>0?` — 공고 ${released}곳의 참여 불가도 함께 풀었습니다`:''));
   }else{
     // 실패 = 낙관 반영 롤백(화면이 서버와 어긋난 채 남지 않게)
@@ -22177,6 +22177,7 @@ function _ovmOpenDrawer(tab){
   const f=d.querySelector('input:not([readonly]):not([disabled]),select,button.btn');
   if(f) try{ f.focus({preventScroll:true}); }catch(_){ f.focus(); }
   if(tab==='add') _ovmAfterAddMount();
+  if(tab==='notify') _ovmNotifyLoad(a.id);
 }
 function _ovmCloseDrawer(silent){
   if(!_ovmDrawer && !silent) return;
@@ -22186,16 +22187,18 @@ function _ovmCloseDrawer(silent){
   if(d){ d.classList.remove('on'); d.setAttribute('aria-hidden','true'); d.innerHTML=''; }
   if(sc) sc.classList.remove('on');
 }
-const _OVM_DTITLE={link:'접속 링크',acct:'광고주 계정',own:'소유 작업',add:'거래처 등록',unm:'업체 미지정 작업'};
+const _OVM_DTITLE={link:'접속 링크',acct:'광고주 계정',own:'소유 작업',notify:'투입 완료 알림톡',add:'거래처 등록',unm:'업체 미지정 작업'};
 function _ovmDrawerHtml(tab,a){
   const isAdmin=_isInternalRole();   // 접속 링크·광고주 계정 = 내부 담당자(AE 포함, 서버 internalMiddleware 와 1:1)
   let body='';
   if(tab==='link') body=isAdmin?_advLinkHtml(a):'<div class="empty">접속 링크는 내부 담당자만 관리합니다.</div>';
   else if(tab==='acct') body=isAdmin?_advAcctHtml(a):'<div class="empty">광고주 계정은 내부 담당자만 관리합니다.</div>';
   else if(tab==='own') body=_ovmOwnsHtml(a)+_ovmAddOwnHtml();
+  else if(tab==='notify') body=_ovmNotifyCan()?_ovmNotifyHtml(a):'<div class="empty">투입 완료 알림톡은 관리자만 설정합니다.</div>';
   else if(tab==='add') body=_ovmAddAdvHtml();
   else if(tab==='unm') body=_ovmUnmatchedHtml();
   const keys=isAdmin?['link','acct','own']:['own'];   // staff 에게 "admin 만 관리합니다" 막다른 길을 주지 않는다
+  if(_ovmNotifyCan()) keys.push('notify');   // 투입 완료 알림톡(결정 484) — 관리자·마스터만(staff 는 소유 작업만 · 위 줄 불변)
   const tabs=(keys.indexOf(tab)>=0 && a && keys.length>1)
     ? `<div class="ovm-dtabs">`+keys.map(k=>
         `<span class="ovm-chip${tab===k?' on':''}" onclick="_ovmOpenDrawer('${k}')">${_OVM_DTITLE[k]}</span>`).join('')+`</div>`
@@ -22204,6 +22207,102 @@ function _ovmDrawerHtml(tab,a){
   return `<div class="ovm-dh"><b>${_OVM_DTITLE[tab]||''}${sub}</b>
       <button class="btn xs" onclick="_ovmCloseDrawer()" aria-label="닫기">✕ 닫기</button></div>
     ${tabs}<div class="ovm-dbody">${body}</div>`;
+}
+/* ══ 투입 완료 알림톡 업체 설정 (결정 484) — 업체관리 서랍의 「투입 완료 알림톡」 ══════════════════
+   오늘 자리가 모두 찬 작업을 이 업체가 정한 번호로 하루 한 번 알려 준다. 받을 번호는 **여기서만** 넣는다(인트라넷 값 아님).
+   ★ 설정 = 관리자·마스터(서버 adminOrMasterMiddleware 와 1:1 — 정산 노출 설정과 같은 등급). 직원(staff)에게는 버튼도 안 보인다.
+   ★ 번호 형식은 서버가 최종 판정한다(한국 휴대폰만) — 화면은 같은 규칙으로 미리 알려 줄 뿐이다.
+   ★ onclick 은 인덱스만 — 작업 이름은 외부 문자열이다(문자열 보간 금지 규율). */
+function _ovmNotifyCan(){ return STATE.role==='master'||STATE.role==='admin'; }
+let _ovmNotifyState=null;   // { advId, loading, err, settings, recent, templateReady, sweepOn, works:[{sheetId,tabName}] , busy, msg }
+function _ovmNotifyPhoneOk(v){ return /^01[016789]\d{7,8}$/.test(String(v||'').replace(/[^0-9]/g,'')); }
+function _ovmNotifyFmtPhone(d){ d=String(d||'').replace(/[^0-9]/g,''); return d.length===11?d.replace(/^(\d{3})(\d{4})(\d{4})$/,'$1-$2-$3'):d.length===10?d.replace(/^(\d{3})(\d{3})(\d{4})$/,'$1-$2-$3'):d; }
+async function _ovmNotifyLoad(advId){
+  _ovmNotifyState={advId,loading:true,err:'',settings:null,recent:[],templateReady:false,sweepOn:false,busy:false,msg:'',
+    works:(STATE.mapTabs||[]).filter(t=>t.advertiserId===advId&&!t.finished).map(t=>({sheetId:t.sheetId,tabName:String(t.tabName||'')}))};
+  _ovmNotifyRepaint();
+  let r=null; try{ r=await api('/api/trackb/advertiser-notify/'+encodeURIComponent(advId)); }catch(_){ r=null; }
+  if(!_ovmNotifyState||_ovmNotifyState.advId!==advId) return;
+  _ovmNotifyState.loading=false;
+  if(r&&r.ok){ _ovmNotifyState.settings=r.settings; _ovmNotifyState.recent=r.recent||[]; _ovmNotifyState.templateReady=!!r.templateReady; _ovmNotifyState.sweepOn=!!r.sweepOn; }
+  else _ovmNotifyState.err=_wdErr(r,'알림톡 설정을 불러오지 못했습니다. 화면을 새로고침한 뒤 다시 열어 주세요.');
+  _ovmNotifyRepaint();
+}
+function _ovmNotifyRepaint(){
+  if(_ovmDrawer!=='notify') return;
+  const d=$('#ovmDrawer'), a=STATE.advCur; if(!d||!a) return;
+  const keep={ph:(d.querySelector('#ovmNtPhone')||{}).value, ts:(d.querySelector('#ovmNtTestPhone')||{}).value, wk:(d.querySelector('#ovmNtWork')||{}).value};
+  d.innerHTML=_ovmDrawerHtml('notify',a);
+  const set=(id,v)=>{ const el=d.querySelector(id); if(el&&v!=null&&v!=='') el.value=v; };
+  set('#ovmNtPhone',keep.ph); set('#ovmNtTestPhone',keep.ts); set('#ovmNtWork',keep.wk);
+}
+const _OVM_NT_STATE={accepted:'보냄',failed:'실패',unknown:'결과 모름',pending:'처리 중',skipped:'건너뜀'};
+const _OVM_NT_REASON={no_phone:'받을 번호 없음',no_token:'접속 링크 없음',stale_pending:'응답 없음'};
+function _ovmNotifyHtml(a){
+  const S=_ovmNotifyState;
+  if(!S||S.advId!==a.id||S.loading) return `<div class="sect"><div class="st">투입 완료 알림톡</div><div class="empty" style="padding:16px">불러오는 중…</div></div>`;
+  if(S.err) return `<div class="sect"><div class="st">투입 완료 알림톡</div><div class="empty" style="padding:16px">${esc(S.err)}</div></div>`;
+  const st=S.settings||{}, on=!!st.enabled;
+  const status = !S.templateReady ? '<span class="lockbadge off">템플릿 번호 미설정 — 서버 설정 필요</span>'
+    : !S.sweepOn ? '<span class="lockbadge open">자동 발송 꺼짐 — 시험 발송만 가능</span>'
+    : on ? '<span class="lockbadge lock">자동 발송 켜짐</span>' : '<span class="lockbadge open">이 업체는 꺼짐</span>';
+  const works=S.works||[];
+  const wopts=works.map((w,i)=>`<option value="${i}">${esc(w.tabName)}</option>`).join('');
+  const recent=(S.recent||[]).map(x=>{
+    const res=(_OVM_NT_STATE[x.state]||x.state)+(x.reason&&_OVM_NT_REASON[x.reason]?' · '+_OVM_NT_REASON[x.reason]:'');
+    return `<div class="own"><div class="info"><b>${esc(x.workTitle||'(작업명 없음)')}</b><span>${esc(x.day)}${x.kind==='test'?' · 시험 발송':''}</span></div>
+      <span class="scope ${x.state==='accepted'?'all':'tab'}">${esc(res)}</span></div>`;
+  }).join('') || `<div class="empty" style="padding:14px">아직 보낸 기록이 없습니다.</div>`;
+  return `<div class="sect"><div class="st">투입 완료 알림톡 <span class="sthint">오늘 자리가 모두 차면 하루 한 번 · 낮밤 구분 없이</span></div>
+      <div class="linkmeta" style="margin-bottom:10px">${status}</div>
+      <label class="tgl${on?' on':''}" style="margin-bottom:12px" onclick="event.preventDefault();_ovmNotifyToggle()"><span class="sw"></span>${on?'알림 켜짐':'알림 꺼짐'}</label>
+      <div class="add">
+        <label for="ovmNtPhone">받을 휴대폰 번호</label>
+        <div class="linkrow"><input id="ovmNtPhone" inputmode="tel" autocomplete="off" placeholder="010-0000-0000" value="${esc(_ovmNotifyFmtPhone(st.phone))}" style="font-family:inherit;font-size:13px">
+          <button class="btn xs pri" id="ovmNtSave" onclick="_ovmNotifySave()">저장</button></div>
+        <div class="linkhint" id="ovmNtMsg" style="min-height:18px">${esc(S.msg||'')}</div>
+      </div></div>
+    <div class="sect"><div class="st">시험 발송 <span class="sthint">내 번호로 먼저 받아 보고 켜세요</span></div>
+      <div class="add">
+        ${works.length?`<label for="ovmNtWork">작업</label><select id="ovmNtWork">${wopts}</select>
+        <label for="ovmNtTestPhone" style="margin-top:8px">받을 번호</label>
+        <div class="linkrow"><input id="ovmNtTestPhone" inputmode="tel" autocomplete="off" placeholder="010-0000-0000" style="font-family:inherit;font-size:13px">
+          <button class="btn xs" id="ovmNtTest" onclick="_ovmNotifyTest()">시험 발송</button></div>
+        <div class="linkhint" style="min-height:18px">이 업체의 접속 링크가 담긴 알림톡이 실제로 발송됩니다. 본인 번호만 넣으세요.</div>`
+        :`<div class="empty" style="padding:14px">이 업체에 연결된 작업이 없습니다.</div>`}
+      </div></div>
+    <div class="sect"><div class="st">최근 발송 <span class="sthint">최근 10건</span></div>${recent}</div>`;
+}
+function _ovmNotifySay(msg){ if(_ovmNotifyState) _ovmNotifyState.msg=msg||''; const m=$('#ovmNtMsg'); if(m) m.textContent=msg||''; }
+async function _ovmNotifySave(forceEnabled){
+  const S=_ovmNotifyState, a=STATE.advCur; if(!S||!a||S.advId!==a.id||S.busy) return;
+  const el=$('#ovmNtPhone'); const phone=el?el.value.trim():'';
+  const enabled=forceEnabled==null?!!(S.settings&&S.settings.enabled):forceEnabled;
+  if(phone&&!_ovmNotifyPhoneOk(phone)){ _ovmNotifySay('휴대폰 번호 형식이 올바르지 않습니다. 010으로 시작하는 번호를 넣어 주세요.'); return; }
+  if(enabled&&!phone){ _ovmNotifySay('알림톡을 켜려면 받을 휴대폰 번호를 먼저 넣어 주세요.'); return; }
+  S.busy=true;
+  const r=await api('/api/trackb/advertiser-notify/'+encodeURIComponent(a.id),{method:'PUT',body:JSON.stringify({enabled,phone})}).catch(()=>null);
+  S.busy=false;
+  if(r&&r.ok){ S.settings=Object.assign({},S.settings,{enabled:r.enabled,phone:r.phone}); S.msg='저장했습니다.'; toast(r.enabled?'투입 완료 알림톡 켬':'투입 완료 알림톡 저장'); _ovmNotifyRepaint(); }
+  else _ovmNotifySay(_wdErr(r,'저장하지 못했습니다. 잠시 후 다시 해 주세요.'));
+}
+function _ovmNotifyToggle(){
+  const S=_ovmNotifyState; if(!S||!S.settings) return;
+  _ovmNotifySave(!S.settings.enabled);
+}
+async function _ovmNotifyTest(){
+  const S=_ovmNotifyState, a=STATE.advCur; if(!S||!a||S.advId!==a.id||S.busy) return;
+  const w=(S.works||[])[Number(($('#ovmNtWork')||{}).value)||0]; const phone=(($('#ovmNtTestPhone')||{}).value||'').trim();
+  if(!w){ _ovmNotifySay('시험 발송할 작업을 골라 주세요.'); return; }
+  if(!_ovmNotifyPhoneOk(phone)){ _ovmNotifySay('시험 발송 번호 형식이 올바르지 않습니다. 010으로 시작하는 번호를 넣어 주세요.'); return; }
+  S.busy=true; const b=$('#ovmNtTest'); if(b){ b.disabled=true; b.textContent='보내는 중…'; }
+  const r=await api('/api/trackb/advertiser-notify/'+encodeURIComponent(a.id)+'/test',{method:'POST',body:JSON.stringify({sheetId:w.sheetId,tabName:w.tabName,phone})}).catch(()=>null);
+  S.busy=false;
+  if(r&&r.ok){ toast('시험 알림톡을 보냈습니다'); S.msg='시험 알림톡을 보냈습니다. 휴대폰을 확인해 주세요.'; }
+  else S.msg=_wdErr(r,'시험 발송에 실패했습니다.');
+  const rr=await api('/api/trackb/advertiser-notify/'+encodeURIComponent(a.id)).catch(()=>null);
+  if(_ovmNotifyState===S&&rr&&rr.ok){ S.recent=rr.recent||[]; }
+  _ovmNotifyRepaint();
 }
 // 소유 작업 목록(해제 버튼 포함) — 종전 renderOwnPanel 인라인 마크업을 그대로 옮긴 것.
 function _ovmOwnsHtml(a){
@@ -22624,6 +22723,7 @@ function renderOwnPanel(a, items){
       <span class="lbl">설정</span>
       ${isAdmin?`<button class="btn ovm-setbtn" onclick="_ovmOpenDrawer('link')">🔗 광고주 접속 링크 ${lkb}</button>
       <button class="btn ovm-setbtn" onclick="_ovmOpenDrawer('acct')">👤 광고주 계정 ${accts?`<span class="ovm-fin">${accts}개</span>`:'<span class="ovm-fin cand">없음</span>'}</button>`:''}
+      ${_ovmNotifyCan()?`<button class="btn ovm-setbtn" onclick="_ovmOpenDrawer('notify')">투입 완료 알림톡</button>`:''}
       <button class="btn ovm-setbtn" onclick="_ovmOpenDrawer('own')">▦ 소유 작업 <span class="ovm-fin">${items.length}</span></button>
       <div class="aebox" id="aebox">${_aeChipHtml(a)}</div>
       <label class="setvis" title="이 거래처가 리뷰웹시스템[3버전]에서 정산(금액·상태)을 볼 수 있는지"><input type="checkbox" id="setvis" ${a.settlementVisible===false?'':'checked'} onchange="toggleSettleVis('${esc(a.id)}',this.checked)"> 정산 노출</label>
@@ -23310,10 +23410,10 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
      서버 경로만 Track B 네임스페이스로 돌린다(인트라넷 SSO 토큰은 /api/admin/*·/api/tab/*·
      /api/reviewer/* 에 도달 자체가 불가능 → /api/trackb/settings/* 프록시). -->
 <script>window.ADMIN_SETTINGS_API = '/api/trackb/settings';</script>
-<script src="/js/admin-settings.js?v=20261209-failtext"></script>
-<script src="js/campaign-cards.js?v=20261209-failtext"></script>
+<script src="/js/admin-settings.js?v=20261216-gatename"></script>
+<script src="js/campaign-cards.js?v=20261216-gatename"></script>
 <!-- 공고별 참여 리뷰어 관리(블랙리스트 건별, 091) — 공유 모달(admin.html 과 한 벌) -->
-<script src="js/campaign-reviewer-gate.js?v=20261216-gateimport"></script>
+<script src="js/campaign-reviewer-gate.js?v=20261216-gatename"></script>
 <!-- 날짜별 모집인원 조절 + 차수(095) — 카드 [📅 인원] 버튼이 여는 공유 모달(admin.html 과 한 벌) -->
 <script src="js/campaign-daily-plan.js?v=20261209-failtext"></script>
 <script src="js/shortage-prompt.js?v=20261207-macblue"></script>

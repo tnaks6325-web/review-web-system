@@ -26,7 +26,7 @@ const S = 'adv_t_src', T = 'adv_t_tgt', X = 'adv_t_other';
 
 async function seed() {
   await q(`DELETE FROM trackb_link_aliases WHERE merged_from LIKE 'adv_t_%' OR merged_from LIKE 'brd_t_%'`);
-  for (const t of ['advertiser_campaigns', 'trackb_brand_tab_map', 'trackb_brands', 'trackb_tab_brand_managers', 'trackb_advertiser_prefs'])
+  for (const t of ['advertiser_campaigns', 'trackb_brand_tab_map', 'trackb_brands', 'trackb_tab_brand_managers', 'trackb_advertiser_prefs', 'trackb_deploy_notify_sends'])
     await q(`DELETE FROM ${t} WHERE advertiser_id LIKE 'adv_t_%'`);
   await q(`DELETE FROM trackb_workdesk_advertiser_order WHERE owner_key LIKE 'tester%' OR owner_key LIKE '어니스트캄%' OR owner_key LIKE '주식회사 어니스트캄%'`);
   await q(`DELETE FROM trackb_workdesk_favorites WHERE owner_key IN ('어니스트캄','주식회사 어니스트캄')`);
@@ -51,6 +51,7 @@ async function seed() {
   await q(`INSERT INTO trackb_tab_brand_managers (advertiser_id, sheet_id, tab_name, managers) VALUES
            ($1,'sh','탭A','["김"]'::jsonb),($1,'sh','탭C','["박"]'::jsonb),($2,'sh','탭C','["이"]'::jsonb)`, [S, T]);
   await q(`INSERT INTO trackb_advertiser_prefs (advertiser_id, settlement_visible) VALUES ($1, FALSE)`, [S]);
+  await q(`INSERT INTO trackb_deploy_notify_sends (kind, sheet_id, tab_name, day, advertiser_id, state) VALUES ('auto','sh','탭A','2026-12-14',$1,'accepted')`, [S]);   // 결정 484 발송 기록
   await q(`INSERT INTO trackb_thread_seen (user_key, sheet_id, tab_name) VALUES ('adv:${S}','sh','탭A')`);
   await q(`INSERT INTO trackb_workdesk_favorites (owner_key, favorites) VALUES ('어니스트캄','["x"]'::jsonb)`);
   await q(`INSERT INTO trackb_workdesk_advertiser_order (owner_key, advertiser_keys) VALUES ('tester1','["어니스트캄","가","주식회사 어니스트캄"]'::jsonb)`);
@@ -93,6 +94,7 @@ async function seed() {
   ok('브랜드 담당자는 겹치면 남는 쪽 값이 이긴다', JSON.stringify(mgr.managers) === '["이"]'
     && (await n(`SELECT COUNT(*) n FROM trackb_tab_brand_managers WHERE advertiser_id=$1`, [T])) === 2);
   ok('정산 노출 설정이 옮겨진다', (await one(`SELECT settlement_visible FROM trackb_advertiser_prefs WHERE advertiser_id=$1`, [T])).settlement_visible === false);
+  ok('투입 완료 알림톡 발송 기록이 남는 업체로 옮겨진다(결정 484)', (await n(`SELECT COUNT(*) n FROM trackb_deploy_notify_sends WHERE advertiser_id=$1`, [T])) === 1 && (await n(`SELECT COUNT(*) n FROM trackb_deploy_notify_sends WHERE advertiser_id=$1`, [S])) === 0);
   ok('코멘트 읽음 표시·업체 세션 즐겨찾기가 따라온다',
     (await n(`SELECT COUNT(*) n FROM trackb_thread_seen WHERE user_key='adv:${T}'`)) === 1
     && (await n(`SELECT COUNT(*) n FROM trackb_workdesk_favorites WHERE owner_key='주식회사 어니스트캄'`)) === 1);

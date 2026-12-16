@@ -1193,6 +1193,33 @@ router.post('/settlement/visibility', authMiddleware, adminOrMasterMiddleware, a
   } catch (err) { next(err); }
 });
 
+// ══ 체험단 투입 완료 알림톡 업체 설정(결정 484 · migration 242) — 관리자·마스터만(정산 노출 설정과 같은 등급). ══
+//   받을 번호는 업체마다 여기서만 넣는다(인트라넷 값을 쓰지 않음). 시험 발송 = 담당자가 적은 번호로 같은 템플릿 한 번.
+const deployNotify = require('../services/workDeployNotify.service');
+router.get('/advertiser-notify/:advertiserId', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const id = String(req.params.advertiserId || '');
+    const [settings, recent] = await Promise.all([deployNotify.getSettings(id), deployNotify.recentSends(id, 10)]);
+    res.json({ ok: true, settings, recent,
+      templateReady: !!String(process.env.WORK_DEPLOY_TEMPLATE_ID || '').trim(),
+      sweepOn: process.env.WORK_DEPLOY_NOTIFY_ENABLED === '1' });
+  } catch (err) { next(err); }
+});
+router.put('/advertiser-notify/:advertiserId', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const { enabled, phone } = req.body || {};
+    const r = await deployNotify.saveSettings({ advertiserId: req.params.advertiserId, enabled: enabled === true, phone, by: _by(req) });
+    res.status(r.ok ? 200 : 400).json(r);
+  } catch (err) { next(err); }
+});
+router.post('/advertiser-notify/:advertiserId/test', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const { sheetId, tabName, phone } = req.body || {};
+    const r = await deployNotify.sendTest({ advertiserId: req.params.advertiserId, sheetId, tabName, phone, by: _by(req) });
+    res.status(r.ok ? 200 : (r.code === 'too_soon' ? 429 : 400)).json(r);
+  } catch (err) { next(err); }
+});
+
 // (P3 마감자료 POST /settlement/closeout · GET /settlement/closeout.csv 는 2026-09-28 제거 — 결정 186 9번.)
 
 // ══ P1 탭 스레드(협업 코멘트 + 확인요청 + 내부 메모) — 역할 스코프(_ensureThreadScope). ══
@@ -3718,7 +3745,11 @@ router.get('/campaigns/:id/reviewer-gate', authMiddleware, internalMiddleware, a
     let globalBlacklist;
     try { globalBlacklist = await listGlobalBlacklist(String(req.params.id)); }
     catch (e) { logger.warn('[reviewer-gate] 블랙리스트 목록 실패(fail-soft): ' + e.message); }
-    res.json({ ok: true, ...data, criteria: await getCriteria(), ...(globalBlacklist ? { globalBlacklist } : {}) });
+    // 인트라넷 오더가 고른 「이전 오더」 안내(결정 500) — 조회 실패는 fail-soft(필드 미동봉 → 화면이 안내를 안 그린다 · 「없음」으로 꾸미지 않는다)
+    let orderExclusion;
+    try { orderExclusion = await require('../services/orderExclusion.service').describeForCampaign(String(req.params.id)); }
+    catch (e) { logger.warn('[reviewer-gate] 오더 투입금지 안내 조회 실패(fail-soft): ' + e.message); }
+    res.json({ ok: true, ...data, criteria: await getCriteria(), ...(globalBlacklist ? { globalBlacklist } : {}), ...(orderExclusion ? { orderExclusion } : {}) });
   } catch (err) { if (!_rgNotReady(res, err)) next(err); }
 });
 
@@ -3726,6 +3757,15 @@ router.get('/campaigns/:id/reviewer-gate/search', authMiddleware, internalMiddle
   try {
     const { searchReviewers } = require('../services/reviewerGate.service');
     res.json({ ok: true, ...(await searchReviewers(String(req.params.id), req.query.q)) });
+  } catch (err) { if (!_rgNotReady(res, err)) next(err); }
+});
+
+// 인트라넷 오더의 선택에 맞춰 이 공고의 투입금지를 다시 맞춘다(결정 500) — 멱등 · 직원이 정한 차단·허용 예외는 건드리지 않는다.
+router.post('/campaigns/:id/reviewer-gate/order-exclusion-sync', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const out = await require('../services/orderExclusion.service').syncCampaign(String(req.params.id));
+    logger.info(`[reviewerGate] ${_by(req)} 가 공고 ${req.params.id} 를 오더 기준으로 다시 맞춤: +${out.added | 0} −${out.released | 0}`);
+    res.status(out.ok ? 200 : 400).json(out);
   } catch (err) { if (!_rgNotReady(res, err)) next(err); }
 });
 
