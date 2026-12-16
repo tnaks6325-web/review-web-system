@@ -222,6 +222,23 @@ function filledOverlaySql(alias = 'cp') {
 }
 
 /**
+ * 앵커 칸 SQL — `campaign_participants` 별칭 `a` 의 앵커 종류·값(편집 오버레이가 매달리는 신원). trackB 집계의 active_rows 와 같은 식.
+ * `filledOverlaySql` 이 요구하는 anchor_type·anchor_value(+ 호출 쪽이 anchor_count)를 만든다. (결정 484 — 투입 완료 판정이 사용)
+ */
+function anchorColsSql(alias = 'cp') {
+  const a = String(alias);
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(a)) throw new Error('anchorColsSql: alias 형식 오류');
+  return `CASE WHEN ${a}.order_submission_id IS NOT NULL THEN 'order'
+                       WHEN ${a}.source = 'manual' THEN 'manual'
+                       WHEN NULLIF(BTRIM(${a}.identity_key), '') IS NOT NULL THEN 'identity'
+                       ELSE NULL END AS anchor_type,
+                  CASE WHEN ${a}.order_submission_id IS NOT NULL THEN ${a}.order_submission_id::text
+                       WHEN ${a}.source = 'manual' THEN ${a}.id::text
+                       WHEN NULLIF(BTRIM(${a}.identity_key), '') IS NOT NULL THEN ${a}.identity_key
+                       ELSE NULL END AS anchor_value`;
+}
+
+/**
  * "채워진 줄" JS 판정 — DB 행(`reviewer_name`…)과 합성 행(`name`·`hasOrder`…) 양쪽을 받는다.
  * ★ **마스킹 전 원본으로 부를 것** — 광고주 렌즈를 거친 뒤 세면 빈 칸도 마스킹 문자열이 되어
  *   전 줄이 "채워짐" 으로 뒤집힌다(참여횟수 배지가 마스킹 전에 세는 것과 같은 이유).
@@ -239,6 +256,6 @@ function isFilledRow(row) {
 module.exports = {
   NUMBER_KEYS, NUMBER_KEY_RE, FILLED_FIELDS, MAX_RENUMBER_ROWS,
   hasNumberGap,
-  numberColumnKey, filledSql, filledOverlaySql, isFilledRow,
+  numberColumnKey, filledSql, filledOverlaySql, anchorColsSql, isFilledRow,
   orderRowsForNumbering, computeRenumberPlan, displaySortKey,
 };

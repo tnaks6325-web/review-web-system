@@ -1193,6 +1193,33 @@ router.post('/settlement/visibility', authMiddleware, adminOrMasterMiddleware, a
   } catch (err) { next(err); }
 });
 
+// ══ 체험단 투입 완료 알림톡 업체 설정(결정 484 · migration 242) — 관리자·마스터만(정산 노출 설정과 같은 등급). ══
+//   받을 번호는 업체마다 여기서만 넣는다(인트라넷 값을 쓰지 않음). 시험 발송 = 담당자가 적은 번호로 같은 템플릿 한 번.
+const deployNotify = require('../services/workDeployNotify.service');
+router.get('/advertiser-notify/:advertiserId', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const id = String(req.params.advertiserId || '');
+    const [settings, recent] = await Promise.all([deployNotify.getSettings(id), deployNotify.recentSends(id, 10)]);
+    res.json({ ok: true, settings, recent,
+      templateReady: !!String(process.env.WORK_DEPLOY_TEMPLATE_ID || '').trim(),
+      sweepOn: process.env.WORK_DEPLOY_NOTIFY_ENABLED === '1' });
+  } catch (err) { next(err); }
+});
+router.put('/advertiser-notify/:advertiserId', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const { enabled, phone } = req.body || {};
+    const r = await deployNotify.saveSettings({ advertiserId: req.params.advertiserId, enabled: enabled === true, phone, by: _by(req) });
+    res.status(r.ok ? 200 : 400).json(r);
+  } catch (err) { next(err); }
+});
+router.post('/advertiser-notify/:advertiserId/test', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const { sheetId, tabName, phone } = req.body || {};
+    const r = await deployNotify.sendTest({ advertiserId: req.params.advertiserId, sheetId, tabName, phone, by: _by(req) });
+    res.status(r.ok ? 200 : (r.code === 'too_soon' ? 429 : 400)).json(r);
+  } catch (err) { next(err); }
+});
+
 // (P3 마감자료 POST /settlement/closeout · GET /settlement/closeout.csv 는 2026-09-28 제거 — 결정 186 9번.)
 
 // ══ P1 탭 스레드(협업 코멘트 + 확인요청 + 내부 메모) — 역할 스코프(_ensureThreadScope). ══
