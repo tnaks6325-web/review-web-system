@@ -477,11 +477,21 @@ async function listImportParticipants(targetId, sourceId, db = pool) {
   };
 }
 
+/** 여러 공고의 참여자(한 사람 한 번) — 인트라넷 오더의 투입금지설정이 쓴다. 정의는 _PARTICIPANTS_SQL 한 곳. */
+async function listParticipantsOfCampaigns(campaignIds, db = pool) {
+  const ids = Array.from(new Set((campaignIds || []).map(String).filter(Boolean)));
+  if (!ids.length) return [];
+  const { rows } = await db.query(_PARTICIPANTS_SQL, [ids]);
+  const byP8 = new Map();
+  rows.forEach(r => { if (!byP8.has(r.p8)) byP8.set(r.p8, { phone8: r.p8, name: r.name || '' }); else if (!byP8.get(r.p8).name && r.name) byP8.get(r.p8).name = r.name; });
+  return Array.from(byP8.values());
+}
+
 module.exports = {
   countCampaignBlocks, releaseCampaignBlocks, blockOnOpenCampaigns, blockBlacklistOnCampaign,
   checkApplyGate, listGates, searchReviewers, applyGateChanges,
   getCriteria, saveCriteria,
   annotateReviewerRows, setGlobalBlacklist, listGlobalBlacklist,
-  listImportSources, listImportParticipants, IMPORT_SOURCE_LIMIT,
+  listImportSources, listImportParticipants, listParticipantsOfCampaigns, IMPORT_SOURCE_LIMIT,
   CRITERIA_KEY, SEARCH_LIMIT, MAX_CHANGES,
 };

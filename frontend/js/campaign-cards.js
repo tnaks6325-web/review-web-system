@@ -717,7 +717,7 @@
     // 🚫 참여 리뷰어(공고별 블랙리스트 건별 관리, 091) — apply 게이트가 있는 참여형만 의미가 있다
     //   (레거시는 카톡 신청이라 차단 지점이 없음). 모듈 미로드 화면(리뷰어 홈 등)에는 버튼을 안 그린다.
     const gateBtn = (c.participation_mode && typeof window !== 'undefined' && window.ReviewerGate)
-      ? `<button type="button" class="pcmi" onclick="${stop}ReviewerGate.open('${id}')" title="이 공고에 참여할 수 없는 리뷰어를 건별로 관리">🚫 참여 리뷰어 관리</button>`
+      ? `<button type="button" class="pcmi" onclick="${stop}ReviewerGate.open('${id}')" title="이 공고에 투입할 수 없는 참여자(다른 공고 참여자 등)를 정합니다">🚫 타 공고 참여자 투입금지설정</button>`
       : '';
     // 📅 인원조절(095) — 날짜별 모집 인원 조절·차수(물량 추가). apply 정원 게이트가 있는 참여형만
     //   의미가 있고(레거시는 dailyQuota 미사용), 모듈 미로드 화면에는 버튼을 안 그린다(게이트와 동일 규율).
@@ -748,7 +748,7 @@
       ${viewBtn}
       <button type="button" class="uic ctrl" onclick="${stop}openCampControlById('${id}')"><span class="lbl">🧾 로그</span>${bdg}</button>
       <button type="button" class="uic more" onclick="${stop}CampCards._more('${id}',this)"
-        title="더보기 — 날짜별 인원 조절 · 참여 리뷰어 관리">⋯</button>
+        title="더보기 — 날짜별 인원 조절 · 타 공고 참여자 투입금지설정">⋯</button>
       ${pubToggle}
     </div>`;
   }
