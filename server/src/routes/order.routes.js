@@ -542,13 +542,9 @@ function _withExcludeSourceOrders(handler) {
       try {
         const id = body && body.ok && body.data && body.data.id;
         if (id && res.statusCode >= 200 && res.statusCode < 300) {
-          const { rows: [prev] } = await pool.query(`SELECT exclude_source_orders AS v FROM work_orders WHERE id = $1`, [id]);
-          const before = JSON.stringify(prev && Array.isArray(prev.v) ? prev.v : []);
-          await pool.query(`UPDATE work_orders SET exclude_source_orders = $2::jsonb WHERE id = $1`, [id, JSON.stringify(ex.ids)]);
-          if (before !== JSON.stringify(ex.ids) || ex.ids.length) {
-            const out = await orderExclusion.reconcileForWorkOrder(id);
-            body = { ...body, exclusion: { added: out.added, released: out.released, campaigns: out.campaigns, unresolved: out.unresolved } };
-          }
+          // 저장 + 맞추기를 한 트랜잭션으로 · 원본 번호 순서 지킴(더 새 수정이 이미 반영됐으면 덮어쓰지 않는다) · 빈 선택도 항상 맞춘다
+          const out = await orderExclusion.persistSelection(id, ex.ids, b.source_revision);
+          if (out.applied) body = { ...body, exclusion: { added: out.added, released: out.released, campaigns: out.campaigns, unresolved: out.unresolved } };
         }
       } catch (e) {
         /* 오더 저장은 이미 끝났다. 그래도 성공(200)으로 접으면 인트라넷은 「전송 완료」로 보고 이 선택은 영영 반영되지 않는다 → 500 으로 돌려

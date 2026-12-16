@@ -119,6 +119,27 @@ const people = async (cid) => (await active(cid)).map(r => r.phone8);
       assert.ok(r.ok && r.campaigns === 1 && r.added >= 3, JSON.stringify(r));
       assert.strictEqual((await svc.reconcileForWorkOrder('wo_없음')).ok, false);
     });
+    await t('⑦ persistSelection — 요청 번호가 저장된 번호와 같으면 저장+맞춤 · 더 새 수정이 반영됐으면 덮어쓰지 않는다', async () => {
+      await pool.query(`UPDATE work_orders SET source_revision = 3, exclude_source_orders = $2::jsonb WHERE id = $1`, [wo.n, JSON.stringify([SRC.a])]);
+      await pool.query(`DELETE FROM campaign_reviewer_gates WHERE campaign_id=$1`, [ids.neu]);
+      const stale = await svc.persistSelection(wo.n, [SRC.b], 2);                       // 낡은(번호 2) 요청
+      assert.deepStrictEqual([stale.applied, stale.skipped], [false, 'stale_revision']);
+      const row = await pool.query(`SELECT exclude_source_orders FROM work_orders WHERE id=$1`, [wo.n]);
+      assert.deepStrictEqual(row.rows[0].exclude_source_orders, [SRC.a], '더 새 선택이 그대로');
+      assert.strictEqual((await active(ids.neu)).length, 0, '낡은 요청은 차단도 건드리지 않는다');
+      const fresh = await svc.persistSelection(wo.n, [SRC.b], 3);
+      assert.ok(fresh.applied && fresh.added === 2, JSON.stringify(fresh));
+      assert.deepStrictEqual(await people(ids.neu), [p8(2), p8(4)]);
+      const noRev = await svc.persistSelection(wo.n, [SRC.b], undefined);                // 번호를 모르는 호출 = 순서 검사 없이 적용
+      assert.ok(noRev.applied);
+    });
+    await t('⑦ 같은 빈 선택을 다시 받아도 맞춘다 — 맞추기가 실패했던 뒤 재전송에서 풀리지 않은 차단이 남지 않는다', async () => {
+      await pool.query(`UPDATE work_orders SET exclude_source_orders = '[]'::jsonb WHERE id=$1`, [wo.n]);   // 저장은 이미 비어 있는데 차단은 남은 상태(이전 맞추기 실패)
+      assert.ok((await active(ids.neu)).some(x => x.created_by === svc.AUTO_BY));
+      const r = await svc.persistSelection(wo.n, [], 3);
+      assert.ok(r.applied && r.released >= 1, JSON.stringify(r));
+      assert.ok(!(await active(ids.neu)).some(x => x.created_by === svc.AUTO_BY));
+    });
     await t('⑥ 입력 정규화', async () => {
       const n = svc.normalizeExcludeSourceOrders;
       assert.deepStrictEqual(n(undefined), { provided: false });

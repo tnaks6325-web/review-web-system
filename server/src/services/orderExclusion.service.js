@@ -69,16 +69,19 @@ async function resolveSourceOrders(sourceOrderIds, db = pool) {
  * @param {string[]} sourceOrderIds 인트라넷 오더 id 들(이 오더가 고른 이전 오더)
  * @returns {Promise<{added:number, released:number, desired:number, unresolved:string[]}>}
  */
-async function reconcileCampaign(campaignId, sourceOrderIds, db = pool) {
+async function reconcileCampaign(campaignId, sourceOrderIds, db = pool, opts = {}) {
   const cid = String(campaignId || '');
   if (!cid) return { added: 0, released: 0, desired: 0, unresolved: [] };
   const { campaignIds, unresolved } = await resolveSourceOrders(sourceOrderIds, db);
   const people = (await gate.listParticipantsOfCampaigns(campaignIds.filter(x => x !== cid), db));
   const desired = new Map(people.map(p => [p.phone8, p.name]));
-  const client = typeof db.connect === 'function' ? await db.connect() : null;
+  // opts.inTx — 호출자가 이미 트랜잭션을 열어 둔 클라이언트를 넘긴 경우(오더 저장과 한 몸으로 맞춘다). 아니면 여기서 연다.
+  const client = !opts.inTx && typeof db.connect === 'function' ? await db.connect() : null;
   const q = client || db;
   try {
     if (client) await q.query('BEGIN');
+    // 같은 공고를 동시에 맞추는 두 요청이 서로 다른 선택으로 뒤엉키지 않게 공고 하나당 한 번에 하나(트랜잭션이 끝나면 풀린다)
+    await q.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, ['order-exclusion:' + cid]);
     // 1) 이 기능이 넣었는데 이제 대상이 아닌 사람 = 해제(소프트 — 이력 보존)
     const keep = Array.from(desired.keys());
     const rel = await q.query(
@@ -110,7 +113,7 @@ async function reconcileCampaign(campaignId, sourceOrderIds, db = pool) {
 }
 
 /** 작업오더(리뷰웹 id) 하나에 딸린 모든 공고를 그 오더의 현재 선택으로 맞춘다. 결과 = 공고별 합계. */
-async function reconcileForWorkOrder(workOrderId, db = pool) {
+async function reconcileForWorkOrder(workOrderId, db = pool, opts = {}) {
   const { rows: [wo] } = await db.query(
     `SELECT id, linked_campaign_id, exclude_source_orders FROM work_orders WHERE id = $1 AND deleted_at IS NULL`, [String(workOrderId || '')]);
   if (!wo) return { ok: false, campaigns: 0, added: 0, released: 0, unresolved: [] };
@@ -122,7 +125,7 @@ async function reconcileForWorkOrder(workOrderId, db = pool) {
      ) x WHERE cid IS NOT NULL`, [wo.id, wo.linked_campaign_id || '']);
   let added = 0, released = 0, unresolved = [];
   for (const r of rows) {
-    const out = await reconcileCampaign(r.cid, ids, db);
+    const out = await reconcileCampaign(r.cid, ids, db, opts);
     added += out.added; released += out.released; unresolved = out.unresolved;
   }
   return { ok: true, campaigns: rows.length, added, released, unresolved };
@@ -166,8 +169,39 @@ async function syncCampaign(campaignId, db = pool) {
   return { ok: true, ...out, sourceOrders: info.sourceOrders };
 }
 
+/**
+ * 인트라넷이 보낸 선택을 저장하고 그 오더의 공고를 맞춘다 — 접수·원본 수정 응답 직전에 부른다.
+ * ★ 한 트랜잭션 + 오더 행 잠금: 저장과 맞추기가 한 몸이라, 맞추기가 실패하면 저장도 되돌아간다(재전송이 같은 일을 다시 한다).
+ * ★ 원본 번호(revision) 순서를 지킨다: 요청의 번호가 저장된 번호와 다르면(더 새 수정이 이미 반영됨) 덮어쓰지 않는다 — 새 수정의 래퍼가 자기 선택을 맞춘다.
+ * ★ 선택이 같아도, 비어 있어도 맞춘다 — 이전에 맞추기가 실패한 뒤 같은 요청을 다시 받았을 때 풀리지 않은 차단이 남지 않게(멱등).
+ * @returns {Promise<{ applied:boolean, skipped?:string, added?:number, released?:number, campaigns?:number, unresolved?:string[] }>}
+ */
+async function persistSelection(workOrderId, ids, requestRevision, db = pool) {
+  const id = String(workOrderId || '');
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [wo] } = await client.query(
+      `SELECT id, source_revision FROM work_orders WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
+    if (!wo) { await client.query('ROLLBACK'); return { applied: false, skipped: 'no_work_order' }; }
+    const stored = Number(wo.source_revision || 0);
+    const asked = Number(requestRevision);
+    if (Number.isFinite(asked) && asked > 0 && stored !== asked) {
+      await client.query('ROLLBACK');
+      return { applied: false, skipped: 'stale_revision', stored, asked };
+    }
+    await client.query(`UPDATE work_orders SET exclude_source_orders = $2::jsonb WHERE id = $1`, [id, JSON.stringify(ids || [])]);
+    const out = await reconcileForWorkOrder(id, client, { inTx: true });
+    await client.query('COMMIT');
+    return { applied: true, added: out.added, released: out.released, campaigns: out.campaigns, unresolved: out.unresolved };
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (_) { /* noop */ }
+    throw err;
+  } finally { client.release(); }
+}
+
 module.exports = {
   AUTO_BY, MAX_SOURCE_ORDERS,
   normalizeExcludeSourceOrders, resolveSourceOrders,
-  reconcileCampaign, reconcileForWorkOrder, reconcileNewCampaign, describeForCampaign, syncCampaign,
+  reconcileCampaign, reconcileForWorkOrder, reconcileNewCampaign, describeForCampaign, syncCampaign, persistSelection,
 };

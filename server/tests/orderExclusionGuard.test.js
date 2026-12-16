@@ -27,6 +27,7 @@ ok('안 보낸 옛 인트라넷은 본체로 그대로 넘긴다(저장된 선�
 ok('깨진 값은 400 exclude_source_orders_invalid(본체 앞)', /if \(ex\.error\) return res\.status\(400\)\.json\(\{ ok: false, code: 'exclude_source_orders_invalid'/.test(wrap) && wrap.indexOf('ex.error') < wrap.indexOf('return handler(req, res, next);'));
 ok('성공(2xx · ok · data.id) 응답에서만 저장·맞추기를 한다', /res\.statusCode >= 200 && res\.statusCode < 300/.test(wrap) && /body && body\.ok && body\.data && body\.data\.id/.test(wrap));
 ok('저장·맞추기 실패는 200 으로 접지 않고 500(exclusion_apply_failed)으로 돌려 인트라넷이 다시 보내게 한다', /res\.status\(500\);\s*body = \{ ok: false, code: 'exclusion_apply_failed'/.test(wrap) && !/exclusion_warning/.test(wrap));
+ok('저장+맞추기는 한 함수(persistSelection)로 · 요청의 원본 번호를 넘긴다(순서 보호) · 선택이 같거나 비어도 건너뛰지 않는다', /orderExclusion\.persistSelection\(id, ex\.ids, b\.source_revision\)/.test(wrap) && !/ex\.ids\.length/.test(wrap) && !/before !==/.test(wrap));
 ok('req.params 가 없는 직접 호출(시험)에서도 죽지 않는다', /\(req\.params && req\.params\.sourceReviewOrderId\)/.test(wrap));
 ok('공유 칸(sharedFields)·INTAKE_EDITABLE_FIELDS 에 넣지 않았다(공유 저장이 조용히 버리는 사고 방지)', !/exclude_source_orders/.test(read('src/utils/sharedFields.js')) && !/INTAKE_EDITABLE_FIELDS = \[[^\]]*exclude_source_orders/.test(order));
 
@@ -36,6 +37,9 @@ const code = strip(svc);
 ok('해제는 이 기능이 넣은 차단만(created_by = 표지 · mode block)', /SET released_at = NOW\(\), released_by = \$2\s+WHERE campaign_id = \$1 AND created_by = \$2 AND released_at IS NULL AND mode = 'block'/.test(code));
 ok('이미 활성 행이 있는 사람은 건너뛴다(직원 차단·허용 예외 보존)', /NOT EXISTS \(SELECT 1 FROM campaign_reviewer_gates g\s+WHERE g\.campaign_id = \$1 AND g\.phone8 = t\.p8 AND g\.released_at IS NULL\)/.test(code));
 ok('직원이 이 기능의 차단을 직접 푼 사람은 다시 넣지 않는다', /g\.created_by = \$2\s+AND g\.released_at IS NOT NULL AND COALESCE\(g\.released_by, ''\) <> \$2/.test(code));
+const ps = code.slice(code.indexOf('async function persistSelection'));
+ok('persistSelection: 오더 행을 잠그고(FOR UPDATE) · 더 새 수정이 반영됐으면 덮어쓰지 않고 · 저장과 맞추기를 같은 트랜잭션으로', /FOR UPDATE/.test(ps) && /stale_revision/.test(ps) && /reconcileForWorkOrder\(id, client, \{ inTx: true \}\)/.test(ps) && /ROLLBACK/.test(ps));
+ok('같은 공고를 동시에 맞추는 요청은 공고 하나당 한 번에 하나(어드바이저리 락)', /pg_advisory_xact_lock\(hashtext\(\$1\)\), \['order-exclusion:' \+ cid\]|pg_advisory_xact_lock\(hashtext\(\$1\)\)`, \['order-exclusion:' \+ cid\]/.test(code));
 ok('행을 지우지 않는다(소프트 해제 — 이력 보존)', !/DELETE\s+FROM/i.test(code));
 ok('참여자 정의는 reviewerGate.service 한 곳을 부른다(사본 0)', /gate\.listParticipantsOfCampaigns\(/.test(code) && !/campaign_applications/.test(code));
 
@@ -54,6 +58,7 @@ const js = read('../frontend/js/campaign-reviewer-gate.js');
 const sync = js.slice(js.indexOf('async function _orderSync'), js.indexOf('async function _apply'));
 ok('저장 전 변경이 있으면 맞추지 않고 알린다', /if \(_stagedCount\(\)\) \{ _rgErr\(/.test(sync));
 ok('늦게 온 옛 응답은 버린다(세션 번호)', (sync.match(/seq !== S\.seq\) return/g) || []).length === 2);
+ok('다시 맞추는 동안은 체크·일괄·검색·불러오기·저장이 멈춘다(저장 전 변경이 조용히 사라지지 않게)', (js.match(/S\.orderExBusy\) return;/g) || []).length >= 4 && /_stagedCount\(\) && !S\.orderExBusy/.test(js));
 ok('공개 함수 _orderSync · 안내 영역(_orderExHtml)이 렌더에 들어간다', /_orderSync: _orderSync/.test(js) && /\+ _orderExHtml\(\)/.test(js));
 ok('안내의 오더 제목은 이스케이프한다', /_esc\(x\.title \|\| '\(제목 없음\)'\)/.test(js));
 

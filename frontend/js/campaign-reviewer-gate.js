@@ -233,7 +233,7 @@
       + '<div class="rg-panel" style="font-size:.66rem;color:#6b7280;line-height:1.55">블랙리스트 리뷰어도 체크하면 <b>이 공고만 허용</b>됩니다(건별 관리).<br>판정 기준(미작성/기한 경과 일수)은 설정탭 <b>블랙리스트 관리기준</b>에서 바꿉니다.</div>'
       + '<div style="display:flex;gap:8px;justify-content:flex-end">'
       + '<button type="button" class="rg-btn" onclick="ReviewerGate.close()">닫기</button>'
-      + '<button type="button" class="rg-btn pri" ' + (_stagedCount() ? '' : 'disabled') + ' onclick="ReviewerGate._apply()">선택 적용 (변경 ' + _stagedCount() + '건)</button>'
+      + '<button type="button" class="rg-btn pri" ' + ((_stagedCount() && !S.orderExBusy) ? '' : 'disabled') + ' onclick="ReviewerGate._apply()">선택 적용 (변경 ' + _stagedCount() + '건)</button>'
       + '</div></div></div>'
       + '<div style="margin-top:14px"><button type="button" class="rg-btn" onclick="ReviewerGate._hist()">' + (S.histOpen ? '▾' : '▸') + ' 관리 이력</button>'
       + (S.histOpen ? '<table style="margin-top:8px"><tr><th>일시</th><th>리뷰어</th><th>변경</th><th>처리자</th></tr>' + (histRows || '<tr><td colspan="4" style="text-align:center;color:#9ca3af;padding:12px">이력 없음</td></tr>') + '</table>' : '')
@@ -242,6 +242,7 @@
 
   /* ── 액션(전부 인덱스/내부 상태 기반 — 외부 문자열 onclick 보간 금지) ── */
   function _toggle(i) {
+    if (S.orderExBusy) return;                           // 다시 맞추는 동안은 고치지 못하게 — 끝나면 창을 다시 읽어 저장 전 변경이 사라진다
     var it = S.items[i]; if (!it) return;
     var checked = _isChecked(it);
     if (checked) {
@@ -259,6 +260,7 @@
   function _hist() { S.histOpen = !S.histOpen; render(); }
 
   async function _search() {
+    if (S.orderExBusy) return;
     var q = (document.getElementById('rgQ') || {}).value || '';
     if (!q.trim()) return;
     var seq = S.seq;
@@ -319,7 +321,7 @@
   function _srcPick(v) { S.src.sel = String(v || ''); S.src.msg = ''; render(); }
   async function _srcLoad() {
     var o = S.src, seq = S.seq;
-    if (!o.sel || o.busy) return;
+    if (!o.sel || o.busy || S.orderExBusy) return;
     o.busy = true; o.msg = ''; render();
     try {
       var j = await _get(EP + encodeURIComponent(S.campId) + '/reviewer-gate/import/' + encodeURIComponent(o.sel));
@@ -389,6 +391,7 @@
   }
 
   async function _apply() {
+    if (S.orderExBusy) return;
     var changes = Object.keys(S.staged).map(function (k) { return S.staged[k]; });
     if (!changes.length) return;
     if (changes.length > MAX_APPLY) {                   // 서버는 한도 밖을 조용히 자르므로, 저장하지 않고 변경은 그대로 둔다
@@ -419,6 +422,7 @@
      ★ 사람이 명시한 허용 예외(allow)는 덮지 않는다(건별 허용은 의도된 결정 — 조용한 되돌림 금지).
      저장은 여전히 [선택 적용] confirm 경유(즉시 서버 반영 아님). */
   function _blockAll() {
+    if (S.orderExBusy) return;
     var n = 0;
     S.items.forEach(function (it) {
       if (!it.inGlobalBlacklist) return;
