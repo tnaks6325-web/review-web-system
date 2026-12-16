@@ -900,6 +900,16 @@
 #recruitModal .rcp-taken .rcp-chip{max-width:calc(100% - 6px);font-size:.48rem}
 #recruitModal .rcp-chip-rm{background:#B42318}
 #recruitModal .rcp-chip-new{background:#0F766E}
+#recruitModal .rcp-chip-unk{top:auto;bottom:3px;background:#B45309}
+/* ★ 결정 501 — 글자 인식이 어려워 서버가 올리지 않은 사진: 썸네일 + 이유(기존 빨간 안내 .rcp-note.bad 와 같은 색) */
+#recruitModal .rcp-rejects{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+#recruitModal .rcp-rej-h{font-size:.7rem;font-weight:800;color:#B42318}
+#recruitModal .rcp-rej{display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid #FCA5A5;background:#FEF2F2;border-radius:7px;min-width:0}
+#recruitModal .rcp-rej img{flex:none;width:40px;height:40px;object-fit:cover;border-radius:5px;border:1px solid #FCA5A5}
+#recruitModal .rcp-rej-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;font-size:.7rem;line-height:1.45;color:#B42318;overflow-wrap:anywhere}
+#recruitModal .rcp-rej-t i{font-style:normal;font-size:.62rem;color:#64748B}
+#recruitModal .rcp-rej-x{flex:none;width:22px;height:22px;border:none;border-radius:50%;background:rgba(15,23,42,.55);color:#fff;font-size:.7rem;line-height:1;cursor:pointer;font-family:inherit}
+#recruitModal .rcp-rej-x:hover{background:rgba(220,38,38,.92)}
 #recruitModal .ig-thumb.rcp-rm img{opacity:.3;filter:grayscale(.6)}
 #recruitModal .ig-thumb.rcp-rm{border-color:#FCA5A5}
 #recruitModal .ig-thumb.rcp-new{border-color:#5EEAD4}

@@ -4173,14 +4173,23 @@ function _rcpRender() {
         + '</div>';
     });
     st.adds.forEach(a => {
+      if (a.state === "rej") return;                 // ★ 결정 501 — 글자 인식이 어려워 서버가 올리지 않은 사진은 격자에 넣지 않고 아래 「올리지 못한 사진」 목록에 이유와 함께 보인다
       h += '<div class="ig-thumb rcp-thumb rcp-new' + (a.state === "up" ? " up" : a.state === "bad" ? " bad" : "") + '" data-rcpnew="' + a.key + '" title="' + (a.state === "bad" ? "올리지 못했어요 — 클릭하면 다시 올려요" : "새로 붙일 사진") + '">'
         + '<img alt="" src="' + e(a.src) + '"><span class="rcp-chip rcp-chip-new">새 사진</span>'
+        + (a.unchecked ? '<span class="rcp-chip rcp-chip-unk" title="글자 인식 검수를 하지 못했어요 — 사진은 올라갔어요(직접 확인해 주세요)">확인 못 함</span>' : "")
         + '<span class="ig-x" data-rcpnewx="' + a.key + '" title="이 사진 빼기">✕</span></div>';
     });
     if (ok) h += '<button type="button" class="ig-add" data-rcpadd="1" title="영수증 사진 추가"><span class="plus">＋</span><span>추가</span></button>';
     h += '</div>';
     h += '<input type="file" id="rf_rcp_file" class="ig-file" accept="image/*" multiple hidden>';
     h += '<div class="ig-msg ' + e(st.kind) + '" id="rf_rcp_msg">' + e(st.msg) + '</div>';
+    /* ★★ 결정 501 — 올리기 입구가 「네이버 글자 인식으로 못 읽는 사진」이라며 돌려보낸 사진: 썸네일 + 사진마다 이유(서버 문장 그대로) + ✕ 로 지우기. 다시 올리기 버튼은 두지 않는다(같은 사진은 같은 답) */
+    const rejs = st.adds.filter(a => a.state === "rej");
+    if (rejs.length) {
+      h += '<div class="rcp-rejects" role="alert"><div class="rcp-rej-h">올리지 못한 사진 ' + rejs.length + '장 — 영수증에 들어가지 않았어요</div>'
+        + rejs.map(a => '<div class="rcp-rej" data-rcprej="' + a.key + '"><img alt="" src="' + e(a.src) + '"><div class="rcp-rej-t"><i>' + e(a.name) + '</i><span>' + e(a.reason) + '</span></div>'
+          + '<button type="button" class="rcp-rej-x" data-rcprejx="' + a.key + '" title="이 사진 지우기" aria-label="이 사진 지우기">✕</button></div>').join('') + '</div>';
+    }
     if (ok) {
       const busyUp = st.adds.some(a => a.state === "up");
       const can = _rcpPending(st) && !busyUp && !st.applying;
@@ -4202,6 +4211,8 @@ function _rcpBind() {
     const st = _rcpState();
     const x = ev.target.closest("[data-rcpx]");
     if (x) { ev.stopPropagation(); _rcpToggleRemove(Number(x.getAttribute("data-rcpx"))); return; }
+    const rx = ev.target.closest("[data-rcprejx]");
+    if (rx) { ev.stopPropagation(); _rcpDropNew(Number(rx.getAttribute("data-rcprejx"))); return; }
     const nx = ev.target.closest("[data-rcpnewx]");
     if (nx) { ev.stopPropagation(); _rcpDropNew(Number(nx.getAttribute("data-rcpnewx"))); return; }
     if (ev.target.closest("[data-rcpadd]")) { document.getElementById("rf_rcp_file")?.click(); return; }
@@ -4275,6 +4286,8 @@ async function _rcpPick(files) {
     const hash = await _rcpHash(f);
     if (_rcp !== st) return;                      // ★ 창이 바뀜 — 옛 창의 일은 여기서 끝(새 창 화면·안내를 건드리지 않는다)
     if (st.hashes.has(hash)) { dup++; continue; }
+    const oldRej = st.adds.findIndex(q => q.hash === hash && q.state === "rej");   // ★ 결정 501 — 거절된 사진을 다시 고르면 지난 거절 줄은 지우고 새로 올린다(서버는 같은 사진이면 바로 같은 답)
+    if (oldRej >= 0) { const g = st.adds.splice(oldRej, 1)[0]; if (g.src) { try { URL.revokeObjectURL(g.src); } catch (_) {} } }
     st.hashes.add(hash);
     const small = await _rcpShrink(f);
     if (_rcp !== st) return;
@@ -4292,7 +4305,10 @@ async function _rcpPick(files) {
   await Promise.all([worker(), worker(), worker()]);
   if (_rcp !== st) return;                        // ★ 올리는 사이 창이 바뀜 — 안내·그리기 없음
   const bad = st.adds.filter(a => a.state === "bad").length;
-  _rcpSay(bad ? bad + "장을 올리지 못했어요 — 그 사진을 눌러 다시 올리거나 ✕로 빼 주세요." : (fresh.length ? "사진을 올렸어요 — [영수증 반영]을 눌러야 들어가요." : st.msg), bad ? "bad" : "ok");
+  const rejN = fresh.filter(a => a.state === "rej").length, unkN = fresh.filter(a => a.state === "ok" && a.unchecked).length;   // ★ 결정 501 — 글자 인식 검수 결과(거절 · 확인 못 함)
+  if (!rejN && !unkN) _rcpSay(bad ? bad + "장을 올리지 못했어요 — 그 사진을 눌러 다시 올리거나 ✕로 빼 주세요." : (fresh.length ? "사진을 올렸어요 — [영수증 반영]을 눌러야 들어가요." : st.msg), bad ? "bad" : "ok");
+  else _rcpSay([rejN ? "글자 인식이 어려운 사진 " + rejN + "장은 올리지 않았어요 — 아래 이유를 보고 다시 찍어 주세요." : "", bad ? bad + "장을 올리지 못했어요 — 그 사진을 눌러 다시 올리거나 ✕로 빼 주세요." : "",
+    unkN ? "글자 인식 검수를 하지 못한 사진 " + unkN + "장이 있어요 — 올라갔지만 직접 확인해 주세요." : "", fresh.length - rejN ? "나머지는 올렸어요 — [영수증 반영]을 눌러야 들어가요." : ""].filter(Boolean).join(" "), (rejN || bad) ? "bad" : "warn");
   _rcpRender();
 }
 /** ★ 비공개 통로로만 올린다(결정 420). 성공 판정 = res.ok && j.ok === true && j.id. */
@@ -4305,8 +4321,14 @@ async function _rcpUploadOne(a, st) {
       body: JSON.stringify({ imageBase64: dataUrl.split(",")[1], mimeType: a.file.type || "image/jpeg", fileName: "admin_" + Date.now() + "_" + a.key }),
     });
     const j = await resp.json().catch(() => ({}));
-    if (!resp.ok || j.ok !== true || !j.id || typeof j.id !== "string") throw new Error(j.error || "업로드 실패");
-    a.fileId = j.id; a.state = "ok";
+    if (resp.status === 422 && j && j.code === "receipt_unreadable") {
+      /* ★★ 결정 501 — 서버가 「네이버 글자 인식으로 못 읽는 사진」이라며 올리지 않았다(이유 = 서버 문장). 파일 번호가 없고 다시 올려도 같은 답이라 [다시 올리기] 대신 이유를 보인다. */
+      a.state = "rej"; a.unchecked = false; a.reason = String(j.error || "글자를 읽을 수 없는 사진이에요 — 영수증만 크게 다시 찍어 주세요"); a.fileId = "";
+      if (a.hash) st.hashes.delete(a.hash);
+    } else {
+      if (!resp.ok || j.ok !== true || !j.id || typeof j.id !== "string") throw new Error(j.error || "업로드 실패");
+      a.fileId = j.id; a.state = "ok"; a.unchecked = !!(j.ocr && j.ocr.status === "unchecked");
+    }
   } catch (_) { a.state = "bad"; }
   if (_rcp === st) _rcpRender();                  // 옛 창의 올리기가 새 창 화면을 다시 그리지 않는다
 }

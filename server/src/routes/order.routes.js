@@ -2980,6 +2980,13 @@ router.post('/receipt-review-image', async (req, res, next) => {
     if (!raw || !RECEIPT_REVIEW_IMAGE_MIME.test(mime) || (dataMime && !RECEIPT_REVIEW_IMAGE_MIME.test(dataMime))) {
       return res.status(400).json({ ok: false, error: '영수증 사진(이미지 파일)만 올릴 수 있습니다.' });
     }
+    /* ★★ 결정 501 — 올리기 **전에** 「네이버 글자 인식으로 읽히는 사진인가」 먼저 본다(스위치 꺼짐이면 건너뜀 = 종전).
+       거절(422)이면 드라이브에도 비공개 목록에도 쓰지 않는다. 판정이 못 끝나면(AI 장애·시간 초과 등) 막지 않고 올린 뒤 `ocr.status:'unchecked'` 로 표시만 한다.
+       판정 단일 출처 = receiptOcrGate.service · 인트라넷·관리자 창·작업보드 프록시가 전부 이 입구를 지난다(사본 0). */
+    const ocrGate = await require('../services/receiptOcrGate.service').screen(raw, mime);
+    if (ocrGate.run && ocrGate.status === 'rejected') {
+      return res.status(422).json({ ok: false, code: 'receipt_unreadable', reason: ocrGate.reason, error: ocrGate.message, ocr: { status: 'rejected', reason: ocrGate.reason, message: ocrGate.message } });
+    }
     let folderId = process.env.RECEIPT_REVIEW_FOLDER_ID;
     if (!folderId) {
       const root = process.env.AI_REVIEW_FOLDER_ID || process.env.DRIVE_ROOT_FOLDER_ID;
@@ -2992,7 +2999,8 @@ router.post('/receipt-review-image', async (req, res, next) => {
     const up = await drive.uploadFileBase64(raw, name, mime, folderId, { shareAnyone: false });
     // ★★ 주소(번호)를 돌려주기 **전에** 비공개 목록에 적는다 — 실패하면 올리기 실패(목록 밖 번호는 접수가 거절한다).
     await require('../services/receiptPool.service').registerReceiptUpload(up.id, { source: `upload:${auth.who}`, mimeType: mime, by: auth.by });
-    res.json({ ok: true, id: up.id });
+    // 검수 결과 칸은 검수가 돈 경우에만(꺼짐 = 응답이 종전과 똑같다) — 모르는 칸을 무시하는 옛 화면은 그대로 동작한다.
+    res.json({ ok: true, id: up.id, ...(ocrGate.run ? { ocr: ocrGate.status === 'unchecked' ? { status: 'unchecked', reason: ocrGate.reason, message: ocrGate.message } : { status: 'ok' } } : {}) });
   } catch (err) {
     next(err);
   }

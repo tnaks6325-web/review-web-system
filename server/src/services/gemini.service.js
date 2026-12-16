@@ -958,9 +958,49 @@ async function readBookingCapture(base64Data, mimeType = 'image/jpeg', opts = {}
   return { ...out, elapsed: Date.now() - startTime };
 }
 
+// ═══════════════════════════════════════════════════════════
+// ★★ 결정 501 — 영수증 사진 올리기 사전 검수: 「네이버 글자 인식(OCR)으로 읽히는 사진인가」
+//   새 제공자·모델 없음 — 위 _runModel(같은 MODEL_NAME·GEN_CONFIG·키 라운드로빈·시간 제한)을 그대로 쓴다.
+//   ★ 캐시를 쓰지 않는다 — 같은 사진을 **독립으로 두 번** 읽어 서로 비교하는 것이 이 호출의 목적이다
+//     (한 번만 물으면 흐린 사진도 지어내서 「읽힘」이라고 답한다 · 조사 2026-12-15).
+//   판정(통과/거절/확인 못 함)은 여기서 하지 않는다 — receiptOcrGate.service 한 곳(읽기만 여기).
+//   응답 JSON 이 깨지면 한 번 더 묻고(결정 451 #6 선례), 그래도 깨지면 던진다(호출부가 「확인 못 함」으로 통과).
+// ═══════════════════════════════════════════════════════════
+const RECEIPT_READ_PROMPT = `[네이버 영수증 리뷰 인증용 영수증 사진 판독]
+이 이미지는 네이버 MY플레이스 영수증 인증(OCR)에 쓸 영수증 사진이어야 합니다.
+화면에 실제로 읽히는 글자만 그대로 옮기세요. 추정하거나 고쳐 쓰지 말고, 안 읽히면 빈 문자열로 두세요.
+orientation 은 사진을 사람이 보는 그대로 두고 영수증 **글자**가 똑바른지 봅니다(사진이 가로로 찍혔어도 글자가 똑바르면 upright).
+JSON 으로만 답하세요. ★ 한글을 \\uXXXX 같은 이스케이프로 쓰지 말고 읽은 글자 그대로 쓰세요(이스케이프로 쓰면 글자가 깨져 JSON 이 망가진다).
+{"isReceipt":true|false,
+ "orientation":"upright|rotated_90|upside_down",
+ "storeName":"업체명","address":"업체 주소","phoneOrBizNo":"전화번호 또는 사업자등록번호",
+ "payMethod":"결제 수단 정보","dateTime":"결제 일시","approvalNo":"결제 승인번호","amount":"결제 금액(숫자만)",
+ "readableCount":0~7(위 7개 중 글자가 또렷이 읽힌 항목 수),
+ "ocrUsable":true|false(네이버가 문자 인식으로 7개를 모두 읽을 수 있는 사진이면 true),
+ "problems":["low_resolution","too_small_in_frame","rotated","blurry","cropped","faint","busy_background" 중 해당하는 것]}`;
+
+/**
+ * 영수증 사진 한 장을 **한 번** 읽는다(캐시 없음). 실패는 throw — 호출부 receiptOcrGate 가 「확인 못 함」으로 접는다(막지 않음).
+ * @param {{timeoutMs?:number, maxAttempts?:number}} [opts]
+ */
+async function readReceiptPhoto(base64Data, mimeType = 'image/jpeg', opts = {}) {
+  if (!_initGemini()) throw Object.assign(new Error('Gemini API가 설정되지 않았습니다.'), { code: 'gemini_unconfigured' });
+  const cleanBase64 = String(base64Data || '').replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '');
+  const parts = [RECEIPT_READ_PROMPT, { inlineData: { data: cleanBase64, mimeType: mimeType || 'image/jpeg' } }];
+  for (let ask = 0; ask < 2; ask++) {
+    const { text } = await _runModel(parts, 'receipt_ocr', undefined, { timeoutMs: opts.timeoutMs, maxAttempts: opts.maxAttempts });
+    try {
+      const p = JSON.parse(String(text || '').replace(/```json\s*/g, '').replace(/```\s*/g, '').trim());
+      if (p && typeof p === 'object' && !Array.isArray(p)) return p;
+    } catch (_) { /* 깨진 응답 — 한 번 더 묻는다 */ }
+  }
+  throw Object.assign(new Error('AI 응답 모양이 올바르지 않습니다.'), { code: 'bad_json' });
+}
+
 module.exports = {
   generateStructuredJson,
   readBookingCapture,
+  readReceiptPhoto,
   extractOrderFromImage,
   verifyAddressMatch,
   classifySubmissionImage,
