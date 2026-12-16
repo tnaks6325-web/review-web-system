@@ -4212,7 +4212,7 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
       let blacklistWarning = null;
       try { await require('../services/reviewerGate.service').blockBlacklistOnCampaign(rows[0].id, req.admin?.name || ''); }
       catch (e) { blacklistWarning = '블랙리스트 자동 차단 실패 — 공고에서 다시 확인해 주세요'; logger.warn('[campaign/create] ' + e.message); }
-      const exclusionWarning = await _applyOrderExclusionOnCreate(rows[0].id, source_work_order_id);   // 결정 499 — 인트라넷 오더의 「타 공고 참여자 투입금지설정」
+      const exclusionWarning = await _applyOrderExclusionOnCreate(rows[0].id, source_work_order_id);   // 결정 500 — 인트라넷 오더의 「타 공고 참여자 투입금지설정」
       if (hasWorkboardDisplayName) rows[0].workboard_display_name = await _saveWorkboardDisplayName({ sheetId: lSheet, tabName: lTab, displayName: workboardDisplayName });
       require('../services/cashReceiptContext.service').invalidateCashReceiptContext(rows[0].linked_sheet_id, rows[0].linked_tab_name);
       return res.json({ ok: true, data: rows[0], options: [], feeSchedules: await _loadFeeSchedules(pool, rows[0].id), bidirLink: dualLink, ...(blacklistWarning ? { blacklistWarning } : {}), ...(exclusionWarning ? { exclusionWarning } : {}) });
@@ -4228,7 +4228,7 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
     let blacklistWarning = null;
     try { await require('../services/reviewerGate.service').blockBlacklistOnCampaign(rows[0].id, req.admin?.name || ''); }
     catch (e) { blacklistWarning = '블랙리스트 자동 차단 실패 — 공고의 [타 공고 참여자 투입금지설정]에서 「모두 차단」을 눌러 주세요'; logger.warn('[campaign/create] 블랙리스트 자동 차단 실패: ' + e.message); }
-    const exclusionWarning = await _applyOrderExclusionOnCreate(rows[0].id, source_work_order_id);   // 결정 499 — 인트라넷 오더의 「타 공고 참여자 투입금지설정」
+    const exclusionWarning = await _applyOrderExclusionOnCreate(rows[0].id, source_work_order_id);   // 결정 500 — 인트라넷 오더의 「타 공고 참여자 투입금지설정」
     // 172: 처음부터 게시(모집중)로 만든 공고는 지금을 게시 시각으로 남긴다 — 실패해도 공고 생성은 유지(fail-soft)
     if (rows[0].status === 'active') { try { await pool.query(`UPDATE recruit_campaigns SET published_at = NOW() WHERE id = $1 AND published_at IS NULL`, [rows[0].id]); } catch (e) { logger.warn('[campaign/create] 게시 시각 기록 실패: ' + e.message); } }
     if (normOpts) { try { await _saveCampaignOptions(rows[0].id, normOpts); } catch (e) { optionsWarning = '옵션 저장 실패: ' + e.message; logger.warn('[campaign/create] ' + optionsWarning); } }
@@ -4305,7 +4305,7 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
       ...(requiredMemoWarning ? { requiredMemoWarning } : {}),   // ★ 결정 260
       ...(classifyWarning ? { classifyWarning } : {}),   // ★ 결정 383
       ...(blacklistWarning ? { blacklistWarning } : {}),   // ★ 결정 050 개정
-      ...(exclusionWarning ? { exclusionWarning } : {}),   // ★ 결정 499
+      ...(exclusionWarning ? { exclusionWarning } : {}),   // ★ 결정 500
       ...(quotaSync ? { quotaSync } : {}),
       ...(bidirLink ? { bidirLink } : {}),
       ...(planPrefill ? { planPrefill } : {}) });
@@ -5924,7 +5924,7 @@ _handlers.detail = getCampaignDetail;
 router.handlers = Object.freeze(_handlers);
 
 
-/** 결정 499 — 공고를 만든 직후, 원본 오더(source_work_order_id)의 「타 공고 참여자 투입금지설정」을 이 공고의 참여 불가에 맞춘다.
+/** 결정 500 — 공고를 만든 직후, 원본 오더(source_work_order_id)의 「타 공고 참여자 투입금지설정」을 이 공고의 참여 불가에 맞춘다.
  *  fail-soft(공고는 만들어진다) — 실패하면 경고 문구를 돌려줘 화면이 알리고, 공고의 [타 공고 참여자 투입금지설정] 창 [오더 기준으로 다시 맞추기]로 다시 할 수 있다. */
 async function _applyOrderExclusionOnCreate(campaignId, sourceWorkOrderId) {
   try {

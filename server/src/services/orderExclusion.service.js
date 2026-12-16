@@ -1,6 +1,6 @@
 'use strict';
 /**
- * orderExclusion.service.js — 인트라넷 리뷰오더의 「타 공고 참여자 투입금지설정」 (결정 499)
+ * orderExclusion.service.js — 인트라넷 리뷰오더의 「타 공고 참여자 투입금지설정」 (결정 500)
  *
  * 인트라넷 오더가 고른 「이전 오더」들의 공고 참여자를, 이 오더로 만든 공고의 「참여 불가」(campaign_reviewer_gates)에 맞춘다.
  *

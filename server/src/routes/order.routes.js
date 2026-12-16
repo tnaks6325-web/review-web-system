@@ -65,7 +65,7 @@ const { normalizeReviewTypeMix } = require('../utils/reviewTypeMix');
 const { deliveryBaseType, parseDeliveryType, canonicalDeliveryValue, isCourierProxyDelivery } = require('../utils/deliveryType');
 const { normalizeDeliveryTypeMix } = require('../utils/deliveryTypeMix');
 const { normalizeDeliveryReviewFeeMix, validateDeliveryReviewFeeMix } = require('../utils/deliveryReviewFee');
-const orderExclusion = require('../services/orderExclusion.service');   // 499 — 타 공고 참여자 투입금지설정
+const orderExclusion = require('../services/orderExclusion.service');   // 500 — 타 공고 참여자 투입금지설정
 const { workKindForStore, isWorkKindReady, workKindNotReadyBody } = require('../utils/workKind');   // 099 — 체험단 종류(리뷰/블로그) · 결정 404 아직 준비 안 된 종류 거절
 // 양방향 동기화(결정 275) — 칸 목록·스위치·공유 저장 단일 출처
 const { SHARED_FIELDS } = require('../utils/sharedFields');
@@ -524,7 +524,7 @@ function _emitWorkOrderNew(row, extra) {
 //   동일 이름 충돌 시의 "사람 확인 후 연결" 규칙까지 그 안에 있다(사본 금지).
 
 
-/* ── 타 공고 참여자 투입금지설정(499) ─────────────────────────────────────
+/* ── 타 공고 참여자 투입금지설정(500) ─────────────────────────────────────
    ★ 인트라넷 오더가 고른 「이전 오더」 목록(`exclude_source_orders`)을 **접수·수정 어느 쪽이든** 받아 저장하고, 그 오더로 만든 공고가 있으면 바로 맞춘다.
    ★ 양방향 공유 칸이 아니다 — 공유 저장은 공유 칸만 읽으므로 거기 넣으면 접수된 오더의 수정이 **200 ok 인데 조용히 버려진다**(135·240 와 같은 사고).
      그래서 기존 저장 본체(접수·원본 수정 · 갈래가 많다)는 건드리지 않고, **성공 응답 직전**에 이 칸만 따로 저장한다 — 어느 갈래로 저장됐든 같은 길.

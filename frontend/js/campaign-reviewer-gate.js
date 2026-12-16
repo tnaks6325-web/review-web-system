@@ -117,7 +117,7 @@
       var j = await _get(EP + encodeURIComponent(campId) + '/reviewer-gate');
       if (!j.ok) throw new Error(j.error || '조회 실패');
       S.data = j;
-      S.orderEx = (j.orderExclusion && Array.isArray(j.orderExclusion.sourceOrders) && j.orderExclusion.sourceOrders.length) ? j.orderExclusion : null;   // 인트라넷 오더가 정한 이전 오더(결정 499)
+      S.orderEx = (j.orderExclusion && Array.isArray(j.orderExclusion.sourceOrders) && j.orderExclusion.sourceOrders.length) ? j.orderExclusion : null;   // 인트라넷 오더가 정한 이전 오더(결정 500)
       // 기본 화면 = 저장된 예외만 표에 올린다(전체 리뷰어 미로드)
       S.items = (j.blocks || []).concat(j.allows || []).map(function (r) {
         return { name: r.reviewer_name || '', phone8: r.phone8, phoneMasked: '***-' + String(r.phone8 || '').slice(-4),
@@ -355,7 +355,7 @@
     o.busy = false; render();
   }
 
-  /* ── 인트라넷 오더가 정한 「타 공고 참여자 투입금지」 안내 + [오더 기준으로 다시 맞추기](결정 499) ──
+  /* ── 인트라넷 오더가 정한 「타 공고 참여자 투입금지」 안내 + [오더 기준으로 다시 맞추기](결정 500) ──
      ★ 자동 차단은 공고를 만들 때·오더를 고칠 때 걸린다. 이전 공고에 새 참여자가 들어왔거나 자동 설정이 실패했으면 여기서 다시 맞춘다.
      ★ 직원이 정한 차단·허용 예외는 건드리지 않는다(서버 규칙). */
   function _orderExHtml() {

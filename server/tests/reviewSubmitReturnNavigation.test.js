@@ -36,6 +36,7 @@ ok('관리자 홈 탭 인증은 sessionStorage 격리를 유지',
 ok('리뷰어 홈이 #review를 제출완료 서브탭으로 염',
   /location\.hash === "#review"[\s\S]{0,150}switchReviewSubTab\("done"\)[\s\S]{0,100}switchTab\("review"\)/.test(indexHtml));
 ok('복귀 목적지에 하단 탭바와 리뷰내역 버튼이 존재',
-  /<div class="tabbar">/.test(indexHtml) && /class="tab-review"[^>]*switchTab\('review'\)/.test(indexHtml));
+  /<div class="tabbar">/.test(indexHtml) && /class="tab-review"[^>]*(?:switchTab|onBottomTabTap)\('review'\)/.test(indexHtml)
+  && (!/onBottomTabTap\('review'\)/.test(indexHtml) || /function onBottomTabTap\(tab\)[\s\S]{0,400}switchTab\(tab\)/.test(indexHtml)));   // 결정 499 — 누른 탭도 결국 switchTab
 
 console.log(`\n✅ reviewSubmitReturnNavigation: ${passed}개 통과\n`);

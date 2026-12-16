@@ -1,5 +1,5 @@
 /**
- * orderExclusionGuard.test.js — 인트라넷 오더 「타 공고 참여자 투입금지설정」 회귀가드 (결정 499 · DB 없이)
+ * orderExclusionGuard.test.js — 인트라넷 오더 「타 공고 참여자 투입금지설정」 회귀가드 (결정 500 · DB 없이)
  * 실 PG 동작은 orderExclusionPg.test.js.
  *
  *  A. 접수(POST /intake)·원본 수정(PUT /intake/source/:id) 둘 다 래퍼를 탄다 — 갈래가 많은 저장 본체는 건드리지 않고 성공 응답 직전에 이 칸만 저장

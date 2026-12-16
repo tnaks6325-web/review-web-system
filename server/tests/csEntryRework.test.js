@@ -51,7 +51,9 @@ ok('index: 다건 그룹은 줄별 미니 수정요청 버튼 유지(행 단위 
 
 console.log('\n② 1:1문의 탭 = 인라인 목록(팝업 없음)');
 ok('index: 탭바 버튼이 오버레이가 아니라 탭 전환 호출',
-  /id="tabBtnCs"[^>]*class="tab-cs"[^>]*onclick="switchTab\('cs'\)"/.test(indexHtml));
+  /id="tabBtnCs"[^>]*class="tab-cs"[^>]*onclick="(?:switchTab|onBottomTabTap)\('cs'\)"/.test(indexHtml)
+  // 결정 499 — 사람이 누른 탭은 onBottomTabTap(강조 먼저 · 내용은 다음 일감에서 switchTab) — 결국 switchTab('cs') 로 간다
+  && (!/onBottomTabTap\('cs'\)/.test(indexHtml) || /function onBottomTabTap\(tab\)[\s\S]{0,400}switchTab\(tab\)/.test(indexHtml)));
 ok('index: 문의함 섹션 존재(#sectionCsInbox)', /id="sectionCsInbox"/.test(indexHtml));
 ok('index: switchTab이 cs 키를 처리하고 섹션을 토글', /show\(csInbox,\s*key === 'cs'\)/.test(indexHtml));
 ok('index: cs 탭 진입 시 목록 조회', /if \(key === 'cs'\) \{ try \{ loadCsInbox\(\)/.test(indexHtml));
