@@ -61,7 +61,7 @@ async function _initDualChannelPurchase() {
   const add = document.getElementById('btnAddOrderCard');
   if(add) add.style.display='none';
   try {
-    if(!window.DualChannelPurchase) await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='/js/dual-channel-purchase.js?v=4';s.onload=resolve;s.onerror=reject;document.head.appendChild(s);});
+    if(!window.DualChannelPurchase) await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='/js/dual-channel-purchase.js?v=5';s.onload=resolve;s.onerror=reject;document.head.appendChild(s);});
     const loadDetail=async()=>{
       let response,detail;
       try{response=await fetch(API_BASE_URL+'/api/campaign/'+encodeURIComponent(_EMBED_CTX.campId)+'/work-detail?phone8='+encodeURIComponent(_EMBED_CTX.holdPhone8)+'&holdToken='+encodeURIComponent(_EMBED_CTX.holdToken),{headers:_getAuthHeaders(),cache:'no-store'});detail=await response.json();}
@@ -7805,7 +7805,7 @@ function _buildOrderCardHtml(cid, idx, type) {
 
     <!-- 주문번호 -->
     <div class="of-field">
-      <label class="of-label" for="${cid}_orderNumber">주문번호</label>
+      <label class="of-label" for="${cid}_orderNumber">${isNaverCard ? "네이버 주문번호" : "주문번호"}</label>
       <input id="${cid}_orderNumber" class="of-input" type="text" placeholder="캡처 분석 후 자동기입">
     </div>
 
