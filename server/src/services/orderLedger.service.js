@@ -264,6 +264,7 @@ function mapOrderToSheetRow(headers, orderData = {}) {
         '네이버 주문번호': ['naver', 'orderNum'], '쿠팡 주문번호': ['coupang', 'orderNum'],
         '네이버 금액': ['naver', 'paidAmount'], '쿠팡 금액': ['coupang', 'paidAmount'],
         '네이버아이디': ['naver', 'userId'], '쿠팡id': ['coupang', 'userId'],
+        '네이버id': ['naver', 'userId'],   // 새 동시진행 작업표 열 이름(옛 이름 「네이버아이디」·「쿠팡ID」로 만든 표도 계속 읽는다)
       };
       const field = dualHeaders[key];
       if (field) {

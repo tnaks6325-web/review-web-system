@@ -86,7 +86,7 @@ test('sheetless first write/replay share committed loader and InTx does not own 
 test('dual worktable creation guarantees six dedicated columns without changing ordinary template',()=>{
  const plan=require('../src/utils/worktablePlan');const template={core:['수취인','연락처','주소','결제금액'],channels:{naver:['네이버아이디']}};
  const ordinary=plan.buildColumns({template,channel:'naver'}).map(c=>c.name);assert.deepEqual(ordinary,[...template.core,'네이버아이디']);
- const dual=plan.buildColumns({template,channel:'naver',dualChannel:true}).map(c=>c.name);for(const h of ['네이버 주문번호','쿠팡 주문번호','네이버 금액','쿠팡 금액','네이버아이디','쿠팡ID'])assert(dual.includes(h),h);
+ const dual=plan.buildColumns({template,channel:'naver',dualChannel:true}).map(c=>c.name);for(const h of ['네이버 주문번호','쿠팡 주문번호','네이버 금액','쿠팡 금액','네이버id','쿠팡id'])assert(dual.includes(h),h);assert(!dual.includes('네이버아이디'),'동시진행 표에는 템플릿의 일반 아이디 열을 만들지 않는다(구매처별 id 열이 대신한다)');
 });
 test('through-write InTx rejects bundle aggregate/identity edits before mutation',async()=>{
  const f=await fixture();try{await f.stage('naver');await f.stage('coupang');const x=await f.submit();const ledger=load('orderLedger',{'../db/pool':f.db});process.env.ORDER_LEDGER_WRITE_ENABLED='true';await f.db.query('BEGIN');const start=f.statements.length;await assert.rejects(ledger.syncCellToOrderIdentityInTx(f.db,{sheetId:'sheet',tabName:'작업',header:'결제금액',value:'1',orderSubmissionId:x.orderSubmissionId}),e=>e.code==='DUAL_CHANNEL_FIELD_REQUIRED');assert.equal(f.statements.slice(start).some(s=>s==='COMMIT'),false);await f.db.query('ROLLBACK');assert.equal((await f.db.query('SELECT price FROM order_submissions')).rows[0].price,'19000');}finally{await f.pg.close();}

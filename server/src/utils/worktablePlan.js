@@ -17,6 +17,7 @@
 'use strict';
 
 const { classifyHeaders } = require('./worktableTemplate');
+const { _idColIndices } = require('../services/orderLedger.service');   // 아이디 열 판정 단일 출처(상품아이디·비고 오탐 제외)
 const { CASH_RECEIPT_CHANNELS } = require('./cashReceiptChannels');
 const { isSheetHeaderRow } = require('./sheetHeader');
 // ★ 리뷰 종류(포토/텍스트/구매확정/별점) 표기·판정은 utils/reviewType 단일 출처 —
@@ -595,7 +596,13 @@ function distributeOptions({ total, options = [], includeSingle = false, distrib
      [채널] + [뒤쪽 유형]`. 옵션·리뷰옵션처럼 작업지시 칸은 앞쪽(front), 택배송장번호처럼
      기록용 칸은 뒤쪽(back)에 붙인다.
    ★ **유형을 하나도 안 켜면 종전과 완전히 같은 순서**(공통 → 채널) — 안 쓰면 무변화. */
-const DUAL_PURCHASE_HEADERS=Object.freeze(['네이버 주문번호','쿠팡 주문번호','네이버 금액','쿠팡 금액','네이버아이디','쿠팡ID']);
+/* 동시진행 작업표의 구매처별 전용 열 — 아이디도 주문번호·금액처럼 「네이버id」「쿠팡id」 둘로 나눈다.
+   ★ 일반 아이디 열(`id`·`쿠팡id`·`네이버아이디` 등 템플릿이 주는 것)은 동시진행 표에 만들지 않는다 — 아이디 열이 둘 이상이면
+     매퍼가 구매처를 구분할 수 없어 일부러 비워 두므로, 남겨 두면 빈 열만 보인다(2026-12-17 사용자 제보).
+     템플릿 아이디 열이 있던 자리에 두 열이 대신 들어가고(눈에 띄는 곳), 없으면 끝에 붙는다.
+   ★ 옛 이름(네이버아이디·쿠팡ID)으로 이미 만든 표는 그대로 읽는다 — 값 채우기(orderLedger.mapOrderToSheetRow)가 두 이름을 모두 안다. */
+const DUAL_ID_HEADERS=Object.freeze(['네이버id','쿠팡id']);
+const DUAL_PURCHASE_HEADERS=Object.freeze(['네이버 주문번호','쿠팡 주문번호','네이버 금액','쿠팡 금액',...DUAL_ID_HEADERS]);
 function buildColumns({ template, channel, workTypes, tabOpts = {}, dualChannel = false } = {}) {
   const norm = (arr) => (arr || []).map(s => String(s || '').trim()).filter(Boolean);
   const core = norm((template && template.core));
@@ -626,10 +633,19 @@ function buildColumns({ template, channel, workTypes, tabOpts = {}, dualChannel 
     if (seen.has(k)) return;                 // 이미 담긴 열 = 작업표에 같은 열 2번 생성 차단
     seen.add(k); names.push(n); origin.push(org); typeKeys.push(tk || null);
   };
-  core.slice(0, autoPrefix).forEach(n => push(n, 'common'));
-  frontCols.forEach(c => push(c.name, 'worktype', c.typeKey));
-  core.slice(autoPrefix).forEach(n => push(n, 'common'));
-  chan.forEach(n => push(n, 'channel'));
+  /* 동시진행: 템플릿의 일반 아이디 열 자리에 「네이버id」「쿠팡id」를 대신 넣는다(상품아이디 같은 관리자 열은 아이디로 보지 않는다 — _idColIndices 단일 출처). */
+  let dualIdsPlaced = false;
+  const pushT = (n, org, tk) => {
+    if (dualChannel && _idColIndices([n]).length === 1) {
+      if (!dualIdsPlaced) { dualIdsPlaced = true; DUAL_ID_HEADERS.forEach(h => push(h, 'channel')); }
+      return;
+    }
+    push(n, org, tk);
+  };
+  core.slice(0, autoPrefix).forEach(n => pushT(n, 'common'));
+  frontCols.forEach(c => pushT(c.name, 'worktype', c.typeKey));
+  core.slice(autoPrefix).forEach(n => pushT(n, 'common'));
+  chan.forEach(n => pushT(n, 'channel'));
   if(dualChannel)DUAL_PURCHASE_HEADERS.forEach(n=>push(n,'channel'));
   backCols.forEach(c => push(c.name, 'worktype', c.typeKey));
 
@@ -1514,6 +1530,7 @@ function planCellHeaders(headers) {
 
 module.exports = {
   DUAL_PURCHASE_HEADERS,
+  DUAL_ID_HEADERS,
   buildWorktablePlan, buildColumns, distributeDates, distributeOptions, normalizeProductDistributionMode,
   arrangeByOptionDaily, optionDailyCapsFromWorkOrder,   // 결정 458
   distributeReviewTypes, reviewMixFromWorkOrder, optionReviewMixesFromWorkOrder,
