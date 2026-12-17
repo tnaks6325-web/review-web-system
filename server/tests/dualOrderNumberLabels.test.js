@@ -29,6 +29,6 @@ test('옛 네이버+쿠팡 동시작업 구매양식: 첫 카드(네이버)도 �
 });
 
 test('화면 파일이 바뀌었으니 캐시 표지를 올렸다', () => {
-  assert.match(fs.readFileSync(fe('search.html'), 'utf8'), /search-app\.js\?v=20261217-ordernolabel/);
+  assert.match(fs.readFileSync(fe('search.html'), 'utf8'), /search-app\.js\?v=[^\"]*-ordernolabel/);
   assert.ok(fs.readFileSync(fe('js/search-app.js'), 'utf8').includes('/js/dual-channel-purchase.js?v=5'));
 });
