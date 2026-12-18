@@ -42,7 +42,7 @@ test('VM 홈은 한 줄 알림(옛 모듈이면 종전 목록) · 리뷰내역·
   const tab=fnBody(HOME,'switchTab');
   assert.match(tab,/captureSelfService === '1'\) mc\.style\.display = key === 'home' \? '' : 'none'/);
   assert.match(tab,/else if \(key === 'cs'\) mc\.style\.display = 'none';/,'옛 서버용 목록은 종전대로');
-  assert.match(HOME,/reviewer-purchase-capture\.js\?v=20261207-reviewer-small/);
+  assert.match(HOME,/reviewer-purchase-capture\.js\?v=(?:20261207-reviewer-small|20261218-sheet-hold)/);   // 결정 503: 이후 꼬리표도(검사 의미 불변 — 옛 캐시와 다른 판이어야 한다)
   // CSS 는 한 줄 알림 이후 판(2026-11-13 이후 날짜)이어야 캐시가 갱신된다 — 뒤 판(예: 2026-11-20 단추 낮춤)도 받는다
   const cssV=(HOME.match(/reviewer-purchase-capture\.css\?v=(\d{8})-[\w-]+/)||[])[1];
   assert.ok(cssV&&cssV>='20261113','CSS 판 '+cssV);
