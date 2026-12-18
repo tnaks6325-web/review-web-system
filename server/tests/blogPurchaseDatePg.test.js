@@ -183,7 +183,7 @@ function ok(name, cond, extra) { assert(cond, name + (extra ? ' — ' + extra : 
   const idSub = await mkApp({ status: 'applied', expires_at: new Date(Date.now() + 86400000).toISOString(), purchase_date: day(2), decided_at: new Date().toISOString() });
   await db.query(`UPDATE campaign_applications SET order_submission_id = gen_random_uuid() WHERE id = $1`, [idSub]);
   r = await call('post', '/admin/:id/blog-purchase-date', { body: { applicationId: idSub, purchaseDate: day(5) } });
-  ok('★ 구매양식 접수 흔적이 있는 건은 거절(409 already_submitted) · 날짜 그대로', r.statusCode === 409 && r.body.reason === 'already_submitted' && (await kstText(idSub)).d === day(2));
+  ok('★ 구매양식 접수 흔적이 있는 건은 거절(409 form_submitted) · 날짜 그대로', r.statusCode === 409 && r.body.reason === 'form_submitted' && (await kstText(idSub)).d === day(2));
   const idNoDate = await mkApp({ status: 'applied', expires_at: new Date(Date.now() + 86400000).toISOString(), decided_at: new Date().toISOString() });
   r = await call('post', '/admin/:id/blog-purchase-date', { body: { applicationId: idNoDate, purchaseDate: day(5) } });
   ok('날짜 없는(24시간) 승인 건은 거절 no_purchase_date', r.statusCode === 409 && r.body.reason === 'no_purchase_date' && (await kstText(idNoDate)).d === null);
@@ -213,7 +213,7 @@ function ok(name, cond, extra) { assert(cond, name + (extra ? ' — ' + extra : 
   try { await db.query(`INSERT INTO campaign_applications (campaign_id, applicant_name, phone8, owner_phone8, status, hold_token) VALUES ('c2', '다시', $1, $1, 'blog_pending', 'tok-again')`, [again.phone8]); } catch (e) { reapplyOk = false; }
   ok('취소된 번호의 재신청이 부분 유니크에 막히지 않는다(기존 취소와 같은 의미)', reapplyOk);
   r = await call('post', '/admin/:id/blog-approval-cancel', { body: { applicationId: idSub, reason: '이미 냄' } });
-  ok('★ 구매양식 접수 흔적이 있는 건은 취소 거절(409 already_submitted) · status 그대로', r.statusCode === 409 && r.body.reason === 'already_submitted' && (await kstText(idSub)).status === 'applied');
+  ok('★ 구매양식 접수 흔적이 있는 건은 취소 거절(409 form_submitted) · status 그대로', r.statusCode === 409 && r.body.reason === 'form_submitted' && (await kstText(idSub)).status === 'applied');
   r = await call('post', '/admin/:id/blog-approval-cancel', { body: { applicationId: idSub, reason: '' } });
   ok('사유 없이 취소 400', r.statusCode === 400);
 

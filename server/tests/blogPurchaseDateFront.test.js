@@ -187,7 +187,7 @@ console.log('\n§2 승인된 줄 — 날짜 변경 · 승인 취소');
   w.fetches.length = 0; w.toasts.length = 0; w.fetchReply = { ok: true, status: 200, body: { ok: true } };   // 옛 서버 — 날짜 응답 없음
   w.run('campBlogDateChange(21)'); await settle();
   ok('날짜 변경 응답에 날짜가 없으면 경고', w.toasts.some(t => t.t === 'warning'));
-  w.fetches.length = 0; w.toasts.length = 0; w.fetchReply = { ok: false, status: 409, body: { ok: false, reason: 'already_submitted', error: '이미 구매양식을 냈어요' } };
+  w.fetches.length = 0; w.toasts.length = 0; w.fetchReply = { ok: false, status: 409, body: { ok: false, reason: 'form_submitted', error: '이미 구매양식을 냈어요' } };
   w.run('campBlogDateChange(21)'); await settle();
   ok('서버 거절(이미 제출)은 그 문구 그대로', w.toasts.some(t => t.t === 'error' && /이미 구매양식을 냈어요/.test(t.m)));
 

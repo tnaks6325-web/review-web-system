@@ -193,8 +193,8 @@ const writes = () => clients.flatMap(c => c.queries).filter(q => /^\s*(UPDATE|IN
   ok('같은 날짜로 변경 = 변경 없음(unchanged) · 쓰기 0 · 안내 0', r.status === 200 && r.body.unchanged === true && writes().length === 0 && notices.length === 0);
 
   for (const [name, a, want, reason] of [
-    ['이미 구매양식을 낸 건(submitted)', APPROVED({ status: 'submitted', order_submission_id: 'os-1' }), 409, 'already_submitted'],
-    ['구매양식 접수 흔적이 있는 applied', APPROVED({ order_submission_id: 'os-2' }), 409, 'already_submitted'],
+    ['이미 구매양식을 낸 건(submitted)', APPROVED({ status: 'submitted', order_submission_id: 'os-1' }), 409, 'form_submitted'],
+    ['구매양식 접수 흔적이 있는 applied', APPROVED({ order_submission_id: 'os-2' }), 409, 'form_submitted'],
     ['날짜가 없는(24시간) 승인 건', APPROVED({ purchase_date_txt: null }), 409, 'no_purchase_date'],
     ['승인 대기 건', APPROVED({ status: 'blog_pending', purchase_date_txt: null, decided_at: null }), 409, 'not_approved'],
     ['이미 취소·만료된 건', APPROVED({ status: 'cancelled' }), 409, 'not_approved'],
@@ -257,8 +257,8 @@ const writes = () => clients.flatMap(c => c.queries).filter(q => /^\s*(UPDATE|IN
     ok('사유는 500자까지만 저장(반려와 같은 상한)', r.status === 200 && up.params.some(p => typeof p === 'string' && p.length === 500));
   }
   for (const [name, a, reason] of [
-    ['이미 구매양식을 낸 건(submitted)', APPROVED({ status: 'submitted', order_submission_id: 'os-1' }), 'already_submitted'],
-    ['구매양식 접수 흔적이 있는 applied', APPROVED({ order_submission_id: 'os-2' }), 'already_submitted'],
+    ['이미 구매양식을 낸 건(submitted)', APPROVED({ status: 'submitted', order_submission_id: 'os-1' }), 'form_submitted'],
+    ['구매양식 접수 흔적이 있는 applied', APPROVED({ order_submission_id: 'os-2' }), 'form_submitted'],
     ['승인 대기 건(반려로 처리)', APPROVED({ status: 'blog_pending', decided_at: null, purchase_date_txt: null }), 'not_approved'],
     ['승인한 적 없는 홀드(리뷰 공고 등)', APPROVED({ decided_at: null, purchase_date_txt: null }), 'not_approved'],
     ['만료된 건', APPROVED({ status: 'expired' }), 'not_approved'],

@@ -6478,7 +6478,7 @@ function _bpdQueueDateRow(r, i) {
   const now = Date.now(), v = _bqDateVals[r.id] || "";
   const info = v ? _bpdInfoText(v, now, _bqAll) : "";
   return `<div style="margin-top:6px;display:flex;align-items:center;flex-wrap:wrap;gap:6px">
-        <label for="bqDate_${i}" style="font-size:.72rem;font-weight:800;color:#1D4ED8">구매 날짜</label>
+        <label for="bqDate_${i}" style="font-size:.72rem;font-weight:800;color:#0066cc">구매 날짜</label>
         <input type="date" id="bqDate_${i}" min="${_bpdTodayKst(now)}" max="${_bpdMaxDate(now)}"${v ? ` value="${_bqEsc(v)}"` : ""} oninput="campBlogDateInput(${i})" onchange="campBlogDateInput(${i})" aria-label="구매 날짜" style="font-size:.74rem;border:1px solid #BFDBFE;border-radius:6px;padding:3px 6px">
         <span id="bqDateInfo_${i}" style="font-size:.7rem;color:#6B7280">${_bqEsc(info)}</span>
       </div>`;
@@ -6506,7 +6506,7 @@ function _bpdChip(r, nowMs) {
   if (!r || !r.purchase_date) return "";
   const live = (r.status === "applied" && Date.parse(r.expires_at) > nowMs) || r.status === "submitted";
   if (!live) return "";
-  return `<span style="font-size:.66rem;font-weight:800;background:#EFF6FF;color:#1D4ED8;border-radius:6px;padding:2px 8px;white-space:nowrap">📅 구매 ${_bpdShort(r.purchase_date)}</span>`;
+  return `<span style="font-size:.66rem;font-weight:800;background:#EFF6FF;color:#0066cc;border-radius:6px;padding:2px 8px;white-space:nowrap">📅 구매 ${_bpdShort(r.purchase_date)}</span>`;
 }
 /** 관제 줄 버튼 — 서버가 받는 줄에만(승인된 · 기한 안 · 구매양식 미제출). 날짜 변경은 날짜가 있는 건만. */
 function _bpdRowActions(r, nowMs) {
@@ -6514,7 +6514,7 @@ function _bpdRowActions(r, nowMs) {
   if (!id || r.status !== "applied" || !r.decided_at || r.order_submission_id) return "";
   if (!(Date.parse(r.expires_at) > nowMs)) return "";
   const btn = "font-size:.7rem;font-weight:800;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap";
-  const dateBtn = r.purchase_date ? `<button type="button" onclick="campBlogPdOpen(${id})" style="${btn};background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE">📅 날짜 변경</button>` : "";
+  const dateBtn = r.purchase_date ? `<button type="button" onclick="campBlogPdOpen(${id})" style="${btn};background:#EFF6FF;color:#0066cc;border:1px solid #BFDBFE">📅 날짜 변경</button>` : "";
   const min = _bpdTodayKst(nowMs), max = _bpdMaxDate(nowMs);
   const box = "display:none;flex-basis:100%;padding:8px;border-radius:8px;margin-top:2px";
   const dateBox = r.purchase_date ? `<div id="bpdBox_${id}" style="${box};background:#EFF6FF;border:1px solid #BFDBFE">
@@ -6523,7 +6523,7 @@ function _bpdRowActions(r, nowMs) {
             <input type="date" id="bpdDate_${id}" min="${min}" max="${max}" oninput="campBlogPdInput(${id})" aria-label="새 구매 날짜" style="font-size:.74rem;border:1px solid #BFDBFE;border-radius:6px;padding:3px 6px">
             <span id="bpdInfo_${id}" style="font-size:.7rem;color:#6B7280"></span>
             <button type="button" onclick="campBlogPdOpen(${id})" style="font-size:.7rem;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:6px;padding:4px 9px;cursor:pointer">닫기</button>
-            <button type="button" onclick="campBlogDateChange(${id})" style="font-size:.7rem;font-weight:800;background:#1D4ED8;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer">변경 확정</button>
+            <button type="button" onclick="campBlogDateChange(${id})" style="font-size:.7rem;font-weight:800;background:#0066cc;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer">변경 확정</button>
           </div>
         </div>` : "";
   return `<span style="display:inline-flex;gap:6px;flex-shrink:0">${dateBtn}<button type="button" onclick="campBlogCancelOpen(${id})" style="${btn};background:#FEF2F2;color:#DC2626;border:1px solid #FECACA">✕ 승인 취소</button></span>

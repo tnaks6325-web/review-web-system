@@ -30,8 +30,8 @@ const found = {};
 })(path.join(__dirname, '..', 'src'));
 const EXPECTED = {
   // 끝남(당김) = cancel(취소)·cancelled+submitted(수동확정 선-취소+확정) · 나머지는 ALLOW(사유)
-  'src/routes/campaign.routes.js': 'cancelled,expired,cancelled,submitted,applied,blog_rejected,cancelled',
-  //  ↑ 취소(HOOK) · 신청 앞 만료(ALLOW: 예상 마감이 곧 다음 시작) · 수동확정 선-취소(HOOK) · 수동확정(HOOK) · 블로그 승인/반려(ALLOW: 차례 제외) · 미참여 확정(ALLOW: 이미 끝난 행)
+  'src/routes/campaign.routes.js': 'cancelled,expired,cancelled,submitted,applied,applied,blog_rejected,cancelled,cancelled',
+  //  ↑ 취소(HOOK) · 신청 앞 만료(ALLOW: 예상 마감이 곧 다음 시작) · 수동확정 선-취소(HOOK) · 수동확정(HOOK) · 블로그 승인(날짜 없음·있음 두 문장)/반려(ALLOW: 차례 제외) · 블로그 승인 취소(결정 509 · HOOK: 차례 줄이면 pullChainEarlierSafe — 리뷰어 취소와 같은 결과) · 미참여 확정(ALLOW: 이미 끝난 행)
   'src/services/bookingSlots.service.js': 'expired',                     // 예약리뷰 고른 날 지난 홀드 정리(ALLOW: 차례 제외 · 결정 409)
   'src/services/campaignHold.service.js': 'submitted,expired',          // 제출 확정(HOOK) · 스윕 만료(ALLOW: I5)
   'src/services/manualOrder.service.js': 'submitted',                    // 외부/담당자 확정(HOOK)

@@ -5903,7 +5903,7 @@ router.post('/admin/:id/blog-purchase-date', authMiddleware, adminOrMasterMiddle
     const a = t[0];
     if (a.status === 'submitted' || a.order_submission_id) {
       await client.query('ROLLBACK');
-      return res.status(409).json({ ok: false, reason: 'already_submitted', error: '이미 구매양식을 낸 건은 구매 날짜를 바꿀 수 없어요.' });
+      return res.status(409).json({ ok: false, reason: 'form_submitted', error: '이미 구매양식을 낸 건은 구매 날짜를 바꿀 수 없어요.' });
     }
     if (a.status !== 'applied' || !a.decided_at) {
       await client.query('ROLLBACK');
@@ -5963,7 +5963,7 @@ router.post('/admin/:id/blog-approval-cancel', authMiddleware, adminOrMasterMidd
     if (a.status === 'cancelled' && a.decided_at) { await client.query('ROLLBACK'); return res.json({ ok: true, already: true }); } // 멱등(더블클릭)
     if (a.status === 'submitted' || a.order_submission_id) {
       await client.query('ROLLBACK');
-      return res.status(409).json({ ok: false, reason: 'already_submitted', error: '이미 구매양식을 낸 건은 승인을 취소할 수 없어요. 관제의 기존 경로(주문취소)로 처리해 주세요.' });
+      return res.status(409).json({ ok: false, reason: 'form_submitted', error: '이미 구매양식을 낸 건은 승인을 취소할 수 없어요. 관제의 기존 경로(주문취소)로 처리해 주세요.' });
     }
     if (a.status !== 'applied' || !a.decided_at) {
       await client.query('ROLLBACK');
