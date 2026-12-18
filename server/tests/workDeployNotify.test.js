@@ -24,6 +24,13 @@ const TODAY = '2026-12-14';
 const DATE_LABEL = '12 / 14 (월)', OTHER_LABEL = '12 / 13 (일)';
 const TPL = 'KA01TP-TEST-ID';
 
+const HTML = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'frontend/workdesk.html'), 'utf8');
+async function linkTarget(v) {   // `<열쇠>&k=<코드>` → 그 코드가 가리키는 (열쇠, 작업) — 결정 419 되찾기 그대로
+  const m = String(v).match(/^([^&]+)&k=([A-Za-z0-9_-]{8,64})$/); if (!m) return null;
+  const r = await require('../src/services/advertiserWorkLink.service').resolveWorkLink(m[2]);
+  return r && { token: decodeURIComponent(m[1]), linkToken: r.token, sheetId: r.sheetId, tabName: r.tabName, len: 'https://review-web-system.pages.dev/workdesk#a='.length + v.length };
+}
+
 (async () => {
   const db = new PGlite();
   for (const f of fs.readdirSync(path.join(SERVER, 'migrations')).filter(n => n.endsWith('.sql')).sort()) {
@@ -54,6 +61,7 @@ const TPL = 'KA01TP-TEST-ID';
   };
   require('../src/services/workDeployNotify.service').__setPoolForTest(pool);
   require('../src/services/trackB.service').__setPoolForTest(pool);
+  require('../src/services/advertiserWorkLink.service').__setPoolForTest(pool);
   const svc = require('../src/services/workDeployNotify.service');
   const q = (sql, p) => pool.query(sql, p);
 
@@ -216,7 +224,7 @@ const TPL = 'KA01TP-TEST-ID';
     const c = provider.calls[0];
     assert.equal(c.to, '01012345678'); assert.equal(c.templateId, TPL);
     assert.deepEqual(Object.keys(c.variables), ['#{작업명}', '#{오늘날짜}', '#{업체접속코드}']);
-    assert.equal(c.variables['#{작업명}'], '테스트 작업(쿠팡) 표시명'); assert.equal(c.variables['#{오늘날짜}'], '2026년 12월 14일'); assert.equal(c.variables['#{업체접속코드}'], 'TOKEN-ADV1&work=' + encodeURIComponent(JSON.stringify({ s: w.sheetId, t: '테스트 작업(쿠팡)' })));
+    assert.equal(c.variables['#{작업명}'], '테스트 작업(쿠팡) 표시명'); assert.equal(c.variables['#{오늘날짜}'], '2026년 12월 14일'); { const lt = await linkTarget(c.variables['#{업체접속코드}']); assert.ok(lt && lt.token === 'TOKEN-ADV1' && lt.linkToken === 'TOKEN-ADV1' && lt.sheetId === w.sheetId && lt.tabName === '테스트 작업(쿠팡)', JSON.stringify(lt)); assert.ok(lt.len <= 100, '버튼 주소 100자 이하'); }
     const l = await ledger(); assert.equal(l.length, 1); assert.equal(l[0].state, 'accepted'); assert.equal(l[0].phone_masked, '010-****-5678'); assert.ok(!JSON.stringify(l[0]).includes('1234'));
     assert.equal(l[0].sheet_id, w.sheetId);
   });
@@ -364,7 +372,7 @@ const TPL = 'KA01TP-TEST-ID';
     delete process.env.WORK_DEPLOY_NOTIFY_ENABLED;
     const r = await call('POST', '/advertiser-notify/ADV1/test', 'admin', { sheetId: tw.sheetId, tabName: tw.tabName, phone: '010-0000-1111' });
     assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(provider.calls.length, 1);
-    assert.equal(provider.calls[0].to, '01000001111'); assert.equal(provider.calls[0].variables['#{업체접속코드}'], 'TOKEN-ADV1&work=' + encodeURIComponent(JSON.stringify({ s: tw.sheetId, t: tw.tabName })), '시험 발송도 같은 주소 형식');
+    assert.equal(provider.calls[0].to, '01000001111'); { const lt = await linkTarget(provider.calls[0].variables['#{업체접속코드}']); assert.ok(lt && lt.sheetId === tw.sheetId && lt.tabName === tw.tabName, '시험 발송도 같은 주소 형식(단축 코드)'); }
     const rows = (await q(`SELECT kind, state, phone_masked FROM trackb_deploy_notify_sends`)).rows;
     assert.deepEqual(rows.map(x => x.kind), ['test']); assert.equal(rows[0].phone_masked, '010-****-1111');
     // 같은 번호 연타 막기
@@ -450,18 +458,23 @@ const TPL = 'KA01TP-TEST-ID';
     await svc.runSweep({ now: KST_NOW }); assert.equal(provider.calls.length, 2); assert.equal(provider.calls[1].to, '01077770002');
   });
 
-  await ok('버튼 주소 변수 = 결정 419 와 같은 `<열쇠>&work=<{s,t} JSON 인코딩>` · 한글·괄호·공백·&·# 가 안전하게 인코딩', async () => {
+  await ok('버튼 주소 변수 = `<열쇠>&k=<결정 419 단축 코드>` · 버튼 주소 100자 이하(솔라피 상한 실측) · 긴 한글·괄호 작업도 그 작업을 가리킴 · 같은 작업은 같은 코드', async () => {
     await fresh(); await q(`DELETE FROM trackb_work_notify_phones`); await setAdv(true, '010-1234-5678');
-    const w = await mkWork({ title: '337)10/20(쿠팡) 가&나=다#라 한글 작업', rows: [filled()] });
+    const long = '337)10/20(쿠팡) 가&나=다#라 아주 긴 한글 작업 이름 '.repeat(4).trim();
+    const w = await mkWork({ title: long, rows: [filled()] });
     await svc.runSweep({ now: KST_NOW });
     const v = provider.calls[0].variables['#{업체접속코드}'];
-    assert.ok(v.startsWith('TOKEN-ADV1&work='), v);
-    const workPart = v.slice('TOKEN-ADV1&work='.length);
-    assert.ok(!/[\s#&=가-힣]/.test(workPart), '작업 조각에 날것의 공백·#·&·=·한글이 없다: ' + v);
-    assert.deepEqual(JSON.parse(decodeURIComponent(workPart)), { s: w.sheetId, t: w.tabName });
-    assert.equal(svc.workLinkValue('A B', 'S', 'T'), 'A%20B&work=' + encodeURIComponent(JSON.stringify({ s: 'S', t: 'T' })));
-    assert.equal(svc.workLinkValue('TOK', '', ''), 'TOK', '작업 좌표 없으면 열쇠만');
-    assert.equal(svc.workLinkValue('TOK', 'S', '가'.repeat(200)), 'TOK', '너무 길면 열쇠만(업체 화면은 열린다)');
+    assert.ok(/^TOKEN-ADV1&k=[A-Za-z0-9_-]{8,64}$/.test(v), v);
+    const lt = await linkTarget(v); assert.ok(lt && lt.sheetId === w.sheetId && lt.tabName === w.tabName, JSON.stringify(lt));
+    assert.ok(lt.len <= 100, '버튼 주소 ' + lt.len + '자');
+    assert.equal(await svc.workLinkValue('TOKEN-ADV1', w.sheetId, w.tabName), v, '같은 (열쇠, 작업) = 같은 코드(이미 보낸 버튼이 안 죽는다)');
+    assert.equal(await svc.workLinkValue('TOK', '', ''), 'TOK', '작업 좌표 없으면 열쇠만');
+    // 단축 코드를 못 얻으면(표 없음 등) 열쇠만 — 발송은 막지 않는다
+    const wl = require('../src/services/advertiserWorkLink.service'); const orig = wl.ensureWorkLink;
+    wl.ensureWorkLink = async () => { throw Object.assign(new Error('x'), { code: '42P01' }); };
+    try { assert.equal(await svc.workLinkValue('TOK', 'S', 'T'), 'TOK'); } finally { wl.ensureWorkLink = orig; }
+    // 화면 쪽: `#a=<열쇠>&k=<코드>` 도 k 되찾기가 먼저 돈다(정규식 [#&]k= )
+    assert.ok(/const advk=\(location\.hash\|\|''\)\.match\(\/\[#&\]k=/.test(HTML), 'workdesk boot 이 &k= 를 받는다');
   });
 
   await ok('작업별 번호 라우트 — 직원·광고주 403 · 형식 오류 400 · 남의 작업 거절 · 저장/삭제 · GET 목록(실제 가는 곳)', async () => {
@@ -492,7 +505,7 @@ const TPL = 'KA01TP-TEST-ID';
     await svc.setWorkPhone({ advertiserId: 'ADV1', sheetId: w.sheetId, tabName: w.tabName, phone: '010-7777-0001' });
     const r = await svc.sendTest({ advertiserId: 'ADV1', sheetId: w.sheetId, tabName: w.tabName, phone: '010-0000-9999', by: 't', now: KST_NOW });
     assert.equal(r.ok, true); assert.equal(provider.calls[0].to, '01000009999');
-    assert.equal(provider.calls[0].variables['#{업체접속코드}'], svc.workLinkValue('TOKEN-ADV1', w.sheetId, w.tabName));
+    assert.equal(provider.calls[0].variables['#{업체접속코드}'], await svc.workLinkValue('TOKEN-ADV1', w.sheetId, w.tabName));
   });
 
   await ok('탭 이름을 바꾸면 작업별 번호도 따라간다(기본 번호로 돌아가지 않는다) · 새 이름에 이미 줄이 있어도 이름 바꾸기가 막히지 않는다', async () => {
@@ -609,7 +622,7 @@ const TPL = 'KA01TP-TEST-ID';
 
   /* ══ F. 화면(workdesk) ═════════════════════════════════════ */
   console.log('\n── F. 화면 ──');
-  const html = fs.readFileSync(path.join(SERVER, '..', 'frontend/workdesk.html'), 'utf8');
+  const html = HTML;
   const vm = require('vm');
   function fnSrc(name) {
     const m = new RegExp('(?:async )?function ' + name + '\\(').exec(html); assert.ok(m, '없음: ' + name);
@@ -692,13 +705,13 @@ const TPL = 'KA01TP-TEST-ID';
     assert.match(ctx._ovmNotifyState.wmsg, /이 번호로만/);
     el.value = ''; await vm.runInContext('_ovmNotifyWorkSave(0)', ctx); assert.match(ctx._ovmNotifyState.wmsg, /기본 번호로 갑니다/);
   });
-  await ok('★ 버튼 변수 형식 = 화면의 광고주링크 복사 함수(_advWorkLinkUrl · 결정 419)와 글자 하나까지 같다(드리프트 가드)', async () => {
-    const ctx = vm.createContext({ location: { origin: 'https://review-web-system.pages.dev' }, encodeURIComponent, JSON });
-    vm.runInContext(fnSrc('_advLinkUrl') + fnSrc('_advWorkLinkUrl'), ctx);
-    for (const [tok, sh, tab] of [['abc123', 'S1', '작업 1'], ['t/o+k', '1AbC-_x', '337)10/20(쿠팡) 가&나=다#라'], ['토큰', 'S', "a'b\"c%d"]]) {
-      const url = vm.runInContext(`_advWorkLinkUrl(${JSON.stringify(tok)}, ${JSON.stringify({ sheetId: sh, tabName: tab })})`, ctx);
-      assert.equal('https://review-web-system.pages.dev/workdesk#a=' + svc.workLinkValue(tok, sh, tab), url);
-    }
+  await ok('★ 버튼 변수 `<열쇠>&k=<코드>` → 화면 boot 의 k 되찾기가 서버 좌표로 `_advWorkLinkUrl`(결정 419) 주소를 다시 만든다(드리프트 가드)', async () => {
+    const i = html.indexOf("const advk=(location.hash||'').match("), j = html.indexOf('const advm=', i);
+    assert.ok(i > 0 && j > i, 'boot 의 k 처리 블록');
+    const blk = html.slice(i, j);
+    assert.ok(/\/\[#&\]k=\(\[A-Za-z0-9_-\]\{8,64\}\)\(\?:&\|\$\)\//.test(blk), '`&k=` 도 받는 정규식');
+    assert.ok(/advertiser-work-link\/resolve/.test(blk) && /_advWorkLinkUrl\(rk\.token,w\)/.test(blk), '서버 되찾기 → 419 주소로 바꿔 기존 교환·작업 열기');
+    for (const tok of ['abc123', 'Ab-_9xYz0123456789AbCdEfGhIjKlMn']) assert.ok(/^[A-Za-z0-9_-]+$/.test(encodeURIComponent(tok)));
   });
   await ok('옛 화면 + 새 서버·새 화면 + 옛 서버 — 화면이 works 없으면 종전 목록으로 접는다 · 서버 GET 은 기존 필드를 그대로 둔다', async () => {
     assert.ok(/if\(r&&Array\.isArray\(r\.works\)\)/.test(html));

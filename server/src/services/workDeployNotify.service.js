@@ -54,18 +54,25 @@ function _fmtDay(iso) {
   const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${m[1]}년 ${Number(m[2])}월 ${Number(m[3])}일` : '';
 }
-/** 알림톡 버튼 변수 값 — 결정 419 `_advWorkLinkUrl` 과 같은 형식: encodeURIComponent(열쇠) + '&work=' + encodeURIComponent(JSON {s,t}).
- *  너무 길면(카카오 버튼 주소 길이 상한 대비) 열쇠만 보낸다 — 업체 화면은 열리고 그 작업만 직접 안 열린다(경고 로그). */
-const LINK_VALUE_MAX = 900;
-function workLinkValue(token, sheetId, tabName) {
+/** 알림톡 버튼 변수 값 — `<열쇠>&k=<결정 419 단축 코드>`.
+ *  ★★ 솔라피는 버튼 URL 값을 **100자까지만** 받는다(2026-12-18 운영 시험 발송 실측 거절: 「버튼 URL 값은 최대 100자까지 사용 가능합니다」).
+ *     처음 쓰던 `&work=<작업 좌표 JSON>` 은 작업 이름이 들어가 100자를 넘었다 → 결정 419 단축 코드(12자)로 바꾼다.
+ *     받은 화면(workdesk boot)은 `[#&]k=` 를 먼저 서버에서 되찾아 `#a=…&work=…` 로 바꾼 뒤 기존 교환·작업 열기를 그대로 탄다(권한 새로 만들지 않음).
+ *  ★ 코드를 못 얻거나 그래도 100자를 넘으면 **열쇠만** 보낸다(업체 화면은 열린다 · 그 작업만 직접 안 열림 · 경고 로그) — 발송 자체를 막지 않는다. */
+const BUTTON_URL_PREFIX = 'https://review-web-system.pages.dev/workdesk#a=';   // 승인 템플릿 버튼 주소(고정)
+const BUTTON_URL_MAX = 100;
+async function workLinkValue(token, sheetId, tabName) {
   const base = encodeURIComponent(String(token || ''));
   if (!base || !sheetId || !tabName) return base;
-  const full = base + '&work=' + encodeURIComponent(JSON.stringify({ s: String(sheetId), t: String(tabName) }));
-  if (full.length > LINK_VALUE_MAX) {
-    logger.warn(`[work-deploy-notify] 작업 주소가 너무 길어 열쇠만 보냄(작업 직접 열기 생략): ${full.length}자`);
-    return base;
+  try {
+    const { code } = await require('./advertiserWorkLink.service').ensureWorkLink({ token: String(token), sheetId, tabName, by: 'deploy-notify' });
+    const v = base + '&k=' + code;
+    if (BUTTON_URL_PREFIX.length + v.length <= BUTTON_URL_MAX) return v;
+    logger.warn(`[work-deploy-notify] 버튼 주소가 ${BUTTON_URL_PREFIX.length + v.length}자(상한 ${BUTTON_URL_MAX}) — 열쇠만 보냄(작업 직접 열기 생략)`);
+  } catch (e) {
+    logger.warn(`[work-deploy-notify] 작업 단축 코드를 못 얻어 열쇠만 보냄(작업 직접 열기 생략): ${e.message}`);
   }
-  return full;
+  return base;
 }
 function _clip(s, n) { const t = String(s || '').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
 
@@ -281,8 +288,8 @@ async function _workTitle(db, sheetId, tabName) {
        FROM tab_configs WHERE sheet_id=$1 AND tab_name=$2 LIMIT 1`, [sheetId, tabName]);
   return String((rows[0] && rows[0].t) || tabName || '');
 }
-function _variables({ title, day, token, sheetId, tabName }) {
-  return { '#{작업명}': _clip(title, VAR_MAX), '#{오늘날짜}': _fmtDay(day), '#{업체접속코드}': workLinkValue(token, sheetId, tabName) };
+async function _variables({ title, day, token, sheetId, tabName }) {
+  return { '#{작업명}': _clip(title, VAR_MAX), '#{오늘날짜}': _fmtDay(day), '#{업체접속코드}': await workLinkValue(token, sheetId, tabName) };
 }
 
 /** 공급자 호출 → 장부 상태. 던지지 않는다. */
@@ -412,7 +419,7 @@ async function _sendOne(db, { kind, sheetId, tabName, day, advertiserId, workKin
     if (!ins.rows.length) return { state: null, reason: 'already_handled' };
     const id = ins.rows[0].id;
     const res = await _callProvider({
-      phone, templateId, vars: _variables({ title, day, token, sheetId, tabName }),
+      phone, templateId, vars: await _variables({ title, day, token, sheetId, tabName }),
       customFields: { kind: 'work_deploy_complete', logId: String(id) },
     });
     await _finish(db, id, res);
