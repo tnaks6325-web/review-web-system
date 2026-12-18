@@ -155,6 +155,21 @@ const CNT = (id, o) => Object.assign({
   r = await call();
   t('★ 영수증 공고 오늘 마감(남은 영수증 0)이어도 오늘 참여 5명', r.sheetFilled === 5, JSON.stringify(r));
   CS.fetchCampaignCounts = _origFetch;
+  // ★ 일정(오더 단위 takenToday)이 있는 영수증 공고 둘이 같은 탭이면 같은 3명을 두 번 세지 않는다(Codex 리뷰 P2).
+  {
+    const todayIso = CS.kstTodayStr(new Date());
+    CS.fetchCampaignCounts = async (...a) => {
+      const m = await _origFetch(...a);
+      for (const v of m.values()) { v.receiptFree = 2; v.receiptSchedule = { list: [{ date: todayIso, count: 5 }], today: todayIso, takenToday: 3 }; }
+      return m;
+    };
+    stub({ camps: [CAMP({ id: 'c1' }), CAMP({ id: 'c2' })], counts: [CNT('c1', { today_submitted: 2 }), CNT('c2', { today_submitted: 1 })] });
+    r = await call();
+    t('★ 일정 영수증 공고 둘(오더 전체 3명) → 툴바 3명(6 아님)', r.sheetFilled === 3, JSON.stringify(r));
+    t('판정 도우미: 일정 사용 = 오더 전체 값', CS.receiptTodayIsPoolTotal({ receiptFree: 1, receiptSchedule: { list: [{ date: todayIso, count: 5 }], takenToday: 3 } }) === true
+      && CS.receiptTodayIsPoolTotal({ receiptFree: 1 }) === false && CS.receiptTodayIsPoolTotal({ receiptFree: 1, receiptSchedule: { unknown: true } }) === false);
+    CS.fetchCampaignCounts = _origFetch;
+  }
   stub({ camps: [CAMP()], counts: [CNT('c1', { today_submitted: 12 })] });
   r = await call();
   t('★ 영수증 아닌 공고 = 종전 그대로(표 기준 숫자 · 여기선 0줄)', r.sheetFilled === 0, JSON.stringify(r));
