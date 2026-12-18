@@ -9,6 +9,7 @@ const rateLimit = require('express-rate-limit');
 const pool = require('../db/pool');
 const campaignQtyTiers = require('../services/campaignQtyTiers.service');   // ★ 결정 289 — 인당 구매수량 단계
 const blogGradeSvc = require('../services/blogGrade.service');   // ★ 결정 508 — 블로그 블덱스 등급 기록 · 공고 최소 등급
+const blogPurchaseDate = require('../utils/blogPurchaseDate');   // ★ 결정 509 — 블로그 승인 때 정하는 구매 날짜(배정일) · 날짜 검증·기한·문구 단일 출처
 const { authMiddleware, adminOrMasterMiddleware } = require('../middleware/auth.middleware');
 const { appendSheet, readSheet } = require('../services/sheets.service');
 const { logger } = require('../utils/logger');
@@ -2043,7 +2044,8 @@ router.get('/:id/work-detail', detailLimiter, async (req, res, next) => {
 
     // holdToken은 신청 시 발급된 1회성 열쇠 — phone8만 아는 제3자의 열람 차단(정확 일치)
     const { rows: apps } = await pool.query(
-      `SELECT id, status, expires_at, applied_at, submitted_at, option_key, owner_phone8, reject_reason, decided_at
+      `SELECT id, status, expires_at, applied_at, submitted_at, option_key, owner_phone8, decided_by,
+              to_char(purchase_date, 'YYYY-MM-DD') AS purchase_date, reject_reason, decided_at
          FROM campaign_applications
         WHERE campaign_id = $1 AND phone8 = $2 AND hold_token = $3 AND hold_token <> ''
         ORDER BY applied_at DESC
@@ -2071,6 +2073,14 @@ router.get('/:id/work-detail', detailLimiter, async (req, res, next) => {
         error: '신청이 반려되었어요.' + (app.reject_reason ? ' 사유: ' + app.reject_reason : ''),
       });
     }
+    /* ★★ 결정 509 — 직원이 승인을 취소한 건은 「만료」가 아니다(리뷰어가 이유를 알아야 한다). 구분 = 취소 + 사유 + 결정자(리뷰어가 스스로 취소한 건엔 없다).
+       구버전 화면은 모르는 reason 을 재시도 경로로 처리해 토큰을 지우지 않는다(안전). */
+    if (app.status === 'cancelled' && app.decided_by && String(app.reject_reason || '').trim()) {
+      return res.status(403).json({
+        ok: false, reason: 'approval_cancelled', cancelReason: app.reject_reason, decidedAt: app.decided_at,
+        error: '승인이 취소되었어요. 사유: ' + app.reject_reason,
+      });
+    }
     const now = new Date();
     const validHold = app.status === 'applied' && app.expires_at && new Date(app.expires_at) > now;
     const isSubmitted = app.status === 'submitted';
@@ -2080,6 +2090,15 @@ router.get('/:id/work-detail', detailLimiter, async (req, res, next) => {
         // ★ 결정 400(사용자 확정 2026-11-23 「가」): 공고 화면 만료 안내(#vExpired)와 같은 말 —
         //   이미 샀으면 [다시 참여하기]로 새 구매양식을 열어 낸다 · 자리가 없을 때만 운영자 문의.
         error: '참여가 만료되었어요. 이미 구매하셨다면 [다시 참여하기]로 새 구매양식을 열어 제출하세요. 자리가 없으면 운영자에게 문의해주세요.',
+      });
+    }
+    /* ★★ 결정 509 — 배정일 전: 작업 정보(상품 금액·구매 링크·구매양식·옵션)를 **읽지도 싣지도 않고** 날짜만 돌려준다.
+       유효 홀드(applied · 기한 안)에만 — 제출 확정 건은 배정일이 미래여도 완료 화면을 가리지 않는다. 판정 = utils/blogPurchaseDate 한 곳(KST 날짜).
+       구버전 화면은 모르는 reason 을 재시도 경로로 처리해 토큰을 지우지 않는다(안전). */
+    if (validHold && blogPurchaseDate.isPurchaseWait(app.purchase_date, now)) {
+      return res.status(403).json({
+        ok: false, reason: 'purchase_wait', purchaseDate: app.purchase_date, serverNow: now.toISOString(),
+        error: blogPurchaseDate.waitError(app.purchase_date),
       });
     }
 
@@ -5176,6 +5195,7 @@ router.get('/admin/:id/applications', authMiddleware, adminOrMasterMiddleware, a
               ca.status, ca.sheet_row_added, ca.applied_at, ca.phone8, ca.expires_at, ca.submitted_at,
               ca.order_submission_id, ca.late_order_id, ca.option_key, ca.owner_phone8, ca.dismissed_at,
               ca.dismissed_by, ca.blog_url, ca.reject_reason, ca.decided_at, ca.decided_by, ca.turn_starts_at,
+              to_char(ca.purchase_date, 'YYYY-MM-DD') AS purchase_date,   -- ★ 결정 509 — 승인 때 정한 구매 날짜(날짜 없는 승인 = NULL)
               COALESCE(linked_order.submitted_at, history_order.submitted_at) AS order_submitted_at,
               COALESCE(linked_order.source, history_order.source) AS order_source,
               (COALESCE(linked_order.campaign_was_late, history_order.campaign_was_late, FALSE)
@@ -5693,9 +5713,13 @@ async function _notifyBlogDecision(camp, app, text, by) {
   // 1:1 문의 자동 메시지 — 스레드 키는 연결 탭(sheetId||tabName). 무시트 공고도 가상 시트ID 로 성립.
   // ★ 절대 throw 하지 않는다(csBridge 규율). 연결 탭 없는 공고는 통지 생략(스레드 키가 없다).
   try {
-    if (!camp.linked_tab_sheet_id || !camp.linked_tab_name) return;
+    /* ★★ 결정 509 — 공고 행(recruit_campaigns)의 연결 칸 이름은 **linked_sheet_id** 다. 종전 `linked_tab_sheet_id` 는 work_orders 의 칸 이름이라
+       공고 행에는 없어서(M6 부터) 이 함수가 늘 일찍 돌아가 **승인·반려 1:1 안내가 한 번도 안 나갔다**(스텁 시험이 없는 칸을 지어 줘서 가려졌다).
+       옛 이름은 스텁 호환으로만 남긴다. */
+    const sheetId = camp.linked_sheet_id || camp.linked_tab_sheet_id;
+    if (!sheetId || !camp.linked_tab_name) return;
     await require('../services/csBridge.service').postAdminNotice({
-      sheetId: camp.linked_tab_sheet_id, tabName: camp.linked_tab_name,
+      sheetId, tabName: camp.linked_tab_name,
       reviewerName: app.applicant_name, phone8: app.phone8, message: text, by,
     });
   } catch (e) { logger.warn(`[campaign/blog-decide] 1:1 통지 실패(무해): ${e.message}`); }
@@ -5706,6 +5730,11 @@ router.post('/admin/:id/blog-approve', authMiddleware, adminOrMasterMiddleware, 
   const { id } = req.params;
   const appId = parseInt(req.body.applicationId, 10);
   if (!appId) return res.status(400).json({ ok: false, error: 'applicationId 필수' });
+  /* ★★ 결정 509 — 승인할 때 정하는 구매 날짜(배정일). 필드가 **아예 없거나 비어 있을 때만** 종전 24시간(배포 스큐 안전).
+       날짜를 보냈는데 틀렸으면(형식·달력·과거·30일 초과) 24시간으로 접지 않고 거절한다(연결도 열기 전 · 쓰기 0). */
+  const pd = blogPurchaseDate.parsePurchaseDate(req.body && req.body.purchaseDate, new Date());
+  if (!pd.ok) return res.status(pd.status).json({ ok: false, reason: pd.reason, error: pd.error });
+  const purchaseDate = pd.none ? null : pd.date;
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -5713,10 +5742,10 @@ router.post('/admin/:id/blog-approve', authMiddleware, adminOrMasterMiddleware, 
     if (!cRows.length) { await client.query('ROLLBACK'); return res.status(404).json({ ok: false, error: '캠페인을 찾을 수 없습니다.' }); }
     const camp = cRows[0];
     const { rows: t } = await client.query(
-      `SELECT * FROM campaign_applications WHERE id = $1 AND campaign_id = $2 FOR UPDATE`, [appId, id]);
+      `SELECT *, to_char(purchase_date, 'YYYY-MM-DD') AS purchase_date_txt FROM campaign_applications WHERE id = $1 AND campaign_id = $2 FOR UPDATE`, [appId, id]);
     if (!t.length) { await client.query('ROLLBACK'); return res.status(404).json({ ok: false, error: '신청을 찾을 수 없습니다.' }); }
     const a = t[0];
-    if (a.status === 'applied') { await client.query('ROLLBACK'); return res.json({ ok: true, already: true, expiresAt: a.expires_at }); } // 멱등(더블클릭)
+    if (a.status === 'applied') { await client.query('ROLLBACK'); return res.json({ ok: true, already: true, expiresAt: a.expires_at, purchaseDate: a.purchase_date_txt || null }); } // 멱등(더블클릭) — 날짜는 바뀌지 않는다(날짜 변경은 따로)
     if (a.status !== 'blog_pending') {
       await client.query('ROLLBACK');
       return res.status(409).json({ ok: false, reason: 'not_pending', status: a.status,
@@ -5761,21 +5790,39 @@ router.post('/admin/:id/blog-approve', authMiddleware, adminOrMasterMiddleware, 
       }
     }
     const ttlMin = BLOG_PURCHASE_TTL_MIN();
-    const { rows: up } = await client.query(
-      `UPDATE campaign_applications
-          SET status = 'applied',
-              expires_at = NOW() + make_interval(mins => $2),
-              decided_at = NOW(), decided_by = $3, reject_reason = NULL
-        WHERE id = $1 AND status = 'blog_pending'
-        RETURNING expires_at`, [appId, ttlMin, String((req.admin && req.admin.name) || 'admin').slice(0, 100)]);
+    const decidedBy = String((req.admin && req.admin.name) || 'admin').slice(0, 100);
+    let up;
+    if (purchaseDate) {
+      // ★ 결정 509 — 날짜가 있으면 기한 = 배정일 KST 23:59:59, 배정일 칸도 같이. status 는 종전처럼 'applied'(새 상태 없음) — 홀드 소비처·스윕·확정은 expires_at 시각 기준 그대로.
+      ({ rows: up } = await client.query(
+        `UPDATE campaign_applications
+            SET status = 'applied',
+                expires_at = $2::timestamptz,
+                purchase_date = $4::date,
+                decided_at = NOW(), decided_by = $3, reject_reason = NULL
+          WHERE id = $1 AND status = 'blog_pending'
+          RETURNING expires_at, to_char(purchase_date, 'YYYY-MM-DD') AS purchase_date`,
+        [appId, blogPurchaseDate.purchaseDeadline(purchaseDate).toISOString(), decidedBy, purchaseDate]));
+    } else {
+      ({ rows: up } = await client.query(
+        `UPDATE campaign_applications
+            SET status = 'applied',
+                expires_at = NOW() + make_interval(mins => $2),
+                decided_at = NOW(), decided_by = $3, reject_reason = NULL
+          WHERE id = $1 AND status = 'blog_pending'
+          RETURNING expires_at`, [appId, ttlMin, decidedBy]));
+    }
     if (!up.length) { await client.query('ROLLBACK'); return res.status(409).json({ ok: false, error: '상태가 바뀌었어요. 새로고침 후 다시 시도하세요.' }); }
     await client.query('COMMIT');
-    logger.info(`[campaign/blog-approve] camp=${id} app=${appId} ttl=${ttlMin}m by=${req.admin && req.admin.name}`);
+    logger.info(`[campaign/blog-approve] camp=${id} app=${appId} ${purchaseDate ? 'date=' + purchaseDate : 'ttl=' + ttlMin + 'm'} by=${req.admin && req.admin.name}`);
     const hours = Math.round(ttlMin / 60);
     await _notifyBlogDecision(camp, a,
-      `블로그체험단 참여가 승인되었어요! 🎉\n공고 페이지에서 ${hours}시간 안에 구매를 진행하고 구매양식을 제출해주세요. 기한이 지나면 자리가 자동 취소됩니다.`,
+      purchaseDate
+        ? blogPurchaseDate.approvedNotice(purchaseDate)
+        : `블로그체험단 참여가 승인되었어요! 🎉\n공고 페이지에서 ${hours}시간 안에 구매를 진행하고 구매양식을 제출해주세요. 기한이 지나면 자리가 자동 취소됩니다.`,
       (req.admin && req.admin.name) || 'admin');
-    res.json({ ok: true, expiresAt: up[0].expires_at });
+    // purchaseDate: 날짜 승인이면 DB 가 확정한 값 · 날짜 없는 승인이면 null(화면이 「서버가 날짜를 받았나」를 확인하는 재료 — 옛 서버는 이 키 자체가 없다)
+    res.json({ ok: true, expiresAt: up[0].expires_at, purchaseDate: up[0].purchase_date || null });
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch (_) { /* noop */ }
     if (err.code === '23505') return res.status(409).json({ ok: false, error: '같은 명의의 활성 참여와 충돌 — 새로고침 후 재시도하세요.' });
@@ -5829,6 +5876,122 @@ router.post('/admin/:id/blog-reject', authMiddleware, adminOrMasterMiddleware, a
   }
 });
 _handlers.adminBlogReject = lastRouteHandler(router); // Track B 프록시가 이 이름으로 부른다(결정 270)
+
+/* ═══ 결정 509 — 승인 뒤 창구: 구매 날짜 변경 · 승인 취소 (사용자 확정 2026-12-18) ═══
+   · 게이트 = 승인과 같다(원본 adminOrMaster · 워크데스크는 trackb 위임 campaignEditorMiddleware — AE 막다른 길 금지).
+   · 잠금 순서 = 승인·반려·확정과 같다(공고 행 → 신청 행). UPDATE 는 「미제출 applied」 조건부 — 구매양식 제출 확정과 경합하면 0행 → 409.
+   · 안내(1:1)는 COMMIT 뒤 fail-soft(_notifyBlogDecision) — 안내 실패가 변경·취소를 되돌리지 않는다.
+   · 승인 취소 = 기존 리뷰어 취소(`/:id/cancel`)와 **같은 status 'cancelled'**(새 상태 없음) → 자리·정원은 시각 기준 홀드 판정이라 바로 반환된다.
+     사유는 승인 반려가 쓰는 reject_reason·decided_* 칸에 쓴다. dismissed_at 은 찍지 않는다(취소 뒤 몰래 산 주문이 관제에서 가려지지 않게 — 기존 취소와 같은 결과). */
+// POST /api/campaign/admin/:id/blog-purchase-date {applicationId, purchaseDate}
+router.post('/admin/:id/blog-purchase-date', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  const { id } = req.params;
+  const appId = parseInt(req.body && req.body.applicationId, 10);
+  if (!appId) return res.status(400).json({ ok: false, error: 'applicationId 필수' });
+  const pd = blogPurchaseDate.parsePurchaseDate(req.body && req.body.purchaseDate, new Date());
+  if (!pd.ok) return res.status(pd.status).json({ ok: false, reason: pd.reason, error: pd.error });
+  if (pd.none) return res.status(400).json({ ok: false, reason: 'purchase_date_required', error: '바꿀 구매 날짜를 골라 주세요.' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: cRows } = await client.query('SELECT * FROM recruit_campaigns WHERE id = $1 FOR UPDATE', [id]);
+    if (!cRows.length) { await client.query('ROLLBACK'); return res.status(404).json({ ok: false, error: '캠페인을 찾을 수 없습니다.' }); }
+    const camp = cRows[0];
+    const { rows: t } = await client.query(
+      `SELECT *, to_char(purchase_date, 'YYYY-MM-DD') AS purchase_date_txt FROM campaign_applications WHERE id = $1 AND campaign_id = $2 FOR UPDATE`, [appId, id]);
+    if (!t.length) { await client.query('ROLLBACK'); return res.status(404).json({ ok: false, error: '신청을 찾을 수 없습니다.' }); }
+    const a = t[0];
+    if (a.status === 'submitted' || a.order_submission_id) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, reason: 'already_submitted', error: '이미 구매양식을 낸 건은 구매 날짜를 바꿀 수 없어요.' });
+    }
+    if (a.status !== 'applied' || !a.decided_at) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, reason: 'not_approved', status: a.status, error: '승인된 건만 구매 날짜를 바꿀 수 있어요.' });
+    }
+    if (!a.purchase_date_txt) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, reason: 'no_purchase_date', error: '날짜 없이(24시간) 승인된 건은 날짜를 바꿀 수 없어요. 승인을 취소하고 다시 승인해 주세요.' });
+    }
+    if (a.expires_at && new Date(a.expires_at).getTime() <= Date.now()) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, reason: 'expired', error: '구매 기한이 이미 지난 건이에요. 다시 신청을 받아 승인해 주세요.' });
+    }
+    if (a.purchase_date_txt === pd.date) {   // 같은 날짜 = 변경 없음(쓰기 0 · 안내 0)
+      await client.query('ROLLBACK');
+      return res.json({ ok: true, unchanged: true, purchaseDate: pd.date, expiresAt: a.expires_at });
+    }
+    const { rows: up } = await client.query(
+      `UPDATE campaign_applications
+          SET purchase_date = $2::date, expires_at = $3::timestamptz
+        WHERE id = $1 AND status = 'applied' AND order_submission_id IS NULL
+          AND purchase_date IS NOT NULL AND expires_at > NOW()
+        RETURNING expires_at, to_char(purchase_date, 'YYYY-MM-DD') AS purchase_date`,
+      [appId, pd.date, blogPurchaseDate.purchaseDeadline(pd.date).toISOString()]);
+    if (!up.length) { await client.query('ROLLBACK'); return res.status(409).json({ ok: false, reason: 'state_changed', error: '상태가 바뀌었어요. 새로고침 후 다시 시도하세요.' }); }
+    await client.query('COMMIT');
+    logger.info(`[campaign/blog-purchase-date] camp=${id} app=${appId} ${a.purchase_date_txt} → ${pd.date} by=${req.admin && req.admin.name}`);
+    await _notifyBlogDecision(camp, a, blogPurchaseDate.dateChangedNotice(pd.date), (req.admin && req.admin.name) || 'admin');
+    res.json({ ok: true, purchaseDate: up[0].purchase_date, expiresAt: up[0].expires_at });
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (_) { /* noop */ }
+    next(err);
+  } finally {
+    client.release();
+  }
+});
+_handlers.adminBlogPurchaseDate = lastRouteHandler(router); // Track B 프록시가 이 이름으로 부른다(결정 270 · 509)
+
+// POST /api/campaign/admin/:id/blog-approval-cancel {applicationId, reason}
+router.post('/admin/:id/blog-approval-cancel', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  const { id } = req.params;
+  const appId = parseInt(req.body && req.body.applicationId, 10);
+  const reason = String((req.body && req.body.reason) || '').trim().slice(0, 500);
+  if (!appId) return res.status(400).json({ ok: false, error: 'applicationId 필수' });
+  // ★ 사유 필수 — 리뷰어 화면·1:1 문의에 그대로 전달된다(반려와 같은 규칙)
+  if (!reason) return res.status(400).json({ ok: false, error: '취소 사유를 입력해주세요(리뷰어에게 그대로 전달됩니다).' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: cRows } = await client.query('SELECT * FROM recruit_campaigns WHERE id = $1 FOR UPDATE', [id]);
+    if (!cRows.length) { await client.query('ROLLBACK'); return res.status(404).json({ ok: false, error: '캠페인을 찾을 수 없습니다.' }); }
+    const camp = cRows[0];
+    const { rows: t } = await client.query(
+      `SELECT *, to_char(purchase_date, 'YYYY-MM-DD') AS purchase_date_txt FROM campaign_applications WHERE id = $1 AND campaign_id = $2 FOR UPDATE`, [appId, id]);
+    if (!t.length) { await client.query('ROLLBACK'); return res.status(404).json({ ok: false, error: '신청을 찾을 수 없습니다.' }); }
+    const a = t[0];
+    if (a.status === 'cancelled' && a.decided_at) { await client.query('ROLLBACK'); return res.json({ ok: true, already: true }); } // 멱등(더블클릭)
+    if (a.status === 'submitted' || a.order_submission_id) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, reason: 'already_submitted', error: '이미 구매양식을 낸 건은 승인을 취소할 수 없어요. 관제의 기존 경로(주문취소)로 처리해 주세요.' });
+    }
+    if (a.status !== 'applied' || !a.decided_at) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, reason: 'not_approved', status: a.status, error: '승인된 건만 승인 취소를 할 수 있어요(승인 대기 건은 [반려]로 처리하세요).' });
+    }
+    const { rows: up } = await client.query(
+      `UPDATE campaign_applications
+          SET status = 'cancelled', reject_reason = $2, decided_at = NOW(), decided_by = $3
+        WHERE id = $1 AND status = 'applied' AND order_submission_id IS NULL
+        RETURNING id`,
+      [appId, reason, String((req.admin && req.admin.name) || 'admin').slice(0, 100)]);
+    if (!up.length) { await client.query('ROLLBACK'); return res.status(409).json({ ok: false, reason: 'state_changed', error: '상태가 바뀌었어요. 새로고침 후 다시 시도하세요.' }); }
+    if (a.turn_starts_at) {   // 차례 줄 명의였으면 리뷰어 취소와 같이 뒤 명의를 앞으로(자기 SAVEPOINT — 실패해도 취소는 그대로)
+      await require('../services/campaignHoldChain.service').pullChainEarlierSafe(client,
+        { campaignId: id, endedIds: [appId], cause: 'cancel', actor: 'admin' });
+    }
+    await client.query('COMMIT');
+    logger.info(`[campaign/blog-approval-cancel] camp=${id} app=${appId} by=${req.admin && req.admin.name}`);
+    await _notifyBlogDecision(camp, a, blogPurchaseDate.cancelledNotice(reason), (req.admin && req.admin.name) || 'admin');
+    res.json({ ok: true });
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (_) { /* noop */ }
+    next(err);
+  } finally {
+    client.release();
+  }
+});
+_handlers.adminBlogApprovalCancel = lastRouteHandler(router); // Track B 프록시가 이 이름으로 부른다(결정 270 · 509)
 
 /* POST /api/campaign/admin/:id/blog-grade {applicationId, grade} — ★ 결정 508 승인 큐의 「블덱스 등급 기록」.
    직원이 블덱스 화면(자체 지수)을 보고 고른 등급 한 줄을 장부(reviewer_blog_grades)에 쌓는다. 승인·반려와 무관(상태 불변).

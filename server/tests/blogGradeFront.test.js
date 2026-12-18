@@ -102,7 +102,9 @@ console.log('\n§1 승인 큐 렌더');
 
 console.log('\n§2 클릭 동작');
 {
-  const mk = (min) => { const w = makeWorld(); w.run('_campBlogQueue(' + JSON.stringify(clone(ROWS)) + ', "camp1", ' + JSON.stringify(min) + ')'); return w; };
+  // ★ 결정 509 — 승인에는 구매 날짜가 필요하다(이 가드의 승인 클릭은 모두 날짜를 정한 상태에서 시작 — 미달 허용·미확인 허용 의미는 그대로)
+  const DAY2 = new Date(Date.now() + 9 * 3600 * 1000 + 2 * 86400000).toISOString().slice(0, 10);
+  const mk = (min) => { const w = makeWorld(); w.run('_campBlogQueue(' + JSON.stringify(clone(ROWS)) + ', "camp1", ' + JSON.stringify(min) + ')'); for (let k = 0; k < 4; k++) w.els['bqDate_' + k] = { value: DAY2, textContent: '', style: { display: '' } }; return w; };
   // 큐 정렬: 오래 기다린 순 → 인덱스 0=김블로(01:00) 1=이등급 2=박미확 3=최단축
   let w = mk('준최4');
   w.run('campBlogdexOpen(0)');
@@ -130,7 +132,7 @@ console.log('\n§2 클릭 동작');
   ok('확인창에서 취소하면 호출 0', w.fetches.length === 0);
   w = mk('준최4');
   w.run('campBlogApprove(1)'); await settle();
-  ok('기준 이상 승인 = 종전 확인창(미달 문구 없음)', w.confirms.length === 1 && !/못 미칩니다/.test(w.confirms[0]) && /24시간/.test(w.confirms[0]) && w.fetches.length === 1);
+  ok('기준 이상 승인 = 종전 확인창(미달 문구 없음)', w.confirms.length === 1 && !/못 미칩니다/.test(w.confirms[0]) && /구매 날짜/.test(w.confirms[0]) && w.fetches.length === 1);  // 결정 509 — 시간 문구(24시간)만 날짜 문구로 바뀜
   w = mk('준최4');
   w.run('campBlogApprove(2)'); await settle();
   ok('★ 등급 미확인 승인 = 종전 확인창 · 호출됨(막지 않는다)', w.confirms.length === 1 && !/못 미칩니다/.test(w.confirms[0]) && w.fetches.length === 1);
@@ -277,7 +279,7 @@ console.log('\n§4 배선');
   ok('_loadCampControl 이 최소 등급을 큐에 넘긴다', /_campBlogQueue\(rows, campId, j\.minBlogGrade/.test(IR));
 
   // 자산 ?v=
-  ok('workdesk.html: 바뀐 세 자산의 ?v= 가 새 태그(20261218-bloggrade)', ['campaign-cards', 'recruit-modal', 'index-recruit'].every(m => new RegExp('js/' + m + '\\.js\\?v=20261218-bloggrade').test(WD)));
+  ok('workdesk.html: 바뀐 세 자산의 ?v= 가 새 태그(20261218-bloggrade · index-recruit 는 결정 509 의 20261218-purchasedate 가 이어받음)', ['campaign-cards', 'recruit-modal', 'index-recruit'].every(m => new RegExp('js/' + m + '\\.js\\?v=(?:20261218-bloggrade|20261218-purchasedate)').test(WD)));
 }
 
 console.log(`\n✅ blogGradeFront: ${passed}개 통과`);

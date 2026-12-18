@@ -416,6 +416,33 @@
     </div>
   </div>
 
+  <!-- 📅 결정 509 블로그 승인: 구매 날짜 대기(배정일 전 — 구매양식이 열리지 않는다 · 배정일이 되면 저절로 열린다) -->
+  <div id="vBlogWait" class="statebig" style="display:none">
+    <div class="e">📅</div><h2>구매 날짜를 기다려 주세요</h2>
+    <p><b id="bwDateKo">-</b>에 구매해 주세요.<br/>그날 밤 12시까지 구매양식을 내야 해요.</p>
+    <div class="sec">
+      <div class="cardbx lockcard"><div class="e">🔒</div><div class="m">구매 날짜 전에는 구매양식이 열리지 않아요</div>
+        <div class="s">그날이 되면 이 화면이 자동으로 바뀌어요(1분마다 확인). 날짜가 바뀌면 리뷰어 홈 1:1문의로도 알려드려요.</div>
+      </div>
+      <button class="btn ghost" onclick="onCancel()">참여 취소</button>
+      <button class="btn ghost" onclick="location.href='/'">홈으로</button>
+    </div>
+  </div>
+
+  <!-- 📅 결정 509 블로그 승인: 직원이 승인을 취소 -->
+  <div id="vBlogCancelled" class="statebig" style="display:none">
+    <div class="e">↩️</div><h2>승인이 취소되었어요</h2>
+    <p>아래 사유를 확인해 주세요.<br/>블로그 주소를 확인한 뒤 다시 신청할 수 있어요.</p>
+    <div class="sec">
+      <div class="cardbx" style="border-color:#F59E0B">
+        <div class="wd-tt" style="color:#B45309">취소 사유</div>
+        <div id="bcReason" style="font-size:.84rem;white-space:pre-wrap;color:#374151"></div>
+      </div>
+      <button class="btn" onclick="retryBlogApply()">다시 신청하기</button>
+      <button class="btn ghost" onclick="location.href='/'">홈으로</button>
+    </div>
+  </div>
+
   <!-- 만료 -->
   <!-- 개편 1단계(사용자 확정 2026-11-07): 제한시간 0이 되면 바로 이 화면(이미 누른 제출은 끊지 않음 — _onHoldTimeUp) -->
   <div id="vExpired" class="statebig" style="display:none">
@@ -626,7 +653,7 @@ function toast(msg, isErr){
   if(isErr === true && typeof apiErrorDialog === 'function'){ apiErrorDialog(String(msg == null ? '' : msg)); return; }
   const t=$('toast'); t.textContent=msg; t.style.display='block';
   clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none', 3200); }
-function show(view){ ['vLoading','vPre','vMissing','vJoined','vExpired','vDone','vBlogPending','vBlogRejected','vReconnect'].forEach(v=>$(v).style.display = v===view?'':'none');
+function show(view){ ['vLoading','vPre','vMissing','vJoined','vExpired','vDone','vBlogPending','vBlogRejected','vBlogWait','vBlogCancelled','vReconnect'].forEach(v=>$(v).style.display = v===view?'':'none');
   try{ _stageAfterShow(view); }catch(_){ /* 스크롤 실패가 화면 바꾸기를 막지 않는다 */ } }
 
 /* ═══ ★ 결정 416 — 단계가 바뀌면 새 단계의 맨 위를 위쪽 띠 아래로 ═══
@@ -1000,6 +1027,12 @@ async function _confirmHoldExpiry(p8, opt){
     j = r.j;
   }catch(_){ j = null; }
   if(j && (j.reason === 'expired' || j.reason === 'no_hold')){ delete _expiryAsk[p8]; return active ? releaseExpiredHold(h) : _expireOtherTab(p8); }
+  // 📅 509 — 로컬 시간이 0 이 됐는데 서버는 「배정일 전」(직원이 날짜를 뒤로 바꿈)·「승인 취소」라고 답하면 만료 화면이 아니라 그 화면으로(토큰 보존)
+  if(j && (j.reason === 'purchase_wait' || j.reason === 'approval_cancelled')){
+    delete _expiryAsk[p8];
+    if(active){ if(j.reason === 'purchase_wait') renderBlogPurchaseWait(j, h); else renderBlogApprovalCancelled(j, h); }
+    return;
+  }
   if(r && r.ok && j && j.ok){
     delete _expiryAsk[p8];
     if(j.serverNow) CampCards.setServerNow(j.serverNow);
@@ -2655,6 +2688,27 @@ function renderBlogRejected(j, h){
   const el = $('brReason'); if(el) el.textContent = (j && j.rejectReason) || '관리자가 별도 사유를 남기지 않았어요.';
   show('vBlogRejected');
 }
+/* ═══ 📅 결정 509 — 블로그 승인: 구매 날짜(배정일) 전 대기 화면 · 직원이 승인을 취소한 화면 (사용자 확정 2026-12-18) ═══
+   ★ 상태의 단일 출처 = work-detail 응답(reason: purchase_wait · approval_cancelled) — 화면은 1분마다 다시 물어 배정일이 되면 저절로 구매양식을 연다.
+   ★ 홀드 토큰은 지우지 않는다(배정일이 되면 같은 토큰으로 work-detail 이 열린다). 구버전 화면은 모르는 reason 을 재시도로 처리해 토큰을 지우지 않는다.
+   ★ 「N월 N일(요일)」 글자(_bpdKo)는 서버 utils/blogPurchaseDate.formatPurchaseDateKo 의 사본 — 회귀가드(blogPurchaseDateUtils)가 전 조합 대조한다. */
+function _bpdKo(date){
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date == null ? '' : date)); if(!m) return '';
+  const y = +m[1], mo = +m[2], d = +m[3], c = new Date(Date.UTC(y, mo - 1, d));
+  if(c.getUTCFullYear() !== y || c.getUTCMonth() !== mo - 1 || c.getUTCDate() !== d) return '';
+  return mo + '월 ' + d + '일(' + '일월화수목금토'[c.getUTCDay()] + ')';
+}
+function renderBlogPurchaseWait(j, h){
+  clearInterval(_pollTimer); clearInterval(_holdTick); clearInterval(_bpTimer);
+  const el = $('bwDateKo'); if(el) el.textContent = _bpdKo(j && j.purchaseDate) || '정해진 날';
+  show('vBlogWait');
+  _bpTimer = setInterval(enterJoined, 60000);
+}
+function renderBlogApprovalCancelled(j, h){
+  clearInterval(_pollTimer); clearInterval(_holdTick); clearInterval(_bpTimer);
+  const el = $('bcReason'); if(el) el.textContent = (j && j.cancelReason) || '관리자가 별도 사유를 남기지 않았어요.';
+  show('vBlogCancelled');
+}
 /** 반려 후 재신청 — 반려는 즉시 재신청 가능(사용자 확정 ③). 새 주소를 받기 위해 기존 값을 비운다. */
 async function retryBlogApply(){
   const h = getHold();
@@ -2758,6 +2812,8 @@ async function enterJoined(){
       /* 📝 127 블로그 승인제 — 대기/반려는 만료가 아니다(토큰 보존). 서버 reason 이 단일 출처. */
       if(j.reason === 'pending_approval'){ renderBlogPending(); return; }
       if(j.reason === 'apply_rejected'){ renderBlogRejected(j, h); return; }
+      if(j.reason === 'purchase_wait'){ renderBlogPurchaseWait(j, h); return; }   // 📅 509 — 배정일 전(토큰 보존)
+      if(j.reason === 'approval_cancelled'){ renderBlogApprovalCancelled(j, h); return; }   // 📅 509 — 직원이 승인 취소(토큰 보존)
       if(j.reason === 'expired'){ await releaseExpiredHold(h); return; }
       if(j.reason === 'no_hold'){ clearHold(); renderPre(); return; } // 확정 무효일 때만 토큰 파기
       // 일시 장애(429/5xx/배포 중 응답 파싱 실패): holdToken 보존 + 자동 재시도
@@ -2813,6 +2869,7 @@ function _detailTempFail(why, temp){
   _detailRetry++;
   clearTimeout(_detailRetryTimer);
   if($('vBlogPending').style.display !== 'none'){ clearInterval(_bpTimer); _bpTimer = setInterval(enterJoined, 30000); return; }
+  if($('vBlogWait').style.display !== 'none'){ clearInterval(_bpTimer); _bpTimer = setInterval(enterJoined, 60000); return; }   // 📅 509 — 배정일 전 대기 화면도 그대로 두고 다시 확인
   if($('vJoined').style.display !== 'none'){
     if(_detailRetry <= 6){
       if(_detailRetry >= 3) toast('서버 연결이 원활하지 않아요 — 자동으로 다시 시도합니다');
@@ -3945,6 +4002,8 @@ async function pollOnce(){
         if(j.application && j.application.expiresAt && j.application.expiresAt !== _cdEnd) startHoldCountdown(j.application.expiresAt);
       }
     }else if(j.reason === 'expired'){ await releaseExpiredHold(h); }
+    else if(j.reason === 'purchase_wait'){ renderBlogPurchaseWait(j, h); }   // 📅 509 — 구매양식을 보는 사이 직원이 날짜를 뒤로 바꿈 → 대기 화면(서버도 제출을 막는다)
+    else if(j.reason === 'approval_cancelled'){ renderBlogApprovalCancelled(j, h); }   // 📅 509 — 직원이 승인을 취소
   }catch(_){ /* 네트워크 오류는 다음 폴링에서 */ }
 }
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) pollOnce(); });
