@@ -24,6 +24,7 @@ const purchaseSessions = require('../services/purchaseSubmissionSession.service'
 const reviewerOrderIdentity = require('../services/reviewerOrderIdentity.service');
 const { verifyReviewerSession } = require('../services/reviewerSession.service');
 const { assertReviewerActive } = require('../services/reviewerSuspension.service');   // ★ 결정 450 — 정지 리뷰어는 제출 입구에서 즉시 막는다(한 도우미)
+const blogPurchaseDate = require('../utils/blogPurchaseDate');   // ★ 결정 509 — 블로그 승인 구매 날짜(배정일 전 구매양식 차단 판정 단일 출처)
 
 // (블로그체험단 memo 열 고르기 utils/memoColumn 은 무시트 작업표 기록 쪽이 쓴다 — 이 파일의 시트 직접 쓰기는 결정 274 로 제거.)
 const { workKindForTab } = require('../services/workKindContext.service');
@@ -592,6 +593,7 @@ async function _authoritativeHold(ctx) {
     const { rows } = await pool.query(
       `SELECT ca.phone8, ca.option_key, ca.owner_phone8, ca.owner_reviewer_id, ca.blog_url, ca.status,
               ca.order_submission_id, ca.late_order_id, ca.applied_at,
+              to_char(ca.purchase_date, 'YYYY-MM-DD') AS purchase_date,
               ca.purchase_qty, ca.qty_tier_amount, ca.qna_slot_id, ca.booking_slot_id, ca.receipt_pool_id,
               co.unit_kind AS unit_kind,
               co.product_name AS product_name,
@@ -628,6 +630,9 @@ async function _authoritativeHold(ctx) {
       ctx.phone8 = srv;
     }
     ctx.optionKey = rows[0].option_key || null;
+    // ★ 결정 509 — 블로그 승인 때 정한 구매 날짜(배정일) · 홀드 상태(같은 왕복 · 순증 0). 날짜 없는 홀드(종전)는 null.
+    ctx.purchaseDate = rows[0].purchase_date || null;
+    ctx.holdStatus = rows[0].status || '';
     // ★ 결정 275 5단계 — 잘못구매 판정은 신청한 시각의 결제금액으로 본다(같은 왕복 · 순증 0).
     ctx.appliedAt = rows[0].applied_at || null;
     // ★ 결정 289 ③-다 — 고른 구매수량·그 단계 1인 결제금액(같은 왕복 · 순증 0). 잘못 구매 판정의 "고른 상품 금액"이 된다.
@@ -1397,6 +1402,14 @@ router.post('/order', async (req, res, next) => {
     // ★ 참여형 홀드 문맥(단일 출처, 063) — 신원게이트 owner 폴백·옵션 서버권위·확정 문맥 공용(1회 계산)
     const holdCtx = await _authoritativeHold(_campaignHoldCtx(b, loginPhone8));
     if (await _assertHoldOwnerActive(req, res, holdCtx, loginPhone8)) return;   // ★ 결정 450 「리뷰 보강」 — 홀드 열쇠만 든 요청도 신청 소유자의 정지를 본다
+    /* ★★ 결정 509 — 배정일 전 구매양식 차단(사용자 확정 2026-12-18): 블로그 승인 때 정한 구매 날짜 전에는 **쓰기 전에** 409.
+         서버 최종 방어 — 화면(work-detail 대기 화면)을 건너뛰고 직접 부른 요청·구버전 화면·열어 둔 탭도 같은 자리에서 막힌다.
+         · 유효 홀드(status='applied')만 — 이미 확정된 홀드의 재전송(멱등 통과)·만료·취소(지각 구제)는 이 게이트가 가리지 않는다.
+         · 홀드 조회가 실패했거나(holdCtx.verified 아님) 날짜가 없거나 못 읽으면 막지 않는다 — 이 길은 라이브 핫패스라 기존 fail-open 계약 그대로(날짜 없는 종전 24시간 홀드 불변).
+         · 판정 = utils/blogPurchaseDate.isPurchaseWait(KST 날짜) 한 곳 — work-detail 과 같은 함수. */
+    if (holdCtx && holdCtx.verified && holdCtx.holdStatus === 'applied' && blogPurchaseDate.isPurchaseWait(holdCtx.purchaseDate, new Date())) {
+      return res.status(409).json({ ok: false, reason: 'purchase_wait', purchaseDate: holdCtx.purchaseDate, error: blogPurchaseDate.waitError(holdCtx.purchaseDate) });
+    }
     // ★ 결정 338 — 동시진행 공고는 일반(단일 구매처) 구매양식으로 받지 않는다(이미 접수된 묶음의 재전송 포함 · 쓰기 0).
     if (holdCtx && holdCtx.verified && holdCtx.dualCampaign) return _dualBundleRequired(res);
     /* ★ 결정 321: Q&A 자리에 묶인 신청은 구매양식으로 받지 않는다 — 구매가 없고, 이 길로 들어오면

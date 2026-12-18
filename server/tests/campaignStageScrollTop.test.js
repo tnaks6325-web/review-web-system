@@ -23,7 +23,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const CAMP = fs.readFileSync(path.join(ROOT, 'frontend', 'campaign.html'), 'utf8');
 const SCRIPT = (CAMP.match(/<script>([\s\S]*?)<\/script>/) || [])[1] || '';
 const SEARCH_APP = fs.readFileSync(path.join(ROOT, 'frontend', 'js', 'search-app.js'), 'utf8');
-const VIEWS = ['vLoading', 'vPre', 'vMissing', 'vJoined', 'vExpired', 'vDone', 'vBlogPending', 'vBlogRejected', 'vReconnect'];
+const VIEWS = ['vLoading', 'vPre', 'vMissing', 'vJoined', 'vExpired', 'vDone', 'vBlogPending', 'vBlogRejected', 'vBlogWait', 'vBlogCancelled', 'vReconnect'];   // 결정 509 — show() 의 화면 목록과 같게(새 두 화면은 숨김 상태로 틀에 들어간다 · 검사 의미 불변)
 
 function braceEnd(src, k) {
   let depth = 0;
