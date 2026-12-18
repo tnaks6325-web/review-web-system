@@ -13453,8 +13453,23 @@ async function _loadPerm(){
 /* ── 작업오더 ─────────────────────────────────────────────── */
 async function renderOrdersView(){
   $('#viewroot').innerHTML=`<div class="ovwrap"><div id="wohead"></div><div id="wobody"><div class="empty">불러오는 중…</div></div></div>`;
-  await _loadPerm();
-  await _loadOrders();
+  // 결정 506 — 작업오더 윗줄 뱃지는 이 목록 응답이 채운다 → 부팅 중이면 「권한 → 목록」 약속을 윗줄 뱃지 가림(결정 494)에 알린다(요청·순서 불변).
+  const first=(async()=>{ await _loadPerm(); await _loadOrders(); })();
+  if(typeof _navBootNote==='function') _navBootNote(first);
+  await first;
+}
+/* ── 결정 506: 「불러오는 중」 줄만 든 칸을 같은 id·class 의 빈 새 칸으로 갈아 끼운다 ─────────────────────
+   목록 뷰는 #…head(비어 있음) + #…body(「불러오는 중」 줄)로 시작하고, 응답이 오면 머리줄이 길게 그려져 본문 칸이 아래로 밀려난다.
+   그 칸은 같은 칸이라 브라우저가 「이미 보이던 칸이 움직였다」(CLS)로 센다(운영 `#viewroot>div.ovwrap` · 가짜 서버 `#wobody` +272px/폰 +504px 0.08~0.2).
+   사람 눈에는 「불러오는 중」 글자가 사라지고 표가 나타날 뿐이라, 새 칸이면(= 이전 모습이 없는 칸) 밀림이 아니다 — 최종 모양은 그대로(같은 id·속성, 자식만 없음).
+   ★ 「불러오는 중」 줄 하나만 든 칸에만 한다(이미 목록이 든 칸·재조회는 그대로) · 칸이 없거나 던지면 아무것도 안 한다(fail-open). */
+function _freshLoadingMount(id){
+  try{
+    const el=document.getElementById(id); if(!el||!el.parentNode) return el||null;
+    const k=el.firstElementChild, only=el.children&&el.children.length===1;
+    if(!only||!k||!k.classList||!k.classList.contains('empty')||!/불러오는 중/.test(el.textContent||'')) return el;
+    const n=el.cloneNode(false); el.parentNode.replaceChild(n,el); return n;
+  }catch(_){ return null; }
 }
 async function _loadOrders(){
   const qs=new URLSearchParams();
@@ -13468,6 +13483,7 @@ async function _loadOrders(){
   if(!r||!r.ok){ if(b) b.innerHTML=_wdLoadFailHtml('작업오더를 불러오지 못했습니다.','_loadOrders()'); return; }
   STATE.wo=r.data||[]; STATE.woCounts=r.counts||{};
   if(typeof r.canEdit==='boolean') STATE.canEdit=r.canEdit;
+  if(typeof _freshLoadingMount==='function') _freshLoadingMount('wobody');   // 결정 506 — 「불러오는 중」 칸은 새 칸으로(칸째 내려앉아 밀림으로 잡히는 것 방지 · 모양 불변 · 칸이 없으면 아무것도 안 함)
   // ★ 응답을 기다리는 사이 다른 화면으로 갔거나 로그아웃했으면(새 작업오더 알림이 부른 갱신 등) 표는 그리지 않고 배지만 맞춘다.
   if(!$('#wohead')||!$('#wobody')){ _woSyncNavBadge(); return; }
   _renderWoHead(); if(STATE.woRecon) _rcRender(); else _renderWoBody();
@@ -18011,7 +18027,8 @@ function _homeTabsRetry(){
 }
 /** 히어로 숫자 채우기 — 전부 기존 엔드포인트 재사용, 건별 fail-soft('?' 유지). 반환 promise 는 테스트용. */
 async function _homeLoad(){
-  await Promise.allSettled([
+  const tabsUnknown=STATE.tabsState!=='ok';   // 결정 506 — 작업 목록을 아직 못 받았을 때만 아래 칸을 가린다(받아 둔 재방문은 종전 그대로)
+  const calls=[
     // ★ 작업 목록 블록과 **같은 응답**을 쓴다(신규 API 0) — stats=1 은 담당자·인원/제출/입금 표의 재료.
     //   히어로 "진행 중 작업"도 마감분을 뺀 수 = 목록의 [진행 중] 개수와 구조적으로 일치한다.
     _homeLoadTabs(),
@@ -18036,7 +18053,26 @@ async function _homeLoad(){
     })),
     // 결정 302 — 오늘 확인할 것(admin/master · 자리가 있을 때만). typeof 가드 = 블록 단위 vm 추출 가드 관용구.
     (document.getElementById('tckHomeMount') && typeof _tckLoad==='function') ? _tckLoad() : Promise.resolve(),
-  ]);
+  ];
+  if(typeof _holdHomeBelow==='function') _holdHomeBelow(tabsUnknown?calls[0]:null, calls[calls.length-1]);   // 결정 506 — 요청은 위에서 다 시작했다(순서·수 불변). 약속만 넘긴다
+  await Promise.allSettled(calls);
+}
+/* ── 결정 506: 홈 아래 칸(빠른 메뉴·브리핑) 덜컹 밀림 방지 ───────────────────────────────────────────────
+   작업 목록 박스(#wblMount)는 「불러오는 중」 → 목록으로 수백 px 길어지고(관리자는 위 「오늘 확인할 것」도 응답 뒤 그려진다)
+   그때 이미 보이던 `.hm-wrap` 이 통째로 밀린다(운영 `#hmwrap>div.hm-wrap` 0.185 · `#wblMount` 0.389).
+   ★ 최종 화면은 바꾸지 않는다 — 가림은 layout-settle.js 의 rh-hold(visibility 하나)뿐 · 위 칸 응답이 정리될 때까지 **1초 안**(결정 494 사용자 확정).
+   ★ 작업 목록 박스는 가리지 않는다(「불러오는 중」 줄이 보여야 한다) — 관리자만 「오늘 확인할 것」이 그 위라 그 응답까지 박스도 가린다.
+   ★ fail-open — 도우미·칸이 없거나 던지면 가림 0 · 약속 실패도 끝남. 새 요청 0(이미 만든 약속만 받는다). */
+function _holdHomeBelow(tabsP,tckP){
+  try{
+    const S=window.RhSettle; if(!S||typeof S.holdUntil!=='function') return null;
+    const menu=document.querySelector('#hmwrap .hm-wrap'), list=document.getElementById('wblMount');
+    if(!document.getElementById('tckHomeMount')) tckP=null;   // 관리자 홈에만 있는 칸 — 없으면 기다릴 약속도 없다
+    const above=[tabsP,tckP].filter(Boolean);
+    if(menu&&above.length) S.holdUntil(menu,above,1000);
+    if(list&&tckP) S.holdUntil(list,[tckP],1000);
+    return null;
+  }catch(_){ return null; }
 }
 /** nav 뱃지 재료 → 홈 타일 뱃지·브리핑 줄·히어로 '확인 필요' 반영. 홈이 안 떠 있으면 no-op. */
 function _homeSyncBadges(){
