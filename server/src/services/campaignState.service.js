@@ -306,6 +306,16 @@ function receiptIgnoresPlans(counts) {
   return !!counts && typeof counts.receiptFree === 'number' && Number.isFinite(counts.receiptFree);
 }
 
+/** 결정 507 — 화면 「오늘 모집」의 표 기준 숫자(카드 todayFilled · 작업보드 툴바 sheetFilled)를 영수증 공고에선 무엇으로 보이나.
+ *  표 세기(tabFilled — review_index.start_date)는 영수증 작업표의 날짜 칸 「참여일자」를 날짜로 읽지 않아 늘 0 이다.
+ *  영수증 공고는 마감 판정이 쓰는 오늘 참여 수(computeCampaignState 의 todayCount)를 그대로 보여 준다(판정 사본 0).
+ *  @returns {number|null} 영수증 공고면 그 수, 아니면 null(= 종전 표 기준 그대로 · 남은 영수증 조회 실패도 null) */
+function receiptShownTodayFilled(counts, st) {
+  if (!receiptIgnoresPlans(counts) || !st) return null;
+  const n = Number(st.todayCount);
+  return Number.isFinite(n) ? Math.max(0, n) : null;
+}
+
 /** 그날의 명시 조절값(없으면 null) — dailyQuota 와 computeCampaignState 표시 재료가
  *  **같은 판정**을 쓴다(사본을 두면 정원과 표시가 갈린다). 킬스위치도 여기서 함께 판정. */
 function planOverrideFor(plans, dateStr) {
@@ -2289,6 +2299,7 @@ module.exports = {
   qnaIgnoresPlans,   // 결정 379 — Q&A 공고는 날짜별 계획을 판정에 쓰지 않는다
   bookingIgnoresPlans,   // 결정 409 — 예약 공고는 남은 자리 합 하나로 연다/닫는다
   receiptIgnoresPlans,   // 결정 434 — 영수증 공고는 남은 영수증 수 하나로 연다/닫는다
+  receiptShownTodayFilled,   // 결정 507 — 영수증 공고의 「오늘 모집」 표시 숫자 = 판정의 오늘 참여 수
   __resetCarryCacheForTest,
   __resetPlanCacheForTest,
   TABLE_QUOTA_MODE,

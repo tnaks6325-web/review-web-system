@@ -27,6 +27,7 @@ const {
   kstDayStartUtc,
   kstTodayAt,
   isArchivedCampaign,      // ★ 결정 432 — 보관 판정 한 곳(참여 관문 · 공개 상세)
+  receiptShownTodayFilled,   // ★ 결정 507 — 영수증 공고 「오늘 모집」 표시 숫자
   reviewerArchivedState,
 } = require('../services/campaignState.service');
 const { deriveSchedules, tabsOfCampaigns, scheduleFor, describeTabDates } = require('../services/campaignSchedule.service');
@@ -1451,6 +1452,11 @@ router.get('/list', async (req, res, next) => {
       if (filledMap && r.linked_sheet_id && r.linked_tab_name) {
         const _k = filledMap.key(r.linked_sheet_id, r.linked_tab_name);
         if (filledMap.map.has(_k)) view.todayFilled = filledMap.map.get(_k);
+      }
+      // ★ 결정 507 — 영수증 공고는 표 세기가 「참여일자」 칸을 못 읽어 0 → 마감 판정의 오늘 참여 수를 보인다.
+      {
+        const _rs = receiptShownTodayFilled(viewCounts, view);
+        if (_rs != null) view.todayFilled = _rs;
       }
       // 카드 옵션명+잔여(옵션 등록 참여형만). 상태는 매 요청 신선한 view 기준.
       const opts = optionsMap && optionsMap.get(r.id);
@@ -3703,7 +3709,8 @@ async function _adminCampaignList(req, res, next) {
         todayCount: st.todayCount, dailyQuota: st.dailyQuota,
         // 표 기준 오늘 참여 인원(B안) — null = 셀 수 없음(연결 탭 없음·조회 실패).
         //   화면은 이 값이 있으면 이것을 쓰고, 없으면 종전 todayCount 로 폴백하며 그 사실을 말한다.
-        todayFilled: (_filled && r.linked_sheet_id && r.linked_tab_name)
+        todayFilled: receiptShownTodayFilled(stateCnt, st) != null ? receiptShownTodayFilled(stateCnt, st)   // ★ 결정 507 — 영수증 공고 = 판정의 오늘 참여 수
+          : (_filled && r.linked_sheet_id && r.linked_tab_name)
           ? (_filled.map.has(_filled.key(r.linked_sheet_id, r.linked_tab_name))
             ? _filled.map.get(_filled.key(r.linked_sheet_id, r.linked_tab_name)) : null)
           : null,
