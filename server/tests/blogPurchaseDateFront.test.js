@@ -303,6 +303,12 @@ console.log('\n§4 배선');
   ok('옛 「24시간」 문구가 승인 확인창·큐 안내·공고 모달 안내에서 사라졌다(날짜 기준)', !/24시간 안에/.test(IR));
   ok('공고 모달 블로그 안내가 날짜 기준 문구(구매 날짜를 정해 승인)', /구매 날짜를 정/.test(IR.slice(IR.indexOf('블로그체험단 공고</b>입니다'), IR.indexOf('블로그체험단 공고</b>입니다') + 400)));
   ok('workdesk.html: index-recruit.js 새 ?v= 태그', /index-recruit\.js\?v=20261218-purchasedate/.test(WD));
+  // 실기(안드로이드·아이폰)에서 끊을 곳 없는 긴 주소가 든 사유가 카드 밖으로 넘쳐 화면 폭이 402→479px 로 늘었다 — 반려(brReason)도 같은 결함
+  const CAMP = readF('campaign.html');
+  ['brReason', 'bcReason'].forEach(id => {
+    const m = CAMP.match(new RegExp('<div id="' + id + '" style="([^"]*)"'));
+    ok(id + ': 긴 주소도 카드 안에서 줄바꿈(overflow-wrap:anywhere)', !!m && /overflow-wrap:anywhere/.test(m[1]));
+  });
 }
 
 console.log(`\n${passed} passed`);
