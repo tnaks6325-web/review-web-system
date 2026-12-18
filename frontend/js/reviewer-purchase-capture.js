@@ -103,7 +103,7 @@
     if(!isStaff){const onBack=()=>{if(c.dead)return;if(c.busy){c.message.textContent='사진 처리가 끝날 때까지 기다려 주세요.';backOpened('rpc-dialog',onBack);return;}close();};backOpened('rpc-dialog',onBack);}
     return c;
   }
-  // 결정 503 — 아래에서 올라오는 창(.rpc-sheet)은 열린 뒤에야 목록을 불러와 채워 창이 위로 자라며 밀린다(실측 0.44). 창 자신을 목록 조회(load)가 끝날 때까지만 가렸다 한꺼번에 보인다.
+  // 결정 504 — 아래에서 올라오는 창(.rpc-sheet)은 열린 뒤에야 목록을 불러와 채워 창이 위로 자라며 밀린다(실측 0.44). 창 자신을 목록 조회(load)가 끝날 때까지만 가렸다 한꺼번에 보인다.
   // layout-settle.js(결정 476) 한 벌 — visibility 하나·2.5초·조회 실패도 끝남·도우미 없음=가림 0. 뒷배경(::backdrop)은 열자마자 어두워진다. 직원 창·compact 아닌 창은 그대로(새 요청 0 — 이미 하는 load 를 기다릴 뿐).
   function holdSheetUntil(c,loading) {
     try {
