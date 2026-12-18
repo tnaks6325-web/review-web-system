@@ -1199,8 +1199,8 @@ const deployNotify = require('../services/workDeployNotify.service');
 router.get('/advertiser-notify/:advertiserId', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   try {
     const id = String(req.params.advertiserId || '');
-    const [settings, recent] = await Promise.all([deployNotify.getSettings(id), deployNotify.recentSends(id, 10)]);
-    res.json({ ok: true, settings, recent,
+    const [settings, recent, works] = await Promise.all([deployNotify.getSettings(id), deployNotify.recentSends(id, 10), deployNotify.listWorks(id)]);
+    res.json({ ok: true, settings, recent, works,
       templateReady: !!String(process.env.WORK_DEPLOY_TEMPLATE_ID || '').trim(),
       sweepOn: process.env.WORK_DEPLOY_NOTIFY_ENABLED === '1' });
   } catch (err) { next(err); }
@@ -1209,6 +1209,14 @@ router.put('/advertiser-notify/:advertiserId', authMiddleware, adminOrMasterMidd
   try {
     const { enabled, phone } = req.body || {};
     const r = await deployNotify.saveSettings({ advertiserId: req.params.advertiserId, enabled: enabled === true, phone, by: _by(req) });
+    res.status(r.ok ? 200 : 400).json(r);
+  } catch (err) { next(err); }
+});
+// 작업별 받는 번호(결정 502) — 번호가 있는 작업은 그 번호로만, 비우면 업체 기본 번호로 돌아간다. 그 업체의 작업인지 서버가 확인한다.
+router.put('/advertiser-notify/:advertiserId/work', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const { sheetId, tabName, phone } = req.body || {};
+    const r = await deployNotify.setWorkPhone({ advertiserId: req.params.advertiserId, sheetId, tabName, phone, by: _by(req) });
     res.status(r.ok ? 200 : 400).json(r);
   } catch (err) { next(err); }
 });
