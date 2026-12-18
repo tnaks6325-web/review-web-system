@@ -746,10 +746,10 @@
        함수는 index-recruit.js 가 갖고 있다 — 그 모듈이 없는 화면에는 버튼을 그리지 않는다(눌러도 안 되는 버튼 금지, gateBtn 과 같은 규율). */
     const _hasCopy = c.participation_mode && typeof window !== 'undefined' && typeof window.campCopyApplyLink === 'function';
     const linkBtn = _hasCopy
-      ? `<button type="button" class="pcmi" onclick="${stop}campCopyApplyLink('${id}')" title="리뷰어가 이 공고에 신청하는 주소를 복사합니다 — 오픈채팅에 붙여넣기">신청 링크 복사</button>`
+      ? `<button type="button" class="pcmi" onclick="${stop}campCopyApplyLink('${id}')" title="리뷰어가 이 공고에 신청하는 주소를 복사합니다 — 오픈채팅에 붙여넣기">🔗 신청 링크 복사</button>`
       : '';
     const noticeBtn = (_hasCopy && c.work_kind === 'blog')
-      ? `<button type="button" class="pcmi" onclick="${stop}campCopyRecruitNotice('${id}')" title="블로그체험단 모집 글(제공·인원·진행 순서·신청 링크)을 복사합니다">모집 안내문 복사</button>`
+      ? `<button type="button" class="pcmi" onclick="${stop}campCopyRecruitNotice('${id}')" title="블로그체험단 모집 글(제공·인원·진행 순서·신청 링크)을 복사합니다">📋 모집 안내문 복사</button>`
       : '';
     _ACT_MORE[c.id] = [linkBtn, noticeBtn, planBtn, gateBtn, arcBtn].filter(Boolean).join('');
     return `<div class="pact">
