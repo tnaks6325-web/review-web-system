@@ -429,7 +429,7 @@ function freshSvc() {
     assert.match(routes, /router\.post\('\/payment\/prefund\/pending', authMiddleware, adminOrMasterMiddleware, async/, '만들기 = 입금관리와 같은 권한');
     assert.match(routes, /router\.post\('\/payment\/prefund\/pending\/:id\/cancel', authMiddleware, adminOrMasterMiddleware, async/, '취소 = 입금관리와 같은 권한');
     assert.match(routes, /intranetPaybackPendingCreate\(\{ reqId: b\.req_id, items: b\.items, expectTotal: b\.expect_total, actor: _by\(req\) \}\)/, 'actor 는 로그인한 사람(요청 본문 값을 믿지 않는다)');
-    // 결정 509 — 미리 보낸 돈도 열 때 집계와 같은 순간에 먼저 출발한다. 그림 뒤 줄에는 「먼저 출발했으면 건너뛴다」 가드만 붙었고 게이지 다음·기다리지 않음(await 없음)은 그대로
+    // 결정 510 — 미리 보낸 돈도 열 때 집계와 같은 순간에 먼저 출발한다. 그림 뒤 줄에는 「먼저 출발했으면 건너뛴다」 가드만 붙었고 게이지 다음·기다리지 않음(await 없음)은 그대로
     assert.match(html, /(?:if\(!early\.gauge\) )?_pmGaugeRefresh\(\);[^\n]*\n\s*(?:if\(!early\.prefund\) )?_pmPrefundRefresh\(\);/);
     assert.doesNotMatch(html, /await _pmPrefundRefresh\(\);/, '미리 보낸 돈은 입금대상 표를 기다리게 하지 않는다');
     assert.match(html, /function _pmEarlyStart\(\)\{[^]*?_pmPrefundRefresh\(false,epoch\)/, '열 때 집계와 같은 순간에 같은 요청을 먼저 출발(수·주소 불변)');

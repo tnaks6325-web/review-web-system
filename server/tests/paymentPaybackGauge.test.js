@@ -176,7 +176,7 @@ function freshSvc() {
   await ta('§5 라우트 권한 = 입금관리와 같음 · 입금관리를 열 때 부른다 · 맨 위 자리', async () => {
     const routes = read('server/src/routes/trackB.routes.js');
     assert.match(routes, /router\.get\('\/payment\/payback-gauge', authMiddleware, adminOrMasterMiddleware, async/);
-    // 결정 509 — 게이지는 입금관리를 열 때 집계와 같은 순간에 먼저 출발한다(_pmEarlyStart). 그림 뒤 줄은 「먼저 출발했으면 건너뛴다」 가드가 붙었을 뿐 — 기다리지 않고(await 없음) 뒤에서 채우는 것은 그대로
+    // 결정 510 — 게이지는 입금관리를 열 때 집계와 같은 순간에 먼저 출발한다(_pmEarlyStart). 그림 뒤 줄은 「먼저 출발했으면 건너뛴다」 가드가 붙었을 뿐 — 기다리지 않고(await 없음) 뒤에서 채우는 것은 그대로
     assert.match(html, /_pmBankRefresh\(false\);[^\n]*\n\s*(?:if\(!early\.gauge\) )?_pmGaugeRefresh\(\);/);
     assert.doesNotMatch(html, /await _pmGaugeRefresh\(\);/, '게이지는 입금대상 표를 기다리게 하지 않는다');
     assert.match(html, /function _pmEarlyStart\(\)\{[^]*?_pmGaugeRefresh\(false,epoch\)/, '열 때 집계와 같은 순간에 같은 요청을 먼저 출발(수·주소 불변)');

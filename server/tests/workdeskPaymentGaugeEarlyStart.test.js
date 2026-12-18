@@ -1,5 +1,5 @@
 'use strict';
-// 직원 화면(workdesk.html) 입금관리 「입금 대상 선택」(`#pmbody>div.lgwrap>section.pmselect`) 덜컹 밀림(CLS) — 게이지·미리 보낸 돈 요청 먼저 출발 (결정 509).
+// 직원 화면(workdesk.html) 입금관리 「입금 대상 선택」(`#pmbody>div.lgwrap>section.pmselect`) 덜컹 밀림(CLS) — 게이지·미리 보낸 돈 요청 먼저 출발 (결정 510).
 // 원인: 입금관리는 입금대상 집계(+회차)가 와서 표를 그린 **다음에야** 게이지(`_pmGaugeRefresh`)·미리 보낸 돈(`_pmPrefundRefresh`) 요청이 출발한다.
 //       두 칸(`#pmGauge`·`#pmPrefund`)은 표 위에 있고 응답이 오면 그 자리에서 커져 아래 `pmselect` 와 돈 표를 통째로 민다(운영 0.221 · 가짜 서버 0.243/폰 0.425~0.835).
 // 고침(사용자 확정 2026-12-18 · 안 B): 요청 **수·주소·인증·캐시는 그대로**, 출발 시점만 집계와 같은 순간으로 당긴다. 아무것도 가리지 않는다.
