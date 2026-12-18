@@ -41,6 +41,17 @@ async function t(name,f){await f();count++;console.log('  ✓ '+name);}
  await t('actual boot opens the designated owned work, not the dashboard',async()=>{
   const h=receiver('#a=fake-access'+key({s:'S',t:'작업 2'}));await h.boot();assert.deepEqual(h.log.opened.map(x=>x.tabName),['작업 2']);assert.equal(h.log.home,0);
  });
+ await t('투입 완료 알림톡 버튼(#a=#{업체접속코드}) — 서버가 만든 변수 값을 그대로 끼운 주소가 그 작업을 직접 연다(결정 502)',async()=>{
+  const {workLinkValue}=require('../src/services/workDeployNotify.service');
+  const special=[{sheetId:'S',tabName:'337)10/20(쿠팡) 가&나=다#라 한글'},{sheetId:'S',tabName:'작업 2'}];
+  for(const target of special){
+   const url='https://review-web-system.pages.dev/workdesk#a='+workLinkValue('tok/+ en',target.sheetId,target.tabName);   // 템플릿 버튼 주소 = 고정 앞부분 + 변수
+   const hash=url.slice(url.indexOf('#'));
+   const h=receiver(hash,{tabs:{ok:true,tabs:[{sheetId:'S',tabName:'작업 1'},...special]}});await h.boot();
+   assert.deepEqual(h.log.opened.map(x=>x.tabName),[target.tabName],hash);
+   assert.equal(h.ctx.location.hash,'#a='+encodeURIComponent('tok/+ en'),'열쇠는 그대로 남고 작업 지정만 한 번 소비');
+  }
+ });
  await t('new target is captured before initToken and overrides restored history',async()=>{
   assert(html.indexOf('let _ADV_WORK=')<html.indexOf('(function initToken()'));
   const h=receiver('#a=fake-access'+key({s:'S',t:'작업 2'}),{history:{old:true}});await h.boot();assert.equal(h.log.restored,0);assert.equal(h.ctx.STATE.cur.tabName,'작업 2');
