@@ -8,6 +8,7 @@
  *   [C] 시험 발송 라우트 — 권한(직원·광고주 403) · 템플릿 없음 · 자동 한 번 자리를 쓰지 않음
  *   [D] 설정 저장 — 번호 검증 · 정산 노출 칸 불변
  *   [E] 지키는 규율(소스 정적 점검) — 선점이 공급자 호출보다 앞 · 스위치 · 장부 분류
+ *   [H] 작업별 받는 번호(결정 502 · migration 244) — 받는 사람 판정 · 이름 바꾸기/삭제 · 라우트 권한 · 버튼 주소 `&work=` 형식 · 화면
  */
 const assert = require('assert/strict');
 const fs = require('fs');
@@ -215,7 +216,7 @@ const TPL = 'KA01TP-TEST-ID';
     const c = provider.calls[0];
     assert.equal(c.to, '01012345678'); assert.equal(c.templateId, TPL);
     assert.deepEqual(Object.keys(c.variables), ['#{작업명}', '#{오늘날짜}', '#{업체접속코드}']);
-    assert.equal(c.variables['#{작업명}'], '테스트 작업(쿠팡) 표시명'); assert.equal(c.variables['#{오늘날짜}'], '2026년 12월 14일'); assert.equal(c.variables['#{업체접속코드}'], 'TOKEN-ADV1');
+    assert.equal(c.variables['#{작업명}'], '테스트 작업(쿠팡) 표시명'); assert.equal(c.variables['#{오늘날짜}'], '2026년 12월 14일'); assert.equal(c.variables['#{업체접속코드}'], 'TOKEN-ADV1&work=' + encodeURIComponent(JSON.stringify({ s: w.sheetId, t: '테스트 작업(쿠팡)' })));
     const l = await ledger(); assert.equal(l.length, 1); assert.equal(l[0].state, 'accepted'); assert.equal(l[0].phone_masked, '010-****-5678'); assert.ok(!JSON.stringify(l[0]).includes('1234'));
     assert.equal(l[0].sheet_id, w.sheetId);
   });
@@ -363,7 +364,7 @@ const TPL = 'KA01TP-TEST-ID';
     delete process.env.WORK_DEPLOY_NOTIFY_ENABLED;
     const r = await call('POST', '/advertiser-notify/ADV1/test', 'admin', { sheetId: tw.sheetId, tabName: tw.tabName, phone: '010-0000-1111' });
     assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(provider.calls.length, 1);
-    assert.equal(provider.calls[0].to, '01000001111'); assert.equal(provider.calls[0].variables['#{업체접속코드}'], 'TOKEN-ADV1');
+    assert.equal(provider.calls[0].to, '01000001111'); assert.equal(provider.calls[0].variables['#{업체접속코드}'], 'TOKEN-ADV1&work=' + encodeURIComponent(JSON.stringify({ s: tw.sheetId, t: tw.tabName })), '시험 발송도 같은 주소 형식');
     const rows = (await q(`SELECT kind, state, phone_masked FROM trackb_deploy_notify_sends`)).rows;
     assert.deepEqual(rows.map(x => x.kind), ['test']); assert.equal(rows[0].phone_masked, '010-****-1111');
     // 같은 번호 연타 막기
@@ -389,6 +390,139 @@ const TPL = 'KA01TP-TEST-ID';
     assert.equal(get.body.settings.enabled, true); assert.equal(get.body.settings.phone, '01044445555'); assert.equal(get.body.templateReady, true); assert.ok(Array.isArray(get.body.recent));
     assert.equal((await call('PUT', '/advertiser-notify/ADV3', 'admin', { enabled: true, phone: '12' })).status, 400);
   });
+
+  /* ══ H. 작업별 받는 번호 (결정 502 · migration 244) ═══════════ */
+  console.log('\n── H. 작업별 받는 번호 ──');
+  const wphone = (w) => svc.getWorkPhone(pool, w.sheetId, w.tabName);
+  const setAdv = (enabled, phone) => svc.saveSettings({ advertiserId: 'ADV1', enabled, phone, by: 't' });
+  process.env.WORK_DEPLOY_NOTIFY_ENABLED = '1'; process.env.WORK_DEPLOY_TEMPLATE_ID = TPL;
+
+  await ok('받는 사람 판정 — 작업별 번호만 / 기본 번호 / 업체 꺼짐 / 켜짐+기본 없음+작업별 있음 / 둘 다 없음', async () => {
+    await fresh(); await q(`DELETE FROM trackb_work_notify_phones`);
+    const a = await mkWork({ rows: [filled()] }), b = await mkWork({ rows: [filled()] });
+    await setAdv(true, '010-1234-5678');
+    const R = w => svc.resolveRecipient(pool, { advertiserId: 'ADV1', sheetId: w.sheetId, tabName: w.tabName });
+    assert.deepEqual(await R(a), { enabled: true, phone: '01012345678', source: 'default', reason: '' });
+    assert.equal((await svc.setWorkPhone({ advertiserId: 'ADV1', sheetId: a.sheetId, tabName: a.tabName, phone: '010-7777-0001', by: 't' })).ok, true);
+    assert.deepEqual(await R(a), { enabled: true, phone: '01077770001', source: 'work', reason: '' }, '작업별 번호가 있으면 그 번호로만');
+    assert.equal((await R(b)).source, 'default', '번호 없는 다른 작업은 기본 번호');
+    await svc.saveSettings({ advertiserId: 'ADV1', enabled: false, phone: '010-1234-5678' });
+    assert.deepEqual(await R(a), { enabled: false, phone: '', source: '', reason: 'disabled' }, '업체 꺼짐 = 작업별 번호가 있어도 안 감');
+    assert.equal((await R(b)).reason, 'disabled');
+    assert.equal((await svc.saveSettings({ advertiserId: 'ADV1', enabled: true, phone: '' })).ok, true, '기본 번호 비어 있어도 작업별 번호가 있으면 켤 수 있다');
+    assert.deepEqual(await R(a), { enabled: true, phone: '01077770001', source: 'work', reason: '' });
+    assert.deepEqual(await R(b), { enabled: true, phone: '', source: '', reason: 'no_phone' });
+    await svc.setWorkPhone({ advertiserId: 'ADV1', sheetId: a.sheetId, tabName: a.tabName, phone: '' });
+    assert.equal(await wphone(a), '', '비우면 삭제');
+    assert.equal((await svc.saveSettings({ advertiserId: 'ADV1', enabled: true, phone: '' })).code, 'phone_required', '기본·작업별 번호가 하나도 없으면 켜지 못한다');
+    await svc.setWorkPhone({ advertiserId: 'ADV1', sheetId: b.sheetId, tabName: b.tabName, phone: '01055550000' });
+    await q(`UPDATE trackb_work_notify_phones SET phone='깨짐'`);
+    await setAdv(true, '010-1234-5678');
+    assert.equal((await R(b)).reason, 'no_phone', '깨진 작업별 번호는 기본 번호로 몰래 접지 않는다');
+  });
+
+  await ok('자동 점검 — 작업별 번호가 있는 작업은 그 번호로만(기본 번호로 안 감) · 장부에 마스킹 번호와 출처', async () => {
+    await fresh(); await q(`DELETE FROM trackb_work_notify_phones`); await setAdv(true, '010-1234-5678');
+    const a = await mkWork({ title: '작업A', rows: [filled()] }), b = await mkWork({ title: '작업B', rows: [filled()] });
+    await svc.setWorkPhone({ advertiserId: 'ADV1', sheetId: a.sheetId, tabName: a.tabName, phone: '010-7777-0001' });
+    const r = await svc.runSweep({ now: KST_NOW });
+    assert.equal(r.accepted, 2);
+    const to = Object.fromEntries(provider.calls.map(c => [c.variables['#{작업명}'], c.to]));
+    assert.equal(to['작업A 표시명'], '01077770001'); assert.equal(to['작업B 표시명'], '01012345678');
+    assert.equal(provider.calls.filter(c => c.to === '01012345678').length, 1, '작업A 는 기본 번호로 가지 않았다');
+    const l = await ledger(); const la = l.find(x => x.sheet_id === a.sheetId), lb = l.find(x => x.sheet_id === b.sheetId);
+    assert.equal(la.phone_masked, '010-****-0001'); assert.equal(la.recipient_source, 'work');
+    assert.equal(lb.phone_masked, '010-****-5678'); assert.equal(lb.recipient_source, 'default');
+    assert.ok(!JSON.stringify(l).includes('7777'), '전체 번호는 장부에 없다');
+  });
+
+  await ok('자동 점검 — 업체 꺼짐이면 작업별 번호가 있어도 0 · 켜짐+기본 없음+작업별만 → 그 작업만 · 둘 다 없으면 건너뜀(no_phone)', async () => {
+    await fresh(); await q(`DELETE FROM trackb_work_notify_phones`); await setAdv(false, '010-1234-5678');
+    const a = await mkWork({ rows: [filled()] }), b = await mkWork({ rows: [filled()] });
+    await svc.setWorkPhone({ advertiserId: 'ADV1', sheetId: a.sheetId, tabName: a.tabName, phone: '010-7777-0001' });
+    await svc.runSweep({ now: KST_NOW }); assert.equal(provider.calls.length, 0); assert.equal((await ledger()).length, 0);
+    await setAdv(true, '');
+    const r = await svc.runSweep({ now: KST_NOW });
+    assert.equal(r.accepted, 1); assert.equal(r.held, 1); assert.equal(provider.calls[0].to, '01077770001');
+    const l = await ledger(); const lb = l.find(x => x.sheet_id === b.sheetId);
+    assert.equal(lb.state, 'skipped'); assert.equal(lb.reason, 'no_phone');
+    await svc.setWorkPhone({ advertiserId: 'ADV1', sheetId: b.sheetId, tabName: b.tabName, phone: '010-7777-0002' });   // 건너뜀은 번호가 생기면 같은 날 다시 잡는다
+    await svc.runSweep({ now: KST_NOW }); assert.equal(provider.calls.length, 2); assert.equal(provider.calls[1].to, '01077770002');
+  });
+
+  await ok('버튼 주소 변수 = 결정 419 와 같은 `<열쇠>&work=<{s,t} JSON 인코딩>` · 한글·괄호·공백·&·# 가 안전하게 인코딩', async () => {
+    await fresh(); await q(`DELETE FROM trackb_work_notify_phones`); await setAdv(true, '010-1234-5678');
+    const w = await mkWork({ title: '337)10/20(쿠팡) 가&나=다#라 한글 작업', rows: [filled()] });
+    await svc.runSweep({ now: KST_NOW });
+    const v = provider.calls[0].variables['#{업체접속코드}'];
+    assert.ok(v.startsWith('TOKEN-ADV1&work='), v);
+    const workPart = v.slice('TOKEN-ADV1&work='.length);
+    assert.ok(!/[\s#&=가-힣]/.test(workPart), '작업 조각에 날것의 공백·#·&·=·한글이 없다: ' + v);
+    assert.deepEqual(JSON.parse(decodeURIComponent(workPart)), { s: w.sheetId, t: w.tabName });
+    assert.equal(svc.workLinkValue('A B', 'S', 'T'), 'A%20B&work=' + encodeURIComponent(JSON.stringify({ s: 'S', t: 'T' })));
+    assert.equal(svc.workLinkValue('TOK', '', ''), 'TOK', '작업 좌표 없으면 열쇠만');
+    assert.equal(svc.workLinkValue('TOK', 'S', '가'.repeat(200)), 'TOK', '너무 길면 열쇠만(업체 화면은 열린다)');
+  });
+
+  await ok('작업별 번호 라우트 — 직원·광고주 403 · 형식 오류 400 · 남의 작업 거절 · 저장/삭제 · GET 목록(실제 가는 곳)', async () => {
+    await fresh(); await q(`DELETE FROM trackb_work_notify_phones`); await setAdv(true, '010-1234-5678');
+    const a = await mkWork({ title: '목록A', rows: [filled()] }), b = await mkWork({ title: '목록B', rows: [filled()] });
+    const other = await mkWork({ adv: 'ADV2', rows: [filled()] });
+    const body = { sheetId: a.sheetId, tabName: a.tabName, phone: '010-7777-0001' };
+    assert.equal((await call('PUT', '/advertiser-notify/ADV1/work', null, body)).status, 401);
+    assert.equal((await call('PUT', '/advertiser-notify/ADV1/work', 'staff', body)).status, 403);
+    assert.equal((await call('PUT', '/advertiser-notify/ADV1/work', 'advertiser', body)).status, 403);
+    assert.equal((await call('PUT', '/advertiser-notify/ADV1/work', 'admin', { ...body, phone: '123' })).body.code, 'bad_phone');
+    assert.equal((await call('PUT', '/advertiser-notify/ADV1/work', 'admin', { sheetId: other.sheetId, tabName: other.tabName, phone: '01011112222' })).body.code, 'not_owned');
+    assert.equal(await wphone(other), '', '남의 작업에는 저장되지 않았다');
+    assert.equal((await call('PUT', '/advertiser-notify/ADV1/work', 'admin', body)).status, 200);
+    const g = await call('GET', '/advertiser-notify/ADV1', 'admin');
+    const ga = g.body.works.find(x => x.tabName === a.tabName), gb = g.body.works.find(x => x.tabName === b.tabName);
+    assert.equal(ga.phone, '01077770001'); assert.deepEqual(ga.effective, { source: 'work', phone: '01077770001', reason: '' });
+    assert.equal(gb.phone, ''); assert.deepEqual(gb.effective, { source: 'default', phone: '01012345678', reason: '' });
+    assert.ok(!g.body.works.some(x => x.sheetId === other.sheetId), '다른 업체 작업은 목록에 없다');
+    assert.equal((await call('GET', '/advertiser-notify/ADV1', 'staff')).status, 403);
+    assert.equal((await call('PUT', '/advertiser-notify/ADV1/work', 'master', { ...body, phone: '' })).status, 200);
+    assert.equal(await wphone(a), '');
+  });
+
+  await ok('시험 발송 — 적은 번호로 가고(작업별 번호 무관) 링크는 고른 작업을 연다', async () => {
+    await fresh(); await q(`DELETE FROM trackb_work_notify_phones`); await setAdv(true, '010-1234-5678');
+    const w = await mkWork({ title: '시험작업', rows: [filled()] });
+    await svc.setWorkPhone({ advertiserId: 'ADV1', sheetId: w.sheetId, tabName: w.tabName, phone: '010-7777-0001' });
+    const r = await svc.sendTest({ advertiserId: 'ADV1', sheetId: w.sheetId, tabName: w.tabName, phone: '010-0000-9999', by: 't', now: KST_NOW });
+    assert.equal(r.ok, true); assert.equal(provider.calls[0].to, '01000009999');
+    assert.equal(provider.calls[0].variables['#{업체접속코드}'], svc.workLinkValue('TOKEN-ADV1', w.sheetId, w.tabName));
+  });
+
+  await ok('탭 이름을 바꾸면 작업별 번호도 따라간다(기본 번호로 돌아가지 않는다) · 새 이름에 이미 줄이 있어도 이름 바꾸기가 막히지 않는다', async () => {
+    await fresh(); await q(`DELETE FROM trackb_work_notify_phones`); await setAdv(true, '010-1234-5678');
+    const w = await mkWork({ title: '옛이름B', rows: [filled()] });
+    const { renameTabState } = require('../src/services/tabRename.service');
+    const raw = await pool.connect();
+    const client = { query: async (sql, p) => { try { return await raw.query(sql, p); } catch (e) { if (e && e.code === '42P01') return { rows: [], rowCount: 0 }; throw e; } } };
+    await svc.setWorkPhone({ advertiserId: 'ADV1', sheetId: w.sheetId, tabName: '옛이름B', phone: '010-7777-0001' });
+    await q(`INSERT INTO trackb_work_notify_phones (sheet_id, tab_name, phone) VALUES ($1,'새이름B','01099998888')`, [w.sheetId]);   // 충돌 잔재
+    await renameTabState(client, { sheetId: w.sheetId, oldTabName: '옛이름B', newTabName: '새이름B', tabGid: 'G' + n });   // 던지지 않는다
+    assert.equal(await svc.getWorkPhone(pool, w.sheetId, '새이름B'), '01099998888', '잔재는 덮어쓰지 않는다');
+    await q(`DELETE FROM trackb_work_notify_phones WHERE tab_name='새이름B'`);
+    await svc.setWorkPhone({ advertiserId: 'ADV1', sheetId: w.sheetId, tabName: '옛이름B', phone: '010-7777-0001' });
+    await renameTabState(client, { sheetId: w.sheetId, oldTabName: '옛이름B', newTabName: '새이름C', tabGid: 'G' + n });
+    assert.equal(await svc.getWorkPhone(pool, w.sheetId, '새이름C'), '01077770001');
+    assert.equal(await svc.getWorkPhone(pool, w.sheetId, '옛이름B'), '');
+  });
+
+  await ok('작업을 지우면 작업별 번호도 함께 지운다 · 표에 업체 칸이 없다(업체 합치기 손댈 것 없음) · 마이그레이션은 더하기만 · 기동 필수', async () => {
+    const del = require('../src/services/workTabDelete.service');
+    assert.ok(del.DELETE_TABLES.includes('trackb_work_notify_phones'));
+    assert.ok(!del.KEEP_TABLES.some(k => k.table === 'trackb_work_notify_phones'));
+    const mig = fs.readFileSync(path.join(SERVER, 'migrations/244_work_deploy_notify_phone.sql'), 'utf8').replace(/--.*$/gm, '');
+    assert.ok(!/advertiser_id/.test(mig.slice(0, mig.indexOf('ALTER TABLE'))), '작업별 번호 표에 업체 칸 없음');
+    assert.ok(!/\b(DROP|DELETE|TRUNCATE|UPDATE)\b/i.test(mig), '더하기만');
+    const idx = fs.readFileSync(path.join(SERVER, 'index.js'), 'utf8');
+    assert.ok(/'trackb_work_notify_phones'/.test(idx) && /\['trackb_deploy_notify_sends', 'recipient_source'\]/.test(idx), '기동 필수 표·칸');
+  });
+
   server.close();
 
   /* ══ E. 지키는 규율(정적) ══════════════════════════════════ */
@@ -498,6 +632,19 @@ const TPL = 'KA01TP-TEST-ID';
     for (const v of ['', '02-123-4567', '1234', '010-12']) assert.equal(vm.runInContext(`_ovmNotifyPhoneOk(${JSON.stringify(v)})`, ctx), false, v);
     assert.equal(vm.runInContext("_ovmNotifyFmtPhone('01012345678')", ctx), '010-1234-5678');
   });
+  await ok('입력 중 자동 서식 000-0000-0000 — 가로바 없이 쳐도 채워지고 · 11자리 넘게 안 받고 · 커서는 숫자 기준으로 유지 · 번호 칸 3곳 모두 연결', async () => {
+    const ctx = vm.createContext({}); vm.runInContext(fnSrc('_ovmNotifyPhoneLive') + fnSrc('_ovmNotifyPhoneInput'), ctx);
+    const live = v => vm.runInContext(`_ovmNotifyPhoneLive(${JSON.stringify(v)})`, ctx);
+    assert.equal(live('010'), '010'); assert.equal(live('0101'), '010-1'); assert.equal(live('0101234'), '010-1234');
+    assert.equal(live('01012345'), '010-1234-5'); assert.equal(live('01012345678'), '010-1234-5678');
+    assert.equal(live('010-1234-5678'), '010-1234-5678'); assert.equal(live('010123456789'), '010-1234-5678'); assert.equal(live('010 12a34'), '010-1234');
+    // 가운데에 숫자를 끼워 넣어도 커서가 그 숫자 바로 뒤에 남는다
+    const el = { value: '010-1234-567', selectionStart: 5, set: null, setSelectionRange(a) { this.set = a; } };
+    el.value = '010-19234-567'; el.selectionStart = 6;   // '1' 뒤에 '9' 입력
+    ctx.el = el; vm.runInContext('_ovmNotifyPhoneInput(el)', ctx);
+    assert.equal(el.value, '010-1923-4567'); assert.equal(el.set, 6);
+    assert.equal((html.match(/maxlength="13" oninput="_ovmNotifyPhoneInput\(this\)"/g) || []).length, 3, '기본 번호·작업별 번호·시험 발송 번호 칸');
+  });
   await ok('화면 마크업 규율 — 이모지·이니셜 아바타·작업명 문자열 보간 onclick 없음', async () => {
     const a = html.indexOf('function _ovmNotifyCan'), b = html.indexOf('// 소유 작업 목록(해제 버튼 포함)');
     const blk = html.slice(a, b).replace(/\/\*[\s\S]*?\*\//g, '');
@@ -506,6 +653,57 @@ const TPL = 'KA01TP-TEST-ID';
     assert.ok(!/class="ic"/.test(blk), '이니셜 아바타 없음');
     assert.ok(!/onclick="[^"]*\$\{esc\([^)]*tabName/.test(blk), '작업 이름을 onclick 에 넣지 않는다');
     assert.ok(/<select id="ovmNtWork">\$\{wopts\}/.test(blk) && /value="\$\{i\}"/.test(blk), '작업은 인덱스로 고른다');
+  });
+
+  await ok('작업별 받는 사람 화면 — 기본 번호 이름·힌트 · 작업마다 한 줄(입력+저장) · 가는 곳 문구 · 스위치 꺼짐 안내 · 인덱스로만 저장 호출', async () => {
+    const ctx = vm.createContext({ esc: s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), _ovmNotifyState: null });
+    vm.runInContext(['_ovmNotifyPhoneOk', '_ovmNotifyFmtPhone', '_ovmNotifyWhere', '_ovmNotifyHtml'].map(fnSrc).join('\n') + '\nconst _OVM_NT_STATE={};const _OVM_NT_REASON={};', ctx);
+    const eff = { work: { source: 'work', phone: '01077770001', reason: '' }, def: { source: 'default', phone: '01012345678', reason: '' }, off: { source: '', phone: '', reason: 'disabled' }, none: { source: '', phone: '', reason: 'no_phone' } };
+    const state = (e1, e2, on = true) => ({ advId: 'A', loading: false, err: '', settings: { enabled: on, phone: '01012345678' }, recent: [], templateReady: true, sweepOn: true, worksFromServer: true, msg: '', wmsg: '',
+      works: [{ sheetId: 'S', tabName: 'T1', title: '작업 하나(쿠팡)', phone: '01077770001', effective: e1 }, { sheetId: 'S', tabName: 'T2', title: '작업 둘', phone: '', effective: e2 }] });
+    ctx._ovmNotifyState = state(eff.work, eff.def);
+    const h = vm.runInContext("_ovmNotifyHtml({id:'A'})", ctx);
+    assert.ok(h.includes('>기본 번호</label>') && h.includes('작업별 번호가 없는 작업은 이 번호로 갑니다'));
+    assert.ok(h.includes('작업별 받는 사람') && h.includes('placeholder="기본 번호로 보냄"'));
+    assert.equal((h.match(/data-ntw="/g) || []).length, 2); assert.ok(h.includes('onclick="_ovmNotifyWorkSave(0)"') && h.includes('onclick="_ovmNotifyWorkSave(1)"'));
+    assert.ok(h.includes('보내는 곳 010-7777-0001 · 작업별 번호') && h.includes('보내는 곳 010-1234-5678 · 기본 번호'));
+    assert.ok(h.includes('꺼져 있으면 작업별 번호를 넣어 두어도 아무 작업도 가지 않습니다'), '업체 스위치가 기준이라는 안내');
+    ctx._ovmNotifyState = state(eff.off, eff.off, false);
+    assert.ok(vm.runInContext("_ovmNotifyHtml({id:'A'})", ctx).includes('보내지 않음 · 이 업체 알림이 꺼져 있음'));
+    ctx._ovmNotifyState = state(eff.none, eff.none);
+    assert.ok(vm.runInContext("_ovmNotifyHtml({id:'A'})", ctx).includes('보내지 않음 · 받을 번호가 없음'));
+    const old = state(eff.def, eff.def); old.worksFromServer = false;   // 새 화면 + 옛 서버(works 없음) = 작업별 칸을 숨기고 종전 화면
+    ctx._ovmNotifyState = old; const ho = vm.runInContext("_ovmNotifyHtml({id:'A'})", ctx);
+    assert.ok(!ho.includes('작업별 받는 사람') && !ho.includes('data-ntw') && ho.includes('id="ovmNtPhone"'));
+    const blk = html.slice(html.indexOf('async function _ovmNotifyWorkSave'), html.indexOf('function _ovmNotifyToggle'));
+    assert.ok(!/tabName\s*\}?\s*['"]?\)?\s*"\s*onclick/.test(blk) && /\/work',\{method:'PUT'/.test(blk) && /sheetId:w\.sheetId,tabName:w\.tabName,phone/.test(blk), '좌표는 서버 목록에서 인덱스로 꺼내 쓴다');
+  });
+  await ok('작업별 번호 저장 — 형식 오류는 서버를 부르지 않고 · 정상은 PUT(/work)에 작업 좌표와 번호를 싣고 목록을 다시 받는다', async () => {
+    const calls = [];
+    const el = { value: '', getAttribute: () => '' };
+    const ctx = vm.createContext({ STATE: { advCur: { id: 'A' } }, _wdErr: (r, d) => d, $: sel => sel === '#ovmNtWMsg' ? { textContent: '' } : el, _ovmNotifyRepaint() {}, _ovmNotifyApplyWorks() {}, _ovmNotifyReloadWorks: async () => {},
+      api: async (u, o) => { calls.push([u, o && o.method, o && o.body]); return { ok: true, phone: '01077770001' }; }, encodeURIComponent, Number, JSON, Promise });
+    vm.runInContext(fnSrc('_ovmNotifyPhoneOk') + fnSrc('_ovmNotifyWorkSave'), ctx);
+    ctx._ovmNotifyState = { advId: 'A', busy: false, wmsg: '', works: [{ sheetId: 'S1', tabName: '작업(1)', phone: '' }] };
+    el.value = '02-123'; await vm.runInContext('_ovmNotifyWorkSave(0)', ctx); assert.equal(calls.length, 0); assert.match(ctx._ovmNotifyState.wmsg, /형식/);
+    el.value = '010-7777-0001'; await vm.runInContext('_ovmNotifyWorkSave(0)', ctx);
+    assert.equal(calls.length, 1); assert.equal(calls[0][0], '/api/trackb/advertiser-notify/A/work'); assert.equal(calls[0][1], 'PUT');
+    assert.deepEqual(JSON.parse(calls[0][2]), { sheetId: 'S1', tabName: '작업(1)', phone: '010-7777-0001' });
+    assert.match(ctx._ovmNotifyState.wmsg, /이 번호로만/);
+    el.value = ''; await vm.runInContext('_ovmNotifyWorkSave(0)', ctx); assert.match(ctx._ovmNotifyState.wmsg, /기본 번호로 갑니다/);
+  });
+  await ok('★ 버튼 변수 형식 = 화면의 광고주링크 복사 함수(_advWorkLinkUrl · 결정 419)와 글자 하나까지 같다(드리프트 가드)', async () => {
+    const ctx = vm.createContext({ location: { origin: 'https://review-web-system.pages.dev' }, encodeURIComponent, JSON });
+    vm.runInContext(fnSrc('_advLinkUrl') + fnSrc('_advWorkLinkUrl'), ctx);
+    for (const [tok, sh, tab] of [['abc123', 'S1', '작업 1'], ['t/o+k', '1AbC-_x', '337)10/20(쿠팡) 가&나=다#라'], ['토큰', 'S', "a'b\"c%d"]]) {
+      const url = vm.runInContext(`_advWorkLinkUrl(${JSON.stringify(tok)}, ${JSON.stringify({ sheetId: sh, tabName: tab })})`, ctx);
+      assert.equal('https://review-web-system.pages.dev/workdesk#a=' + svc.workLinkValue(tok, sh, tab), url);
+    }
+  });
+  await ok('옛 화면 + 새 서버·새 화면 + 옛 서버 — 화면이 works 없으면 종전 목록으로 접는다 · 서버 GET 은 기존 필드를 그대로 둔다', async () => {
+    assert.ok(/if\(r&&Array\.isArray\(r\.works\)\)/.test(html));
+    const rs = fs.readFileSync(path.join(SERVER, 'src/routes/trackB.routes.js'), 'utf8');
+    assert.ok(/res\.json\(\{ ok: true, settings, recent, works,\s*\n\s*templateReady/.test(rs));
   });
 
   console.log(`\n${passed} passed`);

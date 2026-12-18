@@ -88,6 +88,7 @@ const DELETE_TABLES = [
   'trackb_custom_columns',
   'trackb_share_links',
   'trackb_advertiser_work_links',   // 229 — 업체 작업 단축 주소(결정 419: 작업을 지우면 그 작업으로 가는 주소도 지운다)
+  'trackb_work_notify_phones',      // 244 — 작업별 투입 완료 알림톡 받는 번호(결정 502: 작업을 지우면 그 설정도 지운다 · 같은 이름이 되살아나도 옛 번호로 안 간다)
   'tab_configs',
 ];
 

@@ -13,6 +13,10 @@
  * ★★ fail-closed: 모르는 것(오류·날짜 칸 없음·종류 판정 실패·업체 해석 실패)은 전부 「완료 아님」 = 보내지 않는다.
  * ★★ 보내는 순서(완화 금지): 장부 줄 선점(INSERT … ON CONFLICT · 자동 커밋 = 공급자 호출 전에 확정) → 공급자 호출 → 결과 UPDATE.
  *   한 번 시도한 줄(accepted·failed·unknown·pending)은 다시 보내지 않는다. `skipped`(번호·열쇠 없음)만 조건이 갖춰지면 같은 날 다시 선점할 수 있다.
+ * ★★ 받는 사람(결정 502 · migration 244) — 한 곳 `resolveRecipient`(자동 점검과 화면 목록이 같은 함수):
+ *   업체 스위치 꺼짐 → 아무 작업도 안 감 / 켜짐 + 그 작업에 작업별 번호 → **그 번호로만**(업체 기본 번호로는 안 감) / 켜짐 + 작업별 번호 없음 → 업체 기본 번호 / 둘 다 없음 → 건너뜀(no_phone).
+ *   켜짐 + 기본 번호 비어 있음 + 작업별 번호만 있는 업체도 허용한다(작업별 번호가 있는 작업만 간다).
+ * ★★ 버튼 주소 변수 `#{업체접속코드}` = `<열쇠>&work=<작업 좌표>` — 결정 419 의 `_advWorkLinkUrl`(workdesk.html)과 같은 형식. 템플릿 버튼 주소는 `/workdesk#a=#{업체접속코드}` 로 고정이라 변수 안에 `&work=` 를 싣는다.
  * ★★ 하드 스위치 `WORK_DEPLOY_NOTIFY_ENABLED === '1'` 이 아니면 공급자 호출 0 · 장부 쓰기 0.
  * ═══════════════════════════════════════════════════════════════════════
  */
@@ -49,6 +53,19 @@ function maskPhone(raw) {
 function _fmtDay(iso) {
   const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${m[1]}년 ${Number(m[2])}월 ${Number(m[3])}일` : '';
+}
+/** 알림톡 버튼 변수 값 — 결정 419 `_advWorkLinkUrl` 과 같은 형식: encodeURIComponent(열쇠) + '&work=' + encodeURIComponent(JSON {s,t}).
+ *  너무 길면(카카오 버튼 주소 길이 상한 대비) 열쇠만 보낸다 — 업체 화면은 열리고 그 작업만 직접 안 열린다(경고 로그). */
+const LINK_VALUE_MAX = 900;
+function workLinkValue(token, sheetId, tabName) {
+  const base = encodeURIComponent(String(token || ''));
+  if (!base || !sheetId || !tabName) return base;
+  const full = base + '&work=' + encodeURIComponent(JSON.stringify({ s: String(sheetId), t: String(tabName) }));
+  if (full.length > LINK_VALUE_MAX) {
+    logger.warn(`[work-deploy-notify] 작업 주소가 너무 길어 열쇠만 보냄(작업 직접 열기 생략): ${full.length}자`);
+    return base;
+  }
+  return full;
 }
 function _clip(s, n) { const t = String(s || '').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
 
@@ -143,7 +160,7 @@ async function getSettings(advertiserId, db = getPool()) {
   return { enabled: !!(r && r.enabled), phone: (r && r.phone) || '', updatedBy: (r && r.updatedBy) || '', updatedAt: (r && r.updatedAt) || null };
 }
 
-/** 저장 — 켬 + 번호 없음/틀린 번호는 거절. 번호를 비우면 꺼진다. 정산 노출 칸은 건드리지 않는다. */
+/** 저장 — 켬은 「기본 번호」 또는 「이 업체 작업의 작업별 번호」 가 하나라도 있어야 한다(둘 다 없으면 켜도 아무 데도 안 간다). 틀린 번호는 거절. 정산 노출 칸은 건드리지 않는다. */
 async function saveSettings({ advertiserId, enabled, phone, by = '' } = {}, db = getPool()) {
   const id = String(advertiserId || '').trim();
   if (!id) return { ok: false, code: 'advertiser_required', error: '업체를 알 수 없습니다.' };
@@ -151,9 +168,14 @@ async function saveSettings({ advertiserId, enabled, phone, by = '' } = {}, db =
   const norm = raw ? normalizePhone(raw) : '';
   if (raw && !norm) return { ok: false, code: 'bad_phone', error: '휴대폰 번호 형식이 올바르지 않습니다. 010으로 시작하는 번호를 넣어 주세요.' };
   const on = enabled === true;
-  if (on && !norm) return { ok: false, code: 'phone_required', error: '알림톡을 켜려면 받을 휴대폰 번호를 먼저 넣어 주세요.' };
   const { rows: adv } = await db.query('SELECT 1 FROM advertisers WHERE id=$1', [id]);
   if (!adv.length) return { ok: false, code: 'advertiser_not_found', error: '업체를 찾을 수 없습니다.' };
+  if (on && !norm) {
+    const works = await _openWorks(db, { advertiserId: id });
+    let any = false;
+    for (const w of works) { if (await getWorkPhone(db, w.sheetId, w.tabName)) { any = true; break; } }
+    if (!any) return { ok: false, code: 'phone_required', error: '알림톡을 켜려면 기본 번호나 작업별 번호를 먼저 하나 이상 넣어 주세요.' };
+  }
   await db.query(
     `INSERT INTO trackb_advertiser_prefs (advertiser_id, deploy_notify_enabled, notify_phone, updated_by, updated_at)
      VALUES ($1,$2,$3,$4,NOW())
@@ -163,10 +185,85 @@ async function saveSettings({ advertiserId, enabled, phone, by = '' } = {}, db =
   return { ok: true, enabled: on, phone: norm || '' };
 }
 
+/* ── 작업별 받는 번호 (결정 502 · migration 244) ─────────────────────── */
+/** 그 작업의 작업별 번호(숫자만). 없으면 ''. 줄이 있는데 번호가 깨졌으면 null(= 모름 → 호출부가 보내지 않는다). 조회 오류는 던진다(fail-closed). */
+async function getWorkPhone(db, sheetId, tabName) {
+  const { rows } = await db.query(`SELECT phone FROM trackb_work_notify_phones WHERE sheet_id=$1 AND tab_name=$2`, [sheetId, tabName]);
+  if (!rows.length) return '';
+  return normalizePhone(rows[0].phone) || null;
+}
+
+/**
+ * ★ 받는 사람 한 곳 — 자동 점검(_sendOne)과 화면 목록(listWorks)이 같은 함수를 부른다.
+ * @returns {{enabled:boolean, phone:string, source:''|'work'|'default', reason:''|'disabled'|'no_phone'}}
+ */
+async function resolveRecipient(db, { advertiserId, sheetId, tabName, settings } = {}) {
+  const st = settings || await getSettings(advertiserId, db);
+  const wp = await getWorkPhone(db, sheetId, tabName);
+  if (!st.enabled) return { enabled: false, phone: '', source: '', reason: 'disabled' };
+  if (wp === null) return { enabled: true, phone: '', source: '', reason: 'no_phone' };      // 깨진 작업별 번호 — 기본 번호로 몰래 접지 않는다
+  if (wp) return { enabled: true, phone: wp, source: 'work', reason: '' };
+  const dp = normalizePhone(st.phone);
+  if (dp) return { enabled: true, phone: dp, source: 'default', reason: '' };
+  return { enabled: true, phone: '', source: '', reason: 'no_phone' };
+}
+
+/** 작업별 번호 저장/삭제(빈 번호 = 삭제 → 기본 번호로 돌아간다). 그 업체의 작업인지 advertiserForTab 으로 확인한다. */
+async function setWorkPhone({ advertiserId, sheetId, tabName, phone, by = '' } = {}, db = getPool()) {
+  const adv = String(advertiserId || '').trim(), sh = String(sheetId || '').trim(), tab = String(tabName || '').trim();
+  if (!adv || !sh || !tab) return { ok: false, code: 'work_required', error: '업체와 작업을 골라 주세요.' };
+  const raw = String(phone == null ? '' : phone).trim();
+  const norm = raw ? normalizePhone(raw) : '';
+  if (raw && !norm) return { ok: false, code: 'bad_phone', error: '휴대폰 번호 형식이 올바르지 않습니다. 010으로 시작하는 번호를 넣어 주세요.' };
+  const owner = await require('./trackB.service').advertiserForTab({ sheetId: sh, tabName: tab });
+  if (!owner || String(owner.id) !== adv) return { ok: false, code: 'not_owned', error: '이 업체의 작업이 아닙니다.' };
+  if (!norm) {
+    await db.query(`DELETE FROM trackb_work_notify_phones WHERE sheet_id=$1 AND tab_name=$2`, [sh, tab]);
+    return { ok: true, phone: '' };
+  }
+  await db.query(
+    `INSERT INTO trackb_work_notify_phones (sheet_id, tab_name, phone, updated_by, updated_at) VALUES ($1,$2,$3,$4,NOW())
+     ON CONFLICT (sheet_id, tab_name) DO UPDATE SET phone=$3, updated_by=$4, updated_at=NOW()`,
+    [sh, tab, norm, String(by || '').slice(0, 100)]);
+  return { ok: true, phone: norm };
+}
+
+/** 이 업체의 열린 작업 목록 + 각 작업의 작업별 번호와 「실제로 가는 곳」(화면용 · resolveRecipient 와 같은 판정). 번호는 관리자 화면 전용이라 숫자 그대로 돌려준다. */
+async function listWorks(advertiserId, db = getPool()) {
+  const id = String(advertiserId || '').trim();
+  const st = await getSettings(id, db);
+  const trackB = require('./trackB.service');
+  const out = [];
+  for (const w of await _openWorks(db, { advertiserId: id })) {
+    const owner = await trackB.advertiserForTab({ sheetId: w.sheetId, tabName: w.tabName });
+    if (!owner || String(owner.id) !== id) continue;
+    const wp = await getWorkPhone(db, w.sheetId, w.tabName);
+    const eff = await resolveRecipient(db, { advertiserId: id, sheetId: w.sheetId, tabName: w.tabName, settings: st });
+    out.push({ sheetId: w.sheetId, tabName: w.tabName, title: w.title, phone: wp || '', effective: { source: eff.source, phone: eff.phone, reason: eff.reason } });
+  }
+  return out;
+}
+
+/** 닫히지 않은 업체 소유 작업 후보 — 자동 점검(켜진 업체만)과 화면 목록(한 업체)이 같은 조인을 쓴다. 소유는 호출부가 advertiserForTab 으로 다시 확인한다. */
+async function _openWorks(db, { advertiserId = null, onlyEnabled = false } = {}) {
+  const { rows } = await db.query(
+    `SELECT DISTINCT ac.advertiser_id AS "advertiserId", tc.sheet_id AS "sheetId", tc.tab_name AS "tabName",
+            COALESCE(NULLIF(btrim(tc.workboard_display_name),''), NULLIF(btrim(tc.display_name),''), tc.tab_name) AS title
+       FROM advertiser_campaigns ac
+       LEFT JOIN trackb_advertiser_prefs p ON p.advertiser_id = ac.advertiser_id
+       JOIN raw_sheet_tabs r ON r.sheet_id = ac.sheet_id AND (ac.tab_gid IS NULL OR r.tab_gid = ac.tab_gid)
+       JOIN tab_configs tc ON tc.sheet_id = r.sheet_id AND tc.tab_name = r.tab_name
+      WHERE ac.deleted_at IS NULL AND COALESCE(tc.is_closed, FALSE) = FALSE
+        AND ($1::text IS NULL OR ac.advertiser_id = $1)
+        AND ($2::boolean = FALSE OR p.deploy_notify_enabled = TRUE)
+      ORDER BY 1, 2, 3`, [advertiserId, onlyEnabled]);
+  return rows;
+}
+
 async function recentSends(advertiserId, limit = 10, db = getPool()) {
   const { rows } = await db.query(
     `SELECT id, kind, to_char(day,'YYYY-MM-DD') AS day, work_title AS "workTitle", state, reason,
-            phone_masked AS "phoneMasked", created_at AS "createdAt"
+            phone_masked AS "phoneMasked", recipient_source AS "recipientSource", created_at AS "createdAt"
        FROM trackb_deploy_notify_sends WHERE advertiser_id=$1
       ORDER BY created_at DESC, id DESC LIMIT $2`, [String(advertiserId || ''), Math.max(1, Math.min(50, Number(limit) || 10))]);
   return rows;
@@ -184,8 +281,8 @@ async function _workTitle(db, sheetId, tabName) {
        FROM tab_configs WHERE sheet_id=$1 AND tab_name=$2 LIMIT 1`, [sheetId, tabName]);
   return String((rows[0] && rows[0].t) || tabName || '');
 }
-function _variables({ title, day, token }) {
-  return { '#{작업명}': _clip(title, VAR_MAX), '#{오늘날짜}': _fmtDay(day), '#{업체접속코드}': token };
+function _variables({ title, day, token, sheetId, tabName }) {
+  return { '#{작업명}': _clip(title, VAR_MAX), '#{오늘날짜}': _fmtDay(day), '#{업체접속코드}': workLinkValue(token, sheetId, tabName) };
 }
 
 /** 공급자 호출 → 장부 상태. 던지지 않는다. */
@@ -231,14 +328,7 @@ async function runSweep({ now = new Date(), db = getPool() } = {}) {
         WHERE state='pending' AND updated_at < NOW() - make_interval(mins => $1)`, [PENDING_STALE_MIN]);
 
     // 후보 = 업체가 설정을 켜 둔 업체의 소유 작업(닫히지 않은 것). 소유 해석은 advertiserForTab(단일 출처)으로 다시 확인한다.
-    const { rows: cands } = await db.query(
-      `SELECT DISTINCT p.advertiser_id AS "advertiserId", tc.sheet_id AS "sheetId", tc.tab_name AS "tabName"
-         FROM trackb_advertiser_prefs p
-         JOIN advertiser_campaigns ac ON ac.advertiser_id = p.advertiser_id AND ac.deleted_at IS NULL
-         JOIN raw_sheet_tabs r ON r.sheet_id = ac.sheet_id AND (ac.tab_gid IS NULL OR r.tab_gid = ac.tab_gid)
-         JOIN tab_configs tc ON tc.sheet_id = r.sheet_id AND tc.tab_name = r.tab_name
-        WHERE p.deploy_notify_enabled = TRUE AND COALESCE(tc.is_closed, FALSE) = FALSE
-        ORDER BY 1, 2, 3`);
+    const cands = await _openWorks(db, { onlyEnabled: true });
     const trackB = require('./trackB.service');
     for (const c of cands) {
       stat.checked++;
@@ -289,11 +379,13 @@ async function _claimTest(db, { sheetId, tabName, day, advertiserId, workKind, p
 /** 한 작업·하루 발송(장부 선점 → 공급자 → 결과). 던지지 않는다. */
 async function _sendOne(db, { kind, sheetId, tabName, day, advertiserId, workKind, templateId, by, toPhone }) {
   try {
-    const st = await getSettings(advertiserId, db);
-    const phone = kind === 'test' ? normalizePhone(toPhone) : normalizePhone(st.phone);
+    // ★ 받는 사람 = resolveRecipient 한 곳(자동). 시험 발송은 담당자가 적은 번호로 간다(스위치·작업별 번호와 무관).
+    const rcp = kind === 'test' ? { enabled: true, phone: normalizePhone(toPhone), source: '', reason: '' }
+      : await resolveRecipient(db, { advertiserId, sheetId, tabName });
+    const phone = rcp.phone, source = rcp.source;
     const token = await _activeToken(db, advertiserId);
     const title = await _workTitle(db, sheetId, tabName);
-    const blocked = !phone ? 'no_phone' : !token ? 'no_token' : (kind === 'auto' && !st.enabled) ? 'disabled' : '';
+    const blocked = (kind === 'auto' && !rcp.enabled) ? 'disabled' : !phone ? 'no_phone' : !token ? 'no_token' : '';
     if (blocked) {
       if (kind === 'auto' && blocked !== 'disabled') {
         await db.query(
@@ -308,19 +400,19 @@ async function _sendOne(db, { kind, sheetId, tabName, day, advertiserId, workKin
     // ★ 선점 — 자동은 (작업, 날) 유일. 이미 줄이 있으면 skipped 였던 것만 다시 잡는다(그 밖의 상태 = 이미 처리됨 → 아무것도 안 함).
     const ins = kind === 'auto'
       ? await db.query(
-        `INSERT INTO trackb_deploy_notify_sends (kind, sheet_id, tab_name, day, advertiser_id, work_kind, state, reason, phone_masked, template_id, work_title, created_by)
-         VALUES ('auto',$1,$2,$3::date,$4,$5,'pending','',$6,$7,$8,$9)
+        `INSERT INTO trackb_deploy_notify_sends (kind, sheet_id, tab_name, day, advertiser_id, work_kind, state, reason, phone_masked, template_id, work_title, created_by, recipient_source)
+         VALUES ('auto',$1,$2,$3::date,$4,$5,'pending','',$6,$7,$8,$9,$10)
          ON CONFLICT (sheet_id, tab_name, day) WHERE kind = 'auto'
-         DO UPDATE SET state='pending', reason='', phone_masked=$6, template_id=$7, work_title=$8, advertiser_id=$4, work_kind=$5, updated_at=NOW()
+         DO UPDATE SET state='pending', reason='', phone_masked=$6, template_id=$7, work_title=$8, advertiser_id=$4, work_kind=$5, recipient_source=$10, updated_at=NOW()
            WHERE trackb_deploy_notify_sends.state='skipped'
          RETURNING id`,
-        [sheetId, tabName, day, advertiserId, workKind || '', maskPhone(phone), templateId, title, by || ''])
+        [sheetId, tabName, day, advertiserId, workKind || '', maskPhone(phone), templateId, title, by || '', source])
       : await _claimTest(db, { sheetId, tabName, day, advertiserId, workKind, phone, templateId, title, by });
     if (ins.tooSoon) return { state: null, reason: 'too_soon' };
     if (!ins.rows.length) return { state: null, reason: 'already_handled' };
     const id = ins.rows[0].id;
     const res = await _callProvider({
-      phone, templateId, vars: _variables({ title, day, token }),
+      phone, templateId, vars: _variables({ title, day, token, sheetId, tabName }),
       customFields: { kind: 'work_deploy_complete', logId: String(id) },
     });
     await _finish(db, id, res);
@@ -357,7 +449,7 @@ async function sendTest({ advertiserId, sheetId, tabName, phone, by = '', now = 
 }
 
 module.exports = {
-  normalizePhone, maskPhone, judgeTabDay, getSettings, saveSettings, recentSends, runSweep, sendTest,
+  normalizePhone, maskPhone, judgeTabDay, getSettings, saveSettings, resolveRecipient, setWorkPhone, listWorks, getWorkPhone, workLinkValue, recentSends, runSweep, sendTest,
   __setPoolForTest, __setProviderForTest,
   _variables, _fmtDay, PENDING_STALE_MIN,
 };
