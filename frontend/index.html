@@ -33,8 +33,8 @@
   <script src="js/drive-thumb.js"></script>
   <!-- 업로드 직전 이미지 축소(단일 출처) — 구매 캡처 보완 첨부가 413 되는 것 방지 -->
   <script src="js/image-shrink.js"></script>
-  <link rel="stylesheet" href="css/reviewer-purchase-capture.css?v=20261120-sheet-button-32"/>
-  <script src="js/reviewer-purchase-capture.js?v=20261207-reviewer-small"></script>
+  <link rel="stylesheet" href="css/reviewer-purchase-capture.css?v=20261218-sheet-hold"/>
+  <script src="js/reviewer-purchase-capture.js?v=20261218-sheet-hold"></script>
   <script src="js/campaign-cards.js?v=20261209-failtext"></script>
   <script src="js/campaign-workdetail.js"></script>
   <style>
@@ -708,7 +708,11 @@
   .ovl.on{ display:flex; }
   /* ===== 리뷰 캡처 확인·수정요청 ===== */
   .re-edit-minibtn{ flex-shrink:0; background:#F2F7FF; color:#1b64da; border:1px solid #d6e6ff; border-radius:8px; font-size:.66rem; font-weight:700; padding:2px 8px; cursor:pointer; }
-  .re-edit-sheet{ background:#fff; border-radius:24px 24px 0 0; width:100%; max-width:440px; max-height:88vh; overflow-y:auto; padding:8px 20px 26px; animation:obIn .3s cubic-bezier(.2,.8,.2,1); }
+  .re-edit-sheet{ background:#fff; border-radius:24px 24px 0 0; width:100%; max-width:440px; max-height:88vh; overflow-y:auto; padding:8px 20px 26px; }
+  /* ★ 결정 504 — 열기 애니메이션(obIn)은 「가림(rh-hold) 중이 아닐 때만」 건다. 도우미(layout-settle.js)의 `.rh-hold` 안전장치(3초 뒤 보임)도 animation 이라,
+     같은 우선순위로 둘 다 걸면 나중에 정의된 쪽(이 페이지 CSS)이 이겨 안전장치가 죽는다. 이렇게 하면 가림 중엔 안전장치가 살고, 풀리는 순간 obIn 이 새로 시작해 「다 찬 창이 올라오는」 종전 모양이 된다.
+     가림 없는 창(수정요청 #reviewEditOvl 등)은 종전과 같이 열릴 때 obIn. `.rh-hold` 를 여기서 정의/덮어쓰지 않는다(476 — 도우미 한 벌). */
+  .re-edit-sheet:not(.rh-hold){ animation:obIn .3s cubic-bezier(.2,.8,.2,1); }
   .re-edit-head{ display:flex; align-items:center; justify-content:space-between; font-size:1rem; font-weight:800; letter-spacing:-.02em; padding:14px 0 4px; position:sticky; top:0; background:#fff; }
   .re-edit-x{ background:none; border:none; font-size:1.6rem; line-height:1; color:#98A0AC; cursor:pointer; }
   .re-edit-sub{ font-size:.8rem; color:#5B6472; margin-bottom:12px; }
@@ -1550,6 +1554,32 @@ function _rhHoldBanner(promises) {
     const el = document.getElementById('reviewerHomeBanner');
     if (el && window.RhSettle && typeof window.RhSettle.holdUntil === 'function') window.RhSettle.holdUntil(el, promises, 2500);
   } catch (_) { /* 가리지 못해도 홈은 종전대로 */ }
+}
+
+/* ★ 결정 504 — 아래에서 올라오는 창 둘(참여상품 정보 #partInfoOvl · 구매캡처 보기 #partInfoCaptureOvl)도 같은 이유로 가린다.
+   두 창 모두 「아래에 붙은 창」이라 내용(상품 정보 응답·가이드 사진·캡처 사진 — 사진은 가로세로 정보가 없다)이 열린 뒤에 늦게 오면 창이 위로 자라며 통째로 밀린다
+   (실측 0.60 · 0.57). 창 **자신**(.re-edit-sheet)을 자리는 그대로(visibility) 두고 내용이 다 올 때까지만 가렸다 한꺼번에 보인다 — 뒷배경(.ovl)은 가리지 않아 곧바로 어두워진다.
+   `_rhHoldRecruit` 와 같은 도우미 한 벌(RhSettle.holdUntil · 2.5초 · 실패도 끝남 · 도우미 없음 = 가림 0). 새 요청 0 — 이미 요청한 사진의 load/error 를 듣기만 한다.
+   ★ 같은 `.re-edit-sheet` 클래스를 쓰는 수정요청 창(#reviewEditOvl)에는 쓰지 않는다. */
+function _rhHoldSheet(sheet, promises) {
+  try {
+    if (sheet && window.RhSettle && typeof window.RhSettle.holdUntil === 'function') return window.RhSettle.holdUntil(sheet, promises, 2500);
+  } catch (_) { /* 가리지 못해도 창은 종전대로 */ }
+  return null;
+}
+function _rhReleaseHold(h) { try { if (h && typeof h.release === 'function') h.release(); } catch (_) {} }
+// 사진 하나의 「끝남」 약속 — load 든 error 든 끝(오류도 끝: fail-open). 새 요청을 만들지 않는다.
+function _rhImgSettled(img) {
+  return new Promise(res => {
+    const done = () => { img.removeEventListener('load', done); img.removeEventListener('error', done); res(); };
+    img.addEventListener('load', done); img.addEventListener('error', done);
+    if (img.complete) done();
+  });
+}
+// root 안 사진 중 **아직 안 뜬 것**만의 약속 목록(이미 도착한 사진은 기다리지 않는다 · 없으면 빈 목록 = 가림 0)
+function _rhImgWaits(root, selector) {
+  try { return Array.prototype.slice.call(root ? root.querySelectorAll(selector) : []).filter(i => !i.complete).map(_rhImgSettled); }
+  catch (_) { return []; }
 }
 
 function showHome(user) {
@@ -3428,6 +3458,8 @@ let _partInfoCaptureFileId = '';   // 강한 소유권 검증 뒤 받은 본인 
 let _partInfoCaptureUploadedAt = '';
 let _partInfoCaptureItems = [];    // 묶음 카드의 행별 구매캡처 [{fileId, uploadedAt, label}]
 let _partInfoBriefSeq = 0;         // 먼저 연 카드의 늦은 응답이 현재 카드를 덮지 못하게 하는 요청 세대
+let _partInfoSheetHold = null;     // 참여상품 정보 창 가림 손잡이(결정 504) — 닫거나 다른 카드를 열 때 낡은 가림을 풀어, 새 창을 더 오래 붙잡지 않게 한다
+let _partInfoCaptureHold = null;   // 구매캡처 보기 창 가림 손잡이(결정 504)
 /* 🚫 주문취소 — 게이트 판정은 **서버(brief.cancelable)** 가 준 것만 쓴다.
    화면이 스스로 정하면 "보이는데 거부"가 된다(판정 사본 0). */
 let _partInfoCancelable = null;    // {ok, reason, message, reasons[]} | null(=미상 → 버튼 미표시)
@@ -3450,6 +3482,8 @@ function _partInfoEnsure(){
 }
 function closePartInfo(){
   _partInfoBriefSeq++;
+  _rhReleaseHold(_partInfoSheetHold); _partInfoSheetHold = null;       // 결정 504 — 닫힌 창에 가림이 남지 않게(다음에 열 때 깨끗이 시작)
+  _rhReleaseHold(_partInfoCaptureHold); _partInfoCaptureHold = null;
   const o = document.getElementById('partInfoOvl'); if (o) o.classList.remove('on');
   const cap = document.getElementById('partInfoCaptureOvl'); if (cap) cap.classList.remove('on');
   document.body.style.overflow='';
@@ -3523,10 +3557,22 @@ function openPartInfoSheet(items, opts){
       '<i class="fas fa-circle-notch fa-spin"></i> 상품 정보 불러오는 중…</div>' +
     '<div id="partInfoBtns" style="margin-top:11px"></div>';
   _partInfoRenderBtns(done, '');
-  document.getElementById('partInfoOvl').classList.add('on');
+  const ovlEl = document.getElementById('partInfoOvl');
+  ovlEl.classList.add('on');
   _rhSheetOpened('partInfo', closePartInfo);
   document.body.style.overflow = 'hidden';
-  _partInfoLoadBrief(list, done, briefSeq);
+  const loading = _partInfoLoadBrief(list, done, briefSeq);
+  /* ★ 결정 504 — 창(뒷배경 말고)을 상품 정보 응답 + 그 응답이 그린 가이드 사진이 다 올 때까지만 가렸다 한꺼번에 보인다(최대 2.5초 · 실패도 끝남). 요청은 위 한 건 그대로. */
+  _rhReleaseHold(_partInfoSheetHold);
+  _partInfoSheetHold = _rhHoldSheet(ovlEl.querySelector('.re-edit-sheet'), [_partInfoSettle(loading, briefSeq)]);
+}
+/* 상품 정보 응답이 정리되고 + 그 응답이 그린 가이드 사진(`.pi-guide-imgs img` — 아직 안 뜬 것만)이 끝나면 풀리는 약속.
+   ★ 낡은 요청 세대(_partInfoBriefSeq 가 바뀐 카드)는 사진을 기다리지 않는다 — 새 창을 더 오래 붙잡지 않게. */
+function _partInfoSettle(loading, seq){
+  return Promise.resolve(loading).then(() => {
+    if (seq !== _partInfoBriefSeq) return null;
+    return Promise.all(_rhImgWaits(document.getElementById('partInfoDetail'), '.pi-guide-imgs img'));
+  });
 }
 
 async function _partInfoLoadBrief(list, done, requestSeq){
@@ -3935,6 +3981,7 @@ function _partInfoOpenCapture(index){
     document.body.appendChild(ovl);
   }
   _partInfoBindCaptureEsc();
+  _rhReleaseHold(_partInfoCaptureHold); _partInfoCaptureHold = null;   // 결정 504 — 이전 캡처 창의 낡은 가림 정리
   const selectedIndex = Number(index);
   if (captures.length > 1 && !Number.isInteger(selectedIndex)) {
     ovl.innerHTML = '<div class="re-edit-sheet" style="max-width:440px">'
@@ -3962,6 +4009,8 @@ function _partInfoOpenCapture(index){
     + '</div></div>';
   ovl.classList.add('on');
   document.body.style.overflow = 'hidden';
+  /* ★ 결정 504 — 캡처 사진(가로세로 정보 없음)이 뜰 때까지 창(뒷배경 말고)을 가렸다 한꺼번에 보인다. 이미 도착한(캐시) 사진이면 가림 0. 새 요청 0. */
+  _partInfoCaptureHold = _rhHoldSheet(ovl.querySelector('.re-edit-sheet'), _rhImgWaits(ovl, 'img.part-info-capture-img'));
 }
 /* 결정 371 — 서버가 준 구매처별 사진 목록(동시진행 묶음 주문)만 받는다. 이상한 항목은 버리고, 없으면 null(종전 두 칸). */
 function _partInfoCapturePhotos(pc){
@@ -3984,6 +4033,7 @@ function _partInfoCapturePhotosHtml(capture){
     + (capture.fileId2 ? '<div class="part-info-capture-meta" style="margin-top:10px">2장째</div><img class="part-info-capture-img" src="' + _escAttrX(_reEditImgUrl(capture.fileId2)) + '" alt="내가 제출한 구매캡처 2장째">' : '');
 }
 function _partInfoCloseCapture(){
+  _rhReleaseHold(_partInfoCaptureHold); _partInfoCaptureHold = null;   // 결정 504
   const ovl = document.getElementById('partInfoCaptureOvl');
   if (ovl) ovl.classList.remove('on');
   const part = document.getElementById('partInfoOvl');
