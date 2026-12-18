@@ -22286,7 +22286,7 @@ function _ovmNotifyHtml(a){
       </div></div>
     ${S.worksFromServer?`<div class="sect"><div class="st">작업별 받는 사람 <span class="sthint">작업마다 다른 담당자에게 보낼 때만 넣으세요</span></div>
       ${works.length?works.map((w,i)=>`<div class="own" style="flex-wrap:wrap;gap:8px 11px"><div class="info" style="flex:1 1 100%"><b>${esc(w.title||w.tabName)}</b><span>${esc(_ovmNotifyWhere(w.effective))}</span></div>
-        <div class="linkrow" style="flex:1 1 100%;margin:0"><input data-ntw="${i}" data-saved="${esc(w.phone||'')}" inputmode="tel" autocomplete="off" aria-label="${esc(w.title||w.tabName)} 받는 번호" placeholder="기본 번호로 보냄" value="${esc(_ovmNotifyFmtPhone(w.phone))}" style="font-family:inherit;font-size:13px;min-width:0">
+        <div class="linkrow" style="flex:1 1 100%;margin:0"><input data-ntw="${i}" data-saved="${esc(_ovmNotifyFmtPhone(w.phone))}" inputmode="tel" autocomplete="off" aria-label="${esc(w.title||w.tabName)} 받는 번호" placeholder="기본 번호로 보냄" value="${esc(_ovmNotifyFmtPhone(w.phone))}" style="font-family:inherit;font-size:13px;min-width:0">
           <button class="btn xs" onclick="_ovmNotifyWorkSave(${i})">저장</button></div></div>`).join('')
         :`<div class="empty" style="padding:14px">이 업체에 연결된 열린 작업이 없습니다.</div>`}
       <div class="linkhint" id="ovmNtWMsg" style="min-height:18px">${esc(S.wmsg||'')}</div></div>`:''}
