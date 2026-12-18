@@ -120,6 +120,7 @@ function _renderRecruitCards(list) {
   window._recruitCardTitles = window._recruitCardTitles || {};
   const html = list.map(c => {
     window._recruitCardTitles[c.id] = c.title || "";
+    (window._recruitCardRows = window._recruitCardRows || {})[c.id] = c;   // ★ 결정 508: 모집 안내문 복사 재료(공고 값)
     return CampCards.cardHtml(c, { admin: true, delMode: del, picked: window._recruitDelPicked.has(String(c.id)) });
   }).join("");
   wrap.innerHTML = `<div class="pcards-grid pc-admin">${html}</div>`;
@@ -3956,6 +3957,12 @@ function _rfPrefillWorkKind(raw) {
    값은 hidden `rf_work_kind` 하나(작업오더 프리필·편집 로드가 채우고 저장 payload 가 읽는다).
    ★ 종류 자체를 모달에서 바꾸는 스위치는 두지 않는다 — 종류는 작업오더(인트라넷 첫 선택)가
      정하는 값이라, 발행 단계에서 뒤집으면 준비 행 기준·작업표 열 구성과 어긋난다. */
+/** ★ 결정 508 — 「최소 블로그 등급」 선택지는 BLOG_GRADES 한 곳에서 채운다(마크업에 15단계 사본을 두지 않는다 · 한 번만) */
+function _rfFillBlogGradeSelect() {
+  const sel = document.getElementById("rf_min_blog_grade");
+  if (!sel || sel.options.length > 1) return;
+  BLOG_GRADES.forEach(g => { const o = document.createElement("option"); o.value = g; o.textContent = g; sel.appendChild(o); });
+}
 function _rfApplyWorkKindUi() {
   const _kind = document.getElementById("rf_work_kind")?.value || "";
   const isBlog = _kind === "blog";
@@ -3981,6 +3988,8 @@ function _rfApplyWorkKindUi() {
     }
     note.style.display = "";
   } else if (note) note.style.display = "none";
+  { const _mgRow = document.getElementById("rf_min_blog_grade_row");   // ★ 결정 508 — 「최소 블로그 등급」은 블로그 공고에서만 보인다
+    if (_mgRow) { _mgRow.style.display = isBlog ? "" : "none"; if (isBlog) _rfFillBlogGradeSelect(); } }
   // 결제금액 규칙(2026-12-07) — 배송비 조건·사전 협의 쿠폰은 구매하는 종류(리뷰·블로그)만: Q&A 는 구매하지 않는다(예약·영수증은 아래 _rfApplyBookingUi 가 숨긴다)
   ["rf_shipping_row", "rf_agreed_coupon_row"].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = _kind === "qna" ? "none" : ""; });
   _rfApplyBookingUi(_kind === "booking" || _kind === "receipt", _kind);   // ★ 결정 434: 영수증리뷰도 같은 칸을 숨기고 안내 카드를 보인다
@@ -4531,6 +4540,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
   window._rfReceiptSpec = null;   // ★ 결정 434: 영수증리뷰도 같다
   _rcpWindowReset();   // ★ 결정 459 — 지난 공고의 영수증 사진 칸 상태(blob 주소 포함)가 새 공고에 남지 않게
   { const _wk = document.getElementById("rf_work_kind"); if (_wk) _wk.value = ""; _rfApplyWorkKindUi(); }   // ★ 127: 종류 초기화(기본=리뷰)
+  { const _mg = document.getElementById("rf_min_blog_grade"); if (_mg) _mg.value = ""; }   // ★ 결정 508: 최소 블로그 등급 초기화(기준 없음)
   /* 저장 성공 시 버튼을 '✓ 저장됨'(비활성)으로 두고 모달을 닫으므로, 다시 열 때 되돌린다 */
   { const _sb = document.getElementById("recruitSaveBtn");
     if (_sb) { _sb.disabled = false; _sb.classList.remove("busy", "done"); _sb.innerHTML = '<i class="fas fa-save"></i> 저장'; } }
@@ -4835,6 +4845,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
         window._rfBookingSpec = (json && json.bookingSpec && typeof json.bookingSpec === "object") ? json.bookingSpec : null;
         window._rfReceiptSpec = (json && json.receiptSpec && typeof json.receiptSpec === "object") ? json.receiptSpec : null;   // ★ 결정 438 — 영수증 공고 수정: 연결 오더 계약의 보기 전용 매장 안내(없으면 카드가 「불러오지 못했습니다」)
         { const _wk = document.getElementById("rf_work_kind"); if (_wk) _wk.value = (c.work_kind === "blog") ? "blog" : (c.work_kind || ""); _rfApplyWorkKindUi(); }
+        { const _mg = document.getElementById("rf_min_blog_grade"); if (_mg) { _rfFillBlogGradeSelect(); _mg.value = BLOG_GRADES.indexOf(c.min_blog_grade) >= 0 ? c.min_blog_grade : ""; } }   // ★ 결정 508: 최소 블로그 등급(관리자 상세만 준다)
         /* 💸 086 이체 설정 복원 — 저장값 없으면 [자동] 버튼이 선택된다 */
         _rfPickTransferBank(c.transfer_bank || "");
         setV("rf_transfer_memo", c.transfer_memo || "");
@@ -5923,6 +5934,8 @@ async function openCampControl(campId, title) {
         <span id="ccStats" style="display:none;font-size:.74rem;color:#4B5563;font-weight:700"></span>
         <button id="ccModeBtn" style="font-size:.72rem;font-weight:800;background:#fff;color:#4B5563;border:1px solid #D1D5DB;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap"></button>
         <button id="ccMoBtn" title="카톡으로 모집한 외부 리뷰어의 구매양식을 대신 제출합니다" style="font-size:.72rem;font-weight:800;background:#E6FAF6;color:#0F766E;border:1px solid #9EE6D8;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap">🧾 외부모집 수동제출</button>
+        <button id="ccLinkBtn" title="리뷰어가 이 공고에 신청하는 주소를 복사합니다 — 오픈채팅에 붙여넣기" style="font-size:.72rem;font-weight:800;background:#fff;color:#4B5563;border:1px solid #D1D5DB;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap">신청 링크 복사</button>
+        <button id="ccNoticeBtn" title="블로그체험단 모집 글(제공·인원·진행 순서·신청 링크)을 복사합니다" style="display:none;font-size:.72rem;font-weight:800;background:#fff;color:#4B5563;border:1px solid #D1D5DB;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap">모집 안내문 복사</button>
         <button onclick="document.getElementById('campControlOvl').remove()" style="background:none;border:none;font-size:1.1rem;cursor:pointer;color:#9CA3AF"><i class="fas fa-times"></i></button>
       </div>
       <div class="tltabs" id="ccLogTabs"></div>
@@ -5942,6 +5955,14 @@ async function openCampControl(campId, title) {
     const _moReady = !!(window.CampCards && CampCards.openManualOrder && window.ManualOrder);
     _moBtn.style.display = _moReady ? "" : "none";
     _moBtn.onclick = () => CampCards.openManualOrder(campId);
+  }
+  // ★ 결정 508 — [신청 링크 복사] · [모집 안내문 복사](블로그 공고만). 오버레이는 재사용되므로 공고가 바뀔 때마다 표시·핸들러를 다시 건다.
+  const _lkBtn = document.getElementById("ccLinkBtn");
+  if (_lkBtn) _lkBtn.onclick = () => campCopyApplyLink(campId);
+  const _ntBtn = document.getElementById("ccNoticeBtn");
+  if (_ntBtn) {
+    _ntBtn.style.display = ((window._recruitCardRows || {})[campId] || {}).work_kind === "blog" ? "" : "none";
+    _ntBtn.onclick = () => campCopyRecruitNotice(campId);
   }
   const modeBtn = document.getElementById("ccModeBtn");
   if (modeBtn) modeBtn.onclick = () => _ccSetMode(_ccMode === "log" ? "manage" : "log");
@@ -6139,36 +6160,139 @@ function _ccLogAfterGrow() {
   if (body.scrollHeight <= body.clientHeight + 8) setTimeout(_ccLogMore, 0);
 }
 
+/* ═══ 📋 결정 508 — 신청 링크 · 모집 안내문 복사 + 블덱스 등급 도구 ═══
+   ★ 블덱스(blogdex.space)·슈퍼멤버스(supermembers.co.kr)는 **링크로 새 창만 연다** — 화면도 서버도 그 사이트를 호출·수집하지 않는다
+     (약관·허락 없음). 등급은 직원이 블덱스 화면의 「자체 지수」를 보고 고른 값을 기록할 뿐이다.
+   ★ BLOG_GRADES = 서버 utils/blogGrade.GRADES 의 사본(블덱스 공식 순서 · 낮음→높음). 회귀가드(blogGradeUtils.test.js)가 글자 그대로 대조한다. */
+const BLOG_GRADES = ["일반", "준최1", "준최2", "준최3", "준최4", "준최5", "준최6", "준최7", "최적1", "최적2", "최적3", "최적1+", "최적2+", "최적3+", "최적4+"];
+/** 기록 등급이 최소 등급보다 낮은가. 기록이 없거나(미확인) 기준이 없거나 모르는 값이면 false — 등급 미확인은 막지 않는다. 서버 utils/blogGrade.isBelow 와 같은 판정. */
+function _blogGradeIsBelow(grade, min) {
+  const a = BLOG_GRADES.indexOf(grade), b = BLOG_GRADES.indexOf(min);
+  return a >= 0 && b >= 0 && a < b;
+}
+const _BQ_BLOGDEX = "https://blogdex.space";
+const _BQ_SUPERMEMBERS_URL = "https://www.supermembers.co.kr/rank";
+/** [블덱스에서 보기] 주소 — 아이디가 있으면 그 블로그 상세, 없으면 조회 첫 화면 */
+function _bqBlogdexUrl(blogId) {
+  const id = String(blogId || "").trim();
+  return id ? `${_BQ_BLOGDEX}/blog/${encodeURIComponent(id)}` : `${_BQ_BLOGDEX}/lookup`;
+}
+function _bqOpenWindow(url) { try { window.open(url, "_blank", "noopener"); } catch (_) { /* 팝업 차단 — 아무 일도 안 일어나는 것이 정직하다 */ } }
+/** 클립보드 복사 — workdesk 의 `_copyText`(있으면 그것) → navigator.clipboard → 임시 입력칸 순. 성공 여부를 돌려준다. */
+async function _bgCopy(text) {
+  try { if (typeof _copyText === "function") return !!(await _copyText(text)); } catch (_) { /* 다음 방법 */ }
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (_) { /* 다음 방법 */ }
+  try {
+    const ta = document.createElement("textarea"); ta.value = text; ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+    document.body.appendChild(ta); ta.select(); const done = document.execCommand("copy"); ta.remove(); return !!done;
+  } catch (_) { return false; }
+}
+/** 리뷰어가 쓰는 공고 주소 형식 그대로(search-app 의 returnCamp 복귀·카드 제목 링크와 같다: `/campaign.html?id=<id>`) */
+function _campApplyLink(id) { return location.origin + "/campaign.html?id=" + encodeURIComponent(id); }
+async function campCopyApplyLink(id) {
+  const url = _campApplyLink(id);
+  if (await _bgCopy(url)) showToast("신청 링크를 복사했어요 — 오픈채팅에 붙여넣으세요", "success");
+  else showToast("복사하지 못했어요. 직접 복사해 주세요: " + url, "error");
+}
+/** 모집 안내문 — 공고 값으로만 만든다(없는 값은 줄을 뺀다 · 이모지 없음). 원고료 = 공고의 리뷰비(review_fee) 칸. */
+function _campRecruitNoticeText(c, url) {
+  c = c || {};
+  const fee = Number(c.review_fee) || 0;
+  const total = Number(c.display_recruit_total) || Number(c.recruit_total) || 0;
+  const min = BLOG_GRADES.indexOf(c.min_blog_grade) >= 0 ? c.min_blog_grade : "";
+  const title = String(c.title || "").trim();
+  const L = [];
+  if (title) L.push(title, "");
+  L.push(fee > 0 ? `제공: 상품값 환급 + 원고료 ${fee.toLocaleString("ko-KR")}원` : "제공: 상품값 환급");
+  if (total > 0) L.push(`모집 인원: ${total}명`);
+  L.push("", "진행 순서",
+    "1. 아래 링크에서 블로그 주소로 신청합니다.",
+    "2. 선정되면 안내를 드립니다.",
+    "3. 정해진 날에 제품을 구매합니다.",
+    "4. 구매평과 블로그 포스팅을 올립니다.",
+    fee > 0 ? "5. 상품값과 원고료를 입금해 드립니다." : "5. 상품값을 입금해 드립니다.");
+  if (min) L.push("", `선정 기준: 블로그 등급 ${min} 이상 (블덱스 기준)`);
+  L.push("", "신청 링크", url);
+  return L.join("\n");
+}
+async function campCopyRecruitNotice(id) {
+  let c = (window._recruitCardRows || {})[id] || null;
+  if (!c) {   // 목록 캐시가 없으면(직접 열기) 공고 상세를 읽는다 — 빈 안내문을 복사하지 않는다
+    try {
+      const res = await fetch(_campApi("/" + encodeURIComponent(id)), { headers: _getAuthHeaders() });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok || !j.data) throw new Error(j.error || "HTTP " + res.status);
+      c = j.data;
+    } catch (e) { showToast(_irFail("공고 정보를 읽지 못했습니다", e), "error"); return; }
+  }
+  if (c.work_kind !== "blog") { showToast("블로그체험단 공고에서만 모집 안내문을 만들 수 있어요", "warning"); return; }
+  if (await _bgCopy(_campRecruitNoticeText(c, _campApplyLink(id)))) showToast("모집 안내문을 복사했어요 — 오픈채팅에 붙여넣으세요", "success");
+  else showToast("복사하지 못했어요 — 잠시 뒤 다시 눌러 주세요", "error");
+}
+
 /* ═══ 📝 127 블로그 승인제 — 관제 승인 대기 큐 ═══
    블로그 공고의 신청(blog_pending)을 목록으로 보여주고 그 자리에서 [승인]/[반려]한다.
    ★ 블로그 링크는 https 검증 후에만 <a> 로(신뢰 베이스 재구성 규율) · onclick 은 인덱스만.
-   ★ 반려 사유는 브라우저 prompt 금지(레포 규율) — 행 안 인라인 입력칸으로 받는다. */
+   ★ 반려 사유는 브라우저 prompt 금지(레포 규율) — 행 안 인라인 입력칸으로 받는다.
+   ★ 결정 508: 줄마다 블로그 아이디 · [블덱스에서 보기] · [슈퍼멤버스 순위] · 등급 기록, 공고 최소 등급 미달 표시·[등급 미달로 반려].
+     미달이어도 [승인]은 막지 않는다(확인창 후 허용) · 등급 미확인도 막지 않는다. */
 let _bqRows = [];          // 대기 행(원본 순서 보존 — onclick 인덱스의 근거)
 let _bqCampId = null;
-function _campBlogQueue(rows, campId) {
-  _bqRows = (rows || []).filter(r => r.status === "blog_pending")
-    .sort((a, b) => new Date(a.applied_at) - new Date(b.applied_at));   // 오래 기다린 신청 먼저
-  _bqCampId = campId;
-  if (!_bqRows.length) return "";
-  const escT = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const fmtT = iso => iso ? new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
-  const body = _bqRows.map((r, i) => {
-    const url = String(r.blog_url || "").trim();
-    const safeUrl = /^https?:\/\/[^\s"'<>]+$/i.test(url) ? url : "";
-    const link = safeUrl
-      ? `<a href="${escT(safeUrl)}" target="_blank" rel="noopener" style="color:#0066cc;word-break:break-all;font-size:.74rem">${escT(safeUrl)}</a>`
-      : `<span style="color:#9CA3AF;font-size:.72rem">블로그 주소 없음</span>`;
-    return `<div style="padding:9px 4px;border-bottom:1px solid #F3F4F6;font-size:.8rem" data-bq="${i}">
+let _bqMin = "";           // 이 공고의 최소 블로그 등급('' = 기준 없음)
+function _bqEsc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function _bqFmtT(iso) { return iso ? new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : ""; }
+/** 등급 기록 시각(KST) — 「12/17 17:30」 */
+function _bqFmtGradeT(iso) {
+  const ms = Date.parse(iso); if (!isFinite(ms)) return "";
+  const d = new Date(ms + 9 * 3600 * 1000), p2 = n => String(n).padStart(2, "0");
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
+}
+function _bqRowHtml(r, i) {
+  const url = String(r.blog_url || "").trim();
+  const safeUrl = /^https?:\/\/[^\s"'<>]+$/i.test(url) ? url : "";
+  const link = safeUrl
+    ? `<a href="${_bqEsc(safeUrl)}" target="_blank" rel="noopener" style="color:#0066cc;word-break:break-all;font-size:.74rem">${_bqEsc(safeUrl)}</a>`
+    : `<span style="color:#9CA3AF;font-size:.72rem">블로그 주소 없음</span>`;
+  const hasId = !!r.blog_id;
+  const grade = BLOG_GRADES.indexOf(r.blog_grade) >= 0 ? r.blog_grade : "";
+  const below = _blogGradeIsBelow(grade, _bqMin);
+  const btn = "font-size:.68rem;font-weight:700;background:#fff;color:#374151;border:1px solid #D1D5DB;border-radius:6px;padding:3px 8px;cursor:pointer;white-space:nowrap";
+  const opts = `<option value="">등급 선택</option>` + BLOG_GRADES.map(g => `<option value="${_bqEsc(g)}"${g === grade ? " selected" : ""}>${_bqEsc(g)}</option>`).join("");
+  const record = grade
+    ? `<span style="font-size:.7rem;color:#374151">기록 <b>${_bqEsc(grade)}</b> · ${_bqFmtGradeT(r.blog_grade_checked_at)}${r.blog_grade_checked_by ? " · " + _bqEsc(r.blog_grade_checked_by) : ""}</span>`
+    : `<span style="font-size:.7rem;font-weight:700;color:#B45309">등급 미확인</span>`;
+  const gradeLine = hasId
+    ? `<div style="margin-top:5px;display:flex;align-items:center;flex-wrap:wrap;gap:6px">
+        <select id="bqGrade_${i}" aria-label="블덱스 등급" style="font-size:.72rem;border:1px solid #D1D5DB;border-radius:6px;padding:3px 6px">${opts}</select>
+        <button type="button" onclick="campBlogGradeSave(${i})" style="${btn}">등급 저장</button>
+        ${record}
+      </div>`
+    : `<div style="margin-top:5px;font-size:.7rem;color:#B45309">블로그 아이디를 읽지 못했어요 — 등급 기록은 할 수 없고, 승인·반려는 그대로 할 수 있어요. 블덱스 조회창에서 직접 찾아 보세요.</div>`;
+  const lowBox = below
+    ? `<div style="margin-top:6px;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 8px;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px">
+        <span style="font-size:.72rem;font-weight:800;color:#B91C1C">등급 미달 — 기록 ${_bqEsc(grade)} · 이번 최소 ${_bqEsc(_bqMin)}</span>
+        <button type="button" onclick="campBlogRejectLow(${i})" style="font-size:.7rem;font-weight:800;background:#DC2626;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer;white-space:nowrap">등급 미달로 반려</button>
+      </div>`
+    : "";
+  return `<div id="bqRow_${i}" data-bq="${i}" style="padding:9px 4px;border-bottom:1px solid #F3F4F6;font-size:.8rem${below ? ";background:#FFF7F7" : ""}">
       <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
-        <b style="min-width:64px">${escT(r.applicant_name)}</b>
+        <b style="min-width:64px">${_bqEsc(r.applicant_name)}</b>
         <span style="color:#9CA3AF;font-size:.7rem">***${String(r.phone8 || "").replace(/\D/g, "").slice(-4)}</span>
-        <span style="margin-left:auto;color:#9CA3AF;font-size:.68rem">신청 ${fmtT(r.applied_at)}</span>
+        <span style="margin-left:auto;color:#9CA3AF;font-size:.68rem">신청 ${_bqFmtT(r.applied_at)}</span>
         <span style="display:inline-flex;gap:6px;flex-shrink:0">
           <button onclick="campBlogApprove(${i})" style="font-size:.7rem;font-weight:800;background:#D1FAE5;color:#065F46;border:1px solid #86EFAC;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">✓ 승인</button>
           <button onclick="campBlogRejectOpen(${i})" style="font-size:.7rem;font-weight:800;background:#FEF2F2;color:#DC2626;border:1px solid #FECACA;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">✕ 반려</button>
         </span>
       </div>
       <div style="margin-top:4px">📝 ${link}</div>
+      <div style="margin-top:5px;display:flex;align-items:center;flex-wrap:wrap;gap:6px">
+        <span style="font-size:.72rem;color:#4B5563">블로그 아이디 ${hasId ? `<b>${_bqEsc(r.blog_id)}</b>` : `<span style="color:#9CA3AF">읽지 못함</span>`}</span>
+        <button type="button" onclick="campBlogdexOpen(${i})" style="${btn}">블덱스에서 보기</button>
+        <button type="button" onclick="campSuperMembersOpen(${i})" style="${btn}" title="아이디를 복사하고 순위 조회 화면을 엽니다 — 검색칸에 붙여넣으세요">슈퍼멤버스 순위</button>
+      </div>
+      ${gradeLine}
+      ${lowBox}
       <div id="bqRejectBox_${i}" style="display:none;margin-top:7px;padding:8px;background:#FFF7ED;border:1px solid #FED7AA;border-radius:8px">
         <textarea id="bqReason_${i}" rows="2" placeholder="반려 사유 (리뷰어에게 그대로 전달됩니다)" style="width:100%;box-sizing:border-box;font-size:.76rem;border:1px solid #E5E7EB;border-radius:6px;padding:6px"></textarea>
         <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px">
@@ -6177,16 +6301,61 @@ function _campBlogQueue(rows, campId) {
         </div>
       </div>
     </div>`;
-  }).join("");
-  return `<div style="margin:2px 0 12px;border:1px solid #C4B5FD;border-radius:10px;padding:10px 12px;background:#FAF5FF">
-    <div style="font-size:.76rem;font-weight:800;color:#6D28D9;margin-bottom:4px">📝 블로그 참여 신청 — 승인 대기 ${_bqRows.length}건</div>
+}
+function _campBlogQueue(rows, campId, minGrade) {
+  _bqRows = (rows || []).filter(r => r.status === "blog_pending")
+    .sort((a, b) => new Date(a.applied_at) - new Date(b.applied_at));   // 오래 기다린 신청 먼저
+  _bqCampId = campId;
+  _bqMin = BLOG_GRADES.indexOf(minGrade) >= 0 ? minGrade : "";
+  if (!_bqRows.length) return "";
+  const body = _bqRows.map((r, i) => _bqRowHtml(r, i)).join("");
+  return `<div id="bqWrap" style="margin:2px 0 12px;border:1px solid #C4B5FD;border-radius:10px;padding:10px 12px;background:#FAF5FF">
+    <div style="font-size:.76rem;font-weight:800;color:#6D28D9;margin-bottom:4px">📝 블로그 참여 신청 — 승인 대기 ${_bqRows.length}건${_bqMin ? ` <span style="margin-left:6px;font-size:.68rem;background:#EDE9FE;border-radius:6px;padding:2px 7px"><b>최소 등급 ${_bqEsc(_bqMin)}</b></span>` : ""}</div>
     <div style="font-size:.68rem;color:#6B7280;margin-bottom:4px">블로그를 확인하고 승인하면 그 블로거가 <b>24시간 안에</b> 구매를 진행합니다. 승인한 사람만 모집 인원에 계수됩니다.</div>
+    <div style="font-size:.68rem;color:#6B7280;margin-bottom:4px">등급은 블덱스 화면의 「자체 지수」(네이버 공식 지수가 아닙니다)를 보고 골라 기록해 주세요.</div>
     ${body}
   </div>`;
 }
+function campBlogdexOpen(idx) {
+  const r = _bqRows[idx]; if (!r) return;
+  _bqOpenWindow(_bqBlogdexUrl(r.blog_id));
+}
+/** 슈퍼멤버스는 주소로 바로 열 수 없다 — 순위 조회 화면을 열고, 붙여넣을 아이디를 복사해 둔다(열기가 먼저: 팝업 차단 회피) */
+async function campSuperMembersOpen(idx) {
+  const r = _bqRows[idx]; if (!r) return;
+  _bqOpenWindow(_BQ_SUPERMEMBERS_URL);
+  if (!r.blog_id) return;
+  if (await _bgCopy(r.blog_id)) showToast(`블로그 아이디 ${r.blog_id} 를 복사했어요 — 슈퍼멤버스 검색칸에 붙여넣으세요`, "success");
+}
+async function campBlogGradeSave(idx) {
+  const r = _bqRows[idx]; if (!r || !_bqCampId || !r.blog_id) return;
+  const sel = document.getElementById("bqGrade_" + idx);
+  const grade = sel ? String(sel.value || "") : "";
+  if (BLOG_GRADES.indexOf(grade) < 0) { showToast("저장할 등급을 선택해 주세요", "warning"); return; }
+  try {
+    const res = await fetch(_campApi(`/${encodeURIComponent(_bqCampId)}/blog-grade`), {
+      method: "POST", headers: { "Content-Type": "application/json", ..._getAuthHeaders() },
+      body: JSON.stringify({ applicationId: r.id, grade }),   // 아이디는 보내지 않는다 — 서버가 그 신청의 블로그 주소에서 읽는다
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || !j.ok) throw new Error(j.error || "HTTP " + res.status);
+    // 같은 블로그 아이디의 줄은 모두 새 기록으로 제자리 갱신(창 전체를 다시 읽지 않는다 — 다른 줄에 고른 값·입력 중인 사유 보존)
+    _bqRows.forEach((x, k) => {
+      if (!x.blog_id || x.blog_id !== r.blog_id) return;
+      x.blog_grade = j.grade || grade; x.blog_grade_checked_at = j.checked_at || null; x.blog_grade_checked_by = j.checked_by || "";
+      const el = document.getElementById("bqRow_" + k);
+      if (el) el.outerHTML = _bqRowHtml(x, k);
+    });
+    showToast(`${r.blog_id} 등급을 ${j.grade || grade} 로 기록했어요`, "success");
+  } catch (e) { showToast(_irFail("등급 저장 실패", e), "error"); }
+}
 async function campBlogApprove(idx) {
   const r = _bqRows[idx]; if (!r || !_bqCampId) return;
-  if (!confirm(`${r.applicant_name} 님의 블로그 참여를 승인할까요?\n승인하면 24시간 안에 구매를 진행해야 하고, 모집 인원에 즉시 계수됩니다.`)) return;
+  // 미달이어도 막지 않는다 — 확인창 후 허용. 등급 미확인·기준 없음은 종전 확인창 그대로.
+  const msg = _blogGradeIsBelow(r.blog_grade, _bqMin)
+    ? `최소 등급(${_bqMin})에 못 미칩니다. 그래도 승인할까요?\n\n${r.applicant_name} 님 · 기록된 등급 ${r.blog_grade}\n승인하면 24시간 안에 구매를 진행해야 하고, 모집 인원에 즉시 계수됩니다.`
+    : `${r.applicant_name} 님의 블로그 참여를 승인할까요?\n승인하면 24시간 안에 구매를 진행해야 하고, 모집 인원에 즉시 계수됩니다.`;
+  if (!confirm(msg)) return;
   try {
     const res = await fetch(_campApi(`/${encodeURIComponent(_bqCampId)}/blog-approve`), {
       method: "POST", headers: { "Content-Type": "application/json", ..._getAuthHeaders() },
@@ -6203,10 +6372,8 @@ function campBlogRejectOpen(idx) {
   const box = document.getElementById("bqRejectBox_" + idx);
   if (box) box.style.display = box.style.display === "none" ? "" : "none";
 }
-async function campBlogReject(idx) {
-  const r = _bqRows[idx]; if (!r || !_bqCampId) return;
-  const reason = (document.getElementById("bqReason_" + idx)?.value || "").trim();
-  if (!reason) { showToast("반려 사유를 입력해주세요 (리뷰어에게 그대로 전달됩니다)", "warning"); return; }
+/** 반려 호출 — 사유 입력 반려([반려 확정])와 등급 미달 자동 반려가 같은 기존 API 를 쓴다 */
+async function _bqPostReject(r, reason) {
   try {
     const res = await fetch(_campApi(`/${encodeURIComponent(_bqCampId)}/blog-reject`), {
       method: "POST", headers: { "Content-Type": "application/json", ..._getAuthHeaders() },
@@ -6218,6 +6385,20 @@ async function campBlogReject(idx) {
     await _loadCampControl(_bqCampId);
     if (typeof loadRecruitList === "function") loadRecruitList();
   } catch (e) { showToast(_irFail("반려 실패", e), "error"); }
+}
+async function campBlogReject(idx) {
+  const r = _bqRows[idx]; if (!r || !_bqCampId) return;
+  const reason = (document.getElementById("bqReason_" + idx)?.value || "").trim();
+  if (!reason) { showToast("반려 사유를 입력해주세요 (리뷰어에게 그대로 전달됩니다)", "warning"); return; }
+  await _bqPostReject(r, reason);
+}
+/** [등급 미달로 반려] — 확인창 1회 + 자동 사유. 미달로 보이는 줄(기록 등급 < 최소 등급)에서만 동작한다. */
+async function campBlogRejectLow(idx) {
+  const r = _bqRows[idx]; if (!r || !_bqCampId) return;
+  if (!_blogGradeIsBelow(r.blog_grade, _bqMin)) return;
+  const reason = `블로그 등급이 이번 체험단 기준(최소 ${_bqMin})에 미치지 못해 이번에는 함께하기 어렵습니다. 다음 체험단에 다시 신청해 주세요.`;
+  if (!confirm(`${r.applicant_name} 님을 등급 미달로 반려할까요?\n기록된 등급 ${r.blog_grade} · 이번 체험단 최소 ${_bqMin}\n\n리뷰어에게 이렇게 전달됩니다:\n${reason}`)) return;
+  await _bqPostReject(r, reason);
 }
 
 /** 🧩 관제 옵션별 현황표(061 3단계): 옵션 뷰(정원·상태) + 신청행 기반 오늘 집계.
@@ -6545,7 +6726,7 @@ async function _loadCampControl(campId) {
       : (ds.shared ? " · 바로 구매: 공유 작업이라 나눌 수 없음" : ""));
     if (stats) stats.textContent = `오늘 · 진행중 ${holds} / 제출 ${subs} / 만료 ${exps}` + (todaySubCnt ? ` / 타계정 ${todaySubCnt}` : "") + directTxt;
     // 📝 127 블로그 승인 대기 큐 — blog_pending 행이 있을 때만 표가 뜬다
-    const blogQueueHtml = _campBlogQueue(rows, campId);
+    const blogQueueHtml = _campBlogQueue(rows, campId, j.minBlogGrade);   // ★ 결정 508: 공고 최소 등급(서버가 같이 준다)
     // 🧩 옵션별 현황표(061 3단계) — 옵션 등록 캠페인만
     const optTableHtml = _campOptionTable(j.options || [], items, now, today, kstDay, ds && ds.countable && ds.byOption ? ds.byOption : null);
     // 👥 타계정 묶음(063): 소유자별 건수 — "한 리뷰어가 실제 몇 건 진행 중인가"를 즉시 파악(사재기 관측)
@@ -6944,6 +7125,10 @@ async function saveRecruitPostImpl() {
     const _wkEl = document.getElementById("rf_work_kind");
     if (_wkEl) {
       payload.work_kind = _wkEl.value || "";
+      if (payload.work_kind === "blog") {   // ★ 결정 508: 최소 블로그 등급 — 블로그 공고 + 입력칸이 있는 화면에서만 싣는다(미전송 = 서버 유지 · ''=기준 없음)
+        const _mgEl = document.getElementById("rf_min_blog_grade");
+        if (_mgEl) payload.min_blog_grade = _mgEl.value;
+      }
       if (payload.work_kind === "blog" || payload.work_kind === "qna" || payload.work_kind === "booking" || payload.work_kind === "receipt") {
         payload.review_type = "";   // 별도 축 — 블로그·Q&A·네이버예약리뷰·영수증리뷰 공고에 리뷰타입을 싣지 않는다
         payload.review_type_mix = [];
@@ -7233,6 +7418,11 @@ async function saveRecruitPostImpl() {
     if (saved && (saved.requiredMemoWarning
         || (payload.required_delivery_memo && !(saved.data && Object.prototype.hasOwnProperty.call(saved.data, "required_delivery_memo"))))) {
       _changed.unshift("⚠ 필수 배송메세지가 저장되지 않았습니다 — 1~2분 뒤 다시 저장해주세요");
+    }
+    /* ★ 결정 508: 최소 블로그 등급 — 안 저장되면 승인 큐의 미달 표시가 조용히 꺼진다. 서버 경고 또는 서버가 이 칸을 모를 때(배포 시차) 알린다. */
+    if (saved && (saved.minBlogGradeWarning
+        || (payload.min_blog_grade && !(saved.data && Object.prototype.hasOwnProperty.call(saved.data, "min_blog_grade"))))) {
+      _changed.unshift("⚠ 최소 블로그 등급이 저장되지 않았습니다 — 1~2분 뒤 다시 저장해주세요");
     }
     /* ★ 결정 383: 분류 후보 — 안 저장되면 작업보드 「분류」 칸이 조용히 안 채워진다. 서버가 이 칸을 모르면(배포 시차) 알린다.
        후보가 하나뿐이면 고를 것이 없어 채우지 않는다 — 그 자리에서 말한다(서버가 다듬은 값 기준). */

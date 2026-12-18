@@ -8,6 +8,7 @@ const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const pool = require('../db/pool');
 const campaignQtyTiers = require('../services/campaignQtyTiers.service');   // ★ 결정 289 — 인당 구매수량 단계
+const blogGradeSvc = require('../services/blogGrade.service');   // ★ 결정 508 — 블로그 블덱스 등급 기록 · 공고 최소 등급
 const { authMiddleware, adminOrMasterMiddleware } = require('../middleware/auth.middleware');
 const { appendSheet, readSheet } = require('../services/sheets.service');
 const { logger } = require('../utils/logger');
@@ -3932,6 +3933,7 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
       work_kind, // ★ 099: 체험단 종류(review|blog) — 빈 값=리뷰체험단(기존 동작). 블로그면 리뷰타입 미사용
       cash_receipt_required, // 모집공고 직접 설정 — 무시트 공고도 구매 안내·배지에 반영
       required_delivery_memo, // ★ 결정 260: 필수 배송메세지(''=확인 안 함) — 아래 _saveRequiredDeliveryMemo 가 따로 저장
+      min_blog_grade, // ★ 결정 508: 블로그 공고 최소 등급(''=기준 없음 · 미전송=유지) — 아래 saveMinBlogGrade 가 저장 직후 따로 저장(블로그 공고만)
       shipping_fee_type, shipping_fee, agreed_coupon, // ★ 결제금액 규칙(2026-12-07): 배송비 조건·금액·사전 협의 쿠폰 — 아래 _saveShippingCoupon 이 따로 저장
       classify_candidates, // ★ 결정 383: 분류 후보(''=사용 안 함) — 아래 _saveClassifyCandidates 가 따로 저장
       workboard_display_name, // 탭 단위 표시 별칭(실제 상품명·주문/참여 이력은 무접촉)
@@ -4228,7 +4230,9 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
       const exclusionWarning = await _applyOrderExclusionOnCreate(rows[0].id, source_work_order_id);   // 결정 500 — 인트라넷 오더의 「타 공고 참여자 투입금지설정」
       if (hasWorkboardDisplayName) rows[0].workboard_display_name = await _saveWorkboardDisplayName({ sheetId: lSheet, tabName: lTab, displayName: workboardDisplayName });
       require('../services/cashReceiptContext.service').invalidateCashReceiptContext(rows[0].linked_sheet_id, rows[0].linked_tab_name);
-      return res.json({ ok: true, data: rows[0], options: [], feeSchedules: await _loadFeeSchedules(pool, rows[0].id), bidirLink: dualLink, ...(blacklistWarning ? { blacklistWarning } : {}), ...(exclusionWarning ? { exclusionWarning } : {}) });
+      // ★ 결정 508 — 연결(dual) 공고도 최소 블로그 등급을 쓴다(공유 칸이 아니라 공고 전용 칸 — 커밋 뒤 따로 · 블로그 공고만 · 실패는 경고)
+      const minBlogGradeWarning = await blogGradeSvc.saveMinBlogGrade(pool, rows[0].id, min_blog_grade, rows[0]);
+      return res.json({ ok: true, data: rows[0], options: [], feeSchedules: await _loadFeeSchedules(pool, rows[0].id), bidirLink: dualLink, ...(blacklistWarning ? { blacklistWarning } : {}), ...(exclusionWarning ? { exclusionWarning } : {}), ...(minBlogGradeWarning ? { minBlogGradeWarning } : {}) });
     }
     require('../services/cashReceiptContext.service')
       .invalidateCashReceiptContext(rows[0].linked_sheet_id, rows[0].linked_tab_name);
@@ -4236,6 +4240,7 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
     let optionsWarning = null;
     const requiredMemoWarning = (await _saveRequiredDeliveryMemo(rows[0].id, required_delivery_memo, rows[0]))   // ★ 결정 260
       || (await _saveShippingCoupon(rows[0].id, { shipping_fee_type, shipping_fee, agreed_coupon }, rows[0]));   // 결제금액 규칙(2026-12-07)
+    const minBlogGradeWarning = await blogGradeSvc.saveMinBlogGrade(pool, rows[0].id, min_blog_grade, rows[0]);   // ★ 결정 508 — 블로그 공고 최소 등급(저장 직후 따로)
     /* ★★ 결정 050 개정(사용자 확정 2026-11-05 「b」): 새 공고에도 블랙리스트 전원을 「참여 불가」로 넣는다(「모두 차단」을 누르지 않아도).
        fail-soft — 실패해도 공고는 만들어진다(종전처럼 팝업 「모두 차단」으로 넣을 수 있다) · 응답·로그에 남긴다. */
     let blacklistWarning = null;
@@ -4316,6 +4321,7 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
       feeSchedules: await _loadFeeSchedules(pool, rows[0].id),
       ...(optionsWarning ? { optionsWarning } : {}), ...(feeWarning ? { feeWarning } : {}),
       ...(requiredMemoWarning ? { requiredMemoWarning } : {}),   // ★ 결정 260
+      ...(minBlogGradeWarning ? { minBlogGradeWarning } : {}),   // ★ 결정 508
       ...(classifyWarning ? { classifyWarning } : {}),   // ★ 결정 383
       ...(blacklistWarning ? { blacklistWarning } : {}),   // ★ 결정 050 개정
       ...(exclusionWarning ? { exclusionWarning } : {}),   // ★ 결정 500
@@ -4362,6 +4368,7 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
       carry_strategy, // ★ 139: 이월 배치 전략 next|spread|extend — undefined=유지
       cash_receipt_required, // undefined=유지 / true·false=모집공고 직접 설정
       required_delivery_memo, // ★ 결정 260: undefined=유지 / ''=확인 안 함 — 아래 _saveRequiredDeliveryMemo 가 따로 저장
+      min_blog_grade, // ★ 결정 508: undefined=유지 / ''=기준 없음 — 아래 saveMinBlogGrade 가 저장 직후 따로 저장(블로그 공고만 · 연결 공고도)
       shipping_fee_type, shipping_fee, agreed_coupon, // ★ 결제금액 규칙(2026-12-07): undefined=유지 / ''=미설정 — 아래 _saveShippingCoupon 이 따로 저장
       classify_candidates, // ★ 결정 383: undefined=유지 / ''=사용 안 함 — 아래 _saveClassifyCandidates 가 따로 저장
       workboard_display_name, // undefined=유지 / ''=표시명 해제(실제 상품명으로 폴백)
@@ -4973,6 +4980,8 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
     const _scBody = _bx ? {} : { shipping_fee_type, shipping_fee, agreed_coupon };
     const requiredMemoWarning = (await _saveRequiredDeliveryMemo(id, _rdmStore, rows[0]))   // ★ 결정 260
       || (await _saveShippingCoupon(id, _scBody, rows[0]));
+    // ★ 결정 508 — 최소 블로그 등급은 오더와 공유하는 칸이 아니다 → 연결 공고(_bx)도 여기서 쓴다(_rdmStore 처럼 끄지 않는다)
+    const minBlogGradeWarning = await blogGradeSvc.saveMinBlogGrade(pool, id, min_blog_grade, rows[0]);
     if (normOpts) { try { await _saveCampaignOptions(id, normOpts, { linked: _bx }); } catch (e) { optionsWarning = '옵션 저장 실패: ' + e.message; logger.warn('[campaign/update] ' + optionsWarning); } }
     if (hasWorkboardDisplayName) {
       rows[0].workboard_display_name = await _saveWorkboardDisplayName({
@@ -5043,6 +5052,7 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
       feeSchedules: await _loadFeeSchedules(pool, id),
       ...(optionsWarning ? { optionsWarning } : {}), ...(feeWarning ? { feeWarning } : {}),
       ...(requiredMemoWarning ? { requiredMemoWarning } : {}),   // ★ 결정 260
+      ...(minBlogGradeWarning ? { minBlogGradeWarning } : {}),   // ★ 결정 508
       ...(classifyWarning ? { classifyWarning } : {}),   // ★ 결정 383
       ...(quotaSync ? { quotaSync } : {}),
       // ★ 095: 차수 공고라 총모집 전송값을 무시했음을 화면에 알린다(진행상품 표 hidden 재전송 케이스)
@@ -5373,7 +5383,12 @@ router.get('/admin/:id/applications', authMiddleware, adminOrMasterMiddleware, a
     } catch (e) {
       logger.warn(`[campaign/applications] 바로 구매 요약 실패(공고 참여만 표시) camp=${id}: ${e.message}`);
     }
-    res.json({ ok: true, data: controlRows, count: controlRows.length, options, sheetInfo, directSummary });
+    /* ★ 결정 508 — 블로그 승인 큐 재료: 신청마다 블로그 아이디 + 그 아이디의 최신 블덱스 등급 기록, 공고의 최소 등급.
+       읽기 전용 · fail-soft(표·칸이 없거나 조회가 실패해도 큐는 그대로 뜬다 — 등급 없음 = 「등급 미확인」으로 보인다). */
+    let minBlogGrade = '';
+    try { await blogGradeSvc.annotateBlogGrades(pool, controlRows); minBlogGrade = await blogGradeSvc.loadMinBlogGrade(pool, id); }
+    catch (e) { logger.warn(`[campaign/admin/applications] 블로그 등급 주석 실패(등급 없이 표시) camp=${id}: ${e.message}`); }
+    res.json({ ok: true, data: controlRows, count: controlRows.length, options, sheetInfo, directSummary, minBlogGrade });
   } catch (err) {
     next(err);
   }
@@ -5814,6 +5829,26 @@ router.post('/admin/:id/blog-reject', authMiddleware, adminOrMasterMiddleware, a
   }
 });
 _handlers.adminBlogReject = lastRouteHandler(router); // Track B 프록시가 이 이름으로 부른다(결정 270)
+
+/* POST /api/campaign/admin/:id/blog-grade {applicationId, grade} — ★ 결정 508 승인 큐의 「블덱스 등급 기록」.
+   직원이 블덱스 화면(자체 지수)을 보고 고른 등급 한 줄을 장부(reviewer_blog_grades)에 쌓는다. 승인·반려와 무관(상태 불변).
+   · 게이트 = 승인과 같다(원본 adminOrMaster · 워크데스크는 trackb 위임 campaignEditorMiddleware — AE 막다른 길 금지).
+   · 블로그 아이디는 **본문이 아니라 그 신청의 blog_url 에서 서버가 뽑는다**(요청 본문 불신). 못 뽑으면 400 no_blog_id(쓰기 0).
+   · 등급은 블덱스 15단계 중 하나만(그 밖 400). 외부 사이트는 부르지 않는다. */
+router.post('/admin/:id/blog-grade', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const out = await blogGradeSvc.recordBlogGrade(pool, {
+      campaignId: req.params.id,
+      applicationId: req.body && req.body.applicationId,
+      grade: req.body && req.body.grade,
+      checkedBy: (req.admin && req.admin.name) || 'admin',
+    });
+    if (!out.ok) return res.status(out.status).json({ ok: false, ...(out.reason ? { reason: out.reason } : {}), error: out.error });
+    logger.info(`[campaign/blog-grade] camp=${req.params.id} app=${req.body.applicationId} blog=${out.blog_id} grade=${out.grade} by=${out.checked_by}`);
+    res.json({ ok: true, blog_id: out.blog_id, grade: out.grade, grade_rank: out.grade_rank, checked_at: out.checked_at, checked_by: out.checked_by });
+  } catch (err) { next(err); }
+});
+_handlers.adminBlogGrade = lastRouteHandler(router); // Track B 프록시가 이 이름으로 부른다(결정 270 · 508)
 
 // POST /api/campaign/admin/:id/dismiss {applicationId} — 취소확정(미참여) (admin/master)
 //   만료·취소된 참여를 관리자가 "미참여로 취소 확정" → dismissed_at 기록.

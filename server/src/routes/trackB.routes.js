@@ -1938,6 +1938,7 @@ const _campHandlers = {
   dismiss: _handler(_campRoutes, 'adminDismiss'),
   blogApprove: _handler(_campRoutes, 'adminBlogApprove'),   // 127 블로그 승인
   blogReject: _handler(_campRoutes, 'adminBlogReject'),     // 127 블로그 반려
+  blogGrade: _handler(_campRoutes, 'adminBlogGrade'),       // 508 블로그 블덱스 등급 기록(승인과 같은 게이트)
   archive: _handler(_campRoutes, 'adminArchive'),           // 130 보관/보관 해제
   optionMerge: _handler(_campRoutes, 'adminOptionMerge'), // 갈라진 선택지 합치기(이름 바꾸기 이전분)
   receiptEdit: _handler(_campRoutes, 'adminReceiptEdit'),   // ★ 결정 459 — 영수증 붙이기·빼기 반영(관리자 공고 수정 창)
@@ -2023,6 +2024,9 @@ router.post('/campaigns/:id/blog-approve', authMiddleware, internalMiddleware, c
   _campHandlers.blogApprove(req, res, next));
 router.post('/campaigns/:id/blog-reject', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.blogReject(req, res, next));
+// 508 승인 큐의 블덱스 등급 기록 — 승인·반려와 같은 게이트(내부 직원 전원). 빠뜨리면 AE 는 버튼은 보이는데 403(막다른 길).
+router.post('/campaigns/:id/blog-grade', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
+  _campHandlers.blogGrade(req, res, next));
 /* 130 보관/보관 해제 — **게시 토글·발행과 같은 공고 편집 게이트**(결정 380 — 리뷰어·업체를 뺀 내부 직원 전원).
    ★ 원본(`/api/campaign/admin/:id/archive`)은 adminOrMaster 이므로 이 경로가 더 넓다 —
      같은 파일의 status·create 프록시가 이미 그 계약이고, 보관은 **되돌릴 수 있고** 살아 있는 참여가
