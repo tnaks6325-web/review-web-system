@@ -19,7 +19,7 @@ function receiver(hash,opts={}){
   history:{state:opts.history||null,replaceState(_a,_b,url){log.urls.push(url);location.hash=new URL(url,location.origin).hash;}},
   sessionStorage:{getItem:()=> 'fake-access',setItem(){},removeItem(){}},
   token:()=> 'fake-session',parseJwt:()=>({role:opts.role||'advertiser',exp:Math.floor(Date.now()/1000)+3600}),
-  fetch:async()=>({json:async()=>({success:true,token:'fake-session'})}),API_BASE:'https://api.invalid',
+  fetch:async(url,init)=>{ if(/advertiser-work-link\/resolve/.test(url)){ const c=JSON.parse(init.body).code, r=(opts.codes||{})[c]; return {status:r?200:404,json:async()=>r?{ok:true,token:r.token,work:{s:r.sheetId,t:r.tabName}}:{ok:false}}; } return {status:200,json:async()=>({success:true,token:'fake-session'})}; },API_BASE:'https://api.invalid',
   window:{},Date,JSON,decodeURIComponent,encodeURIComponent,setTimeout:()=>0,alert:m=>log.messages.push(m),toast:m=>log.messages.push(m),
   _navCanRestore:()=>true,_navRestoreState(){log.restored++;},_wbOrderLiveStart(){},_isInternalRole:()=>false,
   _brandLens(){},_renderAdvSidebar(){},refreshUnseen(){},_renderAdvHome(){log.home++;},
@@ -30,7 +30,7 @@ function receiver(hash,opts={}){
   renderShell(){ctx.loaded=ctx.loadTabs();},renderLogin:m=>log.messages.push(m)
  };
  Object.assign(ctx, wdErrSandbox({ onErr: m => { const f = ctx.toastErr0 || ctx.toast || ctx._toast; if (typeof f === 'function') f(m); } })); vm.createContext(ctx);
- vm.runInContext(['_readAdvertiserWork','_consumeAdvertiserWork','_clearAdvertiserWorkHash','_openPendingAdvertiserWork'].map(n=>fn(n,true)).join('\n')+'\n'+['boot','_consumeGo','_consumeShare','loadTabs'].map(n=>fn(n)).join('\n'),ctx);
+ vm.runInContext(['_readAdvertiserWork','_consumeAdvertiserWork','_clearAdvertiserWorkHash','_openPendingAdvertiserWork','_advLinkUrl','_advWorkLinkUrl'].map(n=>fn(n,true)).join('\n')+'\n'+['boot','_consumeGo','_consumeShare','loadTabs'].map(n=>fn(n)).join('\n'),ctx);
  // Mirror the real pre-initToken capture. A baseline without the feature still boots normally.
  ctx._ADV_WORK=ctx._readAdvertiserWork?ctx._readAdvertiserWork(hash):null;
  return {ctx,log,async boot(){await ctx.boot();await ctx.loaded;}};
@@ -42,15 +42,21 @@ async function t(name,f){await f();count++;console.log('  ✓ '+name);}
   const h=receiver('#a=fake-access'+key({s:'S',t:'작업 2'}));await h.boot();assert.deepEqual(h.log.opened.map(x=>x.tabName),['작업 2']);assert.equal(h.log.home,0);
  });
  await t('투입 완료 알림톡 버튼(#a=#{업체접속코드}) — 서버가 만든 변수 값을 그대로 끼운 주소가 그 작업을 직접 연다(결정 502)',async()=>{
-  const {workLinkValue}=require('../src/services/workDeployNotify.service');
-  const special=[{sheetId:'S',tabName:'337)10/20(쿠팡) 가&나=다#라 한글'},{sheetId:'S',tabName:'작업 2'}];
-  for(const target of special){
-   const url='https://review-web-system.pages.dev/workdesk#a='+workLinkValue('tok/+ en',target.sheetId,target.tabName);   // 템플릿 버튼 주소 = 고정 앞부분 + 변수
-   const hash=url.slice(url.indexOf('#'));
-   const h=receiver(hash,{tabs:{ok:true,tabs:[{sheetId:'S',tabName:'작업 1'},...special]}});await h.boot();
-   assert.deepEqual(h.log.opened.map(x=>x.tabName),[target.tabName],hash);
-   assert.equal(h.ctx.location.hash,'#a='+encodeURIComponent('tok/+ en'),'열쇠는 그대로 남고 작업 지정만 한 번 소비');
-  }
+  // 서버가 만든 실제 변수 값(`<열쇠>&k=<코드>`) — 단축 코드 발급만 흉내(결정 419 표 대신 기억장치)
+  const wl=require('../src/services/advertiserWorkLink.service'), orig=wl.ensureWorkLink, codes={}; let n=0;
+  wl.ensureWorkLink=async({token,sheetId,tabName})=>{ const c='CODE'+String(++n).padStart(8,'0'); codes[c]={token,sheetId,tabName}; return {code:c}; };
+  try{
+   const {workLinkValue}=require('../src/services/workDeployNotify.service');
+   const special=[{sheetId:'S',tabName:'337)10/20(쿠팡) 가&나=다#라 한글'},{sheetId:'S',tabName:'작업 2'}];
+   for(const target of special){
+    const url='https://review-web-system.pages.dev/workdesk#a='+await workLinkValue('tok/+ en',target.sheetId,target.tabName);   // 템플릿 버튼 주소 = 고정 앞부분 + 변수
+    assert(url.length<=100,'솔라피 버튼 주소 100자 상한: '+url.length);
+    const hash=url.slice(url.indexOf('#'));
+    const h=receiver(hash,{codes,tabs:{ok:true,tabs:[{sheetId:'S',tabName:'작업 1'},...special]}});await h.boot();
+    assert.deepEqual(h.log.opened.map(x=>x.tabName),[target.tabName],hash);
+    assert.equal(h.ctx.location.hash,'#a='+encodeURIComponent('tok/+ en'),'열쇠는 그대로 남고 작업 지정만 한 번 소비');
+   }
+  } finally { wl.ensureWorkLink=orig; }
  });
  await t('new target is captured before initToken and overrides restored history',async()=>{
   assert(html.indexOf('let _ADV_WORK=')<html.indexOf('(function initToken()'));
