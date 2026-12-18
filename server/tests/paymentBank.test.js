@@ -339,7 +339,8 @@ const item = (id, amount, status = 'pending', resultStatus = '') => ({ id, amoun
     assert.ok(m, '_pmBankPoll 있음');
     assert.ok(!/bank\/sync/.test(m[0]), '팝빌을 부르는 받기 주소를 쓰지 않는다');
     assert.ok(/STATE\.view!=='payment' \|\| document\.visibilityState!=='visible'/.test(m[0]), '다른 화면·숨은 탭이면 쉰다');
-    assert.ok(/_pmBankPollStart\(\);\n  await _pmLoad\(\);/.test(html));
+    // 결정 510 — 입금관리를 열면 1분 재확인 타이머를 먼저 켜고 집계를 불러 기다리는 흐름은 그대로. 집계를 부른 직후 같은 순간에 게이지·미리 보낸 돈 요청을 먼저 출발시키는 한 줄(_pmEarlyStart)이 사이에 낀 것뿐(검사 의미 불변 + 강화)
+    assert.ok(/_pmBankPollStart\(\);[^]*?const loading=_pmLoad\(\);\n  _pmEarlyStart\(\);\n  await loading;/.test(html));
   });
 
   console.log('§7 다른 회차 결과 파일 막기');
