@@ -742,7 +742,16 @@
     const arcBtn = c.archived_at
       ? `<button type="button" class="pcmi" onclick="${stop}CampCards.toggleArchive('${id}',false)" title="목록으로 되돌립니다(리뷰어 노출·참여가 상태값대로 복구)">↩ 보관 해제</button>`
       : `<button type="button" class="pcmi" onclick="${stop}CampCards.toggleArchive('${id}',true)" title="끝난 공고를 목록에서 내립니다 — 데이터는 그대로 남고 언제든 되돌릴 수 있어요">📦 보관</button>`;
-    _ACT_MORE[c.id] = [planBtn, gateBtn, arcBtn].filter(Boolean).join('');
+    /* ★ 결정 508 — 오픈채팅에 올릴 모집 글을 한 번에: [신청 링크 복사](참여형 공고) · [모집 안내문 복사](블로그 공고만).
+       함수는 index-recruit.js 가 갖고 있다 — 그 모듈이 없는 화면에는 버튼을 그리지 않는다(눌러도 안 되는 버튼 금지, gateBtn 과 같은 규율). */
+    const _hasCopy = c.participation_mode && typeof window !== 'undefined' && typeof window.campCopyApplyLink === 'function';
+    const linkBtn = _hasCopy
+      ? `<button type="button" class="pcmi" onclick="${stop}campCopyApplyLink('${id}')" title="리뷰어가 이 공고에 신청하는 주소를 복사합니다 — 오픈채팅에 붙여넣기">🔗 신청 링크 복사</button>`
+      : '';
+    const noticeBtn = (_hasCopy && c.work_kind === 'blog')
+      ? `<button type="button" class="pcmi" onclick="${stop}campCopyRecruitNotice('${id}')" title="블로그체험단 모집 글(제공·인원·진행 순서·신청 링크)을 복사합니다">📋 모집 안내문 복사</button>`
+      : '';
+    _ACT_MORE[c.id] = [linkBtn, noticeBtn, planBtn, gateBtn, arcBtn].filter(Boolean).join('');
     return `<div class="pact">
       <button type="button" class="uic" onclick="${stop}openRecruitModal('${id}')"><span class="lbl">✏️ 수정</span></button>
       ${viewBtn}
