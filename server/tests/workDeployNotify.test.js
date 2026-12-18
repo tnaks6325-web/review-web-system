@@ -632,6 +632,19 @@ const TPL = 'KA01TP-TEST-ID';
     for (const v of ['', '02-123-4567', '1234', '010-12']) assert.equal(vm.runInContext(`_ovmNotifyPhoneOk(${JSON.stringify(v)})`, ctx), false, v);
     assert.equal(vm.runInContext("_ovmNotifyFmtPhone('01012345678')", ctx), '010-1234-5678');
   });
+  await ok('입력 중 자동 서식 000-0000-0000 — 가로바 없이 쳐도 채워지고 · 11자리 넘게 안 받고 · 커서는 숫자 기준으로 유지 · 번호 칸 3곳 모두 연결', async () => {
+    const ctx = vm.createContext({}); vm.runInContext(fnSrc('_ovmNotifyPhoneLive') + fnSrc('_ovmNotifyPhoneInput'), ctx);
+    const live = v => vm.runInContext(`_ovmNotifyPhoneLive(${JSON.stringify(v)})`, ctx);
+    assert.equal(live('010'), '010'); assert.equal(live('0101'), '010-1'); assert.equal(live('0101234'), '010-1234');
+    assert.equal(live('01012345'), '010-1234-5'); assert.equal(live('01012345678'), '010-1234-5678');
+    assert.equal(live('010-1234-5678'), '010-1234-5678'); assert.equal(live('010123456789'), '010-1234-5678'); assert.equal(live('010 12a34'), '010-1234');
+    // 가운데에 숫자를 끼워 넣어도 커서가 그 숫자 바로 뒤에 남는다
+    const el = { value: '010-1234-567', selectionStart: 5, set: null, setSelectionRange(a) { this.set = a; } };
+    el.value = '010-19234-567'; el.selectionStart = 6;   // '1' 뒤에 '9' 입력
+    ctx.el = el; vm.runInContext('_ovmNotifyPhoneInput(el)', ctx);
+    assert.equal(el.value, '010-1923-4567'); assert.equal(el.set, 6);
+    assert.equal((html.match(/maxlength="13" oninput="_ovmNotifyPhoneInput\(this\)"/g) || []).length, 3, '기본 번호·작업별 번호·시험 발송 번호 칸');
+  });
   await ok('화면 마크업 규율 — 이모지·이니셜 아바타·작업명 문자열 보간 onclick 없음', async () => {
     const a = html.indexOf('function _ovmNotifyCan'), b = html.indexOf('// 소유 작업 목록(해제 버튼 포함)');
     const blk = html.slice(a, b).replace(/\/\*[\s\S]*?\*\//g, '');

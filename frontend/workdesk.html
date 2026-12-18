@@ -22217,6 +22217,16 @@ function _ovmNotifyCan(){ return STATE.role==='master'||STATE.role==='admin'; }
 let _ovmNotifyState=null;   // { advId, loading, err, settings, recent, templateReady, sweepOn, works:[{sheetId,tabName,title?,phone?,effective?}], worksFromServer, busy, msg, wmsg }
 function _ovmNotifyPhoneOk(v){ return /^01[016789]\d{7,8}$/.test(String(v||'').replace(/[^0-9]/g,'')); }
 function _ovmNotifyFmtPhone(d){ d=String(d||'').replace(/[^0-9]/g,''); return d.length===11?d.replace(/^(\d{3})(\d{4})(\d{4})$/,'$1-$2-$3'):d.length===10?d.replace(/^(\d{3})(\d{3})(\d{4})$/,'$1-$2-$3'):d; }
+/* 입력하는 동안 000-0000-0000 으로 자동 서식(사용자 확정 2026-12-18) — 숫자만 받고 11자리까지 · 가로바는 쳐도 되고 안 쳐도 된다.
+   ★ 커서는 「앞에 있던 숫자 개수」 기준으로 되돌린다(가운데를 고쳐도 끝으로 튀지 않게). */
+function _ovmNotifyPhoneLive(d){ d=String(d||'').replace(/[^0-9]/g,'').slice(0,11); return d.length<=3?d:d.length<=7?d.slice(0,3)+'-'+d.slice(3):d.slice(0,3)+'-'+d.slice(3,7)+'-'+d.slice(7); }
+function _ovmNotifyPhoneInput(el){
+  if(!el) return; const v=el.value, pos=el.selectionStart==null?v.length:el.selectionStart;
+  const before=v.slice(0,pos).replace(/[^0-9]/g,'').length, nv=_ovmNotifyPhoneLive(v);
+  if(nv===v) return; el.value=nv;
+  let k=0, c=0; while(c<nv.length&&k<before){ if(/[0-9]/.test(nv[c])) k++; c++; }
+  try{ el.setSelectionRange(c,c); }catch(_){}
+}
 async function _ovmNotifyLoad(advId){
   _ovmNotifyState={advId,loading:true,err:'',settings:null,recent:[],templateReady:false,sweepOn:false,busy:false,msg:'',
     works:(STATE.mapTabs||[]).filter(t=>t.advertiserId===advId&&!t.finished).map(t=>({sheetId:t.sheetId,tabName:String(t.tabName||'')}))};
@@ -22280,13 +22290,13 @@ function _ovmNotifyHtml(a){
       <div class="add">
         <label for="ovmNtPhone">기본 번호</label>
         <div class="linkhint" style="min-height:0;margin:0 0 6px">작업별 번호가 없는 작업은 이 번호로 갑니다</div>
-        <div class="linkrow"><input id="ovmNtPhone" inputmode="tel" autocomplete="off" placeholder="010-0000-0000" value="${esc(_ovmNotifyFmtPhone(st.phone))}" style="font-family:inherit;font-size:13px">
+        <div class="linkrow"><input id="ovmNtPhone" inputmode="tel" autocomplete="off" maxlength="13" oninput="_ovmNotifyPhoneInput(this)" placeholder="010-0000-0000" value="${esc(_ovmNotifyFmtPhone(st.phone))}" style="font-family:inherit;font-size:13px">
           <button class="btn xs pri" id="ovmNtSave" onclick="_ovmNotifySave()">저장</button></div>
         <div class="linkhint" id="ovmNtMsg" style="min-height:18px">${esc(S.msg||'')}</div>
       </div></div>
     ${S.worksFromServer?`<div class="sect"><div class="st">작업별 받는 사람 <span class="sthint">작업마다 다른 담당자에게 보낼 때만 넣으세요</span></div>
       ${works.length?works.map((w,i)=>`<div class="own" style="flex-wrap:wrap;gap:8px 11px"><div class="info" style="flex:1 1 100%"><b>${esc(w.title||w.tabName)}</b><span>${esc(_ovmNotifyWhere(w.effective))}</span></div>
-        <div class="linkrow" style="flex:1 1 100%;margin:0"><input data-ntw="${i}" data-saved="${esc(_ovmNotifyFmtPhone(w.phone))}" inputmode="tel" autocomplete="off" aria-label="${esc(w.title||w.tabName)} 받는 번호" placeholder="기본 번호로 보냄" value="${esc(_ovmNotifyFmtPhone(w.phone))}" style="font-family:inherit;font-size:13px;min-width:0">
+        <div class="linkrow" style="flex:1 1 100%;margin:0"><input data-ntw="${i}" data-saved="${esc(_ovmNotifyFmtPhone(w.phone))}" inputmode="tel" autocomplete="off" maxlength="13" oninput="_ovmNotifyPhoneInput(this)" aria-label="${esc(w.title||w.tabName)} 받는 번호" placeholder="기본 번호로 보냄" value="${esc(_ovmNotifyFmtPhone(w.phone))}" style="font-family:inherit;font-size:13px;min-width:0">
           <button class="btn xs" onclick="_ovmNotifyWorkSave(${i})">저장</button></div></div>`).join('')
         :`<div class="empty" style="padding:14px">이 업체에 연결된 열린 작업이 없습니다.</div>`}
       <div class="linkhint" id="ovmNtWMsg" style="min-height:18px">${esc(S.wmsg||'')}</div></div>`:''}
@@ -22294,7 +22304,7 @@ function _ovmNotifyHtml(a){
       <div class="add">
         ${works.length?`<label for="ovmNtWork">작업</label><select id="ovmNtWork">${wopts}</select>
         <label for="ovmNtTestPhone" style="margin-top:8px">받을 번호</label>
-        <div class="linkrow"><input id="ovmNtTestPhone" inputmode="tel" autocomplete="off" placeholder="010-0000-0000" style="font-family:inherit;font-size:13px">
+        <div class="linkrow"><input id="ovmNtTestPhone" inputmode="tel" autocomplete="off" maxlength="13" oninput="_ovmNotifyPhoneInput(this)" placeholder="010-0000-0000" style="font-family:inherit;font-size:13px">
           <button class="btn xs" id="ovmNtTest" onclick="_ovmNotifyTest()">시험 발송</button></div>
         <div class="linkhint" style="min-height:18px">이 업체의 접속 링크가 담긴 알림톡이 실제로 발송되며, 받은 버튼을 누르면 고른 작업이 바로 열립니다. 본인 번호만 넣으세요.</div>`
         :`<div class="empty" style="padding:14px">이 업체에 연결된 작업이 없습니다.</div>`}
