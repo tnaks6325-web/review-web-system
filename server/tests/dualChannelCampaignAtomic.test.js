@@ -57,7 +57,7 @@ async function setup() {
  const body={title:'local dual',source_system:'inadd_intranet',source_review_order_id:'source_local',source_revision:1,idempotency_key:'source_local:1:a',product_options_json:JSON.stringify([product()]),work_kind:'review',recruit_count:3,daily_count:1,pay_amount:57000,skip_weekends:false,purchase_channel:'네이버+쿠팡',inflow_type:'link'};
  const intakeResult=await call(intake,body);assert.equal(intakeResult.statusCode,200,JSON.stringify(intakeResult.body));
  const wo=intakeResult.body.data;
- const campaignBody={...require('../src/utils/woCampaignPrefill.generated')._woCampaignPrefill(wo),title:'local campaign',status:'draft',review_type_mix:[],delivery_type_mix:[],delivery_review_fee_mix:[],source_work_order_id:wo.id,channel:'네이버+쿠팡',recruit_total:3,daily_limit:1,work_kind:'review',required_delivery_memo:'문앞',work_detail:{dualChannelProduct:product(),other:'keep'}};
+ const campaignBody={...require('../src/utils/woCampaignPrefill.generated')._woCampaignPrefill(wo),title:'local campaign',status:'draft',participation_mode:true,review_type_mix:[],delivery_type_mix:[],delivery_review_fee_mix:[],source_work_order_id:wo.id,channel:'네이버+쿠팡',recruit_total:3,daily_limit:1,work_kind:'review',required_delivery_memo:'문앞',work_detail:{dualChannelProduct:product(),other:'keep'}};
  return {pg,calls,call,orders,campaigns,wo,body,campaignBody,close:async()=>{quota.syncCampaignRecruitTotalInTx=previousQuota;pool.query=originals.query;pool.connect=originals.connect;runtime.__setReadinessForTest(null);await pg.close()}};
 }
 test('actual campaign create saves body conditions quota link snapshot and outbox in one transaction', async()=>{
