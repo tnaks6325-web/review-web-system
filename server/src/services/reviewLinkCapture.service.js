@@ -470,6 +470,71 @@ async function evidenceForRow(db, { sheetId, tabName, rowIndex, fileId } = {}) {
   } catch (_) { return null; }
 }
 
+/* ═══ 작업표 「리뷰링크」 칸 (결정 503) — 영수증·예약 작업표의 줄마다 리뷰어가 낸 리뷰 링크를 읽어 보여 준다 ═══
+   ★ 읽기 전용 · 저장 0 · 마이그레이션 0 — `review_link_checks` 가 단일 출처(복사본을 만들지 않는다 → 재확인·정정과 갈리지 않는다).
+   ★ 어느 기록인가 = `evidenceForRow` 와 같은 규칙: 그 줄의 **가장 최근 리뷰 사진 제출 시각 이전**의 가장 최근 확인.
+     (줄마다 따로 부르면 N+1 이라 한 번에 묶는다.) 다른 점 하나 = 줄을 **지금 잡고 있는 신청**(상태 submitted)의 기록만 — 줄이 재배정돼도 앞사람 링크가 새 사람 줄에 붙지 않는다.
+   ★ 보이는 state = ok · review 뿐. reject(자동 반려) · unavailable(비공개라 사진으로 제출) 은 빈칸 — 「링크를 낸 적이 없는 줄」과 「링크가 있는 줄」을 섞지 않는다. */
+const REVIEW_LINK_HOSTS = new Set(['naver.me', 'm.place.naver.com', 'place.naver.com', 'pcmap.place.naver.com', 'map.naver.com', 'm.map.naver.com']);
+/** 사람에게 보여 주고 엑셀·화면 링크로 쓸 수 있는 주소만 통과 — http(s) · 네이버 허용 호스트 · 로그인 정보·공백·따옴표·꺾쇠 없음 · 수식 시작(= + - @) 불가(http 로 시작해야 하므로 자연히 막힌다). 아니면 ''. */
+function safeReviewUrl(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s || s.length > 500 || /[\s\u0000-\u001f"'<>\\`]/.test(s)) return '';
+  let u;
+  try { u = new URL(s); } catch (_) { return ''; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+  if (u.username || u.password || u.port) return '';
+  if (!REVIEW_LINK_HOSTS.has(u.hostname.toLowerCase())) return '';
+  return s;
+}
+/** 확인 기록 한 줄 → 작업표에 보일 {url, state}. ok·review 만 · 리뷰어가 낸 공유 링크(link) 우선 → 없거나 허용 밖이면 final_url · 둘 다 안 되면 null. */
+function pickRowLink(rec) {
+  if (!rec || (rec.state !== 'ok' && rec.state !== 'review')) return null;
+  const url = safeReviewUrl(rec.link) || safeReviewUrl(rec.final_url);
+  return url ? { url, state: rec.state } : null;
+}
+/**
+ * 한 작업표의 줄별 리뷰 링크 — 쿼리 2번(해당 탭 판정 + 묶음 조회).
+ *   null = 영수증·예약 작업표가 아니거나 판정을 못 했다(칸을 싣지 않는다 = 종전 표)
+ *   {bySeq: Map(줄 번호 → {url, state}), unavailable} = 칸을 싣는다 · 묶음 조회가 실패하면 unavailable=true + 빈 Map(작업표는 정상 · 칸만 빈다)
+ * 던지지 않는다.
+ */
+async function reviewLinksForTab(db, { sheetId, tabName } = {}) {
+  if (!sheetId || !tabName) return null;
+  try {
+    const { rows } = await db.query(
+      `SELECT (EXISTS (SELECT 1 FROM receipt_pool WHERE sheet_id = $1 AND tab_name = $2)
+            OR EXISTS (SELECT 1 FROM booking_slots WHERE sheet_id = $1 AND tab_name = $2)) AS applies`, [sheetId, tabName]);
+    if (!rows[0] || rows[0].applies !== true) return null;
+  } catch (_) { return null; }
+  const bySeq = new Map();
+  try {
+    const { rows } = await db.query(
+      `SELECT sl.seq, c.state, c.link, c.final_url
+         FROM (SELECT p.seq, p.id AS slot_id, 'receipt'::text AS kind FROM receipt_pool p
+                WHERE p.sheet_id = $1 AND p.tab_name = $2 AND p.seq IS NOT NULL
+               UNION ALL
+               SELECT b.seq, b.id, 'booking'::text FROM booking_slots b
+                WHERE b.sheet_id = $1 AND b.tab_name = $2 AND b.seq IS NOT NULL) sl
+         JOIN (SELECT row_index, MAX(uploaded_at) AS up FROM review_submissions
+                WHERE sheet_id = $1 AND tab_name = $2 AND slot_key = 'review' AND row_index IS NOT NULL
+                GROUP BY row_index) f ON f.row_index = sl.seq
+         JOIN LATERAL (
+              SELECT k.state, k.link, k.final_url
+                FROM review_link_checks k
+                JOIN campaign_applications ca ON ca.id = k.application_id AND ca.status = 'submitted'
+                 AND ((sl.kind = 'receipt' AND ca.receipt_pool_id = sl.slot_id) OR (sl.kind = 'booking' AND ca.booking_slot_id = sl.slot_id))
+               WHERE k.sheet_id = $1 AND k.tab_name = $2 AND k.row_index = sl.seq
+                 AND k.created_at <= COALESCE(f.up, 'infinity'::timestamptz)
+               ORDER BY k.id DESC LIMIT 1) c ON TRUE`, [sheetId, tabName]);
+    for (const r of rows) {
+      const pick = pickRowLink(r);
+      if (pick) bySeq.set(Number(r.seq), pick);
+    }
+  } catch (_) { return { bySeq: new Map(), unavailable: true }; }
+  return { bySeq, unavailable: false };
+}
+
 /** 「자동 반려됨」 대상 조건 — 목록과 건수가 **같은 식**을 쓴다(둘이 어긋나면 칩 숫자와 카드 수가 갈린다). null = 담당 탭 0개(0건). */
 function _rejectScope({ sheetId, tabName, tabs } = {}) {
   const where = [], params = [];
@@ -534,6 +599,6 @@ async function captureImage(db, id) {
 module.exports = {
   SETTING_KEY, WORKER_DEADLINE_MS, WORKER_FETCH_TIMEOUT_MS, REJECTS_FOR_PHOTO, PER_APP_PER_HOUR, MAX_CONCURRENT, BLOCK_COOLDOWN_MS,
   configured, parseSwitch, readSwitch, normalizeLink, compareStore, storeVerdict, methodOf, fmtVisit, judge,
-  callWorker, checkLink, expectedPlaceFor, detailView, rejectCount, staffText, evidenceForRow, listRejectCards, countRejectCards, rejectListSummary, recordCheck, captureImage,
+  callWorker, checkLink, expectedPlaceFor, detailView, rejectCount, staffText, evidenceForRow, safeReviewUrl, pickRowLink, reviewLinksForTab, listRejectCards, countRejectCards, rejectListSummary, recordCheck, captureImage,
   _resetForTest,
 };
