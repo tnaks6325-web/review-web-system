@@ -295,9 +295,9 @@ function cancelWorld() {
   Object.assign(w, { escHtml: s => String(s), showToast() {}, getSavedUser: () => ({ phone8: '20000001', name: '가짜' }), loadReviewList() {}, API_BASE_URL: 'http://x' });
   const start = HOME.indexOf('let _pcReason'); const end = HOME.indexOf('/* ═══ 참여상품 정보 팝업 → 1:1 문의');
   assert.ok(start > 0 && end > start, '취소 창 함수 묶음을 찾아야 한다');
-  vm.runInContext('var _partInfoBriefSeq = 0, _partInfoCoord = { sheetId: "s", tabName: "t", rowIndex: 3 }, _partInfoCoordLabel = "가짜 상품",' +
+  vm.runInContext('var _partInfoBriefSeq = 0, _partInfoSheetHold = null, _partInfoCaptureHold = null, _partInfoCoord = { sheetId: "s", tabName: "t", rowIndex: 3 }, _partInfoCoordLabel = "가짜 상품",' +
     ' _partInfoCancelable = { ok: true, reasons: [{ key: "r1", label: "사정" }] };\n' +
-    ['_rhSheetOpened', '_rhSheetClosed', 'closePartInfo'].map(n => fnSrc(HOME, n)).join('\n') + '\n' + HOME.slice(start, end), w);
+    ['_rhSheetOpened', '_rhSheetClosed', '_rhReleaseHold', 'closePartInfo'].map(n => fnSrc(HOME, n)).join('\n') + '\n' + HOME.slice(start, end), w);
   const pc = () => els.pcOvl && els.pcOvl.style.display === 'flex';
   const part = () => els.partInfoOvl.classList.contains('on');
   const openPart = () => { els.partInfoOvl.classList.add('on'); w._rhSheetOpened('partInfo', w.closePartInfo); };   // openPartInfoSheet 의 여는 줄과 같다
