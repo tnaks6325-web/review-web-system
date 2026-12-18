@@ -7309,6 +7309,8 @@ async function tabTodayProgress(db, { sheetId, tabName } = {}) {
     ]);
 
     let quota = 0, done = 0, holds = 0, state = null, stateReason = null;
+    // ★ 결정 507 — 영수증 공고는 표 세기가 「참여일자」 칸을 못 읽어 늘 0 → 판정의 오늘 참여 수를 보인다(카드와 같은 도우미)
+    let receiptPoolMax = null, receiptSum = null;
     // 재발행 공고가 같은 탭을 공유하면 표의 채움 수는 탭 전체 값이다. 개별 공고에 그대로
     // 적용하지 않고, 각 공고의 일일 정원을 합친 공유 정원과 전체 신청·홀드로 판정한다.
     const rawByCampaign = new Map();
@@ -7333,6 +7335,13 @@ async function tabTodayProgress(db, { sheetId, tabName } = {}) {
           tableTodayActiveHolds: sharedHolds,
         };
       const st = computeCampaignState(r, counts, now, schedMap ? scheduleFor(schedMap, r) : null);
+      const _cs = require('./campaignState.service');
+      const _rs = _cs.receiptShownTodayFilled(counts, st);
+      // 일정을 쓰는 영수증 공고의 수는 오더 전체 값이라 공고끼리 더하지 않는다(겹쳐 셈 방지) · 아니면 공고별 신청 수라 더한다
+      if (_rs != null) {
+        if (_cs.receiptTodayIsPoolTotal(counts)) receiptPoolMax = Math.max(receiptPoolMax == null ? 0 : receiptPoolMax, _rs);
+        else receiptSum = (receiptSum || 0) + _rs;
+      }
       quota = base.sheetFilled == null
         ? quota + (Number(st.dailyQuota) || 0)
         : Math.max(quota, Number(st.dailyQuota) || 0);
@@ -7343,7 +7352,9 @@ async function tabTodayProgress(db, { sheetId, tabName } = {}) {
     }
     // ★ `done`(공고를 거쳐 오늘 확정된 수)의 의미는 **그대로 둔다** — 화면은 `sheetFilled` 를
     //   우선 표시하되 툴팁에서 둘의 차이를 말한다(지각 미확정·수기 입력이 조용히 숨지 않게).
-    return { ...base, quota, done, holds, campaignCount: live.length, state, stateReason };
+    // 오더 전체 값(일정)이 있으면 그것이 같은 묶음의 모든 신청을 이미 담는다 — 공고별 값과 더하지 않는다.
+    const receiptShown = receiptPoolMax != null ? Math.max(receiptPoolMax, receiptSum || 0) : receiptSum;
+    return { ...base, ...(receiptShown != null ? { sheetFilled: receiptShown } : {}), quota, done, holds, campaignCount: live.length, state, stateReason };
   } catch (err) {
     // fail-soft: "모른다"로 돌려주고 화면이 그렇게 말한다(0/0 으로 위장하면 "오늘 할 일 없음"으로 읽힌다).
     logger.warn(`[trackB] tabTodayProgress 실패(참여현황 표기 없이 계속): ${err.message}`);

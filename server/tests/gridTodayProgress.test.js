@@ -133,6 +133,55 @@ const CNT = (id, o) => Object.assign({
   r = await call();
   t('조회 실패 → throw 없이 ok:false (0/0 으로 위장하지 않는다)', r.ok === false && r.quota === null);
 
+  // ── ⑧ 결정 507 — 영수증리뷰 공고는 표의 「참여일자」 칸을 날짜로 세지 못해(review_index.start_date 비어 있음)
+  //    표 기준 숫자가 늘 0 이었다(12/18 뿌리공스 2건: 오늘 5명 참여·오늘 마감인데 「오늘 모집 0/5」).
+  //    영수증 공고는 마감 판정과 같은 숫자(todayCount)를 보여 준다 — 판정 사본을 만들지 않는다.
+  const CS = require('../src/services/campaignState.service');
+  const _origFetch = CS.fetchCampaignCounts;
+  const withReceiptFree = (free) => {
+    CS.fetchCampaignCounts = async (...a) => {
+      const m = await _origFetch(...a);
+      for (const v of m.values()) v.receiptFree = free;
+      return m;
+    };
+  };
+  withReceiptFree(2);
+  stub({ camps: [CAMP({ daily_limit: 67, recruit_total: 67 })], counts: [CNT('c1', { today_submitted: 5 })] });
+  r = await call();
+  t('★ 영수증 공고: 표에서 0줄로 세져도 오늘 참여 5명을 보여 준다(마감 판정과 같은 숫자)',
+    r.ok === true && r.sheetFilled === 5 && r.quota === 7, JSON.stringify(r));
+  withReceiptFree(0);
+  stub({ camps: [CAMP({ daily_limit: 67, recruit_total: 67 })], counts: [CNT('c1', { today_submitted: 5 })] });
+  r = await call();
+  t('★ 영수증 공고 오늘 마감(남은 영수증 0)이어도 오늘 참여 5명', r.sheetFilled === 5, JSON.stringify(r));
+  CS.fetchCampaignCounts = _origFetch;
+  // ★ 일정(오더 단위 takenToday)이 있는 영수증 공고 둘이 같은 탭이면 같은 3명을 두 번 세지 않는다(Codex 리뷰 P2).
+  {
+    const todayIso = CS.kstTodayStr(new Date());
+    CS.fetchCampaignCounts = async (...a) => {
+      const m = await _origFetch(...a);
+      for (const v of m.values()) { v.receiptFree = 2; v.receiptSchedule = { list: [{ date: todayIso, count: 5 }], today: todayIso, takenToday: 3 }; }
+      return m;
+    };
+    stub({ camps: [CAMP({ id: 'c1' }), CAMP({ id: 'c2' })], counts: [CNT('c1', { today_submitted: 2 }), CNT('c2', { today_submitted: 1 })] });
+    r = await call();
+    t('★ 일정 영수증 공고 둘(오더 전체 3명) → 툴바 3명(6 아님)', r.sheetFilled === 3, JSON.stringify(r));
+    t('판정 도우미: 일정 사용 = 오더 전체 값', CS.receiptTodayIsPoolTotal({ receiptFree: 1, receiptSchedule: { list: [{ date: todayIso, count: 5 }], takenToday: 3 } }) === true
+      && CS.receiptTodayIsPoolTotal({ receiptFree: 1 }) === false && CS.receiptTodayIsPoolTotal({ receiptFree: 1, receiptSchedule: { unknown: true } }) === false);
+    CS.fetchCampaignCounts = _origFetch;
+  }
+  stub({ camps: [CAMP()], counts: [CNT('c1', { today_submitted: 12 })] });
+  r = await call();
+  t('★ 영수증 아닌 공고 = 종전 그대로(표 기준 숫자 · 여기선 0줄)', r.sheetFilled === 0, JSON.stringify(r));
+
+  t('판정 도우미: 영수증 공고면 todayCount', CS.receiptShownTodayFilled({ receiptFree: 1 }, { todayCount: 5 }) === 5);
+  t('판정 도우미: 영수증 아님 = null(종전 표 기준 유지)', CS.receiptShownTodayFilled({}, { todayCount: 5 }) === null
+    && CS.receiptShownTodayFilled(null, { todayCount: 5 }) === null);
+  t('판정 도우미: 남은 영수증 조회 실패(null) = 영수증으로 보지 않음(종전)', CS.receiptShownTodayFilled({ receiptFree: null }, { todayCount: 5 }) === null);
+  const ROUTES_SRC = S('src/routes/campaign.routes.js');
+  t('★ 모집공고 목록(리뷰어·관리자 카드 공용)이 같은 도우미를 부른다',
+    (ROUTES_SRC.match(/receiptShownTodayFilled\(/g) || []).length >= 2, 'routes 호출 수');
+
   /* ══ 2) 배선 · 노출 범위 ══════════════════════════════════════════════════ */
   console.log('\n2) workdeskTab 배선 · 노출 범위');
   const wdBlock = SVC_SRC.slice(SVC_SRC.indexOf('async function workdeskTab('), SVC_SRC.indexOf('function tabTodayProgress') > 0 ? SVC_SRC.length : undefined);

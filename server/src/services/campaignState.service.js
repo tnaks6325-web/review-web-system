@@ -306,6 +306,28 @@ function receiptIgnoresPlans(counts) {
   return !!counts && typeof counts.receiptFree === 'number' && Number.isFinite(counts.receiptFree);
 }
 
+/** 결정 507 — 화면 「오늘 모집」의 표 기준 숫자(카드 todayFilled · 작업보드 툴바 sheetFilled)를 영수증 공고에선 무엇으로 보이나.
+ *  표 세기(tabFilled — review_index.start_date)는 영수증 작업표의 날짜 칸 「참여일자」를 날짜로 읽지 않아 늘 0 이다.
+ *  영수증 공고는 마감 판정이 쓰는 오늘 참여 수(computeCampaignState 의 todayCount)를 그대로 보여 준다(판정 사본 0).
+ *  @returns {number|null} 영수증 공고면 그 수, 아니면 null(= 종전 표 기준 그대로 · 남은 영수증 조회 실패도 null) */
+function receiptShownTodayFilled(counts, st) {
+  if (!receiptIgnoresPlans(counts) || !st) return null;
+  const n = Number(st.todayCount);
+  return Number.isFinite(n) ? Math.max(0, n) : null;
+}
+
+/** 결정 485 — 영수증 참여 일정이 판정에 쓰이는가(computeCampaignState 의 rscOk 와 같은 판정 · 사본 0). */
+function receiptScheduleUsable(rsc) {
+  return !!(rsc && !rsc.unknown && Array.isArray(rsc.list) && rsc.list.length);
+}
+
+/** 결정 507 — 이 영수증 공고의 todayCount 가 **오더(영수증 묶음) 전체**의 오늘 참여 수인가.
+ *  일정이 쓰이면 todayCount = 일정 takenToday(오더 단위 · 같은 묶음의 공고들이 같은 값을 받는다) → 여러 공고를 더하면 겹쳐 센다.
+ *  일정이 없으면 todayCount = 그 공고의 신청 수라 더해야 맞다. */
+function receiptTodayIsPoolTotal(counts) {
+  return receiptIgnoresPlans(counts) && receiptScheduleUsable(counts.receiptSchedule);
+}
+
 /** 그날의 명시 조절값(없으면 null) — dailyQuota 와 computeCampaignState 표시 재료가
  *  **같은 판정**을 쓴다(사본을 두면 정원과 표시가 갈린다). 킬스위치도 여기서 함께 판정. */
 function planOverrideFor(plans, dateStr) {
@@ -532,7 +554,7 @@ function computeCampaignState(c, counts, now = new Date(), schedule = null) {
        여기서 읽는 것은 오더 계약의 일정 하나뿐이고(참여일자 칸·작업표·날짜별 계획·오늘 채움은 위에서 비운 그대로 · 시트 일정도 아래에서 비운다),
        그날 참여 수는 영수증 표 참여일 + 살아 있는 신청(receiptTakenSql)이다. 일정이 없으면(receiptSchedule 없음) 종전 분기 그대로. */
   const rsc = isReceipt && counts.receiptSchedule ? counts.receiptSchedule : null;
-  const rscOk = !!(rsc && !rsc.unknown && Array.isArray(rsc.list) && rsc.list.length);
+  const rscOk = receiptScheduleUsable(rsc);
   if (rsc) schedule = null;
   if (isBooking) {
     counts = { ...counts, plans: null, tableTodayFilled: undefined, tableTodayQuota: undefined,
@@ -2289,6 +2311,8 @@ module.exports = {
   qnaIgnoresPlans,   // 결정 379 — Q&A 공고는 날짜별 계획을 판정에 쓰지 않는다
   bookingIgnoresPlans,   // 결정 409 — 예약 공고는 남은 자리 합 하나로 연다/닫는다
   receiptIgnoresPlans,   // 결정 434 — 영수증 공고는 남은 영수증 수 하나로 연다/닫는다
+  receiptShownTodayFilled,   // 결정 507 — 영수증 공고의 「오늘 모집」 표시 숫자 = 판정의 오늘 참여 수
+  receiptTodayIsPoolTotal,   // 결정 507 — 그 수가 오더 전체 값(일정 사용)이라 여러 공고에서 더하면 안 되는가
   __resetCarryCacheForTest,
   __resetPlanCacheForTest,
   TABLE_QUOTA_MODE,
