@@ -85,6 +85,7 @@ const REQUIRED_SCHEMA = [
   ['recruit_campaigns', 'shipping_fee'],
   ['recruit_campaigns', 'agreed_coupon'],
   ['recruit_campaigns', 'classify_candidates'],     // 225 — 공고별 분류 후보(결정 383 · 공고 창 저장·작업보드 「분류」 칸·제출 뒤 자동 분류)
+  ['recruit_campaigns', 'min_blog_grade'],          // 245 — 블로그 공고 최소 등급(결정 508 · 공고 저장 직후 별도 UPDATE·참여 관리 큐가 읽는다 — 없으면 미달 표시가 조용히 꺼진다)
   ['order_submissions', 'rule_flags'],              // 187 — 바로 구매 규칙 위반 표시(작업보드·공고 카드·참여 관리 읽기)
   ['reviewers', 'kakao_id'],                       // 170 — 리뷰어 가입 INSERT·내정보 저장(없으면 가입 전면 42703)
   ['reviewers', 'shopping_id'],                    // 147 — 명의별 공통 쇼핑 아이디(본인)

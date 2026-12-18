@@ -27,7 +27,7 @@ const stSrc = read('server/src/services/campaignState.service.js');
 const ldo = stSrc.slice(stSrc.indexOf('async function _loadLinkedOrderCounts'), stSrc.indexOf('async function loadDirectOrderCounts'));
 assert.ok(!/direct_orders|is_direct/.test(ldo), '참여 게이트 주문 집계(_loadLinkedOrderCounts)는 무접촉');
 assert.ok(/totalConfirmed: cnt\.submittedAll,/.test(routes), '종전 칸(공고 참여만)은 호환용으로 유지');
-assert.ok(/options, sheetInfo, directSummary \}\)/.test(routes) && /optionDirectOrderStats\(pool, id\)/.test(routes), '참여 관리 요약');
+assert.ok(/options, sheetInfo, directSummary(?:, minBlogGrade)? \}\)/.test(routes) && /optionDirectOrderStats\(pool, id\)/.test(routes), '참여 관리 요약');
 assert.ok(/let byOpt = null;\s*if \(stats\)/.test(routes), '상품별 조회 실패는 null(모름) — 0 으로 꾸미지 않음');
 const plan = read('server/src/services/campaignPlan.service.js');
 assert.ok(/\[today\]: Math\.max\(plannerByDateSubmitted\[today\] \|\| 0, c\.today\)/.test(plan), '시트 작업: 누적과 오늘 칸을 함께 올린다');
