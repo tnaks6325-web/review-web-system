@@ -3944,6 +3944,12 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
     if (cash_receipt_required === true && await receiptPoolSvc.cashReceiptBlocked(pool, { workKind: work_kind, sheetId: linked_sheet_id, tabName: linked_tab_name })) {
       return res.status(409).json({ ok: false, code: receiptPoolSvc.CASH_RECEIPT_BLOCK.code, error: receiptPoolSvc.CASH_RECEIPT_BLOCK.message });
     }
+    // ★★ 결정 505(완화 금지) — 옛 방식(참여형 아님) 공고는 새로 만들지 않는다(쓰기 전 거절). 결정 470 이 옛 방식 공고의 신청을 410 으로 걷은 뒤
+    //   옛 방식 공고는 아무도 신청 못 하는 막다른 길이다. 화면(workdesk 발행 창)은 신규를 항상 participation_mode:true 로 보낸다 —
+    //   빠뜨리거나 false 로 오는 직접 호출은 "참여형으로 바꿔 저장"하지 않고 거절한다(조용히 바꾸면 보낸 사람이 모른다). 판정은 저장과 같은 `=== true`.
+    if (participation_mode !== true) {
+      return res.status(400).json({ ok: false, code: 'legacy_create_removed', error: '이제 참여형 공고만 만들 수 있어요. 참여형으로 다시 만들어 주세요.' });
+    }
     if (start_date && !/^\d{4}-\d{2}-\d{2}$/.test(String(start_date))) {
       return res.status(400).json({ ok: false, error: '시작일 형식이 올바르지 않습니다. (YYYY-MM-DD)' });
     }
@@ -4359,6 +4365,15 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
 
     // ★★ 결정 404(완화 금지) — 공고 종류를 아직 준비 안 된 종류(네이버예약리뷰)로 바꾸지 않는다(보냈을 때만 · 쓰기 전 거절).
     if (work_kind !== undefined && work_kind !== null && !isWorkKindReady(work_kind)) return res.status(409).json(workKindNotReadyBody(work_kind));
+    // ★★ 결정 505(완화 금지) — 지금 참여형인 공고를 옛 방식으로 되돌리지 않는다(쓰기 전 거절). 아래 UPDATE 는 `participation_mode = COALESCE($20, …)` 이고
+    //   $20 은 `=== true` 라서 true 가 아닌 값(false·"false"·0·"true" 글자…)은 전부 「옛 방식으로 바꿔라」다. undefined·null = 지금 값 유지(그대로 통과 —
+    //   옛 방식 공고 수정·화면의 보존 저장 preserveLegacyCampaign). 이미 옛 방식인 공고·없는 공고는 걸지 않는다(바뀌는 것 없음 · 404 는 종전 흐름).
+    if (participation_mode !== undefined && participation_mode !== null && participation_mode !== true) {
+      const { rows: _pmCur } = await pool.query('SELECT participation_mode FROM recruit_campaigns WHERE id = $1', [id]);
+      if (_pmCur[0] && _pmCur[0].participation_mode === true) {
+        return res.status(400).json({ ok: false, code: 'legacy_demote_blocked', error: '참여형 공고는 옛 방식으로 되돌릴 수 없어요. 이 공고는 참여형으로 그대로 두세요.' });
+      }
+    }
     // ★★ 결정 438(Q8 ①) — 수정으로도 영수증리뷰 공고에 현금영수증을 켜지 않는다(켜는 값을 보냈을 때만 · 공고의 종류·연결 탭은 저장된 값 기준 · 쓰기 전 거절).
     if (cash_receipt_required === true) {
       const { rows: _crb } = await pool.query('SELECT work_kind, linked_sheet_id, linked_tab_name FROM recruit_campaigns WHERE id = $1', [id]);

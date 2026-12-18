@@ -55,7 +55,7 @@ function run(body) {
     handler({ body, admin: { name: '테스트', role: 'admin' }, query: {}, params: {} }, res, (err) => resolve({ status: 'next', err }));
   });
 }
-const base = { title: '10/14 테스트 공고', status: 'draft' };
+const base = { title: '10/14 테스트 공고', status: 'draft', participation_mode: true };   // 결정 505 — 새 공고는 참여형만 만들어진다(이 시험의 주제는 오더 하나 = 공고 하나 · 의미 불변)
 
 (async () => {
   console.log('\n[A] 같은 오더로 살아 있는 공고가 있으면 만들지 않는다');
