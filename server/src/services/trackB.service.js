@@ -4491,6 +4491,13 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
     try { reviewLinks = await require('./reviewLinkCapture.service').reviewLinksForTab(db, { sheetId, tabName }); }
     catch (_) { reviewLinks = null; }
   }
+  /* ★ 결정 511 — 포토사진 분배: 「포토사진」 칸 + 「사진 부족/미배정」 칩(내부 화면만 · 읽기 전용 · 시트에 쓰지 않는다).
+     사진 사용이 꺼진 작업·스위치 꺼짐·판정 실패 = null → 칸·칩을 싣지 않는다(종전 표 · 응답 바이트 불변). 조회는 한 번에 묶어(N+1 금지). */
+  let photoSt = null;
+  if (showEdits && !archived) {
+    try { const _ps = await require('./photoBundle.service').tabStatus(null, sheetId, tabName); if (_ps && _ps.enabled) photoSt = _ps; }
+    catch (_) { photoSt = null; }
+  }
   /* 결정 422 — 예약리뷰 자리 줄의 리뷰마감일(자리표 단일 출처 · 줄 번호 → YYYY-MM-DD). 내부 작업보드만 읽는다.
      ★ 표시만이라 조회 실패(표 없음 포함)는 표를 막지 않는다 — 「마감 지남」 없이 종전 표(경고만 남김). */
   let bookingDeadlines = null, bookingOverdueCount = 0;
@@ -4626,6 +4633,7 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
       const lk = reviewLinks.bySeq.get(Number(syn.seq));
       if (lk) { syn.reviewLink = lk.url; if (lk.state === 'review') syn.reviewLinkReview = true; }
     }
+    if (photoSt) { const _pr = photoSt.rows[Number(syn.seq)]; if (_pr) syn.photoState = _pr; }   // 결정 511 — 상태가 있는 줄에만 키를 싣는다(없으면 종전 줄과 같다)
     // 광고주(외부)는 phone8 + 이름·수취인(PII)까지 마스킹. AE/관리자(내부)는 전체.
     if (maskPII) { syn.phone8 = _mask(syn.phone8); syn.name = _maskName(syn.name); syn.recipient = _maskName(syn.recipient); }
     if (showEdits) {
@@ -4877,6 +4885,8 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
     if (showCashReceiptStatus) res.cashReceiptColumn = { key: '__cashReceiptStatus', label: '현영' };
     /* 결정 503 — 영수증·예약 작업표 「리뷰링크」 칸(내부 응답에만 · 업체 응답엔 없다). 값은 줄마다 reviewLink. 조회 실패 = unavailable(칸은 서고 값만 빈다). */
     if (reviewLinks) res.reviewLinkColumn = { key: '__reviewLink', label: '리뷰링크', ...(reviewLinks.unavailable ? { unavailable: true } : {}) };
+    /* 결정 511 — 포토사진 칸(내부 응답에만 · 사진을 쓰는 일반 리뷰 작업에만) + 알림 칩 숫자(사진 부족 N명 · 사진 미배정 N명). */
+    if (photoSt) res.photoColumn = { key: '__photo', label: '포토사진', waiting: photoSt.counts.waiting, shortage: photoSt.counts.shortage, unassigned: photoSt.counts.unassigned };
     /* 결정 420 — 영수증리뷰 탭: 「영수증」 칸(N번)에 직원용 [보기](사진은 인증 통로 GET /workdesk/receipt-image 로만 · 파일 번호는 싣지 않는다).
        내부 응답에만(이 블록 = showEdits) · 판정 실패 = 싣지 않음(버튼 없음 = 종전 표 그대로 · 화면 표시용이라 자동 정리 판정과 달리 fail-open). */
     if (!archived) {

@@ -3509,6 +3509,8 @@ function openSubmitMulti(items) {
   S.files        = [];
   S.filesBySlot  = {};                 // 캡처 슬롯별 파일 (슬롯 모드)
   S.step         = 1;
+  // ★ 결정 511 — 포토사진 분배 카드(받은 사진 · 사진 준비 중 · 직접 찍은 사진). 한 줄 제출에서만 · 모듈이 없거나 서버가 모르면 아무것도 안 그린다.
+  try { if (window.PhotoDist && typeof window.PhotoDist.load === 'function') window.PhotoDist.load(items); } catch (_) {}
 
   // ── 캡처 슬롯 모드 판정 ──
   //   단일 행 + 탭에 다중 캡처 슬롯(capture_slots, 2개 이상)이 설정된 경우만 슬롯 모드.
@@ -3858,7 +3860,7 @@ async function _bfbPress() {
 
 function _renderMultiImageSlots(items) {
   const step2Pane = document.getElementById("step2");
-  const paneCard  = step2Pane.querySelector(".pane-card");
+  const paneCard  = step2Pane.querySelector(":scope > .pane-card");   // ★ 결정 511 — 직계만(2단계 맨 위 사진 카드 자리 #photoDistHost 안의 .pane-card 를 잘못 집지 않게)
 
   // 기존 슬롯 영역 초기화
   let slotsWrap = document.getElementById("mrSlotsWrap");

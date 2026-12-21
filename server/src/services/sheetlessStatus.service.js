@@ -437,6 +437,9 @@ async function _writeCellAndRebuild(db, { sheetId, tabName, rowIndex, header, va
        (리뷰어 제출 · 담당자 [리뷰제출일 기록] · 동시진행 묶음 완료가 모두 여기를 지난다 — 단일 출처 `markReceiptReviewedInTx`).
        영수증 줄이 아니면 0줄 · 실패는 그 도우미가 격리하고 경고만(리뷰 완료를 되돌리지 않는다). */
   if (kind === 'submit') await require('./receiptPool.service').markReceiptReviewedInTx(db, { sheetId, tabName, rowIndex });
+  /* ★★ 결정 511 — 포토사진 분배: 같은 자리에서 그 줄에 배정된 묶음에 「리뷰 냄」을 새긴다 — 이 표시가 있으면 묶음은 돌아가지 않는다(제출 뒤엔 안 돌림).
+       배정 없는 줄(대부분)은 0줄 · 실패는 그 도우미가 격리하고 경고만(리뷰 완료를 되돌리지 않는다). */
+  if (kind === 'submit') await require('./photoBundle.service').markPhotoReviewedInTx(db, { sheetId, tabName, rowIndex });
 
   // ── 장부 재생성 — 이걸 빼면 화면(검색·리뷰내역·홈 통계)에 반영되지 않는다 ──
   if (deferRebuild) return { handled: true, ok: true, deferred: true, column: header, value: nextValue };
