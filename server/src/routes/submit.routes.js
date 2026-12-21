@@ -160,7 +160,7 @@ router.post('/review', async (req, res, next) => {
     }
 
     /* ★★ 결정 511 — 포토사진 분배: 업체 사진이 아직 안 와서 「사진 준비 중」인 줄은 리뷰 제출을 받지 않는다(리뷰어 본인 제출만 —
-       직원 대행 제출은 막다른 길이 없게 통과). 기한이 지났거나(직접 찍은 사진) 사진이 없는 공고·스위치 꺼짐·판정 실패 = 종전 그대로(통과). */
+       직원 대행 제출은 막다른 길이 없게 통과). 기한이 지났거나(텍스트 자율리뷰로 전환) 사진이 없는 공고·스위치 꺼짐·판정 실패 = 종전 그대로(통과). */
     if (reviewerSession) {
       const _pb = await require('../services/photoBundle.service').submitBlock(pool, { sheetId, tabName, rowIndex });
       if (_pb.blocked) return res.status(409).json({ ok: false, retryable: true, code: 'photo_waiting', error: _pb.error });

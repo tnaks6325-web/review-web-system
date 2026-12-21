@@ -213,6 +213,8 @@ const FE = p => fs.readFileSync(path.join(FRONT, p), 'utf8');
     t('기한 지남은 제출 버튼을 잠그지 않는다', w.els.btnSubmit.disabled === false);
   }
 
+  t('★ 리뷰어 카드·직원 화면·서버 안내 어디에도 옛 문구(직접 찍은 사진 · 사진 미배정)가 남지 않았다', ['js/photo-dist-reviewer.js', 'js/photo-bundles.js'].every(f => !/직접 찍은|사진 미배정/.test(FE(f)))
+    && !/직접 찍은|사진 미배정/.test(fs.readFileSync(path.join(SERVER, 'src/services/photoBundle.service.js'), 'utf8')) && !/사진 미배정/.test(FE('workdesk.html')));
   console.log(`\n✅ photoBundleTextFallback — ${pass} 케이스 통과`);
   process.exit(0);
 })().catch(e => { console.error('FAIL', e); process.exit(1); });
