@@ -8,6 +8,12 @@ const { campaignTitlesForTabs } = require('./campaignTitleContext.service');
 const { cashReceiptRequirementsForRows } = require('./cashReceiptContext.service');
 const { cashReceiptSubmissionStates, cashReceiptSubmissionRowKey } = require('./paymentReceiptGate.service');
 const imageEdge = require('./imageEdge.service');
+const { resolveReviewType } = require('../utils/reviewType');
+const { fallbackKey: photoFallbackKey } = require('./photoBundle.service');
+/** 결정 511 — 사진 분배 첨부기한 초과로 텍스트 자율리뷰가 된 줄 키 집합(읽기 실패·스위치 꺼짐 = 빈 집합 = 종전). */
+async function _textFallbackKeys(rows) {
+  try { return await require('./photoBundle.service').textFallbackKeys(pool, rows); } catch (_) { return new Set(); }
+}
 
 /* 결정 354 남은 화면 — 「내 제출 현황」 작은 사진의 빠른 길 서명(t). 이미 이 응답이 내주는 번호에만 붙인다
    (보고 페이지 withThumbs 와 같은 방식 · 무인증 서명 입구를 새로 열지 않는다). 열쇠 없으면 null → 화면은 종전 길. */
@@ -809,6 +815,11 @@ async function searchByName(query, phone8, opts = {}) {
       _rtMap = await reviewTypesForTabs(
         filteredRows.map(r => ({ sheetId: r.sheetId, tabName: r.tabName })));
     } catch (_) { _rtMap = new Map(); }
+    /* ★ 결정 511 — 포토사진 분배: 첨부기한이 지나 「텍스트 자율리뷰」로 전환된 줄은 그 줄의 리뷰 종류가 text(판정은 resolveReviewType 한 곳 · 읽기 실패 = 전환 안 함). */
+    const _fbKeys = await _textFallbackKeys(filteredRows);
+    const _rowRt = (row) => _fbKeys.has(photoFallbackKey(row))
+      ? resolveReviewType({ campaignType: _rtMap.get(`${row.sheetId} ${row.tabName}`) || null, photoFallback: true })
+      : (_rtMap.get(`${row.sheetId} ${row.tabName}`) || null);
 
     /* ★ 체험단 종류(099) — 블로그 작업은 결과물이 포스팅URL 이라 제출 화면이 달라진다.
        리뷰타입과 **같은 배치·같은 fail-soft**(조회 실패 = null = 종전 화면). */
@@ -875,9 +886,9 @@ async function searchByName(query, phone8, opts = {}) {
       captureSlots: effectiveCaptureSlots(
         row.captureSlots,
         row.incomeType,
-        _rtMap.get(`${row.sheetId} ${row.tabName}`) || null,
+        _rowRt(row),
         _crMap.get(cashReceiptSubmissionRowKey(row.sheetId, row.tabName, row.rowIndex)) === true),
-      reviewType:  _rtMap.get(`${row.sheetId} ${row.tabName}`) || null,   // 리뷰어 안내문용
+      reviewType:  _rowRt(row),   // 리뷰어 안내문용
       workKind:    _wkMap.get(`${row.sheetId} ${row.tabName}`) || null,   // 'blog' = 포스팅URL 제출
       submittedSlots: [],   // 아래에서 다중 슬롯 행에 한해 채움
       // ★ 제출완료 행은 행 전체 JSON을 반환하지 않는다(데이터 최소화 — 완료 탭 표시에 불필요)
@@ -1069,6 +1080,11 @@ async function searchByNameFallback(q, p8, SELECT_FIELDS, includeSubmitted) {
     _rtMap = await reviewTypesForTabs(
       filteredRows.map(r => ({ sheetId: r.sheetId, tabName: r.tabName })));
   } catch (_) { _rtMap = new Map(); }
+    /* ★ 결정 511 — 포토사진 분배: 첨부기한이 지나 「텍스트 자율리뷰」로 전환된 줄은 그 줄의 리뷰 종류가 text(판정은 resolveReviewType 한 곳 · 읽기 실패 = 전환 안 함). */
+    const _fbKeys = await _textFallbackKeys(filteredRows);
+    const _rowRt = (row) => _fbKeys.has(photoFallbackKey(row))
+      ? resolveReviewType({ campaignType: _rtMap.get(`${row.sheetId} ${row.tabName}`) || null, photoFallback: true })
+      : (_rtMap.get(`${row.sheetId} ${row.tabName}`) || null);
   let _crMap = new Map();
   try {
     _crMap = await cashReceiptRequirementsForRows(
@@ -1099,9 +1115,9 @@ async function searchByNameFallback(q, p8, SELECT_FIELDS, includeSubmitted) {
     captureSlots: effectiveCaptureSlots(
       row.captureSlots,
       row.incomeType,
-      _rtMap.get(`${row.sheetId} ${row.tabName}`) || null,
+      _rowRt(row),
       _crMap.get(cashReceiptSubmissionRowKey(row.sheetId, row.tabName, row.rowIndex)) === true),
-    reviewType:  _rtMap.get(`${row.sheetId} ${row.tabName}`) || null,
+    reviewType:  _rowRt(row),
     submittedSlots: [],
     // ★ 제출완료 행은 행 전체 JSON 미반환 (본검색과 동일한 데이터 최소화)
     row:         row.isSubmitted ? {} : rowObj,

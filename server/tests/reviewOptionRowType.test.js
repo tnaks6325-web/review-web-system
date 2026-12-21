@@ -94,7 +94,7 @@ console.log('\n② reviewTypeForRow(스텁 pool 실행)');
   ok('2차 검수: 행 우선 유효 리뷰타입으로 형식 판정(_okKinds)',
     /reviewTypeForRow\(\{ sheetId, tabName, rowIndex, strict: true \}\)/.test(inspBody)
     && /catch \(_\) \{ _rowTypeFailed = true; \}/.test(inspBody)
-    && /resolveReviewType\(\{ rowOption: _rowType, campaignType: exp\.reviewType \}\)/.test(inspBody)
+    && /resolveReviewType\(\{ rowOption: _rowType, campaignType: exp\.reviewType, photoFallback: _photoFb \}\)/.test(inspBody)
     && /effReviewType === 'confirm' \? \['review', 'purchase_confirm'\] : \['review'\]/.test(inspBody));
   const diagSrc = readS('routes/diag.routes.js');
   const preBody = diagSrc.slice(diagSrc.indexOf("router.post('/review-precheck'"), diagSrc.indexOf("router.post('/review-upload'"));
