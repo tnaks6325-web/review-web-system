@@ -2303,6 +2303,7 @@
   :is(#wdRevPop,#wdCapPop) .wrp-alt{margin-top:8px;padding-top:7px;border-top:1px dashed var(--line,#e2e8f0);font-size:11px;color:var(--faint,#64748b);display:flex;align-items:center;gap:5px}
   :is(#wdRevPop,#wdCapPop) .wrp-alt input{font:inherit;font-size:11px;padding:2px 4px;border:1px solid var(--line,#e2e8f0);border-radius:6px;background:var(--card,#fff);color:var(--t1,#0f172a)}
   :is(#wdRevPop,#wdCapPop) .wrp-pre{margin-bottom:7px;font-size:11.5px;color:var(--faint,#94a3b8)}
+  :is(#wdRevPop,#wdCapPop) .wrp-blognb{margin-bottom:8px;padding:7px 10px;border:1px solid #fcd34d;background:#fffbeb;color:#92400e;border-radius:9px;font-size:11.5px;line-height:1.5}
   :is(#wdRevPop,#wdCapPop) .wrp-block{margin-bottom:8px;padding:8px 10px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;border-radius:9px;font-size:11.5px;line-height:1.5}
   :is(#wdRevPop,#wdCapPop) .wrp-exist{margin-bottom:9px;padding:9px;border:1px solid var(--line,#e2e8f0);border-radius:10px;background:var(--card2,#f8fafc)}
   :is(#wdRevPop,#wdCapPop) .wrp-exhd{font-size:11.5px;color:var(--t1,#0f172a);margin-bottom:6px}
@@ -12730,6 +12731,14 @@ const _MR_ERR={
   review_file_not_owned:'첨부가 이 줄의 것으로 기록되지 않았습니다 — 다시 붙여넣어 주세요.',
   invalid_review_files:'첨부 파일 정보가 올바르지 않습니다 — 다시 붙여넣어 주세요.',
 };
+/* 결정 512(사용자 확정 2026-12-21) — 블로그체험단 빠른 포스팅 추가금이 있는 작업인데 블로거가 받았어요를 안 눌렀다: 직원 대행 제출은 막지 않고 **추가금 없이** 제출된다.
+   사전 확인(manual-review-precheck)이 준 blogNoBonus 일 때만 말한다 — 확인창은 업로드·제출 **전에** 한 번(취소하면 파일도 안 쌓인다). */
+const _MR_BLOG_NO_BONUS='블로거가 받았어요를 누르지 않아 빠른 포스팅 추가금 없이 제출됩니다';
+function _manualReviewBlogNoBonusOk(){
+  const st=_manualReviewState;
+  if(!st||!(st.pre&&st.pre.ok&&st.pre.blogNoBonus)) return true;
+  return confirm(`${st.row.name||'블로거'} 님의 포스팅을 대신 제출합니다.\n${_MR_BLOG_NO_BONUS}.\n진행할까요?`);
+}
 function _manualReviewErr(code, fallback){
   const k=String(code||'').trim();
   return _MR_ERR[k] || (k?`${fallback||'처리에 실패했습니다.'} (${k})`:(fallback||'처리에 실패했습니다.'));
@@ -12760,6 +12769,7 @@ function _manualReviewRender(){
   box.innerHTML=
     `<div class="wrp-hd"><b>📎 리뷰 대신 제출</b><span class="wrp-who" title="${esc(st.row.name||'')}">${esc(st.row.name||'참여자')}</span></div>`
     + (pre==='loading'?'<div class="wrp-pre">제출 가능 여부를 확인하는 중…</div>':'')
+    + ((pre&&pre.ok&&pre.blogNoBonus)?`<div class="wrp-blognb">${esc(_MR_BLOG_NO_BONUS)}</div>`:'')   // 결정 512 — 블로거가 받았어요를 안 눌렀으면 추가금 없이 나간다(사전 확인이 준 사실)
     + (blocked?`<div class="wrp-block">${esc(_manualReviewErr(pre.error,'지금은 제출할 수 없습니다.'))}</div>`:'')
     + (useExist.length?`<div class="wrp-exist"><div class="wrp-exhd">이미 올라온 리뷰 캡처 <b>${exist.length}장</b>${exist.length>useExist.length?` <small>(최근 ${useExist.length}장으로 처리)</small>`:''}</div>`
         + `<div class="wrp-ths">${useExist.map(f=>`<span class="wrp-th"><img src="${esc(_manualReviewExistUrl(f.fileId))}" alt="" loading="lazy"></span>`).join('')}</div>`
@@ -12842,6 +12852,7 @@ async function _manualReviewSubmitExisting(){
   if(!st||st.saving)return;
   const ids=((st.pre&&st.pre.existing)||[]).slice(-_MR_MAX_FILES).map(f=>f&&f.fileId).filter(Boolean);
   if(!ids.length)return;
+  if(!_manualReviewBlogNoBonusOk())return;
   st.saving=true; st.err=''; _manualReviewRender();
   await _manualReviewFinish(ids);
 }
@@ -12859,6 +12870,7 @@ async function _manualReviewFinish(fileIds){
 async function _manualReviewSubmit(){
   const state=_manualReviewState;
   if(!state||state.saving||!state.files.length)return;
+  if(!_manualReviewBlogNoBonusOk())return;
   state.saving=true; state.err=''; _manualReviewRender();
   let files=[], fileIds=[];
   try{
@@ -13479,7 +13491,16 @@ async function _loadPerm(){
 async function renderOrdersView(){
   $('#viewroot').innerHTML=`<div class="ovwrap"><div id="wohead"></div><div id="wobody"><div class="empty">불러오는 중…</div></div></div>`;
   // 결정 506 — 작업오더 윗줄 뱃지는 이 목록 응답이 채운다 → 부팅 중이면 「권한 → 목록」 약속을 윗줄 뱃지 가림(결정 494)에 알린다(요청·순서 불변).
-  const first=(async()=>{ await _loadPerm(); await _loadOrders(); })();
+  // 결정 511(사용자 확정 2026-12-21) — 권한 요청과 목록 요청을 **같은 순간에** 출발한다(요청 수·주소·헤더 불변, 출발 시점만 · 결정 506 이 따로 결정하라고 남긴 그 순서 변경).
+  //   그림은 둘 다 끝난 뒤에만(= `_loadOrders(started)` 가 권한 약속을 기다린 뒤 그린다) → 머리줄·본문이 최종 권한(편집 허용명단·편집 버튼)으로 그려진다.
+  //   ★ 권한 약속을 먼저 만들어 같은 틱에 목록을 시작한다(권한 → 목록 출발 순서도 종전 그대로). 이미 캐시된 권한이면 목록 요청 하나만 나간다.
+  const first=(async()=>{
+    const permP=_loadPerm(); STATE._woPermP=permP;
+    const clr=()=>{ if(STATE._woPermP===permP) STATE._woPermP=null; };
+    permP.then(clr,clr);
+    const started=_woListStart();
+    await permP; await _loadOrders(started);
+  })();
   if(typeof _navBootNote==='function') _navBootNote(first);
   await first;
 }
@@ -13496,13 +13517,25 @@ function _freshLoadingMount(id){
     const n=el.cloneNode(false); el.parentNode.replaceChild(n,el); return n;
   }catch(_){ return null; }
 }
-async function _loadOrders(){
+/* 결정 511 — 작업오더 목록 요청을 **시작**하는 곳 하나(주소·쿼리·순번 계산이 여기뿐 · 사본 금지).
+   `renderOrdersView` 가 권한 요청과 같은 순간에 이걸 부르고(미리 시작), 나머지 호출자는 `_loadOrders()` 가 부른다(종전 그대로).
+   ★ 약속(p)은 **절대 거절되지 않는다**(실패 = null) — 권한을 기다리는 동안 먼저 거절돼도 「처리 안 된 거절」이 되지 않고, `_loadOrders` 는 null 을 종전의 통신 실패와 같이 접는다. */
+function _woListStart(){
   const qs=new URLSearchParams();
   if(STATE.woStatus) qs.set('status',STATE.woStatus);
   if(STATE.woq) qs.set('q',STATE.woq);
   const seq=STATE._woReqSeq=(STATE._woReqSeq||0)+1;
+  let p; try{ p=Promise.resolve(api('/api/trackb/work-orders/list'+(qs.toString()?'?'+qs:''))).catch(()=>null); }catch(_){ p=Promise.resolve(null); }
+  return {seq,p};
+}
+async function _loadOrders(started){
+  // 인자 없음 = 종전(여기서 시작). 인자 = renderOrdersView 가 미리 시작한 요청(순번·약속) — 모양이 맞을 때만 쓴다.
+  const h=(started&&typeof started.seq==='number'&&started.p&&typeof started.p.then==='function')?started:_woListStart();
+  const seq=h.seq;
   // ★ 결정 460: 통신 실패(연결 끊김·서버 오류 화면)도 「불러오는 중…」으로 남기지 않는다.
-  let r; try{ r=await api('/api/trackb/work-orders/list'+(qs.toString()?'?'+qs:'')); }catch(_){ r=null; }
+  let r; try{ r=await h.p; }catch(_){ r=null; }
+  // ★ 결정 511: 첫 로드의 권한 요청이 아직 가는 중이면 끝날 때까지 기다린 뒤 그린다(권한 판정 없이 그려 「편집 허용명단」 버튼이 빠지지 않게). 평소엔 진행 중인 약속이 없어 아무것도 안 바뀐다.
+  if(STATE._woPermP){ try{ await STATE._woPermP; }catch(_){ } }
   if(seq!==STATE._woReqSeq) return;   // ★ 늦게 도착한 옛 응답이 새 목록을 덮지 않게(새 작업오더 알림이 연달아 올 때 — Codex P2)
   const b=$('#wobody');
   if(!r||!r.ok){ if(b) b.innerHTML=_wdLoadFailHtml('작업오더를 불러오지 못했습니다.','_loadOrders()'); return; }
@@ -14290,7 +14323,21 @@ const PAY_ISSUE_LABEL = {
   receipt_place_unknown:'영수증리뷰 설정(리뷰오더의 매장·영수증)을 확인하지 못함 — 담당자 확인',
   receipt_no_seat:'영수증 자리가 아닌 줄 — 작업보드에서 이 줄이 어느 영수증인지 확인',
   photo_unused_hold:'받은 업체 사진을 쓰지 않아 반려 중 — 리뷰어가 다시 내 통과하거나 작업보드 검수에서 [정상으로 되돌리기] 하면 풀립니다',   // 결정 516
+  // 결정 512 — 블로그 빠른 포스팅 추가금: 구간표가 있는데 날짜를 모르면 0원으로 접지 않고 멈춘다(먼저 보내면 추가금을 나중에 줄 수 없다)
+  blog_delivered_missing:'블로그 「받았어요」 기록이 없어 빠른 포스팅 추가금을 정할 수 없음 — 블로거가 받았어요를 눌러야 함',
+  blog_posted_missing:'블로그 포스팅 제출 시각 기록이 없어 빠른 포스팅 추가금을 정할 수 없음 — 담당자 확인',
+  blog_dates_inverted:'블로그 받은 날이 포스팅한 날보다 늦음 — 담당자 확인',
+  blog_bonus_unknown:'블로그 빠른 포스팅 추가금 확인 실패(새로고침) — 계속되면 담당자 확인',
 };
+/* 결정 512 — 입금관리 「상품비+리뷰비」 칸의 빠른 포스팅 추가금 구성 표기. **서버가 준 값만 그린다**(feeBonus·feeBonusDays — 판정 사본 없음).
+   원고료와 추가금은 한 줄·한 번에 입금된다(reviewFee 에는 둘이 합쳐져 있어 화면이 뺀다). 추가금이 없는 줄(블로그 아닌 줄 포함)은 빈 글자 — 종전 표기 그대로. */
+function _pmBonusHtml(it){
+  const b=Number(it&&it.feeBonus)||0;
+  /* 사용자 확정(2026-12-21) — 직원이 블로거 대신 포스팅을 낸 줄(받았어요 생략)은 추가금이 없다: 서버가 준 표지(blogStaffPosted)만 작은 표시로 그린다(판정 사본 없음). 추가금 칩은 그리지 않는다. */
+  if(b<=0) return (it&&it.blogStaffPosted===true)?'<span class="pmauto" title="블로거가 받았어요를 누르지 않고 직원이 대신 포스팅을 제출한 줄이라 빠른 포스팅 추가금 없이 입금됩니다">대행 제출 · 추가금 없음</span>':'';
+  const d=Number(it.feeBonusDays)||0;
+  return `+${_pmNum(b)}<span class="pmauto" title="블로그 빠른 포스팅 추가금 ${_pmNum(b)}원${d?` — 받은 날 다음 날부터 ${d}일 안에 포스팅`:''}. 원고료와 함께 한 번에 입금됩니다">빠른 포스팅${d?' '+d+'일':''}</span>`;
+}
 const PAY_BANKS = [['kbank','케이뱅크'],['hana','하나은행']];
 /* 보완 창구 분류 — ★ 사유마다 "고치는 곳"이 다르다.
      work    = 작업(연결 공고 또는 탭 설정) 단위 → 저장하면 그 작업의 모든 행이 함께 풀린다
@@ -14929,7 +14976,7 @@ function _pmTargetTable(items){
       <td class="mono">${esc(it.bankOfficial||it.bankName||'-')} ${esc(it.bankAccount||'')}</td>
       <td>${esc(it.accountHolder||'-')}</td>
       <td class="num">${_pmNum(it.amount)}</td>
-      <td class="num dim">${it.goodsByAdvertiser?`<span title="제품비 ${_pmNum(it.productPrice)}원은 업체가 보냅니다 — 우리는 리뷰비만(결정 292)">제품비 업체</span> · 리뷰비 ${_pmNum(it.reviewFee||0)}</td>`:`${_pmNum(it.productPrice)}${it.priceSource==='workboard_edit'?`<span class="pmauto" title="관리자가 수정한 현재 작업보드 표시값을 우선 적용했습니다${it.priceMismatch?` · 주문 원장 ${_pmNum(it.orderPrice)}원`:''}">수정값</span>`:it.priceSource==='order'?'<span class="pmauto" title="작업보드에 결제금액이 없어 주문 원장 금액을 사용했습니다">원장</span>':''}${it.priceOutlier?`<span class="pmpriceout" title="이 작업 ${it.priceOutlier.workCount}건 중 ${it.priceOutlier.dominantCount}건은 ${_pmNum(it.priceOutlier.dominantAmount)}원입니다">금액 확인</span>`:''}+${_pmNum(it.reviewFee||0)}</td>`}
+      <td class="num dim">${it.goodsByAdvertiser?`<span title="제품비 ${_pmNum(it.productPrice)}원은 업체가 보냅니다 — 우리는 리뷰비만(결정 292)">제품비 업체</span> · 리뷰비 ${_pmNum((it.reviewFee||0)-(it.feeBonus||0))}${typeof _pmBonusHtml==='function'?_pmBonusHtml(it):''}</td>`:`${_pmNum(it.productPrice)}${it.priceSource==='workboard_edit'?`<span class="pmauto" title="관리자가 수정한 현재 작업보드 표시값을 우선 적용했습니다${it.priceMismatch?` · 주문 원장 ${_pmNum(it.orderPrice)}원`:''}">수정값</span>`:it.priceSource==='order'?'<span class="pmauto" title="작업보드에 결제금액이 없어 주문 원장 금액을 사용했습니다">원장</span>':''}${it.priceOutlier?`<span class="pmpriceout" title="이 작업 ${it.priceOutlier.workCount}건 중 ${it.priceOutlier.dominantCount}건은 ${_pmNum(it.priceOutlier.dominantAmount)}원입니다">금액 확인</span>`:''}+${_pmNum((it.reviewFee||0)-(it.feeBonus||0))}${typeof _pmBonusHtml==='function'?_pmBonusHtml(it):''}</td>`}
       <td>${memoSig!==null?'':memoCell(it, idx)}</td>
       <td class="pmwarn">${whySig!==null?'':`${esc(why)} ${fixBtn}`}</td></tr>${mmRow}`;
     }).join('');
@@ -15692,7 +15739,7 @@ function _pmBuildFix(items){
       bank:it.bank||'', bankSource:it.bankSource||null,
       memo:it.transferMemo||'', memoSource:it.memoSource||null,
       // 리뷰비 — 화면은 **서버가 준 값만** 쓴다(어디서 왔는지도 서버 판정 `feeSource` 그대로).
-      fee:(typeof it.reviewFee==='number'?it.reviewFee:null), feeSource:it.feeSource||null,
+      fee:(typeof it.reviewFee==='number'?it.reviewFee-(Number(it.feeBonus)||0):null), feeSource:it.feeSource||null,   // 결정 512 — 작업 단위 리뷰비 안내에는 한 줄의 빠른 포스팅 추가금을 섞지 않는다(원고료만)
       tabFee:(it.tabReviewFee==null?null:it.tabReviewFee), campFee:(it.campaignReviewFee==null?null:it.campaignReviewFee),
       needBank:false, needMemo:false, bankRows:0, memoRows:0, setupRows:0,
       accts:[], acctRows:0, _nr:new Set(), _np:new Set(), rows:0 });
@@ -16695,7 +16742,9 @@ async function _pmDownload(bank){
   // payoutFp = 지금 화면에 보이는 송금 계좌의 지문 — 그 사이 계좌가 바뀌면 서버가 회차를 만들지 않는다(결정 233)
   // payoutMode = 지금 화면이 본 입금 방식(제품비를 누가 보내는지) — 그 사이 바뀌면 금액 구성이 달라져 서버가 회차를 만들지 않는다(결정 292)
   const rows = picked.map(it=>({sheetId:it.sheetId, tabName:it.tabName, rowIndex:it.rowIndex, payoutFp:it.payoutFp,
-    ...(it.payoutMode?{payoutMode:it.payoutMode}:{})}));
+    ...(it.payoutMode?{payoutMode:it.payoutMode}:{}),
+    // blogBonus = 지금 화면이 본 블로그 빠른 포스팅 추가금 — 그 사이 달라지면 서버가 회차를 만들지 않는다(결정 512). 추가금이 있는 줄에만 싣는다.
+    ...(Number(it.feeBonus)>0?{blogBonus:Number(it.feeBonus)}:{})}));
   const directLines = _pmDirectPayload(bank);   // 결정 455 — 그 은행에 담은 직접 추가 줄만(차액·보상은 케이뱅크만 · 밖 작업은 담을 때 고른 은행)
   const sent = _pmDirLines(bank);                 // directLines 와 같은 순서 — 서버가 돌려주는 줄 번호(directIndex)를 화면 줄로 되돌린다
   if(!rows.length && !directLines.length){ toast('담을 건이 없습니다.'); return; }
@@ -23651,7 +23700,7 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
      이것으로 그려진다. 없으면 `_renderPreview` 가 조용히 그 카드를 건너뛰어(window.CampWorkDetail 체크)
      리뷰웹시스템[3버전]에서만 미리보기가 비어 보인다(실측). -->
 <script src="js/campaign-workdetail.js?v=20261105-dual-editor"></script>
-<script src="js/recruit-modal.js?v=20261218-bloggrade"></script>
+<script src="js/recruit-modal.js?v=20261221-blogfast"></script>
 <!-- 외부모집 구매양식 수동제출 — 관리자 대시보드와 같은 공용 모달. 서버 경로만 Track B
      네임스페이스로 돌린다(인트라넷 SSO 토큰은 /api/manual-order/* 에 도달 자체가 불가능
      → /api/trackb/manual-order/* 프록시, 권한은 AE 또는 편집 허용 admin). -->
@@ -23660,7 +23709,7 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
 <script src="js/paste-ready.js?v=20261207-macblue"></script>
 <script src="js/masked-text.js?v=20261208-mask"></script>
 <script src="js/manual-order.js?v=20261209-failtext"></script>
-<script src="js/index-recruit.js?v=20261218-purchasedate"></script>
+<script src="js/index-recruit.js?v=20261221-blogfast"></script>
 <script src="js/photo-bundles.js?v=20261221-photobundle"></script>
 <script src="js/recruit-shop-import.js?v=20261207-macblue"></script>  <!-- 결정 277: 상품 카드 「쇼핑몰에서 가져오기」 -->
 <script>
