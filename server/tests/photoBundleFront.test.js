@@ -22,8 +22,8 @@ console.log('1) 연결');
 t('workdesk 가 직원 모듈을 index-recruit 뒤에 불러온다', /js\/index-recruit\.js\?v=[^"]+"><\/script>\s*<script src="js\/photo-bundles\.js\?v=[^"]+"><\/script>/.test(WD));
 t('search.html 이 리뷰어 카드 모듈과 자리(#photoDistHost)를 가진다', /js\/photo-dist-reviewer\.js/.test(SEARCH) && /id="photoDistHost"/.test(SEARCH));
 t('리뷰 제출 화면 진입(openSubmitMulti)이 카드를 부른다 — 모듈 없으면 무동작(try)', /try \{ if \(window\.PhotoDist && typeof window\.PhotoDist\.load === 'function'\) window\.PhotoDist\.load\(items\); \} catch \(_\) \{\}/.test(SAPP));
-t('공고 수정 창 세 줄(ID) + 이름 「업체제공 이미지 첨부기한」(0~7 버튼)', ['rf_photo_rows', 'rf_photo_open', 'rf_photo_use', 'rf_photo_wait'].every(id => RM.includes('id="' + id + '"'))
-  && RM.includes('업체제공 이미지 첨부기한') && !RM.includes('사진 기다리는 날수') && [0, 1, 2, 3, 4, 5, 6, 7].every(n => RM.includes(`data-photo-wait="${n}"`)) && !RM.includes('data-photo-wait="8"'));
+t('공고 수정 창 세 줄(ID) + 이름 「업체제공 이미지 첨부기한」(3·5·7 버튼)', ['rf_photo_rows', 'rf_photo_open', 'rf_photo_use', 'rf_photo_wait'].every(id => RM.includes('id="' + id + '"'))
+  && RM.includes('업체제공 이미지 첨부기한') && !RM.includes('사진 기다리는 날수') && [3, 5, 7].every(n => RM.includes(`data-photo-wait="${n}"`)) && [0, 1, 2, 4, 6, 8].every(n => !RM.includes(`data-photo-wait="${n}"`)));
 t('공고 수정 창: 처음엔 숨김(hidden) — 서버가 알려야 보인다', /<div id="rf_photo_rows" hidden style="display:none">/.test(RM));
 t('공고 수정 창 열기·새 공고·저장 훅이 index-recruit 에 있다(모듈 없으면 무동작)', /PhotoBundles\.mountRow\(c, _recruitEditId\)/.test(IR) && /PhotoBundles\.resetRow\(\)/.test(IR) && /PhotoBundles\.saveSettings\(newCampId\)/.test(IR) && (IR.match(/typeof PhotoBundles !== "undefined"/g) || []).length >= 3);
 t('★ 설정 저장은 공고 저장이 끝난 뒤 따로(공고 저장 문장·본문은 그대로) — 실패해도 공고 저장은 유지하고 안내만', /saveSettings\(newCampId\)[\s\S]{0,260}_changed\.unshift\("⚠ "/.test(IR));
@@ -44,12 +44,12 @@ t('★ 사진을 안 쓰는 작업(서버가 photoColumn 을 안 줌)은 종전 
 t('사진을 쓰는 작업은 리뷰 칸 바로 뒤에 한 칸', JSON.stringify(ins({ photoColumn: { key: '__photo' }, statusCols: { submit: '리뷰' } })) === JSON.stringify(['리뷰', '__photo', '메모']));
 t('★ 업체(advertiser) 화면에는 칸·칩이 없다', JSON.stringify(ins({ photoColumn: { key: '__photo' }, statusCols: { submit: '리뷰' } }, 'advertiser')) === JSON.stringify(['리뷰', '메모']) && vm.runInContext("_pbBar({photoColumn:{shortage:3,unassigned:1}})", ctx) === '');
 const txt = st => { ctx.r = st ? { photoState: st } : {}; return vm.runInContext('_pbText(r)', ctx); };
-t('칸 문구: 받음/사용됨/사진 준비 중 N일 남음/사진 미배정, 상태 없는 줄(글리뷰 등)은 빈칸',
+t('칸 문구: 받음/사용됨/사진 준비 중 N일 남음/텍스트 리뷰로 전환, 상태 없는 줄(글리뷰 등)은 빈칸',
   txt({ state: 'assigned', bundleNo: 2 }) === '묶음 2 · 받음' && txt({ state: 'assigned', bundleNo: 2, reviewed: true }) === '묶음 2 · 사용됨' && txt({ state: 'waiting', daysLeft: 2 }) === '사진 준비 중 · 2일 남음'
-  && txt({ state: 'expired' }).startsWith('사진 미배정') && txt(null) === '');
+  && txt({ state: 'expired' }).startsWith('텍스트 리뷰로 전환') && txt(null) === '');
 ctx.STATE.role = 'admin';
-t('칩: 0 이면 그리지 않는다 · 있으면 「사진 부족 N명」「사진 미배정 N명」', vm.runInContext("_pbBar({photoColumn:{shortage:0,unassigned:0}})", ctx) === ''
-  && /사진 부족 <b>6<\/b>명/.test(vm.runInContext("_pbBar({photoColumn:{shortage:6,unassigned:1}})", ctx)) && /사진 미배정 <b>1<\/b>명/.test(vm.runInContext("_pbBar({photoColumn:{shortage:6,unassigned:1}})", ctx)));
+t('칩: 0 이면 그리지 않는다 · 있으면 「사진 부족 N명」「텍스트 전환 N명」', vm.runInContext("_pbBar({photoColumn:{shortage:0,unassigned:0}})", ctx) === ''
+  && /사진 부족 <b>6<\/b>명/.test(vm.runInContext("_pbBar({photoColumn:{shortage:6,unassigned:1}})", ctx)) && /텍스트 전환 <b>1<\/b>명/.test(vm.runInContext("_pbBar({photoColumn:{shortage:6,unassigned:1}})", ctx)));
 t('칸은 읽기 전용 셀(gstatuslock) · 머리글/표시값/가운데 정렬에 연결', /c\.kind==='photo'\)\{[\s\S]{0,400}gstatuslock/.test(WD) && /if\(h===_PHOTO_COL\) return _pbText\(r\);/.test(WD) && /h===_PHOTO_COL \|\|/.test(WD) && /if\(key===_PHOTO_COL\) return/.test(WD));
 
 console.log('4) 사진은 인증 통로로만 · 금지 디자인');

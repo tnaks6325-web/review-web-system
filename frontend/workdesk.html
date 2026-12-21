@@ -10012,14 +10012,14 @@ function _rlInsertCol(cols,wd){if(STATE.role==='advertiser'||!(wd&&wd.reviewLink
 /* ★ 결정 511 — 일반 리뷰 작업 「포토사진」 칸: 서버가 photoColumn 을 선언할 때만(내부 화면 · 사진을 쓰는 작업). 값 = 줄마다 서버가 준 photoState(없으면 빈 칸).
    읽기 전용(시트에 쓰지 않는다). 칸 자리 = 리뷰 칸 바로 뒤(리뷰링크 칸이 있으면 그 앞). 글리뷰 줄 등 상태가 없는 줄은 빈 칸. */
 const _PHOTO_COL='__photo';
-function _pbText(r){const s=r&&r.photoState;if(!s)return '';if(s.state==='assigned')return (s.bundleNo?'묶음 '+s.bundleNo+' · ':'')+(s.reviewed?'사용됨':'받음');if(s.state==='waiting')return '사진 준비 중 · '+(Number(s.daysLeft)||1)+'일 남음';if(s.state==='expired')return '사진 미배정 (기다림 끝)';return '';}
+function _pbText(r){const s=r&&r.photoState;if(!s)return '';if(s.state==='assigned')return (s.bundleNo?'묶음 '+s.bundleNo+' · ':'')+(s.reviewed?'사용됨':'받음');if(s.state==='waiting')return '사진 준비 중 · '+(Number(s.daysLeft)||1)+'일 남음';if(s.state==='expired')return '텍스트 리뷰로 전환 (기한 지남)';return '';}
 function _pbCls(r){const s=r&&r.photoState;return !s?'':s.state==='assigned'?'ok':s.state==='waiting'?'wait':'none';}
 function _pbCellHtml(r){const t=_pbText(r);return t?`<span class="gpb ${_pbCls(r)}">${esc(t)}</span>`:'';}
 function _pbInsertCol(cols,wd){if(STATE.role==='advertiser'||!(wd&&wd.photoColumn))return cols;const sub=wd.statusCols&&wd.statusCols.submit?String(wd.statusCols.submit).trim():'';const at=sub?cols.findIndex(c=>c.kind==='col'&&String(c.key||'').trim()===sub):-1;cols.splice(at>=0?at+1:cols.length,0,{key:_PHOTO_COL,kind:'photo'});return cols;}
 /* 표 위 알림 칩 — 서버가 센 숫자(0·없음 = 그리지 않는다). 막지 않고 보여 주기만 한다(리뷰어는 기한이 지나면 사진 없이 낼 수 있다). */
 function _pbBar(wd){const pc=wd&&wd.photoColumn;if(!pc||STATE.role==='advertiser')return '';const a=Number(pc.shortage)||0,b=Number(pc.unassigned)||0;let h='';
   if(a>0)h+=`<span class="gsmsg show gpbmsg" title="${esc('리뷰를 쓸 차례인데 나눠 줄 남은 사진 묶음이 없어 「사진 준비 중」으로 기다리는 리뷰어 수입니다. 사진을 더 올려 확정하면 기다린 순서대로 바로 나갑니다.')}">사진 부족 <b>${a}</b>명</span>`;
-  if(b>0)h+=`<span class="gsmsg show gpbmsg bad" title="${esc('기다리는 날수가 지나 사진 없이(직접 찍은 사진으로) 진행하게 된 리뷰어 수입니다.')}">사진 미배정 <b>${b}</b>명</span>`;
+  if(b>0)h+=`<span class="gsmsg show gpbmsg bad" title="${esc('첨부기한이 지나 텍스트 자율리뷰로 자동 전환된 리뷰어 수입니다(이미 받은 사진은 그대로, 늦게 확정된 사진은 이 줄에 나가지 않습니다).')}">텍스트 전환 <b>${b}</b>명</span>`;
   return h;}
 function _feeDepositPaidHeader(){const f=STATE.wd&&STATE.wd.feeDepositColumn;return f&&f.paidHeader?String(f.paidHeader).trim():'';}
 function _gridSheetCols(wd,H){const cols=(H||[]).map(h=>({key:h,kind:'col'}));

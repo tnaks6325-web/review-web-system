@@ -253,7 +253,10 @@ router.post('/review', async (req, res, next) => {
       let wasSubmitted = ctxRows[0]?.is_submitted === true;
       // ★ 087 2차: 슬롯 파생은 리뷰타입까지 봐야 한다 — 넷 중 하나만 빠지면
       //   "슬롯은 2개인데 1장에 완료"(또는 그 반대)가 되어 제출이 깨진다.
-      const _rt = await reviewTypeForTab({ sheetId, tabName });
+      /* ★ 결정 511 — 첨부기한이 지나 「텍스트 자율리뷰」로 전환된 줄은 완료 판정도 텍스트 기준(판정은 resolveReviewType 한 곳 · 읽기 실패 = 전환 안 함). */
+      let _photoFb = false;
+      try { _photoFb = await require('../services/photoBundle.service').isTextFallback(pool, { sheetId, tabName, rowIndex: Number(rowIndex) }); } catch (_) { _photoFb = false; }
+      const _rt = require('../utils/reviewType').resolveReviewType({ campaignType: await reviewTypeForTab({ sheetId, tabName }), photoFallback: _photoFb });
       const _cashContext = require('../services/cashReceiptContext.service');
       const _crByRow = await _cashContext.cashReceiptRequirementsForRows([
         { sheetId, tabName, rowIndex: Number(rowIndex) },

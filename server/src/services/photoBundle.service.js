@@ -26,8 +26,9 @@
 const { logger } = require('../utils/logger');
 
 const MAX_PHOTOS_PER_WORK = 300;
+const WAIT_CHOICES = [3, 5, 7];   // ★ 업체제공 이미지 첨부기한 = 3·5·7일 세 가지만(사용자 확정 2026-12-21). 이 밖의 값은 거절 — 가까운 값으로 접지 않는다
 const MAX_WAIT_DAYS = 7;
-const DEFAULT_WAIT_DAYS = 2;
+const DEFAULT_WAIT_DAYS = 3;
 const SETTING_KEY = 'photo_distribution';
 const SWITCH_CACHE_MS = 10 * 1000;
 const CAMP_CACHE_MS = 10 * 1000;
@@ -208,7 +209,7 @@ async function _recordStates(client, camp) {
 }
 /**
  * 남은 확정 묶음을 기다린 순서대로 주인 없는 줄에 하나씩. 호출부가 잠금을 이미 잡았어도 다시 잡는다(같은 트랜잭션 안 재진입).
- * @param forceRow 이 줄은 기한이 지났어도 후보에 넣는다(리뷰어가 막 연 줄 — 묶음이 남아 있으면 받는 것이 맞다)
+ * @param forceRow (호환용 — 기한이 지난 줄은 텍스트로 전환돼 있어 후보에 넣지 않는다)
  * @returns {Promise<{assigned:Array<{rowIndex:number,bundleId:number}>, released:number}>}
  */
 async function distributeInTx(client, camp, { forceRow = null, now = new Date() } = {}) {
@@ -222,7 +223,8 @@ async function distributeInTx(client, camp, { forceRow = null, now = new Date() 
         AND NOT ${_LIVE_ASSIGN('pw_rp.row_index', 'pw_rp.sheet_id', 'pw_rp.tab_name', 'pw_rp.order_submission_id::text')}
       ORDER BY COALESCE(pw_st.eligible_at, ${_BASE_AT}), pw_rp.row_index`, [camp.sheetId, camp.tabName, camp.id]);
   const nowMs = now.getTime();
-  const wanted = cand.filter(r => (forceRow != null && Number(r.row_index) === Number(forceRow)) || new Date(r.deadline_at).getTime() > nowMs);
+  /* ★ 기한이 지난 줄은 「텍스트 자율리뷰」로 전환된 줄 — 사진이 늦게 확정돼도 배정하지 않는다(리뷰어가 막 연 줄도 같다). forceRow 는 기한 안의 줄을 앞세우는 용도로만 남는다. */
+  const wanted = cand.filter(r => new Date(r.deadline_at).getTime() > nowMs);
   if (!wanted.length) return { assigned: [], released };
   const { rows: bundles } = await client.query(
     `SELECT b.id FROM photo_bundles b
@@ -247,6 +249,54 @@ function _daysLeft(deadlineAt, now) {
   const ms = new Date(deadlineAt).getTime() - now.getTime();
   return ms > 0 ? Math.max(1, Math.ceil(ms / DAY_MS)) : 0;
 }
+/**
+ * ★ 「기한 초과 → 텍스트 자율리뷰 자동 전환」 신호 — 줄 좌표 → 전환 여부(읽기 전용 · 쓰기 0 · 잠금 0).
+ *  전환 = 사진 분배를 쓰는 공고의 포토 줄이 기한(photo_row_states.deadline_at)을 넘겼는데 받은 묶음이 없다(리뷰를 낸 뒤에도 같은 답).
+ *  · 받은 사진이 있는 줄·기다리는 줄·사진을 안 쓰는 공고·다른 종류(구매확정 등) 줄은 전환이 아니다.
+ *  · 이 신호는 `reviewType.resolveReviewType({ photoFallback })` 에만 넘긴다 — 소비처가 「포토→텍스트」를 따로 치환하지 않는다(단일 출처).
+ *  · 2단계(자동 반려)가 이 줄을 검사 대상에서 빼려면 이 함수를 부른다.
+ *  · 스위치 꺼짐·조회 실패·빈 입력 = 빈 집합(전환 안 함 — 종전 판정 그대로, 리뷰어를 막지 않는다).
+ * @param rows [{ sheetId, tabName, rowIndex }]
+ * @returns {Promise<Set<string>>} `${sheetId}|${tabName}|${rowIndex}` 키들
+ */
+function fallbackKey(r) { return [r.sheetId, r.tabName, Number(r.rowIndex)].join('|'); }
+async function textFallbackKeys(db, rows, { now = new Date() } = {}) {
+  const out = new Set();
+  try {
+    const list = (rows || []).filter(r => r && r.sheetId && r.tabName && Number.isInteger(Number(r.rowIndex)) && Number(r.rowIndex) > 0);
+    if (!list.length) return out;
+    if (!(await distributionEnabled(db, { now: now.getTime() }))) return out;
+    /* ★ 제출한 뒤에도 같은 답이어야 한다(AI 검수는 제출 뒤에 돈다) — 그래서 「아직 안 냄(is_submitted=FALSE)·의무 pending」 조건을 빼고
+       의무 pending|fulfilled · 낸 줄 포함으로 읽는다. 대신 「받은 사진이 있는 줄(살아 있는 배정 또는 사용 표시된 배정)」은 어느 때든 전환이 아니다. */
+    const from = _TURN_FROM.replace(' AND pw_ri.is_submitted = FALSE', '');
+    const { rows: hit } = await (db || _pool()).query(
+      `SELECT pw_rp.sheet_id, pw_rp.tab_name, pw_rp.row_index
+         ${from}
+        WHERE (pw_rp.sheet_id, pw_rp.tab_name, pw_rp.row_index) IN (
+                SELECT u.s, u.t, u.r FROM UNNEST($1::text[], $2::text[], $3::int[]) AS u(s, t, r))
+          AND pw_rp.lifecycle_status = 'active' AND pw_rp.review_obligation_status IN ('pending', 'fulfilled') AND ${_ROW_IS_PHOTO}
+          AND NOT EXISTS (SELECT 1 FROM photo_assignments pw_pa WHERE pw_pa.sheet_id = pw_rp.sheet_id AND pw_pa.tab_name = pw_rp.tab_name AND pw_pa.row_index = pw_rp.row_index
+                            AND (pw_pa.released_at IS NULL OR pw_pa.reviewed_at IS NOT NULL)
+                            AND (pw_pa.order_submission_id IS NULL OR pw_pa.order_submission_id = pw_rp.order_submission_id::text))
+          AND ${_DEADLINE} <= $4::timestamptz`,
+      [list.map(r => r.sheetId), list.map(r => r.tabName), list.map(r => Number(r.rowIndex)), now.toISOString()]);
+    const okTab = new Map();   // 첫 버전 범위 밖(일반 리뷰 아님·동시진행·선택지 여럿)이면 전환도 없다 — rowState/tabStatus 와 같은 기준
+    for (const h of hit) {
+      const tk = `${h.sheet_id}|${h.tab_name}`;
+      if (!okTab.has(tk)) {
+        const camp = await campaignForTab(db, h.sheet_id, h.tab_name, { now: now.getTime() });
+        okTab.set(tk, !!(camp && camp.photoUse && eligibility(camp).ok));
+      }
+      if (okTab.get(tk)) out.add(fallbackKey({ sheetId: h.sheet_id, tabName: h.tab_name, rowIndex: h.row_index }));
+    }
+  } catch (e) {
+    logger.warn(`[photoBundle] 텍스트 전환 신호 읽기 실패 → 전환 안 함(종전 판정): ${e.message}`);
+    return new Set();
+  }
+  return out;
+}
+/** 한 줄이 「텍스트 자율리뷰」로 전환됐는가. 실패 = false. */
+async function isTextFallback(db, row, opts) { return (await textFallbackKeys(db, [row], opts)).has(fallbackKey(row)); }
 /**
  * 리뷰어 화면·제출이 읽는 상태. state: off(종전 — 카드 없음) | assigned | waiting | expired
  *  ★ 읽는 순간 배정한다(앞사람 FIFO 먼저). 어떤 오류도 off 로 접는다(리뷰어를 막지 않는다 — fail-open).
@@ -278,7 +328,7 @@ async function rowState(db, { sheetId, tabName, rowIndex }, { now = new Date(), 
       const left = _daysLeft(t[0].deadline_at, now);
       const waitDays = Number(t[0].wait_days);
       if (left > 0) return { state: 'waiting', daysLeft: left, waitDays, deadlineAt: new Date(t[0].deadline_at).toISOString() };
-      return { state: 'expired', waitDays };
+      return { state: 'expired', waitDays, reviewType: 'text', textFallback: true };   // ★ 기한 초과 = 그 줄은 텍스트 자율리뷰
     });
   } catch (e) {
     logger.warn(`[photoBundle] 줄 상태 읽기 실패 → 종전 동작(카드 없음·제출 안 막음): ${e.message}`);
@@ -288,7 +338,7 @@ async function rowState(db, { sheetId, tabName, rowIndex }, { now = new Date(), 
 /** 리뷰 제출 직전 확인 — 기다리는 중이면 막을 이유를 돌려준다. 읽기 실패 = 통과. */
 async function submitBlock(db, target, opts) {
   const s = await rowState(db, target, opts);
-  if (s.state === 'waiting') return { blocked: true, daysLeft: s.daysLeft, error: `업체 사진이 아직 도착하지 않았어요. 사진이 오면 바로 받을 수 있어요(${s.daysLeft}일 안에 오지 않으면 직접 찍은 사진으로 작성하실 수 있어요).` };
+  if (s.state === 'waiting') return { blocked: true, daysLeft: s.daysLeft, error: `업체 사진이 아직 도착하지 않았어요. 사진이 오면 바로 받을 수 있어요(${s.daysLeft}일 안에 오지 않으면 텍스트 리뷰로 작성하실 수 있어요).` };
   return { blocked: false };
 }
 /** 리뷰어가 받은 사진 한 장의 파일 번호(배정된 묶음 안에서 번호 순) — 배정 밖 = null. 조회 실패는 던진다(fail-closed). */
@@ -340,7 +390,7 @@ async function photoCount(db, camp) {
 function normalizeWaitDays(v) {
   if (v === undefined || v === null || v === '') return { value: null };
   const n = Number(v);
-  if (!Number.isInteger(n) || n < 0 || n > MAX_WAIT_DAYS) return { error: `업체제공 이미지 첨부기한은 0~${MAX_WAIT_DAYS}일로 정해 주세요.` };
+  if (!WAIT_CHOICES.includes(n)) return { error: '업체제공 이미지 첨부기한은 3일·5일·7일 중에서 골라 주세요.' };
   return { value: n };
 }
 /** 공고 설정 저장(사용 켜기·첨부기한). 기한이 바뀌면 지금 기다리는 줄의 옛 값을 먼저 굳힌다(이미 기다리는 사람은 처음 값 유지). */
@@ -515,7 +565,7 @@ async function tabStatus(db, sheetId, tabName, { now = new Date() } = {}) {
       if (asgRows.has(r)) continue;
       const left = _daysLeft(t.deadline_at, now);
       if (left > 0) { waiting++; rows[r] = { state: 'waiting', daysLeft: left }; }
-      else { unassigned++; rows[r] = { state: 'expired' }; }
+      else { unassigned++; rows[r] = { state: 'expired', reviewType: 'text' }; }
     }
     return { enabled: true, rows, counts: { waiting, shortage: Math.max(0, waiting - free[0].n), unassigned } };
   } catch (e) {
@@ -634,7 +684,7 @@ async function sendPhoto(res, fileId, { thumb = false, download = false, name = 
 }
 
 module.exports = {
-  MAX_PHOTOS_PER_WORK, MAX_WAIT_DAYS, DEFAULT_WAIT_DAYS, PHOTO_MIME,
+  MAX_PHOTOS_PER_WORK, MAX_WAIT_DAYS, WAIT_CHOICES, DEFAULT_WAIT_DAYS, PHOTO_MIME, textFallbackKeys, isTextFallback, fallbackKey,
   distributionEnabled, parseSwitch, campaignById, campaignForTab, eligibility,
   photoWaitingExistsSql, reminderExcludeSql, isWaitingForPhotos,
   distributeInTx, rowState, submitBlock, assignedFileId, markPhotoReviewedInTx,

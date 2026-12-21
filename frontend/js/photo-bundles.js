@@ -1,6 +1,6 @@
 /**
  * photo-bundles.js — 포토사진 자동 분배(1단계) 직원 화면 (결정 511).
- *   ① 공고 수정 창의 세 줄: 「포토 사진」(묶음 수 · [사진 추가 · 묶음 확인]) · 「업체제공 이미지 사용」 · 「업체제공 이미지 첨부기한」(0~7일)
+ *   ① 공고 수정 창의 세 줄: 「포토 사진」(묶음 수 · [사진 추가 · 묶음 확인]) · 「업체제공 이미지 사용」 · 「업체제공 이미지 첨부기한」(3·5·7일)
  *   ② 묶음 확인 창(㉠): 올리기 → AI 제안(백그라운드) → 사진 옮기기·묶음 합치기·나누기 → 확정. 이미 배정된 묶음은 잠금.
  * ★ 서버 입구 = `/api/trackb/photos/*`(워크데스크 SSO 토큰도 이 경로 아래에서만 통한다). 사진은 헤더 인증 fetch → blob 주소(주소·번호 노출 없음 · 공개 사진 통로 안 씀).
  * ★ 이 파일이 없거나 서버가 옛 버전(404)이면 줄 자체가 숨겨진다 — 「사진 준비 중」 같은 것으로 꾸미지 않는다(모르면 안 보임).
@@ -65,7 +65,14 @@
   }
 
   /* ── 공고 수정 창의 세 줄 ──────────────────────────────── */
-  var row = { campaignId: null, loaded: { use: false, wait: 2 }, use: false, wait: 2, supported: false, enabled: true };
+  var WAIT_CHOICES = [3, 5, 7];   // ★ 첨부기한은 3·5·7일 세 가지만(서버도 이 밖은 거절)
+  /** 저장돼 있던 값이 3·5·7 밖(옛 설정)이면 화면은 가장 가까운 선택지로 보인다(동률은 긴 쪽 — 업체에 시간을 더 준다). 서버 값은 저장할 때까지 그대로. */
+  function nearestWait(v) {
+    var n = Number(v); if (!isFinite(n)) return 3;
+    var best = 3; WAIT_CHOICES.forEach(function (c) { if (Math.abs(c - n) < Math.abs(best - n) || (Math.abs(c - n) === Math.abs(best - n) && c > best)) best = c; });
+    return best;
+  }
+  var row = { campaignId: null, loaded: { use: false, wait: 3 }, use: false, wait: 3, raw: null, supported: false, enabled: true };
   function rowEls() { return { wrap: document.getElementById('rf_photo_rows'), sum: document.getElementById('rf_photo_sum'), hint: document.getElementById('rf_photo_hint'), btn: document.getElementById('rf_photo_open'), use: document.getElementById('rf_photo_use'), wait: document.getElementById('rf_photo_wait') }; }
   function paintRow() {
     var e = rowEls(); if (!e.wrap) return;
@@ -73,7 +80,7 @@
     document.querySelectorAll('#rf_photo_wait_toggle button').forEach(function (b) { b.classList.toggle('active', Number(b.getAttribute('data-photo-wait')) === row.wait); });
     if (e.use) e.use.value = row.use ? '1' : '0';
     if (e.wait) e.wait.value = String(row.wait);
-    var note = document.getElementById('rf_photo_wait_tag'); if (note) note.textContent = row.wait === 2 ? '기본 2일' : row.wait === 0 ? '기다리지 않음' : row.wait + '일';
+    var note = document.getElementById('rf_photo_wait_tag'); if (note) note.textContent = (row.raw != null && WAIT_CHOICES.indexOf(row.raw) < 0 && row.wait === row.loaded.wait) ? '지금 저장된 값은 ' + row.raw + '일이에요' : row.wait === 3 ? '기본 3일' : row.wait + '일';
   }
   function hideRow(why) {
     var e = rowEls(); if (!e.wrap) return;
@@ -90,7 +97,7 @@
       if (!campaignId || scoped) { hideRow(); return; }
       row.campaignId = String(campaignId);
       row.use = !!(camp && camp.photo_use === true);
-      var w = Number(camp && camp.photo_wait_days); row.wait = Number.isInteger(w) && w >= 0 && w <= 7 ? w : 2;
+      var w = Number(camp && camp.photo_wait_days); row.raw = Number.isInteger(w) ? w : null; row.wait = row.raw == null ? 3 : nearestWait(row.raw);
       row.loaded = { use: row.use, wait: row.wait };
       showRow(); paintRow();
       if (e.sum) e.sum.textContent = '불러오는 중…'; if (e.hint) e.hint.textContent = ''; if (e.btn) e.btn.disabled = true;
@@ -108,9 +115,9 @@
       if (e.sum) e.sum.textContent = '불러오지 못했어요'; if (e.hint) e.hint.textContent = '잠시 뒤 창을 다시 열어 주세요.'; if (e.btn) e.btn.disabled = true;
     }
   }
-  function resetRow() { hideRow(); row.use = false; row.wait = 2; row.loaded = { use: false, wait: 2 }; }
+  function resetRow() { hideRow(); row.use = false; row.wait = 3; row.raw = null; row.loaded = { use: false, wait: 3 }; }
   function setUse(on, btn) { row.use = !!on; paintRow(); }
-  function setWait(n, btn) { var v = Number(n); if (!Number.isInteger(v) || v < 0 || v > 7) return; row.wait = v; paintRow(); }
+  function setWait(n, btn) { var v = Number(n); if (WAIT_CHOICES.indexOf(v) < 0) return; row.wait = v; paintRow(); }
   /** 공고 저장이 끝난 뒤 — 바뀐 설정만 보낸다. 실패해도 공고 저장은 이미 끝났으니 안내 문장만 돌려준다. */
   async function saveSettings(campaignId) {
     if (!row.campaignId || String(row.campaignId) !== String(campaignId) || !row.supported) return { ok: true, skipped: true };

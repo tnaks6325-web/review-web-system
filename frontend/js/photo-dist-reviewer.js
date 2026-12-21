@@ -2,7 +2,7 @@
  * photo-dist-reviewer.js — 리뷰어 「받은 사진」 카드 (포토사진 분배 1단계 · 결정 511)
  *
  * 「리뷰 캡처 제출」 화면(search.html screenSubmit)에서, 리뷰를 쓸 차례가 된 포토리뷰 줄에만 카드가 얹힌다:
- *   ① 받은 사진이 있어요(보기 · 사진마다 [저장] · [사진 N장 모두 저장]) ② 사진 준비 중 — N일 남음(제출 잠금) ③ 직접 찍은 사진으로 작성해 주세요(제출 허용)
+ *   ① 받은 사진이 있어요(보기 · 사진마다 [저장] · [사진 N장 모두 저장]) ② 사진 준비 중 — N일 남음(제출 잠금) ③ 기한이 지나 텍스트 리뷰로 작성해 주세요(제출 허용 · 텍스트 자율리뷰 자동 전환)
  * ★ 본인 줄에서만 보인다 — 서버 `POST /api/submit/photo-bundle` · `/photo-image`(리뷰어 세션 + 줄 소유 확인). 사진은 **헤더 인증 fetch → blob 주소**(공개 사진 통로·주소·파일 번호 없음).
  * ★ 서버가 `off`(사진을 안 쓰는 작업 · 스위치 꺼짐 · 읽기 실패 · 옛 서버 404)로 답하면 **아무것도 그리지 않는다** — 「사진 준비 중」으로 꾸미지 않는다(모르면 안 보임 · 제출 안 막음).
  * ★ 제출 잠금은 서버가 최종 방어(409 photo_waiting) — 여기서는 버튼·안내를 맞출 뿐이다.
@@ -34,12 +34,12 @@
         '<p style="margin:8px 0 0;font-size:.74rem;color:#667085;line-height:1.5">사진을 길게 누르면 휴대폰 사진첩에 저장할 수도 있어요.</p>');
       lockButtons(false); loadThumbs(n);
     } else if (st.state === 'waiting') {
-      var wd = Math.max(1, s.waitDays || 2), left = Math.max(1, s.daysLeft || 1), done = Math.min(wd, Math.max(0, wd - left + 1)), bars = '';
+      var wd = Math.max(1, s.waitDays || 3), left = Math.max(1, s.daysLeft || 1), done = Math.min(wd, Math.max(0, wd - left + 1)), bars = '';
       for (var k = 0; k < wd; k++) bars += '<span style="flex:1;height:6px;border-radius:3px;background:' + (k < done ? '#F59E0B' : '#F6E3A1') + '"></span>';
       h.innerHTML = '<div class="notice-card" style="display:block;background:#FFF7E8;border:1.5px solid #FCD34D;border-radius:14px;padding:14px;font-size:.87rem;color:#78350F;margin-bottom:10px"><strong style="display:block;font-weight:800;margin-bottom:4px;font-size:.95rem">사진 준비 중 — ' + left + '일 남음</strong><p style="margin:0;font-size:.8rem;line-height:1.55">업체에서 사진이 아직 도착하지 않았어요. 사진이 도착하면 이 화면에 바로 나타나요. 기다려도 오지 않으면 남은 날수가 지난 뒤 직접 찍은 사진으로 작성하시면 돼요.</p><div style="display:flex;gap:4px;margin:10px 0 0">' + bars + '</div><p style="margin:6px 0 0;font-size:.74rem;color:#92400E;font-weight:700">' + wd + '일 중 ' + done + '일째 기다리는 중</p></div>';
       lockButtons(true);
     } else if (st.state === 'expired') {
-      h.innerHTML = '<div class="notice-card info" style="display:block;background:#EAF3FF;border:1.5px solid #A6C8FB;border-radius:14px;padding:14px;font-size:.87rem;color:#12335f;margin-bottom:10px"><strong style="display:block;font-weight:800;margin-bottom:4px;font-size:.95rem">직접 찍은 사진으로 작성해 주세요</strong><p style="margin:0;font-size:.8rem;line-height:1.55">이번에는 업체에서 받은 사진이 없어요. 구매하신 상품을 직접 찍은 사진으로 포토 리뷰를 작성해 주세요.</p></div>';
+      h.innerHTML = '<div class="notice-card info" style="display:block;background:#EAF3FF;border:1.5px solid #A6C8FB;border-radius:14px;padding:14px;font-size:.87rem;color:#12335f;margin-bottom:10px"><strong style="display:block;font-weight:800;margin-bottom:4px;font-size:.95rem">텍스트 리뷰로 작성해 주세요</strong><p style="margin:0;font-size:.8rem;line-height:1.55">업체 사진이 오지 않아 이번에는 텍스트 리뷰로 작성하면 돼요. 구매하신 상품을 써 보신 느낌을 글로 적어 주세요.</p></div>';
       lockButtons(false);
     } else { h.innerHTML = ''; lockButtons(false); }
   }

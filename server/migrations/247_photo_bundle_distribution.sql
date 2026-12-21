@@ -6,7 +6,7 @@
 --
 -- ① recruit_campaigns 칸 3개 — 공고 설정(㉡)
 --    photo_use        「업체제공 이미지 사용」 켜짐/꺼짐(기본 꺼짐 · 사진을 처음 올리면 서버가 자동으로 켠다)
---    photo_wait_days  「업체제공 이미지 첨부기한」 — 리뷰 차례부터 N일(기본 2 · 0~7)
+--    photo_wait_days  「업체제공 이미지 첨부기한」 — 리뷰 차례부터 N일 — 선택지 3·5·7일만(기본 3 · 서버가 이 밖의 값은 거절). 기한이 지나면 그 줄은 「텍스트 자율리뷰」로 자동 전환
 --    photo_enabled_at 켜진 시각(켜기 전에 이미 차례가 된 줄은 이 시각부터 기다림을 센다)
 -- ② photo_review_files  비공개 사진 목록(파일 번호 기본키) — ★★ 결정 352 사진 통로의 거절 목록(imageAllowlist.PRIVATE_SOURCES)에 들어간다.
 --    작업을 지워도 남긴다(영수증 목록 receipt_review_files 와 같은 이유 — 공개 통로 거절을 계속 지킨다).
@@ -22,8 +22,11 @@
 --   (코드가 먼저 되돌아가 있어야 한다 — 표가 없으면 사진 판정 조회가 실패해 종전 동작(기다림·잠금 0)이 된다)
 
 ALTER TABLE recruit_campaigns ADD COLUMN IF NOT EXISTS photo_use BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE recruit_campaigns ADD COLUMN IF NOT EXISTS photo_wait_days INTEGER NOT NULL DEFAULT 2;
+ALTER TABLE recruit_campaigns ADD COLUMN IF NOT EXISTS photo_wait_days INTEGER NOT NULL DEFAULT 3;
 ALTER TABLE recruit_campaigns ADD COLUMN IF NOT EXISTS photo_enabled_at TIMESTAMPTZ;
+-- ★ 이 파일은 배포마다 다시 돈다(migrate.js) — 이미 2 로 만들어진 칸(미리보기 서버)도 기본값을 3 으로 맞추고, 아직 한 번도 안 켠 공고(= 직원이 값을 고른 적 없음)의 옛 기본값 2 만 3 으로 옮긴다. 켜진 적 있는 공고의 값은 건드리지 않는다.
+ALTER TABLE recruit_campaigns ALTER COLUMN photo_wait_days SET DEFAULT 3;
+UPDATE recruit_campaigns SET photo_wait_days = 3 WHERE photo_wait_days = 2 AND photo_use = FALSE AND photo_enabled_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS photo_review_files (
   file_id     TEXT PRIMARY KEY,

@@ -54,10 +54,10 @@ function poolOf(db) {
   const mig = fs.readFileSync(path.join(SERVER, 'migrations', '247_photo_bundle_distribution.sql'), 'utf8');
   await db.exec(mig); await db.exec(mig);
   t('247 을 두 번 실행해도 멱등', true);
-  t('공고 칸: 기본 꺼짐 · 첨부기한 2일', await (async () => {
+  t('공고 칸: 기본 꺼짐 · 첨부기한 3일', await (async () => {
     await q(`INSERT INTO recruit_campaigns (id, title) VALUES ('c_def', '기본')`);
     const r = (await q(`SELECT photo_use, photo_wait_days FROM recruit_campaigns WHERE id='c_def'`)).rows[0];
-    return r.photo_use === false && r.photo_wait_days === 2;
+    return r.photo_use === false && r.photo_wait_days === 3;
   })());
 
   /* ── 시험 도우미 ─────────────────────────────────────────────── */
@@ -232,14 +232,14 @@ function poolOf(db) {
   t('★ 기다리는 동안 리뷰 제출 잠금(submitBlock)', (await svc.submitBlock(pool, T(31))).blocked === true);
   await mkTurnRow(32, { writtenAgoMs: 2 * DAY + 60000 });
   const e32 = await svc.rowState(pool, T(32));
-  t('★ 기한이 지나면 「직접 찍은 사진」(expired) · 제출 허용', e32.state === 'expired' && (await svc.submitBlock(pool, T(32))).blocked === false);
-  t('기한 0일 = 기다림 없이 곧바로 expired', await (async () => {
+  t('★ 기한이 지나면 「텍스트 자율리뷰」로 전환(expired) · 제출 허용', e32.state === 'expired' && (await svc.submitBlock(pool, T(32))).blocked === false);
+  t('옛 설정에 남은 기한 0일도 읽을 땐 그대로 계산 = 기다림 없이 곧바로 expired(화면 선택지는 3·5·7 — 새로 저장은 거절)', await (async () => {
     await q(`UPDATE recruit_campaigns SET photo_wait_days=0 WHERE id=$1`, [CAMP]); svc._resetCaches();
     await mkTurnRow(33, { writtenAgoMs: 10 }); return (await svc.rowState(pool, T(33))).state === 'expired';
   })());
   await q(`UPDATE recruit_campaigns SET photo_wait_days=2 WHERE id=$1`, [CAMP]); svc._resetCaches();
-  t('기한이 지난 줄도 묶음이 남아 있으면 열 때 받는다(사진이 없어서 못 받은 게 아니므로)', await (async () => {
-    await mkBundle(1); const s = await svc.rowState(pool, T(32)); return s.state === 'assigned';
+  t('★ 기한이 지난 줄은 묶음이 남아 있어도 받지 않는다 — 텍스트 그대로(사용자 확정 2026-12-21 · 리뷰어가 열어도 같다)', await (async () => {
+    await mkBundle(1); const s = await svc.rowState(pool, T(32)); return s.state === 'expired' && (await q(`SELECT COUNT(*)::int n FROM photo_assignments WHERE row_index = 32`)).rows[0].n === 0;
   })());
   t('★ 기한은 줄이 처음 기록될 때의 값이 남는다 — 이후 날수를 바꿔도 이미 기다리는 사람은 처음 값', await (async () => {
     await reset(); await mkTurnRow(41, { writtenAgoMs: 1000 });
@@ -255,7 +255,7 @@ function poolOf(db) {
     c = await camp(); await svc.saveSettings(pool, c, { waitDays: 7 });
     const a = await svc.rowState(pool, T(51)); return a.waitDays === 2 && a.daysLeft === 2;
   })());
-  t('첨부기한 범위 0~7 · 밖은 거절', svc.normalizeWaitDays(8).error && svc.normalizeWaitDays(-1).error && svc.normalizeWaitDays(0).value === 0 && svc.normalizeWaitDays(7).value === 7 && svc.normalizeWaitDays('').value === null && svc.normalizeWaitDays(2.5).error);
+  t('첨부기한 3·5·7 만 · 밖은 거절', svc.normalizeWaitDays(8).error && svc.normalizeWaitDays(-1).error && svc.normalizeWaitDays(0).error && svc.normalizeWaitDays(4).error && svc.normalizeWaitDays(3).value === 3 && svc.normalizeWaitDays(5).value === 5 && svc.normalizeWaitDays(7).value === 7 && svc.normalizeWaitDays('').value === null && svc.normalizeWaitDays(2.5).error);
   t('「업체제공 이미지 사용」을 켜 두면 사진이 하나도 안 왔어도 첨부기한만큼 기다린다(사진 0장 예외)', await (async () => {
     await reset(); await mkTurnRow(61, { writtenAgoMs: 1000 }); return (await svc.rowState(pool, T(61))).state === 'waiting';
   })());
@@ -330,7 +330,7 @@ function poolOf(db) {
   await svc.rowState(pool, T(111));
   const ts = await svc.tabStatus(pool, SHEET, TAB);
   t('줄 상태: 111 받음 · 112·113 기다림 · 114 기다림 끝(미배정)', ts.enabled && ts.rows[111].state === 'assigned' && ts.rows[112].state === 'waiting' && ts.rows[113].state === 'waiting' && ts.rows[114].state === 'expired');
-  t('★ 「사진 부족 N명」= 기다리는 사람 − 남은 확정 묶음 · 「사진 미배정」= 기다림 끝난 줄', ts.counts.waiting === 2 && ts.counts.shortage === 2 && ts.counts.unassigned === 1);
+  t('★ 「사진 부족 N명」= 기다리는 사람 − 남은 확정 묶음 · 「텍스트 전환」= 기다림 끝난 줄', ts.counts.waiting === 2 && ts.counts.shortage === 2 && ts.counts.unassigned === 1);
   t('독촉 사전 필터: 기다리는 줄(112·113)만 걸리고 받은 줄·기한 끝난 줄은 안 걸린다', JSON.stringify((await q(`SELECT ri.row_index FROM review_index ri WHERE ${svc.photoWaitingExistsSql('ri')} ORDER BY 1`)).rows.map(r => r.row_index)) === JSON.stringify([112, 113]));
   t('최종 게이트 isWaitingForPhotos 도 같은 판정', (await svc.isWaitingForPhotos(pool, T(112))) === true && (await svc.isWaitingForPhotos(pool, T(111))) === false && (await svc.isWaitingForPhotos(pool, T(114))) === false);
   t('독촉 제외 조각은 스위치가 켜졌을 때만 붙는다', (await svc.reminderExcludeSql(pool)).includes('NOT EXISTS') || (await svc.reminderExcludeSql(pool)).includes('NOT (EXISTS') || /NOT\s+EXISTS/.test(await svc.reminderExcludeSql(pool)));
