@@ -829,6 +829,13 @@
     m.style.visibility = '';
   }
 
+  /* 결정 512(사용자 확정 2026-12-21) — 블로그 공고에 빠른 포스팅 추가금 구간표가 있으면 원고료 금액 옆에 「+α」(리뷰어 화면 전용 · 직원 카드 불변 · 금액 없으면 없음).
+     조각(blog-fast-bonus.js)이 없는 옛 캐시 화면은 그냥 안 그린다. */
+  function _bfbAlpha(c, admin, fee) {
+    try { return (!admin && fee && window.BlogFastBonus && window.BlogFastBonus.hasTiers(c && c.blog_fast_bonus)) ? window.BlogFastBonus.alphaHtml() : ''; }
+    catch (_) { return ''; }
+  }
+
   /* ── [?] 도움말 그림(결정 513) — 메뉴 항목 옆 [?] 를 누르면 그 기능 설명 그림 한 장을 화면 위에 띄운다.
      body 직속 · 배경/✕/Esc 로 닫힘 · 그림을 못 불러오면 빈 화면 대신 그 사실을 보여 준다. */
   var _HELP_IMG = { gate: { src: '/docs/help/reviewer-gate-guide.png', alt: '타 공고 참여자 투입금지설정 — B 작업을 만들 때 A 작업 참여자는 B 작업에 참여할 수 없게 막습니다' } };
@@ -1173,7 +1180,7 @@
         <div class="pbody">
           <h3 class="ptitle">${_esc(c.title || '(제목 없음)')}</h3>${sodHtml ? `
           <div class="pt-sodrow" style="margin:-2px 0 4px;line-height:1.3">${sodHtml}</div>` : ''}
-          <div class="pmeta">${timeTxt ? `<span>${timeIcon} ${_esc(timeTxt)}</span>` : ''}<span class="pt-live">${isBlogCard ? '승인제' : '바로참여'}</span>${fee ? `<span class="pt-fee">💰 ${_esc(fee)}</span>` : ''}</div>
+          <div class="pmeta">${timeTxt ? `<span>${timeIcon} ${_esc(timeTxt)}</span>` : ''}<span class="pt-live">${isBlogCard ? '승인제' : '바로참여'}</span>${fee ? `<span class="pt-fee">💰 ${_esc(fee)}${_bfbAlpha(c, admin, fee)}</span>` : ''}</div>
           ${_pauseChip(c)}
           ${gauge}
           ${_roundsLine(c)}
@@ -1191,7 +1198,7 @@
         <div class="pbody">
           <h3 class="ptitle"><a href="campaign.html?id=${encodeURIComponent(c.id)}" onclick="event.stopPropagation()">${_esc(c.title || '(제목 없음)')}</a></h3>
           ${c.nowRecruiting ? `<div class="pt-now" style="font-size:.74rem;font-weight:700;color:#1D4ED8;margin:-2px 0 4px">지금 모집: ${_esc(c.nowRecruiting)}</div>` : ''}
-          <div class="pmeta">${timeTxt ? `<span>${timeIcon} ${_esc(timeTxt)}</span>` : ''}${isBlogCard ? '<span class="pt-live">승인제</span>' : (now === 'join' ? '<span class="pt-live">바로참여</span>' : '')}${fee ? `<span class="pt-fee">💰 ${_esc(fee)}</span>` : ''}</div>
+          <div class="pmeta">${timeTxt ? `<span>${timeIcon} ${_esc(timeTxt)}</span>` : ''}${isBlogCard ? '<span class="pt-live">승인제</span>' : (now === 'join' ? '<span class="pt-live">바로참여</span>' : '')}${fee ? `<span class="pt-fee">💰 ${_esc(fee)}${_bfbAlpha(c, admin, fee)}</span>` : ''}</div>
           ${_optChip(c)}
           ${gauge}
           ${footer}

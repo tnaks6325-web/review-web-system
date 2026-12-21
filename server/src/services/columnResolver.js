@@ -303,6 +303,8 @@ function _findSubmitIdx(headers, dbColMap, drift, SUBMIT_KEYWORDS) {
   const SUBMIT_EXCLUDE_PATTERNS = [
     '주문자', '수취인', '이름', '성함', '예금주',
     '리뷰옵션', '리뷰가이드', '포스팅',
+    // ★ 결정 512: 블로그 작업표의 시스템 칸 「배송완료일」 — 완료신호 '완료' 를 품어 리뷰제출 열로 오탐되던 것('포스팅제출일' 과 같은 사고)을 막는다. 확실한 한 낱말만.
+    '배송완료',
   ];
   // ★★ 8/3 실측 사고(박은비 탭): SUBMIT_KEYWORDS에 완료신호 단어(제출/완료/submit)와 함께
   //   넓은 catch-all인 '리뷰' 단독도 섞여 있다. 1·2단계(우선탐지)에서 '리뷰'를 그대로 매칭에

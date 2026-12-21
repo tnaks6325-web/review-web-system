@@ -22,6 +22,11 @@ const REVIEW_SLOT = { key: 'review', label: '리뷰' };
  *   전부 "부분 제출"로 잠긴다. 화면에는 슬롯을 계속 보여주되(발행확정 후 제출 가능 안내),
  *   리뷰 캡처만으로 완료 처리한다. 되돌리려면 이 플래그만 제거하면 된다. */
 const RECEIPT_SLOT = { key: 'receipt', label: '현금영수증', required: false };
+/* ★★ 결정 512 — 블로그체험단의 **「구매평 캡처」 필수 칸**. 블로그는 종전에 단일 `review`(= 포스팅 캡처) 칸이었다.
+ *   key 는 `blogbuy`(예약 키 — 현금영수증의 `receipt` 처럼 탭 설정이 아니라 종류가 정한다). 블로그 줄에서만 붙는다(`withBlogSlots`).
+ *   서버 최종 방어는 submit.routes 블로그 분기(구매평 캡처가 없으면 제출 거절 — 이미 제출 완료한 줄의 보완 제출은 제외). */
+const BLOG_REVIEW_SLOT = { key: 'review', label: '포스팅 캡처' };
+const BLOG_PURCHASE_SLOT = { key: 'blogbuy', label: '구매평 캡처' };
 // ★ 087 2차: 구매확정 작업은 리뷰를 쓰지 않고 '구매확정 완료 화면'을 낸다.
 const CONFIRM_SLOT = { key: 'confirm', label: '구매확정' };
 
@@ -91,6 +96,22 @@ function effectiveCaptureSlots(captureSlots, incomeType, reviewType, campaignCas
     return [confirm ? CONFIRM_SLOT : REVIEW_SLOT, RECEIPT_SLOT];
   }
   return null;                                            // 구매확정 단독 포함 — 기존 단일 화면 유지
+}
+
+/**
+ * 블로그 줄이면 캡처 칸에 「구매평 캡처」를 붙인다(결정 512). 블로그가 아니면 **받은 그대로**(참조까지 같다 — 종전 화면·판정 불변).
+ *  · 칸이 없던 줄(null) → [포스팅 캡처, 구매평 캡처] · 이미 칸 목록이 있으면 첫 `review` 칸 바로 뒤에 끼운다(현금영수증 같은 선택 칸은 그 뒤)
+ *  · 이미 구매평 칸이 있으면 그대로(두 번 붙이지 않는다)
+ * @param {Array|null} slots effectiveCaptureSlots 의 결과
+ * @param {string|null} workKind 'blog' 일 때만 바뀐다
+ */
+function withBlogSlots(slots, workKind) {
+  if (String(workKind || '') !== 'blog') return slots;
+  const base = Array.isArray(slots) && slots.length ? slots : [BLOG_REVIEW_SLOT];
+  if (base.some(s => s && s.key === BLOG_PURCHASE_SLOT.key)) return base;
+  const at = base.findIndex(s => s && s.key === 'review');
+  const buy = { ...BLOG_PURCHASE_SLOT };
+  return at < 0 ? [...base, buy] : [...base.slice(0, at + 1), buy, ...base.slice(at + 1)];
 }
 
 /**
@@ -220,6 +241,7 @@ function cashReceiptNote(captureSlots, incomeType, campaignCashReceiptRequired =
 /** 슬롯 key → 표시 라벨(업로드 서브폴더명·안내문 공용). 모르는 key는 key 그대로. */
 function slotLabel(captureSlots, incomeType, key, reviewType, campaignCashReceiptRequired = false) {
   if (String(key || '') === RECEIPT_SLOT.key) return RECEIPT_SLOT.label;
+  if (String(key || '') === BLOG_PURCHASE_SLOT.key) return BLOG_PURCHASE_SLOT.label;   // 결정 512 — 구매평 캡처 업로드 폴더·원장 이름
   const eff = effectiveCaptureSlots(captureSlots, incomeType, reviewType, campaignCashReceiptRequired) || [REVIEW_SLOT];
   const hit = eff.find(s => s.key === key);
   return (hit && hit.label) || key;
@@ -227,7 +249,7 @@ function slotLabel(captureSlots, incomeType, key, reviewType, campaignCashReceip
 
 module.exports = {
   snapshotCaptureSlots, resolveSnapshotSlot,
-  REVIEW_SLOT, RECEIPT_SLOT, CONFIRM_SLOT,
+  REVIEW_SLOT, RECEIPT_SLOT, CONFIRM_SLOT, BLOG_REVIEW_SLOT, BLOG_PURCHASE_SLOT, withBlogSlots,
   isCashReceiptIncome, effectiveCaptureSlots, requiredSlotKeys, slotLabel,
   hasCashReceiptSlot, cashReceiptSlotInfo, isCashReceiptSlot, cashReceiptNote, CR_MISCONFIG_NOTE,
   assignStableCaptureSlotKeys,

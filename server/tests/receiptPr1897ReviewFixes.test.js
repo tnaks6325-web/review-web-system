@@ -306,7 +306,8 @@ function handlerOf(router, method, p) {
       if (j !== sl.length) diff.push({ missing: sl.slice(j) });
     }
     t('★★ 다른 종류: 도우미가 더하는 문장은 영수증 표 「리뷰 냄」 UPDATE(+ 격리 지점)뿐 · 나머지 문장은 종전과 같은 순서', diff.length > 0
-      && diff.every(d => d.sql && (/^SAVEPOINT receipt_reviewed$|^RELEASE SAVEPOINT receipt_reviewed$/.test(d.sql) || /^UPDATE receipt_pool SET reviewed_at/.test(d.sql))), diff);
+      && diff.every(d => d.sql && (/^SAVEPOINT receipt_reviewed$|^RELEASE SAVEPOINT receipt_reviewed$/.test(d.sql) || /^UPDATE receipt_pool SET reviewed_at/.test(d.sql)
+        || /^SELECT c\.work_kind AS tab_work_kind/.test(d.sql))), diff);   // 결정 512: 블로그 대행 제출 stamp 가 먼저 읽는 체험단 종류 조회(읽기 전용 SELECT — 쓰기가 아니라서 이 가드의 「영수증 표 0줄·쓰기 0」 뜻은 그대로)
     t('★★★ 다른 종류: 그 UPDATE 는 0줄(쓰기 0)', diff.filter(d => /^UPDATE receipt_pool/.test(d.sql || '')).every(d => d.rowCount === 0));
     t('★★★ 다른 종류: 영수증 표 그대로', JSON.stringify((await q('SELECT * FROM receipt_pool ORDER BY id')).rows) === rpBefore);
 

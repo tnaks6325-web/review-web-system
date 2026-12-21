@@ -25,7 +25,7 @@ const { isSheetHeaderRow } = require('./sheetHeader');
 const { REVIEW_TYPE_SHEET_LABELS, isReviewOptionHeader } = require('./reviewType');
 const { normalizeReviewTypeMix } = require('./reviewTypeMix');
 const { isBlogKind, isQnaKind, isBookingKind, isReceiptKind } = require('./workKind');
-const { isPostDateHeader } = require('./memoColumn');
+const { isPostDateHeader, isDeliveredDateHeader } = require('./memoColumn');
 const { isTrackingHeader } = require('./trackingColumn');   // 택배송장 열 판정 단일 출처(사본 금지)
 const { deliveryBaseType, parseDeliveryType } = require('./deliveryType');   // 배송유형 기본형 판정 단일 출처(사본 금지)
 const { normalizeDeliveryTypeMix, DELIVERY_MIX_SHEET_LABELS } = require('./deliveryTypeMix');
@@ -703,12 +703,13 @@ function systemCourierTrackingColumn() {
      들어갈 칸이 없어 조용히 사라진다). 이미 같은 성격의 열이 있으면 중복 생성하지 않는다.
    ★ 존재 판정은 실제 기입 규칙과 같은 규칙을 쓴다 — 매퍼('블로그'/'blog' 포함)·memoColumn
      (isPostDateHeader / 포스팅≠날짜). 규칙이 갈리면 "만든 칸 ≠ 쓰는 칸"이 된다(회귀가드가 대조). */
-const BLOG_REQUIRED_HEADERS = ['블로그URL', '포스팅결과URL', '포스팅제출일'];
+const BLOG_REQUIRED_HEADERS = ['블로그URL', '포스팅결과URL', '포스팅제출일', '배송완료일'];   // 결정 512: 4번째 = 배송완료일(블로거가 받았어요를 누른 날 · 시스템이 적는 표시용 칸)
 
 function _bnorm(v) { return String(v == null ? '' : v).toLowerCase().replace(/\s+/g, ''); }
 function _blogColKind(name) {
   const k = _bnorm(name);
   if (isPostDateHeader(name)) return 'postDate';                    // 포스팅제출일 계열
+  if (isDeliveredDateHeader(name)) return 'deliveredDate';          // 결정 512: 배송완료일(정확히 이 이름)
   if (k.includes('포스팅')) return 'postUrl';                        // 포스팅결과URL 계열(memo 기입 칸)
   if (k.includes('블로그') || k.includes('blog')) return 'blogUrl';  // 매퍼의 블로그URL 기입 규칙과 동일
   return null;
