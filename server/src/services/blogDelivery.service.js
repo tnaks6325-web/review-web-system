@@ -8,9 +8,12 @@
  *   · blog_fast_bonus_snapshot — 신청 때 박제 → 구매양식 확정 때 이관된 구간표(없음/[] = 추가금 없음)
  *   · blog_delivered_at        — 「받았어요」를 누른 서버 시각(한 번만 · 되돌림/수정 없음 · 본문 날짜는 받지 않는다)
  *   · blog_posted_at           — 포스팅(리뷰 제출)이 완료된 서버 시각(완료 트랜잭션 안에서 처음 한 번만)
+ *   · blog_posted_by_staff      — 직원이 대신 포스팅을 냈고 그 순간 받았어요 기록이 없었다는 박제(TRUE 만 씀 · 포스팅 시각과 같은 문장에서)
  *
- * 게이트(포스팅 제출): **구간표가 있는 신청(스냅샷 비지 않음·못 읽음 포함)은 받았어요 전에 포스팅을 낼 수 없다**(서버 409 · 쓰기 0).
+ * 게이트(포스팅 제출): **구간표가 있는 신청(스냅샷 비지 않음·못 읽음 포함)은 블로거 본인이 받았어요 전에 포스팅을 낼 수 없다**(서버 409 · 쓰기 0).
  *   구간표가 없는 신청·옛 줄·주문 연결이 없는 줄은 종전 그대로(받았어요 불요) — 보너스가 없는데 새 단계를 강요하지 않는다.
+ *   ★ 직원이 블로거 대신 포스팅을 내면(작업보드 [📎 리뷰 대신 제출] · 직원 토큰 제출) 받았어요 단계를 **건너뛴다**(사용자 확정 2026-12-21) —
+ *     `blog_posted_by_staff` 를 박제하고 그 줄은 추가금 0원 · 입금은 막지 않는다(판정 = payment.service.blogPayoutOf 한 곳).
  */
 
 const { logger } = require('../utils/logger');
@@ -18,7 +21,6 @@ const { readStoredTiers, kstYmd } = require('../utils/blogFastBonus');
 
 const MSG = {
   deliveryRequired: '먼저 [받았어요]를 눌러 주세요. 상품을 받은 날을 남긴 뒤에 포스팅을 제출할 수 있어요.',
-  deliveryRequiredStaff: '이 블로거가 아직 [받았어요]를 누르지 않았어요. 빠른 포스팅 추가금이 있는 작업이라 직원이 대신 제출하거나 대신 누를 수 없어요 — 블로거에게 [받았어요]를 눌러 달라고 안내해 주세요.',
   notPurchased: '구매양식 제출이 끝난 뒤에 눌러 주세요.',
   alreadyPosted: '이미 포스팅을 제출해서 받은 날을 바꿀 수 없어요.',
   noFastBonus: '이 공고는 빠른 포스팅 추가금이 없어서 [받았어요]를 누를 필요가 없어요.',
@@ -31,7 +33,7 @@ async function loadRowOrder(db, { sheetId, tabName, rowIndex }) {
   const { rows } = await db.query(
     `/* blog_row_order */
      SELECT os.id AS "orderId", os.blog_fast_bonus_snapshot AS "snap",
-            os.blog_delivered_at AS "deliveredAt", os.blog_posted_at AS "postedAt"
+            os.blog_delivered_at AS "deliveredAt", os.blog_posted_at AS "postedAt", os.blog_posted_by_staff AS "postedByStaff"
        FROM campaign_participants cp
        JOIN order_submissions os
          ON os.id = cp.order_submission_id AND os.deleted_at IS NULL AND os.sheet_row = cp.seq
@@ -41,7 +43,7 @@ async function loadRowOrder(db, { sheetId, tabName, rowIndex }) {
   if (!rows.length) return { found: false };
   if (rows.length > 1) return { found: true, ambiguous: true };
   const r = rows[0];
-  return { found: true, orderId: r.orderId, snapshot: readStoredTiers(r.snap), deliveredAt: r.deliveredAt || null, postedAt: r.postedAt || null };
+  return { found: true, orderId: r.orderId, snapshot: readStoredTiers(r.snap), deliveredAt: r.deliveredAt || null, postedAt: r.postedAt || null, postedByStaff: r.postedByStaff === true };
 }
 
 /** 포스팅 제출 게이트 판정 — { block:false } | { block:true, status, code, error } . 조회 실패는 던진다(호출부가 막는 쪽으로 접는다). */
@@ -50,8 +52,12 @@ async function postingGate(db, target, { byStaff = false } = {}) {
   if (!o.found) return { block: false };                              // 주문 연결 없음 = 구간표를 알 길 없음 = 종전 그대로
   if (o.ambiguous) return { block: true, status: 409, code: 'blog_order_ambiguous', error: MSG.ambiguous };
   if (o.snapshot.state === 'none') return { block: false };           // 구간표 없음 = 종전 그대로
-  if (!o.deliveredAt) return { block: true, status: 409, code: 'blog_delivery_required', error: byStaff ? MSG.deliveryRequiredStaff : MSG.deliveryRequired };
-  return { block: false };
+  if (o.deliveredAt) return { block: false };
+  /* ★★ 사용자 확정(2026-12-21): 직원이 블로거 대신 포스팅을 내는 길은 받았어요 단계를 **건너뛴다**(409 로 막지 않는다).
+       그 줄은 stampPostedInTx 가 「대행 + 받았어요 없음」을 박제하고, 입금 판정(blogPayoutOf)이 추가금 0원 · 보류 없음으로 본다.
+       블로거 본인 제출은 종전 그대로 받았어요가 필수다 — 다만 이미 대행으로 포스팅이 들어간 줄의 보완 제출은 막지 않는다(받았어요는 이미 못 누른다). */
+  if (byStaff || o.postedByStaff === true) return { block: false };
+  return { block: true, status: 409, code: 'blog_delivery_required', error: MSG.deliveryRequired };
 }
 
 /**
@@ -78,17 +84,36 @@ async function markDelivered(db, target) {
   return { ok: false, status: 409, code: 'blog_already_posted', error: MSG.alreadyPosted };
 }
 
-/** 포스팅 완료 트랜잭션 안에서 포스팅 시각을 **처음 한 번만** 새긴다(재제출은 처음 값을 지킨다). 연결 주문이 없으면 0행(그 줄은 구간표를 알 길도 없다). */
-async function stampPostedInTx(client, { sheetId, tabName, rowIndex }) {
+/**
+ * 포스팅 완료 트랜잭션 안에서 포스팅 시각을 **처음 한 번만** 새긴다(재제출은 처음 값을 지킨다). 연결 주문이 없으면 0행(그 줄은 구간표를 알 길도 없다).
+ * byStaff(직원이 블로거 대신 냈다)이고 **이 문장이 처음 포스팅을 새기는 순간 받았어요 기록이 없으면** 그 사실을 `blog_posted_by_staff = TRUE` 로 함께 박제한다
+ * (같은 문장 · 같은 트랜잭션 — 입금 판정은 NOW() 도 화면 값도 아닌 이 저장값만 읽는다). 받았어요를 이미 눌렀거나 포스팅이 이미 있으면 표지를 세우지 않는다(종전 계산).
+ */
+async function stampPostedInTx(client, { sheetId, tabName, rowIndex }, { byStaff = false } = {}) {
   const r = await client.query(
     `/* blog_stamp_posted */
-     UPDATE order_submissions os SET blog_posted_at = COALESCE(os.blog_posted_at, NOW())
+     UPDATE order_submissions os SET
+            blog_posted_by_staff = CASE WHEN os.blog_posted_at IS NULL AND os.blog_delivered_at IS NULL AND $4::boolean THEN TRUE ELSE os.blog_posted_by_staff END,
+            blog_posted_at = COALESCE(os.blog_posted_at, NOW())
        FROM campaign_participants cp
       WHERE cp.sheet_id = $1 AND cp.tab_name = $2 AND cp.seq = $3
         AND cp.active = TRUE AND cp.deleted_at IS NULL
         AND os.id = cp.order_submission_id AND os.deleted_at IS NULL AND os.sheet_row = cp.seq`,
-    [sheetId, tabName, Number(rowIndex)]);
+    [sheetId, tabName, Number(rowIndex), byStaff === true]);
   return r.rowCount || 0;
+}
+
+/**
+ * 직원 화면(작업보드 [📎 리뷰 대신 제출] 사전 확인)용 한 줄 — 이 줄을 지금 대신 제출하면 **빠른 포스팅 추가금 없이** 나간다는 사실.
+ * 구간표가 있고(읽을 수 있고) · 블로거가 받았어요를 안 눌렀고 · 아직 포스팅 전일 때만 `{ blogNoBonus: true }`, 그 밖은 `{}`(응답 모양 불변).
+ * 읽기 전용 · 조회 실패는 던진다(호출부가 `{}` 로 접는다 — 안내가 빠질 뿐 서버 판정(stamp)은 영향 없음).
+ */
+async function staffPostingNote(db, target) {
+  const o = await loadRowOrder(db, target);
+  if (!o.found || o.ambiguous) return {};
+  if (o.snapshot.state !== 'ok') return {};
+  if (o.deliveredAt || o.postedAt) return {};
+  return { blogNoBonus: true };
 }
 
 /**
@@ -132,6 +157,50 @@ async function infoForRows(db, items) {
   return out;
 }
 /**
+ * 리뷰어 화면 「+α」 표시 재료 — 이 줄(작업표 줄)의 주문에 **읽을 수 있는 구간표가 박제돼 있는가**만 본다(불리언 · 금액·구간표를 돌려주지 않는다).
+ * @param {Array<{sheetId:string, tabName:string, rowIndex:number|string}>} rows
+ * @returns {Promise<Set<string>>} 키 = `시트||탭||줄` (「받을 예정 금액」 항목 키와 같다). 조회 실패·없음 = 빈 집합(= 옛 서버와 같은 모양 · +α 안 그림).
+ */
+async function tierFlagKeysForRows(db, rows) {
+  const out = new Set();
+  if (!rows || !rows.length) return out;
+  try {
+    const { rows: found } = await db.query(
+      `/* blog_tier_flags */
+       SELECT t.sheet_id AS "sheetId", t.tab_name AS "tabName", t.row_index AS "rowIndex", os.blog_fast_bonus_snapshot AS "snap"
+         FROM unnest($1::text[], $2::text[], $3::int[]) AS t(sheet_id, tab_name, row_index)
+         JOIN campaign_participants cp
+           ON cp.sheet_id = t.sheet_id AND cp.tab_name = t.tab_name AND cp.seq = t.row_index
+          AND cp.active = TRUE AND cp.deleted_at IS NULL
+         JOIN order_submissions os
+           ON os.id = cp.order_submission_id AND os.deleted_at IS NULL AND os.sheet_row = cp.seq
+        WHERE os.blog_fast_bonus_snapshot IS NOT NULL`,
+      [rows.map(r => r.sheetId), rows.map(r => r.tabName), rows.map(r => Number(r.rowIndex))]);
+    for (const f of found) if (readStoredTiers(f.snap).state === 'ok') out.add([f.sheetId, f.tabName, f.rowIndex].join('||'));
+  } catch (e) {
+    logger.warn(`[blogDelivery] +α 표시 재료 조회 실패(표시만 빠짐): ${e.code || ''} ${e.message}`);
+    return new Set();
+  }
+  return out;
+}
+/** 위와 같은 표시 재료를 **주문 id** 로 — 작업표 줄에 안 붙은 주문 원장 줄(order||id)용. 실패·없음 = 빈 집합. */
+async function tierFlagOrderIds(db, ids) {
+  const out = new Set();
+  const list = (ids || []).filter(Boolean);
+  if (!list.length) return out;
+  try {
+    const { rows } = await db.query(
+      `/* blog_tier_flags_by_order */
+       SELECT id, blog_fast_bonus_snapshot AS "snap" FROM order_submissions
+        WHERE id = ANY($1::uuid[]) AND blog_fast_bonus_snapshot IS NOT NULL`, [list]);
+    for (const r of rows) if (readStoredTiers(r.snap).state === 'ok') out.add(r.id);
+  } catch (e) {
+    logger.warn(`[blogDelivery] +α 표시 재료(주문) 조회 실패(표시만 빠짐): ${e.code || ''} ${e.message}`);
+    return new Set();
+  }
+  return out;
+}
+/**
  * 입금 계산 재료 — 블로그 줄들의 (구간표 스냅샷 · 받았어요 시각 · 포스팅 시각). **저장된 값만**(NOW() 없음).
  * @returns {Promise<Map<string,{snap:any, deliveredAt:Date|null, postedAt:Date|null, ambiguous:boolean}>|null>}
  *   null = 조회 실패 → 호출부(payment.service)가 블로그 줄을 **보류**한다(0 으로 접어 먼저 내보내지 않는다).
@@ -144,7 +213,8 @@ async function payoutInputsForRows(db, rows) {
     const { rows: found } = await db.query(
       `/* blog_payout_inputs */
        SELECT t.sheet_id AS "sheetId", t.tab_name AS "tabName", t.row_index AS "rowIndex",
-              os.blog_fast_bonus_snapshot AS "snap", os.blog_delivered_at AS "deliveredAt", os.blog_posted_at AS "postedAt"
+              os.blog_fast_bonus_snapshot AS "snap", os.blog_delivered_at AS "deliveredAt", os.blog_posted_at AS "postedAt",
+              os.blog_posted_by_staff AS "postedByStaff"
          FROM unnest($1::text[], $2::text[], $3::int[]) AS t(sheet_id, tab_name, row_index)
          JOIN campaign_participants cp
            ON cp.sheet_id = t.sheet_id AND cp.tab_name = t.tab_name AND cp.seq = t.row_index
@@ -154,8 +224,8 @@ async function payoutInputsForRows(db, rows) {
       [rows.map(r => r.sheetId), rows.map(r => r.tabName), rows.map(r => Number(r.rowIndex))]);
     for (const f of found) {
       const k = rowKey(f.sheetId, f.tabName, f.rowIndex);
-      if (out.has(k)) { out.set(k, { snap: null, deliveredAt: null, postedAt: null, ambiguous: true }); continue; }   // 한 줄에 주문이 둘 이상 = 모호
-      out.set(k, { snap: f.snap, deliveredAt: f.deliveredAt || null, postedAt: f.postedAt || null, ambiguous: false });
+      if (out.has(k)) { out.set(k, { snap: null, deliveredAt: null, postedAt: null, postedByStaff: false, ambiguous: true }); continue; }   // 한 줄에 주문이 둘 이상 = 모호
+      out.set(k, { snap: f.snap, deliveredAt: f.deliveredAt || null, postedAt: f.postedAt || null, postedByStaff: f.postedByStaff === true, ambiguous: false });
     }
     return out;
   } catch (e) {
@@ -166,4 +236,4 @@ async function payoutInputsForRows(db, rows) {
 
 const rowKey = (sheetId, tabName, rowIndex) => [sheetId, tabName, Number(rowIndex)].join('\u0000');
 
-module.exports = { MSG, loadRowOrder, postingGate, markDelivered, stampPostedInTx, infoForRows, payoutInputsForRows, rowKey };
+module.exports = { MSG, loadRowOrder, postingGate, markDelivered, stampPostedInTx, staffPostingNote, tierFlagKeysForRows, tierFlagOrderIds, infoForRows, payoutInputsForRows, rowKey };

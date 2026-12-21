@@ -77,5 +77,30 @@
     return out;
   }
 
-  root.BlogFastBonus = { addDays: addDays, daysBetween: daysBetween, ko: ko, summary: summary, remaining: remaining };
+  /* ── 「+α」 표시 (사용자 확정 2026-12-21 ④) ─────────────────────────────────────────────
+     블로거에게 원고료(리뷰비) 금액이 보이는 곳에서, **빠른 포스팅 추가금 조건(구간표)이 있는 공고에만** 금액 옆에 강조색으로 붙인다.
+     · 표시일 뿐이다 — 합계 숫자는 바꾸지 않고, 약속 금액(구간표의 숫자)은 적지 않는다(받은 날·포스팅 날에 따라 달라지므로 「+α」).
+     · 색 = 리뷰어 화면에 이미 쓰는 주황 글자색(#B45309 — 「리뷰 미제출」 같은 표지) · 흰 바탕/옅은 초록(리뷰비 배지)/옅은 주황 위에서 대비 4.5:1 이상.
+     · 구간표를 못 읽으면(옛 서버·깨진 값) 그리지 않는다(hasTiers=false). */
+  var ALPHA_COLOR = '#B45309';
+  var ALPHA_COLOR_ON_BADGE = '#92400E';   // 옅은 초록 리뷰비 배지(.fee.rev) 위에서는 한 단계 진한 같은 계열 — #B45309 는 거기서 대비 4.43 이라 4.5 에 모자란다
+  function hasTiers(v) {
+    if (typeof v === 'string') { try { v = JSON.parse(v); } catch (_) { return false; } }
+    return clean(v).length > 0;
+  }
+  function ensureAlphaCss() {
+    try {
+      if (typeof document === 'undefined' || !document || !document.head || document.getElementById('bfbAlphaCss')) return;
+      var s = document.createElement('style');
+      s.id = 'bfbAlphaCss';
+      s.textContent = '.bfb-alpha{color:' + ALPHA_COLOR + ';font-weight:800;margin-left:3px;white-space:nowrap}.fee.rev .bfb-alpha{color:' + ALPHA_COLOR_ON_BADGE + '}';
+      document.head.appendChild(s);
+    } catch (_) { /* 스타일을 못 심어도 글자(+α)는 그대로 읽힌다 */ }
+  }
+  function alphaHtml() {
+    ensureAlphaCss();
+    return '<span class="bfb-alpha" title="이 공고는 빠른 포스팅 추가금이 더 붙을 수 있어요">+α</span>';
+  }
+
+  root.BlogFastBonus = { addDays: addDays, daysBetween: daysBetween, ko: ko, summary: summary, remaining: remaining, hasTiers: hasTiers, alphaHtml: alphaHtml, ALPHA_COLOR: ALPHA_COLOR, ALPHA_COLOR_ON_BADGE: ALPHA_COLOR_ON_BADGE };
 })(typeof window !== 'undefined' ? window : this);

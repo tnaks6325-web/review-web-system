@@ -5287,6 +5287,19 @@ async function manualWorkdeskReviewSubmit(input = {}) {
   }
   return out;
 }
+/** 이 탭이 블로그체험단인가(판정 = workKindContext 단일 출처). 못 알면 false(종전 동작).
+ *  ★ 수동 제출 트랜잭션의 client 를 쓰지 않는다 — 그 문장 순서(잠금 → 본 UPDATE → 영수증 표 …)를 고정한 가드가 있고, 읽기 한 줄이 실패해 트랜잭션을 깨는 일도 없게 한다(읽기 전용 · 60초 캐시). */
+async function _isBlogTab({ sheetId, tabName }) {
+  try { return require('../utils/workKind').isBlogKind(await require('./workKindContext.service').workKindForTab({ sheetId, tabName })); }
+  catch (_) { return false; }
+}
+/** 사전 확인 응답에 덧붙일 「추가금 없이 제출된다」 사실 — 블로그 + 구간표 있음 + 받았어요 없음 + 포스팅 전일 때만 `{blogNoBonus:true}`(아니면 `{}` · 조회 실패도 `{}`). 쓰기 0. */
+async function _blogStaffNoBonusNote(client, target) {
+  try {
+    if (!(await _isBlogTab(target))) return {};
+    return await require('./blogDelivery.service').staffPostingNote(client, target);
+  } catch (_) { return {}; }
+}
 async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId, fileIds, by = 'admin', preflight = false } = {}) {
   const ids = preflight ? [] : _manualReviewFileIds(fileIds);
     const { rows: pr } = await client.query(
@@ -5329,7 +5342,7 @@ async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId,
 
     // 사전 확인은 여기까지 — **쓰기 없이** 되돌리고 그 줄의 제출 칸 이름을 돌려준다.
     if (preflight) {
-      return { ok: true, preflight: true, rowIndex: participant.seq, submitColumn: submitCol };
+      return { ok: true, preflight: true, rowIndex: participant.seq, submitColumn: submitCol, ...(await _blogStaffNoBonusNote(client, { sheetId, tabName, rowIndex: participant.seq })) };
     }
 
     // Manual completion may mark only current files linked to this order/seat.
@@ -5406,6 +5419,10 @@ async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId,
          같은 트랜잭션에서 직접 「리뷰 냄」을 새긴다(단일 출처 `markReceiptReviewedInTx` · 영수증 줄 아니면 0줄 · 실패는 격리·경고만).
          안 새기면 담당자가 이 줄을 지울 때 영수증이 보충 줄로 옮겨 가 이미 쓴 영수증이 다음 참여자에게 간다. */
     await require('./receiptPool.service').markReceiptReviewedInTx(client, { sheetId, tabName, rowIndex: participant.seq });
+    /* ★★ 결정 512(사용자 확정 2026-12-21) — 블로그체험단은 직원이 블로거 대신 포스팅을 내면 받았어요 단계를 건너뛴다:
+         포스팅 시각 + 「대행 · 받았어요 없음」 표지를 같은 트랜잭션에서 박제한다(입금은 이 저장값만 읽는다 — 추가금 0원 · 보류 없음).
+         블로그가 아닌 줄은 건드리지 않는다. */
+    if (await _isBlogTab({ sheetId, tabName })) await require('./blogDelivery.service').stampPostedInTx(client, { sheetId, tabName, rowIndex: participant.seq }, { byStaff: true });
 
     return { ok: true, rowId, rowIndex: participant.seq, submitColumn: submitCol, submitValue: updated[0] && updated[0].submit_value, _reviewer: participant.reviewer_name || '' };
 }

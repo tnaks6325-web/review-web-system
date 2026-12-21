@@ -1140,6 +1140,11 @@ function _applyEndedMask(c){
   return c;
 }
 
+/* ★ 결정 512(사용자 확정 2026-12-21) — 블로그 빠른 포스팅 추가금 조건(구간표)이 있는 공고는 리뷰비 금액 옆에 「+α」(표시만 · 조각이 없는 옛 캐시 화면은 안 그린다) */
+function _bfbAlphaFor(c){
+  return (window.BlogFastBonus && window.BlogFastBonus.hasTiers(c && c.blog_fast_bonus)) ? window.BlogFastBonus.alphaHtml() : '';
+}
+
 /* ═══ 참여 전 화면 ═══ */
 function renderPre(){
   const c = _camp;
@@ -1450,7 +1455,7 @@ async function openPopGate(gateInfo){
         const t = (x.opensAt && x.closesAt) ? (CampCards._fmtHM(x.opensAt) + '~' + CampCards._fmtHM(x.closesAt)) : '자율주문';
         return '<tr>' +
           '<td style="padding:9px 6px;border-bottom:1px solid #F3F4F6"><b>' + esc(x.title || '') + '</b>' +
-            (x.review_fee ? '<div class="muted">리뷰비 ' + Number(x.review_fee).toLocaleString() + '원</div>' : '') + '</td>' +
+            (x.review_fee ? '<div class="muted">리뷰비 ' + Number(x.review_fee).toLocaleString() + '원' + _bfbAlphaFor(x) + '</div>' : '') + '</td>' +
           '<td style="padding:9px 6px;border-bottom:1px solid #F3F4F6;text-align:center;white-space:nowrap;font-size:.74rem">' + esc(t) + '</td>' +
           '<td style="padding:9px 6px;border-bottom:1px solid #F3F4F6;text-align:right">' +
             '<button class="btn" style="width:auto;padding:9px 14px;font-size:.78rem" onclick="goPopNormal(\'' + esc(x.id) + '\')">참여하기</button></td>' +

@@ -238,7 +238,7 @@ router.post('/review', async (req, res, next) => {
        조회가 실패하면 막는 쪽(503 · 첨부는 다시 올리지 않아도 된다) — 모르는 채로 내보내면 그 줄은 입금 보류에 걸려 풀 길이 없다. */
     if (_isBlog) {
       try {
-        const _gate = await blogDelivery.postingGate(pool, { sheetId, tabName, rowIndex }, { byStaff: !reviewerSession });   // 직원 대행 제출도 같은 게이트(받았어요는 블로거만 누른다) — 문장만 직원용
+        const _gate = await blogDelivery.postingGate(pool, { sheetId, tabName, rowIndex }, { byStaff: !reviewerSession });   // 직원 대행 제출은 받았어요 단계를 건너뛴다(사용자 확정 2026-12-21 — 그 줄은 추가금 0원 · 입금은 막지 않는다)
         if (_gate.block) return res.status(_gate.status).json({ ok: false, retryable: false, code: _gate.code, reason: _gate.code, error: _gate.error });
       } catch (gateErr) {
         logger.warn(`[submit/review] blog 받았어요 확인 실패(제출 보류): ${gateErr.message}`);
@@ -497,7 +497,7 @@ router.post('/review', async (req, res, next) => {
         if (!dbUpdated) throw Object.assign(new Error('제출 대상이 변경되었습니다.'),{code:'REVIEW_TARGET_CHANGED'});
         /* ★ 결정 512 — 포스팅한 날을 완료와 **같은 트랜잭션**에서 서버 시각으로 새긴다(처음 한 번만 · 재제출은 처음 값을 지킨다).
              작업표 포스팅제출일 칸(표시용 · 재제출 때 갱신)과 별개 — 입금 판정은 이 값만 읽는다. */
-        if (_isBlog) await blogDelivery.stampPostedInTx(completionClient, { sheetId, tabName, rowIndex });
+        if (_isBlog) await blogDelivery.stampPostedInTx(completionClient, { sheetId, tabName, rowIndex }, { byStaff: !reviewerSession });   // 직원 대행이면 「받았어요 없이 대행으로 포스팅이 들어옴」도 같은 문장으로 박제(사용자 확정 2026-12-21)
         // Sheet-backed cells can lag behind this transaction. Bind web completion
         // to the current participation token; never infer it from old boolean flags.
         await completionClient.query(
