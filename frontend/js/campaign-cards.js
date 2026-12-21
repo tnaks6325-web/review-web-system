@@ -394,6 +394,16 @@
         font-size:.72rem;font-weight:700;color:#2B3241;padding:8px 10px;border-radius:7px;cursor:pointer;white-space:nowrap}
       .pcmenu .pcmi:hover:not(:disabled){background:#F2F5FB;color:#1b64da}
       .pcmenu .pcmi:disabled{opacity:.45;cursor:default}
+      .pcmenu .pcmrow{display:flex;align-items:center}
+      .pcmenu .pcmrow .pcmi{flex:1;min-width:0}
+      .pcmenu .pchelp{flex:none;width:20px;height:20px;margin:0 6px 0 2px;padding:0;border:1px solid #C7CEDB;border-radius:50%;
+        background:#fff;color:#6B7280;font-family:inherit;font-size:.66rem;font-weight:800;line-height:18px;text-align:center;cursor:pointer}
+      .pcmenu .pchelp:hover{border-color:#007aff;color:#007aff;background:#F2F8FF}
+      .pchelpov{position:fixed;inset:0;z-index:10090;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:24px;cursor:zoom-out}
+      .pchelpov img{display:block;max-width:min(1400px,94vw);max-height:90vh;border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.35);background:#f5f5f7;cursor:default}
+      .pchelpov .pchelpx{position:absolute;top:16px;right:18px;width:34px;height:34px;border:0;border-radius:50%;background:rgba(255,255,255,.92);
+        color:#1d1d1f;font-size:18px;line-height:34px;text-align:center;cursor:pointer;font-family:inherit}
+      .pchelpov .pchelpfail{background:#fff;border-radius:12px;padding:22px 26px;font-size:.8rem;color:#b42318;cursor:default}
       .pcard.pc-draft{border-style:dashed;border-color:#C7CEDB;background:#FCFCFD}
       /* 삭제 모드 — 켰을 때만 선택 오버레이. 평상시 카드에는 삭제 수단이 없다(오클릭 방지) */
       .pcard.pc-del{border-color:#F7BDBD}
@@ -716,8 +726,11 @@
       : `<span class="ppub">게시<span class="psw${on ? '' : ' off'}" onclick="${stop}toggleRecruitPublish('${id}',${on ? 'false' : 'true'},this)"></span></span>`;
     // 🚫 참여 리뷰어(공고별 블랙리스트 건별 관리, 091) — apply 게이트가 있는 참여형만 의미가 있다
     //   (레거시는 카톡 신청이라 차단 지점이 없음). 모듈 미로드 화면(리뷰어 홈 등)에는 버튼을 안 그린다.
+    // ★ 결정 513: 항목 옆 [?] = 이 기능이 무엇인지 그림 한 장(/docs/help/reviewer-gate-guide.png)으로 연다.
+    //   [?] 는 .pcmi 가 아니다 — 메뉴의 캡처 리스너(.pcmi 클릭 = 닫기)와 항목 동작(게이트 창 열기)에 섞이지 않게 형제로 둔다.
     const gateBtn = (c.participation_mode && typeof window !== 'undefined' && window.ReviewerGate)
-      ? `<button type="button" class="pcmi" onclick="${stop}ReviewerGate.open('${id}')" title="이 공고에 투입할 수 없는 참여자(다른 공고 참여자 등)를 정합니다">🚫 타 공고 참여자 투입금지설정</button>`
+      ? `<div class="pcmrow"><button type="button" class="pcmi" onclick="${stop}ReviewerGate.open('${id}')" title="이 공고에 투입할 수 없는 참여자(다른 공고 참여자 등)를 정합니다">🚫 타 공고 참여자 투입금지설정</button>`
+        + `<button type="button" class="pchelp" onclick="${stop}CampCards.showHelp('gate')" title="이 기능이 무엇인지 그림으로 보기" aria-label="타 공고 참여자 투입금지설정 설명 보기">?</button></div>`
       : '';
     // 📅 인원조절(095) — 날짜별 모집 인원 조절·차수(물량 추가). apply 정원 게이트가 있는 참여형만
     //   의미가 있고(레거시는 dailyQuota 미사용), 모듈 미로드 화면에는 버튼을 안 그린다(게이트와 동일 규율).
@@ -822,6 +835,42 @@
     try { return (!admin && fee && window.BlogFastBonus && window.BlogFastBonus.hasTiers(c && c.blog_fast_bonus)) ? window.BlogFastBonus.alphaHtml() : ''; }
     catch (_) { return ''; }
   }
+
+  /* ── [?] 도움말 그림(결정 513) — 메뉴 항목 옆 [?] 를 누르면 그 기능 설명 그림 한 장을 화면 위에 띄운다.
+     body 직속 · 배경/✕/Esc 로 닫힘 · 그림을 못 불러오면 빈 화면 대신 그 사실을 보여 준다. */
+  var _HELP_IMG = { gate: { src: '/docs/help/reviewer-gate-guide.png', alt: '타 공고 참여자 투입금지설정 — B 작업을 만들 때 A 작업 참여자는 B 작업에 참여할 수 없게 막습니다' } };
+  var _helpEl = null;
+  function _closeHelp() {
+    if (_helpEl) { _helpEl.remove(); _helpEl = null; document.removeEventListener('keydown', _helpKey, true); }
+  }
+  function _helpKey(e) { if (e.key === 'Escape') { e.stopPropagation(); _closeHelp(); } }
+  function showHelp(key) {
+    var h = _HELP_IMG[key];
+    _closeMenu();
+    if (!h) return;
+    _injectStyles();
+    _closeHelp();
+    var ov = document.createElement('div');
+    ov.className = 'pchelpov';
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('aria-label', h.alt);
+    ov.innerHTML = '<button type="button" class="pchelpx" aria-label="닫기" title="닫기 (Esc)">✕</button>';
+    var img = document.createElement('img');
+    img.alt = h.alt;
+    img.onerror = function () {
+      var f = document.createElement('div');
+      f.className = 'pchelpfail';
+      f.textContent = '설명 그림을 불러오지 못했습니다 — 잠시 후 다시 눌러 주세요.';
+      img.replaceWith(f);
+    };
+    img.src = h.src;
+    ov.appendChild(img);
+    ov.addEventListener('click', function (e) { if (e.target === ov || e.target.closest('.pchelpx')) _closeHelp(); });
+    document.body.appendChild(ov);
+    _helpEl = ov;
+    document.addEventListener('keydown', _helpKey, true);
+  }
+
   /**
    * 공고 카드. 리뷰어 홈과 관리자 모집공고가 **이 함수 하나**로 그려진다
    * (따로 만들면 두 화면이 계속 어긋나므로 단일 출처로 묶는다).
@@ -1765,5 +1814,5 @@
     });
   }
 
-  window.CampCards = { kst: _kst, renderInto, cardHtml, sourceOrderDeletedHtml: _sourceOrderDeletedHtml, seedThumbs, gridHtml, _thumbMiss, _thumbOk, _more, _closeMenu, toggleArchive, setServerNow, startTicker, _fmtCountdown, _fmtHM, _fmtOpenLabel, _fmtMD, serverNow: _now, _onCardClick, openAdminEdit, togglePopular, openManualOrder, openWorkdesk, sortByAvailability, qnaFirst, initChipMarquee: _initChipMarquee, needsFieldCleanup: _campNeedsFieldCleanup, _caeCarry, reviewerNow };
+  window.CampCards = { kst: _kst, renderInto, cardHtml, sourceOrderDeletedHtml: _sourceOrderDeletedHtml, seedThumbs, gridHtml, _thumbMiss, _thumbOk, _more, _closeMenu, showHelp, toggleArchive, setServerNow, startTicker, _fmtCountdown, _fmtHM, _fmtOpenLabel, _fmtMD, serverNow: _now, _onCardClick, openAdminEdit, togglePopular, openManualOrder, openWorkdesk, sortByAvailability, qnaFirst, initChipMarquee: _initChipMarquee, needsFieldCleanup: _campNeedsFieldCleanup, _caeCarry, reviewerNow };
 })();
