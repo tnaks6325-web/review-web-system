@@ -29,7 +29,7 @@
       var n = s.count || 0, tiles = '';
       for (var i = 1; i <= n; i++) tiles += '<div class="pdi" style="position:relative;min-width:0"><img data-pdn="' + i + '" alt="받은 사진 ' + i + '" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:10px;background:#F2F4F7;display:block"><span style="position:absolute;left:6px;top:6px;font-size:.68rem;font-weight:800;color:#fff;background:rgba(0,0,0,.55);border-radius:6px;padding:0 6px;line-height:18px">' + i + '</span><button type="button" data-pdsave="' + i + '" style="display:block;width:100%;margin-top:6px;font:inherit;font-size:.78rem;font-weight:700;color:#0057b8;background:#EAF3FF;border:0;border-radius:9px;padding:7px 0;cursor:pointer">저장</button></div>';
       h.innerHTML = wrap('<h2 style="margin:0 0 3px;font-size:1rem;font-weight:800;letter-spacing:-.02em">받은 사진 ' + n + '장</h2><p class="sub" style="margin:0 0 12px;font-size:.8rem;line-height:1.5">이 사진으로 포토 리뷰를 작성해 주세요. 휴대폰에 저장해서 쓰시면 돼요.</p>' +
-        '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">' + tiles + '</div>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:8px">' + tiles + '</div>' +
         '<button type="button" data-pdall="1" style="display:flex;align-items:center;justify-content:center;width:100%;font:inherit;font-size:.88rem;font-weight:800;color:#0057b8;background:#EAF3FF;border:0;border-radius:13px;padding:12px 16px;margin-top:10px;cursor:pointer">사진 ' + n + '장 모두 저장</button>' +
         '<p style="margin:8px 0 0;font-size:.74rem;color:#667085;line-height:1.5">사진을 길게 누르면 휴대폰 사진첩에 저장할 수도 있어요.</p>');
       lockButtons(false); loadThumbs(n);
