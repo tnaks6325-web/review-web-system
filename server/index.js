@@ -92,7 +92,7 @@ const REQUIRED_SCHEMA = [
   ['order_submissions', 'blog_fast_bonus_snapshot'],     // 248 — 주문으로 이관된 구간표(입금 계산이 읽는다 — 칸이 없으면 추가금이 조용히 0원이 되므로 부팅에서 막는다)
   ['order_submissions', 'blog_delivered_at'],     // 248 — 「받았어요」 서버 시각(입금 계산 · 포스팅 게이트가 읽는다)
   ['order_submissions', 'blog_posted_at'],        // 248 — 포스팅을 낸 서버 시각(입금 계산이 읽는다)
-  ['order_submissions', 'blog_posted_by_staff'],  // 248 — 직원 대행 포스팅(받았어요 생략) 박제(입금 계산이 읽는다 — 칸이 없으면 대행 줄이 영구 보류로 접히므로 부팅에서 막는다)
+  ['order_submissions', 'blog_posted_by_staff'],  // 249 — 직원 대행 포스팅(받았어요 생략) 박제(입금 계산이 읽는다 — 칸이 없으면 대행 줄이 영구 보류로 접히므로 부팅에서 막는다)
   ['order_submissions', 'rule_flags'],              // 187 — 바로 구매 규칙 위반 표시(작업보드·공고 카드·참여 관리 읽기)
   ['reviewers', 'kakao_id'],                       // 170 — 리뷰어 가입 INSERT·내정보 저장(없으면 가입 전면 42703)
   ['reviewers', 'shopping_id'],                    // 147 — 명의별 공통 쇼핑 아이디(본인)

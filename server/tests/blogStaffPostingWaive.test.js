@@ -1,12 +1,12 @@
 /**
  * blogStaffPostingWaive.test.js — 블로그체험단 2단계 정책 답(사용자 2026-12-21): 직원이 블로거 대신 포스팅을 냈으면
- * 「받았어요」 단계를 생략한다(409 로 막지 않는다) · 그 줄은 빠른 포스팅 추가금 0원 · 입금은 막지 않는다. (결정 512 · migration 248)
+ * 「받았어요」 단계를 생략한다(409 로 막지 않는다) · 그 줄은 빠른 포스팅 추가금 0원 · 입금은 막지 않는다. (결정 512 · migration 249)
  * 실행: node tests/blogStaffPostingWaive.test.js   (PGlite 구간은 시험 실행기가 PGLITE_MODULE 을 줄 때만)
  *
  *  ① 판정(blogPayoutOf): 직원 대행 + 받았어요 없음 + 포스팅 시각 있음 → 추가금 0 · 보류 없음 · 표시용 staffPosted
  *     · 블로거가 이미 받았어요를 눌렀으면 종전 계산 · 구간표 못 읽음/포스팅 시각 없음은 여전히 보류(fail-closed)
  *  ② 입금 목록(실제 listPaymentTargets): 대행 줄 = 상품값 + 원고료만 · payable · feeBonus 키 없음 · blogStaffPosted:true
- *  ③ 저장된 값으로만 판정: `order_submissions.blog_posted_by_staff`(migration 248 · REQUIRED_SCHEMA) — NOW()·화면 값 금지
+ *  ③ 저장된 값으로만 판정: `order_submissions.blog_posted_by_staff`(migration 249 · REQUIRED_SCHEMA) — NOW()·화면 값 금지
  *  ④ 실제 SQL(PGlite): 직원 포스팅 게이트 통과 · stamp 가 대행 사실을 박제(받았어요 뒤엔 박제 안 함) · 블로거 재제출은 첫 박제를 안 바꿈
  *     · 대행 뒤 받았어요 = 409 blog_already_posted(기존) · 블로거 본인 게이트는 그대로
  *  ⑤ 작업보드 [📎 리뷰 대신 제출](manualWorkdeskReviewSubmit): 사전 확인이 「추가금 없이 제출」 사실을 알려 주고, 제출이 대행 사실을 박제한다
@@ -130,8 +130,12 @@ async function listOne(o) {
 
   /* ── ③ 저장 · 배선(소스 고정) ───────────────────────────────────── */
   console.log('\n③ 저장된 값 · 배선');
-  const mig = fs.readFileSync(path.join(SERVER, 'migrations', '248_blog_fast_bonus.sql'), 'utf8');
-  t('★ migration 248 에 대행 표지 칸(order_submissions.blog_posted_by_staff BOOLEAN · 더하기만)', /ADD COLUMN IF NOT EXISTS blog_posted_by_staff BOOLEAN/.test(mig) && !/\b(DROP|DELETE|TRUNCATE)\b/i.test(mig.replace(/--.*$/gm, '')));
+  const mig = fs.readFileSync(path.join(SERVER, 'migrations', '249_blog_posted_by_staff.sql'), 'utf8');
+  const mig248 = fs.readFileSync(path.join(SERVER, 'migrations', '248_blog_fast_bonus.sql'), 'utf8');
+  t('★ migration 249 에 대행 표지 칸(order_submissions.blog_posted_by_staff BOOLEAN · 더하기만)', /ADD COLUMN IF NOT EXISTS blog_posted_by_staff BOOLEAN/.test(mig) && !/\b(DROP|DELETE|UPDATE|TRUNCATE)\b/i.test(mig.replace(/--.*$/gm, '')));
+  // 이미 push 된 248 에 칸을 덧붙이면 PR 환경 DB(248 첫 판 적용됨)에는 칸이 안 생겨 REQUIRED_SCHEMA 가 부팅을 거부했다(2026-12-21 실측) — 새 칸은 새 번호 파일에만
+  t('★ 248 에는 대행 표지 칸이 없다(이미 적용된 파일에 덧붙이지 않는다)', !/blog_posted_by_staff/.test(mig248.replace(/--.*$/gm, '')));
+  t('★ 249 번 마이그레이션은 이 파일 하나(번호 충돌 없음)', fs.readdirSync(path.join(SERVER, 'migrations')).filter(n => /^249_/.test(n)).join() === '249_blog_posted_by_staff.sql');
   const idx = fs.readFileSync(path.join(SERVER, 'index.js'), 'utf8');
   t('★ REQUIRED_SCHEMA 에 order_submissions.blog_posted_by_staff(칸이 없으면 부팅에서 막는다 — 대행 줄이 조용히 보류로 접히는 것 방지)', /\['order_submissions', 'blog_posted_by_staff'\]/.test(idx));
   const bd = NO_COMMENT(fs.readFileSync(SRC('services/blogDelivery.service.js'), 'utf8'));
@@ -159,7 +163,7 @@ async function listOne(o) {
     const dir = path.join(SERVER, 'migrations');
     for (const f of fs.readdirSync(dir).filter(n => n.endsWith('.sql')).sort()) { try { await db.exec(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (_) {} }
     const colRow = (await db.query(`SELECT data_type FROM information_schema.columns WHERE table_name='order_submissions' AND column_name='blog_posted_by_staff'`)).rows[0];
-    t('★ migration 248 이 PGlite 에서 boolean 칸을 만든다', colRow && colRow.data_type === 'boolean', colRow);
+    t('★ migration 249 가 PGlite 에서 boolean 칸을 만든다', colRow && colRow.data_type === 'boolean', colRow);
     await db.exec(mig); await db.exec(mig);
     t('★ 두 번 돌려도 안전', true);
 

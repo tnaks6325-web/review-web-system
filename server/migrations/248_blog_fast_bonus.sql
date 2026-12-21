@@ -4,8 +4,7 @@
 --   order_submissions.blog_fast_bonus_snapshot   — 구매양식 확정 때 신청에서 COALESCE 로 이관(이미 있는 값은 안 덮는다 · campaignHold.service)
 --   order_submissions.blog_delivered_at          — 블로거가 「받았어요」를 누른 서버 시각(한 번만 · 직원 입력 화면 없음)
 --   order_submissions.blog_posted_at             — 포스팅(리뷰 제출)을 낸 서버 시각(완료 트랜잭션에서 처음 한 번만 · 작업표 포스팅제출일 칸과 별개)
---   order_submissions.blog_posted_by_staff       — 직원이 블로거 대신 포스팅을 냈고(작업보드 [📎 리뷰 대신 제출] · 직원 토큰 제출) 그 순간 받았어요 기록이 없었다는 사실의 박제
---                                                   (TRUE 만 쓴다 · NULL = 아님). 이 줄은 받았어요 단계를 건너뛴 것이라 빠른 포스팅 추가금 0원 · 입금은 막지 않는다(사용자 확정 2026-12-21).
+--   (직원 대행 표지 order_submissions.blog_posted_by_staff 는 249 — PR 환경 DB 에 248 첫 판이 이미 적용돼 있어 같은 파일에 덧붙이면 칸이 안 생긴다)
 -- 입금 판정은 위 저장값만 읽는다(NOW() 금지 · utils/blogFastBonus + payment.service.blogPayoutOf).
 -- 더하기만 · IF NOT EXISTS · 백필 0 · 두 번 돌려도 안전. 되돌리기 = 코드 되돌리기(새 칸은 아무도 읽지 않으면 무해).
 ALTER TABLE recruit_campaigns
@@ -15,5 +14,4 @@ ALTER TABLE campaign_applications
 ALTER TABLE order_submissions
   ADD COLUMN IF NOT EXISTS blog_fast_bonus_snapshot JSONB,
   ADD COLUMN IF NOT EXISTS blog_delivered_at TIMESTAMPTZ,
-  ADD COLUMN IF NOT EXISTS blog_posted_at TIMESTAMPTZ,
-  ADD COLUMN IF NOT EXISTS blog_posted_by_staff BOOLEAN;
+  ADD COLUMN IF NOT EXISTS blog_posted_at TIMESTAMPTZ;

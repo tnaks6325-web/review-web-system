@@ -682,7 +682,8 @@ grep -rn "완화 금지" docs/decisions/          # 되돌리면 안 되는 규�
 | 242 | [투입 완료 알림톡 — 업체 설정 칸 `deploy_notify_enabled`·`notify_phone`(가산 · 기본 꺼짐) + 발송 장부 표 `trackb_deploy_notify_sends`(자동 줄 (작업, 날) 유일 · 작업 삭제 보존) (사용자 확정 2026-12-14)](484-체험단-투입-완료-알림톡-업체에-하루-한-번-migration-242-2026-12-14.md) |
 | 244 | [투입 완료 알림톡 — 작업별 받는 번호 표 `trackb_work_notify_phones`(PK 작업 · 가산) + 장부 칸 `recipient_source` (사용자 확정 2026-12-18)](502-투입-완료-알림톡-작업별-받는-번호-버튼이-그-작업을-바로-연다-migration-244-2026-12-18.md) |
 | 245 | [블로그체험단 블덱스 등급 — 공고 칸 `recruit_campaigns.min_blog_grade`(최소 등급 · ''=기준 없음) + 새 표 `reviewer_blog_grades`(등급 기록 장부 · 블로그 아이디 키 · 작업·업체 칸 없음) (결정 508)](508-블로그체험단-승인-큐-블덱스-등급-기록-공고별-최소-등급-신청-링크-모집-안내문-복사-migration-245-2026-12-18.md) |
-| 248 | [블로그체험단 빠른 포스팅 추가금 — 공고 구간표 `recruit_campaigns.blog_fast_bonus` · 신청 박제 `campaign_applications.blog_fast_bonus_snapshot` · 주문 `order_submissions.blog_fast_bonus_snapshot`·`blog_delivered_at`·`blog_posted_at`·`blog_posted_by_staff` (결정 512)](512-블로그체험단-원고료-빠른-포스팅-추가금-한-번에-입금-받았어요-구매평-캡처-migration-248-2026-12-21.md) |
+| 248 | [블로그체험단 빠른 포스팅 추가금 — 공고 구간표 `recruit_campaigns.blog_fast_bonus` · 신청 박제 `campaign_applications.blog_fast_bonus_snapshot` · 주문 `order_submissions.blog_fast_bonus_snapshot`·`blog_delivered_at`·`blog_posted_at` (결정 512)](512-블로그체험단-원고료-빠른-포스팅-추가금-한-번에-입금-받았어요-구매평-캡처-migration-248-2026-12-21.md) |
+| 249 | [블로그체험단 직원 대행 포스팅 표지 `order_submissions.blog_posted_by_staff`(받았어요 생략 · 추가금 0원 · 248 에 덧붙이지 않고 새 번호) (결정 512)](512-블로그체험단-원고료-빠른-포스팅-추가금-한-번에-입금-받았어요-구매평-캡처-migration-248-2026-12-21.md) |
 
 ## 새 항목을 추가할 때
 
