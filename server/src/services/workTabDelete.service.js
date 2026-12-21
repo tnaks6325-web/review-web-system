@@ -48,6 +48,11 @@ const DELETE_TABLES = [
   'participant_edits',
   'qna_slots',                    // Q&A 날짜별 자리표(210) — 작업표 줄과 함께 사라진다(줄 번호를 가리킨다)
   'booking_slots',                // 네이버예약리뷰 날짜별 자리표(227 · 결정 407) — 같은 이유
+  'photo_assignments',            // 247 · 결정 511 — 포토사진 분배 배정(작업표 줄을 가리킨다 · 작업을 지우면 함께. 비공개 사진 목록 photo_review_files 는 남긴다 — 공개 통로 거절을 지키려고)
+  'photo_items',                  // 247 — 작업에 올라온 사진 줄(파일 번호는 photo_review_files 에 남아 계속 거절된다)
+  'photo_bundles',                // 247 — 사진 묶음
+  'photo_batches',                // 247 — AI 묶기 기록
+  'photo_row_states',             // 247 — 줄이 리뷰 차례가 되어 기다리기 시작한 기록
   'receipt_pool',                 // 영수증리뷰 영수증 묶음(230 · 결정 420) — 같은 이유(비공개 사진 목록 receipt_review_files 는 남긴다 — 공개 통로 거절을 지키려고)
   'campaign_participants',
   'workdesk_participant_deletions',

@@ -4491,6 +4491,13 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
     try { reviewLinks = await require('./reviewLinkCapture.service').reviewLinksForTab(db, { sheetId, tabName }); }
     catch (_) { reviewLinks = null; }
   }
+  /* ★ 결정 511 — 포토사진 분배: 「포토사진」 칸 + 「사진 부족/미배정」 칩(내부 화면만 · 읽기 전용 · 시트에 쓰지 않는다).
+     사진 사용이 꺼진 작업·스위치 꺼짐·판정 실패 = null → 칸·칩을 싣지 않는다(종전 표 · 응답 바이트 불변). 조회는 한 번에 묶어(N+1 금지). */
+  let photoSt = null;
+  if (showEdits && !archived) {
+    try { const _ps = await require('./photoBundle.service').tabStatus(null, sheetId, tabName); if (_ps && _ps.enabled) photoSt = _ps; }
+    catch (_) { photoSt = null; }
+  }
   /* 결정 422 — 예약리뷰 자리 줄의 리뷰마감일(자리표 단일 출처 · 줄 번호 → YYYY-MM-DD). 내부 작업보드만 읽는다.
      ★ 표시만이라 조회 실패(표 없음 포함)는 표를 막지 않는다 — 「마감 지남」 없이 종전 표(경고만 남김). */
   let bookingDeadlines = null, bookingOverdueCount = 0;
@@ -4626,6 +4633,7 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
       const lk = reviewLinks.bySeq.get(Number(syn.seq));
       if (lk) { syn.reviewLink = lk.url; if (lk.state === 'review') syn.reviewLinkReview = true; }
     }
+    if (photoSt) { const _pr = photoSt.rows[Number(syn.seq)]; if (_pr) syn.photoState = _pr; }   // 결정 511 — 상태가 있는 줄에만 키를 싣는다(없으면 종전 줄과 같다)
     // 광고주(외부)는 phone8 + 이름·수취인(PII)까지 마스킹. AE/관리자(내부)는 전체.
     if (maskPII) { syn.phone8 = _mask(syn.phone8); syn.name = _maskName(syn.name); syn.recipient = _maskName(syn.recipient); }
     if (showEdits) {
@@ -4877,6 +4885,8 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
     if (showCashReceiptStatus) res.cashReceiptColumn = { key: '__cashReceiptStatus', label: '현영' };
     /* 결정 503 — 영수증·예약 작업표 「리뷰링크」 칸(내부 응답에만 · 업체 응답엔 없다). 값은 줄마다 reviewLink. 조회 실패 = unavailable(칸은 서고 값만 빈다). */
     if (reviewLinks) res.reviewLinkColumn = { key: '__reviewLink', label: '리뷰링크', ...(reviewLinks.unavailable ? { unavailable: true } : {}) };
+    /* 결정 511 — 포토사진 칸(내부 응답에만 · 사진을 쓰는 일반 리뷰 작업에만) + 알림 칩 숫자(사진 부족 N명 · 사진 미배정 N명). */
+    if (photoSt) res.photoColumn = { key: '__photo', label: '포토사진', waiting: photoSt.counts.waiting, shortage: photoSt.counts.shortage, unassigned: photoSt.counts.unassigned };
     /* 결정 420 — 영수증리뷰 탭: 「영수증」 칸(N번)에 직원용 [보기](사진은 인증 통로 GET /workdesk/receipt-image 로만 · 파일 번호는 싣지 않는다).
        내부 응답에만(이 블록 = showEdits) · 판정 실패 = 싣지 않음(버튼 없음 = 종전 표 그대로 · 화면 표시용이라 자동 정리 판정과 달리 fail-open). */
     if (!archived) {
@@ -5287,6 +5297,19 @@ async function manualWorkdeskReviewSubmit(input = {}) {
   }
   return out;
 }
+/** 이 탭이 블로그체험단인가(판정 = workKindContext 단일 출처). 못 알면 false(종전 동작).
+ *  ★ 수동 제출 트랜잭션의 client 를 쓰지 않는다 — 그 문장 순서(잠금 → 본 UPDATE → 영수증 표 …)를 고정한 가드가 있고, 읽기 한 줄이 실패해 트랜잭션을 깨는 일도 없게 한다(읽기 전용 · 60초 캐시). */
+async function _isBlogTab({ sheetId, tabName }) {
+  try { return require('../utils/workKind').isBlogKind(await require('./workKindContext.service').workKindForTab({ sheetId, tabName })); }
+  catch (_) { return false; }
+}
+/** 사전 확인 응답에 덧붙일 「추가금 없이 제출된다」 사실 — 블로그 + 구간표 있음 + 받았어요 없음 + 포스팅 전일 때만 `{blogNoBonus:true}`(아니면 `{}` · 조회 실패도 `{}`). 쓰기 0. */
+async function _blogStaffNoBonusNote(client, target) {
+  try {
+    if (!(await _isBlogTab(target))) return {};
+    return await require('./blogDelivery.service').staffPostingNote(client, target);
+  } catch (_) { return {}; }
+}
 async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId, fileIds, by = 'admin', preflight = false } = {}) {
   const ids = preflight ? [] : _manualReviewFileIds(fileIds);
     const { rows: pr } = await client.query(
@@ -5329,7 +5352,7 @@ async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId,
 
     // 사전 확인은 여기까지 — **쓰기 없이** 되돌리고 그 줄의 제출 칸 이름을 돌려준다.
     if (preflight) {
-      return { ok: true, preflight: true, rowIndex: participant.seq, submitColumn: submitCol };
+      return { ok: true, preflight: true, rowIndex: participant.seq, submitColumn: submitCol, ...(await _blogStaffNoBonusNote(client, { sheetId, tabName, rowIndex: participant.seq })) };
     }
 
     // Manual completion may mark only current files linked to this order/seat.
@@ -5406,6 +5429,10 @@ async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId,
          같은 트랜잭션에서 직접 「리뷰 냄」을 새긴다(단일 출처 `markReceiptReviewedInTx` · 영수증 줄 아니면 0줄 · 실패는 격리·경고만).
          안 새기면 담당자가 이 줄을 지울 때 영수증이 보충 줄로 옮겨 가 이미 쓴 영수증이 다음 참여자에게 간다. */
     await require('./receiptPool.service').markReceiptReviewedInTx(client, { sheetId, tabName, rowIndex: participant.seq });
+    /* ★★ 결정 512(사용자 확정 2026-12-21) — 블로그체험단은 직원이 블로거 대신 포스팅을 내면 받았어요 단계를 건너뛴다:
+         포스팅 시각 + 「대행 · 받았어요 없음」 표지를 같은 트랜잭션에서 박제한다(입금은 이 저장값만 읽는다 — 추가금 0원 · 보류 없음).
+         블로그가 아닌 줄은 건드리지 않는다. */
+    if (await _isBlogTab({ sheetId, tabName })) await require('./blogDelivery.service').stampPostedInTx(client, { sheetId, tabName, rowIndex: participant.seq }, { byStaff: true });
 
     return { ok: true, rowId, rowIndex: participant.seq, submitColumn: submitCol, submitValue: updated[0] && updated[0].submit_value, _reviewer: participant.reviewer_name || '' };
 }

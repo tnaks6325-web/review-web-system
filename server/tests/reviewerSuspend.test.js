@@ -385,7 +385,7 @@ const ENDPOINTS = [
       dual: 'server/src/routes/dualChannelHttp.routes.js', cap: 'server/src/routes/purchaseCapture.routes.js', reviewer: 'server/src/routes/reviewer.routes.js' };
     const count = (f, re) => (read(f).match(re) || []).length;
     assert.equal(count(files.campaign, /assertReviewerActive\(/g), 1);
-    assert.equal(count(files.submit, /assertReviewerActive\(/g), 9);   // review·qna·booking·receipt 4 + review-link 1(결정 492 — 같은 도우미 · 입구가 하나 늘었다) + order 2(한 입구 /order 의 일반·동시진행 두 갈래) + 홀드 소유자 확인 2(`_assertHoldOwnerActive` — 소유자 id 갈래·번호 갈래 · 「리뷰 보강」)
+    assert.equal(count(files.submit, /assertReviewerActive\(/g), 11);   // (결정 511 — 포토사진 분배 사진 입구 2개가 도우미 _photoCtx 하나로 같은 정지 확인을 탄다: +1 · 결정 512 — 블로그 「받았어요」 /blog-delivered 입구가 같은 도우미를 하나 더 부른다: +1 · 검사 의미 불변: 정지 리뷰어는 모든 제출 입구에서 막힌다)
     assert.equal(count(files.diag, /assertReviewerActive\(/g), 4);   // review-upload·image-upload 헤더 확인 2 + image-upload 캡처 세션 주문 소유자 확인 1 + 소유자 칸 빈 옛 주문의 주문 번호 확인 1(「리뷰 보강」)
     assert.equal(count(files.dual, /rejectSuspendedReviewer/g), 2);   // import + 준비 상태 래퍼 한 곳(suspendedGate — 구매 3 · 리뷰 2 입구가 이것을 탄다)
     assert.equal(count(files.dual, /suspendedGate\('/g), 2);

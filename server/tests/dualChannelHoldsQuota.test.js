@@ -37,11 +37,11 @@ async function fixture() {
       status TEXT DEFAULT 'applied', expires_at TIMESTAMPTZ DEFAULT NOW()-INTERVAL '2 minutes',
       late_order_id UUID, order_submission_id UUID, dismissed_at TIMESTAMPTZ, dismissed_by TEXT,
       phone8 TEXT DEFAULT '11112222', owner_phone8 TEXT, hold_token TEXT DEFAULT 'token',
-      submitted_at TIMESTAMPTZ, option_key TEXT, review_fee_snapshot INT, delivery_review_fee_mix_snapshot JSONB,
+      submitted_at TIMESTAMPTZ, option_key TEXT, review_fee_snapshot INT, delivery_review_fee_mix_snapshot JSONB, blog_fast_bonus_snapshot JSONB,
       blog_url TEXT, purchase_qty INT, qty_tier_amount INT);
     CREATE TABLE order_submissions(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),campaign_application_id INT,
       deleted_at TIMESTAMPTZ,campaign_was_late BOOLEAN DEFAULT FALSE,review_fee_snapshot INT,
-      delivery_review_fee_mix_snapshot JSONB,blog_url TEXT,purchase_qty INT,qty_tier_amount INT);
+      delivery_review_fee_mix_snapshot JSONB, blog_fast_bonus_snapshot JSONB,blog_url TEXT,purchase_qty INT,qty_tier_amount INT);
     CREATE TABLE work_orders(id TEXT PRIMARY KEY, linked_campaign_id TEXT, recruit_count INT,
       updated_at TIMESTAMPTZ DEFAULT NOW(),deleted_at TIMESTAMPTZ);
     CREATE TABLE campaign_participants(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),seq INT,

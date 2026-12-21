@@ -1026,6 +1026,9 @@
   .tlithumb{width:108px;height:108px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card2);cursor:zoom-in}.tlithumb img{width:100%;height:100%;object-fit:cover}.tlihead{display:flex;gap:7px;align-items:baseline;flex-wrap:wrap}.tlihead b{font-size:13px}.tlimeta{font-size:11px;color:var(--muted)}.tlireason{font-size:12px;line-height:1.5;margin:7px 0}.tliacts{display:flex;gap:5px;flex-wrap:wrap}.tliacts .btn{height:28px;padding:0 9px;font-size:11px}.tliacts .bad{color:var(--bad);border-color:#f3b7bd}@media(max-width:560px){.tlicard{grid-template-columns:1fr}.tlithumb{width:100%;height:180px}}
   /* ── 그리드 제거 × · 편집 이력 모달 ── */
   .grcpt{margin-left:6px;padding:1px 6px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:5px;background:var(--card);color:var(--accent-deep);font:700 10.5px/1.35 inherit;cursor:pointer}.grcpt:hover{background:color-mix(in srgb,var(--accent) 10%,var(--card))}.grcpt:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  /* 결정 511 — 「포토사진」 칸 상태 글자(알약 아님: 한 줄 · 줄바꿈 없음) + 표 위 칩 */
+  .gpb{font-weight:650;white-space:nowrap;font-size:11.5px}.gpb.ok{color:var(--good,#15803d)}.gpb.wait{color:#B45309}.gpb.none{color:var(--bad,#b91c1c)}
+  .gsmsg.gpbmsg.bad{color:var(--bad,#b91c1c);background:var(--bad-soft,#fef2f2);border-color:color-mix(in srgb,var(--bad,#b91c1c) 28%,var(--line))}
   /* 결정 503 — 「리뷰링크」 칸: 글자색 + 밑줄(↗ 화살표 없음) */
   .grlink{color:var(--accent-deep);text-decoration:underline;text-underline-offset:2px;font-weight:600;white-space:nowrap}.grlink:hover{text-decoration-thickness:2px}.grlink:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
   .grlink.review{color:#B45309;text-decoration-style:dotted}
@@ -2299,6 +2302,7 @@
   :is(#wdRevPop,#wdCapPop) .wrp-alt{margin-top:8px;padding-top:7px;border-top:1px dashed var(--line,#e2e8f0);font-size:11px;color:var(--faint,#64748b);display:flex;align-items:center;gap:5px}
   :is(#wdRevPop,#wdCapPop) .wrp-alt input{font:inherit;font-size:11px;padding:2px 4px;border:1px solid var(--line,#e2e8f0);border-radius:6px;background:var(--card,#fff);color:var(--t1,#0f172a)}
   :is(#wdRevPop,#wdCapPop) .wrp-pre{margin-bottom:7px;font-size:11.5px;color:var(--faint,#94a3b8)}
+  :is(#wdRevPop,#wdCapPop) .wrp-blognb{margin-bottom:8px;padding:7px 10px;border:1px solid #fcd34d;background:#fffbeb;color:#92400e;border-radius:9px;font-size:11.5px;line-height:1.5}
   :is(#wdRevPop,#wdCapPop) .wrp-block{margin-bottom:8px;padding:8px 10px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;border-radius:9px;font-size:11.5px;line-height:1.5}
   :is(#wdRevPop,#wdCapPop) .wrp-exist{margin-bottom:9px;padding:9px;border:1px solid var(--line,#e2e8f0);border-radius:10px;background:var(--card2,#f8fafc)}
   :is(#wdRevPop,#wdCapPop) .wrp-exhd{font-size:11.5px;color:var(--t1,#0f172a);margin-bottom:6px}
@@ -10006,11 +10010,23 @@ function _rlShown(r){return _rlUrl(r)?'리뷰 열기':'';}
 function _rlCellHtml(r){const u=_rlUrl(r);if(!u)return '';const rv=r.reviewLinkReview===true;   /* 확인 필요 = 같은 글자·같은 폭으로 주황 점선(글자를 더하지 않는다 — 칸 정렬이 줄마다 흔들리지 않게) */
   return `<a class="grlink${rv?' review':''}" href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="${esc(rv?'자동 확인에서 「확인 필요」로 분류된 리뷰입니다 — 리뷰검수에서 확인하세요 · '+u:u)}" onclick="event.stopPropagation()">리뷰 열기</a>`;}
 function _rlInsertCol(cols,wd){if(STATE.role==='advertiser'||!(wd&&wd.reviewLinkColumn))return cols;const sub=wd.statusCols&&wd.statusCols.submit?String(wd.statusCols.submit).trim():'';const at=sub?cols.findIndex(c=>c.kind==='col'&&String(c.key||'').trim()===sub):-1;cols.splice(at>=0?at+1:cols.length,0,{key:_REVIEW_LINK_COL,kind:'reviewLink'});return cols;}
+/* ★ 결정 511 — 일반 리뷰 작업 「포토사진」 칸: 서버가 photoColumn 을 선언할 때만(내부 화면 · 사진을 쓰는 작업). 값 = 줄마다 서버가 준 photoState(없으면 빈 칸).
+   읽기 전용(시트에 쓰지 않는다). 칸 자리 = 리뷰 칸 바로 뒤(리뷰링크 칸이 있으면 그 앞). 글리뷰 줄 등 상태가 없는 줄은 빈 칸. */
+const _PHOTO_COL='__photo';
+function _pbText(r){const s=r&&r.photoState;if(!s)return '';if(s.state==='assigned')return (s.bundleNo?'묶음 '+s.bundleNo+' · ':'')+(s.reviewed?'사용됨':'받음');if(s.state==='waiting')return '사진 준비 중 · '+(Number(s.daysLeft)||1)+'일 남음';if(s.state==='expired')return '텍스트 리뷰로 전환 (기한 지남)';return '';}
+function _pbCls(r){const s=r&&r.photoState;return !s?'':s.state==='assigned'?'ok':s.state==='waiting'?'wait':'none';}
+function _pbCellHtml(r){const t=_pbText(r);return t?`<span class="gpb ${_pbCls(r)}">${esc(t)}</span>`:'';}
+function _pbInsertCol(cols,wd){if(STATE.role==='advertiser'||!(wd&&wd.photoColumn))return cols;const sub=wd.statusCols&&wd.statusCols.submit?String(wd.statusCols.submit).trim():'';const at=sub?cols.findIndex(c=>c.kind==='col'&&String(c.key||'').trim()===sub):-1;cols.splice(at>=0?at+1:cols.length,0,{key:_PHOTO_COL,kind:'photo'});return cols;}
+/* 표 위 알림 칩 — 서버가 센 숫자(0·없음 = 그리지 않는다). 막지 않고 보여 주기만 한다(리뷰어는 기한이 지나면 텍스트 리뷰로 낼 수 있다). */
+function _pbBar(wd){const pc=wd&&wd.photoColumn;if(!pc||STATE.role==='advertiser')return '';const a=Number(pc.shortage)||0,b=Number(pc.unassigned)||0;let h='';
+  if(a>0)h+=`<span class="gsmsg show gpbmsg" title="${esc('리뷰를 쓸 차례인데 나눠 줄 남은 사진 묶음이 없어 「사진 준비 중」으로 기다리는 리뷰어 수입니다. 사진을 더 올려 확정하면 기다린 순서대로 바로 나갑니다.')}">사진 부족 <b>${a}</b>명</span>`;
+  if(b>0)h+=`<span class="gsmsg show gpbmsg bad" title="${esc('첨부기한이 지나 텍스트 자율리뷰로 자동 전환된 리뷰어 수입니다(이미 받은 사진은 그대로, 늦게 확정된 사진은 이 줄에 나가지 않습니다).')}">텍스트 전환 <b>${b}</b>명</span>`;
+  return h;}
 function _feeDepositPaidHeader(){const f=STATE.wd&&STATE.wd.feeDepositColumn;return f&&f.paidHeader?String(f.paidHeader).trim():'';}
 function _gridSheetCols(wd,H){const cols=(H||[]).map(h=>({key:h,kind:'col'}));
   if(wd&&wd.feeDepositColumn){const ph=String(wd.feeDepositColumn.paidHeader||'').trim();const at=ph?(H||[]).findIndex(h=>String(h||'').trim()===ph):-1;cols.splice(at>=0?at+1:cols.length,0,{key:_FEE_DEPOSIT_COL,kind:'feeDeposit'});}
   if(wd&&wd.purchaseQtyColumn){const at=(H||[]).findIndex(h=>/결제\s*금액|^금액$/.test(String(h||'').trim()));cols.splice(at>=0?at+1:cols.length,0,{key:_PURCHASE_QTY_COL,kind:'purchaseQty'});}
-  return _rlInsertCol(cols,wd);}
+  return _pbInsertCol(_rlInsertCol(cols,wd),wd);}
 function _purchaseQtyDisplay(r){const q=Number(r&&r.purchaseQty)||0;return q>0?q+'개':(r&&r.filled?'1개':'');}
 function _gridAllColumns(wd){const idCols=STATE.role==='advertiser'?[]:[{key:'참여자',kind:'name'},{key:'연락처',kind:'phone'}];const custom=(wd&&wd.customColumns||[]).map(c=>({key:'ccol:'+c.id,kind:'custom',colId:c.id}));return [...idCols,..._cashReceiptColumn(wd),..._gridSheetCols(wd,wd&&wd.headers||[]),...custom];}
 function _gridApplyOneWidthToDom(col,width){const cols=STATE.gVCols||[],i=cols.findIndex(c=>c.key===col),tbl=document.querySelector('.gridscroll table.sheetgrid');if(i<0||!tbl)return;const w=_gridWidthClamp(width);if(w==null)return;STATE.gColWidths.set(col,w);tbl.querySelectorAll(`tr:not(.grouphd)>:nth-child(${i+1})`).forEach(cell=>{cell.style.minWidth=w+'px';cell.style.width=w+'px';});const head=tbl.tHead&&tbl.tHead.rows[0];if(head){if(head.cells[i])head.cells[i].classList.toggle('gwmanual',_gridHasManualWidth(col));let left=0;cols.forEach((c,ci)=>{const frozen=!!(head.cells[ci]&&head.cells[ci].classList.contains('gfz'));if(frozen){tbl.querySelectorAll(`tr:not(.grouphd)>:nth-child(${ci+1})`).forEach(cell=>{cell.style.left=left+'px';});left+=_colW(c.key);}});STATE.gFrozenW=left;}_fitGrid();}
@@ -10033,6 +10049,7 @@ function _colLabel(key){
   if(key===_CASH_RECEIPT_COL) return '현영';
   if(key===_PURCHASE_QTY_COL) return '구매수량';
   if(key===_REVIEW_LINK_COL) return (STATE.wd&&STATE.wd.reviewLinkColumn&&STATE.wd.reviewLinkColumn.label)||'리뷰링크';
+  if(key===_PHOTO_COL) return (STATE.wd&&STATE.wd.photoColumn&&STATE.wd.photoColumn.label)||'포토사진';
   if(key===_FEE_DEPOSIT_COL) return (STATE.wd&&STATE.wd.feeDepositColumn&&STATE.wd.feeDepositColumn.label)||'리뷰비 입금일(인애드)';
   if(typeof key==='string'&&key&&key.trim()===_feeDepositPaidHeader()) return (STATE.wd.feeDepositColumn.paidLabel)||'업체입금일(제품비)';
   if(typeof key==='string' && key.indexOf('ccol:')===0){
@@ -10042,7 +10059,7 @@ function _colLabel(key){
   return key;
 }
 // 가운데 정렬 대상 = 날짜형(구매일자 등)·연락처(전화) → 값 길이가 달라도 앞여백=뒷여백(좌우 대칭). (_isPhoneHeader는 아래 정의, 함수선언 호이스팅)
-function _isCtrCol(h){ return h===_CASH_RECEIPT_COL || h===_PURCHASE_QTY_COL || h===_FEE_DEPOSIT_COL || h===_REVIEW_LINK_COL || /일자|날짜|date/i.test(String(h==null?'':h)) || _isDepositCol(h) || _isPhoneHeader(h); }
+function _isCtrCol(h){ return h===_CASH_RECEIPT_COL || h===_PURCHASE_QTY_COL || h===_FEE_DEPOSIT_COL || h===_REVIEW_LINK_COL || h===_PHOTO_COL || /일자|날짜|date/i.test(String(h==null?'':h)) || _isDepositCol(h) || _isPhoneHeader(h); }
 // 시트 일련번호(1899-12-30 기준) → YYYY-MM-DD. 날짜형 헤더 + 순수 숫자일 때만 변환(금액 등 오변환 방지).
 function _serialToDate(n){ const ms=Math.round((n-25569)*86400000); const d=new Date(ms); if(isNaN(d.getTime()))return null; const y=d.getUTCFullYear(); if(y<2000||y>2100)return null; const p=x=>String(x).padStart(2,'0'); return `${y}-${p(d.getUTCMonth()+1)}-${p(d.getUTCDate())}`; }
 // 편집 시작값(정본): 일련번호는 ISO 로, 그 외는 원본 그대로 — 셀 클릭 편집이 표시용 축약값으로 오염되지 않게 분리.
@@ -10134,6 +10151,7 @@ function gCellDisp(r,h){
   if(h===_PURCHASE_QTY_COL) return _purchaseQtyDisplay(r);
   if(h===_FEE_DEPOSIT_COL) return String((r&&r.feeDeposit)||'');
   if(h===_REVIEW_LINK_COL) return _rlUrl(r);
+  if(h===_PHOTO_COL) return _pbText(r);
   if(typeof h==='string' && h.indexOf('ccol:')===0) return (r.customValues&&r.customValues[h.slice(5)])||'';
   if(STATE.role!=='advertiser'){   // 광고주 그리드는 신원열(참여자·phone8)이 없음 → 동명 시트열은 rowJson에서 읽음(col 분기로 폴백)
     if(h==='참여자') return r.name||'';
@@ -10464,6 +10482,9 @@ function buildGrid(wd){
         const url=_rlUrl(r),unav=!!(STATE.wd&&STATE.wd.reviewLinkColumn&&STATE.wd.reviewLinkColumn.unavailable);
         const t=url?'':(unav?'리뷰 링크를 불러오지 못했습니다(새로고침)':'리뷰 링크 없음 — 사진으로 낸 줄이거나 아직 링크를 쓰지 않은 줄입니다');
         tds+=`<td ${cls(i,'gcell gstatuslock gctr gcrl'+(url?'':' gempty'))} style="${cstyle(i)}" title="${esc(t)}" data-rid="${esc(r.id)}" data-cfield="${_REVIEW_LINK_COL}" data-val="${esc(url)}">${_rlCellHtml(r)}</td>`; }
+      else if(c.kind==='photo'){   // 결정 511 — 읽기 전용(포토사진 분배 상태 · 시트에 쓰지 않는다)
+        const pt=_pbText(r);
+        tds+=`<td ${cls(i,'gcell gstatuslock gctr gpbcell'+(pt?'':' gempty'))} style="${cstyle(i)}" title="${esc(pt?'포토사진 분배 상태 — 수정 불가':'')}" data-rid="${esc(r.id)}" data-cfield="${_PHOTO_COL}" data-val="${esc(pt)}">${_pbCellHtml(r)}</td>`; }
       else if(c.kind==='custom'){
         // 커스텀 열(행별 자유메모) — 시트 오버레이(col:)와 같은 eCell 경로 재사용, 편집기록 없음(원본·오버레이 개념이 없다).
         const cv=(r.customValues&&r.customValues[c.colId])||'';
@@ -10530,6 +10551,7 @@ function buildGrid(wd){
       <button class="btn xs grid-export" type="button" title="현재 보이는 열과 필터·정렬된 행을 XLSX로 저장합니다" onclick="downloadWorkdeskXlsx()"><i class="fas fa-download"></i> 내려받기</button>
       <span class="gsmsg" id="gsMsg"></span>
       ${typeof _bkOverdueBar==='function'?_bkOverdueBar(wd):''}
+      ${typeof _pbBar==='function'?_pbBar(wd):''}
       ${nSel?`<span class="gselact"><b>${nSel}개 열 선택</b><button class="btn xs pri" onclick="hideSelectedCols()">숨기기</button><button class="btn xs" onclick="clearColSel()">취소</button></span>`:''}
       <label>고정 열</label><select id="fzsel" onchange="setFreeze(this.value)">${fzOpts}</select>
       <label>행 그룹</label><select id="grpsel" onchange="setGGroup(this.value)">${grpOpts}</select>
@@ -12705,6 +12727,14 @@ const _MR_ERR={
   review_file_not_owned:'첨부가 이 줄의 것으로 기록되지 않았습니다 — 다시 붙여넣어 주세요.',
   invalid_review_files:'첨부 파일 정보가 올바르지 않습니다 — 다시 붙여넣어 주세요.',
 };
+/* 결정 512(사용자 확정 2026-12-21) — 블로그체험단 빠른 포스팅 추가금이 있는 작업인데 블로거가 받았어요를 안 눌렀다: 직원 대행 제출은 막지 않고 **추가금 없이** 제출된다.
+   사전 확인(manual-review-precheck)이 준 blogNoBonus 일 때만 말한다 — 확인창은 업로드·제출 **전에** 한 번(취소하면 파일도 안 쌓인다). */
+const _MR_BLOG_NO_BONUS='블로거가 받았어요를 누르지 않아 빠른 포스팅 추가금 없이 제출됩니다';
+function _manualReviewBlogNoBonusOk(){
+  const st=_manualReviewState;
+  if(!st||!(st.pre&&st.pre.ok&&st.pre.blogNoBonus)) return true;
+  return confirm(`${st.row.name||'블로거'} 님의 포스팅을 대신 제출합니다.\n${_MR_BLOG_NO_BONUS}.\n진행할까요?`);
+}
 function _manualReviewErr(code, fallback){
   const k=String(code||'').trim();
   return _MR_ERR[k] || (k?`${fallback||'처리에 실패했습니다.'} (${k})`:(fallback||'처리에 실패했습니다.'));
@@ -12735,6 +12765,7 @@ function _manualReviewRender(){
   box.innerHTML=
     `<div class="wrp-hd"><b>📎 리뷰 대신 제출</b><span class="wrp-who" title="${esc(st.row.name||'')}">${esc(st.row.name||'참여자')}</span></div>`
     + (pre==='loading'?'<div class="wrp-pre">제출 가능 여부를 확인하는 중…</div>':'')
+    + ((pre&&pre.ok&&pre.blogNoBonus)?`<div class="wrp-blognb">${esc(_MR_BLOG_NO_BONUS)}</div>`:'')   // 결정 512 — 블로거가 받았어요를 안 눌렀으면 추가금 없이 나간다(사전 확인이 준 사실)
     + (blocked?`<div class="wrp-block">${esc(_manualReviewErr(pre.error,'지금은 제출할 수 없습니다.'))}</div>`:'')
     + (useExist.length?`<div class="wrp-exist"><div class="wrp-exhd">이미 올라온 리뷰 캡처 <b>${exist.length}장</b>${exist.length>useExist.length?` <small>(최근 ${useExist.length}장으로 처리)</small>`:''}</div>`
         + `<div class="wrp-ths">${useExist.map(f=>`<span class="wrp-th"><img src="${esc(_manualReviewExistUrl(f.fileId))}" alt="" loading="lazy"></span>`).join('')}</div>`
@@ -12817,6 +12848,7 @@ async function _manualReviewSubmitExisting(){
   if(!st||st.saving)return;
   const ids=((st.pre&&st.pre.existing)||[]).slice(-_MR_MAX_FILES).map(f=>f&&f.fileId).filter(Boolean);
   if(!ids.length)return;
+  if(!_manualReviewBlogNoBonusOk())return;
   st.saving=true; st.err=''; _manualReviewRender();
   await _manualReviewFinish(ids);
 }
@@ -12834,6 +12866,7 @@ async function _manualReviewFinish(fileIds){
 async function _manualReviewSubmit(){
   const state=_manualReviewState;
   if(!state||state.saving||!state.files.length)return;
+  if(!_manualReviewBlogNoBonusOk())return;
   state.saving=true; state.err=''; _manualReviewRender();
   let files=[], fileIds=[];
   try{
@@ -14264,7 +14297,21 @@ const PAY_ISSUE_LABEL = {
   receipt_payout_mode:'영수증리뷰는 우리 은행에서 리뷰비를 보냅니다 — 작업 조건 › 이체은행을 확인해 주세요',
   receipt_place_unknown:'영수증리뷰 설정(리뷰오더의 매장·영수증)을 확인하지 못함 — 담당자 확인',
   receipt_no_seat:'영수증 자리가 아닌 줄 — 작업보드에서 이 줄이 어느 영수증인지 확인',
+  // 결정 512 — 블로그 빠른 포스팅 추가금: 구간표가 있는데 날짜를 모르면 0원으로 접지 않고 멈춘다(먼저 보내면 추가금을 나중에 줄 수 없다)
+  blog_delivered_missing:'블로그 「받았어요」 기록이 없어 빠른 포스팅 추가금을 정할 수 없음 — 블로거가 받았어요를 눌러야 함',
+  blog_posted_missing:'블로그 포스팅 제출 시각 기록이 없어 빠른 포스팅 추가금을 정할 수 없음 — 담당자 확인',
+  blog_dates_inverted:'블로그 받은 날이 포스팅한 날보다 늦음 — 담당자 확인',
+  blog_bonus_unknown:'블로그 빠른 포스팅 추가금 확인 실패(새로고침) — 계속되면 담당자 확인',
 };
+/* 결정 512 — 입금관리 「상품비+리뷰비」 칸의 빠른 포스팅 추가금 구성 표기. **서버가 준 값만 그린다**(feeBonus·feeBonusDays — 판정 사본 없음).
+   원고료와 추가금은 한 줄·한 번에 입금된다(reviewFee 에는 둘이 합쳐져 있어 화면이 뺀다). 추가금이 없는 줄(블로그 아닌 줄 포함)은 빈 글자 — 종전 표기 그대로. */
+function _pmBonusHtml(it){
+  const b=Number(it&&it.feeBonus)||0;
+  /* 사용자 확정(2026-12-21) — 직원이 블로거 대신 포스팅을 낸 줄(받았어요 생략)은 추가금이 없다: 서버가 준 표지(blogStaffPosted)만 작은 표시로 그린다(판정 사본 없음). 추가금 칩은 그리지 않는다. */
+  if(b<=0) return (it&&it.blogStaffPosted===true)?'<span class="pmauto" title="블로거가 받았어요를 누르지 않고 직원이 대신 포스팅을 제출한 줄이라 빠른 포스팅 추가금 없이 입금됩니다">대행 제출 · 추가금 없음</span>':'';
+  const d=Number(it.feeBonusDays)||0;
+  return `+${_pmNum(b)}<span class="pmauto" title="블로그 빠른 포스팅 추가금 ${_pmNum(b)}원${d?` — 받은 날 다음 날부터 ${d}일 안에 포스팅`:''}. 원고료와 함께 한 번에 입금됩니다">빠른 포스팅${d?' '+d+'일':''}</span>`;
+}
 const PAY_BANKS = [['kbank','케이뱅크'],['hana','하나은행']];
 /* 보완 창구 분류 — ★ 사유마다 "고치는 곳"이 다르다.
      work    = 작업(연결 공고 또는 탭 설정) 단위 → 저장하면 그 작업의 모든 행이 함께 풀린다
@@ -14903,7 +14950,7 @@ function _pmTargetTable(items){
       <td class="mono">${esc(it.bankOfficial||it.bankName||'-')} ${esc(it.bankAccount||'')}</td>
       <td>${esc(it.accountHolder||'-')}</td>
       <td class="num">${_pmNum(it.amount)}</td>
-      <td class="num dim">${it.goodsByAdvertiser?`<span title="제품비 ${_pmNum(it.productPrice)}원은 업체가 보냅니다 — 우리는 리뷰비만(결정 292)">제품비 업체</span> · 리뷰비 ${_pmNum(it.reviewFee||0)}</td>`:`${_pmNum(it.productPrice)}${it.priceSource==='workboard_edit'?`<span class="pmauto" title="관리자가 수정한 현재 작업보드 표시값을 우선 적용했습니다${it.priceMismatch?` · 주문 원장 ${_pmNum(it.orderPrice)}원`:''}">수정값</span>`:it.priceSource==='order'?'<span class="pmauto" title="작업보드에 결제금액이 없어 주문 원장 금액을 사용했습니다">원장</span>':''}${it.priceOutlier?`<span class="pmpriceout" title="이 작업 ${it.priceOutlier.workCount}건 중 ${it.priceOutlier.dominantCount}건은 ${_pmNum(it.priceOutlier.dominantAmount)}원입니다">금액 확인</span>`:''}+${_pmNum(it.reviewFee||0)}</td>`}
+      <td class="num dim">${it.goodsByAdvertiser?`<span title="제품비 ${_pmNum(it.productPrice)}원은 업체가 보냅니다 — 우리는 리뷰비만(결정 292)">제품비 업체</span> · 리뷰비 ${_pmNum((it.reviewFee||0)-(it.feeBonus||0))}${typeof _pmBonusHtml==='function'?_pmBonusHtml(it):''}</td>`:`${_pmNum(it.productPrice)}${it.priceSource==='workboard_edit'?`<span class="pmauto" title="관리자가 수정한 현재 작업보드 표시값을 우선 적용했습니다${it.priceMismatch?` · 주문 원장 ${_pmNum(it.orderPrice)}원`:''}">수정값</span>`:it.priceSource==='order'?'<span class="pmauto" title="작업보드에 결제금액이 없어 주문 원장 금액을 사용했습니다">원장</span>':''}${it.priceOutlier?`<span class="pmpriceout" title="이 작업 ${it.priceOutlier.workCount}건 중 ${it.priceOutlier.dominantCount}건은 ${_pmNum(it.priceOutlier.dominantAmount)}원입니다">금액 확인</span>`:''}+${_pmNum((it.reviewFee||0)-(it.feeBonus||0))}${typeof _pmBonusHtml==='function'?_pmBonusHtml(it):''}</td>`}
       <td>${memoSig!==null?'':memoCell(it, idx)}</td>
       <td class="pmwarn">${whySig!==null?'':`${esc(why)} ${fixBtn}`}</td></tr>${mmRow}`;
     }).join('');
@@ -15666,7 +15713,7 @@ function _pmBuildFix(items){
       bank:it.bank||'', bankSource:it.bankSource||null,
       memo:it.transferMemo||'', memoSource:it.memoSource||null,
       // 리뷰비 — 화면은 **서버가 준 값만** 쓴다(어디서 왔는지도 서버 판정 `feeSource` 그대로).
-      fee:(typeof it.reviewFee==='number'?it.reviewFee:null), feeSource:it.feeSource||null,
+      fee:(typeof it.reviewFee==='number'?it.reviewFee-(Number(it.feeBonus)||0):null), feeSource:it.feeSource||null,   // 결정 512 — 작업 단위 리뷰비 안내에는 한 줄의 빠른 포스팅 추가금을 섞지 않는다(원고료만)
       tabFee:(it.tabReviewFee==null?null:it.tabReviewFee), campFee:(it.campaignReviewFee==null?null:it.campaignReviewFee),
       needBank:false, needMemo:false, bankRows:0, memoRows:0, setupRows:0,
       accts:[], acctRows:0, _nr:new Set(), _np:new Set(), rows:0 });
@@ -16669,7 +16716,9 @@ async function _pmDownload(bank){
   // payoutFp = 지금 화면에 보이는 송금 계좌의 지문 — 그 사이 계좌가 바뀌면 서버가 회차를 만들지 않는다(결정 233)
   // payoutMode = 지금 화면이 본 입금 방식(제품비를 누가 보내는지) — 그 사이 바뀌면 금액 구성이 달라져 서버가 회차를 만들지 않는다(결정 292)
   const rows = picked.map(it=>({sheetId:it.sheetId, tabName:it.tabName, rowIndex:it.rowIndex, payoutFp:it.payoutFp,
-    ...(it.payoutMode?{payoutMode:it.payoutMode}:{})}));
+    ...(it.payoutMode?{payoutMode:it.payoutMode}:{}),
+    // blogBonus = 지금 화면이 본 블로그 빠른 포스팅 추가금 — 그 사이 달라지면 서버가 회차를 만들지 않는다(결정 512). 추가금이 있는 줄에만 싣는다.
+    ...(Number(it.feeBonus)>0?{blogBonus:Number(it.feeBonus)}:{})}));
   const directLines = _pmDirectPayload(bank);   // 결정 455 — 그 은행에 담은 직접 추가 줄만(차액·보상은 케이뱅크만 · 밖 작업은 담을 때 고른 은행)
   const sent = _pmDirLines(bank);                 // directLines 와 같은 순서 — 서버가 돌려주는 줄 번호(directIndex)를 화면 줄로 되돌린다
   if(!rows.length && !directLines.length){ toast('담을 건이 없습니다.'); return; }
@@ -23570,7 +23619,7 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
      이것으로 그려진다. 없으면 `_renderPreview` 가 조용히 그 카드를 건너뛰어(window.CampWorkDetail 체크)
      리뷰웹시스템[3버전]에서만 미리보기가 비어 보인다(실측). -->
 <script src="js/campaign-workdetail.js?v=20261105-dual-editor"></script>
-<script src="js/recruit-modal.js?v=20261218-bloggrade"></script>
+<script src="js/recruit-modal.js?v=20261221-blogfast"></script>
 <!-- 외부모집 구매양식 수동제출 — 관리자 대시보드와 같은 공용 모달. 서버 경로만 Track B
      네임스페이스로 돌린다(인트라넷 SSO 토큰은 /api/manual-order/* 에 도달 자체가 불가능
      → /api/trackb/manual-order/* 프록시, 권한은 AE 또는 편집 허용 admin). -->
@@ -23579,7 +23628,8 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
 <script src="js/paste-ready.js?v=20261207-macblue"></script>
 <script src="js/masked-text.js?v=20261208-mask"></script>
 <script src="js/manual-order.js?v=20261209-failtext"></script>
-<script src="js/index-recruit.js?v=20261218-purchasedate"></script>
+<script src="js/index-recruit.js?v=20261221-blogfast"></script>
+<script src="js/photo-bundles.js?v=20261221-photobundle"></script>
 <script src="js/recruit-shop-import.js?v=20261207-macblue"></script>  <!-- 결정 277: 상품 카드 「쇼핑몰에서 가져오기」 -->
 <script>
 /* index-recruit.js 가 admin.html 전역으로 기대하는 6개를 리뷰웹시스템[3버전] 것으로 잇는다.

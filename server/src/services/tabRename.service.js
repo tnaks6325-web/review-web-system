@@ -111,6 +111,15 @@ async function _renameTabStateBody(client, { sheetId, oldTabName, newTabName, ta
     // 영수증리뷰 영수증 묶음(결정 420)도 같다 — 안 옮기면 묶음 잃은 영수증 탭이 리뷰 탭처럼 정리된다.
     await client.query(
       'UPDATE receipt_pool SET tab_name = $1, updated_at = NOW() WHERE sheet_id = $2 AND tab_name = $3', common);
+    // 포토사진 분배(결정 511) — 사진·묶음·배정·줄 상태는 탭 이름이 열쇠라 안 옮기면 이름만 바꾼 작업이 사진을 잃는다(개요가 빈다).
+    //   표가 아직 없는 배포 순서에도 이름 바꾸기 전체가 막히지 않게 SAVEPOINT 로 가둔다(없으면 조용히 건너뜀).
+    await client.query('SAVEPOINT photo_rename');
+    try {
+      for (const t of ['photo_items', 'photo_bundles', 'photo_batches', 'photo_assignments', 'photo_row_states']) {
+        await client.query(`UPDATE ${t} SET tab_name = $1 WHERE sheet_id = $2 AND tab_name = $3`, common);
+      }
+      await client.query('RELEASE SAVEPOINT photo_rename');
+    } catch (_) { await client.query('ROLLBACK TO SAVEPOINT photo_rename'); }
     // 투입 완료 알림톡 발송 장부(결정 484) — 안 옮기면 이름만 바꾼 작업이 같은 날 새 이름으로 한 번 더 발송된다.
     // 새 이름에 같은 날 자동 줄이 이미 있으면(옛 작업 잔재) 유일 색인 충돌로 이름 바꾸기 전체가 막히지 않게 그 줄만 건너뛴다.
     await client.query(
