@@ -22519,7 +22519,7 @@ function _advNtClose(){
   const ov=document.getElementById('advNtOv'); if(ov) ov.remove(); _advNt.open='';
 }
 async function _advNtOpenPanel(){
-  if(!_advNt.data){ await _advNtBoot(true); if(!_advNt.data){ toast('알림 설정을 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.'); return; } if(_advNt.open==='gate') return; }
+  if(!_advNt.data){ await _advNtBoot(true); if(!_advNt.data){ toastErr('알림 설정을 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.'); return; } if(_advNt.open==='gate') return; }
   _advNtOpen(_advNt.data.needsGate?'gate':'panel');
 }
 function _advNtWhere(e){
