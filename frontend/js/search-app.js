@@ -3494,6 +3494,7 @@ function _dualSlotsForItem(item) {
   if(!Array.isArray(slots) || !slots.some(s=>s.key==='review'&&s.channel==='naver'&&s.role==='review') || !slots.some(s=>s.key==='slot2'&&s.channel==='coupang'&&s.role==='review')) throw Error('두 구매처 리뷰 정보를 불러오지 못했습니다. 새로고침해주세요.');
   return slots;
 }
+function global_PhotoDist() { return typeof window !== 'undefined' && window.PhotoDist && typeof window.PhotoDist.load === 'function'; }
 function openSubmitMulti(items) {
   try {
     items.forEach(_dualSlotsForItem);
@@ -3507,6 +3508,8 @@ function openSubmitMulti(items) {
   S.files        = [];
   S.filesBySlot  = {};                 // 캡처 슬롯별 파일 (슬롯 모드)
   S.step         = 1;
+  // ★ 결정 511 — 포토사진 분배 카드(받은 사진 · 사진 준비 중 · 직접 찍은 사진). 한 줄 제출에서만 · 모듈이 없거나 서버가 모르면 아무것도 안 그린다.
+  try { if (global_PhotoDist()) window.PhotoDist.load(items); } catch (_) {}
 
   // ── 캡처 슬롯 모드 판정 ──
   //   단일 행 + 탭에 다중 캡처 슬롯(capture_slots, 2개 이상)이 설정된 경우만 슬롯 모드.

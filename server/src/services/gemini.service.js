@@ -1064,8 +1064,8 @@ async function groupPhotosByBackground(photos, opts = {}) {
 }
 
 module.exports = {
-  groupPhotosByBackground,
   generateStructuredJson,
+  groupPhotosByBackground,   // 결정 511
   readBookingCapture,
   readReceiptPhoto,
   extractOrderFromImage,

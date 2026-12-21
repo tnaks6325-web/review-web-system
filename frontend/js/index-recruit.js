@@ -4633,6 +4633,8 @@ async function openRecruitModal(id, prefill, woOrderId) {
   const _stEl = document.getElementById("rf_sub_ttl"); if (_stEl) _stEl.value = "15";
   /* 🔁 공고별 재참여 제한(148) — 신규 기본 14일 */
   if (document.getElementById("rf_repurchase_days")) rfSetRepurchaseDays(14);
+  /* ★ 결정 511 — 포토사진 분배 세 줄: 새 공고는 아직 사진을 올릴 곳(공고 번호)이 없어 숨긴다(공고를 만든 뒤 수정 창에서). 모듈이 없으면(옛 화면) 무동작. */
+  if (typeof PhotoBundles !== "undefined") PhotoBundles.resetRow();
   /* ★ v2: 참여형이 기본 — 신규 공고는 항상 켜져 열린다(스위치 UI 제거·hidden 체크박스 유지).
      레거시(일반) 공고를 편집할 땐 아래 프리필의 else 분기가 다시 끈다. */
   const _partEl = document.getElementById("rf_participation");
@@ -4818,6 +4820,8 @@ async function openRecruitModal(id, prefill, woOrderId) {
           const _rd = Number(c.repurchase_days ?? 14);
           rfSetRepurchaseDays(Number.isInteger(_rd) && _rd >= 0 && _rd <= 365 ? _rd : 14);
         }
+        /* 📷 결정 511 — 포토사진 분배 세 줄 복원(수정 창에서만 · 서버가 모르면 줄 숨김) */
+        if (typeof PhotoBundles !== "undefined") PhotoBundles.mountRow(c, _recruitEditId);
         /* 🧪 085 리뷰어 미노출 복원 */
         {
           const _rh = document.getElementById("rf_reviewer_hidden");
@@ -7602,6 +7606,11 @@ async function saveRecruitPostImpl() {
     if (saved && (saved.requiredMemoWarning
         || (payload.required_delivery_memo && !(saved.data && Object.prototype.hasOwnProperty.call(saved.data, "required_delivery_memo"))))) {
       _changed.unshift("⚠ 필수 배송메세지가 저장되지 않았습니다 — 1~2분 뒤 다시 저장해주세요");
+    }
+    /* ★ 결정 511: 업체제공 이미지 사용·첨부기한 — 공고 저장이 끝난 뒤 따로 저장한다(공고 저장 문장은 건드리지 않는다). 실패해도 공고는 저장됐으니 안내만 올린다. */
+    if (typeof PhotoBundles !== "undefined" && newCampId) {
+      const _pbr = await PhotoBundles.saveSettings(newCampId);
+      if (_pbr && _pbr.ok === false && _pbr.error) _changed.unshift("⚠ " + _pbr.error);
     }
     /* ★ 결정 508: 최소 블로그 등급 — 안 저장되면 승인 큐의 미달 표시가 조용히 꺼진다. 서버 경고 또는 서버가 이 칸을 모를 때(배포 시차) 알린다. */
     if (saved && (saved.minBlogGradeWarning
