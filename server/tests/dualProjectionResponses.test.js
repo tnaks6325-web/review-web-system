@@ -77,7 +77,7 @@ async function setup() {
       CREATE TABLE campaign_applications(id integer PRIMARY KEY, campaign_id text, phone8 text, owner_phone8 text,
         owner_reviewer_id uuid, participant_identity_id uuid, participant_card_id uuid, order_submission_id uuid,
         status text, hold_token text, expires_at timestamptz, applied_at timestamptz DEFAULT now(), submitted_at timestamptz,
-        option_key text, reject_reason text, decided_at timestamptz, purchase_qty int, qty_tier_amount int, is_popular_snapshot boolean);
+        option_key text, reject_reason text, decided_at timestamptz, decided_by text, purchase_date date, purchase_qty int, qty_tier_amount int, is_popular_snapshot boolean);   -- 결정 509: work-detail 이 읽는 두 칸(decided_by·purchase_date)을 운영 표와 같게
       CREATE TABLE order_submissions(id uuid PRIMARY KEY, sheet_id text, tab_name text, tab_gid text, gid text, sheet_row int,
         orderer text, recipient text, user_id text, phone text, address text, order_num text, date_str text, price text,
         selected_opt_key text, mirror_status text, owner_reviewer_id uuid, participant_identity_id uuid, participant_card_id uuid,

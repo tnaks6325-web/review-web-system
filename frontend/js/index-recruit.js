@@ -3980,7 +3980,7 @@ function _rfApplyWorkKindUi() {
       note = document.createElement("div");
       note.id = "rf_blog_note";
       note.style.cssText = "margin:6px 0 10px;padding:9px 12px;background:#FAF5FF;border:1px solid #C4B5FD;border-radius:9px;font-size:.76rem;color:#6D28D9;line-height:1.6";
-      note.innerHTML = "📝 <b>블로그체험단 공고</b>입니다 — 블로거가 블로그 주소를 제출하면 관리자가 <b>승인/반려</b>하고, 승인된 블로거만 24시간 안에 구매를 진행합니다. 리뷰타입은 사용하지 않으며, 작업표에는 블로그URL·포스팅결과URL·포스팅제출일 열이 자동 포함됩니다.";
+      note.innerHTML = "📝 <b>블로그체험단 공고</b>입니다 — 블로거가 블로그 주소를 제출하면 관리자가 <b>승인/반려</b>하고, 승인할 때 <b>구매 날짜를 정해</b> 그날 밤 12시까지만 구매를 진행하게 합니다. 리뷰타입은 사용하지 않으며, 작업표에는 블로그URL·포스팅결과URL·포스팅제출일 열이 자동 포함됩니다.";
       const anchor = document.querySelector("#rf_review_type_btns");
       const host = anchor ? (anchor.closest(".rf-card") || anchor.closest(".rf-hrow") || anchor.parentElement) : null;
       if (host && host.parentElement) host.parentElement.insertBefore(note, host);
@@ -6238,6 +6238,8 @@ async function campCopyRecruitNotice(id) {
    ★ 결정 508: 줄마다 블로그 아이디 · [블덱스에서 보기] · [슈퍼멤버스 순위] · 등급 기록, 공고 최소 등급 미달 표시·[등급 미달로 반려].
      미달이어도 [승인]은 막지 않는다(확인창 후 허용) · 등급 미확인도 막지 않는다. */
 let _bqRows = [];          // 대기 행(원본 순서 보존 — onclick 인덱스의 근거)
+let _bqAll = [];           // ★ 결정 509 — 이 공고의 신청 전체(「그날 이미 N명」 셈 재료)
+const _bqDateVals = {};    // ★ 결정 509 — 줄(신청 번호)별로 고른 구매 날짜(등급 저장 등으로 줄이 다시 그려져도 입력을 지키지 않는다)
 let _bqCampId = null;
 let _bqMin = "";           // 이 공고의 최소 블로그 등급('' = 기준 없음)
 function _bqEsc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
@@ -6286,6 +6288,7 @@ function _bqRowHtml(r, i) {
         </span>
       </div>
       <div style="margin-top:4px">📝 ${link}</div>
+      ${_bpdQueueDateRow(r, i)}
       <div style="margin-top:5px;display:flex;align-items:center;flex-wrap:wrap;gap:6px">
         <span style="font-size:.72rem;color:#4B5563">블로그 아이디 ${hasId ? `<b>${_bqEsc(r.blog_id)}</b>` : `<span style="color:#9CA3AF">읽지 못함</span>`}</span>
         <button type="button" onclick="campBlogdexOpen(${i})" style="${btn}">블덱스에서 보기</button>
@@ -6306,12 +6309,13 @@ function _campBlogQueue(rows, campId, minGrade) {
   _bqRows = (rows || []).filter(r => r.status === "blog_pending")
     .sort((a, b) => new Date(a.applied_at) - new Date(b.applied_at));   // 오래 기다린 신청 먼저
   _bqCampId = campId;
+  _bqAll = Array.isArray(rows) ? rows : [];
   _bqMin = BLOG_GRADES.indexOf(minGrade) >= 0 ? minGrade : "";
   if (!_bqRows.length) return "";
   const body = _bqRows.map((r, i) => _bqRowHtml(r, i)).join("");
   return `<div id="bqWrap" style="margin:2px 0 12px;border:1px solid #C4B5FD;border-radius:10px;padding:10px 12px;background:#FAF5FF">
     <div style="font-size:.76rem;font-weight:800;color:#6D28D9;margin-bottom:4px">📝 블로그 참여 신청 — 승인 대기 ${_bqRows.length}건${_bqMin ? ` <span style="margin-left:6px;font-size:.68rem;background:#EDE9FE;border-radius:6px;padding:2px 7px"><b>최소 등급 ${_bqEsc(_bqMin)}</b></span>` : ""}</div>
-    <div style="font-size:.68rem;color:#6B7280;margin-bottom:4px">블로그를 확인하고 승인하면 그 블로거가 <b>24시간 안에</b> 구매를 진행합니다. 승인한 사람만 모집 인원에 계수됩니다.</div>
+    <div style="font-size:.68rem;color:#6B7280;margin-bottom:4px">블로그를 확인하고 승인할 때 <b>구매 날짜</b>를 정해 주세요. 그 날 밤 12시까지 구매양식을 내야 하고, 그 전에는 구매양식이 열리지 않습니다. 승인한 사람만 모집 인원에 계수됩니다.</div>
     <div style="font-size:.68rem;color:#6B7280;margin-bottom:4px">등급은 블덱스 화면의 「자체 지수」(네이버 공식 지수가 아닙니다)를 보고 골라 기록해 주세요.</div>
     ${body}
   </div>`;
@@ -6351,19 +6355,26 @@ async function campBlogGradeSave(idx) {
 }
 async function campBlogApprove(idx) {
   const r = _bqRows[idx]; if (!r || !_bqCampId) return;
-  // 미달이어도 막지 않는다 — 확인창 후 허용. 등급 미확인·기준 없음은 종전 확인창 그대로.
+  // ★ 결정 509 — 승인할 때 구매 날짜를 정한다(필수). 날짜 없이는 승인하지 않는다(서버는 옛 화면 호환으로 날짜 없는 24시간 승인을 받지만, 이 화면은 보내지 않는다).
+  const inp = document.getElementById("bqDate_" + idx);
+  const chk = _bpdCheck(inp ? inp.value : "", Date.now());
+  if (!chk.ok) { showToast(chk.reason === "none" ? "구매 날짜를 정해 주세요 — 그 날 밤 12시까지 구매양식을 내야 합니다" : chk.error, "warning"); return; }
+  const ko = _bpdKo(chk.date), nSame = _bpdCountOn(_bqAll, chk.date, Date.now());
+  const tail = `구매 날짜 ${ko} — 그날 밤 12시까지 구매양식을 내야 하고, 모집 인원에 지금 바로 계수됩니다.` + (nSame ? `\n(그날 이미 ${nSame}명이 배정돼 있어요)` : "");
+  // 미달이어도 막지 않는다 — 확인창 후 허용. 등급 미확인·기준 없음은 종전 확인창 그대로(날짜 문구만 더한다).
   const msg = _blogGradeIsBelow(r.blog_grade, _bqMin)
-    ? `최소 등급(${_bqMin})에 못 미칩니다. 그래도 승인할까요?\n\n${r.applicant_name} 님 · 기록된 등급 ${r.blog_grade}\n승인하면 24시간 안에 구매를 진행해야 하고, 모집 인원에 즉시 계수됩니다.`
-    : `${r.applicant_name} 님의 블로그 참여를 승인할까요?\n승인하면 24시간 안에 구매를 진행해야 하고, 모집 인원에 즉시 계수됩니다.`;
+    ? `최소 등급(${_bqMin})에 못 미칩니다. 그래도 승인할까요?\n\n${r.applicant_name} 님 · 기록된 등급 ${r.blog_grade}\n${tail}`
+    : `${r.applicant_name} 님의 블로그 참여를 승인할까요?\n${tail}`;
   if (!confirm(msg)) return;
   try {
     const res = await fetch(_campApi(`/${encodeURIComponent(_bqCampId)}/blog-approve`), {
       method: "POST", headers: { "Content-Type": "application/json", ..._getAuthHeaders() },
-      body: JSON.stringify({ applicationId: r.id }),
+      body: JSON.stringify({ applicationId: r.id, purchaseDate: chk.date }),
     });
     const j = await res.json().catch(() => ({}));
     if (!res.ok || !j.ok) throw new Error(j.error || "HTTP " + res.status);
-    showToast("승인했습니다 — 블로거에게 안내가 전송됐어요", "success");
+    delete _bqDateVals[r.id];
+    _bpdAckToast(j.already ? "already" : "approve", chk.date, j.purchaseDate);
     await _loadCampControl(_bqCampId);
     if (typeof loadRecruitList === "function") loadRecruitList();   // 카드 배지 갱신
   } catch (e) { showToast(_irFail("승인 실패", e), "error"); }
@@ -6399,6 +6410,178 @@ async function campBlogRejectLow(idx) {
   const reason = `블로그 등급이 이번 체험단 기준(최소 ${_bqMin})에 미치지 못해 이번에는 함께하기 어렵습니다. 다음 체험단에 다시 신청해 주세요.`;
   if (!confirm(`${r.applicant_name} 님을 등급 미달로 반려할까요?\n기록된 등급 ${r.blog_grade} · 이번 체험단 최소 ${_bqMin}\n\n리뷰어에게 이렇게 전달됩니다:\n${reason}`)) return;
   await _bqPostReject(r, reason);
+}
+
+/* ═══ 📅 결정 509 — 승인할 때 구매 날짜 지정 · 승인 뒤 날짜 변경 · 승인 취소 (사용자 확정 2026-12-18 · migration 246) ═══
+   직원이 블로거마다 승인할 때 구매 날짜(배정일)를 정한다 — 그 날 KST 23:59:59 까지 구매양식을 내야 하고, 그 전에는 구매양식이 열리지 않는다(서버 게이트).
+   · 날짜 입력은 인라인 date 칸(브라우저 prompt 금지) · 오늘 ~ 30일 · 비워 둔 채로는 승인되지 않는다(이 화면은 날짜 없는 24시간 승인을 보내지 않는다).
+   · 「그날 이미 N명」 = 같은 날짜로 승인된 유효 홀드 + 구매양식을 낸 건(같은 날 몰림 확인용 표시 — 막지 않는다).
+   · 승인 뒤: 미제출 승인 건에 [날짜 변경](날짜가 있는 건만) · [승인 취소](사유 필수) — 서버가 받는 줄에만 보인다(제출된 건·날짜 없는 건은 서버가 거절).
+   · 응답의 purchaseDate 가 보낸 날짜와 다르면(옛 서버가 날짜를 무시하고 24시간으로 승인) 성공으로 꾸미지 않고 경고한다.
+   ★ 날짜 검증·「N월 N일(요일)」 글자(_bpdCheck·_bpdKo)는 서버 utils/blogPurchaseDate 의 사본 — 회귀가드(blogPurchaseDateUtils)가 전 조합 대조한다. */
+const BPD_MAX_DAYS = 30;
+const _BPD_DOW = "일월화수목금토";
+function _bpdTodayKst(nowMs) {
+  const d = new Date(Number(nowMs) + 9 * 3600 * 1000), p2 = n => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}`;
+}
+function _bpdDayMs(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s == null ? "" : s));
+  if (!m) return NaN;
+  const y = +m[1], mo = +m[2], d = +m[3], t = Date.UTC(y, mo - 1, d), c = new Date(t);
+  return (c.getUTCFullYear() === y && c.getUTCMonth() === mo - 1 && c.getUTCDate() === d) ? t : NaN;
+}
+function _bpdMaxDate(nowMs) {
+  const d = new Date(_bpdDayMs(_bpdTodayKst(nowMs)) + BPD_MAX_DAYS * 86400000), p2 = n => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}`;
+}
+/** 「12월 20일(일)」 — 못 읽으면 빈 글자 */
+function _bpdKo(date) {
+  const t = _bpdDayMs(date); if (!isFinite(t)) return "";
+  const d = new Date(t);
+  return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일(${_BPD_DOW[d.getUTCDay()]})`;
+}
+/** 「12/20(일)」 — 줄 칩용 */
+function _bpdShort(date) {
+  const t = _bpdDayMs(date); if (!isFinite(t)) return "";
+  const d = new Date(t);
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${_BPD_DOW[d.getUTCDay()]})`;
+}
+/** 입력값 검사 — 서버 parsePurchaseDate 와 같은 규칙(빈 값은 reason 'none' = 「날짜를 정해 주세요」) */
+function _bpdCheck(value, nowMs) {
+  const bad = (reason, error) => ({ ok: false, reason, error });
+  if (value === undefined || value === null) return bad("none", "구매 날짜를 정해 주세요.");
+  if (typeof value !== "string") return bad("purchase_date_invalid", "구매 날짜를 읽지 못했어요. 날짜를 다시 골라 주세요.");
+  const s = value.trim();
+  if (!s) return bad("none", "구매 날짜를 정해 주세요.");
+  const t = _bpdDayMs(s);
+  if (!isFinite(t)) return bad("purchase_date_invalid", "구매 날짜를 읽지 못했어요. 날짜를 다시 골라 주세요.");
+  const today = _bpdDayMs(_bpdTodayKst(nowMs));
+  if (t < today) return bad("purchase_date_past", "구매 날짜는 오늘이나 앞으로의 날짜로 정해 주세요.");
+  if (t > today + BPD_MAX_DAYS * 86400000) return bad("purchase_date_far", `구매 날짜는 오늘부터 ${BPD_MAX_DAYS}일 안에서 골라 주세요.`);
+  return { ok: true, date: s };
+}
+/** 그날 이미 배정된 사람 수 — 유효 홀드(승인·미제출·기한 안) + 구매양식을 낸 건. 취소·만료·다른 날은 뺀다. */
+function _bpdCountOn(rows, date, nowMs) {
+  return (rows || []).filter(r => r && r.purchase_date === date
+    && ((r.status === "applied" && Date.parse(r.expires_at) > nowMs) || r.status === "submitted")).length;
+}
+/** 날짜 칸 아래 한 줄 — 비면 빈 글자 · 틀리면 그 이유 · 맞으면 「12월 20일(일) · 그날 이미 N명」 */
+function _bpdInfoText(value, nowMs, rows) {
+  const c = _bpdCheck(value, nowMs);
+  if (!c.ok) return c.reason === "none" ? "" : c.error;
+  const n = _bpdCountOn(rows, c.date, nowMs);
+  return `${_bpdKo(c.date)} · ` + (n ? `그날 이미 ${n}명` : "그날은 아직 아무도 없어요");
+}
+/** 승인 대기 줄의 날짜 입력 한 줄(값은 줄을 다시 그려도 유지) */
+function _bpdQueueDateRow(r, i) {
+  const now = Date.now(), v = _bqDateVals[r.id] || "";
+  const info = v ? _bpdInfoText(v, now, _bqAll) : "";
+  return `<div style="margin-top:6px;display:flex;align-items:center;flex-wrap:wrap;gap:6px">
+        <label for="bqDate_${i}" style="font-size:.72rem;font-weight:800;color:#0066cc">구매 날짜</label>
+        <input type="date" id="bqDate_${i}" min="${_bpdTodayKst(now)}" max="${_bpdMaxDate(now)}"${v ? ` value="${_bqEsc(v)}"` : ""} oninput="campBlogDateInput(${i})" onchange="campBlogDateInput(${i})" aria-label="구매 날짜" style="font-size:.74rem;border:1px solid #BFDBFE;border-radius:6px;padding:3px 6px">
+        <span id="bqDateInfo_${i}" style="font-size:.7rem;color:#6B7280">${_bqEsc(info)}</span>
+      </div>`;
+}
+function campBlogDateInput(idx) {
+  const inp = document.getElementById("bqDate_" + idx); if (!inp) return;
+  const r = _bqRows[idx], v = String(inp.value || "");
+  if (r) _bqDateVals[r.id] = v;
+  const info = document.getElementById("bqDateInfo_" + idx);
+  if (info) info.textContent = _bpdInfoText(v, Date.now(), _bqAll);
+}
+/** 서버 응답의 날짜 확인 — 보낸 날짜와 같을 때만 「안내가 전송됐다」고 말한다(옛 서버는 날짜를 무시하고 24시간으로 승인한다) */
+function _bpdAckToast(kind, want, got) {
+  if (kind === "already") { showToast(`이미 승인된 건이에요${got ? " — 구매 날짜 " + _bpdKo(got) : ""}`, "warning"); return; }
+  if (got === want) {
+    showToast(kind === "change" ? `구매 날짜를 ${_bpdKo(want)}로 바꿨어요 — 블로거에게 안내가 전송됐어요` : `승인했습니다 — ${_bpdKo(want)} 구매로 블로거에게 안내가 전송됐어요`, "success");
+  } else if (got === undefined || got === null || got === "") {
+    showToast(`${kind === "change" ? "변경은" : "승인은"} 됐지만 서버가 구매 날짜를 받지 못했어요(옛 방식 24시간으로 처리) — 줄을 확인해 주세요`, "warning");
+  } else {
+    showToast(`${kind === "change" ? "변경은" : "승인은"} 됐지만 서버가 ${_bpdKo(got)}로 기록했어요(고른 날짜 ${_bpdKo(want)}) — 줄을 확인해 주세요`, "warning");
+  }
+}
+/** 관제 줄 칩 — 승인된 줄의 구매 날짜 */
+function _bpdChip(r, nowMs) {
+  if (!r || !r.purchase_date) return "";
+  const live = (r.status === "applied" && Date.parse(r.expires_at) > nowMs) || r.status === "submitted";
+  if (!live) return "";
+  return `<span style="font-size:.66rem;font-weight:800;background:#EFF6FF;color:#0066cc;border-radius:6px;padding:2px 8px;white-space:nowrap">📅 구매 ${_bpdShort(r.purchase_date)}</span>`;
+}
+/** 관제 줄 버튼 — 서버가 받는 줄에만(승인된 · 기한 안 · 구매양식 미제출). 날짜 변경은 날짜가 있는 건만. */
+function _bpdRowActions(r, nowMs) {
+  const id = parseInt(r && r.id, 10);
+  if (!id || r.status !== "applied" || !r.decided_at || r.order_submission_id) return "";
+  if (!(Date.parse(r.expires_at) > nowMs)) return "";
+  const btn = "font-size:.7rem;font-weight:800;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap";
+  const dateBtn = r.purchase_date ? `<button type="button" onclick="campBlogPdOpen(${id})" style="${btn};background:#EFF6FF;color:#0066cc;border:1px solid #BFDBFE">📅 날짜 변경</button>` : "";
+  const min = _bpdTodayKst(nowMs), max = _bpdMaxDate(nowMs);
+  const box = "display:none;flex-basis:100%;padding:8px;border-radius:8px;margin-top:2px";
+  const dateBox = r.purchase_date ? `<div id="bpdBox_${id}" style="${box};background:#EFF6FF;border:1px solid #BFDBFE">
+          <div style="font-size:.72rem;color:#374151;margin-bottom:5px">지금 구매 날짜 <b>${_bpdKo(r.purchase_date)}</b> → 새 날짜를 고르세요(그날 밤 12시까지 · 블로거에게 안내가 갑니다)</div>
+          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px">
+            <input type="date" id="bpdDate_${id}" min="${min}" max="${max}" oninput="campBlogPdInput(${id})" aria-label="새 구매 날짜" style="font-size:.74rem;border:1px solid #BFDBFE;border-radius:6px;padding:3px 6px">
+            <span id="bpdInfo_${id}" style="font-size:.7rem;color:#6B7280"></span>
+            <button type="button" onclick="campBlogPdOpen(${id})" style="font-size:.7rem;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:6px;padding:4px 9px;cursor:pointer">닫기</button>
+            <button type="button" onclick="campBlogDateChange(${id})" style="font-size:.7rem;font-weight:800;background:#0066cc;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer">변경 확정</button>
+          </div>
+        </div>` : "";
+  return `<span style="display:inline-flex;gap:6px;flex-shrink:0">${dateBtn}<button type="button" onclick="campBlogCancelOpen(${id})" style="${btn};background:#FEF2F2;color:#DC2626;border:1px solid #FECACA">✕ 승인 취소</button></span>
+        ${dateBox}
+        <div id="bpdCancelBox_${id}" style="${box};background:#FFF7ED;border:1px solid #FED7AA">
+          <textarea id="bpdReason_${id}" rows="2" placeholder="승인 취소 사유 (블로거에게 그대로 전달됩니다)" style="width:100%;box-sizing:border-box;font-size:.76rem;border:1px solid #E5E7EB;border-radius:6px;padding:6px"></textarea>
+          <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px">
+            <button type="button" onclick="campBlogCancelOpen(${id})" style="font-size:.7rem;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:6px;padding:4px 9px;cursor:pointer">닫기</button>
+            <button type="button" onclick="campBlogApprovalCancel(${id})" style="font-size:.7rem;font-weight:800;background:#DC2626;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer">승인 취소 확정</button>
+          </div>
+        </div>`;
+}
+function _bpdToggle(id, which) {
+  const a = document.getElementById("bpdBox_" + id), c = document.getElementById("bpdCancelBox_" + id);
+  const t = which === "date" ? a : c, o = which === "date" ? c : a;
+  if (o) o.style.display = "none";
+  if (t) t.style.display = t.style.display === "none" ? "" : "none";
+}
+function campBlogPdOpen(appId) { _bpdToggle(appId, "date"); }
+function campBlogCancelOpen(appId) { _bpdToggle(appId, "cancel"); }
+function campBlogPdInput(appId) {
+  const inp = document.getElementById("bpdDate_" + appId), info = document.getElementById("bpdInfo_" + appId);
+  if (!inp || !info) return;
+  info.textContent = _bpdInfoText(String(inp.value || ""), Date.now(), _bqAll.filter(x => x && x.id !== appId));   // 자기 자신은 셈에서 뺀다
+}
+async function campBlogDateChange(appId) {
+  if (!_bqCampId) return;
+  const inp = document.getElementById("bpdDate_" + appId);
+  const chk = _bpdCheck(inp ? inp.value : "", Date.now());
+  if (!chk.ok) { showToast(chk.reason === "none" ? "바꿀 구매 날짜를 골라 주세요" : chk.error, "warning"); return; }
+  try {
+    const res = await fetch(_campApi(`/${encodeURIComponent(_bqCampId)}/blog-purchase-date`), {
+      method: "POST", headers: { "Content-Type": "application/json", ..._getAuthHeaders() },
+      body: JSON.stringify({ applicationId: appId, purchaseDate: chk.date }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || !j.ok) throw new Error(j.error || "HTTP " + res.status);
+    if (j.unchanged) showToast("지금과 같은 날짜예요 — 바뀐 것이 없어요", "warning");
+    else _bpdAckToast("change", chk.date, j.purchaseDate);
+    await _loadCampControl(_bqCampId);
+    if (typeof loadRecruitList === "function") loadRecruitList();
+  } catch (e) { showToast(_irFail("날짜 변경 실패", e), "error"); }
+}
+async function campBlogApprovalCancel(appId) {
+  if (!_bqCampId) return;
+  const reason = (document.getElementById("bpdReason_" + appId)?.value || "").trim();
+  if (!reason) { showToast("취소 사유를 입력해 주세요 (블로거에게 그대로 전달됩니다)", "warning"); return; }
+  try {
+    const res = await fetch(_campApi(`/${encodeURIComponent(_bqCampId)}/blog-approval-cancel`), {
+      method: "POST", headers: { "Content-Type": "application/json", ..._getAuthHeaders() },
+      body: JSON.stringify({ applicationId: appId, reason }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || !j.ok) throw new Error(j.error || "HTTP " + res.status);
+    showToast(j.already ? "이미 취소된 건이에요" : "승인을 취소했습니다 — 사유가 블로거에게 전달됐어요", j.already ? "warning" : "success");
+    await _loadCampControl(_bqCampId);
+    if (typeof loadRecruitList === "function") loadRecruitList();   // 카드 배지·자리 숫자 갱신
+  } catch (e) { showToast(_irFail("승인 취소 실패", e), "error"); }
 }
 
 /** 🧩 관제 옵션별 현황표(061 3단계): 옵션 뷰(정원·상태) + 신청행 기반 오늘 집계.
@@ -6802,9 +6985,10 @@ async function _loadCampControl(campId) {
       return `<div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:9px 4px;border-bottom:1px solid #F3F4F6;font-size:.8rem">
         <b style="min-width:64px">${escT(r.applicant_name)}</b>
         <span style="color:#9CA3AF;font-size:.7rem">***${String(r.phone8 || "").replace(/\D/g, "").slice(-4)}</span>
-        ${st}${late}${popularPurpose}${acct}
+        ${st}${_bpdChip(r, now)}${late}${popularPurpose}${acct}
         <span style="margin-left:auto;color:#9CA3AF;font-size:.68rem">신청 ${fmtT(r.applied_at)}${r.status === "applied" && r.turn_starts_at && new Date(r.turn_starts_at) > new Date() ? " · 대기 " + fmtT(r.turn_starts_at) + " 시작" : ""}${r.expires_at ? " · 마감 " + fmtT(r.expires_at) : ""}</span>
         ${actions}
+        ${_bpdRowActions(r, now)}
         ${orderStamp}
       </div>`;
     }).join("");
