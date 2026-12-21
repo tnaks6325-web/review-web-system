@@ -486,7 +486,8 @@
               <div class="rf-sync-sub">
                 <div class="rf-sync-subhead"><span>리뷰 · 작업내용</span></div>
                 <div class="row-form">
-                <div class="form-row"><label class="form-label" for="rf_review_fee">리뷰비</label><div class="form-control"><input id="rf_review_fee" type="number" min="0" step="100" oninput="renderFeeSchedule()"></div></div>
+                <div class="form-row"><label class="form-label" id="rf_review_fee_label" for="rf_review_fee">리뷰비</label><div class="form-control"><input id="rf_review_fee" type="number" min="0" step="100" oninput="renderFeeSchedule()"></div></div>
+                <div class="form-row" id="rf_blog_fast_bonus_row" style="display:none"><span class="form-label">빠른 포스팅 추가금</span><div class="form-control"><div id="rf_bfb_rows" class="rf-bfb-rows"></div><div class="rf-bfb-foot"><button type="button" id="rf_bfb_add" class="rchan-btn" onclick="rfBfbAdd()">＋ 단계 추가</button><span class="tag public" title="결정 512: 블로거가 「받았어요」를 누른 다음 날부터 N일 안에 포스팅(리뷰 제출)하면 원고료에 더해 한 번에 입금됩니다. 여러 단계를 채우면 가장 큰 금액 하나만 받고, 모든 단계를 넘기면 추가금은 없습니다(원고료는 그대로). 신청한 시점의 표가 그 신청에 고정됩니다.">블로그체험단 전용 · 비워 두면 추가금 없음</span></div><div id="rf_bfb_err" class="rf-bfb-err" role="alert" aria-live="polite"></div></div></div>
                 </div>
                 <div class="row-form rf-sync-work" data-part-only>
                 <div id="rf_legacy_inflow_row" class="form-row tall" hidden><span class="form-label">기존 공통 유입안내</span><div class="form-control"><div id="rf_legacy_inflow" class="rf-legacy-inflow" aria-live="polite"></div><div class="rf-legacy-inflow-note">기존 공고 안내입니다. 새 공고는 상품·옵션별 유입가이드만 사용합니다.</div></div></div>
@@ -1178,6 +1179,15 @@
 #recruitModal .rf-dvmix-state{font-size:11.5px;font-weight:700;color:var(--t2,#64748b)}
 #recruitModal .rf-dvmix-state.bad{color:#dc2626}
 #recruitModal .rf-dvmix-state.ok{color:#16a34a}
+#recruitModal #rf_blog_fast_bonus_row .form-control{display:block}
+#recruitModal .rf-bfb-rows{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}
+#recruitModal .rf-bfb-row{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;font-size:12px;color:var(--t2,#64748b);white-space:nowrap}
+#recruitModal .rf-bfb-row input{width:92px;flex:none}
+#recruitModal .rf-bfb-row .rf-bfb-no{flex:none;min-width:28px;font-weight:600;color:var(--t1,#1d1d1f)}
+#recruitModal .rf-bfb-row button{border:0;background:transparent;color:var(--t3,#94a3b8);cursor:pointer;font-size:14px;line-height:1;padding:4px 6px}
+#recruitModal .rf-bfb-row button:hover{color:#dc2626}
+#recruitModal .rf-bfb-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#recruitModal .rf-bfb-err{font-size:11.5px;font-weight:700;color:#dc2626;margin-top:4px}
 #recruitModal .rf-dvrecall{display:flex;gap:8px;flex-wrap:wrap}
 #recruitModal .rf-dvrecall input{flex:1 1 180px;min-width:0}
 #recruitModal .rf-delivery-toggle{display:flex;flex-wrap:wrap;gap:4px}

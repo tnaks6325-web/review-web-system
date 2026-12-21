@@ -35,6 +35,7 @@
   <script src="js/image-shrink.js"></script>
   <link rel="stylesheet" href="css/reviewer-purchase-capture.css?v=20261218-sheet-hold"/>
   <script src="js/reviewer-purchase-capture.js?v=20261218-sheet-hold"></script>
+  <script src="js/blog-fast-bonus.js?v=20261221-blogfast"></script>
   <script src="js/campaign-cards.js?v=20261209-failtext"></script>
   <script src="js/campaign-workdetail.js"></script>
   <style>
@@ -2318,6 +2319,14 @@ async function loadReviewList(user, opts = {}) {
 /* ═══ 받을 예정 금액 (참여중 캠페인 기준 상품비 + 리뷰비 자동합계) ═══
    서버 GET /api/reviewer/review-earnings — 실패해도 목록은 그대로(요약 카드만 숨김). */
 let _reviewEarnings = { totals: null, doneTotals: null, items: {} };
+/* ★ 결정 512(사용자 확정 2026-12-21) — 「+α」: 블로그 빠른 포스팅 추가금 조건(구간표)이 있는 곳의 원고료(리뷰비) 금액 옆 표시. 합계 숫자는 바꾸지 않는다.
+   조각(js/blog-fast-bonus.js)이 없는 옛 캐시 화면은 그냥 안 그린다. */
+function _bfbAlpha(){
+  return (window.BlogFastBonus && typeof window.BlogFastBonus.alphaHtml === 'function') ? window.BlogFastBonus.alphaHtml() : '';
+}
+function _bfbAlphaFor(c){
+  return (window.BlogFastBonus && window.BlogFastBonus.hasTiers(c && c.blog_fast_bonus)) ? window.BlogFastBonus.alphaHtml() : '';
+}
 function _wonComma(n) { const v = Math.round(Number(n) || 0); return v.toLocaleString('ko-KR') + '원'; }
 function _fnum(n) { return (Math.round(Number(n) || 0)).toLocaleString('ko-KR'); }
 /** 캠페인 썸네일 로드 실패 시 기본 아이콘으로 대체 */
@@ -2411,7 +2420,7 @@ function renderReviewSummary() {
     ? '상품비용 <small>(구매 후 환급받은 금액)</small>'
     : '상품비용 <small>(구매 후 환급받을 금액)</small>');
   set('reProd', _wonComma(t.productTotal));
-  set('reRev', _wonComma(t.reviewTotal));
+  setH('reRev', _wonComma(t.reviewTotal) + (!isDone && t.blogFastBonusCount > 0 ? _bfbAlpha() : ''));   // 결정 512 — 받을 예정 탭에서 구간표 있는 건이 합계에 든 때만 +α(숫자는 그대로)
   set('reTot', _wonComma(t.grandTotal));
   set('reTotK', isDone ? '누적 금액 합계' : '받을 금액 합계');
   const note = document.getElementById('reNote');
@@ -3045,7 +3054,7 @@ function renderReviewSubTab() {
           ? `<span class="fee prod">상품비 ${_fnum(fee.productPrice)}</span>`
           : `<span class="fee unknown">상품비 조회안됨</span>`;
         const revBadge = (fee.reviewFee > 0)
-          ? `<span class="fee rev">리뷰비 ${_fnum(fee.reviewFee)}</span>`
+          ? `<span class="fee rev">리뷰비 ${_fnum(fee.reviewFee)}${!isDone && fee.blogFastBonus === true ? _bfbAlpha() : ''}</span>`
           : '<span class="fee rev none">리뷰비 없음</span>';
         feeLineHtml = `<div class="fee-line">${prodBadge}${revBadge}</div>`;
       }
@@ -5194,7 +5203,7 @@ function _renderRecruitPreview(json) {
                   <div class="rc-title">${escHtml(c.title)}</div>
                   ${badges.length ? `<div class="rc-badges">${badges.map(b=>`<span class="rc-badge">${escHtml(b)}</span>`).join("")}</div>` : ""}
                   <div class="rc-meta">
-                    ${fee ? `<span class="rc-fee"><i class="fas fa-won-sign"></i> 리뷰비 ${fee}</span>` : ""}
+                    ${fee ? `<span class="rc-fee"><i class="fas fa-won-sign"></i> 리뷰비 ${fee}${_bfbAlphaFor(c)}</span>` : ""}
                     ${c.delivery_type ? `<span><i class="fas fa-truck"></i> ${escHtml(c.delivery_type)}</span>` : ""}
                     ${c.time_range ? `<span><i class="fas fa-clock"></i> ${escHtml(c.time_range)}</span>` : ""}
                     ${slots}

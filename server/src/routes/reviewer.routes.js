@@ -1212,6 +1212,8 @@ router.get('/review-earnings', async (req, res, next) => {
     ));
     const sheetIds = [...new Set(riRows.map(r => r.sheetId))];
     const tabNames = [...new Set(riRows.map(r => r.tabName))];
+    // ★ 결정 512(사용자 확정 2026-12-21) — 「+α」 표시 재료: 구간표(빠른 포스팅 추가금 조건)가 박제된 줄의 **불리언**만(금액·구간표는 싣지 않는다 · 합계 계산과 무관 · 조회 실패 = 빈 집합 = 옛 서버와 같은 응답).
+    const _bfbKeys = await require('../services/blogDelivery.service').tierFlagKeysForRows(pool, riRows);
 
     // 탭별 연결 공고(리뷰비·썸네일) — 탭당 최신 1건
     const campMap = {};
@@ -1534,6 +1536,7 @@ router.get('/review-earnings', async (req, res, next) => {
     // These rows already passed the full owner/sub-account scope above. Reuse
     // that result for legacy participants whose owner UUIDs are still empty.
     const indexedParticipationKeys = new Set(riRows.map(r => JSON.stringify([r.sheetId, r.tabName, r.rowIndex])));
+    const _bfbOrderIds = await require('../services/blogDelivery.service').tierFlagOrderIds(pool, sheetlessOrders.map(o => o.id));   // 결정 512 — 「+α」 표시 재료(주문 id 집합 · 실패 = 빈 집합)
     for (const o of sheetlessOrders) {
       if (!o.participantSheetId || !indexedParticipationKeys.has(
         JSON.stringify([o.participantSheetId, o.participantTabName, o.participantRowIndex])
@@ -1549,7 +1552,7 @@ router.get('/review-earnings', async (req, res, next) => {
         orderDate: toKstDate(o.orderedAt),
       };
     }
-    let productTotal = 0, reviewTotal = 0, count = 0, productUnknown = 0;
+    let productTotal = 0, reviewTotal = 0, count = 0, productUnknown = 0, bonusCount = 0;
     let dProductTotal = 0, dReviewTotal = 0, dCount = 0, dProductUnknown = 0, dUnpaidCount = 0;
     for (const r of riRows) {
       const tk = r.sheetId + '||' + r.tabName;
@@ -1576,11 +1579,13 @@ router.get('/review-earnings', async (req, res, next) => {
         productPrice: price,
         thumbnailUrl: camp.thumbnailUrl || '',
         purchaseDate: of.orderDate || sheetDateToIso(r.startDate, camp.campStartDate) || null,
+        ...(_bfbKeys.has(pk) ? { blogFastBonus: true } : {}),   // 결정 512 — 구간표 있는 줄에만(없으면 키 없음 · 모양 불변)
       };
       if (!r.isSubmitted) {
         // 마감된 작업의 미제출 행은 "받을 예정"이 아니다(리뷰 내역 대기 목록에서도 빠진다).
         if (!r.finished) {
           count++;
+          if (_bfbKeys.has(pk)) bonusCount++;
           reviewTotal += reviewFee;
           if (price != null) productTotal += price; else productUnknown++;
         }
@@ -1615,6 +1620,7 @@ router.get('/review-earnings', async (req, res, next) => {
         productPrice: price > 0 ? price : null,
         thumbnailUrl: o.thumbnailUrl || '',
         purchaseDate: toKstDate(o.orderedAt) || o.campStartDate || null,
+        ...(_bfbOrderIds.has(o.id) ? { blogFastBonus: true } : {}),   // 결정 512 — 박제된 구간표가 읽히는 주문에만
       };
       // Completed sheetless orders still supply their own card amount, but must
       // not become expected earnings or a pending card's fallback amount.
@@ -1635,6 +1641,7 @@ router.get('/review-earnings', async (req, res, next) => {
         });
       }
       count++;
+      if (items[`order||${o.id}`].blogFastBonus === true) bonusCount++;
       reviewTotal += reviewFee;
       if (price > 0) productTotal += price; else productUnknown++;
     }
@@ -1657,7 +1664,7 @@ router.get('/review-earnings', async (req, res, next) => {
 
     res.json({
       ok: true,
-      totals: { productTotal, reviewTotal, grandTotal: productTotal + reviewTotal, count, productUnknown },
+      totals: { productTotal, reviewTotal, grandTotal: productTotal + reviewTotal, count, productUnknown, ...(bonusCount > 0 ? { blogFastBonusCount: bonusCount } : {}) },
       doneTotals: {
         productTotal: dProductTotal, reviewTotal: dReviewTotal,
         grandTotal: dProductTotal + dReviewTotal,

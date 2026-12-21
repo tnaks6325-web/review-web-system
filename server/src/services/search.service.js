@@ -1,7 +1,7 @@
 const pool = require('../db/pool');
 const reviewObligation = require('./reviewObligation.service');
 const { logger } = require('../utils/logger');
-const { effectiveCaptureSlots, cashReceiptSlotInfo } = require('../utils/captureSlots');
+const { effectiveCaptureSlots, cashReceiptSlotInfo, withBlogSlots } = require('../utils/captureSlots');
 const { reviewTypesForTabs } = require('./reviewTypeContext.service');
 const { workKindsForTabs } = require('./workKindContext.service');
 const { campaignTitlesForTabs } = require('./campaignTitleContext.service');
@@ -119,6 +119,24 @@ async function _attachBookingReviewDeadline(items) {
   for (const it of targets) {
     const d = map.get(String(it.sheetId) + '||' + String(it.tabName) + '||' + Number(it.rowIndex));
     if (d) Object.assign(it, bks.reviewerDeadlineView(d, now));
+  }
+}
+
+/**
+ * ★ 결정 512 — 블로그체험단 「받았어요」·빠른 포스팅 추가금 안내 재료(리뷰어 홈 리뷰 제출 창이 그린다).
+ *   리뷰를 아직 내지 않은 **블로그 줄 중 구간표가 있는 줄**에만 `blogFastBonus`(구간표 · 받은 날 · 오늘(서버 KST))를 싣는다 —
+ *   그 밖은 키를 아예 싣지 않는다(= 종전 화면). 조회 0(블로그 줄 없음) · 조회 실패 = 안내 없이 종전 결과(서버가 포스팅 제출 때 최종 방어).
+ */
+async function _attachBlogFastBonus(items) {
+  const targets = (items || []).filter(it => it && it.workKind === 'blog' && !it.isSubmitted && it.rowIndex != null);
+  if (!targets.length) return;
+  const bd = require('./blogDelivery.service');
+  const map = await bd.infoForRows(pool, targets);
+  if (!map || !map.size) return;
+  const today = require('../utils/blogPurchaseDate').kstToday(new Date());
+  for (const it of targets) {
+    const v = map.get(bd.rowKey(it.sheetId, it.tabName, it.rowIndex));
+    if (v) it.blogFastBonus = { tiers: v.tiers, deliveredAt: v.deliveredAt, deliveredYmd: v.deliveredYmd, today };
   }
 }
 
@@ -883,11 +901,15 @@ async function searchByName(query, phone8, opts = {}) {
       captureFolderUrl: row.captureFolderUrl,
       // 현영 탭은 capture_slots 설정이 없어도 리뷰+현금영수증 2슬롯이 자동 적용된다(공용 유틸)
       // ★ 087 2차: 구매확정 + 현영이면 리뷰 자리가 구매확정으로 치환된다(단독은 종전 단일 화면).
-      captureSlots: effectiveCaptureSlots(
-        row.captureSlots,
-        row.incomeType,
-        _rowRt(row),
-        _crMap.get(cashReceiptSubmissionRowKey(row.sheetId, row.tabName, row.rowIndex)) === true),
+      captureSlots: (() => {
+        const eff = effectiveCaptureSlots(
+          row.captureSlots,
+          row.incomeType,
+          _rowRt(row),
+          _crMap.get(cashReceiptSubmissionRowKey(row.sheetId, row.tabName, row.rowIndex)) === true);
+        // ★ 결정 512 — 블로그 줄은 「구매평 캡처」 필수 칸이 붙는다(리뷰를 아직 안 낸 줄만 — 이미 낸 옛 줄의 완료 화면은 종전 그대로). 블로그가 아니면 eff 그대로.
+        return row.isSubmitted ? eff : withBlogSlots(eff, _wkMap.get(`${row.sheetId} ${row.tabName}`) || null);
+      })(),
       reviewType:  _rowRt(row),   // 리뷰어 안내문용
       workKind:    _wkMap.get(`${row.sheetId} ${row.tabName}`) || null,   // 'blog' = 포스팅URL 제출
       submittedSlots: [],   // 아래에서 다중 슬롯 행에 한해 채움
@@ -936,6 +958,7 @@ async function searchByName(query, phone8, opts = {}) {
     }
     await _attachDualPurchaseProjection(results);   // 동시진행 행만 — 탭 슬롯 판정 뒤에 덮어쓴다
     await _attachBookingReviewDeadline(results);    // 결정 422 — 네이버예약리뷰 미제출 줄만(그 밖은 조회 0)
+    await _attachBlogFastBonus(results);            // 결정 512 — 블로그 구간표가 있는 미제출 줄만(그 밖은 조회 0 · 키 없음)
 
     // ── order_submissions 병합(append·best-effort) — 색인행 뒤에 붙어 results[0..n-1] 불변 ──
     if (includeSubmitted && mergePhoneList && !opts.ownerHistory) {
