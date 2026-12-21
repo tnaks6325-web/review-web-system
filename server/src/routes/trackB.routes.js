@@ -2561,8 +2561,9 @@ router.get('/review-inspect/list', authMiddleware, _reInternal, async (req, res)
     }
     /* ★ 결정 516 — 「제공 사진 미사용(자동 반려)」·「제공 사진 확인 필요」 카드: 파일 검수 줄이 아니라 줄 단위 확인 기록에서 끼운다.
          [의심＋불량] 목록(status=open)에서만 · 읽기 전용 · fail-soft(실패 = 카드만 안 보임 — 입금 보류는 별도 단일 출처라 그대로 걸려 있다). */
+    // ★ 새 카드를 아는 화면만(photoUse=1) 받는다 — 옛 화면(캐시)이 모르는 카드를 「이상 없음」 모양으로 그리지 않게(배포 어긋남 방지 · 결정 516).
     let photoCards = [], photoCounts = { rejected: 0, review: 0 };
-    if (status === 'open') {
+    if (status === 'open' && String(req.query.photoUse || '') === '1') {
       try {
         const pu = await require('../services/photoUseCheck.service').listCards(require('../db/pool'), { sheetId: sc.sheetId, tabName: sc.tabName, tabs });
         photoCards = pu.cards.map(cd => ({

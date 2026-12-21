@@ -278,6 +278,7 @@ function grabFn(src, name) {
   t('★ 안내 문구에 시스템 내부 말(AI·자동·오류코드)이 없다', !/AI|자동|code|오류/.test(IM.DEFAULTS.photo_unused));
   t('안내 문구를 서비스가 같은 표에서 읽는다', /merge\(saved\)\.photo_unused/.test(SRC('services/photoUseCheck.service.js')) && (await svc.messageText(pool)) === IM.DEFAULTS.photo_unused);
   t('제출 응답 뒤(setImmediate)에서 kick — 제출 응답을 막지 않는다', /setImmediate\(async \(\) => \{\s*\/\/[^\n]*결정 516[\s\S]{0,300}photoUseCheck\.service'\)\.kick\(/.test(SRC('routes/submit.routes.js')) && SRC('routes/submit.routes.js').indexOf('photoUseCheck.service') > SRC('routes/submit.routes.js').indexOf('queued: true'));
+  t('★ 배포 어긋남 방지: 검수 목록은 새 카드를 photoUse=1 을 보낸 화면에만 준다(옛 화면은 그대로) · 새 화면은 그 값을 보낸다', /status === 'open' && String\(req\.query\.photoUse \|\| ''\) === '1'/.test(SRC('routes/trackB.routes.js')) && /review-inspect\/list\?status='\+encodeURIComponent\(st\)\+'&photoUse=1'/.test(WD));
   t('크론 스윕이 있고 비상 끄기를 본다', /photo_use_check_sweep/.test(SRC('jobs/cron.js')) && /PHOTO_USE_CHECK_OFF/.test(SRC('jobs/cron.js')));
   t('새 표는 작업 삭제·이름 바꾸기·다시 나누기 분류에 등록됐다', /'photo_use_checks'/.test(SRC('services/workTabDelete.service.js')) && /'photo_use_checks'/.test(SRC('services/tabRename.service.js')) && /photo_use_checks:/.test(SRC('services/worktableOptionSlots.service.js')));
   t('★ 서비스는 작업표·참여행을 쓰지 않는다(잠금 순서 439/444 무관) — UPDATE/INSERT 는 photo_use_checks 만', ![...SRC('services/photoUseCheck.service.js').matchAll(/(?<!DO )(?:UPDATE|INSERT INTO)\s+(\w+)/g)].some(x => x[1] !== 'photo_use_checks'));
