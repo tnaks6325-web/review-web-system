@@ -48,6 +48,9 @@ const ALLOW = {
   'services/sharedPatch.service.js|_projectUnitInflowInTx|campaign_options': '공유 저장 투영(줄마다 유입방식 ← 오더 상품 inflow_type · 같은 트랜잭션 · 결정 333)',
   'services/sharedPatch.service.js|_projectDualChannelProductInTx|recruit_campaigns': '공유 저장 projectToCampaignInTx 내부의 단일 동시진행 상품 투영 — 같은 client·트랜잭션에서 검증한 구매처 조건만 work_detail.dualChannelProduct 에 쓰고 공고 상품 이름은 유지(결정 285·338)',
   'services/sharedPatch.service.js|projectToCampaignInTx|recruit_campaigns': '공유 저장 투영',
+  // 결정 514: 보관된 동시진행 공고의 글 칸(4키 + 구매처 guide)만 — 연결 오더면 saveInTx 가 applySharedPatch(archivedCampaignId) 를 먼저 타고 오더 글을 투영,
+  //   인트라넷발은 applySharedPatch 안(camp=null 갈래)에서 같은 함수로 투영. 오더와 못 맞추는 공고(삭제·진행 중 공고 등)만 공고 글을 직접 쓴다(사용자 확정 4.가).
+  'services/archivedDualGuide.service.js|writeGuidesInTx|recruit_campaigns': '보관 동시진행 공고 글 칸 전용 쓰기 — 공유 저장(applySharedPatch) 뒤 투영 또는 오더와 못 맞추는 공고만(결정 514)',
   'services/sharedPatch.service.js|projectToCampaignInTx|campaign_options': '공유 저장 투영',
 };
 
