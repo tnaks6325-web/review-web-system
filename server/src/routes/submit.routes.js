@@ -238,7 +238,7 @@ router.post('/review', async (req, res, next) => {
        조회가 실패하면 막는 쪽(503 · 첨부는 다시 올리지 않아도 된다) — 모르는 채로 내보내면 그 줄은 입금 보류에 걸려 풀 길이 없다. */
     if (_isBlog) {
       try {
-        const _gate = await blogDelivery.postingGate(pool, { sheetId, tabName, rowIndex });
+        const _gate = await blogDelivery.postingGate(pool, { sheetId, tabName, rowIndex }, { byStaff: !reviewerSession });   // 직원 대행 제출도 같은 게이트(받았어요는 블로거만 누른다) — 문장만 직원용
         if (_gate.block) return res.status(_gate.status).json({ ok: false, retryable: false, code: _gate.code, reason: _gate.code, error: _gate.error });
       } catch (gateErr) {
         logger.warn(`[submit/review] blog 받았어요 확인 실패(제출 보류): ${gateErr.message}`);

@@ -18,6 +18,7 @@ const { readStoredTiers, kstYmd } = require('../utils/blogFastBonus');
 
 const MSG = {
   deliveryRequired: '먼저 [받았어요]를 눌러 주세요. 상품을 받은 날을 남긴 뒤에 포스팅을 제출할 수 있어요.',
+  deliveryRequiredStaff: '이 블로거가 아직 [받았어요]를 누르지 않았어요. 빠른 포스팅 추가금이 있는 작업이라 직원이 대신 제출하거나 대신 누를 수 없어요 — 블로거에게 [받았어요]를 눌러 달라고 안내해 주세요.',
   notPurchased: '구매양식 제출이 끝난 뒤에 눌러 주세요.',
   alreadyPosted: '이미 포스팅을 제출해서 받은 날을 바꿀 수 없어요.',
   noFastBonus: '이 공고는 빠른 포스팅 추가금이 없어서 [받았어요]를 누를 필요가 없어요.',
@@ -44,12 +45,12 @@ async function loadRowOrder(db, { sheetId, tabName, rowIndex }) {
 }
 
 /** 포스팅 제출 게이트 판정 — { block:false } | { block:true, status, code, error } . 조회 실패는 던진다(호출부가 막는 쪽으로 접는다). */
-async function postingGate(db, target) {
+async function postingGate(db, target, { byStaff = false } = {}) {
   const o = await loadRowOrder(db, target);
   if (!o.found) return { block: false };                              // 주문 연결 없음 = 구간표를 알 길 없음 = 종전 그대로
   if (o.ambiguous) return { block: true, status: 409, code: 'blog_order_ambiguous', error: MSG.ambiguous };
   if (o.snapshot.state === 'none') return { block: false };           // 구간표 없음 = 종전 그대로
-  if (!o.deliveredAt) return { block: true, status: 409, code: 'blog_delivery_required', error: MSG.deliveryRequired };
+  if (!o.deliveredAt) return { block: true, status: 409, code: 'blog_delivery_required', error: byStaff ? MSG.deliveryRequiredStaff : MSG.deliveryRequired };
   return { block: false };
 }
 

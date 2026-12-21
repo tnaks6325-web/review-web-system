@@ -1173,9 +1173,10 @@
 #recruitModal .rf-dvmix-state{font-size:11.5px;font-weight:700;color:var(--t2,#64748b)}
 #recruitModal .rf-dvmix-state.bad{color:#dc2626}
 #recruitModal .rf-dvmix-state.ok{color:#16a34a}
+#recruitModal #rf_blog_fast_bonus_row .form-control{display:block}
 #recruitModal .rf-bfb-rows{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}
-#recruitModal .rf-bfb-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--t2,#64748b)}
-#recruitModal .rf-bfb-row input{width:82px}
+#recruitModal .rf-bfb-row{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;font-size:12px;color:var(--t2,#64748b);white-space:nowrap}
+#recruitModal .rf-bfb-row input{width:92px;flex:none}
 #recruitModal .rf-bfb-row button{border:0;background:transparent;color:var(--t3,#94a3b8);cursor:pointer;font-size:14px;line-height:1;padding:4px 6px}
 #recruitModal .rf-bfb-row button:hover{color:#dc2626}
 #recruitModal .rf-bfb-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}

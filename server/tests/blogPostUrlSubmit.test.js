@@ -212,6 +212,19 @@ await ta('★★★ 512: 구간표가 있는 줄 + 받았어요 전 = blog_deliv
   assert.ok(!queries.some(q => /UPDATE review_index(?:\s+ri)?\s+SET is_submitted = TRUE|blog_stamp_posted/.test(q.sql)), '거부인데 완료·포스팅 시각을 건드렸다');
   assert.ok(!queries.some(q => /FROM review_submissions/.test(q.sql)), '받았어요 게이트가 캡처 확인보다 늦다(순서: 게이트 → 캡처)');
 });
+await ta('★★ 512: 직원 대행 제출도 받았어요 전에는 막힌다 — 문장은 직원용(대신 누를 수 없다 · 블로거에게 안내)', async () => {
+  const { router, restore } = loadSubmitRouter({ workKind: 'blog', hasCapture: true, queryHook: async sql => (/blog_row_order/.test(sql) ? _TIERS_ROW() : undefined) });
+  try {
+    const jwt = require('jsonwebtoken');
+    process.env.JWT_SECRET = process.env.JWT_SECRET || 'blog-fast-bonus-test-secret';
+    const token = jwt.sign({ role: 'admin', name: '직원', via: 'direct' }, process.env.JWT_SECRET);
+    const layer = router.stack.find(l => l.route && l.route.path === '/review');
+    let payload = null;
+    await layer.route.stack[layer.route.stack.length - 1].handle({ body: { ...BASE, memo: 'https://blog.naver.com/a/1' }, headers: { authorization: 'Bearer ' + token } }, { json(o) { payload = o; return this; }, status() { return this; } }, e => { payload = { thrown: e && e.message }; });
+    assert.strictEqual(payload.code, 'blog_delivery_required', JSON.stringify(payload));
+    assert.ok(/직원이 대신/.test(payload.error), payload.error);
+  } finally { restore(); }
+});
 await ta('★ 512: 받았어요를 누른 줄은 통과하고 포스팅 시각이 같은 완료 트랜잭션에서 새겨진다', async () => {
   const { payload, queries } = await callReview({ workKind: 'blog', hasCapture: true, queryHook: async sql => (/blog_row_order/.test(sql) ? _TIERS_ROW({ deliveredAt: new Date() }) : undefined) }, { ...BASE, memo: 'https://blog.naver.com/a/1' });
   assert.strictEqual(payload.ok, true, JSON.stringify(payload));

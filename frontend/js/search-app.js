@@ -3772,7 +3772,11 @@ function _applyBlogMemoUi(el, item) {
   const h = document.createElement('div');
   h.id = hintId;
   h.style.cssText = 'font-size:.74rem;color:#1D4ED8;margin:6px 2px 0;line-height:1.5';
-  h.textContent = '📝 블로그체험단이에요 — 리뷰 캡처(포스팅 화면)와 포스팅URL을 함께 제출해주세요.';
+  // 결정 512 — 구매평 캡처 칸(blogbuy)이 있는 줄은 세 가지를 함께 낸다고 말한다(칸이 없는 옛 줄은 종전 문구 그대로)
+  const _hasBuy = !!(item && Array.isArray(item.captureSlots) && item.captureSlots.some(s => s && s.key === 'blogbuy'));
+  h.textContent = _hasBuy
+    ? '📝 블로그체험단이에요 — 포스팅 캡처·구매평 캡처와 포스팅URL을 함께 제출해주세요.'
+    : '📝 블로그체험단이에요 — 리뷰 캡처(포스팅 화면)와 포스팅URL을 함께 제출해주세요.';
   el.parentNode.insertBefore(h, el.nextSibling);
 }
 
