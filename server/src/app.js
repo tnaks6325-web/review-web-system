@@ -125,6 +125,7 @@ app.use('/api/cs',        csRoutes);
 // 인트라넷 SSO 토큰은 /api/trackb/* 밖으로 나갈 수 없다. 알림톡 운영 화면도 Track B 셸에서
 // 열리므로 같은 관리자 전용 라우터를 이 경로에도 먼저 마운트한다(기존 직접 관리자 경로 유지).
 app.use('/api/trackb/review-reminders', reviewReminderRoutes);
+app.use('/api/trackb/photos', require('./routes/photoBundle.routes'));   // 결정 511 — 포토사진 분배(직원 · 워크데스크 SSO 토큰도 이 경로 아래에서만 통한다)
 app.use('/api/trackb', trackBRoutes);              // Track B(평행 트랙) — master/광고주 스코프, 라이브 무영향
 
 // 리뷰 이미지 수정요청 (리뷰어 → 관리자 승인 → [리뷰] 폴더 파일 교체)

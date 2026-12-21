@@ -262,6 +262,7 @@ const UPLOAD_SITES = {
   'src/routes/cs.routes.js': 'C/S 첨부 사진(guide 허용 목록)',
   'src/routes/diag.routes.js': '구매캡처·리뷰캡처 업로드(order_submissions·review_submissions)',
   'src/routes/order.routes.js': '가이드·공고 사진(guide 허용 목록)',
+  'src/routes/photoBundle.routes.js': '★ 포토사진 분배 사진(photo_review_files — 비공개 거절 목록이라 미리 만들기 대상 아님 · 결정 511)',
   'src/routes/reviewEdit.routes.js': '리뷰 수정 요청 새 사진(review_edit_requests.new_file_id)',
   'src/routes/reviewer.routes.js': '리뷰어 문의 첨부 사진(guide 허용 목록)',
   'src/services/dualChannelReview.service.js': '동시진행 리뷰 사진(review_submissions)',
@@ -317,6 +318,7 @@ async function pgliteFixture() {
     CREATE TABLE guide_image_files (file_id TEXT PRIMARY KEY, created_at TIMESTAMPTZ);
     CREATE TABLE payment_result_drive_archive (drive_file_id TEXT);
     CREATE TABLE receipt_review_files (file_id TEXT PRIMARY KEY);   -- 결정 420 거절 목록(영수증리뷰 비공개 영수증)
+    CREATE TABLE photo_review_files (file_id TEXT PRIMARY KEY);   -- 결정 511 거절 목록(포토사진 분배 비공개 사진)
   `);
   const d = (n) => `now() - interval '${n} days'`;
   await db.exec(`

@@ -1276,7 +1276,12 @@ async function inspectSubmissionCore({
     if (isReview && rowIndex) {
       try { _rowType = await require('./reviewTypeContext.service').reviewTypeForRow({ sheetId, tabName, rowIndex, strict: true }); } catch (_) { _rowTypeFailed = true; }
     }
-    const effReviewType = resolveReviewType({ rowOption: _rowType, campaignType: exp.reviewType });
+    /* ★ 결정 511 — 포토사진 분배: 첨부기한이 지나 「텍스트 자율리뷰」로 전환된 줄은 검수도 텍스트 기준(판정은 resolveReviewType 한 곳). 읽기 실패 = 전환 안 함 = 종전. */
+    let _photoFb = false;
+    if (isReview && rowIndex) {
+      try { _photoFb = await require('./photoBundle.service').isTextFallback(null, { sheetId, tabName, rowIndex }); } catch (_) { _photoFb = false; }
+    }
+    const effReviewType = resolveReviewType({ rowOption: _rowType, campaignType: exp.reviewType, photoFallback: _photoFb });
 
     let cls = null;
     let inspectionSamples = opts.samples || [];

@@ -33,7 +33,7 @@ console.log('\n2) 화면');
 const grab = (name) => { const i = HTML.indexOf(`function ${name}(`); assert.ok(i > 0, name); for (let k = HTML.indexOf('{', i), d = 0; ; k++) { if (HTML[k] === '{') d++; else if (HTML[k] === '}') { d--; if (!d) return HTML.slice(i, k + 1); } } };
 const ctx = { STATE: { wd: null, role: 'admin' }, String };
 vm.createContext(ctx);
-vm.runInContext(`const _CASH_RECEIPT_COL='__cr';const _PURCHASE_QTY_COL='__purchaseQty';const _FEE_DEPOSIT_COL='__feeDeposit';${grab('_feeDepositPaidHeader')}const _REVIEW_LINK_COL='__reviewLink';${grab('_rlInsertCol')}${grab('_gridSheetCols')}${grab('_colLabel')}`, ctx);
+vm.runInContext(`const _CASH_RECEIPT_COL='__cr';const _PURCHASE_QTY_COL='__purchaseQty';const _FEE_DEPOSIT_COL='__feeDeposit';${grab('_feeDepositPaidHeader')}const _REVIEW_LINK_COL='__reviewLink';${grab('_rlInsertCol')}const _PHOTO_COL='__photo';${grab('_pbInsertCol')}${grab('_gridSheetCols')}${grab('_colLabel')}`, ctx);
 const H = ['수취인', '결제금액', '리뷰', '입금일', '메모'];
 ctx.STATE.wd = { feeDepositColumn: { key: '__feeDeposit', label: '리뷰비 입금일(인애드)', paidLabel: '업체입금일(제품비)', paidHeader: '입금일' }, headers: H };
 const cols = vm.runInContext('_gridSheetCols(STATE.wd,STATE.wd.headers)', ctx).map(c => c.key);

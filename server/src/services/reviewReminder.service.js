@@ -301,7 +301,10 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
     const tSheet = target ? String(target.sheetId || '') : null;
     const tTab = target ? String(target.tabName || '') : null;
     const tRows = target ? (target.rowIndexes || []).map(Number).filter(Number.isInteger) : null;
-    const { rows } = await db.query(`
+    /* ★★ 결정 511 — 「사진 준비 중」인 줄(업체 사진이 아직 안 와서 기다리는 중)은 독촉 후보에서 뺀다. 사전 필터(SQL)라 LIMIT 를 채워 굶기지 않는다.
+       스위치 꺼짐·판정 실패 = 빈 조건(종전 그대로). 리뷰 마감일·미작성 종결 계산은 그대로 둔다. */
+    const photoExclude = await require('./photoBundle.service').reminderExcludeSql(db, 'ri');
+    const _sqlFor = (photoExclude) => `
       SELECT ri.id AS "reviewIndexId", ri.sheet_id AS "sheetId", ri.tab_name AS "tabName",
              ri.row_index AS "rowIndex", ri.reviewer_name AS "reviewerName",
              ri.campaign_name AS "campaignName", ri.product_name AS "productName",
@@ -350,6 +353,7 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
                ELSE COALESCE(clk.start_at, ord.submitted_at) >= NOW() - ($2::int * INTERVAL '1 day') END)
          AND ($2::int IS NULL OR clk.basis = '${reviewClockStart.DEFAULT_BASIS}' OR clk.start_at IS NULL OR clk.start_at <= NOW())
          AND ($3::text IS NULL OR (ri.sheet_id = $3 AND ri.tab_name = $4 AND ri.row_index = ANY($5::int[])))
+         ${photoExclude}
          AND COALESCE(s.review_status, 'pending') = 'pending'
          AND NOT EXISTS (SELECT 1 FROM review_closed_targets closed
            WHERE closed.sheet_id=ri.sheet_id AND closed.tab_name=ri.tab_name AND closed.row_index=ri.row_index)
@@ -359,7 +363,16 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
                OR (wd.sheet_id = ri.sheet_id AND wd.tab_name = ri.tab_name AND wd.seq = ri.row_index)
          )
        ORDER BY clk.start_at, ri.sheet_id, ri.tab_name, ri.row_index
-       LIMIT $1`, [limit, lookbackDays, tSheet, tTab, tRows]);
+       LIMIT $1`;
+    const _params = [limit, lookbackDays, tSheet, tTab, tRows];
+    let rows;
+    try { ({ rows } = await db.query(_sqlFor(photoExclude), _params)); }
+    catch (e) {
+      /* ★ 결정 511 — 사진 분배 표·칸이 아직 없을 때(마이그레이션이 늦은 배포 순서)에도 독촉은 종전처럼 나가야 한다: 제외 조각 때문에 난 오류면 조각 없이 한 번 더(fail-open). 다른 오류는 그대로 던진다. */
+      if (!photoExclude) throw e;
+      logger.warn(`[reviewReminder] 사진 대기 제외 조각 실패 → 조각 없이 다시 조회(종전 동작): ${e && e.message}`);
+      ({ rows } = await db.query(_sqlFor(''), _params));
+    }
     return rows;
   }
 
@@ -567,6 +580,7 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
     if (await closedStateForTarget(row)) return { sent: false, reason: 'closed_before_send' };
     if (await require('./reviewObligation.service').isFulfilled(row,db)) return {sent:false,reason:'fulfilled_before_send'};
     if (!await require('./reviewObligation.service').canRemind(row,db)) return {sent:false,reason:'review_not_pending_before_send'};
+    if (await require('./photoBundle.service').isWaitingForPhotos(db, row)) return { sent: false, reason: 'photo_waiting_before_send' };   // ★ 결정 511 — 최종 게이트(수동 발송 포함)
     const cancelled = await db.query(`SELECT 1 FROM order_submissions WHERE id=$1 AND deleted_at IS NOT NULL`, [row.orderSubmissionId]);
     if (cancelled.rows.length) return { sent: false, reason: 'cancelled_before_send' };
     const finalDue = reminderNo === 3 ? _addKstDaysEnd(now, config.finalGraceDays) : null;

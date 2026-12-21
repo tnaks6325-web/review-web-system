@@ -47,6 +47,7 @@ async function linkTarget(v) {   // `<열쇠>&k=<코드>` → 그 코드가 가�
     return {
       query: async (sql, params) => {
         if (/^\s*(BEGIN|COMMIT|ROLLBACK)\s*$/i.test(sql)) { if (!/BEGIN/i.test(sql)) rel(); return { rows: [] }; }
+        if (/^\s*(SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT)\s/i.test(sql)) return { rows: [] };   // BEGIN 을 자동 커밋으로 흉내내므로 세이브포인트도 통과(탭 이름 바꾸기의 사진 표 SAVEPOINT — 결정 511)
         if (/pg_advisory_xact_lock\(hashtext\(\$1\)\)/.test(sql)) {
           lockCalls++; const key = String(params[0]);
           const prev = lockQ.get(key) || Promise.resolve();
