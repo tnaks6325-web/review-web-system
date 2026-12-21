@@ -3726,12 +3726,21 @@ function onFeeScheduleToggle(on) {
 /** 공고 창 시안 3차(결정 275 · 사용자 확정 2026-10-22): 「리뷰오더 고유 항목」·연결 표시줄·양방향 표시.
  *  info = 상세 응답의 orderInfo(연결 리뷰오더 · 없음 = null) · linked = 양방향으로 맞춰지는 공고(창을 연 시점 버전이 있음).
  *  ★ 모집 시작일은 리뷰오더 고유 값이라 연결 공고에서 보기 전용(사용자 확정 D5) — 연결 아닌 공고는 종전처럼 여기서 고친다. */
-function _rfApplyOrderLink(info, linked) {
+function _rfApplyOrderLink(info, linked, archivedGuide) {
   const box = document.querySelector("#recruitModal .rf-sync-box");
   if (box) box.dataset.linked = linked ? "1" : "0";
   const badge = document.getElementById("rf_sync_badge"); if (badge) badge.hidden = !linked;
   const bar = document.getElementById("rf_order_linkbar");
-  if (bar) {
+  /* ★ 결정 514 — 보관된 동시진행 공고: 글(리뷰가이드·특이사항·사진·구매처 유입가이드)만 고칠 수 있다.
+     연결(linked) = 고친 글이 리뷰오더(인트라넷)에도 간다 · 아니면(local) 이 공고에만 저장된다(이유 한 줄). 서버가 준 표시가 없으면(옛 서버) 종전 그대로. */
+  const ag = archivedGuide && typeof archivedGuide === "object" && (archivedGuide.mode === "linked" || archivedGuide.mode === "local") ? archivedGuide : null;
+  if (bar && ag) {
+    const what = "리뷰가이드·특이사항·사진·구매처 유입가이드 글만 고칠 수 있습니다";
+    bar.innerHTML = ag.mode === "linked"
+      ? `<span class="rf-linkstate">보관됨</span><span>${what}. 고친 글은 연결된 리뷰오더${info && info.title ? ` <b>${escHtml(info.title)}</b>` : ""}(인트라넷)에도 함께 반영됩니다.</span>`
+      : `<span class="rf-linkstate off">보관됨</span><span>${what}. ${escHtml(String(ag.reason_text || ""))} 고친 글은 이 공고에만 저장되고 리뷰오더(인트라넷)에는 보내지 않습니다.</span>`;
+    bar.hidden = false;
+  } else if (bar) {
     if (info) {
       const at = info.syncedAt ? new Date(info.syncedAt) : null;
       const atText = at && !isNaN(at) ? `${at.getMonth() + 1}/${at.getDate()} ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}` : "";
@@ -3746,7 +3755,7 @@ function _rfApplyOrderLink(info, linked) {
   const dRow = document.getElementById("rf_order_distribution_row"), dVal = document.getElementById("rf_order_distribution");
   if (dRow && dVal) { const d = String((info && info.distribution) || "").trim(); dVal.textContent = d === "sequential" ? "순차진행" : d ? "균등분산" : ""; dRow.hidden = !(linked && d); }
   const hint = document.getElementById("rf_order_own_hint");
-  if (hint) hint.textContent = info ? (linked ? "리뷰오더에서 정한 값 · 모집 시작일만 여기서 정합니다" : "리뷰오더에서 정한 값 · 연결 전이라 여기서도 고칠 수 있음") : "연결된 리뷰오더가 없는 공고 — 여기서 정합니다";
+  if (hint) hint.textContent = (ag || info) ? (linked || ag ? "리뷰오더에서 정한 값 · 모집 시작일만 여기서 정합니다" : "리뷰오더에서 정한 값 · 연결 전이라 여기서도 고칠 수 있음") : "연결된 리뷰오더가 없는 공고 — 여기서 정합니다";
   /* ★ 결정 279(사용자 확정 2026-10-23 「나」): 리뷰오더의 시작일은 희망 시작일 — 실제 시작일은 연결된 공고에서도 여기서 정한다.
      (종전 D5 는 잠갔지만 리뷰오더 쪽 시작일은 접수 뒤 고칠 수 없어, 연결 공고의 시작일을 아무도 못 고치는 막다른 길이었다.) */
   _renderStartDateBasisNote();
@@ -4517,6 +4526,11 @@ function _rfSharedNoticeLines(shared) {
   if (ow.length) out.push(`⚠ 리뷰오더에서 먼저 바뀐 칸을 지금 저장한 값으로 바꿨습니다 — ${ow.map(o => `${o.label}(먼저 바뀐 값: ${String(o.before || "").slice(0, 40)})`).join(" · ")}`);
   const sc = Array.isArray(shared && shared.changed) ? shared.changed : [];
   if (sc.length) out.push(`🔗 리뷰오더(인트라넷)에도 반영: ${sc.join(", ")}`);
+  // ★ 결정 514 — 보관된 동시진행 공고를 오더와 못 맞춰 이 공고에만 저장한 경우(이유 한 줄)
+  const ar = shared && shared.archived;
+  if (ar && ar.mode === "local" && Array.isArray(shared.local_changed) && shared.local_changed.length) {
+    out.push(`📌 이 공고에만 저장: ${shared.local_changed.join(", ")} — ${String(ar.reason_text || "")} 리뷰오더(인트라넷)에는 보내지 않았습니다.`);
+  }
   return out;
 }
 
@@ -4529,6 +4543,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
   window._recruitEditLoadedOpts = null;  // 저장 후 "바뀐 항목" 대조용 옵션표 원본(로드 실패 시 null=대조 안 함)
   window._recruitEditLoadedFees = null;
   window._rfBidirBase = null;   // ★ 양방향 4단계-2: 창을 연 시점의 리뷰오더 공유 버전(연결 공고만)
+  window._rfArchivedGuide = null;   // ★ 결정 514: 보관된 동시진행 공고 표시(서버 archivedGuide · 없으면 종전 화면)
   window._rfUnitInflowOk = true;   // ★ 결정 333 — 상품 카드 유입 선택을 보여도 되나(새 공고 = 예 · 수정 창 = 서버가 알려 줄 때만)
   _rfApplyFeeLinkLock();        // ★ 5단계: 지난 공고의 보기 전용 잠금을 푼다
   _rfApplyOrderLink(null, false);   // 시안 3차: 지난 공고의 연결 표시·시작일 잠금을 지운다
@@ -4709,7 +4724,8 @@ async function openRecruitModal(id, prefill, woOrderId) {
       // 📅 082: 리뷰비 구간 프리필 — 구간이 있으면 스위치가 자동으로 켜진다(없으면 종전 화면 그대로)
       if (typeof renderFeeRows === "function") renderFeeRows(json.feeSchedules || []);
       _rfApplyFeeLinkLock();   // ★ 5단계: 리뷰오더와 맞춰지는 공고면 기간표 보기 전용
-      _rfApplyOrderLink(json && json.orderInfo || null, !!window._rfBidirBase);   // 시안 3차: 고유 항목·연결 표시줄
+      window._rfArchivedGuide = (json && json.archivedGuide && typeof json.archivedGuide === "object") ? json.archivedGuide : null;   // ★ 결정 514
+      _rfApplyOrderLink(json && json.orderInfo || null, !!window._rfBidirBase, window._rfArchivedGuide);   // 시안 3차: 고유 항목·연결 표시줄
       _rfApplySourceOrderDeleted(json && json.sourceOrderDeleted || null, c.archived_at || null);   // 결정 389: 원본 오더가 지워진 공고(직원 응답에만 오는 칸)
       window._rfOrderProductUrls = (json && json.orderInfo && json.orderInfo.productUrls && typeof json.orderInfo.productUrls === "object") ? json.orderInfo.productUrls : {};
       // The compact editor intentionally does not render the legacy public-note
@@ -4747,7 +4763,12 @@ async function openRecruitModal(id, prefill, woOrderId) {
       const chanBtn = document.querySelector(`#rf_channel_btns .rchan-btn[data-val="${chanVal}"]`);
       if (chanBtn) {
         // 클릭과 동일한 경로를 써야 직접입력 래퍼의 hidden 속성도 함께 풀린다.
-        selectRfBtn("channel", chanBtn);
+        /* ★ 결정 514 — 저장된 동시진행 공고를 열 때는 「새 공고에서만 동시진행으로 바꿀 수 있다」 확인을 건너뛴다(그 확인은 사람이 채널을 바꿀 때만).
+           종전엔 동시진행 공고 수정 창을 열 때마다 「동시진행은 새 공고의 옵션 없는 상품 하나만 지원합니다」 오류가 떴다. 상품 복원은 아래 rfRestoreDualChannelProduct. */
+        const _dualLoad = chanVal === "네이버+쿠팡" && c.work_detail && typeof c.work_detail === "object"
+          && Object.prototype.hasOwnProperty.call(c.work_detail, "dualChannelProduct");
+        if (_dualLoad) window._rfDualChannelLoad = true;
+        try { selectRfBtn("channel", chanBtn); } finally { window._rfDualChannelLoad = false; }
         if (chanVal === "직접입력") {
           document.getElementById("rf_channel_custom").value = c.channel_custom || "";
         }
@@ -7631,6 +7652,15 @@ async function saveRecruitPostImpl() {
   let _ok = false;   // 성공하면 버튼을 원복하지 않는다(✓ 저장됨 → 모달 닫힘으로 이어진다)
 
   if (_recruitEditId && window._rfBidirBase) payload.bidir_base_sync_version = window._rfBidirBase;
+  // ★ 결정 514 — 보관된 동시진행 공고(연결)는 창을 연 시점 버전을 돌려보낸다(창을 연 뒤 인트라넷이 고친 글을 손대지 않은 칸으로 덮지 않게)
+  else if (_recruitEditId && window._rfArchivedGuide && window._rfArchivedGuide.mode === "linked" && Number(window._rfArchivedGuide.sync_version) > 0) payload.bidir_base_sync_version = Number(window._rfArchivedGuide.sync_version);
+  /* ★ 결정 514(리뷰 지적 1) — 보관된 동시진행 공고는 창을 연 시점의 글(사람이 본 값)을 함께 보낸다 — 서버는 이것과 다른 글만 「손댄 글」로 본다
+     (창을 연 뒤 인트라넷이 고친 글을 손대지 않은 옛 화면 값으로 덮지 않게). 글 칸과 구매처 설정만 싣는다. */
+  if (_recruitEditId && window._rfArchivedGuide && window._recruitEditLoaded && window._recruitEditLoaded.work_detail && typeof window._recruitEditLoaded.work_detail === "object") {
+    const _ow = window._recruitEditLoaded.work_detail;
+    payload.archived_open_guides = { work_detail: Object.fromEntries(["reviewGuide", "specialNotes", "reviewGuideImages", "specialNotesImages", "dualChannelProduct"]
+      .filter(k => Object.prototype.hasOwnProperty.call(_ow, k)).map(k => [k, _ow[k]])) };
+  }
   try {
     let res;
     if (_recruitEditId) {
@@ -8380,6 +8410,7 @@ function rfDualPaint() {
   }
 }
 function rfDualSelect(value) {
+  if (value === "네이버+쿠팡" && window._rfDualChannelLoad === true) return true;   // 결정 514 — 저장된 동시진행 공고 열기(복원은 상품 칸이 한다)
   if (value !== "네이버+쿠팡") {
     if (rfDualActive() || window._rfDualRejected) return rfDualError("두 구매처 입력을 없애는 전환은 지원하지 않습니다. 새 공고에서 일반 구매채널을 선택해주세요.");
     return true;
