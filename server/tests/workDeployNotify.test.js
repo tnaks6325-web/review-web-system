@@ -9,6 +9,7 @@
  *   [D] 설정 저장 — 번호 검증 · 정산 노출 칸 불변
  *   [E] 지키는 규율(소스 정적 점검) — 선점이 공급자 호출보다 앞 · 스위치 · 장부 분류
  *   [H] 작업별 받는 번호(결정 502 · migration 244) — 받는 사람 판정 · 이름 바꾸기/삭제 · 라우트 권한 · 버튼 주소 `&work=` 형식 · 화면
+ *   [I] 광고주가 직접 넣는 받는 번호(결정 513) — 광고주 라우트(기본·작업별·켜고 끄기·브랜드 링크) · 직원 쓰기 403 · 직원 읽기는 가린 번호 · 입력 창 조건 · 화면
  */
 const assert = require('assert/strict');
 const fs = require('fs');
@@ -342,7 +343,7 @@ async function linkTarget(v) {   // `<열쇠>&k=<코드>` → 그 코드가 가�
   const express = require('express'); const jwt = require('jsonwebtoken'); const http = require('http');
   const app = express(); app.use(express.json());
   app.use('/api/trackb', require('../src/routes/trackB.routes'));
-  const server = http.createServer(app); await new Promise(r => server.listen(0, r));
+  let server = http.createServer(app); await new Promise(r => server.listen(0, r));
   const port = server.address().port;
   const tok = role => jwt.sign({ role, name: role + '-user', username: role + '-user', advertiserId: role === 'advertiser' ? 'ADV1' : undefined }, 'test-secret', { expiresIn: '1h' });
   const call = (method, p, role, body) => new Promise((resolve, reject) => {
@@ -392,12 +393,19 @@ async function linkTarget(v) {   // `<열쇠>&k=<코드>` → 그 코드가 가�
     assert.equal((await call('POST', '/advertiser-notify/ADV2/test', 'admin', { sheetId: other.sheetId, tabName: other.tabName, phone: '01011112222' })).body.code, 'no_token');
     assert.equal(provider.calls.length, before);
   });
-  await ok('설정 저장·조회 라우트(관리자) — 번호 검증 400', async () => {
-    const put = await call('PUT', '/advertiser-notify/ADV3', 'admin', { enabled: true, phone: '010-4444-5555' });
-    assert.equal(put.status, 200);
+  await ok('직원(관리자·마스터) 쓰기는 서버가 403 — 번호·켜고 끄기를 못 바꾼다(결정 513 · 이전에는 200) · 읽기는 가린 번호만', async () => {
+    await svc.saveSettings({ advertiserId: 'ADV3', enabled: true, phone: '010-4444-5555', by: '업체' });
+    for (const role of ['admin', 'master']) {
+      const put = await call('PUT', '/advertiser-notify/ADV3', role, { enabled: false, phone: '010-9999-0000' });
+      assert.equal(put.status, 403, role); assert.equal(put.body.code, 'advertiser_only');
+    }
+    assert.equal((await call('PUT', '/advertiser-notify/ADV3', null, { enabled: true })).status, 401);
+    assert.equal((await call('PUT', '/advertiser-notify/ADV3', 'staff', { enabled: true })).status, 403);
+    const st = await svc.getSettings('ADV3'); assert.equal(st.enabled, true); assert.equal(st.phone, '01044445555', '직원 요청이 값을 바꾸지 못했다');
     const get = await call('GET', '/advertiser-notify/ADV3', 'master');
-    assert.equal(get.body.settings.enabled, true); assert.equal(get.body.settings.phone, '01044445555'); assert.equal(get.body.templateReady, true); assert.ok(Array.isArray(get.body.recent));
-    assert.equal((await call('PUT', '/advertiser-notify/ADV3', 'admin', { enabled: true, phone: '12' })).status, 400);
+    assert.equal(get.body.settings.enabled, true); assert.equal(get.body.settings.phoneMasked, '010-****-5555'); assert.equal(get.body.settings.hasPhone, true);
+    assert.equal(get.body.templateReady, true); assert.ok(Array.isArray(get.body.recent));
+    assert.ok(!/01044445555|010-4444-5555/.test(JSON.stringify(get.body)), '응답 어디에도 번호 원문이 없다');
   });
 
   /* ══ H. 작업별 받는 번호 (결정 502 · migration 244) ═══════════ */
@@ -478,26 +486,22 @@ async function linkTarget(v) {   // `<열쇠>&k=<코드>` → 그 코드가 가�
     assert.ok(/const advk=\(location\.hash\|\|''\)\.match\(\/\[#&\]k=/.test(HTML), 'workdesk boot 이 &k= 를 받는다');
   });
 
-  await ok('작업별 번호 라우트 — 직원·광고주 403 · 형식 오류 400 · 남의 작업 거절 · 저장/삭제 · GET 목록(실제 가는 곳)', async () => {
+  await ok('직원용 작업별 번호 PUT 은 누가 불러도 403(저장되지 않음) · GET 은 가린 번호와 「실제로 가는 곳」', async () => {
     await fresh(); await q(`DELETE FROM trackb_work_notify_phones`); await setAdv(true, '010-1234-5678');
     const a = await mkWork({ title: '목록A', rows: [filled()] }), b = await mkWork({ title: '목록B', rows: [filled()] });
     const other = await mkWork({ adv: 'ADV2', rows: [filled()] });
-    const body = { sheetId: a.sheetId, tabName: a.tabName, phone: '010-7777-0001' };
+    await svc.setWorkPhone({ advertiserId: 'ADV1', sheetId: a.sheetId, tabName: a.tabName, phone: '010-7777-0001', by: '업체' });
+    const body = { sheetId: a.sheetId, tabName: a.tabName, phone: '010-0000-0000' };
     assert.equal((await call('PUT', '/advertiser-notify/ADV1/work', null, body)).status, 401);
-    assert.equal((await call('PUT', '/advertiser-notify/ADV1/work', 'staff', body)).status, 403);
-    assert.equal((await call('PUT', '/advertiser-notify/ADV1/work', 'advertiser', body)).status, 403);
-    assert.equal((await call('PUT', '/advertiser-notify/ADV1/work', 'admin', { ...body, phone: '123' })).body.code, 'bad_phone');
-    assert.equal((await call('PUT', '/advertiser-notify/ADV1/work', 'admin', { sheetId: other.sheetId, tabName: other.tabName, phone: '01011112222' })).body.code, 'not_owned');
-    assert.equal(await wphone(other), '', '남의 작업에는 저장되지 않았다');
-    assert.equal((await call('PUT', '/advertiser-notify/ADV1/work', 'admin', body)).status, 200);
+    for (const role of ['staff', 'advertiser', 'admin', 'master']) assert.equal((await call('PUT', '/advertiser-notify/ADV1/work', role, body)).status, 403, role);
+    assert.equal(await wphone(a), '01077770001', '직원 요청이 작업별 번호를 바꾸지 못했다');
     const g = await call('GET', '/advertiser-notify/ADV1', 'admin');
     const ga = g.body.works.find(x => x.tabName === a.tabName), gb = g.body.works.find(x => x.tabName === b.tabName);
-    assert.equal(ga.phone, '01077770001'); assert.deepEqual(ga.effective, { source: 'work', phone: '01077770001', reason: '' });
-    assert.equal(gb.phone, ''); assert.deepEqual(gb.effective, { source: 'default', phone: '01012345678', reason: '' });
+    assert.equal(ga.hasOwn, true); assert.equal(ga.phoneMasked, '010-****-0001'); assert.deepEqual(ga.effective, { source: 'work', reason: '', phoneMasked: '010-****-0001' });
+    assert.equal(gb.hasOwn, false); assert.equal(gb.phoneMasked, ''); assert.deepEqual(gb.effective, { source: 'default', reason: '', phoneMasked: '010-****-5678' });
     assert.ok(!g.body.works.some(x => x.sheetId === other.sheetId), '다른 업체 작업은 목록에 없다');
+    assert.ok(!/0107777000|01012345678|010-1234-5678|010-7777-0001/.test(JSON.stringify(g.body)), '원문 번호 없음');
     assert.equal((await call('GET', '/advertiser-notify/ADV1', 'staff')).status, 403);
-    assert.equal((await call('PUT', '/advertiser-notify/ADV1/work', 'master', { ...body, phone: '' })).status, 200);
-    assert.equal(await wphone(a), '');
   });
 
   await ok('시험 발송 — 적은 번호로 가고(작업별 번호 무관) 링크는 고른 작업을 연다', async () => {
@@ -537,7 +541,118 @@ async function linkTarget(v) {   // `<열쇠>&k=<코드>` → 그 코드가 가�
     assert.ok(/'trackb_work_notify_phones'/.test(idx) && /\['trackb_deploy_notify_sends', 'recipient_source'\]/.test(idx), '기동 필수 표·칸');
   });
 
-  server.close();
+  /* ══ I. 광고주가 직접 넣는 받는 번호 (결정 513) ═══════════════ */
+  console.log('\n── I. 광고주 직접 입력 ──');
+  const aclaims = (o) => jwt.sign({ name: '시험업체', role: 'advertiser', advertiser_id: 'ADV1', via: 'link', ...o }, 'test-secret', { expiresIn: '1h' });
+  const callA = (method, p, claims, body) => new Promise((resolve, reject) => {
+    const req = http.request({ port, method, path: '/api/trackb' + p, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + aclaims(claims || {}) } }, res => {
+      let d = ''; res.on('data', c => d += c); res.on('end', () => { let j = {}; try { j = JSON.parse(d); } catch (_) {} resolve({ status: res.statusCode, body: j }); });
+    });
+    req.on('error', reject); req.end(body ? JSON.stringify(body) : undefined);
+  });
+  const resetAdv = async () => { await q(`DELETE FROM trackb_advertiser_prefs WHERE advertiser_id IN ('ADV1','ADV2')`); await q(`DELETE FROM trackb_work_notify_phones`); };
+  const MY = '/my-deploy-notify';
+
+  await ok('입력 창 조건 — 번호가 없을 때만(needsGate) · 직원·무토큰은 이 길을 못 쓴다', async () => {
+    await fresh(); await resetAdv(); const w = await mkWork({ title: '게이트작업', rows: [filled()] });
+    const g = await callA('GET', MY); assert.equal(g.status, 200);
+    assert.equal(g.body.needsGate, true); assert.equal(g.body.hasDefault, false); assert.equal(g.body.enabled, false); assert.equal(g.body.brand, false);
+    assert.equal(g.body.works.length, 1); assert.equal(g.body.works[0].tabName, w.tabName);
+    for (const role of ['admin', 'master', 'staff']) assert.equal((await call('GET', MY, role)).status, 403, role);
+    assert.equal((await call('GET', MY, null)).status, 401);
+    for (const role of ['admin', 'master']) for (const [m, pth] of [['PUT', MY], ['PUT', MY + '/enabled'], ['PUT', MY + '/work'], ['PUT', MY + '/fill-missing']]) assert.equal((await call(m, pth, role, { phone: '010-1111-2222', enabled: true })).status, 403, role + pth);
+  });
+  await ok('기본 번호 저장 — 형식 오류 400 · 정상이면 자동으로 켜짐 · 바꾼 사람 기록 · 창이 사라진다 · 업체는 토큰에서만(본문의 업체는 무시)', async () => {
+    await fresh(); await resetAdv(); await mkWork({ rows: [filled()] });
+    assert.equal((await callA('PUT', MY, null, { phone: '123' })).body.code, 'bad_phone');
+    assert.equal((await callA('PUT', MY, null, { phone: '' })).status, 400, '기본 번호는 비울 수 없다(필수)');
+    const r = await callA('PUT', MY, null, { phone: '010 1234 5678', advertiserId: 'ADV2', advertiser_id: 'ADV2' });
+    assert.equal(r.status, 200); assert.equal(r.body.needsGate, false); assert.equal(r.body.enabled, true, '번호를 넣으면 자동으로 켜짐');
+    assert.equal(r.body.phone, '01012345678'); assert.equal(r.body.hasDefault, true);
+    const st = await svc.getSettings('ADV1'); assert.equal(st.phone, '01012345678'); assert.equal(st.enabled, true); assert.equal(st.updatedBy, '광고주(링크)');
+    assert.equal((await svc.getSettings('ADV2')).phone, '', '남의 업체에는 저장되지 않았다');
+    await callA('PUT', MY, { via: undefined, name: '김대표' }, { phone: '010-5555-6666' });
+    assert.equal((await svc.getSettings('ADV1')).updatedBy, '광고주(계정:김대표)');
+  });
+  await ok('끄기는 번호를 지우지 않고 창을 다시 띄우지 않는다 · 꺼진 채 번호를 바꿔도 꺼진 채 · 켜기는 번호가 있어야 · 받는 사람 판정(단일 출처)이 그대로 따른다', async () => {
+    await fresh(); await resetAdv(); const w = await mkWork({ rows: [filled()] });
+    await callA('PUT', MY, null, { phone: '010-1234-5678' });
+    const off = await callA('PUT', MY + '/enabled', null, { enabled: false });
+    assert.equal(off.body.enabled, false); assert.equal(off.body.needsGate, false); assert.equal(off.body.hasDefault, true); assert.equal(off.body.phone, '01012345678');
+    assert.equal((await callA('GET', MY)).body.needsGate, false, '끈 뒤에도 창이 안 뜬다');
+    assert.deepEqual(await svc.resolveRecipient(pool, { advertiserId: 'ADV1', sheetId: w.sheetId, tabName: w.tabName }), { enabled: false, phone: '', source: '', reason: 'disabled' });
+    const chg = await callA('PUT', MY, null, { phone: '010-9999-0000' });
+    assert.equal(chg.body.enabled, false, '꺼 둔 채 번호만 바꾸면 켜지지 않는다'); assert.equal(chg.body.phone, '01099990000');
+    assert.equal((await callA('PUT', MY + '/enabled', null, { enabled: true })).body.enabled, true);
+    assert.deepEqual(await svc.resolveRecipient(pool, { advertiserId: 'ADV1', sheetId: w.sheetId, tabName: w.tabName }), { enabled: true, phone: '01099990000', source: 'default', reason: '' });
+    await resetAdv();
+    const no = await callA('PUT', MY + '/enabled', null, { enabled: true }); assert.equal(no.status, 400); assert.equal(no.body.code, 'phone_required');
+    assert.equal((await svc.getSettings('ADV1')).enabled, false, '번호 없이 켜지지 않는다');
+  });
+  await ok('작업별 번호 — 자기 작업만(남의 업체·없는 작업 403) · 지우면 기본 번호로 · 형식 오류 400', async () => {
+    await fresh(); await resetAdv(); await callA('PUT', MY, null, { phone: '010-1234-5678' });
+    const a = await mkWork({ title: '내작업A', rows: [filled()] }), other = await mkWork({ adv: 'ADV2', rows: [filled()] });
+    const body = { sheetId: a.sheetId, tabName: a.tabName, phone: '010-7777-0001' };
+    assert.equal((await callA('PUT', MY + '/work', null, { ...body, phone: '12' })).body.code, 'bad_phone');
+    const ok1 = await callA('PUT', MY + '/work', null, body); assert.equal(ok1.status, 200);
+    const wa = ok1.body.works.find(x => x.tabName === a.tabName); assert.equal(wa.phone, '01077770001'); assert.equal(wa.hasOwn, true); assert.equal(wa.effective.source, 'work');
+    assert.equal(await wphone(a), '01077770001'); assert.equal((await q(`SELECT updated_by FROM trackb_work_notify_phones WHERE sheet_id=$1`, [a.sheetId])).rows[0].updated_by, '광고주(링크)');
+    for (const t of [{ sheetId: other.sheetId, tabName: other.tabName }, { sheetId: 'NOPE', tabName: 'x' }]) assert.equal((await callA('PUT', MY + '/work', null, { ...t, phone: '010-0000-1111' })).status, 403);
+    assert.equal(await wphone(other), '', '남의 업체 작업에는 저장되지 않았다');
+    assert.equal((await callA('PUT', MY + '/work', { advertiser_id: 'ADV2' }, body)).status, 403, '다른 업체 토큰으로는 ADV1 작업에 못 쓴다');
+    assert.equal(await wphone(a), '01077770001');
+    const clr = await callA('PUT', MY + '/work', null, { ...body, phone: '' }); assert.equal(clr.status, 200);
+    assert.equal(await wphone(a), ''); assert.equal(clr.body.works.find(x => x.tabName === a.tabName).effective.source, 'default');
+    assert.ok(!clr.body.works.some(x => x.sheetId === other.sheetId), '다른 업체 작업은 목록에 없다');
+  });
+  await ok('브랜드 링크 — 보이는(배정된) 작업만 · 회사 기본 번호·스위치 못 바꿈(403) · 번호 원문 안 보임 · 입력 창은 번호 없는 배정 작업이 있을 때만 · 채우기는 번호 없는 배정 작업에만', async () => {
+    await fresh(); await resetAdv();
+    const bw1 = await mkWork({ title: '브랜드작업1', rows: [filled()] }), bw2 = await mkWork({ title: '브랜드작업2', rows: [filled()] }), ow = await mkWork({ title: '타브랜드작업', rows: [filled()] });
+    await q(`INSERT INTO trackb_brands (id, advertiser_id, name, link_token) VALUES ('brd_a','ADV1','브랜드A','LT-A'),('brd_b','ADV1','브랜드B','LT-B')`);
+    for (const w of [bw1, bw2]) await q(`INSERT INTO trackb_brand_tab_map (brand_id, advertiser_id, sheet_id, tab_name) VALUES ('brd_a','ADV1',$1,$2)`, [w.sheetId, w.tabName]);
+    await q(`INSERT INTO trackb_brand_tab_map (brand_id, advertiser_id, sheet_id, tab_name) VALUES ('brd_b','ADV1',$1,$2)`, [ow.sheetId, ow.tabName]);
+    const B = { brand_id: 'brd_a', via: 'brand-link', name: '브랜드A' };
+    const g = await callA('GET', MY, B);
+    assert.equal(g.body.brand, true); assert.equal(g.body.canEditDefault, false); assert.equal(g.body.canToggle, false);
+    assert.deepEqual(g.body.works.map(x => x.tabName).sort(), ['브랜드작업1', '브랜드작업2'], '배정된 작업만');
+    assert.equal(g.body.needsGate, true, '배정 작업에 받는 번호가 없다');
+    assert.equal((await callA('PUT', MY, B, { phone: '010-1111-2222' })).status, 403); assert.equal((await callA('PUT', MY + '/enabled', B, { enabled: true })).status, 403);
+    assert.equal((await svc.getSettings('ADV1')).phone, '', '회사 기본 번호는 그대로');
+    assert.equal((await callA('PUT', MY + '/work', B, { sheetId: ow.sheetId, tabName: ow.tabName, phone: '010-3333-4444' })).status, 403, '다른 브랜드 작업은 못 씀');
+    assert.equal(await wphone(ow), '');
+    await svc.setWorkPhone({ advertiserId: 'ADV1', sheetId: bw1.sheetId, tabName: bw1.tabName, phone: '010-8888-0001', by: '먼저' });
+    const fill = await callA('PUT', MY + '/fill-missing', B, { phone: '010-4444-5555' }); assert.equal(fill.status, 200);
+    assert.equal(await wphone(bw1), '01088880001', '이미 번호가 있는 작업은 건드리지 않는다'); assert.equal(await wphone(bw2), '01044445555'); assert.equal(await wphone(ow), '');
+    assert.equal(fill.body.needsGate, false);
+    assert.ok(!/01088880001|01044445555|010-8888-0001|010-4444-5555/.test(JSON.stringify(fill.body)), '브랜드 응답에 번호 원문 없음');
+    assert.equal(fill.body.works.find(x => x.tabName === '브랜드작업1').phoneMasked, '010-****-0001');
+    assert.equal((await q(`SELECT updated_by FROM trackb_work_notify_phones WHERE sheet_id=$1`, [bw2.sheetId])).rows[0].updated_by, '광고주(브랜드링크:브랜드A)');
+    assert.equal((await callA('PUT', MY + '/fill-missing', null, { phone: '010-1111-2222' })).status, 403, '업체 접속은 채우기 길을 못 씀');
+    // 회사 기본 번호가 생기면 브랜드 입력 창은 없다
+    await q(`DELETE FROM trackb_work_notify_phones`); await callA('PUT', MY, null, { phone: '010-1234-5678' });
+    assert.equal((await callA('GET', MY, B)).body.needsGate, false);
+  });
+  await ok('엔드투엔드 — 광고주가 번호를 넣으면 자동 점검이 그 번호로 한 번 보낸다(단일 출처 resolveRecipient)', async () => {
+    await fresh(); await resetAdv(); reset(); process.env.WORK_DEPLOY_NOTIFY_ENABLED = '1'; process.env.WORK_DEPLOY_TEMPLATE_ID = TPL;
+    await mkWork({ title: '끝난작업', rows: [filled(), filled()] });
+    await svc.runSweep({ now: KST_NOW }); assert.equal(provider.calls.length, 0, '번호 전에는 안 감');
+    await callA('PUT', MY, null, { phone: '010-6666-7777' });
+    await q(`DELETE FROM trackb_deploy_notify_sends`);
+    await svc.runSweep({ now: KST_NOW }); assert.equal(provider.calls.length, 1); assert.equal(provider.calls[0].to, '01066667777');
+  });
+  await ok('직원 읽기 응답(staffView)은 번호 원문이 없다 · 광고주 소비처는 이 파일의 advertiser* 함수뿐 — 직원 라우트 본문에 쓰기 함수 호출이 없다', async () => {
+    const rs = fs.readFileSync(path.join(SERVER, 'src/routes/trackB.routes.js'), 'utf8');
+    const a = rs.indexOf("router.get('/advertiser-notify/:advertiserId'"), b = rs.indexOf('// ── 광고주 본인 설정(결정 513)');
+    const staffBlk = rs.slice(a, b);
+    assert.ok(a > 0 && b > a);
+    assert.ok(!/saveSettings|setWorkPhone|advertiserSet|advertiserFill/.test(staffBlk.replace(/\/\/.*$/gm, '')), '직원 구간에 쓰기 함수 호출 없음');
+    assert.ok(/router\.put\('\/advertiser-notify\/:advertiserId', authMiddleware, _DEPLOY_NOTIFY_STAFF_WRITE_BLOCK\)/.test(staffBlk) && /router\.put\('\/advertiser-notify\/:advertiserId\/work', authMiddleware, _DEPLOY_NOTIFY_STAFF_WRITE_BLOCK\)/.test(staffBlk));
+    const my = rs.slice(b, rs.indexOf("router.post('/advertiser-notify/:advertiserId/test'"));
+    assert.ok(/advertiser_id\) \|\| ''\)\.trim\(\)/.test(my) && !/req\.(body|params|query)\.advertiser/i.test(my) && !/\(req\.body \|\| \{\}\)\.advertiser/i.test(my), '업체는 토큰에서만');
+    assert.ok(/_ensureThreadScope\(req, sheetId, tabName\)/.test(my) && /_ensureThreadScope\(req, w\.sheetId, w\.tabName\)/.test(my), '작업별 쓰기·목록 모두 스레드와 같은 스코프 게이트');
+    const view = await svc.staffView('ADV1'); assert.ok(!/\d{8}/.test(JSON.stringify(view).replace(/\d{4}-\d{2}-\d{2}/g, '')), '숫자 8자리 이상 없음(원문 번호 없음)');
+  });
+  if (server) server.close();
 
   /* ══ E. 지키는 규율(정적) ══════════════════════════════════ */
   console.log('\n── E. 규율 ──');
@@ -646,7 +761,7 @@ async function linkTarget(v) {   // `<열쇠>&k=<코드>` → 그 코드가 가�
     for (const v of ['', '02-123-4567', '1234', '010-12']) assert.equal(vm.runInContext(`_ovmNotifyPhoneOk(${JSON.stringify(v)})`, ctx), false, v);
     assert.equal(vm.runInContext("_ovmNotifyFmtPhone('01012345678')", ctx), '010-1234-5678');
   });
-  await ok('입력 중 자동 서식 000-0000-0000 — 가로바 없이 쳐도 채워지고 · 11자리 넘게 안 받고 · 커서는 숫자 기준으로 유지 · 번호 칸 3곳 모두 연결', async () => {
+  await ok('입력 중 자동 서식 000-0000-0000 — 가로바 없이 쳐도 채워지고 · 11자리 넘게 안 받고 · 커서는 숫자 기준으로 유지 · 번호 칸 4곳 모두 연결', async () => {
     const ctx = vm.createContext({}); vm.runInContext(fnSrc('_ovmNotifyPhoneLive') + fnSrc('_ovmNotifyPhoneInput'), ctx);
     const live = v => vm.runInContext(`_ovmNotifyPhoneLive(${JSON.stringify(v)})`, ctx);
     assert.equal(live('010'), '010'); assert.equal(live('0101'), '010-1'); assert.equal(live('0101234'), '010-1234');
@@ -657,7 +772,7 @@ async function linkTarget(v) {   // `<열쇠>&k=<코드>` → 그 코드가 가�
     el.value = '010-19234-567'; el.selectionStart = 6;   // '1' 뒤에 '9' 입력
     ctx.el = el; vm.runInContext('_ovmNotifyPhoneInput(el)', ctx);
     assert.equal(el.value, '010-1923-4567'); assert.equal(el.set, 6);
-    assert.equal((html.match(/maxlength="13" oninput="_ovmNotifyPhoneInput\(this\)"/g) || []).length, 3, '기본 번호·작업별 번호·시험 발송 번호 칸');
+    assert.equal((html.match(/maxlength="13" oninput="_ovmNotifyPhoneInput\(this\)"/g) || []).length, 4, '직원 시험 발송 칸 1 + 광고주 입력 창 · 기본 번호 · 작업별 번호 칸 3');
   });
   await ok('화면 마크업 규율 — 이모지·이니셜 아바타·작업명 문자열 보간 onclick 없음', async () => {
     const a = html.indexOf('function _ovmNotifyCan'), b = html.indexOf('// 소유 작업 목록(해제 버튼 포함)');
@@ -669,42 +784,31 @@ async function linkTarget(v) {   // `<열쇠>&k=<코드>` → 그 코드가 가�
     assert.ok(/<select id="ovmNtWork">\$\{wopts\}/.test(blk) && /value="\$\{i\}"/.test(blk), '작업은 인덱스로 고른다');
   });
 
-  await ok('작업별 받는 사람 화면 — 기본 번호 이름·힌트 · 작업마다 한 줄(입력+저장) · 가는 곳 문구 · 스위치 꺼짐 안내 · 인덱스로만 저장 호출', async () => {
+  await ok('직원 서랍 화면은 읽기 전용 — 번호 입력 칸·저장·스위치 없음 · 가린 번호 · 가는 곳 문구 · 시험 발송 칸만 남는다', async () => {
     const ctx = vm.createContext({ esc: s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), _ovmNotifyState: null });
-    vm.runInContext(['_ovmNotifyPhoneOk', '_ovmNotifyFmtPhone', '_ovmNotifyWhere', '_ovmNotifyHtml'].map(fnSrc).join('\n') + '\nconst _OVM_NT_STATE={};const _OVM_NT_REASON={};', ctx);
-    const eff = { work: { source: 'work', phone: '01077770001', reason: '' }, def: { source: 'default', phone: '01012345678', reason: '' }, off: { source: '', phone: '', reason: 'disabled' }, none: { source: '', phone: '', reason: 'no_phone' } };
-    const state = (e1, e2, on = true) => ({ advId: 'A', loading: false, err: '', settings: { enabled: on, phone: '01012345678' }, recent: [], templateReady: true, sweepOn: true, worksFromServer: true, msg: '', wmsg: '',
-      works: [{ sheetId: 'S', tabName: 'T1', title: '작업 하나(쿠팡)', phone: '01077770001', effective: e1 }, { sheetId: 'S', tabName: 'T2', title: '작업 둘', phone: '', effective: e2 }] });
+    vm.runInContext(['_ovmNotifyPhoneOk', '_ovmNotifyFmtPhone', '_ovmNotifyMask', '_ovmNotifyWhere', '_ovmNotifyHtml'].map(fnSrc).join('\n') + '\nconst _OVM_NT_STATE={};const _OVM_NT_REASON={};', ctx);
+    const eff = { work: { source: 'work', phoneMasked: '010-****-0001', reason: '' }, def: { source: 'default', phoneMasked: '010-****-5678', reason: '' }, off: { source: '', phoneMasked: '', reason: 'disabled' }, none: { source: '', phoneMasked: '', reason: 'no_phone' } };
+    const state = (e1, e2, on = true, hasPhone = true) => ({ advId: 'A', loading: false, err: '', settings: { enabled: on, hasPhone, phoneMasked: hasPhone ? '010-****-5678' : '' }, recent: [], templateReady: true, sweepOn: true, worksFromServer: true, msg: '',
+      works: [{ sheetId: 'S', tabName: 'T1', title: '작업 하나(쿠팡)', hasOwn: true, phoneMasked: '010-****-0001', effective: e1 }, { sheetId: 'S', tabName: 'T2', title: '작업 둘', hasOwn: false, phoneMasked: '', effective: e2 }] });
     ctx._ovmNotifyState = state(eff.work, eff.def);
     const h = vm.runInContext("_ovmNotifyHtml({id:'A'})", ctx);
-    assert.ok(h.includes('>기본 번호</label>') && h.includes('작업별 번호가 없는 작업은 이 번호로 갑니다'));
-    assert.ok(h.includes('작업별 받는 사람') && h.includes('placeholder="기본 번호로 보냄"'));
-    assert.equal((h.match(/data-ntw="/g) || []).length, 2); assert.ok(h.includes('onclick="_ovmNotifyWorkSave(0)"') && h.includes('onclick="_ovmNotifyWorkSave(1)"'));
-    assert.ok(h.includes('보내는 곳 010-7777-0001 · 작업별 번호') && h.includes('보내는 곳 010-1234-5678 · 기본 번호'));
-    assert.ok(h.includes('꺼져 있으면 작업별 번호를 넣어 두어도 아무 작업도 가지 않습니다'), '업체 스위치가 기준이라는 안내');
+    assert.ok(!/id="ovmNtPhone"|data-ntw|ovmNtSave|_ovmNotifySave|_ovmNotifyToggle|_ovmNotifyWorkSave|class="tgl/.test(h), '번호 입력·저장·스위치 없음');
+    assert.equal((h.match(/<input/g) || []).length, 1, '입력 칸은 시험 발송 번호 하나');
+    assert.ok(h.includes('id="ovmNtTestPhone"') && h.includes('onclick="_ovmNotifyTest()"'));
+    assert.ok(h.includes('010-****-5678') && h.includes('010-****-0001') && h.includes('보내는 곳 010-****-0001 · 작업별 번호') && h.includes('보내는 곳 010-****-5678 · 기본 번호'));
+    assert.ok(h.includes('업체가 광고주 화면에서 직접') && h.includes('직원은 바꿀 수 없고'));
     ctx._ovmNotifyState = state(eff.off, eff.off, false);
-    assert.ok(vm.runInContext("_ovmNotifyHtml({id:'A'})", ctx).includes('보내지 않음 · 이 업체 알림이 꺼져 있음'));
-    ctx._ovmNotifyState = state(eff.none, eff.none);
-    assert.ok(vm.runInContext("_ovmNotifyHtml({id:'A'})", ctx).includes('보내지 않음 · 받을 번호가 없음'));
-    const old = state(eff.def, eff.def); old.worksFromServer = false;   // 새 화면 + 옛 서버(works 없음) = 작업별 칸을 숨기고 종전 화면
-    ctx._ovmNotifyState = old; const ho = vm.runInContext("_ovmNotifyHtml({id:'A'})", ctx);
-    assert.ok(!ho.includes('작업별 받는 사람') && !ho.includes('data-ntw') && ho.includes('id="ovmNtPhone"'));
-    const blk = html.slice(html.indexOf('async function _ovmNotifyWorkSave'), html.indexOf('function _ovmNotifyToggle'));
-    assert.ok(!/tabName\s*\}?\s*['"]?\)?\s*"\s*onclick/.test(blk) && /\/work',\{method:'PUT'/.test(blk) && /sheetId:w\.sheetId,tabName:w\.tabName,phone/.test(blk), '좌표는 서버 목록에서 인덱스로 꺼내 쓴다');
-  });
-  await ok('작업별 번호 저장 — 형식 오류는 서버를 부르지 않고 · 정상은 PUT(/work)에 작업 좌표와 번호를 싣고 목록을 다시 받는다', async () => {
-    const calls = [];
-    const el = { value: '', getAttribute: () => '' };
-    const ctx = vm.createContext({ STATE: { advCur: { id: 'A' } }, _wdErr: (r, d) => d, $: sel => sel === '#ovmNtWMsg' ? { textContent: '' } : el, _ovmNotifyRepaint() {}, _ovmNotifyApplyWorks() {}, _ovmNotifyReloadWorks: async () => {},
-      api: async (u, o) => { calls.push([u, o && o.method, o && o.body]); return { ok: true, phone: '01077770001' }; }, encodeURIComponent, Number, JSON, Promise });
-    vm.runInContext(fnSrc('_ovmNotifyPhoneOk') + fnSrc('_ovmNotifyWorkSave'), ctx);
-    ctx._ovmNotifyState = { advId: 'A', busy: false, wmsg: '', works: [{ sheetId: 'S1', tabName: '작업(1)', phone: '' }] };
-    el.value = '02-123'; await vm.runInContext('_ovmNotifyWorkSave(0)', ctx); assert.equal(calls.length, 0); assert.match(ctx._ovmNotifyState.wmsg, /형식/);
-    el.value = '010-7777-0001'; await vm.runInContext('_ovmNotifyWorkSave(0)', ctx);
-    assert.equal(calls.length, 1); assert.equal(calls[0][0], '/api/trackb/advertiser-notify/A/work'); assert.equal(calls[0][1], 'PUT');
-    assert.deepEqual(JSON.parse(calls[0][2]), { sheetId: 'S1', tabName: '작업(1)', phone: '010-7777-0001' });
-    assert.match(ctx._ovmNotifyState.wmsg, /이 번호로만/);
-    el.value = ''; await vm.runInContext('_ovmNotifyWorkSave(0)', ctx); assert.match(ctx._ovmNotifyState.wmsg, /기본 번호로 갑니다/);
+    assert.ok(vm.runInContext("_ovmNotifyHtml({id:'A'})", ctx).includes('보내지 않음 · 업체가 알림을 꺼 둠'));
+    ctx._ovmNotifyState = state(eff.none, eff.none, true, false); ctx._ovmNotifyState.works.forEach(w => { w.hasOwn = false; });
+    const hn = vm.runInContext("_ovmNotifyHtml({id:'A'})", ctx);
+    assert.ok(hn.includes('보내지 않음 · 업체가 아직 번호를 넣지 않음') && hn.includes('이 업체는 아직 번호를 넣지 않아 알림이 나가지 않습니다') && hn.includes('아직 없음'));
+    // 옛 서버(원문 번호)여도 화면은 가려서만 그린다
+    const ca = vm.createContext({ _ovmNotifyState: { works: [] } }); vm.runInContext(fnSrc('_ovmNotifyMask') + fnSrc('_ovmNotifyApplyWorks'), ca);
+    ca._r = { works: [{ sheetId: 'S', tabName: 'T', phone: '01077770001', effective: { source: 'work', phone: '01077770001', reason: '' } }] };
+    vm.runInContext('_ovmNotifyApplyWorks(_r)', ca);
+    assert.equal(ca._ovmNotifyState.works[0].phoneMasked, '010-****-0001'); assert.equal(ca._ovmNotifyState.works[0].effective.phoneMasked, '010-****-0001');
+    assert.ok(!/01077770001/.test(JSON.stringify(ca._ovmNotifyState.works)), '원문이 상태에 남지 않는다');
+    assert.ok(!/async function _ovmNotifySave|async function _ovmNotifyWorkSave|function _ovmNotifyToggle|advertiser-notify\/'\+encodeURIComponent\([a-z.]+\)(\+'\/work')?,\{method:'PUT'/.test(html), '직원 화면에 쓰기 호출이 없다');
   });
   await ok('★ 버튼 변수 `<열쇠>&k=<코드>` → 화면 boot 의 k 되찾기가 서버 좌표로 `_advWorkLinkUrl`(결정 419) 주소를 다시 만든다(드리프트 가드)', async () => {
     const i = html.indexOf("const advk=(location.hash||'').match("), j = html.indexOf('const advm=', i);
@@ -717,7 +821,24 @@ async function linkTarget(v) {   // `<열쇠>&k=<코드>` → 그 코드가 가�
   await ok('옛 화면 + 새 서버·새 화면 + 옛 서버 — 화면이 works 없으면 종전 목록으로 접는다 · 서버 GET 은 기존 필드를 그대로 둔다', async () => {
     assert.ok(/if\(r&&Array\.isArray\(r\.works\)\)/.test(html));
     const rs = fs.readFileSync(path.join(SERVER, 'src/routes/trackB.routes.js'), 'utf8');
-    assert.ok(/res\.json\(\{ ok: true, settings, recent, works,\s*\n\s*templateReady/.test(rs));
+    assert.ok(/res\.json\(\{ ok: true, settings: view\.settings, recent, works: view\.works,\s*\n\s*templateReady/.test(rs));
+  });
+
+  await ok('화면: 입력 창은 닫기·Esc·바깥 클릭이 없고(로그아웃만) · 설정창만 닫힘 규칙을 등록 · 설정 조회가 실패해도 화면을 막지 않는다(fail-open) · 입력 창 조건은 서버 needsGate 하나', async () => {
+    const gateFn = fnSrc('_advNtGateHtml');
+    assert.ok(!/_advNtClose|aria-label="닫기"/.test(gateFn) && /logout\(\)/.test(gateFn) && /저장하고 시작/.test(gateFn));
+    assert.ok(/그날 체험단 투입이 모두 끝나면 카카오 알림톡을 1통/.test(gateFn) && /버튼을 누르면 그 작업 화면이 바로 열립니다/.test(gateFn) && /동의한 것으로 봅니다/.test(gateFn) && /알림 설정/.test(gateFn));
+    const openFn = fnSrc('_advNtOpen');
+    assert.ok(/if\(kind==='panel'\) _ovCloseRule\(/.test(openFn), '설정창만 닫힘 규칙 등록');
+    assert.ok(/if\(_advNt\.open==='gate'&&_advNt\.data&&_advNt\.data\.needsGate\) return;/.test(fnSrc('_advNtClose')), '입력 창은 번호가 있어야만 닫힌다');
+    const calls = []; const store = {};
+    const mk = (apiImpl) => { const ctx = vm.createContext({ STATE: { role: 'advertiser' }, $: () => ({ textContent: '' }), api: apiImpl, setTimeout: () => 0, toast() {}, document: { getElementById: () => null, createElement: () => ({ setAttribute() {}, querySelector: () => null, remove() {} }), body: { appendChild() {} } }, _ovCloseRule() {}, esc: x => x });
+      vm.runInContext('let _advNt={data:null,failed:false,loading:false,busy:false,msg:"",wmsg:"",open:"",tries:0};\n' + ['_advNtBtnSync', '_advNtBoot'].map(fnSrc).join('\n') + '\nfunction _advNtOpen(k){ globalThis.__opened=k; }', ctx); return ctx; };
+    let c = mk(async () => { throw new Error('404'); }); await vm.runInContext('_advNtBoot()', c);
+    assert.equal(vm.runInContext('_advNt.failed', c), true); assert.equal(c.__opened, undefined, '조회 실패 = 창을 띄우지 않는다(화면을 영영 막지 않는다)');
+    c = mk(async () => ({ ok: true, needsGate: true, works: [] })); await vm.runInContext('_advNtBoot()', c); assert.equal(c.__opened, 'gate');
+    c = mk(async () => ({ ok: true, needsGate: false, enabled: false, works: [] })); await vm.runInContext('_advNtBoot()', c); assert.equal(c.__opened, undefined, '번호가 있으면(꺼 둔 경우 포함) 창이 안 뜬다');
+    c = mk(async () => ({ ok: true, settings: {} })); await vm.runInContext('_advNtBoot()', c); assert.equal(vm.runInContext('_advNt.failed', c), true, '옛 서버 응답(needsGate 없음)은 실패로 접고 막지 않는다');
   });
 
   console.log(`\n${passed} passed`);
