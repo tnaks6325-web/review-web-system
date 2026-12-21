@@ -43,7 +43,7 @@ async function enabled(db, { now = Date.now(), env = process.env } = {}) {
     return on;
   } catch (_) { return false; }
 }
-function _resetForTest() { _swCache = null; }
+function _resetForTest() { _swCache = null; _sweepOffset = 0; }
 
 /* ── 판정(순수) ─────────────────────────────────────────────────────────── */
 /** 두 번의 판독 → 'reject' | 'pass' | 'review' | 'unknown'. 판독 = { visible:number[], certainty:'high'|'low' } 또는 못 끝냄(null/{error}). */
@@ -57,7 +57,7 @@ function decide(a, b, { limited = false } = {}) {
 }
 function fingerprintOf(fileIds) {
   const ids = [...new Set((fileIds || []).map(String))].sort();
-  return crypto.createHash('sha1').update(ids.join('\n')).digest('hex').slice(0, 20);
+  return crypto.createHash('md5').update(ids.join('\n')).digest('hex').slice(0, 20);
 }
 const _sum = r => (r && Array.isArray(r.visible)) ? { n: r.visible.length, c: r.certainty === 'high' ? 'high' : 'low' } : { err: 1 };
 
@@ -122,7 +122,7 @@ async function checkRow(db, target, deps = {}) {
     if (!ctx) return { skipped: 'no_assignment' };
     if (!ctx.captureIds.length || !ctx.photoIds.length) return { skipped: 'no_input' };
     const { rows: [cur] } = await db.query('SELECT status, fingerprint, attempt_fp, attempts FROM photo_use_checks WHERE assignment_id = $1', [ctx.assignmentId]);
-    if (cur && cur.fingerprint === ctx.fingerprint && ['pass', 'rejected', 'review', 'restored'].includes(cur.status)) {
+    if (cur && cur.fingerprint === ctx.fingerprint && DONE.includes(cur.status)) {
       // 같은 제출 — 다시 판정하지 않는다(스윕이 이 줄만 맴돌지 않게 순서만 뒤로 보낸다).
       await db.query('UPDATE photo_use_checks SET updated_at = NOW() WHERE assignment_id = $1', [ctx.assignmentId]).catch(() => {});
       return { skipped: 'done' };
@@ -155,13 +155,16 @@ async function checkRow(db, target, deps = {}) {
 }
 
 /** 결과 쓰기 — 지문·배정이 판정 시작 때와 같을 때만(늦게 온 판정 폐기). 반려가 새로 걸리면 리뷰어 안내(커밋 뒤). */
+const DONE = ['pass', 'rejected', 'review', 'restored'];
 async function _write(db, t, ctx, result, a, b, errCode, d) {
   const client = await db.connect();
   let newHold = false, status = null, hold = null, rowId = null;
   try {
     await client.query('BEGIN');
-    const { rows: [row] } = await client.query('SELECT id, hold, status FROM photo_use_checks WHERE assignment_id = $1 FOR UPDATE', [ctx.assignmentId]);
+    const { rows: [row] } = await client.query('SELECT id, hold, status, fingerprint FROM photo_use_checks WHERE assignment_id = $1 FOR UPDATE', [ctx.assignmentId]);
     if (!row) { await client.query('ROLLBACK'); return { stale: true }; }
+    // ★ 겹친 판정(제출 직후 kick ↔ 크론 스윕): 같은 제출이 이미 끝났거나(직원이 되돌린 것 포함) 늦게 도착한 판정은 버린다 — 직원 판정·감사 칸을 덮어쓰지 않는다.
+    if (row.fingerprint === ctx.fingerprint && DONE.includes(row.status)) { await client.query('ROLLBACK'); return { stale: true }; }
     const now = await loadContext(client, t);
     if (!now || now.assignmentId !== ctx.assignmentId || now.fingerprint !== ctx.fingerprint) { await client.query('ROLLBACK'); return { stale: true }; }
     rowId = row.id;
@@ -233,31 +236,38 @@ function kick(target) {
   } catch (_) { /* 제출은 이미 끝났다 */ }
 }
 /** 검사가 필요한 줄 — 리뷰 낸 배정 중 (기록 없음 | 제출이 바뀜 | 이전 시도가 AI 장애로 끝남). 지문은 줄마다 다시 읽는다. */
-async function sweepCandidates(db, limit = SWEEP_LIMIT) {
+const SWEEP_FP_SQL = `left(md5((SELECT string_agg(f, E'\\n' ORDER BY f COLLATE "C") FROM (SELECT DISTINCT s.file_id AS f FROM review_submissions s
+                 WHERE s.sheet_id = a.sheet_id AND s.tab_name = a.tab_name AND s.row_index = a.row_index AND s.slot_key = 'review' AND s.superseded_at IS NULL AND s.file_id IS NOT NULL) x)), 20)`;
+async function sweepCandidates(db, limit = SWEEP_LIMIT, offset = 0) {
+  // 재제출 감지 = 지금 캡처 묶음 지문이 마지막 판정 지문과 다름(새 행 추가 · 승인된 이미지 교체로 file_id 만 바뀐 경우 모두). 더는 시도하지 않는(gave_up) 같은 제출은 제외.
   const { rows } = await db.query(
     `SELECT a.sheet_id, a.tab_name, a.row_index FROM photo_assignments a
        LEFT JOIN photo_use_checks c ON c.assignment_id = a.id
       WHERE a.released_at IS NULL AND a.reviewed_at IS NOT NULL AND ${_pb().ASG_IS_CURRENT('a')}
+        AND EXISTS (SELECT 1 FROM recruit_campaigns rc WHERE rc.linked_sheet_id = a.sheet_id AND rc.linked_tab_name = a.tab_name AND rc.photo_use = TRUE)
         AND (c.id IS NULL
              OR (c.status IN ('pending', 'unknown') AND c.attempts < ${MAX_ATTEMPTS})
-             OR EXISTS (SELECT 1 FROM review_submissions s WHERE s.sheet_id = a.sheet_id AND s.tab_name = a.tab_name AND s.row_index = a.row_index
-                          AND s.slot_key = 'review' AND s.created_at > COALESCE(c.decided_at, c.created_at)))
+             OR (${SWEEP_FP_SQL} IS DISTINCT FROM c.fingerprint AND (c.attempt_fp IS DISTINCT FROM ${SWEEP_FP_SQL} OR c.attempts < ${MAX_ATTEMPTS})))
       ORDER BY (c.id IS NULL) DESC, COALESCE(c.updated_at, a.reviewed_at) ASC
-      LIMIT $1`, [Math.max(limit * 5, 100)]);
+      LIMIT $1 OFFSET $2`, [Math.max(limit * 5, 100), Math.max(0, Number(offset) || 0)]);
   return rows.map(r => ({ sheetId: r.sheet_id, tabName: r.tab_name, rowIndex: r.row_index }));
 }
+// 검사 대상이 아닌 줄(텍스트 전환·종류 제외 등)은 기록이 안 남아 맨 앞에 계속 머문다 → 한 번 훑고 하나도 판정 못 했으면 다음 쪽으로(판정이 있거나 끝에 닿으면 처음으로).
+let _sweepOffset = 0;
 async function runSweep(db, deps = {}, { limit = SWEEP_LIMIT } = {}) {
   db = db || _pool();
   const out = { scanned: 0, judged: 0, skipped: 0 };
   if (!(await enabled(db))) return { ...out, off: true };
+  const page = Math.max(limit * 5, 100);
   let cands;
-  try { cands = await sweepCandidates(db, limit); } catch (e) { logger.warn(`[photoUseCheck] 스윕 후보 읽기 실패: ${String(e.message).slice(0, 100)}`); return out; }
+  try { cands = await sweepCandidates(db, limit, _sweepOffset); } catch (e) { logger.warn(`[photoUseCheck] 스윕 후보 읽기 실패: ${String(e.message).slice(0, 100)}`); return out; }
   for (const c of cands) {
     if (out.judged >= limit) break;
     out.scanned++;
     const r = await checkRow(db, c, deps);
     if (r && (r.status || r.stale)) out.judged++; else out.skipped++;
   }
+  _sweepOffset = (out.judged === 0 && cands.length >= page) ? _sweepOffset + page : 0;
   return out;
 }
 

@@ -86,22 +86,22 @@ function grabFn(src, name) {
   }
   let fileSeq = 0;
   const fid = tag => `${tag}_${++fileSeq}_aaaaaaaaaaaaaaaaaaaa`;
-  async function mkRow(row, { submitted = true, bundlePhotos = 3, captures = 1, phone8 = '12345678' } = {}) {
-    const os = (await q(`INSERT INTO order_submissions (sheet_id, tab_name, mirror_status, sheet_row, sheet_written_at, submitted_at) VALUES ($1, $2, 'written', $3, NOW(), NOW()) RETURNING id::text AS id`, [SHEET, TAB, row])).rows[0].id;
+  async function mkRow(row, { submitted = true, bundlePhotos = 3, captures = 1, phone8 = '12345678', tab = TAB } = {}) {
+    const os = (await q(`INSERT INTO order_submissions (sheet_id, tab_name, mirror_status, sheet_row, sheet_written_at, submitted_at) VALUES ($1, $2, 'written', $3, NOW(), NOW()) RETURNING id::text AS id`, [SHEET, tab, row])).rows[0].id;
     await q(`INSERT INTO reviewer_participations (campaign_participant_id, assignment_key, ownership_status, ownership_source, sheet_id, tab_name, row_index, order_submission_id, review_obligation_status, lifecycle_status)
-             VALUES (gen_random_uuid(), $1, 'confirmed', 'test', $2, $3, $4, $5::uuid, 'fulfilled', 'active')`, ['ak' + row + os, SHEET, TAB, row, os]);
-    await q(`INSERT INTO review_index (reviewer_name, sheet_id, tab_name, row_index, is_submitted, phone8, row_json) VALUES ('가짜', $1, $2, $3, TRUE, $4, '{}'::jsonb)`, [SHEET, TAB, row, phone8]);
-    const b = Number((await q(`INSERT INTO photo_bundles (sheet_id, tab_name, status, source) VALUES ($1, $2, 'confirmed', 'ai') RETURNING id`, [SHEET, TAB])).rows[0].id);
+             VALUES (gen_random_uuid(), $1, 'confirmed', 'test', $2, $3, $4, $5::uuid, 'fulfilled', 'active')`, ['ak' + tab + row + os, SHEET, tab, row, os]);
+    await q(`INSERT INTO review_index (reviewer_name, sheet_id, tab_name, row_index, is_submitted, phone8, row_json) VALUES ('가짜', $1, $2, $3, TRUE, $4, '{}'::jsonb)`, [SHEET, tab, row, phone8]);
+    const b = Number((await q(`INSERT INTO photo_bundles (sheet_id, tab_name, status, source) VALUES ($1, $2, 'confirmed', 'ai') RETURNING id`, [SHEET, tab])).rows[0].id);
     for (let i = 0; i < bundlePhotos; i++) {
       const f = fid('pb');
       await q(`INSERT INTO photo_review_files (file_id, source, mime_type) VALUES ($1, 'test', 'image/jpeg')`, [f]);
-      await q(`INSERT INTO photo_items (file_id, sheet_id, tab_name, bundle_id) VALUES ($1, $2, $3, $4)`, [f, SHEET, TAB, b]);
+      await q(`INSERT INTO photo_items (file_id, sheet_id, tab_name, bundle_id) VALUES ($1, $2, $3, $4)`, [f, SHEET, tab, b]);
     }
-    const a = Number((await q(`INSERT INTO photo_assignments (bundle_id, sheet_id, tab_name, row_index, order_submission_id, reviewed_at) VALUES ($1, $2, $3, $4, $5, ${submitted ? 'NOW()' : 'NULL'}) RETURNING id`, [b, SHEET, TAB, row, os])).rows[0].id);
-    for (let i = 0; i < captures; i++) await addCapture(row);
+    const a = Number((await q(`INSERT INTO photo_assignments (bundle_id, sheet_id, tab_name, row_index, order_submission_id, reviewed_at) VALUES ($1, $2, $3, $4, $5, ${submitted ? 'NOW()' : 'NULL'}) RETURNING id`, [b, SHEET, tab, row, os])).rows[0].id);
+    for (let i = 0; i < captures; i++) await addCapture(row, tab);
     return { os, bundleId: b, assignmentId: a };
   }
-  async function addCapture(row) { const f = fid('cap'); await q(`INSERT INTO review_submissions (sheet_id, tab_name, row_index, reviewer_name, file_id, slot_key) VALUES ($1, $2, $3, '가짜', $4, 'review')`, [SHEET, TAB, row, f]); return f; }
+  async function addCapture(row, tab = TAB) { const f = fid('cap'); await q(`INSERT INTO review_submissions (sheet_id, tab_name, row_index, reviewer_name, file_id, slot_key) VALUES ($1, $2, $3, '가짜', $4, 'review')`, [SHEET, tab, row, f]); return f; }
   const reset = async () => { for (const tb of ['photo_use_checks', 'photo_assignments', 'photo_row_states', 'photo_items', 'photo_bundles', 'reviewer_participations', 'review_index', 'order_submissions', 'review_submissions']) await q(`DELETE FROM ${tb}`).catch(() => {}); };
   const rowOf = async asg => (await q(`SELECT * FROM photo_use_checks WHERE assignment_id = $1`, [asg])).rows[0];
   // 가짜 AI·드라이브·안내 — 호출 수를 센다
@@ -233,6 +233,46 @@ function grabFn(src, name) {
   m = mkDeps([none('high')]);
   await svc.checkRow(pool, T(2), m.deps);
   t('반려 중 다시 반려돼도 안내는 다시 보내지 않는다(새로 걸릴 때만)', m.calls.notify === 0 || (await rowOf(D2.assignmentId)).hold === true);
+
+  console.log('J) 코드 리뷰 반영 — 겹친 판정 · 깨진 응답 · 스윕 정체 · 이미지 교체');
+  await reset(); await mkCampaign();
+  const J1 = await mkRow(1);
+  let release; const gate = new Promise(r => { release = r; });
+  const slow = mkDeps([none('high')], { compare: async () => { await gate; return none('high'); } });
+  const p1 = svc.checkRow(pool, T(1), slow.deps);                       // 느린 쪽(스윕)
+  await new Promise(r => setTimeout(r, 50));
+  await svc.checkRow(pool, T(1), mkDeps([none('high')]).deps);          // 빠른 쪽(제출 직후)이 먼저 반려
+  const jid = Number((await rowOf(J1.assignmentId)).id);
+  await svc.resolve(pool, { checkId: jid, action: 'restore', by: '담당자' });
+  release(); const jr = await p1; row = await rowOf(J1.assignmentId);
+  t('★ 겹친 느린 판정이 직원의 [정상으로 되돌리기]를 덮어쓰지 않는다(stale · hold 해제 유지 · 처리자 유지)', jr.stale === true && row.hold === false && row.status === 'restored' && row.resolved_by === '담당자');
+  const gem = fs.readFileSync(path.join(SERVER, 'src/services/gemini.service.js'), 'utf8');
+  const nctx = { out: null }; vm.createContext(nctx); vm.runInContext(grabFn(gem, '_normalizePhotoUse') + ';out = { bad: _normalizePhotoUse({ visible: [99], certainty: "high" }, 3), neg: _normalizePhotoUse({ visible: [0, 1], certainty: "high" }, 3), none: _normalizePhotoUse({ visible: [], certainty: "high" }, 3), ok: _normalizePhotoUse({ visible: ["2", 1, 2], certainty: "high" }, 3) }', nctx);
+  t('★ 없는 사진 번호를 말한 응답은 「안 보임」이 아니라 깨진 응답(null → 다시 묻고 못 끝냄)', nctx.out.bad === null && nctx.out.neg === null);
+  t('진짜 「하나도 안 보임」(빈 목록)과 정상 번호는 그대로', nctx.out.none && nctx.out.none.visible.length === 0 && nctx.out.ok.visible.join() === '1,2');
+  // 스윕: 검사 대상이 아닌 줄(종류 제외 공고)이 100개 넘게 앞에 있어도 뒤의 정상 줄에 닿는다
+  await reset();
+  await q(`DELETE FROM recruit_campaigns WHERE id = 'camp_x'`);
+  await q(`INSERT INTO recruit_campaigns (id, title, linked_sheet_id, linked_tab_name, review_type, status, photo_use, photo_wait_days, work_kind, channel) VALUES ('camp_x', 'x', $1, 'ex탭', 'photo', 'active', TRUE, 3, 'receipt', '네이버')`, [SHEET]);
+  await mkCampaign(); pb._resetCaches();
+  for (let i = 1; i <= 104; i++) await mkRow(i, { tab: 'ex탭', bundlePhotos: 1, captures: 1 });
+  await q(`UPDATE photo_assignments SET reviewed_at = NOW() - INTERVAL '3 days' WHERE tab_name = 'ex탭'`);
+  const J3 = await mkRow(1, { bundlePhotos: 1, captures: 1 });
+  svc._resetForTest();
+  m = mkDeps([some(1)]);
+  let s1 = await svc.runSweep(pool, m.deps, { limit: 20 }), s2 = await svc.runSweep(pool, m.deps, { limit: 20 });
+  row = await rowOf(J3.assignmentId);
+  t('★ 검사 대상이 아닌 줄이 한 쪽(100개)을 채워도 스윕이 다음 쪽으로 넘어가 정상 줄을 판정한다', !!row && row.status === 'pass' && (s1.judged + s2.judged) >= 1, JSON.stringify([s1, s2]));
+  // 승인된 이미지 교체(file_id 만 바뀜)도 재판정 대상
+  await reset(); await mkCampaign();
+  const J4 = await mkRow(1);
+  await svc.checkRow(pool, T(1), mkDeps([none('high')]).deps);
+  t('판정 끝난 줄은 스윕 후보가 아님', !(await svc.sweepCandidates(pool)).some(c => c.rowIndex === 1));
+  await q(`UPDATE review_submissions SET file_id = $4 WHERE sheet_id = $1 AND tab_name = $2 AND row_index = $3`, [SHEET, TAB, 1, fid('cap')]);
+  t('★ 승인된 이미지 교체(같은 행의 file_id 만 바뀜)도 스윕이 다시 찾는다', (await svc.sweepCandidates(pool)).some(c => c.rowIndex === 1));
+  await svc.checkRow(pool, T(1), mkDeps([some(1)]).deps);
+  t('교체본이 통과하면 보류가 풀린다', (await rowOf(J4.assignmentId)).hold === false);
+  t('교체 승인 경로가 승인 직후 판정을 부른다(소스 가드)', /photoUseCheck\.service'\)\.kick\(\{ sheetId: r\.sheet_id, tabName: r\.tab_name, rowIndex: r\.row_index \}\)/.test(SRC('routes/reviewEdit.routes.js')));
 
   console.log('G) 직원 [정상으로 되돌리기] · 확인 필요 → 정상/반려');
   await reset(); await mkCampaign();

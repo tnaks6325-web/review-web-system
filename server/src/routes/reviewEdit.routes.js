@@ -943,6 +943,8 @@ _handlers.reviewEditApprove = async (req, res) => {
       );
       await client.query('COMMIT');
       committed = r;
+      // 결정 516 — 승인된 이미지 교체도 새 제출: 받은 사진 사용을 다시 확인한다(응답 뒤 백그라운드 · 실패해도 승인은 그대로).
+      try { require('../services/photoUseCheck.service').kick({ sheetId: r.sheet_id, tabName: r.tab_name, rowIndex: r.row_index }); } catch (_) { /* 스윕이 이어서 본다 */ }
     } catch (e) {
       try { await client.query('ROLLBACK'); } catch (_) {}
       throw e;

@@ -1085,7 +1085,11 @@ const PHOTO_USE_PROMPT = [
 function _normalizePhotoUse(p, n) {
   if (!p || typeof p !== 'object' || !Array.isArray(p.visible)) return null;
   const seen = new Set();
-  for (const raw of p.visible) { const k = Number(raw); if (Number.isInteger(k) && k >= 1 && k <= n) seen.add(k); }
+  for (const raw of p.visible) {
+    const k = Number(raw);
+    if (!(Number.isInteger(k) && k >= 1 && k <= n)) return null;   // 없는 번호 = 깨진 응답(「안 보임」으로 접지 않는다 — 다시 묻고, 그래도면 판정 못 끝냄)
+    seen.add(k);
+  }
   const certainty = p.certainty === 'high' ? 'high' : 'low';   // 모르는 값 = low(반려로 기울지 않는다)
   return { visible: [...seen].sort((a, b) => a - b), certainty };
 }
