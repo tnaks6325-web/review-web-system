@@ -389,7 +389,8 @@ const SRCH = S('src/services/search.service.js');
 const SUB = S('src/routes/submit.routes.js');
 const RE = S('src/routes/reviewEdit.routes.js');
 t('① 리뷰어 화면 슬롯 (search.service)',
-  /effectiveCaptureSlots\([\s\S]{0,180}row\.captureSlots,[\s\S]{0,180}row\.incomeType,[\s\S]{0,180}_rtMap\.get[\s\S]{0,180}_crMap\.get/.test(SRCH));
+  /effectiveCaptureSlots\([\s\S]{0,180}row\.captureSlots,[\s\S]{0,180}row\.incomeType,[\s\S]{0,180}(?:_rtMap\.get|_rowRt\(row\))[\s\S]{0,180}_crMap\.get/.test(SRCH)
+    && /_rowRt = \(row\) =>[\s\S]{0,400}_rtMap\.get/.test(SRCH));   // ★ 결정 511 — 줄 종류는 같은 탭 맵에서 시작하고 사진 분배 기한 초과 신호만 더한다(검사 의미 불변·강화)
 t('② 제출 완료 판정 (submit.routes)',
   /requiredSlotKeys\(ctxRows\[0\]\?\.capture_slots, ctxRows\[0\]\?\.income_type, _rt, _crRequired === true\)/.test(SUB));
 t('③ 업로드 폴더 라벨 + 검수 기대값 (diag review-upload)',

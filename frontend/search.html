@@ -580,6 +580,8 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
 
       <!-- STEP 2: 리뷰 제출 -->
       <div id="step2" class="step-pane">
+        <!-- ★ 결정 511 — 포토사진 분배: 받은 사진 / 사진 준비 중 / 텍스트 리뷰 안내 카드(photo-dist-reviewer.js 가 채운다 · 비어 있으면 아무것도 안 보인다). 시안 ㉢: 「리뷰 캡처 올리기」 카드 바로 위 · 단계 카드와 같은 폭 -->
+        <div id="photoDistHost"></div>
         <div class="pane-card">
           <div class="pane-title">
             <div class="pane-num">2</div>
@@ -835,7 +837,8 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
 <script src="js/reviewer-sheet-back.js?v=20261125-review-keep"></script>
 <script src="js/layout-settle.js?v=20261208-settle"></script>
 <script src="js/masked-text.js?v=20261208-mask"></script>
-  <script src="js/search-app.js?v=20261209-rverr-mask2-cls-sdlabel-ctxhold-srchfail-ordernolabel"></script>
+  <script src="js/photo-dist-reviewer.js?v=20261221-photobundle"></script>
+  <script src="js/search-app.js?v=20261209-rverr-mask2-cls-sdlabel-ctxhold-srchfail-ordernolabel-photohost"></script>
 
 
 <!-- ══════════════════════════════════════════════════════

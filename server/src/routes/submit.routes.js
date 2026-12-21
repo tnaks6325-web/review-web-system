@@ -159,6 +159,13 @@ router.post('/review', async (req, res, next) => {
       } catch (_) { /* fail-open */ }
     }
 
+    /* ★★ 결정 511 — 포토사진 분배: 업체 사진이 아직 안 와서 「사진 준비 중」인 줄은 리뷰 제출을 받지 않는다(리뷰어 본인 제출만 —
+       직원 대행 제출은 막다른 길이 없게 통과). 기한이 지났거나(텍스트 자율리뷰로 전환) 사진이 없는 공고·스위치 꺼짐·판정 실패 = 종전 그대로(통과). */
+    if (reviewerSession) {
+      const _pb = await require('../services/photoBundle.service').submitBlock(pool, { sheetId, tabName, rowIndex });
+      if (_pb.blocked) return res.status(409).json({ ok: false, retryable: true, code: 'photo_waiting', error: _pb.error });
+    }
+
     const closedReminder = await require('../services/reviewReminder.service')
       .closedStateForTarget({ sheetId, tabName, rowIndex });
     if (closedReminder) {
@@ -246,7 +253,10 @@ router.post('/review', async (req, res, next) => {
       let wasSubmitted = ctxRows[0]?.is_submitted === true;
       // ★ 087 2차: 슬롯 파생은 리뷰타입까지 봐야 한다 — 넷 중 하나만 빠지면
       //   "슬롯은 2개인데 1장에 완료"(또는 그 반대)가 되어 제출이 깨진다.
-      const _rt = await reviewTypeForTab({ sheetId, tabName });
+      /* ★ 결정 511 — 첨부기한이 지나 「텍스트 자율리뷰」로 전환된 줄은 완료 판정도 텍스트 기준(판정은 resolveReviewType 한 곳 · 읽기 실패 = 전환 안 함). */
+      let _photoFb = false;
+      try { _photoFb = await require('../services/photoBundle.service').isTextFallback(pool, { sheetId, tabName, rowIndex: Number(rowIndex) }); } catch (_) { _photoFb = false; }
+      const _rt = require('../utils/reviewType').resolveReviewType({ campaignType: await reviewTypeForTab({ sheetId, tabName }), photoFallback: _photoFb });
       const _cashContext = require('../services/cashReceiptContext.service');
       const _crByRow = await _cashContext.cashReceiptRequirementsForRows([
         { sheetId, tabName, rowIndex: Number(rowIndex) },
@@ -1280,6 +1290,46 @@ router.post('/receipt/image', async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+});
+
+/* ═══ ★★ 결정 511 — 포토사진 분배: 리뷰어가 받은 사진 보기·저장 ═══
+   POST /api/submit/photo-bundle  { sheetId, tabName, rowIndex } → { ok, state:'off'|'assigned'|'waiting'|'expired', count?, daysLeft?, … }
+   POST /api/submit/photo-image   { sheetId, tabName, rowIndex, no, thumb? } → 사진 바이트(본인 줄에 배정된 묶음의 N번째만)
+   ★ 본인 확인 = 리뷰어 세션 + 정지 확인 + 줄 소유 확인(리뷰 제출과 같은 도우미). ★★ 무인증 통로(drive/image·guide-image)·엣지로는 절대 내주지 않는다
+   (photo_review_files = 거절 목록 · 결정 352·420) — 파일 번호는 응답에 싣지 않고, 배정 밖 = 404(드라이브 읽기 0), 조회 실패 = 503(fail-closed), 캐시 금지.
+   ★ 상태 읽기 실패는 `off`(카드 없음 · 제출 안 막음)로 접는다 — 리뷰어를 막지 않는다(fail-open). */
+async function _photoCtx(req, res) {
+  const b = req.body || {};
+  const sheetId = String(b.sheetId || ''), tabName = String(b.tabName || ''), rowIndex = parseInt(b.rowIndex, 10);
+  if (!sheetId || !tabName || !Number.isInteger(rowIndex)) { res.status(400).json({ ok: false, error: '줄 정보가 필요합니다.' }); return null; }
+  let session = null;
+  try { session = verifyReviewerSession(req.headers['x-reviewer-token']); } catch (_) { session = null; }
+  if (!session || !session.ownerReviewerId) { res.status(401).json({ ok: false, code: 'REVIEWER_AUTH_REQUIRED', error: '리뷰어 로그인을 다시 확인해주세요.' }); return null; }
+  if (await assertReviewerActive(req, res, { ownerReviewerId: session.ownerReviewerId })) return null;
+  const owns = await require('../services/reviewerTargetOwnership.service').ownsReviewerTarget({ session, sheetId, tabName, rowIndex });
+  if (!owns) { res.status(403).json({ ok: false, code: 'PHOTO_TARGET_FORBIDDEN', error: '이 구매양식의 사진을 볼 권한이 없습니다.' }); return null; }
+  return { sheetId, tabName, rowIndex };
+}
+router.post('/photo-bundle', async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const t = await _photoCtx(req, res); if (!t) return;
+    const st = await require('../services/photoBundle.service').rowState(pool, t);
+    return res.json({ ok: true, ...st });
+  } catch (err) { next(err); }
+});
+router.post('/photo-image', async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'private, no-store');
+    const t = await _photoCtx(req, res); if (!t) return;
+    const svc = require('../services/photoBundle.service');
+    let fileId = null;
+    try { fileId = await svc.assignedFileId(pool, t, parseInt((req.body || {}).no, 10) || 1); }
+    catch (e) { logger.warn(`[submit/photo-image] 배정 조회 실패 — 내주지 않음(fail-closed): ${e.message}`); return res.status(503).json({ ok: false, error: '잠시 뒤 다시 시도해 주세요.' }); }
+    if (!fileId) return res.status(404).send('not found');   // 배정 밖 = 드라이브 읽기 0
+    try { await svc.sendPhoto(res, fileId, { thumb: (req.body || {}).thumb === true, download: (req.body || {}).download === true, name: `photo-${parseInt((req.body || {}).no, 10) || 1}.jpg` }); }
+    catch (e) { logger.warn(`[submit/photo-image] 사진 읽기 실패: ${e.message}`); if (!res.headersSent) res.status(502).json({ ok: false, error: '사진을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.' }); }
+  } catch (err) { next(err); }
 });
 
 /* ═══ ★★ 결정 492 — 리뷰 링크 제출(영수증리뷰·예약리뷰의 리뷰 단계) ═══
