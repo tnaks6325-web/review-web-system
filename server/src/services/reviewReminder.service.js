@@ -301,6 +301,9 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
     const tSheet = target ? String(target.sheetId || '') : null;
     const tTab = target ? String(target.tabName || '') : null;
     const tRows = target ? (target.rowIndexes || []).map(Number).filter(Number.isInteger) : null;
+    /* ★★ 결정 511 — 「사진 준비 중」인 줄(업체 사진이 아직 안 와서 기다리는 중)은 독촉 후보에서 뺀다. 사전 필터(SQL)라 LIMIT 를 채워 굶기지 않는다.
+       스위치 꺼짐·판정 실패 = 빈 조건(종전 그대로). 리뷰 마감일·미작성 종결 계산은 그대로 둔다. */
+    const photoExclude = await require('./photoBundle.service').reminderExcludeSql(db, 'ri');
     const { rows } = await db.query(`
       SELECT ri.id AS "reviewIndexId", ri.sheet_id AS "sheetId", ri.tab_name AS "tabName",
              ri.row_index AS "rowIndex", ri.reviewer_name AS "reviewerName",
@@ -350,6 +353,7 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
                ELSE COALESCE(clk.start_at, ord.submitted_at) >= NOW() - ($2::int * INTERVAL '1 day') END)
          AND ($2::int IS NULL OR clk.basis = '${reviewClockStart.DEFAULT_BASIS}' OR clk.start_at IS NULL OR clk.start_at <= NOW())
          AND ($3::text IS NULL OR (ri.sheet_id = $3 AND ri.tab_name = $4 AND ri.row_index = ANY($5::int[])))
+         ${photoExclude}
          AND COALESCE(s.review_status, 'pending') = 'pending'
          AND NOT EXISTS (SELECT 1 FROM review_closed_targets closed
            WHERE closed.sheet_id=ri.sheet_id AND closed.tab_name=ri.tab_name AND closed.row_index=ri.row_index)
@@ -567,6 +571,7 @@ function createReviewReminderService({ db = pool, provider = solapi } = {}) {
     if (await closedStateForTarget(row)) return { sent: false, reason: 'closed_before_send' };
     if (await require('./reviewObligation.service').isFulfilled(row,db)) return {sent:false,reason:'fulfilled_before_send'};
     if (!await require('./reviewObligation.service').canRemind(row,db)) return {sent:false,reason:'review_not_pending_before_send'};
+    if (await require('./photoBundle.service').isWaitingForPhotos(db, row)) return { sent: false, reason: 'photo_waiting_before_send' };   // ★ 결정 511 — 최종 게이트(수동 발송 포함)
     const cancelled = await db.query(`SELECT 1 FROM order_submissions WHERE id=$1 AND deleted_at IS NOT NULL`, [row.orderSubmissionId]);
     if (cancelled.rows.length) return { sent: false, reason: 'cancelled_before_send' };
     const finalDue = reminderNo === 3 ? _addKstDaysEnd(now, config.finalGraceDays) : null;

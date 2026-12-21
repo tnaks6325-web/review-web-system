@@ -1002,7 +1002,69 @@ async function readReceiptPhoto(base64Data, mimeType = 'image/jpeg', opts = {}) 
   throw Object.assign(new Error('AI 응답 모양이 올바르지 않습니다.'), { code: 'bad_json' });
 }
 
+/**
+ * 결정 NNN(포토사진 분배) — 업체가 보낸 사진을 「같은 배경」끼리 묶는다(한 호출에 여러 장).
+ *   입력 photos = [{ base64, mime }](호출부가 이미 줄여 보낸다) → 출력 { groups:[{ photos:[번호…], confidence }], ungrouped:[번호…] }
+ *   번호는 1부터(입력 순서). 번호 → 파일 번호 대응은 호출부가 한다(모델은 파일 번호를 모른다).
+ *   ★ 결과는 언제나 「제안」. 못 끝내면(미설정·시간 초과·깨진 응답) throw — 호출부가 「묶음 없음(전부 미분류)」으로 접는다.
+ *   ★ 확신이 없을 때는 「같은 묶음」쪽으로 기울인다 — 같은 배경이 두 사람에게 가는 것(틀린 쪼갬)이 한 사람이 여러 배경을 받는 것(틀린 합침)보다 나쁘다.
+ */
+const PHOTO_GROUP_PROMPT = [
+  '아래는 한 상품의 업체 제공 사진들입니다. 각 사진 앞에는 [사진 N] 번호표가 있습니다.',
+  '사진을 「같은 배경」끼리 묶어 주세요. 같은 배경 = 같은 장소·같은 바닥/벽/탁자/소품 배치에서 찍은 사진입니다.',
+  '- 상품 각도·확대·구도가 달라도 배경(장소·바닥·벽·탁자·조명 분위기)이 같으면 같은 묶음입니다.',
+  '- 상품이 같아도 배경이 다르면 다른 묶음입니다.',
+  '- 배경이 거의 안 보이는 사진(상품만 크게 찍음)은 같은 장면의 다른 사진과 색·질감이 이어지면 그 묶음에, 판단이 안 되면 같은 묶음 쪽으로 기울여 주세요(같은 배경을 두 묶음으로 쪼개는 것이 가장 나쁩니다).',
+  '- 모든 사진은 정확히 한 묶음에만 넣고, 혼자인 사진은 사진 1장짜리 묶음으로 두세요.',
+  '- confidence 는 그 묶음이 정말 같은 배경이라는 확신(0~1).',
+  '반드시 JSON 만: {"groups":[{"photos":[1,3,7],"confidence":0.9}],"ungrouped":[]}',
+  'ungrouped 에는 사진이 열리지 않거나 전혀 판단할 수 없는 번호만 넣습니다.',
+].join('\n');
+function _normalizePhotoGroups(p, n) {
+  if (!p || typeof p !== 'object' || !Array.isArray(p.groups)) return null;
+  const seen = new Set();
+  const groups = [];
+  for (const g of p.groups) {
+    const arr = Array.isArray(g) ? g : (g && Array.isArray(g.photos) ? g.photos : null);
+    if (!arr) return null;
+    const ids = [];
+    for (const raw of arr) {
+      const k = Number(raw);
+      if (!Number.isInteger(k) || k < 1 || k > n || seen.has(k)) continue;   // 범위 밖·중복은 버린다(앞 묶음 우선)
+      seen.add(k); ids.push(k);
+    }
+    if (!ids.length) continue;
+    const c = Number(g && g.confidence);
+    groups.push({ photos: ids.sort((a, b) => a - b), confidence: Number.isFinite(c) ? Math.max(0, Math.min(1, c)) : null });
+  }
+  const ungrouped = [];
+  for (let k = 1; k <= n; k++) if (!seen.has(k)) ungrouped.push(k);   // 빠진 번호 = 미분류(묶음에 억지로 넣지 않는다)
+  return { groups, ungrouped };
+}
+async function groupPhotosByBackground(photos, opts = {}) {
+  if (!_initGemini()) throw Object.assign(new Error('Gemini API가 설정되지 않았습니다.'), { code: 'gemini_unconfigured' });
+  const list = Array.isArray(photos) ? photos : [];
+  if (list.length < 1) return { groups: [], ungrouped: [] };
+  const parts = [{ text: PHOTO_GROUP_PROMPT }];   // ★ override 경로(contents)는 글 부품도 {text} 모양이어야 한다(문자열이면 400)
+  list.forEach((ph, i) => {
+    parts.push({ text: `[사진 ${i + 1}]` });
+    parts.push({ inlineData: { data: String(ph.base64 || '').replace(/^data:image\/[a-z0-9.+-]+;base64,/i, ''), mimeType: ph.mime || 'image/jpeg' } });
+  });
+  const override = { maxOutputTokens: 4096 };
+  // 실측(결정 511): thinkingLevel 'low' 가 'minimal' 보다 틀린 쪼갬 5.4% → 0%(틀린 합침은 1.5% → 3.9%) — 합침이 더 안전한 쪽이라 'low'
+  if (/^gemini-([3-9]|\d{2,})/.test(MODEL_NAME)) override.thinkingConfig = { thinkingLevel: opts.thinkingLevel || 'low' };
+  for (let ask = 0; ask < 2; ask++) {
+    const { text } = await _runModel(parts, 'photo_group', override, { timeoutMs: opts.timeoutMs || 60000, maxAttempts: opts.maxAttempts || 2, systemInstruction: opts.systemInstruction });
+    try {
+      const p = _normalizePhotoGroups(JSON.parse(String(text || '').replace(/```json\s*/g, '').replace(/```\s*/g, '').trim()), list.length);
+      if (p) return p;
+    } catch (_) { /* 깨진 응답 — 한 번 더 묻는다 */ }
+  }
+  throw Object.assign(new Error('AI 응답 모양이 올바르지 않습니다.'), { code: 'bad_json' });
+}
+
 module.exports = {
+  groupPhotosByBackground,
   generateStructuredJson,
   readBookingCapture,
   readReceiptPhoto,
@@ -1014,5 +1076,5 @@ module.exports = {
   suggestShortProductName,
   analyzeErrorAgents,
   getGeminiStatus,
-  _test: { _roadAddressOnly, _normalizeExtractedPayment, EXTRACT_PROMPT, EXTRACT_CACHE_VERSION },
+  _test: { _normalizePhotoGroups, PHOTO_GROUP_PROMPT, _roadAddressOnly, _normalizeExtractedPayment, EXTRACT_PROMPT, EXTRACT_CACHE_VERSION },
 };

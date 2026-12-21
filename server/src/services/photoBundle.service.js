@@ -1,0 +1,621 @@
+/**
+ * photoBundle.service.js — 일반 리뷰작업 포토사진 자동 분배 1단계 (결정 511 · migration 247).
+ *
+ * 흐름: 직원이 사진을 올린다(공고 진행 중에도 · 작업당 300장) → AI 가 「같은 배경」끼리 묶어 **제안**한다(백그라운드) →
+ *       직원이 옮기기·합치기·나누기 뒤 **확정** → 확정된 묶음만 리뷰어에게 나간다.
+ *       포토리뷰 줄의 리뷰어가 「리뷰를 쓸 차례」가 되면 남은 확정 묶음을 **하나** 받는다. 없으면 첨부기한만큼 「사진 준비 중」.
+ *
+ * ★★ 「리뷰를 쓸 차례」 = 코드에 이미 있는 그 상태(결정 371) — 리뷰어 홈 카드 「리뷰 미제출」:
+ *      reviewer_participations.lifecycle_status='active' · review_obligation_status='pending'(reviewObligation 의 같은 표) +
+ *      연결 주문이 작업표에 반영됨(mirror_status='written') + 리뷰 미제출(review_index.is_submitted=false). 새 판정을 세우지 않는다.
+ *      (순차진행 `turn_starts_at` = 구매 차례와 이름만 같다 — 코드에서 `photoEligibleAt` 으로만 부른다.)
+ * ★★ 배정 = 읽는 순간(리뷰어 화면 · 제출) + 묶음이 확정되는 순간 기다리던 줄에게 **기다린 순서대로**(eligible_at ↑ · 줄 번호 ↑).
+ *      근거: ① 구매양식 반영(핫패스)에 쓰기를 더하지 않는다 ② 화면을 안 여는 사람에게 묶음이 묶이지 않는다 ③ 확정 순간 FIFO 가
+ *      「먼저 기다린 사람이 먼저」를 지킨다(열어 보는 순서로 새치기 불가 — 읽는 순간의 배정도 같은 FIFO 를 먼저 돌린다).
+ * ★★ 잠금: 탭별 어드바이저리 잠금(`photo_dist`)이 첫 잠금 → 묶음 행 `FOR UPDATE SKIP LOCKED` → 배정 INSERT. 부분 유일 색인이 마지막 방어.
+ *      작업표 줄·공고 행·탭 잠금(`sheetless_worktable:`)을 잡지 않는다(읽기만) → 결정 439·444 의 순서와 얽히지 않는다.
+ * ★★ 돌아가는 길: 줄이 사라지거나(삭제·탈락·담당 변경) 주문이 취소되거나 미작성 종결되면 배정은 **읽을 때** 정리된다(쓰기 훅 0) —
+ *      단 `reviewed_at`(리뷰 제출 완료 트랜잭션 안에서 새김)이 있으면 돌리지 않는다.
+ * ★★ fail 방향: 스위치 읽기 실패 · 표 없음 · 판정 오류 = **종전 동작**(기다림·잠금·표시 0 — 리뷰어를 막지 않는다).
+ *      사진 보기 통로는 반대(fail-closed): 조회 실패 503 · 배정 밖 404 · 드라이브 읽기 0.
+ * ★ 스위치: app_settings.photo_distribution = {"mode":"off"}(재배포 없음 · 10초 캐시) · 비상 env PHOTO_DISTRIBUTION_OFF=1. 기본 켜짐.
+ *      공고에 「업체제공 이미지 사용」(photo_use)이 꺼져 있으면(기본) 종전과 완전히 같다 — 사진을 처음 올리면 자동으로 켜진다.
+ */
+'use strict';
+
+const { logger } = require('../utils/logger');
+
+const MAX_PHOTOS_PER_WORK = 300;
+const MAX_WAIT_DAYS = 7;
+const DEFAULT_WAIT_DAYS = 2;
+const SETTING_KEY = 'photo_distribution';
+const SWITCH_CACHE_MS = 10 * 1000;
+const CAMP_CACHE_MS = 10 * 1000;
+const GROUP_CHUNK = 40;
+const GROUP_STALE_MS = 6 * 60 * 1000;
+const DAY_MS = 86400000;
+const PHOTO_MIME = /^image\/(?:jpe?g|png|webp|heic|heif)$/i;
+
+function _pool() { return require('../db/pool'); }
+
+/* ── 스위치 ─────────────────────────────────────────────────────────────── */
+let _swCache = null;
+function parseSwitch(raw) {
+  let v; try { v = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (_) { return true; }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return true;
+  return String(v.mode || '').trim().toLowerCase() !== 'off';
+}
+/** @returns {Promise<boolean>} 켜짐 여부 — 읽기 실패 = 꺼짐(종전 동작 · 캐시하지 않음) */
+async function distributionEnabled(db, { now = Date.now(), env = process.env } = {}) {
+  if (String(env.PHOTO_DISTRIBUTION_OFF || '').trim() === '1') return false;
+  if (_swCache && now - _swCache.at < SWITCH_CACHE_MS) return _swCache.on;
+  try {
+    const { rows } = await (db || _pool()).query('SELECT value FROM app_settings WHERE key = $1 LIMIT 1', [SETTING_KEY]);
+    const on = rows.length ? parseSwitch(rows[0].value) : true;
+    _swCache = { at: now, on };
+    return on;
+  } catch (_) { return false; }
+}
+function _resetCaches() { _swCache = null; _campCache.clear(); }
+
+/* ── 트랜잭션 · 잠금 ─────────────────────────────────────────────────────── */
+async function _tx(db, fn) {
+  const client = await (db || _pool()).connect();
+  try {
+    await client.query('BEGIN');
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (e) {
+    try { await client.query('ROLLBACK'); } catch (_) { /* 이미 끊김 */ }
+    throw e;
+  } finally { if (client.release) client.release(); }
+}
+async function _lockTab(client, sheetId, tabName) {
+  await client.query(`SELECT pg_advisory_xact_lock(hashtext('photo_dist'), hashtext($1))`, [`${sheetId}:${tabName}`]);
+}
+
+/* ── 공고 ↔ 탭 ──────────────────────────────────────────────────────────── */
+const _campCache = new Map();   // `${sheet}|${tab}` → { at, camp }
+function _campRow(r) {
+  return r ? {
+    id: r.id, sheetId: r.linked_sheet_id, tabName: r.linked_tab_name, reviewType: r.review_type || '',
+    workKind: r.work_kind || '', channel: r.channel || '', title: r.title || '',
+    photoUse: r.photo_use === true, waitDays: Number.isInteger(Number(r.photo_wait_days)) ? Number(r.photo_wait_days) : DEFAULT_WAIT_DAYS,
+    enabledAt: r.photo_enabled_at || null, optionCount: Number(r.option_count) || 0,
+  } : null;
+}
+const _CAMP_COLS = `rc.id, rc.linked_sheet_id, rc.linked_tab_name, rc.review_type, rc.work_kind, rc.channel, rc.title,
+  rc.photo_use, rc.photo_wait_days, rc.photo_enabled_at,
+  (SELECT COUNT(*) FROM campaign_options co WHERE co.campaign_id = rc.id AND COALESCE(co.status, 'active') = 'active') AS option_count`;
+async function campaignById(db, campaignId) {
+  const { rows } = await (db || _pool()).query(`SELECT ${_CAMP_COLS} FROM recruit_campaigns rc WHERE rc.id = $1 LIMIT 1`, [String(campaignId || '')]);
+  return _campRow(rows[0]);
+}
+/** 탭에 묶인 공고(사진 사용 켜진 것 먼저) — 10초 캐시. 조회 실패는 던진다(호출부가 종전 동작으로 접는다). */
+async function campaignForTab(db, sheetId, tabName, { now = Date.now(), fresh = false } = {}) {
+  const key = `${sheetId}|${tabName}`;
+  const hit = _campCache.get(key);
+  if (!fresh && hit && now - hit.at < CAMP_CACHE_MS) return hit.camp;
+  const { rows } = await (db || _pool()).query(
+    `SELECT ${_CAMP_COLS} FROM recruit_campaigns rc
+      WHERE rc.linked_sheet_id = $1 AND rc.linked_tab_name = $2
+      ORDER BY rc.photo_use DESC, (rc.status = 'active') DESC, rc.id LIMIT 1`, [sheetId, tabName]);
+  const camp = _campRow(rows[0]);
+  if (_campCache.size > 2000) _campCache.clear();
+  _campCache.set(key, { at: now, camp });
+  return camp;
+}
+/** 첫 버전 범위 — 일반 리뷰(work_kind ''|review) · 동시진행(네이버+쿠팡) 아님 · 선택지 1개 이하 · 작업표 연결됨. 아니면 이유 문장. */
+function eligibility(camp) {
+  if (!camp) return { ok: false, code: 'no_campaign', message: '이 공고를 찾지 못했습니다.' };
+  if (!camp.sheetId || !camp.tabName) return { ok: false, code: 'not_linked', message: '작업표에 연결된 공고에서만 사진을 올릴 수 있어요.' };
+  if (camp.workKind && camp.workKind !== 'review') return { ok: false, code: 'work_kind', message: '일반 리뷰 공고에서만 사진을 나눠 줄 수 있어요(영수증·예약·블로그·Q&A 공고는 해당 없음).' };
+  if (/네이버\s*\+\s*쿠팡/.test(camp.channel)) return { ok: false, code: 'dual', message: '네이버·쿠팡 동시진행 공고는 아직 사진을 나눠 줄 수 없어요(첫 버전 제외).' };
+  if (camp.optionCount > 1) return { ok: false, code: 'multi_option', message: '선택지(옵션)가 여러 개인 공고는 아직 사진을 나눠 줄 수 없어요(첫 버전 제외).' };
+  return { ok: true };
+}
+
+/* ── 「리뷰 차례」 줄 — 단일 출처 SQL 조각 ───────────────────────────────────
+   pw_* 별칭(바깥 별칭과 겹치지 않게). 줄 = (sheet_id, tab_name, row_index). */
+const _ROW_IS_PHOTO = `(pw_rc.review_type = 'photo' OR (pw_rc.review_type = 'mixed' AND EXISTS (
+    SELECT 1 FROM jsonb_each_text(CASE WHEN jsonb_typeof(pw_ri.row_json) = 'object' THEN pw_ri.row_json ELSE '{}'::jsonb END) pw_e
+     WHERE pw_e.key ~ '리뷰[[:space:]]*옵션' AND pw_e.value ~ '(포토|사진|photo)' AND pw_e.value !~ '(혼합|믹스|mix)')))`;
+const _BASE_AT = `GREATEST(COALESCE(pw_os.sheet_written_at, pw_os.submitted_at, NOW()), COALESCE(pw_rc.photo_enabled_at, pw_os.sheet_written_at, pw_os.submitted_at, NOW()))`;
+const _LIVE_ASSIGN = (rowExpr, sheetExpr, tabExpr) => `EXISTS (SELECT 1 FROM photo_assignments pw_pa WHERE pw_pa.sheet_id = ${sheetExpr} AND pw_pa.tab_name = ${tabExpr} AND pw_pa.row_index = ${rowExpr} AND pw_pa.released_at IS NULL)`;
+const _AVAILABLE_BUNDLE = (sheetExpr, tabExpr) => `EXISTS (SELECT 1 FROM photo_bundles pw_b WHERE pw_b.sheet_id = ${sheetExpr} AND pw_b.tab_name = ${tabExpr} AND pw_b.status = 'confirmed'
+    AND EXISTS (SELECT 1 FROM photo_items pw_i WHERE pw_i.bundle_id = pw_b.id AND pw_i.deleted_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM photo_assignments pw_a2 WHERE pw_a2.bundle_id = pw_b.id AND pw_a2.released_at IS NULL))`;
+const _TURN_FROM = `FROM reviewer_participations pw_rp
+    JOIN order_submissions pw_os ON pw_os.id = pw_rp.order_submission_id AND pw_os.deleted_at IS NULL AND pw_os.mirror_status = 'written'
+    JOIN review_index pw_ri ON pw_ri.sheet_id = pw_rp.sheet_id AND pw_ri.tab_name = pw_rp.tab_name AND pw_ri.row_index = pw_rp.row_index AND pw_ri.is_submitted = FALSE
+    JOIN recruit_campaigns pw_rc ON pw_rc.linked_sheet_id = pw_rp.sheet_id AND pw_rc.linked_tab_name = pw_rp.tab_name AND pw_rc.photo_use = TRUE
+    LEFT JOIN photo_row_states pw_st ON pw_st.sheet_id = pw_rp.sheet_id AND pw_st.tab_name = pw_rp.tab_name AND pw_st.row_index = pw_rp.row_index`;
+const _TURN_WHERE = `pw_rp.lifecycle_status = 'active' AND pw_rp.review_obligation_status = 'pending' AND ${_ROW_IS_PHOTO}`;
+const _DEADLINE = `COALESCE(pw_st.deadline_at, ${_BASE_AT} + (pw_rc.photo_wait_days * INTERVAL '1 day'))`;
+
+/**
+ * 독촉·집계가 쓰는 「사진 기다리는 줄」 판정 조각(바깥 review_index 별칭 `ri`) — 사진 준비 중(배정 없음 · 기한 안 지남 · 남은 묶음 없음).
+ *  ★ 독촉 후보 SQL 의 사전 필터와 최종 게이트가 같은 조각을 쓴다(LIMIT 에서 굶지 않게). 스위치 꺼짐이면 호출부가 쓰지 않는다.
+ */
+function photoWaitingExistsSql(riAlias = 'ri') {
+  return `EXISTS (SELECT 1 ${_TURN_FROM}
+      WHERE pw_rp.sheet_id = ${riAlias}.sheet_id AND pw_rp.tab_name = ${riAlias}.tab_name AND pw_rp.row_index = ${riAlias}.row_index
+        AND ${_TURN_WHERE}
+        AND NOT ${_LIVE_ASSIGN(`${riAlias}.row_index`, `${riAlias}.sheet_id`, `${riAlias}.tab_name`)}
+        AND NOW() < ${_DEADLINE}
+        AND NOT ${_AVAILABLE_BUNDLE(`${riAlias}.sheet_id`, `${riAlias}.tab_name`)})`;
+}
+/** 독촉 후보 SQL 에 끼우는 조건 문자열 — 스위치 꺼짐·읽기 실패 = 빈 조건(종전 그대로). */
+async function reminderExcludeSql(db, riAlias = 'ri') {
+  try { return (await distributionEnabled(db)) ? ` AND NOT ${photoWaitingExistsSql(riAlias)} ` : ''; } catch (_) { return ''; }
+}
+/** 한 줄이 지금 「사진 준비 중」인가(독촉 최종 게이트). 조회 실패 = false(종전 동작). */
+async function isWaitingForPhotos(db, { sheetId, tabName, rowIndex }) {
+  try {
+    if (!(await distributionEnabled(db))) return false;
+    const { rows } = await (db || _pool()).query(
+      `SELECT ${photoWaitingExistsSql('ri')} AS w FROM review_index ri WHERE ri.sheet_id = $1 AND ri.tab_name = $2 AND ri.row_index = $3 LIMIT 1`,
+      [sheetId, tabName, rowIndex]);
+    return !!(rows[0] && rows[0].w === true);
+  } catch (e) { logger.warn(`[photoBundle] 대기 판정 실패 → 종전 동작: ${e.message}`); return false; }
+}
+
+/* ── 배정 ─────────────────────────────────────────────────────────────────── */
+async function _releaseStale(client, sheetId, tabName) {
+  const r = await client.query(
+    `UPDATE photo_assignments a SET released_at = NOW(), release_reason = 'row_closed'
+      WHERE a.sheet_id = $1 AND a.tab_name = $2 AND a.released_at IS NULL AND a.reviewed_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM reviewer_participations rp
+              JOIN order_submissions os ON os.id = rp.order_submission_id AND os.deleted_at IS NULL
+             WHERE rp.sheet_id = a.sheet_id AND rp.tab_name = a.tab_name AND rp.row_index = a.row_index
+               AND rp.lifecycle_status = 'active' AND rp.review_obligation_status IN ('pending', 'fulfilled')
+               AND (a.order_submission_id IS NULL OR os.id::text = a.order_submission_id))`, [sheetId, tabName]);
+  return r.rowCount || 0;
+}
+/** 리뷰 차례가 된 줄의 첫 기록(그 순간의 첨부기한을 복사) — 이미 있으면 그대로. */
+async function _recordStates(client, camp) {
+  await client.query(
+    `INSERT INTO photo_row_states (sheet_id, tab_name, row_index, eligible_at, wait_days, deadline_at)
+     SELECT pw_rp.sheet_id, pw_rp.tab_name, pw_rp.row_index, ${_BASE_AT}, pw_rc.photo_wait_days, ${_BASE_AT} + (pw_rc.photo_wait_days * INTERVAL '1 day')
+       ${_TURN_FROM}
+      WHERE pw_rp.sheet_id = $1 AND pw_rp.tab_name = $2 AND pw_rc.id = $3 AND ${_TURN_WHERE} AND pw_st.row_index IS NULL
+     ON CONFLICT (sheet_id, tab_name, row_index) DO NOTHING`, [camp.sheetId, camp.tabName, camp.id]);
+}
+/**
+ * 남은 확정 묶음을 기다린 순서대로 주인 없는 줄에 하나씩. 호출부가 잠금을 이미 잡았어도 다시 잡는다(같은 트랜잭션 안 재진입).
+ * @param forceRow 이 줄은 기한이 지났어도 후보에 넣는다(리뷰어가 막 연 줄 — 묶음이 남아 있으면 받는 것이 맞다)
+ * @returns {Promise<{assigned:Array<{rowIndex:number,bundleId:number}>, released:number}>}
+ */
+async function distributeInTx(client, camp, { forceRow = null, now = new Date() } = {}) {
+  await _lockTab(client, camp.sheetId, camp.tabName);
+  const released = await _releaseStale(client, camp.sheetId, camp.tabName);
+  await _recordStates(client, camp);
+  const { rows: cand } = await client.query(
+    `SELECT pw_rp.row_index, pw_rp.order_submission_id::text AS os_id, COALESCE(pw_st.eligible_at, ${_BASE_AT}) AS eligible_at, ${_DEADLINE} AS deadline_at
+       ${_TURN_FROM}
+      WHERE pw_rp.sheet_id = $1 AND pw_rp.tab_name = $2 AND pw_rc.id = $3 AND ${_TURN_WHERE}
+        AND NOT ${_LIVE_ASSIGN('pw_rp.row_index', 'pw_rp.sheet_id', 'pw_rp.tab_name')}
+      ORDER BY COALESCE(pw_st.eligible_at, ${_BASE_AT}), pw_rp.row_index`, [camp.sheetId, camp.tabName, camp.id]);
+  const nowMs = now.getTime();
+  const wanted = cand.filter(r => (forceRow != null && Number(r.row_index) === Number(forceRow)) || new Date(r.deadline_at).getTime() > nowMs);
+  if (!wanted.length) return { assigned: [], released };
+  const { rows: bundles } = await client.query(
+    `SELECT b.id FROM photo_bundles b
+      WHERE b.sheet_id = $1 AND b.tab_name = $2 AND b.status = 'confirmed'
+        AND EXISTS (SELECT 1 FROM photo_items i WHERE i.bundle_id = b.id AND i.deleted_at IS NULL)
+        AND NOT EXISTS (SELECT 1 FROM photo_assignments a WHERE a.bundle_id = b.id AND a.released_at IS NULL)
+      ORDER BY b.id LIMIT $3 FOR UPDATE OF b SKIP LOCKED`, [camp.sheetId, camp.tabName, wanted.length]);
+  // forceRow 가 맨 뒤에 있어도 FIFO 는 지킨다 — 앞사람이 먼저 받고 남은 것이 forceRow 에게 간다
+  const assigned = [];
+  for (let k = 0; k < bundles.length && k < wanted.length; k++) {
+    const w = wanted[k];
+    const ins = await client.query(
+      `INSERT INTO photo_assignments (bundle_id, sheet_id, tab_name, row_index, order_submission_id)
+       VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`, [bundles[k].id, camp.sheetId, camp.tabName, w.row_index, w.os_id]);
+    if (ins.rowCount) assigned.push({ rowIndex: Number(w.row_index), bundleId: Number(bundles[k].id) });
+  }
+  return { assigned, released };
+}
+
+/* ── 리뷰어: 한 줄의 사진 상태 ───────────────────────────────────────────── */
+function _daysLeft(deadlineAt, now) {
+  const ms = new Date(deadlineAt).getTime() - now.getTime();
+  return ms > 0 ? Math.max(1, Math.ceil(ms / DAY_MS)) : 0;
+}
+/**
+ * 리뷰어 화면·제출이 읽는 상태. state: off(종전 — 카드 없음) | assigned | waiting | expired
+ *  ★ 읽는 순간 배정한다(앞사람 FIFO 먼저). 어떤 오류도 off 로 접는다(리뷰어를 막지 않는다 — fail-open).
+ */
+async function rowState(db, { sheetId, tabName, rowIndex }, { now = new Date(), assign = true } = {}) {
+  const off = { state: 'off' };
+  try {
+    if (!sheetId || !tabName || !Number.isInteger(Number(rowIndex))) return off;
+    if (!(await distributionEnabled(db, { now: now.getTime() }))) return off;
+    const camp = await campaignForTab(db, sheetId, tabName, { now: now.getTime() });
+    if (!camp || !camp.photoUse || !eligibility(camp).ok) return off;
+    const row = Number(rowIndex);
+    return await _tx(db, async (client) => {
+      if (assign) await distributeInTx(client, camp, { forceRow: row, now });
+      const { rows: a } = await client.query(
+        `SELECT a.id, a.bundle_id, a.reviewed_at,
+                (SELECT COUNT(*) + 1 FROM photo_bundles x WHERE x.sheet_id = a.sheet_id AND x.tab_name = a.tab_name AND x.id < a.bundle_id)::int AS bundle_no
+           FROM photo_assignments a WHERE a.sheet_id = $1 AND a.tab_name = $2 AND a.row_index = $3 AND a.released_at IS NULL LIMIT 1`, [sheetId, tabName, row]);
+      if (a[0]) {
+        const { rows: it } = await client.query(
+          `SELECT id FROM photo_items WHERE bundle_id = $1 AND deleted_at IS NULL ORDER BY id`, [a[0].bundle_id]);
+        return { state: 'assigned', bundleNo: a[0].bundle_no, count: it.length, reviewed: !!a[0].reviewed_at };
+      }
+      const { rows: t } = await client.query(
+        `SELECT ${_DEADLINE} AS deadline_at, COALESCE(pw_st.wait_days, pw_rc.photo_wait_days) AS wait_days
+           ${_TURN_FROM} WHERE pw_rp.sheet_id = $1 AND pw_rp.tab_name = $2 AND pw_rp.row_index = $3 AND pw_rc.id = $4 AND ${_TURN_WHERE} LIMIT 1`,
+        [sheetId, tabName, row, camp.id]);
+      if (!t[0]) return off;
+      const left = _daysLeft(t[0].deadline_at, now);
+      const waitDays = Number(t[0].wait_days);
+      if (left > 0) return { state: 'waiting', daysLeft: left, waitDays, deadlineAt: new Date(t[0].deadline_at).toISOString() };
+      return { state: 'expired', waitDays };
+    });
+  } catch (e) {
+    logger.warn(`[photoBundle] 줄 상태 읽기 실패 → 종전 동작(카드 없음·제출 안 막음): ${e.message}`);
+    return off;
+  }
+}
+/** 리뷰 제출 직전 확인 — 기다리는 중이면 막을 이유를 돌려준다. 읽기 실패 = 통과. */
+async function submitBlock(db, target, opts) {
+  const s = await rowState(db, target, opts);
+  if (s.state === 'waiting') return { blocked: true, daysLeft: s.daysLeft, error: `업체 사진이 아직 도착하지 않았어요. 사진이 오면 바로 받을 수 있어요(${s.daysLeft}일 안에 오지 않으면 직접 찍은 사진으로 작성하실 수 있어요).` };
+  return { blocked: false };
+}
+/** 리뷰어가 받은 사진 한 장의 파일 번호(배정된 묶음 안에서 번호 순) — 배정 밖 = null. 조회 실패는 던진다(fail-closed). */
+async function assignedFileId(db, { sheetId, tabName, rowIndex }, no) {
+  const { rows } = await (db || _pool()).query(
+    `SELECT i.file_id FROM photo_assignments a JOIN photo_items i ON i.bundle_id = a.bundle_id AND i.deleted_at IS NULL
+      WHERE a.sheet_id = $1 AND a.tab_name = $2 AND a.row_index = $3 AND a.released_at IS NULL
+      ORDER BY i.id OFFSET $4 LIMIT 1`, [sheetId, tabName, rowIndex, Math.max(0, Number(no) - 1)]);
+  return rows[0] ? rows[0].file_id : null;
+}
+/** 리뷰 제출 완료 트랜잭션 안에서 「리뷰 냄」 표시 — 이 표시가 있으면 묶음은 돌아가지 않는다. 실패해도 리뷰 완료는 유지(격리). */
+async function markPhotoReviewedInTx(client, { sheetId, tabName, rowIndex } = {}) {
+  const n = parseInt(rowIndex, 10);
+  if (!sheetId || !tabName || !Number.isInteger(n)) return 0;
+  const q = client || _pool();
+  const sp = !!(client && typeof client.release === 'function');
+  try {
+    if (sp) await q.query('SAVEPOINT photo_reviewed');
+    const r = await q.query(`UPDATE photo_assignments SET reviewed_at = NOW() WHERE sheet_id = $1 AND tab_name = $2 AND row_index = $3 AND released_at IS NULL AND reviewed_at IS NULL`, [sheetId, tabName, n]);
+    if (sp) await q.query('RELEASE SAVEPOINT photo_reviewed');
+    return r.rowCount || 0;
+  } catch (e) {
+    if (sp) { try { await q.query('ROLLBACK TO SAVEPOINT photo_reviewed'); await q.query('RELEASE SAVEPOINT photo_reviewed'); } catch (_) { /* 바깥이 정리 */ } }
+    if (!/relation .*photo_assignments.* does not exist/i.test(String(e.message))) logger.warn(`[photoBundle] 리뷰 낸 묶음 표시 실패(리뷰 완료는 그대로) tab=${tabName} row=${n}: ${e.message}`);
+    return 0;
+  }
+}
+
+/* ── 직원: 올리기 · 설정 ─────────────────────────────────────────────────── */
+async function registerUpload(db, camp, { fileId, mimeType, by }) {
+  if (!fileId || !PHOTO_MIME.test(String(mimeType || ''))) throw Object.assign(new Error('사진(이미지 파일)만 올릴 수 있습니다.'), { code: 'bad_mime', status: 400 });
+  return _tx(db, async (client) => {
+    await _lockTab(client, camp.sheetId, camp.tabName);
+    const { rows: c } = await client.query(`SELECT COUNT(*)::int AS n FROM photo_items WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL`, [camp.sheetId, camp.tabName]);
+    if (c[0].n >= MAX_PHOTOS_PER_WORK) throw Object.assign(new Error(`한 작업에 사진은 ${MAX_PHOTOS_PER_WORK}장까지 올릴 수 있어요.`), { code: 'photo_limit', status: 409 });
+    // ★ 주소(번호)를 돌려주기 전에 비공개 목록에 먼저 적는다(결정 352·420 — 같은 트랜잭션 안에서 사진 줄과 함께)
+    await client.query(`INSERT INTO photo_review_files (file_id, source, mime_type, created_by) VALUES ($1, 'upload:staff', $2, $3) ON CONFLICT (file_id) DO NOTHING`, [fileId, mimeType, String(by || '').slice(0, 80)]);
+    const { rows } = await client.query(`INSERT INTO photo_items (file_id, sheet_id, tab_name, created_by) VALUES ($1, $2, $3, $4) RETURNING id`, [fileId, camp.sheetId, camp.tabName, String(by || '').slice(0, 80)]);
+    // 처음 올리면 「업체제공 이미지 사용」이 자동으로 켜진다(켜진 시각 기록 — 켜기 전에 이미 차례가 된 줄은 이 시각부터 기다림을 센다)
+    if (!camp.photoUse) await client.query(`UPDATE recruit_campaigns SET photo_use = TRUE, photo_enabled_at = COALESCE(photo_enabled_at, NOW()) WHERE id = $1`, [camp.id]);
+    _campCache.delete(`${camp.sheetId}|${camp.tabName}`);
+    return { itemId: Number(rows[0].id), count: c[0].n + 1 };
+  });
+}
+async function photoCount(db, camp) {
+  const { rows } = await (db || _pool()).query(`SELECT COUNT(*)::int AS n FROM photo_items WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL`, [camp.sheetId, camp.tabName]);
+  return rows[0].n;
+}
+function normalizeWaitDays(v) {
+  if (v === undefined || v === null || v === '') return { value: null };
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 0 || n > MAX_WAIT_DAYS) return { error: `업체제공 이미지 첨부기한은 0~${MAX_WAIT_DAYS}일로 정해 주세요.` };
+  return { value: n };
+}
+/** 공고 설정 저장(사용 켜기·첨부기한). 기한이 바뀌면 지금 기다리는 줄의 옛 값을 먼저 굳힌다(이미 기다리는 사람은 처음 값 유지). */
+async function saveSettings(db, camp, { photoUse, waitDays }) {
+  const wd = normalizeWaitDays(waitDays);
+  if (wd.error) throw Object.assign(new Error(wd.error), { code: 'bad_wait_days', status: 400 });
+  return _tx(db, async (client) => {
+    await _lockTab(client, camp.sheetId, camp.tabName);
+    if (wd.value !== null && wd.value !== camp.waitDays) await _recordStates(client, camp);   // 옛 값으로 먼저 굳힌 뒤 바꾼다
+    const use = photoUse === undefined || photoUse === null ? null : photoUse === true;
+    await client.query(
+      `UPDATE recruit_campaigns SET photo_use = COALESCE($2::boolean, photo_use), photo_wait_days = COALESCE($3::integer, photo_wait_days),
+              photo_enabled_at = CASE WHEN $2::boolean IS TRUE AND NOT photo_use THEN NOW() ELSE photo_enabled_at END WHERE id = $1`, [camp.id, use, wd.value]);
+    _campCache.delete(`${camp.sheetId}|${camp.tabName}`);
+    return { photoUse: use === null ? camp.photoUse : use, waitDays: wd.value === null ? camp.waitDays : wd.value };
+  });
+}
+
+/* ── 직원: 묶음 보기 · 옮기기 · 합치기 · 확정 ─────────────────────────────── */
+async function overview(db, camp) {
+  const q = (s, p) => (db || _pool()).query(s, p);
+  const [{ rows: bundles }, { rows: items }, { rows: assigns }, { rows: batch }] = await Promise.all([
+    q(`SELECT id, status, source, ai_conf FROM photo_bundles WHERE sheet_id = $1 AND tab_name = $2 ORDER BY id`, [camp.sheetId, camp.tabName]),
+    q(`SELECT id, bundle_id, low_conf FROM photo_items WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL ORDER BY id`, [camp.sheetId, camp.tabName]),
+    q(`SELECT bundle_id, row_index, reviewed_at FROM photo_assignments WHERE sheet_id = $1 AND tab_name = $2 AND released_at IS NULL`, [camp.sheetId, camp.tabName]),
+    q(`SELECT id, status, photo_count, group_count, error_code, started_at, finished_at FROM photo_batches WHERE sheet_id = $1 AND tab_name = $2 ORDER BY id DESC LIMIT 1`, [camp.sheetId, camp.tabName]),
+  ]);
+  const byBundle = new Map(); const unclassified = [];
+  for (const it of items) {
+    if (it.bundle_id == null) { unclassified.push({ id: Number(it.id), lowConf: it.low_conf }); continue; }
+    (byBundle.get(String(it.bundle_id)) || byBundle.set(String(it.bundle_id), []).get(String(it.bundle_id))).push({ id: Number(it.id), lowConf: it.low_conf });
+  }
+  const asg = new Map(assigns.map(a => [String(a.bundle_id), a]));
+  const list = []; let no = 0;
+  for (const b of bundles) {
+    const ph = byBundle.get(String(b.id)) || [];
+    no++;
+    if (!ph.length) continue;   // 빈 묶음은 보여 주지 않는다(번호는 유지)
+    const a = asg.get(String(b.id));
+    list.push({ id: Number(b.id), no, status: b.status, source: b.source, photos: ph,
+      assignment: a ? { rowIndex: Number(a.row_index), reviewed: !!a.reviewed_at } : null });
+  }
+  const confirmedFree = list.filter(b => b.status === 'confirmed' && !b.assignment).length;
+  let grouping = batch[0] ? { id: Number(batch[0].id), status: batch[0].status, error: batch[0].error_code || null } : null;
+  if (grouping && grouping.status === 'running' && Date.now() - new Date(batch[0].started_at).getTime() > GROUP_STALE_MS) grouping = { ...grouping, status: 'failed', error: 'stale' };
+  return {
+    settings: { photoUse: camp.photoUse, waitDays: camp.waitDays }, limit: MAX_PHOTOS_PER_WORK,
+    bundles: list, unclassified, grouping,
+    counts: { bundles: list.length, free: confirmedFree, assigned: list.filter(b => b.assignment && !b.assignment.reviewed).length,
+      used: list.filter(b => b.assignment && b.assignment.reviewed).length, draft: list.filter(b => b.status !== 'confirmed').length,
+      photos: items.length, unclassified: unclassified.length },
+  };
+}
+function _fail(code, message, status = 409) { return Object.assign(new Error(message), { code, status }); }
+const LOCK_MSG = '이미 리뷰어에게 보인 묶음이라 사진을 빼거나 옮길 수 없어요.';
+
+async function _assignedBundleIds(client, camp, ids) {
+  if (!ids.length) return new Set();
+  const { rows } = await client.query(`SELECT bundle_id FROM photo_assignments WHERE sheet_id = $1 AND tab_name = $2 AND released_at IS NULL AND bundle_id = ANY($3::bigint[])`, [camp.sheetId, camp.tabName, ids]);
+  return new Set(rows.map(r => String(r.bundle_id)));
+}
+async function _dropEmptyBundles(client, camp) {
+  await client.query(`DELETE FROM photo_bundles b WHERE b.sheet_id = $1 AND b.tab_name = $2
+      AND NOT EXISTS (SELECT 1 FROM photo_items i WHERE i.bundle_id = b.id AND i.deleted_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM photo_assignments a WHERE a.bundle_id = b.id AND a.released_at IS NULL)`, [camp.sheetId, camp.tabName]);
+}
+/** 사진 옮기기 — toBundleId 가 null/'new' = 새 묶음으로 빼기 · 'none' = 묶음 밖(미분류)으로. 이미 배정된 묶음은 보내는 쪽도 받는 쪽도 안 된다. */
+async function movePhotos(db, camp, { itemIds, toBundleId }, by) {
+  const ids = [...new Set((itemIds || []).map(Number).filter(Number.isInteger))];
+  if (!ids.length) throw _fail('no_items', '옮길 사진을 골라 주세요.', 400);
+  return _tx(db, async (client) => {
+    await _lockTab(client, camp.sheetId, camp.tabName);
+    const { rows: its } = await client.query(`SELECT id, bundle_id FROM photo_items WHERE id = ANY($1::bigint[]) AND sheet_id = $2 AND tab_name = $3 AND deleted_at IS NULL FOR UPDATE`, [ids, camp.sheetId, camp.tabName]);
+    if (its.length !== ids.length) throw _fail('item_gone', '사진이 바뀌었어요. 화면을 새로고침해 주세요.');
+    const from = [...new Set(its.map(i => i.bundle_id).filter(v => v != null).map(Number))];
+    let target = null;
+    if (toBundleId !== null && toBundleId !== undefined && toBundleId !== 'new' && toBundleId !== 'none') {
+      target = Number(toBundleId);
+      const { rows: b } = await client.query(`SELECT id, status FROM photo_bundles WHERE id = $1 AND sheet_id = $2 AND tab_name = $3 FOR UPDATE`, [target, camp.sheetId, camp.tabName]);
+      if (!b[0]) throw _fail('bundle_gone', '묶음이 바뀌었어요. 화면을 새로고침해 주세요.');
+    }
+    // ★ 서버가 다시 읽어 거절한다(화면 표시는 편의일 뿐) — 이미 배정된 묶음은 사진이 들어오지도 나가지도 못한다
+    const locked = await _assignedBundleIds(client, camp, target == null ? from : [...from, target]);
+    if (locked.size) throw _fail('bundle_locked', LOCK_MSG);
+    if (toBundleId === 'none') {
+      await client.query(`UPDATE photo_items SET bundle_id = NULL, low_conf = FALSE WHERE id = ANY($1::bigint[])`, [ids]);
+    } else {
+      if (target == null) {
+        const nb = await client.query(`INSERT INTO photo_bundles (sheet_id, tab_name, status, source) VALUES ($1, $2, 'proposed', 'manual') RETURNING id`, [camp.sheetId, camp.tabName]);
+        target = Number(nb.rows[0].id);
+      }
+      await client.query(`UPDATE photo_items SET bundle_id = $1, low_conf = FALSE WHERE id = ANY($2::bigint[])`, [target, ids]);
+    }
+    await _dropEmptyBundles(client, camp);
+    return { moved: ids.length, bundleId: target };
+  });
+}
+/** 묶음 합치기 — 가장 앞 번호 묶음으로. 확정은 전부 확정이었을 때만 유지(섞이면 확정 전). */
+async function mergeBundles(db, camp, bundleIds) {
+  const ids = [...new Set((bundleIds || []).map(Number).filter(Number.isInteger))].sort((a, b) => a - b);
+  if (ids.length < 2) throw _fail('need_two', '합칠 묶음을 두 개 이상 골라 주세요.', 400);
+  return _tx(db, async (client) => {
+    await _lockTab(client, camp.sheetId, camp.tabName);
+    const { rows: bs } = await client.query(`SELECT id, status FROM photo_bundles WHERE id = ANY($1::bigint[]) AND sheet_id = $2 AND tab_name = $3 ORDER BY id FOR UPDATE`, [ids, camp.sheetId, camp.tabName]);
+    if (bs.length !== ids.length) throw _fail('bundle_gone', '묶음이 바뀌었어요. 화면을 새로고침해 주세요.');
+    if ((await _assignedBundleIds(client, camp, ids)).size) throw _fail('bundle_locked', LOCK_MSG);
+    const keep = Number(bs[0].id);
+    await client.query(`UPDATE photo_items SET bundle_id = $1 WHERE bundle_id = ANY($2::bigint[]) AND deleted_at IS NULL`, [keep, ids]);
+    const allConfirmed = bs.every(b => b.status === 'confirmed');
+    await client.query(`UPDATE photo_bundles SET status = $2, updated_at = NOW() WHERE id = $1`, [keep, allConfirmed ? 'confirmed' : 'proposed']);
+    await _dropEmptyBundles(client, camp);
+    return { bundleId: keep };
+  });
+}
+/** 확정 — 확정 직후 기다리던 줄에게 같은 트랜잭션 안에서 순서대로 나눈다(확정과 배정 사이에 새치기 불가). */
+async function confirmBundles(db, camp, { bundleIds, all }, by) {
+  const want = all === true ? null : [...new Set((bundleIds || []).map(Number).filter(Number.isInteger))];
+  if (want !== null && !want.length) throw _fail('no_bundles', '확정할 묶음을 골라 주세요.', 400);
+  return _tx(db, async (client) => {
+    await _lockTab(client, camp.sheetId, camp.tabName);
+    const r = await client.query(
+      `UPDATE photo_bundles b SET status = 'confirmed', confirmed_by = $4, confirmed_at = NOW(), updated_at = NOW()
+        WHERE b.sheet_id = $1 AND b.tab_name = $2 AND b.status = 'proposed' AND ($3::bigint[] IS NULL OR b.id = ANY($3::bigint[]))
+          AND EXISTS (SELECT 1 FROM photo_items i WHERE i.bundle_id = b.id AND i.deleted_at IS NULL)`, [camp.sheetId, camp.tabName, want, String(by || '').slice(0, 80)]);
+    const dist = r.rowCount ? await distributeInTx(client, camp, {}) : { assigned: [], released: 0 };
+    return { confirmed: r.rowCount || 0, assigned: dist.assigned.length };
+  });
+}
+async function deletePhotos(db, camp, itemIds) {
+  const ids = [...new Set((itemIds || []).map(Number).filter(Number.isInteger))];
+  if (!ids.length) throw _fail('no_items', '지울 사진을 골라 주세요.', 400);
+  return _tx(db, async (client) => {
+    await _lockTab(client, camp.sheetId, camp.tabName);
+    const { rows: its } = await client.query(`SELECT id, bundle_id FROM photo_items WHERE id = ANY($1::bigint[]) AND sheet_id = $2 AND tab_name = $3 AND deleted_at IS NULL FOR UPDATE`, [ids, camp.sheetId, camp.tabName]);
+    if (its.length !== ids.length) throw _fail('item_gone', '사진이 바뀌었어요. 화면을 새로고침해 주세요.');
+    const from = [...new Set(its.map(i => i.bundle_id).filter(v => v != null).map(Number))];
+    if ((await _assignedBundleIds(client, camp, from)).size) throw _fail('bundle_locked', LOCK_MSG);
+    await client.query(`UPDATE photo_items SET deleted_at = NOW(), bundle_id = NULL WHERE id = ANY($1::bigint[])`, [ids]);
+    await _dropEmptyBundles(client, camp);
+    return { deleted: ids.length };
+  });
+}
+/** 직원 사진 보기 — 이 공고 작업의 사진만(파일 번호 비노출 · 항목 번호로 찾음). */
+async function itemFileId(db, camp, itemId) {
+  const { rows } = await (db || _pool()).query(`SELECT file_id FROM photo_items WHERE id = $1 AND sheet_id = $2 AND tab_name = $3 AND deleted_at IS NULL LIMIT 1`, [Number(itemId), camp.sheetId, camp.tabName]);
+  return rows[0] ? rows[0].file_id : null;
+}
+
+/* ── 작업표: 줄 상태 · 알림 칩 ───────────────────────────────────────────── */
+async function tabStatus(db, sheetId, tabName, { now = new Date() } = {}) {
+  const none = { enabled: false, rows: {}, counts: { waiting: 0, shortage: 0, unassigned: 0 } };
+  try {
+    if (!(await distributionEnabled(db, { now: now.getTime() }))) return none;
+    const camp = await campaignForTab(db, sheetId, tabName, { now: now.getTime() });
+    if (!camp || !camp.photoUse || !eligibility(camp).ok) return none;
+    const q = (s, p) => (db || _pool()).query(s, p);
+    const [{ rows: turn }, { rows: asg }, { rows: free }, { rows: nos }] = await Promise.all([
+      q(`SELECT pw_rp.row_index, ${_DEADLINE} AS deadline_at, pw_st.row_index IS NOT NULL AS has_state, COALESCE(pw_st.eligible_at, ${_BASE_AT}) AS eligible_at
+           ${_TURN_FROM} WHERE pw_rp.sheet_id = $1 AND pw_rp.tab_name = $2 AND pw_rc.id = $3 AND ${_TURN_WHERE}`, [sheetId, tabName, camp.id]),
+      q(`SELECT row_index, bundle_id, reviewed_at FROM photo_assignments WHERE sheet_id = $1 AND tab_name = $2 AND released_at IS NULL`, [sheetId, tabName]),
+      q(`SELECT COUNT(*)::int AS n FROM photo_bundles b WHERE b.sheet_id = $1 AND b.tab_name = $2 AND b.status = 'confirmed'
+           AND EXISTS (SELECT 1 FROM photo_items i WHERE i.bundle_id = b.id AND i.deleted_at IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM photo_assignments a WHERE a.bundle_id = b.id AND a.released_at IS NULL)`, [sheetId, tabName]),
+      q(`SELECT id FROM photo_bundles WHERE sheet_id = $1 AND tab_name = $2 ORDER BY id`, [sheetId, tabName]),
+    ]);
+    const noOf = new Map(nos.map((r, i) => [String(r.id), i + 1]));
+    const rows = {}; let waiting = 0, unassigned = 0;
+    const asgRows = new Set(asg.map(a => Number(a.row_index)));
+    for (const a of asg) rows[a.row_index] = { state: 'assigned', bundleNo: noOf.get(String(a.bundle_id)) || null, reviewed: !!a.reviewed_at };
+    for (const t of turn) {
+      const r = Number(t.row_index);
+      if (asgRows.has(r)) continue;
+      const left = _daysLeft(t.deadline_at, now);
+      if (left > 0) { waiting++; rows[r] = { state: 'waiting', daysLeft: left }; }
+      else { unassigned++; rows[r] = { state: 'expired' }; }
+    }
+    return { enabled: true, rows, counts: { waiting, shortage: Math.max(0, waiting - free[0].n), unassigned } };
+  } catch (e) {
+    logger.warn(`[photoBundle] 작업표 사진 상태 읽기 실패 → 표시 없음: ${e.message}`);
+    return none;
+  }
+}
+
+/* ── AI 묶기(백그라운드) ───────────────────────────────────────────────── */
+const _running = new Set();
+/** 묶기 시작 — 이미 도는 것이 있으면(6분 안) 그것을 돌려준다. 응답은 즉시, 일은 뒤에서. */
+async function startGrouping(db, camp, { runner, ...deps } = {}) {
+  const batch = await _tx(db, async (client) => {
+    await _lockTab(client, camp.sheetId, camp.tabName);
+    const { rows: cur } = await client.query(`SELECT id, started_at FROM photo_batches WHERE sheet_id = $1 AND tab_name = $2 AND status = 'running' ORDER BY id DESC LIMIT 1`, [camp.sheetId, camp.tabName]);
+    if (cur[0] && Date.now() - new Date(cur[0].started_at).getTime() < GROUP_STALE_MS) return { id: Number(cur[0].id), already: true };
+    if (cur[0]) await client.query(`UPDATE photo_batches SET status = 'failed', error_code = 'stale', finished_at = NOW() WHERE id = $1`, [cur[0].id]);
+    const { rows: n } = await client.query(`SELECT COUNT(*)::int AS n FROM photo_items WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL AND bundle_id IS NULL`, [camp.sheetId, camp.tabName]);
+    if (!n[0].n) return { id: null, empty: true };
+    const ins = await client.query(`INSERT INTO photo_batches (sheet_id, tab_name, status, photo_count) VALUES ($1, $2, 'running', $3) RETURNING id`, [camp.sheetId, camp.tabName, n[0].n]);
+    return { id: Number(ins.rows[0].id), already: false };
+  });
+  if (batch.id && !batch.already) {
+    const go = () => runGrouping(db, camp, batch.id, deps).catch(e => logger.warn(`[photoBundle] 묶기 작업 실패(기록됨): ${e.message}`));
+    if (runner) runner(go); else setImmediate(go);
+  }
+  return batch;
+}
+async function _finishBatch(db, id, status, groups, errorCode) {
+  await (db || _pool()).query(`UPDATE photo_batches SET status = $2, group_count = $3, error_code = $4, finished_at = NOW() WHERE id = $1`, [id, status, groups || 0, errorCode || null]);
+}
+/**
+ * 묶기 본체 — 묶음이 없는 사진을 받아 줄여서 AI 에 보내고 「제안」 묶음을 만든다.
+ *  ★ 못 끝내면(AI 없음·시간 초과·깨진 응답) 묶음 0 · 전부 미분류 그대로(자동 확정 0 · 한 장씩 묶음으로 접지 않는다 — 같은 배경이 둘에게 갈 수 있다).
+ *  deps(시험용 주입): fetchBytes(fileId) → {buffer,mime} · shrink(buffer,mime) → {base64,mime} · group(photos) → {groups,ungrouped}
+ */
+async function runGrouping(db, camp, batchId, deps = {}) {
+  if (_running.has(`${camp.sheetId}|${camp.tabName}`)) return;
+  _running.add(`${camp.sheetId}|${camp.tabName}`);
+  try {
+    const { rows: items } = await (db || _pool()).query(`SELECT id, file_id FROM photo_items WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL AND bundle_id IS NULL ORDER BY id`, [camp.sheetId, camp.tabName]);
+    const fetchBytes = deps.fetchBytes || (async (fid) => { const f = await require('./drive.service').downloadFile(fid); return { buffer: f.buffer, mime: f.mimeType }; });
+    const shrink = deps.shrink || _shrink;
+    const groupFn = deps.group || ((photos) => require('./gemini.service').groupPhotosByBackground(photos));
+    const loaded = [];
+    let next = 0;
+    const worker = async () => {
+      while (next < items.length) {
+        const it = items[next++];
+        try { const f = await fetchBytes(it.file_id); const s = await shrink(f.buffer, f.mime); if (s) loaded.push({ id: Number(it.id), ...s }); } catch (_) { /* 못 연 사진은 미분류로 남는다 */ }
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, worker));
+    loaded.sort((a, b) => a.id - b.id);
+    if (!loaded.length) { await _finishBatch(db, batchId, 'failed', 0, 'no_readable_photo'); return; }
+    const found = [];   // { ids:[itemId], conf }
+    for (let i = 0; i < loaded.length; i += GROUP_CHUNK) {
+      const chunk = loaded.slice(i, i + GROUP_CHUNK);
+      const out = await groupFn(chunk.map(c => ({ base64: c.base64, mime: c.mime })));
+      for (const g of out.groups || []) found.push({ ids: g.photos.map(n => chunk[n - 1].id), conf: g.confidence });
+    }
+    if (loaded.length > GROUP_CHUNK && found.length > 1 && found.length <= GROUP_CHUNK) {
+      // 조각마다 따로 묶였으니 묶음 대표 사진끼리 한 번 더 합쳐 본다(실패하면 합치지 않음 — 직원이 합친다)
+      try {
+        const byId = new Map(loaded.map(l => [l.id, l]));
+        const out = await groupFn(found.map(f => { const r = byId.get(f.ids[0]); return { base64: r.base64, mime: r.mime }; }));
+        const merged = [];
+        for (const g of out.groups || []) merged.push({ ids: g.photos.flatMap(n => found[n - 1].ids), conf: Math.min(...g.photos.map(n => found[n - 1].conf ?? 1), g.confidence ?? 1) });
+        const seen = new Set(merged.flatMap(m => m.ids));
+        for (const f of found) if (!f.ids.every(id => seen.has(id))) merged.push(f);
+        if (merged.length) { found.length = 0; found.push(...merged); }
+      } catch (_) { /* 합치기 실패 — 조각 그대로 */ }
+    }
+    const made = await _tx(db, async (client) => {
+      await _lockTab(client, camp.sheetId, camp.tabName);
+      let n = 0;
+      for (const g of found) {
+        // 그 사이 직원이 옮겼거나 지운 사진은 건드리지 않는다(묶음 없는 사진만)
+        const { rows: ok } = await client.query(`SELECT id FROM photo_items WHERE id = ANY($1::bigint[]) AND bundle_id IS NULL AND deleted_at IS NULL FOR UPDATE`, [g.ids]);
+        if (!ok.length) continue;
+        const nb = await client.query(`INSERT INTO photo_bundles (sheet_id, tab_name, status, source, ai_conf) VALUES ($1, $2, 'proposed', 'ai', $3) RETURNING id`, [camp.sheetId, camp.tabName, g.conf]);
+        await client.query(`UPDATE photo_items SET bundle_id = $1, low_conf = $3 WHERE id = ANY($2::bigint[])`, [nb.rows[0].id, ok.map(o => o.id), g.conf != null && g.conf < 0.7]);
+        n++;
+      }
+      return n;
+    });
+    await _finishBatch(db, batchId, 'done', made, null);
+  } catch (e) {
+    await _finishBatch(db, batchId, 'failed', 0, String((e && (e.code || e.name)) || 'error').slice(0, 60)).catch(() => {});
+    throw e;
+  } finally { _running.delete(`${camp.sheetId}|${camp.tabName}`); }
+}
+async function _shrink(buffer, mime) {
+  try {
+    const sharp = require('sharp');
+    const out = await sharp(buffer).rotate().resize(768, 768, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 70 }).toBuffer();
+    return { base64: out.toString('base64'), mime: 'image/jpeg' };
+  } catch (_) {
+    if (/^image\/(jpe?g|png|webp)$/i.test(String(mime || '')) && buffer.length < 1500000) return { base64: buffer.toString('base64'), mime };
+    return null;   // 열 수 없는 사진(HEIC 등)은 미분류로 남긴다
+  }
+}
+
+/* ── 사진 내주기(비공개 통로) ───────────────────────────────────────────── */
+/** 파일을 내준다 — 캐시 금지 · 파일 번호 비노출. thumb 이면 긴 변 640px 로 줄여서(실패하면 원본). */
+async function sendPhoto(res, fileId, { thumb = false, download = false, name = 'photo' } = {}) {
+  const f = await require('./drive.service').downloadFile(fileId);
+  let buf = f.buffer, mime = /^image\//i.test(f.mimeType || '') ? f.mimeType : 'image/jpeg';
+  if (thumb) {
+    try { buf = await require('sharp')(buf).rotate().resize(640, 640, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 78 }).toBuffer(); mime = 'image/jpeg'; } catch (_) { /* 원본 */ }
+  }
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Content-Type', mime);
+  if (download) res.set('Content-Disposition', `attachment; filename="${encodeURIComponent(name)}"`);
+  res.send(buf);
+}
+
+module.exports = {
+  MAX_PHOTOS_PER_WORK, MAX_WAIT_DAYS, DEFAULT_WAIT_DAYS, PHOTO_MIME,
+  distributionEnabled, parseSwitch, campaignById, campaignForTab, eligibility,
+  photoWaitingExistsSql, reminderExcludeSql, isWaitingForPhotos,
+  distributeInTx, rowState, submitBlock, assignedFileId, markPhotoReviewedInTx,
+  registerUpload, photoCount, normalizeWaitDays, saveSettings,
+  overview, movePhotos, mergeBundles, confirmBundles, deletePhotos, itemFileId,
+  tabStatus, startGrouping, runGrouping, sendPhoto,
+  _resetCaches,
+};
