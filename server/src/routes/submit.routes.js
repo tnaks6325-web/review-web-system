@@ -30,6 +30,8 @@ const blogPurchaseDate = require('../utils/blogPurchaseDate');   // ★ 결정 5
 const { workKindForTab } = require('../services/workKindContext.service');
 const { isBlogKind } = require('../utils/workKind');
 const { isPostUrl, POST_URL_HINT } = require('../utils/blogPostUrl');
+const blogDelivery = require('../services/blogDelivery.service');   // ★ 결정 512 — 블로그 「받았어요」·포스팅일 기록·포스팅 제출 게이트
+const { BLOG_PURCHASE_SLOT } = require('../utils/captureSlots');   // ★ 결정 512 — 블로그 「구매평 캡처」 칸(필수)
 
 // ═══════════════════════════════════════════════════════════
 // 한국 실명 판별 유틸리티
@@ -108,6 +110,47 @@ function _dualReviewRequiredBody() {
   return { ok: false, retryable: false, code: 'dual_review_upload_required',
     error: '네이버·쿠팡 동시진행 작업은 구매처별 리뷰 제출 화면으로 내야 해요. 화면을 새로고침해주세요.' };
 }
+/* ═══ POST /api/submit/blog-delivered — 블로그체험단 「받았어요」 (결정 512 · migration 248) ═══
+   블로거가 상품을 받은 날을 서버 시각으로 한 번만 남긴다(= 빠른 포스팅 추가금의 배송 완료일). 되돌리기·고치기·날짜 입력 없음(본문 날짜는 받지 않는다).
+   · 리뷰어 본인 줄만(로그인 토큰 + 소유 확인 — 포스팅 제출과 같은 문) · 정지 리뷰어·마감된 작업은 막는다
+   · 구매양식이 확정되지 않은 줄(409 blog_not_purchased) · 구간표 없는 줄(409 blog_no_fast_bonus) · 이미 포스팅한 줄(409 blog_already_posted)은 쓰기 0
+   · 이미 눌렀으면 같은 시각을 돌려준다(already:true · 쓰기 0)
+   · 작업표 「배송완료일」 칸은 표시용 — 실패해도 이 응답을 바꾸지 않는다(판정은 주문의 blog_delivered_at 만 읽는다) */
+router.post('/blog-delivered', async (req, res, next) => {
+  try {
+    const { sheetId, tabName, rowIndex } = req.body || {};
+    if (!sheetId || !tabName || !rowIndex) return res.status(400).json({ ok: false, error: '필수 파라미터 누락 (sheetId, tabName, rowIndex)' });
+    const reviewerToken = req.headers['x-reviewer-token'];
+    let reviewerSession = null;
+    try { reviewerSession = reviewerToken ? verifyReviewerSession(reviewerToken) : null; }
+    catch (_) { return res.status(401).json({ ok: false, code: 'REVIEWER_AUTH_INVALID', error: '리뷰어 로그인을 다시 확인해주세요.' }); }
+    if (!reviewerSession) return res.status(401).json({ ok: false, code: 'REVIEWER_AUTH_REQUIRED', error: '리뷰어 로그인을 다시 확인해주세요.' });
+    if (await assertReviewerActive(req, res, { ownerReviewerId: reviewerSession.ownerReviewerId })) return;
+    const owns = await require('../services/reviewerTargetOwnership.service').ownsReviewerTarget({ session: reviewerSession, sheetId, tabName, rowIndex });
+    if (!owns) return res.status(403).json({ ok: false, code: 'REVIEW_SUBMIT_TARGET_FORBIDDEN', error: '이 줄의 받았어요를 누를 권한이 없습니다.' });
+    let isBlog = false;
+    try { isBlog = isBlogKind(await workKindForTab({ sheetId, tabName })); } catch (_) { isBlog = false; }
+    if (!isBlog) return res.status(409).json({ ok: false, code: 'blog_not_blog', reason: 'blog_not_blog', error: '블로그체험단에서만 쓰는 버튼이에요.' });
+    try {
+      const _rct = require('../services/reviewCompletionTransaction.service');
+      if (await _rct.isWorkFinished(pool, { sheetId, tabName })) return res.status(409).json({ ok: false, retryable: false, code: 'REVIEW_TARGET_ARCHIVED', error: _rct.FINISHED_MSG });
+    } catch (_) { /* 마감 조회 실패는 막지 않는다(포스팅 제출과 같은 fail-open) */ }
+
+    const r = await blogDelivery.markDelivered(pool, { sheetId, tabName, rowIndex });
+    if (!r.ok) return res.status(r.status).json({ ok: false, retryable: false, code: r.code, reason: r.code, error: r.error });
+    const deliveredYmd = require('../utils/blogFastBonus').kstYmd(r.deliveredAt);
+    // 표시용 작업표 칸(배송완료일) — 처음 눌렀을 때만 쓴다. 실패는 경고만(칸이 없는 옛 작업표 포함).
+    if (!r.already && deliveredYmd) {
+      try {
+        const w = await require('../services/sheetlessStatus.service')
+          .markSheetlessDeliveredDate({ sheetId, tabName, rowIndex, date: deliveredYmd, by: 'review-delivered' });
+        if (w.handled && !w.ok) logger.warn(`[submit/blog-delivered] 작업표 배송완료일 기록 실패 tab=${tabName} row=${rowIndex} reason=${w.reason}`);
+      } catch (e) { logger.warn(`[submit/blog-delivered] 작업표 배송완료일 기록 예외 tab=${tabName} row=${rowIndex}: ${e.message}`); }
+    }
+    return res.json({ ok: true, already: r.already === true, deliveredAt: new Date(r.deliveredAt).toISOString(), deliveredYmd });
+  } catch (err) { next(err); }
+});
+
 router.post('/review', async (req, res, next) => {
   try {
     const { sheetId, gid, tabName, rowIndex, submitCol, value, phone8, memo, uploadBatchId } = req.body;
@@ -190,6 +233,19 @@ router.post('/review', async (req, res, next) => {
       return res.json({ error: POST_URL_HINT, code: 'post_url_required' });
     }
 
+    /* ★★ 결정 512 — 구간표(빠른 포스팅 추가금)가 있는 신청은 **「받았어요」 전에 포스팅을 낼 수 없다**(서버 409 · 쓰기 0).
+       그래서 포스팅일 ≥ 배송 완료일이 구조로 보장된다. 구간표가 없는 신청·주문 연결이 없는 줄은 종전 그대로.
+       조회가 실패하면 막는 쪽(503 · 첨부는 다시 올리지 않아도 된다) — 모르는 채로 내보내면 그 줄은 입금 보류에 걸려 풀 길이 없다. */
+    if (_isBlog) {
+      try {
+        const _gate = await blogDelivery.postingGate(pool, { sheetId, tabName, rowIndex });
+        if (_gate.block) return res.status(_gate.status).json({ ok: false, retryable: false, code: _gate.code, reason: _gate.code, error: _gate.error });
+      } catch (gateErr) {
+        logger.warn(`[submit/review] blog 받았어요 확인 실패(제출 보류): ${gateErr.message}`);
+        return res.status(503).json({ ok: false, retryable: true, code: 'blog_delivery_check_failed', error: blogDelivery.MSG.checkFailed });
+      }
+    }
+
     /* ★★ 127(사용자 확정 2026-08-19): 블로그 결과물 = **리뷰 캡처 + 포스팅결과URL 둘 다**.
        — M4-2 의 "포스팅URL만 제출 = 완료(캡처 0장 허용)" 확정을 사용자가 뒤집었다.
        업로드(/api/image/review-upload)가 이 호출보다 먼저라 원장(review_submissions)·대표
@@ -202,7 +258,8 @@ router.post('/review', async (req, res, next) => {
           `SELECT 1 FROM review_submissions
             WHERE sheet_id = $1 AND tab_name = $2 AND row_index = $3
               AND COALESCE(slot_key, '') <> 'trashed'
-            LIMIT 1`, [sheetId, tabName, rowIndex]);
+              AND COALESCE(slot_key, '') <> $4   -- 결정 512: 구매평 캡처만 올린 것은 「포스팅 캡처」로 세지 않는다
+            LIMIT 1`, [sheetId, tabName, rowIndex, BLOG_PURCHASE_SLOT.key]);
         let hasCapture = capRows.length > 0;
         if (!hasCapture) {
           const { rows: fRows } = await pool.query(
@@ -213,6 +270,16 @@ router.post('/review', async (req, res, next) => {
         }
         if (!hasCapture) {
           return res.json({ error: '블로그체험단은 리뷰 캡처와 포스팅URL을 함께 제출해야 해요. 캡처를 먼저 첨부해주세요.', code: 'capture_required' });
+        }
+        /* ★★ 결정 512 — 구매평 캡처(필수 칸). 이미 제출 완료한 줄의 보완 제출은 다시 요구하지 않는다(옛 제출·URL 고침). 조회 결과가 비면 막지 않는다(fail-open — 위 포스팅 캡처 확인과 같다). */
+        const { rows: buyRows } = await pool.query(
+          `SELECT EXISTS (SELECT 1 FROM review_submissions
+                           WHERE sheet_id = $1 AND tab_name = $2 AND row_index = $3 AND slot_key = $4) AS "hasBuy",
+                  COALESCE((SELECT is_submitted FROM review_index
+                             WHERE sheet_id = $1 AND tab_name = $2 AND row_index = $3 LIMIT 1), FALSE) AS "done"`,
+          [sheetId, tabName, rowIndex, BLOG_PURCHASE_SLOT.key]);
+        if (buyRows[0] && buyRows[0].hasBuy !== true && buyRows[0].done !== true) {
+          return res.json({ error: '블로그체험단은 포스팅 캡처·구매평 캡처·포스팅URL을 함께 제출해야 해요. 「구매평 캡처」 칸에 구매평 화면을 첨부해주세요.', code: 'blog_purchase_review_required' });
         }
       } catch (capErr) {
         logger.warn(`[submit/review] blog 캡처 확인 실패(fail-open): ${capErr.message}`);
@@ -428,6 +495,9 @@ router.post('/review', async (req, res, next) => {
         );
         dbUpdated = result.rowCount > 0;
         if (!dbUpdated) throw Object.assign(new Error('제출 대상이 변경되었습니다.'),{code:'REVIEW_TARGET_CHANGED'});
+        /* ★ 결정 512 — 포스팅한 날을 완료와 **같은 트랜잭션**에서 서버 시각으로 새긴다(처음 한 번만 · 재제출은 처음 값을 지킨다).
+             작업표 포스팅제출일 칸(표시용 · 재제출 때 갱신)과 별개 — 입금 판정은 이 값만 읽는다. */
+        if (_isBlog) await blogDelivery.stampPostedInTx(completionClient, { sheetId, tabName, rowIndex });
         // Sheet-backed cells can lag behind this transaction. Bind web completion
         // to the current participation token; never infer it from old boolean flags.
         await completionClient.query(

@@ -13,6 +13,7 @@
   <script src="api.js"></script>
   <script src="js/drive-thumb.js"></script>
   <script src="js/campaign-cards.js?v=20261209-failtext"></script>
+  <script src="js/blog-fast-bonus.js?v=20261221-blogfast"></script>
   <script src="js/campaign-workdetail.js"></script>
   <script src="js/layout-settle.js?v=20261208-settle"></script>
   <script src="js/reviewer-sheet-back.js?v=20261128-kst-back"></script>
@@ -1167,6 +1168,12 @@ function renderPre(){
     : '지금 참여하면 ' + (c.cutoffAt ? '늦어도 ' + CampCards._fmtHM(c.closesAt) + '까지' : ttl + ' 안에') +
     ' 구매와 구매양식 제출까지 완료해야 해요. 시간이 지나 자동 취소돼도 구매양식을 제출하지 않았다면 다시 참여할 수 있어요.\n' +
     '이 공고는 상품을 직접 구매(선결제)한 뒤 리뷰비와 함께 환급받는 방식이에요.';
+  /* ★ 결정 512 — 블로그체험단 빠른 포스팅 추가금: 신청 전에 약속 금액을 말한다(신청한 시점의 표가 그 신청에 고정돼요 — 서버가 신청 때 박제).
+     문장은 공용 모듈(js/blog-fast-bonus.js)이 만든다 · 구간표가 없으면 아무 말도 하지 않는다(종전 화면 그대로). */
+  if(isBlogCampaign() && window.BlogFastBonus){
+    const _bfs = BlogFastBonus.summary(c.blog_fast_bonus);
+    if(_bfs) $('preNotice').textContent += '\n빠른 포스팅 추가금 — ' + _bfs + ' (입금할 때 원고료와 함께 드려요)';
+  }
   if($('preLockBox')) $('preLockBox').style.display = (isBookingCampaign() || isReceiptCampaign()) ? 'none' : '';   // 📅 409: 예약 공고는 위 매장 안내가 대신한다(세로 길이 줄이기) · 🧾 434 영수증도
   renderBookingPre();
   renderReceiptPre();

@@ -151,12 +151,21 @@ for (const start of ['2026-12-01', '2026-12-24', '']) for (const skip of [true, 
   orders.push({ id: 'wo_e', work_kind: '', recruit_count: 6, daily_count: 2, start_date: start, skip_weekends: skip, review_type: '포토', product_options_json: '', product_option: '빨강, 파랑' });
   orders.push({ id: 'wo_f', work_kind: '사전예약 리뷰체험단', workboard_schema_version: 2, recruit_count: 3, daily_count: 1, start_date: start, skip_weekends: skip, review_type: '포토', product_options_json: JSON.stringify([P('사전예약상품', 3, 1)]) });
 }
-const prints = [];
+const prints = [], printsBlog = [], printsOther = [];
 for (const tpl of TEMPLATES) for (const wo of orders) {
   const p = W.buildWorktablePlan({ workOrder: wo, template: tpl });
-  prints.push(crypto.createHash('sha256').update(JSON.stringify({ plan: p, sheet: planToSheetValues(p) })).digest('hex').slice(0, 16));
+  const h = crypto.createHash('sha256').update(JSON.stringify({ plan: p, sheet: planToSheetValues(p) })).digest('hex').slice(0, 16);
+  prints.push(h);
+  (/포스팅제출일/.test(JSON.stringify(p)) ? printsBlog : printsOther).push(h);   // 결정 512 — 블로그 작업표(포스팅제출일 칸이 있는 계획)만 따로 묶는다
 }
-t(`★★ 리뷰·블로그·Q&A 계획 ${prints.length}조합이 결정 407 이전과 바이트 동일`,
-  crypto.createHash('sha256').update(prints.join(',')).digest('hex') === '6c65bacbda2fe2844360ade210efad3972a366b702c53e506b2e9cd5957000e5');
+const _sha = a => crypto.createHash('sha256').update(a.join(',')).digest('hex');
+if (process.env.BFB_PLAN_DUMP === '1') { console.log('PLAN_DUMP ' + JSON.stringify({ n: prints.length, nOther: printsOther.length, nBlog: printsBlog.length, other: _sha(printsOther), blog: _sha(printsBlog), all: _sha(prints) })); process.exit(0); }
+t(`★★ 리뷰·Q&A 등 블로그가 아닌 계획 ${printsOther.length}조합이 결정 407 이전과 바이트 동일`,
+  prints.length === 72 && printsOther.length === 60 && _sha(printsOther) === '0483a4e0016c4eaa0f0e45956e798a6e3b2ded2407b1da4674fa7545434a12b8');
+/* 결정 512(2단계): 블로그 작업표에 시스템 칸 「배송완료일」이 하나 더 생긴다(포스팅제출일 곁 · 표시 전용). 종전 한 줄짜리 전체 지문은
+   「블로그가 아닌 계획 = 종전과 바이트 동일」(위 · 검사 의미 강화: 블로그 변경이 다른 종류로 새지 않음을 따로 못 박는다) + 「블로그 계획 = 새 지문」으로 쪼갰다.
+   종전 전체 지문 6c65bacb… = 비블로그 0483a4e0… + 블로그 7e50bacb…(origin/main 에서 같은 계산으로 뽑아 확인). */
+t(`★ 블로그 계획 ${printsBlog.length}조합 = 결정 512 새 지문(배송완료일 칸 추가)`,
+  printsBlog.length === 12 && _sha(printsBlog) === 'b4088cb4cb595cfd4ad7588155d261138ab201c56dd89fc7469bf5a3c0820134');
 
 console.log(`\n✅ ${pass}개 통과\n`);

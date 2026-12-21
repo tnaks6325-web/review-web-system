@@ -188,13 +188,21 @@ for (const start of ['2026-12-01', '2026-12-24', '']) for (const skip of [true, 
   orders.push({ id: 'wo_i', work_kind: '현금영수증 리뷰', income_type: '현영', workboard_schema_version: 2, recruit_count: 4, daily_count: 2, start_date: start, skip_weekends: skip, review_type: '포토', product_options_json: JSON.stringify([P('현영상품', 4, 2)]) });
   orders.push({ id: 'wo_j', work_kind: 'review', workboard_schema_version: 2, recruit_count: 3, daily_count: 1, start_date: start, skip_weekends: skip, review_type: '포토', product_options_json: JSON.stringify([P('영수증상품', 3, 1, { receipt: { receipts: [{ file_id: 'x'.repeat(25) }] } })]) });
 }
-const prints = [];
+const prints = [], printsBlog = [], printsOther = [];
 for (const tpl of TEMPLATES) for (const wo of orders) {
   const p = W.buildWorktablePlan({ workOrder: wo, template: tpl });
-  prints.push(crypto.createHash('sha256').update(JSON.stringify({ plan: p, sheet: planToSheetValues(p) })).digest('hex').slice(0, 16));
+  const h = crypto.createHash('sha256').update(JSON.stringify({ plan: p, sheet: planToSheetValues(p) })).digest('hex').slice(0, 16);
+  prints.push(h);
+  (/포스팅제출일/.test(JSON.stringify(p)) ? printsBlog : printsOther).push(h);   // 결정 512 — 블로그 작업표(포스팅제출일 칸이 있는 계획)만 따로 묶는다
 }
-t(`★★ 리뷰·블로그·Q&A·예약리뷰·현금영수증 리뷰 계획 ${prints.length}조합이 결정 420 이전과 바이트 동일`, prints.length === 180
-  && crypto.createHash('sha256').update(prints.join(',')).digest('hex') === '12ba0f7582f5985e7a8652a2f7bd509072307c7b457af54151d926190c1fe859');
+const _sha = a => crypto.createHash('sha256').update(a.join(',')).digest('hex');
+if (process.env.BFB_PLAN_DUMP === '1') { console.log('PLAN_DUMP ' + JSON.stringify({ n: prints.length, nOther: printsOther.length, nBlog: printsBlog.length, other: _sha(printsOther), blog: _sha(printsBlog), all: _sha(prints) })); process.exit(0); }
+t(`★★ 리뷰·Q&A·예약리뷰·현금영수증 리뷰 등 블로그가 아닌 계획 ${printsOther.length}조합이 결정 420 이전과 바이트 동일`, prints.length === 180 && printsOther.length === 162
+  && _sha(printsOther) === '192f9419ebe0e898d0c9443a4123b3c86492eca24ab24f61d7d1df96d4a2ffe3');
+/* 결정 512(2단계): 블로그 작업표에만 「배송완료일」 시스템 칸이 하나 더 생긴다. 종전 전체 지문 12ba0f75… = 비블로그 192f9419… + 블로그 8e909f2a…(origin/main 에서 뽑아 확인).
+   쪼개서 「블로그가 아닌 계획은 바이트 동일」을 따로 못 박는다(검사 의미 강화). */
+t(`★ 블로그 계획 ${printsBlog.length}조합 = 결정 512 새 지문(배송완료일 칸 추가)`, printsBlog.length === 18
+  && _sha(printsBlog) === 'eb45c4fe2d723d9eb96dacc55c0fc42e73660d17d8d811a303147025cddd51cd');
 
 /* ── 5) 현금영수증 격리 · 이름 충돌 ──────────────────────────────── */
 console.log('\n5) 현금영수증 격리 · 이름 충돌');

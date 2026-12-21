@@ -84,7 +84,7 @@ t('normalizePostUrl 은 앞뒤 공백만 턴다(주소 자체 미변형)', () =>
 console.log('\n2) 제출 게이트 (라우트 실제 호출)');
 
 /** submit.routes 를 스텁 pool 로 로드 — DB·시트·큐를 전부 갈아끼운다 */
-function loadSubmitRouter({ workKind, captureSlots = null, incomeType = null, hasCapture = true, queryHook = null }) {
+function loadSubmitRouter({ workKind, captureSlots = null, incomeType = null, hasCapture = true, hasBuyCapture = true, queryHook = null }) {
   const queries = [];
   const poolPath = require.resolve('../src/db/pool');
   const wkPath = require.resolve('../src/services/workKindContext.service');
@@ -105,6 +105,8 @@ function loadSubmitRouter({ workKind, captureSlots = null, incomeType = null, ha
       if (queryHook) { const result=await queryHook(String(sql),params); if(result!==undefined) return result; }
       if (/SELECT is_closed,archived_rounds,sheetless FROM tab_configs/.test(sql)) return {rows:[{is_closed:false,archived_rounds:''}],rowCount:1};
       if (/SELECT id,is_submitted,round FROM review_index/.test(sql)) return {rows:[{id:'test-index',is_submitted:false,round:null}],rowCount:1};
+      // 결정 512: 구매평 캡처(blogbuy) 확인 1쿼리 — hasBuyCapture 로 시나리오를 가른다(기본 = 있음 → 종전 시나리오 의미 불변)
+      if (/AS "hasBuy"/.test(String(sql))) return { rows: [{ hasBuy: hasBuyCapture, done: false }], rowCount: 1 };
       // 127: blog 캡처 확인 2쿼리(원장 → 대표 이미지 폴백) — hasCapture 로 시나리오를 가른다
       if (/FROM review_submissions/.test(String(sql))) {
         return hasCapture ? { rows: [{ x: 1 }], rowCount: 1 } : { rows: [], rowCount: 0 };
@@ -190,6 +192,41 @@ await ta('★★ 127: blog + URL 인데 캡처 0장 = capture_required 거부 (�
 await ta('★ 127: 리뷰체험단은 캡처 확인 쿼리 자체가 안 나간다(무회귀 — blog 전용 게이트)', async () => {
   const { queries } = await callReview({ workKind: 'review', hasCapture: false }, { ...BASE, memo: '' });
   assert.ok(!queries.some(q => /SELECT 1 FROM review_submissions/.test(q.sql)), '리뷰 경로가 blog 캡처 게이트를 탄다');
+});
+/* ═══ 결정 512 — 구매평 캡처(필수) · 받았어요 전 포스팅 게이트 ═══ */
+const _TIERS_ROW = (over = {}) => ({ rows: [{ orderId: 'ord-1', snap: [{ withinDays: 3, amount: 20000 }], deliveredAt: null, postedAt: null, ...over }], rowCount: 1 });
+await ta('★★★ 512: blog + URL + 포스팅 캡처 있음 + 구매평 캡처 없음 = blog_purchase_review_required 거부(쓰기 0)', async () => {
+  const { payload, queries } = await callReview({ workKind: 'blog', hasCapture: true, hasBuyCapture: false }, { ...BASE, memo: 'https://blog.naver.com/a/1' });
+  assert.strictEqual(payload.code, 'blog_purchase_review_required', JSON.stringify(payload));
+  assert.ok(!queries.some(q => /UPDATE review_index(?:\s+ri)?\s+SET is_submitted = TRUE/.test(q.sql)), '구매평 없는 제출이 완료로 찍혔다');
+});
+await ta('★ 512: 구매평 캡처 확인은 blog 일 때만(리뷰체험단은 그 쿼리가 안 나간다 — 무회귀)', async () => {
+  const { queries } = await callReview({ workKind: 'review' }, { ...BASE, memo: '' });
+  assert.ok(!queries.some(q => /"hasBuy"/.test(q.sql)), '리뷰 경로가 구매평 게이트를 탄다');
+  assert.ok(!queries.some(q => /blog_row_order|blog_stamp_posted/.test(q.sql)), '리뷰 경로가 블로그 받았어요 쿼리를 탄다');
+});
+await ta('★★★ 512: 구간표가 있는 줄 + 받았어요 전 = blog_delivery_required 거부(쓰기 0 · 첨부는 다시 올릴 필요 없음)', async () => {
+  const { payload, queries } = await callReview({ workKind: 'blog', hasCapture: true, queryHook: async sql => (/blog_row_order/.test(sql) ? _TIERS_ROW() : undefined) }, { ...BASE, memo: 'https://blog.naver.com/a/1' });
+  assert.strictEqual(payload.code, 'blog_delivery_required', JSON.stringify(payload));
+  assert.strictEqual(payload.reason, 'blog_delivery_required');
+  assert.ok(!queries.some(q => /UPDATE review_index(?:\s+ri)?\s+SET is_submitted = TRUE|blog_stamp_posted/.test(q.sql)), '거부인데 완료·포스팅 시각을 건드렸다');
+  assert.ok(!queries.some(q => /FROM review_submissions/.test(q.sql)), '받았어요 게이트가 캡처 확인보다 늦다(순서: 게이트 → 캡처)');
+});
+await ta('★ 512: 받았어요를 누른 줄은 통과하고 포스팅 시각이 같은 완료 트랜잭션에서 새겨진다', async () => {
+  const { payload, queries } = await callReview({ workKind: 'blog', hasCapture: true, queryHook: async sql => (/blog_row_order/.test(sql) ? _TIERS_ROW({ deliveredAt: new Date() }) : undefined) }, { ...BASE, memo: 'https://blog.naver.com/a/1' });
+  assert.strictEqual(payload.ok, true, JSON.stringify(payload));
+  const iBegin = queries.findIndex(q => /^\s*BEGIN/.test(q.sql)), iStamp = queries.findIndex(q => /blog_stamp_posted/.test(q.sql)), iCommit = queries.findIndex(q => /^\s*COMMIT/.test(q.sql));
+  assert.ok(iStamp > iBegin && iBegin >= 0 && iCommit > iStamp, `포스팅 시각 기록이 완료 트랜잭션 밖이다(begin ${iBegin} · stamp ${iStamp} · commit ${iCommit})`);
+});
+await ta('★ 512: 구간표 없는 줄(스냅샷 없음)은 받았어요 없이 종전대로 통과', async () => {
+  const { payload } = await callReview({ workKind: 'blog', hasCapture: true, queryHook: async sql => (/blog_row_order/.test(sql) ? { rows: [{ orderId: 'o', snap: null, deliveredAt: null, postedAt: null }], rowCount: 1 } : undefined) }, { ...BASE, memo: 'https://blog.naver.com/a/1' });
+  assert.strictEqual(payload.ok, true, JSON.stringify(payload));
+});
+await ta('★★ 512: 받았어요 확인 조회가 실패하면 막는다(503 · retryable · 완료 기록 없음 — 모르고 내보내면 보류 줄이 풀 길이 없다)', async () => {
+  const { payload, queries } = await callReview({ workKind: 'blog', hasCapture: true, queryHook: async sql => { if (/blog_row_order/.test(sql)) throw new Error('db down'); } }, { ...BASE, memo: 'https://blog.naver.com/a/1' });
+  assert.strictEqual(payload.code, 'blog_delivery_check_failed', JSON.stringify(payload));
+  assert.strictEqual(payload.retryable, true);
+  assert.ok(!queries.some(q => /UPDATE review_index(?:\s+ri)?\s+SET is_submitted = TRUE/.test(q.sql)));
 });
 await ta('★★ 리뷰체험단은 memo 없이도 제출된다 (무회귀 선 — 완화 아님)', async () => {
   const { payload, queries } = await callReview({ workKind: 'review' }, { ...BASE, memo: '' });

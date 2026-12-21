@@ -281,6 +281,36 @@ async function markSheetlessPostDate({ sheetId, tabName, rowIndex, date, by = 's
   return _writeCellAndRebuild(db, { sheetId, tabName, rowIndex, header, value: text, by });
 }
 
+/** 결정 512: 배송완료일(블로거가 「받았어요」를 누른 날) 자동 기록 — 포스팅제출일과 같은 규율·같은 실행부(표시 전용 · 입금 판정은 주문의 blog_delivered_at 만 읽는다).
+ *  그 작업표에 「배송완료일」 칸이 없으면(옛 블로그 작업표) `no_delivered_date_column` — 호출부는 경고만 남긴다. */
+async function markSheetlessDeliveredDate({ sheetId, tabName, rowIndex, date, by = 'system' } = {}) {
+  if (!sheetId || !tabName || !rowIndex) return { handled: false };
+  const text = String(date == null ? '' : date).trim();
+  if (!text) return { handled: false };
+
+  const db = getPool();
+  let sheetless = false;
+  try {
+    sheetless = await require('../utils/sheetlessScope').isSheetless(db, sheetId, tabName);
+  } catch (_) { return { handled: false }; }
+  if (!sheetless) return { handled: false };
+
+  let headers = [];
+  try {
+    const { rows } = await db.query(
+      `SELECT COALESCE(detected_headers, headers) AS h FROM raw_sheet_tabs
+        WHERE sheet_id = $1 AND tab_name = $2 ORDER BY mirrored_at DESC NULLS LAST LIMIT 1`,
+      [sheetId, tabName]);
+    headers = Array.isArray(rows[0] && rows[0].h) ? rows[0].h : [];
+  } catch (e) {
+    return { handled: true, ok: false, reason: 'lookup_failed', message: e.message };
+  }
+  const header = require('../utils/memoColumn').pickDeliveredDateColumnName(headers);
+  if (!header) return { handled: true, ok: false, reason: 'no_delivered_date_column' };
+
+  return _writeCellAndRebuild(db, { sheetId, tabName, rowIndex, header, value: text, by });
+}
+
 /**
  * 무시트 탭의 **구매일자 칸**에 날짜를 기록한다 (2026-08-21 · 달력 편집 창구).
  *
@@ -431,6 +461,7 @@ module.exports = {
   verifyStatusCell,
   markSheetlessMemo,
   markSheetlessPostDate,
+  markSheetlessDeliveredDate,
   markSheetlessPurchaseDate,
   markSheetlessIdentityName,
   SUBMIT_MARK,

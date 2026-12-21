@@ -199,6 +199,8 @@ async function confirmHoldInTx(client, { applicationId, campaignId, phone8, hold
                   AND ca.expires_at <= NOW() - make_interval(secs => $6)),
             review_fee_snapshot = COALESCE(os.review_fee_snapshot, ca.review_fee_snapshot),
             delivery_review_fee_mix_snapshot = COALESCE(os.delivery_review_fee_mix_snapshot, ca.delivery_review_fee_mix_snapshot),
+            -- ★ 결정 512: 블로그 빠른 포스팅 추가금 구간표(신청 때 박제)도 같은 자리에서 이관 — 이미 있는 값은 안 덮는다. 입금 계산(payment.service.blogPayoutOf)이 주문 쪽을 읽는다.
+            blog_fast_bonus_snapshot = COALESCE(os.blog_fast_bonus_snapshot, ca.blog_fast_bonus_snapshot),
             -- ★ 101: 블로그 주소도 같은 자리에서 전파(시트/작업표 '블로그URL' 칸의 출처).
             --   COALESCE = **이미 있는 값은 안 덮는다** — 관리자가 사전등록해 둔 주소가 있으면 그것이 이긴다.
             blog_url = COALESCE(NULLIF(os.blog_url, ''), ca.blog_url),
