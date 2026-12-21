@@ -34,7 +34,7 @@ function ok(name, cond, extra) { assert(cond, name + (extra ? ' — ' + extra : 
       multi_account_mode BOOLEAN DEFAULT FALSE, work_detail JSONB, work_kind TEXT DEFAULT 'blog');
     CREATE TABLE campaign_options (id SERIAL PRIMARY KEY, campaign_id TEXT, opt_key TEXT, unit_kind TEXT, product_name TEXT, recruit_total INTEGER DEFAULT 0);
     CREATE TABLE order_submissions (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), campaign_application_id INTEGER, campaign_was_late BOOLEAN DEFAULT FALSE,
-      review_fee_snapshot INTEGER, delivery_review_fee_mix_snapshot JSONB, blog_url TEXT, purchase_qty INTEGER, qty_tier_amount INTEGER,
+      review_fee_snapshot INTEGER, delivery_review_fee_mix_snapshot JSONB, blog_fast_bonus_snapshot JSONB, blog_url TEXT, purchase_qty INTEGER, qty_tier_amount INTEGER,
       deleted_at TIMESTAMPTZ, mirror_status TEXT);
     CREATE TABLE campaign_applications (
       id SERIAL PRIMARY KEY, campaign_id TEXT NOT NULL, applicant_name TEXT NOT NULL, applicant_phone TEXT DEFAULT '', phone8 TEXT, owner_phone8 TEXT,
@@ -42,7 +42,7 @@ function ok(name, cond, extra) { assert(cond, name + (extra ? ' — ' + extra : 
       applied_at TIMESTAMPTZ DEFAULT NOW(), expires_at TIMESTAMPTZ, submitted_at TIMESTAMPTZ, hold_token TEXT, option_key TEXT,
       order_submission_id UUID, late_order_id UUID, decided_at TIMESTAMPTZ, decided_by TEXT, reject_reason TEXT,
       dismissed_at TIMESTAMPTZ, dismissed_by TEXT, turn_starts_at TIMESTAMPTZ, blog_url TEXT,
-      review_fee_snapshot INTEGER, delivery_review_fee_mix_snapshot JSONB, purchase_qty INTEGER, qty_tier_amount INTEGER,
+      review_fee_snapshot INTEGER, delivery_review_fee_mix_snapshot JSONB, blog_fast_bonus_snapshot JSONB, purchase_qty INTEGER, qty_tier_amount INTEGER,
       qna_slot_id INTEGER, booking_slot_id INTEGER, receipt_pool_id INTEGER);
     CREATE UNIQUE INDEX uq_campaign_apps_active_hold ON campaign_applications (campaign_id, phone8) WHERE status IN ('applied', 'blog_pending');
   `);

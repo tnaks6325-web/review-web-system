@@ -3990,6 +3990,9 @@ function _rfApplyWorkKindUi() {
   } else if (note) note.style.display = "none";
   { const _mgRow = document.getElementById("rf_min_blog_grade_row");   // ★ 결정 508 — 「최소 블로그 등급」은 블로그 공고에서만 보인다
     if (_mgRow) { _mgRow.style.display = isBlog ? "" : "none"; if (isBlog) _rfFillBlogGradeSelect(); } }
+  { const _bfRow = document.getElementById("rf_blog_fast_bonus_row");   // ★ 결정 512 — 「빠른 포스팅 추가금」 구간표는 블로그 공고에서만 보이고, 이 공고의 리뷰비 칸 이름은 「원고료」다
+    if (_bfRow) _bfRow.style.display = isBlog ? "" : "none"; }
+  { const _fl = document.getElementById("rf_review_fee_label"); if (_fl) _fl.textContent = isBlog ? "원고료" : "리뷰비"; }
   // 결제금액 규칙(2026-12-07) — 배송비 조건·사전 협의 쿠폰은 구매하는 종류(리뷰·블로그)만: Q&A 는 구매하지 않는다(예약·영수증은 아래 _rfApplyBookingUi 가 숨긴다)
   ["rf_shipping_row", "rf_agreed_coupon_row"].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = _kind === "qna" ? "none" : ""; });
   _rfApplyBookingUi(_kind === "booking" || _kind === "receipt", _kind);   // ★ 결정 434: 영수증리뷰도 같은 칸을 숨기고 안내 카드를 보인다
@@ -4541,6 +4544,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
   _rcpWindowReset();   // ★ 결정 459 — 지난 공고의 영수증 사진 칸 상태(blob 주소 포함)가 새 공고에 남지 않게
   { const _wk = document.getElementById("rf_work_kind"); if (_wk) _wk.value = ""; _rfApplyWorkKindUi(); }   // ★ 127: 종류 초기화(기본=리뷰)
   { const _mg = document.getElementById("rf_min_blog_grade"); if (_mg) _mg.value = ""; }   // ★ 결정 508: 최소 블로그 등급 초기화(기준 없음)
+  rfBfbFill([]);   // ★ 결정 512: 지난 공고의 빠른 포스팅 추가금 구간이 새 공고에 남지 않게
   /* 저장 성공 시 버튼을 '✓ 저장됨'(비활성)으로 두고 모달을 닫으므로, 다시 열 때 되돌린다 */
   { const _sb = document.getElementById("recruitSaveBtn");
     if (_sb) { _sb.disabled = false; _sb.classList.remove("busy", "done"); _sb.innerHTML = '<i class="fas fa-save"></i> 저장'; } }
@@ -4850,6 +4854,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
         window._rfReceiptSpec = (json && json.receiptSpec && typeof json.receiptSpec === "object") ? json.receiptSpec : null;   // ★ 결정 438 — 영수증 공고 수정: 연결 오더 계약의 보기 전용 매장 안내(없으면 카드가 「불러오지 못했습니다」)
         { const _wk = document.getElementById("rf_work_kind"); if (_wk) _wk.value = (c.work_kind === "blog") ? "blog" : (c.work_kind || ""); _rfApplyWorkKindUi(); }
         { const _mg = document.getElementById("rf_min_blog_grade"); if (_mg) { _rfFillBlogGradeSelect(); _mg.value = BLOG_GRADES.indexOf(c.min_blog_grade) >= 0 ? c.min_blog_grade : ""; } }   // ★ 결정 508: 최소 블로그 등급(관리자 상세만 준다)
+        rfBfbFill(Array.isArray(c.blog_fast_bonus) ? c.blog_fast_bonus : []);   // ★ 결정 512: 빠른 포스팅 추가금 구간표(관리자 상세만 준다)
         /* 💸 086 이체 설정 복원 — 저장값 없으면 [자동] 버튼이 선택된다 */
         _rfPickTransferBank(c.transfer_bank || "");
         setV("rf_transfer_memo", c.transfer_memo || "");
@@ -6199,6 +6204,93 @@ async function campCopyApplyLink(id) {
   if (await _bgCopy(url)) showToast("신청 링크를 복사했어요 — 오픈채팅에 붙여넣으세요", "success");
   else showToast("복사하지 못했어요. 직접 복사해 주세요: " + url, "error");
 }
+/* ═══ 결정 512 — 블로그 「빠른 포스팅 추가금」 구간표 입력 ═══
+   공고에 [{withinDays:3, amount:20000}, {withinDays:5, amount:10000}] 처럼 여러 단계를 둔다(블로그 공고에서만 보인다 · 비우면 추가금 없음).
+   ★ 검증 사본 — 서버 utils/blogFastBonus.normalizeBlogFastBonus 와 같은 규칙·같은 문장(일수 1~30 정수·앞 단계보다 큼·금액 0~200000 정수·최대 3차).
+     회귀가드(blogFastBonusFront.test.js)가 이 함수와 서버를 전 조합 대조한다 — 사본을 따로 고치지 않는다. 서버가 최종 방어(쓰기 전 400). */
+const RF_BFB_MAX_TIERS = 3, RF_BFB_MIN_DAYS = 1, RF_BFB_MAX_DAYS = 30, RF_BFB_MAX_AMOUNT = 200000;
+function _rfBfbInt(v) {
+  if (typeof v === "number") return Number.isInteger(v) ? v : NaN;
+  if (typeof v === "string" && /^\d{1,9}$/.test(v.trim())) return Number(v.trim());
+  return NaN;
+}
+/** @returns {{ok:true, tiers:Array}|{ok:false, error:string}} */
+function _rfBfbNormalize(raw) {
+  if (!Array.isArray(raw)) return { ok: false, error: "빠른 포스팅 추가금 구간표를 읽지 못했어요. 구간을 다시 입력해 주세요." };
+  if (raw.length > RF_BFB_MAX_TIERS) return { ok: false, error: "빠른 포스팅 추가금은 최대 " + RF_BFB_MAX_TIERS + "차까지 둘 수 있어요." };
+  const tiers = [];
+  for (let i = 0; i < raw.length; i++) {
+    const r = raw[i];
+    if (!r || typeof r !== "object" || Array.isArray(r)) return { ok: false, error: (i + 1) + "차 구간을 읽지 못했어요. 일수와 금액을 다시 입력해 주세요." };
+    const days = _rfBfbInt(r.withinDays), amount = _rfBfbInt(r.amount);
+    if (!Number.isInteger(days) || days < RF_BFB_MIN_DAYS || days > RF_BFB_MAX_DAYS) return { ok: false, error: (i + 1) + "차 일수는 " + RF_BFB_MIN_DAYS + "~" + RF_BFB_MAX_DAYS + " 사이의 정수로 적어 주세요." };
+    if (!Number.isInteger(amount) || amount < 0 || amount > RF_BFB_MAX_AMOUNT) return { ok: false, error: (i + 1) + "차 금액은 0~" + RF_BFB_MAX_AMOUNT.toLocaleString("ko-KR") + "원 사이의 정수로 적어 주세요." };
+    if (tiers.length && days <= tiers[tiers.length - 1].withinDays) return { ok: false, error: (i + 1) + "차 일수는 앞 차보다 커야 해요(" + tiers[tiers.length - 1].withinDays + "일보다 큰 값)." };
+    tiers.push({ withinDays: days, amount });
+  }
+  return { ok: true, tiers };
+}
+function rfBfbAdd(d) {
+  const wrap = document.getElementById("rf_bfb_rows");
+  if (!wrap) return;
+  if (wrap.children.length >= RF_BFB_MAX_TIERS) { const e = document.getElementById("rf_bfb_err"); if (e) e.textContent = "빠른 포스팅 추가금은 최대 " + RF_BFB_MAX_TIERS + "차까지 둘 수 있어요."; return; }
+  const row = document.createElement("div");
+  row.className = "rf-bfb-row";
+  row.innerHTML = '<b class="rf-bfb-no"></b><span>받은 다음 날부터</span>'
+    + '<input type="number" class="rform-input rf-bfb-days" min="1" max="30" step="1" placeholder="3" aria-label="며칠 안에" oninput="rfBfbTouch()">'
+    + '<span>일 안에 포스팅하면 +</span>'
+    + '<input type="number" class="rform-input rf-bfb-amt" min="0" max="200000" step="100" placeholder="20000" aria-label="추가금(원)" oninput="rfBfbTouch()">'
+    + '<span>원</span>'
+    + '<button type="button" title="이 단계 지우기" aria-label="이 단계 지우기" onclick="rfBfbRemove(this)">✕</button>';
+  if (d && d.withinDays != null) row.querySelector(".rf-bfb-days").value = d.withinDays;
+  if (d && d.amount != null) row.querySelector(".rf-bfb-amt").value = d.amount;
+  wrap.appendChild(row);
+  rfBfbTouch();
+}
+/** 각 줄 왼쪽 「1차·2차·3차」 — 추가·삭제 뒤 위에서부터 다시 매긴다 */
+function _rfBfbNumber() {
+  document.querySelectorAll("#rf_bfb_rows .rf-bfb-row .rf-bfb-no").forEach((b, i) => { b.textContent = (i + 1) + "차"; });
+}
+function rfBfbRemove(btn) { if (btn && btn.parentNode) btn.parentNode.remove(); rfBfbTouch(); }
+function rfBfbFill(tiers) {
+  const wrap = document.getElementById("rf_bfb_rows");
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  (Array.isArray(tiers) ? tiers : []).forEach(t => rfBfbAdd(t));
+  rfBfbTouch();
+}
+/** 입력 줄 → 구간표. 일수·금액을 둘 다 비운 줄은 건너뛴다(빈 줄) · 하나만 채웠으면 오류. @returns {{ok:true,tiers}|{ok:false,error}} */
+function rfBfbRead() {
+  const wrap = document.getElementById("rf_bfb_rows");
+  if (!wrap) return { ok: true, tiers: null };   // 이 화면에 입력 칸이 없다 = 미전송(서버 유지)
+  const raw = [];
+  wrap.querySelectorAll(".rf-bfb-row").forEach(r => {
+    const d = r.querySelector(".rf-bfb-days").value, a = r.querySelector(".rf-bfb-amt").value;
+    if (String(d).trim() === "" && String(a).trim() === "") return;
+    raw.push({ withinDays: d, amount: a });
+  });
+  return _rfBfbNormalize(raw);
+}
+function rfBfbTouch() {
+  const e = document.getElementById("rf_bfb_err");
+  if (!e) return;
+  const r = rfBfbRead();
+  e.textContent = r.ok ? "" : r.error;
+  const add = document.getElementById("rf_bfb_add");
+  const n = document.querySelectorAll("#rf_bfb_rows .rf-bfb-row").length;
+  if (add) add.disabled = n >= RF_BFB_MAX_TIERS;
+  _rfBfbNumber();
+}
+
+/** 결정 512 — 구간표 한 줄 문장(서버 utils/blogFastBonus.tierSummaryKo·noticeLineKo 의 화면 사본 · 가드가 전 조합 대조). 구간이 없거나 못 읽으면 빈 글자. */
+function _rfBfbNoticeLine(tiers) {
+  const r = _rfBfbNormalize(Array.isArray(tiers) ? tiers : []);
+  if (!r.ok || !r.tiers.length) return "";
+  const parts = r.tiers.map((t, i) => (i === 0
+    ? "받은 다음 날부터 " + t.withinDays + "일 안에 포스팅하면 +" + t.amount.toLocaleString("ko-KR") + "원"
+    : t.withinDays + "일 안이면 +" + t.amount.toLocaleString("ko-KR") + "원"));
+  return "빠른 포스팅 추가금: " + parts.join(", ") + " (원고료와 함께 한 번에 입금)";
+}
 /** 모집 안내문 — 공고 값으로만 만든다(없는 값은 줄을 뺀다 · 이모지 없음). 원고료 = 공고의 리뷰비(review_fee) 칸. */
 function _campRecruitNoticeText(c, url) {
   c = c || {};
@@ -6209,6 +6301,9 @@ function _campRecruitNoticeText(c, url) {
   const L = [];
   if (title) L.push(title, "");
   L.push(fee > 0 ? `제공: 상품값 환급 + 원고료 ${fee.toLocaleString("ko-KR")}원` : "제공: 상품값 환급");
+  { /* ★ 결정 512 — 빠른 포스팅 추가금 구간표가 있으면 한 줄(없으면 줄을 빼 종전 글 그대로) · 문장 = 서버 utils/blogFastBonus.noticeLineKo 와 같다(가드가 대조) */
+    const _bfn = _rfBfbNoticeLine(c.blog_fast_bonus);
+    if (_bfn) L.push(_bfn); }
   if (total > 0) L.push(`모집 인원: ${total}명`);
   L.push("", "진행 순서",
     "1. 아래 링크에서 블로그 주소로 신청합니다.",
@@ -7225,6 +7320,14 @@ async function saveRecruitPostImpl() {
   if (!channel) { _rfSaveBlocked("구매채널을 선택해주세요."); return; }
   if (chatEnabled && !chatUrl) { _rfSaveBlocked("팀채팅방 URL을 입력해주세요."); document.getElementById("rf_chat_url").focus(); return; }
 
+  // ★ 결정 512 — 블로그 공고의 빠른 포스팅 추가금 구간이 틀렸으면 네트워크 전에 막는다(서버도 쓰기 전 400 으로 다시 막는다).
+  let _bfbTiers = null;
+  if (document.getElementById("rf_work_kind")?.value === "blog") {
+    const _bfr = rfBfbRead();
+    if (!_bfr.ok) { _rfSaveBlocked(_bfr.error); return; }
+    _bfbTiers = _bfr.tiers;
+  }
+
   const tabKey      = document.getElementById("rf_linked_tab").value || "";
   const [sid, tab]  = tabKey ? tabKey.split("||") : ["", ""];
   const tabMeta     = _recruitTabList.find(x => x.key === tabKey);
@@ -7316,6 +7419,7 @@ async function saveRecruitPostImpl() {
       if (payload.work_kind === "blog") {   // ★ 결정 508: 최소 블로그 등급 — 블로그 공고 + 입력칸이 있는 화면에서만 싣는다(미전송 = 서버 유지 · ''=기준 없음)
         const _mgEl = document.getElementById("rf_min_blog_grade");
         if (_mgEl) payload.min_blog_grade = _mgEl.value;
+        if (Array.isArray(_bfbTiers)) payload.blog_fast_bonus = _bfbTiers;   // ★ 결정 512: 입력 칸이 있는 화면에서만 싣는다(미전송 = 서버 유지 · [] = 추가금 없음으로 비움)
       }
       if (payload.work_kind === "blog" || payload.work_kind === "qna" || payload.work_kind === "booking" || payload.work_kind === "receipt") {
         payload.review_type = "";   // 별도 축 — 블로그·Q&A·네이버예약리뷰·영수증리뷰 공고에 리뷰타입을 싣지 않는다
@@ -7606,6 +7710,12 @@ async function saveRecruitPostImpl() {
     if (saved && (saved.requiredMemoWarning
         || (payload.required_delivery_memo && !(saved.data && Object.prototype.hasOwnProperty.call(saved.data, "required_delivery_memo"))))) {
       _changed.unshift("⚠ 필수 배송메세지가 저장되지 않았습니다 — 1~2분 뒤 다시 저장해주세요");
+    }
+    /* ★ 결정 512: 빠른 포스팅 추가금 — 안 저장되면 블로거가 본 약속과 다른 금액이 입금된다. 서버 경고 또는 서버가 이 칸을 모를 때(배포 시차)·저장값이 보낸 값과 다를 때 알린다. */
+    if (saved && Array.isArray(payload.blog_fast_bonus)) {
+      const _sentBfb = JSON.stringify(payload.blog_fast_bonus);
+      const _gotBfb = JSON.stringify((saved.data && Array.isArray(saved.data.blog_fast_bonus)) ? saved.data.blog_fast_bonus : []);
+      if (saved.blogFastBonusWarning || _sentBfb !== _gotBfb) _changed.unshift("⚠ 빠른 포스팅 추가금이 저장되지 않았습니다 — 1~2분 뒤 다시 저장해주세요");
     }
     /* ★ 결정 511: 업체제공 이미지 사용·첨부기한 — 공고 저장이 끝난 뒤 따로 저장한다(공고 저장 문장은 건드리지 않는다). 실패해도 공고는 저장됐으니 안내만 올린다. */
     if (typeof PhotoBundles !== "undefined" && newCampId) {

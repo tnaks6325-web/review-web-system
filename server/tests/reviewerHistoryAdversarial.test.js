@@ -50,7 +50,7 @@ async function seedOrder(who=owner,extra={}){return q(`INSERT INTO order_submiss
  CREATE TABLE raw_sheet_tabs(sheet_id text,tab_name text,detected_headers jsonb,headers jsonb,mirrored_at timestamptz);
  ALTER TABLE participant_edits ADD reverted_by text;
  ALTER TABLE tab_configs ADD tab_gid text,ADD workboard_schema_version int DEFAULT 1,ADD work_kind text DEFAULT '';
- ALTER TABLE order_submissions ADD phone text,ADD sheet_row int;
+ ALTER TABLE order_submissions ADD phone text,ADD sheet_row int,ADD blog_fast_bonus_snapshot jsonb,ADD blog_delivered_at timestamptz,ADD blog_posted_at timestamptz,ADD blog_posted_by_staff boolean;   -- 결정 512: 블로그 제출 게이트·포스팅 시각·대행 표지 기록이 읽는 칸(운영은 migration 248 · 이 임시 DB 는 손으로 만든 표라 칸을 더한다)
  ALTER TABLE review_index ADD campaign_name text,ADD start_date text,ADD end_date text,ADD review_file_id text;
  ALTER TABLE review_submissions ADD file_id text,ADD upload_batch_id uuid;
  CREATE UNIQUE INDEX audit_cp_coord ON campaign_participants(sheet_id,tab_name,seq);
