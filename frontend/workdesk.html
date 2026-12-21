@@ -1747,6 +1747,24 @@
   .linkmeta{display:flex;align-items:center;gap:8px;flex-wrap:wrap} .linkused{font-size:11.5px;color:var(--muted)}
   .linkempty{font-size:12.5px;color:var(--muted);padding:6px 2px 10px}
   .lockbadge{font-size:11px;font-weight:750;padding:2px 9px;border-radius:999px} .lockbadge.open{background:var(--warn-soft);color:var(--warn)} .lockbadge.lock{background:var(--safe-soft);color:var(--safe)} .lockbadge.off{background:var(--bad-soft);color:var(--bad)}
+  /* 광고주 알림 번호 입력 창·설정창(결정 513) · 직원 서랍 읽기 전용 줄 — 기존 토큰만 · 컨트롤 28px · 파란 채움 버튼은 창마다 하나 */
+  .advnt{display:flex;flex-direction:column;max-height:calc(100vh - 40px);width:min(480px,100%)}
+  .advnt .wbl-db{overflow:auto;min-height:0}
+  .advnt .wbl-db p{margin:0 0 8px}
+  .advnt label{display:block;font-size:11.5px;font-weight:700;color:var(--ink);margin:10px 0 4px}
+  .advnt label.tgl{display:inline-flex;margin:0 0 2px;font-size:12px}
+  .advnt-in{box-sizing:border-box;width:100%;min-width:0;height:28px;padding:0 9px;font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+  .advnt-in:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  .advnt-row{display:flex;gap:6px;align-items:center;min-width:0}
+  .advnt-row .btn,.advnt .wbl-df .btn{flex:none;height:28px;padding:0 12px}
+  .advnt-msg{min-height:18px;margin-top:6px;font-size:11px;color:var(--warn)}
+  .advnt-fine{font-size:11px;line-height:1.5;color:var(--muted)}
+  .advnt-box{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card2)}
+  .advnt-sh{margin:14px 0 4px;font-size:12px;font-weight:800}.advnt-sh span{display:block;margin-top:2px;font-size:10.5px;font-weight:550;color:var(--faint)}
+  .advnt-w{padding:8px 0;border-top:1px solid var(--line)}.advnt-w:first-of-type{border-top:0}
+  .advnt-wt{display:flex;flex-direction:column;gap:1px;margin-bottom:5px;min-width:0}.advnt-wt b{font-size:12px;overflow-wrap:anywhere}.advnt-wt span{font-size:10.5px;color:var(--muted)}
+  .ntview{padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card2)}
+  .ntrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:3px 0;font-size:12px}.ntrow .ntk{color:var(--muted)}
   .linkhint{font-size:11.5px;color:var(--muted);margin-top:7px;line-height:1.5;min-height:35px}
   /* ★ 광고주 계정 사용/미사용 토글(083). 켜고 끌 때 카드 높이가 흔들리지 않도록 안내문 블록에
      2줄분 min-height 를 예약한다(문구 길이가 달라도 레이아웃이 안 튄다 — .linkhint 도 동일). */
@@ -3982,6 +4000,7 @@ function renderShell(){
       <button class="btn railtgl" id="railToggle" onclick="toggleRail()" style="display:none" title="우측 사이드바(협업/댓글·Parity) 숨기기/표시"></button>
       <button class="btn widetgl" id="wideToggle" onclick="toggleWide()" style="display:none" title="작업 목록·우측 레일을 숨겨 표를 화면 전체폭으로 (Esc로 해제)"></button>
       <span class="rolebadge">${isAdv?esc(STATE.name||'업체'):esc(STATE.role||'?')+(STATE.name?(' · '+esc(STATE.name)):'')}</span>
+      ${isAdv?`<button class="btn" id="advNtBtn" type="button" onclick="_advNtOpenPanel()" title="투입 완료 알림톡 받을 번호 · 켜고 끄기">알림 설정</button>`:''}
       <button class="btn" onclick="logout()">로그아웃</button>
     </div>
     <div id="viewroot"></div>`;
@@ -4302,6 +4321,7 @@ async function loadTabs(){
     const s=await api('/api/trackb/my-work-summary').catch(()=>null);
     STATE.advWork=(s&&s.ok&&Array.isArray(s.items))?{items:s.items,settlementHidden:!!s.settlementHidden,brand:s.brand||null,brands:s.brands||[]}:{items:[],settlementHidden:false,brand:null,brands:[],failed:true};
     _brandLens();   // 094: 브랜드 세션의 미전송 칸(정산·폴더) 컬럼 제거
+    try{ _advNtBoot(); }catch(_){ }   // 결정 513: 받는 번호가 없으면 입력 창이 먼저 — 기다리지 않고 부른다(실패해도 화면은 막지 않는다)
     // 요약에만 있는 탭(아카이브 등)도 열람 대상 — STATE.tabs 에 합류(selTab 인덱스 계약 유지)
     for(const it of STATE.advWork.items){
       if(!STATE.tabs.some(t=>t.sheetId===it.sheetId&&t.tabName===it.tabName))
@@ -22337,7 +22357,7 @@ function _ovmDrawerHtml(tab,a){
   if(tab==='link') body=isAdmin?_advLinkHtml(a):'<div class="empty">접속 링크는 내부 담당자만 관리합니다.</div>';
   else if(tab==='acct') body=isAdmin?_advAcctHtml(a):'<div class="empty">광고주 계정은 내부 담당자만 관리합니다.</div>';
   else if(tab==='own') body=_ovmOwnsHtml(a)+_ovmAddOwnHtml();
-  else if(tab==='notify') body=_ovmNotifyCan()?_ovmNotifyHtml(a):'<div class="empty">투입 완료 알림톡은 관리자만 설정합니다.</div>';
+  else if(tab==='notify') body=_ovmNotifyCan()?_ovmNotifyHtml(a):'<div class="empty">투입 완료 알림톡은 관리자만 볼 수 있습니다.</div>';
   else if(tab==='add') body=_ovmAddAdvHtml();
   else if(tab==='unm') body=_ovmUnmatchedHtml();
   const keys=isAdmin?['link','acct','own']:['own'];   // staff 에게 "admin 만 관리합니다" 막다른 길을 주지 않는다
@@ -22351,17 +22371,20 @@ function _ovmDrawerHtml(tab,a){
       <button class="btn xs" onclick="_ovmCloseDrawer()" aria-label="닫기">✕ 닫기</button></div>
     ${tabs}<div class="ovm-dbody">${body}</div>`;
 }
-/* ══ 투입 완료 알림톡 업체 설정 (결정 484) — 업체관리 서랍의 「투입 완료 알림톡」 ══════════════════
-   오늘 자리가 모두 찬 작업을 이 업체가 정한 번호로 하루 한 번 알려 준다. 받을 번호는 **여기서만** 넣는다(인트라넷 값 아님).
-   ★ 설정 = 관리자·마스터(서버 adminOrMasterMiddleware 와 1:1 — 정산 노출 설정과 같은 등급). 직원(staff)에게는 버튼도 안 보인다.
-   ★ 번호 형식은 서버가 최종 판정한다(한국 휴대폰만) — 화면은 같은 규칙으로 미리 알려 줄 뿐이다.
+/* ══ 투입 완료 알림톡 — 직원용 읽기 전용 서랍 (결정 484 → 513) ══════════════════
+   오늘 자리가 모두 찬 작업을 업체가 정한 번호로 하루 한 번 알려 준다. ★★ 받는 번호·켜고 끄기는 **업체(광고주)가 광고주 화면에서 직접** 넣는다(결정 513).
+   직원(관리자·마스터)은 여기서 **가려진 번호(010-****-5678)·켜짐 상태·최근 발송을 보기만** 하고 번호 입력 칸·저장·스위치는 없다(서버 PUT 도 403).
+   ★ 남은 입력 칸 = 시험 발송 번호 하나 뿐 — 직원이 **자기 휴대폰**으로 받아 보는 번호이지 업체 번호가 아니다.
+   ★ 서랍 = 관리자·마스터(서버 adminOrMasterMiddleware 와 1:1). 직원(staff)에게는 버튼도 안 보인다.
    ★ onclick 은 인덱스만 — 작업 이름은 외부 문자열이다(문자열 보간 금지 규율). */
 function _ovmNotifyCan(){ return STATE.role==='master'||STATE.role==='admin'; }
-let _ovmNotifyState=null;   // { advId, loading, err, settings, recent, templateReady, sweepOn, works:[{sheetId,tabName,title?,phone?,effective?}], worksFromServer, busy, msg, wmsg }
+let _ovmNotifyState=null;   // { advId, loading, err, settings, recent, templateReady, sweepOn, works:[{sheetId,tabName,title?,phoneMasked?,hasOwn?,effective?}], worksFromServer, busy, msg }
 function _ovmNotifyPhoneOk(v){ return /^01[016789]\d{7,8}$/.test(String(v||'').replace(/[^0-9]/g,'')); }
 function _ovmNotifyFmtPhone(d){ d=String(d||'').replace(/[^0-9]/g,''); return d.length===11?d.replace(/^(\d{3})(\d{4})(\d{4})$/,'$1-$2-$3'):d.length===10?d.replace(/^(\d{3})(\d{3})(\d{4})$/,'$1-$2-$3'):d; }
+// 가린 번호 — 서버(maskPhone)와 같은 모양. 옛 서버가 원문을 줘도 화면은 가려서만 그린다.
+function _ovmNotifyMask(d){ d=String(d||'').replace(/[^0-9]/g,''); return d.length<9?'':d.slice(0,3)+'-****-'+d.slice(-4); }
 /* 입력하는 동안 000-0000-0000 으로 자동 서식(사용자 확정 2026-12-18) — 숫자만 받고 11자리까지 · 가로바는 쳐도 되고 안 쳐도 된다.
-   ★ 커서는 「앞에 있던 숫자 개수」 기준으로 되돌린다(가운데를 고쳐도 끝으로 튀지 않게). */
+   ★ 광고주 화면의 번호 칸(입력 창·설정창)과 직원 시험 발송 칸이 같이 쓴다. 커서는 「앞에 있던 숫자 개수」 기준으로 되돌린다(가운데를 고쳐도 끝으로 튀지 않게). */
 function _ovmNotifyPhoneLive(d){ d=String(d||'').replace(/[^0-9]/g,'').slice(0,11); return d.length<=3?d:d.length<=7?d.slice(0,3)+'-'+d.slice(3):d.slice(0,3)+'-'+d.slice(3,7)+'-'+d.slice(7); }
 function _ovmNotifyPhoneInput(el){
   if(!el) return; const v=el.value, pos=el.selectionStart==null?v.length:el.selectionStart;
@@ -22381,44 +22404,38 @@ async function _ovmNotifyLoad(advId){
   else _ovmNotifyState.err=_wdErr(r,'알림톡 설정을 불러오지 못했습니다. 화면을 새로고침한 뒤 다시 열어 주세요.');
   _ovmNotifyRepaint();
 }
-// 서버가 준 「이 업체의 열린 작업 + 작업별 번호 + 실제로 가는 곳」(결정 502). 옛 서버(works 없음)면 종전 목록(STATE.mapTabs)으로 접고 작업별 칸은 숨긴다.
+// 서버가 준 「이 업체의 열린 작업 + 가려진 작업별 번호 + 실제로 가는 곳」(결정 502). 옛 서버(works 없음)면 종전 목록(STATE.mapTabs)으로 접고 작업별 줄은 숨긴다.
 function _ovmNotifyApplyWorks(r){
   const S=_ovmNotifyState; if(!S) return;
-  if(r&&Array.isArray(r.works)){ S.works=r.works.map(w=>({sheetId:w.sheetId,tabName:String(w.tabName||''),title:String(w.title||w.tabName||''),phone:String(w.phone||''),effective:w.effective||null})); S.worksFromServer=true; }
-}
-async function _ovmNotifyReloadWorks(){
-  const S=_ovmNotifyState, a=STATE.advCur; if(!S||!a||S.advId!==a.id) return;
-  const rr=await api('/api/trackb/advertiser-notify/'+encodeURIComponent(a.id)).catch(()=>null);
-  if(_ovmNotifyState===S&&rr&&rr.ok){ S.settings=rr.settings; S.recent=rr.recent||S.recent; _ovmNotifyApplyWorks(rr); }
+  if(r&&Array.isArray(r.works)){ S.works=r.works.map(w=>({sheetId:w.sheetId,tabName:String(w.tabName||''),title:String(w.title||w.tabName||''),
+    hasOwn:w.hasOwn!=null?!!w.hasOwn:!!w.phone, phoneMasked:String(w.phoneMasked||_ovmNotifyMask(w.phone)),
+    effective:w.effective?{source:w.effective.source,reason:w.effective.reason,phoneMasked:String(w.effective.phoneMasked||_ovmNotifyMask(w.effective.phone))}:null})); S.worksFromServer=true; }
 }
 function _ovmNotifyRepaint(){
   if(_ovmDrawer!=='notify') return;
   const d=$('#ovmDrawer'), a=STATE.advCur; if(!d||!a) return;
-  const keep={ph:(d.querySelector('#ovmNtPhone')||{}).value, ts:(d.querySelector('#ovmNtTestPhone')||{}).value, wk:(d.querySelector('#ovmNtWork')||{}).value};
-  const wkeep=[...d.querySelectorAll('input[data-ntw]')].map(el=>({i:el.getAttribute('data-ntw'),v:el.value,s:el.getAttribute('data-saved')||''}));
+  const keep={ts:(d.querySelector('#ovmNtTestPhone')||{}).value, wk:(d.querySelector('#ovmNtWork')||{}).value};
   d.innerHTML=_ovmDrawerHtml('notify',a);
   const set=(id,v)=>{ const el=d.querySelector(id); if(el&&v!=null&&v!=='') el.value=v; };
-  set('#ovmNtPhone',keep.ph); set('#ovmNtTestPhone',keep.ts); set('#ovmNtWork',keep.wk);
-  // 저장하지 않고 적어 둔 작업별 번호는 다른 줄을 저장해도 지우지 않는다(그 줄의 저장값이 그대로일 때만).
-  wkeep.forEach(k=>{ const el=d.querySelector('input[data-ntw="'+k.i+'"]'); if(el&&(el.getAttribute('data-saved')||'')===k.s) el.value=k.v; });
+  set('#ovmNtTestPhone',keep.ts); set('#ovmNtWork',keep.wk);
 }
 const _OVM_NT_STATE={accepted:'보냄',failed:'실패',unknown:'결과 모름',pending:'처리 중',skipped:'건너뜀'};
 const _OVM_NT_REASON={no_phone:'받을 번호 없음',no_token:'접속 링크 없음',stale_pending:'응답 없음'};
-// 「이 작업은 어디로 가나」 한 줄 — 서버 resolveRecipient 가 준 판정을 말로만 옮긴다(화면이 따로 판정하지 않는다).
+// 「이 작업은 어디로 가나」 한 줄 — 서버 resolveRecipient 가 준 판정을 말로만 옮긴다(화면이 따로 판정하지 않는다). 번호는 가려서.
 function _ovmNotifyWhere(e){
   if(!e) return '';
-  if(e.reason==='disabled') return '보내지 않음 · 이 업체 알림이 꺼져 있음';
-  if(e.reason==='no_phone'||!e.phone) return '보내지 않음 · 받을 번호가 없음';
-  return '보내는 곳 '+_ovmNotifyFmtPhone(e.phone)+' · '+(e.source==='work'?'작업별 번호':'기본 번호');
+  if(e.reason==='disabled') return '보내지 않음 · 업체가 알림을 꺼 둠';
+  if(e.reason==='no_phone'||!(e.phoneMasked||e.phone)) return '보내지 않음 · 업체가 아직 번호를 넣지 않음';
+  return '보내는 곳 '+(e.phoneMasked||_ovmNotifyMask(e.phone))+' · '+(e.source==='work'?'작업별 번호':'기본 번호');
 }
 function _ovmNotifyHtml(a){
   const S=_ovmNotifyState;
   if(!S||S.advId!==a.id||S.loading) return `<div class="sect"><div class="st">투입 완료 알림톡</div><div class="empty" style="padding:16px">불러오는 중…</div></div>`;
   if(S.err) return `<div class="sect"><div class="st">투입 완료 알림톡</div><div class="empty" style="padding:16px">${esc(S.err)}</div></div>`;
-  const st=S.settings||{}, on=!!st.enabled;
+  const st=S.settings||{}, on=!!st.enabled, defMasked=String(st.phoneMasked||_ovmNotifyMask(st.phone));
   const status = !S.templateReady ? '<span class="lockbadge off">템플릿 번호 미설정 — 서버 설정 필요</span>'
     : !S.sweepOn ? '<span class="lockbadge open">자동 발송 꺼짐 — 시험 발송만 가능</span>'
-    : on ? '<span class="lockbadge lock">자동 발송 켜짐</span>' : '<span class="lockbadge open">이 업체는 꺼짐</span>';
+    : on ? '<span class="lockbadge lock">업체가 알림을 켬</span>' : '<span class="lockbadge open">업체가 알림을 꺼 둠 또는 아직 안 켬</span>';
   const works=S.works||[];
   const wopts=works.map((w,i)=>`<option value="${i}">${esc(w.tabName)}</option>`).join('');
   const recent=(S.recent||[]).map(x=>{
@@ -22426,63 +22443,29 @@ function _ovmNotifyHtml(a){
     return `<div class="own"><div class="info"><b>${esc(x.workTitle||'(작업명 없음)')}</b><span>${esc(x.day)}${x.kind==='test'?' · 시험 발송':''}</span></div>
       <span class="scope ${x.state==='accepted'?'all':'tab'}">${esc(res)}</span></div>`;
   }).join('') || `<div class="empty" style="padding:14px">아직 보낸 기록이 없습니다.</div>`;
+  const anyNumber=!!defMasked||works.some(w=>w.hasOwn);
   return `<div class="sect"><div class="st">투입 완료 알림톡 <span class="sthint">오늘 자리가 모두 차면 하루 한 번 · 낮밤 구분 없이</span></div>
       <div class="linkmeta" style="margin-bottom:10px">${status}</div>
-      <label class="tgl${on?' on':''}" style="margin-bottom:6px" onclick="event.preventDefault();_ovmNotifyToggle()"><span class="sw"></span>${on?'알림 켜짐':'알림 꺼짐'}</label>
-      <div class="linkhint" style="min-height:0;margin:0 0 12px">이 스위치가 이 업체 알림 전체의 기준입니다. 꺼져 있으면 작업별 번호를 넣어 두어도 아무 작업도 가지 않습니다.</div>
-      <div class="add">
-        <label for="ovmNtPhone">기본 번호</label>
-        <div class="linkhint" style="min-height:0;margin:0 0 6px">작업별 번호가 없는 작업은 이 번호로 갑니다</div>
-        <div class="linkrow"><input id="ovmNtPhone" inputmode="tel" autocomplete="off" maxlength="13" oninput="_ovmNotifyPhoneInput(this)" placeholder="010-0000-0000" value="${esc(_ovmNotifyFmtPhone(st.phone))}" style="font-family:inherit;font-size:13px">
-          <button class="btn xs pri" id="ovmNtSave" onclick="_ovmNotifySave()">저장</button></div>
-        <div class="linkhint" id="ovmNtMsg" style="min-height:18px">${esc(S.msg||'')}</div>
-      </div></div>
-    ${S.worksFromServer?`<div class="sect"><div class="st">작업별 받는 사람 <span class="sthint">작업마다 다른 담당자에게 보낼 때만 넣으세요</span></div>
-      ${works.length?works.map((w,i)=>`<div class="own" style="flex-wrap:wrap;gap:8px 11px"><div class="info" style="flex:1 1 100%"><b>${esc(w.title||w.tabName)}</b><span>${esc(_ovmNotifyWhere(w.effective))}</span></div>
-        <div class="linkrow" style="flex:1 1 100%;margin:0"><input data-ntw="${i}" data-saved="${esc(_ovmNotifyFmtPhone(w.phone))}" inputmode="tel" autocomplete="off" maxlength="13" oninput="_ovmNotifyPhoneInput(this)" aria-label="${esc(w.title||w.tabName)} 받는 번호" placeholder="기본 번호로 보냄" value="${esc(_ovmNotifyFmtPhone(w.phone))}" style="font-family:inherit;font-size:13px;min-width:0">
-          <button class="btn xs" onclick="_ovmNotifyWorkSave(${i})">저장</button></div></div>`).join('')
-        :`<div class="empty" style="padding:14px">이 업체에 연결된 열린 작업이 없습니다.</div>`}
-      <div class="linkhint" id="ovmNtWMsg" style="min-height:18px">${esc(S.wmsg||'')}</div></div>`:''}
-    <div class="sect"><div class="st">시험 발송 <span class="sthint">내 번호로 먼저 받아 보고 켜세요</span></div>
+      <div class="ntview"><div class="ntrow"><span class="ntk">알림</span><b>${on?'켜짐':'꺼짐'}</b></div>
+        <div class="ntrow"><span class="ntk">기본 번호</span><b id="ovmNtDefMasked">${defMasked?esc(defMasked):'아직 없음'}</b></div></div>
+      <div class="linkhint" style="min-height:0;margin:8px 0 0">받는 번호와 켜고 끄기는 <b>업체가 광고주 화면에서 직접</b> 정합니다. 직원은 바꿀 수 없고 여기서는 보기만 합니다.${anyNumber?'':' 이 업체는 아직 번호를 넣지 않아 알림이 나가지 않습니다.'}</div></div>
+    ${S.worksFromServer?`<div class="sect"><div class="st">작업별 받는 번호 <span class="sthint">업체가 작업마다 따로 넣은 경우만 표시</span></div>
+      ${works.length?works.map(w=>`<div class="own"><div class="info" style="flex:1"><b>${esc(w.title||w.tabName)}</b><span>${esc(_ovmNotifyWhere(w.effective))}</span></div>
+        <span class="scope ${w.hasOwn?'all':'tab'}">${w.hasOwn?esc(w.phoneMasked||'작업별 번호'):'기본 번호'}</span></div>`).join('')
+        :`<div class="empty" style="padding:14px">이 업체에 연결된 열린 작업이 없습니다.</div>`}</div>`:''}
+    <div class="sect"><div class="st">시험 발송 <span class="sthint">내 번호로 먼저 받아 보세요</span></div>
       <div class="add">
         ${works.length?`<label for="ovmNtWork">작업</label><select id="ovmNtWork">${wopts}</select>
-        <label for="ovmNtTestPhone" style="margin-top:8px">받을 번호</label>
+        <label for="ovmNtTestPhone" style="margin-top:8px">내 휴대폰 번호</label>
         <div class="linkrow"><input id="ovmNtTestPhone" inputmode="tel" autocomplete="off" maxlength="13" oninput="_ovmNotifyPhoneInput(this)" placeholder="010-0000-0000" style="font-family:inherit;font-size:13px">
           <button class="btn xs" id="ovmNtTest" onclick="_ovmNotifyTest()">시험 발송</button></div>
-        <div class="linkhint" style="min-height:18px">이 업체의 접속 링크가 담긴 알림톡이 실제로 발송되며, 받은 버튼을 누르면 고른 작업이 바로 열립니다. 본인 번호만 넣으세요.</div>`
+        <div class="linkhint" id="ovmNtMsg" style="min-height:18px">${esc(S.msg||'')}</div>
+        <div class="linkhint" style="min-height:18px">이 업체의 접속 링크가 담긴 알림톡이 실제로 발송되며, 받은 버튼을 누르면 고른 작업이 바로 열립니다. 업체 번호가 아니라 직원 본인 번호만 넣으세요.</div>`
         :`<div class="empty" style="padding:14px">이 업체에 연결된 작업이 없습니다.</div>`}
       </div></div>
     <div class="sect"><div class="st">최근 발송 <span class="sthint">최근 10건</span></div>${recent}</div>`;
 }
 function _ovmNotifySay(msg){ if(_ovmNotifyState) _ovmNotifyState.msg=msg||''; const m=$('#ovmNtMsg'); if(m) m.textContent=msg||''; }
-async function _ovmNotifySave(forceEnabled){
-  const S=_ovmNotifyState, a=STATE.advCur; if(!S||!a||S.advId!==a.id||S.busy) return;
-  const el=$('#ovmNtPhone'); const phone=el?el.value.trim():'';
-  const enabled=forceEnabled==null?!!(S.settings&&S.settings.enabled):forceEnabled;
-  if(phone&&!_ovmNotifyPhoneOk(phone)){ _ovmNotifySay('휴대폰 번호 형식이 올바르지 않습니다. 010으로 시작하는 번호를 넣어 주세요.'); return; }
-  if(enabled&&!phone&&!(S.works||[]).some(w=>w.phone)){ _ovmNotifySay('알림톡을 켜려면 기본 번호나 작업별 번호를 먼저 하나 이상 넣어 주세요.'); return; }
-  S.busy=true;
-  const r=await api('/api/trackb/advertiser-notify/'+encodeURIComponent(a.id),{method:'PUT',body:JSON.stringify({enabled,phone})}).catch(()=>null);
-  S.busy=false;
-  if(r&&r.ok){ S.settings=Object.assign({},S.settings,{enabled:r.enabled,phone:r.phone}); S.msg='저장했습니다.'; toast(r.enabled?'투입 완료 알림톡 켬':'투입 완료 알림톡 저장'); await _ovmNotifyReloadWorks(); _ovmNotifyRepaint(); }
-  else _ovmNotifySay(_wdErr(r,'저장하지 못했습니다. 잠시 후 다시 해 주세요.'));
-}
-async function _ovmNotifyWorkSave(i){
-  const S=_ovmNotifyState, a=STATE.advCur; if(!S||!a||S.advId!==a.id||S.busy) return;
-  const w=(S.works||[])[Number(i)]; const el=$('#ovmDrawer input[data-ntw="'+Number(i)+'"]'); if(!w||!el) return;
-  const say=m=>{ S.wmsg=m||''; const x=$('#ovmNtWMsg'); if(x) x.textContent=S.wmsg; };
-  const phone=el.value.trim();
-  if(phone&&!_ovmNotifyPhoneOk(phone)){ say('휴대폰 번호 형식이 올바르지 않습니다. 010으로 시작하는 번호를 넣어 주세요.'); return; }
-  S.busy=true;
-  const r=await api('/api/trackb/advertiser-notify/'+encodeURIComponent(a.id)+'/work',{method:'PUT',body:JSON.stringify({sheetId:w.sheetId,tabName:w.tabName,phone})}).catch(()=>null);
-  S.busy=false;
-  if(r&&r.ok){ S.wmsg=(phone?'작업별 번호를 저장했습니다. 이 작업은 이 번호로만 갑니다.':'작업별 번호를 지웠습니다. 이 작업은 기본 번호로 갑니다.'); await _ovmNotifyReloadWorks(); _ovmNotifyRepaint(); }
-  else say(_wdErr(r,'저장하지 못했습니다. 잠시 후 다시 해 주세요.'));
-}
-function _ovmNotifyToggle(){
-  const S=_ovmNotifyState; if(!S||!S.settings) return;
-  _ovmNotifySave(!S.settings.enabled);
-}
 async function _ovmNotifyTest(){
   const S=_ovmNotifyState, a=STATE.advCur; if(!S||!a||S.advId!==a.id||S.busy) return;
   const w=(S.works||[])[Number(($('#ovmNtWork')||{}).value)||0]; const phone=(($('#ovmNtTestPhone')||{}).value||'').trim();
@@ -22496,6 +22479,143 @@ async function _ovmNotifyTest(){
   const rr=await api('/api/trackb/advertiser-notify/'+encodeURIComponent(a.id)).catch(()=>null);
   if(_ovmNotifyState===S&&rr&&rr.ok){ S.recent=rr.recent||[]; }
   _ovmNotifyRepaint();
+}
+/* ══ 광고주가 직접 넣는 투입 완료 알림톡 받는 번호 (결정 513) ══════════════════════════════
+   광고주 화면 첫 진입 때 받는 번호가 없으면 **입력 창이 먼저** 뜨고, 번호를 넣기 전에는 화면을 쓸 수 없다(닫기·Esc·바깥 클릭 없음 · 로그아웃만 가능).
+   ★ 입력 창 조건은 서버가 준 `needsGate` 하나(= 번호 없음)다 — 화면이 따로 판정하지 않는다. 끄기는 번호를 지우지 않으므로 창이 다시 뜨지 않는다.
+   ★ 업체는 토큰에서만 정해진다(서버) — 이 화면은 업체 번호를 보내지 않는다. 브랜드 링크는 회사 공통 번호·스위치를 못 만지고, 보이는 작업 중 번호 없는 작업에만 작업별 번호로 들어간다.
+   ★ 설정 조회가 실패하면(옛 서버 404 포함) **화면은 막지 않는다**(fail-open) — 위쪽 「알림 설정」 버튼에 「확인 못 함」만 표시하고 다시 시도한다.
+   ★ onclick 은 인덱스만 — 작업 이름은 외부 문자열이다. */
+let _advNt={data:null,failed:false,loading:false,busy:false,msg:'',wmsg:'',open:'',tries:0};
+function _advNtBtnSync(){
+  const b=$('#advNtBtn'); if(!b) return; const d=_advNt.data;
+  b.textContent='알림 설정'+(_advNt.failed&&!d?' · 확인 못 함':d?(d.needsGate?' · 번호 필요':d.enabled?' · 켜짐':' · 꺼짐'):'');
+}
+async function _advNtBoot(force){
+  if(STATE.role!=='advertiser'||_advNt.loading) return;
+  if(_advNt.data&&!force){ _advNtBtnSync(); return; }
+  _advNt.loading=true;
+  let r=null; try{ r=await api('/api/trackb/my-deploy-notify'); }catch(_){ r=null; }
+  _advNt.loading=false;
+  if(r&&r.ok&&typeof r.needsGate==='boolean'){ _advNt.data=r; _advNt.failed=false; }
+  else { _advNt.failed=true; if(_advNt.tries++<3) setTimeout(()=>_advNtBoot(),30000); }   // 막지 않고 조용히 다시 시도(최대 3번)
+  _advNtBtnSync();
+  if(_advNt.data&&_advNt.data.needsGate) _advNtOpen('gate');
+}
+function _advNtOverlay(){
+  let ov=document.getElementById('advNtOv');
+  if(!ov){ ov=document.createElement('div'); ov.id='advNtOv'; ov.className='wbl-ov'; document.body.appendChild(ov); }
+  return ov;
+}
+function _advNtOpen(kind){
+  _advNt.open=kind; _advNt.msg=''; _advNt.wmsg='';
+  const ov=_advNtOverlay();
+  if(kind==='panel') _ovCloseRule(ov,_advNtClose);   // 설정창만 Esc·바깥 클릭으로 닫힌다 — 입력 창(gate)은 등록하지 않는다
+  _advNtPaint();
+  const f=ov.querySelector('input'); if(f) try{ f.focus(); }catch(_){}
+}
+function _advNtClose(){
+  if(_advNt.open==='gate'&&_advNt.data&&_advNt.data.needsGate) return;
+  const ov=document.getElementById('advNtOv'); if(ov) ov.remove(); _advNt.open='';
+}
+async function _advNtOpenPanel(){
+  if(!_advNt.data){ await _advNtBoot(true); if(!_advNt.data){ toast('알림 설정을 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.'); return; } if(_advNt.open==='gate') return; }
+  _advNtOpen(_advNt.data.needsGate?'gate':'panel');
+}
+function _advNtWhere(e){
+  if(!e) return '';
+  if(e.reason==='disabled') return '알림이 꺼져 있어 보내지 않음';
+  if(e.reason==='no_phone'||!e.phoneMasked) return '받을 번호가 없어 보내지 않음';
+  return '보내는 곳 '+e.phoneMasked+' · '+(e.source==='work'?'이 작업만의 번호':'기본 번호');
+}
+function _advNtGateHtml(){
+  const d=_advNt.data, brand=!!d.brand, n=(d.works||[]).filter(w=>!w.hasOwn).length;
+  return `<section class="wbl-dlg advnt" role="dialog" aria-modal="true" aria-labelledby="advNtT">
+    <header class="wbl-dh" id="advNtT">투입 완료 알림톡 받을 번호를 입력해 주세요</header>
+    <div class="wbl-db">
+      <p>그날 체험단 투입이 모두 끝나면 카카오 알림톡을 1통 보내 드립니다. 알림톡의 버튼을 누르면 그 작업 화면이 바로 열립니다.</p>
+      ${brand?`<p>이 화면에서 볼 수 있는 작업 중 받을 번호가 없는 ${n}개 작업에 이 번호를 넣습니다.</p>`:''}
+      <label for="advNtGatePhone">받을 휴대폰 번호</label>
+      <input class="advnt-in" id="advNtGatePhone" inputmode="tel" autocomplete="off" maxlength="13" oninput="_ovmNotifyPhoneInput(this)" onkeydown="if(event.key==='Enter'){event.preventDefault();_advNtGateSave();}" placeholder="010-0000-0000">
+      <div class="advnt-msg" id="advNtMsg" role="alert">${esc(_advNt.msg||'')}</div>
+      <p class="advnt-fine">번호를 입력하고 저장하면 알림톡을 받는 것에 동의한 것으로 봅니다. 나중에 화면 위쪽 「알림 설정」에서 번호를 바꾸거나 알림을 끌 수 있습니다.</p>
+    </div>
+    <footer class="wbl-df"><button class="btn" type="button" onclick="logout()">로그아웃</button><button class="btn pri" type="button" id="advNtGateSave" onclick="_advNtGateSave()">저장하고 시작</button></footer></section>`;
+}
+function _advNtPanelHtml(){
+  const d=_advNt.data, brand=!!d.brand, works=d.works||[];
+  const head=brand
+    ? `<div class="advnt-box"><div class="ntrow"><span class="ntk">알림</span><b>${d.enabled?'켜짐':'꺼짐'}</b></div>
+        <p class="advnt-fine" style="margin:6px 0 0">회사 공통 번호와 알림 켜고 끄기는 회사 접속 화면에서만 바꿀 수 있습니다.${d.enabled?'':' 지금 회사 알림이 꺼져 있어 아래 번호를 넣어도 켜질 때까지 보내지 않습니다.'}</p></div>`
+    : `<div class="advnt-box">
+        <label class="tgl${d.enabled?' on':''}" onclick="event.preventDefault();_advNtToggle()"><span class="sw"></span>${d.enabled?'알림 켜짐':'알림 꺼짐'}</label>
+        <p class="advnt-fine" style="margin:4px 0 10px">끄면 번호는 그대로 남고 알림만 멈춥니다.</p>
+        <label for="advNtPhone">기본 번호</label>
+        <div class="advnt-row"><input class="advnt-in" id="advNtPhone" inputmode="tel" autocomplete="off" maxlength="13" oninput="_ovmNotifyPhoneInput(this)" onkeydown="if(event.key==='Enter'){event.preventDefault();_advNtDefaultSave();}" value="${esc(_ovmNotifyFmtPhone(d.phone))}" placeholder="010-0000-0000">
+          <button class="btn pri" type="button" id="advNtSave" onclick="_advNtDefaultSave()">저장</button></div>
+        <div class="advnt-msg" id="advNtMsg">${esc(_advNt.msg||'')}</div>
+        <p class="advnt-fine">작업마다 따로 정한 번호가 없는 작업은 이 번호로 갑니다.</p></div>`;
+  const rows=works.length?works.map((w,i)=>`<div class="advnt-w"><div class="advnt-wt"><b>${esc(w.title||w.tabName)}</b><span>${esc(_advNtWhere(w.effective))}</span></div>
+      <div class="advnt-row"><input class="advnt-in" data-advntw="${i}" data-saved="${esc(_ovmNotifyFmtPhone(w.phone))}" inputmode="tel" autocomplete="off" maxlength="13" oninput="_ovmNotifyPhoneInput(this)" aria-label="${esc(w.title||w.tabName)} 받는 번호" placeholder="${brand&&w.hasOwn?esc('번호 있음 · '+w.phoneMasked):(d.hasDefault?'기본 번호로 받음':'010-0000-0000')}" value="${esc(_ovmNotifyFmtPhone(w.phone))}">
+        <button class="btn" type="button" onclick="_advNtWorkSave(${i})">저장</button></div></div>`).join('')
+    : `<div class="empty" style="padding:12px">진행 중인 작업이 없습니다.</div>`;
+  return `<section class="wbl-dlg advnt" role="dialog" aria-modal="true" aria-labelledby="advNtT">
+    <header class="wbl-dh" id="advNtT">알림 설정 · 투입 완료 알림톡</header>
+    <div class="wbl-db">${head}
+      <div class="advnt-sh">작업별로 다른 번호 <span>필요한 작업만 넣으세요 · 비우고 저장하면 ${brand?'이 작업의 번호가 지워집니다':'기본 번호로 돌아갑니다'}</span></div>
+      ${rows}<div class="advnt-msg" id="advNtWMsg">${esc(_advNt.wmsg||'')}</div></div>
+    <footer class="wbl-df"><button class="btn" type="button" onclick="_advNtClose()">닫기</button></footer></section>`;
+}
+function _advNtPaint(){
+  const ov=document.getElementById('advNtOv'); if(!ov||!_advNt.data) return;
+  const keep=[...ov.querySelectorAll('input[data-advntw]')].map(el=>({i:el.getAttribute('data-advntw'),v:el.value,s:el.getAttribute('data-saved')||''}));
+  const ph=(ov.querySelector('#advNtPhone')||{}).value;
+  ov.innerHTML=(_advNt.open==='gate')?_advNtGateHtml():_advNtPanelHtml();
+  const p=ov.querySelector('#advNtPhone'); if(p&&_advNt.keepDefault&&ph!=null) p.value=ph;
+  keep.forEach(k=>{ const el=ov.querySelector('input[data-advntw="'+k.i+'"]'); if(el&&(el.getAttribute('data-saved')||'')===k.s) el.value=k.v; });   // 저장 안 한 입력은 다른 줄 저장 때 지우지 않는다
+}
+function _advNtSay(id,msg){ if(id==='w') _advNt.wmsg=msg||''; else _advNt.msg=msg||''; const el=document.getElementById(id==='w'?'advNtWMsg':'advNtMsg'); if(el) el.textContent=msg||''; }
+const _ADVNT_BAD='휴대폰 번호 형식이 올바르지 않습니다. 010으로 시작하는 번호를 넣어 주세요.';
+async function _advNtPut(path,body){
+  _advNt.busy=true; let r=null;
+  try{ r=await api('/api/trackb/my-deploy-notify'+path,{method:'PUT',body:JSON.stringify(body)}); }catch(_){ r=null; }
+  _advNt.busy=false;
+  if(r&&r.ok&&typeof r.needsGate==='boolean'){ _advNt.data=r; _advNt.failed=false; _advNtBtnSync(); }
+  return r;
+}
+async function _advNtGateSave(){
+  if(_advNt.busy||!_advNt.data) return;
+  const el=document.getElementById('advNtGatePhone'), phone=el?el.value.trim():'';
+  if(!_ovmNotifyPhoneOk(phone)){ _advNtSay('m',_ADVNT_BAD); return; }
+  const b=document.getElementById('advNtGateSave'); if(b){ b.disabled=true; b.textContent='저장 중…'; }
+  const r=await _advNtPut(_advNt.data.brand?'/fill-missing':'',{phone});
+  if(b){ b.disabled=false; b.textContent='저장하고 시작'; }
+  if(r&&r.ok){ if(_advNt.data.needsGate){ _advNtSay('m','저장했지만 아직 받을 번호가 없는 작업이 있습니다. 다시 한 번 확인해 주세요.'); return; }
+    _advNt.open=''; const ov=document.getElementById('advNtOv'); if(ov) ov.remove(); toast('알림톡 받을 번호를 저장했습니다'); }
+  else _advNtSay('m',_wdErr(r,'저장하지 못했습니다. 잠시 후 다시 해 주세요.'));
+}
+async function _advNtDefaultSave(){
+  if(_advNt.busy||!_advNt.data) return;
+  const el=document.getElementById('advNtPhone'), phone=el?el.value.trim():'';
+  if(!_ovmNotifyPhoneOk(phone)){ _advNtSay('m',_ADVNT_BAD); return; }
+  _advNt.keepDefault=false; const r=await _advNtPut('',{phone});
+  if(r&&r.ok){ _advNt.msg='저장했습니다.'; _advNtPaint(); toast('받을 번호를 저장했습니다'); }
+  else _advNtSay('m',_wdErr(r,'저장하지 못했습니다. 잠시 후 다시 해 주세요.'));
+}
+async function _advNtToggle(){
+  if(_advNt.busy||!_advNt.data||_advNt.data.brand) return;
+  const r=await _advNtPut('/enabled',{enabled:!_advNt.data.enabled});
+  if(r&&r.ok){ _advNt.msg=''; _advNtPaint(); toast(r.enabled?'알림을 켰습니다':'알림을 껐습니다 · 번호는 그대로 남아 있습니다'); }
+  else _advNtSay('m',_wdErr(r,'바꾸지 못했습니다. 잠시 후 다시 해 주세요.'));
+}
+async function _advNtWorkSave(i){
+  if(_advNt.busy||!_advNt.data) return;
+  const w=(_advNt.data.works||[])[Number(i)], el=document.querySelector('#advNtOv input[data-advntw="'+Number(i)+'"]'); if(!w||!el) return;
+  const phone=el.value.trim();
+  if(phone&&!_ovmNotifyPhoneOk(phone)){ _advNtSay('w',_ADVNT_BAD); return; }
+  _advNt.keepDefault=true; const r=await _advNtPut('/work',{sheetId:w.sheetId,tabName:w.tabName,phone});
+  if(r&&r.ok){ _advNt.wmsg=phone?'작업별 번호를 저장했습니다. 이 작업은 이 번호로만 갑니다.':'작업별 번호를 지웠습니다.'+(r.hasDefault?' 이 작업은 기본 번호로 갑니다.':''); _advNtPaint(); if(r.needsGate){ _advNtOpen('gate'); } }
+  else _advNtSay('w',_wdErr(r,'저장하지 못했습니다. 잠시 후 다시 해 주세요.'));
 }
 // 소유 작업 목록(해제 버튼 포함) — 종전 renderOwnPanel 인라인 마크업을 그대로 옮긴 것.
 function _ovmOwnsHtml(a){
