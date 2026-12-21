@@ -368,6 +368,20 @@ function poolOf(db) {
   t('제출 완료 트랜잭션(markStatusCell) 안에서 「리뷰 냄」 표시', /kind === 'submit'\) await require\('\.\/photoBundle\.service'\)\.markPhotoReviewedInTx\(db,/.test(S('src/services/sheetlessStatus.service.js')));
   const REM = S('src/services/reviewReminder.service.js');
   t('★ 독촉 후보 SQL 사전 필터 + 최종 게이트에 사진 대기 제외가 있다', /reminderExcludeSql\(db, 'ri'\)/.test(REM) && /\$\{photoExclude\}/.test(REM) && /isWaitingForPhotos\(db, row\)/.test(REM));
+  t('★ 사진 분배 표·칸이 아직 없어 독촉 제외 조각이 오류를 내면 조각 없이 다시 조회한다(독촉이 멈추지 않는다 — fail-open)', await (async () => {
+    svc._resetCaches();
+    const calls = [];
+    const stub = { query: async (sql) => {
+      calls.push(sql);
+      if (/FROM app_settings/.test(sql)) return { rows: [] };
+      if (/photo_assignments/.test(sql)) throw new Error('relation "photo_assignments" does not exist');
+      return { rows: [{ reviewIndexId: 7 }] };
+    } };
+    const rs = require('../src/services/reviewReminder.service').createReviewReminderService({ db: stub, provider: {} });
+    let rows = null; try { rows = await rs.loadCandidates(10); } catch (e) { rows = 'THROW ' + e.message; }
+    svc._resetCaches();
+    return Array.isArray(rows) && rows.length === 1 && calls.some(c => /photo_assignments/.test(c)) && /photo_assignments/.test(calls.find(c => /photo_assignments/.test(c))) && !/photo_assignments/.test(calls[calls.length - 1]);
+  })());
   t('직원 입구는 /api/trackb/photos 아래(SSO 토큰 통과) · 쓰기는 공고 편집 가능한 로그인만', /app\.use\('\/api\/trackb\/photos'/.test(S('src/app.js')) && /campaignEditorMiddleware/.test(S('src/routes/photoBundle.routes.js')));
   t('올리기는 드라이브 공개 권한 0(shareAnyone:false) · 공개 안내 사진 목록에 안 적는다', /shareAnyone:\s*false/.test(S('src/routes/photoBundle.routes.js')) && !/guide_image_files|registerGuideImage|fetchThumbFromUrl/.test(S('src/routes/photoBundle.routes.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')));
   t('배정 잠금: 탭별 어드바이저리 잠금이 첫 잠금 + 묶음 SKIP LOCKED + 부분 유일 색인(묶음당 1·줄당 1)', (() => {
