@@ -218,7 +218,10 @@ function loadSvc(pool) {
   });
   await ta('작업오더 목록·배지 갱신은 마지막 요청만 반영(_woReqSeq) · 버튼 연타 방지', () => {
     // 결정 460: 통신 실패를 받아내는 try 로 감쌌다(let r; try{ r=await api(…) }) — 「마지막 요청만 반영」 뜻은 그대로
-    assert.match(wd, /const seq=STATE\._woReqSeq=\(STATE\._woReqSeq\|\|0\)\+1;[\s\S]{0,120}?(?:const r=await api|let r; try\{ r=await api)\('\/api\/trackb\/work-orders\/list'/);
+    // 결정 511: 순번 매기기+요청 시작은 `_woListStart` 한 곳으로 모였다(권한 요청과 같은 순간에 출발) — 순번은 요청을 시작하는 바로 그 자리에서 매기고(≤260자 안에 목록 요청),
+    //   `_loadOrders` 는 그 순번을 받아 **응답을 기다린 뒤 → 순번 확인 → 그리기**(검사 의미 불변: 마지막 요청만 반영 · 확인이 상태 쓰기보다 앞)
+    assert.match(wd, /const seq=STATE\._woReqSeq=\(STATE\._woReqSeq\|\|0\)\+1;[\s\S]{0,260}?api\('\/api\/trackb\/work-orders\/list'/);
+    assert.match(wd, /async function _loadOrders\(started\)\{[\s\S]{0,600}?const seq=h\.seq;[\s\S]{0,400}?let r; try\{ r=await h\.p; \}catch\(_\)\{ r=null; \}[\s\S]{0,400}?if\(seq!==STATE\._woReqSeq\) return;[\s\S]{0,200}?STATE\.wo=r\.data/);
     assert.match(wd, /if\(seq!==STATE\._woReqSeq\) return;/);
     assert.match(wd, /if\(copyFormLink\._busy\) return;/);
   });

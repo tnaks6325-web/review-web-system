@@ -152,23 +152,27 @@ function loadSettle(tm) {
   });
 
   // ═══ ③ 작업오더 — 목록 약속을 윗줄 뱃지 가림(결정 494)에 알린다 ═══
+  // 결정 511(사용자 확정 2026-12-21): 권한·목록 요청은 같은 순간에 출발하고, 약속(`first`)은 **둘 다 끝나고 그린 뒤**에야 끝난다 — 506 의 「권한 다음 목록」 순서 단언은
+  // 「같은 순간 출발 · 목록이 와야 끝남」으로 바뀐다(약속이 첫 로드 전체를 덮는다는 506 의 검사 의미는 그대로 + 권한까지 기다림을 더 강하게 본다).
   const ordersBox = () => {
     const calls = []; const noted = []; const loadPerm = deferred(), loadOrders = deferred();
     const viewroot = { innerHTML: '' };
     const NAVBOOT = { on: false, list: [] };
-    const ctx = { $: s => (s === '#viewroot' ? viewroot : null), Promise,
-      _loadPerm: () => { calls.push('perm'); return loadPerm.p; }, _loadOrders: () => { calls.push('orders'); return loadOrders.p; }, _NAVBOOT: NAVBOOT };
+    const STATE = {};
+    const ctx = { $: s => (s === '#viewroot' ? viewroot : null), Promise, STATE,
+      _loadPerm: () => { calls.push('perm'); return loadPerm.p; }, _woListStart: () => { calls.push('list'); return { seq: 1, p: Promise.resolve(null) }; },
+      _loadOrders: () => { calls.push('orders'); return loadOrders.p; }, _NAVBOOT: NAVBOOT };
     vm.createContext(ctx);
     vm.runInContext('function _navBootNote(p){ if(_NAVBOOT.on && p && typeof p.then===\'function\') _NAVBOOT.list.push(p); return p; }\n' + extractFn(WD, 'renderOrdersView') + '; this.f=renderOrdersView;', ctx);
     return { f: ctx.f, calls, NAVBOOT, loadPerm, loadOrders, viewroot };
   };
-  await t('③ renderOrdersView: 부팅 중이면 「권한 → 목록」 전체를 약속으로 알린다 · 목록 응답이 와야 끝난다', async () => {
+  await t('③ renderOrdersView: 부팅 중이면 「권한 + 목록」 첫 로드 전체를 약속으로 알린다 · 권한 → 목록 같은 순간 출발 · 목록 응답이 와야 끝난다', async () => {
     const o = ordersBox(); o.NAVBOOT.on = true;
     const done = o.f(); o.NAVBOOT.on = false;
     assert.strictEqual(o.NAVBOOT.list.length, 1, '약속 1개');
     let ended = false; o.NAVBOOT.list[0].then(() => { ended = true; });
-    await flush(); assert.deepStrictEqual(o.calls, ['perm']);
-    o.loadPerm.resolve(); await flush(); assert.deepStrictEqual(o.calls, ['perm', 'orders'], '순서 불변: 권한 다음 목록');
+    await flush(); assert.deepStrictEqual(o.calls, ['perm', 'list'], '결정 511: 권한과 목록 요청이 같은 순간에(권한 → 목록 순)');
+    o.loadPerm.resolve(); await flush(); assert.deepStrictEqual(o.calls, ['perm', 'list', 'orders'], '권한이 끝나면 그리는 쪽(_loadOrders)이 이어진다');
     assert.ok(!ended, '목록 응답 전엔 안 끝남');
     o.loadOrders.resolve(); await flush(); assert.ok(ended, '목록이 끝나면 끝남');
     await done;
@@ -178,7 +182,7 @@ function loadSettle(tm) {
     const o = ordersBox(); const done = o.f(); assert.strictEqual(o.NAVBOOT.list.length, 0);
     o.loadPerm.resolve(); o.loadOrders.resolve(); await done;
     const calls = [];
-    const ctx = { $: () => ({ innerHTML: '' }), Promise, _loadPerm: () => Promise.resolve(), _loadOrders: () => { calls.push('o'); return Promise.resolve(); } };
+    const ctx = { $: () => ({ innerHTML: '' }), Promise, STATE: {}, _loadPerm: () => Promise.resolve(), _woListStart: () => ({ seq: 1, p: Promise.resolve(null) }), _loadOrders: () => { calls.push('o'); return Promise.resolve(); } };
     vm.createContext(ctx); vm.runInContext(extractFn(WD, 'renderOrdersView') + '; this.f=renderOrdersView;', ctx);
     await ctx.f(); assert.deepStrictEqual(calls, ['o']);
   });
