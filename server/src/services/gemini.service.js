@@ -1063,7 +1063,7 @@ async function groupPhotosByBackground(photos, opts = {}) {
   throw Object.assign(new Error('AI 응답 모양이 올바르지 않습니다.'), { code: 'bad_json' });
 }
 
-/* ── 결정 512 — 「받은 사진을 리뷰에 썼는가」 비교 판독 ──────────────────────────────────────────
+/* ── 결정 516 — 「받은 사진을 리뷰에 썼는가」 비교 판독 ──────────────────────────────────────────
    입력 = 리뷰 캡처 M장 + 업체에서 받은 묶음 사진 N장. 출력 = 캡처 속에서 찾은 받은 사진 번호(들)와 확신.
    판정(반려/통과/확인 필요)은 여기서 하지 않는다 — photoUseCheck.service 한 곳(읽기만 여기). 열쇠·모델·재시도·시간 제한은 위 _runModel 그대로. */
 const PHOTO_USE_PROMPT = [
@@ -1113,7 +1113,7 @@ async function comparePhotoUse(captures, photos, opts = {}) {
 module.exports = {
   generateStructuredJson,
   groupPhotosByBackground,   // 결정 511
-  comparePhotoUse,           // 결정 512
+  comparePhotoUse,           // 결정 516
   readBookingCapture,
   readReceiptPhoto,
   extractOrderFromImage,
