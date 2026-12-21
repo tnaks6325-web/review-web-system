@@ -6202,9 +6202,9 @@ async function campCopyApplyLink(id) {
 }
 /* ═══ 결정 512 — 블로그 「빠른 포스팅 추가금」 구간표 입력 ═══
    공고에 [{withinDays:3, amount:20000}, {withinDays:5, amount:10000}] 처럼 여러 단계를 둔다(블로그 공고에서만 보인다 · 비우면 추가금 없음).
-   ★ 검증 사본 — 서버 utils/blogFastBonus.normalizeBlogFastBonus 와 같은 규칙·같은 문장(일수 1~30 정수·앞 단계보다 큼·금액 0~200000 정수·최대 5단계).
+   ★ 검증 사본 — 서버 utils/blogFastBonus.normalizeBlogFastBonus 와 같은 규칙·같은 문장(일수 1~30 정수·앞 단계보다 큼·금액 0~200000 정수·최대 3차).
      회귀가드(blogFastBonusFront.test.js)가 이 함수와 서버를 전 조합 대조한다 — 사본을 따로 고치지 않는다. 서버가 최종 방어(쓰기 전 400). */
-const RF_BFB_MAX_TIERS = 5, RF_BFB_MIN_DAYS = 1, RF_BFB_MAX_DAYS = 30, RF_BFB_MAX_AMOUNT = 200000;
+const RF_BFB_MAX_TIERS = 3, RF_BFB_MIN_DAYS = 1, RF_BFB_MAX_DAYS = 30, RF_BFB_MAX_AMOUNT = 200000;
 function _rfBfbInt(v) {
   if (typeof v === "number") return Number.isInteger(v) ? v : NaN;
   if (typeof v === "string" && /^\d{1,9}$/.test(v.trim())) return Number(v.trim());
@@ -6213,15 +6213,15 @@ function _rfBfbInt(v) {
 /** @returns {{ok:true, tiers:Array}|{ok:false, error:string}} */
 function _rfBfbNormalize(raw) {
   if (!Array.isArray(raw)) return { ok: false, error: "빠른 포스팅 추가금 구간표를 읽지 못했어요. 구간을 다시 입력해 주세요." };
-  if (raw.length > RF_BFB_MAX_TIERS) return { ok: false, error: "빠른 포스팅 추가금은 최대 " + RF_BFB_MAX_TIERS + "단계까지 둘 수 있어요." };
+  if (raw.length > RF_BFB_MAX_TIERS) return { ok: false, error: "빠른 포스팅 추가금은 최대 " + RF_BFB_MAX_TIERS + "차까지 둘 수 있어요." };
   const tiers = [];
   for (let i = 0; i < raw.length; i++) {
     const r = raw[i];
-    if (!r || typeof r !== "object" || Array.isArray(r)) return { ok: false, error: (i + 1) + "단계 구간을 읽지 못했어요. 일수와 금액을 다시 입력해 주세요." };
+    if (!r || typeof r !== "object" || Array.isArray(r)) return { ok: false, error: (i + 1) + "차 구간을 읽지 못했어요. 일수와 금액을 다시 입력해 주세요." };
     const days = _rfBfbInt(r.withinDays), amount = _rfBfbInt(r.amount);
-    if (!Number.isInteger(days) || days < RF_BFB_MIN_DAYS || days > RF_BFB_MAX_DAYS) return { ok: false, error: (i + 1) + "단계 일수는 " + RF_BFB_MIN_DAYS + "~" + RF_BFB_MAX_DAYS + " 사이의 정수로 적어 주세요." };
-    if (!Number.isInteger(amount) || amount < 0 || amount > RF_BFB_MAX_AMOUNT) return { ok: false, error: (i + 1) + "단계 금액은 0~" + RF_BFB_MAX_AMOUNT.toLocaleString("ko-KR") + "원 사이의 정수로 적어 주세요." };
-    if (tiers.length && days <= tiers[tiers.length - 1].withinDays) return { ok: false, error: (i + 1) + "단계 일수는 앞 단계보다 커야 해요(" + tiers[tiers.length - 1].withinDays + "일보다 큰 값)." };
+    if (!Number.isInteger(days) || days < RF_BFB_MIN_DAYS || days > RF_BFB_MAX_DAYS) return { ok: false, error: (i + 1) + "차 일수는 " + RF_BFB_MIN_DAYS + "~" + RF_BFB_MAX_DAYS + " 사이의 정수로 적어 주세요." };
+    if (!Number.isInteger(amount) || amount < 0 || amount > RF_BFB_MAX_AMOUNT) return { ok: false, error: (i + 1) + "차 금액은 0~" + RF_BFB_MAX_AMOUNT.toLocaleString("ko-KR") + "원 사이의 정수로 적어 주세요." };
+    if (tiers.length && days <= tiers[tiers.length - 1].withinDays) return { ok: false, error: (i + 1) + "차 일수는 앞 차보다 커야 해요(" + tiers[tiers.length - 1].withinDays + "일보다 큰 값)." };
     tiers.push({ withinDays: days, amount });
   }
   return { ok: true, tiers };
@@ -6229,10 +6229,10 @@ function _rfBfbNormalize(raw) {
 function rfBfbAdd(d) {
   const wrap = document.getElementById("rf_bfb_rows");
   if (!wrap) return;
-  if (wrap.children.length >= RF_BFB_MAX_TIERS) { const e = document.getElementById("rf_bfb_err"); if (e) e.textContent = "빠른 포스팅 추가금은 최대 " + RF_BFB_MAX_TIERS + "단계까지 둘 수 있어요."; return; }
+  if (wrap.children.length >= RF_BFB_MAX_TIERS) { const e = document.getElementById("rf_bfb_err"); if (e) e.textContent = "빠른 포스팅 추가금은 최대 " + RF_BFB_MAX_TIERS + "차까지 둘 수 있어요."; return; }
   const row = document.createElement("div");
   row.className = "rf-bfb-row";
-  row.innerHTML = '<span>받은 다음 날부터</span>'
+  row.innerHTML = '<b class="rf-bfb-no"></b><span>받은 다음 날부터</span>'
     + '<input type="number" class="rform-input rf-bfb-days" min="1" max="30" step="1" placeholder="3" aria-label="며칠 안에" oninput="rfBfbTouch()">'
     + '<span>일 안에 포스팅하면 +</span>'
     + '<input type="number" class="rform-input rf-bfb-amt" min="0" max="200000" step="100" placeholder="20000" aria-label="추가금(원)" oninput="rfBfbTouch()">'
@@ -6242,6 +6242,10 @@ function rfBfbAdd(d) {
   if (d && d.amount != null) row.querySelector(".rf-bfb-amt").value = d.amount;
   wrap.appendChild(row);
   rfBfbTouch();
+}
+/** 각 줄 왼쪽 「1차·2차·3차」 — 추가·삭제 뒤 위에서부터 다시 매긴다 */
+function _rfBfbNumber() {
+  document.querySelectorAll("#rf_bfb_rows .rf-bfb-row .rf-bfb-no").forEach((b, i) => { b.textContent = (i + 1) + "차"; });
 }
 function rfBfbRemove(btn) { if (btn && btn.parentNode) btn.parentNode.remove(); rfBfbTouch(); }
 function rfBfbFill(tiers) {
@@ -6271,6 +6275,7 @@ function rfBfbTouch() {
   const add = document.getElementById("rf_bfb_add");
   const n = document.querySelectorAll("#rf_bfb_rows .rf-bfb-row").length;
   if (add) add.disabled = n >= RF_BFB_MAX_TIERS;
+  _rfBfbNumber();
 }
 
 /** 결정 512 — 구간표 한 줄 문장(서버 utils/blogFastBonus.tierSummaryKo·noticeLineKo 의 화면 사본 · 가드가 전 조합 대조). 구간이 없거나 못 읽으면 빈 글자. */

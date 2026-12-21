@@ -20,7 +20,7 @@ const J = x => JSON.stringify(x);
 
 (async () => {
 console.log('\n§1 서버 순수 함수');
-ok('최대 5단계 · 일수 1~30 · 금액 0~200,000', U.MAX_TIERS === 5 && U.MIN_DAYS === 1 && U.MAX_DAYS === 30 && U.MAX_AMOUNT === 200000);
+ok('최대 3차(사용자 확정 2026-12-21) · 일수 1~30 · 금액 0~200,000', U.MAX_TIERS === 3 && U.MIN_DAYS === 1 && U.MAX_DAYS === 30 && U.MAX_AMOUNT === 200000);
 ok('미전송(undefined/null) = 유지', U.normalizeBlogFastBonus(undefined).provided === false && U.normalizeBlogFastBonus(null).provided === false);
 ok('[] = 비움(추가금 없음)', J(U.normalizeBlogFastBonus([])) === J({ ok: true, provided: true, tiers: [] }));
 ok('정상 2단계', J(U.normalizeBlogFastBonus([{ withinDays: 3, amount: 20000 }, { withinDays: 5, amount: 10000 }]).tiers) === J([{ withinDays: 3, amount: 20000 }, { withinDays: 5, amount: 10000 }]));
@@ -35,7 +35,8 @@ const BAD = [
   ['줄이 객체가 아님', [null], 'blog_fast_bonus_invalid'], ['줄이 배열', [[3, 1]], 'blog_fast_bonus_invalid'],
 ];
 for (const [name, v, reason] of BAD) { const r = U.normalizeBlogFastBonus(v); ok(`거절: ${name} → ${reason} (400)`, r.ok === false && r.status === 400 && r.reason === reason && !!r.error, r); }
-ok('경계: 일수 1·30, 금액 0·200000, 5단계 모두 통과', U.normalizeBlogFastBonus([{ withinDays: 1, amount: 0 }, { withinDays: 2, amount: 200000 }, { withinDays: 3, amount: 1 }, { withinDays: 4, amount: 1 }, { withinDays: 30, amount: 1 }]).ok === true);
+ok('경계: 일수 1·30, 금액 0·200000, 3차 모두 통과', U.normalizeBlogFastBonus([{ withinDays: 1, amount: 0 }, { withinDays: 2, amount: 200000 }, { withinDays: 30, amount: 1 }]).ok === true);
+{ const r4 = U.normalizeBlogFastBonus([{ withinDays: 1, amount: 1 }, { withinDays: 2, amount: 1 }, { withinDays: 3, amount: 1 }, { withinDays: 4, amount: 1 }]); ok('★ 4차는 거절(blog_fast_bonus_too_many · 쓰기 전 400)', r4.ok === false && r4.status === 400 && r4.reason === 'blog_fast_bonus_too_many' && /최대 3차/.test(r4.error), r4); }
 
 ok('저장값 읽기: NULL·[]·빈 글자 = none', ['none', 'none', 'none', 'none'].every((x, i) => U.readStoredTiers([null, undefined, [], ''][i]).state === x));
 ok('저장값 읽기: JSON 글자도 읽는다', U.readStoredTiers('[{"withinDays":3,"amount":5}]').state === 'ok');

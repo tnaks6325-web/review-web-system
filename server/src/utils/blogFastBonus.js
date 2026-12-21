@@ -15,7 +15,7 @@
 
 const { kstToday, formatPurchaseDateKo } = require('./blogPurchaseDate');
 
-const MAX_TIERS = 5;
+const MAX_TIERS = 3;   // 1차·2차·3차까지(사용자 확정 2026-12-21)
 const MIN_DAYS = 1;
 const MAX_DAYS = 30;
 const MAX_AMOUNT = 200000;
@@ -35,22 +35,22 @@ function _int(v) {
  * 요청의 구간표를 읽는다.
  *  · undefined/null = 안 보냄(유지) → { ok:true, provided:false }
  *  · [] = 비움(추가금 없음) · 배열이 아니면 거절
- *  · 일수 1~30 정수 · 앞 단계보다 커야 한다(증가) · 금액 0~200000 정수 · 최대 5단계
+ *  · 일수 1~30 정수 · 앞 단계보다 커야 한다(증가) · 금액 0~200000 정수 · 최대 3차
  * @returns {{ok:true, provided:false}|{ok:true, provided:true, tiers:Array<{withinDays:number, amount:number}>}|{ok:false, status:400, reason:string, error:string}}
  */
 function normalizeBlogFastBonus(raw) {
   if (raw === undefined || raw === null) return { ok: true, provided: false };
   if (!Array.isArray(raw)) return _bad('blog_fast_bonus_invalid', '빠른 포스팅 추가금 구간표를 읽지 못했어요. 구간을 다시 입력해 주세요.');
-  if (raw.length > MAX_TIERS) return _bad('blog_fast_bonus_too_many', `빠른 포스팅 추가금은 최대 ${MAX_TIERS}단계까지 둘 수 있어요.`);
+  if (raw.length > MAX_TIERS) return _bad('blog_fast_bonus_too_many', `빠른 포스팅 추가금은 최대 ${MAX_TIERS}차까지 둘 수 있어요.`);
   const tiers = [];
   for (let i = 0; i < raw.length; i++) {
     const r = raw[i];
-    if (!r || typeof r !== 'object' || Array.isArray(r)) return _bad('blog_fast_bonus_invalid', `${i + 1}단계 구간을 읽지 못했어요. 일수와 금액을 다시 입력해 주세요.`);
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return _bad('blog_fast_bonus_invalid', `${i + 1}차 구간을 읽지 못했어요. 일수와 금액을 다시 입력해 주세요.`);
     const days = _int(r.withinDays);
     const amount = _int(r.amount);
-    if (!Number.isInteger(days) || days < MIN_DAYS || days > MAX_DAYS) return _bad('blog_fast_bonus_days', `${i + 1}단계 일수는 ${MIN_DAYS}~${MAX_DAYS} 사이의 정수로 적어 주세요.`);
-    if (!Number.isInteger(amount) || amount < 0 || amount > MAX_AMOUNT) return _bad('blog_fast_bonus_amount', `${i + 1}단계 금액은 0~${MAX_AMOUNT.toLocaleString('ko-KR')}원 사이의 정수로 적어 주세요.`);
-    if (tiers.length && days <= tiers[tiers.length - 1].withinDays) return _bad('blog_fast_bonus_order', `${i + 1}단계 일수는 앞 단계보다 커야 해요(${tiers[tiers.length - 1].withinDays}일보다 큰 값).`);
+    if (!Number.isInteger(days) || days < MIN_DAYS || days > MAX_DAYS) return _bad('blog_fast_bonus_days', `${i + 1}차 일수는 ${MIN_DAYS}~${MAX_DAYS} 사이의 정수로 적어 주세요.`);
+    if (!Number.isInteger(amount) || amount < 0 || amount > MAX_AMOUNT) return _bad('blog_fast_bonus_amount', `${i + 1}차 금액은 0~${MAX_AMOUNT.toLocaleString('ko-KR')}원 사이의 정수로 적어 주세요.`);
+    if (tiers.length && days <= tiers[tiers.length - 1].withinDays) return _bad('blog_fast_bonus_order', `${i + 1}차 일수는 앞 차보다 커야 해요(${tiers[tiers.length - 1].withinDays}일보다 큰 값).`);
     tiers.push({ withinDays: days, amount });
   }
   return { ok: true, provided: true, tiers };
