@@ -21,7 +21,7 @@
   function lockButtons(on) {
     ['btnSubmit', 'btnToReceipt'].forEach(function (id) { var b = document.getElementById(id); if (!b) return; if (on) { b.setAttribute('data-pdlock', '1'); b.disabled = true; } else if (b.getAttribute('data-pdlock') === '1') { b.removeAttribute('data-pdlock'); b.disabled = false; } });
   }
-  function clear() { revoke(); clearTimeout(st.timer); st.state = 'off'; var h = host(); if (h) h.innerHTML = ''; lockButtons(false); }
+  function clear() { st.seq++; revoke(); clearTimeout(st.timer); st.state = 'off'; var h = host(); if (h) h.innerHTML = ''; lockButtons(false); }
   function wrap(inner) { return '<div class="pane-card pdcard" style="margin-bottom:10px">' + inner + '</div>'; }
   function render() {
     var h = host(); if (!h) return; var s = st.info || {};
@@ -49,7 +49,7 @@
       if (my !== st.seq || i > n) return; var no = i++;
       api('/api/submit/photo-image', { sheetId: t.sheetId, tabName: t.tabName, rowIndex: t.rowIndex, no: no, thumb: true })
         .then(function (r) { if (!r.ok) throw new Error('x'); return r.blob(); })
-        .then(function (b) { if (my !== st.seq) return; var u = URL.createObjectURL(b); st.urls.push(u); var im = document.querySelector('#photoDistHost img[data-pdn="' + no + '"]'); if (im) im.src = u; })
+        .then(function (b) { if (/json/i.test(b.type || '')) throw new Error('x'); if (my !== st.seq) return;   /* HTTP 200 으로 오는 오류 응답(JSON)은 사진이 아니다 */ var u = URL.createObjectURL(b); st.urls.push(u); var im = document.querySelector('#photoDistHost img[data-pdn="' + no + '"]'); if (im) im.src = u; })
         .catch(function () { /* 못 불러온 사진은 빈 칸 — [저장]을 누르면 다시 시도 */ }).then(run);
     };
     run(); run();
@@ -57,7 +57,8 @@
   async function fetchFull(no) {
     var t = st.item; var r = await api('/api/submit/photo-image', { sheetId: t.sheetId, tabName: t.tabName, rowIndex: t.rowIndex, no: no, download: true });
     if (!r.ok) throw new Error('사진을 불러오지 못했어요');
-    return r.blob();
+    var b = await r.blob(); if (/json/i.test(b.type || '')) throw new Error('사진을 불러오지 못했어요');   // HTTP 200 으로 오는 오류 응답(JSON)을 사진 파일로 저장하지 않는다
+    return b;
   }
   async function saveOne(no, btn) {
     var label = btn && btn.textContent; if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
@@ -88,7 +89,7 @@
       var r = await api('/api/submit/photo-bundle', st.item);
       if (my !== st.seq) return;
       if (!r.ok) return;   // 옛 서버(404)·권한·오류 = 아무것도 그리지 않는다
-      var j = await r.json(); if (my !== st.seq || !j || j.ok === false) return;
+      var j = await r.json(); if (my !== st.seq || !j || j.ok === false || j.error) return;   // HTTP 200 으로 오는 오류 응답(error 필드)도 카드로 그리지 않는다
       st.state = j.state || 'off'; st.info = j; render();
       if (st.state === 'waiting') { clearTimeout(st.timer); st.timer = setTimeout(function () { if (my === st.seq) load(items); }, 60000); }   // 기다리는 동안 1분마다 다시 본다(사진이 오면 바로 나타난다)
     } catch (_) { /* 읽기 실패 = 카드 없음 · 제출 안 막음 */ }

@@ -334,8 +334,8 @@ function poolOf(db) {
   t('독촉 사전 필터: 기다리는 줄(112·113)만 걸리고 받은 줄·기한 끝난 줄은 안 걸린다', JSON.stringify((await q(`SELECT ri.row_index FROM review_index ri WHERE ${svc.photoWaitingExistsSql('ri')} ORDER BY 1`)).rows.map(r => r.row_index)) === JSON.stringify([112, 113]));
   t('최종 게이트 isWaitingForPhotos 도 같은 판정', (await svc.isWaitingForPhotos(pool, T(112))) === true && (await svc.isWaitingForPhotos(pool, T(111))) === false && (await svc.isWaitingForPhotos(pool, T(114))) === false);
   t('독촉 제외 조각은 스위치가 켜졌을 때만 붙는다', (await svc.reminderExcludeSql(pool)).includes('NOT EXISTS') || (await svc.reminderExcludeSql(pool)).includes('NOT (EXISTS') || /NOT\s+EXISTS/.test(await svc.reminderExcludeSql(pool)));
-  t('남은 확정 묶음이 있는데 아직 안 받은 줄은 「기다리는 줄」이 아니다(열면 받는다 — 독촉은 그대로 나간다)', await (async () => {
-    await mkBundle(1); const w = await q(`SELECT ri.row_index FROM review_index ri WHERE ${svc.photoWaitingExistsSql('ri')}`); return w.rows.length === 0;
+  t('남은 확정 묶음이 있으면 앞선 줄(112)은 「기다리는 줄」이 아니다(열면 받는다 — 독촉은 그대로 나간다) · 묶음 1개로는 뒷줄(113)까지 못 주니 113 은 여전히 기다림(FIFO — PR #1988 리뷰)', await (async () => {
+    await mkBundle(1); const w = await q(`SELECT ri.row_index FROM review_index ri WHERE ${svc.photoWaitingExistsSql('ri')} ORDER BY 1`); return JSON.stringify(w.rows.map(r => r.row_index)) === JSON.stringify([113]);
   })());
 
   /* ── 9) 사진 보기 통로(본인 줄만) ─────────────────────── */
@@ -384,10 +384,10 @@ function poolOf(db) {
   })());
   t('직원 입구는 /api/trackb/photos 아래(SSO 토큰 통과) · 쓰기는 공고 편집 가능한 로그인만', /app\.use\('\/api\/trackb\/photos'/.test(S('src/app.js')) && /campaignEditorMiddleware/.test(S('src/routes/photoBundle.routes.js')));
   t('올리기는 드라이브 공개 권한 0(shareAnyone:false) · 공개 안내 사진 목록에 안 적는다', /shareAnyone:\s*false/.test(S('src/routes/photoBundle.routes.js')) && !/guide_image_files|registerGuideImage|fetchThumbFromUrl/.test(S('src/routes/photoBundle.routes.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')));
-  t('배정 잠금: 탭별 어드바이저리 잠금이 첫 잠금 + 묶음 SKIP LOCKED + 부분 유일 색인(묶음당 1·줄당 1)', (() => {
+  t('배정 잠금: 탭별 어드바이저리 잠금이 첫 잠금 + 묶음 SKIP LOCKED + 부분 유일 색인(묶음당 1·줄·주문당 1 — 줄 좌표 재사용 대비 주문 번호까지 키)', (() => {
     const SV = S('src/services/photoBundle.service.js'); const M = S('migrations/247_photo_bundle_distribution.sql');
     return /pg_advisory_xact_lock\(hashtext\('photo_dist'\)/.test(SV) && /FOR UPDATE OF b SKIP LOCKED/.test(SV)
-      && /uq_photo_assign_bundle ON photo_assignments \(bundle_id\) WHERE released_at IS NULL/.test(M) && /uq_photo_assign_row ON photo_assignments \(sheet_id, tab_name, row_index\) WHERE released_at IS NULL/.test(M);
+      && /uq_photo_assign_bundle ON photo_assignments \(bundle_id\) WHERE released_at IS NULL/.test(M) && /uq_photo_assign_row_order ON photo_assignments \(sheet_id, tab_name, row_index, COALESCE\(order_submission_id, ''\)\) WHERE released_at IS NULL/.test(M);
   })());
   t('★ 배정 트랜잭션은 작업표 줄·공고 행·탭 잠금을 잡지 않는다(결정 439·444 순서와 얽히지 않음)', (() => {
     const SV = S('src/services/photoBundle.service.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');

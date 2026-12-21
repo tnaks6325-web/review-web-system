@@ -17,7 +17,10 @@
   async function call(method, path, body) {
     var resp = await fetch(base() + path, { method: method, headers: hdr(method !== 'GET'), body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
     var j = await resp.json().catch(function () { return {}; });
-    if (!resp.ok || j.ok === false) { var e = new Error(j.error || '잠시 뒤 다시 시도해 주세요.'); e.status = resp.status; e.code = j.code; throw e; }
+    /* 서버 기본 오류 처리는 HTTP 200 + error 필드로 오기도 한다 — 성공으로 읽지 않는다 */
+    if (!resp.ok || j.ok === false || (j.ok !== true && j.error)) {
+      var e = new Error(j.error || '잠시 뒤 다시 시도해 주세요.'); e.status = resp.status; e.code = j.code; throw e;
+    }
     return j;
   }
 

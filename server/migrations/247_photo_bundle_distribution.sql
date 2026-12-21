@@ -100,5 +100,8 @@ CREATE TABLE IF NOT EXISTS photo_assignments (
 );
 -- ★ 같은 묶음이 두 사람에게 가지 않게 하는 마지막 방어(잠금이 뚫려도 DB 가 거절한다)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_photo_assign_bundle ON photo_assignments (bundle_id) WHERE released_at IS NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS uq_photo_assign_row ON photo_assignments (sheet_id, tab_name, row_index) WHERE released_at IS NULL;
+-- 줄 좌표는 맨 끝 줄을 지우면 다른 주문이 다시 쓸 수 있다 — 「한 줄에 한 배정」은 주문 단위(그 주문의 배정만 센다). 옛 주문의 제출 끝난 배정(묶음 사용 기록)은 그대로 남는다.
+-- (이 PR 의 테스트 서버 DB 에는 옛 정의 `uq_photo_assign_row`(주문 번호 없는 키)가 이미 만들어졌을 수 있다 — 새 이름으로 바꿔 만들고 옛것은 지운다. 운영에는 247 이 아직 오르지 않았다.)
+DROP INDEX IF EXISTS uq_photo_assign_row;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_photo_assign_row_order ON photo_assignments (sheet_id, tab_name, row_index, COALESCE(order_submission_id, '')) WHERE released_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_photo_assign_tab ON photo_assignments (sheet_id, tab_name);

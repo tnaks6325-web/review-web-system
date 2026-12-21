@@ -118,11 +118,26 @@ function eligibility(camp) {
 
 /* ── 「리뷰 차례」 줄 — 단일 출처 SQL 조각 ───────────────────────────────────
    pw_* 별칭(바깥 별칭과 겹치지 않게). 줄 = (sheet_id, tab_name, row_index). */
-const _ROW_IS_PHOTO = `(pw_rc.review_type = 'photo' OR (pw_rc.review_type = 'mixed' AND EXISTS (
-    SELECT 1 FROM jsonb_each_text(CASE WHEN jsonb_typeof(pw_ri.row_json) = 'object' THEN pw_ri.row_json ELSE '{}'::jsonb END) pw_e
-     WHERE pw_e.key ~ '리뷰[[:space:]]*옵션' AND pw_e.value ~ '(포토|사진|photo)' AND pw_e.value !~ '(혼합|믹스|mix)')))`;
+/* ★ 「이 줄은 포토 줄인가」 = `reviewType.resolveReviewType` 와 같은 우선순위·같은 어휘·같은 순서 — ① 행의 리뷰옵션 칸 → ② 공고 → ③ 탭 설정.
+   각 단계는 `normalizeReviewType` 과 같은 순서(혼합 → 구매확정 → 포토 → 별점 → 텍스트)로 읽고, 혼합·모르는 값·빈 값은 「그 단계 값 없음」으로 보고 다음 단계로 간다.
+   행이 텍스트·구매확정이면 포토 공고여도 사진을 주지 않고 기다리게도 하지 않는다. (어휘표를 고치면 `photoBundleReviewFixes.test.js` 의 대조 시험이 알려준다.) */
+const _RT_SQL = (expr) => `(CASE WHEN ${expr} IS NULL THEN NULL
+      WHEN ${expr} ~* '혼합|믹스|mix' THEN NULL
+      WHEN ${expr} ~* '구매[[:space:]]*확정|purchase_?confirm|confirm' THEN 'confirm'
+      WHEN ${expr} ~* '포토|사진|photo' THEN 'photo'
+      WHEN ${expr} ~* '별점|평점|star' THEN 'star'
+      WHEN ${expr} ~* '텍스트|text' THEN 'text' END)`;
+const _ROW_OPT_TYPE = `(SELECT pw_x.t FROM (SELECT ${_RT_SQL('pw_e.value')} AS t
+    FROM jsonb_each_text(CASE WHEN jsonb_typeof(pw_ri.row_json) = 'object' THEN pw_ri.row_json ELSE '{}'::jsonb END) pw_e
+    WHERE pw_e.key ~ '리뷰[[:space:]]*옵션' ORDER BY pw_e.key) pw_x WHERE pw_x.t IS NOT NULL LIMIT 1)`;
+const _TAB_REVIEW_TYPE = `(SELECT pw_tc.review_type FROM tab_configs pw_tc WHERE pw_tc.sheet_id = pw_rp.sheet_id AND pw_tc.tab_name = pw_rp.tab_name LIMIT 1)`;
+const _ROW_IS_PHOTO = `(COALESCE(${_ROW_OPT_TYPE}, ${_RT_SQL('pw_rc.review_type')}, (SELECT ${_RT_SQL('pw_t.v')} FROM (SELECT ${_TAB_REVIEW_TYPE} AS v) pw_t)) = 'photo')`;
 const _BASE_AT = `GREATEST(COALESCE(pw_os.sheet_written_at, pw_os.submitted_at, NOW()), COALESCE(pw_rc.photo_enabled_at, pw_os.sheet_written_at, pw_os.submitted_at, NOW()))`;
-const _LIVE_ASSIGN = (rowExpr, sheetExpr, tabExpr) => `EXISTS (SELECT 1 FROM photo_assignments pw_pa WHERE pw_pa.sheet_id = ${sheetExpr} AND pw_pa.tab_name = ${tabExpr} AND pw_pa.row_index = ${rowExpr} AND pw_pa.released_at IS NULL)`;
+/* ★ 배정은 「그 주문」에 묶인다 — 줄 좌표(시트·탭·줄)는 직원이 맨 끝 줄을 지우면 다른 주문이 다시 쓸 수 있다. osExpr(후보의 주문 번호 글자)가 있으면 그 주문의 배정만 센다. */
+const _LIVE_ASSIGN = (rowExpr, sheetExpr, tabExpr, osExpr = null) => `EXISTS (SELECT 1 FROM photo_assignments pw_pa WHERE pw_pa.sheet_id = ${sheetExpr} AND pw_pa.tab_name = ${tabExpr} AND pw_pa.row_index = ${rowExpr} AND pw_pa.released_at IS NULL${osExpr ? ` AND (pw_pa.order_submission_id IS NULL OR pw_pa.order_submission_id = ${osExpr})` : ''})`;
+/* 지금 그 좌표에 활성 참여가 있으면 그 주문의 배정만 내 것 — 활성 참여가 없으면(제출 뒤 취소 등) 배정 기록이 그대로 보인다. a = photo_assignments 별칭. */
+const _ASG_IS_CURRENT = (a) => `NOT EXISTS (SELECT 1 FROM reviewer_participations pw_cur WHERE pw_cur.sheet_id = ${a}.sheet_id AND pw_cur.tab_name = ${a}.tab_name AND pw_cur.row_index = ${a}.row_index
+      AND pw_cur.lifecycle_status = 'active' AND ${a}.order_submission_id IS NOT NULL AND pw_cur.order_submission_id::text <> ${a}.order_submission_id)`;
 const _AVAILABLE_BUNDLE = (sheetExpr, tabExpr) => `EXISTS (SELECT 1 FROM photo_bundles pw_b WHERE pw_b.sheet_id = ${sheetExpr} AND pw_b.tab_name = ${tabExpr} AND pw_b.status = 'confirmed'
     AND EXISTS (SELECT 1 FROM photo_items pw_i WHERE pw_i.bundle_id = pw_b.id AND pw_i.deleted_at IS NULL)
     AND NOT EXISTS (SELECT 1 FROM photo_assignments pw_a2 WHERE pw_a2.bundle_id = pw_b.id AND pw_a2.released_at IS NULL))`;
@@ -139,12 +154,21 @@ const _DEADLINE = `COALESCE(pw_st.deadline_at, ${_BASE_AT} + (pw_rc.photo_wait_d
  *  ★ 독촉 후보 SQL 의 사전 필터와 최종 게이트가 같은 조각을 쓴다(LIMIT 에서 굶지 않게). 스위치 꺼짐이면 호출부가 쓰지 않는다.
  */
 function photoWaitingExistsSql(riAlias = 'ri') {
+  const q = (t) => t.replace(/pw_/g, 'pq_');
+  /* ★ 기다리는 줄 = 남은 확정 묶음 수 ≤ 나보다 앞선(차례가 된 순) 아직 못 받은 줄 수 — 묶음이 하나라도 남아 있다고 뒷사람까지 「안 기다림」이 아니다(FIFO 로는 앞사람이 먼저 가져간다). */
   return `EXISTS (SELECT 1 ${_TURN_FROM}
       WHERE pw_rp.sheet_id = ${riAlias}.sheet_id AND pw_rp.tab_name = ${riAlias}.tab_name AND pw_rp.row_index = ${riAlias}.row_index
         AND ${_TURN_WHERE}
-        AND NOT ${_LIVE_ASSIGN(`${riAlias}.row_index`, `${riAlias}.sheet_id`, `${riAlias}.tab_name`)}
+        AND NOT ${_LIVE_ASSIGN(`${riAlias}.row_index`, `${riAlias}.sheet_id`, `${riAlias}.tab_name`, 'pw_rp.order_submission_id::text')}
         AND NOW() < ${_DEADLINE}
-        AND NOT ${_AVAILABLE_BUNDLE(`${riAlias}.sheet_id`, `${riAlias}.tab_name`)})`;
+        AND (SELECT COUNT(*) FROM photo_bundles pw_b WHERE pw_b.sheet_id = ${riAlias}.sheet_id AND pw_b.tab_name = ${riAlias}.tab_name AND pw_b.status = 'confirmed'
+               AND EXISTS (SELECT 1 FROM photo_items pw_i WHERE pw_i.bundle_id = pw_b.id AND pw_i.deleted_at IS NULL)
+               AND NOT EXISTS (SELECT 1 FROM photo_assignments pw_a2 WHERE pw_a2.bundle_id = pw_b.id AND pw_a2.released_at IS NULL))
+            <= (SELECT COUNT(*) ${q(_TURN_FROM)}
+                 WHERE pq_rp.sheet_id = ${riAlias}.sheet_id AND pq_rp.tab_name = ${riAlias}.tab_name AND ${q(_TURN_WHERE)}
+                   AND NOT ${q(_LIVE_ASSIGN('pq_rp.row_index', 'pq_rp.sheet_id', 'pq_rp.tab_name', 'pq_rp.order_submission_id::text'))}
+                   AND NOW() < ${q(_DEADLINE)}
+                   AND (COALESCE(pq_st.eligible_at, ${q(_BASE_AT)}), pq_rp.row_index) < (COALESCE(pw_st.eligible_at, ${_BASE_AT}), pw_rp.row_index)))`;
 }
 /** 독촉 후보 SQL 에 끼우는 조건 문자열 — 스위치 꺼짐·읽기 실패 = 빈 조건(종전 그대로). */
 async function reminderExcludeSql(db, riAlias = 'ri') {
@@ -195,7 +219,7 @@ async function distributeInTx(client, camp, { forceRow = null, now = new Date() 
     `SELECT pw_rp.row_index, pw_rp.order_submission_id::text AS os_id, COALESCE(pw_st.eligible_at, ${_BASE_AT}) AS eligible_at, ${_DEADLINE} AS deadline_at
        ${_TURN_FROM}
       WHERE pw_rp.sheet_id = $1 AND pw_rp.tab_name = $2 AND pw_rc.id = $3 AND ${_TURN_WHERE}
-        AND NOT ${_LIVE_ASSIGN('pw_rp.row_index', 'pw_rp.sheet_id', 'pw_rp.tab_name')}
+        AND NOT ${_LIVE_ASSIGN('pw_rp.row_index', 'pw_rp.sheet_id', 'pw_rp.tab_name', 'pw_rp.order_submission_id::text')}
       ORDER BY COALESCE(pw_st.eligible_at, ${_BASE_AT}), pw_rp.row_index`, [camp.sheetId, camp.tabName, camp.id]);
   const nowMs = now.getTime();
   const wanted = cand.filter(r => (forceRow != null && Number(r.row_index) === Number(forceRow)) || new Date(r.deadline_at).getTime() > nowMs);
@@ -240,7 +264,7 @@ async function rowState(db, { sheetId, tabName, rowIndex }, { now = new Date(), 
       const { rows: a } = await client.query(
         `SELECT a.id, a.bundle_id, a.reviewed_at,
                 (SELECT COUNT(*) + 1 FROM photo_bundles x WHERE x.sheet_id = a.sheet_id AND x.tab_name = a.tab_name AND x.id < a.bundle_id)::int AS bundle_no
-           FROM photo_assignments a WHERE a.sheet_id = $1 AND a.tab_name = $2 AND a.row_index = $3 AND a.released_at IS NULL LIMIT 1`, [sheetId, tabName, row]);
+           FROM photo_assignments a WHERE a.sheet_id = $1 AND a.tab_name = $2 AND a.row_index = $3 AND a.released_at IS NULL AND ${_ASG_IS_CURRENT('a')} LIMIT 1`, [sheetId, tabName, row]);
       if (a[0]) {
         const { rows: it } = await client.query(
           `SELECT id FROM photo_items WHERE bundle_id = $1 AND deleted_at IS NULL ORDER BY id`, [a[0].bundle_id]);
@@ -271,7 +295,7 @@ async function submitBlock(db, target, opts) {
 async function assignedFileId(db, { sheetId, tabName, rowIndex }, no) {
   const { rows } = await (db || _pool()).query(
     `SELECT i.file_id FROM photo_assignments a JOIN photo_items i ON i.bundle_id = a.bundle_id AND i.deleted_at IS NULL
-      WHERE a.sheet_id = $1 AND a.tab_name = $2 AND a.row_index = $3 AND a.released_at IS NULL
+      WHERE a.sheet_id = $1 AND a.tab_name = $2 AND a.row_index = $3 AND a.released_at IS NULL AND ${_ASG_IS_CURRENT('a')}
       ORDER BY i.id OFFSET $4 LIMIT 1`, [sheetId, tabName, rowIndex, Math.max(0, Number(no) - 1)]);
   return rows[0] ? rows[0].file_id : null;
 }
@@ -283,7 +307,7 @@ async function markPhotoReviewedInTx(client, { sheetId, tabName, rowIndex } = {}
   const sp = !!(client && typeof client.release === 'function');
   try {
     if (sp) await q.query('SAVEPOINT photo_reviewed');
-    const r = await q.query(`UPDATE photo_assignments SET reviewed_at = NOW() WHERE sheet_id = $1 AND tab_name = $2 AND row_index = $3 AND released_at IS NULL AND reviewed_at IS NULL`, [sheetId, tabName, n]);
+    const r = await q.query(`UPDATE photo_assignments a SET reviewed_at = NOW() WHERE a.sheet_id = $1 AND a.tab_name = $2 AND a.row_index = $3 AND a.released_at IS NULL AND a.reviewed_at IS NULL AND ${_ASG_IS_CURRENT('a')}`, [sheetId, tabName, n]);
     if (sp) await q.query('RELEASE SAVEPOINT photo_reviewed');
     return r.rowCount || 0;
   } catch (e) {
@@ -476,7 +500,7 @@ async function tabStatus(db, sheetId, tabName, { now = new Date() } = {}) {
     const [{ rows: turn }, { rows: asg }, { rows: free }, { rows: nos }] = await Promise.all([
       q(`SELECT pw_rp.row_index, ${_DEADLINE} AS deadline_at, pw_st.row_index IS NOT NULL AS has_state, COALESCE(pw_st.eligible_at, ${_BASE_AT}) AS eligible_at
            ${_TURN_FROM} WHERE pw_rp.sheet_id = $1 AND pw_rp.tab_name = $2 AND pw_rc.id = $3 AND ${_TURN_WHERE}`, [sheetId, tabName, camp.id]),
-      q(`SELECT row_index, bundle_id, reviewed_at FROM photo_assignments WHERE sheet_id = $1 AND tab_name = $2 AND released_at IS NULL`, [sheetId, tabName]),
+      q(`SELECT a.row_index, a.bundle_id, a.reviewed_at FROM photo_assignments a WHERE a.sheet_id = $1 AND a.tab_name = $2 AND a.released_at IS NULL AND ${_ASG_IS_CURRENT('a')}`, [sheetId, tabName]),
       q(`SELECT COUNT(*)::int AS n FROM photo_bundles b WHERE b.sheet_id = $1 AND b.tab_name = $2 AND b.status = 'confirmed'
            AND EXISTS (SELECT 1 FROM photo_items i WHERE i.bundle_id = b.id AND i.deleted_at IS NULL)
            AND NOT EXISTS (SELECT 1 FROM photo_assignments a WHERE a.bundle_id = b.id AND a.released_at IS NULL)`, [sheetId, tabName]),
