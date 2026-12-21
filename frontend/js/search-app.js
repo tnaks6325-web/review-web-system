@@ -3778,7 +3778,7 @@ function _applyBlogMemoUi(el, item) {
 
 function _renderMultiImageSlots(items) {
   const step2Pane = document.getElementById("step2");
-  const paneCard  = step2Pane.querySelector(".pane-card");
+  const paneCard  = step2Pane.querySelector(":scope > .pane-card");   // ★ 결정 511 — 직계만(2단계 맨 위 사진 카드 자리 #photoDistHost 안의 .pane-card 를 잘못 집지 않게)
 
   // 기존 슬롯 영역 초기화
   let slotsWrap = document.getElementById("mrSlotsWrap");
