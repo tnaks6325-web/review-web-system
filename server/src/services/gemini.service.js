@@ -1063,9 +1063,57 @@ async function groupPhotosByBackground(photos, opts = {}) {
   throw Object.assign(new Error('AI 응답 모양이 올바르지 않습니다.'), { code: 'bad_json' });
 }
 
+/* ── 결정 512 — 「받은 사진을 리뷰에 썼는가」 비교 판독 ──────────────────────────────────────────
+   입력 = 리뷰 캡처 M장 + 업체에서 받은 묶음 사진 N장. 출력 = 캡처 속에서 찾은 받은 사진 번호(들)와 확신.
+   판정(반려/통과/확인 필요)은 여기서 하지 않는다 — photoUseCheck.service 한 곳(읽기만 여기). 열쇠·모델·재시도·시간 제한은 위 _runModel 그대로. */
+const PHOTO_USE_PROMPT = [
+  '[받은 사진 사용 확인]',
+  '리뷰어는 업체에서 사진 묶음을 받았고, 그 사진 중 하나 이상을 리뷰에 올려야 합니다.',
+  '아래에 「받은 사진」 N장(번호 있음)과 리뷰어가 낸 「리뷰 캡처」 M장이 차례로 주어집니다.',
+  '리뷰 캡처 화면 안에 리뷰어가 올린 사진이 보이면, 그 사진이 「받은 사진」 중 어느 것과 같은 사진인지 찾으세요.',
+  '',
+  '규칙:',
+  '- 같은 사진 = 같은 장면에서 찍힌 같은 한 장입니다. 판단 기준은 상품이 아니라 사진 자체의 특징입니다: 배경(바닥·벽·천 무늬·색), 소품과 다른 물건, 손·사람의 모습, 상품이 놓인 위치와 구도.',
+  '- 같은 상품이 찍혀 있다는 것만으로는 같은 사진이 아닙니다. 같은 제품을 다른 배경·다른 각도·다른 손·다른 구도로 찍은 사진은 「다른 사진」입니다. 다른 리뷰어가 같은 상품을 찍은 사진도 다른 사진입니다.',
+  '- 캡처 속 사진은 작거나, 일부만 보이거나, 잘렸거나, 밝기·필터·글자가 얹혀 있거나, 여러 장이 한 칸에 겹쳐 있을 수 있습니다. 일부만 보여도 위 특징(배경·소품·구도)이 받은 사진과 맞아떨어지면 「보임」입니다.',
+  '- 받은 사진 번호를 visible 에 넣으려면, 캡처 속 사진과 받은 사진이 공유하는 구체적인 특징 하나 이상을 evidence 에 적을 수 있어야 합니다. 적을 수 없으면 넣지 마세요.',
+  '- certainty: 캡처 속 사진들이 모두 받은 사진과 다르다고 분명히 말할 수 있으면 visible 이 비어 있고 "high". 사진이 너무 작거나 흐리거나 가려져 판단이 어렵거나 리뷰 사진 칸이 접혀 안 보이면 "low".',
+  '  (visible 이 비어 있지 않다면 certainty 는 찾은 정도에 따라 high/low).',
+  '',
+  'JSON 으로만 답하세요: {"visible":[받은 사진 번호들],"certainty":"high"|"low","evidence":"공유하는 특징 한 문장(없으면 빈 값)"}',
+].join('\n');
+function _normalizePhotoUse(p, n) {
+  if (!p || typeof p !== 'object' || !Array.isArray(p.visible)) return null;
+  const seen = new Set();
+  for (const raw of p.visible) { const k = Number(raw); if (Number.isInteger(k) && k >= 1 && k <= n) seen.add(k); }
+  const certainty = p.certainty === 'high' ? 'high' : 'low';   // 모르는 값 = low(반려로 기울지 않는다)
+  return { visible: [...seen].sort((a, b) => a - b), certainty };
+}
+async function comparePhotoUse(captures, photos, opts = {}) {
+  if (!_initGemini()) throw Object.assign(new Error('Gemini API가 설정되지 않았습니다.'), { code: 'gemini_unconfigured' });
+  const caps = Array.isArray(captures) ? captures : [];
+  const list = Array.isArray(photos) ? photos : [];
+  if (!caps.length || !list.length) throw Object.assign(new Error('비교할 사진이 없습니다.'), { code: 'empty_input' });
+  const strip = v => String(v || '').replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '');
+  const parts = [{ text: PHOTO_USE_PROMPT }];
+  list.forEach((ph, i) => { parts.push({ text: `[받은 사진 ${i + 1}]` }); parts.push({ inlineData: { data: strip(ph.base64), mimeType: ph.mime || 'image/jpeg' } }); });
+  caps.forEach((c, i) => { parts.push({ text: `[리뷰 캡처 ${i + 1}]` }); parts.push({ inlineData: { data: strip(c.base64), mimeType: c.mime || 'image/jpeg' } }); });
+  const override = { maxOutputTokens: 1024 };
+  if (/^gemini-([3-9]|\d{2,})/.test(MODEL_NAME)) override.thinkingConfig = { thinkingLevel: opts.thinkingLevel || 'low' };
+  for (let ask = 0; ask < 2; ask++) {
+    const { text } = await _runModel(parts, 'photo_use', override, { timeoutMs: opts.timeoutMs || 45000, maxAttempts: opts.maxAttempts || 2 });
+    try {
+      const p = _normalizePhotoUse(JSON.parse(String(text || '').replace(/```json\s*/g, '').replace(/```\s*/g, '').trim()), list.length);
+      if (p) return p;
+    } catch (_) { /* 깨진 응답 — 한 번 더 묻는다 */ }
+  }
+  throw Object.assign(new Error('AI 응답 모양이 올바르지 않습니다.'), { code: 'bad_json' });
+}
+
 module.exports = {
   generateStructuredJson,
   groupPhotosByBackground,   // 결정 511
+  comparePhotoUse,           // 결정 512
   readBookingCapture,
   readReceiptPhoto,
   extractOrderFromImage,

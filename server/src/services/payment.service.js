@@ -396,6 +396,9 @@ async function listPaymentTargets(opts = {}) {
   /* ★★ 결정 437 재료 — 영수증리뷰 작업의 매장 안내 + 영수증 자리(작업표 줄 번호). 영수증 묶음이 있는 작업만 키가 생긴다.
        조회 실패 = null → 종류 칸이 receipt 인 줄은 「확인 필요」 보류(fail-closed) · 영수증 아닌 줄은 종전 그대로. */
   const receiptSeats = await require('./receiptPool.service').payoutInfoForTabs(_db(), _tabPairs);
+  /* ★★ 결정 516 재료 — 「받은 사진 미사용」 자동 반려(또는 직원 반려)가 걸려 있는 줄. 반려가 풀릴 때까지(리뷰어가 다시 내 통과 · 직원 [정상으로 되돌리기]) 리뷰비를 막는다.
+       판정 단일 출처 = photoUseCheck.holdKeys 하나. 읽기 실패는 던진다 = 입금 목록이 안 뜬다(fail-closed — 반려 건에 돈이 새는 것보다 낫다). */
+  const _photoHeld = await require('./photoUseCheck.service').holdKeys(_db(), rows.map(r => ({ sheetId: r.sheetId, tabName: r.tabName, rowIndex: r.rowIndex })));
 
   const items = rows.map(r => {
     const key = r.sheetId + '||' + r.tabName;
@@ -661,6 +664,7 @@ async function listPaymentTargets(opts = {}) {
     if (!productPrice && !isQna && !zeroPricePurchase && !booking && !receipt) issues.push(goodsByAdvertiser ? 'not_purchased' : 'no_price');
     if (booking) for (const x of booking.issues) issues.push(x);
     if (receipt) for (const x of receipt.issues) issues.push(x);
+    if (_photoHeld.has(require('./photoUseCheck.service').rowKey(r.sheetId, r.tabName, r.rowIndex))) issues.push('photo_unused_hold');   // 결정 516
     if (amount <= 0) issues.push(goodsByAdvertiser ? 'split_no_fee' : 'zero_amount');
     /* ★★ 결정 369 — 리뷰오더 물건비는 「업체입금」인데 이체은행이 우리 은행(케이뱅크·하나·자동)인 작업은 **보류**.
          그대로 두면 제품비까지 우리가 보낸다(업체도 보내면 이중 입금 · 2026-11-13 플라워민트·누룽칩 3차가 이 상태였다).
@@ -2310,9 +2314,13 @@ async function checkBatchReceiptEligibility({ items } = {}, { db = pool, lock = 
   const incomplete = await require('./dualChannelPayout.service').dualBundleIncompleteRows(db,
     live.map(item => ({ sheetId: item.sheet_id, tabName: item.tab_name, rowIndex: item.row_index })));
   const dualPlain = live.filter(item => incomplete.has(`${item.sheet_id}\u0000${item.tab_name}\u0000${Number(item.row_index)}`));
+  /* ★★ 결정 516 — 회차를 만든 뒤에 자동 반려가 걸린 건도 첫 다운로드에서 막는다(판정 실패는 던져 막는다 = fail-closed). */
+  const photoHeldKeys = await require('./photoUseCheck.service').holdKeys(db, live.map(item => ({ sheetId: item.sheet_id, tabName: item.tab_name, rowIndex: item.row_index })));
+  const photoHeld = live.filter(item => photoHeldKeys.has(require('./photoUseCheck.service').rowKey(item.sheet_id, item.tab_name, item.row_index)));
   return {
-    ok: blocked.length === 0 && dual.ok && dualPlain.length === 0,
+    ok: blocked.length === 0 && dual.ok && dualPlain.length === 0 && photoHeld.length === 0,
     blocked: [...blocked.map(item => ({ itemId: item.id, reviewerName: item.reviewer_name || '' })),...dual.blocked,
+      ...photoHeld.map(item => ({ itemId: item.id, reviewerName: item.reviewer_name || '', reasons: ['photo_unused_hold'] })),
       ...dualPlain.map(item => ({ itemId: item.id, reviewerName: item.reviewer_name || '',
         reasons: [incomplete.get(`${item.sheet_id}\u0000${item.tab_name}\u0000${Number(item.row_index)}`)] }))],
   };
