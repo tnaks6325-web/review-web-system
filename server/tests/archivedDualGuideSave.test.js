@@ -201,6 +201,54 @@ test('창을 연 뒤 인트라넷이 쿠팡 금액을 바꿨어도 — 네이버
   } finally { await f.close(); }
 });
 
+/** 보관 공고 글을 오더와 다르게 만든다(보관 뒤 공고에서만 고친 글 · 운영에 실제로 있는 모양). */
+const diverge = (f, text) => f.pg.query(`UPDATE recruit_campaigns SET work_detail = jsonb_set(work_detail, '{reviewGuide}', to_jsonb($2::text)) WHERE id = $1`, [f.campId, text]);
+
+test('리뷰 지적 1 — 창을 연 뒤 인트라넷이 리뷰가이드를 바꿨어도, 창에서 손대지 않은 (오더와 달랐던) 리뷰가이드로 덮지 않는다', async () => {
+  const f = await setup(); try {
+    await archive(f); await diverge(f, '공고에서만 고친 가이드');
+    const w0 = await order(f);
+    const opened = await editBody(f, {}, {}, Number(w0.sync_version));
+    opened.archived_open_guides = { work_detail: JSON.parse(JSON.stringify(opened.work_detail)) };   // 화면이 연 시점 값을 돌려보낸다
+    const r = await shared.applySharedPatch({ workOrderId: w0.id, mine: { review_guide: '[리뷰등록 가이드]\n인트라넷 새 가이드' }, baseVersion: Number(w0.sync_version), origin: 'intranet', actor: '인트라넷', conflictPolicy: 'last_writer' });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal((await camp(f)).work_detail.reviewGuide, '인트라넷 새 가이드');
+    const out = await f.call(f.campaigns.handlers.adminUpdate, { ...opened, work_detail: { ...opened.work_detail, specialNotes: '관리자 특이사항' } }, { id: f.campId });
+    assert.equal(out.statusCode, 200, JSON.stringify(out.body));
+    assert.match((await order(f)).review_guide, /인트라넷 새 가이드/, '창을 연 뒤 인트라넷이 바꾼 가이드 유지');
+    assert.equal((await camp(f)).work_detail.reviewGuide, '인트라넷 새 가이드');
+    assert.equal((await order(f)).special_notes, '관리자 특이사항');
+  } finally { await f.close(); }
+});
+
+test('리뷰 지적 2 — 인트라넷이 금액만 바꾸면 보관 공고의 (오더와 다른) 글은 그대로 · 특이사항만 바꾸면 특이사항만', async () => {
+  const f = await setup(); try {
+    await archive(f); await diverge(f, '공고에서만 고친 가이드');
+    let w = await order(f);
+    const prods = JSON.parse(w.product_options_json); prods[0].channels.naver.pay = 9900; prods[0].base.pay = 19900;
+    const r = await shared.applySharedPatch({ workOrderId: w.id, mine: { product_options_json: JSON.stringify(prods) }, baseVersion: Number(w.sync_version), origin: 'intranet', actor: '인트라넷', conflictPolicy: 'last_writer', moneyCapable: true });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal((await camp(f)).work_detail.reviewGuide, '공고에서만 고친 가이드');
+    w = await order(f);
+    const r2 = await shared.applySharedPatch({ workOrderId: w.id, mine: { special_notes: '인트라넷 특이사항' }, baseVersion: Number(w.sync_version), origin: 'intranet', actor: '인트라넷', conflictPolicy: 'last_writer' });
+    assert.equal(r2.status, 200, JSON.stringify(r2.body));
+    const c = await camp(f);
+    assert.equal(c.work_detail.specialNotes, '인트라넷 특이사항'); assert.equal(c.work_detail.reviewGuide, '공고에서만 고친 가이드');
+  } finally { await f.close(); }
+});
+
+test('리뷰 지적 3 — 일 진행 건수 0 과 칸 없음은 같은 값(글만 고친 저장이 「구매처 설정」으로 거절되지 않는다)', async () => {
+  const f = await setup(); try {
+    await archive(f);
+    await f.pg.query(`UPDATE recruit_campaigns SET daily_limit = 0, work_detail = work_detail #- '{dualChannelProduct,base,daily}' WHERE id = $1`, [f.campId]);
+    const c = await camp(f);
+    const p = JSON.parse(JSON.stringify(c.work_detail.dualChannelProduct)); p.base.daily = 0;   // 화면(rfDualApplyToPayload)은 0 을 실어 보낸다
+    const out = await f.call(f.campaigns.handlers.adminUpdate, await editBody(f, {}, { reviewGuide: '글만 고침', dualChannelProduct: p }), { id: f.campId });
+    assert.equal(out.statusCode, 200, JSON.stringify(out.body));
+    assert.equal((await camp(f)).work_detail.reviewGuide, '글만 고침');
+  } finally { await f.close(); }
+});
+
 test('원본 오더 삭제 · 같은 오더의 진행 중 공고 있음 = 이 공고 글만 저장하고 「인트라넷에는 안 보냄」(오더·대기열 그대로)', async () => {
   for (const kind of ['order_missing', 'live_campaign']) {
     const f = await setup(); try {

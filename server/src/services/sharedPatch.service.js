@@ -2632,7 +2632,7 @@ async function applySharedPatch(p, inTxClient = null) {
         if (p.archivedCampaignId && (!target || String(target.id) !== String(p.archivedCampaignId))) {
           return await _abort(client, 409, { ok: false, code: 'link_changed_retry', error: '연결 공고가 방금 바뀌었습니다. 창을 닫고 다시 열어 주세요.' });
         }
-        if (target) archivedGuideOut = { id: target.id, applied: await ag.projectFromOrderInTx(client, target.id, readSharedState(saved)) };
+        if (target) archivedGuideOut = { id: target.id, applied: await ag.projectChangedFromOrderInTx(client, target.id, readSharedState(wo), readSharedState(saved)) };
         if (soft) await client.query('RELEASE SAVEPOINT archived_dual_guide');
       } catch (e) {
         if (!soft) throw e;

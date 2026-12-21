@@ -7654,6 +7654,13 @@ async function saveRecruitPostImpl() {
   if (_recruitEditId && window._rfBidirBase) payload.bidir_base_sync_version = window._rfBidirBase;
   // ★ 결정 514 — 보관된 동시진행 공고(연결)는 창을 연 시점 버전을 돌려보낸다(창을 연 뒤 인트라넷이 고친 글을 손대지 않은 칸으로 덮지 않게)
   else if (_recruitEditId && window._rfArchivedGuide && window._rfArchivedGuide.mode === "linked" && Number(window._rfArchivedGuide.sync_version) > 0) payload.bidir_base_sync_version = Number(window._rfArchivedGuide.sync_version);
+  /* ★ 결정 514(리뷰 지적 1) — 보관된 동시진행 공고는 창을 연 시점의 글(사람이 본 값)을 함께 보낸다 — 서버는 이것과 다른 글만 「손댄 글」로 본다
+     (창을 연 뒤 인트라넷이 고친 글을 손대지 않은 옛 화면 값으로 덮지 않게). 글 칸과 구매처 설정만 싣는다. */
+  if (_recruitEditId && window._rfArchivedGuide && window._recruitEditLoaded && window._recruitEditLoaded.work_detail && typeof window._recruitEditLoaded.work_detail === "object") {
+    const _ow = window._recruitEditLoaded.work_detail;
+    payload.archived_open_guides = { work_detail: Object.fromEntries(["reviewGuide", "specialNotes", "reviewGuideImages", "specialNotesImages", "dualChannelProduct"]
+      .filter(k => Object.prototype.hasOwnProperty.call(_ow, k)).map(k => [k, _ow[k]])) };
+  }
   try {
     let res;
     if (_recruitEditId) {

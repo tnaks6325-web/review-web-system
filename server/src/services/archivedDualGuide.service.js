@@ -163,6 +163,21 @@ async function projectFromOrderInTx(client, campaignId, orderState) {
 }
 
 /**
+ * 오더 저장 전·후에 **실제로 바뀐 글만** (리뷰 지적 2 — 금액만 바꾼 저장이 보관 공고의, 오더와 다른 글을 오더의 옛 글로 덮지 않게).
+ * 비교는 공고에 실릴 모양(guideValuesFromOrder) 기준. @returns {{text:object, guides:object}}
+ */
+function changedGuideValues(beforeState, afterState) {
+  const a = guideValuesFromOrder(beforeState), b = guideValuesFromOrder(afterState);
+  const text = {}, guides = {};
+  for (const k of TEXT_KEYS) if (JSON.stringify(a.text[k]) !== JSON.stringify(b.text[k])) text[k] = b.text[k];
+  for (const ch of CHANNELS) if (b.guides[ch] && (!a.guides[ch] || _guideKey(a.guides[ch]) !== _guideKey(b.guides[ch]))) guides[ch] = b.guides[ch];
+  return { text, guides };
+}
+async function projectChangedFromOrderInTx(client, campaignId, beforeState, afterState) {
+  return writeGuidesInTx(client, campaignId, changedGuideValues(beforeState, afterState));
+}
+
+/**
  * 글 말고 바뀐 칸(지금 공고 저장값과 비교 · 정규화는 기존 판정 함수 그대로) → 사람 말 목록. 있으면 저장 전체를 거절한다.
  * body = normalizeCampaignSettings 를 거친 저장 본문.
  */
@@ -189,7 +204,9 @@ function otherChanges({ camp, body, feeRows = null }) {
   if (Object.prototype.hasOwnProperty.call(wdB, 'inflowGuideHtml') && _t(wdB.inflowGuideHtml) !== _t(wdS.inflowGuideHtml)) out.push('공통 유입가이드');
   // 구매처 설정 — 구매처별 가이드 글·사진만 빼고 같아야 한다(주소·금액·유입방식·인원·상품 이름)
   if (Object.prototype.hasOwnProperty.call(wdB, 'dualChannelProduct')) {
-    const strip = p => { const c = JSON.parse(JSON.stringify(p)); for (const ch of CHANNELS) if (c.channels && c.channels[ch]) delete c.channels[ch].guide; return c; };
+    // 리뷰 지적 3 — 일 진행 건수 0 과 칸 없음은 같은 값(수량 계약: 둘 다 「지정 안 함」 · 화면은 0 을 실어 보낸다)
+    const strip = p => { const c = JSON.parse(JSON.stringify(p)); for (const ch of CHANNELS) if (c.channels && c.channels[ch]) delete c.channels[ch].guide;
+      if (c.base && typeof c.base === 'object' && !Number(c.base.daily)) delete c.base.daily; return c; };
     const pb = _product(wdB.dualChannelProduct), ps = _product(wdS.dualChannelProduct);
     if (!pb || !ps || _canon(strip(pb)) !== _canon(strip(ps))) out.push('구매처 설정(주소·금액·유입방식·인원)');
   }
@@ -202,32 +219,46 @@ function otherChanges({ camp, body, feeRows = null }) {
 }
 
 /**
- * 손댄 글 — 지금 공고 값(창이 보여 준 값)과 다르고, 창을 연 시점 기준 투영(있으면)과도 다른 것.
+ * 손댄 글.
+ * ★ 리뷰 지적 1 — 화면이 창을 연 시점의 공고 글(archived_open_guides)을 돌려보내면 그것 **하나만** 기준이다(사람이 본 값).
+ *   지금 DB 값·오더 스냅숏과 비교하면, 창을 연 뒤 인트라넷이 바꿔 공고에 투영된 글을 손대지 않은 옛 글로 덮는다.
+ * 기준이 없으면(옛 화면) 종전: 지금 공고 값과 다르고, 창을 연 시점 오더 투영(있으면)과도 다른 것.
  * @returns {{ text: string[], channels: string[] }}
  */
-function touchedGuides({ camp, body, baseView = null, baseProduct = null }) {
+function touchedGuides({ camp, body, baseView = null, baseProduct = null, openWd = null }) {
   const wdS = _wd(camp);
   const wdB = body && body.work_detail && typeof body.work_detail === 'object' ? body.work_detail : {};
+  const blank = k => (k.endsWith('Images') ? [] : '');
   const text = [];
   for (const k of TEXT_KEYS) {
     if (!Object.prototype.hasOwnProperty.call(wdB, k)) continue;
     const nb = _textNorm(k, wdB[k]);
-    if (nb === _textNorm(k, wdS[k] === undefined ? (k.endsWith('Images') ? [] : '') : wdS[k])) continue;
+    if (openWd) { if (nb !== _textNorm(k, openWd[k] === undefined ? blank(k) : openWd[k])) text.push(k); continue; }
+    if (nb === _textNorm(k, wdS[k] === undefined ? blank(k) : wdS[k])) continue;
     if (baseView && nb === _textNorm(k, baseView[k])) continue;
     text.push(k);
   }
   const channels = [];
   const pb = Object.prototype.hasOwnProperty.call(wdB, 'dualChannelProduct') ? _product(wdB.dualChannelProduct) : null;
   const ps = _product(wdS.dualChannelProduct);
-  if (pb && ps) {
+  const po = openWd ? _product(openWd.dualChannelProduct) : null;
+  if (pb && (ps || po)) {
     for (const ch of CHANNELS) {
       const gb = _guideKey(_guideOf(pb, ch));
+      if (po) { if (gb !== _guideKey(_guideOf(po, ch))) channels.push(ch); continue; }
       if (gb === _guideKey(_guideOf(ps, ch))) continue;
       if (baseProduct && gb === _guideKey(_guideOf(baseProduct, ch))) continue;
       channels.push(ch);
     }
   }
   return { text, channels };
+}
+/** 화면이 돌려보낸 「창을 연 시점의 공고 글」 — 저장 본문과 같은 다듬기를 거친다. 모양이 이상하면 null(종전 판정). */
+function _openWdOf(b) {
+  const o = b && b.archived_open_guides;
+  const wd = o && typeof o === 'object' && o.work_detail && typeof o.work_detail === 'object' && !Array.isArray(o.work_detail) ? o.work_detail : null;
+  if (!wd) return null;
+  try { return require('../utils/sanitizeGuideHtml').sanitizeWorkDetail({ ...wd }); } catch (_) { return null; }
 }
 
 const _labels = t => [...t.text.map(k => TEXT_LABELS[k]), ...t.channels.map(ch => CHANNEL_LABELS[ch])];
@@ -257,9 +288,10 @@ async function saveInTx(client, { current, body, actor = '' }) {
   const link = await resolveLink(client, camp);
   const wdB = b.work_detail && typeof b.work_detail === 'object' ? b.work_detail : {};
   const pb = Object.prototype.hasOwnProperty.call(wdB, 'dualChannelProduct') ? _product(wdB.dualChannelProduct) : null;
+  const openWd = _openWdOf(b);
 
   if (link.mode === 'local') {
-    const t = touchedGuides({ camp, body: b });
+    const t = touchedGuides({ camp, body: b, openWd });
     const values = { text: Object.fromEntries(t.text.map(k => [k, wdB[k]])), guides: Object.fromEntries(t.channels.map(ch => [ch, _guideOf(pb, ch)])) };
     const applied = await writeGuidesInTx(client, camp.id, values);
     if (applied.length) logger.info(`[archived-dual] ${camp.id} 글만 공고에 저장(오더 미전송 · ${link.reason}): ${applied.join(', ')}`);
@@ -278,7 +310,7 @@ async function saveInTx(client, { current, body, actor = '' }) {
     const { rows } = await client.query('SELECT state FROM work_order_shared_snapshots WHERE work_order_id = $1 AND sync_version = $2', [wo.id, bv]);
     if (rows.length) { baseView = edit.campaignViewOf(rows[0].state, camp); baseProduct = _orderProduct(rows[0].state); }
   }
-  const t = touchedGuides({ camp, body: b, baseView, baseProduct });
+  const t = touchedGuides({ camp, body: b, baseView, baseProduct, openWd });
   const theirsView = edit.campaignViewOf(theirs, camp);
   const mine = {};
   if (t.text.length) {
@@ -323,9 +355,13 @@ async function saveInTx(client, { current, body, actor = '' }) {
       opId: b.bidir_op_id ? String(b.bidir_op_id).slice(0, 120) : '' });
     if (out.status !== 200) return { response: { status: out.status, body: out.body } };
   }
-  // 오더 글 → 보관 공고(쓴 것이 없어도 맞춘다 — 손댄 글이 오더와 같은 값이면 오더는 그대로라 공고만 바뀐다)
+  // 오더 글 → 보관 공고. 오더에서 바뀐 글은 공유 저장 안(applySharedPatch · archivedCampaignId)이 이미 맞췄다.
+  // 여기서는 **손댄 글만** 오더 값으로 한 번 더 맞춘다(손댄 값이 이미 오더와 같아 오더가 안 바뀐 경우 · 리뷰 지적 2 — 손대지 않은 글은 건드리지 않는다).
   const { rows: w2 } = await client.query('SELECT * FROM work_orders WHERE id = $1', [wo.id]);
-  const applied = await projectFromOrderInTx(client, camp.id, shared.readSharedState(w2[0]));
+  const fromOrder = guideValuesFromOrder(shared.readSharedState(w2[0]));
+  const applied = await writeGuidesInTx(client, camp.id, {
+    text: Object.fromEntries(t.text.map(k => [k, fromOrder.text[k]])),
+    guides: Object.fromEntries(t.channels.filter(ch => fromOrder.guides[ch]).map(ch => [ch, fromOrder.guides[ch]])) });
   if (applied.length) logger.info(`[archived-dual] ${camp.id} 오더 글을 보관 공고에 맞춤: ${applied.join(', ')}`);
   return strip({ archived: { mode: 'linked' }, sync_version: out ? out.body.sync_version : Number(wo.sync_version) || 0,
     changed: out && (out.body.applied || []).length ? _labels(t) : [], overwritten, applied: out ? out.body.applied || [] : [], idempotent: !!(out && out.body.idempotent) });
@@ -341,5 +377,5 @@ async function describeForEditor(db, camp) {
 
 module.exports = {
   TEXT_KEYS, CHANNELS, REASON_TEXT, isArchivedDual, resolveLink, archivedTargetForOrderInTx, writeGuidesInTx,
-  guideValuesFromOrder, projectFromOrderInTx, otherChanges, touchedGuides, saveInTx, describeForEditor,
+  guideValuesFromOrder, projectFromOrderInTx, changedGuideValues, projectChangedFromOrderInTx, otherChanges, touchedGuides, saveInTx, describeForEditor,
 };
