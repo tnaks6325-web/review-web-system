@@ -16,6 +16,7 @@
  * ★★ 받는 사람(결정 502 · migration 244) — 한 곳 `resolveRecipient`(자동 점검과 화면 목록이 같은 함수):
  *   업체 스위치 꺼짐 → 아무 작업도 안 감 / 켜짐 + 그 작업에 작업별 번호 → **그 번호로만**(업체 기본 번호로는 안 감) / 켜짐 + 작업별 번호 없음 → 업체 기본 번호 / 둘 다 없음 → 건너뜀(no_phone).
  *   켜짐 + 기본 번호 비어 있음 + 작업별 번호만 있는 업체도 허용한다(작업별 번호가 있는 작업만 간다).
+ * ★★ 번호를 넣는 사람(결정 513) = **광고주만**(광고주 화면 `/api/trackb/my-deploy-notify*`). 우리 직원은 가려진 번호를 읽기만 한다 · 시험 발송만 직원이 한다. 판정은 여전히 `resolveRecipient` 하나.
  * ★★ 버튼 주소 변수 `#{업체접속코드}` = `<열쇠>&work=<작업 좌표>` — 결정 419 의 `_advWorkLinkUrl`(workdesk.html)과 같은 형식. 템플릿 버튼 주소는 `/workdesk#a=#{업체접속코드}` 로 고정이라 변수 안에 `&work=` 를 싣는다.
  * ★★ 하드 스위치 `WORK_DEPLOY_NOTIFY_ENABLED === '1'` 이 아니면 공급자 호출 0 · 장부 쓰기 0.
  * ═══════════════════════════════════════════════════════════════════════
@@ -235,8 +236,9 @@ async function setWorkPhone({ advertiserId, sheetId, tabName, phone, by = '' } =
   return { ok: true, phone: norm };
 }
 
-/** 이 업체의 열린 작업 목록 + 각 작업의 작업별 번호와 「실제로 가는 곳」(화면용 · resolveRecipient 와 같은 판정). 번호는 관리자 화면 전용이라 숫자 그대로 돌려준다. */
-async function listWorks(advertiserId, db = getPool()) {
+/** 이 업체의 열린 작업 목록 + 각 작업의 작업별 번호와 「실제로 가는 곳」(화면용 · resolveRecipient 와 같은 판정). 반환 번호는 숫자 원문 — 내보내기 전에 호출부가 가린다(staffView · advertiserView).
+ *  `filter` = 호출부가 주는 스코프 게이트(async (w)=>bool) — 광고주 세션은 `_ensureThreadScope` 와 같은 판정을 여기에 꽂는다(브랜드 링크 = 배정된 작업만). */
+async function listWorks(advertiserId, db = getPool(), { filter = null } = {}) {
   const id = String(advertiserId || '').trim();
   const st = await getSettings(id, db);
   const trackB = require('./trackB.service');
@@ -244,11 +246,103 @@ async function listWorks(advertiserId, db = getPool()) {
   for (const w of await _openWorks(db, { advertiserId: id })) {
     const owner = await trackB.advertiserForTab({ sheetId: w.sheetId, tabName: w.tabName });
     if (!owner || String(owner.id) !== id) continue;
+    if (filter && !(await filter(w))) continue;
     const wp = await getWorkPhone(db, w.sheetId, w.tabName);
     const eff = await resolveRecipient(db, { advertiserId: id, sheetId: w.sheetId, tabName: w.tabName, settings: st });
     out.push({ sheetId: w.sheetId, tabName: w.tabName, title: w.title, phone: wp || '', effective: { source: eff.source, phone: eff.phone, reason: eff.reason } });
   }
   return out;
+}
+
+/* ── 광고주가 직접 넣는 받는 번호 (결정 513) ─────────────────────────────
+ * ★★ 받는 번호는 **광고주(업체)만** 넣고 바꾼다 — 우리 직원(관리자·마스터 포함)은 읽기 전용(가려진 번호)이다.
+ *    쓰는 길은 이 아래 advertiser* 함수 뿐이고, 라우트는 `/api/trackb/my-deploy-notify*`(광고주 토큰 · 업체는 토큰에서만).
+ * ★★ 「번호 입력 창」 조건 = 번호가 없을 때만. 끄기는 번호를 지우지 않으므로 창을 다시 띄우지 않는다.
+ *    업체 접속(링크·계정) = 기본 번호가 없으면 / 브랜드 링크 = 보이는 열린 작업 중 받는 번호(작업별·기본)가 없는 작업이 있으면. */
+const BAD_PHONE = '휴대폰 번호 형식이 올바르지 않습니다. 010으로 시작하는 번호를 넣어 주세요.';
+function _maskedEff(e) { return { source: e.source || '', reason: e.reason || '', phoneMasked: maskPhone(e.phone) }; }
+
+/** 광고주 화면용 한 덩어리. brand=true(브랜드 링크)는 회사 기본 번호·스위치를 못 만지므로 번호 원문을 주지 않는다(가린 번호만). */
+async function advertiserView({ advertiserId, brand = false, filter = null } = {}, db = getPool()) {
+  const id = String(advertiserId || '').trim();
+  const st = await getSettings(id, db);
+  const works = await listWorks(id, db, { filter });
+  const hasDefault = !!normalizePhone(st.phone);
+  const needsGate = brand ? works.some(w => !w.phone && !hasDefault) : !hasDefault;
+  return {
+    brand: !!brand, enabled: !!st.enabled, hasDefault, needsGate,
+    phone: brand ? '' : (normalizePhone(st.phone) || ''), phoneMasked: maskPhone(st.phone),
+    canEditDefault: !brand, canToggle: !brand,
+    works: works.map(w => ({ sheetId: w.sheetId, tabName: w.tabName, title: w.title, phone: brand ? '' : w.phone, phoneMasked: maskPhone(w.phone), hasOwn: !!w.phone, effective: _maskedEff(w.effective) })),
+  };
+}
+
+/** 기본 번호 저장(업체 접속 전용). 번호 필수 · 처음 넣는 것이면 자동으로 켠다(이미 번호가 있었으면 켜짐/꺼짐은 그대로). 한 문장 UPSERT = 원자적. */
+async function advertiserSetDefault({ advertiserId, phone, by = '' } = {}, db = getPool()) {
+  const id = String(advertiserId || '').trim();
+  if (!id) return { ok: false, code: 'advertiser_required', error: '업체를 알 수 없습니다.' };
+  const norm = normalizePhone(phone);
+  if (!norm) return { ok: false, code: 'bad_phone', error: BAD_PHONE };
+  const { rows: adv } = await db.query('SELECT 1 FROM advertisers WHERE id=$1', [id]);
+  if (!adv.length) return { ok: false, code: 'advertiser_not_found', error: '업체를 찾을 수 없습니다.' };
+  await db.query(
+    `INSERT INTO trackb_advertiser_prefs (advertiser_id, deploy_notify_enabled, notify_phone, updated_by, updated_at)
+     VALUES ($1,TRUE,$2,$3,NOW())
+     ON CONFLICT (advertiser_id) DO UPDATE
+       SET deploy_notify_enabled = CASE WHEN COALESCE(trackb_advertiser_prefs.notify_phone,'') = '' THEN TRUE ELSE trackb_advertiser_prefs.deploy_notify_enabled END,
+           notify_phone=$2, updated_by=$3, updated_at=NOW()`,
+    [id, norm, String(by || '').slice(0, 100)]);
+  logger.info(`[work-deploy-notify] 광고주 기본 번호 저장 업체=${id} 번호=${maskPhone(norm)} by=${by}`);
+  return { ok: true };
+}
+
+/** 켜기/끄기(업체 접속 전용). 끄기는 번호를 건드리지 않는다. 켜기는 기본 번호가 있어야 한다(없으면 켜도 아무 데도 안 간다). 번호 칸은 읽어 다시 쓰지 않는다(동시 저장 덮어쓰기 방지). */
+async function advertiserSetEnabled({ advertiserId, enabled, by = '' } = {}, db = getPool()) {
+  const id = String(advertiserId || '').trim();
+  if (!id) return { ok: false, code: 'advertiser_required', error: '업체를 알 수 없습니다.' };
+  const on = enabled === true;
+  const r = await db.query(
+    `UPDATE trackb_advertiser_prefs SET deploy_notify_enabled=$2, updated_by=$3, updated_at=NOW()
+      WHERE advertiser_id=$1 AND ($2::boolean = FALSE OR COALESCE(notify_phone,'') <> '')`,
+    [id, on, String(by || '').slice(0, 100)]);
+  if (on && !(r.rowCount > 0)) return { ok: false, code: 'phone_required', error: '알림을 켜려면 받을 번호를 먼저 넣어 주세요.' };
+  logger.info(`[work-deploy-notify] 광고주 알림 ${on ? '켬' : '끔'} 업체=${id} by=${by}`);
+  return { ok: true, enabled: on };
+}
+
+/** 작업별 번호 저장/삭제(스코프 확인은 호출부가 한 뒤 부른다 · 소유는 setWorkPhone 이 다시 확인). */
+async function advertiserSetWorkPhone({ advertiserId, sheetId, tabName, phone, by = '' } = {}, db = getPool()) {
+  const r = await setWorkPhone({ advertiserId, sheetId, tabName, phone, by }, db);
+  if (r.ok) logger.info(`[work-deploy-notify] 광고주 작업별 번호 ${r.phone ? '저장 ' + maskPhone(r.phone) : '삭제'} 업체=${advertiserId} by=${by}`);
+  return r;
+}
+
+/** 브랜드 링크 입력 창: 이 세션이 보는 열린 작업 중 받는 번호(작업별·기본 모두)가 없는 작업에만 같은 번호를 작업별 번호로 넣는다. 이미 번호가 있는 작업은 건드리지 않는다. */
+async function advertiserFillMissing({ advertiserId, phone, by = '', filter = null } = {}, db = getPool()) {
+  const norm = normalizePhone(phone);
+  if (!norm) return { ok: false, code: 'bad_phone', error: BAD_PHONE };
+  const st = await getSettings(advertiserId, db);
+  if (normalizePhone(st.phone)) return { ok: true, filled: 0 };      // 회사 기본 번호가 있으면 채울 작업이 없다
+  let filled = 0;
+  for (const w of await listWorks(advertiserId, db, { filter })) {
+    if (w.phone) continue;
+    const r = await setWorkPhone({ advertiserId, sheetId: w.sheetId, tabName: w.tabName, phone: norm, by }, db);
+    if (r.ok) filled++;
+  }
+  logger.info(`[work-deploy-notify] 브랜드 링크 작업별 번호 채움 ${filled}건 업체=${advertiserId} 번호=${maskPhone(norm)} by=${by}`);
+  return { ok: true, filled };
+}
+
+/** 우리 직원(관리자·마스터) 화면용 — 읽기 전용 · 번호는 전부 가려서(010-****-5678). 원문 번호는 이 응답에 없다. */
+async function staffView(advertiserId, db = getPool()) {
+  const id = String(advertiserId || '').trim();
+  const st = await getSettings(id, db);
+  const works = await listWorks(id, db);
+  const hasDefault = !!normalizePhone(st.phone);
+  return {
+    settings: { enabled: !!st.enabled, hasPhone: hasDefault, phoneMasked: maskPhone(st.phone), updatedBy: st.updatedBy, updatedAt: st.updatedAt },
+    works: works.map(w => ({ sheetId: w.sheetId, tabName: w.tabName, title: w.title, hasOwn: !!w.phone, phoneMasked: maskPhone(w.phone), effective: _maskedEff(w.effective) })),
+  };
 }
 
 /** 닫히지 않은 업체 소유 작업 후보 — 자동 점검(켜진 업체만)과 화면 목록(한 업체)이 같은 조인을 쓴다. 소유는 호출부가 advertiserForTab 으로 다시 확인한다. */
@@ -456,7 +550,8 @@ async function sendTest({ advertiserId, sheetId, tabName, phone, by = '', now = 
 }
 
 module.exports = {
-  normalizePhone, maskPhone, judgeTabDay, getSettings, saveSettings, resolveRecipient, setWorkPhone, listWorks, getWorkPhone, workLinkValue, recentSends, runSweep, sendTest,
+  normalizePhone, maskPhone, judgeTabDay, getSettings, saveSettings, resolveRecipient, setWorkPhone, listWorks,
+  advertiserView, advertiserSetDefault, advertiserSetEnabled, advertiserSetWorkPhone, advertiserFillMissing, staffView, getWorkPhone, workLinkValue, recentSends, runSweep, sendTest,
   __setPoolForTest, __setProviderForTest,
   _variables, _fmtDay, PENDING_STALE_MIN,
 };
