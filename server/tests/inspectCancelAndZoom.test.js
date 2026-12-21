@@ -128,8 +128,9 @@ ok('★★ "다시 제출하라"고 하지 않는다 — 이미 취소한 사람
 ok('★ 다른 문구와 같은 평문(태그를 넣으면 글자로 보인다)', !/<[a-z]/i.test(def));
 // 결정 492 — 「자동 반려됨」(link_reject)은 시스템이 제출 화면에서 이미 반려한 건이라 직원 카드에 [✕ 불량] 조치 자체가 없다(사용자 확정 S2) → 문구 표에서 제외.
 //   그 밖의 유형(링크 확인 필요·수동 사진 제출 포함)은 그대로 문구를 갖는다 — 검사 의미 불변(예외 1건만 이름으로 명시).
-ok('★ 반려 가능한 화면 유형은 모두 반려 문구를 갖는다(현금영수증은 이동 대상이라 제외 · 자동 반려됨은 조치 버튼이 없어 제외)',
-  IIT.ISSUE_KEYS.filter(k => k !== 'receipt' && k !== 'link_reject').every(k => kinds.includes(k)));
+// 결정 516 — 「제공 사진 미사용·확인 필요」(photo_reject·photo_review)는 파일 검수 카드의 [✕ 불량] 팝업을 쓰지 않는다 — 줄 단위 카드가 자기 반려 문구 `photo_unused` 하나를 쓴다(아래 줄에서 있음을 확인). 검사 의미 불변: 예외 2건을 이름으로 명시.
+ok('★ 반려 가능한 화면 유형은 모두 반려 문구를 갖는다(현금영수증은 이동 대상이라 제외 · 자동 반려됨은 조치 버튼이 없어 제외 · 제공 사진 카드 둘은 photo_unused 한 문구)',
+  IIT.ISSUE_KEYS.filter(k => k !== 'receipt' && k !== 'link_reject' && k !== 'photo_reject' && k !== 'photo_review').every(k => kinds.includes(k)) && kinds.includes('photo_unused'));
 ok('★ 링크 확인 필요·수동 사진 제출은 반려 문구가 있다(결정 492)', kinds.includes('link_review') && kinds.includes('link_photo'));
 
 console.log(`\n✅ ${n} 케이스 통과`);
