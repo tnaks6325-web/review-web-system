@@ -632,6 +632,26 @@ async function linkTarget(v) {   // `<열쇠>&k=<코드>` → 그 코드가 가�
     await q(`DELETE FROM trackb_work_notify_phones`); await callA('PUT', MY, null, { phone: '010-1234-5678' });
     assert.equal((await callA('GET', MY, B)).body.needsGate, false);
   });
+  await ok('브랜드 채우기 — 읽은 뒤 쓰는 사이 다른 세션이 넣은 작업별 번호를 덮지 않는다(쓰는 순간 «없을 때만» · 리뷰 지적 P2)', async () => {
+    await fresh(); await resetAdv();
+    const w1 = await mkWork({ title: '경합작업1', rows: [filled()] }), w2 = await mkWork({ title: '경합작업2', rows: [filled()] });
+    // 두 작업 모두 번호 없음을 읽은 뒤, 첫 쓰기 직전에 다른 세션이 w1 에 번호를 넣는다
+    let raced = false;
+    const db = { query: async (sql, prm) => {
+      if (!raced && /INSERT INTO trackb_work_notify_phones/.test(sql)) { raced = true; await q(`INSERT INTO trackb_work_notify_phones (sheet_id, tab_name, phone, updated_by, updated_at) VALUES ($1,$2,'01099990000','다른세션',NOW())`, [prm[0], prm[1]]); }
+      return q(sql, prm);
+    } };
+    const r = await svc.advertiserFillMissing({ advertiserId: 'ADV1', phone: '010-4444-5555', by: '브랜드' }, db);
+    assert.equal(raced, true);
+    const ph = async w => (await q(`SELECT phone FROM trackb_work_notify_phones WHERE sheet_id=$1 AND tab_name=$2`, [w.sheetId, w.tabName])).rows.map(x => x.phone);
+    const got = [...(await ph(w1)), ...(await ph(w2))];
+    assert.ok(got.includes('01099990000'), '먼저 들어온 다른 세션 번호가 남는다');
+    assert.equal(got.filter(x => x === '01044445555').length, 1, '채우기는 빈 작업 하나에만');
+    assert.equal(r.filled, 1, '실제로 넣은 것만 센다');
+    // 일반 저장(광고주 본인 작업별 저장)은 종전대로 덮어쓴다
+    await svc.setWorkPhone({ advertiserId: 'ADV1', sheetId: w1.sheetId, tabName: w1.tabName, phone: '010-1212-3434', by: '본인' });
+    assert.deepEqual(await ph(w1), ['01012123434']);
+  });
   await ok('엔드투엔드 — 광고주가 번호를 넣으면 자동 점검이 그 번호로 한 번 보낸다(단일 출처 resolveRecipient)', async () => {
     await fresh(); await resetAdv(); reset(); process.env.WORK_DEPLOY_NOTIFY_ENABLED = '1'; process.env.WORK_DEPLOY_TEMPLATE_ID = TPL;
     await mkWork({ title: '끝난작업', rows: [filled(), filled()] });
@@ -746,6 +766,23 @@ async function linkTarget(v) {   // `<열쇠>&k=<코드>` → 그 코드가 가�
     for (; i < html.length; i++) { if (html[i] === '{') d++; else if (html[i] === '}' && --d === 0) return html.slice(m.index, i + 1); }
     assert.fail('닫히지 않음: ' + name);
   }
+  await ok('로그아웃 — 앞 업체 알림 상태·창을 지우고 늦게 온 앞 세션 응답은 버린다(같은 탭 다른 업체 로그인 · 리뷰 지적 P1)', async () => {
+    assert.ok(/function logout\(\)\{\n[^\n]*\n\s*if\(typeof _advNtReset==='function'\) _advNtReset\(\);/.test(html), 'logout 이 _advNtReset 을 부른다');
+    let removed = 0, resolveGet;
+    const ctx = vm.createContext({ STATE: { role: 'advertiser' }, setTimeout: () => 0,
+      document: { getElementById: id => id === 'advNtOv' ? { remove: () => { removed++; } } : null },
+      api: () => new Promise(r => { resolveGet = r; }) });
+    vm.runInContext("let _advNt={data:null,failed:false,loading:false,busy:false,msg:'',wmsg:'',open:'',tries:0,gen:0};\n" + ['_advNtReset', '_advNtBoot', '_advNtPut'].map(fnSrc).join('\n') + '\nfunction _advNtBtnSync(){}\nfunction _advNtOpen(k){ globalThis.__opened=k; }', ctx);
+    vm.runInContext("_advNt.data={ok:true,needsGate:false,works:[{phone:'01011112222'}]};_advNt.open='panel';", ctx);
+    const p = vm.runInContext('_advNtBoot(true)', ctx);
+    vm.runInContext('_advNtReset()', ctx);
+    assert.equal(removed, 1, '창을 지운다'); assert.equal(vm.runInContext('_advNt.data', ctx), null, '앞 업체 번호·작업 목록을 지운다');
+    resolveGet({ ok: true, needsGate: true, works: [] }); await p;
+    assert.equal(vm.runInContext('_advNt.data', ctx), null, '늦게 온 앞 세션 응답은 버린다'); assert.equal(ctx.__opened, undefined, '앞 세션 응답으로 입력 창을 띄우지 않는다');
+    const p2 = vm.runInContext("_advNtPut('',{phone:'010'})", ctx); vm.runInContext('_advNtReset()', ctx); resolveGet({ ok: true, needsGate: false });
+    assert.equal((await p2).stale, true); assert.equal(vm.runInContext('_advNt.data', ctx), null);
+    assert.equal((html.match(/if\(r&&r\.stale\) return;/g) || []).length, 4, '저장 네 곳 모두 로그아웃 뒤 응답은 아무것도 안 한다');
+  });
   await ok('설정 단추·서랍 탭은 관리자·마스터에게만 — 직원(staff)에게는 안 보인다(서버 게이트와 1:1)', async () => {
     const ctx = vm.createContext({ STATE: { role: 'staff' } }); vm.runInContext(fnSrc('_ovmNotifyCan'), ctx);
     assert.equal(vm.runInContext('_ovmNotifyCan()', ctx), false);

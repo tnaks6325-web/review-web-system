@@ -217,7 +217,7 @@ async function resolveRecipient(db, { advertiserId, sheetId, tabName, settings }
 }
 
 /** 작업별 번호 저장/삭제(빈 번호 = 삭제 → 기본 번호로 돌아간다). 그 업체의 작업인지 advertiserForTab 으로 확인한다. */
-async function setWorkPhone({ advertiserId, sheetId, tabName, phone, by = '' } = {}, db = getPool()) {
+async function setWorkPhone({ advertiserId, sheetId, tabName, phone, by = '', onlyIfAbsent = false } = {}, db = getPool()) {
   const adv = String(advertiserId || '').trim(), sh = String(sheetId || '').trim(), tab = String(tabName || '').trim();
   if (!adv || !sh || !tab) return { ok: false, code: 'work_required', error: '업체와 작업을 골라 주세요.' };
   const raw = String(phone == null ? '' : phone).trim();
@@ -229,11 +229,12 @@ async function setWorkPhone({ advertiserId, sheetId, tabName, phone, by = '' } =
     await db.query(`DELETE FROM trackb_work_notify_phones WHERE sheet_id=$1 AND tab_name=$2`, [sh, tab]);
     return { ok: true, phone: '' };
   }
-  await db.query(
+  // onlyIfAbsent(브랜드 링크 채우기) — 쓰는 순간에 「아직 없을 때만」 넣는다. 읽고 나서 쓰는 사이 다른 세션이 넣은 번호를 덮지 않는다(결정 520 · 리뷰 지적 P2).
+  const r = await db.query(
     `INSERT INTO trackb_work_notify_phones (sheet_id, tab_name, phone, updated_by, updated_at) VALUES ($1,$2,$3,$4,NOW())
-     ON CONFLICT (sheet_id, tab_name) DO UPDATE SET phone=$3, updated_by=$4, updated_at=NOW()`,
+     ON CONFLICT (sheet_id, tab_name) ${onlyIfAbsent ? 'DO NOTHING' : 'DO UPDATE SET phone=$3, updated_by=$4, updated_at=NOW()'}`,
     [sh, tab, norm, String(by || '').slice(0, 100)]);
-  return { ok: true, phone: norm };
+  return { ok: true, phone: norm, inserted: (r && r.rowCount) > 0 };
 }
 
 /** 이 업체의 열린 작업 목록 + 각 작업의 작업별 번호와 「실제로 가는 곳」(화면용 · resolveRecipient 와 같은 판정). 반환 번호는 숫자 원문 — 내보내기 전에 호출부가 가린다(staffView · advertiserView).
@@ -326,8 +327,8 @@ async function advertiserFillMissing({ advertiserId, phone, by = '', filter = nu
   let filled = 0;
   for (const w of await listWorks(advertiserId, db, { filter })) {
     if (w.phone) continue;
-    const r = await setWorkPhone({ advertiserId, sheetId: w.sheetId, tabName: w.tabName, phone: norm, by }, db);
-    if (r.ok) filled++;
+    const r = await setWorkPhone({ advertiserId, sheetId: w.sheetId, tabName: w.tabName, phone: norm, by, onlyIfAbsent: true }, db);
+    if (r.ok && r.inserted) filled++;
   }
   logger.info(`[work-deploy-notify] 브랜드 링크 작업별 번호 채움 ${filled}건 업체=${advertiserId} 번호=${maskPhone(norm)} by=${by}`);
   return { ok: true, filled };
