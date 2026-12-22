@@ -110,7 +110,8 @@ function _dualReviewRequiredBody() {
   return { ok: false, retryable: false, code: 'dual_review_upload_required',
     error: '네이버·쿠팡 동시진행 작업은 구매처별 리뷰 제출 화면으로 내야 해요. 화면을 새로고침해주세요.' };
 }
-/* ═══ POST /api/submit/blog-delivered — 블로그체험단 「받았어요」 (결정 512 · migration 248) ═══
+/* ═══ POST /api/submit/blog-delivered — (옛) 블로그체험단 「받았어요」 — 결정 521 로 판정에서 빠졌다. 구버전 화면 호환용으로만 남는다(기록은 남겨도 판정에 안 쓴다 · 항상 성공) ═══
+   (아래는 결정 512 시절 설명 — 지금은 게이트 없음)
    블로거가 상품을 받은 날을 서버 시각으로 한 번만 남긴다(= 빠른 포스팅 추가금의 배송 완료일). 되돌리기·고치기·날짜 입력 없음(본문 날짜는 받지 않는다).
    · 리뷰어 본인 줄만(로그인 토큰 + 소유 확인 — 포스팅 제출과 같은 문) · 정지 리뷰어·마감된 작업은 막는다
    · 구매양식이 확정되지 않은 줄(409 blog_not_purchased) · 구간표 없는 줄(409 blog_no_fast_bonus) · 이미 포스팅한 줄(409 blog_already_posted)은 쓰기 0
@@ -240,16 +241,18 @@ router.post('/review', async (req, res, next) => {
       return res.json({ error: POST_URL_HINT, code: 'post_url_required' });
     }
 
-    /* ★★ 결정 512 — 구간표(빠른 포스팅 추가금)가 있는 신청은 **「받았어요」 전에 포스팅을 낼 수 없다**(서버 409 · 쓰기 0).
-       그래서 포스팅일 ≥ 배송 완료일이 구조로 보장된다. 구간표가 없는 신청·주문 연결이 없는 줄은 종전 그대로.
-       조회가 실패하면 막는 쪽(503 · 첨부는 다시 올리지 않아도 된다) — 모르는 채로 내보내면 그 줄은 입금 보류에 걸려 풀 길이 없다. */
-    if (_isBlog) {
+    /* ★★ 결정 521(사용자 확정 2026-12-22) — 「받았어요」 단계가 없다: 구간표가 있어도 블로거는 언제든 포스팅을 낸다(409 blog_delivery_required 폐지).
+       추가금은 입금 판정(payment.service.blogPayoutOf)이 구매 날짜 기준으로 정한다. 직원 토큰 제출(reviewerSession 없음)은 **블로그 게시물의 실제 등록 일시**(본문 `postedAt`)가 필요하다 —
+       구간표가 있는 줄은 필수 · 쓰기 전에 거절(첨부는 다시 올리지 않아도 된다). 블로거 본인 제출은 서버 시각을 완료 트랜잭션에서 한 번 새긴다(본문 값은 읽지 않는다). */
+    let _staffPostedAt = null;
+    if (_isBlog && !reviewerSession) {
       try {
-        const _gate = await blogDelivery.postingGate(pool, { sheetId, tabName, rowIndex }, { byStaff: !reviewerSession });   // 직원 대행 제출은 받았어요 단계를 건너뛴다(사용자 확정 2026-12-21 — 그 줄은 추가금 0원 · 입금은 막지 않는다)
-        if (_gate.block) return res.status(_gate.status).json({ ok: false, retryable: false, code: _gate.code, reason: _gate.code, error: _gate.error });
+        const _rp = await blogDelivery.resolveStaffPostedAt(pool, { sheetId, tabName, rowIndex }, req.body && req.body.postedAt);
+        if (!_rp.ok) return res.status(400).json({ ok: false, retryable: false, code: _rp.error, reason: _rp.error, error: _rp.message });
+        _staffPostedAt = _rp.postedAt;
       } catch (gateErr) {
-        logger.warn(`[submit/review] blog 받았어요 확인 실패(제출 보류): ${gateErr.message}`);
-        return res.status(503).json({ ok: false, retryable: true, code: 'blog_delivery_check_failed', error: blogDelivery.MSG.checkFailed });
+        logger.warn(`[submit/review] blog 포스팅 일시 확인 실패(제출 보류): ${gateErr.message}`);
+        return res.status(503).json({ ok: false, retryable: true, code: 'blog_posted_check_failed', error: blogDelivery.MSG.checkFailed });
       }
     }
 
@@ -507,7 +510,7 @@ router.post('/review', async (req, res, next) => {
         if (!dbUpdated) throw Object.assign(new Error('제출 대상이 변경되었습니다.'),{code:'REVIEW_TARGET_CHANGED'});
         /* ★ 결정 512 — 포스팅한 날을 완료와 **같은 트랜잭션**에서 서버 시각으로 새긴다(처음 한 번만 · 재제출은 처음 값을 지킨다).
              작업표 포스팅제출일 칸(표시용 · 재제출 때 갱신)과 별개 — 입금 판정은 이 값만 읽는다. */
-        if (_isBlog) await blogDelivery.stampPostedInTx(completionClient, { sheetId, tabName, rowIndex }, { byStaff: !reviewerSession });   // 직원 대행이면 「받았어요 없이 대행으로 포스팅이 들어옴」도 같은 문장으로 박제(사용자 확정 2026-12-21)
+        if (_isBlog) await blogDelivery.stampPostedInTx(completionClient, { sheetId, tabName, rowIndex }, { byStaff: !reviewerSession, postedAt: _staffPostedAt });   // 결정 521 — 직원 대행이면 실제 등록 일시(없으면 서버 시각) · 블로거 본인은 서버 시각
         // Sheet-backed cells can lag behind this transaction. Bind web completion
         // to the current participation token; never infer it from old boolean flags.
         await completionClient.query(

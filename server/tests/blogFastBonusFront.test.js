@@ -30,15 +30,15 @@ ok('★ 저장: 블로그 공고에서만 검증·전송 · 틀린 값은 네트
 ok('★ payload: 입력 칸이 있는 화면에서만 blog_fast_bonus 를 싣는다(미전송 = 서버 유지)', /if \(Array\.isArray\(_bfbTiers\)\) payload\.blog_fast_bonus = _bfbTiers;/.test(IR));
 ok('★ 저장 확인: 서버가 이 칸을 모르거나 저장값이 보낸 값과 다르면 「저장되지 않았습니다」로 알린다(배포 시차 · 약속과 다른 금액 방지)', /saved\.blogFastBonusWarning \|\| _sentBfb !== _gotBfb[\s\S]{0,160}빠른 포스팅 추가금이 저장되지 않았습니다/.test(IR));
 ok('모집 안내문에 구간표가 있으면 한 줄 더(없으면 줄 없음)', /const _bfn = _rfBfbNoticeLine\(c\.blog_fast_bonus\);\s*if \(_bfn\) L\.push\(_bfn\);/.test(IR));
-ok('입력 줄 문구(블로거 말): 「받은 다음 날부터 N일 안에 포스팅하면 +N원」', /받은 다음 날부터<\/span>/.test(IR) && /일 안에 포스팅하면 \+<\/span>/.test(IR));
+ok('입력 줄 문구(블로거 말): 「구매 다음 날부터 N일 안에 포스팅하면 +N원」', /구매 다음 날부터<\/span>/.test(IR) && /일 안에 포스팅하면 \+<\/span>/.test(IR));
 
 console.log('\n§2 입금관리');
-for (const k of ['blog_delivered_missing', 'blog_posted_missing', 'blog_dates_inverted', 'blog_bonus_unknown']) {
+for (const k of ['blog_purchase_missing', 'blog_posted_missing', 'blog_dates_inverted', 'blog_bonus_unknown']) {
   ok(`보류 사유 문구가 있다: ${k}`, new RegExp(`${k}:'[^']+'`).test(WD));
 }
 ok('★ 서버가 낼 수 있는 블로그 사유 4종 = 화면 문구 4종(빠진 사유 없음)', (() => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src/utils/blogFastBonus.js'), 'utf8') + fs.readFileSync(path.join(__dirname, '..', 'src/services/payment.service.js'), 'utf8');
-  const names = new Set((src.match(/blog_(?:delivered_missing|posted_missing|dates_inverted|bonus_unknown)/g) || []));
+  const names = new Set((src.match(/blog_(?:purchase_missing|posted_missing|dates_inverted|bonus_unknown)/g) || []));
   return names.size === 4 && [...names].every(n => new RegExp(n + ":'").test(WD));
 })());
 ok('★ 구성 표기: 상품비+원고료(+추가금 칩) — 합친 리뷰비에서 추가금을 빼서 보인다(합계는 변하지 않음)', /\+\$\{_pmNum\(\(it\.reviewFee\|\|0\)-\(it\.feeBonus\|\|0\)\)\}\$\{typeof _pmBonusHtml==='function'\?_pmBonusHtml\(it\):''\}<\/td>/.test(WD));
@@ -57,10 +57,8 @@ ok('작업 단위 리뷰비 안내(작업 요약)에는 한 줄의 추가금을 
 console.log('\n§3 리뷰어 화면(vm)');
 {
   const from = SA.indexOf('function _bfbItem(item)'), to = SA.indexOf('function _renderMultiImageSlots(items)');
-  ok('받았어요 구역을 찾았다', from > 0 && to > from);
-  const toasts = [], posts = [];
-  const sb = { window: {}, console, document: { getElementById: () => null }, escHtml: s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])),
-    showToast: (m, t) => toasts.push([m, t]), _ofPostJson: async (p, b) => { posts.push([p, b]); return sb._reply; }, _reply: null };
+  ok('안내 구역을 찾았다', from > 0 && to > from);
+  const sb = { window: {}, console, document: { getElementById: () => null }, escHtml: s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), showToast: () => {}, _ofPostJson: async () => { throw new Error('화면이 서버에 받았어요를 보내면 안 된다'); } };
   vm.createContext(sb);
   vm.runInContext(fs.readFileSync(path.join(FRONT, 'js/blog-fast-bonus.js'), 'utf8'), sb);
   vm.runInContext(SA.slice(from, to), sb);
@@ -70,26 +68,19 @@ console.log('\n§3 리뷰어 화면(vm)');
   const isItem = it => vm.runInContext('_bfbItem', sb)(it);
   ok('구간표가 없으면 칸이 없다(종전 화면)', !isItem(mk(undefined)) && !isItem(mk({ tiers: [] })) && !isItem(mk({ tiers: TIERS }, { workKind: 'review' })) && !isItem(mk({ tiers: TIERS }, { isSubmitted: true })));
   ok('구간표가 있는 미제출 블로그 줄은 칸이 있다', isItem(mk({ tiers: TIERS })));
-  const before = html(mk({ tiers: TIERS, today: '2026-12-01' }));
-  ok('★ 받기 전: 구간 안내 문장 + [받았어요] 버튼 + 「누르기 전에는 포스팅을 제출할 수 없어요」', before.includes('받은 다음 날부터 3일 안에 포스팅하면 +20,000원, 5일 안이면 +10,000원') && before.includes('id="bfbBtn"') && before.includes('누르기 전에는 포스팅을 제출할 수 없어요'));
-  const ask = html(mk({ tiers: TIERS, today: '2026-12-01', confirming: true }));
-  ok('★ 누르면 한 번 더 묻는다(고칠 수 없다는 말 + 오늘 날짜) · [네, 받았어요] [아직이에요]', ask.includes('정말 상품을 받으셨나요?') && ask.includes('12월 1일(화)') && ask.includes('나중에 고칠 수 없어요') && ask.includes('id="bfbYes"') && ask.includes('id="bfbNo"'));
-  const after = html(mk({ tiers: TIERS, today: '2026-12-02', deliveredYmd: '2026-12-01' }));
-  ok('★ 받은 뒤: 받은 날 + 남은 기한 줄(12월 4일(금)까지 올리면 +20,000원) · 버튼 없음', after.includes('12월 1일(화)에 상품을 받았다고 남겼어요') && after.includes('12월 4일(금)까지 올리면 +20,000원') && after.includes('12월 6일(일)까지 올리면 +10,000원') && !after.includes('id="bfbBtn"') && !after.includes('id="bfbYes"'));
-  const late = html(mk({ tiers: TIERS, today: '2026-12-20', deliveredYmd: '2026-12-01' }));
+  const withDate = html(mk({ tiers: TIERS, today: '2026-12-25', purchaseYmd: '2026-12-24' }));
+  ok('★★ 구매 날짜를 알면: 구간 안내 + 「구매 날짜 12월 24일(목) 기준」 + 남은 기한 줄(12월 27일(일)까지 올리면 +20,000원 · 12월 29일(화)까지 올리면 +10,000원)',
+    withDate.includes('구매 다음 날부터 3일 안에 포스팅하면 +20,000원, 5일 안이면 +10,000원') && withDate.includes('구매 날짜 12월 24일(목) 기준이에요')
+    && withDate.includes('12월 27일(일)까지 올리면 +20,000원') && withDate.includes('12월 29일(화)까지 올리면 +10,000원'), withDate);
+  ok('★★★ 「받았어요」 버튼·확인창·독촉 문구가 없다(결정 521)', !/bfbBtn|bfbYes|bfbNo|받았어요|누르기 전에는/.test(withDate) && !/bfbBtn|받았어요/.test(html(mk({ tiers: TIERS, today: '2026-12-25' }))));
+  const noDate = html(mk({ tiers: TIERS, today: '2026-12-25', purchaseYmd: null }));
+  ok('구매 날짜를 모르면 문장만(날짜 줄을 지어내지 않는다)', noDate.includes('구매 다음 날부터 3일') && !noDate.includes('기준이에요') && !noDate.includes('까지 올리면'));
+  const late = html(mk({ tiers: TIERS, today: '2026-12-30', purchaseYmd: '2026-12-24' }));
   ok('★ 기한이 다 지났으면 정직하게 말한다(원고료는 그대로 받는다)', late.includes('추가금 기한이 지났어요') && late.includes('원고료는 그대로 받아요') && !late.includes('까지 올리면'));
+  const part = html(mk({ tiers: TIERS, today: '2026-12-28', purchaseYmd: '2026-12-24' }));
+  ok('일부 구간만 지났으면 남은 구간만 보인다(1차 지남 · 2차 남음)', !part.includes('12월 27일(일)까지') && part.includes('12월 29일(화)까지 올리면 +10,000원'));
   ok('화면은 서버가 준 오늘(today)만 쓴다(휴대폰 시계 Date 를 판정에 쓰지 않는다)', !/new Date\(|Date\.now/.test(SA.slice(from, to)));
-  // 서버 사유로 버튼 복귀: 제출 함수 안에서 blog_delivery_required 를 받으면 박스를 다시 그린다
-  ok('★ 서버가 blog_delivery_required 로 돌려보내면 버튼으로 복귀(올린 첨부·로그인 토큰은 건드리지 않는다)', /result\.code === "blog_delivery_required" && typeof _bfbItem === "function" && _bfbItem\(item\)\)[\s\S]{0,260}_bfbRefresh\(item\);/.test(SA) && !/blog_delivery_required[\s\S]{0,300}(sessionStorage\.removeItem|_clearReviewerSession|reviewerToken\s*=\s*null)/.test(SA));
-  ok('★ 받았어요 전 제출 버튼은 서버 호출 전에 안내하고 멈춘다', /_bfbItem\(item\) && !item\.blogFastBonus\.deliveredYmd\) \{\s*showToast\("먼저 \[받았어요\]를 눌러 주세요/.test(SA));
-  ok('★ 받았어요 요청 본문에 날짜를 싣지 않는다(sheetId·tabName·rowIndex 뿐 — 서버가 시각을 찍는다)', /_ofPostJson\("\/api\/submit\/blog-delivered", \{ sheetId: item\.sheetId, tabName: item\.tabName, rowIndex: item\.rowIndex \}, 20000\)/.test(SA));
-  // 누름 동작
-  const it1 = mk({ tiers: TIERS, today: '2026-12-01', confirming: true }); sb.window._bfbItemRef = it1; sb._reply = { data: { ok: true, deliveredAt: '2026-12-01T01:00:00.000Z', deliveredYmd: '2026-12-01' }, error: '' };
-  await vm.runInContext('_bfbPress', sb)();
-  ok('누름 성공: 받은 날이 화면 상태에 들어가고 확인 단계가 닫힌다 + 요청 1건', it1.blogFastBonus.deliveredYmd === '2026-12-01' && it1.blogFastBonus.confirming === false && posts.length === 1 && posts[0][0] === '/api/submit/blog-delivered' && Object.keys(posts[0][1]).sort().join() === 'rowIndex,sheetId,tabName');
-  const it2 = mk({ tiers: TIERS, today: '2026-12-01', confirming: true }); sb.window._bfbItemRef = it2; sb._reply = { data: { ok: false, error: '구매양식 제출이 끝난 뒤에 눌러 주세요.' }, error: '' };
-  await vm.runInContext('_bfbPress', sb)();
-  ok('★ 누름 거절: 받은 날은 남지 않고(deliveredYmd 없음) 확인 단계만 닫힌다', !it2.blogFastBonus.deliveredYmd && it2.blogFastBonus.confirming === false);
+  ok('★★ 제출 함수에 「받았어요 먼저」 차단·서버 사유 복귀가 없다 · 받았어요 요청을 보내는 곳이 없다', !/blog_delivery_required|_bfbRefresh|_bfbAsk|_bfbPress|\/api\/submit\/blog-delivered/.test(SA));
 }
 ok('★ 여러 건 묶음 제출에서 블로그 미제출 건이 끼면 막는다(구매평 캡처 칸은 한 건씩)', /블로그체험단은 구매평 캡처가 있어서 한 건씩 제출해 주세요/.test(SA));
 ok('구매평 캡처 칸이 있는 블로그 줄은 칸 화면(_renderCaptureSlots)을 탄다', /S\.captureSlots = \(items\.length === 1 && cs0 && cs0\.length > 1\) \? cs0 : null;/.test(SA));

@@ -5301,7 +5301,7 @@ async function manualWorkdeskReviewSubmit(input = {}) {
     if (!isPostUrl(input.postUrl)) return { ok: false, error: 'post_url_invalid', message: POST_URL_HINT };
     postUrl = normalizePostUrl(input.postUrl);
   }
-  const out = await _runWorkdeskMutation(input, client => manualWorkdeskReviewSubmitInTx(client, { ...input, postUrl }));
+  const out = await _runWorkdeskMutation(input, client => manualWorkdeskReviewSubmitInTx(client, { ...input, postUrl, postedAt: typeof input.postedAt === 'string' ? input.postedAt : '' }));
   if (out.ok && !preflight) {
     const reviewer = out._reviewer; delete out._reviewer;
     try { require('../utils/sse').emitReviewSubmit({ sheetId, tabName, reviewer, rowIndex: out.rowIndex, dbUpdated: true, sheetsWritten: false }); }
@@ -5322,15 +5322,16 @@ async function _isBlogTab({ sheetId, tabName }) {
   try { return require('../utils/workKind').isBlogKind(await require('./workKindContext.service').workKindForTab({ sheetId, tabName })); }
   catch (_) { return false; }
 }
-/** 사전 확인 응답에 덧붙일 「추가금 없이 제출된다」 사실 — 블로그 + 구간표 있음 + 받았어요 없음 + 포스팅 전일 때만 `{blogNoBonus:true}`(아니면 `{}` · 조회 실패도 `{}`). 쓰기 0. */
+/** 사전 확인 응답에 덧붙일 블로그 사실 — 블로그 줄이면 `blog:true`(직원 화면이 포스팅 주소·등록 일시 칸을 그린다) + (결정 521) 일시가 필수인 줄이면 `blogPostedRequired:true`·구간표·구매 날짜.
+ *  블로그가 아닌 줄은 키 없음 = 종전 모양 · 조회 실패는 `{ blog:true }` 만(안내가 빠질 뿐 — 서버 쓰기 전 검사는 그대로). 쓰기 0. */
 async function _blogStaffNoBonusNote(client, target) {
   try {
     if (!(await _isBlogTab(target))) return {};
-    // ★ 결정 517 — 블로그 줄이면 `blog:true`(직원 화면이 포스팅 주소 칸을 그린다). 블로그가 아닌 줄은 키 없음 = 종전 모양.
-    return { blog: true, ...(await require('./blogDelivery.service').staffPostingNote(client, target)) };
+    try { return { blog: true, ...(await require('./blogDelivery.service').staffPostingContext(client, target)) }; }
+    catch (_) { return { blog: true }; }
   } catch (_) { return {}; }
 }
-async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId, fileIds, by = 'admin', preflight = false, postUrl = '' } = {}) {
+async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId, fileIds, by = 'admin', preflight = false, postUrl = '', postedAt = '' } = {}) {
   const ids = preflight ? [] : _manualReviewFileIds(fileIds);
     const { rows: pr } = await client.query(
       `SELECT id, seq, reviewer_name, submit_col, is_submitted,
@@ -5373,6 +5374,17 @@ async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId,
     // 사전 확인은 여기까지 — **쓰기 없이** 되돌리고 그 줄의 제출 칸 이름을 돌려준다.
     if (preflight) {
       return { ok: true, preflight: true, rowIndex: participant.seq, submitColumn: submitCol, ...(await _blogStaffNoBonusNote(client, { sheetId, tabName, rowIndex: participant.seq })) };
+    }
+
+    /* ★★ 결정 521 — 블로그 줄은 **블로그 게시물의 실제 등록 일시**(`postedAt`)를 쓰기 전에 거른다: 구간표가 있는 줄은 필수 · 형식·미래·구매 날짜 앞은 거절(쓰기 0 · 한국어 문장 동봉).
+         구간표가 없는 줄은 선택(안 내면 제출 시각). 판정 = blogDelivery.resolveStaffPostedAt 한 곳(직원 토큰 제출 /api/submit/review 와 같은 함수). */
+    let _blogPostedAt = null;
+    if (await _isBlogTab({ sheetId, tabName })) {
+      try {
+        const rp = await require('./blogDelivery.service').resolveStaffPostedAt(client, { sheetId, tabName, rowIndex: participant.seq }, postedAt);
+        if (!rp.ok) return { ok: false, error: rp.error, message: rp.message };
+        _blogPostedAt = rp.postedAt;
+      } catch (_) { return { ok: false, error: 'blog_posted_check_failed', message: '확인하지 못했어요. 잠시 후 다시 제출해 주세요.' }; }
     }
 
     // Manual completion may mark only current files linked to this order/seat.
@@ -5449,10 +5461,9 @@ async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId,
          같은 트랜잭션에서 직접 「리뷰 냄」을 새긴다(단일 출처 `markReceiptReviewedInTx` · 영수증 줄 아니면 0줄 · 실패는 격리·경고만).
          안 새기면 담당자가 이 줄을 지울 때 영수증이 보충 줄로 옮겨 가 이미 쓴 영수증이 다음 참여자에게 간다. */
     await require('./receiptPool.service').markReceiptReviewedInTx(client, { sheetId, tabName, rowIndex: participant.seq });
-    /* ★★ 결정 512(사용자 확정 2026-12-21) — 블로그체험단은 직원이 블로거 대신 포스팅을 내면 받았어요 단계를 건너뛴다:
-         포스팅 시각 + 「대행 · 받았어요 없음」 표지를 같은 트랜잭션에서 박제한다(입금은 이 저장값만 읽는다 — 추가금 0원 · 보류 없음).
-         블로그가 아닌 줄은 건드리지 않는다. */
-    if (await _isBlogTab({ sheetId, tabName })) await require('./blogDelivery.service').stampPostedInTx(client, { sheetId, tabName, rowIndex: participant.seq }, { byStaff: true });
+    /* ★★ 결정 521(사용자 확정 2026-12-22) — 블로그체험단 직원 대행 제출: 포스팅 시각 = **블로그 게시물의 실제 등록 일시**(위에서 거른 값 · 안 냈으면 제출 시각)를
+         같은 트랜잭션에서 박제한다(입금은 이 저장값만 읽는다 — 구매 날짜 기준 날 세기). 블로그가 아닌 줄은 건드리지 않는다. */
+    if (_blogPostedAt !== undefined && await _isBlogTab({ sheetId, tabName })) await require('./blogDelivery.service').stampPostedInTx(client, { sheetId, tabName, rowIndex: participant.seq }, { byStaff: true, postedAt: _blogPostedAt });
     /* ★ 결정 517(블로그 3단계 E-2) — 직원이 포스팅 주소를 냈으면(블로그 줄 · 형식 검사 통과분만 여기 온다) 블로거 본인 제출과 같은 실행부(`markSheetlessMemo` · 열 고르기 memoColumn)로
          같은 트랜잭션에서 「포스팅결과URL」 칸에 쓴다. 쓰지 못하면(칸 없음·무시트 아님) 조용히 버리지 않고 통째로 되돌린다(주소 없이 제출만 끝나는 상태 금지). */
     if (postUrl) {

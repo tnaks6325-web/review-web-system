@@ -123,8 +123,8 @@ async function _attachBookingReviewDeadline(items) {
 }
 
 /**
- * ★ 결정 512 — 블로그체험단 「받았어요」·빠른 포스팅 추가금 안내 재료(리뷰어 홈 리뷰 제출 창이 그린다).
- *   리뷰를 아직 내지 않은 **블로그 줄 중 구간표가 있는 줄**에만 `blogFastBonus`(구간표 · 받은 날 · 오늘(서버 KST))를 싣는다 —
+ * ★ 결정 512 → 521 — 블로그체험단 빠른 포스팅 추가금 안내 재료(리뷰어 홈 리뷰 제출 창이 그린다 · 「받았어요」는 없어졌다).
+ *   리뷰를 아직 내지 않은 **블로그 줄 중 구간표가 있는 줄**에만 `blogFastBonus`(구간표 · 구매 날짜 · 오늘(서버 KST) · (옛 화면 호환) 받은 날)를 싣는다 —
  *   그 밖은 키를 아예 싣지 않는다(= 종전 화면). 조회 0(블로그 줄 없음) · 조회 실패 = 안내 없이 종전 결과(서버가 포스팅 제출 때 최종 방어).
  */
 async function _attachBlogFastBonus(items) {
@@ -136,7 +136,7 @@ async function _attachBlogFastBonus(items) {
   const today = require('../utils/blogPurchaseDate').kstToday(new Date());
   for (const it of targets) {
     const v = map.get(bd.rowKey(it.sheetId, it.tabName, it.rowIndex));
-    if (v) it.blogFastBonus = { tiers: v.tiers, deliveredAt: v.deliveredAt, deliveredYmd: v.deliveredYmd, today };
+    if (v) it.blogFastBonus = { tiers: v.tiers, purchaseYmd: v.purchaseYmd, deliveredAt: v.deliveredAt, deliveredYmd: v.deliveredYmd, today };   // 새 화면은 purchaseYmd 만 읽는다 · deliveredAt/Ymd 는 구버전 화면 호환(결정 521)
   }
 }
 
