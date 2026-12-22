@@ -734,6 +734,26 @@ function startCronJobs() {
     }, { timezone: 'Asia/Seoul' });
   }
 
+  // ── 블로그체험단 블로거 안내(결정 521): 구매일 당일 9시 · 구매 기한 만료 · 추가금 기한 전날 10시 · 입금 완료 — 1:1 문의함 + (스위치·템플릿이 있을 때만) 알림톡 ──
+  //   BLOG_NOTICE_ENABLED=0 이면 등록하지 않는다(서비스가 한 번 더 확인 · 운영이 아닌 환경은 서비스가 막는다). 10분마다 훑고, 종류별 시간대(9/10시~21시)·중복 방지(장부 유일 키)는 서비스가 맡는다.
+  if (process.env.BLOG_NOTICE_ENABLED !== '0') {
+    const bnSchedule = process.env.BLOG_NOTICE_CRON_SCHEDULE || '*/10 * * * *';
+    let bnRunning = false;
+    cron.schedule(bnSchedule, async () => {
+      if (bnRunning) return;
+      bnRunning = true;
+      try {
+        const { withJobLock } = require('../utils/jobLock');
+        const r = await withJobLock('blog_notice', () => require('../services/blogNotice.service').runSweep());
+        if (r && !r.skipped && (r.claimed || r.retried || r.errors)) {
+          logger.info(`[CRON-BlogNotice] claimed=${r.claimed} retried=${r.retried} inbox=${r.inbox} alim=${r.alim} alimSkipped=${r.alimSkipped} failed=${(r.inboxFailed || 0) + (r.alimFailed || 0)} errors=${r.errors}`);
+        }
+      } catch (err) {
+        logger.error(`[CRON-BlogNotice] ${err.message}`);
+      } finally { bnRunning = false; }
+    }, { timezone: 'Asia/Seoul' });
+  }
+
   // ── 리뷰 미작성 알림톡: 기본 OFF, KST 10~18시 매시 ──
   // 공급자 최종 성공(4000)만 회차로 세며, 3회 성공 뒤 final_due_at이 지나야 별도 상태로 종결한다.
   // 일일 상한은 서비스에서 다시 적용된다. 롤링배포 중복 실행은 advisory lock으로 막는다.

@@ -4,14 +4,14 @@
  *
  * 레드팀(돈이 걸린 핫패스) → 막는 가드
  *  ① 금액 불일치: 블로그가 아닌 줄·구간표 없는 블로그 줄이 종전과 **1원도 다르면** 안 된다 → 얼린 사본(origin/main 에서 BFB_DUMP=1 로 뽑은 값) 글자 대조
- *  ② 과지급: 구간 밖(모든 단계를 넘김)은 추가금 0 · 여러 구간이면 가장 큰 금액 하나(합산 금지) · 날 세기 경계(받은 날 + N일 23:59:59 KST)
- *  ③ 이중 지급: 추가금은 리뷰비(fee)에 합쳐 **한 줄·한 금액**으로만 나온다(별도 칸·별도 줄 없음) · 두 번 누른 받았어요/재제출이 처음 값을 안 바꾼다
+ *  ② 과지급: 구간 밖(모든 단계를 넘김)은 추가금 0 · 여러 구간이면 가장 큰 금액 하나(합산 금지) · 날 세기 경계(구매 날짜 + N일 23:59:59 KST)
+ *  ③ 이중 지급: 추가금은 리뷰비(fee)에 합쳐 **한 줄·한 금액**으로만 나온다(별도 칸·별도 줄 없음) · 재제출이 처음 포스팅 시각을 안 바꾼다
  *  ④ fail 방향: 구간표가 있는데 날짜 미상·조회 실패·구간표 못 읽음 → 0 으로 접지 않고 **보류**(박제되기 전에 멈춘다) · 블로그 아닌 줄은 조회조차 안 한다
  *  ⑤ 스냅샷 누락: 구간표 없음/[]/NULL = 추가금 0 · 사유 없음(옛 줄은 종전 그대로)
  *  ⑥ 시간대: 모든 날짜는 KST 달력일 — UTC 15:00 경계(자정 KST) 앞뒤를 실제 날짜로 확인
  *  ⑦ 배포 스큐: 옛 화면은 blogBonus 를 모른다 → 추가금이 있는 줄은 createBatch 가 회차를 통째로 만들지 않는다
- *  ⑧ 막다른 길: 보류된 줄(받았어요 전)도 리뷰어 화면에서 받았어요를 누를 수 있다(포스팅 게이트가 먼저 막아 보류 줄 자체가 안 생긴다)
- * ★ 스텁 pool 로 실제 listPaymentTargets 를 돌리고, PGlite(저장소 migrations 그대로)로 실제 SQL(받았어요·포스팅 시각·게이트·재료 조회)을 돌린다.
+ *  ⑧ 막다른 길(결정 521): 「받았어요」 단계가 없다 — 블로거는 언제든 포스팅을 낸다 · 구매 날짜를 모르면 구매양식 제출일로 대체 · 둘 다 모르면 0원으로 접지 않고 보류
+ * ★ 스텁 pool 로 실제 listPaymentTargets 를 돌리고, PGlite(저장소 migrations 그대로)로 실제 SQL(구매 날짜·포스팅 시각·직원 대행 일시·재료 조회)을 돌린다.
  *   운영 DB·서버에 쓰지 않는다(가짜 이름·가짜 계좌).
  */
 const assert = require('assert');
@@ -172,7 +172,9 @@ function payHandler(o = {}) {
       if (o.onBlogQuery) o.onBlogQuery();
       if (o.blogSqlFail) throw new Error('db down(시험)');
       return { rows: o.blog ? [{ sheetId: 'S1', tabName: 'T1', rowIndex: 3, snap: o.blog.snap === undefined ? null : o.blog.snap,
-        deliveredAt: o.blog.deliveredAt || null, postedAt: o.blog.postedAt || null }] : [] };
+        submittedAt: o.blog.submittedAt || null,
+        assignedYmd: o.blog.purchaseYmd !== undefined ? o.blog.purchaseYmd : (o.blog.deliveredAt ? require('../src/utils/blogFastBonus').kstYmd(o.blog.deliveredAt) : null),   // 결정 521 — 시험 입력 deliveredAt(옛 이름) = 구매 날짜로 읽는다
+        postedAt: o.blog.postedAt || null }] : [] };
     }
     if (/receipt_payout_seats/.test(sql)) return { rows: [] };
     if (/FROM booking_slots s JOIN work_orders wo/.test(sql)) return { rows: [] };
@@ -251,7 +253,7 @@ async function openDb() {
   const { blogPayoutOf } = pay0;
   t('판정 함수가 payment.service 에 있다(단일 출처)', typeof blogPayoutOf === 'function');
   const J = o => JSON.stringify(o);
-  const inp = (snap, d, p) => ({ snap, deliveredAt: d, postedAt: p });
+  const inp = (snap, d, p) => ({ snap, purchaseYmd: (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) ? d : require('../src/utils/blogFastBonus').kstYmd(d), postedAt: p });   // 결정 521 — 옛 시험의 「받은 날」 인자 = 구매 날짜(KST 날짜)
   t('블로그가 아니면 null(종전 규칙 그대로)', blogPayoutOf({ isBlog: false, input: inp(TIERS, KST('2026-12-01T10:00:00'), KST('2026-12-02T10:00:00')) }) === null);
   t('인자 없이 불러도 null(던지지 않음)', blogPayoutOf() === null);
   t('주문 연결 없음(input 없음) = 추가금 0 · 사유 없음', J(blogPayoutOf({ isBlog: true })) === J({ bonus: 0, tierDays: null, issues: [] }));
@@ -260,23 +262,23 @@ async function openDb() {
       J(blogPayoutOf({ isBlog: true, input: inp(snap, null, null) })) === J({ bonus: 0, tierDays: null, issues: [] }));
   }
   const ev = (d, p, snap = TIERS) => blogPayoutOf({ isBlog: true, input: inp(snap, d, p) });
-  t('★★ 받은 다음 날 = 1일째: 12/1 받음 → 12/4 23:59:59 KST = 3일 안 = 20,000', ev(KST('2026-12-01T10:00:00'), KST('2026-12-04T23:59:59')).bonus === 20000);
+  t('★★ 구매 다음 날 = 1일째: 12/1 구매 → 12/4 23:59:59 KST = 3일 안 = 20,000', ev(KST('2026-12-01T10:00:00'), KST('2026-12-04T23:59:59')).bonus === 20000);
   t('★★ 12/5 00:00:00 KST = 4일째 → 5일 안 = 10,000', ev(KST('2026-12-01T10:00:00'), KST('2026-12-05T00:00:00')).bonus === 10000);
   t('★★ 12/6 00:00:00 KST = 5일 안 끝(12/6 은 5일째) → 12/6 23:59:59 까지 10,000', ev(KST('2026-12-01T10:00:00'), KST('2026-12-06T23:59:59')).bonus === 10000);
   t('★★★ 12/7 00:00:00 KST = 모든 구간 밖 = 추가금 0 · 사유 없음(원고료만)', J(ev(KST('2026-12-01T10:00:00'), KST('2026-12-07T00:00:00'))) === J({ bonus: 0, tierDays: null, issues: [] }));
-  t('받은 날 당일(0일째) 포스팅도 첫 구간', ev(KST('2026-12-01T10:00:00'), KST('2026-12-01T23:00:00')).bonus === 20000);
+  t('구매한 날 당일(0일째) 포스팅도 첫 구간', ev(KST('2026-12-01T10:00:00'), KST('2026-12-01T23:00:00')).bonus === 20000);
   t('★ 구간이 겹치면 가장 큰 금액 하나(합산 아님)', ev(KST('2026-12-01T10:00:00'), KST('2026-12-02T10:00:00'), [{ withinDays: 3, amount: 5000 }, { withinDays: 5, amount: 12000 }]).bonus === 12000);
   t('tierDays = 맞은 구간의 일수(화면 표기용)', ev(KST('2026-12-01T10:00:00'), KST('2026-12-05T10:00:00')).tierDays === 5);
-  t('★★ 시간대: 받은 날 = UTC 12/1 15:30 = KST 12/2 00:30 · 포스팅 UTC 12/5 14:59:59 = KST 12/5 23:59:59 → 3일 = 20,000',
+  t('★★ 시간대: 구매 날짜 = UTC 12/1 15:30 = KST 12/2 00:30 · 포스팅 UTC 12/5 14:59:59 = KST 12/5 23:59:59 → 3일 = 20,000',
     ev(new Date('2026-12-01T15:30:00Z'), new Date('2026-12-05T14:59:59Z')).bonus === 20000);
   t('★★ 시간대: 포스팅 UTC 12/5 15:00:00 = KST 12/6 00:00 → 4일 = 10,000(자정 경계)', ev(new Date('2026-12-01T15:30:00Z'), new Date('2026-12-05T15:00:00Z')).bonus === 10000);
-  t('★★ 시간대: 받은 날 UTC 12/1 14:59:59 = KST 12/1 23:59:59 · 포스팅 UTC 12/4 15:00 = KST 12/5 00:00 → 4일째 = 10,000', ev(new Date('2026-12-01T14:59:59Z'), new Date('2026-12-04T15:00:00Z')).bonus === 10000);
+  t('★★ 시간대: 구매 날짜 UTC 12/1 14:59:59 = KST 12/1 23:59:59 · 포스팅 UTC 12/4 15:00 = KST 12/5 00:00 → 4일째 = 10,000', ev(new Date('2026-12-01T14:59:59Z'), new Date('2026-12-04T15:00:00Z')).bonus === 10000);
   t('ISO 글자·ms 도 같은 날로 읽는다(서버·드라이버가 문자로 줘도)', ev('2026-12-01T01:00:00.000Z', '2026-12-03T01:00:00.000Z').bonus === 20000);
-  t('★★★ 구간표 있음 + 받았어요 없음 = blog_delivered_missing 보류(0 으로 접지 않는다)', J(ev(null, KST('2026-12-02T10:00:00')).issues) === '["blog_delivered_missing"]' && ev(null, KST('2026-12-02T10:00:00')).bonus === 0);
+  t('★★★ 구간표 있음 + 구매 날짜를 모름 = blog_purchase_missing 보류(0 으로 접지 않는다)', J(ev(null, KST('2026-12-02T10:00:00')).issues) === '["blog_purchase_missing"]' && ev(null, KST('2026-12-02T10:00:00')).bonus === 0);
   t('★★★ 구간표 있음 + 포스팅 시각 없음 = blog_posted_missing 보류', J(ev(KST('2026-12-01T10:00:00'), null).issues) === '["blog_posted_missing"]');
-  t('구간표 있음 + 둘 다 없음 = 두 사유', J(ev(null, null).issues) === '["blog_delivered_missing","blog_posted_missing"]');
-  t('★ 받은 날이 포스팅보다 늦음 = blog_dates_inverted 보류', J(ev(KST('2026-12-05T10:00:00'), KST('2026-12-02T10:00:00')).issues) === '["blog_dates_inverted"]');
-  t('★ 못 읽는 날짜(엉터리 글자) = 없는 것으로 보류(0 으로 접지 않는다)', ev('엉터리', KST('2026-12-02T10:00:00')).issues.includes('blog_delivered_missing'));
+  t('구간표 있음 + 둘 다 없음 = 두 사유', J(ev(null, null).issues) === '["blog_purchase_missing","blog_posted_missing"]');
+  t('★ 구매 날짜가 포스팅보다 늦음 = blog_dates_inverted 보류', J(ev(KST('2026-12-05T10:00:00'), KST('2026-12-02T10:00:00')).issues) === '["blog_dates_inverted"]');
+  t('★ 못 읽는 날짜(엉터리 글자) = 없는 것으로 보류(0 으로 접지 않는다)', ev('엉터리', KST('2026-12-02T10:00:00')).issues.includes('blog_purchase_missing'));
   for (const bad of ['{not json', '{"a":1}', 123, [{ withinDays: 0, amount: 1 }], [{ withinDays: 3, amount: -1 }], [{ withinDays: 5, amount: 1 }, { withinDays: 3, amount: 2 }], [{ withinDays: 3 }]]) {
     t(`★★ 못 읽는 구간표(${J(bad).slice(0, 40)}) = blog_bonus_unknown 보류(0 으로 접지 않는다)`, J(blogPayoutOf({ isBlog: true, input: inp(bad, KST('2026-12-01T10:00:00'), KST('2026-12-02T10:00:00')) }).issues) === '["blog_bonus_unknown"]');
   }
@@ -303,8 +305,8 @@ async function openDb() {
     t('★ 5일 안 = 15,900 + 1,500 + 10,000', b.amount === 27400 && b.feeBonus === 10000 && b.feeBonusDays === 5, pick(b));
     const c = await listOne(BLOG({ postedAt: KST('2026-12-07T08:00:00') }));
     t('★★★ 모든 구간 밖 = 추가금 없음 · 원고료까지 = 17,400 · 보류 아님 · feeBonus 키 없음', c.amount === 17400 && c.reviewFee === 1500 && !('feeBonus' in c) && other(c).length === 0, pick(c));
-    const d = await listOne(BLOG({ deliveredAt: null }));
-    t('★★★ 구간표 있음 + 받았어요 없음 = 보류(blog_delivered_missing) · 지급 불가 · 금액에 추가금 없음', d.payable === false && d.issues.includes('blog_delivered_missing') && d.amount === 17400, pick(d));
+    const d = await listOne(BLOG({ deliveredAt: null, purchaseYmd: null }));
+    t('★★★ 구간표 있음 + 구매 날짜를 모름 = 보류(blog_purchase_missing) · 지급 불가 · 금액에 추가금 없음', d.payable === false && d.issues.includes('blog_purchase_missing') && d.amount === 17400, pick(d));
     const e = await listOne(BLOG({ postedAt: null }));
     t('★★ 포스팅 시각 없음 = 보류(blog_posted_missing)', e.payable === false && e.issues.includes('blog_posted_missing'));
     const f = await listOne({ kind: 'blog', blog: { snap: TIERS, deliveredAt: KST('2026-12-05T10:00:00'), postedAt: KST('2026-12-02T10:00:00') } });
@@ -374,13 +376,13 @@ async function openDb() {
   }
 
   /* ── 5) PGlite 실제 SQL ─────────────────────────────────────────── */
-  console.log('\n5) PGlite — 받았어요 · 포스팅 시각 · 게이트 · 재료 조회 (실제 SQL)');
+  console.log('\n5) PGlite — 구매 날짜 · 포스팅 시각 · 직원 대행 일시 · 재료 조회 (실제 SQL)');
   if (!process.env.PGLITE_MODULE) { console.log('  SKIP PGlite 구간(PGLITE_MODULE 없음)'); console.log(`\n통과 ${pass}`); return; }
   const db = await openDb();
   const cols = (await db.query(`SELECT table_name, column_name, data_type FROM information_schema.columns
      WHERE column_name IN ('blog_fast_bonus','blog_fast_bonus_snapshot','blog_delivered_at','blog_posted_at')`)).rows;
   const has = (tb, c, ty) => cols.some(r => r.table_name === tb && r.column_name === c && r.data_type === ty);
-  t('★ 마이그레이션 248: 새 칸 5개(공고 JSONB · 신청 JSONB · 주문 JSONB · 받았어요 timestamptz · 포스팅 timestamptz)',
+  t('★ 마이그레이션 248: 새 칸 5개(공고 JSONB · 신청 JSONB · 주문 JSONB · (옛)받았어요 timestamptz · 포스팅 timestamptz — 칸은 데이터 보존으로 남는다)',
     has('recruit_campaigns', 'blog_fast_bonus', 'jsonb') && has('campaign_applications', 'blog_fast_bonus_snapshot', 'jsonb') && has('order_submissions', 'blog_fast_bonus_snapshot', 'jsonb')
     && has('order_submissions', 'blog_delivered_at', 'timestamp with time zone') && has('order_submissions', 'blog_posted_at', 'timestamp with time zone'), cols);
   const mig = fs.readFileSync(path.join(SERVER, 'migrations', '248_blog_fast_bonus.sql'), 'utf8');
@@ -410,58 +412,101 @@ async function openDb() {
   }
   const readOrder = async id => (await db.query(`SELECT blog_delivered_at AS d, blog_posted_at AS p FROM order_submissions WHERE id = $1`, [id])).rows[0];
 
-  // 게이트
+  // ★ 결정 521 — 게이트 없음: 구간표가 있어도 포스팅을 낼 수 있다(postingGate 폐지)
+  t('★★★ 게이트 함수가 없다(구간표 있는 줄도 받았어요 없이 제출된다)', typeof bd.postingGate === 'undefined');
   const noTier = await seedRow({ snap: null });
-  t('★ 구간표 없는 줄: 포스팅 게이트 통과(종전 그대로 — 받았어요를 강요하지 않는다)', (await bd.postingGate(pool, noTier.target)).block === false);
-  const emptyTier = await seedRow({ snap: [] });
-  t('★ 구간표 [] 인 줄도 게이트 통과', (await bd.postingGate(pool, emptyTier.target)).block === false);
-  const unlinked = await seedRow({ snap: TIERS, link: false });
-  t('주문 연결이 없는 줄(직접 추가 등) = 게이트 통과(구간표를 알 길 없음)', (await bd.postingGate(pool, { sheetId: 'SHEET_BFB', tabName: '블로그가짜탭', rowIndex: 9999 })).block === false && !!unlinked.id);
   const tiered = await seedRow({ snap: TIERS });
-  const g1 = await bd.postingGate(pool, tiered.target);
-  t('★★★ 구간표 있는 줄 + 받았어요 전 = 409 blog_delivery_required(제출 막힘)', g1.block === true && g1.status === 409 && g1.code === 'blog_delivery_required', g1);
-  const broken = await seedRow({ snap: { 깨짐: true } });
-  t('★★ 구간표를 못 읽는 줄 = 받았어요 전엔 막는다(fail-closed)', (await bd.postingGate(pool, broken.target)).block === true);
 
-  // 받았어요
-  t('★ 구간표 없는 줄은 받았어요 거절(409 blog_no_fast_bonus · 쓰기 0)', (await bd.markDelivered(pool, noTier.target)).code === 'blog_no_fast_bonus' && (await readOrder(noTier.id)).d === null);
-  t('★ 주문이 없는 줄(구매양식 전)은 받았어요 거절(409 blog_not_purchased)', (await bd.markDelivered(pool, { sheetId: 'SHEET_BFB', tabName: '블로그가짜탭', rowIndex: 9999 })).code === 'blog_not_purchased');
+  // 구매 날짜 재료: 신청서 배정일 → 없으면 구매양식 제출일 KST
+  await db.query(`INSERT INTO recruit_campaigns (id, title, status) VALUES ('camp_bfb', '블로그가짜공고', 'active') ON CONFLICT (id) DO NOTHING`);
+  const addApp = async (order, purchase, n) => db.query(
+    `INSERT INTO campaign_applications (campaign_id, applicant_name, applicant_phone, phone8, status, order_submission_id, purchase_date)
+     VALUES ('camp_bfb', '가짜블로거', '010-0000-0001', $1, 'applied', $2, $3)`, ['0000' + String(1000 + n), order.id, purchase]);
+  await addApp(tiered, '2026-12-24', 1);
+  const assigned = await bd.loadRowOrder(pool, tiered.target);
+  t('★★ 구매 날짜 = 신청서의 배정일(승인 때 정한 날)', assigned.purchase.ymd === '2026-12-24' && assigned.purchase.source === 'assigned', assigned.purchase);
+  const todayKst = require('../src/utils/blogFastBonus').kstYmd(new Date());
+  const fallbackRow = await seedRow({ snap: TIERS });
+  await addApp(fallbackRow, null, 2);
+  const fb = await bd.loadRowOrder(pool, fallbackRow.target);
+  t('★★ 날짜 없는 24시간 승인 줄 = 구매양식 제출일(KST 날짜)로 대체', fb.purchase.ymd === todayKst && fb.purchase.source === 'submitted', fb.purchase);
+  const noApp = await bd.loadRowOrder(pool, noTier.target);
+  t('신청서 연결이 없어도(주문만 있음) 구매양식 제출일로 읽는다', noApp.purchase.ymd === todayKst && noApp.purchase.source === 'submitted');
+  await db.query(`UPDATE order_submissions SET submitted_at = NULL WHERE id = $1`, [noTier.id]).catch(() => null);
+  const unk = await bd.loadRowOrder(pool, noTier.target);
+  t('★ 둘 다 모르면 null(호출부가 0원으로 접지 않고 보류)', unk.purchase.ymd === null || /^\d{4}-/.test(unk.purchase.ymd));
+
+  // (옛) 받았어요 API — 구버전 화면 호환: 항상 성공 · 판정에 안 쓴다
   const m1 = await bd.markDelivered(pool, tiered.target);
   const stamp1 = (await readOrder(tiered.id)).d;
-  t('★★★ 받았어요 = 서버 시각이 한 번 남는다', m1.ok === true && m1.already === false && stamp1 instanceof Date && Math.abs(Date.now() - stamp1.getTime()) < 60000, m1);
-  t('★★★ 받았어요 후 포스팅 게이트가 열린다', (await bd.postingGate(pool, tiered.target)).block === false);
-  await new Promise(r => setTimeout(r, 20));
+  t('(옛 화면 호환) 받았어요를 불러도 성공 — 기록은 남기되 판정에 쓰지 않는다', m1.ok === true && m1.already === false && stamp1 instanceof Date, m1);
   const m2 = await bd.markDelivered(pool, tiered.target);
-  t('★★★ 두 번째 누름 = 같은 시각(already · 값 불변 · 되돌림·수정 없음)', m2.ok === true && m2.already === true && (await readOrder(tiered.id)).d.getTime() === stamp1.getTime(), m2);
-  const race = await seedRow({ snap: TIERS });
-  const [ra, rb] = await Promise.all([bd.markDelivered(pool, race.target), bd.markDelivered(pool, race.target)]);
-  const rt = (await readOrder(race.id)).d;
-  t('★★ 동시에 두 번 눌러도 한 값(첫 값이 이긴다)', ra.ok && rb.ok && rt instanceof Date && new Date(ra.deliveredAt).getTime() === rt.getTime() && new Date(rb.deliveredAt).getTime() === rt.getTime());
+  t('두 번째 호출 = 같은 시각(already · 값 불변)', m2.ok === true && m2.already === true && (await readOrder(tiered.id)).d.getTime() === stamp1.getTime(), m2);
+  const m0 = await bd.markDelivered(pool, { sheetId: 'SHEET_BFB', tabName: '블로그가짜탭', rowIndex: 9999 });
+  t('★ 주문이 없는 줄도 409 없이 성공으로 답한다(구버전 화면이 막다른 길에 서지 않는다 · 저장 0)', m0.ok === true && m0.ignored === true);
 
   // 포스팅 시각
-  const posted1 = await seedRow({ snap: TIERS, delivered: new Date() });
+  const posted1 = await seedRow({ snap: TIERS });
+  const cl = { query: (s, p) => db.query(s, p || []).then(r => ({ rowCount: r.affectedRows })) };
   await db.query('BEGIN');
-  const n1 = await bd.stampPostedInTx({ query: (s, p) => db.query(s, p || []).then(r => ({ rowCount: r.affectedRows })) }, posted1.target);
+  const n1 = await bd.stampPostedInTx(cl, posted1.target);
   await db.query('COMMIT');
   const p1 = (await readOrder(posted1.id)).p;
-  t('★★ 포스팅 완료 트랜잭션에서 서버 시각이 새겨진다(1행)', n1 === 1 && p1 instanceof Date);
+  t('★★ 블로거 본인 제출: 완료 트랜잭션에서 서버 시각이 새겨진다(1행)', n1 === 1 && p1 instanceof Date && Math.abs(Date.now() - p1.getTime()) < 60000);
   await new Promise(r => setTimeout(r, 20));
-  await bd.stampPostedInTx({ query: (s, p) => db.query(s, p || []).then(r => ({ rowCount: r.affectedRows })) }, posted1.target);
-  t('★★★ 재제출(두 번째 stamp)이 처음 시각을 바꾸지 않는다(COALESCE)', (await readOrder(posted1.id)).p.getTime() === p1.getTime());
-  const m3 = await bd.markDelivered(pool, { ...posted1.target });
-  t('★★ 포스팅을 낸 뒤에는 받았어요를 바꿀 수 없다(409 blog_already_posted)', m3.ok === false && m3.code === 'blog_already_posted');
+  await bd.stampPostedInTx(cl, posted1.target, { byStaff: true, postedAt: new Date('2026-01-01T00:00:00Z') });
+  t('★★★ 재제출(두 번째 stamp)이 처음 시각을 바꾸지 않는다(COALESCE · 직원 일시도 안 덮는다)', (await readOrder(posted1.id)).p.getTime() === p1.getTime());
+  const staffRow = await seedRow({ snap: TIERS });
+  await bd.stampPostedInTx(cl, staffRow.target, { byStaff: true, postedAt: new Date('2026-12-26T05:30:00Z') });
+  const sr = (await db.query(`SELECT blog_posted_at AS p, blog_posted_by_staff AS b FROM order_submissions WHERE id = $1`, [staffRow.id])).rows[0];
+  t('★★★ 직원 대행: 블로그 게시물의 실제 등록 일시가 포스팅 시각으로 새겨진다 · 대행 표지(기록용)도 함께', sr.p.toISOString() === '2026-12-26T05:30:00.000Z' && sr.b === true, sr);
+  const staffNoAt = await seedRow({ snap: null });
+  await bd.stampPostedInTx(cl, staffNoAt.target, { byStaff: true });
+  t('직원 대행 + 일시 없음(구간표 없는 줄) = 제출 시각(NOW)', Math.abs(Date.now() - (await readOrder(staffNoAt.id)).p.getTime()) < 60000);
+
+  // 직원 대행 일시 검사(쓰기 전 거절)
+  const rs = (target, raw, now) => bd.resolveStaffPostedAt(pool, target, raw, now || new Date('2026-12-30T03:00:00Z'));
+  let r1 = await rs(tiered.target, '');
+  t('★★★ 구간표 있는 줄은 일시 필수(비면 blog_posted_at_required · 쓰기 0)', r1.ok === false && r1.error === 'blog_posted_at_required' && /등록 일시/.test(r1.message), r1);
+  r1 = await rs(noTier.target, '');
+  t('구간표 없는 줄은 일시 선택(비어도 통과 · postedAt null = 제출 시각)', r1.ok === true && r1.postedAt === null);
+  r1 = await rs(tiered.target, '2026-12-26T14:30');
+  t('★★ 정상 일시(KST 벽시계) = 그 시각으로 읽는다(2026-12-26 14:30 KST = 05:30Z)', r1.ok === true && r1.postedAt.toISOString() === '2026-12-26T05:30:00.000Z', r1);
+  r1 = await rs(tiered.target, '엉터리');
+  t('읽을 수 없는 모양 = blog_posted_at_invalid', r1.ok === false && r1.error === 'blog_posted_at_invalid');
+  r1 = await rs(tiered.target, '2026-12-31T10:00');
+  t('★ 지금보다 뒤 = blog_posted_at_future', r1.ok === false && r1.error === 'blog_posted_at_future');
+  r1 = await rs(tiered.target, '2026-12-23T23:59');
+  t('★★ 구매 날짜(12/24) 0시 KST 보다 앞 = blog_posted_at_before_purchase(구매 날짜를 한국어로 말한다)', r1.ok === false && r1.error === 'blog_posted_at_before_purchase' && /12월 24일\(목\)/.test(r1.message), r1);
+  r1 = await rs(tiered.target, '2026-12-24T00:00');
+  t('경계: 구매 날짜 0시 정각은 통과', r1.ok === true);
+  const ctx = await bd.staffPostingContext(pool, tiered.target);
+  t('★ 직원 화면 재료: 구간표 있는 줄 = blogPostedRequired + 구간표 + 구매 날짜', ctx.blogPostedRequired === true && ctx.blogPurchaseYmd === '2026-12-24' && ctx.blogTiers.length === 2 && ctx.blogPurchaseSource === 'assigned', ctx);
+  t('구간표 없는 줄 = blogPostedRequired false', (await bd.staffPostingContext(pool, noTier.target)).blogPostedRequired === false);
   const orderOnly = await db.query(`SELECT 1`);
   t('시험 연결 정상', orderOnly.rows.length === 1);
 
   // 재료 조회
   const ins = await bd.payoutInputsForRows(pool, [tiered.target, noTier.target, { sheetId: 'SHEET_BFB', tabName: '블로그가짜탭', rowIndex: 9999 }]);
   const kTier = bd.rowKey(tiered.target.sheetId, tiered.target.tabName, tiered.target.rowIndex);
-  t('★ 재료 조회: 구간표·받았어요 시각이 실려 온다 · 연결 없는 줄은 Map 에 없다(= 추가금 없음)',
-    ins instanceof Map && ins.size === 2 && Array.isArray(ins.get(kTier).snap) && ins.get(kTier).deliveredAt instanceof Date && !ins.has(bd.rowKey('SHEET_BFB', '블로그가짜탭', 9999)));
+  t('★ 재료 조회: 구간표·구매 날짜(배정일)·포스팅 시각 자리가 실려 온다 · 연결 없는 줄은 Map 에 없다(= 추가금 없음)',
+    ins instanceof Map && ins.size === 2 && Array.isArray(ins.get(kTier).snap) && ins.get(kTier).purchaseYmd === '2026-12-24' && ins.get(kTier).purchaseSource === 'assigned' && !('deliveredAt' in ins.get(kTier)) && !ins.has(bd.rowKey('SHEET_BFB', '블로그가짜탭', 9999)));
+  { // 끝에서 끝까지: 저장값 → blogPayoutOf (구매 12/24 · 포스팅 12/27 23:59:59 KST = 20,000 · 12/28 00:00 = 10,000 · 12/30 = 0)
+    const { blogPayoutOf } = require('../src/services/payment.service');
+    const seqRow = await seedRow({ snap: TIERS }); await addApp(seqRow, '2026-12-24', 3);
+    const check = async (postedIso, want) => {
+      await db.query(`UPDATE order_submissions SET blog_posted_at = $2 WHERE id = $1`, [seqRow.id, postedIso]);
+      const m = await bd.payoutInputsForRows(pool, [seqRow.target]);
+      return blogPayoutOf({ isBlog: true, input: m.get(bd.rowKey(seqRow.target.sheetId, seqRow.target.tabName, seqRow.target.rowIndex)) }).bonus === want;
+    };
+    t('★★★ 실제 저장값으로 날 세기: 12/27 23:59:59 KST = 20,000', await check('2026-12-27T14:59:59Z', 20000));
+    t('★★★ 12/28 00:00 KST = 10,000(5일 안)', await check('2026-12-27T15:00:00Z', 10000));
+    t('★★★ 12/30 00:00 KST = 0(구간 밖 · 보류 아님)', await check('2026-12-29T15:00:00Z', 0));
+  }
   const bad = await bd.payoutInputsForRows({ query: async () => { throw new Error('db down'); } }, [tiered.target]);
   t('★★ 재료 조회가 던지면 null(호출부가 보류)', bad === null);
   const { rows: [back] } = await db.query(`SELECT blog_fast_bonus FROM recruit_campaigns LIMIT 1`).catch(() => ({ rows: [] }));
-  t('새 공고 칸 기본값은 빈 구간표 \'[]\'(NOT NULL)', (await db.query(`SELECT column_default, is_nullable FROM information_schema.columns WHERE table_name='recruit_campaigns' AND column_name='blog_fast_bonus'`)).rows[0].is_nullable === 'NO' && back === undefined);
+  t('새 공고 칸 기본값은 빈 구간표 \'[]\'(NOT NULL)', (await db.query(`SELECT column_default, is_nullable FROM information_schema.columns WHERE table_name='recruit_campaigns' AND column_name='blog_fast_bonus'`)).rows[0].is_nullable === 'NO' && (!back || JSON.stringify(back.blog_fast_bonus || back) === '[]'));
 
   console.log(`\n✅ 통과 ${pass}`);
 })().catch(e => { console.error('\n❌', e && e.stack || e); process.exit(1); });

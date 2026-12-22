@@ -132,6 +132,7 @@ console.log('\n§7 memoColumn — URL 칸 ↔ 날짜 칸 상호 오염 차단(�
 console.log('\n§8b 제출 — 캡처+URL + 포스팅제출일 자동 기록 배선');
 ok('submit: capture_required(캡처 없는 blog 제출 거부 — 서버 최종 방어)', /code: 'capture_required'/.test(SUBMIT));
 ok('submit: 포스팅제출일 = kstTodayStr(사본 금지)', /_postDate = _isBlog \? require\('\.\.\/services\/campaignState\.service'\)\.kstTodayStr/.test(SUBMIT));
+ok('★★ submit: 직원 대행이면 포스팅제출일 = 게시물 실제 등록일(_staffPostedAt · 사용자 확정 2026-12-22) · 없으면 오늘', /kstTodayStr\(_staffPostedAt instanceof Date \? _staffPostedAt : new Date\(\)\)/.test(SUBMIT));
 ok('submit: 무시트 포스팅제출일 기록(markSheetlessPostDate)', /markSheetlessPostDate\(\{ sheetId, tabName, rowIndex, date: _postDate/.test(SUBMIT));
 // ★ 결정 274: 시트 기반 탭의 리뷰제출 시트 직접 쓰기·review_submit 큐 재시도를 지웠다 — 포스팅제출일은 무시트 작업표 기록(위)만 남는다.
 ok('submit: 시트 직접 쓰기·review_submit 큐 없음(결정 274)', !/enqueue\('review_submit'/.test(SUBMIT) && !/writeSheet\(/.test(SUBMIT));

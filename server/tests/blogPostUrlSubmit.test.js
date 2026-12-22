@@ -205,33 +205,48 @@ await ta('★ 512: 구매평 캡처 확인은 blog 일 때만(리뷰체험단은
   assert.ok(!queries.some(q => /"hasBuy"/.test(q.sql)), '리뷰 경로가 구매평 게이트를 탄다');
   assert.ok(!queries.some(q => /blog_row_order|blog_stamp_posted/.test(q.sql)), '리뷰 경로가 블로그 받았어요 쿼리를 탄다');
 });
-await ta('★★★ 512: 구간표가 있는 줄 + 받았어요 전 = blog_delivery_required 거부(쓰기 0 · 첨부는 다시 올릴 필요 없음)', async () => {
+await ta('★★★ 521: 구간표가 있는 줄도 「받았어요」 없이 블로거 본인 제출이 통과한다(게이트 없음 · blog_delivery_required 폐지)', async () => {
   const { payload, queries } = await callReview({ workKind: 'blog', hasCapture: true, queryHook: async sql => (/blog_row_order/.test(sql) ? _TIERS_ROW() : undefined) }, { ...BASE, memo: 'https://blog.naver.com/a/1' });
-  assert.strictEqual(payload.code, 'blog_delivery_required', JSON.stringify(payload));
-  assert.strictEqual(payload.reason, 'blog_delivery_required');
-  assert.ok(!queries.some(q => /UPDATE review_index(?:\s+ri)?\s+SET is_submitted = TRUE|blog_stamp_posted/.test(q.sql)), '거부인데 완료·포스팅 시각을 건드렸다');
-  assert.ok(!queries.some(q => /FROM review_submissions/.test(q.sql)), '받았어요 게이트가 캡처 확인보다 늦다(순서: 게이트 → 캡처)');
+  assert.strictEqual(payload.ok, true, JSON.stringify(payload));
+  assert.notStrictEqual(payload.code, 'blog_delivery_required');
+  assert.ok(!queries.some(q => /blog_row_order/.test(q.sql)), '블로거 본인 제출이 직원용 일시 검사(줄 조회)를 탔다');
 });
-await ta('★★★ 512(사용자 확정 2026-12-21): 직원 대행 제출은 받았어요 단계를 건너뛴다 — 409 없이 통과 · 포스팅 시각 + 대행 표지를 같은 완료 트랜잭션에서 박제', async () => {
-  const { router, restore, queries } = loadSubmitRouter({ workKind: 'blog', hasCapture: true, queryHook: async sql => (/blog_row_order/.test(sql) ? _TIERS_ROW() : undefined) });
+const _staffReview = async (hook, memo = 'https://blog.naver.com/a/1', extra = {}) => {
+  const { router, restore, queries } = loadSubmitRouter({ workKind: 'blog', hasCapture: true, queryHook: hook });
   try {
     const jwt = require('jsonwebtoken');
     process.env.JWT_SECRET = process.env.JWT_SECRET || 'blog-fast-bonus-test-secret';
     const token = jwt.sign({ role: 'admin', name: '직원', via: 'direct' }, process.env.JWT_SECRET);
     const layer = router.stack.find(l => l.route && l.route.path === '/review');
-    let payload = null;
-    await layer.route.stack[layer.route.stack.length - 1].handle({ body: { ...BASE, memo: 'https://blog.naver.com/a/1' }, headers: { authorization: 'Bearer ' + token } }, { json(o) { payload = o; return this; }, status() { return this; } }, e => { payload = { thrown: e && e.message }; });
-    assert.ok(payload && payload.code !== 'blog_delivery_required', '직원 대행인데 받았어요 409 로 막혔다: ' + JSON.stringify(payload));
-    assert.strictEqual(payload.ok, true, JSON.stringify(payload));
-    const stamp = queries.find(q => /blog_stamp_posted/.test(q.sql));
-    assert.ok(stamp && stamp.params[3] === true, '대행 표지(byStaff=true)가 stamp 에 안 실렸다: ' + JSON.stringify(stamp));
+    let payload = null, status = 200;
+    await layer.route.stack[layer.route.stack.length - 1].handle({ body: { ...BASE, memo, ...extra }, headers: { authorization: 'Bearer ' + token } }, { json(o) { payload = o; return this; }, status(c) { status = c; return this; } }, e => { payload = { ok: false, thrown: String(e && e.message) }; });
+    return { payload, status, queries };
   } finally { restore(); }
+};
+await ta('★★★ 521(사용자 확정 2026-12-22): 직원 대행 제출 + 구간표 있는 줄 + 등록 일시 없음 = 400 blog_posted_at_required(쓰기 0 · 직접 입력 길 안내 문장)', async () => {
+  const { payload, status, queries } = await _staffReview(async sql => (/blog_row_order/.test(sql) ? _TIERS_ROW({ purchaseYmd: null }) : undefined));
+  assert.strictEqual(payload.code, 'blog_posted_at_required', JSON.stringify(payload));
+  assert.strictEqual(status, 400);
+  assert.match(payload.error, /등록 일시/);
+  assert.ok(!queries.some(q => /UPDATE review_index(?:\s+ri)?\s+SET is_submitted = TRUE|blog_stamp_posted/.test(q.sql)), '거부인데 완료·포스팅 시각을 건드렸다');
 });
-await ta('★★ 512: 블로거 본인 제출은 stamp 에 대행 표지를 싣지 않는다(byStaff=false)', async () => {
+await ta('★★★ 521: 직원 대행 + 실제 등록 일시를 주면 통과 · 그 일시가 포스팅 시각으로 같은 완료 트랜잭션에서 박제(대행 표지는 기록용)', async () => {
+  const at = new Date(Date.now() - 3600e3); const kst = new Date(at.getTime() + 9 * 3600e3).toISOString().slice(0, 16);
+  const { payload, queries } = await _staffReview(async sql => (/blog_row_order/.test(sql) ? { rows: [{ orderId: 'ord-1', snap: [{ withinDays: 3, amount: 20000 }], deliveredAt: null, postedAt: null, assignedYmd: '2020-01-01', submittedAt: null }], rowCount: 1 } : undefined), 'https://blog.naver.com/a/1', { postedAt: kst });
+  assert.strictEqual(payload.ok, true, JSON.stringify(payload));
+  const stamp = queries.find(q => /blog_stamp_posted/.test(q.sql));
+  assert.ok(stamp && stamp.params[3] === true, '대행 표지(byStaff=true)가 stamp 에 안 실렸다: ' + JSON.stringify(stamp));
+  assert.ok(stamp.params[4] && Math.abs(Date.parse(stamp.params[4]) - at.getTime()) < 60000, '실제 등록 일시가 stamp 에 안 실렸다: ' + JSON.stringify(stamp.params));
+});
+await ta('★★ 521: 구간표 없는 줄은 직원 대행도 일시 없이 통과(선택 입력)', async () => {
+  const { payload } = await _staffReview(async sql => (/blog_row_order/.test(sql) ? { rows: [{ orderId: 'o', snap: null, deliveredAt: null, postedAt: null }], rowCount: 1 } : undefined));
+  assert.strictEqual(payload.ok, true, JSON.stringify(payload));
+});
+await ta('★★ 512→521: 블로거 본인 제출은 stamp 에 대행 표지·일시를 싣지 않는다(byStaff=false · 서버 시각)', async () => {
   const { payload, queries } = await callReview({ workKind: 'blog', hasCapture: true, queryHook: async sql => (/blog_row_order/.test(sql) ? _TIERS_ROW({ deliveredAt: new Date() }) : undefined) }, { ...BASE, memo: 'https://blog.naver.com/a/1' });
   assert.strictEqual(payload.ok, true, JSON.stringify(payload));
   const stamp = queries.find(q => /blog_stamp_posted/.test(q.sql));
-  assert.ok(stamp && stamp.params[3] === false, '본인 제출인데 byStaff 가 true 이거나 stamp 가 없다: ' + JSON.stringify(stamp));
+  assert.ok(stamp && stamp.params[3] === false && stamp.params[4] == null, '본인 제출인데 byStaff 가 true 이거나 일시가 실렸거나 stamp 가 없다: ' + JSON.stringify(stamp));
 });
 await ta('★ 512: 받았어요를 누른 줄은 통과하고 포스팅 시각이 같은 완료 트랜잭션에서 새겨진다', async () => {
   const { payload, queries } = await callReview({ workKind: 'blog', hasCapture: true, queryHook: async sql => (/blog_row_order/.test(sql) ? _TIERS_ROW({ deliveredAt: new Date() }) : undefined) }, { ...BASE, memo: 'https://blog.naver.com/a/1' });
@@ -243,10 +258,10 @@ await ta('★ 512: 구간표 없는 줄(스냅샷 없음)은 받았어요 없이
   const { payload } = await callReview({ workKind: 'blog', hasCapture: true, queryHook: async sql => (/blog_row_order/.test(sql) ? { rows: [{ orderId: 'o', snap: null, deliveredAt: null, postedAt: null }], rowCount: 1 } : undefined) }, { ...BASE, memo: 'https://blog.naver.com/a/1' });
   assert.strictEqual(payload.ok, true, JSON.stringify(payload));
 });
-await ta('★★ 512: 받았어요 확인 조회가 실패하면 막는다(503 · retryable · 완료 기록 없음 — 모르고 내보내면 보류 줄이 풀 길이 없다)', async () => {
-  const { payload, queries } = await callReview({ workKind: 'blog', hasCapture: true, queryHook: async sql => { if (/blog_row_order/.test(sql)) throw new Error('db down'); } }, { ...BASE, memo: 'https://blog.naver.com/a/1' });
-  assert.strictEqual(payload.code, 'blog_delivery_check_failed', JSON.stringify(payload));
-  assert.strictEqual(payload.retryable, true);
+await ta('★★ 521: 직원 대행의 일시 확인 조회가 실패하면 막는다(503 · retryable · 완료 기록 없음 — 모르고 내보내면 추가금을 잘못 정한다)', async () => {
+  const { payload, status, queries } = await _staffReview(async sql => { if (/blog_row_order/.test(sql)) throw new Error('db down'); });
+  assert.strictEqual(payload.code, 'blog_posted_check_failed', JSON.stringify(payload));
+  assert.strictEqual(payload.retryable, true); assert.strictEqual(status, 503);
   assert.ok(!queries.some(q => /UPDATE review_index(?:\s+ri)?\s+SET is_submitted = TRUE/.test(q.sql)));
 });
 await ta('★★ 리뷰체험단은 memo 없이도 제출된다 (무회귀 선 — 완화 아님)', async () => {

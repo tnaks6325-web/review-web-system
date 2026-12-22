@@ -766,8 +766,6 @@ async function listPaymentTargets(opts = {}) {
       productPrice: payPrice, reviewFee: fee, amount, priceSource: receipt ? null : priceSource, feeSource, deliveryKind,
       // 결정 512 — 블로그 빠른 포스팅 추가금(원고료와 합쳐 reviewFee 에 들어 있다 · 화면 구성 표기용). 추가금이 있는 줄에만 키가 생긴다(그 밖은 모양 불변).
       ...(blog && blog.bonus > 0 ? { feeBonus: blog.bonus, feeBonusDays: blog.tierDays } : {}),
-      // 결정 512(사용자 확정 2026-12-21) — 직원 대행 포스팅(받았어요 생략)이라 추가금이 없는 줄의 표시용 표지(대행 줄에만 키가 생긴다 · 금액·판정에는 쓰지 않는다)
-      ...(blog && blog.staffPosted ? { blogStaffPosted: true } : {}),
       // 결정 292 — 입금 방식(ours|advertiser|split). split = 제품비는 업체, 금액은 리뷰비만. 화면이 받은 값을 회차 만들 때 되돌려 대조한다.
       payoutMode: payout.mode, goodsByAdvertiser,
       isQna,   // 결정 321 4단계 — createBatch 가 회차 항목에 is_qna 로 박제(isFeeOnlyItem 에서 빠지는 근거)
@@ -1094,17 +1092,19 @@ function receiptPayoutOf({ isReceipt, seat, rowIndex, payoutMode } = {}) {
 }
 
 /**
- * ★★ 결정 512 — 블로그체험단 「빠른 포스팅 추가금」 판정 **단일 출처**(사용자 확정 2026-12-21 「상품값 + 원고료 + 추가금을 한 줄 한 번에」).
+ * ★★ 결정 512 → 521 — 블로그체험단 「빠른 포스팅 추가금」 판정 **단일 출처**(사용자 확정 2026-12-21 「상품값 + 원고료 + 추가금을 한 줄 한 번에」 · 2026-12-22 「받았어요」 단계 제거).
  *
  * 금액 식은 종전 그대로(`제품비 + 리뷰비`) — 여기서는 **리뷰비 자리에 더할 추가금(bonus)과 막을 사유**만 정한다(호출부가 `fee = 원고료 + bonus`).
- *   · 입력은 **저장된 값만**: 주문에 박제된 구간표(신청 때 박제 → 구매양식 확정 때 이관) · 「받았어요」 서버 시각 · 포스팅 완료 서버 시각. NOW() 를 쓰지 않는다
+ *   · 입력은 **저장된 값만**: 주문에 박제된 구간표(신청 때 박제 → 구매양식 확정 때 이관) · 구매 날짜(승인 때 정한 날 · 없으면 구매양식 제출일 KST) · 포스팅 시각
+ *     (블로거 본인 = 완료 트랜잭션의 서버 시각 · 직원 대행 = 블로그 게시물의 실제 등록 일시). NOW() 를 쓰지 않는다
  *     (목록을 계산한 시점과 회차를 만드는 시점의 값이 같다 · 구간표를 나중에 고쳐도 지난 신청은 옛 표).
- *   · 날 세기 = KST 날짜 차이(포스팅일 − 배송 완료일) ≤ withinDays · 여러 구간이면 가장 큰 금액 · 구간 밖 0 (`utils/blogFastBonus.evaluateBonus`).
+ *   · 날 세기 = KST 날짜 차이(포스팅일 − 구매 날짜) ≤ withinDays · 여러 구간이면 가장 큰 금액 · 구간 밖 0 (`utils/blogFastBonus.evaluateBonus`).
  *   · 구간표 없음(NULL·[]) = 추가금 0 · 사유 없음 · 입력의 날짜를 읽지도 않는다 → **금액이 종전과 1원도 다르지 않다**.
- *   · 구간표가 있는데(또는 못 읽는데) 날짜를 모르면 **0 으로 접지 않고 보류**한다: blog_delivered_missing · blog_posted_missing · blog_dates_inverted · blog_bonus_unknown.
+ *   · 구간표가 있는데(또는 못 읽는데) 날짜를 모르면 **0 으로 접지 않고 보류**한다: blog_purchase_missing · blog_posted_missing · blog_dates_inverted · blog_bonus_unknown.
  *     (먼저 내보내면 그 줄은 회차에 박제돼 나중에 추가금을 줄 길이 없다.)
  *   · 조회 실패(loadFailed)·주문 둘 이상(ambiguous)·못 읽는 구간표 = blog_bonus_unknown(fail-closed).
- * @param {{isBlog:boolean, loadFailed?:boolean, input?:{snap:any, deliveredAt:Date|null, postedAt:Date|null, postedByStaff?:boolean, ambiguous?:boolean}}} arg
+ *   · ★ 결정 521: 직원 대행도 같은 계산이다(포스팅 시각이 실제 등록 일시일 뿐) — 「대행이면 0원·보류 없음」 예외는 없어졌다.
+ * @param {{isBlog:boolean, loadFailed?:boolean, input?:{snap:any, purchaseYmd:string|null, postedAt:Date|null, ambiguous?:boolean}}} arg
  *   input 이 없으면(주문 연결 없음 — 직접 추가한 블로거 등) 구간표를 알 길이 없으므로 추가금 없음.
  * @returns {null | { bonus:number, tierDays:number|null, issues:string[] }}  블로그가 아니면 null(종전 규칙).
  */
@@ -1117,10 +1117,7 @@ function blogPayoutOf({ isBlog, loadFailed, input } = {}) {
   const stored = bf.readStoredTiers(input.snap);
   if (stored.state === 'none') return { bonus: 0, tierDays: null, issues: [] };
   if (stored.state === 'invalid') return { bonus: 0, tierDays: null, issues: ['blog_bonus_unknown'] };
-  /* ★★ 사용자 확정(2026-12-21) — 직원이 블로거 대신 포스팅을 냈고 그 순간 받았어요 기록이 없던 줄(`blog_posted_by_staff` 박제)은 받았어요 단계를 건너뛴 것이다:
-       빠른 포스팅 추가금 0원 · 보류 없음(입금을 막지 않는다). 근거는 저장된 값 셋(대행 표지 · 받았어요 없음 · 포스팅 시각 있음)뿐이다. 포스팅 시각이 없으면 대행이 들어왔다는 근거가 없으니 종전대로 보류. */
-  if (input.postedByStaff === true && !input.deliveredAt && input.postedAt) return { bonus: 0, tierDays: null, issues: [], staffPosted: true };
-  const r = bf.evaluateBonus({ tiers: stored.tiers, deliveredAt: input.deliveredAt, postedAt: input.postedAt });
+  const r = bf.evaluateBonus({ tiers: stored.tiers, purchaseYmd: input.purchaseYmd, postedAt: input.postedAt });
   return { bonus: r.bonus, tierDays: r.tierDays, issues: r.issues };
 }
 

@@ -5,9 +5,10 @@
  *
  * 규칙(사용자 확정 2026-12-21)
  *  - 공고에 여러 단계 구간표를 둔다: [{withinDays:3, amount:20000}, {withinDays:5, amount:10000}] · 구간 밖 0 · 비어 있으면 추가금 없음.
- *  - 배송 완료일 = 블로거가 「받았어요」를 누른 날 · 포스팅한 날 = 블로거가 포스팅 주소를 낸 날(둘 다 서버가 찍은 시각).
- *  - 날 세기: 배송 완료 다음 날이 1일째 = **KST 날짜 차이(포스팅일 − 배송완료일) ≤ withinDays**.
- *      12/1 받았어요 → 「3일 안」 = 12/4 23:59:59 KST 까지. 여러 구간을 채우면 **가장 큰 금액**.
+ *  - ★ 결정 521(사용자 확정 2026-12-22) — 「받았어요」 단계가 없다. 기준일 = **구매 날짜**(승인 때 정한 날 · 없으면 구매양식 제출일 KST).
+ *    포스팅한 날 = 블로거 본인 제출은 포스팅 주소를 낸 날(서버가 찍은 시각) · 직원 대행 제출은 블로그 게시물의 실제 등록 일시.
+ *  - 날 세기: 구매 날짜 다음 날이 1일째 = **KST 날짜 차이(포스팅일 − 구매 날짜) ≤ withinDays**.
+ *      12/1 구매 → 「3일 안」 = 12/4 23:59:59 KST 까지. 여러 구간을 채우면 **가장 큰 금액**.
  *  - 모든 날짜 계산은 +9시간 정수 연산이다(서버 시간대·JS 로컬 getter 에 기대지 않는다).
  *
  * 화면 사본(직원 화면 구간 입력 검사 · 리뷰어 화면 문구)은 회귀가드(blogFastBonusUtils)가 이 파일과 전 조합 대조한다.
@@ -110,6 +111,20 @@ function addDaysYmd(ymd, n) {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 }
 
+/**
+ * ★ 결정 521 — 추가금 날 세기의 기준일(= 「구매 날짜」) **단일 출처**.
+ *  ① 승인 때 직원이 정한 구매 날짜(campaign_applications.purchase_date) → ② 날짜 없는 24시간 승인 줄 = 구매양식 제출일 KST(리뷰 독촉 알림톡의 구매일과 같은 기준 order.submitted_at)
+ *  → ③ 둘 다 모르면 null(호출부가 0원으로 접지 않고 보류한다).
+ * @returns {{ymd:string|null, source:'assigned'|'submitted'|null}}
+ */
+function purchaseYmdOf({ assignedYmd, submittedAt } = {}) {
+  const a = typeof assignedYmd === 'string' ? assignedYmd.trim() : '';
+  if (a && Number.isFinite(_dayMs(a))) return { ymd: a, source: 'assigned' };
+  const s = kstYmd(submittedAt);
+  if (s) return { ymd: s, source: 'submitted' };
+  return { ymd: null, source: null };
+}
+
 /** 일수 차이에 해당하는 구간 — 여러 구간이면 가장 큰 금액(같으면 더 작은 일수). 없으면 null */
 function tierFor(tiers, days) {
   if (!Array.isArray(tiers) || !Number.isInteger(days)) return null;
@@ -122,20 +137,21 @@ function tierFor(tiers, days) {
 }
 
 /**
- * 구간표 + 배송 완료 시각 + 포스팅 시각 → 추가금.
+ * 구간표 + 구매 날짜 + 포스팅 시각 → 추가금.
  *  입력은 **저장된 값만**(NOW() 금지). 호출부(payment.service.blogPayoutOf)가 구간표 상태(none/invalid)를 먼저 가른다.
+ * @param {{tiers:Array, purchaseYmd:string|null, postedAt:Date|string|null}} arg  purchaseYmd = 'YYYY-MM-DD'(구매 날짜 · KST)
  * @returns {{bonus:number, tierDays:number|null, days:number|null, issues:string[]}}
- *   issues: blog_delivered_missing(배송 완료일 없음/못 읽음) · blog_posted_missing(포스팅일 없음/못 읽음) · blog_dates_inverted(포스팅이 배송 완료보다 앞)
+ *   issues: blog_purchase_missing(구매 날짜 없음/못 읽음) · blog_posted_missing(포스팅일 없음/못 읽음) · blog_dates_inverted(포스팅이 구매 날짜보다 앞)
  */
-function evaluateBonus({ tiers, deliveredAt, postedAt } = {}) {
-  const dYmd = kstYmd(deliveredAt);
+function evaluateBonus({ tiers, purchaseYmd, postedAt } = {}) {
+  const dYmd = (typeof purchaseYmd === 'string' && Number.isFinite(_dayMs(purchaseYmd))) ? purchaseYmd : null;
   const pYmd = kstYmd(postedAt);
   const issues = [];
-  if (!dYmd) issues.push('blog_delivered_missing');
+  if (!dYmd) issues.push('blog_purchase_missing');
   if (!pYmd) issues.push('blog_posted_missing');
   if (issues.length) return { bonus: 0, tierDays: null, days: null, issues };
   const days = daysBetweenYmd(dYmd, pYmd);
-  if (days === null) return { bonus: 0, tierDays: null, days: null, issues: ['blog_delivered_missing'] };
+  if (days === null) return { bonus: 0, tierDays: null, days: null, issues: ['blog_purchase_missing'] };
   if (days < 0) return { bonus: 0, tierDays: null, days, issues: ['blog_dates_inverted'] };
   const t = tierFor(tiers, days);
   return { bonus: t ? t.amount : 0, tierDays: t ? t.withinDays : null, days, issues: [] };
@@ -148,20 +164,23 @@ const won = (n) => Number(n).toLocaleString('ko-KR');
 function tierSummaryKo(tiers) {
   if (!Array.isArray(tiers) || !tiers.length) return '';
   const parts = tiers.map((t, i) => (i === 0
-    ? `받은 다음 날부터 ${t.withinDays}일 안에 포스팅하면 +${won(t.amount)}원`
+    ? `구매 다음 날부터 ${t.withinDays}일 안에 포스팅하면 +${won(t.amount)}원`
     : `${t.withinDays}일 안이면 +${won(t.amount)}원`));
   return parts.join(', ');
 }
 
-/** 구간별 기한 'YYYY-MM-DD'(= 배송 완료일 + withinDays · 그날 23:59:59 KST 까지) */
-function deadlineYmd(deliveredYmd, withinDays) { return addDaysYmd(deliveredYmd, withinDays); }
+/** 구간별 기한 'YYYY-MM-DD'(= 구매 날짜 + withinDays · 그날 23:59:59 KST 까지) */
+function deadlineYmd(purchaseYmd, withinDays) { return addDaysYmd(purchaseYmd, withinDays); }
 
-/** 받았어요를 누른 뒤의 남은 기한 줄들 — 오늘(KST) 기준 아직 안 지난 구간만. 「12월 4일(금)까지 올리면 +20,000원」 */
-function remainingLinesKo(tiers, deliveredYmd, todayYmd) {
-  if (!Array.isArray(tiers) || !deliveredYmd) return [];
+/** 구간별 「기한 전날」 'YYYY-MM-DD' — 안내(「내일까지 올려서 제출하면 +N원」)를 보내는 날(결정 521) */
+function eveYmd(purchaseYmd, withinDays) { return addDaysYmd(purchaseYmd, withinDays - 1); }
+
+/** 구매 날짜 기준 남은 기한 줄들 — 오늘(KST) 기준 아직 안 지난 구간만. 「12월 4일(금)까지 올리면 +20,000원」 (결정 521: 구매 날짜를 알면 구매 전에도 보여 줄 수 있다) */
+function remainingLinesKo(tiers, purchaseYmd, todayYmd) {
+  if (!Array.isArray(tiers) || !purchaseYmd) return [];
   const out = [];
   for (const t of tiers) {
-    const dl = deadlineYmd(deliveredYmd, t.withinDays);
+    const dl = deadlineYmd(purchaseYmd, t.withinDays);
     if (!dl) continue;
     const left = daysBetweenYmd(todayYmd, dl);
     if (left === null || left < 0) continue;
@@ -184,6 +203,6 @@ function bonusChipKo(bonus, tierDays) {
 
 module.exports = {
   MAX_TIERS, MIN_DAYS, MAX_DAYS, MAX_AMOUNT,
-  normalizeBlogFastBonus, readStoredTiers, kstYmd, daysBetweenYmd, addDaysYmd, tierFor, evaluateBonus,
-  tierSummaryKo, deadlineYmd, remainingLinesKo, noticeLineKo, bonusChipKo,
+  normalizeBlogFastBonus, readStoredTiers, kstYmd, purchaseYmdOf, daysBetweenYmd, addDaysYmd, tierFor, evaluateBonus,
+  tierSummaryKo, deadlineYmd, eveYmd, remainingLinesKo, noticeLineKo, bonusChipKo,
 };
