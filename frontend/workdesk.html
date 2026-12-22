@@ -22527,7 +22527,8 @@ async function _advNtBoot(force){
 }
 function _advNtOverlay(){
   let ov=document.getElementById('advNtOv');
-  if(!ov){ ov=document.createElement('div'); ov.id='advNtOv'; ov.className='wbl-ov'; document.body.appendChild(ov); }
+  if(!ov){ ov=document.createElement('div'); ov.id='advNtOv'; ov.className='wbl-ov'; document.body.appendChild(ov);
+    ov.addEventListener('focus',()=>{ setTimeout(_advNtFit,350); },true); }
   _advNtFitWire();
   return ov;
 }
@@ -22537,6 +22538,15 @@ function _advNtFit(){
   const ov=document.getElementById('advNtOv'), vv=window.visualViewport; if(!ov||!vv) return;
   ov.style.top=vv.offsetTop+'px'; ov.style.bottom='auto'; ov.style.height=vv.height+'px';
   const sec=ov.querySelector('.advnt'); if(sec) sec.style.maxHeight=Math.max(160,vv.height-40)+'px';
+  _advNtKeepFocus();
+}
+// 키보드로 창이 줄면 목록 칸은 스스로 스크롤하지 않는다(아이폰 실측: 작업별 번호 칸이 아래 [닫기] 줄 밑에 가려짐) — 누른 칸이 목록 안에 보이게 목록만 굴린다.
+function _advNtKeepFocus(){
+  const ov=document.getElementById('advNtOv'), a=document.activeElement; if(!ov||!a||a.tagName!=='INPUT'||!ov.contains(a)) return;
+  const db=a.closest('.wbl-db'); if(!db) return;
+  const r=a.getBoundingClientRect(), d=db.getBoundingClientRect(), pad=8;
+  if(r.bottom>d.bottom-pad) db.scrollTop+=r.bottom-d.bottom+pad;
+  else if(r.top<d.top+pad) db.scrollTop-=d.top+pad-r.top;
 }
 function _advNtFitWire(){
   if(_advNt.fitWired||!window.visualViewport) return; _advNt.fitWired=true;
