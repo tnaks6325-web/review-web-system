@@ -1367,6 +1367,7 @@ async function intranetPaybackGauge({ force = false } = {}) {
 //   게이지(결정 296)와 같은 규율 — 15초까지 기다림 · 1분 캐시 · 막힘/오류/모양 다름/연결 실패 = 0 으로 꾸미지 않고 ok:false.
 const PAYBACK_PREFUND_CACHE_MS = 60 * 1000;
 const PAYBACK_PREFUND_STATES = new Set(['to_send', 'sent', 'settle_proposed', 'settled', 'old_method']);
+const PAYBACK_DEPOSIT_STATES = new Set(['paid', 'partial', 'unpaid', 'none']);   // 광고주→회사 입금(인트라넷 판정 그대로)
 const PAYBACK_PENDING_STATES = new Set(['waiting', 'stale', 'ambiguous', 'conflict', 'done', 'cancelled']);
 let _paybackPrefundCache = { at: 0, data: null };
 function _prefundNum(v) { return typeof v === 'number' && Number.isFinite(v) ? v : null; }
@@ -1403,6 +1404,9 @@ function normalizePaybackPrefund(j) {
      배열 안의 줄 하나가 이상하면 그 줄만 건너뛰고(0 으로 꾸미지 않는다) 모르는 칸(created_by 등)은 버린다. 줄 안 칸 이름은 인트라넷 이름 그대로. */
   const _str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
   const _kindOk = k => typeof k === 'string' && k !== '';   // 모르는 종류도 받는다(화면 머리 합계는 인트라넷 값이라 줄을 빼면 목록 합과 어긋난다) — 문자열이 아니면 그 줄만 뺀다
+  // 광고주 입금 상태 — 작업 줄의 아는 값만. 없거나 모르는 값은 null(「모름」 — 미입금으로 꾸미지 않는다)
+  const _deposit = m => (m.kind === 'work' && PAYBACK_DEPOSIT_STATES.has(m.deposit) ? m.deposit : null);
+  const _ae = m => ((_str(m.ae, 60) || '').trim() || null);   // AE 담당자 이름(인트라넷이 정한 값 그대로 · 없으면 null)
   const _lines = (arr, max, mk) => {
     if (!Array.isArray(arr)) return null;
     const out = [];
@@ -1414,12 +1418,12 @@ function normalizePaybackPrefund(j) {
     if (!_kindOk(m.kind) || typeof m.label !== 'string' || amount == null) return null;
     return { kind: m.kind.slice(0, 20), label: m.label.slice(0, 120), detail: _str(m.detail, 120) || '', amount, start_date: _str(m.start_date, 10), sheet_id: _str(m.sheet_id, 120), tab_name: _str(m.tab_name, 120),
       // 결정 452(2026-12-04 오후) — 이 줄을 담은 입금 대기 id(없으면 null) · 직접 추가 줄(kind='manual')의 줄 id(아니면 null)
-      pending_id: _str(m.pending_id, 80) || null, ref_id: _str(m.ref_id, 40) || null };
+      pending_id: _str(m.pending_id, 80) || null, ref_id: _str(m.ref_id, 40) || null, deposit: _deposit(m), ae: _ae(m) };
   });
   const proposals = _lines(j.proposals, 200, m => {
     const diff = _prefundNum(m.diff);
     if (typeof m.label !== 'string' || diff == null) return null;
-    return { label: m.label.slice(0, 120), diff };
+    return { label: m.label.slice(0, 120), diff, ae: _ae(m) };
   });
   const tomorrowItems = _lines(j.tomorrow_items, 200, m => {
     const amount = _prefundNum(m.amount);
@@ -1432,7 +1436,7 @@ function normalizePaybackPrefund(j) {
     const items = _lines(m.items, 300, it => {
       const a = _prefundNum(it.amount);
       if (!_kindOk(it.kind) || typeof it.label !== 'string' || a == null) return null;
-      return { kind: it.kind.slice(0, 20), label: it.label.slice(0, 120), amount: a };
+      return { kind: it.kind.slice(0, 20), label: it.label.slice(0, 120), amount: a, deposit: _deposit(it), ae: _ae(it) };
     }) || [];
     return { at, amount, items };
   });
@@ -4886,7 +4890,7 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
     /* 결정 503 — 영수증·예약 작업표 「리뷰링크」 칸(내부 응답에만 · 업체 응답엔 없다). 값은 줄마다 reviewLink. 조회 실패 = unavailable(칸은 서고 값만 빈다). */
     if (reviewLinks) res.reviewLinkColumn = { key: '__reviewLink', label: '리뷰링크', ...(reviewLinks.unavailable ? { unavailable: true } : {}) };
     /* 결정 511 — 포토사진 칸(내부 응답에만 · 사진을 쓰는 일반 리뷰 작업에만) + 알림 칩 숫자(사진 부족 N명 · 사진 미배정 N명). */
-    if (photoSt) res.photoColumn = { key: '__photo', label: '포토사진', waiting: photoSt.counts.waiting, shortage: photoSt.counts.shortage, unassigned: photoSt.counts.unassigned };
+    if (photoSt) res.photoColumn = { key: '__photo', label: '포토사진', waiting: photoSt.counts.waiting, shortage: photoSt.counts.shortage, unassigned: photoSt.counts.unassigned, useRejected: photoSt.counts.useRejected || 0, useReview: photoSt.counts.useReview || 0 };
     /* 결정 420 — 영수증리뷰 탭: 「영수증」 칸(N번)에 직원용 [보기](사진은 인증 통로 GET /workdesk/receipt-image 로만 · 파일 번호는 싣지 않는다).
        내부 응답에만(이 블록 = showEdits) · 판정 실패 = 싣지 않음(버튼 없음 = 종전 표 그대로 · 화면 표시용이라 자동 정리 판정과 달리 fail-open). */
     if (!archived) {

@@ -2116,6 +2116,8 @@ async function applySharedPatch(p, inTxClient = null) {
       camp = rows[0] || null;
     }
     if (p.preHook) { const r = await p.preHook(client, wo); if (r) return await _abort(client, r.status, r.body); }
+    // ★ 결정 514 — 보관 동시진행 공고의 글 저장(archivedGuide.saveInTx)은 살아 있는 공고가 없을 때만 온다. 그사이 생겼으면 쓰기 0.
+    if (p.archivedCampaignId && camp) return await _abort(client, 409, { ok: false, code: 'link_changed_retry', error: '같은 리뷰오더로 진행 중인 모집공고가 생겼습니다. 창을 닫고 다시 열어 주세요.' });
     if (wo.bidir_state !== 'on' && p.origin !== 'reconcile') {
       return await _abort(client, 409, { ok: false, code: 'bidir_not_on', state: wo.bidir_state, error: '이 오더는 양방향 동기화가 연결돼 있지 않습니다.' });
     }
@@ -2615,6 +2617,29 @@ async function applySharedPatch(p, inTxClient = null) {
           error: campaign.reject.error || campaignSyncNotice(campaign.reject.kind, campaign.reject.out) || '모집공고에 반영할 수 없어 저장하지 않았습니다.' });
       }
     }
+    /* ★★ 결정 514(사용자 확정 2026-12-21 「2.가」) — 살아 있는 공고가 없는 **동시진행** 오더의 글(리뷰가이드·특이사항·사진·구매처 유입가이드)이
+       바뀌면 그 오더의 보관 공고(정확히 하나일 때)에도 **글 칸만** 맞춘다(archivedDualGuide.writeGuidesInTx — 그 밖의 칸은 바이트 그대로 · 결정 312 의 유일한 예외).
+       ★ 맞추기 묶음(rec)은 결정 312 그대로 보관 공고를 쓰지 않는다. ★ 인트라넷 등 다른 출처는 SAVEPOINT — 실패해도 오더 저장은 막지 않는다(경고만 · 사용자 확정).
+       ★ 보관 공고 창의 글 저장(archivedCampaignId)은 그 공고가 대상이 아니면 409, 실패는 통째 되돌림. */
+    let archivedGuideOut = null;
+    if (!camp && !rec && plan.writes.length && rawHasDualChannels(saved.product_options_json)
+        && (p.archivedCampaignId || productsTouched || ['review_guide', 'special_notes', 'guide_images'].some(k => writtenKeys.has(k)))) {
+      const ag = require('./archivedDualGuide.service');
+      const soft = !p.archivedCampaignId;
+      if (soft) await client.query('SAVEPOINT archived_dual_guide');
+      try {
+        const target = await ag.archivedTargetForOrderInTx(client, wo.id);
+        if (p.archivedCampaignId && (!target || String(target.id) !== String(p.archivedCampaignId))) {
+          return await _abort(client, 409, { ok: false, code: 'link_changed_retry', error: '연결 공고가 방금 바뀌었습니다. 창을 닫고 다시 열어 주세요.' });
+        }
+        if (target) archivedGuideOut = { id: target.id, applied: await ag.projectChangedFromOrderInTx(client, target.id, readSharedState(wo), readSharedState(saved)) };
+        if (soft) await client.query('RELEASE SAVEPOINT archived_dual_guide');
+      } catch (e) {
+        if (!soft) throw e;
+        await client.query('ROLLBACK TO SAVEPOINT archived_dual_guide').catch(() => {});
+        logger.warn(`[bidir/apply] ${wo.id} 보관 공고 글 맞추기 실패(오더 저장은 계속 · ${p.origin}): ${e.message}`);
+      }
+    }
     if (tiersTouched) {
       // ★ 결정 392(레드 8) — 반영 **뒤** 한 번 더 센다(254 범위 한 벌). 탭 잠금·공고 행 잠금 안이라 그사이 들어온 신청·주문은 이미 커밋된 것뿐 — 있으면 통째 되돌림.
       if (!camp || !campaign.qtyTiers) {
@@ -2683,6 +2708,7 @@ async function applySharedPatch(p, inTxClient = null) {
     const pushBack = p.origin === 'intranet' && (managerRepair || _pushBackKeys(p.mine, next).length > 0);   // 쓴 칸이 없어도(번호만) 사본이 다를 수 있다
     return { status: 200, ...(inTxClient && afterCommit ? { afterCommit } : {}), body: { ok: true, data: saved, sync_version: newVersion, push_back: pushBack, applied: plan.writes.map(w => w.path), campaign_applied: campaign.applied, overwritten,
       ...(closure.restored.length ? { closed_options: closure.restored } : {}),
+      ...(archivedGuideOut ? { archived_campaign: archivedGuideOut } : {}),   // 결정 514 — 보관 동시진행 공고에 맞춘 글
       // ★ 결정 394 — 작업보드 빈 줄 옵션 표시 다시 나누기 결과(선택지별 인원이 바뀐 저장에서만 · 옛 인트라넷은 모르는 칸을 버린다)
       ...(campaign.optionSlots ? { option_slots: campaign.optionSlots } : {}) } };
   } catch (e) {

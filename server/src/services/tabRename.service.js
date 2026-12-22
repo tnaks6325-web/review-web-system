@@ -115,7 +115,7 @@ async function _renameTabStateBody(client, { sheetId, oldTabName, newTabName, ta
     //   표가 아직 없는 배포 순서에도 이름 바꾸기 전체가 막히지 않게 SAVEPOINT 로 가둔다(없으면 조용히 건너뜀).
     await client.query('SAVEPOINT photo_rename');
     try {
-      for (const t of ['photo_items', 'photo_bundles', 'photo_batches', 'photo_assignments', 'photo_row_states']) {
+      for (const t of ['photo_items', 'photo_bundles', 'photo_batches', 'photo_assignments', 'photo_row_states', 'photo_use_checks']) {
         await client.query(`UPDATE ${t} SET tab_name = $1 WHERE sheet_id = $2 AND tab_name = $3`, common);
       }
       await client.query('RELEASE SAVEPOINT photo_rename');
