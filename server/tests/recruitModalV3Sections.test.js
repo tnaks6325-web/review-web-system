@@ -52,7 +52,8 @@ assert.match(compact, /class="form-row rf-local" id="rf_delivery_fee_row"/);
 // ④ 열 때 채우고 새 공고에서 지운다 · 결정 279(사용자 확정 2026-10-23 「나」): 연결 공고도 모집 시작일은 여기서 정한다(종전 D5 잠금 해제)
 {
   assert.match(editor, /_rfApplyOrderLink\(null, false\);/, '새 공고·다른 공고를 열 때 지난 연결 표시를 지운다');
-  assert.match(editor, /_rfApplyOrderLink\(json && json\.orderInfo \|\| null, !!window\._rfBidirBase\);/);
+  // 결정 514: 보관된 동시진행 공고 표시(archivedGuide)를 셋째 인자로 더 넘긴다 — 연결 판정(둘째 인자)은 그대로(검사 의미 불변)
+  assert.match(editor, /_rfApplyOrderLink\(json && json\.orderInfo \|\| null, !!window\._rfBidirBase(, window\._rfArchivedGuide)?\);/);
   const fn = editor.slice(editor.indexOf('function _rfApplyOrderLink('), editor.indexOf('\n}\n', editor.indexOf('function _rfApplyOrderLink(')));
   assert.doesNotMatch(fn, /sBtn\.disabled = !!linked/, '연결 공고의 시작일을 잠그면 아무도 못 고친다(리뷰오더 시작일은 접수 뒤 고칠 수 없다)');
   assert.match(fn, /_renderStartDateBasisNote\(\);/, '누가 정한 날인지 한 줄');

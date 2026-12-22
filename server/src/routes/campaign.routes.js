@@ -1878,6 +1878,13 @@ async function getCampaignDetail(req, res, next) {
         const link = await require('../services/campaignSharedSave.service').findBidirLink(pool, id);
         if (link) bidir = { linked: true, sync_version: Number(link.wo.sync_version) || 0, work_order_id: link.wo.id };
       } catch (e) { logger.warn(`[campaign/detail] 양방향 연결 확인 실패(없음으로): ${e.message}`); }
+      /* ★ 결정 514 — 보관된 동시진행 공고: 글만 고칠 수 있고, 연결 오더가 맞으면 글이 오더·인트라넷에도 간다. 창은 이 표시로 안내 줄을 고르고
+         연결이면 sync_version 을 저장 때 돌려보낸다(창을 연 뒤 인트라넷이 고친 글을 덮지 않게). 판정 실패 = 없음(종전 화면). */
+      let archivedGuide = null;
+      if (!bidir) {
+        try { archivedGuide = await require('../services/archivedDualGuide.service').describeForEditor(pool, rows[0]); }
+        catch (e) { logger.warn(`[campaign/detail] 보관 동시진행 공고 판정 실패(없음으로) camp=${id}: ${e.message}`); }
+      }
       // 「마지막 맞춤」 시각 — 공유 저장 기록의 마지막(연결 공고만 · 조회 실패 = 표시 안 함)
       if (orderInfo && bidir && orderInfo.workOrderId === String(bidir.work_order_id)) {
         try {
@@ -1897,6 +1904,7 @@ async function getCampaignDetail(req, res, next) {
         options, feeSchedules, orderReviewTypeMix, orderInflowType, orderStartDate, orderCampaignContent, roundsLock,
         unitInflow: 1,   // ★ 결정 333 2단계 — 연결 공고 저장에서 카드 유입방식을 리뷰오더로 옮긴다(화면이 카드 선택을 보일지 이 표시로 정한다)
         ...(bidir ? { bidir } : {}),
+        ...(archivedGuide ? { archivedGuide } : {}),
         ...(orderInfo ? { orderInfo } : {}),
         ...(sourceOrderDeleted ? { sourceOrderDeleted } : {}),
         ...(bookingSpec ? { bookingSpec } : {}),
