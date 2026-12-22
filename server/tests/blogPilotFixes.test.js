@@ -233,8 +233,18 @@ function frontPrefill() {
     // 포스팅제출일 — 커밋 뒤 본인 제출과 같은 함수로
     const SVC = fs.readFileSync(SRC('services/trackB.service.js'), 'utf8');
     const msFn = SVC.slice(SVC.indexOf('async function manualWorkdeskReviewSubmit(input'), SVC.indexOf('async function _isBlogTab'));
-    t('★ 커밋 뒤 포스팅제출일 칸: markSheetlessPostDate(본인 제출과 같은 실행부) · KST 오늘(kstTodayStr) · 실패는 경고만', /markSheetlessPostDate\(\{[^}]*date: require\('\.\/campaignState\.service'\)\.kstTodayStr\(new Date\(\)\)/.test(msFn) && /catch/.test(msFn));
-    t('★ 주소를 비웠으면 포스팅제출일도 쓰지 않는다(주소가 있을 때만)', /if \(out\.ok && !preflight && postUrl\)/.test(msFn));
+    /* ★★ 사용자 확정 2026-12-22 「포스팅제출일도 등록일로 맞춰줘」 — 대행 제출의 포스팅제출일 칸 = 블로그 게시물의 실제 등록일(직원이 읽기/입력한 일시의 KST 날짜).
+       일시가 없을 때만(구간표 없는 줄에서 비운 경우) 종전처럼 KST 오늘. 추가금 판정(order_submissions.blog_posted_at)과 같은 값을 쓴다. */
+    t('★ 커밋 뒤 포스팅제출일 칸: markSheetlessPostDate(본인 제출과 같은 실행부) · 날짜 = _manualPostDateText(등록 일시 → KST 날짜) · 실패는 경고만', /markSheetlessPostDate\(\{[^}]*date: _manualPostDateText\(postedAtForColumn\)/.test(msFn) && /catch/.test(msFn));
+    t('★ 주소도 등록 일시도 없으면 포스팅제출일을 쓰지 않는다(둘 중 하나가 있을 때만)', /if \(out\.ok && !preflight && \(postUrl \|\| postedAtForColumn\)\)/.test(msFn));
+    t('★ 트랜잭션이 고른 등록 일시(_postedAt)는 응답에서 떼어 낸다(응답 모양 불변)', /delete out\._postedAt/.test(msFn));
+    {
+      const f = svc.__manualPostDateText;
+      const NOW = new Date('2026-12-27T05:00:00Z');   // KST 12/27 14:00
+      t('★★ 등록 일시가 있으면 그 날(KST) — 12/26 22:10 KST 글을 12/27 에 대행 제출 → 2026-12-26', typeof f === 'function' && f(new Date('2026-12-26T13:10:00Z'), NOW) === '2026-12-26');
+      t('  └ KST 자정 경계: 12/26 23:59:59 KST = UTC 14:59:59 → 2026-12-26 · 12/27 00:00 KST → 2026-12-27', f(new Date('2026-12-26T14:59:59Z'), NOW) === '2026-12-26' && f(new Date('2026-12-26T15:00:00Z'), NOW) === '2026-12-27');
+      t('★ 등록 일시가 없거나 깨졌으면 종전처럼 KST 오늘', f(null, NOW) === '2026-12-27' && f(undefined, NOW) === '2026-12-27' && f(new Date('x'), NOW) === '2026-12-27');
+    }
 
     // 라우트 · 화면
     const TR = fs.readFileSync(SRC('routes/trackB.routes.js'), 'utf8');

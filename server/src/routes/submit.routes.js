@@ -296,7 +296,8 @@ router.post('/review', async (req, res, next) => {
       }
     }
     // 127 ⑤: 포스팅제출일 = 제출 시각을 시스템이 자동 기록(KST 날짜, 사본 금지 — kstTodayStr 재사용)
-    const _postDate = _isBlog ? require('../services/campaignState.service').kstTodayStr(new Date()) : '';
+    //   ★★ 사용자 확정 2026-12-22 — 직원 대행 제출이면 블로그 게시물의 실제 등록일(_staffPostedAt · 추가금 판정과 같은 값). 없으면 종전처럼 오늘.
+    const _postDate = _isBlog ? require('../services/campaignState.service').kstTodayStr(_staffPostedAt instanceof Date ? _staffPostedAt : new Date()) : '';
 
     // ── Step 1: 완료 판정 + DB 업데이트 ──
     //   다중 캡처 슬롯 탭(예: 리뷰+현금영수증)은 "필요 슬롯 전부 제출"되어야 완료.

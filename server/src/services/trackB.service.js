@@ -5302,19 +5302,28 @@ async function manualWorkdeskReviewSubmit(input = {}) {
     postUrl = normalizePostUrl(input.postUrl);
   }
   const out = await _runWorkdeskMutation(input, client => manualWorkdeskReviewSubmitInTx(client, { ...input, postUrl, postedAt: typeof input.postedAt === 'string' ? input.postedAt : '' }));
+  /* 트랜잭션이 고른 게시물 등록 일시(결정 521 · 블로그 줄만) — 포스팅제출일 칸에 쓰고 응답에서는 뗀다(응답 모양 불변). */
+  const postedAtForColumn = out && out._postedAt instanceof Date ? out._postedAt : null;
+  if (out) delete out._postedAt;
   if (out.ok && !preflight) {
     const reviewer = out._reviewer; delete out._reviewer;
     try { require('../utils/sse').emitReviewSubmit({ sheetId, tabName, reviewer, rowIndex: out.rowIndex, dbUpdated: true, sheetsWritten: false }); }
     catch (_) { /* after COMMIT only; optional live update */ }
   }
-  /* 포스팅제출일 칸 — 블로거 본인 제출과 같은 실행부(`markSheetlessPostDate`) · 커밋 뒤 · 주소를 낸 때만 · 실패는 경고만(제출은 이미 끝났다). */
-  if (out.ok && !preflight && postUrl) {
+  /* 포스팅제출일 칸 — 블로거 본인 제출과 같은 실행부(`markSheetlessPostDate`) · 커밋 뒤 · 주소나 등록 일시를 낸 때만 · 실패는 경고만(제출은 이미 끝났다).
+     ★★ 사용자 확정 2026-12-22 「포스팅제출일도 등록일로 맞춰줘」 — 날짜 = 블로그 게시물의 실제 등록일(추가금 판정과 같은 값 · KST 날짜). 일시가 없을 때만 KST 오늘. */
+  if (out.ok && !preflight && (postUrl || postedAtForColumn)) {
     try {
-      const pd = await require('./sheetlessStatus.service').markSheetlessPostDate({ sheetId, tabName, rowIndex: out.rowIndex, date: require('./campaignState.service').kstTodayStr(new Date()), by: 'manual-review-submit' });
+      const pd = await require('./sheetlessStatus.service').markSheetlessPostDate({ sheetId, tabName, rowIndex: out.rowIndex, date: _manualPostDateText(postedAtForColumn), by: 'manual-review-submit' });
       if (pd.handled && !pd.ok) logger.warn(`[trackB] 대행 제출 포스팅제출일 기록 실패 tab=${tabName} row=${out.rowIndex} reason=${pd.reason}`);
     } catch (e) { logger.warn(`[trackB] 대행 제출 포스팅제출일 기록 예외 tab=${tabName} row=${out.rowIndex}: ${e.message}`); }
   }
   return out;
+}
+/** 대행 제출 포스팅제출일 칸의 날짜 — 게시물 등록 일시가 있으면 그 KST 날짜, 없거나 깨졌으면 KST 오늘(종전). */
+function _manualPostDateText(postedAt, now = new Date()) {
+  const d = postedAt instanceof Date && Number.isFinite(postedAt.getTime()) ? postedAt : now;
+  return require('./campaignState.service').kstTodayStr(d);
 }
 /** 이 탭이 블로그체험단인가(판정 = workKindContext 단일 출처). 못 알면 false(종전 동작).
  *  ★ 수동 제출 트랜잭션의 client 를 쓰지 않는다 — 그 문장 순서(잠금 → 본 UPDATE → 영수증 표 …)를 고정한 가드가 있고, 읽기 한 줄이 실패해 트랜잭션을 깨는 일도 없게 한다(읽기 전용 · 60초 캐시). */
@@ -5471,7 +5480,8 @@ async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId,
       if (!mm.handled || !mm.ok) return { ok: false, error: 'post_url_write_failed', reason: mm.reason || 'not_sheetless' };
     }
 
-    return { ok: true, rowId, rowIndex: participant.seq, submitColumn: submitCol, submitValue: updated[0] && updated[0].submit_value, _reviewer: participant.reviewer_name || '' };
+    return { ok: true, rowId, rowIndex: participant.seq, submitColumn: submitCol, submitValue: updated[0] && updated[0].submit_value, _reviewer: participant.reviewer_name || '',
+      _postedAt: _blogPostedAt instanceof Date ? _blogPostedAt : null };
 }
 
 
@@ -7846,5 +7856,6 @@ module.exports = {
   __displayNumberForTest: _displayNumber,
   __mergeUnslottedOrderRowForTest: _mergeUnslottedOrderRow,
   __setPoolForTest,
+  __manualPostDateText: _manualPostDateText,
   __setLedgerRebuildForTest,
 };
