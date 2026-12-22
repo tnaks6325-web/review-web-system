@@ -95,6 +95,23 @@ function startCronJobs() {
     }, { timezone: 'Asia/Seoul' });
   }
 
+  // ── ★ 결정 516 — 받은 사진을 썼는지 확인(제출 직후 확인이 못 끝난 줄 · 재제출한 줄 보강) ──
+  //   스위치(app_settings photo_use_check)·비상 끄기(PHOTO_USE_CHECK_OFF=1)는 서비스가 본다. 분은 다른 크론과 겹치지 않게(7분대).
+  if (process.env.PHOTO_USE_CHECK_OFF !== '1') {
+    let pucRunning = false;
+    cron.schedule(process.env.PHOTO_USE_CHECK_SCHEDULE || '7-59/10 * * * *', async () => {
+      if (pucRunning) return;
+      pucRunning = true;
+      try {
+        const { withJobLock } = require('../utils/jobLock');
+        const r = await withJobLock('photo_use_check_sweep', () => require('../services/photoUseCheck.service').runSweep(require('../db/pool')));
+        if (r && r.judged) logger.info(`[CRON-PhotoUseCheck] scanned=${r.scanned}, judged=${r.judged}, skipped=${r.skipped}`);
+      } catch (err) {
+        logger.error(`[CRON-PhotoUseCheck] error: ${err.message}`);
+      } finally { pucRunning = false; }
+    }, { timezone: 'Asia/Seoul' });
+  }
+
   // ── 무시트 작업표 번호 자동 정리(스윕) ──────────────────────────────────────
   //   주문이 들어올 때는 그 자리에서 다시 매겨지지만(renumberTabInTx), **이미 비어 있던 줄**과
   //   그때 실패한 건은 남는다. 사람이 [🔢 번호 정리]를 누르지 않아도 채워지도록 주기로 훑는다.
