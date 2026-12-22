@@ -100,13 +100,13 @@ function freshSvc() {
   // ── 선택적 새 키(today_items · proposals · tomorrow_items · sent_today · last_send · leak · feed_ok · payments_syncing · held_count) ──
   const NEW_KEYS = {
     today_items: [
-      { kind: 'work', label: '새 작업 A', detail: '모집 10명', amount: 500000, start_date: '2026-12-04', sheet_id: 'S1', tab_name: 'T1', pending_id: 'pend-1', ref_id: null, deposit: 'unpaid' },
-      { kind: 'settle', label: '끝난 작업 B', detail: '정산', amount: -120000, start_date: null, sheet_id: 'S3', tab_name: 'T3', pending_id: null, ref_id: null, deposit: null },
-      { kind: 'manual', label: '직접 추가', detail: '', amount: 30000, start_date: null, sheet_id: null, tab_name: null, pending_id: null, ref_id: '77', deposit: null },
+      { kind: 'work', label: '새 작업 A', detail: '모집 10명', amount: 500000, start_date: '2026-12-04', sheet_id: 'S1', tab_name: 'T1', pending_id: 'pend-1', ref_id: null, deposit: 'unpaid', ae: '가짜AE 하나' },
+      { kind: 'settle', label: '끝난 작업 B', detail: '정산', amount: -120000, start_date: null, sheet_id: 'S3', tab_name: 'T3', pending_id: null, ref_id: null, deposit: null, ae: '가짜AE 둘' },
+      { kind: 'manual', label: '직접 추가', detail: '', amount: 30000, start_date: null, sheet_id: null, tab_name: null, pending_id: null, ref_id: '77', deposit: null, ae: null },
     ],
-    proposals: [{ label: '작업 C 상계 제안', diff: 10000 }],
+    proposals: [{ label: '작업 C 상계 제안', diff: 10000, ae: '가짜AE 셋' }],
     tomorrow_items: [{ label: '내일 작업 D', detail: '모집 5명', amount: 250000, start_date: '2026-12-05' }],
-    sent_today: [{ at: 1764800000000, amount: 5400000, items: [{ kind: 'work', label: '새 작업 A', amount: 500000, deposit: 'paid' }, { kind: 'manual', label: '직접 추가', amount: 30000, deposit: null }] }],
+    sent_today: [{ at: 1764800000000, amount: 5400000, items: [{ kind: 'work', label: '새 작업 A', amount: 500000, deposit: 'paid', ae: '가짜AE 하나' }, { kind: 'manual', label: '직접 추가', amount: 30000, deposit: null, ae: null }] }],
     last_send: { date: '2026-12-03', amount: 4000000, topped: 1000000, state: 'sent', diff: -5000, is_today: false },
     leak: { expected: 7000000, balance: 6990000, balance_at: '2026-12-04T01:00:00Z', gap: 10000, external_free: { amount: 20000, count: 2 } },
     feed_ok: true, payments_syncing: false, held_count: 3,
@@ -159,8 +159,8 @@ function freshSvc() {
     assert.equal(n.todayItems[1].kind, 'weird', '모르는 종류도 받는다(합계 어긋남 방지)');
     assert.equal(n.todayItems[2].kind.length, 20, 'kind 는 앞 20자');
     assert.equal(n.todayItems[3].amount, -7);
-    assert.deepEqual(Object.keys(n.todayItems[3]).sort(), ['amount', 'deposit', 'detail', 'kind', 'label', 'pending_id', 'ref_id', 'sheet_id', 'start_date', 'tab_name'], 'created_by 는 버린다');
-    assert.deepEqual(n.proposals, [{ label: 'b', diff: 2 }]);
+    assert.deepEqual(Object.keys(n.todayItems[3]).sort(), ['ae', 'amount', 'deposit', 'detail', 'kind', 'label', 'pending_id', 'ref_id', 'sheet_id', 'start_date', 'tab_name'], 'created_by 는 버린다');
+    assert.deepEqual(n.proposals, [{ label: 'b', diff: 2, ae: null }]);
     assert.deepEqual(n.tomorrowItems, NEW_KEYS.tomorrow_items, '다른 키는 정상');
   });
   await ta('§2 키 단위 — leak 이 문자열이면 leak 만 null · 나머지 정상 · last_send 모양 틀리면 그것만 null', async () => {
@@ -209,7 +209,7 @@ function freshSvc() {
     ] });
     assert.equal(n.sentToday.length, 1);
     assert.deepEqual(Object.keys(n.sentToday[0]).sort(), ['amount', 'at', 'items']);
-    assert.deepEqual(n.sentToday[0].items, [{ kind: 'work', label: 'a', amount: 60, deposit: null }, { kind: 'future', label: 'd', amount: 1, deposit: null }, { kind: 'manual', label: 'c', amount: 40, deposit: null }]);
+    assert.deepEqual(n.sentToday[0].items, [{ kind: 'work', label: 'a', amount: 60, deposit: null, ae: null }, { kind: 'future', label: 'd', amount: 1, deposit: null, ae: null }, { kind: 'manual', label: 'c', amount: 40, deposit: null, ae: null }]);
     const big = svc.normalizePaybackPrefund({ ...OK,
       today_items: Array.from({ length: 600 }, (_, i) => ({ kind: 'work', label: 'L' + i, detail: '', amount: i })),
       sent_today: [{ at: 1, amount: 1, items: Array.from({ length: 400 }, () => ({ kind: 'work', label: 'x', amount: 1 })) }] });
@@ -608,7 +608,7 @@ function freshSvc() {
     assert.equal((html1(full).match(/<button/g) || []).length, 1, '칸 전체 버튼은 [다시 받기] 하나뿐');
     assert.match(list, /체크와 \[보냄\]은 인트라넷에서/);
   });
-  // ── 거래처→회사 · 회사→케이뱅크 두 칸(사용자 요청 2026-12-22 — 인트라넷 리뷰 페이백과 같은 표시값) ──
+  // ── 광고주→회사 · 회사→케이뱅크 두 칸(사용자 요청 2026-12-22 — 인트라넷 리뷰 페이백과 같은 표시값) ──
   await ta('§10 입금 표시 정규화 — 작업 줄의 네 값만 받고, 없거나 모르는 값·작업이 아닌 줄은 null(모름) · 줄은 버리지 않는다', async () => {
     const svc = freshSvc();
     const it = (kind, deposit) => ({ kind, label: 'x', amount: 1, ...(deposit === undefined ? {} : { deposit }) });
@@ -621,20 +621,32 @@ function freshSvc() {
   const cells = (out, label) => { const m = out.match(new RegExp('<(?:div|button)[^>]*class="pmpre-row(?:(?!<div|<button)[^])*?<span class="n" title="' + label + '">')); assert.ok(m, label + ' 줄'); return [...m[0].matchAll(/<span class="io-[vk][^>]*>(?:<span class="pmpre-io [a-z]+" title="[^"]*">)?([^<]*)/g)].map(x => x[1]); };
   const IO = ['paid', 'partial', 'unpaid', 'none', null].map((deposit, i) => ({ kind: 'work', label: '줄' + i, detail: '', amount: 1000, start_date: null, sheet_id: 'S' + i, tab_name: 'T' + i, pending_id: null, ref_id: null, deposit }))
     .concat([{ kind: 'manual', label: '직접줄', detail: '', amount: 1, start_date: null, sheet_id: null, tab_name: null, pending_id: null, ref_id: '7', deposit: null }]);
-  await ta('§10 화면 — 오늘 보낼 줄 = 거래처 상태 그대로 + 케이뱅크 미입금 · 오늘 보낸 줄 = 케이뱅크 입금완료 · 확정 전 줄은 둘 다 — · 칸 이름 줄', async () => {
-    const sent = [{ at: 1764800000000, amount: 2, items: [{ kind: 'work', label: '보낸미수', amount: 1, deposit: 'unpaid' }, { kind: 'manual', label: '보낸직접', amount: 1, deposit: null }] }];
+  await ta('§10 화면 — 오늘 보낼 줄 = 광고주 상태 그대로 + 케이뱅크 미입금 · 오늘 보낸 줄 = 케이뱅크 입금완료 · 확정 전 줄은 둘 다 — · 칸 이름 줄', async () => {
+    const sent = [{ at: 1764800000000, amount: 2, items: [{ kind: 'work', label: '보낸미수', amount: 1, deposit: 'unpaid' }, { kind: 'manual', label: '보낸직접', amount: 1, deposit: null, ae: null }] }];
     for (const pendings of [null, []]) {   // 보기만(옛 인트라넷) · 고르기 켜짐 둘 다
       const out = html1({ ...LIST_ST, todayItems: IO, pendings, sentToday: sent });
       assert.deepEqual(IO.map(x => cells(out, x.label)), [['입금완료', '미입금'], ['일부입금', '미입금'], ['미입금', '미입금'], ['계약없음', '미입금'], ['—', '미입금'], ['—', '미입금']]);
-      assert.deepEqual(cells(out, '보낸미수'), ['미입금', '입금완료'], '먼저 보냈는데 거래처에서 못 받은 줄');
+      assert.deepEqual(cells(out, '보낸미수'), ['미입금', '입금완료'], '먼저 보냈는데 광고주에서 못 받은 줄');
       assert.deepEqual(cells(out, '보낸직접'), ['—', '입금완료']);
       assert.deepEqual(cells(out, '작업 C'), ['—', '—'], '확정 전 정산');
       assert.equal((out.match(/class="pmpre-row hd"/g) || []).length, 2, '오늘 보낼 · 오늘 보낸 목록마다 칸 이름 한 줄');
-      assert.match(out, /거래처→회사/); assert.match(out, /회사→케이뱅크/);
+      assert.match(out, /광고주→회사/); assert.match(out, /회사→케이뱅크/);
     }
     assert.doesNotMatch(html1({ ...LIST_ST, todayItems: [], proposals: [] }), /pmpre-row hd/, '빈 목록에는 칸 이름을 그리지 않는다');
   });
-  await ta('§10 거래처 미입금이어도 고르기·합계·입금 대기 만들기는 그대로(표시일 뿐 막지 않는다)', async () => {
+  await ta('§10 AE 담당자 — 작업 바로 왼쪽 칸 · 보낼 줄·보낸 줄·확정 전 정산 모두 · 없으면 — · 이스케이프 · 이상한 값은 null', async () => {
+    const svc = freshSvc();
+    const n = svc.normalizePaybackPrefund({ ...OK, today_items: ['가짜AE', ' ', 5, undefined, 'ㄱ'.repeat(90)].map(ae => ({ kind: 'work', label: 'x', amount: 1, ae })) });
+    assert.deepEqual(n.todayItems.map(x => x.ae && x.ae.length), [4, null, null, null, 60]);
+    const st = { ...LIST_ST, todayItems: IO.map((x, i) => ({ ...x, ae: i === 0 ? '가짜AE 하나' : i === 1 ? '<b>x' : null })), proposals: [{ label: '작업 C', diff: 1, ae: '가짜AE 셋' }], sentToday: [{ at: 1, amount: 1, items: [{ kind: 'work', label: '보낸줄', amount: 1, deposit: 'paid', ae: '가짜AE 둘' }] }] };
+    for (const pendings of [null, []]) {
+      const out = html1({ ...st, pendings });
+      assert.match(out, /<span class="ae">AE 담당자<\/span><span class="n">작업<\/span>/);
+      const ae = l => (out.match(new RegExp('<span class="ae[^>]*>([^<]*)</span><span class="n" title="' + l + '">')) || [])[1];
+      assert.deepEqual(['줄0', '줄1', '줄2', '직접줄', '작업 C', '보낸줄'].map(ae), ['가짜AE 하나', '&lt;b&gt;x', '—', '—', '가짜AE 셋', '가짜AE 둘']);
+    }
+  });
+  await ta('§10 광고주 미입금이어도 고르기·합계·입금 대기 만들기는 그대로(표시일 뿐 막지 않는다)', async () => {
     const c = mkCtx({ ...LIST_ST, todayItems: IO, pendings: [] });
     vm.runInContext('_pmPreSel().add("work|S2|T2").add("work|S3|T3"); this.out = _pmPreActionHtml(STATE.pmPrefund); this.html = _pmPrefundHtml();', c);
     assert.match(c.out, /고른 2개 · <b>2,000원<\/b>/); assert.doesNotMatch(c.out, /pmpre-go" disabled/);
