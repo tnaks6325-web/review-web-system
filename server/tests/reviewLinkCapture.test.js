@@ -290,7 +290,7 @@ console.log('\n▶ 판정 표(매장 같음/표기차이/다름 × 인증 수단
   const { issueTypesOf, ISSUE_KEYS } = require('../src/utils/inspectIssueTypes');
   t('★ 유형 판정(단일 출처) — link_review · link_photo · link_reject', JSON.stringify(issueTypesOf({ checks: { link: e2 } })) === '["link_review"]' && JSON.stringify(issueTypesOf({ checks: { link: e3 } })) === '["link_photo"]'
     && JSON.stringify(issueTypesOf({ checks: { link: { verdict: 'fail', kind: 'auto_reject' } } })) === '["link_reject"]' && issueTypesOf({ checks: { link: { verdict: 'pass', kind: 'ok' } } }).length === 0);
-  t('유형 키 순서 = 화면 칩 순서(끝에 link_review · link_reject · link_photo)', ISSUE_KEYS.slice(-3).join() === 'link_review,link_reject,link_photo' && /\['link_review','링크 확인 필요'\],\['link_reject','자동 반려됨'\],\['link_photo','수동 사진 제출'\]\];/.test(F('workdesk.html')));
+  t('유형 키 순서 = 화면 칩 순서(link_review · link_reject · link_photo 순서 유지 — 결정 516 이 그 뒤에 photo_reject · photo_review 를 붙였다)', ISSUE_KEYS.slice(-5, -2).join() === 'link_review,link_reject,link_photo' && /\['link_review','링크 확인 필요'\],\['link_reject','자동 반려됨'\],\['link_photo','수동 사진 제출'\](?:,\['photo_reject','제공 사진 미사용'\],\['photo_review','제공 사진 확인 필요'\])?\];/.test(F('workdesk.html')));
   const sqlFrag = require('../src/utils/inspectIssueTypes').issueTypeCountSql('i.checks');
   t('SQL 집계가 같은 유형을 센다(link_review · link_reject · link_photo 열)', /AS link_review/.test(sqlFrag) && /AS link_reject/.test(sqlFrag) && /AS link_photo/.test(sqlFrag));
   const cnt = (await q(`SELECT ${sqlFrag.replace(/i\.checks/g, 'x.c')} FROM (SELECT $1::jsonb AS c UNION ALL SELECT $2::jsonb UNION ALL SELECT $3::jsonb UNION ALL SELECT '{}'::jsonb) x`,

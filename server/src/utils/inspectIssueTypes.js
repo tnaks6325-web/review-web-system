@@ -106,6 +106,18 @@ const ISSUE_RULES = [
     js: (c) => !!(c.link && c.link.verdict === 'warn' && c.link.kind === 'photo'),
     sql: (a) => `${a}->'link'->>'verdict' = 'warn' AND ${a}->'link'->>'kind' = 'photo'`,
   },
+  {
+    /* 결정 516 — 포토사진 분배 2단계. checks.photoUse 는 `photoUseCheck.listCards` 가 만든다(리뷰 파일 검수 줄이 아니라 줄 단위 확인 기록에서 끼운 카드).
+       photo_reject = 받은 사진을 쓰지 않아 자동 반려(또는 직원 반려)된 건 · photo_review = AI 두 번이 엇갈려 직원 판단이 필요한 건. SQL 은 0 이 정상(개수는 라우트가 더한다). */
+    key: 'photo_reject',
+    js: (c) => !!(c.photoUse && c.photoUse.state === 'rejected'),
+    sql: (a) => `${a}->'photoUse'->>'state' = 'rejected'`,
+  },
+  {
+    key: 'photo_review',
+    js: (c) => !!(c.photoUse && c.photoUse.state === 'review'),
+    sql: (a) => `${a}->'photoUse'->>'state' = 'review'`,
+  },
 ];
 
 const ISSUE_KEYS = ISSUE_RULES.map(r => r.key);

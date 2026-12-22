@@ -2559,12 +2559,32 @@ router.get('/review-inspect/list', authMiddleware, _reInternal, async (req, res)
         linkRejects = rs.cards; linkRejectTotal = rs.total; linkRejectTruncated = rs.truncated;
       } catch (e) { logger.warn(`[review-inspect] 링크 자동 반려 카드 조회 실패(무시): ${e.message}`); }
     }
+    /* ★ 결정 516 — 「제공 사진 미사용(자동 반려)」·「제공 사진 확인 필요」 카드: 파일 검수 줄이 아니라 줄 단위 확인 기록에서 끼운다.
+         [의심＋불량] 목록(status=open)에서만 · 읽기 전용 · fail-soft(실패 = 카드만 안 보임 — 입금 보류는 별도 단일 출처라 그대로 걸려 있다). */
+    // ★ 새 카드를 아는 화면만(photoUse=1) 받는다 — 옛 화면(캐시)이 모르는 카드를 「이상 없음」 모양으로 그리지 않게(배포 어긋남 방지 · 결정 516).
+    let photoCards = [], photoCounts = { rejected: 0, review: 0 };
+    if (status === 'open' && String(req.query.photoUse || '') === '1') {
+      try {
+        const pu = await require('../services/photoUseCheck.service').listCards(require('../db/pool'), { sheetId: sc.sheetId, tabName: sc.tabName, tabs });
+        photoCards = pu.cards.map(cd => ({
+          photo_use: true, photo_check_id: cd.checkId, file_id: cd.captureFileIds[0] || '', sheet_id: cd.sheetId, tab_name: cd.tabName, row_index: cd.rowIndex,
+          reviewer_name: cd.reviewerName, status: 'open', channel: null,
+          checks: { photoUse: { state: cd.state, v1: cd.verdict1, v2: cd.verdict2, photoCount: cd.photoCount, captureCount: cd.captureFileIds.length, notified: cd.notified, notifyError: cd.notifyError } },
+        }));
+        photoCounts = { rejected: pu.rejected, review: pu.review };
+      } catch (e) { logger.warn(`[review-inspect] 받은 사진 미사용 카드 조회 실패(무시): ${e.message}`); }
+    }
+    if (typeCounts && (photoCounts.rejected || photoCounts.review)) {
+      typeCounts.photo_reject = (Number(typeCounts.photo_reject) || 0) + photoCounts.rejected;
+      typeCounts.photo_review = (Number(typeCounts.photo_review) || 0) + photoCounts.review;
+      typeCounts.total = (Number(typeCounts.total) || 0) + photoCounts.rejected + photoCounts.review;
+    }
     if (typeCounts && linkRejectTotal) {
       typeCounts.link_reject = (Number(typeCounts.link_reject) || 0) + linkRejectTotal;
       typeCounts.total = (Number(typeCounts.total) || 0) + linkRejectTotal;
     }
     res.json({
-      ok: true, items: linkRejects.length ? items.concat(linkRejects) : items, summary, openCount: summary.open, scoped: !!sc.scoped, reviewTypes,
+      ok: true, items: (linkRejects.length || photoCards.length) ? items.concat(linkRejects, photoCards) : items, summary, openCount: summary.open, scoped: !!sc.scoped, reviewTypes,
       limit, truncated: items.length >= limit || linkRejectTruncated,
       ...(typeCounts ? { typeCounts } : {}),
     });
@@ -4467,6 +4487,12 @@ router.get('/payment/batch/:id/file', authMiddleware, adminOrMasterMiddleware, a
           return res.status(409).json({ ok: false, code: 'dual_bundle_incomplete',
             error: '네이버·쿠팡 동시진행 작업인데 두 구매처가 묶이지 않은 주문이 들어 있습니다. 이 대량이체를 취소하고, 그 주문을 동시진행으로 보완한 뒤 새 대량이체를 만들어 주세요.',
             blocked: receiptCheck.blocked.map(x => ({ reviewerName: x.reviewerName })) });
+        }
+        // 결정 516 — 받은 사진 미사용 자동 반려가 걸린 항목은 영수증 문제가 아니다(사람이 할 일이 다르다 — 반려를 풀거나 이 항목을 뺀다).
+        if (receiptCheck.blocked.some(x => (x.reasons || []).includes('photo_unused_hold'))) {
+          return res.status(409).json({ ok: false, code: 'photo_unused_hold',
+            error: '받은 업체 사진을 쓰지 않아 반려 중인 리뷰가 들어 있습니다. 이 대량이체를 취소하고, 반려를 풀거나 그 건을 뺀 뒤 새 대량이체를 만들어 주세요.',
+            blocked: receiptCheck.blocked.filter(x => (x.reasons || []).includes('photo_unused_hold')).map(x => ({ reviewerName: x.reviewerName })) });
         }
         return res.status(409).json({ ok: false, code: 'cash_receipt_not_verified',
           error: '대량이체 생성 후 현금영수증 상태가 변경되었습니다. 이 대량이체를 취소하고 검수 완료 후 새 대량이체를 만들어 주세요.',
