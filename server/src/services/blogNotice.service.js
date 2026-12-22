@@ -42,7 +42,25 @@ const MAX_ATTEMPTS = 3;
 const RETRY_GAP_MIN = 30;
 const EXPIRED_LOOKBACK_DAYS = 3;
 const PAID_LOOKBACK_DAYS = 7;
-const CYCLE_LIMIT = 200;
+const CYCLE_LIMIT = 200;   // 한 번에 읽는 후보 수(페이지) — 넘치면 다음 페이지로 넘어간다(PR #1998 리뷰: 같은 앞쪽 200명만 반복 금지)
+const MAX_PAGES = 50;      // 한 번의 점검에서 종류별 최대 페이지(= 10,000명) — 무한 반복 방지
+/** 페이지 크기 — 기본 200 · 시험용 BLOG_NOTICE_PAGE_SIZE(1~500). */
+function pageSize() {
+  const n = Number.parseInt(String(process.env.BLOG_NOTICE_PAGE_SIZE || ''), 10);
+  return Number.isInteger(n) && n >= 1 && n <= 500 ? n : CYCLE_LIMIT;
+}
+/** 열쇠(cursor) 기준으로 페이지를 넘기며 모든 후보를 handle 에 넘긴다. fetchPage(after, limit) 는 cursor 오름차순 rows. */
+async function _eachPage(kind, fetchPage, handle) {
+  const limit = pageSize();
+  let after = null;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const rows = await fetchPage(after, limit);
+    for (const r of rows) await handle(r);
+    if (rows.length < limit) return;
+    after = rows[rows.length - 1].cursor;
+  }
+  logger.warn(`[blog-notice] ${kind} 후보가 ${MAX_PAGES}페이지를 넘었다 — 나머지는 다음 점검에서`);
+}
 const VAR_MAX = 40;
 const KINDS = Object.freeze(['purchase_day', 'expired', 'tier_eve', 'paid']);
 const TEMPLATE_ENV = Object.freeze({
@@ -88,7 +106,11 @@ function maskPhone(raw) {
 function isTestPhone(d) { return /^0100000\d{4}$/.test(String(d || '')); }
 
 async function resolvePhone(db, row) {
-  const own = normalizePhone(row.phone);
+  /* ★ PR #1998 리뷰 — 타계정(명의)으로 신청한 건(owner_phone8 ≠ phone8)은 로그인 본계정의 등록 번호로 보낸다(명의 가족 번호 아님). */
+  const idP8 = String(row.phone8 || '').replace(/\D/g, '').slice(-8);
+  const ownerP8 = String(row.owner_phone8 || '').replace(/\D/g, '').slice(-8);
+  const isSub = ownerP8.length === 8 && ownerP8 !== idP8;
+  const own = isSub ? null : normalizePhone(row.phone);
   if (own) return own;
   try {
     const p8 = String(row.owner_phone8 || row.phone8 || '').replace(/\D/g, '').slice(-8);
@@ -232,7 +254,7 @@ async function _process(db, kind, c, now, stat) {
 }
 
 /* ── 후보 읽기 ─────────────────────────────────────────────────────── */
-const _APP_COLS = `ca.id AS app_id, ca.campaign_id, ca.applicant_name AS name, ca.applicant_phone AS phone, ca.phone8, ca.owner_phone8,
+const _APP_COLS = `ca.id AS cursor, ca.id AS app_id, ca.campaign_id, ca.applicant_name AS name, ca.applicant_phone AS phone, ca.phone8, ca.owner_phone8,
        c.title, c.linked_sheet_id AS sheet_id, c.linked_tab_name AS tab_name, COALESCE(c.reviewer_hidden, FALSE) AS hidden, COALESCE(c.work_kind,'') AS work_kind`;
 
 /** 공고 종류 최종 판정 — 공고 칸이 비어 있으면 탭 종류(utils/workKind.resolveWorkKind 단일 출처). 블로그만 통과. */
@@ -249,47 +271,48 @@ async function _isBlog(row) {
 function _ctx(kind, key, row, phone, vars, extra = {}) {
   return {
     kind, key, appId: row.app_id || null, campaignId: row.campaign_id || '', sheetId: row.sheet_id, tabName: row.tab_name,
-    name: row.name, phone8: String(row.phone8 || '').replace(/\D/g, '').slice(-8), phone, hidden: row.hidden === true,
+    // ★ PR #1998 리뷰 — 1:1 방은 로그인 본계정(owner_phone8) 번호로. 명의 번호로 만들면 리뷰어 문의함(로그인 phone8 로만 조회)에 안 보인다.
+    name: row.name, phone8: String(row.owner_phone8 || row.phone8 || '').replace(/\D/g, '').slice(-8), phone, hidden: row.hidden === true,
     vars, text: inboxText(kind, vars), ...extra,
   };
 }
 
 async function _purchaseDay(db, now, stat) {
   const today = bpd.kstToday(now);
-  const { rows } = await db.query(
+  await _eachPage('purchase_day', async (after, limit) => (await db.query(
     `SELECT ${_APP_COLS}, to_char(ca.purchase_date,'YYYY-MM-DD') AS purchase_ymd
        FROM campaign_applications ca JOIN recruit_campaigns c ON c.id = ca.campaign_id
       WHERE ca.status = 'applied' AND ca.order_submission_id IS NULL AND ca.purchase_date = $1::date
         AND COALESCE(c.work_kind,'') IN ('blog','')
-      ORDER BY ca.id LIMIT $2`, [today, CYCLE_LIMIT]);
-  for (const r of rows) {
-    if (!(await _isBlog(r))) continue;
+        AND ($3::int IS NULL OR ca.id > $3::int)
+      ORDER BY ca.id LIMIT $2`, [today, limit, after])).rows, async (r) => {
+    if (!(await _isBlog(r))) return;
     const phone = await resolvePhone(db, r);
     const vars = { name: r.name, title: r.title, purchaseKo: bpd.formatPurchaseDateKo(r.purchase_ymd) };
     await _process(db, 'purchase_day', _ctx('purchase_day', keyOf('purchase_day', { appId: r.app_id }), r, phone, vars), now, stat);
-  }
+  });
 }
 
 async function _expired(db, now, stat) {
-  const { rows } = await db.query(
+  await _eachPage('expired', async (after, limit) => (await db.query(
     `SELECT ${_APP_COLS},
             COALESCE(to_char(ca.purchase_date,'YYYY-MM-DD'), to_char(ca.expires_at AT TIME ZONE 'Asia/Seoul','YYYY-MM-DD')) AS purchase_ymd
        FROM campaign_applications ca JOIN recruit_campaigns c ON c.id = ca.campaign_id
       WHERE ca.status = 'expired' AND ca.order_submission_id IS NULL AND ca.late_order_id IS NULL
         AND ca.expires_at IS NOT NULL AND ca.expires_at <= $1::timestamptz AND ca.expires_at > $1::timestamptz - make_interval(days => $2)
         AND COALESCE(c.work_kind,'') IN ('blog','')
-      ORDER BY ca.id LIMIT $3`, [now.toISOString(), EXPIRED_LOOKBACK_DAYS, CYCLE_LIMIT]);
-  for (const r of rows) {
-    if (!(await _isBlog(r))) continue;
+        AND ($4::int IS NULL OR ca.id > $4::int)
+      ORDER BY ca.id LIMIT $3`, [now.toISOString(), EXPIRED_LOOKBACK_DAYS, limit, after])).rows, async (r) => {
+    if (!(await _isBlog(r))) return;
     const phone = await resolvePhone(db, r);
     const vars = { name: r.name, title: r.title, purchaseKo: bpd.formatPurchaseDateKo(r.purchase_ymd) };
     await _process(db, 'expired', _ctx('expired', keyOf('expired', { appId: r.app_id }), r, phone, vars), now, stat);
-  }
+  });
 }
 
 async function _tierEve(db, now, stat) {
   const today = bpd.kstToday(now);
-  const { rows } = await db.query(
+  await _eachPage('tier_eve', async (after, limit) => (await db.query(
     `SELECT ${_APP_COLS}, ca.blog_fast_bonus_snapshot AS snap, to_char(ca.purchase_date,'YYYY-MM-DD') AS assigned_ymd,
             os.submitted_at, os.blog_posted_at
        FROM campaign_applications ca JOIN recruit_campaigns c ON c.id = ca.campaign_id
@@ -300,40 +323,51 @@ async function _tierEve(db, now, stat) {
         AND os.blog_posted_at IS NULL
         AND COALESCE(ca.purchase_date, (os.submitted_at AT TIME ZONE 'Asia/Seoul')::date) BETWEEN ($1::date - 31) AND $1::date
         AND COALESCE(c.work_kind,'') IN ('blog','')
-      ORDER BY ca.id LIMIT $3`, [today, now.toISOString(), CYCLE_LIMIT]);
-  for (const r of rows) {
+        AND ($4::int IS NULL OR ca.id > $4::int)
+      ORDER BY ca.id LIMIT $3`, [today, now.toISOString(), limit, after])).rows, async (r) => {
     const stored = bf.readStoredTiers(r.snap);
-    if (stored.state !== 'ok') continue;
+    if (stored.state !== 'ok') return;
     const pur = bf.purchaseYmdOf({ assignedYmd: r.assigned_ymd, submittedAt: r.submitted_at });
-    if (!pur.ymd) continue;
+    if (!pur.ymd) return;
     const todays = stored.tiers.map((t, i) => ({ t, no: i + 1 })).filter(x => x.t.amount > 0 && bf.eveYmd(pur.ymd, x.t.withinDays) === today);
-    if (!todays.length) continue;
-    if (!(await _isBlog(r))) continue;
+    if (!todays.length) return;
+    if (!(await _isBlog(r))) return;
     const phone = await resolvePhone(db, r);
     // 같은 날 기한 전날이 겹치는 차수는 없다(일수가 증가) — 그래도 차수마다 별도 줄
     for (const { t, no } of todays) {
       const vars = { name: r.name, title: r.title, bonus: t.amount, deadlineKo: bpd.formatPurchaseDateKo(bf.deadlineYmd(pur.ymd, t.withinDays)) };
       await _process(db, 'tier_eve', _ctx('tier_eve', keyOf('tier_eve', { appId: r.app_id, tierNo: no }), r, phone, vars, { tierNo: no }), now, stat);
     }
-  }
+  });
 }
 
 async function _paid(db, now, stat) {
-  const { rows } = await db.query(
-    `SELECT i.id AS item_id, i.sheet_id, i.tab_name, i.row_index, i.reviewer_name, i.phone8 AS item_phone8,
+  const seen = new Set();
+  /* ★ PR #1998 리뷰 — 공고는 입금 기록에 적힌 공고(payment_batch_items.campaign_id)로 묶는다. 한 작업표를 블로그 공고 여럿이 같이 쓰면
+       탭으로 묶을 때 남의 공고 제목·숨김 여부가 붙는다. 공고 기록이 없는 옛 항목만: ① 그 줄 주문의 신청이 가리키는 공고(같은 탭)
+       ② 그 탭의 블로그 공고가 하나뿐일 때 그 공고 — 둘 다 아니면 어느 공고인지 모르므로 보내지 않는다(JOIN 탈락). */
+  await _eachPage('paid', async (after, limit) => (await db.query(
+    `SELECT DISTINCT ON (i.id) i.id AS cursor, i.id AS item_id, i.sheet_id, i.tab_name, i.row_index, i.reviewer_name, i.phone8 AS item_phone8,
             i.product_price, i.review_fee, i.amount,
             ca.id AS app_id, c.id AS campaign_id, c.title, COALESCE(c.reviewer_hidden, FALSE) AS hidden, COALESCE(c.work_kind,'') AS work_kind,
             ca.applicant_name AS app_name, ca.applicant_phone AS phone, ca.phone8 AS app_phone8, ca.owner_phone8
        FROM payment_batch_items i
-       JOIN recruit_campaigns c ON c.linked_sheet_id = i.sheet_id AND c.linked_tab_name = i.tab_name AND COALESCE(c.work_kind,'') = 'blog'
        LEFT JOIN campaign_participants cp ON cp.sheet_id = i.sheet_id AND cp.tab_name = i.tab_name AND cp.seq = i.row_index AND cp.active = TRUE AND cp.deleted_at IS NULL
+       JOIN recruit_campaigns c ON COALESCE(c.work_kind,'') = 'blog' AND c.id = COALESCE(
+              NULLIF(i.campaign_id, ''),
+              (SELECT ca2.campaign_id FROM campaign_applications ca2 JOIN recruit_campaigns c2 ON c2.id = ca2.campaign_id
+                 WHERE cp.order_submission_id IS NOT NULL AND ca2.order_submission_id = cp.order_submission_id
+                   AND c2.linked_sheet_id = i.sheet_id AND c2.linked_tab_name = i.tab_name
+                 ORDER BY ca2.id DESC LIMIT 1),
+              (SELECT MIN(c3.id) FROM recruit_campaigns c3
+                 WHERE c3.linked_sheet_id = i.sheet_id AND c3.linked_tab_name = i.tab_name AND COALESCE(c3.work_kind,'') = 'blog'
+                HAVING COUNT(*) = 1))
        LEFT JOIN campaign_applications ca ON ca.order_submission_id = cp.order_submission_id AND ca.campaign_id = c.id
       WHERE i.status = 'paid' AND i.row_index IS NOT NULL
         AND COALESCE(i.paid_at, i.created_at) <= $1::timestamptz AND COALESCE(i.paid_at, i.created_at) > $1::timestamptz - make_interval(days => $2)
-      ORDER BY COALESCE(i.paid_at, i.created_at) LIMIT $3`, [now.toISOString(), PAID_LOOKBACK_DAYS, CYCLE_LIMIT]);
-  const seen = new Set();
-  for (const r of rows) {
-    if (seen.has(r.item_id)) continue; seen.add(r.item_id);
+        AND ($4::uuid IS NULL OR i.id > $4::uuid)
+      ORDER BY i.id, ca.id DESC LIMIT $3`, [now.toISOString(), PAID_LOOKBACK_DAYS, limit, after])).rows, async (r) => {
+    if (seen.has(r.item_id)) return; seen.add(r.item_id);
     // 금액 구성 — 추가금은 입금 계산과 같은 판정(blogPayoutOf · 저장값)으로 다시 구한다. 입금 기록 리뷰비에서 빼면 원고료.
     let bonus = 0;
     try {
@@ -344,11 +378,11 @@ async function _paid(db, now, stat) {
     } catch (_) { bonus = 0; }
     const fee = Number(r.review_fee) - bonus;
     const phone = await resolvePhone(db, { phone: r.phone, phone8: r.app_phone8 || r.item_phone8, owner_phone8: r.owner_phone8 });
-    const row = { app_id: r.app_id, campaign_id: r.campaign_id, name: r.app_name || r.reviewer_name, phone8: r.app_phone8 || r.item_phone8,
+    const row = { app_id: r.app_id, campaign_id: r.campaign_id, name: r.app_name || r.reviewer_name, phone8: r.app_phone8 || r.item_phone8, owner_phone8: r.owner_phone8,
       sheet_id: r.sheet_id, tab_name: r.tab_name, hidden: r.hidden, work_kind: r.work_kind };
     const vars = { name: row.name, title: r.title, amount: Number(r.amount), product: Number(r.product_price), fee, bonus };
     await _process(db, 'paid', _ctx('paid', keyOf('paid', { itemId: r.item_id }), row, phone, vars, { itemId: r.item_id }), now, stat);
-  }
+  });
 }
 
 /**

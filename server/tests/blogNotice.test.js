@@ -289,6 +289,65 @@ async function openDb() {
   await sweep('2026-12-24T11:00:00');
   t('1:1 이 예외를 던져도 점검은 계속된다(장부에 failed)', (await ledger())[0].inbox_state === 'failed');
 
+  /* ── ⑥ PR #1998 리뷰 반영 ── */
+  console.log('\n⑤ 리뷰 반영(후보 넘기기 · 로그인 본계정 · 입금 공고 묶기)');
+  resetEnv(); csMode = 'ok'; alimMode = 'ok';
+  // (가) 한 번에 읽는 수보다 후보가 많아도 뒤 사람까지 간다 — 페이지 크기 2, 후보 5
+  await clearLedger(); await db.query('DELETE FROM campaign_applications');
+  process.env.BLOG_NOTICE_PAGE_SIZE = '2';
+  for (let i = 0; i < 5; i++) await addApp({ purchase: '2026-12-24', name: '많음' + i });
+  await sweep('2026-12-24T09:00:00');
+  t('★★ 리뷰 P2: 후보가 한 번 읽는 수(2)보다 많아도 한 번의 점검에서 5명 모두에게 간다(같은 앞쪽만 반복 금지)', csCalls.length === 5 && new Set(csCalls.map(c => c.reviewerName)).size === 5, csCalls.map(c => c.reviewerName));
+  await sweep('2026-12-24T09:10:00');
+  t('  └ 다시 점검해도 중복 없음', csCalls.length === 5);
+  // 추가금: 앞쪽 3명은 오늘 전날이 아님(구매 12/20), 뒤 1명만 해당 — 날짜 판정이 LIMIT 뒤에 있어도 닿는다
+  await clearLedger(); await db.query('DELETE FROM campaign_applications');
+  for (let i = 0; i < 3; i++) await addApp({ status: 'applied', purchase: '2026-12-20', snap: TIERS, name: '전날아님' + i });
+  await addApp({ status: 'applied', purchase: '2026-12-24', snap: TIERS, name: '뒤쪽전날' });
+  await sweep('2026-12-26T10:00:00');
+  t('★★ 리뷰 P2: 추가금 전날 판정도 페이지를 넘겨 뒤쪽 후보까지 본다', csCalls.length === 1 && csCalls[0].reviewerName === '뒤쪽전날', csCalls.map(c => c.reviewerName));
+  delete process.env.BLOG_NOTICE_PAGE_SIZE;
+
+  // (나) 타계정(명의)으로 신청한 건은 로그인 본계정 문의함으로 · 알림톡도 본계정 번호로
+  await clearLedger(); await db.query('DELETE FROM campaign_applications');
+  await db.query(`INSERT INTO reviewers (name, phone, bank_name, bank_account, account_holder, address) VALUES ('본계정블로거','010-7777-1234','국민은행','111','본계정블로거','서울 가짜구')`);
+  const { rows: [sub] } = await db.query(
+    `INSERT INTO campaign_applications (campaign_id, applicant_name, applicant_phone, phone8, owner_phone8, status, purchase_date)
+     VALUES ('camp_n1','명의가족','010-5555-9876','55559876','77771234','applied','2026-12-24') RETURNING id`);
+  process.env.BLOG_NOTICE_ALIMTALK_ENABLED = '1'; process.env.BLOG_NOTICE_TEMPLATE_PURCHASE_DAY = 'KA_PURCHASE';
+  await sweep('2026-12-24T09:00:00');
+  t('★★ 리뷰 P2: 1:1 은 로그인 본계정 번호(owner_phone8)로 — 명의 번호로 만들면 아무도 못 읽는 방이 된다', csCalls.length === 1 && csCalls[0].phone8 === '77771234', csCalls.map(c => c.phone8));
+  t('  └ 알림톡도 본계정의 등록 번호로(명의 가족 번호 아님)', alim.length === 1 && alim[0].to === '01077771234', alim.map(a => a.to));
+  resetEnv();
+  const routes = fs.readFileSync(SRC('routes/campaign.routes.js'), 'utf8');
+  const nb = routes.slice(routes.indexOf('async function _notifyBlogDecision'), routes.indexOf('async function _notifyBlogDecision') + 1500);
+  t('★ 같은 뿌리: 승인·반려 안내(_notifyBlogDecision)도 본계정 번호로(owner_phone8 우선)', /phone8: app\.owner_phone8 \|\| app\.phone8/.test(nb));
+  void sub;
+
+  // (다) 한 작업표를 두 블로그 공고가 같이 쓰면 입금 기록의 공고로 묶는다
+  await clearLedger(); await db.query('DELETE FROM campaign_applications');
+  await db.query(`INSERT INTO recruit_campaigns (id, title, status, work_kind, linked_sheet_id, linked_tab_name, reviewer_hidden)
+    VALUES ('camp_share_hid', '같은탭 숨김 공고', 'active', 'blog', 'SHEET_N', '블로그알림탭', TRUE)`);
+  await db.query(`UPDATE payment_batch_items SET campaign_id = 'camp_share_hid' WHERE id = $1`, [item.id]);
+  process.env.BLOG_NOTICE_ALIMTALK_ENABLED = '1'; process.env.BLOG_NOTICE_TEMPLATE_PAID = 'KA_PAID';
+  await sweep('2026-12-31T14:30:00');
+  L = await ledger();
+  t('★★ 리뷰 P2: 입금 안내는 입금 기록에 적힌 공고(숨김 공고)로 — 제목도 그 공고 · 숨김이라 알림톡 0(test_or_hidden)', csCalls.length === 1 && csCalls[0].message.includes('「같은탭 숨김 공고」') && alim.length === 0 && L.length === 1 && L[0].alim_reason === 'test_or_hidden' && L[0].campaign_id === 'camp_share_hid', { m: csCalls.map(c => c.message), L: L.map(x => x.campaign_id + ':' + x.alim_reason) });
+  await clearLedger();
+  await db.query(`UPDATE payment_batch_items SET campaign_id = 'camp_n1' WHERE id = $1`, [item.id]);
+  await sweep('2026-12-31T14:30:00');
+  L = await ledger();
+  t('  └ 입금 기록이 보이는 공고면 그 제목 · 숨김 사유로 막히지 않는다(이 줄은 신청 연결이 없어 번호 없음 = no_phone)', csCalls.length === 1 && csCalls[0].message.includes('「휴그로 블로그」') && L[0].campaign_id === 'camp_n1' && L[0].alim_reason === 'no_phone', L.map(x => x.campaign_id + ':' + x.alim_reason));
+  await clearLedger();
+  await db.query(`UPDATE payment_batch_items SET campaign_id = NULL WHERE id = $1`, [item.id]);
+  await sweep('2026-12-31T14:30:00');
+  t('★ 공고 기록이 없는 옛 항목 + 같은 탭에 블로그 공고 둘 + 신청 연결 없음 = 어느 공고인지 모름 → 보내지 않는다', csCalls.length === 0 && alim.length === 0);
+  await db.query(`DELETE FROM recruit_campaigns WHERE id = 'camp_share_hid'`);
+  await sweep('2026-12-31T14:40:00');
+  t('  └ 같은 탭 블로그 공고가 하나뿐이면 그 공고로(옛 항목 대비)', csCalls.length === 1 && csCalls[0].message.includes('「휴그로 블로그」'));
+  await db.query(`UPDATE payment_batch_items SET campaign_id = 'camp_n1' WHERE id = $1`, [item.id]);
+  resetEnv();
+
   console.log('\n④ 배선');
   const svcSrc = fs.readFileSync(SRC('services/blogNotice.service.js'), 'utf8');
   const cron = fs.readFileSync(SRC('jobs/cron.js'), 'utf8');
