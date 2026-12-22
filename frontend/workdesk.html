@@ -1757,6 +1757,8 @@
   .advnt-in:focus{outline:2px solid var(--accent);outline-offset:-1px}
   .advnt-row{display:flex;gap:6px;align-items:center;min-width:0}
   .advnt-row .btn,.advnt .wbl-df .btn{flex:none;height:28px;padding:0 12px}
+  /* 결정 513 — 아이폰 사파리는 16px 미만 입력칸을 누르면 화면을 확대하고 그대로 둔다. 아이폰에서만 16px(PC·안드로이드 모양 불변) */
+  @supports (-webkit-touch-callout:none){.advnt-in{font-size:16px}}
   .advnt-msg{min-height:18px;margin-top:6px;font-size:11px;color:var(--warn)}
   .advnt-fine{font-size:11px;line-height:1.5;color:var(--muted)}
   .advnt-box{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card2)}
