@@ -70,6 +70,52 @@ router.get('/image', ...read, _h(async (req, res) => {
   catch (e) { logger.warn(`[photoBundle] 직원 사진 읽기 실패: ${e.message}`); if (!res.headersSent) res.status(502).json({ ok: false, error: '사진을 불러오지 못했어요.' }); }
 }));
 
+/* ── 결정 516 — 받은 사진 사용 확인(직원 카드) ─────────────────────────────────────────────────────────
+   권한 = 기존 검수와 같다(내부 직원 · staff 는 담당 작업만). 응답에 드라이브 번호·주소·연락처 없음. */
+async function _usScope(req, res, checkId) {
+  const { rows } = await require('../db/pool').query('SELECT sheet_id, tab_name FROM photo_use_checks WHERE id = $1 LIMIT 1', [Number(checkId) || 0]);
+  if (!rows.length) { res.status(404).json({ ok: false, error: '대상을 찾지 못했습니다.' }); return null; }
+  const role = req.admin && req.admin.role;
+  if (role !== 'master' && role !== 'admin') {
+    let okc = false;
+    try { okc = await require('../services/trackB.service').canAccessTab({ role: 'staff', staffName: req.admin && req.admin.name, sheetId: rows[0].sheet_id, tabName: rows[0].tab_name }); }
+    catch (_) { res.status(503).json({ ok: false, error: '담당 범위를 확인하지 못했습니다. 잠시 후 다시 시도하세요.' }); return null; }
+    if (!okc) { res.status(403).json({ ok: false, error: '담당하지 않은 작업(스코프 밖)' }); return null; }
+  }
+  return rows[0];
+}
+// 카드 그림 — which=photo(받은 사진 n번째) | capture(리뷰 캡처 n번째). 번호는 순서일 뿐 파일 번호가 아니다.
+router.get('/use-checks/:id/image', ...read, _h(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const sc = await _usScope(req, res, req.params.id); if (!sc) return;
+  const no = Math.max(1, parseInt(req.query.no, 10) || 1);
+  const q = require('../db/pool');
+  let fileId = null;
+  try {
+    if (req.query.which === 'capture') {
+      const { rows } = await q.query(`SELECT file_id FROM review_submissions WHERE sheet_id = $1 AND tab_name = $2 AND row_index = (SELECT row_index FROM photo_use_checks WHERE id = $3)
+          AND slot_key = 'review' AND superseded_at IS NULL AND file_id IS NOT NULL ORDER BY id OFFSET $4 LIMIT 1`, [sc.sheet_id, sc.tab_name, Number(req.params.id), no - 1]);
+      fileId = rows[0] ? rows[0].file_id : null;
+    } else {
+      const { rows } = await q.query(`SELECT i.file_id FROM photo_use_checks c JOIN photo_assignments a ON a.id = c.assignment_id
+          JOIN photo_items i ON i.bundle_id = a.bundle_id AND i.deleted_at IS NULL WHERE c.id = $1 ORDER BY i.id OFFSET $2 LIMIT 1`, [Number(req.params.id), no - 1]);
+      fileId = rows[0] ? rows[0].file_id : null;
+    }
+  } catch (e) { logger.warn(`[photoUseCheck] 카드 그림 조회 실패 — 내주지 않음(fail-closed): ${e.message}`); return res.status(503).json({ ok: false, error: '잠시 뒤 다시 시도해 주세요.' }); }
+  if (!fileId) return res.status(404).send('not found');
+  try { await svc.sendPhoto(res, fileId, { thumb: req.query.thumb === '1' }); }
+  catch (e) { logger.warn(`[photoUseCheck] 카드 그림 읽기 실패: ${e.message}`); if (!res.headersSent) res.status(502).json({ ok: false, error: '사진을 불러오지 못했어요.' }); }
+}));
+// 직원 판정 — body { checkId, action: 'restore' | 'ok' | 'reject' } (정상으로 되돌리기 · 확인 필요 → 정상/반려)
+router.post('/use-checks/resolve', ...read, _h(async (req, res) => {
+  const checkId = Number((req.body || {}).checkId) || 0;
+  const sc = await _usScope(req, res, checkId); if (!sc) return;
+  const by = (req.admin && req.admin.name) || '';
+  const out = await require('../services/photoUseCheck.service').resolve(null, { checkId, action: String((req.body || {}).action || ''), by });
+  if (!out.ok) return res.status(out.status || 400).json({ ok: false, error: out.error });
+  res.json({ ok: true, action: out.action, notify: out.notify || null });
+}));
+
 // 올리기(한 장씩) — body { campaignId, imageBase64, mimeType, fileName? } → { ok, itemId, count }
 router.post('/upload', ...write, _h(async (req, res) => {
   const c = await _camp(req, res); if (!c) return;

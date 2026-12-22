@@ -567,7 +567,10 @@ async function tabStatus(db, sheetId, tabName, { now = new Date() } = {}) {
       if (left > 0) { waiting++; rows[r] = { state: 'waiting', daysLeft: left }; }
       else { unassigned++; rows[r] = { state: 'expired', reviewType: 'text' }; }
     }
-    return { enabled: true, rows, counts: { waiting, shortage: Math.max(0, waiting - free[0].n), unassigned } };
+    /* 결정 516 — 받은 사진 사용 확인 결과(자동 반려 · 확인 필요). 읽기 실패 = 표시만 생략(tabSummary 가 빈 값을 준다). */
+    const pu = await require('./photoUseCheck.service').tabSummary(db, sheetId, tabName);
+    for (const [ri, k] of Object.entries(pu.rows)) if (rows[ri] && rows[ri].state === 'assigned') rows[ri].check = k;
+    return { enabled: true, rows, counts: { waiting, shortage: Math.max(0, waiting - free[0].n), unassigned, useRejected: pu.counts.rejected, useReview: pu.counts.review } };
   } catch (e) {
     logger.warn(`[photoBundle] 작업표 사진 상태 읽기 실패 → 표시 없음: ${e.message}`);
     return none;
@@ -691,5 +694,6 @@ module.exports = {
   registerUpload, photoCount, normalizeWaitDays, saveSettings,
   overview, movePhotos, mergeBundles, confirmBundles, deletePhotos, itemFileId,
   tabStatus, startGrouping, runGrouping, sendPhoto,
+  ASG_IS_CURRENT: _ASG_IS_CURRENT,   // 결정 516 — 받은 사진 사용 확인이 같은 「지금 배정」 판정을 쓴다(사본 0)
   _resetCaches,
 };
