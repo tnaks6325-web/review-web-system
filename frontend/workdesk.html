@@ -1748,7 +1748,7 @@
   .linkempty{font-size:12.5px;color:var(--muted);padding:6px 2px 10px}
   .lockbadge{font-size:11px;font-weight:750;padding:2px 9px;border-radius:999px} .lockbadge.open{background:var(--warn-soft);color:var(--warn)} .lockbadge.lock{background:var(--safe-soft);color:var(--safe)} .lockbadge.off{background:var(--bad-soft);color:var(--bad)}
   /* 광고주 알림 번호 입력 창·설정창(결정 513) · 직원 서랍 읽기 전용 줄 — 기존 토큰만 · 컨트롤 28px · 파란 채움 버튼은 창마다 하나 */
-  .advnt{display:flex;flex-direction:column;max-height:calc(100vh - 40px);width:min(480px,100%)}
+  .advnt{display:flex;flex-direction:column;max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);width:min(480px,100%)}
   .advnt .wbl-db{overflow:auto;min-height:0}
   .advnt .wbl-db p{margin:0 0 8px}
   .advnt label{display:block;font-size:11.5px;font-weight:700;color:var(--ink);margin:10px 0 4px}
@@ -22528,7 +22528,20 @@ async function _advNtBoot(force){
 function _advNtOverlay(){
   let ov=document.getElementById('advNtOv');
   if(!ov){ ov=document.createElement('div'); ov.id='advNtOv'; ov.className='wbl-ov'; document.body.appendChild(ov); }
+  _advNtFitWire();
   return ov;
+}
+// 결정 513 — 휴대폰 키보드가 올라오면 창을 «보이는 영역»에 맞춘다(안드로이드 크롬 실측: 키보드가 「저장하고 시작」을 덮음 · 설정창이 화면보다 16px 큼).
+// 키보드가 없으면 보이는 영역 = 전체 화면이라 PC·기존 모양 불변. visualViewport 없는 옛 브라우저는 그대로 둔다.
+function _advNtFit(){
+  const ov=document.getElementById('advNtOv'), vv=window.visualViewport; if(!ov||!vv) return;
+  ov.style.top=vv.offsetTop+'px'; ov.style.bottom='auto'; ov.style.height=vv.height+'px';
+  const sec=ov.querySelector('.advnt'); if(sec) sec.style.maxHeight=Math.max(160,vv.height-40)+'px';
+}
+function _advNtFitWire(){
+  if(_advNt.fitWired||!window.visualViewport) return; _advNt.fitWired=true;
+  const run=()=>{ if(document.getElementById('advNtOv')) _advNtFit(); };
+  window.visualViewport.addEventListener('resize',run); window.visualViewport.addEventListener('scroll',run);
 }
 function _advNtOpen(kind){
   _advNt.open=kind; _advNt.msg=''; _advNt.wmsg='';
@@ -22594,6 +22607,7 @@ function _advNtPaint(){
   const keep=[...ov.querySelectorAll('input[data-advntw]')].map(el=>({i:el.getAttribute('data-advntw'),v:el.value,s:el.getAttribute('data-saved')||''}));
   const ph=(ov.querySelector('#advNtPhone')||{}).value;
   ov.innerHTML=(_advNt.open==='gate')?_advNtGateHtml():_advNtPanelHtml();
+  _advNtFit();
   const p=ov.querySelector('#advNtPhone'); if(p&&_advNt.keepDefault&&ph!=null) p.value=ph;
   keep.forEach(k=>{ const el=ov.querySelector('input[data-advntw="'+k.i+'"]'); if(el&&(el.getAttribute('data-saved')||'')===k.s) el.value=k.v; });   // 저장 안 한 입력은 다른 줄 저장 때 지우지 않는다
 }
