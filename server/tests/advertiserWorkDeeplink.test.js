@@ -22,7 +22,7 @@ function receiver(hash,opts={}){
   fetch:async(url,init)=>{ if(/advertiser-work-link\/resolve/.test(url)){ const c=JSON.parse(init.body).code, r=(opts.codes||{})[c]; return {status:r?200:404,json:async()=>r?{ok:true,token:r.token,work:{s:r.sheetId,t:r.tabName}}:{ok:false}}; } return {status:200,json:async()=>({success:true,token:'fake-session'})}; },API_BASE:'https://api.invalid',
   window:{},Date,JSON,decodeURIComponent,encodeURIComponent,setTimeout:()=>0,alert:m=>log.messages.push(m),toast:m=>log.messages.push(m),
   _navCanRestore:()=>true,_navRestoreState(){log.restored++;},_wbOrderLiveStart(){},_isInternalRole:()=>false,
-  _brandLens(){},_renderAdvSidebar(){},refreshUnseen(){},_renderAdvHome(){log.home++;},
+  _brandLens(){},_advNtBoot(){},_renderAdvSidebar(){},refreshUnseen(){},_renderAdvHome(){log.home++;},
   selTab(i){log.opened.push(JSON.parse(JSON.stringify(ctx.STATE.tabs[i])));ctx.STATE.cur=ctx.STATE.tabs[i];},
   $:()=>null,
   api:async url=>{log.calls.push(url);if(url.includes('my-work-summary'))return opts.summary===undefined?{ok:true,items:[]}:opts.summary;

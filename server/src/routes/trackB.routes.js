@@ -1193,31 +1193,81 @@ router.post('/settlement/visibility', authMiddleware, adminOrMasterMiddleware, a
   } catch (err) { next(err); }
 });
 
-// ══ 체험단 투입 완료 알림톡 업체 설정(결정 484 · migration 242) — 관리자·마스터만(정산 노출 설정과 같은 등급). ══
-//   받을 번호는 업체마다 여기서만 넣는다(인트라넷 값을 쓰지 않음). 시험 발송 = 담당자가 적은 번호로 같은 템플릿 한 번.
+// ══ 체험단 투입 완료 알림톡 받는 번호(결정 484 · 502 → 520) ══
+//   ★★ 받는 번호는 **광고주(업체)가 광고주 화면에서 직접** 넣는다(결정 520). 우리 직원(관리자·마스터 포함)은 번호·스위치를 못 바꾼다 —
+//   아래 직원용 `/advertiser-notify/*` 는 **읽기(가린 번호) + 시험 발송**만 남기고, 쓰기(PUT)는 서버가 누가 불러도 403 으로 막는다(화면만 숨기지 않는다).
+//   시험 발송 = 담당자가 자기 번호를 적어 같은 템플릿 한 번(광고주 번호가 아니다).
 const deployNotify = require('../services/workDeployNotify.service');
 router.get('/advertiser-notify/:advertiserId', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   try {
     const id = String(req.params.advertiserId || '');
-    const [settings, recent, works] = await Promise.all([deployNotify.getSettings(id), deployNotify.recentSends(id, 10), deployNotify.listWorks(id)]);
-    res.json({ ok: true, settings, recent, works,
+    const [view, recent] = await Promise.all([deployNotify.staffView(id), deployNotify.recentSends(id, 10)]);
+    res.json({ ok: true, settings: view.settings, recent, works: view.works,
       templateReady: !!String(process.env.WORK_DEPLOY_TEMPLATE_ID || '').trim(),
       sweepOn: process.env.WORK_DEPLOY_NOTIFY_ENABLED === '1' });
   } catch (err) { next(err); }
 });
-router.put('/advertiser-notify/:advertiserId', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+const _DEPLOY_NOTIFY_STAFF_WRITE_BLOCK = (req, res) => res.status(403).json({ ok: false, code: 'advertiser_only', error: '받는 번호와 알림 켜고 끄기는 업체(광고주)가 광고주 화면에서 직접 설정합니다. 직원은 바꿀 수 없습니다.' });
+router.put('/advertiser-notify/:advertiserId', authMiddleware, _DEPLOY_NOTIFY_STAFF_WRITE_BLOCK);
+router.put('/advertiser-notify/:advertiserId/work', authMiddleware, _DEPLOY_NOTIFY_STAFF_WRITE_BLOCK);
+
+// ── 광고주 본인 설정(결정 520) — 광고주 토큰만 · 업체는 **토큰**에서만(본문·주소의 업체 번호는 읽지 않는다 = IDOR 차단) ──
+//   작업별 쓰기·목록은 `_ensureThreadScope` 와 같은 게이트(canAccessTab + 브랜드 링크는 brandTabAllowed)를 그대로 태운다.
+function _myNotifyCtx(req, res) {
+  if (_role(req) !== 'advertiser') { res.status(403).json({ ok: false, error: '업체(광고주) 전용입니다.' }); return null; }
+  const advertiserId = String((req.admin && req.admin.advertiser_id) || '').trim();
+  if (!advertiserId) { res.status(403).json({ ok: false, error: '업체를 확인할 수 없습니다.' }); return null; }
+  const brand = !!(req.admin && req.admin.brand_id);
+  const nm = String((req.admin && req.admin.name) || '').slice(0, 40);
+  const by = brand ? `광고주(브랜드링크:${nm})` : (req.admin && req.admin.via === 'link' ? '광고주(링크)' : `광고주(계정:${nm})`);
+  const filter = async (w) => (await _ensureThreadScope(req, w.sheetId, w.tabName)).ok;
+  return { advertiserId, brand, by, filter };
+}
+const _myNotifyView = (c) => deployNotify.advertiserView({ advertiserId: c.advertiserId, brand: c.brand, filter: c.filter });
+router.get('/my-deploy-notify', authMiddleware, async (req, res, next) => {
   try {
-    const { enabled, phone } = req.body || {};
-    const r = await deployNotify.saveSettings({ advertiserId: req.params.advertiserId, enabled: enabled === true, phone, by: _by(req) });
-    res.status(r.ok ? 200 : 400).json(r);
+    const c = _myNotifyCtx(req, res); if (!c) return;
+    res.json({ ok: true, ...(await _myNotifyView(c)) });
   } catch (err) { next(err); }
 });
-// 작업별 받는 번호(결정 502) — 번호가 있는 작업은 그 번호로만, 비우면 업체 기본 번호로 돌아간다. 그 업체의 작업인지 서버가 확인한다.
-router.put('/advertiser-notify/:advertiserId/work', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+// 기본 번호 — 업체 접속(링크·계정)만. 브랜드 링크는 회사 공통 번호를 못 바꾼다.
+router.put('/my-deploy-notify', authMiddleware, async (req, res, next) => {
   try {
+    const c = _myNotifyCtx(req, res); if (!c) return;
+    if (c.brand) return res.status(403).json({ ok: false, code: 'brand_forbidden', error: '브랜드 열람 화면에서는 회사 공통 번호를 바꿀 수 없습니다.' });
+    const r = await deployNotify.advertiserSetDefault({ advertiserId: c.advertiserId, phone: (req.body || {}).phone, by: c.by });
+    if (!r.ok) return res.status(400).json(r);
+    res.json({ ok: true, ...(await _myNotifyView(c)) });
+  } catch (err) { next(err); }
+});
+router.put('/my-deploy-notify/enabled', authMiddleware, async (req, res, next) => {
+  try {
+    const c = _myNotifyCtx(req, res); if (!c) return;
+    if (c.brand) return res.status(403).json({ ok: false, code: 'brand_forbidden', error: '브랜드 열람 화면에서는 알림을 켜고 끌 수 없습니다.' });
+    const r = await deployNotify.advertiserSetEnabled({ advertiserId: c.advertiserId, enabled: (req.body || {}).enabled === true, by: c.by });
+    if (!r.ok) return res.status(400).json(r);
+    res.json({ ok: true, ...(await _myNotifyView(c)) });
+  } catch (err) { next(err); }
+});
+router.put('/my-deploy-notify/work', authMiddleware, async (req, res, next) => {
+  try {
+    const c = _myNotifyCtx(req, res); if (!c) return;
     const { sheetId, tabName, phone } = req.body || {};
-    const r = await deployNotify.setWorkPhone({ advertiserId: req.params.advertiserId, sheetId, tabName, phone, by: _by(req) });
-    res.status(r.ok ? 200 : 400).json(r);
+    if (!sheetId || !tabName) return res.status(400).json({ ok: false, code: 'work_required', error: '작업을 골라 주세요.' });
+    const g = await _ensureThreadScope(req, sheetId, tabName); if (!g.ok) return res.status(g.code).json({ ok: false, error: g.error });
+    const r = await deployNotify.advertiserSetWorkPhone({ advertiserId: c.advertiserId, sheetId, tabName, phone, by: c.by });
+    if (!r.ok) return res.status(400).json(r);
+    res.json({ ok: true, ...(await _myNotifyView(c)) });
+  } catch (err) { next(err); }
+});
+// 브랜드 링크 입력 창 — 보이는 열린 작업 중 번호 없는 작업에만 작업별 번호로 채운다.
+router.put('/my-deploy-notify/fill-missing', authMiddleware, async (req, res, next) => {
+  try {
+    const c = _myNotifyCtx(req, res); if (!c) return;
+    if (!c.brand) return res.status(403).json({ ok: false, code: 'brand_only', error: '업체 접속 화면은 기본 번호를 넣어 주세요.' });
+    const r = await deployNotify.advertiserFillMissing({ advertiserId: c.advertiserId, phone: (req.body || {}).phone, by: c.by, filter: c.filter });
+    if (!r.ok) return res.status(400).json(r);
+    res.json({ ok: true, ...(await _myNotifyView(c)) });
   } catch (err) { next(err); }
 });
 router.post('/advertiser-notify/:advertiserId/test', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
@@ -3811,8 +3861,8 @@ router.post('/campaigns/:id/reviewer-gate/order-exclusion-sync', authMiddleware,
 // 다른 공고 참여자 불러오기(결정 498) — 읽기 전용 두 경로. 차단 저장은 아래 POST 한 길만 쓴다.
 router.get('/campaigns/:id/reviewer-gate/import-sources', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
-    const { listImportSources } = require('../services/reviewerGate.service');
-    res.json({ ok: true, items: await listImportSources(String(req.params.id)) });
+    const { listImportSources, IMPORT_SOURCE_LIMIT } = require('../services/reviewerGate.service');
+    res.json({ ok: true, items: await listImportSources(String(req.params.id), undefined, String(req.query.q || '')), limit: IMPORT_SOURCE_LIMIT });
   } catch (err) { if (!_rgNotReady(res, err)) next(err); }
 });
 
