@@ -1027,7 +1027,8 @@
   /* ── 그리드 제거 × · 편집 이력 모달 ── */
   .grcpt{margin-left:6px;padding:1px 6px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:5px;background:var(--card);color:var(--accent-deep);font:700 10.5px/1.35 inherit;cursor:pointer}.grcpt:hover{background:color-mix(in srgb,var(--accent) 10%,var(--card))}.grcpt:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   /* 결정 511 — 「포토사진」 칸 상태 글자(알약 아님: 한 줄 · 줄바꿈 없음) + 표 위 칩 */
-  .gpb{font-weight:650;white-space:nowrap;font-size:11.5px}.gpb.ok{color:var(--good,#15803d)}.gpb.wait{color:#B45309}.gpb.none{color:var(--bad,#b91c1c)}
+  .pu-card .pu-body{padding:10px 12px}.pu-imgs{display:flex;gap:14px;margin:8px 0;align-items:flex-start}.pu-box{flex:1;min-width:0}.pu-box.cap{flex:0 0 auto}.pu-lbl{font-size:11px;font-weight:700;color:var(--muted,#6B7280);margin-bottom:4px}.pu-col{display:flex;gap:6px;flex-wrap:wrap;min-width:0}.pu-col img{width:72px;height:72px;object-fit:cover;border-radius:8px;background:#EEF0F3;border:1px solid var(--line)}.pu-say{font-size:12px;line-height:1.55;border-radius:8px;padding:8px 10px}.pu-say.rej{background:#FEF2F2;color:#7F1D1D}.pu-say.chk{background:var(--accent-soft);color:var(--accent-deep)}.pu-act{display:flex;gap:8px;margin-top:8px}.pu-act .nc-g{flex:1}
+  .gpb{font-weight:650;white-space:nowrap;font-size:11.5px}.gpb.ok{color:var(--good,#15803d)}.gpb.wait{color:#B45309}.gpb.none{color:var(--bad,#b91c1c)}.gpb.rej{color:var(--bad,#b91c1c)}.gpb.chk{color:var(--accent-deep)}
   .gsmsg.gpbmsg.bad{color:var(--bad,#b91c1c);background:var(--bad-soft,#fef2f2);border-color:color-mix(in srgb,var(--bad,#b91c1c) 28%,var(--line))}
   /* 결정 503 — 「리뷰링크」 칸: 글자색 + 밑줄(↗ 화살표 없음) */
   .grlink{color:var(--accent-deep);text-decoration:underline;text-underline-offset:2px;font-weight:600;white-space:nowrap}.grlink:hover{text-decoration-thickness:2px}.grlink:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
@@ -10013,14 +10014,17 @@ function _rlInsertCol(cols,wd){if(STATE.role==='advertiser'||!(wd&&wd.reviewLink
 /* ★ 결정 511 — 일반 리뷰 작업 「포토사진」 칸: 서버가 photoColumn 을 선언할 때만(내부 화면 · 사진을 쓰는 작업). 값 = 줄마다 서버가 준 photoState(없으면 빈 칸).
    읽기 전용(시트에 쓰지 않는다). 칸 자리 = 리뷰 칸 바로 뒤(리뷰링크 칸이 있으면 그 앞). 글리뷰 줄 등 상태가 없는 줄은 빈 칸. */
 const _PHOTO_COL='__photo';
-function _pbText(r){const s=r&&r.photoState;if(!s)return '';if(s.state==='assigned')return (s.bundleNo?'묶음 '+s.bundleNo+' · ':'')+(s.reviewed?'사용됨':'받음');if(s.state==='waiting')return '사진 준비 중 · '+(Number(s.daysLeft)||1)+'일 남음';if(s.state==='expired')return '텍스트 리뷰로 전환 (기한 지남)';return '';}
-function _pbCls(r){const s=r&&r.photoState;return !s?'':s.state==='assigned'?'ok':s.state==='waiting'?'wait':'none';}
+function _pbText(r){const s=r&&r.photoState;if(!s)return '';if(s.state==='assigned')return (s.bundleNo?'묶음 '+s.bundleNo+' · ':'')+(s.check==='rejected'?'제공 사진 미사용 (자동 반려)':s.check==='review'?'확인 필요':s.reviewed?'사용됨':'받음');if(s.state==='waiting')return '사진 준비 중 · '+(Number(s.daysLeft)||1)+'일 남음';if(s.state==='expired')return '텍스트 리뷰로 전환 (기한 지남)';return '';}
+function _pbCls(r){const s=r&&r.photoState;return !s?'':s.state==='assigned'?(s.check==='rejected'?'rej':s.check==='review'?'chk':'ok'):s.state==='waiting'?'wait':'none';}
 function _pbCellHtml(r){const t=_pbText(r);return t?`<span class="gpb ${_pbCls(r)}">${esc(t)}</span>`:'';}
 function _pbInsertCol(cols,wd){if(STATE.role==='advertiser'||!(wd&&wd.photoColumn))return cols;const sub=wd.statusCols&&wd.statusCols.submit?String(wd.statusCols.submit).trim():'';const at=sub?cols.findIndex(c=>c.kind==='col'&&String(c.key||'').trim()===sub):-1;cols.splice(at>=0?at+1:cols.length,0,{key:_PHOTO_COL,kind:'photo'});return cols;}
 /* 표 위 알림 칩 — 서버가 센 숫자(0·없음 = 그리지 않는다). 막지 않고 보여 주기만 한다(리뷰어는 기한이 지나면 텍스트 리뷰로 낼 수 있다). */
 function _pbBar(wd){const pc=wd&&wd.photoColumn;if(!pc||STATE.role==='advertiser')return '';const a=Number(pc.shortage)||0,b=Number(pc.unassigned)||0;let h='';
   if(a>0)h+=`<span class="gsmsg show gpbmsg" title="${esc('리뷰를 쓸 차례인데 나눠 줄 남은 사진 묶음이 없어 「사진 준비 중」으로 기다리는 리뷰어 수입니다. 사진을 더 올려 확정하면 기다린 순서대로 바로 나갑니다.')}">사진 부족 <b>${a}</b>명</span>`;
   if(b>0)h+=`<span class="gsmsg show gpbmsg bad" title="${esc('첨부기한이 지나 텍스트 자율리뷰로 자동 전환된 리뷰어 수입니다(이미 받은 사진은 그대로, 늦게 확정된 사진은 이 줄에 나가지 않습니다).')}">텍스트 전환 <b>${b}</b>명</span>`;
+  const c=Number(pc.useRejected)||0,d=Number(pc.useReview)||0;   // 결정 516 — 받은 사진 사용 확인(막지 않고 보여 주기만 · 처리는 검수 카드에서)
+  if(c>0)h+=`<span class="gsmsg show gpbmsg bad" title="${esc('받은 업체 사진을 리뷰에 쓰지 않아 자동 반려된 건입니다. 리뷰어가 다시 내 통과하거나 검수 카드에서 [정상으로 되돌리기]를 누를 때까지 리뷰비 입금이 보류됩니다.')}">제공 사진 미사용 자동 반려 <b>${c}</b>건</span>`;
+  if(d>0)h+=`<span class="gsmsg show gpbmsg" title="${esc('AI 두 번의 판정이 엇갈려 반려하지 않았습니다. 검수 카드에서 직접 정상/반려를 정해 주세요.')}">제공 사진 확인 필요 <b>${d}</b>건</span>`;
   return h;}
 function _feeDepositPaidHeader(){const f=STATE.wd&&STATE.wd.feeDepositColumn;return f&&f.paidHeader?String(f.paidHeader).trim():'';}
 function _gridSheetCols(wd,H){const cols=(H||[]).map(h=>({key:h,kind:'col'}));
@@ -14318,6 +14322,7 @@ const PAY_ISSUE_LABEL = {
   receipt_payout_mode:'영수증리뷰는 우리 은행에서 리뷰비를 보냅니다 — 작업 조건 › 이체은행을 확인해 주세요',
   receipt_place_unknown:'영수증리뷰 설정(리뷰오더의 매장·영수증)을 확인하지 못함 — 담당자 확인',
   receipt_no_seat:'영수증 자리가 아닌 줄 — 작업보드에서 이 줄이 어느 영수증인지 확인',
+  photo_unused_hold:'받은 업체 사진을 쓰지 않아 반려 중 — 리뷰어가 다시 내 통과하거나 작업보드 검수에서 [정상으로 되돌리기] 하면 풀립니다',   // 결정 516
   // 결정 512 — 블로그 빠른 포스팅 추가금: 구간표가 있는데 날짜를 모르면 0원으로 접지 않고 멈춘다(먼저 보내면 추가금을 나중에 줄 수 없다)
   blog_delivered_missing:'블로그 「받았어요」 기록이 없어 빠른 포스팅 추가금을 정할 수 없음 — 블로거가 받았어요를 눌러야 함',
   blog_posted_missing:'블로그 포스팅 제출 시각 기록이 없어 빠른 포스팅 추가금을 정할 수 없음 — 담당자 확인',
@@ -18969,7 +18974,7 @@ async function _loadInspect(){
   try{
     const st = STATE.riStatus || 'open';
     const t  = STATE.riTab || null;   // {sheetId,tabName} — 미지정이면 전체(담당 범위)
-    let url = '/api/trackb/review-inspect/list?status='+encodeURIComponent(st);
+    let url = '/api/trackb/review-inspect/list?status='+encodeURIComponent(st)+'&photoUse=1';   // 결정 516 — 이 화면은 「제공 사진」 카드를 안다고 알린다(옛 화면은 이 값이 없어 새 카드를 받지 않는다)
     if(t) url += '&sheetId='+encodeURIComponent(t.sheetId)+'&tabName='+encodeURIComponent(t.tabName);
     const r = await api(url);
     if(!r || !r.ok){ if(b) b.innerHTML=`<div class="empty">검수 목록을 불러오지 못했습니다.${r&&r.error?' — '+esc(_wdErr(r,'')):''}</div>`; _riRenderHead(null); return; }
@@ -19052,7 +19057,7 @@ function _riRenderHead(sum){
      SQL 로 파생해 센다). 여기 있는 것은 화면 필터·재검수 대상 선정용 최소 사본이고,
      회귀가드(`tests/inspectTypeCounts.test.js`)가 같은 픽스처로 두 구현을 실행해 **결과 동일**을
      고정한다 — 한쪽만 고치면 그 자리에서 빨개진다. */
-const RI_TYPES=[['cancel','🚫 주문취소'],['receipt_validation','🧾 현금영수증 검수 필요'],['receipt','🧾 현금영수증으로 보임'],['format_fail','📵 리뷰화면 아님'],['channel','🔀 채널 다름'],['product','🏷 상품명 다름'],['duplicate','📄 같은 파일'],['similarity','✍ 본문 겹침'],['author','👤 작성자 표기'],['place','🏪 매장 리뷰 확인'],['link_review','링크 확인 필요'],['link_reject','자동 반려됨'],['link_photo','수동 사진 제출']];
+const RI_TYPES=[['cancel','🚫 주문취소'],['receipt_validation','🧾 현금영수증 검수 필요'],['receipt','🧾 현금영수증으로 보임'],['format_fail','📵 리뷰화면 아님'],['channel','🔀 채널 다름'],['product','🏷 상품명 다름'],['duplicate','📄 같은 파일'],['similarity','✍ 본문 겹침'],['author','👤 작성자 표기'],['place','🏪 매장 리뷰 확인'],['link_review','링크 확인 필요'],['link_reject','자동 반려됨'],['link_photo','수동 사진 제출'],['photo_reject','제공 사진 미사용'],['photo_review','제공 사진 확인 필요']];
 function _riIssueTypes(r){
   const c=(r&&r.checks)||{}, out=[];
   /* ★ 주문취소 — 리뷰어가 그 작업을 취소한 신호. verdict 를 보지 않는다(취소 화면은
@@ -19071,6 +19076,9 @@ function _riIssueTypes(r){
   if(c.link&&c.link.verdict==='warn'&&c.link.kind==='review') out.push('link_review');
   if(c.link&&c.link.kind==='auto_reject') out.push('link_reject');
   if(c.link&&c.link.verdict==='warn'&&c.link.kind==='photo') out.push('link_photo');
+  // 결정 516 — 받은 사진 사용 확인: 자동 반려(또는 직원 반려) · AI 두 번이 엇갈려 직원 판단 필요(줄 단위 카드 — 제출 파일 검수 줄이 아니다)
+  if(c.photoUse&&c.photoUse.state==='rejected') out.push('photo_reject');
+  if(c.photoUse&&c.photoUse.state==='review') out.push('photo_review');
   return out;
 }
 /* ══ 관계 줄 — "이 건 ▶ 짝" (시안 design-inspect-duplicate-relation.html, 사용자 확정) ══
@@ -19201,6 +19209,53 @@ async function _riLoadLinkThumbs(){
     }catch(_){ /* 썸네일만 비는 것 — 카드는 그대로 */ }
   }
 }
+/* ── 결정 516 — 「제공 사진 미사용(자동 반려)」·「제공 사진 확인 필요」 카드 ─────────────────────────────
+   받은 사진(묶음)과 리뷰 캡처를 나란히 보여 주고, 두 번의 AI 판정을 그대로 말한다. 조치는 서버가 현재 상태를 다시 읽어 받는다(화면 값은 편의일 뿐). */
+function _riPhotoSay(v){ if(!v||v.err) return '판정을 끝내지 못했어요'; if(v.n>0) return '받은 사진 '+v.n+'장이 보여요'; return v.c==='high'?'받은 사진이 하나도 안 보여요':'받은 사진이 안 보이는 것 같아요(확신 낮음)'; }
+function _riPhotoCardHtml(r){
+  const u=(r.checks&&r.checks.photoUse)||{}, rej=u.state==='rejected', id=Number(r.photo_check_id)||0;
+  const pc=Math.min(Number(u.photoCount)||0,6), cc=Math.min(Number(u.captureCount)||0,3);
+  const im=(which,no)=>`<img data-pubimg="${id}|${which}|${no}" alt="" loading="lazy">`;
+  let caps='',phs='';
+  for(let k=1;k<=cc;k++) caps+=im('capture',k);
+  for(let k=1;k<=pc;k++) phs+=im('photo',k);
+  const note=rej
+    ? (u.notified?'리뷰어에게 안내를 보냈어요.':u.notifyError?'안내는 보내지 못했어요 — 1:1 문의로 직접 안내해 주세요.':'안내를 보내는 중이에요.')
+    : '두 판정이 달라 반려하지 않았어요. 직접 보고 정해 주세요.';
+  const lead=rej?'리뷰비 입금은 풀릴 때까지 보류돼요. ':'';
+  const acts=rej
+    ? `<button class="nc-g" onclick="riPhotoResolve(${id},'restore')">정상으로 되돌리기</button>`
+    : `<button class="nc-g ok" onclick="riPhotoResolve(${id},'ok')">✓ 정상</button><button class="nc-g bad" onclick="riPhotoResolve(${id},'reject')">✕ 반려</button>`;
+  return `<div class="ricard pu-card">
+    <div class="nc-type ${rej?'t-dup':'t-chan'}">${rej?'제공 사진 미사용':'제공 사진 확인 필요'}<span class="ribdg ${rej?'ri-f':'ri-s'}">${rej?'자동 반려됨':'판정이 엇갈림'}</span></div>
+    <div class="pu-body">
+      <div class="rirow"><b>${esc(r.reviewer_name||'이름없음')}${r.row_index?' · '+r.row_index+'행':''}</b> <span class="rimeta">${esc(r.tab_name||'')}</span></div>
+      <div class="pu-imgs"><div class="pu-box cap"><div class="pu-lbl">리뷰 캡처</div><div class="pu-col">${caps}</div></div><div class="pu-box"><div class="pu-lbl">받은 사진 ${Number(u.photoCount)||0}장</div><div class="pu-col">${phs}</div></div></div>
+      <div class="pu-say ${rej?'rej':'chk'}"><div><b>1차 판정</b> ${esc(_riPhotoSay(u.v1))}</div><div><b>2차 판정</b> ${esc(_riPhotoSay(u.v2))}</div><div>${esc(lead+note)}</div></div>
+      <div class="pu-act">${acts}</div>
+    </div>
+  </div>`;
+}
+async function _riLoadPhotoUseImgs(){
+  if(!(STATE.ri||[]).some(r => r && r.photo_use)) return;
+  const imgs=document.querySelectorAll('#ribody img[data-pubimg]');
+  for(const im of imgs){
+    try{
+      const [id,which,no]=String(im.getAttribute('data-pubimg')).split('|');
+      const res=await fetch(API_BASE+'/api/trackb/photos/use-checks/'+encodeURIComponent(id)+'/image?which='+encodeURIComponent(which)+'&no='+encodeURIComponent(no)+'&thumb=1',{headers:{Authorization:'Bearer '+token()},cache:'no-store'});
+      if(!res.ok) continue;
+      im.src=URL.createObjectURL(await res.blob());
+    }catch(_){ /* 그림만 비는 것 — 카드·버튼은 그대로 */ }
+  }
+}
+async function riPhotoResolve(checkId, action){
+  const ask={restore:'정상으로 되돌릴까요?\n리뷰비 입금 보류가 풀립니다.',ok:'정상으로 처리할까요?',reject:'반려할까요?\n리뷰어에게 안내가 나가고, 다시 내 통과할 때까지 리뷰비 입금이 보류됩니다.'}[action];
+  if(!ask||!confirm(ask)) return;
+  const r=await api('/api/trackb/photos/use-checks/resolve',{method:'POST',body:JSON.stringify({checkId:Number(checkId)||0, action})});
+  if(!r||!r.ok){ toastErr(_wdFail('처리 실패: ',r)); return; }
+  toast(action==='reject'?'반려했습니다':'처리했습니다');
+  _loadInspect();
+}
 function _riRenderBody(){
   const rows = STATE.ri || [];
   const b = $('#ribody');
@@ -19221,6 +19276,7 @@ function _riRenderBody(){
     return;
   }
   b.innerHTML = `<div class="ricards">` + view.map(([r,i])=>{
+    if(r.photo_use) return _riPhotoCardHtml(r);   // 결정 516 — 받은 사진 사용 확인 카드(줄 단위 · 상세 창 없음)
     const c = r.checks || {};
     const reasons = _riReasons(c, {skipRel:true});   // 같은 파일·본문 겹침은 아래 관계 줄이 말한다
     const relHtml = _riRelHtml(r);
@@ -19272,6 +19328,7 @@ function _riRenderBody(){
     </div>`;
   }).join('') + `</div>`;
   _riLoadLinkThumbs();   // 결정 492 — 자동 반려 카드의 캡처(로그인 헤더가 필요해 그림 태그로 못 건다)
+  _riLoadPhotoUseImgs();   // 결정 516 — 받은 사진 사용 카드의 그림(같은 이유)
 }
 /* ── 유형별 맞춤 조치(시안 확정) — 주 유형이 주 버튼을 정한다 ──
    ★★ 우선순위 = 조치가 확실한 것부터: 같은파일 > 리뷰화면아님 > 상품명 > 본문겹침 > 채널 > 작성자.
@@ -19290,11 +19347,13 @@ const RI_TYPE_META={
   link_review:{cls:'t-fmt',tag:'LINK',label:'링크 확인 필요'},      // 결정 492 — 리뷰 링크 제출(시안 직원화면)
   link_reject:{cls:'t-dup',tag:'AUTO',label:'자동 반려됨'},
   link_photo:{cls:'t-none',tag:'PHOTO',label:'수동 사진 제출'},
+  photo_reject:{cls:'t-dup',tag:'PHOTO',label:'제공 사진 미사용'},   // 결정 516
+  photo_review:{cls:'t-chan',tag:'PHOTO',label:'제공 사진 확인 필요'},
 };
 function _riPrimaryIssue(r){
   const t=_riIssueTypes(r);
   // ★ 주문취소가 맨 앞 — 담당자에게 "리뷰 화면이 아님"보다 "취소됨"이 먼저 읽혀야 한다
-  for(const k of ['cancel','duplicate','receipt_validation','receipt','format_fail','product','link_reject','link_review','link_photo','place','similarity','channel','author']) if(t.includes(k)) return k;
+  for(const k of ['cancel','duplicate','receipt_validation','receipt','format_fail','product','link_reject','link_review','link_photo','photo_reject','photo_review','place','similarity','channel','author']) if(t.includes(k)) return k;
   return null;
 }
 /* ★★ AI 가 판별한 화면 종류의 **단일 출처** — 원장(2차 검수)은 `kind`, 자동분류 판정값은 `got`
@@ -19767,6 +19826,7 @@ function riOpenDetail(i){
   const rows=STATE.ri||[];
   const idx=Math.max(0, Math.min(rows.length-1, Number(i)||0));
   const r=rows[idx]; if(!r) return;
+  if(r.photo_use) return;   // 결정 516 — 줄 단위 카드는 상세 창이 없다(카드에 근거가 다 있다)
   if(r.link_reject) return;   // 결정 492 — 자동 반려 카드는 제출 파일이 없어 상세 창이 없다(카드에 읽은 값이 다 있다)
   STATE.riDetailIdx=idx;
   // ★ 역할은 자기 스코프에서 다시 구한다(다른 함수의 const 에 기대면 ReferenceError — 무한로딩 실측 사고)

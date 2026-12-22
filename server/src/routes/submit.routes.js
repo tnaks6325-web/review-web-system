@@ -623,6 +623,8 @@ router.post('/review', async (req, res, next) => {
        작업보드가 원본이라(사용자 결정 2026-10-23) 제출 표시는 위 Step 1 의 DB 기록(review_index · 무시트는 작업표 칸)으로 끝난다.
        무시트 탭 완료 제출의 장부 재생성은 종전 그대로 둔다. */
     setImmediate(async () => {
+      // ★ 결정 516 — 받은 사진을 썼는지 확인(응답은 이미 나갔다 · 타이머 뒤 백그라운드 · 대상이 아니면 아무 일도 안 한다 · 실패해도 제출은 그대로)
+      try { require('../services/photoUseCheck.service').kick({ sheetId, tabName, rowIndex: Number(rowIndex) }); } catch (_) { /* 제출은 끝났다 */ }
       try {
         if (complete && sheetlessSubmission) {
           try { await require('../services/sheetlessLedger.service').rebuildLedgers({sheetId,tabName,by:'review-submit'}); }
