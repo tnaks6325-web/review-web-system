@@ -426,11 +426,15 @@ const _PARTICIPANTS_SQL = `
    WHERE LENGTH(p8) = 8
    GROUP BY cid, p8 ORDER BY cid, p8`;
 
-/** 불러올 수 있는 공고 목록(최근 순) — 이 공고 자신은 뺀다. 실패는 호출측이 알린다(0으로 꾸미지 않음). */
-async function listImportSources(campaignId, db = pool) {
+/** 불러올 수 있는 공고 목록(최근 순) — 이 공고 자신은 뺀다. 실패는 호출측이 알린다(0으로 꾸미지 않음).
+ *  검색어(q)가 있으면 최근 60개가 아니라 **전체 공고**에서 이름으로 찾는다(결정 519) — 띄어쓰기·대소문자는 무시하고 낱말이 모두 들어 있어야 한다. */
+async function listImportSources(campaignId, db = pool, q = '') {
+  const words = String(q || '').slice(0, 100).split(/\s+/).filter(Boolean)
+    .map(w => '%' + w.replace(/[\\%_]/g, '\\$&') + '%');
   const { rows } = await db.query(
     `SELECT id, title, status, created_at FROM recruit_campaigns
-      WHERE id <> $1 ORDER BY created_at DESC LIMIT ${IMPORT_SOURCE_LIMIT}`, [String(campaignId)]);
+      WHERE id <> $1${words.length ? ` AND REGEXP_REPLACE(COALESCE(title,''), '\\s+', '', 'g') ILIKE ALL($2::text[])` : ''}
+      ORDER BY created_at DESC LIMIT ${IMPORT_SOURCE_LIMIT}`, words.length ? [String(campaignId), words] : [String(campaignId)]);
   const joined = new Map();
   if (rows.length) {
     const parts = await db.query(_PARTICIPANTS_SQL, [rows.map(r => r.id)]);
