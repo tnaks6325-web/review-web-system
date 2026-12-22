@@ -211,7 +211,8 @@ console.log('\nE) 배선·계약');
 ok('★ 팝업이 무대를 좌우로 나눈다(단일 img 렌더 부재)',
   /<div class="rvpcols\$\{p\.showReceipt\?' hasreceipt':''\}">\$\{_rvPopCol\('cap',cur\.files,cur\.r\)\}\$\{_rvPopCol\('rev',cur\.files,cur\.r\)\}\$\{p\.showReceipt\?_rvPopCol\('receipt',cur\.files,cur\.r\):''\}<\/div>/.test(WD)
   && !/aria-label="리뷰 캡처 크게 보기"/.test(WD));
-ok('★ 패널 제목 아래에 제출현황이 붙는다', /tp3chev">∨<\/span><\/div>`\+_rvStatHtml\(\);/.test(WD));
+/* 결정 518: 화살표(∨)가 이름 바로 뒤로 옮겨 머리줄 끝은 rvsub — 검사 의미(머리줄 닫힘 직후 제출현황이 붙는다)는 그대로 */
+ok('★ 패널 제목 아래에 제출현황이 붙는다', /<span class="rvsub">[^<]*<\/span><\/div>`\+_rvStatHtml\(\);/.test(WD));
 ok('★ 패널 현영 빈 상태는 선택 행의 대상 여부를 따른다',
   /const receiptApplies=_rvReceiptApplies\(r\);[\s\S]{0,280}receiptApplies\?'미제출':'해당없음'/.test(WD));
 ok('★ 누른 장이 열린다 — 전역 인덱스를 갈래+순번으로 옮긴다', /i2\[k\]=Math\.max\(0,_rvKindFiles\(files,k\)\.findIndex/.test(WD));
