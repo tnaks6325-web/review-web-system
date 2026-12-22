@@ -5755,7 +5755,8 @@ async function _notifyBlogDecision(camp, app, text, by) {
     if (!sheetId || !camp.linked_tab_name) return;
     await require('../services/csBridge.service').postAdminNotice({
       sheetId, tabName: camp.linked_tab_name,
-      reviewerName: app.applicant_name, phone8: app.phone8, message: text, by,
+      // ★ PR #1998 리뷰(같은 뿌리) — 1:1 방은 로그인 본계정 번호로(타계정 명의로 신청한 건은 owner_phone8). 명의 번호 방은 리뷰어 문의함에 안 보인다.
+      reviewerName: app.applicant_name, phone8: app.owner_phone8 || app.phone8, message: text, by,
     });
   } catch (e) { logger.warn(`[campaign/blog-decide] 1:1 통지 실패(무해): ${e.message}`); }
 }

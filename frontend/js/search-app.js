@@ -3782,9 +3782,9 @@ function _applyBlogMemoUi(el, item) {
   el.parentNode.insertBefore(h, el.nextSibling);
 }
 
-/* ═══ 결정 512 — 블로그체험단 「받았어요」 + 빠른 포스팅 추가금 안내 ═══
+/* ═══ 결정 521 — 블로그체험단 빠른 포스팅 추가금 안내 (「받았어요」 단계 없음) ═══
    구간표가 있는 신청(서버가 `item.blogFastBonus` 를 실어 준다)만 보인다 — 구간표가 없는 공고·옛 줄은 이 칸이 없다(종전 화면 그대로).
-   · [받았어요] = 상품을 받은 날을 **서버 시각으로 한 번만** 남긴다(누르면 고칠 수 없다 → 한 번 더 묻는다). 누르기 전에는 포스팅을 제출할 수 없다(서버 409 · 아래 제출 함수도 먼저 막는다).
+   · 날짜 기준 = **구매 날짜**(승인 때 정한 날 · 서버가 `purchaseYmd` 로 준다). 구매 다음 날이 1일째 — 별도 버튼·확인창 없음. 포스팅은 언제든 낼 수 있다.
    · 문장·날짜 계산은 공용 모듈(js/blog-fast-bonus.js) 한 곳 — 서버 utils/blogFastBonus 와 가드가 글자 그대로 대조한다.
    · 오늘 날짜는 서버가 준 값(`today` · KST)만 쓴다(휴대폰 시계를 믿지 않는다). */
 function _bfbItem(item) {
@@ -3797,66 +3797,23 @@ function _bfbBoxHtml(item) {
   const sum = BF.summary(b.tiers);
   let h = '<div style="font-weight:800;font-size:.84rem;color:#9A3412;margin-bottom:4px">⚡ 빠른 포스팅 추가금</div>'
     + '<div style="font-size:.8rem;color:#7C2D12;line-height:1.55">' + escHtml(sum) + '</div>';
-  if (b.deliveredYmd) {
-    const left = BF.remaining(b.tiers, b.deliveredYmd, b.today);
-    h += '<div style="margin-top:8px;font-size:.8rem;color:#065F46;font-weight:700">✓ ' + escHtml(BF.ko(b.deliveredYmd)) + '에 상품을 받았다고 남겼어요</div>'
+  if (b.purchaseYmd) {
+    const left = BF.remaining(b.tiers, b.purchaseYmd, b.today);
+    h += '<div style="margin-top:8px;font-size:.8rem;color:#065F46;font-weight:700">구매 날짜 ' + escHtml(BF.ko(b.purchaseYmd)) + ' 기준이에요</div>'
       + '<div style="margin-top:4px;font-size:.8rem;color:#7C2D12;line-height:1.6">'
       + (left.length ? left.map(escHtml).join("<br>") : "추가금 기한이 지났어요 — 지금 올려도 원고료는 그대로 받아요")
       + '</div>';
-  } else if (b.confirming) {
-    h += '<div style="margin-top:8px;font-size:.8rem;color:#7C2D12;line-height:1.6">정말 상품을 받으셨나요?<br>누르면 <b>오늘(' + escHtml(BF.ko(b.today)) + ')</b>이 받은 날로 남고, 나중에 고칠 수 없어요.</div>'
-      + '<div style="display:flex;gap:8px;margin-top:8px">'
-      + '<button type="button" id="bfbYes" onclick="_bfbPress()" style="flex:1;padding:9px 10px;border:0;border-radius:8px;background:#EA580C;color:#fff;font-weight:800;font-size:.84rem">네, 받았어요</button>'
-      + '<button type="button" id="bfbNo" onclick="_bfbAsk(false)" style="flex:1;padding:9px 10px;border:1px solid #FDBA74;border-radius:8px;background:#fff;color:#9A3412;font-weight:700;font-size:.84rem">아직이에요</button>'
-      + '</div>';
-  } else {
-    h += '<div style="margin-top:8px;font-size:.8rem;color:#7C2D12;line-height:1.6">상품을 받으면 아래 <b>[받았어요]</b>를 눌러 주세요. 누른 날 다음 날부터 날짜를 세요.<br>누르기 전에는 포스팅을 제출할 수 없어요.</div>'
-      + '<button type="button" id="bfbBtn" onclick="_bfbAsk(true)" style="width:100%;margin-top:8px;padding:10px 12px;border:0;border-radius:8px;background:#EA580C;color:#fff;font-weight:800;font-size:.9rem">받았어요</button>';
   }
-  h += '<div id="bfbErr" role="alert" style="margin-top:6px;font-size:.78rem;color:#DC2626;font-weight:700"></div>';
   return h;
 }
 function _bfbBox(item) {
   const box = document.createElement("div");
   box.id = "bfbBox";
   box.style.cssText = "margin:0 0 12px;padding:12px 14px;border-radius:10px;background:#FFF7ED;border:1px solid #FED7AA;text-align:left";
-  window._bfbItemRef = item;
   box.innerHTML = _bfbBoxHtml(item);
   return box;
 }
-function _bfbRefresh(item) {
-  const box = document.getElementById("bfbBox");
-  if (box && _bfbItem(item)) box.innerHTML = _bfbBoxHtml(item);
-}
-function _bfbAsk(on) {
-  const item = window._bfbItemRef;
-  if (!_bfbItem(item)) return;
-  item.blogFastBonus.confirming = !!on;
-  _bfbRefresh(item);
-}
-let _bfbBusy = false;
-async function _bfbPress() {
-  const item = window._bfbItemRef;
-  if (!_bfbItem(item) || _bfbBusy) return;
-  _bfbBusy = true;
-  const yes = document.getElementById("bfbYes"); if (yes) { yes.disabled = true; yes.textContent = "남기는 중…"; }
-  try {
-    const r = await _ofPostJson("/api/submit/blog-delivered", { sheetId: item.sheetId, tabName: item.tabName, rowIndex: item.rowIndex }, 20000);
-    const d = r.data;
-    if (d && d.ok && d.deliveredYmd) {
-      item.blogFastBonus.deliveredAt = d.deliveredAt || "";
-      item.blogFastBonus.deliveredYmd = d.deliveredYmd;
-      item.blogFastBonus.confirming = false;
-      _bfbRefresh(item);
-      showToast("받은 날을 남겼어요", "success");
-      return;
-    }
-    item.blogFastBonus.confirming = false;
-    _bfbRefresh(item);
-    const err = document.getElementById("bfbErr");
-    if (err) err.textContent = r.error || (d && d.error) || "받은 날을 남기지 못했어요. 잠시 후 다시 눌러 주세요.";
-  } finally { _bfbBusy = false; }
-}
+
 
 function _renderMultiImageSlots(items) {
   const step2Pane = document.getElementById("step2");
@@ -3952,7 +3909,7 @@ function _renderCaptureSlots(item, slots, paneCard) {
   const wrap = document.createElement("div");
   wrap.id = "csSlotsWrap";
   wrap.style.marginBottom = "14px";
-  if (typeof _bfbItem === "function" && _bfbItem(item)) wrap.appendChild(_bfbBox(item));   // ★ 결정 512 — 블로그 빠른 포스팅 추가금 안내 + [받았어요] (구간표가 있는 신청만)
+  if (typeof _bfbItem === "function" && _bfbItem(item)) wrap.appendChild(_bfbBox(item));   // ★ 결정 521 — 블로그 빠른 포스팅 추가금 안내(구매 날짜 기준 · 구간표가 있는 신청만)
 
   let reviewIndex = 0;
   let receiptIndex = 0;
@@ -5272,13 +5229,6 @@ async function _submitReviewSlots(item) {
     return;
   }
 
-  /* ★ 결정 512 — 구간표가 있는 블로그 신청은 [받았어요]를 누르기 전에 포스팅을 낼 수 없다(서버도 409 로 막는다 — 여기서 먼저 알려 첨부를 올리기 전에 끝낸다). */
-  if (typeof _bfbItem === "function" && _bfbItem(item) && !item.blogFastBonus.deliveredYmd) {
-    showToast("먼저 [받았어요]를 눌러 주세요. 상품을 받은 날을 남긴 뒤에 포스팅을 제출할 수 있어요.", "warning");
-    try { const bx = document.getElementById("bfbBox"); if (bx && typeof bx.scrollIntoView === "function") bx.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (_) {}
-    return;
-  }
-
   const btn = slotSubmitTrigger === "reviewThenReceipt"
     ? document.getElementById("btnToReceipt")
     : (S.receiptStepMode && S.step === 3)
@@ -5488,10 +5438,6 @@ async function _submitReviewSlots(item) {
     }
     hideLoading();
 
-    if (result && result.code === "blog_delivery_required" && typeof _bfbItem === "function" && _bfbItem(item)) {   // ★ 결정 512 — 서버가 「받았어요 먼저」로 돌려보냈다: 안내 칸을 다시 그려 버튼을 보인다(올린 첨부·입력은 그대로)
-      item.blogFastBonus.deliveredAt = null; item.blogFastBonus.deliveredYmd = null; item.blogFastBonus.confirming = false;
-      _bfbRefresh(item);
-    }
     if (!result || (!result.success && !result.ok)) {
       throw _rvFailErr(result, "제출 기록을 남기지 못했어요. 잠시 후 다시 눌러 주세요.");
     }

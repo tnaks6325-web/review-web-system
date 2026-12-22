@@ -1,9 +1,9 @@
 /* ══════════════════════════════════════════════════════════════
-   블로그체험단 「빠른 포스팅 추가금」 리뷰어 화면 문구 (결정 512)
+   블로그체험단 「빠른 포스팅 추가금」 리뷰어 화면 문구 (결정 512 → 521: 「받았어요」 없음 · 구매 날짜 기준)
 
    서버 `utils/blogFastBonus.js` 의 문구·날짜 계산 사본이다 — **사본을 따로 고치지 않는다**.
    회귀가드(blogFastBonusUtils.test.js)가 이 파일을 vm 으로 실행해 서버와 전 조합(구간·날짜·경계)을 글자 그대로 대조한다.
-   · 날 세기: 받은 날 다음 날이 1일째 — 「3일 안」 = 받은 날 + 3일 밤 12시까지
+   · 날 세기: 구매 날짜 다음 날이 1일째 — 「3일 안」 = 구매 날짜 + 3일 밤 12시까지
    · 모든 날짜는 'YYYY-MM-DD'(KST) 글자로만 다룬다(JS Date 의 지역 시간대 getter 를 쓰지 않는다)
    ══════════════════════════════════════════════════════════════ */
 (function (root) {
@@ -52,23 +52,23 @@
     return out;
   }
 
-  /** 「받은 다음 날부터 3일 안에 포스팅하면 +20,000원, 5일 안이면 +10,000원」 — 구간이 없으면 빈 글자 */
+  /** 「구매 다음 날부터 3일 안에 포스팅하면 +20,000원, 5일 안이면 +10,000원」 — 구간이 없으면 빈 글자 */
   function summary(tiers) {
     var ts = clean(tiers);
     if (!ts.length) return '';
     return ts.map(function (t, i) {
       return i === 0
-        ? '받은 다음 날부터 ' + t.withinDays + '일 안에 포스팅하면 +' + won(t.amount) + '원'
+        ? '구매 다음 날부터 ' + t.withinDays + '일 안에 포스팅하면 +' + won(t.amount) + '원'
         : t.withinDays + '일 안이면 +' + won(t.amount) + '원';
     }).join(', ');
   }
 
-  /** 받았어요를 누른 뒤의 남은 기한 줄들 — 오늘(서버 KST) 기준 아직 안 지난 구간만. 「12월 4일(금)까지 올리면 +20,000원」 */
-  function remaining(tiers, deliveredYmd, todayYmd) {
+  /** 구매 날짜 기준 남은 기한 줄들 — 오늘(서버 KST) 기준 아직 안 지난 구간만. 「12월 4일(금)까지 올리면 +20,000원」 */
+  function remaining(tiers, purchaseYmd, todayYmd) {
     var ts = clean(tiers), out = [];
-    if (!deliveredYmd) return out;
+    if (!purchaseYmd) return out;
     for (var i = 0; i < ts.length; i++) {
-      var dl = addDays(deliveredYmd, ts[i].withinDays);
+      var dl = addDays(purchaseYmd, ts[i].withinDays);
       if (!dl) continue;
       var left = daysBetween(todayYmd, dl);
       if (left === null || left < 0) continue;
@@ -79,7 +79,7 @@
 
   /* ── 「+α」 표시 (사용자 확정 2026-12-21 ④) ─────────────────────────────────────────────
      블로거에게 원고료(리뷰비) 금액이 보이는 곳에서, **빠른 포스팅 추가금 조건(구간표)이 있는 공고에만** 금액 옆에 강조색으로 붙인다.
-     · 표시일 뿐이다 — 합계 숫자는 바꾸지 않고, 약속 금액(구간표의 숫자)은 적지 않는다(받은 날·포스팅 날에 따라 달라지므로 「+α」).
+     · 표시일 뿐이다 — 합계 숫자는 바꾸지 않고, 약속 금액(구간표의 숫자)은 적지 않는다(구매 날짜·포스팅 날에 따라 달라지므로 「+α」).
      · 색 = 리뷰어 화면에 이미 쓰는 주황 글자색(#B45309 — 「리뷰 미제출」 같은 표지) · 흰 바탕/옅은 초록(리뷰비 배지)/옅은 주황 위에서 대비 4.5:1 이상.
      · 구간표를 못 읽으면(옛 서버·깨진 값) 그리지 않는다(hasTiers=false). */
   var ALPHA_COLOR = '#B45309';

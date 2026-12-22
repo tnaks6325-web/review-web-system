@@ -1,5 +1,5 @@
 /**
- * blogFastBonusUtils.test.js — 블로그체험단 2단계(결정 512): 구간표 검증·날 세기·문구 **서버 단일 출처 + 화면 사본 전 조합 대조** + 공고 저장 서비스
+ * blogFastBonusUtils.test.js — 블로그체험단 2단계(결정 512) → 5단계(결정 521: 「받았어요」 없음 · 구매 날짜 기준): 구간표 검증·날 세기·문구 **서버 단일 출처 + 화면 사본 전 조합 대조** + 공고 저장 서비스
  * 실행: node tests/blogFastBonusUtils.test.js
  *
  *  §1 서버 순수 함수(utils/blogFastBonus) — 검증 규칙(일수 1~30 정수·증가·금액 0~200000 정수·최대 5단계) · 저장값 읽기 · 날 세기 · 문구
@@ -49,7 +49,7 @@ ok('kstYmd: UTC 15:00 = KST 다음 날 0시', U.kstYmd(new Date('2026-12-01T14:5
 ok('kstYmd: 못 읽는 값 = null', U.kstYmd('') === null && U.kstYmd(null) === null && U.kstYmd('엉터리') === null);
 ok('addDaysYmd', U.addDaysYmd('2026-12-01', 3) === '2026-12-04' && U.addDaysYmd('2026-12-30', 3) === '2027-01-02');
 
-// 서버 전 조합: 받은 날 × 포스팅 날(0~35일) × 구간표 3종 — 규칙(KST 날짜 차이 ≤ N, 가장 큰 금액)을 **독립 구현**으로 대조
+// 서버 전 조합: 구매 날짜 × 포스팅 날(0~35일) × 구간표 3종 — 규칙(KST 날짜 차이 ≤ N, 가장 큰 금액)을 **독립 구현**으로 대조
 const TABLES = [[{ withinDays: 3, amount: 20000 }, { withinDays: 5, amount: 10000 }], [{ withinDays: 1, amount: 100 }], [{ withinDays: 2, amount: 5000 }, { withinDays: 4, amount: 8000 }, { withinDays: 30, amount: 1 }]];
 let combos = 0;
 for (const tiers of TABLES) {
@@ -59,7 +59,7 @@ for (const tiers of TABLES) {
       const kd = new Date(d.getTime() + 9 * 3600000), kp = new Date(p.getTime() + 9 * 3600000);
       const diff = Math.round((Date.UTC(kp.getUTCFullYear(), kp.getUTCMonth(), kp.getUTCDate()) - Date.UTC(kd.getUTCFullYear(), kd.getUTCMonth(), kd.getUTCDate())) / 86400000);
       const want = Math.max(0, ...tiers.filter(t => diff <= t.withinDays).map(t => t.amount));
-      const got = U.evaluateBonus({ tiers, deliveredAt: d, postedAt: p });
+      const got = U.evaluateBonus({ tiers, purchaseYmd: U.kstYmd(d), postedAt: p });   // 결정 521 — 기준일 = 구매 날짜(KST 날짜)
       assert.strictEqual(got.bonus, want, `조합 불일치 tiers=${J(tiers)} start=${d.toISOString()} +${add}h diff=${diff}`);
       combos++;
     }
@@ -67,11 +67,28 @@ for (const tiers of TABLES) {
 }
 ok(`★ 날 세기 전 조합 ${combos}개가 독립 구현과 같다(KST 날짜 차이 ≤ N · 가장 큰 금액)`, combos > 500);
 
-ok('문구: 구간 2단계', U.tierSummaryKo([{ withinDays: 3, amount: 20000 }, { withinDays: 5, amount: 10000 }]) === '받은 다음 날부터 3일 안에 포스팅하면 +20,000원, 5일 안이면 +10,000원');
-ok('문구: 구간 1단계 · 없음', U.tierSummaryKo([{ withinDays: 2, amount: 3000 }]) === '받은 다음 날부터 2일 안에 포스팅하면 +3,000원' && U.tierSummaryKo([]) === '');
-ok('남은 기한 문구(12/1 받음 → 12월 4일(금)까지 올리면 +20,000원)', J(U.remainingLinesKo([{ withinDays: 3, amount: 20000 }, { withinDays: 5, amount: 10000 }], '2026-12-01', '2026-12-02')) === J(['12월 4일(금)까지 올리면 +20,000원', '12월 6일(일)까지 올리면 +10,000원']));
+// 결정 521 — 기준일 단일 출처(purchaseYmdOf) · 기한 전날(eveYmd) · 구매 날짜를 모르면 0원으로 접지 않고 보류 사유
+ok('★ purchaseYmdOf: 승인 때 정한 날이 우선 · 없으면 구매양식 제출일 KST · 둘 다 모르면 null', J(U.purchaseYmdOf({ assignedYmd: '2026-12-24', submittedAt: '2026-12-20T01:00:00Z' })) === J({ ymd: '2026-12-24', source: 'assigned' })
+  && J(U.purchaseYmdOf({ assignedYmd: '', submittedAt: '2026-12-23T15:00:00Z' })) === J({ ymd: '2026-12-24', source: 'submitted' })
+  && U.purchaseYmdOf({ assignedYmd: '', submittedAt: null }).ymd === null && U.purchaseYmdOf({ assignedYmd: '2026-02-30', submittedAt: null }).ymd === null && U.purchaseYmdOf().ymd === null);
+{ const T = [{ withinDays: 3, amount: 20000 }, { withinDays: 5, amount: 10000 }];
+  const miss = U.evaluateBonus({ tiers: T, purchaseYmd: null, postedAt: new Date('2026-12-26T01:00:00Z') });
+  ok('★ 구매 날짜를 모르면 0원으로 접지 않고 blog_purchase_missing(보류)', miss.bonus === 0 && J(miss.issues) === J(['blog_purchase_missing']));
+  ok('포스팅 시각을 모르면 blog_posted_missing · 포스팅이 구매 날짜보다 앞서면 blog_dates_inverted',
+    J(U.evaluateBonus({ tiers: T, purchaseYmd: '2026-12-24', postedAt: null }).issues) === J(['blog_posted_missing']) && J(U.evaluateBonus({ tiers: T, purchaseYmd: '2026-12-24', postedAt: new Date('2026-12-23T10:00:00Z') }).issues) === J(['blog_dates_inverted']));
+  ok('★★ 구매 다음 날이 1일째: 12/24 구매 → 12/27 23:59:59 KST 까지 3일 안(20,000) · 12/28 0시부터 5일 안(10,000) · 12/29 24시 지나면 0',
+    U.evaluateBonus({ tiers: T, purchaseYmd: '2026-12-24', postedAt: new Date('2026-12-27T14:59:59Z') }).bonus === 20000
+    && U.evaluateBonus({ tiers: T, purchaseYmd: '2026-12-24', postedAt: new Date('2026-12-27T15:00:00Z') }).bonus === 10000
+    && U.evaluateBonus({ tiers: T, purchaseYmd: '2026-12-24', postedAt: new Date('2026-12-29T14:59:59Z') }).bonus === 10000
+    && U.evaluateBonus({ tiers: T, purchaseYmd: '2026-12-24', postedAt: new Date('2026-12-29T15:00:00Z') }).bonus === 0);
+  ok('구매한 날 당일 포스팅(0일)도 가장 빠른 구간', U.evaluateBonus({ tiers: T, purchaseYmd: '2026-12-24', postedAt: new Date('2026-12-24T03:00:00Z') }).bonus === 20000);
+  ok('기한 전날(eveYmd) = 구매 날짜 + 일수 − 1 (12/24 구매 · 3일 → 12/26 · 1일 → 구매 당일)', U.eveYmd('2026-12-24', 3) === '2026-12-26' && U.eveYmd('2026-12-24', 1) === '2026-12-24' && U.eveYmd('2026-12-30', 5) === '2027-01-03' && U.eveYmd('x', 3) === null); }
+
+ok('문구: 구간 2단계', U.tierSummaryKo([{ withinDays: 3, amount: 20000 }, { withinDays: 5, amount: 10000 }]) === '구매 다음 날부터 3일 안에 포스팅하면 +20,000원, 5일 안이면 +10,000원');
+ok('문구: 구간 1단계 · 없음', U.tierSummaryKo([{ withinDays: 2, amount: 3000 }]) === '구매 다음 날부터 2일 안에 포스팅하면 +3,000원' && U.tierSummaryKo([]) === '');
+ok('남은 기한 문구(12/1 구매 → 12월 4일(금)까지 올리면 +20,000원)', J(U.remainingLinesKo([{ withinDays: 3, amount: 20000 }, { withinDays: 5, amount: 10000 }], '2026-12-01', '2026-12-02')) === J(['12월 4일(금)까지 올리면 +20,000원', '12월 6일(일)까지 올리면 +10,000원']));
 ok('남은 기한: 기한 당일 23:59:59 까지 보인다 · 다음 날부터 사라진다', U.remainingLinesKo([{ withinDays: 3, amount: 20000 }], '2026-12-01', '2026-12-04').length === 1 && U.remainingLinesKo([{ withinDays: 3, amount: 20000 }], '2026-12-01', '2026-12-05').length === 0);
-ok('모집 안내문 한 줄 / 비면 빈 글자', U.noticeLineKo([{ withinDays: 3, amount: 20000 }]) === '빠른 포스팅 추가금: 받은 다음 날부터 3일 안에 포스팅하면 +20,000원 (원고료와 함께 한 번에 입금)' && U.noticeLineKo([]) === '');
+ok('모집 안내문 한 줄 / 비면 빈 글자', U.noticeLineKo([{ withinDays: 3, amount: 20000 }]) === '빠른 포스팅 추가금: 구매 다음 날부터 3일 안에 포스팅하면 +20,000원 (원고료와 함께 한 번에 입금)' && U.noticeLineKo([]) === '');
 ok('입금관리 칩 문구', U.bonusChipKo(20000, 3) === '빠른 포스팅 +20,000원(3일 안)' && U.bonusChipKo(0, null) === '');
 
 console.log('\n§2 화면 사본 대조');

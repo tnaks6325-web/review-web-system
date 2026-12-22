@@ -6257,7 +6257,7 @@ function rfBfbAdd(d) {
   if (wrap.children.length >= RF_BFB_MAX_TIERS) { const e = document.getElementById("rf_bfb_err"); if (e) e.textContent = "빠른 포스팅 추가금은 최대 " + RF_BFB_MAX_TIERS + "차까지 둘 수 있어요."; return; }
   const row = document.createElement("div");
   row.className = "rf-bfb-row";
-  row.innerHTML = '<b class="rf-bfb-no"></b><span>받은 다음 날부터</span>'
+  row.innerHTML = '<b class="rf-bfb-no"></b><span>구매 다음 날부터</span>'
     + '<input type="number" class="rform-input rf-bfb-days" min="1" max="30" step="1" placeholder="3" aria-label="며칠 안에" oninput="rfBfbTouch()">'
     + '<span>일 안에 포스팅하면 +</span>'
     + '<input type="number" class="rform-input rf-bfb-amt" min="0" max="200000" step="100" placeholder="20000" aria-label="추가금(원)" oninput="rfBfbTouch()">'
@@ -6308,7 +6308,7 @@ function _rfBfbNoticeLine(tiers) {
   const r = _rfBfbNormalize(Array.isArray(tiers) ? tiers : []);
   if (!r.ok || !r.tiers.length) return "";
   const parts = r.tiers.map((t, i) => (i === 0
-    ? "받은 다음 날부터 " + t.withinDays + "일 안에 포스팅하면 +" + t.amount.toLocaleString("ko-KR") + "원"
+    ? "구매 다음 날부터 " + t.withinDays + "일 안에 포스팅하면 +" + t.amount.toLocaleString("ko-KR") + "원"
     : t.withinDays + "일 안이면 +" + t.amount.toLocaleString("ko-KR") + "원"));
   return "빠른 포스팅 추가금: " + parts.join(", ") + " (원고료와 함께 한 번에 입금)";
 }

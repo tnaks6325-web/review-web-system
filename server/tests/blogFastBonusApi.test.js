@@ -1,8 +1,8 @@
 /**
- * blogFastBonusApi.test.js — 블로그체험단 2단계(결정 512): 「받았어요」 API · 구매평 캡처 칸 · 작업표 「배송완료일」 칸
+ * blogFastBonusApi.test.js — 블로그체험단 2단계(결정 512) → 5단계(결정 521): (옛) 「받았어요」 API 는 무해하게만 · 구매평 캡처 칸 · 작업표 「배송완료일」 칸
  * 실행: node tests/blogFastBonusApi.test.js
  *
- *  §1 POST /api/submit/blog-delivered — 로그인·소유·블로그·마감·상태별 거절(쓰기 0) · 첫 누름만 작업표 칸을 쓴다 · 본문 날짜는 읽지 않는다
+ *  §1 POST /api/submit/blog-delivered(옛 화면 호환) — 로그인·소유·블로그·마감 거절(쓰기 0) · 그 밖은 항상 성공(판정에 안 쓴다 · 구버전 화면이 막다른 길에 서지 않는다) · 본문 날짜는 읽지 않는다
  *  §2 구매평 캡처 칸(captureSlots.withBlogSlots) — 블로그만 붙는다 · 비블로그는 받은 그대로(참조까지)
  *  §3 작업표 「배송완료일」 칸 — 이름 판정 · 블로그 필수 머리 · 리뷰제출 열 오탐 방지
  *  §4 배선(소스 고정) — 검색 응답이 블로그 줄에만 안내를 싣는다 · 신청 박제 · 구매양식 확정 이관
@@ -73,17 +73,16 @@ console.log('\n§1 받았어요 API');
   r = await call({ rowOrder: ROW(), finished: true }, BODY);
   ok('마감된 작업 = 409 · 쓰기 0', r.res.code === 409 && r.res.body.code === 'REVIEW_TARGET_ARCHIVED' && !wrote(r.queries));
   r = await call({ rowOrder: null }, BODY);
-  ok('★ 구매양식 확정 전(주문 연결 없음) = 409 blog_not_purchased · 쓰기 0', r.res.code === 409 && r.res.body.code === 'blog_not_purchased' && !wrote(r.queries));
+  ok('★ 결정 521: 구매양식 확정 전(주문 연결 없음)도 구버전 화면에는 성공으로 답한다(저장 0 · 막다른 길 없음)', r.res.code === 200 && r.res.body.ok === true && !wrote(r.queries), r.res.body);
   r = await call({ rowOrder: ROW({ snap: null }) }, BODY);
-  ok('구간표 없는 줄 = 409 blog_no_fast_bonus · 쓰기 0', r.res.code === 409 && r.res.body.code === 'blog_no_fast_bonus' && !wrote(r.queries));
+  ok('구간표 없는 줄도 성공(409 아님) — 구버전 화면이 안내 상자에서 멈추지 않는다', r.res.code === 200 && r.res.body.ok === true);
   r = await call({ rowOrder: ROW({ postedAt: new Date() }) }, BODY);
-  ok('★ 이미 포스팅한 줄 = 409 blog_already_posted · 쓰기 0', r.res.code === 409 && r.res.body.code === 'blog_already_posted' && !wrote(r.queries));
-  ok('거절 응답은 retryable:false 와 reason 을 싣는다(화면이 사유로 갈린다)', r.res.body.retryable === false && r.res.body.reason === 'blog_already_posted');
+  ok('★ 이미 포스팅한 줄도 성공 응답이지만 쓰기 0(받은 날은 판정에 안 쓴다)', r.res.code === 200 && r.res.body.ok === true && !wrote(r.queries));
   r = await call({ rowOrder: ROW() }, { ...BODY, deliveredAt: '2020-01-01', deliveredYmd: '2020-01-01', blog_delivered_at: '2020-01-01' });
   ok('★★★ 성공: 서버 시각 한 번 · 응답에 날짜(KST) · 본문의 날짜는 읽지 않는다(쿼리 파라미터에 본문 날짜 0)',
     r.res.code === 200 && r.res.body.ok === true && r.res.body.already === false && r.res.body.deliveredYmd === '2026-12-01' && wrote(r.queries)
     && !r.queries.some(q => (q.params || []).some(p => String(p).includes('2020'))), r.res.body);
-  ok('★ 첫 누름이면 작업표 「배송완료일」 칸을 한 번 쓴다(날짜 = 2026-12-01 · by review-delivered)', r.writes.length === 1 && r.writes[0].date === '2026-12-01' && r.writes[0].by === 'review-delivered' && r.writes[0].rowIndex === 7);
+  ok('첫 누름이면 (옛) 작업표 「배송완료일」 칸을 한 번 쓴다(표시 전용 · 날짜 = 2026-12-01 · by review-delivered)', r.writes.length === 1 && r.writes[0].date === '2026-12-01' && r.writes[0].by === 'review-delivered' && r.writes[0].rowIndex === 7);
   r = await call({ rowOrder: ROW({ deliveredAt: new Date('2026-12-01T10:00:00+09:00') }) }, BODY);
   ok('★★★ 두 번째 누름 = already:true · 같은 시각 · 쓰기 0 · 작업표 칸도 다시 안 쓴다', r.res.code === 200 && r.res.body.already === true && !wrote(r.queries) && r.writes.length === 0);
   r = await call({ rowOrder: ROW(), sheetWrite: async () => ({ handled: true, ok: false, reason: 'no_delivered_date_column' }) }, BODY);
@@ -138,8 +137,9 @@ console.log('\n§4 배선(소스 고정)');
   const hold = read('services/campaignHold.service.js');
   ok('★ 구매양식 확정: 신청의 구간표를 주문으로 COALESCE 이관(이미 있는 값은 안 덮는다)', /blog_fast_bonus_snapshot = COALESCE\(os\.blog_fast_bonus_snapshot, ca\.blog_fast_bonus_snapshot\)/.test(hold));
   const sub = read('routes/submit.routes.js');
-  ok('★ 포스팅 제출 게이트가 캡처 확인보다 먼저(받았어요 전 = 첨부 검사 전에 거절)', sub.indexOf('blogDelivery.postingGate') > 0 && sub.indexOf('blogDelivery.postingGate') < sub.indexOf('blog_purchase_review_required'));
-  ok('포스팅 시각은 완료 트랜잭션 안(completionClient)에서 새긴다', /stampPostedInTx\(completionClient,/.test(sub));
+  ok('★★ 결정 521: 「받았어요 먼저」 게이트가 없다 — 구간표가 있어도 블로거는 언제든 포스팅을 낸다(postingGate·blog_delivery_required 폐지)', (() => { const code = t => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''); return !/postingGate|blog_delivery_required|blog_delivery_check_failed/.test(code(sub)) && !/postingGate/.test(code(read('services/blogDelivery.service.js'))); })());
+  ok('★ 직원 토큰 제출(/api/submit/review)은 쓰기 전에 실제 등록 일시를 거른다(resolveStaffPostedAt · 구간표 있으면 필수) · 블로거 본인은 안 거른다', /_isBlog && !reviewerSession\) \{\s*try \{\s*const _rp = await blogDelivery\.resolveStaffPostedAt/.test(sub) && sub.indexOf('blogDelivery.resolveStaffPostedAt') < sub.indexOf('blog_purchase_review_required'));
+  ok('포스팅 시각은 완료 트랜잭션 안(completionClient)에서 새긴다(직원 대행이면 실제 등록 일시)', /stampPostedInTx\(completionClient, \{ sheetId, tabName, rowIndex \}, \{ byStaff: !reviewerSession, postedAt: _staffPostedAt \}\)/.test(sub));
 }
 console.log(`\n✅ blogFastBonusApi — 통과 ${passed}`);
 })().catch(e => { console.error('\n❌', e && e.stack || e); process.exit(1); });

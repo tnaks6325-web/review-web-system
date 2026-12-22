@@ -1492,13 +1492,23 @@ router.post('/workdesk/review-close', authMiddleware, internalMiddleware, async 
 });
 router.post('/workdesk/manual-review-submit', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
-    const { sheetId, tabName, rowId, fileIds, postUrl } = req.body || {};
+    const { sheetId, tabName, rowId, fileIds, postUrl, postedAt } = req.body || {};
     if (!sheetId || !tabName || !rowId || !Array.isArray(fileIds)) {
       return res.status(400).json({ ok: false, error: 'sheetId, tabName, rowId, fileIds 필수' });
     }
     // 결정 517 — 블로그 줄의 포스팅 주소(선택 · 문자열일 때만 넘긴다 — 옛 화면은 안 보낸다 = 종전). 블로그가 아니면 서비스가 읽지 않는다.
-    const out = await svc.manualWorkdeskReviewSubmit({ sheetId, tabName, rowId, fileIds, ...(typeof postUrl === 'string' ? { postUrl } : {}), by: _by(req) });
+    const out = await svc.manualWorkdeskReviewSubmit({ sheetId, tabName, rowId, fileIds, ...(typeof postUrl === 'string' ? { postUrl } : {}), ...(typeof postedAt === 'string' ? { postedAt } : {}), by: _by(req) });
     res.status(out.ok ? 200 : (out.error === 'already_submitted' ? 409 : 400)).json(out);
+  } catch (err) { next(err); }
+});
+/* ★ 결정 521 — 직원 대행 제출의 「일시 읽기」: 직원이 넣은 포스팅 주소의 **공개 게시물 한 건**을 서버가 한 번 읽어 등록 일시를 돌려준다(읽기 전용 · 저장 0).
+   읽지 못하면 200 + ok:false + 사유 문장(직원이 직접 입력 — 막다른 길 아님). 남용 방지(시간 제한 · 분당 상한 · 같은 주소 60초 캐시)는 서비스가 맡는다. */
+router.post('/workdesk/blog-post-time', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const { postUrl } = req.body || {};
+    if (typeof postUrl !== 'string' || !postUrl.trim()) return res.status(400).json({ ok: false, reason: 'bad_url', error: '포스팅 주소를 먼저 넣어 주세요.' });
+    const out = await require('../services/blogPostTime.service').readPostTime(postUrl, { by: _by(req) });
+    res.json(out);
   } catch (err) { next(err); }
 });
 /* 작업보드 [🛒 구매캡처 교체] (사용자 확정 2026-09-30) — 내부 직원(AE 포함)만, 광고주 차단.
