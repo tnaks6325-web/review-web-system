@@ -180,7 +180,7 @@ async function batchItems(batchIds, db = pool) {
 
 
 /* ══ 케이뱅크 미리 보내기 피드 (결정 452) ══════════════════════════════════════════════════
- * works[] = 작업오더(시작일 ≥ WORKS_FROM)별 계획 금액·은행·마감·남은 줄. 인트라넷이 받아 「오늘 보낼 돈」·상계를 계산한다.
+ * works[] = 작업오더(시작일 ≥ WORKS_FROM)별 계획 금액·은행·마감·남은 줄. 인트라넷이 받아 「보내야할 돈」·상계를 계산한다.
  *  · 은행 = payment.service.resolveWorkBank(입금관리와 같은 함수 · 공고 → 탭 → 물건비 자동판정) · 업체입금은 'advertiser'
  *  · planned_product = work_orders.pay_amount(= 작업 **합계** — workOrderPayAmounts.js 가 못 박은 정의). 제품비를 업체가 보내는 작업(제품비 업체)·
  *    Q&A·영수증리뷰는 우리가 제품비를 보내지 않으므로 0. 예약리뷰는 결제금액 규칙이 줄마다 달라 합계 그대로 둔다(상계가 맞춘다).

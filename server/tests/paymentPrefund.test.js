@@ -6,7 +6,7 @@
  *   §2 막힘(401/403)·오류·모양 다름·숫자가 아닌 칸·연결 실패 = ok:false (0 으로 꾸미지 않는다) · 모르는 상태 줄은 버린다
  *   §3 1분 캐시 · force 는 다시 부른다 · 실패는 캐시하지 않는다
  *   §4 라우트 = 입금관리와 같은 권한(admin/master) · 읽기 전용(GET 하나뿐) · 입금관리를 열 때 부른다
- *   §5 화면 — 오늘 보낼 돈(읽기 전용 · 「보내기는 대표님이 인트라넷에서」) · 못 받으면 「받지 못했습니다 + 다시 받기」(0 아님) · 0 은 실제 0 일 때만
+ *   §5 화면 — 보내야할 돈(읽기 전용 · 「보내기는 대표님이 인트라넷에서」) · 못 받으면 「받지 못했습니다 + 다시 받기」(0 아님) · 0 은 실제 0 일 때만
  *   §6 작업별 남은 돈 — 새 방식 작업만 문구가 붙고 예전 방식·목록에 없는 작업은 아무것도 더하지 않는다 · 확인창 문구 · 「케이뱅크로」
  *   §8 (결정 452 · 2026-12-04 오후) 입금 대기 정규화 · 만들기/취소는 검증 뒤 인트라넷에 전달만(저장 0) · 오류 상태·문장 보존 · 연결 실패/키 문제 502 · 성공하면 캐시 비움
  *   §7 금지 UI — ↗ 아이콘·이니셜 아바타·체크박스 없음 · 이 화면의 쓰기 호출은 입금 대기 만들기·취소 두 주소뿐
@@ -452,9 +452,9 @@ function freshSvc() {
   };
   const html1 = st => { const c = mkCtx(st); vm.runInContext('this.out = _pmPrefundHtml();', c); return c.out; };
 
-  await ta('§5 화면 — 오늘 보낼 돈 · 이미 보낸 돈 · 읽기 전용 안내(보내기는 대표님이 인트라넷에서)', async () => {
+  await ta('§5 화면 — 보내야할 돈 · 이미 보낸 돈 · 읽기 전용 안내(보내기는 대표님이 인트라넷에서)', async () => {
     const out = html1(OK);
-    assert.match(out, /오늘 보낼 돈<\/div><div class="v ">2,780,000원/);
+    assert.match(out, /보내야할 돈<\/div><div class="v ">2,780,000원/);
     assert.match(out, /새 작업 2개 3,000,000원 · 끝난 작업 정산 1건 −120,000원 · 직접 추가 −100,000원/, '빼는 돈은 −로');
     assert.match(out, /오늘 이미 보낸 돈<\/div><div class="v ">5,400,000원/);
     assert.match(out, /보내기는 대표님이 인트라넷\(계좌관리 › 리뷰 페이백\)에서 합니다\. 이 화면은 보기만 합니다/);
@@ -473,7 +473,7 @@ function freshSvc() {
     assert.match(html1(null), /받는 중/);
     // 정상 응답의 0 은 실제 0 이다
     const zero = html1({ ...OK, today: { total: 0, new_works_total: 0, new_works_count: 0, settle_total: 0, settle_count: 0, manual_total: 0, sent_today: 0 }, works: [] });
-    assert.match(zero, /오늘 보낼 돈<\/div><div class="v ">0원/);
+    assert.match(zero, /보내야할 돈<\/div><div class="v ">0원/);
     assert.match(zero, /직접 추가 0원/);
   });
 
@@ -591,9 +591,9 @@ function freshSvc() {
     assert.match(call(OK, '_pmPreLeakText({ expected: 7000000, balance: 6990000, balance_at: null, gap: -10000, external_free: { amount: 20000, count: 2 } })'), /차이 −1만 원.*리뷰웹 밖 작업\(미리 보낸 돈 없이\) 2만 원/);
     assert.equal(call(OK, '_pmPreLeakText(null)'), '', '모르면 줄을 그리지 않는다');
   });
-  await ta('§5 목록 (f) todayItems 가 빈 목록 → 「오늘 보낼 돈이 없습니다」(null 과 구분)', async () => {
+  await ta('§5 목록 (f) todayItems 가 빈 목록 → 「보내야할 돈이 없습니다」(null 과 구분)', async () => {
     const out = html1({ ...LIST_ST, todayItems: [], proposals: [], tomorrowItems: null });
-    assert.match(out, /오늘 보낼 돈이 없습니다/);
+    assert.match(out, /보내야할 돈이 없습니다/);
     assert.match(out, /오늘 보낼 작업 0개/);
     assert.doesNotMatch(out, /아직 미리 보내지 않은 작업/);
   });
