@@ -387,6 +387,7 @@
       if (seq !== S.seq || n !== o.n) return;             // 창이 바뀌었거나 그 사이 글자를 더 쳤다 — 옛 응답은 버린다
       o.finding = false; o.findErr = err;
       if (found) { o.found = found; o.foundQ = q; }
+      if (o.hi < 0) o.hi = 0;                             // 받아 둔 목록에 없던 공고가 이제 왔으면 맨 위를 짚는다(Enter 로 바로 고르게) — 비어 있으면 _srcPaint 가 되돌린다
       _srcPaint();
     }, 250);
   }

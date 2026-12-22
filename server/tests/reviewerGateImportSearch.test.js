@@ -155,6 +155,14 @@ const base = (search) => (url) => {
     assert.strictEqual(w.els.rgBody.writes, n);
     w.G._srcKey(ev({})); assert.ok(/value="스키 장갑"/.test(w.els.rgBody.innerHTML));
   });
+  await t('최근 목록에 없던 오래된 공고가 늦게 도착해도 Enter 로 바로 고른다 · 결과가 없으면 Enter 는 아무 일도 하지 않는다', async () => {
+    const w = world(base((q) => ({ ok: true, items: q === '고글' ? [OLD] : [], limit: 60 }))); await w.start();
+    const enter = () => w.G._srcKey({ key: 'Enter', preventDefault() {}, stopPropagation() {} });
+    w.type('없는이름'); await w.tick(); const n = w.els.rgBody.writes; enter(); assert.strictEqual(w.els.rgBody.writes, n);
+    w.type('고글'); assert.ok(!/role="option"/.test(w.els.rgSrcList.innerHTML), '서버 답이 오기 전에는 맞는 공고가 없다');
+    await w.tick(); assert.ok(/rg-src-item on/.test(w.els.rgSrcList.innerHTML), '도착한 맨 위 공고를 짚는다');
+    enter(); assert.ok(/value="작년 스키 고글"/.test(w.els.rgBody.innerHTML));
+  });
   await t('검색을 모르는 옛 서버(최근 목록을 그대로 줌)여도 이름이 맞는 것만 보인다', async () => {
     const w = world(base(() => ({ ok: true, items: RECENT }))); await w.start();
     w.type('쿠실'); await w.tick();
