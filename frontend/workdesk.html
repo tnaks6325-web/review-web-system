@@ -2072,6 +2072,7 @@
      우측 전체보기만 독립 동작하며, 제목행 클릭은 네 블록의 접기/펼치기를 함께 바꾼다. */
   .wdcsmini-head{justify-content:flex-start;padding:11px 13px;border-bottom:1px solid var(--line);margin-bottom:0}
   .wdcsmini-head.topcardhd{height:40px;min-height:40px}
+  .wdcsmini-head .tp3hint{margin-right:auto}   /* 힌트가 남는 자리를 먹어 [전체보기] 는 종전처럼 오른쪽 끝 */
   .wdcsmini-head button{margin-left:3px;border:0;background:transparent;color:var(--accent-deep);font:inherit;font-size:10px;font-weight:750;cursor:pointer}
   .wdcsmini-body{display:grid;grid-template-columns:minmax(94px,.8fr) minmax(150px,1.3fr);flex:1;min-height:0}
   .wdcsmini-list{min-width:0;overflow-y:auto;padding:6px;border-right:1px solid var(--line);background:var(--card2)}
@@ -2152,10 +2153,13 @@
        미리보기만 껍데기 높이로 남아 하단선이 어긋난다. */
   .tp3h{cursor:pointer;user-select:none;border-radius:7px}
   .tp3h:hover{background:var(--chip,#f5f8fc)}
-  .tp3h .tp3hint{opacity:0;transition:opacity .15s;font-weight:600;letter-spacing:0;text-transform:none;font-size:10px;color:var(--faint);margin-left:auto}
-  .rvhd .tp3hint{margin-left:8px}   /* rvsub 가 이미 auto 마진이라 겹치지 않게 */
+  /* ★ 결정 518 — 화살표(∨)는 이름 바로 뒤, 힌트는 그 오른쪽. 힌트에 margin-left:auto 를 두지 않는다(두면 화살표까지 오른쪽 끝으로 밀린다).
+     오른쪽 끝에 남는 것은 각자 auto 를 가진 요소뿐: .rvsub(미리보기 안내) · C/S [전체보기](아래 .wdcsmini-head .tp3hint).
+     작업 조건 배지(.cndwarn: 공고 N · 요약 없음)는 종전처럼 이름 곁에 — 제목줄 안에서만 auto 를 풀어 힌트 바로 뒤에 붙인다 */
+  .tp3h .cndwarn{margin-left:0}
+  .tp3h .tp3hint{opacity:0;transition:opacity .15s;font-weight:600;letter-spacing:0;text-transform:none;font-size:10px;color:var(--faint)}
   .tp3h:hover .tp3hint{opacity:1}
-  .tp3h .tp3chev{color:var(--faint);font-size:11px;transition:transform .18s;margin-left:4px}
+  .tp3h .tp3chev{color:var(--faint);font-size:11px;transition:transform .18s;margin-left:-2px}   /* 줄 간격 7px − 2px = 이름과 5px */
   .tp3grid.c3.fold .tp3chev{transform:rotate(-90deg)}
   .tp3grid.c3.fold .tp3col,.tp3grid.c3.fold .rvpane{min-height:0}
   .tp3grid.c3.fold .tp3col{padding-bottom:0}
@@ -8157,7 +8161,7 @@ async function _dualAmendAmount(button){
 }
 function _rvRender2(pane){
   const showReceipt=_rvReceiptActive();
-  const hd=`<div class="rvhd tp3h topcardhd" onclick="_topToggle()" title="클릭하면 상단 네 블록이 함께 접히거나 펼쳐집니다">제출물 미리보기<span class="rvsub">행 클릭 · ↑↓ 이동</span><span class="tp3hint">접기/펼치기</span><span class="tp3chev">∨</span></div>`+_rvStatHtml();
+  const hd=`<div class="rvhd tp3h topcardhd" onclick="_topToggle()" title="클릭하면 상단 네 블록이 함께 접히거나 펼쳐집니다">제출물 미리보기<span class="tp3chev">∨</span><span class="tp3hint">접기/펼치기</span><span class="rvsub">행 클릭 · ↑↓ 이동</span></div>`+_rvStatHtml();
   if(STATE.rvImgs===null&&!STATE.rvSel){ _rvFill(pane, hd+`<div class="rvnone"><b>불러오는 중…</b></div>`); return; }
   const r=(STATE.wd&&STATE.wd.roster||[]).find(x=>String(x.id)===String(STATE.rvSel));
   if(!r){ _rvFill(pane, hd+`<div class="rvnone"><b>행을 선택하세요</b><span>표의 행을 클릭하거나 ↑↓ 키로 이동하면 그 줄의 구매캡처·리뷰 캡처가 여기 표시됩니다.</span></div>`); return; }
@@ -8389,7 +8393,7 @@ function summaryStrip(wd,d,m,c){
   const setlIn=`<div class="setlin" id="setlCell"><div class="tp3t">정산</div>${setlSummaryHtml(null)}</div>`;
   const scheduleWarning=(!isAdv&&scheduleUnassigned>0)
     ? `<div class="tp3schedulewarn">! 모집일 미설정 ${scheduleUnassigned.toLocaleString()}건</div>` : '';
-  const prog=`<div class="tp3col"><div class="tp3t tp3h topcardhd" onclick="_topToggle()" title="클릭하면 상단 네 블록이 함께 접히거나 펼쳐집니다">진행 현황<span class="tp3hint">접기/펼치기</span><span class="tp3chev">∨</span></div>`+
+  const prog=`<div class="tp3col"><div class="tp3t tp3h topcardhd" onclick="_topToggle()" title="클릭하면 상단 네 블록이 함께 접히거나 펼쳐집니다">진행 현황<span class="tp3chev">∨</span><span class="tp3hint">접기/펼치기</span></div>`+
     gg('참여자',filled,target||filled,pT,'',filledTip+(overN?`${filledTip?' · ':''}⚠ 총건수(${target})를 ${overN}명 넘겨 들어왔습니다 — 표에서 붉은 줄로 표시합니다`:''),overN)+
     gg('제출완료',c.submitted||0,target,pS,'s')+
     gg('입금완료',c.paid||0,target,pP)+
@@ -8410,7 +8414,7 @@ function summaryStrip(wd,d,m,c){
   const csMini=isAdv?'':`<aside class="wdcsmini-pane" id="workdeskCsMini" aria-label="이 작업의 C/S 대화"></aside>`;
   /* 업체 뷰어의 협업/댓글 = C/S 미니창과 **같은 4번째 자리**의 박스(사용자 확정 2026-10-02).
      내용은 종전 레일과 같은 `#railThread` 하나를 loadThread/renderThread 가 채운다(렌더러 사본 0). */
-  const thBox=isAdv?`<aside class="advth-pane" aria-label="협업/댓글"><div class="tp3t tp3h topcardhd advth-head" onclick="_topToggle()" title="클릭하면 상단 네 블록이 함께 접히거나 펼쳐집니다">협업/댓글<span class="rtbadge" id="advThBadge" hidden></span><span class="tp3hint">접기/펼치기</span><span class="tp3chev">∨</span></div><div class="advth-body" id="railThread"><div class="empty" style="padding:14px">불러오는 중…</div></div></aside>`:'';
+  const thBox=isAdv?`<aside class="advth-pane" aria-label="협업/댓글"><div class="tp3t tp3h topcardhd advth-head" onclick="_topToggle()" title="클릭하면 상단 네 블록이 함께 접히거나 펼쳐집니다">협업/댓글<span class="tp3chev">∨</span><span class="rtbadge" id="advThBadge" hidden></span><span class="tp3hint">접기/펼치기</span></div><div class="advth-body" id="railThread"><div class="empty" style="padding:14px">불러오는 중…</div></div></aside>`:'';
   return `<div class="tp3grid c3${csMini?' csmini':''}${thBox?' thmini':''}${_topFolded()?' fold':''}">${cond}${prog}<aside class="rvpane" id="rvPane"></aside>${csMini}${thBox}</div>`;
 }
 
@@ -8478,7 +8482,7 @@ function _condCardHtml(wd,d,m){
               ['모집',(d.recruitCount||'—')+((!isAdv&&m.manager)?(' · '+m.manager):'')],
               ['구매시간',d.purchaseTime||'자율'],['배송',d.deliveryType||m.deliveryType||'—']]
       .map(([k,v])=>`<dt>${esc(k)}</dt><dd title="${esc(v)}">${esc(v)}</dd>`).join('');
-    return `<div class="tp3col"><div class="tp3t tp3h topcardhd" onclick="_topToggle()" title="클릭하면 상단 네 블록이 함께 접히거나 펼쳐집니다">작업 조건<span class="cndwarn" title="작업 조건 요약을 불러오지 못했습니다 — 아래는 발주 값입니다.">요약 없음</span><span class="tp3hint">접기/펼치기</span><span class="tp3chev">∨</span></div>`+
+    return `<div class="tp3col"><div class="tp3t tp3h topcardhd" onclick="_topToggle()" title="클릭하면 상단 네 블록이 함께 접히거나 펼쳐집니다">작업 조건<span class="tp3chev">∨</span><span class="tp3hint">접기/펼치기</span><span class="cndwarn" title="작업 조건 요약을 불러오지 못했습니다 — 아래는 발주 값입니다.">요약 없음</span></div>`+
       `<dl class="tp3kv">${kv}</dl>${woRows}</div>`;
   }
   const n=v=>(v==null?null:Number(v));
@@ -8758,7 +8762,7 @@ function _condCardHtml(wd,d,m){
     .replace(/\s*[-–—]\s*결제금액[^\n]*/g,'')
     .trim();
   const many=cd.campaignCount>1?`<span class="cndwarn" title="이 작업에 연결된 공고가 ${cd.campaignCount}개입니다 — 살아있는 최신 공고 기준으로 표시합니다.">공고 ${cd.campaignCount}</span>`:'';
-  return `<div class="tp3col"><div class="tp3t tp3h topcardhd" onclick="_topToggle()" title="클릭하면 상단 네 블록이 함께 접히거나 펼쳐집니다">작업 조건${many}<span class="tp3hint">접기/펼치기</span><span class="tp3chev">∨</span></div>`+
+  return `<div class="tp3col"><div class="tp3t tp3h topcardhd" onclick="_topToggle()" title="클릭하면 상단 네 블록이 함께 접히거나 펼쳐집니다">작업 조건<span class="tp3chev">∨</span><span class="tp3hint">접기/펼치기</span>${many}</div>`+
     `${(()=>{const gate=_cndFixGate(cd,'displayName');return gate.can
       ? `<button type="button" class="cndprod" onclick="_cndFix('displayName')" title="${esc(gate.tip)}">${esc(prod)||'<span class="cnna">—</span>'}</button>`
       : `<div class="cndprod" title="${esc(prod)}">${esc(prod)||'<span class="cnna">—</span>'}</div>`;})()}`+
