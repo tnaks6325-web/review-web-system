@@ -9,7 +9,7 @@
  *   [D] 설정 저장 — 번호 검증 · 정산 노출 칸 불변
  *   [E] 지키는 규율(소스 정적 점검) — 선점이 공급자 호출보다 앞 · 스위치 · 장부 분류
  *   [H] 작업별 받는 번호(결정 502 · migration 244) — 받는 사람 판정 · 이름 바꾸기/삭제 · 라우트 권한 · 버튼 주소 `&work=` 형식 · 화면
- *   [I] 광고주가 직접 넣는 받는 번호(결정 513) — 광고주 라우트(기본·작업별·켜고 끄기·브랜드 링크) · 직원 쓰기 403 · 직원 읽기는 가린 번호 · 입력 창 조건 · 화면
+ *   [I] 광고주가 직접 넣는 받는 번호(결정 520) — 광고주 라우트(기본·작업별·켜고 끄기·브랜드 링크) · 직원 쓰기 403 · 직원 읽기는 가린 번호 · 입력 창 조건 · 화면
  */
 const assert = require('assert/strict');
 const fs = require('fs');
@@ -393,7 +393,7 @@ async function linkTarget(v) {   // `<열쇠>&k=<코드>` → 그 코드가 가�
     assert.equal((await call('POST', '/advertiser-notify/ADV2/test', 'admin', { sheetId: other.sheetId, tabName: other.tabName, phone: '01011112222' })).body.code, 'no_token');
     assert.equal(provider.calls.length, before);
   });
-  await ok('직원(관리자·마스터) 쓰기는 서버가 403 — 번호·켜고 끄기를 못 바꾼다(결정 513 · 이전에는 200) · 읽기는 가린 번호만', async () => {
+  await ok('직원(관리자·마스터) 쓰기는 서버가 403 — 번호·켜고 끄기를 못 바꾼다(결정 520 · 이전에는 200) · 읽기는 가린 번호만', async () => {
     await svc.saveSettings({ advertiserId: 'ADV3', enabled: true, phone: '010-4444-5555', by: '업체' });
     for (const role of ['admin', 'master']) {
       const put = await call('PUT', '/advertiser-notify/ADV3', role, { enabled: false, phone: '010-9999-0000' });
@@ -541,7 +541,7 @@ async function linkTarget(v) {   // `<열쇠>&k=<코드>` → 그 코드가 가�
     assert.ok(/'trackb_work_notify_phones'/.test(idx) && /\['trackb_deploy_notify_sends', 'recipient_source'\]/.test(idx), '기동 필수 표·칸');
   });
 
-  /* ══ I. 광고주가 직접 넣는 받는 번호 (결정 513) ═══════════════ */
+  /* ══ I. 광고주가 직접 넣는 받는 번호 (결정 520) ═══════════════ */
   console.log('\n── I. 광고주 직접 입력 ──');
   const aclaims = (o) => jwt.sign({ name: '시험업체', role: 'advertiser', advertiser_id: 'ADV1', via: 'link', ...o }, 'test-secret', { expiresIn: '1h' });
   const callA = (method, p, claims, body) => new Promise((resolve, reject) => {
@@ -642,7 +642,7 @@ async function linkTarget(v) {   // `<열쇠>&k=<코드>` → 그 코드가 가�
   });
   await ok('직원 읽기 응답(staffView)은 번호 원문이 없다 · 광고주 소비처는 이 파일의 advertiser* 함수뿐 — 직원 라우트 본문에 쓰기 함수 호출이 없다', async () => {
     const rs = fs.readFileSync(path.join(SERVER, 'src/routes/trackB.routes.js'), 'utf8');
-    const a = rs.indexOf("router.get('/advertiser-notify/:advertiserId'"), b = rs.indexOf('// ── 광고주 본인 설정(결정 513)');
+    const a = rs.indexOf("router.get('/advertiser-notify/:advertiserId'"), b = rs.indexOf('// ── 광고주 본인 설정(결정 520)');
     const staffBlk = rs.slice(a, b);
     assert.ok(a > 0 && b > a);
     assert.ok(!/saveSettings|setWorkPhone|advertiserSet|advertiserFill/.test(staffBlk.replace(/\/\/.*$/gm, '')), '직원 구간에 쓰기 함수 호출 없음');

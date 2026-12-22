@@ -1193,8 +1193,8 @@ router.post('/settlement/visibility', authMiddleware, adminOrMasterMiddleware, a
   } catch (err) { next(err); }
 });
 
-// ══ 체험단 투입 완료 알림톡 받는 번호(결정 484 · 502 → 513) ══
-//   ★★ 받는 번호는 **광고주(업체)가 광고주 화면에서 직접** 넣는다(결정 513). 우리 직원(관리자·마스터 포함)은 번호·스위치를 못 바꾼다 —
+// ══ 체험단 투입 완료 알림톡 받는 번호(결정 484 · 502 → 520) ══
+//   ★★ 받는 번호는 **광고주(업체)가 광고주 화면에서 직접** 넣는다(결정 520). 우리 직원(관리자·마스터 포함)은 번호·스위치를 못 바꾼다 —
 //   아래 직원용 `/advertiser-notify/*` 는 **읽기(가린 번호) + 시험 발송**만 남기고, 쓰기(PUT)는 서버가 누가 불러도 403 으로 막는다(화면만 숨기지 않는다).
 //   시험 발송 = 담당자가 자기 번호를 적어 같은 템플릿 한 번(광고주 번호가 아니다).
 const deployNotify = require('../services/workDeployNotify.service');
@@ -1211,7 +1211,7 @@ const _DEPLOY_NOTIFY_STAFF_WRITE_BLOCK = (req, res) => res.status(403).json({ ok
 router.put('/advertiser-notify/:advertiserId', authMiddleware, _DEPLOY_NOTIFY_STAFF_WRITE_BLOCK);
 router.put('/advertiser-notify/:advertiserId/work', authMiddleware, _DEPLOY_NOTIFY_STAFF_WRITE_BLOCK);
 
-// ── 광고주 본인 설정(결정 513) — 광고주 토큰만 · 업체는 **토큰**에서만(본문·주소의 업체 번호는 읽지 않는다 = IDOR 차단) ──
+// ── 광고주 본인 설정(결정 520) — 광고주 토큰만 · 업체는 **토큰**에서만(본문·주소의 업체 번호는 읽지 않는다 = IDOR 차단) ──
 //   작업별 쓰기·목록은 `_ensureThreadScope` 와 같은 게이트(canAccessTab + 브랜드 링크는 brandTabAllowed)를 그대로 태운다.
 function _myNotifyCtx(req, res) {
   if (_role(req) !== 'advertiser') { res.status(403).json({ ok: false, error: '업체(광고주) 전용입니다.' }); return null; }

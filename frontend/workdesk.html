@@ -1747,7 +1747,7 @@
   .linkmeta{display:flex;align-items:center;gap:8px;flex-wrap:wrap} .linkused{font-size:11.5px;color:var(--muted)}
   .linkempty{font-size:12.5px;color:var(--muted);padding:6px 2px 10px}
   .lockbadge{font-size:11px;font-weight:750;padding:2px 9px;border-radius:999px} .lockbadge.open{background:var(--warn-soft);color:var(--warn)} .lockbadge.lock{background:var(--safe-soft);color:var(--safe)} .lockbadge.off{background:var(--bad-soft);color:var(--bad)}
-  /* 광고주 알림 번호 입력 창·설정창(결정 513) · 직원 서랍 읽기 전용 줄 — 기존 토큰만 · 컨트롤 28px · 파란 채움 버튼은 창마다 하나 */
+  /* 광고주 알림 번호 입력 창·설정창(결정 520) · 직원 서랍 읽기 전용 줄 — 기존 토큰만 · 컨트롤 28px · 파란 채움 버튼은 창마다 하나 */
   .advnt{display:flex;flex-direction:column;max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);width:min(480px,100%)}
   .advnt .wbl-db{overflow:auto;min-height:0}
   .advnt .wbl-db p{margin:0 0 8px}
@@ -1757,7 +1757,7 @@
   .advnt-in:focus{outline:2px solid var(--accent);outline-offset:-1px}
   .advnt-row{display:flex;gap:6px;align-items:center;min-width:0}
   .advnt-row .btn,.advnt .wbl-df .btn{flex:none;height:28px;padding:0 12px}
-  /* 결정 513 — 아이폰 사파리는 16px 미만 입력칸을 누르면 화면을 확대하고 그대로 둔다. 아이폰에서만 16px(PC·안드로이드 모양 불변) */
+  /* 결정 520 — 아이폰 사파리는 16px 미만 입력칸을 누르면 화면을 확대하고 그대로 둔다. 아이폰에서만 16px(PC·안드로이드 모양 불변) */
   @supports (-webkit-touch-callout:none){.advnt-in{font-size:16px}}
   .advnt-msg{min-height:18px;margin-top:6px;font-size:11px;color:var(--warn)}
   .advnt-fine{font-size:11px;line-height:1.5;color:var(--muted)}
@@ -4323,7 +4323,7 @@ async function loadTabs(){
     const s=await api('/api/trackb/my-work-summary').catch(()=>null);
     STATE.advWork=(s&&s.ok&&Array.isArray(s.items))?{items:s.items,settlementHidden:!!s.settlementHidden,brand:s.brand||null,brands:s.brands||[]}:{items:[],settlementHidden:false,brand:null,brands:[],failed:true};
     _brandLens();   // 094: 브랜드 세션의 미전송 칸(정산·폴더) 컬럼 제거
-    try{ _advNtBoot(); }catch(_){ }   // 결정 513: 받는 번호가 없으면 입력 창이 먼저 — 기다리지 않고 부른다(실패해도 화면은 막지 않는다)
+    try{ _advNtBoot(); }catch(_){ }   // 결정 520: 받는 번호가 없으면 입력 창이 먼저 — 기다리지 않고 부른다(실패해도 화면은 막지 않는다)
     // 요약에만 있는 탭(아카이브 등)도 열람 대상 — STATE.tabs 에 합류(selTab 인덱스 계약 유지)
     for(const it of STATE.advWork.items){
       if(!STATE.tabs.some(t=>t.sheetId===it.sheetId&&t.tabName===it.tabName))
@@ -22394,8 +22394,8 @@ function _ovmDrawerHtml(tab,a){
       <button class="btn xs" onclick="_ovmCloseDrawer()" aria-label="닫기">✕ 닫기</button></div>
     ${tabs}<div class="ovm-dbody">${body}</div>`;
 }
-/* ══ 투입 완료 알림톡 — 직원용 읽기 전용 서랍 (결정 484 → 513) ══════════════════
-   오늘 자리가 모두 찬 작업을 업체가 정한 번호로 하루 한 번 알려 준다. ★★ 받는 번호·켜고 끄기는 **업체(광고주)가 광고주 화면에서 직접** 넣는다(결정 513).
+/* ══ 투입 완료 알림톡 — 직원용 읽기 전용 서랍 (결정 484 → 520) ══════════════════
+   오늘 자리가 모두 찬 작업을 업체가 정한 번호로 하루 한 번 알려 준다. ★★ 받는 번호·켜고 끄기는 **업체(광고주)가 광고주 화면에서 직접** 넣는다(결정 520).
    직원(관리자·마스터)은 여기서 **가려진 번호(010-****-5678)·켜짐 상태·최근 발송을 보기만** 하고 번호 입력 칸·저장·스위치는 없다(서버 PUT 도 403).
    ★ 남은 입력 칸 = 시험 발송 번호 하나 뿐 — 직원이 **자기 휴대폰**으로 받아 보는 번호이지 업체 번호가 아니다.
    ★ 서랍 = 관리자·마스터(서버 adminOrMasterMiddleware 와 1:1). 직원(staff)에게는 버튼도 안 보인다.
@@ -22503,7 +22503,7 @@ async function _ovmNotifyTest(){
   if(_ovmNotifyState===S&&rr&&rr.ok){ S.recent=rr.recent||[]; }
   _ovmNotifyRepaint();
 }
-/* ══ 광고주가 직접 넣는 투입 완료 알림톡 받는 번호 (결정 513) ══════════════════════════════
+/* ══ 광고주가 직접 넣는 투입 완료 알림톡 받는 번호 (결정 520) ══════════════════════════════
    광고주 화면 첫 진입 때 받는 번호가 없으면 **입력 창이 먼저** 뜨고, 번호를 넣기 전에는 화면을 쓸 수 없다(닫기·Esc·바깥 클릭 없음 · 로그아웃만 가능).
    ★ 입력 창 조건은 서버가 준 `needsGate` 하나(= 번호 없음)다 — 화면이 따로 판정하지 않는다. 끄기는 번호를 지우지 않으므로 창이 다시 뜨지 않는다.
    ★ 업체는 토큰에서만 정해진다(서버) — 이 화면은 업체 번호를 보내지 않는다. 브랜드 링크는 회사 공통 번호·스위치를 못 만지고, 보이는 작업 중 번호 없는 작업에만 작업별 번호로 들어간다.
@@ -22532,7 +22532,7 @@ function _advNtOverlay(){
   _advNtFitWire();
   return ov;
 }
-// 결정 513 — 휴대폰 키보드가 올라오면 창을 «보이는 영역»에 맞춘다(안드로이드 크롬 실측: 키보드가 「저장하고 시작」을 덮음 · 설정창이 화면보다 16px 큼).
+// 결정 520 — 휴대폰 키보드가 올라오면 창을 «보이는 영역»에 맞춘다(안드로이드 크롬 실측: 키보드가 「저장하고 시작」을 덮음 · 설정창이 화면보다 16px 큼).
 // 키보드가 없으면 보이는 영역 = 전체 화면이라 PC·기존 모양 불변. visualViewport 없는 옛 브라우저는 그대로 둔다.
 function _advNtFit(){
   const ov=document.getElementById('advNtOv'), vv=window.visualViewport; if(!ov||!vv) return;
