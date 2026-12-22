@@ -507,7 +507,7 @@ t('★ 머리줄(작업조건 정상·폴백 / 진행현황 / 미리보기 / 업
 /* ★★ 업체 뷰어도 같은 3분할·같은 접기(사용자 확정 2026-08-23) — 종전의 "광고주는 접기 없음"
    규칙은 폐기됐다. 다른 것은 작업 조건 카드의 **내용**(업체 4줄)과 정산 자리뿐이다. */
 t('★ 진행 현황 머리줄은 내부·업체 한 벌(역할 분기 잔재 0)',
-  /<div class="tp3t tp3h topcardhd" onclick="_topToggle\(\)"[^>]*>진행 현황<span class="tp3hint">/.test(wd)
+  /<div class="tp3t tp3h topcardhd" onclick="_topToggle\(\)"[^>]*>진행 현황<span class="tp3chev">∨<\/span><span class="tp3hint">/.test(wd)
   && !/isAdv\?'':' tp3h"/.test(wd));
 t('★ 업체 뷰어도 같은 3분할을 반환한다(전용 래퍼 advcondition/advprogress 폐기)',
   !/class="advcondition"/.test(wd) && !/class="advprogress"/.test(wd)
