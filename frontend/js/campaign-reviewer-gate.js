@@ -18,8 +18,14 @@
   var MAX_APPLY = 200;                        // 서버 applyGateChanges 한 번의 한도(MAX_CHANGES)와 같다
   var EP = '/api/trackb/campaigns/';           // + <id>/reviewer-gate[...]
   var S = { seq: 0, campId: null, title: '', items: [], staged: {}, data: null, msgType: 'closed', histOpen: false,
-            src: { open: false, list: null, sel: '', msg: '', busy: false },
+            src: _newSrc(),
             orderEx: null, orderExMsg: '', orderExBusy: false };
+
+  // 「다른 공고 참여자 불러오기」 상태 — q=입력한 글자 · found=서버 검색 결과(foundQ 의 결과) · view=지금 그려진 목록(누른 순번의 기준) · hi=키보드로 짚은 줄
+  function _newSrc() {
+    return { open: false, list: null, sel: '', selTitle: '', msg: '', busy: false,
+             q: '', found: null, foundQ: '', findErr: '', finding: false, limit: 0, show: false, view: [], hi: -1, n: 0, timer: null };
+  }
 
   function _apiBase() {
     return (typeof API_BASE_URL !== 'undefined' && API_BASE_URL) ? API_BASE_URL : '';
@@ -85,6 +91,13 @@
     + '#rgModal .rg-radio{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1.5px solid var(--border,#e5e7eb);border-radius:8px;margin-bottom:8px;background:var(--card,#fff);cursor:pointer}'
     + '#rgModal .rg-radio.on{border-color:#10b981;background:rgba(240,253,244,.7)}'
     + '#rgModal .rg-radio b{display:block;font-size:.74rem}#rgModal .rg-radio small{color:var(--t3,#6b7280);font-size:.66rem;line-height:1.45}'
+    + '#rgModal .rg-src{position:relative;flex:1;min-width:0}'
+    + '#rgModal .rg-src input{width:100%;box-sizing:border-box;padding-right:30px}'
+    + '#rgModal .rg-src:after{content:"";position:absolute;right:13px;top:50%;width:6px;height:6px;margin-top:-5px;border:solid var(--t3,#6b7280);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);pointer-events:none}'
+    + '#rgModal .rg-src-list{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:5;max-height:300px;overflow:auto;background:var(--card,#fff);border:1px solid var(--border,#d1d5db);border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:4px}'
+    + '#rgModal .rg-src-item{padding:7px 10px;border-radius:6px;font-size:.78rem;line-height:1.4;cursor:pointer;word-break:break-all}'
+    + '#rgModal .rg-src-item.on{background:#007aff;color:#fff}'
+    + '#rgModal .rg-src-foot{padding:7px 10px;font-size:.7rem;color:var(--t3,#6b7280)}'
     + '#rgModal .rg-note{font-size:.66rem;color:var(--t3,#9ca3af);margin-top:6px;line-height:1.5}';
 
   function _mount() {
@@ -108,7 +121,7 @@
     S.campId = campId; S.seq++;     // 창을 새로 열 때마다 번호가 바뀐다 — 늦게 온 옛 응답을 버리는 기준(결정 498)
     S.title = title || (window._recruitCardTitles && window._recruitCardTitles[campId]) || campId;
     S.items = []; S.staged = {}; S.data = null; S.msgType = 'closed'; S.histOpen = false;
-    S.src = { open: false, list: null, sel: '', msg: '', busy: false };
+    clearTimeout(S.src.timer); S.src = _newSrc();
     S.orderEx = null; S.orderExMsg = ''; S.orderExBusy = false;
     document.getElementById('rgTitle').textContent = '타 공고 참여자 투입금지설정 — ' + S.title;
     document.getElementById('rgModal').style.display = 'flex';
@@ -291,17 +304,104 @@
       + (o.open ? '▾' : '▸') + ' 다른 공고 참여자 불러오기</button>'
       + '<span class="rg-note" style="align-self:center;margin:0">이미 구매한 사람이 이 공고에 다시 들어오지 못하게 할 때</span></div>';
     if (!o.open) return head;
-    var opts;
-    if (o.busy && !o.list) opts = '<option>불러오는 중…</option>';
-    else if (!o.list) opts = '<option value="">공고 목록을 불러오지 못했습니다</option>';
-    else if (!o.list.length) opts = '<option value="">불러올 다른 공고가 없습니다</option>';
-    else opts = '<option value="">공고를 고르세요</option>' + o.list.map(function (c) {
-      return '<option value="' + _esc(c.id) + '"' + (o.sel === c.id ? ' selected' : '') + '>'
-        + _esc(c.title || c.id) + ' · 참여 ' + (c.joined | 0) + '명</option>';
-    }).join('');
-    return head + '<div class="rg-srch"><select id="rgSrc" onchange="ReviewerGate._srcPick(this.value)" style="flex:1;border:1px solid var(--border,#d1d5db);border-radius:8px;padding:8px 12px;font-size:.78rem;background:var(--card,#fff);color:var(--t1,#111827)">' + opts + '</select>'
-      + '<button type="button" class="rg-btn" ' + (o.sel && !o.busy ? '' : 'disabled') + ' onclick="ReviewerGate._srcLoad()">' + (o.busy ? '불러오는 중…' : '참여자를 차단으로 표시') + '</button></div>'
+    var ph = o.busy && !o.list ? '불러오는 중…' : !o.list ? '공고 목록을 불러오지 못했습니다'
+      : !o.list.length ? '불러올 다른 공고가 없습니다' : '공고를 고르거나 이름을 입력해 검색하세요';
+    var off = o.busy || !o.list || !o.list.length;
+    return head + '<div class="rg-srch"><div class="rg-src"><input id="rgSrcQ" type="text" autocomplete="off" role="combobox" aria-label="다른 공고 검색" aria-controls="rgSrcList" aria-expanded="false" placeholder="' + ph + '" value="' + _esc(o.sel ? o.selTitle : o.q) + '"' + (off ? ' disabled' : '')
+      + ' oninput="ReviewerGate._srcInput(this.value)" onfocus="ReviewerGate._srcShow(true)" onclick="ReviewerGate._srcShow(true)" onblur="ReviewerGate._srcShow(false)" onkeydown="ReviewerGate._srcKey(event)">'
+      + '<div id="rgSrcList" class="rg-src-list" role="listbox" style="display:none" onmousedown="event.preventDefault()"></div></div>'
+      + '<button type="button" id="rgSrcBtn" class="rg-btn" ' + (o.sel && !o.busy ? '' : 'disabled') + ' onclick="ReviewerGate._srcLoad()">' + (o.busy && o.list ? '불러오는 중…' : '참여자를 차단으로 표시') + '</button></div>'
       + (o.msg ? '<div class="rg-note" style="margin:-4px 0 10px;color:var(--t1,#374151)">' + _esc(o.msg) + '</div>' : '');
+  }
+
+  /* ── 공고 이름 타이핑 검색(결정 519) ──
+     ★ 타이핑 중에는 목록(#rgSrcList)만 바꾼다 — render() 로 창을 다시 그리면 입력칸이 갈려 한글 조합이 끊긴다.
+     ★ 받아 둔 최근 목록은 바로 걸러 보이고, 잠깐 뒤 서버가 전체 공고에서 찾은 결과로 바꾼다.
+     ★ 서버 결과도 같은 규칙으로 한 번 더 거른다 — 검색을 모르는 옛 서버는 최근 목록을 그대로 주기 때문.
+     ★ 글자를 고치면 고른 공고를 푼다 — 칸에 보이는 이름과 실제로 불러올 공고가 달라지지 않게. */
+  function _srcWords(q) { return String(q || '').toLowerCase().split(/\s+/).filter(Boolean); }
+  function _srcMatch(c, words) {
+    var name = String(c.title || '').toLowerCase().replace(/\s+/g, '');
+    return words.every(function (w) { return name.indexOf(w) >= 0; });
+  }
+  function _srcPaint() {
+    var o = S.src, box = document.getElementById('rgSrcList'), inp = document.getElementById('rgSrcQ');
+    if (!box) return;
+    var words = o.sel ? [] : _srcWords(o.q);
+    var fromServer = words.length && o.found && o.foundQ === o.q;
+    var all = fromServer ? o.found : (o.list || []);
+    o.view = words.length ? all.filter(function (c) { return _srcMatch(c, words); }) : all;
+    if (o.hi >= o.view.length) o.hi = o.view.length - 1;
+    var foot = '';
+    if (words.length && o.findErr) foot = o.findErr;
+    else if (words.length && o.finding) foot = '찾는 중…';
+    else if (!o.view.length) foot = '검색된 공고가 없습니다';
+    else if (o.limit && all.length >= o.limit) foot = words.length
+      ? '최근 ' + o.limit + '개까지만 보입니다. 이름을 더 입력해 좁혀 주세요.'
+      : '최근 공고 ' + o.limit + '개입니다. 더 오래된 공고는 이름을 입력해 찾으세요.';
+    box.innerHTML = o.view.map(function (c, i) {
+      return '<div class="rg-src-item' + (i === o.hi ? ' on' : '') + '" role="option" aria-selected="' + (i === o.hi) + '" onmousemove="ReviewerGate._srcHi(' + i + ')" onclick="ReviewerGate._srcPick(' + i + ')">'
+        + _esc(c.title || c.id) + ' · 참여 ' + (c.joined | 0) + '명</div>';
+    }).join('') + (foot ? '<div class="rg-src-foot">' + _esc(foot) + '</div>' : '');
+    box.style.display = o.show ? 'block' : 'none';
+    if (inp) inp.setAttribute('aria-expanded', o.show ? 'true' : 'false');
+  }
+  function _srcShow(on) {
+    var inp = document.getElementById('rgSrcQ');
+    if (on && S.src.sel && inp) {                          // 고른 이름 뒤에 글자가 붙지 않게 전체를 잡는다
+      inp.select();
+      setTimeout(function () { if (S.src.sel && document.getElementById('rgSrcQ') === inp && document.activeElement === inp) inp.select(); }, 0);   // 사파리는 클릭 처리가 끝난 뒤 선택을 풀어 버려 한 번 더 잡는다
+    }
+    if (S.src.show === !!on) return;
+    S.src.show = !!on; S.src.hi = (on && !S.src.sel && _srcWords(S.src.q).length) ? 0 : -1;
+    _srcPaint();
+  }
+  function _srcHi(i, scroll) {
+    var o = S.src, box = document.getElementById('rgSrcList');
+    if (!box || o.hi === i) return;
+    o.hi = i;
+    var rows = box.querySelectorAll('.rg-src-item');
+    for (var k = 0; k < rows.length; k++) { rows[k].classList.toggle('on', k === i); rows[k].setAttribute('aria-selected', String(k === i)); }
+    if (scroll && rows[i]) {                               // 목록 안에서만 굴린다(창은 움직이지 않는다)
+      var r = rows[i];
+      if (r.offsetTop < box.scrollTop) box.scrollTop = r.offsetTop - 4;
+      else if (r.offsetTop + r.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = r.offsetTop + r.offsetHeight - box.clientHeight + 4;
+    }
+  }
+  function _srcInput(v) {
+    var o = S.src, seq = S.seq, n = ++o.n;                // 글자가 바뀌면 앞선 검색의 응답은 버린다
+    clearTimeout(o.timer);
+    o.q = String(v || ''); o.sel = ''; o.selTitle = ''; o.findErr = ''; o.show = true;
+    var words = _srcWords(o.q);
+    o.hi = words.length ? 0 : -1; o.finding = !!words.length;
+    var btn = document.getElementById('rgSrcBtn'); if (btn) btn.disabled = true;
+    _srcPaint();
+    if (!words.length) return;
+    o.timer = setTimeout(async function () {
+      var q = o.q, found = null, err = '';
+      try {
+        var j = await _get(EP + encodeURIComponent(S.campId) + '/reviewer-gate/import-sources?q=' + encodeURIComponent(q));
+        if (!j.ok) throw new Error(j.error || '조회 실패');
+        found = j.items || [];
+      } catch (e) { err = _rgFail('검색하지 못했습니다', e); }
+      if (seq !== S.seq || n !== o.n) return;             // 창이 바뀌었거나 그 사이 글자를 더 쳤다 — 옛 응답은 버린다
+      o.finding = false; o.findErr = err;
+      if (found) { o.found = found; o.foundQ = q; }
+      if (o.hi < 0) o.hi = 0;                             // 받아 둔 목록에 없던 공고가 이제 왔으면 맨 위를 짚는다(Enter 로 바로 고르게) — 비어 있으면 _srcPaint 가 되돌린다
+      _srcPaint();
+    }, 250);
+  }
+  function _srcKey(e) {
+    if (e.isComposing || e.keyCode === 229) return;        // 한글 조합 중의 Enter·화살표는 글자 확정용이다
+    var o = S.src, last = o.view.length - 1;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!o.show) { _srcShow(true); return; }
+      if (last >= 0) _srcHi(e.key === 'ArrowDown' ? Math.min(last, o.hi + 1) : Math.max(0, o.hi - 1), true);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (o.show && o.hi >= 0) _srcPick(o.hi);
+    } else if (e.key === 'Escape' && o.show) { e.preventDefault(); e.stopPropagation(); _srcShow(false); }
   }
   async function _srcToggle() {
     S.src.open = !S.src.open;
@@ -313,12 +413,19 @@
         var j = await _get(EP + encodeURIComponent(S.campId) + '/reviewer-gate/import-sources');
         if (!j.ok) throw new Error(j.error || '조회 실패');
         if (seq !== S.seq) return;                        // 그 사이 창이 닫혔거나 다른 공고로 열림 — 옛 응답은 버린다
-        src.list = j.items || [];
+        src.list = j.items || []; src.limit = j.limit | 0;
       } catch (e) { if (seq !== S.seq) return; src.msg = _rgFail('공고 목록을 불러오지 못했습니다', e); }
       src.busy = false; render();
     }
   }
-  function _srcPick(v) { S.src.sel = String(v || ''); S.src.msg = ''; render(); }
+  function _srcPick(i) {                                   // 화면에 그려진 목록의 순번만 받는다(외부 문자열 onclick 보간 금지)
+    var o = S.src, c = o.view[i];
+    if (!c || o.busy) return;
+    clearTimeout(o.timer); o.n++;                          // 고른 뒤 도착하는 검색 응답이 목록을 다시 열지 않게
+    o.sel = c.id; o.selTitle = c.title || c.id; o.q = ''; o.finding = false; o.findErr = ''; o.show = false; o.hi = -1; o.msg = '';
+    render();
+    var btn = document.getElementById('rgSrcBtn'); if (btn) btn.focus();
+  }
   async function _srcLoad() {
     var o = S.src, seq = S.seq;
     if (!o.sel || o.busy || S.orderExBusy) return;
@@ -437,5 +544,5 @@
   }
 
   window.ReviewerGate = { open: open, close: close, _toggle: _toggle, _msg: _msg, _hist: _hist, _search: _search, _apply: _apply, _blockAll: _blockAll,
-                          _srcToggle: _srcToggle, _srcPick: _srcPick, _srcLoad: _srcLoad, _orderSync: _orderSync };
+                          _srcToggle: _srcToggle, _srcPick: _srcPick, _srcLoad: _srcLoad, _srcInput: _srcInput, _srcShow: _srcShow, _srcHi: _srcHi, _srcKey: _srcKey, _orderSync: _orderSync };
 })();

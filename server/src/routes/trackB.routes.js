@@ -3860,8 +3860,8 @@ router.post('/campaigns/:id/reviewer-gate/order-exclusion-sync', authMiddleware,
 // 다른 공고 참여자 불러오기(결정 498) — 읽기 전용 두 경로. 차단 저장은 아래 POST 한 길만 쓴다.
 router.get('/campaigns/:id/reviewer-gate/import-sources', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
-    const { listImportSources } = require('../services/reviewerGate.service');
-    res.json({ ok: true, items: await listImportSources(String(req.params.id)) });
+    const { listImportSources, IMPORT_SOURCE_LIMIT } = require('../services/reviewerGate.service');
+    res.json({ ok: true, items: await listImportSources(String(req.params.id), undefined, String(req.query.q || '')), limit: IMPORT_SOURCE_LIMIT });
   } catch (err) { if (!_rgNotReady(res, err)) next(err); }
 });
 
