@@ -95,7 +95,7 @@ ok('★ 여러 건 묶음 제출에서 블로그 미제출 건이 끼면 막는�
 ok('구매평 캡처 칸이 있는 블로그 줄은 칸 화면(_renderCaptureSlots)을 탄다', /S\.captureSlots = \(items\.length === 1 && cs0 && cs0\.length > 1\) \? cs0 : null;/.test(SA));
 
 console.log('\n§4 자산');
-ok('search.html: 모듈이 search-app 보다 먼저 로드된다 · 새 ?v=', SEARCH.indexOf('js/blog-fast-bonus.js?v=20261221-blogfast') > 0 && SEARCH.indexOf('js/blog-fast-bonus.js') < SEARCH.indexOf('js/search-app.js') && /search-app\.js\?v=[^"]*-blogfast"/.test(SEARCH));
+ok('search.html: 모듈이 search-app 보다 먼저 로드된다 · 새 ?v=', SEARCH.indexOf('js/blog-fast-bonus.js?v=20261221-blogfast') > 0 && SEARCH.indexOf('js/blog-fast-bonus.js') < SEARCH.indexOf('js/search-app.js') && /search-app\.js\?v=[^"]*-blogfast(?:-blogpilot)?"/.test(SEARCH));
 ok('campaign.html: 모듈 로드 + 신청 화면 안내 한 줄(구간표 있을 때만)', /js\/blog-fast-bonus\.js\?v=20261221-blogfast/.test(CAMP) && /isBlogCampaign\(\) && window\.BlogFastBonus/.test(CAMP) && /빠른 포스팅 추가금 — /.test(CAMP));
 ok('workdesk.html: 바뀐 두 자산의 ?v= 가 새 태그', /js\/recruit-modal\.js\?v=20261221-blogfast/.test(WD) && /js\/index-recruit\.js\?v=20261221-blogfast/.test(WD));
 ok('새 모듈은 외부 리소스·전역 오염 없음(window.BlogFastBonus 하나)', !/https?:\/\//.test(readF('js/blog-fast-bonus.js')) && (readF('js/blog-fast-bonus.js').match(/root\.[A-Za-z]+\s*=/g) || []).length === 1);

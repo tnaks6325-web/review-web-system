@@ -5289,11 +5289,26 @@ async function manualWorkdeskReviewSubmit(input = {}) {
   const { sheetId, tabName, rowId, fileIds, preflight = false } = input;
   if (!sheetId || !tabName || !rowId) throw new Error('manualWorkdeskReviewSubmit: 필수 인자 누락');
   if (!preflight && !_manualReviewFileIds(fileIds)) return { ok: false, error: 'invalid_review_files' };
-  const out = await _runWorkdeskMutation(input, client => manualWorkdeskReviewSubmitInTx(client, input));
+  /* ★ 결정 517(블로그 3단계 E-2) — 직원이 대신 제출할 때 블로그 포스팅 주소(선택). 블로그 줄에서만 읽는다(아니면 값이 와도 무시 = 종전).
+       형식 검사는 블로거 본인 제출과 같은 단일 출처(`utils/blogPostUrl.isPostUrl`) · 틀리면 **쓰기 전에** 거절(트랜잭션도 열지 않는다). */
+  let postUrl = '';
+  if (!preflight && typeof input.postUrl === 'string' && input.postUrl.trim() && await _isBlogTab({ sheetId, tabName })) {
+    const { isPostUrl, normalizePostUrl, POST_URL_HINT } = require('../utils/blogPostUrl');
+    if (!isPostUrl(input.postUrl)) return { ok: false, error: 'post_url_invalid', message: POST_URL_HINT };
+    postUrl = normalizePostUrl(input.postUrl);
+  }
+  const out = await _runWorkdeskMutation(input, client => manualWorkdeskReviewSubmitInTx(client, { ...input, postUrl }));
   if (out.ok && !preflight) {
     const reviewer = out._reviewer; delete out._reviewer;
     try { require('../utils/sse').emitReviewSubmit({ sheetId, tabName, reviewer, rowIndex: out.rowIndex, dbUpdated: true, sheetsWritten: false }); }
     catch (_) { /* after COMMIT only; optional live update */ }
+  }
+  /* 포스팅제출일 칸 — 블로거 본인 제출과 같은 실행부(`markSheetlessPostDate`) · 커밋 뒤 · 주소를 낸 때만 · 실패는 경고만(제출은 이미 끝났다). */
+  if (out.ok && !preflight && postUrl) {
+    try {
+      const pd = await require('./sheetlessStatus.service').markSheetlessPostDate({ sheetId, tabName, rowIndex: out.rowIndex, date: require('./campaignState.service').kstTodayStr(new Date()), by: 'manual-review-submit' });
+      if (pd.handled && !pd.ok) logger.warn(`[trackB] 대행 제출 포스팅제출일 기록 실패 tab=${tabName} row=${out.rowIndex} reason=${pd.reason}`);
+    } catch (e) { logger.warn(`[trackB] 대행 제출 포스팅제출일 기록 예외 tab=${tabName} row=${out.rowIndex}: ${e.message}`); }
   }
   return out;
 }
@@ -5307,10 +5322,11 @@ async function _isBlogTab({ sheetId, tabName }) {
 async function _blogStaffNoBonusNote(client, target) {
   try {
     if (!(await _isBlogTab(target))) return {};
-    return await require('./blogDelivery.service').staffPostingNote(client, target);
+    // ★ 결정 517 — 블로그 줄이면 `blog:true`(직원 화면이 포스팅 주소 칸을 그린다). 블로그가 아닌 줄은 키 없음 = 종전 모양.
+    return { blog: true, ...(await require('./blogDelivery.service').staffPostingNote(client, target)) };
   } catch (_) { return {}; }
 }
-async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId, fileIds, by = 'admin', preflight = false } = {}) {
+async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId, fileIds, by = 'admin', preflight = false, postUrl = '' } = {}) {
   const ids = preflight ? [] : _manualReviewFileIds(fileIds);
     const { rows: pr } = await client.query(
       `SELECT id, seq, reviewer_name, submit_col, is_submitted,
@@ -5433,6 +5449,12 @@ async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId,
          포스팅 시각 + 「대행 · 받았어요 없음」 표지를 같은 트랜잭션에서 박제한다(입금은 이 저장값만 읽는다 — 추가금 0원 · 보류 없음).
          블로그가 아닌 줄은 건드리지 않는다. */
     if (await _isBlogTab({ sheetId, tabName })) await require('./blogDelivery.service').stampPostedInTx(client, { sheetId, tabName, rowIndex: participant.seq }, { byStaff: true });
+    /* ★ 결정 517(블로그 3단계 E-2) — 직원이 포스팅 주소를 냈으면(블로그 줄 · 형식 검사 통과분만 여기 온다) 블로거 본인 제출과 같은 실행부(`markSheetlessMemo` · 열 고르기 memoColumn)로
+         같은 트랜잭션에서 「포스팅결과URL」 칸에 쓴다. 쓰지 못하면(칸 없음·무시트 아님) 조용히 버리지 않고 통째로 되돌린다(주소 없이 제출만 끝나는 상태 금지). */
+    if (postUrl) {
+      const mm = await require('./sheetlessStatus.service').markSheetlessMemo({ sheetId, tabName, rowIndex: participant.seq, memo: postUrl, blog: true, by: String(by).slice(0, 100), client, deferRebuild: true });
+      if (!mm.handled || !mm.ok) return { ok: false, error: 'post_url_write_failed', reason: mm.reason || 'not_sheetless' };
+    }
 
     return { ok: true, rowId, rowIndex: participant.seq, submitColumn: submitCol, submitValue: updated[0] && updated[0].submit_value, _reviewer: participant.reviewer_name || '' };
 }

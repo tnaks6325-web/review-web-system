@@ -1008,7 +1008,7 @@
     } else if (now === 'join' && c.cutoffAt) {
       // ★ 결정 432: 품절 멈춤·재참여 대기 카드엔 「지금 구매 가능」 띠를 그리지 않는다(아래 버튼과 같은 말 — 한 카드 한 말).
       // 💬 결정 321: Q&A 는 구매가 없다 — 같은 카운트다운, 말만 "참여·신청"
-      overlay = `<div class="pt-ovl now"><span class="live-pill"><span class="dot"></span>${(c.work_kind === 'qna' || c.work_kind === 'booking' || c.work_kind === 'receipt') ? '지금 참여 가능' : '지금 구매 가능'}</span><span class="lab">${(c.work_kind === 'qna' || c.work_kind === 'booking' || c.work_kind === 'receipt') ? '오늘 신청마감까지' : '오늘 구매마감까지'}</span><span class="ot" data-camp-countdown="${_esc(c.cutoffAt)}">--:--:--</span></div>`;
+      overlay = `<div class="pt-ovl now"><span class="live-pill"><span class="dot"></span>${(c.work_kind === 'qna' || c.work_kind === 'booking' || c.work_kind === 'receipt') ? '지금 참여 가능' : c.work_kind === 'blog' ? '지금 신청 가능' : '지금 구매 가능'}</span><span class="lab">${(c.work_kind === 'qna' || c.work_kind === 'booking' || c.work_kind === 'receipt' || c.work_kind === 'blog') ? '오늘 신청마감까지' : '오늘 구매마감까지'}</span><span class="ot" data-camp-countdown="${_esc(c.cutoffAt)}">--:--:--</span></div>`;
     }
 
     // ★ 재참여(재구매) 기간 안내(사용자 확정 2026-08-24) — 리뷰어 개인별. 관리자 카드는 집계

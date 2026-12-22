@@ -144,7 +144,7 @@ const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - 
     t('★ index.html · recruit.html 이 공용 조각(js/blog-fast-bonus.js)을 읽는다(campaign.html 은 이미)', /js\/blog-fast-bonus\.js\?v=/.test(IDX) && /js\/blog-fast-bonus\.js\?v=/.test(REC) && /js\/blog-fast-bonus\.js\?v=/.test(CAMP));
     t('★ 조각이 campaign-cards.js 보다 앞서 로드된다(카드가 그릴 때 이미 있다)', IDX.indexOf('js/blog-fast-bonus.js') < IDX.indexOf('js/campaign-cards.js') && REC.indexOf('js/blog-fast-bonus.js') < REC.indexOf('js/campaign-cards.js'));
     t('① 리뷰어 홈 「받을 예정 금액」 리뷰비 줄: 받을 예정(참여중) 탭 + 구간표 있는 건이 합계에 든 때만', /setH\('reRev', _wonComma\(t\.reviewTotal\) \+ \(!isDone && t\.blogFastBonusCount > 0 \? _bfbAlpha\(\) : ''\)\)/.test(IDX));
-    t('② 리뷰어 홈 참여중 카드 리뷰비 배지: 서버가 준 blogFastBonus 불리언 + 참여중(미제출) 카드만', /리뷰비 \$\{_fnum\(fee\.reviewFee\)\}\$\{!isDone && fee\.blogFastBonus === true \? _bfbAlpha\(\) : ''\}/.test(IDX));
+    t('② 리뷰어 홈 참여중 카드 리뷰비 배지: 서버가 준 blogFastBonus 불리언 + 참여중(미제출) 카드만', /리뷰비 \$\{_fnum\(shown\.reviewFee\)\}\$\{!isDone && fee\.blogFastBonus === true \? _bfbAlpha\(\) : ''\}/.test(IDX));
     t('③ 리뷰어 홈 옛 방식 공고 카드(rc-fee)', /리뷰비 \$\{fee\}\$\{_bfbAlphaFor\(c\)\}/.test(IDX));
     t('④ 공고 목록(recruit.html) 옛 방식 공고 카드(rc-fee)', /리뷰비 \$\{_esc\(fee\)\}\$\{_bfbAlphaFor\(c\)\}/.test(REC));
     t('⑤ 신청 화면(campaign.html) 인기상품 표의 리뷰비', /리뷰비 ' \+ Number\(x\.review_fee\)\.toLocaleString\(\) \+ '원' \+ _bfbAlphaFor\(x\)/.test(CAMP));

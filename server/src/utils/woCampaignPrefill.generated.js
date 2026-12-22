@@ -504,6 +504,12 @@ function _woDualChannelProduct(o) {
   return products[0];
 }
 
+function _woPrefillPurchaseTime(o) {
+  const raw = String(o.purchase_time == null ? "" : o.purchase_time);
+  if (_woIsBlogKind(o.work_kind) && (!raw.trim() || raw.replace(/\s+/g, "") === "13:00~18:00")) return "자유시간대";
+  return o.purchase_time || "";
+}
+
 function _woCampaignPrefill(o) {
   o = o || {};
   const _pi = (typeof _woFirstProductInfo === "function") ? _woFirstProductInfo(o) : { name: "", price: "" };
@@ -513,7 +519,7 @@ function _woCampaignPrefill(o) {
   const prefill = {
     // ★ 공고 제목 = 상품명 우선(리뷰어 노출용 — 업체명·건수·배송유형 미노출), 없으면 오더 제목 폴백. 관리자 자유 수정 가능.
     title:         _pi.name || o.title || "",
-    time_range:    o.purchase_time || "",
+    time_range:    _woPrefillPurchaseTime(o),   // ★ 결정 517 — 블로그 기본값은 자유시간대(다른 종류 불변)
     review_fee:    Number(o.review_fee ?? o.reviewFee ?? 0) || 0,
     max_slots:     o.recruit_count || 0,
     chat_url:      o.chat_room_url || "",
@@ -563,7 +569,7 @@ function _woCampaignPrefill(o) {
     agreed_coupon: (o.agreed_coupon === "none" || o.agreed_coupon === "has") ? o.agreed_coupon : "",
     daily_limit:    o.daily_count || (String(o.daily_count_text || "").match(/\d+/) || [])[0] || "",  // 인트라넷 text형("일 10건") 폴백
     recruit_total:  o.recruit_count || 0,
-    purchase_time:  o.purchase_time || "",
+    purchase_time:  _woPrefillPurchaseTime(o),
     // The intake value must reach the new-campaign inflow selector unchanged.
     // Older orders without a value retain the historical link-inflow default.
     inflowType:     o.inflow_type === "guide" ? "guide" : "link",
@@ -618,4 +624,4 @@ function _woCampaignPrefill(o) {
   return prefill;
 }
 
-module.exports = { _driveId, _woPickSections, _woCleanGuide, _woProductLines, _woManagerNick, _woIsBlogKind, _woIsQnaKind, _woIsBookingKind, _woIsReceiptKind, _woHasNoReviewType, _woCleanProductOption, _woGuideUrls, _woNormName, _woDeliveryBase, _woChannelFromUrl, _woChannel, _woProductMode, _woProductUnitSrc, _woUnitGuide, _woOptionRows, _woPlainGuideToHtml, _woReviewImgHtml, _woGuideImages, _woBuildInflowHtml, _woStripReviewMeta, _woFirstProductInfo, _woDualChannelProduct, _woCampaignPrefill };
+module.exports = { _driveId, _woPickSections, _woCleanGuide, _woProductLines, _woManagerNick, _woIsBlogKind, _woIsQnaKind, _woIsBookingKind, _woIsReceiptKind, _woHasNoReviewType, _woCleanProductOption, _woGuideUrls, _woNormName, _woDeliveryBase, _woChannelFromUrl, _woChannel, _woProductMode, _woProductUnitSrc, _woUnitGuide, _woOptionRows, _woPlainGuideToHtml, _woReviewImgHtml, _woGuideImages, _woBuildInflowHtml, _woStripReviewMeta, _woFirstProductInfo, _woDualChannelProduct, _woPrefillPurchaseTime, _woCampaignPrefill };

@@ -1442,11 +1442,12 @@ router.post('/workdesk/review-close', authMiddleware, internalMiddleware, async 
 });
 router.post('/workdesk/manual-review-submit', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
-    const { sheetId, tabName, rowId, fileIds } = req.body || {};
+    const { sheetId, tabName, rowId, fileIds, postUrl } = req.body || {};
     if (!sheetId || !tabName || !rowId || !Array.isArray(fileIds)) {
       return res.status(400).json({ ok: false, error: 'sheetId, tabName, rowId, fileIds 필수' });
     }
-    const out = await svc.manualWorkdeskReviewSubmit({ sheetId, tabName, rowId, fileIds, by: _by(req) });
+    // 결정 517 — 블로그 줄의 포스팅 주소(선택 · 문자열일 때만 넘긴다 — 옛 화면은 안 보낸다 = 종전). 블로그가 아니면 서비스가 읽지 않는다.
+    const out = await svc.manualWorkdeskReviewSubmit({ sheetId, tabName, rowId, fileIds, ...(typeof postUrl === 'string' ? { postUrl } : {}), by: _by(req) });
     res.status(out.ok ? 200 : (out.error === 'already_submitted' ? 409 : 400)).json(out);
   } catch (err) { next(err); }
 });

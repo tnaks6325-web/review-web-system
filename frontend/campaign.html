@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
   <script src="api.js"></script>
   <script src="js/drive-thumb.js"></script>
-  <script src="js/campaign-cards.js?v=20261209-failtext"></script>
+  <script src="js/campaign-cards.js?v=20261222-blogpilot"></script>
   <script src="js/blog-fast-bonus.js?v=20261221-blogfast"></script>
   <script src="js/campaign-workdetail.js"></script>
   <script src="js/layout-settle.js?v=20261208-settle"></script>
@@ -1170,6 +1170,11 @@ function renderPre(){
     : isQnaCampaign()
     ? '참여하면 오늘 남길 문의가 바로 정해져요. 1시간 안에(밤 12시를 넘기지 않게) 상품 페이지에 문의를 등록하고 캡처를 제출해야 해요. 밤 11시 50분부터는 새로 참여할 수 없어요.\n' +
       '이 공고는 상품을 사지 않아요. 문의를 남기고 캡처를 내면 참여비를 받아요.'
+    : isBlogCampaign()
+    /* ★ 결정 517(블로그 3단계 D-1) — 블로그는 신청 → 직원 승인 → 정해진 구매 날짜의 밤 12시까지 구매·구매양식이다(결정 509).
+       「늦어도 18:00까지」·「20분 안에」 같은 시간창·홀드 문구를 쓰지 않는다. 다른 종류의 문구는 아래 그대로. */
+    ? '신청하면 직원이 확인한 뒤 승인해 드려요. 승인되면 정해진 구매 날짜의 밤 12시까지 구매하고 구매양식을 제출해 주세요.\n' +
+      '이 공고는 상품을 직접 구매(선결제)한 뒤 리뷰비와 함께 환급받는 방식이에요.'
     : '지금 참여하면 ' + (c.cutoffAt ? '늦어도 ' + CampCards._fmtHM(c.closesAt) + '까지' : ttl + ' 안에') +
     ' 구매와 구매양식 제출까지 완료해야 해요. 시간이 지나 자동 취소돼도 구매양식을 제출하지 않았다면 다시 참여할 수 있어요.\n' +
     '이 공고는 상품을 직접 구매(선결제)한 뒤 리뷰비와 함께 환급받는 방식이에요.';

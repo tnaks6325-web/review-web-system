@@ -1214,6 +1214,9 @@ router.get('/review-earnings', async (req, res, next) => {
     const tabNames = [...new Set(riRows.map(r => r.tabName))];
     // ★ 결정 512(사용자 확정 2026-12-21) — 「+α」 표시 재료: 구간표(빠른 포스팅 추가금 조건)가 박제된 줄의 **불리언**만(금액·구간표는 싣지 않는다 · 합계 계산과 무관 · 조회 실패 = 빈 집합 = 옛 서버와 같은 응답).
     const _bfbKeys = await require('../services/blogDelivery.service').tierFlagKeysForRows(pool, riRows);
+    // ★ 결정 517(블로그 3단계 H-1, 사용자 확정 2026-12-22) — 입금이 끝난 블로그 건은 **실제 입금 기록**의 금액(추가금 포함)을 돌려준다(결정 512 완화 금지 10번의 「누적 금액 탭 제외」를 이 범위에서 고침).
+    //   출처는 입금 회차 항목 한 곳 · 입금 완료 + 구간표 있는 블로그 줄만 조회(일반 리뷰 줄 0) · 조회 실패 = 빈 맵 = 옛 숫자.
+    const _bfbPaid = await require('../services/blogDelivery.service').paidAmountsForRows(pool, riRows.filter(r => r.isPaid && r.isSubmitted && _bfbKeys.has([r.sheetId, r.tabName, r.rowIndex].join('||'))));
 
     // 탭별 연결 공고(리뷰비·썸네일) — 탭당 최신 1건
     const campMap = {};
@@ -1553,7 +1556,7 @@ router.get('/review-earnings', async (req, res, next) => {
       };
     }
     let productTotal = 0, reviewTotal = 0, count = 0, productUnknown = 0, bonusCount = 0;
-    let dProductTotal = 0, dReviewTotal = 0, dCount = 0, dProductUnknown = 0, dUnpaidCount = 0;
+    let dProductTotal = 0, dReviewTotal = 0, dCount = 0, dProductUnknown = 0, dUnpaidCount = 0, dBonusTotal = 0;
     for (const r of riRows) {
       const tk = r.sheetId + '||' + r.tabName;
       const camp = campMap[tk] || {};
@@ -1574,12 +1577,14 @@ router.get('/review-earnings', async (req, res, next) => {
         ? of.deliveryReviewFeeMixSnapshot
         : (of.snapshot != null ? null : camp.deliveryReviewFeeMix);
       const reviewFee = resolveDeliveryReviewFee(mix, r.rowJson && r.rowJson['배송구분'], scalarFee).fee;
+      const paidRec = (r.isSubmitted && r.isPaid) ? require('../services/blogDelivery.service').paidView(_bfbPaid.get(pk), reviewFee) : null;   // 결정 517 — 입금 기록(없으면 null = 종전)
       items[pk] = {
         reviewFee,
         productPrice: price,
         thumbnailUrl: camp.thumbnailUrl || '',
         purchaseDate: of.orderDate || sheetDateToIso(r.startDate, camp.campStartDate) || null,
         ...(_bfbKeys.has(pk) ? { blogFastBonus: true } : {}),   // 결정 512 — 구간표 있는 줄에만(없으면 키 없음 · 모양 불변)
+        ...(paidRec ? { paid: paidRec } : {}),                   // 결정 517 — 입금 완료 블로그 건에만(없으면 키 없음 · 모양 불변)
       };
       if (!r.isSubmitted) {
         // 마감된 작업의 미제출 행은 "받을 예정"이 아니다(리뷰 내역 대기 목록에서도 빠진다).
@@ -1591,8 +1596,10 @@ router.get('/review-earnings', async (req, res, next) => {
         }
       } else if (r.isPaid) {
         dCount++;
-        dReviewTotal += reviewFee;
-        if (price != null) dProductTotal += price; else dProductUnknown++;
+        dReviewTotal += paidRec ? paidRec.reviewFee : reviewFee;
+        if (paidRec) dProductTotal += paidRec.productPrice;
+        else if (price != null) dProductTotal += price; else dProductUnknown++;
+        if (paidRec && paidRec.bonus > 0) dBonusTotal += paidRec.bonus;
       } else {
         dUnpaidCount++;   // 제출완료지만 아직 입금 전 — 누적 합계에서 제외(사용자 확정 기준)
       }
@@ -1669,6 +1676,7 @@ router.get('/review-earnings', async (req, res, next) => {
         productTotal: dProductTotal, reviewTotal: dReviewTotal,
         grandTotal: dProductTotal + dReviewTotal,
         count: dCount, productUnknown: dProductUnknown, unpaidCount: dUnpaidCount,
+        ...(dBonusTotal > 0 ? { blogBonusTotal: dBonusTotal } : {}),   // 결정 517 — 입금된 추가금 합(있을 때만 · 없으면 모양 불변)
       },
       items,
     });

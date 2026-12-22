@@ -10104,6 +10104,8 @@ async function _manualConfirmIdentity(cid) {
     st.reviewToken = "";
     st.matchError = false;
     _renderIdentityMatchState(cid, "MATCH", ["사용자가 주문 정보를 직접 확인했습니다."], false);
+    // ★ 결정 517(블로그 3단계 E-3) — 이 첫 클릭은 「확인」일 뿐 접수가 아니다(결정 174·219·398 의 의도된 2단계). 시범 운영에서 화면 변화가 작아 「안 눌렸나」로 보였다 → 한 줄로 알린다(버튼 글자는 「제출」로 바뀐다).
+    if (typeof showToast === "function") showToast("주문 정보를 확인했어요. 아래 [제출]을 눌러 접수해 주세요.", "success");
   } catch (err) {
     if (st.analysisRequestId !== requestId) return;
     _renderIdentityMatchState(cid, "ERROR", [_rvFail("", err)], !err.needsAnalysis);
