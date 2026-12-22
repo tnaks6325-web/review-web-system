@@ -201,6 +201,45 @@ async function tierFlagOrderIds(db, ids) {
   return out;
 }
 /**
+ * ★ 결정 517(블로그 3단계 H-1) — 입금이 끝난 줄의 **실제 입금 기록**(입금 회차 항목 `payment_batch_items` 중 status='paid' · 줄당 최대 1개 — 부분유니크).
+ * 블로거 「리뷰내역 › 제출완료」 카드·누적 금액이 이 값을 그린다(추가금이 섞인 실제 입금액 = 은행 파일 줄과 같은 값). 화면에서 다시 계산하지 않는다.
+ * 호출부가 **입금 완료 + 구간표가 있는 블로그 줄**만 넘긴다(일반 리뷰 줄은 조회 0 · 숫자 불변).
+ * @returns {Promise<Map<string,{productPrice:number, reviewFee:number, amount:number}>>} 키 = `시트||탭||줄`. 조회 실패·없음 = 빈 맵(= 옛 숫자 그대로).
+ */
+async function paidAmountsForRows(db, rows) {
+  const out = new Map();
+  if (!rows || !rows.length) return out;
+  try {
+    const { rows: found } = await db.query(
+      `/* blog_paid_amounts */
+       SELECT t.sheet_id AS "sheetId", t.tab_name AS "tabName", t.row_index AS "rowIndex",
+              i.product_price AS "productPrice", i.review_fee AS "reviewFee", i.amount AS "amount"
+         FROM unnest($1::text[], $2::text[], $3::int[]) AS t(sheet_id, tab_name, row_index)
+         JOIN payment_batch_items i
+           ON i.sheet_id = t.sheet_id AND i.tab_name = t.tab_name AND i.row_index = t.row_index AND i.status = 'paid'`,
+      [rows.map(r => r.sheetId), rows.map(r => r.tabName), rows.map(r => Number(r.rowIndex))]);
+    for (const f of found) {
+      const v = paidView(f, 0);
+      if (v) out.set([f.sheetId, f.tabName, f.rowIndex].join('||'), { productPrice: v.productPrice, reviewFee: v.reviewFee, amount: v.amount });
+    }
+  } catch (e) {
+    logger.warn(`[blogDelivery] 입금 기록 조회 실패(화면은 옛 숫자): ${e.code || ''} ${e.message}`);
+    return new Map();
+  }
+  return out;
+}
+/**
+ * 입금 기록 → 화면에 실을 모양. 추가금(`bonus`) = 기록의 리뷰비 − 그 줄의 기본 원고료(양수일 때만 키) — 서버에서 한 번 계산해 화면은 그리기만 한다.
+ * 숫자가 아닌 기록은 null(= 옛 숫자 그대로).
+ */
+function paidView(rec, baseReviewFee) {
+  if (!rec) return null;
+  const pp = Number(rec.productPrice), rf = Number(rec.reviewFee), am = Number(rec.amount);
+  if (![pp, rf, am].every(Number.isFinite)) return null;
+  const bonus = rf - (Number(baseReviewFee) || 0);
+  return { productPrice: pp, reviewFee: rf, amount: am, ...(bonus > 0 ? { bonus } : {}) };
+}
+/**
  * 입금 계산 재료 — 블로그 줄들의 (구간표 스냅샷 · 받았어요 시각 · 포스팅 시각). **저장된 값만**(NOW() 없음).
  * @returns {Promise<Map<string,{snap:any, deliveredAt:Date|null, postedAt:Date|null, ambiguous:boolean}>|null>}
  *   null = 조회 실패 → 호출부(payment.service)가 블로그 줄을 **보류**한다(0 으로 접어 먼저 내보내지 않는다).
@@ -236,4 +275,4 @@ async function payoutInputsForRows(db, rows) {
 
 const rowKey = (sheetId, tabName, rowIndex) => [sheetId, tabName, Number(rowIndex)].join('\u0000');
 
-module.exports = { MSG, loadRowOrder, postingGate, markDelivered, stampPostedInTx, staffPostingNote, tierFlagKeysForRows, tierFlagOrderIds, infoForRows, payoutInputsForRows, rowKey };
+module.exports = { MSG, loadRowOrder, postingGate, markDelivered, stampPostedInTx, staffPostingNote, tierFlagKeysForRows, tierFlagOrderIds, infoForRows, payoutInputsForRows, paidAmountsForRows, paidView, rowKey };
