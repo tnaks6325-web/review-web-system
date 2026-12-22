@@ -1367,6 +1367,7 @@ async function intranetPaybackGauge({ force = false } = {}) {
 //   게이지(결정 296)와 같은 규율 — 15초까지 기다림 · 1분 캐시 · 막힘/오류/모양 다름/연결 실패 = 0 으로 꾸미지 않고 ok:false.
 const PAYBACK_PREFUND_CACHE_MS = 60 * 1000;
 const PAYBACK_PREFUND_STATES = new Set(['to_send', 'sent', 'settle_proposed', 'settled', 'old_method']);
+const PAYBACK_DEPOSIT_STATES = new Set(['paid', 'partial', 'unpaid', 'none']);   // 거래처→회사 입금(인트라넷 판정 그대로)
 const PAYBACK_PENDING_STATES = new Set(['waiting', 'stale', 'ambiguous', 'conflict', 'done', 'cancelled']);
 let _paybackPrefundCache = { at: 0, data: null };
 function _prefundNum(v) { return typeof v === 'number' && Number.isFinite(v) ? v : null; }
@@ -1403,6 +1404,8 @@ function normalizePaybackPrefund(j) {
      배열 안의 줄 하나가 이상하면 그 줄만 건너뛰고(0 으로 꾸미지 않는다) 모르는 칸(created_by 등)은 버린다. 줄 안 칸 이름은 인트라넷 이름 그대로. */
   const _str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
   const _kindOk = k => typeof k === 'string' && k !== '';   // 모르는 종류도 받는다(화면 머리 합계는 인트라넷 값이라 줄을 빼면 목록 합과 어긋난다) — 문자열이 아니면 그 줄만 뺀다
+  // 거래처 입금 상태 — 작업 줄의 아는 값만. 없거나 모르는 값은 null(「모름」 — 미입금으로 꾸미지 않는다)
+  const _deposit = m => (m.kind === 'work' && PAYBACK_DEPOSIT_STATES.has(m.deposit) ? m.deposit : null);
   const _lines = (arr, max, mk) => {
     if (!Array.isArray(arr)) return null;
     const out = [];
@@ -1414,7 +1417,7 @@ function normalizePaybackPrefund(j) {
     if (!_kindOk(m.kind) || typeof m.label !== 'string' || amount == null) return null;
     return { kind: m.kind.slice(0, 20), label: m.label.slice(0, 120), detail: _str(m.detail, 120) || '', amount, start_date: _str(m.start_date, 10), sheet_id: _str(m.sheet_id, 120), tab_name: _str(m.tab_name, 120),
       // 결정 452(2026-12-04 오후) — 이 줄을 담은 입금 대기 id(없으면 null) · 직접 추가 줄(kind='manual')의 줄 id(아니면 null)
-      pending_id: _str(m.pending_id, 80) || null, ref_id: _str(m.ref_id, 40) || null };
+      pending_id: _str(m.pending_id, 80) || null, ref_id: _str(m.ref_id, 40) || null, deposit: _deposit(m) };
   });
   const proposals = _lines(j.proposals, 200, m => {
     const diff = _prefundNum(m.diff);
@@ -1432,7 +1435,7 @@ function normalizePaybackPrefund(j) {
     const items = _lines(m.items, 300, it => {
       const a = _prefundNum(it.amount);
       if (!_kindOk(it.kind) || typeof it.label !== 'string' || a == null) return null;
-      return { kind: it.kind.slice(0, 20), label: it.label.slice(0, 120), amount: a };
+      return { kind: it.kind.slice(0, 20), label: it.label.slice(0, 120), amount: a, deposit: _deposit(it) };
     }) || [];
     return { at, amount, items };
   });
