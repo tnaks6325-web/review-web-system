@@ -4502,6 +4502,13 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
     try { const _ps = await require('./photoBundle.service').tabStatus(null, sheetId, tabName); if (_ps && _ps.enabled) photoSt = _ps; }
     catch (_) { photoSt = null; }
   }
+  /* ★ 결정 522 — 블로그 「포스팅 점검」 칸: 가이드가 있는 블로그 공고의 작업이거나 점검 결과가 있는 줄이 있을 때만(내부 화면 · 읽기 전용 · 시트에 쓰지 않는다).
+     그 밖(가이드 없는 공고 · 블로그 아님 · 조회 실패)은 null → 칸·칩을 싣지 않는다(종전 표 · 응답 바이트 불변). 광고주 응답엔 없다. */
+  let blogChk = null;
+  if (showEdits && !archived) {
+    try { const _bc = await require('./blogPostCheck.service').viewsForTab(db, sheetId, tabName); if (_bc && _bc.column) blogChk = _bc; }
+    catch (_) { blogChk = null; }
+  }
   /* 결정 422 — 예약리뷰 자리 줄의 리뷰마감일(자리표 단일 출처 · 줄 번호 → YYYY-MM-DD). 내부 작업보드만 읽는다.
      ★ 표시만이라 조회 실패(표 없음 포함)는 표를 막지 않는다 — 「마감 지남」 없이 종전 표(경고만 남김). */
   let bookingDeadlines = null, bookingOverdueCount = 0;
@@ -4638,6 +4645,11 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
       if (lk) { syn.reviewLink = lk.url; if (lk.state === 'review') syn.reviewLinkReview = true; }
     }
     if (photoSt) { const _pr = photoSt.rows[Number(syn.seq)]; if (_pr) syn.photoState = _pr; }   // 결정 511 — 상태가 있는 줄에만 키를 싣는다(없으면 종전 줄과 같다)
+    if (blogChk) {   // 결정 522 — 점검 줄이 있으면 그 줄의 보기 · 가이드가 있는 작업에서 리뷰를 낸 줄인데 점검 줄이 없으면 「점검 전」(직원이 [점검]을 누를 수 있게 · 막다른 길 금지)
+      const _bk = blogChk.bySeq.get(Number(syn.seq));
+      if (_bk) syn.blogCheck = _bk;
+      else if (blogChk.tabGuide && reviewSubmitted) syn.blogCheck = { status: 'none', label: '점검 전', hold: blogChk.noRecordHoldSeqs.has(Number(syn.seq)), reviewState: 'none', items: [] };
+    }
     // 광고주(외부)는 phone8 + 이름·수취인(PII)까지 마스킹. AE/관리자(내부)는 전체.
     if (maskPII) { syn.phone8 = _mask(syn.phone8); syn.name = _maskName(syn.name); syn.recipient = _maskName(syn.recipient); }
     if (showEdits) {
@@ -4891,6 +4903,12 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
     if (reviewLinks) res.reviewLinkColumn = { key: '__reviewLink', label: '리뷰링크', ...(reviewLinks.unavailable ? { unavailable: true } : {}) };
     /* 결정 511 — 포토사진 칸(내부 응답에만 · 사진을 쓰는 일반 리뷰 작업에만) + 알림 칩 숫자(사진 부족 N명 · 사진 미배정 N명). */
     if (photoSt) res.photoColumn = { key: '__photo', label: '포토사진', waiting: photoSt.counts.waiting, shortage: photoSt.counts.shortage, unassigned: photoSt.counts.unassigned, useRejected: photoSt.counts.useRejected || 0, useReview: photoSt.counts.useReview || 0 };
+    /* 결정 522 — 블로그 「포스팅 점검」 칸(내부 응답에만) + 알림 칩 숫자(확인 전 보류 N건). 판정 = blogPostCheck.isHold 한 곳이 만든 view.hold 의 개수일 뿐. */
+    if (blogChk) {
+      let _hold = blogChk.noRecordHoldSeqs.size, _fail = 0, _unk = 0, _req = 0;   // 점검 전(기록 없음) 보류 줄도 센다
+      for (const v of blogChk.bySeq.values()) { if (v.hold) _hold++; if (v.status === 'fail') _fail++; if (v.status === 'unknown') _unk++; if (v.reviewState === 'requested') _req++; }
+      res.blogCheckColumn = { key: '__blogCheck', label: '포스팅 점검', tabGuide: blogChk.tabGuide, hold: _hold, fail: _fail, unknown: _unk, requested: _req };
+    }
     /* 결정 420 — 영수증리뷰 탭: 「영수증」 칸(N번)에 직원용 [보기](사진은 인증 통로 GET /workdesk/receipt-image 로만 · 파일 번호는 싣지 않는다).
        내부 응답에만(이 블록 = showEdits) · 판정 실패 = 싣지 않음(버튼 없음 = 종전 표 그대로 · 화면 표시용이라 자동 정리 판정과 달리 fail-open). */
     if (!archived) {
@@ -5317,6 +5335,11 @@ async function manualWorkdeskReviewSubmit(input = {}) {
       const pd = await require('./sheetlessStatus.service').markSheetlessPostDate({ sheetId, tabName, rowIndex: out.rowIndex, date: _manualPostDateText(postedAtForColumn), by: 'manual-review-submit' });
       if (pd.handled && !pd.ok) logger.warn(`[trackB] 대행 제출 포스팅제출일 기록 실패 tab=${tabName} row=${out.rowIndex} reason=${pd.reason}`);
     } catch (e) { logger.warn(`[trackB] 대행 제출 포스팅제출일 기록 예외 tab=${tabName} row=${out.rowIndex}: ${e.message}`); }
+  }
+  /* ★★ 결정 522 — 대행 제출 직후 포스팅 자동 점검(커밋 뒤 · 배경 · 주소를 낸 블로그 줄만 · 가이드 없는 공고는 서비스가 아무것도 안 한다 · 실패해도 제출은 그대로). */
+  if (out.ok && !preflight && postUrl) {
+    try { require('./blogPostCheck.service').kick({ sheetId, tabName, rowIndex: out.rowIndex, postUrl, source: 'staff_submit', by: String(input.by || 'staff') }); }
+    catch (_) { /* 제출은 끝났다 */ }
   }
   return out;
 }

@@ -221,7 +221,7 @@ function summary(skipped) {
     vm.createContext(ctx);
     const pieces = [
       "const _CASH_RECEIPT_COL='__cashReceiptStatus';const _PURCHASE_QTY_COL='__purchaseQty';const _FEE_DEPOSIT_COL='__feeDeposit';",
-      grabConst('_REVIEW_LINK_COL'), grab('_feeDepositPaidHeader'), grab('_rlUrl'), grab('_rlShown'), grab('_rlCellHtml'), grab('_rlInsertCol'), grabConst('_PHOTO_COL'), grab('_pbInsertCol'), grab('_gridSheetCols'), grab('_colLabel'),
+      grabConst('_REVIEW_LINK_COL'), grab('_feeDepositPaidHeader'), grab('_rlUrl'), grab('_rlShown'), grab('_rlCellHtml'), grab('_rlInsertCol'), grabConst('_PHOTO_COL'), grab('_pbInsertCol'), grabConst('_BLOG_CHECK_COL'), grab('_bcInsertCol'), grab('_gridSheetCols'), grab('_colLabel'),
       grab('_workdeskXlsxValue'), 'function _gridVal(h,raw){return raw==null?"":String(raw);} function _gridEditVal(h,raw){return raw==null?"":String(raw);} function _workdeskStatusKind(){return "";} function _workboardDisplayName(){return "";} function _isWorkboardProductHeader(){return false;} function _fmtPhone(v){return v;} function _cashReceiptDisplay(){return "";} function _purchaseQtyDisplay(){return "";}',
       grab('gCellDisp'), grab('gFilterValues'), 'function _isClassifyCol(){return false;} function _clsNeedsCheck(){return false;} const _CLS_NOORDER="(미분류)";',
     ].join('\n');

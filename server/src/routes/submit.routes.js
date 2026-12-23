@@ -629,6 +629,16 @@ router.post('/review', async (req, res, next) => {
     setImmediate(async () => {
       // ★ 결정 516 — 받은 사진을 썼는지 확인(응답은 이미 나갔다 · 타이머 뒤 백그라운드 · 대상이 아니면 아무 일도 안 한다 · 실패해도 제출은 그대로)
       try { require('../services/photoUseCheck.service').kick({ sheetId, tabName, rowIndex: Number(rowIndex) }); } catch (_) { /* 제출은 끝났다 */ }
+      /* ★★ 결정 522 — 블로그 포스팅 자동 점검(응답은 이미 나갔다 · 제출은 절대 막지 않는다 · 점검이 던지거나 못 읽어도 제출은 그대로).
+           블로거 본인 제출 = 'blogger' · 직원 토큰 대행 제출 = 'staff_submit'. 가이드가 없는 공고는 서비스가 아무것도 하지 않는다(점검 줄 0 = 종전 그대로). */
+      try {
+        if (_isBlog && complete) {
+          require('../services/blogPostCheck.service').kick({
+            sheetId, tabName, rowIndex: Number(rowIndex), postUrl: require('../utils/blogPostUrl').normalizePostUrl(memo),
+            source: reviewerSession ? 'blogger' : 'staff_submit', by: reviewerSession ? '' : String((req.admin && req.admin.name) || 'staff'),
+          });
+        }
+      } catch (_) { /* 제출은 끝났다 */ }
       try {
         if (complete && sheetlessSubmission) {
           try { await require('../services/sheetlessLedger.service').rebuildLedgers({sheetId,tabName,by:'review-submit'}); }

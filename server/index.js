@@ -97,6 +97,8 @@ const REQUIRED_SCHEMA = [
   ['account_block_allows', 'reviewer_id'],         // 254
   ['account_block_decisions', 'target_key'],       // 254
   ['blog_notice_log', 'dedupe_key'],               // 252 — 블로거 안내 장부(결정 521 · 중복 방지 유일 키 — 표가 없으면 안내 점검이 매번 오류 · 있다고 착각하고 중복 발송하지 않도록 부팅에서 막는다)
+  ['recruit_campaigns', 'blog_guide'],            // 253 — 블로그 공고 가이드 칸(결정 522 · 공고 저장 직후 별도 UPDATE·리뷰어 안내·점검이 읽는다 — 없으면 점검 기준이 조용히 사라지므로 부팅에서 막는다)
+  ['blog_post_checks', 'review_state'],           // 253 — 제출된 포스팅 점검 결과·직원 확인 상태(결정 522 · 입금 보류가 읽는다 — 표가 없으면 확인 전 입금이 새므로 부팅에서 막는다)
   ['order_submissions', 'rule_flags'],              // 187 — 바로 구매 규칙 위반 표시(작업보드·공고 카드·참여 관리 읽기)
   ['reviewers', 'kakao_id'],                       // 170 — 리뷰어 가입 INSERT·내정보 저장(없으면 가입 전면 42703)
   ['reviewers', 'shopping_id'],                    // 147 — 명의별 공통 쇼핑 아이디(본인)

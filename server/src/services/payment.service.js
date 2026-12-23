@@ -405,6 +405,9 @@ async function listPaymentTargets(opts = {}) {
   const _isBlogKey = key => resolveWorkKind({ campaignKind: campMap[key] && campMap[key].workKind, tabKind: tabMap[key] && tabMap[key].workKind }) === 'blog';
   const _blogRows = rows.filter(r => _isBlogKey(r.sheetId + '||' + r.tabName));
   const blogInputs = _blogRows.length ? await require('./blogDelivery.service').payoutInputsForRows(_db(), _blogRows) : new Map();
+  /* ★★ 결정 522 재료 — 블로그 줄의 「포스팅 자동 점검」 확인 전 보류. 미달·확인 필요이거나 직원이 수정 요청한 줄은 [확인 완료] 전까지 보류한다(판정 = blogPostCheck.isHold 한 곳).
+       조회 실패 = null → 블로그 줄은 보류(fail-closed). 점검 줄이 없는 줄(가이드 없는 공고)은 보류 없음 = 종전 그대로. */
+  const blogCheckHolds = _blogRows.length ? await require('./blogPostCheck.service').holdKeysForRows(_db(), _blogRows) : new Set();
 
   const items = rows.map(r => {
     const key = r.sheetId + '||' + r.tabName;
@@ -595,7 +598,11 @@ async function listPaymentTargets(opts = {}) {
          추가금은 **리뷰비(fee)에 합친다** — 금액 식·회차 박제·합계·피드·이체 파일이 읽는 칸이 그대로라 한 번에 맞는다(별도 칸으로 갈라지는 곳 0).
          블로그가 아니거나 구간표가 없으면 bonus 0 · 입력을 읽지도 않는다(= 금액 불변). */
     const _blogInput = blogInputs === null ? null : (blogInputs.get(require('./blogDelivery.service').rowKey(r.sheetId, r.tabName, r.rowIndex)) || undefined);
-    const blog = blogPayoutOf({ isBlog: _isBlogKey(key), loadFailed: blogInputs === null, input: _blogInput });
+    const blog = blogPayoutOf({
+      isBlog: _isBlogKey(key), loadFailed: blogInputs === null, input: _blogInput,
+      checkLoadFailed: blogCheckHolds === null,
+      checkHeld: blogCheckHolds !== null && blogCheckHolds.has(require('./blogPostCheck.service').rowKey(r.sheetId, r.tabName, r.rowIndex)),
+    });
     const fee = deliveryFeeInfo.fee + (blog ? blog.bonus : 0);
     // 이 금액이 **어디서 왔는지** — 화면이 "공고 값" / "탭 설정" 을 구분해 말한다(조용한 추정 금지).
     const feeSource = deliveryFeeInfo.source === 'delivery_mix' ? 'delivery_mix'
@@ -1118,7 +1125,7 @@ function receiptPayoutOf({ isReceipt, seat, rowIndex, payoutMode } = {}) {
  *   input 이 없으면(주문 연결 없음 — 직접 추가한 블로거 등) 구간표를 알 길이 없으므로 추가금 없음.
  * @returns {null | { bonus:number, tierDays:number|null, issues:string[] }}  블로그가 아니면 null(종전 규칙).
  */
-function blogPayoutOf({ isBlog, loadFailed, input } = {}) {
+function _blogFastBonusOf({ isBlog, loadFailed, input } = {}) {
   if (!isBlog) return null;
   if (loadFailed === true) return { bonus: 0, tierDays: null, issues: ['blog_bonus_unknown'] };
   if (!input) return { bonus: 0, tierDays: null, issues: [] };
@@ -1129,6 +1136,22 @@ function blogPayoutOf({ isBlog, loadFailed, input } = {}) {
   if (stored.state === 'invalid') return { bonus: 0, tierDays: null, issues: ['blog_bonus_unknown'] };
   const r = bf.evaluateBonus({ tiers: stored.tiers, purchaseYmd: input.purchaseYmd, postedAt: input.postedAt });
   return { bonus: r.bonus, tierDays: r.tierDays, issues: r.issues };
+}
+
+/**
+ * ★★ 결정 522 — 블로그 입금 판정 **단일 출처**(결정 512 · 521 에 「포스팅 점검 확인 전 보류」 사유 하나를 더했다).
+ *   · 위 `_blogFastBonusOf` = 추가금·날짜 판정(512 · 521 그대로 · 한 글자도 바꾸지 않았다)
+ *   · `checkHeld` = 포스팅 자동 점검이 미달·확인 필요이거나 직원이 수정 요청한 줄이고 아직 [확인 완료] 전(판정 = blogPostCheck.isHold 한 곳) → `blog_post_check_hold`
+ *   · `checkLoadFailed` = 점검 기록을 읽지 못함 → 같은 사유로 보류(fail-closed — 모르면 먼저 내보내지 않는다)
+ *   · 점검 줄이 없는 줄(가이드가 없는 공고) = 사유 없음 = 종전 그대로. 구간표·주문 연결 유무와 상관없이 점검 보류는 따로 붙는다.
+ */
+function blogPayoutOf({ isBlog, loadFailed, input, checkHeld, checkLoadFailed } = {}) {
+  const base = _blogFastBonusOf({ isBlog, loadFailed, input });
+  if (!base) return null;
+  if ((checkHeld === true || checkLoadFailed === true) && !base.issues.includes('blog_post_check_hold')) {
+    return { ...base, issues: [...base.issues, 'blog_post_check_hold'] };
+  }
+  return base;
 }
 
 /**

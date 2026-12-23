@@ -127,8 +127,31 @@ async function _attachBookingReviewDeadline(items) {
  *   리뷰를 아직 내지 않은 **블로그 줄 중 구간표가 있는 줄**에만 `blogFastBonus`(구간표 · 구매 날짜 · 오늘(서버 KST) · (옛 화면 호환) 받은 날)를 싣는다 —
  *   그 밖은 키를 아예 싣지 않는다(= 종전 화면). 조회 0(블로그 줄 없음) · 조회 실패 = 안내 없이 종전 결과(서버가 포스팅 제출 때 최종 방어).
  */
-async function _attachBlogFastBonus(items) {
+/** ★ 결정 522 — 직원이 [수정 요청]한 블로그 줄은 블로거 화면에서 제출 대기로 본다(SQL 조각 한 곳 = blogPostCheck.submittedExceptFixSql). */
+function _blogFixAware(expr) { return require('./blogPostCheck.service').submittedExceptFixSql(expr); }
+
+/**
+ * ★ 결정 522 — 블로거 리뷰 제출 창의 가이드 체크리스트 + 수정 요청 표시 재료.
+ *   블로그 줄(아직 제출 전 또는 수정 요청 중)에만 싣는다 — `blogGuide`(공고 가이드 문장 목록·메모) · `blogFix`(수정 요청 사유·시각). 그 밖은 키가 없다(= 종전 화면).
+ *   조회 실패 = 키 없음(제출 창은 종전대로 뜬다 · 가이드는 안내일 뿐 제출을 막지 않는다).
+ */
+async function _attachBlogGuide(items) {
   const targets = (items || []).filter(it => it && it.workKind === 'blog' && !it.isSubmitted && it.rowIndex != null);
+  if (!targets.length) return;
+  try {
+    const guides = await require('./blogGuide.service').guideViewsForRows(pool, targets);
+    const fixes = await require('./blogPostCheck.service').fixRequestsForRows(pool, targets);
+    const bc = require('./blogPostCheck.service');
+    for (const it of targets) {
+      const k = bc.rowKey(it.sheetId, it.tabName, it.rowIndex);
+      const g = guides.get(k); if (g) it.blogGuide = g;
+      const f = fixes.get(k); if (f) it.blogFix = f;
+    }
+  } catch (e) { logger.warn(`[Search] 블로그 가이드 안내 재료 조회 실패(화면은 종전대로): ${e.message}`); }
+}
+
+async function _attachBlogFastBonus(items) {
+  const targets = (items || []).filter(it => it && it.workKind === 'blog' && !it.isSubmitted && !it.blogFix && it.rowIndex != null);
   if (!targets.length) return;
   const bd = require('./blogDelivery.service');
   const map = await bd.infoForRows(pool, targets);
@@ -431,7 +454,7 @@ async function _mergeOrderSubmissions(results, phoneList, ownerReviewerId = null
 // 과거 행만 주문/신청의 소유자 링크와 기존 phone8 범위를 차례로 사용한다.
 async function _loadOwnerReviewRows(selectFields, ownerReviewerId, phoneList, includeSubmitted, participantIdentityId = null, restrictParticipant = false) {
   if (!ownerReviewerId || !Array.isArray(phoneList) || !phoneList.length) return [];
-  const submittedState = reviewObligation.submittedSql('COALESCE(cp.is_submitted, ri.is_submitted)');
+  const submittedState = _blogFixAware(reviewObligation.submittedSql('COALESCE(cp.is_submitted, ri.is_submitted)'));   // 결정 522 — 직원 수정 요청 줄은 블로거에게 제출 대기로
   const { rows } = await pool.query(
     `WITH owner_candidate_coordinates AS MATERIALIZED (
        -- A superset only: the complete ownership/alias checks below still decide
@@ -605,7 +628,7 @@ async function searchByName(query, phone8, opts = {}) {
   const includeSubmitted = !!(opts && opts.includeSubmitted) && p8.length === 8;
   // 작업보드 참여자 행이 제출 상태의 진실원본이다. 참여자 원본이 없는 과거 이력만
   // review_index 값을 보조로 사용해 기존 완료 내역을 보존한다.
-  const submittedState = opts.ownerHistory ? "(p.review_obligation_status='fulfilled')" : reviewObligation.submittedSql('COALESCE(cp.is_submitted, ri.is_submitted)');
+  const submittedState = opts.ownerHistory ? `(p.review_obligation_status='fulfilled' AND NOT ${require('./blogPostCheck.service').fixRequestedSql('p')})` : _blogFixAware(reviewObligation.submittedSql('COALESCE(cp.is_submitted, ri.is_submitted)'));   // 결정 522 — 직원 수정 요청 줄은 블로거에게 제출 대기로(내역 조회는 그대로)
   const orderPrefix = includeSubmitted ? `${submittedState} ASC, ` : '';
   // 완료 이력이 합산되므로 LIMIT 상향(대기 건은 정렬 프리픽스로 보호됨)
   const limit = includeSubmitted ? 400 : 200;
@@ -958,6 +981,7 @@ async function searchByName(query, phone8, opts = {}) {
     }
     await _attachDualPurchaseProjection(results);   // 동시진행 행만 — 탭 슬롯 판정 뒤에 덮어쓴다
     await _attachBookingReviewDeadline(results);    // 결정 422 — 네이버예약리뷰 미제출 줄만(그 밖은 조회 0)
+    await _attachBlogGuide(results);                // 결정 522 — 블로그 가이드 체크리스트 · 수정 요청 표시(블로그 줄만 · 그 밖은 조회 0)
     await _attachBlogFastBonus(results);            // 결정 512 — 블로그 구간표가 있는 미제출 줄만(그 밖은 조회 0 · 키 없음)
 
     // ── order_submissions 병합(append·best-effort) — 색인행 뒤에 붙어 results[0..n-1] 불변 ──
@@ -1000,7 +1024,7 @@ async function searchByNameFallback(q, p8, SELECT_FIELDS, includeSubmitted) {
   let sql;
   const params = [];
   let paramIdx = 1;
-  const submittedState = 'COALESCE(cp.is_submitted, ri.is_submitted)';
+  const submittedState = _blogFixAware('COALESCE(cp.is_submitted, ri.is_submitted)');   // 결정 522
   // ★ 보안 가드(본검색과 동일): 제출완료 행은 phone8 정확 일치 매칭에만 포함,
   //   이름 매칭(ILIKE 부분일치 포함)에는 절대 열지 않는다
   const orderPrefix = includeSubmitted ? `${submittedState} ASC, ` : '';

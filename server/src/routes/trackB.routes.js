@@ -1511,6 +1511,55 @@ router.post('/workdesk/blog-post-time', authMiddleware, internalMiddleware, asyn
     res.json(out);
   } catch (err) { next(err); }
 });
+/* ★★ 결정 522 — 블로그 「포스팅 점검」 직원 길(작업보드 줄의 점검 칸에서 연다): 상세 보기 · [다시 점검] · [수정 요청] · [확인 완료].
+   내부 직원(master/admin/staff)만 — 광고주·리뷰어 차단(internalMiddleware). 워크데스크 SSO 토큰도 이 /api/trackb 아래로만 닿는다.
+   · [다시 점검] = 공개 게시물 한 건 읽기(직원이 누를 때만 · 상한은 blogPostTime.service 가 맡는다) · 결과는 줄에 저장된다.
+   · [수정 요청] = 사유(화면이 미달 항목으로 자동 채운 글 + 직원 메모)를 저장하고 블로거 1:1 문의함에 안내한다(알림톡 없음). 입금은 [확인 완료]까지 보류.
+   · [확인 완료] = 점검이 틀려도 사람이 넘길 수 있다(누른 사람·시각 기록) — 막다른 길 금지. */
+function _blogCheckKey(req) {
+  const b = req.method === 'GET' ? (req.query || {}) : (req.body || {});
+  const sheetId = String(b.sheetId || '').trim(), tabName = String(b.tabName || '').trim(), rowIndex = Number(b.rowIndex);
+  if (!sheetId || !tabName || !Number.isInteger(rowIndex) || rowIndex < 1) return null;
+  return { sheetId, tabName, rowIndex };
+}
+router.get('/workdesk/blog-check', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const k = _blogCheckKey(req);
+    if (!k) return res.status(400).json({ ok: false, error: 'sheetId, tabName, rowIndex 필수' });
+    res.set('Cache-Control', 'private, no-store');
+    res.json(await require('../services/blogPostCheck.service').detailFor(k));
+  } catch (err) { next(err); }
+});
+router.post('/workdesk/blog-check/recheck', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const k = _blogCheckKey(req);
+    if (!k) return res.status(400).json({ ok: false, error: 'sheetId, tabName, rowIndex 필수' });
+    const svcC = require('../services/blogPostCheck.service');
+    const out = await svcC.recheck({ ...k, by: _by(req) });
+    if (!out.ok) return res.status(out.status || 400).json({ ok: false, error: out.error });
+    res.json({ ok: true, ...(await svcC.detailFor(k)) });
+  } catch (err) { next(err); }
+});
+router.post('/workdesk/blog-check/request-fix', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const k = _blogCheckKey(req);
+    if (!k) return res.status(400).json({ ok: false, error: 'sheetId, tabName, rowIndex 필수' });
+    const svcC = require('../services/blogPostCheck.service');
+    const out = await svcC.requestFix({ ...k, reason: (req.body || {}).reason, by: _by(req) });
+    if (!out.ok) return res.status(out.status || 400).json({ ok: false, error: out.error });
+    res.json({ ok: true, notified: out.notified, notifyReason: out.notifyReason, ...(await svcC.detailFor(k)) });
+  } catch (err) { next(err); }
+});
+router.post('/workdesk/blog-check/confirm', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const k = _blogCheckKey(req);
+    if (!k) return res.status(400).json({ ok: false, error: 'sheetId, tabName, rowIndex 필수' });
+    const svcC = require('../services/blogPostCheck.service');
+    const out = await svcC.confirm({ ...k, by: _by(req) });
+    if (!out.ok) return res.status(out.status || 400).json({ ok: false, error: out.error });
+    res.json({ ok: true, ...(await svcC.detailFor(k)) });
+  } catch (err) { next(err); }
+});
 /* 작업보드 [🛒 구매캡처 교체] (사용자 확정 2026-09-30) — 내부 직원(AE 포함)만, 광고주 차단.
    ★ 조회(GET)는 쓰기 0 — 팝오버가 지금 붙어 있는 캡처를 보여 주고, 교체(POST)는 그 값을
      `expectFileId` 로 다시 보내 그 사이 바뀌었으면 거부된다(서비스가 업로드 전·확정 순간 두 번 본다). */

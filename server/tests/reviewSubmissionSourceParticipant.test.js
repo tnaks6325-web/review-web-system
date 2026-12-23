@@ -9,7 +9,7 @@ const sheetlessStatus = fs.readFileSync(path.join(root, 'src', 'services', 'shee
 const tabConfig = fs.readFileSync(path.join(root, 'src', 'routes', 'tabconfig.routes.js'), 'utf8');
 const migration = fs.readFileSync(path.join(root, 'migrations', '141_participant_submission_source_backfill.sql'), 'utf8');
 
-assert.match(search, /const submittedState = 'COALESCE\(cp\.is_submitted, ri\.is_submitted\)'/,
+assert.match(search, /const submittedState = _blogFixAware\('COALESCE\(cp\.is_submitted, ri\.is_submitted\)'\)/,
   '리뷰어 내역은 작업보드 참여자 상태를 우선으로 읽어야 한다');
 assert.match(search, /LEFT JOIN campaign_participants cp[\s\S]*cp\.seq = ri\.row_index/,
   '리뷰어 내역은 작업보드 행과 같은 작업·탭·행 번호로 상태를 연결해야 한다');
