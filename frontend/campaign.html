@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
   <script src="api.js"></script>
   <script src="js/drive-thumb.js"></script>
-  <script src="js/campaign-cards.js?v=20261222-blogpilot"></script>
+  <script src="js/campaign-cards.js?v=20261223-photounc"></script>
   <script src="js/blog-fast-bonus.js?v=20261221-blogfast"></script>
   <script src="js/campaign-workdetail.js"></script>
   <script src="js/layout-settle.js?v=20261208-settle"></script>
@@ -276,7 +276,7 @@
   </div>
 </div>
 <div class="wrap">
-<script id="inapp-wrap-hold">/* ★ 결정 526 — 인앱 브라우저(네이버앱·인스타 등)에서 공고 화면 통째(div.wrap)가 덜컹 밀리던 것(운영 html>body>div.wrap 0.243 × 94건/7일).
+<script id="inapp-wrap-hold">/* ★ 결정 528 — 인앱 브라우저(네이버앱·인스타 등)에서 공고 화면 통째(div.wrap)가 덜컹 밀리던 것(운영 html>body>div.wrap 0.243 × 94건/7일).
    원인: js/pwa.js(body 맨 끝)의 안내 띠가 DOMContentLoaded 에서 body 첫 자식으로 서는데, 그 전에 이미 그려진 공고 화면이 띠 높이(≈166px)만큼 내려갔다.
    방법: 띠가 설 사람만(판정 = pwa.js 와 같은 글자 — 드리프트 가드가 대조) 이 칸을 자리 그대로(visibility, js/layout-settle.js) 가렸다가 띠가 선 다음 한 틱 뒤 보인다(같은 DOMContentLoaded 안에서 띠가 먼저 서서 그 사이 그림이 없다).
    일반 브라우저·카톡(외부로 이동)·설치 앱·틀 안 = 가림 0 · 도우미 없음/판정 예외 = 가림 0 · 2.5초 제한(CSS 안전장치 3초) · 요청 0. */
@@ -1442,7 +1442,7 @@ async function openPopGate(gateInfo){
   const ovl = $('popGate'); if(!ovl) return;
   _sheetOpen('popGate');
   let _pgDone; const _pgP = new Promise(res => { _pgDone = res; });
-  try{ if(typeof _holdPopGate === 'function') _holdPopGate(_pgP); }catch(_){}   // ★ 결정 526 — 목록 응답이 끝날 때까지 시트를 자리 그대로 가림
+  try{ if(typeof _holdPopGate === 'function') _holdPopGate(_pgP); }catch(_){}   // ★ 결정 528 — 목록 응답이 끝날 때까지 시트를 자리 그대로 가림
   const body = $('popGateBody');
   const cnt = $('popGateCount');
   // ★ 수치 출처는 한 곳 — 클릭으로 받은 서버 응답(gateInfo) 없으면 이미 조회해 둔 참여권 상태를 쓴다.
@@ -1499,7 +1499,7 @@ async function openPopGate(gateInfo){
   }finally{ _pgDone(); }
 }
 function hidePopGate(){ _sheetClose('popGate'); }
-/* ★ 결정 526 — 인기 참여조건 시트(#popGate): 시트를 먼저 열고 본문을 「불러오는 중…」 한 줄로 두었다가 일반 모집 목록 응답 뒤 표로 바꿔 아래 고정 시트가 위로 자라며 덜컹 밀렸다(운영 0.364 × 15건/7일).
+/* ★ 결정 528 — 인기 참여조건 시트(#popGate): 시트를 먼저 열고 본문을 「불러오는 중…」 한 줄로 두었다가 일반 모집 목록 응답 뒤 표로 바꿔 아래 고정 시트가 위로 자라며 덜컹 밀렸다(운영 0.364 × 15건/7일).
    고침 = 시트 자신만 목록 응답이 끝날 때까지(최대 2.5초) 자리 그대로(visibility) 가렸다 보인다 · 뒷배경(어둡게)은 곧바로 · 요청 0 추가(이미 보내는 목록 요청의 끝만 기다린다) · 실패해도 끝남. 결정 504 와 같은 모양. */
 function _holdPopGate(p){
   if(!window.RhSettle) return;   // 도우미(옛 캐시) 없음 = 가림 0 = 종전 그대로
@@ -3926,7 +3926,7 @@ function _rcDropImage(){
   try{ if(window.RhSheetBack) window.RhSheetBack.closed('rcZoom'); }catch(_){}
 }
 /** 내 영수증 사진 — 헤더 인증 fetch → blob(주소를 만들지 않는다 · 화면 안에서만). */
-/* ★ 결정 526 — 영수증 카드: 사진 상자는 「영수증을 불러오는 중…」 한 줄(≈60px)로 서 있다가 사진(최대 360px)이 오면 커져 아래 칸 전부(영수증 안내·리뷰 링크 칸·참여 취소)를 밀었다(운영 #receiptBody 0.18~0.28).
+/* ★ 결정 528 — 영수증 카드: 사진 상자는 「영수증을 불러오는 중…」 한 줄(≈60px)로 서 있다가 사진(최대 360px)이 오면 커져 아래 칸 전부(영수증 안내·리뷰 링크 칸·참여 취소)를 밀었다(운영 #receiptBody 0.18~0.28).
    고침 = 사진이 뜰 때까지(최대 2.5초) 사진 상자 **아래** 칸만 자리 그대로(visibility) 가렸다 보인다 — 위(매장·영수증 번호·「내 영수증」)는 그대로 보인다. 새 요청 0(이미 보내는 사진 요청의 끝만 기다린다) · 실패해도 끝남. */
 function _holdBelowRcImage(p){
   if(!window.RhSettle) return;   // 도우미(옛 캐시) 없음 = 가림 0 = 종전 그대로
@@ -3940,7 +3940,7 @@ async function _rcLoadImage(){
   const box = $('rcImgBox'); if(!box) return;
   if(PREVIEW){ box.innerHTML = '<div class="rc-imgmsg">미리보기에서는 영수증을 보여 주지 않아요</div>'; return; }
   let _rcDone; const _rcP = new Promise(res => { _rcDone = res; });
-  try{ _holdBelowRcImage(_rcP); }catch(_){}   // ★ 결정 526 — 사진이 뜰 때까지 사진 아래 칸을 자리 그대로 가림(최대 2.5초 · 실패해도 끝남)
+  try{ _holdBelowRcImage(_rcP); }catch(_){}   // ★ 결정 528 — 사진이 뜰 때까지 사진 아래 칸을 자리 그대로 가림(최대 2.5초 · 실패해도 끝남)
   const h = getHold(); const sess = getSession();
   const seq = ++_rcImgSeq;   // 카드가 연달아 다시 그려지면(재방문 복원 등) 늦게 온 앞 응답이 지금 사진 주소를 지우지 않게 — 마지막 요청만 쓴다
   try{
@@ -3956,7 +3956,7 @@ async function _rcLoadImage(){
     const cur = $('rcImgBox'); if(!cur) return;
     cur.innerHTML = '<img class="rc-img" id="rcImg" alt="내 영수증" src="' + _rcImgUrl + '" onclick="onReceiptZoom()"/>';
     if(prev && prev !== _rcImgUrl) setTimeout(() => { try{ URL.revokeObjectURL(prev); }catch(_){} }, 0);
-    const _im = cur.querySelector('img'); if(_im && typeof _imgSettled === 'function') await _imgSettled(_im);   // ★ 결정 526 — 사진이 그려져 높이가 정해진 뒤에 아래 칸을 보인다
+    const _im = cur.querySelector('img'); if(_im && typeof _imgSettled === 'function') await _imgSettled(_im);   // ★ 결정 528 — 사진이 그려져 높이가 정해진 뒤에 아래 칸을 보인다
   }catch(e){
     if(seq !== _rcImgSeq) return;
     box.innerHTML = '<div class="rc-imgmsg">영수증을 불러오지 못했어요. <a href="#" onclick="_rcLoadImage();return false">다시 불러오기</a></div>';
