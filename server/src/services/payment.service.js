@@ -807,6 +807,16 @@ async function listPaymentTargets(opts = {}) {
       it.issues=[...new Set([...it.issues,reason])];it.payable=false;
     }
   }
+  /* ★★ 결정 523 — 차단한 계좌로 나가는 줄은 보류. 양식·등록·직원 수정 중 **실제로 보낼 계좌**가 정해진 뒤에 본다(제출 뒤 계좌를 바꿔도 걸린다).
+       판정은 accountBlock.holdMap 한 곳 · 읽기 실패는 던진다(fail-closed). 계좌 열람 전용 모드(accountsOnly)는 이체 대상이 아니라 보지 않는다. */
+  if (!accountsOnly) {
+    const acctBlock = require('./accountBlock.service');
+    const held = await acctBlock.holdMap(_db(), items);
+    if (held.size) for (const it of items) {
+      const h = held.get(acctBlock.rowKey(it.sheetId, it.tabName, it.rowIndex));
+      if (h) { it.accountBlock = h; it.issues = [...new Set([...it.issues, 'account_blocked'])]; it.payable = false; }
+    }
+  }
   flagPriceOutliers(items, workboardPopulation);
 
   /* ★★ 마감(🏁)된 작업은 입금 대상에서 뺀다 (사용자 확정 2026-09-30 — "이미 종결된 작업은 관리할 필요 없다")
@@ -2373,9 +2383,15 @@ async function checkBatchReceiptEligibility({ items } = {}, { db = pool, lock = 
   /* ★★ 결정 516 — 회차를 만든 뒤에 자동 반려가 걸린 건도 첫 다운로드에서 막는다(판정 실패는 던져 막는다 = fail-closed). */
   const photoHeldKeys = await require('./photoUseCheck.service').holdKeys(db, live.map(item => ({ sheetId: item.sheet_id, tabName: item.tab_name, rowIndex: item.row_index })));
   const photoHeld = live.filter(item => photoHeldKeys.has(require('./photoUseCheck.service').rowKey(item.sheet_id, item.tab_name, item.row_index)));
+  /* ★★ 결정 523 — 회차를 만든 뒤 차단·허용 취소가 된 계좌도 첫 다운로드에서 막는다(동시진행 묶음 줄 포함 · 직접 추가 줄은 직원이 적은 줄이라 제외). */
+  const acctRows = (items || []).filter(item => item.status !== 'cancelled' && !item.direct_kind);
+  const acctHeldMap = await require('./accountBlock.service').holdMap(db, acctRows.map(item => ({
+    sheetId: item.sheet_id, tabName: item.tab_name, rowIndex: item.row_index, bankAccount: item.bank_account })));
+  const acctHeld = acctRows.filter(item => acctHeldMap.has(require('./accountBlock.service').rowKey(item.sheet_id, item.tab_name, item.row_index)));
   return {
-    ok: blocked.length === 0 && dual.ok && dualPlain.length === 0 && photoHeld.length === 0,
+    ok: blocked.length === 0 && dual.ok && dualPlain.length === 0 && photoHeld.length === 0 && acctHeld.length === 0,
     blocked: [...blocked.map(item => ({ itemId: item.id, reviewerName: item.reviewer_name || '' })),...dual.blocked,
+      ...acctHeld.map(item => ({ itemId: item.id, reviewerName: item.reviewer_name || '', reasons: ['account_blocked'] })),
       ...photoHeld.map(item => ({ itemId: item.id, reviewerName: item.reviewer_name || '', reasons: ['photo_unused_hold'] })),
       ...dualPlain.map(item => ({ itemId: item.id, reviewerName: item.reviewer_name || '',
         reasons: [incomplete.get(`${item.sheet_id}\u0000${item.tab_name}\u0000${Number(item.row_index)}`)] }))],
