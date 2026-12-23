@@ -265,7 +265,7 @@ async function listHolds(db = _pool()) {
        LEFT JOIN account_block_decisions d ON d.block_id = b.id AND d.target_key = 'o:' || os.id::text
       WHERE b.released_at IS NULL AND COALESCE(d.decision, '') <> 'allow'
         AND NOT EXISTS (SELECT 1 FROM account_block_allows a WHERE a.block_id = b.id AND a.reviewer_id = r.id)
-      ORDER BY os.submitted_at DESC LIMIT 200`);
+      ORDER BY os.submitted_at DESC`);   // 개수를 자르지 않는다 — 잘린 옛 알림은 다시 볼 길이 없고 보류 건수도 틀린다(차단 뒤 접수분만이라 많지 않다)
   if (!rows.length) return [];
   const sheets = [...new Set(rows.map(r => r.sheet_id))], tabs = [...new Set(rows.map(r => r.tab_name))];
   let meta = { campMap: {}, tabMap: {} }, paid = new Set();

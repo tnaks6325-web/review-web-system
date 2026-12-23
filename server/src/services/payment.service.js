@@ -2386,7 +2386,8 @@ async function checkBatchReceiptEligibility({ items } = {}, { db = pool, lock = 
   /* ★★ 결정 523 — 회차를 만든 뒤 차단·허용 취소가 된 계좌도 첫 다운로드에서 막는다(동시진행 묶음 줄 포함 · 직접 추가 줄은 직원이 적은 줄이라 제외). */
   const acctRows = (items || []).filter(item => item.status !== 'cancelled' && !item.direct_kind);
   const acctHeldMap = await require('./accountBlock.service').holdMap(db, acctRows.map(item => ({
-    sheetId: item.sheet_id, tabName: item.tab_name, rowIndex: item.row_index, bankAccount: item.bank_account })));
+    sheetId: item.sheet_id, tabName: item.tab_name, rowIndex: item.row_index, bankAccount: item.bank_account,
+    ownerReviewerId: item.owner_reviewer_id })));   // 소유자 기록 없는 옛 줄 — 입금 목록이 찾은 소유자로 「계속 참여 허용」을 똑같이 인정한다
   const acctHeld = acctRows.filter(item => acctHeldMap.has(require('./accountBlock.service').rowKey(item.sheet_id, item.tab_name, item.row_index)));
   return {
     ok: blocked.length === 0 && dual.ok && dualPlain.length === 0 && photoHeld.length === 0 && acctHeld.length === 0,

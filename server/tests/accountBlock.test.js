@@ -146,10 +146,25 @@ const handlerOf = (router, m, p) => { const l = router.stack.find(x => x.route &
   const chk = await pay.checkBatchReceiptEligibility({ items: [batchItem(after, A), batchItem(before, A), batchItem(okRow, '01055566677788')] }, { db: pool });
   t('★ 이미 만든 회차도 첫 다운로드에서 그 건만 짚는다', chk.ok === false && chk.blocked.filter(b => (b.reasons || []).includes('account_blocked')).map(b => b.itemId).join() === String(after.row), chk);
 
+  // 옛 줄 = 주문·참여행에 소유자 기록이 없다. 입금 목록은 연락처로 찾은 소유자로 허용을 인정하므로 다운로드 재검증도 같아야 한다.
+  const legacy = await mkOrder(family, A);
+  await q(`UPDATE order_submissions SET owner_reviewer_id = NULL WHERE id = $1::uuid`, [legacy.id]);
+  await q(`UPDATE campaign_participants SET owner_reviewer_id = NULL WHERE order_submission_id = $1::uuid`, [legacy.id]);
+  await q(`UPDATE reviewer_participations SET review_obligation_status = 'fulfilled' WHERE sheet_id = $1 AND tab_name = $2 AND row_index = $3`, [SHEET, TAB, legacy.row]);
+  m = await targets();
+  t('소유자 기록이 없는 옛 줄도 허용한 사람이면 입금 대상', m.get(legacy.row).ownerReviewerId === family.id && !has(legacy), m.get(legacy.row).issues);
+  const chk2 = await pay.checkBatchReceiptEligibility({ items: [{ ...batchItem(legacy, A), owner_reviewer_id: family.id }] }, { db: pool });
+  t('★ 그 줄은 회차 첫 다운로드에서도 막히지 않는다', !chk2.blocked.some(b => (b.reasons || []).includes('account_blocked')), chk2.blocked);
+  await q(`DELETE FROM campaign_participants WHERE order_submission_id = $1::uuid`, [legacy.id]); await q(`DELETE FROM order_submissions WHERE id = $1::uuid`, [legacy.id]); await q(`DELETE FROM review_index WHERE sheet_id = $1 AND row_index = $2`, [SHEET, legacy.row]);
+
   console.log('④ 알림 · 한 건 결정 · 해제');
   let holds = await svc.listHolds();
   t('★ 홈 알림 = 차단 뒤 그 계좌로 낸 구매양식(전·허용한 사람 제외)', holds.length === 1 && holds[0].targetKey === 'o:' + after.id && holds[0].manager === '만두' && holds[0].work === '가짜상품 30건' && holds[0].payer === 'ours' && holds[0].price === 15000, holds);
   t('잘못된 요청은 거절', await rejects(svc.decide({ blockId: saved.block.id, targetKey: "o:' OR 1=1", decision: 'allow' }), /요청/) && await rejects(svc.decide({ blockId: saved.block.id, targetKey: 'o:' + after.id, decision: 'x' }), /요청/));
+  await q(`INSERT INTO order_submissions (sheet_id, tab_name, recipient, orderer, phone, bank, account, depositor, price, submitted_at, owner_reviewer_id, mirror_status)
+    SELECT 'x', 'x', '많음', '많음', $2, '국민', $1, 'x', '1', NOW() + INTERVAL '1 hour', $3::uuid, 'written' FROM generate_series(1, 205)`, [A, formOnly.phone, formOnly.id]);
+  t('★ 보류가 200건을 넘어도 오래된 알림이 빠지지 않는다', (await svc.listHolds()).length === 206 && (await svc.listHolds()).some(h => h.targetKey === 'o:' + after.id) && (await svc.one(A)).held === 206, (await svc.listHolds()).length);
+  await q(`DELETE FROM order_submissions WHERE sheet_id = 'x'`);
   await svc.decide({ blockId: saved.block.id, targetKey: 'o:' + after.id, decision: 'keep', by: '만두' });
   m = await targets();
   t('계속 보류 → 입금은 계속 막힘 · 답이 남는다', has(after) && m.get(after.row).accountBlock.decision === 'keep' && (await svc.listHolds())[0].decision === 'keep');
