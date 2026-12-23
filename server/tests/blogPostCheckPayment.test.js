@@ -33,7 +33,7 @@ function handler(o = {}) {
     if (/blog_check_holds/.test(sql)) {
       if (o.onCheckQuery) o.onCheckQuery();
       if (o.checkFail) throw new Error('db down(시험)');
-      return { rows: o.check ? [{ sheet_id: 'S1', tab_name: 'T1', row_index: 3, status: o.check.status, review_state: o.check.review_state }] : [] };
+      return { rows: o.check ? [{ sheet_id: 'S1', tab_name: 'T1', row_index: 3, status: o.check.status, review_state: o.check.review_state, has_check: true, submitted: true }] : [] };
     }
     if (/blog_payout_inputs/.test(sql)) return { rows: [] };
     if (/receipt_payout_seats/.test(sql)) return { rows: [] };

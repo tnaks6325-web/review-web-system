@@ -4648,7 +4648,7 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
     if (blogChk) {   // 결정 522 — 점검 줄이 있으면 그 줄의 보기 · 가이드가 있는 작업에서 리뷰를 낸 줄인데 점검 줄이 없으면 「점검 전」(직원이 [점검]을 누를 수 있게 · 막다른 길 금지)
       const _bk = blogChk.bySeq.get(Number(syn.seq));
       if (_bk) syn.blogCheck = _bk;
-      else if (blogChk.tabGuide && reviewSubmitted) syn.blogCheck = { status: 'none', label: '점검 전', hold: false, reviewState: 'none', items: [] };
+      else if (blogChk.tabGuide && reviewSubmitted) syn.blogCheck = { status: 'none', label: '점검 전', hold: blogChk.noRecordHoldSeqs.has(Number(syn.seq)), reviewState: 'none', items: [] };
     }
     // 광고주(외부)는 phone8 + 이름·수취인(PII)까지 마스킹. AE/관리자(내부)는 전체.
     if (maskPII) { syn.phone8 = _mask(syn.phone8); syn.name = _maskName(syn.name); syn.recipient = _maskName(syn.recipient); }
@@ -4905,7 +4905,7 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
     if (photoSt) res.photoColumn = { key: '__photo', label: '포토사진', waiting: photoSt.counts.waiting, shortage: photoSt.counts.shortage, unassigned: photoSt.counts.unassigned, useRejected: photoSt.counts.useRejected || 0, useReview: photoSt.counts.useReview || 0 };
     /* 결정 522 — 블로그 「포스팅 점검」 칸(내부 응답에만) + 알림 칩 숫자(확인 전 보류 N건). 판정 = blogPostCheck.isHold 한 곳이 만든 view.hold 의 개수일 뿐. */
     if (blogChk) {
-      let _hold = 0, _fail = 0, _unk = 0, _req = 0;
+      let _hold = blogChk.noRecordHoldSeqs.size, _fail = 0, _unk = 0, _req = 0;   // 점검 전(기록 없음) 보류 줄도 센다
       for (const v of blogChk.bySeq.values()) { if (v.hold) _hold++; if (v.status === 'fail') _fail++; if (v.status === 'unknown') _unk++; if (v.reviewState === 'requested') _req++; }
       res.blogCheckColumn = { key: '__blogCheck', label: '포스팅 점검', tabGuide: blogChk.tabGuide, hold: _hold, fail: _fail, unknown: _unk, requested: _req };
     }

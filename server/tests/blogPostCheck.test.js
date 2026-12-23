@@ -81,7 +81,7 @@ const GUIDE = { mainKeyword: '휴그로', subKeywords: ['샴푸', '두피'], min
   t('공개 응답은 원본 칸이 아니라 blog_guide_view(문장 목록)로만 · 공개 칸 목록에 blog_guide 없음', /\.\.\._blogGuidePublic\(row\)/.test(cr) && !/PUBLIC_FIELDS_PARTICIPATION = \[[\s\S]*?'blog_guide'[\s\S]*?\];/.test(cr));
   t('승인 안내에 가이드 요약을 붙인다(없으면 종전 문장 그대로)', /_blogGuideNoticeSuffix\(camp\)/.test(cr) && /function _blogGuideNoticeSuffix/.test(cr));
   const ss = read(SRC('services/search.service.js'));
-  t('★ 블로거 제출 대기 SQL 3곳(홈 소유자 조회 · 이름 검색 · 폴백)이 수정 요청 줄을 제출 대기로 본다 · 내역 조회(ownerHistory)는 그대로', (ss.match(/_blogFixAware\(/g) || []).length >= 4 && /opts\.ownerHistory \? "\(p\.review_obligation_status='fulfilled'\)" : _blogFixAware\(/.test(ss));
+  t('★ 블로거 제출 대기 SQL 3곳(홈 소유자 조회 · 이름 검색 · 폴백)이 수정 요청 줄을 제출 대기로 본다 · 인증 내역 조회(ownerHistory)도 같은 조각(fixRequestedSql)으로 완료 기록은 두고 대기로만 보여 준다', (ss.match(/_blogFixAware\(/g) || []).length >= 4 && /opts\.ownerHistory \? `\(p\.review_obligation_status='fulfilled' AND NOT \$\{require\('\.\/blogPostCheck\.service'\)\.fixRequestedSql\('p'\)\}\)` : _blogFixAware\(/.test(ss));
   const mig = read(path.join(SERVER, 'migrations', '253_blog_guide_post_checks.sql'));
   t('★ 253 번 마이그레이션은 이 파일 하나 · 더하기만(DROP/DELETE/UPDATE/TRUNCATE 없음) · IF NOT EXISTS', fs.readdirSync(path.join(SERVER, 'migrations')).filter(n => /^253_/.test(n)).join() === '253_blog_guide_post_checks.sql'
     && !/\b(DROP|DELETE|TRUNCATE|UPDATE)\b/i.test(mig.replace(/--.*$/gm, '')) && !/CREATE TABLE (?!IF NOT EXISTS)/.test(mig) && /ADD COLUMN IF NOT EXISTS blog_guide JSONB/.test(mig));
@@ -276,6 +276,81 @@ const GUIDE = { mainKeyword: '휴그로', subKeywords: ['샴푸', '두피'], min
     && (await GS.saveBlogGuide(spy, 'c1', {}, { work_kind: 'blog' })) === null && wr.length === 1 && wr[0][1][1] === null);
   t('저장 값은 정규화된 JSON(기본 사진 10 · 글자 1000 채움)', await (async () => { wr.length = 0; await GS.saveBlogGuide(spy, 'c1', { mainKeyword: ' 휴그로 ' }, { work_kind: 'blog' }); const g = JSON.parse(wr[0][1][1]); return g.mainKeyword === '휴그로' && g.minPhotos === 10 && g.minChars === 1000; })());
   t('공개 보기: 문장 목록 + 메모(원본 숫자 칸 없음) · 가이드 없음=null', await (async () => { const v = GS.publicView(GUIDE); return v && v.items.length === 7 && !('minPhotos' in v) && GS.publicView(null) === null && GS.publicView({ minPhotos: -1 }) === null; })());
+
+
+  console.log('\n  [자동 검토 반영 — 겹친 점검 · 점검 기록 유실 · 공고 해석 · 가이드 해제 뒤 재제출]');
+  const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+  // F1) 겹친 점검: 느린 옛 점검이 나중에 끝나도 새 제출의 결과를 덮지 못한다
+  await db.query(`UPDATE recruit_campaigns SET blog_guide = $1::jsonb WHERE id = 'camp_g'`, [J(GUIDE)]);
+  const kf1 = await addRow();
+  await run(kf1, { readFacts: async () => ({ ok: true, facts: facts({ imageCount: 1 }), readUrl: 'first' }) });   // 먼저 미달 줄
+  let releaseSlow; const slowGate = new Promise(r => { releaseSlow = r; });
+  const slow = B.runCheck({ ...kf1, source: 'staff_recheck', by: '직원', db: pool, readFacts: async () => { await slowGate; return { ok: true, facts: facts(), readUrl: 'OLD-PASS' }; } });   // 직원이 옛 주소를 재점검(통과가 나올 느린 읽기)
+  await sleepMs(30);
+  await run(kf1, { postUrl: 'https://blog.naver.com/abc/987654321', readFacts: async () => ({ ok: true, facts: facts({ imageCount: 1 }), readUrl: 'NEW-FAIL' }) });   // 블로거가 새 주소로 다시 제출 → 미달
+  releaseSlow(); const slowOut = await slow;
+  row = await rowOf(kf1);
+  t('★★★ F1 겹친 점검: 나중에 끝난 옛 점검(통과)이 새 제출(미달)의 결과·주소를 덮지 못한다 → 보류 유지', row.status === 'fail' && row.read_url === 'NEW-FAIL' && row.post_url.includes('987654321') && B.isHold(row) && slowOut.stale === true, [row.status, row.read_url, slowOut]);
+  const kf1b = await addRow();
+  await run(kf1b, { readFacts: async () => ({ ok: true, facts: facts({ imageCount: 1 }), readUrl: 'a' }) });
+  await B.confirm({ ...kf1b, by: '직원', db: pool });
+  let rel2; const g2 = new Promise(r => { rel2 = r; });
+  const inflight = B.runCheck({ ...kf1b, source: 'staff_recheck', by: '직원', db: pool, readFacts: async () => { await g2; return { ok: true, facts: facts(), readUrl: 'b' }; } });
+  await sleepMs(30); await B.requestFix({ ...kf1b, reason: '다시', by: '직원', db: pool, notify: false }); rel2(); const io = await inflight;
+  t('직원이 확인 완료·수정 요청을 누르는 일은 진행 중인 점검 결과를 버리게 하지 않는다(세대는 제출만 바꾼다)', io.ok && !io.stale && (await rowOf(kf1b)).status === 'pass' && (await rowOf(kf1b)).review_state === 'requested');
+
+  // F2) 점검 기록이 못 만들어져도 가이드 공고의 제출 줄은 입금이 새지 않는다
+  const kf2 = await addRow();
+  const flaky = { query: async (sql, p) => { if (/FROM campaign_participants cp/.test(sql) && /LEFT JOIN order_submissions/.test(sql)) throw Object.assign(new Error('transient'), { code: '57P01' }); return pool.query(sql, p); } };
+  const r2 = await B.runCheck({ ...kf2, postUrl: 'https://blog.naver.com/abc/55555555', source: 'blogger', db: flaky, readFacts: async () => ({ ok: true, facts: facts() }) });
+  t('★★★ F2a 맥락 조회가 일시 실패해도 「점검 대기」 줄을 남긴다(가이드 없는 공고였는지 모르므로 보류가 안전)', r2.ok === false && (await rowOf(kf2)) && (await rowOf(kf2)).read_reason === 'pending' && B.isHold(await rowOf(kf2)));
+  await db.query(`DELETE FROM blog_post_checks WHERE row_index = $1 AND sheet_id = $2`, [kf2.rowIndex, kf2.sheetId]);
+  await db.query(`UPDATE campaign_participants SET is_submitted = TRUE WHERE sheet_id=$1 AND tab_name=$2 AND seq=$3`, [kf2.sheetId, kf2.tabName, kf2.rowIndex]);
+  const hk = await B.holdKeysForRows(pool, [kf2, nog]);
+  t('★★★ F2b 가이드 공고의 제출 줄에 점검 기록이 아예 없으면(유실) 보류 · 가이드 없는 공고의 줄은 보류 없음', hk.has(B.rowKey(kf2.sheetId, kf2.tabName, kf2.rowIndex)) && !hk.has(B.rowKey(nog.sheetId, nog.tabName, nog.rowIndex)), [...hk]);
+  const kf2c = await addRow();   // 아직 제출 전(is_submitted 거짓)인 줄은 점검 기록이 없어도 보류 사유를 붙이지 않는다
+  t('제출 전 줄은 기록이 없어도 보류 사유 없음', !(await B.holdKeysForRows(pool, [kf2c])).size);
+  const vt2 = await B.viewsForTab(pool, kf2.sheetId, kf2.tabName);
+  t('작업보드: 기록 없는 가이드 줄은 「점검 전」으로 보이고 보류로 센다', vt2.noRecordHoldSeqs.has(kf2.rowIndex));
+  const cf = await B.confirm({ ...kf2, by: '박은비', db: pool });
+  t('★ F2c 기록이 없는 줄도 [확인 완료]로 풀 수 있다(막다른 길 없음) — 누가·언제 남김', cf.ok && (await rowOf(kf2)).review_state === 'confirmed' && !(await B.holdKeysForRows(pool, [kf2])).size);
+  const kn = await addRow({ camp: 'camp_n', sheet: 'SHEET_N', tab: '무가이드탭' });
+  t('가이드 없는 공고 줄에는 [확인 완료]도 404(점검할 것이 없다)', (await B.confirm({ ...kn, by: 'x', db: pool })).status === 404);
+
+  // F4) 가이드를 뗀 공고에서 수정 요청 중이던 줄을 블로거가 다시 내면 요청도 풀린다
+  const kf4 = await addRow();
+  await run(kf4, { readFacts: async () => ({ ok: true, facts: facts({ imageCount: 1 }), readUrl: 'x' }) });
+  await B.requestFix({ ...kf4, reason: '사진', by: '직원', db: pool, notify: false });
+  await db.query(`UPDATE recruit_campaigns SET blog_guide = NULL WHERE id = 'camp_g'`);
+  await run(kf4, { readFacts: async () => { throw new Error('읽으면 안 됨'); } });   // 블로거 재제출
+  row = await rowOf(kf4);
+  t('★★ F4 가이드를 뗀 뒤 블로거 재제출: pass 로 접히고 수정 요청도 풀린다(보류 없음 · 사유 비움)', row.status === 'pass' && row.review_state === 'none' && row.request_reason === '' && !B.isHold(row), row);
+  const kf4b = await addRow(); await db.query(`UPDATE recruit_campaigns SET blog_guide = $1::jsonb WHERE id = 'camp_g'`, [J(GUIDE)]);
+  await run(kf4b, { readFacts: async () => ({ ok: true, facts: facts({ imageCount: 1 }), readUrl: 'x' }) });
+  await B.requestFix({ ...kf4b, reason: '사진', by: '직원', db: pool, notify: false });
+  await db.query(`UPDATE recruit_campaigns SET blog_guide = NULL WHERE id = 'camp_g'`);
+  await B.recheck({ ...kf4b, by: '직원', db: pool });   // 직원 재점검은 요청을 풀지 않는다(블로거의 새 제출만 푼다)
+  t('직원 [다시 점검]은 수정 요청을 풀지 않는다(가이드 뗀 경우도)', (await rowOf(kf4b)).review_state === 'requested');
+  await db.query(`UPDATE recruit_campaigns SET blog_guide = $1::jsonb WHERE id = 'camp_g'`, [J(GUIDE)]);
+
+  // F5) 같은 작업에 옛 공고(가이드 없음) + 새 공고(가이드 있음): 줄은 자기 공고를 따른다 — 보이는 가이드와 점검 기준이 같은 해석
+  await db.query(`INSERT INTO recruit_campaigns (id, title, status, work_kind, linked_sheet_id, linked_tab_name, landing_url, blog_guide, created_at)
+    VALUES ('camp_old', '옛 공고', 'closed', 'blog', 'SHEET_S', '공유탭', 'https://smartstore.naver.com/s/products/9', NULL, now() - interval '3 day'),
+           ('camp_new', '새 공고', 'active', 'blog', 'SHEET_S', '공유탭', 'https://smartstore.naver.com/s/products/9', $1::jsonb, now())`, [J({ ...GUIDE, mainKeyword: '새키워드' })]);
+  const ko = await addRow({ camp: 'camp_old', sheet: 'SHEET_S', tab: '공유탭' });
+  const kw = await addRow({ camp: 'camp_new', sheet: 'SHEET_S', tab: '공유탭' });
+  const gv5 = await require('../src/services/blogGuide.service').guideViewsForRows(pool, [ko, kw]);
+  const ctxO = await B.loadContext(pool, ko), ctxW = await B.loadContext(pool, kw);
+  t('★★★ F5 옛 공고 소속 줄: 보이는 가이드 없음 · 점검 기준도 없음(같은 해석) / 새 공고 소속 줄: 둘 다 새 가이드', !gv5.has(B.rowKey(ko.sheetId, ko.tabName, ko.rowIndex)) && ctxO.guideState.state === 'none' && ctxO.campaignId === 'camp_old'
+    && gv5.has(B.rowKey(kw.sheetId, kw.tabName, kw.rowIndex)) && ctxW.guideState.state === 'ok' && ctxW.campaignId === 'camp_new' && gv5.get(B.rowKey(kw.sheetId, kw.tabName, kw.rowIndex)).items[0].text.includes('새키워드'));
+  await db.query(`UPDATE campaign_participants SET is_submitted = TRUE WHERE sheet_id='SHEET_S'`);
+  t('옛 공고 소속 제출 줄은 새 공고의 가이드 때문에 보류되지 않는다(기록 없음 + 자기 공고 가이드 없음)', !(await B.holdKeysForRows(pool, [ko])).size && (await B.holdKeysForRows(pool, [kw])).size === 1);
+
+  // F3) 인증 내역(소유자 이력) 쪽도 같은 SQL 조각을 쓴다
+  t('★ F3 수정 요청 SQL 조각 한 곳(fixRequestedSql) — 제출 대기 조각과 같은 근거', typeof B.fixRequestedSql === 'function' && B.fixRequestedSql('p').includes("review_state = 'requested'") && B.submittedExceptFixSql('x', 'ri').includes(B.fixRequestedSql('ri')));
+  const rh = read(SRC('services/reviewerHistory.service.js'));
+  t('★ F3 인증 내역 선택(대기·완료·건수)이 수정 요청 줄을 대기로 본다(완료 기록 fulfilled 는 그대로)', /const fix=require\('\.\/blogPostCheck\.service'\)\.fixRequestedSql\('p'\)/.test(rh) && /OR \(p\.review_obligation_status='fulfilled' AND \$\{fix\}\)/.test(rh) && /FILTER\(WHERE \$\{doneSql\}\)/.test(rh));
+
 
   console.log(`\n✅ blogPostCheck — 통과 ${pass}`);
 })().catch(e => { console.error(e); process.exit(1); });

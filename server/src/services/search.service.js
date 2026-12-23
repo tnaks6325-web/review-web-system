@@ -628,7 +628,7 @@ async function searchByName(query, phone8, opts = {}) {
   const includeSubmitted = !!(opts && opts.includeSubmitted) && p8.length === 8;
   // 작업보드 참여자 행이 제출 상태의 진실원본이다. 참여자 원본이 없는 과거 이력만
   // review_index 값을 보조로 사용해 기존 완료 내역을 보존한다.
-  const submittedState = opts.ownerHistory ? "(p.review_obligation_status='fulfilled')" : _blogFixAware(reviewObligation.submittedSql('COALESCE(cp.is_submitted, ri.is_submitted)'));   // 결정 522 — 직원 수정 요청 줄은 블로거에게 제출 대기로(내역 조회는 그대로)
+  const submittedState = opts.ownerHistory ? `(p.review_obligation_status='fulfilled' AND NOT ${require('./blogPostCheck.service').fixRequestedSql('p')})` : _blogFixAware(reviewObligation.submittedSql('COALESCE(cp.is_submitted, ri.is_submitted)'));   // 결정 522 — 직원 수정 요청 줄은 블로거에게 제출 대기로(내역 조회는 그대로)
   const orderPrefix = includeSubmitted ? `${submittedState} ASC, ` : '';
   // 완료 이력이 합산되므로 LIMIT 상향(대기 건은 정렬 프리픽스로 보호됨)
   const limit = includeSubmitted ? 400 : 200;

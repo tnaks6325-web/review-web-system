@@ -80,42 +80,33 @@ function viewOf(rec) {
 
 /**
  * 줄의 공고·가이드·구매처 주소·블로거(안내 받는 사람). 조회 실패는 던진다(호출부가 「확인 필요」로 접는다).
- *   공고 = 줄 주문의 신청 공고 → 없으면 그 탭에 연결된 가장 최근 공고. 구매처 주소 = 공고 랜딩 주소 + 선택지 상품 주소 + 줄의 상품 주소(도메인 비교용 — 개인정보 아님).
+ *   공고·가이드 해석 = blogGuide.resolveGuideRows **한 곳**(보이는 가이드·입금 보류와 같은 해석). 구매처 주소 = 공고 랜딩 주소 + 선택지 상품 주소 + 줄의 상품 주소(도메인 비교용 — 개인정보 아님).
  */
 async function loadContext(db, { sheetId, tabName, rowIndex }) {
+  const key = rowKey(sheetId, tabName, rowIndex);
+  const resolved = (await require('./blogGuide.service').resolveGuideRows(db, [{ sheetId, tabName, rowIndex }])).get(key) || { campaignId: '', guide: null, landingUrl: '' };
   const { rows } = await db.query(
-    `SELECT cp.row_json AS "rowJson", ca.campaign_id AS "campaignId", ca.applicant_name AS "applicantName",
-            ca.phone8 AS "phone8", ca.owner_phone8 AS "ownerPhone8", ca.option_key AS "optionKey",
-            rc.blog_guide AS "guide", rc.landing_url AS "landingUrl", rc.linked_sheet_id AS "linkedSheetId", rc.linked_tab_name AS "linkedTabName",
-            ri.product_url AS "rowProductUrl"
+    `SELECT cp.row_json AS "rowJson", ca.applicant_name AS "applicantName", ca.phone8 AS "phone8", ca.owner_phone8 AS "ownerPhone8", ca.campaign_id AS "appCampaignId", ri.product_url AS "rowProductUrl"
        FROM campaign_participants cp
        LEFT JOIN order_submissions os ON os.id = cp.order_submission_id AND os.deleted_at IS NULL
        LEFT JOIN campaign_applications ca ON ca.id = os.campaign_application_id
-       LEFT JOIN recruit_campaigns rc ON rc.id = ca.campaign_id
        LEFT JOIN review_index ri ON ri.sheet_id = cp.sheet_id AND ri.tab_name = cp.tab_name AND ri.row_index = cp.seq
       WHERE cp.sheet_id = $1 AND cp.tab_name = $2 AND cp.seq = $3 AND cp.deleted_at IS NULL AND cp.active = TRUE
       LIMIT 1`, [sheetId, tabName, Number(rowIndex)]);
   const r = rows[0] || null;
-  let camp = r && r.campaignId ? { id: r.campaignId, guide: r.guide, landingUrl: r.landingUrl } : null;
-  if (!camp) {
-    const { rows: c } = await db.query(
-      `SELECT id, blog_guide AS "guide", landing_url AS "landingUrl" FROM recruit_campaigns
-        WHERE linked_sheet_id = $1 AND linked_tab_name = $2 ORDER BY created_at DESC LIMIT 1`, [sheetId, tabName]);
-    if (c[0]) camp = c[0];
-  }
   const urls = [];
-  if (camp && camp.landingUrl) urls.push(camp.landingUrl);
+  if (resolved.landingUrl) urls.push(resolved.landingUrl);
   if (r && r.rowProductUrl) urls.push(r.rowProductUrl);
-  if (camp && camp.id) {
+  if (resolved.campaignId) {
     const { rows: o } = await db.query(
-      `SELECT product_url FROM campaign_options WHERE campaign_id = $1 AND COALESCE(product_url, '') <> ''`, [camp.id]);
+      `SELECT product_url FROM campaign_options WHERE campaign_id = $1 AND COALESCE(product_url, '') <> ''`, [resolved.campaignId]);
     for (const x of o) urls.push(x.product_url);
   }
   return {
-    campaignId: camp ? String(camp.id) : '',
-    guideState: guideLib.readStoredGuide(camp ? camp.guide : null),
+    campaignId: resolved.campaignId,
+    guideState: guideLib.readStoredGuide(resolved.guide),
     purchaseHosts: check.hostsOfUrls(urls),
-    app: r && r.campaignId ? { name: r.applicantName || '', phone8: r.phone8 || '', ownerPhone8: r.ownerPhone8 || '' } : null,
+    app: r && r.appCampaignId ? { name: r.applicantName || '', phone8: r.phone8 || '', ownerPhone8: r.ownerPhone8 || '' } : null,
     rowJson: r ? r.rowJson : null,
   };
 }
@@ -140,51 +131,64 @@ async function _log(db, { sheetId, tabName, rowIndex, kind, status = '', detail 
 
 /* ── 점검 실행 ────────────────────────────────────────────────────── */
 
+const _SEL_GEN = 'updated_at::text AS gen';   // 점검 세대표 = 줄이 마지막으로 「제출/점검 시작」으로 바뀐 시각(마이크로초 문자) — 겹친 점검이 서로의 결과를 덮지 못하게 한다
+
 /**
  * 한 줄 점검 실행. **절대 던지지 않는다**(제출 성공을 되돌리지 않는다) — 실패하면 `{ok:false, reason}`.
+ *   · 세대표(gen): 제출(블로거·대행)은 「점검 대기」 줄을 만들며 세대를 새로 매기고, 최종 결과는 **자기 세대가 아직 현재일 때만** 쓴다(옛 점검이 새 제출의 결과·주소를 덮지 못한다 → {stale:true}). 직원 확인 완료·수정 요청은 세대를 바꾸지 않는다.
+ *   · 실패(맥락 조회 등)해도 블로거 제출·대행 제출 줄은 「점검 대기(확인 필요)」 줄을 best-effort 로 남긴다 — 가이드 없는 공고였는지 모르므로 보류가 안전하고, 직원이 [확인 완료]/[다시 점검]으로 푼다.
  * @param {{sheetId:string, tabName:string, rowIndex:number, postUrl?:string, source:'blogger'|'staff_submit'|'staff_recheck', by?:string, db?:object, readFacts?:Function, fetchImpl?:Function, now?:Date}} arg
  */
 async function runCheck(arg) {
   const { sheetId, tabName, rowIndex, source = 'blogger', by = '', now = new Date() } = arg || {};
   const db = (arg && arg.db) || _pool();
   const readFacts = (arg && arg.readFacts) || _post().readPostFacts;
+  const resubmit = source !== 'staff_recheck';   // 제출(블로거·대행)이면 새 제출 — 직원 확인 상태를 처음으로 되돌린다
+  let postUrl = String((arg && arg.postUrl) || '').trim();
   try {
     if (!sheetId || !tabName || !rowIndex) return { ok: false, reason: 'bad_args' };
     const ctx = await loadContext(db, { sheetId, tabName, rowIndex });
     const { rows: prevRows } = await db.query(
-      `SELECT id, review_state, post_url FROM blog_post_checks WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3`, [sheetId, tabName, Number(rowIndex)]);
+      `SELECT id, review_state, post_url, ${_SEL_GEN} FROM blog_post_checks WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3`, [sheetId, tabName, Number(rowIndex)]);
     const prev = prevRows[0] || null;
 
-    // 점검 기준이 없는 공고 = 점검 안 함. 이미 점검 줄이 있던 줄(가이드를 나중에 지움)은 통과로 접어 보류를 푼다(기록은 남긴다).
+    // 점검 기준이 없는 공고 = 점검 안 함. 이미 점검 줄이 있던 줄(가이드를 나중에 지움)은 통과로 접어 보류를 푼다(기록은 남긴다) — 새 제출이면 수정 요청·확인 상태도 처음으로.
     const gs = ctx.guideState;
     const guide = gs.state === 'ok' && guideLib.hasCriteria(gs.guide) ? gs.guide : null;
     if (gs.state !== 'invalid' && !guide) {
       if (!prev) return { ok: true, skipped: 'no_guide' };
       await db.query(
-        `UPDATE blog_post_checks SET status='pass', fail_count=0, unknown_count=0, items='[]'::jsonb, read_reason='no_guide', guide_snapshot=NULL, source=$4, checked_at=NOW(), updated_at=NOW()
-          WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3`, [sheetId, tabName, Number(rowIndex), source]);
-      await _log(db, { sheetId, tabName, rowIndex, kind: 'check', status: 'pass', detail: { reason: 'no_guide' }, actor: by });
+        `UPDATE blog_post_checks SET status='pass', fail_count=0, unknown_count=0, items='[]'::jsonb, read_reason='no_guide', guide_snapshot=NULL, source=$4, checked_at=NOW(), updated_at=NOW(),
+                review_state=CASE WHEN $5::boolean THEN 'none' ELSE review_state END, request_reason=CASE WHEN $5::boolean THEN '' ELSE request_reason END
+          WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3`, [sheetId, tabName, Number(rowIndex), source, resubmit]);
+      await _log(db, { sheetId, tabName, rowIndex, kind: 'check', status: 'pass', detail: { reason: 'no_guide', resubmit }, actor: by });
       return { ok: true, skipped: 'no_guide_cleared' };
     }
 
-    let postUrl = String(arg.postUrl || '').trim() || (prev && prev.post_url) || postUrlFromRowJson(ctx.rowJson);
-    const resubmit = source !== 'staff_recheck';   // 제출(블로거·대행)이면 새 제출 — 직원 확인 상태를 처음으로 되돌린다
+    postUrl = postUrl || (prev && prev.post_url) || postUrlFromRowJson(ctx.rowJson);
 
     // 읽기 전에 줄부터 만든다(「점검 대기」 = 확인 필요로 보류) — 읽는 동안·서버가 중간에 죽어도 입금이 새지 않는다. 직원 재점검은 기존 결과를 지키고 줄만 보장한다.
+    let gen;
     if (resubmit) {
-      await db.query(
+      const { rows: up } = await db.query(
         `INSERT INTO blog_post_checks (sheet_id, tab_name, row_index, campaign_id, post_url, status, read_reason, guide_snapshot, source, review_state)
          VALUES ($1,$2,$3,$4,$5,'unknown','pending',$6::jsonb,$7,'none')
          ON CONFLICT (sheet_id, tab_name, row_index) DO UPDATE
            SET campaign_id=EXCLUDED.campaign_id, post_url=EXCLUDED.post_url, status='unknown', read_reason='pending', guide_snapshot=EXCLUDED.guide_snapshot,
-               source=EXCLUDED.source, review_state='none', request_reason='', updated_at=NOW()`,
+               source=EXCLUDED.source, review_state='none', request_reason='', updated_at=clock_timestamp()
+         RETURNING ${_SEL_GEN}`,
         [sheetId, tabName, Number(rowIndex), ctx.campaignId, postUrl || '', guide ? JSON.stringify(guide) : null, source]);
+      gen = up[0].gen;
       if (prev && prev.review_state === 'requested') await _log(db, { sheetId, tabName, rowIndex, kind: 'resubmit', actor: by, detail: { postUrl } });
     } else if (!prev) {
-      await db.query(
+      const { rows: up } = await db.query(
         `INSERT INTO blog_post_checks (sheet_id, tab_name, row_index, campaign_id, post_url, status, read_reason, guide_snapshot, source)
-         VALUES ($1,$2,$3,$4,$5,'unknown','pending',$6::jsonb,$7) ON CONFLICT (sheet_id, tab_name, row_index) DO NOTHING`,
+         VALUES ($1,$2,$3,$4,$5,'unknown','pending',$6::jsonb,$7) ON CONFLICT (sheet_id, tab_name, row_index) DO UPDATE SET updated_at=blog_post_checks.updated_at
+         RETURNING ${_SEL_GEN}`,
         [sheetId, tabName, Number(rowIndex), ctx.campaignId, postUrl || '', guide ? JSON.stringify(guide) : null, source]);
+      gen = up[0].gen;
+    } else {
+      gen = prev.gen;
     }
 
     // 읽기 → 판정
@@ -205,25 +209,44 @@ async function runCheck(arg) {
         result = check.judgeCheck({ guide, facts: null, readReason });
       }
     }
-    await db.query(
+    const { rowCount } = await db.query(
       `UPDATE blog_post_checks
           SET post_url=$4, read_url=$5, status=$6, fail_count=$7, unknown_count=$8, items=$9::jsonb, facts=$10::jsonb, read_reason=$11,
-              guide_snapshot=$12::jsonb, source=$13, campaign_id=$14, checked_at=NOW(), updated_at=NOW()
-        WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3`,
+              guide_snapshot=$12::jsonb, source=$13, campaign_id=$14, checked_at=NOW(), updated_at=clock_timestamp()
+        WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3 AND updated_at::text = $15`,
       [sheetId, tabName, Number(rowIndex), postUrl || '', readUrl, result.status, result.failCount, result.unknownCount,
         JSON.stringify(result.items), facts ? JSON.stringify(check.storableFacts(facts)) : null, readReason,
-        guide ? JSON.stringify(guide) : null, source, ctx.campaignId]);
+        guide ? JSON.stringify(guide) : null, source, ctx.campaignId, gen]);
+    if (!rowCount) {   // 그 사이 더 새 제출/점검이 줄을 차지했다 — 이 결과는 낡았으니 버린다(새 제출의 점검이 줄의 결과를 정한다)
+      await _log(db, { sheetId, tabName, rowIndex, kind: 'stale_dropped', status: result.status, actor: by, detail: { source, postUrl } });
+      return { ok: true, stale: true };
+    }
     await _log(db, { sheetId, tabName, rowIndex, kind: 'check', status: result.status, actor: by, detail: { source, readReason, fail: result.failCount, unknown: result.unknownCount, readUrl } });
     return { ok: true, status: result.status, failCount: result.failCount, unknownCount: result.unknownCount };
   } catch (e) {
-    logger.warn(`[blogPostCheck] 점검 실패(제출은 그대로 · 줄은 확인 필요로 남음): ${e.code || ''} ${e.message}`);
+    logger.warn(`[blogPostCheck] 점검 실패(제출은 그대로 · 줄은 확인 필요로 남김): ${e.code || ''} ${e.message}`);
+    if (resubmit) {   // 제출이 일어났다는 사실만큼은 남긴다 — 가이드 없는 공고인지 확인하지 못한 채 입금이 새지 않게(이미 줄이 있으면 건드리지 않는다)
+      try {
+        await db.query(
+          `INSERT INTO blog_post_checks (sheet_id, tab_name, row_index, campaign_id, post_url, status, read_reason, source)
+           VALUES ($1,$2,$3,'',$4,'unknown','pending',$5) ON CONFLICT (sheet_id, tab_name, row_index) DO NOTHING`,
+          [sheetId, tabName, Number(rowIndex), postUrl || '', source]);
+      } catch (e2) { logger.warn(`[blogPostCheck] 점검 대기 줄 남기기도 실패(무해): ${e2.message}`); }
+    }
     return { ok: false, reason: 'check_failed' };
   }
 }
 
-/** 제출 직후 배경 실행(커밋 뒤 · 응답은 이미 나갔다). 던지지 않는다. */
-function kick(arg) {
-  const t = setImmediate(() => { runCheck(arg).catch(() => {}); });
+const _RETRY_MS = [5000, 30000];
+/** 제출 직후 배경 실행(커밋 뒤 · 응답은 이미 나갔다). 던지지 않는다. 일시 실패(check_failed)는 몇 번 더 시도한다(프로세스가 죽으면 유실 — 그 줄은 「점검 전」 보류가 막는다). */
+function kick(arg, attempt = 0) {
+  const t = setImmediate(() => {
+    runCheck(arg).then(out => {
+      if (out && out.ok === false && out.reason === 'check_failed' && attempt < _RETRY_MS.length) {
+        const r = setTimeout(() => kick(arg, attempt + 1), _RETRY_MS[attempt]); if (r && typeof r.unref === 'function') r.unref();
+      }
+    }).catch(() => {});
+  });
   if (t && typeof t.unref === 'function') t.unref();
 }
 
@@ -247,7 +270,7 @@ async function requestFix({ sheetId, tabName, rowIndex, reason, by, db = _pool()
   if (!text) return { ok: false, status: 400, error: '수정 요청 사유를 적어 주세요.' };
   if (Array.from(text).length > REASON_MAX) return { ok: false, status: 400, error: `사유는 ${REASON_MAX}자까지 입력할 수 있어요.` };
   await db.query(
-    `UPDATE blog_post_checks SET review_state='requested', request_reason=$4, review_by=$5, review_at=NOW(), updated_at=NOW()
+    `UPDATE blog_post_checks SET review_state='requested', request_reason=$4, review_by=$5, review_at=NOW()
       WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3`, [sheetId, tabName, Number(rowIndex), text, String(by || '').slice(0, 60)]);
   await _log(db, { sheetId, tabName, rowIndex, kind: 'request_fix', status: rec.status, actor: by, detail: { reason: text } });
   let notified = false, notifyReason = '';
@@ -268,13 +291,22 @@ async function requestFix({ sheetId, tabName, rowIndex, reason, by, db = _pool()
   return { ok: true, notified, notifyReason };
 }
 
-/** 직원 [확인 완료] — 점검이 틀려도 사람이 넘길 수 있다(누른 사람·시각 기록). 수정 요청 중인 줄도 풀 수 있다. */
+/** 직원 [확인 완료] — 점검이 틀려도 사람이 넘길 수 있다(누른 사람·시각 기록). 수정 요청 중인 줄도 풀 수 있다. 점검 기록이 없는 가이드 공고 줄(점검 전 · 유실)은 기록을 만들며 푼다(막다른 길 금지). 세대표(updated_at)는 건드리지 않는다. */
 async function confirm({ sheetId, tabName, rowIndex, by, db = _pool() }) {
-  const rec = await _get(db, { sheetId, tabName, rowIndex });
-  if (!rec) return { ok: false, status: 404, error: '이 줄은 점검 결과가 없어 확인할 것이 없어요.' };
+  let rec = await _get(db, { sheetId, tabName, rowIndex });
+  if (!rec) {
+    const ctx = await loadContext(db, { sheetId, tabName, rowIndex });
+    if (!(ctx.guideState.state === 'ok' && guideLib.hasCriteria(ctx.guideState.guide)) && ctx.guideState.state !== 'invalid') return { ok: false, status: 404, error: '이 줄은 점검할 가이드가 없어 확인할 것이 없어요.' };
+    await db.query(
+      `INSERT INTO blog_post_checks (sheet_id, tab_name, row_index, campaign_id, status, read_reason, source, review_state, review_by, review_at)
+       VALUES ($1,$2,$3,$4,'unknown','no_check','staff_confirm','confirmed',$5,NOW()) ON CONFLICT (sheet_id, tab_name, row_index) DO NOTHING`,
+      [sheetId, tabName, Number(rowIndex), ctx.campaignId, String(by || '').slice(0, 60)]);
+    await _log(db, { sheetId, tabName, rowIndex, kind: 'confirm', status: 'unknown', actor: by, detail: { noRecord: true } });
+    return { ok: true, created: true };
+  }
   if (rec.review_state === 'confirmed') return { ok: true, already: true };
   await db.query(
-    `UPDATE blog_post_checks SET review_state='confirmed', review_by=$4, review_at=NOW(), updated_at=NOW()
+    `UPDATE blog_post_checks SET review_state='confirmed', review_by=$4, review_at=NOW()
       WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3`, [sheetId, tabName, Number(rowIndex), String(by || '').slice(0, 60)]);
   await _log(db, { sheetId, tabName, rowIndex, kind: 'confirm', status: rec.status, actor: by });
   return { ok: true };
@@ -292,7 +324,8 @@ async function recheck({ sheetId, tabName, rowIndex, by, ...rest }) {
 
 /**
  * 직원 작업보드 — 이 작업의 줄별 점검 보기 + 칸을 그릴지(가이드가 있거나 점검 줄이 있을 때만). 조회 실패 = null(칸 안 그림 · 표는 뜬다).
- * @returns {Promise<null|{column:boolean, tabGuide:boolean, bySeq:Map<number,object>}>}
+ *   noRecordHoldSeqs = 제출했는데 점검 기록이 없는 가이드 공고 줄(점검 전 · 유실) — 입금 보류와 같은 판정(holdKeysForRows)에서 온 줄 번호.
+ * @returns {Promise<null|{column:boolean, tabGuide:boolean, bySeq:Map<number,object>, noRecordHoldSeqs:Set<number>}>}
  */
 async function viewsForTab(db, sheetId, tabName) {
   try {
@@ -302,7 +335,16 @@ async function viewsForTab(db, sheetId, tabName) {
     const tabGuide = g.some(x => { const s = guideLib.readStoredGuide(x.blog_guide); return s.state === 'ok' && guideLib.hasCriteria(s.guide); });
     const bySeq = new Map();
     for (const r of rows) bySeq.set(Number(r.row_index), viewOf(r));
-    return { column: tabGuide || rows.length > 0, tabGuide, bySeq };
+    const noRecordHoldSeqs = new Set();
+    if (tabGuide || rows.length) {
+      const { rows: sub } = await db.query(
+        `SELECT seq FROM campaign_participants WHERE sheet_id=$1 AND tab_name=$2 AND active = TRUE AND deleted_at IS NULL AND is_submitted = TRUE`, [sheetId, tabName]);
+      const keys = sub.map(x => ({ sheetId, tabName, rowIndex: Number(x.seq) })).filter(k => !bySeq.has(k.rowIndex));
+      const held = await holdKeysForRows(db, keys);
+      if (held === null) throw new Error('hold_keys_failed');
+      for (const k of keys) if (held.has(rowKey(k.sheetId, k.tabName, k.rowIndex))) noRecordHoldSeqs.add(k.rowIndex);
+    }
+    return { column: tabGuide || rows.length > 0, tabGuide, bySeq, noRecordHoldSeqs };
   } catch (e) {
     logger.warn(`[blogPostCheck] 작업보드 점검 보기 조회 실패(칸만 빠짐): ${e.code || ''} ${e.message}`);
     return null;
@@ -322,8 +364,10 @@ async function detailFor({ sheetId, tabName, rowIndex, db = _pool() }) {
 }
 
 /**
- * ★ 입금 보류 재료 — 줄 목록 중 **보류인 줄**의 키 집합. 조회 실패 = null(호출부가 블로그 줄을 보류 — fail-closed).
- *   판정은 isHold 한 곳.
+ * ★ 입금 보류 재료 — 줄 목록 중 **보류인 줄**의 키 집합. 조회 실패 = null(호출부가 블로그 줄을 보류 — fail-closed). 판정은 isHold 한 곳.
+ *   ① 점검 기록이 있는 줄 → isHold(기록)
+ *   ② 점검 기록이 없는데 **제출을 마친 줄**이고 그 줄 공고에 점검 기준이 있는 가이드가 있으면 → 보류(점검 기록 유실·점검 전 — 가이드 없는 공고의 줄과 구별하는 유일한 근거는 공고 가이드다).
+ *      공고 해석은 blogGuide.resolveGuideRows 한 곳(보이는 가이드·점검과 같은 해석 — 옛 공고 줄이 새 공고의 가이드 때문에 막히지 않는다).
  */
 async function holdKeysForRows(db, rows) {
   const out = new Set();
@@ -331,11 +375,25 @@ async function holdKeysForRows(db, rows) {
   try {
     const { rows: found } = await db.query(
       `/* blog_check_holds */
-       SELECT c.sheet_id, c.tab_name, c.row_index, c.status, c.review_state
+       SELECT t.sheet_id, t.tab_name, t.row_index, c.status, c.review_state, (c.id IS NOT NULL) AS has_check,
+              COALESCE((SELECT TRUE FROM campaign_participants cp WHERE cp.sheet_id = t.sheet_id AND cp.tab_name = t.tab_name AND cp.seq = t.row_index
+                           AND cp.active = TRUE AND cp.deleted_at IS NULL AND cp.is_submitted = TRUE LIMIT 1), FALSE) AS submitted
          FROM unnest($1::text[], $2::text[], $3::int[]) AS t(sheet_id, tab_name, row_index)
-         JOIN blog_post_checks c ON c.sheet_id = t.sheet_id AND c.tab_name = t.tab_name AND c.row_index = t.row_index`,
+         LEFT JOIN blog_post_checks c ON c.sheet_id = t.sheet_id AND c.tab_name = t.tab_name AND c.row_index = t.row_index`,
       [rows.map(r => r.sheetId), rows.map(r => r.tabName), rows.map(r => Number(r.rowIndex))]);
-    for (const f of found) if (isHold(f)) out.add(rowKey(f.sheet_id, f.tab_name, f.row_index));
+    const noRec = [];
+    for (const f of found) {
+      if (f.has_check) { if (isHold(f)) out.add(rowKey(f.sheet_id, f.tab_name, f.row_index)); }
+      else if (f.submitted) noRec.push({ sheetId: f.sheet_id, tabName: f.tab_name, rowIndex: Number(f.row_index) });
+    }
+    if (noRec.length) {
+      const resolved = await require('./blogGuide.service').resolveGuideRows(db, noRec);
+      for (const k of noRec) {
+        const g = resolved.get(rowKey(k.sheetId, k.tabName, k.rowIndex));
+        const st = guideLib.readStoredGuide(g ? g.guide : null);
+        if ((st.state === 'ok' && guideLib.hasCriteria(st.guide)) || st.state === 'invalid') out.add(rowKey(k.sheetId, k.tabName, k.rowIndex));
+      }
+    }
     return out;
   } catch (e) {
     logger.warn(`[blogPostCheck] 입금 보류 재료 조회 실패(블로그 줄 보류): ${e.code || ''} ${e.message}`);
@@ -366,16 +424,20 @@ async function fixRequestsForRows(db, rows) {
   return out;
 }
 
+/** ★ SQL 조각 **한 곳**: 그 줄에 직원 [수정 요청]이 걸려 있다(블로거 제출 대기·인증 내역 선택이 같은 근거를 쓴다). alias 는 sheet_id·tab_name·row_index 를 가진 표 이름. */
+function fixRequestedSql(alias = 'ri') {
+  return `EXISTS (SELECT 1 FROM blog_post_checks bpc WHERE bpc.sheet_id = ${alias}.sheet_id AND bpc.tab_name = ${alias}.tab_name AND bpc.row_index = ${alias}.row_index AND bpc.review_state = 'requested')`;
+}
 /**
  * ★ 결정 522 — 블로거 「리뷰 제출 대기」 판정에 쓰는 SQL 조각: **직원이 [수정 요청]한 줄은 제출 완료로 세지 않는다**(블로거가 같은 제출 창에서 주소/캡처를 다시 낼 수 있게).
  *   DB 의 제출 표시(review_index · 참여행)는 그대로다 — 입금·집계는 종전대로 「제출됨」이고, 블로거 화면에서만 다시 열린다. 직원 [확인 완료]·재제출이 되면 다시 닫힌다.
  *   점검 표(blog_post_checks)에 줄이 없는 줄(= 거의 전부)은 이 조각이 아무것도 바꾸지 않는다.
  */
 function submittedExceptFixSql(expr, alias = 'ri') {
-  return `(${expr} AND NOT EXISTS (SELECT 1 FROM blog_post_checks bpc WHERE bpc.sheet_id = ${alias}.sheet_id AND bpc.tab_name = ${alias}.tab_name AND bpc.row_index = ${alias}.row_index AND bpc.review_state = 'requested'))`;
+  return `(${expr} AND NOT ${fixRequestedSql(alias)})`;
 }
 
 module.exports = {
   isHold, labelOf, viewOf, rowKey, loadContext, postUrlFromRowJson, runCheck, kick, requestFix, confirm, recheck,
-  viewsForTab, detailFor, holdKeysForRows, fixRequestsForRows, submittedExceptFixSql, autoReasonLines, SENDER,
+  viewsForTab, detailFor, holdKeysForRows, fixRequestsForRows, fixRequestedSql, submittedExceptFixSql, autoReasonLines, SENDER,
 };
