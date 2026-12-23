@@ -309,7 +309,7 @@ async function run() {
   //   8f~8i 는 같은 의미를 서비스 쪽에서 검사하고(아래 ALS), 접수 쪽은 「그 함수만 부른다」를 고정한다. 검사 의미 불변·강화(8i 는 쓰기 표면을 명시 목록으로 좁혔다).
   const acc = ORDER.split('8b) 정산 계약 자동 연결')[1].split('res.json({')[0];
   const ALS = fs.readFileSync(path.join(__dirname, '..', 'src', 'services', 'settlementAutoLink.service.js'), 'utf8');
-  assert.ok(/ensureSettlementLinkForWorkOrder\(pool,/.test(acc) && /salesId: o\.sales_id/.test(acc), '8f: 접수 자동 연결은 서비스 함수 하나만 부른다(규칙 사본 금지)');
+  assert.ok(/ensureSettlementLinkForWorkOrder\(pool,/.test(acc) && /const linkedOrder = upd\[0\] \|\| o;/.test(acc) && /salesId: linkedOrder\.sales_id/.test(acc), '8f: 접수 자동 연결은 서비스 함수 하나만 부른다(규칙 사본 금지) · 계약은 탭을 적은 뒤의 최신 행에서 읽는다(결정 524)');
   assert.ok(!/trackb_settlement_links/.test(acc), '8f2: 접수 경로에 연결 표 SQL 사본이 없다');
   assert.ok(/if \(!a\.salesId\) return null;/.test(ALS), '8f3: 계약 미첨부 오더는 종전 동작(자동 연결 안 함 · null)');
   assert.ok(/deleted_at IS NULL LIMIT 1/.test(ALS) && /kept_existing/.test(ALS), '8g: 기존 링크가 있으면 덮지 않는다');
