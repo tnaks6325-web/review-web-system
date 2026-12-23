@@ -3530,6 +3530,14 @@ router.get('/reviewers', authMiddleware, adminOrMasterMiddleware, async (req, re
         // 등록 계좌번호 부분일치(블랙리뷰어 추적 — 이름·번호를 바꿔 재가입해도 계좌로 찾는다)
         params.push('%' + d + '%');
         ors.push(`REGEXP_REPLACE(COALESCE(bank_account,''),'[^0-9]','','g') LIKE $${params.length}`);
+        // 결정 523 — 타계정 계좌 · 예전 구매양식에 쓴 계좌로도 찾는다(주문은 6자리부터 — 짧은 숫자가 무관한 사람으로 번지지 않게)
+        const acctParam = params.length;
+        ors.push(`EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(reviewers.sub_accounts)='array' THEN reviewers.sub_accounts ELSE '[]'::jsonb END) AS sa(value)
+                           WHERE REGEXP_REPLACE(COALESCE(sa.value->>'bankAccount',''),'[^0-9]','','g') LIKE $${acctParam})`);
+        if (d.length >= require('../services/accountBlock.service').ORDER_SEARCH_MIN) {
+          ors.push(`reviewers.id IN (SELECT os.owner_reviewer_id FROM order_submissions os
+                     WHERE os.deleted_at IS NULL AND os.owner_reviewer_id IS NOT NULL AND regexp_replace(COALESCE(os.account, ''), '[^0-9]', '', 'g') LIKE $${acctParam})`);
+        }
       }
       where.push('(' + ors.join(' OR ') + ')');
     }
@@ -3593,6 +3601,11 @@ router.get('/reviewers', authMiddleware, adminOrMasterMiddleware, async (req, re
         if (a) { r.statusReason = a.status_reason || null; r.statusChangedBy = a.status_changed_by || null; r.statusChangedAt = a.status_changed_at || null; }
       });
     }
+    // 결정 523 — 차단된 계좌 표시(실패해도 목록은 산다 · 표시만 생략)
+    try {
+      const ab = await require('../services/accountBlock.service').blockedAmong(rows.map(r => r.bankAccount));
+      if (ab.size) rows.forEach(r => { if (ab.has(String(r.bankAccount || '').replace(/[^0-9]/g, ''))) r.acctBlocked = true; });
+    } catch (e) { logger.warn('[reviewers] 차단 계좌 표시 실패(fail-soft): ' + e.message); }
     // ── 자동 블랙리뷰어 주석(091-2): 누적참여(타계정 포함)·미작성/기한경과·블랙리스트 상태 ──
     //   페이지 행(≤200)만 배치 집계 — 저장 없음(컬럼 박제 금지, 조회 시 파생).
     //   ★ 실패는 fail-soft + statsUnavailable — 프론트가 '?' 표기(0·정상으로 꾸미지 않는다, 088 규율).
@@ -3701,6 +3714,36 @@ router.post('/reviewers/home-link', authMiddleware, adminOrMasterMiddleware, asy
     res.json({ ok: true, ticket });
   } catch (err) { next(err); }
 });
+
+/* ══ 계좌 차단(결정 523) — 계좌번호 전체를 다루므로 등록리뷰어DB·입금관리와 같은 권한(admin/master) ══ */
+const _acctBlock = () => require('../services/accountBlock.service');
+const _acctBlockRoute = fn => async (req, res, next) => {
+  try { res.json({ ok: true, ...(await fn(req)) }); }
+  catch (err) {
+    if (err instanceof _acctBlock().AccountBlockError) return res.status(400).json({ ok: false, error: err.message });
+    next(err);
+  }
+};
+router.get('/account-blocks', authMiddleware, adminOrMasterMiddleware, _acctBlockRoute(async () => ({ items: await _acctBlock().list() })));
+router.get('/account-blocks/lookup', authMiddleware, adminOrMasterMiddleware, _acctBlockRoute(req => _acctBlock().lookup(req.query.q)));
+router.get('/account-blocks/one', authMiddleware, adminOrMasterMiddleware, _acctBlockRoute(async req => ({ item: await _acctBlock().one(req.query.account) })));
+router.get('/account-blocks/holds', authMiddleware, adminOrMasterMiddleware, _acctBlockRoute(async () => ({ items: await _acctBlock().listHolds() })));
+router.post('/account-blocks', authMiddleware, adminOrMasterMiddleware, _acctBlockRoute(async req => {
+  const b = req.body || {};
+  const item = await _acctBlock().save({ account: b.account, reason: b.reason, allow: b.allow, by: _by(req) });
+  logger.info(`[account-blocks] ${_by(req)} — 저장 …${item.account.slice(-4)}`);
+  return { item };
+}));
+router.post('/account-blocks/release', authMiddleware, adminOrMasterMiddleware, _acctBlockRoute(async req => {
+  const out = await _acctBlock().release({ account: (req.body || {}).account, by: _by(req) });
+  logger.info(`[account-blocks] ${_by(req)} — 해제(보류 ${out.released}건)`);
+  return out;
+}));
+router.post('/account-blocks/decide', authMiddleware, adminOrMasterMiddleware, _acctBlockRoute(async req => {
+  const b = req.body || {};
+  await _acctBlock().decide({ blockId: b.blockId, targetKey: b.targetKey, decision: b.decision, by: _by(req) });
+  return {};
+}));
 
 /* 전역 블랙리스트 토글(등록리뷰어DB 참여설정 스위치) — 즉시 적용(사용자 확정: 확인창 없음).
    ★ 해제 = 다시 참여 가능(2026-10-01 사용자 확정) — 공고별 참여 불가까지 서비스가 함께 푼다.
@@ -4597,6 +4640,12 @@ router.get('/payment/batch/:id/file', authMiddleware, adminOrMasterMiddleware, a
           return res.status(409).json({ ok: false, code: 'dual_bundle_incomplete',
             error: '네이버·쿠팡 동시진행 작업인데 두 구매처가 묶이지 않은 주문이 들어 있습니다. 이 대량이체를 취소하고, 그 주문을 동시진행으로 보완한 뒤 새 대량이체를 만들어 주세요.',
             blocked: receiptCheck.blocked.map(x => ({ reviewerName: x.reviewerName })) });
+        }
+        // 결정 523 — 차단한 계좌로 나가는 항목
+        if (receiptCheck.blocked.some(x => (x.reasons || []).includes('account_blocked'))) {
+          return res.status(409).json({ ok: false, code: 'account_blocked',
+            error: '차단된 계좌로 나가는 건이 들어 있습니다. 이 대량이체를 취소하고, 입금관리에서 그 건을 확인한 뒤 새 대량이체를 만들어 주세요.',
+            blocked: receiptCheck.blocked.filter(x => (x.reasons || []).includes('account_blocked')).map(x => ({ reviewerName: x.reviewerName })) });
         }
         // 결정 516 — 받은 사진 미사용 자동 반려가 걸린 항목은 영수증 문제가 아니다(사람이 할 일이 다르다 — 반려를 풀거나 이 항목을 뺀다).
         if (receiptCheck.blocked.some(x => (x.reasons || []).includes('photo_unused_hold'))) {
