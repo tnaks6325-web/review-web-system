@@ -76,7 +76,7 @@ function setup({ reply, canEdit = true, classify = true, role = 'admin' } = {}) 
   vm.createContext(sb);
   // 결정 496: _rvBoot 가 사진 목록 요청을 `_rvFetchImages` 한 곳으로 보낸다 — 같은 실제 함수를 실어 줄 뿐 이 시험의 검사 의미는 그대로.
   const names = ['esc', '_rvUrl', '_rvNo', '_rvWho', '_rvReceiptApplies', '_rvReceiptSubmitted', '_rvKindFiles', '_rvPeople',
-    '_CASH_RECEIPT_COL', '_PURCHASE_QTY_COL', '_FEE_DEPOSIT_COL', '_REVIEW_LINK_COL', '_rlUrl', '_PHOTO_COL', '_pbText', 'gCellDisp', 'gFilterValues',   // 결정 503: gCellDisp·gFilterValues 가 새 칸을 알아야 한다 — 같은 실제 함수를 실어 줄 뿐 검사 의미는 그대로
+    '_CASH_RECEIPT_COL', '_PURCHASE_QTY_COL', '_FEE_DEPOSIT_COL', '_REVIEW_LINK_COL', '_rlUrl', '_PHOTO_COL', '_pbText', '_BLOG_CHECK_COL', '_bcText', 'gCellDisp', 'gFilterValues',   // 결정 503: gCellDisp·gFilterValues 가 새 칸을 알아야 한다 — 같은 실제 함수를 실어 줄 뿐 검사 의미는 그대로
     '_isClassifyCol', '_clsNeedsCheck', '_CLS_NOORDER', '_CLS_TIP', 'openClassifyCheck', '_clsBarHtml', '_clsPick', '_clsCellTd',
     '_gridRowById', '_paintGridCell', '_cellPendingWrites', 'commitCellEdit', '_cellCopyText',
     '_rvBoot', '_rvFetchImages', '_rvSeedEdge', '_clsBind', '_clsCanCheck', '_cellLockReason', '_workdeskStatusKindForField'];

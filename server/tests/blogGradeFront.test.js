@@ -279,7 +279,7 @@ console.log('\n§4 배선');
   ok('_loadCampControl 이 최소 등급을 큐에 넘긴다', /_campBlogQueue\(rows, campId, j\.minBlogGrade/.test(IR));
 
   // 자산 ?v=
-  ok('workdesk.html: 바뀐 세 자산의 ?v= 가 새 태그(20261218-bloggrade · index-recruit 는 결정 509 의 20261218-purchasedate 가 이어받음)', ['campaign-cards', 'recruit-modal', 'index-recruit'].every(m => new RegExp('js/' + m + '\\.js\\?v=(?:20261218-bloggrade|20261218-purchasedate|20261221-blogfast|20261221-gatehelp|20261222-blogpilot|20261223-photounc)').test(WD)));
+  ok('workdesk.html: 바뀐 세 자산의 ?v= 가 새 태그(20261218-bloggrade · index-recruit 는 결정 509 의 20261218-purchasedate 가 이어받음)', ['campaign-cards', 'recruit-modal', 'index-recruit'].every(m => new RegExp('js/' + m + '\\.js\\?v=(?:20261218-bloggrade|20261218-purchasedate|20261221-blogfast|20261221-gatehelp|20261222-blogpilot|20261223-photounc|20261223-blogguide)').test(WD)));
 }
 
 console.log(`\n✅ blogGradeFront: ${passed}개 통과`);

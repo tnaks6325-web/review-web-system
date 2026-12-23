@@ -8,6 +8,7 @@ const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const pool = require('../db/pool');
 const campaignQtyTiers = require('../services/campaignQtyTiers.service');   // ★ 결정 289 — 인당 구매수량 단계
+const blogGuideSvc = require('../services/blogGuide.service');   // ★ 결정 522 — 블로그 가이드 칸(공고 저장 · 공개 보기)
 const blogFastBonusSvc = require('../services/blogFastBonus.service');   // ★ 결정 512 — 블로그 빠른 포스팅 추가금 구간표(공고 저장 · 신청 박제)
 const blogGradeSvc = require('../services/blogGrade.service');   // ★ 결정 508 — 블로그 블덱스 등급 기록 · 공고 최소 등급
 const blogPurchaseDate = require('../utils/blogPurchaseDate');   // ★ 결정 509 — 블로그 승인 때 정하는 구매 날짜(배정일) · 날짜 검증·기한·문구 단일 출처
@@ -935,6 +936,15 @@ function _weekendResume(row, weekend, counts, now, schedule) {
   catch (e) { logger.warn('[campaign] 주말 재개일 계산 실패(무시): ' + e.message); return null; }
 }
 
+/** ★ 결정 522 — 공개 응답의 블로그 가이드 보기. 블로그 공고에 읽을 수 있는 가이드가 있을 때만 `blog_guide_view` 키가 생긴다(없으면 종전 응답과 같다). */
+function _blogGuidePublic(row) {
+  try {
+    if (!row || String(row.work_kind || '').trim() !== 'blog') return {};
+    const v = blogGuideSvc.publicView(row.blog_guide);
+    return v ? { blog_guide_view: v } : {};
+  } catch (_) { return {}; }
+}
+
 /** 공개 뷰: 레거시/참여형 분기 + 참여형은 상태엔진 페이로드 병합 */
 function _publicView(row, counts, now, schedule) {
   if (!row.participation_mode) {
@@ -958,6 +968,7 @@ function _publicView(row, counts, now, schedule) {
   const resume = _weekendResume(row, weekend, counts, now, schedule);
   return _overArchived(row, {
     ..._pick(row, PUBLIC_FIELDS_PARTICIPATION),
+    ..._blogGuidePublic(row),   // ★ 결정 522 — 블로그 가이드 공개 보기(문장 목록 · 없으면 키 없음 = 종전 모양)
     participation_mode: true,
     state: weekend.blocked ? 'weekend_unpublished' : st.state,
     todayCount: st.todayCount,
@@ -1396,6 +1407,7 @@ router.get('/list', async (req, res, next) => {
                window_start, window_end, close_buffer_min, hold_ttl_min, start_date,
                multi_account_mode, sub_hold_ttl_min, is_popular,
                blog_fast_bonus,  -- ★ 결정 512: 블로그 빠른 포스팅 추가금 구간표(신청 화면 안내 — 공개 칸)
+               blog_guide,       -- ★ 결정 522: 블로그 가이드 칸(공고 상세 안내 — 공개 보기 blog_guide_view 로만 나간다 · 원본 칸은 공개 칸 목록에 없다)
                carry_mode, carry_strategy, skip_weekends, cash_receipt_required,  -- ★ 098/139: 상태엔진 입력. 빠지면 목록·apply 정원이 갈린다.
                soldout_paused_at,  -- ★ 결정 259: 공고 전체 품절 멈춤(카드 표시 — apply 게이트와 같은 칸)
                work_kind  -- ★ 결정 321: 공개 목록 종류 탭(리뷰/블로그/Q&A)·Q&A 배지 재료 — 공개 칸 목록(PUBLIC_FIELDS_*)엔 있었는데 SELECT 에 빠져 늘 리뷰로 접혔다
@@ -2849,6 +2861,25 @@ async function _applyParticipation(req, res, next, campPre) {
       }
     }
 
+    /* ★★ 결정 523 — 차단한 계좌를 쓰는 사람(이름·번호를 바꿔 다시 가입한 경우)은 「마감」으로 거절한다. 홀드 생성 전 = 자리 미점유.
+         차단 사실을 말하지 않는다(다른 계좌를 쓰라고 알려 주는 셈). 판정 실패는 통과(fail-open · SAVEPOINT 격리) — 새는 건은 입금 보류가 잡는다. */
+    {
+      let acctBlocked = false;
+      try {
+        await client.query('SAVEPOINT acct_block');
+        acctBlocked = await require('../services/accountBlock.service').applyBlocked(client, { campaignId: id, reviewer: reg.rows[0] });
+        await client.query('RELEASE SAVEPOINT acct_block');
+      } catch (e) {
+        acctBlocked = false;
+        try { await client.query('ROLLBACK TO SAVEPOINT acct_block'); } catch (_e) { /* noop */ }
+        logger.warn('[accountBlock] apply 판정 실패(fail-open): ' + e.message);
+      }
+      if (acctBlocked) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ ok: false, reason: 'reviewer_blocked', gate: 'closed', error: require('../utils/reviewerGate').GATE_MESSAGES.closed });
+      }
+    }
+
     // ★ M2 변경①: 내정보 완비 게이트를 "참여 시점"으로 전진 — 구매양식 신원게이트(#272)가 제출 순간
     //   차단하면 리뷰어는 이미 결제 후 15분 홀드 안에서 막힌다(돈 쓴 뒤 좌절 + 당일 재참여 불가).
     //   여기서 미리 막으면 홀드 미생성 = 자리 미점유 = 당일 참여권 무손실. 제출 단계 검사는 안전망으로 유지.
@@ -3979,6 +4010,7 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
       required_delivery_memo, // ★ 결정 260: 필수 배송메세지(''=확인 안 함) — 아래 _saveRequiredDeliveryMemo 가 따로 저장
       min_blog_grade, // ★ 결정 508: 블로그 공고 최소 등급(''=기준 없음 · 미전송=유지) — 아래 saveMinBlogGrade 가 저장 직후 따로 저장(블로그 공고만)
       blog_fast_bonus, // ★ 결정 512: 블로그 빠른 포스팅 추가금 구간표(미전송=유지 · []=비움) — 아래 saveBlogFastBonus 가 저장 직후 따로 저장(블로그 공고만 · 틀린 값은 쓰기 전 400)
+      blog_guide, // ★ 결정 522: 블로그 가이드 칸(미전송=유지 · 빈 값=가이드 없음) — 아래 saveBlogGuide 가 저장 직후 따로 저장(블로그 공고만 · 틀린 값은 쓰기 전 400)
       shipping_fee_type, shipping_fee, agreed_coupon, // ★ 결제금액 규칙(2026-12-07): 배송비 조건·금액·사전 협의 쿠폰 — 아래 _saveShippingCoupon 이 따로 저장
       classify_candidates, // ★ 결정 383: 분류 후보(''=사용 안 함) — 아래 _saveClassifyCandidates 가 따로 저장
       workboard_display_name, // 탭 단위 표시 별칭(실제 상품명·주문/참여 이력은 무접촉)
@@ -3992,6 +4024,9 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
     // ★ 결정 512 — 빠른 포스팅 추가금 구간표가 틀렸으면 **쓰기 전에** 거절한다(조용히 비우거나 고쳐 저장하지 않는다)
     const _bfbCheck = blogFastBonusSvc.parseRequest(blog_fast_bonus);
     if (!_bfbCheck.ok) return res.status(_bfbCheck.status).json({ ok: false, reason: _bfbCheck.reason, error: _bfbCheck.error });
+    // ★ 결정 522 — 블로그 가이드 칸이 틀렸으면 쓰기 전에 거절한다(조용히 비우거나 고쳐 저장하지 않는다 · 사유는 utils/blogGuide 한 곳)
+    const _bgdCheck = blogGuideSvc.parseRequest(blog_guide);
+    if (!_bgdCheck.ok) return res.status(400).json({ ok: false, reason: 'blog_guide_invalid', error: _bgdCheck.error });
     if (!title || !title.trim()) {
       return res.status(400).json({ ok: false, error: '공고 제목을 입력해주세요.' });
     }
@@ -4281,7 +4316,8 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
       // ★ 결정 508 — 연결(dual) 공고도 최소 블로그 등급을 쓴다(공유 칸이 아니라 공고 전용 칸 — 커밋 뒤 따로 · 블로그 공고만 · 실패는 경고)
       const minBlogGradeWarning = await blogGradeSvc.saveMinBlogGrade(pool, rows[0].id, min_blog_grade, rows[0]);
       const blogFastBonusWarning = await blogFastBonusSvc.saveBlogFastBonus(pool, rows[0].id, blog_fast_bonus, rows[0]);   // ★ 결정 512
-      return res.json({ ok: true, data: rows[0], options: [], feeSchedules: await _loadFeeSchedules(pool, rows[0].id), bidirLink: dualLink, ...(blacklistWarning ? { blacklistWarning } : {}), ...(exclusionWarning ? { exclusionWarning } : {}), ...(minBlogGradeWarning ? { minBlogGradeWarning } : {}), ...(blogFastBonusWarning ? { blogFastBonusWarning } : {}) });
+      const blogGuideWarning = await blogGuideSvc.saveBlogGuide(pool, rows[0].id, blog_guide, rows[0]);   // ★ 결정 522
+      return res.json({ ok: true, data: rows[0], options: [], feeSchedules: await _loadFeeSchedules(pool, rows[0].id), bidirLink: dualLink, ...(blacklistWarning ? { blacklistWarning } : {}), ...(exclusionWarning ? { exclusionWarning } : {}), ...(minBlogGradeWarning ? { minBlogGradeWarning } : {}), ...(blogFastBonusWarning ? { blogFastBonusWarning } : {}), ...(blogGuideWarning ? { blogGuideWarning } : {}) });
     }
     require('../services/cashReceiptContext.service')
       .invalidateCashReceiptContext(rows[0].linked_sheet_id, rows[0].linked_tab_name);
@@ -4291,6 +4327,7 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
       || (await _saveShippingCoupon(rows[0].id, { shipping_fee_type, shipping_fee, agreed_coupon }, rows[0]));   // 결제금액 규칙(2026-12-07)
     const minBlogGradeWarning = await blogGradeSvc.saveMinBlogGrade(pool, rows[0].id, min_blog_grade, rows[0]);   // ★ 결정 508 — 블로그 공고 최소 등급(저장 직후 따로)
     const blogFastBonusWarning = await blogFastBonusSvc.saveBlogFastBonus(pool, rows[0].id, blog_fast_bonus, rows[0]);   // ★ 결정 512 — 블로그 빠른 포스팅 추가금(저장 직후 따로)
+    const blogGuideWarning = await blogGuideSvc.saveBlogGuide(pool, rows[0].id, blog_guide, rows[0]);   // ★ 결정 522 — 블로그 가이드(저장 직후 따로)
     /* ★★ 결정 050 개정(사용자 확정 2026-11-05 「b」): 새 공고에도 블랙리스트 전원을 「참여 불가」로 넣는다(「모두 차단」을 누르지 않아도).
        fail-soft — 실패해도 공고는 만들어진다(종전처럼 팝업 「모두 차단」으로 넣을 수 있다) · 응답·로그에 남긴다. */
     let blacklistWarning = null;
@@ -4373,6 +4410,7 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
       ...(requiredMemoWarning ? { requiredMemoWarning } : {}),   // ★ 결정 260
       ...(minBlogGradeWarning ? { minBlogGradeWarning } : {}),   // ★ 결정 508
       ...(blogFastBonusWarning ? { blogFastBonusWarning } : {}),   // ★ 결정 512
+      ...(blogGuideWarning ? { blogGuideWarning } : {}),   // ★ 결정 522
       ...(classifyWarning ? { classifyWarning } : {}),   // ★ 결정 383
       ...(blacklistWarning ? { blacklistWarning } : {}),   // ★ 결정 050 개정
       ...(exclusionWarning ? { exclusionWarning } : {}),   // ★ 결정 500
@@ -4421,6 +4459,7 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
       required_delivery_memo, // ★ 결정 260: undefined=유지 / ''=확인 안 함 — 아래 _saveRequiredDeliveryMemo 가 따로 저장
       min_blog_grade, // ★ 결정 508: undefined=유지 / ''=기준 없음 — 아래 saveMinBlogGrade 가 저장 직후 따로 저장(블로그 공고만 · 연결 공고도)
       blog_fast_bonus, // ★ 결정 512: undefined=유지 / []=비움 — 아래 saveBlogFastBonus 가 저장 직후 따로 저장(블로그 공고만 · 연결 공고도 · 공유 칸 아님)
+      blog_guide, // ★ 결정 522: undefined=유지 / 빈 값=가이드 없음 — 아래 saveBlogGuide 가 저장 직후 따로 저장(블로그 공고만 · 연결 공고도 · 공유 칸 아님)
       shipping_fee_type, shipping_fee, agreed_coupon, // ★ 결제금액 규칙(2026-12-07): undefined=유지 / ''=미설정 — 아래 _saveShippingCoupon 이 따로 저장
       classify_candidates, // ★ 결정 383: undefined=유지 / ''=사용 안 함 — 아래 _saveClassifyCandidates 가 따로 저장
       workboard_display_name, // undefined=유지 / ''=표시명 해제(실제 상품명으로 폴백)
@@ -4434,6 +4473,9 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
     // ★ 결정 512 — 빠른 포스팅 추가금 구간표가 틀렸으면 쓰기 전에 거절한다(미전송 = 유지)
     const _bfbCheck = blogFastBonusSvc.parseRequest(blog_fast_bonus);
     if (!_bfbCheck.ok) return res.status(_bfbCheck.status).json({ ok: false, reason: _bfbCheck.reason, error: _bfbCheck.error });
+    // ★ 결정 522 — 블로그 가이드 칸이 틀렸으면 쓰기 전에 거절한다(조용히 비우거나 고쳐 저장하지 않는다 · 사유는 utils/blogGuide 한 곳)
+    const _bgdCheck = blogGuideSvc.parseRequest(blog_guide);
+    if (!_bgdCheck.ok) return res.status(400).json({ ok: false, reason: 'blog_guide_invalid', error: _bgdCheck.error });
     // ★★ 결정 505(완화 금지) — 지금 참여형인 공고를 옛 방식으로 되돌리지 않는다(쓰기 전 거절). 아래 UPDATE 는 `participation_mode = COALESCE($20, …)` 이고
     //   $20 은 `=== true` 라서 true 가 아닌 값(false·"false"·0·"true" 글자…)은 전부 「옛 방식으로 바꿔라」다. undefined·null = 지금 값 유지(그대로 통과 —
     //   옛 방식 공고 수정·화면의 보존 저장 preserveLegacyCampaign). 이미 옛 방식인 공고·없는 공고는 걸지 않는다(바뀌는 것 없음 · 404 는 종전 흐름).
@@ -5038,6 +5080,7 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
     // ★ 결정 508 — 최소 블로그 등급은 오더와 공유하는 칸이 아니다 → 연결 공고(_bx)도 여기서 쓴다(_rdmStore 처럼 끄지 않는다)
     const minBlogGradeWarning = await blogGradeSvc.saveMinBlogGrade(pool, id, min_blog_grade, rows[0]);
     const blogFastBonusWarning = await blogFastBonusSvc.saveBlogFastBonus(pool, id, blog_fast_bonus, rows[0]);   // ★ 결정 512 — 연결 공고도 여기서 쓴다(공유 칸 아님)
+    const blogGuideWarning = await blogGuideSvc.saveBlogGuide(pool, id, blog_guide, rows[0]);   // ★ 결정 522 — 연결 공고도 여기서 쓴다(공유 칸 아님)
     if (normOpts) { try { await _saveCampaignOptions(id, normOpts, { linked: _bx }); } catch (e) { optionsWarning = '옵션 저장 실패: ' + e.message; logger.warn('[campaign/update] ' + optionsWarning); } }
     if (hasWorkboardDisplayName) {
       rows[0].workboard_display_name = await _saveWorkboardDisplayName({
@@ -5110,6 +5153,7 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
       ...(requiredMemoWarning ? { requiredMemoWarning } : {}),   // ★ 결정 260
       ...(minBlogGradeWarning ? { minBlogGradeWarning } : {}),   // ★ 결정 508
       ...(blogFastBonusWarning ? { blogFastBonusWarning } : {}),   // ★ 결정 512
+      ...(blogGuideWarning ? { blogGuideWarning } : {}),   // ★ 결정 522
       ...(classifyWarning ? { classifyWarning } : {}),   // ★ 결정 383
       ...(quotaSync ? { quotaSync } : {}),
       // ★ 095: 차수 공고라 총모집 전송값을 무시했음을 화면에 알린다(진행상품 표 hidden 재전송 케이스)
@@ -5747,6 +5791,16 @@ const BLOG_PURCHASE_TTL_MIN = () => {
   return (Number.isFinite(v) && v > 0) ? v : 1440;
 };
 
+/** ★ 결정 522 — 승인 안내(1:1 문의함) 끝에 붙일 블로그 가이드 요약. 가이드가 없거나 못 읽으면 빈 글자(= 종전 안내 그대로). 문구 = utils/blogGuide.noticeTextKo 한 곳. */
+function _blogGuideNoticeSuffix(camp) {
+  try {
+    const g = require('../utils/blogGuide');
+    const st = g.readStoredGuide(camp && camp.blog_guide);
+    const t = st.state === 'ok' ? g.noticeTextKo(st.guide) : '';
+    return t ? '\n\n' + t : '';
+  } catch (_) { return ''; }
+}
+
 async function _notifyBlogDecision(camp, app, text, by) {
   // 1:1 문의 자동 메시지 — 스레드 키는 연결 탭(sheetId||tabName). 무시트 공고도 가상 시트ID 로 성립.
   // ★ 절대 throw 하지 않는다(csBridge 규율). 연결 탭 없는 공고는 통지 생략(스레드 키가 없다).
@@ -5856,9 +5910,10 @@ router.post('/admin/:id/blog-approve', authMiddleware, adminOrMasterMiddleware, 
     logger.info(`[campaign/blog-approve] camp=${id} app=${appId} ${purchaseDate ? 'date=' + purchaseDate : 'ttl=' + ttlMin + 'm'} by=${req.admin && req.admin.name}`);
     const hours = Math.round(ttlMin / 60);
     await _notifyBlogDecision(camp, a,
-      purchaseDate
+      (purchaseDate
         ? blogPurchaseDate.approvedNotice(purchaseDate)
-        : `블로그체험단 참여가 승인되었어요! 🎉\n공고 페이지에서 ${hours}시간 안에 구매를 진행하고 구매양식을 제출해주세요. 기한이 지나면 자리가 자동 취소됩니다.`,
+        : `블로그체험단 참여가 승인되었어요! 🎉\n공고 페이지에서 ${hours}시간 안에 구매를 진행하고 구매양식을 제출해주세요. 기한이 지나면 자리가 자동 취소됩니다.`)
+        + _blogGuideNoticeSuffix(camp),   // ★ 결정 522 — 가이드 칸이 있으면 승인 안내 끝에 요약을 붙인다(없으면 종전 문장 그대로)
       (req.admin && req.admin.name) || 'admin');
     // purchaseDate: 날짜 승인이면 DB 가 확정한 값 · 날짜 없는 승인이면 null(화면이 「서버가 날짜를 받았나」를 확인하는 재료 — 옛 서버는 이 키 자체가 없다)
     res.json({ ok: true, expiresAt: up[0].expires_at, purchaseDate: up[0].purchase_date || null });

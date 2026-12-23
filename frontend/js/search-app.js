@@ -3780,6 +3780,42 @@ function _applyBlogMemoUi(el, item) {
     ? '📝 블로그체험단이에요 — 포스팅 캡처·구매평 캡처와 포스팅URL을 함께 제출해주세요.'
     : '📝 블로그체험단이에요 — 리뷰 캡처(포스팅 화면)와 포스팅URL을 함께 제출해주세요.';
   el.parentNode.insertBefore(h, el.nextSibling);
+  _applyBlogGuideUi(el, item, h);   // ★ 결정 522 — 가이드 체크리스트 + 수정 요청 표시(세 렌더 지점이 이 함수를 공유한다)
+}
+
+/* ═══ 결정 522 — 블로그 가이드 체크리스트 · 직원 수정 요청 표시 (리뷰 제출 창) ═══
+   서버가 `item.blogGuide`(공고 가이드 문장 목록) · `item.blogFix`(직원 수정 요청 사유)를 블로그 줄에만 실어 준다 — 없으면 아무것도 그리지 않는다(종전 화면 그대로).
+   가이드는 안내일 뿐 제출을 막지 않는다 — 체크 상자는 눌러도 아무 데도 저장되지 않는 스스로 점검용이다. 문구는 서버가 만든 문장을 그대로 쓴다(화면에 사본 없음). */
+function _blogGuideBoxHtml(item) {
+  const g = item && item.blogGuide, f = item && item.blogFix;
+  let h = '';
+  if (f && f.reason) {
+    h += '<div id="blogFixBox" style="margin:0 0 10px;padding:10px 12px;border-radius:10px;background:#FFFBEB;border:1px solid #FCD34D;text-align:left">'
+      + '<div style="font-weight:800;font-size:.84rem;color:#92400E;margin-bottom:4px">수정 요청이 왔어요</div>'
+      + '<div style="font-size:.8rem;color:#78350F;line-height:1.6;white-space:pre-line">' + escHtml(f.reason) + '</div>'
+      + '<div style="margin-top:6px;font-size:.76rem;color:#92400E">글을 고친 뒤 아래에서 포스팅 주소(필요하면 캡처)를 다시 제출해 주세요.</div></div>';
+  }
+  if (g && Array.isArray(g.items) && (g.items.length || g.memo)) {
+    h += '<div id="blogGuideBox" style="margin:0 0 10px;padding:10px 12px;border-radius:10px;background:#F8FAFC;border:1px solid #E2E8F0;text-align:left">'
+      + '<div style="font-weight:800;font-size:.84rem;color:#0F172A;margin-bottom:4px">블로그 가이드 <span style="font-weight:500;font-size:.74rem;color:#64748B">— 올리기 전에 하나씩 확인해 보세요</span></div>'
+      + '<div style="font-size:.8rem;color:#334155;line-height:1.7">'
+      + g.items.map(i => '<label style="display:flex;gap:6px;align-items:flex-start;cursor:pointer"><input type="checkbox" style="margin-top:4px;flex:none"><span>' + escHtml(i.text) + '</span></label>').join('')
+      + (g.memo ? '<div style="margin-top:4px;color:#475569;white-space:pre-line">메모: ' + escHtml(g.memo) + '</div>' : '')
+      + '</div></div>';
+  }
+  return h;
+}
+function _applyBlogGuideUi(el, item, anchor) {
+  const id = el.id + '_blogGuideHost';
+  const old = document.getElementById(id);
+  if (old) old.remove();
+  const html = _blogGuideBoxHtml(item);
+  if (!html || !anchor || !anchor.parentNode) return;
+  const host = document.createElement('div');
+  host.id = id;
+  host.style.cssText = 'margin-top:8px';
+  host.innerHTML = html;
+  anchor.parentNode.insertBefore(host, anchor.nextSibling);
 }
 
 /* ═══ 결정 521 — 블로그체험단 빠른 포스팅 추가금 안내 (「받았어요」 단계 없음) ═══

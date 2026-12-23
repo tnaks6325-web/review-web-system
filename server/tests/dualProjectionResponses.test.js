@@ -124,6 +124,7 @@ async function setup() {
         status text, goods_cost_type text, work_manager text, linked_tab_sheet_id text, linked_tab_name text,
         deleted_at timestamptz, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
       CREATE TABLE trackb_work_order_links(sheet_id text, tab_name text, work_order_id text, deleted_at timestamptz);
+      CREATE TABLE blog_post_checks(sheet_id text, tab_name text, row_index int, review_state text);   -- 결정 522: 리뷰어 검색의 제출 대기 식이 읽는 표(이 시험은 행이 없다 = 종전 결과와 같다)
     `);
     const migration = fs.readFileSync(path.join(server, 'migrations/215_dual_channel_purchase_bundles.sql'), 'utf8');
     await pg.exec(migration); await pg.exec(migration);

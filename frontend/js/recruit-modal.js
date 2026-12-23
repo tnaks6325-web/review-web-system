@@ -488,6 +488,15 @@
                 <div class="row-form">
                 <div class="form-row"><label class="form-label" id="rf_review_fee_label" for="rf_review_fee">리뷰비</label><div class="form-control"><input id="rf_review_fee" type="number" min="0" step="100" oninput="renderFeeSchedule()"></div></div>
                 <div class="form-row" id="rf_blog_fast_bonus_row" style="display:none"><span class="form-label">빠른 포스팅 추가금</span><div class="form-control"><div id="rf_bfb_rows" class="rf-bfb-rows"></div><div class="rf-bfb-foot"><button type="button" id="rf_bfb_add" class="rchan-btn" onclick="rfBfbAdd()">＋ 단계 추가</button><span class="tag public" title="결정 521: 구매 날짜(승인할 때 정한 날) 다음 날부터 N일 안에 포스팅(리뷰 제출)하면 원고료에 더해 한 번에 입금됩니다. 여러 단계를 채우면 가장 큰 금액 하나만 받고, 모든 단계를 넘기면 추가금은 없습니다(원고료는 그대로). 신청한 시점의 표가 그 신청에 고정됩니다.">블로그체험단 전용 · 비워 두면 추가금 없음</span></div><div id="rf_bfb_err" class="rf-bfb-err" role="alert" aria-live="polite"></div></div></div>
+                <div class="form-row tall" id="rf_blog_guide_row" style="display:none"><span class="form-label">블로그 가이드</span><div class="form-control"><label class="rf-bg-on"><input type="checkbox" id="rf_bg_on" onchange="rfBgToggle()"> 이 공고에 블로그 가이드를 쓴다 <span class="tag public" title="결정 522: 켜면 블로거 화면 3곳(공고 상세·승인 안내·리뷰 제출 창)에 가이드가 보이고, 제출된 포스팅 글을 서버가 자동 점검해 직원 작업보드 그 줄에 결과를 표시합니다. 제출은 막지 않습니다. 미달·확인 필요인 줄은 직원이 [확인 완료]를 누를 때까지 입금이 보류됩니다. 끄면 점검도 보류도 없습니다.">블로그체험단 전용 · 끄면 점검 없음</span></label>
+                  <div id="rf_bg_fields" class="rf-bg-fields" hidden>
+                    <div class="rf-bg-line"><label for="rf_bg_main">메인 키워드</label><input id="rf_bg_main" class="rform-input" type="text" maxlength="40" placeholder="제목에 꼭 들어갈 말" oninput="rfBgTouch()"></div>
+                    <div class="rf-bg-line"><label for="rf_bg_subs">서브 키워드</label><input id="rf_bg_subs" class="rform-input" type="text" placeholder="본문에 넣을 말 · 쉼표로 구분(최대 10개)" oninput="rfBgTouch()"></div>
+                    <div class="rf-bg-line"><label for="rf_bg_photos">사진 수</label><input id="rf_bg_photos" class="rform-input rf-bg-num" type="number" min="0" max="100" step="1" placeholder="10" oninput="rfBgTouch()"><span class="rf-bg-unit">장 이상</span><label for="rf_bg_chars" class="rf-bg-l2">글자 수</label><input id="rf_bg_chars" class="rform-input rf-bg-num" type="number" min="0" max="20000" step="100" placeholder="1000" oninput="rfBgTouch()"><span class="rf-bg-unit">자 이상(공백 제외)</span></div>
+                    <div class="rf-bg-line rf-bg-checks"><label><input type="checkbox" id="rf_bg_video" onchange="rfBgTouch()"> 동영상/움짤 필수</label><label><input type="checkbox" id="rf_bg_link" onchange="rfBgTouch()"> 구매처 링크 필수</label><label><input type="checkbox" id="rf_bg_ad" onchange="rfBgTouch()"> 광고 표시 문구 필수</label></div>
+                    <div class="rf-bg-line"><label for="rf_bg_memo">메모</label><textarea id="rf_bg_memo" class="rform-input" rows="2" maxlength="500" placeholder="블로거에게 보여 줄 추가 안내(선택)" oninput="rfBgTouch()"></textarea></div>
+                    <div id="rf_bg_err" class="rf-bfb-err" role="alert" aria-live="polite"></div>
+                  </div></div></div>
                 </div>
                 <div class="row-form rf-sync-work" data-part-only>
                 <div id="rf_legacy_inflow_row" class="form-row tall" hidden><span class="form-label">기존 공통 유입안내</span><div class="form-control"><div id="rf_legacy_inflow" class="rf-legacy-inflow" aria-live="polite"></div><div class="rf-legacy-inflow-note">기존 공고 안내입니다. 새 공고는 상품·옵션별 유입가이드만 사용합니다.</div></div></div>
@@ -1180,6 +1189,15 @@
 #recruitModal .rf-dvmix-state.bad{color:#dc2626}
 #recruitModal .rf-dvmix-state.ok{color:#16a34a}
 #recruitModal #rf_blog_fast_bonus_row .form-control{display:block}
+#recruitModal #rf_blog_guide_row .form-control{display:block}
+#recruitModal .rf-bg-on{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;cursor:pointer}
+#recruitModal .rf-bg-fields{margin-top:8px;display:flex;flex-direction:column;gap:8px}
+#recruitModal .rf-bg-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--t2,#64748b)}
+#recruitModal .rf-bg-line>label:first-child{flex:none;min-width:72px;font-weight:600;color:var(--t1,#1d1d1f)}
+#recruitModal .rf-bg-line .rform-input{flex:1 1 220px;min-width:0}
+#recruitModal .rf-bg-line .rf-bg-num{flex:none;width:92px}
+#recruitModal .rf-bg-l2{margin-left:8px;font-weight:600;color:var(--t1,#1d1d1f)}
+#recruitModal .rf-bg-checks{gap:14px}#recruitModal .rf-bg-checks label{display:flex;align-items:center;gap:5px;min-width:0;font-weight:500;color:var(--t1,#1d1d1f)}
 #recruitModal .rf-bfb-rows{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}
 #recruitModal .rf-bfb-row{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;font-size:12px;color:var(--t2,#64748b);white-space:nowrap}
 #recruitModal .rf-bfb-row input{width:92px;flex:none}

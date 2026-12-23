@@ -36,6 +36,8 @@ const ROW_RECORD_TABLES = {
   review_submissions: _seqSql('review_submissions', 'row_index'),
   review_inspections: _seqSql('review_inspections', 'row_index'),
   review_link_checks: _seqSql('review_link_checks', 'row_index'),   // 결정 492 — 리뷰 링크 확인 기록(줄에 달린 사람 기록 → 그 줄은 옮기지 않는다)
+  blog_post_checks: _seqSql('blog_post_checks', 'row_index'),   // 결정 522 — 블로그 포스팅 점검 결과·직원 확인 상태(줄에 달린 기록 → 그 줄은 옮기지 않는다)
+  blog_post_check_log: _seqSql('blog_post_check_log', 'row_index'),   // 결정 522 — 위 점검·수정 요청·확인 완료 기록
   review_edit_requests: _seqSql('review_edit_requests', 'row_index'),
   review_reminder_states: _seqSql('review_reminder_states', 'row_index'),
   participation_links: _seqSql('participation_links', 'row_index'),

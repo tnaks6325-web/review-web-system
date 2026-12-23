@@ -405,6 +405,9 @@ async function listPaymentTargets(opts = {}) {
   const _isBlogKey = key => resolveWorkKind({ campaignKind: campMap[key] && campMap[key].workKind, tabKind: tabMap[key] && tabMap[key].workKind }) === 'blog';
   const _blogRows = rows.filter(r => _isBlogKey(r.sheetId + '||' + r.tabName));
   const blogInputs = _blogRows.length ? await require('./blogDelivery.service').payoutInputsForRows(_db(), _blogRows) : new Map();
+  /* ★★ 결정 522 재료 — 블로그 줄의 「포스팅 자동 점검」 확인 전 보류. 미달·확인 필요이거나 직원이 수정 요청한 줄은 [확인 완료] 전까지 보류한다(판정 = blogPostCheck.isHold 한 곳).
+       조회 실패 = null → 블로그 줄은 보류(fail-closed). 점검 줄이 없는 줄(가이드 없는 공고)은 보류 없음 = 종전 그대로. */
+  const blogCheckHolds = _blogRows.length ? await require('./blogPostCheck.service').holdKeysForRows(_db(), _blogRows) : new Set();
 
   const items = rows.map(r => {
     const key = r.sheetId + '||' + r.tabName;
@@ -595,7 +598,11 @@ async function listPaymentTargets(opts = {}) {
          추가금은 **리뷰비(fee)에 합친다** — 금액 식·회차 박제·합계·피드·이체 파일이 읽는 칸이 그대로라 한 번에 맞는다(별도 칸으로 갈라지는 곳 0).
          블로그가 아니거나 구간표가 없으면 bonus 0 · 입력을 읽지도 않는다(= 금액 불변). */
     const _blogInput = blogInputs === null ? null : (blogInputs.get(require('./blogDelivery.service').rowKey(r.sheetId, r.tabName, r.rowIndex)) || undefined);
-    const blog = blogPayoutOf({ isBlog: _isBlogKey(key), loadFailed: blogInputs === null, input: _blogInput });
+    const blog = blogPayoutOf({
+      isBlog: _isBlogKey(key), loadFailed: blogInputs === null, input: _blogInput,
+      checkLoadFailed: blogCheckHolds === null,
+      checkHeld: blogCheckHolds !== null && blogCheckHolds.has(require('./blogPostCheck.service').rowKey(r.sheetId, r.tabName, r.rowIndex)),
+    });
     const fee = deliveryFeeInfo.fee + (blog ? blog.bonus : 0);
     // 이 금액이 **어디서 왔는지** — 화면이 "공고 값" / "탭 설정" 을 구분해 말한다(조용한 추정 금지).
     const feeSource = deliveryFeeInfo.source === 'delivery_mix' ? 'delivery_mix'
@@ -805,6 +812,16 @@ async function listPaymentTargets(opts = {}) {
     for(const it of plainRows){
       const reason=incomplete.get([it.sheetId,it.tabName,Number(it.rowIndex)].join('\u0000'));if(!reason)continue;
       it.issues=[...new Set([...it.issues,reason])];it.payable=false;
+    }
+  }
+  /* ★★ 결정 523 — 차단한 계좌로 나가는 줄은 보류. 양식·등록·직원 수정 중 **실제로 보낼 계좌**가 정해진 뒤에 본다(제출 뒤 계좌를 바꿔도 걸린다).
+       판정은 accountBlock.holdMap 한 곳 · 읽기 실패는 던진다(fail-closed). 계좌 열람 전용 모드(accountsOnly)는 이체 대상이 아니라 보지 않는다. */
+  if (!accountsOnly) {
+    const acctBlock = require('./accountBlock.service');
+    const held = await acctBlock.holdMap(_db(), items);
+    if (held.size) for (const it of items) {
+      const h = held.get(acctBlock.rowKey(it.sheetId, it.tabName, it.rowIndex));
+      if (h) { it.accountBlock = h; it.issues = [...new Set([...it.issues, 'account_blocked'])]; it.payable = false; }
     }
   }
   flagPriceOutliers(items, workboardPopulation);
@@ -1108,7 +1125,7 @@ function receiptPayoutOf({ isReceipt, seat, rowIndex, payoutMode } = {}) {
  *   input 이 없으면(주문 연결 없음 — 직접 추가한 블로거 등) 구간표를 알 길이 없으므로 추가금 없음.
  * @returns {null | { bonus:number, tierDays:number|null, issues:string[] }}  블로그가 아니면 null(종전 규칙).
  */
-function blogPayoutOf({ isBlog, loadFailed, input } = {}) {
+function _blogFastBonusOf({ isBlog, loadFailed, input } = {}) {
   if (!isBlog) return null;
   if (loadFailed === true) return { bonus: 0, tierDays: null, issues: ['blog_bonus_unknown'] };
   if (!input) return { bonus: 0, tierDays: null, issues: [] };
@@ -1119,6 +1136,22 @@ function blogPayoutOf({ isBlog, loadFailed, input } = {}) {
   if (stored.state === 'invalid') return { bonus: 0, tierDays: null, issues: ['blog_bonus_unknown'] };
   const r = bf.evaluateBonus({ tiers: stored.tiers, purchaseYmd: input.purchaseYmd, postedAt: input.postedAt });
   return { bonus: r.bonus, tierDays: r.tierDays, issues: r.issues };
+}
+
+/**
+ * ★★ 결정 522 — 블로그 입금 판정 **단일 출처**(결정 512 · 521 에 「포스팅 점검 확인 전 보류」 사유 하나를 더했다).
+ *   · 위 `_blogFastBonusOf` = 추가금·날짜 판정(512 · 521 그대로 · 한 글자도 바꾸지 않았다)
+ *   · `checkHeld` = 포스팅 자동 점검이 미달·확인 필요이거나 직원이 수정 요청한 줄이고 아직 [확인 완료] 전(판정 = blogPostCheck.isHold 한 곳) → `blog_post_check_hold`
+ *   · `checkLoadFailed` = 점검 기록을 읽지 못함 → 같은 사유로 보류(fail-closed — 모르면 먼저 내보내지 않는다)
+ *   · 점검 줄이 없는 줄(가이드가 없는 공고) = 사유 없음 = 종전 그대로. 구간표·주문 연결 유무와 상관없이 점검 보류는 따로 붙는다.
+ */
+function blogPayoutOf({ isBlog, loadFailed, input, checkHeld, checkLoadFailed } = {}) {
+  const base = _blogFastBonusOf({ isBlog, loadFailed, input });
+  if (!base) return null;
+  if ((checkHeld === true || checkLoadFailed === true) && !base.issues.includes('blog_post_check_hold')) {
+    return { ...base, issues: [...base.issues, 'blog_post_check_hold'] };
+  }
+  return base;
 }
 
 /**
@@ -2373,9 +2406,16 @@ async function checkBatchReceiptEligibility({ items } = {}, { db = pool, lock = 
   /* ★★ 결정 516 — 회차를 만든 뒤에 자동 반려가 걸린 건도 첫 다운로드에서 막는다(판정 실패는 던져 막는다 = fail-closed). */
   const photoHeldKeys = await require('./photoUseCheck.service').holdKeys(db, live.map(item => ({ sheetId: item.sheet_id, tabName: item.tab_name, rowIndex: item.row_index })));
   const photoHeld = live.filter(item => photoHeldKeys.has(require('./photoUseCheck.service').rowKey(item.sheet_id, item.tab_name, item.row_index)));
+  /* ★★ 결정 523 — 회차를 만든 뒤 차단·허용 취소가 된 계좌도 첫 다운로드에서 막는다(동시진행 묶음 줄 포함 · 직접 추가 줄은 직원이 적은 줄이라 제외). */
+  const acctRows = (items || []).filter(item => item.status !== 'cancelled' && !item.direct_kind);
+  const acctHeldMap = await require('./accountBlock.service').holdMap(db, acctRows.map(item => ({
+    sheetId: item.sheet_id, tabName: item.tab_name, rowIndex: item.row_index, bankAccount: item.bank_account,
+    ownerReviewerId: item.owner_reviewer_id })));   // 소유자 기록 없는 옛 줄 — 입금 목록이 찾은 소유자로 「계속 참여 허용」을 똑같이 인정한다
+  const acctHeld = acctRows.filter(item => acctHeldMap.has(require('./accountBlock.service').rowKey(item.sheet_id, item.tab_name, item.row_index)));
   return {
-    ok: blocked.length === 0 && dual.ok && dualPlain.length === 0 && photoHeld.length === 0,
+    ok: blocked.length === 0 && dual.ok && dualPlain.length === 0 && photoHeld.length === 0 && acctHeld.length === 0,
     blocked: [...blocked.map(item => ({ itemId: item.id, reviewerName: item.reviewer_name || '' })),...dual.blocked,
+      ...acctHeld.map(item => ({ itemId: item.id, reviewerName: item.reviewer_name || '', reasons: ['account_blocked'] })),
       ...photoHeld.map(item => ({ itemId: item.id, reviewerName: item.reviewer_name || '', reasons: ['photo_unused_hold'] })),
       ...dualPlain.map(item => ({ itemId: item.id, reviewerName: item.reviewer_name || '',
         reasons: [incomplete.get(`${item.sheet_id}\u0000${item.tab_name}\u0000${Number(item.row_index)}`)] }))],

@@ -8,8 +8,9 @@ function functionSource(name){const start=source.indexOf('function '+name+'('),e
 const identitySql=Function('return ('+functionSource('_participantIdentityByOwnerSql')+')')();
 const open=Function('return '+source.match(/const OPEN_REVIEW_COND = (`[\s\S]*?`);/)[1])();
 let captured;
-const load=Function('pool','reviewObligation','OPEN_REVIEW_COND','_participantIdentityByOwnerSql','return ('+functionSource('_loadOwnerReviewRows')+')')(
- {query:async(sql,params)=>{captured={sql,params};return{rows:[]};}},require('../src/services/reviewObligation.service'),open,identitySql);
+/* 결정 522 — 수정 요청 줄 제출 대기 덧씌움(_blogFixAware)은 이 시험의 대상(신원 조회 속도·동일 결과)과 무관 — 항등으로 주입해 검사 의미는 그대로 둔다(덧씌움 자체는 blogPostCheck.test.js 가 실제 SQL 로 본다). */
+const load=Function('pool','reviewObligation','OPEN_REVIEW_COND','_participantIdentityByOwnerSql','_blogFixAware','return ('+functionSource('_loadOwnerReviewRows')+')')(
+ {query:async(sql,params)=>{captured={sql,params};return{rows:[]};}},require('../src/services/reviewObligation.service'),open,identitySql,x=>x);
 const owner='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',other='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const identity='cccccccc-cccc-4ccc-8ccc-cccccccccccc',otherIdentity='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const phone='12345678',otherPhone='87654321';

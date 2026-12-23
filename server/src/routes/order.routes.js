@@ -2278,6 +2278,31 @@ async function _intakeSourceRevisionHandler(req, res, next) {
 router.put('/intake/source/:sourceReviewOrderId', _withExcludeSourceOrders(_intakeSourceRevisionHandler));
 
 // ═══════════════════════════════════════════════════════════
+// 계약만 잇기(결정 524) — 인트라넷 계약관리 「계약 연결」이 부른다. 키: X-Intake-Key 헤더만.
+// POST /api/order/intake/source/:sourceReviewOrderId/contract-link  { sales_id, quote_id, contract_number, intranet_advertiser_* }
+// ★ 작업 내용은 받지도 바꾸지도 않는다. 규칙은 contractLink.service 한 곳.
+// ═══════════════════════════════════════════════════════════
+router.post('/intake/source/:sourceReviewOrderId/contract-link', async (req, res, next) => {
+  try {
+    await _ensureTables();
+    const expected = process.env.ORDER_INTAKE_KEY;
+    if (!expected) return res.status(503).json({ ok: false, error: 'intake key is not configured (ORDER_INTAKE_KEY).' });
+    if (!_intakeKeyMatches(req.headers['x-intake-key'], expected)) return res.status(401).json({ ok: false, error: 'Unauthorized.' });
+    const b = req.body || {};
+    const out = await require('../services/contractLink.service').linkContractToSourceOrder(pool, {
+      sourceReviewOrderId: req.params.sourceReviewOrderId,
+      salesId: b.sales_id, quoteId: b.quote_id, contractNumber: b.contract_number,
+      advertiser: { id: b.intranet_advertiser_id, name: b.intranet_advertiser_name, contact: b.intranet_advertiser_contact, businessNumber: b.intranet_advertiser_business_number },
+    });
+    if (out.order) {
+      logger.info(`[order/contract-link] ${out.order.id} → 계약 ${String(b.contract_number || b.sales_id)} (${out.body.settlement_link})`);
+      _emitWorkOrderNew(out.order, { event: 'source_contract_match' });
+    }
+    return res.status(out.status).json(out.body);
+  } catch (err) { return next(err); }
+});
+
+// ═══════════════════════════════════════════════════════════
 // 양방향 수정 기준(결정 275 · 3단계) — 인트라넷 수정 창이 열 때 부른다(X-Intake-Key).
 // GET /api/order/intake/source/:sourceReviewOrderId/shared
 //   → { bidir_state, sync_version, writable: [칸], intake_view: {칸: 현재 값}, field_owner: {칸: 주인}, capabilities: { bidir_v1, keep_names } }
@@ -3560,8 +3585,11 @@ _handlers.orderAdminAccept = async (req, res, next) => {
     //   ★ fail-soft: 실패해도 접수는 성공(계약은 나중에 화면에서 매칭할 수 있다).
     //   ★★ 규칙(없으면 만듦 · 같으면 빈칸만 채움 · 남의 연결은 안 덮음)은 서비스 한 곳 — 후속 계약 매칭(intake 수정)도 같은 함수를 쓴다(결정 489).
     //      계약 미첨부 오더는 null(종전 동작 — 자동 연결 안 함).
+    //   ★★ 계약은 처음 읽은 o 가 아니라 **탭을 적은 그 UPDATE 가 돌려준 행**에서 읽는다(결정 524) — 접수하는 사이 「계약만 잇기」가 끝나면
+    //      그쪽은 탭이 없어 pending, 여기는 옛 빈 계약을 봐서 둘 다 성공인데 정산 연결만 빠졌다. 같은 행 잠금을 지나므로 둘 중 하나는 반드시 상대를 본다.
+    const linkedOrder = upd[0] || o;
     const settlementLinked = await ensureSettlementLinkForWorkOrder(pool, {
-      sheetId, tabName, salesId: o.sales_id, quoteId: o.quote_id, contractNumber: o.contract_number, reason: 'accept',
+      sheetId, tabName, salesId: linkedOrder.sales_id, quoteId: linkedOrder.quote_id, contractNumber: linkedOrder.contract_number, reason: 'accept',
     });
 
     // 8c) 업체 소유 자동 지정 — 리뷰오더에서 고른 광고주(원본 연결된 업체)를 이 작업의 소유로 둔다.
