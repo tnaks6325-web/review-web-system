@@ -3364,36 +3364,8 @@ table.wbl-t td.nc .rest.on{position:static;transform:none;opacity:1;margin:0 0 0
 /* 작업보드 본문 헤더의 마감 표시는 전폭 띠(.wbl-finbar)를 폐기하고 제목 행 조각(.tp3fin)으로 옮겼다 —
    시안 B(docs/design-workboard-top-3section.html · 사용자 확정). 상태 칩(.wbl-s)·버튼(.wbl-b)은 그대로 쓴다. */
 
-/* ── 계좌 차단(결정 523) — js/account-block.js ── */
-.ab-ov,.ab-pn,.ab-b{--ab-acc:#007aff;--ab-line:rgba(60,60,67,.18);--ab-sub:#5f6470;--ab-bad:#c4281c}
-.ab-ov{position:fixed;inset:0;z-index:9700;background:rgba(0,0,0,.28);display:flex;align-items:center;justify-content:center;padding:18px;color:#1d1d1f}
-.ab-sh{background:#f2f2f7;border-radius:12px;width:min(460px,100%);max-height:88vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3);font-size:13px}
-.ab-sh.wide{width:min(720px,100%)}
-.ab-hd{display:flex;align-items:center;padding:14px 16px 10px}.ab-hd h3{margin:0;flex:1;font-size:17px;font-weight:700}
-.ab-x{width:22px;height:22px;border-radius:50%;border:0;background:#dcdce1;color:#55555b;display:grid;place-items:center;cursor:pointer;padding:0}
-.ab-bd{padding:0 16px 14px;overflow-y:auto;flex:1;min-height:0;scrollbar-gutter:stable}
-.ab-ft{display:flex;gap:8px;align-items:center;padding:11px 16px;border-top:.5px solid var(--ab-line)}.ab-ft .sp{flex:1}
-.ab-b{font:inherit;font-size:13px;height:28px;padding:0 13px;border-radius:6px;border:0;background:#fff;color:#1d1d1f;box-shadow:0 0 0 .5px rgba(0,0,0,.2),0 1px 1px rgba(0,0,0,.06);cursor:pointer;white-space:nowrap}
-.ab-b.pri{background:var(--ab-acc);color:#fff;font-weight:600;box-shadow:none}.ab-b.pri:disabled{background:#c7c7cc;cursor:default}.ab-b.del{color:var(--ab-bad)}
-.ab-acct{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding:2px 0 4px}.ab-acct b{font-size:19px;font-variant-numeric:tabular-nums}.ab-acct em{font-style:normal;color:var(--ab-sub);font-size:12px;margin-left:auto}
-.ab-cap{display:block;font-size:12px;font-weight:600;color:var(--ab-sub);margin:12px 0 5px}
-.ab-g{background:#fff;border-radius:9px;box-shadow:0 0 0 .5px var(--ab-line);overflow:hidden}.ab-g+.ab-g{margin-top:10px}
-.ab-r{display:flex;gap:14px;align-items:center;min-height:32px;padding:5px 12px;position:relative}.ab-r+.ab-r::before{content:'';position:absolute;top:0;left:12px;right:0;border-top:.5px solid var(--ab-line)}
-.ab-r .k{color:var(--ab-sub);flex:0 0 auto}.ab-r .v{flex:1;text-align:right;word-break:keep-all;overflow-wrap:anywhere}.ab-r.tot .k,.ab-r.tot .v{font-weight:700;color:#1d1d1f}.ab-r.tot .v{font-size:14px}
-.ab-ov .n{font-variant-numeric:tabular-nums;white-space:nowrap}
-.ab-tw{overflow-x:auto}.ab-ov table.ab-t{width:100%;border-collapse:collapse;border:0;border-radius:0;background:#fff;font-size:13px}
-.ab-t th{font-size:12px;font-weight:600;color:var(--ab-sub);text-align:left;padding:7px 10px;background:#fafafc;white-space:nowrap}.ab-t td{padding:6px 10px;border-top:.5px solid var(--ab-line);white-space:nowrap}
-.ab-t .c{text-align:center}.ab-t input{width:16px;height:16px;accent-color:#007aff;margin:0;vertical-align:middle}
-.ab-new{margin-left:6px;font-size:11px;color:#8a5a00}.ab-bad{color:var(--ab-bad,#c4281c);font-weight:600;white-space:nowrap}
-.ab-note{font-size:12px;color:var(--ab-sub);line-height:1.5;margin-top:7px;word-break:keep-all}.ab-note.warn{color:#8a5a00}.ab-lead{line-height:1.5;margin-bottom:10px;word-break:keep-all}
-.ab-in{width:100%;box-sizing:border-box;height:28px;border:0;border-radius:6px;padding:0 10px;font:inherit;font-size:13px;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.22)}.ab-in:focus{outline:3px solid rgba(0,122,255,.35)}
-.ab-pn{margin:0 16px 12px;background:#fff;border-radius:9px;box-shadow:0 0 0 .5px var(--ab-line);font-size:13px;overflow:hidden}
-.ab-pnh{padding:7px 12px;font-size:12px;font-weight:600;color:var(--ab-sub);background:#fafafc}
-.ab-pr{display:flex;align-items:center;gap:14px;padding:8px 12px;border-top:.5px solid var(--ab-line)}.ab-pr .a{white-space:nowrap}.ab-pr .a b{font-variant-numeric:tabular-nums}.ab-pr .u{flex:1;min-width:0;color:#3a3a3f}.ab-pr i{font-style:normal;color:var(--ab-bad);font-size:12px}
-@media(min-width:1500px){#rvbody table.lgtable.ab-list{table-layout:auto}#rvbody table.lgtable.ab-list th{width:auto!important}}
-@media(max-width:720px){.ab-ov{align-items:flex-end;padding:0}.ab-sh,.ab-sh.wide{width:100%;border-radius:14px 14px 0 0;max-height:90vh}.ab-in{height:36px;font-size:16px}.ab-ft{padding-bottom:calc(11px + env(safe-area-inset-bottom))}.ab-ft .ab-b{height:44px;font-size:15px}.ab-t th,.ab-t td{height:44px;padding-top:0;padding-bottom:0}.ab-t th{height:31px}.ab-pr{flex-wrap:wrap;gap:6px 10px}.ab-pr .u{flex-basis:100%;order:3}.ab-pr .ab-b{margin-left:auto;height:32px}.ab-pn{margin:0 10px 12px}.ab-t input{width:20px;height:20px}}
-
 </style>
+<link rel="stylesheet" href="css/account-block.css?v=20261223-acct"><!-- 결정 523 — 본문 스타일 뒤에 읽는다(순서 바꾸지 말 것) -->
 </head>
 <body>
 <div id="app"></div>
