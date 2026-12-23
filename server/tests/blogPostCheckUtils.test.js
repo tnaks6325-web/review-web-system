@@ -87,4 +87,15 @@ t('★ 미달 문장: 사진 · 글자 · 키워드 · 동영상 · 링크 · �
 t('통과 항목은 문장이 비어 있다 · 확인 필요 항목은 「직원이 직접 확인할게요」', P.itemLineKo({ status: 'ok' }) === '' && P.itemLineKo({ status: 'unknown', label: '사진 수' }) === '사진 수: 직원이 직접 확인할게요');
 t('상세 글: 사진 12장 · 기준 10장 이상 / 글자 수 / 서브 키워드 개수', (() => { const j = P.judgeCheck({ guide: { subKeywords: ['샴푸', '탈모'], minPhotos: 10 }, facts: P.extractPostFacts(page({ texts: ['샴푸'], images: 12 })) }); return P.itemDetailKo(j.items[0]) === '1/2개 본문에 있음 · 빠진 것 「탈모」' && P.itemDetailKo(j.items[1]) === '12장 · 기준 10장 이상'; })());
 
+/* 작업보드 점검 창 제목의 번호 = 표의 「번호」 칸(seq = 시트 행 아님) — 로컬 재시험에서 「가짜B2 3번 줄」(표 번호 2)로 엇갈렸다. */
+{
+  const WD = require('fs').readFileSync(require('path').join(__dirname, '../../frontend/workdesk.html'), 'utf8');
+  const m = WD.match(/function _bcBoardNoText\(r\)\{[^\n]*\}/);
+  t('★ 점검 창 제목 번호 함수가 있다(표의 「번호」 칸)', !!m);
+  const f = new Function(m[0] + '; return _bcBoardNoText;')();
+  t('  └ 표 번호 2 · 시트 행 3 → 「번호 2」(시트 행을 쓰지 않는다)', f({ seq: 3, rowJson: { '번호': '2', '참여자': '가짜B2' } }) === '번호 2');
+  t('  └ 번호 칸이 비었으면 지어내지 않는다(빈 글자)', f({ seq: 3, rowJson: { '번호': '' } }) === '' && f({ seq: 3 }) === '');
+  t('  └ 창 제목은 seq 를 「N번 줄」로 쓰지 않는다', !/\$\{esc\(String\(r\.seq\|\|''\)\)\}번 줄/.test(WD) && /포스팅 점검 · \$\{esc\(r\.name\|\|''\)\} <small>\$\{esc\(_bcBoardNoText\(r\)\)\}<\/small>/.test(WD));
+}
+
 console.log(`\n✅ blogPostCheckUtils — 통과 ${pass}`);
