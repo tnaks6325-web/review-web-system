@@ -2291,7 +2291,7 @@ router.post('/intake/source/:sourceReviewOrderId/contract-link', async (req, res
     const b = req.body || {};
     const out = await require('../services/contractLink.service').linkContractToSourceOrder(pool, {
       sourceReviewOrderId: req.params.sourceReviewOrderId,
-      salesId: b.sales_id, quoteId: b.quote_id, contractNumber: b.contract_number,
+      salesId: b.sales_id, quoteId: b.quote_id, contractNumber: b.contract_number, replacesSalesId: b.replaces_sales_id,
       advertiser: { id: b.intranet_advertiser_id, name: b.intranet_advertiser_name, contact: b.intranet_advertiser_contact, businessNumber: b.intranet_advertiser_business_number },
     });
     if (out.order) {

@@ -98,6 +98,25 @@ async function t(name, fn) {
     assert.strictEqual(res.statusCode, 200);
     assert.deepStrictEqual((await w.links()).map(l => [l.sales_id, l.quote_id, l.contract_number]), [['sale-A', 'q-OLD', 'C-OLD']]);
   });
+  const OLD = { sales_id: 'sale-OLD', quote_id: 'q-OLD', contract_number: 'C-OLD', intranet_advertiser_name: '원래업체' };
+  const autoLink = (w, sale = 'sale-OLD', by = '자동(작업오더)') => w.db.query(`INSERT INTO trackb_settlement_links (sheet_id,tab_name,sales_id,quote_id,contract_number,linked_by) VALUES ('S1',' 작업A ',$1,'q-OLD','C-OLD',$2)`, [sale, by]);
+  await t('인트라넷이 「삭제된 계약」이라고 알려 준 그 계약이면 새 계약으로 바꾼다 · 견적·계약번호도 새 값 · 작업 내용은 그대로', async () => {
+    for (const linked of [true, false]) {
+      const w = await world(OLD); if (linked) await autoLink(w);
+      const before = await w.order(), res = await w.call({ ...BODY, replaces_sales_id: 'sale-OLD' }), after = await w.order();
+      assert.strictEqual(res.statusCode, 200, JSON.stringify(res.body)); assert.strictEqual(res.body.settlement_link, linked ? 'relinked' : 'linked');
+      assert.deepStrictEqual([after.sales_id, after.quote_id, after.contract_number, after.intranet_advertiser_name], ['sale-A', 'q-A', 'C-A', '원래업체']);
+      for (const k of ['title', 'recruit_count', 'source_revision', 'sync_version']) assert.strictEqual(after[k], before[k], k);
+      assert.deepStrictEqual((await w.links()).map(l => [l.sales_id, l.quote_id, l.contract_number]), [['sale-A', 'q-A', 'C-A']]);
+      const again = await w.call({ ...BODY, replaces_sales_id: 'sale-OLD' }); assert.strictEqual(again.statusCode, 200); assert.strictEqual((await w.links()).length, 1);
+    }
+  });
+  await t('삭제됐다고 알려 준 계약과 지금 붙은 계약이 다르면 409 · 사람이 이은 연결도 덮지 않고 되돌린다', async () => {
+    const a = await world(OLD), ra = await a.call({ ...BODY, replaces_sales_id: 'sale-ELSE' });
+    assert.strictEqual(ra.statusCode, 409); assert.strictEqual((await a.order()).sales_id, 'sale-OLD');
+    const b = await world(OLD); await autoLink(b, 'sale-OLD', '사람'); const rb = await b.call({ ...BODY, replaces_sales_id: 'sale-OLD' });
+    assert.strictEqual(rb.statusCode, 409); assert.strictEqual((await b.order()).contract_number, 'C-OLD'); assert.deepStrictEqual((await b.links()).map(l => l.sales_id), ['sale-OLD']);
+  });
   await t('접수 전(작업보드 없음)이면 오더 칸만 채우고 pending', async () => {
     const w = await world({ linked_tab_sheet_id: '', linked_tab_name: '' }), res = await w.call();
     assert.strictEqual(res.statusCode, 200); assert.strictEqual(res.body.settlement_link, 'pending');
