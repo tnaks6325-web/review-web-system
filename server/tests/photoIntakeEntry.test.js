@@ -165,6 +165,20 @@ function poolOf(db) {
       && (await q(`SELECT status FROM photo_bundles WHERE id=$1`, [free.id])).rows[0].status === 'proposed';
   })());
   await q(`DELETE FROM photo_assignments`);
+  t('★ overview 는 번호를 묶음 내용보다 먼저 읽는다 — 읽는 사이 다른 쪽이 확정해도 「새 번호 + 옛 내용」 조합이 나오지 않는다(리뷰 지적)', await (async () => {
+    const cur = await svc.overview(pool, c); const pb = cur.bundles.find(b => b.status === 'proposed' && !b.assignment);
+    if (!pb) return false;
+    let mutP = null; let bundlesRead; const bundlesReadP = new Promise(r => { bundlesRead = r; });
+    const wrapped = { connect: pool.connect, query: async (sql, p) => {
+      if (/FROM photo_tab_versions/.test(sql)) { await Promise.race([bundlesReadP, new Promise(r => setTimeout(r, 400))]); if (mutP) await mutP; return pool.query(sql, p); }   // 번호 읽기는 묶음 내용을 읽고 다른 쪽의 확정이 끝난 뒤에야 돌려받는다(경합 재현 — 번호를 먼저 읽는 코드는 400ms 뒤 먼저 읽는다)
+      const r = await pool.query(sql, p);
+      if (/FROM photo_bundles WHERE sheet_id/.test(sql) && !mutP) { mutP = svc.confirmBundles(pool, c, { bundleIds: [pb.id] }, '동시 편집'); bundlesRead(); }   // 묶음 내용을 읽은 직후 다른 쪽이 확정
+      return r;
+    } };
+    const ov = await svc.overview(wrapped, c); await mutP;
+    const now = await svc.overview(pool, c); const stale = ov.bundles.find(b => b.id === pb.id);
+    return now.version > ov.version && stale && (stale.status === 'confirmed' || ov.version < now.version);   // 옛 내용이면 번호도 옛 것이어야 한다
+  })());
   t('AI 묶기가 묶음을 만들면 번호가 오른다', await (async () => {
     await up(c, 'photo-ai-1'); await up(c, 'photo-ai-2');
     const before = (await svc.overview(pool, c)).version;

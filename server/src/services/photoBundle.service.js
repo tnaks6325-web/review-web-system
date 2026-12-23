@@ -482,12 +482,14 @@ async function saveSettings(db, camp, { photoUse, waitDays }) {
 /* ── 직원: 묶음 보기 · 옮기기 · 합치기 · 확정 ─────────────────────────────── */
 async function overview(db, camp) {
   const q = (s, p) => (db || _pool()).query(s, p);
-  const [{ rows: bundles }, { rows: items }, { rows: assigns }, { rows: batch }, version] = await Promise.all([
+  /* ★ 번호를 묶음 내용보다 **먼저** 읽는다(리뷰 지적 · 결정 525) — 읽는 사이 다른 쪽이 고쳐도 「새 번호 + 옛 내용」 조합은 나오지 않는다:
+     번호를 먼저 읽으면 내용은 그 번호보다 같거나 새롭다 → 화면이 나중에 옛 번호로 고치면 서버가 409 로 거절한다(불필요한 409 는 있어도 낡은 내용 위의 덮어쓰기는 없다). */
+  const version = await _readVersion({ query: q }, camp.sheetId, camp.tabName).catch(() => null);   // 표가 없으면 null(화면은 번호 없이 보낸다 = 종전)
+  const [{ rows: bundles }, { rows: items }, { rows: assigns }, { rows: batch }] = await Promise.all([
     q(`SELECT id, status, source, ai_conf FROM photo_bundles WHERE sheet_id = $1 AND tab_name = $2 ORDER BY id`, [camp.sheetId, camp.tabName]),
     q(`SELECT id, bundle_id, low_conf FROM photo_items WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL ORDER BY id`, [camp.sheetId, camp.tabName]),
     q(`SELECT bundle_id, row_index, reviewed_at FROM photo_assignments WHERE sheet_id = $1 AND tab_name = $2 AND released_at IS NULL`, [camp.sheetId, camp.tabName]),
     q(`SELECT id, status, photo_count, group_count, error_code, started_at, finished_at FROM photo_batches WHERE sheet_id = $1 AND tab_name = $2 ORDER BY id DESC LIMIT 1`, [camp.sheetId, camp.tabName]),
-    _readVersion({ query: q }, camp.sheetId, camp.tabName).catch(() => null),   // 결정 525 — 표가 없으면 null(화면은 번호 없이 보낸다 = 종전)
   ]);
   const byBundle = new Map(); const unclassified = [];
   for (const it of items) {
