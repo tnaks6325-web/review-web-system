@@ -2283,6 +2283,31 @@ async function _intakeSourceRevisionHandler(req, res, next) {
 router.put('/intake/source/:sourceReviewOrderId', _withExcludeSourceOrders(_intakeSourceRevisionHandler));
 
 // ═══════════════════════════════════════════════════════════
+// 계약만 잇기(결정 524) — 인트라넷 계약관리 「계약 연결」이 부른다. 키: X-Intake-Key 헤더만.
+// POST /api/order/intake/source/:sourceReviewOrderId/contract-link  { sales_id, quote_id, contract_number, intranet_advertiser_* }
+// ★ 작업 내용은 받지도 바꾸지도 않는다. 규칙은 contractLink.service 한 곳.
+// ═══════════════════════════════════════════════════════════
+router.post('/intake/source/:sourceReviewOrderId/contract-link', async (req, res, next) => {
+  try {
+    await _ensureTables();
+    const expected = process.env.ORDER_INTAKE_KEY;
+    if (!expected) return res.status(503).json({ ok: false, error: 'intake key is not configured (ORDER_INTAKE_KEY).' });
+    if (!_intakeKeyMatches(req.headers['x-intake-key'], expected)) return res.status(401).json({ ok: false, error: 'Unauthorized.' });
+    const b = req.body || {};
+    const out = await require('../services/contractLink.service').linkContractToSourceOrder(pool, {
+      sourceReviewOrderId: req.params.sourceReviewOrderId,
+      salesId: b.sales_id, quoteId: b.quote_id, contractNumber: b.contract_number,
+      advertiser: { id: b.intranet_advertiser_id, name: b.intranet_advertiser_name, contact: b.intranet_advertiser_contact, businessNumber: b.intranet_advertiser_business_number },
+    });
+    if (out.order) {
+      logger.info(`[order/contract-link] ${out.order.id} → 계약 ${String(b.contract_number || b.sales_id)} (${out.body.settlement_link})`);
+      _emitWorkOrderNew(out.order, { event: 'source_contract_match' });
+    }
+    return res.status(out.status).json(out.body);
+  } catch (err) { return next(err); }
+});
+
+// ═══════════════════════════════════════════════════════════
 // 양방향 수정 기준(결정 275 · 3단계) — 인트라넷 수정 창이 열 때 부른다(X-Intake-Key).
 // GET /api/order/intake/source/:sourceReviewOrderId/shared
 //   → { bidir_state, sync_version, writable: [칸], intake_view: {칸: 현재 값}, field_owner: {칸: 주인}, capabilities: { bidir_v1, keep_names } }
