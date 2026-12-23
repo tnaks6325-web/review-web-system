@@ -3709,6 +3709,8 @@ async function _adminCampaignList(req, res, next) {
       const _pIds = rows.filter(r => r.participation_mode).map(r => r.id);
       if (_pIds.length) _directMap = await require('../services/campaignState.service').loadDirectOrderCounts(pool, _pIds, now);
     } catch (e) { logger.warn(`[campaign] admin/list 바로 구매 집계 실패(종전 셈): ${e.message}`); }
+    /* ★ 결정 525 — 공고 카드 「확정 전 N장」(포토사진 · 한 번에 묶어 읽는다 · 0 이면 키 없음 = 종전 응답 · 실패 = 표시만 빠진다) */
+    const _photoUnc = await require('../services/photoBundle.service').unconfirmedByTabs(pool, rows.map(r => ({ sheetId: r.linked_sheet_id, tabName: r.linked_tab_name })));
     const data = rows.map(r => {
       const displayTotal = displayTotals.get(r.id) || { total: Number(r.recruit_total) || 0, source: 'campaign' };
       const _sug = _archiveSuggest ? (_archiveSuggest.get(r.id) || null) : null;
@@ -3797,6 +3799,7 @@ async function _adminCampaignList(req, res, next) {
         },
       };
     });
+    if (_photoUnc.size) for (const d of data) { const n = _photoUnc.get(`${d.linked_sheet_id}|${d.linked_tab_name}`); if (n > 0) d.photoUnconfirmed = n; }   // 결정 525 — 카드 「확정 전 N장」(0 이면 키 없음)
     for (const d of data) if (d && inflowMixed.has(d.id)) {
       d.inflowMixed = true;
       d.inflowUnits = [...(inflowUnits.get(d.id) || new Map())].map(([name, type]) => ({ name, type }));

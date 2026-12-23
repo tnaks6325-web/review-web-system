@@ -5,7 +5,7 @@
  * ★ 읽기 = 내부 직원(master·admin·staff) · 쓰기 = 공고 편집 가능한 로그인 토큰(campaignEditorMiddleware).
  * ★ 사진 올리기는 비공개 — 드라이브 공개 권한 0 · 공개 안내 사진 목록(guide_image_files)에 적지 않고 비공개 목록(photo_review_files)에만 적는다
  *   (결정 352·420: imageAllowlist.PRIVATE_SOURCES — 무인증 통로·엣지가 이 번호를 거절한다). 응답은 항목 번호뿐(드라이브 번호·주소 없음).
- * ★ 인트라넷(3단계)이 같은 올리기 규칙을 쓸 수 있게 서비스 함수(`registerUpload`)는 입구와 분리돼 있다. 사진 목록은 오더 원본(source_revision)에 넣지 않는다.
+ * ★ 인트라넷(3단계 · 결정 525)이 같은 올리기 규칙을 쓰도록 올리기 규칙은 서비스 함수(`uploadPhoto`)에 있고 입구는 얇다(인트라넷 입구 = photoIntake.routes). 사진 목록은 오더 원본(source_revision)에 넣지 않는다.
  */
 'use strict';
 
@@ -27,7 +27,7 @@ const write = [authMiddleware, internalMiddleware, campaignEditorMiddleware];
 const _h = fn => async (req, res, next) => {
   try { await fn(req, res, next); }
   catch (e) {
-    if (e && e.status && e.code) return res.status(e.status).json({ ok: false, code: e.code, error: e.message });
+    if (e && e.status && e.code) return res.status(e.status).json({ ok: false, code: e.code, error: e.message, ...(e.currentVersion !== undefined ? { currentVersion: e.currentVersion } : {}) });
     next(e);
   }
 };
@@ -116,29 +116,13 @@ router.post('/use-checks/resolve', ...read, _h(async (req, res) => {
   res.json({ ok: true, action: out.action, notify: out.notify || null });
 }));
 
-// 올리기(한 장씩) — body { campaignId, imageBase64, mimeType, fileName? } → { ok, itemId, count }
+// 올리기(한 장씩) — body { campaignId, imageBase64, mimeType, fileName? } → { ok, itemId, count, duplicate? }
+// ★ 올리기 규칙(스위치·형식·지문 중복·300장·드라이브 공개 권한 0 shareAnyone:false·비공개 목록)은 서비스 `uploadPhoto` 한 곳 — 인트라넷 입구(photoIntake.routes)도 같은 함수(결정 525).
 router.post('/upload', ...write, _h(async (req, res) => {
   const c = await _camp(req, res); if (!c) return;
-  if (!(await svc.distributionEnabled(null))) return res.status(409).json({ ok: false, code: 'photo_off', error: '지금은 사진 나눠 주기를 쓰지 않고 있어요.' });
   const b = req.body || {};
-  const raw = typeof b.imageBase64 === 'string' ? b.imageBase64.trim() : '';
-  const dataMime = (/^data:([^;,]+)[;,]/.exec(raw) || [])[1] || '';
-  const mime = String(b.mimeType || dataMime || '').trim().toLowerCase();
-  if (!raw || !svc.PHOTO_MIME.test(mime) || (dataMime && !svc.PHOTO_MIME.test(dataMime))) return res.status(400).json({ ok: false, error: '사진(JPG·PNG·WEBP·HEIC)만 올릴 수 있어요.' });
-  if ((await svc.photoCount(null, c.camp)) >= svc.MAX_PHOTOS_PER_WORK) return res.status(409).json({ ok: false, code: 'photo_limit', error: `한 작업에 사진은 ${svc.MAX_PHOTOS_PER_WORK}장까지 올릴 수 있어요.` });
-  const drive = require('../services/drive.service');
-  let folderId = process.env.PHOTO_REVIEW_FOLDER_ID;
-  if (!folderId) {
-    const root = process.env.AI_REVIEW_FOLDER_ID || process.env.DRIVE_ROOT_FOLDER_ID;
-    if (!root) return res.status(503).json({ ok: false, error: 'Drive 폴더가 설정되지 않았습니다. (PHOTO_REVIEW_FOLDER_ID 또는 AI_REVIEW_FOLDER_ID)' });
-    folderId = (await drive.ensureFolderPath(root, ['[포토사진분배]'])).id;
-  }
-  const ext = (mime.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
-  let name = String(b.fileName || ('photo_' + Date.now())).replace(/[\\/:*?"<>|]+/g, '_').slice(0, 120);
-  if (!/\.[a-z0-9]+$/i.test(name)) name += '.' + ext;
-  const up = await drive.uploadFileBase64(raw, name, mime, folderId, { shareAnyone: false });   // ★ 공개 권한 0
-  const r = await svc.registerUpload(null, c.camp, { fileId: up.id, mimeType: mime, by: String((req.admin && (req.admin.name || req.admin.role)) || 'staff') });
-  res.json({ ok: true, itemId: r.itemId, count: r.count });
+  const r = await svc.uploadPhoto(null, c.camp, { imageBase64: b.imageBase64, mimeType: b.mimeType, fileName: b.fileName, by: String((req.admin && (req.admin.name || req.admin.role)) || 'staff'), source: 'upload:staff' });
+  res.json({ ok: true, itemId: r.itemId, count: r.count, ...(r.duplicate ? { duplicate: true } : {}) });
 }));
 router.post('/group', ...write, _h(async (req, res) => {
   const c = await _camp(req, res); if (!c) return;
@@ -147,19 +131,19 @@ router.post('/group', ...write, _h(async (req, res) => {
 }));
 router.post('/move', ...write, _h(async (req, res) => {
   const c = await _camp(req, res); if (!c) return;
-  res.json({ ok: true, ...(await svc.movePhotos(null, c.camp, { itemIds: req.body.itemIds, toBundleId: req.body.toBundleId }, req.admin && req.admin.name)) });
+  res.json({ ok: true, ...(await svc.movePhotos(null, c.camp, { itemIds: req.body.itemIds, toBundleId: req.body.toBundleId, version: req.body.version }, req.admin && req.admin.name)) });
 }));
 router.post('/merge', ...write, _h(async (req, res) => {
   const c = await _camp(req, res); if (!c) return;
-  res.json({ ok: true, ...(await svc.mergeBundles(null, c.camp, req.body.bundleIds)) });
+  res.json({ ok: true, ...(await svc.mergeBundles(null, c.camp, req.body.bundleIds, { version: req.body.version, by: req.admin && req.admin.name })) });
 }));
 router.post('/confirm', ...write, _h(async (req, res) => {
   const c = await _camp(req, res); if (!c) return;
-  res.json({ ok: true, ...(await svc.confirmBundles(null, c.camp, { bundleIds: req.body.bundleIds, all: req.body.all === true }, req.admin && (req.admin.name || req.admin.role))) });
+  res.json({ ok: true, ...(await svc.confirmBundles(null, c.camp, { bundleIds: req.body.bundleIds, all: req.body.all === true, version: req.body.version }, req.admin && (req.admin.name || req.admin.role))) });
 }));
 router.post('/delete', ...write, _h(async (req, res) => {
   const c = await _camp(req, res); if (!c) return;
-  res.json({ ok: true, ...(await svc.deletePhotos(null, c.camp, req.body.itemIds)) });
+  res.json({ ok: true, ...(await svc.deletePhotos(null, c.camp, req.body.itemIds, { version: req.body.version, by: req.admin && req.admin.name })) });
 }));
 // 공고 설정 — { campaignId, photoUse?, waitDays? } (공고 수정 창 [저장] 뒤에 화면이 부른다)
 router.post('/settings', ...write, _h(async (req, res) => {

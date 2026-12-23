@@ -52,6 +52,7 @@ const DELETE_TABLES = [
   'photo_items',                  // 247 — 작업에 올라온 사진 줄(파일 번호는 photo_review_files 에 남아 계속 거절된다)
   'photo_bundles',                // 247 — 사진 묶음
   'photo_batches',                // 247 — AI 묶기 기록
+  'photo_tab_versions',           // 255 · 결정 525 — 묶음 버전 번호(탭 단위 · 작업을 지우면 함께)
   'photo_use_checks',              // 250 · 결정 516 — 받은 사진 사용 확인 기록(배정 하나에 한 줄 · 작업을 지우면 함께)
   'photo_row_states',             // 247 — 줄이 리뷰 차례가 되어 기다리기 시작한 기록
   'receipt_pool',                 // 영수증리뷰 영수증 묶음(230 · 결정 420) — 같은 이유(비공개 사진 목록 receipt_review_files 는 남긴다 — 공개 통로 거절을 지키려고)
@@ -109,6 +110,7 @@ const UNTOUCHED_BLOCK_TABLES = [
   'order_submissions', 'participation_links', 'reverse_sync_proposals',
   'trackb_tab_threads', 'trackb_tab_memos', 'trackb_tab_closeouts', 'trackb_tab_finished',
   'trackb_brand_tab_map', 'trackb_tab_brand_managers',
+  'photo_items',   // 결정 525 — 사진을 올린 탭은 「손댄 작업」(AE 가 올린 뒤 오더를 지워도 사진 목록이 조용히 지워지지 않게 · 결정 254 표)
   'trackb_cell_colors', 'trackb_custom_columns',
 ];
 

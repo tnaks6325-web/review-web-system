@@ -12,6 +12,8 @@
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var base = function () { return (typeof API_BASE_URL !== 'undefined' ? API_BASE_URL : '') + '/api/trackb/photos'; };
   var hdr = function (json) { var h = typeof _getAuthHeaders === 'function' ? _getAuthHeaders() : {}; return json ? Object.assign({ 'Content-Type': 'application/json' }, h) : h; };
+  /* ★ 결정 525 — 묶음 버전 번호: 서버가 준 번호를 고칠 때 함께 보낸다(다른 곳에서 먼저 바뀌었으면 서버가 409). 번호가 없으면(옛 서버) 보내지 않는다 = 종전. */
+  var ver = function () { return W && W.data && W.data.version != null ? W.data.version : undefined; };
   var curId = function () { return typeof _recruitEditId !== 'undefined' ? _recruitEditId : null; };
 
   async function call(method, path, body) {
@@ -191,7 +193,7 @@
       '<button type="button" class="pbw-btn" data-pba="close">닫기</button><button type="button" class="pbw-btn pri" data-pba="confirmAll"' + (canUse && draft.length && !W.busy ? '' : ' disabled') + '>확정 전 묶음 확정 (' + draft.length + '개)</button>';
     ov.querySelector('.pbw-body').innerHTML = info + sum + tools + selbar + (cards ? '<div class="pbw-grid">' + cards + '</div>' : '') + tray + empty;
     ov.querySelector('.pbw-foot').innerHTML = foot;
-    var err = W.err ? '<div class="pbw-info bad" style="margin-top:12px">' + esc(W.err) + '</div>' : '';
+    var err = W.err ? '<div class="pbw-info bad" style="margin-top:12px"><span>' + esc(W.err) + '</span>' + (W.errCode === 'version_conflict' ? '<button type="button" class="pbw-btn" data-pba="reload">새로 불러오기</button>' : '') + '</div>' : '';
     if (err) ov.querySelector('.pbw-body').insertAdjacentHTML('afterbegin', err);
     pumpThumbs();
   }
@@ -200,7 +202,7 @@
     try {
       var j = await call('GET', '/overview?campaignId=' + encodeURIComponent(w.id));
       if (W !== w) return;
-      w.data = j; if (!keepErr) w.err = '';
+      w.data = j; if (!keepErr) { w.err = ''; w.errCode = ''; }
       // 지워진 사진·묶음은 선택에서 뺀다
       var ids = new Set(); (j.bundles || []).forEach(function (b) { b.photos.forEach(function (p) { ids.add(p.id); }); }); (j.unclassified || []).forEach(function (p) { ids.add(p.id); });
       w.sel.forEach(function (id) { if (!ids.has(id)) w.sel.delete(id); });
@@ -215,7 +217,7 @@
   }
   async function act(fn, okMsg) {
     if (!W || W.busy) return; var w = W; w.busy = true; w.err = ''; render();
-    try { await fn(); } catch (e) { if (W === w) w.err = e.message || '처리하지 못했어요.'; }
+    try { await fn(); } catch (e) { if (W === w) { w.err = e.message || '처리하지 못했어요.'; w.errCode = e.code || ''; } }
     if (W === w) { w.busy = false; await refresh(true); }
   }
   async function uploadFiles(files) {
@@ -255,12 +257,13 @@
     if (a === 'clear') { W.sel.clear(); return render(); }
     if (a === 'move' || a === 'split') {
       var to = a === 'split' ? 'new' : (document.getElementById('pbwTo') || {}).value; var items = Array.from(W.sel);
-      return act(async function () { await call('POST', '/move', { campaignId: W.id, itemIds: items, toBundleId: to === 'new' || to === 'none' ? to : Number(to) }); W.sel.clear(); });
+      return act(async function () { await call('POST', '/move', { campaignId: W.id, itemIds: items, toBundleId: to === 'new' || to === 'none' ? to : Number(to), version: ver() }); W.sel.clear(); });
     }
-    if (a === 'del') { if (!confirm('고른 사진 ' + W.sel.size + '장을 지울까요? (아직 리뷰어에게 안 간 사진만 지울 수 있어요)')) return; var dl = Array.from(W.sel); return act(async function () { await call('POST', '/delete', { campaignId: W.id, itemIds: dl }); W.sel.clear(); }); }
-    if (a === 'merge') { var bl = Array.from(W.selB); return act(async function () { await call('POST', '/merge', { campaignId: W.id, bundleIds: bl }); W.selB.clear(); }); }
-    if (a === 'confirm1') { var bid = Number(btn.getAttribute('data-b')); return act(async function () { await call('POST', '/confirm', { campaignId: W.id, bundleIds: [bid] }); }); }
-    if (a === 'confirmAll') return act(async function () { await call('POST', '/confirm', { campaignId: W.id, all: true }); });
+    if (a === 'del') { if (!confirm('고른 사진 ' + W.sel.size + '장을 지울까요? (아직 리뷰어에게 안 간 사진만 지울 수 있어요)')) return; var dl = Array.from(W.sel); return act(async function () { await call('POST', '/delete', { campaignId: W.id, itemIds: dl, version: ver() }); W.sel.clear(); }); }
+    if (a === 'merge') { var bl = Array.from(W.selB); return act(async function () { await call('POST', '/merge', { campaignId: W.id, bundleIds: bl, version: ver() }); W.selB.clear(); }); }
+    if (a === 'confirm1') { var bid = Number(btn.getAttribute('data-b')); return act(async function () { await call('POST', '/confirm', { campaignId: W.id, bundleIds: [bid], version: ver() }); }); }
+    if (a === 'confirmAll') return act(async function () { await call('POST', '/confirm', { campaignId: W.id, all: true, version: ver() }); });
+    if (a === 'reload') return refresh();   // 결정 525 — 「다른 곳에서 먼저 바뀌었어요 — 새로 불러오기」
     if (a === 'regroup') return act(async function () { await call('POST', '/group', { campaignId: W.id }); });
   }
   function onChange(ev) {
@@ -279,7 +282,7 @@
     var e = rowEls(); if (!e.wrap || !row.campaignId) return;
     try { var j = await call('GET', '/overview?campaignId=' + encodeURIComponent(row.campaignId)); var c = j.counts || {};
       if (j.supported && j.enabled !== false) { e.sum.textContent = c.photos ? '묶음 ' + (c.bundles || 0) + '개 · 사진 ' + c.photos + '장' : '사진 없음'; e.hint.textContent = c.photos ? '남음 ' + (c.free || 0) + ' · 누구에게 감 ' + (c.assigned || 0) + ' · 사용됨 ' + (c.used || 0) + ' · 확정 전 ' + (c.draft || 0) : '업체가 준 사진을 올리면 AI 가 배경별로 묶어 줘요.';
-        if (c.photos && !row.use && j.settings && j.settings.photoUse) { row.use = true; row.loaded.use = true; paintRow(); } }   // 처음 올리면 서버가 자동으로 켠다 — 창의 토글도 따라간다
+        if (c.photos && !row.use && j.settings && j.settings.photoUse) { row.use = true; row.loaded.use = true; paintRow(); } }   // 첫 묶음이 확정되면 서버가 자동으로 켠다(결정 525) — 창의 토글도 따라간다
     } catch (_) { /* 요약만 — 조용히 */ }
   }
   function onKey(ev) { if (ev.key === 'Escape' && W) { ev.stopPropagation(); close(); } }

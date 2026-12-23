@@ -101,9 +101,11 @@ function poolOf(db) {
   const up1 = await svc.registerUpload(pool, c, { fileId: 'up_file_000000000001abcd', mimeType: 'image/jpeg', by: '직원' });
   t('올리면 비공개 사진 목록(photo_review_files)에 파일 번호가 적히고 작업 사진 줄이 생긴다',
     (await q(`SELECT 1 FROM photo_review_files WHERE file_id='up_file_000000000001abcd'`)).rows.length === 1 && up1.count === 1);
-  t('★ 처음 올리면 「업체제공 이미지 사용」이 자동으로 켜지고 켜진 시각이 남는다',
-    (await q(`SELECT photo_use, photo_enabled_at IS NOT NULL AS ts FROM recruit_campaigns WHERE id=$1`, [CAMP])).rows[0].photo_use === true
-    && (await q(`SELECT photo_enabled_at IS NOT NULL AS ts FROM recruit_campaigns WHERE id=$1`, [CAMP])).rows[0].ts === true);
+  /* ★ 결정 525(3Q3) — 의미 변경: 종전엔 「처음 올리면」 사진 사용이 켜졌다. 이제는 올리기만으로 리뷰어 제출 잠금이 걸리지 않고 **첫 묶음 확정 때** 켜진다
+     (켜지는 쪽 검사는 photoIntakeEntry.test.js 2절). 여기서는 「올려도 꺼진 채 · 켜진 시각 없음」을 지킨다. */
+  t('★ 올리기만으로는 「업체제공 이미지 사용」이 켜지지 않고 켜진 시각도 안 남는다(첫 확정 때 켜진다 — 결정 525)',
+    (await q(`SELECT photo_use, photo_enabled_at IS NOT NULL AS ts FROM recruit_campaigns WHERE id=$1`, [CAMP])).rows[0].photo_use === false
+    && (await q(`SELECT photo_enabled_at IS NOT NULL AS ts FROM recruit_campaigns WHERE id=$1`, [CAMP])).rows[0].ts === false);
   t('사진이 아닌 형식은 거절', await svc.registerUpload(pool, c, { fileId: 'x_file_00000000000000000001', mimeType: 'application/pdf', by: 'x' }).then(() => false, e => e.code === 'bad_mime'));
   // 300장 상한 — 299장을 직접 채우고 마지막 1장은 되고 301번째는 거절
   await q(`INSERT INTO photo_items (file_id, sheet_id, tab_name) SELECT 'bulk_' || g || '_aaaaaaaaaaaaaaaaaaaa', $1, $2 FROM generate_series(1, 298) g`, [SHEET, TAB]);
@@ -383,7 +385,13 @@ function poolOf(db) {
     return Array.isArray(rows) && rows.length === 1 && calls.some(c => /photo_assignments/.test(c)) && /photo_assignments/.test(calls.find(c => /photo_assignments/.test(c))) && !/photo_assignments/.test(calls[calls.length - 1]);
   })());
   t('직원 입구는 /api/trackb/photos 아래(SSO 토큰 통과) · 쓰기는 공고 편집 가능한 로그인만', /app\.use\('\/api\/trackb\/photos'/.test(S('src/app.js')) && /campaignEditorMiddleware/.test(S('src/routes/photoBundle.routes.js')));
-  t('올리기는 드라이브 공개 권한 0(shareAnyone:false) · 공개 안내 사진 목록에 안 적는다', /shareAnyone:\s*false/.test(S('src/routes/photoBundle.routes.js')) && !/guide_image_files|registerGuideImage|fetchThumbFromUrl/.test(S('src/routes/photoBundle.routes.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')));
+  /* ★ 결정 525 — 올리기 규칙(드라이브 올리기)이 라우트에서 서비스 `uploadPhoto` 로 옮겨졌다(직원·인트라넷 두 입구 공용). 검사 의미는 그대로(공개 권한 0 · 공개 안내 목록 안 적음)이고 보는 곳만 서비스까지 넓혔다. */
+  t('올리기는 드라이브 공개 권한 0(shareAnyone:false) · 공개 안내 사진 목록에 안 적는다', (() => {
+    const strip = x => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    const SVCX = S('src/services/photoBundle.service.js'); const up = SVCX.slice(SVCX.indexOf('async function uploadPhoto'), SVCX.indexOf('async function photoCount'));
+    return /shareAnyone:\s*false/.test(up) && /svc\.uploadPhoto\(/.test(S('src/routes/photoBundle.routes.js'))
+      && !/guide_image_files|registerGuideImage|fetchThumbFromUrl/.test(strip(S('src/routes/photoBundle.routes.js')) + strip(S('src/routes/photoIntake.routes.js')) + strip(SVCX));
+  })());
   t('배정 잠금: 탭별 어드바이저리 잠금이 첫 잠금 + 묶음 SKIP LOCKED + 부분 유일 색인(묶음당 1·줄·주문당 1 — 줄 좌표 재사용 대비 주문 번호까지 키)', (() => {
     const SV = S('src/services/photoBundle.service.js'); const M = S('migrations/247_photo_bundle_distribution.sql');
     return /pg_advisory_xact_lock\(hashtext\('photo_dist'\)/.test(SV) && /FOR UPDATE OF b SKIP LOCKED/.test(SV)

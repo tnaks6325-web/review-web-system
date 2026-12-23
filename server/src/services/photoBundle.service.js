@@ -19,10 +19,13 @@
  * ★★ fail 방향: 스위치 읽기 실패 · 표 없음 · 판정 오류 = **종전 동작**(기다림·잠금·표시 0 — 리뷰어를 막지 않는다).
  *      사진 보기 통로는 반대(fail-closed): 조회 실패 503 · 배정 밖 404 · 드라이브 읽기 0.
  * ★ 스위치: app_settings.photo_distribution = {"mode":"off"}(재배포 없음 · 10초 캐시) · 비상 env PHOTO_DISTRIBUTION_OFF=1. 기본 켜짐.
- *      공고에 「업체제공 이미지 사용」(photo_use)이 꺼져 있으면(기본) 종전과 완전히 같다 — 사진을 처음 올리면 자동으로 켜진다.
+ *      공고에 「업체제공 이미지 사용」(photo_use)이 꺼져 있으면(기본) 종전과 완전히 같다.
+ * ★ 결정 525(3단계) — photo_use 는 **첫 묶음이 확정될 때** 자동으로 켜진다(올리기만 한 상태는 리뷰어를 잠그지 않는다). 올리기 규칙은 `uploadPhoto` 한 곳(직원 입구·인트라넷 입구 공용).
+ *      묶음 상태는 (시트·탭) 단위 버전 번호를 갖고, 고치는 쪽이 번호를 보내면 늦은 쪽을 409 로 거절한다(번호를 안 보내는 옛 직원 창은 종전처럼 받는다).
  */
 'use strict';
 
+const crypto = require('crypto');
 const { logger } = require('../utils/logger');
 
 const MAX_PHOTOS_PER_WORK = 300;
@@ -36,6 +39,8 @@ const GROUP_CHUNK = 40;
 const GROUP_STALE_MS = 6 * 60 * 1000;
 const DAY_MS = 86400000;
 const PHOTO_MIME = /^image\/(?:jpe?g|png|webp|heic|heif)$/i;
+const INTRANET_MAX_PHOTO_BYTES = 10 * 1024 * 1024;   // 인트라넷 입구 사진 한 장 상한(디코딩 뒤 · 영수증 입구와 같은 「10MB 이하」)
+const VERSION_MSG = '다른 곳에서 먼저 바뀌었어요 — 새로 불러오기';
 
 function _pool() { return require('../db/pool'); }
 
@@ -76,6 +81,36 @@ async function _lockTab(client, sheetId, tabName) {
   await client.query(`SELECT pg_advisory_xact_lock(hashtext('photo_dist'), hashtext($1))`, [`${sheetId}:${tabName}`]);
 }
 
+/* ── 묶음 버전 번호 (결정 525) — 탭 잠금 안에서만 읽고 올린다 ───────────────── */
+async function _readVersion(client, sheetId, tabName) {
+  const { rows } = await client.query('SELECT version FROM photo_tab_versions WHERE sheet_id = $1 AND tab_name = $2 LIMIT 1', [sheetId, tabName]);
+  return rows[0] ? Number(rows[0].version) : 0;
+}
+/** 고치려는 쪽이 보낸 번호가 지금과 다르면 409. 번호를 안 보냈으면(옛 직원 창) 종전처럼 통과 — 배포 스큐(결정 525). */
+async function _checkVersion(client, camp, expected) {
+  if (expected === undefined || expected === null || expected === '') return;
+  const n = Number(expected);
+  if (!Number.isInteger(n) || n < 0) throw _fail('bad_version', '버전 값이 올바르지 않아요.', 400);
+  const cur = await _readVersion(client, camp.sheetId, camp.tabName);
+  if (cur !== n) throw Object.assign(_fail('version_conflict', VERSION_MSG, 409), { currentVersion: cur });
+}
+/** 묶음이 바뀌었다 → +1. 표가 없으면(마이그레이션 지연) 번호만 못 올린다 — 직원 일은 막지 않는다(SAVEPOINT 로 트랜잭션을 지킨다). */
+async function _bumpVersion(client, camp, by) {
+  try {
+    await client.query('SAVEPOINT photo_ver');
+    const { rows } = await client.query(
+      `INSERT INTO photo_tab_versions (sheet_id, tab_name, version, updated_by) VALUES ($1, $2, 1, $3)
+       ON CONFLICT (sheet_id, tab_name) DO UPDATE SET version = photo_tab_versions.version + 1, updated_at = NOW(), updated_by = EXCLUDED.updated_by RETURNING version`,
+      [camp.sheetId, camp.tabName, String(by || '').slice(0, 80)]);
+    await client.query('RELEASE SAVEPOINT photo_ver');
+    return Number(rows[0].version);
+  } catch (e) {
+    try { await client.query('ROLLBACK TO SAVEPOINT photo_ver'); await client.query('RELEASE SAVEPOINT photo_ver'); } catch (_) { /* 바깥이 정리 */ }
+    logger.warn(`[photoBundle] 묶음 버전 올리기 실패(묶음 변경은 그대로): ${e.message}`);
+    return null;
+  }
+}
+
 /* ── 공고 ↔ 탭 ──────────────────────────────────────────────────────────── */
 const _campCache = new Map();   // `${sheet}|${tab}` → { at, camp }
 function _campRow(r) {
@@ -84,10 +119,11 @@ function _campRow(r) {
     workKind: r.work_kind || '', channel: r.channel || '', title: r.title || '',
     photoUse: r.photo_use === true, waitDays: Number.isInteger(Number(r.photo_wait_days)) ? Number(r.photo_wait_days) : DEFAULT_WAIT_DAYS,
     enabledAt: r.photo_enabled_at || null, optionCount: Number(r.option_count) || 0,
+    status: r.status || '', archived: !!r.archived_at,
   } : null;
 }
 const _CAMP_COLS = `rc.id, rc.linked_sheet_id, rc.linked_tab_name, rc.review_type, rc.work_kind, rc.channel, rc.title,
-  rc.photo_use, rc.photo_wait_days, rc.photo_enabled_at,
+  rc.photo_use, rc.photo_wait_days, rc.photo_enabled_at, rc.status, rc.archived_at,
   (SELECT COUNT(*) FROM campaign_options co WHERE co.campaign_id = rc.id AND COALESCE(co.status, 'active') = 'active') AS option_count`;
 async function campaignById(db, campaignId) {
   const { rows } = await (db || _pool()).query(`SELECT ${_CAMP_COLS} FROM recruit_campaigns rc WHERE rc.id = $1 LIMIT 1`, [String(campaignId || '')]);
@@ -368,20 +404,54 @@ async function markPhotoReviewedInTx(client, { sheetId, tabName, rowIndex } = {}
 }
 
 /* ── 직원: 올리기 · 설정 ─────────────────────────────────────────────────── */
-async function registerUpload(db, camp, { fileId, mimeType, by }) {
+async function registerUpload(db, camp, { fileId, mimeType, by, sha256 = null, source = 'upload:staff' }) {
   if (!fileId || !PHOTO_MIME.test(String(mimeType || ''))) throw Object.assign(new Error('사진(이미지 파일)만 올릴 수 있습니다.'), { code: 'bad_mime', status: 400 });
   return _tx(db, async (client) => {
     await _lockTab(client, camp.sheetId, camp.tabName);
     const { rows: c } = await client.query(`SELECT COUNT(*)::int AS n FROM photo_items WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL`, [camp.sheetId, camp.tabName]);
+    /* ★ 결정 525 — 같은 사진(지문)이 이 작업에 이미 있으면 새 줄을 만들지 않고 기존 항목을 돌려준다(멱등 · 인트라넷 자동 재시도). 한도 검사보다 먼저 — 300장에서도 다시 보내면 같은 답. */
+    if (sha256) {
+      const { rows: dup } = await client.query(`SELECT id FROM photo_items WHERE sheet_id = $1 AND tab_name = $2 AND content_sha256 = $3 AND deleted_at IS NULL LIMIT 1`, [camp.sheetId, camp.tabName, sha256]);
+      if (dup[0]) return { itemId: Number(dup[0].id), count: c[0].n, duplicate: true };
+    }
     if (c[0].n >= MAX_PHOTOS_PER_WORK) throw Object.assign(new Error(`한 작업에 사진은 ${MAX_PHOTOS_PER_WORK}장까지 올릴 수 있어요.`), { code: 'photo_limit', status: 409 });
     // ★ 주소(번호)를 돌려주기 전에 비공개 목록에 먼저 적는다(결정 352·420 — 같은 트랜잭션 안에서 사진 줄과 함께)
-    await client.query(`INSERT INTO photo_review_files (file_id, source, mime_type, created_by) VALUES ($1, 'upload:staff', $2, $3) ON CONFLICT (file_id) DO NOTHING`, [fileId, mimeType, String(by || '').slice(0, 80)]);
-    const { rows } = await client.query(`INSERT INTO photo_items (file_id, sheet_id, tab_name, created_by) VALUES ($1, $2, $3, $4) RETURNING id`, [fileId, camp.sheetId, camp.tabName, String(by || '').slice(0, 80)]);
-    // 처음 올리면 「업체제공 이미지 사용」이 자동으로 켜진다(켜진 시각 기록 — 켜기 전에 이미 차례가 된 줄은 이 시각부터 기다림을 센다)
-    if (!camp.photoUse) await client.query(`UPDATE recruit_campaigns SET photo_use = TRUE, photo_enabled_at = COALESCE(photo_enabled_at, NOW()) WHERE id = $1`, [camp.id]);
-    _campCache.delete(`${camp.sheetId}|${camp.tabName}`);
-    return { itemId: Number(rows[0].id), count: c[0].n + 1 };
+    await client.query(`INSERT INTO photo_review_files (file_id, source, mime_type, created_by) VALUES ($1, $4, $2, $3) ON CONFLICT (file_id) DO NOTHING`, [fileId, mimeType, String(by || '').slice(0, 80), source]);
+    const { rows } = await client.query(`INSERT INTO photo_items (file_id, sheet_id, tab_name, created_by, content_sha256) VALUES ($1, $2, $3, $4, $5) RETURNING id`, [fileId, camp.sheetId, camp.tabName, String(by || '').slice(0, 80), sha256 || null]);
+    /* ★ 결정 525 — 올리기만으로는 「업체제공 이미지 사용」을 켜지 않는다(리뷰어 제출 잠금 = 첫 묶음 확정부터 · confirmBundles). */
+    return { itemId: Number(rows[0].id), count: c[0].n + 1, duplicate: false };
   });
+}
+/**
+ * ★ 올리기 규칙 한 곳(결정 525 — 직원 입구·인트라넷 입구 공용 · 라우트에 있던 것을 그대로 옮김): 스위치 → 형식 → (크기) → 지문 중복 → 300장 → 드라이브(공개 권한 0) → 비공개 목록.
+ * @returns {{itemId:number,count:number,duplicate:boolean}}
+ */
+async function uploadPhoto(db, camp, { imageBase64, mimeType, fileName, by, source = 'upload:staff', maxBytes = null }) {
+  if (!(await distributionEnabled(db))) throw _fail('photo_off', '지금은 사진 나눠 주기를 쓰지 않고 있어요.', 409);
+  const raw = typeof imageBase64 === 'string' ? imageBase64.trim() : '';
+  const dataMime = (/^data:([^;,]+)[;,]/.exec(raw) || [])[1] || '';
+  const mime = String(mimeType || dataMime || '').trim().toLowerCase();
+  if (!raw || !PHOTO_MIME.test(mime) || (dataMime && !PHOTO_MIME.test(dataMime))) throw _fail('bad_mime', '사진(JPG·PNG·WEBP·HEIC)만 올릴 수 있어요.', 400);
+  const bytes = Buffer.from(raw.replace(/^data:[^;]+;base64,/, ''), 'base64');
+  if (!bytes.length) throw _fail('bad_image', '사진 내용이 비어 있어요.', 400);
+  if (maxBytes && bytes.length > maxBytes) throw _fail('photo_too_large', `사진 한 장은 ${Math.round(maxBytes / 1048576)}MB 이하여야 해요.`, 413);
+  const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+  const q = db || _pool();
+  const { rows: dup } = await q.query(`SELECT id FROM photo_items WHERE sheet_id = $1 AND tab_name = $2 AND content_sha256 = $3 AND deleted_at IS NULL LIMIT 1`, [camp.sheetId, camp.tabName, sha256]);
+  if (dup[0]) return { itemId: Number(dup[0].id), count: await photoCount(db, camp), duplicate: true };   // 드라이브에 다시 올리지 않는다
+  if ((await photoCount(db, camp)) >= MAX_PHOTOS_PER_WORK) throw _fail('photo_limit', `한 작업에 사진은 ${MAX_PHOTOS_PER_WORK}장까지 올릴 수 있어요.`, 409);
+  const drive = require('./drive.service');
+  let folderId = process.env.PHOTO_REVIEW_FOLDER_ID;
+  if (!folderId) {
+    const root = process.env.AI_REVIEW_FOLDER_ID || process.env.DRIVE_ROOT_FOLDER_ID;
+    if (!root) throw _fail('drive_folder_missing', 'Drive 폴더가 설정되지 않았습니다. (PHOTO_REVIEW_FOLDER_ID 또는 AI_REVIEW_FOLDER_ID)', 503);
+    folderId = (await drive.ensureFolderPath(root, ['[포토사진분배]'])).id;
+  }
+  const ext = (mime.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
+  let name = String(fileName || ('photo_' + Date.now())).replace(/[\\/:*?"<>|]+/g, '_').slice(0, 120);
+  if (!/\.[a-z0-9]+$/i.test(name)) name += '.' + ext;
+  const up = await drive.uploadFileBase64(raw, name, mime, folderId, { shareAnyone: false });   // ★ 공개 권한 0
+  return registerUpload(db, camp, { fileId: up.id, mimeType: mime, by, sha256, source });
 }
 async function photoCount(db, camp) {
   const { rows } = await (db || _pool()).query(`SELECT COUNT(*)::int AS n FROM photo_items WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL`, [camp.sheetId, camp.tabName]);
@@ -412,11 +482,12 @@ async function saveSettings(db, camp, { photoUse, waitDays }) {
 /* ── 직원: 묶음 보기 · 옮기기 · 합치기 · 확정 ─────────────────────────────── */
 async function overview(db, camp) {
   const q = (s, p) => (db || _pool()).query(s, p);
-  const [{ rows: bundles }, { rows: items }, { rows: assigns }, { rows: batch }] = await Promise.all([
+  const [{ rows: bundles }, { rows: items }, { rows: assigns }, { rows: batch }, version] = await Promise.all([
     q(`SELECT id, status, source, ai_conf FROM photo_bundles WHERE sheet_id = $1 AND tab_name = $2 ORDER BY id`, [camp.sheetId, camp.tabName]),
     q(`SELECT id, bundle_id, low_conf FROM photo_items WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL ORDER BY id`, [camp.sheetId, camp.tabName]),
     q(`SELECT bundle_id, row_index, reviewed_at FROM photo_assignments WHERE sheet_id = $1 AND tab_name = $2 AND released_at IS NULL`, [camp.sheetId, camp.tabName]),
     q(`SELECT id, status, photo_count, group_count, error_code, started_at, finished_at FROM photo_batches WHERE sheet_id = $1 AND tab_name = $2 ORDER BY id DESC LIMIT 1`, [camp.sheetId, camp.tabName]),
+    _readVersion({ query: q }, camp.sheetId, camp.tabName).catch(() => null),   // 결정 525 — 표가 없으면 null(화면은 번호 없이 보낸다 = 종전)
   ]);
   const byBundle = new Map(); const unclassified = [];
   for (const it of items) {
@@ -437,11 +508,13 @@ async function overview(db, camp) {
   let grouping = batch[0] ? { id: Number(batch[0].id), status: batch[0].status, error: batch[0].error_code || null } : null;
   if (grouping && grouping.status === 'running' && Date.now() - new Date(batch[0].started_at).getTime() > GROUP_STALE_MS) grouping = { ...grouping, status: 'failed', error: 'stale' };
   return {
-    settings: { photoUse: camp.photoUse, waitDays: camp.waitDays }, limit: MAX_PHOTOS_PER_WORK,
+    settings: { photoUse: camp.photoUse, waitDays: camp.waitDays }, limit: MAX_PHOTOS_PER_WORK, version,
     bundles: list, unclassified, grouping,
     counts: { bundles: list.length, free: confirmedFree, assigned: list.filter(b => b.assignment && !b.assignment.reviewed).length,
       used: list.filter(b => b.assignment && b.assignment.reviewed).length, draft: list.filter(b => b.status !== 'confirmed').length,
-      photos: items.length, unclassified: unclassified.length },
+      photos: items.length, unclassified: unclassified.length,
+      /* 결정 525 — 「확정 전 N장」 = 확정된 묶음에 못 든 사진(확정 전 묶음 + 묶음 못 정한 사진). 작업보드·공고 카드·인트라넷이 같은 값을 쓴다. */
+      unconfirmedPhotos: items.length - list.filter(b => b.status === 'confirmed').reduce((n, b) => n + b.photos.length, 0) },
   };
 }
 function _fail(code, message, status = 409) { return Object.assign(new Error(message), { code, status }); }
@@ -458,11 +531,12 @@ async function _dropEmptyBundles(client, camp) {
       AND NOT EXISTS (SELECT 1 FROM photo_assignments a WHERE a.bundle_id = b.id AND a.released_at IS NULL)`, [camp.sheetId, camp.tabName]);
 }
 /** 사진 옮기기 — toBundleId 가 null/'new' = 새 묶음으로 빼기 · 'none' = 묶음 밖(미분류)으로. 이미 배정된 묶음은 보내는 쪽도 받는 쪽도 안 된다. */
-async function movePhotos(db, camp, { itemIds, toBundleId }, by) {
+async function movePhotos(db, camp, { itemIds, toBundleId, version }, by) {
   const ids = [...new Set((itemIds || []).map(Number).filter(Number.isInteger))];
   if (!ids.length) throw _fail('no_items', '옮길 사진을 골라 주세요.', 400);
   return _tx(db, async (client) => {
     await _lockTab(client, camp.sheetId, camp.tabName);
+    await _checkVersion(client, camp, version);
     const { rows: its } = await client.query(`SELECT id, bundle_id FROM photo_items WHERE id = ANY($1::bigint[]) AND sheet_id = $2 AND tab_name = $3 AND deleted_at IS NULL FOR UPDATE`, [ids, camp.sheetId, camp.tabName]);
     if (its.length !== ids.length) throw _fail('item_gone', '사진이 바뀌었어요. 화면을 새로고침해 주세요.');
     const from = [...new Set(its.map(i => i.bundle_id).filter(v => v != null).map(Number))];
@@ -485,15 +559,16 @@ async function movePhotos(db, camp, { itemIds, toBundleId }, by) {
       await client.query(`UPDATE photo_items SET bundle_id = $1, low_conf = FALSE WHERE id = ANY($2::bigint[])`, [target, ids]);
     }
     await _dropEmptyBundles(client, camp);
-    return { moved: ids.length, bundleId: target };
+    return { moved: ids.length, bundleId: target, version: await _bumpVersion(client, camp, by) };
   });
 }
 /** 묶음 합치기 — 가장 앞 번호 묶음으로. 확정은 전부 확정이었을 때만 유지(섞이면 확정 전). */
-async function mergeBundles(db, camp, bundleIds) {
+async function mergeBundles(db, camp, bundleIds, { version, by } = {}) {
   const ids = [...new Set((bundleIds || []).map(Number).filter(Number.isInteger))].sort((a, b) => a - b);
   if (ids.length < 2) throw _fail('need_two', '합칠 묶음을 두 개 이상 골라 주세요.', 400);
   return _tx(db, async (client) => {
     await _lockTab(client, camp.sheetId, camp.tabName);
+    await _checkVersion(client, camp, version);
     const { rows: bs } = await client.query(`SELECT id, status FROM photo_bundles WHERE id = ANY($1::bigint[]) AND sheet_id = $2 AND tab_name = $3 ORDER BY id FOR UPDATE`, [ids, camp.sheetId, camp.tabName]);
     if (bs.length !== ids.length) throw _fail('bundle_gone', '묶음이 바뀌었어요. 화면을 새로고침해 주세요.');
     if ((await _assignedBundleIds(client, camp, ids)).size) throw _fail('bundle_locked', LOCK_MSG);
@@ -502,35 +577,61 @@ async function mergeBundles(db, camp, bundleIds) {
     const allConfirmed = bs.every(b => b.status === 'confirmed');
     await client.query(`UPDATE photo_bundles SET status = $2, updated_at = NOW() WHERE id = $1`, [keep, allConfirmed ? 'confirmed' : 'proposed']);
     await _dropEmptyBundles(client, camp);
-    return { bundleId: keep };
+    return { bundleId: keep, version: await _bumpVersion(client, camp, by) };
   });
 }
 /** 확정 — 확정 직후 기다리던 줄에게 같은 트랜잭션 안에서 순서대로 나눈다(확정과 배정 사이에 새치기 불가). */
-async function confirmBundles(db, camp, { bundleIds, all }, by) {
+async function confirmBundles(db, camp, { bundleIds, all, version }, by) {
   const want = all === true ? null : [...new Set((bundleIds || []).map(Number).filter(Number.isInteger))];
   if (want !== null && !want.length) throw _fail('no_bundles', '확정할 묶음을 골라 주세요.', 400);
   return _tx(db, async (client) => {
     await _lockTab(client, camp.sheetId, camp.tabName);
+    await _checkVersion(client, camp, version);
     const r = await client.query(
       `UPDATE photo_bundles b SET status = 'confirmed', confirmed_by = $4, confirmed_at = NOW(), updated_at = NOW()
         WHERE b.sheet_id = $1 AND b.tab_name = $2 AND b.status = 'proposed' AND ($3::bigint[] IS NULL OR b.id = ANY($3::bigint[]))
           AND EXISTS (SELECT 1 FROM photo_items i WHERE i.bundle_id = b.id AND i.deleted_at IS NULL)`, [camp.sheetId, camp.tabName, want, String(by || '').slice(0, 80)]);
+    /* ★ 결정 525(3Q3) — 「업체제공 이미지 사용」(= 리뷰어 제출 잠금 「사진 준비 중」 · 기한 시작)은 **첫 묶음이 확정될 때** 켠다. 배정 전에 켜야 이번 확정이 기다리던 줄에게 바로 나간다.
+       꺼진 상태에서만(WHERE photo_use = FALSE) — 이미 켜져 있으면 켜진 시각을 건드리지 않는다. 켜는 식은 직원 설정(saveSettings)과 같다(NOW()). */
+    let turnedOn = false;
+    if (r.rowCount) {
+      const u = await client.query(`UPDATE recruit_campaigns SET photo_use = TRUE, photo_enabled_at = NOW() WHERE id = $1 AND photo_use = FALSE`, [camp.id]);
+      turnedOn = (u.rowCount || 0) > 0;
+      if (turnedOn) _campCache.delete(`${camp.sheetId}|${camp.tabName}`);
+    }
     const dist = r.rowCount ? await distributeInTx(client, camp, {}) : { assigned: [], released: 0 };
-    return { confirmed: r.rowCount || 0, assigned: dist.assigned.length };
+    const nv = r.rowCount ? await _bumpVersion(client, camp, by) : await _readVersion(client, camp.sheetId, camp.tabName).catch(() => null);
+    return { confirmed: r.rowCount || 0, assigned: dist.assigned.length, photoUseTurnedOn: turnedOn, version: nv };
   });
 }
-async function deletePhotos(db, camp, itemIds) {
+/** 확정 취소(결정 525 · 인트라넷 입구) — 확정됐지만 아직 아무에게도 안 간 묶음을 확정 전으로 되돌린다. 이미 배정된 묶음은 안 된다(양쪽 잠김). */
+async function unconfirmBundles(db, camp, { bundleIds, version }, by) {
+  const want = [...new Set((bundleIds || []).map(Number).filter(Number.isInteger))];
+  if (!want.length) throw _fail('no_bundles', '확정을 취소할 묶음을 골라 주세요.', 400);
+  return _tx(db, async (client) => {
+    await _lockTab(client, camp.sheetId, camp.tabName);
+    await _checkVersion(client, camp, version);
+    const { rows: bs } = await client.query(`SELECT id, status FROM photo_bundles WHERE id = ANY($1::bigint[]) AND sheet_id = $2 AND tab_name = $3 FOR UPDATE`, [want, camp.sheetId, camp.tabName]);
+    if (bs.length !== want.length) throw _fail('bundle_gone', '묶음이 바뀌었어요. 화면을 새로고침해 주세요.');
+    if ((await _assignedBundleIds(client, camp, want)).size) throw _fail('bundle_locked', LOCK_MSG);
+    const r = await client.query(`UPDATE photo_bundles SET status = 'proposed', confirmed_by = NULL, confirmed_at = NULL, updated_at = NOW() WHERE id = ANY($1::bigint[]) AND status = 'confirmed'`, [want]);
+    const nv = r.rowCount ? await _bumpVersion(client, camp, by) : await _readVersion(client, camp.sheetId, camp.tabName).catch(() => null);
+    return { unconfirmed: r.rowCount || 0, version: nv };
+  });
+}
+async function deletePhotos(db, camp, itemIds, { version, by } = {}) {
   const ids = [...new Set((itemIds || []).map(Number).filter(Number.isInteger))];
   if (!ids.length) throw _fail('no_items', '지울 사진을 골라 주세요.', 400);
   return _tx(db, async (client) => {
     await _lockTab(client, camp.sheetId, camp.tabName);
+    await _checkVersion(client, camp, version);
     const { rows: its } = await client.query(`SELECT id, bundle_id FROM photo_items WHERE id = ANY($1::bigint[]) AND sheet_id = $2 AND tab_name = $3 AND deleted_at IS NULL FOR UPDATE`, [ids, camp.sheetId, camp.tabName]);
     if (its.length !== ids.length) throw _fail('item_gone', '사진이 바뀌었어요. 화면을 새로고침해 주세요.');
     const from = [...new Set(its.map(i => i.bundle_id).filter(v => v != null).map(Number))];
     if ((await _assignedBundleIds(client, camp, from)).size) throw _fail('bundle_locked', LOCK_MSG);
     await client.query(`UPDATE photo_items SET deleted_at = NOW(), bundle_id = NULL WHERE id = ANY($1::bigint[])`, [ids]);
     await _dropEmptyBundles(client, camp);
-    return { deleted: ids.length };
+    return { deleted: ids.length, version: await _bumpVersion(client, camp, by) };
   });
 }
 /** 직원 사진 보기 — 이 공고 작업의 사진만(파일 번호 비노출 · 항목 번호로 찾음). */
@@ -545,7 +646,11 @@ async function tabStatus(db, sheetId, tabName, { now = new Date() } = {}) {
   try {
     if (!(await distributionEnabled(db, { now: now.getTime() }))) return none;
     const camp = await campaignForTab(db, sheetId, tabName, { now: now.getTime() });
-    if (!camp || !camp.photoUse || !eligibility(camp).ok) return none;
+    if (!camp || !eligibility(camp).ok) return none;
+    /* ★ 결정 525 — 「확정 전 N장」 표시용 값. 사진 사용이 아직 꺼져 있어도(첫 묶음 확정 전) 세어 준다 — 올렸는데 아직 안 나가는 사진을 직원이 알아보는 자리.
+       N 이 0 이면 키 자체를 싣지 않는다(응답 바이트 종전과 같다). 꺼진 상태의 나머지 값은 종전 그대로 none. */
+    const unconfirmed = await unconfirmedCount(db, sheetId, tabName);
+    if (!camp.photoUse) return unconfirmed > 0 ? { ...none, unconfirmed } : none;
     const q = (s, p) => (db || _pool()).query(s, p);
     const [{ rows: turn }, { rows: asg }, { rows: free }, { rows: nos }] = await Promise.all([
       q(`SELECT pw_rp.row_index, ${_DEADLINE} AS deadline_at, pw_st.row_index IS NOT NULL AS has_state, COALESCE(pw_st.eligible_at, ${_BASE_AT}) AS eligible_at
@@ -570,11 +675,74 @@ async function tabStatus(db, sheetId, tabName, { now = new Date() } = {}) {
     /* 결정 516 — 받은 사진 사용 확인 결과(자동 반려 · 확인 필요). 읽기 실패 = 표시만 생략(tabSummary 가 빈 값을 준다). */
     const pu = await require('./photoUseCheck.service').tabSummary(db, sheetId, tabName);
     for (const [ri, k] of Object.entries(pu.rows)) if (rows[ri] && rows[ri].state === 'assigned') rows[ri].check = k;
-    return { enabled: true, rows, counts: { waiting, shortage: Math.max(0, waiting - free[0].n), unassigned, useRejected: pu.counts.rejected, useReview: pu.counts.review } };
+    return { enabled: true, rows, counts: { waiting, shortage: Math.max(0, waiting - free[0].n), unassigned, useRejected: pu.counts.rejected, useReview: pu.counts.review }, ...(unconfirmed > 0 ? { unconfirmed } : {}) };
   } catch (e) {
     logger.warn(`[photoBundle] 작업표 사진 상태 읽기 실패 → 표시 없음: ${e.message}`);
-    return none;
+    return { ...none, failed: true };   // 결정 525 — 인트라넷 요약이 「0」으로 꾸미지 않게 실패 표시(화면 쪽은 종전처럼 enabled:false 만 본다)
   }
+}
+/** 「확정 전 N장」 = 확정된 묶음에 못 든 살아 있는 사진(확정 전 묶음 + 묶음 못 정한 사진). 읽기 실패 = 0(표시만 빠진다). */
+async function unconfirmedCount(db, sheetId, tabName) {
+  try {
+    const { rows } = await (db || _pool()).query(
+      `SELECT COUNT(*)::int AS n FROM photo_items i WHERE i.sheet_id = $1 AND i.tab_name = $2 AND i.deleted_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM photo_bundles b WHERE b.id = i.bundle_id AND b.status = 'confirmed')`, [sheetId, tabName]);
+    return rows[0] ? Number(rows[0].n) : 0;
+  } catch (e) { logger.warn(`[photoBundle] 확정 전 사진 수 읽기 실패 → 표시 없음: ${e.message}`); return 0; }
+}
+/** 공고 카드 목록용 — 여러 작업의 「확정 전 N장」을 한 번에(N+1 금지). 0 인 작업은 Map 에 없다. 읽기 실패 = 빈 Map. */
+async function unconfirmedByTabs(db, pairs) {
+  const out = new Map();
+  try {
+    const list = (pairs || []).filter(p => p && p.sheetId && p.tabName);
+    if (!list.length) return out;
+    const { rows } = await (db || _pool()).query(
+      `SELECT i.sheet_id, i.tab_name, COUNT(*)::int AS n FROM photo_items i
+        WHERE i.deleted_at IS NULL AND (i.sheet_id, i.tab_name) IN (SELECT u.s, u.t FROM UNNEST($1::text[], $2::text[]) AS u(s, t))
+          AND NOT EXISTS (SELECT 1 FROM photo_bundles b WHERE b.id = i.bundle_id AND b.status = 'confirmed')
+        GROUP BY i.sheet_id, i.tab_name`, [list.map(p => p.sheetId), list.map(p => p.tabName)]);
+    for (const r of rows) if (Number(r.n) > 0) out.set(`${r.sheet_id}|${r.tab_name}`, Number(r.n));
+  } catch (e) { logger.warn(`[photoBundle] 공고 카드 확정 전 사진 수 읽기 실패 → 표시 없음: ${e.message}`); }
+  return out;
+}
+
+/* ── 인트라넷 입구가 쓰는 읽기 모양(결정 525) — 작업표 줄 번호·드라이브 번호·주소 없음 ───────────────── */
+/** 올리기·고치기를 막는 이유(마감 공고). 보기는 막지 않는다. */
+function closedReason(camp) { return camp && (camp.status === 'closed' || camp.archived) ? { code: 'closed', message: '마감된 공고라 사진을 올릴 수 없어요.' } : null; }
+/**
+ * 요약 — 인트라넷 보낸 오더 카드가 그리는 숫자. 판정(대상 여부·상태)은 여기서 하고 인트라넷은 그리기만 한다(결정 163).
+ *  state: unsupported | disabled | empty | grouping | needs_review | confirmed   (공고 없음 no_campaign 은 입구가 만든다)
+ *  모르는 값은 null — 0 으로 꾸미지 않는다. 읽기가 실패하면 던진다(입구가 5xx).
+ */
+async function intranetSummary(db, camp) {
+  const el = eligibility(camp);
+  const closed = closedReason(camp);
+  const nul = { photos: null, bundles: null, confirmedBundles: null, draftBundles: null, unclassified: null, unconfirmedPhotos: null, shortage: null, unassigned: null, version: null, grouping: null };
+  if (!el.ok) return { state: 'unsupported', reasonCode: el.code, reason: el.message, canUpload: false, canEdit: false, limit: MAX_PHOTOS_PER_WORK, ...nul };
+  if (!(await distributionEnabled(db))) return { state: 'disabled', reasonCode: 'photo_off', reason: '지금은 사진 나눠 주기를 쓰지 않고 있어요.', canUpload: false, canEdit: false, limit: MAX_PHOTOS_PER_WORK, ...nul };
+  const ov = await overview(db, camp);
+  const c = ov.counts;
+  const ts = camp.photoUse ? await tabStatus(db, camp.sheetId, camp.tabName) : { enabled: false, counts: { shortage: 0, unassigned: 0 } };
+  const grouping = ov.grouping ? { status: ov.grouping.status, error: ov.grouping.error } : null;
+  let state = 'confirmed';
+  if (!c.photos) state = 'empty';
+  else if (grouping && grouping.status === 'running') state = 'grouping';
+  else if (c.draft > 0 || c.unclassified > 0) state = 'needs_review';   // 묶기가 실패해도 못 묶은 사진이 없으면(손으로 다 처리) 확인 필요가 아니다 — 실패는 grouping.status 로 따로 알린다
+  return {
+    state, reasonCode: closed ? closed.code : null, reason: closed ? closed.message : null, canUpload: !closed, canEdit: true, limit: MAX_PHOTOS_PER_WORK,
+    photos: c.photos, bundles: c.bundles, confirmedBundles: c.bundles - c.draft, draftBundles: c.draft, unclassified: c.unclassified, unconfirmedPhotos: c.unconfirmedPhotos,
+    shortage: ts.failed ? null : (ts.counts.shortage || 0), unassigned: ts.failed ? null : (ts.counts.unassigned || 0), version: ov.version, grouping,
+  };
+}
+/** 묶음 보기 — 묶음별 사진(항목 번호) + 잠김 여부. 배정된 작업표 줄 번호는 내주지 않는다. */
+async function intranetBundles(db, camp) {
+  const ov = await overview(db, camp);
+  return {
+    version: ov.version, limit: ov.limit, grouping: ov.grouping ? { status: ov.grouping.status, error: ov.grouping.error } : null,
+    counts: { photos: ov.counts.photos, bundles: ov.counts.bundles, draftBundles: ov.counts.draft, unclassified: ov.counts.unclassified, unconfirmedPhotos: ov.counts.unconfirmedPhotos },
+    bundles: ov.bundles.map(b => ({ id: b.id, no: b.no, status: b.status, source: b.source, locked: !!b.assignment, used: !!(b.assignment && b.assignment.reviewed), photos: b.photos })),
+    unclassified: ov.unclassified,
+  };
 }
 
 /* ── AI 묶기(백그라운드) ───────────────────────────────────────────────── */
@@ -653,6 +821,7 @@ async function runGrouping(db, camp, batchId, deps = {}) {
         await client.query(`UPDATE photo_items SET bundle_id = $1, low_conf = $3 WHERE id = ANY($2::bigint[])`, [nb.rows[0].id, ok.map(o => o.id), g.conf != null && g.conf < 0.7]);
         n++;
       }
+      if (n) await _bumpVersion(client, camp, 'AI 묶기');   // 결정 525 — AI 가 묶음을 만들었다 = 고치던 화면의 번호가 낡았다
       return n;
     });
     await _finishBatch(db, batchId, 'done', made, null);
@@ -691,8 +860,9 @@ module.exports = {
   distributionEnabled, parseSwitch, campaignById, campaignForTab, eligibility,
   photoWaitingExistsSql, reminderExcludeSql, isWaitingForPhotos,
   distributeInTx, rowState, submitBlock, assignedFileId, markPhotoReviewedInTx,
-  registerUpload, photoCount, normalizeWaitDays, saveSettings,
-  overview, movePhotos, mergeBundles, confirmBundles, deletePhotos, itemFileId,
+  registerUpload, uploadPhoto, photoCount, normalizeWaitDays, saveSettings,
+  overview, movePhotos, mergeBundles, confirmBundles, unconfirmBundles, deletePhotos, itemFileId,
+  unconfirmedCount, unconfirmedByTabs, intranetSummary, intranetBundles, closedReason, INTRANET_MAX_PHOTO_BYTES, VERSION_MSG,
   tabStatus, startGrouping, runGrouping, sendPhoto,
   ASG_IS_CURRENT: _ASG_IS_CURRENT,   // 결정 516 — 받은 사진 사용 확인이 같은 「지금 배정」 판정을 쓴다(사본 0)
   _resetCaches,
