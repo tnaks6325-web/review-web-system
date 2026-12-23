@@ -86,7 +86,9 @@ async function ensureSettlementLinkForWorkOrder(db, args = {}) {
   const why = args.reason || 'work_order';
   if (!a.sheetId.trim() || !a.tabName.trim()) return null;                            // 접수 전(탭 없음) — 접수 때 규칙 2 로 붙는다
 
-  const own = typeof db.connect === 'function';
+  // ★ 진짜 pg 의 빌린 연결(PoolClient)에도 connect 가 있다 — connect 만 보면 이미 열린 거래를 풀로 착각해 「Client has already been connected」로 늘 실패한다.
+  //   release 가 있으면 빌린 연결이다(풀에는 없다).
+  const own = typeof db.connect === 'function' && typeof db.release !== 'function';
   let q = db, client = null, sp = false;
   try {
     if (own) {

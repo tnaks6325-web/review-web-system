@@ -87,7 +87,8 @@ async function call(order, body, { db, breakLinks = false } = {}) {
     return { rows: [] };
   };
   pool.query = q;
-  pool.connect = async () => ({ query: q, release() {} });
+  // ★ 진짜 pg 의 빌린 연결에도 connect 가 있고, 이미 이어진 뒤 부르면 던진다 — 흉내에서 빠져 있어 운영 후속 매칭 2건이 모두 실패했다(2026-12-17 · 결정 524)
+  pool.connect = async () => ({ query: q, release() {}, connect: async () => { throw new Error('Client has already been connected. You cannot reuse a client.'); } });
   const res = { statusCode: 200, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
   await handler({ body, params: { sourceReviewOrderId: body.source_review_order_id }, headers: {} }, res, err => { throw err; });
   return { res, linkSql, all };

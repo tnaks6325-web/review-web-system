@@ -40,7 +40,8 @@ async function world(order = {}, { breakLinks = false } = {}) {
     return { rows: r.rows, rowCount: r.affectedRows ?? r.rows.length };
   };
   pool.query = q;
-  pool.connect = async () => ({ query: q, release() {} });
+  // ★ 진짜 pg 의 빌린 연결에도 connect 가 있다(부르면 던진다) — 이것이 빠진 흉내 때문에 실제 DB 에서만 연결이 실패했다(2026-12-23)
+  pool.connect = async () => ({ query: q, release() {}, connect: async () => { throw new Error('Client has already been connected. You cannot reuse a client.'); } });
   return {
     db,
     order: async () => (await db.query('SELECT * FROM work_orders')).rows[0],
