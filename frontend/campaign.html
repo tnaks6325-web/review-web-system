@@ -1441,6 +1441,8 @@ function renderPopNotice(){
 async function openPopGate(gateInfo){
   const ovl = $('popGate'); if(!ovl) return;
   _sheetOpen('popGate');
+  let _pgDone; const _pgP = new Promise(res => { _pgDone = res; });
+  try{ if(typeof _holdPopGate === 'function') _holdPopGate(_pgP); }catch(_){}   // ★ 결정 526 — 목록 응답이 끝날 때까지 시트를 자리 그대로 가림
   const body = $('popGateBody');
   const cnt = $('popGateCount');
   // ★ 수치 출처는 한 곳 — 클릭으로 받은 서버 응답(gateInfo) 없으면 이미 조회해 둔 참여권 상태를 쓴다.
@@ -1494,9 +1496,16 @@ async function openPopGate(gateInfo){
       '<div class="muted" style="margin-top:8px">구매양식을 <b>제출완료</b>하면, 이 인기 상품으로 바로 돌아갈 수 있어요.</div>';
   }catch(e){
     body.innerHTML = '<div style="padding:20px;text-align:center;color:var(--err)">목록을 불러오지 못했어요. ' + _escAttr(_campErrText(e)) + '</div>';
-  }
+  }finally{ _pgDone(); }
 }
 function hidePopGate(){ _sheetClose('popGate'); }
+/* ★ 결정 526 — 인기 참여조건 시트(#popGate): 시트를 먼저 열고 본문을 「불러오는 중…」 한 줄로 두었다가 일반 모집 목록 응답 뒤 표로 바꿔 아래 고정 시트가 위로 자라며 덜컹 밀렸다(운영 0.364 × 15건/7일).
+   고침 = 시트 자신만 목록 응답이 끝날 때까지(최대 2.5초) 자리 그대로(visibility) 가렸다 보인다 · 뒷배경(어둡게)은 곧바로 · 요청 0 추가(이미 보내는 목록 요청의 끝만 기다린다) · 실패해도 끝남. 결정 504 와 같은 모양. */
+function _holdPopGate(p){
+  if(!window.RhSettle) return;   // 도우미(옛 캐시) 없음 = 가림 0 = 종전 그대로
+  const ovl = $('popGate'), sheet = ovl && ovl.querySelector('.sheet');
+  if(sheet) window.RhSettle.holdUntil(sheet, [p], 2500);
+}
 function goPopNormal(id){
   // 선택한 일반 모집을 완료하면 원래 인기 공고로 돌아갈 수 있게 보관한다.
   try{ sessionStorage.setItem('pop_return_camp', JSON.stringify({ campaignId:CAMP_ID })); }catch(_){}
@@ -3917,9 +3926,21 @@ function _rcDropImage(){
   try{ if(window.RhSheetBack) window.RhSheetBack.closed('rcZoom'); }catch(_){}
 }
 /** 내 영수증 사진 — 헤더 인증 fetch → blob(주소를 만들지 않는다 · 화면 안에서만). */
+/* ★ 결정 526 — 영수증 카드: 사진 상자는 「영수증을 불러오는 중…」 한 줄(≈60px)로 서 있다가 사진(최대 360px)이 오면 커져 아래 칸 전부(영수증 안내·리뷰 링크 칸·참여 취소)를 밀었다(운영 #receiptBody 0.18~0.28).
+   고침 = 사진이 뜰 때까지(최대 2.5초) 사진 상자 **아래** 칸만 자리 그대로(visibility) 가렸다 보인다 — 위(매장·영수증 번호·「내 영수증」)는 그대로 보인다. 새 요청 0(이미 보내는 사진 요청의 끝만 기다린다) · 실패해도 끝남. */
+function _holdBelowRcImage(p){
+  if(!window.RhSettle) return;   // 도우미(옛 캐시) 없음 = 가림 0 = 종전 그대로
+  const box = $('rcImgBox'); if(!box) return;
+  const below = [];
+  for(let n = box.nextElementSibling; n; n = n.nextElementSibling) below.push(n);
+  ['addSubBtn', 'joinedCancelBtn', 'joinedFootNote'].forEach(id => { const el = $(id); if(el) below.push(el); });
+  below.forEach(el => window.RhSettle.holdUntil(el, [p], 2500));
+}
 async function _rcLoadImage(){
   const box = $('rcImgBox'); if(!box) return;
   if(PREVIEW){ box.innerHTML = '<div class="rc-imgmsg">미리보기에서는 영수증을 보여 주지 않아요</div>'; return; }
+  let _rcDone; const _rcP = new Promise(res => { _rcDone = res; });
+  try{ _holdBelowRcImage(_rcP); }catch(_){}   // ★ 결정 526 — 사진이 뜰 때까지 사진 아래 칸을 자리 그대로 가림(최대 2.5초 · 실패해도 끝남)
   const h = getHold(); const sess = getSession();
   const seq = ++_rcImgSeq;   // 카드가 연달아 다시 그려지면(재방문 복원 등) 늦게 온 앞 응답이 지금 사진 주소를 지우지 않게 — 마지막 요청만 쓴다
   try{
@@ -3935,10 +3956,11 @@ async function _rcLoadImage(){
     const cur = $('rcImgBox'); if(!cur) return;
     cur.innerHTML = '<img class="rc-img" id="rcImg" alt="내 영수증" src="' + _rcImgUrl + '" onclick="onReceiptZoom()"/>';
     if(prev && prev !== _rcImgUrl) setTimeout(() => { try{ URL.revokeObjectURL(prev); }catch(_){} }, 0);
+    const _im = cur.querySelector('img'); if(_im && typeof _imgSettled === 'function') await _imgSettled(_im);   // ★ 결정 526 — 사진이 그려져 높이가 정해진 뒤에 아래 칸을 보인다
   }catch(e){
     if(seq !== _rcImgSeq) return;
     box.innerHTML = '<div class="rc-imgmsg">영수증을 불러오지 못했어요. <a href="#" onclick="_rcLoadImage();return false">다시 불러오기</a></div>';
-  }
+  }finally{ _rcDone(); }
 }
 function onReceiptZoom(){
   if(!_rcImgUrl) return toast('영수증을 불러온 뒤에 볼 수 있어요');
