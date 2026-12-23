@@ -269,13 +269,16 @@ const ENDPOINTS = [
   const { logger } = require('../src/utils/logger');
   const origInfo = logger.info; logger.info = (...a) => { infoLines.push(a.join(' ')); };
 
-  await t('권한 — 로그인 없음 401 · 직원(staff) 403 (블랙리스트와 같은 adminOrMaster)', async () => {
+  await t('권한 — 로그인 없음 401 · 광고주 403(쓰기 0) · 직원(staff)은 관리자와 똑같이 정지 가능(블랙리스트와 같은 내부 직원 · 결정 527)', async () => {
     beforeAll(); updates = [];
     const none = await call('POST', '/api/trackb/reviewers/status', { body: { id: ID_OK, suspend: true, reason: '사유' } });
     assert.equal(none.status, 401);
-    const st = await setStatus({ id: ID_OK, suspend: true, reason: '사유' }, STAFF());
-    assert.equal(st.status, 403);
+    const adv = await setStatus({ id: ID_OK, suspend: true, reason: '사유' }, jwt.sign({ role: 'advertiser', name: '업체' }, process.env.JWT_SECRET));
+    assert.equal(adv.status, 403);
     assert.equal(updates.length, 0);
+    const st = await setStatus({ id: ID_OK, suspend: true, reason: '사유' }, STAFF());
+    assert.equal(st.status, 200, st.raw.slice(0, 200)); assert.equal(st.j.status, '정지');
+    assert.equal(reviewers.find((x) => x.id === ID_OK).status_changed_by, '직원B');
   });
   await t('입력 — id 가 uuid 아님 400 · suspend 가 불리언 아님 400 · 정지 사유 비면 400(쓰기 0)', async () => {
     beforeAll(); updates = [];

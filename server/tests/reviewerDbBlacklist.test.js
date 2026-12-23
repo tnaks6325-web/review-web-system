@@ -115,7 +115,7 @@ function ok(name, cond, extra) {
   const trackB = require('../src/routes/trackB.routes');
   {
     const r = trackB.stack.filter(l => l.route).find(l => l.route.path === '/reviewers/blacklist' && l.route.methods.post);
-    ok('POST /reviewers/blacklist 등록 + 권한 체인 3단(auth→adminOrMaster→핸들러)', !!r && r.route.stack.length >= 3);
+    ok('POST /reviewers/blacklist 등록 + 권한 체인 3단(auth→내부 직원→핸들러)', !!r && r.route.stack.length >= 3 && r.route.stack[1].handle.name === 'internalMiddleware');
   }
   ok('/reviewers 주석은 fail-soft + statsUnavailable(0으로 꾸미지 않음 — 088 규율)',
     /statsUnavailable = true;[\s\S]{0,200}블랙리뷰어 주석 집계 실패\(fail-soft\)/.test(trackBSrc));

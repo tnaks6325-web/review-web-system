@@ -6,7 +6,7 @@
  * 고정하는 것:
  *  A. 순수함수 — 11자리 규칙 · 같은 번호 거부 · 승격 시 sub_accounts 구성(방향 계약)
  *  B. checkPhoneChange 실행(스텁 db) — 차단 4종 · 쓰기 0
- *  C. 라우터 — /reviewers/phone 권한 체인(adminOrMaster) · confirm 없으면 미리보기
+ *  C. 라우터 — /reviewers/phone 권한 체인(내부 직원 · 결정 527) · confirm 없으면 미리보기
  *  D. 프론트 — 버튼·팝업 배선 · 바깥클릭 미닫힘 · onclick 인덱스만 · 프론트 재판정 0
  *  E. ★ 진짜 PG16 end-to-end — 승격 후 과거 이력이 계속 조회되는지(이 기능의 존재 이유),
  *     키 이관·충돌 보존·블랙리스트 승계·감사 이력·차단 시 쓰기 0
@@ -92,8 +92,8 @@ function ok(name, cond, extra) {
     const layer = router.stack.find(l => l.route && l.route.path === '/reviewers/phone');
     ok('POST /reviewers/phone 등록됨', !!layer && !!layer.route.methods.post);
     const names = layer.route.stack.map(s => s.name);
-    ok('★ authMiddleware + adminOrMaster (등록리뷰어DB 와 같은 게이트 — AE·광고주 차단)',
-      names.some(n => /auth/i.test(n)) && names.some(n => /adminOrMaster/i.test(n)), names);
+    ok('★ authMiddleware + internalMiddleware (등록리뷰어DB 와 같은 게이트 — 광고주 차단)',
+      names.some(n => /auth/i.test(n)) && names.includes('internalMiddleware'), names);
     // ★ 함수 본문만 잘라서 본다 — 다음 라우트의 주석(reviewers/delete 의 force 설명)이
     //   섞여 들어오면 "force 우회 없음" 검사가 잘못된 이유로 실패한다.
     const body = trackBSrc.slice(trackBSrc.indexOf("router.post('/reviewers/phone'"));

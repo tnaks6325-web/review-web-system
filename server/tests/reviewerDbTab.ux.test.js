@@ -88,10 +88,10 @@ ok('★ 검색 중 갱신은 건수 표기만 바꾸고 #rvq 를 담은 헤더 i
 ok('이름 왼쪽에 리뷰어 홈 버튼이 있고 행 인덱스로만 연다',
   /<th style="width:72px">리뷰어 홈<\/th><th class="c-nm">이름/.test(jsNoComment)
   && /onclick="_rvOpenHome\(\$\{i\}\)"/.test(jsNoComment));
-ok('홈 링크는 관리자 전용 API로 발급하고 새 탭을 연다',
+ok('홈 링크는 직원 전용 API로 발급하고 새 탭을 연다',
   /function _rvOpenHome[\s\S]{0,900}?window\.open\('', '_blank'\)[\s\S]{0,900}?\/api\/trackb\/reviewers\/home-link/.test(jsNoComment));
-ok('홈 교환권 발급은 adminOrMaster이고 5분짜리 서명 토큰이다',
-  /router\.post\('\/reviewers\/home-link', authMiddleware, adminOrMasterMiddleware/.test(routes)
+ok('홈 교환권 발급은 내부 직원이고 5분짜리 서명 토큰이다',
+  /router\.post\('\/reviewers\/home-link', authMiddleware, internalMiddleware/.test(routes)
   && /scope: 'reviewer_home_admin'/.test(routes) && /expiresIn: '5m'/.test(routes)
   && /SELECT name, phone8 FROM reviewers WHERE id = \$1 LIMIT 1/.test(routes));
 const home = fs.readFileSync(path.join(root, 'frontend', 'index.html'), 'utf8');
@@ -171,8 +171,8 @@ ok('이 화면이 쓰는 rv 클래스는 CSS 에 실제로 정의돼 있다(오�
 
 /* ── ⑤ 삭제 ── */
 console.log('\n⑤ 리뷰어 삭제 = 완전삭제 · 2단 확인');
-ok('삭제 라우트가 있고 authMiddleware + adminOrMaster (사용자 확정: master+admin)',
-  /router\.post\('\/reviewers\/delete',\s*authMiddleware,\s*adminOrMasterMiddleware/.test(routes));
+ok('삭제 라우트가 있고 authMiddleware + 내부 직원 (사용자 확정 2026-12-23: AE 도 · 결정 527)',
+  /router\.post\('\/reviewers\/delete',\s*authMiddleware,\s*internalMiddleware/.test(routes));
 ok('id 는 UUID 형식 선검사(형식 오류로 22P02 나며 응답이 안 나가는 것 방지)',
   /reviewers\/delete[\s\S]{0,700}?\[0-9a-f\]\{8\}-\[0-9a-f\]\{4\}/.test(routes));
 ok('★ force 없이 부르면 needConfirm 만 반환하고 **DELETE 하지 않는다**',
