@@ -276,6 +276,26 @@
   </div>
 </div>
 <div class="wrap">
+<script id="inapp-wrap-hold">/* ★ 결정 526 — 인앱 브라우저(네이버앱·인스타 등)에서 공고 화면 통째(div.wrap)가 덜컹 밀리던 것(운영 html>body>div.wrap 0.243 × 94건/7일).
+   원인: js/pwa.js(body 맨 끝)의 안내 띠가 DOMContentLoaded 에서 body 첫 자식으로 서는데, 그 전에 이미 그려진 공고 화면이 띠 높이(≈166px)만큼 내려갔다.
+   방법: 띠가 설 사람만(판정 = pwa.js 와 같은 글자 — 드리프트 가드가 대조) 이 칸을 자리 그대로(visibility, js/layout-settle.js) 가렸다가 띠가 선 다음 한 틱 뒤 보인다(같은 DOMContentLoaded 안에서 띠가 먼저 서서 그 사이 그림이 없다).
+   일반 브라우저·카톡(외부로 이동)·설치 앱·틀 안 = 가림 0 · 도우미 없음/판정 예외 = 가림 0 · 2.5초 제한(CSS 안전장치 3초) · 요청 0. */
+(function(){
+  try{
+    if(!window.RhSettle || document.readyState !== 'loading') return;
+    var top = false; try{ top = (window.top === window); }catch(_){ top = false; }
+    if(!top) return;
+    var ua = navigator.userAgent || '';
+    if((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true) return;
+    if(/KAKAOTALK/i.test(ua)) return;
+    var other = /Instagram/i.test(ua) || /FBAN|FBAV|FB_IAB/i.test(ua) || /\bLine\//i.test(ua) || /NAVER\(inapp|NAVER/i.test(ua) || /DaumApps|DaumDevice/i.test(ua) || /\bBAND\//i.test(ua);
+    if(!other) return;
+    var wrap = document.querySelector('div.wrap'); if(!wrap) return;
+    var p = new Promise(function(res){ document.addEventListener('DOMContentLoaded', function(){ setTimeout(res, 0); }); });
+    window.RhSettle.holdUntil(wrap, [p], 2500);
+  }catch(_){ /* 판정이 틀어져도 가리지 않는다(fail-open) */ }
+})();
+</script>
   <div class="hd"><div class="hd-in">
     <a class="hd-back" href="/" onclick="return _campHeaderBack(event)" aria-label="뒤로"><i class="fas fa-arrow-left"></i></a>
     <div class="hd-tt" id="hdTitle">모집공고</div>
