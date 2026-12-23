@@ -59,4 +59,22 @@ t('★ 금지 디자인 없음: ↗ 화살표 · 이니셜 아바타', !/↗/.te
 t('저장: 공유창(Web Share)이 있으면 공유창, 없으면 내려받기', /navigator\.canShare/.test(PD) && /navigator\.share\(/.test(PD) && /a\.download/.test(PD));
 t('올리기: 사진만(형식 거름) · 동시 3장 · 올린 뒤 묶기는 백그라운드(/group)', /image\\\/\/i\.test\(f\.type\)/.test(PB) && /Promise\.all\(\[worker\(\), worker\(\), worker\(\)\]\)/.test(PB) && /call\('POST', '\/group'/.test(PB));
 
+/* ── 결정 525 — 확정 전 N장 · 묶음 버전 ─────────────────────────────────────────── */
+console.log('5) 확정 전 N장 · 버전(결정 525)');
+const CC = R('js/campaign-cards.js');
+ctx.STATE.role = 'admin';
+t('★ 작업보드 칩: 사진 사용이 꺼져 있어도(photoPending 만 있고 photoColumn 없음) 「확정 전 N장」이 보인다 · 칸은 안 생긴다', /확정 전 <b>7<\/b>장/.test(vm.runInContext("_pbBar({photoPending:{unconfirmed:7}})", ctx))
+  && JSON.stringify(ins({ photoPending: { unconfirmed: 7 }, statusCols: { submit: '리뷰' } })) === JSON.stringify(['리뷰', '메모']));
+t('칩: 0 이거나 키가 없으면 그리지 않는다 · 업체 화면에는 없다 · 사진 부족 칩과 함께 그려진다', vm.runInContext("_pbBar({photoPending:{unconfirmed:0}})", ctx) === '' && vm.runInContext("_pbBar({})", ctx) === ''
+  && (ctx.STATE.role = 'advertiser', vm.runInContext("_pbBar({photoPending:{unconfirmed:3}})", ctx) === '') && (ctx.STATE.role = 'admin', /확정 전 <b>2<\/b>장/.test(vm.runInContext("_pbBar({photoPending:{unconfirmed:2},photoColumn:{shortage:4}})", ctx)) && /사진 부족 <b>4<\/b>명/.test(vm.runInContext("_pbBar({photoPending:{unconfirmed:2},photoColumn:{shortage:4}})", ctx))));
+const ccGrab = (() => { const i = CC.indexOf('function _photoChip('); assert(i > 0, '_photoChip'); let d = 0; for (let k = CC.indexOf('{', i); ; k++) { if (CC[k] === '{') d++; else if (CC[k] === '}') { d--; if (!d) return CC.slice(i, k + 1); } } })();
+const cctx = { _esc: s => String(s) }; vm.createContext(cctx); vm.runInContext(ccGrab, cctx);
+t('★ 공고 카드: photoUnconfirmed 가 있을 때만 「확정 전 N장」 줄이 생기고 관리자 카드에만 꽂혀 있다', /확정 전 <b>5<\/b>장/.test(vm.runInContext('_photoChip({photoUnconfirmed:5})', cctx)) && vm.runInContext('_photoChip({})', cctx) === '' && vm.runInContext('_photoChip({photoUnconfirmed:0})', cctx) === ''
+  && /\$\{_pauseChip\(c\)\}\s*\$\{_photoChip\(c\)\}\s*\$\{gauge\}/.test(CC) && !/_photoChip\(c\)/.test(CC.slice(0, CC.indexOf('function _adminSpec'))
+    .replace(/function _photoChip[\s\S]*?\n  \}\n/, '')));
+t('★ 새 표시에 금지 디자인 없음(↗ · 이니셜 아바타) — 알림 발송도 없다', !/↗/.test(ccGrab) && !/avatar|initial/i.test(ccGrab) && !/알림톡|sms|solapi/i.test(ccGrab));
+t('★ 직원 묶음 창: 고치기(옮기기·지우기·합치기·확정 둘)가 서버가 준 version 을 함께 보낸다 · 없으면 보내지 않는다(옛 서버)', (PB.match(/version: ver\(\)/g) || []).length === 5 && /var ver = function \(\) \{ return W && W\.data && W\.data\.version != null \? W\.data\.version : undefined; \}/.test(PB));
+t('★ 409(다른 곳에서 먼저 바뀜)이면 문구 + [새로 불러오기] 단추 · 단추는 다시 읽기만 한다', /errCode === 'version_conflict'/.test(PB) && /data-pba=\\?"reload\\?"[^;]{0,60}새로 불러오기/.test(PB) && /if \(a === 'reload'\) return refresh\(\);/.test(PB));
+t('올리기만으로는 사진 사용이 켜지지 않는다는 주석으로 갱신(첫 묶음 확정 때 켜진다)', !/처음 올리면 서버가 자동으로 켠다/.test(PB) && /첫 묶음이 확정되면 서버가 자동으로 켠다/.test(PB));
+
 console.log(`\n✅ photoBundleFront — ${pass} 케이스 통과`);

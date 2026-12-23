@@ -4497,10 +4497,10 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
   }
   /* ★ 결정 511 — 포토사진 분배: 「포토사진」 칸 + 「사진 부족/미배정」 칩(내부 화면만 · 읽기 전용 · 시트에 쓰지 않는다).
      사진 사용이 꺼진 작업·스위치 꺼짐·판정 실패 = null → 칸·칩을 싣지 않는다(종전 표 · 응답 바이트 불변). 조회는 한 번에 묶어(N+1 금지). */
-  let photoSt = null;
+  let photoSt = null, photoUnconfirmed = 0;
   if (showEdits && !archived) {
-    try { const _ps = await require('./photoBundle.service').tabStatus(null, sheetId, tabName); if (_ps && _ps.enabled) photoSt = _ps; }
-    catch (_) { photoSt = null; }
+    try { const _ps = await require('./photoBundle.service').tabStatus(null, sheetId, tabName); if (_ps && _ps.enabled) photoSt = _ps; photoUnconfirmed = Number(_ps && _ps.unconfirmed) || 0; }   // 결정 525 — 「확정 전 N장」(사진 사용이 아직 꺼져 있어도 센다)
+    catch (_) { photoSt = null; photoUnconfirmed = 0; }
   }
   /* ★ 결정 522 — 블로그 「포스팅 점검」 칸: 가이드가 있는 블로그 공고의 작업이거나 점검 결과가 있는 줄이 있을 때만(내부 화면 · 읽기 전용 · 시트에 쓰지 않는다).
      그 밖(가이드 없는 공고 · 블로그 아님 · 조회 실패)은 null → 칸·칩을 싣지 않는다(종전 표 · 응답 바이트 불변). 광고주 응답엔 없다. */
@@ -4902,6 +4902,8 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
     /* 결정 503 — 영수증·예약 작업표 「리뷰링크」 칸(내부 응답에만 · 업체 응답엔 없다). 값은 줄마다 reviewLink. 조회 실패 = unavailable(칸은 서고 값만 빈다). */
     if (reviewLinks) res.reviewLinkColumn = { key: '__reviewLink', label: '리뷰링크', ...(reviewLinks.unavailable ? { unavailable: true } : {}) };
     /* 결정 511 — 포토사진 칸(내부 응답에만 · 사진을 쓰는 일반 리뷰 작업에만) + 알림 칩 숫자(사진 부족 N명 · 사진 미배정 N명). */
+    /* 결정 525 — 「확정 전 N장」 칩 재료(0 이면 키 없음 = 종전 응답). 「포토사진」 칸은 만들지 않는다 — 칸은 사진 사용이 켜진 작업에만. */
+    if (photoUnconfirmed > 0) res.photoPending = { unconfirmed: photoUnconfirmed };
     if (photoSt) res.photoColumn = { key: '__photo', label: '포토사진', waiting: photoSt.counts.waiting, shortage: photoSt.counts.shortage, unassigned: photoSt.counts.unassigned, useRejected: photoSt.counts.useRejected || 0, useReview: photoSt.counts.useReview || 0 };
     /* 결정 522 — 블로그 「포스팅 점검」 칸(내부 응답에만) + 알림 칩 숫자(확인 전 보류 N건). 판정 = blogPostCheck.isHold 한 곳이 만든 view.hold 의 개수일 뿐. */
     if (blogChk) {

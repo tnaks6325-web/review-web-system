@@ -10082,7 +10082,12 @@ function _pbCls(r){const s=r&&r.photoState;return !s?'':s.state==='assigned'?(s.
 function _pbCellHtml(r){const t=_pbText(r);return t?`<span class="gpb ${_pbCls(r)}">${esc(t)}</span>`:'';}
 function _pbInsertCol(cols,wd){if(STATE.role==='advertiser'||!(wd&&wd.photoColumn))return cols;const sub=wd.statusCols&&wd.statusCols.submit?String(wd.statusCols.submit).trim():'';const at=sub?cols.findIndex(c=>c.kind==='col'&&String(c.key||'').trim()===sub):-1;cols.splice(at>=0?at+1:cols.length,0,{key:_PHOTO_COL,kind:'photo'});return cols;}
 /* 표 위 알림 칩 — 서버가 센 숫자(0·없음 = 그리지 않는다). 막지 않고 보여 주기만 한다(리뷰어는 기한이 지나면 텍스트 리뷰로 낼 수 있다). */
-function _pbBar(wd){const pc=wd&&wd.photoColumn;if(!pc||STATE.role==='advertiser')return '';const a=Number(pc.shortage)||0,b=Number(pc.unassigned)||0;let h='';
+function _pbBar(wd){if(STATE.role==='advertiser')return '';const pc=wd&&wd.photoColumn,pp=wd&&wd.photoPending;if(!pc&&!pp)return '';let h='';
+  /* 결정 525 — 「확정 전 N장」: 올렸지만 아직 확정된 묶음에 못 든 사진(사진 사용이 켜지기 전에도 센다 · 0 이면 그리지 않는다 · 알림은 보내지 않는다) */
+  const u=Number(pp&&pp.unconfirmed)||0;
+  if(u>0)h+=`<span class="gsmsg show gpbmsg" title="${esc('업체 사진이 올라와 있지만 아직 확정된 묶음에 들어가지 않은 장수입니다. 공고 수정 창의 [사진 추가 · 묶음 확인]에서 묶음을 확정해야 리뷰어에게 나갑니다.')}">확정 전 <b>${u}</b>장</span>`;
+  if(!pc)return h;
+  const a=Number(pc.shortage)||0,b=Number(pc.unassigned)||0;
   if(a>0)h+=`<span class="gsmsg show gpbmsg" title="${esc('리뷰를 쓸 차례인데 나눠 줄 남은 사진 묶음이 없어 「사진 준비 중」으로 기다리는 리뷰어 수입니다. 사진을 더 올려 확정하면 기다린 순서대로 바로 나갑니다.')}">사진 부족 <b>${a}</b>명</span>`;
   if(b>0)h+=`<span class="gsmsg show gpbmsg bad" title="${esc('첨부기한이 지나 텍스트 자율리뷰로 자동 전환된 리뷰어 수입니다(이미 받은 사진은 그대로, 늦게 확정된 사진은 이 줄에 나가지 않습니다).')}">텍스트 전환 <b>${b}</b>명</span>`;
   const c=Number(pc.useRejected)||0,d=Number(pc.useReview)||0;   // 결정 516 — 받은 사진 사용 확인(막지 않고 보여 주기만 · 처리는 검수 카드에서)
@@ -24044,7 +24049,7 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
      /api/reviewer/* 에 도달 자체가 불가능 → /api/trackb/settings/* 프록시). -->
 <script>window.ADMIN_SETTINGS_API = '/api/trackb/settings';</script>
 <script src="/js/admin-settings.js?v=20261216-gatename"></script>
-<script src="js/campaign-cards.js?v=20261222-blogpilot"></script>
+<script src="js/campaign-cards.js?v=20261223-photounc"></script>
 <!-- 공고별 참여 리뷰어 관리(블랙리스트 건별, 091) — 공유 모달(admin.html 과 한 벌) -->
 <script src="js/campaign-reviewer-gate.js?v=20261222-gatesearch"></script>
 <!-- 날짜별 모집인원 조절 + 차수(095) — 카드 [📅 인원] 버튼이 여는 공유 모달(admin.html 과 한 벌) -->
@@ -24069,7 +24074,7 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
 <script src="js/masked-text.js?v=20261208-mask"></script>
 <script src="js/manual-order.js?v=20261209-failtext"></script>
 <script src="js/index-recruit.js?v=20261223-blogguide"></script>
-<script src="js/photo-bundles.js?v=20261221-photobundle"></script>
+<script src="js/photo-bundles.js?v=20261223-photounc"></script>
 <script src="js/recruit-shop-import.js?v=20261207-macblue"></script>  <!-- 결정 277: 상품 카드 「쇼핑몰에서 가져오기」 -->
 <script>
 /* index-recruit.js 가 admin.html 전역으로 기대하는 6개를 리뷰웹시스템[3버전] 것으로 잇는다.

@@ -84,13 +84,8 @@ function _genOrderId() {
   return 'wo_' + crypto.randomBytes(6).toString('hex');
 }
 
-function _intakeKeyMatches(received, expected) {
-  const actual = Buffer.from(String(received || ''));
-  const configured = Buffer.from(String(expected || ''));
-  return actual.length === configured.length
-    && actual.length > 0
-    && crypto.timingSafeEqual(actual, configured);
-}
+// 열쇠 비교는 공용 util 한 곳(결정 525 — 포토 인트라넷 입구와 같은 함수 · 동작 불변)
+const _intakeKeyMatches = require('../utils/intakeKey').intakeKeyMatches;
 
 // 상태 전이 단일 소스 (서버에서만 검증)
 const ORDER_TRANSITIONS = {

@@ -535,6 +535,12 @@
     if (!_soldoutPaused(c)) return '';
     return `<div class="ppausechip" style="font-size:.68rem;font-weight:700;color:#B45309;background:#FEF3C7;border-radius:7px;padding:4px 8px;margin-top:6px;display:inline-block">품절로 잠시 멈춤</div>`;
   }
+  // ★ 결정 525 — 포토사진 「확정 전 N장」: 올렸지만 아직 확정된 묶음에 못 든 사진(서버가 센 photoUnconfirmed · 0 이면 키가 없어 줄도 없다 · 관리자 카드만).
+  function _photoChip(c) {
+    const n = Number(c && c.photoUnconfirmed) || 0;
+    if (!(n > 0)) return '';
+    return `<div class="pphotochip" title="${_esc('업체 사진이 올라와 있지만 아직 확정된 묶음에 들어가지 않았습니다. [⋯] 또는 수정 창의 [사진 추가 · 묶음 확인]에서 묶음을 확정해야 리뷰어에게 나갑니다.')}" style="font-size:.68rem;font-weight:700;color:#B45309;background:#FEF3C7;border-radius:7px;padding:4px 8px;margin-top:6px;display:inline-block">확정 전 <b>${n}</b>장</div>`;
+  }
   // 카드 옵션 요약 칩(061 2단계): 옵션 N종 + 마감/임박 힌트. 상세는 campaign.html에서 옵션별 잔여 표시.
   function _optChip(c) {
     const opts = (c && c.options) || [];
@@ -1182,6 +1188,7 @@
           <div class="pt-sodrow" style="margin:-2px 0 4px;line-height:1.3">${sodHtml}</div>` : ''}
           <div class="pmeta">${timeTxt ? `<span>${timeIcon} ${_esc(timeTxt)}</span>` : ''}<span class="pt-live">${isBlogCard ? '승인제' : '바로참여'}</span>${fee ? `<span class="pt-fee">💰 ${_esc(fee)}${_bfbAlpha(c, admin, fee)}</span>` : ''}</div>
           ${_pauseChip(c)}
+          ${_photoChip(c)}
           ${gauge}
           ${_roundsLine(c)}
           ${_adminSpec(c)}
