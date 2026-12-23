@@ -51,7 +51,8 @@ async function linkContractToSourceOrder(pool, args = {}) {
        WHERE id = $1 RETURNING *`,
       [cur.id, salesId, quoteId, contractNumber, _s(adv.id), _s(adv.name), _s(adv.contact), _s(adv.businessNumber)]);
     const link = await ensureSettlementLinkForWorkOrder(client, {
-      sheetId: cur.linked_tab_sheet_id, tabName: cur.linked_tab_name, salesId, quoteId, contractNumber,
+      // ★ 요청값이 아니라 **저장된** 값 — 오더에 원래 있던 견적·계약번호가 정산 연결에서만 비지 않게
+      sheetId: cur.linked_tab_sheet_id, tabName: cur.linked_tab_name, salesId, quoteId: saved[0].quote_id, contractNumber: saved[0].contract_number,
       prevSalesId: '', reason: 'contract_link',
     });
     if (link === 'kept_existing') throw new LinkStop(409, 'tab_has_contract', '리뷰웹 작업보드에 이미 다른 계약이 이어져 있습니다. 작업보드의 [계약 매칭]에서 확인해 주세요.');

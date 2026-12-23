@@ -3590,8 +3590,11 @@ _handlers.orderAdminAccept = async (req, res, next) => {
     //   ★ fail-soft: 실패해도 접수는 성공(계약은 나중에 화면에서 매칭할 수 있다).
     //   ★★ 규칙(없으면 만듦 · 같으면 빈칸만 채움 · 남의 연결은 안 덮음)은 서비스 한 곳 — 후속 계약 매칭(intake 수정)도 같은 함수를 쓴다(결정 489).
     //      계약 미첨부 오더는 null(종전 동작 — 자동 연결 안 함).
+    //   ★★ 계약은 처음 읽은 o 가 아니라 **탭을 적은 그 UPDATE 가 돌려준 행**에서 읽는다(결정 524) — 접수하는 사이 「계약만 잇기」가 끝나면
+    //      그쪽은 탭이 없어 pending, 여기는 옛 빈 계약을 봐서 둘 다 성공인데 정산 연결만 빠졌다. 같은 행 잠금을 지나므로 둘 중 하나는 반드시 상대를 본다.
+    const linkedOrder = upd[0] || o;
     const settlementLinked = await ensureSettlementLinkForWorkOrder(pool, {
-      sheetId, tabName, salesId: o.sales_id, quoteId: o.quote_id, contractNumber: o.contract_number, reason: 'accept',
+      sheetId, tabName, salesId: linkedOrder.sales_id, quoteId: linkedOrder.quote_id, contractNumber: linkedOrder.contract_number, reason: 'accept',
     });
 
     // 8c) 업체 소유 자동 지정 — 리뷰오더에서 고른 광고주(원본 연결된 업체)를 이 작업의 소유로 둔다.

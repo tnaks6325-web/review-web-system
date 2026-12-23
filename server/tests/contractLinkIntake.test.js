@@ -93,6 +93,11 @@ async function t(name, fn) {
     const w = await world({ intranet_advertiser_name: '원래업체' }); await w.call();
     assert.strictEqual((await w.order()).intranet_advertiser_name, '원래업체');
   });
+  await t('오더에 이미 있던 견적·계약번호는 정산 연결에도 같은 값으로 들어간다(요청에 없어도 비우지 않는다)', async () => {
+    const w = await world({ quote_id: 'q-OLD', contract_number: 'C-OLD' }), res = await w.call({ sales_id: 'sale-A' });
+    assert.strictEqual(res.statusCode, 200);
+    assert.deepStrictEqual((await w.links()).map(l => [l.sales_id, l.quote_id, l.contract_number]), [['sale-A', 'q-OLD', 'C-OLD']]);
+  });
   await t('접수 전(작업보드 없음)이면 오더 칸만 채우고 pending', async () => {
     const w = await world({ linked_tab_sheet_id: '', linked_tab_name: '' }), res = await w.call();
     assert.strictEqual(res.statusCode, 200); assert.strictEqual(res.body.settlement_link, 'pending');
