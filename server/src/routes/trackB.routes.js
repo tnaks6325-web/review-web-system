@@ -504,41 +504,41 @@ router.post('/identity-cards/rebind', authMiddleware, adminOrMasterMiddleware, a
     res.json(await require('../services/reviewerOrderIdentity.service').rebindLegacySubHashes({ dryRun: false }));
   } catch (err) { next(err); }
 });
-// 조각 4(결정 179): 등록리뷰어DB 명의 합치기 — 전부 adminOrMaster(등록리뷰어DB 와 같은 게이트).
+// 조각 4(결정 179): 등록리뷰어DB 명의 합치기 — 전부 internalMiddleware(등록리뷰어DB 와 같은 게이트 · 결정 527).
 const identityMerge = require('../services/reviewerIdentityMerge.service');
 function _imFail(res, err, next) {
   if (err && err.code === '42P01') return res.json({ ok: false, code: 'not_ready', error: '명의 합치기 표(migration 167)가 아직 적용되지 않았습니다.' });
   if (err instanceof identityMerge.IdentityMergeError) return res.status(err.status || 400).json({ ok: false, code: err.code, error: err.message });
   return next(err);
 }
-router.get('/identity-cards/merge-counts', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.get('/identity-cards/merge-counts', authMiddleware, internalMiddleware, async (req, res, next) => {
   try { res.json(await identityMerge.counts()); } catch (err) { _imFail(res, err, next); }
 });
-router.get('/identity-cards/duplicates', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.get('/identity-cards/duplicates', authMiddleware, internalMiddleware, async (req, res, next) => {
   try { res.json(await identityMerge.listDuplicateGroups({ limit: req.query.limit, offset: req.query.offset })); } catch (err) { _imFail(res, err, next); }
 });
-router.get('/identity-cards/shared-phones', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.get('/identity-cards/shared-phones', authMiddleware, internalMiddleware, async (req, res, next) => {
   try { res.json(await identityMerge.listSharedPhones({ limit: req.query.limit, offset: req.query.offset })); } catch (err) { _imFail(res, err, next); }
 });
-router.get('/identity-cards/decisions', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.get('/identity-cards/decisions', authMiddleware, internalMiddleware, async (req, res, next) => {
   try { res.json(await identityMerge.listDecisions({ limit: req.query.limit })); } catch (err) { _imFail(res, err, next); }
 });
-router.post('/identity-cards/merge', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/identity-cards/merge', authMiddleware, internalMiddleware, async (req, res, next) => {
   const b = req.body || {};
   try { res.json(await identityMerge.mergeGroup({ ownerId: b.ownerId, nameKey: b.nameKey, groupKey: b.groupKey, keepCardId: b.keepCardId, by: _by(req) })); }
   catch (err) { _imFail(res, err, next); }
 });
-router.post('/identity-cards/keep-separate', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/identity-cards/keep-separate', authMiddleware, internalMiddleware, async (req, res, next) => {
   const b = req.body || {};
   try { res.json(await identityMerge.keepSeparate({ ownerId: b.ownerId, nameKey: b.nameKey, groupKey: b.groupKey, memo: b.memo, by: _by(req) })); }
   catch (err) { _imFail(res, err, next); }
 });
-router.post('/identity-cards/shared-phone-ok', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/identity-cards/shared-phone-ok', authMiddleware, internalMiddleware, async (req, res, next) => {
   const b = req.body || {};
   try { res.json(await identityMerge.confirmSharedPhone({ phone8: b.phone8, groupKey: b.groupKey, memo: b.memo, by: _by(req) })); }
   catch (err) { _imFail(res, err, next); }
 });
-router.post('/identity-cards/decision-undo', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/identity-cards/decision-undo', authMiddleware, internalMiddleware, async (req, res, next) => {
   const b = req.body || {};
   try { res.json(await identityMerge.undoDecision({ decisionId: b.decisionId, by: _by(req) })); } catch (err) { _imFail(res, err, next); }
 });
@@ -3485,14 +3485,14 @@ router.post('/error-logs/resolve', authMiddleware, adminOrMasterMiddleware, (req
 /* ══════════════════════════════════════════════════════════════
    등록리뷰어DB — 리뷰웹시스템[3버전] 상단탭
 
-   ★ **master/admin 전용**(`adminOrMasterMiddleware`). AE(staff)·광고주는 못 본다.
-     AE는 "담당 업체 탭"으로만 스코프되는데 리뷰어DB는 담당과 무관한 전사 개인정보라,
-     여기만 전체 공개하면 그 스코프 원칙이 깨진다(사용자 확정).
+   ★ **내부 직원 모두**(`internalMiddleware` — master/admin/staff). 광고주는 못 본다.
+     종전에는 관리자 전용이었다. 주민번호 조회·삭제·번호 변경까지 AE 에게 여는 것을 알리고
+     사용자가 「관리자와 똑같이」로 확정했다(결정 527 · 2026-12-23). 누가 했는지는 로그의 _by 로 남는다.
    ★ Track B 라우트에 두는 이유: 리뷰웹시스템[3버전]은 `/api/trackb/*` 하고만 통신하고,
      인트라넷 SSO 토큰(`via:'intranet'`)도 authMiddleware가 그 경로로만 격리한다.
      기존 `/api/reviewer/list`는 전 행을 한 번에 반환(검색·페이지 없음)이라 그대로 쓸 수 없다.
    ══════════════════════════════════════════════════════════════ */
-router.get('/reviewers', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.get('/reviewers', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const q = String(req.query.q || '').trim();
     const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
@@ -3644,7 +3644,7 @@ function _reviewerIdentityError(res, err, next) {
   return next(err);
 }
 
-router.get('/reviewers/identity-codes/dry-run', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.get('/reviewers/identity-codes/dry-run', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const identitySvc = require('../services/reviewerIdentity.service');
     const out = await identitySvc.previewBootstrap();
@@ -3652,14 +3652,14 @@ router.get('/reviewers/identity-codes/dry-run', authMiddleware, adminOrMasterMid
   } catch (err) { _reviewerIdentityError(res, err, next); }
 });
 
-router.get('/reviewers/identity-codes/:id', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.get('/reviewers/identity-codes/:id', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const identitySvc = require('../services/reviewerIdentity.service');
     res.json({ ok: true, ...(await identitySvc.listForOwner(String(req.params.id || '').trim())) });
   } catch (err) { _reviewerIdentityError(res, err, next); }
 });
 
-router.post('/reviewers/identity-codes/:id/bootstrap', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/reviewers/identity-codes/:id/bootstrap', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const reviewerId = String(req.params.id || '').trim();
     const identitySvc = require('../services/reviewerIdentity.service');
@@ -3673,7 +3673,7 @@ router.post('/reviewers/identity-codes/:id/bootstrap', authMiddleware, adminOrMa
 
 // 코드가 있는 참여자만 이름·번호를 바꿀 수 있다. 최초 호출은 읽기 전용 미리보기이고,
 // 실제 쓰기는 명시 confirm + 서버 환경승인 둘 다 필요하다.
-router.post('/reviewers/identity-codes/:id/change', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/reviewers/identity-codes/:id/change', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const identitySvc = require('../services/reviewerIdentity.service');
     const reviewerId = String(req.params.id || '').trim();
@@ -3689,9 +3689,9 @@ router.post('/reviewers/identity-codes/:id/change', authMiddleware, adminOrMaste
   } catch (err) { _reviewerIdentityError(res, err, next); }
 });
 
-/* 리뷰어 홈 바로가기 — 관리자만 발급할 수 있는, 해당 탭 한정의 짧은 로그인 교환권.
+/* 리뷰어 홈 바로가기 — 내부 직원만 발급할 수 있는, 해당 탭 한정의 짧은 로그인 교환권.
    URL에 이름/번호를 그대로 싣거나 관리자 브라우저의 localStorage를 바꾸지 않는다. */
-router.post('/reviewers/home-link', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/reviewers/home-link', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const id = String((req.body && req.body.id) || '').trim();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
@@ -3699,7 +3699,7 @@ router.post('/reviewers/home-link', authMiddleware, adminOrMasterMiddleware, asy
     }
     // 관리자용 "홈 열기"는 참여 가능 여부와 별개로 **등록된 리뷰어**를 관찰하는 기능이다.
     // status는 구형 데이터에 여러 표현(NULL/활성/기타)이 섞여 있어 로그인 가능 여부 판정에 쓰지 않는다.
-    // 발급 권한은 adminOrMaster, 교환 시에도 등록 레코드를 다시 확인하므로 임의 계정 발급은 불가하다.
+    // 발급 권한은 내부 직원, 교환 시에도 등록 레코드를 다시 확인하므로 임의 계정 발급은 불가하다.
     const { rows } = await pool.query(
       `SELECT name, phone8 FROM reviewers WHERE id = $1 LIMIT 1`, [id]
     );
@@ -3715,15 +3715,14 @@ router.post('/reviewers/home-link', authMiddleware, adminOrMasterMiddleware, asy
   } catch (err) { next(err); }
 });
 
-/* ══ 이용 현황(결정 527) — 조회 전용 · 내부 직원 모두(광고주 403). 계좌번호는 관리자 응답에만 들어간다 ══ */
+/* ══ 이용 현황(결정 527) — 조회 전용 · 내부 직원 모두(광고주 403) ══ */
 router.get('/usage-dashboard', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
-    const admin = ['admin', 'master'].includes(_role(req));
-    res.json({ ok: true, ...(await require('../services/usageDashboard.service').view({ admin })) });
+    res.json({ ok: true, ...(await require('../services/usageDashboard.service').view()) });
   } catch (err) { next(err); }
 });
 
-/* ══ 계좌 차단(결정 523) — 계좌번호 전체를 다루므로 등록리뷰어DB·입금관리와 같은 권한(admin/master) ══ */
+/* ══ 계좌 차단(결정 523) — 등록리뷰어DB 와 같은 권한(내부 직원 · 결정 527). 입금 보류를 푸는 holds·decide 만 입금관리와 같은 admin/master ══ */
 const _acctBlock = () => require('../services/accountBlock.service');
 const _acctBlockRoute = fn => async (req, res, next) => {
   try { res.json({ ok: true, ...(await fn(req)) }); }
@@ -3732,17 +3731,17 @@ const _acctBlockRoute = fn => async (req, res, next) => {
     next(err);
   }
 };
-router.get('/account-blocks', authMiddleware, adminOrMasterMiddleware, _acctBlockRoute(async () => ({ items: await _acctBlock().list() })));
-router.get('/account-blocks/lookup', authMiddleware, adminOrMasterMiddleware, _acctBlockRoute(req => _acctBlock().lookup(req.query.q)));
-router.get('/account-blocks/one', authMiddleware, adminOrMasterMiddleware, _acctBlockRoute(async req => ({ item: await _acctBlock().one(req.query.account) })));
+router.get('/account-blocks', authMiddleware, internalMiddleware, _acctBlockRoute(async () => ({ items: await _acctBlock().list() })));
+router.get('/account-blocks/lookup', authMiddleware, internalMiddleware, _acctBlockRoute(req => _acctBlock().lookup(req.query.q)));
+router.get('/account-blocks/one', authMiddleware, internalMiddleware, _acctBlockRoute(async req => ({ item: await _acctBlock().one(req.query.account) })));
 router.get('/account-blocks/holds', authMiddleware, adminOrMasterMiddleware, _acctBlockRoute(async () => ({ items: await _acctBlock().listHolds() })));
-router.post('/account-blocks', authMiddleware, adminOrMasterMiddleware, _acctBlockRoute(async req => {
+router.post('/account-blocks', authMiddleware, internalMiddleware, _acctBlockRoute(async req => {
   const b = req.body || {};
   const item = await _acctBlock().save({ account: b.account, reason: b.reason, allow: b.allow, by: _by(req) });
   logger.info(`[account-blocks] ${_by(req)} — 저장 …${item.account.slice(-4)}`);
   return { item };
 }));
-router.post('/account-blocks/release', authMiddleware, adminOrMasterMiddleware, _acctBlockRoute(async req => {
+router.post('/account-blocks/release', authMiddleware, internalMiddleware, _acctBlockRoute(async req => {
   const out = await _acctBlock().release({ account: (req.body || {}).account, by: _by(req) });
   logger.info(`[account-blocks] ${_by(req)} — 해제(보류 ${out.released}건)`);
   return out;
@@ -3757,7 +3756,7 @@ router.post('/account-blocks/decide', authMiddleware, adminOrMasterMiddleware, _
    ★ 해제 = 다시 참여 가능(2026-10-01 사용자 확정) — 공고별 참여 불가까지 서비스가 함께 푼다.
    기존 blacklist 테이블 재사용 · 효력 = 공고별 [🚫 리뷰어] 팝업 상단 자동 표시(Q1=B —
    전 공고 자동 차단은 여전히 CAMPAIGN_REVIEWER_GATE_GLOBAL=1 옵트인 뒤에만). */
-router.post('/reviewers/blacklist', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/reviewers/blacklist', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const { setGlobalBlacklist } = require('../services/reviewerGate.service');
     const b = req.body || {};
@@ -3775,7 +3774,7 @@ router.post('/reviewers/blacklist', authMiddleware, adminOrMasterMiddleware, asy
    정지하면 reviewers.status = '정지' → 로그인(448)뿐 아니라 참여·구매양식·리뷰 제출 입구가 **즉시** 막는다(로그인표가 유효해도).
    실행부 = reviewerSuspension.service.setReviewerSuspended(사유 필수 · 이전 값 보관 · 해제하면 복원 · 탈퇴 행 409 · 멱등).
    마이그레이션 233 전 = 200 {ok:false, code:'not_ready'}(reviewers/phone 과 같은 방식). 권한 = 블랙리스트와 같은 adminOrMaster. */
-router.post('/reviewers/status', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/reviewers/status', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const { setReviewerSuspended } = require('../services/reviewerSuspension.service');
     const b = req.body || {};
@@ -3785,7 +3784,7 @@ router.post('/reviewers/status', authMiddleware, adminOrMasterMiddleware, async 
 });
 
 // 관리자 메모만 수정(사용자 확정: 다른 필드는 조회 전용 — 정산·신원 필드를 여기서 고치지 않는다)
-router.post('/reviewers/memo', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/reviewers/memo', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const id = String((req.body && req.body.id) || '').trim();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
@@ -3798,14 +3797,14 @@ router.post('/reviewers/memo', authMiddleware, adminOrMasterMiddleware, async (r
   } catch (err) { next(err); }
 });
 
-/* 로그인 번호 변경(승격 방식) — master/admin. 판정·실행은 reviewerPhoneChange.service 단일 출처.
+/* 로그인 번호 변경(승격 방식) — 내부 직원(결정 527). 판정·실행은 reviewerPhoneChange.service 단일 출처.
    ★ 2단: confirm 없이 부르면 **쓰기 0**으로 차단 사유(blockers)와 영향 건수만 돌려준다(needConfirm).
    ★ blockers 가 있으면 confirm 이어도 409 로 거부 — 전부 "그대로 두면 데이터가 어긋나는" 조건이라
      force 우회를 두지 않는다(유효 홀드는 10~15분 뒤 저절로 풀린다).
    ★ 리뷰어 화면(무인증 /api/reviewer/profile)에 두지 않는 이유: 그 경로는 이름+뒤8자리가 전부이고
      서버가 `WHERE phone8 = $1` 만 보므로, 번호 변경을 열면 뒤 8자리만 아는 제3자가 남의 계정을
-     자기 번호로 가져갈 수 있다(주민번호·계좌·리뷰비까지). 그래서 관리자 전용이다. */
-router.post('/reviewers/phone', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+     자기 번호로 가져갈 수 있다(주민번호·계좌·리뷰비까지). 그래서 직원 로그인 뒤에만 둔다. */
+router.post('/reviewers/phone', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const svc = require('../services/reviewerPhoneChange.service');
     const b = req.body || {};
@@ -3840,7 +3839,7 @@ router.post('/reviewers/phone', authMiddleware, adminOrMasterMiddleware, async (
      (프론트가 그 숫자를 보여주고 다시 묻는다). 이력이 0이면 그 자리에서 바로 지운다.
    ★ 집계는 **fail-soft** — 옛 배포·테이블 부재로 카운트 쿼리가 실패해도 삭제 기능 자체가 죽지 않게
      하되, 세지 못한 사실을 `countsPartial` 로 알린다(0건으로 조용히 속이지 않는다). */
-router.post('/reviewers/delete', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/reviewers/delete', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const id = String((req.body && req.body.id) || '').trim();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {

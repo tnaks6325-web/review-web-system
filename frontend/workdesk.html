@@ -4042,6 +4042,7 @@ function renderShell(){
         <button class="navb" data-v="ownership" onclick="switchView('ownership')">업체관리</button>
         <button class="navb" data-v="inspect" onclick="switchView('inspect')">리뷰검수<span id="riNavBadge"></span></button>
         <button class="navb" data-v="logs" onclick="switchView('logs')">로그<span id="lgNavBadge"></span></button>
+        <button class="navb" data-v="reviewers" onclick="switchView('reviewers')">등록리뷰어DB</button>
         <button class="navb" data-v="guides" onclick="switchView('guides')">업무가이드</button>
         <button class="navb" data-v="settings" onclick="switchView('settings')">설정</button></nav>`:''}
       <span class="sp"></span>
@@ -14449,10 +14450,10 @@ async function _edRemove(id,name){
 }
 
 /* ══════════════════════════════════════════════════════════════
-   등록리뷰어DB (상단탭) — master/admin 전용
+   등록리뷰어DB (상단탭) — 내부 직원 모두(결정 527 · 광고주 제외)
 
-   서버가 `GET /api/trackb/reviewers` 를 adminOrMaster 로 막고 있고, nav 버튼도
-   관리자에게만 렌더한다(AE·광고주는 버튼도 요청도 도달 못 함).
+   서버가 `GET /api/trackb/reviewers` 를 내부 직원에게만 열고, nav 버튼도
+   관리자·AE 에게 렌더한다(광고주는 버튼도 요청도 도달 못 함).
    ★ 주민번호·계좌까지 표에 그대로 보인다(사용자 확정) — 화면공유·스크린샷 주의 문구를
      상단에 상시 노출한다. 수정은 **관리자 메모만**(정산·신원 필드는 조회 전용).
    ★ 리뷰어 수가 수만 건일 수 있어 서버 페이지네이션 + 서버 검색을 쓴다
@@ -14499,7 +14500,7 @@ async function renderCsView(){
 /* ══════════════════════════════════════════════════════════════
    💸 입금관리 — 리뷰비 입금 자동화 M1
      오늘 입금할 건 추출 → 은행별 자동분류 → 다건이체 서식 다운로드 → 회차(잠금) 기록
-   ★ master/admin 전용(계좌번호 전체가 화면에 뜬다 — 등록리뷰어DB와 같은 규율).
+   ★ master/admin 전용(돈을 보내는 화면 — 등록리뷰어DB 는 결정 527 로 AE 에게도 열렸지만 여기는 그대로).
    ★ 다운로드하는 순간 그 건들은 잠긴다. 풀리는 경로는 [회차 취소] 하나뿐(M2에서 실패 판정 추가).
    ══════════════════════════════════════════════════════════════ */
 const PAY_ISSUE_LABEL = {
@@ -18294,6 +18295,7 @@ function _hmMenus(){
     {v:'campaigns', ic:'📢', nm:'모집공고',     ds:'발행 · 관제'},
     {v:'workdesk',  ic:'🗂', nm:'작업보드',     ds:'작업별 시트 그리드'},
     {v:'overview',  ic:'📡', nm:'관측',         ds:'Track B 전환 현황'},
+    {v:'usage',     ic:'📊', nm:'이용 현황',    ds:'참여 쏠림 · 마감 속도'},
     ...(isAdmin?[
       {v:'payment',   ic:'💸', nm:'입금관리',     ds:'리뷰비 대량이체'},
     ]:[]),
@@ -18301,9 +18303,7 @@ function _hmMenus(){
     {v:'ownership', ic:'🏢', nm:'업체관리',     ds:'소유 · 정산 연결'},
     {v:'inspect',   ic:'🔍', nm:'리뷰검수',     ds:'의심 · 불량 판정',   bd:'hmRiBadge'},
     {v:'logs',      ic:'🧾', nm:'로그',         ds:'비정상 · 오류',      bd:'hmLgBadge'},
-    ...(isAdmin?[
-      {v:'reviewers', ic:'👥', nm:'등록리뷰어DB', ds:'전사 리뷰어 조회'},
-    ]:[]),
+    {v:'reviewers', ic:'👥', nm:'등록리뷰어DB', ds:'전사 리뷰어 조회'},
     {v:'guides',    ic:'📚', nm:'업무가이드',   ds:'직원 안내서'},
     {v:'settings',  ic:'⚙️', nm:'설정',         ds:'닉네임 · 이미지 · 열'},
   ];

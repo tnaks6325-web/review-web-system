@@ -3,11 +3,11 @@
  * 실행: node tests/usageDashboard.test.js   (PGlite 필요 — 시험 실행기가 PGLITE_MODULE 을 준다)
  *
  * 저장소 migrations 를 올린 PGlite 에서 진짜 라우트(권한 문 포함)·진짜 서비스를 돌린다(가짜 이름·가짜 계좌).
- *  ① 내부 직원 모두 열람 · 광고주/비로그인 거절 · 계좌번호는 관리자에게만
+ *  ① 내부 직원 모두 같은 내용 열람 · 광고주/비로그인 거절 · 단추가 여는 화면(등록리뷰어DB·계좌 창)도 직원에게 열림
  *  ② 제출까지 끝낸 참여만 · 타계정은 로그인으로 · 같은 계좌/주소는 묶음으로 · 대형 공고 빼기
  *  ③ 90% 도달 시간 · 주별 평일 평균 · 첫 참여 비율은 한국 시간
  *  ④ 10분 재사용 · 동시에 열어도 계산 1번 · 실패는 담아 두지 않음 · 쓰기 0
- *  ⑤ 화면: 두 메뉴 모두 · 이름은 글자로만 · 일반 직원에게 관리자 단추 없음 · 실패 때 [다시 시도]
+ *  ⑤ 화면: 두 메뉴 모두 · 이름은 글자로만 · 단추는 직원 모두에게 · 실패 때 [다시 시도]
  */
 'use strict';
 const assert = require('assert');
@@ -75,11 +75,19 @@ async function openDb() {
   t('거절된 요청은 계산하지 않는다', !log.some(s => /usage_/.test(s)));
   const staff = await get('staff'), admin = await get('admin');
   t('일반 직원·관리자·마스터 모두 열람', staff.status === 200 && admin.status === 200 && (await get('master')).status === 200, [staff.status, admin.status]);
-  t('★ 일반 직원 응답에는 계좌번호가 없다', !staff.text.includes(ACCT) && !/"account"/.test(staff.text));
-  t('관리자 응답에는 계좌번호가 있다(계좌 확인 창)', JSON.parse(admin.text).shared[0].account === ACCT);
+  t('일반 직원도 관리자와 똑같은 내용(계좌번호 포함)을 받는다', staff.text === admin.text && JSON.parse(staff.text).shared[0].account === ACCT);
+  /* 단추·화면이 부르는 주소는 직원에게 막히면 안 된다(보이는데 눌러도 403 = 막다른 길). 빈 요청이라 아무것도 바뀌지 않는다. */
+  const call = async (role, m, p) => (await fetch(`http://127.0.0.1:${server.address().port}/api/trackb${p}`, { method: m, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jwt.sign({ name: '시험', role, via: 'intranet' }, process.env.JWT_SECRET) }, body: m === 'POST' ? '{}' : undefined })).status;
+  const open = [...require('../src/routes/trackB.routes').stack].filter(l => l.route && (/^\/reviewers(\/|$)/.test(l.route.path) || /^\/identity-cards\/(merge|merge-counts|duplicates|shared-phones|decisions|keep-separate|shared-phone-ok|decision-undo)$/.test(l.route.path) || /^\/account-blocks(\/(lookup|one|release))?$/.test(l.route.path)))
+    .map(l => [l.route.methods.get ? 'GET' : 'POST', l.route.path.replace(':id', '00000000-0000-4000-8000-000000000000')]);
+  const st = [], ad = []; for (const [m, p] of open) { st.push([p, await call('staff', m, p)]); ad.push([p, await call('advertiser', m, p)]); }
+  t('★ 등록리뷰어DB·계좌 창 주소 24개가 일반 직원에게 열려 있다', open.length === 24 && st.every(x => x[1] !== 403 && x[1] !== 401), st.filter(x => x[1] === 403 || x[1] === 401).concat([['개수', open.length]]));
+  t('★ 광고주는 24개 모두 403', ad.every(x => x[1] === 403), ad.filter(x => x[1] !== 403));
+  t('★ 입금 보류를 푸는 주소와 입금관리는 여전히 관리자만', (await call('staff', 'POST', '/account-blocks/decide')) === 403 && (await call('staff', 'GET', '/account-blocks/holds')) === 403 && (await call('staff', 'GET', '/payment/targets')) === 403);
+  t('빈 요청으로 리뷰어가 지워지지 않는다', (await q('SELECT count(*)::int n FROM reviewers')).rows[0].n === 6);
   t('★ 전화번호는 끝 4자리만', !/\b[123]0000\d{3}\b/.test(staff.text) && /"tail":"0006"/.test(staff.text));
   t('10분 재사용 — 세 번 열어도 계산은 한 번', log.filter(s => /usage_apps/.test(s)).length === 1);
-  const own = []; svc.__reset(); await svc.view({}, { query: async (s, p) => { own.push(String(s)); return query(s, p); } });   // 서버 부팅 작업과 섞이지 않게 따로 센다
+  const own = []; svc.__reset(); await svc.view({ query: async (s, p) => { own.push(String(s)); return query(s, p); } });   // 서버 부팅 작업과 섞이지 않게 따로 센다
   t('★ 읽기만 한다(조회 5개)', own.length === 5 && own.every(s => /^\/\* usage_\w+ \*\/\s+SELECT\b/.test(s) && !/\b(INSERT|UPDATE|DELETE|ALTER|CREATE)\b/.test(s)), own.length);
 
   /* ── ② 집계 ── */
@@ -133,8 +141,7 @@ async function openDb() {
   };
   const sv = await screen('staff', JSON.parse(staff.text)), av = await screen('admin', d);
   t('★ 이름 속 태그는 글자로만', sv.top.includes('&lt;b&gt;나홀로') && !sv.top.includes('<b>나홀로') && !sv.det.includes('<b>나홀로'));
-  t('일반 직원에게는 관리자 단추가 없다', !/계좌 확인/.test(sv.body) && !/명단에서 보기/.test(sv.det));
-  t('관리자에게는 있다', /계좌 확인/.test(av.body) && /명단에서 보기/.test(av.det) && !av.body.includes(ACCT));
+  t('일반 직원도 관리자와 같은 단추를 본다', sv.body === av.body && sv.det === av.det && /계좌 확인/.test(sv.body) && /명단에서 보기/.test(sv.det));
   t('연결 끊김·서버 실패는 [다시 시도]', /\|renderUsageView\(\)/.test((await screen('staff', new Error('x'))).body) && /\|renderUsageView\(\)/.test((await screen('staff', { ok: false })).body));
 
   console.log(`\n✅ usageDashboard: ${pass} cases passed`);

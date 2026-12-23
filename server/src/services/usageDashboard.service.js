@@ -4,7 +4,7 @@
  *
  * 「공고가 너무 빨리 끝난다 · 소수가 다 가져가나 · 링크가 퍼졌나」를 보는 조회 전용 화면의 재료.
  *   ★ 읽기만 한다(SELECT 5개). 차단·제한 판정이 아니다 — 묶음은 가족일 수 있다.
- *   ★ 계좌번호는 관리자(admin/master)에게만 내려간다(view 에서 뺀다) — 화면은 직원 모두가 본다.
+ *   ★ 계좌번호까지 직원 모두에게 내려간다(사용자 확정) — 그래서 광고주에게는 절대 열지 않는다.
  *   ★ 화면을 열 때 계산하고 10분 재사용. 실패는 담아 두지 않는다(다음 요청이 다시 계산).
  * 사람 단위: 로그인 = owner_phone8(없으면 phone8) · 묶음 = 같은 계좌(숫자 10~16자리) 또는 같은 주소를 쓴 로그인.
  */
@@ -176,7 +176,8 @@ function compute(raw, now) {
 }
 
 let _cache = null, _inflight = null;
-async function _snapshot(db) {
+/** 화면 응답(10분 재사용). */
+async function view(db) {
   if (_cache && Date.now() - _cache.at < TTL_MS) return _cache.data;
   if (_inflight) return _inflight;
   const at = Date.now();
@@ -184,12 +185,6 @@ async function _snapshot(db) {
     .then(raw => { const data = compute(raw, at); _cache = { at, data }; return data; })
     .finally(() => { _inflight = null; });
   return _inflight;
-}
-
-/** 화면 응답 — 계좌번호는 admin=true 일 때만 들어간다. */
-async function view({ admin = false } = {}, db) {
-  const d = await _snapshot(db);
-  return { ...d, shared: d.shared.map(({ account, ...s }) => (admin ? { ...s, account } : s)) };
 }
 
 module.exports = { view, compute, TTL_MS, __reset: () => { _cache = null; _inflight = null; } };

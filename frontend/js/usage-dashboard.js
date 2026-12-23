@@ -3,7 +3,6 @@
    ★ 이름은 리뷰어가 적은 문자열이다: 항상 esc · onclick 에는 줄 번호만 넘긴다.
    ★ workdesk 의 api·esc·STATE·switchView 를 **부를 때** 쓴다(이 파일은 본문 스크립트보다 먼저 읽힌다). */
 let _udSeq = 0;
-const _udAdmin = () => STATE.role === 'admin' || STATE.role === 'master';
 const _udN = n => Number(n || 0).toLocaleString('ko-KR');
 const _udPct = (a, b) => b ? Math.round(a / b * 100) + '%' : '0%';
 const _udMin = m => m == null ? '없음' : m < 60 ? m + '분' : Math.floor(m / 60) + '시간' + (m % 60 ? ' ' + m % 60 + '분' : '');
@@ -58,11 +57,10 @@ function _udWeeks(w) {
 }
 
 function _udShared(list) {
-  const admin = _udAdmin();
   return `<section class="ud-card"><div class="ud-hd"><h2>계좌 하나에 로그인 5개 이상</h2><span>${list.length}개 · 최근 30일에 참여한 계좌 ${list.filter(s => s.n30).length}개</span></div>
-    ${list.length ? `<div class="ud-scroll ud-share"><table class="ud-t"><thead><tr><th>로그인 수</th><th>이름</th><th class="r">최근 30일</th><th class="r">최근 90일</th><th class="r">한 공고 최다 명의</th>${admin ? '<th></th>' : ''}</tr></thead><tbody>${list.map((s, i) => {
+    ${list.length ? `<div class="ud-scroll ud-share"><table class="ud-t"><thead><tr><th>로그인 수</th><th>이름</th><th class="r">최근 30일</th><th class="r">최근 90일</th><th class="r">한 공고 최다 명의</th><th></th></tr></thead><tbody>${list.map((s, i) => {
       const nm = esc(s.members.map(m => m.name).join(', '));
-      return `<tr><td>${s.members.length}개</td><td class="nm wide" title="${nm}">${nm}</td><td class="r b">${_udN(s.n30)}</td><td class="r">${_udN(s.n90)}</td><td class="r">${s.maxIds || '없음'}</td>${admin ? `<td class="r"><button type="button" class="ud-b" onclick="_udAccount(${i})">계좌 확인</button></td>` : ''}</tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">해당하는 계좌가 없습니다</div>'}
+      return `<tr><td>${s.members.length}개</td><td class="nm wide" title="${nm}">${nm}</td><td class="r b">${_udN(s.n30)}</td><td class="r">${_udN(s.n90)}</td><td class="r">${s.maxIds || '없음'}</td><td class="r"><button type="button" class="ud-b" onclick="_udAccount(${i})">계좌 확인</button></td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">해당하는 계좌가 없습니다</div>'}
     <div class="ud-note">가족일 수 있어 부정 참여로 확정한 목록이 아닙니다. 자동으로 차단하지 않습니다.</div></section>`;
 }
 
@@ -90,7 +88,7 @@ function _udToggle(i, row) {
   row.setAttribute('aria-expanded', 'true');
   const t = _udView().top[i], max = Math.max(1, ...t.weeks);
   row.insertAdjacentHTML('afterend', `<tr class="ud-det"><td colspan="9"><div class="in"><div><p>최근 13주 참여 (가장 많은 주 ${Math.max(...t.weeks)}건)</p><svg viewBox="0 0 260 56" aria-hidden="true">${t.weeks.map((n, j) => { const h = Math.max(n / max * 54, 1); return `<rect class="${n ? 'n' : 'z'}" x="${j * 20}" y="${56 - h}" width="15" height="${h}" rx="2"/>`; }).join('')}</svg></div>
-    <div><p>로그인별 · 전화번호 끝 4자리</p>${t.members.map((m, j) => `<div class="m"><span>${esc(m.name)} ${esc(m.tail)}</span><b>${_udN(m.n)}건</b>${_udAdmin() ? `<button type="button" class="ud-b" onclick="_udReviewer(${i},${j})">명단에서 보기</button>` : ''}</div>`).join('')}</div></div></td></tr>`);
+    <div><p>로그인별 · 전화번호 끝 4자리</p>${t.members.map((m, j) => `<div class="m"><span>${esc(m.name)} ${esc(m.tail)}</span><b>${_udN(m.n)}건</b><button type="button" class="ud-b" onclick="_udReviewer(${i},${j})">명단에서 보기</button></div>`).join('')}</div></div></td></tr>`);
 }
 
 function _udDays(n) {
@@ -99,7 +97,7 @@ function _udDays(n) {
   _udDraw();
 }
 function _udSet(key, on) { _udOpt()[key] = on; _udDraw(); }
-/* 아래 둘은 관리자만 — 등록리뷰어DB·계좌 차단 창이 관리자 전용이다(서버도 같은 권한) */
+/* 아래 둘은 등록리뷰어DB·계좌 차단 창으로 이어진다 — 서버도 내부 직원 모두에게 열려 있다(결정 527) */
 function _udAccount(i) { const s = STATE.ud.shared[i]; if (s && s.account) _abOpen(s.account); }
 function _udReviewer(i, j) {
   const m = _udView().top[i].members[j]; if (!m) return;
