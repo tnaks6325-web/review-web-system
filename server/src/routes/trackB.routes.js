@@ -3715,6 +3715,14 @@ router.post('/reviewers/home-link', authMiddleware, adminOrMasterMiddleware, asy
   } catch (err) { next(err); }
 });
 
+/* ══ 이용 현황(결정 527) — 조회 전용 · 내부 직원 모두(광고주 403). 계좌번호는 관리자 응답에만 들어간다 ══ */
+router.get('/usage-dashboard', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const admin = ['admin', 'master'].includes(_role(req));
+    res.json({ ok: true, ...(await require('../services/usageDashboard.service').view({ admin })) });
+  } catch (err) { next(err); }
+});
+
 /* ══ 계좌 차단(결정 523) — 계좌번호 전체를 다루므로 등록리뷰어DB·입금관리와 같은 권한(admin/master) ══ */
 const _acctBlock = () => require('../services/accountBlock.service');
 const _acctBlockRoute = fn => async (req, res, next) => {

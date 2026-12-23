@@ -16,7 +16,9 @@
 <!-- 결정 494 — 직원 윗줄 뱃지 도착 때 줄바꿈이 뒤집혀 화면 전체가 밀리는 것(#viewroot CLS)을 막는 「자리 그대로 가림」 도우미(index.html·search.html 과 같은 한 벌). 못 읽혀도 가림 0 = 종전. -->
 <script src="js/layout-settle.js?v=20261208-settle"></script>
 <script src="js/account-block.js?v=20261223-acct"></script>
+<script src="js/usage-dashboard.js?v=20261223-usage"></script>
 <link rel="stylesheet" href="css/payment-c-style.css"/>
+<link rel="stylesheet" href="css/usage-dashboard.css?v=20261223-usage"/>
 <style>
   /* ═══ Clarity Console 공용 UI 키트 토큰 — 단일 블루 액센트 + 쿨그레이 뉴트럴, tabular-nums ═══ */
   :root{
@@ -4019,6 +4021,7 @@ function renderShell(){
         <button class="navb" data-v="campaigns" onclick="switchView('campaigns')">모집공고</button>
         <button class="navb" data-v="workdesk" onclick="switchView('workdesk')">작업보드</button>
         <button class="navb" data-v="overview" onclick="switchView('overview')">관측</button>
+        <button class="navb" data-v="usage" onclick="switchView('usage')">이용 현황</button>
         <button class="navb" data-v="payment" onclick="switchView('payment')">입금관리</button>
         <button class="navb" data-v="cs" onclick="switchView('cs')">C/S<span id="csNavBadge"></span></button>
         <button class="navb" data-v="ownership" onclick="switchView('ownership')">업체관리</button>
@@ -4034,6 +4037,7 @@ function renderShell(){
         <button class="navb" data-v="campaigns" onclick="switchView('campaigns')">모집공고</button>
         <button class="navb" data-v="workdesk" onclick="switchView('workdesk')">작업보드</button>
         <button class="navb" data-v="overview" onclick="switchView('overview')">관측</button>
+        <button class="navb" data-v="usage" onclick="switchView('usage')">이용 현황</button>
         <button class="navb" data-v="cs" onclick="switchView('cs')">C/S<span id="csNavBadge"></span></button>
         <button class="navb" data-v="ownership" onclick="switchView('ownership')">업체관리</button>
         <button class="navb" data-v="inspect" onclick="switchView('inspect')">리뷰검수<span id="riNavBadge"></span></button>
@@ -4123,7 +4127,7 @@ function switchView(v){ if(v==='reedit'){ v='cs'; STATE.reOpenQueue=true; }
   STATE.view=v; document.querySelectorAll('.navb').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
   const rt=$('#railToggle'); if(rt) rt.style.display=(v==='workdesk'&&STATE.role!=='advertiser')?'':'none';   // 레일은 작업보드 뷰에만 존재(업체 뷰어는 레일 없음 — 협업/댓글은 상단 박스)
   const wt=$('#wideToggle'); if(wt) wt.style.display=(v==='workdesk')?'':'none';   // 전체화면 토글도 작업보드 뷰에만
-  if(v==='home') renderHomeView(); else if(v==='ownership') renderOwnershipView(); else if(v==='overview') renderOverviewView(); else if(v==='logs') renderLogsView(); else if(v==='reviewers') renderReviewersView(); else if(v==='cs') renderCsView(); else if(v==='inspect') renderInspectView(); else if(v==='orders') renderOrdersView(); else if(v==='campaigns') renderCampaignsView(); else if(v==='payment') renderPaymentView(); else if(v==='guides') renderGuidesView(); else if(v==='alimtalk') renderAlimtalkView(); else if(v==='settings') renderSettingsView(); else renderWorkdeskView();
+  if(v==='home') renderHomeView(); else if(v==='ownership') renderOwnershipView(); else if(v==='overview') renderOverviewView(); else if(v==='logs') renderLogsView(); else if(v==='usage') renderUsageView(); else if(v==='reviewers') renderReviewersView(); else if(v==='cs') renderCsView(); else if(v==='inspect') renderInspectView(); else if(v==='orders') renderOrdersView(); else if(v==='campaigns') renderCampaignsView(); else if(v==='payment') renderPaymentView(); else if(v==='guides') renderGuidesView(); else if(v==='alimtalk') renderAlimtalkView(); else if(v==='settings') renderSettingsView(); else renderWorkdeskView();
   if(v!=='workdesk') _measureChrome();   // 작업보드를 떠나면 작업바가 사라짐 → --tbh 0으로 회수(다른 뷰 높이 계산 오염 방지)
   // ★ 히스토리 적재는 렌더 뒤. pendingTab/pendingAdv 가 예약돼 있으면 여기서 쌓지 않는다 —
   //   그 흐름(업체관리 연결탭 클릭·관측 열기·딥링크)은 곧 selTab/selAdv 가 "최종 상태" 1건으로 쌓는다.
