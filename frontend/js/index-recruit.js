@@ -4001,6 +4001,7 @@ function _rfApplyWorkKindUi() {
     if (_mgRow) { _mgRow.style.display = isBlog ? "" : "none"; if (isBlog) _rfFillBlogGradeSelect(); } }
   { const _bfRow = document.getElementById("rf_blog_fast_bonus_row");   // ★ 결정 512 — 「빠른 포스팅 추가금」 구간표는 블로그 공고에서만 보이고, 이 공고의 리뷰비 칸 이름은 「원고료」다
     if (_bfRow) _bfRow.style.display = isBlog ? "" : "none"; }
+  { const _bgRow = document.getElementById("rf_blog_guide_row"); if (_bgRow) _bgRow.style.display = isBlog ? "" : "none"; }   // ★ 결정 522 — 「블로그 가이드」는 블로그 공고에서만 보인다
   { const _fl = document.getElementById("rf_review_fee_label"); if (_fl) _fl.textContent = isBlog ? "원고료" : "리뷰비"; }
   // 결제금액 규칙(2026-12-07) — 배송비 조건·사전 협의 쿠폰은 구매하는 종류(리뷰·블로그)만: Q&A 는 구매하지 않는다(예약·영수증은 아래 _rfApplyBookingUi 가 숨긴다)
   ["rf_shipping_row", "rf_agreed_coupon_row"].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = _kind === "qna" ? "none" : ""; });
@@ -4560,6 +4561,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
   { const _wk = document.getElementById("rf_work_kind"); if (_wk) _wk.value = ""; _rfApplyWorkKindUi(); }   // ★ 127: 종류 초기화(기본=리뷰)
   { const _mg = document.getElementById("rf_min_blog_grade"); if (_mg) _mg.value = ""; }   // ★ 결정 508: 최소 블로그 등급 초기화(기준 없음)
   rfBfbFill([]);   // ★ 결정 512: 지난 공고의 빠른 포스팅 추가금 구간이 새 공고에 남지 않게
+  rfBgFill(null);   // ★ 결정 522: 지난 공고의 블로그 가이드가 새 공고에 남지 않게
   /* 저장 성공 시 버튼을 '✓ 저장됨'(비활성)으로 두고 모달을 닫으므로, 다시 열 때 되돌린다 */
   { const _sb = document.getElementById("recruitSaveBtn");
     if (_sb) { _sb.disabled = false; _sb.classList.remove("busy", "done"); _sb.innerHTML = '<i class="fas fa-save"></i> 저장'; } }
@@ -4876,6 +4878,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
         { const _wk = document.getElementById("rf_work_kind"); if (_wk) _wk.value = (c.work_kind === "blog") ? "blog" : (c.work_kind || ""); _rfApplyWorkKindUi(); }
         { const _mg = document.getElementById("rf_min_blog_grade"); if (_mg) { _rfFillBlogGradeSelect(); _mg.value = BLOG_GRADES.indexOf(c.min_blog_grade) >= 0 ? c.min_blog_grade : ""; } }   // ★ 결정 508: 최소 블로그 등급(관리자 상세만 준다)
         rfBfbFill(Array.isArray(c.blog_fast_bonus) ? c.blog_fast_bonus : []);   // ★ 결정 512: 빠른 포스팅 추가금 구간표(관리자 상세만 준다)
+        rfBgFill(c.blog_guide);   // ★ 결정 522: 블로그 가이드(관리자 상세만 준다 · 없으면 꺼짐)
         /* 💸 086 이체 설정 복원 — 저장값 없으면 [자동] 버튼이 선택된다 */
         _rfPickTransferBank(c.transfer_bank || "");
         setV("rf_transfer_memo", c.transfer_memo || "");
@@ -6268,6 +6271,39 @@ function rfBfbAdd(d) {
   wrap.appendChild(row);
   rfBfbTouch();
 }
+/* ═══ 결정 522 — 블로그 가이드 입력 칸(공고 발행·수정 창) ═══
+   · 「쓴다」를 끄면 {} 를 보낸다(서버가 가이드 없음으로 비움 → 점검·보류 없음). 켜면 칸 값을 그대로 보낸다 — 틀린 값 판정은 서버(utils/blogGuide)가 한 곳에서 한다.
+   · 화면은 숫자 범위만 먼저 거른다(네트워크 전 안내). 사진·글자 수를 비워 두면 서버 기본값(10장 · 1,000자)이 채워진다. */
+function rfBgToggle() { const on = !!document.getElementById("rf_bg_on")?.checked; const f = document.getElementById("rf_bg_fields"); if (f) f.hidden = !on; rfBgTouch(); }
+function rfBgFill(g) {
+  const on = document.getElementById("rf_bg_on"); if (!on) return;
+  const o = (g && typeof g === "object" && !Array.isArray(g)) ? g : null;
+  on.checked = !!o && Object.keys(o).length > 0;
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v == null ? "" : v; };
+  const chk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = v === true; };
+  set("rf_bg_main", o && o.mainKeyword); set("rf_bg_subs", o && Array.isArray(o.subKeywords) ? o.subKeywords.join(", ") : "");
+  set("rf_bg_photos", o && o.minPhotos); set("rf_bg_chars", o && o.minChars); set("rf_bg_memo", o && o.memo);
+  chk("rf_bg_video", o && o.requireVideo); chk("rf_bg_link", o && o.requirePurchaseLink); chk("rf_bg_ad", o && o.requireAdMark);
+  rfBgToggle();
+}
+/** @returns {{ok:true, guide:object|null}|{ok:false, error:string}} guide null = 이 화면에 입력 칸이 없다(미전송) */
+function rfBgRead() {
+  const on = document.getElementById("rf_bg_on");
+  if (!on) return { ok: true, guide: null };
+  if (!on.checked) return { ok: true, guide: {} };
+  const v = id => (document.getElementById(id)?.value ?? "");
+  const num = (id, max, label) => { const s = String(v(id)).trim(); if (s === "") return { ok: true, value: "" }; const n = Number(s); if (!Number.isInteger(n) || n < 0 || n > max) return { ok: false, error: label + "는 0~" + max.toLocaleString("ko-KR") + " 사이 정수로 입력해주세요." }; return { ok: true, value: n }; };
+  const p = num("rf_bg_photos", 100, "사진 수"); if (!p.ok) return p;
+  const c = num("rf_bg_chars", 20000, "글자 수"); if (!c.ok) return c;
+  const subs = String(v("rf_bg_subs")).split(/[,\n]/).map(x => x.trim()).filter(Boolean);
+  if (subs.length > 10) return { ok: false, error: "서브 키워드는 최대 10개까지 입력할 수 있어요." };
+  if (String(v("rf_bg_main")).trim().length > 40) return { ok: false, error: "메인 키워드는 40자까지 입력할 수 있어요." };
+  if (subs.some(x => Array.from(x).length > 30)) return { ok: false, error: "서브 키워드는 하나당 30자까지 입력할 수 있어요." };
+  return { ok: true, guide: { mainKeyword: String(v("rf_bg_main")).trim(), subKeywords: subs, minPhotos: p.value, minChars: c.value,
+    requireVideo: !!document.getElementById("rf_bg_video")?.checked, requirePurchaseLink: !!document.getElementById("rf_bg_link")?.checked, requireAdMark: !!document.getElementById("rf_bg_ad")?.checked, memo: String(v("rf_bg_memo")).trim() } };
+}
+function rfBgTouch() { const e = document.getElementById("rf_bg_err"); if (!e) return; const r = rfBgRead(); e.textContent = r.ok ? "" : r.error; }
+
 /** 각 줄 왼쪽 「1차·2차·3차」 — 추가·삭제 뒤 위에서부터 다시 매긴다 */
 function _rfBfbNumber() {
   document.querySelectorAll("#rf_bfb_rows .rf-bfb-row .rf-bfb-no").forEach((b, i) => { b.textContent = (i + 1) + "차"; });
@@ -7349,6 +7385,14 @@ async function saveRecruitPostImpl() {
     _bfbTiers = _bfr.tiers;
   }
 
+  // ★ 결정 522 — 블로그 가이드 칸이 틀렸으면 네트워크 전에 막는다(서버도 쓰기 전 400 으로 다시 막는다).
+  let _bgGuide = null;
+  if (document.getElementById("rf_work_kind")?.value === "blog") {
+    const _bgr = rfBgRead();
+    if (!_bgr.ok) { _rfSaveBlocked(_bgr.error); return; }
+    _bgGuide = _bgr.guide;
+  }
+
   const tabKey      = document.getElementById("rf_linked_tab").value || "";
   const [sid, tab]  = tabKey ? tabKey.split("||") : ["", ""];
   const tabMeta     = _recruitTabList.find(x => x.key === tabKey);
@@ -7440,6 +7484,7 @@ async function saveRecruitPostImpl() {
       if (payload.work_kind === "blog") {   // ★ 결정 508: 최소 블로그 등급 — 블로그 공고 + 입력칸이 있는 화면에서만 싣는다(미전송 = 서버 유지 · ''=기준 없음)
         const _mgEl = document.getElementById("rf_min_blog_grade");
         if (_mgEl) payload.min_blog_grade = _mgEl.value;
+        if (_bgGuide !== null) payload.blog_guide = _bgGuide;   // ★ 결정 522: 입력 칸이 있는 화면에서만 싣는다(미전송 = 서버 유지 · {} = 가이드 없음으로 비움)
         if (Array.isArray(_bfbTiers)) payload.blog_fast_bonus = _bfbTiers;   // ★ 결정 512: 입력 칸이 있는 화면에서만 싣는다(미전송 = 서버 유지 · [] = 추가금 없음으로 비움)
       }
       if (payload.work_kind === "blog" || payload.work_kind === "qna" || payload.work_kind === "booking" || payload.work_kind === "receipt") {
@@ -7746,6 +7791,11 @@ async function saveRecruitPostImpl() {
       const _sentBfb = JSON.stringify(payload.blog_fast_bonus);
       const _gotBfb = JSON.stringify((saved.data && Array.isArray(saved.data.blog_fast_bonus)) ? saved.data.blog_fast_bonus : []);
       if (saved.blogFastBonusWarning || _sentBfb !== _gotBfb) _changed.unshift("⚠ 빠른 포스팅 추가금이 저장되지 않았습니다 — 1~2분 뒤 다시 저장해주세요");
+    }
+    /* ★ 결정 522: 블로그 가이드 — 안 저장되면 점검·보류 기준이 조용히 사라진다. 서버 경고 또는 서버가 이 칸을 모를 때(배포 시차)·저장값이 보낸 값과 다를 때 알린다. */
+    if (saved && payload.blog_guide && Object.keys(payload.blog_guide).length) {
+      const _got = saved.data && saved.data.blog_guide;
+      if (saved.blogGuideWarning || !_got || typeof _got !== "object") _changed.unshift("⚠ 블로그 가이드가 저장되지 않았습니다 — 1~2분 뒤 다시 저장해주세요");
     }
     /* ★ 결정 511: 업체제공 이미지 사용·첨부기한 — 공고 저장이 끝난 뒤 따로 저장한다(공고 저장 문장은 건드리지 않는다). 실패해도 공고는 저장됐으니 안내만 올린다. */
     if (typeof PhotoBundles !== "undefined" && newCampId) {

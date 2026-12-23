@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * blogPostTime.service.js — 직원 대행 제출용 「블로그 게시물의 등록 일시」 읽기 (결정 521).
+ * blogPostTime.service.js — 직원 대행 제출용 「블로그 게시물의 등록 일시」 읽기 (결정 521) + 포스팅 점검용 사실 읽기(결정 522 · 같은 한 번의 GET).
  *
  * 한 문장: 직원이 대행 팝오버에서 포스팅 주소를 넣고 [일시 읽기]를 누르면, 서버가 **그 공개 게시물 한 건**을 한 번 읽어 등록 일시를 돌려준다.
  *   읽지 못하면(비공개·삭제·차단·시간 초과·주소 모양) 사유를 말하고 **직원이 직접 입력**하게 한다 — 이 길은 항상 열려 있다(막다른 길 금지).
@@ -52,11 +52,11 @@ async function _readBody(res) {
 }
 
 /**
- * @param {string} url 직원이 넣은 포스팅 주소
- * @param {{by?:string, now?:Date, fetchImpl?:Function}} [opts]
- * @returns {Promise<{ok:true, postedAt:string, postedAtInput:string, approx:boolean, raw:string, blogId:string}|{ok:false, reason:string, error:string}>}
+ * ★ 결정 522 — **한 번의 GET** 으로 읽은 게시물 화면에서 등록 일시와 점검 사실(제목·글자 수·사진·링크…)을 함께 뽑는다.
+ *   등록 일시 읽기(readPostTime)와 포스팅 점검(readPostFacts)이 같은 읽기 길·같은 상한(6초·1.5MB·60초 캐시·사람당 분당 12건·동시 4건)을 쓴다 — 읽기 길을 둘로 나누지 않는다.
+ * @returns {Promise<{ok:true, time:object|null, facts:object, readUrl:string, blogId:string}|{ok:false, reason:string, error:string}>}
  */
-async function readPostTime(url, { by = '', now = new Date(), fetchImpl = global.fetch } = {}) {
+async function _readPage(url, { by = '', now = new Date(), fetchImpl = global.fetch } = {}) {
   const ref = nb.parsePostRef(url);
   if (!ref) return { ok: false, reason: 'bad_url', error: MSG.badUrl };
   const hit = _cache.get(ref.readUrl);
@@ -76,10 +76,7 @@ async function readPostTime(url, { by = '', now = new Date(), fetchImpl = global
       out = { ok: false, reason: 'http_' + res.status, error: MSG.notReadable };
     } else {
       const html = await _readBody(res);
-      const p = nb.parsePublishedAt(html, now);
-      out = p
-        ? { ok: true, postedAt: p.date.toISOString(), postedAtInput: nb.toKstInputValue(p.date), approx: p.approx, raw: p.raw, blogId: ref.blogId }
-        : { ok: false, reason: 'not_found_in_page', error: MSG.notReadable };
+      out = { ok: true, time: nb.parsePublishedAt(html, now), facts: require('../utils/blogPostCheck').extractPostFacts(html), readUrl: ref.readUrl, blogId: ref.blogId };
     }
   } catch (e) {
     logger.warn(`[blogPostTime] 게시물 읽기 실패(직접 입력으로 안내): ${e && e.name || ''} ${e && e.message || ''}`);
@@ -92,4 +89,29 @@ async function readPostTime(url, { by = '', now = new Date(), fetchImpl = global
   return out;
 }
 
-module.exports = { readPostTime, MSG, __resetForTest, TIMEOUT_MS, MAX_BYTES };
+/**
+ * @param {string} url 직원이 넣은 포스팅 주소
+ * @param {{by?:string, now?:Date, fetchImpl?:Function}} [opts]
+ * @returns {Promise<{ok:true, postedAt:string, postedAtInput:string, approx:boolean, raw:string, blogId:string}|{ok:false, reason:string, error:string}>}
+ */
+async function readPostTime(url, opts = {}) {
+  const r = await _readPage(url, opts);
+  if (!r.ok) return r;
+  const p = r.time;
+  return p
+    ? { ok: true, postedAt: p.date.toISOString(), postedAtInput: nb.toKstInputValue(p.date), approx: p.approx, raw: p.raw, blogId: r.blogId }
+    : { ok: false, reason: 'not_found_in_page', error: MSG.notReadable };
+}
+
+/**
+ * 결정 522 — 포스팅 점검용 읽기. 같은 한 번의 GET 에서 사실(facts)을 돌려준다. 못 읽으면 사유 코드(reason)를 말한다 — 호출부가 「확인 필요」로 접는다.
+ * @returns {Promise<{ok:true, facts:object, readUrl:string, blogId:string}|{ok:false, reason:string, error:string, readUrl?:string}>}
+ */
+async function readPostFacts(url, opts = {}) {
+  const r = await _readPage(url, opts);
+  if (!r.ok) return r;
+  if (!r.facts || r.facts.ok === false) return { ok: false, reason: (r.facts && r.facts.reason) || 'not_se_post', error: MSG.notReadable, readUrl: r.readUrl };
+  return { ok: true, facts: r.facts, readUrl: r.readUrl, blogId: r.blogId };
+}
+
+module.exports = { readPostTime, readPostFacts, MSG, __resetForTest, TIMEOUT_MS, MAX_BYTES };

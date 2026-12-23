@@ -56,7 +56,8 @@ require.cache[poolPath] = {
 };
 
 const { searchByName } = require('../src/services/search.service');
-const submittedState=require('../src/services/reviewObligation.service').submittedSql('COALESCE(cp.is_submitted, ri.is_submitted)');
+/* 결정 522 — 블로거 제출 대기 식은 같은 판정(submittedSql)을 「직원 수정 요청 줄은 제출 대기」 조각으로 감싼 것 — 검사 의미(미제출 필터·정렬·LIMIT)는 그대로. */
+const submittedState=require('../src/services/blogPostCheck.service').submittedExceptFixSql(require('../src/services/reviewObligation.service').submittedSql('COALESCE(cp.is_submitted, ri.is_submitted)'));
 
 function mainSql() {
   const q = captured.queries.find(x => /FROM review_index/.test(x.sql));

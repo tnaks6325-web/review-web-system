@@ -1028,6 +1028,20 @@
   .grcpt{margin-left:6px;padding:1px 6px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:5px;background:var(--card);color:var(--accent-deep);font:700 10.5px/1.35 inherit;cursor:pointer}.grcpt:hover{background:color-mix(in srgb,var(--accent) 10%,var(--card))}.grcpt:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   /* 결정 511 — 「포토사진」 칸 상태 글자(알약 아님: 한 줄 · 줄바꿈 없음) + 표 위 칩 */
   .pu-card .pu-body{padding:10px 12px}.pu-imgs{display:flex;gap:14px;margin:8px 0;align-items:flex-start}.pu-box{flex:1;min-width:0}.pu-box.cap{flex:0 0 auto}.pu-lbl{font-size:11px;font-weight:700;color:var(--muted,#6B7280);margin-bottom:4px}.pu-col{display:flex;gap:6px;flex-wrap:wrap;min-width:0}.pu-col img{width:72px;height:72px;object-fit:cover;border-radius:8px;background:#EEF0F3;border:1px solid var(--line)}.pu-say{font-size:12px;line-height:1.55;border-radius:8px;padding:8px 10px}.pu-say.rej{background:#FEF2F2;color:#7F1D1D}.pu-say.chk{background:var(--accent-soft);color:var(--accent-deep)}.pu-act{display:flex;gap:8px;margin-top:8px}.pu-act .nc-g{flex:1}
+  /* 결정 522 — 블로그 포스팅 점검 칸(한 줄 · 단추처럼 보이는 글자) + 상세 창 */
+  .gbc{font:inherit;font-size:11.5px;font-weight:650;white-space:nowrap;background:none;border:0;padding:0;margin:0;cursor:pointer;text-decoration:underline;text-underline-offset:2px;color:var(--ink)}
+  .gbc.ok{color:var(--good,#15803d)}.gbc.rej{color:var(--bad,#b91c1c)}.gbc.chk{color:#B45309}.gbc.req{color:var(--accent-deep)}.gbc.none{color:var(--faint)}
+  #bcOv .wbl-dlg{width:min(640px,100%);max-height:90vh;display:flex;flex-direction:column}#bcOv .bc-body{flex:1;min-height:0;overflow:auto}
+  #bcOv .wbl-dh small{font-weight:550;color:var(--faint);margin-left:6px}
+  #bcOv .bc-sum{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}#bcOv .bc-big{font-size:15px}#bcOv .bc-big.ok{color:var(--good,#15803d)}#bcOv .bc-big.rej{color:var(--bad,#b91c1c)}#bcOv .bc-big.chk{color:#B45309}#bcOv .bc-big.req{color:var(--accent-deep)}
+  #bcOv .bc-meta{color:var(--faint);font-size:11px}#bcOv .bc-link{color:var(--accent-deep);text-decoration:underline;font-size:12px}
+  #bcOv .bc-note{color:var(--faint);font-size:11.5px;line-height:1.6;margin:6px 0}#bcOv .bc-note.bad{color:var(--bad,#b91c1c)}
+  #bcOv .bc-state{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:8px 0;font-size:12px}#bcOv .bc-state.req{background:var(--accent-soft,#eaf3ff)}#bcOv .bc-state.ok{background:#f0fdf4}#bcOv .bc-reason{margin-top:4px;white-space:normal}
+  #bcOv .bc-tbl{width:100%;border-collapse:collapse;margin:8px 0}#bcOv .bc-tbl th,#bcOv .bc-tbl td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;font-size:12px;vertical-align:top}#bcOv .bc-tbl th{color:var(--faint);font-weight:600;font-size:11px}
+  #bcOv .bc-k{white-space:nowrap;font-weight:600}#bcOv .bc-s{white-space:nowrap;font-weight:700}#bcOv .bc-ok .bc-s{color:var(--good,#15803d)}#bcOv .bc-fail .bc-s{color:var(--bad,#b91c1c)}#bcOv .bc-unknown .bc-s{color:#B45309}
+  #bcOv .bc-hist{margin:8px 0 0;padding-left:16px;color:var(--faint);font-size:11px;line-height:1.6}
+  #bcOv .bc-foot{display:block}#bcOv .bc-ask label{display:block;font-size:12px;font-weight:600;margin-bottom:4px}#bcOv .bc-ask small{font-weight:400;color:var(--faint)}#bcOv .bc-ask textarea{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;resize:vertical}
+  #bcOv .bc-btns{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px}
   .gpb{font-weight:650;white-space:nowrap;font-size:11.5px}.gpb.ok{color:var(--good,#15803d)}.gpb.wait{color:#B45309}.gpb.none{color:var(--bad,#b91c1c)}.gpb.rej{color:var(--bad,#b91c1c)}.gpb.chk{color:var(--accent-deep)}
   .gsmsg.gpbmsg.bad{color:var(--bad,#b91c1c);background:var(--bad-soft,#fef2f2);border-color:color-mix(in srgb,var(--bad,#b91c1c) 28%,var(--line))}
   /* 결정 503 — 「리뷰링크」 칸: 글자색 + 밑줄(↗ 화살표 없음) */
@@ -10073,11 +10087,80 @@ function _pbBar(wd){const pc=wd&&wd.photoColumn;if(!pc||STATE.role==='advertiser
   if(c>0)h+=`<span class="gsmsg show gpbmsg bad" title="${esc('받은 업체 사진을 리뷰에 쓰지 않아 자동 반려된 건입니다. 리뷰어가 다시 내 통과하거나 검수 카드에서 [정상으로 되돌리기]를 누를 때까지 리뷰비 입금이 보류됩니다.')}">제공 사진 미사용 자동 반려 <b>${c}</b>건</span>`;
   if(d>0)h+=`<span class="gsmsg show gpbmsg" title="${esc('AI 두 번의 판정이 엇갈려 반려하지 않았습니다. 검수 카드에서 직접 정상/반려를 정해 주세요.')}">제공 사진 확인 필요 <b>${d}</b>건</span>`;
   return h;}
+/* ═══ 결정 522 — 블로그 「포스팅 점검」 칸 ═══
+   서버가 `blogCheckColumn` 을 선언할 때만(내부 화면 · 가이드가 있는 블로그 작업이거나 점검 결과가 있는 작업 · 업체 응답엔 없다). 값 = 줄마다 서버가 준 `blogCheck`.
+   · 줄에 항상 보인다: 통과 / 미달 N / 확인 필요 (+ 수정 요청 · 확인 완료) / 점검 전 — 한 줄(nowrap)이라 좁은 폭에서도 줄 높이가 늘지 않는다.
+   · 판정·문구·보류는 전부 서버(blogPostCheck.service) — 화면은 그린다(재계산 0). 누르면 항목별 상세 + [다시 점검] [수정 요청] [확인 완료].
+   · 읽기 전용 칸(시트에 쓰지 않는다). 칸 자리 = 리뷰 칸 바로 뒤(포토사진·리뷰링크 칸이 있으면 그 뒤). */
+const _BLOG_CHECK_COL='__blogCheck';
+function _bcText(r){const b=r&&r.blogCheck;return b&&b.label?String(b.label):'';}
+function _bcCls(r){const b=r&&r.blogCheck;if(!b)return '';if(b.reviewState==='confirmed')return 'ok';if(b.reviewState==='requested')return 'req';return b.status==='pass'?'ok':b.status==='fail'?'rej':b.status==='unknown'?'chk':'none';}
+function _bcCellHtml(r){const t=_bcText(r);return t?`<button type="button" class="gbc ${_bcCls(r)}" onclick="event.stopPropagation();openBlogCheck('${esc(r.id)}')">${esc(t)}</button>`:'';}
+function _bcInsertCol(cols,wd){if(STATE.role==='advertiser'||!(wd&&wd.blogCheckColumn))return cols;const sub=wd.statusCols&&wd.statusCols.submit?String(wd.statusCols.submit).trim():'';let at=sub?cols.findIndex(c=>c.kind==='col'&&String(c.key||'').trim()===sub):-1;if(at>=0){at++;while(at<cols.length&&(cols[at].kind==='reviewLink'||cols[at].kind==='photo'))at++;}cols.splice(at>=0?at:cols.length,0,{key:_BLOG_CHECK_COL,kind:'blogCheck'});return cols;}
+/* 표 위 알림 칩 — 서버가 센 숫자(0 = 그리지 않는다). 막지 않고 알리기만 한다(입금 보류는 입금관리가 맡는다). */
+function _bcBar(wd){const c=wd&&wd.blogCheckColumn;if(!c||STATE.role==='advertiser')return '';const n=Number(c.hold)||0;return n>0?`<span class="gsmsg show gpbmsg bad" title="${esc('포스팅 자동 점검이 미달·확인 필요이거나 수정 요청한 줄입니다. 직원이 줄에서 [확인 완료]를 누를 때까지 그 줄의 입금이 보류됩니다.')}">포스팅 점검 확인 전 <b>${n}</b>건 · 입금 보류</span>`:'';}
+const _BC_READ_REASON={pending:'점검을 기다리는 중이에요(잠시 뒤 [다시 점검])',no_post_url:'포스팅 주소가 없어요',bad_url:'네이버 블로그 글 주소가 아니라 읽지 못했어요(직접 확인해 주세요)',timeout:'글을 읽는 시간이 초과됐어요',fetch_failed:'연결 오류로 글을 읽지 못했어요',not_se_post:'글 화면 형식을 읽지 못했어요(비공개·삭제·옛 에디터·화면 변경)',not_found_in_page:'글 화면 형식을 읽지 못했어요',rate_limited:'읽기 횟수 제한에 걸렸어요 — 잠시 뒤 [다시 점검]',busy:'읽기가 몰려 있어요 — 잠시 뒤 [다시 점검]',guide_invalid:'공고의 가이드 값을 읽지 못했어요 — 공고를 열어 다시 저장해 주세요',empty:'글 화면이 비어 있어요',no_guide:'공고에 점검할 가이드가 없어요'};
+function _bcReadReasonText(code){const c=String(code||'');if(!c)return '';if(_BC_READ_REASON[c])return _BC_READ_REASON[c];if(/^http_\d+$/.test(c))return c==='http_404'?'글을 찾지 못했어요(삭제됐거나 비공개)':'네이버가 글을 보여 주지 않았어요('+c.slice(5)+')';return '글을 읽지 못했어요';}
+function _bcWhen(iso){if(!iso)return '';const d=new Date(iso);if(isNaN(d))return '';const k=new Date(d.getTime()+9*3600000),p=n=>String(n).padStart(2,'0');return p(k.getUTCMonth()+1)+'.'+p(k.getUTCDate())+' '+p(k.getUTCHours())+':'+p(k.getUTCMinutes());}
+const _BC_SRC={blogger:'블로거 제출',staff_submit:'직원 대행 제출',staff_recheck:'직원 다시 점검'};
+const _BC_ITEM_ST={ok:'통과',fail:'미달',unknown:'확인 필요'};
+function _bcRowById(rid){const wd=STATE.wd;return wd&&Array.isArray(wd.roster)?wd.roster.find(x=>String(x.id)===String(rid)):null;}
+function closeBlogCheck(){const ov=document.getElementById('bcOv');if(ov)ov.remove();}
+function _bcBodyHtml(v,r){
+  if(!v||v.status==='none') return `<div class="bc-sum">아직 점검하지 않은 줄이에요</div><div class="bc-note">공고에 블로그 가이드가 있어서 이 줄도 점검 대상이에요. [점검]을 누르면 제출된 포스팅 주소의 공개 글을 한 번 읽어 가이드와 맞춰 봐요.</div>`;
+  const rows=(v.items||[]).map(i=>`<tr class="bc-${esc(i.status)}"><td class="bc-k">${esc(i.label)}</td><td class="bc-s">${esc(_BC_ITEM_ST[i.status]||i.status)}</td><td class="bc-v">${esc(i.text||'')}</td></tr>`).join('');
+  const src=_BC_SRC[v.source]||'';
+  const rs=v.reviewState==='requested'?`<div class="bc-state req"><b>수정 요청 중</b> · ${esc(v.reviewBy||'')} · ${esc(_bcWhen(v.reviewAt))}<div class="bc-reason">${esc(v.requestReason||'').replace(/\n/g,'<br>')}</div><div class="bc-note">블로거가 고쳐서 다시 제출하면 자동으로 다시 점검돼요. 직접 넘기려면 [확인 완료].</div></div>`
+    :v.reviewState==='confirmed'?`<div class="bc-state ok"><b>확인 완료</b> · ${esc(v.reviewBy||'')} · ${esc(_bcWhen(v.reviewAt))}<div class="bc-note">이 줄의 입금 보류가 풀렸어요(점검 결과는 그대로 남아 있어요).</div></div>`:'';
+  const hold=v.hold?`<div class="bc-note bad">확인 완료 전까지 이 줄의 입금이 보류돼요(입금관리에는 「포스팅 점검 확인 전」으로 보여요).</div>`:'';
+  const why=v.status==='unknown'&&v.readReason?`<div class="bc-note">${esc(_bcReadReasonText(v.readReason))}</div>`:'';
+  const url=v.postUrl&&/^https?:\/\/[^\s"'<>\\`]+$/i.test(v.postUrl)?`<a class="bc-link" href="${esc(v.postUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">포스팅 열기</a>`:'<span class="bc-note">포스팅 주소 없음</span>';
+  const hist=(v.history||[]).slice(0,6).map(h=>`<li>${esc(_bcWhen(h.at))} · ${esc(({check:'점검',request_fix:'수정 요청',confirm:'확인 완료',resubmit:'블로거 다시 제출'})[h.kind]||h.kind)}${h.status?' · '+esc(_BC_ITEM_ST[h.status==='pass'?'ok':h.status]||h.status):''}${h.actor?' · '+esc(h.actor):''}</li>`).join('');
+  return `<div class="bc-sum"><b class="bc-big ${esc(_bcCls({blogCheck:v}))}">${esc(v.label)}</b><span class="bc-meta">${esc(_bcWhen(v.checkedAt))}${src?' · '+esc(src):''}</span> ${url}</div>${why}${rs}${hold}`
+    +(rows?`<table class="bc-tbl"><thead><tr><th>항목</th><th>결과</th><th>측정값 · 기준</th></tr></thead><tbody>${rows}</tbody></table>`:'')
+    +`<div class="bc-note">글자 수는 본문 글자 수(공백 제외 · 제목·사진 설명 제외)예요. 키워드는 띄어쓰기·대소문자 차이를 같은 것으로 봐요.${v.title?' · 제목: '+esc(v.title):''}</div>`
+    +(hist?`<ul class="bc-hist">${hist}</ul>`:'');
+}
+function _bcFooterHtml(v){
+  const hold=!!(v&&v.hold),req=v&&v.reviewState==='requested',none=!v||v.status==='none';
+  const ta=(!none&&!(v.reviewState==='confirmed'))?`<div class="bc-ask"><label for="bcReason">수정 요청 사유 <small>(미달 항목이 자동으로 채워져요 · 블로거 1:1 문의함으로 나가요)</small></label><textarea id="bcReason" rows="4" maxlength="1000">${esc(v.autoReason||v.requestReason||'')}</textarea></div>`:'';
+  return ta+`<div class="bc-btns"><button class="btn" type="button" onclick="bcAct('recheck')">${none?'점검':'다시 점검'}</button>`
+    +(!none&&v.reviewState!=='confirmed'?`<button class="btn${hold&&!req?' pri':''}" type="button" onclick="bcAct('request-fix')">수정 요청</button>`:'')
+    +(!none&&hold?`<button class="btn${req?' pri':''}" type="button" onclick="bcAct('confirm')">확인 완료</button>`:'')+`<button class="btn" type="button" onclick="closeBlogCheck()">닫기</button></div>`;
+}
+function _bcPaint(v){const ov=document.getElementById('bcOv');if(!ov)return;ov.querySelector('.bc-body').innerHTML=_bcBodyHtml(v,null);ov.querySelector('.bc-foot').innerHTML=_bcFooterHtml(v);ov.dataset.busy='';}
+async function openBlogCheck(rid){
+  const r=_bcRowById(rid),t=STATE.cur;if(!r||!t||STATE.role==='advertiser')return;
+  closeBlogCheck();
+  const ov=document.createElement('div');ov.id='bcOv';ov.className='wbl-ov';ov.dataset.rid=String(rid);ov.dataset.seq=String(r.seq);
+  ov.innerHTML=`<section class="wbl-dlg" role="dialog" aria-modal="true" aria-labelledby="bcTitle"><header class="wbl-dh" id="bcTitle">포스팅 점검 · ${esc(r.name||'')} <small>${esc(String(r.seq||''))}번 줄</small></header><div class="wbl-db bc-body"><div class="bc-note">불러오는 중…</div></div><footer class="wbl-df bc-foot"></footer></section>`;
+  _ovCloseRule(ov,closeBlogCheck);document.body.appendChild(ov);
+  const first=r.blogCheck&&r.blogCheck.status==='none'?null:'load';
+  if(!first){_bcPaint({status:'none'});return;}
+  try{const j=await api('/api/trackb/workdesk/blog-check?sheetId='+encodeURIComponent(t.sheetId)+'&tabName='+encodeURIComponent(t.tabName)+'&rowIndex='+encodeURIComponent(r.seq));
+    if(!document.getElementById('bcOv')||document.getElementById('bcOv').dataset.rid!==String(rid))return;
+    if(j&&j.ok){_bcPaint(j.view||{status:'none'});}else{ov.querySelector('.bc-body').innerHTML='<div class="bc-note bad">점검 결과를 불러오지 못했어요 — 잠시 뒤 다시 눌러 주세요.</div>';ov.querySelector('.bc-foot').innerHTML='<div class="bc-btns"><button class="btn" type="button" onclick="closeBlogCheck()">닫기</button></div>';}
+  }catch(_){ov.querySelector('.bc-body').innerHTML='<div class="bc-note bad">점검 결과를 불러오지 못했어요 — 인터넷 연결을 확인해 주세요.</div>';ov.querySelector('.bc-foot').innerHTML='<div class="bc-btns"><button class="btn" type="button" onclick="closeBlogCheck()">닫기</button></div>';}
+}
+async function bcAct(kind){
+  const ov=document.getElementById('bcOv'),t=STATE.cur;if(!ov||!t||ov.dataset.busy==='1')return;
+  const body={sheetId:t.sheetId,tabName:t.tabName,rowIndex:Number(ov.dataset.seq)};
+  if(kind==='request-fix'){const ta=document.getElementById('bcReason');body.reason=ta?ta.value:'';if(!String(body.reason).trim()){toastErr('수정 요청 사유를 적어 주세요');return;}if(!confirm('블로거에게 수정 요청을 보낼까요?\n\n· 블로거 1:1 문의함에 사유가 안내돼요\n· 직원이 [확인 완료]를 누를 때까지 이 줄의 입금이 보류돼요'))return;}
+  if(kind==='confirm'&&!confirm('점검 결과를 확인했고 입금을 진행해도 되나요?\n\n[확인 완료]를 누르면 이 줄의 입금 보류가 풀려요(누른 사람·시각이 남아요).'))return;
+  ov.dataset.busy='1';
+  let j=null;try{j=await api('/api/trackb/workdesk/blog-check/'+kind,{method:'POST',body:JSON.stringify(body)});}catch(_){j=null;}
+  if(!document.getElementById('bcOv')){return;}
+  if(j&&j.ok){
+    _bcPaint(j.view||{status:'none'});
+    toast(kind==='recheck'?'다시 점검했어요':kind==='confirm'?'확인 완료 — 입금 보류가 풀렸어요':(j.notified?'수정 요청을 보냈어요 — 블로거 1:1 문의함에 안내했어요':'수정 요청을 저장했어요 — 1:1 안내는 나가지 못했어요(블로거에게 직접 알려 주세요)'));
+    reloadWorkdesk();
+  }else{ov.dataset.busy='';toastErr(_wdErr(j,'처리하지 못했어요 — 잠시 뒤 다시 눌러 주세요'));}
+}
 function _feeDepositPaidHeader(){const f=STATE.wd&&STATE.wd.feeDepositColumn;return f&&f.paidHeader?String(f.paidHeader).trim():'';}
 function _gridSheetCols(wd,H){const cols=(H||[]).map(h=>({key:h,kind:'col'}));
   if(wd&&wd.feeDepositColumn){const ph=String(wd.feeDepositColumn.paidHeader||'').trim();const at=ph?(H||[]).findIndex(h=>String(h||'').trim()===ph):-1;cols.splice(at>=0?at+1:cols.length,0,{key:_FEE_DEPOSIT_COL,kind:'feeDeposit'});}
   if(wd&&wd.purchaseQtyColumn){const at=(H||[]).findIndex(h=>/결제\s*금액|^금액$/.test(String(h||'').trim()));cols.splice(at>=0?at+1:cols.length,0,{key:_PURCHASE_QTY_COL,kind:'purchaseQty'});}
-  return _pbInsertCol(_rlInsertCol(cols,wd),wd);}
+  return _bcInsertCol(_pbInsertCol(_rlInsertCol(cols,wd),wd),wd);}
 function _purchaseQtyDisplay(r){const q=Number(r&&r.purchaseQty)||0;return q>0?q+'개':(r&&r.filled?'1개':'');}
 function _gridAllColumns(wd){const idCols=STATE.role==='advertiser'?[]:[{key:'참여자',kind:'name'},{key:'연락처',kind:'phone'}];const custom=(wd&&wd.customColumns||[]).map(c=>({key:'ccol:'+c.id,kind:'custom',colId:c.id}));return [...idCols,..._cashReceiptColumn(wd),..._gridSheetCols(wd,wd&&wd.headers||[]),...custom];}
 function _gridApplyOneWidthToDom(col,width){const cols=STATE.gVCols||[],i=cols.findIndex(c=>c.key===col),tbl=document.querySelector('.gridscroll table.sheetgrid');if(i<0||!tbl)return;const w=_gridWidthClamp(width);if(w==null)return;STATE.gColWidths.set(col,w);tbl.querySelectorAll(`tr:not(.grouphd)>:nth-child(${i+1})`).forEach(cell=>{cell.style.minWidth=w+'px';cell.style.width=w+'px';});const head=tbl.tHead&&tbl.tHead.rows[0];if(head){if(head.cells[i])head.cells[i].classList.toggle('gwmanual',_gridHasManualWidth(col));let left=0;cols.forEach((c,ci)=>{const frozen=!!(head.cells[ci]&&head.cells[ci].classList.contains('gfz'));if(frozen){tbl.querySelectorAll(`tr:not(.grouphd)>:nth-child(${ci+1})`).forEach(cell=>{cell.style.left=left+'px';});left+=_colW(c.key);}});STATE.gFrozenW=left;}_fitGrid();}
@@ -10101,6 +10184,7 @@ function _colLabel(key){
   if(key===_PURCHASE_QTY_COL) return '구매수량';
   if(key===_REVIEW_LINK_COL) return (STATE.wd&&STATE.wd.reviewLinkColumn&&STATE.wd.reviewLinkColumn.label)||'리뷰링크';
   if(key===_PHOTO_COL) return (STATE.wd&&STATE.wd.photoColumn&&STATE.wd.photoColumn.label)||'포토사진';
+  if(key===_BLOG_CHECK_COL) return (STATE.wd&&STATE.wd.blogCheckColumn&&STATE.wd.blogCheckColumn.label)||'포스팅 점검';
   if(key===_FEE_DEPOSIT_COL) return (STATE.wd&&STATE.wd.feeDepositColumn&&STATE.wd.feeDepositColumn.label)||'리뷰비 입금일(인애드)';
   if(typeof key==='string'&&key&&key.trim()===_feeDepositPaidHeader()) return (STATE.wd.feeDepositColumn.paidLabel)||'업체입금일(제품비)';
   if(typeof key==='string' && key.indexOf('ccol:')===0){
@@ -10110,7 +10194,7 @@ function _colLabel(key){
   return key;
 }
 // 가운데 정렬 대상 = 날짜형(구매일자 등)·연락처(전화) → 값 길이가 달라도 앞여백=뒷여백(좌우 대칭). (_isPhoneHeader는 아래 정의, 함수선언 호이스팅)
-function _isCtrCol(h){ return h===_CASH_RECEIPT_COL || h===_PURCHASE_QTY_COL || h===_FEE_DEPOSIT_COL || h===_REVIEW_LINK_COL || h===_PHOTO_COL || /일자|날짜|date/i.test(String(h==null?'':h)) || _isDepositCol(h) || _isPhoneHeader(h); }
+function _isCtrCol(h){ return h===_CASH_RECEIPT_COL || h===_PURCHASE_QTY_COL || h===_FEE_DEPOSIT_COL || h===_REVIEW_LINK_COL || h===_PHOTO_COL || h===_BLOG_CHECK_COL || /일자|날짜|date/i.test(String(h==null?'':h)) || _isDepositCol(h) || _isPhoneHeader(h); }
 // 시트 일련번호(1899-12-30 기준) → YYYY-MM-DD. 날짜형 헤더 + 순수 숫자일 때만 변환(금액 등 오변환 방지).
 function _serialToDate(n){ const ms=Math.round((n-25569)*86400000); const d=new Date(ms); if(isNaN(d.getTime()))return null; const y=d.getUTCFullYear(); if(y<2000||y>2100)return null; const p=x=>String(x).padStart(2,'0'); return `${y}-${p(d.getUTCMonth()+1)}-${p(d.getUTCDate())}`; }
 // 편집 시작값(정본): 일련번호는 ISO 로, 그 외는 원본 그대로 — 셀 클릭 편집이 표시용 축약값으로 오염되지 않게 분리.
@@ -10203,6 +10287,7 @@ function gCellDisp(r,h){
   if(h===_FEE_DEPOSIT_COL) return String((r&&r.feeDeposit)||'');
   if(h===_REVIEW_LINK_COL) return _rlUrl(r);
   if(h===_PHOTO_COL) return _pbText(r);
+  if(h===_BLOG_CHECK_COL) return _bcText(r);
   if(typeof h==='string' && h.indexOf('ccol:')===0) return (r.customValues&&r.customValues[h.slice(5)])||'';
   if(STATE.role!=='advertiser'){   // 광고주 그리드는 신원열(참여자·phone8)이 없음 → 동명 시트열은 rowJson에서 읽음(col 분기로 폴백)
     if(h==='참여자') return r.name||'';
@@ -10536,6 +10621,9 @@ function buildGrid(wd){
       else if(c.kind==='photo'){   // 결정 511 — 읽기 전용(포토사진 분배 상태 · 시트에 쓰지 않는다)
         const pt=_pbText(r);
         tds+=`<td ${cls(i,'gcell gstatuslock gctr gpbcell'+(pt?'':' gempty'))} style="${cstyle(i)}" title="${esc(pt?'포토사진 분배 상태 — 수정 불가':'')}" data-rid="${esc(r.id)}" data-cfield="${_PHOTO_COL}" data-val="${esc(pt)}">${_pbCellHtml(r)}</td>`; }
+      else if(c.kind==='blogCheck'){   // 결정 522 — 읽기 전용(블로그 포스팅 자동 점검 결과 · 줄에 항상 보인다 · 누르면 항목별 상세) — 시트에 쓰지 않는다
+        const bt=_bcText(r);
+        tds+=`<td ${cls(i,'gcell gstatuslock gctr gbccell'+(bt?'':' gempty'))} style="${cstyle(i)}" title="${esc(bt?'포스팅 점검 결과 — 눌러서 항목별로 보기 · 수정 요청 · 확인 완료':'')}" data-rid="${esc(r.id)}" data-cfield="${_BLOG_CHECK_COL}" data-val="${esc(bt)}">${_bcCellHtml(r)}</td>`; }
       else if(c.kind==='custom'){
         // 커스텀 열(행별 자유메모) — 시트 오버레이(col:)와 같은 eCell 경로 재사용, 편집기록 없음(원본·오버레이 개념이 없다).
         const cv=(r.customValues&&r.customValues[c.colId])||'';
@@ -10603,6 +10691,7 @@ function buildGrid(wd){
       <span class="gsmsg" id="gsMsg"></span>
       ${typeof _bkOverdueBar==='function'?_bkOverdueBar(wd):''}
       ${typeof _pbBar==='function'?_pbBar(wd):''}
+      ${typeof _bcBar==='function'?_bcBar(wd):''}
       ${nSel?`<span class="gselact"><b>${nSel}개 열 선택</b><button class="btn xs pri" onclick="hideSelectedCols()">숨기기</button><button class="btn xs" onclick="clearColSel()">취소</button></span>`:''}
       <label>고정 열</label><select id="fzsel" onchange="setFreeze(this.value)">${fzOpts}</select>
       <label>행 그룹</label><select id="grpsel" onchange="setGGroup(this.value)">${grpOpts}</select>
@@ -14430,6 +14519,7 @@ const PAY_ISSUE_LABEL = {
   blog_purchase_missing:'블로그 구매 날짜(승인 때 정한 날·구매양식 제출일)를 알 수 없어 빠른 포스팅 추가금을 정할 수 없음 — 담당자 확인',
   blog_posted_missing:'블로그 포스팅 제출 시각 기록이 없어 빠른 포스팅 추가금을 정할 수 없음 — 담당자 확인',
   blog_dates_inverted:'블로그 포스팅한 날이 구매 날짜보다 앞섬 — 담당자 확인',
+  blog_post_check_hold:'포스팅 점검 확인 전',   // 결정 522 — 점검 미달·확인 필요·수정 요청 줄은 직원이 [확인 완료]를 누를 때까지 보류
   blog_bonus_unknown:'블로그 빠른 포스팅 추가금 확인 실패(새로고침) — 계속되면 담당자 확인',
 };
 /* 결정 512 — 입금관리 「상품비+리뷰비」 칸의 빠른 포스팅 추가금 구성 표기. **서버가 준 값만 그린다**(feeBonus·feeBonusDays — 판정 사본 없음).
@@ -23957,7 +24047,7 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
      이것으로 그려진다. 없으면 `_renderPreview` 가 조용히 그 카드를 건너뛰어(window.CampWorkDetail 체크)
      리뷰웹시스템[3버전]에서만 미리보기가 비어 보인다(실측). -->
 <script src="js/campaign-workdetail.js?v=20261105-dual-editor"></script>
-<script src="js/recruit-modal.js?v=20261221-blogfast"></script>
+<script src="js/recruit-modal.js?v=20261223-blogguide"></script>
 <!-- 외부모집 구매양식 수동제출 — 관리자 대시보드와 같은 공용 모달. 서버 경로만 Track B
      네임스페이스로 돌린다(인트라넷 SSO 토큰은 /api/manual-order/* 에 도달 자체가 불가능
      → /api/trackb/manual-order/* 프록시, 권한은 AE 또는 편집 허용 admin). -->
@@ -23966,7 +24056,7 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
 <script src="js/paste-ready.js?v=20261207-macblue"></script>
 <script src="js/masked-text.js?v=20261208-mask"></script>
 <script src="js/manual-order.js?v=20261209-failtext"></script>
-<script src="js/index-recruit.js?v=20261221-blogfast"></script>
+<script src="js/index-recruit.js?v=20261223-blogguide"></script>
 <script src="js/photo-bundles.js?v=20261221-photobundle"></script>
 <script src="js/recruit-shop-import.js?v=20261207-macblue"></script>  <!-- 결정 277: 상품 카드 「쇼핑몰에서 가져오기」 -->
 <script>

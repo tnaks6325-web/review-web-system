@@ -59,6 +59,8 @@ const DELETE_TABLES = [
   'workdesk_participant_deletions',
   'review_submissions',
   'review_inspections',
+  'blog_post_checks',              // 253 · 결정 522 — 블로그 포스팅 점검 결과·직원 확인 상태(작업 줄에 매달린 기록 — 작업을 지우면 함께)
+  'blog_post_check_log',           // 253 — 위 점검·수정 요청·확인 완료 기록
   'review_link_checks',            // 241 · 결정 492 — 리뷰 링크 자동 확인 기록(작업 줄에 매달린 기록 — 작업을 지우면 함께)
   'review_edit_requests',
   'review_report_links',
