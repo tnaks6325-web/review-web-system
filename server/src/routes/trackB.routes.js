@@ -3773,7 +3773,7 @@ router.post('/reviewers/blacklist', authMiddleware, internalMiddleware, async (r
 /* 리뷰어 「정지」/「정지 해제」(결정 450 · 사용자 확정 2026-12-01) — 직원이 고를 수 있는 값은 이 둘뿐이다(탈퇴 선택지 없음).
    정지하면 reviewers.status = '정지' → 로그인(448)뿐 아니라 참여·구매양식·리뷰 제출 입구가 **즉시** 막는다(로그인표가 유효해도).
    실행부 = reviewerSuspension.service.setReviewerSuspended(사유 필수 · 이전 값 보관 · 해제하면 복원 · 탈퇴 행 409 · 멱등).
-   마이그레이션 233 전 = 200 {ok:false, code:'not_ready'}(reviewers/phone 과 같은 방식). 권한 = 블랙리스트와 같은 adminOrMaster. */
+   마이그레이션 233 전 = 200 {ok:false, code:'not_ready'}(reviewers/phone 과 같은 방식). 권한 = 블랙리스트와 같은 내부 직원(결정 527). */
 router.post('/reviewers/status', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const { setReviewerSuspended } = require('../services/reviewerSuspension.service');
