@@ -2849,6 +2849,25 @@ async function _applyParticipation(req, res, next, campPre) {
       }
     }
 
+    /* ★★ 결정 523 — 차단한 계좌를 쓰는 사람(이름·번호를 바꿔 다시 가입한 경우)은 「마감」으로 거절한다. 홀드 생성 전 = 자리 미점유.
+         차단 사실을 말하지 않는다(다른 계좌를 쓰라고 알려 주는 셈). 판정 실패는 통과(fail-open · SAVEPOINT 격리) — 새는 건은 입금 보류가 잡는다. */
+    {
+      let acctBlocked = false;
+      try {
+        await client.query('SAVEPOINT acct_block');
+        acctBlocked = await require('../services/accountBlock.service').applyBlocked(client, { campaignId: id, reviewer: reg.rows[0] });
+        await client.query('RELEASE SAVEPOINT acct_block');
+      } catch (e) {
+        acctBlocked = false;
+        try { await client.query('ROLLBACK TO SAVEPOINT acct_block'); } catch (_e) { /* noop */ }
+        logger.warn('[accountBlock] apply 판정 실패(fail-open): ' + e.message);
+      }
+      if (acctBlocked) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ ok: false, reason: 'reviewer_blocked', gate: 'closed', error: require('../utils/reviewerGate').GATE_MESSAGES.closed });
+      }
+    }
+
     // ★ M2 변경①: 내정보 완비 게이트를 "참여 시점"으로 전진 — 구매양식 신원게이트(#272)가 제출 순간
     //   차단하면 리뷰어는 이미 결제 후 15분 홀드 안에서 막힌다(돈 쓴 뒤 좌절 + 당일 재참여 불가).
     //   여기서 미리 막으면 홀드 미생성 = 자리 미점유 = 당일 참여권 무손실. 제출 단계 검사는 안전망으로 유지.
