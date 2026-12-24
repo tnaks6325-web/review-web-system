@@ -599,12 +599,19 @@ async function receiptPublicView(db, camp) {
 function reviewerSeatView(poolRow, place, now = new Date()) {
   if (!poolRow) return null;
   const dl = require('./bookingSlots.service').reviewerDeadlineView(poolRow.review_deadline || null, now);
-  return {
+  const view = {
     receiptNo: Number(poolRow.pool_seq) || null,
     joinedDate: poolRow.joined_date || null,
     reviewDeadline: dl.reviewDeadline, reviewDeadlineState: dl.reviewDeadlineState, reviewDeadlineNotice: dl.reviewDeadlineNotice,
     place: place ? { placeName: place.placeName, placeAddress: place.placeAddress, placeUrl: place.placeUrl, reviewDeadlineDays: place.reviewDeadlineDays } : null,
   };
+  /* ★ 결정 532 — 참여 당일 제출(오더의 리뷰 마감 일수 === 0). 명시된 0 일 때만 키를 더한다(3일·5일·칸 없음 = 응답 모양 그대로).
+     화면은 날짜 대신 「오늘 안에 리뷰를 써서 제출해 주세요」를 그리고, 다음날 0시(KST)부터 「마감 지남」을 보인다(제출은 계속 받는다). */
+  if (place && place.reviewDeadlineDays === 0) {
+    view.reviewSameDay = true;
+    view.reviewDeadlineNotice = require('../utils/bookingCalendar').sameDayDeadlineNotice(dl.reviewDeadlineState);
+  }
+  return view;
 }
 
 /**
