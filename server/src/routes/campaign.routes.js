@@ -2216,6 +2216,9 @@ router.get('/:id/work-detail', detailLimiter, async (req, res, next) => {
             [rp.sheet_id, rp.tab_name, Number(rp.seq)]);
           receiptSeat.reviewDone = !!(ri[0] && ri[0].done === true);
         }
+        /* ★ 결정 531 — [다른 영수증으로 바꾸기] 안내(가산 칸 · 옛 화면은 모르고 지나감): { used, canSwap, limit }. 리뷰 냄 = 영수증 줄 「리뷰 냄」 또는 작업표 리뷰 완료. 조회 실패 = 칸 없음(버튼을 안 그린다 · 서버가 다시 판정). */
+        const _sv = await require('../services/receiptSwap.service').reviewerSwapView(pool, { applicationId: app.id, joined: !!isSubmitted, reviewed: !!rp.reviewed_at || receiptSeat.reviewDone === true });
+        if (_sv) receiptSeat.swap = _sv;
       }
     } catch (e) {
       receiptSeat = null;

@@ -4928,6 +4928,9 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
             const _pl = await require('./receiptPool.service').placeInfoForTab(getPool(), sheetId, tabName);
             if (_pl && _pl.reviewDeadlineDays === 0) res.receiptSameDay = true;
           } catch (_) { /* 표시만 — 칸을 숨기지 않는다 */ }
+          /* 결정 531 — 문제 영수증이 놓인 줄(줄 번호 → 이유·표시한 사람·때). 파일 번호 없음 · 내부 응답에만(이 블록 = showEdits · 업체 응답엔 없다) · 조회 실패 = 표시 생략. */
+          const _ps = await require('./receiptSwap.service').problemSeatsForTab(getPool(), sheetId, tabName);
+          if (_ps && Object.keys(_ps).length) res.receiptPoolColumn.problemSeats = _ps;
         }
       } catch (_) { /* 표시만 — 버튼을 그리지 않는다 */ }
     }
@@ -7776,6 +7779,7 @@ async function ambiguousRowReport({ sheetId, tabName, maxGroups = 200, dedupeFn 
 }
 
 module.exports = {
+  rowReviewDoneInTx: _rowReviewDoneInTx,   // 결정 531 — 영수증 바꾸기가 「리뷰 냄」 판정을 줄 삭제·리뷰어 취소와 같은 함수로 본다(사본 0)
   hideParticipantInTx: _hideParticipantInTx,   // 결정 444 — 영수증 빼기가 줄 삭제 실행부(결정 439)를 재사용한다(새 삭제 함수 0)
   ambiguousRowReport,
   getWorkdeskFavorites,

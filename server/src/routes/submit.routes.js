@@ -1378,6 +1378,26 @@ router.post('/receipt/image', async (req, res, next) => {
   }
 });
 
+/* ═══ ★★ 결정 531 — 영수증 [다른 영수증으로 바꾸기](리뷰어) ═══
+   POST /api/submit/receipt/swap  { campaignId, campaignApplicationId, holdToken, holdPhone8, loginPhone8, reason }
+   본인 확인 = 내 영수증 보기와 같은 통로(_receiptCtx: 리뷰어 세션 소유자 = 참여 소유자 + 홀드 열쇠 · 모르면 거절) + 정지 확인(결정 450).
+   이유 = unreadable | used | other_store (자유 입력 없음) · 참여 한 건당 1번 · 리뷰를 낸 뒤·새 영수증이 없으면 거절(아무것도 안 바뀜).
+   실행 = receiptSwap.service 한 곳(직원 작업보드와 같은 실행부) · 응답에 영수증 파일 번호 없음 · 캐시 금지. */
+router.post('/receipt/swap', async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    if (await assertReviewerActive(req, res, { phone8: (req.body || {}).loginPhone8 })) return;   // ★ 결정 450
+    const c = await _receiptCtx(req, res, 'RECEIPT_SWAP');
+    if (!c) return;
+    const sw = require('../services/receiptSwap.service');
+    const out = await sw.swapByReviewer({ applicationId: c.holdCtx.applicationId, ownerReviewerId: c.session.ownerReviewerId, reason: (c.b || {}).reason });
+    if (!out.ok) return res.status(out.status || 409).json({ ok: false, code: 'RECEIPT_SWAP_' + String(out.code || 'busy').toUpperCase(), reason: out.code, error: out.error });
+    return res.json({ ok: true, receiptNo: out.receiptNo, message: out.message });
+  } catch (err) {
+    next(err);
+  }
+});
+
 /* ═══ ★★ 결정 511 — 포토사진 분배: 리뷰어가 받은 사진 보기·저장 ═══
    POST /api/submit/photo-bundle  { sheetId, tabName, rowIndex } → { ok, state:'off'|'assigned'|'waiting'|'expired', count?, daysLeft?, … }
    POST /api/submit/photo-image   { sheetId, tabName, rowIndex, no, thumb? } → 사진 바이트(본인 줄에 배정된 묶음의 N번째만)
