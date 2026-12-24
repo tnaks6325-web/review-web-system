@@ -3861,7 +3861,7 @@ function renderReceiptCard(j, h){
       + '<div class="rc-acts"><button class="btn ghost" type="button" onclick="onReceiptZoom()">크게 보기</button>'
       + '<button class="btn ghost" type="button" onclick="onReceiptSave()">사진 저장</button></div>'
       + _rcSwapHtml(b)
-      + '<ol class="qna-steps"><li>' + (_sameDay ? '<b>오늘 안에</b> 매장에 방문' : '리뷰 마감 전 편한 날 <b>매장에 방문</b>') + '</li>'
+      + '<ol class="qna-steps"><li>' + (_sameDay ? (b.reviewDeadlineState === 'overdue' ? '<b>매장에 방문</b>' : '<b>오늘 안에</b> 매장에 방문') : '리뷰 마감 전 편한 날 <b>매장에 방문</b>') + '</li>'
       + (_lkR ? '<li>네이버에서 <b>위 영수증으로 영수증 리뷰</b>를 남기고 <b>[공유하기] 링크 복사</b></li><li>아래에 <b>리뷰 링크</b>를 붙여 넣고 <b>리뷰 제출</b></li></ol>'
               : '<li>네이버에서 <b>위 영수증으로 영수증 리뷰</b>를 남기고 <b>캡처</b></li><li>아래에서 캡처 1장을 올리고 <b>리뷰 캡처 제출</b></li></ol>')
       + (_sameDay ? '<div class="muted" style="margin-bottom:10px;color:var(--t1)">'

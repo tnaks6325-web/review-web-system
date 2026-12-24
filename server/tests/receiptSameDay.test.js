@@ -280,6 +280,7 @@ function screens() {
     t('★★ 참여 후 카드(0일·당일): 띠 = 날짜 대신 「오늘까지」 · 본문 「오늘 안에 리뷰를 써서 제출해 주세요」 · 「~까지」 날짜 문장 없음', /오늘 안에[^<]*리뷰를 써서 제출해 주세요/.test(c0.html) && c0.cd === '오늘까지' && !/까지<\/div>|까지 </.test(c0.html.replace(/제출해 주세요/g, '')) && !c0.html.includes('날짜' + T0), c0);
     const c0o = card({ reviewDeadline: T0, reviewDeadlineState: 'overdue', reviewDeadlineNotice: '마감 지남', reviewSameDay: true });
     t('★★★ 참여 후 카드(0일·다음날): 「마감 지남」 표시 + 그래도 제출은 계속(리뷰 캡처 제출 버튼이 그대로 있다)', /마감 지남/.test(c0o.html + c0o.label) && /제출/.test(c0o.html) && /id="rcReviewBtn"/.test(c0o.html) && c0o.cd === '지남', c0o);
+    t('★ 다음날 카드에는 「오늘 안에」가 남지 않는다(지난 기한과 앞뒤가 맞게)', !/오늘 안에/.test(c0o.html) && /매장에 방문/.test(c0o.html));
     const c3 = card({ reviewDeadline: ymdAdd(T0, 3), reviewDeadlineState: 'later', reviewDeadlineNotice: '' });
     t('★★★ 참여 후 카드(3일): 종전 그대로 — 「리뷰 마감 <날짜>까지」 문장 · 띠 날짜', c3.html.includes('리뷰 마감 <b>날짜' + ymdAdd(T0, 3) + '</b>까지') && c3.cd === '짧은' + ymdAdd(T0, 3) && c3.label === '리뷰 마감' && /리뷰 마감 전 편한 날/.test(c3.html), c3);
     t('★ 참여 후 카드(0일)도 「리뷰 캡처 제출」 입구가 있다(제출 안 막힘)', /onReceiptReviewSubmit\(\)/.test(c0.html));
