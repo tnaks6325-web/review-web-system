@@ -66,8 +66,8 @@ const base = (search) => (url) => {
   const db = new PGlite();
   await db.exec(`
     CREATE TABLE recruit_campaigns (id text primary key, title text, status text, created_at timestamptz, linked_sheet_id text, linked_tab_name text);
-    CREATE TABLE campaign_applications (campaign_id text, phone8 text, applicant_name text, status text, expires_at timestamptz);
-    CREATE TABLE order_submissions (sheet_id text, tab_name text, phone text, orderer text, deleted_at timestamptz);
+    CREATE TABLE campaign_applications (campaign_id text, phone8 text, applicant_name text, status text, expires_at timestamptz, owner_phone8 text, owner_reviewer_id uuid);
+    CREATE TABLE order_submissions (sheet_id text, tab_name text, phone text, orderer text, deleted_at timestamptz, owner_reviewer_id uuid);
     INSERT INTO recruit_campaigns SELECT 'n'||g, '새 공고 '||g, 'active', NOW() - g * INTERVAL '1 hour' FROM generate_series(1,80) g;
     INSERT INTO recruit_campaigns VALUES
       ('old', '작년 스키 고글 Pro', 'closed', NOW() - INTERVAL '400 days'),

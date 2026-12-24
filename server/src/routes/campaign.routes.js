@@ -3090,6 +3090,31 @@ async function _applyParticipation(req, res, next, campPre) {
       return res.status(409).json({ ok: false, reason: 'one_per_person', own: true,
         error: bookingApply ? '이 예약 공고에는 이미 참여했어요.' : receiptApply ? '이 영수증리뷰 공고에는 이미 참여했어요.' : '이 Q&A 공고에는 이미 참여했어요.' });
     }
+
+    /* ★★ 결정 530 — 「타 공고 참여자 투입금지설정」을 참여하는 순간에도 본다. 저장해 둔 명단(위 rg_gate)은 오더 저장·공고 생성 때만
+         만들어져, 두 지점을 함께 모집하면 그 뒤에 들어온 사람을 못 막았다(2026-12-17 14명 중복). 타계정도 같은 사람으로 본다(사용자 확정).
+       ★ 사람 단위 잠금(camp_hold_owner) 안 — 두 공고를 동시에 눌러도 하나만 · 본인 확정 참여 안내(own) 뒤 — 이미 참여한 사람은 종전 안내.
+       ★ 안내 = 위 게이트와 같은 「마감」 · 판정 실패는 통과(fail-open · SAVEPOINT 격리). */
+    if (require('../utils/reviewerGate').gateEnabled()) {
+      let excluded = false;
+      try {
+        await client.query('SAVEPOINT order_excl_live');
+        excluded = await require('../services/orderExclusion.service').blockedByLiveParticipation(client, {
+          campaignId: id, ownerPhone8: p8, holdPhone8: holdP8, ownerReviewerId: reg.rows[0].id,
+        });
+        await client.query('RELEASE SAVEPOINT order_excl_live');
+      } catch (e) {
+        excluded = false;
+        try { await client.query('ROLLBACK TO SAVEPOINT order_excl_live'); } catch (_e) { /* noop */ }
+        logger.warn('[orderExclusion] 참여 순간 확인 실패(fail-open): ' + e.message);
+      }
+      if (excluded) {
+        await client.query('ROLLBACK');
+        logger.info(`[orderExclusion] 다른 공고 참여자 차단 camp=${id} phone8=***${holdP8.slice(-4)}`);
+        return res.status(403).json({ ok: false, reason: 'reviewer_blocked', gate: 'closed', error: require('../utils/reviewerGate').GATE_MESSAGES.closed });
+      }
+    }
+
     if (!qnaApply && !bookingApply && !receiptApply) try {
       const { checkRepurchaseWindow, repurchaseWindowFromSubmittedAt } = require('../utils/repurchaseGuard');
       let rw = repurchaseWindowFromSubmittedAt(sameCampaignSubmittedAt, camp.repurchase_days, now.getTime());
@@ -4158,6 +4183,10 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
        ★ 짝짓기는 역방향(work_orders.linked_campaign_id)까지 — linkedRecruitQuota 단일 출처(Codex PR #1632).
        ★ 오더 없이 만드는 공고(source_work_order_id 빈 값)는 종전 그대로 — 검사·잠금 없음. */
     const _srcWoId = String(source_work_order_id || '').trim();
+    if (_srcWoId) {   // 결정 529: 돌려보낸 오더의 자동 삭제와 겹치지 않게 먼저 잡는다
+      const returned = require('../services/returnedOrderCleanup.service');
+      if (!await returned.claimReturnedOrder(_srcWoId)) return res.status(409).json(returned.AUTO_DELETED_BODY);
+    }
     const _campaignId = _genCampaignId();
     const lifecycle = require('../services/dualChannelLifecycle.service');
     const dualScope = isDualCreate && _srcWoId ? await lifecycle.discoverDualScope(pool, [{ workOrderId: _srcWoId }]) : null;
@@ -4905,6 +4934,10 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
         .protectOptionLeaves({ normOpts, link: bidirEdit.link, baseVersion: req.body && req.body.bidir_base_sync_version });
     }
 
+    if (source_work_order_id) {   // 결정 529: 다른 오더로 잇는 저장도 같다
+      const returned = require('../services/returnedOrderCleanup.service');
+      if (!await returned.claimReturnedOrder(source_work_order_id)) return res.status(409).json(returned.AUTO_DELETED_BODY);
+    }
     const { rows } = await pool.query(
       `UPDATE recruit_campaigns SET
         title = COALESCE($2, title),

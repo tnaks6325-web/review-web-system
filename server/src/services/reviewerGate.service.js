@@ -406,22 +406,26 @@ async function saveCriteria(raw, db = pool) {
 const IMPORT_SOURCE_LIMIT = 60;
 
 // $1 = 공고 id 배열 → (campaign_id, p8, name) 한 사람당 공고마다 1행. 목록의 「참여 N명」과 불러오기가 같은 식을 쓴다.
-const _PARTICIPANTS_SQL = `
+// ★ 결정 530 — 「참여자」 조각(_PARTS_CTE)은 한 벌: 명단 만들기(_PARTICIPANTS_SQL)와 참여하는 순간 확인(personParticipatedIn)이 같이 쓴다.
+const _PARTS_CTE = `
   WITH src AS (
     SELECT id, COALESCE(linked_sheet_id,'') AS sheet_id, COALESCE(linked_tab_name,'') AS tab_name
       FROM recruit_campaigns WHERE id = ANY($1::text[])
   ), parts AS (
-    SELECT ca.campaign_id AS cid, ca.phone8 AS p8, ca.applicant_name AS nm
+    SELECT ca.campaign_id AS cid, ca.phone8 AS p8, ca.applicant_name AS nm,
+           COALESCE(ca.owner_phone8, ca.phone8) AS owner8, ca.owner_reviewer_id AS owner_id
       FROM campaign_applications ca
      WHERE ca.campaign_id = ANY($1::text[]) AND COALESCE(ca.phone8,'') <> ''
        AND (ca.status IN ('submitted','confirmed')
             OR (ca.status = 'applied' AND (ca.expires_at IS NULL OR ca.expires_at > NOW())))
     UNION ALL
-    SELECT src.id AS cid, RIGHT(REGEXP_REPLACE(COALESCE(os.phone,''),'[^0-9]','','g'), 8) AS p8, os.orderer AS nm
+    SELECT src.id AS cid, RIGHT(REGEXP_REPLACE(COALESCE(os.phone,''),'[^0-9]','','g'), 8) AS p8, os.orderer AS nm,
+           NULL AS owner8, os.owner_reviewer_id AS owner_id
       FROM src JOIN order_submissions os
         ON os.sheet_id = src.sheet_id AND os.tab_name = src.tab_name AND os.deleted_at IS NULL
      WHERE src.sheet_id <> '' AND src.tab_name <> ''
-  )
+  )`;
+const _PARTICIPANTS_SQL = `${_PARTS_CTE}
   SELECT cid, p8, MAX(NULLIF(BTRIM(nm),'')) AS name FROM parts
    WHERE LENGTH(p8) = 8
    GROUP BY cid, p8 ORDER BY cid, p8`;
@@ -491,11 +495,25 @@ async function listParticipantsOfCampaigns(campaignIds, db = pool) {
   return Array.from(byP8.values());
 }
 
+/** 이 사람이 그 공고들 중 하나에 지금 참여 중인가(자리 잡음·제출) — 참여하는 순간 확인용(결정 530).
+ *  같은 사람 = 이번에 쓰는 이름의 번호(phones) · 로그인 번호로 한 타계정 참여(owner8) · 번호를 바꾼 뒤에도 남는 사람 id(owner_id).
+ *  ★ 내 타계정 목록에 적힌 남이 **자기 계정으로** 한 참여는 내 참여가 아니다(목록은 소유 증명이 아니다 — 1인 1회 판정과 같은 기준). */
+async function personParticipatedIn(campaignIds, { ownerPhone8, phones, ownerReviewerId }, db = pool) {
+  const ids = Array.from(new Set((campaignIds || []).map(String).filter(Boolean)));
+  const p8s = Array.from(new Set((phones || []).map(String).filter(p => p.length === 8)));
+  if (!ids.length || !p8s.length) return false;
+  const { rows } = await db.query(`${_PARTS_CTE}
+  SELECT 1 FROM parts
+   WHERE p8 = ANY($2::text[]) OR owner8 = $3 OR owner_id = $4::uuid
+   LIMIT 1`, [ids, p8s, String(ownerPhone8 || ''), ownerReviewerId || null]);
+  return rows.length > 0;
+}
+
 module.exports = {
   countCampaignBlocks, releaseCampaignBlocks, blockOnOpenCampaigns, blockBlacklistOnCampaign,
   checkApplyGate, listGates, searchReviewers, applyGateChanges,
   getCriteria, saveCriteria,
   annotateReviewerRows, setGlobalBlacklist, listGlobalBlacklist,
-  listImportSources, listImportParticipants, listParticipantsOfCampaigns, IMPORT_SOURCE_LIMIT,
+  listImportSources, listImportParticipants, listParticipantsOfCampaigns, personParticipatedIn, IMPORT_SOURCE_LIMIT,
   CRITERIA_KEY, SEARCH_LIMIT, MAX_CHANGES,
 };
