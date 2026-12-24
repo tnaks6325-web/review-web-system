@@ -3006,12 +3006,15 @@ async function linkWorkOrder({ workOrderId, sheetId, tabName, tabGid = null, by 
   const db = getPool();
   const { rows: exist } = await db.query(`SELECT id FROM work_orders WHERE id=$1 AND deleted_at IS NULL LIMIT 1`, [workOrderId]);
   if (!exist.length) return { ok: false, error: 'work_order_not_found' };
-  await db.query(
-    `INSERT INTO trackb_work_order_links (sheet_id, tab_name, work_order_id, linked_by)
-       VALUES ($1,$2,$3,$4)
+  // ★ 결정 529: 오더 줄을 잡은 채 한 문장으로 넣는다 — 위 확인과 이 저장 사이에 자동 삭제가 끼면 0건(지워진 오더에 연결되지 않는다).
+  const ins = await db.query(
+    `WITH w AS (SELECT id FROM work_orders WHERE id = $3 AND deleted_at IS NULL FOR SHARE)
+     INSERT INTO trackb_work_order_links (sheet_id, tab_name, work_order_id, linked_by)
+       SELECT $1, $2, w.id, $4 FROM w
      ON CONFLICT (sheet_id, tab_name) WHERE deleted_at IS NULL
      DO UPDATE SET work_order_id = EXCLUDED.work_order_id, linked_by = EXCLUDED.linked_by, created_at = NOW()`,
     [sheetId, tabName, workOrderId, String(by).slice(0, 100)]);
+  if (ins.rowCount === 0) return { ok: false, error: 'work_order_not_found' };
   return { ok: true };
 }
 // (unlinkWorkOrder · prepareRosterFromWorkOrder 는 2026-09-28 제거 — 결정 186 11번.)

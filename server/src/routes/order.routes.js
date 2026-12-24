@@ -3170,7 +3170,7 @@ _handlers.orderAdminStatus = async (req, res, next) => {
          returned_source_revision = CASE WHEN $2 IN ('rejected', 'revision') THEN COALESCE(source_revision, 0) ELSE returned_source_revision END,
          returned_sync_version = CASE WHEN $2 IN ('rejected', 'revision') THEN COALESCE(sync_version, 0) ELSE returned_sync_version END,
          updated_at = NOW()
-       WHERE id = $1
+       WHERE id = $1 AND deleted_at IS NULL
        RETURNING *`,
       [
         b.id,
@@ -3188,6 +3188,7 @@ _handlers.orderAdminStatus = async (req, res, next) => {
     } finally {
       _lc.release();
     }
+    if (!rows.length) return res.status(404).json({ ok: false, error: '오더를 찾을 수 없습니다.' });   // 그 사이 삭제됨(결정 529)
     res.json({ ok: true, data: rows[0] });
   } catch (err) {
     next(err);
@@ -3224,6 +3225,11 @@ _handlers.orderAdminAccept = async (req, res, next) => {
         ok: true, data: o, tabName: o.linked_tab_name || '',
         alreadyRegistered: true, idempotent: true, indexBuilt: true, skipped: true,
       });
+    }
+    // 결정 529: 돌려보낸 오더의 재접수 — 작업표를 만들기 전에 자동 삭제와 겹치지 않게 먼저 잡는다.
+    if (o.status === 'revision' || o.status === 'rejected') {
+      const returned = require('../services/returnedOrderCleanup.service');
+      if (!await returned.claimReturnedOrder(id)) return res.status(409).json(returned.AUTO_DELETED_BODY);
     }
 
     // ════════════════════════════════════════════════════════════════════

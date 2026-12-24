@@ -106,6 +106,27 @@ const DAY = 86400000;
     for (const re of [/FROM recruit_campaigns/, /FROM trackb_work_order_links/]) { failOn = re; await assert.rejects(del(id, { status: 'rejected', idle_since: o.idle_since })); failOn = null; assert.equal((await row(id)).deleted_at, null); }
     assert.ok(released.length > 5);
   });
+  await ok('직원이 일을 시작하면(접수·공고·연결) 자동 삭제가 물러나고, 이미 지워졌으면 시작하지 못한다', async () => {
+    const svc = require('../src/services/returnedOrderCleanup.service'), track = require('../src/services/trackB.service'); track.__setPoolForTest(pool);
+    const a = await make('revision', 30), o = await item(a), seen = { status: 'revision', idle_since: o.idle_since };
+    assert.equal(await svc.claimReturnedOrder(a), true); assert.equal((await del(a, seen)).body.code, 'not_due');
+    const b = await make('rejected', 30); assert.equal((await kill(b)).body.ok, true); assert.equal(await svc.claimReturnedOrder(b), false);
+    assert.equal((await track.linkWorkOrder({ workOrderId: b, sheetId: 'wt_z', tabName: '가짜 탭3' })).error, 'work_order_not_found');
+    // 화면이 읽은 뒤 저장하기 직전에 지워진 경우 — 첫 확인은 통과했지만 저장이 0건
+    const c = await make('rejected', 30), real = pool.query; let hit = 0;
+    pool.query = async (t, p) => { const r = await real(t, p); if (/SELECT id FROM work_orders WHERE id=\$1/.test(t)) { hit++; pool.query = real; assert.equal((await kill(c)).body.ok, true); } return r; };
+    assert.equal((await track.linkWorkOrder({ workOrderId: c, sheetId: 'wt_z', tabName: '가짜 탭3' })).error, 'work_order_not_found'); pool.query = real; assert.equal(hit, 1);
+    assert.equal((await q(`SELECT 1 FROM trackb_work_order_links WHERE sheet_id='wt_z'`)).rows.length, 0);
+    const d = await make('revision', 30); pool.query = async (t, p) => { const r = await real(t, p); if (/SELECT status, chat_room_url/.test(t)) { pool.query = real; assert.equal((await kill(d)).body.ok, true); } return r; };
+    assert.equal((await status({ id: d, status: 'reviewing' })).code, 404); pool.query = real; assert.equal((await row(d)).status, 'revision');
+    const accept = await run(router.handlers.orderAdminAccept, { body: { id: b } }); assert.equal(accept.code, 404);
+    const e = await make('revision', 30); pool.query = async (t, p) => { const r = await real(t, p); if (/SELECT \* FROM work_orders WHERE id = \$1 AND deleted_at IS NULL/.test(t)) { pool.query = real; assert.equal((await kill(e)).body.ok, true); } return r; };
+    const late = await run(router.handlers.orderAdminAccept, { body: { id: e } }); pool.query = real; assert.equal(late.code, 409); assert.equal(late.body.code, 'WORK_ORDER_AUTO_DELETED');
+    assert.equal((await q('SELECT 1 FROM tab_configs')).rows.length, 0, '작업표를 만들기 전에 멈춘다');
+    const f = await make('reviewing', 30), before = String((await row(f)).updated_at); assert.equal(await svc.claimReturnedOrder(f), true); assert.equal(String((await row(f)).updated_at), before, '돌려보낸 오더가 아니면 건드리지 않는다'); assert.equal(await svc.claimReturnedOrder(''), true);
+    const src = require('fs').readFileSync(path.join(SERVER, 'src/routes/campaign.routes.js'), 'utf8');
+    for (const [claim, write] of [['claimReturnedOrder(_srcWoId)', 'INSERT INTO recruit_campaigns'], ['claimReturnedOrder(source_work_order_id)', 'UPDATE recruit_campaigns SET\n        title = COALESCE($2, title)']]) { const i = src.indexOf(claim); assert.ok(i > 0 && i < src.indexOf(write), claim); }
+  });
   await ok('열쇠는 헤더만 · 끄는 스위치 · 주소가 「오더 하나 보기」에 가리지 않는다', async () => {
     const id = await make('rejected', 30), o = await item(id), b = { status: 'rejected', idle_since: o.idle_since };
     for (const headers of [{}, { 'x-intake-key': 'x' }]) { assert.equal((await list({ headers, query: { intakeKey: KEY } })).code, 401); assert.equal((await del(id, { ...b, intakeKey: KEY }, { headers })).code, 401); }

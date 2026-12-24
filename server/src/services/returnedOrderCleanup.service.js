@@ -92,4 +92,20 @@ async function deleteReturnedOrder(id, { status, idleSince, pool = getPool() } =
   } finally { client.release(broken); }
 }
 
-module.exports = { listReturnedOrders, deleteReturnedOrder, judge, IDLE_MS };
+/**
+ * 직원이 이 오더로 일을 시작할 때(접수 · 공고 만들기 · 공고 연결) 먼저 부른다 — 자동 삭제와 같은 순간에 겹치지 않게.
+ * 돌려보낸 오더면 마지막 변화를 지금으로 적는다: 삭제가 먼저면 여기서 false(이미 지워짐), 이쪽이 먼저면 삭제가 줄 잠금을 기다린 뒤 not_due 로 물러난다.
+ * ★ 공고·작업표를 만들기 **전에**, 자기 트랜잭션 밖에서 부른다(바로 커밋돼야 한다).
+ */
+async function claimReturnedOrder(id, { pool = getPool() } = {}) {
+  const woId = String(id || '').trim();
+  if (!woId) return true;
+  const { rows } = await pool.query(
+    'UPDATE work_orders SET updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL AND status = ANY($2::text[]) RETURNING id', [woId, RETURNED]);
+  if (rows.length) return true;
+  const { rows: gone } = await pool.query('SELECT id AS auto_deleted FROM work_orders WHERE id = $1 AND deleted_at IS NOT NULL AND deleted_by = $2', [woId, AUTO_BY]);
+  return !(gone[0] && gone[0].auto_deleted);
+}
+const AUTO_DELETED_BODY = Object.freeze({ ok: false, code: 'WORK_ORDER_AUTO_DELETED', error: '7일 동안 변화가 없어 자동 삭제된 오더입니다. 화면을 새로고침해 주세요.' });
+
+module.exports = { claimReturnedOrder, AUTO_DELETED_BODY, listReturnedOrders, deleteReturnedOrder, judge, IDLE_MS };
