@@ -3970,7 +3970,7 @@ function onReceiptSave(){
 /* ═══ ★★ 결정 531 — [다른 영수증으로 바꾸기](리뷰어) ═══
    네이버에서 「인식할 수 없는 영수증」 · 「이미 쓴 영수증」 · 「다른 지점」이 나올 때 — 이유를 고르면 서버가 안 쓴 영수증으로 바꿔 준다(참여는 그대로).
    · 버튼은 서버가 알려 준 칸(receiptSeat.swap.canSwap)이 true 일 때만 — 칸이 없으면(옛 서버) 아무것도 그리지 않는다. 실제 판정은 서버가 다시 한다.
-   · 한 참여에 한 번만 — 이미 바꿨으면(swap.used) 버튼 대신 1:1 문의 안내. 실패 문장(영수증 없음 · 두 번째 · 리뷰 냄)은 서버 문장을 그대로 보인다.
+   · 한 참여에 한 번만 — 이미 바꿨으면(swap.used) 버튼 대신 1:1문의 안내. 실패 문장(영수증 없음 · 두 번째 · 리뷰 냄)은 서버 문장을 그대로 보인다.
    · 성공하면 옛 영수증 사진을 화면에서 먼저 지우고(_rcDropImage) 카드를 다시 그린다(새 영수증 번호·사진). 영수증 파일 번호는 어디에도 없다. */
 const _RC_SWAP_REASONS = [['unreadable', '영수증이 인식되지 않아요'], ['used', '이미 쓴 영수증이라고 나와요'], ['other_store', '다른 매장으로 나와요']];
 let _rcSwapSel = '', _rcSwapBusy = false;
@@ -3979,7 +3979,7 @@ function _rcSwapHtml(b){
   if(!sw || typeof sw !== 'object') return '';
   if(sw.canSwap === true) return '<div class="rc-swap"><div class="hint">네이버에서 영수증이 안 된다고 나오나요?</div>'
     + '<button class="btn ghost" type="button" id="rcSwapBtn" onclick="onReceiptSwapOpen()">다른 영수증으로 바꾸기</button></div>';
-  if(sw.used === true) return '<div class="rc-swapnote" id="rcSwapNote">영수증은 한 번만 바꿀 수 있어요. 또 문제가 있으면 1:1 문의로 알려 주세요.</div>';
+  if(sw.used === true) return '<div class="rc-swapnote" id="rcSwapNote">영수증은 한 번만 바꿀 수 있어요. 또 문제가 있으면 1:1문의로 알려 주세요.</div>';
   return '';
 }
 function onReceiptSwapOpen(){

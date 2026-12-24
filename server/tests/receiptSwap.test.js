@@ -168,7 +168,7 @@ function handlerOf(router, method, p) {
     console.log('\n2) 거절 — 두 번째 · 남의 참여 · 이유 없음 · 로그인 없음');
     const snapBefore = await snap(S);
     const again = await swapAs(jA, 'used');
-    t('★★★ 같은 참여 두 번째 = 409 RECEIPT_SWAP_LIMIT · 1:1 문의 안내 · 아무것도 안 바뀜', again.statusCode === 409 && again.body.code === 'RECEIPT_SWAP_LIMIT' && /1:1 문의/.test(again.body.error) && await snap(S) === snapBefore, again.body);
+    t('★★★ 같은 참여 두 번째 = 409 RECEIPT_SWAP_LIMIT · 1:1문의 안내 · 아무것도 안 바뀜', again.statusCode === 409 && again.body.code === 'RECEIPT_SWAP_LIMIT' && /1:1문의/.test(again.body.error) && await snap(S) === snapBefore, again.body);
     const other = await call(swapH, { body: { ...joinBody(jB.app, B), reason: 'used' }, headers: A.H });
     t('★★★ 남의 참여(다른 리뷰어 세션) = 403 · 아무것도 안 바뀜', other.statusCode === 403 && await snap(S) === snapBefore, other.body);
     const noSess = await swapAs(jB, 'used', {});
