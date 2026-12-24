@@ -107,7 +107,7 @@ function contract() {
   // 0 을 거짓으로 접는 코드가 없다 — 서버 전수
   const svc = S('src/services/receiptPool.service.js') + S('src/utils/receiptPool.js') + S('src/routes/submit.routes.js');
   t('★ 서버에 「reviewDeadlineDays || 」 · 「review_deadline_days || 」 접기가 없다', !/(reviewDeadlineDays|review_deadline_days)\s*\|\|/.test(svc) && !/!\s*(spec|place)\.reviewDeadlineDays/.test(svc));
-  t('★ 마이그레이션 변경 0 — 영수증 표에 CHECK 제약이 없어 0 일(참여일 = 마감일)이 그대로 들어간다(230·232 「CHECK/FK 없음」)', !fs.readdirSync(path.join(SERVER, 'migrations')).some(f => /^25\d_|^2[6-9]\d_/.test(f) && /receipt_pool|review_deadline/.test(S('migrations/' + f))) && /CHECK\/FK 없음/.test(S('migrations/230_receipt_pool.sql')));
+  t('★ 마감 칸을 건드리거나 영수증 표에 제약을 거는 마이그레이션 0 — 영수증 표에 CHECK 제약이 없어 0 일(참여일 = 마감일)이 그대로 들어간다(230·232 「CHECK/FK 없음」)', !fs.readdirSync(path.join(SERVER, 'migrations')).some(f => /^25\d_|^2[6-9]\d_/.test(f) && (m => /review_deadline/.test(m) || (/receipt_pool/.test(m) && /\bCHECK\s*\(/i.test(m)))(S('migrations/' + f).replace(/--[^\n]*/g, ''))) && /CHECK\/FK 없음/.test(S('migrations/230_receipt_pool.sql')));
 }
 
 /* ── 2) 실제 처리기 — 0일 · 3일 · 5일 · 칸 없음 ──────────────────── */
@@ -264,7 +264,7 @@ function screens() {
     const mkEl = () => { const el = { style: {}, dataset: {}, textContent: '', innerHTML: '', classList: { toggle() {}, add() {}, remove() {} }, closest() { return mkEl(); }, querySelector() { return null; } }; return el; };
     const els = {};
     const sb = { $: (id) => (els[id] = els[id] || mkEl()), _escAttr: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'), PREVIEW: true, _holdTick: 0, _rcReviewB64: '', _appId: '',
-      _bkShort: y => '짧은' + y, _qnaDateLabel: y => '날짜' + y, isReceiptCampaign: () => true, clearInterval() {}, _lkOn: () => false, _bkDraftFor: () => null, _lkInit() {}, _rcLoadImage() {}, onReceiptJoin() {}, setInterval() {},
+      _bkShort: y => '짧은' + y, _qnaDateLabel: y => '날짜' + y, isReceiptCampaign: () => true, clearInterval() {}, _lkOn: () => false, _bkDraftFor: () => null, _lkInit() {}, _rcLoadImage() {}, _rcSwapHtml: () => '' /* 결정 531 바꾸기 줄 — 이 시험의 대상 아님 */, onReceiptJoin() {}, setInterval() {},
       _camp: null, _detail: null, getHold: () => null, document: {} };
     vm.createContext(sb);
     vm.runInContext(fnSlice(CAMPH, 'function renderReceiptPre(').replace(/\nasync function [\s\S]*$/, '') + '\n' + fnSlice(CAMPH, 'function renderReceiptCard('), sb);

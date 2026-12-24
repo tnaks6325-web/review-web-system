@@ -4921,6 +4921,9 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
         const { rows: _rp } = await getPool().query('SELECT 1 FROM receipt_pool WHERE sheet_id = $1 AND tab_name = $2 LIMIT 1', [sheetId, tabName]);
         if (_rp.length) {
           res.receiptPoolColumn = { header: require('../utils/worktablePlan').RECEIPT_POOL_HEADER };
+          /* 결정 531 — 문제 영수증이 놓인 줄(줄 번호 → 이유·표시한 사람·때). 파일 번호 없음 · 내부 응답에만(이 블록 = showEdits · 업체 응답엔 없다) · 조회 실패 = 표시 생략. */
+          const _ps = await require('./receiptSwap.service').problemSeatsForTab(getPool(), sheetId, tabName);
+          if (_ps && Object.keys(_ps).length) res.receiptPoolColumn.problemSeats = _ps;
           /* ★ 결정 532 — 참여 당일 제출(0일) 작업: 화면이 「리뷰마감일」 칸을 숨기고 「마감 지남」 대신 「미제출」을 그린다.
              명시된 0 일 때만 true(3일·5일·칸 없음 = 키 없음 = 종전 응답 바이트 그대로). 칸 데이터·receipt_pool.review_deadline 은 그대로(판정 재료).
              조회 실패 = 키 없음 = 칸을 숨기지 않는 종전 표(fail-open · 표시만). */
@@ -4928,9 +4931,6 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
             const _pl = await require('./receiptPool.service').placeInfoForTab(getPool(), sheetId, tabName);
             if (_pl && _pl.reviewDeadlineDays === 0) res.receiptSameDay = true;
           } catch (_) { /* 표시만 — 칸을 숨기지 않는다 */ }
-          /* 결정 531 — 문제 영수증이 놓인 줄(줄 번호 → 이유·표시한 사람·때). 파일 번호 없음 · 내부 응답에만(이 블록 = showEdits · 업체 응답엔 없다) · 조회 실패 = 표시 생략. */
-          const _ps = await require('./receiptSwap.service').problemSeatsForTab(getPool(), sheetId, tabName);
-          if (_ps && Object.keys(_ps).length) res.receiptPoolColumn.problemSeats = _ps;
         }
       } catch (_) { /* 표시만 — 버튼을 그리지 않는다 */ }
     }
