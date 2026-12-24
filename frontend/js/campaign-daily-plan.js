@@ -134,8 +134,7 @@
     // 공고의 기본 주말 제외보다 이 화면에서 확정할 날짜별 인원 계획이 우선한다.
     // 0명은 기존대로 휴무이며, 1명 이상인 주말만 모집을 연다.
     if (S.plan && Number(S.plan[d]) > 0) return false;
-    var k = dayKind(d);
-    return k === 'sat' || k === 'hol';
+    return policyClosedRaw(d);
   }
   /** 공고 설정만으로 본 쉬는 날 — 저장된 계획(사람이 연 주말)을 **예외로 보지 않는다**.
    *  ★ 재설정 전용: 재설정은 저장된 계획을 통째로 갈아 끼우는 일이라, 갈아 끼울 대상인
@@ -143,6 +142,8 @@
    *    (코덱스 리뷰 P1 · 2026-09-26). 평소 판정은 종전대로 policyClosed(계획 우선). */
   function policyClosedRaw(d) {
     if (!S || !S.data || S.data.skipWeekends !== true) return false;
+    // 결정 531 — 하루짜리 작업이 정해 둔 그날은 주말·공휴일이어도 연다(날짜는 서버 판정값 · 옛 서버면 없음 = 종전)
+    if (S.data.oneDayOpenDate && d === S.data.oneDayOpenDate) return false;
     var k = dayKind(d);
     return k === 'sat' || k === 'hol';
   }
@@ -679,7 +680,7 @@
     var extendSlot = function (d) {
       var base = baseFor(d);
       if (base > 0) return Math.min(cap, base);
-      if (S.data.skipWeekends === true && dayKind(d)) return 0;
+      if (policyClosedRaw(d)) return 0;
       return Math.min(cap, Math.max(0, Number(S.data.defaultDaily) || 0));
     };
     if (need > 0 && S.carryMode === 'extend') {

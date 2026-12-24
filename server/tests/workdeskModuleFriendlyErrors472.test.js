@@ -105,7 +105,7 @@ t('④ 실패는 오류 창 — 모집계획 창 알림은 작업보드 알림 �
 
 t('⑤ 캐시 꼬리표 — 바뀐 모듈을 새로 받게', () => {
   for (const m of ['admin-settings', 'campaign-daily-plan', 'index-recruit', 'manual-order', 'work-order-detail', 'campaign-cards']) {
-    assert.ok(new RegExp('js/' + m + '\\.js\\?v=(?:20261209-failtext|20261214-feemix|20261216-gatename|20261216-rcpgate|20261218-bloggrade|20261218-purchasedate|20261221-blogfast|20261221-gatehelp|20261222-blogpilot|20261223-photounc|20261223-blogguide)').test(WD), 'workdesk ' + m);
+    assert.ok(new RegExp('js/' + m + '\\.js\\?v=(?:20261209-failtext|20261214-feemix|20261216-gatename|20261216-rcpgate|20261218-bloggrade|20261218-purchasedate|20261221-blogfast|20261221-gatehelp|20261222-blogpilot|20261223-photounc|20261223-blogguide|20261225-oneday)').test(WD), 'workdesk ' + m);
   }
   for (const pg of ['campaign.html', 'index.html', 'recruit.html']) assert.ok(/js\/campaign-cards\.js\?v=(?:20261209-failtext|20261222-blogpilot|20261223-photounc)/.test(read(pg)), pg);
 });

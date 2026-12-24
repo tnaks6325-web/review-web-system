@@ -17,6 +17,7 @@
  */
 const pool = require('../db/pool');
 const { logger } = require('../utils/logger');
+const { oneDayOpenDate } = require('./campaignWeekend.service');
 const { kstTodayStr, dateOnlyStr, isCarryHold, carryStrategy, heldCarry, pendingCarry, fetchCampaignCounts,
   computeCampaignState, totalQuotaUsage, projectDailyQuotas, optionDayCapacity } = require('./campaignState.service');
 
@@ -292,6 +293,7 @@ async function getPlanOverview(campaignId, { admin = null } = {}) {
     status: camp.status,
     defaultDaily: Number(camp.daily_limit) || 0,
     skipWeekends: camp.skip_weekends === true,
+    oneDayOpenDate: oneDayOpenDate(camp),   // 결정 531 — 하루짜리의 그날은 주말 제외여도 쉬는 날이 아니다(화면은 재판정하지 않는다)
     recruitTotal: displayTotal.total,
     recruitTotalSource: displayTotal.source,
     // ★ 시트 일정 공고의 **실제 총량은 시트 행 수**(computeCampaignState 가 sch.totalSlots 로 판정) —
