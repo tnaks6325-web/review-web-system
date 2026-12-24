@@ -141,14 +141,46 @@ async function reconcileNewCampaign(campaignId, sourceWorkOrderId, db = pool) {
   return { ok: true, ...(await reconcileCampaign(campaignId, ids, db)) };
 }
 
-/** 공고 창 안내용 — 이 공고에 걸린 오더 선택이 무엇인지(읽기 전용). */
-async function describeForCampaign(campaignId, db = pool) {
+/** 이 공고에 걸린 오더와 그 선택 — 공고 창 안내와 참여 순간 확인이 같이 쓴다. 공고가 없으면 null. */
+async function _selectionOfCampaign(campaignId, db) {
   const { rows: [c] } = await db.query(`SELECT id, source_work_order_id FROM recruit_campaigns WHERE id = $1`, [String(campaignId)]);
   if (!c) return null;
   const { rows: [wo] } = await db.query(
     `SELECT id, title, exclude_source_orders FROM work_orders
       WHERE deleted_at IS NULL AND (id = $2 OR linked_campaign_id = $1) ORDER BY (id = $2) DESC LIMIT 1`, [String(campaignId), String(c.source_work_order_id || '')]);
-  const ids = wo && Array.isArray(wo.exclude_source_orders) ? wo.exclude_source_orders.map(String) : [];
+  return { wo: wo || null, ids: wo && Array.isArray(wo.exclude_source_orders) ? wo.exclude_source_orders.map(String) : [] };
+}
+
+/**
+ * 참여하는 순간 확인(결정 530) — 이 사람이 「투입금지로 고른 오더」의 공고에 **지금** 참여 중이면 true.
+ * ★ 저장해 둔 명단(reconcileCampaign)은 공고 생성·오더 저장·[다시 맞추기] 때만 만들어진다 — 두 공고가 동시에 모집 중이면
+ *   그 뒤에 들어온 사람을 못 막는다(2026-12-17 두 지점 14명). 명단은 그대로 두고, 신청 때 한 번 더 본다.
+ * ★ 읽기 전용 · 호출자가 사람 단위 잠금(camp_hold_owner) 안에서 부른다(두 공고를 동시에 눌러도 하나만).
+ * ★ 직원이 정한 예외가 이긴다: 허용 예외(활성 allow) · 이 기능의 차단을 직원이 직접 푼 기록 = 통과(reconcileCampaign 과 같은 규율).
+ */
+async function blockedByLiveParticipation(db, { campaignId, ownerPhone8, holdPhone8, ownerReviewerId }) {
+  const cid = String(campaignId || '');
+  const sel = await _selectionOfCampaign(cid, db);
+  if (!sel || !sel.ids.length) return false;
+  const { campaignIds } = await resolveSourceOrders(sel.ids, db);
+  const others = campaignIds.filter(x => x !== cid);
+  if (!others.length) return false;
+  const phones = [ownerPhone8, holdPhone8];
+  if (!(await gate.personParticipatedIn(others, { ownerPhone8, phones, ownerReviewerId }, db))) return false;
+  const { rows: ex } = await db.query(
+    `SELECT 1 FROM campaign_reviewer_gates
+      WHERE campaign_id = $1 AND phone8 = ANY($2::text[])
+        AND ((mode = 'allow' AND released_at IS NULL)
+          OR (created_by = $3 AND released_at IS NOT NULL AND COALESCE(released_by, '') <> $3))
+      LIMIT 1`, [cid, phones, AUTO_BY]);
+  return !ex.length;
+}
+
+/** 공고 창 안내용 — 이 공고에 걸린 오더 선택이 무엇인지(읽기 전용). */
+async function describeForCampaign(campaignId, db = pool) {
+  const sel = await _selectionOfCampaign(campaignId, db);
+  if (!sel) return null;
+  const { wo, ids } = sel;
   if (!wo || !ids.length) return { workOrderId: wo ? wo.id : '', sourceOrders: [] };
   const { rows } = await db.query(
     `SELECT source_review_order_id AS sid, title FROM work_orders WHERE source_review_order_id = ANY($1::text[]) AND deleted_at IS NULL`, [ids]);
@@ -204,4 +236,5 @@ module.exports = {
   AUTO_BY, MAX_SOURCE_ORDERS,
   normalizeExcludeSourceOrders, resolveSourceOrders,
   reconcileCampaign, reconcileForWorkOrder, reconcileNewCampaign, describeForCampaign, syncCampaign, persistSelection,
+  blockedByLiveParticipation,
 };
