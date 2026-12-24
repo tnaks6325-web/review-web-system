@@ -4183,6 +4183,10 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
        ★ 짝짓기는 역방향(work_orders.linked_campaign_id)까지 — linkedRecruitQuota 단일 출처(Codex PR #1632).
        ★ 오더 없이 만드는 공고(source_work_order_id 빈 값)는 종전 그대로 — 검사·잠금 없음. */
     const _srcWoId = String(source_work_order_id || '').trim();
+    if (_srcWoId) {   // 결정 529: 돌려보낸 오더의 자동 삭제와 겹치지 않게 먼저 잡는다
+      const returned = require('../services/returnedOrderCleanup.service');
+      if (!await returned.claimReturnedOrder(_srcWoId)) return res.status(409).json(returned.AUTO_DELETED_BODY);
+    }
     const _campaignId = _genCampaignId();
     const lifecycle = require('../services/dualChannelLifecycle.service');
     const dualScope = isDualCreate && _srcWoId ? await lifecycle.discoverDualScope(pool, [{ workOrderId: _srcWoId }]) : null;
@@ -4930,6 +4934,10 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
         .protectOptionLeaves({ normOpts, link: bidirEdit.link, baseVersion: req.body && req.body.bidir_base_sync_version });
     }
 
+    if (source_work_order_id) {   // 결정 529: 다른 오더로 잇는 저장도 같다
+      const returned = require('../services/returnedOrderCleanup.service');
+      if (!await returned.claimReturnedOrder(source_work_order_id)) return res.status(409).json(returned.AUTO_DELETED_BODY);
+    }
     const { rows } = await pool.query(
       `UPDATE recruit_campaigns SET
         title = COALESCE($2, title),
