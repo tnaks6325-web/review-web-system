@@ -3779,7 +3779,9 @@ function renderReceiptPre(){
     + '<div class="bk-place">' + _escAttr(rc.placeName || '') + '</div>'
     + (rc.placeAddress ? '<div class="bk-addr">' + _escAttr(rc.placeAddress) + '</div>' : '')
     + '<div class="bk-pay"><span class="qna-chip">결제 없음</span> 매장 비용은 업체가 내요. <b>영수증 리뷰</b>를 올리면 리뷰비를 드려요.'
-    + (rc.reviewDeadlineDays ? '<br/>리뷰는 <b>참여한 날 + ' + Number(rc.reviewDeadlineDays) + '일</b> 안에 올려 주세요(기간 안 아무 날 방문).' : '') + '</div>'
+    /* ★ 결정 532 — 0일 = 참여 당일 제출(날짜·「+ N일」 대신 쉬운 말). 명시된 0 만(칸 없음·null 은 종전 — `rc.reviewDeadlineDays ?` 로 접으면 0 이 사라진다) */
+    + (rc.reviewDeadlineDays === 0 ? '<br/><b>오늘 안에 리뷰를 써서 제출해 주세요.</b> 참여한 날 바로 제출해요.'
+      : rc.reviewDeadlineDays ? '<br/>리뷰는 <b>참여한 날 + ' + Number(rc.reviewDeadlineDays) + '일</b> 안에 올려 주세요(기간 안 아무 날 방문).' : '') + '</div>'
     + (left > 0 ? '<div class="rc-left" id="rcLeft">영수증 ' + left + '장 남음</div>' : '<div class="rc-left" id="rcLeft" style="background:#f1f3f5;color:#495057">마감 — 영수증이 모두 나갔어요</div>');
 }
 function _rcErr(msg){ const e = $('rcErr'); if(!e) return; e.textContent = msg || ''; e.style.display = msg ? '' : 'none'; }
@@ -3833,16 +3835,21 @@ function renderReceiptCard(j, h){
     // ★ 결정 422 — 마감 날·전날 「· 오늘 마감」/「· 내일 마감」 + 「곧 마감」 색(is-soon) — 글자·날짜는 서버 KST · 표시만(지나도 제출은 그대로)
     $('holdLabel').textContent = '리뷰 마감' + (b.reviewDeadlineNotice ? ' · ' + b.reviewDeadlineNotice : '');
     { const _bar = $('holdLabel').closest('.holdbar'); if(_bar) _bar.classList.toggle('is-soon', !!b.reviewDeadlineNotice); }
-    $('holdCd').textContent = b.reviewDeadline ? _bkShort(b.reviewDeadline) : '-';
+    // ★ 결정 532 — 참여 당일 제출(서버가 reviewSameDay:true 를 알릴 때만): 띠에 날짜 대신 「오늘까지」(다음날 0시 KST 부터 「지남」)
+    const _sameDay = b.reviewSameDay === true;
+    $('holdCd').textContent = _sameDay ? (b.reviewDeadlineState === 'overdue' ? '지남' : '오늘까지') : (b.reviewDeadline ? _bkShort(b.reviewDeadline) : '-');
     $('joinedFootNote').textContent = _lkR ? '리뷰를 올리면 참여가 끝나요.' : '리뷰 캡처를 올리면 참여가 끝나요.';
     html += '<div class="wd-tt" style="margin:12px 0 4px">내 영수증</div>'
       + '<div class="rc-imgbox" id="rcImgBox"><div class="rc-imgmsg">영수증을 불러오는 중…</div></div>'
       + '<div class="rc-acts"><button class="btn ghost" type="button" onclick="onReceiptZoom()">크게 보기</button>'
       + '<button class="btn ghost" type="button" onclick="onReceiptSave()">사진 저장</button></div>'
-      + '<ol class="qna-steps"><li>리뷰 마감 전 편한 날 <b>매장에 방문</b></li>'
+      + '<ol class="qna-steps"><li>' + (_sameDay ? '<b>오늘 안에</b> 매장에 방문' : '리뷰 마감 전 편한 날 <b>매장에 방문</b>') + '</li>'
       + (_lkR ? '<li>네이버에서 <b>위 영수증으로 영수증 리뷰</b>를 남기고 <b>[공유하기] 링크 복사</b></li><li>아래에 <b>리뷰 링크</b>를 붙여 넣고 <b>리뷰 제출</b></li></ol>'
               : '<li>네이버에서 <b>위 영수증으로 영수증 리뷰</b>를 남기고 <b>캡처</b></li><li>아래에서 캡처 1장을 올리고 <b>리뷰 캡처 제출</b></li></ol>')
-      + (b.reviewDeadline ? '<div class="muted" style="margin-bottom:10px;color:var(--t1)">리뷰 마감 <b>' + _escAttr(_qnaDateLabel(b.reviewDeadline)) + '</b>까지'
+      + (_sameDay ? '<div class="muted" style="margin-bottom:10px;color:var(--t1)">'
+        + (b.reviewDeadlineState === 'overdue' ? '제출 기한(참여한 날)이 지났어요. <b>지금이라도 리뷰를 제출해 주세요.</b>' : '<b>오늘 안에 리뷰를 써서 제출해 주세요.</b>')
+        + (b.reviewDeadlineNotice ? ' <span class="dl-chip' + (b.reviewDeadlineState === 'today' || b.reviewDeadlineState === 'overdue' ? ' today' : '') + '">' + _escAttr(b.reviewDeadlineNotice) + '</span>' : '') + '</div>'
+      : b.reviewDeadline ? '<div class="muted" style="margin-bottom:10px;color:var(--t1)">리뷰 마감 <b>' + _escAttr(_qnaDateLabel(b.reviewDeadline)) + '</b>까지'
         + (b.reviewDeadlineNotice ? ' <span class="dl-chip' + (b.reviewDeadlineState === 'today' ? ' today' : '') + '">' + _escAttr(b.reviewDeadlineNotice) + '</span>' : '') + '</div>' : '')
       + (_lkR ? '<div id="lkMount"></div>'
         : (_dr && _dr.photo && !_keep ? _bkDraftNoteHtml('rcPhotoNote', '리뷰 캡처') : '')

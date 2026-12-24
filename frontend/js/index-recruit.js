@@ -4060,7 +4060,7 @@ function _rfRenderReceiptCard(spec) {
     + row("플레이스", link)
     + row("돈 방식", "<b>결제 없음</b> — 매장 비용은 업체 부담 · 리뷰어는 리뷰비만 받음")
     + row("영수증", `<b>${Number(spec.total) || 0}장</b> = 모집 ${Number(spec.total) || 0}명 <span style="color:#64748B">(참여하는 순간 한 장씩 자동 배정)</span>`)
-    + row("리뷰 기한", `참여한 날 + ${Number(spec.reviewDeadlineDays) || 3}일`)
+    + row("리뷰 기한", spec.reviewDeadlineDays === 0 ? "참여한 날 바로 제출(참여 당일)" : `참여한 날 + ${Number(spec.reviewDeadlineDays) || 3}일`)   // ★ 결정 532 — 명시된 0 = 참여 당일(`|| 3` 은 칸 없음·모름만)
     + _rfScheduleRow(spec, row)   // ★ 결정 485(Q6) — 참여 일정(읽기 전용 달력 · 고치는 입구 없음)
     + warn
     + (_rcpEnabled(spec) ? '<div id="rf_rcp_wrap" class="rcp-wrap"></div>' : "");   // ★ 결정 459 — 영수증 사진 칸(관리자 창 · 서버가 admin_edit 를 내렸을 때만)

@@ -647,6 +647,7 @@
   .govb{font-size:10px;font-weight:700;padding:1px 6px;border-radius:5px;background:#fee2e2;color:#b91c1c}
   /* 결정 422 — 네이버예약리뷰 「마감 지남」(리뷰마감일 칸 · 화면 글자만 — 칸 값·복사·내려받기는 날짜 그대로) */
   td.gbkover::after{content:'마감 지남';display:inline-block;margin-left:6px;font-size:10px;font-weight:700;padding:1px 6px;border-radius:5px;background:#fee2e2;color:#b91c1c;vertical-align:1px}
+  td.gbkover.gbkunsub::after{content:'미제출'}   /* 결정 532 — 참여 당일 제출(0일) 작업: 같은 모양, 글자만 「미제출」 */
   tr.gover>td{background:#fff5f5}
   tr.gover>td:first-child{box-shadow:3px 0 0 #ef4444 inset}
   .visit.v2{background:#fef3c7;color:#b45309}
@@ -7796,13 +7797,19 @@ function _bkCheckBadge(r){
 /* ── 결정 422 — 네이버예약리뷰 「마감 지남」(내부 작업보드만 · 표시만 — 리뷰어는 마감 뒤에도 그대로 낸다) ──
    ★ 판정은 서버 한 곳(`bookingReviewOverdue` = 사람이 든 줄 · 리뷰 아직 · 자리표 리뷰마감일 < 오늘 KST) — 화면은 받은 표시를 그리기만 한다.
    ★ 글자는 CSS(td.gbkover::after) — 칸 값·복사(data-val)·내려받기·정렬·표 검색은 날짜 그대로(결정 385 의 화면 글자와 같은 규율). */
-function _bkOverdueCls(r,h){ return (r&&r.bookingReviewOverdue===true&&h==='리뷰마감일')?' gbkover':''; }
+function _bkOverdueCls(r,h){
+  if(!(r&&r.bookingReviewOverdue===true)) return '';
+  /* ★ 결정 532 — 참여 당일 제출(0일) 작업: 리뷰마감일 칸이 없으니 「참여일자」 칸에 「미제출」(같은 서버 판정 · 참여 다음날 0시 KST 부터) */
+  if(typeof STATE!=='undefined'&&STATE&&STATE.wd&&STATE.wd.receiptSameDay===true) return h==='참여일자'?' gbkover gbkunsub':'';
+  return h==='리뷰마감일'?' gbkover':'';
+}
 /* 자동 열 너비에 「마감 지남」 자리를 더한다(안 더하면 글자가 칸 밖으로 잘린다). */
 function _bkOverduePad(r,h){ return _bkOverdueCls(r,h)?64:0; }
 /* 표 위 막대 — 서버가 센 건수(예약 작업 내부 화면에만 온다 · 0·없음 = 그리지 않는다). */
 function _bkOverdueBar(wd){
   const n=Number(wd&&wd.bookingReviewOverdue);
   if(!Number.isFinite(n)||n<=0) return '';
+  if(wd&&wd.receiptSameDay===true) return `<span class="gsmsg show bkover" title="${esc('참여한 날 안에 리뷰를 내기로 한 작업인데, 참여 다음날이 됐는데 리뷰가 아직 없는 줄입니다(참여일자 칸에 「미제출」). 막지 않고 표시만 합니다 — 리뷰어는 지금도 리뷰를 낼 수 있고, 내면 입금도 그대로입니다.')}">⏰ 리뷰 미제출 <b>${n}</b>명</span>`;   // ★ 결정 532
   return `<span class="gsmsg show bkover" title="${esc('리뷰마감일이 지났는데 리뷰가 아직 없는 줄입니다(리뷰마감일 칸에 「마감 지남」). 막지 않고 표시만 합니다 — 리뷰어는 지금도 리뷰를 낼 수 있고, 내면 입금도 그대로입니다.')}">⏰ 리뷰 마감 지남 <b>${n}</b>명</span>`;
 }
 /* 시트 그리드는 이름 칸이 좁아 이름 뒤 배지가 잘린다 — 다름(🚩)·확인 못 함(❔)은 이름 **앞**에 표시(일치는 미리보기 줄로 충분). */
@@ -10171,7 +10178,7 @@ async function bcAct(kind){
   }else{ov.dataset.busy='';toastErr(_wdErr(j,'처리하지 못했어요 — 잠시 뒤 다시 눌러 주세요'));}
 }
 function _feeDepositPaidHeader(){const f=STATE.wd&&STATE.wd.feeDepositColumn;return f&&f.paidHeader?String(f.paidHeader).trim():'';}
-function _gridSheetCols(wd,H){const cols=(H||[]).map(h=>({key:h,kind:'col'}));
+function _gridSheetCols(wd,H){const cols=(H||[]).filter(h=>!(wd&&wd.receiptSameDay===true&&h==='리뷰마감일')).map(h=>({key:h,kind:'col'}));   /* 결정 532 — 참여 당일 제출(0일) 작업은 「리뷰마감일」 칸을 그리지 않는다(참여일자와 같은 날 · 칸 데이터는 그대로 · 엑셀도 보이는 칸 그대로) */
   if(wd&&wd.feeDepositColumn){const ph=String(wd.feeDepositColumn.paidHeader||'').trim();const at=ph?(H||[]).findIndex(h=>String(h||'').trim()===ph):-1;cols.splice(at>=0?at+1:cols.length,0,{key:_FEE_DEPOSIT_COL,kind:'feeDeposit'});}
   if(wd&&wd.purchaseQtyColumn){const at=(H||[]).findIndex(h=>/결제\s*금액|^금액$/.test(String(h||'').trim()));cols.splice(at>=0?at+1:cols.length,0,{key:_PURCHASE_QTY_COL,kind:'purchaseQty'});}
   return _bcInsertCol(_pbInsertCol(_rlInsertCol(cols,wd),wd),wd);}
