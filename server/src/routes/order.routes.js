@@ -2530,6 +2530,31 @@ router.get('/intake/list', async (req, res, next) => {
 });
 
 // ═══════════════════════════════════════════════════════════
+// 결정 529 — 반려·보완요청 뒤 7일 동안 변화가 없는 오더 자동 삭제(인트라넷이 하루 한 번 부른다)
+// GET  /api/order/intake/returned             돌려보낸 오더와 지울 수 있는 때 · 읽기 전용 (★ '/intake/:id' 보다 앞)
+// POST /api/order/intake/:id/returned-delete  { status, idle_since } — 목록에서 본 그대로일 때만 삭제 · 아니면 409 + code
+// 키: X-Intake-Key 헤더만.
+// ═══════════════════════════════════════════════════════════
+router.get('/intake/returned', async (req, res, next) => {
+  try {
+    if (!_paybackLedgerAuth(req, res)) return;
+    await _ensureTables();
+    res.json(await require('../services/returnedOrderCleanup.service').listReturnedOrders());
+  } catch (err) { next(err); }
+});
+router.post('/intake/:id/returned-delete', async (req, res, next) => {
+  try {
+    if (!_paybackLedgerAuth(req, res)) return;
+    await _ensureTables();
+    const b = req.body || {};
+    if (!b.status || !b.idle_since) return res.status(400).json({ ok: false, error: 'status와 idle_since가 필요합니다.' });
+    const out = await require('../services/returnedOrderCleanup.service')
+      .deleteReturnedOrder(String(req.params.id || '').trim(), { status: String(b.status), idleSince: String(b.idle_since) });
+    res.status(out.ok ? 200 : out.code === 'not_found' ? 404 : 409).json(out);
+  } catch (err) { next(err); }
+});
+
+// ═══════════════════════════════════════════════════════════
 // 외부(인트라넷) 보낸 오더 상세 조회 — 공유 시크릿 인증 (JWT 불필요)
 // GET /api/order/intake/:id  → 단건 전체 필드 반환 (상세 복원용)
 // 키: X-Intake-Key 헤더 또는 ?intakeKey=
@@ -3140,6 +3165,10 @@ _handlers.orderAdminStatus = async (req, res, next) => {
          chat_room_url = COALESCE(NULLIF($4, ''), chat_room_url),
          linked_campaign_id = COALESCE(NULLIF($5, ''), linked_campaign_id),
          processed_by = $6,
+         -- 결정 529: 돌려보낸 시각과 그때의 번호 — 그 뒤 직원이 보완했는지를 이 번호로 안다(7일 자동 삭제)
+         returned_at = CASE WHEN $2 IN ('rejected', 'revision') THEN NOW() ELSE returned_at END,
+         returned_source_revision = CASE WHEN $2 IN ('rejected', 'revision') THEN COALESCE(source_revision, 0) ELSE returned_source_revision END,
+         returned_sync_version = CASE WHEN $2 IN ('rejected', 'revision') THEN COALESCE(sync_version, 0) ELSE returned_sync_version END,
          updated_at = NOW()
        WHERE id = $1
        RETURNING *`,
