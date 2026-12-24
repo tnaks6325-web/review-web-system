@@ -134,6 +134,9 @@ const REQUIRED_SCHEMA = [
   ['recruit_campaigns', 'delivery_review_fee_mix'], // 152 — 혼합 배송별 리뷰비(입금 대상 산정)
   ['campaign_applications', 'delivery_review_fee_mix_snapshot'], // 153 — 신청 시점 유형별 리뷰비
   ['order_submissions', 'delivery_review_fee_mix_snapshot'], // 153 — 입금·리뷰내역 행별 스냅샷
+  ['work_orders', 'returned_at'],                 // 256 — 반려·보완요청 상태 변경 UPDATE 가 쓴다(없으면 돌려보내기가 통째로 42703 · 결정 529)
+  ['work_orders', 'returned_source_revision'],    // 256
+  ['work_orders', 'returned_sync_version'],       // 256
   ['work_orders', 'source_revision'],             // 102 — 원본 수정 버전
   ['work_orders', 'workboard_schema_version'],    // 135 — 작업표 열 규격(원본 생성 시점 고정)
   ['work_orders', 'work_series_id'],              // 136 — 같은 작업의 차수 계열(원본 수신·작업표 생성)
