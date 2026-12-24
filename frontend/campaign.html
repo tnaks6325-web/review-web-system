@@ -81,6 +81,10 @@
     .rc-imgmsg{font-size:.82rem;color:var(--t2);text-align:center;padding:18px 8px;border:1.5px dashed var(--border);border-radius:10px}
     .rc-acts{display:flex;gap:8px;margin:8px 0 12px}
     .rc-acts .btn{flex:1;margin:0}
+    .rc-swap{margin:-4px 0 12px}   /* ★ 결정 531 — [다른 영수증으로 바꾸기] 줄: 크게 보기·사진 저장 바로 아래 · 같은 ghost 단추 */
+    .rc-swap .btn{margin:0}
+    .rc-swap .hint{font-size:.78rem;color:var(--t2);margin:0 0 6px;line-height:1.5}
+    .rc-swapnote{font-size:.8rem;color:var(--t2);margin:-4px 0 12px;line-height:1.5;padding:8px 10px;border-radius:9px;background:#f1f3f5}
     .rc-zoom{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9999;display:flex;align-items:center;justify-content:center;overflow:auto;touch-action:pinch-zoom}
     .rc-zoom img{max-width:100%;max-height:100%;object-fit:contain}
     .rc-zoom button{position:fixed;top:12px;right:12px;border:0;border-radius:999px;padding:8px 14px;font-weight:800;background:#fff;color:#111;font-size:.9rem}
@@ -494,6 +498,18 @@
   </div>
 </div>
 
+<!-- ★ 결정 531 — 영수증 [다른 영수증으로 바꾸기]: 이유를 고르면 새 영수증으로 바꾼다(옵션 선택 시트와 같은 모양) -->
+<div class="sheet-ovl" id="swapSheet" onclick="if(event.target===this) hideSwapSheet()">
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="swapSheetTitle">
+    <h3 id="swapSheetTitle">어떤 문제가 있었나요?</h3>
+    <p id="swapSheetDesc">고르면 새 영수증으로 바꿔 드려요. 이전 영수증은 다시 쓸 수 없어요.</p>
+    <div id="swapSheetList"></div>
+    <div class="optnote" id="swapSheetNote">영수증은 한 번만 바꿀 수 있어요.</div>
+    <button class="btn" id="swapSheetGo" style="margin-top:12px" onclick="onReceiptSwapConfirm()" disabled>다른 영수증으로 바꾸기</button>
+    <button class="btn ghost" style="margin-top:8px" onclick="hideSwapSheet()">닫기</button>
+  </div>
+</div>
+
 <!-- 📝 블로그체험단: 블로그 주소 입력 (M5) -->
 <div class="sheet-ovl" id="blogSheet">
   <div class="sheet">
@@ -623,6 +639,7 @@ function _sheetHideOf(id){
     case 'loginSheet': return hideSheet;
     case 'optSheet':   return hideOptSheet;
     case 'qtySheet':   return hideQtySheet;
+    case 'swapSheet':  return hideSwapSheet;
     case 'blogSheet':  return hideBlogSheet;
     case 'acctSheet':  return hideAcctSheet;
     case 'multiHelp':  return hideMultiHelp;
@@ -3839,6 +3856,7 @@ function renderReceiptCard(j, h){
       + '<div class="rc-imgbox" id="rcImgBox"><div class="rc-imgmsg">영수증을 불러오는 중…</div></div>'
       + '<div class="rc-acts"><button class="btn ghost" type="button" onclick="onReceiptZoom()">크게 보기</button>'
       + '<button class="btn ghost" type="button" onclick="onReceiptSave()">사진 저장</button></div>'
+      + _rcSwapHtml(b)
       + '<ol class="qna-steps"><li>리뷰 마감 전 편한 날 <b>매장에 방문</b></li>'
       + (_lkR ? '<li>네이버에서 <b>위 영수증으로 영수증 리뷰</b>를 남기고 <b>[공유하기] 링크 복사</b></li><li>아래에 <b>리뷰 링크</b>를 붙여 넣고 <b>리뷰 제출</b></li></ol>'
               : '<li>네이버에서 <b>위 영수증으로 영수증 리뷰</b>를 남기고 <b>캡처</b></li><li>아래에서 캡처 1장을 올리고 <b>리뷰 캡처 제출</b></li></ol>')
@@ -3940,6 +3958,70 @@ function onReceiptSave(){
   const a = document.createElement('a'); a.href = _rcImgUrl; a.download = '영수증.jpg';
   document.body.appendChild(a); a.click(); a.remove();
   toast('저장이 안 되면 사진을 길게 눌러 저장해 주세요');
+}
+
+/* ═══ ★★ 결정 531 — [다른 영수증으로 바꾸기](리뷰어) ═══
+   네이버에서 「인식할 수 없는 영수증」 · 「이미 쓴 영수증」 · 「다른 지점」이 나올 때 — 이유를 고르면 서버가 안 쓴 영수증으로 바꿔 준다(참여는 그대로).
+   · 버튼은 서버가 알려 준 칸(receiptSeat.swap.canSwap)이 true 일 때만 — 칸이 없으면(옛 서버) 아무것도 그리지 않는다. 실제 판정은 서버가 다시 한다.
+   · 한 참여에 한 번만 — 이미 바꿨으면(swap.used) 버튼 대신 1:1 문의 안내. 실패 문장(영수증 없음 · 두 번째 · 리뷰 냄)은 서버 문장을 그대로 보인다.
+   · 성공하면 옛 영수증 사진을 화면에서 먼저 지우고(_rcDropImage) 카드를 다시 그린다(새 영수증 번호·사진). 영수증 파일 번호는 어디에도 없다. */
+const _RC_SWAP_REASONS = [['unreadable', '영수증이 인식되지 않아요'], ['used', '이미 쓴 영수증이라고 나와요'], ['other_store', '다른 매장으로 나와요']];
+let _rcSwapSel = '', _rcSwapBusy = false;
+function _rcSwapHtml(b){
+  const sw = b && b.swap;
+  if(!sw || typeof sw !== 'object') return '';
+  if(sw.canSwap === true) return '<div class="rc-swap"><div class="hint">네이버에서 영수증이 안 된다고 나오나요?</div>'
+    + '<button class="btn ghost" type="button" id="rcSwapBtn" onclick="onReceiptSwapOpen()">다른 영수증으로 바꾸기</button></div>';
+  if(sw.used === true) return '<div class="rc-swapnote" id="rcSwapNote">영수증은 한 번만 바꿀 수 있어요. 또 문제가 있으면 1:1 문의로 알려 주세요.</div>';
+  return '';
+}
+function onReceiptSwapOpen(){
+  if(PREVIEW) return toast('미리보기에서는 영수증을 바꿀 수 없어요');
+  _rcSwapSel = ''; _rcSwapBusy = false;
+  $('swapSheetList').innerHTML = _RC_SWAP_REASONS.map(r =>
+    '<div class="optrow" data-r="' + r[0] + '" onclick="onReceiptSwapPick(\'' + r[0] + '\')"><span class="radio"></span><div class="oi"><div class="nm">' + _escAttr(r[1]) + '</div></div></div>').join('');
+  $('swapSheetGo').disabled = true; $('swapSheetGo').textContent = '다른 영수증으로 바꾸기';
+  _sheetOpen('swapSheet');
+}
+function hideSwapSheet(){ if(_rcSwapBusy) return; _sheetClose('swapSheet'); }
+function onReceiptSwapPick(r){
+  if(_rcSwapBusy) return;
+  _rcSwapSel = r;
+  document.querySelectorAll('#swapSheetList .optrow').forEach(el => el.classList.toggle('sel', el.getAttribute('data-r') === r));
+  $('swapSheetGo').disabled = false;
+}
+async function onReceiptSwapConfirm(){
+  if(_rcSwapBusy) return;
+  if(!_rcSwapSel) return toast('어떤 문제인지 골라 주세요');
+  const h = getHold(); const sess = getSession();
+  if(!h || !_detail || !_detail.application) return;
+  if(!sess || !sess.reviewerToken) return needLogin(onReceiptSwapConfirm);
+  _rcSwapBusy = true;
+  const go = $('swapSheetGo'); go.disabled = true; go.textContent = '바꾸는 중이에요…';
+  try{
+    const r = await _campFetch(API_BASE_URL + '/api/submit/receipt/swap', { method:'POST', cache:'no-store',
+      headers: { 'Content-Type':'application/json', ..._getAuthHeaders() },
+      body: JSON.stringify({ campaignId: CAMP_ID, campaignApplicationId: _detail.application.id, holdToken: h.holdToken,
+        holdPhone8: h.phone8, loginPhone8: sess.phone8, reason: _rcSwapSel }) }, { timeoutMs: 30000 });
+    const j = r.j || {};
+    _rcSwapBusy = false;
+    if(r.ok && j.ok){
+      _sheetClose('swapSheet');
+      _rcDropImage();   // 이전 영수증은 이제 쓰지 않는다 — 사진을 화면에서 먼저 지운다(늦게 온 옛 사진 응답도 버림)
+      toast(j.message || '새 영수증으로 바꿨어요');
+      await enterJoined();
+      return;
+    }
+    if(_campTempFail(r)){ go.disabled = false; go.textContent = '다른 영수증으로 바꾸기'; return toast(_CAMP_MSG_SERVER, true); }
+    // 영수증 없음 · 두 번째 · 리뷰 냄 — 서버 문장 그대로(바뀐 것 없음). 상태가 달라졌을 수 있어 카드를 다시 맞춘다.
+    _sheetClose('swapSheet');
+    toast(j.error || '지금은 바꿀 수 없어요. 잠시 뒤에 다시 눌러 주세요.', true);
+    if(j.code === 'RECEIPT_SWAP_LIMIT' || j.code === 'RECEIPT_SWAP_REVIEWED') { try{ await enterJoined(); }catch(_){} }
+  }catch(e){
+    _rcSwapBusy = false;
+    go.disabled = false; go.textContent = '다른 영수증으로 바꾸기';
+    toast(_campErrText(e, '바꾸지 못했어요. 잠시 뒤에 다시 눌러 주세요.'));
+  }
 }
 async function onReceiptReviewSubmit(){
   if(PREVIEW) return toast('미리보기에서는 제출되지 않아요');
@@ -4276,7 +4358,10 @@ async function onCancel(){
   // ★ 결정 353 보강: 여러 명의 탭 화면에서는 "지금 보는 명의 하나만" 취소한다(다른 명의 자리는 그대로).
   const _many = _tabsOn() && Object.keys(_allHolds()).length > 1;
   const _rcCancel = isReceiptCampaign();   // 🧾 434(2026-11-28 ①): 영수증리뷰는 리뷰 전이면 영수증을 받은 뒤에도 취소 — 그 영수증은 다음 참여자에게
-  if(!confirm(_rcCancel ? '참여를 취소할까요?\n받은 영수증은 다른 분께 넘어가고 다시 볼 수 없어요.' : _many
+  /* ★ 결정 531 — 영수증이 안 열려서 취소하려는 사람에게 바꾸기를 먼저 알린다(서버가 바꿀 수 있다고 한 때만 · 첫 두 줄 문구는 종전 그대로) */
+  const _rcSwapHint = (_rcCancel && _detail && _detail.receiptSeat && _detail.receiptSeat.swap && _detail.receiptSeat.swap.canSwap === true)
+    ? '\n\n영수증이 안 돼서 그만두려는 거라면, 취소하지 말고 「다른 영수증으로 바꾸기」를 먼저 눌러 보세요.' : '';
+  if(!confirm(_rcCancel ? '참여를 취소할까요?\n받은 영수증은 다른 분께 넘어가고 다시 볼 수 없어요.' + _rcSwapHint : _many
     ? (h.name || '이') + ' 명의 참여만 취소할까요?\n다른 명의는 그대로 진행돼요. 구매양식을 제출하지 않았다면 이 명의로 오늘 다시 참여할 수 있어요.'
     : '참여를 취소할까요?\n구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.')) return;
   try{

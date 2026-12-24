@@ -1051,6 +1051,12 @@
   .grlink{color:var(--accent-deep);text-decoration:underline;text-underline-offset:2px;font-weight:600;white-space:nowrap}.grlink:hover{text-decoration-thickness:2px}.grlink:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
   .grlink.review{color:#B45309;text-decoration-style:dotted}
   #rpOv .wbl-dlg{width:min(560px,100%);max-height:90vh;display:flex;flex-direction:column}#rpOv .rp-body{flex:1;min-height:0;overflow:auto;display:grid;place-items:center;background:var(--bg,#f6f7f9)}#rpOv .rp-img{max-width:100%;max-height:70vh;display:block;border-radius:8px}#rpOv .rp-wait{padding:28px 8px;color:var(--muted);font-size:12px}#rpOv .wbl-df{display:flex;align-items:center;gap:8px;padding:10px 18px;border-top:1px solid var(--line)}#rpOv .rp-note{margin-right:auto;color:var(--faint);font-size:10.5px}
+  /* 결정 531 — 영수증 칸의 「문제」 표시 · [다른 영수증으로 바꾸기]/[이 영수증 쓰지 않기]/[다시 쓰기] 창(기존 .wbl-dlg 모양 그대로 · 새 상단 버튼 없음) */
+  .grprob{margin-left:5px;padding:0 5px;border-radius:5px;background:color-mix(in srgb,var(--warn) 14%,var(--card));color:var(--warn);font:700 10.5px/1.35 inherit;cursor:help}
+  #rsOv .wbl-dlg{width:min(460px,100%);max-height:90vh;overflow:auto}#rsOv .rs-lead{margin:0 0 10px;color:var(--ink)}#rsOv .rs-note{margin:10px 0 0;color:var(--faint);font-size:10.5px;line-height:1.55}
+  #rsOv .rs-r{display:flex;align-items:center;gap:8px;padding:7px 4px;border-bottom:1px solid var(--line);cursor:pointer;font-size:12px}#rsOv .rs-r:last-of-type{border-bottom:0}#rsOv .rs-r input{margin:0}
+  #rsOv .rs-info{display:grid;grid-template-columns:64px minmax(0,1fr);gap:4px 8px;margin:0 0 6px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--card2)}#rsOv .rs-info b{color:var(--muted);font-weight:700}
+  #rsOv .rs-err{margin:10px 0 0;color:var(--bad,#c0392b);font-weight:700;min-height:0}
   .rdel{margin-left:6px;padding:1px 5px;border:1px solid color-mix(in srgb,var(--bad) 35%,var(--line));border-radius:5px;background:var(--card);color:var(--bad);font:700 10.5px/1.35 inherit;cursor:pointer;opacity:0;transition:opacity .12s,background .12s,border-color .12s} tr:hover .rdel,.rdel:focus-visible{opacity:1}.rdel:hover{background:var(--bad-soft);border-color:var(--bad)}.rdel:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   /* 공유 링크 복사 완료 — 화면 중앙에서 천천히 사라지는 알림(사용자 확정 2026-08-19).
      ★ pointer-events:none — 알림이 떠 있는 동안에도 화면 조작이 막히지 않는다.
@@ -10046,7 +10052,7 @@ const _GRID_WIDTH_KEY='wd_grid_column_widths_v1',_GRID_WIDTH_MIN=52,_GRID_WIDTH_
 let _gridMeasureCtx=null; const _gridMeasureCache=new Map();
 // 컬럼 폭 = 헤더와 전체 작업보드에서 가장 긴 표시값. 필터/정렬은 폭을 바꾸지 않는다.
 function _gridTextPx(value,font){ const text=String(value==null?'':value).replace(/\s+/g,' '),key=font+'\\0'+text; if(_gridMeasureCache.has(key))return _gridMeasureCache.get(key); let width=0; try{if(!_gridMeasureCtx&&typeof document!=='undefined')_gridMeasureCtx=document.createElement('canvas').getContext('2d');if(_gridMeasureCtx){_gridMeasureCtx.font=font;width=_gridMeasureCtx.measureText(text).width;}}catch(_){} if(!width)width=[...text].reduce((sum,ch)=>sum+(ch.charCodeAt(0)>255?12:7.2),0);_gridMeasureCache.set(key,width);return width;}
-function _gridAutoColumnWidths(wd,cols){const widths=new Map(),rows=Array.isArray(wd&&wd.roster)?wd.roster:[];(cols||[]).forEach(c=>{const h=c.key;let widest=_gridTextPx(_colLabel(h),_GRID_HEAD_FONT)+_GRID_HEAD_PAD;rows.forEach(r=>{widest=Math.max(widest,_gridTextPx(h===_REVIEW_LINK_COL?_rlShown(r):gCellDisp(r,h),_GRID_BODY_FONT)+_GRID_CELL_PAD+(typeof _bkOverduePad==='function'?_bkOverduePad(r,h):0));});if(_rpIsCol(h))widest+=_RP_BTN_PX;widths.set(h,Math.ceil(widest));});return widths;}
+function _gridAutoColumnWidths(wd,cols){const widths=new Map(),rows=Array.isArray(wd&&wd.roster)?wd.roster:[];(cols||[]).forEach(c=>{const h=c.key;let widest=_gridTextPx(_colLabel(h),_GRID_HEAD_FONT)+_GRID_HEAD_PAD;rows.forEach(r=>{widest=Math.max(widest,_gridTextPx(h===_REVIEW_LINK_COL?_rlShown(r):gCellDisp(r,h),_GRID_BODY_FONT)+_GRID_CELL_PAD+(typeof _bkOverduePad==='function'?_bkOverduePad(r,h):0));});if(_rpIsCol(h))widest+=_RP_BTN_PX+(_rpHasProblem()?30:0);widths.set(h,Math.ceil(widest));});return widths;}
 function _gridWidthClamp(value){const n=Math.round(Number(value));return Number.isFinite(n)?Math.max(_GRID_WIDTH_MIN,Math.min(_GRID_WIDTH_MAX,n)):null;}
 function _gridWidthScope(){const t=STATE.cur;if(!t)return '';return [STATE.role||'',STATE.name||'',t.sheetId||'',t.tabName||''].map(v=>encodeURIComponent(String(v))).join('|');}
 function _gridWidthStore(){try{const parsed=JSON.parse(localStorage.getItem(_GRID_WIDTH_KEY)||'{}');return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:{};}catch(_){return {};}}
@@ -10062,6 +10068,10 @@ const _CASH_RECEIPT_COL='__cashReceiptStatus';
    칸 이름은 서버 값(worktablePlan.RECEIPT_POOL_HEADER)을 그대로 쓴다 — 화면에 이름 사본을 두지 않는다. */
 const _RP_BTN_PX=44;   // 「영수증」 칸 [보기] 단추 폭(자동 열 너비에 더한다 — 안 더하면 단추가 칸 밖으로 잘려 눌리지 않는다 · 2026-11-25 미리보기 실측)
 function _rpIsCol(h){ const c=STATE.wd&&STATE.wd.receiptPoolColumn; return STATE.role!=='advertiser'&&!!(c&&c.header)&&h===c.header; }
+/* ★ 결정 531 — 문제 영수증 표시. 서버가 내부 응답에만 receiptPoolColumn.problemSeats({줄 번호: {no,reason,label,by,at}})를 싣는다(업체 응답엔 없음 · 파일 번호 없음). 판정은 서버 — 화면은 그린다. */
+function _rpProblem(r){ const c=STATE.wd&&STATE.wd.receiptPoolColumn; const m=c&&c.problemSeats; return (STATE.role!=='advertiser'&&m&&r&&r.seq!=null&&m[String(r.seq)])||null; }
+function _rpHasProblem(){ const c=STATE.wd&&STATE.wd.receiptPoolColumn; return STATE.role!=='advertiser'&&!!(c&&c.problemSeats&&Object.keys(c.problemSeats).length); }
+function _rpProblemText(pr){ return pr?('문제 영수증 · '+(pr.label||'이유 없음')+(pr.by?' · '+pr.by:'')+(pr.at?' · '+_bcWhen(pr.at):'')):''; }
 function _cashReceiptColumn(wd){return STATE.role!=='advertiser'&&wd&&wd.cashReceiptColumn?[{key:_CASH_RECEIPT_COL,kind:'cashReceipt'}]:[];}
 function _cashReceiptDisplay(status){return ({submitted:'제출완료',missing:'미제출',not_applicable:'해당없음',configuration_error:'설정확인',unavailable:'확인불가'})[status]||'확인불가';}
 function _cashReceiptTitle(status){return ({submitted:'현금영수증 제출 완료',missing:'현금영수증 제출 전',not_applicable:'현금영수증 제출 대상이 아닌 작업',configuration_error:'현금영수증 대상이지만 제출 슬롯 설정을 확인해야 합니다',unavailable:'현금영수증 제출 상태를 불러오지 못했습니다'})[status]||'현금영수증 제출 상태를 확인할 수 없습니다';}
@@ -10646,7 +10656,7 @@ function buildGrid(wd){
         tds+=eCell(h, cv, false, clsChk?' gclschk':'', i, cv, false, clsChk?{mark:'확인',tip:_CLS_TIP}:null); }
       else if(_rpIsCol(h)){   // 결정 420 — 영수증리뷰 「영수증」 칸: 읽기 전용(서버가 잠근 칸) + 직원 [보기](사진은 인증 통로로만)
         const v=String(rj[h]==null?'':rj[h]);
-        tds+=`<td ${cls(i,'gcell gstatuslock gctr'+(v?'':' gempty'))} style="${cstyle(i)}${bgStyle('col:'+h)}" title="${esc(v?'영수증 번호 — 바꿀 수 없습니다 · [보기]로 영수증 사진을 엽니다(직원만)':'')}" data-rid="${esc(r.id)}" data-cfield="${esc('col:'+h)}">${esc(v)}${v&&r.seq!=null?`<button class="grcpt" type="button" onclick="event.stopPropagation();openReceiptPoolImage(${Number(r.seq)},this)">보기</button>`:''}</td>`; }
+        tds+=`<td ${cls(i,'gcell gstatuslock gctr'+(v?'':' gempty'))} style="${cstyle(i)}${bgStyle('col:'+h)}" title="${esc(v?(_rpProblem(r)?_rpProblemText(_rpProblem(r))+' · 우클릭 [다시 쓰기]로 되살립니다':'영수증 번호 — 바꿀 수 없습니다 · [보기]로 영수증 사진을 엽니다(직원만)'):'')}" data-rid="${esc(r.id)}" data-cfield="${esc('col:'+h)}">${esc(v)}${_rpProblem(r)?`<span class=\"grprob\" title=\"${esc(_rpProblemText(_rpProblem(r)))}\">문제</span>`:''}${v&&r.seq!=null?`<button class="grcpt" type="button" onclick="event.stopPropagation();openReceiptPoolImage(${Number(r.seq)},this)">보기</button>`:''}</td>`; }
       else { const statusKind=_workdeskStatusKind(h); const hasHist=(h in ceMap); const ed=!statusKind&&hasHist; const raw= ed?ceMap[h]:rj[h];
         const disp= ed?(raw==null?'':String(raw)):_gridVal(h, raw);
         const editv= ed?disp:_gridEditVal(h, raw);
@@ -12187,6 +12197,7 @@ function _openCellMenu(x,y,td){
         msgN>1?'선택한 줄의 리뷰어들에게 같은 내용을 보냅니다(같은 리뷰어는 한 번만)':'이 줄 리뷰어의 1:1 문의방으로 보냅니다'):'')
     + (one&&selectedRow&&_isInternalRole()?row('🛒','구매캡처 교체','openCaptureReplaceFromMenu()',false,false,'이 줄 주문의 구매캡처를 새 사진으로 바꿉니다(없으면 새로 올립니다)'):'')
     + (one&&selectedRow&&_isInternalRole()?row('🖼','리뷰캡처 교체','openReviewReplaceFromMenu()',false,false,'이 줄의 리뷰캡처 한 장을 새 사진으로 바꿉니다(이전 사진은 휴지통 · 리뷰어에게 알리지 않습니다)'):'')
+    + _rpMenuItems(one&&canPaint&&!isReviewCell&&!isPayCell,selectedRow)
     + (one&&(field||'')?row('🕘','편집기록','_menuCellHistory()',false,false,'이 셀을 언제 누가 어떻게 고쳤는지 봅니다(되돌리지는 않습니다)'):'')
     + row('📋', nCells>1?`복사 (${nCells}칸)`:'복사', 'copyCellSelection()')
     + (canPaste?row('📥','붙여넣기','pasteCellSelection()'):'')
@@ -21845,6 +21856,54 @@ async function openReceiptPoolImage(seq, btn){
   }catch(_){ body.innerHTML='<div class="rp-wait">영수증 사진을 불러오지 못했습니다 — 인터넷 연결을 확인하고 다시 눌러 주세요.</div>'; }
 }
 function closeReceiptPoolImage(){ const ov=document.getElementById('rpOv'); if(!ov) return; if(ov.dataset.url) URL.revokeObjectURL(ov.dataset.url); ov.remove(); }
+/* ═══ ★★ 결정 531 — 영수증 줄 메뉴: [다른 영수증으로 바꾸기] · [이 영수증 쓰지 않기] · [다시 쓰기] ═══
+   새 상단 버튼 없음 — 기존 우클릭 줄 메뉴 + 기존 .wbl-dlg 창. 권한·판정·실행은 전부 서버(POST /api/trackb/workdesk/receipt-swap · 내부 직원만) — 화면은 줄 상태에 맞는 한 항목만 보인다:
+     문제 영수증이 놓인 줄 → [다시 쓰기](이유·표시한 사람·때를 보고 확인 뒤 되살림) / 참여자가 앉은 줄 → [다른 영수증으로 바꾸기] / 빈 줄 → [이 영수증 쓰지 않기].
+   ★ 파일 번호·영수증 사진은 이 창에 없다([보기]가 따로 있다). 직원은 바꾸기 횟수 제한이 없다(리뷰어만 한 참여에 1번). */
+const _RP_SW_REASONS=[['unreadable','영수증이 인식되지 않아요'],['used','이미 쓴 영수증이라고 나와요'],['other_store','다른 매장으로 나와요'],['staff_other','직원이 확인해서 뺐어요']];
+function _rpMenuItems(ok,r){
+  const c=STATE.wd&&STATE.wd.receiptPoolColumn;
+  if(!ok||!r||r.seq==null||!_isInternalRole()||!(c&&c.header)) return '';
+  const item=(icon,label,mode,title)=>`<button class="gcmrow" title="${esc(title)}" onclick="openReceiptSwap('${mode}')"><span class="i">${icon}</span>${label}</button>`;
+  if(_rpProblem(r)) return item('↩️','다시 쓰기','restore','문제 영수증으로 표시된 영수증입니다 — 이유를 확인한 뒤 다시 다음 참여자에게 나가게 되살립니다');
+  if(r.hasOrder) return item('🔁','다른 영수증으로 바꾸기','swap','이 참여자의 영수증이 네이버에서 안 될 때 — 지금 영수증은 문제 영수증으로 표시하고 안 쓴 영수증으로 바꿉니다(참여·주문·줄은 그대로)');
+  return item('🚫','이 영수증 쓰지 않기','unuse','아직 아무에게도 안 나간 영수증을 쓰지 않도록 표시합니다(다음 참여자에게 나가지 않습니다)');
+}
+function closeReceiptSwap(){ const ov=document.getElementById('rsOv'); if(ov) ov.remove(); }
+function openReceiptSwap(mode){
+  _closeCellMenu();
+  const t=STATE.cur, rid=STATE._gMenuRowId;
+  const r=(STATE.wd&&STATE.wd.roster||[]).find(x=>String(x.id)===String(rid));
+  if(!t||!r) return;
+  const c=STATE.wd&&STATE.wd.receiptPoolColumn, noText=String((r.rowJson&&c&&c.header&&r.rowJson[c.header])||'').trim();
+  const pr=_rpProblem(r);
+  const T={swap:['🧾 다른 영수증으로 바꾸기','바꾸기'],unuse:['🧾 이 영수증 쓰지 않기','쓰지 않기'],restore:['🧾 문제 영수증 다시 쓰기','다시 쓰기']}[mode];
+  if(!T) return;
+  const lead={swap:`<p class="rs-lead"><b>${esc(r.name||'참여자')}</b>${noText?' · '+esc(noText):''} — 지금 영수증을 문제 영수증으로 표시하고, 안 쓴 영수증 한 장으로 바꿉니다. 참여·주문·줄 번호·참여일·리뷰 마감일은 그대로입니다.</p>`,
+    unuse:`<p class="rs-lead">${noText?'<b>'+esc(noText)+'</b> — ':''}아직 아무에게도 안 나간 영수증을 쓰지 않도록 표시합니다. 다음 참여자에게 나가지 않고 남은 영수증 수에서 빠집니다.</p>`,
+    restore:`<div class="rs-info"><b>영수증</b><span>${esc(noText||'—')}</span><b>이유</b><span>${esc(pr&&pr.label||'—')}</span><b>표시</b><span>${esc(pr?((pr.by||'—')+(pr.at?' · '+_bcWhen(pr.at):'')):'—')}</span></div><p class="rs-lead">이유를 확인했다면 다시 쓸 수 있게 되살립니다. 되살리면 다음 참여자에게 나갈 수 있습니다.</p>`}[mode];
+  const reasons=mode==='restore'?'':_RP_SW_REASONS.map((x,i)=>`<label class="rs-r"><input type="radio" name="rsReason" value="${x[0]}"${i===0?' checked':''}>${esc(x[1])}</label>`).join('');
+  const note={swap:'리뷰어가 한 번 바꾼 참여도 직원은 다시 바꿀 수 있습니다. 안 쓴 영수증이 없으면 아무것도 바뀌지 않습니다.',unuse:'되살리려면 이 줄에서 우클릭 → [다시 쓰기].',restore:''}[mode];
+  closeReceiptSwap();
+  const ov=document.createElement('div'); ov.id='rsOv'; ov.className='wbl-ov'; ov.dataset.mode=mode; ov.dataset.rid=String(r.id);
+  ov.innerHTML=`<section class="wbl-dlg" role="dialog" aria-modal="true" aria-labelledby="rsTitle"><header class="wbl-dh" id="rsTitle">${T[0]}</header><div class="wbl-db">${lead}${reasons}${note?`<div class="rs-note">${note}</div>`:''}<div class="rs-err" id="rsErr" role="alert"></div></div><footer class="wbl-df"><button class="wbl-b" type="button" onclick="closeReceiptSwap()">닫기</button><button class="wbl-b pri" type="button" id="rsGo" onclick="submitReceiptSwap()">${T[1]}</button></footer></section>`;
+  _ovCloseRule(ov,closeReceiptSwap);
+  document.body.appendChild(ov);
+}
+async function submitReceiptSwap(){
+  const ov=document.getElementById('rsOv'), t=STATE.cur; if(!ov||!t||ov.dataset.busy==='1') return;
+  const mode=ov.dataset.mode, rowId=ov.dataset.rid, err=document.getElementById('rsErr'), go=document.getElementById('rsGo');
+  const pick=ov.querySelector('input[name=rsReason]:checked');
+  const body={sheetId:t.sheetId,tabName:t.tabName,rowId,action:mode};
+  if(mode!=='restore'){ if(!pick){ err.textContent='이유를 골라 주세요.'; return; } body.reason=pick.value; }
+  ov.dataset.busy='1'; go.disabled=true; err.textContent='';
+  try{
+    const r=await api('/api/trackb/workdesk/receipt-swap',{method:'POST',body:JSON.stringify(body)});
+    if(r&&r.ok){ closeReceiptSwap(); toast(r.message||'처리했습니다'); await reloadWorkdesk(); return; }
+    err.textContent=(r&&r.error)||'처리하지 못했습니다. 새로고침 후 다시 시도해 주세요.';   // 서버 문장 그대로(영수증 없음 · 리뷰 냄 …) — 바뀐 것 없음
+  }catch(_){ err.textContent='처리하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.'; }
+  finally{ ov.dataset.busy=''; go.disabled=false; }
+}
 async function assignUnslottedOrder(rowId){
   if(STATE._assignUnslottedBusy) return;
   const t=STATE.cur; if(!t) return;

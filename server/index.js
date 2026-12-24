@@ -60,6 +60,9 @@ const REQUIRED_SCHEMA = [
   ['campaign_applications', 'receipt_pool_id'],  // 232 — 영수증리뷰 신청 ↔ 배정된 영수증(결정 434 · 없으면 구매양식 홀드 조회·참여 상세가 42703)
   ['receipt_pool', 'review_deadline'],           // 232 — 배정된 참여의 리뷰마감일(결정 434 · 마감 안내·작업보드 「마감 지남」)
   ['receipt_pool', 'reviewed_at'],               // 232 — 리뷰 낸 영수증(결정 434 · 취소돼도 다시 배정하지 않는 근거)
+  ['receipt_pool', 'problem_at'],                // 257 — 문제 영수증 표시(결정 531 · 없으면 배정이 문제 영수증을 다시 내준다 — 조회가 42703 으로 죽어 참여가 멈춘다)
+  ['receipt_pool', 'problem_reason'],            // 257 — 문제 이유(인식 안 됨·이미 씀·다른 매장)
+  ['receipt_pool', 'problem_by'],                // 257 — 누가 표시했나
   ['shared_sync_outbox', 'view_scope'],             // 206 — 담당자 단독 송신과 전체 공유 송신의 durable scope(없으면 공유 저장·송신 실패)
   ['campaign_participants', 'review_participation_id'],
   ['workdesk_review_resolutions', 'review_participation_id'],
@@ -253,6 +256,7 @@ const REQUIRED_TABLES = [
   'booking_slots',                                // 227 — 네이버예약리뷰 날짜별 자리표(결정 407 · 없으면 조회 실패 = 모든 탭을 예약 탭으로 보고 자동 정리를 쉰다)
   'receipt_pool',                                 // 230 — 영수증리뷰 영수증 묶음(결정 420 · 없으면 조회 실패 = 모든 탭을 영수증 탭으로 보고 자동 정리를 쉰다)
   'receipt_review_files',                         // 230 — 비공개 영수증 사진 목록(결정 420 · 사진 통로 거절 목록 — 없으면 사진 판정 조회가 실패해 fail-open 이 된다)
+  'receipt_swap_log',                             // 257 — 영수증 바꾸기 기록(결정 531 · 리뷰어 바꾸기 1번 제한의 근거 — 없으면 바꾸기가 죽는다)
   'payment_bank_rows',                            // 203 — 입금 통장 자동 대조(결정 293 · 없으면 입금관리 통장 확인이 죽는다)
   'payment_bank_sync',                            // 203 — 통장 받아 온 기록(같은 결정)
   'ops_checks',                                   // 205 — 오늘 확인할 것(결정 302)
