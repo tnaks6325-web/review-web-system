@@ -52,7 +52,7 @@ const FUNCS = ['$', 'needLogin', 'hideSheet', 'openOptSheet', 'openChangeOptShee
   '_syncAcctGo', 'openAcctSheet', 'hideAcctSheet', 'openAcctEmpty', 'hideAcctEmpty', 'goRegisterSub', '_registerInfoUrl', 'goRegisterSelf', 'onAcctSheetConfirm',
   '_applyInitialAcct', '_continueInitialAcct', 'openBlogSheet', 'hideBlogSheet', 'onBlogSheetConfirm', 'openPopGate', 'hidePopGate',
   'goPopNormal'];
-const NEW_FUNCS = ['_sheetHideOf', '_sheetOpen', '_sheetClose', '_sheetLeave', 'onReceiptZoom'];   // 결정 403 · 434(영수증 크게 보기) — 옛 화면에는 없다(없으면 건너뛴다)
+const NEW_FUNCS = ['_sheetHideOf', '_sheetOpen', '_sheetClose', '_sheetLeave', 'onReceiptZoom', 'onReceiptSwapOpen', 'hideSwapSheet'];   // 결정 403 · 434(영수증 크게 보기) — 옛 화면에는 없다(없으면 건너뛴다)
 
 /** 공고 화면 + 가짜 브라우저. 리뷰어 홈(index) → 공고 화면으로 들어온 상태에서 시작한다. */
 function world({ helper = true, subsDelay = 0 } = {}) {
@@ -120,6 +120,7 @@ function world({ helper = true, subsDelay = 0 } = {}) {
     ' _acctOptKey = null, _acctNext = "apply", _acctSel = null, _acctSelMany = [], _initialAcctSel = null, _initialAcctSels = null,' +
     ' _blogUrl = "", _blogPending = null, _subs = [{ name: "타계정", phone: "01011112222" }], _subsLoadError = false,' +
     ' _chainLate = new Set(), _acctBlocked = {}, _popCredit = null, _popSubCredits = null,' +
+    ' _rcSwapSel = "", _rcSwapBusy = false, _RC_SWAP_REASONS = [["used", "이미 쓴 영수증이라고 나와요"]],' +
     ' _camp = { options: [{ optKey: "a", selectable: true }, { optKey: "b", selectable: true }] }, _detail = null, _rcImgUrl = \"\";\n' + src, sb, { filename: 'campaign.html#sheets' });
   const run = (code) => vm.runInContext(code, sb);
   const shown = (id) => els[id] ? els[id].style.display : 'none';
@@ -139,11 +140,12 @@ const OPENERS = {
   multiHelp: 'openMultiHelp()',
   acctEmpty: 'openAcctEmpty()',
   popGate: 'openPopGate()',
+  swapSheet: 'onReceiptSwapOpen()',   // 결정 531 — 영수증 바꾸기 이유 창
 };
 const CLOSERS = { loginSheet: 'hideSheet()', optSheet: 'hideOptSheet()', qtySheet: 'hideQtySheet()', blogSheet: 'hideBlogSheet()',
-  acctSheet: 'hideAcctSheet()', multiHelp: 'hideMultiHelp()', acctEmpty: 'hideAcctEmpty()', popGate: 'hidePopGate()' };
+  acctSheet: 'hideAcctSheet()', multiHelp: 'hideMultiHelp()', acctEmpty: 'hideAcctEmpty()', popGate: 'hidePopGate()', swapSheet: 'hideSwapSheet()' };
 
-test('창 목록 — 공고 화면의 바텀시트 8개가 모두 시험 대상이다', () => {
+test('창 목록 — 공고 화면의 바텀시트 9개가 모두 시험 대상이다', () => {
   assert.deepStrictEqual(SHEETS.slice().sort(), Object.keys(OPENERS).sort());
 });
 
@@ -308,7 +310,7 @@ test('도우미가 없으면(옛 캐시·차단) 아무 일도 안 한다 — �
 });
 
 /* ───────────── 정적 전수(문자열이 아니라 「빠진 길이 없는지」를 센다) ───────────── */
-test('정적 — 도우미를 싣고, 창 8개 모두 「여는 곳 = _sheetOpen · 닫는 곳 = _sheetClose · 뒤로가기 닫기 = [취소]와 같은 함수」', () => {
+test('정적 — 도우미를 싣고, 창 9개 모두 「여는 곳 = _sheetOpen · 닫는 곳 = _sheetClose · 뒤로가기 닫기 = [취소]와 같은 함수」', () => {
   const tags = [...CAMP.matchAll(/<script\b[^>]*>/g)].map(m => m[0]);
   const iHelper = tags.findIndex(t => /src="js\/reviewer-sheet-back\.js\?v=/.test(t));
   const iInline = tags.findIndex(t => t === '<script>');
@@ -323,7 +325,7 @@ test('정적 — 도우미를 싣고, 창 8개 모두 「여는 곳 = _sheetOpen
     assert.ok(!new RegExp("\\$\\('" + id + "'\\)\\.style\\.display\\s*=").test(SCRIPT), id + ' 를 직접 보이거나 숨기지 않는다(_sheetOpen/_sheetClose 로만)');
   }
   assert.ok(!/ovl\.style\.display\s*=/.test(SCRIPT), '창 덮개를 직접 바꾸지 않는다');
-  assert.strictEqual((SCRIPT.match(/_sheetOpen\('/g) || []).length, 12, '창을 여는 곳 12곳(로그인1·인기1·옵션3·개수1·도움말1·명의3·미등록1·블로그1)');
+  assert.strictEqual((SCRIPT.match(/_sheetOpen\('/g) || []).length, 13, '창을 여는 곳 13곳(로그인1·인기1·옵션3·개수1·도움말1·명의3·미등록1·블로그1·영수증바꾸기1)');
   assert.ok(!/pushState|onpopstate|'popstate'/.test(SCRIPT), '방문 기록 조작은 도우미 한 곳(결정 372) — 화면에 따로 두지 않는다');
   for (const fn of ['goPopNormal', 'goRegisterSub']) assert.match(grab(fn), /_sheetLeave\(/, fn + ' 는 창을 연 채 떠난다 → _sheetLeave');
 });

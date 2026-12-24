@@ -30,7 +30,7 @@ const fn = (src, name) => { let i = src.indexOf('\nfunction ' + name + '('); if 
 const el = (id) => ({ id, value: '', innerHTML: '', textContent: '', style: {}, dataset: {}, disabled: false, classList: { toggle() {}, add() {}, remove() {} }, closest: () => null });
 function render(src, which, detail, camp) {
   const els = {}; const g = { $: (id) => (els[id] || (els[id] = el(id))), _escAttr: String, _qnaDateLabel: String, _bkShort: String, _qnaHm: String, startHoldCountdown() {}, clearInterval() {}, _holdTick: 0, PREVIEW: false,
-    _camp: camp, _detail: detail, _rcLoadImage() {}, onReceiptJoin() {}, CAMP_ID: 'c', sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} }, _rcReviewB64: '', _bkResvB64: '', _bkReviewB64: '' };
+    _camp: camp, _detail: detail, _rcLoadImage() {}, _rcSwapHtml: () => '', onReceiptJoin() {}, CAMP_ID: 'c', sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} }, _rcReviewB64: '', _bkResvB64: '', _bkReviewB64: '' };
   vm.createContext(g);
   vm.runInContext(['_bkErr', '_rcErr', which].map((n) => fn(src, n)).join('\n'), g);
   g[which](detail, null);

@@ -4027,7 +4027,7 @@ async function onReceiptSwapConfirm(){
   }catch(e){
     _rcSwapBusy = false;
     go.disabled = false; go.textContent = '다른 영수증으로 바꾸기';
-    toast(_campErrText(e, '바꾸지 못했어요. 잠시 뒤에 다시 눌러 주세요.'));
+    toast(_campErrText(e, '바꾸지 못했어요. 잠시 뒤에 다시 눌러 주세요.'), true);
   }
 }
 async function onReceiptReviewSubmit(){
