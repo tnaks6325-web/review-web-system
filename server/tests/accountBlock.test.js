@@ -197,9 +197,10 @@ const handlerOf = (router, m, p) => { const l = router.stack.find(x => x.route &
   t('차단된 계좌에 표시가 붙는다', (await search('한예시'))[0].acctBlocked === true && s1.every(r => !r.acctBlocked));
 
   console.log('⑥ 권한 · 배선');
-  const { authMiddleware, adminOrMasterMiddleware } = require('../src/middleware/auth.middleware');
+  const { authMiddleware } = require('../src/middleware/auth.middleware');
   const ab = require('../src/routes/trackB.routes').stack.filter(l => l.route && /^\/account-blocks/.test(l.route.path));
-  t('★ 계좌 차단 주소 7개 모두 관리자만', ab.length === 7 && ab.every(l => l.route.stack[0].handle === authMiddleware && l.route.stack[1].handle === adminOrMasterMiddleware), ab.length);
+  const gate = l => (/\/(holds|decide)$/.test(l.route.path) ? 'adminOrMasterMiddleware' : 'internalMiddleware');   // 입금 보류를 푸는 둘만 관리자(입금관리와 같은 권한 · 결정 527)
+  t('★ 계좌 차단 주소 7개 모두 로그인 + 역할 문 뒤', ab.length === 7 && ab.every(l => l.route.stack[0].handle === authMiddleware && l.route.stack[1].handle.name === gate(l)), ab.map(l => [l.route.path, l.route.stack[1].handle.name]));
   const idx = fs.readFileSync(path.join(SERVER, 'index.js'), 'utf8');
   t('기동 필수 표 3개', ['account_blocks', 'account_block_allows', 'account_block_decisions'].every(x => idx.includes(`['${x}',`)));
   console.log(`\n✅ ${pass} passed`);

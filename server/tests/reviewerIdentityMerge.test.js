@@ -1,7 +1,7 @@
 'use strict';
 /*
  * 명의 합치기 — 조각 4 (migration 167 · 결정 기록 179 · 사용자 확정 2026-09-25 모두 가)
- *   A. 배선: 라우트 관리자 전용 · 참여 명의 고르기에서 합친 명의 숨김 · 화면 onclick 에 이름 미포함
+ *   A. 배선: 라우트 내부 직원 전용(결정 527 · 광고주 차단) · 참여 명의 고르기에서 합친 명의 숨김 · 화면 onclick 에 이름 미포함
  *   B. PGTEST_URL(전체 마이그레이션 DB) 있으면 진짜 PG:
  *      합치기(빈 칸만 채움 · 목록 칸 유지 · 거울이 되살리지 않음 · 명의 목록 "합쳐짐" 표시) ·
  *      본인 명의 못 합침 · 구성 바뀌면 거부 · 그대로 두기 · 새 명의가 생기면 다시 뜸 · 겹치는 번호 확인 · 되돌리기
@@ -17,11 +17,11 @@ const read = (p) => fs.readFileSync(path.resolve(__dirname, '..', p), 'utf8');
 
 (async () => {
   console.log('A. 배선');
-  await test('합치기 라우트 8개는 모두 관리자 전용이다', async () => {
+  await test('합치기 라우트 8개는 모두 내부 직원 전용이다(광고주 차단 · 결정 527)', async () => {
     const r = read('src/routes/trackB.routes.js');
     const lines = r.split('\n').filter((l) => /router\.(get|post)\('\/identity-cards\/(merge-counts|duplicates|shared-phones|decisions|merge|keep-separate|shared-phone-ok|decision-undo)'/.test(l));
     assert.strictEqual(lines.length, 8);
-    for (const l of lines) assert.ok(/authMiddleware, adminOrMasterMiddleware/.test(l), l);
+    for (const l of lines) assert.ok(/authMiddleware, internalMiddleware/.test(l), l);
   });
   await test('참여할 때 고르는 명의 목록은 합친 명의를 숨긴다', async () => {
     const c = fs.readFileSync(path.resolve(__dirname, '../../frontend/campaign.html'), 'utf8');

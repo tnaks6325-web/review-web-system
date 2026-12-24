@@ -1,4 +1,5 @@
 # ★★ 등록리뷰어DB 로그인 번호 변경 — 덮어쓰기가 아니라 "승격" (migration 126)
+> 권한 갱신(2026-12-23 · 결정 527): 아래의 「adminOrMaster / 관리자 전용」은 **내부 직원 모두(AE 포함)** 로 바뀌었다. 광고주는 여전히 차단.
 - **배경**: `reviewers.phone` 을 바꾸면 파생 컬럼 `phone8`(GENERATED, 001:99)이 통째로 바뀌는데, 이 시스템의 참여·주문·문의·정산·차단이 전부 phone8 을 신원키로 쓴다. 그래서 번호 변경은 "칸 하나 수정"이 아니라 **신원키 교체**다. 종전에는 창구가 아예 없었고(등록리뷰어DB 는 `admin_memo` 만 수정), DB 직수정은 **그 사람의 참여 내역이 화면에서 통째로 사라지는** 조작이었다.
 - ★★ **채택 방식 = 승격**: 새 번호 → `reviewers.phone`(본계정) / 옛 번호 → `sub_accounts` 항목(같은 이름). 그러면 아래 세 경로가 **기존 코드 그대로** 과거를 계속 본다(분기·사본 0) — 리뷰 내역·검색 `search.service._getReviewerPhoneList`(본인+타계정 phone8) · `/api/reviewer/review-earnings`(같은 phoneList) · 리뷰비 계좌 `payment.service._loadAccounts`(타계정 매핑 + 빈 계좌는 소유자 계좌 COALESCE).
 - ★★ **방향이 계약이다(비대칭 함정)** — `_getReviewerPhoneList(p8)` 는 `reviewers WHERE phone8=$1` 로 소유자 행을 찾는다. **옛 번호를 본계정으로 남기면** 새 번호 세션이 소유자 행을 못 찾아(sub 로그인은 세션 phone8 이 타계정 값) 자기 번호 하나만 스코프에 담긴다. 그래서 반드시 **새 번호가 본계정**.

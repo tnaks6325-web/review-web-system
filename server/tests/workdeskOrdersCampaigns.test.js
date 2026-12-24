@@ -287,7 +287,7 @@ t('★ 관리자·AE 양쪽 nav 에 있다(광고주 nav 는 원래 없음)', ()
     assert.ok(adminNav.includes(n), '관리자 nav 에 ' + n + ' 없음');
     assert.ok(staffNav.includes(n), 'AE nav 에 ' + n + ' 없음');
   });
-  assert.ok(!staffNav.includes('등록리뷰어DB'), 'AE 에게 리뷰어DB 가 열리면 안 됨(별건)');
+  assert.ok(!staffNav.includes('입금관리'), 'AE 에게 입금관리가 열리면 안 됨(별건)');   // 등록리뷰어DB 는 결정 527 로 AE 에게도 연다
 });
 t('switchView 가 두 뷰를 그린다', () => {
   assert.ok(/v==='orders'\) renderOrdersView\(\)/.test(HTML));
