@@ -14,7 +14,9 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 같은 검사가 GitHub 기계 상태에 따라 10~15분 넘게 걸린다. 15분이면 멀쩡한 PR 이 「취소」로 막혔다(2026-12-25 하루 3번 · 사용자 확정 25분).
+    # 파일 하나가 멈추는 것은 run-tests.js 의 파일별 제한(120초 · 최대 300초)이 따로 잡는다.
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: server
