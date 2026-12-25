@@ -43,7 +43,7 @@ function makeSandbox() {
   const els = {};
   const el = (id) => ({ id, value: '', innerHTML: '', textContent: '', style: {}, dataset: {}, disabled: false, classList: { toggle() {}, add() {}, remove() {} }, closest: () => null, addEventListener() {}, setAttribute() {}, removeAttribute() {}, focus() {}, readOnly: false });
   const g = { els, $: (id) => (els[id] || (els[id] = el(id))), _escAttr: String, _qnaDateLabel: String, _bkShort: String, _qnaHm: String, startHoldCountdown() {}, clearInterval, clearTimeout, setTimeout,
-    PREVIEW: false, _holdTick: 0, _camp: { work_kind: 'booking' }, _detail: null, _rcLoadImage() {}, onReceiptJoin() {}, CAMP_ID: 'c', sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    PREVIEW: false, _holdTick: 0, _camp: { work_kind: 'booking' }, _detail: null, _rcLoadImage() {}, _rcSwapHtml: () => '', onReceiptJoin() {}, CAMP_ID: 'c', sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     document: { querySelector: () => null, querySelectorAll: () => [] }, console };
   vm.createContext(g);
   const names = ['_lkOn', '_lkReset', '_lkInit', '_lkErr', '_lkMini', '_lkY', '_lkReadRows', '_lkPhotoBlock', '_lkMainBtn', '_lkHtml', '_lkRender', '_bkErr', '_rcErr', 'renderBookingCard', 'renderReceiptCard'];

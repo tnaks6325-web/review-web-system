@@ -213,13 +213,13 @@ test('M2: 리뷰 단계의 사진 안내 · 저장소가 막혀도 던지지 않
 });
 test('M2: 영수증 리뷰 단계 — 사진을 넣었다가 새로고침하면 같은 안내', async () => {
   const w = world(S_NOW, ['renderReceiptCard', '_rcErr', 'onReceiptFile', ...DRAFT], {
-    _camp: { work_kind: 'receipt' }, _rcLoadImage() {}, onReceiptJoin() {}, _rcImgUrl: '', _rcImgSeq: 0, _campShrinkImage: async () => ({ b64: 'AAAA', url: 'blob:x' }),
+    _camp: { work_kind: 'receipt' }, _rcLoadImage() {}, _rcSwapHtml: () => '', onReceiptJoin() {}, _rcImgUrl: '', _rcImgSeq: 0, _campShrinkImage: async () => ({ b64: 'AAAA', url: 'blob:x' }),
     _detail: { application: { id: 77, status: 'submitted' } } });
   const det = { application: { id: 77, status: 'submitted' }, receiptSeat: { joined: true, receiptNo: 3, place: { placeName: '가짜카페' }, reviewDeadline: '2026-12-20' } };
   w.sess.m['camp_bkdraft_camp1'] = JSON.stringify({ v: 1, at: Date.now(), app: 77, stage: 'review', photo: true });
   w.g.renderReceiptCard(det, null);
   assert.match(w.els.receiptBody.innerHTML, /id="rcPhotoNote"[^>]*role="status"[^>]*>새로고침해서 넣은 사진이 지워졌어요\. 리뷰 캡처를 다시 넣어 주세요\./);
-  const w2 = world(S_NOW, ['renderReceiptCard', '_rcErr', 'onReceiptFile', ...DRAFT], { _camp: { work_kind: 'receipt' }, _rcLoadImage() {}, onReceiptJoin() {}, _rcImgUrl: '', _rcImgSeq: 0, _campShrinkImage: async () => ({ b64: 'AAAA', url: 'blob:x' }) });
+  const w2 = world(S_NOW, ['renderReceiptCard', '_rcErr', 'onReceiptFile', ...DRAFT], { _camp: { work_kind: 'receipt' }, _rcLoadImage() {}, _rcSwapHtml: () => '', onReceiptJoin() {}, _rcImgUrl: '', _rcImgSeq: 0, _campShrinkImage: async () => ({ b64: 'AAAA', url: 'blob:x' }) });
   w2.g.renderReceiptCard(det, null);
   assert.ok(!/rcPhotoNote/.test(w2.els.receiptBody.innerHTML), '초안이 없는데 안내가 뜸');
   await w2.g.onReceiptFile({ files: [{}] });

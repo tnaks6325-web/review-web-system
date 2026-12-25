@@ -288,7 +288,7 @@ async function freeCountsForTab(db, sheetId, tabName) {
   const grace = require('./campaignHold.service').HOLD_GRACE_SEC;
   const { rows } = await (db || _pool()).query(
     `SELECT COUNT(*) FILTER (WHERE p.status <> 'cancelled')::int AS total,
-            COUNT(*) FILTER (WHERE p.status = 'open' AND p.seq IS NOT NULL AND NOT ${receiptTakenSql('p', '$3')})::int AS free
+            COUNT(*) FILTER (WHERE p.status = 'open' AND p.seq IS NOT NULL AND p.problem_at IS NULL AND NOT ${receiptTakenSql('p', '$3')})::int AS free
        FROM receipt_pool p WHERE p.sheet_id = $1 AND p.tab_name = $2`, [sheetId, tabName, grace]);
   return { total: Number(rows[0] ? rows[0].total : 0), free: Number(rows[0] ? rows[0].free : 0) };
 }
@@ -309,7 +309,7 @@ async function loadFreeByCampaign(db, campaignIds) {
     const { rows } = await q.query(
       `SELECT rc.id::text AS campaign_id,
               COUNT(*) FILTER (WHERE p.status <> 'cancelled')::int AS total,
-              COUNT(*) FILTER (WHERE p.status = 'open' AND p.seq IS NOT NULL AND NOT ${receiptTakenSql('p', '$2')})::int AS free
+              COUNT(*) FILTER (WHERE p.status = 'open' AND p.seq IS NOT NULL AND p.problem_at IS NULL AND NOT ${receiptTakenSql('p', '$2')})::int AS free
          FROM recruit_campaigns rc
          JOIN receipt_pool p ON p.sheet_id = rc.linked_sheet_id AND p.tab_name = rc.linked_tab_name
         WHERE rc.id::text = ANY($1::text[])
@@ -443,8 +443,11 @@ async function lockedScheduleTakenInTx(client, { workOrderId, now = new Date() }
  * ★ 반드시 신청 트랜잭션 안·작업표 잠금(`camp_tab_daily`) 뒤에서 부른다. 고른 줄은 `FOR UPDATE SKIP LOCKED` —
  *   다른 트랜잭션이 막 쥔 장은 건너뛰고 다음 장을 본다. 마지막 장을 둘이 노리면 하나만 받는다(뒤에는 부분 유일 색인 232 이 받친다).
  * ★ 마감이 지났는데 아직 스윕이 정리하지 않은 홀드는 먼저 정리한다(부분 유일 색인이 그 신청을 살아 있다고 본다).
+ * ★ 결정 533 — 문제 영수증(`problem_at`)은 고르지 않는다(배정의 단일 출처가 여기라 새 참여 · 바꾸기 모두 같은 규칙). `receiptTakenSql` 은 건드리지 않는다
+ *   (문제 영수증은 「간」 영수증이 아니라서 인트라넷이 그대로 뺄 수 있다 — 444).
+ * ★ `emptyRowOnly` = 바꾸기만 켠다: 그 영수증의 작업표 줄이 살아 있고 비어 있을 때만(줄 맞바꾸기가 남의 주문을 옮기지 않게).
  */
-async function pickReceiptInTx(client, { sheetId, tabName, graceSec } = {}) {
+async function pickReceiptInTx(client, { sheetId, tabName, graceSec, emptyRowOnly = false } = {}) {
   if (!client || !sheetId || !tabName) return null;
   if (graceSec == null) graceSec = require('./campaignHold.service').HOLD_GRACE_SEC;
   await client.query(
@@ -458,8 +461,12 @@ async function pickReceiptInTx(client, { sheetId, tabName, graceSec } = {}) {
        FROM receipt_pool p
       WHERE p.sheet_id = $1 AND p.tab_name = $2 AND p.status = 'open' AND p.seq IS NOT NULL
         AND p.reviewed_at IS NULL
+        AND p.problem_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM campaign_applications ca
                          WHERE ca.receipt_pool_id = p.id AND ca.status IN ('applied', 'submitted'))
+        ${emptyRowOnly ? `AND EXISTS (SELECT 1 FROM campaign_participants cp
+                         WHERE cp.sheet_id = p.sheet_id AND cp.tab_name = p.tab_name AND cp.seq = p.seq
+                           AND cp.deleted_at IS NULL AND cp.order_submission_id IS NULL)` : ''}
       ORDER BY p.pool_seq
       LIMIT 1
       FOR UPDATE OF p SKIP LOCKED`, [sheetId, tabName]);
@@ -599,12 +606,19 @@ async function receiptPublicView(db, camp) {
 function reviewerSeatView(poolRow, place, now = new Date()) {
   if (!poolRow) return null;
   const dl = require('./bookingSlots.service').reviewerDeadlineView(poolRow.review_deadline || null, now);
-  return {
+  const view = {
     receiptNo: Number(poolRow.pool_seq) || null,
     joinedDate: poolRow.joined_date || null,
     reviewDeadline: dl.reviewDeadline, reviewDeadlineState: dl.reviewDeadlineState, reviewDeadlineNotice: dl.reviewDeadlineNotice,
     place: place ? { placeName: place.placeName, placeAddress: place.placeAddress, placeUrl: place.placeUrl, reviewDeadlineDays: place.reviewDeadlineDays } : null,
   };
+  /* ★ 결정 532 — 참여 당일 제출(오더의 리뷰 마감 일수 === 0). 명시된 0 일 때만 키를 더한다(3일·5일·칸 없음 = 응답 모양 그대로).
+     화면은 날짜 대신 「오늘 안에 리뷰를 써서 제출해 주세요」를 그리고, 다음날 0시(KST)부터 「마감 지남」을 보인다(제출은 계속 받는다). */
+  if (place && place.reviewDeadlineDays === 0) {
+    view.reviewSameDay = true;
+    view.reviewDeadlineNotice = require('../utils/bookingCalendar').sameDayDeadlineNotice(dl.reviewDeadlineState);
+  }
+  return view;
 }
 
 /**
