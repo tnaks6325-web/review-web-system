@@ -194,7 +194,8 @@ const base = { title: '10/14 테스트 공고', status: 'draft', participation_m
     && !/syncSearchSession/.test(fnSrc('openReviewEditModal')));
 
   const store = () => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; };
-  const futureTok = (sub) => 'h.' + Buffer.from(JSON.stringify({ sub, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64') + '.s';
+  const tokExp = Math.floor(Date.now() / 1000) + 3600;   // 만료 시각은 한 번만 정한다 — 부를 때마다 재면 초가 넘어가는 순간 같은 사람의 토큰이 달라져 아래 비교가 가끔 실패했다
+  const futureTok = (sub) => 'h.' + Buffer.from(JSON.stringify({ sub, exp: tokExp })).toString('base64') + '.s';
   const fetched = [];
   const ctx = { localStorage: store(), sessionStorage: store(), JSON, Date, Number, String, URLSearchParams, API_BASE_URL: 'http://api',
     AbortController, clearTimeout, setTimeout: (fn, ms) => setTimeout(fn, ctx.__fastTimeout ? 5 : ms), Error,
