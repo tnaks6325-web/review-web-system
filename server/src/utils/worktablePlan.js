@@ -125,20 +125,21 @@ function normalizeHolidayList(raw) {
 /**
  * 진행일 목록 — 시작일부터 `count` 개의 **진행 가능한 날**(주말·공휴일·제외일 건너뜀).
  * ★ 날짜 건너뛰기 규칙의 단일 출처 — 리뷰 작업의 구매일자(distributeDates)와 Q&A 자리표(qnaCalendar)가
- *   같은 날을 건너뛴다. openStart = 하루짜리 작업(결정 531): 시작일은 주말·공휴일이어도 쓴다(제외일로 적힌 날은 그대로 건너뜀).
+ *   같은 날을 건너뛴다. openDate = 하루짜리 작업이 정해 둔 그날(결정 531): 주말·공휴일이어도 쓴다(제외일로 적힌 날은 그대로 건너뜀).
  *   MAX_DAYS 백스톱(달력 날 수)에 걸리면 모자란 채로 돌려준다.
  */
-function businessDays({ count, startDate, skipWeekends = true, holidays = [], openStart = false } = {}) {
+function businessDays({ count, startDate, skipWeekends = true, holidays = [], openDate = null } = {}) {
   const n = Math.max(0, parseInt(count, 10) || 0);
   const start = parseYmd(startDate);
   if (!n || !start) return [];
   const skip = new Set((holidays || []).map(h => String(h || '').trim()).filter(Boolean));
+  const open = openDate ? ymdStr(parseYmd(openDate)) : '';
   const out = [];
   let cur = start, guard = 0;
   while (out.length < n && guard++ < MAX_DAYS) {
     // ★★ "주말 제외" = 주말 + 법정공휴일 제외(2026-09-23 사용자 확정) — 공휴일에 줄을 깔면 발행 때
     //   그 줄 수가 날짜별 계획으로 옮겨 적혀 공휴일 모집이 열린다. 판정 = utils/krHolidays 단일 출처.
-    const rest = skipWeekends && !(openStart && cur === start) && (isWeekend(cur) || isHoliday(ymdStr(cur)));
+    const rest = skipWeekends && ymdStr(cur) !== open && (isWeekend(cur) || isHoliday(ymdStr(cur)));
     if (rest || skip.has(ymdStr(cur))) { cur = addDays(cur, 1); continue; }
     out.push({ date: ymdStr(cur), label: sheetDateStr(cur), dow: DOW[dowOf(cur)] });
     cur = addDays(cur, 1);
@@ -154,7 +155,7 @@ function distributeDates({ total, daily, startDate, skipWeekends = true, holiday
 
   const days = [];
   const rowDates = [];
-  for (const day of businessDays({ count: Math.ceil(n / per), startDate, skipWeekends, holidays, openStart: isOneDayWork(n, per) })) {
+  for (const day of businessDays({ count: Math.ceil(n / per), startDate, skipWeekends, holidays, openDate: isOneDayWork(n, per) ? startDate : null })) {
     const take = Math.min(per, n - rowDates.length);
     days.push({ date: day.date, label: day.label, dow: day.dow, count: take });
     for (let i = 0; i < take; i++) rowDates.push({ date: day.date, label: day.label });
@@ -183,7 +184,7 @@ function arrangeByOptionDaily({ rowOptions = [], caps, daily, startDate, skipWee
   const left = new Map(keys.map(k => [k, rowOptions.filter(x => x === k).length]));
   // ★ 날 수는 미리 셈하지 않는다(리뷰 P2) — 일건수 합 > 하루 건수 + 상품 수가 고르지 않으면 하한 계산이 모자라 마지막 줄이
   //   날짜 없이 남았다. 줄마다 하루 이상은 쓰므로 줄 수만큼 받고, 다 깔면 멈춘다(달력 백스톱 MAX_DAYS 는 businessDays 가 지킨다).
-  const cal = businessDays({ count: rowOptions.length, startDate, skipWeekends, holidays, openStart: isOneDayWork(rowOptions.length, per) });
+  const cal = businessDays({ count: rowOptions.length, startDate, skipWeekends, holidays, openDate: isOneDayWork(rowOptions.length, per) ? startDate : null });
   const outOptions = [], rowDates = [], days = [];
   let ptr = 0;   // ★ 순환 위치는 날짜를 넘어 이어진다(종전 순환 배분처럼 1→2→3 이 날짜 경계에서 끊기지 않게)
   for (const day of cal) {
@@ -1092,7 +1093,7 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
         blockers: [{ code: 'qna_too_many', message: `Q&A 자리가 ${qnaSum}건으로 한 작업의 상한(${MAX_ROWS}건)을 넘습니다 — 상품별 건수를 확인하세요.` }] };
     } else {
       const needDays = qu.units.reduce((m, u) => Math.max(m, unitDays(u)), 0);
-      qnaCal = buildQnaCalendar({ units: qu.units, days: businessDays({ count: needDays, startDate, skipWeekends, holidays, openStart: isOneDayWork(qnaSum, daily) }), startSeq: 1 });
+      qnaCal = buildQnaCalendar({ units: qu.units, days: businessDays({ count: needDays, startDate, skipWeekends, holidays, openDate: isOneDayWork(qnaSum, daily) ? startDate : null }), startSeq: 1 });
     }
     qnaCal.blockers.unshift(...qu.blockers);
     if (!isV2) qnaCal.blockers.push({ code: 'qna_requires_v2', message: 'Q&A 작업은 새 리뷰오더 형식(상품·옵션 단계형)으로만 만들 수 있습니다.' });
