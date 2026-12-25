@@ -146,7 +146,7 @@ function ok(name, cond, extra) {
   ok('★ 후보·블랙리스트 행 배경색 없음(사용자 확정 — cand/blk 행 클래스 부재)',
     !/tr class="\$\{[^}]*cand/.test(wdk) && !/class="rvsq/.test(wdk.match(/<tr>[\s\S]{0,100}c-nm/) ? '' : ''));
   ok('이름 옆에는 안정적인 소유자 코드만 표시(상태·블랙리스트 배지 금지)',
-    /<td class="c-nm" style="font-weight:700">\$\{esc\(r\.name\|\|''\)\}\$\{r\.reviewerNo!=null\?/.test(wdk)
+    /<td class="c-nm" style="font-weight:[67]00">\$\{esc\(r\.name\|\|''\)\}\$\{r\.reviewerNo!=null\?/.test(wdk)
     && /title="소유자 코드/.test(wdk));
   ok('필터 칩 5종 + 단일 진입점 _rvSetFlag', /_rvSetFlag\('\$\{f\}'\)/.test(wdk)
     && /\['candidate','🚨 후보 \(미작성 1건↑\)'\]/.test(wdk));

@@ -251,15 +251,15 @@ function _buildRecruitCard(c) {
     <div style="position:absolute;top:10px;left:12px;display:flex;z-index:2">
       ${c.participation_mode ? `<button type="button" title="${popOn ? "인기 해제" : "인기 설정 — 리뷰어에게 [인기!] 배지가 붙고, 최근 1일 일반 모집 제출완료 1건당 인기 1건 참여 조건이 걸립니다"}"
         onclick="event.stopPropagation();toggleCampFlag('${escHtml(c.id)}','popular',${popOn ? "false" : "true"})"
-        style="border:1px solid ${popOn ? "#FCA5A5" : "#E5E7EB"};cursor:pointer;background:${popOn ? "#FEE2E2" : "#F9FAFB"};color:${popOn ? "#B91C1C" : "#9CA3AF"};border-radius:8px;padding:4px 9px;font-size:.72rem;font-weight:800">🔥 ${popOn ? "ON" : "OFF"}</button>` : ""}
+        style="border:1px solid ${popOn ? "#FCA5A5" : "#E5E7EB"};cursor:pointer;background:${popOn ? "#FEE2E2" : "#F9FAFB"};color:${popOn ? "#B91C1C" : "#9CA3AF"};border-radius:8px;padding:4px 9px;font-size:.72rem;font-weight:700">🔥 ${popOn ? "ON" : "OFF"}</button>` : ""}
     </div>`;
   div.innerHTML = flagBtns + `
     <div class="recruit-card-header">
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
         <span class="recruit-status-badge ${c.status || "draft"}">${statusLabel}</span>
-        ${c.participation_mode ? `<span style="padding:2px 9px;background:#D1FAE5;color:#065F46;border-radius:6px;font-size:.68rem;font-weight:800">⚡ 참여형</span>` : ""}
-        ${channel ? `<span style="padding:2px 9px;background:#FEF3C7;color:#92400E;border-radius:6px;font-size:.68rem;font-weight:700">${escHtml(channel)}</span>` : ""}
-        ${c.manager ? `<span style="padding:2px 8px;background:#F0FDF4;color:#166534;border-radius:6px;font-size:.68rem;font-weight:600">${managerEmoji} ${escHtml(c.manager)}</span>` : ""}
+        ${c.participation_mode ? `<span style="padding:2px 9px;background:#D1FAE5;color:#065F46;border-radius:6px;font-size:.6875rem;font-weight:700">⚡ 참여형</span>` : ""}
+        ${channel ? `<span style="padding:2px 9px;background:#FEF3C7;color:#92400E;border-radius:6px;font-size:.6875rem;font-weight:600">${escHtml(channel)}</span>` : ""}
+        ${c.manager ? `<span style="padding:2px 8px;background:#F0FDF4;color:#166534;border-radius:6px;font-size:.6875rem;font-weight:600">${managerEmoji} ${escHtml(c.manager)}</span>` : ""}
       </div>
       <span class="recruit-card-title">${escHtml(c.title || "(제목 없음)")}</span>
     </div>
@@ -1301,7 +1301,7 @@ function _renderStartDateOriginNote() {
     box = document.createElement("div");
     box.id = "rf_start_date_order_note";
     // ★ 행 **바깥**에 둔다 — 행에 날짜 피커 onclick 이 걸려 있어 안에 두면 안내를 누를 때마다 열린다.
-    box.style.cssText = "margin:4px 0 0;padding:5px 7px;border-radius:6px;font-size:10px;font-weight:800;"
+    box.style.cssText = "margin:4px 0 0;padding:5px 7px;border-radius:6px;font-size:11px;font-weight:700;"
       + "line-height:1.5;background:#EFF6FF;color:#0066cc;border:1px solid #BFDBFE";
     row.parentNode.insertBefore(box, row.nextSibling);
   }
@@ -1318,7 +1318,7 @@ function _renderInflowOriginNote() {
   if (!box) {
     box = document.createElement("div");
     box.id = "rf_inflow_origin_note";
-    box.style.cssText = "margin-top:5px;padding:5px 7px;border-radius:6px;font-size:10px;font-weight:800;line-height:1.5;"
+    box.style.cssText = "margin-top:5px;padding:5px 7px;border-radius:6px;font-size:11px;font-weight:700;line-height:1.5;"
       + "background:#ECFDF5;color:#065F46;border:1px solid #6EE7B7";
     ui.parentNode.appendChild(box);
   }
@@ -2481,7 +2481,7 @@ function renderPartCheck() {
   try { (_optColumnCheckItems() || []).forEach(i => items.push(i)); } catch (_) { /* fail-soft */ }
   // ★ 3색: 실패(빨강, 게시 차단) / 경고(호박, 게시는 가능하나 운영 주의) / 통과(초록)
   box.innerHTML = items.map(i =>
-    `<div style="display:flex;align-items:center;gap:7px;font-size:.74rem;font-weight:700;border-radius:8px;padding:6px 10px;
+    `<div style="display:flex;align-items:center;gap:7px;font-size:.74rem;font-weight:600;border-radius:8px;padding:6px 10px;
        ${i.fail ? "color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA"
         : (i.warn ? "color:#92400E;background:#FFFBEB;border:1px solid #FCD34D"
                   : "color:#065F46;background:#ECFDF5;border:1px solid #6EE7B7")}">
@@ -2941,7 +2941,7 @@ function _buildOptThumbLine(row, initial) {
       'placeholder="https://… 순차진행 때 이 상품이 모집 중이면 대표 사진으로 보여요(비우면 공고 사진)" ' +
       'style="flex:1;min-width:0;font-size:.72rem;padding:4px 6px">' +
     '<label title="사진 파일 올리기" style="cursor:pointer;margin:0;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;' +
-      'padding:4px 8px;border:1px solid #D1D5DB;border-radius:6px;background:#fff;color:#374151;font-size:.72rem;font-weight:700">' +
+      'padding:4px 8px;border:1px solid #D1D5DB;border-radius:6px;background:#fff;color:#374151;font-size:.72rem;font-weight:600">' +
       '<i class="fas fa-upload"></i>올리기' +
       '<input type="file" accept="image/*" class="rf-opt-thumb-file" style="display:none"></label>';
   const input = line.querySelector(".rf-opt-thumb");
@@ -3002,7 +3002,7 @@ function _buildOptRowEl(data) {
     row.title = "품절로 잠시 멈춘 상품입니다 — 다시 열기는 작업보드 「작업 조건」 카드나 품절 알림에서 합니다(여기서 저장해도 멈춤은 그대로예요).";
     const pb = document.createElement("span");
     pb.textContent = "일시 멈춤";
-    pb.style.cssText = "font-size:.62rem;font-weight:800;color:#B42318;background:#FDE4E1;border-radius:6px;padding:1px 6px;white-space:nowrap;align-self:center";
+    pb.style.cssText = "font-size:.6875rem;font-weight:700;color:#B42318;background:#FDE4E1;border-radius:6px;padding:1px 6px;white-space:nowrap;align-self:center";
     row.querySelector(".rf-opt-acts").prepend(pb);
   }
   const rt = d.recruitTotal ?? d.recruit_total, dl = d.dailyLimit ?? d.daily_limit, pay = d.payAmount ?? d.pay_amount;
@@ -4045,12 +4045,12 @@ function _rfApplyBookingUi(isBooking, kind) {
 /** 🧾 결정 434 — 영수증리뷰 안내 카드(보기 전용). 재료 = 프리필의 receipt(서버 receiptSpecForScreen · 영수증 파일 번호 없음). */
 function _rfRenderReceiptCard(spec) {
   const e = v => (typeof escHtml === "function" ? escHtml(String(v == null ? "" : v)) : String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
-  const head = '<div style="font-weight:800;color:#0F766E;margin-bottom:6px">🧾 영수증리뷰 · 리뷰오더에서 정한 매장 정보 <span style="font-weight:600;color:#64748B">(' + (_rcpEnabled(spec) ? "매장 정보는 보기 전용" : "보기 전용") + ')</span></div>';
+  const head = '<div style="font-weight:700;color:#0F766E;margin-bottom:6px">🧾 영수증리뷰 · 리뷰오더에서 정한 매장 정보 <span style="font-weight:600;color:#64748B">(' + (_rcpEnabled(spec) ? "매장 정보는 보기 전용" : "보기 전용") + ')</span></div>';
   if (!spec) return head + '<div style="color:#B42318">매장 정보를 불러오지 못했습니다 — 리뷰오더의 매장·영수증 사진을 확인해 주세요.</div>';
   const row = (k, v) => `<div style="display:flex;gap:8px"><span style="flex:0 0 64px;color:#64748B">${k}</span><span style="flex:1;min-width:0;word-break:break-all">${v}</span></div>`;
   const url = String(spec.placeUrl || "");
   const link = /^https?:\/\//i.test(url)
-    ? `<a href="${e(url)}" target="_blank" rel="noopener" style="color:#0F766E;font-weight:700;text-decoration:underline">네이버 플레이스 열기</a>`
+    ? `<a href="${e(url)}" target="_blank" rel="noopener" style="color:#0F766E;font-weight:600;text-decoration:underline">네이버 플레이스 열기</a>`
     : '<span style="color:#64748B">플레이스 주소 없음</span>';
   const warn = (Array.isArray(spec.blockers) && spec.blockers.length)
     ? `<div style="margin-top:6px;color:#B42318">⚠ ${spec.blockers.map(e).join(" · ")}</div>` : "";
@@ -4083,7 +4083,7 @@ function _rfSchedCss() {
     + ".rsc-c .n{display:grid;place-items:center;min-width:16px;height:16px;border-radius:8px;font-size:12px;line-height:16px;padding:0 2px}"
     + ".rsc-c .k{font-size:11px;font-weight:600;line-height:13px;white-space:nowrap}"
     + ".rsc-c.on{background:#007aff;color:#fff;box-shadow:0 1px 2px rgba(0,60,140,.35)}"
-    + ".rsc-c.today .n{box-shadow:inset 0 0 0 1.5px #007aff;color:#0066cc;font-weight:700}.rsc-c.on.today .n{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.9);color:#fff}"
+    + ".rsc-c.today .n{box-shadow:inset 0 0 0 1.5px #007aff;color:#0066cc;font-weight:600}.rsc-c.on.today .n{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.9);color:#fff}"
     + ".rsc-c.past{background:transparent;box-shadow:none;color:#9ca3af}.rsc-c.past.on{background:#e8e8ed;color:#4b5563}"
     + ".rsc-c .lk{position:absolute;right:3px;top:3px;width:9px;height:9px;color:#6b7280}"
     + ".rsc-sum{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}.rsc-sum .t{color:#0066cc}"
@@ -4472,17 +4472,17 @@ function _rfBkDay(ymd) {
 /** 예약 안내 카드 HTML(보기 전용). spec 없음 = 못 읽었다고 말한다(빈 카드로 꾸미지 않는다). */
 function _rfRenderBookingCard(spec) {
   const e = v => (typeof escHtml === "function" ? escHtml(String(v == null ? "" : v)) : String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
-  const head = '<div style="font-weight:800;color:#0066cc;margin-bottom:6px">📅 네이버예약리뷰 · 리뷰오더에서 정한 예약 정보 <span style="font-weight:600;color:#64748B">(보기 전용)</span></div>';
+  const head = '<div style="font-weight:700;color:#0066cc;margin-bottom:6px">📅 네이버예약리뷰 · 리뷰오더에서 정한 예약 정보 <span style="font-weight:600;color:#64748B">(보기 전용)</span></div>';
   if (!spec) return head + '<div style="color:#B42318">예약 정보를 불러오지 못했습니다 — 리뷰오더의 매장·날짜별 인원을 확인해 주세요.</div>';
   const free = spec.payMode === "free";
   const won = n => Number(n || 0).toLocaleString("ko-KR") + "원";
   const row = (k, v) => `<div style="display:flex;gap:8px"><span style="flex:0 0 64px;color:#64748B">${k}</span><span style="flex:1;min-width:0;word-break:break-all">${v}</span></div>`;
   const url = String(spec.bookingUrl || "");
   const link = /^https?:\/\//i.test(url)
-    ? `<a href="${e(url)}" target="_blank" rel="noopener" style="color:#0066cc;font-weight:700;text-decoration:underline">네이버 예약 열기</a>`
+    ? `<a href="${e(url)}" target="_blank" rel="noopener" style="color:#0066cc;font-weight:600;text-decoration:underline">네이버 예약 열기</a>`
     : '<span style="color:#B42318">예약 주소 없음</span>';
   const dates = (Array.isArray(spec.dates) ? spec.dates : []).map(d =>
-    `<span style="display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:999px;background:#fff;border:1px solid #CBD5E1;white-space:nowrap">${e(_rfBkDay(d.date))} <b>${Number(d.count) || 0}명</b></span>`).join("");
+    `<span style="display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:6px;background:#fff;border:1px solid #CBD5E1;white-space:nowrap">${e(_rfBkDay(d.date))} <b>${Number(d.count) || 0}명</b></span>`).join("");
   const warn = (Array.isArray(spec.blockers) && spec.blockers.length)
     ? `<div style="margin-top:6px;color:#B42318">⚠ ${spec.blockers.map(e).join(" · ")}</div>` : "";
   return head
@@ -5512,7 +5512,7 @@ function _renderReviewMixOriginNote() {
   if (!box) {
     box = document.createElement('div');
     box.id = 'rf_review_mix_note';
-    box.style.cssText = 'margin-bottom:6px;padding:5px 7px;border-radius:6px;font-size:10px;font-weight:800;line-height:1.5';
+    box.style.cssText = 'margin-bottom:6px;padding:5px 7px;border-radius:6px;font-size:11px;font-weight:700;line-height:1.5';
     root.insertBefore(box, root.firstChild);
   }
   if (origin === 'order') {
@@ -5964,11 +5964,11 @@ async function openCampControl(campId, title) {
         <b style="font-size:.95rem" id="ccTitle"></b>
         <span class="tlsub" id="ccSub"></span>
         <span style="flex:1"></span>
-        <span id="ccStats" style="display:none;font-size:.74rem;color:#4B5563;font-weight:700"></span>
-        <button id="ccModeBtn" style="font-size:.72rem;font-weight:800;background:#fff;color:#4B5563;border:1px solid #D1D5DB;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap"></button>
-        <button id="ccMoBtn" title="카톡으로 모집한 외부 리뷰어의 구매양식을 대신 제출합니다" style="font-size:.72rem;font-weight:800;background:#E6FAF6;color:#0F766E;border:1px solid #9EE6D8;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap">🧾 외부모집 수동제출</button>
-        <button id="ccLinkBtn" title="리뷰어가 이 공고에 신청하는 주소를 복사합니다 — 오픈채팅에 붙여넣기" style="font-size:.72rem;font-weight:800;background:#fff;color:#4B5563;border:1px solid #D1D5DB;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap">신청 링크 복사</button>
-        <button id="ccNoticeBtn" title="블로그체험단 모집 글(제공·인원·진행 순서·신청 링크)을 복사합니다" style="display:none;font-size:.72rem;font-weight:800;background:#fff;color:#4B5563;border:1px solid #D1D5DB;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap">모집 안내문 복사</button>
+        <span id="ccStats" style="display:none;font-size:.74rem;color:#4B5563;font-weight:600"></span>
+        <button id="ccModeBtn" style="font-size:.72rem;font-weight:700;background:#fff;color:#4B5563;border:1px solid #D1D5DB;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap"></button>
+        <button id="ccMoBtn" title="카톡으로 모집한 외부 리뷰어의 구매양식을 대신 제출합니다" style="font-size:.72rem;font-weight:700;background:#E6FAF6;color:#0F766E;border:1px solid #9EE6D8;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap">🧾 외부모집 수동제출</button>
+        <button id="ccLinkBtn" title="리뷰어가 이 공고에 신청하는 주소를 복사합니다 — 오픈채팅에 붙여넣기" style="font-size:.72rem;font-weight:700;background:#fff;color:#4B5563;border:1px solid #D1D5DB;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap">신청 링크 복사</button>
+        <button id="ccNoticeBtn" title="블로그체험단 모집 글(제공·인원·진행 순서·신청 링크)을 복사합니다" style="display:none;font-size:.72rem;font-weight:700;background:#fff;color:#4B5563;border:1px solid #D1D5DB;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap">모집 안내문 복사</button>
         <button onclick="document.getElementById('campControlOvl').remove()" style="background:none;border:none;font-size:1.1rem;cursor:pointer;color:#9CA3AF"><i class="fas fa-times"></i></button>
       </div>
       <div class="tltabs" id="ccLogTabs"></div>
@@ -6415,11 +6415,11 @@ function _bqRowHtml(r, i) {
   const hasId = !!r.blog_id;
   const grade = BLOG_GRADES.indexOf(r.blog_grade) >= 0 ? r.blog_grade : "";
   const below = _blogGradeIsBelow(grade, _bqMin);
-  const btn = "font-size:.68rem;font-weight:700;background:#fff;color:#374151;border:1px solid #D1D5DB;border-radius:6px;padding:3px 8px;cursor:pointer;white-space:nowrap";
+  const btn = "font-size:.6875rem;font-weight:600;background:#fff;color:#374151;border:1px solid #D1D5DB;border-radius:6px;padding:3px 8px;cursor:pointer;white-space:nowrap";
   const opts = `<option value="">등급 선택</option>` + BLOG_GRADES.map(g => `<option value="${_bqEsc(g)}"${g === grade ? " selected" : ""}>${_bqEsc(g)}</option>`).join("");
   const record = grade
     ? `<span style="font-size:.7rem;color:#374151">기록 <b>${_bqEsc(grade)}</b> · ${_bqFmtGradeT(r.blog_grade_checked_at)}${r.blog_grade_checked_by ? " · " + _bqEsc(r.blog_grade_checked_by) : ""}</span>`
-    : `<span style="font-size:.7rem;font-weight:700;color:#B45309">등급 미확인</span>`;
+    : `<span style="font-size:.7rem;font-weight:600;color:#B45309">등급 미확인</span>`;
   const gradeLine = hasId
     ? `<div style="margin-top:5px;display:flex;align-items:center;flex-wrap:wrap;gap:6px">
         <select id="bqGrade_${i}" aria-label="블덱스 등급" style="font-size:.72rem;border:1px solid #D1D5DB;border-radius:6px;padding:3px 6px">${opts}</select>
@@ -6429,18 +6429,18 @@ function _bqRowHtml(r, i) {
     : `<div style="margin-top:5px;font-size:.7rem;color:#B45309">블로그 아이디를 읽지 못했어요 — 등급 기록은 할 수 없고, 승인·반려는 그대로 할 수 있어요. 블덱스 조회창에서 직접 찾아 보세요.</div>`;
   const lowBox = below
     ? `<div style="margin-top:6px;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 8px;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px">
-        <span style="font-size:.72rem;font-weight:800;color:#B91C1C">등급 미달 — 기록 ${_bqEsc(grade)} · 이번 최소 ${_bqEsc(_bqMin)}</span>
-        <button type="button" onclick="campBlogRejectLow(${i})" style="font-size:.7rem;font-weight:800;background:#DC2626;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer;white-space:nowrap">등급 미달로 반려</button>
+        <span style="font-size:.72rem;font-weight:700;color:#B91C1C">등급 미달 — 기록 ${_bqEsc(grade)} · 이번 최소 ${_bqEsc(_bqMin)}</span>
+        <button type="button" onclick="campBlogRejectLow(${i})" style="font-size:.7rem;font-weight:700;background:#DC2626;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer;white-space:nowrap">등급 미달로 반려</button>
       </div>`
     : "";
   return `<div id="bqRow_${i}" data-bq="${i}" style="padding:9px 4px;border-bottom:1px solid #F3F4F6;font-size:.8rem${below ? ";background:#FFF7F7" : ""}">
       <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
         <b style="min-width:64px">${_bqEsc(r.applicant_name)}</b>
         <span style="color:#9CA3AF;font-size:.7rem">***${String(r.phone8 || "").replace(/\D/g, "").slice(-4)}</span>
-        <span style="margin-left:auto;color:#9CA3AF;font-size:.68rem">신청 ${_bqFmtT(r.applied_at)}</span>
+        <span style="margin-left:auto;color:#9CA3AF;font-size:.6875rem">신청 ${_bqFmtT(r.applied_at)}</span>
         <span style="display:inline-flex;gap:6px;flex-shrink:0">
-          <button onclick="campBlogApprove(${i})" style="font-size:.7rem;font-weight:800;background:#D1FAE5;color:#065F46;border:1px solid #86EFAC;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">✓ 승인</button>
-          <button onclick="campBlogRejectOpen(${i})" style="font-size:.7rem;font-weight:800;background:#FEF2F2;color:#DC2626;border:1px solid #FECACA;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">✕ 반려</button>
+          <button onclick="campBlogApprove(${i})" style="font-size:.7rem;font-weight:700;background:#D1FAE5;color:#065F46;border:1px solid #86EFAC;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">✓ 승인</button>
+          <button onclick="campBlogRejectOpen(${i})" style="font-size:.7rem;font-weight:700;background:#FEF2F2;color:#DC2626;border:1px solid #FECACA;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">✕ 반려</button>
         </span>
       </div>
       <div style="margin-top:4px">📝 ${link}</div>
@@ -6456,7 +6456,7 @@ function _bqRowHtml(r, i) {
         <textarea id="bqReason_${i}" rows="2" placeholder="반려 사유 (리뷰어에게 그대로 전달됩니다)" style="width:100%;box-sizing:border-box;font-size:.76rem;border:1px solid #E5E7EB;border-radius:6px;padding:6px"></textarea>
         <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px">
           <button onclick="campBlogRejectOpen(${i})" style="font-size:.7rem;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:6px;padding:4px 9px;cursor:pointer">취소</button>
-          <button onclick="campBlogReject(${i})" style="font-size:.7rem;font-weight:800;background:#DC2626;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer">반려 확정</button>
+          <button onclick="campBlogReject(${i})" style="font-size:.7rem;font-weight:700;background:#DC2626;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer">반려 확정</button>
         </div>
       </div>
     </div>`;
@@ -6470,9 +6470,9 @@ function _campBlogQueue(rows, campId, minGrade) {
   if (!_bqRows.length) return "";
   const body = _bqRows.map((r, i) => _bqRowHtml(r, i)).join("");
   return `<div id="bqWrap" style="margin:2px 0 12px;border:1px solid #C4B5FD;border-radius:10px;padding:10px 12px;background:#FAF5FF">
-    <div style="font-size:.76rem;font-weight:800;color:#6D28D9;margin-bottom:4px">📝 블로그 참여 신청 — 승인 대기 ${_bqRows.length}건${_bqMin ? ` <span style="margin-left:6px;font-size:.68rem;background:#EDE9FE;border-radius:6px;padding:2px 7px"><b>최소 등급 ${_bqEsc(_bqMin)}</b></span>` : ""}</div>
-    <div style="font-size:.68rem;color:#6B7280;margin-bottom:4px">블로그를 확인하고 승인할 때 <b>구매 날짜</b>를 정해 주세요. 그 날 밤 12시까지 구매양식을 내야 하고, 그 전에는 구매양식이 열리지 않습니다. 승인한 사람만 모집 인원에 계수됩니다.</div>
-    <div style="font-size:.68rem;color:#6B7280;margin-bottom:4px">등급은 블덱스 화면의 「자체 지수」(네이버 공식 지수가 아닙니다)를 보고 골라 기록해 주세요.</div>
+    <div style="font-size:.76rem;font-weight:700;color:#6D28D9;margin-bottom:4px">📝 블로그 참여 신청 — 승인 대기 ${_bqRows.length}건${_bqMin ? ` <span style="margin-left:6px;font-size:.6875rem;background:#EDE9FE;border-radius:6px;padding:2px 7px"><b>최소 등급 ${_bqEsc(_bqMin)}</b></span>` : ""}</div>
+    <div style="font-size:.6875rem;color:#6B7280;margin-bottom:4px">블로그를 확인하고 승인할 때 <b>구매 날짜</b>를 정해 주세요. 그 날 밤 12시까지 구매양식을 내야 하고, 그 전에는 구매양식이 열리지 않습니다. 승인한 사람만 모집 인원에 계수됩니다.</div>
+    <div style="font-size:.6875rem;color:#6B7280;margin-bottom:4px">등급은 블덱스 화면의 「자체 지수」(네이버 공식 지수가 아닙니다)를 보고 골라 기록해 주세요.</div>
     ${body}
   </div>`;
 }
@@ -6634,7 +6634,7 @@ function _bpdQueueDateRow(r, i) {
   const now = Date.now(), v = _bqDateVals[r.id] || "";
   const info = v ? _bpdInfoText(v, now, _bqAll) : "";
   return `<div style="margin-top:6px;display:flex;align-items:center;flex-wrap:wrap;gap:6px">
-        <label for="bqDate_${i}" style="font-size:.72rem;font-weight:800;color:#0066cc">구매 날짜</label>
+        <label for="bqDate_${i}" style="font-size:.72rem;font-weight:700;color:#0066cc">구매 날짜</label>
         <input type="date" id="bqDate_${i}" min="${_bpdTodayKst(now)}" max="${_bpdMaxDate(now)}"${v ? ` value="${_bqEsc(v)}"` : ""} oninput="campBlogDateInput(${i})" onchange="campBlogDateInput(${i})" aria-label="구매 날짜" style="font-size:.74rem;border:1px solid #BFDBFE;border-radius:6px;padding:3px 6px">
         <span id="bqDateInfo_${i}" style="font-size:.7rem;color:#6B7280">${_bqEsc(info)}</span>
       </div>`;
@@ -6662,14 +6662,14 @@ function _bpdChip(r, nowMs) {
   if (!r || !r.purchase_date) return "";
   const live = (r.status === "applied" && Date.parse(r.expires_at) > nowMs) || r.status === "submitted";
   if (!live) return "";
-  return `<span style="font-size:.66rem;font-weight:800;background:#EFF6FF;color:#0066cc;border-radius:6px;padding:2px 8px;white-space:nowrap">📅 구매 ${_bpdShort(r.purchase_date)}</span>`;
+  return `<span style="font-size:.6875rem;font-weight:700;background:#EFF6FF;color:#0066cc;border-radius:6px;padding:2px 8px;white-space:nowrap">📅 구매 ${_bpdShort(r.purchase_date)}</span>`;
 }
 /** 관제 줄 버튼 — 서버가 받는 줄에만(승인된 · 기한 안 · 구매양식 미제출). 날짜 변경은 날짜가 있는 건만. */
 function _bpdRowActions(r, nowMs) {
   const id = parseInt(r && r.id, 10);
   if (!id || r.status !== "applied" || !r.decided_at || r.order_submission_id) return "";
   if (!(Date.parse(r.expires_at) > nowMs)) return "";
-  const btn = "font-size:.7rem;font-weight:800;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap";
+  const btn = "font-size:.7rem;font-weight:700;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap";
   const dateBtn = r.purchase_date ? `<button type="button" onclick="campBlogPdOpen(${id})" style="${btn};background:#EFF6FF;color:#0066cc;border:1px solid #BFDBFE">📅 날짜 변경</button>` : "";
   const min = _bpdTodayKst(nowMs), max = _bpdMaxDate(nowMs);
   const box = "display:none;flex-basis:100%;padding:8px;border-radius:8px;margin-top:2px";
@@ -6679,7 +6679,7 @@ function _bpdRowActions(r, nowMs) {
             <input type="date" id="bpdDate_${id}" min="${min}" max="${max}" oninput="campBlogPdInput(${id})" aria-label="새 구매 날짜" style="font-size:.74rem;border:1px solid #BFDBFE;border-radius:6px;padding:3px 6px">
             <span id="bpdInfo_${id}" style="font-size:.7rem;color:#6B7280"></span>
             <button type="button" onclick="campBlogPdOpen(${id})" style="font-size:.7rem;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:6px;padding:4px 9px;cursor:pointer">닫기</button>
-            <button type="button" onclick="campBlogDateChange(${id})" style="font-size:.7rem;font-weight:800;background:#0066cc;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer">변경 확정</button>
+            <button type="button" onclick="campBlogDateChange(${id})" style="font-size:.7rem;font-weight:700;background:#0066cc;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer">변경 확정</button>
           </div>
         </div>` : "";
   return `<span style="display:inline-flex;gap:6px;flex-shrink:0">${dateBtn}<button type="button" onclick="campBlogCancelOpen(${id})" style="${btn};background:#FEF2F2;color:#DC2626;border:1px solid #FECACA">✕ 승인 취소</button></span>
@@ -6688,7 +6688,7 @@ function _bpdRowActions(r, nowMs) {
           <textarea id="bpdReason_${id}" rows="2" placeholder="승인 취소 사유 (블로거에게 그대로 전달됩니다)" style="width:100%;box-sizing:border-box;font-size:.76rem;border:1px solid #E5E7EB;border-radius:6px;padding:6px"></textarea>
           <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px">
             <button type="button" onclick="campBlogCancelOpen(${id})" style="font-size:.7rem;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:6px;padding:4px 9px;cursor:pointer">닫기</button>
-            <button type="button" onclick="campBlogApprovalCancel(${id})" style="font-size:.7rem;font-weight:800;background:#DC2626;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer">승인 취소 확정</button>
+            <button type="button" onclick="campBlogApprovalCancel(${id})" style="font-size:.7rem;font-weight:700;background:#DC2626;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer">승인 취소 확정</button>
           </div>
         </div>`;
 }
@@ -6761,22 +6761,22 @@ function _campOptionTable(options, rows, now, today, kstDay, directByOpt) {
   });
   const escT = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const stTxt = { open: ["진행중", "#065F46", "#D1FAE5"], soldout: ["마감", "#B91C1C", "#FEE2E2"], today_done: ["오늘마감", "#92400E", "#FEF3C7"], waiting: ["대기 · 앞 상품 마감 후", "#8A5A00", "#FFF1D6"], closed: ["마감", "#6B7280", "#F3F4F6"], paused: ["일시 멈춤 · 품절", "#B42318", "#FDE4E1"] };   // ★ 결정 229
-  const th = t => `<th style="text-align:${t.a || "left"};font-weight:800;color:#6B7280;padding:5px 8px;border-bottom:1px solid #E5E7EB;white-space:nowrap">${t.l}</th>`;
+  const th = t => `<th style="text-align:${t.a || "left"};font-weight:700;color:#6B7280;padding:5px 8px;border-bottom:1px solid #E5E7EB;white-space:nowrap">${t.l}</th>`;
   const td = (v, a) => `<td style="text-align:${a || "left"};padding:5px 8px;border-bottom:1px solid #F3F4F6;white-space:nowrap">${v}</td>`;
   const body = options.map(o => {
     const a = agg[o.optKey] || { todayHold: 0, todaySub: 0, cumSub: 0 };
     // ★ 결정 240: 바로 구매(그 상품으로 확정된 공고 밖 주문)도 오늘 제출·누적 확정에 넣고, 몇 건인지 옆에 적는다.
     const dx = (directByOpt && directByOpt[o.optKey]) || null;
-    const dTxt = n => n ? ` <span style="color:#6B7280;font-size:.64rem" title="바로 구매(공고 참여 없이 낸 주문)">(바로 ${n})</span>` : "";
+    const dTxt = n => n ? ` <span style="color:#6B7280;font-size:.6875rem" title="바로 구매(공고 참여 없이 낸 주문)">(바로 ${n})</span>` : "";
     let s = stTxt[o.status] || stTxt.open;
     // ★ 결정 228: 날짜별 상품 일정표 공고는 대기 상품이 열리는 날을 말한다(없으면 정규 일정 뒤 추가 모집 결정 대기)
     if (o.seqDays && o.status === "waiting") s = [o.opensOn ? "대기 · " + _seqMDk(o.opensOn) + " 시작" : "대기 · 추가 모집 결정", s[1], s[2]];
     const rt = o.recruitTotal ? o.recruitTotal + "명" : "무제한";
     const pay = o.payAmount ? Number(o.payAmount).toLocaleString() + "원" : "-";
-    return `<tr>${td("<b>" + escT(o.optKey) + "</b>")}${td(pay, "right")}${td(String(a.todayHold), "center")}${td(String(a.todaySub + (dx ? dx.today : 0)) + dTxt(dx && dx.today), "center")}${td(String(a.cumSub + (dx ? dx.n : 0)) + dTxt(dx && dx.n), "center")}${td(rt, "center")}${td(`<span style="font-size:.62rem;font-weight:800;background:${s[2]};color:${s[1]};border-radius:6px;padding:2px 7px">${s[0]}</span>`, "center")}</tr>`;
+    return `<tr>${td("<b>" + escT(o.optKey) + "</b>")}${td(pay, "right")}${td(String(a.todayHold), "center")}${td(String(a.todaySub + (dx ? dx.today : 0)) + dTxt(dx && dx.today), "center")}${td(String(a.cumSub + (dx ? dx.n : 0)) + dTxt(dx && dx.n), "center")}${td(rt, "center")}${td(`<span style="font-size:.6875rem;font-weight:700;background:${s[2]};color:${s[1]};border-radius:6px;padding:2px 7px">${s[0]}</span>`, "center")}</tr>`;
   }).join("");
   return `<div style="margin:2px 0 12px">
-    <div style="font-size:.74rem;font-weight:800;color:#5B21B6;margin-bottom:5px">🧩 옵션별 현황</div>
+    <div style="font-size:.74rem;font-weight:700;color:#5B21B6;margin-bottom:5px">🧩 옵션별 현황</div>
     <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.72rem">
       <thead><tr>${th({ l: "옵션" })}${th({ l: "금액", a: "right" })}${th({ l: "오늘 진행중", a: "center" })}${th({ l: "오늘 제출", a: "center" })}${th({ l: "누적 확정", a: "center" })}${th({ l: "정원", a: "center" })}${th({ l: "상태", a: "center" })}</tr></thead>
       <tbody>${body}</tbody>
@@ -6789,18 +6789,18 @@ function _campOptionTable(options, rows, now, today, kstDay, directByOpt) {
 function _campDirectTable(ds) {
   if (!ds) return "";
   const box = inner => `<div style="margin:2px 0 12px">
-    <div style="font-size:.74rem;font-weight:800;color:#9A3412;margin-bottom:5px">🛒 바로 구매 — 공고 참여 없이 구매양식으로 들어온 구매</div>${inner}</div>`;
+    <div style="font-size:.74rem;font-weight:700;color:#9A3412;margin-bottom:5px">🛒 바로 구매 — 공고 참여 없이 구매양식으로 들어온 구매</div>${inner}</div>`;
   const note = t => `<div style="font-size:.72rem;color:#6B7280;padding:6px 2px">${t}</div>`;
   if (!ds.countable) return ds.shared ? box(note("한 작업표에 공고가 여러 개라 어느 공고의 바로 구매인지 나눌 수 없습니다.")) : "";
   if (!Array.isArray(ds.rows)) return box(note("바로 구매 목록을 불러오지 못했습니다. 잠시 후 다시 열어 주세요."));
   if (!ds.rows.length) return box(note("바로 구매가 없습니다."));
   const escT = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const fmt = iso => iso ? new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
-  const th = t => `<th style="text-align:${t.a || "left"};font-weight:800;color:#6B7280;padding:5px 8px;border-bottom:1px solid #E5E7EB;white-space:nowrap">${t.l}</th>`;
+  const th = t => `<th style="text-align:${t.a || "left"};font-weight:700;color:#6B7280;padding:5px 8px;border-bottom:1px solid #E5E7EB;white-space:nowrap">${t.l}</th>`;
   const td = (v, a) => `<td style="text-align:${a || "left"};padding:5px 8px;border-bottom:1px solid #F3F4F6;white-space:nowrap">${v}</td>`;
   const src = { link: "구매양식 링크", manual: "담당자 수동제출" };
   const body = ds.rows.map(r => `<tr>${td(fmt(r.submittedAt))}${td("<b>" + escT(r.name || "(이름 없음)") + "</b>" + (r.popularPurpose ? ' ' + _campPurposeBadge(r.popularPurposeDetail, true) : "")
-      + ((Array.isArray(r.ruleFlags) && r.ruleFlags.length) ? ' <span style="font-size:.62rem;font-weight:800;background:#FEE2E2;color:#B91C1C;border-radius:6px;padding:1px 6px" title="공고 참여 규칙에 걸린 바로 구매 — 막지 않고 표시만 합니다(입금 여부는 담당자가 정합니다)">⚠ ' + escT(r.ruleFlags.join(" · ")) + '</span>' : ""))}${td(r.phone4 ? "***" + escT(r.phone4) : "")}${td(escT(r.product || "-"))}${td(r.rowSeq != null ? r.rowSeq + "행" : "-", "center")}${td(src[r.source] || escT(r.source), "center")}</tr>`).join("");
+      + ((Array.isArray(r.ruleFlags) && r.ruleFlags.length) ? ' <span style="font-size:.6875rem;font-weight:700;background:#FEE2E2;color:#B91C1C;border-radius:6px;padding:1px 6px" title="공고 참여 규칙에 걸린 바로 구매 — 막지 않고 표시만 합니다(입금 여부는 담당자가 정합니다)">⚠ ' + escT(r.ruleFlags.join(" · ")) + '</span>' : ""))}${td(r.phone4 ? "***" + escT(r.phone4) : "")}${td(escT(r.product || "-"))}${td(r.rowSeq != null ? r.rowSeq + "행" : "-", "center")}${td(src[r.source] || escT(r.source), "center")}</tr>`).join("");
   const more = ds.rows.length < (Number(ds.totalDirect) || 0) ? note(`최근 ${ds.rows.length}건만 보입니다(전체 ${ds.totalDirect}건).`) : "";
   return box(`<div style="overflow-x:auto;max-height:320px;overflow-y:auto"><table style="width:100%;border-collapse:collapse;font-size:.72rem">
       <thead><tr>${th({ l: "구매양식 제출" })}${th({ l: "이름" })}${th({ l: "연락처" })}${th({ l: "상품" })}${th({ l: "작업표", a: "center" })}${th({ l: "경로", a: "center" })}</tr></thead>
@@ -6814,8 +6814,8 @@ let _campPurposeClose = null;
 function _campPurposeBadge(detail, direct = false) {
   const index = _campPurposeDetails.push(detail || null) - 1;
   const style = direct
-    ? "font-size:.62rem;font-weight:800;background:#FFEDD5;color:#C2410C;border-radius:6px;padding:1px 6px"
-    : "font-size:.66rem;font-weight:800;background:#FFF7ED;color:#9A3412;border-radius:6px;padding:2px 8px;white-space:nowrap";
+    ? "font-size:.6875rem;font-weight:700;background:#FFEDD5;color:#C2410C;border-radius:6px;padding:1px 6px"
+    : "font-size:.6875rem;font-weight:700;background:#FFF7ED;color:#9A3412;border-radius:6px;padding:2px 8px;white-space:nowrap";
   return `<button type="button" data-camp-purpose="${index}" aria-haspopup="dialog" title="이 구매로 얻은 참여권이 이후 인기상품 참여에 실제로 쓰였습니다 · 상세 보기" style="${style};border:0;font-family:inherit;cursor:pointer">🔥 인기상품목적 참여건</button>`;
 }
 
@@ -6826,10 +6826,10 @@ function _campPurposeContent(detail) {
   const p = detail.purchase;
   const date = p.submittedAt ? new Date(p.submittedAt) : null;
   const stamp = date && Number.isFinite(date.getTime()) ? date.toLocaleString("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : null;
-  const field = (label, value) => `<div style="margin-top:12px"><div style="font-size:.7rem;font-weight:700;color:#6B7280;margin-bottom:4px">${label}</div><div style="font-size:.83rem;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap">${esc(value)}</div></div>`;
+  const field = (label, value) => `<div style="margin-top:12px"><div style="font-size:.7rem;font-weight:600;color:#6B7280;margin-bottom:4px">${label}</div><div style="font-size:.83rem;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap">${esc(value)}</div></div>`;
   const qty = Number.isInteger(p.quantity) && p.quantity > 0 ? `${p.quantity}개` : null;
   const popularLabel = [detail.popularProduct, detail.popularOption].filter((v, i, all) => v && all.indexOf(v) === i).join(' · ');
-  return `<div style="font-size:.72rem;font-weight:800;color:#9A3412">비인기 상품 구매 기록</div>`
+  return `<div style="font-size:.72rem;font-weight:700;color:#9A3412">비인기 상품 구매 기록</div>`
     + field("상품명", p.product) + field("옵션", p.option) + field("고른 수량", qty) + field("구매양식 제출시각 (한국시간)", stamp)
     + `<div style="border-top:1px solid #E5E7EB;margin-top:16px;padding-top:2px">${field("실제 연결된 인기 상품", popularLabel)}</div>${note}`;
 }
@@ -6894,14 +6894,14 @@ function _campOwnerTable(rows, now) {
   const list = Object.values(groups).filter(g => g.sub > 0).sort((a, b) => b.total - a.total);
   if (!list.length) return "";
   const escT = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const th = t => `<th style="text-align:${t.a || "left"};font-weight:800;color:#6B7280;padding:5px 8px;border-bottom:1px solid #E5E7EB;white-space:nowrap">${t.l}</th>`;
+  const th = t => `<th style="text-align:${t.a || "left"};font-weight:700;color:#6B7280;padding:5px 8px;border-bottom:1px solid #E5E7EB;white-space:nowrap">${t.l}</th>`;
   const td = (v, a) => `<td style="text-align:${a || "left"};padding:5px 8px;border-bottom:1px solid #F3F4F6;white-space:nowrap">${v}</td>`;
   const body = list.map(g => {
     const who = g.selfName ? escT(g.selfName) : "(타계정만)";
-    return `<tr>${td(`<b>${who}</b> <span style="color:#9CA3AF;font-size:.66rem">***${g.owner.slice(-4)}</span>`)}${td(String(g.total), "center")}${td(String(g.sub), "center")}${td(String(g.hold), "center")}${td(String(g.submitted), "center")}</tr>`;
+    return `<tr>${td(`<b>${who}</b> <span style="color:#9CA3AF;font-size:.6875rem">***${g.owner.slice(-4)}</span>`)}${td(String(g.total), "center")}${td(String(g.sub), "center")}${td(String(g.hold), "center")}${td(String(g.submitted), "center")}</tr>`;
   }).join("");
   return `<div style="margin:2px 0 12px">
-    <div style="font-size:.74rem;font-weight:800;color:#7C3AED;margin-bottom:5px">👥 타계정 묶음 (본계정 기준)</div>
+    <div style="font-size:.74rem;font-weight:700;color:#7C3AED;margin-bottom:5px">👥 타계정 묶음 (본계정 기준)</div>
     <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.72rem">
       <thead><tr>${th({ l: "본계정" })}${th({ l: "총 건수", a: "center" })}${th({ l: "타계정 건", a: "center" })}${th({ l: "진행중", a: "center" })}${th({ l: "제출확정", a: "center" })}</tr></thead>
       <tbody>${body}</tbody>
@@ -6964,10 +6964,10 @@ function _campUnmatchedRows(list, w, counts, diff) {
     + (typeof diff === "number" && diff > c.total
         ? line("#065F46", `· 나머지 <b>${diff - c.total}건</b>은 연락처가 달라도 <b>주문 기록·소유자 번호로 확정과 짝지어진</b> 줄입니다(타계정 참여·연락처 오타).`) : "");
   return `<div style="margin-top:5px">`
-    + `<div style="font-size:.7rem;color:#92400E;font-weight:800;margin-bottom:2px">확정으로 안 잡힌 ${w.rows}${c ? ` ${c.total}건` : ""}</div>`
+    + `<div style="font-size:.7rem;color:#92400E;font-weight:700;margin-bottom:2px">확정으로 안 잡힌 ${w.rows}${c ? ` ${c.total}건` : ""}</div>`
     + summary
     + `<div style="margin-top:4px">${items}</div>`
-    + `<div style="color:#9CA3AF;font-size:.66rem;margin-top:3px">명의 연락처·소유자 연락처·주문 기록 세 가지로 대조합니다. 셋 다 짝이 없는 줄만 여기 나옵니다(연락처가 비어 있는 행은 대조가 불가능해 항상 나옵니다).</div>`
+    + `<div style="color:#9CA3AF;font-size:.6875rem;margin-top:3px">명의 연락처·소유자 연락처·주문 기록 세 가지로 대조합니다. 셋 다 짝이 없는 줄만 여기 나옵니다(연락처가 비어 있는 행은 대조가 불가능해 항상 나옵니다).</div>`
     + `</div>`;
 }
 
@@ -6986,13 +6986,13 @@ function _campSheetInfo(si) {
     const diff = Number(si.diff) || 0;
     parts.push(`<b>${w.roster}</b> ${si.rosterRows}행 · <b>확정</b> ${si.confirmed}건`
       + (diff > 0
-        ? ` → <span style="color:#B45309;font-weight:800">차이 ${diff}건</span>`
+        ? ` → <span style="color:#B45309;font-weight:700">차이 ${diff}건</span>`
           + `<div style="color:#6B7280;font-size:.7rem">${w.src}에는 자리가 있는데 확정으로 안 잡힌 건입니다. 아래에서 <b>종류별로</b> 할 일이 다릅니다.</div>`
           + _campUnmatchedRows(si.unmatched, w, si.unmatchedCounts, diff)
         : diff < 0
-          ? ` → <span style="color:#B45309;font-weight:800">확정이 ${-diff}건 더 많음</span>`
+          ? ` → <span style="color:#B45309;font-weight:700">확정이 ${-diff}건 더 많음</span>`
             + `<div style="color:#6B7280;font-size:.7rem">${w.behind}</div>`
-          : ` <span style="color:#065F46;font-weight:800">✓ 일치</span>`));
+          : ` <span style="color:#065F46;font-weight:700">✓ 일치</span>`));
   }
   // ② 시트 일정 적용 여부 — 미적용이면 왜인지(하루 완결·미러 미도달 등)
   const s = si.schedule;
@@ -7016,7 +7016,7 @@ function _campSheetInfo(si) {
       parts.push(`<b>모집 기준</b> 시스템표 · ${why}`
         + (s.distinctDates ? `<div style="color:#6B7280;font-size:.7rem">${w.dates}: ${esc(md(s.firstDate))} ~ ${esc(md(s.lastDate))} · ${s.distinctDates}종 / ${s.totalDated}행</div>` : ""));
     } else if (why) {
-      parts.push(`<b>${w.sched}</b> <span style="color:#B45309;font-weight:800">미적용</span> — ${why}`
+      parts.push(`<b>${w.sched}</b> <span style="color:#B45309;font-weight:700">미적용</span> — ${why}`
         + (s.distinctDates ? `<div style="color:#6B7280;font-size:.7rem">인식된 날짜: ${s.dates.map(d => esc(md(d.date)) + "(" + d.rows + "행)").join(" · ")}</div>` : ""));
     }
   }
@@ -7025,7 +7025,7 @@ function _campSheetInfo(si) {
   //   전 공고가 상시 노란 박스가 되면 진짜 불일치 신호가 묻힌다(늑대소년 방지).
   const warn = (Number(si.diff) || 0) !== 0 || (s && !s.applied && s.reason !== "system_basis");
   return box(warn ? "#FFFBEB" : "#F0FDF4", warn ? "#FDE68A" : "#BBF7D0",
-    `<div style="font-weight:800;color:${warn ? "#92400E" : "#065F46"};margin-bottom:4px">📋 ${w.title} — ${esc(si.tabName)}</div>` + parts.join('<div style="height:6px"></div>'));
+    `<div style="font-weight:700;color:${warn ? "#92400E" : "#065F46"};margin-bottom:4px">📋 ${w.title} — ${esc(si.tabName)}</div>` + parts.join('<div style="height:6px"></div>'));
 }
 
 async function _loadCampControl(campId) {
@@ -7078,7 +7078,7 @@ async function _loadCampControl(campId) {
       _campBindPurposeButtons(body);
       return;
     }
-    const chip = (bg, fg, tx) => `<span style="font-size:.66rem;font-weight:800;background:${bg};color:${fg};border-radius:6px;padding:2px 8px;white-space:nowrap">${tx}</span>`;
+    const chip = (bg, fg, tx) => `<span style="font-size:.6875rem;font-weight:700;background:${bg};color:${fg};border-radius:6px;padding:2px 8px;white-space:nowrap">${tx}</span>`;
     const fmtT = iso => iso ? new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
     const overdueT = sec => {
       let n = Math.max(0, Math.floor(Number(sec) || 0));
@@ -7135,14 +7135,14 @@ async function _loadCampControl(campId) {
       const aid = parseInt(r.id, 10);
       // 구매확인 = 실제 구매 확인 → 자리 확정 / 취소확정(미참여) = 종료 처리(이후 숨김)
       const actions = (canConfirm || canDismiss) ? `<span style="display:inline-flex;gap:6px;flex-shrink:0">
-          ${canConfirm ? `<button onclick="campManualConfirm('${cid}',${aid},${r.late_order_id ? 1 : 0})" title="구매 완료 확인 → 자리 확정(카운터·모집 잔여 즉시 반영)" style="font-size:.7rem;font-weight:800;background:#e8f1fe;color:#0066cc;border:1px solid #a6c8fb;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">✅ 구매확인</button>` : ""}
-          ${canDismiss ? `<button onclick="campDismiss('${cid}',${aid})" title="미참여로 취소 확정 → 이후 로그·알림에서 숨김" style="font-size:.7rem;font-weight:800;background:#FEF2F2;color:#DC2626;border:1px solid #FECACA;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">🚫 취소확정<span style="font-weight:600;opacity:.72"> ·미참여</span></button>` : ""}
+          ${canConfirm ? `<button onclick="campManualConfirm('${cid}',${aid},${r.late_order_id ? 1 : 0})" title="구매 완료 확인 → 자리 확정(카운터·모집 잔여 즉시 반영)" style="font-size:.7rem;font-weight:700;background:#e8f1fe;color:#0066cc;border:1px solid #a6c8fb;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">✅ 구매확인</button>` : ""}
+          ${canDismiss ? `<button onclick="campDismiss('${cid}',${aid})" title="미참여로 취소 확정 → 이후 로그·알림에서 숨김" style="font-size:.7rem;font-weight:700;background:#FEF2F2;color:#DC2626;border:1px solid #FECACA;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">🚫 취소확정<span style="font-weight:600;opacity:.72"> ·미참여</span></button>` : ""}
         </span>` : "";
       return `<div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:9px 4px;border-bottom:1px solid #F3F4F6;font-size:.8rem">
         <b style="min-width:64px">${escT(r.applicant_name)}</b>
         <span style="color:#9CA3AF;font-size:.7rem">***${String(r.phone8 || "").replace(/\D/g, "").slice(-4)}</span>
         ${st}${_bpdChip(r, now)}${late}${popularPurpose}${acct}
-        <span style="margin-left:auto;color:#9CA3AF;font-size:.68rem">신청 ${fmtT(r.applied_at)}${r.status === "applied" && r.turn_starts_at && new Date(r.turn_starts_at) > new Date() ? " · 대기 " + fmtT(r.turn_starts_at) + " 시작" : ""}${r.expires_at ? " · 마감 " + fmtT(r.expires_at) : ""}</span>
+        <span style="margin-left:auto;color:#9CA3AF;font-size:.6875rem">신청 ${fmtT(r.applied_at)}${r.status === "applied" && r.turn_starts_at && new Date(r.turn_starts_at) > new Date() ? " · 대기 " + fmtT(r.turn_starts_at) + " 시작" : ""}${r.expires_at ? " · 마감 " + fmtT(r.expires_at) : ""}</span>
         ${actions}
         ${_bpdRowActions(r, now)}
         ${orderStamp}

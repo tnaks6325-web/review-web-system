@@ -243,7 +243,7 @@ function _woLinkHtml(url) {
 // 한 줄 항목:  ▶ 라벨 : 값
 function _woKv(label, val) {
   if (val == null || val === "") return "";
-  return `<div style="font-size:.8rem;color:#1F2937;margin:2px 0;line-height:1.65;word-break:break-word"><span style="color:#0066cc;font-weight:700">▶</span> <b>${escHtml(label)}</b> : ${escHtml(String(val))}</div>`;
+  return `<div style="font-size:.8rem;color:#1F2937;margin:2px 0;line-height:1.65;word-break:break-word"><span style="color:#0066cc;font-weight:600">▶</span> <b>${escHtml(label)}</b> : ${escHtml(String(val))}</div>`;
 }
 
 // 멀티라인 섹션:  ▶ 라벨 ◀  (다음 줄에 내용)
@@ -253,7 +253,7 @@ function _woSection(label, rawText, renderFn) {
   if (!txt.trim()) return "";
   const multi = /\n/.test(txt.trim());
   const inner = renderFn(txt);
-  const lab = `<span style="color:#0066cc;font-weight:700">▶</span> <b>${escHtml(label)}</b> :`;
+  const lab = `<span style="color:#0066cc;font-weight:600">▶</span> <b>${escHtml(label)}</b> :`;
   if (!multi) {
     return `<div style="font-size:.8rem;color:#1F2937;margin:2px 0;line-height:1.65;word-break:break-word">${lab} ${inner}</div>`;
   }
@@ -364,12 +364,12 @@ function _woUnitGuideBlock(o) {
   if (!live.length) return "";
   const body = live.map(u =>
     '<div style="margin-top:6px">'
-    + '<div style="font-size:.76rem;font-weight:800;color:#0066cc">' + escHtml(u.label) + '</div>'
+    + '<div style="font-size:.76rem;font-weight:700;color:#0066cc">' + escHtml(u.label) + '</div>'
     + '<div style="font-size:.79rem;color:#374151;line-height:1.6;word-break:break-word">' + u.g.html + '</div>'
     + u.g.images.map(src => '<img src="' + escHtml(src) + '" alt="선택지 유입가이드 이미지">').join('')
     + '</div>').join('');
   // ★ 전부 실려 왔는지 알 수 있게 **몇 개 중 몇 개**인지 말한다(일부만 온 것을 조용히 넘기지 않는다)
-  const head = '<span style="color:#0066cc;font-weight:700">▶</span> <b>선택지별 유입가이드</b> '
+  const head = '<span style="color:#0066cc;font-weight:600">▶</span> <b>선택지별 유입가이드</b> '
     + '<span style="font-size:.74rem;color:#6B7280">(선택지 ' + units.length + '개 중 ' + live.length + '개)</span> :';
   return '<div style="margin-top:4px"><div style="font-size:.8rem;color:#1F2937;line-height:1.6">' + head + '</div>' + body + '</div>';
 }
@@ -1146,14 +1146,14 @@ function woAdminEditModal(order, opts) {
   function card(parent, title) {
     var c = mk("section", "border:1px solid #DCE5EF;border-radius:10px;margin-bottom:12px;overflow:hidden;background:#fff", parent);
     c.className = "wo-runtime-modal__section";
-    var h = mk("div", "font-size:12px;font-weight:800;color:#26364E;background:#F7F9FC;padding:8px 12px;border-bottom:1px solid #E4EBF3", c);
+    var h = mk("div", "font-size:12px;font-weight:700;color:#26364E;background:#F7F9FC;padding:8px 12px;border-bottom:1px solid #E4EBF3", c);
     h.textContent = title;
     return mk("div", "display:block", c);
   }
   function label(parent, text) {
     var w = mk("label", "display:grid;grid-template-columns:154px minmax(0,1fr);align-items:stretch;min-height:40px;border-top:1px solid #E8EDF3;font-size:12px", parent);
     w.className = "wo-runtime-modal__row";
-    var l = mk("span", "display:flex;align-items:center;padding:7px 10px;background:#F8FAFC;color:#526077;font-size:11px;font-weight:800", w);
+    var l = mk("span", "display:flex;align-items:center;padding:7px 10px;background:#F8FAFC;color:#526077;font-size:11px;font-weight:700", w);
     l.textContent = text;
     return w;
   }
@@ -1173,7 +1173,7 @@ function woAdminEditModal(order, opts) {
     initial[f] = cur;
     readers[f] = function () { return inp.value; };
     if (opts2.hint) {
-      var h = mk("div", "grid-column:2;font-size:10.5px;color:" + (opts2.warn ? "#A76013" : "#8491A4") + ";padding:0 8px 6px", w);
+      var h = mk("div", "grid-column:2;font-size:11px;color:" + (opts2.warn ? "#A76013" : "#8491A4") + ";padding:0 8px 6px", w);
       h.textContent = opts2.hint;
     }
     return inp;
@@ -1205,7 +1205,7 @@ function woAdminEditModal(order, opts) {
     });
     function paint() {
       btns.forEach(function (x) {
-        x.b.style.cssText = "font-size:11px;font-weight:700;min-height:27px;padding:4px 9px;border-radius:6px;cursor:pointer;transition:background .16s cubic-bezier(.22,1,.36,1),border-color .16s cubic-bezier(.22,1,.36,1),color .16s cubic-bezier(.22,1,.36,1);border:1px solid " +
+        x.b.style.cssText = "font-size:11px;font-weight:600;min-height:27px;padding:4px 9px;border-radius:6px;cursor:pointer;transition:background .16s cubic-bezier(.22,1,.36,1),border-color .16s cubic-bezier(.22,1,.36,1),color .16s cubic-bezier(.22,1,.36,1);border:1px solid " +
           (x.v === sel ? "#B7CEF7;background:#EEF4FF;color:#0066cc" : "#D6E0ED;background:#fff;color:#5D6B81");
       });
     }
@@ -1213,7 +1213,7 @@ function woAdminEditModal(order, opts) {
     initial[f] = cur;
     readers[f] = function () { return sel; };
     if (opts2.hint) {
-      var h = mk("div", "grid-column:2;font-size:10.5px;color:#8491A4;padding:0 8px 6px", w);
+      var h = mk("div", "grid-column:2;font-size:11px;color:#8491A4;padding:0 8px 6px", w);
       h.textContent = opts2.hint;
     }
   }
@@ -1308,10 +1308,10 @@ function woAdminEditModal(order, opts) {
   var note = mk("span", "font-size:11.5px;color:#15803D;font-weight:600", foot);
   note.textContent = "✅ 저장하면 인트라넷 \"보낸 오더\" 카드에도 자동 반영됩니다 (수정 알림 메모 전송)";
   var btnRow = mk("span", "display:flex;gap:8px", foot);
-  var cancelBtn = mk("button", "font-size:12.5px;font-weight:700;padding:8px 16px;border-radius:8px;border:1.5px solid #D1D5DB;background:#fff;color:#374151;cursor:pointer", btnRow);
+  var cancelBtn = mk("button", "font-size:12.5px;font-weight:600;padding:8px 16px;border-radius:8px;border:1.5px solid #D1D5DB;background:#fff;color:#374151;cursor:pointer", btnRow);
   cancelBtn.type = "button"; cancelBtn.textContent = "취소";
   cancelBtn.addEventListener("click", function () { ov.remove(); });
-  var saveBtn = mk("button", "font-size:12.5px;font-weight:700;padding:8px 18px;border-radius:8px;border:1.5px solid #007aff;background:#007aff;color:#fff;cursor:pointer", btnRow);
+  var saveBtn = mk("button", "font-size:12.5px;font-weight:600;padding:8px 18px;border-radius:8px;border:1.5px solid #007aff;background:#007aff;color:#fff;cursor:pointer", btnRow);
   saveBtn.type = "button"; saveBtn.textContent = "저장";
   saveBtn.addEventListener("click", function () {
     // 바뀐 필드만 전송 — 빈 값은 "변경 없음"(서버와 같은 규칙이라 안 보내는 게 정직하다)
@@ -1377,7 +1377,7 @@ function woAcceptTabPicker(resp, onPick) {
   head.style.cssText = "padding:16px 18px 12px;border-bottom:1px solid #E5E7EB";
   var h = document.createElement("div");
   h.textContent = "⚠ 시트에 없는 탭 주소(gid=" + String(resp && resp.urlGid || "?") + ")";
-  h.style.cssText = "font-size:15px;font-weight:700;color:#B91C1C;margin-bottom:6px";
+  h.style.cssText = "font-size:15px;font-weight:600;color:#B91C1C;margin-bottom:6px";
   var p = document.createElement("div");
   p.textContent = "작업시트탭URL의 gid가 이 시트에 없습니다(탭을 지웠다 다시 만들면 gid가 바뀝니다). 아래에서 올바른 탭을 고르면 URL을 교정해 접수합니다.";
   p.style.cssText = "font-size:12.5px;color:#6B7280;line-height:1.5";
@@ -1470,7 +1470,7 @@ function woAdvertiserLinkPicker(resp, onLink) {
   head.style.cssText = "padding:16px 18px 12px;border-bottom:1px solid #E5E7EB";
   var h = document.createElement("div");
   h.textContent = "⚠ 같은 업체로 보이는 업체가 이미 있습니다";
-  h.style.cssText = "font-size:15px;font-weight:700;color:#B91C1C;margin-bottom:6px";
+  h.style.cssText = "font-size:15px;font-weight:600;color:#B91C1C;margin-bottom:6px";
   var p = document.createElement("div");
   p.textContent = "이름이 같거나, 법인 표기(주식회사·(주))만 다르거나, 사업자번호가 같은 업체입니다. 그것만으로는 같은 회사인지 알 수 없어 자동으로 붙이지 않았습니다. 아래 업체가 이 광고주와 같은 회사라면 연결해 접수합니다(연결하면 이후 접수는 자동으로 이어집니다).";
   p.style.cssText = "font-size:12.5px;color:#6B7280;line-height:1.5";
@@ -1481,7 +1481,7 @@ function woAdvertiserLinkPicker(resp, onLink) {
   src.style.cssText = "margin:12px 14px 0;padding:10px 12px;border:1.5px solid #C7D2FE;background:#EEF2FF;border-radius:8px;font-size:12.5px;line-height:1.6";
   var srcT = document.createElement("div");
   srcT.textContent = "작업오더의 광고주 (인트라넷 원본)";
-  srcT.style.cssText = "font-weight:700;color:#0066cc;margin-bottom:2px";
+  srcT.style.cssText = "font-weight:600;color:#0066cc;margin-bottom:2px";
   var srcB = document.createElement("div");
   srcB.textContent = (c.name || "(이름 없음)")
     + (c.businessNumber ? "  ·  사업자 " + c.businessNumber : "")
@@ -1496,14 +1496,14 @@ function woAdvertiserLinkPicker(resp, onLink) {
     row.style.cssText = "border:1.5px solid " + (linked ? "#E5E7EB" : "#D1D5DB") + ";border-radius:8px;padding:10px 12px;background:" + (linked ? "#F9FAFB" : "#fff");
     var t = document.createElement("div");
     t.textContent = (a.name || "(이름 없음)") + (a.status === "ended" ? "  (종료된 거래처)" : "");
-    t.style.cssText = "font-size:13.5px;font-weight:700;color:#111827;margin-bottom:3px";
+    t.style.cssText = "font-size:13.5px;font-weight:600;color:#111827;margin-bottom:3px";
     // 사업자번호는 판단의 핵심 근거라 따로 한 줄(색으로 상태 구분).
     var biz = _woAdvBizLine(a.businessNumber, c.businessNumber);
     var bizEl = document.createElement("div");
     bizEl.textContent = biz.text;
     bizEl.style.cssText = "font-size:12px;line-height:1.5;margin-bottom:2px;color:"
       + (biz.tone === "ok" ? "#047857" : biz.tone === "warn" ? "#B91C1C" : "#6B7280")
-      + (biz.tone === "warn" || biz.tone === "ok" ? ";font-weight:700" : "");
+      + (biz.tone === "warn" || biz.tone === "ok" ? ";font-weight:600" : "");
     var meta = document.createElement("div");
     var bits = [];
     if (a.contact) bits.push(a.contact);
@@ -1522,7 +1522,7 @@ function woAdvertiserLinkPicker(resp, onLink) {
       b.style.cssText = "width:100%;padding:9px 12px;border:1.5px solid #E5E7EB;border-radius:8px;background:#F3F4F6;color:#9CA3AF;font-size:13px;cursor:not-allowed";
     } else {
       b.textContent = "같은 업체입니다 · 연결하고 접수";
-      b.style.cssText = "width:100%;padding:9px 12px;border:1.5px solid #007aff;border-radius:8px;background:#007aff;color:#fff;font-size:13px;font-weight:700;cursor:pointer";
+      b.style.cssText = "width:100%;padding:9px 12px;border:1.5px solid #007aff;border-radius:8px;background:#007aff;color:#fff;font-size:13px;font-weight:600;cursor:pointer";
       b.addEventListener("click", function () {
         if (!confirm('"' + (a.name || "") + '" 업체를 이 광고주의 원본으로 연결하고 접수할까요?\n\n· 이 업체가 인트라넷 광고주와 같은 회사일 때만 눌러주세요.\n· 연결 후에는 이 광고주의 작업오더가 이 업체로 자동 연결됩니다.')) return;
         ov.remove();

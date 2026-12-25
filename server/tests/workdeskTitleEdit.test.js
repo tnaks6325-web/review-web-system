@@ -114,8 +114,17 @@ function routeBody(routePath) {
   const editFn = workdesk.slice(workdesk.indexOf('function editWorkdeskTitle()'),
     workdesk.indexOf('function _wtTitleKey('));
   assert.doesNotMatch(editFn, /renderWorkdesk\(/, '★ 편집을 여는 함수는 전체 재렌더를 하지 않는다.');
-  assert.match(workdesk, /\.mh-title-in\{font-size:19px;font-weight:800/,
+  // 결정 535 — 굵기 네 단계(800 → 700)·작업보드 제목 17px. 값을 박아 두지 않고 「제목 규칙과 입력칸 규칙이 같은 크기·굵기」를 본문·공통 틀 양쪽에서 견준다(검사 의미 강화).
+  const _fs = css => (css.match(/font-size:([\d.]+px)/) || [])[1], _fw = css => (css.match(/font-weight:(\d+)/) || [])[1];
+  const h1Base = (workdesk.match(/\n  \.mh h1\{([^}]*)\}/) || [])[1] || '', inBase = (workdesk.match(/\.mh-title-in\{([^}]*)\}/) || [])[1] || '';
+  assert.ok(_fs(h1Base) && _fs(h1Base) === _fs(inBase) && _fw(h1Base) === _fw(inBase),
     '★ 입력칸은 제목과 같은 글자 크기·굵기여야 합니다(열 때 글자가 튀지 않게).');
+  const frame = fs.readFileSync(path.resolve(__dirname, '..', '..', 'frontend', 'css', 'workdesk-frame.css'), 'utf8');
+  const h1Wb = (frame.match(/html:root \.mh-wb h1\{([^}]*)\}/) || [])[1], inWb = (frame.match(/html:root \.mh-wb \.mh-title-in\{([^}]*)\}/) || [])[1];
+  assert.ok(h1Wb && inWb && _fs(h1Wb) === _fs(inWb), '★ 공통 틀이 작업보드 제목 크기를 바꾸면 입력칸도 같은 크기로 바꾼다.');
+  const h1Frame = (frame.match(/html:root \.mh h1,[^{]*\{([^}]*)\}/) || [])[1] || '', inFrame = (frame.match(/html:root \.mh-title-in\{([^}]*)\}/) || [])[1] || '';
+  const _ls = css => (css.match(/letter-spacing:([^;]+)/) || [])[1];
+  assert.ok(_ls(h1Frame) === _ls(inFrame), '★ 공통 틀의 제목 자간과 입력칸 자간이 같다(열 때 글자 폭이 달라지지 않게).');
 
   console.log('✅ workdeskTitleEdit: 작업명 표시·저장·정리·인라인 편집 회귀 가드 통과');
 })().catch(err => {

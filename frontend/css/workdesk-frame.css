@@ -1,0 +1,279 @@
+/* ════════════════════════════════════════════════════════════════════
+   직원 화면(workdesk) 공통 틀 — 결정 534
+   방향: 꼼꼼한 · 담백한 · 믿을 만한(장부의 세계). 메뉴·단추·글자는 조용하게, 색은 「참여 → 제출 → 입금」 진행과 돈 숫자에만.
+   ★ 이 파일은 모양만 정한다(배치·동작·문구 불변). 색·모서리 값은 workdesk.html :root 변수에서만 온다.
+   ★ 읽는 순서: workdesk.html 본문 스타일과 account-block.css 뒤(= </head> 바로 앞). 모든 선택자는 html:root 로 시작한다
+     (본문 스타일보다 한 단계 무겁게 — 본문 규칙을 지우지 않고 덮는다). 직원 파란색은 결정 463 그대로.
+   ════════════════════════════════════════════════════════════════════ */
+html:root{scrollbar-gutter:stable}
+:where(button,input,select,textarea){font-family:inherit}
+html:root body{letter-spacing:0;font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere;line-height:1.5;color:var(--ink);background:var(--paper)}
+html:root :is(b,strong){font-weight:600}
+html:root :is(i,em):not([class*="fa-"]):not(.fa):not(.fas):not(.far){font-style:normal}
+html:root :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+html:root ::selection{background:#cfe2fb}
+
+/* ── 2. 틀: 윗줄 메뉴 ──
+   휴대폰(720 이하)은 본문의 한 줄 탐색대 배치 그대로 두고 색·굵기만 맞춘다. 크기·간격은 PC 폭에서만 바꾼다. */
+html:root .top{background:var(--card);border-bottom:1px solid var(--line);box-shadow:none}
+html:root .top .logo{font-weight:700;letter-spacing:0;color:var(--ink)}
+html:root .top .logo .tag{font-size:11px;font-weight:400;letter-spacing:0;color:var(--faint);background:none;border:0;padding:0;margin-left:8px;border-radius:0}
+html:root .navb{font-weight:500;color:var(--muted);transition:background-color .15s var(--ease),color .15s var(--ease)}
+html:root .navb:hover{background:var(--card2);color:var(--ink)}
+html:root .navb.on{background:var(--card2);border-color:transparent;color:var(--ink);font-weight:600;box-shadow:none}
+html:root .navb [id$="Badge"],html:root .navb .nbadge{font-size:11px;font-weight:600;color:var(--bad);margin-left:2px}
+html:root .rolebadge{font-size:12px;font-weight:400;border-radius:0;background:none;border:0;color:var(--faint)}
+@media(min-width:721px){
+  html:root .top{gap:8px;padding-top:0;padding-bottom:0;min-height:48px}
+  html:root .top .logo{font-size:14px;white-space:nowrap;flex:none}
+  html:root .nav{gap:2px;background:none;border-radius:0;padding:0;margin-left:8px;flex-wrap:wrap;min-width:0}
+  html:root .navb{font-size:13px;height:32px;padding:0 10px;border-radius:var(--r-ctl);white-space:nowrap}
+  html:root .rolebadge{padding:0 4px;flex:none;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  html:root .top>.btn{flex:none}
+}
+/* 1440 이상: 한 줄. 뱃지 숫자가 커져 모자라면 메뉴 칸 안에서만 다음 줄로 넘긴다(이름·로그아웃이 날아가지 않게). */
+@media(min-width:1440px){
+  html:root .top{flex-wrap:nowrap}
+  html:root .nav{flex:0 1 auto}
+}
+/* 1440 보다 좁은 PC: 두 줄(로고 · 이름 · 로그아웃 / 메뉴). 메뉴 글자를 낱말 중간에서 꺾지 않고, 모자라면 메뉴 줄 안에서 통째로 다음 줄로 넘긴다.
+   여기서는 .top 의 flex-wrap 이 본문 그대로다. 결정 494 의 「뱃지가 오면 윗줄 모양이 바뀌는가」 판정은 두 경우 모두 그대로 일한다(높이·자식 위치로 본다). */
+@media(min-width:721px) and (max-width:1439px){
+  html:root .top{row-gap:0}
+  html:root .nav{order:10;flex:1 0 100%;margin-left:-8px;padding-bottom:8px}
+}
+@media(min-width:721px) and (max-width:1599px){
+  html:root .top .logo .tag{display:none}
+  html:root .navb{padding:0 8px}
+}
+
+/* ── 3. 공용 부품 ── */
+html:root .btn{font-size:12px;font-weight:500;height:28px;padding:0 12px;border-radius:var(--r-ctl);border:1px solid var(--line2);background:var(--card);color:var(--ink);box-shadow:none;gap:6px}
+html:root .btn:hover{background:var(--card2);border-color:var(--line2)}
+html:root .btn.pri{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;box-shadow:none}
+html:root .btn.pri:hover{background:var(--accent-deep);border-color:var(--accent-deep)}
+html:root .btn:disabled:not(.wodone){background:var(--card2);color:var(--faint);border-color:transparent}   /* .wodone = 작업오더 [✓ 접수완료] — 초록 그대로(눌리지 않지만 상태를 알리는 단추) */
+html:root .toast{border-radius:10px;font-weight:500;box-shadow:var(--shadow-float)}
+
+/* ── 4. 홈 ── */
+html:root #hmwrap{padding-top:20px}
+html:root .hm-top{gap:12px}
+html:root .hm-hero{background:var(--card) !important;background-image:none !important;color:var(--ink);border:1px solid var(--line);border-radius:var(--r-card);box-shadow:none;padding:20px 24px;overflow:hidden}
+html:root .hm-hero::before,html:root .hm-hero::after{display:none !important}
+html:root .hm-hi{font-size:17px;font-weight:700;letter-spacing:0;color:var(--ink)}
+html:root .hm-sub{font-size:12px;color:var(--faint);opacity:1;margin-top:2px}
+html:root .hm-stats{margin-top:16px;gap:0;border-top:1px solid var(--line)}
+/* 기본 = 한 줄 네 칸(담당자 홈 · 휴대폰). 두 칸씩 두 줄은 관리자 홈(.hm-top.two)의 PC 배치에서만 */
+html:root .hm-st{padding:12px 20px 8px;border:0;border-left:1px solid var(--line);background:none}
+html:root .hm-st:first-child{padding-left:0;border-left:0}
+@media(min-width:721px){
+  html:root .hm-top.two .hm-st:nth-child(n){padding:12px 0 8px;border-left:0;border-bottom:1px solid var(--line)}
+  html:root .hm-top.two .hm-st:nth-child(odd){padding-right:16px}
+  html:root .hm-top.two .hm-st:nth-child(even){padding-left:16px;border-left:1px solid var(--line)}
+  html:root .hm-top.two .hm-st:nth-last-child(-n+2){border-bottom:0}
+}
+html:root .hm-st .n{font-size:24px;font-weight:600;letter-spacing:-.01em;color:var(--ink);line-height:1.2}
+html:root .hm-st .n.hot{color:var(--bad)}
+html:root .hm-st .l{font-size:12px;color:var(--faint);opacity:1}
+/* 휴대폰은 네 칸이 한 줄(본문 규칙) — 위 두 칸짜리 여백·구분선을 네 칸 모양으로 되돌린다. 이름표는 11px(12px 이면 「오늘 참여 확정」이 잘린다) */
+@media(max-width:720px){
+  html:root .hm-st:nth-child(n){padding:10px 6px 2px}
+  html:root .hm-st:first-child{padding-left:0}
+  html:root .hm-st .n{font-size:20px}
+  html:root .hm-st .l{font-size:11px}
+}
+html:root .tck-wrap,html:root .wbl-box,html:root .hm-tile,html:root .hm-brief{border:1px solid var(--line);border-radius:var(--r-card);box-shadow:none}
+html:root .tck-t,html:root .hm-bh,html:root .wbl-ttl{font-size:13px;font-weight:700;color:var(--ink)}
+html:root .tck-empty{color:var(--faint)}
+/* 작업 목록 머리줄 */
+html:root .wbl-h{background:var(--card);border-bottom:1px solid var(--line);gap:8px;padding:10px 12px}
+html:root .wbl-seg{border-radius:var(--r-ctl);background:var(--card2);padding:2px;border:0;gap:0}
+html:root .wbl-seg button{font-size:12px;font-weight:500;border-radius:6px;background:none;color:var(--muted);border:0;height:24px}
+html:root .wbl-seg button.on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+html:root .wbl-sw{border-radius:var(--r-ctl);border:1px solid var(--line);background:var(--card)}
+html:root .wbl-sw button{font-size:12px;font-weight:500;color:var(--muted)}
+html:root .wbl-chip{font-size:12px;font-weight:500;border-radius:var(--r-ctl);border:1px solid var(--line);background:var(--card);color:var(--muted);height:26px;padding:0 10px}
+html:root .wbl-chip.on{background:var(--card2);border-color:var(--line2);color:var(--ink);font-weight:600}
+/* 작업 목록 표 — 이 화면의 주인공. 숫자 세 칸(참여·제출·입금)만 색을 쓴다 */
+/* ★ 이 표 안의 글자 크기는 건드리지 않는다 — 칸 폭이 글자 크기로 정해져, 키우면 1280~1440 에서 오른쪽 끝 칸이 다시 화면 밖으로 밀린다(결정 464) */
+html:root .wbl-t th{font-weight:500;color:var(--faint);background:var(--card);box-shadow:inset 0 -1px 0 var(--line)}
+html:root .wbl-t td{border-color:var(--line)}
+/* 본문 자간을 0 으로 되돌리며 글자가 1~2% 넓어진 만큼, 넓은 화면(1440 이상)의 칸 좌우 여백을 9 → 7px 로 줄여 오른쪽 끝 칸이 화면 안에 남게 한다(결정 464 와 같은 뜻 · 숫자 칸은 본문 규칙이 더 무거워 그대로 4px) */
+@media(min-width:1440px){ html:root table.wbl-t th:not(.nh),html:root table.wbl-t td:not(.nc){padding-left:7px;padding-right:7px} }
+@media(min-width:721px) and (max-width:1439px){ html:root table.wbl-t td .wbl-nm{min-width:128px} }   /* 같은 까닭 — 좁은 PC 에서는 작업명이 8px 더 양보한다(두 줄 · 낱말 단위는 그대로) */
+html:root .wbl-nm{font-weight:600;color:var(--ink)}
+html:root .wbl-sub{color:var(--faint)}
+html:root .wbl-b{font-weight:500;border-radius:6px;border:1px solid var(--line2);background:var(--card);color:var(--ink);box-shadow:none}
+html:root .wbl-b.dis{background:var(--card2);color:#8e8e93;border-color:transparent}
+html:root .wbl-b.dark{background:var(--card);color:var(--ink);border-color:var(--line2)}
+html:root .wbl-t .box{font-weight:600;border-radius:6px;box-shadow:none}
+html:root .wbl-t .rest{box-shadow:none;border:0;background:none;color:var(--warn)}
+html:root .wbl-s{border-radius:6px}
+html:root .wbl-note{color:var(--faint)}
+html:root .tp3doc{font-weight:600;border-radius:6px}
+html:root .tp3sub{font-weight:400}
+/* 바로가기 타일·브리핑 */
+html:root .hm-tile{transition:background-color .15s var(--ease),border-color .15s var(--ease)}
+html:root .hm-tile:hover{transform:none;box-shadow:none;border-color:var(--line2);background:#fafafa}
+html:root .hm-ic{background:none;border-radius:0;width:auto;height:auto;font-size:16px;color:var(--faint)}
+html:root .hm-nm{font-size:13px;font-weight:600}
+html:root .hm-ds{font-size:11px;color:var(--faint)}
+html:root .hm-bd{background:none;color:var(--bad);font-size:12px;font-weight:600;padding:0}
+html:root .hm-row .nm{font-weight:400;font-size:12.5px;color:var(--ink)}
+html:root .hm-row .cnt{font-weight:600}
+html:root .hm-bn{font-size:11px;color:var(--faint)}
+html:root .hm-top.two{align-items:start}
+html:root .hm-hero{min-height:0;height:auto}
+
+/* 윗줄: 작업보드에서만 생기는 두 단추(사이드바·전체화면)가 메뉴 줄을 두 줄로 밀던 것 → 업체목록 줄 오른쪽 끝으로 */
+/* 작업보드에서만 생기는 두 단추(사이드바 숨기기 · 전체화면)가 메뉴 줄을 한 줄 더 밀던 것 → 윗줄 바로 아래, 업체목록 줄 오른쪽 끝에 얹는다.
+   전체화면에서는 업체목록 줄이 숨으므로 원래 자리(윗줄 안)로 돌아간다. 위치는 윗줄 높이를 따라간다(두 줄이 돼도 겹치지 않게). */
+@media(min-width:901px){
+  html:root body:not(.widemode):has(#taskbar .tb1) .top>.btn:is(.railtgl,.widetgl){position:absolute;top:calc(100% + 8px);height:26px;font-size:11.5px;padding:0 8px;z-index:6}
+  html:root body:not(.widemode):has(#taskbar .tb1) .top>.btn.widetgl{right:max(16px, calc((100% - var(--app-max)) / 2))}
+  html:root body:not(.widemode):has(#taskbar .tb1) .top>.btn.railtgl{right:calc(max(16px, (100% - var(--app-max)) / 2) + 88px)}
+  html:root body:not(.widemode) #taskbar .tb1{padding-right:calc(max(14px, (100% - var(--app-max)) / 2) + 222px)}
+}
+
+/* ── 5. 화면 머리(.mh) — 남색 띠 머리(작업오더·입금관리)와 화면마다 다른 제목 크기를 한 가지로 ── */
+html:root .mh{background:none !important;border-radius:0 !important;color:var(--ink);padding-left:0;padding-right:0;gap:8px;align-items:center}
+html:root .mh h1,html:root #pmhead .mh h1{font-size:19px;font-weight:700;letter-spacing:-.01em;color:var(--ink)}
+html:root .mh .btn{background:var(--card);color:var(--ink);border:1px solid var(--line2);height:28px;font-size:12px;font-weight:500;border-radius:var(--r-ctl)}
+html:root .mh .btn.pri{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+html:root .mh .bd,html:root .mh .cnt,html:root .mh .bd.g{background:none;color:var(--faint);font-size:12px;font-weight:400;padding:0;border:0}
+html:root .mh input{background:var(--card);border:1px solid var(--line2);border-radius:var(--r-ctl);color:var(--ink);height:28px}
+html:root .ovnote{font-size:12px;color:var(--faint);background:none;border:0;padding-left:0;padding-right:0;line-height:1.6}
+html:root .ovnote b{font-weight:600;color:var(--muted)}
+html:root .lgwrap{border:1px solid var(--line);border-radius:var(--r-card);box-shadow:none}
+html:root table.lgtable th{font-size:12px;font-weight:500;color:var(--faint);background:var(--card);border-bottom:1px solid var(--line)}
+html:root table.lgtable td{border-color:var(--line)}
+html:root table.lgtable tr:hover td{background:#fafafa}
+/* 작업오더 */
+html:root #wohead,html:root #wobody{max-width:1120px}
+html:root .wbcmd{border:1px solid var(--line);border-radius:var(--r-card) var(--r-card) 0 0;overflow:hidden;margin-top:8px}
+html:root .wbmetric{background:var(--card) !important;color:var(--ink) !important;border-color:var(--line) !important}
+html:root .wbmetric *{color:inherit}
+html:root .wbmetric :is(strong,b,.n,.v){font-size:24px;font-weight:600;color:var(--ink)}
+html:root .wbmetric.action :is(strong,b,.n,.v){color:var(--accent-deep)}
+html:root .wbmetric.warn :is(strong,b,.n,.v){color:var(--warn)}
+html:root .wbmetric :is(small,span,p,em){color:var(--faint) !important;font-size:12px}
+html:root .wbsignal{border:1px solid var(--line);border-top:0;border-radius:0 0 var(--r-card) var(--r-card)}
+html:root .wbsignal button{border-radius:var(--r-ctl);border:1px solid var(--line)}
+/* 로그 탭(검은 알약) → 붙은 칸 */
+html:root .segbar .seg{border-radius:var(--r-ctl);font-size:12.5px;font-weight:500;background:var(--card);color:var(--muted);border:1px solid var(--line)}
+html:root .segbar .seg.on{background:var(--card2);color:var(--ink);font-weight:600;border-color:var(--line2)}
+html:root .segbar .seg .cnt{background:none;color:var(--faint);font-size:12px;padding:0}
+html:root .segbar .seg .unbmini{background:none;color:var(--bad);font-size:12px;font-weight:600;padding:0}
+/* 작업보드 윗줄 탭 */
+html:root .wb-tier-label{font-size:12px;font-weight:600;color:var(--faint)}
+html:root #segwrap .seg{white-space:nowrap;flex:none}
+html:root #segwrap .seg,html:root .wt0,html:root .wtab{font-size:12px;font-weight:500;border-radius:var(--r-ctl);border:1px solid var(--line);color:var(--muted);background:var(--card)}
+html:root #segwrap .seg.on,html:root .wt0.on,html:root .wtab.on{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-deep);font-weight:600}
+html:root #segwrap .seg .cnt{background:none;color:var(--faint);font-size:11px;padding:0 0 0 2px}
+html:root .wsearch input,html:root .gsearch input{font-weight:400;font-size:12.5px;border:1px solid var(--line2);border-radius:var(--r-ctl)}
+html:root .mh-wb .btn{padding:0 10px}
+html:root .mh-wb h1{font-size:17px}
+html:root .mh-title-in{letter-spacing:-.01em;color:var(--ink)}
+html:root .mh-wb .mh-title-in{font-size:17px}   /* 제목을 누르면 열리는 입력칸 = 제목과 같은 크기(열 때 글자가 튀지 않게) */
+html:root .wchip{border-radius:6px;font-size:11.5px;font-weight:500}
+html:root .tp3col,html:root .rvpane,html:root .wdcsmini-pane{border:1px solid var(--line);border-radius:var(--r-card);box-shadow:none}
+html:root .tp3t,html:root .topcardhd{font-size:12px;font-weight:600;color:var(--muted)}
+html:root .tp3g .nm{font-size:17px;font-weight:600}
+html:root .tp3g .pc{font-weight:500;color:var(--faint)}
+html:root .tp3kv dt{font-weight:400;color:var(--faint)} html:root .tp3kv dd{font-weight:500}
+html:root .cndwarn{border-radius:6px;font-weight:500}
+html:root .tprog{border-radius:var(--r-ctl)}
+/* C/S */
+html:root .requeue{background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);box-shadow:none}
+html:root .reqh{color:var(--ink);font-weight:600}
+html:root .reqh :is(b,strong,span){color:inherit}
+/* 리뷰검수 카드 */
+html:root .ricard{border:1px solid var(--line);border-radius:var(--r-card);box-shadow:none}
+/* 업체 관리 */
+html:root .own-wrap.ovm-bwrap{background:var(--paper)}
+html:root .ovm-bhead h1,html:root .ovm-bhead h2{font-size:19px;font-weight:700;letter-spacing:-.01em}
+html:root .ovm-bmetrics,html:root .ovm-bupdates>*,html:root .ovm-bledger{border:1px solid var(--line);border-radius:var(--r-card);box-shadow:none}
+/* 창(모달) 공통: 16 둥글기 · 중립 그림자 · 머리 17px */
+html:root :is(.modal,.mbox,.modal-box,.repopup){border-radius:var(--r-win);box-shadow:0 24px 60px rgba(0,0,0,.22),0 0 0 1px rgba(0,0,0,.06);border:0}
+
+/* 남색 띠 머리(작업오더·입금관리)는 id 로 묶여 있어 같은 무게로 덮는다 */
+html:root :is(#wohead,#pmhead) .mh{background:none;color:var(--ink);border-radius:0;padding:0;min-height:44px}
+html:root :is(#wohead,#pmhead) .mh h1{font-size:19px;font-weight:700;letter-spacing:-.01em;color:var(--ink)}
+html:root :is(#wohead,#pmhead) .mh .btn{background:var(--card);color:var(--ink);border:1px solid var(--line2);height:28px;font-size:12px;font-weight:500;border-radius:var(--r-ctl);padding:0 10px}
+html:root :is(#wohead,#pmhead) .mh .btn:hover{background:var(--card2)}
+html:root :is(#wohead,#pmhead) .mh .btn.pri{background:var(--card2);border-color:var(--line2);color:var(--ink);font-weight:600}
+html:root #pmhead .mh .bd{background:none;color:var(--faint);font-size:12px;font-weight:400;padding:0}
+html:root #wohead .mh .ovsearch{height:28px;border:1px solid var(--line2);border-radius:var(--r-ctl);font-size:12px;width:200px}
+html:root #wohead .ovnote{background:none;border:0;padding:0 0 8px;font-size:12px;color:var(--faint)}
+html:root #wohead .ovnote b{color:var(--muted)}
+html:root #wohead .wbcmd{border:1px solid var(--line);border-radius:var(--r-card) var(--r-card) 0 0}
+html:root #wohead .wbmetric{border-right:1px solid var(--line);background:var(--card);color:var(--ink)}
+html:root #wohead .wbmetric .k{font-size:12px;font-weight:400;color:var(--faint)}
+html:root #wohead .wbmetric .v{font-size:24px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
+html:root #wohead .wbmetric .s{font-size:11px;color:var(--faint)}
+html:root #wohead .wbmetric.action{background:var(--card);color:var(--ink)}
+html:root #wohead .wbmetric.action :is(.k,.s){color:var(--faint)}
+html:root #wohead .wbmetric.action .v{font-size:24px;color:var(--accent-deep)}
+html:root #wohead .wbmetric.good .v{color:var(--ink)}
+html:root #wohead .wbmetric.warn{background:var(--card)} html:root #wohead .wbmetric.warn .v{color:var(--warn)}
+html:root #wohead .wbsignal{border:1px solid var(--line);border-top:0;border-radius:0 0 var(--r-card) var(--r-card)}
+html:root #wohead .wbsignal button{border:1px solid var(--line);border-radius:var(--r-ctl)}
+html:root #wohead .wbsignal b{font-size:12.5px;font-weight:600} html:root #wohead .wbsignal span{font-size:11px;color:var(--faint)} html:root #wohead .wbsignal em{font-size:12px;font-weight:600;color:var(--warn)}
+
+html:root .btn{justify-content:center}
+/* 자동 점검에서 남은 것 */
+html:root .uic .bdg{box-shadow:none}
+html:root .wostartbd,html:root .tprog .sfx{border-radius:6px}
+
+/* 최종 점검에서 남은 것: 부모 글자에 비례해 작아지는 small(9~10px), 설정 메뉴의 알약 배지 */
+html:root small{font-size:max(11px,.85em) !important}
+html:root .as-bbadge{border-radius:6px}
+html:root .lockbadge{border-radius:6px}
+
+/* ── 6. 리뷰어 화면과 같이 쓰는 부품(공고 카드 · 구매캡처 창 · 리뷰 수정요청 카드)의 깨알 글자 ──
+   그 파일들은 리뷰어 화면도 읽어서 이번에는 고치지 않았다. 직원 화면에서만 11px 바닥을 건다.
+   ★ 그 파일들 자체를 고치면(리뷰어 묶음) 이 묶음은 지운다. 선택자는 campaign-cards.js · reviewer-purchase-capture.css 의 11px 미만 규칙과 1:1. */
+html:root .pcard .pt-badge,
+html:root .pcard .pt-ribbon,
+html:root .pcard .pt-pop,
+html:root .rc-view-row .pcard .pt-ovl .ol,
+html:root .rc-view-row .pcard .pt-ovl .lab,
+html:root .rc-view-row .pcard .pt-ovl .live-pill,
+html:root .rc-view-row .pcard .peditchip,
+html:root .rc-view-row .pcard .pmochip,
+html:root .rc-view-row .pcard .pmeta,
+html:root .rc-view-row .pcard .pnote,
+html:root .pcard .pt-pop-toggle,
+html:root .pcard .peditchip,
+html:root .pcard .pmochip,
+html:root .pcard .pt-ovl .ol,
+html:root .pcard .pt-ovl .lab,
+html:root .pcard .pt-ovl .live-pill,
+html:root .pcard .pmeta,
+html:root .pcard .pt-live,
+html:root .pcard .pg-row,
+html:root .pcard .pgwb,
+html:root .pcard .pg-carry,
+html:root .pcard .pg-plan,
+html:root .pcard .pg-hold,
+html:root .pcard .pg-tq,
+html:root .pcard .prounds,
+html:root .pcard .pg-key,
+html:root .pcard .sp-chip,
+html:root .pcard .sp-tot,
+html:root .pcard .sp-link,
+html:root .pcard .uic,
+html:root .pcard .uic .bdg,
+html:root .pcard .ppub,
+html:root .pcmenu .pchelp,
+html:root .pcard .pnote,
+html:root .cae-note,
+html:root .pcard .pt-sash.lock .ps-t,
+html:root .pcard .pt-sash.lock .ps-d,
+html:root .pcard .pt-sash.ready .ps-t,
+html:root .rpc-thumb small,
+html:root .rpc-sheet .rpc-chip{font-size:11px}
+html:root :is(.pcard,.cs-re-card,[class*="cre-"],#csReviewEditMount,.requeue) [style*="font-size:.6"]{font-size:11px !important}
+html:root .pcard [style*="font-size:10.5px"]{font-size:11px !important}
+html:root .octrb{padding-left:6px;padding-right:6px}   /* 업체관리 계약번호 단추 — 11px·600 이 되며 3px 넘치던 것 */
+html:root .awitem{gap:6px;padding-left:8px;padding-right:8px}   /* 광고주 작업 목록 — 진행률 글자(11px)가 3px 잘리던 것을 간격에서 덜어 낸다 */

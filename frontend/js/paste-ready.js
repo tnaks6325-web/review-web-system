@@ -24,15 +24,15 @@ button.prz-cell,label.prz-cell{cursor:pointer;border-radius:0 !important}
 button.prz-cell:active,label.prz-cell:active{transform:none}
 button.prz-cell:hover,label.prz-cell:hover{background:#eff6ff;color:#0066cc}
 button.prz-cell:focus-visible{outline:2px solid #007aff;outline-offset:-3px}
-.prz-cell b{font-size:12px;font-weight:800}
-.prz-sub{font-size:10.5px;color:var(--faint,#94a3b8);font-weight:500}
+.prz-cell b{font-size:12px;font-weight:700}
+.prz-sub{font-size:11px;color:var(--faint,#94a3b8);font-weight:500}
 .prz-ic{font-size:17px;line-height:1}
-.prz-keys{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:#0066cc;font-weight:800}
+.prz-keys{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:#0066cc;font-weight:700}
 .prz-keys kbd{display:inline-block;min-width:22px;padding:2px 5px;border:1px solid #93c5fd;border-bottom-width:2.5px;border-radius:5px;
-  background:#fff;font:800 11px/1.2 inherit;color:#0066cc;box-shadow:0 1px 0 rgba(0,122,255,.15)}
+  background:#fff;font:700 11px/1.2 inherit;color:#0066cc;box-shadow:0 1px 0 rgba(0,122,255,.15)}
 .prz-paste{background:#eff6ff}
-.prz-state{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:6px;font-size:11px;font-weight:700;color:#15803d}
-.prz-dot{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 0 rgba(34,197,94,.55);animation:przPulse 1.6s ease-out infinite;flex:none}
+.prz-state{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:6px;font-size:11px;font-weight:600;color:#15803d}
+.prz-dot{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 0 rgba(34,197,94,.55);animation:none;flex:none}
 @keyframes przPulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.55)}80%,100%{box-shadow:0 0 0 7px rgba(34,197,94,0)}}
 .prz-off{display:none}
 html.prz-blur .prz-state{color:#b45309}
@@ -49,7 +49,7 @@ html.prz-blur .prz-host{border-color:#fbbf24 !important;box-shadow:0 0 0 3px rgb
 /* 사진이 들어간 뒤 = 한 줄짜리 막대 */
 .prz.compact .prz-cell{flex-direction:row;gap:6px;padding:6px 4px}
 .prz.compact .prz-sub,.prz.compact .prz-ic{display:none}
-.prz.compact .prz-keys kbd{min-width:18px;padding:1px 4px;font-size:10px}
+.prz.compact .prz-keys kbd{min-width:18px;padding:1px 4px;font-size:11px}
 .prz.compact+.prz-state{margin-top:4px}
 /* 사전 확인 중(받을 수 없는 동안) = 회색 · 누르기 막힘 */
 .prz.prz-wait .prz-cell{opacity:.55}

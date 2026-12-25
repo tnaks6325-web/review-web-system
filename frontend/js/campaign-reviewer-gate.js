@@ -65,23 +65,23 @@
   var CSS = ''
     + '#rgModal{position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.55)}'
     + '#rgModal .rg-box{background:var(--card,#fff);color:var(--t1,#1f2937);width:min(960px,94vw);max-height:92vh;display:flex;flex-direction:column;border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.28);overflow:hidden}'
-    + '#rgModal .rg-hd{display:flex;align-items:center;gap:10px;padding:13px 18px;border-bottom:1px solid var(--border,#e5e7eb);background:var(--bg2,#f9fafb);font-weight:800;font-size:.85rem}'
+    + '#rgModal .rg-hd{display:flex;align-items:center;gap:10px;padding:13px 18px;border-bottom:1px solid var(--border,#e5e7eb);background:var(--bg2,#f9fafb);font-weight:700;font-size:.85rem}'
     + '#rgModal .rg-x{margin-left:auto;border:0;background:none;font-size:1.05rem;cursor:pointer;color:var(--t3,#9ca3af)}'
     + '#rgModal .rg-bd{padding:14px 18px;overflow:auto;font-size:.8rem}'
     + '#rgModal .rg-sum{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}'
-    + '#rgModal .rg-cell{background:var(--bg2,#f9fafb);border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:6px 12px;font-size:.68rem;color:var(--t3,#6b7280)}'
+    + '#rgModal .rg-cell{background:var(--bg2,#f9fafb);border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:6px 12px;font-size:.6875rem;color:var(--t3,#6b7280)}'
     + '#rgModal .rg-cell b{display:block;font-size:.95rem;color:var(--t1,#111827)}'
     + '#rgModal .rg-cell.red b{color:#dc2626}'
     + '#rgModal .rg-srch{display:flex;gap:8px;margin-bottom:10px}'
     + '#rgModal .rg-srch input{flex:1;border:1px solid var(--border,#d1d5db);border-radius:8px;padding:8px 12px;font-size:.78rem;background:var(--card,#fff);color:var(--t1,#111827)}'
-    + '#rgModal .rg-btn{border:1px solid var(--border,#d1d5db);background:var(--card,#fff);color:var(--t1,#374151);border-radius:8px;padding:7px 13px;font-size:.74rem;font-weight:700;cursor:pointer}'
+    + '#rgModal .rg-btn{border:1px solid var(--border,#d1d5db);background:var(--card,#fff);color:var(--t1,#374151);border-radius:8px;padding:7px 13px;font-size:.74rem;font-weight:600;cursor:pointer}'
     + '#rgModal .rg-btn.pri{background:#10b981;border-color:#10b981;color:#fff}'
     + '#rgModal .rg-btn[disabled]{opacity:.45;cursor:default}'
     + '#rgModal table{width:100%;border-collapse:collapse;font-size:.76rem}'
-    + '#rgModal th{background:var(--bg2,#f9fafb);color:var(--t3,#6b7280);font-size:.66rem;text-align:left;padding:7px 8px;border-bottom:2px solid var(--border,#e5e7eb);white-space:nowrap}'
+    + '#rgModal th{background:var(--bg2,#f9fafb);color:var(--t3,#6b7280);font-size:.6875rem;text-align:left;padding:7px 8px;border-bottom:2px solid var(--border,#e5e7eb);white-space:nowrap}'
     + '#rgModal td{padding:8px;border-bottom:1px solid var(--border,#f1f5f9);vertical-align:middle}'
     + '#rgModal tr.rg-off td{background:rgba(254,226,226,.35)}'
-    + '#rgModal .rg-bdg{display:inline-block;border-radius:6px;padding:2px 7px;font-size:.62rem;font-weight:800}'
+    + '#rgModal .rg-bdg{display:inline-block;border-radius:6px;padding:2px 7px;font-size:.6875rem;font-weight:700}'
     + '#rgModal .rg-ok{background:#dcfce7;color:#15803d}#rgModal .rg-blk{background:#fee2e2;color:#b91c1c}'
     + '#rgModal .rg-gbl{background:#111827;color:#fff}#rgModal .rg-wr{background:#fef3c7;color:#b45309}'
     + '#rgModal .rg-gr{background:#f3f4f6;color:#6b7280}'
@@ -90,7 +90,7 @@
     + '#rgModal .rg-panel{background:var(--bg2,#f9fafb);border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:10px 12px;margin-bottom:10px}'
     + '#rgModal .rg-radio{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1.5px solid var(--border,#e5e7eb);border-radius:8px;margin-bottom:8px;background:var(--card,#fff);cursor:pointer}'
     + '#rgModal .rg-radio.on{border-color:#10b981;background:rgba(240,253,244,.7)}'
-    + '#rgModal .rg-radio b{display:block;font-size:.74rem}#rgModal .rg-radio small{color:var(--t3,#6b7280);font-size:.66rem;line-height:1.45}'
+    + '#rgModal .rg-radio b{display:block;font-size:.74rem}#rgModal .rg-radio small{color:var(--t3,#6b7280);font-size:.6875rem;line-height:1.45}'
     + '#rgModal .rg-src{position:relative;flex:1;min-width:0}'
     + '#rgModal .rg-src input{width:100%;box-sizing:border-box;padding-right:30px}'
     + '#rgModal .rg-src:after{content:"";position:absolute;right:13px;top:50%;width:6px;height:6px;margin-top:-5px;border:solid var(--t3,#6b7280);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);pointer-events:none}'
@@ -98,7 +98,7 @@
     + '#rgModal .rg-src-item{padding:7px 10px;border-radius:6px;font-size:.78rem;line-height:1.4;cursor:pointer;word-break:break-all}'
     + '#rgModal .rg-src-item.on{background:#007aff;color:#fff}'
     + '#rgModal .rg-src-foot{padding:7px 10px;font-size:.7rem;color:var(--t3,#6b7280)}'
-    + '#rgModal .rg-note{font-size:.66rem;color:var(--t3,#9ca3af);margin-top:6px;line-height:1.5}';
+    + '#rgModal .rg-note{font-size:.6875rem;color:var(--t3,#9ca3af);margin-top:6px;line-height:1.5}';
 
   function _mount() {
     if (document.getElementById('rgModal')) return;
@@ -198,7 +198,7 @@
     var rows = S.items.map(function (it, i) {
       var checked = _isChecked(it);
       var hist = it.history
-        ? '<span style="' + (it.history.level === 'bad' ? 'color:#dc2626;font-weight:700' : it.history.level === 'warn' ? 'color:#b45309;font-weight:700' : it.history.level === 'unknown' ? 'color:#9ca3af' : '') + '">' + _esc(it.history.label) + '</span>'
+        ? '<span style="' + (it.history.level === 'bad' ? 'color:#dc2626;font-weight:600' : it.history.level === 'warn' ? 'color:#b45309;font-weight:600' : it.history.level === 'unknown' ? 'color:#9ca3af' : '') + '">' + _esc(it.history.label) + '</span>'
         : '<span style="color:#c4c9d4">—</span>';
       return '<tr class="' + (checked ? '' : 'rg-off') + '">'
         + '<td><input type="checkbox" ' + (checked ? 'checked' : '') + ' onclick="ReviewerGate._toggle(' + i + ')"></td>'
@@ -240,10 +240,10 @@
       + '<div class="rg-note" id="rgMore"></div>'
       + '<div class="rg-note">체크 = 참여가능 / 해제 = 이 공고 참여불가 · <b>변경된 사람만 저장</b>됩니다. 차단은 새 참여 신청만 막고, 이미 잡힌 자리·제출완료 건은 유지됩니다.</div>'
       + '</div><div class="rg-r">'
-      + '<div class="rg-panel"><div style="font-weight:800;font-size:.7rem;margin-bottom:8px">🔔 차단 시 안내 메시지 (이번에 해제한 인원에 적용)</div>'
+      + '<div class="rg-panel"><div style="font-weight:700;font-size:.7rem;margin-bottom:8px">🔔 차단 시 안내 메시지 (이번에 해제한 인원에 적용)</div>'
       + '<div class="rg-radio' + (S.msgType === 'closed' ? ' on' : '') + '" onclick="ReviewerGate._msg(\'closed\')"><span>' + (S.msgType === 'closed' ? '🟢' : '⚪') + '</span><span><b>공고가 마감되었습니다</b><small>마감 위장 — 차단 사실을 드러내지 않습니다. [참여하기] 시점에 실제 마감 화면과 동일하게 보입니다.</small></span></div>'
       + '<div class="rg-radio' + (S.msgType === 'policy' ? ' on' : '') + '" onclick="ReviewerGate._msg(\'policy\')"><span>' + (S.msgType === 'policy' ? '🟢' : '⚪') + '</span><span><b>이전 리뷰 미작성 &amp; 리뷰 기한 경과</b><small>"이전 리뷰 미작성 또는 리뷰 기한 경과로 인해 공고 참여가 불가합니다." — 사유 고지형.</small></span></div></div>'
-      + '<div class="rg-panel" style="font-size:.66rem;color:#6b7280;line-height:1.55">블랙리스트 리뷰어도 체크하면 <b>이 공고만 허용</b>됩니다(건별 관리).<br>판정 기준(미작성/기한 경과 일수)은 설정탭 <b>블랙리스트 관리기준</b>에서 바꿉니다.</div>'
+      + '<div class="rg-panel" style="font-size:.6875rem;color:#6b7280;line-height:1.55">블랙리스트 리뷰어도 체크하면 <b>이 공고만 허용</b>됩니다(건별 관리).<br>판정 기준(미작성/기한 경과 일수)은 설정탭 <b>블랙리스트 관리기준</b>에서 바꿉니다.</div>'
       + '<div style="display:flex;gap:8px;justify-content:flex-end">'
       + '<button type="button" class="rg-btn" onclick="ReviewerGate.close()">닫기</button>'
       + '<button type="button" class="rg-btn pri" ' + ((_stagedCount() && !S.orderExBusy) ? '' : 'disabled') + ' onclick="ReviewerGate._apply()">선택 적용 (변경 ' + _stagedCount() + '건)</button>'
