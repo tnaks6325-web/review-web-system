@@ -1381,7 +1381,7 @@ router.post('/receipt/image', async (req, res, next) => {
 /* ═══ ★★ 결정 533 — 영수증 [다른 영수증으로 바꾸기](리뷰어) ═══
    POST /api/submit/receipt/swap  { campaignId, campaignApplicationId, holdToken, holdPhone8, loginPhone8, reason }
    본인 확인 = 내 영수증 보기와 같은 통로(_receiptCtx: 리뷰어 세션 소유자 = 참여 소유자 + 홀드 열쇠 · 모르면 거절) + 정지 확인(결정 450).
-   이유 = unreadable | used | other_store (자유 입력 없음) · 참여 한 건당 1번 · 리뷰를 낸 뒤·새 영수증이 없으면 거절(아무것도 안 바뀜).
+   이유 = unreadable | used | other_store (자유 입력 없음) · 같은 공고에서 한 사람당 1번 · 리뷰를 낸 뒤·새 영수증이 없으면 거절(아무것도 안 바뀜).
    실행 = receiptSwap.service 한 곳(직원 작업보드와 같은 실행부) · 응답에 영수증 파일 번호 없음 · 캐시 금지. */
 router.post('/receipt/swap', async (req, res, next) => {
   try {
