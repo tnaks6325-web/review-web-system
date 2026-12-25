@@ -1743,6 +1743,19 @@ router.get('/workdesk/receipt-image', authMiddleware, internalMiddleware, async 
   if (!fileId) { res.set('Cache-Control', 'no-store'); return res.status(404).json({ ok: false, error: '이 줄에는 영수증이 없습니다.' }); }
   return rps.sendReceiptImage(res, fileId);
 });
+// ── 영수증리뷰 [다른 영수증으로 바꾸기] · [이 영수증 쓰지 않기] · [다시 쓰기](결정 533) — 내부 직원만(작업보드 우클릭 줄 메뉴) ──
+//   ★ 업체(광고주) 차단(internalMiddleware + _ensureEditScope) · 판정·실행은 receiptSwap.service 한 곳(리뷰어 [바꾸기]와 같은 실행부).
+//   ★ 응답에 영수증 파일 번호를 싣지 않는다 · 새 영수증이 없으면 409(아무것도 안 바뀜).
+router.post('/workdesk/receipt-swap', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const { sheetId, tabName, rowId, action, reason } = req.body || {};
+    if (!sheetId || !tabName || !rowId) return res.status(400).json({ ok: false, error: 'sheetId, tabName, rowId 필수' });
+    const g = await _ensureEditScope(req, sheetId, tabName); if (!g.ok) return res.status(g.code).json({ ok: false, error: g.error });
+    const out = await require('../services/receiptSwap.service').staffAction({ sheetId: String(sheetId), tabName: String(tabName), rowId: String(rowId), action: String(action || ''), reason, actor: _by(req) });
+    const { status, ...body } = out;
+    res.status(out.ok ? 200 : (status || 409)).json(body);
+  } catch (err) { next(err); }
+});
 // 번호 없는 주문행은 목표 인원 밖의 추가 참여자로 남기지 않고, 작업오더 목표 안의 빈 슬롯으로만 이동한다.
 // 대상·빈 슬롯은 서버가 다시 검증하므로 클라이언트가 번호를 지정하거나 이미 채워진 행을 덮을 수 없다.
 router.post('/workdesk/assign-unslotted-order', authMiddleware, internalMiddleware, async (req, res, next) => {

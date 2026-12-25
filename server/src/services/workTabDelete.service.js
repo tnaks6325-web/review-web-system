@@ -55,6 +55,7 @@ const DELETE_TABLES = [
   'photo_tab_versions',           // 255 · 결정 525 — 묶음 버전 번호(탭 단위 · 작업을 지우면 함께)
   'photo_use_checks',              // 250 · 결정 516 — 받은 사진 사용 확인 기록(배정 하나에 한 줄 · 작업을 지우면 함께)
   'photo_row_states',             // 247 — 줄이 리뷰 차례가 되어 기다리기 시작한 기록
+  'receipt_swap_log',             // 257 · 결정 533 — 영수증 바꾸기 기록(작업을 지우면 함께 — 같은 이름의 새 작업이 옛 「한 번 바꿈」 기록을 물려받지 않게)
   'receipt_pool',                 // 영수증리뷰 영수증 묶음(230 · 결정 420) — 같은 이유(비공개 사진 목록 receipt_review_files 는 남긴다 — 공개 통로 거절을 지키려고)
   'campaign_participants',
   'workdesk_participant_deletions',
