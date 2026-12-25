@@ -273,6 +273,14 @@ function screens() {
     t('★★ 참여 전 안내(0일): 날짜·「+ N일」 대신 「오늘 안에 리뷰를 써서 제출해 주세요」', /오늘 안에[^<]*리뷰를 써서 제출해 주세요/.test(p0) && !/참여한 날 \+/.test(p0) && !/일<\/b>/.test(p0), p0);
     t('★★★ 참여 전 안내(3일): 종전 문장 그대로', /리뷰는 <b>참여한 날 \+ 3일<\/b> 안에 올려 주세요\(기간 안 아무 날 방문\)\./.test(p3));
     t('★ 칸 없음(null) 안내 = 종전(일수 문장 없음)', !/참여한 날 \+/.test(pn) && !/오늘 안에/.test(pn));
+    // 참여 전 「참여 안내」(renderPre 의 preNotice) — 실제 문장을 그대로 실행한다. 당일 제출인데 「기간 안에 편한 날」이 남아 위 안내와 어긋나던 것(운영 확인 2026-12-25)
+    const at = CAMPH.indexOf("$('preNotice').textContent = isReceiptCampaign()");
+    const stmt = CAMPH.slice(at, CAMPH.indexOf("환급받는 방식이에요.';\n  /*", at) + "환급받는 방식이에요.';".length);
+    t('전제: 참여 안내 문장을 찾았다', at > 0 && /영수증 1장이 바로 정해져요/.test(stmt) && stmt.length < 4000, stmt.length);
+    const intro = (receipt) => { els.preNotice = mkEl(); vm.runInContext('(function(c){ const ttl = "20분";\n' + stmt + '\n})', sb)({ work_kind: 'receipt', receipt }); return els.preNotice.textContent; };
+    const OLD_INTRO = '참여하면 이 매장의 영수증 1장이 바로 정해져요. 기간 안에 편한 날 매장에 방문해 그 영수증으로 네이버 영수증 리뷰를 남기고 리뷰 캡처를 올려 주세요. 결제는 하지 않아요(업체 부담) — 리뷰를 올리면 리뷰비를 드려요.';
+    t('★★★ 참여 안내(0일) = 「오늘 안에 매장에 방문해」 · 「기간 안에 편한 날」 없음 · 나머지 문장은 그대로', intro({ reviewDeadlineDays: 0 }) === OLD_INTRO.replace('기간 안에 편한 날 매장에 방문해', '오늘 안에 매장에 방문해'), intro({ reviewDeadlineDays: 0 }));
+    t('★★★ 참여 안내(3일·5일·칸 없음·매장 정보 없음) = 종전 문장 글자 그대로', [{ reviewDeadlineDays: 3 }, { reviewDeadlineDays: 5 }, { reviewDeadlineDays: null }, {}, undefined, null].every(r => intro(r) === OLD_INTRO));
     const card = (b, joined = true) => { els.receiptBox = mkEl(); els.receiptBody = mkEl(); els.receiptTitle = mkEl(); els.holdLabel = mkEl(); els.holdCd = mkEl(); els.joinedFootNote = mkEl(); els.joinedCancelBtn = mkEl();
       sb.renderReceiptCard({ application: { id: 1, status: joined ? 'submitted' : 'applied' }, receiptSeat: { joined, receiptNo: 1, joinedDate: T0, place: { placeName: '가짜카페', placeAddress: '서울', placeUrl: '' }, ...b } }, {});
       return { html: els.receiptBody.innerHTML, label: els.holdLabel.textContent, cd: els.holdCd.textContent }; };
