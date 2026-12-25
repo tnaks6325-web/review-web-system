@@ -143,4 +143,15 @@ t('⑧ 윗줄 한 줄 고정은 1440px 이상에서만', () => {
   assert.ok(!/html:root \.top\{[^}]*padding(?:-left|-right|-inline)?\s*:\s*\d/.test(bare), '.top 의 좌우 여백을 덮지 않는다');
 });
 
+t('⑨ small 의 11px 바닥은 무게 0(:where)·!important 없이 — 크기를 직접 정한 small(큰 숫자 옆 단위)을 키우지 않는다', () => {
+  const rules = [...bare.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(m => /(^|[\s,>])small\s*$/.test(m[1].trim()) && /font-size/.test(m[2]) && !/\./.test(m[1].replace(/html:root/g, '')));
+  assert.ok(rules.length >= 1, 'small 바닥 규칙을 찾지 못했다');
+  for (const m of rules) { assert.ok(/^:where\(html:root\)\s+small$/.test(m[1].trim()), '무게 0 이 아닌 small 규칙: ' + m[1].trim()); assert.ok(!/!important/.test(m[2]), 'small 바닥에 !important 금지'); }
+});
+
+t('⑩ 휴대폰(720px 이하) 묶음이 있다 — PC 기준으로 키운 글자·여백을 휴대폰에서는 종전 높이에 맞춘다', () => {
+  const phone = [...bare.matchAll(/@media\(max-width:720px\)\{((?:[^{}]|\{[^{}]*\})*)\}/g)].map(m => m[1]).join('\n');
+  for (const need of ['.hm-hero{padding:', '#hmwrap{padding-top:12px}', '.mh h1', '.ovnote', '.gridbar .btn']) assert.ok(phone.includes(need), '휴대폰 묶음에 없음: ' + need);
+});
+
 console.log('\nworkdeskFrame535: ' + pass + ' passed');
