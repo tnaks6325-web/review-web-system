@@ -149,7 +149,7 @@
 #moOvl .mo-box{background:var(--mo-bg);border-radius:12px;width:1400px;max-width:100%;max-height:100%;display:flex;flex-direction:column;overflow:hidden;box-shadow:var(--mo-sheet-shadow)}
 #moOvl .mo-box.narrow{width:760px}
 #moOvl .mo-hd{display:flex;align-items:center;gap:10px;padding:14px 16px 12px;border-bottom:0.5px solid var(--mo-line)}
-#moOvl .mo-hd .ttl{font-size:17px;font-weight:700;letter-spacing:-.2px;white-space:nowrap}
+#moOvl .mo-hd .ttl{font-size:17px;font-weight:600;letter-spacing:0;white-space:nowrap}
 #moOvl .mo-hd .sub{font-size:12px;color:var(--mo-text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #moOvl .mo-hd .sp{flex:1}
 #moOvl .mo-x{width:22px;height:22px;border-radius:50%;border:0;padding:0;background:var(--mo-fill);color:var(--mo-text-2);cursor:pointer;
@@ -225,7 +225,7 @@
 #moOvl .mo-lk:focus-visible,#moOvl .mo-lk.open{outline:none;box-shadow:0 0 0 2px var(--mo-accent-ring)}
 #moOvl .mo-rl{position:fixed;z-index:10;width:320px;background:var(--mo-bg);border-radius:10px;box-shadow:var(--mo-sheet-shadow);display:flex;flex-direction:column;overflow:hidden}
 #moOvl .mo-rl-hd{display:flex;align-items:center;gap:8px;padding:10px 12px 8px}
-#moOvl .mo-rl-hd .t{font-size:13px;font-weight:700;white-space:nowrap}
+#moOvl .mo-rl-hd .t{font-size:13px;font-weight:600;white-space:nowrap}
 #moOvl .mo-rl-hd .s{flex:1;min-width:0;font-size:12px;color:var(--mo-text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #moOvl .mo-rl-q{display:flex;align-items:center;gap:6px;margin:0 12px 8px;padding:0 8px;height:28px;border-radius:6px;background:var(--mo-fill)}
 #moOvl .mo-rl-q i{font-size:12px;color:var(--mo-text-2)}
@@ -271,7 +271,7 @@
 #moOvl .mo-res .w{font-size:12px;color:var(--mo-orange);line-height:1.55}
 #moOvl .mo-sum{display:flex;gap:14px;padding:0 16px;height:36px;align-items:center;font-size:12px;color:var(--mo-text-2);border-bottom:0.5px solid var(--mo-line)}
 /* 동시진행 모드(결정 349 화면) — 구매처 묶음 머리 · 구매처 칸 · 보완 목록 */
-#moOvl .mo-tbl thead tr.grp th{height:24px;text-align:center;font-weight:700;color:var(--mo-text);box-shadow:inset 0.5px 0 0 var(--mo-line),inset 0 -0.5px 0 var(--mo-line)}
+#moOvl .mo-tbl thead tr.grp th{height:24px;text-align:center;font-weight:600;color:var(--mo-text);box-shadow:inset 0.5px 0 0 var(--mo-line),inset 0 -0.5px 0 var(--mo-line)}
 #moOvl .mo-tbl thead tr.grp th[rowspan]{text-align:left;font-weight:600;color:var(--mo-text-2);box-shadow:inset 0 -0.5px 0 var(--mo-line)}
 #moOvl .mo-tbl thead tr.grp th.stk2[rowspan]{box-shadow:inset -0.5px 0 0 var(--mo-line),inset 0 -0.5px 0 var(--mo-line)}
 #moOvl .mo-tbl thead tr.grp th.stkr[rowspan]{box-shadow:inset 0.5px 0 0 var(--mo-line),inset 0 -0.5px 0 var(--mo-line)}

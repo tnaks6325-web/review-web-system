@@ -66,7 +66,7 @@
       <div id="rf_linked_tab_info" hidden style="display:none;font-size:.72rem;color:var(--ok,#12b886);font-weight:600;margin:-4px 0 4px 90px">
         <i class="fas fa-link"></i> <span id="rf_linked_tab_text"></span>
       </div>
-      <div id="rf_work_order_link_info" hidden style="display:none;font-size:.72rem;color:var(--ok,#12b886);font-weight:700;margin:-4px 0 4px 90px"></div>
+      <div id="rf_work_order_link_info" hidden style="display:none;font-size:.72rem;color:var(--ok,#12b886);font-weight:600;margin:-4px 0 4px 90px"></div>
       <!-- 탭이 비어 있을 때: 왜 비었는지(작업오더의 탭을 못 찾음) + 제목 유사도 추천.
            ★ 조용한 빈칸 금지 — 자동점검은 "gid 가 필요해요"라고만 하고 사유를 말하지 않는다. -->
       <div id="rf_linked_tab_note" style="display:none"></div>
@@ -121,15 +121,15 @@
           </div>
         </div>
         <div class="rf-hrow"><span class="rf-hl">현금영수증</span>
-          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700;font-size:.76rem">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;font-size:.76rem">
             <input type="checkbox" id="rf_cash_receipt_required" onchange="syncRecruitAutomaticBadges()" style="width:15px;height:15px;accent-color:var(--p,#007aff)">
-            발행 필요 <span style="font-weight:600;color:var(--t3,#94A3B8);font-size:.66rem">카드와 구매 안내에 자동 표기</span>
+            발행 필요 <span style="font-weight:600;color:var(--t3,#94A3B8);font-size:.6875rem">카드와 구매 안내에 자동 표기</span>
           </label></div>
       </div>
       <div class="rf-hrow"><span class="rf-hl">팀채팅방 <span class="rform-req">*</span></span>
           <input id="rf_chat_url" type="url" class="rform-input" placeholder="https://open.kakao.com/..."></div>
       <div class="rf-hrow rf-parity-date-row" onclick="rfOpenStartDatePicker(event)"><span class="rf-hl">모집 시작일 <span class="rform-req">*</span></span><div class="rf-parity-date-control"><input id="rf_start_date" type="date" class="rform-input" onchange="onRecruitDatesChange()"><span id="rf_start_day" class="rf-date-day"></span></div></div>
-      <div class="rf-hrow"><span class="rf-hl">주말 포함 여부</span><label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700;font-size:.76rem"><input type="checkbox" id="rf_skip_weekends" style="width:15px;height:15px;accent-color:var(--p,#007aff)">주말 제외 <span style="font-weight:600;color:var(--t3,#94A3B8);font-size:.66rem">주말·공휴일에는 카드만 보이고 신청은 다음 진행일에 재개됩니다</span></label></div>
+      <div class="rf-hrow"><span class="rf-hl">주말 포함 여부</span><label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;font-size:.76rem"><input type="checkbox" id="rf_skip_weekends" style="width:15px;height:15px;accent-color:var(--p,#007aff)">주말 제외 <span style="font-weight:600;color:var(--t3,#94A3B8);font-size:.6875rem">주말·공휴일에는 카드만 보이고 신청은 다음 진행일에 재개됩니다</span></label></div>
         </div>
       </div>
 
@@ -146,7 +146,7 @@
       <!-- 레거시(일반) 공고 안내 — 참여형이 꺼진 공고를 열었을 때만 보인다(신규는 참여형 기본) -->
       <div id="rf_legacy_note" class="rf-card rf-legacy" style="display:none">
         <div class="rf-cb" style="flex-direction:row;align-items:center;gap:10px;flex-wrap:wrap">
-          <span style="flex:1;min-width:220px;font-size:.75rem;font-weight:700;color:#92400E">📜 레거시(일반) 공고 — 진행상품·모집 조건·작업내용 카드는 참여형 전용이라 표시되지 않습니다.</span>
+          <span style="flex:1;min-width:220px;font-size:.75rem;font-weight:600;color:#92400E">📜 레거시(일반) 공고 — 진행상품·모집 조건·작업내용 카드는 참여형 전용이라 표시되지 않습니다.</span>
           <button type="button" class="rchan-btn" onclick="rfLegacyConvert()" style="white-space:nowrap">⚡ 참여형으로 전환</button>
         </div>
       </div>
@@ -170,7 +170,7 @@
             <span style="text-align:right">옵션인원</span><span style="text-align:right">일건수</span><span></span>
           </div>
           <div id="rf_opt_rows"></div>
-          <div id="rf_opt_summary" style="font-size:.68rem;color:var(--t3,#94A3B8);margin-top:4px"></div>
+          <div id="rf_opt_summary" style="font-size:.6875rem;color:var(--t3,#94A3B8);margin-top:4px"></div>
           <!-- 표에서 자동 생성되는 저장용 값(작업내용 원문·캠페인 정원) — 화면엔 표만 보인다 -->
           <textarea id="rf_wd_product" style="display:none"></textarea>
           <input id="rf_daily_limit" type="hidden" value="">
@@ -189,7 +189,7 @@
             <div class="rf-hrow"><span class="rf-hl">종료일 <span id="rf_deadline_day" style="font-weight:400;color:#9CA3AF"></span></span>
               <input id="rf_deadline" type="date" class="rform-input" onchange="onRecruitDatesChange()"></div>
           </div>
-          <div id="rf_deadline_warn" style="display:none;font-size:.68rem;font-weight:700;margin-top:4px"></div>
+          <div id="rf_deadline_warn" style="display:none;font-size:.6875rem;font-weight:600;margin-top:4px"></div>
           <div class="rf-grid2" style="margin-top:8px">
             <div class="rf-hrow" style="margin:0"><span class="rf-hl">랜딩 URL</span>
               <input id="rf_landing_url" type="text" class="rform-input" placeholder="https:// — 링크유입일 때 [상품 페이지 열기]로 노출"></div>
@@ -199,20 +199,20 @@
             <div>
               <input id="rf_carry_mode" type="hidden" value="auto">
               <div style="display:inline-flex;border:1px solid var(--border,#CBD5E1);border-radius:9px;overflow:hidden">
-                <button type="button" id="rf_carry_auto" onclick="rfCarrySet('auto')" style="border:0;background:var(--p,#007aff);color:#fff;padding:6px 13px;font-size:.72rem;font-weight:700;cursor:pointer">자동 반영 (기본)</button>
-                <button type="button" id="rf_carry_hold" onclick="rfCarrySet('hold')" style="border:0;background:var(--card,#fff);color:var(--t3,#64748B);padding:6px 13px;font-size:.72rem;font-weight:700;cursor:pointer">보류 후 수동 반영</button>
+                <button type="button" id="rf_carry_auto" onclick="rfCarrySet('auto')" style="border:0;background:var(--p,#007aff);color:#fff;padding:6px 13px;font-size:.72rem;font-weight:600;cursor:pointer">자동 반영 (기본)</button>
+                <button type="button" id="rf_carry_hold" onclick="rfCarrySet('hold')" style="border:0;background:var(--card,#fff);color:var(--t3,#64748B);padding:6px 13px;font-size:.72rem;font-weight:600;cursor:pointer">보류 후 수동 반영</button>
               </div>
-              <div style="font-size:.64rem;color:var(--t3,#94A3B8);margin-top:4px">자동 = 미달분이 다음날 정원에 자동으로 얹힙니다 · 보류 = 쌓아두고 카드 ⏸ 칩·[📅 인원]에서 골라 반영</div>
-              <div id="rf_carry_hold_note" style="display:none;margin-top:5px;background:#F5F3FF;border:1px solid #DDD6FE;border-radius:8px;padding:7px 10px;font-size:.68rem;color:#5B21B6">⏸ 보류로 저장하면 자동 이월이 멈추고, 이미 자동 이월로 늘어나 있던 오늘 정원은 기본 일건수로 돌아가며 그만큼 보류로 이동합니다. 반영하지 않아도 물량은 사라지지 않습니다(총량까지 계속 모집 · 종료일만 뒤로).<br>※ 연결 탭의 구매일자로 일정이 잡히는 공고(시트 일정)는 정원을 시트가 정하므로 이 설정이 적용되지 않습니다 — 그때는 [📅 인원]에서 날짜별로 조절하세요.</div>
+              <div style="font-size:.6875rem;color:var(--t3,#94A3B8);margin-top:4px">자동 = 미달분이 다음날 정원에 자동으로 얹힙니다 · 보류 = 쌓아두고 카드 ⏸ 칩·[📅 인원]에서 골라 반영</div>
+              <div id="rf_carry_hold_note" style="display:none;margin-top:5px;background:#F5F3FF;border:1px solid #DDD6FE;border-radius:8px;padding:7px 10px;font-size:.6875rem;color:#5B21B6">⏸ 보류로 저장하면 자동 이월이 멈추고, 이미 자동 이월로 늘어나 있던 오늘 정원은 기본 일건수로 돌아가며 그만큼 보류로 이동합니다. 반영하지 않아도 물량은 사라지지 않습니다(총량까지 계속 모집 · 종료일만 뒤로).<br>※ 연결 탭의 구매일자로 일정이 잡히는 공고(시트 일정)는 정원을 시트가 정하므로 이 설정이 적용되지 않습니다 — 그때는 [📅 인원]에서 날짜별로 조절하세요.</div>
             </div>
           </div>
           <!-- 타계정 허용 — 색 박스 대신 같은 문법의 필드행(v2 통일) -->
           <div class="rf-grid2" style="margin-top:8px;align-items:start">
             <div class="rf-hrow rf-hrow-top" style="margin:0"><span class="rf-hl">타계정</span>
               <div>
-                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700;font-size:.76rem">
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;font-size:.76rem">
                   <input type="checkbox" id="rf_multi_account" onchange="onMultiAccountToggle(this.checked)" style="width:15px;height:15px;accent-color:var(--p,#007aff)">
-                  👥 타계정 허용 <span style="font-weight:600;color:var(--t3,#94A3B8);font-size:.66rem">— 명의당 1건</span>
+                  👥 타계정 허용 <span style="font-weight:600;color:var(--t3,#94A3B8);font-size:.6875rem">— 명의당 1건</span>
                 </label>
                 <div id="rf_multi_section" style="display:none;margin-top:7px">
                   <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
@@ -221,11 +221,11 @@
                     <div><label class="rform-label">제한시간(분)</label>
                       <input id="rf_sub_ttl" type="number" min="1" class="rform-input" value="15"></div>
                   </div>
-                  <div style="font-size:.64rem;color:var(--t3,#94A3B8);margin-top:4px">타계정 5개 보유 리뷰어는 하루 한도 1이면 5일에 걸쳐 참여합니다.</div>
+                  <div style="font-size:.6875rem;color:var(--t3,#94A3B8);margin-top:4px">타계정 5개 보유 리뷰어는 하루 한도 1이면 5일에 걸쳐 참여합니다.</div>
                 </div>
               </div></div>
           </div>
-          <details style="margin-top:8px"><summary style="font-size:.74rem;font-weight:700;color:var(--t3,#94A3B8);cursor:pointer">고급 설정 (참여 제한시간·마감 버퍼)</summary>
+          <details style="margin-top:8px"><summary style="font-size:.74rem;font-weight:600;color:var(--t3,#94A3B8);cursor:pointer">고급 설정 (참여 제한시간·마감 버퍼)</summary>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px">
               <div><label class="rform-label">참여 제한시간(분)</label><input id="rf_hold_ttl" type="number" min="5" class="rform-input" value="20"></div>
               <div><label class="rform-label">종료 전 신규참여 마감(분)</label><input id="rf_close_buffer" type="number" min="0" class="rform-input" value="10"></div>
@@ -258,7 +258,7 @@
             <button class="rchan-btn" data-group="transfer_bank" data-val="split_kbank" onclick="selectRfBtn('transfer_bank',this)" title="제품비는 업체가 보내고 입금일을 기록합니다 — 우리 입금관리에는 리뷰비만 케이뱅크 서식으로 잡힙니다">🏢 제품비 업체 · 리뷰비 케이</button>
             <button class="rchan-btn" data-group="transfer_bank" data-val="split_hana" onclick="selectRfBtn('transfer_bank',this)" title="제품비는 업체가 보내고 입금일을 기록합니다 — 우리 입금관리에는 리뷰비만 하나은행 서식으로 잡힙니다">🏢 제품비 업체 · 리뷰비 하나</button>
           </div>
-          <div id="rf_transfer_bank_hint" style="font-size:.66rem;color:#8B94A1;margin-top:4px">현금이체 → 하나은행 · 수수료(세금계산서) → 케이뱅크</div>
+          <div id="rf_transfer_bank_hint" style="font-size:.6875rem;color:#8B94A1;margin-top:4px">현금이체 → 하나은행 · 수수료(세금계산서) → 케이뱅크</div>
           <input id="rf_transfer_bank" type="hidden">
         </div></div>
       <!-- 기간별 리뷰비(082) — 날짜마다 다른 금액을 지급할 때만 켠다. 끄면(구간 0개) 위 '리뷰비' 한 값으로 종전과 동일 -->
@@ -266,14 +266,14 @@
         <label class="rf-fee-sw">
           <input type="checkbox" id="rf_fee_sched_on" onchange="onFeeScheduleToggle(this.checked)">
           📅 기간별 리뷰비
-          <span style="font-weight:600;color:var(--t3,#94A3B8);font-size:.68rem">— 예) 7월 1,000원 · 8월 1,500원</span>
+          <span style="font-weight:600;color:var(--t3,#94A3B8);font-size:.6875rem">— 예) 7월 1,000원 · 8월 1,500원</span>
         </label>
         <div id="rf_fee_sched_section" style="display:none;margin-top:8px">
           <div class="rf-fee-head"><span>적용 시작일</span><span style="text-align:right">리뷰비(원)</span><span>메모(관리자만)</span><span></span></div>
           <div id="rf_fee_rows"></div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px">
             <button type="button" class="rchan-btn" style="font-size:.72rem" onclick="addFeeRow()"><i class="fas fa-plus"></i> 구간 추가</button>
-            <div id="rf_fee_summary" style="font-size:.66rem;color:var(--t3,#94A3B8)"></div>
+            <div id="rf_fee_summary" style="font-size:.6875rem;color:var(--t3,#94A3B8)"></div>
           </div>
           <div id="rf_fee_check" style="margin-top:6px"></div>
         </div>
@@ -306,10 +306,10 @@
               <span id="rf_review_mix_total" style="color:var(--t3,#64748B)">합계 0명 · 총인원 0명</span>
             </div>
             <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px">
-              <label style="font-size:.68rem;color:var(--t3,#64748B)">포토<input class="rform-input" data-mix-type="photo" type="number" min="0" inputmode="numeric" value="0" oninput="syncRecruitReviewTypeMix()" style="width:100%;height:28px;margin-top:3px;text-align:right"></label>
-              <label style="font-size:.68rem;color:var(--t3,#64748B)">텍스트<input class="rform-input" data-mix-type="text" type="number" min="0" inputmode="numeric" value="0" oninput="syncRecruitReviewTypeMix()" style="width:100%;height:28px;margin-top:3px;text-align:right"></label>
-              <label style="font-size:.68rem;color:var(--t3,#64748B)">구매확정<input class="rform-input" data-mix-type="confirm" type="number" min="0" inputmode="numeric" value="0" oninput="syncRecruitReviewTypeMix()" style="width:100%;height:28px;margin-top:3px;text-align:right"></label>
-              <label style="font-size:.68rem;color:var(--t3,#64748B)">별점<input class="rform-input" data-mix-type="star" type="number" min="0" inputmode="numeric" value="0" oninput="syncRecruitReviewTypeMix()" style="width:100%;height:28px;margin-top:3px;text-align:right"></label>
+              <label style="font-size:.6875rem;color:var(--t3,#64748B)">포토<input class="rform-input" data-mix-type="photo" type="number" min="0" inputmode="numeric" value="0" oninput="syncRecruitReviewTypeMix()" style="width:100%;height:28px;margin-top:3px;text-align:right"></label>
+              <label style="font-size:.6875rem;color:var(--t3,#64748B)">텍스트<input class="rform-input" data-mix-type="text" type="number" min="0" inputmode="numeric" value="0" oninput="syncRecruitReviewTypeMix()" style="width:100%;height:28px;margin-top:3px;text-align:right"></label>
+              <label style="font-size:.6875rem;color:var(--t3,#64748B)">구매확정<input class="rform-input" data-mix-type="confirm" type="number" min="0" inputmode="numeric" value="0" oninput="syncRecruitReviewTypeMix()" style="width:100%;height:28px;margin-top:3px;text-align:right"></label>
+              <label style="font-size:.6875rem;color:var(--t3,#64748B)">별점<input class="rform-input" data-mix-type="star" type="number" min="0" inputmode="numeric" value="0" oninput="syncRecruitReviewTypeMix()" style="width:100%;height:28px;margin-top:3px;text-align:right"></label>
             </div>
           </div>
           <input id="rf_review_type" type="hidden">
@@ -340,7 +340,7 @@
             <button type="button" class="rchan-btn" onclick="fetchProductInfo()" style="white-space:nowrap"><i class="fas fa-cloud-download-alt"></i> 가져오기</button>
             <button type="button" class="rchan-btn" onclick="openRecruitProductUrl()" style="white-space:nowrap" title="상품 페이지를 새 탭에서 엽니다">열기</button>
           </div>
-          <div style="font-size:.64rem;color:var(--t4,#94A3B8);margin-top:3px">가져오기: 네이버·올리브영 (쿠팡 제한적)</div>
+          <div style="font-size:.6875rem;color:var(--t4,#94A3B8);margin-top:3px">가져오기: 네이버·올리브영 (쿠팡 제한적)</div>
           <input id="rf_thumbnail" type="hidden">
           <input id="rf_product_name" type="hidden">
           <input id="rf_price" type="hidden">
@@ -352,7 +352,7 @@
             <button type="button" class="rchan-btn" onclick="fetchCampThumbFromUrl()" style="white-space:nowrap"><i class="fas fa-image"></i> 가져오기</button>
             <button type="button" class="rchan-btn" onclick="openRecruitProductUrl()" style="white-space:nowrap" title="상품 URL 바로가기" aria-label="상품 URL 바로가기">상품 열기</button>
           </div>
-          <div style="font-size:.68rem;color:var(--t3,#94A3B8);margin-top:4px">이미지 주소를 붙여넣거나, 복사한 이미지를 입력창에 Ctrl+V 하세요.</div>
+          <div style="font-size:.6875rem;color:var(--t3,#94A3B8);margin-top:4px">이미지 주소를 붙여넣거나, 복사한 이미지를 입력창에 Ctrl+V 하세요.</div>
           <div style="display:flex;gap:8px;align-items:center;margin-top:6px">
             <input id="rf_thumb_file" type="file" accept="image/*" style="font-size:.7rem;flex:1;min-width:0" onchange="uploadCampThumb(this)">
             <img id="rf_thumb_preview" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="썸네일 미리보기" style="height:38px;border-radius:7px;border:1px solid var(--border,#E2E8F0);display:none">
@@ -369,7 +369,7 @@
                오른쪽 썸네일 크기·[＋] 위치가 줄마다 달라진다). 스트립 동작은 index-recruit.js 의 _ig* 함수. -->
           <div id="rf_legacy_inflow_row" class="rf-hrow rf-hrow-top" hidden><span class="rf-hl">기존 공통 유입안내</span>
             <div><div id="rf_legacy_inflow" class="rf-legacy-inflow" aria-live="polite"></div>
-              <div style="font-size:.64rem;color:var(--t4,#94A3B8);margin-top:3px">기존 공고 안내입니다. 새 공고는 상품·옵션별 유입가이드만 사용합니다.</div>
+              <div style="font-size:.6875rem;color:var(--t4,#94A3B8);margin-top:3px">기존 공고 안내입니다. 새 공고는 상품·옵션별 유입가이드만 사용합니다.</div>
             </div></div>
           <div class="rf-hrow rf-hrow-top"><span class="rf-hl">리뷰가이드</span>
             <div>
@@ -419,7 +419,7 @@
         <div>
           <textarea id="rf_notes" class="rform-input" rows="2"
             placeholder="참여 전 모두에게 공개되는 짧은 안내만 — 예) 와우회원 전용 · 계정당 1회" style="resize:vertical"></textarea>
-          <div style="font-size:.64rem;color:var(--t4,#94A3B8);margin-top:3px">공고 카드에 노출되는 안내문</div>
+          <div style="font-size:.6875rem;color:var(--t4,#94A3B8);margin-top:3px">공고 카드에 노출되는 안내문</div>
           <div id="rf_clean_notes"></div>
         </div></div>
       <div class="rf-grid2 rf-publish-legacy-fields">
@@ -429,7 +429,7 @@
             <option value="active">모집중</option>
             <option value="closed">마감</option>
           </select></div>
-        <div class="rf-hrow"><span class="rf-hl">모집인원<br><span style="font-weight:400;font-size:.62rem">(레거시)</span></span>
+        <div class="rf-hrow"><span class="rf-hl">모집인원<br><span style="font-weight:400;font-size:.6875rem">(레거시)</span></span>
           <input id="rf_max_slots" type="number" class="rform-input" placeholder="0=무제한" min="0" value="0"></div>
       </div>
       <!-- 게시 전 자동 점검 — 참여형 전용(레거시 공고엔 점검 항목이 없다) -->
@@ -548,11 +548,11 @@
       <div id="rf_preview_area" style="padding:0 0 14px;flex:1;min-height:0;overflow-y:auto">
         <!-- 홈·목록에서 리뷰어가 실제로 보는 카드 — campaign-cards.js의 같은 렌더러(cardHtml)로 그려
              제목·채널·배송유형·리뷰비·안내배지·구매시간대·썸네일을 고치면 여기가 바로 따라 그려진다. -->
-        <div style="font-size:.68rem;color:var(--t4,#94A3B8);text-align:center;margin-bottom:6px">
+        <div style="font-size:.6875rem;color:var(--t4,#94A3B8);text-align:center;margin-bottom:6px">
           <i class="fas fa-th-large"></i> 홈·목록에서 보이는 카드
         </div>
         <div id="rf_preview_listcard" style="max-width:340px;margin:0 auto 16px;pointer-events:none"></div>
-        <div style="font-size:.68rem;color:var(--t4,#94A3B8);text-align:center;margin-bottom:8px">
+        <div style="font-size:.6875rem;color:var(--t4,#94A3B8);text-align:center;margin-bottom:8px">
           <i class="fas fa-mobile-alt"></i> 리뷰어가 참여한 뒤 실제로 보는 화면
         </div>
         <!-- 실제 리뷰어 페이지(campaign.html)와 동일한 공용 렌더러(js/campaign-workdetail.js)로 그린다.
@@ -560,17 +560,17 @@
         <div style="background:#F0F2FA;border-radius:16px;padding:12px;max-width:400px;margin:0 auto">
           <div style="display:flex;align-items:center;gap:10px;background:#FEF3C7;border:1.5px solid #F59E0B;
                       border-radius:12px;padding:10px 14px;margin-bottom:12px">
-            <span style="flex:1;font-size:.78rem;font-weight:700;color:#92400E">⏳ 구매양식 제출까지</span>
-            <span style="font-size:1.15rem;font-weight:900;color:#92400E" id="rf_prev_ttl">15:00</span>
+            <span style="flex:1;font-size:.78rem;font-weight:600;color:#92400E">⏳ 구매양식 제출까지</span>
+            <span style="font-size:1.15rem;font-weight:700;color:#92400E" id="rf_prev_ttl">15:00</span>
           </div>
           <div id="rf_preview_card"></div>
           <button type="button" id="rf_preview_full" style="display:none;width:100%;margin-bottom:12px;padding:10px;
                   background:#E0F2FE;color:#075985;border:1px solid #BAE6FD;border-radius:10px;font-size:.78rem;
-                  font-weight:800;cursor:pointer;font-family:inherit">
+                  font-weight:700;cursor:pointer;font-family:inherit">
             <i class="fas fa-eye"></i> 전체 화면으로 보기 (참여 전 → 작업가이드 → 제출완료)
           </button>
           <div style="background:#fff;border:1px solid #007aff;border-radius:14px;padding:14px">
-            <div style="font-size:.78rem;font-weight:800;color:#0066cc;margin-bottom:8px">🧾 구매양식 — 구매를 마친 뒤 여기서 바로 제출</div>
+            <div style="font-size:.78rem;font-weight:700;color:#0066cc;margin-bottom:8px">🧾 구매양식 — 구매를 마친 뒤 여기서 바로 제출</div>
             <div style="border:1px dashed #C7D2E3;border-radius:10px;padding:18px;text-align:center;font-size:.74rem;color:#9CA3AF">
               연결된 시트의 구매양식이 이 자리에 표시됩니다
             </div>
@@ -600,23 +600,23 @@
   //     · CSS 변수는 폴백 값을 넣어 admin 테마 변수가 없는 화면에서도 제대로 보인다
   var SHELL_CSS = `body.rf-recruit-modal-open{overflow:hidden}
 #recruitModal.modal-overlay{position:fixed;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:20px;z-index:5000;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);animation:fadeIn .2s ease}
-#recruitModal .modal-box{background:var(--card,#FFFFFF);border-radius:24px;width:100%;max-width:460px;max-height:calc(100vh - 40px);box-shadow:0 8px 48px rgba(15,23,42,.18),0 2px 12px rgba(15,23,42,.10);overflow:hidden;display:flex;flex-direction:column;animation:slideUp .22s ease}
-#recruitModal .modal-header{display:flex;align-items:center;justify-content:space-between;padding:16px 22px;border-bottom:1px solid var(--border,#E2E8F0);background:linear-gradient(135deg,#f8faff 0%,#f0f4ff 100%)}
-#recruitModal .modal-header h3{font-size:1rem;font-weight:700}
+#recruitModal .modal-box{background:var(--card,#FFFFFF);border-radius:14px;width:100%;max-width:460px;max-height:calc(100vh - 40px);box-shadow:0 8px 48px rgba(15,23,42,.18),0 2px 12px rgba(15,23,42,.10);overflow:hidden;display:flex;flex-direction:column;animation:slideUp .22s ease}
+#recruitModal .modal-header{display:flex;align-items:center;justify-content:space-between;padding:16px 22px;border-bottom:1px solid var(--border,#E2E8F0);background:#f8faff}
+#recruitModal .modal-header h3{font-size:1rem;font-weight:600}
 #recruitModal .modal-header .btn-icon-sm{background:rgba(15,23,42,.06);color:var(--t2,#475569);border:1px solid var(--border,#E2E8F0)}
 #recruitModal .modal-header .btn-icon-sm:hover{background:rgba(15,23,42,.12);color:var(--t1,#0F172A)}
 #recruitModal .modal-body{padding:20px;overflow-y:auto;flex:1;min-height:0}
 #recruitModal .rform-input{padding:8px 11px;border:1.5px solid var(--border,#E2E8F0);border-radius:8px;font-size:.82rem;color:var(--t1,#0F172A);outline:none;transition:border-color .15s;font-family:inherit;width:100%;box-sizing:border-box}
 #recruitModal .rform-input:focus{border-color:var(--p,#007aff)}
 #recruitModal textarea.rform-input{line-height:1.5}
-#recruitModal .rform-label{font-size:.78rem;font-weight:700;color:var(--t2,#475569)}
+#recruitModal .rform-label{font-size:.78rem;font-weight:600;color:var(--t2,#475569)}
 #recruitModal .rform-group{display:flex;flex-direction:column;gap:5px}
 #recruitModal .rform-req{color:var(--err,#EF4444)}
-#recruitModal .rchan-btn{padding:5px 13px;border:1.5px solid var(--border,#E2E8F0);border-radius:20px;background:#fff;font-size:.75rem;font-weight:600;color:var(--t2,#475569);cursor:pointer;transition:all .12s}
+#recruitModal .rchan-btn{padding:5px 13px;border:1.5px solid var(--border,#E2E8F0);border-radius:14px;background:#fff;font-size:.75rem;font-weight:600;color:var(--t2,#475569);cursor:pointer;transition:all .12s;transition-property:background-color,border-color,color,box-shadow,opacity,transform}
 #recruitModal .rchan-btn:hover{border-color:var(--p,#007aff);color:var(--p,#007aff)}
 #recruitModal .rchan-btn.active{background:var(--p,#007aff);border-color:var(--p,#007aff);color:#fff}
-#recruitModal .rbadge-preset{ display:inline-flex;align-items:center;gap:4px; padding:3px 10px;border-radius:20px; border:1.5px dashed #a6c8fb; background:#f5f9ff;color:#0066cc; font-size:.72rem;font-weight:600; cursor:pointer;transition:all .15s; white-space:nowrap; }
-#recruitModal .rbadge-preset::before{content:"+";font-weight:700;opacity:.7}
+#recruitModal .rbadge-preset{ display:inline-flex;align-items:center;gap:4px; padding:3px 10px;border-radius:14px; border:1.5px dashed #a6c8fb; background:#f5f9ff;color:#0066cc; font-size:.72rem;font-weight:600; cursor:pointer;transition:all .15s;transition-property:background-color,border-color,color,box-shadow,opacity,transform; white-space:nowrap; }
+#recruitModal .rbadge-preset::before{content:"+";font-weight:600;opacity:.7}
 #recruitModal .rbadge-preset:hover{background:#e8f1fe;border-color:#007aff;border-style:solid;transform:translateY(-1px)}
 #recruitModal .rbadge-preset:active{transform:translateY(0);background:#cce0fb}
 #recruitModal .admin-header .btn-icon-sm{color:rgba(255,255,255,.8)}
@@ -633,7 +633,7 @@
 #recruitModal .rf-savebtn{padding:8px 18px;background:var(--p,#007aff);color:#fff;border:none;border-radius:8px;
   font-size:.82rem;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:5px;font-family:inherit;
   box-shadow:0 1px 2px rgba(0,122,255,.35);transition:background .13s,box-shadow .13s,transform .13s}
-#recruitModal .rf-savebtn:hover:not(:disabled){background:#0066cc;box-shadow:0 3px 10px rgba(0,122,255,.34);transform:translateY(-1px)}
+#recruitModal .rf-savebtn:hover:not(:disabled){background:#0066cc;box-shadow:0 1px 2px rgba(0,0,0,.06);transform:translateY(-1px)}
 #recruitModal .rf-savebtn:active:not(:disabled){background:#0066cc;box-shadow:0 1px 2px rgba(0,122,255,.30);transform:translateY(0)}
 #recruitModal .rf-savebtn:focus-visible{outline:3px solid rgba(0,122,255,.35);outline-offset:2px}
 #recruitModal .rf-savebtn:disabled{cursor:default;transform:none;box-shadow:none}
@@ -648,15 +648,15 @@
      그래서 모달이 떠 있는 동안의 안내는 전부 여기서 그린다. */
 #recruitModal .rf-quota-lock{display:flex;flex-direction:column;gap:2px;margin-top:6px;padding:8px 10px;
   border:1px solid #FDE68A;border-radius:8px;background:#FFFBEB;color:#92400E;font-size:11px;line-height:1.5}
-#recruitModal .rf-quota-lock b{font-weight:850}
+#recruitModal .rf-quota-lock b{font-weight:700}
 #recruitModal .rf-opt-row input.rf-locked{background:#F1F5F9;color:#64748B;cursor:not-allowed}
 
 #recruitModal .modal-footer{position:relative}
 #recruitModal .rf-blockbar{position:absolute;left:18px;right:18px;bottom:calc(100% + 6px);background:#FDF0F0;
   border:1.5px solid #F4C3C3;border-radius:9px;padding:8px 11px;font-size:.74rem;
-  font-weight:700;color:#B42318;display:flex;align-items:center;gap:7px;box-shadow:0 4px 14px rgba(180,35,24,.12);
+  font-weight:600;color:#B42318;display:flex;align-items:center;gap:7px;box-shadow:0 1px 2px rgba(0,0,0,.06);
   z-index:2;animation:fadeIn .16s ease}
-#recruitModal .rf-blockbar .rf-bb-go{margin-left:auto;flex:none;font-size:.7rem;font-weight:800;color:#B42318;background:#fff;
+#recruitModal .rf-blockbar .rf-bb-go{margin-left:auto;flex:none;font-size:.7rem;font-weight:700;color:#B42318;background:#fff;
   border:1px solid #F4C3C3;border-radius:6px;padding:3px 8px;cursor:pointer;font-family:inherit}
 #recruitModal .modal-footer.rf-shake{animation:rfShake .38s ease}
 @keyframes rfShake{0%,100%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(5px)}
@@ -707,36 +707,36 @@
 /* ── 레일(목차 = 배치 편집기) ── */
 .rf-rail{width:176px;flex-shrink:0;border-right:1px solid var(--border,#E2E8F0);background:#FAFCFF;
          display:flex;flex-direction:column;min-height:0;overflow-y:auto;padding:10px 8px}
-.rf-rail-t{font-size:.62rem;font-weight:800;color:var(--t3,#94A3B8);letter-spacing:.08em;padding:2px 8px 8px}
-.rf-ritem{display:flex;gap:6px;align-items:center;padding:8px 8px;border-radius:9px;font-size:.72rem;font-weight:700;
+.rf-rail-t{font-size:.6875rem;font-weight:700;color:var(--t3,#94A3B8);letter-spacing:.08em;padding:2px 8px 8px}
+.rf-ritem{display:flex;gap:6px;align-items:center;padding:8px 8px;border-radius:9px;font-size:.72rem;font-weight:600;
           color:var(--t2,#475569);margin-bottom:2px;cursor:pointer;border:1.5px solid transparent;user-select:none}
 .rf-ritem:hover{background:#F1F5FB}
 .rf-ritem.on{background:#EEF4FE;color:#0066cc;border-color:#CFE0FB}
 .rf-ritem.rf-lift{opacity:.45;outline:2px dashed var(--p,#007aff);outline-offset:1px}
-.rf-rhnd{cursor:grab;color:#B0BAC9;font-weight:800;letter-spacing:-1px;flex-shrink:0}
+.rf-rhnd{cursor:grab;color:#B0BAC9;font-weight:700;letter-spacing:0;flex-shrink:0}
 .rf-rhnd:active{cursor:grabbing}
-.rf-rno{width:17px;height:17px;border-radius:50%;background:#E7EDF6;color:#94A3B8;font-size:.6rem;font-weight:800;
+.rf-rno{width:17px;height:17px;border-radius:50%;background:#E7EDF6;color:#94A3B8;font-size:.6875rem;font-weight:700;
         display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .rf-ritem.on .rf-rno{background:var(--p,#007aff);color:#fff}
-.rf-rno-pin{background:transparent;font-size:.66rem}
+.rf-rno-pin{background:transparent;font-size:.6875rem}
 .rf-rlb{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rf-rmk{font-size:.66rem;font-weight:800;flex-shrink:0}
+.rf-rmk{font-size:.6875rem;font-weight:700;flex-shrink:0}
 .rf-rmk.req{color:#DC2626}
 .rf-rmk.okk{color:#0B8A64}
 .rf-rmk.wrn{color:#B45309}
 .rf-rpin,.rf-rpinb{opacity:.82}
-.rf-rtip{font-size:.6rem;color:#A9B4C4;font-weight:600;line-height:1.6;padding:8px 8px 6px;margin-top:auto}
+.rf-rtip{font-size:.6875rem;color:#A9B4C4;font-weight:600;line-height:1.6;padding:8px 8px 6px;margin-top:auto}
 .rf-rpre{display:flex;flex-direction:column;gap:4px;padding:0 6px 4px}
-.rf-rpbtn{padding:6px 8px;border:1.5px solid var(--border,#E2E8F0);border-radius:8px;background:#fff;font-size:.66rem;
-          font-weight:700;color:var(--t2,#475569);cursor:pointer;font-family:inherit;text-align:center}
+.rf-rpbtn{padding:6px 8px;border:1.5px solid var(--border,#E2E8F0);border-radius:8px;background:#fff;font-size:.6875rem;
+          font-weight:600;color:var(--t2,#475569);cursor:pointer;font-family:inherit;text-align:center}
 .rf-rpbtn:hover{border-color:var(--p,#007aff);color:var(--p,#007aff)}
 /* ── 카드 한 벌(색 박스 폐기 — 모든 묶음이 같은 문법) ── */
 .rf-card{border:1px solid var(--border,#E2E8F0);border-radius:12px;background:var(--card,#fff);overflow:hidden;flex-shrink:0}
 .rf-ch{display:flex;align-items:center;gap:8px;padding:8px 13px;background:#F8FAFD;border-bottom:1px solid var(--border,#E2E8F0)}
-.rf-ct{font-size:.78rem;font-weight:800;color:var(--t1,#0F172A);white-space:nowrap}
-.rf-cn{flex:1;font-size:.64rem;font-weight:700;color:var(--t3,#94A3B8);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rf-ct{font-size:.78rem;font-weight:700;color:var(--t1,#0F172A);white-space:nowrap}
+.rf-cn{flex:1;font-size:.6875rem;font-weight:600;color:var(--t3,#94A3B8);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rf-cb{padding:11px 13px;display:flex;flex-direction:column;gap:2px}
-.rf-pinbadge{font-size:.6rem;font-weight:800;color:#B0BAC9;border:1px dashed var(--border,#E2E8F0);border-radius:6px;padding:1px 6px;flex-shrink:0}
+.rf-pinbadge{font-size:.6875rem;font-weight:700;color:#B0BAC9;border:1px dashed var(--border,#E2E8F0);border-radius:6px;padding:1px 6px;flex-shrink:0}
 .rf-legacy{border-color:#F4C978;background:#FFFDF6}
 /* 밀도 — 라벨·입력 간격을 좁혀 한 화면에 더 담는다 */
 .rf-main .rform-label{margin-bottom:2px;font-size:.72rem}
@@ -748,7 +748,7 @@
 .rf-hrow{display:grid;grid-template-columns:82px 1fr;gap:8px;align-items:center;margin-bottom:8px}
 .rf-hrow.rf-hrow-top{align-items:start}
 .rf-hrow.rf-hrow-top .rf-hl{padding-top:7px}
-.rf-hrow .rf-hl{font-size:.72rem;font-weight:700;color:var(--t2,#475569);text-align:right;line-height:1.25}
+.rf-hrow .rf-hl{font-size:.72rem;font-weight:600;color:var(--t2,#475569);text-align:right;line-height:1.25}
 .rf-hrow .rform-input{margin:0}
 .rf-time-control{display:flex;align-items:center;gap:6px;min-width:0}
 .rf-time-range{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr);flex:1;min-width:180px}
@@ -756,8 +756,8 @@
 .rf-time-field:first-child{border-radius:7px 0 0 7px}.rf-time-field:last-of-type{border-left:0;border-radius:0 7px 7px 0}.rf-time-field:hover{border-color:var(--p,#007aff)}.rf-time-field:disabled{cursor:not-allowed;background:#F3F6FA;color:#94A3B8}
 .rf-time-divider{display:grid;place-items:center;border-top:1px solid var(--border,#E2E8F0);border-bottom:1px solid var(--border,#E2E8F0);background:var(--card,#fff);color:var(--t3,#94A3B8);font-size:.72rem}.rf-time-range.is-disabled{opacity:.64}
 .rf-time-picker{position:absolute;z-index:30;top:calc(100% + 6px);left:0;width:258px;padding:8px;border:1px solid var(--border,#E2E8F0);border-radius:9px;background:var(--card,#fff);box-shadow:0 14px 28px rgb(0 0 0 / .12)}
-.rf-time-picker-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;color:var(--t2,#475569);font-size:.68rem}.rf-time-picker-head button{display:grid;place-items:center;width:20px;height:20px;border:0;border-radius:5px;background:transparent;color:var(--t3,#94A3B8);font:inherit;cursor:pointer}.rf-time-picker-head button:hover{background:#F1F5F9;color:var(--t2,#475569)}
-.rf-time-picker-body{display:grid;grid-template-columns:1fr 74px;gap:8px}.rf-time-picker-body>div>span{display:block;margin-bottom:4px;color:var(--t3,#94A3B8);font-size:.6rem;font-weight:800}.rf-time-hour-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:3px}.rf-time-minute-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}.rf-time-hour-grid button,.rf-time-minute-grid button{height:24px;padding:0;border:0;border-radius:4px;background:#F5F7FA;color:var(--t2,#475569);font:inherit;font-size:.62rem;font-weight:800;cursor:pointer}.rf-time-hour-grid button:hover,.rf-time-minute-grid button:hover{background:#E7F0FF;color:var(--p,#007aff)}.rf-time-hour-grid button.on,.rf-time-minute-grid button.on{background:var(--p,#007aff);color:#fff}
+.rf-time-picker-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;color:var(--t2,#475569);font-size:.6875rem}.rf-time-picker-head button{display:grid;place-items:center;width:20px;height:20px;border:0;border-radius:5px;background:transparent;color:var(--t3,#94A3B8);font:inherit;cursor:pointer}.rf-time-picker-head button:hover{background:#F1F5F9;color:var(--t2,#475569)}
+.rf-time-picker-body{display:grid;grid-template-columns:1fr 74px;gap:8px}.rf-time-picker-body>div>span{display:block;margin-bottom:4px;color:var(--t3,#94A3B8);font-size:.6875rem;font-weight:700}.rf-time-hour-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:3px}.rf-time-minute-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}.rf-time-hour-grid button,.rf-time-minute-grid button{height:24px;padding:0;border:0;border-radius:4px;background:#F5F7FA;color:var(--t2,#475569);font:inherit;font-size:.6875rem;font-weight:700;cursor:pointer}.rf-time-hour-grid button:hover,.rf-time-minute-grid button:hover{background:#E7F0FF;color:var(--p,#007aff)}.rf-time-hour-grid button.on,.rf-time-minute-grid button.on{background:var(--p,#007aff);color:#fff}
 @media (prefers-reduced-motion:reduce){.rf-time-field{transition:none}}
 @media (max-width:1100px){
   .rf-hrow,.rf-hrow.rf-hrow-top{grid-template-columns:1fr;gap:3px}
@@ -769,7 +769,7 @@
      행 DOM(.rf-opt-row + .rf-opt-prod/.rf-opt-name/…)은 **두 모드 공통**이라
      저장 계약(readOptRows/_readProdRows)이 갈라지지 않는다 — 보이는 칸만 CSS로 바뀐다. */
 .rf-prod-head,.rf-opt-row{display:grid;grid-template-columns:1.6fr 1fr .85fr .62fr .62fr 26px;gap:6px;align-items:center}
-.rf-prod-head{font-size:.62rem;font-weight:800;color:var(--t3,#94A3B8);padding:0 2px 4px;border-bottom:1px solid var(--border,#E2E8F0);margin-bottom:5px}
+.rf-prod-head{font-size:.6875rem;font-weight:700;color:var(--t3,#94A3B8);padding:0 2px 4px;border-bottom:1px solid var(--border,#E2E8F0);margin-bottom:5px}
 .rf-opt-row{margin-bottom:6px}
 .rf-opt-row .rform-input{font-size:.74rem;padding:6px 7px;margin:0}
 .rf-opt-row .rf-opt-pay,.rf-opt-row .rf-opt-rt,.rf-opt-row .rf-opt-dl{text-align:right}
@@ -777,11 +777,11 @@
 /* 작업 종류 스위치 */
 #recruitModal .rf-pmsw{display:flex;align-items:center;gap:0;margin-bottom:9px;flex-wrap:wrap}
 #recruitModal .rf-pm-btn{border:1px solid var(--border,#E2E8F0);background:var(--card,#fff);color:var(--t2,#475569);
-  font-size:.73rem;font-weight:800;padding:6px 13px;cursor:pointer;margin:0}
+  font-size:.73rem;font-weight:700;padding:6px 13px;cursor:pointer;margin:0}
 #recruitModal .rf-pm-btn:first-of-type{border-radius:9px 0 0 9px}
 #recruitModal .rf-pm-btn:nth-of-type(2){border-radius:0 9px 9px 0;border-left:0}
 #recruitModal .rf-pm-btn.on{background:var(--p,#007aff);border-color:var(--p,#007aff);color:#fff}
-#recruitModal .rf-pm-note{font-size:.66rem;color:var(--t3,#94A3B8);font-weight:700;margin-left:9px}
+#recruitModal .rf-pm-note{font-size:.6875rem;color:var(--t3,#94A3B8);font-weight:600;margin-left:9px}
 /* 모드별 열 구성 — 숨긴 칸은 값이 남아 있어도 _readProdRows/readOptRows 가 모드를 보고 무시한다 */
 #recruitModal .rf-pm-none .rf-prod-head[data-pm="opt"],#recruitModal .rf-pm-opt .rf-prod-head[data-pm="none"],
 #recruitModal .rf-pm-none .rf-pm-help[data-pm="opt"],#recruitModal .rf-pm-opt .rf-pm-help[data-pm="none"]{display:none}
@@ -796,25 +796,25 @@
 /* 상품 그룹 머리(옵션 있는 작업 전용) */
 #recruitModal .rf-gp{border:1px solid var(--border,#E2E8F0);border-radius:10px;padding:9px 10px;margin-bottom:9px;background:#FCFDFF}
 #recruitModal .rf-gp-head{display:grid;grid-template-columns:1fr .62fr 26px;gap:6px;align-items:center;margin-bottom:7px}
-#recruitModal .rf-gp-head .rform-input{font-size:.76rem;font-weight:700;padding:6px 7px;margin:0}
-#recruitModal .rf-gp-total{font-size:.72rem;font-weight:800;text-align:right;color:var(--t2,#475569)}
+#recruitModal .rf-gp-head .rform-input{font-size:.76rem;font-weight:600;padding:6px 7px;margin:0}
+#recruitModal .rf-gp-total{font-size:.72rem;font-weight:700;text-align:right;color:var(--t2,#475569)}
 #recruitModal .rf-gp-add{border:1px dashed var(--border,#CBD5E1);background:transparent;color:var(--t2,#475569);
-  border-radius:8px;font-size:.7rem;font-weight:800;padding:5px 10px;cursor:pointer;margin-top:2px}
+  border-radius:8px;font-size:.7rem;font-weight:700;padding:5px 10px;cursor:pointer;margin-top:2px}
 /* 기간별 리뷰비(082) — 시작일 · 금액 · 메모 (종료일은 받지 않는다: 빈틈·겹침 원천 차단)
    v2: 녹색 강조 박스 → 카드 안의 점선 서브블록(통일 문법 — 켜고 끄는 것은 체크 하나) */
 #recruitModal .rf-fee-box{border:1.5px dashed var(--border,#E2E8F0);border-radius:10px;padding:9px 11px;background:#FAFCFF;margin-top:4px}
-#recruitModal .rf-fee-sw{display:flex;align-items:center;gap:9px;font-weight:800;font-size:.78rem;cursor:pointer}
+#recruitModal .rf-fee-sw{display:flex;align-items:center;gap:9px;font-weight:700;font-size:.78rem;cursor:pointer}
 #recruitModal .rf-fee-sw input{width:16px;height:16px;accent-color:var(--p,#007aff)}
 #recruitModal .rf-fee-head,#recruitModal .rf-fee-row{display:grid;grid-template-columns:1.05fr .8fr 1.35fr 24px;gap:6px;align-items:center}
-#recruitModal .rf-fee-head{font-size:.62rem;font-weight:800;color:var(--t3,#94A3B8);padding:0 2px 4px;
+#recruitModal .rf-fee-head{font-size:.6875rem;font-weight:700;color:var(--t3,#94A3B8);padding:0 2px 4px;
   border-bottom:1px solid var(--border,#E2E8F0);margin-bottom:6px}
 #recruitModal .rf-fee-row{margin-bottom:6px}
 #recruitModal .rf-fee-row .rform-input{font-size:.74rem;padding:6px 7px;margin:0}
 #recruitModal .rf-fee-row .rf-fee-amt{text-align:right}
 #recruitModal .rf-fee-row.rf-fee-now{background:#ECFDF5;border-radius:8px;padding:3px;margin:0 -3px 6px}
-#recruitModal .rf-fee-del{border:none;background:none;color:#CBD5E1;font-size:.95rem;font-weight:800;cursor:pointer}
+#recruitModal .rf-fee-del{border:none;background:none;color:#CBD5E1;font-size:.95rem;font-weight:700;cursor:pointer}
 #recruitModal .rf-fee-del:hover{color:#EF4444}
-#recruitModal .rf-fee-chk{font-size:.7rem;font-weight:700;display:flex;gap:6px;align-items:flex-start;margin-top:4px}
+#recruitModal .rf-fee-chk{font-size:.7rem;font-weight:600;display:flex;gap:6px;align-items:flex-start;margin-top:4px}
 #recruitModal .rf-fee-chk.ok{color:#0ca678}
 #recruitModal .rf-fee-chk.warn{color:#B45309}
 #recruitModal .rf-fee-chk.err{color:#DC2626}
@@ -827,29 +827,29 @@
   .rf-pvtoggle{display:block}
 }
 .rf-pvtoggle{display:none;width:100%;margin:0;padding:9px;background:#EEF3FD;color:var(--p,#007aff);
-             border:none;border-top:1px solid var(--border,#E2E8F0);font-size:.76rem;font-weight:800;cursor:pointer;font-family:inherit}
+             border:none;border-top:1px solid var(--border,#E2E8F0);font-size:.76rem;font-weight:700;cursor:pointer;font-family:inherit}
 /* 🔗 연결 탭 안내 + 유사도 추천 — 탭이 비어 있을 때만 뜬다(선택되면 사라진다) */
 .rf-ltnote{margin:-2px 0 6px 90px;border:1px solid #F4C978;border-radius:9px;
   background:#FFFDF6;padding:8px 10px;font-size:.72rem;color:var(--t2,#475569);line-height:1.55}
 .rf-ltnote.plain{border-color:var(--p,#007aff);background:#F6F9FF}
 .rf-ltnote b{color:var(--t1,#0F172A)}
-.rf-ltnote .rf-ltwant{font-weight:800;color:#92400E;word-break:break-all}
+.rf-ltnote .rf-ltwant{font-weight:700;color:#92400E;word-break:break-all}
 .rf-ltnote .rf-ltrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
-.rf-ltnote .rf-ltcap{font-weight:800;color:var(--t2,#475569)}
-.rf-ltsug{font-size:.71rem;font-weight:700;border:1px solid var(--border,#E2E8F0);background:#fff;color:var(--t1,#0F172A);
-  border-radius:999px;padding:4px 10px;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:6px;
+.rf-ltnote .rf-ltcap{font-weight:700;color:var(--t2,#475569)}
+.rf-ltsug{font-size:.71rem;font-weight:600;border:1px solid var(--border,#E2E8F0);background:#fff;color:var(--t1,#0F172A);
+  border-radius:6px;padding:4px 10px;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:6px;
   max-width:100%;transition:border-color .12s,background .12s}
 .rf-ltsug:hover{border-color:var(--p,#007aff);background:#F1F6FF}
 .rf-ltsug .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:230px}
-.rf-ltsug .pc{font-size:.66rem;font-weight:800;color:var(--p,#007aff);background:#EFF4FF;border-radius:999px;padding:1px 6px;flex:none}
-.rf-ltsug .sh{font-size:.65rem;color:var(--t3,#94A3B8);flex:none}
-.rf-ltnote .rf-ltwo{font-size:.68rem;font-weight:800;color:#92400E;background:#FEF3C7;border:1px solid #F59E0B;
+.rf-ltsug .pc{font-size:.6875rem;font-weight:700;color:var(--p,#007aff);background:#EFF4FF;border-radius:6px;padding:1px 6px;flex:none}
+.rf-ltsug .sh{font-size:.6875rem;color:var(--t3,#94A3B8);flex:none}
+.rf-ltnote .rf-ltwo{font-size:.6875rem;font-weight:700;color:#92400E;background:#FEF3C7;border:1px solid #F59E0B;
   border-radius:7px;padding:3px 9px;cursor:pointer;font-family:inherit}
 /* 🧹 4칸 정리 도우미(개선 ③·④) — 감지 경고 + 전/후 미리보기(적용은 사람이) */
-.rf-clean-warn{font-size:.7rem;font-weight:700;color:#B45309;display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:5px}
-.rf-clean-warn .rchan-btn{font-size:.68rem;padding:3px 10px;background:#FEF3C7;border-color:#F59E0B;color:#92400E}
+.rf-clean-warn{font-size:.7rem;font-weight:600;color:#B45309;display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:5px}
+.rf-clean-warn .rchan-btn{font-size:.6875rem;padding:3px 10px;background:#FEF3C7;border-color:#F59E0B;color:#92400E}
 .rf-clean-pv{border:1.5px dashed #F0B45E;border-radius:9px;background:#FFFDF6;padding:8px 10px;margin-top:6px;font-size:.7rem;color:var(--t2,#475569)}
-.rf-clean-pv .rf-cpv-t{font-weight:800;color:#92400E;margin-bottom:4px}
+.rf-clean-pv .rf-cpv-t{font-weight:700;color:#92400E;margin-bottom:4px}
 .rf-clean-pv pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;margin:4px 0;line-height:1.65}
 .rf-clean-pv .cut{background:#FEE2E2;text-decoration:line-through;border-radius:3px;padding:0 2px}
 .rf-clean-pv .keep{background:#DCFCE7;border-radius:3px;padding:0 2px}
@@ -871,34 +871,34 @@
   border:1px solid var(--border,#E2E8F0);background:#EEF1F6;cursor:zoom-in}
 #recruitModal .ig-thumb img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 #recruitModal .ig-thumb .ig-x{position:absolute;top:3px;right:3px;width:17px;height:17px;border:none;border-radius:50%;
-  background:rgba(16,24,40,.62);color:#fff;font-size:.6rem;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0}
+  background:rgba(16,24,40,.62);color:#fff;font-size:.6875rem;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0}
 #recruitModal .ig-thumb .ig-x:hover{background:rgba(220,38,38,.92)}
-#recruitModal .ig-thumb .ig-n{position:absolute;left:3px;bottom:3px;font-size:.55rem;font-weight:800;color:#fff;
+#recruitModal .ig-thumb .ig-n{position:absolute;left:3px;bottom:3px;font-size:.6875rem;font-weight:700;color:#fff;
   background:rgba(16,24,40,.55);border-radius:4px;padding:1px 4px;line-height:1.35}
 #recruitModal .ig-thumb .ig-g{position:absolute;left:0;top:0;bottom:0;width:13px;cursor:grab;display:grid;place-items:center;
-  background:linear-gradient(90deg,rgba(16,24,40,.5),rgba(16,24,40,0));color:#fff;font-size:.55rem;line-height:1}
+  background:linear-gradient(90deg,rgba(16,24,40,.5),rgba(16,24,40,0));color:#fff;font-size:.6875rem;line-height:1}
 #recruitModal .ig-thumb.dragging{opacity:.4}
 #recruitModal .ig-thumb.dropL{box-shadow:inset 3px 0 0 var(--p,#007aff)}
 #recruitModal .ig-thumb.dropR{box-shadow:inset -3px 0 0 var(--p,#007aff)}
 #recruitModal .ig-thumb.up img{opacity:.35;filter:grayscale(.4)}
 #recruitModal .ig-thumb.up::after{content:"올리는 중";position:absolute;inset:0;display:grid;place-items:center;
-  font-size:.55rem;font-weight:800;color:var(--p,#007aff)}
+  font-size:.6875rem;font-weight:700;color:var(--p,#007aff)}
 #recruitModal .ig-thumb.bad{border-color:#FCA5A5}
 #recruitModal .ig-thumb.bad img{opacity:.3}
 #recruitModal .ig-thumb.bad::after{content:"실패";position:absolute;inset:0;display:grid;place-items:center;
-  font-size:.6rem;font-weight:800;color:#DC2626}
+  font-size:.6875rem;font-weight:700;color:#DC2626}
 #recruitModal .ig-add{flex:none;width:74px;height:100%;padding:0;border:1px dashed var(--border,#E2E8F0);border-radius:7px;
   background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;
-  font-size:.6rem;font-weight:700;color:var(--t3,#94A3B8);font-family:inherit}
+  font-size:.6875rem;font-weight:600;color:var(--t3,#94A3B8);font-family:inherit}
 #recruitModal .ig-add:hover{border-color:var(--p,#007aff);color:var(--p,#007aff);background:#F5F9FF}
 #recruitModal .ig-add .plus{font-size:.95rem;line-height:1;font-weight:400}
 #recruitModal .ig-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
   cursor:pointer;border-radius:7px;text-align:center;padding:0 8px;border:none;background:transparent;font-family:inherit}
 #recruitModal .ig-empty:hover{background:#F5F9FF}
-#recruitModal .ig-empty .t1{font-size:.68rem;font-weight:800;color:var(--t3,#94A3B8)}
-#recruitModal .ig-empty .t2{font-size:.6rem;color:var(--t4,#94A3B8)}
+#recruitModal .ig-empty .t1{font-size:.6875rem;font-weight:700;color:var(--t3,#94A3B8)}
+#recruitModal .ig-empty .t2{font-size:.6875rem;color:var(--t4,#94A3B8)}
 #recruitModal .ig-empty:hover .t1{color:var(--p,#007aff)}
-#recruitModal .ig-msg{font-size:.64rem;font-weight:700;margin-top:3px;color:var(--t3,#94A3B8)}
+#recruitModal .ig-msg{font-size:.6875rem;font-weight:600;margin-top:3px;color:var(--t3,#94A3B8)}
 #recruitModal .ig-msg.warn{color:#B45309}
 #recruitModal .ig-msg.bad{color:#DC2626}
 #recruitModal .ig-msg.ok{color:#15803D}
@@ -906,36 +906,36 @@
 #recruitModal .rcp-wrap{margin-top:10px;padding-top:10px;border-top:1px dashed #CBD5E1}
 #recruitModal .rcp-wrap,#recruitModal .rcp-wrap *{box-sizing:border-box}
 #recruitModal .rcp-h{font-size:.82rem;color:#0F766E;margin-bottom:6px}
-#recruitModal .rcp-sub{font-size:.72rem;font-weight:700;color:var(--t3,#64748B);margin-left:4px}
+#recruitModal .rcp-sub{font-size:.72rem;font-weight:600;color:var(--t3,#64748B);margin-left:4px}
 #recruitModal .rcp-note{font-size:.72rem;color:#64748B;background:#fff;border:1px solid #E2E8F0;border-radius:7px;padding:6px 9px;margin-bottom:6px;line-height:1.5}
 #recruitModal .rcp-note.bad{color:#B42318;border-color:#FCA5A5;background:#FEF2F2}
 #recruitModal .rcp-grid{display:flex;flex-wrap:wrap;gap:5px;max-height:260px;overflow-y:auto;padding:4px;border:1px dashed var(--border,#E2E8F0);border-radius:9px;background:var(--bg2,#F8FAFC)}
 #recruitModal .rcp-grid .ig-thumb,#recruitModal .rcp-grid .ig-add{height:74px;cursor:zoom-in}
 #recruitModal .rcp-grid .ig-add{cursor:pointer}
 #recruitModal .rcp-grid .ig-x{cursor:pointer}
-#recruitModal .rcp-chip{position:absolute;left:3px;top:3px;max-width:calc(100% - 26px);font-size:.5rem;font-weight:800;line-height:1.3;padding:1px 4px;border-radius:4px;background:#92400E;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#recruitModal .rcp-taken .rcp-chip{max-width:calc(100% - 6px);font-size:.48rem}
+#recruitModal .rcp-chip{position:absolute;left:3px;top:3px;max-width:calc(100% - 26px);font-size:.6875rem;font-weight:700;line-height:1.3;padding:1px 4px;border-radius:4px;background:#92400E;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#recruitModal .rcp-taken .rcp-chip{max-width:calc(100% - 6px);font-size:.6875rem}
 #recruitModal .rcp-chip-rm{background:#B42318}
 #recruitModal .rcp-chip-new{background:#0F766E}
 #recruitModal .rcp-chip-unk{top:auto;bottom:3px;background:#B45309}
 /* ★ 결정 501 자동 세우기 — 서버가 눕거나 거꾸로 찍힌 영수증을 세워서 올렸다는 작은 표시(안내색 = 새 사진 칩과 같은 초록 계열 · 칸 폭 안에서 잘리지 않게 글자를 조금 줄임) */
-#recruitModal .rcp-chip-rot{top:auto;bottom:3px;left:2px;max-width:calc(100% - 4px);font-size:.44rem;padding:1px 3px;background:#047857}
+#recruitModal .rcp-chip-rot{top:auto;bottom:3px;left:2px;max-width:calc(100% - 4px);font-size:.6875rem;padding:1px 3px;background:#047857}
 /* ★ 결정 501 — 글자 인식이 어려워 서버가 올리지 않은 사진: 썸네일 + 이유(기존 빨간 안내 .rcp-note.bad 와 같은 색) */
 #recruitModal .rcp-rejects{display:flex;flex-direction:column;gap:4px;margin-top:6px}
-#recruitModal .rcp-rej-h{font-size:.7rem;font-weight:800;color:#B42318}
+#recruitModal .rcp-rej-h{font-size:.7rem;font-weight:700;color:#B42318}
 #recruitModal .rcp-rej{display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid #FCA5A5;background:#FEF2F2;border-radius:7px;min-width:0}
 #recruitModal .rcp-rej img{flex:none;width:40px;height:40px;object-fit:cover;border-radius:5px;border:1px solid #FCA5A5}
 #recruitModal .rcp-rej-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;font-size:.7rem;line-height:1.45;color:#B42318;overflow-wrap:anywhere}
-#recruitModal .rcp-rej-t i{font-style:normal;font-size:.62rem;color:#64748B}
+#recruitModal .rcp-rej-t i{font-style:normal;font-size:.6875rem;color:#64748B}
 #recruitModal .rcp-rej-x{flex:none;width:22px;height:22px;border:none;border-radius:50%;background:rgba(15,23,42,.55);color:#fff;font-size:.7rem;line-height:1;cursor:pointer;font-family:inherit}
 #recruitModal .rcp-rej-x:hover{background:rgba(220,38,38,.92)}
 #recruitModal .ig-thumb.rcp-rm img{opacity:.3;filter:grayscale(.6)}
 #recruitModal .ig-thumb.rcp-rm{border-color:#FCA5A5}
 #recruitModal .ig-thumb.rcp-new{border-color:#5EEAD4}
 #recruitModal .rcp-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
-#recruitModal .rcp-apply{border:none;border-radius:8px;background:#0F766E;color:#fff;font-size:.78rem;font-weight:800;padding:8px 14px;cursor:pointer;font-family:inherit}
+#recruitModal .rcp-apply{border:none;border-radius:8px;background:#0F766E;color:#fff;font-size:.78rem;font-weight:700;padding:8px 14px;cursor:pointer;font-family:inherit}
 #recruitModal .rcp-apply:disabled{background:#CBD5E1;color:#fff;cursor:not-allowed}
-#recruitModal .rcp-help{font-size:.68rem;color:#64748B;line-height:1.45;flex:1;min-width:180px}
+#recruitModal .rcp-help{font-size:.6875rem;color:#64748B;line-height:1.45;flex:1;min-width:180px}
 /* 좁은 화면: 스트립이 입력창 아래로(렌더러는 한 벌 — CSS만 바뀐다) */
 @media (max-width:1100px){
   #recruitModal .ig-wrap{flex-direction:column}
@@ -954,7 +954,7 @@
    래퍼가 이미지 크기 그대로여야 한다: inline-block + line-height:0(이미지 아래 여백 제거). */
 #igLightbox .iglb-wrap{position:relative;display:inline-block;max-width:min(980px,86vw);line-height:0}
 #igLightbox img{display:block;max-width:100%;max-height:70vh;border-radius:10px;background:#fff;box-shadow:0 12px 40px rgba(0,0,0,.4)}
-#igLightbox .iglb-bar{display:flex;align-items:center;gap:13px;color:#E8EDF6;font-size:.78rem;font-weight:700}
+#igLightbox .iglb-bar{display:flex;align-items:center;gap:13px;color:#E8EDF6;font-size:.78rem;font-weight:600}
 #igLightbox .iglb-btn{width:38px;height:38px;border-radius:50%;border:1px solid rgba(255,255,255,.28);
   background:rgba(255,255,255,.1);color:#fff;font-size:1.05rem;cursor:pointer;display:grid;place-items:center;padding:0;font-family:inherit}
 #igLightbox .iglb-btn:disabled{opacity:.26;cursor:default}
@@ -965,41 +965,41 @@
   font-family:inherit;box-shadow:0 4px 14px rgba(0,0,0,.45);z-index:1;display:flex;align-items:center;justify-content:center}
 #igLightbox .iglb-close:hover{background:#2A3750}
 #igLightbox .iglb-close:focus-visible{outline:3px solid rgba(0,122,255,.6);outline-offset:2px}
-#igLightbox .iglb-fld{font-size:.68rem;font-weight:800;color:#80bdff;letter-spacing:.03em}
-#igLightbox .iglb-tip{font-size:.62rem;color:#7E8BA0}
+#igLightbox .iglb-fld{font-size:.6875rem;font-weight:700;color:#80bdff;letter-spacing:.03em}
+#igLightbox .iglb-tip{font-size:.6875rem;color:#7E8BA0}
 /* ── 최종 런타임 편집기: 고밀도 행형 구조 ── */
 #recruitModal .rf-box{translate:19px 0;height:calc(100vh - 78px)!important;min-height:630px;max-height:940px!important;border-radius:16px;box-shadow:0 18px 48px rgba(15,23,42,.18),0 3px 12px rgba(15,23,42,.08)}
 #recruitModal .modal-header{padding:13px 16px;background:#F8FAFD}
-#recruitModal .modal-header h3{font-size:.92rem;letter-spacing:-.025em}
+#recruitModal .modal-header h3{font-size:.92rem;letter-spacing:0}
 /* 🚀 작업 시작 설정 — 접수 직후 사람이 마무리해야 하는 칸만 짚어 주는 줄.
    ★ 막지 않는다(경고 전용) · 클릭하면 그 칸으로 데려간다 · 색은 리터럴(테마 없는 호스트). */
 #recruitModal .rf-startcheck{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0;padding:0;border:0;background:transparent}
-#recruitModal .rf-startcheck .scc{display:inline-flex;align-items:center;gap:5px;font-size:.7rem;font-weight:700;
+#recruitModal .rf-startcheck .scc{display:inline-flex;align-items:center;gap:5px;font-size:.7rem;font-weight:600;
   padding:4px 8px;border-radius:6px;border:1px solid #FECACA;background:#FFF7F7;color:#C2410C;cursor:pointer}
 #recruitModal .rf-startcheck .scc:hover{border-color:#FB7185;background:#FFF1F2}
 #recruitModal .rf-startcheck .scc.miss{border-color:#FCA5A5;background:#FFF7F7;color:#C2410C}
-#recruitModal .rf-startcheck .scc b{font-weight:800}
+#recruitModal .rf-startcheck .scc b{font-weight:700}
 #recruitModal .rf-rail{width:197px;padding:14px 10px;background:#FBFCFE;overflow:hidden}
-#recruitModal .rf-rail-t{padding:2px 8px 12px;color:#172033;font-size:.82rem;letter-spacing:-.025em}
-#recruitModal .rf-rail-t span{display:block;margin-top:4px;color:#7F8A9B;font-size:.62rem;font-weight:600;letter-spacing:0}
+#recruitModal .rf-rail-t{padding:2px 8px 12px;color:#172033;font-size:.82rem;letter-spacing:0}
+#recruitModal .rf-rail-t span{display:block;margin-top:4px;color:#7F8A9B;font-size:.6875rem;font-weight:600;letter-spacing:0}
 #recruitModal .rf-step-list{display:grid;gap:2px}
-#recruitModal .rf-step{display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:7px;min-height:31px;width:100%;padding:5px 7px;border:1px solid transparent;border-radius:7px;background:transparent;color:#526078;font:inherit;font-size:.7rem;font-weight:800;text-align:left;cursor:pointer;transition:background-color .16s ease-out,border-color .16s ease-out,color .16s ease-out}
+#recruitModal .rf-step{display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:7px;min-height:31px;width:100%;padding:5px 7px;border:1px solid transparent;border-radius:7px;background:transparent;color:#526078;font:inherit;font-size:.7rem;font-weight:700;text-align:left;cursor:pointer;transition:background-color .16s ease-out,border-color .16s ease-out,color .16s ease-out}
 #recruitModal .rf-step:hover{background:#F1F5FA;color:#263449}
 #recruitModal .rf-step.on{border-color:#C9D9F5;background:#EDF4FF;color:#0066cc}
-#recruitModal .rf-step-no{display:grid;place-items:center;width:18px;height:18px;border:1px solid currentColor;border-radius:50%;font-size:.6rem;font-style:normal}
+#recruitModal .rf-step-no{display:grid;place-items:center;width:18px;height:18px;border:1px solid currentColor;border-radius:50%;font-size:.6875rem;font-style:normal}
 #recruitModal .rf-step .rf-rmk{margin-left:auto}
-#recruitModal .rf-side-audit{margin-top:auto;padding:10px 8px 0;border-top:1px solid #DCE3EC;color:#526078;font-size:.64rem;line-height:1.45}
-#recruitModal .rf-side-audit-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:.7rem;font-weight:850;color:#243148}
+#recruitModal .rf-side-audit{margin-top:auto;padding:10px 8px 0;border-top:1px solid #DCE3EC;color:#526078;font-size:.6875rem;line-height:1.45}
+#recruitModal .rf-side-audit-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:.7rem;font-weight:700;color:#243148}
 #recruitModal .rf-side-audit-head strong{color:#0066cc;font-size:.9rem}
 #recruitModal .rf-side-audit-head strong.warn{color:#B66A15}
 #recruitModal .rf-side-audit #rf_part_check{display:grid;gap:4px}
-#recruitModal .rf-side-audit #rf_part_check>*{font-size:.61rem;line-height:1.3}
+#recruitModal .rf-side-audit #rf_part_check>*{font-size:.6875rem;line-height:1.3}
 #recruitModal .rf-side{width:309px;background:#FBFCFE}
 #recruitModal .modal-body{gap:0!important;padding:0 16px 18px!important}
 #recruitModal .rf-card{border:0;border-bottom:1px solid #DCE3EC;border-radius:0;overflow:visible;background:transparent}
 #recruitModal .rf-card:last-child{border-bottom:0}
 #recruitModal .rf-ch{padding:15px 0 7px;border:0;background:transparent}
-#recruitModal .rf-ct{font-size:.84rem;letter-spacing:-.025em}
+#recruitModal .rf-ct{font-size:.84rem;letter-spacing:0}
 #recruitModal .rf-cn{display:none}
 #recruitModal .rf-pinbadge{display:none}
 #recruitModal .rf-cb{padding:0 0 14px;gap:0}
@@ -1009,25 +1009,25 @@
 #recruitModal .rf-hrow:last-child{border-bottom:1px solid #DCE3EC;border-radius:0 0 8px 8px}
 #recruitModal .rf-hrow.rf-hrow-top{align-items:stretch;min-height:37px}
 #recruitModal .rf-hrow.rf-hrow-top .rf-hl{padding-top:7px}
-#recruitModal .rf-hrow .rf-hl{display:flex;align-items:center;padding:6px 10px;background:#FBFCFE;color:#46546B;font-size:.68rem;font-weight:800;text-align:left;line-height:1.3}
+#recruitModal .rf-hrow .rf-hl{display:flex;align-items:center;padding:6px 10px;background:#FBFCFE;color:#46546B;font-size:.6875rem;font-weight:700;text-align:left;line-height:1.3}
 #recruitModal .rf-hrow>:not(.rf-hl){min-width:0;padding:4px 7px}
 #recruitModal .rf-hrow>.rform-input{height:30px;margin:auto 7px;padding:4px 7px}
 #recruitModal .rf-main .rform-input{min-height:26px;height:26px;padding:4px 7px;border-color:#D5DEE9;border-radius:5px;font-size:.72rem;line-height:1.25}
 #recruitModal .rf-main textarea.rform-input{min-height:56px;padding:7px}
-#recruitModal .rchan-btn,#recruitModal .rf-pm-btn,#recruitModal .rf-status-buttons button{min-height:26px;padding:4px 8px;border:1px solid #D5DEE9;border-radius:5px;background:#FFFFFF;color:#5D6B80;font:inherit;font-size:.67rem;font-weight:800;line-height:1;cursor:pointer;transition:background-color .16s cubic-bezier(.16,1,.3,1),border-color .16s cubic-bezier(.16,1,.3,1),color .16s cubic-bezier(.16,1,.3,1),transform .16s cubic-bezier(.16,1,.3,1)}
+#recruitModal .rchan-btn,#recruitModal .rf-pm-btn,#recruitModal .rf-status-buttons button{min-height:26px;padding:4px 8px;border:1px solid #D5DEE9;border-radius:5px;background:#FFFFFF;color:#5D6B80;font:inherit;font-size:.6875rem;font-weight:700;line-height:1;cursor:pointer;transition:background-color .16s cubic-bezier(.16,1,.3,1),border-color .16s cubic-bezier(.16,1,.3,1),color .16s cubic-bezier(.16,1,.3,1),transform .16s cubic-bezier(.16,1,.3,1)}
 #recruitModal .rchan-btn:hover,#recruitModal .rf-pm-btn:hover,#recruitModal .rf-status-buttons button:hover{border-color:#AAC5F5;transform:translateY(-1px)}
 #recruitModal .rchan-btn.active,#recruitModal .rf-pm-btn.on,#recruitModal .rf-status-buttons button.on{border-color:#B9D2FB;background:#EDF4FF;color:#0066cc;box-shadow:none}
 #recruitModal .rf-time-mode-buttons{display:flex;gap:4px;flex:none}
-#recruitModal .rf-time-mode-buttons .rchan-btn{height:26px;min-width:52px;padding:4px 8px;font-size:.65rem}
+#recruitModal .rf-time-mode-buttons .rchan-btn{height:26px;min-width:52px;padding:4px 8px;font-size:.6875rem}
 #recruitModal .rf-time-range{min-width:0;height:26px}
 #recruitModal .rf-time-field{height:26px;font-size:.7rem}
 #recruitModal .rf-prod-head{margin:0;border:1px solid #DCE3EC;border-bottom:0;border-radius:8px 8px 0 0;padding:5px 8px;background:#FBFCFE}
 #recruitModal .rf-opt-row{margin:0;padding:4px 7px;border:1px solid #DCE3EC;border-bottom:0;background:#FFFFFF}
 #recruitModal #rf_opt_rows .rf-opt-row:last-child{border-bottom:1px solid #DCE3EC;border-radius:0 0 8px 8px}
-#recruitModal .rf-opt-row .rform-input{height:27px;min-height:27px;padding:4px 6px;font-size:.68rem}
+#recruitModal .rf-opt-row .rform-input{height:27px;min-height:27px;padding:4px 6px;font-size:.6875rem}
 #recruitModal .rf-pmsw{margin:0 0 6px}
-#recruitModal .rf-pm-note{margin-left:7px;font-size:.62rem}
-#recruitModal .rf-prod-mode-help{min-height:28px;display:flex;align-items:center;margin:0 0 6px;padding:6px 8px;border:1px solid #DCE3EC;border-radius:6px;background:#F8FAFC;color:#64748B;font-size:.69rem;font-weight:650;line-height:1.4}
+#recruitModal .rf-pm-note{margin-left:7px;font-size:.6875rem}
+#recruitModal .rf-prod-mode-help{min-height:28px;display:flex;align-items:center;margin:0 0 6px;padding:6px 8px;border:1px solid #DCE3EC;border-radius:6px;background:#F8FAFC;color:#64748B;font-size:.69rem;font-weight:600;line-height:1.4}
 #recruitModal .rf-prod-mode-help[data-mode="opt"]{background:#F5F9FF;border-color:#CFE0FA;color:#0066cc}
 #recruitModal .rf-gp{margin:0;border:1px solid #DCE3EC;border-radius:8px;background:#FCFDFF;box-shadow:none}
 #recruitModal .rf-gp-head{padding:5px 7px;margin:0;border-bottom:1px solid #DCE3EC}
@@ -1041,7 +1041,7 @@
 #recruitModal .rf-fee-box{margin:0;border:1px solid #DCE3EC;border-radius:0;background:#FFFFFF}
 #recruitModal .rf-card[data-sec="fee"] .rf-ch{display:none}
 #recruitModal .rf-card[data-sec="fee"] .rf-cb{padding:0 0 14px}
-#recruitModal .rf-fee-sw{min-height:31px;font-size:.68rem}
+#recruitModal .rf-fee-sw{min-height:31px;font-size:.6875rem}
 #recruitModal .rf-publish-card{border-bottom:1px solid #DCE3EC}
 #recruitModal .rf-publish-card .rf-ch{display:none}
 #recruitModal .rf-publish-card .rf-cb{padding:12px 0 14px}
@@ -1059,55 +1059,55 @@
 #recruitModal .rf-side #rf_preview_section{margin:0 10px!important}
 #recruitModal .rf-side #rf_preview_listcard{max-width:284px!important;margin:0 0 16px!important}
 #recruitModal .rf-side #rf_preview_card{font-size:.7rem}
-#recruitModal .rf-linked-reference{display:flex;align-items:center;min-height:30px;width:100%;padding:0 8px;border:1px solid #D5DEE9;border-radius:5px;background:#F7F9FC;color:#536178;font-size:.72rem;font-weight:750}
-#recruitModal .rf-linked-reference:before{content:'연결됨';margin-right:6px;color:#0066cc;font-size:.64rem;font-weight:850}
-#recruitModal .rf-help{margin-top:3px;color:#7F8A9B;font-size:.65rem;font-weight:600;line-height:1.4}
+#recruitModal .rf-linked-reference{display:flex;align-items:center;min-height:30px;width:100%;padding:0 8px;border:1px solid #D5DEE9;border-radius:5px;background:#F7F9FC;color:#536178;font-size:.72rem;font-weight:700}
+#recruitModal .rf-linked-reference:before{content:'연결됨';margin-right:6px;color:#0066cc;font-size:.6875rem;font-weight:700}
+#recruitModal .rf-help{margin-top:3px;color:#7F8A9B;font-size:.6875rem;font-weight:600;line-height:1.4}
 #recruitModal .rf-inline-buttons{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
-#recruitModal .rf-checkline{display:flex;align-items:center;gap:7px;min-height:29px;color:#536178;font-size:.7rem;font-weight:800;cursor:pointer}
-#recruitModal .rf-checkline span{color:#94A3B8;font-size:.64rem;font-weight:600}
+#recruitModal .rf-checkline{display:flex;align-items:center;gap:7px;min-height:29px;color:#536178;font-size:.7rem;font-weight:700;cursor:pointer}
+#recruitModal .rf-checkline span{color:#94A3B8;font-size:.6875rem;font-weight:600}
 #recruitModal .rf-inline-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px}
-#recruitModal .rf-inline-inputs label{display:grid;gap:3px;color:#64748B;font-size:.64rem;font-weight:700}
-#recruitModal .rf-advanced{padding:7px 9px;border:1px solid #DCE3EC;border-top:0;background:#FBFCFE;color:#64748B;font-size:.68rem;font-weight:750}
+#recruitModal .rf-inline-inputs label{display:grid;gap:3px;color:#64748B;font-size:.6875rem;font-weight:600}
+#recruitModal .rf-advanced{padding:7px 9px;border:1px solid #DCE3EC;border-top:0;background:#FBFCFE;color:#64748B;font-size:.6875rem;font-weight:700}
 #recruitModal>.modal-box>.modal-footer{display:flex}
 /* 승인 시안의 중앙 편집기 수치를 그대로 사용한다. */
 #recruitModal .rf-compact-main{display:flex;min-width:0;min-height:0;flex:1;overflow:hidden}
 #recruitModal .rf-compact-main .editor{display:flex;min-width:0;min-height:0;flex:1;flex-direction:column}
 #recruitModal .rf-compact-main .editor-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 22px 14px;border-bottom:1px solid #DCE3EC}
-#recruitModal .rf-compact-main .editor-head h2{margin:0;font-size:19px;letter-spacing:-.04em}
+#recruitModal .rf-compact-main .editor-head h2{margin:0;font-size:19px;letter-spacing:0}
 #recruitModal .rf-compact-main .editor-head p{margin:3px 0 0;color:#7F8A9B;font-size:11px}
 #recruitModal .startup-setting-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 22px;border-bottom:1px solid #DCE3EC;background:#FFF9E8;flex:none}
-#recruitModal .startup-setting-bar strong{display:block;color:#92400E;font-size:12px;font-weight:900}
+#recruitModal .startup-setting-bar strong{display:block;color:#92400E;font-size:12px;font-weight:700}
 #recruitModal .title-control-bar{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:10px;padding:0 0 12px;border-bottom:0;background:#fff}
-#recruitModal .title-control-label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;min-width:0;color:#45536A;font-size:11px;font-weight:850}
-#recruitModal .title-control-label input{min-width:0;width:100%;height:26px;padding:0 9px;border:1px solid #D5DDE8;border-radius:6px;background:#fff;color:#172033;font-size:12px;font-weight:750}
+#recruitModal .title-control-label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;min-width:0;color:#45536A;font-size:11px;font-weight:700}
+#recruitModal .title-control-label input{min-width:0;width:100%;height:26px;padding:0 9px;border:1px solid #D5DDE8;border-radius:6px;background:#fff;color:#172033;font-size:12px;font-weight:700}
 #recruitModal .rf-compact-main #editorScroller{flex:1;min-height:0;overflow-y:auto;padding:0 22px 20px;background:#fff}
 #recruitModal .rf-compact-main .section{padding:17px 0 20px;border-bottom:1px solid #DCE3EC;background:transparent}
 #recruitModal .rf-compact-main .rf-public-settings{padding-top:14px}
 #recruitModal .rf-compact-main .section:last-of-type{border-bottom:0}
 #recruitModal .rf-compact-main .section-heading{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:10px}
-#recruitModal .rf-compact-main .section-heading h3{margin:0;color:#172033;font-size:14px;letter-spacing:-.025em}
-#recruitModal .section-hint{color:#7F8A9B;font-size:10px}.section-count{color:#0066cc;font-size:10px;font-weight:850}
+#recruitModal .rf-compact-main .section-heading h3{margin:0;color:#172033;font-size:14px;letter-spacing:0}
+#recruitModal .section-hint{color:#7F8A9B;font-size:11px}.section-count{color:#0066cc;font-size:11px;font-weight:700}
 #recruitModal .rf-order-deleted{margin-left:8px}
 /* 공고 창 시안 3차(결정 275) — 체험단 종류 탭 · 리뷰오더 고유 항목 · 리뷰오더와 맞춰지는 항목(파란 상자 · 양방향) · 리뷰웹에서만 정하는 값 */
 #recruitModal .rf-compact-main .rf-kind-tabs{display:grid;grid-template-columns:1fr 1fr;margin-top:14px;border:1px solid #DCE3EC;border-radius:8px;overflow:hidden}
-#recruitModal .rf-compact-main .rf-kind-tabs span{padding:8px;text-align:center;font-size:12px;font-weight:850;color:#617087;background:#fff}
+#recruitModal .rf-compact-main .rf-kind-tabs span{padding:8px;text-align:center;font-size:12px;font-weight:700;color:#617087;background:#fff}
 #recruitModal .rf-compact-main .rf-kind-tabs span.on{background:#007aff;color:#fff}
 #recruitModal .rf-compact-main .rf-sync-box{margin-top:14px;padding:12px;border:1px solid #BFD4F6;border-radius:10px;background:#F2F7FF}
 #recruitModal .rf-compact-main .rf-sync-box .section-heading{margin-bottom:6px}
-#recruitModal .rf-compact-main .rf-sync-badge{padding:3px 7px;border-radius:999px;background:#E8F7EF;color:#11744A;font-size:9.5px;font-weight:850;white-space:nowrap}
+#recruitModal .rf-compact-main .rf-sync-badge{padding:3px 7px;border-radius:999px;background:#E8F7EF;color:#11744A;font-size:11px;font-weight:700;white-space:nowrap}
 #recruitModal .rf-compact-main .rf-order-linkbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:0 0 10px;font-size:11px;color:#45536A}
 #recruitModal .rf-compact-main .rf-order-linkbar b{color:#172033}
-#recruitModal .rf-compact-main .rf-order-linkbar .rf-linkstate{font-weight:850;color:#0066cc}
+#recruitModal .rf-compact-main .rf-order-linkbar .rf-linkstate{font-weight:700;color:#0066cc}
 #recruitModal .rf-compact-main .rf-order-linkbar .rf-linkstate.off{color:#8A5A00}
 #recruitModal .rf-compact-main .rf-order-linkbar small{color:#7F8A9B}
 #recruitModal .rf-compact-main .rf-sync-sub{margin-top:10px;border:1px solid #DCE3EC;border-radius:8px;overflow:hidden;background:#fff}#recruitModal .rf-compact-main .rf-sync-sub.calendar-open{overflow:visible}
 #recruitModal .rf-compact-main .rf-sync-sub:first-of-type{margin-top:0}
-#recruitModal .rf-compact-main .rf-sync-subhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;background:#F5F7FA;color:#45536A;font-size:10.5px;font-weight:850}
+#recruitModal .rf-compact-main .rf-sync-subhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;background:#F5F7FA;color:#45536A;font-size:11px;font-weight:700}
 #recruitModal .rf-compact-main .rf-sync-sub .row-form,#recruitModal .rf-compact-main .rf-sync-sub .product-editor{border:0;border-radius:0}
 #recruitModal .rf-compact-main .rf-sync-box[data-linked="1"] .form-row:not(.rf-local):not(.thumb-guide-row):not(#rf_workboard_display_name_row){grid-template-columns:minmax(112px,25%) minmax(0,1fr) auto}
-#recruitModal .rf-compact-main .rf-sync-box[data-linked="1"] .form-row:not(.rf-local):not(.thumb-guide-row):not(#rf_workboard_display_name_row)::after{content:'양방향';align-self:center;margin:0 10px 0 4px;padding:3px 7px;border-radius:999px;background:#E8F7EF;color:#11744A;font-size:9.5px;font-weight:850;white-space:nowrap}
+#recruitModal .rf-compact-main .rf-sync-box[data-linked="1"] .form-row:not(.rf-local):not(.thumb-guide-row):not(#rf_workboard_display_name_row)::after{content:'양방향';align-self:center;margin:0 10px 0 4px;padding:3px 7px;border-radius:999px;background:#E8F7EF;color:#11744A;font-size:11px;font-weight:700;white-space:nowrap}
 #recruitModal .rf-compact-main .rf-order-own .form-row.rf-readonly .form-control{opacity:.75}
-#recruitModal .rf-compact-main .rf-order-own .rf-readonly-note{color:#7F8A9B;font-size:10px}
+#recruitModal .rf-compact-main .rf-order-own .rf-readonly-note{color:#7F8A9B;font-size:11px}
 #recruitModal .rf-compact-main .row-form{border:1px solid #DCE3EC;border-radius:8px;overflow:hidden;background:#fff}#recruitModal .rf-compact-main .row-form.calendar-open{overflow:visible}
 #recruitModal .rf-compact-main .form-row{display:grid;grid-template-columns:minmax(112px,25%) minmax(0,75%);min-height:37px;border:0;border-top:1px solid #DCE3EC;border-radius:0;background:#fff}
 /* ★★ 위 display:grid 는 브라우저 기본 규칙 [hidden]{display:none} 을 **항상 이긴다**(작성자
@@ -1119,73 +1119,73 @@
    이미 두 번 밟은 함정). 뒤 선택자는 legacy 레이아웃용 폴백이다. */
 #recruitModal .rf-compact-main .form-row[hidden],#recruitModal .form-row[hidden]{display:none}
 #recruitModal .rf-compact-main .form-row:first-child{border-top:0}
-#recruitModal .rf-compact-main .form-label{display:flex;align-items:center;gap:6px;padding:6px 12px;background:#FBFCFE;color:#45536A;font-size:11px;font-weight:850}
-#recruitModal .rf-compact-main .form-label small{color:#94A3B8;font-weight:650}.required{color:#E15241;font-style:normal}
+#recruitModal .rf-compact-main .form-label{display:flex;align-items:center;gap:6px;padding:6px 12px;background:#FBFCFE;color:#45536A;font-size:11px;font-weight:700}
+#recruitModal .rf-compact-main .form-label small{color:#94A3B8;font-weight:600}.required{color:#E15241;font-style:normal}
 #recruitModal .rf-compact-main .form-control{display:flex;align-items:center;min-width:0;padding:4px 8px;gap:6px}
 #recruitModal .rf-compact-main .form-control>input:not([type=checkbox]),#recruitModal .rf-compact-main .form-control>textarea{min-width:0;width:100%;height:26px;padding:0 8px;border:1px solid #D5DDE8;border-radius:6px;background:#fff;color:#172033;font-size:11px}
 #recruitModal .rf-compact-main .form-control>textarea{height:58px;padding:7px 8px;line-height:1.4;resize:vertical}
 #recruitModal .rf-compact-main .form-row.tall{min-height:70px}.rf-compact-main .form-row.tall .form-label{align-items:flex-start;padding-top:12px}.rf-compact-main .form-row.tall .form-control{align-items:stretch}
 #recruitModal .rf-compact-main .choice-set,#recruitModal .rf-compact-main .square-toggle{display:flex;flex-wrap:wrap;gap:4px}
-#recruitModal .rf-compact-main .choice,#recruitModal .rf-compact-main .square-toggle button{min-height:26px;padding:4px 8px;border:1px solid #D6DEE9;border-radius:5px;background:#fff;color:#617087;font-size:10px;font-weight:850;line-height:1;transition:transform .18s cubic-bezier(.16,1,.3,1),border-color .18s cubic-bezier(.16,1,.3,1),background-color .18s cubic-bezier(.16,1,.3,1),box-shadow .18s cubic-bezier(.16,1,.3,1)}
+#recruitModal .rf-compact-main .choice,#recruitModal .rf-compact-main .square-toggle button{min-height:26px;padding:4px 8px;border:1px solid #D6DEE9;border-radius:5px;background:#fff;color:#617087;font-size:11px;font-weight:700;line-height:1;transition:transform .18s cubic-bezier(.16,1,.3,1),border-color .18s cubic-bezier(.16,1,.3,1),background-color .18s cubic-bezier(.16,1,.3,1),box-shadow .18s cubic-bezier(.16,1,.3,1)}
 #recruitModal .rf-compact-main .choice.active,#recruitModal .rf-compact-main .choice.selected,#recruitModal .rf-compact-main .square-toggle button.on,#recruitModal .rf-compact-main .square-toggle button.active{border-color:#007aff;background:#007aff;color:#fff;box-shadow:none}
 #recruitModal .rf-compact-main .repurchase-control{flex-wrap:wrap}
-#recruitModal .rf-compact-main .rf-multi-limit{display:inline-flex;align-items:center;gap:4px;margin-left:auto;color:#536178;font-size:10px;font-weight:800;white-space:nowrap}
+#recruitModal .rf-compact-main .rf-multi-limit{display:inline-flex;align-items:center;gap:4px;margin-left:auto;color:#536178;font-size:11px;font-weight:700;white-space:nowrap}
 #recruitModal .rf-compact-main .rf-multi-limit[hidden]{display:none}
-#recruitModal .rf-compact-main .rf-multi-limit input{width:54px;height:26px;padding:0 6px;border:1px solid #C9D6E8;border-radius:6px;background:#fff;color:#172033;font-size:11px;font-weight:800;text-align:right}
+#recruitModal .rf-compact-main .rf-multi-limit input{width:54px;height:26px;padding:0 6px;border:1px solid #C9D6E8;border-radius:6px;background:#fff;color:#172033;font-size:11px;font-weight:700;text-align:right}
 #recruitModal .rf-compact-main .rf-multi-limit input:focus{border-color:#80bdff;outline:0;box-shadow:0 0 0 2px rgba(0,122,255,.12)}
-#recruitModal .rf-compact-main .repurchase-custom{display:inline-flex;align-items:center;gap:4px;color:#617087;font-size:10px;font-weight:800}
+#recruitModal .rf-compact-main .repurchase-custom{display:inline-flex;align-items:center;gap:4px;color:#617087;font-size:11px;font-weight:700}
 #recruitModal .rf-compact-main .repurchase-custom[hidden]{display:none}
 #recruitModal .rf-compact-main .repurchase-custom input{width:64px;height:26px;padding:0 7px;border:1px solid #D5DDE8;border-radius:6px;color:#172033;font-size:11px;text-align:right}
 #recruitModal .rf-compact-main .repurchase-custom input:focus{border-color:#80bdff;outline:0;box-shadow:0 0 0 2px rgba(0,122,255,.12)}
-#recruitModal .rf-compact-main .repurchase-help{flex:1 0 100%;margin:0;color:#7A879A;font-size:9px;font-weight:650;line-height:1.35}
+#recruitModal .rf-compact-main .repurchase-help{flex:1 0 100%;margin:0;color:#7A879A;font-size:11px;font-weight:600;line-height:1.35}
 #recruitModal .rf-compact-main .repurchase-help.is-error{color:#DC2626}
 #recruitModal .rf-compact-main .channel-custom-field{display:grid;grid-template-columns:auto minmax(150px,1fr);align-items:center;gap:5px 7px;width:100%;margin-top:5px;padding:5px 7px;border:1px solid #B9D2FB;border-radius:6px;background:#F5F9FF}
 #recruitModal .rf-compact-main .channel-custom-field[hidden]{display:none}
 #recruitModal .rf-compact-main .rf-chat-url-field{flex:1 1 220px;min-width:180px}
 #recruitModal .rf-compact-main .rf-chat-url-field[hidden]{display:none}
-#recruitModal .rf-compact-main .rf-chat-url-field input{width:100%;height:26px;padding:0 8px;border:1px solid #D5DDE8;border-radius:6px;background:#fff;color:#172033;font-size:11px;font-weight:700;outline:none}
+#recruitModal .rf-compact-main .rf-chat-url-field input{width:100%;height:26px;padding:0 8px;border:1px solid #D5DDE8;border-radius:6px;background:#fff;color:#172033;font-size:11px;font-weight:600;outline:none}
 #recruitModal .rf-compact-main .rf-chat-url-field input::placeholder{color:#9AA7B8;font-weight:600}
 #recruitModal .rf-compact-main .rf-chat-url-field input:focus{border-color:#80bdff;box-shadow:0 0 0 2px rgba(0,122,255,.12)}
 #recruitModal .rf-compact-main .date-control{position:relative;display:block;width:178px}
 #recruitModal .rf-compact-main .date-control>input{position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none}
 #recruitModal .rf-compact-main .date-control>button{display:flex;align-items:center;width:100%;height:26px;padding:0 7px;border:1px solid #D5DDE8;border-radius:6px;background:#fff;color:#172033;cursor:pointer;font-family:inherit}
 #recruitModal .rf-compact-main .date-control>button:focus-visible{outline:2px solid #93C5FD;outline-offset:1px}
-#recruitModal .rf-compact-main #rf_start_date_text{flex:1;text-align:left;font-size:11px;font-weight:750;letter-spacing:.01em}
-#recruitModal .rf-compact-main .date-control>button #rf_start_day{margin-left:3px;color:#617087;font-size:10px;font-weight:750}
+#recruitModal .rf-compact-main #rf_start_date_text{flex:1;text-align:left;font-size:11px;font-weight:700;letter-spacing:0}
+#recruitModal .rf-compact-main .date-control>button #rf_start_day{margin-left:3px;color:#617087;font-size:11px;font-weight:700}
 #recruitModal .rf-compact-main .date-control>button i{margin-left:6px;color:#44536A;font-size:12px}
 #recruitModal .rf-compact-main .rf-start-calendar{position:absolute;z-index:40;top:calc(100% + 5px);left:0;width:222px;padding:10px;border:1px solid #DCE3EC;border-radius:7px;background:#fff;box-shadow:0 8px 18px rgba(15,23,42,.12)}
 #recruitModal .rf-compact-main .rf-start-calendar[hidden]{display:none}
-#recruitModal .rf-compact-main .rf-cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;color:#172033;font-size:10px;font-weight:850}
-#recruitModal .rf-compact-main .rf-cal-head button{width:20px;height:20px;padding:0;border:0;border-radius:4px;background:transparent;color:#53637A;cursor:pointer;font:700 15px/1 inherit}
+#recruitModal .rf-compact-main .rf-cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;color:#172033;font-size:11px;font-weight:700}
+#recruitModal .rf-compact-main .rf-cal-head button{width:20px;height:20px;padding:0;border:0;border-radius:4px;background:transparent;color:#53637A;cursor:pointer;font:600 15px/1 inherit}
 #recruitModal .rf-compact-main .rf-cal-head button:hover{background:#EFF4FF;color:#0066cc}
 #recruitModal .rf-compact-main .rf-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
-#recruitModal .rf-compact-main .rf-cal-weekday{padding:3px 0;color:#94A3B8;font-size:9px;font-weight:800}
-#recruitModal .rf-compact-main .rf-cal-day{height:23px;padding:0;border:0;border-radius:4px;background:transparent;color:#53637A;cursor:pointer;font:700 10px/1 inherit}
+#recruitModal .rf-compact-main .rf-cal-weekday{padding:3px 0;color:#94A3B8;font-size:11px;font-weight:700}
+#recruitModal .rf-compact-main .rf-cal-day{height:23px;padding:0;border:0;border-radius:4px;background:transparent;color:#53637A;cursor:pointer;font:600 11px/1 inherit}
 #recruitModal .rf-compact-main .rf-cal-day:hover{background:#EFF4FF;color:#0066cc}
 #recruitModal .rf-compact-main .rf-cal-day.is-selected{background:#007aff;color:#fff}
-#recruitModal .rf-compact-main .channel-custom-label{color:#0066cc;font-size:10px;font-weight:850;white-space:nowrap}
-#recruitModal .rf-compact-main .channel-custom-field input{min-width:0;width:100%;height:25px;padding:0 7px;border:1px solid #C9DCF9;border-radius:5px;background:#fff;color:#172033;font-size:11px;font-weight:750}
-#recruitModal .rf-compact-main .channel-custom-hint{grid-column:1 / -1;color:#60738F;font-size:9px;font-weight:650;line-height:1.3}
-#recruitModal .rf-compact-main .linked-reference{display:flex;align-items:center;min-height:26px;width:100%;padding:0 8px;border:1px solid #D5DDE8;border-radius:6px;background:#F7F9FC;color:#536178;font-size:10px;font-weight:750}.rf-compact-main .linked-reference:before{margin-right:6px;color:#0066cc;content:'연결됨'}
-#recruitModal .rf-compact-main .tag{padding:3px 5px;border-radius:4px;background:#EFF3F8;color:#59677D;font-size:9px;font-weight:850;white-space:nowrap}.rf-compact-main .tag.public{background:#EDF4FF;color:#0066cc}
-#recruitModal .rf-compact-main .switch-button{position:relative;flex:0 0 32px;width:32px;height:19px;padding:0;border:0;border-radius:99px;background:#CBD5E1;cursor:pointer;transition:background-color .18s cubic-bezier(.16,1,.3,1)}#recruitModal .rf-compact-main .switch-button>span{position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(15,23,42,.22);transition:transform .18s cubic-bezier(.16,1,.3,1)}#recruitModal .rf-compact-main .switch-button.on{background:#007aff}#recruitModal .rf-compact-main .switch-button.on>span{transform:translateX(13px)}#recruitModal .rf-compact-main .form-control>strong{color:#617087;font-size:10px;font-weight:850}
+#recruitModal .rf-compact-main .channel-custom-label{color:#0066cc;font-size:11px;font-weight:700;white-space:nowrap}
+#recruitModal .rf-compact-main .channel-custom-field input{min-width:0;width:100%;height:25px;padding:0 7px;border:1px solid #C9DCF9;border-radius:5px;background:#fff;color:#172033;font-size:11px;font-weight:700}
+#recruitModal .rf-compact-main .channel-custom-hint{grid-column:1 / -1;color:#60738F;font-size:11px;font-weight:600;line-height:1.3}
+#recruitModal .rf-compact-main .linked-reference{display:flex;align-items:center;min-height:26px;width:100%;padding:0 8px;border:1px solid #D5DDE8;border-radius:6px;background:#F7F9FC;color:#536178;font-size:11px;font-weight:700}.rf-compact-main .linked-reference:before{margin-right:6px;color:#0066cc;content:'연결됨'}
+#recruitModal .rf-compact-main .tag{padding:3px 5px;border-radius:4px;background:#EFF3F8;color:#59677D;font-size:11px;font-weight:700;white-space:nowrap}.rf-compact-main .tag.public{background:#EDF4FF;color:#0066cc}
+#recruitModal .rf-compact-main .switch-button{position:relative;flex:0 0 32px;width:32px;height:19px;padding:0;border:0;border-radius:99px;background:#CBD5E1;cursor:pointer;transition:background-color .18s cubic-bezier(.16,1,.3,1)}#recruitModal .rf-compact-main .switch-button>span{position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(15,23,42,.22);transition:transform .18s cubic-bezier(.16,1,.3,1)}#recruitModal .rf-compact-main .switch-button.on{background:#007aff}#recruitModal .rf-compact-main .switch-button.on>span{transform:translateX(13px)}#recruitModal .rf-compact-main .form-control>strong{color:#617087;font-size:11px;font-weight:700}
 #recruitModal .rf-compact-main .time-range{display:grid;grid-template-columns:1fr auto 1fr;width:100%;gap:0;position:relative}.rf-compact-main .time-field{min-width:0;width:100%;height:26px;padding:0 8px;border:1px solid #D5DDE8;background:#fff;color:#172033;font-size:11px;text-align:left}.rf-compact-main .time-field:first-child{border-radius:6px 0 0 6px}.rf-compact-main .time-field:last-of-type{border-left:0;border-radius:0 6px 6px 0}.rf-compact-main .time-range-separator{display:grid;place-items:center;min-width:18px;border-top:1px solid #D5DDE8;border-bottom:1px solid #D5DDE8;background:#fff;color:#94A3B8;font-size:11px}
-#recruitModal .rf-compact-main .product-editor{margin-top:8px;border:1px solid #DCE3EC;border-radius:8px;overflow:hidden;background:#FBFCFE}.rf-compact-main .product-head{display:grid;grid-template-columns:minmax(0,2.25fr) minmax(92px,.88fr) minmax(44px,.45fr) minmax(40px,.4fr) 58px;gap:5px;align-items:center;padding:7px 9px;border-bottom:1px solid #DCE3EC;color:#94A3B8;font-size:9px;font-weight:850}.rf-compact-main .product-head span:nth-child(n+2){text-align:right}
-#recruitModal .rf-compact-main .rf-opt-row{margin:0;padding:5px 8px;border:0;border-bottom:1px solid #E9EEF5;background:#fff}.rf-compact-main .rf-opt-row .rform-input{height:26px;min-height:26px;font-size:10px}.rf-compact-main .rf-pmsw{margin:0}.rf-compact-main .rf-prod-head[data-pm=opt]{grid-template-columns:minmax(0,1.05fr) minmax(0,1.25fr) minmax(70px,.76fr) minmax(44px,.43fr) minmax(40px,.38fr) 58px}
-#recruitModal .rf-compact-main .badge-field{display:grid;gap:6px;width:100%}.rf-compact-main .badge-presets{display:flex;flex-wrap:wrap;gap:4px}.rf-compact-main .badge-presets button{min-height:24px;padding:3px 7px;border:1px solid #D8E0EB;border-radius:5px;background:#F8FAFC;color:#53637A;font-size:9px;font-weight:800;cursor:pointer;transition:background-color .16s cubic-bezier(.16,1,.3,1),border-color .16s cubic-bezier(.16,1,.3,1),color .16s cubic-bezier(.16,1,.3,1)}.rf-compact-main .badge-presets button:hover{border-color:#9EC0F8;background:#EDF4FF;color:#0066cc}.rf-compact-main .badge-presets button:focus-visible{outline:2px solid #93C5FD;outline-offset:1px}.rf-compact-main .badge-wrap{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-height:32px;width:100%;padding:4px 6px;border:1px solid #C9D6E8;border-radius:6px;background:#fff;transition:border-color .16s cubic-bezier(.16,1,.3,1),box-shadow .16s cubic-bezier(.16,1,.3,1)}.rf-compact-main .badge-wrap:focus-within{border-color:#80bdff;box-shadow:0 0 0 2px rgba(0,122,255,.12)}.rf-compact-main .badge-wrap input{flex:1;min-width:90px;height:20px;border:0!important;padding:0 3px!important;background:transparent!important}
-#recruitModal .rf-compact-main .product-link-button{display:grid;place-items:center;flex:0 0 auto;height:26px;padding:0 8px;white-space:nowrap;font-size:11px;font-weight:700;border:1px solid #D5DDE8;border-radius:6px;background:#fff;color:#0066cc;transition:border-color .16s ease,background-color .16s ease,box-shadow .16s ease,transform .16s ease}.rf-compact-main .thumb-product-link:hover{border-color:#007aff;background:#EFF6FF;box-shadow:0 1px 4px rgba(0,122,255,.2);transform:translateY(-1px)}.rf-compact-main .thumb-product-link:focus-visible{outline:2px solid #93C5FD;outline-offset:2px}.rf-compact-main .thumb-url-control input[type=file]{display:none}.rf-compact-main .thumb-guide-row .form-control{color:#7F8A9B;font-size:11px}
-#recruitModal .rf-compact-main .rf-thumb-preview-wrap{display:inline-flex;align-items:center;gap:4px;min-width:0;padding:2px 4px;border:1px solid #D5DDE8;border-radius:6px;background:#F8FAFC;color:#64748B;font-size:9px;font-weight:800}.rf-compact-main .rf-thumb-preview-wrap img{width:30px;height:30px;object-fit:cover;border-radius:4px;background:#fff}.rf-compact-main #rf_thumb_preview_state{display:block;line-height:1.15;text-align:center;white-space:pre-line}.rf-compact-main .rf-thumb-preview-wrap.is-error{border-color:#FCA5A5;background:#FEF2F2;color:#B91C1C}
-#recruitModal .rf-compact-main .rf-review-type-row .form-control{display:block}.rf-compact-main .review-type-buttons{width:100%}#recruitModal .rf-compact-main .mixed-review-composer{margin-top:7px;padding:7px;border:1px solid #DCE3EC;border-radius:6px;background:#F8FAFC}#recruitModal .rf-compact-main .mixed-review-card+.mixed-review-card{margin-top:7px;padding-top:7px;border-top:1px solid #E3E9F2}#recruitModal .rf-compact-main .mixed-review-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;color:#617087;font-size:10px}#recruitModal .rf-compact-main .mixed-review-heading strong{color:#172033}.rf-compact-main .mixed-review-total{color:#64748B;font-weight:800}.rf-compact-main .mixed-review-total.is-invalid{color:#DC2626}#recruitModal .rf-compact-main .mixed-review-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}#recruitModal .rf-compact-main .mixed-review-grid label{display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;gap:4px;color:#617087;font-size:9px;font-weight:800}.rf-compact-main .mixed-review-type-label{white-space:nowrap;text-align:left}.rf-compact-main .mixed-review-grid input{width:100%;height:24px;min-width:0;padding:0 5px;border:1px solid #D5DDE8;border-radius:5px;text-align:right;color:#172033;font-size:10px;appearance:textfield;-moz-appearance:textfield}.rf-compact-main .mixed-review-grid input::-webkit-outer-spin-button,.rf-compact-main .mixed-review-grid input::-webkit-inner-spin-button,.rf-compact-main .rf-opt-pay::-webkit-outer-spin-button,.rf-compact-main .rf-opt-pay::-webkit-inner-spin-button,.rf-compact-main .rf-opt-rt::-webkit-outer-spin-button,.rf-compact-main .rf-opt-rt::-webkit-inner-spin-button,.rf-compact-main .rf-opt-dl::-webkit-outer-spin-button,.rf-compact-main .rf-opt-dl::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}.rf-compact-main .rf-opt-pay,.rf-compact-main .rf-opt-rt,.rf-compact-main .rf-opt-dl{appearance:textfield;-moz-appearance:textfield}
+#recruitModal .rf-compact-main .product-editor{margin-top:8px;border:1px solid #DCE3EC;border-radius:8px;overflow:hidden;background:#FBFCFE}.rf-compact-main .product-head{display:grid;grid-template-columns:minmax(0,2.25fr) minmax(92px,.88fr) minmax(44px,.45fr) minmax(40px,.4fr) 58px;gap:5px;align-items:center;padding:7px 9px;border-bottom:1px solid #DCE3EC;color:#94A3B8;font-size:11px;font-weight:700}.rf-compact-main .product-head span:nth-child(n+2){text-align:right}
+#recruitModal .rf-compact-main .rf-opt-row{margin:0;padding:5px 8px;border:0;border-bottom:1px solid #E9EEF5;background:#fff}.rf-compact-main .rf-opt-row .rform-input{height:26px;min-height:26px;font-size:11px}.rf-compact-main .rf-pmsw{margin:0}.rf-compact-main .rf-prod-head[data-pm=opt]{grid-template-columns:minmax(0,1.05fr) minmax(0,1.25fr) minmax(70px,.76fr) minmax(44px,.43fr) minmax(40px,.38fr) 58px}
+#recruitModal .rf-compact-main .badge-field{display:grid;gap:6px;width:100%}.rf-compact-main .badge-presets{display:flex;flex-wrap:wrap;gap:4px}.rf-compact-main .badge-presets button{min-height:24px;padding:3px 7px;border:1px solid #D8E0EB;border-radius:5px;background:#F8FAFC;color:#53637A;font-size:11px;font-weight:700;cursor:pointer;transition:background-color .16s cubic-bezier(.16,1,.3,1),border-color .16s cubic-bezier(.16,1,.3,1),color .16s cubic-bezier(.16,1,.3,1)}.rf-compact-main .badge-presets button:hover{border-color:#9EC0F8;background:#EDF4FF;color:#0066cc}.rf-compact-main .badge-presets button:focus-visible{outline:2px solid #93C5FD;outline-offset:1px}.rf-compact-main .badge-wrap{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-height:32px;width:100%;padding:4px 6px;border:1px solid #C9D6E8;border-radius:6px;background:#fff;transition:border-color .16s cubic-bezier(.16,1,.3,1),box-shadow .16s cubic-bezier(.16,1,.3,1)}.rf-compact-main .badge-wrap:focus-within{border-color:#80bdff;box-shadow:0 0 0 2px rgba(0,122,255,.12)}.rf-compact-main .badge-wrap input{flex:1;min-width:90px;height:20px;border:0!important;padding:0 3px!important;background:transparent!important}
+#recruitModal .rf-compact-main .product-link-button{display:grid;place-items:center;flex:0 0 auto;height:26px;padding:0 8px;white-space:nowrap;font-size:11px;font-weight:600;border:1px solid #D5DDE8;border-radius:6px;background:#fff;color:#0066cc;transition:border-color .16s ease,background-color .16s ease,box-shadow .16s ease,transform .16s ease}.rf-compact-main .thumb-product-link:hover{border-color:#007aff;background:#EFF6FF;box-shadow:0 1px 4px rgba(0,122,255,.2);transform:translateY(-1px)}.rf-compact-main .thumb-product-link:focus-visible{outline:2px solid #93C5FD;outline-offset:2px}.rf-compact-main .thumb-url-control input[type=file]{display:none}.rf-compact-main .thumb-guide-row .form-control{color:#7F8A9B;font-size:11px}
+#recruitModal .rf-compact-main .rf-thumb-preview-wrap{display:inline-flex;align-items:center;gap:4px;min-width:0;padding:2px 4px;border:1px solid #D5DDE8;border-radius:6px;background:#F8FAFC;color:#64748B;font-size:11px;font-weight:700}.rf-compact-main .rf-thumb-preview-wrap img{width:30px;height:30px;object-fit:cover;border-radius:4px;background:#fff}.rf-compact-main #rf_thumb_preview_state{display:block;line-height:1.15;text-align:center;white-space:pre-line}.rf-compact-main .rf-thumb-preview-wrap.is-error{border-color:#FCA5A5;background:#FEF2F2;color:#B91C1C}
+#recruitModal .rf-compact-main .rf-review-type-row .form-control{display:block}.rf-compact-main .review-type-buttons{width:100%}#recruitModal .rf-compact-main .mixed-review-composer{margin-top:7px;padding:7px;border:1px solid #DCE3EC;border-radius:6px;background:#F8FAFC}#recruitModal .rf-compact-main .mixed-review-card+.mixed-review-card{margin-top:7px;padding-top:7px;border-top:1px solid #E3E9F2}#recruitModal .rf-compact-main .mixed-review-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;color:#617087;font-size:11px}#recruitModal .rf-compact-main .mixed-review-heading strong{color:#172033}.rf-compact-main .mixed-review-total{color:#64748B;font-weight:700}.rf-compact-main .mixed-review-total.is-invalid{color:#DC2626}#recruitModal .rf-compact-main .mixed-review-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}#recruitModal .rf-compact-main .mixed-review-grid label{display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;gap:4px;color:#617087;font-size:11px;font-weight:700}.rf-compact-main .mixed-review-type-label{white-space:nowrap;text-align:left}.rf-compact-main .mixed-review-grid input{width:100%;height:24px;min-width:0;padding:0 5px;border:1px solid #D5DDE8;border-radius:5px;text-align:right;color:#172033;font-size:11px;appearance:textfield;-moz-appearance:textfield}.rf-compact-main .mixed-review-grid input::-webkit-outer-spin-button,.rf-compact-main .mixed-review-grid input::-webkit-inner-spin-button,.rf-compact-main .rf-opt-pay::-webkit-outer-spin-button,.rf-compact-main .rf-opt-pay::-webkit-inner-spin-button,.rf-compact-main .rf-opt-rt::-webkit-outer-spin-button,.rf-compact-main .rf-opt-rt::-webkit-inner-spin-button,.rf-compact-main .rf-opt-dl::-webkit-outer-spin-button,.rf-compact-main .rf-opt-dl::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}.rf-compact-main .rf-opt-pay,.rf-compact-main .rf-opt-rt,.rf-compact-main .rf-opt-dl{appearance:textfield;-moz-appearance:textfield}
 #recruitModal .rf-compact-main .product-main-url{border-top:1px solid #DCE3EC;background:#FBFCFE}.rf-compact-main .product-main-url .form-label{background:#F5F7FA}.rf-compact-main .product-main-url .form-control{gap:6px}.rf-compact-main .product-main-url input{min-width:0;flex:1}.rf-compact-main .rbadge-chip.automatic{border-color:#B9D2FB!important;background:#EDF4FF!important;color:#0066cc!important}
-#recruitModal .rf-compact-main .work-compose{display:grid;grid-template-columns:minmax(220px,1fr) 128px;gap:6px;align-items:stretch;width:100%}.rf-compact-main .work-compose textarea,#recruitModal .rf-compact-main #rf_wd_inflow,#recruitModal .rf-compact-main #rf_wd_review,#recruitModal .rf-compact-main #rf_wd_notes{width:100%;min-width:220px;height:58px!important}.rf-compact-main .work-image-strip{justify-self:end;width:128px!important;height:58px;min-width:0;min-height:58px;border:1px dashed #C9D6E8;border-radius:6px;background:#FBFCFE}.rf-compact-main .advanced{margin-top:8px;border:1px solid #DCE3EC;border-radius:8px;background:#FBFCFE}.rf-compact-main .advanced summary{padding:9px 11px;color:#58667D;font-size:10px;font-weight:850;cursor:pointer}
+#recruitModal .rf-compact-main .work-compose{display:grid;grid-template-columns:minmax(220px,1fr) 128px;gap:6px;align-items:stretch;width:100%}.rf-compact-main .work-compose textarea,#recruitModal .rf-compact-main #rf_wd_inflow,#recruitModal .rf-compact-main #rf_wd_review,#recruitModal .rf-compact-main #rf_wd_notes{width:100%;min-width:220px;height:58px!important}.rf-compact-main .work-image-strip{justify-self:end;width:128px!important;height:58px;min-width:0;min-height:58px;border:1px dashed #C9D6E8;border-radius:6px;background:#FBFCFE}.rf-compact-main .advanced{margin-top:8px;border:1px solid #DCE3EC;border-radius:8px;background:#FBFCFE}.rf-compact-main .advanced summary{padding:9px 11px;color:#58667D;font-size:11px;font-weight:700;cursor:pointer}
 #recruitModal .rf-compact-main .carry-strategy{gap:4px}.rf-compact-main .carry-strategy button{white-space:nowrap}
 #recruitModal .rf-compact-main .ig-strip{height:58px!important;min-height:58px!important;padding:4px}
-#recruitModal .rf-compact-main .footer{display:none}.rf-compact-main .footer-copy{min-width:0;flex:1;color:#7F8A9B;font-size:10px}.rf-compact-main .footer>div{display:flex;flex:0 0 auto;flex-wrap:nowrap;gap:6px;white-space:nowrap}.rf-compact-main .btn{min-height:29px;padding:6px 10px;border:1px solid #D5DDE8;border-radius:6px;background:#fff;color:#526078;font-size:10px;font-weight:850}.rf-compact-main .footer .rf-savebtn{min-height:29px;padding:6px 10px;border-color:#007aff;background:#007aff;color:#fff;font-size:10px}
+#recruitModal .rf-compact-main .footer{display:none}.rf-compact-main .footer-copy{min-width:0;flex:1;color:#7F8A9B;font-size:11px}.rf-compact-main .footer>div{display:flex;flex:0 0 auto;flex-wrap:nowrap;gap:6px;white-space:nowrap}.rf-compact-main .btn{min-height:29px;padding:6px 10px;border:1px solid #D5DDE8;border-radius:6px;background:#fff;color:#526078;font-size:11px;font-weight:700}.rf-compact-main .footer .rf-savebtn{min-height:29px;padding:6px 10px;border-color:#007aff;background:#007aff;color:#fff;font-size:11px}
 #recruitModal #rf_linked_campaign,#recruitModal #rf_linked_tab,#recruitModal #rf_delivery_type{display:none}
 #recruitModal .rf-dvmix{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 #recruitModal .rf-dvmix label{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--t2,#64748b)}
 #recruitModal .rf-dvmix input{width:82px}
-#recruitModal .rf-dvmix-state{font-size:11.5px;font-weight:700;color:var(--t2,#64748b)}
+#recruitModal .rf-dvmix-state{font-size:11.5px;font-weight:600;color:var(--t2,#64748b)}
 #recruitModal .rf-dvmix-state.bad{color:#dc2626}
 #recruitModal .rf-dvmix-state.ok{color:#16a34a}
 #recruitModal #rf_blog_fast_bonus_row .form-control{display:block}
@@ -1205,11 +1205,11 @@
 #recruitModal .rf-bfb-row button{border:0;background:transparent;color:var(--t3,#94a3b8);cursor:pointer;font-size:14px;line-height:1;padding:4px 6px}
 #recruitModal .rf-bfb-row button:hover{color:#dc2626}
 #recruitModal .rf-bfb-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-#recruitModal .rf-bfb-err{font-size:11.5px;font-weight:700;color:#dc2626;margin-top:4px}
+#recruitModal .rf-bfb-err{font-size:11.5px;font-weight:600;color:#dc2626;margin-top:4px}
 #recruitModal .rf-dvrecall{display:flex;gap:8px;flex-wrap:wrap}
 #recruitModal .rf-dvrecall input{flex:1 1 180px;min-width:0}
 #recruitModal .rf-delivery-toggle{display:flex;flex-wrap:wrap;gap:4px}
-#recruitModal .rf-delivery-toggle button{min-height:26px;padding:4px 8px;border:1px solid #D5DEE9;border-radius:5px;background:#fff;color:#5D6B80;font:inherit;font-size:.67rem;font-weight:800;line-height:1;cursor:pointer;transition:background-color .16s cubic-bezier(.16,1,.3,1),border-color .16s cubic-bezier(.16,1,.3,1),color .16s cubic-bezier(.16,1,.3,1),transform .16s cubic-bezier(.16,1,.3,1)}
+#recruitModal .rf-delivery-toggle button{min-height:26px;padding:4px 8px;border:1px solid #D5DEE9;border-radius:5px;background:#fff;color:#5D6B80;font:inherit;font-size:.6875rem;font-weight:700;line-height:1;cursor:pointer;transition:background-color .16s cubic-bezier(.16,1,.3,1),border-color .16s cubic-bezier(.16,1,.3,1),color .16s cubic-bezier(.16,1,.3,1),transform .16s cubic-bezier(.16,1,.3,1)}
 #recruitModal .rf-delivery-toggle button:hover{border-color:#AAC5F5;transform:translateY(-1px)}
 #recruitModal .rf-delivery-toggle button.on{border-color:#B9D2FB;background:#EDF4FF;color:#0066cc}
 #recruitModal .rf-parity-time-row .rf-time-control{display:flex;align-items:center;gap:6px;width:100%}
@@ -1217,7 +1217,7 @@
 #recruitModal .rf-parity-time-row .rform-label{display:none}
 #recruitModal .rf-parity-date-control{display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px}
 #recruitModal .rf-parity-date-control input{min-width:0;flex:1;border:0!important;background:transparent!important;cursor:pointer}
-#recruitModal .rf-parity-date-control span{flex:none;color:#0066cc;font-size:.65rem;font-weight:850}
+#recruitModal .rf-parity-date-control span{flex:none;color:#0066cc;font-size:.6875rem;font-weight:700}
 /* ══ 선택 단위(옵션 / 옵션 없는 상품)별 유입가이드 · 상품 그룹 옵션 유무 (migration 134) ══
    복합 작업(상품A 옵션2 + 상품B 옵션없음)의 참여 선택지는 3가지이고 가이드유입이면 각각
    다른 유입가이드를 봐야 한다 — 행 아래 **항상 보이는 안내줄**을 눌러 그 선택지 전용 가이드를
@@ -1227,7 +1227,7 @@
    결제금액·옵션인원·일건수 칸도 함께 줄여 상품명·URL 칸에 여유를 더 준다. */
 #recruitModal .rf-opt-acts{display:flex;align-items:center;justify-content:flex-end;gap:2px;min-width:0}
 #recruitModal .rf-opt-row .btn-icon-sm{width:22px;height:22px;min-width:22px;flex:none;border:1px solid transparent;
-  border-radius:6px;background:transparent;font-size:.68rem;line-height:1}
+  border-radius:6px;background:transparent;font-size:.6875rem;line-height:1}
 #recruitModal .rf-opt-row .btn-icon-sm:hover{background:rgba(15,23,42,.06);border-color:#D5DEE9}
 #recruitModal .rf-pm-opt .rf-prod-head[data-pm="opt"],#recruitModal .rf-pm-opt .rf-opt-row{grid-template-columns:18px minmax(0,1.18fr) minmax(0,1fr) .64fr .46fr .46fr 26px}
 /* ★ 옵션 없는 작업(none) 모드에는 선택지 전용 가이드가 없다 — 그 모드는 옵션 원장을 만들지
@@ -1251,15 +1251,15 @@
 #recruitModal .rf-unit>.rf-mx{display:none}
 #recruitModal .rf-mx-on .rf-unit.mx-on>.rf-mx{display:block;padding:9px 11px 10px;border-top:1px solid #E9EEF5;background:#FBFCFE}
 #recruitModal .rf-mx-h{display:flex;align-items:center;gap:8px;margin-bottom:7px}
-#recruitModal .rf-mx-ttl{font-size:.72rem;font-weight:900;color:#172033}
-#recruitModal .rf-mx-base{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.66rem;font-weight:800;color:#617087}
-#recruitModal .rf-mx-auto{flex:none;border:1px solid #DCE3EC;background:#fff;border-radius:6px;padding:4px 9px;font-size:.66rem;font-weight:800;color:#334155;cursor:pointer;font-family:inherit}
+#recruitModal .rf-mx-ttl{font-size:.72rem;font-weight:700;color:#172033}
+#recruitModal .rf-mx-base{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.6875rem;font-weight:700;color:#617087}
+#recruitModal .rf-mx-auto{flex:none;border:1px solid #DCE3EC;background:#fff;border-radius:6px;padding:4px 9px;font-size:.6875rem;font-weight:700;color:#334155;cursor:pointer;font-family:inherit}
 #recruitModal .rf-mx-auto:hover{border-color:#B9C6DC;background:#F8FAFD}
 #recruitModal .rf-mx-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
-#recruitModal .rf-mx-grid label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px;font-size:.64rem;font-weight:800;color:#617087}
-#recruitModal .rf-mx-grid input{width:100%;min-width:0;height:26px;padding:0 6px;border:1px solid #D5DDE8;border-radius:5px;text-align:right;font-size:.72rem;font-weight:700;color:#172033;font-family:inherit;appearance:textfield;-moz-appearance:textfield}
+#recruitModal .rf-mx-grid label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px;font-size:.6875rem;font-weight:700;color:#617087}
+#recruitModal .rf-mx-grid input{width:100%;min-width:0;height:26px;padding:0 6px;border:1px solid #D5DDE8;border-radius:5px;text-align:right;font-size:.72rem;font-weight:600;color:#172033;font-family:inherit;appearance:textfield;-moz-appearance:textfield}
 #recruitModal .rf-mx-grid input::-webkit-outer-spin-button,#recruitModal .rf-mx-grid input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
-#recruitModal .rf-mx-bal{margin-top:7px;border-radius:6px;padding:5px 8px;font-size:.66rem;font-weight:800;border:1px solid transparent}
+#recruitModal .rf-mx-bal{margin-top:7px;border-radius:6px;padding:5px 8px;font-size:.6875rem;font-weight:700;border:1px solid transparent}
 #recruitModal .rf-mx-bal.ok{background:#E8F7F1;border-color:#8ED9BE;color:#0B7A5B}
 #recruitModal .rf-mx-bal.ng{background:#FEF2F2;border-color:#FCA5A5;color:#C2323B}
 #recruitModal .rf-mx-bal.warn{background:#FFFBEB;border-color:#FCD34D;color:#92400E}
@@ -1272,13 +1272,13 @@
 #recruitModal .rf-gp-head{grid-template-columns:minmax(0,1fr) auto .62fr 26px}
 #recruitModal .rf-gp-unit,#recruitModal .rf-gp-inflow{display:inline-flex;flex:none}
 #recruitModal .rf-gp-unit button,#recruitModal .rf-gp-inflow button{min-height:24px;padding:4px 8px;border:1px solid #D5DEE9;background:#fff;color:#5D6B80;
-  font:inherit;font-size:.64rem;font-weight:800;line-height:1;cursor:pointer}
+  font:inherit;font-size:.6875rem;font-weight:700;line-height:1;cursor:pointer}
 #recruitModal .rf-gp-unit button:first-child,#recruitModal .rf-gp-inflow button:first-child{border-radius:5px 0 0 5px}
 #recruitModal .rf-gp-unit button:last-child,#recruitModal .rf-gp-inflow button:last-child{border-radius:0 5px 5px 0;border-left:0}
 #recruitModal .rf-gp-unit button.on,#recruitModal .rf-gp-inflow button.on{border-color:#B9D2FB;background:#EDF4FF;color:#0066cc}
 /* 결정 333 — 상품마다 유입방식. 상품이 하나뿐이면 위 「유입 방식」 하나로 충분해 카드 선택은 숨긴다 */
 #recruitModal #rf_opt_wrap.rf-cards:not(.rf-multi) .rf-gp-inflow{display:none}
-#recruitModal .rf-inflow-mixed{margin:4px 0 8px;padding:5px 7px;border-radius:6px;font-size:10px;font-weight:800;line-height:1.5;background:#FFF7ED;color:#9A3412;border:1px solid #FED7AA}
+#recruitModal .rf-inflow-mixed{margin:4px 0 8px;padding:5px 7px;border-radius:6px;font-size:11px;font-weight:700;line-height:1.5;background:#FFF7ED;color:#9A3412;border:1px solid #FED7AA}
 /* 옵션 없는 상품 그룹: 옵션명 칸은 쓰지 않는다. ★ 칸을 **없애지 않고 잠근다** —
    머리줄은 그룹마다가 아니라 표 위에 한 줄뿐이라, 칸을 지우면 그 그룹만 열이 어긋난다. */
 #recruitModal .rf-gp-noopt .rf-opt-name{pointer-events:none;opacity:.45;background:#F4F6FA}
@@ -1289,12 +1289,12 @@
    다른 칸을 밀지 않는다. 글도 위, 사진도 아래로 쌓아 한 장 한 장이 더 잘 보이게 한다. */
 #recruitModal .rf-unit>.rf-ug-cta{display:flex;align-items:center;gap:7px;width:100%;padding:9px 11px;
   border:0;border-bottom:1px solid #E9EEF5;background:#FBFCFE;color:#5D6B80;font:inherit;font-size:.74rem;
-  font-weight:750;line-height:1.3;cursor:pointer;text-align:left;transition:background-color .14s ease,color .14s ease}
+  font-weight:700;line-height:1.3;cursor:pointer;text-align:left;transition:background-color .14s ease,color .14s ease}
 #recruitModal .rf-unit>.rf-ug-cta:hover{background:#EFF3F8;color:#0066cc}
 #recruitModal .rf-ug-cta-ic{flex:none;font-size:.92rem}
-#recruitModal .rf-ug-cta-tx{flex:none;color:#45536A;font-weight:850;font-size:.76rem}
-#recruitModal .rf-ug-cta-st{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#94A3B8;font-size:.68rem}
-#recruitModal .rf-ug-cta-ar{flex:none;color:#94A3B8;font-size:.66rem;transition:transform .16s ease}
+#recruitModal .rf-ug-cta-tx{flex:none;color:#45536A;font-weight:700;font-size:.76rem}
+#recruitModal .rf-ug-cta-st{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#94A3B8;font-size:.6875rem}
+#recruitModal .rf-ug-cta-ar{flex:none;color:#94A3B8;font-size:.6875rem;transition:transform .16s ease}
 #recruitModal .rf-unit.ug-on>.rf-ug-cta .rf-ug-cta-ar{transform:rotate(180deg)}
 #recruitModal .rf-unit>.rf-ug-cta.has{background:#EDF4FF;border-bottom-color:#B9D2FB}
 #recruitModal .rf-unit>.rf-ug-cta.has .rf-ug-cta-st{color:#0066cc}
@@ -1302,8 +1302,8 @@
 #recruitModal .rf-unit>.rf-ug{display:none}
 #recruitModal .rf-unit.ug-on>.rf-ug{display:block;padding:10px 11px 11px;border-bottom:1px solid #E9EEF5;background:#F8FAFC}
 #recruitModal .rf-unit.ug-on:last-child>.rf-ug{border-radius:0 0 8px 8px}
-#recruitModal .rf-ug-h{display:flex;align-items:center;gap:6px;margin-bottom:7px;color:#3E4D64;font-size:.76rem;font-weight:850}
-#recruitModal .rf-ug-note{color:#94A3B8;font-size:.62rem;font-weight:600}
+#recruitModal .rf-ug-h{display:flex;align-items:center;gap:6px;margin-bottom:7px;color:#3E4D64;font-size:.76rem;font-weight:700}
+#recruitModal .rf-ug-note{color:#94A3B8;font-size:.6875rem;font-weight:600}
 /* ★★ 결정 278(D4 「나」 · 사용자 확정 2026-10-22) — 선택지 가이드 = 글 칸 하나 + 그 사이 사진 줄.
    종전(사진 스트립 왼쪽 · 글 오른쪽, 2026-08-25 3차 통일)을 대체한다 — 인트라넷 리뷰오더도 같은 모양으로 바꾼다.
    글 칸은 자동 높이(쓰는 만큼 자란다) · 사진 줄마다 위로·아래로·빼기 · 아래에 「여기에 사진 넣기」. */
@@ -1320,20 +1320,20 @@
 #recruitModal .rf-ug .ug-pic-tx span{color:#64748B}
 #recruitModal .rf-ug .ug-pic.bad .ug-pic-tx span{color:#B42318}
 #recruitModal .rf-ug .ug-btn{flex:none;height:28px;padding:0 9px;border:1px solid #CBD5E1;border-radius:6px;background:#fff;color:#334155;
-  font:inherit;font-size:.7rem;font-weight:700;cursor:pointer}
+  font:inherit;font-size:.7rem;font-weight:600;cursor:pointer}
 #recruitModal .rf-ug .ug-btn:hover:not(:disabled){border-color:#80bdff;color:#0066cc}
 #recruitModal .rf-ug .ug-btn:disabled{opacity:.4;cursor:default}
 #recruitModal .rf-ug .ug-btn.del{color:#B42318;border-color:#F4C3C3}
 #recruitModal .rf-ug .ug-tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 #recruitModal .rf-ug .ug-ins{height:32px;padding:0 12px;border:1px solid #007aff;border-radius:8px;background:#007aff;color:#fff;
-  font:inherit;font-size:.72rem;font-weight:800;cursor:pointer}
+  font:inherit;font-size:.72rem;font-weight:700;cursor:pointer}
 #recruitModal .rf-ug .ug-ins small{font-weight:600;opacity:.85}
 #recruitModal .rf-ug .ug-add{height:32px;padding:0 12px;border:1px dashed #9DBDF2;border-radius:8px;background:#F2F7FF;color:#0066cc;
-  font:inherit;font-size:.72rem;font-weight:800;cursor:pointer}
+  font:inherit;font-size:.72rem;font-weight:700;cursor:pointer}
 #recruitModal .rf-ug .ug-ins:disabled,#recruitModal .rf-ug .ug-add:disabled{opacity:.5;cursor:default}
 #recruitModal .rf-ug.drag .ug-doc{border-color:#007aff;background:#F5F9FF}
 #recruitModal .rf-ug .ug-mirror{display:none!important}
-#recruitModal .rf-ug-max{margin-left:auto;color:#64748B;font-size:.62rem;font-weight:700}
+#recruitModal .rf-ug-max{margin-left:auto;color:#64748B;font-size:.6875rem;font-weight:600}
 @media (max-width:1060px){#recruitModal .rf-side{display:none}#recruitModal .rf-rail{width:160px}}
 @media (min-width:781px) and (max-width:900px){#recruitModal .rf-rail{display:flex}}
 @media (max-width:780px){#recruitModal .rf-rail{display:none}#recruitModal .modal-body{padding:0 12px 16px!important}#recruitModal .rf-hrow{grid-template-columns:1fr;border-radius:0!important}#recruitModal .rf-hrow .rf-hl{border-bottom:1px solid #E7ECF3;padding:6px 7px}#recruitModal .rf-title-control{flex-wrap:wrap}#recruitModal .rf-status-buttons{width:100%}#recruitModal .rf-status-buttons button{flex:1}#recruitModal .ig-strip{width:100%}}
@@ -1350,26 +1350,26 @@
 #recruitModal .rf-dual-channel textarea{min-height:58px;resize:vertical}
 #recruitModal .rf-dual-channel input,#recruitModal .rf-dual-channel textarea{width:100%;box-sizing:border-box}
 #recruitModal .rf-dual-preview,#recruitModal .rf-dual-legacy{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;margin:0;font:inherit;line-height:1.6}
-#recruitModal .rf-dual-total{font-weight:700}
+#recruitModal .rf-dual-total{font-weight:600}
 #recruitModal .rf-dual-error{color:#B45309;font-size:12px;line-height:1.6}
 #recruitModal .rf-dual-notice{color:#64748B;line-height:1.6}
 #recruitModal #rf_opt_wrap.rf-cards .rf-dual-card .rf-gp-shop,#recruitModal #rf_opt_wrap.rf-cards .rf-dual-card .rf-gp-inflow{display:none}
 #recruitModal #rf_opt_wrap.rf-cards #rf_opt_rows{display:grid;gap:10px;padding:10px;background:#F7F9FC}
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp{margin:0;padding:12px 12px 10px;border:1px solid #D5DDE8;border-radius:10px;background:#fff;box-shadow:none}
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0;margin:0 0 10px;border:0}
-#recruitModal #rf_opt_wrap.rf-cards .rf-card-no{flex:none;font-size:.8rem;font-weight:900;color:#172033;letter-spacing:-.01em}
+#recruitModal #rf_opt_wrap.rf-cards .rf-card-no{flex:none;font-size:.8rem;font-weight:700;color:#172033;letter-spacing:0}
 #recruitModal #rf_opt_wrap.rf-cards .rf-card-sp{flex:1 1 auto}
-#recruitModal #rf_opt_wrap.rf-cards .rf-gp-total{flex:none;font-size:.66rem;font-weight:800;color:#617087}
+#recruitModal #rf_opt_wrap.rf-cards .rf-gp-total{flex:none;font-size:.6875rem;font-weight:700;color:#617087}
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp-noopt .rf-gp-total{display:none}
-#recruitModal #rf_opt_wrap.rf-cards .rf-gp-shop{flex:none;height:28px;padding:0 11px;border:1px solid #BFD4F6;border-radius:6px;background:#F2F7FF;color:#0066cc;font:inherit;font-size:.68rem;font-weight:800;cursor:pointer}
+#recruitModal #rf_opt_wrap.rf-cards .rf-gp-shop{flex:none;height:28px;padding:0 11px;border:1px solid #BFD4F6;border-radius:6px;background:#F2F7FF;color:#0066cc;font:inherit;font-size:.6875rem;font-weight:700;cursor:pointer}
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp-shop:hover{background:#E6F0FF;border-color:#9DBDF2}
-#recruitModal #rf_opt_wrap.rf-cards .rf-gp-del{flex:none;height:28px;padding:0 10px;border:1px solid #F1C4C4;border-radius:6px;background:#fff;color:#D14343;font:inherit;font-size:.68rem;font-weight:800;cursor:pointer}
+#recruitModal #rf_opt_wrap.rf-cards .rf-gp-del{flex:none;height:28px;padding:0 10px;border:1px solid #F1C4C4;border-radius:6px;background:#fff;color:#D14343;font:inherit;font-size:.6875rem;font-weight:700;cursor:pointer}
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp-del:hover{background:#FEF2F2}
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp-del[hidden]{display:none}
 #recruitModal #rf_opt_wrap.rf-cards .rf-card-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:10px;margin:0 0 10px}
 #recruitModal #rf_opt_wrap.rf-cards .rf-f{display:flex;flex-direction:column;gap:3px;min-width:0;margin:0}
-#recruitModal #rf_opt_wrap.rf-cards .rf-f-l{font-size:.62rem;font-weight:800;color:#617087;white-space:nowrap}
-#recruitModal #rf_opt_wrap.rf-cards .rf-f-l b{color:#E5484D;font-weight:900;margin-left:1px}
+#recruitModal #rf_opt_wrap.rf-cards .rf-f-l{font-size:.6875rem;font-weight:700;color:#617087;white-space:nowrap}
+#recruitModal #rf_opt_wrap.rf-cards .rf-f-l b{color:#E5484D;font-weight:700;margin-left:1px}
 #recruitModal #rf_opt_wrap.rf-cards .rf-f .rform-input{height:32px;min-height:32px;margin:0;padding:5px 9px;border:1px solid #D5DDE8;border-radius:6px;background:#fff;font-size:.74rem;font-weight:600;color:#172033}
 #recruitModal #rf_opt_wrap.rf-cards .rf-f .rform-input:focus{border-color:#007aff;box-shadow:0 0 0 3px rgb(39 105 223 / .11);outline:0}
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp-body{display:grid;gap:8px}
@@ -1382,23 +1382,23 @@
 #recruitModal #rf_opt_wrap.rf-cards .rf-opt-row .rf-opt-pay,#recruitModal #rf_opt_wrap.rf-cards .rf-opt-row .rf-opt-rt,#recruitModal #rf_opt_wrap.rf-cards .rf-opt-row .rf-opt-dl{text-align:right}
 #recruitModal #rf_opt_wrap.rf-cards .rf-opt-hint{display:none}
 #recruitModal #rf_opt_wrap.rf-cards .rf-opt-acts{display:flex;align-items:center;gap:4px;height:32px}
-#recruitModal #rf_opt_wrap.rf-cards .rf-opt-acts .btn-icon-sm{width:28px;height:28px;min-width:28px;border:1px solid #D5DDE8;border-radius:6px;background:#fff;font-size:.8rem;font-weight:900;color:#0066cc}
+#recruitModal #rf_opt_wrap.rf-cards .rf-opt-acts .btn-icon-sm{width:28px;height:28px;min-width:28px;border:1px solid #D5DDE8;border-radius:6px;background:#fff;font-size:.8rem;font-weight:700;color:#0066cc}
 #recruitModal #rf_opt_wrap.rf-cards .rf-opt-acts .rf-opt-del{color:#D14343;border-color:#F1C4C4}
 /* 옵션 없는 상품 카드 — 줄은 결제금액·모집인원·일건수만(그 줄 주소는 상품 메인 URL) */
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp-noopt .rf-unit{border:0;border-radius:0;background:transparent}
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp-noopt .rf-opt-row{grid-template-columns:minmax(0,150px) minmax(0,110px) minmax(0,90px) minmax(0,1fr) auto;padding:0 0 10px}
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp-noopt .rf-opt-row .rf-f-url,#recruitModal #rf_opt_wrap.rf-cards .rf-gp-noopt .rf-opt-row .rf-f-name{display:none}
-#recruitModal #rf_opt_wrap.rf-cards .rf-gp-noopt .rf-opt-hint{display:block;align-self:center;padding-top:16px;font-size:.64rem;font-weight:700;color:#8A97AB;min-width:0}
+#recruitModal #rf_opt_wrap.rf-cards .rf-gp-noopt .rf-opt-hint{display:block;align-self:center;padding-top:16px;font-size:.6875rem;font-weight:600;color:#8A97AB;min-width:0}
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp-noopt .rf-opt-plus,#recruitModal #rf_opt_wrap.rf-cards .rf-gp-noopt .rf-opt-del{display:none}
-#recruitModal #rf_opt_wrap.rf-cards .rf-gp-add{display:inline-flex;align-items:center;margin:8px 0 0;height:28px;padding:0 11px;border:1px dashed #C9D4E3;border-radius:6px;background:#fff;color:#45536A;font:inherit;font-size:.68rem;font-weight:800;cursor:pointer}
+#recruitModal #rf_opt_wrap.rf-cards .rf-gp-add{display:inline-flex;align-items:center;margin:8px 0 0;height:28px;padding:0 11px;border:1px dashed #C9D4E3;border-radius:6px;background:#fff;color:#45536A;font:inherit;font-size:.6875rem;font-weight:700;cursor:pointer}
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp-noopt .rf-gp-add{display:none}
 /* 가이드유입 상자 — 접지 않는다(인트라넷과 같다). 링크유입 공고는 빈 상자만 접는다(값은 그대로) */
 #recruitModal #rf_opt_wrap.rf-cards .rf-unit>.rf-ug-cta{display:none}
 #recruitModal #rf_opt_wrap.rf-cards .rf-unit>.rf-ug{display:block;margin:0 10px 10px;padding:9px 10px 10px;border:1px solid #E3E9F1;border-radius:8px;background:#fff}
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp-noopt .rf-unit>.rf-ug{margin:0 0 10px}
 #recruitModal #rf_opt_wrap.rf-cards .rf-gp[data-eff-inflow="link"] .rf-unit:not(.ug-has)>.rf-ug{display:none}
-#recruitModal #rf_opt_wrap.rf-cards .rf-ug-h{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px;font-size:.72rem;font-weight:850;color:#3E4D64}
-#recruitModal #rf_opt_wrap.rf-cards .rf-ug-badge{padding:2px 8px;border-radius:999px;background:#EEF2F7;color:#7A879A;font-size:.62rem;font-weight:800}
+#recruitModal #rf_opt_wrap.rf-cards .rf-ug-h{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px;font-size:.72rem;font-weight:700;color:#3E4D64}
+#recruitModal #rf_opt_wrap.rf-cards .rf-ug-badge{padding:2px 8px;border-radius:999px;background:#EEF2F7;color:#7A879A;font-size:.6875rem;font-weight:700}
 #recruitModal #rf_opt_wrap.rf-cards .rf-unit.ug-has .rf-ug-badge{background:#E8F1FF;color:#0066cc}
 /* 리뷰 조합 — 혼합일 때 줄 아래에 펼쳐 둔다(접이줄 없음) */
 #recruitModal #rf_opt_wrap.rf-cards .rf-unit>.rf-mx-cta{display:none}
@@ -1594,13 +1594,13 @@
   font-family:"Apple SD Gothic Neo","Pretendard","Noto Sans KR",system-ui,sans-serif;color:#101828;
   animation:csfbIn .22s cubic-bezier(.2,.85,.3,1)}
 /* word-break:keep-all — 없으면 '공고'가 '공 / 고'로 갈린다(실측) */
-#campSaveFb .csfb-msg{font-size:.88rem;font-weight:800;letter-spacing:-.01em;line-height:1.45;word-break:keep-all}
+#campSaveFb .csfb-msg{font-size:.88rem;font-weight:700;letter-spacing:0;line-height:1.45;word-break:keep-all}
 #campSaveFb .csfb-sub{font-size:.72rem;font-weight:600;color:#667085}
 #campSaveFb .csfb-list{margin-top:2px;display:flex;flex-direction:column;gap:3px;width:100%}
-#campSaveFb .csfb-li{display:flex;align-items:center;gap:6px;font-size:.72rem;font-weight:700;color:#334155;
+#campSaveFb .csfb-li{display:flex;align-items:center;gap:6px;font-size:.72rem;font-weight:600;color:#334155;
   background:#F5F8FC;border:1px solid #E6EAF0;border-radius:7px;padding:4px 9px;text-align:left}
 #campSaveFb .csfb-li i{width:5px;height:5px;border-radius:50%;background:#007aff;flex:none}
-#campSaveFb .csfb-more{font-size:.7rem;font-weight:700;color:#98A2B3}
+#campSaveFb .csfb-more{font-size:.7rem;font-weight:600;color:#98A2B3}
 #campSaveFb.out{animation:csfbOut .44s ease forwards}
 #campSaveFb .csfb-ring{width:46px;height:46px;flex:none}
 #campSaveFb .csfb-ring circle{fill:none;stroke:#16A34A;stroke-width:4;stroke-linecap:round}

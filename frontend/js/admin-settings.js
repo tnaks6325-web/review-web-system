@@ -127,7 +127,7 @@ function _nicknameHtml() {
   return `
         <!-- 내 닉네임 (1:1문의 표시 이름) -->
         <div class="admin-section-header">
-          <span style="font-size:.95rem;font-weight:700;color:var(--t1)">
+          <span style="font-size:.95rem;font-weight:600;color:var(--t1)">
             <i class="fas fa-user-tag" style="color:#7C3AED;margin-right:6px"></i>내 닉네임 (1:1문의 표시 이름)
           </span>
         </div>
@@ -253,7 +253,7 @@ function _businessHtml() {
   return `
         <!-- 회사 공통 사업자번호 설정 -->
         <div class="admin-section-header">
-          <span style="font-size:.95rem;font-weight:700;color:var(--t1)">
+          <span style="font-size:.95rem;font-weight:600;color:var(--t1)">
             <i class="fas fa-building" style="color:#B45309;margin-right:6px"></i>회사 사업자번호 (제공정보)
           </span>
         </div>
@@ -389,7 +389,7 @@ function _aisamplesHtml() {
   return `
         <!-- AI 판별 예시이미지 (현금영수증 · 리뷰) -->
         <div class="admin-section-header">
-          <span style="font-size:.95rem;font-weight:700;color:var(--t1)">
+          <span style="font-size:.95rem;font-weight:600;color:var(--t1)">
             <i class="fas fa-robot" style="color:#0066cc;margin-right:6px"></i>AI 판별 예시이미지 (자동검수 기준)
           </span>
           <button onclick="loadAiSamples()" style="padding:4px 10px;background:#F3F4F6;color:#374151;border:none;border-radius:7px;font-size:.72rem;font-weight:600;cursor:pointer"><i class="fas fa-sync-alt"></i> 새로고침</button>
@@ -595,7 +595,7 @@ var _imsgKinds = [];
 function _inspectmsgHtml() {
   return `
         <div class="admin-section-header">
-          <span style="font-size:.95rem;font-weight:700;color:var(--t1)">
+          <span style="font-size:.95rem;font-weight:600;color:var(--t1)">
             <i class="fas fa-comment-dots" style="color:#0066cc;margin-right:6px"></i>리뷰어 안내문구 (검수 결과)
           </span>
           <button onclick="loadInspectMessages()" style="padding:4px 10px;background:#F3F4F6;color:#374151;border:none;border-radius:7px;font-size:.72rem;font-weight:600;cursor:pointer"><i class="fas fa-sync-alt"></i> 새로고침</button>
@@ -611,7 +611,7 @@ function _inspectmsgHtml() {
         </div>
         <div class="as-imsg-grid" id="asImsgList"><div class="as-smpload">불러오는 중…</div></div>
         <div style="display:flex;gap:8px;align-items:center;margin-top:12px">
-          <button onclick="saveInspectMessages()" style="padding:8px 16px;background:#0066cc;color:#fff;border:none;border-radius:8px;font-size:.8rem;font-weight:700;cursor:pointer">저장</button>
+          <button onclick="saveInspectMessages()" style="padding:8px 16px;background:#0066cc;color:#fff;border:none;border-radius:8px;font-size:.8rem;font-weight:600;cursor:pointer">저장</button>
           <span id="asImsgMsg" style="font-size:.76rem;color:#6B7280"></span>
         </div>`;
 }
@@ -763,7 +763,7 @@ let _rvNotices = [];
 
 function _homeBannerHtml() {
   return '<div class="as-noticebox" style="min-width:0;border:1px solid #E5E7EB;border-radius:12px;background:#fff;padding:16px 18px">' +
-    '<div class="admin-section-header"><span style="font-size:.95rem;font-weight:700;color:var(--t1)">리뷰홈 배너광고</span></div>' +
+    '<div class="admin-section-header"><span style="font-size:.95rem;font-weight:600;color:var(--t1)">리뷰홈 배너광고</span></div>' +
     '<p style="font-size:.78rem;color:var(--t3);margin:0 0 12px;line-height:1.6">리뷰어 홈의 공지와 모집공고 사이에 노출됩니다. <b>권장 이미지 크기: 1080 × 240px (4.5:1)</b></p>' +
     '<div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap"><div style="width:216px;height:48px;border:1px dashed #CBD5E1;border-radius:8px;overflow:hidden;background:#F8FAFC;display:grid;place-items:center"><img id="rvHomeBannerPreview" alt="배너 미리보기" style="display:none;width:100%;height:100%;object-fit:cover"><span id="rvHomeBannerEmpty" style="font-size:.7rem;color:#94A3B8">이미지 없음</span></div><div style="flex:1;min-width:220px"><label class="as-btn" for="rvHomeBannerFile">이미지 첨부</label><input class="as-file" id="rvHomeBannerFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" onchange="uploadReviewerHomeBanner(this)"><div style="font-size:.7rem;color:#94A3B8;margin-top:6px">PNG, JPG, WebP, GIF · 최대 5MB</div><input id="rvHomeBannerUrl" type="url" maxlength="2048" placeholder="https:// 클릭 시 새 창으로 열 URL" style="margin-top:10px;width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #D1D5DB;border-radius:7px;font:inherit;font-size:.78rem"><label style="display:flex;align-items:center;gap:6px;font-size:.78rem;color:var(--t2);margin-top:10px"><input id="rvHomeBannerActive" type="checkbox"> 배너 노출</label><button class="as-btn" style="margin-top:10px;background:#007aff;color:#fff;border-color:#007aff" onclick="saveReviewerHomeBanner()">저장</button></div></div></div>';
 }
@@ -777,9 +777,9 @@ function _noticeHtml() {
         <!-- 리뷰어 소식·공지 관리 (리뷰어 홈 상단 노출) -->
         <div class="as-noticebox" style="min-width:0;border:1px solid #E5E7EB;border-radius:12px;background:#fff;padding:16px 18px">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-            <span style="font-size:.88rem;font-weight:700;color:var(--t1)"><i class="fas fa-bullhorn" style="color:#7C3AED;margin-right:6px"></i>리뷰어 소식·공지 <span style="font-size:.65rem;font-weight:400;color:#6B7280">(리뷰어 홈 상단 노출)</span></span>
+            <span style="font-size:.88rem;font-weight:600;color:var(--t1)"><i class="fas fa-bullhorn" style="color:#7C3AED;margin-right:6px"></i>리뷰어 소식·공지 <span style="font-size:.6875rem;font-weight:400;color:#6B7280">(리뷰어 홈 상단 노출)</span></span>
             <div style="display:flex;gap:6px">
-              <button id="rvNoticeWriteBtn" onclick="toggleReviewerNoticeForm()" style="padding:4px 12px;background:#7C3AED;color:#fff;border:none;border-radius:7px;font-size:.72rem;font-weight:700;cursor:pointer"><i class="fas fa-pen"></i> 작성</button>
+              <button id="rvNoticeWriteBtn" onclick="toggleReviewerNoticeForm()" style="padding:4px 12px;background:#7C3AED;color:#fff;border:none;border-radius:7px;font-size:.72rem;font-weight:600;cursor:pointer"><i class="fas fa-pen"></i> 작성</button>
               <button onclick="loadReviewerNoticesAdmin()" style="padding:4px 10px;background:#F3F4F6;color:#374151;border:none;border-radius:7px;font-size:.72rem;font-weight:600;cursor:pointer"><i class="fas fa-sync-alt"></i> 새로고침</button>
             </div>
           </div>
@@ -791,7 +791,7 @@ function _noticeHtml() {
               <label style="display:flex;align-items:center;gap:5px;font-size:.76rem;color:var(--t2);cursor:pointer"><input type="checkbox" id="rvNoticePinned"> 상단 고정</label>
               <div style="margin-left:auto;display:flex;gap:6px">
                 <button id="rvNoticeCancelBtn" onclick="cancelReviewerNoticeEdit()" style="display:none;padding:7px 14px;background:#fff;color:var(--t2);border:1px solid #D1D5DB;border-radius:7px;font-size:.78rem;font-weight:600;cursor:pointer">취소</button>
-                <button id="rvNoticeSaveBtn" onclick="saveReviewerNotice()" style="padding:7px 16px;background:#7C3AED;color:#fff;border:none;border-radius:7px;font-size:.78rem;font-weight:700;cursor:pointer"><i class="fas fa-paper-plane"></i> 게시</button>
+                <button id="rvNoticeSaveBtn" onclick="saveReviewerNotice()" style="padding:7px 16px;background:#7C3AED;color:#fff;border:none;border-radius:7px;font-size:.78rem;font-weight:600;cursor:pointer"><i class="fas fa-paper-plane"></i> 게시</button>
               </div>
             </div>
           </div>
@@ -825,16 +825,16 @@ function _renderReviewerNoticesAdmin(list) {
     const hidden = !n.active;
     return `<div style="border:1px solid ${hidden ? '#E5E7EB' : '#DDD6FE'};background:${hidden ? '#F9FAFB' : '#fff'};border-radius:9px;padding:10px 12px;margin-bottom:8px;opacity:${hidden ? '.6' : '1'}">
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-        ${n.pinned ? '<span style="font-size:.62rem;background:#FEF3C7;color:#92400E;font-weight:700;padding:1px 5px;border-radius:5px">📌 고정</span>' : ''}
-        ${hidden ? '<span style="font-size:.62rem;background:#F3F4F6;color:#6B7280;font-weight:700;padding:1px 5px;border-radius:5px">숨김</span>' : '<span style="font-size:.62rem;background:#D1FAE5;color:#065F46;font-weight:700;padding:1px 5px;border-radius:5px">노출중</span>'}
-        <span style="font-weight:700;color:var(--t1);font-size:.83rem;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(n.title || '(제목 없음)')}</span>
-        <span style="font-size:.66rem;color:#9CA3AF;flex-shrink:0">${d}</span>
+        ${n.pinned ? '<span style="font-size:.6875rem;background:#FEF3C7;color:#92400E;font-weight:600;padding:1px 5px;border-radius:5px">📌 고정</span>' : ''}
+        ${hidden ? '<span style="font-size:.6875rem;background:#F3F4F6;color:#6B7280;font-weight:600;padding:1px 5px;border-radius:5px">숨김</span>' : '<span style="font-size:.6875rem;background:#D1FAE5;color:#065F46;font-weight:600;padding:1px 5px;border-radius:5px">노출중</span>'}
+        <span style="font-weight:600;color:var(--t1);font-size:.83rem;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(n.title || '(제목 없음)')}</span>
+        <span style="font-size:.6875rem;color:#9CA3AF;flex-shrink:0">${d}</span>
       </div>
       ${n.body ? `<div style="font-size:.76rem;color:var(--t2);line-height:1.5;white-space:pre-wrap;word-break:break-word;margin-bottom:6px">${escHtml(n.body)}</div>` : ''}
       <div style="display:flex;gap:5px;justify-content:flex-end">
-        <button onclick="toggleReviewerNotice('${n.id}')" style="padding:3px 9px;background:#F3F4F6;color:#374151;border:none;border-radius:6px;font-size:.68rem;font-weight:600;cursor:pointer">${hidden ? '노출' : '숨김'}</button>
-        <button onclick="editReviewerNotice('${n.id}')" style="padding:3px 9px;background:#EFF6FF;color:#0066cc;border:1px solid #BFDBFE;border-radius:6px;font-size:.68rem;font-weight:600;cursor:pointer">수정</button>
-        <button onclick="deleteReviewerNotice('${n.id}')" style="padding:3px 9px;background:#FEF2F2;color:#DC2626;border:1px solid #FECACA;border-radius:6px;font-size:.68rem;font-weight:600;cursor:pointer">삭제</button>
+        <button onclick="toggleReviewerNotice('${n.id}')" style="padding:3px 9px;background:#F3F4F6;color:#374151;border:none;border-radius:6px;font-size:.6875rem;font-weight:600;cursor:pointer">${hidden ? '노출' : '숨김'}</button>
+        <button onclick="editReviewerNotice('${n.id}')" style="padding:3px 9px;background:#EFF6FF;color:#0066cc;border:1px solid #BFDBFE;border-radius:6px;font-size:.6875rem;font-weight:600;cursor:pointer">수정</button>
+        <button onclick="deleteReviewerNotice('${n.id}')" style="padding:3px 9px;background:#FEF2F2;color:#DC2626;border:1px solid #FECACA;border-radius:6px;font-size:.6875rem;font-weight:600;cursor:pointer">삭제</button>
       </div>
     </div>`;
   }).join("");
@@ -1013,7 +1013,7 @@ function _worktableHtml() {
   return `
         <!-- 작업표 표준 열 -->
         <div class="admin-section-header">
-          <span style="font-size:.95rem;font-weight:700;color:var(--t1)">
+          <span style="font-size:.95rem;font-weight:600;color:var(--t1)">
             <i class="fas fa-table" style="color:#0EA5E9;margin-right:6px"></i>작업표 표준 열
           </span>
           <span id="wtSavedAt" style="font-size:.72rem;color:var(--t3)"></span>
@@ -1024,7 +1024,7 @@ function _worktableHtml() {
           아래 <b>헤더 학습 리포트</b>는 우리 시트들이 실제로 쓰는 열 통계이니, 정할 때 근거로 보세요.
         </p>
 
-        <div style="font-size:.82rem;font-weight:700;margin-bottom:4px">열 구성</div>
+        <div style="font-size:.82rem;font-weight:600;margin-bottom:4px">열 구성</div>
         <p style="font-size:.75rem;color:var(--t3);margin:0 0 8px;line-height:1.6">
           채널·작업유형 알약을 눌러 <b>그 조합의 완성 양식</b>을 보고, 미리보기 오른쪽 끝
           <b>[＋ 열 추가]</b>로 담습니다. 칸을 누르면 순서·빼기 — <b>담기·조절이 모두 미리보기 한 곳</b>에서 끝납니다.
@@ -1042,7 +1042,7 @@ function _worktableHtml() {
         </div>
 
         <div style="margin-top:14px">
-          <div style="font-size:.82rem;font-weight:700;margin-bottom:4px">템플릿 시트 <span style="font-weight:500;color:var(--t3)">— 선택</span></div>
+          <div style="font-size:.82rem;font-weight:600;margin-bottom:4px">템플릿 시트 <span style="font-weight:500;color:var(--t3)">— 선택</span></div>
           <p style="font-size:.75rem;color:var(--t3);margin:0 0 6px;line-height:1.6">
             작업표를 만들 때 <b>서식·상단 공지문을 가져올 원본 시트</b>입니다. 비워 두면 서식 없이 열·행만 만듭니다.
             시트 주소를 그대로 붙여넣어도 됩니다.
@@ -1051,7 +1051,7 @@ function _worktableHtml() {
             style="width:100%;max-width:620px;padding:7px 10px;border:1.5px solid #D1D5DB;border-radius:8px;font-size:.82rem;outline:none">
         </div>
 
-        <div style="font-size:.8rem;font-weight:700;margin:14px 0 5px">공통 열 상세 <span style="font-weight:500;color:var(--t3)">— 시스템 인식과 구매양식 제출값 매칭 (순서·빼기는 위 미리보기에서)</span></div>
+        <div style="font-size:.8rem;font-weight:600;margin:14px 0 5px">공통 열 상세 <span style="font-weight:500;color:var(--t3)">— 시스템 인식과 구매양식 제출값 매칭 (순서·빼기는 위 미리보기에서)</span></div>
         <div id="wtColList" class="as-wtlist"><div class="as-wtempty">불러오는 중…</div></div>
 
         <div style="display:flex;gap:8px;align-items:center;margin-top:14px">
@@ -1869,7 +1869,7 @@ function _wtRenderHistory() {
   if (!box) return;
   var h = (_wtTpl && _wtTpl.history) || [];
   if (!h.length) { box.innerHTML = ''; return; }
-  box.innerHTML = '<div style="font-size:.78rem;font-weight:700;margin-bottom:5px">최근 저장 이력 '
+  box.innerHTML = '<div style="font-size:.78rem;font-weight:600;margin-bottom:5px">최근 저장 이력 '
     + '<span style="font-weight:500;color:var(--t3)">— 저장 직전 값으로 되돌립니다</span></div>'
     + h.map(function (x, i) {
       var when = String(x.at || '').replace('T', ' ').slice(0, 16) || '시각 미상';
@@ -2052,7 +2052,7 @@ var RTC_EP = '/api/trackb/settings/review-type-cleanup';
 function _reviewTypeHtml() {
   return `
         <div class="admin-section-header">
-          <span style="font-size:.95rem;font-weight:700;color:var(--t1)">✅ 리뷰타입 정리</span>
+          <span style="font-size:.95rem;font-weight:600;color:var(--t1)">✅ 리뷰타입 정리</span>
         </div>
         <p style="font-size:.78rem;color:var(--t3);margin:0 0 12px;line-height:1.6">
           탭 설정의 <b>리뷰타입</b> 선택지가 <b>포토·텍스트·구매확정·별점·혼합</b>으로 통일됐습니다.
@@ -2092,7 +2092,7 @@ async function reviewTypeCleanupRun(dryRun) {
         + '<div style="margin-top:10px;color:var(--t3)">숫자를 확인한 뒤 [적용하기]를 누르세요.</div>';
       if (applyBtn) applyBtn.style.display = '';
     } else {
-      out.innerHTML = '<div style="color:#0F7B4F;font-weight:700">정리 완료 — 배송유형 이관 ' + j.moved + '건 · 믹스→혼합 ' + j.renamed + '건</div>';
+      out.innerHTML = '<div style="color:#0F7B4F;font-weight:600">정리 완료 — 배송유형 이관 ' + j.moved + '건 · 믹스→혼합 ' + j.renamed + '건</div>';
       if (applyBtn) applyBtn.style.display = 'none';
       _setNavBadge('reviewtype', '완료');
     }
@@ -2124,7 +2124,7 @@ var DTC_EP = '/api/trackb/settings/delivery-type-cleanup';
 function _deliveryCleanupHtml() {
   return `
         <div class="admin-section-header">
-          <span style="font-size:.95rem;font-weight:700;color:var(--t1)">🚚 배송유형 표기 정리</span>
+          <span style="font-size:.95rem;font-weight:600;color:var(--t1)">🚚 배송유형 표기 정리</span>
         </div>
         <p style="font-size:.78rem;color:var(--t3);margin:0 0 12px;line-height:1.6">
           배송유형은 <b>실배송 · 빈박스 · 택배발송대행 · 직접배송(가구 등) · 회수 · 혼합</b> 여섯 가지로 운영합니다.
@@ -2170,7 +2170,7 @@ async function deliveryCleanupRun(dryRun) {
       if (applyBtn) applyBtn.style.display = '';
       _setNavBadge('deliverycleanup', j.total + '건', 'warn');
     } else {
-      out.innerHTML = '<div style="color:#0F7B4F;font-weight:700">정리 완료 — ' + j.updated + '건</div>'
+      out.innerHTML = '<div style="color:#0F7B4F;font-weight:600">정리 완료 — ' + j.updated + '건</div>'
         + '<ul style="margin:6px 0 0;padding-left:18px">' + rows + '</ul>';
       if (applyBtn) applyBtn.style.display = 'none';
       _setNavBadge('deliverycleanup', '완료');
@@ -2198,7 +2198,7 @@ var MGC_EP = '/api/trackb/settings/manager-cleanup';
 function _managerCleanupHtml() {
   return `
         <div class="admin-section-header">
-          <span style="font-size:.95rem;font-weight:700;color:var(--t1)">👥 담당자 표기 정리</span>
+          <span style="font-size:.95rem;font-weight:600;color:var(--t1)">👥 담당자 표기 정리</span>
         </div>
         <p style="font-size:.78rem;color:var(--t3);margin:0 0 12px;line-height:1.6">
           담당자는 <b>만두 · 망고</b> 두 표기로만 운영합니다(<b>만두 = 박세희 · 망고 = 박은비</b>).
@@ -2244,7 +2244,7 @@ async function managerCleanupRun(dryRun) {
       if (applyBtn) applyBtn.style.display = '';
       _setNavBadge('managercleanup', j.total + '건', 'warn');
     } else {
-      out.innerHTML = '<div style="color:#0F7B4F;font-weight:700">정리 완료 — ' + j.updated + '건</div>'
+      out.innerHTML = '<div style="color:#0F7B4F;font-weight:600">정리 완료 — ' + j.updated + '건</div>'
         + '<ul style="margin:6px 0 0;padding-left:18px">' + rows + '</ul>';
       if (applyBtn) applyBtn.style.display = 'none';
       _setNavBadge('managercleanup', '완료');
@@ -2266,7 +2266,7 @@ var CLB_EP = '/api/trackb/capture-link/backfill';
 function _captureLinkHtml() {
   return `
         <div class="admin-section-header">
-          <span style="font-size:.95rem;font-weight:700;color:var(--t1)">📎 구매캡처 연결 복구</span>
+          <span style="font-size:.95rem;font-weight:600;color:var(--t1)">📎 구매캡처 연결 복구</span>
         </div>
         <p style="font-size:.78rem;color:var(--t3);margin:0 0 12px;line-height:1.6">
           리뷰어는 캡처를 올렸는데 <b>주문과의 연결만 끊긴</b> 건을 찾아 이어 붙입니다.
@@ -2344,7 +2344,7 @@ async function captureLinkRun(dryRun) {
       if (applyBtn) applyBtn.style.display = (j.planned > 0) ? '' : 'none';
     } else {
       out.innerHTML = head
-        + '<div style="color:#0F7B4F;font-weight:700;margin-top:6px">연결 완료 — ' + (j.linked || 0) + '건</div>'
+        + '<div style="color:#0F7B4F;font-weight:600;margin-top:6px">연결 완료 — ' + (j.linked || 0) + '건</div>'
         + ((j.conflicts || j.raced) ? '<div style="color:var(--t3)">그 사이 다른 주문이 쓰고 있던 파일 ' + (j.conflicts || 0) + '건 · 이미 연결된 주문 ' + (j.raced || 0) + '건은 건드리지 않았습니다</div>' : '')
         + '<div style="margin-top:6px;color:var(--t3)">' + (sum.notAttached || 0) + '건은 파일이 없어 리뷰어 재요청 대상입니다.</div>';
       if (applyBtn) applyBtn.style.display = 'none';
@@ -2372,7 +2372,7 @@ var RGC_EP = '/api/trackb/settings/reviewer-gate-criteria';
 function _gateCriteriaHtml() {
   return `
         <div class="admin-section-header">
-          <span style="font-size:.95rem;font-weight:700;color:var(--t1)">🚫 블랙리스트 관리기준</span>
+          <span style="font-size:.95rem;font-weight:600;color:var(--t1)">🚫 블랙리스트 관리기준</span>
         </div>
         <p style="font-size:.78rem;color:var(--t3);margin:0 0 12px;line-height:1.6">
           <b>등록리뷰어DB</b>와 모집공고 <b>[타 공고 참여자 투입금지설정]</b> 화면의 "이전 리뷰" 판정 기준입니다.
@@ -2382,13 +2382,13 @@ function _gateCriteriaHtml() {
         <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
           <label style="font-size:.74rem;color:var(--t2)">리뷰미작성 판정 일수 (기본 30)<br>
             <input type="number" id="rgcNowrite" min="1" max="365" style="width:110px;padding:7px 10px;border:1px solid var(--border,#d1d5db);border-radius:8px;font-size:.8rem">
-            <span style="font-size:.68rem;color:var(--t3)">일 — 구매 후 이 일수가 지나도록 리뷰 미제출이면 <b>리뷰미작성</b>(1건↑ = 블랙리스트 후보)</span>
+            <span style="font-size:.6875rem;color:var(--t3)">일 — 구매 후 이 일수가 지나도록 리뷰 미제출이면 <b>리뷰미작성</b>(1건↑ = 블랙리스트 후보)</span>
           </label>
         </div>
         <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
           <label style="font-size:.74rem;color:var(--t2)">기한경과 판정 일수 (기본 14)<br>
             <input type="number" id="rgcOverdue" min="1" max="365" style="width:110px;padding:7px 10px;border:1px solid var(--border,#d1d5db);border-radius:8px;font-size:.8rem">
-            <span style="font-size:.68rem;color:var(--t3)">일 — 구매 후 이 일수가 지나도록 리뷰 미제출이면 <b>기한경과</b>(리뷰미작성 일수를 넘으면 미작성으로 승격)</span>
+            <span style="font-size:.6875rem;color:var(--t3)">일 — 구매 후 이 일수가 지나도록 리뷰 미제출이면 <b>기한경과</b>(리뷰미작성 일수를 넘으면 미작성으로 승격)</span>
           </label>
         </div>
         <button class="as-btn" onclick="saveGateCriteria()">저장</button>
@@ -2439,9 +2439,9 @@ function _staffNoticeHtml() {
   return `
         <div style="min-width:0;border:1px solid #E5E7EB;border-radius:12px;background:#fff;padding:16px 18px">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
-            <span style="font-size:.88rem;font-weight:700;color:var(--t1)"><i class="fas fa-bullhorn" style="color:#F59E0B;margin-right:6px"></i>직원 공지 <span style="font-size:.65rem;font-weight:400;color:#6B7280">(작업보드 접속 시 팝업)</span></span>
+            <span style="font-size:.88rem;font-weight:600;color:var(--t1)"><i class="fas fa-bullhorn" style="color:#F59E0B;margin-right:6px"></i>직원 공지 <span style="font-size:.6875rem;font-weight:400;color:#6B7280">(작업보드 접속 시 팝업)</span></span>
             <div style="display:flex;gap:6px">
-              <button id="snWriteBtn" onclick="toggleStaffNoticeForm()" style="padding:4px 12px;background:#007aff;color:#fff;border:none;border-radius:7px;font-size:.72rem;font-weight:700;cursor:pointer"><i class="fas fa-pen"></i> 작성</button>
+              <button id="snWriteBtn" onclick="toggleStaffNoticeForm()" style="padding:4px 12px;background:#007aff;color:#fff;border:none;border-radius:7px;font-size:.72rem;font-weight:600;cursor:pointer"><i class="fas fa-pen"></i> 작성</button>
               <button onclick="loadStaffNotices()" style="padding:4px 10px;background:#F3F4F6;color:#374151;border:none;border-radius:7px;font-size:.72rem;font-weight:600;cursor:pointer"><i class="fas fa-sync-alt"></i> 새로고침</button>
             </div>
           </div>
@@ -2459,7 +2459,7 @@ function _staffNoticeHtml() {
             </div>
             <div style="display:flex;justify-content:flex-end;gap:6px">
               <button id="snCancelBtn" onclick="cancelStaffNoticeEdit()" style="padding:7px 14px;background:#fff;color:var(--t2);border:1px solid #D1D5DB;border-radius:7px;font-size:.78rem;font-weight:600;cursor:pointer">취소</button>
-              <button id="snSaveBtn" onclick="saveStaffNotice()" style="padding:7px 16px;background:#007aff;color:#fff;border:none;border-radius:7px;font-size:.78rem;font-weight:700;cursor:pointer"><i class="fas fa-paper-plane"></i> 공지 올리기</button>
+              <button id="snSaveBtn" onclick="saveStaffNotice()" style="padding:7px 16px;background:#007aff;color:#fff;border:none;border-radius:7px;font-size:.78rem;font-weight:600;cursor:pointer"><i class="fas fa-paper-plane"></i> 공지 올리기</button>
             </div>
           </div>
           <div id="snList" style="max-height:420px;overflow-y:auto"><div style="text-align:center;color:#9CA3AF;font-size:.8rem;padding:10px">불러오는 중...</div></div>
@@ -2499,18 +2499,18 @@ function _renderStaffNotices(list) {
     const targets = (n.target_names && n.target_names.length) ? n.target_names.join(', ') : '전 직원';
     return `<div style="border:1px solid ${live ? '#BFDBFE' : '#E5E7EB'};background:${live ? '#fff' : '#F9FAFB'};border-radius:9px;padding:10px 12px;margin-bottom:8px;opacity:${live ? '1' : '.65'}">
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap">
-        ${live ? '<span style="font-size:.62rem;background:#D1FAE5;color:#065F46;font-weight:700;padding:1px 5px;border-radius:5px">보이는 중</span>' : '<span style="font-size:.62rem;background:#F3F4F6;color:#6B7280;font-weight:700;padding:1px 5px;border-radius:5px">기간 끝남</span>'}
-        ${req ? '<span style="font-size:.62rem;background:#FEE2E2;color:#B91C1C;font-weight:700;padding:1px 5px;border-radius:5px">필수열람</span>' : ''}
-        <span style="font-weight:700;color:var(--t1);font-size:.83rem;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(n.title || '(제목 없음)')}</span>
+        ${live ? '<span style="font-size:.6875rem;background:#D1FAE5;color:#065F46;font-weight:600;padding:1px 5px;border-radius:5px">보이는 중</span>' : '<span style="font-size:.6875rem;background:#F3F4F6;color:#6B7280;font-weight:600;padding:1px 5px;border-radius:5px">기간 끝남</span>'}
+        ${req ? '<span style="font-size:.6875rem;background:#FEE2E2;color:#B91C1C;font-weight:600;padding:1px 5px;border-radius:5px">필수열람</span>' : ''}
+        <span style="font-weight:600;color:var(--t1);font-size:.83rem;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(n.title || '(제목 없음)')}</span>
       </div>
       <div style="font-size:.76rem;color:var(--t2);line-height:1.5;white-space:pre-wrap;word-break:break-word;margin-bottom:6px;max-height:4.5em;overflow:hidden">${escHtml(body)}</div>
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.68rem;color:#6B7280">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.6875rem;color:#6B7280">
         <span>받는 사람: ${escHtml(targets)}</span>
         <span>${_snDate(n.created_at)} ~ ${_snDate(n.expires_at)}</span>
         <span>작성 ${escHtml(n.created_by || '')}</span>
         <span style="margin-left:auto;display:flex;gap:5px">
-          <button onclick="editStaffNotice(${Number(n.id) || 0})" style="padding:3px 9px;background:#EFF6FF;color:#0066cc;border:1px solid #BFDBFE;border-radius:6px;font-size:.68rem;font-weight:600;cursor:pointer">수정</button>
-          <button onclick="deleteStaffNotice(${Number(n.id) || 0})" style="padding:3px 9px;background:#FEF2F2;color:#DC2626;border:1px solid #FECACA;border-radius:6px;font-size:.68rem;font-weight:600;cursor:pointer">삭제</button>
+          <button onclick="editStaffNotice(${Number(n.id) || 0})" style="padding:3px 9px;background:#EFF6FF;color:#0066cc;border:1px solid #BFDBFE;border-radius:6px;font-size:.6875rem;font-weight:600;cursor:pointer">수정</button>
+          <button onclick="deleteStaffNotice(${Number(n.id) || 0})" style="padding:3px 9px;background:#FEF2F2;color:#DC2626;border:1px solid #FECACA;border-radius:6px;font-size:.6875rem;font-weight:600;cursor:pointer">삭제</button>
         </span>
       </div>
     </div>`;
@@ -2648,15 +2648,15 @@ async function deleteStaffNotice(id) {
       '.as-b{display:grid;grid-template-columns:236px minmax(0,1fr);gap:18px;align-items:start}' +
       '.as-bnav{position:sticky;top:0;background:#fff;border:1px solid #E5E7EB;border-radius:13px;padding:8px;' +
         'box-shadow:0 1px 2px rgba(16,24,40,.04),0 10px 26px rgba(16,24,40,.05)}' +
-      '.as-bnavt{font-size:.66rem;font-weight:800;letter-spacing:.08em;color:#9CA3AF;padding:7px 10px 5px}' +
+      '.as-bnavt{font-size:.6875rem;font-weight:700;letter-spacing:.08em;color:#9CA3AF;padding:7px 10px 5px}' +
       '.as-bitem{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;border:none;background:none;' +
-        'border-radius:9px;font:inherit;font-size:.82rem;font-weight:700;color:#667085;cursor:pointer;text-align:left}' +
+        'border-radius:9px;font:inherit;font-size:.82rem;font-weight:600;color:#667085;cursor:pointer;text-align:left}' +
       '.as-bitem:hover{background:#F5F7FA}' +
       '.as-bitem.on{background:#EFF6FF;color:#0066cc}' +
       '.as-bitem .ic{width:20px;text-align:center;font-size:.95rem;flex:none}' +
       '.as-bitem .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
       '.as-bbadge{flex:none;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' +
-        'font-size:.66rem;font-weight:750;color:#6B7280;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:999px;padding:1px 7px}' +
+        'font-size:.6875rem;font-weight:700;color:#6B7280;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:999px;padding:1px 7px}' +
       '.as-bbadge.warn{background:#FFFBEB;border-color:#FDE68A;color:#B45309}' +
       '.as-bitem.on .as-bbadge{background:#fff;border-color:#BFDBFE;color:#0066cc}' +
       '.as-bnavfoot{font-size:.7rem;color:#9CA3AF;line-height:1.55;padding:9px 10px 3px;border-top:1px solid #F1F3F6;margin-top:7px}' +
@@ -2674,7 +2674,7 @@ async function deleteStaffNotice(id) {
       '.as-b .as-noticebox{border:none!important;background:transparent!important;padding:0!important;border-radius:0!important}' +
       /* 패널 안의 하위 묶음 = 구분선 + 소제목(인셋 박스를 겹치지 않는다 — 한 번에 한 묶음이라 필요 없다) */
       '.as-sub{margin-top:16px;padding-top:14px;border-top:1px solid #EEF0F4}' +
-      '.as-subt{font-size:.8rem;font-weight:750;color:#111827;margin-bottom:9px}' +
+      '.as-subt{font-size:.8rem;font-weight:700;color:#111827;margin-bottom:9px}' +
       '.as-subt span{font-weight:400;color:#9CA3AF;font-size:.72rem}' +
       '.as-subt span b{color:#6B7280}' +
       '.as-foot{font-size:.72rem;color:#9CA3AF;margin-top:9px}.as-foot b{color:#6B7280}' +
@@ -2684,17 +2684,17 @@ async function deleteStaffNotice(id) {
       '.as-slotth{width:52px;height:52px;flex:none;border-radius:8px;border:1px solid #E5E7EB;background:#FBFCFE;' +
         'display:grid;place-items:center;overflow:hidden}' +
       '.as-slotth img{max-width:100%;max-height:100%;object-fit:contain}' +
-      '.as-slotnone{font-size:.64rem;color:#9CA3AF}' +
+      '.as-slotnone{font-size:.6875rem;color:#9CA3AF}' +
       '.as-slotbody{flex:1;min-width:0}' +
-      '.as-slotnm{font-size:.82rem;font-weight:750;color:#111827}' +
+      '.as-slotnm{font-size:.82rem;font-weight:700;color:#111827}' +
       '.as-slotsub{font-size:.71rem;color:#9CA3AF;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
       '.as-slotsub b{color:#6B7280}' +
-      '.as-stat{flex:none;font-size:.68rem;font-weight:750;border-radius:999px;padding:2px 9px;border:1px solid transparent;white-space:nowrap}' +
+      '.as-stat{flex:none;font-size:.6875rem;font-weight:700;border-radius:6px;padding:2px 9px;border:1px solid transparent;white-space:nowrap}' +
       '.as-stat.on{background:#E5F3EE;color:#127A5E;border-color:#C6E8D3}' +
       '.as-stat.off{background:#F3F4F6;color:#9CA3AF;border-color:#E5E7EB}' +
       /* 날것의 파일 입력은 감추고 label 로 누른다 — id·onchange 경로는 그대로다(회귀가드가 id 를 본다) */
       '.as-file{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);border:0}' +
-      '.as-btn{flex:none;display:inline-flex;align-items:center;font:inherit;font-size:.72rem;font-weight:700;line-height:1.2;' +
+      '.as-btn{flex:none;display:inline-flex;align-items:center;font:inherit;font-size:.72rem;font-weight:600;line-height:1.2;' +
         'padding:6px 11px;border-radius:8px;border:1px solid #D1D5DB;background:#fff;color:#374151;cursor:pointer;white-space:nowrap}' +
       '.as-btn:hover{background:#F9FAFB}' +
       '.as-btn.del{color:#B42318;border-color:#F7C9C9;background:#FFF5F5}' +
@@ -2707,19 +2707,19 @@ async function deleteStaffNotice(id) {
       /* 리뷰어 안내문구 — 유형과 입력란을 같은 행에 둬 문구의 대상을 즉시 확인한다.
          서버가 준 kinds/messages 를 그대로 그리므로 저장·전송 문구의 단일 출처는 유지된다. */
       '.as-imsg-grid{width:100%;max-width:100%;box-sizing:border-box;border:1px solid #DCE3EC;border-radius:9px;overflow:hidden;background:#fff}' +
-      '.as-imsg-colhead{display:grid;grid-template-columns:minmax(190px,31%) minmax(0,1fr);background:#F6F8FB;border-bottom:1px solid #DCE3EC;color:#667085;font-size:.72rem;font-weight:750}' +
+      '.as-imsg-colhead{display:grid;grid-template-columns:minmax(190px,31%) minmax(0,1fr);background:#F6F8FB;border-bottom:1px solid #DCE3EC;color:#667085;font-size:.72rem;font-weight:700}' +
       '.as-imsg-colhead span{padding:9px 12px}.as-imsg-colhead span+span{border-left:1px solid #DCE3EC}' +
       '.as-imsg-row{display:grid;grid-template-columns:minmax(190px,31%) minmax(0,1fr);min-width:0;border-bottom:1px solid #E8EDF3}' +
       '.as-imsg-row:last-child{border-bottom:none}' +
       '.as-imsg-meta{padding:9px 12px;background:#FAFBFD;min-width:0}' +
-      '.as-imsg-label{font-size:.82rem;font-weight:750;color:#1F2937;line-height:1.4}' +
+      '.as-imsg-label{font-size:.82rem;font-weight:700;color:#1F2937;line-height:1.4}' +
       '.as-imsg-desc{font-size:.71rem;color:#8491A0;line-height:1.5;margin-top:4px}' +
-      '.as-imsg-reset{margin-top:6px;padding:0;border:none;background:transparent;color:#526E88;font:inherit;font-size:.7rem;font-weight:650;text-decoration:underline;text-underline-offset:3px;cursor:pointer}' +
+      '.as-imsg-reset{margin-top:6px;padding:0;border:none;background:transparent;color:#526E88;font:inherit;font-size:.7rem;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}' +
       '.as-imsg-reset:hover{color:#0066cc}.as-imsg-reset:focus-visible{outline:2px solid #0066cc;outline-offset:3px;border-radius:2px}' +
       '.as-imsg-field{min-width:0;padding:8px 12px;border-left:1px solid #DCE3EC}' +
       '.as-imsg-input{display:block;width:100%;min-height:66px;padding:6px 10px;border:1px solid #C9D5E1;border-radius:7px;background:#fff;color:#1F2937;font:inherit;font-size:.78rem;line-height:1.55;resize:vertical;outline:none;box-sizing:border-box}' +
       '.as-imsg-input:focus{border-color:#0066cc;box-shadow:0 0 0 3px rgba(0,122,255,.13)}' +
-      '.as-imsg-help{margin-top:5px;color:#94A3B8;font-size:.68rem;line-height:1.4}' +
+      '.as-imsg-help{margin-top:5px;color:#94A3B8;font-size:.6875rem;line-height:1.4}' +
       '@media (max-width:640px){.as-imsg-colhead{display:none}.as-imsg-row{grid-template-columns:1fr}.as-imsg-meta{padding:8px 12px 6px}.as-imsg-field{padding:0 12px 8px;border-left:none}.as-imsg-input{min-height:76px}}' +
       /* AI 판별 예시이미지 — ★ 색·크기 리터럴 고정(호스트 테마 없이도 같은 모양) */
       '.as-smpload{font-size:.78rem;color:#9CA3AF;padding:10px 2px}' +
@@ -2728,14 +2728,14 @@ async function deleteStaffNotice(id) {
       '.as-smpth img{width:54px;height:70px;object-fit:cover;border-radius:6px;border:1px solid #E5E7EB;display:block;cursor:zoom-in}' +
       '.as-smpth img:hover{border-color:#0066cc;box-shadow:0 0 0 2px rgba(0,122,255,.15)}' +
       '.as-smpx{position:absolute;top:-6px;right:-3px;width:16px;height:16px;border-radius:999px;background:#EF4444;' +
-        'color:#fff;border:none;font-size:9px;cursor:pointer;line-height:1;padding:0}' +
+        'color:#fff;border:none;font-size:11px;cursor:pointer;line-height:1;padding:0}' +
       /* 크게 보기 오버레이 — body 직속, 리터럴 색 */
       '.as-zoom{position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.62);display:flex;' +
         'align-items:center;justify-content:center;padding:24px}' +
       '.as-zoombox{background:#fff;border-radius:14px;max-width:880px;width:100%;max-height:92vh;' +
         'display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 64px rgba(15,23,42,.35)}' +
       '.as-zoomh{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid #E5E7EB;font-size:.86rem}' +
-      '.as-zoomn{font-size:.72rem;color:#6B7280;font-weight:700}' +
+      '.as-zoomn{font-size:.72rem;color:#6B7280;font-weight:600}' +
       '.as-zoomimg{flex:1;min-height:0;overflow:auto;background:#F3F4F6;display:grid;place-items:center;padding:12px}' +
       '.as-zoomimg img{max-width:100%;max-height:74vh;border-radius:8px;border:1px solid #E5E7EB;background:#fff}' +
       '.as-zoomft{display:flex;align-items:center;gap:8px;padding:9px 14px;border-top:1px solid #E5E7EB;' +
@@ -2747,7 +2747,7 @@ async function deleteStaffNotice(id) {
       '.as-wtempty{color:#9CA3AF;font-size:.8rem;padding:14px 10px;text-align:center;border:1px dashed #E5E7EB;border-radius:8px}' +
       '.as-wtrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid #E5E7EB;border-radius:8px;padding:7px 10px;background:#fff}' +
       '.as-wtno{font-size:.72rem;color:#9CA3AF;min-width:18px;font-variant-numeric:tabular-nums}' +
-      '.as-wtname{font-size:.85rem;font-weight:650;color:#111827;min-width:90px}' +
+      '.as-wtname{font-size:.85rem;font-weight:600;color:#111827;min-width:90px}' +
       '.as-wtrole{font-size:.72rem;color:#0066cc;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:5px;padding:2px 7px}' +
       '.as-wtrole.none{color:#6B7280;background:#F3F4F6;border-color:#E5E7EB}' +
       '.as-wtrole.pending{color:#B45309;background:#FFFBEB;border-color:#FDE68A}' +
@@ -2758,23 +2758,23 @@ async function deleteStaffNotice(id) {
         'white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
       /* 좁은 화면은 어차피 행이 접히므로 설명을 아랫줄 전폭으로(잘려서 안 보이는 것보다 낫다) */
       '@media (max-width:640px){.as-wtfill{flex-basis:100%;white-space:normal;padding-left:26px}}' +
-      '.as-wtsec{font-size:.75rem;font-weight:750;letter-spacing:.03em;color:#6B7280;margin:16px 0 8px}' +
+      '.as-wtsec{font-size:.75rem;font-weight:700;letter-spacing:.03em;color:#6B7280;margin:16px 0 8px}' +
       '.as-wtnote{font-size:.74rem;color:#9CA3AF;line-height:1.6;margin-bottom:8px}' +
       '.as-wtnote b{color:#4B5563}' +
       '.as-wtgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}' +
       '.as-wtcard{border:1px solid #E5E7EB;border-radius:9px;padding:9px 11px;background:#fff}' +
       '.as-wtcard.warn{border-color:#FDE68A;background:#FFFBEB}' +
       '.as-wth{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}' +
-      '.as-wtn{font-weight:700;font-size:.82rem;color:#111827}' +
+      '.as-wtn{font-weight:600;font-size:.82rem;color:#111827}' +
       '.as-wtr{margin-left:auto;font-size:.72rem;color:#6B7280;font-variant-numeric:tabular-nums}' +
       '.as-wtv{margin-top:5px;font-size:.71rem;color:#9CA3AF;line-height:1.6;word-break:break-all}' +
-      '.as-wtlayer{font-size:.65rem;font-weight:700;padding:1px 6px;border-radius:4px;border:1px solid transparent}' +
+      '.as-wtlayer{font-size:.6875rem;font-weight:600;padding:1px 6px;border-radius:4px;border:1px solid transparent}' +
       '.as-wtlayer.core{background:#E9F0F9;border-color:#B7CFE9;color:#0066cc}' +
       '.as-wtlayer.auto{background:#E5F3EE;border-color:#A6D6C6;color:#127A5E}' +
       '.as-wtlayer.channel{background:#FBF2E1;border-color:#E7D2A3;color:#9A6414}' +
       '.as-wtlayer.work{background:#F3E9F9;border-color:#D8BCE9;color:#7A3FA8}' +
       '.as-wtlayer.status{background:#EEF0F3;border-color:#D5DAE1;color:#59626F}' +
-      '.as-wtfreq{font-size:.65rem;font-weight:650;padding:1px 6px;border-radius:4px}' +
+      '.as-wtfreq{font-size:.6875rem;font-weight:600;padding:1px 6px;border-radius:4px}' +
       '.as-wtfreq.fixed{background:#E5F3EE;color:#127A5E}' +
       '.as-wtfreq.common{background:#FBF2E1;color:#9A6414}' +
       '.as-wtfreq.rare{background:#FAE9E7;color:#B3382E}' +
@@ -2783,19 +2783,19 @@ async function deleteStaffNotice(id) {
       /* 채널별 추가 열 — 채널 한 줄 = 라벨 + 블록들 + 추가 입력 */
       '.as-wtchbox{display:flex;flex-direction:column;gap:7px}' +
       '.as-wtchrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #E5E7EB;border-radius:9px;padding:8px 12px;background:#fff}' +
-      '.as-wtchlabel{flex:none;width:110px;font-size:.8rem;font-weight:700;color:#111827}' +
+      '.as-wtchlabel{flex:none;width:110px;font-size:.8rem;font-weight:600;color:#111827}' +
       '.as-wtchips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1;min-width:200px}' +
       '.as-wtchnone{font-size:.74rem;color:#9CA3AF}' +
       '.as-wtchip{display:inline-flex;align-items:center;gap:3px;border:1px solid #BFDBFE;background:#EFF6FF;border-radius:7px;padding:3px 6px}' +
-      '.as-wtchip b{font-size:.79rem;font-weight:650;color:#0066cc;padding:0 3px}' +
-      '.as-wtchip button{width:20px;height:20px;border:none;background:transparent;border-radius:5px;cursor:pointer;font-size:.62rem;color:#80bdff;line-height:1;padding:0}' +
+      '.as-wtchip b{font-size:.79rem;font-weight:600;color:#0066cc;padding:0 3px}' +
+      '.as-wtchip button{width:20px;height:20px;border:none;background:transparent;border-radius:5px;cursor:pointer;font-size:.6875rem;color:#80bdff;line-height:1;padding:0}' +
       '.as-wtchip button:hover:not(:disabled){background:#DBEAFE;color:#0066cc}' +
       '.as-wtchip button:disabled{opacity:.25;cursor:default}' +
-      '.as-wtchip button.x{color:#F87171;font-size:.68rem}' +
+      '.as-wtchip button.x{color:#F87171;font-size:.6875rem}' +
       '.as-wtchip button.x:hover{background:#FEE2E2;color:#B91C1C}' +
       /* 담긴 열 요약(읽기 전용) — 조절은 미리보기에서 한다 */
       '.as-wtchsum{display:flex;gap:5px;flex-wrap:wrap;align-items:center}' +
-      '.as-wtchsum .as-wtchip{font-size:.76rem;font-weight:650;color:#0066cc;padding:2px 8px}' +
+      '.as-wtchsum .as-wtchip{font-size:.76rem;font-weight:600;color:#0066cc;padding:2px 8px}' +
       '@media (max-width:640px){.as-wtchlabel{width:100%}}' +
       /* 지금 쓰는 열에서 고르기 — 후보 패널 */
       '.as-wtchgroup{display:flex;flex-direction:column;gap:5px}' +
@@ -2805,7 +2805,7 @@ async function deleteStaffNotice(id) {
       '.as-wtpills{display:flex;flex-direction:column;gap:7px;margin-bottom:7px}' +
       '.as-wtpillrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border:1px solid #E5E7EB;' +
         'border-radius:9px;padding:8px 12px;background:#fff}' +
-      '.as-wtpillrow .pl{font-size:.68rem;font-weight:750;color:#9CA3AF;margin-right:3px;flex:none}' +
+      '.as-wtpillrow .pl{font-size:.6875rem;font-weight:700;color:#9CA3AF;margin-right:3px;flex:none}' +
       '.as-wtpillrow .sp{flex:1;min-width:8px}' +
       '.as-wtpvp.gear{border-color:#D1D5DB;background:#fff;color:#6B7280}' +
       '.as-wtpvp.addp{border-style:dashed;border-color:#BFDBFE;background:#F8FBFF;color:#0066cc}' +
@@ -2824,17 +2824,17 @@ async function deleteStaffNotice(id) {
       '.as-wtpopin input{flex:1;min-width:120px;padding:6px 10px;border:1.5px solid #D1D5DB;border-radius:8px;' +
         'font-size:.8rem;outline:none;background:#fff;color:#111827}' +
       '.as-wtpopadd{flex:none;border:1.5px solid #007aff;background:#007aff;color:#fff;border-radius:8px;' +
-        'font-size:.78rem;font-weight:700;padding:6px 14px;cursor:pointer}' +
-      '.as-wtpopfoot{font-size:.68rem;color:#9CA3AF;margin-top:7px}' +
+        'font-size:.78rem;font-weight:600;padding:6px 14px;cursor:pointer}' +
+      '.as-wtpopfoot{font-size:.6875rem;color:#9CA3AF;margin-top:7px}' +
       '.as-wtmgrrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid #E5E7EB;border-radius:8px;' +
         'padding:6px 10px;margin-bottom:5px;font-size:.8rem}' +
       '.as-wtmgrrow.fixed{opacity:.6}' +
-      '.as-wtmgrrow .nm{font-weight:700;flex:1;min-width:110px}' +
+      '.as-wtmgrrow .nm{font-weight:600;flex:1;min-width:110px}' +
       '.as-wtmgrrow .nm i{font-style:normal;font-weight:400;font-size:.72rem;color:#9CA3AF}' +
       '.as-wtmgrrow .cnt{font-size:.71rem;color:#9CA3AF}' +
       '.as-wtmgrrow .fx{font-size:.71rem;color:#9CA3AF}' +
       '.as-wtmgrrow button{border:1.5px solid #D1D5DB;background:#fff;color:#374151;border-radius:7px;' +
-        'font-size:.72rem;font-weight:650;padding:3px 10px;cursor:pointer}' +
+        'font-size:.72rem;font-weight:600;padding:3px 10px;cursor:pointer}' +
       '.as-wtmgrrow button.del{border-color:#FECACA;background:#FEF2F2;color:#B91C1C}' +
       /* 작업유형 만들기·고치기 모달 — ★ body 직속 마운트(스크롤 컨테이너 안에 두면 흐름에 섞인다) */
       '.as-wtmodalwrap{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9200;display:flex;' +
@@ -2842,17 +2842,17 @@ async function deleteStaffNotice(id) {
       '.as-wtmodal{background:#fff;border-radius:14px;width:100%;max-width:480px;box-shadow:0 20px 60px rgba(0,0,0,.3);' +
         'overflow:hidden;color:#111827}' +
       '.as-wtmodal .mh{display:flex;align-items:center;gap:9px;padding:13px 16px;border-bottom:1px solid #E5E7EB;' +
-        'font-size:.9rem;font-weight:750}' +
+        'font-size:.9rem;font-weight:700}' +
       '.as-wtmodal .mh .x{border:none;background:transparent;color:#9CA3AF;font-size:.9rem;cursor:pointer}' +
       '.as-wtmodal .mb{padding:14px 16px;display:flex;flex-direction:column;gap:11px}' +
       '.as-wtmodal .mf{padding:12px 16px;border-top:1px solid #E5E7EB;display:flex;gap:8px;align-items:center}' +
       '.as-wtmodal .mf button{border:1.5px solid #D1D5DB;background:#fff;color:#374151;border-radius:8px;' +
-        'font-size:.8rem;font-weight:700;padding:6px 15px;cursor:pointer}' +
+        'font-size:.8rem;font-weight:600;padding:6px 15px;cursor:pointer}' +
       '.as-wtmodal .mf button.pri{border-color:#007aff;background:#007aff;color:#fff}' +
       '.as-wtmodalnote{font-size:.75rem;color:#6B7280;background:#F9FAFB;border:1px solid #E5E7EB;' +
         'border-radius:8px;padding:8px 11px;line-height:1.6}' +
       '.as-wtmodal .fld{display:flex;flex-direction:column;gap:4px}' +
-      '.as-wtmodal .fld label{font-size:.73rem;font-weight:700;color:#6B7280}' +
+      '.as-wtmodal .fld label{font-size:.73rem;font-weight:600;color:#6B7280}' +
       '.as-wtmodal .fld label i{font-style:normal;font-weight:400;color:#9CA3AF}' +
       '.as-wtmodal .fld input,.as-wtmodal .fld select{padding:7px 10px;border:1.5px solid #D1D5DB;border-radius:8px;' +
         'font-size:.82rem;outline:none;background:#fff;color:#111827}' +
@@ -2860,22 +2860,22 @@ async function deleteStaffNotice(id) {
       '.as-wtmodalwarn{display:block;font-size:.72rem;color:#92400E;background:#FFFBEB;border:1px solid #FDE68A;' +
         'border-radius:7px;padding:6px 9px;margin-top:5px;line-height:1.6}' +
       '.as-wtmodalwarn button{margin-left:6px;border:1px solid #FDE68A;background:#fff;color:#92400E;' +
-        'border-radius:6px;font-size:.7rem;font-weight:700;padding:2px 9px;cursor:pointer}' +
+        'border-radius:6px;font-size:.7rem;font-weight:600;padding:2px 9px;cursor:pointer}' +
       '.as-wtmodal .hint b{color:#4B5563}' +
       '.as-wtseg{display:inline-flex;border:1.5px solid #D1D5DB;border-radius:8px;overflow:hidden;align-self:flex-start}' +
       '.as-wtseg button{border:none;border-right:1px solid #E5E7EB;background:#fff;color:#6B7280;' +
-        'font-size:.76rem;font-weight:700;padding:5px 13px;cursor:pointer}' +
+        'font-size:.76rem;font-weight:600;padding:5px 13px;cursor:pointer}' +
       '.as-wtseg button:last-child{border-right:none}' +
       '.as-wtseg button.on{background:#F3E9F9;color:#7A3FA8}' +
-      '.as-wtseg button i{font-style:normal;font-weight:400;font-size:.66rem;opacity:.75}' +
+      '.as-wtseg button i{font-style:normal;font-weight:400;font-size:.6875rem;opacity:.75}' +
       '.as-wtchsum .as-wtchip button{width:18px;height:18px;border:none;background:transparent;color:#F87171;' +
-        'font-size:.62rem;cursor:pointer;padding:0;margin-left:2px}' +
-      '.as-wtpvp{border:1.5px solid #D1D5DB;background:#fff;color:#6B7280;border-radius:999px;' +
-        'font-size:.71rem;font-weight:700;padding:3px 11px;cursor:pointer;line-height:1.4}' +
+        'font-size:.6875rem;cursor:pointer;padding:0;margin-left:2px}' +
+      '.as-wtpvp{border:1.5px solid #D1D5DB;background:#fff;color:#6B7280;border-radius:6px;' +
+        'font-size:.71rem;font-weight:600;padding:3px 11px;cursor:pointer;line-height:1.4}' +
       '.as-wtpvp:hover{background:#F9FAFB}' +
       '.as-wtpvp.on{border-color:#007aff;background:#EFF6FF;color:#0066cc}' +
       '.as-wtpvp.t.on{border-color:#A855F7;background:#F3E9F9;color:#7A3FA8}' +
-      '.as-wtpvh{font-size:.71rem;font-weight:750;color:#4B5563;margin-bottom:6px}' +
+      '.as-wtpvh{font-size:.71rem;font-weight:700;color:#4B5563;margin-bottom:6px}' +
       '.as-wtpvh span{font-weight:400;color:#9CA3AF}' +
       '.as-wtpvempty{font-size:.73rem;color:#9CA3AF}' +
       /* ★ 한 줄 고정: 칸은 균등 압축(flex:1 1 0 + min-width:0), 넘치는 이름만 말줄임.
@@ -2883,7 +2883,7 @@ async function deleteStaffNotice(id) {
       '.as-wtpvrow{display:flex;align-items:stretch;border:1px solid #DCE3EC;border-radius:7px;overflow:hidden;background:#fff}' +
       /* ★ flex:0 1 auto — 칸을 **내용 너비**로 두고 넘칠 때만 줄인다. `1 1 0`(균등)으로 두면
            열이 15개만 돼도 짧은 이름까지 같이 좁아져 "구매...·계좌...·결제..."로 전부 잘린다(실측). */
-      '.as-wtpvc{flex:0 1 auto;min-width:0;padding:5px 7px;font-size:.68rem;font-weight:650;color:#374151;text-align:center;cursor:pointer;' +
+      '.as-wtpvc{flex:0 1 auto;min-width:0;padding:5px 7px;font-size:.6875rem;font-weight:600;color:#374151;text-align:center;cursor:pointer;' +
         'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-right:1px solid #EDF0F4;background:#F8FAFC}' +
       '.as-wtpvc:last-child{border-right:none}' +
       /* 선택 칸 — 조절 대상 표시(outline 은 안쪽으로 그려 한 줄 높이 불변) */
@@ -2903,7 +2903,7 @@ async function deleteStaffNotice(id) {
         'border:1px solid #DBEAFE;background:#F5F9FF;border-radius:7px;font-size:.74rem}' +
       '.as-wtpvtool b{color:#0066cc;font-size:.76rem}' +
       '.as-wtpvtool .m{color:#6B7280}' +
-      '.as-wtpvtool button{border:1px solid #BFDBFE;background:#fff;color:#0066cc;border-radius:6px;font-size:.71rem;font-weight:650;padding:3px 9px;cursor:pointer;line-height:1.3}' +
+      '.as-wtpvtool button{border:1px solid #BFDBFE;background:#fff;color:#0066cc;border-radius:6px;font-size:.71rem;font-weight:600;padding:3px 9px;cursor:pointer;line-height:1.3}' +
       '.as-wtpvtool button:hover:not(:disabled){background:#DBEAFE}' +
       '.as-wtpvtool button:disabled{opacity:.35;cursor:default}' +
       '.as-wtpvtool button.x{color:#B91C1C;border-color:#FECACA}' +
@@ -2923,7 +2923,7 @@ async function deleteStaffNotice(id) {
         'border-radius:7px;padding:4px 8px;font-size:.78rem;cursor:pointer;line-height:1.2}' +
       '.as-wtpickchip:hover:not(:disabled){border-color:#80bdff;background:#EFF6FF;color:#0066cc}' +
       '.as-wtpickchip.dup{opacity:.5;cursor:default;background:#F3F4F6}' +
-      '.as-wtpickn{font-style:normal;font-size:.68rem;color:#9CA3AF;background:#F3F4F6;border-radius:4px;padding:1px 4px}' +
+      '.as-wtpickn{font-style:normal;font-size:.6875rem;color:#9CA3AF;background:#F3F4F6;border-radius:4px;padding:1px 4px}' +
       '.as-wtpickok{font-style:normal;color:#127A5E;font-size:.72rem}';
     document.head.appendChild(st);
   }

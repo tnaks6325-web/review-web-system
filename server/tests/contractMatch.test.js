@@ -252,7 +252,8 @@ async function run() {
   const cnoCss = (HTML.match(/\.lkcno\{([^}]*)\}/) || [, ''])[1];
   const regCss = (HTML.match(/\.lkregdate\{([^}]*)\}/) || [, ''])[1];
   const px = css => parseFloat((css.match(/font-size:([\d.]+)px/) || [, '0'])[1]);
-  assert.ok(px(nameCss) >= 13 && /font-weight:8/.test(nameCss), '7l2: 계약명이 헤드라인 크기·굵기');
+  // 결정 535 — 굵기 네 단계(가장 굵은 것 = 700). 「계약명이 번호보다 크고 가장 굵다」는 뜻은 그대로.
+  assert.ok(px(nameCss) >= 13 && /font-weight:700/.test(nameCss), '7l2: 계약명이 헤드라인 크기·굵기');
   assert.ok(px(cnoCss) > 0 && px(cnoCss) < px(nameCss), '7l3: 계약고유번호는 계약명보다 작은 보조 표기');
   assert.ok(px(regCss) > 0 && px(regCss) < px(nameCss) && /color:var\(--muted\)/.test(regCss), '7l4: 등록일은 작은 보조 정보로 표기');
   assert.ok(/4,180,000원/.test(row), '7m: 총비용 = amount 없으면 contract_amount 폴백');
