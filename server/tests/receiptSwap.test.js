@@ -303,6 +303,30 @@ function handlerOf(router, method, p) {
     t('★★ 취소 뒤 새 참여자는 돌아온 4번만 받는다(문제 3번 아님)', Number((await q('SELECT p.pool_seq FROM campaign_applications ca JOIN receipt_pool p ON p.id = ca.receipt_pool_id WHERE ca.id = $1', [jQ2.app.applicationId])).rows[0].pool_seq) === 4);
     t('★★ 줄 번호 유일 색인 점검 — 같은 (탭, 줄)에 영수증 둘이 없다', (await q(`SELECT COUNT(*)::int n FROM (SELECT seq FROM receipt_pool WHERE sheet_id = $1 AND tab_name = $2 AND seq IS NOT NULL GROUP BY seq HAVING COUNT(*) > 1) x`, [S3.sheetId, S3.tab])).rows[0].n === 0);
 
+    /* ── 6-2) 같은 공고에서 한 사람당 한 번(사용자 확정 2026-12-25 「2①」) ── */
+    console.log('\n6-2) 취소하고 다시 참여해도 두 번째 바꾸기는 안 된다 — 같은 공고 · 로그인한 사람 기준(타계정 포함)');
+    const S5 = await FX.makeSet(env, { n: 6 }), S6 = await FX.makeSet(env, { n: 3 });
+    const V = await person(), W = await person();
+    const jV = await joinAs(S5, V);
+    const v1 = await swapAs(jV, 'used');
+    const cv1 = await call(cancelH, { params: { id: S5.camp }, body: { phone8: V.p8, holdToken: jV.app.holdToken }, headers: V.H });
+    const jV2 = await joinAs(S5, V);
+    const detV2 = await detail(S5, jV2);
+    const sV = await snap(S5);
+    const v2 = await swapAs(jV2, 'used');
+    t('전제: 첫 바꾸기 200 · 취소 200 · 다시 참여는 새 신청', v1.statusCode === 200 && cv1.statusCode === 200 && Number(jV2.app.applicationId) !== Number(jV.app.applicationId), { v1: v1.body, cv1: cv1.body });
+    t('★★★ 취소 후 다시 참여한 사람의 바꾸기 = 409 RECEIPT_SWAP_LIMIT · 아무것도 안 바뀜', v2.statusCode === 409 && v2.body.code === 'RECEIPT_SWAP_LIMIT' && await snap(S5) === sV, v2.body);
+    t('★★★ 다시 참여한 화면도 버튼 대신 안내(used true · canSwap false)', !!detV2.body.receiptSeat.swap && detV2.body.receiptSeat.swap.used === true && detV2.body.receiptSeat.swap.canSwap === false, detV2.body.receiptSeat);
+    const jW = await joinAs(S5, W);
+    const w1 = await swapAs(jW, 'used');
+    t('★★ 같은 공고의 다른 사람은 그대로 한 번 바꿀 수 있다', w1.statusCode === 200, w1.body);
+    const jV6 = await joinAs(S6, V);
+    const v6 = await swapAs(jV6, 'used');
+    t('★★ 같은 사람도 다른 공고에서는 다시 한 번 바꿀 수 있다', v6.statusCode === 200, v6.body);
+    await q('UPDATE campaign_applications SET owner_reviewer_id = $2 WHERE id = $1', [jW.app.applicationId, V.id]);   // 타계정 참여 = 신청 번호·전화는 다르고 로그인한 사람이 같다
+    const alt = await require('../src/services/receiptSwap.service').reviewerSwapView(pool, { applicationId: jW.app.applicationId, joined: true, reviewed: false });
+    t('★★ 타계정으로 한 참여도 같은 사람으로 센다', !!alt && alt.used === true && alt.canSwap === false, alt);
+
     /* ── 7) 하루 참여 한도(485) ─────────────────────────────── */
     console.log('\n7) 하루 참여 한도 — 바꾸기는 한도를 더 쓰지 않는다 · 옛 참여일이 남지 않는다');
     const T0 = FX.kstYmd(Date.now());

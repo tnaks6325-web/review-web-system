@@ -9,7 +9,7 @@
 --      인트라넷 목록이 틀어진다. 문제 영수증도 모집 수(total)에는 그대로 든다. 배정(pickReceiptInTx)·남은 영수증 수에서만 빠진다.
 --    ★ receiptTakenSql(= 「간 영수증」 · 빼기 판정)은 의미를 바꾸지 않는다 — 문제 영수증은 「간」 영수증이 아니라서 인트라넷이 그대로 뺄 수 있다.
 --    이유 코드: unreadable(인식 안 됨) · used(이미 쓴 영수증) · other_store(다른 매장) · staff_other(직원 판단 — 직원 전용).
--- ② receipt_swap_log = 추가만 하는 기록. 리뷰어는 참여 한 건당 1번만 바꿀 수 있어 그 횟수의 근거이기도 하다(actor_kind='reviewer' 줄 수).
+-- ② receipt_swap_log = 추가만 하는 기록. 리뷰어는 같은 공고에서 한 사람당 1번만 바꿀 수 있어 그 횟수의 근거이기도 하다(actor_kind='reviewer' 줄 수).
 --    action = 'swap'(바꾸기) · 'unuse'(직원 쓰지 않기) · 'restore'(직원 다시 쓰기).
 -- ★ 가산 전용 · CHECK/FK 없음(082·137 규율) · 러너가 매 기동 시 재실행하므로 멱등.
 -- 롤백: DROP TABLE receipt_swap_log; ALTER TABLE receipt_pool DROP COLUMN problem_at, DROP COLUMN problem_reason, DROP COLUMN problem_by;

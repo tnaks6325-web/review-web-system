@@ -18,7 +18,7 @@
  *   참여(apply)는 공고 행 → camp_tab_daily 순이라 같은 방향 — 마지막 한 장을 새 참여자와 동시에 노려도 한 쪽만 받는다.
  *   40P01(교착)이 나면 통째로 되돌려진 상태라 처음부터 다시 한다(최대 3번) — 업무 거절은 다시 하지 않는다.
  *
- * 남용 방지: 리뷰어는 참여 한 건당 1번(receipt_swap_log 의 리뷰어 줄). 직원은 제한 없음. 리뷰를 낸(영수증 「리뷰 냄」) 참여는 둘 다 거절.
+ * 남용 방지: 리뷰어는 **같은 공고에서 한 사람당 1번**(receipt_swap_log 의 리뷰어 줄 · `_reviewerSwapCount` 하나로 센다). 취소하고 다시 참여해도, 타계정으로 참여해도 같은 1번이다. 직원은 제한 없음. 리뷰를 낸(영수증 「리뷰 냄」) 참여는 둘 다 거절.
  * ★ 영수증 파일 번호는 이 파일의 어떤 응답에도 싣지 않는다 · 새 영수증이 없으면 아무것도 바꾸지 않는다(기회도 안 쓴다).
  */
 'use strict';
@@ -120,6 +120,21 @@ async function _logInTx(client, { workOrderId, sheetId, tabName, action, applica
 }
 
 /**
+ * 이 사람이 이 공고에서 이미 바꾼 횟수 — 실행(거절)과 화면(버튼) 판정이 함께 쓰는 하나뿐인 셈.
+ * 사람 = 신청의 owner_reviewer_id(로그인한 사람 · 타계정 참여 포함). 주인을 모르는 옛 신청은 그 신청 한 건만 센다.
+ * 취소한 신청도 센다(신청 행은 지워지지 않는다) — 취소 후 재참여로 횟수가 되살아나지 않게.
+ */
+async function _reviewerSwapCount(db, applicationId) {
+  const { rows } = await db.query(
+    `SELECT COUNT(*)::int AS n
+       FROM campaign_applications me
+       JOIN campaign_applications a ON a.campaign_id = me.campaign_id AND (a.id = me.id OR a.owner_reviewer_id = me.owner_reviewer_id)
+       JOIN receipt_swap_log l ON l.application_id = a.id AND l.action = 'swap' AND l.actor_kind = 'reviewer'
+      WHERE me.id = $1`, [Number(applicationId) || 0]);
+  return rows[0] ? rows[0].n : 0;
+}
+
+/**
  * 바꾸기 본체 — 잠금 안에서 신청 · 영수증 · 줄을 다시 읽고 판정한 뒤 맞바꾼다.
  * @param {object} p { applicationId, sheetId, tabName, reason, actorKind('reviewer'|'staff'), actor, ownerReviewerId?, rowId? }
  *   리뷰어 = applicationId + ownerReviewerId(본인 확인을 한 번 더) · 직원 = rowId(작업표 줄) 로 신청을 찾는다.
@@ -166,12 +181,8 @@ async function _swapInTx(client, p) {
   const done = await require('./trackB.service').rowReviewDoneInTx(client, { rowId: s1.id, sheetId, tabName, seq: s1.seq });
   if (done !== false) throw new SwapError('reviewed');
 
-  // ③ 남용 방지 — 리뷰어는 참여 한 건당 1번
-  if (actorKind === 'reviewer') {
-    const { rows: used } = await client.query(
-      `SELECT COUNT(*)::int AS n FROM receipt_swap_log WHERE application_id = $1 AND action = 'swap' AND actor_kind = 'reviewer'`, [app.id]);
-    if ((used[0] ? used[0].n : 0) >= REVIEWER_SWAP_LIMIT) throw new SwapError('limit');
-  }
+  // ③ 남용 방지 — 리뷰어는 같은 공고에서 한 사람당 1번(탭 잠금 안이라 같은 사람의 두 참여가 동시에 눌러도 1번)
+  if (actorKind === 'reviewer' && await _reviewerSwapCount(client, app.id) >= REVIEWER_SWAP_LIMIT) throw new SwapError('limit');
 
   // ④ 새 영수증 — 배정과 같은 함수(문제 영수증 제외 · SKIP LOCKED · 줄이 비어 있을 때만). 없으면 아무것도 바꾸지 않는다.
   const p2 = await require('./receiptPool.service').pickReceiptInTx(client, { sheetId, tabName, emptyRowOnly: true });
@@ -285,9 +296,7 @@ async function problemSeatsForTab(db, sheetId, tabName) {
 /** 참여 상세의 「바꾸기」 안내 — { used(이미 한 번 바꿈), canSwap, limit }. 조회 실패 = null(버튼을 그리지 않는다 · 서버가 다시 판정). */
 async function reviewerSwapView(db, { applicationId, joined, reviewed } = {}) {
   try {
-    const { rows } = await (db || _pool()).query(
-      `SELECT COUNT(*)::int AS n FROM receipt_swap_log WHERE application_id = $1 AND action = 'swap' AND actor_kind = 'reviewer'`, [Number(applicationId) || 0]);
-    const used = (rows[0] ? rows[0].n : 0) >= REVIEWER_SWAP_LIMIT;
+    const used = await _reviewerSwapCount(db || _pool(), applicationId) >= REVIEWER_SWAP_LIMIT;
     return { used, canSwap: !!joined && !reviewed && !used, limit: REVIEWER_SWAP_LIMIT };
   } catch (e) {
     logger.warn(`[receiptSwap] 바꾸기 횟수 조회 실패 — 버튼 없이(서버가 다시 판정): ${e.message}`);
