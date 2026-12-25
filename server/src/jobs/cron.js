@@ -95,6 +95,23 @@ function startCronJobs() {
     }, { timezone: 'Asia/Seoul' });
   }
 
+  // ── ★ 결정 516 — 받은 사진을 썼는지 확인(제출 직후 확인이 못 끝난 줄 · 재제출한 줄 보강) ──
+  //   스위치(app_settings photo_use_check)·비상 끄기(PHOTO_USE_CHECK_OFF=1)는 서비스가 본다. 분은 다른 크론과 겹치지 않게(7분대).
+  if (process.env.PHOTO_USE_CHECK_OFF !== '1') {
+    let pucRunning = false;
+    cron.schedule(process.env.PHOTO_USE_CHECK_SCHEDULE || '7-59/10 * * * *', async () => {
+      if (pucRunning) return;
+      pucRunning = true;
+      try {
+        const { withJobLock } = require('../utils/jobLock');
+        const r = await withJobLock('photo_use_check_sweep', () => require('../services/photoUseCheck.service').runSweep(require('../db/pool')));
+        if (r && r.judged) logger.info(`[CRON-PhotoUseCheck] scanned=${r.scanned}, judged=${r.judged}, skipped=${r.skipped}`);
+      } catch (err) {
+        logger.error(`[CRON-PhotoUseCheck] error: ${err.message}`);
+      } finally { pucRunning = false; }
+    }, { timezone: 'Asia/Seoul' });
+  }
+
   // ── 무시트 작업표 번호 자동 정리(스윕) ──────────────────────────────────────
   //   주문이 들어올 때는 그 자리에서 다시 매겨지지만(renumberTabInTx), **이미 비어 있던 줄**과
   //   그때 실패한 건은 남는다. 사람이 [🔢 번호 정리]를 누르지 않아도 채워지도록 주기로 훑는다.
@@ -696,6 +713,47 @@ function startCronJobs() {
     }), {timezone:'Asia/Seoul'});
   }
 
+  // ── 체험단 투입 완료 알림톡(결정 484): 기본 OFF · 하드 스위치 WORK_DEPLOY_NOTIFY_ENABLED=1 일 때만 등록 ──
+  //   오늘(KST) 자리가 모두 찬 작업을 업체 번호로 하루 한 번 보낸다. 기본 5분마다 · 밤에도 보낸다(사용자 확정).
+  //   서비스가 스위치를 한 번 더 확인한다(이중 안전). 롤링배포 중복 실행 = 작업 잠금 + 장부 유일 색인.
+  if (process.env.WORK_DEPLOY_NOTIFY_ENABLED === '1') {
+    const wdSchedule = process.env.WORK_DEPLOY_NOTIFY_CRON_SCHEDULE || '*/5 * * * *';
+    let wdRunning = false;
+    cron.schedule(wdSchedule, async () => {
+      if (wdRunning) return;
+      wdRunning = true;
+      try {
+        const { withJobLock } = require('../utils/jobLock');
+        const r = await withJobLock('work_deploy_notify', () => require('../services/workDeployNotify.service').runSweep());
+        if (r && !r.skipped && (r.sent || r.held || r.error)) {
+          logger.info(`[CRON-WorkDeployNotify] checked=${r.checked} complete=${r.complete} accepted=${r.accepted || 0} failed=${r.failed || 0} unknown=${r.unknown || 0}`);
+        }
+      } catch (err) {
+        logger.error(`[CRON-WorkDeployNotify] ${err.message}`);
+      } finally { wdRunning = false; }
+    }, { timezone: 'Asia/Seoul' });
+  }
+
+  // ── 블로그체험단 블로거 안내(결정 521): 구매일 당일 9시 · 구매 기한 만료 · 추가금 기한 전날 10시 · 입금 완료 — 1:1 문의함 + (스위치·템플릿이 있을 때만) 알림톡 ──
+  //   BLOG_NOTICE_ENABLED=0 이면 등록하지 않는다(서비스가 한 번 더 확인 · 운영이 아닌 환경은 서비스가 막는다). 10분마다 훑고, 종류별 시간대(9/10시~21시)·중복 방지(장부 유일 키)는 서비스가 맡는다.
+  if (process.env.BLOG_NOTICE_ENABLED !== '0') {
+    const bnSchedule = process.env.BLOG_NOTICE_CRON_SCHEDULE || '*/10 * * * *';
+    let bnRunning = false;
+    cron.schedule(bnSchedule, async () => {
+      if (bnRunning) return;
+      bnRunning = true;
+      try {
+        const { withJobLock } = require('../utils/jobLock');
+        const r = await withJobLock('blog_notice', () => require('../services/blogNotice.service').runSweep());
+        if (r && !r.skipped && (r.claimed || r.retried || r.errors)) {
+          logger.info(`[CRON-BlogNotice] claimed=${r.claimed} retried=${r.retried} inbox=${r.inbox} alim=${r.alim} alimSkipped=${r.alimSkipped} failed=${(r.inboxFailed || 0) + (r.alimFailed || 0)} errors=${r.errors}`);
+        }
+      } catch (err) {
+        logger.error(`[CRON-BlogNotice] ${err.message}`);
+      } finally { bnRunning = false; }
+    }, { timezone: 'Asia/Seoul' });
+  }
+
   // ── 리뷰 미작성 알림톡: 기본 OFF, KST 10~18시 매시 ──
   // 공급자 최종 성공(4000)만 회차로 세며, 3회 성공 뒤 final_due_at이 지나야 별도 상태로 종결한다.
   // 일일 상한은 서비스에서 다시 적용된다. 롤링배포 중복 실행은 advisory lock으로 막는다.
@@ -717,7 +775,7 @@ function startCronJobs() {
     }, { timezone: 'Asia/Seoul' });
   }
 
-  logger.info(`[CRON] 스케줄러 등록 완료: 큐워커=30초(작업보드 반영), 자동복구=매시간, 정리=매일03시, 이상로그정리=매일03시30분, 홀드스윕=매분, 통장자동받기=${process.env.PAYMENT_BANK_AUTO_SYNC !== '0' ? 'ON' : 'OFF'}, 리뷰알림=${process.env.REVIEW_REMINDER_ENABLED === '1' ? 'ON' : 'OFF'}`);
+  logger.info(`[CRON] 스케줄러 등록 완료: 큐워커=30초(작업보드 반영), 자동복구=매시간, 정리=매일03시, 이상로그정리=매일03시30분, 홀드스윕=매분, 통장자동받기=${process.env.PAYMENT_BANK_AUTO_SYNC !== '0' ? 'ON' : 'OFF'}, 리뷰알림=${process.env.REVIEW_REMINDER_ENABLED === '1' ? 'ON' : 'OFF'}, 투입완료알림=${process.env.WORK_DEPLOY_NOTIFY_ENABLED === '1' ? 'ON' : 'OFF'}`);
 }
 
 module.exports = { startCronJobs };

@@ -958,9 +958,168 @@ async function readBookingCapture(base64Data, mimeType = 'image/jpeg', opts = {}
   return { ...out, elapsed: Date.now() - startTime };
 }
 
+// ═══════════════════════════════════════════════════════════
+// ★★ 결정 501 — 영수증 사진 올리기 사전 검수: 「네이버 글자 인식(OCR)으로 읽히는 사진인가」
+//   새 제공자·모델 없음 — 위 _runModel(같은 MODEL_NAME·GEN_CONFIG·키 라운드로빈·시간 제한)을 그대로 쓴다.
+//   ★ 캐시를 쓰지 않는다 — 같은 사진을 **독립으로 두 번** 읽어 서로 비교하는 것이 이 호출의 목적이다
+//     (한 번만 물으면 흐린 사진도 지어내서 「읽힘」이라고 답한다 · 조사 2026-12-15).
+//   판정(통과/거절/확인 못 함)은 여기서 하지 않는다 — receiptOcrGate.service 한 곳(읽기만 여기).
+//   응답 JSON 이 깨지면 한 번 더 묻고(결정 451 #6 선례), 그래도 깨지면 던진다(호출부가 「확인 못 함」으로 통과).
+// ═══════════════════════════════════════════════════════════
+const RECEIPT_READ_PROMPT = `[네이버 영수증 리뷰 인증용 영수증 사진 판독]
+이 이미지는 네이버 MY플레이스 영수증 인증(OCR)에 쓸 영수증 사진이어야 합니다.
+화면에 실제로 읽히는 글자만 그대로 옮기세요. 추정하거나 고쳐 쓰지 말고, 안 읽히면 빈 문자열로 두세요.
+orientation 은 영수증 **글자**의 방향입니다(사진이 가로로 찍혔어도 영수증 글자가 똑바로 서 있으면 upright). 먼저 영수증의 맨 위 끝(상호·가게 이름이 인쇄된 쪽)과 맨 아래 끝(합계·결제 정보 쪽)을 찾고, **맨 위 끝이 사진의 어느 가장자리에 가까운지**로 답합니다:
+ upright=사진의 위쪽 가장자리 · top_right=사진의 오른쪽 가장자리(영수증이 옆으로 누워 글자 줄이 세로로 흐름) · top_left=사진의 왼쪽 가장자리(옆으로 누움) · upside_down=사진의 아래쪽 가장자리(거꾸로).
+JSON 으로만 답하세요. ★ 한글을 \\uXXXX 같은 이스케이프로 쓰지 말고 읽은 글자 그대로 쓰세요(이스케이프로 쓰면 글자가 깨져 JSON 이 망가진다).
+{"isReceipt":true|false,
+ "orientation":"upright|top_right|top_left|upside_down",
+ "storeName":"업체명","address":"업체 주소","phoneOrBizNo":"전화번호 또는 사업자등록번호",
+ "payMethod":"결제 수단 정보","dateTime":"결제 일시","approvalNo":"결제 승인번호","amount":"결제 금액(숫자만)",
+ "readableCount":0~7(위 7개 중 글자가 또렷이 읽힌 항목 수),
+ "ocrUsable":true|false(네이버가 문자 인식으로 7개를 모두 읽을 수 있는 사진이면 true),
+ "problems":["low_resolution","too_small_in_frame","rotated","blurry","cropped","faint","busy_background" 중 해당하는 것]}`;
+
+/**
+ * 영수증 사진 한 장을 **한 번** 읽는다(캐시 없음). 실패는 throw — 호출부 receiptOcrGate 가 「확인 못 함」으로 접는다(막지 않음).
+ * @param {{timeoutMs?:number, maxAttempts?:number}} [opts]
+ */
+/** 판정에 쓰는 필수 칸(영수증인가 · 글자 방향 · 읽을 수 있나)이 있는 응답인가 — 없으면 읽기 실패(호출부가 확인 못 함으로 접는다) */
+function _isReceiptReadShape(p) {
+  return !!p && typeof p === 'object' && !Array.isArray(p) && typeof p.isReceipt === 'boolean' && typeof p.ocrUsable === 'boolean' && typeof p.orientation === 'string' && p.orientation.trim() !== '';
+}
+async function readReceiptPhoto(base64Data, mimeType = 'image/jpeg', opts = {}) {
+  if (!_initGemini()) throw Object.assign(new Error('Gemini API가 설정되지 않았습니다.'), { code: 'gemini_unconfigured' });
+  const cleanBase64 = String(base64Data || '').replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '');
+  const parts = [RECEIPT_READ_PROMPT, { inlineData: { data: cleanBase64, mimeType: mimeType || 'image/jpeg' } }];
+  for (let ask = 0; ask < 2; ask++) {
+    const { text } = await _runModel(parts, 'receipt_ocr', undefined, { timeoutMs: opts.timeoutMs, maxAttempts: opts.maxAttempts });
+    try {
+      const p = JSON.parse(String(text || '').replace(/```json\s*/g, '').replace(/```\s*/g, '').trim());
+      if (_isReceiptReadShape(p)) return p;   // 모양이 틀린 응답({} · 오류 모양)도 깨진 응답처럼 한 번 더 묻는다
+    } catch (_) { /* 깨진 응답 — 한 번 더 묻는다 */ }
+  }
+  throw Object.assign(new Error('AI 응답 모양이 올바르지 않습니다.'), { code: 'bad_json' });
+}
+
+/**
+ * 결정 NNN(포토사진 분배) — 업체가 보낸 사진을 「같은 배경」끼리 묶는다(한 호출에 여러 장).
+ *   입력 photos = [{ base64, mime }](호출부가 이미 줄여 보낸다) → 출력 { groups:[{ photos:[번호…], confidence }], ungrouped:[번호…] }
+ *   번호는 1부터(입력 순서). 번호 → 파일 번호 대응은 호출부가 한다(모델은 파일 번호를 모른다).
+ *   ★ 결과는 언제나 「제안」. 못 끝내면(미설정·시간 초과·깨진 응답) throw — 호출부가 「묶음 없음(전부 미분류)」으로 접는다.
+ *   ★ 확신이 없을 때는 「같은 묶음」쪽으로 기울인다 — 같은 배경이 두 사람에게 가는 것(틀린 쪼갬)이 한 사람이 여러 배경을 받는 것(틀린 합침)보다 나쁘다.
+ */
+const PHOTO_GROUP_PROMPT = [
+  '아래는 한 상품의 업체 제공 사진들입니다. 각 사진 앞에는 [사진 N] 번호표가 있습니다.',
+  '사진을 「같은 배경」끼리 묶어 주세요. 같은 배경 = 같은 장소·같은 바닥/벽/탁자/소품 배치에서 찍은 사진입니다.',
+  '- 상품 각도·확대·구도가 달라도 배경(장소·바닥·벽·탁자·조명 분위기)이 같으면 같은 묶음입니다.',
+  '- 상품이 같아도 배경이 다르면 다른 묶음입니다.',
+  '- 배경이 거의 안 보이는 사진(상품만 크게 찍음)은 같은 장면의 다른 사진과 색·질감이 이어지면 그 묶음에, 판단이 안 되면 같은 묶음 쪽으로 기울여 주세요(같은 배경을 두 묶음으로 쪼개는 것이 가장 나쁩니다).',
+  '- 모든 사진은 정확히 한 묶음에만 넣고, 혼자인 사진은 사진 1장짜리 묶음으로 두세요.',
+  '- confidence 는 그 묶음이 정말 같은 배경이라는 확신(0~1).',
+  '반드시 JSON 만: {"groups":[{"photos":[1,3,7],"confidence":0.9}],"ungrouped":[]}',
+  'ungrouped 에는 사진이 열리지 않거나 전혀 판단할 수 없는 번호만 넣습니다.',
+].join('\n');
+function _normalizePhotoGroups(p, n) {
+  if (!p || typeof p !== 'object' || !Array.isArray(p.groups)) return null;
+  const seen = new Set();
+  const groups = [];
+  for (const g of p.groups) {
+    const arr = Array.isArray(g) ? g : (g && Array.isArray(g.photos) ? g.photos : null);
+    if (!arr) return null;
+    const ids = [];
+    for (const raw of arr) {
+      const k = Number(raw);
+      if (!Number.isInteger(k) || k < 1 || k > n || seen.has(k)) continue;   // 범위 밖·중복은 버린다(앞 묶음 우선)
+      seen.add(k); ids.push(k);
+    }
+    if (!ids.length) continue;
+    const c = Number(g && g.confidence);
+    groups.push({ photos: ids.sort((a, b) => a - b), confidence: Number.isFinite(c) ? Math.max(0, Math.min(1, c)) : null });
+  }
+  const ungrouped = [];
+  for (let k = 1; k <= n; k++) if (!seen.has(k)) ungrouped.push(k);   // 빠진 번호 = 미분류(묶음에 억지로 넣지 않는다)
+  return { groups, ungrouped };
+}
+async function groupPhotosByBackground(photos, opts = {}) {
+  if (!_initGemini()) throw Object.assign(new Error('Gemini API가 설정되지 않았습니다.'), { code: 'gemini_unconfigured' });
+  const list = Array.isArray(photos) ? photos : [];
+  if (list.length < 1) return { groups: [], ungrouped: [] };
+  const parts = [{ text: PHOTO_GROUP_PROMPT }];   // ★ override 경로(contents)는 글 부품도 {text} 모양이어야 한다(문자열이면 400)
+  list.forEach((ph, i) => {
+    parts.push({ text: `[사진 ${i + 1}]` });
+    parts.push({ inlineData: { data: String(ph.base64 || '').replace(/^data:image\/[a-z0-9.+-]+;base64,/i, ''), mimeType: ph.mime || 'image/jpeg' } });
+  });
+  const override = { maxOutputTokens: 4096 };
+  // 실측(결정 511): thinkingLevel 'low' 가 'minimal' 보다 틀린 쪼갬 5.4% → 0%(틀린 합침은 1.5% → 3.9%) — 합침이 더 안전한 쪽이라 'low'
+  if (/^gemini-([3-9]|\d{2,})/.test(MODEL_NAME)) override.thinkingConfig = { thinkingLevel: opts.thinkingLevel || 'low' };
+  for (let ask = 0; ask < 2; ask++) {
+    const { text } = await _runModel(parts, 'photo_group', override, { timeoutMs: opts.timeoutMs || 60000, maxAttempts: opts.maxAttempts || 2, systemInstruction: opts.systemInstruction });
+    try {
+      const p = _normalizePhotoGroups(JSON.parse(String(text || '').replace(/```json\s*/g, '').replace(/```\s*/g, '').trim()), list.length);
+      if (p) return p;
+    } catch (_) { /* 깨진 응답 — 한 번 더 묻는다 */ }
+  }
+  throw Object.assign(new Error('AI 응답 모양이 올바르지 않습니다.'), { code: 'bad_json' });
+}
+
+/* ── 결정 516 — 「받은 사진을 리뷰에 썼는가」 비교 판독 ──────────────────────────────────────────
+   입력 = 리뷰 캡처 M장 + 업체에서 받은 묶음 사진 N장. 출력 = 캡처 속에서 찾은 받은 사진 번호(들)와 확신.
+   판정(반려/통과/확인 필요)은 여기서 하지 않는다 — photoUseCheck.service 한 곳(읽기만 여기). 열쇠·모델·재시도·시간 제한은 위 _runModel 그대로. */
+const PHOTO_USE_PROMPT = [
+  '[받은 사진 사용 확인]',
+  '리뷰어는 업체에서 사진 묶음을 받았고, 그 사진 중 하나 이상을 리뷰에 올려야 합니다.',
+  '아래에 「받은 사진」 N장(번호 있음)과 리뷰어가 낸 「리뷰 캡처」 M장이 차례로 주어집니다.',
+  '리뷰 캡처 화면 안에 리뷰어가 올린 사진이 보이면, 그 사진이 「받은 사진」 중 어느 것과 같은 사진인지 찾으세요.',
+  '',
+  '규칙:',
+  '- 같은 사진 = 같은 장면에서 찍힌 같은 한 장입니다. 판단 기준은 상품이 아니라 사진 자체의 특징입니다: 배경(바닥·벽·천 무늬·색), 소품과 다른 물건, 손·사람의 모습, 상품이 놓인 위치와 구도.',
+  '- 같은 상품이 찍혀 있다는 것만으로는 같은 사진이 아닙니다. 같은 제품을 다른 배경·다른 각도·다른 손·다른 구도로 찍은 사진은 「다른 사진」입니다. 다른 리뷰어가 같은 상품을 찍은 사진도 다른 사진입니다.',
+  '- 캡처 속 사진은 작거나, 일부만 보이거나, 잘렸거나, 밝기·필터·글자가 얹혀 있거나, 여러 장이 한 칸에 겹쳐 있을 수 있습니다. 일부만 보여도 위 특징(배경·소품·구도)이 받은 사진과 맞아떨어지면 「보임」입니다.',
+  '- 받은 사진 번호를 visible 에 넣으려면, 캡처 속 사진과 받은 사진이 공유하는 구체적인 특징 하나 이상을 evidence 에 적을 수 있어야 합니다. 적을 수 없으면 넣지 마세요.',
+  '- certainty: 캡처 속 사진들이 모두 받은 사진과 다르다고 분명히 말할 수 있으면 visible 이 비어 있고 "high". 사진이 너무 작거나 흐리거나 가려져 판단이 어렵거나 리뷰 사진 칸이 접혀 안 보이면 "low".',
+  '  (visible 이 비어 있지 않다면 certainty 는 찾은 정도에 따라 high/low).',
+  '',
+  'JSON 으로만 답하세요: {"visible":[받은 사진 번호들],"certainty":"high"|"low","evidence":"공유하는 특징 한 문장(없으면 빈 값)"}',
+].join('\n');
+function _normalizePhotoUse(p, n) {
+  if (!p || typeof p !== 'object' || !Array.isArray(p.visible)) return null;
+  const seen = new Set();
+  for (const raw of p.visible) {
+    const k = Number(raw);
+    if (!(Number.isInteger(k) && k >= 1 && k <= n)) return null;   // 없는 번호 = 깨진 응답(「안 보임」으로 접지 않는다 — 다시 묻고, 그래도면 판정 못 끝냄)
+    seen.add(k);
+  }
+  const certainty = p.certainty === 'high' ? 'high' : 'low';   // 모르는 값 = low(반려로 기울지 않는다)
+  return { visible: [...seen].sort((a, b) => a - b), certainty };
+}
+async function comparePhotoUse(captures, photos, opts = {}) {
+  if (!_initGemini()) throw Object.assign(new Error('Gemini API가 설정되지 않았습니다.'), { code: 'gemini_unconfigured' });
+  const caps = Array.isArray(captures) ? captures : [];
+  const list = Array.isArray(photos) ? photos : [];
+  if (!caps.length || !list.length) throw Object.assign(new Error('비교할 사진이 없습니다.'), { code: 'empty_input' });
+  const strip = v => String(v || '').replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '');
+  const parts = [{ text: PHOTO_USE_PROMPT }];
+  list.forEach((ph, i) => { parts.push({ text: `[받은 사진 ${i + 1}]` }); parts.push({ inlineData: { data: strip(ph.base64), mimeType: ph.mime || 'image/jpeg' } }); });
+  caps.forEach((c, i) => { parts.push({ text: `[리뷰 캡처 ${i + 1}]` }); parts.push({ inlineData: { data: strip(c.base64), mimeType: c.mime || 'image/jpeg' } }); });
+  const override = { maxOutputTokens: 1024 };
+  if (/^gemini-([3-9]|\d{2,})/.test(MODEL_NAME)) override.thinkingConfig = { thinkingLevel: opts.thinkingLevel || 'low' };
+  for (let ask = 0; ask < 2; ask++) {
+    const { text } = await _runModel(parts, 'photo_use', override, { timeoutMs: opts.timeoutMs || 45000, maxAttempts: opts.maxAttempts || 2 });
+    try {
+      const p = _normalizePhotoUse(JSON.parse(String(text || '').replace(/```json\s*/g, '').replace(/```\s*/g, '').trim()), list.length);
+      if (p) return p;
+    } catch (_) { /* 깨진 응답 — 한 번 더 묻는다 */ }
+  }
+  throw Object.assign(new Error('AI 응답 모양이 올바르지 않습니다.'), { code: 'bad_json' });
+}
+
 module.exports = {
   generateStructuredJson,
+  groupPhotosByBackground,   // 결정 511
+  comparePhotoUse,           // 결정 516
   readBookingCapture,
+  readReceiptPhoto,
   extractOrderFromImage,
   verifyAddressMatch,
   classifySubmissionImage,
@@ -969,5 +1128,5 @@ module.exports = {
   suggestShortProductName,
   analyzeErrorAgents,
   getGeminiStatus,
-  _test: { _roadAddressOnly, _normalizeExtractedPayment, EXTRACT_PROMPT, EXTRACT_CACHE_VERSION },
+  _test: { _normalizePhotoGroups, PHOTO_GROUP_PROMPT, _roadAddressOnly, _normalizeExtractedPayment, EXTRACT_PROMPT, EXTRACT_CACHE_VERSION },
 };

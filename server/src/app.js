@@ -109,6 +109,7 @@ app.use('/api/diag',      diagRoutes);
 // (/api/archive/* — 옛 대시보드 ⬛ 마감·보관 화면 8개 경로는 2026-10-22 제거 · 결정 270. 예전 마감 작업은 작업보드 마감 보관함에서 읽기 전용 — 결정 258)
 // (/api/dedupe — 옛 대시보드 리뷰폴더 중복정리(Drive 휴지통 + 시트 '중복' 마킹)는 2026-09-28 제거, 결정 186 56번)
 app.use('/api/campaign',  campaignRoutes);
+app.use('/api/order/photos/:workOrderId', require('./routes/photoIntake.routes'));   // 결정 525 — 포토사진 인트라넷 입구(X-Intake-Key · order 라우터보다 먼저)
 app.use('/api/order',     orderRoutes);
 app.use('/api/product',   productRoutes);
 
@@ -125,6 +126,7 @@ app.use('/api/cs',        csRoutes);
 // 인트라넷 SSO 토큰은 /api/trackb/* 밖으로 나갈 수 없다. 알림톡 운영 화면도 Track B 셸에서
 // 열리므로 같은 관리자 전용 라우터를 이 경로에도 먼저 마운트한다(기존 직접 관리자 경로 유지).
 app.use('/api/trackb/review-reminders', reviewReminderRoutes);
+app.use('/api/trackb/photos', require('./routes/photoBundle.routes'));   // 결정 511 — 포토사진 분배(직원 · 워크데스크 SSO 토큰도 이 경로 아래에서만 통한다)
 app.use('/api/trackb', trackBRoutes);              // Track B(평행 트랙) — master/광고주 스코프, 라이브 무영향
 
 // 리뷰 이미지 수정요청 (리뷰어 → 관리자 승인 → [리뷰] 폴더 파일 교체)

@@ -61,7 +61,7 @@ async function _initDualChannelPurchase() {
   const add = document.getElementById('btnAddOrderCard');
   if(add) add.style.display='none';
   try {
-    if(!window.DualChannelPurchase) await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='/js/dual-channel-purchase.js?v=4';s.onload=resolve;s.onerror=reject;document.head.appendChild(s);});
+    if(!window.DualChannelPurchase) await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='/js/dual-channel-purchase.js?v=5';s.onload=resolve;s.onerror=reject;document.head.appendChild(s);});
     const loadDetail=async()=>{
       let response,detail;
       try{response=await fetch(API_BASE_URL+'/api/campaign/'+encodeURIComponent(_EMBED_CTX.campId)+'/work-detail?phone8='+encodeURIComponent(_EMBED_CTX.holdPhone8)+'&holdToken='+encodeURIComponent(_EMBED_CTX.holdToken),{headers:_getAuthHeaders(),cache:'no-store'});detail=await response.json();}
@@ -3499,6 +3499,8 @@ function openSubmitMulti(items) {
     items.forEach(_dualSlotsForItem);
     // 묶음(다건) 화면은 옛 업로드·완료 경로뿐이다 — 동시진행 주문은 그 길로 보내지 않는다.
     if (items.length > 1 && items.some(_dualReviewItem)) throw Error('동시진행 작업은 다른 작업과 묶어서 제출할 수 없습니다. 담당자에게 문의해주세요.');
+    // ★ 결정 512 — 블로그체험단은 「구매평 캡처」 칸이 있어 건마다 따로 제출한다(묶음 화면은 캡처 한 칸뿐 — 서버는 구매평 캡처가 없으면 거절한다).
+    if (items.length > 1 && typeof _isBlogItem === 'function' && items.some(it => _isBlogItem(it) && !it.isSubmitted)) throw Error('블로그체험단은 구매평 캡처가 있어서 한 건씩 제출해 주세요. 하나만 골라 주세요.');
   } catch(e) { showToast(_rvFail('', e),'error'); return; }
   S.selectedRows = items;
   S.selectedRow  = items[0];          // 하위 호환
@@ -3507,6 +3509,8 @@ function openSubmitMulti(items) {
   S.files        = [];
   S.filesBySlot  = {};                 // 캡처 슬롯별 파일 (슬롯 모드)
   S.step         = 1;
+  // ★ 결정 511 — 포토사진 분배 카드(받은 사진 · 사진 준비 중 · 직접 찍은 사진). 한 줄 제출에서만 · 모듈이 없거나 서버가 모르면 아무것도 안 그린다.
+  try { if (window.PhotoDist && typeof window.PhotoDist.load === 'function') window.PhotoDist.load(items); } catch (_) {}
 
   // ── 캡처 슬롯 모드 판정 ──
   //   단일 행 + 탭에 다중 캡처 슬롯(capture_slots, 2개 이상)이 설정된 경우만 슬롯 모드.
@@ -3770,13 +3774,86 @@ function _applyBlogMemoUi(el, item) {
   const h = document.createElement('div');
   h.id = hintId;
   h.style.cssText = 'font-size:.74rem;color:#1D4ED8;margin:6px 2px 0;line-height:1.5';
-  h.textContent = '📝 블로그체험단이에요 — 리뷰 캡처(포스팅 화면)와 포스팅URL을 함께 제출해주세요.';
+  // 결정 512 — 구매평 캡처 칸(blogbuy)이 있는 줄은 세 가지를 함께 낸다고 말한다(칸이 없는 옛 줄은 종전 문구 그대로)
+  const _hasBuy = !!(item && Array.isArray(item.captureSlots) && item.captureSlots.some(s => s && s.key === 'blogbuy'));
+  h.textContent = _hasBuy
+    ? '📝 블로그체험단이에요 — 포스팅 캡처·구매평 캡처와 포스팅URL을 함께 제출해주세요.'
+    : '📝 블로그체험단이에요 — 리뷰 캡처(포스팅 화면)와 포스팅URL을 함께 제출해주세요.';
   el.parentNode.insertBefore(h, el.nextSibling);
+  _applyBlogGuideUi(el, item, h);   // ★ 결정 522 — 가이드 체크리스트 + 수정 요청 표시(세 렌더 지점이 이 함수를 공유한다)
 }
+
+/* ═══ 결정 522 — 블로그 가이드 체크리스트 · 직원 수정 요청 표시 (리뷰 제출 창) ═══
+   서버가 `item.blogGuide`(공고 가이드 문장 목록) · `item.blogFix`(직원 수정 요청 사유)를 블로그 줄에만 실어 준다 — 없으면 아무것도 그리지 않는다(종전 화면 그대로).
+   가이드는 안내일 뿐 제출을 막지 않는다 — 체크 상자는 눌러도 아무 데도 저장되지 않는 스스로 점검용이다. 문구는 서버가 만든 문장을 그대로 쓴다(화면에 사본 없음). */
+function _blogGuideBoxHtml(item) {
+  const g = item && item.blogGuide, f = item && item.blogFix;
+  let h = '';
+  if (f && f.reason) {
+    h += '<div id="blogFixBox" style="margin:0 0 10px;padding:10px 12px;border-radius:10px;background:#FFFBEB;border:1px solid #FCD34D;text-align:left">'
+      + '<div style="font-weight:800;font-size:.84rem;color:#92400E;margin-bottom:4px">수정 요청이 왔어요</div>'
+      + '<div style="font-size:.8rem;color:#78350F;line-height:1.6;white-space:pre-line">' + escHtml(f.reason) + '</div>'
+      + '<div style="margin-top:6px;font-size:.76rem;color:#92400E">글을 고친 뒤 아래에서 포스팅 주소(필요하면 캡처)를 다시 제출해 주세요.</div></div>';
+  }
+  if (g && Array.isArray(g.items) && (g.items.length || g.memo)) {
+    h += '<div id="blogGuideBox" style="margin:0 0 10px;padding:10px 12px;border-radius:10px;background:#F8FAFC;border:1px solid #E2E8F0;text-align:left">'
+      + '<div style="font-weight:800;font-size:.84rem;color:#0F172A;margin-bottom:4px">블로그 가이드 <span style="font-weight:500;font-size:.74rem;color:#64748B">— 올리기 전에 하나씩 확인해 보세요</span></div>'
+      + '<div style="font-size:.8rem;color:#334155;line-height:1.7">'
+      + g.items.map(i => '<label style="display:flex;gap:6px;align-items:flex-start;cursor:pointer"><input type="checkbox" style="margin-top:4px;flex:none"><span>' + escHtml(i.text) + '</span></label>').join('')
+      + (g.memo ? '<div style="margin-top:4px;color:#475569;white-space:pre-line">메모: ' + escHtml(g.memo) + '</div>' : '')
+      + '</div></div>';
+  }
+  return h;
+}
+function _applyBlogGuideUi(el, item, anchor) {
+  const id = el.id + '_blogGuideHost';
+  const old = document.getElementById(id);
+  if (old) old.remove();
+  const html = _blogGuideBoxHtml(item);
+  if (!html || !anchor || !anchor.parentNode) return;
+  const host = document.createElement('div');
+  host.id = id;
+  host.style.cssText = 'margin-top:8px';
+  host.innerHTML = html;
+  anchor.parentNode.insertBefore(host, anchor.nextSibling);
+}
+
+/* ═══ 결정 521 — 블로그체험단 빠른 포스팅 추가금 안내 (「받았어요」 단계 없음) ═══
+   구간표가 있는 신청(서버가 `item.blogFastBonus` 를 실어 준다)만 보인다 — 구간표가 없는 공고·옛 줄은 이 칸이 없다(종전 화면 그대로).
+   · 날짜 기준 = **구매 날짜**(승인 때 정한 날 · 서버가 `purchaseYmd` 로 준다). 구매 다음 날이 1일째 — 별도 버튼·확인창 없음. 포스팅은 언제든 낼 수 있다.
+   · 문장·날짜 계산은 공용 모듈(js/blog-fast-bonus.js) 한 곳 — 서버 utils/blogFastBonus 와 가드가 글자 그대로 대조한다.
+   · 오늘 날짜는 서버가 준 값(`today` · KST)만 쓴다(휴대폰 시계를 믿지 않는다). */
+function _bfbItem(item) {
+  return !!(item && item.workKind === "blog" && !item.isSubmitted && item.blogFastBonus
+    && Array.isArray(item.blogFastBonus.tiers) && item.blogFastBonus.tiers.length && window.BlogFastBonus);
+}
+function _bfbBoxHtml(item) {
+  const b = item.blogFastBonus;
+  const BF = window.BlogFastBonus;
+  const sum = BF.summary(b.tiers);
+  let h = '<div style="font-weight:800;font-size:.84rem;color:#9A3412;margin-bottom:4px">⚡ 빠른 포스팅 추가금</div>'
+    + '<div style="font-size:.8rem;color:#7C2D12;line-height:1.55">' + escHtml(sum) + '</div>';
+  if (b.purchaseYmd) {
+    const left = BF.remaining(b.tiers, b.purchaseYmd, b.today);
+    h += '<div style="margin-top:8px;font-size:.8rem;color:#065F46;font-weight:700">구매 날짜 ' + escHtml(BF.ko(b.purchaseYmd)) + ' 기준이에요</div>'
+      + '<div style="margin-top:4px;font-size:.8rem;color:#7C2D12;line-height:1.6">'
+      + (left.length ? left.map(escHtml).join("<br>") : "추가금 기한이 지났어요 — 지금 올려도 원고료는 그대로 받아요")
+      + '</div>';
+  }
+  return h;
+}
+function _bfbBox(item) {
+  const box = document.createElement("div");
+  box.id = "bfbBox";
+  box.style.cssText = "margin:0 0 12px;padding:12px 14px;border-radius:10px;background:#FFF7ED;border:1px solid #FED7AA;text-align:left";
+  box.innerHTML = _bfbBoxHtml(item);
+  return box;
+}
+
 
 function _renderMultiImageSlots(items) {
   const step2Pane = document.getElementById("step2");
-  const paneCard  = step2Pane.querySelector(".pane-card");
+  const paneCard  = step2Pane.querySelector(":scope > .pane-card");   // ★ 결정 511 — 직계만(2단계 맨 위 사진 카드 자리 #photoDistHost 안의 .pane-card 를 잘못 집지 않게)
 
   // 기존 슬롯 영역 초기화
   let slotsWrap = document.getElementById("mrSlotsWrap");
@@ -3868,6 +3945,7 @@ function _renderCaptureSlots(item, slots, paneCard) {
   const wrap = document.createElement("div");
   wrap.id = "csSlotsWrap";
   wrap.style.marginBottom = "14px";
+  if (typeof _bfbItem === "function" && _bfbItem(item)) wrap.appendChild(_bfbBox(item));   // ★ 결정 521 — 블로그 빠른 포스팅 추가금 안내(구매 날짜 기준 · 구간표가 있는 신청만)
 
   let reviewIndex = 0;
   let receiptIndex = 0;
@@ -7805,7 +7883,7 @@ function _buildOrderCardHtml(cid, idx, type) {
 
     <!-- 주문번호 -->
     <div class="of-field">
-      <label class="of-label" for="${cid}_orderNumber">주문번호</label>
+      <label class="of-label" for="${cid}_orderNumber">${isNaverCard ? "네이버 주문번호" : "주문번호"}</label>
       <input id="${cid}_orderNumber" class="of-input" type="text" placeholder="캡처 분석 후 자동기입">
     </div>
 
@@ -10008,6 +10086,8 @@ async function _manualConfirmIdentity(cid) {
     st.reviewToken = "";
     st.matchError = false;
     _renderIdentityMatchState(cid, "MATCH", ["사용자가 주문 정보를 직접 확인했습니다."], false);
+    // ★ 결정 517(블로그 3단계 E-3) — 이 첫 클릭은 「확인」일 뿐 접수가 아니다(결정 174·219·398 의 의도된 2단계). 시범 운영에서 화면 변화가 작아 「안 눌렸나」로 보였다 → 한 줄로 알린다(버튼 글자는 「제출」로 바뀐다).
+    if (typeof showToast === "function") showToast("주문 정보를 확인했어요. 아래 [제출]을 눌러 접수해 주세요.", "success");
   } catch (err) {
     if (st.analysisRequestId !== requestId) return;
     _renderIdentityMatchState(cid, "ERROR", [_rvFail("", err)], !err.needsAnalysis);

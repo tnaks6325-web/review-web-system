@@ -48,11 +48,21 @@ const DELETE_TABLES = [
   'participant_edits',
   'qna_slots',                    // Q&A 날짜별 자리표(210) — 작업표 줄과 함께 사라진다(줄 번호를 가리킨다)
   'booking_slots',                // 네이버예약리뷰 날짜별 자리표(227 · 결정 407) — 같은 이유
+  'photo_assignments',            // 247 · 결정 511 — 포토사진 분배 배정(작업표 줄을 가리킨다 · 작업을 지우면 함께. 비공개 사진 목록 photo_review_files 는 남긴다 — 공개 통로 거절을 지키려고)
+  'photo_items',                  // 247 — 작업에 올라온 사진 줄(파일 번호는 photo_review_files 에 남아 계속 거절된다)
+  'photo_bundles',                // 247 — 사진 묶음
+  'photo_batches',                // 247 — AI 묶기 기록
+  'photo_tab_versions',           // 255 · 결정 525 — 묶음 버전 번호(탭 단위 · 작업을 지우면 함께)
+  'photo_use_checks',              // 250 · 결정 516 — 받은 사진 사용 확인 기록(배정 하나에 한 줄 · 작업을 지우면 함께)
+  'photo_row_states',             // 247 — 줄이 리뷰 차례가 되어 기다리기 시작한 기록
+  'receipt_swap_log',             // 257 · 결정 533 — 영수증 바꾸기 기록(작업을 지우면 함께 — 같은 이름의 새 작업이 옛 「한 번 바꿈」 기록을 물려받지 않게)
   'receipt_pool',                 // 영수증리뷰 영수증 묶음(230 · 결정 420) — 같은 이유(비공개 사진 목록 receipt_review_files 는 남긴다 — 공개 통로 거절을 지키려고)
   'campaign_participants',
   'workdesk_participant_deletions',
   'review_submissions',
   'review_inspections',
+  'blog_post_checks',              // 253 · 결정 522 — 블로그 포스팅 점검 결과·직원 확인 상태(작업 줄에 매달린 기록 — 작업을 지우면 함께)
+  'blog_post_check_log',           // 253 — 위 점검·수정 요청·확인 완료 기록
   'review_link_checks',            // 241 · 결정 492 — 리뷰 링크 자동 확인 기록(작업 줄에 매달린 기록 — 작업을 지우면 함께)
   'review_edit_requests',
   'review_report_links',
@@ -88,6 +98,7 @@ const DELETE_TABLES = [
   'trackb_custom_columns',
   'trackb_share_links',
   'trackb_advertiser_work_links',   // 229 — 업체 작업 단축 주소(결정 419: 작업을 지우면 그 작업으로 가는 주소도 지운다)
+  'trackb_work_notify_phones',      // 244 — 작업별 투입 완료 알림톡 받는 번호(결정 502: 작업을 지우면 그 설정도 지운다 · 같은 이름이 되살아나도 옛 번호로 안 간다)
   'tab_configs',
 ];
 
@@ -102,6 +113,7 @@ const UNTOUCHED_BLOCK_TABLES = [
   'order_submissions', 'participation_links', 'reverse_sync_proposals',
   'trackb_tab_threads', 'trackb_tab_memos', 'trackb_tab_closeouts', 'trackb_tab_finished',
   'trackb_brand_tab_map', 'trackb_tab_brand_managers',
+  'photo_items',   // 결정 525 — 사진을 올린 탭은 「손댄 작업」(AE 가 올린 뒤 오더를 지워도 사진 목록이 조용히 지워지지 않게 · 결정 254 표)
   'trackb_cell_colors', 'trackb_custom_columns',
 ];
 
@@ -240,6 +252,8 @@ const KEEP_TABLES = [
     why: '리뷰 사진을 다른 줄로 다시 이은 감사 이력(옮기기 전 줄·대표 이미지) — 작업을 지워도 누가 언제 무엇을 옮겼는지는 남긴다' },
   { table: 'manual_message_sends',
     why: '담당자가 리뷰어에게 보낸 문자·알림톡 기록 — 작업을 지워도 누가 언제 무엇을 보냈는지는 남아야 한다(요금·분쟁 확인)' },
+  { table: 'trackb_deploy_notify_sends',
+    why: '업체에 보낸 투입 완료 알림톡 발송 장부 — 작업을 지워도 보낸 사실·요금 기록은 남고, 같은 작업·날짜 이름이 되살아나도 다시 보내지 않는다(결정 484)' },
 ];
 
 let _pool = null;

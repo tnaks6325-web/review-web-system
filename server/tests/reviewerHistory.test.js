@@ -80,6 +80,7 @@ function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve
      CREATE TABLE campaign_applications(id text,owner_reviewer_id uuid);
      CREATE TABLE participation_links(sheet_id text,tab_name text,row_index int,owner_reviewer_id uuid);
      CREATE TABLE participant_edits(sheet_id text,tab_name text,anchor_type text,anchor_value text,field text,kind text,value_text text,value_bool boolean,reverted_at timestamptz);
+     CREATE TABLE blog_post_checks(sheet_id text,tab_name text,row_index int,review_state text);   -- 결정 522: 인증 내역 선택이 수정 요청 줄을 대기로 보는 근거(이 표에 행이 없으면 종전 결과와 같다)
      INSERT INTO reviewers VALUES('${owner}'),('${other}');INSERT INTO tab_configs(sheet_id,tab_name) VALUES('s','t');`);
    await pg.exec('ALTER TABLE tab_configs ADD COLUMN IF NOT EXISTS tab_gid text'); // 실스키마(009)와 맞춤 — 마감 판정 gid 폴백
    await pg.exec(read('migrations/160_review_reminder_alimtalk.sql'));
@@ -105,6 +106,22 @@ function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve
       await query(`INSERT INTO participant_edits VALUES('s','t','manual',$1,'col:리뷰제출','text','톡방확인완료',NULL,NULL)`,[id]);
       assert.equal((await query('SELECT review_obligation_status FROM reviewer_participations WHERE id=$1',[row.id])).rows[0].review_obligation_status,'fulfilled');
       const cancelled=await insert('취소건');assert.equal((await query('SELECT review_obligation_status FROM reviewer_participations WHERE campaign_participant_id=$1',[cancelled])).rows[0].review_obligation_status,'unknown');
+    });
+    await test('SQL(결정 522): 직원 수정 요청이 걸린 블로그 줄은 인증 내역에서 대기로 보이고 완료 건수에서 빠진다 — 완료 기록(fulfilled)은 그대로',async()=>{
+      await pg.exec('TRUNCATE campaign_participants,reviewer_participations');
+      const id=await insert('톡방확인완료');
+      const seq=(await query('SELECT seq FROM campaign_participants WHERE id=$1',[id])).rows[0].seq;
+      let page=await history.loadPage('p.id',{ownerReviewerId:owner,historyStatus:'pending'},db);
+      assert.equal(page.rows.length,0);assert.equal(page.counts.done,1);assert.equal(page.counts.pending,0);
+      await query("INSERT INTO blog_post_checks VALUES('s','t',$1,'requested')",[seq]);
+      page=await history.loadPage('p.id',{ownerReviewerId:owner,historyStatus:'pending'},db);
+      assert.equal(page.rows.length,1);assert.equal(page.counts.pending,1);assert.equal(page.counts.done,0);
+      assert.equal((await history.loadPage('p.id',{ownerReviewerId:owner,historyStatus:'fulfilled'},db)).rows.length,0);
+      assert.equal((await history.loadPage('p.id',{ownerReviewerId:owner,historyStatus:'all'},db)).rows.length,1);
+      assert.equal((await query('SELECT review_obligation_status FROM reviewer_participations WHERE campaign_participant_id=$1',[id])).rows[0].review_obligation_status,'fulfilled');
+      await query("UPDATE blog_post_checks SET review_state='confirmed'");
+      assert.equal((await history.loadPage('p.id',{ownerReviewerId:owner,historyStatus:'pending'},db)).rows.length,0);
+      assert.equal((await history.loadPage('p.id',{ownerReviewerId:owner,historyStatus:'all'},db)).counts.done,1);
     });
     await test('SQL: 다른 소유자 노출 없이 450건을 50건씩 조회',async()=>{
       await pg.exec('TRUNCATE campaign_participants,reviewer_participations');

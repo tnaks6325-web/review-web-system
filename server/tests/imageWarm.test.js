@@ -269,6 +269,7 @@ const UPLOAD_SITES = {
   'src/services/dualPurchaseSubmission.service.js': '동시진행 구매캡처(purchase_capture_artifacts)',
   'src/services/dualStaffSubmission.service.js': '동시진행 대리 접수(purchase_capture_artifacts)',
   'src/services/paymentResultArchive.service.js': '★ 이체결과 보관(엑셀·CSV — 사진 아님, 훅이 형식으로 거른다 · 허용 판정도 거절)',
+  'src/services/photoBundle.service.js': '★ 포토사진 분배 사진(photo_review_files — 비공개 거절 목록이라 미리 만들기 대상 아님 · 결정 511 · 결정 525: 올리기 규칙이 라우트에서 서비스 uploadPhoto 로 옮겨짐 — 직원·인트라넷 두 입구 공용, 검사 의미 불변)',
   'src/services/purchaseCaptureReplace.service.js': '구매캡처 교체(order_submissions)',
   'src/services/purchaseCaptureSelfService.service.js': '추가 구매사진(purchase_capture_supplements.file_id)',
   'src/services/reviewCaptureReplace.service.js': '리뷰캡처 교체(review_submissions)',
@@ -317,6 +318,7 @@ async function pgliteFixture() {
     CREATE TABLE guide_image_files (file_id TEXT PRIMARY KEY, created_at TIMESTAMPTZ);
     CREATE TABLE payment_result_drive_archive (drive_file_id TEXT);
     CREATE TABLE receipt_review_files (file_id TEXT PRIMARY KEY);   -- 결정 420 거절 목록(영수증리뷰 비공개 영수증)
+    CREATE TABLE photo_review_files (file_id TEXT PRIMARY KEY);   -- 결정 511 거절 목록(포토사진 분배 비공개 사진)
   `);
   const d = (n) => `now() - interval '${n} days'`;
   await db.exec(`

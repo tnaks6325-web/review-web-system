@@ -24,11 +24,14 @@ const purchaseSessions = require('../services/purchaseSubmissionSession.service'
 const reviewerOrderIdentity = require('../services/reviewerOrderIdentity.service');
 const { verifyReviewerSession } = require('../services/reviewerSession.service');
 const { assertReviewerActive } = require('../services/reviewerSuspension.service');   // ★ 결정 450 — 정지 리뷰어는 제출 입구에서 즉시 막는다(한 도우미)
+const blogPurchaseDate = require('../utils/blogPurchaseDate');   // ★ 결정 509 — 블로그 승인 구매 날짜(배정일 전 구매양식 차단 판정 단일 출처)
 
 // (블로그체험단 memo 열 고르기 utils/memoColumn 은 무시트 작업표 기록 쪽이 쓴다 — 이 파일의 시트 직접 쓰기는 결정 274 로 제거.)
 const { workKindForTab } = require('../services/workKindContext.service');
 const { isBlogKind } = require('../utils/workKind');
 const { isPostUrl, POST_URL_HINT } = require('../utils/blogPostUrl');
+const blogDelivery = require('../services/blogDelivery.service');   // ★ 결정 512 — 블로그 「받았어요」·포스팅일 기록·포스팅 제출 게이트
+const { BLOG_PURCHASE_SLOT } = require('../utils/captureSlots');   // ★ 결정 512 — 블로그 「구매평 캡처」 칸(필수)
 
 // ═══════════════════════════════════════════════════════════
 // 한국 실명 판별 유틸리티
@@ -107,6 +110,48 @@ function _dualReviewRequiredBody() {
   return { ok: false, retryable: false, code: 'dual_review_upload_required',
     error: '네이버·쿠팡 동시진행 작업은 구매처별 리뷰 제출 화면으로 내야 해요. 화면을 새로고침해주세요.' };
 }
+/* ═══ POST /api/submit/blog-delivered — (옛) 블로그체험단 「받았어요」 — 결정 521 로 판정에서 빠졌다. 구버전 화면 호환용으로만 남는다(기록은 남겨도 판정에 안 쓴다 · 항상 성공) ═══
+   (아래는 결정 512 시절 설명 — 지금은 게이트 없음)
+   블로거가 상품을 받은 날을 서버 시각으로 한 번만 남긴다(= 빠른 포스팅 추가금의 배송 완료일). 되돌리기·고치기·날짜 입력 없음(본문 날짜는 받지 않는다).
+   · 리뷰어 본인 줄만(로그인 토큰 + 소유 확인 — 포스팅 제출과 같은 문) · 정지 리뷰어·마감된 작업은 막는다
+   · 구매양식이 확정되지 않은 줄(409 blog_not_purchased) · 구간표 없는 줄(409 blog_no_fast_bonus) · 이미 포스팅한 줄(409 blog_already_posted)은 쓰기 0
+   · 이미 눌렀으면 같은 시각을 돌려준다(already:true · 쓰기 0)
+   · 작업표 「배송완료일」 칸은 표시용 — 실패해도 이 응답을 바꾸지 않는다(판정은 주문의 blog_delivered_at 만 읽는다) */
+router.post('/blog-delivered', async (req, res, next) => {
+  try {
+    const { sheetId, tabName, rowIndex } = req.body || {};
+    if (!sheetId || !tabName || !rowIndex) return res.status(400).json({ ok: false, error: '필수 파라미터 누락 (sheetId, tabName, rowIndex)' });
+    const reviewerToken = req.headers['x-reviewer-token'];
+    let reviewerSession = null;
+    try { reviewerSession = reviewerToken ? verifyReviewerSession(reviewerToken) : null; }
+    catch (_) { return res.status(401).json({ ok: false, code: 'REVIEWER_AUTH_INVALID', error: '리뷰어 로그인을 다시 확인해주세요.' }); }
+    if (!reviewerSession) return res.status(401).json({ ok: false, code: 'REVIEWER_AUTH_REQUIRED', error: '리뷰어 로그인을 다시 확인해주세요.' });
+    if (await assertReviewerActive(req, res, { ownerReviewerId: reviewerSession.ownerReviewerId })) return;
+    const owns = await require('../services/reviewerTargetOwnership.service').ownsReviewerTarget({ session: reviewerSession, sheetId, tabName, rowIndex });
+    if (!owns) return res.status(403).json({ ok: false, code: 'REVIEW_SUBMIT_TARGET_FORBIDDEN', error: '이 줄의 받았어요를 누를 권한이 없습니다.' });
+    let isBlog = false;
+    try { isBlog = isBlogKind(await workKindForTab({ sheetId, tabName })); } catch (_) { isBlog = false; }
+    if (!isBlog) return res.status(409).json({ ok: false, code: 'blog_not_blog', reason: 'blog_not_blog', error: '블로그체험단에서만 쓰는 버튼이에요.' });
+    try {
+      const _rct = require('../services/reviewCompletionTransaction.service');
+      if (await _rct.isWorkFinished(pool, { sheetId, tabName })) return res.status(409).json({ ok: false, retryable: false, code: 'REVIEW_TARGET_ARCHIVED', error: _rct.FINISHED_MSG });
+    } catch (_) { /* 마감 조회 실패는 막지 않는다(포스팅 제출과 같은 fail-open) */ }
+
+    const r = await blogDelivery.markDelivered(pool, { sheetId, tabName, rowIndex });
+    if (!r.ok) return res.status(r.status).json({ ok: false, retryable: false, code: r.code, reason: r.code, error: r.error });
+    const deliveredYmd = require('../utils/blogFastBonus').kstYmd(r.deliveredAt);
+    // 표시용 작업표 칸(배송완료일) — 처음 눌렀을 때만 쓴다. 실패는 경고만(칸이 없는 옛 작업표 포함).
+    if (!r.already && deliveredYmd) {
+      try {
+        const w = await require('../services/sheetlessStatus.service')
+          .markSheetlessDeliveredDate({ sheetId, tabName, rowIndex, date: deliveredYmd, by: 'review-delivered' });
+        if (w.handled && !w.ok) logger.warn(`[submit/blog-delivered] 작업표 배송완료일 기록 실패 tab=${tabName} row=${rowIndex} reason=${w.reason}`);
+      } catch (e) { logger.warn(`[submit/blog-delivered] 작업표 배송완료일 기록 예외 tab=${tabName} row=${rowIndex}: ${e.message}`); }
+    }
+    return res.json({ ok: true, already: r.already === true, deliveredAt: new Date(r.deliveredAt).toISOString(), deliveredYmd });
+  } catch (err) { next(err); }
+});
+
 router.post('/review', async (req, res, next) => {
   try {
     const { sheetId, gid, tabName, rowIndex, submitCol, value, phone8, memo, uploadBatchId } = req.body;
@@ -158,6 +203,13 @@ router.post('/review', async (req, res, next) => {
       } catch (_) { /* fail-open */ }
     }
 
+    /* ★★ 결정 511 — 포토사진 분배: 업체 사진이 아직 안 와서 「사진 준비 중」인 줄은 리뷰 제출을 받지 않는다(리뷰어 본인 제출만 —
+       직원 대행 제출은 막다른 길이 없게 통과). 기한이 지났거나(텍스트 자율리뷰로 전환) 사진이 없는 공고·스위치 꺼짐·판정 실패 = 종전 그대로(통과). */
+    if (reviewerSession) {
+      const _pb = await require('../services/photoBundle.service').submitBlock(pool, { sheetId, tabName, rowIndex });
+      if (_pb.blocked) return res.status(409).json({ ok: false, retryable: true, code: 'photo_waiting', error: _pb.error });
+    }
+
     const closedReminder = await require('../services/reviewReminder.service')
       .closedStateForTarget({ sheetId, tabName, rowIndex });
     if (closedReminder) {
@@ -189,6 +241,21 @@ router.post('/review', async (req, res, next) => {
       return res.json({ error: POST_URL_HINT, code: 'post_url_required' });
     }
 
+    /* ★★ 결정 521(사용자 확정 2026-12-22) — 「받았어요」 단계가 없다: 구간표가 있어도 블로거는 언제든 포스팅을 낸다(409 blog_delivery_required 폐지).
+       추가금은 입금 판정(payment.service.blogPayoutOf)이 구매 날짜 기준으로 정한다. 직원 토큰 제출(reviewerSession 없음)은 **블로그 게시물의 실제 등록 일시**(본문 `postedAt`)가 필요하다 —
+       구간표가 있는 줄은 필수 · 쓰기 전에 거절(첨부는 다시 올리지 않아도 된다). 블로거 본인 제출은 서버 시각을 완료 트랜잭션에서 한 번 새긴다(본문 값은 읽지 않는다). */
+    let _staffPostedAt = null;
+    if (_isBlog && !reviewerSession) {
+      try {
+        const _rp = await blogDelivery.resolveStaffPostedAt(pool, { sheetId, tabName, rowIndex }, req.body && req.body.postedAt);
+        if (!_rp.ok) return res.status(400).json({ ok: false, retryable: false, code: _rp.error, reason: _rp.error, error: _rp.message });
+        _staffPostedAt = _rp.postedAt;
+      } catch (gateErr) {
+        logger.warn(`[submit/review] blog 포스팅 일시 확인 실패(제출 보류): ${gateErr.message}`);
+        return res.status(503).json({ ok: false, retryable: true, code: 'blog_posted_check_failed', error: blogDelivery.MSG.checkFailed });
+      }
+    }
+
     /* ★★ 127(사용자 확정 2026-08-19): 블로그 결과물 = **리뷰 캡처 + 포스팅결과URL 둘 다**.
        — M4-2 의 "포스팅URL만 제출 = 완료(캡처 0장 허용)" 확정을 사용자가 뒤집었다.
        업로드(/api/image/review-upload)가 이 호출보다 먼저라 원장(review_submissions)·대표
@@ -201,7 +268,8 @@ router.post('/review', async (req, res, next) => {
           `SELECT 1 FROM review_submissions
             WHERE sheet_id = $1 AND tab_name = $2 AND row_index = $3
               AND COALESCE(slot_key, '') <> 'trashed'
-            LIMIT 1`, [sheetId, tabName, rowIndex]);
+              AND COALESCE(slot_key, '') <> $4   -- 결정 512: 구매평 캡처만 올린 것은 「포스팅 캡처」로 세지 않는다
+            LIMIT 1`, [sheetId, tabName, rowIndex, BLOG_PURCHASE_SLOT.key]);
         let hasCapture = capRows.length > 0;
         if (!hasCapture) {
           const { rows: fRows } = await pool.query(
@@ -213,12 +281,23 @@ router.post('/review', async (req, res, next) => {
         if (!hasCapture) {
           return res.json({ error: '블로그체험단은 리뷰 캡처와 포스팅URL을 함께 제출해야 해요. 캡처를 먼저 첨부해주세요.', code: 'capture_required' });
         }
+        /* ★★ 결정 512 — 구매평 캡처(필수 칸). 이미 제출 완료한 줄의 보완 제출은 다시 요구하지 않는다(옛 제출·URL 고침). 조회 결과가 비면 막지 않는다(fail-open — 위 포스팅 캡처 확인과 같다). */
+        const { rows: buyRows } = await pool.query(
+          `SELECT EXISTS (SELECT 1 FROM review_submissions
+                           WHERE sheet_id = $1 AND tab_name = $2 AND row_index = $3 AND slot_key = $4) AS "hasBuy",
+                  COALESCE((SELECT is_submitted FROM review_index
+                             WHERE sheet_id = $1 AND tab_name = $2 AND row_index = $3 LIMIT 1), FALSE) AS "done"`,
+          [sheetId, tabName, rowIndex, BLOG_PURCHASE_SLOT.key]);
+        if (buyRows[0] && buyRows[0].hasBuy !== true && buyRows[0].done !== true) {
+          return res.json({ error: '블로그체험단은 포스팅 캡처·구매평 캡처·포스팅URL을 함께 제출해야 해요. 「구매평 캡처」 칸에 구매평 화면을 첨부해주세요.', code: 'blog_purchase_review_required' });
+        }
       } catch (capErr) {
         logger.warn(`[submit/review] blog 캡처 확인 실패(fail-open): ${capErr.message}`);
       }
     }
     // 127 ⑤: 포스팅제출일 = 제출 시각을 시스템이 자동 기록(KST 날짜, 사본 금지 — kstTodayStr 재사용)
-    const _postDate = _isBlog ? require('../services/campaignState.service').kstTodayStr(new Date()) : '';
+    //   ★★ 사용자 확정 2026-12-22 — 직원 대행 제출이면 블로그 게시물의 실제 등록일(_staffPostedAt · 추가금 판정과 같은 값). 없으면 종전처럼 오늘.
+    const _postDate = _isBlog ? require('../services/campaignState.service').kstTodayStr(_staffPostedAt instanceof Date ? _staffPostedAt : new Date()) : '';
 
     // ── Step 1: 완료 판정 + DB 업데이트 ──
     //   다중 캡처 슬롯 탭(예: 리뷰+현금영수증)은 "필요 슬롯 전부 제출"되어야 완료.
@@ -245,7 +324,10 @@ router.post('/review', async (req, res, next) => {
       let wasSubmitted = ctxRows[0]?.is_submitted === true;
       // ★ 087 2차: 슬롯 파생은 리뷰타입까지 봐야 한다 — 넷 중 하나만 빠지면
       //   "슬롯은 2개인데 1장에 완료"(또는 그 반대)가 되어 제출이 깨진다.
-      const _rt = await reviewTypeForTab({ sheetId, tabName });
+      /* ★ 결정 511 — 첨부기한이 지나 「텍스트 자율리뷰」로 전환된 줄은 완료 판정도 텍스트 기준(판정은 resolveReviewType 한 곳 · 읽기 실패 = 전환 안 함). */
+      let _photoFb = false;
+      try { _photoFb = await require('../services/photoBundle.service').isTextFallback(pool, { sheetId, tabName, rowIndex: Number(rowIndex) }); } catch (_) { _photoFb = false; }
+      const _rt = require('../utils/reviewType').resolveReviewType({ campaignType: await reviewTypeForTab({ sheetId, tabName }), photoFallback: _photoFb });
       const _cashContext = require('../services/cashReceiptContext.service');
       const _crByRow = await _cashContext.cashReceiptRequirementsForRows([
         { sheetId, tabName, rowIndex: Number(rowIndex) },
@@ -427,6 +509,9 @@ router.post('/review', async (req, res, next) => {
         );
         dbUpdated = result.rowCount > 0;
         if (!dbUpdated) throw Object.assign(new Error('제출 대상이 변경되었습니다.'),{code:'REVIEW_TARGET_CHANGED'});
+        /* ★ 결정 512 — 포스팅한 날을 완료와 **같은 트랜잭션**에서 서버 시각으로 새긴다(처음 한 번만 · 재제출은 처음 값을 지킨다).
+             작업표 포스팅제출일 칸(표시용 · 재제출 때 갱신)과 별개 — 입금 판정은 이 값만 읽는다. */
+        if (_isBlog) await blogDelivery.stampPostedInTx(completionClient, { sheetId, tabName, rowIndex }, { byStaff: !reviewerSession, postedAt: _staffPostedAt });   // 결정 521 — 직원 대행이면 실제 등록 일시(없으면 서버 시각) · 블로거 본인은 서버 시각
         // Sheet-backed cells can lag behind this transaction. Bind web completion
         // to the current participation token; never infer it from old boolean flags.
         await completionClient.query(
@@ -542,6 +627,18 @@ router.post('/review', async (req, res, next) => {
        작업보드가 원본이라(사용자 결정 2026-10-23) 제출 표시는 위 Step 1 의 DB 기록(review_index · 무시트는 작업표 칸)으로 끝난다.
        무시트 탭 완료 제출의 장부 재생성은 종전 그대로 둔다. */
     setImmediate(async () => {
+      // ★ 결정 516 — 받은 사진을 썼는지 확인(응답은 이미 나갔다 · 타이머 뒤 백그라운드 · 대상이 아니면 아무 일도 안 한다 · 실패해도 제출은 그대로)
+      try { require('../services/photoUseCheck.service').kick({ sheetId, tabName, rowIndex: Number(rowIndex) }); } catch (_) { /* 제출은 끝났다 */ }
+      /* ★★ 결정 522 — 블로그 포스팅 자동 점검(응답은 이미 나갔다 · 제출은 절대 막지 않는다 · 점검이 던지거나 못 읽어도 제출은 그대로).
+           블로거 본인 제출 = 'blogger' · 직원 토큰 대행 제출 = 'staff_submit'. 가이드가 없는 공고는 서비스가 아무것도 하지 않는다(점검 줄 0 = 종전 그대로). */
+      try {
+        if (_isBlog && complete) {
+          require('../services/blogPostCheck.service').kick({
+            sheetId, tabName, rowIndex: Number(rowIndex), postUrl: require('../utils/blogPostUrl').normalizePostUrl(memo),
+            source: reviewerSession ? 'blogger' : 'staff_submit', by: reviewerSession ? '' : String((req.admin && req.admin.name) || 'staff'),
+          });
+        }
+      } catch (_) { /* 제출은 끝났다 */ }
       try {
         if (complete && sheetlessSubmission) {
           try { await require('../services/sheetlessLedger.service').rebuildLedgers({sheetId,tabName,by:'review-submit'}); }
@@ -592,6 +689,7 @@ async function _authoritativeHold(ctx) {
     const { rows } = await pool.query(
       `SELECT ca.phone8, ca.option_key, ca.owner_phone8, ca.owner_reviewer_id, ca.blog_url, ca.status,
               ca.order_submission_id, ca.late_order_id, ca.applied_at,
+              to_char(ca.purchase_date, 'YYYY-MM-DD') AS purchase_date,
               ca.purchase_qty, ca.qty_tier_amount, ca.qna_slot_id, ca.booking_slot_id, ca.receipt_pool_id,
               co.unit_kind AS unit_kind,
               co.product_name AS product_name,
@@ -628,6 +726,9 @@ async function _authoritativeHold(ctx) {
       ctx.phone8 = srv;
     }
     ctx.optionKey = rows[0].option_key || null;
+    // ★ 결정 509 — 블로그 승인 때 정한 구매 날짜(배정일) · 홀드 상태(같은 왕복 · 순증 0). 날짜 없는 홀드(종전)는 null.
+    ctx.purchaseDate = rows[0].purchase_date || null;
+    ctx.holdStatus = rows[0].status || '';
     // ★ 결정 275 5단계 — 잘못구매 판정은 신청한 시각의 결제금액으로 본다(같은 왕복 · 순증 0).
     ctx.appliedAt = rows[0].applied_at || null;
     // ★ 결정 289 ③-다 — 고른 구매수량·그 단계 1인 결제금액(같은 왕복 · 순증 0). 잘못 구매 판정의 "고른 상품 금액"이 된다.
@@ -1277,6 +1378,66 @@ router.post('/receipt/image', async (req, res, next) => {
   }
 });
 
+/* ═══ ★★ 결정 533 — 영수증 [다른 영수증으로 바꾸기](리뷰어) ═══
+   POST /api/submit/receipt/swap  { campaignId, campaignApplicationId, holdToken, holdPhone8, loginPhone8, reason }
+   본인 확인 = 내 영수증 보기와 같은 통로(_receiptCtx: 리뷰어 세션 소유자 = 참여 소유자 + 홀드 열쇠 · 모르면 거절) + 정지 확인(결정 450).
+   이유 = unreadable | used | other_store (자유 입력 없음) · 같은 공고에서 한 사람당 1번 · 리뷰를 낸 뒤·새 영수증이 없으면 거절(아무것도 안 바뀜).
+   실행 = receiptSwap.service 한 곳(직원 작업보드와 같은 실행부) · 응답에 영수증 파일 번호 없음 · 캐시 금지. */
+router.post('/receipt/swap', async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    if (await assertReviewerActive(req, res, { phone8: (req.body || {}).loginPhone8 })) return;   // ★ 결정 450
+    const c = await _receiptCtx(req, res, 'RECEIPT_SWAP');
+    if (!c) return;
+    const sw = require('../services/receiptSwap.service');
+    const out = await sw.swapByReviewer({ applicationId: c.holdCtx.applicationId, ownerReviewerId: c.session.ownerReviewerId, reason: (c.b || {}).reason });
+    if (!out.ok) return res.status(out.status || 409).json({ ok: false, code: 'RECEIPT_SWAP_' + String(out.code || 'busy').toUpperCase(), reason: out.code, error: out.error });
+    return res.json({ ok: true, receiptNo: out.receiptNo, message: out.message });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/* ═══ ★★ 결정 511 — 포토사진 분배: 리뷰어가 받은 사진 보기·저장 ═══
+   POST /api/submit/photo-bundle  { sheetId, tabName, rowIndex } → { ok, state:'off'|'assigned'|'waiting'|'expired', count?, daysLeft?, … }
+   POST /api/submit/photo-image   { sheetId, tabName, rowIndex, no, thumb? } → 사진 바이트(본인 줄에 배정된 묶음의 N번째만)
+   ★ 본인 확인 = 리뷰어 세션 + 정지 확인 + 줄 소유 확인(리뷰 제출과 같은 도우미). ★★ 무인증 통로(drive/image·guide-image)·엣지로는 절대 내주지 않는다
+   (photo_review_files = 거절 목록 · 결정 352·420) — 파일 번호는 응답에 싣지 않고, 배정 밖 = 404(드라이브 읽기 0), 조회 실패 = 503(fail-closed), 캐시 금지.
+   ★ 상태 읽기 실패는 `off`(카드 없음 · 제출 안 막음)로 접는다 — 리뷰어를 막지 않는다(fail-open). */
+async function _photoCtx(req, res) {
+  const b = req.body || {};
+  const sheetId = String(b.sheetId || ''), tabName = String(b.tabName || ''), rowIndex = parseInt(b.rowIndex, 10);
+  if (!sheetId || !tabName || !Number.isInteger(rowIndex)) { res.status(400).json({ ok: false, error: '줄 정보가 필요합니다.' }); return null; }
+  let session = null;
+  try { session = verifyReviewerSession(req.headers['x-reviewer-token']); } catch (_) { session = null; }
+  if (!session || !session.ownerReviewerId) { res.status(401).json({ ok: false, code: 'REVIEWER_AUTH_REQUIRED', error: '리뷰어 로그인을 다시 확인해주세요.' }); return null; }
+  if (await assertReviewerActive(req, res, { ownerReviewerId: session.ownerReviewerId })) return null;
+  const owns = await require('../services/reviewerTargetOwnership.service').ownsReviewerTarget({ session, sheetId, tabName, rowIndex });
+  if (!owns) { res.status(403).json({ ok: false, code: 'PHOTO_TARGET_FORBIDDEN', error: '이 구매양식의 사진을 볼 권한이 없습니다.' }); return null; }
+  return { sheetId, tabName, rowIndex };
+}
+router.post('/photo-bundle', async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const t = await _photoCtx(req, res); if (!t) return;
+    const st = await require('../services/photoBundle.service').rowState(pool, t);
+    return res.json({ ok: true, ...st });
+  } catch (err) { next(err); }
+});
+router.post('/photo-image', async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'private, no-store');
+    const t = await _photoCtx(req, res); if (!t) return;
+    const svc = require('../services/photoBundle.service');
+    let fileId = null;
+    try { fileId = await svc.assignedFileId(pool, t, parseInt((req.body || {}).no, 10) || 1); }
+    catch (e) { logger.warn(`[submit/photo-image] 배정 조회 실패 — 내주지 않음(fail-closed): ${e.message}`); return res.status(503).json({ ok: false, error: '잠시 뒤 다시 시도해 주세요.' }); }
+    if (!fileId) return res.status(404).send('not found');   // 배정 밖 = 드라이브 읽기 0
+    try { await svc.sendPhoto(res, fileId, { thumb: (req.body || {}).thumb === true, download: (req.body || {}).download === true, name: `photo-${parseInt((req.body || {}).no, 10) || 1}.jpg` }); }
+    catch (e) { logger.warn(`[submit/photo-image] 사진 읽기 실패: ${e.message}`); if (!res.headersSent) res.status(502).json({ ok: false, error: '사진을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.' }); }
+  } catch (err) { next(err); }
+});
+
 /* ═══ ★★ 결정 492 — 리뷰 링크 제출(영수증리뷰·예약리뷰의 리뷰 단계) ═══
    리뷰어가 낸 네이버 리뷰 공유 링크를 서버가 열어(Cloudflare Browser Run) 그 리뷰 카드 사진 + 매장·방문일·인증 수단을 읽고 공고와 맞는지 본다.
    ★ 이 창구는 **사진을 저장하지 않는다** — 돌려받은 사진은 화면이 기존 리뷰 캡처 업로드(`_campReviewCaptureSubmit` → review-upload → submitReview)로 그대로 낸다.
@@ -1397,6 +1558,14 @@ router.post('/order', async (req, res, next) => {
     // ★ 참여형 홀드 문맥(단일 출처, 063) — 신원게이트 owner 폴백·옵션 서버권위·확정 문맥 공용(1회 계산)
     const holdCtx = await _authoritativeHold(_campaignHoldCtx(b, loginPhone8));
     if (await _assertHoldOwnerActive(req, res, holdCtx, loginPhone8)) return;   // ★ 결정 450 「리뷰 보강」 — 홀드 열쇠만 든 요청도 신청 소유자의 정지를 본다
+    /* ★★ 결정 509 — 배정일 전 구매양식 차단(사용자 확정 2026-12-18): 블로그 승인 때 정한 구매 날짜 전에는 **쓰기 전에** 409.
+         서버 최종 방어 — 화면(work-detail 대기 화면)을 건너뛰고 직접 부른 요청·구버전 화면·열어 둔 탭도 같은 자리에서 막힌다.
+         · 유효 홀드(status='applied')만 — 이미 확정된 홀드의 재전송(멱등 통과)·만료·취소(지각 구제)는 이 게이트가 가리지 않는다.
+         · 홀드 조회가 실패했거나(holdCtx.verified 아님) 날짜가 없거나 못 읽으면 막지 않는다 — 이 길은 라이브 핫패스라 기존 fail-open 계약 그대로(날짜 없는 종전 24시간 홀드 불변).
+         · 판정 = utils/blogPurchaseDate.isPurchaseWait(KST 날짜) 한 곳 — work-detail 과 같은 함수. */
+    if (holdCtx && holdCtx.verified && holdCtx.holdStatus === 'applied' && blogPurchaseDate.isPurchaseWait(holdCtx.purchaseDate, new Date())) {
+      return res.status(409).json({ ok: false, reason: 'purchase_wait', purchaseDate: holdCtx.purchaseDate, error: blogPurchaseDate.waitError(holdCtx.purchaseDate) });
+    }
     // ★ 결정 338 — 동시진행 공고는 일반(단일 구매처) 구매양식으로 받지 않는다(이미 접수된 묶음의 재전송 포함 · 쓰기 0).
     if (holdCtx && holdCtx.verified && holdCtx.dualCampaign) return _dualBundleRequired(res);
     /* ★ 결정 321: Q&A 자리에 묶인 신청은 구매양식으로 받지 않는다 — 구매가 없고, 이 길로 들어오면

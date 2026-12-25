@@ -514,7 +514,7 @@ function qnaTodayStartCheck(c, counts, now = new Date(), { skipWeekends = true, 
   if (s.state === 'cutoff' || !cut || now >= cut) return { ok: false, code: 'cutoff', why: '오늘 신청 마감 시각이 지나 오늘부터 열 수 없습니다' };
   if (!['open', 'preopen', 'daily_done'].includes(s.state) || s.stateReason) return { ok: false, code: 'closed', why: '지금은 모집이 닫혀 있어 오늘부터 열 수 없습니다' };
   const { businessDays } = require('../utils/worktablePlan');
-  const bd = businessDays({ count: 1, startDate: today, skipWeekends, holidays });
+  const bd = businessDays({ count: 1, startDate: today, skipWeekends, holidays, openDate: _openDate(c) });
   if (!bd.length || bd[0].date !== today) return { ok: false, code: 'not_business_day', why: '오늘은 주말·공휴일·제외일이라 오늘부터 열 수 없습니다' };
   return { ok: true, cutoffAt: cut.toISOString() };
 }
@@ -526,7 +526,7 @@ function qnaTodayStartCheck(c, counts, now = new Date(), { skipWeekends = true, 
  * @returns {{moves:Array<{slot,date,label}>, days:string[], skipped:string[]}}
  *   skipped = 늘 빈 목록(결정 379 — 0명 휴무일 건너뛰기를 없앴다 · 응답 모양만 유지해 옛 화면이 그대로 읽는다)
  */
-async function qnaExtraPlan(db, it, wo, { startDate } = {}) {
+async function qnaExtraPlan(db, it, wo, { startDate, openDate = null } = {}) {
   const { businessDays, normalizeHolidayList } = require('../utils/worktablePlan');
   const perDay = _unitDailyCap(wo);
   const holidays = normalizeHolidayList(wo.holidays);
@@ -537,7 +537,7 @@ async function qnaExtraPlan(db, it, wo, { startDate } = {}) {
     const pd = perDay.get(list[0].unit_key);
     if (!pd) throw _qerr(`「${list[0].unit_key}」의 하루 건수를 오더에서 확인하지 못해 다시 깔지 않았습니다.`, 'qna_capacity_unknown');
     // 공개 자리가 그날 첫 자리라 먼저 찬다(확정 1) — 다시 깔 때도 그날 안에서 공개를 앞에 둔다
-    const days = businessDays({ count: Math.ceil(list.length / pd), startDate, skipWeekends: wo.skip_weekends !== false, holidays });
+    const days = businessDays({ count: Math.ceil(list.length / pd), startDate, skipWeekends: wo.skip_weekends !== false, holidays, openDate });
     if (days.length * pd < list.length) throw Object.assign(new Error('다시 깔 날짜를 만들지 못했습니다.'), { code: 'no_days' });
     for (let d = 0; d < days.length; d++) {
       const chunk = list.slice(d * pd, (d + 1) * pd).sort((a, b) => (a.visibility === 'public' ? 0 : 1) - (b.visibility === 'public' ? 0 : 1) || a.unit_seq - b.unit_seq);
@@ -557,10 +557,10 @@ async function qnaExtraStartOptions(db, it, wo, camp, counts, now = new Date()) 
   const today = kstDateStr(now);
   const tomorrow = kstDateStr(new Date(now.getTime() + DAY_MS));
   const chk = qnaTodayStartCheck(camp, counts, now, { skipWeekends: wo.skip_weekends !== false, holidays: normalizeHolidayList(wo.holidays) });
-  const tPlan = await qnaExtraPlan(db, it, wo, { startDate: tomorrow });
+  const tPlan = await qnaExtraPlan(db, it, wo, { startDate: tomorrow, openDate: _openDate(camp) });
   const out = { today: { ...chk }, tomorrow: { ok: true, days: tPlan.days, skipped: tPlan.skipped }, default: 'tomorrow' };
   if (chk.ok) {
-    const p = await qnaExtraPlan(db, it, wo, { startDate: today });
+    const p = await qnaExtraPlan(db, it, wo, { startDate: today, openDate: _openDate(camp) });
     out.today.days = p.days; out.today.skipped = p.skipped;
     out.default = 'today';
   }
@@ -639,10 +639,13 @@ async function _qnaWorkOrder(db, sheetId, tabName) {
   return rows[0] || null;
 }
 
-/** 이 날이 자리를 놓을 수 있는 날인가 — 자리표를 만들 때와 같은 날짜 규칙(businessDays · 오더 휴무일·주말 제외). label = 작업표 진행일자 표기. */
-function _slotDay(wo, ymd) {
+/** 하루짜리 공고가 정해 둔 그날(결정 531) — 신청을 여는 판정과 같은 함수. 주말·공휴일이어도 자리를 둘 수 있다. */
+function _openDate(camp) { return require('./campaignWeekend.service').oneDayOpenDate(camp); }
+
+/** 이 날이 자리를 놓을 수 있는 날인가 — 자리표를 만들 때와 같은 날짜 규칙(businessDays · 오더 휴무일·주말 제외 · 하루짜리 시작일은 열림). label = 작업표 진행일자 표기. */
+function _slotDay(wo, ymd, camp) {
   const { businessDays, normalizeHolidayList } = require('../utils/worktablePlan');
-  const bd = businessDays({ count: 1, startDate: ymd, skipWeekends: wo.skip_weekends !== false, holidays: normalizeHolidayList(wo.holidays) });
+  const bd = businessDays({ count: 1, startDate: ymd, skipWeekends: wo.skip_weekends !== false, holidays: normalizeHolidayList(wo.holidays), openDate: _openDate(camp) });
   return bd.length && bd[0].date === ymd ? { ok: true, label: bd[0].label } : { ok: false };
 }
 
@@ -657,7 +660,7 @@ async function qnaMoveMaterial(db, camp, { counts = null, now = new Date(), last
   const today = kstDateStr(now);
   const from = today, to = _addDays(last && last > today ? last : today, QNA_MOVE_WINDOW_DAYS);
   const closed = [];
-  for (let d = from; d <= to; d = _addDays(d, 1)) if (!_slotDay(wo, d).ok) closed.push(d);
+  for (let d = from; d <= to; d = _addDays(d, 1)) if (!_slotDay(wo, d, camp).ok) closed.push(d);
   const { normalizeHolidayList } = require('../utils/worktablePlan');
   const chk = qnaTodayStartCheck(camp, counts, now, { skipWeekends: wo.skip_weekends !== false, holidays: normalizeHolidayList(wo.holidays) });
   const start = require('./campaignState.service').dateOnlyStr(camp.start_date) || null;
@@ -895,7 +898,7 @@ async function moveQnaSlots({ campaignId, days, total = null, actor = 'admin', n
     for (const d of toList) {
       if (d < today) throw _qerr(`지난 날(${_md(d)})로는 옮길 수 없습니다.`, 'qna_move_past');
       if (startDate && d < startDate) throw _qerr(`공고 시작일(${_md(startDate)}) 전인 ${_md(d)}로는 옮길 수 없습니다 — 그날은 아무도 신청할 수 없습니다.`, 'qna_move_before_start');
-      const sd = _slotDay(wo, d);
+      const sd = _slotDay(wo, d, cr[0]);
       if (!sd.ok) throw _qerr(`${_md(d)}은 오더의 휴무일·주말이라 자리를 둘 수 없습니다.`, 'qna_move_closed_day');
       labels.set(d, sd.label);
     }
@@ -1016,15 +1019,15 @@ async function applyQnaEnd({ campaignId, action, end, start = null, actor = 'adm
         logger.warn(`[qnaSlots] 추가 모집 — 정원 재료 조회 실패 camp=${campaignId}: ${e.message}`);
       }
       const today = kstDateStr(now);
+      const { rows: cr } = await client.query('SELECT * FROM recruit_campaigns WHERE id = $1', [campaignId]);
       if (start === 'today') {
-        const { rows: cr } = await client.query('SELECT * FROM recruit_campaigns WHERE id = $1', [campaignId]);
         const chk = qnaTodayStartCheck(cr[0], counts, now, { skipWeekends: wo.skip_weekends !== false, holidays: normalizeHolidayList(wo.holidays) });
         if (!chk.ok) throw Object.assign(new Error(chk.why), { code: 'today_' + chk.code });
         extraFrom = today;
       } else {
         extraFrom = kstDateStr(new Date(now.getTime() + DAY_MS));
       }
-      const plan = await qnaExtraPlan(client, it, wo, { startDate: extraFrom });
+      const plan = await qnaExtraPlan(client, it, wo, { startDate: extraFrom, openDate: _openDate(cr[0]) });
       skipped = plan.skipped;
       // 자리·작업표 줄 날짜 옮기기 = 조절 창 옮기기와 같은 함수(결정 379) — 줄이 안 움직이면 전부 되돌린다
       moved = await _moveSlotRows(client, { sheetId: it.sheetId, tabName: it.tabName }, plan.moves, { by: 'qna-extra', bumpRound: true });

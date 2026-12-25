@@ -211,7 +211,8 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
 </style>
 <script src="api.js"></script>
 <script src="js/drive-thumb.js"></script>
-<script src="js/campaign-cards.js?v=20261209-failtext"></script>
+<script src="js/blog-fast-bonus.js?v=20261221-blogfast"></script>
+<script src="js/campaign-cards.js?v=20261223-photounc"></script>
 <script src="js/list-scroll-keep.js?v=20261128-scrollkeep"></script>
 <script src="js/reviewer-sheet-back.js?v=20261128-kst-back"></script>
 <script id="wd-staff-441">/* 결정 441(L8): campaign-workdetail.js(43KB)는 직원 공고수정 창(✏️ 관리자 수정)에서만 쓴다 → 직원 토큰이 있을 때만 받는다.
@@ -508,6 +509,10 @@ function _rcRender(json) {
   }
 }
 
+/* ★ 결정 512(사용자 확정 2026-12-21) — 블로그 빠른 포스팅 추가금 조건(구간표)이 있는 공고는 리뷰비 금액 옆에 「+α」(표시만 · 조각이 없는 옛 캐시 화면은 안 그린다) */
+function _bfbAlphaFor(c){
+  return (window.BlogFastBonus && window.BlogFastBonus.hasTiers(c && c.blog_fast_bonus)) ? window.BlogFastBonus.alphaHtml() : '';
+}
 /* ═══════════════════════════════════
    카드 빌드
 ═══════════════════════════════════ */
@@ -547,7 +552,7 @@ function _buildCard(c) {
       ${badges.length ? `<div class="rc-badges">${badges.map((b,i)=>`<span class="rc-badge rc-badge-${i%6}">${_esc(b)}</span>`).join("")}</div>` : ""}
       ${(c.time_range||c.delivery_type||fee||slotsHtml) ? `
       <div class="rc-meta">
-        ${fee ? `<span class="rc-fee"><i class="fas fa-won-sign"></i> 리뷰비 ${_esc(fee)}</span>` : ""}
+        ${fee ? `<span class="rc-fee"><i class="fas fa-won-sign"></i> 리뷰비 ${_esc(fee)}${_bfbAlphaFor(c)}</span>` : ""}
         ${c.delivery_type ? `<span class="rc-meta-item"><i class="fas fa-truck"></i>${_esc(c.delivery_type)}</span>` : ""}
         ${c.time_range    ? `<span class="rc-meta-item"><i class="fas fa-clock"></i>${_esc(c.time_range)}</span>` : ""}
         ${slotsHtml}

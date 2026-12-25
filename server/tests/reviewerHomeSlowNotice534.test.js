@@ -1,6 +1,6 @@
 'use strict';
 /**
- * 결정 498(UI/UX 점검 2026-12-04 R-04) — 리뷰어 홈: 응답이 늦으면 「불러오는 중...」만 20~30초 도는 대신 6초 뒤
+ * 결정 534(UI/UX 점검 2026-12-04 R-04) — 리뷰어 홈: 응답이 늦으면 「불러오는 중...」만 20~30초 도는 대신 6초 뒤
  * **같은 줄·같은 높이**로 「조금 늦어지고 있어요 · 다시 불러오기」. 칸: 모집공고 · 소식·공지 · 1:1문의(리뷰내역은 자기 15초 안내가 있어 제외).
  * 실물 도우미(_rhLoadingInner·_rhSlowPaint·_rhSlowStart·_rhSlowStop·_rhSlowRetry)를 잘라 가짜 시계로 돌리고, 네 칸의 배선을 본다.
  * 브라우저 실측(높이 불변·한 줄·누르는 자리)은 미리보기 캡처에서.
@@ -106,4 +106,4 @@ test('⑤ 높이를 바꾸지 않는 모양 — 단추는 글자 모양(여백·
   assert.ok(/var _rhSlow = \{\};/.test(IX));
 });
 
-console.log('reviewerHomeSlowNotice498: ' + passed + ' passed');
+console.log('reviewerHomeSlowNotice534: ' + passed + ' passed');

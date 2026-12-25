@@ -5,7 +5,7 @@
  *
  * 왜 이렇게 짜는가
  *  - 이 탭은 **주민번호·계좌번호**를 그대로 보여준다. 권한이 한 칸만 어긋나도
- *    AE·광고주에게 전사 개인정보가 열린다 → 라우터 스택을 **실제로 검사**한다.
+ *    광고주에게 전사 개인정보가 열린다(AE 는 결정 527 로 열람) → 라우터 스택을 **실제로 검사**한다.
  *  - 검색·페이지네이션 SQL은 파라미터 번호가 어긋나도 조용히 깨지지 않고 500이 난다.
  *    개발 중 실제로 "숫자 없는 이름 검색"에서 bind 파라미터 개수가 안 맞는 버그가 있었다
  *    → 쿼리 조립을 **그대로 실행**해 자리표시자와 파라미터 개수 일치를 고정한다.
@@ -38,12 +38,10 @@ t('목록·메모 라우트가 등록돼 있다', () => {
   assert.ok(list && list.methods.includes('get'), 'GET /reviewers 없음');
   assert.ok(memo && memo.methods.includes('post'), 'POST /reviewers/memo 없음');
 });
-t('★ 둘 다 adminOrMaster 게이트 뒤 — AE(staff)·광고주 차단', () => {
+t('★ 둘 다 내부 직원 게이트 뒤 — AE(staff)도 열람 · 광고주 차단(결정 527)', () => {
   [list, memo].forEach(l => {
     assert.ok(l.mw.includes('authMiddleware'), l.path + ': authMiddleware 없음');
-    assert.ok(l.mw.includes('adminOrMasterMiddleware'), l.path + ': adminOrMasterMiddleware 없음');
-    assert.ok(!l.mw.includes('internalMiddleware'),
-      l.path + ': internalMiddleware 는 staff 를 통과시킨다 — 리뷰어DB엔 쓰면 안 됨');
+    assert.ok(l.mw.includes('internalMiddleware'), l.path + ': internalMiddleware 없음 — 광고주에게 전사 개인정보가 열린다');
   });
 });
 t('★ 인트라넷 SSO 토큰이 도달할 수 있는 경로에 둔다(/api/trackb/*)', () => {
@@ -146,11 +144,11 @@ const HTML = F('workdesk.html');
 t('상단탭에 등록리뷰어DB 버튼', () => {
   assert.ok(/data-v="reviewers" onclick="switchView\('reviewers'\)">등록리뷰어DB</.test(HTML));
 });
-t('★ 버튼이 관리자 nav 에만 있다(AE nav 에는 없음)', () => {
+t('★ 버튼이 관리자·AE nav 둘 다에 있다(결정 527)', () => {
   const adminNav = HTML.slice(HTML.indexOf('${isAdmin?`<nav'), HTML.indexOf(':isStaff?`<nav'));
   const staffNav = HTML.slice(HTML.indexOf(':isStaff?`<nav'), HTML.indexOf('<span class="sp"></span>'));
   assert.ok(adminNav.includes('등록리뷰어DB'), '관리자 nav 에 없음');
-  assert.ok(!staffNav.includes('등록리뷰어DB'), 'AE(staff) nav 에 있으면 안 됨');
+  assert.ok(staffNav.includes('등록리뷰어DB'), 'AE(staff) nav 에 없음');
 });
 t('switchView 가 새 뷰를 그린다', () => {
   assert.ok(/v==='reviewers'\) renderReviewersView\(\)/.test(HTML));

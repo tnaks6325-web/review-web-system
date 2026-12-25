@@ -99,7 +99,7 @@ assert.match(workdesk, /_MR_ERR\[k\] \|\|/, '모르는 코드는 원문을 남�
      ② 이미 올라온 캡처로 **업로드 없이** 제출할 수 있다(쌓인 파일이 곧 근거)
      ③ 리뷰제출 칸이 없으면 작업표 생성이 **만들어 붙인다**(표준 이름 = `리뷰`)
      ④ "제출 칸인가" 판정은 인덱스 빌드와 **같은 함수** */
-assert.match(manualBlock, /_runWorkdeskMutation\(input, client => manualWorkdeskReviewSubmitInTx\(client, input\)\)/);
+assert.match(manualBlock, /_runWorkdeskMutation\(input, client => manualWorkdeskReviewSubmitInTx\(client, \{ \.\.\.input, postUrl, postedAt: typeof input\.postedAt === 'string' \? input\.postedAt : '' \}\)\)/);
 assert.match(manualBlock, /if \(preflight\) \{[\s\S]{0,200}preflight: true/,
   '본문은 사전 확인 결과를 외부 트랜잭션 소유자에게 돌려준다');
 assert.match(service.slice(service.indexOf('async function _runWorkdeskMutation'), service.indexOf('async function _workdeskBundleParent')),

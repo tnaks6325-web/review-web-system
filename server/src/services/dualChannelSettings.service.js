@@ -101,9 +101,19 @@ async function saveCampaignSettingsInTx(client, { campaignId, body, actor = '', 
     }
     if (body.linked_tab_mode === 'unlinked' && current.linked_sheet_id) throw new Error('동시진행 공고의 작업 연결을 해제할 수 없습니다.');
     const common = require('./campaignSharedSave.service');
-    const shared = await common.applyCampaignSharedSave({ campaignId, body: b, actor, db: client, inTxClient: client });
+    /* ★★ 결정 514 — 보관된 동시진행 공고는 글(리뷰가이드·특이사항·사진·구매처 유입가이드)만 고친다 · 연결 오더가 맞으면 오더·인트라넷에도.
+       종전엔 보관 공고를 공유 저장이 「연결 아님」으로 봐 아래 줄에서 500 이 났다(2026-12-21 신고). 글 외 공유 칸이 바뀌면 쓰기 0 으로 409. */
+    const archivedGuide = require('./archivedDualGuide.service');
+    const shared = archivedGuide.isArchivedDual(current)
+      ? await archivedGuide.saveInTx(client, { current, body: b, actor })
+      : await common.applyCampaignSharedSave({ campaignId, body: b, actor, db: client, inTxClient: client });
     if (shared.response) { const e = new Error(shared.response.body.error); e.response = shared.response; throw e; }
-    if (ids.length && !shared.active) throw new Error('연결된 공고의 공유 저장이 꺼져 있어 저장하지 않았습니다.');
+    if (ids.length && !shared.active) {
+      // 살아 있는 동시진행 공고인데 연결 오더와 맞춰 저장할 수 없는 상태(오더 삭제·연결 끊김·맞춤 저장 꺼짐·같은 오더의 다른 공고) — 500 대신 이유를 말한다.
+      const e = new Error('연결된 리뷰오더와 맞춰 저장할 수 없는 상태라 저장하지 않았습니다(리뷰오더 삭제·연결 끊김·맞춤 저장 꺼짐 중 하나). 개발 담당에게 알려 주세요.');
+      e.response = { status: 409, body: { ok: false, code: 'dual_shared_inactive', error: e.message } };
+      throw e;
+    }
     const { rows: fresh } = await client.query('SELECT * FROM recruit_campaigns WHERE id=$1', [campaignId]);
     const wd = { ...b.work_detail };
     if (shared.active) for (const key of common.WD_SHARED_KEYS) {

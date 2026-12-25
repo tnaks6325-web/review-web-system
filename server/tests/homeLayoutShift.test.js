@@ -7,7 +7,7 @@
 //   ④ search-app.js 구매양식 — 제공정보·상품 고르기·옵션·내정보 안내가 정리된 뒤에 폼을 보인다
 // 어느 것도 「최종 화면」(다 도착한 뒤의 배치·높이)을 바꾸지 않는다 — 숨김은 visibility 뿐(자리 그대로), 실패·시간 초과는 그냥 보인다(fail-open).
 const assert = require('assert');
-const { rhSlowSrc } = require('./helpers/rhSlowSandbox');   // 결정 498 — 늦음 안내 도우미(실물)
+const { rhSlowSrc } = require('./helpers/rhSlowSandbox');   // 결정 534 — 늦음 안내 도우미(실물)
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');

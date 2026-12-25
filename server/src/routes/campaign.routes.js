@@ -8,6 +8,10 @@ const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const pool = require('../db/pool');
 const campaignQtyTiers = require('../services/campaignQtyTiers.service');   // ★ 결정 289 — 인당 구매수량 단계
+const blogGuideSvc = require('../services/blogGuide.service');   // ★ 결정 522 — 블로그 가이드 칸(공고 저장 · 공개 보기)
+const blogFastBonusSvc = require('../services/blogFastBonus.service');   // ★ 결정 512 — 블로그 빠른 포스팅 추가금 구간표(공고 저장 · 신청 박제)
+const blogGradeSvc = require('../services/blogGrade.service');   // ★ 결정 508 — 블로그 블덱스 등급 기록 · 공고 최소 등급
+const blogPurchaseDate = require('../utils/blogPurchaseDate');   // ★ 결정 509 — 블로그 승인 때 정하는 구매 날짜(배정일) · 날짜 검증·기한·문구 단일 출처
 const { authMiddleware, adminOrMasterMiddleware } = require('../middleware/auth.middleware');
 const { appendSheet, readSheet } = require('../services/sheets.service');
 const { logger } = require('../utils/logger');
@@ -27,6 +31,7 @@ const {
   kstDayStartUtc,
   kstTodayAt,
   isArchivedCampaign,      // ★ 결정 432 — 보관 판정 한 곳(참여 관문 · 공개 상세)
+  receiptShownTodayFilled,   // ★ 결정 507 — 영수증 공고 「오늘 모집」 표시 숫자
   reviewerArchivedState,
 } = require('../services/campaignState.service');
 const { deriveSchedules, tabsOfCampaigns, scheduleFor, describeTabDates } = require('../services/campaignSchedule.service');
@@ -907,6 +912,7 @@ const PUBLIC_FIELDS_PARTICIPATION = [
   'carry_strategy',
   'is_popular', // ★ 064: [인기!] 배지 + 선행참여 안내
   'work_kind',  // ★ 101: 블로그 공고면 참여 시 블로그 주소를 받아야 한다(작업 종류 — 민감정보 아님)
+  'blog_fast_bonus',  // ★ 결정 512: 블로그 빠른 포스팅 추가금 구간표 — 신청 화면이 「N일 안에 포스팅하면 +N원」을 보여 준다(리뷰어에게 공개되는 약속 금액이라 민감정보 아님)
 ];
 
 /** 결정 259: 품절 멈춤 서비스(끄는 스위치 ENABLED 단일 출처) — 지연 require(서비스가 db pool 을 끌어온다). */
@@ -928,6 +934,15 @@ function _weekendResume(row, weekend, counts, now, schedule) {
   if (!weekend || !weekend.blocked) return null;
   try { return nextOpenAt(row, counts, now, schedule); }
   catch (e) { logger.warn('[campaign] 주말 재개일 계산 실패(무시): ' + e.message); return null; }
+}
+
+/** ★ 결정 522 — 공개 응답의 블로그 가이드 보기. 블로그 공고에 읽을 수 있는 가이드가 있을 때만 `blog_guide_view` 키가 생긴다(없으면 종전 응답과 같다). */
+function _blogGuidePublic(row) {
+  try {
+    if (!row || String(row.work_kind || '').trim() !== 'blog') return {};
+    const v = blogGuideSvc.publicView(row.blog_guide);
+    return v ? { blog_guide_view: v } : {};
+  } catch (_) { return {}; }
 }
 
 /** 공개 뷰: 레거시/참여형 분기 + 참여형은 상태엔진 페이로드 병합 */
@@ -953,6 +968,7 @@ function _publicView(row, counts, now, schedule) {
   const resume = _weekendResume(row, weekend, counts, now, schedule);
   return _overArchived(row, {
     ..._pick(row, PUBLIC_FIELDS_PARTICIPATION),
+    ..._blogGuidePublic(row),   // ★ 결정 522 — 블로그 가이드 공개 보기(문장 목록 · 없으면 키 없음 = 종전 모양)
     participation_mode: true,
     state: weekend.blocked ? 'weekend_unpublished' : st.state,
     todayCount: st.todayCount,
@@ -1390,6 +1406,8 @@ router.get('/list', async (req, res, next) => {
                participation_mode, thumbnail_url, daily_limit, recruit_total,
                window_start, window_end, close_buffer_min, hold_ttl_min, start_date,
                multi_account_mode, sub_hold_ttl_min, is_popular,
+               blog_fast_bonus,  -- ★ 결정 512: 블로그 빠른 포스팅 추가금 구간표(신청 화면 안내 — 공개 칸)
+               blog_guide,       -- ★ 결정 522: 블로그 가이드 칸(공고 상세 안내 — 공개 보기 blog_guide_view 로만 나간다 · 원본 칸은 공개 칸 목록에 없다)
                carry_mode, carry_strategy, skip_weekends, cash_receipt_required,  -- ★ 098/139: 상태엔진 입력. 빠지면 목록·apply 정원이 갈린다.
                soldout_paused_at,  -- ★ 결정 259: 공고 전체 품절 멈춤(카드 표시 — apply 게이트와 같은 칸)
                work_kind  -- ★ 결정 321: 공개 목록 종류 탭(리뷰/블로그/Q&A)·Q&A 배지 재료 — 공개 칸 목록(PUBLIC_FIELDS_*)엔 있었는데 SELECT 에 빠져 늘 리뷰로 접혔다
@@ -1451,6 +1469,11 @@ router.get('/list', async (req, res, next) => {
       if (filledMap && r.linked_sheet_id && r.linked_tab_name) {
         const _k = filledMap.key(r.linked_sheet_id, r.linked_tab_name);
         if (filledMap.map.has(_k)) view.todayFilled = filledMap.map.get(_k);
+      }
+      // ★ 결정 507 — 영수증 공고는 표 세기가 「참여일자」 칸을 못 읽어 0 → 마감 판정의 오늘 참여 수를 보인다.
+      {
+        const _rs = receiptShownTodayFilled(viewCounts, view);
+        if (_rs != null) view.todayFilled = _rs;
       }
       // 카드 옵션명+잔여(옵션 등록 참여형만). 상태는 매 요청 신선한 view 기준.
       const opts = optionsMap && optionsMap.get(r.id);
@@ -1867,6 +1890,13 @@ async function getCampaignDetail(req, res, next) {
         const link = await require('../services/campaignSharedSave.service').findBidirLink(pool, id);
         if (link) bidir = { linked: true, sync_version: Number(link.wo.sync_version) || 0, work_order_id: link.wo.id };
       } catch (e) { logger.warn(`[campaign/detail] 양방향 연결 확인 실패(없음으로): ${e.message}`); }
+      /* ★ 결정 514 — 보관된 동시진행 공고: 글만 고칠 수 있고, 연결 오더가 맞으면 글이 오더·인트라넷에도 간다. 창은 이 표시로 안내 줄을 고르고
+         연결이면 sync_version 을 저장 때 돌려보낸다(창을 연 뒤 인트라넷이 고친 글을 덮지 않게). 판정 실패 = 없음(종전 화면). */
+      let archivedGuide = null;
+      if (!bidir) {
+        try { archivedGuide = await require('../services/archivedDualGuide.service').describeForEditor(pool, rows[0]); }
+        catch (e) { logger.warn(`[campaign/detail] 보관 동시진행 공고 판정 실패(없음으로) camp=${id}: ${e.message}`); }
+      }
       // 「마지막 맞춤」 시각 — 공유 저장 기록의 마지막(연결 공고만 · 조회 실패 = 표시 안 함)
       if (orderInfo && bidir && orderInfo.workOrderId === String(bidir.work_order_id)) {
         try {
@@ -1886,6 +1916,7 @@ async function getCampaignDetail(req, res, next) {
         options, feeSchedules, orderReviewTypeMix, orderInflowType, orderStartDate, orderCampaignContent, roundsLock,
         unitInflow: 1,   // ★ 결정 333 2단계 — 연결 공고 저장에서 카드 유입방식을 리뷰오더로 옮긴다(화면이 카드 선택을 보일지 이 표시로 정한다)
         ...(bidir ? { bidir } : {}),
+        ...(archivedGuide ? { archivedGuide } : {}),
         ...(orderInfo ? { orderInfo } : {}),
         ...(sourceOrderDeleted ? { sourceOrderDeleted } : {}),
         ...(bookingSpec ? { bookingSpec } : {}),
@@ -2036,7 +2067,8 @@ router.get('/:id/work-detail', detailLimiter, async (req, res, next) => {
 
     // holdToken은 신청 시 발급된 1회성 열쇠 — phone8만 아는 제3자의 열람 차단(정확 일치)
     const { rows: apps } = await pool.query(
-      `SELECT id, status, expires_at, applied_at, submitted_at, option_key, owner_phone8, reject_reason, decided_at
+      `SELECT id, status, expires_at, applied_at, submitted_at, option_key, owner_phone8, decided_by,
+              to_char(purchase_date, 'YYYY-MM-DD') AS purchase_date, reject_reason, decided_at
          FROM campaign_applications
         WHERE campaign_id = $1 AND phone8 = $2 AND hold_token = $3 AND hold_token <> ''
         ORDER BY applied_at DESC
@@ -2064,6 +2096,14 @@ router.get('/:id/work-detail', detailLimiter, async (req, res, next) => {
         error: '신청이 반려되었어요.' + (app.reject_reason ? ' 사유: ' + app.reject_reason : ''),
       });
     }
+    /* ★★ 결정 509 — 직원이 승인을 취소한 건은 「만료」가 아니다(리뷰어가 이유를 알아야 한다). 구분 = 취소 + 사유 + 결정자(리뷰어가 스스로 취소한 건엔 없다).
+       구버전 화면은 모르는 reason 을 재시도 경로로 처리해 토큰을 지우지 않는다(안전). */
+    if (app.status === 'cancelled' && app.decided_by && String(app.reject_reason || '').trim()) {
+      return res.status(403).json({
+        ok: false, reason: 'approval_cancelled', cancelReason: app.reject_reason, decidedAt: app.decided_at,
+        error: '승인이 취소되었어요. 사유: ' + app.reject_reason,
+      });
+    }
     const now = new Date();
     const validHold = app.status === 'applied' && app.expires_at && new Date(app.expires_at) > now;
     const isSubmitted = app.status === 'submitted';
@@ -2073,6 +2113,15 @@ router.get('/:id/work-detail', detailLimiter, async (req, res, next) => {
         // ★ 결정 400(사용자 확정 2026-11-23 「가」): 공고 화면 만료 안내(#vExpired)와 같은 말 —
         //   이미 샀으면 [다시 참여하기]로 새 구매양식을 열어 낸다 · 자리가 없을 때만 운영자 문의.
         error: '참여가 만료되었어요. 이미 구매하셨다면 [다시 참여하기]로 새 구매양식을 열어 제출하세요. 자리가 없으면 운영자에게 문의해주세요.',
+      });
+    }
+    /* ★★ 결정 509 — 배정일 전: 작업 정보(상품 금액·구매 링크·구매양식·옵션)를 **읽지도 싣지도 않고** 날짜만 돌려준다.
+       유효 홀드(applied · 기한 안)에만 — 제출 확정 건은 배정일이 미래여도 완료 화면을 가리지 않는다. 판정 = utils/blogPurchaseDate 한 곳(KST 날짜).
+       구버전 화면은 모르는 reason 을 재시도 경로로 처리해 토큰을 지우지 않는다(안전). */
+    if (validHold && blogPurchaseDate.isPurchaseWait(app.purchase_date, now)) {
+      return res.status(403).json({
+        ok: false, reason: 'purchase_wait', purchaseDate: app.purchase_date, serverNow: now.toISOString(),
+        error: blogPurchaseDate.waitError(app.purchase_date),
       });
     }
 
@@ -2167,6 +2216,9 @@ router.get('/:id/work-detail', detailLimiter, async (req, res, next) => {
             [rp.sheet_id, rp.tab_name, Number(rp.seq)]);
           receiptSeat.reviewDone = !!(ri[0] && ri[0].done === true);
         }
+        /* ★ 결정 533 — [다른 영수증으로 바꾸기] 안내(가산 칸 · 옛 화면은 모르고 지나감): { used, canSwap, limit }. 리뷰 냄 = 영수증 줄 「리뷰 냄」 또는 작업표 리뷰 완료. 조회 실패 = 칸 없음(버튼을 안 그린다 · 서버가 다시 판정). */
+        const _sv = await require('../services/receiptSwap.service').reviewerSwapView(pool, { applicationId: app.id, joined: !!isSubmitted, reviewed: !!rp.reviewed_at || receiptSeat.reviewDone === true });
+        if (_sv) receiptSeat.swap = _sv;
       }
     } catch (e) {
       receiptSeat = null;
@@ -2812,6 +2864,25 @@ async function _applyParticipation(req, res, next, campPre) {
       }
     }
 
+    /* ★★ 결정 523 — 차단한 계좌를 쓰는 사람(이름·번호를 바꿔 다시 가입한 경우)은 「마감」으로 거절한다. 홀드 생성 전 = 자리 미점유.
+         차단 사실을 말하지 않는다(다른 계좌를 쓰라고 알려 주는 셈). 판정 실패는 통과(fail-open · SAVEPOINT 격리) — 새는 건은 입금 보류가 잡는다. */
+    {
+      let acctBlocked = false;
+      try {
+        await client.query('SAVEPOINT acct_block');
+        acctBlocked = await require('../services/accountBlock.service').applyBlocked(client, { campaignId: id, reviewer: reg.rows[0] });
+        await client.query('RELEASE SAVEPOINT acct_block');
+      } catch (e) {
+        acctBlocked = false;
+        try { await client.query('ROLLBACK TO SAVEPOINT acct_block'); } catch (_e) { /* noop */ }
+        logger.warn('[accountBlock] apply 판정 실패(fail-open): ' + e.message);
+      }
+      if (acctBlocked) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ ok: false, reason: 'reviewer_blocked', gate: 'closed', error: require('../utils/reviewerGate').GATE_MESSAGES.closed });
+      }
+    }
+
     // ★ M2 변경①: 내정보 완비 게이트를 "참여 시점"으로 전진 — 구매양식 신원게이트(#272)가 제출 순간
     //   차단하면 리뷰어는 이미 결제 후 15분 홀드 안에서 막힌다(돈 쓴 뒤 좌절 + 당일 재참여 불가).
     //   여기서 미리 막으면 홀드 미생성 = 자리 미점유 = 당일 참여권 무손실. 제출 단계 검사는 안전망으로 유지.
@@ -3022,6 +3093,31 @@ async function _applyParticipation(req, res, next, campPre) {
       return res.status(409).json({ ok: false, reason: 'one_per_person', own: true,
         error: bookingApply ? '이 예약 공고에는 이미 참여했어요.' : receiptApply ? '이 영수증리뷰 공고에는 이미 참여했어요.' : '이 Q&A 공고에는 이미 참여했어요.' });
     }
+
+    /* ★★ 결정 530 — 「타 공고 참여자 투입금지설정」을 참여하는 순간에도 본다. 저장해 둔 명단(위 rg_gate)은 오더 저장·공고 생성 때만
+         만들어져, 두 지점을 함께 모집하면 그 뒤에 들어온 사람을 못 막았다(2026-12-17 14명 중복). 타계정도 같은 사람으로 본다(사용자 확정).
+       ★ 사람 단위 잠금(camp_hold_owner) 안 — 두 공고를 동시에 눌러도 하나만 · 본인 확정 참여 안내(own) 뒤 — 이미 참여한 사람은 종전 안내.
+       ★ 안내 = 위 게이트와 같은 「마감」 · 판정 실패는 통과(fail-open · SAVEPOINT 격리). */
+    if (require('../utils/reviewerGate').gateEnabled()) {
+      let excluded = false;
+      try {
+        await client.query('SAVEPOINT order_excl_live');
+        excluded = await require('../services/orderExclusion.service').blockedByLiveParticipation(client, {
+          campaignId: id, ownerPhone8: p8, holdPhone8: holdP8, ownerReviewerId: reg.rows[0].id,
+        });
+        await client.query('RELEASE SAVEPOINT order_excl_live');
+      } catch (e) {
+        excluded = false;
+        try { await client.query('ROLLBACK TO SAVEPOINT order_excl_live'); } catch (_e) { /* noop */ }
+        logger.warn('[orderExclusion] 참여 순간 확인 실패(fail-open): ' + e.message);
+      }
+      if (excluded) {
+        await client.query('ROLLBACK');
+        logger.info(`[orderExclusion] 다른 공고 참여자 차단 camp=${id} phone8=***${holdP8.slice(-4)}`);
+        return res.status(403).json({ ok: false, reason: 'reviewer_blocked', gate: 'closed', error: require('../utils/reviewerGate').GATE_MESSAGES.closed });
+      }
+    }
+
     if (!qnaApply && !bookingApply && !receiptApply) try {
       const { checkRepurchaseWindow, repurchaseWindowFromSubmittedAt } = require('../utils/repurchaseGuard');
       let rw = repurchaseWindowFromSubmittedAt(sameCampaignSubmittedAt, camp.repurchase_days, now.getTime());
@@ -3305,6 +3401,17 @@ async function _applyParticipation(req, res, next, campPre) {
           WHERE id = $1`,
         [ins.rows[0].id, deliveryFeeMixSnapshot]
       );
+    }
+    /* ★★ 결정 512 — 블로그 신청이 만들어질 때 **그 순간의 구간표를 이 신청에 박제**한다(블로거가 신청 화면에서 본 표 — 결정 010/082 「스냅샷이 이긴다」).
+         공고 구간표를 나중에 고쳐도 지난 신청은 옛 표로 입금된다. 구간표가 없으면(빈 표) 아무것도 쓰지 않는다 = NULL = 추가금 없음.
+         INSERT 칸 목록은 고정(회귀가드) · 뒤이은 UPDATE 관용구(같은 트랜잭션 · 승인 대기 행 생성과 원자적). 블로그 신청에서만. */
+    if (blogApply) {
+      const _bfbSnap = blogFastBonusSvc.snapshotTiers(camp.blog_fast_bonus);
+      if (_bfbSnap) {
+        await client.query(
+          `UPDATE campaign_applications SET blog_fast_bonus_snapshot = $2::jsonb WHERE id = $1`,
+          [ins.rows[0].id, JSON.stringify(_bfbSnap)]);
+      }
     }
     if (codeIdentity) {
       await client.query(
@@ -3661,6 +3768,8 @@ async function _adminCampaignList(req, res, next) {
       const _pIds = rows.filter(r => r.participation_mode).map(r => r.id);
       if (_pIds.length) _directMap = await require('../services/campaignState.service').loadDirectOrderCounts(pool, _pIds, now);
     } catch (e) { logger.warn(`[campaign] admin/list 바로 구매 집계 실패(종전 셈): ${e.message}`); }
+    /* ★ 결정 525 — 공고 카드 「확정 전 N장」(포토사진 · 한 번에 묶어 읽는다 · 0 이면 키 없음 = 종전 응답 · 실패 = 표시만 빠진다) */
+    const _photoUnc = await require('../services/photoBundle.service').unconfirmedByTabs(pool, rows.map(r => ({ sheetId: r.linked_sheet_id, tabName: r.linked_tab_name })));
     const data = rows.map(r => {
       const displayTotal = displayTotals.get(r.id) || { total: Number(r.recruit_total) || 0, source: 'campaign' };
       const _sug = _archiveSuggest ? (_archiveSuggest.get(r.id) || null) : null;
@@ -3703,7 +3812,8 @@ async function _adminCampaignList(req, res, next) {
         todayCount: st.todayCount, dailyQuota: st.dailyQuota,
         // 표 기준 오늘 참여 인원(B안) — null = 셀 수 없음(연결 탭 없음·조회 실패).
         //   화면은 이 값이 있으면 이것을 쓰고, 없으면 종전 todayCount 로 폴백하며 그 사실을 말한다.
-        todayFilled: (_filled && r.linked_sheet_id && r.linked_tab_name)
+        todayFilled: receiptShownTodayFilled(stateCnt, st) != null ? receiptShownTodayFilled(stateCnt, st)   // ★ 결정 507 — 영수증 공고 = 판정의 오늘 참여 수
+          : (_filled && r.linked_sheet_id && r.linked_tab_name)
           ? (_filled.map.has(_filled.key(r.linked_sheet_id, r.linked_tab_name))
             ? _filled.map.get(_filled.key(r.linked_sheet_id, r.linked_tab_name)) : null)
           : null,
@@ -3748,6 +3858,7 @@ async function _adminCampaignList(req, res, next) {
         },
       };
     });
+    if (_photoUnc.size) for (const d of data) { const n = _photoUnc.get(`${d.linked_sheet_id}|${d.linked_tab_name}`); if (n > 0) d.photoUnconfirmed = n; }   // 결정 525 — 카드 「확정 전 N장」(0 이면 키 없음)
     for (const d of data) if (d && inflowMixed.has(d.id)) {
       d.inflowMixed = true;
       d.inflowUnits = [...(inflowUnits.get(d.id) || new Map())].map(([name, type]) => ({ name, type }));
@@ -3925,6 +4036,9 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
       work_kind, // ★ 099: 체험단 종류(review|blog) — 빈 값=리뷰체험단(기존 동작). 블로그면 리뷰타입 미사용
       cash_receipt_required, // 모집공고 직접 설정 — 무시트 공고도 구매 안내·배지에 반영
       required_delivery_memo, // ★ 결정 260: 필수 배송메세지(''=확인 안 함) — 아래 _saveRequiredDeliveryMemo 가 따로 저장
+      min_blog_grade, // ★ 결정 508: 블로그 공고 최소 등급(''=기준 없음 · 미전송=유지) — 아래 saveMinBlogGrade 가 저장 직후 따로 저장(블로그 공고만)
+      blog_fast_bonus, // ★ 결정 512: 블로그 빠른 포스팅 추가금 구간표(미전송=유지 · []=비움) — 아래 saveBlogFastBonus 가 저장 직후 따로 저장(블로그 공고만 · 틀린 값은 쓰기 전 400)
+      blog_guide, // ★ 결정 522: 블로그 가이드 칸(미전송=유지 · 빈 값=가이드 없음) — 아래 saveBlogGuide 가 저장 직후 따로 저장(블로그 공고만 · 틀린 값은 쓰기 전 400)
       shipping_fee_type, shipping_fee, agreed_coupon, // ★ 결제금액 규칙(2026-12-07): 배송비 조건·금액·사전 협의 쿠폰 — 아래 _saveShippingCoupon 이 따로 저장
       classify_candidates, // ★ 결정 383: 분류 후보(''=사용 안 함) — 아래 _saveClassifyCandidates 가 따로 저장
       workboard_display_name, // 탭 단위 표시 별칭(실제 상품명·주문/참여 이력은 무접촉)
@@ -3935,6 +4049,12 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
     } = req.body;
 
     const requestedSkipWeekends = req.body.skip_weekends === true;
+    // ★ 결정 512 — 빠른 포스팅 추가금 구간표가 틀렸으면 **쓰기 전에** 거절한다(조용히 비우거나 고쳐 저장하지 않는다)
+    const _bfbCheck = blogFastBonusSvc.parseRequest(blog_fast_bonus);
+    if (!_bfbCheck.ok) return res.status(_bfbCheck.status).json({ ok: false, reason: _bfbCheck.reason, error: _bfbCheck.error });
+    // ★ 결정 522 — 블로그 가이드 칸이 틀렸으면 쓰기 전에 거절한다(조용히 비우거나 고쳐 저장하지 않는다 · 사유는 utils/blogGuide 한 곳)
+    const _bgdCheck = blogGuideSvc.parseRequest(blog_guide);
+    if (!_bgdCheck.ok) return res.status(400).json({ ok: false, reason: 'blog_guide_invalid', error: _bgdCheck.error });
     if (!title || !title.trim()) {
       return res.status(400).json({ ok: false, error: '공고 제목을 입력해주세요.' });
     }
@@ -3943,6 +4063,12 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
     // ★★ 결정 438(사용자 확정 Q8 ①) — 영수증리뷰 공고에는 현금영수증 칸·안내를 켜지 않는다(쓰기 전 거절 · 판정 = receiptPool.service.cashReceiptBlocked 하나).
     if (cash_receipt_required === true && await receiptPoolSvc.cashReceiptBlocked(pool, { workKind: work_kind, sheetId: linked_sheet_id, tabName: linked_tab_name })) {
       return res.status(409).json({ ok: false, code: receiptPoolSvc.CASH_RECEIPT_BLOCK.code, error: receiptPoolSvc.CASH_RECEIPT_BLOCK.message });
+    }
+    // ★★ 결정 505(완화 금지) — 옛 방식(참여형 아님) 공고는 새로 만들지 않는다(쓰기 전 거절). 결정 470 이 옛 방식 공고의 신청을 410 으로 걷은 뒤
+    //   옛 방식 공고는 아무도 신청 못 하는 막다른 길이다. 화면(workdesk 발행 창)은 신규를 항상 participation_mode:true 로 보낸다 —
+    //   빠뜨리거나 false 로 오는 직접 호출은 "참여형으로 바꿔 저장"하지 않고 거절한다(조용히 바꾸면 보낸 사람이 모른다). 판정은 저장과 같은 `=== true`.
+    if (participation_mode !== true) {
+      return res.status(400).json({ ok: false, code: 'legacy_create_removed', error: '이제 참여형 공고만 만들 수 있어요. 참여형으로 다시 만들어 주세요.' });
     }
     if (start_date && !/^\d{4}-\d{2}-\d{2}$/.test(String(start_date))) {
       return res.status(400).json({ ok: false, error: '시작일 형식이 올바르지 않습니다. (YYYY-MM-DD)' });
@@ -4060,6 +4186,10 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
        ★ 짝짓기는 역방향(work_orders.linked_campaign_id)까지 — linkedRecruitQuota 단일 출처(Codex PR #1632).
        ★ 오더 없이 만드는 공고(source_work_order_id 빈 값)는 종전 그대로 — 검사·잠금 없음. */
     const _srcWoId = String(source_work_order_id || '').trim();
+    if (_srcWoId) {   // 결정 529: 돌려보낸 오더의 자동 삭제와 겹치지 않게 먼저 잡는다
+      const returned = require('../services/returnedOrderCleanup.service');
+      if (!await returned.claimReturnedOrder(_srcWoId)) return res.status(409).json(returned.AUTO_DELETED_BODY);
+    }
     const _campaignId = _genCampaignId();
     const lifecycle = require('../services/dualChannelLifecycle.service');
     const dualScope = isDualCreate && _srcWoId ? await lifecycle.discoverDualScope(pool, [{ workOrderId: _srcWoId }]) : null;
@@ -4212,9 +4342,14 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
       let blacklistWarning = null;
       try { await require('../services/reviewerGate.service').blockBlacklistOnCampaign(rows[0].id, req.admin?.name || ''); }
       catch (e) { blacklistWarning = '블랙리스트 자동 차단 실패 — 공고에서 다시 확인해 주세요'; logger.warn('[campaign/create] ' + e.message); }
+      const exclusionWarning = await _applyOrderExclusionOnCreate(rows[0].id, source_work_order_id);   // 결정 500 — 인트라넷 오더의 「타 공고 참여자 투입금지설정」
       if (hasWorkboardDisplayName) rows[0].workboard_display_name = await _saveWorkboardDisplayName({ sheetId: lSheet, tabName: lTab, displayName: workboardDisplayName });
       require('../services/cashReceiptContext.service').invalidateCashReceiptContext(rows[0].linked_sheet_id, rows[0].linked_tab_name);
-      return res.json({ ok: true, data: rows[0], options: [], feeSchedules: await _loadFeeSchedules(pool, rows[0].id), bidirLink: dualLink, ...(blacklistWarning ? { blacklistWarning } : {}) });
+      // ★ 결정 508 — 연결(dual) 공고도 최소 블로그 등급을 쓴다(공유 칸이 아니라 공고 전용 칸 — 커밋 뒤 따로 · 블로그 공고만 · 실패는 경고)
+      const minBlogGradeWarning = await blogGradeSvc.saveMinBlogGrade(pool, rows[0].id, min_blog_grade, rows[0]);
+      const blogFastBonusWarning = await blogFastBonusSvc.saveBlogFastBonus(pool, rows[0].id, blog_fast_bonus, rows[0]);   // ★ 결정 512
+      const blogGuideWarning = await blogGuideSvc.saveBlogGuide(pool, rows[0].id, blog_guide, rows[0]);   // ★ 결정 522
+      return res.json({ ok: true, data: rows[0], options: [], feeSchedules: await _loadFeeSchedules(pool, rows[0].id), bidirLink: dualLink, ...(blacklistWarning ? { blacklistWarning } : {}), ...(exclusionWarning ? { exclusionWarning } : {}), ...(minBlogGradeWarning ? { minBlogGradeWarning } : {}), ...(blogFastBonusWarning ? { blogFastBonusWarning } : {}), ...(blogGuideWarning ? { blogGuideWarning } : {}) });
     }
     require('../services/cashReceiptContext.service')
       .invalidateCashReceiptContext(rows[0].linked_sheet_id, rows[0].linked_tab_name);
@@ -4222,11 +4357,15 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
     let optionsWarning = null;
     const requiredMemoWarning = (await _saveRequiredDeliveryMemo(rows[0].id, required_delivery_memo, rows[0]))   // ★ 결정 260
       || (await _saveShippingCoupon(rows[0].id, { shipping_fee_type, shipping_fee, agreed_coupon }, rows[0]));   // 결제금액 규칙(2026-12-07)
+    const minBlogGradeWarning = await blogGradeSvc.saveMinBlogGrade(pool, rows[0].id, min_blog_grade, rows[0]);   // ★ 결정 508 — 블로그 공고 최소 등급(저장 직후 따로)
+    const blogFastBonusWarning = await blogFastBonusSvc.saveBlogFastBonus(pool, rows[0].id, blog_fast_bonus, rows[0]);   // ★ 결정 512 — 블로그 빠른 포스팅 추가금(저장 직후 따로)
+    const blogGuideWarning = await blogGuideSvc.saveBlogGuide(pool, rows[0].id, blog_guide, rows[0]);   // ★ 결정 522 — 블로그 가이드(저장 직후 따로)
     /* ★★ 결정 050 개정(사용자 확정 2026-11-05 「b」): 새 공고에도 블랙리스트 전원을 「참여 불가」로 넣는다(「모두 차단」을 누르지 않아도).
        fail-soft — 실패해도 공고는 만들어진다(종전처럼 팝업 「모두 차단」으로 넣을 수 있다) · 응답·로그에 남긴다. */
     let blacklistWarning = null;
     try { await require('../services/reviewerGate.service').blockBlacklistOnCampaign(rows[0].id, req.admin?.name || ''); }
-    catch (e) { blacklistWarning = '블랙리스트 자동 차단 실패 — 공고의 [🚫 리뷰어]에서 「모두 차단」을 눌러 주세요'; logger.warn('[campaign/create] 블랙리스트 자동 차단 실패: ' + e.message); }
+    catch (e) { blacklistWarning = '블랙리스트 자동 차단 실패 — 공고의 [타 공고 참여자 투입금지설정]에서 「모두 차단」을 눌러 주세요'; logger.warn('[campaign/create] 블랙리스트 자동 차단 실패: ' + e.message); }
+    const exclusionWarning = await _applyOrderExclusionOnCreate(rows[0].id, source_work_order_id);   // 결정 500 — 인트라넷 오더의 「타 공고 참여자 투입금지설정」
     // 172: 처음부터 게시(모집중)로 만든 공고는 지금을 게시 시각으로 남긴다 — 실패해도 공고 생성은 유지(fail-soft)
     if (rows[0].status === 'active') { try { await pool.query(`UPDATE recruit_campaigns SET published_at = NOW() WHERE id = $1 AND published_at IS NULL`, [rows[0].id]); } catch (e) { logger.warn('[campaign/create] 게시 시각 기록 실패: ' + e.message); } }
     if (normOpts) { try { await _saveCampaignOptions(rows[0].id, normOpts); } catch (e) { optionsWarning = '옵션 저장 실패: ' + e.message; logger.warn('[campaign/create] ' + optionsWarning); } }
@@ -4301,8 +4440,12 @@ router.post('/admin/create', authMiddleware, adminOrMasterMiddleware, async (req
       feeSchedules: await _loadFeeSchedules(pool, rows[0].id),
       ...(optionsWarning ? { optionsWarning } : {}), ...(feeWarning ? { feeWarning } : {}),
       ...(requiredMemoWarning ? { requiredMemoWarning } : {}),   // ★ 결정 260
+      ...(minBlogGradeWarning ? { minBlogGradeWarning } : {}),   // ★ 결정 508
+      ...(blogFastBonusWarning ? { blogFastBonusWarning } : {}),   // ★ 결정 512
+      ...(blogGuideWarning ? { blogGuideWarning } : {}),   // ★ 결정 522
       ...(classifyWarning ? { classifyWarning } : {}),   // ★ 결정 383
       ...(blacklistWarning ? { blacklistWarning } : {}),   // ★ 결정 050 개정
+      ...(exclusionWarning ? { exclusionWarning } : {}),   // ★ 결정 500
       ...(quotaSync ? { quotaSync } : {}),
       ...(bidirLink ? { bidirLink } : {}),
       ...(planPrefill ? { planPrefill } : {}) });
@@ -4346,6 +4489,9 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
       carry_strategy, // ★ 139: 이월 배치 전략 next|spread|extend — undefined=유지
       cash_receipt_required, // undefined=유지 / true·false=모집공고 직접 설정
       required_delivery_memo, // ★ 결정 260: undefined=유지 / ''=확인 안 함 — 아래 _saveRequiredDeliveryMemo 가 따로 저장
+      min_blog_grade, // ★ 결정 508: undefined=유지 / ''=기준 없음 — 아래 saveMinBlogGrade 가 저장 직후 따로 저장(블로그 공고만 · 연결 공고도)
+      blog_fast_bonus, // ★ 결정 512: undefined=유지 / []=비움 — 아래 saveBlogFastBonus 가 저장 직후 따로 저장(블로그 공고만 · 연결 공고도 · 공유 칸 아님)
+      blog_guide, // ★ 결정 522: undefined=유지 / 빈 값=가이드 없음 — 아래 saveBlogGuide 가 저장 직후 따로 저장(블로그 공고만 · 연결 공고도 · 공유 칸 아님)
       shipping_fee_type, shipping_fee, agreed_coupon, // ★ 결제금액 규칙(2026-12-07): undefined=유지 / ''=미설정 — 아래 _saveShippingCoupon 이 따로 저장
       classify_candidates, // ★ 결정 383: undefined=유지 / ''=사용 안 함 — 아래 _saveClassifyCandidates 가 따로 저장
       workboard_display_name, // undefined=유지 / ''=표시명 해제(실제 상품명으로 폴백)
@@ -4356,6 +4502,21 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
 
     // ★★ 결정 404(완화 금지) — 공고 종류를 아직 준비 안 된 종류(네이버예약리뷰)로 바꾸지 않는다(보냈을 때만 · 쓰기 전 거절).
     if (work_kind !== undefined && work_kind !== null && !isWorkKindReady(work_kind)) return res.status(409).json(workKindNotReadyBody(work_kind));
+    // ★ 결정 512 — 빠른 포스팅 추가금 구간표가 틀렸으면 쓰기 전에 거절한다(미전송 = 유지)
+    const _bfbCheck = blogFastBonusSvc.parseRequest(blog_fast_bonus);
+    if (!_bfbCheck.ok) return res.status(_bfbCheck.status).json({ ok: false, reason: _bfbCheck.reason, error: _bfbCheck.error });
+    // ★ 결정 522 — 블로그 가이드 칸이 틀렸으면 쓰기 전에 거절한다(조용히 비우거나 고쳐 저장하지 않는다 · 사유는 utils/blogGuide 한 곳)
+    const _bgdCheck = blogGuideSvc.parseRequest(blog_guide);
+    if (!_bgdCheck.ok) return res.status(400).json({ ok: false, reason: 'blog_guide_invalid', error: _bgdCheck.error });
+    // ★★ 결정 505(완화 금지) — 지금 참여형인 공고를 옛 방식으로 되돌리지 않는다(쓰기 전 거절). 아래 UPDATE 는 `participation_mode = COALESCE($20, …)` 이고
+    //   $20 은 `=== true` 라서 true 가 아닌 값(false·"false"·0·"true" 글자…)은 전부 「옛 방식으로 바꿔라」다. undefined·null = 지금 값 유지(그대로 통과 —
+    //   옛 방식 공고 수정·화면의 보존 저장 preserveLegacyCampaign). 이미 옛 방식인 공고·없는 공고는 걸지 않는다(바뀌는 것 없음 · 404 는 종전 흐름).
+    if (participation_mode !== undefined && participation_mode !== null && participation_mode !== true) {
+      const { rows: _pmCur } = await pool.query('SELECT participation_mode FROM recruit_campaigns WHERE id = $1', [id]);
+      if (_pmCur[0] && _pmCur[0].participation_mode === true) {
+        return res.status(400).json({ ok: false, code: 'legacy_demote_blocked', error: '참여형 공고는 옛 방식으로 되돌릴 수 없어요. 이 공고는 참여형으로 그대로 두세요.' });
+      }
+    }
     // ★★ 결정 438(Q8 ①) — 수정으로도 영수증리뷰 공고에 현금영수증을 켜지 않는다(켜는 값을 보냈을 때만 · 공고의 종류·연결 탭은 저장된 값 기준 · 쓰기 전 거절).
     if (cash_receipt_required === true) {
       const { rows: _crb } = await pool.query('SELECT work_kind, linked_sheet_id, linked_tab_name FROM recruit_campaigns WHERE id = $1', [id]);
@@ -4776,6 +4937,10 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
         .protectOptionLeaves({ normOpts, link: bidirEdit.link, baseVersion: req.body && req.body.bidir_base_sync_version });
     }
 
+    if (source_work_order_id) {   // 결정 529: 다른 오더로 잇는 저장도 같다
+      const returned = require('../services/returnedOrderCleanup.service');
+      if (!await returned.claimReturnedOrder(source_work_order_id)) return res.status(409).json(returned.AUTO_DELETED_BODY);
+    }
     const { rows } = await pool.query(
       `UPDATE recruit_campaigns SET
         title = COALESCE($2, title),
@@ -4948,6 +5113,10 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
     const _scBody = _bx ? {} : { shipping_fee_type, shipping_fee, agreed_coupon };
     const requiredMemoWarning = (await _saveRequiredDeliveryMemo(id, _rdmStore, rows[0]))   // ★ 결정 260
       || (await _saveShippingCoupon(id, _scBody, rows[0]));
+    // ★ 결정 508 — 최소 블로그 등급은 오더와 공유하는 칸이 아니다 → 연결 공고(_bx)도 여기서 쓴다(_rdmStore 처럼 끄지 않는다)
+    const minBlogGradeWarning = await blogGradeSvc.saveMinBlogGrade(pool, id, min_blog_grade, rows[0]);
+    const blogFastBonusWarning = await blogFastBonusSvc.saveBlogFastBonus(pool, id, blog_fast_bonus, rows[0]);   // ★ 결정 512 — 연결 공고도 여기서 쓴다(공유 칸 아님)
+    const blogGuideWarning = await blogGuideSvc.saveBlogGuide(pool, id, blog_guide, rows[0]);   // ★ 결정 522 — 연결 공고도 여기서 쓴다(공유 칸 아님)
     if (normOpts) { try { await _saveCampaignOptions(id, normOpts, { linked: _bx }); } catch (e) { optionsWarning = '옵션 저장 실패: ' + e.message; logger.warn('[campaign/update] ' + optionsWarning); } }
     if (hasWorkboardDisplayName) {
       rows[0].workboard_display_name = await _saveWorkboardDisplayName({
@@ -5018,6 +5187,9 @@ router.put('/admin/:id', authMiddleware, adminOrMasterMiddleware, async (req, re
       feeSchedules: await _loadFeeSchedules(pool, id),
       ...(optionsWarning ? { optionsWarning } : {}), ...(feeWarning ? { feeWarning } : {}),
       ...(requiredMemoWarning ? { requiredMemoWarning } : {}),   // ★ 결정 260
+      ...(minBlogGradeWarning ? { minBlogGradeWarning } : {}),   // ★ 결정 508
+      ...(blogFastBonusWarning ? { blogFastBonusWarning } : {}),   // ★ 결정 512
+      ...(blogGuideWarning ? { blogGuideWarning } : {}),   // ★ 결정 522
       ...(classifyWarning ? { classifyWarning } : {}),   // ★ 결정 383
       ...(quotaSync ? { quotaSync } : {}),
       // ★ 095: 차수 공고라 총모집 전송값을 무시했음을 화면에 알린다(진행상품 표 hidden 재전송 케이스)
@@ -5141,6 +5313,7 @@ router.get('/admin/:id/applications', authMiddleware, adminOrMasterMiddleware, a
               ca.status, ca.sheet_row_added, ca.applied_at, ca.phone8, ca.expires_at, ca.submitted_at,
               ca.order_submission_id, ca.late_order_id, ca.option_key, ca.owner_phone8, ca.dismissed_at,
               ca.dismissed_by, ca.blog_url, ca.reject_reason, ca.decided_at, ca.decided_by, ca.turn_starts_at,
+              to_char(ca.purchase_date, 'YYYY-MM-DD') AS purchase_date,   -- ★ 결정 509 — 승인 때 정한 구매 날짜(날짜 없는 승인 = NULL)
               COALESCE(linked_order.submitted_at, history_order.submitted_at) AS order_submitted_at,
               COALESCE(linked_order.source, history_order.source) AS order_source,
               (COALESCE(linked_order.campaign_was_late, history_order.campaign_was_late, FALSE)
@@ -5348,7 +5521,12 @@ router.get('/admin/:id/applications', authMiddleware, adminOrMasterMiddleware, a
     } catch (e) {
       logger.warn(`[campaign/applications] 바로 구매 요약 실패(공고 참여만 표시) camp=${id}: ${e.message}`);
     }
-    res.json({ ok: true, data: controlRows, count: controlRows.length, options, sheetInfo, directSummary });
+    /* ★ 결정 508 — 블로그 승인 큐 재료: 신청마다 블로그 아이디 + 그 아이디의 최신 블덱스 등급 기록, 공고의 최소 등급.
+       읽기 전용 · fail-soft(표·칸이 없거나 조회가 실패해도 큐는 그대로 뜬다 — 등급 없음 = 「등급 미확인」으로 보인다). */
+    let minBlogGrade = '';
+    try { await blogGradeSvc.annotateBlogGrades(pool, controlRows); minBlogGrade = await blogGradeSvc.loadMinBlogGrade(pool, id); }
+    catch (e) { logger.warn(`[campaign/admin/applications] 블로그 등급 주석 실패(등급 없이 표시) camp=${id}: ${e.message}`); }
+    res.json({ ok: true, data: controlRows, count: controlRows.length, options, sheetInfo, directSummary, minBlogGrade });
   } catch (err) {
     next(err);
   }
@@ -5649,14 +5827,29 @@ const BLOG_PURCHASE_TTL_MIN = () => {
   return (Number.isFinite(v) && v > 0) ? v : 1440;
 };
 
+/** ★ 결정 522 — 승인 안내(1:1 문의함) 끝에 붙일 블로그 가이드 요약. 가이드가 없거나 못 읽으면 빈 글자(= 종전 안내 그대로). 문구 = utils/blogGuide.noticeTextKo 한 곳. */
+function _blogGuideNoticeSuffix(camp) {
+  try {
+    const g = require('../utils/blogGuide');
+    const st = g.readStoredGuide(camp && camp.blog_guide);
+    const t = st.state === 'ok' ? g.noticeTextKo(st.guide) : '';
+    return t ? '\n\n' + t : '';
+  } catch (_) { return ''; }
+}
+
 async function _notifyBlogDecision(camp, app, text, by) {
   // 1:1 문의 자동 메시지 — 스레드 키는 연결 탭(sheetId||tabName). 무시트 공고도 가상 시트ID 로 성립.
   // ★ 절대 throw 하지 않는다(csBridge 규율). 연결 탭 없는 공고는 통지 생략(스레드 키가 없다).
   try {
-    if (!camp.linked_tab_sheet_id || !camp.linked_tab_name) return;
+    /* ★★ 결정 509 — 공고 행(recruit_campaigns)의 연결 칸 이름은 **linked_sheet_id** 다. 종전 `linked_tab_sheet_id` 는 work_orders 의 칸 이름이라
+       공고 행에는 없어서(M6 부터) 이 함수가 늘 일찍 돌아가 **승인·반려 1:1 안내가 한 번도 안 나갔다**(스텁 시험이 없는 칸을 지어 줘서 가려졌다).
+       옛 이름은 스텁 호환으로만 남긴다. */
+    const sheetId = camp.linked_sheet_id || camp.linked_tab_sheet_id;
+    if (!sheetId || !camp.linked_tab_name) return;
     await require('../services/csBridge.service').postAdminNotice({
-      sheetId: camp.linked_tab_sheet_id, tabName: camp.linked_tab_name,
-      reviewerName: app.applicant_name, phone8: app.phone8, message: text, by,
+      sheetId, tabName: camp.linked_tab_name,
+      // ★ PR #1998 리뷰(같은 뿌리) — 1:1 방은 로그인 본계정 번호로(타계정 명의로 신청한 건은 owner_phone8). 명의 번호 방은 리뷰어 문의함에 안 보인다.
+      reviewerName: app.applicant_name, phone8: app.owner_phone8 || app.phone8, message: text, by,
     });
   } catch (e) { logger.warn(`[campaign/blog-decide] 1:1 통지 실패(무해): ${e.message}`); }
 }
@@ -5666,6 +5859,11 @@ router.post('/admin/:id/blog-approve', authMiddleware, adminOrMasterMiddleware, 
   const { id } = req.params;
   const appId = parseInt(req.body.applicationId, 10);
   if (!appId) return res.status(400).json({ ok: false, error: 'applicationId 필수' });
+  /* ★★ 결정 509 — 승인할 때 정하는 구매 날짜(배정일). 필드가 **아예 없거나 비어 있을 때만** 종전 24시간(배포 스큐 안전).
+       날짜를 보냈는데 틀렸으면(형식·달력·과거·30일 초과) 24시간으로 접지 않고 거절한다(연결도 열기 전 · 쓰기 0). */
+  const pd = blogPurchaseDate.parsePurchaseDate(req.body && req.body.purchaseDate, new Date());
+  if (!pd.ok) return res.status(pd.status).json({ ok: false, reason: pd.reason, error: pd.error });
+  const purchaseDate = pd.none ? null : pd.date;
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -5673,10 +5871,10 @@ router.post('/admin/:id/blog-approve', authMiddleware, adminOrMasterMiddleware, 
     if (!cRows.length) { await client.query('ROLLBACK'); return res.status(404).json({ ok: false, error: '캠페인을 찾을 수 없습니다.' }); }
     const camp = cRows[0];
     const { rows: t } = await client.query(
-      `SELECT * FROM campaign_applications WHERE id = $1 AND campaign_id = $2 FOR UPDATE`, [appId, id]);
+      `SELECT *, to_char(purchase_date, 'YYYY-MM-DD') AS purchase_date_txt FROM campaign_applications WHERE id = $1 AND campaign_id = $2 FOR UPDATE`, [appId, id]);
     if (!t.length) { await client.query('ROLLBACK'); return res.status(404).json({ ok: false, error: '신청을 찾을 수 없습니다.' }); }
     const a = t[0];
-    if (a.status === 'applied') { await client.query('ROLLBACK'); return res.json({ ok: true, already: true, expiresAt: a.expires_at }); } // 멱등(더블클릭)
+    if (a.status === 'applied') { await client.query('ROLLBACK'); return res.json({ ok: true, already: true, expiresAt: a.expires_at, purchaseDate: a.purchase_date_txt || null }); } // 멱등(더블클릭) — 날짜는 바뀌지 않는다(날짜 변경은 따로)
     if (a.status !== 'blog_pending') {
       await client.query('ROLLBACK');
       return res.status(409).json({ ok: false, reason: 'not_pending', status: a.status,
@@ -5721,21 +5919,40 @@ router.post('/admin/:id/blog-approve', authMiddleware, adminOrMasterMiddleware, 
       }
     }
     const ttlMin = BLOG_PURCHASE_TTL_MIN();
-    const { rows: up } = await client.query(
-      `UPDATE campaign_applications
-          SET status = 'applied',
-              expires_at = NOW() + make_interval(mins => $2),
-              decided_at = NOW(), decided_by = $3, reject_reason = NULL
-        WHERE id = $1 AND status = 'blog_pending'
-        RETURNING expires_at`, [appId, ttlMin, String((req.admin && req.admin.name) || 'admin').slice(0, 100)]);
+    const decidedBy = String((req.admin && req.admin.name) || 'admin').slice(0, 100);
+    let up;
+    if (purchaseDate) {
+      // ★ 결정 509 — 날짜가 있으면 기한 = 배정일 KST 23:59:59, 배정일 칸도 같이. status 는 종전처럼 'applied'(새 상태 없음) — 홀드 소비처·스윕·확정은 expires_at 시각 기준 그대로.
+      ({ rows: up } = await client.query(
+        `UPDATE campaign_applications
+            SET status = 'applied',
+                expires_at = $2::timestamptz,
+                purchase_date = $4::date,
+                decided_at = NOW(), decided_by = $3, reject_reason = NULL
+          WHERE id = $1 AND status = 'blog_pending'
+          RETURNING expires_at, to_char(purchase_date, 'YYYY-MM-DD') AS purchase_date`,
+        [appId, blogPurchaseDate.purchaseDeadline(purchaseDate).toISOString(), decidedBy, purchaseDate]));
+    } else {
+      ({ rows: up } = await client.query(
+        `UPDATE campaign_applications
+            SET status = 'applied',
+                expires_at = NOW() + make_interval(mins => $2),
+                decided_at = NOW(), decided_by = $3, reject_reason = NULL
+          WHERE id = $1 AND status = 'blog_pending'
+          RETURNING expires_at`, [appId, ttlMin, decidedBy]));
+    }
     if (!up.length) { await client.query('ROLLBACK'); return res.status(409).json({ ok: false, error: '상태가 바뀌었어요. 새로고침 후 다시 시도하세요.' }); }
     await client.query('COMMIT');
-    logger.info(`[campaign/blog-approve] camp=${id} app=${appId} ttl=${ttlMin}m by=${req.admin && req.admin.name}`);
+    logger.info(`[campaign/blog-approve] camp=${id} app=${appId} ${purchaseDate ? 'date=' + purchaseDate : 'ttl=' + ttlMin + 'm'} by=${req.admin && req.admin.name}`);
     const hours = Math.round(ttlMin / 60);
     await _notifyBlogDecision(camp, a,
-      `블로그체험단 참여가 승인되었어요! 🎉\n공고 페이지에서 ${hours}시간 안에 구매를 진행하고 구매양식을 제출해주세요. 기한이 지나면 자리가 자동 취소됩니다.`,
+      (purchaseDate
+        ? blogPurchaseDate.approvedNotice(purchaseDate)
+        : `블로그체험단 참여가 승인되었어요! 🎉\n공고 페이지에서 ${hours}시간 안에 구매를 진행하고 구매양식을 제출해주세요. 기한이 지나면 자리가 자동 취소됩니다.`)
+        + _blogGuideNoticeSuffix(camp),   // ★ 결정 522 — 가이드 칸이 있으면 승인 안내 끝에 요약을 붙인다(없으면 종전 문장 그대로)
       (req.admin && req.admin.name) || 'admin');
-    res.json({ ok: true, expiresAt: up[0].expires_at });
+    // purchaseDate: 날짜 승인이면 DB 가 확정한 값 · 날짜 없는 승인이면 null(화면이 「서버가 날짜를 받았나」를 확인하는 재료 — 옛 서버는 이 키 자체가 없다)
+    res.json({ ok: true, expiresAt: up[0].expires_at, purchaseDate: up[0].purchase_date || null });
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch (_) { /* noop */ }
     if (err.code === '23505') return res.status(409).json({ ok: false, error: '같은 명의의 활성 참여와 충돌 — 새로고침 후 재시도하세요.' });
@@ -5789,6 +6006,142 @@ router.post('/admin/:id/blog-reject', authMiddleware, adminOrMasterMiddleware, a
   }
 });
 _handlers.adminBlogReject = lastRouteHandler(router); // Track B 프록시가 이 이름으로 부른다(결정 270)
+
+/* ═══ 결정 509 — 승인 뒤 창구: 구매 날짜 변경 · 승인 취소 (사용자 확정 2026-12-18) ═══
+   · 게이트 = 승인과 같다(원본 adminOrMaster · 워크데스크는 trackb 위임 campaignEditorMiddleware — AE 막다른 길 금지).
+   · 잠금 순서 = 승인·반려·확정과 같다(공고 행 → 신청 행). UPDATE 는 「미제출 applied」 조건부 — 구매양식 제출 확정과 경합하면 0행 → 409.
+   · 안내(1:1)는 COMMIT 뒤 fail-soft(_notifyBlogDecision) — 안내 실패가 변경·취소를 되돌리지 않는다.
+   · 승인 취소 = 기존 리뷰어 취소(`/:id/cancel`)와 **같은 status 'cancelled'**(새 상태 없음) → 자리·정원은 시각 기준 홀드 판정이라 바로 반환된다.
+     사유는 승인 반려가 쓰는 reject_reason·decided_* 칸에 쓴다. dismissed_at 은 찍지 않는다(취소 뒤 몰래 산 주문이 관제에서 가려지지 않게 — 기존 취소와 같은 결과). */
+// POST /api/campaign/admin/:id/blog-purchase-date {applicationId, purchaseDate}
+router.post('/admin/:id/blog-purchase-date', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  const { id } = req.params;
+  const appId = parseInt(req.body && req.body.applicationId, 10);
+  if (!appId) return res.status(400).json({ ok: false, error: 'applicationId 필수' });
+  const pd = blogPurchaseDate.parsePurchaseDate(req.body && req.body.purchaseDate, new Date());
+  if (!pd.ok) return res.status(pd.status).json({ ok: false, reason: pd.reason, error: pd.error });
+  if (pd.none) return res.status(400).json({ ok: false, reason: 'purchase_date_required', error: '바꿀 구매 날짜를 골라 주세요.' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: cRows } = await client.query('SELECT * FROM recruit_campaigns WHERE id = $1 FOR UPDATE', [id]);
+    if (!cRows.length) { await client.query('ROLLBACK'); return res.status(404).json({ ok: false, error: '캠페인을 찾을 수 없습니다.' }); }
+    const camp = cRows[0];
+    const { rows: t } = await client.query(
+      `SELECT *, to_char(purchase_date, 'YYYY-MM-DD') AS purchase_date_txt FROM campaign_applications WHERE id = $1 AND campaign_id = $2 FOR UPDATE`, [appId, id]);
+    if (!t.length) { await client.query('ROLLBACK'); return res.status(404).json({ ok: false, error: '신청을 찾을 수 없습니다.' }); }
+    const a = t[0];
+    if (a.status === 'submitted' || a.order_submission_id) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, reason: 'form_submitted', error: '이미 구매양식을 낸 건은 구매 날짜를 바꿀 수 없어요.' });
+    }
+    if (a.status !== 'applied' || !a.decided_at) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, reason: 'not_approved', status: a.status, error: '승인된 건만 구매 날짜를 바꿀 수 있어요.' });
+    }
+    if (!a.purchase_date_txt) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, reason: 'no_purchase_date', error: '날짜 없이(24시간) 승인된 건은 날짜를 바꿀 수 없어요. 승인을 취소하고 다시 승인해 주세요.' });
+    }
+    if (a.expires_at && new Date(a.expires_at).getTime() <= Date.now()) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, reason: 'expired', error: '구매 기한이 이미 지난 건이에요. 다시 신청을 받아 승인해 주세요.' });
+    }
+    if (a.purchase_date_txt === pd.date) {   // 같은 날짜 = 변경 없음(쓰기 0 · 안내 0)
+      await client.query('ROLLBACK');
+      return res.json({ ok: true, unchanged: true, purchaseDate: pd.date, expiresAt: a.expires_at });
+    }
+    const { rows: up } = await client.query(
+      `UPDATE campaign_applications
+          SET purchase_date = $2::date, expires_at = $3::timestamptz
+        WHERE id = $1 AND status = 'applied' AND order_submission_id IS NULL
+          AND purchase_date IS NOT NULL AND expires_at > NOW()
+        RETURNING expires_at, to_char(purchase_date, 'YYYY-MM-DD') AS purchase_date`,
+      [appId, pd.date, blogPurchaseDate.purchaseDeadline(pd.date).toISOString()]);
+    if (!up.length) { await client.query('ROLLBACK'); return res.status(409).json({ ok: false, reason: 'state_changed', error: '상태가 바뀌었어요. 새로고침 후 다시 시도하세요.' }); }
+    await client.query('COMMIT');
+    logger.info(`[campaign/blog-purchase-date] camp=${id} app=${appId} ${a.purchase_date_txt} → ${pd.date} by=${req.admin && req.admin.name}`);
+    await _notifyBlogDecision(camp, a, blogPurchaseDate.dateChangedNotice(pd.date), (req.admin && req.admin.name) || 'admin');
+    res.json({ ok: true, purchaseDate: up[0].purchase_date, expiresAt: up[0].expires_at });
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (_) { /* noop */ }
+    next(err);
+  } finally {
+    client.release();
+  }
+});
+_handlers.adminBlogPurchaseDate = lastRouteHandler(router); // Track B 프록시가 이 이름으로 부른다(결정 270 · 509)
+
+// POST /api/campaign/admin/:id/blog-approval-cancel {applicationId, reason}
+router.post('/admin/:id/blog-approval-cancel', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  const { id } = req.params;
+  const appId = parseInt(req.body && req.body.applicationId, 10);
+  const reason = String((req.body && req.body.reason) || '').trim().slice(0, 500);
+  if (!appId) return res.status(400).json({ ok: false, error: 'applicationId 필수' });
+  // ★ 사유 필수 — 리뷰어 화면·1:1 문의에 그대로 전달된다(반려와 같은 규칙)
+  if (!reason) return res.status(400).json({ ok: false, error: '취소 사유를 입력해주세요(리뷰어에게 그대로 전달됩니다).' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: cRows } = await client.query('SELECT * FROM recruit_campaigns WHERE id = $1 FOR UPDATE', [id]);
+    if (!cRows.length) { await client.query('ROLLBACK'); return res.status(404).json({ ok: false, error: '캠페인을 찾을 수 없습니다.' }); }
+    const camp = cRows[0];
+    const { rows: t } = await client.query(
+      `SELECT *, to_char(purchase_date, 'YYYY-MM-DD') AS purchase_date_txt FROM campaign_applications WHERE id = $1 AND campaign_id = $2 FOR UPDATE`, [appId, id]);
+    if (!t.length) { await client.query('ROLLBACK'); return res.status(404).json({ ok: false, error: '신청을 찾을 수 없습니다.' }); }
+    const a = t[0];
+    if (a.status === 'cancelled' && a.decided_at) { await client.query('ROLLBACK'); return res.json({ ok: true, already: true }); } // 멱등(더블클릭)
+    if (a.status === 'submitted' || a.order_submission_id) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, reason: 'form_submitted', error: '이미 구매양식을 낸 건은 승인을 취소할 수 없어요. 관제의 기존 경로(주문취소)로 처리해 주세요.' });
+    }
+    if (a.status !== 'applied' || !a.decided_at) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, reason: 'not_approved', status: a.status, error: '승인된 건만 승인 취소를 할 수 있어요(승인 대기 건은 [반려]로 처리하세요).' });
+    }
+    const { rows: up } = await client.query(
+      `UPDATE campaign_applications
+          SET status = 'cancelled', reject_reason = $2, decided_at = NOW(), decided_by = $3
+        WHERE id = $1 AND status = 'applied' AND order_submission_id IS NULL
+        RETURNING id`,
+      [appId, reason, String((req.admin && req.admin.name) || 'admin').slice(0, 100)]);
+    if (!up.length) { await client.query('ROLLBACK'); return res.status(409).json({ ok: false, reason: 'state_changed', error: '상태가 바뀌었어요. 새로고침 후 다시 시도하세요.' }); }
+    if (a.turn_starts_at) {   // 차례 줄 명의였으면 리뷰어 취소와 같이 뒤 명의를 앞으로(자기 SAVEPOINT — 실패해도 취소는 그대로)
+      await require('../services/campaignHoldChain.service').pullChainEarlierSafe(client,
+        { campaignId: id, endedIds: [appId], cause: 'cancel', actor: 'admin' });
+    }
+    await client.query('COMMIT');
+    logger.info(`[campaign/blog-approval-cancel] camp=${id} app=${appId} by=${req.admin && req.admin.name}`);
+    await _notifyBlogDecision(camp, a, blogPurchaseDate.cancelledNotice(reason), (req.admin && req.admin.name) || 'admin');
+    res.json({ ok: true });
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (_) { /* noop */ }
+    next(err);
+  } finally {
+    client.release();
+  }
+});
+_handlers.adminBlogApprovalCancel = lastRouteHandler(router); // Track B 프록시가 이 이름으로 부른다(결정 270 · 509)
+
+/* POST /api/campaign/admin/:id/blog-grade {applicationId, grade} — ★ 결정 508 승인 큐의 「블덱스 등급 기록」.
+   직원이 블덱스 화면(자체 지수)을 보고 고른 등급 한 줄을 장부(reviewer_blog_grades)에 쌓는다. 승인·반려와 무관(상태 불변).
+   · 게이트 = 승인과 같다(원본 adminOrMaster · 워크데스크는 trackb 위임 campaignEditorMiddleware — AE 막다른 길 금지).
+   · 블로그 아이디는 **본문이 아니라 그 신청의 blog_url 에서 서버가 뽑는다**(요청 본문 불신). 못 뽑으면 400 no_blog_id(쓰기 0).
+   · 등급은 블덱스 15단계 중 하나만(그 밖 400). 외부 사이트는 부르지 않는다. */
+router.post('/admin/:id/blog-grade', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const out = await blogGradeSvc.recordBlogGrade(pool, {
+      campaignId: req.params.id,
+      applicationId: req.body && req.body.applicationId,
+      grade: req.body && req.body.grade,
+      checkedBy: (req.admin && req.admin.name) || 'admin',
+    });
+    if (!out.ok) return res.status(out.status).json({ ok: false, ...(out.reason ? { reason: out.reason } : {}), error: out.error });
+    logger.info(`[campaign/blog-grade] camp=${req.params.id} app=${req.body.applicationId} blog=${out.blog_id} grade=${out.grade} by=${out.checked_by}`);
+    res.json({ ok: true, blog_id: out.blog_id, grade: out.grade, grade_rank: out.grade_rank, checked_at: out.checked_at, checked_by: out.checked_by });
+  } catch (err) { next(err); }
+});
+_handlers.adminBlogGrade = lastRouteHandler(router); // Track B 프록시가 이 이름으로 부른다(결정 270 · 508)
 
 // POST /api/campaign/admin/:id/dismiss {applicationId} — 취소확정(미참여) (admin/master)
 //   만료·취소된 참여를 관리자가 "미참여로 취소 확정" → dismissed_at 기록.
@@ -5919,5 +6272,21 @@ _handlers.adminList = _adminCampaignList;
 _handlers.detail = getCampaignDetail;
 // ★ 이름을 빼거나 바꾸면 trackB 가 기동 시 바로 실패한다(fail-closed) — 옛 공개 경로를 지워도 Track B 는 그대로다.
 router.handlers = Object.freeze(_handlers);
+
+
+/** 결정 500 — 공고를 만든 직후, 원본 오더(source_work_order_id)의 「타 공고 참여자 투입금지설정」을 이 공고의 참여 불가에 맞춘다.
+ *  fail-soft(공고는 만들어진다) — 실패하면 경고 문구를 돌려줘 화면이 알리고, 공고의 [타 공고 참여자 투입금지설정] 창 [오더 기준으로 다시 맞추기]로 다시 할 수 있다. */
+async function _applyOrderExclusionOnCreate(campaignId, sourceWorkOrderId) {
+  try {
+    const out = await require('../services/orderExclusion.service').reconcileNewCampaign(campaignId, sourceWorkOrderId);
+    if (out && out.unresolved && out.unresolved.length) {
+      logger.info(`[campaign/create] 투입금지 오더 ${out.unresolved.length}건은 아직 공고가 없어 차단할 참여자가 없습니다`);
+    }
+    return null;
+  } catch (e) {
+    logger.warn('[campaign/create] 오더 투입금지 자동 설정 실패: ' + e.message);
+    return '이전 오더 참여자 투입금지를 자동으로 걸지 못했습니다 — 공고의 [타 공고 참여자 투입금지설정] 창에서 [오더 기준으로 다시 맞추기]를 눌러 주세요';
+  }
+}
 
 module.exports = router;

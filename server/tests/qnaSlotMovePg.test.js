@@ -140,6 +140,39 @@ const F = require('./helpers/qnaExtraPgFixture');
     assert.equal((await slotOf()).d, '2026-11-03');
   });
 
+  await t('M12 결정 531 하루짜리 공고의 시작일은 주말이어도 자리를 둔다(옮기기·오늘·추가 모집·화면 재료) · 다른 주말·오더 휴무일·여러 날 공고는 종전 거절', async () => {
+    const SAT = '2026-11-21', FRI = F.kst('2026-11-20', '14:00'), ONDAY = F.kst(SAT, '14:00');
+    const oneDay = async (daily = 50) => {
+      await F.seed(pool, { skipWeekends: true });
+      await pool.query(`UPDATE recruit_campaigns SET daily_limit = $2, start_date = $3 WHERE id = $1`, [F.CAMP, daily, SAT]);
+    };
+    await oneDay();
+    const v = await view();
+    assert.ok(!v.move.closed.includes(SAT) && v.move.closed.includes('2026-11-22'), '화면 재료: 시작일(토)만 열림 ' + JSON.stringify(v.move.closed));
+    await assert.rejects(move(pair('2026-11-03', '2026-11-22', 1, 1)), code('qna_move_closed_day'));
+    assert.equal((await move(pair('2026-11-03', SAT, 1, 1))).moved, 1);
+    assert.equal((await slotOf()).d, SAT); assert.equal((await rowOf()).pd, md(SAT), '작업표 진행일자도 그날');
+    await oneDay();
+    assert.equal((await view(ONDAY)).move.today.ok, true, '당일 「오늘」 칸');
+    assert.equal((await move(pair('2026-11-03', SAT, 1, 1), { now: ONDAY })).moved, 1, '당일에 오늘로 옮기기');
+    // 추가 모집 — 미리보기와 반영이 같은 날
+    await oneDay();
+    assert.deepEqual((await view(FRI)).extra.start.tomorrow.days, [SAT], '추가 모집 미리보기');
+    assert.equal((await qs.applyQnaEnd({ campaignId: F.CAMP, action: 'extra', end: '2026-11-12', start: 'tomorrow', actor: '망고', now: FRI })).moved, 1);
+    assert.equal((await slotOf()).d, SAT, '추가 모집 내일부터');
+    await oneDay();
+    assert.equal((await qs.applyQnaEnd({ campaignId: F.CAMP, action: 'extra', end: '2026-11-12', start: 'today', actor: '망고', now: ONDAY })).moved, 1);
+    assert.equal((await slotOf()).d, SAT, '추가 모집 오늘부터');
+    // 오더에 휴무일로 직접 적은 날은 존중 · 여러 날 공고는 종전대로 주말 거절
+    await oneDay();
+    await pool.query(`UPDATE work_orders SET holidays = '["${SAT}"]' WHERE id = $1`, [F.WO]);
+    await assert.rejects(move(pair('2026-11-03', SAT, 1, 1)), code('qna_move_closed_day'));
+    assert.equal((await view(ONDAY)).move.today.code, 'not_business_day');
+    await oneDay(8);
+    await assert.rejects(move(pair('2026-11-03', SAT, 1, 1)), code('qna_move_closed_day'));
+    assert.equal((await slotOf()).d, '2026-11-03');
+  });
+
   await t('M6 신청 중(유효 홀드)인 빈 자리·제출된 자리는 옮기지 않는다', async () => {
     await F.seed(pool, {});
     const sl = await slotOf();

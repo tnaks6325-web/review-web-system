@@ -17,6 +17,7 @@
 'use strict';
 
 const { classifyHeaders } = require('./worktableTemplate');
+const { _idColIndices } = require('../services/orderLedger.service');   // 아이디 열 판정 단일 출처(상품아이디·비고 오탐 제외)
 const { CASH_RECEIPT_CHANNELS } = require('./cashReceiptChannels');
 const { isSheetHeaderRow } = require('./sheetHeader');
 // ★ 리뷰 종류(포토/텍스트/구매확정/별점) 표기·판정은 utils/reviewType 단일 출처 —
@@ -24,7 +25,7 @@ const { isSheetHeaderRow } = require('./sheetHeader');
 const { REVIEW_TYPE_SHEET_LABELS, isReviewOptionHeader } = require('./reviewType');
 const { normalizeReviewTypeMix } = require('./reviewTypeMix');
 const { isBlogKind, isQnaKind, isBookingKind, isReceiptKind } = require('./workKind');
-const { isPostDateHeader } = require('./memoColumn');
+const { isPostDateHeader, isDeliveredDateHeader } = require('./memoColumn');
 const { isTrackingHeader } = require('./trackingColumn');   // 택배송장 열 판정 단일 출처(사본 금지)
 const { deliveryBaseType, parseDeliveryType } = require('./deliveryType');   // 배송유형 기본형 판정 단일 출처(사본 금지)
 const { normalizeDeliveryTypeMix, DELIVERY_MIX_SHEET_LABELS } = require('./deliveryTypeMix');
@@ -103,6 +104,7 @@ function isWeekend(o) { const w = dowOf(o); return w === 0 || w === 6; }
  * 시작일이 없으면 **날짜를 만들지 않는다**(빈 칸 = 담당자가 나중에 채움).
  */
 const { isHoliday } = require('./krHolidays');
+const { isOneDayWork } = require('./oneDayWork');
 
 /**
  * 제외 날짜 목록 정규화 — 배열 또는 JSON 글자 → 형식 맞는 Y-M-D 만, 중복 제거, 정렬.
@@ -123,19 +125,22 @@ function normalizeHolidayList(raw) {
 /**
  * 진행일 목록 — 시작일부터 `count` 개의 **진행 가능한 날**(주말·공휴일·제외일 건너뜀).
  * ★ 날짜 건너뛰기 규칙의 단일 출처 — 리뷰 작업의 구매일자(distributeDates)와 Q&A 자리표(qnaCalendar)가
- *   같은 날을 건너뛴다. MAX_DAYS 백스톱(달력 날 수)에 걸리면 모자란 채로 돌려준다.
+ *   같은 날을 건너뛴다. openDate = 하루짜리 작업이 정해 둔 그날(결정 531): 주말·공휴일이어도 쓴다(제외일로 적힌 날은 그대로 건너뜀).
+ *   MAX_DAYS 백스톱(달력 날 수)에 걸리면 모자란 채로 돌려준다.
  */
-function businessDays({ count, startDate, skipWeekends = true, holidays = [] } = {}) {
+function businessDays({ count, startDate, skipWeekends = true, holidays = [], openDate = null } = {}) {
   const n = Math.max(0, parseInt(count, 10) || 0);
   const start = parseYmd(startDate);
   if (!n || !start) return [];
   const skip = new Set((holidays || []).map(h => String(h || '').trim()).filter(Boolean));
+  const open = openDate ? ymdStr(parseYmd(openDate)) : '';
   const out = [];
   let cur = start, guard = 0;
   while (out.length < n && guard++ < MAX_DAYS) {
     // ★★ "주말 제외" = 주말 + 법정공휴일 제외(2026-09-23 사용자 확정) — 공휴일에 줄을 깔면 발행 때
     //   그 줄 수가 날짜별 계획으로 옮겨 적혀 공휴일 모집이 열린다. 판정 = utils/krHolidays 단일 출처.
-    if ((skipWeekends && (isWeekend(cur) || isHoliday(ymdStr(cur)))) || skip.has(ymdStr(cur))) { cur = addDays(cur, 1); continue; }
+    const rest = skipWeekends && ymdStr(cur) !== open && (isWeekend(cur) || isHoliday(ymdStr(cur)));
+    if (rest || skip.has(ymdStr(cur))) { cur = addDays(cur, 1); continue; }
     out.push({ date: ymdStr(cur), label: sheetDateStr(cur), dow: DOW[dowOf(cur)] });
     cur = addDays(cur, 1);
   }
@@ -150,7 +155,7 @@ function distributeDates({ total, daily, startDate, skipWeekends = true, holiday
 
   const days = [];
   const rowDates = [];
-  for (const day of businessDays({ count: Math.ceil(n / per), startDate, skipWeekends, holidays })) {
+  for (const day of businessDays({ count: Math.ceil(n / per), startDate, skipWeekends, holidays, openDate: isOneDayWork(n, per) ? startDate : null })) {
     const take = Math.min(per, n - rowDates.length);
     days.push({ date: day.date, label: day.label, dow: day.dow, count: take });
     for (let i = 0; i < take; i++) rowDates.push({ date: day.date, label: day.label });
@@ -179,7 +184,7 @@ function arrangeByOptionDaily({ rowOptions = [], caps, daily, startDate, skipWee
   const left = new Map(keys.map(k => [k, rowOptions.filter(x => x === k).length]));
   // ★ 날 수는 미리 셈하지 않는다(리뷰 P2) — 일건수 합 > 하루 건수 + 상품 수가 고르지 않으면 하한 계산이 모자라 마지막 줄이
   //   날짜 없이 남았다. 줄마다 하루 이상은 쓰므로 줄 수만큼 받고, 다 깔면 멈춘다(달력 백스톱 MAX_DAYS 는 businessDays 가 지킨다).
-  const cal = businessDays({ count: rowOptions.length, startDate, skipWeekends, holidays });
+  const cal = businessDays({ count: rowOptions.length, startDate, skipWeekends, holidays, openDate: isOneDayWork(rowOptions.length, per) ? startDate : null });
   const outOptions = [], rowDates = [], days = [];
   let ptr = 0;   // ★ 순환 위치는 날짜를 넘어 이어진다(종전 순환 배분처럼 1→2→3 이 날짜 경계에서 끊기지 않게)
   for (const day of cal) {
@@ -595,7 +600,13 @@ function distributeOptions({ total, options = [], includeSingle = false, distrib
      [채널] + [뒤쪽 유형]`. 옵션·리뷰옵션처럼 작업지시 칸은 앞쪽(front), 택배송장번호처럼
      기록용 칸은 뒤쪽(back)에 붙인다.
    ★ **유형을 하나도 안 켜면 종전과 완전히 같은 순서**(공통 → 채널) — 안 쓰면 무변화. */
-const DUAL_PURCHASE_HEADERS=Object.freeze(['네이버 주문번호','쿠팡 주문번호','네이버 금액','쿠팡 금액','네이버아이디','쿠팡ID']);
+/* 동시진행 작업표의 구매처별 전용 열 — 아이디도 주문번호·금액처럼 「네이버id」「쿠팡id」 둘로 나눈다.
+   ★ 일반 아이디 열(`id`·`쿠팡id`·`네이버아이디` 등 템플릿이 주는 것)은 동시진행 표에 만들지 않는다 — 아이디 열이 둘 이상이면
+     매퍼가 구매처를 구분할 수 없어 일부러 비워 두므로, 남겨 두면 빈 열만 보인다(2026-12-17 사용자 제보).
+     템플릿 아이디 열이 있던 자리에 두 열이 대신 들어가고(눈에 띄는 곳), 없으면 끝에 붙는다.
+   ★ 옛 이름(네이버아이디·쿠팡ID)으로 이미 만든 표는 그대로 읽는다 — 값 채우기(orderLedger.mapOrderToSheetRow)가 두 이름을 모두 안다. */
+const DUAL_ID_HEADERS=Object.freeze(['네이버id','쿠팡id']);
+const DUAL_PURCHASE_HEADERS=Object.freeze(['네이버 주문번호','쿠팡 주문번호','네이버 금액','쿠팡 금액',...DUAL_ID_HEADERS]);
 function buildColumns({ template, channel, workTypes, tabOpts = {}, dualChannel = false } = {}) {
   const norm = (arr) => (arr || []).map(s => String(s || '').trim()).filter(Boolean);
   const core = norm((template && template.core));
@@ -626,10 +637,19 @@ function buildColumns({ template, channel, workTypes, tabOpts = {}, dualChannel 
     if (seen.has(k)) return;                 // 이미 담긴 열 = 작업표에 같은 열 2번 생성 차단
     seen.add(k); names.push(n); origin.push(org); typeKeys.push(tk || null);
   };
-  core.slice(0, autoPrefix).forEach(n => push(n, 'common'));
-  frontCols.forEach(c => push(c.name, 'worktype', c.typeKey));
-  core.slice(autoPrefix).forEach(n => push(n, 'common'));
-  chan.forEach(n => push(n, 'channel'));
+  /* 동시진행: 템플릿의 일반 아이디 열 자리에 「네이버id」「쿠팡id」를 대신 넣는다(상품아이디 같은 관리자 열은 아이디로 보지 않는다 — _idColIndices 단일 출처). */
+  let dualIdsPlaced = false;
+  const pushT = (n, org, tk) => {
+    if (dualChannel && _idColIndices([n]).length === 1) {
+      if (!dualIdsPlaced) { dualIdsPlaced = true; DUAL_ID_HEADERS.forEach(h => push(h, 'channel')); }
+      return;
+    }
+    push(n, org, tk);
+  };
+  core.slice(0, autoPrefix).forEach(n => pushT(n, 'common'));
+  frontCols.forEach(c => pushT(c.name, 'worktype', c.typeKey));
+  core.slice(autoPrefix).forEach(n => pushT(n, 'common'));
+  chan.forEach(n => pushT(n, 'channel'));
   if(dualChannel)DUAL_PURCHASE_HEADERS.forEach(n=>push(n,'channel'));
   backCols.forEach(c => push(c.name, 'worktype', c.typeKey));
 
@@ -687,12 +707,13 @@ function systemCourierTrackingColumn() {
      들어갈 칸이 없어 조용히 사라진다). 이미 같은 성격의 열이 있으면 중복 생성하지 않는다.
    ★ 존재 판정은 실제 기입 규칙과 같은 규칙을 쓴다 — 매퍼('블로그'/'blog' 포함)·memoColumn
      (isPostDateHeader / 포스팅≠날짜). 규칙이 갈리면 "만든 칸 ≠ 쓰는 칸"이 된다(회귀가드가 대조). */
-const BLOG_REQUIRED_HEADERS = ['블로그URL', '포스팅결과URL', '포스팅제출일'];
+const BLOG_REQUIRED_HEADERS = ['블로그URL', '포스팅결과URL', '포스팅제출일', '배송완료일'];   // 결정 512: 4번째 = 배송완료일(블로거가 받았어요를 누른 날 · 시스템이 적는 표시용 칸)
 
 function _bnorm(v) { return String(v == null ? '' : v).toLowerCase().replace(/\s+/g, ''); }
 function _blogColKind(name) {
   const k = _bnorm(name);
   if (isPostDateHeader(name)) return 'postDate';                    // 포스팅제출일 계열
+  if (isDeliveredDateHeader(name)) return 'deliveredDate';          // 결정 512: 배송완료일(정확히 이 이름)
   if (k.includes('포스팅')) return 'postUrl';                        // 포스팅결과URL 계열(memo 기입 칸)
   if (k.includes('블로그') || k.includes('blog')) return 'blogUrl';  // 매퍼의 블로그URL 기입 규칙과 동일
   return null;
@@ -1072,7 +1093,7 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
         blockers: [{ code: 'qna_too_many', message: `Q&A 자리가 ${qnaSum}건으로 한 작업의 상한(${MAX_ROWS}건)을 넘습니다 — 상품별 건수를 확인하세요.` }] };
     } else {
       const needDays = qu.units.reduce((m, u) => Math.max(m, unitDays(u)), 0);
-      qnaCal = buildQnaCalendar({ units: qu.units, days: businessDays({ count: needDays, startDate, skipWeekends, holidays }), startSeq: 1 });
+      qnaCal = buildQnaCalendar({ units: qu.units, days: businessDays({ count: needDays, startDate, skipWeekends, holidays, openDate: isOneDayWork(qnaSum, daily) ? startDate : null }), startSeq: 1 });
     }
     qnaCal.blockers.unshift(...qu.blockers);
     if (!isV2) qnaCal.blockers.push({ code: 'qna_requires_v2', message: 'Q&A 작업은 새 리뷰오더 형식(상품·옵션 단계형)으로만 만들 수 있습니다.' });
@@ -1514,6 +1535,7 @@ function planCellHeaders(headers) {
 
 module.exports = {
   DUAL_PURCHASE_HEADERS,
+  DUAL_ID_HEADERS,
   buildWorktablePlan, buildColumns, distributeDates, distributeOptions, normalizeProductDistributionMode,
   arrangeByOptionDaily, optionDailyCapsFromWorkOrder,   // 결정 458
   distributeReviewTypes, reviewMixFromWorkOrder, optionReviewMixesFromWorkOrder,

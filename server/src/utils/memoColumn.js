@@ -64,8 +64,22 @@ function pickPostDateColumnName(headers) {
   return String((headers || [])[i] == null ? '' : headers[i]).trim();
 }
 
+/**
+ * 「배송완료일」 칸(결정 512 — 블로거가 「받았어요」를 누른 날을 시스템이 적는 표시용 칸). 이름이 정확히 `배송완료일`(공백 무시)인 칸만.
+ * ★ 이 이름은 columnResolver 의 리뷰제출 칸 후보 낱말(`완료`)을 품고 있어 `SUBMIT_EXCLUDE_PATTERNS` 에 `배송완료` 를 함께 넣었다(포스팅제출일과 같은 사고 방지).
+ */
+function isDeliveredDateHeader(h) {
+  return String(h == null ? '' : h).replace(/\s+/g, '') === '배송완료일';
+}
+function pickDeliveredDateColumnName(headers) {
+  const hs = (Array.isArray(headers) ? headers : []).map(h => String(h == null ? '' : h).trim());
+  const i = hs.findIndex(h => isDeliveredDateHeader(h));
+  return i < 0 ? '' : hs[i];
+}
+
 module.exports = {
   pickMemoColumnIndex, pickMemoColumnName,
   pickPostDateColumnIndex, pickPostDateColumnName, isPostDateHeader,
+  isDeliveredDateHeader, pickDeliveredDateColumnName,
   MEMO_RE, POST_RE,
 };

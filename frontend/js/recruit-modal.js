@@ -479,13 +479,24 @@
                 <div class="form-row"><label class="form-label" for="rf_required_delivery_memo">필수 배송메세지</label><div class="form-control"><input id="rf_required_delivery_memo" maxlength="30" placeholder="예) 00 — 구매캡처 배송메세지에 이 글자가 없으면 구매양식 제출을 막습니다 · 비우면 확인 안 함" title="결정 260: 적어 두면 구매캡처에서 읽은 배송메세지에 이 글자가 없을 때 구매양식 제출을 막습니다(두 번째부터는 직원 확인 요청으로 받고 작업보드에 🚩)." autocomplete="off"></div></div>
                 <div class="form-row" id="rf_shipping_row"><span class="form-label">배송비 조건</span><div class="form-control"><input id="rf_shipping_fee_type" type="hidden" value=""><div id="rf_shipping_toggle" class="square-toggle" role="group" aria-label="배송비 조건"><button type="button" class="active" data-shipping="" onclick="rfSetShippingFeeType('',this)">미설정</button><button type="button" data-shipping="free" onclick="rfSetShippingFeeType('free',this)">무료</button><button type="button" data-shipping="paid" onclick="rfSetShippingFeeType('paid',this)">유료</button></div><input id="rf_shipping_fee" type="number" min="0" step="1" inputmode="numeric" placeholder="금액(선택)" aria-label="유료 배송비 금액" hidden style="max-width:120px"><span class="tag public" title="구매캡처 결제금액 = 상품금액 + 배송비. 유료 금액을 적으면 캡처에서 배송비 줄이 잘렸을 때 그 금액을 더하고, 화면 배송비와 다르면 작업보드에 🚩로 알립니다.">작업오더 연동 · 결제금액 계산에 쓰임</span></div></div>
                 <div class="form-row" id="rf_agreed_coupon_row"><span class="form-label">사전 협의 쿠폰</span><div class="form-control"><input id="rf_agreed_coupon" type="hidden" value=""><div id="rf_coupon_toggle" class="square-toggle" role="group" aria-label="사전 협의 쿠폰"><button type="button" class="active" data-coupon="" onclick="rfSetAgreedCoupon('',this)">미설정</button><button type="button" data-coupon="none" onclick="rfSetAgreedCoupon('none',this)">없음</button><button type="button" data-coupon="has" onclick="rfSetAgreedCoupon('has',this)">있음</button></div><span class="tag public" title="「있음」이면 구매캡처의 쿠폰·즉시할인 금액을 결제금액에서 뺍니다. 공고 1인 결제금액은 쿠폰 적용 후 금액으로 적으세요.">「있음」이면 쿠폰 금액을 뺌</span></div></div>
+                <div class="form-row" id="rf_min_blog_grade_row" style="display:none"><label class="form-label" for="rf_min_blog_grade">최소 블로그 등급(블덱스 기준)</label><div class="form-control"><select id="rf_min_blog_grade" class="rform-input" style="width:auto;min-width:150px" aria-label="최소 블로그 등급(블덱스 기준)"><option value="">기준 없음</option></select><span class="tag public" title="결정 508: 이 등급보다 낮게 기록된 블로거는 승인 큐에 「등급 미달」로 표시됩니다. 승인은 막지 않고(확인창 후 허용), [등급 미달로 반려]로 한 번에 반려할 수 있어요. 등급은 블덱스의 자체 지수를 기준으로 직원이 기록합니다.">블로그체험단 전용 · 낮은 등급은 승인 큐에 표시만 해요</span></div></div>
                 <div class="form-row"><span class="form-label">주말 포함 여부</span><div class="form-control"><input type="checkbox" id="rf_skip_weekends" hidden><div id="rf_skip_weekends_toggle" class="square-toggle"><button type="button" data-weekend="include" onclick="rfSetWeekendPolicy(false,this)">주말 포함</button><button type="button" data-weekend="exclude" onclick="rfSetWeekendPolicy(true,this)">주말 제외</button></div><span class="tag public" id="weekendNotice">주말·공휴일 카드 노출 · 신청 차단</span></div></div>
                 </div>
               </div>
               <div class="rf-sync-sub">
                 <div class="rf-sync-subhead"><span>리뷰 · 작업내용</span></div>
                 <div class="row-form">
-                <div class="form-row"><label class="form-label" for="rf_review_fee">리뷰비</label><div class="form-control"><input id="rf_review_fee" type="number" min="0" step="100" oninput="renderFeeSchedule()"></div></div>
+                <div class="form-row"><label class="form-label" id="rf_review_fee_label" for="rf_review_fee">리뷰비</label><div class="form-control"><input id="rf_review_fee" type="number" min="0" step="100" oninput="renderFeeSchedule()"></div></div>
+                <div class="form-row" id="rf_blog_fast_bonus_row" style="display:none"><span class="form-label">빠른 포스팅 추가금</span><div class="form-control"><div id="rf_bfb_rows" class="rf-bfb-rows"></div><div class="rf-bfb-foot"><button type="button" id="rf_bfb_add" class="rchan-btn" onclick="rfBfbAdd()">＋ 단계 추가</button><span class="tag public" title="결정 521: 구매 날짜(승인할 때 정한 날) 다음 날부터 N일 안에 포스팅(리뷰 제출)하면 원고료에 더해 한 번에 입금됩니다. 여러 단계를 채우면 가장 큰 금액 하나만 받고, 모든 단계를 넘기면 추가금은 없습니다(원고료는 그대로). 신청한 시점의 표가 그 신청에 고정됩니다.">블로그체험단 전용 · 비워 두면 추가금 없음</span></div><div id="rf_bfb_err" class="rf-bfb-err" role="alert" aria-live="polite"></div></div></div>
+                <div class="form-row tall" id="rf_blog_guide_row" style="display:none"><span class="form-label">블로그 가이드</span><div class="form-control"><label class="rf-bg-on"><input type="checkbox" id="rf_bg_on" onchange="rfBgToggle()"> 이 공고에 블로그 가이드를 쓴다 <span class="tag public" title="결정 522: 켜면 블로거 화면 3곳(공고 상세·승인 안내·리뷰 제출 창)에 가이드가 보이고, 제출된 포스팅 글을 서버가 자동 점검해 직원 작업보드 그 줄에 결과를 표시합니다. 제출은 막지 않습니다. 미달·확인 필요인 줄은 직원이 [확인 완료]를 누를 때까지 입금이 보류됩니다. 끄면 점검도 보류도 없습니다.">블로그체험단 전용 · 끄면 점검 없음</span></label>
+                  <div id="rf_bg_fields" class="rf-bg-fields" hidden>
+                    <div class="rf-bg-line"><label for="rf_bg_main">메인 키워드</label><input id="rf_bg_main" class="rform-input" type="text" maxlength="40" placeholder="제목에 꼭 들어갈 말" oninput="rfBgTouch()"></div>
+                    <div class="rf-bg-line"><label for="rf_bg_subs">서브 키워드</label><input id="rf_bg_subs" class="rform-input" type="text" placeholder="본문에 넣을 말 · 쉼표로 구분(최대 10개)" oninput="rfBgTouch()"></div>
+                    <div class="rf-bg-line"><label for="rf_bg_photos">사진 수</label><input id="rf_bg_photos" class="rform-input rf-bg-num" type="number" min="0" max="100" step="1" placeholder="10" oninput="rfBgTouch()"><span class="rf-bg-unit">장 이상</span><label for="rf_bg_chars" class="rf-bg-l2">글자 수</label><input id="rf_bg_chars" class="rform-input rf-bg-num" type="number" min="0" max="20000" step="100" placeholder="1000" oninput="rfBgTouch()"><span class="rf-bg-unit">자 이상(공백 제외)</span></div>
+                    <div class="rf-bg-line rf-bg-checks"><label><input type="checkbox" id="rf_bg_video" onchange="rfBgTouch()"> 동영상/움짤 필수</label><label><input type="checkbox" id="rf_bg_link" onchange="rfBgTouch()"> 구매처 링크 필수</label><label><input type="checkbox" id="rf_bg_ad" onchange="rfBgTouch()"> 광고 표시 문구 필수</label></div>
+                    <div class="rf-bg-line"><label for="rf_bg_memo">메모</label><textarea id="rf_bg_memo" class="rform-input" rows="2" maxlength="500" placeholder="블로거에게 보여 줄 추가 안내(선택)" oninput="rfBgTouch()"></textarea></div>
+                    <div id="rf_bg_err" class="rf-bfb-err" role="alert" aria-live="polite"></div>
+                  </div></div></div>
                 </div>
                 <div class="row-form rf-sync-work" data-part-only>
                 <div id="rf_legacy_inflow_row" class="form-row tall" hidden><span class="form-label">기존 공통 유입안내</span><div class="form-control"><div id="rf_legacy_inflow" class="rf-legacy-inflow" aria-live="polite"></div><div class="rf-legacy-inflow-note">기존 공고 안내입니다. 새 공고는 상품·옵션별 유입가이드만 사용합니다.</div></div></div>
@@ -510,6 +521,12 @@
                 <div class="form-row"><span class="form-label">참여 방식</span><div class="form-control"><input type="checkbox" id="rf_multi_account" hidden><div id="rf_multi_account_toggle" class="square-toggle"><button type="button" data-multi="off" onclick="rfSetMultiAccount(false,this)" title="본계정·타계정 이름 중 하나로 한 사람당 한 번 참여">1인 1회</button><button type="button" data-multi="on" onclick="rfSetMultiAccount(true,this)" title="명의마다 한 번씩 여러 명의로 참여">타계정 허용</button></div><div id="rf_multi_section" class="rf-multi-limit" hidden><label for="rf_multi_daily">하루 한도</label><input id="rf_multi_daily" type="number" min="0" step="1" inputmode="numeric" value="1" aria-label="타계정 하루 한도" oninput="renderPartCheck()"><span>계정</span><input id="rf_sub_ttl" type="hidden" value="15"></div></div></div>
                 <div class="form-row repurchase-row"><span class="form-label">재참여 제한 <small>관리자 전용</small></span><div class="form-control repurchase-control"><input id="rf_repurchase_days" type="hidden" value="14"><div id="rf_repurchase_days_toggle" class="square-toggle"><button type="button" data-repurchase-days="7" onclick="rfSetRepurchaseDays(7,this)">7일</button><button type="button" data-repurchase-days="14" onclick="rfSetRepurchaseDays(14,this)">14일</button><button type="button" data-repurchase-days="21" onclick="rfSetRepurchaseDays(21,this)">21일</button><button type="button" data-repurchase-days="custom" onclick="rfSetRepurchaseDays('custom',this)">직접입력</button><button type="button" data-repurchase-days="0" onclick="rfSetRepurchaseDays(0,this)">제한 없음</button></div><label id="rf_repurchase_custom_wrap" class="repurchase-custom" hidden><input id="rf_repurchase_custom_days" type="number" min="1" max="365" step="1" inputmode="numeric" oninput="rfSetRepurchaseCustomDays(this)"><span>일</span></label><span class="tag">관리자 전용</span><p id="rf_repurchase_help" class="repurchase-help">구매양식 제출 시각부터 14일 · 같은 작업과 참여자 전화번호 기준</p></div></div>
                 <div class="form-row"><span class="form-label">모집이월 방식</span><div class="form-control"><input id="rf_carry_mode" type="hidden" value="auto"><input id="rf_carry_strategy" type="hidden" value="extend"><div class="square-toggle carry-strategy"><button type="button" id="rf_carry_next" onclick="rfCarrySet('next')">다음날에 더하기</button><button type="button" id="rf_carry_spread" onclick="rfCarrySet('spread')">남은 날에 나눠담기</button><button type="button" id="rf_carry_extend" onclick="rfCarrySet('extend')">종료일 뒤에 붙이기</button></div><span class="tag public" id="rf_carry_strategy_note">기본</span></div></div>
+
+                <div id="rf_photo_rows" hidden style="display:none">
+                <div class="form-row"><span class="form-label">포토 사진</span><div class="form-control" style="display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center"><strong id="rf_photo_sum" class="pbw-rowsum" style="flex:0 0 auto">사진 없음</strong><span id="rf_photo_hint" class="pbw-rowhint" style="flex:1 1 170px;min-width:0"></span><button type="button" id="rf_photo_open" class="pbw-rowbtn" style="flex:0 0 auto" onclick="PhotoBundles.open()">사진 추가 · 묶음 확인</button></div></div>
+                <div class="form-row"><span class="form-label">업체제공 이미지 사용</span><div class="form-control" style="display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center"><input id="rf_photo_use" type="hidden" value="0"><div id="rf_photo_use_toggle" class="square-toggle" style="flex:0 0 auto;white-space:nowrap" aria-label="업체제공 이미지 사용"><button type="button" data-photo-use="0" onclick="rfPhotoSetUse(false,this)">안 함</button><button type="button" data-photo-use="1" onclick="rfPhotoSetUse(true,this)">사용</button></div><span class="tag" style="flex:1 1 150px;min-width:0;white-space:normal">기본 안 함 · 사진을 올리면 자동으로 켜져요</span></div></div>
+                <div class="form-row"><span class="form-label">업체제공 이미지 첨부기한</span><div class="form-control" style="display:block"><div style="display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center"><input id="rf_photo_wait" type="hidden" value="3"><div id="rf_photo_wait_toggle" class="square-toggle" style="flex:0 0 auto;white-space:nowrap;max-width:100%" aria-label="업체제공 이미지 첨부기한(일)"><button type="button" data-photo-wait="3" onclick="rfPhotoSetWait(3,this)">3일</button><button type="button" data-photo-wait="5" onclick="rfPhotoSetWait(5,this)">5일</button><button type="button" data-photo-wait="7" onclick="rfPhotoSetWait(7,this)">7일</button></div><span class="tag" id="rf_photo_wait_tag">기본 3일</span></div><p class="pbw-rowhelp">리뷰어에게 분배할 이미지가 모자랄 때, 업체가 보내줄 기한이에요.<br>설정기간 초과시, 텍스트 자율리뷰 작성가능으로 자동적용 됩니다.</p></div></div>
+                </div>
                 <div class="form-row" data-part-only><label class="form-label" for="rf_classify_candidates">분류 후보</label><div class="form-control"><input id="rf_classify_candidates" maxlength="200" placeholder="예) 피치, 레몬, 스트로베리 — 구매캡처 옵션 글자로 작업보드 「분류」 칸을 채웁니다 · 비우면 사용 안 함" title="결정 383: 옵션 없는 택1 공고에서 리뷰어가 낸 구매캡처의 옵션 글자에 후보가 하나만 보이면 작업보드 「분류」 칸에 적습니다. 못 읽으면 빈칸(미분류)으로 두고, 직원이 고친 값은 덮지 않습니다. 옵션이 둘 이상인 공고에는 쓰지 않습니다." autocomplete="off"></div></div>
                 <div class="form-row tall" data-part-only><span class="form-label">안내배지</span><div class="form-control"><div class="badge-field"><div id="rf_badge_presets" class="badge-presets"><button type="button" onclick="addPresetBadge('3.3% 공제')">+ 3.3% 공제</button><button type="button" onclick="addPresetBadge('텍스트 제공')">+ 텍스트 제공</button><button type="button" onclick="addPresetBadge('옵션지정')">+ 옵션지정</button><button type="button" onclick="addPresetBadge('일반결제')">+ 일반결제</button></div><div id="rf_badges_wrap" class="badge-wrap" onclick="document.getElementById('rf_badge_input').focus()"><input id="rf_badge_input" placeholder="배지 직접 입력 후 Enter" onkeydown="handleBadgeInput(event)"></div></div></div></div>
               </div>
@@ -900,6 +917,18 @@
 #recruitModal .rcp-taken .rcp-chip{max-width:calc(100% - 6px);font-size:.48rem}
 #recruitModal .rcp-chip-rm{background:#B42318}
 #recruitModal .rcp-chip-new{background:#0F766E}
+#recruitModal .rcp-chip-unk{top:auto;bottom:3px;background:#B45309}
+/* ★ 결정 501 자동 세우기 — 서버가 눕거나 거꾸로 찍힌 영수증을 세워서 올렸다는 작은 표시(안내색 = 새 사진 칩과 같은 초록 계열 · 칸 폭 안에서 잘리지 않게 글자를 조금 줄임) */
+#recruitModal .rcp-chip-rot{top:auto;bottom:3px;left:2px;max-width:calc(100% - 4px);font-size:.44rem;padding:1px 3px;background:#047857}
+/* ★ 결정 501 — 글자 인식이 어려워 서버가 올리지 않은 사진: 썸네일 + 이유(기존 빨간 안내 .rcp-note.bad 와 같은 색) */
+#recruitModal .rcp-rejects{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+#recruitModal .rcp-rej-h{font-size:.7rem;font-weight:800;color:#B42318}
+#recruitModal .rcp-rej{display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid #FCA5A5;background:#FEF2F2;border-radius:7px;min-width:0}
+#recruitModal .rcp-rej img{flex:none;width:40px;height:40px;object-fit:cover;border-radius:5px;border:1px solid #FCA5A5}
+#recruitModal .rcp-rej-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;font-size:.7rem;line-height:1.45;color:#B42318;overflow-wrap:anywhere}
+#recruitModal .rcp-rej-t i{font-style:normal;font-size:.62rem;color:#64748B}
+#recruitModal .rcp-rej-x{flex:none;width:22px;height:22px;border:none;border-radius:50%;background:rgba(15,23,42,.55);color:#fff;font-size:.7rem;line-height:1;cursor:pointer;font-family:inherit}
+#recruitModal .rcp-rej-x:hover{background:rgba(220,38,38,.92)}
 #recruitModal .ig-thumb.rcp-rm img{opacity:.3;filter:grayscale(.6)}
 #recruitModal .ig-thumb.rcp-rm{border-color:#FCA5A5}
 #recruitModal .ig-thumb.rcp-new{border-color:#5EEAD4}
@@ -1159,6 +1188,24 @@
 #recruitModal .rf-dvmix-state{font-size:11.5px;font-weight:700;color:var(--t2,#64748b)}
 #recruitModal .rf-dvmix-state.bad{color:#dc2626}
 #recruitModal .rf-dvmix-state.ok{color:#16a34a}
+#recruitModal #rf_blog_fast_bonus_row .form-control{display:block}
+#recruitModal #rf_blog_guide_row .form-control{display:block}
+#recruitModal .rf-bg-on{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;cursor:pointer}
+#recruitModal .rf-bg-fields{margin-top:8px;display:flex;flex-direction:column;gap:8px}
+#recruitModal .rf-bg-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--t2,#64748b)}
+#recruitModal .rf-bg-line>label:first-child{flex:none;min-width:72px;font-weight:600;color:var(--t1,#1d1d1f)}
+#recruitModal .rf-bg-line .rform-input{flex:1 1 220px;min-width:0}
+#recruitModal .rf-bg-line .rf-bg-num{flex:none;width:92px}
+#recruitModal .rf-bg-l2{margin-left:8px;font-weight:600;color:var(--t1,#1d1d1f)}
+#recruitModal .rf-bg-checks{gap:14px}#recruitModal .rf-bg-checks label{display:flex;align-items:center;gap:5px;min-width:0;font-weight:500;color:var(--t1,#1d1d1f)}
+#recruitModal .rf-bfb-rows{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}
+#recruitModal .rf-bfb-row{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;font-size:12px;color:var(--t2,#64748b);white-space:nowrap}
+#recruitModal .rf-bfb-row input{width:92px;flex:none}
+#recruitModal .rf-bfb-row .rf-bfb-no{flex:none;min-width:28px;font-weight:600;color:var(--t1,#1d1d1f)}
+#recruitModal .rf-bfb-row button{border:0;background:transparent;color:var(--t3,#94a3b8);cursor:pointer;font-size:14px;line-height:1;padding:4px 6px}
+#recruitModal .rf-bfb-row button:hover{color:#dc2626}
+#recruitModal .rf-bfb-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#recruitModal .rf-bfb-err{font-size:11.5px;font-weight:700;color:#dc2626;margin-top:4px}
 #recruitModal .rf-dvrecall{display:flex;gap:8px;flex-wrap:wrap}
 #recruitModal .rf-dvrecall input{flex:1 1 180px;min-width:0}
 #recruitModal .rf-delivery-toggle{display:flex;flex-wrap:wrap;gap:4px}

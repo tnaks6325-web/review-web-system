@@ -504,41 +504,41 @@ router.post('/identity-cards/rebind', authMiddleware, adminOrMasterMiddleware, a
     res.json(await require('../services/reviewerOrderIdentity.service').rebindLegacySubHashes({ dryRun: false }));
   } catch (err) { next(err); }
 });
-// 조각 4(결정 179): 등록리뷰어DB 명의 합치기 — 전부 adminOrMaster(등록리뷰어DB 와 같은 게이트).
+// 조각 4(결정 179): 등록리뷰어DB 명의 합치기 — 전부 internalMiddleware(등록리뷰어DB 와 같은 게이트 · 결정 527).
 const identityMerge = require('../services/reviewerIdentityMerge.service');
 function _imFail(res, err, next) {
   if (err && err.code === '42P01') return res.json({ ok: false, code: 'not_ready', error: '명의 합치기 표(migration 167)가 아직 적용되지 않았습니다.' });
   if (err instanceof identityMerge.IdentityMergeError) return res.status(err.status || 400).json({ ok: false, code: err.code, error: err.message });
   return next(err);
 }
-router.get('/identity-cards/merge-counts', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.get('/identity-cards/merge-counts', authMiddleware, internalMiddleware, async (req, res, next) => {
   try { res.json(await identityMerge.counts()); } catch (err) { _imFail(res, err, next); }
 });
-router.get('/identity-cards/duplicates', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.get('/identity-cards/duplicates', authMiddleware, internalMiddleware, async (req, res, next) => {
   try { res.json(await identityMerge.listDuplicateGroups({ limit: req.query.limit, offset: req.query.offset })); } catch (err) { _imFail(res, err, next); }
 });
-router.get('/identity-cards/shared-phones', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.get('/identity-cards/shared-phones', authMiddleware, internalMiddleware, async (req, res, next) => {
   try { res.json(await identityMerge.listSharedPhones({ limit: req.query.limit, offset: req.query.offset })); } catch (err) { _imFail(res, err, next); }
 });
-router.get('/identity-cards/decisions', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.get('/identity-cards/decisions', authMiddleware, internalMiddleware, async (req, res, next) => {
   try { res.json(await identityMerge.listDecisions({ limit: req.query.limit })); } catch (err) { _imFail(res, err, next); }
 });
-router.post('/identity-cards/merge', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/identity-cards/merge', authMiddleware, internalMiddleware, async (req, res, next) => {
   const b = req.body || {};
   try { res.json(await identityMerge.mergeGroup({ ownerId: b.ownerId, nameKey: b.nameKey, groupKey: b.groupKey, keepCardId: b.keepCardId, by: _by(req) })); }
   catch (err) { _imFail(res, err, next); }
 });
-router.post('/identity-cards/keep-separate', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/identity-cards/keep-separate', authMiddleware, internalMiddleware, async (req, res, next) => {
   const b = req.body || {};
   try { res.json(await identityMerge.keepSeparate({ ownerId: b.ownerId, nameKey: b.nameKey, groupKey: b.groupKey, memo: b.memo, by: _by(req) })); }
   catch (err) { _imFail(res, err, next); }
 });
-router.post('/identity-cards/shared-phone-ok', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/identity-cards/shared-phone-ok', authMiddleware, internalMiddleware, async (req, res, next) => {
   const b = req.body || {};
   try { res.json(await identityMerge.confirmSharedPhone({ phone8: b.phone8, groupKey: b.groupKey, memo: b.memo, by: _by(req) })); }
   catch (err) { _imFail(res, err, next); }
 });
-router.post('/identity-cards/decision-undo', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/identity-cards/decision-undo', authMiddleware, internalMiddleware, async (req, res, next) => {
   const b = req.body || {};
   try { res.json(await identityMerge.undoDecision({ decisionId: b.decisionId, by: _by(req) })); } catch (err) { _imFail(res, err, next); }
 });
@@ -1193,6 +1193,91 @@ router.post('/settlement/visibility', authMiddleware, adminOrMasterMiddleware, a
   } catch (err) { next(err); }
 });
 
+// ══ 체험단 투입 완료 알림톡 받는 번호(결정 484 · 502 → 520) ══
+//   ★★ 받는 번호는 **광고주(업체)가 광고주 화면에서 직접** 넣는다(결정 520). 우리 직원(관리자·마스터 포함)은 번호·스위치를 못 바꾼다 —
+//   아래 직원용 `/advertiser-notify/*` 는 **읽기(가린 번호) + 시험 발송**만 남기고, 쓰기(PUT)는 서버가 누가 불러도 403 으로 막는다(화면만 숨기지 않는다).
+//   시험 발송 = 담당자가 자기 번호를 적어 같은 템플릿 한 번(광고주 번호가 아니다).
+const deployNotify = require('../services/workDeployNotify.service');
+router.get('/advertiser-notify/:advertiserId', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const id = String(req.params.advertiserId || '');
+    const [view, recent] = await Promise.all([deployNotify.staffView(id), deployNotify.recentSends(id, 10)]);
+    res.json({ ok: true, settings: view.settings, recent, works: view.works,
+      templateReady: !!String(process.env.WORK_DEPLOY_TEMPLATE_ID || '').trim(),
+      sweepOn: process.env.WORK_DEPLOY_NOTIFY_ENABLED === '1' });
+  } catch (err) { next(err); }
+});
+const _DEPLOY_NOTIFY_STAFF_WRITE_BLOCK = (req, res) => res.status(403).json({ ok: false, code: 'advertiser_only', error: '받는 번호와 알림 켜고 끄기는 업체(광고주)가 광고주 화면에서 직접 설정합니다. 직원은 바꿀 수 없습니다.' });
+router.put('/advertiser-notify/:advertiserId', authMiddleware, _DEPLOY_NOTIFY_STAFF_WRITE_BLOCK);
+router.put('/advertiser-notify/:advertiserId/work', authMiddleware, _DEPLOY_NOTIFY_STAFF_WRITE_BLOCK);
+
+// ── 광고주 본인 설정(결정 520) — 광고주 토큰만 · 업체는 **토큰**에서만(본문·주소의 업체 번호는 읽지 않는다 = IDOR 차단) ──
+//   작업별 쓰기·목록은 `_ensureThreadScope` 와 같은 게이트(canAccessTab + 브랜드 링크는 brandTabAllowed)를 그대로 태운다.
+function _myNotifyCtx(req, res) {
+  if (_role(req) !== 'advertiser') { res.status(403).json({ ok: false, error: '업체(광고주) 전용입니다.' }); return null; }
+  const advertiserId = String((req.admin && req.admin.advertiser_id) || '').trim();
+  if (!advertiserId) { res.status(403).json({ ok: false, error: '업체를 확인할 수 없습니다.' }); return null; }
+  const brand = !!(req.admin && req.admin.brand_id);
+  const nm = String((req.admin && req.admin.name) || '').slice(0, 40);
+  const by = brand ? `광고주(브랜드링크:${nm})` : (req.admin && req.admin.via === 'link' ? '광고주(링크)' : `광고주(계정:${nm})`);
+  const filter = async (w) => (await _ensureThreadScope(req, w.sheetId, w.tabName)).ok;
+  return { advertiserId, brand, by, filter };
+}
+const _myNotifyView = (c) => deployNotify.advertiserView({ advertiserId: c.advertiserId, brand: c.brand, filter: c.filter });
+router.get('/my-deploy-notify', authMiddleware, async (req, res, next) => {
+  try {
+    const c = _myNotifyCtx(req, res); if (!c) return;
+    res.json({ ok: true, ...(await _myNotifyView(c)) });
+  } catch (err) { next(err); }
+});
+// 기본 번호 — 업체 접속(링크·계정)만. 브랜드 링크는 회사 공통 번호를 못 바꾼다.
+router.put('/my-deploy-notify', authMiddleware, async (req, res, next) => {
+  try {
+    const c = _myNotifyCtx(req, res); if (!c) return;
+    if (c.brand) return res.status(403).json({ ok: false, code: 'brand_forbidden', error: '브랜드 열람 화면에서는 회사 공통 번호를 바꿀 수 없습니다.' });
+    const r = await deployNotify.advertiserSetDefault({ advertiserId: c.advertiserId, phone: (req.body || {}).phone, by: c.by });
+    if (!r.ok) return res.status(400).json(r);
+    res.json({ ok: true, ...(await _myNotifyView(c)) });
+  } catch (err) { next(err); }
+});
+router.put('/my-deploy-notify/enabled', authMiddleware, async (req, res, next) => {
+  try {
+    const c = _myNotifyCtx(req, res); if (!c) return;
+    if (c.brand) return res.status(403).json({ ok: false, code: 'brand_forbidden', error: '브랜드 열람 화면에서는 알림을 켜고 끌 수 없습니다.' });
+    const r = await deployNotify.advertiserSetEnabled({ advertiserId: c.advertiserId, enabled: (req.body || {}).enabled === true, by: c.by });
+    if (!r.ok) return res.status(400).json(r);
+    res.json({ ok: true, ...(await _myNotifyView(c)) });
+  } catch (err) { next(err); }
+});
+router.put('/my-deploy-notify/work', authMiddleware, async (req, res, next) => {
+  try {
+    const c = _myNotifyCtx(req, res); if (!c) return;
+    const { sheetId, tabName, phone } = req.body || {};
+    if (!sheetId || !tabName) return res.status(400).json({ ok: false, code: 'work_required', error: '작업을 골라 주세요.' });
+    const g = await _ensureThreadScope(req, sheetId, tabName); if (!g.ok) return res.status(g.code).json({ ok: false, error: g.error });
+    const r = await deployNotify.advertiserSetWorkPhone({ advertiserId: c.advertiserId, sheetId, tabName, phone, by: c.by });
+    if (!r.ok) return res.status(400).json(r);
+    res.json({ ok: true, ...(await _myNotifyView(c)) });
+  } catch (err) { next(err); }
+});
+// 브랜드 링크 입력 창 — 보이는 열린 작업 중 번호 없는 작업에만 작업별 번호로 채운다.
+router.put('/my-deploy-notify/fill-missing', authMiddleware, async (req, res, next) => {
+  try {
+    const c = _myNotifyCtx(req, res); if (!c) return;
+    if (!c.brand) return res.status(403).json({ ok: false, code: 'brand_only', error: '업체 접속 화면은 기본 번호를 넣어 주세요.' });
+    const r = await deployNotify.advertiserFillMissing({ advertiserId: c.advertiserId, phone: (req.body || {}).phone, by: c.by, filter: c.filter });
+    if (!r.ok) return res.status(400).json(r);
+    res.json({ ok: true, ...(await _myNotifyView(c)) });
+  } catch (err) { next(err); }
+});
+router.post('/advertiser-notify/:advertiserId/test', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+  try {
+    const { sheetId, tabName, phone } = req.body || {};
+    const r = await deployNotify.sendTest({ advertiserId: req.params.advertiserId, sheetId, tabName, phone, by: _by(req) });
+    res.status(r.ok ? 200 : (r.code === 'too_soon' ? 429 : 400)).json(r);
+  } catch (err) { next(err); }
+});
+
 // (P3 마감자료 POST /settlement/closeout · GET /settlement/closeout.csv 는 2026-09-28 제거 — 결정 186 9번.)
 
 // ══ P1 탭 스레드(협업 코멘트 + 확인요청 + 내부 메모) — 역할 스코프(_ensureThreadScope). ══
@@ -1407,12 +1492,72 @@ router.post('/workdesk/review-close', authMiddleware, internalMiddleware, async 
 });
 router.post('/workdesk/manual-review-submit', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
-    const { sheetId, tabName, rowId, fileIds } = req.body || {};
+    const { sheetId, tabName, rowId, fileIds, postUrl, postedAt } = req.body || {};
     if (!sheetId || !tabName || !rowId || !Array.isArray(fileIds)) {
       return res.status(400).json({ ok: false, error: 'sheetId, tabName, rowId, fileIds 필수' });
     }
-    const out = await svc.manualWorkdeskReviewSubmit({ sheetId, tabName, rowId, fileIds, by: _by(req) });
+    // 결정 517 — 블로그 줄의 포스팅 주소(선택 · 문자열일 때만 넘긴다 — 옛 화면은 안 보낸다 = 종전). 블로그가 아니면 서비스가 읽지 않는다.
+    const out = await svc.manualWorkdeskReviewSubmit({ sheetId, tabName, rowId, fileIds, ...(typeof postUrl === 'string' ? { postUrl } : {}), ...(typeof postedAt === 'string' ? { postedAt } : {}), by: _by(req) });
     res.status(out.ok ? 200 : (out.error === 'already_submitted' ? 409 : 400)).json(out);
+  } catch (err) { next(err); }
+});
+/* ★ 결정 521 — 직원 대행 제출의 「일시 읽기」: 직원이 넣은 포스팅 주소의 **공개 게시물 한 건**을 서버가 한 번 읽어 등록 일시를 돌려준다(읽기 전용 · 저장 0).
+   읽지 못하면 200 + ok:false + 사유 문장(직원이 직접 입력 — 막다른 길 아님). 남용 방지(시간 제한 · 분당 상한 · 같은 주소 60초 캐시)는 서비스가 맡는다. */
+router.post('/workdesk/blog-post-time', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const { postUrl } = req.body || {};
+    if (typeof postUrl !== 'string' || !postUrl.trim()) return res.status(400).json({ ok: false, reason: 'bad_url', error: '포스팅 주소를 먼저 넣어 주세요.' });
+    const out = await require('../services/blogPostTime.service').readPostTime(postUrl, { by: _by(req) });
+    res.json(out);
+  } catch (err) { next(err); }
+});
+/* ★★ 결정 522 — 블로그 「포스팅 점검」 직원 길(작업보드 줄의 점검 칸에서 연다): 상세 보기 · [다시 점검] · [수정 요청] · [확인 완료].
+   내부 직원(master/admin/staff)만 — 광고주·리뷰어 차단(internalMiddleware). 워크데스크 SSO 토큰도 이 /api/trackb 아래로만 닿는다.
+   · [다시 점검] = 공개 게시물 한 건 읽기(직원이 누를 때만 · 상한은 blogPostTime.service 가 맡는다) · 결과는 줄에 저장된다.
+   · [수정 요청] = 사유(화면이 미달 항목으로 자동 채운 글 + 직원 메모)를 저장하고 블로거 1:1 문의함에 안내한다(알림톡 없음). 입금은 [확인 완료]까지 보류.
+   · [확인 완료] = 점검이 틀려도 사람이 넘길 수 있다(누른 사람·시각 기록) — 막다른 길 금지. */
+function _blogCheckKey(req) {
+  const b = req.method === 'GET' ? (req.query || {}) : (req.body || {});
+  const sheetId = String(b.sheetId || '').trim(), tabName = String(b.tabName || '').trim(), rowIndex = Number(b.rowIndex);
+  if (!sheetId || !tabName || !Number.isInteger(rowIndex) || rowIndex < 1) return null;
+  return { sheetId, tabName, rowIndex };
+}
+router.get('/workdesk/blog-check', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const k = _blogCheckKey(req);
+    if (!k) return res.status(400).json({ ok: false, error: 'sheetId, tabName, rowIndex 필수' });
+    res.set('Cache-Control', 'private, no-store');
+    res.json(await require('../services/blogPostCheck.service').detailFor(k));
+  } catch (err) { next(err); }
+});
+router.post('/workdesk/blog-check/recheck', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const k = _blogCheckKey(req);
+    if (!k) return res.status(400).json({ ok: false, error: 'sheetId, tabName, rowIndex 필수' });
+    const svcC = require('../services/blogPostCheck.service');
+    const out = await svcC.recheck({ ...k, by: _by(req) });
+    if (!out.ok) return res.status(out.status || 400).json({ ok: false, error: out.error });
+    res.json({ ok: true, ...(await svcC.detailFor(k)) });
+  } catch (err) { next(err); }
+});
+router.post('/workdesk/blog-check/request-fix', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const k = _blogCheckKey(req);
+    if (!k) return res.status(400).json({ ok: false, error: 'sheetId, tabName, rowIndex 필수' });
+    const svcC = require('../services/blogPostCheck.service');
+    const out = await svcC.requestFix({ ...k, reason: (req.body || {}).reason, by: _by(req) });
+    if (!out.ok) return res.status(out.status || 400).json({ ok: false, error: out.error });
+    res.json({ ok: true, notified: out.notified, notifyReason: out.notifyReason, ...(await svcC.detailFor(k)) });
+  } catch (err) { next(err); }
+});
+router.post('/workdesk/blog-check/confirm', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const k = _blogCheckKey(req);
+    if (!k) return res.status(400).json({ ok: false, error: 'sheetId, tabName, rowIndex 필수' });
+    const svcC = require('../services/blogPostCheck.service');
+    const out = await svcC.confirm({ ...k, by: _by(req) });
+    if (!out.ok) return res.status(out.status || 400).json({ ok: false, error: out.error });
+    res.json({ ok: true, ...(await svcC.detailFor(k)) });
   } catch (err) { next(err); }
 });
 /* 작업보드 [🛒 구매캡처 교체] (사용자 확정 2026-09-30) — 내부 직원(AE 포함)만, 광고주 차단.
@@ -1597,6 +1742,19 @@ router.get('/workdesk/receipt-image', authMiddleware, internalMiddleware, async 
   }
   if (!fileId) { res.set('Cache-Control', 'no-store'); return res.status(404).json({ ok: false, error: '이 줄에는 영수증이 없습니다.' }); }
   return rps.sendReceiptImage(res, fileId);
+});
+// ── 영수증리뷰 [다른 영수증으로 바꾸기] · [이 영수증 쓰지 않기] · [다시 쓰기](결정 533) — 내부 직원만(작업보드 우클릭 줄 메뉴) ──
+//   ★ 업체(광고주) 차단(internalMiddleware + _ensureEditScope) · 판정·실행은 receiptSwap.service 한 곳(리뷰어 [바꾸기]와 같은 실행부).
+//   ★ 응답에 영수증 파일 번호를 싣지 않는다 · 새 영수증이 없으면 409(아무것도 안 바뀜).
+router.post('/workdesk/receipt-swap', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const { sheetId, tabName, rowId, action, reason } = req.body || {};
+    if (!sheetId || !tabName || !rowId) return res.status(400).json({ ok: false, error: 'sheetId, tabName, rowId 필수' });
+    const g = await _ensureEditScope(req, sheetId, tabName); if (!g.ok) return res.status(g.code).json({ ok: false, error: g.error });
+    const out = await require('../services/receiptSwap.service').staffAction({ sheetId: String(sheetId), tabName: String(tabName), rowId: String(rowId), action: String(action || ''), reason, actor: _by(req) });
+    const { status, ...body } = out;
+    res.status(out.ok ? 200 : (status || 409)).json(body);
+  } catch (err) { next(err); }
 });
 // 번호 없는 주문행은 목표 인원 밖의 추가 참여자로 남기지 않고, 작업오더 목표 안의 빈 슬롯으로만 이동한다.
 // 대상·빈 슬롯은 서버가 다시 검증하므로 클라이언트가 번호를 지정하거나 이미 채워진 행을 덮을 수 없다.
@@ -1903,6 +2061,9 @@ const _campHandlers = {
   dismiss: _handler(_campRoutes, 'adminDismiss'),
   blogApprove: _handler(_campRoutes, 'adminBlogApprove'),   // 127 블로그 승인
   blogReject: _handler(_campRoutes, 'adminBlogReject'),     // 127 블로그 반려
+  blogGrade: _handler(_campRoutes, 'adminBlogGrade'),       // 508 블로그 블덱스 등급 기록(승인과 같은 게이트)
+  blogPurchaseDate: _handler(_campRoutes, 'adminBlogPurchaseDate'),       // 509 블로그 승인 뒤 구매 날짜 변경(승인과 같은 게이트)
+  blogApprovalCancel: _handler(_campRoutes, 'adminBlogApprovalCancel'),   // 509 블로그 승인 취소(승인과 같은 게이트)
   archive: _handler(_campRoutes, 'adminArchive'),           // 130 보관/보관 해제
   optionMerge: _handler(_campRoutes, 'adminOptionMerge'), // 갈라진 선택지 합치기(이름 바꾸기 이전분)
   receiptEdit: _handler(_campRoutes, 'adminReceiptEdit'),   // ★ 결정 459 — 영수증 붙이기·빼기 반영(관리자 공고 수정 창)
@@ -1988,6 +2149,13 @@ router.post('/campaigns/:id/blog-approve', authMiddleware, internalMiddleware, c
   _campHandlers.blogApprove(req, res, next));
 router.post('/campaigns/:id/blog-reject', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.blogReject(req, res, next));
+// 508 승인 큐의 블덱스 등급 기록 — 승인·반려와 같은 게이트(내부 직원 전원). 빠뜨리면 AE 는 버튼은 보이는데 403(막다른 길).
+router.post('/campaigns/:id/blog-grade', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
+  _campHandlers.blogGrade(req, res, next));
+router.post('/campaigns/:id/blog-purchase-date', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
+  _campHandlers.blogPurchaseDate(req, res, next));   // ★ 결정 509 — 승인 뒤 구매 날짜 변경(승인과 같은 게이트 — AE 막다른 길 금지)
+router.post('/campaigns/:id/blog-approval-cancel', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
+  _campHandlers.blogApprovalCancel(req, res, next));   // ★ 결정 509 — 승인 취소(승인과 같은 게이트)
 /* 130 보관/보관 해제 — **게시 토글·발행과 같은 공고 편집 게이트**(결정 380 — 리뷰어·업체를 뺀 내부 직원 전원).
    ★ 원본(`/api/campaign/admin/:id/archive`)은 adminOrMaster 이므로 이 경로가 더 넓다 —
      같은 파일의 status·create 프록시가 이미 그 계약이고, 보관은 **되돌릴 수 있고** 살아 있는 참여가
@@ -2514,12 +2682,32 @@ router.get('/review-inspect/list', authMiddleware, _reInternal, async (req, res)
         linkRejects = rs.cards; linkRejectTotal = rs.total; linkRejectTruncated = rs.truncated;
       } catch (e) { logger.warn(`[review-inspect] 링크 자동 반려 카드 조회 실패(무시): ${e.message}`); }
     }
+    /* ★ 결정 516 — 「제공 사진 미사용(자동 반려)」·「제공 사진 확인 필요」 카드: 파일 검수 줄이 아니라 줄 단위 확인 기록에서 끼운다.
+         [의심＋불량] 목록(status=open)에서만 · 읽기 전용 · fail-soft(실패 = 카드만 안 보임 — 입금 보류는 별도 단일 출처라 그대로 걸려 있다). */
+    // ★ 새 카드를 아는 화면만(photoUse=1) 받는다 — 옛 화면(캐시)이 모르는 카드를 「이상 없음」 모양으로 그리지 않게(배포 어긋남 방지 · 결정 516).
+    let photoCards = [], photoCounts = { rejected: 0, review: 0 };
+    if (status === 'open' && String(req.query.photoUse || '') === '1') {
+      try {
+        const pu = await require('../services/photoUseCheck.service').listCards(require('../db/pool'), { sheetId: sc.sheetId, tabName: sc.tabName, tabs });
+        photoCards = pu.cards.map(cd => ({
+          photo_use: true, photo_check_id: cd.checkId, file_id: cd.captureFileIds[0] || '', sheet_id: cd.sheetId, tab_name: cd.tabName, row_index: cd.rowIndex,
+          reviewer_name: cd.reviewerName, status: 'open', channel: null,
+          checks: { photoUse: { state: cd.state, v1: cd.verdict1, v2: cd.verdict2, photoCount: cd.photoCount, captureCount: cd.captureFileIds.length, notified: cd.notified, notifyError: cd.notifyError } },
+        }));
+        photoCounts = { rejected: pu.rejected, review: pu.review };
+      } catch (e) { logger.warn(`[review-inspect] 받은 사진 미사용 카드 조회 실패(무시): ${e.message}`); }
+    }
+    if (typeCounts && (photoCounts.rejected || photoCounts.review)) {
+      typeCounts.photo_reject = (Number(typeCounts.photo_reject) || 0) + photoCounts.rejected;
+      typeCounts.photo_review = (Number(typeCounts.photo_review) || 0) + photoCounts.review;
+      typeCounts.total = (Number(typeCounts.total) || 0) + photoCounts.rejected + photoCounts.review;
+    }
     if (typeCounts && linkRejectTotal) {
       typeCounts.link_reject = (Number(typeCounts.link_reject) || 0) + linkRejectTotal;
       typeCounts.total = (Number(typeCounts.total) || 0) + linkRejectTotal;
     }
     res.json({
-      ok: true, items: linkRejects.length ? items.concat(linkRejects) : items, summary, openCount: summary.open, scoped: !!sc.scoped, reviewTypes,
+      ok: true, items: (linkRejects.length || photoCards.length) ? items.concat(linkRejects, photoCards) : items, summary, openCount: summary.open, scoped: !!sc.scoped, reviewTypes,
       limit, truncated: items.length >= limit || linkRejectTruncated,
       ...(typeCounts ? { typeCounts } : {}),
     });
@@ -3310,14 +3498,14 @@ router.post('/error-logs/resolve', authMiddleware, adminOrMasterMiddleware, (req
 /* ══════════════════════════════════════════════════════════════
    등록리뷰어DB — 리뷰웹시스템[3버전] 상단탭
 
-   ★ **master/admin 전용**(`adminOrMasterMiddleware`). AE(staff)·광고주는 못 본다.
-     AE는 "담당 업체 탭"으로만 스코프되는데 리뷰어DB는 담당과 무관한 전사 개인정보라,
-     여기만 전체 공개하면 그 스코프 원칙이 깨진다(사용자 확정).
+   ★ **내부 직원 모두**(`internalMiddleware` — master/admin/staff). 광고주는 못 본다.
+     종전에는 관리자 전용이었다. 주민번호 조회·삭제·번호 변경까지 AE 에게 여는 것을 알리고
+     사용자가 「관리자와 똑같이」로 확정했다(결정 527 · 2026-12-23). 누가 했는지는 로그의 _by 로 남는다.
    ★ Track B 라우트에 두는 이유: 리뷰웹시스템[3버전]은 `/api/trackb/*` 하고만 통신하고,
      인트라넷 SSO 토큰(`via:'intranet'`)도 authMiddleware가 그 경로로만 격리한다.
      기존 `/api/reviewer/list`는 전 행을 한 번에 반환(검색·페이지 없음)이라 그대로 쓸 수 없다.
    ══════════════════════════════════════════════════════════════ */
-router.get('/reviewers', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.get('/reviewers', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const q = String(req.query.q || '').trim();
     const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
@@ -3355,6 +3543,14 @@ router.get('/reviewers', authMiddleware, adminOrMasterMiddleware, async (req, re
         // 등록 계좌번호 부분일치(블랙리뷰어 추적 — 이름·번호를 바꿔 재가입해도 계좌로 찾는다)
         params.push('%' + d + '%');
         ors.push(`REGEXP_REPLACE(COALESCE(bank_account,''),'[^0-9]','','g') LIKE $${params.length}`);
+        // 결정 523 — 타계정 계좌 · 예전 구매양식에 쓴 계좌로도 찾는다(주문은 6자리부터 — 짧은 숫자가 무관한 사람으로 번지지 않게)
+        const acctParam = params.length;
+        ors.push(`EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(reviewers.sub_accounts)='array' THEN reviewers.sub_accounts ELSE '[]'::jsonb END) AS sa(value)
+                           WHERE REGEXP_REPLACE(COALESCE(sa.value->>'bankAccount',''),'[^0-9]','','g') LIKE $${acctParam})`);
+        if (d.length >= require('../services/accountBlock.service').ORDER_SEARCH_MIN) {
+          ors.push(`reviewers.id IN (SELECT os.owner_reviewer_id FROM order_submissions os
+                     WHERE os.deleted_at IS NULL AND os.owner_reviewer_id IS NOT NULL AND regexp_replace(COALESCE(os.account, ''), '[^0-9]', '', 'g') LIKE $${acctParam})`);
+        }
       }
       where.push('(' + ors.join(' OR ') + ')');
     }
@@ -3418,6 +3614,11 @@ router.get('/reviewers', authMiddleware, adminOrMasterMiddleware, async (req, re
         if (a) { r.statusReason = a.status_reason || null; r.statusChangedBy = a.status_changed_by || null; r.statusChangedAt = a.status_changed_at || null; }
       });
     }
+    // 결정 523 — 차단된 계좌 표시(실패해도 목록은 산다 · 표시만 생략)
+    try {
+      const ab = await require('../services/accountBlock.service').blockedAmong(rows.map(r => r.bankAccount));
+      if (ab.size) rows.forEach(r => { if (ab.has(String(r.bankAccount || '').replace(/[^0-9]/g, ''))) r.acctBlocked = true; });
+    } catch (e) { logger.warn('[reviewers] 차단 계좌 표시 실패(fail-soft): ' + e.message); }
     // ── 자동 블랙리뷰어 주석(091-2): 누적참여(타계정 포함)·미작성/기한경과·블랙리스트 상태 ──
     //   페이지 행(≤200)만 배치 집계 — 저장 없음(컬럼 박제 금지, 조회 시 파생).
     //   ★ 실패는 fail-soft + statsUnavailable — 프론트가 '?' 표기(0·정상으로 꾸미지 않는다, 088 규율).
@@ -3456,7 +3657,7 @@ function _reviewerIdentityError(res, err, next) {
   return next(err);
 }
 
-router.get('/reviewers/identity-codes/dry-run', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.get('/reviewers/identity-codes/dry-run', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const identitySvc = require('../services/reviewerIdentity.service');
     const out = await identitySvc.previewBootstrap();
@@ -3464,14 +3665,14 @@ router.get('/reviewers/identity-codes/dry-run', authMiddleware, adminOrMasterMid
   } catch (err) { _reviewerIdentityError(res, err, next); }
 });
 
-router.get('/reviewers/identity-codes/:id', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.get('/reviewers/identity-codes/:id', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const identitySvc = require('../services/reviewerIdentity.service');
     res.json({ ok: true, ...(await identitySvc.listForOwner(String(req.params.id || '').trim())) });
   } catch (err) { _reviewerIdentityError(res, err, next); }
 });
 
-router.post('/reviewers/identity-codes/:id/bootstrap', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/reviewers/identity-codes/:id/bootstrap', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const reviewerId = String(req.params.id || '').trim();
     const identitySvc = require('../services/reviewerIdentity.service');
@@ -3485,7 +3686,7 @@ router.post('/reviewers/identity-codes/:id/bootstrap', authMiddleware, adminOrMa
 
 // 코드가 있는 참여자만 이름·번호를 바꿀 수 있다. 최초 호출은 읽기 전용 미리보기이고,
 // 실제 쓰기는 명시 confirm + 서버 환경승인 둘 다 필요하다.
-router.post('/reviewers/identity-codes/:id/change', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/reviewers/identity-codes/:id/change', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const identitySvc = require('../services/reviewerIdentity.service');
     const reviewerId = String(req.params.id || '').trim();
@@ -3501,9 +3702,9 @@ router.post('/reviewers/identity-codes/:id/change', authMiddleware, adminOrMaste
   } catch (err) { _reviewerIdentityError(res, err, next); }
 });
 
-/* 리뷰어 홈 바로가기 — 관리자만 발급할 수 있는, 해당 탭 한정의 짧은 로그인 교환권.
+/* 리뷰어 홈 바로가기 — 내부 직원만 발급할 수 있는, 해당 탭 한정의 짧은 로그인 교환권.
    URL에 이름/번호를 그대로 싣거나 관리자 브라우저의 localStorage를 바꾸지 않는다. */
-router.post('/reviewers/home-link', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/reviewers/home-link', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const id = String((req.body && req.body.id) || '').trim();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
@@ -3511,7 +3712,7 @@ router.post('/reviewers/home-link', authMiddleware, adminOrMasterMiddleware, asy
     }
     // 관리자용 "홈 열기"는 참여 가능 여부와 별개로 **등록된 리뷰어**를 관찰하는 기능이다.
     // status는 구형 데이터에 여러 표현(NULL/활성/기타)이 섞여 있어 로그인 가능 여부 판정에 쓰지 않는다.
-    // 발급 권한은 adminOrMaster, 교환 시에도 등록 레코드를 다시 확인하므로 임의 계정 발급은 불가하다.
+    // 발급 권한은 내부 직원, 교환 시에도 등록 레코드를 다시 확인하므로 임의 계정 발급은 불가하다.
     const { rows } = await pool.query(
       `SELECT name, phone8 FROM reviewers WHERE id = $1 LIMIT 1`, [id]
     );
@@ -3527,11 +3728,48 @@ router.post('/reviewers/home-link', authMiddleware, adminOrMasterMiddleware, asy
   } catch (err) { next(err); }
 });
 
+/* ══ 이용 현황(결정 527) — 조회 전용 · 내부 직원 모두(광고주 403) ══ */
+router.get('/usage-dashboard', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    res.json({ ok: true, ...(await require('../services/usageDashboard.service').view()) });
+  } catch (err) { next(err); }
+});
+
+/* ══ 계좌 차단(결정 523) — 등록리뷰어DB 와 같은 권한(내부 직원 · 결정 527). 입금 보류를 푸는 holds·decide 만 입금관리와 같은 admin/master ══ */
+const _acctBlock = () => require('../services/accountBlock.service');
+const _acctBlockRoute = fn => async (req, res, next) => {
+  try { res.json({ ok: true, ...(await fn(req)) }); }
+  catch (err) {
+    if (err instanceof _acctBlock().AccountBlockError) return res.status(400).json({ ok: false, error: err.message });
+    next(err);
+  }
+};
+router.get('/account-blocks', authMiddleware, internalMiddleware, _acctBlockRoute(async () => ({ items: await _acctBlock().list() })));
+router.get('/account-blocks/lookup', authMiddleware, internalMiddleware, _acctBlockRoute(req => _acctBlock().lookup(req.query.q)));
+router.get('/account-blocks/one', authMiddleware, internalMiddleware, _acctBlockRoute(async req => ({ item: await _acctBlock().one(req.query.account) })));
+router.get('/account-blocks/holds', authMiddleware, adminOrMasterMiddleware, _acctBlockRoute(async () => ({ items: await _acctBlock().listHolds() })));
+router.post('/account-blocks', authMiddleware, internalMiddleware, _acctBlockRoute(async req => {
+  const b = req.body || {};
+  const item = await _acctBlock().save({ account: b.account, reason: b.reason, allow: b.allow, by: _by(req) });
+  logger.info(`[account-blocks] ${_by(req)} — 저장 …${item.account.slice(-4)}`);
+  return { item };
+}));
+router.post('/account-blocks/release', authMiddleware, internalMiddleware, _acctBlockRoute(async req => {
+  const out = await _acctBlock().release({ account: (req.body || {}).account, by: _by(req) });
+  logger.info(`[account-blocks] ${_by(req)} — 해제(보류 ${out.released}건)`);
+  return out;
+}));
+router.post('/account-blocks/decide', authMiddleware, adminOrMasterMiddleware, _acctBlockRoute(async req => {
+  const b = req.body || {};
+  await _acctBlock().decide({ blockId: b.blockId, targetKey: b.targetKey, decision: b.decision, by: _by(req) });
+  return {};
+}));
+
 /* 전역 블랙리스트 토글(등록리뷰어DB 참여설정 스위치) — 즉시 적용(사용자 확정: 확인창 없음).
    ★ 해제 = 다시 참여 가능(2026-10-01 사용자 확정) — 공고별 참여 불가까지 서비스가 함께 푼다.
    기존 blacklist 테이블 재사용 · 효력 = 공고별 [🚫 리뷰어] 팝업 상단 자동 표시(Q1=B —
    전 공고 자동 차단은 여전히 CAMPAIGN_REVIEWER_GATE_GLOBAL=1 옵트인 뒤에만). */
-router.post('/reviewers/blacklist', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/reviewers/blacklist', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const { setGlobalBlacklist } = require('../services/reviewerGate.service');
     const b = req.body || {};
@@ -3548,8 +3786,8 @@ router.post('/reviewers/blacklist', authMiddleware, adminOrMasterMiddleware, asy
 /* 리뷰어 「정지」/「정지 해제」(결정 450 · 사용자 확정 2026-12-01) — 직원이 고를 수 있는 값은 이 둘뿐이다(탈퇴 선택지 없음).
    정지하면 reviewers.status = '정지' → 로그인(448)뿐 아니라 참여·구매양식·리뷰 제출 입구가 **즉시** 막는다(로그인표가 유효해도).
    실행부 = reviewerSuspension.service.setReviewerSuspended(사유 필수 · 이전 값 보관 · 해제하면 복원 · 탈퇴 행 409 · 멱등).
-   마이그레이션 233 전 = 200 {ok:false, code:'not_ready'}(reviewers/phone 과 같은 방식). 권한 = 블랙리스트와 같은 adminOrMaster. */
-router.post('/reviewers/status', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+   마이그레이션 233 전 = 200 {ok:false, code:'not_ready'}(reviewers/phone 과 같은 방식). 권한 = 블랙리스트와 같은 내부 직원(결정 527). */
+router.post('/reviewers/status', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const { setReviewerSuspended } = require('../services/reviewerSuspension.service');
     const b = req.body || {};
@@ -3559,7 +3797,7 @@ router.post('/reviewers/status', authMiddleware, adminOrMasterMiddleware, async 
 });
 
 // 관리자 메모만 수정(사용자 확정: 다른 필드는 조회 전용 — 정산·신원 필드를 여기서 고치지 않는다)
-router.post('/reviewers/memo', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/reviewers/memo', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const id = String((req.body && req.body.id) || '').trim();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
@@ -3572,14 +3810,14 @@ router.post('/reviewers/memo', authMiddleware, adminOrMasterMiddleware, async (r
   } catch (err) { next(err); }
 });
 
-/* 로그인 번호 변경(승격 방식) — master/admin. 판정·실행은 reviewerPhoneChange.service 단일 출처.
+/* 로그인 번호 변경(승격 방식) — 내부 직원(결정 527). 판정·실행은 reviewerPhoneChange.service 단일 출처.
    ★ 2단: confirm 없이 부르면 **쓰기 0**으로 차단 사유(blockers)와 영향 건수만 돌려준다(needConfirm).
    ★ blockers 가 있으면 confirm 이어도 409 로 거부 — 전부 "그대로 두면 데이터가 어긋나는" 조건이라
      force 우회를 두지 않는다(유효 홀드는 10~15분 뒤 저절로 풀린다).
    ★ 리뷰어 화면(무인증 /api/reviewer/profile)에 두지 않는 이유: 그 경로는 이름+뒤8자리가 전부이고
      서버가 `WHERE phone8 = $1` 만 보므로, 번호 변경을 열면 뒤 8자리만 아는 제3자가 남의 계정을
-     자기 번호로 가져갈 수 있다(주민번호·계좌·리뷰비까지). 그래서 관리자 전용이다. */
-router.post('/reviewers/phone', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+     자기 번호로 가져갈 수 있다(주민번호·계좌·리뷰비까지). 그래서 직원 로그인 뒤에만 둔다. */
+router.post('/reviewers/phone', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const svc = require('../services/reviewerPhoneChange.service');
     const b = req.body || {};
@@ -3614,7 +3852,7 @@ router.post('/reviewers/phone', authMiddleware, adminOrMasterMiddleware, async (
      (프론트가 그 숫자를 보여주고 다시 묻는다). 이력이 0이면 그 자리에서 바로 지운다.
    ★ 집계는 **fail-soft** — 옛 배포·테이블 부재로 카운트 쿼리가 실패해도 삭제 기능 자체가 죽지 않게
      하되, 세지 못한 사실을 `countsPartial` 로 알린다(0건으로 조용히 속이지 않는다). */
-router.post('/reviewers/delete', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
+router.post('/reviewers/delete', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const id = String((req.body && req.body.id) || '').trim();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
@@ -3718,7 +3956,11 @@ router.get('/campaigns/:id/reviewer-gate', authMiddleware, internalMiddleware, a
     let globalBlacklist;
     try { globalBlacklist = await listGlobalBlacklist(String(req.params.id)); }
     catch (e) { logger.warn('[reviewer-gate] 블랙리스트 목록 실패(fail-soft): ' + e.message); }
-    res.json({ ok: true, ...data, criteria: await getCriteria(), ...(globalBlacklist ? { globalBlacklist } : {}) });
+    // 인트라넷 오더가 고른 「이전 오더」 안내(결정 500) — 조회 실패는 fail-soft(필드 미동봉 → 화면이 안내를 안 그린다 · 「없음」으로 꾸미지 않는다)
+    let orderExclusion;
+    try { orderExclusion = await require('../services/orderExclusion.service').describeForCampaign(String(req.params.id)); }
+    catch (e) { logger.warn('[reviewer-gate] 오더 투입금지 안내 조회 실패(fail-soft): ' + e.message); }
+    res.json({ ok: true, ...data, criteria: await getCriteria(), ...(globalBlacklist ? { globalBlacklist } : {}), ...(orderExclusion ? { orderExclusion } : {}) });
   } catch (err) { if (!_rgNotReady(res, err)) next(err); }
 });
 
@@ -3729,11 +3971,42 @@ router.get('/campaigns/:id/reviewer-gate/search', authMiddleware, internalMiddle
   } catch (err) { if (!_rgNotReady(res, err)) next(err); }
 });
 
+// 인트라넷 오더의 선택에 맞춰 이 공고의 투입금지를 다시 맞춘다(결정 500) — 멱등 · 직원이 정한 차단·허용 예외는 건드리지 않는다.
+router.post('/campaigns/:id/reviewer-gate/order-exclusion-sync', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const out = await require('../services/orderExclusion.service').syncCampaign(String(req.params.id));
+    logger.info(`[reviewerGate] ${_by(req)} 가 공고 ${req.params.id} 를 오더 기준으로 다시 맞춤: +${out.added | 0} −${out.released | 0}`);
+    res.status(out.ok ? 200 : 400).json(out);
+  } catch (err) { if (!_rgNotReady(res, err)) next(err); }
+});
+
+// 다른 공고 참여자 불러오기(결정 498) — 읽기 전용 두 경로. 차단 저장은 아래 POST 한 길만 쓴다.
+router.get('/campaigns/:id/reviewer-gate/import-sources', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const { listImportSources, IMPORT_SOURCE_LIMIT } = require('../services/reviewerGate.service');
+    res.json({ ok: true, items: await listImportSources(String(req.params.id), undefined, String(req.query.q || '')), limit: IMPORT_SOURCE_LIMIT });
+  } catch (err) { if (!_rgNotReady(res, err)) next(err); }
+});
+
+router.get('/campaigns/:id/reviewer-gate/import/:sourceId', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const { listImportParticipants } = require('../services/reviewerGate.service');
+    const out = await listImportParticipants(String(req.params.id), String(req.params.sourceId));
+    res.status(out.ok ? 200 : 400).json(out);
+  } catch (err) { if (!_rgNotReady(res, err)) next(err); }
+});
+
 router.post('/campaigns/:id/reviewer-gate', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const { applyGateChanges, listGates } = require('../services/reviewerGate.service');
     const campaignId = String(req.params.id);
-    const out = await applyGateChanges(campaignId, (req.body || {}).changes, _by(req));
+    const { MAX_CHANGES } = require('../services/reviewerGate.service');
+    const reqChanges = (req.body || {}).changes;
+    // 한도 밖은 조용히 자르지 않는다 — 일부만 저장되고 화면은 성공으로 보이는 일을 막는다(결정 498)
+    if (Array.isArray(reqChanges) && reqChanges.length > MAX_CHANGES) {
+      return res.status(400).json({ ok: false, error: `한 번에 ${MAX_CHANGES}건까지만 저장할 수 있습니다(지금 ${reqChanges.length}건). 나눠서 저장해 주세요.` });
+    }
+    const out = await applyGateChanges(campaignId, reqChanges, _by(req));
     logger.info(`[reviewerGate] ${_by(req)} 가 공고 ${campaignId} 예외 ${out.applied.length}건 적용`);
     res.json({ ok: true, ...out, ...(await listGates(campaignId)) });
   } catch (err) { if (!_rgNotReady(res, err)) next(err); }
@@ -4388,6 +4661,18 @@ router.get('/payment/batch/:id/file', authMiddleware, adminOrMasterMiddleware, a
             error: '네이버·쿠팡 동시진행 작업인데 두 구매처가 묶이지 않은 주문이 들어 있습니다. 이 대량이체를 취소하고, 그 주문을 동시진행으로 보완한 뒤 새 대량이체를 만들어 주세요.',
             blocked: receiptCheck.blocked.map(x => ({ reviewerName: x.reviewerName })) });
         }
+        // 결정 523 — 차단한 계좌로 나가는 항목
+        if (receiptCheck.blocked.some(x => (x.reasons || []).includes('account_blocked'))) {
+          return res.status(409).json({ ok: false, code: 'account_blocked',
+            error: '차단된 계좌로 나가는 건이 들어 있습니다. 이 대량이체를 취소하고, 입금관리에서 그 건을 확인한 뒤 새 대량이체를 만들어 주세요.',
+            blocked: receiptCheck.blocked.filter(x => (x.reasons || []).includes('account_blocked')).map(x => ({ reviewerName: x.reviewerName })) });
+        }
+        // 결정 516 — 받은 사진 미사용 자동 반려가 걸린 항목은 영수증 문제가 아니다(사람이 할 일이 다르다 — 반려를 풀거나 이 항목을 뺀다).
+        if (receiptCheck.blocked.some(x => (x.reasons || []).includes('photo_unused_hold'))) {
+          return res.status(409).json({ ok: false, code: 'photo_unused_hold',
+            error: '받은 업체 사진을 쓰지 않아 반려 중인 리뷰가 들어 있습니다. 이 대량이체를 취소하고, 반려를 풀거나 그 건을 뺀 뒤 새 대량이체를 만들어 주세요.',
+            blocked: receiptCheck.blocked.filter(x => (x.reasons || []).includes('photo_unused_hold')).map(x => ({ reviewerName: x.reviewerName })) });
+        }
         return res.status(409).json({ ok: false, code: 'cash_receipt_not_verified',
           error: '대량이체 생성 후 현금영수증 상태가 변경되었습니다. 이 대량이체를 취소하고 검수 완료 후 새 대량이체를 만들어 주세요.',
           blocked: receiptCheck.blocked.map(x => ({ reviewerName: x.reviewerName })) });
@@ -4629,7 +4914,7 @@ function _bankErr(err, res, next) {
 router.get('/payment/payback-gauge', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   try { res.json(await svc.intranetPaybackGauge({ force: req.query.force === '1' })); } catch (err) { next(err); }
 });
-// 입금관리 「케이뱅크 미리 보낸 돈」(결정 452) — 인트라넷이 계산한 오늘 보낼 돈·작업별 남은 돈을 받아 그대로(읽기 전용 · 쓰기 0)
+// 입금관리 「케이뱅크 미리 보낸 돈」(결정 452) — 인트라넷이 계산한 보내야 할 돈·작업별 남은 돈을 받아 그대로(읽기 전용 · 쓰기 0)
 router.get('/payment/prefund', authMiddleware, adminOrMasterMiddleware, async (req, res, next) => {
   try { res.json(await svc.intranetPaybackPrefund({ force: req.query.force === '1' })); } catch (err) { next(err); }
 });

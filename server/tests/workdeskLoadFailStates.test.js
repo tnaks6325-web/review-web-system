@@ -83,7 +83,7 @@ function box(names, extra) {
     assert.deepStrictEqual(JSON.parse(JSON.stringify(calls)), [[1, { nav: true }]]);
   });
   await t('작업오더(_loadPerm → _loadOrders) — 둘 다 연결 실패여도 실패 상자 + [다시 시도]', async () => {
-    const sb = box(['_loadPerm', '_loadOrders', '_wdLoadFailHtml'], { api: () => htmlFail(), URLSearchParams });
+    const sb = box(['_loadPerm', '_woListStart', '_loadOrders', '_wdLoadFailHtml'], { api: () => htmlFail(), URLSearchParams })   // 결정 511: 목록 요청 시작 도우미(_woListStart)도 함께 뽑는다;
     sb.els['#wobody'] = el(); sb.els['#wobody'].innerHTML = '<div class="empty">불러오는 중…</div>';
     sb.STATE.canEdit = null; sb.STATE.canManageEditors = null;
     const perm = await vm.runInContext('_loadPerm()', sb);
@@ -128,8 +128,12 @@ function box(names, extra) {
     for (const n of ['selTab', '_loadOrders', '_loadLogs', 'renderOverviewView']) {
       const body = grab(WD, n);
       assert.ok(!/(^|[^.\w])renderWorkdesk\(await api\(/.test(body), n + ' — 응답을 받자마자 그리는 옛 꼴');
-      assert.ok(/try\s*\{[^}]*await api\(/.test(body), n + ' — 통신 실패를 받아내는 try 가 있어야 한다');
+      // 결정 511: `_loadOrders` 는 요청을 `_woListStart` 에서 시작하고 그 약속을 try 로 기다린다(통신 실패 = null → 실패 상자) — 검사 의미 불변(통신 실패를 받아내는 try 가 있다) + 도우미가 거절을 안에서 받는지도 본다
+      const waitsOn = n === '_loadOrders' ? /try\s*\{[^}]*await h\.p\b/ : /try\s*\{[^}]*await api\(/;
+      assert.ok(waitsOn.test(body), n + ' — 통신 실패를 받아내는 try 가 있어야 한다');
     }
+    const ls = grab(WD, '_woListStart');
+    assert.ok(/api\('\/api\/trackb\/work-orders\/list'/.test(ls) && /\.catch\(/.test(ls) && !/(^|[^.\w])await api\(/.test(ls), '_woListStart 는 목록 요청을 받자마자 거절을 접는다(미리 시작해도 처리 안 된 거절 0)');
     assert.ok(/await api\('\/api\/trackb\/perm'\)\.catch\(/.test(grab(WD, '_loadPerm')), '_loadPerm 은 통신 실패를 판정 실패로 접는다');
   });
 

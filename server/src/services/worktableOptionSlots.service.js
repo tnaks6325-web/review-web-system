@@ -36,6 +36,8 @@ const ROW_RECORD_TABLES = {
   review_submissions: _seqSql('review_submissions', 'row_index'),
   review_inspections: _seqSql('review_inspections', 'row_index'),
   review_link_checks: _seqSql('review_link_checks', 'row_index'),   // 결정 492 — 리뷰 링크 확인 기록(줄에 달린 사람 기록 → 그 줄은 옮기지 않는다)
+  blog_post_checks: _seqSql('blog_post_checks', 'row_index'),   // 결정 522 — 블로그 포스팅 점검 결과·직원 확인 상태(줄에 달린 기록 → 그 줄은 옮기지 않는다)
+  blog_post_check_log: _seqSql('blog_post_check_log', 'row_index'),   // 결정 522 — 위 점검·수정 요청·확인 완료 기록
   review_edit_requests: _seqSql('review_edit_requests', 'row_index'),
   review_reminder_states: _seqSql('review_reminder_states', 'row_index'),
   participation_links: _seqSql('participation_links', 'row_index'),
@@ -57,12 +59,15 @@ const TAB_LEVEL_TABLES = {
   qna_slots: 'Q&A 작업은 다시 나누기 해당 없음(isQnaTab)',
   booking_slots: '예약리뷰 작업은 다시 나누기 해당 없음(isBookingTab)',
   receipt_pool: '영수증리뷰 작업은 다시 나누기 해당 없음(isReceiptPoolTab)',
+  receipt_swap_log: '영수증 바꾸기 기록 — 줄 번호가 아니라 참여·영수증 번호로 남는다(결정 533)',
+  photo_use_checks: '포토사진 분배 2단계 — 받은 사진 사용 확인 기록(배정 한 줄에 한 칸 · 결정 516)',
+  photo_assignments: '포토사진 분배 — 줄 번호 배정(다시 나누기가 줄을 옮기지 않는다: 배정된 줄은 사람 기록으로 본다 · 결정 511)', photo_items: '포토사진 분배 — 탭 단위', photo_bundles: '포토사진 분배 — 탭 단위', photo_batches: '포토사진 분배 — 탭 단위', photo_row_states: '포토사진 분배 — 줄 기록(탭 단위)', photo_tab_versions: '포토사진 분배 — 묶음 버전 번호(탭 단위 · 결정 525)',
   review_report_links: '탭 단위 보고 주소', review_index: '장부(줄에서 다시 만든다)', review_index_archive: '장부 보관본',
   index_master: '탭 단위 색인', index_master_archive: '탭 단위 색인 보관본', raw_sheet_rows: '장부 미러(줄에서 다시 만든다)', raw_sheet_tabs: '탭 단위 미러',
   parity_snapshots: '탭 단위 점검 기록', reviewer_event_logs: '탭 단위 이벤트 로그', tab_column_mappings: '열 구성', tab_status_column_bindings: '열 구성',
   unrecognized_tabs: '탭 단위', short_links: '탭 단위 주소', trackb_thread_seen: '탭 단위', trackb_tab_threads: '탭 단위 대화', trackb_tab_memos: '탭 단위 메모',
   trackb_tab_closeouts: '탭 단위 마감', trackb_tab_finished: '탭 단위 완료', trackb_tab_daily_done: '탭 단위 날짜 완료', trackb_settlement_links: '탭 단위 정산 연결',
-  trackb_work_order_links: '탭 단위 오더 연결', trackb_brand_tab_map: '탭 단위 브랜드', trackb_tab_brand_managers: '탭 단위 브랜드 담당자', trackb_share_links: '탭 단위 공유 주소', trackb_advertiser_work_links: '탭 단위 업체 단축 주소',
+  trackb_work_order_links: '탭 단위 오더 연결', trackb_brand_tab_map: '탭 단위 브랜드', trackb_tab_brand_managers: '탭 단위 브랜드 담당자', trackb_share_links: '탭 단위 공유 주소', trackb_advertiser_work_links: '탭 단위 업체 단축 주소', trackb_deploy_notify_sends: '탭 단위 투입 완료 알림톡 발송 장부', trackb_work_notify_phones: '탭 단위 알림톡 받는 번호',
   tab_configs: '탭 등록행', orphan_capture_tombstones: '줄 좌표 없음(캡처 파일 묘비)', workboard_consolidation_link_events: '탭 단위 통폐합 기록', workboard_consolidation_targets: '탭 단위 통폐합 상태',
 };
 

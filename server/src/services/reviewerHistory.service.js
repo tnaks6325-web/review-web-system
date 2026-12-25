@@ -46,14 +46,18 @@ async function loadPage(selectFields, options, db=pool) {
     AND (NOT $2::boolean OR (p.participant_identity_id=$3::uuid
       OR (p.participant_identity_id IS NULL AND p.participant_phone8=ANY($4::text[]))))`;
   // 마감된 작업의 미제출 행은 "리뷰를 써야 하는 작업"이 아니다 — 대기 목록·대기 건수에서 뺀다(완료 이력은 유지).
-  const openPending=`p.review_obligation_status IN ('pending','unknown')
-    AND NOT ${require('./reviewObligation.service').finishedTabSql('p.sheet_id','p.tab_name',"COALESCE(NULLIF(p.index_snapshot->>'tab_gid',''),NULLIF(tc.tab_gid,''))")}`;
-  const filter=`($5='all' AND (${openPending} OR p.review_obligation_status='fulfilled')
-    OR $5='pending' AND ${openPending} OR $5='fulfilled' AND p.review_obligation_status='fulfilled')`;
+  // ★ 결정 522 — 직원 [수정 요청]이 걸린 블로그 줄은 완료 기록(fulfilled)은 그대로 두고 **대기로 보여 준다**(블로거가 다시 낼 수 있게 · SQL 조각 한 곳 = blogPostCheck.fixRequestedSql)
+  const fix=require('./blogPostCheck.service').fixRequestedSql('p');
+  const doneSql=`(p.review_obligation_status='fulfilled' AND NOT ${fix})`;
+  const openPending=`((p.review_obligation_status IN ('pending','unknown')
+    AND NOT ${require('./reviewObligation.service').finishedTabSql('p.sheet_id','p.tab_name',"COALESCE(NULLIF(p.index_snapshot->>'tab_gid',''),NULLIF(tc.tab_gid,''))")})
+    OR (p.review_obligation_status='fulfilled' AND ${fix}))`;
+  const filter=`($5='all' AND (${openPending} OR ${doneSql})
+    OR $5='pending' AND ${openPending} OR $5='fulfilled' AND ${doneSql})`;
   // Count and page run in one statement/snapshot; no global review_index COUNT/MAX.
   const {rows}=await db.query(`WITH counts AS (
       SELECT count(*) FILTER(WHERE ${openPending})::int AS pending,
-             count(*) FILTER(WHERE p.review_obligation_status='fulfilled')::int AS done,
+             count(*) FILTER(WHERE ${doneSql})::int AS done,
              md5(COALESCE(string_agg(p.id::text||':'||p.record_version::text,',' ORDER BY p.id),'')) AS version
       FROM reviewer_participations p LEFT JOIN tab_configs tc ON tc.sheet_id=p.sheet_id AND tc.tab_name=p.tab_name WHERE ${scoped}
     ), page AS (

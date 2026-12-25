@@ -350,6 +350,23 @@ test('ordinary products, multiple cards and options remain unchanged when the ne
   assert.equal(t.run('rfDualSelect("네이버+쿠팡")'), false);
 });
 
+// 결정 514: 저장된 동시진행 공고를 열 때(openRecruitModal 이 _rfDualChannelLoad 를 켠 동안)만 「새 공고에서만」 확인을 건너뛴다 — 오류 상자 0.
+//   사람이 채널을 동시진행으로 바꾸는 확인(표시 없음)은 그대로.
+test('saved dual campaign load skips the new-campaign-only check, without opening it to people', () => {
+  const t = editor();
+  const toasts = []; t.sandbox.showToast = m => toasts.push(m);
+  t.run('_recruitEditId = "camp_x"');
+  t.sandbox.window._rfDualChannelLoad = true;
+  assert.equal(t.run('rfDualSelect("네이버+쿠팡")'), true);
+  assert.deepEqual(toasts, []);
+  t.sandbox.window._rfDualChannelLoad = false;
+  assert.equal(t.run('rfDualSelect("네이버+쿠팡")'), false, '사람이 수정 창에서 동시진행으로 바꾸는 것은 여전히 막는다');
+  assert.equal(toasts.length, 1);
+  const src = source.slice(source.indexOf('async function openRecruitModal('));
+  assert.match(src.slice(0, src.indexOf('\n}\n')), /if \(_dualLoad\) window\._rfDualChannelLoad = true;\s*try \{ selectRfBtn\("channel", chanBtn\); \} finally \{ window\._rfDualChannelLoad = false; \}/,
+    '창 열기에서만 켜고, 오류가 나도 반드시 끈다');
+});
+
 test('bad channel keys, URL credentials, guide types, missing inflow and quantity tiers reject without rewriting input', () => {
   const t = editor();
   const cases = [

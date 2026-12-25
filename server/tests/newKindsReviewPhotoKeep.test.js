@@ -67,7 +67,7 @@ function world({ appId = 77 } = {}) {
     getHold: () => ({ holdToken: 'tok', phone8: '12345678', name: '김예시' }), getSession: () => ({ phone8: '12345678', name: '김예시', reviewerToken: 'rt' }),
     needLogin() {}, _campTempFail: () => false, _campServerErr: (s) => new Error('서버 ' + s), _campErrText: (e, fb) => (e && /[가-힣]/.test(e.message)) ? e.message : fb,
     _detail: { application: { id: appId, status: 'submitted' } },
-    API_BASE_URL: 'https://api.invalid', _getAuthHeaders: () => ({}), _rcLoadImage() {},
+    API_BASE_URL: 'https://api.invalid', _getAuthHeaders: () => ({}), _rcLoadImage() {}, _rcSwapHtml: () => '', 
     _bkDate: '', _bkResvB64: '', _bkReviewB64: '', _rcReviewB64: '',
     _camp: { work_kind: 'booking' },
     _campShrinkImage: async (f) => ({ b64: 'B64:' + f.name, url: 'blob:' + f.name }),

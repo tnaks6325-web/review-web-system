@@ -22,6 +22,9 @@ const MIG_LOCK_RETRIES = 3;
 // 실행 코드가 요구하는 컬럼(없으면 사용자 대면 500). 마이그레이션이 실패해도 listen 하면
 // /health 는 통과하고 해당 기능만 42703 으로 죽어 "무신호 전면장애"가 된다.
 const REQUIRED_SCHEMA = [
+  // 240 — 체험단 투입 완료 알림톡 업체 설정(결정 484 · 없으면 설정 저장·자동 점검이 42703 으로 죽는다)
+  ['trackb_advertiser_prefs', 'deploy_notify_enabled'], ['trackb_advertiser_prefs', 'notify_phone'],
+  ['trackb_deploy_notify_sends', 'recipient_source'],   // 244 — 작업별 받는 번호(결정 502 · 없으면 자동 점검 장부 선점이 42703 으로 죽어 아무것도 안 간다)
   // 222 — 작업보드 문자·알림톡 다시 보내기 중복 발송 방지(결정 364 · 없으면 키 경로가 종전 경로로 접혀 중복 방지만 빠진다)
   ...['client_send_id', 'client_send_fp', 'send_state', 'send_state_at'].map(c => ['manual_message_sends', c]),
   ['cs_messages', 'client_msg_id'],               // 221 — 1:1문의 다시 보내기 중복 방지(결정 361 · 없으면 키 경로가 종전 경로로 접혀 중복 방지만 빠진다)
@@ -57,6 +60,9 @@ const REQUIRED_SCHEMA = [
   ['campaign_applications', 'receipt_pool_id'],  // 232 — 영수증리뷰 신청 ↔ 배정된 영수증(결정 434 · 없으면 구매양식 홀드 조회·참여 상세가 42703)
   ['receipt_pool', 'review_deadline'],           // 232 — 배정된 참여의 리뷰마감일(결정 434 · 마감 안내·작업보드 「마감 지남」)
   ['receipt_pool', 'reviewed_at'],               // 232 — 리뷰 낸 영수증(결정 434 · 취소돼도 다시 배정하지 않는 근거)
+  ['receipt_pool', 'problem_at'],                // 257 — 문제 영수증 표시(결정 533 · 없으면 배정이 문제 영수증을 다시 내준다 — 조회가 42703 으로 죽어 참여가 멈춘다)
+  ['receipt_pool', 'problem_reason'],            // 257 — 문제 이유(인식 안 됨·이미 씀·다른 매장)
+  ['receipt_pool', 'problem_by'],                // 257 — 누가 표시했나
   ['shared_sync_outbox', 'view_scope'],             // 206 — 담당자 단독 송신과 전체 공유 송신의 durable scope(없으면 공유 저장·송신 실패)
   ['campaign_participants', 'review_participation_id'],
   ['workdesk_review_resolutions', 'review_participation_id'],
@@ -82,6 +88,20 @@ const REQUIRED_SCHEMA = [
   ['recruit_campaigns', 'shipping_fee'],
   ['recruit_campaigns', 'agreed_coupon'],
   ['recruit_campaigns', 'classify_candidates'],     // 225 — 공고별 분류 후보(결정 383 · 공고 창 저장·작업보드 「분류」 칸·제출 뒤 자동 분류)
+  ['recruit_campaigns', 'min_blog_grade'],          // 245 — 블로그 공고 최소 등급(결정 508 · 공고 저장 직후 별도 UPDATE·참여 관리 큐가 읽는다 — 없으면 미달 표시가 조용히 꺼진다)
+  ['campaign_applications', 'purchase_date'],     // 246 — 블로그 승인 구매 날짜(결정 509 · 배정일 전 구매양식 차단이 읽는다 — 칸이 없으면 게이트가 조용히 풀리므로 부팅에서 막는다)
+  ['recruit_campaigns', 'blog_fast_bonus'],       // 248 — 블로그 빠른 포스팅 추가금 구간표(결정 512 · 공고 저장·리뷰어 안내가 읽는다)
+  ['campaign_applications', 'blog_fast_bonus_snapshot'], // 248 — 신청 때 박제한 구간표(없으면 신청 UPDATE 가 42703 — 참여 전면 실패 방지로 부팅에서 막는다)
+  ['order_submissions', 'blog_fast_bonus_snapshot'],     // 248 — 주문으로 이관된 구간표(입금 계산이 읽는다 — 칸이 없으면 추가금이 조용히 0원이 되므로 부팅에서 막는다)
+  ['order_submissions', 'blog_delivered_at'],     // 248 — 「받았어요」 서버 시각(입금 계산 · 포스팅 게이트가 읽는다)
+  ['order_submissions', 'blog_posted_at'],        // 248 — 포스팅을 낸 서버 시각(입금 계산이 읽는다)
+  ['order_submissions', 'blog_posted_by_staff'],  // 249 — 직원 대행 포스팅 박제(기록용 — 결정 521 로 판정에서는 빠졌다 · 칸이 없으면 대행 제출 UPDATE 가 42703 이므로 부팅에서 막는다)
+  ['account_blocks', 'account_digits'],            // 254 — 계좌 차단(결정 523 · 입금 대상 계산이 읽는다 — 표가 없으면 입금관리가 통째로 안 열리므로 부팅에서 막는다)
+  ['account_block_allows', 'reviewer_id'],         // 254
+  ['account_block_decisions', 'target_key'],       // 254
+  ['blog_notice_log', 'dedupe_key'],               // 252 — 블로거 안내 장부(결정 521 · 중복 방지 유일 키 — 표가 없으면 안내 점검이 매번 오류 · 있다고 착각하고 중복 발송하지 않도록 부팅에서 막는다)
+  ['recruit_campaigns', 'blog_guide'],            // 253 — 블로그 공고 가이드 칸(결정 522 · 공고 저장 직후 별도 UPDATE·리뷰어 안내·점검이 읽는다 — 없으면 점검 기준이 조용히 사라지므로 부팅에서 막는다)
+  ['blog_post_checks', 'review_state'],           // 253 — 제출된 포스팅 점검 결과·직원 확인 상태(결정 522 · 입금 보류가 읽는다 — 표가 없으면 확인 전 입금이 새므로 부팅에서 막는다)
   ['order_submissions', 'rule_flags'],              // 187 — 바로 구매 규칙 위반 표시(작업보드·공고 카드·참여 관리 읽기)
   ['reviewers', 'kakao_id'],                       // 170 — 리뷰어 가입 INSERT·내정보 저장(없으면 가입 전면 42703)
   ['reviewers', 'shopping_id'],                    // 147 — 명의별 공통 쇼핑 아이디(본인)
@@ -100,6 +120,7 @@ const REQUIRED_SCHEMA = [
   ['order_submissions', 'campaign_was_late'],      // 149 — 취소 뒤에도 지각 주문 작업 로그 이력 보존
   ['order_submissions', 'participant_identity_key_hash'], // 158 — 검증된 참여 명의에 묶인 주문정보 추천·제출 원장 기록
   ['campaign_applications', 'participant_card_id'], // 182 — 구매양식 명의 고르기가 이 칸을 SELECT(결정 221 · 없으면 구매양식 전면 42703). 주문 칸은 읽는 곳이 없어 제외
+  ['recruit_campaigns', 'photo_wait_days'],        // 247 · 결정 511 — 포토사진 첨부기한 저장(없으면 공고 설정 저장이 조용히 안 먹힌다)
   ['recruit_campaigns', 'repurchase_days'],        // 148 — 공고별 재참여 기간 저장·apply/카드 판정
   ['trackb_advertiser_links', 'login_required'],   // 083 — 광고주 링크 로그인 게이트·업체관리 링크/계정 카드
   ['recruit_campaigns', 'reviewer_hidden'],        // 085 — 공개 /list WHERE 절(없으면 리뷰어 공고목록 전면 42703)
@@ -116,6 +137,9 @@ const REQUIRED_SCHEMA = [
   ['recruit_campaigns', 'delivery_review_fee_mix'], // 152 — 혼합 배송별 리뷰비(입금 대상 산정)
   ['campaign_applications', 'delivery_review_fee_mix_snapshot'], // 153 — 신청 시점 유형별 리뷰비
   ['order_submissions', 'delivery_review_fee_mix_snapshot'], // 153 — 입금·리뷰내역 행별 스냅샷
+  ['work_orders', 'returned_at'],                 // 256 — 반려·보완요청 상태 변경 UPDATE 가 쓴다(없으면 돌려보내기가 통째로 42703 · 결정 529)
+  ['work_orders', 'returned_source_revision'],    // 256
+  ['work_orders', 'returned_sync_version'],       // 256
   ['work_orders', 'source_revision'],             // 102 — 원본 수정 버전
   ['work_orders', 'workboard_schema_version'],    // 135 — 작업표 열 규격(원본 생성 시점 고정)
   ['work_orders', 'work_series_id'],              // 136 — 같은 작업의 차수 계열(원본 수신·작업표 생성)
@@ -235,6 +259,7 @@ const REQUIRED_TABLES = [
   'booking_slots',                                // 227 — 네이버예약리뷰 날짜별 자리표(결정 407 · 없으면 조회 실패 = 모든 탭을 예약 탭으로 보고 자동 정리를 쉰다)
   'receipt_pool',                                 // 230 — 영수증리뷰 영수증 묶음(결정 420 · 없으면 조회 실패 = 모든 탭을 영수증 탭으로 보고 자동 정리를 쉰다)
   'receipt_review_files',                         // 230 — 비공개 영수증 사진 목록(결정 420 · 사진 통로 거절 목록 — 없으면 사진 판정 조회가 실패해 fail-open 이 된다)
+  'receipt_swap_log',                             // 257 — 영수증 바꾸기 기록(결정 533 · 리뷰어 바꾸기 1번 제한의 근거 — 없으면 바꾸기가 죽는다)
   'payment_bank_rows',                            // 203 — 입금 통장 자동 대조(결정 293 · 없으면 입금관리 통장 확인이 죽는다)
   'payment_bank_sync',                            // 203 — 통장 받아 온 기록(같은 결정)
   'ops_checks',                                   // 205 — 오늘 확인할 것(결정 302)
@@ -262,6 +287,8 @@ const REQUIRED_TABLES = [
   'purchase_capture_check_requests',               // 220 — independent photo check requests
   'purchase_capture_check_history',                // 220 — staff decisions, cascades with request
   'guide_image_files',                            // 216 — guide-image 허용 목록(결정 352 · 없으면 가이드·공고·C/S 사진 판정이 전부 fail-open)
+  'trackb_work_notify_phones',                     // 244 — 작업별 알림톡 받는 번호(결정 502 · 없으면 작업별 번호 조회가 죽는다 → 호출부가 기본 번호로 접지 않고 보내지 않는다)
+  'trackb_deploy_notify_sends',                   // 240 — 투입 완료 알림톡 발송 장부(결정 484 · 없으면 자동 점검이 장부를 못 남겨 보내지 않는다)
 ];
 
 async function _runOneMigration(pool, sql) {

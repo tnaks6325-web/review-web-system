@@ -120,6 +120,7 @@ function _renderRecruitCards(list) {
   window._recruitCardTitles = window._recruitCardTitles || {};
   const html = list.map(c => {
     window._recruitCardTitles[c.id] = c.title || "";
+    (window._recruitCardRows = window._recruitCardRows || {})[c.id] = c;   // ★ 결정 508: 모집 안내문 복사 재료(공고 값)
     return CampCards.cardHtml(c, { admin: true, delMode: del, picked: window._recruitDelPicked.has(String(c.id)) });
   }).join("");
   wrap.innerHTML = `<div class="pcards-grid pc-admin">${html}</div>`;
@@ -3725,12 +3726,21 @@ function onFeeScheduleToggle(on) {
 /** 공고 창 시안 3차(결정 275 · 사용자 확정 2026-10-22): 「리뷰오더 고유 항목」·연결 표시줄·양방향 표시.
  *  info = 상세 응답의 orderInfo(연결 리뷰오더 · 없음 = null) · linked = 양방향으로 맞춰지는 공고(창을 연 시점 버전이 있음).
  *  ★ 모집 시작일은 리뷰오더 고유 값이라 연결 공고에서 보기 전용(사용자 확정 D5) — 연결 아닌 공고는 종전처럼 여기서 고친다. */
-function _rfApplyOrderLink(info, linked) {
+function _rfApplyOrderLink(info, linked, archivedGuide) {
   const box = document.querySelector("#recruitModal .rf-sync-box");
   if (box) box.dataset.linked = linked ? "1" : "0";
   const badge = document.getElementById("rf_sync_badge"); if (badge) badge.hidden = !linked;
   const bar = document.getElementById("rf_order_linkbar");
-  if (bar) {
+  /* ★ 결정 514 — 보관된 동시진행 공고: 글(리뷰가이드·특이사항·사진·구매처 유입가이드)만 고칠 수 있다.
+     연결(linked) = 고친 글이 리뷰오더(인트라넷)에도 간다 · 아니면(local) 이 공고에만 저장된다(이유 한 줄). 서버가 준 표시가 없으면(옛 서버) 종전 그대로. */
+  const ag = archivedGuide && typeof archivedGuide === "object" && (archivedGuide.mode === "linked" || archivedGuide.mode === "local") ? archivedGuide : null;
+  if (bar && ag) {
+    const what = "리뷰가이드·특이사항·사진·구매처 유입가이드 글만 고칠 수 있습니다";
+    bar.innerHTML = ag.mode === "linked"
+      ? `<span class="rf-linkstate">보관됨</span><span>${what}. 고친 글은 연결된 리뷰오더${info && info.title ? ` <b>${escHtml(info.title)}</b>` : ""}(인트라넷)에도 함께 반영됩니다.</span>`
+      : `<span class="rf-linkstate off">보관됨</span><span>${what}. ${escHtml(String(ag.reason_text || ""))} 고친 글은 이 공고에만 저장되고 리뷰오더(인트라넷)에는 보내지 않습니다.</span>`;
+    bar.hidden = false;
+  } else if (bar) {
     if (info) {
       const at = info.syncedAt ? new Date(info.syncedAt) : null;
       const atText = at && !isNaN(at) ? `${at.getMonth() + 1}/${at.getDate()} ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}` : "";
@@ -3745,7 +3755,7 @@ function _rfApplyOrderLink(info, linked) {
   const dRow = document.getElementById("rf_order_distribution_row"), dVal = document.getElementById("rf_order_distribution");
   if (dRow && dVal) { const d = String((info && info.distribution) || "").trim(); dVal.textContent = d === "sequential" ? "순차진행" : d ? "균등분산" : ""; dRow.hidden = !(linked && d); }
   const hint = document.getElementById("rf_order_own_hint");
-  if (hint) hint.textContent = info ? (linked ? "리뷰오더에서 정한 값 · 모집 시작일만 여기서 정합니다" : "리뷰오더에서 정한 값 · 연결 전이라 여기서도 고칠 수 있음") : "연결된 리뷰오더가 없는 공고 — 여기서 정합니다";
+  if (hint) hint.textContent = (ag || info) ? (linked || ag ? "리뷰오더에서 정한 값 · 모집 시작일만 여기서 정합니다" : "리뷰오더에서 정한 값 · 연결 전이라 여기서도 고칠 수 있음") : "연결된 리뷰오더가 없는 공고 — 여기서 정합니다";
   /* ★ 결정 279(사용자 확정 2026-10-23 「나」): 리뷰오더의 시작일은 희망 시작일 — 실제 시작일은 연결된 공고에서도 여기서 정한다.
      (종전 D5 는 잠갔지만 리뷰오더 쪽 시작일은 접수 뒤 고칠 수 없어, 연결 공고의 시작일을 아무도 못 고치는 막다른 길이었다.) */
   _renderStartDateBasisNote();
@@ -3956,6 +3966,12 @@ function _rfPrefillWorkKind(raw) {
    값은 hidden `rf_work_kind` 하나(작업오더 프리필·편집 로드가 채우고 저장 payload 가 읽는다).
    ★ 종류 자체를 모달에서 바꾸는 스위치는 두지 않는다 — 종류는 작업오더(인트라넷 첫 선택)가
      정하는 값이라, 발행 단계에서 뒤집으면 준비 행 기준·작업표 열 구성과 어긋난다. */
+/** ★ 결정 508 — 「최소 블로그 등급」 선택지는 BLOG_GRADES 한 곳에서 채운다(마크업에 15단계 사본을 두지 않는다 · 한 번만) */
+function _rfFillBlogGradeSelect() {
+  const sel = document.getElementById("rf_min_blog_grade");
+  if (!sel || sel.options.length > 1) return;
+  BLOG_GRADES.forEach(g => { const o = document.createElement("option"); o.value = g; o.textContent = g; sel.appendChild(o); });
+}
 function _rfApplyWorkKindUi() {
   const _kind = document.getElementById("rf_work_kind")?.value || "";
   const isBlog = _kind === "blog";
@@ -3973,7 +3989,7 @@ function _rfApplyWorkKindUi() {
       note = document.createElement("div");
       note.id = "rf_blog_note";
       note.style.cssText = "margin:6px 0 10px;padding:9px 12px;background:#FAF5FF;border:1px solid #C4B5FD;border-radius:9px;font-size:.76rem;color:#6D28D9;line-height:1.6";
-      note.innerHTML = "📝 <b>블로그체험단 공고</b>입니다 — 블로거가 블로그 주소를 제출하면 관리자가 <b>승인/반려</b>하고, 승인된 블로거만 24시간 안에 구매를 진행합니다. 리뷰타입은 사용하지 않으며, 작업표에는 블로그URL·포스팅결과URL·포스팅제출일 열이 자동 포함됩니다.";
+      note.innerHTML = "📝 <b>블로그체험단 공고</b>입니다 — 블로거가 블로그 주소를 제출하면 관리자가 <b>승인/반려</b>하고, 승인할 때 <b>구매 날짜를 정해</b> 그날 밤 12시까지만 구매를 진행하게 합니다. 리뷰타입은 사용하지 않으며, 작업표에는 블로그URL·포스팅결과URL·포스팅제출일 열이 자동 포함됩니다.";
       const anchor = document.querySelector("#rf_review_type_btns");
       const host = anchor ? (anchor.closest(".rf-card") || anchor.closest(".rf-hrow") || anchor.parentElement) : null;
       if (host && host.parentElement) host.parentElement.insertBefore(note, host);
@@ -3981,6 +3997,12 @@ function _rfApplyWorkKindUi() {
     }
     note.style.display = "";
   } else if (note) note.style.display = "none";
+  { const _mgRow = document.getElementById("rf_min_blog_grade_row");   // ★ 결정 508 — 「최소 블로그 등급」은 블로그 공고에서만 보인다
+    if (_mgRow) { _mgRow.style.display = isBlog ? "" : "none"; if (isBlog) _rfFillBlogGradeSelect(); } }
+  { const _bfRow = document.getElementById("rf_blog_fast_bonus_row");   // ★ 결정 512 — 「빠른 포스팅 추가금」 구간표는 블로그 공고에서만 보이고, 이 공고의 리뷰비 칸 이름은 「원고료」다
+    if (_bfRow) _bfRow.style.display = isBlog ? "" : "none"; }
+  { const _bgRow = document.getElementById("rf_blog_guide_row"); if (_bgRow) _bgRow.style.display = isBlog ? "" : "none"; }   // ★ 결정 522 — 「블로그 가이드」는 블로그 공고에서만 보인다
+  { const _fl = document.getElementById("rf_review_fee_label"); if (_fl) _fl.textContent = isBlog ? "원고료" : "리뷰비"; }
   // 결제금액 규칙(2026-12-07) — 배송비 조건·사전 협의 쿠폰은 구매하는 종류(리뷰·블로그)만: Q&A 는 구매하지 않는다(예약·영수증은 아래 _rfApplyBookingUi 가 숨긴다)
   ["rf_shipping_row", "rf_agreed_coupon_row"].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = _kind === "qna" ? "none" : ""; });
   _rfApplyBookingUi(_kind === "booking" || _kind === "receipt", _kind);   // ★ 결정 434: 영수증리뷰도 같은 칸을 숨기고 안내 카드를 보인다
@@ -4038,7 +4060,7 @@ function _rfRenderReceiptCard(spec) {
     + row("플레이스", link)
     + row("돈 방식", "<b>결제 없음</b> — 매장 비용은 업체 부담 · 리뷰어는 리뷰비만 받음")
     + row("영수증", `<b>${Number(spec.total) || 0}장</b> = 모집 ${Number(spec.total) || 0}명 <span style="color:#64748B">(참여하는 순간 한 장씩 자동 배정)</span>`)
-    + row("리뷰 기한", `참여한 날 + ${Number(spec.reviewDeadlineDays) || 3}일`)
+    + row("리뷰 기한", spec.reviewDeadlineDays === 0 ? "참여한 날 바로 제출(참여 당일)" : `참여한 날 + ${Number(spec.reviewDeadlineDays) || 3}일`)   // ★ 결정 532 — 명시된 0 = 참여 당일(`|| 3` 은 칸 없음·모름만)
     + _rfScheduleRow(spec, row)   // ★ 결정 485(Q6) — 참여 일정(읽기 전용 달력 · 고치는 입구 없음)
     + warn
     + (_rcpEnabled(spec) ? '<div id="rf_rcp_wrap" class="rcp-wrap"></div>' : "");   // ★ 결정 459 — 영수증 사진 칸(관리자 창 · 서버가 admin_edit 를 내렸을 때만)
@@ -4173,14 +4195,24 @@ function _rcpRender() {
         + '</div>';
     });
     st.adds.forEach(a => {
+      if (a.state === "rej") return;                 // ★ 결정 501 — 글자 인식이 어려워 서버가 올리지 않은 사진은 격자에 넣지 않고 아래 「올리지 못한 사진」 목록에 이유와 함께 보인다
       h += '<div class="ig-thumb rcp-thumb rcp-new' + (a.state === "up" ? " up" : a.state === "bad" ? " bad" : "") + '" data-rcpnew="' + a.key + '" title="' + (a.state === "bad" ? "올리지 못했어요 — 클릭하면 다시 올려요" : "새로 붙일 사진") + '">'
-        + '<img alt="" src="' + e(a.src) + '"><span class="rcp-chip rcp-chip-new">새 사진</span>'
+        + '<img alt="" src="' + e(a.src) + '"' + (a.rotated ? ' style="transform:rotate(' + a.rotated + 'deg)"' : "") + '><span class="rcp-chip rcp-chip-new">새 사진</span>'
+        + (a.rotated ? '<span class="rcp-chip rcp-chip-rot" title="옆으로 누워(또는 거꾸로) 찍힌 영수증이라 서버가 세워서 올렸어요 — 리뷰어는 세워진 사진을 받아요">자동으로 세웠어요</span>' : "")
+        + (a.unchecked ? '<span class="rcp-chip rcp-chip-unk" title="글자 인식 검수를 하지 못했어요 — 사진은 올라갔어요(직접 확인해 주세요)">확인 못 함</span>' : "")
         + '<span class="ig-x" data-rcpnewx="' + a.key + '" title="이 사진 빼기">✕</span></div>';
     });
     if (ok) h += '<button type="button" class="ig-add" data-rcpadd="1" title="영수증 사진 추가"><span class="plus">＋</span><span>추가</span></button>';
     h += '</div>';
     h += '<input type="file" id="rf_rcp_file" class="ig-file" accept="image/*" multiple hidden>';
     h += '<div class="ig-msg ' + e(st.kind) + '" id="rf_rcp_msg">' + e(st.msg) + '</div>';
+    /* ★★ 결정 501 — 올리기 입구가 「네이버 글자 인식으로 못 읽는 사진」이라며 돌려보낸 사진: 썸네일 + 사진마다 이유(서버 문장 그대로) + ✕ 로 지우기. 다시 올리기 버튼은 두지 않는다(같은 사진은 같은 답) */
+    const rejs = st.adds.filter(a => a.state === "rej");
+    if (rejs.length) {
+      h += '<div class="rcp-rejects" role="alert"><div class="rcp-rej-h">올리지 못한 사진 ' + rejs.length + '장 — 영수증에 들어가지 않았어요</div>'
+        + rejs.map(a => '<div class="rcp-rej" data-rcprej="' + a.key + '"><img alt="" src="' + e(a.src) + '"><div class="rcp-rej-t"><i>' + e(a.name) + '</i><span>' + e(a.reason) + '</span></div>'
+          + '<button type="button" class="rcp-rej-x" data-rcprejx="' + a.key + '" title="이 사진 지우기" aria-label="이 사진 지우기">✕</button></div>').join('') + '</div>';
+    }
     if (ok) {
       const busyUp = st.adds.some(a => a.state === "up");
       const can = _rcpPending(st) && !busyUp && !st.applying;
@@ -4202,6 +4234,8 @@ function _rcpBind() {
     const st = _rcpState();
     const x = ev.target.closest("[data-rcpx]");
     if (x) { ev.stopPropagation(); _rcpToggleRemove(Number(x.getAttribute("data-rcpx"))); return; }
+    const rx = ev.target.closest("[data-rcprejx]");
+    if (rx) { ev.stopPropagation(); _rcpDropNew(Number(rx.getAttribute("data-rcprejx"))); return; }
     const nx = ev.target.closest("[data-rcpnewx]");
     if (nx) { ev.stopPropagation(); _rcpDropNew(Number(nx.getAttribute("data-rcpnewx"))); return; }
     if (ev.target.closest("[data-rcpadd]")) { document.getElementById("rf_rcp_file")?.click(); return; }
@@ -4275,6 +4309,8 @@ async function _rcpPick(files) {
     const hash = await _rcpHash(f);
     if (_rcp !== st) return;                      // ★ 창이 바뀜 — 옛 창의 일은 여기서 끝(새 창 화면·안내를 건드리지 않는다)
     if (st.hashes.has(hash)) { dup++; continue; }
+    const oldRej = st.adds.findIndex(q => q.hash === hash && q.state === "rej");   // ★ 결정 501 — 거절된 사진을 다시 고르면 지난 거절 줄은 지우고 새로 올린다(서버는 같은 사진이면 바로 같은 답)
+    if (oldRej >= 0) { const g = st.adds.splice(oldRej, 1)[0]; if (g.src) { try { URL.revokeObjectURL(g.src); } catch (_) {} } }
     st.hashes.add(hash);
     const small = await _rcpShrink(f);
     if (_rcp !== st) return;
@@ -4292,7 +4328,11 @@ async function _rcpPick(files) {
   await Promise.all([worker(), worker(), worker()]);
   if (_rcp !== st) return;                        // ★ 올리는 사이 창이 바뀜 — 안내·그리기 없음
   const bad = st.adds.filter(a => a.state === "bad").length;
-  _rcpSay(bad ? bad + "장을 올리지 못했어요 — 그 사진을 눌러 다시 올리거나 ✕로 빼 주세요." : (fresh.length ? "사진을 올렸어요 — [영수증 반영]을 눌러야 들어가요." : st.msg), bad ? "bad" : "ok");
+  const rejN = fresh.filter(a => a.state === "rej").length, unkN = fresh.filter(a => a.state === "ok" && a.unchecked).length, rotN = fresh.filter(a => a.state === "ok" && a.rotated).length;   // ★ 결정 501 — 글자 인식 검수 결과(거절 · 확인 못 함)
+  if (!rejN && !unkN && rotN) _rcpSay((bad ? bad + "장을 올리지 못했어요 — 그 사진을 눌러 다시 올리거나 ✕로 빼 주세요. " : "") + "옆으로 누운 사진 " + rotN + "장은 자동으로 세웠어요 — 사진을 올렸어요, [영수증 반영]을 눌러야 들어가요.", bad ? "bad" : "ok");
+  else if (!rejN && !unkN) _rcpSay(bad ? bad + "장을 올리지 못했어요 — 그 사진을 눌러 다시 올리거나 ✕로 빼 주세요." : (fresh.length ? "사진을 올렸어요 — [영수증 반영]을 눌러야 들어가요." : st.msg), bad ? "bad" : "ok");
+  else _rcpSay([rejN ? "글자 인식이 어려운 사진 " + rejN + "장은 올리지 않았어요 — 아래 이유를 보고 다시 찍어 주세요." : "", bad ? bad + "장을 올리지 못했어요 — 그 사진을 눌러 다시 올리거나 ✕로 빼 주세요." : "",
+    unkN ? "글자 인식 검수를 하지 못한 사진 " + unkN + "장이 있어요 — 올라갔지만 직접 확인해 주세요." : "", rotN ? "옆으로 누운 사진 " + rotN + "장은 자동으로 세웠어요." : "", fresh.length - rejN ? "나머지는 올렸어요 — [영수증 반영]을 눌러야 들어가요." : ""].filter(Boolean).join(" "), (rejN || bad) ? "bad" : "warn");
   _rcpRender();
 }
 /** ★ 비공개 통로로만 올린다(결정 420). 성공 판정 = res.ok && j.ok === true && j.id. */
@@ -4305,8 +4345,15 @@ async function _rcpUploadOne(a, st) {
       body: JSON.stringify({ imageBase64: dataUrl.split(",")[1], mimeType: a.file.type || "image/jpeg", fileName: "admin_" + Date.now() + "_" + a.key }),
     });
     const j = await resp.json().catch(() => ({}));
-    if (!resp.ok || j.ok !== true || !j.id || typeof j.id !== "string") throw new Error(j.error || "업로드 실패");
-    a.fileId = j.id; a.state = "ok";
+    if (resp.status === 422 && j && j.code === "receipt_unreadable") {
+      /* ★★ 결정 501 — 서버가 「네이버 글자 인식으로 못 읽는 사진」이라며 올리지 않았다(이유 = 서버 문장). 파일 번호가 없고 다시 올려도 같은 답이라 [다시 올리기] 대신 이유를 보인다. */
+      a.state = "rej"; a.unchecked = false; a.rotated = 0; a.reason = String(j.error || "글자를 읽을 수 없는 사진이에요 — 영수증만 크게 다시 찍어 주세요"); a.fileId = "";
+      if (a.hash) st.hashes.delete(a.hash);
+    } else {
+      if (!resp.ok || j.ok !== true || !j.id || typeof j.id !== "string") throw new Error(j.error || "업로드 실패");
+      a.fileId = j.id; a.state = "ok"; a.unchecked = !!(j.ocr && j.ocr.status === "unchecked");
+      a.rotated = j.ocr && [90, 180, 270].includes(Number(j.ocr.rotated)) ? Number(j.ocr.rotated) : 0;   // ★ 결정 501 — 서버가 옆으로 누운 영수증을 세워서 올렸다(썸네일도 같은 각도로 돌려 보인다 · 옛 서버는 값이 없어 0)
+    }
   } catch (_) { a.state = "bad"; }
   if (_rcp === st) _rcpRender();                  // 옛 창의 올리기가 새 창 화면을 다시 그리지 않는다
 }
@@ -4480,6 +4527,11 @@ function _rfSharedNoticeLines(shared) {
   if (ow.length) out.push(`⚠ 리뷰오더에서 먼저 바뀐 칸을 지금 저장한 값으로 바꿨습니다 — ${ow.map(o => `${o.label}(먼저 바뀐 값: ${String(o.before || "").slice(0, 40)})`).join(" · ")}`);
   const sc = Array.isArray(shared && shared.changed) ? shared.changed : [];
   if (sc.length) out.push(`🔗 리뷰오더(인트라넷)에도 반영: ${sc.join(", ")}`);
+  // ★ 결정 514 — 보관된 동시진행 공고를 오더와 못 맞춰 이 공고에만 저장한 경우(이유 한 줄)
+  const ar = shared && shared.archived;
+  if (ar && ar.mode === "local" && Array.isArray(shared.local_changed) && shared.local_changed.length) {
+    out.push(`📌 이 공고에만 저장: ${shared.local_changed.join(", ")} — ${String(ar.reason_text || "")} 리뷰오더(인트라넷)에는 보내지 않았습니다.`);
+  }
   return out;
 }
 
@@ -4492,6 +4544,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
   window._recruitEditLoadedOpts = null;  // 저장 후 "바뀐 항목" 대조용 옵션표 원본(로드 실패 시 null=대조 안 함)
   window._recruitEditLoadedFees = null;
   window._rfBidirBase = null;   // ★ 양방향 4단계-2: 창을 연 시점의 리뷰오더 공유 버전(연결 공고만)
+  window._rfArchivedGuide = null;   // ★ 결정 514: 보관된 동시진행 공고 표시(서버 archivedGuide · 없으면 종전 화면)
   window._rfUnitInflowOk = true;   // ★ 결정 333 — 상품 카드 유입 선택을 보여도 되나(새 공고 = 예 · 수정 창 = 서버가 알려 줄 때만)
   _rfApplyFeeLinkLock();        // ★ 5단계: 지난 공고의 보기 전용 잠금을 푼다
   _rfApplyOrderLink(null, false);   // 시안 3차: 지난 공고의 연결 표시·시작일 잠금을 지운다
@@ -4506,6 +4559,9 @@ async function openRecruitModal(id, prefill, woOrderId) {
   window._rfReceiptSpec = null;   // ★ 결정 434: 영수증리뷰도 같다
   _rcpWindowReset();   // ★ 결정 459 — 지난 공고의 영수증 사진 칸 상태(blob 주소 포함)가 새 공고에 남지 않게
   { const _wk = document.getElementById("rf_work_kind"); if (_wk) _wk.value = ""; _rfApplyWorkKindUi(); }   // ★ 127: 종류 초기화(기본=리뷰)
+  { const _mg = document.getElementById("rf_min_blog_grade"); if (_mg) _mg.value = ""; }   // ★ 결정 508: 최소 블로그 등급 초기화(기준 없음)
+  rfBfbFill([]);   // ★ 결정 512: 지난 공고의 빠른 포스팅 추가금 구간이 새 공고에 남지 않게
+  rfBgFill(null);   // ★ 결정 522: 지난 공고의 블로그 가이드가 새 공고에 남지 않게
   /* 저장 성공 시 버튼을 '✓ 저장됨'(비활성)으로 두고 모달을 닫으므로, 다시 열 때 되돌린다 */
   { const _sb = document.getElementById("recruitSaveBtn");
     if (_sb) { _sb.disabled = false; _sb.classList.remove("busy", "done"); _sb.innerHTML = '<i class="fas fa-save"></i> 저장'; } }
@@ -4598,6 +4654,8 @@ async function openRecruitModal(id, prefill, woOrderId) {
   const _stEl = document.getElementById("rf_sub_ttl"); if (_stEl) _stEl.value = "15";
   /* 🔁 공고별 재참여 제한(148) — 신규 기본 14일 */
   if (document.getElementById("rf_repurchase_days")) rfSetRepurchaseDays(14);
+  /* ★ 결정 511 — 포토사진 분배 세 줄: 새 공고는 아직 사진을 올릴 곳(공고 번호)이 없어 숨긴다(공고를 만든 뒤 수정 창에서). 모듈이 없으면(옛 화면) 무동작. */
+  if (typeof PhotoBundles !== "undefined") PhotoBundles.resetRow();
   /* ★ v2: 참여형이 기본 — 신규 공고는 항상 켜져 열린다(스위치 UI 제거·hidden 체크박스 유지).
      레거시(일반) 공고를 편집할 땐 아래 프리필의 else 분기가 다시 끈다. */
   const _partEl = document.getElementById("rf_participation");
@@ -4668,7 +4726,8 @@ async function openRecruitModal(id, prefill, woOrderId) {
       // 📅 082: 리뷰비 구간 프리필 — 구간이 있으면 스위치가 자동으로 켜진다(없으면 종전 화면 그대로)
       if (typeof renderFeeRows === "function") renderFeeRows(json.feeSchedules || []);
       _rfApplyFeeLinkLock();   // ★ 5단계: 리뷰오더와 맞춰지는 공고면 기간표 보기 전용
-      _rfApplyOrderLink(json && json.orderInfo || null, !!window._rfBidirBase);   // 시안 3차: 고유 항목·연결 표시줄
+      window._rfArchivedGuide = (json && json.archivedGuide && typeof json.archivedGuide === "object") ? json.archivedGuide : null;   // ★ 결정 514
+      _rfApplyOrderLink(json && json.orderInfo || null, !!window._rfBidirBase, window._rfArchivedGuide);   // 시안 3차: 고유 항목·연결 표시줄
       _rfApplySourceOrderDeleted(json && json.sourceOrderDeleted || null, c.archived_at || null);   // 결정 389: 원본 오더가 지워진 공고(직원 응답에만 오는 칸)
       window._rfOrderProductUrls = (json && json.orderInfo && json.orderInfo.productUrls && typeof json.orderInfo.productUrls === "object") ? json.orderInfo.productUrls : {};
       // The compact editor intentionally does not render the legacy public-note
@@ -4706,7 +4765,12 @@ async function openRecruitModal(id, prefill, woOrderId) {
       const chanBtn = document.querySelector(`#rf_channel_btns .rchan-btn[data-val="${chanVal}"]`);
       if (chanBtn) {
         // 클릭과 동일한 경로를 써야 직접입력 래퍼의 hidden 속성도 함께 풀린다.
-        selectRfBtn("channel", chanBtn);
+        /* ★ 결정 514 — 저장된 동시진행 공고를 열 때는 「새 공고에서만 동시진행으로 바꿀 수 있다」 확인을 건너뛴다(그 확인은 사람이 채널을 바꿀 때만).
+           종전엔 동시진행 공고 수정 창을 열 때마다 「동시진행은 새 공고의 옵션 없는 상품 하나만 지원합니다」 오류가 떴다. 상품 복원은 아래 rfRestoreDualChannelProduct. */
+        const _dualLoad = chanVal === "네이버+쿠팡" && c.work_detail && typeof c.work_detail === "object"
+          && Object.prototype.hasOwnProperty.call(c.work_detail, "dualChannelProduct");
+        if (_dualLoad) window._rfDualChannelLoad = true;
+        try { selectRfBtn("channel", chanBtn); } finally { window._rfDualChannelLoad = false; }
         if (chanVal === "직접입력") {
           document.getElementById("rf_channel_custom").value = c.channel_custom || "";
         }
@@ -4783,6 +4847,8 @@ async function openRecruitModal(id, prefill, woOrderId) {
           const _rd = Number(c.repurchase_days ?? 14);
           rfSetRepurchaseDays(Number.isInteger(_rd) && _rd >= 0 && _rd <= 365 ? _rd : 14);
         }
+        /* 📷 결정 511 — 포토사진 분배 세 줄 복원(수정 창에서만 · 서버가 모르면 줄 숨김) */
+        if (typeof PhotoBundles !== "undefined") PhotoBundles.mountRow(c, _recruitEditId);
         /* 🧪 085 리뷰어 미노출 복원 */
         {
           const _rh = document.getElementById("rf_reviewer_hidden");
@@ -4810,6 +4876,9 @@ async function openRecruitModal(id, prefill, woOrderId) {
         window._rfBookingSpec = (json && json.bookingSpec && typeof json.bookingSpec === "object") ? json.bookingSpec : null;
         window._rfReceiptSpec = (json && json.receiptSpec && typeof json.receiptSpec === "object") ? json.receiptSpec : null;   // ★ 결정 438 — 영수증 공고 수정: 연결 오더 계약의 보기 전용 매장 안내(없으면 카드가 「불러오지 못했습니다」)
         { const _wk = document.getElementById("rf_work_kind"); if (_wk) _wk.value = (c.work_kind === "blog") ? "blog" : (c.work_kind || ""); _rfApplyWorkKindUi(); }
+        { const _mg = document.getElementById("rf_min_blog_grade"); if (_mg) { _rfFillBlogGradeSelect(); _mg.value = BLOG_GRADES.indexOf(c.min_blog_grade) >= 0 ? c.min_blog_grade : ""; } }   // ★ 결정 508: 최소 블로그 등급(관리자 상세만 준다)
+        rfBfbFill(Array.isArray(c.blog_fast_bonus) ? c.blog_fast_bonus : []);   // ★ 결정 512: 빠른 포스팅 추가금 구간표(관리자 상세만 준다)
+        rfBgFill(c.blog_guide);   // ★ 결정 522: 블로그 가이드(관리자 상세만 준다 · 없으면 꺼짐)
         /* 💸 086 이체 설정 복원 — 저장값 없으면 [자동] 버튼이 선택된다 */
         _rfPickTransferBank(c.transfer_bank || "");
         setV("rf_transfer_memo", c.transfer_memo || "");
@@ -5898,6 +5967,8 @@ async function openCampControl(campId, title) {
         <span id="ccStats" style="display:none;font-size:.74rem;color:#4B5563;font-weight:700"></span>
         <button id="ccModeBtn" style="font-size:.72rem;font-weight:800;background:#fff;color:#4B5563;border:1px solid #D1D5DB;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap"></button>
         <button id="ccMoBtn" title="카톡으로 모집한 외부 리뷰어의 구매양식을 대신 제출합니다" style="font-size:.72rem;font-weight:800;background:#E6FAF6;color:#0F766E;border:1px solid #9EE6D8;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap">🧾 외부모집 수동제출</button>
+        <button id="ccLinkBtn" title="리뷰어가 이 공고에 신청하는 주소를 복사합니다 — 오픈채팅에 붙여넣기" style="font-size:.72rem;font-weight:800;background:#fff;color:#4B5563;border:1px solid #D1D5DB;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap">신청 링크 복사</button>
+        <button id="ccNoticeBtn" title="블로그체험단 모집 글(제공·인원·진행 순서·신청 링크)을 복사합니다" style="display:none;font-size:.72rem;font-weight:800;background:#fff;color:#4B5563;border:1px solid #D1D5DB;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap">모집 안내문 복사</button>
         <button onclick="document.getElementById('campControlOvl').remove()" style="background:none;border:none;font-size:1.1rem;cursor:pointer;color:#9CA3AF"><i class="fas fa-times"></i></button>
       </div>
       <div class="tltabs" id="ccLogTabs"></div>
@@ -5917,6 +5988,14 @@ async function openCampControl(campId, title) {
     const _moReady = !!(window.CampCards && CampCards.openManualOrder && window.ManualOrder);
     _moBtn.style.display = _moReady ? "" : "none";
     _moBtn.onclick = () => CampCards.openManualOrder(campId);
+  }
+  // ★ 결정 508 — [신청 링크 복사] · [모집 안내문 복사](블로그 공고만). 오버레이는 재사용되므로 공고가 바뀔 때마다 표시·핸들러를 다시 건다.
+  const _lkBtn = document.getElementById("ccLinkBtn");
+  if (_lkBtn) _lkBtn.onclick = () => campCopyApplyLink(campId);
+  const _ntBtn = document.getElementById("ccNoticeBtn");
+  if (_ntBtn) {
+    _ntBtn.style.display = ((window._recruitCardRows || {})[campId] || {}).work_kind === "blog" ? "" : "none";
+    _ntBtn.onclick = () => campCopyRecruitNotice(campId);
   }
   const modeBtn = document.getElementById("ccModeBtn");
   if (modeBtn) modeBtn.onclick = () => _ccSetMode(_ccMode === "log" ? "manage" : "log");
@@ -6114,36 +6193,265 @@ function _ccLogAfterGrow() {
   if (body.scrollHeight <= body.clientHeight + 8) setTimeout(_ccLogMore, 0);
 }
 
+/* ═══ 📋 결정 508 — 신청 링크 · 모집 안내문 복사 + 블덱스 등급 도구 ═══
+   ★ 블덱스(blogdex.space)·슈퍼멤버스(supermembers.co.kr)는 **링크로 새 창만 연다** — 화면도 서버도 그 사이트를 호출·수집하지 않는다
+     (약관·허락 없음). 등급은 직원이 블덱스 화면의 「자체 지수」를 보고 고른 값을 기록할 뿐이다.
+   ★ BLOG_GRADES = 서버 utils/blogGrade.GRADES 의 사본(블덱스 공식 순서 · 낮음→높음). 회귀가드(blogGradeUtils.test.js)가 글자 그대로 대조한다. */
+const BLOG_GRADES = ["일반", "준최1", "준최2", "준최3", "준최4", "준최5", "준최6", "준최7", "최적1", "최적2", "최적3", "최적1+", "최적2+", "최적3+", "최적4+"];
+/** 기록 등급이 최소 등급보다 낮은가. 기록이 없거나(미확인) 기준이 없거나 모르는 값이면 false — 등급 미확인은 막지 않는다. 서버 utils/blogGrade.isBelow 와 같은 판정. */
+function _blogGradeIsBelow(grade, min) {
+  const a = BLOG_GRADES.indexOf(grade), b = BLOG_GRADES.indexOf(min);
+  return a >= 0 && b >= 0 && a < b;
+}
+const _BQ_BLOGDEX = "https://blogdex.space";
+const _BQ_SUPERMEMBERS_URL = "https://www.supermembers.co.kr/rank";
+/** [블덱스에서 보기] 주소 — 아이디가 있으면 그 블로그 상세, 없으면 조회 첫 화면 */
+function _bqBlogdexUrl(blogId) {
+  const id = String(blogId || "").trim();
+  return id ? `${_BQ_BLOGDEX}/blog/${encodeURIComponent(id)}` : `${_BQ_BLOGDEX}/lookup`;
+}
+function _bqOpenWindow(url) { try { window.open(url, "_blank", "noopener"); } catch (_) { /* 팝업 차단 — 아무 일도 안 일어나는 것이 정직하다 */ } }
+/** 클립보드 복사 — workdesk 의 `_copyText`(있으면 그것) → navigator.clipboard → 임시 입력칸 순. 성공 여부를 돌려준다. */
+async function _bgCopy(text) {
+  try { if (typeof _copyText === "function") return !!(await _copyText(text)); } catch (_) { /* 다음 방법 */ }
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (_) { /* 다음 방법 */ }
+  try {
+    const ta = document.createElement("textarea"); ta.value = text; ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+    document.body.appendChild(ta); ta.select(); const done = document.execCommand("copy"); ta.remove(); return !!done;
+  } catch (_) { return false; }
+}
+/** 리뷰어가 쓰는 공고 주소 형식 그대로(search-app 의 returnCamp 복귀·카드 제목 링크와 같다: `/campaign.html?id=<id>`) */
+function _campApplyLink(id) { return location.origin + "/campaign.html?id=" + encodeURIComponent(id); }
+async function campCopyApplyLink(id) {
+  const url = _campApplyLink(id);
+  if (await _bgCopy(url)) showToast("신청 링크를 복사했어요 — 오픈채팅에 붙여넣으세요", "success");
+  else showToast("복사하지 못했어요. 직접 복사해 주세요: " + url, "error");
+}
+/* ═══ 결정 512 — 블로그 「빠른 포스팅 추가금」 구간표 입력 ═══
+   공고에 [{withinDays:3, amount:20000}, {withinDays:5, amount:10000}] 처럼 여러 단계를 둔다(블로그 공고에서만 보인다 · 비우면 추가금 없음).
+   ★ 검증 사본 — 서버 utils/blogFastBonus.normalizeBlogFastBonus 와 같은 규칙·같은 문장(일수 1~30 정수·앞 단계보다 큼·금액 0~200000 정수·최대 3차).
+     회귀가드(blogFastBonusFront.test.js)가 이 함수와 서버를 전 조합 대조한다 — 사본을 따로 고치지 않는다. 서버가 최종 방어(쓰기 전 400). */
+const RF_BFB_MAX_TIERS = 3, RF_BFB_MIN_DAYS = 1, RF_BFB_MAX_DAYS = 30, RF_BFB_MAX_AMOUNT = 200000;
+function _rfBfbInt(v) {
+  if (typeof v === "number") return Number.isInteger(v) ? v : NaN;
+  if (typeof v === "string" && /^\d{1,9}$/.test(v.trim())) return Number(v.trim());
+  return NaN;
+}
+/** @returns {{ok:true, tiers:Array}|{ok:false, error:string}} */
+function _rfBfbNormalize(raw) {
+  if (!Array.isArray(raw)) return { ok: false, error: "빠른 포스팅 추가금 구간표를 읽지 못했어요. 구간을 다시 입력해 주세요." };
+  if (raw.length > RF_BFB_MAX_TIERS) return { ok: false, error: "빠른 포스팅 추가금은 최대 " + RF_BFB_MAX_TIERS + "차까지 둘 수 있어요." };
+  const tiers = [];
+  for (let i = 0; i < raw.length; i++) {
+    const r = raw[i];
+    if (!r || typeof r !== "object" || Array.isArray(r)) return { ok: false, error: (i + 1) + "차 구간을 읽지 못했어요. 일수와 금액을 다시 입력해 주세요." };
+    const days = _rfBfbInt(r.withinDays), amount = _rfBfbInt(r.amount);
+    if (!Number.isInteger(days) || days < RF_BFB_MIN_DAYS || days > RF_BFB_MAX_DAYS) return { ok: false, error: (i + 1) + "차 일수는 " + RF_BFB_MIN_DAYS + "~" + RF_BFB_MAX_DAYS + " 사이의 정수로 적어 주세요." };
+    if (!Number.isInteger(amount) || amount < 0 || amount > RF_BFB_MAX_AMOUNT) return { ok: false, error: (i + 1) + "차 금액은 0~" + RF_BFB_MAX_AMOUNT.toLocaleString("ko-KR") + "원 사이의 정수로 적어 주세요." };
+    if (tiers.length && days <= tiers[tiers.length - 1].withinDays) return { ok: false, error: (i + 1) + "차 일수는 앞 차보다 커야 해요(" + tiers[tiers.length - 1].withinDays + "일보다 큰 값)." };
+    tiers.push({ withinDays: days, amount });
+  }
+  return { ok: true, tiers };
+}
+function rfBfbAdd(d) {
+  const wrap = document.getElementById("rf_bfb_rows");
+  if (!wrap) return;
+  if (wrap.children.length >= RF_BFB_MAX_TIERS) { const e = document.getElementById("rf_bfb_err"); if (e) e.textContent = "빠른 포스팅 추가금은 최대 " + RF_BFB_MAX_TIERS + "차까지 둘 수 있어요."; return; }
+  const row = document.createElement("div");
+  row.className = "rf-bfb-row";
+  row.innerHTML = '<b class="rf-bfb-no"></b><span>구매 다음 날부터</span>'
+    + '<input type="number" class="rform-input rf-bfb-days" min="1" max="30" step="1" placeholder="3" aria-label="며칠 안에" oninput="rfBfbTouch()">'
+    + '<span>일 안에 포스팅하면 +</span>'
+    + '<input type="number" class="rform-input rf-bfb-amt" min="0" max="200000" step="100" placeholder="20000" aria-label="추가금(원)" oninput="rfBfbTouch()">'
+    + '<span>원</span>'
+    + '<button type="button" title="이 단계 지우기" aria-label="이 단계 지우기" onclick="rfBfbRemove(this)">✕</button>';
+  if (d && d.withinDays != null) row.querySelector(".rf-bfb-days").value = d.withinDays;
+  if (d && d.amount != null) row.querySelector(".rf-bfb-amt").value = d.amount;
+  wrap.appendChild(row);
+  rfBfbTouch();
+}
+/* ═══ 결정 522 — 블로그 가이드 입력 칸(공고 발행·수정 창) ═══
+   · 「쓴다」를 끄면 {} 를 보낸다(서버가 가이드 없음으로 비움 → 점검·보류 없음). 켜면 칸 값을 그대로 보낸다 — 틀린 값 판정은 서버(utils/blogGuide)가 한 곳에서 한다.
+   · 화면은 숫자 범위만 먼저 거른다(네트워크 전 안내). 사진·글자 수를 비워 두면 서버 기본값(10장 · 1,000자)이 채워진다. */
+function rfBgToggle() { const on = !!document.getElementById("rf_bg_on")?.checked; const f = document.getElementById("rf_bg_fields"); if (f) f.hidden = !on; rfBgTouch(); }
+function rfBgFill(g) {
+  const on = document.getElementById("rf_bg_on"); if (!on) return;
+  const o = (g && typeof g === "object" && !Array.isArray(g)) ? g : null;
+  on.checked = !!o && Object.keys(o).length > 0;
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v == null ? "" : v; };
+  const chk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = v === true; };
+  set("rf_bg_main", o && o.mainKeyword); set("rf_bg_subs", o && Array.isArray(o.subKeywords) ? o.subKeywords.join(", ") : "");
+  set("rf_bg_photos", o && o.minPhotos); set("rf_bg_chars", o && o.minChars); set("rf_bg_memo", o && o.memo);
+  chk("rf_bg_video", o && o.requireVideo); chk("rf_bg_link", o && o.requirePurchaseLink); chk("rf_bg_ad", o && o.requireAdMark);
+  rfBgToggle();
+}
+/** @returns {{ok:true, guide:object|null}|{ok:false, error:string}} guide null = 이 화면에 입력 칸이 없다(미전송) */
+function rfBgRead() {
+  const on = document.getElementById("rf_bg_on");
+  if (!on) return { ok: true, guide: null };
+  if (!on.checked) return { ok: true, guide: {} };
+  const v = id => (document.getElementById(id)?.value ?? "");
+  const num = (id, max, label) => { const s = String(v(id)).trim(); if (s === "") return { ok: true, value: "" }; const n = Number(s); if (!Number.isInteger(n) || n < 0 || n > max) return { ok: false, error: label + "는 0~" + max.toLocaleString("ko-KR") + " 사이 정수로 입력해주세요." }; return { ok: true, value: n }; };
+  const p = num("rf_bg_photos", 100, "사진 수"); if (!p.ok) return p;
+  const c = num("rf_bg_chars", 20000, "글자 수"); if (!c.ok) return c;
+  const subs = String(v("rf_bg_subs")).split(/[,\n]/).map(x => x.trim()).filter(Boolean);
+  if (subs.length > 10) return { ok: false, error: "서브 키워드는 최대 10개까지 입력할 수 있어요." };
+  if (String(v("rf_bg_main")).trim().length > 40) return { ok: false, error: "메인 키워드는 40자까지 입력할 수 있어요." };
+  if (subs.some(x => Array.from(x).length > 30)) return { ok: false, error: "서브 키워드는 하나당 30자까지 입력할 수 있어요." };
+  return { ok: true, guide: { mainKeyword: String(v("rf_bg_main")).trim(), subKeywords: subs, minPhotos: p.value, minChars: c.value,
+    requireVideo: !!document.getElementById("rf_bg_video")?.checked, requirePurchaseLink: !!document.getElementById("rf_bg_link")?.checked, requireAdMark: !!document.getElementById("rf_bg_ad")?.checked, memo: String(v("rf_bg_memo")).trim() } };
+}
+function rfBgTouch() { const e = document.getElementById("rf_bg_err"); if (!e) return; const r = rfBgRead(); e.textContent = r.ok ? "" : r.error; }
+
+/** 각 줄 왼쪽 「1차·2차·3차」 — 추가·삭제 뒤 위에서부터 다시 매긴다 */
+function _rfBfbNumber() {
+  document.querySelectorAll("#rf_bfb_rows .rf-bfb-row .rf-bfb-no").forEach((b, i) => { b.textContent = (i + 1) + "차"; });
+}
+function rfBfbRemove(btn) { if (btn && btn.parentNode) btn.parentNode.remove(); rfBfbTouch(); }
+function rfBfbFill(tiers) {
+  const wrap = document.getElementById("rf_bfb_rows");
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  (Array.isArray(tiers) ? tiers : []).forEach(t => rfBfbAdd(t));
+  rfBfbTouch();
+}
+/** 입력 줄 → 구간표. 일수·금액을 둘 다 비운 줄은 건너뛴다(빈 줄) · 하나만 채웠으면 오류. @returns {{ok:true,tiers}|{ok:false,error}} */
+function rfBfbRead() {
+  const wrap = document.getElementById("rf_bfb_rows");
+  if (!wrap) return { ok: true, tiers: null };   // 이 화면에 입력 칸이 없다 = 미전송(서버 유지)
+  const raw = [];
+  wrap.querySelectorAll(".rf-bfb-row").forEach(r => {
+    const d = r.querySelector(".rf-bfb-days").value, a = r.querySelector(".rf-bfb-amt").value;
+    if (String(d).trim() === "" && String(a).trim() === "") return;
+    raw.push({ withinDays: d, amount: a });
+  });
+  return _rfBfbNormalize(raw);
+}
+function rfBfbTouch() {
+  const e = document.getElementById("rf_bfb_err");
+  if (!e) return;
+  const r = rfBfbRead();
+  e.textContent = r.ok ? "" : r.error;
+  const add = document.getElementById("rf_bfb_add");
+  const n = document.querySelectorAll("#rf_bfb_rows .rf-bfb-row").length;
+  if (add) add.disabled = n >= RF_BFB_MAX_TIERS;
+  _rfBfbNumber();
+}
+
+/** 결정 512 — 구간표 한 줄 문장(서버 utils/blogFastBonus.tierSummaryKo·noticeLineKo 의 화면 사본 · 가드가 전 조합 대조). 구간이 없거나 못 읽으면 빈 글자. */
+function _rfBfbNoticeLine(tiers) {
+  const r = _rfBfbNormalize(Array.isArray(tiers) ? tiers : []);
+  if (!r.ok || !r.tiers.length) return "";
+  const parts = r.tiers.map((t, i) => (i === 0
+    ? "구매 다음 날부터 " + t.withinDays + "일 안에 포스팅하면 +" + t.amount.toLocaleString("ko-KR") + "원"
+    : t.withinDays + "일 안이면 +" + t.amount.toLocaleString("ko-KR") + "원"));
+  return "빠른 포스팅 추가금: " + parts.join(", ") + " (원고료와 함께 한 번에 입금)";
+}
+/** 모집 안내문 — 공고 값으로만 만든다(없는 값은 줄을 뺀다 · 이모지 없음). 원고료 = 공고의 리뷰비(review_fee) 칸. */
+function _campRecruitNoticeText(c, url) {
+  c = c || {};
+  const fee = Number(c.review_fee) || 0;
+  const total = Number(c.display_recruit_total) || Number(c.recruit_total) || 0;
+  const min = BLOG_GRADES.indexOf(c.min_blog_grade) >= 0 ? c.min_blog_grade : "";
+  const title = String(c.title || "").trim();
+  const L = [];
+  if (title) L.push(title, "");
+  L.push(fee > 0 ? `제공: 상품값 환급 + 원고료 ${fee.toLocaleString("ko-KR")}원` : "제공: 상품값 환급");
+  { /* ★ 결정 512 — 빠른 포스팅 추가금 구간표가 있으면 한 줄(없으면 줄을 빼 종전 글 그대로) · 문장 = 서버 utils/blogFastBonus.noticeLineKo 와 같다(가드가 대조) */
+    const _bfn = _rfBfbNoticeLine(c.blog_fast_bonus);
+    if (_bfn) L.push(_bfn); }
+  if (total > 0) L.push(`모집 인원: ${total}명`);
+  L.push("", "진행 순서",
+    "1. 아래 링크에서 블로그 주소로 신청합니다.",
+    "2. 선정되면 안내를 드립니다.",
+    "3. 정해진 날에 제품을 구매합니다.",
+    "4. 구매평과 블로그 포스팅을 올립니다.",
+    fee > 0 ? "5. 상품값과 원고료를 입금해 드립니다." : "5. 상품값을 입금해 드립니다.");
+  if (min) L.push("", `선정 기준: 블로그 등급 ${min} 이상 (블덱스 기준)`);
+  L.push("", "신청 링크", url);
+  return L.join("\n");
+}
+async function campCopyRecruitNotice(id) {
+  let c = (window._recruitCardRows || {})[id] || null;
+  if (!c) {   // 목록 캐시가 없으면(직접 열기) 공고 상세를 읽는다 — 빈 안내문을 복사하지 않는다
+    try {
+      const res = await fetch(_campApi("/" + encodeURIComponent(id)), { headers: _getAuthHeaders() });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok || !j.data) throw new Error(j.error || "HTTP " + res.status);
+      c = j.data;
+    } catch (e) { showToast(_irFail("공고 정보를 읽지 못했습니다", e), "error"); return; }
+  }
+  if (c.work_kind !== "blog") { showToast("블로그체험단 공고에서만 모집 안내문을 만들 수 있어요", "warning"); return; }
+  if (await _bgCopy(_campRecruitNoticeText(c, _campApplyLink(id)))) showToast("모집 안내문을 복사했어요 — 오픈채팅에 붙여넣으세요", "success");
+  else showToast("복사하지 못했어요 — 잠시 뒤 다시 눌러 주세요", "error");
+}
+
 /* ═══ 📝 127 블로그 승인제 — 관제 승인 대기 큐 ═══
    블로그 공고의 신청(blog_pending)을 목록으로 보여주고 그 자리에서 [승인]/[반려]한다.
    ★ 블로그 링크는 https 검증 후에만 <a> 로(신뢰 베이스 재구성 규율) · onclick 은 인덱스만.
-   ★ 반려 사유는 브라우저 prompt 금지(레포 규율) — 행 안 인라인 입력칸으로 받는다. */
+   ★ 반려 사유는 브라우저 prompt 금지(레포 규율) — 행 안 인라인 입력칸으로 받는다.
+   ★ 결정 508: 줄마다 블로그 아이디 · [블덱스에서 보기] · [슈퍼멤버스 순위] · 등급 기록, 공고 최소 등급 미달 표시·[등급 미달로 반려].
+     미달이어도 [승인]은 막지 않는다(확인창 후 허용) · 등급 미확인도 막지 않는다. */
 let _bqRows = [];          // 대기 행(원본 순서 보존 — onclick 인덱스의 근거)
+let _bqAll = [];           // ★ 결정 509 — 이 공고의 신청 전체(「그날 이미 N명」 셈 재료)
+const _bqDateVals = {};    // ★ 결정 509 — 줄(신청 번호)별로 고른 구매 날짜(등급 저장 등으로 줄이 다시 그려져도 입력을 지키지 않는다)
 let _bqCampId = null;
-function _campBlogQueue(rows, campId) {
-  _bqRows = (rows || []).filter(r => r.status === "blog_pending")
-    .sort((a, b) => new Date(a.applied_at) - new Date(b.applied_at));   // 오래 기다린 신청 먼저
-  _bqCampId = campId;
-  if (!_bqRows.length) return "";
-  const escT = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const fmtT = iso => iso ? new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
-  const body = _bqRows.map((r, i) => {
-    const url = String(r.blog_url || "").trim();
-    const safeUrl = /^https?:\/\/[^\s"'<>]+$/i.test(url) ? url : "";
-    const link = safeUrl
-      ? `<a href="${escT(safeUrl)}" target="_blank" rel="noopener" style="color:#0066cc;word-break:break-all;font-size:.74rem">${escT(safeUrl)}</a>`
-      : `<span style="color:#9CA3AF;font-size:.72rem">블로그 주소 없음</span>`;
-    return `<div style="padding:9px 4px;border-bottom:1px solid #F3F4F6;font-size:.8rem" data-bq="${i}">
+let _bqMin = "";           // 이 공고의 최소 블로그 등급('' = 기준 없음)
+function _bqEsc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function _bqFmtT(iso) { return iso ? new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : ""; }
+/** 등급 기록 시각(KST) — 「12/17 17:30」 */
+function _bqFmtGradeT(iso) {
+  const ms = Date.parse(iso); if (!isFinite(ms)) return "";
+  const d = new Date(ms + 9 * 3600 * 1000), p2 = n => String(n).padStart(2, "0");
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
+}
+function _bqRowHtml(r, i) {
+  const url = String(r.blog_url || "").trim();
+  const safeUrl = /^https?:\/\/[^\s"'<>]+$/i.test(url) ? url : "";
+  const link = safeUrl
+    ? `<a href="${_bqEsc(safeUrl)}" target="_blank" rel="noopener" style="color:#0066cc;word-break:break-all;font-size:.74rem">${_bqEsc(safeUrl)}</a>`
+    : `<span style="color:#9CA3AF;font-size:.72rem">블로그 주소 없음</span>`;
+  const hasId = !!r.blog_id;
+  const grade = BLOG_GRADES.indexOf(r.blog_grade) >= 0 ? r.blog_grade : "";
+  const below = _blogGradeIsBelow(grade, _bqMin);
+  const btn = "font-size:.68rem;font-weight:700;background:#fff;color:#374151;border:1px solid #D1D5DB;border-radius:6px;padding:3px 8px;cursor:pointer;white-space:nowrap";
+  const opts = `<option value="">등급 선택</option>` + BLOG_GRADES.map(g => `<option value="${_bqEsc(g)}"${g === grade ? " selected" : ""}>${_bqEsc(g)}</option>`).join("");
+  const record = grade
+    ? `<span style="font-size:.7rem;color:#374151">기록 <b>${_bqEsc(grade)}</b> · ${_bqFmtGradeT(r.blog_grade_checked_at)}${r.blog_grade_checked_by ? " · " + _bqEsc(r.blog_grade_checked_by) : ""}</span>`
+    : `<span style="font-size:.7rem;font-weight:700;color:#B45309">등급 미확인</span>`;
+  const gradeLine = hasId
+    ? `<div style="margin-top:5px;display:flex;align-items:center;flex-wrap:wrap;gap:6px">
+        <select id="bqGrade_${i}" aria-label="블덱스 등급" style="font-size:.72rem;border:1px solid #D1D5DB;border-radius:6px;padding:3px 6px">${opts}</select>
+        <button type="button" onclick="campBlogGradeSave(${i})" style="${btn}">등급 저장</button>
+        ${record}
+      </div>`
+    : `<div style="margin-top:5px;font-size:.7rem;color:#B45309">블로그 아이디를 읽지 못했어요 — 등급 기록은 할 수 없고, 승인·반려는 그대로 할 수 있어요. 블덱스 조회창에서 직접 찾아 보세요.</div>`;
+  const lowBox = below
+    ? `<div style="margin-top:6px;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 8px;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px">
+        <span style="font-size:.72rem;font-weight:800;color:#B91C1C">등급 미달 — 기록 ${_bqEsc(grade)} · 이번 최소 ${_bqEsc(_bqMin)}</span>
+        <button type="button" onclick="campBlogRejectLow(${i})" style="font-size:.7rem;font-weight:800;background:#DC2626;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer;white-space:nowrap">등급 미달로 반려</button>
+      </div>`
+    : "";
+  return `<div id="bqRow_${i}" data-bq="${i}" style="padding:9px 4px;border-bottom:1px solid #F3F4F6;font-size:.8rem${below ? ";background:#FFF7F7" : ""}">
       <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
-        <b style="min-width:64px">${escT(r.applicant_name)}</b>
+        <b style="min-width:64px">${_bqEsc(r.applicant_name)}</b>
         <span style="color:#9CA3AF;font-size:.7rem">***${String(r.phone8 || "").replace(/\D/g, "").slice(-4)}</span>
-        <span style="margin-left:auto;color:#9CA3AF;font-size:.68rem">신청 ${fmtT(r.applied_at)}</span>
+        <span style="margin-left:auto;color:#9CA3AF;font-size:.68rem">신청 ${_bqFmtT(r.applied_at)}</span>
         <span style="display:inline-flex;gap:6px;flex-shrink:0">
           <button onclick="campBlogApprove(${i})" style="font-size:.7rem;font-weight:800;background:#D1FAE5;color:#065F46;border:1px solid #86EFAC;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">✓ 승인</button>
           <button onclick="campBlogRejectOpen(${i})" style="font-size:.7rem;font-weight:800;background:#FEF2F2;color:#DC2626;border:1px solid #FECACA;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">✕ 반려</button>
         </span>
       </div>
       <div style="margin-top:4px">📝 ${link}</div>
+      ${_bpdQueueDateRow(r, i)}
+      <div style="margin-top:5px;display:flex;align-items:center;flex-wrap:wrap;gap:6px">
+        <span style="font-size:.72rem;color:#4B5563">블로그 아이디 ${hasId ? `<b>${_bqEsc(r.blog_id)}</b>` : `<span style="color:#9CA3AF">읽지 못함</span>`}</span>
+        <button type="button" onclick="campBlogdexOpen(${i})" style="${btn}">블덱스에서 보기</button>
+        <button type="button" onclick="campSuperMembersOpen(${i})" style="${btn}" title="아이디를 복사하고 순위 조회 화면을 엽니다 — 검색칸에 붙여넣으세요">슈퍼멤버스 순위</button>
+      </div>
+      ${gradeLine}
+      ${lowBox}
       <div id="bqRejectBox_${i}" style="display:none;margin-top:7px;padding:8px;background:#FFF7ED;border:1px solid #FED7AA;border-radius:8px">
         <textarea id="bqReason_${i}" rows="2" placeholder="반려 사유 (리뷰어에게 그대로 전달됩니다)" style="width:100%;box-sizing:border-box;font-size:.76rem;border:1px solid #E5E7EB;border-radius:6px;padding:6px"></textarea>
         <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px">
@@ -6152,24 +6460,77 @@ function _campBlogQueue(rows, campId) {
         </div>
       </div>
     </div>`;
-  }).join("");
-  return `<div style="margin:2px 0 12px;border:1px solid #C4B5FD;border-radius:10px;padding:10px 12px;background:#FAF5FF">
-    <div style="font-size:.76rem;font-weight:800;color:#6D28D9;margin-bottom:4px">📝 블로그 참여 신청 — 승인 대기 ${_bqRows.length}건</div>
-    <div style="font-size:.68rem;color:#6B7280;margin-bottom:4px">블로그를 확인하고 승인하면 그 블로거가 <b>24시간 안에</b> 구매를 진행합니다. 승인한 사람만 모집 인원에 계수됩니다.</div>
+}
+function _campBlogQueue(rows, campId, minGrade) {
+  _bqRows = (rows || []).filter(r => r.status === "blog_pending")
+    .sort((a, b) => new Date(a.applied_at) - new Date(b.applied_at));   // 오래 기다린 신청 먼저
+  _bqCampId = campId;
+  _bqAll = Array.isArray(rows) ? rows : [];
+  _bqMin = BLOG_GRADES.indexOf(minGrade) >= 0 ? minGrade : "";
+  if (!_bqRows.length) return "";
+  const body = _bqRows.map((r, i) => _bqRowHtml(r, i)).join("");
+  return `<div id="bqWrap" style="margin:2px 0 12px;border:1px solid #C4B5FD;border-radius:10px;padding:10px 12px;background:#FAF5FF">
+    <div style="font-size:.76rem;font-weight:800;color:#6D28D9;margin-bottom:4px">📝 블로그 참여 신청 — 승인 대기 ${_bqRows.length}건${_bqMin ? ` <span style="margin-left:6px;font-size:.68rem;background:#EDE9FE;border-radius:6px;padding:2px 7px"><b>최소 등급 ${_bqEsc(_bqMin)}</b></span>` : ""}</div>
+    <div style="font-size:.68rem;color:#6B7280;margin-bottom:4px">블로그를 확인하고 승인할 때 <b>구매 날짜</b>를 정해 주세요. 그 날 밤 12시까지 구매양식을 내야 하고, 그 전에는 구매양식이 열리지 않습니다. 승인한 사람만 모집 인원에 계수됩니다.</div>
+    <div style="font-size:.68rem;color:#6B7280;margin-bottom:4px">등급은 블덱스 화면의 「자체 지수」(네이버 공식 지수가 아닙니다)를 보고 골라 기록해 주세요.</div>
     ${body}
   </div>`;
 }
-async function campBlogApprove(idx) {
-  const r = _bqRows[idx]; if (!r || !_bqCampId) return;
-  if (!confirm(`${r.applicant_name} 님의 블로그 참여를 승인할까요?\n승인하면 24시간 안에 구매를 진행해야 하고, 모집 인원에 즉시 계수됩니다.`)) return;
+function campBlogdexOpen(idx) {
+  const r = _bqRows[idx]; if (!r) return;
+  _bqOpenWindow(_bqBlogdexUrl(r.blog_id));
+}
+/** 슈퍼멤버스는 주소로 바로 열 수 없다 — 순위 조회 화면을 열고, 붙여넣을 아이디를 복사해 둔다(열기가 먼저: 팝업 차단 회피) */
+async function campSuperMembersOpen(idx) {
+  const r = _bqRows[idx]; if (!r) return;
+  _bqOpenWindow(_BQ_SUPERMEMBERS_URL);
+  if (!r.blog_id) return;
+  if (await _bgCopy(r.blog_id)) showToast(`블로그 아이디 ${r.blog_id} 를 복사했어요 — 슈퍼멤버스 검색칸에 붙여넣으세요`, "success");
+}
+async function campBlogGradeSave(idx) {
+  const r = _bqRows[idx]; if (!r || !_bqCampId || !r.blog_id) return;
+  const sel = document.getElementById("bqGrade_" + idx);
+  const grade = sel ? String(sel.value || "") : "";
+  if (BLOG_GRADES.indexOf(grade) < 0) { showToast("저장할 등급을 선택해 주세요", "warning"); return; }
   try {
-    const res = await fetch(_campApi(`/${encodeURIComponent(_bqCampId)}/blog-approve`), {
+    const res = await fetch(_campApi(`/${encodeURIComponent(_bqCampId)}/blog-grade`), {
       method: "POST", headers: { "Content-Type": "application/json", ..._getAuthHeaders() },
-      body: JSON.stringify({ applicationId: r.id }),
+      body: JSON.stringify({ applicationId: r.id, grade }),   // 아이디는 보내지 않는다 — 서버가 그 신청의 블로그 주소에서 읽는다
     });
     const j = await res.json().catch(() => ({}));
     if (!res.ok || !j.ok) throw new Error(j.error || "HTTP " + res.status);
-    showToast("승인했습니다 — 블로거에게 안내가 전송됐어요", "success");
+    // 같은 블로그 아이디의 줄은 모두 새 기록으로 제자리 갱신(창 전체를 다시 읽지 않는다 — 다른 줄에 고른 값·입력 중인 사유 보존)
+    _bqRows.forEach((x, k) => {
+      if (!x.blog_id || x.blog_id !== r.blog_id) return;
+      x.blog_grade = j.grade || grade; x.blog_grade_checked_at = j.checked_at || null; x.blog_grade_checked_by = j.checked_by || "";
+      const el = document.getElementById("bqRow_" + k);
+      if (el) el.outerHTML = _bqRowHtml(x, k);
+    });
+    showToast(`${r.blog_id} 등급을 ${j.grade || grade} 로 기록했어요`, "success");
+  } catch (e) { showToast(_irFail("등급 저장 실패", e), "error"); }
+}
+async function campBlogApprove(idx) {
+  const r = _bqRows[idx]; if (!r || !_bqCampId) return;
+  // ★ 결정 509 — 승인할 때 구매 날짜를 정한다(필수). 날짜 없이는 승인하지 않는다(서버는 옛 화면 호환으로 날짜 없는 24시간 승인을 받지만, 이 화면은 보내지 않는다).
+  const inp = document.getElementById("bqDate_" + idx);
+  const chk = _bpdCheck(inp ? inp.value : "", Date.now());
+  if (!chk.ok) { showToast(chk.reason === "none" ? "구매 날짜를 정해 주세요 — 그 날 밤 12시까지 구매양식을 내야 합니다" : chk.error, "warning"); return; }
+  const ko = _bpdKo(chk.date), nSame = _bpdCountOn(_bqAll, chk.date, Date.now());
+  const tail = `구매 날짜 ${ko} — 그날 밤 12시까지 구매양식을 내야 하고, 모집 인원에 지금 바로 계수됩니다.` + (nSame ? `\n(그날 이미 ${nSame}명이 배정돼 있어요)` : "");
+  // 미달이어도 막지 않는다 — 확인창 후 허용. 등급 미확인·기준 없음은 종전 확인창 그대로(날짜 문구만 더한다).
+  const msg = _blogGradeIsBelow(r.blog_grade, _bqMin)
+    ? `최소 등급(${_bqMin})에 못 미칩니다. 그래도 승인할까요?\n\n${r.applicant_name} 님 · 기록된 등급 ${r.blog_grade}\n${tail}`
+    : `${r.applicant_name} 님의 블로그 참여를 승인할까요?\n${tail}`;
+  if (!confirm(msg)) return;
+  try {
+    const res = await fetch(_campApi(`/${encodeURIComponent(_bqCampId)}/blog-approve`), {
+      method: "POST", headers: { "Content-Type": "application/json", ..._getAuthHeaders() },
+      body: JSON.stringify({ applicationId: r.id, purchaseDate: chk.date }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || !j.ok) throw new Error(j.error || "HTTP " + res.status);
+    delete _bqDateVals[r.id];
+    _bpdAckToast(j.already ? "already" : "approve", chk.date, j.purchaseDate);
     await _loadCampControl(_bqCampId);
     if (typeof loadRecruitList === "function") loadRecruitList();   // 카드 배지 갱신
   } catch (e) { showToast(_irFail("승인 실패", e), "error"); }
@@ -6178,10 +6539,8 @@ function campBlogRejectOpen(idx) {
   const box = document.getElementById("bqRejectBox_" + idx);
   if (box) box.style.display = box.style.display === "none" ? "" : "none";
 }
-async function campBlogReject(idx) {
-  const r = _bqRows[idx]; if (!r || !_bqCampId) return;
-  const reason = (document.getElementById("bqReason_" + idx)?.value || "").trim();
-  if (!reason) { showToast("반려 사유를 입력해주세요 (리뷰어에게 그대로 전달됩니다)", "warning"); return; }
+/** 반려 호출 — 사유 입력 반려([반려 확정])와 등급 미달 자동 반려가 같은 기존 API 를 쓴다 */
+async function _bqPostReject(r, reason) {
   try {
     const res = await fetch(_campApi(`/${encodeURIComponent(_bqCampId)}/blog-reject`), {
       method: "POST", headers: { "Content-Type": "application/json", ..._getAuthHeaders() },
@@ -6193,6 +6552,192 @@ async function campBlogReject(idx) {
     await _loadCampControl(_bqCampId);
     if (typeof loadRecruitList === "function") loadRecruitList();
   } catch (e) { showToast(_irFail("반려 실패", e), "error"); }
+}
+async function campBlogReject(idx) {
+  const r = _bqRows[idx]; if (!r || !_bqCampId) return;
+  const reason = (document.getElementById("bqReason_" + idx)?.value || "").trim();
+  if (!reason) { showToast("반려 사유를 입력해주세요 (리뷰어에게 그대로 전달됩니다)", "warning"); return; }
+  await _bqPostReject(r, reason);
+}
+/** [등급 미달로 반려] — 확인창 1회 + 자동 사유. 미달로 보이는 줄(기록 등급 < 최소 등급)에서만 동작한다. */
+async function campBlogRejectLow(idx) {
+  const r = _bqRows[idx]; if (!r || !_bqCampId) return;
+  if (!_blogGradeIsBelow(r.blog_grade, _bqMin)) return;
+  const reason = `블로그 등급이 이번 체험단 기준(최소 ${_bqMin})에 미치지 못해 이번에는 함께하기 어렵습니다. 다음 체험단에 다시 신청해 주세요.`;
+  if (!confirm(`${r.applicant_name} 님을 등급 미달로 반려할까요?\n기록된 등급 ${r.blog_grade} · 이번 체험단 최소 ${_bqMin}\n\n리뷰어에게 이렇게 전달됩니다:\n${reason}`)) return;
+  await _bqPostReject(r, reason);
+}
+
+/* ═══ 📅 결정 509 — 승인할 때 구매 날짜 지정 · 승인 뒤 날짜 변경 · 승인 취소 (사용자 확정 2026-12-18 · migration 246) ═══
+   직원이 블로거마다 승인할 때 구매 날짜(배정일)를 정한다 — 그 날 KST 23:59:59 까지 구매양식을 내야 하고, 그 전에는 구매양식이 열리지 않는다(서버 게이트).
+   · 날짜 입력은 인라인 date 칸(브라우저 prompt 금지) · 오늘 ~ 30일 · 비워 둔 채로는 승인되지 않는다(이 화면은 날짜 없는 24시간 승인을 보내지 않는다).
+   · 「그날 이미 N명」 = 같은 날짜로 승인된 유효 홀드 + 구매양식을 낸 건(같은 날 몰림 확인용 표시 — 막지 않는다).
+   · 승인 뒤: 미제출 승인 건에 [날짜 변경](날짜가 있는 건만) · [승인 취소](사유 필수) — 서버가 받는 줄에만 보인다(제출된 건·날짜 없는 건은 서버가 거절).
+   · 응답의 purchaseDate 가 보낸 날짜와 다르면(옛 서버가 날짜를 무시하고 24시간으로 승인) 성공으로 꾸미지 않고 경고한다.
+   ★ 날짜 검증·「N월 N일(요일)」 글자(_bpdCheck·_bpdKo)는 서버 utils/blogPurchaseDate 의 사본 — 회귀가드(blogPurchaseDateUtils)가 전 조합 대조한다. */
+const BPD_MAX_DAYS = 30;
+const _BPD_DOW = "일월화수목금토";
+function _bpdTodayKst(nowMs) {
+  const d = new Date(Number(nowMs) + 9 * 3600 * 1000), p2 = n => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}`;
+}
+function _bpdDayMs(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s == null ? "" : s));
+  if (!m) return NaN;
+  const y = +m[1], mo = +m[2], d = +m[3], t = Date.UTC(y, mo - 1, d), c = new Date(t);
+  return (c.getUTCFullYear() === y && c.getUTCMonth() === mo - 1 && c.getUTCDate() === d) ? t : NaN;
+}
+function _bpdMaxDate(nowMs) {
+  const d = new Date(_bpdDayMs(_bpdTodayKst(nowMs)) + BPD_MAX_DAYS * 86400000), p2 = n => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}`;
+}
+/** 「12월 20일(일)」 — 못 읽으면 빈 글자 */
+function _bpdKo(date) {
+  const t = _bpdDayMs(date); if (!isFinite(t)) return "";
+  const d = new Date(t);
+  return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일(${_BPD_DOW[d.getUTCDay()]})`;
+}
+/** 「12/20(일)」 — 줄 칩용 */
+function _bpdShort(date) {
+  const t = _bpdDayMs(date); if (!isFinite(t)) return "";
+  const d = new Date(t);
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${_BPD_DOW[d.getUTCDay()]})`;
+}
+/** 입력값 검사 — 서버 parsePurchaseDate 와 같은 규칙(빈 값은 reason 'none' = 「날짜를 정해 주세요」) */
+function _bpdCheck(value, nowMs) {
+  const bad = (reason, error) => ({ ok: false, reason, error });
+  if (value === undefined || value === null) return bad("none", "구매 날짜를 정해 주세요.");
+  if (typeof value !== "string") return bad("purchase_date_invalid", "구매 날짜를 읽지 못했어요. 날짜를 다시 골라 주세요.");
+  const s = value.trim();
+  if (!s) return bad("none", "구매 날짜를 정해 주세요.");
+  const t = _bpdDayMs(s);
+  if (!isFinite(t)) return bad("purchase_date_invalid", "구매 날짜를 읽지 못했어요. 날짜를 다시 골라 주세요.");
+  const today = _bpdDayMs(_bpdTodayKst(nowMs));
+  if (t < today) return bad("purchase_date_past", "구매 날짜는 오늘이나 앞으로의 날짜로 정해 주세요.");
+  if (t > today + BPD_MAX_DAYS * 86400000) return bad("purchase_date_far", `구매 날짜는 오늘부터 ${BPD_MAX_DAYS}일 안에서 골라 주세요.`);
+  return { ok: true, date: s };
+}
+/** 그날 이미 배정된 사람 수 — 유효 홀드(승인·미제출·기한 안) + 구매양식을 낸 건. 취소·만료·다른 날은 뺀다. */
+function _bpdCountOn(rows, date, nowMs) {
+  return (rows || []).filter(r => r && r.purchase_date === date
+    && ((r.status === "applied" && Date.parse(r.expires_at) > nowMs) || r.status === "submitted")).length;
+}
+/** 날짜 칸 아래 한 줄 — 비면 빈 글자 · 틀리면 그 이유 · 맞으면 「12월 20일(일) · 그날 이미 N명」 */
+function _bpdInfoText(value, nowMs, rows) {
+  const c = _bpdCheck(value, nowMs);
+  if (!c.ok) return c.reason === "none" ? "" : c.error;
+  const n = _bpdCountOn(rows, c.date, nowMs);
+  return `${_bpdKo(c.date)} · ` + (n ? `그날 이미 ${n}명` : "그날은 아직 아무도 없어요");
+}
+/** 승인 대기 줄의 날짜 입력 한 줄(값은 줄을 다시 그려도 유지) */
+function _bpdQueueDateRow(r, i) {
+  const now = Date.now(), v = _bqDateVals[r.id] || "";
+  const info = v ? _bpdInfoText(v, now, _bqAll) : "";
+  return `<div style="margin-top:6px;display:flex;align-items:center;flex-wrap:wrap;gap:6px">
+        <label for="bqDate_${i}" style="font-size:.72rem;font-weight:800;color:#0066cc">구매 날짜</label>
+        <input type="date" id="bqDate_${i}" min="${_bpdTodayKst(now)}" max="${_bpdMaxDate(now)}"${v ? ` value="${_bqEsc(v)}"` : ""} oninput="campBlogDateInput(${i})" onchange="campBlogDateInput(${i})" aria-label="구매 날짜" style="font-size:.74rem;border:1px solid #BFDBFE;border-radius:6px;padding:3px 6px">
+        <span id="bqDateInfo_${i}" style="font-size:.7rem;color:#6B7280">${_bqEsc(info)}</span>
+      </div>`;
+}
+function campBlogDateInput(idx) {
+  const inp = document.getElementById("bqDate_" + idx); if (!inp) return;
+  const r = _bqRows[idx], v = String(inp.value || "");
+  if (r) _bqDateVals[r.id] = v;
+  const info = document.getElementById("bqDateInfo_" + idx);
+  if (info) info.textContent = _bpdInfoText(v, Date.now(), _bqAll);
+}
+/** 서버 응답의 날짜 확인 — 보낸 날짜와 같을 때만 「안내가 전송됐다」고 말한다(옛 서버는 날짜를 무시하고 24시간으로 승인한다) */
+function _bpdAckToast(kind, want, got) {
+  if (kind === "already") { showToast(`이미 승인된 건이에요${got ? " — 구매 날짜 " + _bpdKo(got) : ""}`, "warning"); return; }
+  if (got === want) {
+    showToast(kind === "change" ? `구매 날짜를 ${_bpdKo(want)}로 바꿨어요 — 블로거에게 안내가 전송됐어요` : `승인했습니다 — ${_bpdKo(want)} 구매로 블로거에게 안내가 전송됐어요`, "success");
+  } else if (got === undefined || got === null || got === "") {
+    showToast(`${kind === "change" ? "변경은" : "승인은"} 됐지만 서버가 구매 날짜를 받지 못했어요(옛 방식 24시간으로 처리) — 줄을 확인해 주세요`, "warning");
+  } else {
+    showToast(`${kind === "change" ? "변경은" : "승인은"} 됐지만 서버가 ${_bpdKo(got)}로 기록했어요(고른 날짜 ${_bpdKo(want)}) — 줄을 확인해 주세요`, "warning");
+  }
+}
+/** 관제 줄 칩 — 승인된 줄의 구매 날짜 */
+function _bpdChip(r, nowMs) {
+  if (!r || !r.purchase_date) return "";
+  const live = (r.status === "applied" && Date.parse(r.expires_at) > nowMs) || r.status === "submitted";
+  if (!live) return "";
+  return `<span style="font-size:.66rem;font-weight:800;background:#EFF6FF;color:#0066cc;border-radius:6px;padding:2px 8px;white-space:nowrap">📅 구매 ${_bpdShort(r.purchase_date)}</span>`;
+}
+/** 관제 줄 버튼 — 서버가 받는 줄에만(승인된 · 기한 안 · 구매양식 미제출). 날짜 변경은 날짜가 있는 건만. */
+function _bpdRowActions(r, nowMs) {
+  const id = parseInt(r && r.id, 10);
+  if (!id || r.status !== "applied" || !r.decided_at || r.order_submission_id) return "";
+  if (!(Date.parse(r.expires_at) > nowMs)) return "";
+  const btn = "font-size:.7rem;font-weight:800;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap";
+  const dateBtn = r.purchase_date ? `<button type="button" onclick="campBlogPdOpen(${id})" style="${btn};background:#EFF6FF;color:#0066cc;border:1px solid #BFDBFE">📅 날짜 변경</button>` : "";
+  const min = _bpdTodayKst(nowMs), max = _bpdMaxDate(nowMs);
+  const box = "display:none;flex-basis:100%;padding:8px;border-radius:8px;margin-top:2px";
+  const dateBox = r.purchase_date ? `<div id="bpdBox_${id}" style="${box};background:#EFF6FF;border:1px solid #BFDBFE">
+          <div style="font-size:.72rem;color:#374151;margin-bottom:5px">지금 구매 날짜 <b>${_bpdKo(r.purchase_date)}</b> → 새 날짜를 고르세요(그날 밤 12시까지 · 블로거에게 안내가 갑니다)</div>
+          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px">
+            <input type="date" id="bpdDate_${id}" min="${min}" max="${max}" oninput="campBlogPdInput(${id})" aria-label="새 구매 날짜" style="font-size:.74rem;border:1px solid #BFDBFE;border-radius:6px;padding:3px 6px">
+            <span id="bpdInfo_${id}" style="font-size:.7rem;color:#6B7280"></span>
+            <button type="button" onclick="campBlogPdOpen(${id})" style="font-size:.7rem;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:6px;padding:4px 9px;cursor:pointer">닫기</button>
+            <button type="button" onclick="campBlogDateChange(${id})" style="font-size:.7rem;font-weight:800;background:#0066cc;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer">변경 확정</button>
+          </div>
+        </div>` : "";
+  return `<span style="display:inline-flex;gap:6px;flex-shrink:0">${dateBtn}<button type="button" onclick="campBlogCancelOpen(${id})" style="${btn};background:#FEF2F2;color:#DC2626;border:1px solid #FECACA">✕ 승인 취소</button></span>
+        ${dateBox}
+        <div id="bpdCancelBox_${id}" style="${box};background:#FFF7ED;border:1px solid #FED7AA">
+          <textarea id="bpdReason_${id}" rows="2" placeholder="승인 취소 사유 (블로거에게 그대로 전달됩니다)" style="width:100%;box-sizing:border-box;font-size:.76rem;border:1px solid #E5E7EB;border-radius:6px;padding:6px"></textarea>
+          <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px">
+            <button type="button" onclick="campBlogCancelOpen(${id})" style="font-size:.7rem;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:6px;padding:4px 9px;cursor:pointer">닫기</button>
+            <button type="button" onclick="campBlogApprovalCancel(${id})" style="font-size:.7rem;font-weight:800;background:#DC2626;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer">승인 취소 확정</button>
+          </div>
+        </div>`;
+}
+function _bpdToggle(id, which) {
+  const a = document.getElementById("bpdBox_" + id), c = document.getElementById("bpdCancelBox_" + id);
+  const t = which === "date" ? a : c, o = which === "date" ? c : a;
+  if (o) o.style.display = "none";
+  if (t) t.style.display = t.style.display === "none" ? "" : "none";
+}
+function campBlogPdOpen(appId) { _bpdToggle(appId, "date"); }
+function campBlogCancelOpen(appId) { _bpdToggle(appId, "cancel"); }
+function campBlogPdInput(appId) {
+  const inp = document.getElementById("bpdDate_" + appId), info = document.getElementById("bpdInfo_" + appId);
+  if (!inp || !info) return;
+  info.textContent = _bpdInfoText(String(inp.value || ""), Date.now(), _bqAll.filter(x => x && x.id !== appId));   // 자기 자신은 셈에서 뺀다
+}
+async function campBlogDateChange(appId) {
+  if (!_bqCampId) return;
+  const inp = document.getElementById("bpdDate_" + appId);
+  const chk = _bpdCheck(inp ? inp.value : "", Date.now());
+  if (!chk.ok) { showToast(chk.reason === "none" ? "바꿀 구매 날짜를 골라 주세요" : chk.error, "warning"); return; }
+  try {
+    const res = await fetch(_campApi(`/${encodeURIComponent(_bqCampId)}/blog-purchase-date`), {
+      method: "POST", headers: { "Content-Type": "application/json", ..._getAuthHeaders() },
+      body: JSON.stringify({ applicationId: appId, purchaseDate: chk.date }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || !j.ok) throw new Error(j.error || "HTTP " + res.status);
+    if (j.unchanged) showToast("지금과 같은 날짜예요 — 바뀐 것이 없어요", "warning");
+    else _bpdAckToast("change", chk.date, j.purchaseDate);
+    await _loadCampControl(_bqCampId);
+    if (typeof loadRecruitList === "function") loadRecruitList();
+  } catch (e) { showToast(_irFail("날짜 변경 실패", e), "error"); }
+}
+async function campBlogApprovalCancel(appId) {
+  if (!_bqCampId) return;
+  const reason = (document.getElementById("bpdReason_" + appId)?.value || "").trim();
+  if (!reason) { showToast("취소 사유를 입력해 주세요 (블로거에게 그대로 전달됩니다)", "warning"); return; }
+  try {
+    const res = await fetch(_campApi(`/${encodeURIComponent(_bqCampId)}/blog-approval-cancel`), {
+      method: "POST", headers: { "Content-Type": "application/json", ..._getAuthHeaders() },
+      body: JSON.stringify({ applicationId: appId, reason }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || !j.ok) throw new Error(j.error || "HTTP " + res.status);
+    showToast(j.already ? "이미 취소된 건이에요" : "승인을 취소했습니다 — 사유가 블로거에게 전달됐어요", j.already ? "warning" : "success");
+    await _loadCampControl(_bqCampId);
+    if (typeof loadRecruitList === "function") loadRecruitList();   // 카드 배지·자리 숫자 갱신
+  } catch (e) { showToast(_irFail("승인 취소 실패", e), "error"); }
 }
 
 /** 🧩 관제 옵션별 현황표(061 3단계): 옵션 뷰(정원·상태) + 신청행 기반 오늘 집계.
@@ -6520,7 +7065,7 @@ async function _loadCampControl(campId) {
       : (ds.shared ? " · 바로 구매: 공유 작업이라 나눌 수 없음" : ""));
     if (stats) stats.textContent = `오늘 · 진행중 ${holds} / 제출 ${subs} / 만료 ${exps}` + (todaySubCnt ? ` / 타계정 ${todaySubCnt}` : "") + directTxt;
     // 📝 127 블로그 승인 대기 큐 — blog_pending 행이 있을 때만 표가 뜬다
-    const blogQueueHtml = _campBlogQueue(rows, campId);
+    const blogQueueHtml = _campBlogQueue(rows, campId, j.minBlogGrade);   // ★ 결정 508: 공고 최소 등급(서버가 같이 준다)
     // 🧩 옵션별 현황표(061 3단계) — 옵션 등록 캠페인만
     const optTableHtml = _campOptionTable(j.options || [], items, now, today, kstDay, ds && ds.countable && ds.byOption ? ds.byOption : null);
     // 👥 타계정 묶음(063): 소유자별 건수 — "한 리뷰어가 실제 몇 건 진행 중인가"를 즉시 파악(사재기 관측)
@@ -6596,9 +7141,10 @@ async function _loadCampControl(campId) {
       return `<div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:9px 4px;border-bottom:1px solid #F3F4F6;font-size:.8rem">
         <b style="min-width:64px">${escT(r.applicant_name)}</b>
         <span style="color:#9CA3AF;font-size:.7rem">***${String(r.phone8 || "").replace(/\D/g, "").slice(-4)}</span>
-        ${st}${late}${popularPurpose}${acct}
+        ${st}${_bpdChip(r, now)}${late}${popularPurpose}${acct}
         <span style="margin-left:auto;color:#9CA3AF;font-size:.68rem">신청 ${fmtT(r.applied_at)}${r.status === "applied" && r.turn_starts_at && new Date(r.turn_starts_at) > new Date() ? " · 대기 " + fmtT(r.turn_starts_at) + " 시작" : ""}${r.expires_at ? " · 마감 " + fmtT(r.expires_at) : ""}</span>
         ${actions}
+        ${_bpdRowActions(r, now)}
         ${orderStamp}
       </div>`;
     }).join("");
@@ -6831,6 +7377,22 @@ async function saveRecruitPostImpl() {
   if (!channel) { _rfSaveBlocked("구매채널을 선택해주세요."); return; }
   if (chatEnabled && !chatUrl) { _rfSaveBlocked("팀채팅방 URL을 입력해주세요."); document.getElementById("rf_chat_url").focus(); return; }
 
+  // ★ 결정 512 — 블로그 공고의 빠른 포스팅 추가금 구간이 틀렸으면 네트워크 전에 막는다(서버도 쓰기 전 400 으로 다시 막는다).
+  let _bfbTiers = null;
+  if (document.getElementById("rf_work_kind")?.value === "blog") {
+    const _bfr = rfBfbRead();
+    if (!_bfr.ok) { _rfSaveBlocked(_bfr.error); return; }
+    _bfbTiers = _bfr.tiers;
+  }
+
+  // ★ 결정 522 — 블로그 가이드 칸이 틀렸으면 네트워크 전에 막는다(서버도 쓰기 전 400 으로 다시 막는다).
+  let _bgGuide = null;
+  if (document.getElementById("rf_work_kind")?.value === "blog") {
+    const _bgr = rfBgRead();
+    if (!_bgr.ok) { _rfSaveBlocked(_bgr.error); return; }
+    _bgGuide = _bgr.guide;
+  }
+
   const tabKey      = document.getElementById("rf_linked_tab").value || "";
   const [sid, tab]  = tabKey ? tabKey.split("||") : ["", ""];
   const tabMeta     = _recruitTabList.find(x => x.key === tabKey);
@@ -6919,6 +7481,12 @@ async function saveRecruitPostImpl() {
     const _wkEl = document.getElementById("rf_work_kind");
     if (_wkEl) {
       payload.work_kind = _wkEl.value || "";
+      if (payload.work_kind === "blog") {   // ★ 결정 508: 최소 블로그 등급 — 블로그 공고 + 입력칸이 있는 화면에서만 싣는다(미전송 = 서버 유지 · ''=기준 없음)
+        const _mgEl = document.getElementById("rf_min_blog_grade");
+        if (_mgEl) payload.min_blog_grade = _mgEl.value;
+        if (_bgGuide !== null) payload.blog_guide = _bgGuide;   // ★ 결정 522: 입력 칸이 있는 화면에서만 싣는다(미전송 = 서버 유지 · {} = 가이드 없음으로 비움)
+        if (Array.isArray(_bfbTiers)) payload.blog_fast_bonus = _bfbTiers;   // ★ 결정 512: 입력 칸이 있는 화면에서만 싣는다(미전송 = 서버 유지 · [] = 추가금 없음으로 비움)
+      }
       if (payload.work_kind === "blog" || payload.work_kind === "qna" || payload.work_kind === "booking" || payload.work_kind === "receipt") {
         payload.review_type = "";   // 별도 축 — 블로그·Q&A·네이버예약리뷰·영수증리뷰 공고에 리뷰타입을 싣지 않는다
         payload.review_type_mix = [];
@@ -7129,6 +7697,15 @@ async function saveRecruitPostImpl() {
   let _ok = false;   // 성공하면 버튼을 원복하지 않는다(✓ 저장됨 → 모달 닫힘으로 이어진다)
 
   if (_recruitEditId && window._rfBidirBase) payload.bidir_base_sync_version = window._rfBidirBase;
+  // ★ 결정 514 — 보관된 동시진행 공고(연결)는 창을 연 시점 버전을 돌려보낸다(창을 연 뒤 인트라넷이 고친 글을 손대지 않은 칸으로 덮지 않게)
+  else if (_recruitEditId && window._rfArchivedGuide && window._rfArchivedGuide.mode === "linked" && Number(window._rfArchivedGuide.sync_version) > 0) payload.bidir_base_sync_version = Number(window._rfArchivedGuide.sync_version);
+  /* ★ 결정 514(리뷰 지적 1) — 보관된 동시진행 공고는 창을 연 시점의 글(사람이 본 값)을 함께 보낸다 — 서버는 이것과 다른 글만 「손댄 글」로 본다
+     (창을 연 뒤 인트라넷이 고친 글을 손대지 않은 옛 화면 값으로 덮지 않게). 글 칸과 구매처 설정만 싣는다. */
+  if (_recruitEditId && window._rfArchivedGuide && window._recruitEditLoaded && window._recruitEditLoaded.work_detail && typeof window._recruitEditLoaded.work_detail === "object") {
+    const _ow = window._recruitEditLoaded.work_detail;
+    payload.archived_open_guides = { work_detail: Object.fromEntries(["reviewGuide", "specialNotes", "reviewGuideImages", "specialNotesImages", "dualChannelProduct"]
+      .filter(k => Object.prototype.hasOwnProperty.call(_ow, k)).map(k => [k, _ow[k]])) };
+  }
   try {
     let res;
     if (_recruitEditId) {
@@ -7209,6 +7786,27 @@ async function saveRecruitPostImpl() {
         || (payload.required_delivery_memo && !(saved.data && Object.prototype.hasOwnProperty.call(saved.data, "required_delivery_memo"))))) {
       _changed.unshift("⚠ 필수 배송메세지가 저장되지 않았습니다 — 1~2분 뒤 다시 저장해주세요");
     }
+    /* ★ 결정 512: 빠른 포스팅 추가금 — 안 저장되면 블로거가 본 약속과 다른 금액이 입금된다. 서버 경고 또는 서버가 이 칸을 모를 때(배포 시차)·저장값이 보낸 값과 다를 때 알린다. */
+    if (saved && Array.isArray(payload.blog_fast_bonus)) {
+      const _sentBfb = JSON.stringify(payload.blog_fast_bonus);
+      const _gotBfb = JSON.stringify((saved.data && Array.isArray(saved.data.blog_fast_bonus)) ? saved.data.blog_fast_bonus : []);
+      if (saved.blogFastBonusWarning || _sentBfb !== _gotBfb) _changed.unshift("⚠ 빠른 포스팅 추가금이 저장되지 않았습니다 — 1~2분 뒤 다시 저장해주세요");
+    }
+    /* ★ 결정 522: 블로그 가이드 — 안 저장되면 점검·보류 기준이 조용히 사라진다. 서버 경고 또는 서버가 이 칸을 모를 때(배포 시차)·저장값이 보낸 값과 다를 때 알린다. */
+    if (saved && payload.blog_guide && Object.keys(payload.blog_guide).length) {
+      const _got = saved.data && saved.data.blog_guide;
+      if (saved.blogGuideWarning || !_got || typeof _got !== "object") _changed.unshift("⚠ 블로그 가이드가 저장되지 않았습니다 — 1~2분 뒤 다시 저장해주세요");
+    }
+    /* ★ 결정 511: 업체제공 이미지 사용·첨부기한 — 공고 저장이 끝난 뒤 따로 저장한다(공고 저장 문장은 건드리지 않는다). 실패해도 공고는 저장됐으니 안내만 올린다. */
+    if (typeof PhotoBundles !== "undefined" && newCampId) {
+      const _pbr = await PhotoBundles.saveSettings(newCampId);
+      if (_pbr && _pbr.ok === false && _pbr.error) _changed.unshift("⚠ " + _pbr.error);
+    }
+    /* ★ 결정 508: 최소 블로그 등급 — 안 저장되면 승인 큐의 미달 표시가 조용히 꺼진다. 서버 경고 또는 서버가 이 칸을 모를 때(배포 시차) 알린다. */
+    if (saved && (saved.minBlogGradeWarning
+        || (payload.min_blog_grade && !(saved.data && Object.prototype.hasOwnProperty.call(saved.data, "min_blog_grade"))))) {
+      _changed.unshift("⚠ 최소 블로그 등급이 저장되지 않았습니다 — 1~2분 뒤 다시 저장해주세요");
+    }
     /* ★ 결정 383: 분류 후보 — 안 저장되면 작업보드 「분류」 칸이 조용히 안 채워진다. 서버가 이 칸을 모르면(배포 시차) 알린다.
        후보가 하나뿐이면 고를 것이 없어 채우지 않는다 — 그 자리에서 말한다(서버가 다듬은 값 기준). */
     if (saved && (saved.classifyWarning
@@ -7228,6 +7826,8 @@ async function saveRecruitPostImpl() {
     if (saved && saved.optionsWarning) _changed.unshift("⚠ " + saved.optionsWarning + " — 공고는 저장됐지만 옵션 표는 옛 값입니다. 다시 저장해 주세요");
     // ★ 결정 050 개정: 새 공고에 블랙리스트 자동 차단이 실패했으면(공고는 만들어짐) 그 자리에서 할 일을 알린다
     if (saved && saved.blacklistWarning) _changed.unshift("⚠ " + saved.blacklistWarning);
+    // ★ 결정 500: 인트라넷 오더의 「타 공고 참여자 투입금지설정」을 이 공고에 자동으로 걸지 못했으면(공고는 만들어짐) 그 자리에서 할 일을 알린다
+    if (saved && saved.exclusionWarning) _changed.unshift("⚠ " + saved.exclusionWarning);
     /* ★ 결정 313: 인트라넷 오더로 만든 새 공고 — 발행 때 오더를 공고 값으로 자동 맞췄으면 그렇다고, 못 맞췄으면(값이 다른 채 연결 안 됨) 그 자리에서 알린다.
        판정·맞추기는 서버(bidirLink) — 화면은 말만 한다. 옛 서버(autoReconciled 없음)의 diverged 도 사실이므로 같은 ⚠ 를 띄운다. */
     if (saved && saved.bidirLink && !_recruitEditId) {
@@ -7860,6 +8460,7 @@ function rfDualPaint() {
   }
 }
 function rfDualSelect(value) {
+  if (value === "네이버+쿠팡" && window._rfDualChannelLoad === true) return true;   // 결정 514 — 저장된 동시진행 공고 열기(복원은 상품 칸이 한다)
   if (value !== "네이버+쿠팡") {
     if (rfDualActive() || window._rfDualRejected) return rfDualError("두 구매처 입력을 없애는 전환은 지원하지 않습니다. 새 공고에서 일반 구매채널을 선택해주세요.");
     return true;

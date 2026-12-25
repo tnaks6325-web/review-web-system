@@ -189,9 +189,20 @@ function parseWorkOrderReviewType(raw) {
  * @param {string} [p.rowOption]      그 행의 작업옵션 칸 값(예 '구매확정' · '포토리뷰')
  * @param {string} [p.campaignType]   recruit_campaigns.review_type
  * @param {string} [p.tabReviewType]  tab_configs.review_type
+ * @param {boolean} [p.photoFallback] 포토사진 분배 — 첨부기한 초과로 텍스트 자율리뷰로 전환된 줄(결정 511 · 기본 false = 종전과 동일)
  * @returns {string|null}
  */
-function resolveReviewType({ rowOption, campaignType, tabReviewType } = {}) {
+function resolveReviewType({ rowOption, campaignType, tabReviewType, photoFallback = false } = {}) {
+  const base = _resolveBase({ rowOption, campaignType, tabReviewType });
+  /* ★★ 포토사진 분배(결정 511) — 「업체제공 이미지 첨부기한」이 지났는데 사진을 못 받은 줄은 **텍스트 자율리뷰**로 자동 전환된다.
+     photoFallback 은 호출부가 `photoBundle.service.textFallbackKeys`(= 포토 줄 + 기한 초과 + 배정 없음)로 알아낸 사실이라,
+     판정이 포토거나 (혼합 오더처럼) 비어 있어도 그 줄은 포토 줄이었다 → text. 행이 구매확정·별점·텍스트면 그 값이 이긴다.
+     ★ 이 치환은 여기 한 곳뿐 — 소비처가 따로 「포토→텍스트」를 만들면 화면·검수·제출 완료 판정이 갈린다. */
+  if (photoFallback === true && (base === 'photo' || base === null)) return 'text';
+  return base;
+}
+
+function _resolveBase({ rowOption, campaignType, tabReviewType } = {}) {
   const row = normalizeReviewType(rowOption);
   if (row && row !== 'mixed') return row;          // ① 행이 말하면 그것이 답
 

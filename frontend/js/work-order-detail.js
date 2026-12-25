@@ -994,6 +994,17 @@ function _woDualChannelProduct(o) {
   return products[0];
 }
 
+/** ★ 결정 517(블로그 3단계 D-1) — 블로그 공고의 구매시간 기본값.
+ *  인트라넷 오더 작성 창은 **모든 종류**에 구매시간 `13:00 ~ 18:00` 을 기본으로 채워 보낸다. 블로그는 구매 날짜를 승인 때 정하므로
+ *  (결정 509) 그 시간창이 공고에 그대로 실리면 신청이 하루 5시간만 열린다(409 daily_done · 「오늘 마감」).
+ *  → 블로그 + (시간 비어 있음 | 인트라넷 기본값 그대로) = 「자유시간대」. 직원이 오더에 일부러 적은 다른 시간은 그대로(존중) ·
+ *  공고 모달의 [시간 지정]으로 직원이 직접 고를 수도 있다. 블로그가 아닌 종류는 종전 그대로(`o.purchase_time || ""`). */
+function _woPrefillPurchaseTime(o) {
+  const raw = String(o.purchase_time == null ? "" : o.purchase_time);
+  if (_woIsBlogKind(o.work_kind) && (!raw.trim() || raw.replace(/\s+/g, "") === "13:00~18:00")) return "자유시간대";
+  return o.purchase_time || "";
+}
+
 function _woCampaignPrefill(o) {
   o = o || {};
   const _pi = (typeof _woFirstProductInfo === "function") ? _woFirstProductInfo(o) : { name: "", price: "" };
@@ -1003,7 +1014,7 @@ function _woCampaignPrefill(o) {
   const prefill = {
     // ★ 공고 제목 = 상품명 우선(리뷰어 노출용 — 업체명·건수·배송유형 미노출), 없으면 오더 제목 폴백. 관리자 자유 수정 가능.
     title:         _pi.name || o.title || "",
-    time_range:    o.purchase_time || "",
+    time_range:    _woPrefillPurchaseTime(o),   // ★ 결정 517 — 블로그 기본값은 자유시간대(다른 종류 불변)
     review_fee:    Number(o.review_fee ?? o.reviewFee ?? 0) || 0,
     max_slots:     o.recruit_count || 0,
     chat_url:      o.chat_room_url || "",
@@ -1053,7 +1064,7 @@ function _woCampaignPrefill(o) {
     agreed_coupon: (o.agreed_coupon === "none" || o.agreed_coupon === "has") ? o.agreed_coupon : "",
     daily_limit:    o.daily_count || (String(o.daily_count_text || "").match(/\d+/) || [])[0] || "",  // 인트라넷 text형("일 10건") 폴백
     recruit_total:  o.recruit_count || 0,
-    purchase_time:  o.purchase_time || "",
+    purchase_time:  _woPrefillPurchaseTime(o),
     // The intake value must reach the new-campaign inflow selector unchanged.
     // Older orders without a value retain the historical link-inflow default.
     inflowType:     o.inflow_type === "guide" ? "guide" : "link",

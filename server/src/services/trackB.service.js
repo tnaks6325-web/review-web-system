@@ -1367,6 +1367,7 @@ async function intranetPaybackGauge({ force = false } = {}) {
 //   게이지(결정 296)와 같은 규율 — 15초까지 기다림 · 1분 캐시 · 막힘/오류/모양 다름/연결 실패 = 0 으로 꾸미지 않고 ok:false.
 const PAYBACK_PREFUND_CACHE_MS = 60 * 1000;
 const PAYBACK_PREFUND_STATES = new Set(['to_send', 'sent', 'settle_proposed', 'settled', 'old_method']);
+const PAYBACK_DEPOSIT_STATES = new Set(['paid', 'partial', 'unpaid', 'none']);   // 광고주→회사 입금(인트라넷 판정 그대로)
 const PAYBACK_PENDING_STATES = new Set(['waiting', 'stale', 'ambiguous', 'conflict', 'done', 'cancelled']);
 let _paybackPrefundCache = { at: 0, data: null };
 function _prefundNum(v) { return typeof v === 'number' && Number.isFinite(v) ? v : null; }
@@ -1403,6 +1404,9 @@ function normalizePaybackPrefund(j) {
      배열 안의 줄 하나가 이상하면 그 줄만 건너뛰고(0 으로 꾸미지 않는다) 모르는 칸(created_by 등)은 버린다. 줄 안 칸 이름은 인트라넷 이름 그대로. */
   const _str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
   const _kindOk = k => typeof k === 'string' && k !== '';   // 모르는 종류도 받는다(화면 머리 합계는 인트라넷 값이라 줄을 빼면 목록 합과 어긋난다) — 문자열이 아니면 그 줄만 뺀다
+  // 광고주 입금 상태 — 작업 줄의 아는 값만. 없거나 모르는 값은 null(「모름」 — 미입금으로 꾸미지 않는다)
+  const _deposit = m => (m.kind === 'work' && PAYBACK_DEPOSIT_STATES.has(m.deposit) ? m.deposit : null);
+  const _ae = m => ((_str(m.ae, 60) || '').trim() || null);   // AE 담당자 이름(인트라넷이 정한 값 그대로 · 없으면 null)
   const _lines = (arr, max, mk) => {
     if (!Array.isArray(arr)) return null;
     const out = [];
@@ -1414,12 +1418,12 @@ function normalizePaybackPrefund(j) {
     if (!_kindOk(m.kind) || typeof m.label !== 'string' || amount == null) return null;
     return { kind: m.kind.slice(0, 20), label: m.label.slice(0, 120), detail: _str(m.detail, 120) || '', amount, start_date: _str(m.start_date, 10), sheet_id: _str(m.sheet_id, 120), tab_name: _str(m.tab_name, 120),
       // 결정 452(2026-12-04 오후) — 이 줄을 담은 입금 대기 id(없으면 null) · 직접 추가 줄(kind='manual')의 줄 id(아니면 null)
-      pending_id: _str(m.pending_id, 80) || null, ref_id: _str(m.ref_id, 40) || null };
+      pending_id: _str(m.pending_id, 80) || null, ref_id: _str(m.ref_id, 40) || null, deposit: _deposit(m), ae: _ae(m) };
   });
   const proposals = _lines(j.proposals, 200, m => {
     const diff = _prefundNum(m.diff);
     if (typeof m.label !== 'string' || diff == null) return null;
-    return { label: m.label.slice(0, 120), diff };
+    return { label: m.label.slice(0, 120), diff, ae: _ae(m) };
   });
   const tomorrowItems = _lines(j.tomorrow_items, 200, m => {
     const amount = _prefundNum(m.amount);
@@ -1432,7 +1436,7 @@ function normalizePaybackPrefund(j) {
     const items = _lines(m.items, 300, it => {
       const a = _prefundNum(it.amount);
       if (!_kindOk(it.kind) || typeof it.label !== 'string' || a == null) return null;
-      return { kind: it.kind.slice(0, 20), label: it.label.slice(0, 120), amount: a };
+      return { kind: it.kind.slice(0, 20), label: it.label.slice(0, 120), amount: a, deposit: _deposit(it), ae: _ae(it) };
     }) || [];
     return { at, amount, items };
   });
@@ -3002,12 +3006,15 @@ async function linkWorkOrder({ workOrderId, sheetId, tabName, tabGid = null, by 
   const db = getPool();
   const { rows: exist } = await db.query(`SELECT id FROM work_orders WHERE id=$1 AND deleted_at IS NULL LIMIT 1`, [workOrderId]);
   if (!exist.length) return { ok: false, error: 'work_order_not_found' };
-  await db.query(
-    `INSERT INTO trackb_work_order_links (sheet_id, tab_name, work_order_id, linked_by)
-       VALUES ($1,$2,$3,$4)
+  // ★ 결정 529: 오더 줄을 잡은 채 한 문장으로 넣는다 — 위 확인과 이 저장 사이에 자동 삭제가 끼면 0건(지워진 오더에 연결되지 않는다).
+  const ins = await db.query(
+    `WITH w AS (SELECT id FROM work_orders WHERE id = $3 AND deleted_at IS NULL FOR SHARE)
+     INSERT INTO trackb_work_order_links (sheet_id, tab_name, work_order_id, linked_by)
+       SELECT $1, $2, w.id, $4 FROM w
      ON CONFLICT (sheet_id, tab_name) WHERE deleted_at IS NULL
      DO UPDATE SET work_order_id = EXCLUDED.work_order_id, linked_by = EXCLUDED.linked_by, created_at = NOW()`,
     [sheetId, tabName, workOrderId, String(by).slice(0, 100)]);
+  if (ins.rowCount === 0) return { ok: false, error: 'work_order_not_found' };
   return { ok: true };
 }
 // (unlinkWorkOrder · prepareRosterFromWorkOrder 는 2026-09-28 제거 — 결정 186 11번.)
@@ -4483,6 +4490,28 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
   // is_submitted 플래그만 보면 재투영 전 카드 건수와 표의 제출 칸이 다시 갈릴 수 있다.
   let executionAmount = 0;
   const executionOrderIds = new Set();
+  /* ★ 결정 503 — 영수증·예약 작업표의 「리뷰링크」 칸(내부 화면만 · 읽기 전용 · 시트에 쓰지 않는다).
+     값 = `review_link_checks`(결정 492) 에서 읽는다 — 줄 루프 밖에서 **한 번에 묶어** 조회한다(줄마다 부르는 N+1 금지).
+     null = 영수증·예약 작업표가 아니거나 판정 실패 → 칸을 싣지 않는다(종전 표) · 묶음 조회 실패 = 칸은 두고 값만 빈다(작업표는 정상). */
+  let reviewLinks = null;
+  if (showEdits) {
+    try { reviewLinks = await require('./reviewLinkCapture.service').reviewLinksForTab(db, { sheetId, tabName }); }
+    catch (_) { reviewLinks = null; }
+  }
+  /* ★ 결정 511 — 포토사진 분배: 「포토사진」 칸 + 「사진 부족/미배정」 칩(내부 화면만 · 읽기 전용 · 시트에 쓰지 않는다).
+     사진 사용이 꺼진 작업·스위치 꺼짐·판정 실패 = null → 칸·칩을 싣지 않는다(종전 표 · 응답 바이트 불변). 조회는 한 번에 묶어(N+1 금지). */
+  let photoSt = null, photoUnconfirmed = 0;
+  if (showEdits && !archived) {
+    try { const _ps = await require('./photoBundle.service').tabStatus(null, sheetId, tabName); if (_ps && _ps.enabled) photoSt = _ps; photoUnconfirmed = Number(_ps && _ps.unconfirmed) || 0; }   // 결정 525 — 「확정 전 N장」(사진 사용이 아직 꺼져 있어도 센다)
+    catch (_) { photoSt = null; photoUnconfirmed = 0; }
+  }
+  /* ★ 결정 522 — 블로그 「포스팅 점검」 칸: 가이드가 있는 블로그 공고의 작업이거나 점검 결과가 있는 줄이 있을 때만(내부 화면 · 읽기 전용 · 시트에 쓰지 않는다).
+     그 밖(가이드 없는 공고 · 블로그 아님 · 조회 실패)은 null → 칸·칩을 싣지 않는다(종전 표 · 응답 바이트 불변). 광고주 응답엔 없다. */
+  let blogChk = null;
+  if (showEdits && !archived) {
+    try { const _bc = await require('./blogPostCheck.service').viewsForTab(db, sheetId, tabName); if (_bc && _bc.column) blogChk = _bc; }
+    catch (_) { blogChk = null; }
+  }
   /* 결정 422 — 예약리뷰 자리 줄의 리뷰마감일(자리표 단일 출처 · 줄 번호 → YYYY-MM-DD). 내부 작업보드만 읽는다.
      ★ 표시만이라 조회 실패(표 없음 포함)는 표를 막지 않는다 — 「마감 지남」 없이 종전 표(경고만 남김). */
   let bookingDeadlines = null, bookingOverdueCount = 0;
@@ -4614,6 +4643,16 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
     const _vp8 = String(syn.phone8 == null ? '' : syn.phone8).trim();
     if (_vp8) { const n = (visitSeen.get(_vp8) || 0) + 1; visitSeen.set(_vp8, n); syn.visitNo = n; }
     if (feeDep) syn.feeDeposit = _feeDepOf(syn);   // 결정 299 — 마스킹 전 명의로 짝짓는다
+    if (reviewLinks && !reviewLinks.unavailable) {   // 결정 503 — 링크가 있는 줄에만 키를 싣는다(없으면 종전 줄과 같다)
+      const lk = reviewLinks.bySeq.get(Number(syn.seq));
+      if (lk) { syn.reviewLink = lk.url; if (lk.state === 'review') syn.reviewLinkReview = true; }
+    }
+    if (photoSt) { const _pr = photoSt.rows[Number(syn.seq)]; if (_pr) syn.photoState = _pr; }   // 결정 511 — 상태가 있는 줄에만 키를 싣는다(없으면 종전 줄과 같다)
+    if (blogChk) {   // 결정 522 — 점검 줄이 있으면 그 줄의 보기 · 가이드가 있는 작업에서 리뷰를 낸 줄인데 점검 줄이 없으면 「점검 전」(직원이 [점검]을 누를 수 있게 · 막다른 길 금지)
+      const _bk = blogChk.bySeq.get(Number(syn.seq));
+      if (_bk) syn.blogCheck = _bk;
+      else if (blogChk.tabGuide && reviewSubmitted) syn.blogCheck = { status: 'none', label: '점검 전', hold: blogChk.noRecordHoldSeqs.has(Number(syn.seq)), reviewState: 'none', items: [] };
+    }
     // 광고주(외부)는 phone8 + 이름·수취인(PII)까지 마스킹. AE/관리자(내부)는 전체.
     if (maskPII) { syn.phone8 = _mask(syn.phone8); syn.name = _maskName(syn.name); syn.recipient = _maskName(syn.recipient); }
     if (showEdits) {
@@ -4863,12 +4902,36 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
     // 가상 컬럼: 시트에 쓰지 않고 내부 응답에서만 선언한다. 업체용 응답에는 이 필드와
     // 각 행의 cashReceiptStatus가 모두 없어 제출 여부를 역추정할 수 없다.
     if (showCashReceiptStatus) res.cashReceiptColumn = { key: '__cashReceiptStatus', label: '현영' };
+    /* 결정 503 — 영수증·예약 작업표 「리뷰링크」 칸(내부 응답에만 · 업체 응답엔 없다). 값은 줄마다 reviewLink. 조회 실패 = unavailable(칸은 서고 값만 빈다). */
+    if (reviewLinks) res.reviewLinkColumn = { key: '__reviewLink', label: '리뷰링크', ...(reviewLinks.unavailable ? { unavailable: true } : {}) };
+    /* 결정 511 — 포토사진 칸(내부 응답에만 · 사진을 쓰는 일반 리뷰 작업에만) + 알림 칩 숫자(사진 부족 N명 · 사진 미배정 N명). */
+    /* 결정 525 — 「확정 전 N장」 칩 재료(0 이면 키 없음 = 종전 응답). 「포토사진」 칸은 만들지 않는다 — 칸은 사진 사용이 켜진 작업에만. */
+    if (photoUnconfirmed > 0) res.photoPending = { unconfirmed: photoUnconfirmed };
+    if (photoSt) res.photoColumn = { key: '__photo', label: '포토사진', waiting: photoSt.counts.waiting, shortage: photoSt.counts.shortage, unassigned: photoSt.counts.unassigned, useRejected: photoSt.counts.useRejected || 0, useReview: photoSt.counts.useReview || 0 };
+    /* 결정 522 — 블로그 「포스팅 점검」 칸(내부 응답에만) + 알림 칩 숫자(확인 전 보류 N건). 판정 = blogPostCheck.isHold 한 곳이 만든 view.hold 의 개수일 뿐. */
+    if (blogChk) {
+      let _hold = blogChk.noRecordHoldSeqs.size, _fail = 0, _unk = 0, _req = 0;   // 점검 전(기록 없음) 보류 줄도 센다
+      for (const v of blogChk.bySeq.values()) { if (v.hold) _hold++; if (v.status === 'fail') _fail++; if (v.status === 'unknown') _unk++; if (v.reviewState === 'requested') _req++; }
+      res.blogCheckColumn = { key: '__blogCheck', label: '포스팅 점검', tabGuide: blogChk.tabGuide, hold: _hold, fail: _fail, unknown: _unk, requested: _req };
+    }
     /* 결정 420 — 영수증리뷰 탭: 「영수증」 칸(N번)에 직원용 [보기](사진은 인증 통로 GET /workdesk/receipt-image 로만 · 파일 번호는 싣지 않는다).
        내부 응답에만(이 블록 = showEdits) · 판정 실패 = 싣지 않음(버튼 없음 = 종전 표 그대로 · 화면 표시용이라 자동 정리 판정과 달리 fail-open). */
     if (!archived) {
       try {
         const { rows: _rp } = await getPool().query('SELECT 1 FROM receipt_pool WHERE sheet_id = $1 AND tab_name = $2 LIMIT 1', [sheetId, tabName]);
-        if (_rp.length) res.receiptPoolColumn = { header: require('../utils/worktablePlan').RECEIPT_POOL_HEADER };
+        if (_rp.length) {
+          res.receiptPoolColumn = { header: require('../utils/worktablePlan').RECEIPT_POOL_HEADER };
+          /* 결정 533 — 문제 영수증이 놓인 줄(줄 번호 → 이유·표시한 사람·때). 파일 번호 없음 · 내부 응답에만(이 블록 = showEdits · 업체 응답엔 없다) · 조회 실패 = 표시 생략. */
+          const _ps = await require('./receiptSwap.service').problemSeatsForTab(getPool(), sheetId, tabName);
+          if (_ps && Object.keys(_ps).length) res.receiptPoolColumn.problemSeats = _ps;
+          /* ★ 결정 532 — 참여 당일 제출(0일) 작업: 화면이 「리뷰마감일」 칸을 숨기고 「마감 지남」 대신 「미제출」을 그린다.
+             명시된 0 일 때만 true(3일·5일·칸 없음 = 키 없음 = 종전 응답 바이트 그대로). 칸 데이터·receipt_pool.review_deadline 은 그대로(판정 재료).
+             조회 실패 = 키 없음 = 칸을 숨기지 않는 종전 표(fail-open · 표시만). */
+          try {
+            const _pl = await require('./receiptPool.service').placeInfoForTab(getPool(), sheetId, tabName);
+            if (_pl && _pl.reviewDeadlineDays === 0) res.receiptSameDay = true;
+          } catch (_) { /* 표시만 — 칸을 숨기지 않는다 */ }
+        }
       } catch (_) { /* 표시만 — 버튼을 그리지 않는다 */ }
     }
     /* ★ 그 탭의 상태 칸(리뷰제출·입금) 헤더명 — 화면 잠금·[📎 수동 리뷰제출] 판정의 **단일 출처**.
@@ -5265,15 +5328,59 @@ async function manualWorkdeskReviewSubmit(input = {}) {
   const { sheetId, tabName, rowId, fileIds, preflight = false } = input;
   if (!sheetId || !tabName || !rowId) throw new Error('manualWorkdeskReviewSubmit: 필수 인자 누락');
   if (!preflight && !_manualReviewFileIds(fileIds)) return { ok: false, error: 'invalid_review_files' };
-  const out = await _runWorkdeskMutation(input, client => manualWorkdeskReviewSubmitInTx(client, input));
+  /* ★ 결정 517(블로그 3단계 E-2) — 직원이 대신 제출할 때 블로그 포스팅 주소(선택). 블로그 줄에서만 읽는다(아니면 값이 와도 무시 = 종전).
+       형식 검사는 블로거 본인 제출과 같은 단일 출처(`utils/blogPostUrl.isPostUrl`) · 틀리면 **쓰기 전에** 거절(트랜잭션도 열지 않는다). */
+  let postUrl = '';
+  if (!preflight && typeof input.postUrl === 'string' && input.postUrl.trim() && await _isBlogTab({ sheetId, tabName })) {
+    const { isPostUrl, normalizePostUrl, POST_URL_HINT } = require('../utils/blogPostUrl');
+    if (!isPostUrl(input.postUrl)) return { ok: false, error: 'post_url_invalid', message: POST_URL_HINT };
+    postUrl = normalizePostUrl(input.postUrl);
+  }
+  const out = await _runWorkdeskMutation(input, client => manualWorkdeskReviewSubmitInTx(client, { ...input, postUrl, postedAt: typeof input.postedAt === 'string' ? input.postedAt : '' }));
+  /* 트랜잭션이 고른 게시물 등록 일시(결정 521 · 블로그 줄만) — 포스팅제출일 칸에 쓰고 응답에서는 뗀다(응답 모양 불변). */
+  const postedAtForColumn = out && out._postedAt instanceof Date ? out._postedAt : null;
+  if (out) delete out._postedAt;
   if (out.ok && !preflight) {
     const reviewer = out._reviewer; delete out._reviewer;
     try { require('../utils/sse').emitReviewSubmit({ sheetId, tabName, reviewer, rowIndex: out.rowIndex, dbUpdated: true, sheetsWritten: false }); }
     catch (_) { /* after COMMIT only; optional live update */ }
   }
+  /* 포스팅제출일 칸 — 블로거 본인 제출과 같은 실행부(`markSheetlessPostDate`) · 커밋 뒤 · 주소나 등록 일시를 낸 때만 · 실패는 경고만(제출은 이미 끝났다).
+     ★★ 사용자 확정 2026-12-22 「포스팅제출일도 등록일로 맞춰줘」 — 날짜 = 블로그 게시물의 실제 등록일(추가금 판정과 같은 값 · KST 날짜). 일시가 없을 때만 KST 오늘. */
+  if (out.ok && !preflight && (postUrl || postedAtForColumn)) {
+    try {
+      const pd = await require('./sheetlessStatus.service').markSheetlessPostDate({ sheetId, tabName, rowIndex: out.rowIndex, date: _manualPostDateText(postedAtForColumn), by: 'manual-review-submit' });
+      if (pd.handled && !pd.ok) logger.warn(`[trackB] 대행 제출 포스팅제출일 기록 실패 tab=${tabName} row=${out.rowIndex} reason=${pd.reason}`);
+    } catch (e) { logger.warn(`[trackB] 대행 제출 포스팅제출일 기록 예외 tab=${tabName} row=${out.rowIndex}: ${e.message}`); }
+  }
+  /* ★★ 결정 522 — 대행 제출 직후 포스팅 자동 점검(커밋 뒤 · 배경 · 주소를 낸 블로그 줄만 · 가이드 없는 공고는 서비스가 아무것도 안 한다 · 실패해도 제출은 그대로). */
+  if (out.ok && !preflight && postUrl) {
+    try { require('./blogPostCheck.service').kick({ sheetId, tabName, rowIndex: out.rowIndex, postUrl, source: 'staff_submit', by: String(input.by || 'staff') }); }
+    catch (_) { /* 제출은 끝났다 */ }
+  }
   return out;
 }
-async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId, fileIds, by = 'admin', preflight = false } = {}) {
+/** 대행 제출 포스팅제출일 칸의 날짜 — 게시물 등록 일시가 있으면 그 KST 날짜, 없거나 깨졌으면 KST 오늘(종전). */
+function _manualPostDateText(postedAt, now = new Date()) {
+  const d = postedAt instanceof Date && Number.isFinite(postedAt.getTime()) ? postedAt : now;
+  return require('./campaignState.service').kstTodayStr(d);
+}
+/** 이 탭이 블로그체험단인가(판정 = workKindContext 단일 출처). 못 알면 false(종전 동작).
+ *  ★ 수동 제출 트랜잭션의 client 를 쓰지 않는다 — 그 문장 순서(잠금 → 본 UPDATE → 영수증 표 …)를 고정한 가드가 있고, 읽기 한 줄이 실패해 트랜잭션을 깨는 일도 없게 한다(읽기 전용 · 60초 캐시). */
+async function _isBlogTab({ sheetId, tabName }) {
+  try { return require('../utils/workKind').isBlogKind(await require('./workKindContext.service').workKindForTab({ sheetId, tabName })); }
+  catch (_) { return false; }
+}
+/** 사전 확인 응답에 덧붙일 블로그 사실 — 블로그 줄이면 `blog:true`(직원 화면이 포스팅 주소·등록 일시 칸을 그린다) + (결정 521) 일시가 필수인 줄이면 `blogPostedRequired:true`·구간표·구매 날짜.
+ *  블로그가 아닌 줄은 키 없음 = 종전 모양 · 조회 실패는 `{ blog:true }` 만(안내가 빠질 뿐 — 서버 쓰기 전 검사는 그대로). 쓰기 0. */
+async function _blogStaffNoBonusNote(client, target) {
+  try {
+    if (!(await _isBlogTab(target))) return {};
+    try { return { blog: true, ...(await require('./blogDelivery.service').staffPostingContext(client, target)) }; }
+    catch (_) { return { blog: true }; }
+  } catch (_) { return {}; }
+}
+async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId, fileIds, by = 'admin', preflight = false, postUrl = '', postedAt = '' } = {}) {
   const ids = preflight ? [] : _manualReviewFileIds(fileIds);
     const { rows: pr } = await client.query(
       `SELECT id, seq, reviewer_name, submit_col, is_submitted,
@@ -5315,7 +5422,18 @@ async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId,
 
     // 사전 확인은 여기까지 — **쓰기 없이** 되돌리고 그 줄의 제출 칸 이름을 돌려준다.
     if (preflight) {
-      return { ok: true, preflight: true, rowIndex: participant.seq, submitColumn: submitCol };
+      return { ok: true, preflight: true, rowIndex: participant.seq, submitColumn: submitCol, ...(await _blogStaffNoBonusNote(client, { sheetId, tabName, rowIndex: participant.seq })) };
+    }
+
+    /* ★★ 결정 521 — 블로그 줄은 **블로그 게시물의 실제 등록 일시**(`postedAt`)를 쓰기 전에 거른다: 구간표가 있는 줄은 필수 · 형식·미래·구매 날짜 앞은 거절(쓰기 0 · 한국어 문장 동봉).
+         구간표가 없는 줄은 선택(안 내면 제출 시각). 판정 = blogDelivery.resolveStaffPostedAt 한 곳(직원 토큰 제출 /api/submit/review 와 같은 함수). */
+    let _blogPostedAt = null;
+    if (await _isBlogTab({ sheetId, tabName })) {
+      try {
+        const rp = await require('./blogDelivery.service').resolveStaffPostedAt(client, { sheetId, tabName, rowIndex: participant.seq }, postedAt);
+        if (!rp.ok) return { ok: false, error: rp.error, message: rp.message };
+        _blogPostedAt = rp.postedAt;
+      } catch (_) { return { ok: false, error: 'blog_posted_check_failed', message: '확인하지 못했어요. 잠시 후 다시 제출해 주세요.' }; }
     }
 
     // Manual completion may mark only current files linked to this order/seat.
@@ -5392,8 +5510,18 @@ async function manualWorkdeskReviewSubmitInTx(client, { sheetId, tabName, rowId,
          같은 트랜잭션에서 직접 「리뷰 냄」을 새긴다(단일 출처 `markReceiptReviewedInTx` · 영수증 줄 아니면 0줄 · 실패는 격리·경고만).
          안 새기면 담당자가 이 줄을 지울 때 영수증이 보충 줄로 옮겨 가 이미 쓴 영수증이 다음 참여자에게 간다. */
     await require('./receiptPool.service').markReceiptReviewedInTx(client, { sheetId, tabName, rowIndex: participant.seq });
+    /* ★★ 결정 521(사용자 확정 2026-12-22) — 블로그체험단 직원 대행 제출: 포스팅 시각 = **블로그 게시물의 실제 등록 일시**(위에서 거른 값 · 안 냈으면 제출 시각)를
+         같은 트랜잭션에서 박제한다(입금은 이 저장값만 읽는다 — 구매 날짜 기준 날 세기). 블로그가 아닌 줄은 건드리지 않는다. */
+    if (_blogPostedAt !== undefined && await _isBlogTab({ sheetId, tabName })) await require('./blogDelivery.service').stampPostedInTx(client, { sheetId, tabName, rowIndex: participant.seq }, { byStaff: true, postedAt: _blogPostedAt });
+    /* ★ 결정 517(블로그 3단계 E-2) — 직원이 포스팅 주소를 냈으면(블로그 줄 · 형식 검사 통과분만 여기 온다) 블로거 본인 제출과 같은 실행부(`markSheetlessMemo` · 열 고르기 memoColumn)로
+         같은 트랜잭션에서 「포스팅결과URL」 칸에 쓴다. 쓰지 못하면(칸 없음·무시트 아님) 조용히 버리지 않고 통째로 되돌린다(주소 없이 제출만 끝나는 상태 금지). */
+    if (postUrl) {
+      const mm = await require('./sheetlessStatus.service').markSheetlessMemo({ sheetId, tabName, rowIndex: participant.seq, memo: postUrl, blog: true, by: String(by).slice(0, 100), client, deferRebuild: true });
+      if (!mm.handled || !mm.ok) return { ok: false, error: 'post_url_write_failed', reason: mm.reason || 'not_sheetless' };
+    }
 
-    return { ok: true, rowId, rowIndex: participant.seq, submitColumn: submitCol, submitValue: updated[0] && updated[0].submit_value, _reviewer: participant.reviewer_name || '' };
+    return { ok: true, rowId, rowIndex: participant.seq, submitColumn: submitCol, submitValue: updated[0] && updated[0].submit_value, _reviewer: participant.reviewer_name || '',
+      _postedAt: _blogPostedAt instanceof Date ? _blogPostedAt : null };
 }
 
 
@@ -7295,6 +7423,8 @@ async function tabTodayProgress(db, { sheetId, tabName } = {}) {
     ]);
 
     let quota = 0, done = 0, holds = 0, state = null, stateReason = null;
+    // ★ 결정 507 — 영수증 공고는 표 세기가 「참여일자」 칸을 못 읽어 늘 0 → 판정의 오늘 참여 수를 보인다(카드와 같은 도우미)
+    let receiptPoolMax = null, receiptSum = null;
     // 재발행 공고가 같은 탭을 공유하면 표의 채움 수는 탭 전체 값이다. 개별 공고에 그대로
     // 적용하지 않고, 각 공고의 일일 정원을 합친 공유 정원과 전체 신청·홀드로 판정한다.
     const rawByCampaign = new Map();
@@ -7319,6 +7449,13 @@ async function tabTodayProgress(db, { sheetId, tabName } = {}) {
           tableTodayActiveHolds: sharedHolds,
         };
       const st = computeCampaignState(r, counts, now, schedMap ? scheduleFor(schedMap, r) : null);
+      const _cs = require('./campaignState.service');
+      const _rs = _cs.receiptShownTodayFilled(counts, st);
+      // 일정을 쓰는 영수증 공고의 수는 오더 전체 값이라 공고끼리 더하지 않는다(겹쳐 셈 방지) · 아니면 공고별 신청 수라 더한다
+      if (_rs != null) {
+        if (_cs.receiptTodayIsPoolTotal(counts)) receiptPoolMax = Math.max(receiptPoolMax == null ? 0 : receiptPoolMax, _rs);
+        else receiptSum = (receiptSum || 0) + _rs;
+      }
       quota = base.sheetFilled == null
         ? quota + (Number(st.dailyQuota) || 0)
         : Math.max(quota, Number(st.dailyQuota) || 0);
@@ -7329,7 +7466,9 @@ async function tabTodayProgress(db, { sheetId, tabName } = {}) {
     }
     // ★ `done`(공고를 거쳐 오늘 확정된 수)의 의미는 **그대로 둔다** — 화면은 `sheetFilled` 를
     //   우선 표시하되 툴팁에서 둘의 차이를 말한다(지각 미확정·수기 입력이 조용히 숨지 않게).
-    return { ...base, quota, done, holds, campaignCount: live.length, state, stateReason };
+    // 오더 전체 값(일정)이 있으면 그것이 같은 묶음의 모든 신청을 이미 담는다 — 공고별 값과 더하지 않는다.
+    const receiptShown = receiptPoolMax != null ? Math.max(receiptPoolMax, receiptSum || 0) : receiptSum;
+    return { ...base, ...(receiptShown != null ? { sheetFilled: receiptShown } : {}), quota, done, holds, campaignCount: live.length, state, stateReason };
   } catch (err) {
     // fail-soft: "모른다"로 돌려주고 화면이 그렇게 말한다(0/0 으로 위장하면 "오늘 할 일 없음"으로 읽힌다).
     logger.warn(`[trackB] tabTodayProgress 실패(참여현황 표기 없이 계속): ${err.message}`);
@@ -7640,6 +7779,7 @@ async function ambiguousRowReport({ sheetId, tabName, maxGroups = 200, dedupeFn 
 }
 
 module.exports = {
+  rowReviewDoneInTx: _rowReviewDoneInTx,   // 결정 533 — 영수증 바꾸기가 「리뷰 냄」 판정을 줄 삭제·리뷰어 취소와 같은 함수로 본다(사본 0)
   hideParticipantInTx: _hideParticipantInTx,   // 결정 444 — 영수증 빼기가 줄 삭제 실행부(결정 439)를 재사용한다(새 삭제 함수 0)
   ambiguousRowReport,
   getWorkdeskFavorites,
@@ -7757,5 +7897,6 @@ module.exports = {
   __displayNumberForTest: _displayNumber,
   __mergeUnslottedOrderRowForTest: _mergeUnslottedOrderRow,
   __setPoolForTest,
+  __manualPostDateText: _manualPostDateText,
   __setLedgerRebuildForTest,
 };

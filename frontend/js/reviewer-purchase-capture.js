@@ -103,6 +103,24 @@
     if(!isStaff){const onBack=()=>{if(c.dead)return;if(c.busy){c.message.textContent='사진 처리가 끝날 때까지 기다려 주세요.';backOpened('rpc-dialog',onBack);return;}close();};backOpened('rpc-dialog',onBack);}
     return c;
   }
+  // 결정 504 — 아래에서 올라오는 창(.rpc-sheet)은 열린 뒤에야 목록을 불러와 채워 창이 위로 자라며 밀린다(실측 0.44). 창 자신을 목록 조회(load)가 끝날 때까지만 가렸다 한꺼번에 보인다.
+  // layout-settle.js(결정 476) 한 벌 — visibility 하나·2.5초·조회 실패도 끝남·도우미 없음=가림 0. 뒷배경(::backdrop)은 열자마자 어두워진다. 직원 창·compact 아닌 창은 그대로(새 요청 0 — 이미 하는 load 를 기다릴 뿐).
+  function holdSheetUntil(c,loading) {
+    try {
+      if(!c||!c.compact||!c.dialog||!global.RhSettle||typeof global.RhSettle.holdUntil!=='function') return;
+      global.RhSettle.holdUntil(c.dialog,[loading],2500);
+      // 가려지는 순간 브라우저가 창의 초점(dialog.focus())을 놓는다 — 풀리면 종전처럼 창에 초점을 되돌린다(다른 곳에 이미 초점이 있으면 건드리지 않음).
+      const dialog=c.dialog;
+      if(typeof global.MutationObserver==='function') {
+        const mo=new global.MutationObserver(()=>{
+          if(dialog.classList.contains('rh-hold'))return;
+          mo.disconnect();
+          if(!c.dead&&dialog.isConnected&&dialog.open&&!dialog.contains(document.activeElement)) dialog.focus();
+        });
+        mo.observe(dialog,{attributes:true,attributeFilter:['class']});
+      }
+    } catch (_) { /* 가리지 못해도 창은 종전대로 */ }
+  }
   function photo(c,p,index) {
     const wrap=el('div',null,'rpc-thumb');
     const label=(p.isSupplement?'추가':'원본')+' '+(index+1);
@@ -357,7 +375,7 @@
   global.ReviewerPurchaseCapture={
     banner:banner,
     mount:function(opts){dispose(reviewer);reviewer=context(opts,false,typeof opts.container==='string'?document.querySelector(opts.container):opts.container);shell(reviewer);return load(reviewer);},
-    open:function(opts){dispose(reviewer);reviewer=modal(opts,false,opts&&opts.compact===true);return load(reviewer);},
+    open:function(opts){dispose(reviewer);reviewer=modal(opts,false,opts&&opts.compact===true);const loading=load(reviewer);holdSheetUntil(reviewer,loading);return loading;},
     reset:function(){dispose(reviewer);reviewer=null;dispose(homeBanner);homeBanner=null;}
   };
   global.PurchaseCaptureStaff={open:function(opts){dispose(staff);staff=modal(opts,true);return load(staff);}};

@@ -108,6 +108,9 @@ const wdEditors = require('../src/utils/workdeskEditors');
     ['POST', '/campaigns/c1/dismiss', {}],
     ['POST', '/campaigns/c1/blog-approve', {}],
     ['POST', '/campaigns/c1/blog-reject', {}],
+    ['POST', '/campaigns/c1/blog-grade', {}],   // 결정 508 — 승인 큐 블덱스 등급 기록(승인과 같은 게이트)
+    ['POST', '/campaigns/c1/blog-purchase-date', {}],   // 결정 509 — 승인 뒤 구매 날짜 변경(승인과 같은 게이트)
+    ['POST', '/campaigns/c1/blog-approval-cancel', {}],   // 결정 509 — 승인 취소(승인과 같은 게이트)
     ['POST', '/campaigns/c1/archive', { archived: true }],
     ['POST', '/campaigns/product-page/extract', { text: 'x' }],
   ];

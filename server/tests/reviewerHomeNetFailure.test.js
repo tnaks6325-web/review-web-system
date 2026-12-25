@@ -13,7 +13,7 @@
  * 실행: node tests/reviewerHomeNetFailure.test.js
  */
 const assert = require('assert');
-const { rhSlowSrc } = require('./helpers/rhSlowSandbox');   // 결정 498 — 늦음 안내 도우미(실물)
+const { rhSlowSrc } = require('./helpers/rhSlowSandbox');   // 결정 534 — 늦음 안내 도우미(실물)
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -258,7 +258,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     vm.runInContext(rhSlowSrc() + fnSrc(HTML, 'loadReviewerNoticesHome'), okCtx);
     await vm.runInContext('loadReviewerNoticesHome()', okCtx);
     ok('소식: 정상 0건은 종전대로 「새로운 소식이 없습니다」', /새로운 소식이 없습니다/.test(okCtx.els.reviewerNoticeList.innerHTML));
-    ok('소식 제한 시간 20초', /_rhFetchJson\(API_BASE_URL \+ "\/api\/reviewer\/notices"( \+ \(bust \? "\?_r=" \+ bust : ""\))?, 20000\)/.test(fnSrc(HTML, 'loadReviewerNoticesHome')));   /* 결정 498: [다시 불러오기]의 _r 도 허용(검사 의미 불변) */
+    ok('소식 제한 시간 20초', /_rhFetchJson\(API_BASE_URL \+ "\/api\/reviewer\/notices"( \+ \(bust \? "\?_r=" \+ bust : ""\))?, 20000\)/.test(fnSrc(HTML, 'loadReviewerNoticesHome')));   /* 결정 534: [다시 불러오기]의 _r 도 허용(검사 의미 불변) */
   }
 
   // 모집공고

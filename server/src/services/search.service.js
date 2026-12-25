@@ -1,13 +1,19 @@
 const pool = require('../db/pool');
 const reviewObligation = require('./reviewObligation.service');
 const { logger } = require('../utils/logger');
-const { effectiveCaptureSlots, cashReceiptSlotInfo } = require('../utils/captureSlots');
+const { effectiveCaptureSlots, cashReceiptSlotInfo, withBlogSlots } = require('../utils/captureSlots');
 const { reviewTypesForTabs } = require('./reviewTypeContext.service');
 const { workKindsForTabs } = require('./workKindContext.service');
 const { campaignTitlesForTabs } = require('./campaignTitleContext.service');
 const { cashReceiptRequirementsForRows } = require('./cashReceiptContext.service');
 const { cashReceiptSubmissionStates, cashReceiptSubmissionRowKey } = require('./paymentReceiptGate.service');
 const imageEdge = require('./imageEdge.service');
+const { resolveReviewType } = require('../utils/reviewType');
+const { fallbackKey: photoFallbackKey } = require('./photoBundle.service');
+/** 결정 511 — 사진 분배 첨부기한 초과로 텍스트 자율리뷰가 된 줄 키 집합(읽기 실패·스위치 꺼짐 = 빈 집합 = 종전). */
+async function _textFallbackKeys(rows) {
+  try { return await require('./photoBundle.service').textFallbackKeys(pool, rows); } catch (_) { return new Set(); }
+}
 
 /* 결정 354 남은 화면 — 「내 제출 현황」 작은 사진의 빠른 길 서명(t). 이미 이 응답이 내주는 번호에만 붙인다
    (보고 페이지 withThumbs 와 같은 방식 · 무인증 서명 입구를 새로 열지 않는다). 열쇠 없으면 null → 화면은 종전 길. */
@@ -113,6 +119,47 @@ async function _attachBookingReviewDeadline(items) {
   for (const it of targets) {
     const d = map.get(String(it.sheetId) + '||' + String(it.tabName) + '||' + Number(it.rowIndex));
     if (d) Object.assign(it, bks.reviewerDeadlineView(d, now));
+  }
+}
+
+/**
+ * ★ 결정 512 → 521 — 블로그체험단 빠른 포스팅 추가금 안내 재료(리뷰어 홈 리뷰 제출 창이 그린다 · 「받았어요」는 없어졌다).
+ *   리뷰를 아직 내지 않은 **블로그 줄 중 구간표가 있는 줄**에만 `blogFastBonus`(구간표 · 구매 날짜 · 오늘(서버 KST) · (옛 화면 호환) 받은 날)를 싣는다 —
+ *   그 밖은 키를 아예 싣지 않는다(= 종전 화면). 조회 0(블로그 줄 없음) · 조회 실패 = 안내 없이 종전 결과(서버가 포스팅 제출 때 최종 방어).
+ */
+/** ★ 결정 522 — 직원이 [수정 요청]한 블로그 줄은 블로거 화면에서 제출 대기로 본다(SQL 조각 한 곳 = blogPostCheck.submittedExceptFixSql). */
+function _blogFixAware(expr) { return require('./blogPostCheck.service').submittedExceptFixSql(expr); }
+
+/**
+ * ★ 결정 522 — 블로거 리뷰 제출 창의 가이드 체크리스트 + 수정 요청 표시 재료.
+ *   블로그 줄(아직 제출 전 또는 수정 요청 중)에만 싣는다 — `blogGuide`(공고 가이드 문장 목록·메모) · `blogFix`(수정 요청 사유·시각). 그 밖은 키가 없다(= 종전 화면).
+ *   조회 실패 = 키 없음(제출 창은 종전대로 뜬다 · 가이드는 안내일 뿐 제출을 막지 않는다).
+ */
+async function _attachBlogGuide(items) {
+  const targets = (items || []).filter(it => it && it.workKind === 'blog' && !it.isSubmitted && it.rowIndex != null);
+  if (!targets.length) return;
+  try {
+    const guides = await require('./blogGuide.service').guideViewsForRows(pool, targets);
+    const fixes = await require('./blogPostCheck.service').fixRequestsForRows(pool, targets);
+    const bc = require('./blogPostCheck.service');
+    for (const it of targets) {
+      const k = bc.rowKey(it.sheetId, it.tabName, it.rowIndex);
+      const g = guides.get(k); if (g) it.blogGuide = g;
+      const f = fixes.get(k); if (f) it.blogFix = f;
+    }
+  } catch (e) { logger.warn(`[Search] 블로그 가이드 안내 재료 조회 실패(화면은 종전대로): ${e.message}`); }
+}
+
+async function _attachBlogFastBonus(items) {
+  const targets = (items || []).filter(it => it && it.workKind === 'blog' && !it.isSubmitted && !it.blogFix && it.rowIndex != null);
+  if (!targets.length) return;
+  const bd = require('./blogDelivery.service');
+  const map = await bd.infoForRows(pool, targets);
+  if (!map || !map.size) return;
+  const today = require('../utils/blogPurchaseDate').kstToday(new Date());
+  for (const it of targets) {
+    const v = map.get(bd.rowKey(it.sheetId, it.tabName, it.rowIndex));
+    if (v) it.blogFastBonus = { tiers: v.tiers, purchaseYmd: v.purchaseYmd, deliveredAt: v.deliveredAt, deliveredYmd: v.deliveredYmd, today };   // 새 화면은 purchaseYmd 만 읽는다 · deliveredAt/Ymd 는 구버전 화면 호환(결정 521)
   }
 }
 
@@ -407,7 +454,7 @@ async function _mergeOrderSubmissions(results, phoneList, ownerReviewerId = null
 // 과거 행만 주문/신청의 소유자 링크와 기존 phone8 범위를 차례로 사용한다.
 async function _loadOwnerReviewRows(selectFields, ownerReviewerId, phoneList, includeSubmitted, participantIdentityId = null, restrictParticipant = false) {
   if (!ownerReviewerId || !Array.isArray(phoneList) || !phoneList.length) return [];
-  const submittedState = reviewObligation.submittedSql('COALESCE(cp.is_submitted, ri.is_submitted)');
+  const submittedState = _blogFixAware(reviewObligation.submittedSql('COALESCE(cp.is_submitted, ri.is_submitted)'));   // 결정 522 — 직원 수정 요청 줄은 블로거에게 제출 대기로
   const { rows } = await pool.query(
     `WITH owner_candidate_coordinates AS MATERIALIZED (
        -- A superset only: the complete ownership/alias checks below still decide
@@ -581,7 +628,7 @@ async function searchByName(query, phone8, opts = {}) {
   const includeSubmitted = !!(opts && opts.includeSubmitted) && p8.length === 8;
   // 작업보드 참여자 행이 제출 상태의 진실원본이다. 참여자 원본이 없는 과거 이력만
   // review_index 값을 보조로 사용해 기존 완료 내역을 보존한다.
-  const submittedState = opts.ownerHistory ? "(p.review_obligation_status='fulfilled')" : reviewObligation.submittedSql('COALESCE(cp.is_submitted, ri.is_submitted)');
+  const submittedState = opts.ownerHistory ? `(p.review_obligation_status='fulfilled' AND NOT ${require('./blogPostCheck.service').fixRequestedSql('p')})` : _blogFixAware(reviewObligation.submittedSql('COALESCE(cp.is_submitted, ri.is_submitted)'));   // 결정 522 — 직원 수정 요청 줄은 블로거에게 제출 대기로(내역 조회는 그대로)
   const orderPrefix = includeSubmitted ? `${submittedState} ASC, ` : '';
   // 완료 이력이 합산되므로 LIMIT 상향(대기 건은 정렬 프리픽스로 보호됨)
   const limit = includeSubmitted ? 400 : 200;
@@ -809,6 +856,11 @@ async function searchByName(query, phone8, opts = {}) {
       _rtMap = await reviewTypesForTabs(
         filteredRows.map(r => ({ sheetId: r.sheetId, tabName: r.tabName })));
     } catch (_) { _rtMap = new Map(); }
+    /* ★ 결정 511 — 포토사진 분배: 첨부기한이 지나 「텍스트 자율리뷰」로 전환된 줄은 그 줄의 리뷰 종류가 text(판정은 resolveReviewType 한 곳 · 읽기 실패 = 전환 안 함). */
+    const _fbKeys = await _textFallbackKeys(filteredRows);
+    const _rowRt = (row) => _fbKeys.has(photoFallbackKey(row))
+      ? resolveReviewType({ campaignType: _rtMap.get(`${row.sheetId} ${row.tabName}`) || null, photoFallback: true })
+      : (_rtMap.get(`${row.sheetId} ${row.tabName}`) || null);
 
     /* ★ 체험단 종류(099) — 블로그 작업은 결과물이 포스팅URL 이라 제출 화면이 달라진다.
        리뷰타입과 **같은 배치·같은 fail-soft**(조회 실패 = null = 종전 화면). */
@@ -872,12 +924,16 @@ async function searchByName(query, phone8, opts = {}) {
       captureFolderUrl: row.captureFolderUrl,
       // 현영 탭은 capture_slots 설정이 없어도 리뷰+현금영수증 2슬롯이 자동 적용된다(공용 유틸)
       // ★ 087 2차: 구매확정 + 현영이면 리뷰 자리가 구매확정으로 치환된다(단독은 종전 단일 화면).
-      captureSlots: effectiveCaptureSlots(
-        row.captureSlots,
-        row.incomeType,
-        _rtMap.get(`${row.sheetId} ${row.tabName}`) || null,
-        _crMap.get(cashReceiptSubmissionRowKey(row.sheetId, row.tabName, row.rowIndex)) === true),
-      reviewType:  _rtMap.get(`${row.sheetId} ${row.tabName}`) || null,   // 리뷰어 안내문용
+      captureSlots: (() => {
+        const eff = effectiveCaptureSlots(
+          row.captureSlots,
+          row.incomeType,
+          _rowRt(row),
+          _crMap.get(cashReceiptSubmissionRowKey(row.sheetId, row.tabName, row.rowIndex)) === true);
+        // ★ 결정 512 — 블로그 줄은 「구매평 캡처」 필수 칸이 붙는다(리뷰를 아직 안 낸 줄만 — 이미 낸 옛 줄의 완료 화면은 종전 그대로). 블로그가 아니면 eff 그대로.
+        return row.isSubmitted ? eff : withBlogSlots(eff, _wkMap.get(`${row.sheetId} ${row.tabName}`) || null);
+      })(),
+      reviewType:  _rowRt(row),   // 리뷰어 안내문용
       workKind:    _wkMap.get(`${row.sheetId} ${row.tabName}`) || null,   // 'blog' = 포스팅URL 제출
       submittedSlots: [],   // 아래에서 다중 슬롯 행에 한해 채움
       // ★ 제출완료 행은 행 전체 JSON을 반환하지 않는다(데이터 최소화 — 완료 탭 표시에 불필요)
@@ -925,6 +981,8 @@ async function searchByName(query, phone8, opts = {}) {
     }
     await _attachDualPurchaseProjection(results);   // 동시진행 행만 — 탭 슬롯 판정 뒤에 덮어쓴다
     await _attachBookingReviewDeadline(results);    // 결정 422 — 네이버예약리뷰 미제출 줄만(그 밖은 조회 0)
+    await _attachBlogGuide(results);                // 결정 522 — 블로그 가이드 체크리스트 · 수정 요청 표시(블로그 줄만 · 그 밖은 조회 0)
+    await _attachBlogFastBonus(results);            // 결정 512 — 블로그 구간표가 있는 미제출 줄만(그 밖은 조회 0 · 키 없음)
 
     // ── order_submissions 병합(append·best-effort) — 색인행 뒤에 붙어 results[0..n-1] 불변 ──
     if (includeSubmitted && mergePhoneList && !opts.ownerHistory) {
@@ -966,7 +1024,7 @@ async function searchByNameFallback(q, p8, SELECT_FIELDS, includeSubmitted) {
   let sql;
   const params = [];
   let paramIdx = 1;
-  const submittedState = 'COALESCE(cp.is_submitted, ri.is_submitted)';
+  const submittedState = _blogFixAware('COALESCE(cp.is_submitted, ri.is_submitted)');   // 결정 522
   // ★ 보안 가드(본검색과 동일): 제출완료 행은 phone8 정확 일치 매칭에만 포함,
   //   이름 매칭(ILIKE 부분일치 포함)에는 절대 열지 않는다
   const orderPrefix = includeSubmitted ? `${submittedState} ASC, ` : '';
@@ -1069,6 +1127,11 @@ async function searchByNameFallback(q, p8, SELECT_FIELDS, includeSubmitted) {
     _rtMap = await reviewTypesForTabs(
       filteredRows.map(r => ({ sheetId: r.sheetId, tabName: r.tabName })));
   } catch (_) { _rtMap = new Map(); }
+    /* ★ 결정 511 — 포토사진 분배: 첨부기한이 지나 「텍스트 자율리뷰」로 전환된 줄은 그 줄의 리뷰 종류가 text(판정은 resolveReviewType 한 곳 · 읽기 실패 = 전환 안 함). */
+    const _fbKeys = await _textFallbackKeys(filteredRows);
+    const _rowRt = (row) => _fbKeys.has(photoFallbackKey(row))
+      ? resolveReviewType({ campaignType: _rtMap.get(`${row.sheetId} ${row.tabName}`) || null, photoFallback: true })
+      : (_rtMap.get(`${row.sheetId} ${row.tabName}`) || null);
   let _crMap = new Map();
   try {
     _crMap = await cashReceiptRequirementsForRows(
@@ -1099,9 +1162,9 @@ async function searchByNameFallback(q, p8, SELECT_FIELDS, includeSubmitted) {
     captureSlots: effectiveCaptureSlots(
       row.captureSlots,
       row.incomeType,
-      _rtMap.get(`${row.sheetId} ${row.tabName}`) || null,
+      _rowRt(row),
       _crMap.get(cashReceiptSubmissionRowKey(row.sheetId, row.tabName, row.rowIndex)) === true),
-    reviewType:  _rtMap.get(`${row.sheetId} ${row.tabName}`) || null,
+    reviewType:  _rowRt(row),
     submittedSlots: [],
     // ★ 제출완료 행은 행 전체 JSON 미반환 (본검색과 동일한 데이터 최소화)
     row:         row.isSubmitted ? {} : rowObj,

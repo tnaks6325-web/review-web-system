@@ -15,7 +15,7 @@
 'use strict';
 process.env.TZ = 'America/Los_Angeles';   // L7 — 휴대폰 시간대가 한국이 아닌 경우(이 파일의 모든 Date 가 LA 기준)
 const nodeTest = require('node:test');
-const { rhSlowSrc } = require('./helpers/rhSlowSandbox');   // 결정 498 — 늦음 안내 도우미(실물)
+const { rhSlowSrc } = require('./helpers/rhSlowSandbox');   // 결정 534 — 늦음 안내 도우미(실물)
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');

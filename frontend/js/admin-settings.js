@@ -2375,7 +2375,7 @@ function _gateCriteriaHtml() {
           <span style="font-size:.95rem;font-weight:700;color:var(--t1)">🚫 블랙리스트 관리기준</span>
         </div>
         <p style="font-size:.78rem;color:var(--t3);margin:0 0 12px;line-height:1.6">
-          <b>등록리뷰어DB</b>와 모집공고 <b>[🚫 리뷰어]</b>(참여 리뷰어 관리) 화면의 "이전 리뷰" 판정 기준입니다.
+          <b>등록리뷰어DB</b>와 모집공고 <b>[타 공고 참여자 투입금지설정]</b> 화면의 "이전 리뷰" 판정 기준입니다.
           두 값 모두 <b>아직 리뷰를 안 낸 건</b>을 구매 후 경과일수로 나눕니다(기한경과 14일↑ → 30일을 넘으면 리뷰미작성으로 승격).<br>
           기준을 바꿔도 <b>자동으로 차단되지 않습니다</b> — 차단은 항상 관리자가 건별로 정합니다.
         </p>

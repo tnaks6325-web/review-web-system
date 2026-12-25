@@ -396,6 +396,18 @@ async function listPaymentTargets(opts = {}) {
   /* ★★ 결정 437 재료 — 영수증리뷰 작업의 매장 안내 + 영수증 자리(작업표 줄 번호). 영수증 묶음이 있는 작업만 키가 생긴다.
        조회 실패 = null → 종류 칸이 receipt 인 줄은 「확인 필요」 보류(fail-closed) · 영수증 아닌 줄은 종전 그대로. */
   const receiptSeats = await require('./receiptPool.service').payoutInfoForTabs(_db(), _tabPairs);
+  /* ★★ 결정 516 재료 — 「받은 사진 미사용」 자동 반려(또는 직원 반려)가 걸려 있는 줄. 반려가 풀릴 때까지(리뷰어가 다시 내 통과 · 직원 [정상으로 되돌리기]) 리뷰비를 막는다.
+       판정 단일 출처 = photoUseCheck.holdKeys 하나. 읽기 실패는 던진다 = 입금 목록이 안 뜬다(fail-closed — 반려 건에 돈이 새는 것보다 낫다). */
+  const _photoHeld = await require('./photoUseCheck.service').holdKeys(_db(), rows.map(r => ({ sheetId: r.sheetId, tabName: r.tabName, rowIndex: r.rowIndex })));
+
+  /* ★★ 결정 512 재료 — 블로그체험단 줄의 (구간표 스냅샷 · 받았어요 시각 · 포스팅 시각). **블로그 작업의 줄이 있을 때만** 읽는다(그 밖은 조회 0 · 금액 불변).
+       조회 실패 = null → 블로그 줄은 `blog_bonus_unknown` 보류(fail-closed — 0 으로 접어 먼저 내보내면 박제돼 추가금을 못 준다). */
+  const _isBlogKey = key => resolveWorkKind({ campaignKind: campMap[key] && campMap[key].workKind, tabKind: tabMap[key] && tabMap[key].workKind }) === 'blog';
+  const _blogRows = rows.filter(r => _isBlogKey(r.sheetId + '||' + r.tabName));
+  const blogInputs = _blogRows.length ? await require('./blogDelivery.service').payoutInputsForRows(_db(), _blogRows) : new Map();
+  /* ★★ 결정 522 재료 — 블로그 줄의 「포스팅 자동 점검」 확인 전 보류. 미달·확인 필요이거나 직원이 수정 요청한 줄은 [확인 완료] 전까지 보류한다(판정 = blogPostCheck.isHold 한 곳).
+       조회 실패 = null → 블로그 줄은 보류(fail-closed). 점검 줄이 없는 줄(가이드 없는 공고)은 보류 없음 = 종전 그대로. */
+  const blogCheckHolds = _blogRows.length ? await require('./blogPostCheck.service').holdKeysForRows(_db(), _blogRows) : new Set();
 
   const items = rows.map(r => {
     const key = r.sheetId + '||' + r.tabName;
@@ -582,7 +594,16 @@ async function listPaymentTargets(opts = {}) {
       ? ord.deliveryReviewFeeMixSnapshot
       : (ord && ord.feeSnapshot != null ? null : (camp && camp.deliveryReviewFeeMix));
     const deliveryFeeInfo = resolveDeliveryReviewFee(deliveryFeeMix, deliveryKind, feeInfo.fee);
-    const fee = deliveryFeeInfo.fee;
+    /* ★★ 결정 512 — 블로그체험단: 입금 한 줄 = 상품값 + 원고료 + 빠른 포스팅 추가금(한 번에). 판정 = blogPayoutOf 하나(저장된 날짜·박제 구간표만 읽는다 · NOW() 없음).
+         추가금은 **리뷰비(fee)에 합친다** — 금액 식·회차 박제·합계·피드·이체 파일이 읽는 칸이 그대로라 한 번에 맞는다(별도 칸으로 갈라지는 곳 0).
+         블로그가 아니거나 구간표가 없으면 bonus 0 · 입력을 읽지도 않는다(= 금액 불변). */
+    const _blogInput = blogInputs === null ? null : (blogInputs.get(require('./blogDelivery.service').rowKey(r.sheetId, r.tabName, r.rowIndex)) || undefined);
+    const blog = blogPayoutOf({
+      isBlog: _isBlogKey(key), loadFailed: blogInputs === null, input: _blogInput,
+      checkLoadFailed: blogCheckHolds === null,
+      checkHeld: blogCheckHolds !== null && blogCheckHolds.has(require('./blogPostCheck.service').rowKey(r.sheetId, r.tabName, r.rowIndex)),
+    });
+    const fee = deliveryFeeInfo.fee + (blog ? blog.bonus : 0);
     // 이 금액이 **어디서 왔는지** — 화면이 "공고 값" / "탭 설정" 을 구분해 말한다(조용한 추정 금지).
     const feeSource = deliveryFeeInfo.source === 'delivery_mix' ? 'delivery_mix'
       : feeInfo.source === 'snapshot' ? 'snapshot'
@@ -660,7 +681,9 @@ async function listPaymentTargets(opts = {}) {
     // ★ 결정 437 — 영수증리뷰는 제품비가 없는 것이 정상이다(no_price·not_purchased 로 막지 않는다) — 영수증 사유(이체은행·설정 모름·자리 아님)를 싣는다.
     if (!productPrice && !isQna && !zeroPricePurchase && !booking && !receipt) issues.push(goodsByAdvertiser ? 'not_purchased' : 'no_price');
     if (booking) for (const x of booking.issues) issues.push(x);
+    if (blog) for (const x of blog.issues) issues.push(x);   // 결정 512 — 구간표가 있는데 날짜를 모르면 보류(0 으로 접지 않는다)
     if (receipt) for (const x of receipt.issues) issues.push(x);
+    if (_photoHeld.has(require('./photoUseCheck.service').rowKey(r.sheetId, r.tabName, r.rowIndex))) issues.push('photo_unused_hold');   // 결정 516
     if (amount <= 0) issues.push(goodsByAdvertiser ? 'split_no_fee' : 'zero_amount');
     /* ★★ 결정 369 — 리뷰오더 물건비는 「업체입금」인데 이체은행이 우리 은행(케이뱅크·하나·자동)인 작업은 **보류**.
          그대로 두면 제품비까지 우리가 보낸다(업체도 보내면 이중 입금 · 2026-11-13 플라워민트·누룽칩 3차가 이 상태였다).
@@ -748,6 +771,8 @@ async function listPaymentTargets(opts = {}) {
       accountMismatch: acctMismatch,
       // ★ 결정 437 — 영수증 줄은 금액 칸 옆 「수정값/원장」 딱지·금액 불일치 표시를 달지 않는다(금액은 0 인데 「작업보드 값을 적용했다」는 설명이 거짓이 된다)
       productPrice: payPrice, reviewFee: fee, amount, priceSource: receipt ? null : priceSource, feeSource, deliveryKind,
+      // 결정 512 — 블로그 빠른 포스팅 추가금(원고료와 합쳐 reviewFee 에 들어 있다 · 화면 구성 표기용). 추가금이 있는 줄에만 키가 생긴다(그 밖은 모양 불변).
+      ...(blog && blog.bonus > 0 ? { feeBonus: blog.bonus, feeBonusDays: blog.tierDays } : {}),
       // 결정 292 — 입금 방식(ours|advertiser|split). split = 제품비는 업체, 금액은 리뷰비만. 화면이 받은 값을 회차 만들 때 되돌려 대조한다.
       payoutMode: payout.mode, goodsByAdvertiser,
       isQna,   // 결정 321 4단계 — createBatch 가 회차 항목에 is_qna 로 박제(isFeeOnlyItem 에서 빠지는 근거)
@@ -787,6 +812,16 @@ async function listPaymentTargets(opts = {}) {
     for(const it of plainRows){
       const reason=incomplete.get([it.sheetId,it.tabName,Number(it.rowIndex)].join('\u0000'));if(!reason)continue;
       it.issues=[...new Set([...it.issues,reason])];it.payable=false;
+    }
+  }
+  /* ★★ 결정 523 — 차단한 계좌로 나가는 줄은 보류. 양식·등록·직원 수정 중 **실제로 보낼 계좌**가 정해진 뒤에 본다(제출 뒤 계좌를 바꿔도 걸린다).
+       판정은 accountBlock.holdMap 한 곳 · 읽기 실패는 던진다(fail-closed). 계좌 열람 전용 모드(accountsOnly)는 이체 대상이 아니라 보지 않는다. */
+  if (!accountsOnly) {
+    const acctBlock = require('./accountBlock.service');
+    const held = await acctBlock.holdMap(_db(), items);
+    if (held.size) for (const it of items) {
+      const h = held.get(acctBlock.rowKey(it.sheetId, it.tabName, it.rowIndex));
+      if (h) { it.accountBlock = h; it.issues = [...new Set([...it.issues, 'account_blocked'])]; it.payable = false; }
     }
   }
   flagPriceOutliers(items, workboardPopulation);
@@ -840,7 +875,7 @@ function _splitWorks(items) {
     if (!it.goodsByAdvertiser) continue;
     const k = it.sheetId + '||' + it.tabName;
     if (!by.has(k)) by.set(k, { sheetId: it.sheetId, tabName: it.tabName, tabLabel: it.tabLabel || it.tabName,
-      bank: it.bank, reviewFee: it.reviewFee, rows: 0, payable: 0, notPurchased: 0, noAdvertiser: false });
+      bank: it.bank, reviewFee: (Number(it.reviewFee) || 0) - (Number(it.feeBonus) || 0), rows: 0, payable: 0, notPurchased: 0, noAdvertiser: false });   // 결정 512 — 작업 리뷰비 안내에는 한 줄의 빠른 포스팅 추가금을 섞지 않는다(원고료만)
     const w = by.get(k);
     w.rows++;
     if ((it.warnings || []).includes('split_no_advertiser')) w.noAdvertiser = true;
@@ -1071,6 +1106,52 @@ function receiptPayoutOf({ isReceipt, seat, rowIndex, payoutMode } = {}) {
   if (!seat || !seat.place) issues.push('receipt_place_unknown');
   else if (!(seat.seatSeqs instanceof Set) || !seat.seatSeqs.has(Number(rowIndex))) issues.push('receipt_no_seat');
   return { productPrice: 0, free: true, issues };
+}
+
+/**
+ * ★★ 결정 512 → 521 — 블로그체험단 「빠른 포스팅 추가금」 판정 **단일 출처**(사용자 확정 2026-12-21 「상품값 + 원고료 + 추가금을 한 줄 한 번에」 · 2026-12-22 「받았어요」 단계 제거).
+ *
+ * 금액 식은 종전 그대로(`제품비 + 리뷰비`) — 여기서는 **리뷰비 자리에 더할 추가금(bonus)과 막을 사유**만 정한다(호출부가 `fee = 원고료 + bonus`).
+ *   · 입력은 **저장된 값만**: 주문에 박제된 구간표(신청 때 박제 → 구매양식 확정 때 이관) · 구매 날짜(승인 때 정한 날 · 없으면 구매양식 제출일 KST) · 포스팅 시각
+ *     (블로거 본인 = 완료 트랜잭션의 서버 시각 · 직원 대행 = 블로그 게시물의 실제 등록 일시). NOW() 를 쓰지 않는다
+ *     (목록을 계산한 시점과 회차를 만드는 시점의 값이 같다 · 구간표를 나중에 고쳐도 지난 신청은 옛 표).
+ *   · 날 세기 = KST 날짜 차이(포스팅일 − 구매 날짜) ≤ withinDays · 여러 구간이면 가장 큰 금액 · 구간 밖 0 (`utils/blogFastBonus.evaluateBonus`).
+ *   · 구간표 없음(NULL·[]) = 추가금 0 · 사유 없음 · 입력의 날짜를 읽지도 않는다 → **금액이 종전과 1원도 다르지 않다**.
+ *   · 구간표가 있는데(또는 못 읽는데) 날짜를 모르면 **0 으로 접지 않고 보류**한다: blog_purchase_missing · blog_posted_missing · blog_dates_inverted · blog_bonus_unknown.
+ *     (먼저 내보내면 그 줄은 회차에 박제돼 나중에 추가금을 줄 길이 없다.)
+ *   · 조회 실패(loadFailed)·주문 둘 이상(ambiguous)·못 읽는 구간표 = blog_bonus_unknown(fail-closed).
+ *   · ★ 결정 521: 직원 대행도 같은 계산이다(포스팅 시각이 실제 등록 일시일 뿐) — 「대행이면 0원·보류 없음」 예외는 없어졌다.
+ * @param {{isBlog:boolean, loadFailed?:boolean, input?:{snap:any, purchaseYmd:string|null, postedAt:Date|null, ambiguous?:boolean}}} arg
+ *   input 이 없으면(주문 연결 없음 — 직접 추가한 블로거 등) 구간표를 알 길이 없으므로 추가금 없음.
+ * @returns {null | { bonus:number, tierDays:number|null, issues:string[] }}  블로그가 아니면 null(종전 규칙).
+ */
+function _blogFastBonusOf({ isBlog, loadFailed, input } = {}) {
+  if (!isBlog) return null;
+  if (loadFailed === true) return { bonus: 0, tierDays: null, issues: ['blog_bonus_unknown'] };
+  if (!input) return { bonus: 0, tierDays: null, issues: [] };
+  if (input.ambiguous === true) return { bonus: 0, tierDays: null, issues: ['blog_bonus_unknown'] };
+  const bf = require('../utils/blogFastBonus');
+  const stored = bf.readStoredTiers(input.snap);
+  if (stored.state === 'none') return { bonus: 0, tierDays: null, issues: [] };
+  if (stored.state === 'invalid') return { bonus: 0, tierDays: null, issues: ['blog_bonus_unknown'] };
+  const r = bf.evaluateBonus({ tiers: stored.tiers, purchaseYmd: input.purchaseYmd, postedAt: input.postedAt });
+  return { bonus: r.bonus, tierDays: r.tierDays, issues: r.issues };
+}
+
+/**
+ * ★★ 결정 522 — 블로그 입금 판정 **단일 출처**(결정 512 · 521 에 「포스팅 점검 확인 전 보류」 사유 하나를 더했다).
+ *   · 위 `_blogFastBonusOf` = 추가금·날짜 판정(512 · 521 그대로 · 한 글자도 바꾸지 않았다)
+ *   · `checkHeld` = 포스팅 자동 점검이 미달·확인 필요이거나 직원이 수정 요청한 줄이고 아직 [확인 완료] 전(판정 = blogPostCheck.isHold 한 곳) → `blog_post_check_hold`
+ *   · `checkLoadFailed` = 점검 기록을 읽지 못함 → 같은 사유로 보류(fail-closed — 모르면 먼저 내보내지 않는다)
+ *   · 점검 줄이 없는 줄(가이드가 없는 공고) = 사유 없음 = 종전 그대로. 구간표·주문 연결 유무와 상관없이 점검 보류는 따로 붙는다.
+ */
+function blogPayoutOf({ isBlog, loadFailed, input, checkHeld, checkLoadFailed } = {}) {
+  const base = _blogFastBonusOf({ isBlog, loadFailed, input });
+  if (!base) return null;
+  if ((checkHeld === true || checkLoadFailed === true) && !base.issues.includes('blog_post_check_hold')) {
+    return { ...base, issues: [...base.issues, 'blog_post_check_hold'] };
+  }
+  return base;
 }
 
 /**
@@ -2056,7 +2137,19 @@ async function createBatch({ bank, rows, by, directLines }) {
     if ((w.payoutMode != null || it.payoutMode === 'split') && String(w.payoutMode == null ? '' : w.payoutMode) !== String(it.payoutMode || '')) {
       skipped.push({ key: k, reason: 'payout_mode_changed' }); continue;
     }
+    /* ★★ 결정 512 — 관리자가 본 블로그 빠른 포스팅 추가금으로 묶는다. 화면을 띄운 뒤 구간표·날짜 기준이 달라져 다시 계산한 금액이 달라졌으면 회차를 통째로 만들지 않는다
+         (일부만 빼면 「받았다」고 착각한다 · 이미 보낸 돈은 되돌릴 수 없다). 추가금이 있는 줄은 화면 값이 **반드시** 있어야 한다 — 이 값을 모르는 옛 화면(캐시)은
+         금액 구성을 몰랐다. 추가금이 없는 줄(블로그 아닌 줄 포함)은 키를 안 보내도 그대로 통과(종전 동작). */
+    {
+      const itBonus = Number(it.feeBonus) || 0;
+      if ((w.blogBonus != null || itBonus > 0) && Number(w.blogBonus == null ? 0 : w.blogBonus) !== itBonus) {
+        skipped.push({ key: k, reason: 'blog_bonus_changed' }); continue;
+      }
+    }
     picked.push(it);
+  }
+  if (skipped.some(s => s.reason === 'blog_bonus_changed')) {
+    return { ok: false, error: '화면을 연 뒤 블로그 빠른 포스팅 추가금이 달라진 건이 있습니다 — 새로고침해서 금액을 확인한 뒤 다시 받아 주세요.', skipped };
   }
   if (skipped.some(s => s.reason === 'account_changed')) {
     return { ok: false, error: '화면을 연 뒤 송금 계좌가 바뀐 건이 있습니다 — 새로고침해서 바뀐 계좌를 확인한 뒤 다시 받아 주세요.', skipped };
@@ -2310,9 +2403,20 @@ async function checkBatchReceiptEligibility({ items } = {}, { db = pool, lock = 
   const incomplete = await require('./dualChannelPayout.service').dualBundleIncompleteRows(db,
     live.map(item => ({ sheetId: item.sheet_id, tabName: item.tab_name, rowIndex: item.row_index })));
   const dualPlain = live.filter(item => incomplete.has(`${item.sheet_id}\u0000${item.tab_name}\u0000${Number(item.row_index)}`));
+  /* ★★ 결정 516 — 회차를 만든 뒤에 자동 반려가 걸린 건도 첫 다운로드에서 막는다(판정 실패는 던져 막는다 = fail-closed). */
+  const photoHeldKeys = await require('./photoUseCheck.service').holdKeys(db, live.map(item => ({ sheetId: item.sheet_id, tabName: item.tab_name, rowIndex: item.row_index })));
+  const photoHeld = live.filter(item => photoHeldKeys.has(require('./photoUseCheck.service').rowKey(item.sheet_id, item.tab_name, item.row_index)));
+  /* ★★ 결정 523 — 회차를 만든 뒤 차단·허용 취소가 된 계좌도 첫 다운로드에서 막는다(동시진행 묶음 줄 포함 · 직접 추가 줄은 직원이 적은 줄이라 제외). */
+  const acctRows = (items || []).filter(item => item.status !== 'cancelled' && !item.direct_kind);
+  const acctHeldMap = await require('./accountBlock.service').holdMap(db, acctRows.map(item => ({
+    sheetId: item.sheet_id, tabName: item.tab_name, rowIndex: item.row_index, bankAccount: item.bank_account,
+    ownerReviewerId: item.owner_reviewer_id })));   // 소유자 기록 없는 옛 줄 — 입금 목록이 찾은 소유자로 「계속 참여 허용」을 똑같이 인정한다
+  const acctHeld = acctRows.filter(item => acctHeldMap.has(require('./accountBlock.service').rowKey(item.sheet_id, item.tab_name, item.row_index)));
   return {
-    ok: blocked.length === 0 && dual.ok && dualPlain.length === 0,
+    ok: blocked.length === 0 && dual.ok && dualPlain.length === 0 && photoHeld.length === 0 && acctHeld.length === 0,
     blocked: [...blocked.map(item => ({ itemId: item.id, reviewerName: item.reviewer_name || '' })),...dual.blocked,
+      ...acctHeld.map(item => ({ itemId: item.id, reviewerName: item.reviewer_name || '', reasons: ['account_blocked'] })),
+      ...photoHeld.map(item => ({ itemId: item.id, reviewerName: item.reviewer_name || '', reasons: ['photo_unused_hold'] })),
       ...dualPlain.map(item => ({ itemId: item.id, reviewerName: item.reviewer_name || '',
         reasons: [incomplete.get(`${item.sheet_id}\u0000${item.tab_name}\u0000${Number(item.row_index)}`)] }))],
   };
@@ -2779,7 +2883,7 @@ module.exports = {
   _acctChangedAt, _holderKey,
   advertiserPayoutAccounts, advertiserPayoutLocked, advertiserPaysFrom, isAdvertiserPayoutChoice,
   __splitCandidateKeysForTest: _splitCandidateKeys,
-  payoutModeFrom, payoutModeLocked, advertiserGoodsFrom, splitBankOf, transferBankCodeOf, isFeeOnlyItem, feeOnlyItemSql, zeroPricePurchaseOf, bookingPayoutOf, receiptPayoutOf, SPLIT_PAYOUT, SPLIT_PAYOUT_LABEL,
+  payoutModeFrom, payoutModeLocked, advertiserGoodsFrom, splitBankOf, transferBankCodeOf, isFeeOnlyItem, feeOnlyItemSql, zeroPricePurchaseOf, bookingPayoutOf, receiptPayoutOf, blogPayoutOf, SPLIT_PAYOUT, SPLIT_PAYOUT_LABEL,
   ADVERTISER_PAYOUT, ADVERTISER_PAYOUT_LABEL, _classifyAdvertiserPayout,
   _loadLinkedQtyTierAmounts,
 };

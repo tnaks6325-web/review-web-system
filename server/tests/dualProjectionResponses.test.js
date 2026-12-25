@@ -77,7 +77,7 @@ async function setup() {
       CREATE TABLE campaign_applications(id integer PRIMARY KEY, campaign_id text, phone8 text, owner_phone8 text,
         owner_reviewer_id uuid, participant_identity_id uuid, participant_card_id uuid, order_submission_id uuid,
         status text, hold_token text, expires_at timestamptz, applied_at timestamptz DEFAULT now(), submitted_at timestamptz,
-        option_key text, reject_reason text, decided_at timestamptz, purchase_qty int, qty_tier_amount int, is_popular_snapshot boolean);
+        option_key text, reject_reason text, decided_at timestamptz, decided_by text, purchase_date date, purchase_qty int, qty_tier_amount int, is_popular_snapshot boolean);   -- 결정 509: work-detail 이 읽는 두 칸(decided_by·purchase_date)을 운영 표와 같게
       CREATE TABLE order_submissions(id uuid PRIMARY KEY, sheet_id text, tab_name text, tab_gid text, gid text, sheet_row int,
         orderer text, recipient text, user_id text, phone text, address text, order_num text, date_str text, price text,
         selected_opt_key text, mirror_status text, owner_reviewer_id uuid, participant_identity_id uuid, participant_card_id uuid,
@@ -124,6 +124,7 @@ async function setup() {
         status text, goods_cost_type text, work_manager text, linked_tab_sheet_id text, linked_tab_name text,
         deleted_at timestamptz, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
       CREATE TABLE trackb_work_order_links(sheet_id text, tab_name text, work_order_id text, deleted_at timestamptz);
+      CREATE TABLE blog_post_checks(sheet_id text, tab_name text, row_index int, review_state text);   -- 결정 522: 리뷰어 검색의 제출 대기 식이 읽는 표(이 시험은 행이 없다 = 종전 결과와 같다)
     `);
     const migration = fs.readFileSync(path.join(server, 'migrations/215_dual_channel_purchase_bundles.sql'), 'utf8');
     await pg.exec(migration); await pg.exec(migration);

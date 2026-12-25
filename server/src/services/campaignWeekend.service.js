@@ -35,6 +35,8 @@ function _isoWeekday(isoDate) {
 
 const { holidayName, isLunarYearKnown } = require('../utils/krHolidays');
 
+const { isOneDayWork } = require('../utils/oneDayWork');
+
 const DOW_KO = ['일', '월', '화', '수', '목', '금', '토'];
 // 음력 공휴일 표가 없는 해를 만나면 해마다 한 번만 경고한다(조용히 평일로 열리지 않게).
 const _warnedYears = new Set();
@@ -49,12 +51,23 @@ function _warnUnknownYear(isoDate) {
 }
 
 /**
+ * 하루짜리 공고가 **정해 둔 그날**('YYYY-MM-DD') — 하루짜리가 아니거나 시작일이 없으면 null.
+ * ★★ 결정 531(2026-12-25 성탄절 골드박스) — 하루만 도는 작업은 주말 제외여도 그날 연다. 닫으면 다시 열 날이
+ *   없는 특가(골드박스)가 통째로 날아간다. 그날 **하루만**이다 — 다 못 채운 다음 날부터는 종전 규칙.
+ */
+function oneDayOpenDate(campaign) {
+  if (!campaign || !isOneDayWork(campaign.recruit_total, campaign.daily_limit)) return null;
+  return require('./campaignState.service').dateOnlyStr(campaign.start_date);   // 시작일 읽는 법 단일 출처(순환 참조라 부를 때 읽는다)
+}
+
+/**
  * 이 공고가 그 날짜(KST)를 **어떤 이유로 닫는가** — 'weekend' | 'holiday' | null.
  * ★★ 쉬는 날 판정의 단일 출처 — 게시 차단(weekendPublicationState)·카드의 "다시 오픈" 날짜
  *   (campaignState.nextOpenDate)·이월 계산(dailyQuota/pendingCarry)·작업표 날짜 분배가 **같은
  *   판정**을 본다. 사본을 두면 "카드는 공휴일 오픈이라 하는데 서버는 막는" 상태가 되살아난다.
  * ★★ "주말 제외"(skip_weekends)는 **주말 + 법정공휴일 제외**다(2026-09-23 사용자 확정 — 조절 화면이
  *   이미 공휴일을 휴무로 그리는데 서버만 열어 추석 모집이 새던 사고).
+ * ★★ 하루짜리 작업의 시작일은 닫지 않는다(oneDayOpenDate · 결정 531).
  * ★ 날짜별 계획(095)에 1명 이상이 저장된 날은 공고 설정보다 우선해 연다. 0명은 휴무.
  * ★ 판정 불가(형식 밖 값)는 **막지 않는다**.
  */
@@ -63,6 +76,7 @@ function closedKindOn(campaign, isoDate, plans = null) {
   if (plans && Number(plans[isoDate]) > 0) return null;
   const weekday = _isoWeekday(isoDate);
   if (weekday === null) return null;
+  if (isoDate === oneDayOpenDate(campaign)) return null;
   if (weekday === 0 || weekday === 6) return 'weekend';
   _warnUnknownYear(isoDate);
   if (holidayName(isoDate)) return 'holiday';
@@ -114,4 +128,4 @@ function weekendPublicationState(campaign, now = new Date(), plans = null) {
   };
 }
 
-module.exports = { weekendPublicationState, isWeekendClosedOn, closedKindOn };
+module.exports = { weekendPublicationState, isWeekendClosedOn, closedKindOn, oneDayOpenDate };

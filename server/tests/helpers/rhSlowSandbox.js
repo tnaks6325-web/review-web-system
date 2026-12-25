@@ -1,6 +1,6 @@
 'use strict';
 /**
- * 결정 498 — 리뷰어 홈 늦음 안내 도우미(`_rhSlowStart` · `_rhSlowStop` · `_rhSlowLatest` · `_rhBustTake` · `_rhLoadingInner` …)를
+ * 결정 534 — 리뷰어 홈 늦음 안내 도우미(`_rhSlowStart` · `_rhSlowStop` · `_rhSlowLatest` · `_rhBustTake` · `_rhLoadingInner` …)를
  * 화면 함수를 잘라 돌리는 vm 테스트에 싣는다. 사본 없이 **실물**(index.html 의 `var _RH_SLOW_MS` 부터 `_rhFetchJson` 앞까지)을 잘라 준다.
  *   const { rhSlowSrc } = require('./helpers/rhSlowSandbox');
  *   vm.runInContext(rhSlowSrc() + fnSrc(HTML, 'loadRecruitPreview'), ctx);

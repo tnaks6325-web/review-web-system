@@ -396,10 +396,124 @@ async function saveCriteria(raw, db = pool) {
   return c;
 }
 
+/* ── 다른 공고 참여자 불러오기 — 새 공고에서 「참여 불가」로 일괄 표시할 후보 (결정 498)
+   ★ 읽기 전용. 차단 저장은 종전 applyGateChanges 한 길(사람이 [선택 적용]을 눌러야 저장).
+   ★ 참여자 = 이 공고에 실제로 자리를 잡았거나 구매양식을 낸 사람:
+        campaign_applications 의 applied(만료 전 홀드)·submitted·confirmed(레거시) ∪
+        그 공고에 연결된 작업표(linked_sheet_id/linked_tab_name)의 취소 안 된 주문(수동제출 포함).
+     expired·cancelled 는 자리를 돌려준 상태라 세지 않는다.
+   ★ 키는 소유자(로그인) phone8 — 타계정 명의 구매는 못 잡는다(기존 게이트와 같은 문서화된 한계). */
+const IMPORT_SOURCE_LIMIT = 60;
+
+// $1 = 공고 id 배열 → (campaign_id, p8, name) 한 사람당 공고마다 1행. 목록의 「참여 N명」과 불러오기가 같은 식을 쓴다.
+// ★ 결정 530 — 「참여자」 조각(_PARTS_CTE)은 한 벌: 명단 만들기(_PARTICIPANTS_SQL)와 참여하는 순간 확인(personParticipatedIn)이 같이 쓴다.
+const _PARTS_CTE = `
+  WITH src AS (
+    SELECT id, COALESCE(linked_sheet_id,'') AS sheet_id, COALESCE(linked_tab_name,'') AS tab_name
+      FROM recruit_campaigns WHERE id = ANY($1::text[])
+  ), parts AS (
+    SELECT ca.campaign_id AS cid, ca.phone8 AS p8, ca.applicant_name AS nm,
+           COALESCE(ca.owner_phone8, ca.phone8) AS owner8, ca.owner_reviewer_id AS owner_id
+      FROM campaign_applications ca
+     WHERE ca.campaign_id = ANY($1::text[]) AND COALESCE(ca.phone8,'') <> ''
+       AND (ca.status IN ('submitted','confirmed')
+            OR (ca.status = 'applied' AND (ca.expires_at IS NULL OR ca.expires_at > NOW())))
+    UNION ALL
+    SELECT src.id AS cid, RIGHT(REGEXP_REPLACE(COALESCE(os.phone,''),'[^0-9]','','g'), 8) AS p8, os.orderer AS nm,
+           NULL AS owner8, os.owner_reviewer_id AS owner_id
+      FROM src JOIN order_submissions os
+        ON os.sheet_id = src.sheet_id AND os.tab_name = src.tab_name AND os.deleted_at IS NULL
+     WHERE src.sheet_id <> '' AND src.tab_name <> ''
+  )`;
+const _PARTICIPANTS_SQL = `${_PARTS_CTE}
+  SELECT cid, p8, MAX(NULLIF(BTRIM(nm),'')) AS name FROM parts
+   WHERE LENGTH(p8) = 8
+   GROUP BY cid, p8 ORDER BY cid, p8`;
+
+/** 불러올 수 있는 공고 목록(최근 순) — 이 공고 자신은 뺀다. 실패는 호출측이 알린다(0으로 꾸미지 않음).
+ *  검색어(q)가 있으면 최근 60개가 아니라 **전체 공고**에서 이름으로 찾는다(결정 519) — 띄어쓰기·대소문자는 무시하고 낱말이 모두 들어 있어야 한다. */
+async function listImportSources(campaignId, db = pool, q = '') {
+  const words = String(q || '').slice(0, 100).split(/\s+/).filter(Boolean)
+    .map(w => '%' + w.replace(/[\\%_]/g, '\\$&') + '%');
+  const { rows } = await db.query(
+    `SELECT id, title, status, created_at FROM recruit_campaigns
+      WHERE id <> $1${words.length ? ` AND REGEXP_REPLACE(COALESCE(title,''), '\\s+', '', 'g') ILIKE ALL($2::text[])` : ''}
+      ORDER BY created_at DESC LIMIT ${IMPORT_SOURCE_LIMIT}`, words.length ? [String(campaignId), words] : [String(campaignId)]);
+  const joined = new Map();
+  if (rows.length) {
+    const parts = await db.query(_PARTICIPANTS_SQL, [rows.map(r => r.id)]);
+    parts.rows.forEach(r => joined.set(r.cid, (joined.get(r.cid) || 0) + 1));
+  }
+  return rows.map(r => ({ id: r.id, title: r.title || '', status: r.status || '', createdAt: r.created_at, joined: joined.get(r.id) || 0 }));
+}
+
+/** 한 공고의 참여자 → 이 공고(targetId)의 현재 차단·허용 상태를 함께 돌려준다. 최대 MAX_CHANGES 명. */
+async function listImportParticipants(targetId, sourceId, db = pool) {
+  const src = String(sourceId || '');
+  if (!src || src === String(targetId)) return { ok: false, error: '불러올 공고를 다시 골라 주세요.' };
+  const exists = await db.query('SELECT 1 FROM recruit_campaigns WHERE id = $1', [src]);
+  if (!exists.rows.length) return { ok: false, error: '그 공고를 찾을 수 없습니다.' };
+  const { rows } = await db.query(_PARTICIPANTS_SQL, [[src]]);
+  const total = rows.length;
+  const p8all = rows.map(r => r.p8);
+  const gateMap = new Map();
+  const nameMap = new Map();
+  if (p8all.length) {
+    const g = await db.query(
+      `SELECT phone8, mode FROM campaign_reviewer_gates
+        WHERE campaign_id = $1 AND phone8 = ANY($2) AND released_at IS NULL`, [String(targetId), p8all]);
+    g.rows.forEach(r => gateMap.set(r.phone8, r.mode));
+  }
+  // 아직 아무 상태가 없는 사람을 앞에 — 인원이 한도를 넘어도 [선택 적용] 뒤 다시 불러오면 나머지가 이어서 나온다.
+  const todo = rows.filter(r => !gateMap.has(r.p8));
+  const gated = rows.filter(r => gateMap.has(r.p8));
+  const slice = todo.concat(gated).slice(0, MAX_CHANGES);
+  if (slice.length) {
+    const n = await db.query(`SELECT phone8, name FROM reviewers WHERE phone8 = ANY($1)`, [slice.map(r => r.p8)]);
+    n.rows.forEach(r => { if (r.name) nameMap.set(r.phone8, r.name); });
+  }
+  const modes = Array.from(gateMap.values());
+  return {
+    ok: true, total, capped: todo.length > MAX_CHANGES, limit: MAX_CHANGES,
+    counts: { todo: todo.length, block: modes.filter(m => m === 'block').length, allow: modes.filter(m => m === 'allow').length },
+    items: slice.map(r => ({
+      phone8: r.p8,
+      name: nameMap.get(r.p8) || r.name || '',
+      phoneMasked: '***-' + String(r.p8).slice(-4),
+      gateMode: gateMap.get(r.p8) || '',
+    })),
+  };
+}
+
+/** 여러 공고의 참여자(한 사람 한 번) — 인트라넷 오더의 투입금지설정이 쓴다. 정의는 _PARTICIPANTS_SQL 한 곳. */
+async function listParticipantsOfCampaigns(campaignIds, db = pool) {
+  const ids = Array.from(new Set((campaignIds || []).map(String).filter(Boolean)));
+  if (!ids.length) return [];
+  const { rows } = await db.query(_PARTICIPANTS_SQL, [ids]);
+  const byP8 = new Map();
+  rows.forEach(r => { if (!byP8.has(r.p8)) byP8.set(r.p8, { phone8: r.p8, name: r.name || '' }); else if (!byP8.get(r.p8).name && r.name) byP8.get(r.p8).name = r.name; });
+  return Array.from(byP8.values());
+}
+
+/** 이 사람이 그 공고들 중 하나에 지금 참여 중인가(자리 잡음·제출) — 참여하는 순간 확인용(결정 530).
+ *  같은 사람 = 이번에 쓰는 이름의 번호(phones) · 로그인 번호로 한 타계정 참여(owner8) · 번호를 바꾼 뒤에도 남는 사람 id(owner_id).
+ *  ★ 내 타계정 목록에 적힌 남이 **자기 계정으로** 한 참여는 내 참여가 아니다(목록은 소유 증명이 아니다 — 1인 1회 판정과 같은 기준). */
+async function personParticipatedIn(campaignIds, { ownerPhone8, phones, ownerReviewerId }, db = pool) {
+  const ids = Array.from(new Set((campaignIds || []).map(String).filter(Boolean)));
+  const p8s = Array.from(new Set((phones || []).map(String).filter(p => p.length === 8)));
+  if (!ids.length || !p8s.length) return false;
+  const { rows } = await db.query(`${_PARTS_CTE}
+  SELECT 1 FROM parts
+   WHERE p8 = ANY($2::text[]) OR owner8 = $3 OR owner_id = $4::uuid
+   LIMIT 1`, [ids, p8s, String(ownerPhone8 || ''), ownerReviewerId || null]);
+  return rows.length > 0;
+}
+
 module.exports = {
   countCampaignBlocks, releaseCampaignBlocks, blockOnOpenCampaigns, blockBlacklistOnCampaign,
   checkApplyGate, listGates, searchReviewers, applyGateChanges,
   getCriteria, saveCriteria,
   annotateReviewerRows, setGlobalBlacklist, listGlobalBlacklist,
+  listImportSources, listImportParticipants, listParticipantsOfCampaigns, personParticipatedIn, IMPORT_SOURCE_LIMIT,
   CRITERIA_KEY, SEARCH_LIMIT, MAX_CHANGES,
 };

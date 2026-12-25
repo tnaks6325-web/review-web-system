@@ -78,8 +78,8 @@ function handlerOf(router, method, p) {
   console.log('1) Q1 리뷰 마감 — 기본 3일 · 오더마다 1~30');
   const sp = d => R.receiptReviewSpecFromWorkOrder(woOf([place(RECEIPTS(4), { base: { pay: 0, count: 4 }, receipt: { review_deadline_days: d, receipts: RECEIPTS(4) } })], { recruit_count: 4 }));
   t('★ 안 보내면 3일(참여한 날 + 3일) · 기본값 상수 3', sp(undefined).spec.reviewDeadlineDays === 3 && R.RECEIPT_REVIEW_DEFAULT_DEADLINE_DAYS === 3);
-  t('★ 오더마다 바꿀 수 있다(1·7·30) · 범위 밖은 잠금', sp(1).spec.reviewDeadlineDays === 1 && sp(7).spec.reviewDeadlineDays === 7 && sp(30).spec.reviewDeadlineDays === 30
-    && codes(sp(0)).includes('receipt_deadline_days') && codes(sp(31)).includes('receipt_deadline_days'));
+  t('★ 오더마다 바꿀 수 있다(0·1·7·30) · 범위 밖은 잠금(결정 532: 하한 1 → 0 = 참여 당일 제출 · 상한·범위 밖 잠금 의미 그대로)', sp(0).spec.reviewDeadlineDays === 0 && sp(1).spec.reviewDeadlineDays === 1 && sp(7).spec.reviewDeadlineDays === 7 && sp(30).spec.reviewDeadlineDays === 30
+    && !codes(sp(0)).includes('receipt_deadline_days') && codes(sp(-1)).includes('receipt_deadline_days') && codes(sp(31)).includes('receipt_deadline_days'));
 
   /* ── 2) Q2 모집 인원 = 영수증 장수(순수 함수) ─────────────────────── */
   console.log('\n2) Q2 모집 인원이 영수증 장수를 따른다(맞춤 함수)');
@@ -224,7 +224,7 @@ function handlerOf(router, method, p) {
   console.log('\n5) 맞춤 호출 자리 고정');
   const src = fs.readFileSync(path.join(SERVER, 'src/routes/order.routes.js'), 'utf8');
   const sliceOf = (start, end) => { const a = src.indexOf(start); const z = src.indexOf(end, a + 1); assert(a >= 0 && z > a, start); return src.slice(a, z); };
-  const intakeSrc = sliceOf("router.post('/intake', async", "\n});\n");
+  const intakeSrc = sliceOf("router.post('/intake', _withExcludeSourceOrders(async", "\n}));\n");
   t('★ 새 오더: 맞춤이 저장(_insertWorkOrder) 앞', intakeSrc.indexOf('_followReceiptRecruit(b') > 0 && intakeSrc.indexOf('_followReceiptRecruit(b') < intakeSrc.indexOf('_insertWorkOrder('));
   const revSrc = sliceOf('async function _intakeSourceRevisionHandler', "router.put('/intake/source/");
   t('★ 원본 수정: 맞춤이 옵션 읽기(_requestOptionsJson)·잠금 비교 앞', revSrc.indexOf('_followReceiptRecruit(b') > 0

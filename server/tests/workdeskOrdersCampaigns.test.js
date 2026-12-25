@@ -40,6 +40,8 @@ const WRITE = ['POST /work-orders/accept', 'PUT /work-orders/status',
   'DELETE /campaigns/:id', 'POST /campaigns/:id/confirm', 'PUT /campaigns/:id/status',
   'POST /campaigns/:id/dismiss', 'POST /campaigns/:id/blog-approve',
   'POST /campaigns/:id/blog-reject', 'POST /campaigns/:id/archive',
+  'POST /campaigns/:id/blog-grade',   // 결정 508 — 승인 큐 블덱스 등급 기록(승인·반려와 같은 편집 게이트)
+  'POST /campaigns/:id/blog-purchase-date', 'POST /campaigns/:id/blog-approval-cancel',   // 결정 509 — 승인 뒤 구매 날짜 변경·승인 취소(승인과 같은 편집 게이트)
   // (GET /worktable/plan (결정 186 40번 — 작업표 미리보기 창·GET /worktable/plan 제거) · create·delete·delete-tab 은 제거 (결정 186 10번 — 2026-09-28 시트 탭 생성 createWorktable 제거))
   // 외부모집 구매양식 수동제출 — 리뷰어 등록·주문 원장·정원 차감·시트 쓰기를 일으키는 창구라
   // 접수·발행과 같은 공통 권한을 적용한다.
@@ -70,7 +72,8 @@ t('★ 열람은 내부인만(광고주 차단) — internalMiddleware', () => {
    검사 의미: "편집은 전부 공통 게이트 뒤"는 그대로 — 게이트가 두 갈래로 나뉘고, 어느 쪽인지까지 못 박는다(강화). */
 const CAMPAIGN_WRITE = ['POST /campaigns/create', 'PUT /campaigns/:id', 'POST /campaigns/:id/flags',
   'POST /campaigns/:id/confirm', 'PUT /campaigns/:id/status', 'POST /campaigns/:id/dismiss',
-  'POST /campaigns/:id/blog-approve', 'POST /campaigns/:id/blog-reject', 'POST /campaigns/:id/archive'];
+  'POST /campaigns/:id/blog-approve', 'POST /campaigns/:id/blog-reject', 'POST /campaigns/:id/archive',
+  'POST /campaigns/:id/blog-grade', 'POST /campaigns/:id/blog-purchase-date', 'POST /campaigns/:id/blog-approval-cancel'];
 const LINK_GATE = ['PUT /work-orders/update'];
 t('★★ 편집은 전부 공통 게이트 뒤 — AE 허용과 광고주 차단이 한 곳에서 적용', () => {
   WRITE.forEach(k => {
@@ -249,7 +252,7 @@ t('Track B 네임스페이스가 admin 과 같은 모양(베이스 치환만으�
   const SRC = R('src/routes/trackB.routes.js');
   ['/campaigns/list', '/campaigns/create', '/campaigns/:id', '/campaigns/:id/flags',
     '/campaigns/:id/status', '/campaigns/:id/applications', '/campaigns/:id/activity-log', '/campaigns/:id/confirm',
-    '/campaigns/:id/dismiss'].forEach(p => {
+    '/campaigns/:id/dismiss', '/campaigns/:id/blog-grade', '/campaigns/:id/blog-purchase-date', '/campaigns/:id/blog-approval-cancel'].forEach(p => {
     assert.ok(SRC.includes("'" + p + "'"), '경로 모양 불일치: ' + p);
   });
 });
@@ -284,7 +287,7 @@ t('★ 관리자·AE 양쪽 nav 에 있다(광고주 nav 는 원래 없음)', ()
     assert.ok(adminNav.includes(n), '관리자 nav 에 ' + n + ' 없음');
     assert.ok(staffNav.includes(n), 'AE nav 에 ' + n + ' 없음');
   });
-  assert.ok(!staffNav.includes('등록리뷰어DB'), 'AE 에게 리뷰어DB 가 열리면 안 됨(별건)');
+  assert.ok(!staffNav.includes('입금관리'), 'AE 에게 입금관리가 열리면 안 됨(별건)');   // 등록리뷰어DB 는 결정 527 로 AE 에게도 연다
 });
 t('switchView 가 두 뷰를 그린다', () => {
   assert.ok(/v==='orders'\) renderOrdersView\(\)/.test(HTML));

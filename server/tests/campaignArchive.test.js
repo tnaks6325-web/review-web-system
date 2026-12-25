@@ -284,7 +284,7 @@ function finishRest() {
   ok('★ 판정 불가는 아무 말도 하지 않는다(archiveSuggest 없으면 배지 없음)',
     /c\.archiveSuggest && c\.archiveSuggest\.full === true/.test(cards));
   ok('★ 보관/해제는 [⋯] 메뉴 안(주 줄 3개 고정 규율)',
-    /_ACT_MORE\[c\.id\] = \[planBtn, gateBtn, arcBtn\]/.test(cards));
+    /_ACT_MORE\[c\.id\] = \[(?:linkBtn, noticeBtn, )?planBtn, gateBtn, arcBtn\]/.test(cards));   // 결정 508: [⋯] 메뉴에 신청 링크·모집 안내문 복사가 합류 — 보관/해제가 메뉴 배열 안(주 줄 밖)이라는 검사는 그대로
   ok('★ onclick 은 id 만 넘긴다(문자열 보간 XSS 금지)',
     /CampCards\.toggleArchive\('\$\{id\}',(true|false)\)/.test(cards));
   ok('★ 보관 중에는 게시 토글 대신 표기(목록엔 없는데 active 가 되는 상태 방지)',

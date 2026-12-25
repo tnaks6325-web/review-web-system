@@ -65,6 +65,7 @@ const { normalizeReviewTypeMix } = require('../utils/reviewTypeMix');
 const { deliveryBaseType, parseDeliveryType, canonicalDeliveryValue, isCourierProxyDelivery } = require('../utils/deliveryType');
 const { normalizeDeliveryTypeMix } = require('../utils/deliveryTypeMix');
 const { normalizeDeliveryReviewFeeMix, validateDeliveryReviewFeeMix } = require('../utils/deliveryReviewFee');
+const orderExclusion = require('../services/orderExclusion.service');   // 500 — 타 공고 참여자 투입금지설정
 const { workKindForStore, isWorkKindReady, workKindNotReadyBody } = require('../utils/workKind');   // 099 — 체험단 종류(리뷰/블로그) · 결정 404 아직 준비 안 된 종류 거절
 // 양방향 동기화(결정 275) — 칸 목록·스위치·공유 저장 단일 출처
 const { SHARED_FIELDS } = require('../utils/sharedFields');
@@ -83,13 +84,8 @@ function _genOrderId() {
   return 'wo_' + crypto.randomBytes(6).toString('hex');
 }
 
-function _intakeKeyMatches(received, expected) {
-  const actual = Buffer.from(String(received || ''));
-  const configured = Buffer.from(String(expected || ''));
-  return actual.length === configured.length
-    && actual.length > 0
-    && crypto.timingSafeEqual(actual, configured);
-}
+// 열쇠 비교는 공용 util 한 곳(결정 525 — 포토 인트라넷 입구와 같은 함수 · 동작 불변)
+const _intakeKeyMatches = require('../utils/intakeKey').intakeKeyMatches;
 
 // 상태 전이 단일 소스 (서버에서만 검증)
 const ORDER_TRANSITIONS = {
@@ -522,7 +518,43 @@ function _emitWorkOrderNew(row, extra) {
 // 인트라넷 광고주 → 업체/포털 작업 원본 연결은 서비스 한 곳(advertiserProjection.service)이 맡는다.
 //   동일 이름 충돌 시의 "사람 확인 후 연결" 규칙까지 그 안에 있다(사본 금지).
 
-router.post('/intake', async (req, res, next) => {
+
+/* ── 타 공고 참여자 투입금지설정(500) ─────────────────────────────────────
+   ★ 인트라넷 오더가 고른 「이전 오더」 목록(`exclude_source_orders`)을 **접수·수정 어느 쪽이든** 받아 저장하고, 그 오더로 만든 공고가 있으면 바로 맞춘다.
+   ★ 양방향 공유 칸이 아니다 — 공유 저장은 공유 칸만 읽으므로 거기 넣으면 접수된 오더의 수정이 **200 ok 인데 조용히 버려진다**(135·240 와 같은 사고).
+     그래서 기존 저장 본체(접수·원본 수정 · 갈래가 많다)는 건드리지 않고, **성공 응답 직전**에 이 칸만 따로 저장한다 — 어느 갈래로 저장됐든 같은 길.
+   ★ 안 보낸 옛 인트라넷 = 아무것도 안 한다(fail-open · 저장된 선택 유지). 깨진 모양 = 400. 접수된 오더도 바꿀 수 있다(사용자 확정).
+   ★ 저장·맞추기가 실패하면 500 으로 돌려 인트라넷이 다시 보내게 한다(오더 저장은 유지 · 재전송은 멱등 통과 후 이 래퍼가 다시 돈다 — 조용히 접지 않는다). */
+function _withExcludeSourceOrders(handler) {
+  return (req, res, next) => {
+    const b = req.body || {};
+    const own = String((req.params && req.params.sourceReviewOrderId) || b.source_review_order_id || '').trim();
+    const ex = orderExclusion.normalizeExcludeSourceOrders(b.exclude_source_orders, own);
+    if (ex.error) return res.status(400).json({ ok: false, code: 'exclude_source_orders_invalid', error: ex.error });
+    if (!ex.provided) return handler(req, res, next);
+    const origJson = res.json.bind(res);
+    res.json = async function (body) {
+      try {
+        const id = body && body.ok && body.data && body.data.id;
+        if (id && res.statusCode >= 200 && res.statusCode < 300) {
+          // 저장 + 맞추기를 한 트랜잭션으로 · 원본 번호 순서 지킴(더 새 수정이 이미 반영됐으면 덮어쓰지 않는다) · 빈 선택도 항상 맞춘다
+          const out = await orderExclusion.persistSelection(id, ex.ids, b.source_revision);
+          if (out.applied) body = { ...body, exclusion: { added: out.added, released: out.released, campaigns: out.campaigns, unresolved: out.unresolved } };
+        }
+      } catch (e) {
+        /* 오더 저장은 이미 끝났다. 그래도 성공(200)으로 접으면 인트라넷은 「전송 완료」로 보고 이 선택은 영영 반영되지 않는다 → 500 으로 돌려
+           인트라넷이 같은 번호로 다시 보내게 한다(같은 원본 번호 재전송은 이미 처리된 저장으로 멱등 통과 → 이 래퍼가 다시 돈다 = 스스로 낫는다). */
+        logger.warn('[order/exclusion] 타 공고 참여자 투입금지설정 저장·맞추기 실패: ' + e.message);
+        res.status(500);
+        body = { ok: false, code: 'exclusion_apply_failed', error: '타 공고 참여자 투입금지설정을 리뷰웹에 반영하지 못했습니다 — 다시 전송해 주세요.' };
+      }
+      return origJson(body);
+    };
+    return handler(req, res, next);
+  };
+}
+
+router.post('/intake', _withExcludeSourceOrders(async (req, res, next) => {
   try {
     await _ensureTables();
     const b = req.body || {};
@@ -680,7 +712,7 @@ router.post('/intake', async (req, res, next) => {
     err.intakeHttp500 = true;
     next(err);
   }
-});
+}));
 
 // ── 계약 후속 매칭(인트라넷) 판정 ────────────────────────────────────────────
 // 인트라넷의 "계약 후속 매칭"은 접수가 끝난 뒤에 온다(공고가 이미 붙은 오더가 대부분).
@@ -2243,7 +2275,32 @@ async function _intakeSourceRevisionHandler(req, res, next) {
   }
 }
 
-router.put('/intake/source/:sourceReviewOrderId', _intakeSourceRevisionHandler);
+router.put('/intake/source/:sourceReviewOrderId', _withExcludeSourceOrders(_intakeSourceRevisionHandler));
+
+// ═══════════════════════════════════════════════════════════
+// 계약만 잇기(결정 524) — 인트라넷 계약관리 「계약 연결」이 부른다. 키: X-Intake-Key 헤더만.
+// POST /api/order/intake/source/:sourceReviewOrderId/contract-link  { sales_id, quote_id, contract_number, intranet_advertiser_* }
+// ★ 작업 내용은 받지도 바꾸지도 않는다. 규칙은 contractLink.service 한 곳.
+// ═══════════════════════════════════════════════════════════
+router.post('/intake/source/:sourceReviewOrderId/contract-link', async (req, res, next) => {
+  try {
+    await _ensureTables();
+    const expected = process.env.ORDER_INTAKE_KEY;
+    if (!expected) return res.status(503).json({ ok: false, error: 'intake key is not configured (ORDER_INTAKE_KEY).' });
+    if (!_intakeKeyMatches(req.headers['x-intake-key'], expected)) return res.status(401).json({ ok: false, error: 'Unauthorized.' });
+    const b = req.body || {};
+    const out = await require('../services/contractLink.service').linkContractToSourceOrder(pool, {
+      sourceReviewOrderId: req.params.sourceReviewOrderId,
+      salesId: b.sales_id, quoteId: b.quote_id, contractNumber: b.contract_number, replacesSalesId: b.replaces_sales_id,
+      advertiser: { id: b.intranet_advertiser_id, name: b.intranet_advertiser_name, contact: b.intranet_advertiser_contact, businessNumber: b.intranet_advertiser_business_number },
+    });
+    if (out.order) {
+      logger.info(`[order/contract-link] ${out.order.id} → 계약 ${String(b.contract_number || b.sales_id)} (${out.body.settlement_link})`);
+      _emitWorkOrderNew(out.order, { event: 'source_contract_match' });
+    }
+    return res.status(out.status).json(out.body);
+  } catch (err) { return next(err); }
+});
 
 // ═══════════════════════════════════════════════════════════
 // 양방향 수정 기준(결정 275 · 3단계) — 인트라넷 수정 창이 열 때 부른다(X-Intake-Key).
@@ -2470,6 +2527,31 @@ router.get('/intake/list', async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+});
+
+// ═══════════════════════════════════════════════════════════
+// 결정 529 — 반려·보완요청 뒤 7일 동안 변화가 없는 오더 자동 삭제(인트라넷이 하루 한 번 부른다)
+// GET  /api/order/intake/returned             돌려보낸 오더와 지울 수 있는 때 · 읽기 전용 (★ '/intake/:id' 보다 앞)
+// POST /api/order/intake/:id/returned-delete  { status, idle_since } — 목록에서 본 그대로일 때만 삭제 · 아니면 409 + code
+// 키: X-Intake-Key 헤더만.
+// ═══════════════════════════════════════════════════════════
+router.get('/intake/returned', async (req, res, next) => {
+  try {
+    if (!_paybackLedgerAuth(req, res)) return;
+    await _ensureTables();
+    res.json(await require('../services/returnedOrderCleanup.service').listReturnedOrders());
+  } catch (err) { next(err); }
+});
+router.post('/intake/:id/returned-delete', async (req, res, next) => {
+  try {
+    if (!_paybackLedgerAuth(req, res)) return;
+    await _ensureTables();
+    const b = req.body || {};
+    if (!b.status || !b.idle_since) return res.status(400).json({ ok: false, error: 'status와 idle_since가 필요합니다.' });
+    const out = await require('../services/returnedOrderCleanup.service')
+      .deleteReturnedOrder(String(req.params.id || '').trim(), { status: String(b.status), idleSince: String(b.idle_since) });
+    res.status(out.ok ? 200 : out.code === 'not_found' ? 404 : 409).json(out);
+  } catch (err) { next(err); }
 });
 
 // ═══════════════════════════════════════════════════════════
@@ -2980,6 +3062,13 @@ router.post('/receipt-review-image', async (req, res, next) => {
     if (!raw || !RECEIPT_REVIEW_IMAGE_MIME.test(mime) || (dataMime && !RECEIPT_REVIEW_IMAGE_MIME.test(dataMime))) {
       return res.status(400).json({ ok: false, error: '영수증 사진(이미지 파일)만 올릴 수 있습니다.' });
     }
+    /* ★★ 결정 501 — 올리기 **전에** 「네이버 글자 인식으로 읽히는 사진인가」 먼저 본다(스위치 꺼짐이면 건너뜀 = 종전).
+       거절(422)이면 드라이브에도 비공개 목록에도 쓰지 않는다. 판정이 못 끝나면(AI 장애·시간 초과 등) 막지 않고 올린 뒤 `ocr.status:'unchecked'` 로 표시만 한다.
+       판정 단일 출처 = receiptOcrGate.service · 인트라넷·관리자 창·작업보드 프록시가 전부 이 입구를 지난다(사본 0). */
+    const ocrGate = await require('../services/receiptOcrGate.service').screen(raw, mime);
+    if (ocrGate.run && ocrGate.status === 'rejected') {
+      return res.status(422).json({ ok: false, code: 'receipt_unreadable', reason: ocrGate.reason, error: ocrGate.message, ocr: { status: 'rejected', reason: ocrGate.reason, message: ocrGate.message } });
+    }
     let folderId = process.env.RECEIPT_REVIEW_FOLDER_ID;
     if (!folderId) {
       const root = process.env.AI_REVIEW_FOLDER_ID || process.env.DRIVE_ROOT_FOLDER_ID;
@@ -2989,10 +3078,14 @@ router.post('/receipt-review-image', async (req, res, next) => {
     const ext = (mime.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
     let name = String(b.fileName || ('receipt_' + Date.now())).replace(/[\\/:*?"<>|]+/g, '_').slice(0, 120);
     if (!/\.[a-z0-9]+$/i.test(name)) name += '.' + ext;
-    const up = await drive.uploadFileBase64(raw, name, mime, folderId, { shareAnyone: false });
+    /* ★ 결정 501 자동 세우기: 서버가 돌려 세운 사진이면 **돌린 바이트**를 올린다(리뷰어는 세워진 사진을 받는다). 아니면 원본 그대로. */
+    const rotatedImg = ocrGate.run && ocrGate.status === 'ok' && ocrGate.image ? ocrGate.image : null;
+    const upBase64 = rotatedImg ? rotatedImg.base64 : raw, upMime = rotatedImg ? rotatedImg.mime : mime;
+    const up = await drive.uploadFileBase64(upBase64, name, upMime, folderId, { shareAnyone: false });
     // ★★ 주소(번호)를 돌려주기 **전에** 비공개 목록에 적는다 — 실패하면 올리기 실패(목록 밖 번호는 접수가 거절한다).
-    await require('../services/receiptPool.service').registerReceiptUpload(up.id, { source: `upload:${auth.who}`, mimeType: mime, by: auth.by });
-    res.json({ ok: true, id: up.id });
+    await require('../services/receiptPool.service').registerReceiptUpload(up.id, { source: `upload:${auth.who}`, mimeType: upMime, by: auth.by });
+    // 검수 결과 칸은 검수가 돈 경우에만(꺼짐 = 응답이 종전과 똑같다) — 모르는 칸을 무시하는 옛 화면은 그대로 동작한다.
+    res.json({ ok: true, id: up.id, ...(ocrGate.run ? { ocr: ocrGate.status === 'unchecked' ? { status: 'unchecked', reason: ocrGate.reason, message: ocrGate.message } : { status: 'ok', ...(ocrGate.rotated ? { rotated: ocrGate.rotated } : {}) } } : {}) });
   } catch (err) {
     next(err);
   }
@@ -3072,8 +3165,12 @@ _handlers.orderAdminStatus = async (req, res, next) => {
          chat_room_url = COALESCE(NULLIF($4, ''), chat_room_url),
          linked_campaign_id = COALESCE(NULLIF($5, ''), linked_campaign_id),
          processed_by = $6,
+         -- 결정 529: 돌려보낸 시각과 그때의 번호 — 그 뒤 직원이 보완했는지를 이 번호로 안다(7일 자동 삭제)
+         returned_at = CASE WHEN $2 IN ('rejected', 'revision') THEN NOW() ELSE returned_at END,
+         returned_source_revision = CASE WHEN $2 IN ('rejected', 'revision') THEN COALESCE(source_revision, 0) ELSE returned_source_revision END,
+         returned_sync_version = CASE WHEN $2 IN ('rejected', 'revision') THEN COALESCE(sync_version, 0) ELSE returned_sync_version END,
          updated_at = NOW()
-       WHERE id = $1
+       WHERE id = $1 AND deleted_at IS NULL
        RETURNING *`,
       [
         b.id,
@@ -3091,6 +3188,7 @@ _handlers.orderAdminStatus = async (req, res, next) => {
     } finally {
       _lc.release();
     }
+    if (!rows.length) return res.status(404).json({ ok: false, error: '오더를 찾을 수 없습니다.' });   // 그 사이 삭제됨(결정 529)
     res.json({ ok: true, data: rows[0] });
   } catch (err) {
     next(err);
@@ -3127,6 +3225,11 @@ _handlers.orderAdminAccept = async (req, res, next) => {
         ok: true, data: o, tabName: o.linked_tab_name || '',
         alreadyRegistered: true, idempotent: true, indexBuilt: true, skipped: true,
       });
+    }
+    // 결정 529: 돌려보낸 오더의 재접수 — 작업표를 만들기 전에 자동 삭제와 겹치지 않게 먼저 잡는다.
+    if (o.status === 'revision' || o.status === 'rejected') {
+      const returned = require('../services/returnedOrderCleanup.service');
+      if (!await returned.claimReturnedOrder(id)) return res.status(409).json(returned.AUTO_DELETED_BODY);
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -3517,8 +3620,11 @@ _handlers.orderAdminAccept = async (req, res, next) => {
     //   ★ fail-soft: 실패해도 접수는 성공(계약은 나중에 화면에서 매칭할 수 있다).
     //   ★★ 규칙(없으면 만듦 · 같으면 빈칸만 채움 · 남의 연결은 안 덮음)은 서비스 한 곳 — 후속 계약 매칭(intake 수정)도 같은 함수를 쓴다(결정 489).
     //      계약 미첨부 오더는 null(종전 동작 — 자동 연결 안 함).
+    //   ★★ 계약은 처음 읽은 o 가 아니라 **탭을 적은 그 UPDATE 가 돌려준 행**에서 읽는다(결정 524) — 접수하는 사이 「계약만 잇기」가 끝나면
+    //      그쪽은 탭이 없어 pending, 여기는 옛 빈 계약을 봐서 둘 다 성공인데 정산 연결만 빠졌다. 같은 행 잠금을 지나므로 둘 중 하나는 반드시 상대를 본다.
+    const linkedOrder = upd[0] || o;
     const settlementLinked = await ensureSettlementLinkForWorkOrder(pool, {
-      sheetId, tabName, salesId: o.sales_id, quoteId: o.quote_id, contractNumber: o.contract_number, reason: 'accept',
+      sheetId, tabName, salesId: linkedOrder.sales_id, quoteId: linkedOrder.quote_id, contractNumber: linkedOrder.contract_number, reason: 'accept',
     });
 
     // 8c) 업체 소유 자동 지정 — 리뷰오더에서 고른 광고주(원본 연결된 업체)를 이 작업의 소유로 둔다.

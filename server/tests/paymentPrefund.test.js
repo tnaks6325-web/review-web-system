@@ -6,7 +6,7 @@
  *   §2 막힘(401/403)·오류·모양 다름·숫자가 아닌 칸·연결 실패 = ok:false (0 으로 꾸미지 않는다) · 모르는 상태 줄은 버린다
  *   §3 1분 캐시 · force 는 다시 부른다 · 실패는 캐시하지 않는다
  *   §4 라우트 = 입금관리와 같은 권한(admin/master) · 읽기 전용(GET 하나뿐) · 입금관리를 열 때 부른다
- *   §5 화면 — 오늘 보낼 돈(읽기 전용 · 「보내기는 대표님이 인트라넷에서」) · 못 받으면 「받지 못했습니다 + 다시 받기」(0 아님) · 0 은 실제 0 일 때만
+ *   §5 화면 — 보내야 할 돈(읽기 전용 · 「보내기는 대표님이 인트라넷에서」) · 못 받으면 「받지 못했습니다 + 다시 받기」(0 아님) · 0 은 실제 0 일 때만
  *   §6 작업별 남은 돈 — 새 방식 작업만 문구가 붙고 예전 방식·목록에 없는 작업은 아무것도 더하지 않는다 · 확인창 문구 · 「케이뱅크로」
  *   §8 (결정 452 · 2026-12-04 오후) 입금 대기 정규화 · 만들기/취소는 검증 뒤 인트라넷에 전달만(저장 0) · 오류 상태·문장 보존 · 연결 실패/키 문제 502 · 성공하면 캐시 비움
  *   §7 금지 UI — ↗ 아이콘·이니셜 아바타·체크박스 없음 · 이 화면의 쓰기 호출은 입금 대기 만들기·취소 두 주소뿐
@@ -100,13 +100,13 @@ function freshSvc() {
   // ── 선택적 새 키(today_items · proposals · tomorrow_items · sent_today · last_send · leak · feed_ok · payments_syncing · held_count) ──
   const NEW_KEYS = {
     today_items: [
-      { kind: 'work', label: '새 작업 A', detail: '모집 10명', amount: 500000, start_date: '2026-12-04', sheet_id: 'S1', tab_name: 'T1', pending_id: 'pend-1', ref_id: null },
-      { kind: 'settle', label: '끝난 작업 B', detail: '정산', amount: -120000, start_date: null, sheet_id: 'S3', tab_name: 'T3', pending_id: null, ref_id: null },
-      { kind: 'manual', label: '직접 추가', detail: '', amount: 30000, start_date: null, sheet_id: null, tab_name: null, pending_id: null, ref_id: '77' },
+      { kind: 'work', label: '새 작업 A', detail: '모집 10명', amount: 500000, start_date: '2026-12-04', sheet_id: 'S1', tab_name: 'T1', pending_id: 'pend-1', ref_id: null, deposit: 'unpaid', ae: '가짜AE 하나' },
+      { kind: 'settle', label: '끝난 작업 B', detail: '정산', amount: -120000, start_date: null, sheet_id: 'S3', tab_name: 'T3', pending_id: null, ref_id: null, deposit: null, ae: '가짜AE 둘' },
+      { kind: 'manual', label: '직접 추가', detail: '', amount: 30000, start_date: null, sheet_id: null, tab_name: null, pending_id: null, ref_id: '77', deposit: null, ae: null },
     ],
-    proposals: [{ label: '작업 C 상계 제안', diff: 10000 }],
+    proposals: [{ label: '작업 C 상계 제안', diff: 10000, ae: '가짜AE 셋' }],
     tomorrow_items: [{ label: '내일 작업 D', detail: '모집 5명', amount: 250000, start_date: '2026-12-05' }],
-    sent_today: [{ at: 1764800000000, amount: 5400000, items: [{ kind: 'work', label: '새 작업 A', amount: 500000 }, { kind: 'manual', label: '직접 추가', amount: 30000 }] }],
+    sent_today: [{ at: 1764800000000, amount: 5400000, items: [{ kind: 'work', label: '새 작업 A', amount: 500000, deposit: 'paid', ae: '가짜AE 하나' }, { kind: 'manual', label: '직접 추가', amount: 30000, deposit: null, ae: null }] }],
     last_send: { date: '2026-12-03', amount: 4000000, topped: 1000000, state: 'sent', diff: -5000, is_today: false },
     leak: { expected: 7000000, balance: 6990000, balance_at: '2026-12-04T01:00:00Z', gap: 10000, external_free: { amount: 20000, count: 2 } },
     feed_ok: true, payments_syncing: false, held_count: 3,
@@ -159,8 +159,8 @@ function freshSvc() {
     assert.equal(n.todayItems[1].kind, 'weird', '모르는 종류도 받는다(합계 어긋남 방지)');
     assert.equal(n.todayItems[2].kind.length, 20, 'kind 는 앞 20자');
     assert.equal(n.todayItems[3].amount, -7);
-    assert.deepEqual(Object.keys(n.todayItems[3]).sort(), ['amount', 'detail', 'kind', 'label', 'pending_id', 'ref_id', 'sheet_id', 'start_date', 'tab_name'], 'created_by 는 버린다');
-    assert.deepEqual(n.proposals, [{ label: 'b', diff: 2 }]);
+    assert.deepEqual(Object.keys(n.todayItems[3]).sort(), ['ae', 'amount', 'deposit', 'detail', 'kind', 'label', 'pending_id', 'ref_id', 'sheet_id', 'start_date', 'tab_name'], 'created_by 는 버린다');
+    assert.deepEqual(n.proposals, [{ label: 'b', diff: 2, ae: null }]);
     assert.deepEqual(n.tomorrowItems, NEW_KEYS.tomorrow_items, '다른 키는 정상');
   });
   await ta('§2 키 단위 — leak 이 문자열이면 leak 만 null · 나머지 정상 · last_send 모양 틀리면 그것만 null', async () => {
@@ -209,7 +209,7 @@ function freshSvc() {
     ] });
     assert.equal(n.sentToday.length, 1);
     assert.deepEqual(Object.keys(n.sentToday[0]).sort(), ['amount', 'at', 'items']);
-    assert.deepEqual(n.sentToday[0].items, [{ kind: 'work', label: 'a', amount: 60 }, { kind: 'future', label: 'd', amount: 1 }, { kind: 'manual', label: 'c', amount: 40 }]);
+    assert.deepEqual(n.sentToday[0].items, [{ kind: 'work', label: 'a', amount: 60, deposit: null, ae: null }, { kind: 'future', label: 'd', amount: 1, deposit: null, ae: null }, { kind: 'manual', label: 'c', amount: 40, deposit: null, ae: null }]);
     const big = svc.normalizePaybackPrefund({ ...OK,
       today_items: Array.from({ length: 600 }, (_, i) => ({ kind: 'work', label: 'L' + i, detail: '', amount: i })),
       sent_today: [{ at: 1, amount: 1, items: Array.from({ length: 400 }, () => ({ kind: 'work', label: 'x', amount: 1 })) }] });
@@ -429,7 +429,10 @@ function freshSvc() {
     assert.match(routes, /router\.post\('\/payment\/prefund\/pending', authMiddleware, adminOrMasterMiddleware, async/, '만들기 = 입금관리와 같은 권한');
     assert.match(routes, /router\.post\('\/payment\/prefund\/pending\/:id\/cancel', authMiddleware, adminOrMasterMiddleware, async/, '취소 = 입금관리와 같은 권한');
     assert.match(routes, /intranetPaybackPendingCreate\(\{ reqId: b\.req_id, items: b\.items, expectTotal: b\.expect_total, actor: _by\(req\) \}\)/, 'actor 는 로그인한 사람(요청 본문 값을 믿지 않는다)');
-    assert.match(html, /_pmGaugeRefresh\(\);[^\n]*\n\s*_pmPrefundRefresh\(\);/);
+    // 결정 510 — 미리 보낸 돈도 열 때 집계와 같은 순간에 먼저 출발한다. 그림 뒤 줄에는 「먼저 출발했으면 건너뛴다」 가드만 붙었고 게이지 다음·기다리지 않음(await 없음)은 그대로
+    assert.match(html, /(?:if\(!early\.gauge\) )?_pmGaugeRefresh\(\);[^\n]*\n\s*(?:if\(!early\.prefund\) )?_pmPrefundRefresh\(\);/);
+    assert.doesNotMatch(html, /await _pmPrefundRefresh\(\);/, '미리 보낸 돈은 입금대상 표를 기다리게 하지 않는다');
+    assert.match(html, /function _pmEarlyStart\(\)\{[^]*?_pmPrefundRefresh\(false,epoch\)/, '열 때 집계와 같은 순간에 같은 요청을 먼저 출발(수·주소 불변)');
     assert.match(html, /<div id="pmPrefund">\$\{_pmPrefundHtml\(\)\}<\/div>/);
     const svcSrc = read('server/src/services/trackB.service.js');
     const body = svcSrc.slice(svcSrc.indexOf('async function intranetPaybackPrefund('), svcSrc.indexOf('/* 입금관리 「입금 대기」 만들기·취소'));
@@ -449,9 +452,9 @@ function freshSvc() {
   };
   const html1 = st => { const c = mkCtx(st); vm.runInContext('this.out = _pmPrefundHtml();', c); return c.out; };
 
-  await ta('§5 화면 — 오늘 보낼 돈 · 이미 보낸 돈 · 읽기 전용 안내(보내기는 대표님이 인트라넷에서)', async () => {
+  await ta('§5 화면 — 보내야 할 돈 · 이미 보낸 돈 · 읽기 전용 안내(보내기는 대표님이 인트라넷에서)', async () => {
     const out = html1(OK);
-    assert.match(out, /오늘 보낼 돈<\/div><div class="v ">2,780,000원/);
+    assert.match(out, /보내야 할 돈<\/div><div class="v ">2,780,000원/);
     assert.match(out, /새 작업 2개 3,000,000원 · 끝난 작업 정산 1건 −120,000원 · 직접 추가 −100,000원/, '빼는 돈은 −로');
     assert.match(out, /오늘 이미 보낸 돈<\/div><div class="v ">5,400,000원/);
     assert.match(out, /보내기는 대표님이 인트라넷\(계좌관리 › 리뷰 페이백\)에서 합니다\. 이 화면은 보기만 합니다/);
@@ -470,7 +473,7 @@ function freshSvc() {
     assert.match(html1(null), /받는 중/);
     // 정상 응답의 0 은 실제 0 이다
     const zero = html1({ ...OK, today: { total: 0, new_works_total: 0, new_works_count: 0, settle_total: 0, settle_count: 0, manual_total: 0, sent_today: 0 }, works: [] });
-    assert.match(zero, /오늘 보낼 돈<\/div><div class="v ">0원/);
+    assert.match(zero, /보내야 할 돈<\/div><div class="v ">0원/);
     assert.match(zero, /직접 추가 0원/);
   });
 
@@ -524,7 +527,7 @@ function freshSvc() {
     assert.deepEqual(Array.from(c.r), ['로', '으로', '로', '으로']);
   });
 
-  // ── 화면 — 오늘 보낼 작업 목록 · 보낸 작업 · 맨 아래 두 줄(인트라넷 값을 받은 그대로 · 쓰기 버튼 없음) ──
+  // ── 화면 — 보내야 할 작업 목록 · 보낸 작업 · 맨 아래 두 줄(인트라넷 값을 받은 그대로 · 쓰기 버튼 없음) ──
   const LIST_ST = {
     ...OK,
     todayItems: [
@@ -539,16 +542,16 @@ function freshSvc() {
 
   await ta('§5 목록 (a) todayItems 없는 옛 응답 → 목록 없음 · 「아직 미리 보내지 않은 작업 N개」 문장 그대로', async () => {
     const out = html1(OK);   // OK 에는 새 키가 없다(undefined)
-    assert.doesNotMatch(out, /오늘 보낼 작업/);
+    assert.doesNotMatch(out, /보내야 할 작업/);
     assert.match(out, /아직 미리 보내지 않은 작업 1개/);
     const out2 = html1({ ...OK, todayItems: null, proposals: null });
-    assert.doesNotMatch(out2, /오늘 보낼 작업/);
+    assert.doesNotMatch(out2, /보내야 할 작업/);
     assert.match(out2, /아직 미리 보내지 않은 작업 1개/);
     assert.equal(call(OK, '_pmPrefundListHtml(STATE.pmPrefund)'), '', '옛 인트라넷은 아무것도 그리지 않는다');
   });
   await ta('§5 목록 (b) 오늘 2줄 + 확정 대기 1줄 + 내일 시작 1개 → 인트라넷 합계 · 각 줄 · 옛 문장은 안 나옴', async () => {
     const out = html1(LIST_ST);
-    assert.match(out, /오늘 보낼 작업 2개 · 2,780,000원/, '머리 합계는 인트라넷 today.total');
+    assert.match(out, /보내야 할 작업 2개 · 2,780,000원/, '머리 합계는 인트라넷 today.total');
     assert.match(out, /새 작업 A/); assert.match(out, /500,000원/);
     assert.match(out, /끝난 작업 B/); assert.match(out, /−120,000원/);
     assert.match(out, /작업 C/); assert.match(out, /인트라넷에서 확정 전/);
@@ -588,10 +591,10 @@ function freshSvc() {
     assert.match(call(OK, '_pmPreLeakText({ expected: 7000000, balance: 6990000, balance_at: null, gap: -10000, external_free: { amount: 20000, count: 2 } })'), /차이 −1만 원.*리뷰웹 밖 작업\(미리 보낸 돈 없이\) 2만 원/);
     assert.equal(call(OK, '_pmPreLeakText(null)'), '', '모르면 줄을 그리지 않는다');
   });
-  await ta('§5 목록 (f) todayItems 가 빈 목록 → 「오늘 보낼 돈이 없습니다」(null 과 구분)', async () => {
+  await ta('§5 목록 (f) todayItems 가 빈 목록 → 「보내야 할 돈이 없습니다」(null 과 구분)', async () => {
     const out = html1({ ...LIST_ST, todayItems: [], proposals: [], tomorrowItems: null });
-    assert.match(out, /오늘 보낼 돈이 없습니다/);
-    assert.match(out, /오늘 보낼 작업 0개/);
+    assert.match(out, /보내야 할 돈이 없습니다/);
+    assert.match(out, /보내야 할 작업 0개/);
     assert.doesNotMatch(out, /아직 미리 보내지 않은 작업/);
   });
   await ta('§7 목록 (g) 쓰기 버튼 금지 — 체크박스·[보냄] 버튼이 칸 안에 없다(결정 452 완화 금지)', async () => {
@@ -604,6 +607,50 @@ function freshSvc() {
     assert.doesNotMatch(html1(full), /<input|type="?checkbox/i);
     assert.equal((html1(full).match(/<button/g) || []).length, 1, '칸 전체 버튼은 [다시 받기] 하나뿐');
     assert.match(list, /체크와 \[보냄\]은 인트라넷에서/);
+  });
+  // ── 광고주→회사 · 회사→케이뱅크 두 칸(사용자 요청 2026-12-22 — 인트라넷 리뷰 페이백과 같은 표시값) ──
+  await ta('§10 입금 표시 정규화 — 작업 줄의 네 값만 받고, 없거나 모르는 값·작업이 아닌 줄은 null(모름) · 줄은 버리지 않는다', async () => {
+    const svc = freshSvc();
+    const it = (kind, deposit) => ({ kind, label: 'x', amount: 1, ...(deposit === undefined ? {} : { deposit }) });
+    const list = [it('work', 'paid'), it('work', 'partial'), it('work', 'unpaid'), it('work', 'none'), it('work'), it('work', 'weird'), it('work', 5), it('work', 'constructor'), it('manual', 'paid'), it('settle', 'unpaid')];
+    const want = ['paid', 'partial', 'unpaid', 'none', null, null, null, null, null, null];
+    const n = svc.normalizePaybackPrefund({ ...OK, today_items: list, sent_today: [{ at: 1, amount: 10, items: list }] });
+    assert.deepEqual(n.todayItems.map(x => x.deposit), want);
+    assert.deepEqual(n.sentToday[0].items.map(x => x.deposit), want);
+  });
+  const cells = (out, label) => { const m = out.match(new RegExp('<(?:div|button)[^>]*class="pmpre-row(?:(?!<div|<button)[^])*?<span class="n" title="' + label + '">')); assert.ok(m, label + ' 줄'); return [...m[0].matchAll(/<span class="io-[vk][^>]*>(?:<span class="pmpre-io [a-z]+" title="[^"]*">)?([^<]*)/g)].map(x => x[1]); };
+  const IO = ['paid', 'partial', 'unpaid', 'none', null].map((deposit, i) => ({ kind: 'work', label: '줄' + i, detail: '', amount: 1000, start_date: null, sheet_id: 'S' + i, tab_name: 'T' + i, pending_id: null, ref_id: null, deposit }))
+    .concat([{ kind: 'manual', label: '직접줄', detail: '', amount: 1, start_date: null, sheet_id: null, tab_name: null, pending_id: null, ref_id: '7', deposit: null }]);
+  await ta('§10 화면 — 오늘 보낼 줄 = 광고주 상태 그대로 + 케이뱅크 미입금 · 오늘 보낸 줄 = 케이뱅크 입금완료 · 확정 전 줄은 둘 다 — · 칸 이름 줄', async () => {
+    const sent = [{ at: 1764800000000, amount: 2, items: [{ kind: 'work', label: '보낸미수', amount: 1, deposit: 'unpaid' }, { kind: 'manual', label: '보낸직접', amount: 1, deposit: null, ae: null }] }];
+    for (const pendings of [null, []]) {   // 보기만(옛 인트라넷) · 고르기 켜짐 둘 다
+      const out = html1({ ...LIST_ST, todayItems: IO, pendings, sentToday: sent });
+      assert.deepEqual(IO.map(x => cells(out, x.label)), [['입금완료', '미입금'], ['일부입금', '미입금'], ['미입금', '미입금'], ['계약없음', '미입금'], ['—', '미입금'], ['—', '미입금']]);
+      assert.deepEqual(cells(out, '보낸미수'), ['미입금', '입금완료'], '먼저 보냈는데 광고주에서 못 받은 줄');
+      assert.deepEqual(cells(out, '보낸직접'), ['—', '입금완료']);
+      assert.deepEqual(cells(out, '작업 C'), ['—', '—'], '확정 전 정산');
+      assert.equal((out.match(/class="pmpre-row hd"/g) || []).length, 2, '오늘 보낼 · 오늘 보낸 목록마다 칸 이름 한 줄');
+      assert.match(out, /광고주→회사/); assert.match(out, /회사→케이뱅크/);
+    }
+    assert.doesNotMatch(html1({ ...LIST_ST, todayItems: [], proposals: [] }), /pmpre-row hd/, '빈 목록에는 칸 이름을 그리지 않는다');
+  });
+  await ta('§10 AE 담당자 — 작업 바로 왼쪽 칸 · 보낼 줄·보낸 줄·확정 전 정산 모두 · 없으면 — · 이스케이프 · 이상한 값은 null', async () => {
+    const svc = freshSvc();
+    const n = svc.normalizePaybackPrefund({ ...OK, today_items: ['가짜AE', ' ', 5, undefined, 'ㄱ'.repeat(90)].map(ae => ({ kind: 'work', label: 'x', amount: 1, ae })) });
+    assert.deepEqual(n.todayItems.map(x => x.ae && x.ae.length), [4, null, null, null, 60]);
+    const st = { ...LIST_ST, todayItems: IO.map((x, i) => ({ ...x, ae: i === 0 ? '가짜AE 하나' : i === 1 ? '<b>x' : null })), proposals: [{ label: '작업 C', diff: 1, ae: '가짜AE 셋' }], sentToday: [{ at: 1, amount: 1, items: [{ kind: 'work', label: '보낸줄', amount: 1, deposit: 'paid', ae: '가짜AE 둘' }] }] };
+    for (const pendings of [null, []]) {
+      const out = html1({ ...st, pendings });
+      assert.match(out, /<span class="ae">AE 담당자<\/span><span class="n">작업<\/span>/);
+      const ae = l => (out.match(new RegExp('<span class="ae[^>]*>([^<]*)</span><span class="n" title="' + l + '">')) || [])[1];
+      assert.deepEqual(['줄0', '줄1', '줄2', '직접줄', '작업 C', '보낸줄'].map(ae), ['가짜AE 하나', '&lt;b&gt;x', '—', '—', '가짜AE 셋', '가짜AE 둘']);
+    }
+  });
+  await ta('§10 광고주 미입금이어도 고르기·합계·입금 대기 만들기는 그대로(표시일 뿐 막지 않는다)', async () => {
+    const c = mkCtx({ ...LIST_ST, todayItems: IO, pendings: [] });
+    vm.runInContext('_pmPreSel().add("work|S2|T2").add("work|S3|T3"); this.out = _pmPreActionHtml(STATE.pmPrefund); this.html = _pmPrefundHtml();', c);
+    assert.match(c.out, /고른 2개 · <b>2,000원<\/b>/); assert.doesNotMatch(c.out, /pmpre-go" disabled/);
+    assert.equal((c.html.match(/<button type="button" class="pmpre-row pick/g) || []).length, 6);
   });
   await ta('§7 목록 (h) label·detail 의 <script> 는 이스케이프된다', async () => {
     const evil = '<script>alert(1)</script>';
@@ -681,7 +728,7 @@ function freshSvc() {
     for (const b of picks) assert.match(b, /aria-pressed="false"/);
     assert.match(out, /<div class="pmpre-row held">[^]*?대기 중 작업[^]*?<span class="pmpre-tag">입금 대기<\/span><\/div>/);
     assert.doesNotMatch(out.match(/<div class="pmpre-row held">[^]*?<\/div>/)[0], /<button/);
-    assert.match(out, /<div class="pmpre-row"><span class="n" title="직접 추가 나">/, 'ref_id 없는 직접 추가 = 버튼 아님');
+    assert.match(out, /<div class="pmpre-row"><span class="io">(?:(?!<div).)*?<span class="n" title="직접 추가 나">/, 'ref_id 없는 직접 추가 = 버튼 아님');
     assert.doesNotMatch(out, /<button[^>]*직접 추가 나/);
     assert.match(out, /입금 대기로 만들기/);
     assert.match(out, /줄을 눌러 이번에 채워 넣을 작업을 고르세요/);
@@ -874,7 +921,7 @@ function freshSvc() {
     assert.doesNotMatch(x, /<script/i); assert.doesNotMatch(x, /<img/i);
     assert.match(x, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
     assert.match(x, /_pmPreCancel\(&quot;a\\&quot;b&quot;\)/, 'id 의 따옴표는 onclick 안에서 이스케이프');
-    // 오늘 보낼 작업 머리에 인트라넷 pending_total 을 그대로 덧붙인다(리뷰웹이 다시 계산하지 않는다)
+    // 보내야 할 작업 머리에 인트라넷 pending_total 을 그대로 덧붙인다(리뷰웹이 다시 계산하지 않는다)
     assert.match(html1({ ...PST, pendingTotal: 500500 }), /그중 입금 대기 500,500원/);
     assert.doesNotMatch(html1({ ...PST, pendingTotal: 0 }), /그중 입금 대기/);
     assert.doesNotMatch(html1({ ...PST, pendingTotal: null }), /그중 입금 대기/);

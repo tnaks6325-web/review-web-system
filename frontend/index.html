@@ -33,9 +33,10 @@
   <script src="js/drive-thumb.js"></script>
   <!-- 업로드 직전 이미지 축소(단일 출처) — 구매 캡처 보완 첨부가 413 되는 것 방지 -->
   <script src="js/image-shrink.js"></script>
-  <link rel="stylesheet" href="css/reviewer-purchase-capture.css?v=20261120-sheet-button-32"/>
-  <script src="js/reviewer-purchase-capture.js?v=20261207-reviewer-small"></script>
-  <script src="js/campaign-cards.js?v=20261209-failtext"></script>
+  <link rel="stylesheet" href="css/reviewer-purchase-capture.css?v=20261218-sheet-hold"/>
+  <script src="js/reviewer-purchase-capture.js?v=20261218-sheet-hold"></script>
+  <script src="js/blog-fast-bonus.js?v=20261221-blogfast"></script>
+  <script src="js/campaign-cards.js?v=20261223-photounc"></script>
   <script src="js/campaign-workdetail.js"></script>
   <style>
     :root {
@@ -300,6 +301,7 @@
     .fee.rev.none { background:#F1F3F6; color:#6B7280; }
     .fee.unknown { background:#F1F3F6; color:#9199A6; font-weight:700; }
     .fee.reflected { background:#DCFCE7; color:#166534; }
+    .fee .fee-bonus { font-size:inherit; font-weight:700; }   /* 결정 517 — 입금된 추가금 표기(기본 small 의 작은 글씨 방지) */
 
     /* ─── 받을 예정 금액 요약 카드 ─── */
     .sumcard { background:#fff; border:1px solid #D8E6FA; border-radius:var(--radius); padding:13px 15px; margin-bottom:12px; box-shadow:0 1px 5px rgba(49,130,246,.07); }
@@ -477,7 +479,7 @@
       font-weight:800; padding:10px 17px; border-radius:10px; border:none; cursor:pointer; font-family:inherit;
     }
 
-    /* 결정 498 — 늦을 때 「불러오는 중」 한 줄을 **같은 높이 그대로** 「조금 늦어지고 있어요 · 다시 불러오기」로(밀림 0) · 누르는 자리 28px 이상 */
+    /* 결정 534 — 늦을 때 「불러오는 중」 한 줄을 **같은 높이 그대로** 「조금 늦어지고 있어요 · 다시 불러오기」로(밀림 0) · 누르는 자리 28px 이상 */
     .rh-slow-retry { position:relative; border:0; background:none; padding:0; margin:0; font:inherit; font-weight:800; color:#0066cc; cursor:pointer; }
     .rh-slow-retry::after { content:''; position:absolute; inset:-10px -8px; }
 
@@ -712,7 +714,11 @@
   .ovl.on{ display:flex; }
   /* ===== 리뷰 캡처 확인·수정요청 ===== */
   .re-edit-minibtn{ flex-shrink:0; background:#F2F7FF; color:#1b64da; border:1px solid #d6e6ff; border-radius:8px; font-size:.66rem; font-weight:700; padding:2px 8px; cursor:pointer; }
-  .re-edit-sheet{ background:#fff; border-radius:24px 24px 0 0; width:100%; max-width:440px; max-height:88vh; overflow-y:auto; padding:8px 20px 26px; animation:obIn .3s cubic-bezier(.2,.8,.2,1); }
+  .re-edit-sheet{ background:#fff; border-radius:24px 24px 0 0; width:100%; max-width:440px; max-height:88vh; overflow-y:auto; padding:8px 20px 26px; }
+  /* ★ 결정 504 — 열기 애니메이션(obIn)은 「가림(rh-hold) 중이 아닐 때만」 건다. 도우미(layout-settle.js)의 `.rh-hold` 안전장치(3초 뒤 보임)도 animation 이라,
+     같은 우선순위로 둘 다 걸면 나중에 정의된 쪽(이 페이지 CSS)이 이겨 안전장치가 죽는다. 이렇게 하면 가림 중엔 안전장치가 살고, 풀리는 순간 obIn 이 새로 시작해 「다 찬 창이 올라오는」 종전 모양이 된다.
+     가림 없는 창(수정요청 #reviewEditOvl 등)은 종전과 같이 열릴 때 obIn. `.rh-hold` 를 여기서 정의/덮어쓰지 않는다(476 — 도우미 한 벌). */
+  .re-edit-sheet:not(.rh-hold){ animation:obIn .3s cubic-bezier(.2,.8,.2,1); }
   .re-edit-head{ display:flex; align-items:center; justify-content:space-between; font-size:1rem; font-weight:800; letter-spacing:-.02em; padding:14px 0 4px; position:sticky; top:0; background:#fff; }
   .re-edit-x{ background:none; border:none; font-size:1.6rem; line-height:1; color:#98A0AC; cursor:pointer; }
   .re-edit-sub{ font-size:.8rem; color:#5B6472; margin-bottom:12px; }
@@ -1232,10 +1238,10 @@
 
   <!-- 하단 탭바 -->
   <div class="tabbar">
-    <button class="tab-home on" onclick="switchTab('home')"><i class="fas fa-house"></i>홈</button>
-    <button class="tab-review" onclick="switchTab('review')"><i class="fas fa-clipboard-list"></i>리뷰내역</button>
-    <button id="tabBtnCs" class="tab-cs" onclick="switchTab('cs')" style="position:relative"><i class="fas fa-headset"></i>1:1문의<span id="rcsTabDot" style="display:none;position:absolute;top:0;right:8px;min-width:16px;height:16px;padding:0 4px;background:#EF4444;color:#fff;font-size:.6rem;font-weight:800;line-height:16px;text-align:center;border-radius:8px;box-sizing:border-box"></span></button>
-    <button class="tab-my" onclick="switchTab('my')"><i class="fas fa-id-card"></i>내정보</button>
+    <button class="tab-home on" onclick="onBottomTabTap('home')"><i class="fas fa-house"></i>홈</button>
+    <button class="tab-review" onclick="onBottomTabTap('review')"><i class="fas fa-clipboard-list"></i>리뷰내역</button>
+    <button id="tabBtnCs" class="tab-cs" onclick="onBottomTabTap('cs')" style="position:relative"><i class="fas fa-headset"></i>1:1문의<span id="rcsTabDot" style="display:none;position:absolute;top:0;right:8px;min-width:16px;height:16px;padding:0 4px;background:#EF4444;color:#fff;font-size:.6rem;font-weight:800;line-height:16px;text-align:center;border-radius:8px;box-sizing:border-box"></span></button>
+    <button class="tab-my" onclick="onBottomTabTap('my')"><i class="fas fa-id-card"></i>내정보</button>
     <button onclick="openOnboard()"><i class="fas fa-book-open"></i>가이드</button>
   </div>
 
@@ -1406,7 +1412,7 @@ function _rhErrMsg(e, fallback) {
   try { if (typeof apiFriendlyErrorMessage === 'function') return apiFriendlyErrorMessage(e, fallback); } catch (_) {}
   return (e && (e.message || e.error)) || fallback || '잠시 후 다시 시도해 주세요.';
 }
-/* ★ 결정 498(UI/UX 점검 2026-12-04 R-04) — 응답이 늦으면 「불러오는 중...」만 20~30초 도는 대신, 6초 뒤 **같은 줄·같은 높이**로
+/* ★ 결정 534(UI/UX 점검 2026-12-04 R-04) — 응답이 늦으면 「불러오는 중...」만 20~30초 도는 대신, 6초 뒤 **같은 줄·같은 높이**로
  *   「조금 늦어지고 있어요 · 다시 불러오기」. 요청은 그대로 기다린다(오면 종전대로 그림 · 시간 제한·실패 안내는 각 화면 종전 그대로).
  *   칸: 모집공고(recruit) · 소식·공지(notice) · 1:1문의(cs). 줄은 data-rh-loading="<칸>" 으로 찾는다.
  *   (리뷰내역은 자기 시간 제한 15초 · 「응답이 늦어지고 있습니다 + 다시 불러오기」가 이미 있어 넣지 않았다.)
@@ -1592,6 +1598,32 @@ function _rhHoldBanner(promises) {
     const el = document.getElementById('reviewerHomeBanner');
     if (el && window.RhSettle && typeof window.RhSettle.holdUntil === 'function') window.RhSettle.holdUntil(el, promises, 2500);
   } catch (_) { /* 가리지 못해도 홈은 종전대로 */ }
+}
+
+/* ★ 결정 504 — 아래에서 올라오는 창 둘(참여상품 정보 #partInfoOvl · 구매캡처 보기 #partInfoCaptureOvl)도 같은 이유로 가린다.
+   두 창 모두 「아래에 붙은 창」이라 내용(상품 정보 응답·가이드 사진·캡처 사진 — 사진은 가로세로 정보가 없다)이 열린 뒤에 늦게 오면 창이 위로 자라며 통째로 밀린다
+   (실측 0.60 · 0.57). 창 **자신**(.re-edit-sheet)을 자리는 그대로(visibility) 두고 내용이 다 올 때까지만 가렸다 한꺼번에 보인다 — 뒷배경(.ovl)은 가리지 않아 곧바로 어두워진다.
+   `_rhHoldRecruit` 와 같은 도우미 한 벌(RhSettle.holdUntil · 2.5초 · 실패도 끝남 · 도우미 없음 = 가림 0). 새 요청 0 — 이미 요청한 사진의 load/error 를 듣기만 한다.
+   ★ 같은 `.re-edit-sheet` 클래스를 쓰는 수정요청 창(#reviewEditOvl)에는 쓰지 않는다. */
+function _rhHoldSheet(sheet, promises) {
+  try {
+    if (sheet && window.RhSettle && typeof window.RhSettle.holdUntil === 'function') return window.RhSettle.holdUntil(sheet, promises, 2500);
+  } catch (_) { /* 가리지 못해도 창은 종전대로 */ }
+  return null;
+}
+function _rhReleaseHold(h) { try { if (h && typeof h.release === 'function') h.release(); } catch (_) {} }
+// 사진 하나의 「끝남」 약속 — load 든 error 든 끝(오류도 끝: fail-open). 새 요청을 만들지 않는다.
+function _rhImgSettled(img) {
+  return new Promise(res => {
+    const done = () => { img.removeEventListener('load', done); img.removeEventListener('error', done); res(); };
+    img.addEventListener('load', done); img.addEventListener('error', done);
+    if (img.complete) done();
+  });
+}
+// root 안 사진 중 **아직 안 뜬 것**만의 약속 목록(이미 도착한 사진은 기다리지 않는다 · 없으면 빈 목록 = 가림 0)
+function _rhImgWaits(root, selector) {
+  try { return Array.prototype.slice.call(root ? root.querySelectorAll(selector) : []).filter(i => !i.complete).map(_rhImgSettled); }
+  catch (_) { return []; }
 }
 
 function showHome(user) {
@@ -2330,10 +2362,25 @@ async function loadReviewList(user, opts = {}) {
 /* ═══ 받을 예정 금액 (참여중 캠페인 기준 상품비 + 리뷰비 자동합계) ═══
    서버 GET /api/reviewer/review-earnings — 실패해도 목록은 그대로(요약 카드만 숨김). */
 let _reviewEarnings = { totals: null, doneTotals: null, items: {} };
+/* ★ 결정 512(사용자 확정 2026-12-21) — 「+α」: 블로그 빠른 포스팅 추가금 조건(구간표)이 있는 곳의 원고료(리뷰비) 금액 옆 표시. 합계 숫자는 바꾸지 않는다.
+   조각(js/blog-fast-bonus.js)이 없는 옛 캐시 화면은 그냥 안 그린다. */
+function _bfbAlpha(){
+  return (window.BlogFastBonus && typeof window.BlogFastBonus.alphaHtml === 'function') ? window.BlogFastBonus.alphaHtml() : '';
+}
+function _bfbAlphaFor(c){
+  return (window.BlogFastBonus && window.BlogFastBonus.hasTiers(c && c.blog_fast_bonus)) ? window.BlogFastBonus.alphaHtml() : '';
+}
 function _wonComma(n) { const v = Math.round(Number(n) || 0); return v.toLocaleString('ko-KR') + '원'; }
 function _fnum(n) { return (Math.round(Number(n) || 0)).toLocaleString('ko-KR'); }
 /** 캠페인 썸네일 로드 실패 시 기본 아이콘으로 대체 */
 function _thumbErr(img) { try { img.onerror = null; const p = img.parentNode; if (p) p.innerHTML = '<i class="fas fa-box"></i>'; } catch (_) {} }
+/** ★ 결정 517(블로그 3단계 H-1) — 입금이 끝난 블로그 건은 상품비·리뷰비를 **실제 입금 기록**(서버가 준 fee.paid)으로 그린다.
+ *  화면은 다시 계산하지 않는다(추가금 `bonus` 도 서버가 준 값). 받을 예정(참여중) 카드 · 입금 기록이 없는 건 · 옛 서버(paid 키 없음)는 종전 숫자 그대로. */
+function _feeShown(fee, isDone) {
+  const p = (isDone && fee && fee.paid && typeof fee.paid === 'object') ? fee.paid : null;
+  if (!p) return { productPrice: fee.productPrice, reviewFee: fee.reviewFee, bonus: 0, paid: false };
+  return { productPrice: p.productPrice, reviewFee: p.reviewFee, bonus: Number(p.bonus) || 0, paid: true };
+}
 /** 카드 item → 매칭된 상품비/리뷰비/썸네일 (없으면 null) — 키: sheetId||tabName||rowIndex */
 function _feeForItem(item) {
   if (!item) return null;
@@ -2423,7 +2470,7 @@ function renderReviewSummary() {
     ? '상품비용 <small>(구매 후 환급받은 금액)</small>'
     : '상품비용 <small>(구매 후 환급받을 금액)</small>');
   set('reProd', _wonComma(t.productTotal));
-  set('reRev', _wonComma(t.reviewTotal));
+  setH('reRev', _wonComma(t.reviewTotal) + (!isDone && t.blogFastBonusCount > 0 ? _bfbAlpha() : ''));   // 결정 512 — 받을 예정 탭에서 구간표 있는 건이 합계에 든 때만 +α(숫자는 그대로)
   set('reTot', _wonComma(t.grandTotal));
   set('reTotK', isDone ? '누적 금액 합계' : '받을 금액 합계');
   const note = document.getElementById('reNote');
@@ -2433,6 +2480,7 @@ function renderReviewSummary() {
       : '※ 참여중 캠페인의 <b>실제 제출한 결제금액 + 리뷰비</b> 자동합계. 입금 상태에 따라 실제 입금액은 달라질 수 있어요.';
     let extra = '';
     if (isDone && t.unpaidCount) extra += `<br>※ 아직 입금되지 않은 <b>${t.unpaidCount}건</b>은 누적 합계에 포함되지 않았어요.`;
+    if (isDone && t.blogBonusTotal > 0) extra += `<br>※ 빠른 포스팅 추가금 <b>${_wonComma(t.blogBonusTotal)}</b>이 리뷰비에 포함돼 있어요.`;   // 결정 517 — 실제 입금액에 든 추가금
     if (t.productUnknown) extra += `<br>※ 결제금액이 확인되지 않은 <b>${t.productUnknown}건</b>은 상품비 합계에서 제외됐어요.`;
     note.innerHTML = base + extra;
   }
@@ -3053,11 +3101,12 @@ function renderReviewSubTab() {
       const nameHtml = `<div class="c-name">${escHtml(nameText)}${roundBadge}${optSuffix}</div>`;
       let feeLineHtml = '';
       if (fee) {
-        const prodBadge = (fee.productPrice != null)
-          ? `<span class="fee prod">상품비 ${_fnum(fee.productPrice)}</span>`
+        const shown = _feeShown(fee, isDone);   // ★ 결정 517 — 입금 완료 블로그 건 = 실제 입금 기록
+        const prodBadge = (shown.productPrice != null)
+          ? `<span class="fee prod">상품비 ${_fnum(shown.productPrice)}</span>`
           : `<span class="fee unknown">상품비 조회안됨</span>`;
-        const revBadge = (fee.reviewFee > 0)
-          ? `<span class="fee rev">리뷰비 ${_fnum(fee.reviewFee)}</span>`
+        const revBadge = (shown.reviewFee > 0)
+          ? `<span class="fee rev">리뷰비 ${_fnum(shown.reviewFee)}${!isDone && fee.blogFastBonus === true ? _bfbAlpha() : ''}${shown.bonus > 0 ? ` <small class="fee-bonus">(추가금 ${_fnum(shown.bonus)} 포함)</small>` : ''}</span>`
           : '<span class="fee rev none">리뷰비 없음</span>';
         feeLineHtml = `<div class="fee-line">${prodBadge}${revBadge}</div>`;
       }
@@ -3470,6 +3519,8 @@ let _partInfoCaptureFileId = '';   // 강한 소유권 검증 뒤 받은 본인 
 let _partInfoCaptureUploadedAt = '';
 let _partInfoCaptureItems = [];    // 묶음 카드의 행별 구매캡처 [{fileId, uploadedAt, label}]
 let _partInfoBriefSeq = 0;         // 먼저 연 카드의 늦은 응답이 현재 카드를 덮지 못하게 하는 요청 세대
+let _partInfoSheetHold = null;     // 참여상품 정보 창 가림 손잡이(결정 504) — 닫거나 다른 카드를 열 때 낡은 가림을 풀어, 새 창을 더 오래 붙잡지 않게 한다
+let _partInfoCaptureHold = null;   // 구매캡처 보기 창 가림 손잡이(결정 504)
 /* 🚫 주문취소 — 게이트 판정은 **서버(brief.cancelable)** 가 준 것만 쓴다.
    화면이 스스로 정하면 "보이는데 거부"가 된다(판정 사본 0). */
 let _partInfoCancelable = null;    // {ok, reason, message, reasons[]} | null(=미상 → 버튼 미표시)
@@ -3492,6 +3543,8 @@ function _partInfoEnsure(){
 }
 function closePartInfo(){
   _partInfoBriefSeq++;
+  _rhReleaseHold(_partInfoSheetHold); _partInfoSheetHold = null;       // 결정 504 — 닫힌 창에 가림이 남지 않게(다음에 열 때 깨끗이 시작)
+  _rhReleaseHold(_partInfoCaptureHold); _partInfoCaptureHold = null;
   const o = document.getElementById('partInfoOvl'); if (o) o.classList.remove('on');
   const cap = document.getElementById('partInfoCaptureOvl'); if (cap) cap.classList.remove('on');
   document.body.style.overflow='';
@@ -3565,10 +3618,22 @@ function openPartInfoSheet(items, opts){
       '<i class="fas fa-circle-notch fa-spin"></i> 상품 정보 불러오는 중…</div>' +
     '<div id="partInfoBtns" style="margin-top:11px"></div>';
   _partInfoRenderBtns(done, '');
-  document.getElementById('partInfoOvl').classList.add('on');
+  const ovlEl = document.getElementById('partInfoOvl');
+  ovlEl.classList.add('on');
   _rhSheetOpened('partInfo', closePartInfo);
   document.body.style.overflow = 'hidden';
-  _partInfoLoadBrief(list, done, briefSeq);
+  const loading = _partInfoLoadBrief(list, done, briefSeq);
+  /* ★ 결정 504 — 창(뒷배경 말고)을 상품 정보 응답 + 그 응답이 그린 가이드 사진이 다 올 때까지만 가렸다 한꺼번에 보인다(최대 2.5초 · 실패도 끝남). 요청은 위 한 건 그대로. */
+  _rhReleaseHold(_partInfoSheetHold);
+  _partInfoSheetHold = _rhHoldSheet(ovlEl.querySelector('.re-edit-sheet'), [_partInfoSettle(loading, briefSeq)]);
+}
+/* 상품 정보 응답이 정리되고 + 그 응답이 그린 가이드 사진(`.pi-guide-imgs img` — 아직 안 뜬 것만)이 끝나면 풀리는 약속.
+   ★ 낡은 요청 세대(_partInfoBriefSeq 가 바뀐 카드)는 사진을 기다리지 않는다 — 새 창을 더 오래 붙잡지 않게. */
+function _partInfoSettle(loading, seq){
+  return Promise.resolve(loading).then(() => {
+    if (seq !== _partInfoBriefSeq) return null;
+    return Promise.all(_rhImgWaits(document.getElementById('partInfoDetail'), '.pi-guide-imgs img'));
+  });
 }
 
 async function _partInfoLoadBrief(list, done, requestSeq){
@@ -3977,6 +4042,7 @@ function _partInfoOpenCapture(index){
     document.body.appendChild(ovl);
   }
   _partInfoBindCaptureEsc();
+  _rhReleaseHold(_partInfoCaptureHold); _partInfoCaptureHold = null;   // 결정 504 — 이전 캡처 창의 낡은 가림 정리
   const selectedIndex = Number(index);
   if (captures.length > 1 && !Number.isInteger(selectedIndex)) {
     ovl.innerHTML = '<div class="re-edit-sheet" style="max-width:440px">'
@@ -4004,6 +4070,8 @@ function _partInfoOpenCapture(index){
     + '</div></div>';
   ovl.classList.add('on');
   document.body.style.overflow = 'hidden';
+  /* ★ 결정 504 — 캡처 사진(가로세로 정보 없음)이 뜰 때까지 창(뒷배경 말고)을 가렸다 한꺼번에 보인다. 이미 도착한(캐시) 사진이면 가림 0. 새 요청 0. */
+  _partInfoCaptureHold = _rhHoldSheet(ovl.querySelector('.re-edit-sheet'), _rhImgWaits(ovl, 'img.part-info-capture-img'));
 }
 /* 결정 371 — 서버가 준 구매처별 사진 목록(동시진행 묶음 주문)만 받는다. 이상한 항목은 버리고, 없으면 null(종전 두 칸). */
 function _partInfoCapturePhotos(pc){
@@ -4026,6 +4094,7 @@ function _partInfoCapturePhotosHtml(capture){
     + (capture.fileId2 ? '<div class="part-info-capture-meta" style="margin-top:10px">2장째</div><img class="part-info-capture-img" src="' + _escAttrX(_reEditImgUrl(capture.fileId2)) + '" alt="내가 제출한 구매캡처 2장째">' : '');
 }
 function _partInfoCloseCapture(){
+  _rhReleaseHold(_partInfoCaptureHold); _partInfoCaptureHold = null;   // 결정 504
   const ovl = document.getElementById('partInfoCaptureOvl');
   if (ovl) ovl.classList.remove('on');
   const part = document.getElementById('partInfoOvl');
@@ -4734,13 +4803,38 @@ function _rhSyncHomeOnly() {
   if (banner) banner.style.display = (onHome && banner.dataset.hasBanner === '1') ? '' : 'none';
 }
 
+/* ★ 결정 499 — 키 정규화와 [앱바 제목 · 하단 탭 강조] 는 이 두 함수 한 곳(switchTab 과 사람이 누른 탭이 같이 쓴다). */
+function _rhTabKey(tab) {
+  return (tab === 'review') ? 'review'
+       : (tab === 'cs') ? 'cs'
+       : (tab === 'my' || tab === 'info' || tab === 'status') ? 'my'
+       : 'home';
+}
+function _rhPaintTabChrome(key) {
+  // 앱바 타이틀
+  const t = document.getElementById('greetingText');
+  if (t) t.textContent = key === 'my' ? '내정보 / 현황' : key === 'review' ? '리뷰내역' : key === 'cs' ? '1:1문의' : '홈';
+  // 하단 탭 활성 표시
+  document.querySelectorAll('.tabbar button').forEach(b => b.classList.remove('on'));
+  const ab = document.querySelector(key === 'my' ? '.tab-my' : key === 'review' ? '.tab-review' : key === 'cs' ? '.tab-cs' : '.tab-home');
+  if (ab) ab.classList.add('on');
+}
+/* 사람이 하단 탭을 눌렀을 때만 — 눌린 탭 강조·제목을 먼저 그리고(가벼움), 내용 바꾸기(switchTab)는 그 그림이 나간 다음 일감에서 한다.
+   프로그램이 부르는 switchTab(복원·딥링크·제출 뒤 이동 등)은 종전처럼 그 자리에서 바로 바뀐다. 빠르게 연달아 누르면 마지막 것만 실행. */
+let _rhTabTapSeq = 0;
+function onBottomTabTap(tab) {
+  const seq = ++_rhTabTapSeq;
+  try { _rhPaintTabChrome(_rhTabKey(tab)); } catch (_) {}
+  const run = () => { if (seq === _rhTabTapSeq) switchTab(tab); };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(run, 0));
+  else setTimeout(run, 0);
+}
+
 function switchTab(tab) {
   // 신규 4탭 체계: home(소식·공지 + 모집공고) / review(리뷰 내역) / cs(내 문의함) / my(내정보 + 참여현황)
   //   (구 호출 호환: recruit·all→home, status·info→my)
-  const key = (tab === 'review') ? 'review'
-            : (tab === 'cs') ? 'cs'
-            : (tab === 'my' || tab === 'info' || tab === 'status') ? 'my'
-            : 'home';
+  _rhTabTapSeq++;   // 프로그램이 먼저 바꿨으면 기다리던 탭 누름은 취소
+  const key = _rhTabKey(tab);
   _currentTab = key;
   const profile    = document.getElementById('sectionProfile');
   const reviewList = document.getElementById('sectionReviewList');
@@ -4763,13 +4857,7 @@ function switchTab(tab) {
     else if (key === 'cs') mc.style.display = 'none';
     else if (_mcItems.length) mc.style.display = '';
   }
-  // 앱바 타이틀
-  const t = document.getElementById('greetingText');
-  if (t) t.textContent = key === 'my' ? '내정보 / 현황' : key === 'review' ? '리뷰내역' : key === 'cs' ? '1:1문의' : '홈';
-  // 하단 탭 활성 표시
-  document.querySelectorAll('.tabbar button').forEach(b => b.classList.remove('on'));
-  const ab = document.querySelector(key === 'my' ? '.tab-my' : key === 'review' ? '.tab-review' : key === 'cs' ? '.tab-cs' : '.tab-home');
-  if (ab) ab.classList.add('on');
+  _rhPaintTabChrome(key);
   // 리뷰 내역 탭 진입 시 최신 데이터 재조회(로그인 상태일 때만)
   if (key === 'review') { try { const u = getSavedUser(); if (u && u.phone8) loadReviewList(u); } catch (_) {} }
   if (key === 'cs') { try { loadCsInbox(); } catch (_) {} }
@@ -4800,12 +4888,12 @@ async function loadCsInbox() {
     renderCsInbox();
     return;
   }
-  const slowT = _rhSlowStart('cs', loadCsInbox);   // 결정 498
+  const slowT = _rhSlowStart('cs', loadCsInbox);   // 결정 534
   const bust = _rhBustTake('cs');
   if (!_csInbox.threads.length) { _csInbox.loading = true; renderCsInbox(); }
   try {
     const d = await gasGet(Object.assign({ action: 'csReviewerThreads', phone8: user.phone8 }, bust ? { _r: bust } : {}));
-    if (!_rhSlowLatest('cs', slowT)) return;   // 결정 498 — 다시 부른 쪽이 그린다
+    if (!_rhSlowLatest('cs', slowT)) return;   // 결정 534 — 다시 부른 쪽이 그린다
     // ★ 결정 359: 통신 실패({ok:false})·서버 오류(200+{error})를 「아직 남긴 문의가 없습니다」로 접지 않는다.
     if (!d || d.ok === false || d.error) throw new Error(_rhErrMsg(d, '문의 목록을 불러오지 못했어요.'));
     _csInbox = { threads: d.threads || [], loading: false, error: '' };
@@ -4841,7 +4929,7 @@ function renderCsInbox() {
   }
   if (_csInbox.loading) {
     if (cntEl) cntEl.textContent = '-';
-    listEl.innerHTML = `<div class="empty-state" data-rh-loading="cs">${_rhLoadingInner('cs')}</div>`;   // 결정 498
+    listEl.innerHTML = `<div class="empty-state" data-rh-loading="cs">${_rhLoadingInner('cs')}</div>`;   // 결정 534
     return;
   }
   if (_csInbox.error && !_csInbox.threads.length) {
@@ -4911,12 +4999,12 @@ window.loadCsInbox = loadCsInbox;
 async function loadReviewerNoticesHome() {
   const wrap = document.getElementById("reviewerNoticeList");
   if (!wrap) return;
-  const slowT = _rhSlowStart('notice', loadReviewerNoticesHome);   // 결정 498
+  const slowT = _rhSlowStart('notice', loadReviewerNoticesHome);   // 결정 534
   const bust = _rhBustTake('notice');
   try {
     // ★ 결정 359: 20초 제한 + 본문 판정 — 서버 오류(200+{error}·500)를 「새로운 소식이 없습니다」로, 멈춘 서버를 영원한 「불러오는 중」으로 보이지 않는다.
     const json = await _rhFetchJson(API_BASE_URL + "/api/reviewer/notices" + (bust ? "?_r=" + bust : ""), 20000);
-    if (!_rhSlowLatest('notice', slowT)) return;   // 결정 498
+    if (!_rhSlowLatest('notice', slowT)) return;   // 결정 534
     const list = (json.notices || []);
     if (!list.length) {
       wrap.innerHTML = '<div class="empty-state" style="padding:12px;color:var(--t3)">새로운 소식이 없습니다</div>';
@@ -4936,7 +5024,7 @@ async function loadReviewerNoticesHome() {
       </div>`;
     }).join("");
   } catch (e) {
-    if (!_rhSlowLatest('notice', slowT)) return;   // 결정 498
+    if (!_rhSlowLatest('notice', slowT)) return;   // 결정 534
     wrap.innerHTML = '<div class="empty-state" style="padding:12px;color:var(--t3)">소식을 불러오지 못했습니다<br><span style="font-size:.72rem;color:var(--t4)">'
       + escHtml(_rhErrMsg(e, '잠시 후 다시 시도해 주세요.')) + '</span><br><button type="button" class="cs-go" onclick="this.disabled=true;this.textContent=\'불러오는 중...\';loadReviewerNoticesHome()">다시 불러오기</button></div>';
   } finally { _rhSlowStop('notice', slowT); }
@@ -5090,18 +5178,18 @@ document.addEventListener("visibilitychange", () => {
 /* ═══ 결정 434 끝 ═══ */
 
 async function loadRecruitPreview() {
-  const slowT = _rhSlowStart('recruit', loadRecruitPreview);   // 결정 498
+  const slowT = _rhSlowStart('recruit', loadRecruitPreview);   // 결정 534
   const bust = _rhBustTake('recruit');
   try {
     // ★ 결정 359: 20초 제한 + 본문 판정 — 서버 오류(200+{error}·500)를 「현재 진행 중인 모집공고가 없습니다」로,
     //   멈춘 서버를 영원한 「불러오는 중」으로 보이지 않는다.
     const json = await _rhFetchJson(API_BASE_URL + "/api/campaign/list" + (bust ? "?_r=" + bust : ""), 20000);
-    if (!_rhSlowLatest('recruit', slowT)) return;   // 결정 498 — [다시 불러오기] 뒤에 늦게 온 앞 요청은 버린다
+    if (!_rhSlowLatest('recruit', slowT)) return;   // 결정 534 — [다시 불러오기] 뒤에 늦게 온 앞 요청은 버린다
     if (window.CampCards && CampCards.seedThumbs) CampCards.seedThumbs(json);   // 결정 354 — 썸네일 빠른 길 서명
     _rcLastJson = json;
     _renderRecruitPreview(json);
   } catch(e) {
-    if (!_rhSlowLatest('recruit', slowT)) return;   // 결정 498 — 다시 부른 쪽이 그린다
+    if (!_rhSlowLatest('recruit', slowT)) return;   // 결정 534 — 다시 부른 쪽이 그린다
     // 참여 뒤 다시 부르다 실패한 경우엔 방금 보던 목록을 지우지 않는다(남은 자리 수만 잠시 옛 값).
     if (_rcLastJson) return;
     const errHtml = `<div class="empty-state"><i class="fas fa-exclamation-circle"></i>모집공고를 불러오지 못했습니다<br><span style="font-size:.72rem;color:var(--t4)">${escHtml(_rhErrMsg(e, '잠시 후 다시 시도해 주세요.'))}</span><br><button type="button" class="cs-go" onclick="this.disabled=true;this.textContent='불러오는 중...';loadRecruitPreview()">다시 불러오기</button></div>`;
@@ -5179,7 +5267,7 @@ function _renderRecruitPreview(json) {
                   <div class="rc-title">${escHtml(c.title)}</div>
                   ${badges.length ? `<div class="rc-badges">${badges.map(b=>`<span class="rc-badge">${escHtml(b)}</span>`).join("")}</div>` : ""}
                   <div class="rc-meta">
-                    ${fee ? `<span class="rc-fee"><i class="fas fa-won-sign"></i> 리뷰비 ${fee}</span>` : ""}
+                    ${fee ? `<span class="rc-fee"><i class="fas fa-won-sign"></i> 리뷰비 ${fee}${_bfbAlphaFor(c)}</span>` : ""}
                     ${c.delivery_type ? `<span><i class="fas fa-truck"></i> ${escHtml(c.delivery_type)}</span>` : ""}
                     ${c.time_range ? `<span><i class="fas fa-clock"></i> ${escHtml(c.time_range)}</span>` : ""}
                     ${slots}
