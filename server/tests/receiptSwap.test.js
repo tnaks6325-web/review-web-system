@@ -1,5 +1,5 @@
 /**
- * receiptSwap.test.js — 영수증리뷰 [다른 영수증으로 바꾸기](리뷰어 + 직원) — 결정 531 (사용자 확정 2026-12-25)
+ * receiptSwap.test.js — 영수증리뷰 [다른 영수증으로 바꾸기](리뷰어 + 직원) — 결정 533 (사용자 확정 2026-12-25)
  * 실행: node tests/receiptSwap.test.js   (서버 폴더에서 · PGLITE_MODULE 로 PGlite 위치를 줄 수 있다)
  *
  * 위험:
@@ -60,7 +60,7 @@ function handlerOf(router, method, p) {
 }
 
 (async () => {
-  console.log('\n▶ 영수증리뷰 — [다른 영수증으로 바꾸기] (결정 531)\n');
+  console.log('\n▶ 영수증리뷰 — [다른 영수증으로 바꾸기] (결정 533)\n');
   const db = await openDb();
   const pool = poolOf(db);
   const poolPath = require.resolve('../src/db/pool');

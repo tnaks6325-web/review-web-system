@@ -1,5 +1,5 @@
 /**
- * receiptSwapNativePg.test.js — 결정 531 동시성 · **실제 PostgreSQL**(연결 여러 개)
+ * receiptSwapNativePg.test.js — 결정 533 동시성 · **실제 PostgreSQL**(연결 여러 개)
  *   선택 실행: RECEIPT_SWAP_NATIVE_PG_TEST=1 (initdb 로 임시 클러스터를 만들고 끝나면 지운다 — tests/helpers/captureNativePgFixture.js).
  *   ① 마지막 한 장 경합 — 이미 참여한 A 의 [바꾸기]와 새 참여자 B 의 [참여]가 동시에 같은 마지막 영수증을 노린다(8번 반복) → 정확히 한 쪽만 받는다
  *   ② 같은 참여의 [바꾸기]를 동시에 두 번(이중 클릭 · 두 기기) → 정확히 1번만 되고 문제 영수증은 1장

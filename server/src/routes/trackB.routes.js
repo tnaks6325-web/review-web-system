@@ -1743,7 +1743,7 @@ router.get('/workdesk/receipt-image', authMiddleware, internalMiddleware, async 
   if (!fileId) { res.set('Cache-Control', 'no-store'); return res.status(404).json({ ok: false, error: '이 줄에는 영수증이 없습니다.' }); }
   return rps.sendReceiptImage(res, fileId);
 });
-// ── 영수증리뷰 [다른 영수증으로 바꾸기] · [이 영수증 쓰지 않기] · [다시 쓰기](결정 531) — 내부 직원만(작업보드 우클릭 줄 메뉴) ──
+// ── 영수증리뷰 [다른 영수증으로 바꾸기] · [이 영수증 쓰지 않기] · [다시 쓰기](결정 533) — 내부 직원만(작업보드 우클릭 줄 메뉴) ──
 //   ★ 업체(광고주) 차단(internalMiddleware + _ensureEditScope) · 판정·실행은 receiptSwap.service 한 곳(리뷰어 [바꾸기]와 같은 실행부).
 //   ★ 응답에 영수증 파일 번호를 싣지 않는다 · 새 영수증이 없으면 409(아무것도 안 바뀜).
 router.post('/workdesk/receipt-swap', authMiddleware, internalMiddleware, async (req, res, next) => {

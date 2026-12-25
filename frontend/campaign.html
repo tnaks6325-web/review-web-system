@@ -81,7 +81,7 @@
     .rc-imgmsg{font-size:.82rem;color:var(--t2);text-align:center;padding:18px 8px;border:1.5px dashed var(--border);border-radius:10px}
     .rc-acts{display:flex;gap:8px;margin:8px 0 12px}
     .rc-acts .btn{flex:1;margin:0}
-    .rc-swap{margin:-4px 0 12px}   /* ★ 결정 531 — [다른 영수증으로 바꾸기] 줄: 크게 보기·사진 저장 바로 아래 · 같은 ghost 단추 */
+    .rc-swap{margin:-4px 0 12px}   /* ★ 결정 533 — [다른 영수증으로 바꾸기] 줄: 크게 보기·사진 저장 바로 아래 · 같은 ghost 단추 */
     .rc-swap .btn{margin:0}
     .rc-swap .hint{font-size:.78rem;color:var(--t2);margin:0 0 6px;line-height:1.5}
     .rc-swapnote{font-size:.8rem;color:var(--t2);margin:-4px 0 12px;line-height:1.5;padding:8px 10px;border-radius:9px;background:#f1f3f5}
@@ -498,7 +498,7 @@
   </div>
 </div>
 
-<!-- ★ 결정 531 — 영수증 [다른 영수증으로 바꾸기]: 이유를 고르면 새 영수증으로 바꾼다(옵션 선택 시트와 같은 모양) -->
+<!-- ★ 결정 533 — 영수증 [다른 영수증으로 바꾸기]: 이유를 고르면 새 영수증으로 바꾼다(옵션 선택 시트와 같은 모양) -->
 <div class="sheet-ovl" id="swapSheet" onclick="if(event.target===this) hideSwapSheet()">
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="swapSheetTitle">
     <h3 id="swapSheetTitle">어떤 문제가 있었나요?</h3>
@@ -3967,7 +3967,7 @@ function onReceiptSave(){
   toast('저장이 안 되면 사진을 길게 눌러 저장해 주세요');
 }
 
-/* ═══ ★★ 결정 531 — [다른 영수증으로 바꾸기](리뷰어) ═══
+/* ═══ ★★ 결정 533 — [다른 영수증으로 바꾸기](리뷰어) ═══
    네이버에서 「인식할 수 없는 영수증」 · 「이미 쓴 영수증」 · 「다른 지점」이 나올 때 — 이유를 고르면 서버가 안 쓴 영수증으로 바꿔 준다(참여는 그대로).
    · 버튼은 서버가 알려 준 칸(receiptSeat.swap.canSwap)이 true 일 때만 — 칸이 없으면(옛 서버) 아무것도 그리지 않는다. 실제 판정은 서버가 다시 한다.
    · 같은 공고에서 한 사람당 한 번만 — 이미 바꿨으면(swap.used) 버튼 대신 1:1문의 안내. 실패 문장(영수증 없음 · 두 번째 · 리뷰 냄)은 서버 문장을 그대로 보인다.
@@ -4365,7 +4365,7 @@ async function onCancel(){
   // ★ 결정 353 보강: 여러 명의 탭 화면에서는 "지금 보는 명의 하나만" 취소한다(다른 명의 자리는 그대로).
   const _many = _tabsOn() && Object.keys(_allHolds()).length > 1;
   const _rcCancel = isReceiptCampaign();   // 🧾 434(2026-11-28 ①): 영수증리뷰는 리뷰 전이면 영수증을 받은 뒤에도 취소 — 그 영수증은 다음 참여자에게
-  /* ★ 결정 531 — 영수증이 안 열려서 취소하려는 사람에게 바꾸기를 먼저 알린다(서버가 바꿀 수 있다고 한 때만 · 첫 두 줄 문구는 종전 그대로) */
+  /* ★ 결정 533 — 영수증이 안 열려서 취소하려는 사람에게 바꾸기를 먼저 알린다(서버가 바꿀 수 있다고 한 때만 · 첫 두 줄 문구는 종전 그대로) */
   const _rcSwapHint = (_rcCancel && _detail && _detail.receiptSeat && _detail.receiptSeat.swap && _detail.receiptSeat.swap.canSwap === true)
     ? '\n\n영수증이 안 돼서 그만두려는 거라면, 취소하지 말고 「다른 영수증으로 바꾸기」를 먼저 눌러 보세요.' : '';
   if(!confirm(_rcCancel ? '참여를 취소할까요?\n받은 영수증은 다른 분께 넘어가고 다시 볼 수 없어요.' + _rcSwapHint : _many

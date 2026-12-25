@@ -1,5 +1,5 @@
 /**
- * receiptSwapFixture.js — 영수증 [다른 영수증으로 바꾸기] 시험 공용 준비물(결정 531).
+ * receiptSwapFixture.js — 영수증 [다른 영수증으로 바꾸기] 시험 공용 준비물(결정 533).
  *   영수증 공고 한 벌(오더 · 영수증 N장 · 작업표 · 공고 · 옵션)과 가짜 리뷰어를 만든다. 가짜 이름·가짜 파일 번호만 쓴다 — 운영 DB·드라이브에 닿지 않는다.
  *   PGlite(receiptSwap.test.js)와 실제 PostgreSQL(receiptSwapNativePg.test.js)이 같이 쓴다.
  */

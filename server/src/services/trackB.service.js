@@ -4921,7 +4921,7 @@ async function workdeskTab({ sheetId, tabName, tabGid, role = 'master', advertis
         const { rows: _rp } = await getPool().query('SELECT 1 FROM receipt_pool WHERE sheet_id = $1 AND tab_name = $2 LIMIT 1', [sheetId, tabName]);
         if (_rp.length) {
           res.receiptPoolColumn = { header: require('../utils/worktablePlan').RECEIPT_POOL_HEADER };
-          /* 결정 531 — 문제 영수증이 놓인 줄(줄 번호 → 이유·표시한 사람·때). 파일 번호 없음 · 내부 응답에만(이 블록 = showEdits · 업체 응답엔 없다) · 조회 실패 = 표시 생략. */
+          /* 결정 533 — 문제 영수증이 놓인 줄(줄 번호 → 이유·표시한 사람·때). 파일 번호 없음 · 내부 응답에만(이 블록 = showEdits · 업체 응답엔 없다) · 조회 실패 = 표시 생략. */
           const _ps = await require('./receiptSwap.service').problemSeatsForTab(getPool(), sheetId, tabName);
           if (_ps && Object.keys(_ps).length) res.receiptPoolColumn.problemSeats = _ps;
           /* ★ 결정 532 — 참여 당일 제출(0일) 작업: 화면이 「리뷰마감일」 칸을 숨기고 「마감 지남」 대신 「미제출」을 그린다.
@@ -7779,7 +7779,7 @@ async function ambiguousRowReport({ sheetId, tabName, maxGroups = 200, dedupeFn 
 }
 
 module.exports = {
-  rowReviewDoneInTx: _rowReviewDoneInTx,   // 결정 531 — 영수증 바꾸기가 「리뷰 냄」 판정을 줄 삭제·리뷰어 취소와 같은 함수로 본다(사본 0)
+  rowReviewDoneInTx: _rowReviewDoneInTx,   // 결정 533 — 영수증 바꾸기가 「리뷰 냄」 판정을 줄 삭제·리뷰어 취소와 같은 함수로 본다(사본 0)
   hideParticipantInTx: _hideParticipantInTx,   // 결정 444 — 영수증 빼기가 줄 삭제 실행부(결정 439)를 재사용한다(새 삭제 함수 0)
   ambiguousRowReport,
   getWorkdeskFavorites,

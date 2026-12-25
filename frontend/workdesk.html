@@ -1052,7 +1052,7 @@
   .grlink{color:var(--accent-deep);text-decoration:underline;text-underline-offset:2px;font-weight:600;white-space:nowrap}.grlink:hover{text-decoration-thickness:2px}.grlink:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
   .grlink.review{color:#B45309;text-decoration-style:dotted}
   #rpOv .wbl-dlg{width:min(560px,100%);max-height:90vh;display:flex;flex-direction:column}#rpOv .rp-body{flex:1;min-height:0;overflow:auto;display:grid;place-items:center;background:var(--bg,#f6f7f9)}#rpOv .rp-img{max-width:100%;max-height:70vh;display:block;border-radius:8px}#rpOv .rp-wait{padding:28px 8px;color:var(--muted);font-size:12px}#rpOv .wbl-df{display:flex;align-items:center;gap:8px;padding:10px 18px;border-top:1px solid var(--line)}#rpOv .rp-note{margin-right:auto;color:var(--faint);font-size:10.5px}
-  /* 결정 531 — 영수증 칸의 「문제」 표시 · [다른 영수증으로 바꾸기]/[이 영수증 쓰지 않기]/[다시 쓰기] 창(기존 .wbl-dlg 모양 그대로 · 새 상단 버튼 없음) */
+  /* 결정 533 — 영수증 칸의 「문제」 표시 · [다른 영수증으로 바꾸기]/[이 영수증 쓰지 않기]/[다시 쓰기] 창(기존 .wbl-dlg 모양 그대로 · 새 상단 버튼 없음) */
   .grprob{margin-left:5px;padding:0 5px;border-radius:5px;background:color-mix(in srgb,var(--warn) 14%,var(--card));color:var(--warn);font:700 10.5px/1.35 inherit;cursor:help}
   #rsOv .wbl-dlg{width:min(460px,100%);max-height:90vh;overflow:auto}#rsOv .rs-lead{margin:0 0 10px;color:var(--ink)}#rsOv .rs-note{margin:10px 0 0;color:var(--faint);font-size:10.5px;line-height:1.55}
   #rsOv .rs-r{display:flex;align-items:center;gap:8px;padding:7px 4px;border-bottom:1px solid var(--line);cursor:pointer;font-size:12px}#rsOv .rs-r:last-of-type{border-bottom:0}#rsOv .rs-r input{margin:0}
@@ -10075,7 +10075,7 @@ const _CASH_RECEIPT_COL='__cashReceiptStatus';
    칸 이름은 서버 값(worktablePlan.RECEIPT_POOL_HEADER)을 그대로 쓴다 — 화면에 이름 사본을 두지 않는다. */
 const _RP_BTN_PX=44;   // 「영수증」 칸 [보기] 단추 폭(자동 열 너비에 더한다 — 안 더하면 단추가 칸 밖으로 잘려 눌리지 않는다 · 2026-11-25 미리보기 실측)
 function _rpIsCol(h){ const c=STATE.wd&&STATE.wd.receiptPoolColumn; return STATE.role!=='advertiser'&&!!(c&&c.header)&&h===c.header; }
-/* ★ 결정 531 — 문제 영수증 표시. 서버가 내부 응답에만 receiptPoolColumn.problemSeats({줄 번호: {no,reason,label,by,at}})를 싣는다(업체 응답엔 없음 · 파일 번호 없음). 판정은 서버 — 화면은 그린다. */
+/* ★ 결정 533 — 문제 영수증 표시. 서버가 내부 응답에만 receiptPoolColumn.problemSeats({줄 번호: {no,reason,label,by,at}})를 싣는다(업체 응답엔 없음 · 파일 번호 없음). 판정은 서버 — 화면은 그린다. */
 function _rpProblem(r){ const c=STATE.wd&&STATE.wd.receiptPoolColumn; const m=c&&c.problemSeats; return (STATE.role!=='advertiser'&&m&&r&&r.seq!=null&&m[String(r.seq)])||null; }
 function _rpHasProblem(){ const c=STATE.wd&&STATE.wd.receiptPoolColumn; return STATE.role!=='advertiser'&&!!(c&&c.problemSeats&&Object.keys(c.problemSeats).length); }
 function _rpProblemText(pr){ return pr?('문제 영수증 · '+(pr.label||'이유 없음')+(pr.by?' · '+pr.by:'')+(pr.at?' · '+_bcWhen(pr.at):'')):''; }
@@ -21863,7 +21863,7 @@ async function openReceiptPoolImage(seq, btn){
   }catch(_){ body.innerHTML='<div class="rp-wait">영수증 사진을 불러오지 못했습니다 — 인터넷 연결을 확인하고 다시 눌러 주세요.</div>'; }
 }
 function closeReceiptPoolImage(){ const ov=document.getElementById('rpOv'); if(!ov) return; if(ov.dataset.url) URL.revokeObjectURL(ov.dataset.url); ov.remove(); }
-/* ═══ ★★ 결정 531 — 영수증 줄 메뉴: [다른 영수증으로 바꾸기] · [이 영수증 쓰지 않기] · [다시 쓰기] ═══
+/* ═══ ★★ 결정 533 — 영수증 줄 메뉴: [다른 영수증으로 바꾸기] · [이 영수증 쓰지 않기] · [다시 쓰기] ═══
    새 상단 버튼 없음 — 기존 우클릭 줄 메뉴 + 기존 .wbl-dlg 창. 권한·판정·실행은 전부 서버(POST /api/trackb/workdesk/receipt-swap · 내부 직원만) — 화면은 줄 상태에 맞는 한 항목만 보인다:
      문제 영수증이 놓인 줄 → [다시 쓰기](이유·표시한 사람·때를 보고 확인 뒤 되살림) / 참여자가 앉은 줄 → [다른 영수증으로 바꾸기] / 빈 줄 → [이 영수증 쓰지 않기].
    ★ 파일 번호·영수증 사진은 이 창에 없다([보기]가 따로 있다). 직원은 바꾸기 횟수 제한이 없다(리뷰어만 한 참여에 1번). */

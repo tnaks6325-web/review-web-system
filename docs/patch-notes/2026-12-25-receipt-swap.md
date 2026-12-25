@@ -1,4 +1,4 @@
-# 2026-12-25 영수증리뷰 [다른 영수증으로 바꾸기] — 리뷰어·직원 (결정 531 · migration 257)
+# 2026-12-25 영수증리뷰 [다른 영수증으로 바꾸기] — 리뷰어·직원 (결정 533 · migration 257)
 
 ## 적용 대상
 리뷰웹(프론트 Cloudflare Pages + 백엔드 Railway). DB 마이그레이션 257(더하기만: `receipt_pool` 칸 3개 + 새 표 `receipt_swap_log`). 인트라넷 저장소는 바뀌지 않는다.
@@ -10,7 +10,7 @@
 - 취소 확인창: 바꾸기가 가능한 참여에는 「취소하지 말고 바꾸기를 먼저 눌러 보세요」 한 줄을 덧붙임.
 
 ## 검증
-`receiptSwap`(PGlite) · `receiptSwapNativePg`(실제 PostgreSQL 동시 경합) + 관련 기존 영수증 시험. 수치는 결정 531 PR 본문 참고.
+`receiptSwap`(PGlite) · `receiptSwapNativePg`(실제 PostgreSQL 동시 경합) + 관련 기존 영수증 시험. 수치는 결정 533 PR 본문 참고.
 
 ## 배포 섞임
 옛 화면 + 새 서버: 새 칸(`receiptSeat.swap` · `problemSeats`)을 모르고 지나가 종전 화면. 새 화면 + 옛 서버: 칸이 없어 단추를 안 그리고 메뉴 항목은 서버가 404 → 창에 안내.

@@ -264,7 +264,7 @@ function screens() {
     const mkEl = () => { const el = { style: {}, dataset: {}, textContent: '', innerHTML: '', classList: { toggle() {}, add() {}, remove() {} }, closest() { return mkEl(); }, querySelector() { return null; } }; return el; };
     const els = {};
     const sb = { $: (id) => (els[id] = els[id] || mkEl()), _escAttr: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'), PREVIEW: true, _holdTick: 0, _rcReviewB64: '', _appId: '',
-      _bkShort: y => '짧은' + y, _qnaDateLabel: y => '날짜' + y, isReceiptCampaign: () => true, clearInterval() {}, _lkOn: () => false, _bkDraftFor: () => null, _lkInit() {}, _rcLoadImage() {}, _rcSwapHtml: () => '' /* 결정 531 바꾸기 줄 — 이 시험의 대상 아님 */, onReceiptJoin() {}, setInterval() {},
+      _bkShort: y => '짧은' + y, _qnaDateLabel: y => '날짜' + y, isReceiptCampaign: () => true, clearInterval() {}, _lkOn: () => false, _bkDraftFor: () => null, _lkInit() {}, _rcLoadImage() {}, _rcSwapHtml: () => '' /* 결정 533 바꾸기 줄 — 이 시험의 대상 아님 */, onReceiptJoin() {}, setInterval() {},
       _camp: null, _detail: null, getHold: () => null, document: {} };
     vm.createContext(sb);
     vm.runInContext(fnSlice(CAMPH, 'function renderReceiptPre(').replace(/\nasync function [\s\S]*$/, '') + '\n' + fnSlice(CAMPH, 'function renderReceiptCard('), sb);

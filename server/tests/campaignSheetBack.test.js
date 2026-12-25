@@ -140,7 +140,7 @@ const OPENERS = {
   multiHelp: 'openMultiHelp()',
   acctEmpty: 'openAcctEmpty()',
   popGate: 'openPopGate()',
-  swapSheet: 'onReceiptSwapOpen()',   // 결정 531 — 영수증 바꾸기 이유 창
+  swapSheet: 'onReceiptSwapOpen()',   // 결정 533 — 영수증 바꾸기 이유 창
 };
 const CLOSERS = { loginSheet: 'hideSheet()', optSheet: 'hideOptSheet()', qtySheet: 'hideQtySheet()', blogSheet: 'hideBlogSheet()',
   acctSheet: 'hideAcctSheet()', multiHelp: 'hideMultiHelp()', acctEmpty: 'hideAcctEmpty()', popGate: 'hidePopGate()', swapSheet: 'hideSwapSheet()' };

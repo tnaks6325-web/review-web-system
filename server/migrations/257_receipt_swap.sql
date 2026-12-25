@@ -1,4 +1,4 @@
--- 257: 영수증리뷰 [다른 영수증으로 바꾸기] — 문제 영수증 표시(receipt_pool 칸 3개) + 바꾸기 기록(receipt_swap_log) — 결정 531 (사용자 확정 2026-12-25).
+-- 257: 영수증리뷰 [다른 영수증으로 바꾸기] — 문제 영수증 표시(receipt_pool 칸 3개) + 바꾸기 기록(receipt_swap_log) — 결정 533 (사용자 확정 2026-12-25).
 --
 -- 배경: 네이버에서 「인식할 수 없는 영수증」 · 「이미 쓴 영수증」 · 「다른 지점으로 바뀜」이 나오면 종전에는 「취소 후 재참여」뿐이었고,
 --   취소한 영수증이 번호순으로 다음 사람에게 다시 갔다(운영: 한 영수증이 4명에게 5번). 이제 리뷰어·직원이 [다른 영수증으로 바꾸기]를 누르면
@@ -37,4 +37,4 @@ CREATE TABLE IF NOT EXISTS receipt_swap_log (
 CREATE INDEX IF NOT EXISTS idx_receipt_swap_log_app ON receipt_swap_log (application_id) WHERE application_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_receipt_swap_log_tab ON receipt_swap_log (sheet_id, tab_name);
 
-COMMENT ON COLUMN receipt_pool.problem_at IS '영수증리뷰(결정 531) — 문제 영수증으로 표시된 때. 있으면 배정·남은 영수증 수에서 빠진다(status 는 open 그대로).';
+COMMENT ON COLUMN receipt_pool.problem_at IS '영수증리뷰(결정 533) — 문제 영수증으로 표시된 때. 있으면 배정·남은 영수증 수에서 빠진다(status 는 open 그대로).';
