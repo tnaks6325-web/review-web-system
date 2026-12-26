@@ -33,3 +33,5 @@ html:root :is(
 
 /* ── 3. 위 칸 안에 있지만 화면이 그리는 표시 — 다시 아이콘으로 ── */
 html:root table.sheetgrid .lock{font-family:var(--sans-ui)}   /* 작업표 이름 칸의 자물쇠 */
+html:root .cs-recard>div:first-child>span:first-child{font-family:var(--sans-ui)}   /* 교체요청 카드의 머리 이름표(「리뷰캡처 교체요청」) — 사유·메모는 그 아래 줄이라 그대로 */
+html:root #rvNoticeList .uiic{font-family:var(--sans-ui)}   /* 리뷰어 공지 목록의 [고정] 표시 */

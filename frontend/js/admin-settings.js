@@ -825,7 +825,7 @@ function _renderReviewerNoticesAdmin(list) {
     const hidden = !n.active;
     return `<div style="border:1px solid ${hidden ? '#E5E7EB' : '#DDD6FE'};background:${hidden ? '#F9FAFB' : '#fff'};border-radius:9px;padding:10px 12px;margin-bottom:8px;opacity:${hidden ? '.6' : '1'}">
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-        ${n.pinned ? '<span style="font-size:.6875rem;background:#FEF3C7;color:#92400E;font-weight:600;padding:1px 5px;border-radius:5px">📌 고정</span>' : ''}
+        ${n.pinned ? '<span class="uiic" style="font-size:.6875rem;background:#FEF3C7;color:#92400E;font-weight:600;padding:1px 5px;border-radius:5px">📌 고정</span>' : ''}
         ${hidden ? '<span style="font-size:.6875rem;background:#F3F4F6;color:#6B7280;font-weight:600;padding:1px 5px;border-radius:5px">숨김</span>' : '<span style="font-size:.6875rem;background:#D1FAE5;color:#065F46;font-weight:600;padding:1px 5px;border-radius:5px">노출중</span>'}
         <span style="font-weight:600;color:var(--t1);font-size:.83rem;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(n.title || '(제목 없음)')}</span>
         <span style="font-size:.6875rem;color:#9CA3AF;flex-shrink:0">${d}</span>
