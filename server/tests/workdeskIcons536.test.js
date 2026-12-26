@@ -120,6 +120,7 @@ t('⑥ 사람이 쓴 글 칸 — 공통 틀 뒤에 읽고, html:root 로 시작�
   for (const need of ['input', 'textarea', 'select', '[contenteditable]', 'table.sheetgrid', '#csConvThread', '.cs-room-row', '.wdcsmini-messages', '.thbody', '#snList', '#rvNoticeList', '.ptitle', '.qdoc']) {
     assert.ok(sel.includes(need), '사람이 쓴 글 칸에서 빠짐: ' + need);
   }
+  assert.ok(!/:not\(\.linkrow input\)/.test(bare), '입력칸을 칸 묶음(.linkrow input)으로 빼지 않는다 — 같은 묶음의 다른 입력칸이 아이콘 글꼴을 물려받는다(#advLinkUrl 처럼 그 칸만 뺀다)');
   for (const m of rules.filter(x => !zone.includes(x))) assert.ok(/font-family:var\(--sans-ui\)/.test(m[2]), '칸이 아닌 규칙은 「다시 아이콘으로」뿐이다: ' + m[1].trim().slice(0, 40));
 });
 

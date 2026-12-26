@@ -13,8 +13,9 @@
    ════════════════════════════════════════════════════════════════════ */
 
 /* ── 1. 입력칸 — 사람이 치는 글자. 고르는 칸(select)은 펼친 목록을 브라우저가 그리므로 닫힌 모양도 그대로 둔다 ──
-   ★ 고정폭 글꼴을 직접 정한 입력칸(링크 주소 · 수동제출 원문)은 뺀다 — 그 칸은 원래 아이콘 글꼴이 없고, 여기서 덮으면 고정폭이 풀린다 */
-html:root :is(input,textarea,select,[contenteditable]:not([contenteditable="false"])):not(.linkrow input):not(.mo-in.raw){
+   ★ 고정폭 글꼴을 직접 정한 입력칸 두 개(광고주 링크 주소 #advLinkUrl · 수동제출 원문 .mo-in.raw)만 뺀다 — 그 칸은 원래 아이콘 글꼴이 없고, 여기서 덮으면 고정폭이 풀린다.
+     칸 묶음(.linkrow input)으로 빼지 말 것 — 같은 묶음의 다른 입력칸(알림 시험 전화번호)이 아이콘 글꼴을 물려받는다 */
+html:root :is(input,textarea,select,[contenteditable]:not([contenteditable="false"])):not(#advLinkUrl):not(.mo-in.raw){
   --sans:var(--sans-text);--mono:var(--mono-text);font-family:var(--sans-text) !important}
 
 /* ── 2. 사람이 쓴 글이 그려지는 칸 ── */
