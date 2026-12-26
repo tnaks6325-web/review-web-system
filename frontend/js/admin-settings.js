@@ -2597,7 +2597,7 @@ async function deleteStaffNotice(id) {
   /* 목차 라벨·아이콘 — 시안 B(design-admin-settings-wireframe.html ?v=B).
      ★ 키는 PANELS 와 같은 이름을 쓴다(둘이 갈리면 목차에 빈 칸이 생긴다). */
   var PANEL_NAV = {
-    homebanner: { ic: '🖼️', nm: '리뷰홈 배너광고' },
+    homebanner: { ic: '🖼', nm: '리뷰홈 배너광고' },
     nickname:  { ic: '👤', nm: '내 닉네임' },
     business:  { ic: '🏢', nm: '제공정보' },
     aisamples: { ic: '🤖', nm: 'AI 판별 예시' },

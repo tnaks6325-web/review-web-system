@@ -2935,7 +2935,7 @@ function _buildOptThumbLine(row, initial) {
   // 옵션 없는 작업 모드에서는 숨긴다(저장되지 않는다) — 모드 전환은 _applyProdModeUi 가 이어서 맞춘다
   if (typeof _prodMode === "function" && _prodMode() !== "opt") line.style.display = "none";
   line.innerHTML =
-    '<span style="white-space:nowrap">🖼️ 상품 사진</span>' +
+    '<span style="white-space:nowrap">🖼 상품 사진</span>' +
     '<img class="rf-opt-thumb-pv" alt="" style="width:28px;height:28px;object-fit:cover;border-radius:5px;border:1px solid #E5E7EB;display:none">' +
     '<input class="rform-input rf-opt-thumb" type="url" inputmode="url" maxlength="2048" ' +
       'placeholder="https://… 순차진행 때 이 상품이 모집 중이면 대표 사진으로 보여요(비우면 공고 사진)" ' +
@@ -3943,7 +3943,7 @@ function renderFeeSchedule() {
   const box = document.getElementById("rf_fee_check");
   if (box) {
     box.innerHTML = chk.map(c =>
-      '<div class="rf-fee-chk ' + c[0] + '">' + (c[0] === "ok" ? "✅" : c[0] === "warn" ? "⚠️" : "⛔") +
+      '<div class="rf-fee-chk ' + c[0] + '">' + (c[0] === "ok" ? "✅" : c[0] === "warn" ? "⚠" : "⛔") +
       "<span>" + c[1] + "</span></div>").join("");
   }
   return { dup, count: rows.length };
@@ -4567,7 +4567,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
     if (_sb) { _sb.disabled = false; _sb.classList.remove("busy", "done"); _sb.innerHTML = '<i class="fas fa-save"></i> 저장'; } }
 
   /* ★★ 연결 탭 드롭다운은 `_recruitTabList` 에 의존한다 — 호스트가 채워 주지 않는 진입점이
-     있으면 **시트 선택 자체가 불가능**하다(실측: 리뷰웹시스템[3버전] 모집공고 카드 [✏️ 수정]은
+     있으면 **시트 선택 자체가 불가능**하다(실측: 리뷰웹시스템[3버전] 모집공고 카드 [✏ 수정]은
      campaign-cards.js 가 openRecruitModal 을 직접 불러 목록이 통째로 비어 있었다 →
      gid 연결이 구조적으로 불가능했고, 자동점검만 "gid 가 필요해요"라고 했다).
      진입점마다 호스트를 고치면 **새 진입점이 생길 때 또 빠진다** → 모달이 자기 의존을 보장한다.
@@ -7158,7 +7158,7 @@ async function _loadCampControl(campId) {
 async function campManualConfirm(campId, appId, hasLate) {
   const msg = hasLate
     ? "이 신청을 수동 확정할까요?\n(만료 후 도착한 구매 제출이 있어요 — 카운터에 즉시 반영됩니다)"
-    : "⚠️ 연결된 구매 제출이 없는 신청이에요.\n실제 구매를 먼저 확인하셨나요? 확정하면 카운터·모집 잔여가 즉시 소진됩니다.";
+    : "⚠ 연결된 구매 제출이 없는 신청이에요.\n실제 구매를 먼저 확인하셨나요? 확정하면 카운터·모집 잔여가 즉시 소진됩니다.";
   if (!confirm(msg)) return;
   try {
     const res = await fetch(_campApi(`/${encodeURIComponent(campId)}/confirm`), {

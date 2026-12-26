@@ -1,0 +1,35 @@
+/* ════════════════════════════════════════════════════════════════════
+   직원 화면(리뷰웹시스템[3버전]) 아이콘 글꼴 — 사람이 쓴 글 칸 (결정 536)
+
+   그림 이모지를 단색 아이콘으로 그리는 글꼴('RwIcons')은 workdesk.html 의 --sans·--mono 맨 앞에 들어 있어
+   화면 전체에 걸린다. 이 파일은 그 글꼴을 **쓰지 않을 칸**만 적는다 — 사람이 직접 쓴 글이 들어가는 자리다.
+   거기서는 리뷰어·직원이 넣은 이모지가 쓴 그대로(색 이모지) 보여야 한다.
+
+   ★ 작동 방식: 그 칸에서 --sans·--mono 를 아이콘 글꼴 없는 값(--sans-text·--mono-text)으로 바꿔 건다.
+     칸 안쪽 요소가 var(--mono) 를 쓰든 inherit 를 쓰든 아이콘 글꼴이 빠진다.
+   ★ 새 화면에 사람이 쓴 글 칸(대화·메모·사유·공지 본문)을 만들면 여기에 그 칸을 더한다.
+     더하지 않으면 그 칸의 이모지 가운데 화면 아이콘과 같은 글자가 아이콘 모양으로 보인다(가드는 못 잡는다).
+   ★ 모든 규칙은 html:root 로 시작한다(공통 틀 css/workdesk-frame.css 와 같은 규율). 글꼴을 새로 정의하지 않는다.
+   ════════════════════════════════════════════════════════════════════ */
+
+/* ── 1. 입력칸 — 사람이 치는 글자. 고르는 칸(select)은 펼친 목록을 브라우저가 그리므로 닫힌 모양도 그대로 둔다 ──
+   ★ 고정폭 글꼴을 직접 정한 입력칸(링크 주소 · 수동제출 원문)은 뺀다 — 그 칸은 원래 아이콘 글꼴이 없고, 여기서 덮으면 고정폭이 풀린다 */
+html:root :is(input,textarea,select,[contenteditable]:not([contenteditable="false"])):not(.linkrow input):not(.mo-in.raw){
+  --sans:var(--sans-text);--mono:var(--mono-text);font-family:var(--sans-text) !important}
+
+/* ── 2. 사람이 쓴 글이 그려지는 칸 ── */
+html:root :is(
+  table.sheetgrid,                                   /* 작업표 — 리뷰어가 낸 값·직원 메모. 칸 폭도 이 글꼴로 잰다(_GRID_HEAD_FONT) */
+  #csConvThread,.cs-room-row,                        /* 1:1 문의 — 대화, 방 목록의 이름·마지막 말 */
+  .wdcsmini-messages,.wdcsmini-roomcopy,             /* 작업보드 옆 작은 문의창 */
+  .cs-recard,.rq2,.repopup-reason,                   /* 리뷰캡처 교체요청 — 리뷰어가 쓴 사유 */
+  .thbody,                                           /* 협업 댓글 */
+  .pmgrph,td.c-addr,                                 /* 이체 메모, 리뷰어 주소 */
+  #snList,.sn-body,#rvNoticeList,                    /* 직원 공지·리뷰어 공지 본문 */
+  .ptitle,                                           /* 모집공고 제목 */
+  #rf_preview_card,                                  /* 공고 창의 「리뷰어가 보는 실제 화면」 — 리뷰어 화면과 같은 모양이어야 한다 */
+  .qdoc                                              /* 견적서 문서 */
+){--sans:var(--sans-text);--mono:var(--mono-text);font-family:var(--sans-text) !important}
+
+/* ── 3. 위 칸 안에 있지만 화면이 그리는 표시 — 다시 아이콘으로 ── */
+html:root table.sheetgrid .lock{font-family:var(--sans-ui)}   /* 작업표 이름 칸의 자물쇠 */

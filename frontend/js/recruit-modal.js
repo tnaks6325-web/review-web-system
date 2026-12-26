@@ -86,7 +86,7 @@
               <button class="rchan-btn" data-group="channel" data-val="네이버" onclick="selectRfBtn('channel',this)">🟢 네이버</button>
               <button class="rchan-btn" data-group="channel" data-val="올리브영" onclick="selectRfBtn('channel',this)">🫒 올리브영</button>
               <button class="rchan-btn" data-group="channel" data-val="카카오메이커스" onclick="selectRfBtn('channel',this)">💛 카카오메이커스</button>
-              <button class="rchan-btn" data-group="channel" data-val="직접입력" onclick="selectRfBtn('channel',this)">✏️ 직접</button>
+              <button class="rchan-btn" data-group="channel" data-val="직접입력" onclick="selectRfBtn('channel',this)">✏ 직접</button>
             </div>
             <input id="rf_channel_custom" type="text" class="rform-input" placeholder="채널명 직접 입력" style="margin-top:6px;display:none" maxlength="30">
             <input id="rf_channel" type="hidden">

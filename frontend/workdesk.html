@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>리뷰웹시스템[3버전]</title>
+<!-- 결정 536 — 아이콘 글꼴. 화면 코드의 그림 이모지 글자는 그대로 두고 보이는 모양만 단색 아이콘으로 바꾼다.
+     미리 받아 둔다(첫 화면이 그려지기 전에 도착해야 이모지 → 아이콘으로 바뀌며 폭이 흔들리지 않는다). 못 받으면 종전 그림 이모지로 보인다. -->
+<link rel="preload" href="fonts/rw-icons.v1.woff2" as="font" type="font/woff2" crossorigin>
 <!-- 관리자 대시보드에서 가져온 공유 모듈(cs-inquiry.js 등)이 <i class="fas fa-*"> 아이콘을 쓴다.
      admin.html 과 **같은 CDN·같은 버전**을 쓰므로 두 화면의 아이콘이 어긋나지 않는다.
      못 불러와도 글자만 빠질 뿐 동작은 그대로(모듈은 아이콘에 기능을 걸지 않는다). -->
@@ -20,7 +23,7 @@
 <link rel="stylesheet" href="css/payment-c-style.css"/>
 <link rel="stylesheet" href="css/usage-dashboard.css?v=20261223-usage"/>
 <style>
-  /* ═══ 공용 토큰 — 파랑 하나(결정 463) + 중립 회색 한 벌 + 글자 3단계(--ink·--muted·--faint, 흰 바탕 대비 4.5 이상) · 결정 534 ═══ */
+  /* ═══ 공용 토큰 — 파랑 하나(결정 463) + 중립 회색 한 벌 + 글자 3단계(--ink·--muted·--faint, 흰 바탕 대비 4.5 이상) · 결정 535 ═══ */
   :root{
     --paper:#f5f5f7;--card:#ffffff;--card2:#f0f0f3;--ink:#1d1d1f;--muted:#515154;--faint:#6a6a6f;
     --line:rgba(0,0,0,.09);--line2:rgba(0,0,0,.16);--accent:#007aff;--accent-soft:#eaf3ff;--accent-deep:#0066cc;--accent-line:#cce4ff;   /* 결정 463: 맥 파랑(채움·선택 #007aff · 글자/진한 #0066cc) */
@@ -30,9 +33,21 @@
     --shadow-card:0 1px 2px rgba(0,0,0,.05);--shadow-float:0 8px 24px rgba(0,0,0,.10),0 1px 2px rgba(0,0,0,.06);
     --r-ctl:8px;--r-card:12px;--r-win:16px;   /* 모서리 3단계: 단추·입력 / 카드 / 창 */
     /* ★ 여기에 --t1·--t2·--t3·--p·--border 를 정의하지 말 것 — 설정 모듈(admin-settings.js _hostHasTheme)이 --t1 이 있으면 「호스트 테마 있음」으로 보고 자기 색 묶음(as-standalone)을 안 붙여, [저장] 단추 바탕(var(--p))이 투명해진다(결정 535) */
-    --mono:'SF Mono','JetBrains Mono',ui-monospace,monospace;
-    --sans:'Pretendard',-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans KR','Apple SD Gothic Neo',sans-serif;
+    /* 결정 536 — 글꼴 맨 앞의 'RwIcons' 가 그림 이모지를 단색 아이콘으로 그린다(아래 @font-face 의 unicode-range 에 든 글자만).
+       사람이 쓴 글이 들어가는 칸(입력칸·대화·메모·작업표)은 아이콘 글꼴이 없는 --sans-text·--mono-text 를 쓴다 — 칸 목록은 css/workdesk-icons.css */
+    --mono-text:'SF Mono','JetBrains Mono',ui-monospace,monospace;
+    --sans-text:'Pretendard',-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans KR','Apple SD Gothic Neo',sans-serif;
+    --sans-ui:'RwIcons',var(--sans-text);   /* 사람이 쓴 글 칸 안에서도 화면이 그리는 표시(자물쇠 등)는 이것으로 */
+    --mono:'RwIcons',var(--mono-text);
+    --sans:var(--sans-ui);
   }
+  /* ★ unicode-range = 글꼴에 든 글자 가운데 직원 화면이 싣는 파일(workdesk.html + 그 js·css)이 실제로 쓰는 것만(가드 workdeskIcons536 이 다시 세어 맞춘다).
+       넓히지 말 것 — 범위에 든 이모지는 사람이 이름·제목에 넣은 것도 아이콘 모양으로 보인다. 빨강·초록 점처럼 색이 뜻인 것과 장식 이모지는 글꼴에 없다(fonts/rw-icons.map.json keepColor).
+     ★ 굵기 100~900·기울임 두 벌로 선언한다 — 굵은 글자·기울인 글자 안에서 아이콘을 브라우저가 억지로 굵게·비스듬하게 만들지 않게. */
+  @font-face{font-family:'RwIcons';src:url('fonts/rw-icons.v1.woff2') format('woff2');font-display:block;font-weight:100 900;font-style:normal;
+    unicode-range:U+2139,U+23F0,U+23F1,U+23F3,U+23F8,U+23F9,U+2611,U+267B,U+2696,U+2699,U+26A0,U+26A1,U+26D4,U+2705,U+270B,U+270D,U+270F,U+2753,U+2754,U+2B07,U+2B50,U+1F310,U+1F39B,U+1F3A7,U+1F3AF,U+1F3C1,U+1F3E0,U+1F3E2,U+1F3E6,U+1F3EA,U+1F3F7,U+1F41E,U+1F441,U+1F464,U+1F465,U+1F4AC,U+1F4B0,U+1F4B3,U+1F4B8,U+1F4C1,U+1F4C4,U+1F4C5,U+1F4C8,U+1F4CA,U+1F4CB,U+1F4CC,U+1F4CD,U+1F4CE,U+1F4D6,U+1F4DA,U+1F4DC,U+1F4DD,U+1F4E1,U+1F4E2,U+1F4E3,U+1F4E5,U+1F4E6,U+1F4E8,U+1F4F1,U+1F4F5,U+1F4F7,U+1F4F8,U+1F500,U+1F501,U+1F504,U+1F50D,U+1F50E,U+1F512,U+1F513,U+1F514,U+1F517,U+1F525,U+1F527,U+1F551,U+1F558,U+1F5A8,U+1F5BC,U+1F5C2,U+1F5D1,U+1F5D2,U+1F69A,U+1F6A8,U+1F6A9,U+1F6AB,U+1F6CD,U+1F6D2,U+1F6E1,U+1F916,U+1F9E0,U+1F9E9,U+1F9EA,U+1F9ED,U+1F9F9,U+1F9FE}
+  @font-face{font-family:'RwIcons';src:url('fonts/rw-icons.v1.woff2') format('woff2');font-display:block;font-weight:100 900;font-style:italic;
+    unicode-range:U+2139,U+23F0,U+23F1,U+23F3,U+23F8,U+23F9,U+2611,U+267B,U+2696,U+2699,U+26A0,U+26A1,U+26D4,U+2705,U+270B,U+270D,U+270F,U+2753,U+2754,U+2B07,U+2B50,U+1F310,U+1F39B,U+1F3A7,U+1F3AF,U+1F3C1,U+1F3E0,U+1F3E2,U+1F3E6,U+1F3EA,U+1F3F7,U+1F41E,U+1F441,U+1F464,U+1F465,U+1F4AC,U+1F4B0,U+1F4B3,U+1F4B8,U+1F4C1,U+1F4C4,U+1F4C5,U+1F4C8,U+1F4CA,U+1F4CB,U+1F4CC,U+1F4CD,U+1F4CE,U+1F4D6,U+1F4DA,U+1F4DC,U+1F4DD,U+1F4E1,U+1F4E2,U+1F4E3,U+1F4E5,U+1F4E6,U+1F4E8,U+1F4F1,U+1F4F5,U+1F4F7,U+1F4F8,U+1F500,U+1F501,U+1F504,U+1F50D,U+1F50E,U+1F512,U+1F513,U+1F514,U+1F517,U+1F525,U+1F527,U+1F551,U+1F558,U+1F5A8,U+1F5BC,U+1F5C2,U+1F5D1,U+1F5D2,U+1F69A,U+1F6A8,U+1F6A9,U+1F6AB,U+1F6CD,U+1F6D2,U+1F6E1,U+1F916,U+1F9E0,U+1F9E9,U+1F9EA,U+1F9ED,U+1F9F9,U+1F9FE}
   *{box-sizing:border-box}
   body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
   .top{display:flex;align-items:center;gap:12px;padding:10px 18px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;flex-wrap:wrap}
@@ -3391,7 +3406,8 @@ table.wbl-t td.nc .rest.on{position:static;transform:none;opacity:1;margin:0 0 0
 
 </style>
 <link rel="stylesheet" href="css/account-block.css?v=20261223-acct"><!-- 결정 523 — 본문 스타일 뒤에 읽는다(순서 바꾸지 말 것) -->
-<link rel="stylesheet" href="css/workdesk-frame.css?v=20261225-frame"><!-- 결정 534 — 직원 화면 공통 틀. 본문 스타일·account-block 뒤에 읽는다 -->
+<link rel="stylesheet" href="css/workdesk-frame.css?v=20261225-frame"><!-- 결정 535 — 직원 화면 공통 틀. 본문 스타일·account-block 뒤에 읽는다 -->
+<link rel="stylesheet" href="css/workdesk-icons.css?v=20261226-icons"><!-- 결정 536 — 아이콘 글꼴을 쓰지 않는 칸(사람이 쓴 글). 공통 틀 뒤에 읽는다 -->
 </head>
 <body>
 <div id="app"></div>
@@ -4587,7 +4603,7 @@ function _renderAdvSidebar(){
   const nav=`<div class="awitem${!cur&&view==='dash'?' on':''}" onclick="advHome('dash')"><span class="ava">📊</span><span class="nm">대시보드<i>전체 현황</i></span></div>`
     +`<div class="awitem${!cur&&view==='list'?' on':''}" onclick="advHome('list')"><span class="ava">📋</span><span class="nm">전체 작업<i>목록 표${totalN?' · '+totalN+'건':''}${qn?' · 검색 중':''}</i></span></div>`
     // 094: 브랜드 관리 — 대행사(광고주 본세션) 전용. 브랜드 링크 세션에는 메뉴 자체가 없다(열람 전용).
-    +(STATE.brandId?'':`<div class="awitem${!cur&&view==='brands'?' on':''}" onclick="advHome('brands')"><span class="ava">🏷️</span><span class="nm">브랜드 관리<i>${brandsN?brandsN+'개 브랜드':'브랜드사별 분류·공유'}</i></span></div>`);
+    +(STATE.brandId?'':`<div class="awitem${!cur&&view==='brands'?' on':''}" onclick="advHome('brands')"><span class="ava">🏷</span><span class="nm">브랜드 관리<i>${brandsN?brandsN+'개 브랜드':'브랜드사별 분류·공유'}</i></span></div>`);
   if(!items.length){
     host.innerHTML=nav+`<div class="awdiv"></div><div class="empty" style="padding:10px">${qn?'검색과 일치하는 작업이 없습니다.':(STATE.advWork&&STATE.advWork.failed?'작업 목록을 불러오지 못했습니다.':'진행 중인 작업이 없습니다.')}</div>`;
     return;
@@ -5074,7 +5090,7 @@ function _favLSKey(){ return 'wd_favs_v2_'+_favUser(); }
 function _favLoad(){ try{ return new Set(JSON.parse(localStorage.getItem(_favLSKey())||'[]')); }catch(_){ return new Set(); } }
 function _favSaveLocal(){ try{ localStorage.setItem(_favLSKey(), JSON.stringify([...(STATE.favs||[])])); }catch(_){ } }
 /* ══ 작업의 표시 이름 — 단일 출처 ══════════════════════════════════════════
-   작업명(`tab_configs.display_name`, 작업보드 헤더 옆 ✏️ 로 편집하는 그 값)이 있으면 그것,
+   작업명(`tab_configs.display_name`, 작업보드 헤더 옆 ✏ 로 편집하는 그 값)이 있으면 그것,
    없으면 탭 이름. 종전에는 목록 API 가 작업명을 안 실어 보내 **작업바·검색·홈 목록·업체관리·
    광고주 화면이 전부 탭 이름**이었고, 작업보드 헤더만 작업명이라 같은 작업이 두 이름으로 보였다
    (실측: 목록 「맛고」 ↔ 헤더 「0720수진코리아고양이캔」).
@@ -7076,7 +7092,7 @@ function _finSwitchHtml(all){
 function _finFilterNoteHtml(all,filt){
   if(filt!=='today') return '';
   const n=all.filter(t=>!isFinished(t)&&!(Array.isArray(t.campaigns)&&t.campaigns.length)).length;
-  return n?`<div class="wbl-note" style="border-top:1px dashed var(--line)">ℹ️ 모집공고가 없는 작업 ${n}건은 [금일 진행] 필터에 표시되지 않습니다(모집 상태를 판정할 공고가 없음).</div>`:'';
+  return n?`<div class="wbl-note" style="border-top:1px dashed var(--line)">ℹ 모집공고가 없는 작업 ${n}건은 [금일 진행] 필터에 표시되지 않습니다(모집 상태를 판정할 공고가 없음).</div>`:'';
 }
 /* ── [저장폴더] 3버튼 [구매][리뷰][현영] — 홈 작업목록 · 업체관리 연결탭 · 작업보드 상단 **공용** ──
    ★★ 렌더러·열기 동작은 한 벌이다(사본 금지) — 세 화면에 사본을 두면 한쪽만 URL 검증(_folUrlOk)이
@@ -10733,7 +10749,7 @@ function buildGrid(wd){
       <button class="btn xs" type="button" onclick="openGridWidthSettings()" title="헤더 경계를 드래그하거나 컬럼별 픽셀 값을 지정합니다">↔ 열 너비</button>
       <button class="btn xs" onclick="openGHidMenu(event)">숨긴 열${nHid?` <b style="color:var(--accent-deep)">${nHid}</b>`:' 0'}</button>
       ${hasFilt?`<button class="btn xs" style="color:var(--warn);border-color:color-mix(in srgb,var(--warn) 35%,var(--line))" onclick="clearGFilters()">필터 초기화 ✕</button>`:''}
-      ${(!STATE.canEdit&&_canEditCells())?`<span class="gsmsg" title="다른 칸은 열람 전용입니다">택배송장 칸은 입력할 수 있습니다 — 셀 우클릭 → ✏️ 이 셀 편집</span>`:''}
+      ${(!STATE.canEdit&&_canEditCells())?`<span class="gsmsg" title="다른 칸은 열람 전용입니다">택배송장 칸은 입력할 수 있습니다 — 셀 우클릭 → ✏ 이 셀 편집</span>`:''}
       ${_isAdvPayout()?`<span class="gsmsg show advpay" title="은행·계좌번호·예금주는 참여한 모든 줄에 늘 보입니다(리뷰 등록·입금 여부와 상관없이). 입금일은 리뷰 제출이 끝난 줄에 기록할 수 있습니다.">💰 업체 직접 입금 작업 — 입금 후 입금 칸 우클릭 → 입금일 기록${wd.advertiserPayout.accountsUnavailable?' · ⚠ 계좌를 불러오지 못했습니다(새로고침)':''}</span>`:''}
       ${STATE.canEdit?`<button class="btn xs" onclick="addCustomColumnPrompt()">＋ 열 추가</button><span id="emoBtnBox">${_emoBtnHtml()}</span>`:''}
       ${_folBarHtml()}
@@ -12196,7 +12212,7 @@ function _openCellMenu(x,y,td){
           ? row('💰',_isAdvPayout()?'입금일 기록':'입금수정',"openDepositEdit()",!!payBlockReason,false,
                 payBlockReason||(_isAdvPayout()?'입금한 날짜를 달력에서 고릅니다 — 리뷰어 화면에 입금 날짜가 표시됩니다'
                   :'달력에서 입금일을 고르거나 비웁니다 — 리뷰어 페이백 표시·입금관리 대상이 함께 바뀝니다'))
-          : (one?row(isDateCol?'📅':'✏️', isDateCol?'날짜 선택':'이 셀 편집',"_menuEditCell()",!editable,false,editable?'':_cellLockReason(td,selectedRow)):'')))
+          : (one?row(isDateCol?'📅':'✏', isDateCol?'날짜 선택':'이 셀 편집',"_menuEditCell()",!editable,false,editable?'':_cellLockReason(td,selectedRow)):'')))
     + (isReviewCell ? row('⏹','미작성 종결','_menuCloseReview()',resolutionBlocked||!!(selectedRow&&selectedRow.reviewResolution),false,
         '미작성으로 종결합니다. 제출완료로 세지 않으며 추가 제출·독촉·지급대상에서 제외합니다')
       + row('🗑','주문 취소','_menuCancelReviewOrder()',resolutionBlocked,true,
@@ -14305,7 +14321,7 @@ async function renderCampaignsView(){
      건수는 목록이 도착하면 그 훅이 다시 채운다. */
   _rcRenderHead(null);
   /* 연결 탭 드롭다운 재료 — 관리자 대시보드는 모집공고 탭 진입 시 목록과 **함께** 채운다
-     (index-app.js switchAdminTab). 여기만 빠져 있어 카드 [✏️ 수정]으로 연 모달의
+     (index-app.js switchAdminTab). 여기만 빠져 있어 카드 [✏ 수정]으로 연 모달의
      시트 선택이 통째로 비어 있었다. 모달도 스스로 보장하지만(index-recruit), 뷰 진입 때
      미리 최신화해 두면 첫 클릭이 기다리지 않는다. 목록 로드를 막지 않게 await 없이. */
   try{ if(typeof loadRecruitTabOptions==='function') loadRecruitTabOptions(); }catch(_){ }
@@ -18234,7 +18250,7 @@ const WORK_GUIDES = [
     desc:'채널별(쿠팡·네이버·올리브영·카카오메이커스) 발행방법 이미지를 설정에 올리는 방법',
     file:'현금영수증_발행방법_이미지_등록_안내.html', tag:'설정' },
 
-  { cat:'문제 해결', icon:'⚠️', title:'리뷰비 칸 누락 → 참여하기가 안 될 때',
+  { cat:'문제 해결', icon:'⚠', title:'리뷰비 칸 누락 → 참여하기가 안 될 때',
     desc:'리뷰어가 [참여하기]를 눌러도 안 되는 증상의 원인과 조치 순서',
     file:'리뷰비칸_누락_참여불가_조치_유저플로우.html', tag:'장애' },
   { cat:'문제 해결', icon:'🏷', title:'옵션칸에 상품명이 적히는 문제',
@@ -18326,7 +18342,7 @@ function _hmMenus(){
     {v:'logs',      ic:'🧾', nm:'로그',         ds:'비정상 · 오류',      bd:'hmLgBadge'},
     {v:'reviewers', ic:'👥', nm:'등록리뷰어DB', ds:'전사 리뷰어 조회'},
     {v:'guides',    ic:'📚', nm:'업무가이드',   ds:'직원 안내서'},
-    {v:'settings',  ic:'⚙️', nm:'설정',         ds:'닉네임 · 이미지 · 열'},
+    {v:'settings',  ic:'⚙', nm:'설정',         ds:'닉네임 · 이미지 · 열'},
   ];
 }
 function renderHomeView(){
@@ -21378,7 +21394,7 @@ const SYS_SRC_LABELS = { server:'서버', external_api:'외부 API', db:'DB', cl
 const SYS_AGENTS = [
   { nm:'오류검증', ic:'🧪', ds:'수정 필요성 점검' }, { nm:'레드팀', ic:'🐞', ds:'오류 상황 제시' },
   { nm:'블루팀', ic:'🛡', ds:'방어 코드 제시' },     { nm:'감독관', ic:'⚖', ds:'최적안 검토' },
-  { nm:'예방가드', ic:'✋', ds:'새 오류 예방 점검' }, { nm:'결정자', ic:'⚖️', ds:'구현 판단' },
+  { nm:'예방가드', ic:'✋', ds:'새 오류 예방 점검' }, { nm:'결정자', ic:'⚖', ds:'구현 판단' },
 ];
 /** 목록 응답 → 미해결 '치명' 건수(뱃지용). 요약도 제외 규칙이 적용된 값이라 표와 어긋나지 않는다. */
 function _sysCritical(r){ try{ return (r&&r.summary&&r.summary.bySeverity&&r.summary.bySeverity.critical)|0; }catch(_){ return 0; } }
@@ -21586,7 +21602,7 @@ function _sysAnalysisHtml(d){
       _sysP(bt.exception_handling,'방어')+_sysP(bt.guard,'가드')+_sysUl(bt.steps))
     +_sysSec('⚖ 감독관 — 가장 좁은 수정','#6D28D9', _sysP(sv.narrowest_fix,'수정 범위')+_sysP(sv.note,'비고'))
     +_sysSec('✋ 예방가드 — 새로 생길 위험','var(--warn)', _sysP(pg.new_risks,'새 위험')+_sysUl(pg.checks))
-    +_sysSec('⚖️ 결정자 — 구현 판단','var(--ink)',
+    +_sysSec('⚖ 결정자 — 구현 판단','var(--ink)',
       (dv?`<p><b>판정</b> ${esc(SYS_DECIDER_LABELS[dv]||dv)}</p>`:'')+_sysP(dc.reason,'사유'))
     +(allowed
       ? `<div class="errgate ok">🔓 이행 요청 복사 가능 (모든 게이트 통과)</div>`
