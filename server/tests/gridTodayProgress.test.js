@@ -234,8 +234,8 @@ const CNT = (id, o) => Object.assign({
   t('필드 자체가 없으면 아무것도 그리지 않는다(광고주·구버전 백엔드)', tp(undefined) === '' && tp(null) === '');
 
   let h = tp(undefined, { filled: 800, completionCap: 800 });
-  t('★ 총 모집 완료는 날짜 없이 "총 모집인원 800/800 달성!"으로 표기',
-    /class="tprog totaldone"/.test(h) && /총 모집인원/.test(h) && /800/.test(h) && /\/800/.test(h) && /달성!/.test(h) && !/8\/10/.test(h), h);
+  t('★ 총 모집 완료는 날짜 없이 "총 모집인원 800/800 달성"으로 표기(느낌표 없음 — 결정 537)',
+    /class="tprog totaldone"/.test(h) && /총 모집인원/.test(h) && /800/.test(h) && /\/800/.test(h) && /✓ 달성</.test(h) && !/달성!/.test(h) && !/8\/10/.test(h), h);
   h = tp({ ok: true, dateStr: TODAY, quota: 20, done: 21 }, { filled: 801, completionCap: 800 });
   t('★ 총건수 초과 데이터는 완료로 덮지 않고 기존 초과 표기를 유지', /class="tprog over"/.test(h) && !/totaldone/.test(h), h);
 

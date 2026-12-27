@@ -60,7 +60,7 @@ async function loadCsRooms() {
   if (!wrap) return;
   const generation = ++_csRoomLoadGeneration;
   const pageSize = 100;
-  wrap.innerHTML = '<div style="padding:30px;text-align:center;color:#9CA3AF;font-size:.85rem"><i class="fas fa-circle-notch fa-spin"></i> 불러오는 중...</div>';
+  wrap.innerHTML = '<div style="padding:30px;text-align:center;color:#6a6a6f;font-size:.85rem"><i class="fas fa-circle-notch fa-spin"></i> 불러오는 중...</div>';
   try {
     // 첫 페이지는 즉시 표시하고, 오래된 방은 배경 페이지로 이어 받아 첫 진입을 막지 않는다.
     const data = await gasGet({ action: "csAdminThreads", status: "all", q: "", limit: pageSize, offset: 0 });
@@ -70,7 +70,7 @@ async function loadCsRooms() {
     csUpdateBadge(data.totalUnread || 0);
     if (data.hasMore) void _csLoadRemainingRooms(generation, pageSize, _csRooms.length);
   } catch (err) {
-    wrap.innerHTML = `<div style="padding:30px;text-align:center;color:#EF4444;font-size:.85rem">${escHtml(_csFail("불러오지 못했습니다", err))}</div>`;
+    wrap.innerHTML = `<div style="padding:30px;text-align:center;color:#c9302c;font-size:.85rem">${escHtml(_csFail("불러오지 못했습니다", err))}</div>`;
   }
 }
 
@@ -162,7 +162,7 @@ function _renderCsRooms(list) {
   if (!wrap) return;
   if (!list.length) {
     const emptyText = _csRoomSearchQuery.trim() ? '검색 결과가 없습니다.' : '문의가 없습니다.';
-    wrap.innerHTML = `<div style="padding:40px;text-align:center;color:#9CA3AF;font-size:.85rem"><i class="fas fa-comment-slash" style="font-size:1.6rem;display:block;margin-bottom:8px;opacity:.5"></i>${emptyText}</div>`;
+    wrap.innerHTML = `<div style="padding:40px;text-align:center;color:#6a6a6f;font-size:.85rem"><i class="fas fa-comment-slash" style="font-size:1.6rem;display:block;margin-bottom:8px;opacity:.5"></i>${emptyText}</div>`;
     return;
   }
   // ★ 캠페인별 그룹핑 — 캠페인(작업) 아래에 문의를 보낸 리뷰어들이 나열된다.
@@ -205,14 +205,14 @@ function _renderCsRooms(list) {
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;gap:5px">
             <span style="font-weight:600;color:var(--t1,#0F172A);font-size:.8rem">${escHtml(r.reviewerName || '-')}</span>
-            <span style="color:#94a3b8;font-size:.6875rem;font-family:monospace">${escHtml((typeof fmtPhone==='function'?fmtPhone(r.reviewerPhone8 || ''):r.reviewerPhone8 || ''))}</span>
+            <span style="color:#6a6a6f;font-size:.6875rem;font-family:monospace">${escHtml((typeof fmtPhone==='function'?fmtPhone(r.reviewerPhone8 || ''):r.reviewerPhone8 || ''))}</span>
             ${closedChip}
             ${r.adminMemo ? '<i class="fas fa-lock" title="관리자 메모 있음" style="color:#D97706;font-size:.6875rem"></i>' : ''}
           </div>
-          <div style="color:var(--t3,#94A3B8);font-size:.7rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(r.lastMessagePreview || '')}</div>
+          <div style="color:var(--t3,#6a6a6f);font-size:.7rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(r.lastMessagePreview || '')}</div>
         </div>
         <div style="text-align:right;flex-shrink:0">
-          <div style="color:#B6BECB;font-size:.6875rem">${_csTimeAgo(r.lastMessageAt)}</div>
+          <div style="color:#6a6a6f;font-size:.6875rem">${_csTimeAgo(r.lastMessageAt)}</div>
           ${r.adminUnread > 0 ? `<span style="display:inline-block;margin-top:2px;background:#EF4444;color:#fff;font-size:.6875rem;font-weight:700;padding:1px 6px;border-radius:9px">${r.adminUnread}</span>` : ''}
         </div>
       </div>`;
@@ -245,8 +245,8 @@ async function csOpenConversation(threadId, reviewerName, reviewerPhone8) {
       <button type="button" class="cs-back" onclick="event.stopPropagation();csBackToList()" aria-label="문의 목록으로 돌아가기">‹ 목록</button>
       <i class="fas fa-comments" style="color:var(--p,#007aff)"></i>
       <div style="flex:1;min-width:0">
-        <div style="font-weight:600;font-size:.9rem;color:var(--t1,#0F172A)">${escHtml(reviewerName)} <span style="color:#94a3b8;font-weight:400;font-size:.76rem;font-family:monospace">${escHtml((typeof fmtPhone==='function'?fmtPhone(reviewerPhone8):reviewerPhone8))}</span></div>
-        <div id="csConvCampaign" style="font-size:.74rem;color:var(--t3,#94A3B8)">불러오는 중...</div>
+        <div style="font-weight:600;font-size:.9rem;color:var(--t1,#0F172A)">${escHtml(reviewerName)} <span style="color:#6a6a6f;font-weight:400;font-size:.76rem;font-family:monospace">${escHtml((typeof fmtPhone==='function'?fmtPhone(reviewerPhone8):reviewerPhone8))}</span></div>
+        <div id="csConvCampaign" style="font-size:.74rem;color:var(--t3,#6a6a6f)">불러오는 중...</div>
       </div>
       <span class="cs-conv-hint">주문정보 접기/펼치기</span>
       <span id="csCtxChev" class="cs-conv-chev"${_csCtxFolded() ? ' data-fold="1"' : ''}>∨</span>
@@ -254,16 +254,16 @@ async function csOpenConversation(threadId, reviewerName, reviewerPhone8) {
     </div>
     <!-- ★ 미리 보는 정보: 이 캠페인에서 그 리뷰어의 주문정보 + 참여이력 -->
     <div id="csCtxWrap" style="display:${_csCtxFolded() ? 'none' : 'flex'};gap:10px;padding:11px 15px;background:#fbfcfe;border-bottom:1px solid #eef2f7">
-      <div style="flex:1;color:#9CA3AF;font-size:.78rem"><i class="fas fa-circle-notch fa-spin"></i> 주문정보 불러오는 중...</div>
+      <div style="flex:1;color:#6a6a6f;font-size:.78rem"><i class="fas fa-circle-notch fa-spin"></i> 주문정보 불러오는 중...</div>
     </div>
     <div class="cs-conv-body" style="display:flex;flex:1;min-height:0">
       <div id="csConvThread" style="flex:1;overflow-y:auto;padding:14px;background:#f9fafb;display:flex;flex-direction:column;gap:8px">
-        <div style="text-align:center;color:#9CA3AF;font-size:.82rem"><i class="fas fa-circle-notch fa-spin"></i></div>
+        <div style="text-align:center;color:#6a6a6f;font-size:.82rem"><i class="fas fa-circle-notch fa-spin"></i></div>
       </div>
       <div class="cs-conv-memo" style="width:210px;flex-shrink:0;border-left:1px solid #eef2f7;padding:12px;display:flex;flex-direction:column;background:#fffdf5">
         <div style="font-size:.74rem;font-weight:600;color:#92400E;margin-bottom:6px"><i class="fas fa-lock"></i> 관리자 메모<div style="font-weight:400;font-size:.6875rem;color:#b45309">리뷰어 비공개·영구저장</div></div>
         <textarea id="csMemoText" placeholder="이 리뷰어에 대한 메모..." style="flex:1;min-height:140px;resize:none;border:1px solid #FDE68A;border-radius:8px;padding:8px;font-size:.78rem;font-family:inherit;outline:none;background:#fff"></textarea>
-        <button onclick="csSaveMemo('${(reviewerPhone8||'').replace(/'/g,"\\'")}')" style="margin-top:8px;padding:6px;background:#F59E0B;color:#fff;border:none;border-radius:8px;font-size:.76rem;font-weight:600;cursor:pointer">메모 저장</button>
+        <button onclick="csSaveMemo('${(reviewerPhone8||'').replace(/'/g,"\\'")}')" style="margin-top:8px;padding:6px;background:#fff;color:#9a5b00;border:1px solid #eccfa0;border-radius:8px;font-size:.76rem;font-weight:600;cursor:pointer">메모 저장</button>
       </div>
     </div>
     <div id="csAttachBar" style="display:none;padding:8px 12px 0;gap:6px;flex-wrap:wrap"></div>
@@ -408,13 +408,13 @@ async function csLoadOrderContext(threadId) {
     }
   } catch (err) {
     if (_csActiveThreadId !== threadId) return;
-    wrap.innerHTML = `<div style="flex:1;color:#9CA3AF;font-size:.76rem">${escHtml(_csFail("주문정보를 불러오지 못했습니다", err))}</div>`;
+    wrap.innerHTML = `<div style="flex:1;color:#6a6a6f;font-size:.76rem">${escHtml(_csFail("주문정보를 불러오지 못했습니다", err))}</div>`;
   }
 }
 
 function _csCtxHtml(d) {
   const o = d.order, s = d.sheet, h = d.history || {};
-  const kv = (k, v) => `<div style="color:#94A3B8">${k}</div><div style="color:#334155;font-weight:600;word-break:break-all">${escHtml(v || '-')}</div>`;
+  const kv = (k, v) => `<div style="color:#6a6a6f">${k}</div><div style="color:#334155;font-weight:600;word-break:break-all">${escHtml(v || '-')}</div>`;
   const chip = (t, c) => {
     const col = { g:['#D1FAE5','#065F46'], y:['#FEF3C7','#92400E'], r:['#FEE2E2','#991B1B'], b:['#E0EDFF','#0066cc'] }[c] || ['#F3F4F6','#6B7280'];
     return `<span style="font-size:.6875rem;font-weight:600;padding:2px 7px;border-radius:6px;background:${col[0]};color:${col[1]}">${escHtml(t)}</span>`;
@@ -424,7 +424,7 @@ function _csCtxHtml(d) {
   if (!o && !s) {
     orderCard = `<div style="flex:1;min-width:0;background:#fff;border:1px solid #E7EBF2;border-radius:10px;padding:10px 12px">
       <div style="font-size:.72rem;font-weight:700;color:#1E3A8A;margin-bottom:5px">🧾 이 캠페인의 주문정보</div>
-      <div style="font-size:.76rem;color:#9CA3AF">이 캠페인에서 제출된 구매양식이 없습니다.<br>(일반 문의이거나 아직 주문 전)</div>
+      <div style="font-size:.76rem;color:#6a6a6f">이 캠페인에서 제출된 구매양식이 없습니다.<br>(일반 문의이거나 아직 주문 전)</div>
     </div>`;
   } else {
     const chips = [];
@@ -436,7 +436,7 @@ function _csCtxHtml(d) {
     if (o && o.captureFileId) chips.push(chip('캡처 첨부','g'));
     const rowTxt = (o && o.sheetRow) ? `시트 ${o.sheetRow}행` : (s && s.rowIndex ? `시트 ${s.rowIndex}행` : '');
     orderCard = `<div style="flex:1;min-width:0;background:#fff;border:1px solid #E7EBF2;border-radius:10px;padding:10px 12px">
-      <div style="font-size:.72rem;font-weight:700;color:#1E3A8A;margin-bottom:7px">🧾 이 캠페인의 주문정보 ${rowTxt ? `<span style="font-weight:400;color:#94A3B8">· ${escHtml(rowTxt)}</span>` : ''}</div>
+      <div style="font-size:.72rem;font-weight:700;color:#1E3A8A;margin-bottom:7px">🧾 이 캠페인의 주문정보 ${rowTxt ? `<span style="font-weight:400;color:#6a6a6f">· ${escHtml(rowTxt)}</span>` : ''}</div>
       <div style="display:grid;grid-template-columns:66px 1fr;gap:3px 8px;font-size:.74rem">
         ${o ? kv('주문번호', o.orderNum) : ''}
         ${o ? kv('주문자', o.orderer) : ''}
@@ -453,7 +453,7 @@ function _csCtxHtml(d) {
   }
   // 참여이력 카드
   const histCard = `<div style="width:250px;flex-shrink:0;background:#fff;border:1px solid #E7EBF2;border-radius:10px;padding:10px 12px">
-    <div style="font-size:.72rem;font-weight:700;color:#1E3A8A;margin-bottom:7px">📋 참여 이력 <span style="font-weight:400;color:#94A3B8">· 총 ${h.total || 0}건</span></div>
+    <div style="font-size:.72rem;font-weight:700;color:#1E3A8A;margin-bottom:7px">📋 참여 이력 <span style="font-weight:400;color:#6a6a6f">· 총 ${h.total || 0}건</span></div>
     <div style="display:grid;grid-template-columns:70px 1fr;gap:3px 8px;font-size:.74rem">
       ${kv('이 캠페인', (h.campaignJoins || 0) + '회 참여' + ((s && s.round) ? ` (${s.round})` : ''))}
       ${kv('누적 제출', `${h.submitted || 0}건 / ${h.total || 0}건`)}
@@ -523,7 +523,7 @@ async function csReloadConversation(threadId) {
     const t = data.thread || {};
     const camp = document.getElementById("csConvCampaign");
     if (camp) {
-      const sheet = t.companyLabel ? ` <span style="color:#9CA3AF">· 시트: ${escHtml(t.companyLabel)}</span>` : '';
+      const sheet = t.companyLabel ? ` <span style="color:#6a6a6f">· 시트: ${escHtml(t.companyLabel)}</span>` : '';
       const label = escHtml(t.campaignLabel || '문의');
       // ★ 작업이 지정된 문의만 링크 — 일반 문의(campaign_key 빈 값)는 갈 곳이 없어 종전대로 글자로 둔다.
       const go = _csGoParseKey(t.campaignKey);
@@ -550,7 +550,7 @@ async function csReloadConversation(threadId) {
     csRefreshBadge();
   } catch (err) {
     const thread = document.getElementById("csConvThread");
-    if (thread) thread.innerHTML = `<div style="text-align:center;color:#EF4444;font-size:.82rem">${escHtml(_csFail("불러오지 못했습니다", err))}</div>`;
+    if (thread) thread.innerHTML = `<div style="text-align:center;color:#c9302c;font-size:.82rem">${escHtml(_csFail("불러오지 못했습니다", err))}</div>`;
   }
 }
 
@@ -576,7 +576,7 @@ function _csRenderMessages(messages) {
   const box = document.getElementById("csConvThread");
   if (!box) return;
   if (!messages.length) {
-    box.innerHTML = '<div style="text-align:center;color:#9CA3AF;font-size:.82rem;margin-top:20px">아직 메시지가 없습니다.</div>';
+    box.innerHTML = '<div style="text-align:center;color:#6a6a6f;font-size:.82rem;margin-top:20px">아직 메시지가 없습니다.</div>';
     return;
   }
   box.innerHTML = messages.map(m => {
@@ -590,10 +590,10 @@ function _csRenderMessages(messages) {
     if (m.msgType === 'inspect_result' && window.CsReviewEditCard && window.CsReviewEditCard.inspectHtml) {
       const ts1 = m.createdAt ? new Date(m.createdAt).toLocaleString("ko-KR", { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' }) : "";
       return `<div style="display:flex;flex-direction:column;align-items:flex-end">
-        <div style="font-size:.6875rem;color:#9CA3AF;margin-bottom:2px">${escHtml(m.senderName || '관리자')}</div>
+        <div style="font-size:.6875rem;color:#6a6a6f;margin-bottom:2px">${escHtml(m.senderName || '관리자')}</div>
         <div style="max-width:86%;background:#EFF6FF;border-radius:14px 4px 14px 14px;padding:10px 12px;font-size:.85rem;line-height:1.55;white-space:pre-wrap">${escHtml(m.content || '')}
           ${window.CsReviewEditCard.inspectHtml(m.meta || {})}</div>
-        <div style="font-size:.6875rem;color:#cbd5e1;margin-top:2px">${ts1}</div>
+        <div style="font-size:.6875rem;color:#6a6a6f;margin-top:2px">${ts1}</div>
       </div>`;
     }
     // 리뷰캡처 교체요청은 **카드**로 — 기존↔변경 이미지와 승인/반려를 대화 안에서 바로.
@@ -608,16 +608,16 @@ function _csRenderMessages(messages) {
       });
       const ts0 = m.createdAt ? new Date(m.createdAt).toLocaleString("ko-KR", { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' }) : "";
       return `<div style="display:flex;flex-direction:column;align-items:flex-start">
-        <div style="font-size:.6875rem;color:#9CA3AF;margin-bottom:2px">${escHtml(m.senderName || '리뷰어')}</div>
+        <div style="font-size:.6875rem;color:#6a6a6f;margin-bottom:2px">${escHtml(m.senderName || '리뷰어')}</div>
         ${card}
-        <div style="font-size:.6875rem;color:#cbd5e1;margin-top:2px">${ts0}</div>
+        <div style="font-size:.6875rem;color:#6a6a6f;margin-top:2px">${ts0}</div>
       </div>`;
     }
     const textHtml = m.content ? `<div style="max-width:78%;background:${isAdmin ? '#007aff' : '#fff'};color:${isAdmin ? '#fff' : '#111827'};border:1px solid ${isAdmin ? '#007aff' : '#e5e7eb'};padding:8px 11px;border-radius:12px;font-size:.83rem;line-height:1.45;white-space:pre-wrap;word-break:break-word">${escHtml(m.content)}</div>` : '';
     return `<div style="display:flex;flex-direction:column;align-items:${isAdmin ? 'flex-end' : 'flex-start'}">
-      <div style="font-size:.6875rem;color:#9CA3AF;margin-bottom:2px">${escHtml(m.senderName || (isAdmin ? '관리자' : '리뷰어'))}</div>
+      <div style="font-size:.6875rem;color:#6a6a6f;margin-bottom:2px">${escHtml(m.senderName || (isAdmin ? '관리자' : '리뷰어'))}</div>
       ${textHtml}${imgHtml}${_csPurchaseCaptureCheckHtml(m)}
-      <div style="font-size:.6875rem;color:#cbd5e1;margin-top:2px">${ts}</div>
+      <div style="font-size:.6875rem;color:#6a6a6f;margin-top:2px">${ts}</div>
     </div>`;
   }).join("");
   box.scrollTop = box.scrollHeight;
@@ -712,7 +712,7 @@ function csCloseConversation() {
   if (tabEl) tabEl.classList.remove("cs-conv-open");
   document.querySelectorAll('.cs-room-row').forEach(el => el.classList.remove('cs-room-active'));
   const pane = document.getElementById("csConvPane");
-  if (pane) pane.innerHTML = '<div style="margin:auto;text-align:center;color:var(--t3,#94A3B8);padding:40px"><i class="fas fa-comments" style="font-size:2rem;display:block;margin-bottom:10px;opacity:.4"></i>왼쪽에서 문의방을 선택하세요</div>';
+  if (pane) pane.innerHTML = '<div style="margin:auto;text-align:center;color:var(--t3,#6a6a6f);padding:40px"><i class="fas fa-comments" style="font-size:2rem;display:block;margin-bottom:10px;opacity:.4"></i>왼쪽에서 문의방을 선택하세요</div>';
 }
 
 function csUpdateBadge(count) {
@@ -842,7 +842,7 @@ function csReloadAfterReviewEdit() {
        고정)은 그대로 두고 대화창만 상한을 받으므로, 남는 폭은 부모 flex row(gap:12px)
        안에서 오른쪽으로 자연히 흘러간다 — 별도 스페이서 요소가 필요 없다(flex:1 이
        max-width 에서 멈추고, 형제가 없어 남는 공간을 아무도 못 가져간다). */
-  var HTML = "      <div id=\"tab-cs-inquiry\" class=\"admin-tab-pane\" style=\"padding:16px\">\n        <div class=\"admin-section-header\" style=\"margin-bottom:12px\">\n          <span style=\"font-size:.95rem;font-weight:600;color:var(--t1,#0F172A)\"><i class=\"fas fa-comments\" style=\"color:var(--p,#007aff);margin-right:6px\"></i>\ub9ac\ubdf0\uc5b4 C/S \ubb38\uc758</span>\n          <div style=\"display:flex;gap:6px;margin-left:auto;align-items:center\">\n            <input id=\"csSearchInput\" type=\"text\" placeholder=\"\ub9ac\ubdf0\uc5b4/\ucea0\ud398\uc778 \uac80\uc0c9...\"\n              style=\"padding:6px 10px;border:1.5px solid var(--border,#E2E8F0);border-radius:8px;font-size:.82rem;outline:none;width:150px\"\n              oninput=\"csFilterRooms(this.value)\">\n            <select id=\"csStatusFilter\" onchange=\"loadCsRooms()\"\n              style=\"padding:6px 10px;border:1.5px solid var(--border,#E2E8F0);border-radius:8px;font-size:.82rem;outline:none\">\n              <option value=\"all\">\uc804\uccb4</option>\n              <option value=\"open\" selected>\uc9c4\ud589\uc911</option>\n              <option value=\"closed\">\uc885\ub8cc</option>\n            </select>\n            <button onclick=\"loadCsRooms()\" style=\"padding:6px 12px;background:var(--p,#007aff);color:#fff;border:none;border-radius:8px;font-size:.8rem;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:5px\">\n              <i class=\"fas fa-sync-alt\"></i> \uc0c8\ub85c\uace0\uce68\n            </button>\n          </div>\n        </div>\n        <style>\n          .cs-room-row{ cursor:pointer; transition:background .12s; }\n          .cs-room-row:hover{ background:#f9fafb; }\n          .cs-room-active{ background:#eef5ff !important; box-shadow:inset 3px 0 0 #007aff; }\n          .cs-conv-head{ cursor:pointer; user-select:none; transition:background .12s; }\n          .cs-conv-head:hover{ background:#f7fafd; }\n          .cs-conv-hint{ opacity:0; transition:opacity .15s; font-size:.6875rem; color:#94A3B8; }\n          .cs-conv-head:hover .cs-conv-hint{ opacity:1; }\n          .cs-conv-chev{ color:#94A3B8; font-size:.78rem; transition:transform .18s; }\n          .cs-conv-chev[data-fold]{ transform:rotate(-90deg); }\n          .cs-camp-link{ color:#0066cc; font-weight:600; text-decoration:underline; text-decoration-style:dotted; text-underline-offset:2px; cursor:pointer; }\n          .cs-camp-link:hover{ color:#0066cc; text-decoration-style:solid; }\n        </style>\n        <!-- \uc88c\uce21: \ucc44\ud305\ubc29 \ubaa9\ub85d / \uc6b0\uce21: \ub300\ud654\ucc3d (\uc778\ub77c\uc778 \ubd84\ud560) -->\n        <div style=\"display:flex;gap:12px;align-items:stretch;height:calc(100vh - 250px);min-height:480px\">\n          <div id=\"csRoomListWrap\" style=\"width:360px;flex-shrink:0;overflow-y:auto;background:var(--card,#FFFFFF);border-radius:var(--r,14px);border:1px solid var(--border,#E2E8F0);box-shadow:var(--sh,0 1px 4px rgba(15,23,42,.07))\">\n            <div style=\"padding:30px;text-align:center;color:var(--t3,#94A3B8)\">\n              <i class=\"fas fa-circle-notch fa-spin\"></i> \ubd88\ub7ec\uc624\ub294 \uc911...\n            </div>\n          </div>\n          <div id=\"csConvPane\" style=\"flex:1;min-width:0;max-width:860px;display:flex;flex-direction:column;background:var(--card,#FFFFFF);border-radius:var(--r,14px);border:1px solid var(--border,#E2E8F0);box-shadow:var(--sh,0 1px 4px rgba(15,23,42,.07));overflow:hidden\">\n            <div style=\"margin:auto;text-align:center;color:var(--t3,#94A3B8);padding:40px\">\n              <i class=\"fas fa-comments\" style=\"font-size:2rem;display:block;margin-bottom:10px;opacity:.4\"></i>\n              \uc67c\ucabd\uc5d0\uc11c \ubb38\uc758\ubc29\uc744 \uc120\ud0dd\ud558\uc138\uc694\n            </div>\n          </div>\n        </div>\n      </div><!-- /tab-cs-inquiry -->";
+  var HTML = "      <div id=\"tab-cs-inquiry\" class=\"admin-tab-pane\" style=\"padding:16px\">\n        <div class=\"admin-section-header\" style=\"margin-bottom:12px\">\n          <span style=\"font-size:.95rem;font-weight:600;color:var(--t1,#0F172A)\"><i class=\"fas fa-comments\" style=\"color:var(--p,#007aff);margin-right:6px\"></i>\ub9ac\ubdf0\uc5b4 C/S \ubb38\uc758</span>\n          <div style=\"display:flex;gap:6px;margin-left:auto;align-items:center\">\n            <input id=\"csSearchInput\" type=\"text\" placeholder=\"\ub9ac\ubdf0\uc5b4/\ucea0\ud398\uc778 \uac80\uc0c9...\"\n              style=\"padding:6px 10px;border:1.5px solid var(--border,#E2E8F0);border-radius:8px;font-size:.82rem;outline:none;width:150px\"\n              oninput=\"csFilterRooms(this.value)\">\n            <select id=\"csStatusFilter\" onchange=\"loadCsRooms()\"\n              style=\"padding:6px 10px;border:1.5px solid var(--border,#E2E8F0);border-radius:8px;font-size:.82rem;outline:none\">\n              <option value=\"all\">\uc804\uccb4</option>\n              <option value=\"open\" selected>\uc9c4\ud589\uc911</option>\n              <option value=\"closed\">\uc885\ub8cc</option>\n            </select>\n            <button onclick=\"loadCsRooms()\" style=\"padding:6px 12px;background:var(--p,#007aff);color:#fff;border:none;border-radius:8px;font-size:.8rem;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:5px\">\n              <i class=\"fas fa-sync-alt\"></i> \uc0c8\ub85c\uace0\uce68\n            </button>\n          </div>\n        </div>\n        <style>\n          .cs-room-row{ cursor:pointer; transition:background .12s; }\n          .cs-room-row:hover{ background:#f9fafb; }\n          .cs-room-active{ background:#eef5ff !important; box-shadow:inset 3px 0 0 #007aff; }\n          .cs-conv-head{ cursor:pointer; user-select:none; transition:background .12s; }\n          .cs-conv-head:hover{ background:#f7fafd; }\n          .cs-conv-hint{ opacity:0; transition:opacity .15s; font-size:.6875rem; color:#6a6a6f; }\n          .cs-conv-head:hover .cs-conv-hint{ opacity:1; }\n          .cs-conv-chev{ color:#6a6a6f; font-size:.78rem; transition:transform .18s; }\n          .cs-conv-chev[data-fold]{ transform:rotate(-90deg); }\n          .cs-camp-link{ color:#0066cc; font-weight:600; text-decoration:underline; text-decoration-style:dotted; text-underline-offset:2px; cursor:pointer; }\n          .cs-camp-link:hover{ color:#0066cc; text-decoration-style:solid; }\n        </style>\n        <!-- \uc88c\uce21: \ucc44\ud305\ubc29 \ubaa9\ub85d / \uc6b0\uce21: \ub300\ud654\ucc3d (\uc778\ub77c\uc778 \ubd84\ud560) -->\n        <div style=\"display:flex;gap:12px;align-items:stretch;height:calc(100vh - 250px);min-height:480px\">\n          <div id=\"csRoomListWrap\" style=\"width:360px;flex-shrink:0;overflow-y:auto;background:var(--card,#FFFFFF);border-radius:var(--r,14px);border:1px solid var(--border,#E2E8F0);box-shadow:var(--sh,0 1px 4px rgba(15,23,42,.07))\">\n            <div style=\"padding:30px;text-align:center;color:var(--t3,#6a6a6f)\">\n              <i class=\"fas fa-circle-notch fa-spin\"></i> \ubd88\ub7ec\uc624\ub294 \uc911...\n            </div>\n          </div>\n          <div id=\"csConvPane\" style=\"flex:1;min-width:0;max-width:860px;display:flex;flex-direction:column;background:var(--card,#FFFFFF);border-radius:var(--r,14px);border:1px solid var(--border,#E2E8F0);box-shadow:var(--sh,0 1px 4px rgba(15,23,42,.07));overflow:hidden\">\n            <div style=\"margin:auto;text-align:center;color:var(--t3,#6a6a6f);padding:40px\">\n              <i class=\"fas fa-comments\" style=\"font-size:2rem;display:block;margin-bottom:10px;opacity:.4\"></i>\n              \uc67c\ucabd\uc5d0\uc11c \ubb38\uc758\ubc29\uc744 \uc120\ud0dd\ud558\uc138\uc694\n            </div>\n          </div>\n        </div>\n      </div><!-- /tab-cs-inquiry -->";
 
   // 진행상태 드롭다운은 제거한다. 목록 제어는 채팅방 세로선(360px) 안에 맞춰 둔다.
   // 검색창은 새로고침 바로 오른쪽의 남은 폭을 모두 써서, 목록과 대화창의 경계에 정확히 맞는다.
@@ -858,7 +858,7 @@ function csReloadAfterReviewEdit() {
             </label>
           </div>`);
   HTML = HTML.replace('.cs-room-row{ cursor:pointer; transition:background .12s; }',
-    '#tab-cs-inquiry .admin-section-header{display:block}.cs-room-controls{display:flex;gap:6px;width:360px;max-width:100%;margin-top:8px;align-items:center;box-sizing:border-box}.cs-list-control{height:32px;min-width:48px;padding:0 10px;border:1.5px solid var(--border,#E2E8F0);border-radius:7px;background:#fff;color:var(--t2,#475569);font-size:.76rem;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:background .12s,border-color .12s,color .12s}.cs-list-control:hover{border-color:var(--p,#007aff);color:var(--p,#007aff);background:#F7FAFF}.cs-list-control.cs-filter-active{background:var(--p,#007aff);border-color:var(--p,#007aff);color:#fff}.cs-refresh-control{width:32px;min-width:32px;padding:0}.cs-room-search{height:32px;min-width:0;flex:1;display:flex;align-items:center;gap:6px;padding:0 9px;border:1.5px solid var(--border,#E2E8F0);border-radius:7px;background:#fff;color:#98A2B3;box-sizing:border-box}.cs-room-search:focus-within{border-color:var(--p,#007aff);box-shadow:0 0 0 2px rgba(0,122,255,.12)}.cs-room-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--t1,#0F172A);font:inherit;font-size:.76rem}.cs-room-search input::placeholder{color:#98A2B3}.cs-room-group-head{cursor:pointer;user-select:none;transition:filter .12s}.cs-room-group-head:hover{filter:brightness(.98)}.cs-room-row{ cursor:pointer; transition:background .12s; }');
+    '#tab-cs-inquiry .admin-section-header{display:block}.cs-room-controls{display:flex;gap:6px;width:360px;max-width:100%;margin-top:8px;align-items:center;box-sizing:border-box}.cs-list-control{height:32px;min-width:48px;padding:0 10px;border:1.5px solid var(--border,#E2E8F0);border-radius:7px;background:#fff;color:var(--t2,#475569);font-size:.76rem;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:background .12s,border-color .12s,color .12s}.cs-list-control:hover{border-color:var(--p,#007aff);color:var(--p,#007aff);background:#F7FAFF}.cs-list-control.cs-filter-active{background:var(--p,#007aff);border-color:var(--p,#007aff);color:#fff}.cs-refresh-control{width:32px;min-width:32px;padding:0}.cs-room-search{height:32px;min-width:0;flex:1;display:flex;align-items:center;gap:6px;padding:0 9px;border:1.5px solid var(--border,#E2E8F0);border-radius:7px;background:#fff;color:#6a6a6f;box-sizing:border-box}.cs-room-search:focus-within{border-color:var(--p,#007aff);box-shadow:0 0 0 2px rgba(0,122,255,.12)}.cs-room-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--t1,#0F172A);font:inherit;font-size:.76rem}.cs-room-search input::placeholder{color:#98A2B3}.cs-room-group-head{cursor:pointer;user-select:none;transition:filter .12s}.cs-room-group-head:hover{filter:brightness(.98)}.cs-room-row{ cursor:pointer; transition:background .12s; }');
 
   /* ★ 결정 465: 휴대폰(≤720) — 목록·대화창 나란히(360px + 나머지)는 폭이 모자라 대화창이 2px 로 화면 밖에 그려졌다.
        목록만 폭 가득 → 방을 누르면 대화창이 그 자리를 대신(높이 = 화면) → [‹ 목록]. 분할 틀·목록·대화창의 인라인 폭은

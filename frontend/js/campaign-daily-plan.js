@@ -1415,7 +1415,7 @@
     + '#cdpModal{position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.55)}'
     + '#cdpModal .cdp-box{background:var(--card,#fff);color:var(--t1,#1f2937);width:min(780px,94vw);max-height:92vh;display:flex;flex-direction:column;border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.28);overflow:hidden}'
     + '#cdpModal .cdp-hd{display:flex;align-items:center;gap:10px;padding:13px 18px;border-bottom:1px solid var(--border,#e5e7eb);background:var(--bg2,#f9fafb);font-weight:700;font-size:.85rem}'
-    + '#cdpModal .cdp-x{margin-left:auto;border:0;background:none;font-size:1.05rem;cursor:pointer;color:var(--t3,#9ca3af)}'
+    + '#cdpModal .cdp-x{margin-left:auto;border:0;background:none;font-size:1.05rem;cursor:pointer;color:var(--t3,#6a6a6f)}'
     /* ★★ 위(안내·현황·이월 방식·균형 바·표 머리)는 **고정**, 스크롤은 날짜 목록부터
          (사용자 확정 2026-08-07 — "행고정하듯이"). 그래서 본문 자체는 스크롤하지 않고
          내부에 고정 영역(.cdp-fix)과 스크롤 영역(.cdp-sc) 둘을 둔다.
@@ -1449,11 +1449,11 @@
     + '#cdpModal .cdp-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:0;background:#f3ede3;border-radius:9px;padding:3px}'
     + '#cdpModal .cdp-seg button{border:0;background:none;padding:8px 5px;border-radius:7px;cursor:pointer;font-family:inherit;font-size:.71rem;font-weight:600;color:#6b6152;line-height:1.35}'
     + '#cdpModal .cdp-seg button.on{background:#eef4ff;border-color:#80bdff;color:#0066cc;box-shadow:0 1px 4px rgba(60,40,10,.12)}'
-    + '#cdpModal .cdp-seg button small{display:block;font-weight:600;font-size:.6875rem;color:#a1937f;margin-top:2px}'
+    + '#cdpModal .cdp-seg button small{display:block;font-weight:600;font-size:.6875rem;color:#6a6a6f;margin-top:2px}'
     + '#cdpModal .cdp-seg button.on small{color:#5875b7}'
     + '#cdpModal .cdp-seg .df{display:inline-block;font-size:.6875rem;background:#fde68a;color:#78350f;border-radius:4px;padding:0 4px;margin-left:3px;vertical-align:1px}'
     + '#cdpModal .cdp-carry .where{margin-top:9px;font-size:.7rem;line-height:1.6;color:#7c3d09;background:#fff3e2;border:1px solid #f8d5aa;border-radius:8px;padding:8px 11px}'
-    + '#cdpModal .cdp-carry .cmp{margin-top:7px;font-size:.6875rem;color:#8a7a63}'
+    + '#cdpModal .cdp-carry .cmp{margin-top:7px;font-size:.6875rem;color:#6a6a6f}'
     + '#cdpModal .cdp-carry .cmp b{color:#7c3d09}'
     /* 시안과 같은 두 칼럼 구조: 좌측은 요약·배정 방식, 우측만 날짜별 계획을 조절한다. */
     + '#cdpModal .cdp-bd{padding:0}#cdpModal .cdp-layout{display:grid;grid-template-columns:205px minmax(0,1fr);flex:1;min-height:0}'
@@ -1489,7 +1489,7 @@
     /* 날짜별 계획표: 시안의 날짜·상태·일 건수·조절 4열을 공용 모달의 실제 행 구조로 쓴다. */
     /* ★ 날짜 칸 = 날짜 + 그 아래 배지(공휴일 이름 등 · 사용자 확정 2026-09-26) — 배지를 옆에 붙이면 칸이 넓어져 창이 커진다 */
     + '#cdpModal .cdp-colhead,#cdpModal .cdp-row{display:grid;grid-template-columns:92px 64px 58px minmax(190px,1fr);align-items:center;column-gap:12px}'
-    + '#cdpModal .cdp-colhead{height:37px;border-bottom:1px solid var(--border,#e5e7eb);font-size:.6875rem;color:var(--t3,#718096)}'
+    + '#cdpModal .cdp-colhead{height:37px;border-bottom:1px solid var(--border,#e5e7eb);font-size:.6875rem;color:var(--t3,#6a6a6f)}'
     + '#cdpModal .cdp-colhead .n{text-align:right}'
     + '#cdpModal .cdp-row{min-height:54px;padding:6px 8px;border-bottom:1px solid var(--border,#edf1f5)}'
     + '#cdpModal .cdp-row.hascarry{background:#fffaf2;border-radius:8px}'
@@ -1499,13 +1499,13 @@
     + '#cdpModal .cdp-tag{display:inline-block;font-size:.6875rem;font-weight:700;border-radius:6px;padding:0 6px;margin-left:4px;vertical-align:1px}'
     + '#cdpModal .cdp-tag.tdy{color:#0066cc;background:#dbeafe}'
     + '#cdpModal .cdp-tag.adj{color:#92400e;background:#fef3c7}'
-    + '#cdpModal .cdp-tag.rst{color:#7c8698;background:#eef1f7}'
+    + '#cdpModal .cdp-tag.rst{color:#6a6a6f;background:#eef1f7}'
     // 공휴일·일요일 = 빨강 / 토요일 = 파랑(달력 관용) — 색은 리터럴(테마 없는 호스트에도 얹힌다)
     + '#cdpModal .cdp-d.hol{color:#dc2626;font-weight:700}'
     + '#cdpModal .cdp-d.sat{color:#0066cc;font-weight:700}'
     + '#cdpModal .cdp-tag.hol{color:#b91c1c;background:#fee2e2;max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
     + '#cdpModal .cdp-d .cdp-tag{display:block;width:fit-content;margin:3px 0 0;vertical-align:0}'
-    + '#cdpModal .cdp-state{font-size:.6875rem;color:var(--t3,#7b8799)}#cdpModal .cdp-state.open{color:#0066cc;font-weight:600}'
+    + '#cdpModal .cdp-state{font-size:.6875rem;color:var(--t3,#6a6a6f)}#cdpModal .cdp-state.open{color:#0066cc;font-weight:600}'
     + '#cdpModal .cdp-g{position:relative;height:8px;border-radius:8px;background:var(--bg2,#f1f5f9);cursor:ew-resize;user-select:none;touch-action:none;flex:1}'
     + '#cdpModal .cdp-g .f{position:absolute;left:0;top:0;bottom:0;border-radius:12px;background:#007aff}'
     // 이월분은 같은 막대 안에서 주황으로 이어 붙여 "여기에 이월이 얹혔다"를 눈으로 보여준다
@@ -1523,7 +1523,7 @@
     + '#cdpModal .cdp-in{box-sizing:border-box;width:100%;border:1px solid transparent;background:none;text-align:center;font-family:inherit;font-size:.84rem;font-weight:700;color:var(--t1,#1f2430);padding:1px 2px;border-radius:5px;font-variant-numeric:tabular-nums}'
     + '#cdpModal .cdp-in:focus{border-color:#007aff;background:var(--card,#fff);outline:none}'
     + '#cdpModal .cdp-st{width:27px;height:27px;flex:0 0 auto;border-radius:7px;border:1px solid var(--border,#cbd5e1);background:var(--card,#fff);color:var(--t1,#334155);font-size:.9rem;font-weight:700;cursor:pointer;line-height:1}'
-    + '#cdpModal .cdp-reset{border:0;background:none;color:var(--t3,#94a3b8);font-size:.6875rem;cursor:pointer;text-decoration:underline;padding:0}'
+    + '#cdpModal .cdp-reset{border:0;background:none;color:var(--t3,#6a6a6f);font-size:.6875rem;cursor:pointer;text-decoration:underline;padding:0}'
     /* ★ 휴대폰(≤560px) = 게이지 대신 숫자 입력 조절(사용자 확정 2026-09-26): [−][숫자][＋].
        줄 구조는 그대로 두고(행 이벤트·점검이 보는 모양 불변) 배치만 바꾼다(★ 일반 규칙보다 **뒤**에 둔다 — 같은 무게면 뒤가 이긴다) — 조절 칸을 풀어(display:contents)
        −·＋ 를 숫자 칸 양옆에 놓는다. 입력칸 글자는 16px 이상(아이폰이 누를 때 확대하지 않게). */
@@ -1576,7 +1576,7 @@
     + '#cdpChoice .op b{display:block;font-size:.76rem;margin-bottom:2px}'
     + '#cdpChoice .op small{color:var(--t3,#64748b);font-size:.6875rem;line-height:1.45;display:block}'
     + '#cdpChoice .op:disabled{opacity:.45;cursor:default}'
-    + '#cdpChoice .cx{display:block;margin:5px auto 0;border:0;background:none;color:var(--t3,#94a3b8);font-size:.7rem;cursor:pointer;text-decoration:underline}'
+    + '#cdpChoice .cx{display:block;margin:5px auto 0;border:0;background:none;color:var(--t3,#6a6a6f);font-size:.7rem;cursor:pointer;text-decoration:underline}'
     /* 결정 377 — Q&A 자리표 화면 전용(새 클래스만 — 일반 공고 화면에는 닿지 않는다) */
     + '#cdpModal .cdp-qnote{font-size:.7rem;color:var(--t3,#64748b);line-height:1.45;min-width:0;overflow-wrap:anywhere}'
     + '#cdpModal .cdp-qnote.warn{color:#b45309;font-weight:600}'
@@ -2714,7 +2714,7 @@
       + '<div id="cdpQDesc" style="font-size:.74rem;color:var(--t3,#475569);margin-bottom:12px"></div>'
       + '<button type="button" class="cdp-btn" id="cdpQGo" onclick="CampaignDailyPlan._quickDo()" style="display:block;width:100%;text-align:left;margin-bottom:7px;padding:10px 13px;background:#7C3AED;border-color:#7C3AED;color:#fff;font-size:.76rem">✅ <b id="cdpQGoTx"></b></button>'
       + '<button type="button" class="cdp-btn" onclick="CampaignDailyPlan._quickDetail()" style="display:block;width:100%;text-align:left;margin-bottom:7px;padding:10px 13px;font-size:.74rem">📅 세부 선택 (날짜 골라 · 분산) — [📅 인원] 열기</button>'
-      + '<button type="button" onclick="CampaignDailyPlan._quickClose()" style="display:block;margin:4px auto 0;border:0;background:none;color:var(--t3,#94a3b8);font-size:.7rem;cursor:pointer;text-decoration:underline">그대로 두기 (반영하지 않음 — 물량은 사라지지 않습니다)</button>'
+      + '<button type="button" onclick="CampaignDailyPlan._quickClose()" style="display:block;margin:4px auto 0;border:0;background:none;color:var(--t3,#6a6a6f);font-size:.7rem;cursor:pointer;text-decoration:underline">그대로 두기 (반영하지 않음 — 물량은 사라지지 않습니다)</button>'
       + '</div>';
     document.body.appendChild(ov);
   }

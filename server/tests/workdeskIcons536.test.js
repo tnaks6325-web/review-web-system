@@ -9,7 +9,8 @@
  *     - 범위에 든 글자는 전부 글꼴에 있다(없으면 그 글자가 안 보인다)
  *     - 화면 코드에 새로 쓴 이모지가 글꼴에 있는데 범위에 빠져 있으면 실패(그 글자만 색 이모지로 남는다) — 실패 문구가 넣을 줄을 알려 준다
  *     - 변형 선택자(U+FE0F)·ZWJ 는 범위에 넣지 않는다(사람이 쓴 이모지 조합까지 건드린다)
- *  ④ 색이 뜻인 이모지(빨강·초록·파랑 점, 은행 색 네모)와 담당자 표시(🥟🥭)는 글꼴에 넣지 않는다
+ *  ④ 색이 뜻인 이모지(빨강·초록·파랑 점, 은행 색 네모)는 단색 아이콘으로 넣지 않는다 — 색을 지닌 납작한 점·네모(표의 dots)로만 넣고(결정 537),
+ *     그 색은 workdesk.html :root 의 토큰 값과 같다. 담당자 표시(🥟🥭)는 글꼴에 넣지 않는다
  *  ⑤ 글꼴 변수: --sans·--mono 는 아이콘 글꼴로 시작하고, --sans-text·--mono-text 에는 없다
  *  ⑥ 사람이 쓴 글 칸(css/workdesk-icons.css): 공통 틀 뒤에 읽고, 모든 규칙이 html:root 로 시작하고,
  *     입력칸·작업표·1:1 문의·협업 댓글·공지 본문이 들어 있다. 글꼴을 새로 정의하지 않는다
@@ -34,6 +35,8 @@ function t(name, fn) { fn(); pass++; console.log('  ✓ ' + name); }
 const WD = read('workdesk.html');
 const MAP = JSON.parse(read('fonts/rw-icons.map.json'));
 const hex = cp => cp.toString(16).toUpperCase();
+const DOTS = MAP.dots || {};
+const inFont = h => !!(MAP.icons[h] || DOTS[h]);   // 단색 아이콘 + 색 점(결정 537)
 
 /* 직원 화면이 싣는 파일 = workdesk.html + 그것이 읽는 js·css(리뷰어 화면과 같이 쓰는 파일 포함 — 그 글자도 직원 화면에 그려진다) */
 const refs = html => new Set((html.match(/(?:src|href)="\/?((?:js|css)\/[\w.-]+\.(?:js|css))/g) || []).map(s => s.replace(/^(?:src|href)="\/?/, '')));
@@ -69,11 +72,11 @@ t('② 미리 받기 + 글꼴 선언 두 벌(보통·기울임) · 굵기 100~90
 
 t('③ unicode-range = 글꼴에 든 글자 ∩ 직원 화면이 싣는 파일이 쓰는 글자', () => {
   assert.ok(RANGE.length >= 60, '범위 글자 수: ' + RANGE.length);
-  const notInFont = [...rangeSet].filter(cp => !MAP.icons[hex(cp)]).map(hex);
+  const notInFont = [...rangeSet].filter(cp => !inFont(hex(cp))).map(hex);
   assert.deepStrictEqual(notInFont, [], '범위에 있는데 글꼴에 없는 글자(화면에서 안 보인다)');
   assert.ok(!rangeSet.has(0xFE0F) && !rangeSet.has(0x200D), '변형 선택자·ZWJ 는 범위에 넣지 않는다');
   const used = new Set();
-  for (const f of LOADED) for (const ch of read(f)) { const h = hex(ch.codePointAt(0)); if (MAP.icons[h]) used.add(h); }
+  for (const f of LOADED) for (const ch of read(f)) { const h = hex(ch.codePointAt(0)); if (inFont(h)) used.add(h); }
   const want = [...used].map(h => parseInt(h, 16)).sort((a, b) => a - b);
   const missing = want.filter(cp => !rangeSet.has(cp)).map(hex);
   assert.deepStrictEqual(missing, [], '화면 코드가 쓰는데 범위에 빠진 글자 — workdesk.html 의 unicode-range 두 줄을 이것으로 바꾼다:\n' + want.map(cp => 'U+' + hex(cp)).join(','));
@@ -81,10 +84,23 @@ t('③ unicode-range = 글꼴에 든 글자 ∩ 직원 화면이 싣는 파일�
      범위를 일부러 넓히지는 말 것(사람이 이름·제목에 쓴 이모지가 더 많이 아이콘으로 바뀐다 — 결정 536). */
 });
 
-t('④ 색이 뜻인 이모지·담당자 표시는 글꼴에 없다', () => {
-  for (const ch of ['🔴', '🟢', '🔵', '🟡', '🟩', '🟦', '⚪', '⬛', '🥟', '🥭']) {
+t('④ 색이 뜻인 이모지는 색을 지닌 점으로만(단색 아이콘 금지) · 담당자 표시는 글꼴에 없다', () => {
+  /* 결정 536 은 색 점을 글꼴에 넣지 않았다(단색으로 바꾸면 뜻이 없어진다). 결정 537 은 **색을 지닌 채** 납작한 점·네모로 넣는다
+     — 글꼴 안의 색 표(COLR/CPAL)가 색을 그린다. 지키는 뜻은 같다: 색이 뜻인 글자는 색을 잃지 않는다. */
+  const root = WD.slice(WD.indexOf(':root{'), WD.indexOf('}', WD.indexOf(':root{')));
+  const token = n => (new RegExp('(?:^|[;{\\s])' + n + ':(#[0-9a-fA-F]{6})').exec(root) || [, ''])[1].toLowerCase();
+  for (const ch of ['🔴', '🟢', '🔵', '🟡', '🟩', '🟦', '⚪', '⬛']) {
+    const h = hex(ch.codePointAt(0)), d = DOTS[h];
+    assert.ok(!MAP.icons[h], ch + ' 는 단색 아이콘으로 넣지 않는다 — 색을 가리키는 표시다');
+    assert.ok(d, ch + ' 는 색 점 표(dots)에 있어야 한다');
+    assert.ok(['dot', 'ring', 'square'].includes(d.shape), ch + ' 모양: ' + d.shape);
+    assert.ok(/^#[0-9a-f]{6}$/.test(d.hex), ch + ' 색: ' + d.hex);
+    if (d.color.startsWith('--')) assert.strictEqual(d.hex, token(d.color), ch + ' 의 색이 화면 토큰 ' + d.color + ' 과 다르다 — 토큰을 바꿨으면 글꼴을 다시 만들고 판을 올린다(scripts/icon-font/build.py)');
+  }
+  for (const h of Object.keys(DOTS)) assert.ok(!MAP.icons[h], h + ' 가 icons 와 dots 양쪽에 있다');
+  for (const ch of ['🥟', '🥭']) {
     const h = hex(ch.codePointAt(0));
-    assert.ok(!MAP.icons[h], ch + ' 는 글꼴에 넣지 않는다 — 색(또는 사람)을 가리키는 표시다');
+    assert.ok(!inFont(h), ch + ' 는 글꼴에 넣지 않는다 — 사람을 가리키는 표시다');
     assert.ok(MAP.keepColor[ch], ch + ' 를 그대로 두는 까닭이 표(keepColor)에 적혀 있어야 한다');
   }
 });
@@ -140,6 +156,9 @@ t('⑨ 글꼴을 만드는 표(scripts/icon-font/map.json)와 배포된 표가 �
   const a = {}; for (const [ch, nm] of Object.entries(SRC.icons)) a[hex(ch.codePointAt(0))] = nm;
   assert.deepStrictEqual(a, MAP.icons, '표를 고쳤으면 글꼴을 다시 만든다(scripts/icon-font/build.py) — 그리고 판을 올린다');
   assert.deepStrictEqual(SRC.keepColor, MAP.keepColor);
+  const d = {}; for (const [ch, v] of Object.entries(SRC.dots || {})) d[hex(ch.codePointAt(0))] = { shape: v.shape, color: v.color };
+  const md = {}; for (const [h, v] of Object.entries(DOTS)) md[h] = { shape: v.shape, color: v.color };
+  assert.deepStrictEqual(d, md, '색 점 표를 고쳤으면 글꼴을 다시 만든다 — 그리고 판을 올린다');
 });
 
 t('⑩ 직원 화면만 싣는 파일의 아이콘 이모지 뒤에 변형 선택자(U+FE0F)가 없다 — 있으면 사파리가 그 글자만 색 이모지로 그린다', () => {
@@ -154,7 +173,7 @@ t('⑩ 직원 화면만 싣는 파일의 아이콘 이모지 뒤에 변형 선�
   for (const f of staffOnly) strip(read(f)).split('\n').forEach((line, i) => {
     if (/^\s*(\/\/|\*)/.test(line)) return;
     const code = line.replace(/(^|[^:'"\\])\/\/.*$/, '$1');
-    for (const m of code.matchAll(/(.)\uFE0F/gu)) if (MAP.icons[hex(m[1].codePointAt(0))]) bad.push(f + ':' + (i + 1) + ' ' + m[1]);
+    for (const m of code.matchAll(/(.)\uFE0F/gu)) if (inFont(hex(m[1].codePointAt(0)))) bad.push(f + ':' + (i + 1) + ' ' + m[1]);
   });
   assert.deepStrictEqual(bad, [], '아이콘 이모지 뒤의 변형 선택자(U+FE0F)를 지운다');
 });

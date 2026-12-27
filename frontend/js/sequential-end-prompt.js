@@ -50,7 +50,7 @@
       '#seOv .se-body{display:grid;gap:7px;min-width:0}',
       '#seOv .se-top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}',
       '#seOv .se-top b{min-width:0;overflow-wrap:anywhere}',
-      '#seOv .se-tag{font-size:.72rem;border-radius:6px;padding:2px 7px;background:#fdf1e2;color:#b5620b;font-weight:600;white-space:nowrap}',
+      '#seOv .se-tag{font-size:.72rem;border-radius:6px;padding:2px 7px;background:#fdf1e2;color:#9a5b00;font-weight:600;white-space:nowrap}',
       '#seOv .se-meta{color:#5b6478;font-size:.8rem;font-variant-numeric:tabular-nums}',
       '#seOv .se-short{display:flex;flex-wrap:wrap;gap:6px}',
       '#seOv .se-short span{font-size:.8rem;border-radius:6px;padding:2px 8px;background:#eef2fb;color:#0066cc;font-weight:600;font-variant-numeric:tabular-nums}',

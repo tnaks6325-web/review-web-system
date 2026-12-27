@@ -88,7 +88,7 @@
       '#rcAskOv .ra-choice.on i{background:#007aff;border-color:#007aff}',
       '#rcAskOv .ra-choice:disabled{cursor:not-allowed;opacity:.55;background:#f7f8fa}',
       '#rcAskOv .ra-choice:focus-visible,#rcAskOv .ra-b:focus-visible{outline:2px solid #007aff;outline-offset:2px}',
-      '#rcAskOv .ra-why{color:#b5620b !important}',
+      '#rcAskOv .ra-why{color:#9a5b00 !important}',
       '#rcAskOv .ra-prev{border:1px solid #dfe3ea;border-radius:10px;padding:10px 12px;background:#f7f8fa}',
       '#rcAskOv .ra-prev ul{margin:6px 0 0;padding-left:18px;line-height:1.7;font-size:.84rem}',
       '#rcAskOv .ra-err{color:#b3382e;font-size:.82rem;font-weight:600}',
