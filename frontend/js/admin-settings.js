@@ -825,7 +825,7 @@ function _renderReviewerNoticesAdmin(list) {
     const hidden = !n.active;
     return `<div style="border:1px solid ${hidden ? '#E5E7EB' : '#DDD6FE'};background:${hidden ? '#F9FAFB' : '#fff'};border-radius:9px;padding:10px 12px;margin-bottom:8px;opacity:${hidden ? '.6' : '1'}">
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-        ${n.pinned ? '<span style="font-size:.6875rem;background:#FEF3C7;color:#92400E;font-weight:600;padding:1px 5px;border-radius:5px">📌 고정</span>' : ''}
+        ${n.pinned ? '<span class="uiic" style="font-size:.6875rem;background:#FEF3C7;color:#92400E;font-weight:600;padding:1px 5px;border-radius:5px">📌 고정</span>' : ''}
         ${hidden ? '<span style="font-size:.6875rem;background:#F3F4F6;color:#6B7280;font-weight:600;padding:1px 5px;border-radius:5px">숨김</span>' : '<span style="font-size:.6875rem;background:#D1FAE5;color:#065F46;font-weight:600;padding:1px 5px;border-radius:5px">노출중</span>'}
         <span style="font-weight:600;color:var(--t1);font-size:.83rem;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(n.title || '(제목 없음)')}</span>
         <span style="font-size:.6875rem;color:#9CA3AF;flex-shrink:0">${d}</span>
@@ -2597,7 +2597,7 @@ async function deleteStaffNotice(id) {
   /* 목차 라벨·아이콘 — 시안 B(design-admin-settings-wireframe.html ?v=B).
      ★ 키는 PANELS 와 같은 이름을 쓴다(둘이 갈리면 목차에 빈 칸이 생긴다). */
   var PANEL_NAV = {
-    homebanner: { ic: '🖼️', nm: '리뷰홈 배너광고' },
+    homebanner: { ic: '🖼', nm: '리뷰홈 배너광고' },
     nickname:  { ic: '👤', nm: '내 닉네임' },
     business:  { ic: '🏢', nm: '제공정보' },
     aisamples: { ic: '🤖', nm: 'AI 판별 예시' },
