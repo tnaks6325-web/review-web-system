@@ -13249,7 +13249,7 @@ function _capRender(){
     /* 결정 288 — 구매캡처는 주문당 최대 두 장: 1장째/2장째 중 바꿀(또는 2장째를 새로 올릴) 칸을 고른다. */
     : (ready&&!isRev)
     ? `<div class="wcp-pick"><div class="wcp-cap">바꿀 사진을 고르세요 (구매캡처는 최대 2장)</div><div class="wcp-picks">${
-        [st.pre.currentFileId,st.pre.currentFileId2].map((fid,i)=>`<button type="button" class="wcp-pk${i===(st.pick===1?1:0)?' on':''}" onclick="_capPick(${i})"${st.saving?' disabled':''} title="${i+1}장째${fid?'':' — 없음(새로 올리기)'}">${fid?`<img src="${esc(_rvUrl(fid))}" alt="" loading="lazy">`:'<span style="font-size:11px;color:var(--faint)">없음</span>'}<span>${i+1}</span></button>`).join('')
+        [st.pre.currentFileId,st.pre.currentFileId2].map((fid,i)=>`<button type="button" class="wcp-pk${i===(st.pick===1?1:0)?' on':''}" onclick="_capPick(${i})"${st.saving?' disabled':''} title="${i+1}장째${fid?'':' — 없음(새로 올리기)'}">${fid?`<img src="${esc(_rvUrl(fid))}" alt="" loading="lazy">`:'<span style="position:static;background:none;padding:0;font-size:11px;color:var(--faint)">없음</span>'}<span>${i+1}</span></button>`).join('')
       }</div></div>`:'';
   box.innerHTML=
     `<div class="wrp-hd"><b>${K.icon} ${K.label} ${verb}</b><span class="wrp-who" title="${esc(st.name||'')}">${esc(st.name||'참여자')}</span></div>`
@@ -21503,7 +21503,7 @@ function _renderSysBody(q){
       <td class="c-sev">${sevBd}<div class="lgby">${esc(SYS_STATUS_LABELS[st]||st)}</div></td>
       <td class="c-ts">${esc(_sysTs(l.last_seen_at))}<div class="lgby">${esc(_sysRel(l.last_seen_at))}</div></td>
       <td class="c-flow">${esc(l.flow_ko||l.flow||'')}${l.step_ko?`<i>${esc(l.step_ko)}</i>`:''}</td>
-      <td class="c-cat"><span class="catchip" style="background:${cc}22;color:${cc}">${esc(SYS_CAT_LABELS[l.category]||l.category||'')}</span></td>
+      <td class="c-cat"><span class="catchip" style="background:${cc}22;color:color-mix(in srgb,${cc} 55%,#000)">${esc(SYS_CAT_LABELS[l.category]||l.category||'')}</span></td>
       <td class="c-cnt"><span class="ocount${occ>1?'':' q'}">×${occ}</span></td>
       <td class="c-prob">${esc(l.message_ko||'')}${ai}</td>
       <td class="c-act">${esc(_sysAdvice(l))}</td>

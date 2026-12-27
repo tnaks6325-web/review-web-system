@@ -2691,7 +2691,7 @@ async function deleteStaffNotice(id) {
       '.as-slotsub b{color:#6B7280}' +
       '.as-stat{flex:none;font-size:.6875rem;font-weight:700;border-radius:6px;padding:2px 9px;border:1px solid transparent;white-space:nowrap}' +
       '.as-stat.on{background:#E5F3EE;color:#127A5E;border-color:#C6E8D3}' +
-      '.as-stat.off{background:#F3F4F6;color:#9CA3AF;border-color:#E5E7EB}' +
+      '.as-stat.off{background:#F3F4F6;color:#6a6a6f;border-color:#E5E7EB}' +
       /* 날것의 파일 입력은 감추고 label 로 누른다 — id·onchange 경로는 그대로다(회귀가드가 id 를 본다) */
       '.as-file{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);border:0}' +
       '.as-btn{flex:none;display:inline-flex;align-items:center;font:inherit;font-size:.72rem;font-weight:600;line-height:1.2;' +

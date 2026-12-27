@@ -12,6 +12,7 @@
  *  ④ 설정 모듈이 스스로 붙이는 색 묶음(.as-standalone)의 흐린 글자 두 단계(--t3·--t4)도 대비 4.5 이상
  *  ⑤ 모집공고 카드 덧쓰기(css/workdesk-frame.css 6-2)는 직원 목록(.pc-admin)에만 닿는다 — 리뷰어가 보는 카드 미리보기는 그대로
  *  ⑥ 입력칸의 안내 글(placeholder)은 화면이 쓴 글이라 아이콘 글꼴을 쓴다(고정폭 입력칸 두 개 제외)
+ *  ⑦ 색을 변수·식으로 넣어 ③ 이 못 보는 두 곳 — 로그 분류 칩 글자색 · 캡처 교체 창 빈 칸의 「없음」
  * ★ 색 점(🔴🟢🔵…)을 색을 지닌 납작한 점으로 그리는 장치는 가드 workdeskIcons536 ④·⑨ 가 지킨다.
  */
 'use strict';
@@ -129,6 +130,13 @@ t('⑤ 모집공고 카드 덧쓰기는 직원 목록(.pc-admin)에만 닿는다
 t('⑥ 입력칸의 안내 글은 아이콘 글꼴을 쓴다(사람이 친 글자만 그대로)', () => {
   const css = read('css/workdesk-icons.css').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.ok(/html:root :is\(input,textarea\):not\(#advLinkUrl\):not\(\.mo-in\.raw\)::placeholder\{font-family:var\(--sans-ui\)\}/.test(css));
+});
+
+t('⑦ 색을 변수·식으로 넣는 곳(③ 이 못 보는 곳) — 로그 분류 칩 · 캡처 교체 창의 빈 칸', () => {
+  // 분류 칩: 옅은 분류색 바탕 위에 같은 분류색 글자(대비 1.9~2.4)였다 → 분류색을 어둡게 섞은 글자
+  assert.ok(/class="catchip" style="background:\$\{cc\}22;color:color-mix\(in srgb,\$\{cc\} 55%,#000\)"/.test(WD), '로그 분류 칩 글자색');
+  // 빈 칸의 「없음」: 번호 딱지의 모양(어두운 바탕 · 왼쪽 위 고정)을 물려받아 번호 밑에 깔려 안 보였다
+  assert.ok(/<span style="position:static;background:none;padding:0;font-size:11px;color:var\(--faint\)">없음<\/span>/.test(WD), '캡처 교체 창 빈 칸의 「없음」');
 });
 
 console.log('\nworkdeskPolish537: ' + pass + ' passed');

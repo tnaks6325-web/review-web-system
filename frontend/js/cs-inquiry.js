@@ -263,7 +263,7 @@ async function csOpenConversation(threadId, reviewerName, reviewerPhone8) {
       <div class="cs-conv-memo" style="width:210px;flex-shrink:0;border-left:1px solid #eef2f7;padding:12px;display:flex;flex-direction:column;background:#fffdf5">
         <div style="font-size:.74rem;font-weight:600;color:#92400E;margin-bottom:6px"><i class="fas fa-lock"></i> 관리자 메모<div style="font-weight:400;font-size:.6875rem;color:#b45309">리뷰어 비공개·영구저장</div></div>
         <textarea id="csMemoText" placeholder="이 리뷰어에 대한 메모..." style="flex:1;min-height:140px;resize:none;border:1px solid #FDE68A;border-radius:8px;padding:8px;font-size:.78rem;font-family:inherit;outline:none;background:#fff"></textarea>
-        <button onclick="csSaveMemo('${(reviewerPhone8||'').replace(/'/g,"\\'")}')" style="margin-top:8px;padding:6px;background:#fff;color:#9a5b00;border:1px solid #eccfa0;border-radius:8px;font-size:.76rem;font-weight:600;cursor:pointer">메모 저장</button>
+        <button onclick="csSaveMemo('${(reviewerPhone8||'').replace(/'/g,"\\'")}')" style="margin-top:8px;padding:5px;background:#fff;color:#9a5b00;border:1px solid #eccfa0;border-radius:8px;font-size:.76rem;font-weight:600;cursor:pointer">메모 저장</button>
       </div>
     </div>
     <div id="csAttachBar" style="display:none;padding:8px 12px 0;gap:6px;flex-wrap:wrap"></div>
