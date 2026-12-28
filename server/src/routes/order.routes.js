@@ -66,6 +66,7 @@ const { deliveryBaseType, parseDeliveryType, canonicalDeliveryValue, isCourierPr
 const { normalizeDeliveryTypeMix } = require('../utils/deliveryTypeMix');
 const { normalizeDeliveryReviewFeeMix, validateDeliveryReviewFeeMix } = require('../utils/deliveryReviewFee');
 const orderExclusion = require('../services/orderExclusion.service');   // 500 — 타 공고 참여자 투입금지설정
+const startDayChoice = require('../services/startDayChoice.service');   // 531 보강 4 — 쉬는 날인 시작일에도 모집할지
 const { workKindForStore, isWorkKindReady, workKindNotReadyBody } = require('../utils/workKind');   // 099 — 체험단 종류(리뷰/블로그) · 결정 404 아직 준비 안 된 종류 거절
 // 양방향 동기화(결정 275) — 칸 목록·스위치·공유 저장 단일 출처
 const { SHARED_FIELDS } = require('../utils/sharedFields');
@@ -526,7 +527,7 @@ function _emitWorkOrderNew(row, extra) {
    ★ 안 보낸 옛 인트라넷 = 아무것도 안 한다(fail-open · 저장된 선택 유지). 깨진 모양 = 400. 접수된 오더도 바꿀 수 있다(사용자 확정).
    ★ 저장·맞추기가 실패하면 500 으로 돌려 인트라넷이 다시 보내게 한다(오더 저장은 유지 · 재전송은 멱등 통과 후 이 래퍼가 다시 돈다 — 조용히 접지 않는다). */
 function _withExcludeSourceOrders(handler) {
-  return (req, res, next) => {
+  return (req, res, next) => _startDayChoice(req, res, () => {   // 531 보강 4 — 접수·원본 수정 두 문이 같이 지난다
     const b = req.body || {};
     const own = String((req.params && req.params.sourceReviewOrderId) || b.source_review_order_id || '').trim();
     const ex = orderExclusion.normalizeExcludeSourceOrders(b.exclude_source_orders, own);
@@ -551,8 +552,40 @@ function _withExcludeSourceOrders(handler) {
       return origJson(body);
     };
     return handler(req, res, next);
-  };
+  });
 }
+
+/* ── 쉬는 날인 시작일에도 모집할지(531 보강 4) ──
+   ★ 위 래퍼 안에서 먼저 돈다. 같은 규율: 저장 본체는 건드리지 않고 **성공 응답 직전**에 이 답만 적는다 · 안 보낸 옛 인트라넷 = 아무것도 안 한다 · 깨진 값 = 저장 전 400.
+   ★ 못 적으면 500 — 성공으로 접으면 인트라넷은 「전송 완료」로 보고 그날 모집이 조용히 닫힌다. 같은 번호 재전송은 멱등 통과라 이 자리가 다시 돈다. */
+function _startDayChoice(req, res, next) {
+  const b = req.body || {};
+  const choice = startDayChoice.normalizeStartDayChoice(b.start_day_choice);
+  if (choice.error) return res.status(400).json({ ok: false, code: 'start_day_choice_invalid', error: choice.error });
+  if (!choice.provided) return next();
+  const origJson = res.json.bind(res);
+  res.json = async function (body) {
+    try {
+      const id = body && body.ok && body.data && body.data.id;
+      if (id && res.statusCode >= 200 && res.statusCode < 300) await startDayChoice.persistStartDayChoice(id, choice, b.source_revision);
+    } catch (e) {
+      logger.warn('[order/start-day] 시작일 모집 여부 저장 실패: ' + e.message);
+      res.status(500);
+      body = { ok: false, code: 'start_day_choice_failed', error: '시작일 모집 여부를 리뷰웹에 반영하지 못했습니다 — 다시 전송해 주세요.' };
+    }
+    return origJson(body);
+  };
+  return next();
+}
+
+/** 그날이 쉬는 날인가 — 인트라넷이 오더를 보내기 전에 묻는다. ★ 판정 = closedKindOn 한 곳(인트라넷의 공휴일 표는 날짜가 다르다). */
+router.get('/intake/start-day', (req, res) => {
+  if (!_paybackLedgerAuth(req, res)) return;   // X-Intake-Key 헤더 검사 — 같은 파일의 한 함수
+  const date = String((req.query && req.query.date) || '');
+  if (startDayChoice.normalizeStartDayChoice('open:' + date).error) return res.status(400).json({ ok: false, error: '날짜를 읽을 수 없습니다.' });
+  const rest = require('../services/campaignWeekend.service').closedKindOn({ skip_weekends: true }, date);
+  return res.json({ ok: true, data: { date, rest, name: rest === 'holiday' ? require('../utils/krHolidays').holidayName(date) : '' } });
+});
 
 router.post('/intake', _withExcludeSourceOrders(async (req, res, next) => {
   try {
