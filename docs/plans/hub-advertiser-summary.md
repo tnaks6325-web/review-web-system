@@ -21,7 +21,7 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
 ```
 
 - `advertiser_id`: 필수. 36자 · `[0-9A-Fa-f-]` · 하이픈 4개. 아니면 `400 {ok:false, code:'bad_advertiser_id'}`.
-- 이번 판이 받지 않는 인자(`advertiser_ids` · `sales_ids` · `review_order_ids` · `detail` · `all` · `biz` · `since_days`)가 오면 `400 {ok:false, code:'unsupported_param'}` — 조용히 무시하지 않는다(부르는 쪽이 「먹혔다」고 오해하지 않게).
+- **받는 인자는 `advertiser_id` 하나뿐이다.** 그 밖의 이름(예: `advertiser_ids` · `sales_ids` · `review_order_ids` · `detail` · `all` · `biz` · `since_days` · 목록에 없는 어떤 이름이든)이 하나라도 오면 `400 {ok:false, code:'unsupported_param'}` — 조용히 무시하지 않는다(부르는 쪽이 「먹혔다」고 오해하지 않게). 인증이 먼저다. 광고주 번호는 대소문자를 가리지 않고 찾는다(응답의 번호는 요청한 그대로).
 - 열쇠 없음 · 틀림 → `401`(기존 응답 모양 그대로). 서버에 열쇠 설정이 비어 있음 → `503 {ok:false, code:'not_configured'}`(설정 누락과 틀린 열쇠를 가른다 — 기존 `_paybackLedgerAuth` 가 503 을 내는 것과 같은 뜻).
 - 응답 머리말 `Cache-Control: no-store`.
 
@@ -42,7 +42,7 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
     "open_requests": 2,                         // 꼬리표: 연결 작업표들의 광고주 확인요청 미완료 합
     "unkeyed": 1                                // in_progress + returned 가운데 계약 번호(sales_id)가 빈 작업 수
   },
-  "progress": { "total": 100, "submitted": 38 },// running 작업의 작업표 합(건수). 못 세면 null + skipped 에 "progress"
+  "progress": { "total": 100, "submitted": 38, "unknown_tabs": 0 },// running 작업의 안 끝난 작업표 합(건수) · 숫자가 없는 작업표 수. 통째로 못 세면 null + skipped 에 "progress"
   "events": [                                   // 오늘(KST) 이후 날짜만 · 날짜 오름차순 · 최대 5
     { "date": "2026-12-30", "kind": "start",      "basis": "campaign", "count": 1 },
     { "date": "2027-01-02", "kind": "review_due", "count": 3 },
@@ -85,6 +85,8 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
 
 - 상자는 겹치지 않는다. `total` 과 `in_progress` 의 합 불변식을 시험으로 고정한다.
 - `progress` = `running` 오더의 **안 끝난** 작업표에 대해 `tabStatsMap` 의 총건수 · 제출 수를 더한 값. `tabStatsMap` 결과를 통째로 싣지 않는다(전 작업표 무스코프 맵이다) — 필요한 탭만 골라 숫자 둘만.
+  - **`unknown_tabs`(보강 2 · 12-28 16:50)**: `tabStatsMap` 은 작업표 설정 줄(`tab_configs`)이 있는 작업표만 담는다. 설정 줄이 없어 숫자가 없는 안 끝난 작업표는 0 / 0 으로 더하지 않고 **그 수를 `unknown_tabs` 에 적는다**(실패가 아니다 — `skipped` 에 넣지 않고 캐시도 한다). `finish_candidate` 는 숫자를 아는 작업표로만 센다. `tabStatsMap` 자체가 실패(`ok:false` · 던짐)일 때만 `progress: null` + `skipped` 에 `"progress"` + `finish_candidate: null`.
+  - ★ 운영 숫자(12-28 16:46): 진행 중 오더 50건 가운데 2건(진행 중인 광고주 22곳 가운데 2곳)이 이런 작업표를 갖고 있다. 이 칸이 없으면 그 2곳은 작업표 하나 때문에 진행 숫자 전체가 늘 「모름」이 된다.
 - 단계 1(인트라넷에 와 있는 리뷰 작업 사본)과 규칙이 다른 한 곳: 사본은 「작업표가 정확히 하나이고 그게 마감」일 때만 끝남으로 본다. 이 통로는 「전부 끝나야 끝남」. 결정 문서에 적는다.
 
 ### 5-3. `reports` — 왜 업체 칸으로 잇지 않는가
@@ -93,7 +95,7 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
   읽는 칸은 `active` · `created_at` · `last_used_at` 뿐. **`token` 은 SELECT 하지 않는다.** 업체가 여럿이면 줄도 여럿(최대 5, `seen_at` 최신 먼저).
   - `status`: `active` → `"active"`, 아니면 `"inactive"`. `issued_at` = `created_at` 의 KST 날짜. `seen_at` = `last_used_at` 의 KST 날짜(없으면 `null`).
   - **`shared`(보강 1 · 12-28 16:30)**: 그 업체가 가진 작업표(같은 소유 규칙)에 **요청한 번호가 아닌 다른 인트라넷 광고주 번호**의 살아 있는 작업오더(연결 표 ∪ 직접 연결 칸)가 하나라도 이어져 있으면 `true`, 없으면 `false`, 판정 조회가 실패하면 `null`(+ `skipped` 에 `"advertiser_link_shared"`). 전용 링크는 **업체 단위**라서, `true` 일 때 `seen_at` 은 「이 광고주가 열어 본 날」이 아니라 「여럿이 함께 쓰는 계정이 열어 본 날」이다 — 받는 쪽(인트라넷)이 그렇게 적는다. 다른 광고주의 번호 · 수는 응답에 싣지 않는다(참 · 거짓만).
-  - ★ 운영 숫자(12-28): 작업오더가 있는 광고주 번호 44곳 가운데 41곳이 이 길로 전용 링크에 닿는다(광고주 번호당 업체는 정확히 1곳). 그런데 그 41쌍 가운데 **10쌍은 업체 칸의 인트라넷 번호가 작업오더의 광고주 번호와 다르다.** 다시 세어 보니(16:28 · `tools/rw4.out` R23) 소유 업체는 32곳이고 **그중 1곳에 광고주 번호 10개가 함께 걸려 있다** — 다른 10쌍 가운데 9쌍이 이 업체이고, 1쌍만 따로 다르다. 그래서 (1) 업체 칸(`advertisers.intranet_advertiser_id`)으로 잇지 않는다 — 업체 칸은 번호 하나만 담을 수 있어 나머지 9곳이 빠지고, 「이름으로 맞추지 않는다」는 현황판 규칙에도 걸린다. (2) 위 `shared` 를 싣는다 — 안 실으면 그 10곳 모두에 같은 「열어 본 날」이 그 광고주의 것처럼 보인다(최근 7일에 링크를 연 것은 업체 14곳인데 광고주 번호로 세면 23곳으로 부푼다).
+  - ★ 운영 숫자(12-28): 작업오더가 있는 광고주 번호 44곳이 이 길로 전용 링크에 닿는다(광고주 번호당 업체는 정확히 1곳). 처음에 작업표 설정 줄(`tab_configs`)의 탭 번호로 어림했을 때는 41곳이었고, 통로와 **같은 소유 규칙**(시트 탭 목록 `raw_sheet_tabs` 기준 · 탭 지정이 시트 전체보다 먼저)으로 다시 세니 44곳 전부다(작업표 180개 · 업체 32곳). 그 어림에서 41쌍 가운데 **10쌍은 업체 칸의 인트라넷 번호가 작업오더의 광고주 번호와 다르다.** 다시 세어 보니 소유 업체는 32곳이고 **그중 1곳에 광고주 번호 10개가 함께 걸려 있다** — 다른 10쌍 가운데 9쌍이 이 업체이고, 1쌍만 따로 다르다. 그래서 (1) 업체 칸(`advertisers.intranet_advertiser_id`)으로 잇지 않는다 — 업체 칸은 번호 하나만 담을 수 있어 나머지 9곳이 빠지고, 「이름으로 맞추지 않는다」는 현황판 규칙에도 걸린다. (2) 위 `shared` 를 싣는다 — 안 실으면 그 10곳 모두에 같은 「열어 본 날」이 그 광고주의 것처럼 보인다(최근 7일에 링크를 연 것은 업체 14곳인데 광고주 번호로 세면 23곳으로 부푼다).
 - `deploy_notify`: `trackb_deploy_notify_sends` 중 `kind = 'auto'` · `state = 'accepted'` 이고 **대상 오더의 작업표**(`sheet_id` + `tab_name`)에 해당하는 줄. `date` = 가장 최근 `day`, `count` = 최근 30일(KST) 안의 건수. 최근 90일 안에 없으면 줄을 만들지 않는다. `phone_masked` · `work_title` · `message_id` 는 SELECT 하지 않는다.
 
 ### 5-4. `events` — 오늘(KST) 이후 날짜만
@@ -105,6 +107,7 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
 | `slot` | `qna_slots.slot_date` · `booking_slots.slot_date` 중 `status = 'open'` | 끝나지 않은 오더 | 지금 운영에는 오늘 이후 줄이 0건이다. 표 ↔ 오더를 잇는 칸을 마이그레이션에서 확인한다 |
 
 - 같은 `(date, kind, basis)` 는 한 줄로 합치고 `count` 에 건수(`start` 는 오더 수, 나머지는 줄 수). 정렬은 날짜 오름차순 → `start` · `slot` · `review_due` 순. 6개째부터 자르고 `truncated.events = true`.
+- 날짜가 없으면 줄을 만들지 않는다. 「오늘」은 저장소의 KST 날짜 함수 하나(`kstTodayStr` 계열)로만 정한다 — UTC 로 자르지 않는다.
 
 ## 6. 부하 · 캐시
 - 요청 한 번 = 작은 SELECT 여러 개 + `tabStatsMap`(이미 30초 캐시가 있다). 구글·바깥 호출 0.
@@ -118,5 +121,8 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
 - `finish_candidate` · `progress` 는 작업표 숫자를 모르면 둘 다 `null`(`skipped` 에 `"progress"`).
 - `reports` 가 5줄을 넘으면 알림톡 줄을 남기고 링크 줄부터 자른다(`truncated.reports = true`).
 - 응답의 `advertiser_id` 는 요청한 그대로. 찾을 때는 대소문자를 가리지 않는다.
-- 받지 않는 인자는 목록에 없는 이름까지 전부 400 `unsupported_param`(인증이 먼저).
+- 받지 않는 인자는 목록에 없는 이름까지 전부 400 `unsupported_param`(인증이 먼저) — 계획 담당 확인(12-28).
+- `review_due` · `slot` 은 돌려보냄 오더도 포함한다. 열린 자리는 신청이 쥐고 있어도 센다. 쥔 신청이 살아 있다 = 상태 `applied` · `submitted`(운영 낱말 분포 확인).
+- `shared` 판정은 소유 규칙을 정방향(업체 → 작업표)으로 써서 한 번의 조회로 한다 — 번호가 빈 오더 · 지워진 오더는 세지 않고, 다른 광고주의 번호 · 개수는 읽지도 싣지도 않는다.
+- 접속 기록에 광고주 번호가 주소 그대로 남는다 — 개인정보 · 열쇠가 아니라 그대로 둔다(기존 피드도 같은 방식).
 

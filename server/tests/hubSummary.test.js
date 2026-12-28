@@ -503,7 +503,8 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
     assert.strictEqual(await sharedOf(id), true);
   });
   await ta('T10 shared — 같은 번호의 오더만 있으면 false (대소문자만 다른 같은 번호도 같은 광고주)', async () => {
-    const id = await mkShareCase(3, async ({ sheet, reqId }) => { const o = await mkOrder({ adv: reqId.toUpperCase(), status: 'published' }); await link(o, sheet, 'OTHER'); });
+    const id = await mkShareCase(3, async ({ sheet, reqId }) => { const o = await mkOrder({ adv: reqId.toUpperCase(), status: 'published' }); await link(o, sheet, 'OTHER');
+      await mkOrder({ adv: reqId.toUpperCase(), status: 'reviewing', sheet, tab: 'OTHER' }); });   // 연결 표 길과 직접 연결 길 둘 다
     assert.strictEqual(await sharedOf(id), false);
   });
   await ta('T10 shared — 다른 번호의 오더가 지워졌으면(deleted_at) false', async () => {
