@@ -73,7 +73,7 @@ const PART_ROW_ALLOW = ['id', 'title', 'channel', 'channel_custom', 'time_range'
   'is_popular', 'work_kind'];
 const PART_COMPUTED = ['participation_mode', 'state', 'todayCount', 'dailyQuota', 'opensAt', 'closesAt',
   'cutoffAt', 'allDay', 'startDate', 'endDate', 'scheduleSource', 'stateReason', 'stateMessage', 'closedKind',
-  'resumesOn', 'resumesAt', 'nextWorkDate', 'reopensAt', 'soldoutPaused'];
+  'resumesOn', 'resumesAt', 'willResume', 'nextWorkDate', 'reopensAt', 'soldoutPaused'];
 /* 조건부로만 붙는 계산 칸(값이 있을 때만) — 정확 비교에서 제외하되 행 칸이 아니어야 한다 */
 const OPTIONAL_COMPUTED = ['cashReceiptRequired', 'todayFilled', 'options', 'qtyTiers', 'holdChain', 'booking',
   'currentFee', 'feeScheduleActive', 'sequential', 'sequentialOpts'];
