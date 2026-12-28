@@ -186,11 +186,11 @@
       /* 관리자 모집공고 = 폭이 넓으므로 2열 고정이 아니라 너비만큼 채운다(리뷰어는 앱 폭이 고정이라 2열 유지) */
       .pcards-grid.pc-admin{grid-template-columns:repeat(auto-fill,minmax(258px,1fr));gap:12px}
       .pcard{position:relative;background:#fff;border:1px solid #E5E7EB;border-radius:14px;overflow:hidden;
-        box-shadow:0 2px 10px rgba(21,40,80,.06);cursor:pointer;display:flex;flex-direction:column;height:100%}
+        box-shadow:0 2px 10px rgba(var(--rv-ink-rgb,21,40,80),.06);cursor:pointer;display:flex;flex-direction:column;height:100%}
       .pcard.is-closed{opacity:.6;filter:grayscale(1)}
       .pcard.is-dim .pt-img,.pcard.is-dim .pt-ph{filter:grayscale(.35)}
       /* 썸네일: 정사각 전체 노출(잘림 없음) */
-      .pcard .pthumb{position:relative;width:100%;aspect-ratio:1/1;background:#F1F4FA;overflow:hidden}
+      .pcard .pthumb{position:relative;width:100%;aspect-ratio:1/1;background:var(--rv-paper,#F1F4FA);overflow:hidden}
       .pcard .pt-img{width:100%;height:100%;object-fit:contain;display:block}
       .pcard .pt-ph{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;background:#eef0f3;color:#94A3B8;font-size:1.9rem}
       /* 결정 443 — 사진을 못 불러왔을 때(.pthumb.pt-miss) 회색 칸 + 쇼핑백 그림 + 「사진을 불러오지 / 못했어요」. 사진 없는 카드(.pt-ph)도 같은 칸·같은 그림 + 「사진 없는 공고」(사용자 확정 2026-11-30).
@@ -207,7 +207,7 @@
       /* 우측 상단: 채널·배송 배지 */
       .pcard .pt-badges{position:absolute;top:8px;right:8px;z-index:6;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:82%}
       .pcard .pt-badge{font-size:.6rem;font-weight:800;border-radius:6px;padding:2px 6px;box-shadow:0 1px 3px rgba(0,0,0,.16);white-space:nowrap}
-      .pcard .pt-badge.ch{background:rgba(255,255,255,.95);color:#1550b8}
+      .pcard .pt-badge.ch{background:rgba(255,255,255,.95);color:var(--rv-link,#1550b8)}
       .pcard .pt-badge.dl{background:rgba(21,27,38,.76);color:#fff}
       .pcard .pt-badge.cr{background:#FFF7ED;color:#B45309;border:1px solid #FDBA74}
       /* 좌측 상단: 관리자수정 버튼 + 상태 리본 */
@@ -267,8 +267,8 @@
         padding:3px 7px;font-size:.64rem;font-weight:900;line-height:1.2;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.15)}
       .pcard .pt-pop-toggle.on{background:#FEE2E2;border-color:#F87171;color:#B91C1C}
       /* 관리자 수정 버튼: 썸네일 좌하단(상단 배지·리본과 겹치지 않게) */
-      .pcard .peditchip{position:absolute;bottom:8px;left:8px;z-index:7;font-size:.6rem;font-weight:900;background:#1B64DA;color:#fff;border:none;border-radius:6px;padding:3px 8px;cursor:pointer;box-shadow:0 1px 5px rgba(0,0,0,.3)}
-      .pcard .peditchip:hover{background:#1550b8}
+      .pcard .peditchip{position:absolute;bottom:8px;left:8px;z-index:7;font-size:.6rem;font-weight:900;background:var(--rv-ink,#1B64DA);color:#fff;border:none;border-radius:6px;padding:3px 8px;cursor:pointer;box-shadow:0 1px 5px rgba(0,0,0,.3)}
+      .pcard .peditchip:hover{background:var(--rv-ink,#1550b8)}
       /* 🧾 외부모집 수동제출(진짜 admin_token 전용) — 수정 칩 반대편에 둬서 서로 안 가린다 */
       .pcard .pmochip{position:absolute;bottom:8px;right:8px;z-index:7;font-size:.6rem;font-weight:900;background:#0F766E;color:#fff;border:none;border-radius:6px;padding:3px 8px;cursor:pointer;box-shadow:0 1px 5px rgba(0,0,0,.3)}
       .pcard .pmochip:hover{background:#0c5d57}
@@ -303,20 +303,20 @@
          ★ 이 블록은 템플릿 리터럴 안이다 — 주석에 백틱·달러중괄호를 쓰면 CSS 가 그 자리에서
            끊기고 뒤가 JS 로 파싱된다(실측: ReferenceError). */
       .pcard .pg-rt{display:flex;align-items:baseline;gap:5px;min-width:0}
-      .pcard .pgwb{flex:0 0 auto;align-self:center;border:1px solid #D3DAE6;background:#fff;color:#2563EB;
+      .pcard .pgwb{flex:0 0 auto;align-self:center;border:1px solid #D3DAE6;background:#fff;color:var(--rv-link,#2563EB);
         border-radius:6px;font-size:.62rem;font-weight:800;line-height:1;padding:2px 5px;white-space:nowrap;cursor:pointer}
-      .pcard .pgwb:hover{background:#EFF4FF;border-color:#A9C2F5}
+      .pcard .pgwb:hover{background:var(--rv-paper,#EFF4FF);border-color:var(--rv-line,#A9C2F5)}
       .pcard .pgwb[disabled]{opacity:.35;cursor:default;color:#6B7280}
-      .pcard .pg-vl b{color:#1b64da;font-size:.86rem}
+      .pcard .pg-vl b{color:var(--rv-link,#1b64da);font-size:.86rem}
       .pcard .pgauge.full .pg-vl b{color:#B45309}
       .pcard .pg-carry{display:inline-block;margin-right:5px;padding:1px 5px;border-radius:5px;
-        background:#EEF2FF;color:#4338CA;font-size:.62rem;font-weight:800;vertical-align:1px}
+        background:var(--rv-paper,#EEF2FF);color:var(--rv-link,#4338CA);font-size:.62rem;font-weight:800;vertical-align:1px}
       .pcard .pg-plan{display:inline-block;margin-right:5px;padding:1px 5px;border-radius:5px;
         background:#FEF3C7;color:#92400E;font-size:.62rem;font-weight:800;vertical-align:1px}
       /* 098: 이월 보류 칩(보라 — 파란 이월·노란 조절과 색 구분) · 클릭 = 원클릭 반영 확인창 */
       .pcard .pg-hold{display:inline-block;margin-right:5px;padding:1px 6px;border-radius:5px;cursor:pointer;
-        background:#EDE9FE;color:#6D28D9;border:1px solid #DDD6FE;font-size:.62rem;font-weight:800;vertical-align:1px}
-      .pcard .pg-hold:hover{background:#DDD6FE}
+        background:var(--rv-paper,#EDE9FE);color:var(--rv-link,#6D28D9);border:1px solid var(--rv-line,#DDD6FE);font-size:.62rem;font-weight:800;vertical-align:1px}
+      .pcard .pg-hold:hover{background:var(--rv-fill,#DDD6FE)}
       /* 표(주문 원장) 기준 총량 칩(2단계) — observe=앰버(관측), on=빨강(실제 마감) */
       .pcard .pg-tq{display:inline-block;margin-right:5px;padding:1px 6px;border-radius:5px;
         font-size:.56rem;font-weight:800;background:#FEF3C7;color:#92400E}
@@ -339,17 +339,17 @@
       .pcard .pg-key{display:flex;gap:10px;font-size:.6rem;font-weight:700;color:#6B7280;font-variant-numeric:tabular-nums}
       .pcard .pg-key span{display:inline-flex;align-items:center;gap:4px}
       .pcard .pg-key i{width:7px;height:7px;border-radius:2px;display:inline-block;font-style:normal}
-      .pcard .pg-key i.sub{background:#1b64da}
+      .pcard .pg-key i.sub{background:var(--rv-ink,#1b64da)}
       .pcard .pgauge.full .pg-key i.sub{background:#D97706}
       .pcard .pg-key i.hold{background:#F59E0B}
       .pcard .pg-key i.zero{background:#CBD5E1}
       .pcard .pg-key b{color:#111827}
       /* 스펙 두 줄 고정: 유입방식·결제방식·총 모집 / 연결 탭 */
-      .pcard .pspec{display:flex;flex-direction:column;gap:4px;min-height:38px;border-top:1px solid #F1F4FA;padding-top:7px}
+      .pcard .pspec{display:flex;flex-direction:column;gap:4px;min-height:38px;border-top:1px solid var(--rv-line,#F1F4FA);padding-top:7px}
       .pcard .sp-row{display:flex;align-items:center;gap:4px;min-height:17px}
       .pcard .sp-chip{font-size:.58rem;font-weight:800;border-radius:5px;padding:2px 6px;white-space:nowrap;flex-shrink:0}
-      .pcard .sp-chip.flow{background:#EEF3FD;color:#1550b8}
-      .pcard .sp-chip.pay{background:#F3F0FE;color:#6D28D9}
+      .pcard .sp-chip.flow{background:var(--rv-paper,#EEF3FD);color:var(--rv-link,#1550b8)}
+      .pcard .sp-chip.pay{background:var(--rv-paper,#F3F0FE);color:var(--rv-link,#6D28D9)}
       /* 칩은 접지 않는다(요구). 폭을 넘치면 좌우로 흘러가며 전부 보이게 한다 —
          단 **넘칠 때만** 움직인다(칩 2~3개인 평상시 카드는 정지 = 시선 분산 방지). */
       .pcard .sp-chipwrap{flex:1;min-width:0;overflow:hidden}
@@ -365,15 +365,15 @@
       /* 총 모집 숫자는 어떤 경우에도 밀리지 않는다 */
       .pcard .sp-tot{margin-left:auto;font-size:.61rem;font-weight:800;color:#4B5563;font-variant-numeric:tabular-nums;white-space:nowrap;flex-shrink:0;padding-left:4px}
       .pcard .sp-tot b{color:#111827}
-      .pcard .sp-link{font-size:.6rem;color:#8A93A3;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .pcard .sp-link{font-size:.6rem;color:var(--rv-faint,#8A93A3);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .pcard .sp-link.warn{color:#B42318;font-weight:800}
       /* 액션 바 — 항상 카드 맨 아래(margin-top:auto)라 카드 높이가 달라도 줄이 맞는다 */
-      .pcard .pact{display:flex;align-items:center;gap:4px;border-top:1px solid #F1F4FA;padding-top:8px;margin-top:auto}
+      .pcard .pact{display:flex;align-items:center;gap:4px;border-top:1px solid var(--rv-line,#F1F4FA);padding-top:8px;margin-top:auto}
       .pcard .uic{position:relative;flex:1;min-width:0;background:#F5F7FB;border:1px solid #E8ECF4;border-radius:8px;
         padding:6px 3px;font-size:.62rem;font-weight:800;color:#4B5563;cursor:pointer;font-family:inherit;text-align:center;white-space:nowrap}
-      .pcard .uic:hover{background:#EEF3FD;color:#1b64da;border-color:#CFE0FB}
-      .pcard .uic.ctrl{background:#F3F0FE;border-color:#DED5FB;color:#6D28D9}
-      .pcard .uic.ctrl:hover{background:#E9E2FD;border-color:#C9BAF8;color:#5B21B6}
+      .pcard .uic:hover{background:var(--rv-paper,#EEF3FD);color:var(--rv-link,#1b64da);border-color:var(--rv-line,#CFE0FB)}
+      .pcard .uic.ctrl{background:var(--rv-paper,#F3F0FE);border-color:var(--rv-line,#DED5FB);color:var(--rv-link,#6D28D9)}
+      .pcard .uic.ctrl:hover{background:var(--rv-paper,#E9E2FD);border-color:var(--rv-line,#C9BAF8);color:var(--rv-link,#5B21B6)}
       /* 빨간 원 = 지각 접수(결제했는데 자리 없음) 건수. 수동확정하면 사라진다. */
       .pcard .uic .bdg{position:absolute;top:-7px;right:-6px;min-width:17px;height:17px;border-radius:99px;
         background:#EF4444;color:#fff;font-size:.58rem;font-weight:900;line-height:17px;padding:0 4px;
@@ -398,7 +398,7 @@
       .pcmenu .pcmrow .pcmi{flex:1;min-width:0}
       .pcmenu .pchelp{flex:none;width:20px;height:20px;margin:0 6px 0 2px;padding:0;border:1px solid #C7CEDB;border-radius:50%;
         background:#fff;color:#6B7280;font-family:inherit;font-size:.66rem;font-weight:800;line-height:18px;text-align:center;cursor:pointer}
-      .pcmenu .pchelp:hover{border-color:#007aff;color:#007aff;background:#F2F8FF}
+      .pcmenu .pchelp:hover{border-color:var(--rv-ink,#007aff);color:var(--rv-link,#007aff);background:var(--rv-paper,#F2F8FF)}
       .pchelpov{position:fixed;inset:0;z-index:10090;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:24px;cursor:zoom-out}
       .pchelpov img{display:block;max-width:min(1400px,94vw);max-height:90vh;border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.35);background:#f5f5f7;cursor:default}
       .pchelpov .pchelpx{position:absolute;top:16px;right:18px;width:34px;height:34px;border:0;border-radius:50%;background:rgba(255,255,255,.92);
@@ -416,7 +416,7 @@
       .pcard .pbtn{display:block;text-align:center;border:none;width:100%;background:linear-gradient(135deg,#3182f6,#1b64da);color:#fff;
         font-size:.76rem;font-weight:800;border-radius:9px;padding:9px;margin-top:auto;font-family:inherit;cursor:pointer}
       .pcard .pbtn.off{background:#EEF1F7;color:#94A3B8;cursor:default}
-      .pcard .pnote{font-size:.6rem;color:#9CA3AF;text-align:center}
+      .pcard .pnote{font-size:.6rem;color:var(--rv-faint,#9CA3AF);text-align:center}
       .cae-ovl{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px}
       .cae-box{box-sizing:border-box;background:#fff;border-radius:16px;max-width:520px;width:100%;max-height:94vh;overflow-y:auto;padding:16px 18px;box-shadow:0 8px 30px rgba(0,0,0,.25)}
       .cae-box *{box-sizing:border-box}
@@ -427,7 +427,7 @@
       .cae-btn{border:none;cursor:pointer;border-radius:9px;font-weight:800;font-size:.8rem;padding:10px 14px}
       .cae-btn.pri{background:linear-gradient(135deg,#3182f6,#1b64da);color:#fff;flex:1}
       .cae-btn.gho{background:#EEF1F7;color:#4B5563}
-      .cae-note{font-size:.64rem;color:#9CA3AF;margin-top:3px}
+      .cae-note{font-size:.64rem;color:var(--rv-faint,#9CA3AF);margin-top:3px}
       .cae-toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:100001;   /* 결정 469: 알림은 화면 한가운데 */
         background:#111827;color:#fff;
         font-size:.8rem;font-weight:700;border-radius:10px;padding:10px 16px;max-width:86vw;box-shadow:0 4px 16px rgba(0,0,0,.3)}
@@ -444,8 +444,8 @@
       .pcard .pt-sash.ready .ps-t{color:#fff;font-size:.64rem;font-weight:900}
       /* 결정 441 — 카드 제목은 진짜 링크(길게 눌러 새 탭 · 화면 읽기 프로그램). 모양은 제목 글자 그대로, 키보드로 올 때만 테두리 */
       .pcard .ptitle a{color:inherit;text-decoration:none;display:inline}
-      .pcard .ptitle a:focus-visible{outline:2px solid #3182f6;outline-offset:2px;border-radius:4px}
-      .pcard .pbtn[tabindex="-1"]:focus-visible{outline:2px solid #3182f6;outline-offset:2px}
+      .pcard .ptitle a:focus-visible{outline:2px solid var(--rv-ink,#3182f6);outline-offset:2px;border-radius:4px}
+      .pcard .pbtn[tabindex="-1"]:focus-visible{outline:2px solid var(--rv-ink,#3182f6);outline-offset:2px}
       /* 결정 454 — 공고 화면 머리 카드 글자·누르는 곳 하한 (남은화면 점검 B · L12·L13)
          공고 화면 머리 카드(#preCard)는 .pcards-grid 밖이라 아래 441 하한이 안 닿았다(9~10.9px 글자 · 리본·배지·「오늘 구매마감까지」 등) → 같은 값(.69rem)을 #preCard 범위로.
          리뷰어 카드 [참여하기]는 누르는 자리 40px 이상(::after · 보이는 높이는 홈 30px · 공유 목록 33px 그대로). 관리자 격자(.pc-admin)는 :not 으로 제외 — 직원 화면 불변. ★ 이 값을 낮추지 않는다(완화 금지 — 결정 454). */
@@ -720,7 +720,7 @@
     // null = 위반 수를 확인하지 못함(조회 실패) — 0 으로 꾸미지 않고 회색 "?" (칸이 없는 구버전 서버는 undefined → 표시 없음)
     const ruleUnknown = !!(c.ops && c.participation_mode && c.ops.ruleViolations === null);
     const bdg = (late > 0 ? `<span class="bdg" title="지각 접수 ${late}건 — 수동확정이 필요합니다">${late}</span>` : '')
-      + (blogPend > 0 ? `<span class="bdg bdg-blog" style="background:#7C3AED" title="블로그 참여 신청 ${blogPend}건 — 승인 대기 중">${blogPend}</span>` : '')
+      + (blogPend > 0 ? `<span class="bdg bdg-blog" style="background:var(--rv-ink,#7C3AED)" title="블로그 참여 신청 ${blogPend}건 — 승인 대기 중">${blogPend}</span>` : '')
       // ★ 결정 242: 주황 원 = 공고 참여 규칙에 걸린 바로 구매 수(막지 않고 표시만) — 참여 관리의 바로 구매 목록에서 확인
       + (ruleBad > 0 ? `<span class="bdg bdg-rule" style="background:#EA580C" title="규칙 위반 바로 구매 ${ruleBad}건 — [로그] → 참여 관리의 바로 구매 목록에서 확인하세요(입금 여부는 담당자가 정합니다)">${ruleBad}</span>`
         : ruleUnknown ? '<span class="bdg bdg-rule" style="background:#9CA3AF" title="규칙 위반 바로 구매 수를 확인하지 못했습니다 — 잠시 후 새로고침해 주세요">?</span>' : '');
@@ -941,9 +941,9 @@
     const crChip = c.cashReceiptRequired === true ? `<span class="pt-badge cr">🧾 현금영수증</span>` : '';
     // 📝 127: 블로그체험단 배지 — 서버가 준 work_kind 정확 일치(빈 값·필드 부재 = 리뷰 = 배지 없음)
     const isBlogCard = c.work_kind === 'blog';
-    const blogChip = isBlogCard ? `<span class="pt-badge" style="background:#7C3AED;color:#fff">📝 블로그</span>`
+    const blogChip = isBlogCard ? `<span class="pt-badge" style="background:var(--rv-ink,#7C3AED);color:#fff">📝 블로그</span>`
       // 💬 결정 321: Q&A체험단 배지(확정 2) — 같은 자리·같은 규칙(정확 일치)
-      : c.work_kind === 'qna' ? `<span class="pt-badge" style="background:#1b64da;color:#fff">Q&amp;A</span>`
+      : c.work_kind === 'qna' ? `<span class="pt-badge" style="background:var(--rv-ink,#1b64da);color:#fff">Q&amp;A</span>`
       // 📅 결정 409: 네이버예약리뷰 배지 — 같은 자리·같은 규칙(정확 일치)
       : c.work_kind === 'booking' ? `<span class="pt-badge" style="background:#03C75A;color:#fff">📅 네이버 예약</span>`
       // 🧾 결정 434: 영수증리뷰 배지 + 남은 영수증(서버 receiptLeft = 아직 아무에게도 안 간 장 · 숫자만)
@@ -1117,9 +1117,9 @@
         //   — 종전엔 게시된 공고에도 "게시 전"이라고 적어 미게시로 오해됐다.
         const z = _zeroQuotaNote(c, isPre, isDraft);
         gauge = `<div class="pgauge">
-          <div class="pg-row"><span class="pg-lb">오늘 모집</span><span class="pg-rt"><span class="pg-vl">${chips}<span style="color:#B6BDC9">${z.label}</span></span>${wbBtn}</span></div>
+          <div class="pg-row"><span class="pg-lb">오늘 모집</span><span class="pg-rt"><span class="pg-vl">${chips}<span style="color:var(--rv-faint,#B6BDC9)">${z.label}</span></span>${wbBtn}</span></div>
           <div class="pg-track"></div>
-          <div class="pg-key"><span style="color:#B6BDC9">${z.desc}</span></div>
+          <div class="pg-key"><span style="color:var(--rv-faint,#B6BDC9)">${z.desc}</span></div>
         </div>`;
       }
     }
@@ -1204,7 +1204,7 @@
         <div class="pthumb${thumbCls}${overlay ? ' pt-hasovl' : ''}">${thumbInner}${overlay}${badges}${topleft}${repurchaseSash}${editChip}${moChip}</div>
         <div class="pbody">
           <h3 class="ptitle"><a href="campaign.html?id=${encodeURIComponent(c.id)}" onclick="event.stopPropagation()">${_esc(c.title || '(제목 없음)')}</a></h3>
-          ${c.nowRecruiting ? `<div class="pt-now" style="font-size:.74rem;font-weight:700;color:#1D4ED8;margin:-2px 0 4px">지금 모집: ${_esc(c.nowRecruiting)}</div>` : ''}
+          ${c.nowRecruiting ? `<div class="pt-now" style="font-size:.74rem;font-weight:700;color:var(--rv-link,#1D4ED8);margin:-2px 0 4px">지금 모집: ${_esc(c.nowRecruiting)}</div>` : ''}
           <div class="pmeta">${timeTxt ? `<span>${timeIcon} ${_esc(timeTxt)}</span>` : ''}${isBlogCard ? '<span class="pt-live">승인제</span>' : (now === 'join' ? '<span class="pt-live">바로참여</span>' : '')}${fee ? `<span class="pt-fee">💰 ${_esc(fee)}${_bfbAlpha(c, admin, fee)}</span>` : ''}</div>
           ${_optChip(c)}
           ${gauge}
@@ -1410,7 +1410,7 @@
     ovl.innerHTML = `
       <div class="cae-box">
         <h3>✏️ 공고 수정 <span style="flex:1"></span>
-          <a id="caeViewLink" href="#" target="_blank" style="font-size:.7rem;font-weight:800;color:#1b64da;text-decoration:none">👁 리뷰어 화면</a></h3>
+          <a id="caeViewLink" href="#" target="_blank" style="font-size:.7rem;font-weight:800;color:var(--rv-link,#1b64da);text-decoration:none">👁 리뷰어 화면</a></h3>
         <label class="cae-lb">공고 제목</label>
         <input id="cae_title" class="cae-in" type="text">
         <div class="cae-g2">
@@ -1452,10 +1452,10 @@
         <label class="cae-lb">이월 반영</label>
         <input id="cae_carry_mode" type="hidden" value="auto">
         <div style="display:inline-flex;border:1px solid #cbd5e1;border-radius:9px;overflow:hidden">
-          <button type="button" id="cae_carry_auto" onclick="CampCards._caeCarry('auto')" style="border:0;background:#2563EB;color:#fff;padding:6px 12px;font-size:.72rem;font-weight:700;cursor:pointer">자동 반영 (기본)</button>
+          <button type="button" id="cae_carry_auto" onclick="CampCards._caeCarry('auto')" style="border:0;background:var(--rv-ink,#2563EB);color:#fff;padding:6px 12px;font-size:.72rem;font-weight:700;cursor:pointer">자동 반영 (기본)</button>
           <button type="button" id="cae_carry_hold" onclick="CampCards._caeCarry('hold')" style="border:0;background:#fff;color:#64748B;padding:6px 12px;font-size:.72rem;font-weight:700;cursor:pointer">보류 후 수동 반영</button>
         </div>
-        <div id="cae_carry_note" class="cae-note" style="display:none;color:#5B21B6">⏸ 보류 = 미달분을 자동으로 얹지 않고 쌓아둡니다. 보류분 반영은 관리자 화면(카드 ⏸ 칩·[📅 인원])에서만 가능합니다 — 물량은 사라지지 않습니다(총량까지 계속 모집). ※ 시트 일정 공고는 정원을 시트가 정해 이 설정이 적용되지 않습니다.</div>
+        <div id="cae_carry_note" class="cae-note" style="display:none;color:var(--rv-link,#5B21B6)">⏸ 보류 = 미달분을 자동으로 얹지 않고 쌓아둡니다. 보류분 반영은 관리자 화면(카드 ⏸ 칩·[📅 인원])에서만 가능합니다 — 물량은 사라지지 않습니다(총량까지 계속 모집). ※ 시트 일정 공고는 정원을 시트가 정해 이 설정이 적용되지 않습니다.</div>
         <label class="cae-lb">랜딩(상품) URL</label>
         <div style="display:flex;gap:6px">
           <input id="cae_landing" class="cae-in" type="text" style="flex:1;min-width:0" placeholder="https://">
@@ -1474,7 +1474,7 @@
           <div class="cae-lb" style="display:flex;align-items:center;gap:6px">
             🧭 연결된 작업내용 <span style="font-weight:400;color:#9CA3AF">— 리뷰어가 참여 후 보는 내용(읽기전용)</span>
           </div>
-          <div id="cae_wd_cards" style="max-height:340px;overflow-y:auto;background:#F0F2FA;border-radius:12px;padding:10px;margin-top:6px"></div>
+          <div id="cae_wd_cards" style="max-height:340px;overflow-y:auto;background:var(--rv-paper,#F0F2FA);border-radius:12px;padding:10px;margin-top:6px"></div>
         </div>
         <div id="cae_wd_none" class="cae-note" style="display:none">연결된 작업내용이 없습니다 — 관리자 대시보드 → 캠페인 탭에서 등록할 수 있어요.</div>
         <div class="cae-note">채널·모집내용·작업내용 등 전체 항목 수정은 관리자 대시보드 → 캠페인 탭에서</div>
@@ -1637,9 +1637,9 @@
     const a = document.getElementById('cae_carry_auto');
     const h = document.getElementById('cae_carry_hold');
     if (a && h) {
-      a.style.background = m === 'auto' ? '#2563EB' : '#fff';
+      a.style.background = m === 'auto' ? 'var(--rv-ink,#2563EB)' : '#fff';
       a.style.color = m === 'auto' ? '#fff' : '#64748B';
-      h.style.background = m === 'hold' ? '#7C3AED' : '#fff';
+      h.style.background = m === 'hold' ? 'var(--rv-ink,#7C3AED)' : '#fff';
       h.style.color = m === 'hold' ? '#fff' : '#64748B';
     }
     const note = document.getElementById('cae_carry_note');

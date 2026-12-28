@@ -22,10 +22,10 @@ function _loadNoticeBanner() {
         banner.style.color = "#991B1B";
         banner.querySelector("i").style.color = "#DC2626";
       } else if (obj.type === "info") {
-        banner.style.background = "#EFF6FF";
-        banner.style.borderBottomColor = "#BFDBFE";
-        banner.style.color = "#1E40AF";
-        banner.querySelector("i").style.color = "#3B82F6";
+        banner.style.background = "#f4f1ea";
+        banner.style.borderBottomColor = "rgba(31,27,22,.2)";
+        banner.style.color = "#1f4fa3";
+        banner.querySelector("i").style.color = "#1f4fa3";
       }
     }
   } catch(_) {}

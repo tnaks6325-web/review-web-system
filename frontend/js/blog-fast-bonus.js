@@ -93,7 +93,7 @@
       if (typeof document === 'undefined' || !document || !document.head || document.getElementById('bfbAlphaCss')) return;
       var s = document.createElement('style');
       s.id = 'bfbAlphaCss';
-      s.textContent = '.bfb-alpha{color:' + ALPHA_COLOR + ';font-weight:800;margin-left:3px;white-space:nowrap}.fee.rev .bfb-alpha{color:' + ALPHA_COLOR_ON_BADGE + '}';
+      s.textContent = '.bfb-alpha{color:' + ALPHA_COLOR + ';font-weight:700;margin-left:3px;white-space:nowrap}.fee.rev .bfb-alpha{color:' + ALPHA_COLOR_ON_BADGE + '}';
       document.head.appendChild(s);
     } catch (_) { /* 스타일을 못 심어도 글자(+α)는 그대로 읽힌다 */ }
   }

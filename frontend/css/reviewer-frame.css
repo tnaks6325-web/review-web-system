@@ -1,0 +1,206 @@
+/* ════════════════════════════════════════════════════════════════════
+   리뷰어 화면 공통 틀 — 결정 541 (전역 다듬기 4묶음 · 색과 글꼴 토대)
+   홈·공고·구매양식·리뷰 제출·공유 목록·보고서가 맨 뒤에 읽는다(직원 화면 workdesk.html 은 읽지 않는다).
+   방향: 꼼꼼한 · 담백한 · 믿을 만한 — 종이색 바탕에 먹색 단추, 색은 상품 사진·마감 시계·돈 숫자에만.
+
+   ★ 색 값의 출처
+     - 화면 토큰(--p · --bg · --t1 …)은 각 화면 파일의 :root 에 직접 적혀 있다(이 파일이 안 읽혀도 색은 같다).
+     - 이 파일은 ① 직원 화면과 같이 쓰는 파일(campaign-cards.js 등)이 var(--rv-…, 원래값) 으로 읽는 변수
+       ② 모양(둥글기 · 테두리 · 그림자 · 굵기) ③ 글꼴 한 벌만 정한다.
+     - --rv-* 는 리뷰어 화면에서만 정의된다 → 직원 화면에서는 원래값(폴백)이 그대로 쓰인다.
+   ★ 6묶음(구조)·5묶음(아이콘·문구)의 규칙은 여기 없다.
+   ════════════════════════════════════════════════════════════════════ */
+
+/* ── 1. 변수 ── */
+html:root{
+  --rv-paper:#f4f1ea; --rv-fill:#ece7dc; --rv-ink:#1f1b16; --rv-link:#1f4fa3; --rv-faint:#6a6156; --rv-line:rgba(31,27,22,.2);
+  --rv-paper-rgb:244,241,234; --rv-fill-rgb:236,231,220; --rv-ink-rgb:31,27,22; --rv-link-rgb:31,79,163;
+  --u-line:rgba(31,27,22,.12); --u-line2:rgba(31,27,22,.2); --u-fill:#ece7dc;
+  --rv-sans:'Pretendard Variable','Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;
+}
+/* ── 2. 글꼴 한 벌 · 기본 ── */
+html:root body,
+html:root body *:not([class*="fa-"]):not(.fa):not(.fas):not(.far):not(.fab){font-family:var(--rv-sans) !important}
+html:root body{letter-spacing:0 !important;font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere;color:var(--t1);background:var(--bg) !important}
+html:root :is(h1,h2,h3,.modal-header h2,.modal-header h3,.modal-header .modal-title,.login-box h2,.login-card h2,.gate-title){font-weight:700;letter-spacing:-.01em}
+html:root :is(b,strong){font-weight:600}
+html:root :is(i,em):not([class*="fa-"]):not(.fa):not(.fas):not(.far){font-style:normal}
+
+/* 토스 스킨이 모든 단추·배지·카드에 걸던 것(12px 단추·999px 배지·20px 카드·색 그림자)을 크기에 맞게 */
+html:root :is(button,.btn){border-radius:10px !important;font-weight:600;letter-spacing:0}
+html:root :is(.btn-primary,.btn-submit,.pri,button.pri,.btn-index-build,.ostart,.sdp-btn-apply,.seg button.active,.btn-camp-refresh.primary){background:var(--p) !important;box-shadow:none !important}
+html:root :is(.card,.summary-card,.stats-card,.pane-card,.dash-campaign-block,.so-card,.sum-card,.login-box,.login-card,.tbl-scroll,.pane,.panel,.index-status-card){border-radius:12px !important;border:1px solid var(--u-line) !important;box-shadow:none !important}
+html:root :is(.modal,.modal-box){border-radius:16px !important;box-shadow:var(--toss-shadow-lg) !important}
+html:root :is(.pill,.chip,.badge,.tag,.index-badge,.status,.status-pill,[class*="badge"],[class*="-pill"],[class*="chip"]){border-radius:6px !important;font-weight:600 !important;letter-spacing:0}
+html:root input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]),html:root select,html:root textarea{border-radius:10px !important}
+html:root ::placeholder{color:#75757a !important}
+html:root :is(a,button,[tabindex],[role="button"]):focus-visible{outline:2px solid var(--p) !important;outline-offset:2px;box-shadow:none !important}
+
+/* ── 2. 리뷰어 홈(index.html) ── */
+html:root .page-wrap{background:var(--bg);box-shadow:none}
+html:root .home-header{background:var(--bg) !important;box-shadow:none !important}
+html:root .home-section-title{font-size:16px;font-weight:700;color:var(--t1)}
+html:root .home-section-title i[class*="fa-"]{color:var(--t3);font-size:.9em}
+html:root .tabbar{border-top:1px solid var(--u-line);box-shadow:none;background:rgba(255,255,255,.96)}
+html:root .tabbar button{font-weight:500;color:var(--t3);border-radius:8px !important}
+html:root .tabbar button.on{color:var(--p-dark);font-weight:600}
+html:root .tabbar button [id$="Dot"]{background:var(--err);font-weight:600}
+
+/* 모집공고 종류 탭 · 보기 전환 */
+html:root .rc-kt{border-radius:8px !important;font-weight:500;background:none;color:var(--t2);border:1px solid var(--u-line);box-shadow:none}
+html:root .rc-kt.on{background:var(--t1);border-color:var(--t1);color:#fff;font-weight:600}
+html:root .rc-kt .n{font-weight:400;opacity:.72}
+html:root .rc-viewtoggle{border-radius:8px;background:var(--u-fill)}
+html:root .rc-viewtoggle button{border-radius:6px !important}
+html:root .rc-viewtoggle button.on{box-shadow:0 1px 2px rgba(0,0,0,.12)}
+
+/* 모집공고 카드 — 상품 사진과 마감 시계가 이 화면의 주인공. 배지·단추는 조용하게 */
+html:root .pcard{border:1px solid var(--u-line);border-radius:12px;box-shadow:none}
+html:root .pcard .pthumb{background:#ececf0}
+html:root .pt-badges{gap:4px}
+html:root .pt-badge{border-radius:6px !important;font-size:11px;font-weight:600 !important;background:rgba(255,255,255,.94) !important;color:var(--t1) !important;box-shadow:none !important;padding:2px 6px}
+html:root .live-pill{border-radius:6px !important;background:rgba(20,20,22,.78) !important;color:#fff;font-weight:600 !important;box-shadow:none}
+html:root .live-pill .dot{background:#34c759 !important}
+html:root .pt-ovl .lab{font-weight:500}
+html:root .pt-ovl .ot{font-weight:600;letter-spacing:.02em}
+html:root .ptitle,html:root .ptitle a{font-weight:600;color:var(--t1)}   /* 크기·줄 높이는 그대로 — 키우면 두 칸 목록의 카드가 한 장에 9px씩 길어진다 */
+html:root .pmeta{color:var(--t3);font-weight:400;font-size:12px}
+html:root .pmeta .pt-live{background:none !important;color:var(--ok);padding:0;font-weight:600 !important;border-radius:0 !important}
+html:root .pmeta .pt-fee{color:var(--t1);font-weight:600}
+html:root .pg-track{background:var(--u-fill)}
+html:root .pg-fill{background:var(--p) !important}
+html:root .pg-vl{color:var(--t3);font-weight:400}
+html:root .pg-vl b{color:var(--t1);font-weight:600}
+html:root .pbtn{border-radius:10px !important;font-weight:600;box-shadow:none !important}
+html:root .pbtn.go{background:var(--p) !important;color:#fff}
+html:root .pnote{color:var(--t3);font-size:12px}
+html:root .rc-card{border:1px solid var(--u-line);border-radius:12px;box-shadow:none}
+html:root .rc-apply-btn{border-radius:10px !important;font-weight:600;box-shadow:none !important}
+
+/* 로그인 */
+html:root .login-hero .hlogo{background:var(--t1) !important;border-radius:12px;box-shadow:none}
+html:root .login-hero h1{font-size:24px;font-weight:700;letter-spacing:-.01em;line-height:1.3}
+html:root .login-btn{background:var(--p) !important;box-shadow:none !important;font-weight:600;border-radius:12px !important}
+html:root .login-input,html:root .login-phone-row{border-radius:10px !important}
+
+/* ── 3. 공고 화면(campaign.html) ── */
+html:root .hd{background:rgba(255,255,255,.96) !important;box-shadow:none !important;border-bottom:1px solid var(--u-line)}
+html:root .hd-tt{color:var(--t1);font-weight:600;font-size:16px}
+html:root .hd-back{background:none;border:0;color:var(--t1);border-radius:8px}
+html:root .cardbx{border:1px solid var(--u-line);border-radius:12px;box-shadow:none}
+html:root .wd-tt{font-size:13px;font-weight:600;color:var(--t2)}
+html:root #popNotice.cardbx{border-color:var(--u-line)}
+html:root #popNotice .wd-tt{color:var(--err)}
+html:root .lockcard .e{font-size:22px;color:var(--t3);line-height:1.2}
+html:root .lockcard .m{font-size:15px;font-weight:600}
+html:root .btn{border-radius:12px !important;font-weight:600;box-shadow:none !important}
+html:root .btn.ghost{background:var(--u-fill);color:var(--t1)}
+html:root :is(#joinBtn,.btn.join,.btn.primary,.btn.pri){background:var(--p) !important;color:#fff}
+html:root #popNotice.cardbx{border:1px solid var(--u-line) !important}
+html:root .pmeta .pt-live{border:0 !important}
+html:root .btn{background:var(--p);color:#fff}
+html:root .btn:is(.ghost,.sub,.line,.gray,.cancel){background:var(--u-fill);color:var(--t1)}
+
+/* 소식 · 공지 */
+html:root #reviewerNoticeList>div{border:1px solid var(--u-line);border-radius:12px !important;box-shadow:none !important}
+html:root #reviewerHomeBanner a{border-radius:12px;box-shadow:none !important;border:1px solid var(--u-line)}
+html:root .rpc-banner{border:1px solid var(--u-line);box-shadow:none !important}
+html:root .rpc-banner-go{border-radius:8px !important;background:var(--p-light);color:var(--p-dark)}
+
+/* 리뷰내역 */
+html:root .results-title{font-size:16px;font-weight:700}
+html:root .results-title i{color:var(--t3)}
+html:root .sumcard{border:1px solid var(--u-line);border-radius:12px;box-shadow:none}
+html:root .sumcard .h .t{font-size:13px;font-weight:600;color:var(--t2)}
+html:root .sumcard .h .cnt{background:none !important;color:var(--t3);font-weight:400 !important;padding:0}
+html:root .sumrow .k{font-weight:400;color:var(--t2)}
+html:root .sumrow .k small{font-weight:400;color:var(--t3)}
+html:root .sumrow .v{font-weight:600}
+html:root .sumdiv{background:var(--u-line)}
+html:root .sumtot .k{font-weight:600}
+html:root .sumtot .v{font-size:22px;font-weight:700;color:var(--p-dark);letter-spacing:-.01em}
+html:root .sumnote{color:var(--t3)}
+html:root .sumnote b{font-weight:600;color:var(--t2)}
+html:root .review-subtabs{background:var(--u-fill);border-radius:10px;box-shadow:none;padding:2px}
+html:root .review-subtab{border-radius:8px !important;background:none;color:var(--t2);font-weight:500;box-shadow:none !important}
+html:root .review-subtab.active{background:var(--card) !important;color:var(--t1) !important;font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12) !important}
+html:root .review-subtab .cnt{background:none !important;color:var(--t3) !important;font-weight:400;padding:0}
+html:root .result-card{border:1px solid var(--u-line);border-radius:12px;box-shadow:none}
+html:root .camp-thumb{background:#ececf0 !important;border-radius:8px;color:var(--t3)}
+html:root .c-meta{color:var(--t3);font-weight:400}
+html:root .c-who{color:var(--t2);font-weight:500}
+html:root .c-name{font-weight:600}
+html:root .fee{background:none !important;padding:0 !important;color:var(--t2) !important;font-weight:500 !important;border-radius:0 !important}
+html:root .fee+.fee::before{content:'·';margin:0 6px 0 2px;color:var(--t3)}
+html:root .c-reason{color:var(--t3);font-weight:400}
+
+/* 참여상품 정보 창의 단추 여섯 개가 여섯 색이던 것 → 할 일 하나만 파랑, 나머지는 회색, 취소만 빨간 글자(카카오 노랑은 브랜드색이라 유지) */
+html:root .part-info-btn{box-shadow:none !important;font-weight:600;border:1px solid transparent}
+html:root .part-info-btn:not(.chat):not(.submit):not(.cancel){background:var(--u-fill) !important;color:var(--t1) !important;border-color:transparent !important}
+html:root .part-info-btn.submit{background:var(--p) !important;color:#fff !important}
+html:root .part-info-btn.cancel{background:var(--card) !important;color:var(--err) !important;border-color:var(--u-line2) !important}
+
+/* 자동 점검에서 남은 것 */
+html:root .sumcard .h .cnt{border-radius:0 !important}
+html:root :is(input,select,textarea):focus{box-shadow:none !important;outline:2px solid var(--p);outline-offset:0}
+html:root :is(.login-phone-row,.login-input-wrap):focus-within{box-shadow:none !important;outline:2px solid var(--p);outline-offset:0}
+
+/* 리뷰 제출·구매양식(search.html) — 머리 아이콘의 그라데이션, 입력칸의 파란 번짐 */
+html:root .header-icon{background:var(--t1) !important;background-image:none !important;box-shadow:none !important;border-radius:10px}
+html:root :is(.auth-input,.form-input,.inp,input,select,textarea):focus{box-shadow:none !important}
+
+/* 공유 목록(recruit.html): 고른 탭을 코드가 보라색으로 직접 칠한다 → 홈과 같은 모양(aria-pressed 로 가린다) */
+html:root .rc-kt[aria-pressed="true"]{background:var(--t1) !important;border-color:var(--t1) !important;color:#fff !important;font-weight:600}
+html:root .rc-kt[aria-pressed="false"]{background:none !important;border-color:var(--u-line) !important;color:var(--t2) !important}
+html:root .rc-header-title{font-weight:700;letter-spacing:-.01em}
+html:root .rc-notice{border-radius:10px}
+html:root .tabbar{background:rgba(255,253,248,.97)}
+html:root .tabbar button.on{color:var(--t1)}
+html:root .hd,html:root .home-header{background:var(--bg) !important}
+html:root .pg-fill{background:var(--t1) !important}
+html:root .live-pill .dot{background:#e0562f !important}
+html:root .rpc-banner-go{background:var(--u-fill);color:var(--t1)}
+html:root .part-info-btn.submit{background:var(--t1) !important}
+
+/* B안의 옅은 파랑 카드 단추 → 종이색 바탕에 먹색 글자(파랑을 버렸으므로) */
+html:root .pbtn.go{background:var(--u-fill) !important;color:var(--t1) !important}
+
+/* D: 입력칸 초점 테두리·카드 그림자에 남은 파랑 → 먹색 테두리 / 무채색 그림자 */
+html:root :is(input,textarea,select):focus{box-shadow:0 0 0 3px rgba(31,27,22,.14) !important;border-color:#1f1b16 !important;outline-color:#1f1b16 !important}
+html:root .pf-acct{box-shadow:0 1px 2px rgba(0,0,0,.05) !important}
+:where(html:root) :where(a:link,a:visited){color:#1f4fa3}
+
+/* 모양을 안 준 링크의 브라우저 기본 파랑 */
+html:root :is(input,textarea,select):is(:focus,#_u):focus{box-shadow:0 0 0 3px rgba(31,27,22,.16) !important;border-color:#1f1b16 !important}
+
+/* id 로 묶인 옛 규칙(#screenOrderForm .of-input:focus)을 이기려는 것 */
+
+/* 작업내용 카드(campaign-workdetail.js — 직원 화면과 같이 쓴다)의 「선택한 옵션」 상자는 색을 태그에 직접 적는다.
+   그 출력은 글자 하나까지 가드(dualChannelWorkDetail 의 옛 출력 해시)가 지키므로 고치지 않고 여기서 덮는다 */
+html:root .cwd-box[style*="border-color:#3182f6"]{border-color:var(--rv-ink) !important}
+html:root .cwd-tt[style*="color:#1b64da"]{color:var(--rv-link) !important}
+
+/* 직원 화면과 같이 쓰는 파일이 그라데이션으로 칠하는 곳(그라데이션 안의 색은 var 로 감싸지 않았다) */
+html:root .pcard .pgauge.full .pg-fill{background:#d97706 !important}   /* 다 찬 게이지는 주황 그대로(위의 먹색 채움이 덮지 않게) */
+html:root .pcard .pgauge:not(.full) .pg-seg.sub{background:var(--rv-ink) !important}
+html:root #_upBar{background:var(--rv-ink) !important}   /* 사진 올리는 중 막대(api.js) */
+
+/* ── 직원 화면과 같이 쓰는 부품(공고 카드 · 작업내용 카드 · 수정요청 카드 · 오류 창)의 굵기 800·900 → 700
+      그 파일들은 값을 못 바꾸므로(직원 화면 불변) 여기서 덮는다. 태그에 직접 적힌 굵기도 같이 ── */
+html:root .pcard :is(.pt-badge,.pt-ribbon,.pt-pop,.pt-pop-toggle,.pmochip,.pt-ovl .lab,.pt-ovl .ot,.pt-ovl .live-pill,.ptitle,.pt-live,.pg-vl,.pg-plan,.pg-tq,.prounds .rchip,.sp-chip,.sp-tot,.sp-link.warn,.ppub,.pdelpick .box,.pbtn,.pt-sash .ps-t,.pt-sash .ps-d),
+html:root :is(.cwd-tt,.cwd-btn,.cwd-opt .nm,.apierr-ic){font-weight:700 !important}
+html:root [style*="font-weight:800"],html:root [style*="font-weight:900"]{font-weight:700 !important}
+/* 「인기」 딱지: 빨강 그라데이션·빨간 번짐 → 빨강 한 색 */
+html:root .pcard .pt-pop{background:var(--err) !important;box-shadow:none !important}
+html:root .pcard .pt-sash .ps-d{border-radius:6px !important}
+/* 멈춘 공고의 단추 글자(「품절로 잠시 멈춤」 등)는 못 누르는 단추지만 읽어야 하는 안내다 */
+html:root .pcard .pbtn.off{color:var(--rv-faint) !important}
+/* 묶음 줄의 「n/n 이름 · 제출 날짜」: 자간을 0 으로 넓히면 좁은 폰에서 날짜 끝이 잘린다 → 이 줄만 종전 자간 */
+html:root :is(.result-group-item-label,.c-name){letter-spacing:-.32px}   /* 참여 카드의 상품 이름도 같은 이유(한 줄 말줄임) */
+html:root #iarev-update{border-radius:14px !important}   /* 새 버전 안내 띠(pwa.js) — 알약 모양 → 둥근 네모 */
+
+/* ── 못 누르는 단추는 못 누르게 보인다 ──
+   위의 단추 색 규칙(!important)이 화면 파일의 :disabled 규칙을 덮어, 누를 수 없는 단추가 누를 수 있는 것처럼 보이던 것을 막는다 */
+html:root .login-btn:disabled:not(#_u){background:var(--p-m) !important;color:#fff}
+html:root .part-info-btn:disabled:not(#_u){background:var(--bg) !important;color:#a39a8c !important;border-color:var(--u-line) !important}
+html:root :is(.btn,#joinBtn):disabled:not(#_u){background:var(--u-fill) !important;color:var(--t3) !important}   /* 공고 화면의 「참여하기」· 창 아래 확인 단추 */

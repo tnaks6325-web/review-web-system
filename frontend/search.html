@@ -12,7 +12,7 @@
   <title>아이에이리뷰</title>
   <!-- PWA -->
   <link rel="manifest" href="/manifest.webmanifest"/>
-  <meta name="theme-color" content="#3182f6"/>
+  <meta name="theme-color" content="#f4f1ea"/>
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon-180.png"/>
   <meta name="apple-mobile-web-app-capable" content="yes"/>
   <meta name="mobile-web-app-capable" content="yes"/>
@@ -28,38 +28,39 @@
   <!-- Font Awesome (jsDelivr CDN) -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css"/>
   <!-- Google Fonts -->
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
   <link rel="stylesheet" href="css/search.css"/>
 <script src="api.js"></script>
 <script src="js/drive-thumb.js"></script>
 <style id="sianC">
 /* ===== 시안 C 테마 오버레이 (search.html — 톤 통일) ===== */
-body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
+body{ background:#F4F5F8 !important; letter-spacing:0; }
 /* 앱바: 그라데이션 → 화이트 미니멀 */
 .app-header{ background:#fff !important; box-shadow:none !important; border-bottom:1px solid #EFEFF3 !important; }
-.app-header .header-text h1, #searchTitle{ color:#191F28 !important; font-weight:800; }
-.app-header .header-text p, #searchHeaderDesc{ color:#A8AEBA !important; }
-.header-icon{ background:linear-gradient(135deg,#3182f6,#3182f6) !important; color:#fff !important; }
+.app-header .header-text h1, #searchTitle{ color:#191F28 !important; font-weight:700; }
+.app-header .header-text p, #searchHeaderDesc{ color:#6a6156 !important; }
+.header-icon{ background:linear-gradient(135deg,#1f1b16,#1f1b16) !important; color:#fff !important; }
 .app-header .btn-icon-sm{ color:#191F28 !important; background:#F1F2F6 !important; border:none !important; }
 /* 인증 탭 → 세그먼트 컨트롤 */
 .auth-tab-wrap{ background:#ECEDF2 !important; border:none !important; box-shadow:none !important; border-radius:13px; padding:4px; }
-.auth-tab-btn{ color:#5B6472 !important; font-weight:700; border-radius:9px !important; }
-.auth-tab-btn.active{ background:#fff !important; color:#3182f6 !important; box-shadow:0 1px 5px rgba(17,24,40,.12) !important; }
+.auth-tab-btn{ color:#5B6472 !important; font-weight:600; border-radius:9px !important; }
+.auth-tab-btn.active{ background:#fff !important; color:#1f4fa3 !important; box-shadow:0 1px 5px rgba(17,24,40,.12) !important; }
 /* 입력 */
 .auth-input,.auth-phone-input{ background:#F1F2F6 !important; border:1px solid transparent !important; border-radius:12px !important; }
-.auth-input:focus,.auth-phone-input:focus{ background:#fff !important; box-shadow:0 0 0 2px #3182f6 inset !important; }
+.auth-input:focus,.auth-phone-input:focus{ background:#fff !important; box-shadow:0 0 0 2px #1f1b16 inset !important; }
 .auth-phone-row{ background:#F1F2F6 !important; border:none !important; border-radius:12px !important; }
 .auth-phone-prefix{ background:transparent !important; color:#6B7280 !important; }
 /* 버튼 */
-.auth-submit-btn,.btn-primary,.btn-submit,.btn-register{ background:#3182f6 !important; box-shadow:none !important; border-radius:13px !important; font-weight:800 !important; }
+.auth-submit-btn,.btn-primary,.btn-submit,.btn-register{ background:#1f1b16 !important; box-shadow:none !important; border-radius:13px !important; font-weight:700 !important; }
 /* 카드/패널 플랫 */
 .result-card,.result-group-card,.pane-card,.modal-box,.notice-card,.login-state-bar,.reg-invite-card{ border:1px solid #EFEFF3 !important; box-shadow:0 1px 6px rgba(17,24,40,.04) !important; border-radius:16px !important; }
-.results-badge{ background:#e8f1fe !important; color:#3182f6 !important; }
-.results-title{ color:#191F28 !important; font-weight:800; }
+.results-badge{ background:#f4f1ea !important; color:#1f4fa3 !important; }
+.results-title{ color:#191F28 !important; font-weight:700; }
 /* 콘텐츠 폭(모바일 앱 느낌) */
 .screen-body{ max-width:480px; margin-left:auto; margin-right:auto; }
 </style>
 <link rel="stylesheet" href="css/toss-theme.css"/>
+<!-- 결정 541: 리뷰어 화면 공통 틀 — 맨 뒤에 읽는다 -->
+<link rel="stylesheet" href="css/reviewer-frame.css?v=20261228-base"/>
 </head>
 <body class="toss-ui">
 <!-- ★ 직접 제출 모드: index.html에서 리뷰 카드 클릭 시 중간 화면을 보이지 않게 처리
@@ -124,7 +125,7 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
 
     <!-- ★ Phase 1-2: 공지 배너 (관리자가 설정한 공지 표시) -->
     <div id="noticeBanner" style="display:none;margin:0;padding:10px 16px;background:#FEF3C7;border-bottom:2px solid #FCD34D;font-size:.82rem;font-weight:600;color:#92400E;line-height:1.5;position:relative">
-      <i class="fas fa-bullhorn" style="margin-right:6px;color:#D97706"></i>
+      <i class="fas fa-bullhorn" style="margin-right:6px;color:#9a5b00"></i>
       <span id="noticeBannerText"></span>
       <button onclick="document.getElementById('noticeBanner').style.display='none'" style="position:absolute;top:50%;right:12px;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:.9rem;color:#92400E;opacity:.7">✕</button>
     </div>
@@ -132,7 +133,7 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
     <!-- ★ Phase 1-2: 블랙리스트 차단 배너 (검색 결과 위에 표시) -->
     <div id="blacklistBanner" style="display:none;margin:12px 16px 0;padding:14px 16px;background:#FEF2F2;border:2px solid #FECACA;border-radius:12px;text-align:center">
       <div style="font-size:1.2rem;margin-bottom:6px">🚫</div>
-      <div style="font-size:.92rem;font-weight:700;color:#DC2626;margin-bottom:4px">참여가 제한된 계정입니다</div>
+      <div style="font-size:.92rem;font-weight:600;color:#DC2626;margin-bottom:4px">참여가 제한된 계정입니다</div>
       <div id="blacklistBannerReason" style="font-size:.78rem;color:#991B1B;line-height:1.5"></div>
     </div>
 
@@ -266,50 +267,50 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
           <details style="background:#F9FAFB;border:1.5px solid #E5E7EB;border-radius:8px;padding:8px 12px;margin-bottom:8px">
             <summary style="font-size:.72rem;font-weight:600;color:#4B5563;cursor:pointer;list-style:none;display:flex;align-items:center;gap:5px">
               <i class="fas fa-file-alt" style="color:#6B7280"></i> 개인정보 수집·이용 동의 내용 보기
-              <i class="fas fa-chevron-down" style="margin-left:auto;font-size:.6rem;color:#9CA3AF;transition:transform .2s"></i>
+              <i class="fas fa-chevron-down" style="margin-left:auto;font-size:.69rem;color:#6a6156;transition:transform .2s"></i>
             </summary>
             <div style="margin-top:10px;font-size:.72rem;color:#374151;line-height:1.7;max-height:250px;overflow-y:auto;padding-right:4px">
-              <p style="font-weight:700;margin-bottom:6px;color:#111827">(주)인애드컴퍼니(대표: 김수만)는 리뷰어 활동을 위해 아래와 같이 개인정보를 수집·이용합니다.</p>
+              <p style="font-weight:600;margin-bottom:6px;color:#111827">(주)인애드컴퍼니(대표: 김수만)는 리뷰어 활동을 위해 아래와 같이 개인정보를 수집·이용합니다.</p>
 
-              <p style="font-weight:700;margin:10px 0 4px;color:#1b64da">1. 수집하는 개인정보 항목</p>
-              <table style="width:100%;border-collapse:collapse;font-size:.68rem;margin-bottom:6px">
-                <tr style="background:#e8f1fe"><td style="padding:4px 6px;border:1px solid #cce0fb;font-weight:600">필수</td><td style="padding:4px 6px;border:1px solid #cce0fb">이름, 휴대전화번호, 카카오톡 아이디</td></tr>
+              <p style="font-weight:600;margin:10px 0 4px;color:#1f4fa3">1. 수집하는 개인정보 항목</p>
+              <table style="width:100%;border-collapse:collapse;font-size:.69rem;margin-bottom:6px">
+                <tr style="background:#f4f1ea"><td style="padding:4px 6px;border:1px solid rgba(31,27,22,.2);font-weight:600">필수</td><td style="padding:4px 6px;border:1px solid rgba(31,27,22,.2)">이름, 휴대전화번호, 카카오톡 아이디</td></tr>
                 <tr><td style="padding:4px 6px;border:1px solid #E5E7EB;font-weight:600">선택</td><td style="padding:4px 6px;border:1px solid #E5E7EB">소득신고 명의자 이름, 주민등록번호</td></tr>
               </table>
 
-              <p style="font-weight:700;margin:10px 0 4px;color:#1b64da">2. 수집·이용 목적</p>
+              <p style="font-weight:600;margin:10px 0 4px;color:#1f4fa3">2. 수집·이용 목적</p>
               <ul style="margin:0;padding-left:14px">
                 <li>이름, 휴대전화번호, 카카오톡 아이디: 리뷰어 본인 식별, 캠페인 참여 관리, 작업 안내 및 알림 전달(리뷰 기한 안내 포함)</li>
                 <li>소득신고 명의자 이름, 주민등록번호: 리뷰비 지급에 따른 소득신고 처리 (세무 목적)</li>
               </ul>
 
-              <p style="font-weight:700;margin:10px 0 4px;color:#1b64da">3. 보유 및 이용 기간</p>
+              <p style="font-weight:600;margin:10px 0 4px;color:#1f4fa3">3. 보유 및 이용 기간</p>
               <ul style="margin:0;padding-left:14px">
                 <li>수집일로부터 <strong>회원 탈퇴 시까지</strong> 보유</li>
                 <li>탈퇴 요청 시 지체 없이 파기</li>
                 <li>단, 소득세법에 따른 소득 관련 자료: <strong>5년</strong> 보관</li>
               </ul>
 
-              <p style="font-weight:700;margin:10px 0 4px;color:#1b64da">4. 동의 거부 권리 및 불이익</p>
+              <p style="font-weight:600;margin:10px 0 4px;color:#1f4fa3">4. 동의 거부 권리 및 불이익</p>
               <ul style="margin:0;padding-left:14px">
                 <li>동의를 거부할 권리가 있습니다.</li>
                 <li><strong>필수 항목</strong> 거부 시 리뷰어 등록 및 서비스 이용이 제한됩니다.</li>
                 <li><strong>선택 항목</strong> 거부 시에도 서비스 이용에 제한 없으나, 리뷰비 소득신고 처리가 불가할 수 있습니다.</li>
               </ul>
 
-              <p style="font-weight:700;margin:10px 0 4px;color:#1b64da">5. 개인정보의 제3자 제공</p>
+              <p style="font-weight:600;margin:10px 0 4px;color:#1f4fa3">5. 개인정보의 제3자 제공</p>
               <ul style="margin:0;padding-left:14px">
                 <li>원칙적으로 외부에 제공하지 않습니다.</li>
                 <li>예외: 본인 사전 동의 시, 법령에 의해 요구되는 경우 (세무 신고 등)</li>
               </ul>
 
-              <p style="font-weight:700;margin:10px 0 4px;color:#1b64da">6. 개인정보 처리 위탁</p>
-              <table style="width:100%;border-collapse:collapse;font-size:.68rem;margin-bottom:6px">
-                <tr style="background:#e8f1fe"><td style="padding:4px 6px;border:1px solid #cce0fb;font-weight:600">수탁자</td><td style="padding:4px 6px;border:1px solid #cce0fb;font-weight:600">위탁 업무</td></tr>
+              <p style="font-weight:600;margin:10px 0 4px;color:#1f4fa3">6. 개인정보 처리 위탁</p>
+              <table style="width:100%;border-collapse:collapse;font-size:.69rem;margin-bottom:6px">
+                <tr style="background:#f4f1ea"><td style="padding:4px 6px;border:1px solid rgba(31,27,22,.2);font-weight:600">수탁자</td><td style="padding:4px 6px;border:1px solid rgba(31,27,22,.2);font-weight:600">위탁 업무</td></tr>
                 <tr><td style="padding:4px 6px;border:1px solid #E5E7EB">세무사한인식사무소</td><td style="padding:4px 6px;border:1px solid #E5E7EB">소득신고 및 세무 처리</td></tr>
               </table>
 
-              <p style="font-weight:700;margin:10px 0 4px;color:#1b64da">7. 정보주체의 권리</p>
+              <p style="font-weight:600;margin:10px 0 4px;color:#1f4fa3">7. 정보주체의 권리</p>
               <ul style="margin:0;padding-left:14px">
                 <li>언제든지 본인의 개인정보 열람, 정정, 삭제, 처리 정지를 요청할 수 있습니다.</li>
                 <li>요청 방법: 관리자에게 문의 (카카오톡 또는 앱 내 문의)</li>
@@ -317,9 +318,9 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
             </div>
           </details>
           <!-- ★ v9.14: 소득정보 선택 입력 (접기/펼치기) -->
-          <details style="background:#f2f7ff;border:1.5px solid #a6c8fb;border-radius:8px;padding:8px 12px;margin-bottom:8px">
-            <summary style="font-size:.74rem;font-weight:700;color:#1b64da;cursor:pointer;list-style:none;display:flex;align-items:center;gap:5px">
-              <i class="fas fa-id-card"></i> 소득신고 정보 <span style="font-weight:400;color:#9CA3AF">(선택 — 나중에도 등록 가능)</span>
+          <details style="background:#f4f1ea;border:1.5px solid rgba(31,27,22,.2);border-radius:8px;padding:8px 12px;margin-bottom:8px">
+            <summary style="font-size:.74rem;font-weight:600;color:#1f4fa3;cursor:pointer;list-style:none;display:flex;align-items:center;gap:5px">
+              <i class="fas fa-id-card"></i> 소득신고 정보 <span style="font-weight:400;color:#6a6156">(선택 — 나중에도 등록 가능)</span>
             </summary>
             <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">
               <div>
@@ -327,7 +328,7 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
                 <input id="regIncomeNameInline" type="text" class="auth-input" placeholder="소득신고 명의자 이름 (선택)" maxlength="20" style="font-size:.8rem">
               </div>
               <div>
-                <label style="font-size:.71rem;font-weight:600;color:#374151;display:block;margin-bottom:2px">주민등록번호 <span style="color:#9CA3AF;font-weight:400">(13자리, 선택)</span></label>
+                <label style="font-size:.71rem;font-weight:600;color:#374151;display:block;margin-bottom:2px">주민등록번호 <span style="color:#6a6156;font-weight:400">(13자리, 선택)</span></label>
                 <input id="regJuminNoInline" type="text" class="auth-input" placeholder="000000-0000000 (선택)" maxlength="14" oninput="_formatRegJuminNo(this)" style="font-size:.8rem;letter-spacing:1px">
               </div>
             </div>
@@ -347,7 +348,7 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
         <div id="loginStateBar" class="login-state-bar">
           <i class="fas fa-user-check"></i>
           <span id="loginStateName"></span>
-          <span style="color:#0ca678;font-weight:400">님</span>
+          <span style="color:#1a7f37;font-weight:400">님</span>
           <button class="btn-logout" onclick="_logout()"><i class="fas fa-sign-out-alt"></i> 로그아웃</button>
         </div>
 
@@ -357,63 +358,63 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
                「미등록」·0/10 으로 꾸미지 않고 카드를 숨긴 채 다시 불러오기만 보인다(타계정 저장도 잠금). -->
           <div id="pfLoadError" role="alert" style="display:none;margin:0 2px 10px;padding:12px;border-radius:10px;background:#FEF2F2;border:1px solid #FCA5A5;color:#991B1B;font-size:.8rem;line-height:1.5">
             <b>내정보를 불러오지 못했어요</b><br>통신이 잠시 불안정했을 수 있어요. 등록한 정보는 아래 버튼으로 다시 불러와 주세요.
-            <div style="margin-top:8px"><button type="button" id="btnReloadProfile" onclick="reloadInlineProfile()" style="font-size:.6rem;font-weight:500;color:#1b64da;background:#e8f1fe;border:none;border-radius:999px;padding:2px 8px;margin-left:6px;cursor:pointer;font-family:inherit;vertical-align:middle">다시 불러오기</button></div>
+            <div style="margin-top:8px"><button type="button" id="btnReloadProfile" onclick="reloadInlineProfile()" style="font-size:.69rem;font-weight:500;color:#1f4fa3;background:#f4f1ea;border:none;border-radius:999px;padding:2px 8px;margin-left:6px;cursor:pointer;font-family:inherit;vertical-align:middle">다시 불러오기</button></div>
           </div>
           <!-- 본인 정보 -->
           <div id="inlineSelfCard" style="background:#F9FAFB;border:1.5px solid #E5E7EB;border-radius:10px;padding:12px 14px;margin-bottom:10px">
-            <div style="font-size:.72rem;font-weight:700;color:var(--t3);margin-bottom:6px;letter-spacing:.04em">👤 내 등록정보</div>
+            <div style="font-size:.72rem;font-weight:600;color:var(--t3);margin-bottom:6px;letter-spacing:.04em">👤 내 등록정보</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <div style="flex:1;min-width:100px">
-                <div style="font-size:.65rem;color:var(--t3);margin-bottom:2px">사용자명</div>
-                <div id="inlineSelfName" style="font-size:.85rem;font-weight:700;color:var(--t1)">-</div>
+                <div style="font-size:.69rem;color:var(--t3);margin-bottom:2px">사용자명</div>
+                <div id="inlineSelfName" style="font-size:.85rem;font-weight:600;color:var(--t1)">-</div>
               </div>
               <div style="flex:1;min-width:100px">
-                <div style="font-size:.65rem;color:var(--t3);margin-bottom:2px">전화번호</div>
+                <div style="font-size:.69rem;color:var(--t3);margin-bottom:2px">전화번호</div>
                 <div id="inlineSelfPhone" style="font-size:.82rem;color:var(--t2)">-</div>
               </div>
               <div style="flex:1 1 220px;min-width:180px">
-                <div style="font-size:.65rem;color:var(--t3);margin-bottom:2px">아이디</div>
-                <div style="display:flex;gap:5px"><input id="inlineSelfShoppingId" type="text" maxlength="200" placeholder="쇼핑 아이디" style="min-width:0;flex:1;padding:5px 7px;border:1px solid #D1D5DB;border-radius:6px;font-size:.75rem"><button onclick="_saveIdentityShoppingId(0)" style="padding:4px 8px;border:1px solid #93C5FD;border-radius:6px;background:#EFF6FF;color:#2563EB;font-size:.67rem;font-weight:700">저장</button></div>
+                <div style="font-size:.69rem;color:var(--t3);margin-bottom:2px">아이디</div>
+                <div style="display:flex;gap:5px"><input id="inlineSelfShoppingId" type="text" maxlength="200" placeholder="쇼핑 아이디" style="min-width:0;flex:1;padding:5px 7px;border:1px solid #D1D5DB;border-radius:6px;font-size:.75rem"><button onclick="_saveIdentityShoppingId(0)" style="padding:4px 8px;border:1px solid rgba(31,27,22,.2);border-radius:6px;background:#f4f1ea;color:#1f4fa3;font-size:.69rem;font-weight:600">저장</button></div>
               </div>
               <div style="flex:1;min-width:100px">
-                <div style="font-size:.65rem;color:var(--t3);margin-bottom:2px">소득명의</div>
+                <div style="font-size:.69rem;color:var(--t3);margin-bottom:2px">소득명의</div>
                 <div style="display:flex;align-items:center;gap:4px">
                   <span id="inlineSelfIncomeName" style="font-size:.82rem;color:var(--t2)">미등록</span>
-                  <button id="btnAddIncomeInfo" onclick="openIncomeInfoForm()" style="display:none;padding:1px 6px;background:#EFF6FF;color:#2563EB;border:1px solid #93C5FD;border-radius:5px;font-size:.62rem;font-weight:700;cursor:pointer">추가+</button>
+                  <button id="btnAddIncomeInfo" onclick="openIncomeInfoForm()" style="display:none;padding:1px 6px;background:#f4f1ea;color:#1f4fa3;border:1px solid rgba(31,27,22,.2);border-radius:5px;font-size:.69rem;font-weight:600;cursor:pointer">추가+</button>
                 </div>
               </div>
               <div style="flex:1;min-width:100px">
-                <div style="font-size:.65rem;color:var(--t3);margin-bottom:2px">주민번호</div>
+                <div style="font-size:.69rem;color:var(--t3);margin-bottom:2px">주민번호</div>
                 <div style="display:flex;align-items:center;gap:4px">
                   <span id="inlineSelfJumin" style="font-size:.82rem;color:var(--t2);letter-spacing:.5px">미등록</span>
-                  <button id="btnAddJuminInfo" onclick="openIncomeInfoForm()" style="display:none;padding:1px 6px;background:#EFF6FF;color:#2563EB;border:1px solid #93C5FD;border-radius:5px;font-size:.62rem;font-weight:700;cursor:pointer">추가+</button>
+                  <button id="btnAddJuminInfo" onclick="openIncomeInfoForm()" style="display:none;padding:1px 6px;background:#f4f1ea;color:#1f4fa3;border:1px solid rgba(31,27,22,.2);border-radius:5px;font-size:.69rem;font-weight:600;cursor:pointer">추가+</button>
                 </div>
               </div>
             </div>
           </div>
           <!-- 소득명의/주민번호 인라인 입력폼 -->
           <div id="inlineIncomeForm" style="display:none;background:#FFFBEB;border:1.5px solid #FDE68A;border-radius:10px;padding:12px 14px;margin-bottom:10px">
-            <div style="font-size:.73rem;font-weight:700;color:#92400E;margin-bottom:8px">📝 소득명의 / 주민번호 등록</div>
+            <div style="font-size:.73rem;font-weight:600;color:#92400E;margin-bottom:8px">📝 소득명의 / 주민번호 등록</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
               <div style="flex:1;min-width:120px">
-                <label style="font-size:.68rem;font-weight:600;color:var(--t2)">소득명의</label>
+                <label style="font-size:.69rem;font-weight:600;color:var(--t2)">소득명의</label>
                 <input id="inlineIncomeNameInput" type="text" placeholder="소득신고 명의자" style="width:100%;margin-top:3px;padding:7px 9px;border:1.5px solid #D1D5DB;border-radius:7px;font-size:.8rem;outline:none;box-sizing:border-box" maxlength="20">
               </div>
               <div style="flex:1;min-width:140px">
-                <label style="font-size:.68rem;font-weight:600;color:var(--t2)">주민번호 <span style="color:var(--t3);font-weight:400">(13자리)</span></label>
+                <label style="font-size:.69rem;font-weight:600;color:var(--t2)">주민번호 <span style="color:var(--t3);font-weight:400">(13자리)</span></label>
                 <input id="inlineJuminInput" type="text" placeholder="000000-0000000" oninput="formatJumin(this)" style="width:100%;margin-top:3px;padding:7px 9px;border:1.5px solid #D1D5DB;border-radius:7px;font-size:.8rem;outline:none;box-sizing:border-box" maxlength="14">
               </div>
             </div>
             <div style="display:flex;gap:8px">
               <button onclick="cancelIncomeInfoForm()" style="flex:1;padding:7px 0;background:#fff;color:var(--t2);border:1.5px solid #D1D5DB;border-radius:7px;font-size:.75rem;font-weight:600;cursor:pointer">취소</button>
-              <button id="btnSaveIncomeInfo" onclick="saveIncomeInfoInline()" style="flex:1;padding:7px 0;background:#D97706;color:#fff;border:none;border-radius:7px;font-size:.75rem;font-weight:700;cursor:pointer">저장</button>
+              <button id="btnSaveIncomeInfo" onclick="saveIncomeInfoInline()" style="flex:1;padding:7px 0;background:#D97706;color:#fff;border:none;border-radius:7px;font-size:.75rem;font-weight:600;cursor:pointer">저장</button>
             </div>
           </div>
           <!-- 타계정 목록 -->
           <div id="inlineSubSection" style="background:#fff;border:1.5px solid #E5E7EB;border-radius:10px;padding:12px 14px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <div style="font-size:.72rem;font-weight:700;color:var(--t2)">타계정 정보 <span id="inlineSubCount" style="font-size:.68rem;background:#e8f1fe;color:#1b64da;border-radius:10px;padding:1px 7px;margin-left:4px">0/10</span></div>
-              <button id="btnInlineAddSub" onclick="toggleInlineSubForm()" style="padding:4px 10px;background:#3182f6;color:#fff;border:none;border-radius:7px;font-size:.72rem;font-weight:700;cursor:pointer">
+              <div style="font-size:.72rem;font-weight:600;color:var(--t2)">타계정 정보 <span id="inlineSubCount" style="font-size:.69rem;background:#f4f1ea;color:#1f4fa3;border-radius:10px;padding:1px 7px;margin-left:4px">0/10</span></div>
+              <button id="btnInlineAddSub" onclick="toggleInlineSubForm()" style="padding:4px 10px;background:#1f1b16;color:#fff;border:none;border-radius:7px;font-size:.72rem;font-weight:600;cursor:pointer">
                 <i class="fas fa-plus"></i> 타계정 추가
               </button>
             </div>
@@ -421,8 +422,8 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
               <div style="text-align:center;padding:10px;color:var(--t3);font-size:.78rem">타계정이 있다면 타계정정보를 반드시 추가하세요.</div>
             </div>
             <!-- 인라인 타계정 추가/수정 폼 (팝업 없이 바로 노출) -->
-            <div id="inlineSubForm" style="display:none;margin-top:10px;border:1.5px solid #BFDBFE;border-radius:10px;padding:14px;background:#EFF6FF">
-              <div style="font-size:.75rem;font-weight:700;color:#1D4ED8;margin-bottom:10px" id="inlineSubFormTitle">타계정 추가</div>
+            <div id="inlineSubForm" style="display:none;margin-top:10px;border:1.5px solid rgba(31,27,22,.2);border-radius:10px;padding:14px;background:#f4f1ea">
+              <div style="font-size:.75rem;font-weight:600;color:#1f4fa3;margin-bottom:10px" id="inlineSubFormTitle">타계정 추가</div>
               <input type="hidden" id="inlineSubEditIdx" value="-1">
               <div style="margin-bottom:8px">
                 <label style="font-size:.7rem;font-weight:600;color:var(--t2)">이름 <span style="color:#DC2626">*</span></label>
@@ -445,7 +446,7 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
               </div>
               <div style="display:flex;gap:8px">
                 <button onclick="cancelInlineSubForm()" style="flex:1;padding:9px 0;background:#fff;color:var(--t2);border:1.5px solid #D1D5DB;border-radius:7px;font-size:.78rem;font-weight:600;cursor:pointer">취소</button>
-                <button id="btnInlineSubSave" onclick="saveInlineSubAccount()" style="flex:1;padding:9px 0;background:#2563EB;color:#fff;border:none;border-radius:7px;font-size:.78rem;font-weight:700;cursor:pointer">저장</button>
+                <button id="btnInlineSubSave" onclick="saveInlineSubAccount()" style="flex:1;padding:9px 0;background:#1f1b16;color:#fff;border:none;border-radius:7px;font-size:.78rem;font-weight:600;cursor:pointer">저장</button>
               </div>
             </div>
           </div>
@@ -467,9 +468,9 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
           <span id="noResultSub">신규 캠페인이 배정되면 이곳에 표시됩니다</span>
           <!-- 인덱스 재빌드 안내 (wasExpired 시 표시) -->
           <div id="indexRebuildNotice" style="display:none;margin-top:16px;background:#FEF3C7;border:1px solid #FCD34D;border-radius:10px;padding:12px 16px;text-align:left;font-size:.82rem;color:#92400E;max-width:340px;margin-left:auto;margin-right:auto">
-            <div style="font-weight:700;margin-bottom:6px"><i class="fas fa-sync-alt fa-spin" style="margin-right:5px"></i>동기화 완료 — 재검색 중...</div>
+            <div style="font-weight:600;margin-bottom:6px"><i class="fas fa-sync-alt fa-spin" style="margin-right:5px"></i>동기화 완료 — 재검색 중...</div>
             <div style="color:#78350F;font-size:.78rem">검색 인덱스를 새로 만들었습니다.<br>잠시 후 자동으로 다시 검색합니다. 이름이 목록에 있으면 곧 표시됩니다.<br><span style="color:#92400E;font-weight:600">그래도 나타나지 않으면 담당자에게 문의하세요.</span></div>
-            <button id="indexRebuildRetryBtn" onclick="cancelAutoRetry();doSearch()" style="margin-top:10px;width:100%;padding:8px;background:#F59E0B;color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-size:.83rem">
+            <button id="indexRebuildRetryBtn" onclick="cancelAutoRetry();doSearch()" style="margin-top:10px;width:100%;padding:8px;background:#F59E0B;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;font-size:.83rem">
               <i class="fas fa-redo"></i> 지금 바로 검색하기
             </button>
           </div>
@@ -587,7 +588,7 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
             <div class="pane-num">2</div>
             <div>
               <h2>리뷰 캡처 제출</h2>
-              <p style="color:#DC2626;font-weight:700;font-size:.82rem">⚠️ 제출하기 전에 사진을 꼭 다시 확인해 주세요. 잘못 낸 리뷰는 리뷰어 책임이에요.</p>
+              <p style="color:#DC2626;font-weight:600;font-size:.82rem">⚠️ 제출하기 전에 사진을 꼭 다시 확인해 주세요. 잘못 낸 리뷰는 리뷰어 책임이에요.</p>
             </div>
           </div>
 
@@ -713,13 +714,13 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
 
       <!-- 제공정보 카드 -->
       <div id="orderFormProductCard" class="pane-card" style="margin-bottom:16px;padding:14px 16px">
-        <div style="font-size:.7rem;font-weight:700;color:var(--t3);margin-bottom:8px;letter-spacing:.04em">📦 제공정보</div>
-        <div id="orderFormProductName" style="font-size:.95rem;font-weight:700;color:var(--t1)">-</div>
+        <div style="font-size:.7rem;font-weight:600;color:var(--t3);margin-bottom:8px;letter-spacing:.04em">📦 제공정보</div>
+        <div id="orderFormProductName" style="font-size:.95rem;font-weight:600;color:var(--t1)">-</div>
         <!-- ★ 제공정보 추가안내 (진행방식/사업자번호/특이사항) — 내용 있을 때만 표시 -->
         <div id="orderFormProviderInfo" style="display:none;margin-top:10px"></div>
         <!-- ★ 옵션 데이터 표시 영역 -->
-        <div id="orderFormOptionInfo" style="display:none;margin-top:10px;padding:10px 12px;background:#f2f7ff;border:1.5px solid #6fa6f5;border-radius:10px">
-          <div style="font-size:.68rem;font-weight:700;color:#1b64da;margin-bottom:6px;letter-spacing:.03em"><i class="fas fa-tags" style="margin-right:4px"></i>내 옵션 정보</div>
+        <div id="orderFormOptionInfo" style="display:none;margin-top:10px;padding:10px 12px;background:#f4f1ea;border:1.5px solid rgba(31,27,22,.2);border-radius:10px">
+          <div style="font-size:.69rem;font-weight:600;color:#1f4fa3;margin-bottom:6px;letter-spacing:.03em"><i class="fas fa-tags" style="margin-right:4px"></i>내 옵션 정보</div>
           <div id="orderFormOptionContent" style="font-size:.85rem;font-weight:600;color:#1F2937;line-height:1.6"></div>
         </div>
       </div>
@@ -739,33 +740,33 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
 
 
       <!-- ★ v9.14: 소득신고 입력란 (진행방식=소득신고인 경우에만 표시) -->
-      <div id="ofIncomeSection" style="display:none;margin-bottom:16px;padding:16px;background:#f2f7ff;border:2px solid #3182f6;border-radius:12px">
-        <div style="font-size:.8rem;font-weight:700;color:#1b64da;margin-bottom:12px;display:flex;align-items:center;gap:6px">
-          <i class="fas fa-id-card"></i> 소득신고 정보 입력 <span style="font-size:.68rem;font-weight:400;color:#3182f6">(진행방식: 소득신고)</span>
+      <div id="ofIncomeSection" style="display:none;margin-bottom:16px;padding:16px;background:#f4f1ea;border:2px solid #1f1b16;border-radius:12px">
+        <div style="font-size:.8rem;font-weight:600;color:#1f4fa3;margin-bottom:12px;display:flex;align-items:center;gap:6px">
+          <i class="fas fa-id-card"></i> 소득신고 정보 입력 <span style="font-size:.69rem;font-weight:400;color:#1f4fa3">(진행방식: 소득신고)</span>
         </div>
         <!-- 리뷰어 본인 소득정보 -->
         <div id="ofIncomePersonSelect" style="margin-bottom:10px">
-          <div style="font-size:.72rem;font-weight:700;color:#1b64da;margin-bottom:6px">소득신고 명의자 선택</div>
+          <div style="font-size:.72rem;font-weight:600;color:#1f4fa3;margin-bottom:6px">소득신고 명의자 선택</div>
           <div id="ofIncomePersonBtns" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">
             <!-- JS에서 동적 생성 -->
           </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:8px">
           <div>
-            <label style="font-size:.75rem;font-weight:700;color:#1b64da;display:block;margin-bottom:4px">소득신고명의 <span style="color:#EF4444">*</span></label>
+            <label style="font-size:.75rem;font-weight:600;color:#1f4fa3;display:block;margin-bottom:4px">소득신고명의 <span style="color:#c9302c">*</span></label>
             <input id="ofIncomeName" type="text" placeholder="소득신고 명의자 이름"
-              style="width:100%;padding:9px 12px;border:1.5px solid #6fa6f5;border-radius:8px;font-size:.85rem;outline:none;font-family:inherit;box-sizing:border-box"
-              onfocus="this.style.borderColor='#3182f6'" onblur="this.style.borderColor='#6fa6f5'">
+              style="width:100%;padding:9px 12px;border:1.5px solid rgba(31,27,22,.2);border-radius:8px;font-size:.85rem;outline:none;font-family:inherit;box-sizing:border-box"
+              onfocus="this.style.borderColor='#1f1b16'" onblur="this.style.borderColor='rgba(31,27,22,.2)'">
           </div>
           <div>
-            <label style="font-size:.75rem;font-weight:700;color:#1b64da;display:block;margin-bottom:4px">주민등록번호 <span style="color:#EF4444">*</span> <span style="font-weight:400;color:#9CA3AF">13자리</span></label>
+            <label style="font-size:.75rem;font-weight:600;color:#1f4fa3;display:block;margin-bottom:4px">주민등록번호 <span style="color:#c9302c">*</span> <span style="font-weight:400;color:#6a6156">13자리</span></label>
             <input id="ofResidentNo" type="text" placeholder="000000-0000000" maxlength="14"
-              style="width:100%;padding:9px 12px;border:1.5px solid #6fa6f5;border-radius:8px;font-size:.85rem;outline:none;font-family:inherit;box-sizing:border-box;letter-spacing:1px"
-              onfocus="this.style.borderColor='#3182f6'" onblur="this.style.borderColor='#6fa6f5'"
+              style="width:100%;padding:9px 12px;border:1.5px solid rgba(31,27,22,.2);border-radius:8px;font-size:.85rem;outline:none;font-family:inherit;box-sizing:border-box;letter-spacing:1px"
+              onfocus="this.style.borderColor='#1f1b16'" onblur="this.style.borderColor='rgba(31,27,22,.2)'"
               oninput="_formatResidentNo(this)">
-            <div id="ofResidentNoHint" style="font-size:.68rem;color:#9CA3AF;margin-top:3px">숫자 13자리 자동 형식화 (000000-0000000)</div>
+            <div id="ofResidentNoHint" style="font-size:.69rem;color:#6a6156;margin-top:3px">숫자 13자리 자동 형식화 (000000-0000000)</div>
           </div>
-          <div style="background:#e8f1fe;border-radius:8px;padding:8px 10px;font-size:.7rem;color:#1b64da;line-height:1.5">
+          <div style="background:#f4f1ea;border-radius:8px;padding:8px 10px;font-size:.7rem;color:#1f4fa3;line-height:1.5">
             <i class="fas fa-shield-alt" style="margin-right:4px"></i>
             소득신고 정보는 소득세 신고 목적으로만 사용되며, 암호화되어 안전하게 저장됩니다.
           </div>
@@ -776,7 +777,7 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
       <style>
         .identity-field-attention{outline:2px solid #F59E0B!important;background:#FFFBEB!important;scroll-margin-top:160px}
         .identity-issue-link{display:block;width:100%;margin:8px 0;padding:12px;text-align:left;border:1px solid #FCD34D;border-radius:9px;background:#fff;color:#81450c;font:inherit;line-height:1.6;cursor:pointer}
-        .identity-issue-link span{display:block;color:#2563EB;margin-top:4px}
+        .identity-issue-link span{display:block;color:#1f4fa3;margin-top:4px}
       </style>
       <div id="orderIdentityAction" role="region" aria-label="제출 전 명의 확인" aria-live="polite" tabindex="-1" style="display:none;margin:12px 0;padding:14px;border:2px solid #F59E0B;border-radius:12px;background:#FFFBEB;overflow-wrap:anywhere"></div>
       <button id="btnOrderFormSubmit" class="btn-primary" style="width:100%;justify-content:center;font-size:1rem;padding:14px;border-radius:12px" onclick="confirmOrderSubmit()">
@@ -787,32 +788,32 @@ if (sessionStorage.getItem("iad_direct_submit_items") || sessionStorage.getItem(
       <!-- 구매캡쳐 미첨부 게이트 — 제출을 붙잡되 [지금 올리기]를 기본으로. ★[캡처 없이 제출]을 없애면
            정당한 무캡처 제출(수기·재제출)까지 막혀 주문이 유실되므로 반드시 남긴다(완료화면·리뷰어홈에서 회수). -->
       <div id="captureGateModal" class="of-modal-overlay" style="display:none;position:fixed;inset:0;background:rgba(17,24,39,.5);z-index:9999;align-items:center;justify-content:center;padding:20px" onclick="if(event.target===this)_closeCaptureGate()">
-        <div class="of-modal-card" style="width:100%;max-width:340px;background:#fff;border-radius:18px;padding:24px 20px 18px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.3)">
+        <div class="of-modal-card" style="width:100%;max-width:340px;background:#fff;border-radius:14px;padding:24px 20px 18px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.3)">
           <div style="width:52px;height:52px;border-radius:50%;background:#FFFBEB;display:grid;place-items:center;margin:0 auto 12px;font-size:1.55rem">📷</div>
-          <div style="font-size:1.05rem;font-weight:800;color:#B45309;margin-bottom:8px">구매캡처가 없습니다</div>
+          <div style="font-size:1.05rem;font-weight:700;color:#B45309;margin-bottom:8px">구매캡처가 없습니다</div>
           <div id="captureGateMsg" style="font-size:.9rem;color:#4B5563;line-height:1.65;margin-bottom:18px">주문완료 화면 캡처는 <b style="color:#111827">구매 확인과 리뷰비 정산</b>에 쓰입니다.<br>지금 올리시면 한 번에 끝납니다.</div>
-          <button onclick="_captureGateAttach()" style="width:100%;padding:14px;border:none;border-radius:12px;background:#3182f6;color:#fff;font-size:.95rem;font-weight:800;cursor:pointer;font-family:inherit;box-shadow:0 4px 12px rgba(49,130,246,.28);margin-bottom:8px">📷 지금 캡처 올리기</button>
-          <button onclick="_captureGateSkip()" style="width:100%;padding:11px;border:none;border-radius:11px;background:#F1F2F6;color:#191F28;font-size:.86rem;font-weight:700;cursor:pointer;font-family:inherit">캡처 없이 제출 (나중에 첨부)</button>
-          <div style="font-size:.7rem;color:#8B95A1;margin-top:9px;line-height:1.5">나중에 첨부는 <b>리뷰어 홈 → 내 참여</b>에서 가능합니다</div>
+          <button onclick="_captureGateAttach()" style="width:100%;padding:14px;border:none;border-radius:12px;background:#1f1b16;color:#fff;font-size:.95rem;font-weight:700;cursor:pointer;font-family:inherit;box-shadow:0 1px 2px rgba(0,0,0,.06);margin-bottom:8px">📷 지금 캡처 올리기</button>
+          <button onclick="_captureGateSkip()" style="width:100%;padding:11px;border:none;border-radius:11px;background:#F1F2F6;color:#191F28;font-size:.86rem;font-weight:600;cursor:pointer;font-family:inherit">캡처 없이 제출 (나중에 첨부)</button>
+          <div style="font-size:.7rem;color:#6a6156;margin-top:9px;line-height:1.5">나중에 첨부는 <b>리뷰어 홈 → 내 참여</b>에서 가능합니다</div>
         </div>
       </div>
 
       <div id="orderConfirmModal" class="of-modal-overlay" style="display:none;position:fixed;inset:0;background:rgba(17,24,39,.5);z-index:9999;align-items:center;justify-content:center;padding:20px" onclick="if(event.target===this)_closeOrderConfirm()">
-        <div class="of-modal-card" style="width:100%;max-width:340px;background:#fff;border-radius:18px;padding:24px 20px 18px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.3)">
-          <div style="width:52px;height:52px;border-radius:50%;background:#FEF3C7;color:#F59E0B;display:grid;place-items:center;margin:0 auto 12px;font-size:1.55rem">⚠️</div>
-          <div style="font-size:1.05rem;font-weight:800;color:#B45309;margin-bottom:8px">잠깐만요!</div>
+        <div class="of-modal-card" style="width:100%;max-width:340px;background:#fff;border-radius:14px;padding:24px 20px 18px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.3)">
+          <div style="width:52px;height:52px;border-radius:50%;background:#FEF3C7;color:#9a5b00;display:grid;place-items:center;margin:0 auto 12px;font-size:1.55rem">⚠️</div>
+          <div style="font-size:1.05rem;font-weight:700;color:#B45309;margin-bottom:8px">잠깐만요!</div>
           <div style="font-size:.9rem;color:#4B5563;line-height:1.65;margin-bottom:18px">구매양식 제출 후,<br><b style="color:#111827">임의 취소하지마세요.</b></div>
-          <button id="btnOrderConfirmProceed" onclick="_proceedOrderSubmit()" style="width:100%;padding:14px;border:none;border-radius:12px;background:#3182f6;color:#fff;font-size:.95rem;font-weight:800;cursor:pointer;font-family:inherit;box-shadow:0 4px 12px rgba(49,130,246,.28)"><i class="fas fa-paper-plane"></i> 제출완료하기</button>
+          <button id="btnOrderConfirmProceed" onclick="_proceedOrderSubmit()" style="width:100%;padding:14px;border:none;border-radius:12px;background:#1f1b16;color:#fff;font-size:.95rem;font-weight:700;cursor:pointer;font-family:inherit;box-shadow:0 1px 2px rgba(0,0,0,.06)"><i class="fas fa-paper-plane"></i> 제출완료하기</button>
         </div>
       </div>
 
       <!-- 완료 화면 (제출 후 전환) -->
       <div id="orderFormDone" style="display:none;text-align:center;padding:40px 20px">
         <div style="font-size:3rem;margin-bottom:16px">✅</div>
-        <div style="font-size:1.1rem;font-weight:700;color:var(--t1);margin-bottom:8px">제출 완료!</div>
+        <div style="font-size:1.1rem;font-weight:600;color:var(--t1);margin-bottom:8px">제출 완료!</div>
         <div id="orderFormDoneMsg" style="font-size:.85rem;color:var(--t2)">구매양식이 성공적으로 제출되었습니다.<br>창을 닫아도 됩니다.</div>
         <div style="margin-top:24px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
-          <button onclick="goToReviewerMain()" style="padding:12px 28px;border:none;border-radius:10px;background:#3182f6;color:#fff;font-size:.9rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px">
+          <button onclick="goToReviewerMain()" style="padding:12px 28px;border:none;border-radius:10px;background:#1f1b16;color:#fff;font-size:.9rem;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px">
             <i class="fas fa-home"></i> 리뷰어 메인으로
           </button>
           <button onclick="resetOrderFormForReentry()" style="padding:12px 28px;border:1.5px solid #D1D5DB;border-radius:10px;background:#fff;color:var(--t1);font-size:.9rem;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px">

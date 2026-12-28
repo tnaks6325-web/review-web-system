@@ -27,7 +27,7 @@ t('① ≤360 리뷰 내역 카드 — 상품명 두 줄 · 메타 두 줄 · �
   const baseAt = IX.indexOf('    .result-group-item-label { flex:1;');
   const narrow = /@media \(max-width:360px\) \{ \.result-group-item \{ flex-wrap:wrap; \} \.result-group-item-label \{ flex:1 1 100%; white-space:normal; \} \}/.exec(IX);
   assert.ok(baseAt > 0 && narrow && narrow.index > baseAt, '묶음 줄 ≤360 규칙이 기본 규칙 뒤');
-  assert.ok(/\.c-name \{ font-size:\.83rem; font-weight:700; color:var\(--t1\); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;/.test(IX), '360 초과는 종전 한 줄');
+  assert.ok(/\.c-name \{ font-size:\.83rem; font-weight:(?:600|700); color:var\(--t1\); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;/.test(IX), '360 초과는 종전 한 줄');
 });
 t('② [내역 더 보기]·[다시 불러오기] — 기본 회색 단추 없음', () => {
   assert.ok(/const more=document\.createElement\('button'\);more\.type='button';more\.className='rv-more';more\.textContent='내역 더 보기';/.test(IX));

@@ -58,7 +58,7 @@
     var box = 'width:132px;flex:0 0 132px';
     if (!u) {
       return '<div style="' + box + '"><div style="height:132px;border-radius:10px;border:1px dashed #D1D5DB;'
-        + 'display:flex;align-items:center;justify-content:center;color:#9CA3AF;font-size:.7rem;background:#FAFAFA">이미지 없음</div>'
+        + 'display:flex;align-items:center;justify-content:center;color:var(--rv-faint,#9CA3AF);font-size:.7rem;background:#FAFAFA">이미지 없음</div>'
         + '<div style="font-size:.66rem;color:' + tone + ';font-weight:700;text-align:center;margin-top:4px">' + _esc(caption) + '</div></div>';
     }
     /* ★ 클릭 = **한 장이 아니라 기존↔변경 둘 다** 크게 본다.
@@ -92,17 +92,17 @@
     var rid = _esc(meta.requestId || '');
 
     var head = '<div style="display:flex;align-items:center;gap:7px;margin-bottom:9px;flex-wrap:wrap">'
-      + '<span style="font-size:.78rem;font-weight:800;color:#1E3A8A">🖼 리뷰캡처 교체요청</span>'
+      + '<span style="font-size:.78rem;font-weight:800;color:var(--rv-link,#1E3A8A)">🖼 리뷰캡처 교체요청</span>'
       + '<span style="font-size:.64rem;font-weight:700;padding:2px 8px;border-radius:6px;background:' + st.bg + ';color:' + st.fg + '">' + _esc(st.label) + '</span>'
-      + (meta.rowIndex ? '<span style="font-size:.66rem;color:#94A3B8">시트 ' + _esc(meta.rowIndex) + '행</span>' : '')
-      + (meta.slotKey && meta.slotKey !== 'review' ? '<span style="font-size:.66rem;color:#94A3B8">' + _esc(meta.slotKey) + '</span>' : '')
+      + (meta.rowIndex ? '<span style="font-size:.66rem;color:var(--rv-faint,#94A3B8)">시트 ' + _esc(meta.rowIndex) + '행</span>' : '')
+      + (meta.slotKey && meta.slotKey !== 'review' ? '<span style="font-size:.66rem;color:var(--rv-faint,#94A3B8)">' + _esc(meta.slotKey) + '</span>' : '')
       + '</div>';
 
     var pair = { oldFileId: meta.oldFileId, newFileId: meta.newFileId };
     var imgs = '<div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap">'
       + _thumb(meta.oldFileId, '기존', '#9CA3AF', { oldFileId: pair.oldFileId, newFileId: pair.newFileId, focus: 'old' })
-      + '<div style="align-self:center;color:#94A3B8;font-size:1.1rem;font-weight:700">→</div>'
-      + _thumb(meta.newFileId, '변경 요청', '#3182f6', { oldFileId: pair.oldFileId, newFileId: pair.newFileId, focus: 'new' })
+      + '<div style="align-self:center;color:var(--rv-faint,#94A3B8);font-size:1.1rem;font-weight:700">→</div>'
+      + _thumb(meta.newFileId, '변경 요청', 'var(--rv-link,#3182f6)', { oldFileId: pair.oldFileId, newFileId: pair.newFileId, focus: 'new' })
       + '</div>';
 
     var reason = meta.reason
@@ -119,12 +119,12 @@
       acts = '<div style="display:flex;gap:6px;margin-top:11px;flex-wrap:wrap;align-items:center">'
         + '<button onclick="' + _esc(opts.onApprove || '') + '" style="padding:6px 14px;background:#16a34a;color:#fff;border:none;border-radius:8px;font-size:.76rem;font-weight:700;cursor:pointer">✔ 승인</button>'
         + '<button onclick="' + _esc(opts.onReject || '') + '" style="padding:6px 14px;background:#fff;color:#B91C1C;border:1.5px solid #FCA5A5;border-radius:8px;font-size:.76rem;font-weight:700;cursor:pointer">반려</button>'
-        + '<span style="font-size:.66rem;color:#9CA3AF">승인하면 리뷰어 채팅에 자동으로 안내가 갑니다</span>'
+        + '<span style="font-size:.66rem;color:var(--rv-faint,#9CA3AF)">승인하면 리뷰어 채팅에 자동으로 안내가 갑니다</span>'
         + '</div>';
     }
 
     return '<div class="cs-recard" data-request-id="' + rid + '"'
-      + ' style="background:#fff;border:1.5px solid #DBEAFE;border-radius:12px;padding:11px 13px;max-width:420px">'
+      + ' style="background:#fff;border:1.5px solid var(--rv-line,#DBEAFE);border-radius:12px;padding:11px 13px;max-width:420px">'
       + head + imgs + reason + note + acts + '</div>';
   }
 
@@ -275,7 +275,7 @@
       + '<div style="font-size:.68rem;font-weight:800;color:#6B7280;margin-bottom:7px">'
       + (isDup ? '어떤 사진이 중복이었는지' : isMoved ? '옮긴 사진' : '반려된 사진') + '</div>'
       + body
-      + (m.work ? '<div style="font-size:.68rem;color:#3182f6;font-weight:700;margin-top:8px">📋 ' + _esc(m.work) + '</div>' : '')
+      + (m.work ? '<div style="font-size:.68rem;color:var(--rv-link,#3182f6);font-weight:700;margin-top:8px">📋 ' + _esc(m.work) + '</div>' : '')
       + '</div>';
   }
 

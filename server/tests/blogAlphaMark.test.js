@@ -61,7 +61,7 @@ const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - 
   const BGS = [['흰 바탕', FG, '#FFFFFF'], ['카드 배경', FG, '#FFFFFF'], ['옅은 주황(--warn-light)', FG, '#FEF3C7'], ['회색 바탕', FG, '#F1F3F6'], ['리뷰비 배지(--ok-light) 위(진한 글자)', FG2, '#D1FAE5']];
   for (const [k, fg, bg] of BGS) t(`★ 글자 대비 4.5:1 이상 — ${fg} ↔ ${k} ${bg} = ${contrast(fg, bg).toFixed(2)}`, contrast(fg, bg) >= 4.5, contrast(fg, bg));
   const css = readF('js/blog-fast-bonus.js');
-  t('스타일은 한 번만 심는다(id 로 중복 방지) · 글자 두껍게 · 줄바꿈 안 됨 · 배지 위는 진한 글자', /bfbAlphaCss/.test(css) && /font-weight:\s*800/.test(css) && /white-space:\s*nowrap/.test(css) && /\.fee\.rev \.bfb-alpha\{color:/.test(css));
+  t('스타일은 한 번만 심는다(id 로 중복 방지) · 글자 두껍게 · 줄바꿈 안 됨 · 배지 위는 진한 글자', /bfbAlphaCss/.test(css) && /font-weight:\s*(?:700|800)/.test(css) && /white-space:\s*nowrap/.test(css) && /\.fee\.rev \.bfb-alpha\{color:/.test(css));
   t('스타일 심기가 실패해도(문서 없음·옛 브라우저) 던지지 않는다', (() => { const s = sandbox(false); s.document = undefined; s.window.document = undefined; vm.runInContext(readF('js/blog-fast-bonus.js'), s); return typeof s.window.BlogFastBonus.alphaHtml() === 'string'; })());
 
   console.log('\nB 공고 카드 campaign-cards.js (vm)');

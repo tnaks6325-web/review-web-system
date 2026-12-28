@@ -67,11 +67,11 @@
       '#iarev-inapp-banner{position:relative;box-sizing:border-box;width:100%;z-index:1;' +
       'background:#191F28;color:#fff;padding:calc(14px + env(safe-area-inset-top)) 18px 14px;' +
       'font-family:-apple-system,BlinkMacSystemFont,"Noto Sans KR",sans-serif;}' +
-      '#iarev-inapp-banner .t{font-size:.95rem;font-weight:700;margin-bottom:4px;padding-right:44px;}' +
+      '#iarev-inapp-banner .t{font-size:.95rem;font-weight:600;margin-bottom:4px;padding-right:44px;}' +
       '#iarev-inapp-banner .d{font-size:.82rem;color:#C2C8D2;line-height:1.5;margin-bottom:12px;}' +
       '#iarev-inapp-banner .row{display:flex;gap:8px;}' +
-      '#iarev-inapp-banner button{flex:1;padding:12px;border:none;border-radius:11px;font-size:.92rem;font-weight:800;cursor:pointer;}' +
-      '#iarev-inapp-banner .open{background:#3182f6;color:#fff;}' +
+      '#iarev-inapp-banner button{flex:1;padding:12px;border:none;border-radius:11px;font-size:.92rem;font-weight:700;cursor:pointer;}' +
+      '#iarev-inapp-banner .open{background:#1f1b16;color:#fff;}' +
       '#iarev-inapp-banner .copy{background:#363C46;color:#fff;}' +
       '#iarev-inapp-banner .x{position:absolute;top:calc(4px + env(safe-area-inset-top));right:4px;background:none;border:none;color:#8A92A0;font-size:24px;line-height:1;min-width:44px;min-height:44px;width:44px;padding:0;flex:none;}';
     document.head.appendChild(css);
@@ -247,7 +247,7 @@
     var go = document.createElement('button');
     go.textContent = '새로고침';
     go.setAttribute('type', 'button');
-    go.style.cssText = 'min-height:40px;min-width:44px;padding:0 16px;white-space:nowrap;border:0;border-radius:999px;background:#3182f6;color:#fff;font-weight:800;font-size:13px;line-height:1;font-family:inherit;cursor:pointer;';
+    go.style.cssText = 'min-height:40px;min-width:44px;padding:0 16px;white-space:nowrap;border:0;border-radius:6px;background:#1f1b16;color:#fff;font-weight:700;font-size:13px;line-height:1;font-family:inherit;cursor:pointer;';
     go.addEventListener('click', function () { try { location.reload(); } catch (_) {} });
     var later = document.createElement('button');
     later.textContent = '나중에';

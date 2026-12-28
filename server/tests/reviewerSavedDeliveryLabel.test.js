@@ -105,7 +105,7 @@ const ROOT = path.resolve(__dirname, '..');
     assert.ok(/if \(v\.label !== undefined && _savedDelivery\.labelMax > 0\)/.test(SA), '칸이 없으면 label 을 안 보낸다(서버가 있던 별명 유지)');
     assert.ok(/label: get\("label"\), recipient: get\("recipient"\)/.test(SA), '다시 그려도 치던 별명 보존');
     const css = (CSS.match(/\.of-sd-row \.of-order-info-top>span\.of-sd-label\{[^}]*\}/) || [''])[0];
-    assert.ok(/background:rgba\(0,122,255,\.10\)/.test(css) && /color:#0066cc/.test(css) && /font-weight:800/.test(css), '한 가지 색(맥 파랑) · 글자만 진하게');
+    assert.ok(/background:rgba\(31,79,163,\.10\)/.test(css) && /color:#1f4fa3/.test(css) && /font-weight:(?:700|800)/.test(css), '한 가지 색(짙은 파랑 — 결정 541 · 종전 맥 파랑) · 글자만 진하게');
     assert.ok(/js\/search-app\.js\?v=20261209-rverr-mask2-cls-sdlabel/.test(fs.readFileSync(path.join(ROOT, '..', 'frontend', 'search.html'), 'utf8')), '캐시 꼬리표');
   });
 
