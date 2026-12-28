@@ -1,6 +1,6 @@
 'use strict';
 /**
- * oneDayExtraStaysOpenPg.test.js — 하루짜리 공고는 인원을 늘려도(그날 도중이든 전날까지 미리든) 정한 날에 연다 (결정 531 보강 · migration 258·259).
+ * oneDayExtraStaysOpenPg.test.js — 하루짜리 공고는 인원을 늘려도(그날 도중이든 전날까지 미리든) 정한 날에 연다 (결정 531 보강 · migration 258·259·260).
  *
  * 종전: 토요일에 도는 하루짜리(총 6 · 하루 6)에 3명을 더하면 총 9 > 하루 6 이라 하루짜리가 아니게 되어 그 순간 「주말 미게시」로 닫혔다.
  *
@@ -10,6 +10,7 @@
  *   ③ 시작 전에 미리 늘려도 그날 연다 · 시작일을 옮기면 옮긴 날에 연다(259)
  *      시작 전에 **하루 인원을 줄인** 공고(여러 날로 나눔) · 처음부터 여러 날인 공고는 종전대로 쉰다(결정 172)
  *   ④ 작업표 빈 줄도 그날에 남는다
+ *   ⑤ 모집공고를 만들기 전에 **오더에서** 늘려도 같다 — 오더에 남긴 표시를 공고가 만들어질 때 넘겨받고, 접수 작업표도 그날에 깐다(260)
  *
  * 실 SQL(PGlite · 저장소 migrations 그대로). DB 의 NOW() 와 JS 의 Date 를 같은 가짜 시각으로 맞춘다. 운영 DB 에 닿지 않는다.
  */
@@ -169,6 +170,77 @@ const t = async (name, fn) => { n++; try { await fn(); console.log('  ✓ ' + na
     await setNow(FRI, '14:00'); await seed(); await set('recruit_total = 9');
     await pool.query(`INSERT INTO campaign_daily_plans (campaign_id, plan_date, planned_count, updated_by) VALUES ($1, $2::date, 0, '망고')`, [ID, SAT]);
     await setNow(SAT, '14:00'); assert.notEqual((await look()).s.state, 'open');
+  });
+
+  // ── 오더에서 먼저 늘린 경우(260) ──
+  const { buildWorktablePlan } = require('../src/utils/worktablePlan');
+  const WO = 'wo_oneday';
+  const order = async (o = {}) => {
+    const c = { total: 6, daily: 6, start: SAT, ...o };
+    for (const x of ['campaign_applications', 'campaign_participants', 'campaign_daily_plans', 'campaign_plan_events', 'campaign_rounds', 'recruit_campaigns', 'work_orders', 'tab_configs']) await pool.query(`DELETE FROM ${x}`);
+    await pool.query(`INSERT INTO tab_configs (sheet_id, tab_name, sheetless) VALUES ($1, $2, true)`, [SHEET, TAB]);
+    await pool.query(`INSERT INTO work_orders (id, title, status, recruit_count, daily_count, start_date, skip_weekends, product_options_json, purchase_channel, created_by) VALUES ($1, '하루짜리', 'submitted', $2, $3, $4::date, true, '[]', '쿠팡', '망고')`, [WO, c.total, c.daily, c.start]);
+  };
+  const setWo = (sql, ...p) => pool.query(`UPDATE work_orders SET ${sql} WHERE id = $1`, [WO, ...p]);
+  const wo = async () => (await pool.query('SELECT * FROM work_orders WHERE id = $1', [WO])).rows[0];
+  const publish = async (o = {}) => {   // 공고 만들기 — 오더 값을 그대로 받되 창에서 고친 값(o)이 이긴다
+    const w = await wo(), c = { total: w.recruit_count, daily: w.daily_count, start: st.dateOnlyStr(w.start_date), ...o };
+    await pool.query(
+      `INSERT INTO recruit_campaigns (id, title, participation_mode, status, daily_limit, recruit_total, window_start, window_end, skip_weekends, carry_mode, start_date, linked_sheet_id, linked_tab_name, source_work_order_id)
+       VALUES ($1, '하루짜리', true, 'active', $2, $3, '07:00', '22:00', true, 'auto', $4::date, $5, $6, $7)`, [ID, c.daily, c.total, c.start, SHEET, TAB, WO]);
+  };
+  const template = { columns: ['번호', '구매일자', '주문자', '리뷰캡처', '비고'].map(name => ({ name })) };
+  const planDays = async (options) => buildWorktablePlan({ workOrder: await wo(), template, options }).dates.map(d => [d.date, d.count]);
+
+  await t('★★ 공고를 만들기 전에 오더에서 늘려도 그날 열린다 · 접수 작업표도 그날부터', async () => {
+    for (const grow of [() => setWo('recruit_count = 9'), async () => { await setWo('recruit_count = 9'); await setWo('recruit_count = 20'); }]) {
+      await setNow('2026-12-24', '14:00'); await order(); await grow();
+      assert.deepEqual((await planDays())[0], [SAT, 6], '접수 작업표 첫날');
+      await setNow(FRI, '14:00'); await publish();
+      await setNow(SAT, '14:00'); const v = await look(); isOpen(v); assert.equal(v.s.dailyQuota, 6);
+      await setNow(SUN, '14:00'); assert.equal((await look()).w.blocked, true, '다음 날(일)은 쉰다');
+    }
+  });
+
+  await t('★ 상품이 둘 이상인 오더도 접수 작업표가 그날부터 깔린다', async () => {
+    await setNow(FRI, '14:00'); await order();
+    await setWo('product_options_json = $2', JSON.stringify([{ name: 'P', options: [{ name: 'A', count: 5, daily: 3 }, { name: 'B', count: 4, daily: 3 }] }]));
+    await setWo('recruit_count = 9');
+    assert.equal((await planDays())[0][0], SAT);
+  });
+
+  await t('★ 오더에서 늘리고 시작일을 옮기면(따로든 한 번에든 · 공고 만드는 창에서든) 옮긴 날에 연다', async () => {
+    for (const [move, form] of [[async () => { await setWo('recruit_count = 9'); await setWo('start_date = $2::date', SAT2); }, {}],
+      [() => setWo('recruit_count = 9, start_date = $2::date', SAT2), {}], [() => setWo('recruit_count = 9'), { start: SAT2 }]]) {
+      await setNow(FRI, '14:00'); await order(); await move(); await publish(form);
+      const c = await camp(); assert.equal(wk.closedKindOn(c, SAT2), null); assert.equal(wk.closedKindOn(c, SAT), 'weekend');
+    }
+  });
+
+  await t('★ 오더는 하루짜리인데 공고 만드는 창에서 총 인원을 늘려도 그날 열린다', async () => {
+    await setNow(FRI, '14:00'); await order(); await publish({ total: 9 });
+    await setNow(SAT, '14:00'); isOpen(await look());
+  });
+
+  await t('★★ 여러 날로 나눈 오더는 종전대로 쉰다 — 오더에서 하루 인원을 줄임 · 공고 만드는 창에서 줄임 · 처음부터 여러 날', async () => {
+    for (const [o, edit, form] of [[{}, () => setWo('daily_count = 2'), {}], [{}, async () => { await setWo('recruit_count = 9'); await setWo('daily_count = 3'); }, {}],
+      [{}, () => setWo('recruit_count = 60, daily_count = 3'), {}], [{}, () => setWo('recruit_count = 9'), { daily: 3 }], [{}, async () => {}, { daily: 2 }],
+      [{ total: 60 }, () => setWo('recruit_count = 70'), {}]]) {
+      await setNow(FRI, '14:00'); await order(o); await edit();
+      await publish(form);
+      if (!Object.keys(form).length) assert.notEqual((await planDays())[0][0], SAT, '접수 작업표');
+      await setNow(SAT, '14:00'); assert.equal((await look()).w.blocked, true);
+    }
+    await setNow(FRI, '14:00'); await order(); await setWo('recruit_count = 9');
+    assert.equal((await planDays({ daily: 3 }))[0][0], MON, '접수 미리보기에서 하루 인원을 줄임');
+  });
+
+  await t('★ 오더 휴무일로 적은 날은 존중 · 시작일이 지난 오더로 새 공고를 만들면 이어받지 않는다', async () => {
+    await setNow(FRI, '14:00'); await order(); await setWo('recruit_count = 9'); await setWo('holidays = $2', JSON.stringify([SAT]));
+    assert.equal((await planDays())[0][0], MON);
+    await order(); await setWo('recruit_count = 9');
+    await setNow('2026-12-29', '14:00'); await publish({ start: SAT2 });
+    assert.equal(wk.closedKindOn(await camp(), SAT2), 'weekend');
   });
 
   await db.close();
