@@ -8,7 +8,7 @@
  *   - 마감 후보 = trackB.finishCandidate · 🏁 마감 = trackB.finishedTabsMap/isTabFinishedIn · 작업표 숫자 = trackB.tabStatsMap
  *   - 확인요청 건수 = trackB.openRequestCounts · 오늘(KST) = campaignState.kstTodayStr
  *   - 오더 → 공고 짝짓기 조건 = linkedRecruitQuota.LINKED_WO_ON(같은 정렬: 먼저 만든 살아 있는 공고)
- *   - 오더의 작업표 = 작업 피드(paybackLedgerFeed.works)와 같은 규칙: 연결 표(trackb_work_order_links) 먼저 → 직접 연결(linked_tab_*), 같은 작업표는 한 번만.
+ *   - 오더의 작업표 = 작업 피드(paybackLedgerFeed.works)와 **같은 문장**(workOrderTabs.js · 결정 452 · 539): 연결 표(trackb_work_order_links) 먼저 → 직접 연결(linked_tab_*), 같은 작업표는 한 번만(중복 제거는 여기서).
  *   - 작업표의 소유 업체 = trackB.ownedTabsForAdvertiser 의 규칙을 거꾸로(작업표 → 업체).
  * ★ 모르는 것을 0 으로 꾸미지 않는다 — 갈래 하나가 실패하면 그 칸만 null/빈 목록으로 두고 skipped 에 이름을 적는다(응답은 200).
  *   오더 목록 자체를 못 읽으면 던진다(입구가 500 — 빈 응답으로 꾸미지 않는다).
@@ -17,6 +17,7 @@
 'use strict';
 
 const { logger } = require('../utils/logger');
+const { WORK_ORDER_TABS_SQL } = require('./workOrderTabs');
 
 const CACHE_TTL_MS = 30 * 1000;
 const CACHE_MAX = 500;
@@ -73,16 +74,8 @@ async function loadOrders(db, advertiserId) {
 async function collectOrderTabs(db, woIds) {
   const out = new Map();
   if (!woIds.length) return out;
-  const { rows } = await db.query(
-    `/* hub:tabs */
-     SELECT x.work_order_id, x.sheet_id, x.tab_name
-       FROM (SELECT l.work_order_id, l.sheet_id, l.tab_name, 0 AS pri, l.id AS ord FROM trackb_work_order_links l
-              WHERE l.work_order_id = ANY($1::text[]) AND l.deleted_at IS NULL
-             UNION ALL
-             SELECT w.id, NULLIF(w.linked_tab_sheet_id, ''), NULLIF(w.linked_tab_name, ''), 1, 0 FROM work_orders w
-              WHERE w.id = ANY($1::text[])) x
-      WHERE x.sheet_id IS NOT NULL AND x.tab_name IS NOT NULL
-      ORDER BY x.work_order_id, x.pri, x.ord`, [woIds]);
+  // 공용 문장(사본 금지 · 결정 539) 맨 앞에 꼬리표만 붙인다 — 시험의 실패 주입·운영 문법 확인 도구가 이 꼬리표로 문장을 찾는다.
+  const { rows } = await db.query('/* hub:tabs */\n' + WORK_ORDER_TABS_SQL, [woIds]);
   for (const t of rows) {
     if (!out.has(t.work_order_id)) out.set(t.work_order_id, []);
     const list = out.get(t.work_order_id);

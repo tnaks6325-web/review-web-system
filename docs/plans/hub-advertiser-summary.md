@@ -66,7 +66,7 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
 ### 5-1. 대상 작업오더와 그 작업표
 
 - 대상: `work_orders` 중 `deleted_at IS NULL` 이고 `intranet_advertiser_id = $1`(요청 번호를 소문자로 바꾼 한 가지 모양 · 캐시 열쇠도 같은 모양). 연결 작업표가 지워진 오더(`tab_deleted_at IS NOT NULL`)는 어느 상자에도 세지 않는다(그 칸의 뜻을 마이그레이션 · 코드에서 확인하고, 다르면 보고).
-- 오더의 작업표(탭): **`trackb_work_order_links`(살아 있는 줄) ∪ `work_orders.linked_tab_sheet_id/linked_tab_name`** — `works()` 와 같은 우선순위 · 같은 중복 제거.
+- 오더의 작업표(탭): **`trackb_work_order_links`(살아 있는 줄) ∪ `work_orders.linked_tab_sheet_id/linked_tab_name`** — `works()` 와 같은 우선순위 · 같은 중복 제거(같은 문장 `workOrderTabs.js` 를 쓴다 — 결정 539).
   ★ 운영 숫자(12-28, 건수만): 접수된 오더 287건 가운데 연결 표로 이어진 것은 **4건**, 직접 연결 칸으로 이어진 것이 **275건**이다. 연결 표만 보면 거의 전부 「작업표 없음」으로 잘못 센다(계획 담당이 실제로 한 번 틀렸다). 시험 자료에 **두 길 모두** 넣는다.
   운영에서는 오더 1건 = 작업표 1개이고(여러 작업표 0건), 한 작업표를 두 오더가 가리키는 경우도 0건이다. 그래도 코드는 여러 개를 견뎌야 한다(전부 끝나야 끝남).
 

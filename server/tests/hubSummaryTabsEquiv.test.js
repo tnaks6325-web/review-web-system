@@ -5,7 +5,8 @@
  * 실행: node tests/hubSummaryTabsEquiv.test.js   (PGlite — 저장소 migrations 전부 그대로 · 외부 호출 0 · 가짜 자료)
  *
  * 한 오더의 작업표는 여럿일 수 있다(연결 표 id 순 → 직접 연결). 허브 요약이 이 규칙을 따로 만들면 「피드는 끝난 작업이라는데 요약은 진행 중」이 생긴다.
- * 그래서 같은 자료를 두 함수에 먹여 **주 작업표와 작업표 개수**가 같음을 고정한다(피드는 주 작업표 + tab_count 만 내보내므로 그 둘로 비교한다).
+ * 지금은 같은 문장(workOrderTabs.js · 결정 539)을 쓴다 — 이 시험은 그 위의 중복 제거와 주 작업표 고르기까지 같음을 고정하고, 원문 검사 한 건이 공용 문장 사용을 고정한다.
+ * 같은 자료를 두 함수에 먹여 **주 작업표와 작업표 개수**가 같음을 고정한다(피드는 주 작업표 + tab_count 만 내보내므로 그 둘로 비교한다).
  * 피드가 규칙을 바꾸면 이 시험이 빨개진다 — 그때 허브 쪽도 같이 맞춘다.
  */
 const assert = require('assert');
@@ -89,6 +90,13 @@ async function ta(name, fn) {
     assert.deepStrictEqual(names(cases.twoLinks), ['T2', 'T1']);
     assert.deepStrictEqual(names(cases.deletedLink), ['DL_DIRECT']);
     assert.deepStrictEqual(names(cases.noTab), []);
+  });
+
+  await ta('T4a 공용 문장 — 통로 서비스는 workOrderTabs.js 의 WORK_ORDER_TABS_SQL 을 쓰고 순서 문장 사본을 갖고 있지 않다(결정 539)', () => {
+    const SRC = fs.readFileSync(path.join(SERVER, 'src/services/hubSummary.service.js'), 'utf8');
+    assert.ok(/WORK_ORDER_TABS_SQL/.test(SRC), '공용 문장을 쓴다');
+    assert.ok(!/ORDER BY x\.work_order_id, x\.pri/.test(SRC), '순서 SQL 사본 금지(workOrderTabs.js 한 곳)');
+    assert.ok(/\/\* hub:tabs \*\/\\n' \+ WORK_ORDER_TABS_SQL/.test(SRC), '꼬리표는 보내는 문장 맨 앞에 붙는다');
   });
 
   console.log(`\n  ${pass} passed, ${fail} failed\n`);
