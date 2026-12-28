@@ -89,8 +89,10 @@ console.log('\n▶ A) 순수 규칙 — carryPlan(list, takenByDate, today, {sin
   // 오늘 이후 칸은 무시 · 안전 상한
   p = RS.carryPlan(B, { ...T({ 21: 2, 22: 7, 23: 4, 24: 3 }), [Dd(27)]: 9 }, Dd(26), NO_SINCE);
   t('오늘보다 뒤 날짜의 참여 칸은 무시(있을 수 없는 값을 믿지 않는다)', p.got === 16 && ext(p) === '26:4', p);
-  p = RS.carryPlan([{ date: Dd(1), count: 1 }, { date: Dd(2), count: 999 }].map(x => x), {}, '2027-12-31', { since: null, maxDays: 5 });
-  t('★ 무한 반복 안전 상한(maxDays) — 상한까지만 만들고 멈춘다', p.days.length === 5, p.days.length);
+  p = RS.carryPlan(Array.from({ length: 10 }, (_, i) => ({ date: Dd(i + 1), count: 1 })), {}, '2027-12-31', { since: null, maxDays: 5 });
+  t('★ 무한 반복 안전 상한(maxDays) — 오늘과 앞날은 상한까지만 만들고 멈춘다', p.days.filter(x => x.date >= '2027-12-31').length === 5 && p.effectiveLast === '2028-01-04', p.days.length);
+  p = RS.carryPlan([{ date: Dd(28), count: 1 }], {}, '2028-02-02');
+  t('★★ 안전 상한이 모집 마감이 되지 않는다 — 마지막 일정일에서 400일이 넘어도 자리가 남았으면 오늘 열린다', p.left === 1 && p.effectiveLast === '2028-02-02' && p.days[p.days.length - 1].state === 'today' && p.days[p.days.length - 1].count === 1, { left: p.left, last: p.effectiveLast });
   t('기본 안전 상한이 있다(숫자)', Number.isInteger(RS.CARRY_MAX_DAYS) && RS.CARRY_MAX_DAYS >= 30 && RS.CARRY_MAX_DAYS <= 1000);
   p = RS.carryPlan([], {}, Dd(30));
   t('일정이 비었으면 이어받을 것 없음(예외 없이)', p.total === 0 && p.left === 0 && p.days.length === 0 && p.last === null);
