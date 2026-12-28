@@ -258,8 +258,8 @@ console.log('\n[7] 공고 상세 아래 버튼');
     firstDate: ds[0], lastDate: ds[ds.length - 1], totalSlots: ds.length * 3 });
   const row0 = { id: 'x', title: 't', participation_mode: true, status: 'active', daily_limit: 6, recruit_total: 20,
     start_date: '2026-08-17', skip_weekends: true, window_start: '13:00', window_end: '18:00', work_kind: 'review' };
-  const run = (o, cnt, sch, day) => {
-    const v = ctx.pv({ ...row0, ...o }, { ...Z, ...cnt }, new Date(`${day || SAT}T05:00:00Z`), sch || null);
+  const run = (o, cnt, sch, day, utcHm) => {
+    const v = ctx.pv({ ...row0, ...o }, { ...Z, ...cnt }, new Date(`${day || SAT}T${utcHm || '05:00'}:00Z`), sch || null);
     return { v, text: btn(v).textContent };
   };
   const eq = (msg, r, t) => ok(`${msg} → 「${t}」${r.text === t ? '' : ` (실제 「${r.text}」 · state=${r.v.state} · willResume=${r.v.willResume})`}`, r.text === t);
@@ -275,6 +275,30 @@ console.log('\n[7] 공고 상세 아래 버튼');
   ok('[7-2] 닫힌 공고의 willResume 은 false(재개 날짜가 계산돼도 약속하지 않는다)', run({ status: 'closed' }).v.willResume === false);
   ok('[7-2] 총원이 찬 공고의 willResume 은 false', run({}, { submittedAll: 20, submittedBeforeToday: 20 }).v.willResume === false);
   ok('[7-2] 쉬는 날이 아니면 willResume 은 null', run({}, {}, null, FRI).v.willResume === null);
+  /* ★★ 총원이 찬 공고는 모집 시간 밖(10시·19시)·0명 조절·작업표 일정 없는 날에도 재개를 약속하지 않는다
+     (엔진은 시간창·휴무 판정에서 먼저 돌려보내 soft_full 에 닿지 않는다) */
+  const FULL = { submittedAll: 20, submittedBeforeToday: 20 };
+  for (const [hm, label] of [['01:00', '10:00 모집 전'], ['10:00', '19:00 모집 후']]) {
+    const r = run({}, FULL, null, SAT, hm);
+    eq(`[7-2] 총원 찬 공고 · 토 ${label}`, r, '모집 종료');
+    ok(`[7-2] 총원 찬 공고 · 토 ${label} — willResume false`, r.v.willResume === false);
+    const n = run({}, {}, null, SAT, hm);
+    eq(`[7-2] 총원 안 찬 공고 · 토 ${label}`, n, '8/24(월) 재개 예정');
+    ok(`[7-2] 총원 안 찬 공고 · 토 ${label} — willResume true`, n.v.willResume === true);
+  }
+  {
+    const r = run({}, { ...FULL, plans: { [SAT]: 0 } });
+    eq('[7-2] 총원 찬 공고 · 토요일 0명 조절', r, '모집 종료');
+    ok('[7-2] 총원 찬 공고 · 토요일 0명 조절 — willResume false', r.v.willResume === false);
+    eq('[7-2] 총원 안 찬 공고 · 토요일 0명 조절', run({}, { plans: { [SAT]: 0 } }), '8/24(월) 재개 예정');
+  }
+  {
+    const sch = () => mk(['2026-08-20', FRI, MON]);   // 토요일이 없는 작업표(3자리 × 3일 = 총 9)
+    const r = run({}, { submittedAll: 9, submittedBeforeToday: 9 }, sch());
+    eq('[7-2] 작업표 일정 총 9 중 9명 찬 공고(토 일정 없음)', r, '모집 종료');
+    ok('[7-2] 그 willResume false', r.v.willResume === false);
+    eq('[7-2] 같은 작업표 일정에 3명만 찬 공고', run({}, { submittedAll: 3, submittedBeforeToday: 3 }, sch()), '8/24(월) 재개 예정');
+  }
   for (const [d, label] of [[FRI, '금'], [SAT, '토'], [SUN, '일'], [MON, '월']]) {
     const r = run({ start_date: '2026-09-02' }, {}, null, d);
     eq(`[7-2] 시작일 9/2(수) 공고를 ${label}요일에 봄`, r, '9/2(수) 13:00 오픈 예정');

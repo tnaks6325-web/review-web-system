@@ -951,6 +951,21 @@ function _weekendView(row, now, counts, st) {
   return weekend;
 }
 
+/**
+ * 쉬는 날 미게시 공고가 **실제로 다시 열릴지** — 상세 버튼의 「재개 예정」 약속 여부(표시 전용 · 쉬는 날 미게시일 때만 부른다).
+ * ★ 엔진은 시간창 밖(preopen·daily_done)·0명 조절·작업표 일정 없는 날(rest_day)에서 총량 판정(soft_full)에 닿기 전에
+ *   돌려보내므로 `st.state` 만으로는 총원이 찬 공고를 못 거른다 — 같은 총량 재료(totalQuotaUsage · 엔진과 한 함수)로 다시 본다.
+ *   판정 식은 엔진의 soft_full 두 갈래(총원 충족 · 표 기준 게이트)·booking_full·receipt_full 과 같다(새 판정 0).
+ */
+function _willResume(row, counts, st, resume, schedule) {
+  if (!resume || !st || ['closed', 'soft_full'].includes(st.state)) return false;
+  const u = totalQuotaUsage(row, counts, schedule);
+  if (u.cap > 0 && (u.applicationUsed >= u.cap || (u.mode === 'on' && u.wouldClose))) return false;
+  if (counts && typeof counts.bookingFree === 'number' && counts.bookingFree <= 0) return false;
+  if (counts && typeof counts.receiptFree === 'number' && counts.receiptFree <= 0) return false;
+  return true;
+}
+
 /** ★ 결정 522 — 공개 응답의 블로그 가이드 보기. 블로그 공고에 읽을 수 있는 가이드가 있을 때만 `blog_guide_view` 키가 생긴다(없으면 종전 응답과 같다). */
 function _blogGuidePublic(row) {
   try {
@@ -1001,7 +1016,7 @@ function _publicView(row, counts, now, schedule) {
     closedKind: weekend.blocked ? (weekend.closedKind || 'weekend') : null,
     resumesOn: resume ? resume.date : weekend.resumesOn,
     // 쉬는 날 미게시 중인 공고가 **실제로 다시 열릴 때만** true(재개일을 못 구했거나 끝난 공고는 약속하지 않는다). 쉬는 날이 아니면 null.
-    willResume: weekend.blocked ? (!!resume && !['closed', 'soft_full'].includes(st.state)) : null,
+    willResume: weekend.blocked ? _willResume(row, counts, st, resume, schedule) : null,
     // 주말 미게시 카드의 "재개까지" 카운트다운 기준(ISO). 차단 중이 아니면 null.
     resumesAt: resume ? resume.iso : null,
     nextWorkDate: st.nextWorkDate || null,
