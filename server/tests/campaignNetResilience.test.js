@@ -365,7 +365,7 @@ test('M4: [참여하기] 요청 칸은 종전 그대로(주소·본문·머리)'
 });
 
 test('M3: 다른 동작(개수·옵션 바꾸기·취소·본인 확인·Q&A·일반 모집 목록)도 영어 e.message 를 그대로 보이지 않는다', () => {
-  for (const name of ['_doChangeQty', '_doChangeOption', 'onCancel', 'doVerify', 'onQnaSubmit', 'openPopGate']) {
+  for (const name of ['_doChangeQty', '_doChangeOption', '_cancelSend', 'doVerify', 'onQnaSubmit', 'openPopGate']) {
     const body = grab(SCRIPT, name);
     assert.ok(/_campFetch\(/.test(body), name + ' 은 _campFetch 를 쓴다');
     assert.ok(!/e\.message/.test(body), name + ' 은 e.message 를 직접 보이지 않는다');
