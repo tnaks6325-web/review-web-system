@@ -306,12 +306,13 @@ async function build(advertiserId, now, db, deps) {
       if (o.unkeyed && b !== 'finished') unkeyed += 1;
       if (b === 'running') running.push(o);
     }
-    const runningTabs = [...new Map(running.flatMap(o => tabsOf.get(o.work_order_id) || []).map(t => [_k(t.sheet_id, t.tab_name), t])).values()];
 
-    // 확인요청 — 진행 중 오더의 작업표(끝난 작업표도 포함)에 열려 있는 글
+    // 확인요청 — 끝나지 않은 오더의 작업표(그 안의 끝난 작업표도 포함)에 열려 있는 글. 끝난 오더의 것은 세지 않는다
+    const openTabs = [...new Map(live.filter(o => box.get(o.work_order_id) !== 'finished')
+      .flatMap(o => tabsOf.get(o.work_order_id) || []).map(t => [_k(t.sheet_id, t.tab_name), t])).values()];
     let openRequests = null;
     try {
-      const ns = await Promise.all(runningTabs.map(t => deps.openRequestCounts({ sheetId: t.sheet_id, tabName: t.tab_name })));
+      const ns = await Promise.all(openTabs.map(t => deps.openRequestCounts({ sheetId: t.sheet_id, tabName: t.tab_name })));
       openRequests = ns.reduce((a, n) => a + (Number(n) || 0), 0);
     } catch (_) { openRequests = null; }
 

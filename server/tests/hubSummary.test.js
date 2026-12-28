@@ -245,6 +245,25 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
     assert.strictEqual(r.found, true);
   });
 
+  const AF = adv(13);
+  await mkTab({ sheet: SB, tab: 'SUBONLY', total: 4, submitted: 4, paid: 1 });
+  await mkOrder({ adv: AF, status: 'reviewing', sheet: SB, tab: 'SUBONLY' });
+  await ta('T4 마감 후보 — 제출은 다 됐어도 입금이 덜 됐으면 후보가 아니다(제출만 보는 사본 판정을 막는다) · 숫자는 4/4', async () => {
+    const r = await sum(AF);
+    assert.strictEqual(r.works.finish_candidate, 0); assert.deepStrictEqual(r.progress, { total: 4, submitted: 4 });
+  });
+
+  const AW = adv(14);
+  await mkTab({ sheet: SB, tab: 'WTAB' }); await mkTab({ sheet: SB, tab: 'DTAB' });
+  const wWait = await mkOrder({ adv: AW, status: 'await_chatroom' }); await link(wWait, SB, 'WTAB');
+  const wDone = await mkOrder({ adv: AW, status: 'done' }); await link(wDone, SB, 'DTAB');
+  await thread(SB, 'WTAB', 'open'); await thread(SB, 'DTAB', 'open');
+  await ta('T5 확인요청 — 끝나지 않은 오더(접수 대기 포함)의 작업표 것은 세고, 끝난 오더의 것은 안 센다', async () => {
+    const r = await sum(AW);
+    assert.strictEqual(r.works.open_requests, 1);
+    assert.deepStrictEqual([r.works.waiting_accept, r.works.finished, r.works.total], [1, 1, 2]);
+  });
+
   /* T5 상태 7가지 × 작업표 0/1/2 × 끝남 조합 — 기대값은 명세 5-2 표를 그대로 옮긴 독립 기준 */
   const AM = adv(2), SM = 'SH_MAT';
   const exp = { waiting_accept: 0, returned: 0, running: 0, setup: 0, finished: 0 };
