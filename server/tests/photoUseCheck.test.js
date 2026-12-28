@@ -106,12 +106,13 @@ function grabFn(src, name) {
   const rowOf = async asg => (await q(`SELECT * FROM photo_use_checks WHERE assignment_id = $1`, [asg])).rows[0];
   // 가짜 AI·드라이브·안내 — 호출 수를 센다
   const mkDeps = (verdicts, extra = {}) => {
-    const calls = { download: 0, compare: 0, notify: 0 }; let n = 0;
+    const calls = { download: 0, compare: 0, notify: 0, release: 0, keys: [] }; let n = 0;
     const deps = {
       download: async () => { calls.download++; return Buffer.from('x'); },
       prep: async () => ({ base64: 'eA==', mime: 'image/jpeg' }),
       compare: async () => { calls.compare++; const v = verdicts[n++ % verdicts.length]; if (v instanceof Error) throw v; return v; },
       notify: async () => { calls.notify++; return { sent: true }; },
+      notifyRelease: async (_db, _t, key) => { calls.release++; calls.keys.push(key); return { sent: true }; },   // 결정 546 — 반려 해제 안내(주입 가능)
       ...extra,
     };
     return { deps, calls };
@@ -216,6 +217,10 @@ function grabFn(src, name) {
   m = mkDeps([some(1)]);
   await svc.checkRow(pool, T(1), m.deps); row = await rowOf(D1.assignmentId);
   t('★ 재제출이 통과하면 반려·보류가 풀린다', row.status === 'pass' && row.hold === false && (await svc.holdKeys(pool, [T(1)])).size === 0);
+  t('★★ [반려 해제 안내] 새 캡처 통과로 풀리면 해제 안내가 1건 나간다 — 키 = 줄 기록 + 제출 지문(같은 제출은 1:1 문의에 한 번만) · 반려 안내는 다시 안 나간다', m.calls.release === 1 && /^photorel-\d+-[0-9a-f]{20}$/.test(m.calls.keys[0] || '') && m.calls.notify === 0);
+  m = mkDeps([some(1)]);
+  r = await svc.checkRow(pool, T(1), m.deps);
+  t('해제 뒤 같은 제출을 다시 보면 해제 안내가 또 나가지 않는다(판정 0회 · 안내 0)', r.skipped === 'done' && m.calls.release === 0 && m.calls.notify === 0);
   // 늦게 온 판정: 판정 도중 재제출
   const D2 = await mkRow(2);
   let rebound = false;
@@ -233,6 +238,19 @@ function grabFn(src, name) {
   m = mkDeps([none('high')]);
   await svc.checkRow(pool, T(2), m.deps);
   t('반려 중 다시 반려돼도 안내는 다시 보내지 않는다(새로 걸릴 때만)', m.calls.notify === 0 || (await rowOf(D2.assignmentId)).hold === true);
+  // ★★ 결정 546 — 재반려(hold true → true) 때는 반려 안내도 해제 안내도 0. 해제 안내는 풀리는 그 순간 1건뿐.
+  const seq = { notify: 0, release: 0 };
+  for (let i = 0; i < 2; i++) {
+    await addCapture(2);
+    m = mkDeps([none('high')]);
+    await svc.checkRow(pool, T(2), m.deps);
+    seq.notify += m.calls.notify; seq.release += m.calls.release;
+  }
+  t('★★ [재반려 무안내] 반려 중 새 캡처가 또 안 보여 재반려돼도 반려 안내·해제 안내 모두 0건 · 보류 유지', seq.notify === 0 && seq.release === 0 && (await rowOf(D2.assignmentId)).hold === true);
+  await addCapture(2);
+  m = mkDeps([some(1)]);
+  await svc.checkRow(pool, T(2), m.deps);
+  t('★★ 재반려를 거쳐 마침내 통과해 풀릴 때 해제 안내는 딱 1건(재반려 횟수와 무관)', (await rowOf(D2.assignmentId)).hold === false && m.calls.release === 1 && seq.release === 0);
 
   console.log('J) 코드 리뷰 반영 — 겹친 판정 · 깨진 응답 · 스윕 정체 · 이미지 교체');
   await reset(); await mkCampaign();
@@ -283,7 +301,13 @@ function grabFn(src, name) {
   const idOf = async a => Number((await rowOf(a)).id);
   let cards = await svc.listCards(pool, { sheetId: SHEET, tabName: TAB });
   t('카드 목록 = 반려 1 · 확인 필요 1(통과는 안 나온다)', cards.rejected === 1 && cards.review === 1 && cards.cards.length === 2 && cards.cards.every(c => c.captureFileIds.length >= 1 && !('fileId' in c) && !JSON.stringify(c).includes('phone')));
+  const csBridge = require(path.join(SERVER, 'src', 'services', 'csBridge.service')); const _origPost = csBridge.postInspectionReject; const csCalls = [];
+  csBridge.postInspectionReject = async a => { csCalls.push(a); return { threadId: 1, messageId: csCalls.length }; };
   let out = await svc.resolve(pool, { checkId: await idOf(E1.assignmentId), action: 'restore', by: '담당자' });
+  const out2 = await svc.resolve(pool, { checkId: await idOf(E1.assignmentId), action: 'restore', by: '담당자' });
+  csBridge.postInspectionReject = _origPost;
+  t('★★ [정상으로 되돌리기]도 해제 안내를 1건 보낸다 — 문구는 설정표 photo_unused_release · 키 = 줄 기록 + 제출 지문 · 직원 이름으로 · 사진 카드 없음', out.notify && out.notify.kind === 'release' && csCalls.length === 1 && csCalls[0].message === require('../src/utils/inspectMessages').DEFAULTS.photo_unused_release && /^photorel-\d+-[0-9a-f]{20}$/.test(csCalls[0].clientMsgId || '') && csCalls[0].by === '담당자' && csCalls[0].card === null);
+  t('★★ 이미 풀린 줄을 또 되돌리려 하면 409 · 안내 0(중복 방지 2겹째)', out2.ok === false && out2.status === 409 && csCalls.length === 1);
   row = await rowOf(E1.assignmentId);
   t('★ [정상으로 되돌리기] → hold 해제 · 누른 사람·시각 기록 · 입금 막기 해제', out.ok && row.hold === false && row.status === 'restored' && row.resolved_by === '담당자' && row.resolved_at !== null && (await svc.holdKeys(pool, [T(1)])).size === 0);
   m = mkDeps([none('high')]);
@@ -305,6 +329,33 @@ function grabFn(src, name) {
   out = await svc.resolve(pool, { checkId: await idOf(E2.assignmentId), action: 'restore', by: 'x' });
   t('배정이 풀린 줄은 처리하지 않는다(409)', out.ok === false && out.status === 409);
 
+  console.log('K) 리뷰어 제출완료 카드 반려 표시 — 목록 응답 photoHold (결정 546 · 판정 = holdKeys 단일 출처)');
+  await reset(); await mkCampaign();
+  const K1 = await mkRow(1), K2 = await mkRow(2), K3 = await mkRow(3);
+  await svc.checkRow(pool, T(1), mkDeps([none('high')]).deps);   // 1 = 반려 중
+  await svc.checkRow(pool, T(2), mkDeps([some(1)]).deps);        // 2 = 통과
+  await svc.checkRow(pool, T(3), mkDeps([none('high')]).deps);   // 3 = 반려 중이었다가 배정이 풀림
+  await q(`UPDATE photo_assignments SET released_at = NOW() WHERE id = $1`, [K3.assignmentId]);
+  const SS = require('../src/services/search.service');
+  if (typeof SS._attachPhotoHold !== 'function') SS._attachPhotoHold = async () => {};   // RED 확인용 — 없으면 아래가 빨갛게 보인다
+  const mkItem = (rowIndex, extra = {}) => ({ isSubmitted: true, sheetId: SHEET, tabName: TAB, rowIndex, ...extra });
+  let kItems = [mkItem(1), mkItem(2), mkItem(3), mkItem(4, { isSubmitted: false }), { isSubmitted: true, sheetId: SHEET, tabName: TAB }];
+  t('★ _attachPhotoHold 가 검색 서비스에 있다(단일 출처 holdKeys 를 쓴다 · 사본 SQL 없음)', typeof SS._attachPhotoHold === 'function' && /puc\.holdKeys\(pool,/.test(SRC('services/search.service.js')) && !/photo_use_checks/.test(SRC('services/search.service.js')));
+  await SS._attachPhotoHold(kItems);
+  t('★ 반려 중인 제출 줄만 photoHold:true — 통과 줄·배정 풀린 줄·안 낸 줄·좌표 없는 줄은 키 자체가 없다', kItems[0].photoHold === true && kItems.slice(1).every(it => !('photoHold' in it)));
+  let kQ = 0; const origQ = pool.query; pool.query = async (...a) => { kQ++; return origQ(...a); };
+  await SS._attachPhotoHold([mkItem(4, { isSubmitted: false }), { isSubmitted: true, sheetId: SHEET }]);
+  const kQ0 = kQ;
+  await SS._attachPhotoHold([mkItem(1), mkItem(2), mkItem(3)]);
+  pool.query = origQ;
+  t('제출한 줄이 없으면 조회 0회 · 있으면 줄 수와 무관하게 1회(한 번에 묻는다)', kQ0 === 0 && kQ === 1);
+  pool.query = async () => { throw new Error('boom'); };
+  kItems = [mkItem(1)]; let kThrew = false;
+  try { await SS._attachPhotoHold(kItems); } catch (_) { kThrew = true; }
+  pool.query = origQ;
+  t('★ 판정 조회가 실패해도 목록을 막지 않는다 — 표시만 빠진다(종전 카드 · "반려 아님"이라고 꾸미지 않음 · 돈은 입금 쪽 holdKeys 가 따로 막는다)', kThrew === false && !('photoHold' in kItems[0]));
+  t('목록 두 경로(본검색·폴백)가 모두 이 표시를 붙인다', (SRC('services/search.service.js').match(/await _attachPhotoHold\(results\)/g) || []).length === 2);
+
   console.log('H) 단일 출처 · 배선 · 문구 (소스 가드)');
   const PAY = SRC('services/payment.service.js');
   t('★ 입금 대상 계산이 photoUseCheck.holdKeys 한 곳만 읽는다(사본 SQL 없음)', /photoUseCheck\.service'\)\.holdKeys\(/.test(PAY) && !/photo_use_checks/.test(PAY));
@@ -316,7 +367,7 @@ function grabFn(src, name) {
   const IM = require('../src/utils/inspectMessages');
   t('리뷰어 안내 문구가 단일 출처 표에 있다(설정에서 고칠 수 있다)', IM.KEYS.includes('photo_unused') && /받은 업체 사진을 넣어/.test(IM.DEFAULTS.photo_unused) && /다시/.test(IM.DEFAULTS.photo_unused));
   t('★ 안내 문구에 시스템 내부 말(AI·자동·오류코드)이 없다', !/AI|자동|code|오류/.test(IM.DEFAULTS.photo_unused));
-  t('안내 문구를 서비스가 같은 표에서 읽는다', /merge\(saved\)\.photo_unused/.test(SRC('services/photoUseCheck.service.js')) && (await svc.messageText(pool)) === IM.DEFAULTS.photo_unused);
+  t('안내 문구를 서비스가 같은 표에서 읽는다', /merge\(saved\)\[key\]/.test(SRC('services/photoUseCheck.service.js')) && (await svc.messageText(pool)) === IM.DEFAULTS.photo_unused);
   t('제출 응답 뒤(setImmediate)에서 kick — 제출 응답을 막지 않는다', /setImmediate\(async \(\) => \{\s*\/\/[^\n]*결정 516[\s\S]{0,300}photoUseCheck\.service'\)\.kick\(/.test(SRC('routes/submit.routes.js')) && SRC('routes/submit.routes.js').indexOf('photoUseCheck.service') > SRC('routes/submit.routes.js').indexOf('queued: true'));
   t('★ 배포 어긋남 방지: 검수 목록은 새 카드를 photoUse=1 을 보낸 화면에만 준다(옛 화면은 그대로) · 새 화면은 그 값을 보낸다', /status === 'open' && String\(req\.query\.photoUse \|\| ''\) === '1'/.test(SRC('routes/trackB.routes.js')) && /review-inspect\/list\?status='\+encodeURIComponent\(st\)\+'&photoUse=1'/.test(WD));
   t('크론 스윕이 있고 비상 끄기를 본다', /photo_use_check_sweep/.test(SRC('jobs/cron.js')) && /PHOTO_USE_CHECK_OFF/.test(SRC('jobs/cron.js')));

@@ -3053,11 +3053,19 @@ function renderReviewSubTab() {
       const st = _pendingCardState(item);   // ★ 결정 371 — 배지 글자·누를 수 있는지·이유를 한 함수가 정한다
       // 상태 배지 — 완료 건의 "입금완료"는 배지 아랫줄(subBadgeHtml)로 내려 제목 잘림을 줄인다
       const badgeHtml = isDone
-        ? '<span class="status-badge-submitted">제출완료</span>'
+        ? ((item.photoHold === true)
+          ? '<span class="status-badge-submitted" style="background:#FEE2E2;color:#B91C1C">반려 중</span>'   // 결정 516 후속 — 받은 사진 미사용 반려 중(초록 「제출완료」 대신)
+          : '<span class="status-badge-submitted">제출완료</span>')
         : `<span class="status-badge-order ${st.tone}">${escHtml(st.text)}</span>`;
       // 못 누르는 카드 = 왜 지금은 안 되는지 · 무엇을 하면 되는지 한 줄(눌러도 아무 일이 없던 이유)
       const reasonHtml = (!st.tappable && st.reason) ? `<div class="c-reason"><i class="fas fa-circle-info"></i><span>${escHtml(st.reason)}</span></div>` : '';
       const subBadgeHtml = (isDone && item.isPaid) ? '<span class="status-badge-paid">입금완료</span>' : '';
+      // ★ 결정 516 후속 — 받은 사진 미사용 반려 중(서버가 준 표시 그대로 · 없으면 종전 카드)
+      const holdOn = isDone && item.photoHold === true;
+      const holdChipHtml = holdOn ? '<span class="dl-chip today">입금 보류 중</span>' : '';
+      const holdLineHtml = holdOn
+        ? `<div class="c-reason"><i class="fas fa-circle-exclamation" style="color:#B91C1C"></i><span>${escHtml(PHOTO_HOLD_LEAD)}</span></div>`
+          + `<div style="margin-top:6px">${_reEditBtnHtml(item, 'min-height:36px;padding:0 14px;font-size:.72rem')}</div>` : '';
       // ★ 결정 422: 네이버예약리뷰 리뷰 마감 날·전날 — 글자는 서버가 정한 그대로(「오늘 마감」/「내일 마감」 · 휴대폰 시계 안 씀 · 표시만)
       const dlHtml = (!isDone && item.reviewDeadlineNotice)
         ? `<span class="dl-chip${item.reviewDeadlineState === 'today' ? ' today' : ''}">${escHtml(item.reviewDeadlineNotice)}</span>` : '';
@@ -3116,14 +3124,14 @@ function renderReviewSubTab() {
           ${metaHtml}
           ${nameHtml}
           ${feeLineHtml}
-          ${reasonHtml}
+          ${reasonHtml}${holdLineHtml}
         </div>
         <div class="result-right rr-col">
           <div class="rr-row">
             ${badgeHtml}
             ${st.tappable ? '<i class="fas fa-chevron-right result-chevron"></i>' : ''}
           </div>
-          ${receiptBadgeHtml || subBadgeHtml || dlHtml}
+          ${holdChipHtml || receiptBadgeHtml || subBadgeHtml || dlHtml}
         </div>`;
       if (!st.tappable) {
         card.classList.add("is-order-pending");   // 시트반영 전 주문·담당자 확인 중 = 제출 대상 아님(클릭 비활성 · 이유는 reasonHtml)
@@ -3158,7 +3166,7 @@ function renderReviewSubTab() {
           <span class="result-group-item-label">${escHtml(rowLabel)}${doneDate ? ` <span style="color:var(--t4)">· 제출 ${doneDate}</span>` : ''}</span>
           ${isDone && _hasPendingCashReceipt(item) ? '<span class="result-group-item-badge" style="background:#FEF3C7;color:#B45309">현금영수증 미제출</span>' : isDone && item.isPaid ? '<span class="result-group-item-badge paid">입금완료</span>' : ''}
           ${!isDone && item.reviewDeadlineNotice ? `<span class="dl-chip${item.reviewDeadlineState === 'today' ? ' today' : ''}">${escHtml(item.reviewDeadlineNotice)}</span>` : ''}
-          <span class="result-group-item-badge ${isDone ? 'done' : lineState.tone}">${isDone ? '제출완료' : escHtml(lineState.text)}</span>
+          ${isDone && item.photoHold === true ? '<span class="result-group-item-badge" style="background:#FEE2E2;color:#B91C1C">반려 중 · 입금 보류</span>' : `<span class="result-group-item-badge ${isDone ? 'done' : lineState.tone}">${isDone ? '제출완료' : escHtml(lineState.text)}</span>`}
           ${isDone ? _reEditBtnHtml(item) : ''}
         </div>`;
       }).join("");
@@ -3223,13 +3231,24 @@ function _reEditRegister(item){
   const id = 're' + (_reEditSeq++);
   window._reEditReg[id] = {
     sheetId: item.sheetId, tabName: item.tabName, gid: item.gid, rowIndex: item.rowIndex,
-    label: _taskLabel(item, '')
+    label: _taskLabel(item, ''),
+    hold: item.photoHold === true   // 결정 516 후속 — 받은 사진 미사용 반려 중(서버 표시값 · 없으면 종전)
   };
   return id;
 }
-function _reEditBtnHtml(item){
+/* ── 받은 사진 미사용 반려 중(결정 516 후속) — 카드·창이 같은 글을 쓴다(사본 0) ── */
+const PHOTO_HOLD_LEAD = '받은 업체 사진이 리뷰 캡처에 보이지 않아 반려됐어요.';
+const PHOTO_HOLD_PAY  = '다시 확인되기 전까지 리뷰비 입금이 보류돼요.';
+function _photoHoldStepsHtml(){
+  return '<div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:9px;padding:8px 10px;margin-bottom:10px">' +
+    '<div style="font-size:.76rem;color:#B91C1C;font-weight:800;line-height:1.5;word-break:keep-all">' + escHtml(PHOTO_HOLD_LEAD) + '</div>' +
+    '<div style="font-size:.7rem;color:#374151;margin-top:3px;line-height:1.6;word-break:keep-all">받은 업체 사진을 넣어 다시 만든 캡처로 바꿔 주세요.<br>' +
+      '1. 바꿀 이미지의 [이 이미지 교체 요청]<br>2. 새 이미지 선택<br>3. [수정 요청 보내기]</div>' +
+    '<div style="font-size:.68rem;color:#6B7280;margin-top:3px">담당자가 확인해 반영하면 사진을 다시 확인해요.</div></div>';
+}
+function _reEditBtnHtml(item, style){
   const id = _reEditRegister(item);
-  return '<button class="re-edit-minibtn" onclick="event.stopPropagation();openReviewEditModal(\''+id+'\')"><i class="fas fa-images"></i> 수정요청</button>';
+  return '<button class="re-edit-minibtn"' + (style ? ' style="' + style + '"' : '') + ' onclick="event.stopPropagation();openReviewEditModal(\''+id+'\')"><i class="fas fa-images"></i> 수정요청</button>';
 }
 
 /* ★ 결정 393 — 휴대폰 키보드가 올라오면 아래에서 올라오는 창(.ovl: 수정요청·참여상품 정보·안내)을 「지금 보이는 영역」에 맞춘다.
@@ -3322,7 +3341,7 @@ async function openReviewEditModal(regId){
   const user = _reEditTabUser || getSavedUser();
   const phone8 = (user && user.phone8) ? String(user.phone8).replace(/[^0-9]/g,'') : '';
   if (phone8.length !== 8){ showToast('로그인 정보가 없어 조회할 수 없습니다.'); return; }
-  _reEditCtx = { phone8, sheetId:item.sheetId, tabName:item.tabName, gid:item.gid, rowIndex:item.rowIndex, label:item.label };
+  _reEditCtx = { phone8, sheetId:item.sheetId, tabName:item.tabName, gid:item.gid, rowIndex:item.rowIndex, label:item.label, hold:item.hold === true };
   _reEditNewB64 = null; _reEditTargetOldId = null;
   _reEditEnsureOverlay();
   _rhFitOvlToVisible();
@@ -3360,6 +3379,7 @@ function _reEditRenderFiles(){
   const pendById = {};
   _reEditPending.forEach(p => { pendById[p.oldFileId] = p; });
   let html = '';
+  if (_reEditCtx && _reEditCtx.hold) html += _photoHoldStepsHtml();
   if (_reEditFiles.length === 0){
     html += '<div style="color:#98A0AC;text-align:center;padding:16px">제출된 이미지가 없습니다.</div>';
   } else {
@@ -3599,7 +3619,10 @@ function openPartInfoSheet(items, opts){
   // 이미지 확인·수정요청은 행 단위 작업이라 단건일 때만(다건 그룹은 목록의 줄별 버튼 유지)
   _partInfoReEditId = (done && list.length === 1) ? _reEditRegister(it) : '';
   const many = list.length > 1;
-  const statusChip = done
+  const holdOn = done && list.length === 1 && it.photoHold === true;   // 결정 516 후속 — 받은 사진 미사용 반려 중
+  const statusChip = holdOn
+    ? '<span style="font-size:.6rem;font-weight:800;background:#FEE2E2;color:#B91C1C;border-radius:8px;padding:2px 7px;margin-left:6px;vertical-align:middle">반려 중</span>'
+    : done
     ? '<span style="font-size:.6rem;font-weight:800;background:#D1FAE5;color:#0ca678;border-radius:8px;padding:2px 7px;margin-left:6px;vertical-align:middle">제출완료</span>'
     : '<span style="font-size:.6rem;font-weight:800;background:#FEF3C7;color:#B45309;border-radius:8px;padding:2px 7px;margin-left:6px;vertical-align:middle">리뷰 미제출</span>';
   const listRows = many
@@ -3614,6 +3637,9 @@ function openPartInfoSheet(items, opts){
     /* 카드 첫 줄과 **같은 이름**을 말한다 — 누른 카드와 열린 팝업이 서로 다른 명의를 말하면 안 된다. */
     '<div style="font-size:.72rem;color:#9CA3AF;margin-top:3px">' + (many ? ('총 ' + list.length + '건') : escHtml(_partInfoParticipantName(it) || it.displayName || '')) + '</div>' +
     listRows +
+    (holdOn ? '<div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:9px;padding:8px 10px;margin-top:11px">' +
+      '<div style="font-size:.76rem;color:#B91C1C;font-weight:800;line-height:1.5;word-break:keep-all">' + escHtml(PHOTO_HOLD_LEAD) + '</div>' +
+      '<div style="font-size:.7rem;color:#374151;margin-top:2px;word-break:keep-all">' + escHtml(PHOTO_HOLD_PAY) + ' 아래 [제출 이미지 확인 · 수정요청]에서 새 캡처로 바꿔 주세요.</div></div>' : '') +
     '<div id="partInfoDetail" style="border:1px solid #EEF1F7;border-radius:11px;margin-top:11px;padding:9px 11px;font-size:.74rem;color:#9CA3AF">' +
       '<i class="fas fa-circle-notch fa-spin"></i> 상품 정보 불러오는 중…</div>' +
     '<div id="partInfoBtns" style="margin-top:11px"></div>';
@@ -3784,8 +3810,11 @@ function _partInfoRenderBtns(done, chatUrl, productUrl){
   if (productUrl !== undefined) _partInfoProductUrl = productUrl || '';
   let html = '';
   const csBtnHtml = _partInfoCsBtnHtml();
+  const _holdBtn = done && _partInfoReEditId && (window._reEditReg[_partInfoReEditId] || {}).hold === true;   // 결정 516 후속 — 반려 중이면 이 버튼을 다음 행동으로 눈에 띄게
   const reEditHtml = (done && _partInfoReEditId)
-    ? '<button onclick="_partInfoOpenReEdit()" style="display:block;width:100%;text-align:center;border:1.5px solid #CFE0FD;cursor:pointer;background:#fff;color:#1b64da;font-size:.85rem;font-weight:800;border-radius:12px;padding:12px;margin-top:8px">🖼 제출 이미지 확인 · 수정요청</button>'
+    ? (_holdBtn
+      ? '<button onclick="_partInfoOpenReEdit()" style="display:block;width:100%;text-align:center;border:none;cursor:pointer;background:linear-gradient(135deg,#3182f6,#1b64da);color:#fff;font-size:.85rem;font-weight:800;border-radius:12px;padding:13px;margin-top:8px">🖼 제출 이미지 확인 · 수정요청</button>'
+      : '<button onclick="_partInfoOpenReEdit()" style="display:block;width:100%;text-align:center;border:1.5px solid #CFE0FD;cursor:pointer;background:#fff;color:#1b64da;font-size:.85rem;font-weight:800;border-radius:12px;padding:12px;margin-top:8px">🖼 제출 이미지 확인 · 수정요청</button>')
     : '';
   const submitItems = _partInfoSubmitItems || [];
   const captureBtn = _partInfoCaptureItems.length || _partInfoCaptureFileId
