@@ -45,7 +45,7 @@
       '#spOv .sp-body{display:grid;gap:7px;min-width:0}',
       '#spOv .sp-top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}',
       '#spOv .sp-top b{min-width:0;overflow-wrap:anywhere}',
-      '#spOv .sp-tag{font-size:.72rem;border-radius:6px;padding:2px 7px;background:#fdf1e2;color:#b5620b;font-weight:600;white-space:nowrap}',
+      '#spOv .sp-tag{font-size:.72rem;border-radius:6px;padding:2px 7px;background:#fdf1e2;color:#9a5b00;font-weight:600;white-space:nowrap}',
       '#spOv .sp-meta{color:#5b6478;font-size:.8rem;font-variant-numeric:tabular-nums}',
       '#spOv .sp-acts{display:flex;flex-wrap:wrap;gap:6px}',
       '#spOv .sp-b{font:inherit;font-size:.8rem;border-radius:9px;border:1px solid #dfe3ea;background:#fff;color:#1d2433;padding:6px 10px;cursor:pointer}',

@@ -77,9 +77,9 @@
     var reload = el('button', 'border:0;background:transparent;color:#0066cc;font-size:12.5px;font-weight:600;text-decoration:underline;cursor:pointer', '설치했어요 · 새로고침');
     reload.type = 'button';
     reload.addEventListener('click', function () { location.reload(); });
-    var sub = el('p', 'margin:0;font-size:11.5px;color:#7a879b', '설치한 뒤 이 화면을 새로고침하면 인식됩니다. 크롬·웨일·엣지 모두 같은 웹스토어에서 설치합니다.');
+    var sub = el('p', 'margin:0;font-size:11.5px;color:#6a6a6f', '설치한 뒤 이 화면을 새로고침하면 인식됩니다. 크롬·웨일·엣지 모두 같은 웹스토어에서 설치합니다.');
     // 1.0.3 설치자는 PING 에 답하지 않는다 — 브라우저 자동 업데이트(1.0.4) 전까지 이 화면이 보일 수 있어 안내한다.
-    var old = el('p', 'margin:0;font-size:11.5px;color:#7a879b', '이미 설치했는데 계속 보이면 확장 프로그램이 아직 새 버전으로 바뀌지 않은 것입니다. 브라우저를 완전히 껐다 켠 뒤 다시 열어 주세요.');
+    var old = el('p', 'margin:0;font-size:11.5px;color:#6a6a6f', '이미 설치했는데 계속 보이면 확장 프로그램이 아직 새 버전으로 바뀌지 않은 것입니다. 브라우저를 완전히 껐다 켠 뒤 다시 열어 주세요.');
     card.appendChild(h); card.appendChild(p); card.appendChild(actions); card.appendChild(reload); card.appendChild(sub); card.appendChild(old);
     wrap.appendChild(card);
     document.body.appendChild(wrap);

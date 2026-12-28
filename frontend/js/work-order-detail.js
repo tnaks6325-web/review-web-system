@@ -1213,13 +1213,13 @@ function woAdminEditModal(order, opts) {
     initial[f] = cur;
     readers[f] = function () { return sel; };
     if (opts2.hint) {
-      var h = mk("div", "grid-column:2;font-size:11px;color:#8491A4;padding:0 8px 6px", w);
+      var h = mk("div", "grid-column:2;font-size:11px;color:#6a6a6f;padding:0 8px 6px", w);
       h.textContent = opts2.hint;
     }
   }
   function roField(parent, text, value, full) {
     var w = label(parent, text);
-    var v = mk("div", "margin:5px 8px;padding:6px 9px;border:1px solid #E1E8F0;border-radius:6px;font-size:12px;background:#F7F9FC;color:#78869A;word-break:break-all", w);
+    var v = mk("div", "margin:5px 8px;padding:6px 9px;border:1px solid #E1E8F0;border-radius:6px;font-size:12px;background:#F7F9FC;color:#6a6a6f;word-break:break-all", w);
     v.textContent = value || "—";
   }
 
@@ -1231,7 +1231,7 @@ function woAdminEditModal(order, opts) {
   var head = mk("div", "display:flex;justify-content:space-between;align-items:center;gap:10px;padding:13px 18px;border-bottom:1px solid #E5E7EB;background:#F9FAFB", box);
   var ht = mk("b", "font-size:14.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap", head);
   ht.textContent = "✏ 작업오더 관리자 수정 — " + (o.title || "");
-  var xBtn = mk("button", "border:0;background:none;font-size:20px;color:#9CA3AF;cursor:pointer;flex:none", head);
+  var xBtn = mk("button", "border:0;background:none;font-size:20px;color:#6a6a6f;cursor:pointer;flex:none", head);
   xBtn.type = "button"; xBtn.textContent = "✕";
   xBtn.addEventListener("click", function () { ov.remove(); });
 
@@ -1519,7 +1519,7 @@ function woAdvertiserLinkPicker(resp, onLink) {
       b.disabled = true;
       b.textContent = "다른 인트라넷 광고주에 이미 연결됨";
       b.title = "원본 ID=" + linked;
-      b.style.cssText = "width:100%;padding:9px 12px;border:1.5px solid #E5E7EB;border-radius:8px;background:#F3F4F6;color:#9CA3AF;font-size:13px;cursor:not-allowed";
+      b.style.cssText = "width:100%;padding:9px 12px;border:1.5px solid #E5E7EB;border-radius:8px;background:#F3F4F6;color:#6a6a6f;font-size:13px;cursor:not-allowed";
     } else {
       b.textContent = "같은 업체입니다 · 연결하고 접수";
       b.style.cssText = "width:100%;padding:9px 12px;border:1.5px solid #007aff;border-radius:8px;background:#007aff;color:#fff;font-size:13px;font-weight:600;cursor:pointer";

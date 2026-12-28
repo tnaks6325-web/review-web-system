@@ -1,7 +1,7 @@
 {
- "version": 1,
- "file": "fonts/rw-icons.v1.woff2",
- "sha256": "3e390b5635e1e2680d2616627ce7365c880d153a0ece86f0578454315a075b55",
+ "version": 2,
+ "file": "fonts/rw-icons.v2.woff2",
+ "sha256": "d8690c29f3a73535c22004df152074a3e4fc85c9e1026e9564f0c9b7cfd7a621",
  "source": "Font Awesome Free 6.4.0 Solid (SIL OFL 1.1) — scripts/icon-font/build.py",
  "icons": {
   "2139": "circle-info",
@@ -118,6 +118,8 @@
   "1F5D1": "trash-can",
   "1F5D2": "note-sticky",
   "1F5D3": "calendar-days",
+  "1F64B": "hand",
+  "1F680": "rocket",
   "1F69A": "truck",
   "1F6A8": "triangle-exclamation",
   "1F6A9": "flag",
@@ -138,23 +140,70 @@
   "1F9FE": "receipt",
   "1FAAA": "id-card"
  },
+ "dots": {
+  "26AA": {
+   "shape": "ring",
+   "color": "#8e8e93",
+   "hex": "#8e8e93"
+  },
+  "26AB": {
+   "shape": "dot",
+   "color": "--ink",
+   "hex": "#1d1d1f"
+  },
+  "2B1B": {
+   "shape": "square",
+   "color": "--ink",
+   "hex": "#1d1d1f"
+  },
+  "1F49B": {
+   "shape": "fa:heart",
+   "color": "#e6b100",
+   "hex": "#e6b100"
+  },
+  "1F534": {
+   "shape": "dot",
+   "color": "--bad",
+   "hex": "#c9302c"
+  },
+  "1F535": {
+   "shape": "dot",
+   "color": "--accent",
+   "hex": "#007aff"
+  },
+  "1F7E0": {
+   "shape": "dot",
+   "color": "#e8590c",
+   "hex": "#e8590c"
+  },
+  "1F7E1": {
+   "shape": "dot",
+   "color": "#d99a00",
+   "hex": "#d99a00"
+  },
+  "1F7E2": {
+   "shape": "dot",
+   "color": "--safe",
+   "hex": "#1a7f37"
+  },
+  "1F7E6": {
+   "shape": "square",
+   "color": "--accent",
+   "hex": "#007aff"
+  },
+  "1F7E9": {
+   "shape": "square",
+   "color": "--safe",
+   "hex": "#1a7f37"
+  },
+  "1FAD2": {
+   "shape": "dot",
+   "color": "#7d8f2e",
+   "hex": "#7d8f2e"
+  }
+ },
  "keepColor": {
-  "🔴": "빨강 = 급한 건수(윗줄 메뉴 숫자 앞)",
-  "🟢": "초록 = 켜짐·네이버",
-  "🟡": "노랑 점",
-  "🟠": "주황 점",
-  "🔵": "파랑 = 작업오더 새 건수",
-  "🟩": "하나은행 색",
-  "🟦": "케이뱅크 색",
-  "⚪": "꺼짐",
-  "⚫": "검정 점",
-  "⬛": "옛 마감 표시(결정 255)",
   "🥟": "담당자 만두",
-  "🥭": "담당자 망고",
-  "🫒": "올리브영",
-  "💛": "카카오메이커스",
-  "🎉": "장식(문구 묶음에서 다룬다)",
-  "🚀": "장식(문구 묶음에서 다룬다)",
-  "☀": "장식(문구 묶음에서 다룬다)"
+  "🥭": "담당자 망고"
  }
 }

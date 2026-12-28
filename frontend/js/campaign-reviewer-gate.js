@@ -66,7 +66,7 @@
     + '#rgModal{position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.55)}'
     + '#rgModal .rg-box{background:var(--card,#fff);color:var(--t1,#1f2937);width:min(960px,94vw);max-height:92vh;display:flex;flex-direction:column;border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.28);overflow:hidden}'
     + '#rgModal .rg-hd{display:flex;align-items:center;gap:10px;padding:13px 18px;border-bottom:1px solid var(--border,#e5e7eb);background:var(--bg2,#f9fafb);font-weight:700;font-size:.85rem}'
-    + '#rgModal .rg-x{margin-left:auto;border:0;background:none;font-size:1.05rem;cursor:pointer;color:var(--t3,#9ca3af)}'
+    + '#rgModal .rg-x{margin-left:auto;border:0;background:none;font-size:1.05rem;cursor:pointer;color:var(--t3,#6a6a6f)}'
     + '#rgModal .rg-bd{padding:14px 18px;overflow:auto;font-size:.8rem}'
     + '#rgModal .rg-sum{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}'
     + '#rgModal .rg-cell{background:var(--bg2,#f9fafb);border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:6px 12px;font-size:.6875rem;color:var(--t3,#6b7280)}'
@@ -98,7 +98,7 @@
     + '#rgModal .rg-src-item{padding:7px 10px;border-radius:6px;font-size:.78rem;line-height:1.4;cursor:pointer;word-break:break-all}'
     + '#rgModal .rg-src-item.on{background:#007aff;color:#fff}'
     + '#rgModal .rg-src-foot{padding:7px 10px;font-size:.7rem;color:var(--t3,#6b7280)}'
-    + '#rgModal .rg-note{font-size:.6875rem;color:var(--t3,#9ca3af);margin-top:6px;line-height:1.5}';
+    + '#rgModal .rg-note{font-size:.6875rem;color:var(--t3,#6a6a6f);margin-top:6px;line-height:1.5}';
 
   function _mount() {
     if (document.getElementById('rgModal')) return;
@@ -125,7 +125,7 @@
     S.orderEx = null; S.orderExMsg = ''; S.orderExBusy = false;
     document.getElementById('rgTitle').textContent = '타 공고 참여자 투입금지설정 — ' + S.title;
     document.getElementById('rgModal').style.display = 'flex';
-    document.getElementById('rgBody').innerHTML = '<div style="padding:30px;text-align:center;color:#9ca3af">불러오는 중…</div>';
+    document.getElementById('rgBody').innerHTML = '<div style="padding:30px;text-align:center;color:#6a6a6f">불러오는 중…</div>';
     try {
       var j = await _get(EP + encodeURIComponent(campId) + '/reviewer-gate');
       if (!j.ok) throw new Error(j.error || '조회 실패');
@@ -198,7 +198,7 @@
     var rows = S.items.map(function (it, i) {
       var checked = _isChecked(it);
       var hist = it.history
-        ? '<span style="' + (it.history.level === 'bad' ? 'color:#dc2626;font-weight:600' : it.history.level === 'warn' ? 'color:#b45309;font-weight:600' : it.history.level === 'unknown' ? 'color:#9ca3af' : '') + '">' + _esc(it.history.label) + '</span>'
+        ? '<span style="' + (it.history.level === 'bad' ? 'color:#dc2626;font-weight:600' : it.history.level === 'warn' ? 'color:#b45309;font-weight:600' : it.history.level === 'unknown' ? 'color:#6a6a6f' : '') + '">' + _esc(it.history.label) + '</span>'
         : '<span style="color:#c4c9d4">—</span>';
       return '<tr class="' + (checked ? '' : 'rg-off') + '">'
         + '<td><input type="checkbox" ' + (checked ? 'checked' : '') + ' onclick="ReviewerGate._toggle(' + i + ')"></td>'
@@ -235,7 +235,7 @@
       + _srcHtml()
       + '<div class="rg-split"><div class="rg-l">'
       + '<table><tr><th style="width:30px">✓</th><th>이름</th><th>연락처</th><th>계좌</th><th>이전 리뷰</th><th>전역 상태</th><th>이 공고</th></tr>'
-      + (rows || '<tr><td colspan="7" style="text-align:center;color:#9ca3af;padding:18px">예외 없음 — 검색으로 리뷰어를 찾아 체크를 해제하면 이 공고에서 차단됩니다</td></tr>')
+      + (rows || '<tr><td colspan="7" style="text-align:center;color:#6a6a6f;padding:18px">예외 없음 — 검색으로 리뷰어를 찾아 체크를 해제하면 이 공고에서 차단됩니다</td></tr>')
       + '</table>'
       + '<div class="rg-note" id="rgMore"></div>'
       + '<div class="rg-note">체크 = 참여가능 / 해제 = 이 공고 참여불가 · <b>변경된 사람만 저장</b>됩니다. 차단은 새 참여 신청만 막고, 이미 잡힌 자리·제출완료 건은 유지됩니다.</div>'
@@ -249,7 +249,7 @@
       + '<button type="button" class="rg-btn pri" ' + ((_stagedCount() && !S.orderExBusy) ? '' : 'disabled') + ' onclick="ReviewerGate._apply()">선택 적용 (변경 ' + _stagedCount() + '건)</button>'
       + '</div></div></div>'
       + '<div style="margin-top:14px"><button type="button" class="rg-btn" onclick="ReviewerGate._hist()">' + (S.histOpen ? '▾' : '▸') + ' 관리 이력</button>'
-      + (S.histOpen ? '<table style="margin-top:8px"><tr><th>일시</th><th>리뷰어</th><th>변경</th><th>처리자</th></tr>' + (histRows || '<tr><td colspan="4" style="text-align:center;color:#9ca3af;padding:12px">이력 없음</td></tr>') + '</table>' : '')
+      + (S.histOpen ? '<table style="margin-top:8px"><tr><th>일시</th><th>리뷰어</th><th>변경</th><th>처리자</th></tr>' + (histRows || '<tr><td colspan="4" style="text-align:center;color:#6a6a6f;padding:12px">이력 없음</td></tr>') + '</table>' : '')
       + '</div>';
   }
 

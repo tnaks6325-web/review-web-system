@@ -2983,8 +2983,8 @@ function _buildOptRowEl(data) {
   row.dataset.reviewTypeMix = JSON.stringify(Array.isArray(d.reviewTypeMix ?? d.review_type_mix) ? (d.reviewTypeMix ?? d.review_type_mix) : []);
   if (status === "closed") row.style.opacity = ".68";
   const lastBtn = status === "closed"
-    ? '<button type="button" class="btn-icon-sm rf-opt-reopen" title="옵션 재개(다시 모집)" style="color:#12b886"><i class="fas fa-rotate-left"></i></button>'
-    : '<button type="button" class="btn-icon-sm rf-opt-del" title="이 옵션 삭제" style="color:#EF4444"><i class="fas fa-times"></i></button>';
+    ? '<button type="button" class="btn-icon-sm rf-opt-reopen" title="옵션 재개(다시 모집)" style="color:#1a7f37"><i class="fas fa-rotate-left"></i></button>'
+    : '<button type="button" class="btn-icon-sm rf-opt-del" title="이 옵션 삭제" style="color:#c9302c"><i class="fas fa-times"></i></button>';
   // ★ 결정 277 — 칸마다 이름표(인트라넷 옵션 줄과 같은 이름 · 같은 순서). 옵션 없는 상품 카드는 URL·옵션 칸을 숨기고
   //   결제금액·모집인원·일건수만 보인다(그 줄의 주소는 카드의 상품 메인 URL 이 채운다). 칸의 class 는 그대로 — 저장·판정 함수 무변경.
   row.innerHTML =
@@ -3044,7 +3044,7 @@ function _buildOptRowEl(data) {
   const reopen = row.querySelector(".rf-opt-reopen");
   if (reopen) reopen.onclick = () => {   // 마감 옵션 재개 → active + 삭제 버튼으로 교체(재개는 명시적 의도로만)
     row.dataset.status = "active"; row.style.opacity = "";
-    reopen.outerHTML = '<button type="button" class="btn-icon-sm rf-opt-del" title="이 옵션 삭제" style="color:#EF4444"><i class="fas fa-times"></i></button>';
+    reopen.outerHTML = '<button type="button" class="btn-icon-sm rf-opt-del" title="이 옵션 삭제" style="color:#c9302c"><i class="fas fa-times"></i></button>';
     row.querySelector(".rf-opt-del").onclick = dropUnit;
     row.querySelector(".rf-opt-name").title = "";
     _optSummary(); renderPartCheck(); _syncPreviewFromOptRows();
@@ -3922,7 +3922,7 @@ function renderFeeSchedule() {
   const sum = document.getElementById("rf_fee_summary");
   if (sum) {
     sum.innerHTML = !on || !rows.length ? ""
-      : ("구간 " + rows.length + "개 · 오늘 적용 <b style='color:#0ca678'>" +
+      : ("구간 " + rows.length + "개 · 오늘 적용 <b style='color:#1a7f37'>" +
          (cur ? Number(cur.reviewFee).toLocaleString() + "원" : "기본 리뷰비") + "</b>");
   }
 
@@ -4084,7 +4084,7 @@ function _rfSchedCss() {
     + ".rsc-c .k{font-size:11px;font-weight:600;line-height:13px;white-space:nowrap}"
     + ".rsc-c.on{background:#007aff;color:#fff;box-shadow:0 1px 2px rgba(0,60,140,.35)}"
     + ".rsc-c.today .n{box-shadow:inset 0 0 0 1.5px #007aff;color:#0066cc;font-weight:600}.rsc-c.on.today .n{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.9);color:#fff}"
-    + ".rsc-c.past{background:transparent;box-shadow:none;color:#9ca3af}.rsc-c.past.on{background:#e8e8ed;color:#4b5563}"
+    + ".rsc-c.past{background:transparent;box-shadow:none;color:#6a6a6f}.rsc-c.past.on{background:#e8e8ed;color:#4b5563}"
     + ".rsc-c .lk{position:absolute;right:3px;top:3px;width:9px;height:9px;color:#6b7280}"
     + ".rsc-sum{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}.rsc-sum .t{color:#0066cc}"
     + ".rsc-note{margin:0;font-size:11px;line-height:1.45;color:#6b7280}.rsc-note b{color:#1c1c1e}"
@@ -5969,7 +5969,7 @@ async function openCampControl(campId, title) {
         <button id="ccMoBtn" title="카톡으로 모집한 외부 리뷰어의 구매양식을 대신 제출합니다" style="font-size:.72rem;font-weight:700;background:#E6FAF6;color:#0F766E;border:1px solid #9EE6D8;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap">🧾 외부모집 수동제출</button>
         <button id="ccLinkBtn" title="리뷰어가 이 공고에 신청하는 주소를 복사합니다 — 오픈채팅에 붙여넣기" style="font-size:.72rem;font-weight:700;background:#fff;color:#4B5563;border:1px solid #D1D5DB;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap">신청 링크 복사</button>
         <button id="ccNoticeBtn" title="블로그체험단 모집 글(제공·인원·진행 순서·신청 링크)을 복사합니다" style="display:none;font-size:.72rem;font-weight:700;background:#fff;color:#4B5563;border:1px solid #D1D5DB;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap">모집 안내문 복사</button>
-        <button onclick="document.getElementById('campControlOvl').remove()" style="background:none;border:none;font-size:1.1rem;cursor:pointer;color:#9CA3AF"><i class="fas fa-times"></i></button>
+        <button onclick="document.getElementById('campControlOvl').remove()" style="background:none;border:none;font-size:1.1rem;cursor:pointer;color:#6a6a6f"><i class="fas fa-times"></i></button>
       </div>
       <div class="tltabs" id="ccLogTabs"></div>
       <div class="tlbd" id="ccBody"></div>
@@ -6411,7 +6411,7 @@ function _bqRowHtml(r, i) {
   const safeUrl = /^https?:\/\/[^\s"'<>]+$/i.test(url) ? url : "";
   const link = safeUrl
     ? `<a href="${_bqEsc(safeUrl)}" target="_blank" rel="noopener" style="color:#0066cc;word-break:break-all;font-size:.74rem">${_bqEsc(safeUrl)}</a>`
-    : `<span style="color:#9CA3AF;font-size:.72rem">블로그 주소 없음</span>`;
+    : `<span style="color:#6a6a6f;font-size:.72rem">블로그 주소 없음</span>`;
   const hasId = !!r.blog_id;
   const grade = BLOG_GRADES.indexOf(r.blog_grade) >= 0 ? r.blog_grade : "";
   const below = _blogGradeIsBelow(grade, _bqMin);
@@ -6436,8 +6436,8 @@ function _bqRowHtml(r, i) {
   return `<div id="bqRow_${i}" data-bq="${i}" style="padding:9px 4px;border-bottom:1px solid #F3F4F6;font-size:.8rem${below ? ";background:#FFF7F7" : ""}">
       <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
         <b style="min-width:64px">${_bqEsc(r.applicant_name)}</b>
-        <span style="color:#9CA3AF;font-size:.7rem">***${String(r.phone8 || "").replace(/\D/g, "").slice(-4)}</span>
-        <span style="margin-left:auto;color:#9CA3AF;font-size:.6875rem">신청 ${_bqFmtT(r.applied_at)}</span>
+        <span style="color:#6a6a6f;font-size:.7rem">***${String(r.phone8 || "").replace(/\D/g, "").slice(-4)}</span>
+        <span style="margin-left:auto;color:#6a6a6f;font-size:.6875rem">신청 ${_bqFmtT(r.applied_at)}</span>
         <span style="display:inline-flex;gap:6px;flex-shrink:0">
           <button onclick="campBlogApprove(${i})" style="font-size:.7rem;font-weight:700;background:#D1FAE5;color:#065F46;border:1px solid #86EFAC;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">✓ 승인</button>
           <button onclick="campBlogRejectOpen(${i})" style="font-size:.7rem;font-weight:700;background:#FEF2F2;color:#DC2626;border:1px solid #FECACA;border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap">✕ 반려</button>
@@ -6446,7 +6446,7 @@ function _bqRowHtml(r, i) {
       <div style="margin-top:4px">📝 ${link}</div>
       ${_bpdQueueDateRow(r, i)}
       <div style="margin-top:5px;display:flex;align-items:center;flex-wrap:wrap;gap:6px">
-        <span style="font-size:.72rem;color:#4B5563">블로그 아이디 ${hasId ? `<b>${_bqEsc(r.blog_id)}</b>` : `<span style="color:#9CA3AF">읽지 못함</span>`}</span>
+        <span style="font-size:.72rem;color:#4B5563">블로그 아이디 ${hasId ? `<b>${_bqEsc(r.blog_id)}</b>` : `<span style="color:#6a6a6f">읽지 못함</span>`}</span>
         <button type="button" onclick="campBlogdexOpen(${i})" style="${btn}">블덱스에서 보기</button>
         <button type="button" onclick="campSuperMembersOpen(${i})" style="${btn}" title="아이디를 복사하고 순위 조회 화면을 엽니다 — 검색칸에 붙여넣으세요">슈퍼멤버스 순위</button>
       </div>
@@ -6898,7 +6898,7 @@ function _campOwnerTable(rows, now) {
   const td = (v, a) => `<td style="text-align:${a || "left"};padding:5px 8px;border-bottom:1px solid #F3F4F6;white-space:nowrap">${v}</td>`;
   const body = list.map(g => {
     const who = g.selfName ? escT(g.selfName) : "(타계정만)";
-    return `<tr>${td(`<b>${who}</b> <span style="color:#9CA3AF;font-size:.6875rem">***${g.owner.slice(-4)}</span>`)}${td(String(g.total), "center")}${td(String(g.sub), "center")}${td(String(g.hold), "center")}${td(String(g.submitted), "center")}</tr>`;
+    return `<tr>${td(`<b>${who}</b> <span style="color:#6a6a6f;font-size:.6875rem">***${g.owner.slice(-4)}</span>`)}${td(String(g.total), "center")}${td(String(g.sub), "center")}${td(String(g.hold), "center")}${td(String(g.submitted), "center")}</tr>`;
   }).join("");
   return `<div style="margin:2px 0 12px">
     <div style="font-size:.74rem;font-weight:700;color:#7C3AED;margin-bottom:5px">👥 타계정 묶음 (본계정 기준)</div>
@@ -6947,7 +6947,7 @@ function _campUnmatchedRows(list, w, counts, diff) {
     const t = TONE[kindOf(u)] || TONE.hold;
     return `<span style="display:inline-block;background:${t[0]};border:1px solid ${t[1]};color:${t[2]};border-radius:6px;padding:2px 7px;margin:2px 3px 0 0;font-size:.7rem">`
       + `<b>${u.row != null ? u.row + "행" : "행?"}</b> ${esc(u.name) || "(이름 없음)"}`
-      + (u.noPhone ? ` <span style="color:#B45309">연락처 없음</span>` : ` <span style="color:#9CA3AF">***${esc(u.phone4)}</span>`)
+      + (u.noPhone ? ` <span style="color:#B45309">연락처 없음</span>` : ` <span style="color:#6a6a6f">***${esc(u.phone4)}</span>`)
       + `</span>`;
   };
   const items = list.slice(0, 30).map(chip).join("");
@@ -6967,7 +6967,7 @@ function _campUnmatchedRows(list, w, counts, diff) {
     + `<div style="font-size:.7rem;color:#92400E;font-weight:700;margin-bottom:2px">확정으로 안 잡힌 ${w.rows}${c ? ` ${c.total}건` : ""}</div>`
     + summary
     + `<div style="margin-top:4px">${items}</div>`
-    + `<div style="color:#9CA3AF;font-size:.6875rem;margin-top:3px">명의 연락처·소유자 연락처·주문 기록 세 가지로 대조합니다. 셋 다 짝이 없는 줄만 여기 나옵니다(연락처가 비어 있는 행은 대조가 불가능해 항상 나옵니다).</div>`
+    + `<div style="color:#6a6a6f;font-size:.6875rem;margin-top:3px">명의 연락처·소유자 연락처·주문 기록 세 가지로 대조합니다. 셋 다 짝이 없는 줄만 여기 나옵니다(연락처가 비어 있는 행은 대조가 불가능해 항상 나옵니다).</div>`
     + `</div>`;
 }
 
@@ -7074,7 +7074,7 @@ async function _loadCampControl(campId) {
     // 📋 시트 대조 — "시트엔 100행인데 확정 99" / "하루 완결이라 시트 일정 미적용"을 여기서 확인
     const sheetHtml = _campSheetInfo(j.sheetInfo);
     if (!items.length) {
-      body.innerHTML = blogQueueHtml + sheetHtml + optTableHtml + directTableHtml + `<div style="padding:30px;text-align:center;color:#9CA3AF">공고 참여 이력이 없습니다.</div>`;
+      body.innerHTML = blogQueueHtml + sheetHtml + optTableHtml + directTableHtml + `<div style="padding:30px;text-align:center;color:#6a6a6f">공고 참여 이력이 없습니다.</div>`;
       _campBindPurposeButtons(body);
       return;
     }
@@ -7140,9 +7140,9 @@ async function _loadCampControl(campId) {
         </span>` : "";
       return `<div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:9px 4px;border-bottom:1px solid #F3F4F6;font-size:.8rem">
         <b style="min-width:64px">${escT(r.applicant_name)}</b>
-        <span style="color:#9CA3AF;font-size:.7rem">***${String(r.phone8 || "").replace(/\D/g, "").slice(-4)}</span>
+        <span style="color:#6a6a6f;font-size:.7rem">***${String(r.phone8 || "").replace(/\D/g, "").slice(-4)}</span>
         ${st}${_bpdChip(r, now)}${late}${popularPurpose}${acct}
-        <span style="margin-left:auto;color:#9CA3AF;font-size:.6875rem">신청 ${fmtT(r.applied_at)}${r.status === "applied" && r.turn_starts_at && new Date(r.turn_starts_at) > new Date() ? " · 대기 " + fmtT(r.turn_starts_at) + " 시작" : ""}${r.expires_at ? " · 마감 " + fmtT(r.expires_at) : ""}</span>
+        <span style="margin-left:auto;color:#6a6a6f;font-size:.6875rem">신청 ${fmtT(r.applied_at)}${r.status === "applied" && r.turn_starts_at && new Date(r.turn_starts_at) > new Date() ? " · 대기 " + fmtT(r.turn_starts_at) + " 시작" : ""}${r.expires_at ? " · 마감 " + fmtT(r.expires_at) : ""}</span>
         ${actions}
         ${_bpdRowActions(r, now)}
         ${orderStamp}

@@ -53,7 +53,7 @@
       '#oaOv .oa-body{display:grid;gap:6px;min-width:0}',
       '#oaOv .oa-top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}',
       '#oaOv .oa-top b{min-width:0;overflow-wrap:anywhere}',
-      '#oaOv .oa-tag{font-size:.72rem;border-radius:6px;padding:2px 7px;font-weight:600;white-space:nowrap;background:#fdf1e2;color:#b5620b}',
+      '#oaOv .oa-tag{font-size:.72rem;border-radius:6px;padding:2px 7px;font-weight:600;white-space:nowrap;background:#fdf1e2;color:#9a5b00}',
       '#oaOv .oa-tag.auto{background:#fde4e1;color:#b42318}',
       '#oaOv .oa-opt{font-size:.86rem;font-weight:600;overflow-wrap:anywhere}',
       '#oaOv .oa-meta{color:#5b6478;font-size:.8rem}',

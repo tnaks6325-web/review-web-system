@@ -292,6 +292,18 @@ html:root .pcard [style*="font-size:10.5px"]{font-size:11px !important}
 html:root .octrb{padding-left:6px;padding-right:6px}   /* 업체관리 계약번호 단추 — 11px·600 이 되며 3px 넘치던 것 */
 html:root .awitem{gap:6px;padding-left:8px;padding-right:8px}   /* 광고주 작업 목록 — 진행률 글자(11px)가 3px 잘리던 것을 간격에서 덜어 낸다 */
 
+/* ── 6-2. 모집공고 목록의 카드(리뷰어 화면과 같이 쓰는 부품) — 직원 화면에서의 굵기·모서리·그림자·리본 (결정 537) ──
+   카드를 그리는 파일(js/campaign-cards.js)은 리뷰어 화면도 쓰므로 고치지 않고, 직원 목록(.pc-admin)에서만 덧쓴다.
+   공고 창의 「리뷰어가 보는 카드 미리보기」(#rf_preview_listcard)는 리뷰어 화면과 같아야 하므로 닿지 않는다.
+   ★ 리뷰어 묶음에서 그 파일을 직접 고치면 이 묶음은 지운다. */
+html:root .pc-admin .pcard :is(.pt-live,.pt-badge,.pt-pop-toggle,.pt-ribbon,.live-pill,.pt-ovl .lab,.pt-ovl .ot,.ptitle,.ptitle a,.pg-vl,.pgwb,.sp-chip,.sp-tot span,.uic .lbl,.uic.more,.uic .bdg,.ppub){font-weight:700}
+html:root .pcmenu .pchelp{font-weight:700}
+html:root .pc-admin .pcard{box-shadow:var(--shadow-card)}
+html:root .pc-admin .pcard .live-pill{border-radius:6px}
+html:root .pc-admin .pcard .fb-t{letter-spacing:0}
+/* 「임시저장」은 바탕색이 없어 흰 글자가 사진 자리(밝은 회색) 위에서 안 보였고, 「모집 종료」는 밝은 회색 바탕 위 흰 글자(대비 2.6)였다 */
+html:root .pc-admin .pcard .pt-ribbon:is(.draftr,.closedr){background:var(--faint)}
+
 /* ── 7. 휴대폰(720px 이하)은 세로로 길어지지 않게 ──
    위 규칙들이 PC 기준으로 키운 글자·여백을 휴대폰에서는 종전 높이에 맞춘다(결정 465 · 휴대폰은 한 화면에 보이는 양이 먼저).
    글자는 11px 아래로 내리지 않고, 줄 높이·여백에서 덜어 낸다. ★ 새 규칙을 위에 더하면 휴대폰 길이를 다시 잰다(가드가 못 잡는다 — 결정 535 사각지대). */

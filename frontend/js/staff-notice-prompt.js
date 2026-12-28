@@ -36,7 +36,7 @@
       '#snOv .sn-box{width:min(520px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;background:#fff;color:#1d2433;border-radius:14px;border:1px solid #dfe3ea;font-family:inherit}',
       '#snOv .sn-hd{display:flex;align-items:center;gap:8px;padding:16px 18px 6px}',
       '#snOv .sn-hd h2{font-size:1.05rem;margin:0}',
-      '#snOv .sn-cnt{font-size:.74rem;font-weight:600;border-radius:999px;padding:2px 8px;background:#fdf1e2;color:#b5620b}',
+      '#snOv .sn-cnt{font-size:.74rem;font-weight:600;border-radius:999px;padding:2px 8px;background:#fdf1e2;color:#9a5b00}',
       '#snOv .sn-x{margin-left:auto;border:0;background:none;color:#5b6478;font-size:1.1rem;cursor:pointer;padding:4px 8px}',
       '#snOv .sn-lead{margin:0 18px 10px;color:#5b6478;font-size:.84rem}',
       '#snOv .sn-list{overflow:auto;min-height:0;padding:0 18px 12px;display:grid;gap:10px}',
