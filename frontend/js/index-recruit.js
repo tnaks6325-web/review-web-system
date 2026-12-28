@@ -4071,6 +4071,7 @@ function _rfRenderReceiptCard(spec) {
    · 재료 = 서버가 준 receiptSpec.schedule([{date,count}]) · schedule_today(서버 한국 오늘) · schedule_taken({날짜:참여 수} — 오늘·지난 날만). 이 화면은 날짜·참여 수를 **새로 세지 않는다**(판정 사본 0).
    · ★ 고치는 입구가 없다 — 칸에 입력·단추·링크 0(div 만). 일정은 인트라넷 리뷰오더에서만 고친다(리뷰웹 어느 길로도 못 고침). 일정이 없으면(옛 오더·종전 동작) 칸 자체를 그리지 않는다.
    · 모양 = 시안 ⑥(사용자 「좋다」 확정): 일정 날 = 파란 칸 + 「N건」 · 오늘 = 파란 동그라미 숫자 + 「참여/한도」 · 지난 날 = 회색 + 자물쇠 + 「참여/한도」. 한 달 단위로 쌓아 보인다(월 이동 없음 — 읽기 전용이라 한눈에).
+   · 결정 538(2026-12-28) — 못 채운 건수를 이어받는 날(schedule_carry) = 옅은 파랑 칸, 총 건수·남은 건수(schedule_total·schedule_left)도 서버 값 그대로. 칸이 없으면(끔·옛 서버·참여 수를 못 읽음) 종전 모양.
    ═══════════════════════════════════════════════════════════════════════════════════ */
 function _rfSchedCss() {
   if (document.getElementById("rfSchedCss")) return;
@@ -4085,6 +4086,7 @@ function _rfSchedCss() {
     + ".rsc-c.on{background:#007aff;color:#fff;box-shadow:0 1px 2px rgba(0,60,140,.35)}"
     + ".rsc-c.today .n{box-shadow:inset 0 0 0 1.5px #007aff;color:#0066cc;font-weight:600}.rsc-c.on.today .n{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.9);color:#fff}"
     + ".rsc-c.past{background:transparent;box-shadow:none;color:#6a6a6f}.rsc-c.past.on{background:#e8e8ed;color:#4b5563}"
+    + ".rsc-c.carry{background:#eaf3ff;color:#0066cc;box-shadow:inset 0 0 0 1px #80bdff}.rsc-c.carry.past{background:#e8e8ed;color:#4b5563;box-shadow:none}.rsc-c.past.short .k{color:#ad2d00}"
     + ".rsc-c .lk{position:absolute;right:3px;top:3px;width:9px;height:9px;color:#6b7280}"
     + ".rsc-sum{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}.rsc-sum .t{color:#0066cc}"
     + ".rsc-note{margin:0;font-size:11px;line-height:1.45;color:#6b7280}.rsc-note b{color:#1c1c1e}"
@@ -4098,7 +4100,9 @@ function _rfScheduleRow(spec, row) {
   const today = /^\d{4}-\d{2}-\d{2}$/.test(String(spec.schedule_today || "")) ? String(spec.schedule_today) : "";
   const taken = spec.schedule_taken && typeof spec.schedule_taken === "object" ? spec.schedule_taken : null;   // null = 참여 수를 모름(건수만 보인다)
   const cnt = {}; list.forEach(x => { cnt[x.date] = Number(x.count); });
-  const months = [...new Set(list.map(x => x.date.slice(0, 7)))].slice(0, 6);
+  const carry = taken && Array.isArray(spec.schedule_carry) ? spec.schedule_carry.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(String(x.date)) && Number(x.count) > 0 && !cnt[x.date]) : null;   // null = 서버가 이어받기를 알려 주지 않음
+  const ext = {}; (carry || []).forEach(x => { ext[x.date] = x; });
+  const months = [...new Set(list.concat(carry || []).map(x => x.date.slice(0, 7)))].slice(0, 6);
   const more = list.filter(x => !months.includes(x.date.slice(0, 7)));
   const lock = '<svg class="lk" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="5.2" width="8" height="5.6" rx="1.4" fill="currentColor"/><path d="M4 5.2V3.8a2 2 0 0 1 4 0v1.4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
   const dow = ["일", "월", "화", "수", "목", "금", "토"];
@@ -4112,17 +4116,18 @@ function _rfScheduleRow(spec, row) {
       const ymd = `${ym}-${String(d).padStart(2, "0")}`, c = cnt[ymd];
       const past = !!today && ymd < today, isToday = !!today && ymd === today;
       const tk = taken && (past || isToday) && c ? (Number(taken[ymd]) || 0) : null;
-      const k = c ? (tk !== null ? `${tk}/${c}` : `${c}건`) : "";
-      g += `<div class="rsc-c${c ? " on" : ""}${past ? " past" : ""}${isToday ? " today" : ""}" title="${c ? `${yy}년 ${mm}월 ${d}일 · 그날 ${c}건까지${tk !== null ? ` · 참여 ${tk}건` : ""}` : ""}"><span class="n">${d}</span>${k ? `<span class="k">${k}</span>` : ""}${past && c ? lock : ""}</div>`;
+      const e = ext[ymd];
+      const k = c ? (tk !== null ? `${tk}/${c}` : `${c}건`) : e ? (past || isToday ? `${Number(e.taken) || 0}/${Number(e.count)}` : `+${Number(e.count)}건`) : "";
+      g += `<div class="rsc-c${c ? " on" : ""}${past ? " past" : ""}${isToday ? " today" : ""}${e ? " carry" : ""}${past && tk !== null && tk < c ? " short" : ""}" title="${e ? `${yy}년 ${mm}월 ${d}일 · 모자란 건수를 자동으로 이어받는 날 · ${Number(e.count)}건` : c ? `${yy}년 ${mm}월 ${d}일 · 그날 ${c}건까지${tk !== null ? ` · 참여 ${tk}건` : ""}` : ""}"><span class="n">${d}</span>${k ? `<span class="k">${k}</span>` : ""}${past && c ? lock : ""}</div>`;
     }
     cal += `<div class="rsc-m">${yy}년 ${mm}월</div><div class="rsc-g">${g}</div>`;
   });
   const total = list.reduce((a, x) => a + Number(x.count), 0);
   const todayCap = today && cnt[today] ? cnt[today] : 0;
-  const sum = `합계 ${total}건 · ${list.length}일` + (todayCap && taken ? ` <span class="t">· 오늘 참여 ${Number(taken[today]) || 0} / ${todayCap}</span>` : "");
+  const sum = (carry && Number.isFinite(Number(spec.schedule_total)) ? `총 ${Number(spec.schedule_total)}건 · 남은 ${Number(spec.schedule_left) || 0}건` : `합계 ${total}건 · ${list.length}일`) + (todayCap && taken ? ` <span class="t">· 오늘 참여 ${Number(taken[today]) || 0} / ${todayCap}</span>` : "");
   const tail = more.length ? `<div class="rsc-note">이 밖의 일정 ${more.length}일: ${more.map(x => `${x.date.slice(5).replace("-", "/")} ${x.count}건`).join(" · ")}</div>` : "";
   const html = `<div class="rsc" role="group" aria-label="참여 일정 (보기만)">${cal}<div class="rsc-sum">${sum}</div>${tail}`
-    + '<p class="rsc-note"><b>일정은 인트라넷 리뷰오더에서 고쳐 주세요</b> · 보기만 · 일정에 있는 날만 참여를 받고, 건수가 차면 그날은 닫혀요. 못 채운 건수는 다음 날로 넘어가지 않아요.</p></div>';
+    + '<p class="rsc-note"><b>일정은 인트라넷 리뷰오더에서 고쳐 주세요</b> · 보기만 · 건수가 차면 그날은 닫혀요.' + (carry ? ' 못 채운 건수는 마지막 날 다음 날부터 자동으로 이어받아요(주말 포함).' : '') + '</p></div>';
   return row("참여 일정", html);
 }
 
