@@ -137,6 +137,7 @@ const REQUIRED_SCHEMA = [
   ['recruit_campaigns', 'delivery_review_fee_mix'], // 152 — 혼합 배송별 리뷰비(입금 대상 산정)
   ['campaign_applications', 'delivery_review_fee_mix_snapshot'], // 153 — 신청 시점 유형별 리뷰비
   ['order_submissions', 'delivery_review_fee_mix_snapshot'], // 153 — 입금·리뷰내역 행별 스냅샷
+  ['recruit_campaigns', 'one_day_open_date'],     // 258 — 공개 목록·순차진행 일정표 SELECT 가 읽는다(없으면 리뷰어 공고 목록이 통째로 42703 · 결정 531)
   ['work_orders', 'returned_at'],                 // 256 — 반려·보완요청 상태 변경 UPDATE 가 쓴다(없으면 돌려보내기가 통째로 42703 · 결정 529)
   ['work_orders', 'returned_source_revision'],    // 256
   ['work_orders', 'returned_sync_version'],       // 256
