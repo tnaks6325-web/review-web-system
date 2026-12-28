@@ -128,4 +128,5 @@ async function ensureSettlementLinkForWorkOrder(db, args = {}) {
   }
 }
 
-module.exports = { ensureSettlementLinkForWorkOrder, AUTO_LINK_BY };
+// 결정 539 — 작업 기준 계약 잇기(workContractLink.service)가 「바꿔 잇기」에서 같은 INSERT 를 쓰도록 내보낸다(INSERT 사본 금지 · 이 파일의 INSERT 는 여전히 한 곳).
+module.exports = { ensureSettlementLinkForWorkOrder, AUTO_LINK_BY, insertAutoSettlementLink: _insertLink };

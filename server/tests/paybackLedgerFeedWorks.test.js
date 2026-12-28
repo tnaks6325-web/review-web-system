@@ -367,6 +367,38 @@ function adapter(db) {
     assert.strictEqual((payRepo.match(/pe\.field = 'is_paid' AND pe\.kind = 'bool'/g) || []).length, 1, '정정 조건은 payment.service 에 한 군데');
   });
 
+  /* ═══ §11 계약(sales_id·contract_number) = 그 작업 탭의 활성 정산 연결 > 작업오더 칸 (결정 539 · 290 5번과 같은 우선순위) ═══ */
+  const addLink = (w, sales, contract, o = {}) => db.query(
+    `INSERT INTO trackb_settlement_links (sheet_id, tab_name, sales_id, contract_number, deleted_at) VALUES ($1,$2,$3,$4,$5)`,
+    [w.sheet, w.tab, sales, contract, o.deleted ? '2026-12-02T00:00:00Z' : null]);
+  const K1 = await mkWork({ id: 'wo_k_over', campBank: 'kbank', sales: 'sales-WO', contract: 'C-WO' }); await addLink(K1, 'sales-LINK', 'C-LINK');
+  const K2 = await mkWork({ id: 'wo_k_only', campBank: 'kbank' }); await addLink(K2, 'sales-LINK2', 'C-LINK2');
+  const K3 = await mkWork({ id: 'wo_k_gone', campBank: 'kbank', sales: 'sales-WO3', contract: 'C-WO3' }); await addLink(K3, 'sales-GONE', 'C-GONE', { deleted: true });
+  const K4 = await mkWork({ id: 'wo_k_blank', campBank: 'kbank', sales: 'sales-WO4', contract: 'C-WO4' }); await addLink(K4, '', 'C-X');
+  const K5 = await mkWork({ id: 'wo_k_multi', campBank: 'kbank', sales: 'sales-WO5', contract: 'C-WO5' });   // 직접 연결 탭 K5 + 명시 링크 탭(주 탭)
+  await db.query(`INSERT INTO trackb_work_order_links (sheet_id, tab_name, work_order_id) VALUES ('SK5B','TK5B','wo_k_multi')`);
+  await addLink(K5, 'sales-LINK5', 'C-LINK5');                      // 연결은 주 탭이 아닌 두 번째 탭에만
+  await ta('§11 작업보드에서 이은 계약이 작업오더 칸보다 먼저 · 연결만 있어도 보인다 · 지운 연결·빈 연결은 작업오더 칸으로', async () => {
+    const out = await feed.works(pg);
+    const pick = id => [byId(out, id).sales_id, byId(out, id).contract_number];
+    assert.deepStrictEqual(pick('wo_k_over'), ['sales-LINK', 'C-LINK'], '연결 > 작업오더 칸(둘이 달라도 연결 · 계약번호도 연결 것)');
+    assert.deepStrictEqual(pick('wo_k_only'), ['sales-LINK2', 'C-LINK2'], '작업오더 칸이 비어도 연결의 계약이 보인다');
+    assert.deepStrictEqual(pick('wo_k_gone'), ['sales-WO3', 'C-WO3'], '소프트삭제된 연결은 보지 않는다');
+    assert.deepStrictEqual(pick('wo_k_blank'), ['sales-WO4', 'C-WO4'], 'sales_id 가 빈 연결은 연결로 치지 않는다');
+    assert.deepStrictEqual(pick('wo_plain'), ['sales-1', 'C-1'], '연결 없음 = 종전 그대로');
+    assert.deepStrictEqual(pick('wo_deleted'), [null, ''], '삭제된 오더·연결 없음 = null');
+  });
+  await ta('§11 탭이 여럿이면 처음 연결이 있는 탭의 계약(주 탭에 없으면 다음 탭) · 응답 키는 그대로', async () => {
+    const out = await feed.works(pg), m = byId(out, 'wo_k_multi');
+    assert.strictEqual(m.tab_count, 2); assert.strictEqual(m.sheet_id, 'SK5B', '주 탭은 명시 링크');
+    assert.deepStrictEqual([m.sales_id, m.contract_number], ['sales-LINK5', 'C-LINK5']);
+    assert.deepStrictEqual(Object.keys(byId(out, 'wo_k_over')), Object.keys(byId(out, 'wo_plain')), '키 목록 불변');
+  });
+  await ta('§11 정산 연결 표를 못 읽으면 works 전체를 싣지 않는다(작업오더 칸으로 슬쩍 대신하지 않는다)', async () => {
+    const failing = { ...pg, query: (sql, params) => /FROM trackb_settlement_links/.test(String(sql)) ? Promise.reject(new Error('link boom')) : pg.query(sql, params) };
+    await assert.rejects(() => feed.works(failing), /link boom/);
+  });
+
   console.log(`\n  ${pass} passed, ${fail} failed\n`);
   process.exit(fail ? 1 : 0);
 })();
