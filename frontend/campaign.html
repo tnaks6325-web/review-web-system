@@ -1536,13 +1536,22 @@ function _optRemainText(o){
   // ★ 결정 228 순차진행 일정표: 상품마다 정해진 날에만 열린다 — 날짜로 말한다(없으면 정규 일정 뒤 추가 모집 결정 대기)
   if(o.seqDays && o.status === 'today_done') return o.opensOn ? '오늘 마감 (' + _seqMD(o.opensOn) + ' 다시)' : '오늘 마감';
   if(o.seqDays && o.status === 'waiting') return (o.remaining != null ? o.remaining + '자리 · ' : '') + (o.opensOn ? _seqMD(o.opensOn) + ' 시작' : '추가 모집 결정 대기');
-  if(o.status === 'today_done') return '오늘 마감 (내일 가능)';
+  if(o.status === 'today_done') return _optReopenText();
   // ★ 결정 212 순차진행: 앞 상품이 마감돼야 열리는 상품
   if(o.status === 'waiting') return (o.remaining != null ? o.remaining + '자리 · ' : '') + '앞 상품 마감 후 열림';
   const parts = [];
   parts.push(o.remaining == null ? '여유' : (o.remaining + '자리 남음'));
   if(o.todayRemaining != null) parts.push('오늘 ' + o.todayRemaining + '자리');
   return parts.join(' · ');
+}
+/** 오늘 몫이 찬 옵션이 다시 열리는 때 — 날짜는 서버 optionReopensOn(주말·공휴일·0명 날을 건너뛴 값 · 결정 172).
+ *  정말 내일이면 「내일 가능」, 아니면 그 날짜, 여는 날이 없으면(null) 날짜를 말하지 않는다. 값 자체가 없으면(옛 서버) 종전 문구. */
+function _optReopenText(){
+  const d = _camp ? _camp.optionReopensOn : undefined;
+  if(d === undefined) return '오늘 마감 (내일 가능)';
+  if(!d) return '오늘 마감';
+  const tomorrow = new Date(CampCards.serverNow() + 33 * 3600000).toISOString().slice(0, 10);   // 한국 날짜(+9시간)로 하루 뒤
+  return '오늘 마감 (' + (d === tomorrow ? '내일 가능' : _seqMD(d) + ' 다시') + ')';
 }
 function _seqMD(iso){
   const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso||'')); if(!m) return String(iso||'');
