@@ -400,8 +400,10 @@ async function loadScheduleByCampaign(db, campaignIds, now = new Date()) {
 
 /**
  * ★ 오더 하나의 일정 스냅숏 — 공유 상태 응답(인트라넷 수정 창)·관리자 공고 상세가 읽는다.
- *   { schedule:[{date,count}], schedule_today:'YYYY-MM-DD'(서버 한국 오늘), schedule_taken:{날짜:수}(오늘·지난 날만) }
- *   일정 없음 = null · 일정은 읽었는데 참여 수를 못 읽음 = taken·today 칸 없음(「모른다」를 0 으로 꾸미지 않는다 — 인트라넷은 잠금 표시 없이 서버 409 에 맡긴다).
+ *   { schedule:[{date,count}], schedule_today:'YYYY-MM-DD'(서버 한국 오늘), schedule_taken:{날짜:수}(오늘·지난 날만),
+ *     schedule_carry:[{date,count,taken}](결정 538 — 모자란 건수를 이어받는 날들 · 지난 날 + 오늘·앞날 예상), schedule_total:총 건수, schedule_left:아직 못 채운 건수 }
+ *   일정 없음 = null · 일정은 읽었는데 참여 수를 못 읽음 = taken·today·carry·total·left 칸 없음(「모른다」를 0 으로 꾸미지 않는다 — 인트라넷은 잠금 표시 없이 서버 409 에 맡긴다).
+ *   이어받기 스위치(RECEIPT_CARRY=0)·계산 오류 = carry·total·left 칸 없음(응답은 종전 그대로). 계산은 utils/receiptSchedule.carryPlan 한 곳.
  */
 async function scheduleSnapshotForWorkOrder(db, woRow, now = new Date()) {
   try {
@@ -414,7 +416,12 @@ async function scheduleSnapshotForWorkOrder(db, woRow, now = new Date()) {
     let taken = null;
     try { taken = (await scheduleTakenByDate(db, [woRow.id], today)).get(String(woRow.id)) || {}; }
     catch (e) { logger.warn(`[receiptPool] 일정 참여 수 조회 실패 — 칸을 싣지 않는다(인트라넷은 서버 409 에 맡김): ${e.message}`); }
-    return { schedule: sc.list, ...(taken ? { schedule_today: today, schedule_taken: taken } : {}) };
+    const plan = taken ? require('../utils/receiptSchedule').carryPlanSafe(sc.list, taken, today) : null;
+    return {
+      schedule: sc.list,
+      ...(taken ? { schedule_today: today, schedule_taken: taken } : {}),
+      ...(plan ? { schedule_carry: plan.days.map(x => ({ date: x.date, count: x.count, taken: x.taken })), schedule_total: plan.total, schedule_left: plan.left } : {}),
+    };
   } catch (e) {
     logger.warn(`[receiptPool] 일정 스냅숏 실패 — 칸을 싣지 않는다: ${e.message}`);
     return null;
