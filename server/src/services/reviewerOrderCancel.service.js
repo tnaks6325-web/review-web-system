@@ -37,7 +37,7 @@ const CANCEL_REASONS = [
   { key: 'personal', label: '개인 사정으로 진행이 어려워요' },
 ];
 /** ★ 결정 438(Q7 ①) — 영수증리뷰 줄의 사유 선택지: 「품절」을 뺀다(서버가 목록을 만들고 화면은 그대로 그린다 · 받는 쪽도 같은 목록으로 거절한다). */
-/* ★ 결정 539(사용자 요청 2026-12-28) — 「영수증 문제」 세 가지를 맨 앞에 둔다(코드·글자 = [다른 영수증으로 바꾸기]와 같은 한 벌 receiptSwap.REVIEWER_REASONS).
+/* ★ 결정 540(사용자 요청 2026-12-28) — 「영수증 문제」 세 가지를 맨 앞에 둔다(코드·글자 = [다른 영수증으로 바꾸기]와 같은 한 벌 receiptSwap.REVIEWER_REASONS).
      `problem:true` = 고르면 그 영수증이 다음 참여자에게 나가지 않는다. 「가격」은 목록에서 뺀다(영수증리뷰에는 살 상품이 없다) — 옛 화면이 보내면 받기는 한다. */
 const RECEIPT_CANCEL_REASONS = Object.entries(require('./receiptSwap.service').REVIEWER_REASONS).map(([key, label]) => ({ key, label, problem: true }))
   .concat(CANCEL_REASONS.filter(r => r.key === 'personal'));
@@ -132,7 +132,7 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
 
   const trackB = require('./trackB.service');
   const by = `reviewer:${String(phone8 || '').slice(-4)}`;
-  /* ★ 결정 539 — 취소하는 신청을 **취소 전에** 주문 번호로 찾아 둔다(취소하면 신청에서 주문 번호가 지워진다). 못 찾으면 표시만 생략하고 취소는 한다. */
+  /* ★ 결정 540 — 취소하는 신청을 **취소 전에** 주문 번호로 찾아 둔다(취소하면 신청에서 주문 번호가 지워진다). 못 찾으면 표시만 생략하고 취소는 한다. */
   let receiptProblem = null;
   if (isReceipt && isReceiptProblemReason(reasonKey) && gate.orderSubmissionId) {
     try {
@@ -144,7 +144,7 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
        것이고, 여기는 **본인 것**이다(소유권은 라우트가 강한 키로 이미 확인했다). */
   // ★ requireNoReview — 판정(assess)과 실행 사이에 리뷰가 들어와도 지우지 않는다(잠근 줄에서 다시 본다 · 결정 434 2026-11-28 ①).
   const out = await trackB.hideWorkdeskRow({ sheetId, tabName, rowId: gate.rowId, by, requireNoReview: true,
-    ...(receiptProblem ? { receiptProblem } : {}) });   // 결정 539 — 영수증 문제면 그 영수증을 다시 내보내지 않는다
+    ...(receiptProblem ? { receiptProblem } : {}) });   // 결정 540 — 영수증 문제면 그 영수증을 다시 내보내지 않는다
   if (!out || out.ok !== true) {
     return { ok: false, code: (out && out.error) || 'cancel_failed', error: CANCEL_BLOCK_REASONS[(out && out.error)] || '취소하지 못했습니다. 잠시 후 다시 시도해주세요.' };
   }

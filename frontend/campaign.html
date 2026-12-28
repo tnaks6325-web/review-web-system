@@ -510,7 +510,7 @@
   </div>
 </div>
 
-<!-- ★ 결정 539 — 영수증리뷰 [참여 취소]: 이유를 고른 뒤 취소한다(목록은 서버가 준다 · 바꾸기 시트와 같은 모양) -->
+<!-- ★ 결정 540 — 영수증리뷰 [참여 취소]: 이유를 고른 뒤 취소한다(목록은 서버가 준다 · 바꾸기 시트와 같은 모양) -->
 <div class="sheet-ovl" id="cancelSheet" onclick="if(event.target===this) hideCancelSheet()">
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="cancelSheetTitle">
     <h3 id="cancelSheetTitle">참여를 취소할까요?</h3>
@@ -4379,7 +4379,7 @@ async function onCancel(){
   const h = getHold(); if(!h) return;
   // ★ 결정 353 보강: 여러 명의 탭 화면에서는 "지금 보는 명의 하나만" 취소한다(다른 명의 자리는 그대로).
   const _many = _tabsOn() && Object.keys(_allHolds()).length > 1;
-  /* ★ 결정 539 — 영수증을 받은 뒤의 취소는 이유를 먼저 고른다(서버가 목록을 준 때만 · 없으면 아래 종전 확인 창) */
+  /* ★ 결정 540 — 영수증을 받은 뒤의 취소는 이유를 먼저 고른다(서버가 목록을 준 때만 · 없으면 아래 종전 확인 창) */
   const _rcReasons = isReceiptCampaign() && _detail && _detail.receiptSeat && _detail.receiptSeat.cancel && _detail.receiptSeat.cancel.reasons;
   if(Array.isArray(_rcReasons) && _rcReasons.length) return _cancelSheetShow(_rcReasons);
   const _rcCancel = isReceiptCampaign();   // 🧾 434(2026-11-28 ①): 영수증리뷰는 리뷰 전이면 영수증을 받은 뒤에도 취소 — 그 영수증은 다음 참여자에게
@@ -4391,7 +4391,7 @@ async function onCancel(){
     : '참여를 취소할까요?\n구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.')) return;
   return _cancelSend(h, _rcCancel, '');
 }
-/* ★ 결정 539 — 이유 고르는 창. 「영수증 문제」를 고르면 (바꿀 수 있는 참여만) 바꾸기를 먼저 권하고, 그래도 취소하면 그 영수증은 다른 분께 나가지 않는다. */
+/* ★ 결정 540 — 이유 고르는 창. 「영수증 문제」를 고르면 (바꿀 수 있는 참여만) 바꾸기를 먼저 권하고, 그래도 취소하면 그 영수증은 다른 분께 나가지 않는다. */
 let _cxReasons = [], _cxSel = '', _cxBusy = false;
 function _cancelSheetShow(reasons){
   _cxReasons = reasons; _cxSel = ''; _cxBusy = false;

@@ -5883,7 +5883,7 @@ async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expec
         'UPDATE receipt_pool SET seq = $4, updated_at = NOW() WHERE sheet_id = $1 AND tab_name = $2 AND seq = $3',
         [sheetId, tabName, row.seq, replacement.rows[0].seq]);
     }
-    /* ★★ 결정 539 — 리뷰어가 「영수증 문제」로 취소했으면 그 영수증을 문제 영수증으로 표시한다(다음 참여자에게 나가지 않게 · 같은 트랜잭션).
+    /* ★★ 결정 540 — 리뷰어가 「영수증 문제」로 취소했으면 그 영수증을 문제 영수증으로 표시한다(다음 참여자에게 나가지 않게 · 같은 트랜잭션).
          SAVEPOINT 격리 — 표시가 실패해도 취소는 된다(그만둘 길이 막히지 않게 · 표시 못 했으면 표시했다고 말하지 않는다). 담당자 [줄 삭제]는 이유를 넘기지 않아 종전 그대로. */
     let receiptProblemMarked = false;
     if (_receiptBound && replacement && receiptProblem) {

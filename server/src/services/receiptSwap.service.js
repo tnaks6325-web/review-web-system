@@ -36,7 +36,7 @@ const REVIEWER_REASONS = Object.freeze({
 /** 직원은 위 셋 + 직원 판단. */
 const STAFF_REASONS = Object.freeze({ ...REVIEWER_REASONS, staff_other: '직원이 확인해서 뺐어요' });
 const REVIEWER_SWAP_LIMIT = 1;
-const REVIEWER_CANCEL_MARK_LIMIT = 1;   // 결정 539 — 취소하면서 「영수증 문제」로 표시할 수 있는 횟수(같은 공고 · 한 사람)
+const REVIEWER_CANCEL_MARK_LIMIT = 1;   // 결정 540 — 취소하면서 「영수증 문제」로 표시할 수 있는 횟수(같은 공고 · 한 사람)
 const SWAP_DEADLOCK_ATTEMPTS = 3;
 
 class SwapError extends Error {
@@ -278,7 +278,7 @@ async function staffAction({ sheetId, tabName, rowId, action, reason, actor } = 
 }
 
 /**
- * ★ 결정 539 — 리뷰어가 「영수증 문제」를 이유로 참여를 취소할 때, 그 영수증을 문제 영수증으로 표시한다(다음 참여자에게 나가지 않는다).
+ * ★ 결정 540 — 리뷰어가 「영수증 문제」를 이유로 참여를 취소할 때, 그 영수증을 문제 영수증으로 표시한다(다음 참여자에게 나가지 않는다).
  *   부르는 곳 = 줄 삭제 실행부(trackB._hideParticipantInTx) 하나 — 영수증이 보충 줄로 옮겨 간 **뒤**, 취소와 같은 트랜잭션 안(탭 잠금을 이미 쥐고 있다).
  *   seq = 보충 줄 번호 · applicationId = 취소하는 신청(그 영수증을 지금 쥔 신청이 아니면 표시하지 않는다). 리뷰를 낸 영수증 · 이미 문제인 영수증 · 모르는 이유 = 표시하지 않는다(취소는 그대로).
  *   남용 방지: 같은 공고에서 한 사람당 1번만 표시한다(바꾸기 1번과 따로 센다 — 바꾼 영수증도 안 되면 취소로 한 번 더 알릴 수 있다). 넘으면 취소만 되고 이유는 기록에 남는다.

@@ -140,7 +140,7 @@ test('M4 서버: 참여상품 정보의 취소 창 재료 — 예약 줄만 사�
   const norm = (await brief('norm')).brief.cancelable;
   assert.deepEqual(norm.reasons, roc().CANCEL_REASONS); assert.equal(norm.copy, undefined, '일반 줄에 copy 가 생김');
   const recv = (await brief('recv')).brief.cancelable;
-  assert.deepEqual(recv.reasons.map(r => r.key), ['unreadable', 'used', 'other_store', 'personal']);   // 결정 539 — 영수증 문제 세 가지 + 개인 사정
+  assert.deepEqual(recv.reasons.map(r => r.key), ['unreadable', 'used', 'other_store', 'personal']);   // 결정 540 — 영수증 문제 세 가지 + 개인 사정
   assert.equal(recv.copy.title, '참여를 취소할까요?');
 });
 test('M4 서버: 일반 줄의 사유 목록·상수는 바탕(e308763c)에서 뽑아 둔 값과 같다', () => {

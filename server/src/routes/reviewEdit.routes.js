@@ -568,7 +568,7 @@ router.post('/order-cancel', imageApiLimiter, async (req, res) => {
     if (_receiptRow && !roc.receiptCancelReasonOk(b.reasonKey)) {
       return res.status(400).json({ ok: false, code: 'reason_not_allowed', error: '영수증리뷰 참여에는 이 취소 사유를 쓸 수 없어요. 다른 사유를 선택해주세요.' });
     }
-    // ★ 결정 539 — 「영수증 문제」 사유는 영수증 줄에서만 받는다.
+    // ★ 결정 540 — 「영수증 문제」 사유는 영수증 줄에서만 받는다.
     if (!_receiptRow && roc.isReceiptProblemReason(b.reasonKey)) {
       return res.status(400).json({ ok: false, code: 'reason_not_allowed', error: '이 참여에는 이 취소 사유를 쓸 수 없어요. 다른 사유를 선택해주세요.' });
     }

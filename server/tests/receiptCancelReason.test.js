@@ -1,5 +1,5 @@
 /**
- * receiptCancelReason.test.js — 영수증리뷰 [참여 취소]가 이유를 묻는다 · 「영수증 문제」면 그 영수증은 다시 나가지 않는다 (결정 539 · 사용자 요청 2026-12-28)
+ * receiptCancelReason.test.js — 영수증리뷰 [참여 취소]가 이유를 묻는다 · 「영수증 문제」면 그 영수증은 다시 나가지 않는다 (결정 540 · 사용자 요청 2026-12-28)
  * 위험: ① 안 되는 영수증이 취소를 거쳐 다음 사람에게 또 나간다(운영 순천 34번) ② 개인 사정 취소까지 영수증을 묶어 버린다
  *       ③ 취소·재참여를 되풀이해 영수증을 갉아먹는다 ④ 표시 실패가 취소를 막는다 ⑤ 이유를 모르는 옛 화면이 취소를 못 한다 ⑥ 일반 작업에 이 이유가 섞인다
  * ★ 실제 처리기·실행부를 PGlite(저장소 migrations)에서 돌린다. 가짜 이름·가짜 파일 번호만 쓴다.
@@ -51,7 +51,7 @@ function handlerOf(router, method, p) {
 }
 
 (async () => {
-  console.log('\n▶ 영수증리뷰 — 취소 이유 고르기 (결정 539)\n');
+  console.log('\n▶ 영수증리뷰 — 취소 이유 고르기 (결정 540)\n');
   const db = await openDb();
   const pool = poolOf(db);
   const poolPath = require.resolve('../src/db/pool');
@@ -168,7 +168,7 @@ function handlerOf(router, method, p) {
     console.log('4) 표시 실패 · 주문취소 창 · 담당자 줄 삭제');
     const E = await person(), jE = await joinAs(S2, E);
     const real = SW.markProblemOnCancelInTx;
-    SW.markProblemOnCancelInTx = async c => { await c.query('SELECT 1 FROM no_such_table_539'); };
+    SW.markProblemOnCancelInTx = async c => { await c.query('SELECT 1 FROM no_such_table_540'); };
     const c5 = await cancelAs(jE, 'unreadable'); SW.markProblemOnCancelInTx = real;
     t('★★★ 표시가 실패해도 취소는 된다 · 표시했다고 말하지 않는다', c5.statusCode === 200 && await status(jE) === 'cancelled' && !/나가지 않/.test(c5.body.message), c5.body);
     const roc = require('../src/services/reviewerOrderCancel.service');

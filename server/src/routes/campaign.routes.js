@@ -2222,7 +2222,7 @@ router.get('/:id/work-detail', detailLimiter, async (req, res, next) => {
         /* ★ 결정 533 — [다른 영수증으로 바꾸기] 안내(가산 칸 · 옛 화면은 모르고 지나감): { used, canSwap, limit }. 리뷰 냄 = 영수증 줄 「리뷰 냄」 또는 작업표 리뷰 완료. 조회 실패 = 칸 없음(버튼을 안 그린다 · 서버가 다시 판정). */
         const _sv = await require('../services/receiptSwap.service').reviewerSwapView(pool, { applicationId: app.id, joined: !!isSubmitted, reviewed: !!rp.reviewed_at || receiptSeat.reviewDone === true });
         if (_sv) receiptSeat.swap = _sv;
-        // ★ 결정 539 — [참여 취소]가 이유를 묻는 창의 재료(목록·글자 = 서버 한 벌). 영수증을 받은 뒤 · 리뷰 전에만. 칸이 없으면 화면은 종전 확인 창.
+        // ★ 결정 540 — [참여 취소]가 이유를 묻는 창의 재료(목록·글자 = 서버 한 벌). 영수증을 받은 뒤 · 리뷰 전에만. 칸이 없으면 화면은 종전 확인 창.
         if (isSubmitted && !rp.reviewed_at && receiptSeat.reviewDone !== true) receiptSeat.cancel = { reasons: require('../services/reviewerOrderCancel.service').RECEIPT_CANCEL_REASONS };
       }
     } catch (e) {
@@ -2353,7 +2353,7 @@ async function _receiptSelfCancel(req, res, { id, p8, token }) {
     return true;
   }
   const roc = require('../services/reviewerOrderCancel.service');
-  // ★ 결정 539 — 취소 이유(화면은 고르게 한다). 옛 화면은 이유를 안 보낸다 → 종전처럼 취소만 한다. 모르는 이유는 거절(아무것도 안 바뀜).
+  // ★ 결정 540 — 취소 이유(화면은 고르게 한다). 옛 화면은 이유를 안 보낸다 → 종전처럼 취소만 한다. 모르는 이유는 거절(아무것도 안 바뀜).
   const reasonKey = String((req.body && req.body.reasonKey) || '');
   if (reasonKey && !roc.receiptCancelReasonOk(reasonKey)) {
     res.status(400).json({ ok: false, code: 'reason_not_allowed', error: '취소하는 이유를 다시 골라 주세요.' });
