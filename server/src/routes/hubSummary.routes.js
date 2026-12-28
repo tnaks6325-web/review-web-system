@@ -1,5 +1,5 @@
 /**
- * hubSummary.routes.js — 허브 「광고주 요약 통로」 입구 (`GET /api/hub/advertiser-summary` · 결정 540).
+ * hubSummary.routes.js — 허브 「광고주 요약 통로」 입구 (`GET /api/hub/advertiser-summary` · 결정 542).
  *
  * ★ 인증 = X-Intake-Key 머리말 하나(기존 인트라넷 입구와 같은 `utils/intakeKey` — 사본 0). 주소(쿼리)에 실린 열쇠는 인정하지 않는다.
  *   서버 쪽 열쇠가 비어 있으면 503 not_configured(설정 누락과 틀린 열쇠를 가른다) — 맞는 머리말을 보내도 마찬가지.

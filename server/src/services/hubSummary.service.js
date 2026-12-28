@@ -1,5 +1,5 @@
 /**
- * hubSummary.service.js — 허브 「광고주 요약 통로」 v1 (결정 540 · 계약 docs/plans/hub-advertiser-summary.md).
+ * hubSummary.service.js — 허브 「광고주 요약 통로」 v1 (결정 542 · 계약 docs/plans/hub-advertiser-summary.md).
  *
  * 인트라넷 서버가 광고주 한 곳의 「리뷰웹 쪽 현황」을 읽는 **읽기 전용** 요약 하나를 만든다.
  * 돌려주는 것은 건수·날짜·상태 낱말뿐이다 — 이름·연락처·금액·접속 열쇠·자유 글은 SELECT 도 하지 않는다.

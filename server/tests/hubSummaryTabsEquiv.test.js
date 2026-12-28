@@ -1,6 +1,6 @@
 'use strict';
 /**
- * 회귀가드 — 허브 요약의 「오더 → 작업표」 수집 = 작업 피드(paybackLedgerFeed.works)의 규칙과 같다 (T4a · 결정 540 · 결정 452)
+ * 회귀가드 — 허브 요약의 「오더 → 작업표」 수집 = 작업 피드(paybackLedgerFeed.works)의 규칙과 같다 (T4a · 결정 542 · 결정 452)
  *
  * 실행: node tests/hubSummaryTabsEquiv.test.js   (PGlite — 저장소 migrations 전부 그대로 · 외부 호출 0 · 가짜 자료)
  *
