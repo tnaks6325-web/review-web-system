@@ -131,6 +131,7 @@
   function _zeroQuotaNote(c, isPre, isDraft) {
     if (isPre) return { label: '오픈 전', desc: '오픈하면 집계가 시작됩니다' };
     if (isDraft) return { label: '게시 전', desc: '게시하면 집계가 시작됩니다' };
+    if (c.stateReason === 'weekend_unpublished' && c.willResume === false) return { label: '모집 종료', desc: '끝났거나 모집 인원을 모두 채운 공고입니다' };
     if (c.stateReason === 'weekend_unpublished') {
       const resume = _fmtMD(c.resumesOn);
       const lab = _closedLabel(c);
@@ -901,7 +902,9 @@
     const fee = Object.prototype.hasOwnProperty.call(feeByType, 'real') && Object.prototype.hasOwnProperty.call(feeByType, 'empty')
       ? `실배송 ${feeByType.real.toLocaleString()}원 · 빈박스 ${feeByType.empty.toLocaleString()}원`
       : (c.review_fee ? Number(c.review_fee).toLocaleString() + '원' : '');
-    const isClosed = c.state === 'closed' || c.status === 'closed';
+    // 쉬는 날 미게시인데 서버가 「다시 열지 않는다」(willResume=false — 끝났거나 총원이 찬 공고)고 한 카드 = 끝난 공고로 그린다(재개 날짜 없음). 값이 없으면(옛 서버) 종전 그대로.
+    const noResume = c.stateReason === 'weekend_unpublished' && c.willResume === false;
+    const isClosed = c.state === 'closed' || c.status === 'closed' || noResume;
     const isPre = c.state === 'preopen';
     const isDaily = c.state === 'daily_done';
     const now = reviewerNow(c, { admin });   // ★ 결정 432 — 띠·버튼·「바로참여」가 이 값 하나를 본다
@@ -997,7 +1000,7 @@
     /* ★ 주말 미게시(104) — 썸네일에 "재개까지" 카운트다운. 종전에는 이 상태에서 오버레이가 통째로
        사라져, 금요일에 본 "(토) 다시 오픈"이 토요일엔 아무 표기 없이 없어졌다(사용자 신고 ③).
        재개일(resumesOn/resumesAt)은 서버가 apply 게이트와 같은 판정으로 계산한 값을 그대로 쓴다. */
-    const weekendUnpublished = c.stateReason === 'weekend_unpublished';
+    const weekendUnpublished = c.stateReason === 'weekend_unpublished' && !noResume;
     let overlay = '';
     if (weekendUnpublished && c.resumesAt) {
       const wkLab = _fmtMD(c.resumesOn) ? _fmtMD(c.resumesOn) + ' 재개' : _fmtOpenLabel(c.resumesAt);

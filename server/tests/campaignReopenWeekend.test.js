@@ -309,5 +309,40 @@ console.log('\n[7] 공고 상세 아래 버튼');
     /const _weekend = _weekendView\(r, now, stateCnt, st\);/.test(route) && /const weekend = _weekendView\(row, now, counts, st\);/.test(route));
 }
 
+/* ── [8] 남은 문구 — 오늘 마감 뒤 「내일」 · 끝난 공고 카드의 재개 날짜 ───────── */
+console.log('\n[8] 남은 문구');
+{
+  const el = () => ({ style: {}, appendChild() {}, setAttribute() {} });
+  const world = nowIso => {
+    const sb = { window: { addEventListener() {} }, console, setTimeout, API_BASE_URL: '',
+      document: { head: el(), body: el(), createElement: el, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener() {} } };
+    vm.createContext(sb); vm.runInContext(read('../frontend/js/campaign-cards.js'), sb);
+    sb.window.CampCards.setServerNow(nowIso); return sb.window.CampCards;
+  };
+  const html = read('../frontend/campaign.html');
+  const i = html.indexOf("const jb = $('joinBtn');"), j = html.indexOf('// 🧾 결정 485', i);
+  const foot = (c, nowIso) => { const els = {}; vm.runInNewContext(`(() => { ${html.slice(i, j)} })()`, { $: id => (els[id] = els[id] || {}), c, CampCards: world(nowIso) }); return els.preFootNote.textContent; };
+  const FRI19 = '2026-08-21T10:00:00.000Z', camp = { id: 'c1', status: 'active', participation_mode: true, daily_limit: 5, recruit_total: 100, window_start: '13:00', window_end: '18:00' };
+  const cnt = { activeHolds: 0, todayActiveHolds: 0, submittedAll: 5, todaySubmitted: 5, submittedBeforeToday: 0 };
+  const done = (o, nowIso) => foot(computeCampaignState({ ...camp, ...o }, cnt, new Date(nowIso), null), nowIso);
+  ok('★★ 주말 제외 · 금요일 마감 → 「8/24(월) 13:00 다시 오픈돼요」(종전 「내일」)', done({ skip_weekends: true }, FRI19) === '8/24(월) 13:00 다시 오픈돼요');
+  ok('★ 정말 내일 여는 공고는 「내일 13:00」 그대로', done({ skip_weekends: false }, FRI19) === '내일 13:00 다시 오픈돼요');
+  ok('월말에도 「내일」을 맞게 센다', done({ skip_weekends: false }, '2026-08-31T10:00:00.000Z') === '내일 13:00 다시 오픈돼요');
+  ok('자정 직전(KST 23:50)에도 한국 날짜로 센다', done({ skip_weekends: false }, '2026-08-20T14:50:00.000Z') === '내일 13:00 다시 오픈돼요');
+  ok('옛 서버(reopensAt 없음)는 종전 문구', foot({ state: 'daily_done', opensAt: '2026-08-21T04:00:00.000Z' }, FRI19) === '내일 13:00 다시 오픈돼요');
+  ok('자율주문(시각 없음)은 종전대로 말하지 않는다', done({ skip_weekends: true, window_start: null, window_end: null }, FRI19) === '');
+
+  const CC = world('2026-08-22T05:00:00.000Z');
+  const rest = { id: 'c1', title: 'T', participation_mode: true, status: 'active', state: 'weekend_unpublished', stateReason: 'weekend_unpublished',
+    stateMessage: '주말 미게시 · 8/24(월) 재개', closedKind: 'weekend', resumesOn: MON, resumesAt: '2026-08-24T04:00:00.000Z', dailyQuota: 0, todayCount: 0, recruit_total: 20 };
+  for (const [who, o] of [['리뷰어', undefined], ['직원', { admin: true }]]) {
+    const no = CC.cardHtml({ ...rest, willResume: false }, o), yes = CC.cardHtml({ ...rest, willResume: true }, o), old = CC.cardHtml(rest, o);
+    ok(`★★ ${who} 카드: 다시 열지 않는 공고는 재개 날짜·카운트다운이 없다`, !/재개/.test(no) && !/data-camp-countdown/.test(no) && !/미게시/.test(no));
+    ok(`★★ ${who} 카드: 대신 「모집 종료」 리본`, /pt-ribbon closedr">모집 종료</.test(no));
+    ok(`★ ${who} 카드: 다시 여는 공고·옛 서버(값 없음)는 종전 그대로`, /8\/24\(월\) 재개/.test(yes) && yes === old && !/모집 종료/.test(yes));
+  }
+  ok('직원 카드의 「오늘 모집」 칸도 재개를 말하지 않는다', /끝났거나 모집 인원을 모두 채운 공고입니다/.test(CC.cardHtml({ ...rest, willResume: false }, { admin: true })));
+}
+
 console.log(failed ? `\ncampaignReopenWeekend: FAILED (${failed})` : '\ncampaignReopenWeekend: passed');
 process.exit(failed ? 1 : 0);
