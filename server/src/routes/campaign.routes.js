@@ -1408,8 +1408,8 @@ router.get('/list', async (req, res, next) => {
                multi_account_mode, sub_hold_ttl_min, is_popular,
                blog_fast_bonus,  -- ★ 결정 512: 블로그 빠른 포스팅 추가금 구간표(신청 화면 안내 — 공개 칸)
                blog_guide,       -- ★ 결정 522: 블로그 가이드 칸(공고 상세 안내 — 공개 보기 blog_guide_view 로만 나간다 · 원본 칸은 공개 칸 목록에 없다)
-               carry_mode, carry_strategy, skip_weekends, cash_receipt_required,  -- ★ 098/139: 상태엔진 입력. 빠지면 목록·apply 정원이 갈린다.
                one_day_open_date,  -- ★ 결정 531: 하루짜리가 그날 도중 늘어도 닫지 않는 판정 재료(공개 칸 아님 — 빠지면 카드만 「주말 미게시」)
+               carry_mode, carry_strategy, skip_weekends, cash_receipt_required,  -- ★ 098/139: 상태엔진 입력. 빠지면 목록·apply 정원이 갈린다.
                soldout_paused_at,  -- ★ 결정 259: 공고 전체 품절 멈춤(카드 표시 — apply 게이트와 같은 칸)
                work_kind  -- ★ 결정 321: 공개 목록 종류 탭(리뷰/블로그/Q&A)·Q&A 배지 재료 — 공개 칸 목록(PUBLIC_FIELDS_*)엔 있었는데 SELECT 에 빠져 늘 리뷰로 접혔다
                            --   정원, apply(SELECT *)는 보류 정원을 봐서 "카드는 열렸는데 참여 거부"
