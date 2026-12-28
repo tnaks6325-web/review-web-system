@@ -54,10 +54,14 @@ function _warnUnknownYear(isoDate) {
  * 하루짜리 공고가 **정해 둔 그날**('YYYY-MM-DD') — 하루짜리가 아니거나 시작일이 없으면 null.
  * ★★ 결정 531(2026-12-25 성탄절 골드박스) — 하루만 도는 작업은 주말 제외여도 그날 연다. 닫으면 다시 열 날이
  *   없는 특가(골드박스)가 통째로 날아간다. 그날 **하루만**이다 — 다 못 채운 다음 날부터는 종전 규칙.
+ * ★ 그날 도중에 인원을 늘려 하루짜리가 아니게 돼도 그날은 닫지 않는다 — `one_day_open_date` 는 DB 트리거(258)가 남긴다.
+ *   시작일과 같을 때만 쓴다(시작일을 옮기면 무효). 공고 행을 손으로 고르는 SELECT 는 이 칸도 함께 읽어야 한다.
  */
 function oneDayOpenDate(campaign) {
-  if (!campaign || !isOneDayWork(campaign.recruit_total, campaign.daily_limit)) return null;
-  return require('./campaignState.service').dateOnlyStr(campaign.start_date);   // 시작일 읽는 법 단일 출처(순환 참조라 부를 때 읽는다)
+  if (!campaign) return null;
+  const { dateOnlyStr } = require('./campaignState.service');   // 시작일 읽는 법 단일 출처(순환 참조라 부를 때 읽는다)
+  const start = dateOnlyStr(campaign.start_date);
+  return isOneDayWork(campaign.recruit_total, campaign.daily_limit) || dateOnlyStr(campaign.one_day_open_date) === start ? start : null;
 }
 
 /**
