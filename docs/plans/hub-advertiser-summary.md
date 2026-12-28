@@ -103,7 +103,7 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
 | `kind` | 날짜 | 대상 | 비고 |
 |---|---|---|---|
 | `start` | 오더에 짝지어진 **살아 있는 공고**의 `recruit_campaigns.start_date`(있으면 `basis:"campaign"`), 없으면 `work_orders.start_date`(`basis:"order_hope"`) | `waiting_accept` · `running` · `setup` 오더 | 짝짓기는 기존 규칙(`liveCampaignForWorkOrders` 계열, 결정 246)을 호출한다. 희망일을 실제 시작일처럼 보이지 않게 `basis` 를 반드시 싣는다(결정 279) |
-| `review_due` | `receipt_pool.review_deadline`(오더는 `work_order_id` 로 바로 이어진다) · `booking_slots.review_deadline` | 끝나지 않은 오더 | **아직 리뷰가 올라오지 않은 줄만 — 판단은 알림(`reviewReminder`)과 리뷰어 「써야 하는 작업」이 쓰는 기존 판정을 불러서 쓴다**: 그 자리의 색인 줄(`review_index` · 같은 시트·탭 · 줄 번호 = 자리 번호)이 `is_submitted = FALSE AND reviewObligation.unfulfilledSql`(= `canRemind`)이고 `review_closed_targets`(미작성 종결)에 없을 것. 마감일은 알림이 읽는 것과 같은 칸(같은 시트·탭·줄 번호 · 취소 아님 · `review_deadline`). `reviewed_at` · 신청 상태를 따로 조합하지 않는다. **색인에 줄이 잡힌 뒤부터 센다** — 색인 줄이 없는 자리는 세지 않는다(알림도 보내지 않는 줄). ★ 운영 대조(12-28 17:20 · 건수만): 영수증 줄 88건에서 옛 조합과 이 판정이 고른 줄이 같다(5건 · 마감일이 오늘 이후는 2건 · 갈리는 줄 0). |
+| `review_due` | `receipt_pool.review_deadline`(오더는 `work_order_id` 로 바로 이어진다) · `booking_slots.review_deadline` | 끝나지 않은 오더 | **아직 리뷰가 올라오지 않은 줄만 — 판단은 알림(`reviewReminder`)과 리뷰어 「써야 하는 작업」이 쓰는 **리뷰 의무 판정**(`canRemind`)을 불러서 쓴다 — 알림 목록 전체와 같지는 않다(9절)**: 그 자리의 색인 줄(`review_index` · 같은 시트·탭 · 줄 번호 = 자리 번호)이 `is_submitted = FALSE AND reviewObligation.unfulfilledSql`(= `canRemind`)이고 `review_closed_targets`(미작성 종결)에 없을 것. 마감일은 알림이 읽는 것과 같은 칸(같은 시트·탭·줄 번호 · 취소 아님 · `review_deadline`). `reviewed_at` · 신청 상태를 따로 조합하지 않는다. **색인에 줄이 잡힌 뒤부터 센다** — 색인 줄이 없는 자리는 세지 않는다. ★ 운영 대조(12-28 17:20 · 건수만): 영수증 줄 88건에서 옛 조합과 이 판정이 고른 줄이 같다(5건 · 마감일이 오늘 이후는 2건 · 갈리는 줄 0). |
 | `slot` | `qna_slots.slot_date` · `booking_slots.slot_date` 중 `status = 'open'` | 끝나지 않은 오더 | 지금 운영에는 오늘 이후 줄이 0건이다. 표 ↔ 오더를 잇는 칸을 마이그레이션에서 확인한다 |
 
 - 같은 `(date, kind, basis)` 는 한 줄로 합치고 `count` 에 건수(`start` 는 오더 수, 나머지는 줄 수). 정렬은 날짜 오름차순 → `start` · `slot` · `review_due` 순. 6개째부터 자르고 `truncated.events = true`.
@@ -123,7 +123,7 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
 - `reports` 가 5줄을 넘으면 알림톡 줄을 남기고 링크 줄부터 자른다(`truncated.reports = true`).
 - 응답의 `advertiser_id` 는 요청한 그대로. 찾을 때는 요청을 소문자로 바꿔 한 가지 모양으로만 찾는다(저장된 번호가 소문자가 아니면 찾지 못한다).
 - 받지 않는 인자는 목록에 없는 이름까지 전부 400 `unsupported_param`(인증이 먼저) — 계획 담당 확인(12-28).
-- `review_due` · `slot` 은 돌려보냄 오더도 포함한다. 열린 자리는 신청이 쥐고 있어도 센다. 쥔 신청이 살아 있다 = 상태 `applied` · `submitted`(운영 낱말 분포 확인).
+- `review_due` · `slot` 은 돌려보냄 오더도 포함한다. 열린 자리(`slot`)는 신청이 쥐고 있어도 센다. (`review_due` 는 보강 3 에서 신청 상태 조건을 삭제했다.)
 - `shared` 판정은 소유 규칙을 정방향(업체 → 작업표)으로 써서 한 번의 조회로 한다 — 번호가 빈 오더 · 지워진 오더는 세지 않고, 다른 광고주의 번호 · 개수는 읽지도 싣지도 않는다.
 - 접속 기록에 광고주 번호가 주소 그대로 남는다 — 개인정보 · 열쇠가 아니라 그대로 둔다(기존 피드도 같은 방식).
 
@@ -134,6 +134,7 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
 
 ## 9. 알려진 한계
 - **이름이 바뀐 작업표**: 오더에는 옛 이름 · 시트 목록에는 새 이름이면 소유 업체를 못 찾아 `advertiser_link` 줄이 없다(`skipped` 도 아니다). 운영: 작업표 180개 전부 시트 목록에 이름이 있다.
-- **색인에 아직 줄이 없는 자리**는 `review_due` 에 안 센다(알림도 보내지 않는 줄).
+- **색인에 아직 줄이 없는 자리**는 `review_due` 에 안 센다.
+- **알림 목록과 세는 범위가 다르다(통로가 더 많이 셀 수 있다)**: 통로의 `review_due` 는 「리뷰 의무가 남았나」(`canRemind` = `is_submitted = FALSE AND unfulfilledSql`)와 미작성 종결만 본다. 알림의 후보 조회(`reviewReminder.service.js`)는 여기에 ① 주문이 이어진 줄만 ② 사진 분배를 기다리는 줄 제외(결정 511) ③ 줄 삭제 표식 제외를 더 본다. 그래서 손으로 넣은 줄(주문 없음) · 사진을 기다리는 줄은 통로만 센다. 「리뷰가 아직 안 올라온 줄」이라는 뜻에는 통로 쪽이 맞다(알림의 세 조건은 「독촉을 보낼까」의 조건). ★ 운영(12-28 18:22 · 건수만): 통로가 세는 영수증 줄 5건 가운데 주문이 이어지지 않은 줄 0건 · 줄 삭제 표식이 있는 줄 0건. 예약 자리 표(`booking_slots`)는 운영에 0줄이라 예약 갈래는 운영 자료로 견준 적이 없다(문법만 확인).
 - **저장된 번호가 소문자가 아니면** 찾지 못한다(운영 187건 전부 소문자 · 36자).
 - **번호가 없는 작업표**(작업표 설정 줄이 없는 작업표)는 `progress` 합에 더하지 않고 `unknown_tabs` 로만 드러난다.

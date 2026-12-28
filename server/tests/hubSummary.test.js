@@ -369,7 +369,7 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
   await link(dd1, SU, 'U1');
   // 영수증 줄 — 마감 12-28(오늘) 1건 + 12-29 2건이 「아직 리뷰 안 낸 줄」
   await receipt(dd1, SU, 'U1', 1, { deadline: '2026-12-28', row: 'open' });                    // ✔ 오늘 마감(12-28)
-  await receipt(dd1, SU, 'U1', 2, { deadline: '2026-12-29', reviewed: true, row: 'open' });     // ✔(보강 3) reviewed_at 은 더 이상 보지 않는다 — 기존 판정(색인 줄이 미제출)만
+  await receipt(dd1, SU, 'U1', 2, { deadline: '2026-12-29', reviewed: true, row: 'open' });     // ✔(보강 3) reviewed_at 은 더 이상 보지 않는다 — 기존 판정(색인 줄이 미제출)만. 현실에는 없는 조합(reviewed_at 은 제출 완료와 같은 트랜잭션에서 찍힌다 · 쓴 영수증은 다시 주지 않는다) — 통로가 색인 줄만 본다는 것을 고정
   await receipt(dd1, SU, 'U1', 3, { deadline: '2026-12-29', row: 'submitted' });               // ✘ 작업표 줄이 제출 완료
   await receipt(dd1, SU, 'U1', 4, { deadline: '2026-12-29', held: false });                    // ✘ 색인 줄이 없다(빈 영수증 — 알림도 보내지 않는 줄)
   await receipt(dd1, SU, 'U1', 5, { deadline: '2026-12-29', status: 'cancelled', row: 'open' }); // ✘ 취소된 영수증
@@ -377,7 +377,7 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
   await receipt(dd1, SU, 'U1', 7, { deadline: '2026-12-27', row: 'open' });                     // ✘ 지난 날짜
   await receipt(dd1, SU, 'U1', 8, { deadline: '2026-12-29', closed: true, row: 'open' });       // ✘ 미작성 종결
   await receipt(dd1, SU, 'U1', 9, { deadline: '2026-12-29', row: 'open' });                     // ✔
-  await receipt(dd1, SU, 'U1', 10, { deadline: '2026-12-29', appStatus: 'cancelled', row: 'open' }); // ✔(보강 3) 신청 상태도 더 이상 보지 않는다 — 알림도 같은 줄을 센다
+  await receipt(dd1, SU, 'U1', 10, { deadline: '2026-12-29', appStatus: 'cancelled', row: 'open' }); // ✔(보강 3) 신청 상태도 더 이상 보지 않는다. 현실에는 없는 조합 — 통로가 색인 줄만 본다는 것을 고정
   await booking(dd1, SU, 'U1', 11, { deadline: '2026-12-29', held: true, row: 'open' });        // ✔ 예약 자리
   await booking(dd1, SU, 'U1', 12, { deadline: '2026-12-29', held: true, row: 'submitted' });   // ✘ 제출 완료
   await booking(dd1, SU, 'U1', 13, { deadline: '2026-12-29', held: true, status: 'cancelled' });  // ✘ 취소된 자리
@@ -386,7 +386,7 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
   await mkTab({ sheet: SU, tab: 'UF', total: 0, finished: true });
   const dd2 = await mkOrder({ adv: ADU, status: 'published', sheet: SU, tab: 'UF' });
   await receipt(dd2, SU, 'UF', 1, { deadline: '2026-12-29', row: 'open' });
-  await ta('T7 review_due — 아직 리뷰 안 낸 줄만(영수증 reviewed_at · 줄 제출 · 쥔 신청 없음 · 취소 · 종결 · NULL · 지난 날짜 제외) · 끝난 오더 제외 · 한 날짜는 한 줄로 합침', async () => {
+  await ta('T7 review_due — 색인 줄이 미제출인 자리만(제출 완료 · 색인 줄 없음 · 취소 · 종결 · NULL · 지난 날짜 제외 · reviewed_at 과 신청 상태는 보지 않는다) · 끝난 오더 제외 · 한 날짜는 한 줄로 합침', async () => {
     const r = await sum(ADU, { now: NOW1 });
     assert.deepStrictEqual(r.events, [
       { date: '2026-12-28', kind: 'review_due', count: 1 },
@@ -762,7 +762,7 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
         const strip = x => { const c = JSON.parse(JSON.stringify(x)); delete c.skipped; delete c.truncated; delete c.generated_at; c[field] = c[field].filter(e => e.kind !== kind); return c; };
         // 실패한 갈래의 줄을 뺀 나머지(상자 · 진행률 · 다른 날짜 줄 · 다른 보고서 줄)는 정상 응답과 똑같다
         assert.deepStrictEqual(strip(r), strip(healthy));
-        assert((healthy[field].some(e => e.kind === kind)) || tag === 'hub:review_due_booking' || tag === 'hub:slot_booking' || tag === 'hub:slot_qna' || tag === 'hub:review_due_receipt', '정상 응답에 그 갈래의 줄이 있어야 빠진 것이 보인다: ' + tag);
+        assert(healthy[field].some(e => e.kind === kind), '정상 응답에 그 갈래의 줄이 있어야 빠진 것이 보인다: ' + tag);
       } finally { failOn = null; }
     });
   }
