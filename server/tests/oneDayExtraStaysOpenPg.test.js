@@ -1,13 +1,14 @@
 'use strict';
 /**
- * oneDayExtraStaysOpenPg.test.js — 하루짜리 공고는 그날 도중에 인원을 늘려도 닫히지 않는다 (결정 531 보강 · migration 258).
+ * oneDayExtraStaysOpenPg.test.js — 하루짜리 공고는 인원을 늘려도(그날 도중이든 전날까지 미리든) 정한 날에 연다 (결정 531 보강 · migration 258·259).
  *
  * 종전: 토요일에 도는 하루짜리(총 6 · 하루 6)에 3명을 더하면 총 9 > 하루 6 이라 하루짜리가 아니게 되어 그 순간 「주말 미게시」로 닫혔다.
  *
  * 고정하는 것
  *   ① 어느 길로 바꾸든(차수 추가·공고/오더 저장의 총 인원·하루 인원 줄이기) 그날은 계속 열려 있다 — DB 트리거 하나
  *   ② 그날 하루만이다 — 다음 날(일)은 쉬고, 늘린 몫은 다음 영업일로 간다. 그날 받는 인원은 하루 인원 그대로
- *   ③ 시작 전날 여러 날 작업으로 바꾼 공고 · 처음부터 여러 날인 공고 · 시작일을 옮긴 공고는 종전대로 쉰다(결정 172)
+ *   ③ 시작 전에 미리 늘려도 그날 연다 · 시작일을 옮기면 옮긴 날에 연다(259)
+ *      시작 전에 **하루 인원을 줄인** 공고(여러 날로 나눔) · 처음부터 여러 날인 공고는 종전대로 쉰다(결정 172)
  *   ④ 작업표 빈 줄도 그날에 남는다
  *
  * 실 SQL(PGlite · 저장소 migrations 그대로). DB 의 NOW() 와 JS 의 Date 를 같은 가짜 시각으로 맞춘다. 운영 DB 에 닿지 않는다.
@@ -117,26 +118,57 @@ const t = async (name, fn) => { n++; try { await fn(); console.log('  ✓ ' + na
     assert.match(list, /one_day_open_date/, '공개 목록 카드도 같은 칸을 읽는다(빠지면 카드만 「주말 미게시」)');
   });
 
-  await t('★★ 전날 여러 날 작업으로 바꾼 공고 · 처음부터 여러 날인 공고는 종전대로 쉰다', async () => {
-    await setNow('2026-12-25', '14:00'); await seed();
-    await pool.query('UPDATE recruit_campaigns SET recruit_total = 60 WHERE id = $1', [ID]);
-    await setNow(SAT, '14:00');
-    assert.equal((await look()).w.blocked, true, '전날 바꿈');
-    await seed({ total: 60 });
-    await pool.query('UPDATE recruit_campaigns SET recruit_total = 70 WHERE id = $1', [ID]);
-    assert.equal((await look()).w.blocked, true, '처음부터 여러 날');
+  const FRI = '2026-12-25', SAT2 = '2027-01-02';
+  const set = (sql, ...p) => pool.query(`UPDATE recruit_campaigns SET ${sql} WHERE id = $1`, [ID, ...p]);
+
+  await t('★★ 전날까지 미리 늘려도 그날 정한 시각에 열린다 — 총 인원 저장 · 차수 추가 · 연달아 두 번', async () => {
+    for (const grow of [() => set('recruit_total = 9'), () => plan.addRound(ID, { count: 3 }, '망고'), async () => { await set('recruit_total = 9'); await set('recruit_total = 20'); }]) {
+      await setNow(FRI, '14:00'); await seed(); await grow();
+      await setNow(SAT, '00:30'); const early = await look();
+      assert.equal(early.w.blocked, false, '당일 0시 30분 ' + early.w.message); assert.equal(early.s.state, 'preopen');
+      await setNow(SAT, '14:00'); const v = await look(); isOpen(v); assert.equal(v.s.dailyQuota, 6);
+      await setNow(SUN, '14:00'); assert.equal((await look()).w.blocked, true, '다음 날(일)은 쉰다');
+    }
   });
 
-  await t('★ 늘린 뒤 시작일을 다른 주말로 옮기면 그 날짜까지 열리지 않는다 · 0명으로 정한 날은 열리지 않는다', async () => {
-    await seed();
-    await pool.query('UPDATE recruit_campaigns SET recruit_total = 9 WHERE id = $1', [ID]);
-    await pool.query(`UPDATE recruit_campaigns SET start_date = '2027-01-02' WHERE id = $1`, [ID]);
-    const c = await camp();
-    assert.equal(wk.closedKindOn(c, '2027-01-02'), 'weekend'); assert.equal(wk.closedKindOn(c, SAT), 'weekend');
-    await seed();
-    await pool.query('UPDATE recruit_campaigns SET recruit_total = 9 WHERE id = $1', [ID]);
+  await t('★ 미리 늘리면 작업표 빈 줄도 그날부터 깔린다', async () => {
+    await setNow(FRI, '14:00'); await seed(); await set('recruit_total = 9');
+    const r = await plan.relayCampaignWorktable(ID, { by: 'test', ledgers: false });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const { rows } = await pool.query(`SELECT start_date, COUNT(*)::int AS n FROM campaign_participants WHERE sheet_id = $1 AND active GROUP BY 1`, [SHEET]);
+    assert.deepEqual(rows.map(x => [x.start_date, x.n]), [[label(SAT), 6]]);
+  });
+
+  await t('★ 늘린 뒤 시작일을 다른 주말로 옮기면 옮긴 날에 연다(한 번에 저장해도 같다) · 옛 날짜는 쉰다', async () => {
+    for (const move of [async () => { await set('recruit_total = 9'); await set('start_date = $2::date', SAT2); }, () => set('recruit_total = 9, start_date = $2::date', SAT2)]) {
+      await setNow(FRI, '14:00'); await seed(); await move();
+      const c = await camp();
+      assert.equal(wk.closedKindOn(c, SAT2), null); assert.equal(wk.closedKindOn(c, SAT), 'weekend');
+    }
+  });
+
+  await t('★★ 시작 전에 하루 인원을 줄이면 여러 날로 나눈 것 — 종전대로 쉰다(먼저 늘렸어도 · 총 인원과 함께 바꿔도)', async () => {
+    for (const split of [() => set('daily_limit = 2'), async () => { await set('recruit_total = 9'); await set('daily_limit = 3'); }, () => set('recruit_total = 60, daily_limit = 3'),
+      async () => { await set('daily_limit = 3'); await set('recruit_total = 60'); }]) {
+      await setNow(FRI, '14:00'); await seed(); await split();
+      await setNow(SAT, '14:00'); assert.equal((await look()).w.blocked, true);
+    }
+  });
+
+  await t('★★ 처음부터 여러 날인 공고는 늘려도 종전대로 쉰다 · 이미 끝난 하루짜리를 여러 날로 다시 쓰는 것도 같다', async () => {
+    await setNow(FRI, '14:00'); await seed({ total: 60 }); await set('recruit_total = 70');
+    await setNow(SAT, '14:00'); assert.equal((await look()).w.blocked, true);
+    await setNow('2026-12-29', '14:00'); await seed(); await set('recruit_total = 60, start_date = $2::date', SAT2);
+    assert.equal(wk.closedKindOn(await camp(), SAT2), 'weekend', '지난 하루짜리 재사용');
+    await setNow(SAT, '14:00'); await seed(); await set('recruit_total = 9');
+    await setNow('2026-12-29', '14:00'); await set('start_date = $2::date', SAT2);
+    assert.equal(wk.closedKindOn(await camp(), SAT2), 'weekend', '그날이 지난 뒤 시작일을 옮김');
+  });
+
+  await t('★ 0명으로 정한 날은 늘려도 열리지 않는다', async () => {
+    await setNow(FRI, '14:00'); await seed(); await set('recruit_total = 9');
     await pool.query(`INSERT INTO campaign_daily_plans (campaign_id, plan_date, planned_count, updated_by) VALUES ($1, $2::date, 0, '망고')`, [ID, SAT]);
-    assert.notEqual((await look()).s.state, 'open');
+    await setNow(SAT, '14:00'); assert.notEqual((await look()).s.state, 'open');
   });
 
   await db.close();
