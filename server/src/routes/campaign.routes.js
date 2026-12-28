@@ -3852,6 +3852,8 @@ async function _adminCampaignList(req, res, next) {
         closedKind: _weekend.blocked ? (_weekend.closedKind || 'weekend') : null,
         resumesOn: _resume ? _resume.date : _weekend.resumesOn,
         resumesAt: _resume ? _resume.iso : null,
+        // 쉬는 날 미게시 공고가 실제로 다시 열릴 때만 true — 공개 뷰와 같은 판정(끝났거나 총원이 찬 공고 카드가 재개 날짜를 말하지 않게). 쉬는 날이 아니면 null.
+        willResume: _weekend.blocked ? (isArchivedCampaign(r) ? false : _willResume(r, stateCnt, st, _resume, _sch)) : null,
         // 표(주문 원장) 기준 총량(2단계) — null = 집계 불가/연결 없음(카드는 표 기준 문구를 그리지 않는다)
         tableQuota: st.tableQuota || null,
         todayCount: st.todayCount, dailyQuota: st.dailyQuota,
