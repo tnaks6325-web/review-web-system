@@ -451,7 +451,27 @@ async function uploadPhoto(db, camp, { imageBase64, mimeType, fileName, by, sour
   let name = String(fileName || ('photo_' + Date.now())).replace(/[\\/:*?"<>|]+/g, '_').slice(0, 120);
   if (!/\.[a-z0-9]+$/i.test(name)) name += '.' + ext;
   const up = await drive.uploadFileBase64(raw, name, mime, folderId, { shareAnyone: false });   // ★ 공개 권한 0
-  return registerUpload(db, camp, { fileId: up.id, mimeType: mime, by, sha256, source });
+  /* ★ 결정 543 — 위 「중복 없음」 검사는 잠금 밖이라 같은 사진이 동시에 오면 모두 통과해 N번 올라간다. 등록(잠금 안)에서 기존 줄을 돌려주거나 거절되면 방금 올린 파일은
+     어디에도 적히지 않은 고아가 되므로 휴지통으로 보낸다. 결과(성공·원래 오류)는 정리 성패와 무관하게 그대로. */
+  let out;
+  try { out = await registerUpload(db, camp, { fileId: up.id, mimeType: mime, by, sha256, source }); }
+  catch (e) { await _discardUnregisteredFile(db, up.id); throw e; }
+  if (out && out.duplicate) await _discardUnregisteredFile(db, up.id);
+  return out;
+}
+/** 방금 올렸지만 사진 줄에 안 적힌 드라이브 파일을 휴지통으로(최선 노력 · 절대 던지지 않는다). 줄에 적혀 있는지 확인되지 않으면 지우지 않는다 — 고아가 남는 쪽이 등록된 사진을 잃는 쪽보다 안전하다. */
+async function _discardUnregisteredFile(db, fileId) {
+  try {
+    if (!fileId) return false;
+    const { rows } = await (db || _pool()).query(`SELECT 1 FROM photo_items WHERE file_id = $1 LIMIT 1`, [fileId]);
+    if (rows.length) return false;
+    const r = await require('./drive.service').trashFiles([{ id: fileId, name: 'photo-unregistered' }]);
+    if (r && r.failed) { logger.warn(`[photoBundle] 등록 안 된 올린 파일 휴지통 이동 실패(사용자 응답은 그대로) file=${fileId}: ${r.errors && r.errors[0] && r.errors[0].error}`); return false; }
+    return true;
+  } catch (e) {
+    logger.warn(`[photoBundle] 등록 안 된 올린 파일 정리 못 함(사용자 응답은 그대로) file=${fileId}: ${e.message}`);
+    return false;
+  }
 }
 async function photoCount(db, camp) {
   const { rows } = await (db || _pool()).query(`SELECT COUNT(*)::int AS n FROM photo_items WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL`, [camp.sheetId, camp.tabName]);
