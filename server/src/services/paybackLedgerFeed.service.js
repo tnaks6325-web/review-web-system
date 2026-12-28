@@ -253,6 +253,18 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
   // 탭 설정·리뷰비 구간표 중 하나라도 못 읽었으면 계획 금액·은행을 **추측으로 만들지 않고** works 전체를 싣지 않는다(summary 라우트가 키를 뺀다)
   if (meta.failed) throw new Error('탭 설정·리뷰비 구간표 조회 실패 — 은행·리뷰비를 모르는 채로 싣지 않는다');
 
+  /* ★ 계약(sales_id·contract_number) = 그 작업 탭의 활성 정산 연결(작업보드 「계약 매칭」 · 인트라넷에서 이은 계약)이 먼저, 없으면 작업오더 계약 칸 — tabLinks 와 같은 우선순위(결정 290 5번 · 539).
+       작업오더 칸만 읽으면 작업보드에서 손으로 이은 계약이 인트라넷 작업 목록에 안 보인다. 탭이 여럿이면 주 탭부터(탭 순서 그대로) 처음 연결이 있는 탭의 것.
+       연결 표를 못 읽으면 works 전체를 싣지 않는다(작업오더 칸으로 슬쩍 대신하지 않는다 — 어긋난 계약이 인트라넷 장부로 흘러간다). */
+  const linkOf = new Map();
+  if (sheetIds.length) {
+    const { rows } = await db.query(
+      `SELECT sheet_id, tab_name, sales_id, contract_number FROM trackb_settlement_links
+        WHERE deleted_at IS NULL AND sheet_id = ANY($1::text[]) AND tab_name = ANY($2::text[])
+        ORDER BY created_at`, [sheetIds, tabNames]);
+    for (const r of rows) if (String(r.sales_id || '').trim()) linkOf.set(_key(r.sheet_id, r.tab_name), r);
+  }
+
   // 마감 = 🏁(trackb_tab_finished) 또는 옛 ⬛(tab_configs.is_closed)
   const closedSet = new Set();
   if (sheetIds.length) {
@@ -351,6 +363,8 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
     /* ★ closed 는 **탭이 정확히 하나이고 그 탭이 마감일 때만** 참이다. 인트라넷은 한 탭의 나간 돈(review_payback_lines)으로 상계하므로,
          탭이 여러 개인 오더는 다른 탭의 나간 돈을 몰라 잘못 상계한다 → 자동 상계 대상이 되지 않게 closed:false + tab_count 를 보낸다. */
     const closed = tabs.length === 1 && closedSet.has(_key(tabs[0].sheet_id, tabs[0].tab_name));
+    const hit = tabs.map(t => linkOf.get(_key(t.sheet_id, t.tab_name))).find(Boolean);
+    const contractOf = hit || r;
     return {
       work_order_id: r.work_order_id,
       sheet_id: primary ? primary.sheet_id : null,
@@ -369,8 +383,8 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
       open_count: openCount,
       open_amount: openAmount,
       deleted: r.deleted === true,
-      sales_id: String(r.sales_id || '').trim() || null,
-      contract_number: String(r.contract_number || '').trim(),
+      sales_id: String(contractOf.sales_id || '').trim() || null,
+      contract_number: String(contractOf.contract_number || '').trim(),
     };
   });
 }
