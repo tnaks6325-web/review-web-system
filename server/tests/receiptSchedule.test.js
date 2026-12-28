@@ -22,6 +22,10 @@ const S = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const SERVER = path.join(__dirname, '..');
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-receipt-schedule-secret';
 process.env.ROOT_FOLDER_ID = process.env.ROOT_FOLDER_ID || 'root-folder-test';
+/* ★ 결정 538(모자란 건수 이어받기) — 이 시험은 **이어받기 없는 종전 일정**(485)의 회귀가드다: 실제 시계(D(-1) 등)에 묶여 있어, 이어받기가 켜진 채로 돌리면
+   시계가 2026-12-29 이후일 때 「마지막 일정일이 지남 = 일정 끝」 같은 종전 기대가 이어받기로 바뀐다(날짜가 CARRY_SINCE 이후가 되므로). 그래서 스위치를 꺼서
+   종전 동작을 고정한다(= RECEIPT_CARRY=0 이 「완전히 종전」이라는 약속의 시험). 기대값·검사는 하나도 바꾸지 않았다. 이어받기 켜진 동작은 receiptCarry.test.js 가 맡는다. */
+process.env.RECEIPT_CARRY = '0';
 
 const DAY = 86400000;
 const kstYmd = (ms) => new Date(ms + 9 * 3600000).toISOString().slice(0, 10);
