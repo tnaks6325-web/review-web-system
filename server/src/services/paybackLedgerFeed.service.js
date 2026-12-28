@@ -21,6 +21,7 @@ const pool = require('../db/pool');
 const { resolveReviewFee } = require('../utils/campaignFee');
 const { resolveWorkKind } = require('../utils/workKind');
 const { PAYMENT_COL_KEYWORDS } = require('./search.service');
+const { WORK_ORDER_TABS_SQL } = require('./workOrderTabs');
 
 const MAX_BATCHES_PER_CALL = 20;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -226,15 +227,7 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
   /* ★ 한 작업오더의 탭은 **여럿일 수 있다** — trackb_work_order_links 의 유일 색인은 탭당이지 오더당이 아니다(결정 452).
        그래서 연결된 탭을 **전부** 모은다. 순서 = 명시 Track B 링크(id 순) → 직접 연결(linked_tab_*) — tabLinks 와 같은 우선순위이고,
        맨 앞 탭이 화면에 보이는 주 탭(sheet_id·tab_name)이다. 같은 탭이 두 길로 잡히면 한 번만 센다. */
-  const { rows: tabRows } = await db.query(
-    `SELECT x.work_order_id, x.sheet_id, x.tab_name
-       FROM (SELECT l.work_order_id, l.sheet_id, l.tab_name, 0 AS pri, l.id AS ord FROM trackb_work_order_links l
-              WHERE l.work_order_id = ANY($1::text[]) AND l.deleted_at IS NULL
-             UNION ALL
-             SELECT w.id, NULLIF(w.linked_tab_sheet_id, ''), NULLIF(w.linked_tab_name, ''), 1, 0 FROM work_orders w
-              WHERE w.id = ANY($1::text[])) x
-      WHERE x.sheet_id IS NOT NULL AND x.tab_name IS NOT NULL
-      ORDER BY x.work_order_id, x.pri, x.ord`, [allWos.map(r => r.work_order_id)]);
+  const { rows: tabRows } = await db.query(WORK_ORDER_TABS_SQL, [allWos.map(r => r.work_order_id)]);   // 순서 단일 출처 = workOrderTabs.js (작업 기준 계약 잇기와 공유 · 결정 539)
   const tabsOf = new Map();
   for (const t of tabRows) {
     if (!tabsOf.has(t.work_order_id)) tabsOf.set(t.work_order_id, []);

@@ -17,6 +17,7 @@
  *   ⑥ 끊기는 현재 계약이 그 계약일 때만(409 not_current).
  */
 const { ensureSettlementLinkForWorkOrder, insertAutoSettlementLink } = require('./settlementAutoLink.service');
+const { WORK_ORDER_TABS_SQL } = require('./workOrderTabs');
 const { logger } = require('../utils/logger');
 
 const _s = v => String(v == null ? '' : v).trim();
@@ -76,12 +77,10 @@ async function _resolve(client, args) {
         ok = rows.length > 0;
       }
       if (!ok) throw new LinkStop(409, 'tab_mismatch', '이 작업오더에 이어진 작업보드가 아닙니다. 시트·탭을 다시 확인해 주세요.');
-    } else if (woHasTab) {
-      sheetId = woSheet; tabName = woTab;        // 탭을 안 알려 줬으면 작업오더의 직접 연결 탭
     } else {
-      // 직접 연결이 없으면 명시 Track B 링크의 첫 탭(피드의 「주 탭」과 같은 순서). 그것도 없으면 접수 전 — 탭 없음(pending)
-      const { rows } = await client.query(
-        `SELECT sheet_id, tab_name FROM trackb_work_order_links WHERE work_order_id = $1 AND deleted_at IS NULL ORDER BY id LIMIT 1`, [cur.id]);
+      // 탭을 안 알려 줬으면 이 작업의 「주 탭」 — 피드(paybackLedgerFeed.works)와 같은 순서(명시 Track B 링크 id 순 → 직접 연결)를 같은 SQL 로(workOrderTabs).
+      // 그것도 없으면 접수 전 — 탭 없음(pending). (직접 연결을 먼저 보면 명시 링크가 있는 작업에서 피드와 다른 탭에 계약이 붙는다 — 결정 539 리뷰)
+      const { rows } = await client.query(WORK_ORDER_TABS_SQL, [[cur.id]]);
       if (rows.length) { sheetId = _raw(rows[0].sheet_id); tabName = _raw(rows[0].tab_name); }
     }
   } else if (hasTab) {
@@ -99,9 +98,11 @@ async function _resolve(client, args) {
   const tab = (sheetId.trim() && tabName.trim()) ? { sheetId, tabName } : null;
   let link = null;
   if (tab) {
+    // ★ 읽은 연결 행을 **잠근다**(FOR UPDATE) — 작업보드 쪽 쓰기(trackB.linkSettlement)는 우리 advisory 잠금을 안 잡는다.
+    //   이 행을 잡고 있으면 그쪽의 「소프트삭제 → INSERT」 가 우리 커밋까지 기다리고, 우리가 허락받은(replaces) 계약이 아닌 것을 지우지 않는다.
     const { rows } = await client.query(
       `SELECT id, sales_id, quote_id, contract_number, linked_by FROM trackb_settlement_links
-        WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL LIMIT 1`, [tab.sheetId, tab.tabName]);
+        WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL LIMIT 1 FOR UPDATE`, [tab.sheetId, tab.tabName]);
     link = rows[0] || null;
   }
   // 현재 계약 = 작업보드 연결 > 작업오더 계약 칸(작업보드가 보여 주는 값과 같은 순서)
@@ -119,9 +120,11 @@ async function linkContractToWork(pool, args = {}) {
   const replaces = _s(args.replacesSalesId) === salesId ? '' : _s(args.replacesSalesId);
   const quoteId = _s(args.quoteId), contractNumber = _s(args.contractNumber), adv = args.advertiser || {};
   const client = await pool.connect();
+  let resolvedTab = null;
   try {
     await client.query('BEGIN');
     const { cur, tab, link, current } = await _resolve(client, args);
+    resolvedTab = tab;
 
     if (current && current !== salesId && current !== replaces) {
       throw new LinkStop(409, 'has_other_contract', `리뷰웹에서 이미 다른 계약(${_s(link && link.contract_number) || _s(cur && cur.contract_number) || '번호 없음'})이 붙은 작업입니다.`, { current_sales_id: current });
@@ -131,11 +134,13 @@ async function linkContractToWork(pool, args = {}) {
 
     let saved = null;
     if (cur) {
+      // ★ 견적·계약번호는 계약에 딸린 값이다 — 바꿔 잇기뿐 아니라 **저장된 sales_id 가 바뀌는 모든 경우**(작업보드 연결은 이미 B 인데 작업오더 칸은 옛 A 인 어긋남 정리 포함)
+      //   요청의 새 값으로 덮는다(옛 계약의 견적·번호가 새 계약 옆에 남지 않게). sales_id 가 그대로면 종전처럼 빈 칸만 채운다.
       const { rows } = await client.query(
         `UPDATE work_orders SET
            sales_id = $2,
-           quote_id = CASE WHEN $9::boolean OR COALESCE(quote_id,'') = '' THEN $3 ELSE quote_id END,
-           contract_number = CASE WHEN $9::boolean OR COALESCE(contract_number,'') = '' THEN $4 ELSE contract_number END,
+           quote_id = CASE WHEN $9::boolean OR COALESCE(sales_id,'') <> $2 OR COALESCE(quote_id,'') = '' THEN $3 ELSE quote_id END,
+           contract_number = CASE WHEN $9::boolean OR COALESCE(sales_id,'') <> $2 OR COALESCE(contract_number,'') = '' THEN $4 ELSE contract_number END,
            intranet_advertiser_id = CASE WHEN COALESCE(intranet_advertiser_id,'') = '' THEN $5 ELSE intranet_advertiser_id END,
            intranet_advertiser_name = CASE WHEN COALESCE(intranet_advertiser_name,'') = '' THEN $6 ELSE intranet_advertiser_name END,
            intranet_advertiser_contact = CASE WHEN COALESCE(intranet_advertiser_contact,'') = '' THEN $7 ELSE intranet_advertiser_contact END,
@@ -153,7 +158,18 @@ async function linkContractToWork(pool, args = {}) {
       if (replacing) {
         // 바꿔 잇기 — 호출부가 「지금 붙은 바로 그 계약」을 짚었다. 작업보드 [계약 매칭]과 같은 순서(소프트삭제 → INSERT)로, 누가 이었든 옮긴다.
         // (사람이 이은 연결도 옮긴다: 인트라넷에서 사람이 계약을 옮기겠다고 짚은 것이다. 짚은 계약이 다르면 위에서 이미 409.)
-        await client.query('UPDATE trackb_settlement_links SET deleted_at = NOW() WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL', [tab.sheetId, tab.tabName]);
+        // ★ 읽은 바로 그 연결(id + sales_id)일 때만 지운다 — 읽은 뒤 다른 계약으로 바뀌었으면 0행 → 아무것도 지우지 않고 409(허락받지 않은 계약을 지우지 않는다).
+        //   읽은 연결이 없으면(작업오더 칸에만 옛 계약) 지울 것이 없다 — 그 사이 다른 연결이 생겼다면 INSERT 가 유일 색인(uq_trackb_settle_link_active)에 막힌다(아래 23505 → 409).
+        if (link) {
+          const { rowCount } = await client.query(
+            `UPDATE trackb_settlement_links SET deleted_at = NOW() WHERE id = $1 AND COALESCE(sales_id,'') = $2 AND deleted_at IS NULL`,
+            [link.id, link.sales_id == null ? '' : String(link.sales_id)]);
+          if (rowCount !== 1) {
+            const { rows } = await client.query(
+              `SELECT sales_id FROM trackb_settlement_links WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL LIMIT 1`, [tab.sheetId, tab.tabName]);
+            throw new LinkStop(409, 'has_other_contract', '리뷰웹 작업보드의 계약이 그 사이 바뀌었습니다. 다시 확인해 주세요.', { current_sales_id: _s(rows[0] && rows[0].sales_id) || current });
+          }
+        }
         await insertAutoSettlementLink(client, { sheetId: tab.sheetId, tabName: tab.tabName, salesId, quoteId: useQuote, contractNumber: useNumber });
         settlement = 'linked';
       } else {
@@ -171,6 +187,17 @@ async function linkContractToWork(pool, args = {}) {
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     if (e instanceof LinkStop) return { status: e.status, body: { ok: false, code: e.code, error: e.message, ...e.extra } };
+    if (e && e.code === '23505') {
+      // 같은 탭에 다른 쪽(작업보드)이 그 사이 활성 연결을 만들었다 — 탭당 활성 1개 유일 색인이 막았다. 반쪽 성공 없이 전부 되돌리고 409.
+      let cs = '';
+      try {
+        if (resolvedTab) {
+          const { rows } = await client.query(`SELECT sales_id FROM trackb_settlement_links WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL LIMIT 1`, [resolvedTab.sheetId, resolvedTab.tabName]);
+          cs = _s(rows[0] && rows[0].sales_id);
+        }
+      } catch (_) { /* 최선 노력 */ }
+      return { status: 409, body: { ok: false, code: 'has_other_contract', error: '리뷰웹 작업보드의 계약이 그 사이 바뀌었습니다. 다시 확인해 주세요.', ...(cs ? { current_sales_id: cs } : {}) } };
+    }
     throw e;
   } finally {
     client.release();

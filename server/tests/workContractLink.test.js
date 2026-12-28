@@ -33,7 +33,7 @@ const unlinkHandler = post('/intake/work-contract-unlink');
 
 const BODY = { sheet_id: 'S1', tab_name: ' 작업A ', work_order_id: 'wo_1', sales_id: 'sale-A', quote_id: 'q-A', contract_number: 'C-A', intranet_advertiser_id: 'adv-1', intranet_advertiser_name: '가짜상사' };
 
-async function world(order = {}, { breakLinks = false, noOrder = false, tabConfig = true, extraLinks = [] } = {}) {
+async function world(order = {}, { breakLinks = false, noOrder = false, tabConfig = true, extraLinks = [], afterRead = null } = {}) {
   const db = new PGlite();
   await db.exec(fs.readFileSync(path.join(ROOT, 'migrations', '054_trackb_settlement.sql'), 'utf8'));
   await db.exec(fs.readFileSync(path.join(ROOT, 'migrations', '051_trackb_work_order_links.sql'), 'utf8'));
@@ -56,6 +56,8 @@ async function world(order = {}, { breakLinks = false, noOrder = false, tabConfi
     if (breakLinks && /INSERT INTO trackb_settlement_links/.test(sql)) throw new Error('연결 표 고장(시험)');   // 연결 쓰기만 고장 — 읽기는 정상(결정 489 의 fail-soft 구간)
     if (/^\s*(CREATE|ALTER)\s/i.test(String(sql))) return { rows: [], rowCount: 0 };   // 서버 시작 때의 표 만들기는 이 시험의 대상이 아니다
     const r = await db.query(sql, params || []);
+    // 동시 쓰기 흉내 — 서비스가 정산 연결을 처음 읽은 **직후** 다른 쪽(작업보드)이 끼어든 것처럼 한 번만 실행한다(PGlite 는 연결이 하나라 진짜 동시성은 못 만든다)
+    if (afterRead && /SELECT id, sales_id, quote_id, contract_number, linked_by FROM trackb_settlement_links/.test(String(sql))) { const f = afterRead; afterRead = null; await f(db); }
     return { rows: r.rows, rowCount: r.affectedRows ?? r.rows.length };
   };
   pool.query = q;
@@ -286,6 +288,68 @@ async function t(name, fn) {
     const seg = OR.slice(OR.indexOf('작업 기준 계약 잇기·끊기(결정 539)'), OR.indexOf('양방향 수정 기준(결정 275 · 3단계)'));
     assert.ok(seg.length > 200 && !/trackb_settlement_links/.test(seg) && /workContractLink\.service/.test(seg));
     assert.ok(/_intakeKeyMatches\(req\.headers\['x-intake-key'\]/.test(seg), '키는 헤더만');
+  });
+
+  // ═══ §8 동시성·어긋남 정리·주 탭 (결정 539 리뷰 3건) ═══
+  await t('§8 [P1] 읽은 연결 A 를 지우기 전에 다시 확인 — 그 사이 작업보드가 계약 C 로 바꿨으면 C 를 지우지 않고 409(허락받은 건 A 뿐)', async () => {
+    const w = await world({}, { afterRead: async db => {
+      await db.query(`UPDATE trackb_settlement_links SET deleted_at = NOW() WHERE sheet_id='S1' AND tab_name=' 작업A ' AND deleted_at IS NULL`);
+      await db.query(`INSERT INTO trackb_settlement_links (sheet_id,tab_name,sales_id,quote_id,contract_number,linked_by) VALUES ('S1',' 작업A ','sale-C','q-C','C-C','작업보드')`);
+    } });
+    await humanLink(w, 'sale-OLD');
+    const res = await w.call({ ...BODY, replaces_sales_id: 'sale-OLD' });
+    assert.strictEqual(res.statusCode, 409, JSON.stringify(res.body)); assert.strictEqual(res.body.code, 'has_other_contract'); assert.strictEqual(res.body.current_sales_id, 'sale-C');
+    assert.strictEqual((await w.order()).sales_id, '', '작업오더 칸도 안 바뀐다');
+    assert.ok(!(await w.links()).some(l => l.sales_id === 'sale-A'), '허락받지 않은 상태에서 새 계약(B)을 심지 않는다');
+  });
+  await t('§8 [P1] 읽은 연결이 없고 작업오더 칸만 옛 계약일 때 그 사이 다른 연결이 생겼으면 유일 색인이 막고 409 — 전부 되돌린다(500 으로 새지 않는다)', async () => {
+    const w = await world({ sales_id: 'sale-OLD', contract_number: 'C-OLD' }, { afterRead: async db => {
+      await db.query(`INSERT INTO trackb_settlement_links (sheet_id,tab_name,sales_id,quote_id,contract_number,linked_by) VALUES ('S1',' 작업A ','sale-C','q-C','C-C','작업보드')`);
+    } });
+    const res = await w.call({ ...BODY, replaces_sales_id: 'sale-OLD' });
+    assert.strictEqual(res.statusCode, 409, JSON.stringify(res.body)); assert.strictEqual(res.body.code, 'has_other_contract');
+    assert.strictEqual((await w.order()).sales_id, 'sale-OLD');
+  });
+  await t('§8 [P2] 작업보드 연결은 이미 B 인데 작업오더 칸이 옛 A 로 남은 어긋남 — B 를 요청하면 견적·계약번호도 B 값으로(A 의 값이 남지 않는다)', async () => {
+    const w = await world({ sales_id: 'sale-OLD', quote_id: 'q-OLD', contract_number: 'C-OLD' });
+    await w.db.query(`INSERT INTO trackb_settlement_links (sheet_id,tab_name,sales_id,quote_id,contract_number,linked_by) VALUES ('S1',' 작업A ','sale-A','q-A','C-A','사람')`);
+    const res = await w.call();   // replaces 없음 — 현재 계약(연결)이 이미 B
+    assert.strictEqual(res.statusCode, 200, JSON.stringify(res.body));
+    const o = await w.order(); assert.deepStrictEqual([o.sales_id, o.quote_id, o.contract_number], ['sale-A', 'q-A', 'C-A']);
+    assert.deepStrictEqual((await w.links()).map(l => [l.sales_id, l.quote_id, l.contract_number]), [['sale-A', 'q-A', 'C-A']]);
+    // 요청에 견적·번호가 없으면 옛 계약의 값을 남기지 않고 비운다
+    const w2 = await world({ sales_id: 'sale-OLD', quote_id: 'q-OLD', contract_number: 'C-OLD' });
+    await w2.db.query(`INSERT INTO trackb_settlement_links (sheet_id,tab_name,sales_id,linked_by) VALUES ('S1',' 작업A ','sale-A','사람')`);
+    await w2.call({ ...BODY, quote_id: '', contract_number: '' });
+    const o2 = await w2.order(); assert.deepStrictEqual([o2.sales_id, o2.quote_id, o2.contract_number], ['sale-A', '', '']);
+  });
+  await t('§8 [P2] 작업오더 칸 계약이 그대로(같은 계약)면 종전처럼 값이 있는 칸은 덮지 않고 빈 칸만 채운다', async () => {
+    const w = await world({ sales_id: 'sale-A', quote_id: 'q-KEEP', contract_number: '' });
+    const res = await w.call({ ...BODY, quote_id: 'q-NEW', contract_number: 'C-A' });
+    assert.strictEqual(res.statusCode, 200); const o = await w.order(); assert.deepStrictEqual([o.quote_id, o.contract_number], ['q-KEEP', 'C-A']);
+  });
+  await t('§8 [P3] 작업오더 id 만 보내면 피드와 같은 주 탭 — 명시 Track B 링크(id 순)가 직접 연결보다 먼저', async () => {
+    const w = await world({}, { extraLinks: [`INSERT INTO trackb_work_order_links (sheet_id,tab_name,work_order_id) VALUES ('S2','탭만','wo_1')`] });
+    const res = await w.call({ sales_id: 'sale-A', work_order_id: 'wo_1', quote_id: 'q-A', contract_number: 'C-A' });
+    assert.strictEqual(res.statusCode, 200, JSON.stringify(res.body));
+    assert.deepStrictEqual((await w.links()).map(l => [l.sheet_id, l.tab_name, l.sales_id]), [['S2', '탭만', 'sale-A']], '피드의 주 탭(명시 링크) 에 붙고 직접 연결 탭(S1)에는 붙지 않는다');
+    // 피드(works)가 그 작업의 주 탭으로 고르는 것과 같은 탭인지 — 같은 SQL 한 문장을 같이 쓴다
+    const { WORK_ORDER_TABS_SQL } = require(path.join(ROOT, 'src/services/workOrderTabs.js'));
+    const prim = (await w.db.query(WORK_ORDER_TABS_SQL, [['wo_1']])).rows[0];
+    assert.deepStrictEqual([prim.sheet_id, prim.tab_name], ['S2', '탭만']);
+  });
+  await t('§8 [P3] 직접 연결만 있으면 그 탭 · 둘 다 같은 탭이어도 한 번만', async () => {
+    const w = await world(), res = await w.call({ sales_id: 'sale-A', work_order_id: 'wo_1' });
+    assert.strictEqual(res.statusCode, 200); assert.deepStrictEqual((await w.links()).map(l => [l.sheet_id, l.tab_name]), [['S1', ' 작업A ']]);
+  });
+
+  await t('§8 정적 — 연결 읽기는 FOR UPDATE · 바꿔 잇기 소프트삭제는 읽은 id+sales_id 조건 · 주 탭 SQL 은 피드와 한 문장을 공유', () => {
+    assert.ok(/trackb_settlement_links[\s\S]{0,160}LIMIT 1 FOR UPDATE/.test(SVC), '읽은 연결 행을 잠근다');
+    assert.ok(/UPDATE trackb_settlement_links SET deleted_at = NOW\(\) WHERE id = \$1 AND COALESCE\(sales_id,''\) = \$2 AND deleted_at IS NULL/.test(SVC), '읽은 바로 그 연결만 지운다');
+    assert.ok(!/UPDATE trackb_settlement_links SET deleted_at = NOW\(\) WHERE sheet_id/.test(SVC), '탭 전체 소프트삭제(허락 안 받은 계약까지 지움)로 되돌리지 않는다');
+    const FEED = fs.readFileSync(path.join(ROOT, 'src/services/paybackLedgerFeed.service.js'), 'utf8');
+    assert.ok(/WORK_ORDER_TABS_SQL/.test(FEED) && /WORK_ORDER_TABS_SQL/.test(SVC), '피드와 작업 기준 계약 잇기가 같은 주 탭 SQL 을 쓴다');
+    assert.ok(!/ORDER BY x\.work_order_id, x\.pri/.test(FEED) && !/ORDER BY x\.work_order_id, x\.pri/.test(SVC), '순서 SQL 사본 금지(workOrderTabs.js 한 곳)');
   });
 
   console.log(`\n${pass} pass / ${fail} fail`);
