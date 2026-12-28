@@ -966,6 +966,27 @@ function _willResume(row, counts, st, resume, schedule) {
   return true;
 }
 
+/**
+ * 「오늘 마감」 선택지가 다시 열리는 날('YYYY-MM-DD') 또는 null — **표시 전용**(참여 관문·선택지 상태는 그대로).
+ * ★ 선택지 몫만 차면 공고는 open 이라 reopensAt 이 없다 — 날짜·휴무 규칙은 nextOpenAt·_willResume 그대로(새 판정 0).
+ * ★ 모르면 날짜를 말하지 않는다: 보관 · Q&A·예약·영수증(다음 날이 달력 그대로가 아니다) · 시작 전 · 계산 실패.
+ */
+function _optionReopensOn(row, counts, now, schedule) {
+  try {
+    if (isArchivedCampaign(row)) return null;
+    if (counts && ['qnaToday', 'bookingFree', 'receiptFree'].some(k => typeof counts[k] === 'number')) return null;
+    const st = computeCampaignState(row, counts || {
+      activeHolds: 0, todayActiveHolds: 0, submittedAll: 0, todaySubmitted: 0, submittedBeforeToday: 0,
+    }, now, schedule);
+    if (st.startDate && kstDateStr(now) < st.startDate) return null;
+    const next = nextOpenAt(row, counts, now, schedule);
+    return _willResume(row, counts, st, next, schedule) ? next.date : null;
+  } catch (e) {
+    logger.warn('[campaign] 선택지 다시 여는 날 계산 실패(무시): ' + e.message);
+    return null;
+  }
+}
+
 /** ★ 결정 522 — 공개 응답의 블로그 가이드 보기. 블로그 공고에 읽을 수 있는 가이드가 있을 때만 `blog_guide_view` 키가 생긴다(없으면 종전 응답과 같다). */
 function _blogGuidePublic(row) {
   try {
@@ -1979,6 +2000,8 @@ async function getCampaignDetail(req, res, next) {
       if (liveOptions(opts).length) {
         view.options = opts.map(_publicOptionView);
         _applySequentialDisplay(view, opts);   // ★ 결정 214
+        // ★ 늘 싣는다(날짜 없으면 null) — 화면은 「키 없음」을 옛 서버로 읽는다.
+        view.optionReopensOn = _optionReopensOn(row, detailCounts, now, schedMap && scheduleFor(schedMap, row));
       }
       // ★ 결정 289 ③-나: 개수별 남은 자리(금액 없이 — 결정 041). 보기 전용 — 실패해도 공고는 연다
       //   (참여 때 서버가 같은 잠금 안에서 다시 판정하고, 개수가 필요하면 그 응답으로 개수 창을 띄운다).
