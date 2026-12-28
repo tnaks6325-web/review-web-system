@@ -21,7 +21,7 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
 ```
 
 - `advertiser_id`: 필수. 36자 · `[0-9A-Fa-f-]` · 하이픈 4개. 아니면 `400 {ok:false, code:'bad_advertiser_id'}`.
-- **받는 인자는 `advertiser_id` 하나뿐이다.** 그 밖의 이름(예: `advertiser_ids` · `sales_ids` · `review_order_ids` · `detail` · `all` · `biz` · `since_days` · 목록에 없는 어떤 이름이든)이 하나라도 오면 `400 {ok:false, code:'unsupported_param'}` — 조용히 무시하지 않는다(부르는 쪽이 「먹혔다」고 오해하지 않게). 인증이 먼저다. 광고주 번호는 대소문자를 가리지 않고 찾는다(응답의 번호는 요청한 그대로).
+- **받는 인자는 `advertiser_id` 하나뿐이다.** 그 밖의 이름(예: `advertiser_ids` · `sales_ids` · `review_order_ids` · `detail` · `all` · `biz` · `since_days` · 목록에 없는 어떤 이름이든)이 하나라도 오면 `400 {ok:false, code:'unsupported_param'}` — 조용히 무시하지 않는다(부르는 쪽이 「먹혔다」고 오해하지 않게). 인증이 먼저다. 요청의 대소문자는 가리지 않는다(소문자로 바꿔 찾는다) · 저장된 번호가 소문자가 아니면 찾지 못한다(응답의 번호는 요청한 그대로).
 - 열쇠 없음 · 틀림 → `401`(기존 응답 모양 그대로). 서버에 열쇠 설정이 비어 있음 → `503 {ok:false, code:'not_configured'}`(설정 누락과 틀린 열쇠를 가른다 — 기존 `_paybackLedgerAuth` 가 503 을 내는 것과 같은 뜻).
 - 응답 머리말 `Cache-Control: no-store`.
 
@@ -33,7 +33,7 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
   "generated_at": "2026-12-28T07:10:12.000Z",   // 서버가 계산한 시각(ISO · UTC)
   "today_kst": "2026-12-28",                    // 「오늘 이후」 판정에 쓴 날짜(KST)
   "advertiser_id": "<요청한 번호 그대로>",
-  "found": true,                                // 이 번호의 살아 있는 작업오더가 1건 이상
+  "found": true,                                // 작업표를 지우지 않은 살아 있는 작업오더가 1건 이상(없으면 false)
   "works": {                                    // 작업오더 단위 건수. 못 세면 null + skipped 에 "works"
     "total": 6,                                 // = waiting_accept + returned + running + setup + finished
     "in_progress": 4,                           // = waiting_accept + running + setup   (화면의 「진행 중 N건」)
@@ -57,7 +57,7 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
 }
 ```
 
-- `found:false` 이면 `works:null · progress:null · events:[] · reports:[]` (오류가 아니다 — 리뷰웹에 이 광고주의 작업이 없다는 뜻).
+- `found:false` 이면 `works:null · progress:null · events:[] · reports:[]` (오류가 아니다 — 리뷰웹에 이 광고주의 작업이 없다는 뜻). 작업표를 지운 오더만 남은 광고주도 같은 모양이다(어느 상자에도 세지 않는 오더만으로 「있다」고 하지 않는다).
 - 날짜는 전부 `YYYY-MM-DD`(KST). 시각은 `generated_at` 하나뿐.
 - 응답에 없는 것(뒤 판으로 미룸): 작업 줄 목록 · 작업명, 바로 열기 재료(`go`), 종료 예상일(`end_forecast`), 모집 마감(`recruit_deadline`), 계약 번호별 상자, 전체 「연결 안 됨」 수, 브랜드 링크.
 
@@ -65,7 +65,7 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
 
 ### 5-1. 대상 작업오더와 그 작업표
 
-- 대상: `work_orders` 중 `deleted_at IS NULL` 이고 `intranet_advertiser_id = $1`. 연결 작업표가 지워진 오더(`tab_deleted_at IS NOT NULL`)는 어느 상자에도 세지 않는다(그 칸의 뜻을 마이그레이션 · 코드에서 확인하고, 다르면 보고).
+- 대상: `work_orders` 중 `deleted_at IS NULL` 이고 `intranet_advertiser_id = $1`(요청 번호를 소문자로 바꾼 한 가지 모양 · 캐시 열쇠도 같은 모양). 연결 작업표가 지워진 오더(`tab_deleted_at IS NOT NULL`)는 어느 상자에도 세지 않는다(그 칸의 뜻을 마이그레이션 · 코드에서 확인하고, 다르면 보고).
 - 오더의 작업표(탭): **`trackb_work_order_links`(살아 있는 줄) ∪ `work_orders.linked_tab_sheet_id/linked_tab_name`** — `works()` 와 같은 우선순위 · 같은 중복 제거.
   ★ 운영 숫자(12-28, 건수만): 접수된 오더 287건 가운데 연결 표로 이어진 것은 **4건**, 직접 연결 칸으로 이어진 것이 **275건**이다. 연결 표만 보면 거의 전부 「작업표 없음」으로 잘못 센다(계획 담당이 실제로 한 번 틀렸다). 시험 자료에 **두 길 모두** 넣는다.
   운영에서는 오더 1건 = 작업표 1개이고(여러 작업표 0건), 한 작업표를 두 오더가 가리키는 경우도 0건이다. 그래도 코드는 여러 개를 견뎌야 한다(전부 끝나야 끝남).
@@ -95,7 +95,7 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
   읽는 칸은 `active` · `created_at` · `last_used_at` 뿐. **`token` 은 SELECT 하지 않는다.** 업체가 여럿이면 줄도 여럿(최대 5, `seen_at` 최신 먼저).
   - `status`: `active` → `"active"`, 아니면 `"inactive"`. `issued_at` = `created_at` 의 KST 날짜. `seen_at` = `last_used_at` 의 KST 날짜(없으면 `null`).
   - **`shared`(보강 1 · 12-28 16:30)**: 그 업체가 가진 작업표(같은 소유 규칙)에 **요청한 번호가 아닌 다른 인트라넷 광고주 번호**의 살아 있는 작업오더(연결 표 ∪ 직접 연결 칸)가 하나라도 이어져 있으면 `true`, 없으면 `false`, 판정 조회가 실패하면 `null`(+ `skipped` 에 `"advertiser_link_shared"`). 전용 링크는 **업체 단위**라서, `true` 일 때 `seen_at` 은 「이 광고주가 열어 본 날」이 아니라 「여럿이 함께 쓰는 계정이 열어 본 날」이다 — 받는 쪽(인트라넷)이 그렇게 적는다. 다른 광고주의 번호 · 수는 응답에 싣지 않는다(참 · 거짓만).
-  - ★ 운영 숫자(12-28): 작업오더가 있는 광고주 번호 44곳이 이 길로 전용 링크에 닿는다(광고주 번호당 업체는 정확히 1곳). 처음에 작업표 설정 줄(`tab_configs`)의 탭 번호로 어림했을 때는 41곳이었고, 통로와 **같은 소유 규칙**(시트 탭 목록 `raw_sheet_tabs` 기준 · 탭 지정이 시트 전체보다 먼저)으로 다시 세니 44곳 전부다(작업표 180개 · 업체 32곳). 그 어림에서 41쌍 가운데 **10쌍은 업체 칸의 인트라넷 번호가 작업오더의 광고주 번호와 다르다.** 다시 세어 보니 소유 업체는 32곳이고 **그중 1곳에 광고주 번호 10개가 함께 걸려 있다** — 다른 10쌍 가운데 9쌍이 이 업체이고, 1쌍만 따로 다르다. 그래서 (1) 업체 칸(`advertisers.intranet_advertiser_id`)으로 잇지 않는다 — 업체 칸은 번호 하나만 담을 수 있어 나머지 9곳이 빠지고, 「이름으로 맞추지 않는다」는 현황판 규칙에도 걸린다. (2) 위 `shared` 를 싣는다 — 안 실으면 그 10곳 모두에 같은 「열어 본 날」이 그 광고주의 것처럼 보인다(최근 7일에 링크를 연 것은 업체 14곳인데 광고주 번호로 세면 23곳으로 부푼다).
+  - ★ 운영 숫자(12-28 16:50 · 통로와 같은 소유 규칙 · 시트 탭 목록 `raw_sheet_tabs` 기준 · 탭 지정이 시트 전체보다 먼저): 작업오더가 있는 광고주 번호 **44곳 전부**가 이 길로 소유 업체에 닿는다(작업표 180개 · 업체 32곳 · 광고주 번호당 업체는 정확히 1곳). **한 업체에 광고주 번호 13개가 함께 걸려 있다.** 그래서 (1) 업체 칸(`advertisers.intranet_advertiser_id`)으로 잇지 않는다 — 업체 칸은 번호 하나만 담을 수 있어 나머지가 빠지고, 「이름으로 맞추지 않는다」는 현황판 규칙에도 걸린다. (2) 위 `shared` 를 싣는다 — 안 실으면 여러 광고주에 같은 「열어 본 날」이 그 광고주의 것처럼 보인다.
 - `deploy_notify`: `trackb_deploy_notify_sends` 중 `kind = 'auto'` · `state = 'accepted'` 이고 **대상 오더의 작업표**(`sheet_id` + `tab_name`)에 해당하는 줄. `date` = 가장 최근 `day`, `count` = 최근 30일(KST) 안의 건수. 최근 90일 안에 없으면 줄을 만들지 않는다. `phone_masked` · `work_title` · `message_id` 는 SELECT 하지 않는다.
 
 ### 5-4. `events` — 오늘(KST) 이후 날짜만
@@ -103,26 +103,37 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
 | `kind` | 날짜 | 대상 | 비고 |
 |---|---|---|---|
 | `start` | 오더에 짝지어진 **살아 있는 공고**의 `recruit_campaigns.start_date`(있으면 `basis:"campaign"`), 없으면 `work_orders.start_date`(`basis:"order_hope"`) | `waiting_accept` · `running` · `setup` 오더 | 짝짓기는 기존 규칙(`liveCampaignForWorkOrders` 계열, 결정 246)을 호출한다. 희망일을 실제 시작일처럼 보이지 않게 `basis` 를 반드시 싣는다(결정 279) |
-| `review_due` | `receipt_pool.review_deadline`(오더는 `work_order_id` 로 바로 이어진다) · `booking_slots.review_deadline` | 끝나지 않은 오더 | **아직 리뷰가 올라오지 않은 줄만.** ★ 운영 숫자(12-28): 마감일이 오늘 이후인 영수증 줄 25건이 전부 `status='open'` 인데 그중 22건은 `reviewed_at` 이 이미 차 있다 — `status` 만 보면 8배로 부풀린다. 「아직 안 낸 줄」의 판정을 작업보드 · 알림이 쓰는 기존 코드에서 찾아 그대로 쓴다(찾은 자리를 보고에 적는다) |
+| `review_due` | `receipt_pool.review_deadline`(오더는 `work_order_id` 로 바로 이어진다) · `booking_slots.review_deadline` | 끝나지 않은 오더 | **아직 리뷰가 올라오지 않은 줄만 — 판단은 알림(`reviewReminder`)과 리뷰어 「써야 하는 작업」이 쓰는 기존 판정을 불러서 쓴다**: 그 자리의 색인 줄(`review_index` · 같은 시트·탭 · 줄 번호 = 자리 번호)이 `is_submitted = FALSE AND reviewObligation.unfulfilledSql`(= `canRemind`)이고 `review_closed_targets`(미작성 종결)에 없을 것. 마감일은 알림이 읽는 것과 같은 칸(같은 시트·탭·줄 번호 · 취소 아님 · `review_deadline`). `reviewed_at` · 신청 상태를 따로 조합하지 않는다. **색인에 줄이 잡힌 뒤부터 센다** — 색인 줄이 없는 자리는 세지 않는다(알림도 보내지 않는 줄). ★ 운영 대조(12-28 17:20 · 건수만): 영수증 줄 88건에서 옛 조합과 이 판정이 고른 줄이 같다(5건 · 마감일이 오늘 이후는 2건 · 갈리는 줄 0). |
 | `slot` | `qna_slots.slot_date` · `booking_slots.slot_date` 중 `status = 'open'` | 끝나지 않은 오더 | 지금 운영에는 오늘 이후 줄이 0건이다. 표 ↔ 오더를 잇는 칸을 마이그레이션에서 확인한다 |
 
 - 같은 `(date, kind, basis)` 는 한 줄로 합치고 `count` 에 건수(`start` 는 오더 수, 나머지는 줄 수). 정렬은 날짜 오름차순 → `start` · `slot` · `review_due` 순. 6개째부터 자르고 `truncated.events = true`.
 - 날짜가 없으면 줄을 만들지 않는다. 「오늘」은 저장소의 KST 날짜 함수 하나(`kstTodayStr` 계열)로만 정한다 — UTC 로 자르지 않는다.
 
 ## 6. 부하 · 캐시
-- 요청 한 번 = 작은 SELECT 여러 개 + `tabStatsMap`(이미 30초 캐시가 있다). 구글·바깥 호출 0.
+- 요청 한 번 = 작은 SELECT 여러 개 + `tabStatsMap`(이미 30초 캐시가 있다) + 작업표마다 `openRequestCounts` 한 번씩(**차례로** — 동시에 묻지 않는다). 구글·바깥 호출 0.
+- 갈래가 실패하면 서버 로그에 `[hubSummary] 갈래 실패 <갈래>: …` 한 줄(응답은 그대로).
 - 프로세스 안 캐시 30초, 키 = 광고주 번호(소문자) · 상한 500개(넘으면 오래된 것부터 버림) · 일부 갈래가 실패한 응답은 캐시하지 않는다.
 
 ## 7. 구현이 정한 것 (명세가 열어 둔 곳)
 - 「오늘 이후」는 오늘을 **포함**한다. 오늘 = `kstTodayStr`(KST) 하나.
 - `start`: 짝지어진 살아 있는 공고가 있으면 그 공고의 시작일(`basis:"campaign"`) — 공고가 있는데 시작일이 비어 있으면 줄이 없다. 공고가 없을 때만 오더 희망일(`basis:"order_hope"`).
-- `review_due`: 취소 아님 · 마감일 ≥ 오늘 · 줄 번호 있음 · 쥔 신청이 살아 있음(`applied`·`submitted`) · (영수증) `reviewed_at` 비어 있음 · 미작성 종결 아님 · 작업표 그 줄이 제출 완료 아님. 영수증 줄 + 예약 자리를 날짜별로 센다.
+- `review_due`: 취소 아님 · 마감일 ≥ 오늘 · 줄 번호 있음 · 색인 줄이 기존 판정(`is_submitted = FALSE AND unfulfilledSql`)을 통과 · 미작성 종결 아님. 영수증 줄 + 예약 자리를 날짜별로 센다(위 5-4).
 - `slot`: `status='open'` 이고 `slot_date` ≥ 오늘 인 Q&A 자리 + 예약 자리.
 - `finish_candidate` · `progress` 는 작업표 숫자를 모르면 둘 다 `null`(`skipped` 에 `"progress"`).
 - `reports` 가 5줄을 넘으면 알림톡 줄을 남기고 링크 줄부터 자른다(`truncated.reports = true`).
-- 응답의 `advertiser_id` 는 요청한 그대로. 찾을 때는 대소문자를 가리지 않는다.
+- 응답의 `advertiser_id` 는 요청한 그대로. 찾을 때는 요청을 소문자로 바꿔 한 가지 모양으로만 찾는다(저장된 번호가 소문자가 아니면 찾지 못한다).
 - 받지 않는 인자는 목록에 없는 이름까지 전부 400 `unsupported_param`(인증이 먼저) — 계획 담당 확인(12-28).
 - `review_due` · `slot` 은 돌려보냄 오더도 포함한다. 열린 자리는 신청이 쥐고 있어도 센다. 쥔 신청이 살아 있다 = 상태 `applied` · `submitted`(운영 낱말 분포 확인).
 - `shared` 판정은 소유 규칙을 정방향(업체 → 작업표)으로 써서 한 번의 조회로 한다 — 번호가 빈 오더 · 지워진 오더는 세지 않고, 다른 광고주의 번호 · 개수는 읽지도 싣지도 않는다.
 - 접속 기록에 광고주 번호가 주소 그대로 남는다 — 개인정보 · 열쇠가 아니라 그대로 둔다(기존 피드도 같은 방식).
 
+## 8. 부르는 쪽이 지킬 것
+- **광고주 한 곳을 열 때 그 광고주 하나만** 부른다. 목록 화면에서 여러 광고주를 한꺼번에(반복 호출) 부르지 않는다.
+- 이 통로는 인트라넷이 쓰는 **주문 접수 호출과 같은 요청 제한 통(주소당 분당 120번)** 을 쓴다 — 많이 부르면 접수 쪽 몫을 갉아먹는다.
+- 같은 번호는 **30초 동안 같은 답**이 나온다(서버 캐시). 그 안에 다시 불러도 새 값을 기대하지 않는다. 일부 갈래가 실패한 응답은 캐시되지 않는다.
+
+## 9. 알려진 한계
+- **이름이 바뀐 작업표**: 오더에는 옛 이름 · 시트 목록에는 새 이름이면 소유 업체를 못 찾아 `advertiser_link` 줄이 없다(`skipped` 도 아니다). 운영: 작업표 180개 전부 시트 목록에 이름이 있다.
+- **색인에 아직 줄이 없는 자리**는 `review_due` 에 안 센다(알림도 보내지 않는 줄).
+- **저장된 번호가 소문자가 아니면** 찾지 못한다(운영 187건 전부 소문자 · 36자).
+- **번호가 없는 작업표**(작업표 설정 줄이 없는 작업표)는 `progress` 합에 더하지 않고 `unknown_tabs` 로만 드러난다.

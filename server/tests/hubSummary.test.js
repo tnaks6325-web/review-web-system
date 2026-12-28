@@ -435,6 +435,8 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
   await eqCase('참여 줄이 지워짐(deleted_at)', { after: tab => db.query(`UPDATE campaign_participants SET deleted_at=NOW() WHERE sheet_id=$1 AND tab_name=$2`, [SQ, tab]) });
   await eqCase('index_master_archive 에 있는 탭', { after: tab => db.query(`INSERT INTO index_master_archive (sheet_id, tab_name) VALUES ($1,$2)`, [SQ, tab]) });
   await eqCase('미작성 종결(review_closed_targets)', { after: tab => closeTarget(SQ, tab, 1) });
+  // 종결 표시(review_closed_targets)만 있고 참여 장부는 아직 pending 인 경우 — 기존 판정(canRemind)은 참이지만 알림은 「미작성 종결」로 빼므로 통로도 뺀다(이 제외 조건이 빠지면 여기서 드러난다)
+  await eqCase('미작성 종결 표시만 있고 장부는 아직 pending', { after: async tab => { await closeTarget(SQ, tab, 1); await ledger('pending')(tab); } });
   await eqCase('색인 줄이 없다', { noIndex: true });
   await eqCase('취소된 영수증', { spotStatus: 'cancelled' });
   await eqCase('줄 번호(seq)가 없다', { noSeq: true });
@@ -461,7 +463,7 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
     assert.strictEqual(by('평범한 미제출 줄'), true);
     assert.strictEqual(by('예약 자리 · 평범한 미제출'), true);
     for (const n of ['색인 줄이 이미 제출됨', '참여 장부 fulfilled', '참여 장부 closed_no_review', '참여 장부 unknown', '🏁 마감(이름)', '🏁 마감(탭 이름이 바뀐 뒤 — gid 로만 만난다)',
-      '⬛ 작업표 설정 마감(is_closed)', '보관된 회차', '참여 줄이 꺼짐(active=false)', '참여 줄이 지워짐(deleted_at)', 'index_master_archive 에 있는 탭', '미작성 종결(review_closed_targets)',
+      '⬛ 작업표 설정 마감(is_closed)', '보관된 회차', '참여 줄이 꺼짐(active=false)', '참여 줄이 지워짐(deleted_at)', 'index_master_archive 에 있는 탭', '미작성 종결(review_closed_targets)', '미작성 종결 표시만 있고 장부는 아직 pending',
       '색인 줄이 없다', '취소된 영수증', '줄 번호(seq)가 없다', '예약 자리 · 제출 완료', '예약 자리 · 취소된 자리', '예약 자리 · 미작성 종결']) assert.strictEqual(by(n), false, n);
   });
   await ta('T7 review_due 마감일 동등 — 통로가 센 날짜 = 알림이 읽는 deadline_ymd(reminderPlanLateralSql) · 영수증 탭 · 예약 탭 각각', async () => {
