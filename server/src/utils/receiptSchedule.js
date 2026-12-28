@@ -8,17 +8,23 @@
  * 의미(사용자 확정):
  *   Q1 건수 = 그날 참여 한도. 일정에 없는 날은 참여를 받지 않고, 차면 그날은 「금일 완료」(일반 리뷰 일건수와 같은 뜻).
  *   Q2 일정 우선 — 합계와 영수증 장수는 독립(영수증이 떨어지면 일정이 남아도 막힘 — 종전 receipt_out).
- *   Q3 못 채운 건수는 이월 없음 + 담당자에게 미달 알림.
+ *   Q3 못 채운 건수는 담당자에게 미달 알림 + (결정 538 · 사용자 확정 2026-12-28 — 종전 Q3 의 「이월하지 않는다」를 갱신) 마지막 일정일 다음 날부터 매일 자동으로 이어받는다(`carryPlan`).
  *   Q5 접수 뒤 수정: 내일 이후 자유 · 오늘은 이미 참여한 수 이상으로만(늘리기·오늘 새로 추가는 허용) · 지난 날 고정.
  *   Q7 오늘부터 · 주말·공휴일 제한 없음 · 건수 1~999.
  * ★ 이 파일은 일정의 **모양 검증 · 변경 판정 · 날짜 계산** 단일 출처다 — 상태 엔진·수정 입구·공유 상태 응답·알림이 모두 이것을 부른다(사본 금지).
  * ★ 「오늘」은 호출부가 서버 한국시간으로 넘긴다(이 파일은 시계를 읽지 않는다).
+ * ★ 이어받기(결정 538): 모자란 건수는 **저장하지 않고 매번 계산**한다 — 오더 계약의 `receipt.schedule` 은 절대 고쳐 쓰지 않는다(마이그레이션 0).
+ *   상태 엔진(campaignState)·공유 응답(receiptPool.scheduleSnapshotForWorkOrder)·미달 알림 문구가 모두 `carryPlan` 한 곳을 부른다(사본 금지).
  */
 'use strict';
 
 const SCHEDULE_MIN_COUNT = 1;
 const SCHEDULE_MAX_COUNT = 999;
 const SCHEDULE_MAX_DAYS = 1000;   // 안전 상한(큰 오타로 서버가 멈추지 않게) — 사용자가 정한 값이 아니다(보고)
+/** 결정 538 — 이 날짜 **앞**의 일정일에 못 채운 건수는 이어받지 않는다(직원이 이미 손으로 더했다 · 사용자 확정 2026-12-28). 시험이 과거로 돌릴 수 있게 exports 의 값을 읽는다. */
+const CARRY_SINCE = '2026-12-28';
+/** 결정 538 — 오늘부터 앞으로 미리 세는 이어받는 날 수의 안전 상한(무한 반복 방지 · 지난 날은 세지 않는다 — 모집 마감이 아니다). 건수가 최대 999 · 하루 최소 1건이라 현실에서는 닿지 않는다 — 사용자가 정한 값이 아니다(보고). */
+const CARRY_MAX_DAYS = 400;
 const _DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** 'YYYY-MM-DD' 가 실제 달력 날인가. */
@@ -189,17 +195,106 @@ function carryScheduleForward(currentJson, nextJson, { applyIncoming = true } = 
   } catch (_) { return { json: nextJson, kept: false }; }
 }
 
-/** 미달 알림 문구(서버가 만든다 — 관리자 팝업·홈 카드가 같은 글을 그린다). */
-function shortfallNotice({ title = '', manager = '', date = '', short = 0, count = 0 } = {}) {
+/* ═══ ★★ 결정 538 — 모자란 건수 이어받기(사용자 확정 2026-12-28) ═══
+   ① 총 건수 = 달력(일정)에 넣은 건수 합계(영수증 장수 아님) ② 이어받는 날 = 마지막 일정일 다음 날부터 매일(주말·공휴일 포함) 총 건수가 찰 때까지
+   ③ 하루 받는 수 = 원래 일정에서 가장 많았던 하루까지 · 남으면 그다음 날 ④ 참여만 하고 리뷰를 안 낸 사람도 채운 것(참여 수 = scheduleTakenByDate 단일 출처)
+   ⑤ CARRY_SINCE 앞 일정일의 미달은 이어받지 않는다 — 그 날들은 **실제 참여 수가 곧 계획**이다 ⑥ 영수증이 떨어지면 종전처럼 막힘(상태 엔진이 먼저 본다)
+   ⑦ 저장하지 않고 매번 계산 — 취소로 참여가 줄면 다시 계산되어 열린다 ⑧ 끄는 스위치 RECEIPT_CARRY=0 → 완전히 종전. */
+
+/** 끄는 스위치(RECEIPT_CARRY=0). 기본 켜짐. */
+function carryEnabled() { return String(process.env.RECEIPT_CARRY == null ? '' : process.env.RECEIPT_CARRY).trim() !== '0'; }
+
+function _addDays(ymd, n) { const d = new Date(ymd + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function _sinceOf(opts) {
+  if (opts && Object.prototype.hasOwnProperty.call(opts, 'since')) return opts.since ? String(opts.since) : '';   // null·'' = 시작일 없음(모든 날이 이어받는 대상)
+  return module.exports.CARRY_SINCE || '';
+}
+
+/**
+ * ★ 이어받기 계산(순수 · DB 없음 · 시계 없음) — **단일 출처**.
+ * @param {Array<{date:string,count:number}>} list  정규화된 원래 일정(날짜 오름차순)
+ * @param {Object<string,number>} takenByDate       {날짜: 참여 수} — 오늘 이하 모든 날(일정 밖 날 포함 · scheduleTakenByDate)
+ * @param {string} today                            서버 한국 오늘 'YYYY-MM-DD'
+ * @param {{since?:string|null, maxDays?:number}} [opts]  since 기본 = CARRY_SINCE · null = 시작일 없음
+ * @returns {{ total:number, got:number, left:number, cap:number, last:string|null, effectiveLast:string|null,
+ *             days:Array<{date:string,count:number,taken:number,state:'past'|'today'|'plan'}> }}
+ *   total = (since 앞 일정일의 실제 참여 합) + (since 이후 일정 건수 합) · got = 오늘까지 모든 참여 합(일정 밖 포함 — 초과 모집이 없게) · left = max(0, total − got)
+ *   days = 이어받는 날들(마지막 일정일 다음 날부터 연속) — 지난 날은 실제 참여 수, **오늘과 앞날은 다 찬다고 보고 예상**(실제로 덜 차면 다음 계산에서 늘어난다)
+ *   effectiveLast = 이어받는 마지막 날(없으면 원래 마지막 일정일)
+ */
+function carryPlan(list, takenByDate, today, opts) {
+  const L = Array.isArray(list) ? list : [];
+  const tk = takenByDate && typeof takenByDate === 'object' && !Array.isArray(takenByDate) ? takenByDate : {};
+  const since = _sinceOf(opts);
+  const maxDays = opts && Number.isInteger(opts.maxDays) && opts.maxDays > 0 ? opts.maxDays : CARRY_MAX_DAYS;
+  const takenAt = (d) => (isYmd(d) && d <= today ? Math.max(0, Number(tk[d]) || 0) : 0);
+  const listed = {};
+  let cap = 0;
+  for (const x of L) { listed[x.date] = Number(x.count) || 0; cap = Math.max(cap, listed[x.date]); }
+  const last = L.length ? L[L.length - 1].date : null;
+  let got = 0;
+  for (const d of Object.keys(tk)) got += takenAt(d);
+  let total = 0, need = 0, ahead = 0;
+  for (const x of L) total += x.date < since ? takenAt(x.date) : (Number(x.count) || 0);   // since 앞 일정일 = 실제 참여 수가 곧 계획 · 이후 = 일정 건수
+  const out = { total, got, left: Math.max(0, total - got), cap, last, effectiveLast: last, days: [] };
+  if (!last || !isYmd(today)) return out;
+  // 오늘 앞(그리고 마지막 일정일까지)의 참여는 이미 일어난 일 — 일정 날이든 쉬는 날이든 채운 것으로 센다
+  let before = 0;
+  for (const d of Object.keys(tk)) if (isYmd(d) && d < today && d <= last) before += takenAt(d);
+  // 오늘 이후의 일정 날은 다 찬다고 본다(since 앞이면 실제 참여 수) · 오늘이 일정 밖 쉬는 날(≤ 마지막 날)이면 그날 실제 참여
+  for (const x of L) if (x.date >= today) ahead += x.date < since ? takenAt(x.date) : (Number(x.count) || 0);
+  if (today <= last && listed[today] === undefined) ahead += takenAt(today);
+  need = total - before - ahead;
+  let d = last;
+  for (let upcoming = 0; need > 0;) {   // 지난 날은 오늘에서 저절로 끝난다 — 상한은 오늘·앞날에만 센다(지난 날이 상한을 다 써 모집이 끝나 버리지 않게)
+    d = _addDays(d, 1);
+    if (d >= today && ++upcoming > maxDays) break;
+    const q = Math.min(cap, need), t = takenAt(d);
+    if (d < today) { out.days.push({ date: d, count: q, taken: t, state: 'past' }); need -= t; }
+    else { out.days.push({ date: d, count: q, taken: t, state: d === today ? 'today' : 'plan' }); need -= Math.max(q, t); }
+  }
+  if (out.days.length) out.effectiveLast = out.days[out.days.length - 1].date;
+  return out;
+}
+
+/**
+ * 호출부용 안전한 이어받기 계산 — **null = 이어받기 없는 종전 일정**(스위치 끔 · 참여 수를 못 읽음 · 계산 오류).
+ * 참여 수가 객체가 아니면 「모른다」이지 「0」이 아니다 → null(0 으로 꾸미지 않는다). 예외는 던지지 않는다(참여·상태 판정을 망가뜨리지 않는다).
+ */
+function carryPlanSafe(list, takenByDate, today, opts) {
+  try {
+    if (!carryEnabled()) return null;
+    if (!takenByDate || typeof takenByDate !== 'object' || Array.isArray(takenByDate)) return null;
+    const p = module.exports.carryPlan(list, takenByDate, today, opts);
+    return p && Array.isArray(p.days) ? p : null;
+  } catch (_) { return null; }
+}
+
+/** 오늘 이후 첫 참여일 — 원래 일정일 → 없으면 이어받는 날. 없으면 null(결정 538). */
+function nextOpenDay(list, plan, today) {
+  const nw = nextScheduledDate(list, today);
+  if (nw) return nw;
+  const c = plan && Array.isArray(plan.days) ? plan.days.find(x => x.date > today) : null;
+  return c ? c.date : null;
+}
+
+/** 미달 알림에 「이어서 모집」 문구를 쓰는가 — 켜져 있고 그 날짜가 CARRY_SINCE 이상. */
+function shortfallCarries(date) { return carryEnabled() && isYmd(date) && date >= (module.exports.CARRY_SINCE || ''); }
+
+/** 미달 알림 문구(서버가 만든다 — 관리자 팝업·홈 카드가 같은 글을 그린다).
+ *  endDate = 그 오더의 마지막 일정일(종료일) — 이어받기가 켜져 있고 date 가 CARRY_SINCE 이상이면 「종료일 다음 날부터 자동으로 이어서 모집」 문구, 그 밖은 종전 문구. */
+function shortfallNotice({ title = '', manager = '', date = '', short = 0, count = 0, endDate = '' } = {}) {
   const taken = Math.max(0, Number(count) - Number(short));
-  return {
-    title: `🧾 ${ymdLabel(date)} ${short}건 미달 — ${title || '공고'}`,
-    body: `${manager ? `담당 ${manager} · ` : ''}그날 ${count}건 중 ${taken}건이 참여했어요. 못 채운 ${short}건은 다음 날로 넘어가지 않아요. 더 받으려면 인트라넷 리뷰오더 → 원본 수정에서 내일 이후 일정에 날짜를 더하거나 건수를 늘려 주세요.`,
-  };
+  const head = `${manager ? `담당 ${manager} · ` : ''}그날 ${count}건 중 ${taken}건이 참여했어요.`;
+  const body = shortfallCarries(date) && isYmd(endDate)
+    ? `${head} 못 채운 ${short}건은 종료일 다음 날인 ${ymdLabel(_addDays(endDate, 1))}부터 자동으로 이어서 모집해요. 일정을 따로 고치지 않으셔도 돼요.`
+    : `${head} 못 채운 ${short}건은 다음 날로 넘어가지 않아요. 더 받으려면 인트라넷 리뷰오더 → 원본 수정에서 내일 이후 일정에 날짜를 더하거나 건수를 늘려 주세요.`;
+  return { title: `🧾 ${ymdLabel(date)} ${short}건 미달 — ${title || '공고'}`, body };
 }
 
 module.exports = {
-  SCHEDULE_MIN_COUNT, SCHEDULE_MAX_COUNT, SCHEDULE_MAX_DAYS, SCHEDULE_MESSAGES, LOCK_MESSAGES,
+  SCHEDULE_MIN_COUNT, SCHEDULE_MAX_COUNT, SCHEDULE_MAX_DAYS, SCHEDULE_MESSAGES, LOCK_MESSAGES, CARRY_SINCE, CARRY_MAX_DAYS,
   isYmd, ymdLabel, normalizeSchedule, scheduleMap, scheduleTotal, nextScheduledDate, lastScheduledDate,
   scheduleChangeDecision, scheduleLockBody, readScheduleRaw, scheduleKeyDiffers, carryScheduleForward, shortfallNotice,
+  carryEnabled, carryPlan, carryPlanSafe, nextOpenDay, shortfallCarries,   // 결정 538 — 이어받기
 };

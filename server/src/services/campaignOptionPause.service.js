@@ -339,7 +339,7 @@ async function openReceiptOutAlert(campaignId, { pool: dbPool } = {}) {
   return { ok: true, opened: !!rows[0] };
 }
 
-/* ═══ ★★ 결정 485 — 영수증 참여 일정 **미달 알림**(사용자 확정 Q3: 못 채운 건수는 이월 없음 + 담당자에게 알림) ═══
+/* ═══ ★★ 결정 485 — 영수증 참여 일정 **미달 알림**(사용자 확정 Q3: 담당자에게 알림 · 결정 538 로 못 채운 건수는 마지막 일정일 다음 날부터 자동으로 이어받는다 — 이어받는 날의 미달에는 새 알림을 만들지 않는다) ═══
    그날이 끝난 뒤(한국시간 자정 이후 **최초 판정**) 일정 건수보다 참여가 적었으면 날짜마다 **한 번만** 연다(kind 'receipt_short' · opt_key = `short:YYYY-MM-DD:건수` · report_count = 미달 건수).
    ★ 한 번만 = (공고, 날짜) 에 이미 알림이 **있었으면**(확인으로 닫힌 것 포함) 다시 만들지 않는다(부분 유일 색인은 열린 것만 막아서 NOT EXISTS 로 함께 지킨다).
    ★ 닫는 쪽은 사람이 누르는 [확인했어요](`ack`)뿐 — 미달은 지난 일이라 「돌아오면 저절로 닫힘」이 없다. 공고가 보관·삭제되면 `gone` 으로 닫힌다(기존).
@@ -367,7 +367,7 @@ async function sweepReceiptShortfalls({ pool: dbPool, now = new Date() } = {}) {
     for (const r of rows) {
       const raw = RS.readScheduleRaw(r.poj);
       const sc = raw.found && raw.raw !== undefined ? RS.normalizeSchedule(raw.raw) : { list: [], blockers: [] };
-      if (sc.blockers.length || !sc.list.length) continue;
+      if (sc.blockers.length || !sc.list.length) continue;   // ★ 결정 538 — 알림은 일정에 **있는** 날만(days 가 sc.list 에서 나온다) · 이어받는 날의 미달에는 새 알림 없음
       const created = r.camp_created ? kst(new Date(r.camp_created)) : '';
       const days = sc.list.filter(x => x.date < today && x.date >= since && (!created || x.date >= created));
       if (!days.length) continue;
@@ -424,17 +424,37 @@ async function listOpenAlerts({ pool: dbPool } = {}) {
   const gone = [];
   const returned = [];   // 결정 438 — 영수증이 돌아와 닫는 알림
   const items = [];
+  /* ★ 결정 538 — 미달 알림 문구의 「종료일」 = 그 오더의 마지막 일정일. 이어받기 문구를 쓸 알림(켜짐 · 날짜가 시작일 이상)에서만 오더 일정을 읽는다(그 밖은 조회 0 · 종전 그대로).
+       읽기 실패는 종료일을 모르는 것으로 두어 종전 문구로 돌아간다(부가 신호 — 알림 목록을 망가뜨리지 않는다). 탭마다 한 번만 읽는다. */
+  const _endDates = new Map();
+  const _endDateOf = async (r) => {
+    const key = `${r.linked_sheet_id}\u0001${r.linked_tab_name}`;
+    if (_endDates.has(key)) return _endDates.get(key);
+    let end = '';
+    try {
+      const { rows: wr } = await db.query(
+        `SELECT wo.product_options_json AS poj FROM receipt_pool p JOIN work_orders wo ON wo.id::text = p.work_order_id::text
+          WHERE p.sheet_id = $1 AND p.tab_name = $2 ORDER BY p.pool_seq LIMIT 1`, [r.linked_sheet_id, r.linked_tab_name]);
+      const RS = require('../utils/receiptSchedule');
+      const raw = wr[0] ? RS.readScheduleRaw(wr[0].poj) : { found: false };
+      const sc = raw.found && raw.raw !== undefined ? RS.normalizeSchedule(raw.raw) : { list: [], blockers: [] };
+      if (!sc.blockers.length && sc.list.length) end = RS.lastScheduledDate(sc.list) || '';
+    } catch (e) { logger.warn(`[option-pause] 미달 알림 종료일 읽기 실패(종전 문구로 — 무시): ${(e && e.message) || e}`); }
+    _endDates.set(key, end);
+    return end;
+  };
   for (const r of rows) {
     // ★ 결정 485 — 일정 미달 알림(opt_key = short:날짜:건수)은 상품 알림이 아니다 → 상품이 없다고 사라진 것으로 보지 않는다
     const vanished = !r.title || r.archived_at || (r.opt_key !== '' && r.kind !== 'receipt_short' && (!r.opt_exists || String(r.opt_status || 'active') === 'closed'));
     if (vanished) { gone.push(r.id); continue; }
     if (r.kind === 'receipt_short') {
       const m = /^short:(\d{4}-\d{2}-\d{2}):(\d+)$/.exec(String(r.opt_key || ''));
+      const _end = m && require('../utils/receiptSchedule').shortfallCarries(m[1]) ? await _endDateOf(r) : '';
       items.push({
         id: Number(r.id), campaignId: String(r.campaign_id), optKey: '', kind: 'receipt_short', reportCount: Number(r.report_count) || 0,
         createdAt: r.created_at, updatedAt: r.updated_at, title: r.title || '', thumbnailUrl: r.thumbnail_url || '', manager: r.manager || '',
         tabName: r.linked_tab_name || '', campaignActive: r.camp_status === 'active', paused: false, pausedReason: '', hasOptions: false, wholeCampaign: false,
-        notice: require('../utils/receiptSchedule').shortfallNotice({ title: r.title, manager: r.manager, date: m ? m[1] : '', short: Number(r.report_count) || 0, count: m ? Number(m[2]) : 0 }),
+        notice: require('../utils/receiptSchedule').shortfallNotice({ title: r.title, manager: r.manager, date: m ? m[1] : '', short: Number(r.report_count) || 0, count: m ? Number(m[2]) : 0, endDate: _end }),
       });
       continue;
     }
