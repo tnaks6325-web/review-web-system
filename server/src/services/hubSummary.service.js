@@ -20,7 +20,7 @@ const CACHE_TTL_MS = 30 * 1000;
 const CACHE_MAX = 500;
 const EVENTS_MAX = 5;
 const REPORTS_MAX = 5;
-const SKIP_ORDER = ['works', 'progress', 'start', 'review_due', 'slot', 'advertiser_link', 'deploy_notify'];
+const SKIP_ORDER = ['works', 'progress', 'start', 'review_due', 'slot', 'advertiser_link', 'advertiser_link_shared', 'deploy_notify'];
 const KIND_RANK = { start: 0, slot: 1, review_due: 2 };
 
 const _cache = new Map();   // 번호(소문자) → { at(ms), body }
@@ -142,6 +142,62 @@ async function ownersOfTabs(db, tabs) {
   return out;
 }
 
+/** 업체 소유 작업표 전개(정방향) — ownedTabsForAdvertiser 와 같은 규칙: 탭 지정 소유 > 시트 전체 소유(다른 업체가 탭 지정한 탭은 뺀다).
+ *  ownersOfTabs(작업표 → 업체)와 같은 규칙을 반대로 읽은 것 — 시험이 기존 함수의 (시트·탭) 집합과 같음을 고정한다. 결과 열 = ctabs(company_id, sheet_id, tab_name). */
+const COMPANY_TABS_CTE = `WITH own AS (
+       SELECT advertiser_id, sheet_id, tab_gid FROM advertiser_campaigns
+        WHERE advertiser_id = ANY($1::text[]) AND deleted_at IS NULL
+     ), tabs AS (
+       SELECT DISTINCT ON (rst.sheet_id, rst.tab_gid) rst.sheet_id, rst.tab_gid, rst.tab_name
+         FROM raw_sheet_tabs rst
+        WHERE rst.is_system_tab = FALSE AND rst.sheet_id IN (SELECT o.sheet_id FROM own o)
+        ORDER BY rst.sheet_id, rst.tab_gid, rst.mirrored_at DESC
+     ), ctabs AS (
+       SELECT o.advertiser_id AS company_id, t.sheet_id, t.tab_name
+         FROM tabs t
+         JOIN own o ON o.sheet_id = t.sheet_id
+          AND (o.tab_gid = t.tab_gid
+               OR (o.tab_gid IS NULL AND NOT EXISTS (
+                     SELECT 1 FROM advertiser_campaigns x
+                      WHERE x.deleted_at IS NULL AND x.sheet_id = t.sheet_id AND x.tab_gid = t.tab_gid
+                        AND x.advertiser_id <> o.advertiser_id)))
+     )`;
+
+/** 업체들이 가진 작업표(정방향) → Map(업체 번호 → Set(`시트\t탭`)). */
+async function tabsOfCompanies(db, companyIds) {
+  const out = new Map();
+  if (!companyIds.length) return out;
+  const { rows } = await db.query(
+    `/* hub:company_tabs */
+     ${COMPANY_TABS_CTE}
+     SELECT c.company_id, c.sheet_id, c.tab_name FROM ctabs c`, [companyIds]);
+  for (const r of rows) {
+    if (!out.has(r.company_id)) out.set(r.company_id, new Set());
+    out.get(r.company_id).add(_k(r.sheet_id, r.tab_name));
+  }
+  return out;
+}
+
+/** 그 업체의 작업표에 「요청한 번호가 아닌 다른 광고주 번호」의 살아 있는 오더가 이어져 있나(연결 표 ∪ 직접 연결 칸). → Set(참인 업체 번호)
+ *  번호가 빈 오더는 다른 광고주로 세지 않는다 · 대소문자·앞뒤 공백 무시 · 다른 광고주의 번호·개수는 읽지도 싣지도 않는다(참·거짓만). */
+async function sharedCompanies(db, companyIds, requestedId) {
+  if (!companyIds.length) return new Set();
+  const { rows } = await db.query(
+    `/* hub:shared */
+     ${COMPANY_TABS_CTE}
+     SELECT DISTINCT c.company_id FROM ctabs c
+      WHERE EXISTS (SELECT 1 FROM trackb_work_order_links l JOIN work_orders w ON w.id = l.work_order_id
+                     WHERE l.deleted_at IS NULL AND l.sheet_id = c.sheet_id AND l.tab_name = c.tab_name
+                       AND w.deleted_at IS NULL AND BTRIM(COALESCE(w.intranet_advertiser_id, '')) <> ''
+                       AND LOWER(BTRIM(w.intranet_advertiser_id)) <> LOWER(BTRIM($2::text)))
+         OR EXISTS (SELECT 1 FROM work_orders w
+                     WHERE w.deleted_at IS NULL AND NULLIF(w.linked_tab_sheet_id, '') = c.sheet_id AND NULLIF(w.linked_tab_name, '') = c.tab_name
+                       AND BTRIM(COALESCE(w.intranet_advertiser_id, '')) <> ''
+                       AND LOWER(BTRIM(w.intranet_advertiser_id)) <> LOWER(BTRIM($2::text)))`,
+    [companyIds, String(requestedId)]);
+  return new Set(rows.map(r => r.company_id));
+}
+
 /* ── 날짜 줄(events) ────────────────────────────────────── */
 
 /** 같은 (날짜·종류·기준)은 한 줄로 합치고 · 날짜 → 종류 순으로 정렬하고 · 5개에서 자른다. */
@@ -163,6 +219,7 @@ function mergeEvents(list) {
  *  조건: 취소 아님 · 마감일이 오늘(KST) 이후 · 작업표 줄 번호가 있음 · 그 자리를 쥔 신청이 살아 있음 ·
  *        (영수증은) 이미 냈다는 표시(reviewed_at)가 없음 · 미작성 종결이 아님 · 작업표의 그 줄이 제출 완료가 아님. */
 async function reviewDueCounts(db, woIds, today) {
+  // ★ 별칭 주의: submittedSql 조각 안쪽이 reviewer_participations 를 `rp` 로 부른다 — 바깥 영수증 줄은 다른 이름(rcpt_line)으로 불러 가려지지 않게 한다.
   const submittedSql = require('./reviewObligation.service').submittedSql('cp.is_submitted', 'cp', 'seq');
   const rest = (a) => `
         AND NOT EXISTS (SELECT 1 FROM review_closed_targets t
@@ -172,11 +229,11 @@ async function reviewDueCounts(db, woIds, today) {
                            AND cp.active = TRUE AND cp.deleted_at IS NULL AND ${submittedSql})`;
   const rcpt = await db.query(
     `/* hub:review_due_receipt */
-     SELECT to_char(rp.review_deadline, 'YYYY-MM-DD') AS due_date, COUNT(*)::int AS n
-       FROM receipt_pool rp
-      WHERE rp.work_order_id = ANY($1::text[]) AND rp.status <> 'cancelled'
-        AND rp.review_deadline >= $2::date AND rp.seq IS NOT NULL AND rp.reviewed_at IS NULL
-        AND EXISTS (SELECT 1 FROM campaign_applications ca WHERE ca.receipt_pool_id = rp.id AND ca.status IN ('applied', 'submitted'))${rest('rp')}
+     SELECT to_char(rcpt_line.review_deadline, 'YYYY-MM-DD') AS due_date, COUNT(*)::int AS n
+       FROM receipt_pool rcpt_line
+      WHERE rcpt_line.work_order_id = ANY($1::text[]) AND rcpt_line.status <> 'cancelled'
+        AND rcpt_line.review_deadline >= $2::date AND rcpt_line.seq IS NOT NULL AND rcpt_line.reviewed_at IS NULL
+        AND EXISTS (SELECT 1 FROM campaign_applications ca WHERE ca.receipt_pool_id = rcpt_line.id AND ca.status IN ('applied', 'submitted'))${rest('rcpt_line')}
       GROUP BY 1`, [woIds, today]);
   const book = await db.query(
     `/* hub:review_due_booking */
@@ -213,13 +270,13 @@ async function advertiserLinkLines(db, companyIds) {
   if (!companyIds.length) return [];
   const { rows } = await db.query(
     `/* hub:links */
-     SELECT l.active,
+     SELECT l.advertiser_id AS company_id, l.active,
             to_char((l.created_at AT TIME ZONE 'Asia/Seoul')::date, 'YYYY-MM-DD') AS issued_day,
             to_char((l.last_used_at AT TIME ZONE 'Asia/Seoul')::date, 'YYYY-MM-DD') AS seen_day
        FROM trackb_advertiser_links l
       WHERE l.advertiser_id = ANY($1::text[])`, [companyIds]);
   return rows
-    .map(r => ({ kind: 'advertiser_link', status: r.active ? 'active' : 'inactive', issued_at: r.issued_day || null, seen_at: r.seen_day || null }))
+    .map(r => ({ company_id: r.company_id, kind: 'advertiser_link', status: r.active ? 'active' : 'inactive', issued_at: r.issued_day || null, seen_at: r.seen_day || null }))
     .sort((a, b) => {
       if (a.seen_at !== b.seen_at) { if (!a.seen_at) return 1; if (!b.seen_at) return -1; return a.seen_at < b.seen_at ? 1 : -1; }
       return String(b.issued_at || '').localeCompare(String(a.issued_at || ''));
@@ -264,7 +321,7 @@ async function build(advertiserId, now, db, deps) {
     allTabs = [...new Map([...tabsOf.values()].flat().map(t => [_k(t.sheet_id, t.tab_name), t])).values()];
   } catch (_) { tabsOf = null; }
   if (!tabsOf) {
-    skipAll(SKIP_ORDER);
+    skipAll(SKIP_ORDER.filter(n => n !== 'advertiser_link_shared'));   // 링크 줄이 없으니 shared 는 해당 없음
     return finish(base, true, null, null, [], [], false, false, skipped);
   }
 
@@ -316,8 +373,9 @@ async function build(advertiserId, now, db, deps) {
       openRequests = ns.reduce((a, n) => a + (Number(n) || 0), 0);
     } catch (_) { openRequests = null; }
 
-    // 진행률 · 마감 후보 — 진행 중 오더의 안 끝난 작업표만. 숫자를 모르면 둘 다 null
-    let finishCandidate = 0, prog = { total: 0, submitted: 0 };
+    // 진행률 · 마감 후보 — 진행 중 오더의 안 끝난 작업표만. 숫자가 없는 작업표(작업표 설정 줄 없음)는 0 으로 더하지 않고
+    //   unknown_tabs 개수로 드러낸다(실패가 아니다). tabStatsMap 자체가 실패일 때만 둘 다 null.
+    let finishCandidate = 0, prog = { total: 0, submitted: 0, unknown_tabs: 0 };
     if (running.length) {
       let stats = null;
       try { stats = await deps.tabStatsMap(); } catch (_) { stats = null; }
@@ -328,13 +386,15 @@ async function build(advertiserId, now, db, deps) {
           let cand = false;
           for (const t of tabsOf.get(o.work_order_id) || []) {
             if (tabDone(t)) continue;
-            const s = stats.map[_k(t.sheet_id, t.tab_name)];
-            if (!s || !Number.isFinite(Number(s.total))) { prog = null; finishCandidate = null; break; }
-            if (deps.finishCandidate(s)) cand = true;
             const key = _k(t.sheet_id, t.tab_name);
-            if (prog && !seen.has(key)) { seen.add(key); prog.total += Number(s.total); prog.submitted += Number(s.submitted) || 0; }
+            const st = stats.map[key];
+            if (!st || st.total == null || !Number.isFinite(Number(st.total))) {
+              if (!seen.has(key)) { seen.add(key); prog.unknown_tabs += 1; }
+              continue;
+            }
+            if (deps.finishCandidate(st)) cand = true;
+            if (!seen.has(key)) { seen.add(key); prog.total += Number(st.total); prog.submitted += Number(st.submitted) || 0; }
           }
-          if (prog === null) break;
           if (cand) finishCandidate += 1;
         }
       }
@@ -383,7 +443,13 @@ async function build(advertiserId, now, db, deps) {
     const owners = await ownersOfTabs(db, allTabs);
     const companies = [...new Set([...owners.values()].flatMap(s => [...s]))];
     links.push(...await advertiserLinkLines(db, companies));
-  } catch (_) { skipped.add('advertiser_link'); }
+    if (links.length) {
+      // shared — 판정 조회가 실패하면 링크 줄은 두고 shared:null (이 응답은 캐시하지 않는다)
+      let sharedSet = null;
+      try { sharedSet = await sharedCompanies(db, [...new Set(links.map(l => l.company_id))], advertiserId); } catch (_) { skipped.add('advertiser_link_shared'); }
+      for (const l of links) { l.shared = sharedSet ? sharedSet.has(l.company_id) : null; delete l.company_id; }
+    }
+  } catch (_) { skipped.add('advertiser_link'); links.length = 0; }
   try { notify = await deployNotifyLine(db, allTabs, today); } catch (_) { skipped.add('deploy_notify'); }
   const room = REPORTS_MAX - (notify ? 1 : 0);                           // 알림 줄을 먼저 남기고 링크 줄을 자른다
   reportsCut = links.length > room;
@@ -426,7 +492,7 @@ async function summarize(advertiserId, opts = {}) {
 
 module.exports = {
   summarize, defaultDeps, CACHE_MAX, CACHE_TTL_MS,
-  loadOrders, collectOrderTabs, ownersOfTabs, liveCampaignStartDates, reviewDueCounts, slotCounts,
+  loadOrders, collectOrderTabs, ownersOfTabs, tabsOfCompanies, sharedCompanies, COMPANY_TABS_CTE, liveCampaignStartDates, reviewDueCounts, slotCounts,
   _resetCacheForTest() { _cache.clear(); },
   _cacheSize() { return _cache.size; },
 };

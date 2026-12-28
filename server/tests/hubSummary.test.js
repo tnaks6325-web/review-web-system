@@ -79,7 +79,7 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
     const total = o.total || 0, submitted = o.submitted || 0, paid = o.paid || 0;
     await db.query(`INSERT INTO raw_sheet_tabs (sheet_id, spreadsheet_title, tab_gid, tab_name, row_count, is_system_tab, detected_headers, mirrored_at)
                     VALUES ($1,$2,$3,$4,$5,FALSE,$6::jsonb,NOW())`, [sheet, CANARY + '_시트', gid, tab, total, HEADERS]);
-    await db.query(`INSERT INTO tab_configs (sheet_id, tab_name, tab_gid, sheetless, is_closed, manager, display_name, folder_url)
+    if (!o.noConfig) await db.query(`INSERT INTO tab_configs (sheet_id, tab_name, tab_gid, sheetless, is_closed, manager, display_name, folder_url)
                     VALUES ($1,$2,$3,TRUE,$4,$5,$6,$7)`, [sheet, tab, gid, !!o.closed, CANARY + '_매니저', CANARY + '_표시', 'https://' + CANARY + '.example/f']);
     if (total) {
       await db.query(
@@ -233,7 +233,7 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
     assert.strictEqual(w.unkeyed, 3, '대기(빈) + 돌려보냄(빈) + 진행(빈)');
   });
   await ta('T5 진행률 — 진행 중 오더의 안 끝난 작업표만 합친다(RUN1 10/4 + CAND 10/10 + RUN3 20/5 = 40/19 · 🏁 FINA 는 뺀다)', async () => {
-    assert.deepStrictEqual((await sum(A)).progress, { total: 40, submitted: 19 });
+    assert.deepStrictEqual((await sum(A)).progress, { total: 40, submitted: 19, unknown_tabs: 0 });
   });
   await ta('T5 다른 광고주의 오더가 섞이지 않는다 · 번호만 다르면 따로 센다', async () => {
     const o = await sum(AO);
@@ -250,7 +250,7 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
   await mkOrder({ adv: AF, status: 'reviewing', sheet: SB, tab: 'SUBONLY' });
   await ta('T4 마감 후보 — 제출은 다 됐어도 입금이 덜 됐으면 후보가 아니다(제출만 보는 사본 판정을 막는다) · 숫자는 4/4', async () => {
     const r = await sum(AF);
-    assert.strictEqual(r.works.finish_candidate, 0); assert.deepStrictEqual(r.progress, { total: 4, submitted: 4 });
+    assert.strictEqual(r.works.finish_candidate, 0); assert.deepStrictEqual(r.progress, { total: 4, submitted: 4, unknown_tabs: 0 });
   });
 
   const AW = adv(14);
@@ -441,8 +441,8 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
   await ta('T10 전용 링크 — 오더 → 작업표 → 소유 업체로만 잇는다(업체 칸의 번호가 맞는 미끼 업체는 안 나온다) · 상태·발급일·마지막 열람일(KST 날짜) · 열람 최신 먼저', async () => {
     const r = await sum(ARP);
     assert.deepStrictEqual(r.reports, [
-      { kind: 'advertiser_link', status: 'active', issued_at: '2026-11-02', seen_at: '2026-12-27' },
-      { kind: 'advertiser_link', status: 'inactive', issued_at: '2026-10-01', seen_at: null }]);
+      { kind: 'advertiser_link', status: 'active', issued_at: '2026-11-02', seen_at: '2026-12-27', shared: false },
+      { kind: 'advertiser_link', status: 'inactive', issued_at: '2026-10-01', seen_at: null, shared: false }]);
     assert.strictEqual(r.truncated.reports, false);
   });
   await ta('T10 접속 열쇠 칸(token)을 SELECT 하지도 응답에 싣지도 않는다', async () => {
@@ -473,6 +473,112 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
         assert.strictEqual(mine, real.has(keyOf(SO, t)), `${c} · ${t}: 서비스 ${mine} / 기존 ${real.has(keyOf(SO, t))}`);
       }
     }
+    // 정방향(업체 → 작업표) — 기존 함수가 돌려주는 (시트·탭) 집합과 같다
+    const fwd = await hub.tabsOfCompanies(myDb, ['own_a', 'own_b', 'own_c']);
+    for (const c of ['own_a', 'own_b', 'own_c']) {
+      fresh();
+      const real = new Set((await trackB.ownedTabsForAdvertiser({ advertiserId: c })).rows.map(x => keyOf(x.sheetId, x.tabName)));
+      assert.deepStrictEqual([...(fwd.get(c) || new Set())].sort(), [...real].sort(), `${c} 정방향`);
+    }
+    assert(fwd.get('own_a').size > 0 && fwd.get('own_b').size > 0, '시험 자료가 비어 있으면 안 된다');
+  });
+
+  /* ═══ 보강 1 — advertiser_link 의 shared ═══ */
+  const OTHER = n => `ffffffff-0777-4000-8000-00000000000${n}`;     // 「다른 광고주」 번호 — 응답에 한 글자도 나오면 안 된다(T2c)
+  const mkShareCase = async (n, setup) => {
+    const reqId = adv(50 + n), sheet = 'SH_SHARE' + n, comp = 'adv_share' + n;
+    await mkTab({ sheet, tab: 'MINE' }); await mkTab({ sheet, tab: 'OTHER' });
+    await company(comp); await own(comp, sheet, null); await advLink(comp, { used: '2026-12-26T01:00:00Z' });
+    const mine = await mkOrder({ adv: reqId, status: 'published' }); await link(mine, sheet, 'MINE');
+    await setup({ sheet, reqId });
+    return reqId;
+  };
+  const sharedOf = async (id) => { const r = await sum(id); assert.strictEqual(r.reports.length, 1, JSON.stringify(r.reports)); return r.reports[0].shared; };
+  await ta('T10 shared — 다른 번호의 오더가 연결 표로 이어져 있으면 true', async () => {
+    const id = await mkShareCase(1, async ({ sheet }) => { const o = await mkOrder({ adv: OTHER(1), status: 'published' }); await link(o, sheet, 'OTHER'); });
+    assert.strictEqual(await sharedOf(id), true);
+  });
+  await ta('T10 shared — 다른 번호의 오더가 직접 연결 칸으로 이어져 있으면 true', async () => {
+    const id = await mkShareCase(2, async ({ sheet }) => { await mkOrder({ adv: OTHER(2), status: 'reviewing', sheet, tab: 'OTHER' }); });
+    assert.strictEqual(await sharedOf(id), true);
+  });
+  await ta('T10 shared — 같은 번호의 오더만 있으면 false (대소문자만 다른 같은 번호도 같은 광고주)', async () => {
+    const id = await mkShareCase(3, async ({ sheet, reqId }) => { const o = await mkOrder({ adv: reqId.toUpperCase(), status: 'published' }); await link(o, sheet, 'OTHER'); });
+    assert.strictEqual(await sharedOf(id), false);
+  });
+  await ta('T10 shared — 다른 번호의 오더가 지워졌으면(deleted_at) false', async () => {
+    const id = await mkShareCase(4, async ({ sheet }) => {
+      const o = await mkOrder({ adv: OTHER(4), status: 'published', deleted: true }); await link(o, sheet, 'OTHER');
+      await mkOrder({ adv: OTHER(4), status: 'published', deleted: true, sheet, tab: 'OTHER' });
+    });
+    assert.strictEqual(await sharedOf(id), false);
+  });
+  await ta('T10 shared — 번호가 빈 오더뿐이면 false (빈 값은 다른 광고주로 세지 않는다)', async () => {
+    const id = await mkShareCase(5, async ({ sheet }) => {
+      const o = await mkOrder({ adv: '', status: 'published' }); await link(o, sheet, 'OTHER');
+      await mkOrder({ adv: '', status: 'published', sheet, tab: 'OTHER' });
+    });
+    assert.strictEqual(await sharedOf(id), false);
+  });
+  await ta('T10 shared — 다른 업체의 작업표에 이어진 다른 번호의 오더는 이 업체의 shared 가 아니다', async () => {
+    const id = await mkShareCase(6, async () => {
+      await mkTab({ sheet: 'SH_ELSEWHERE6', tab: 'X' }); const o = await mkOrder({ adv: OTHER(6), status: 'published' }); await link(o, 'SH_ELSEWHERE6', 'X');
+    });
+    assert.strictEqual(await sharedOf(id), false);
+  });
+  await ta('T10 shared — 판정 조회가 던지면 링크 줄은 두고 shared:null · skipped:[advertiser_link_shared] · 캐시하지 않는다', async () => {
+    const id = await mkShareCase(7, async ({ sheet }) => { const o = await mkOrder({ adv: OTHER(7), status: 'published' }); await link(o, sheet, 'OTHER'); });
+    failOn = /\/\* hub:shared \*\//;
+    try {
+      const r = await sum(id);
+      assert.strictEqual(r.reports.length, 1); assert.strictEqual(r.reports[0].kind, 'advertiser_link'); assert.strictEqual(r.reports[0].shared, null);
+      assert.deepStrictEqual(r.skipped, ['advertiser_link_shared']);
+      fresh();
+      await hub.summarize(id, { now: new Date('2026-12-28T03:00:00Z'), db: myDb, cache: true });
+      assert.strictEqual(hub._cacheSize(), 0, '실패 응답은 캐시되지 않는다');
+    } finally { failOn = null; }
+    assert.strictEqual(await sharedOf(id), true, '다시 시도하면 정상');
+  });
+  await ta('T10 shared — 링크 줄이 없으면 판정 조회도 하지 않는다(업체 번호·개수를 읽지 않는다)', async () => {
+    mineSql.length = 0;
+    await sum(adv(777));
+    assert(!mineSql.some(q => /hub:shared/.test(q)));
+  });
+
+  /* ═══ 보강 2 — progress.unknown_tabs ═══ */
+  const SUNK = 'SH_UNK';
+  await mkTab({ sheet: SUNK, tab: 'KNOWN', total: 6, submitted: 6, paid: 6 });
+  await mkTab({ sheet: SUNK, tab: 'NOCFG', noConfig: true }); await mkTab({ sheet: SUNK, tab: 'NOCFG2', noConfig: true });
+  const wU1 = await mkOrder({ adv: adv(60), status: 'reviewing' }); await link(wU1, SUNK, 'KNOWN'); await link(wU1, SUNK, 'NOCFG');
+  const wU2 = await mkOrder({ adv: adv(61), status: 'reviewing' }); await link(wU2, SUNK, 'NOCFG2');
+  await mkTab({ sheet: SUNK, tab: 'KNOWN2', total: 6, submitted: 6, paid: 6 });
+  const wU3 = await mkOrder({ adv: adv(62), status: 'reviewing', sheet: SUNK, tab: 'NOCFG' }); await link(wU3, SUNK, 'KNOWN2');
+  await mkOrder({ adv: adv(62), status: 'published', sheet: SUNK, tab: 'NOCFG' });   // 같은 작업표를 다른 오더도 직접 가리킨다 → 한 번만
+  await ta('보강2 숫자 있는 작업표 1 + 없는 작업표 1 → 합은 있는 것만 · unknown_tabs 1 · skipped 에 progress 없음 · finish_candidate 는 숫자', async () => {
+    const r = await sum(adv(60));
+    assert.deepStrictEqual(r.progress, { total: 6, submitted: 6, unknown_tabs: 1 });
+    assert.strictEqual(r.works.finish_candidate, 1); assert.deepStrictEqual(r.skipped, []);
+  });
+  await ta('보강2 숫자 없는 작업표뿐이면 {0, 0, unknown_tabs:n} · finish_candidate 0 · skipped 없음', async () => {
+    const r = await sum(adv(61));
+    assert.deepStrictEqual(r.progress, { total: 0, submitted: 0, unknown_tabs: 1 }); assert.strictEqual(r.works.finish_candidate, 0); assert.deepStrictEqual(r.skipped, []);
+  });
+  await ta('보강2 같은 작업표를 여러 오더가 가리켜도 unknown_tabs 는 한 번만 센다', async () => {
+    const r = await sum(adv(62));
+    assert.deepStrictEqual(r.progress, { total: 6, submitted: 6, unknown_tabs: 1 }); assert.strictEqual(r.works.finish_candidate, 1);
+  });
+  await ta('보강2 unknown_tabs>0 응답은 실패가 아니라 캐시한다', async () => {
+    fresh();
+    const t0 = new Date('2026-12-28T03:00:00Z');
+    await hub.summarize(adv(60), { now: t0, db: myDb, cache: true });
+    const n = mineSql.length;
+    await hub.summarize(adv(60), { now: new Date(t0.getTime() + 1000), db: myDb, cache: true });
+    assert.strictEqual(mineSql.length, n, '캐시에서 나와야 한다');
+  });
+  await ta('보강2 tabStatsMap 이 던지면(ok:false 와 같이) progress:null · finish_candidate:null · skipped:[progress]', async () => {
+    const deps = { ...hub.defaultDeps(), tabStatsMap: async () => { throw new Error('boom'); } };
+    const r = await sum(adv(60), { deps });
+    assert.strictEqual(r.progress, null); assert.strictEqual(r.works.finish_candidate, null); assert.deepStrictEqual(r.skipped, ['progress']);
   });
 
   // 「투입 완료」 알림톡 — 30일 · 90일 경계(KST 오늘 12-28 기준: 30일 전 = 11-28 · 90일 전 = 09-29)
@@ -615,10 +721,10 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
     const KEYS = {
       top: ['ok', 'schema', 'system', 'generated_at', 'today_kst', 'advertiser_id', 'found', 'works', 'progress', 'events', 'reports', 'truncated', 'skipped'],
       works: ['total', 'in_progress', 'waiting_accept', 'running', 'setup', 'returned', 'finished', 'finish_candidate', 'open_requests', 'unkeyed'],
-      progress: ['total', 'submitted'], event: ['date', 'kind', 'basis', 'count'], report: ['kind', 'status', 'issued_at', 'seen_at', 'date', 'count'], truncated: ['events', 'reports'],
+      progress: ['total', 'submitted', 'unknown_tabs'], event: ['date', 'kind', 'basis', 'count'], report: ['kind', 'status', 'issued_at', 'seen_at', 'shared', 'date', 'count'], truncated: ['events', 'reports'],
     };
     const ENUM = new Set(['review', 'start', 'slot', 'review_due', 'campaign', 'order_hope', 'advertiser_link', 'deploy_notify', 'active', 'inactive', 'accepted',
-      'works', 'progress', 'start', 'review_due', 'slot']);
+      'works', 'progress', 'start', 'review_due', 'slot', 'advertiser_link_shared']);
     const subset = (obj, allowed, where) => { for (const k of Object.keys(obj)) assert(allowed.includes(k), where + ' 에 허용 밖 키: ' + k); };
     const walk = (v, where) => {
       if (typeof v === 'string') {
@@ -628,7 +734,7 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
         assert(!/[가-힣]/.test(v), where + ' 한글 글: ' + v);
         const ok = ENUM.has(v) || /^\d{4}-\d{2}-\d{2}$/.test(v) || /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v) || /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/.test(v);
         assert(ok, where + ' 허용 모양이 아닌 글: ' + v.slice(0, 40));
-        assert(!(v.length >= 20 && /^[A-Za-z0-9_-]+$/.test(v) && !/^\d{4}-\d{2}-\d{2}T/.test(v)) || /^[0-9A-Fa-f-]{36}$/.test(v), where + ' 토큰 모양');
+        assert(ENUM.has(v) || !(v.length >= 20 && /^[A-Za-z0-9_-]+$/.test(v) && !/^\d{4}-\d{2}-\d{2}T/.test(v)) || /^[0-9A-Fa-f-]{36}$/.test(v), where + ' 토큰 모양');
       } else if (Array.isArray(v)) v.forEach((x, i) => walk(x, where + '[' + i + ']'));
       else if (v && typeof v === 'object') for (const k of Object.keys(v)) walk(v[k], where + '.' + k);
     };
@@ -642,6 +748,7 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
     const all = JSON.stringify(responses);
     assert(!all.includes(CANARY), '표식이 샌다: ' + (all.match(/.{20}CANARY.{20}/) || [])[0]);
     assert(!all.includes(PHONE8)); assert(!/1234567890|010-1234/.test(all));
+    assert(!all.includes('ffffffff-0777'), '다른 광고주의 번호가 응답에 샌다');
   });
 
   /* ═══ 30초 캐시 ═══ */
