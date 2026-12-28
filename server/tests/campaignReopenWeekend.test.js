@@ -118,6 +118,36 @@ console.log('\n[4] 상태엔진 실행(금일 마감 카드)');
     planned.reopensAt === '2026-08-23T00:00:00.000Z');
 }
 
+/* ── [4-2] 시작일 전 카드 — 「오픈 예정」도 실제로 열리는 첫날 ─────────── */
+console.log('\n[4-2] 시작일 전(오픈 예정)');
+{
+  // 총 9 · 하루 6 · 토요일 시작 = 여러 날 작업(하루짜리 예외 531 아님)
+  const base = { id: 'c1', status: 'active', participation_mode: true, daily_limit: 6, recruit_total: 9,
+    window_start: '13:00', window_end: '18:00', start_date: SAT, skip_weekends: true };
+  const zero = { activeHolds: 0, todayActiveHolds: 0, submittedAll: 0, todaySubmitted: 0, submittedBeforeToday: 0 };
+  const now = new Date('2026-08-21T05:00:00.000Z');   // 금 14:00 KST
+  const at = (o, c, sch) => computeCampaignState({ ...base, ...o }, { ...zero, ...c }, now, sch || null);
+  const MON13 = '2026-08-24T04:00:00.000Z', SAT13 = '2026-08-22T04:00:00.000Z';
+
+  const r = at();
+  ok('★★ 주말 제외 · 토요일 시작 → 전날(금)부터 월요일 오픈 예정', r.state === 'preopen' && r.opensAt === MON13);
+  ok('★★ 전날 카드가 말한 날 = 당일 「재개」가 말하는 날',
+    weekendPublicationState(base, new Date('2026-08-22T05:00:00.000Z')).resumesOn === MON);
+  ok('★ startDate 는 저장된 시작일 그대로(Q&A 시작 전 판정·조절 창이 읽는다)', r.startDate === SAT);
+  ok('주말 포함 → 종전대로 토요일', at({ skip_weekends: false }).opensAt === SAT13);
+  ok('★★ 하루짜리(531) → 토요일 그대로', at({ recruit_total: 6 }).opensAt === SAT13);
+  ok('★★ 「그날도 모집」(one_day_open_date) → 토요일 그대로', at({ one_day_open_date: SAT }).opensAt === SAT13);
+  ok('★ 토요일에 인원을 따로 정했으면 토요일 그대로', at({}, { plans: { [SAT]: 3 } }).opensAt === SAT13);
+  ok('시작일을 0명으로 정했으면 다음 여는 날', at({ skip_weekends: false }, { plans: { [SAT]: 0 } }).opensAt === '2026-08-23T04:00:00.000Z');
+  ok('평일 시작은 그대로', at({ start_date: MON }).opensAt === MON13);
+  ok('공휴일 시작(9/24 목 추석 연휴) → 연휴·주말 뒤 월요일',
+    computeCampaignState({ ...base, start_date: '2026-09-24' }, zero, new Date('2026-09-23T05:00:00.000Z'), null).opensAt === '2026-09-28T04:00:00.000Z');
+  ok('자율주문 → 월요일 KST 자정', at({ window_start: null, window_end: null }).opensAt === '2026-08-23T15:00:00.000Z');
+  ok('시트 일정 공고 → 진행일 중 처음 여는 날',
+    at({}, {}, { ok: true, dates: [{ date: SAT, slots: 3 }, { date: '2026-08-25', slots: 3 }], byDate: { [SAT]: 3, '2026-08-25': 3 },
+      firstDate: SAT, lastDate: '2026-08-25', totalSlots: 6 }).opensAt === '2026-08-25T04:00:00.000Z');
+}
+
 /* ── [5] 카드 투영 배선 ────────────────────────────────────── */
 console.log('\n[5] 카드 투영(라우트)');
 {

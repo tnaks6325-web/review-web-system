@@ -704,7 +704,7 @@ function computeCampaignState(c, counts, now = new Date(), schedule = null) {
   }
 
   // ★ 시작일(start_date, migration 062): KST 오늘이 시작일 전이면 날짜 preopen(D-day 카운트다운).
-  //   opensAt = 시작일의 오픈 시각(시간창 있으면 그날 window_start, 자율주문은 그날 KST 자정).
+  //   opensAt = 시작일부터 실제로 여는 첫날의 오픈 시각(시간창 있으면 그날 window_start, 자율주문은 그날 KST 자정).
   //   NULL·과거·오늘 시작일은 이 분기를 타지 않음(기존 동작 불변).
   // 시작일: 시트 일정이 있으면 그 최소 날짜가 우선(관리자 입력 start_date는 폴백)
   const sd = sch ? sch.firstDate : dateOnlyStr(c.start_date);
@@ -716,8 +716,9 @@ function computeCampaignState(c, counts, now = new Date(), schedule = null) {
     payload.todaySlots = sch.byDate[todayStr] || 0;
   }
   if (sd && todayStr < sd) {
-    const openUtc = new Date(Date.parse(sd + 'T00:00:00+09:00') + (allDay ? 0 : startMin * 60000));
-    return { ...payload, state: 'preopen', opensAt: openUtc.toISOString() };
+    // ★ 시작일이 쉬는 날(주말·공휴일 제외 · 0명 조절)이면 실제로 여는 첫날을 말한다 — 전날 「토요일 오픈 예정」이라 하고 당일 「월요일 재개」로 뒤집히지 않게(판정 = nextOpenDate 하나).
+    const openDay = nextOpenDate(c, addIsoDays(sd, -1), sch, counts.plans || null) || sd;
+    return { ...payload, state: 'preopen', opensAt: kstDateAtIso(openDay, allDay ? 0 : startMin) };
   }
   // 마감일 경과 = 종료. ★ status에 영속하지 않는다 — 시트에 날짜가 추가되면 자동 재개.
   // ★★ 오늘 명시 조절값(1명 이상)이 있으면 그것이 우선한다 — 사람이 그날 인원을 정했는데
