@@ -221,7 +221,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const brief = await call(briefH, { query: { phone8: C.p8, sheetId, tabName: TAB, rowIndex: String(seqC) }, extra: { reviewer: { ownerReviewerId: String(C.id), loginKind: 'main', loginPhone8: C.p8 } } });
     const cb = brief.body && brief.body.brief && brief.body.brief.cancelable;
     t('★★★ 취소 창 재료(participation-brief)의 사유 목록에 「품절」이 없다(서버가 목록을 만든다)', cb && Array.isArray(cb.reasons) && cb.reasons.length > 0 && !cb.reasons.some(r => r.key === 'soldout'), brief.body);
-    t('★★ 영수증용 문구가 실린다(「받은 영수증은 다른 분께 넘어갑니다」)', cb && cb.copy && /받은 영수증은 다른 분께 넘어가고/.test(cb.copy.warn) && cb.copy.title === '참여를 취소할까요?' && cb.copy.go === '참여 취소하기', cb && cb.copy);
+    t('★★ 영수증용 문구가 실린다(「받은 영수증은 더 볼 수 없고」 — 문제 영수증은 다른 분께 안 가므로 결정 540)', cb && cb.copy && /받은 영수증은 더 볼 수 없고/.test(cb.copy.warn) && cb.copy.title === '참여를 취소할까요?' && cb.copy.go === '참여 취소하기', cb && cb.copy);
     const bad = await call(orderCancelH, { body: { phone8: C.p8, sheetId, tabName: TAB, rowIndex: seqC, reasonKey: 'soldout' } });
     t('★★★ 서버도 영수증 줄의 「품절」 사유를 받지 않는다(화면만 숨기지 않는다 · 400 reason_not_allowed · 아무것도 지우지 않음)', bad.statusCode === 400 && bad.body.code === 'reason_not_allowed'
       && (await q('SELECT status FROM campaign_applications WHERE id = $1', [jC2.app.applicationId])).rows[0].status === 'submitted', bad.body);
@@ -233,7 +233,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
     // 일반 리뷰 줄 — 사유 목록·문구 종전 그대로(영수증 판정이 안 닿는다)
     const roc = require('../src/services/reviewerOrderCancel.service');
-    t('★ 일반 줄 사유 목록은 종전 그대로 3종(품절·가격·개인 사정)', roc.CANCEL_REASONS.map(r => r.key).join() === 'soldout,price,personal' && roc.RECEIPT_CANCEL_REASONS.map(r => r.key).join() === 'price,personal');
+    t('★ 일반 줄 사유 목록은 종전 그대로 3종(품절·가격·개인 사정)', roc.CANCEL_REASONS.map(r => r.key).join() === 'soldout,price,personal' && roc.RECEIPT_CANCEL_REASONS.map(r => r.key).join() === 'unreadable,used,other_store,personal');
   } finally {
     wk.NOT_READY_WORK_KINDS.splice(0, wk.NOT_READY_WORK_KINDS.length, ...shipped);
     sse.broadcast = realBroadcast;

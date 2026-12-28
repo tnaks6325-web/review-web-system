@@ -37,14 +37,19 @@ const CANCEL_REASONS = [
   { key: 'personal', label: '개인 사정으로 진행이 어려워요' },
 ];
 /** ★ 결정 438(Q7 ①) — 영수증리뷰 줄의 사유 선택지: 「품절」을 뺀다(서버가 목록을 만들고 화면은 그대로 그린다 · 받는 쪽도 같은 목록으로 거절한다). */
-const RECEIPT_CANCEL_REASONS = CANCEL_REASONS.filter(r => r.key !== 'soldout');
+/* ★ 결정 540(사용자 요청 2026-12-28) — 「영수증 문제」 세 가지를 맨 앞에 둔다(코드·글자 = [다른 영수증으로 바꾸기]와 같은 한 벌 receiptSwap.REVIEWER_REASONS).
+     `problem:true` = 고르면 그 영수증이 다음 참여자에게 나가지 않는다. 「가격」은 목록에서 뺀다(영수증리뷰에는 살 상품이 없다) — 옛 화면이 보내면 받기는 한다. */
+const RECEIPT_CANCEL_REASONS = Object.entries(require('./receiptSwap.service').REVIEWER_REASONS).map(([key, label]) => ({ key, label, problem: true }))
+  .concat(CANCEL_REASONS.filter(r => r.key === 'personal'));
+const _receiptCancelReasonOk = key => String(key || '') === 'price' || RECEIPT_CANCEL_REASONS.some(r => r.key === String(key || ''));
+const isReceiptProblemReason = key => RECEIPT_CANCEL_REASONS.some(r => r.problem && r.key === String(key || ''));
 /** 영수증 줄 취소 창 문구(서버가 싣는다 — 화면에 문구 사본 0). */
 const RECEIPT_CANCEL_COPY = Object.freeze({
   title: '참여를 취소할까요?',
-  warn: '받은 영수증은 다른 분께 넘어가고 작업 명단에서도 빠집니다.',
+  warn: '받은 영수증은 더 볼 수 없고 작업 명단에서도 빠집니다.',
   go: '참여 취소하기',
   doneTitle: '참여가 취소되었습니다',
-  doneBody: ['받은 영수증은 다른 분께 넘어가고', '작업 명단에서도 빠졌어요.'],
+  doneBody: ['받은 영수증은 더 볼 수 없고', '작업 명단에서도 빠졌어요.'],
 });
 /** ★ 결정 457(M4) — 예약리뷰 줄의 사유 선택지: 「품절」·「가격」을 뺀다(예약에는 사 올 상품이 없다 · 영수증 438 Q7 과 같은 방식 — 서버가 목록을 만들고 화면은 그대로 그린다 · 받는 쪽도 같은 목록으로 거절한다).
  *  ★ 새 판정을 세우지 않는다 — 영수증처럼 「이 줄이 예약 탭인가」(bookingSlots.isBookingTab)는 호출부(라우트)가 정하고 `kind:'booking'` 으로 넘긴다. */
@@ -58,7 +63,7 @@ const BOOKING_CANCEL_COPY = Object.freeze({
   doneBody: ['예약 자리는 다른 분께 넘어가고', '작업 명단에서도 빠졌어요.'],
 });
 function cancelReasonLabel(key) {
-  const r = CANCEL_REASONS.find(x => x.key === String(key || ''));
+  const r = CANCEL_REASONS.concat(RECEIPT_CANCEL_REASONS).find(x => x.key === String(key || ''));
   return r ? r.label : '';
 }
 
@@ -127,13 +132,24 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
 
   const trackB = require('./trackB.service');
   const by = `reviewer:${String(phone8 || '').slice(-4)}`;
+  /* ★ 결정 540 — 취소하는 신청을 **취소 전에** 주문 번호로 찾아 둔다(취소하면 신청에서 주문 번호가 지워진다). 못 찾으면 표시만 생략하고 취소는 한다. */
+  let receiptProblem = null;
+  if (isReceipt && isReceiptProblemReason(reasonKey) && gate.orderSubmissionId) {
+    try {
+      const { rows } = await db.query('SELECT id FROM campaign_applications WHERE order_submission_id = $1', [gate.orderSubmissionId]);
+      if (rows.length === 1) receiptProblem = { reason: String(reasonKey), applicationId: rows[0].id };
+    } catch (e) { logger.warn(`[reviewer-cancel] 취소하는 신청 조회 실패 — 문제 표시만 생략: ${(e && e.message) || e}`); }
+  }
   /* ★ `actorRole` 을 넘기지 않는다 — 그 게이트는 "담당자가 남의 구매기록을 지우는" 경우를 막는
        것이고, 여기는 **본인 것**이다(소유권은 라우트가 강한 키로 이미 확인했다). */
   // ★ requireNoReview — 판정(assess)과 실행 사이에 리뷰가 들어와도 지우지 않는다(잠근 줄에서 다시 본다 · 결정 434 2026-11-28 ①).
-  const out = await trackB.hideWorkdeskRow({ sheetId, tabName, rowId: gate.rowId, by, requireNoReview: true });
+  const out = await trackB.hideWorkdeskRow({ sheetId, tabName, rowId: gate.rowId, by, requireNoReview: true,
+    ...(receiptProblem ? { receiptProblem } : {}) });   // 결정 540 — 영수증 문제면 그 영수증을 다시 내보내지 않는다
   if (!out || out.ok !== true) {
     return { ok: false, code: (out && out.error) || 'cancel_failed', error: CANCEL_BLOCK_REASONS[(out && out.error)] || '취소하지 못했습니다. 잠시 후 다시 시도해주세요.' };
   }
+
+  const problemMarked = out.receiptProblemMarked === true;
 
   /* ── 커밋 뒤 후처리 — 둘 다 실패해도 취소는 유효하다 ── */
   let logged = false, notified = false;
@@ -146,7 +162,7 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
       // ★ resolved=true — 담당자가 손볼 것이 없는 '사실 기록'이다(미확인 알림으로 쌓지 않는다).
       resolved: true,
       message: isReceipt
-        ? `${reviewerName || '리뷰어'} 님이 영수증리뷰 참여를 취소했습니다(리뷰 전 — 영수증은 다음 참여자에게 갑니다)`
+        ? `${reviewerName || '리뷰어'} 님이 영수증리뷰 참여를 취소했습니다${reasonText ? ` — ${reasonText}` : ''}(리뷰 전 — ${problemMarked ? '그 영수증은 문제 영수증으로 표시해 다시 나가지 않습니다' : '영수증은 다음 참여자에게 갑니다'})`
         : isBooking
         ? `${reviewerName || '리뷰어'} 님이 예약리뷰 참여를 취소했습니다${reasonText ? ` — ${reasonText}` : ''}`
         : `${reviewerName || '리뷰어'} 님이 주문을 취소했습니다${reasonText ? ` — ${reasonText}` : ''}`,
@@ -162,8 +178,8 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
       sheetId, tabName, rowIndex: Number(rowIndex), reviewerName, phone8,
       by: '시스템',
       message: isReceipt
-        ? '영수증리뷰 참여 취소가 접수되었습니다\n\n'
-          + '받은 영수증은 다른 분께 넘어가고 작업 명단에서도 빠졌어요.\n'
+        ? `영수증리뷰 참여 취소가 접수되었습니다${reasonText ? `\n사유: ${reasonText}` : ''}\n\n`
+          + (problemMarked ? '알려 주신 영수증은 다른 분께 나가지 않게 표시했고 작업 명단에서도 빠졌어요.\n' : '받은 영수증은 다른 분께 넘어가고 작업 명단에서도 빠졌어요.\n')
           + '착오가 있거나 다시 진행하고 싶으시면 이 채팅으로 알려주세요.'
         : isBooking
         ? `예약 취소가 접수되었습니다${reasonText ? `\n사유: ${reasonText}` : ''}\n\n`
@@ -198,7 +214,7 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
   }
 
   logger.info(`[reviewer-cancel] tab=${tabName} row=${rowIndex} order=${gate.orderSubmissionId} reason=${reasonKey || '-'} log=${logged} cs=${notified}${soldout ? ` soldout=${soldout}` : ''}${priceReport ? ` price=${priceReport}` : ''}`);
-  return { ok: true, logged, notified, orderSubmissionId: gate.orderSubmissionId };
+  return { ok: true, logged, notified, orderSubmissionId: gate.orderSubmissionId, ...(problemMarked ? { problemMarked: true } : {}) };
 }
 
-module.exports = { CANCEL_REASONS, RECEIPT_CANCEL_REASONS, RECEIPT_CANCEL_COPY, BOOKING_CANCEL_REASONS, BOOKING_CANCEL_COPY, CANCEL_BLOCK_REASONS, cancelReasonLabel, assessReviewerCancel, cancelOrderByReviewer };
+module.exports = { CANCEL_REASONS, RECEIPT_CANCEL_REASONS, RECEIPT_CANCEL_COPY, receiptCancelReasonOk: _receiptCancelReasonOk, isReceiptProblemReason, BOOKING_CANCEL_REASONS, BOOKING_CANCEL_COPY, CANCEL_BLOCK_REASONS, cancelReasonLabel, assessReviewerCancel, cancelOrderByReviewer };
