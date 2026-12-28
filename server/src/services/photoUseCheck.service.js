@@ -103,6 +103,7 @@ function _deps(d = {}) {
     compare: d.compare || ((c, p) => require('./gemini.service').comparePhotoUse(c, p)),
     prep: d.prep || _prep,
     notify: d.notify || _notifyReviewer,
+    notifyRelease: d.notifyRelease || _notifyRelease,
   };
 }
 
@@ -158,7 +159,7 @@ async function checkRow(db, target, deps = {}) {
 const DONE = ['pass', 'rejected', 'review', 'restored'];
 async function _write(db, t, ctx, result, a, b, errCode, d) {
   const client = await db.connect();
-  let newHold = false, status = null, hold = null, rowId = null;
+  let newHold = false, released = false, status = null, hold = null, rowId = null;
   try {
     await client.query('BEGIN');
     const { rows: [row] } = await client.query('SELECT id, hold, status, fingerprint FROM photo_use_checks WHERE assignment_id = $1 FOR UPDATE', [ctx.assignmentId]);
@@ -181,6 +182,7 @@ async function _write(db, t, ctx, result, a, b, errCode, d) {
                 resolved_by = NULL, resolved_at = NULL, resolution = NULL, updated_at = NOW() WHERE id = $1`,
         [rowId, status, hold, ctx.fingerprint, JSON.stringify(_sum(a)), JSON.stringify(_sum(b))]);
       newHold = hold && !wasHold;
+      released = wasHold && hold === false;   // 새 캡처가 통과해 반려가 풀림 — 리뷰어에게 해제 안내 1건(결정 516 후속)
     }
     await client.query('COMMIT');
   } catch (e) {
@@ -188,6 +190,7 @@ async function _write(db, t, ctx, result, a, b, errCode, d) {
     throw e;
   } finally { client.release(); }
   if (newHold) await _afterReject(db, t, rowId, d);
+  if (released) await _afterRelease(db, t, rowId, ctx.fingerprint, d);
   return { status, hold };
 }
 
@@ -201,17 +204,22 @@ async function _afterReject(db, t, rowId, d) {
   } catch (_) { /* 기록 실패는 무시 */ }
 }
 
+/** 반려 해제 안내(커밋 뒤 · 실패해도 해제는 유지 — 기록 칸 없이 경고 로그만). 같은 (줄 기록 · 제출 지문)에는 1:1 문의에 한 번만 남는다(csBridge 다시 보내기 키). */
+async function _afterRelease(db, t, rowId, fingerprint, d) {
+  try { await d.notifyRelease(db, t, `photorel-${rowId}-${fingerprint}`); }
+  catch (e) { logger.warn(`[photoUseCheck] 반려 해제 안내 실패(해제는 유지) tab=${t.tabName} row=${t.rowIndex}: ${String(e && (e.code || e.message)).slice(0, 80)}`); }
+}
 async function _reviewerOf(db, t) {
   const { rows } = await db.query(
     `SELECT phone8, reviewer_name FROM review_index WHERE sheet_id = $1 AND tab_name = $2 AND row_index = $3 AND COALESCE(phone8, '') <> '' LIMIT 1`,
     [t.sheetId, t.tabName, t.rowIndex]);
   return rows[0] || null;
 }
-async function messageText(db) {
+async function messageText(db, key = 'photo_unused') {
   const im = require('../utils/inspectMessages');
   let saved = null;
   try { const { rows } = await db.query('SELECT value FROM app_settings WHERE key = $1 LIMIT 1', [im.SETTING_KEY]); if (rows.length) saved = typeof rows[0].value === 'string' ? JSON.parse(rows[0].value) : rows[0].value; } catch (_) { saved = null; }
-  return im.merge(saved).photo_unused;
+  return im.merge(saved)[key];
 }
 async function _notifyReviewer(db, t, by = '시스템') {
   const who = await _reviewerOf(db, t);
@@ -219,6 +227,16 @@ async function _notifyReviewer(db, t, by = '시스템') {
   const out = await require('./csBridge.service').postInspectionReject({
     sheetId: t.sheetId, tabName: t.tabName, rowIndex: t.rowIndex, reviewerName: who.reviewer_name, phone8: who.phone8,
     message: await messageText(db), by, card: null,
+  });
+  return out ? { sent: true } : { sent: false, error: 'send_failed' };
+}
+
+async function _notifyRelease(db, t, clientMsgId, by = '시스템') {
+  const who = await _reviewerOf(db, t);
+  if (!who) return { sent: false, error: 'no_reviewer_contact' };
+  const out = await require('./csBridge.service').postInspectionReject({
+    sheetId: t.sheetId, tabName: t.tabName, rowIndex: t.rowIndex, reviewerName: who.reviewer_name, phone8: who.phone8,
+    message: await messageText(db, 'photo_unused_release'), by, card: null, clientMsgId,
   });
   return out ? { sent: true } : { sent: false, error: 'send_failed' };
 }
@@ -346,11 +364,11 @@ async function listCards(db, { sheetId, tabName, tabs, limit = 100 } = {}) {
 async function resolve(db, { checkId, action, by } = {}) {
   db = db || _pool();
   const client = await db.connect();
-  let target = null, newHold = false, rowId = null;
+  let target = null, newHold = false, released = false, fp = '', rowId = null;
   try {
     await client.query('BEGIN');
     const { rows: [row] } = await client.query(
-      `SELECT c.id, c.sheet_id, c.tab_name, c.row_index, c.status, c.hold, c.assignment_id FROM photo_use_checks c WHERE c.id = $1 FOR UPDATE`, [Number(checkId) || 0]);
+      `SELECT c.id, c.sheet_id, c.tab_name, c.row_index, c.status, c.hold, c.assignment_id, c.fingerprint FROM photo_use_checks c WHERE c.id = $1 FOR UPDATE`, [Number(checkId) || 0]);
     if (!row) { await client.query('ROLLBACK'); return { ok: false, status: 404, error: '대상을 찾지 못했습니다.' }; }
     const { rows: live } = await client.query(`SELECT 1 FROM photo_assignments a WHERE a.id = $1 AND a.released_at IS NULL AND ${_pb().ASG_IS_CURRENT('a')}`, [row.assignment_id]);
     if (!live.length) { await client.query('ROLLBACK'); return { ok: false, status: 409, error: '이미 사진 배정이 풀린 줄입니다.' }; }
@@ -358,6 +376,7 @@ async function resolve(db, { checkId, action, by } = {}) {
     if (action === 'restore') {
       if (!isHold) { await client.query('ROLLBACK'); return { ok: false, status: 409, error: '이미 반려가 풀려 있습니다.' }; }
       await client.query(`UPDATE photo_use_checks SET hold = FALSE, status = 'restored', resolution = 'restored', resolved_by = $2, resolved_at = NOW(), updated_at = NOW() WHERE id = $1`, [row.id, by || '']);
+      released = true; fp = row.fingerprint || '';
     } else if (action === 'ok') {
       if (isHold || row.status !== 'review') { await client.query('ROLLBACK'); return { ok: false, status: 409, error: '확인이 필요한 상태가 아닙니다.' }; }
       await client.query(`UPDATE photo_use_checks SET status = 'restored', resolution = 'staff_ok', resolved_by = $2, resolved_at = NOW(), updated_at = NOW() WHERE id = $1`, [row.id, by || '']);
@@ -373,6 +392,7 @@ async function resolve(db, { checkId, action, by } = {}) {
     throw e;
   } finally { client.release(); }
   let notify = null;
+  if (released) { await _afterRelease(db, target, rowId, fp || 'nofingerprint', { notifyRelease: (d, t, key) => _notifyRelease(d, t, key, by || '직원') }); notify = { attempted: true, kind: 'release' }; }
   if (newHold) { await _afterReject(db, target, rowId, { notify: (d, t) => _notifyReviewer(d, t, by || '직원') }); notify = { attempted: true }; }
   return { ok: true, action, notify };
 }

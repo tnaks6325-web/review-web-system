@@ -13,7 +13,7 @@
 - 글꼴: Pretendard 1.3.9 한 벌. 구글 글꼴 줄 제거(`index`·`campaign`·`search` 의 Noto Sans KR, `report` 의 실패하던 「Pretendard」). `campaign`·`report` 는 고정 판 줄을 직접 읽는다.
 - 글자: 11px 미만 → 11px 이상(`px` 와 `rem` 177곳) · 굵기 800·900 → 700 · 700 → 600 · 자간 0(참여 카드 상품 이름 · 리뷰내역 묶음 줄은 종전 자간) · 색 번짐 그림자·그라데이션·알약 모양 정리.
 - 주소창 색: `theme-color`(홈·공고·제출·공유 목록·오프라인) = 매니페스트 `theme_color`·`background_color` = `#f4f1ea`. `campaign.html` 에는 `theme-color` 가 없어 새로 넣었다.
-- 가드: 새 `reviewerPalette541.test.js`(9). 값만 맞춘 기존 가드(검사 의미 불변) — `blogAlphaMark`(굵기) · `reviewerSmallFixes467`(굵기) · `reviewerHomeSlowNotice534`(글자색) · `reviewerSavedDeliveryLabel`(이름표 색 — 한 가지 색 유지) · `fixtures/newKindsBase.json`(완료 문구 글자색 2곳).
+- 가드: 새 `reviewerPalette541.test.js`(9). 값만 맞춘 기존 가드(검사 의미 불변) — `blogAlphaMark`(굵기) · `reviewerSmallFixes467`(굵기) · `reviewerHomeSlowNotice534`(글자색) · `reviewerSavedDeliveryLabel`(이름표 색 — 한 가지 색 유지) · `fixtures/newKindsBase.json`(완료 문구 글자색 2곳) · `photoRejectGuideText`(결정 546 — 반려 중 채움 단추 바탕 · 저장 단추 글자색).
 
 ## 검증 (실제 출력)
 내 컴퓨터 · 가짜 서버(127.0.0.1) · 가짜 자료. 지금 = origin/main(b4002455), 바뀐 뒤 = 이 브랜치.
