@@ -565,8 +565,12 @@ router.post('/order-cancel', imageApiLimiter, async (req, res) => {
     }
     /* ★ 결정 438(Q7 ①) — 영수증리뷰 줄은 「품절」 사유를 **서버도** 받지 않는다(화면만 숨기지 않는다) · 취소는 영수증용 실행(kind:'receipt' — 품절·가격 신고로 세지 않음 · 영수증용 문구). */
     const _receiptRow = await require('../services/receiptPool.service').isReceiptPoolTab(pool, sheetId, tabName);
-    if (_receiptRow && !roc.RECEIPT_CANCEL_REASONS.some(r => r.key === String(b.reasonKey))) {
+    if (_receiptRow && !roc.receiptCancelReasonOk(b.reasonKey)) {
       return res.status(400).json({ ok: false, code: 'reason_not_allowed', error: '영수증리뷰 참여에는 이 취소 사유를 쓸 수 없어요. 다른 사유를 선택해주세요.' });
+    }
+    // ★ 결정 539 — 「영수증 문제」 사유는 영수증 줄에서만 받는다.
+    if (!_receiptRow && roc.isReceiptProblemReason(b.reasonKey)) {
+      return res.status(400).json({ ok: false, code: 'reason_not_allowed', error: '이 참여에는 이 취소 사유를 쓸 수 없어요. 다른 사유를 선택해주세요.' });
     }
     /* ★ 결정 457(M4) — 예약리뷰 줄도 「품절」·「가격」 사유를 **서버가** 받지 않는다(2명이 「품절」을 고르면 그 예약 공고 전체가 자동으로 멈춘다 — 결정 229·259). 영수증이 아니면 예약 탭인지 본다. */
     const _bookingRow = !_receiptRow && await require('../services/bookingSlots.service').isBookingTab(pool, sheetId, tabName);
