@@ -110,6 +110,7 @@ app.use('/api/diag',      diagRoutes);
 // (/api/dedupe — 옛 대시보드 리뷰폴더 중복정리(Drive 휴지통 + 시트 '중복' 마킹)는 2026-09-28 제거, 결정 186 56번)
 app.use('/api/campaign',  campaignRoutes);
 app.use('/api/order/photos/:workOrderId', require('./routes/photoIntake.routes'));   // 결정 525 — 포토사진 인트라넷 입구(X-Intake-Key · order 라우터보다 먼저)
+app.use('/api/hub',       require('./routes/hubSummary.routes'));   // 결정 540 — 허브 광고주 요약 통로(X-Intake-Key · 읽기 전용 GET · order 라우터보다 먼저)
 app.use('/api/order',     orderRoutes);
 app.use('/api/product',   productRoutes);
 
