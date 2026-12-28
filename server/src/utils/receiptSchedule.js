@@ -23,7 +23,7 @@ const SCHEDULE_MAX_COUNT = 999;
 const SCHEDULE_MAX_DAYS = 1000;   // 안전 상한(큰 오타로 서버가 멈추지 않게) — 사용자가 정한 값이 아니다(보고)
 /** 결정 538 — 이 날짜 **앞**의 일정일에 못 채운 건수는 이어받지 않는다(직원이 이미 손으로 더했다 · 사용자 확정 2026-12-28). 시험이 과거로 돌릴 수 있게 exports 의 값을 읽는다. */
 const CARRY_SINCE = '2026-12-28';
-/** 결정 538 — 이어받는 날 수의 안전 상한(무한 반복 방지). 건수가 최대 999 · 하루 최소 1건이라 현실에서는 닿지 않는다 — 사용자가 정한 값이 아니다(보고). */
+/** 결정 538 — 오늘부터 앞으로 미리 세는 이어받는 날 수의 안전 상한(무한 반복 방지 · 지난 날은 세지 않는다 — 모집 마감이 아니다). 건수가 최대 999 · 하루 최소 1건이라 현실에서는 닿지 않는다 — 사용자가 정한 값이 아니다(보고). */
 const CARRY_MAX_DAYS = 400;
 const _DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -246,8 +246,9 @@ function carryPlan(list, takenByDate, today, opts) {
   if (today <= last && listed[today] === undefined) ahead += takenAt(today);
   need = total - before - ahead;
   let d = last;
-  for (let i = 0; need > 0 && i < maxDays; i++) {
+  for (let upcoming = 0; need > 0;) {   // 지난 날은 오늘에서 저절로 끝난다 — 상한은 오늘·앞날에만 센다(지난 날이 상한을 다 써 모집이 끝나 버리지 않게)
     d = _addDays(d, 1);
+    if (d >= today && ++upcoming > maxDays) break;
     const q = Math.min(cap, need), t = takenAt(d);
     if (d < today) { out.days.push({ date: d, count: q, taken: t, state: 'past' }); need -= t; }
     else { out.days.push({ date: d, count: q, taken: t, state: d === today ? 'today' : 'plan' }); need -= Math.max(q, t); }

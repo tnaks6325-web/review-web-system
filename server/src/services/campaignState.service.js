@@ -2187,7 +2187,7 @@ async function _loadSequentialSchedules(db, ids, { planPatch = null } = {}) {
   }
   try {
     const { rows: camps } = await db.query(
-      `SELECT id, to_char(start_date, 'YYYY-MM-DD') AS start_date, skip_weekends, daily_limit, recruit_total
+      `SELECT id, to_char(start_date, 'YYYY-MM-DD') AS start_date, skip_weekends, daily_limit, recruit_total, to_char(one_day_open_date, 'YYYY-MM-DD') AS one_day_open_date
          FROM recruit_campaigns WHERE id::text = ANY($1::text[])`, [ids]);
     const { rows: opts } = await db.query(
       `SELECT campaign_id, opt_key, recruit_total, daily_limit, status
