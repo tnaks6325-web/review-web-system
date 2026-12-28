@@ -236,7 +236,8 @@ console.log('\n[8] 신청 관문 · 목록');
   ok('★★ 참여형 관문은 날짜별 계획을 넘긴다',
     /weekendPublicationState\(camp, now, countsMap\.get\(id\) && countsMap\.get\(id\)\.plans\)/.test(cr));
   ok('★★ 관리자 목록도 계획을 넘긴다(카드와 관문이 갈리지 않게)',
-    /weekendPublicationState\(r, now, stateCnt && stateCnt\.plans\)/.test(cr));
+    /_weekendView\(r, now, stateCnt, st\)/.test(cr)
+    && /function _weekendView[\s\S]{0,300}?weekendPublicationState\(row, now, counts && counts\.plans\)/.test(cr));
   ok('카드에 쉬는 날 종류를 싣는다', (cr.match(/closedKind: /g) || []).length >= 4);
   const cards = read('../frontend/js/campaign-cards.js');
   ok('★ 카드 라벨은 서버 closedKind 로만 가른다(화면 재판정 0)', /c\.closedKind === 'holiday' \? '공휴일 미게시' : '주말 미게시'/.test(cards)

@@ -1234,7 +1234,7 @@ function renderPre(){
   jb.textContent = st==='open' ? '참여하기'
     : st==='preopen' ? ((CampCards._fmtOpenLabel ? CampCards._fmtOpenLabel(c.opensAt).replace(/^매일 /, '').replace(/ 오픈$/, '') : CampCards._fmtHM(c.opensAt)) + ' 오픈 예정')
     : st==='cutoff' ? '오늘 마감'
-    : c.stateReason==='weekend_unpublished' ? (_md(c.resumesOn) ? _md(c.resumesOn) + ' 재개 예정' : '오늘은 진행이 없어요')   // 주말·공휴일 미게시 = 끝난 공고가 아니다(날짜는 위 카드와 같은 서버 값)
+    : (c.stateReason==='weekend_unpublished' && c.willResume===true && _md(c.resumesOn)) ? _md(c.resumesOn) + ' 재개 예정'   // 주말·공휴일 미게시 — 서버가 「다시 연다」고 한 공고만(총원이 찼거나 끝난 공고는 아래 「모집 종료」 그대로)
     : c.stateReason==='rest_day' ? '오늘은 진행이 없어요'
     : st==='daily_done' ? '오늘 마감'
     : st==='soft_full' ? '잔여 대기 중'

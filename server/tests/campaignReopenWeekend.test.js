@@ -229,15 +229,60 @@ console.log('\n[7] 공고 상세 아래 버튼');
     vm.runInNewContext(`(() => { ${html.slice(i, j)} })()`, { $, c, CampCards });
     return els.joinBtn;
   };
+  /* ★★ 「재개 예정」은 서버가 willResume=true 로 약속한 공고만 — 값이 없으면(옛 서버) 「모집 종료」 그대로 */
   const wk = { state: 'weekend_unpublished', stateReason: 'weekend_unpublished', resumesOn: MON };
-  const b = btn(wk);
-  ok('★★ 쉬는 날 당일 = 「8/24(월) 재개 예정」(종전 「모집 종료」)', b.textContent === '8/24(월) 재개 예정');
+  ok('★★ 옛 서버(willResume 없음) = 「모집 종료」 — 재개를 약속하지 않는다', btn(wk).textContent === '모집 종료');
+  const b = btn({ ...wk, willResume: true });
+  ok('★★ 쉬는 날 당일 + willResume = 「8/24(월) 재개 예정」(종전 「모집 종료」)', b.textContent === '8/24(월) 재개 예정');
   ok('★★ 버튼은 계속 꺼져 있다(신청은 여전히 막힘)', b.disabled === true);
-  ok('재개일을 모르면 날짜를 지어내지 않는다', btn({ ...wk, resumesOn: null }).textContent === '오늘은 진행이 없어요');
+  ok('재개일을 모르면 날짜를 지어내지 않는다(「모집 종료」)', btn({ ...wk, willResume: true, resumesOn: null }).textContent === '모집 종료');
+  ok('willResume=false = 「모집 종료」', btn({ ...wk, willResume: false }).textContent === '모집 종료');
   ok('★ 진짜 끝난 공고·보관 공고는 「모집 종료」 그대로',
     btn({ state: 'closed' }).textContent === '모집 종료' && btn({ state: 'closed', stateReason: 'archived', resumesOn: MON }).textContent === '모집 종료');
   ok('모집중·오늘 마감은 그대로', btn({ state: 'open' }).textContent === '참여하기' && btn({ state: 'open' }).disabled === false
     && btn({ state: 'cutoff' }).textContent === '오늘 마감');
+
+  /* ── [7-2] 진짜 _publicView → 진짜 버튼 코드 끝에서 끝까지 ───────────────
+     서버 뷰가 「다시 연다」고 약속한 공고만 「재개 예정」이고, 시작 전 공고는 쉬는 날에도 「오픈 예정」을 지킨다. */
+  const route = read('src/routes/campaign.routes.js');
+  const grab = (a, b) => { const x = route.indexOf(a), y = route.indexOf(b, x); return x < 0 || y < 0 ? '' : route.slice(x, y); };
+  const src = grab('const PUBLIC_FIELDS_LEGACY', '/** 결정 259: 품절 멈춤 서비스') + grab('function _pick(', '/* 작업표 기준 오늘 채움 수를');
+  ok('[7-2] 진짜 _publicView·_weekendView 소스를 뽑는다', /function _publicView/.test(src) && /function _weekendView/.test(src));
+  const ctx = { ...state, kstDateStr: require('../src/utils/campaignFee').kstDateStr,
+    weekendPublicationState, logger: console, _optionPause: () => ({ ENABLED: true }),
+    blogGuideSvc: { publicView: () => null } };
+  vm.createContext(ctx);
+  vm.runInContext(src + ';this.pv = _publicView', ctx);
+  const Z = { activeHolds: 0, todayActiveHolds: 0, submittedAll: 0, todaySubmitted: 0, submittedBeforeToday: 0 };
+  const mk = ds => ({ ok: true, dates: ds.map(d => ({ date: d, slots: 3 })), byDate: Object.fromEntries(ds.map(d => [d, 3])),
+    firstDate: ds[0], lastDate: ds[ds.length - 1], totalSlots: ds.length * 3 });
+  const row0 = { id: 'x', title: 't', participation_mode: true, status: 'active', daily_limit: 6, recruit_total: 20,
+    start_date: '2026-08-17', skip_weekends: true, window_start: '13:00', window_end: '18:00', work_kind: 'review' };
+  const run = (o, cnt, sch, day) => {
+    const v = ctx.pv({ ...row0, ...o }, { ...Z, ...cnt }, new Date(`${day || SAT}T05:00:00Z`), sch || null);
+    return { v, text: btn(v).textContent };
+  };
+  const eq = (msg, r, t) => ok(`${msg} → 「${t}」${r.text === t ? '' : ` (실제 「${r.text}」 · state=${r.v.state} · willResume=${r.v.willResume})`}`, r.text === t);
+  eq('[7-2] 진행 중 공고 + 토요일', run({}), '8/24(월) 재개 예정');
+  eq('[7-2] 시작일이 그 토요일(총 9명 · 일 6명)', run({ start_date: SAT, recruit_total: 9 }), '8/24(월) 재개 예정');
+  eq('[7-2] 닫힌 공고(status closed)', run({ status: 'closed' }), '모집 종료');
+  eq('[7-2] 총원이 찬 공고', run({}, { submittedAll: 20, submittedBeforeToday: 20 }), '모집 종료');
+  eq('[7-2] 작업표 일정이 금요일에 끝난 공고', run({}, {}, mk(['2026-08-17', FRI])), '모집 종료');
+  eq('[7-2] 작업표 일정의 마지막 날이 그 토요일', run({}, {}, mk(['2026-08-17', SAT])), '모집 종료');
+  eq('[7-2] 보관 공고', run({ archived_at: '2026-08-20' }), '모집 종료');
+  ok('[7-2] 진행 중 공고의 willResume 은 true', run({}).v.willResume === true);
+  ok('[7-2] 보관 공고의 willResume 은 null', run({ archived_at: '2026-08-20' }).v.willResume === null);
+  ok('[7-2] 닫힌 공고의 willResume 은 false(재개 날짜가 계산돼도 약속하지 않는다)', run({ status: 'closed' }).v.willResume === false);
+  ok('[7-2] 총원이 찬 공고의 willResume 은 false', run({}, { submittedAll: 20, submittedBeforeToday: 20 }).v.willResume === false);
+  ok('[7-2] 쉬는 날이 아니면 willResume 은 null', run({}, {}, null, FRI).v.willResume === null);
+  for (const [d, label] of [[FRI, '금'], [SAT, '토'], [SUN, '일'], [MON, '월']]) {
+    const r = run({ start_date: '2026-09-02' }, {}, null, d);
+    eq(`[7-2] 시작일 9/2(수) 공고를 ${label}요일에 봄`, r, '9/2(수) 13:00 오픈 예정');
+    ok(`[7-2] 그때 뷰 state 는 preopen (${label})`, r.v.state === 'preopen');
+  }
+  eq('[7-2] 시작일 일요일(8/23) 공고를 토요일에 봄', run({ start_date: SUN }), '8/24(월) 13:00 오픈 예정');
+  ok('[7-2] 직원 목록도 같은 _weekendView 를 쓴다(소스)',
+    /const _weekend = _weekendView\(r, now, stateCnt, st\);/.test(route) && /const weekend = _weekendView\(row, now, counts, st\);/.test(route));
 }
 
 console.log(failed ? `\ncampaignReopenWeekend: FAILED (${failed})` : '\ncampaignReopenWeekend: passed');

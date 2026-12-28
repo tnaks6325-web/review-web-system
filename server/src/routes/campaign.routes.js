@@ -936,6 +936,21 @@ function _weekendResume(row, weekend, counts, now, schedule) {
   catch (e) { logger.warn('[campaign] 주말 재개일 계산 실패(무시): ' + e.message); return null; }
 }
 
+/**
+ * 쉬는 날 미게시 표시(주말·공휴일 제외) — **표시 전용**. 시작일 전 공고는 덮지 않는다.
+ * ★ 시작일 전 공고의 「오픈 예정」은 상태엔진이 이미 **실제로 여는 첫날**을 말한다(`nextOpenDate`).
+ *   그 위에 「미게시 · 1/11 재개」를 덮으면 엔진이 말한 1/20 오픈을 어기는 날짜가 나온다.
+ *   신청을 받고 막는 판정(apply 게이트의 weekendPublicationState)은 그대로다 — 여기는 화면 값만.
+ * 같은 모양({ blocked, reason, message, resumesOn })을 돌려준다.
+ */
+function _weekendView(row, now, counts, st) {
+  const weekend = weekendPublicationState(row, now, counts && counts.plans);
+  if (weekend.blocked && st && st.state === 'preopen' && st.startDate && kstDateStr(now) < st.startDate) {
+    return { blocked: false, reason: null, message: null, resumesOn: null };
+  }
+  return weekend;
+}
+
 /** ★ 결정 522 — 공개 응답의 블로그 가이드 보기. 블로그 공고에 읽을 수 있는 가이드가 있을 때만 `blog_guide_view` 키가 생긴다(없으면 종전 응답과 같다). */
 function _blogGuidePublic(row) {
   try {
@@ -964,7 +979,7 @@ function _publicView(row, counts, now, schedule) {
   const st = computeCampaignState(row, counts || {
     activeHolds: 0, todayActiveHolds: 0, submittedAll: 0, todaySubmitted: 0, submittedBeforeToday: 0,
   }, now, schedule);
-  const weekend = weekendPublicationState(row, now, counts && counts.plans);
+  const weekend = _weekendView(row, now, counts, st);
   const resume = _weekendResume(row, weekend, counts, now, schedule);
   return _overArchived(row, {
     ..._pick(row, PUBLIC_FIELDS_PARTICIPATION),
@@ -977,7 +992,7 @@ function _publicView(row, counts, now, schedule) {
     closesAt: st.closesAt,
     cutoffAt: st.cutoffAt,
     allDay: st.allDay === true,       // 자율주문(종일 오픈) 신호
-    startDate: st.startDate || null,  // 시작일(062) — 시작일 전엔 state=preopen + opensAt=시작일 오픈시각
+    startDate: st.startDate || null,  // 시작일(062) — 시작일 전엔 state=preopen + opensAt=시작일 이후 실제로 여는 첫날의 오픈시각
     // ★ 시트 일정 파생(063): 마감일·오늘 물량·다음 진행일. 미파생이면 전부 없음(기존 동작).
     endDate: st.endDate || null,
     scheduleSource: st.scheduleSource || null,
@@ -985,6 +1000,8 @@ function _publicView(row, counts, now, schedule) {
     stateMessage: weekend.blocked ? weekend.message : null,
     closedKind: weekend.blocked ? (weekend.closedKind || 'weekend') : null,
     resumesOn: resume ? resume.date : weekend.resumesOn,
+    // 쉬는 날 미게시 중인 공고가 **실제로 다시 열릴 때만** true(재개일을 못 구했거나 끝난 공고는 약속하지 않는다). 쉬는 날이 아니면 null.
+    willResume: weekend.blocked ? (!!resume && !['closed', 'soft_full'].includes(st.state)) : null,
     // 주말 미게시 카드의 "재개까지" 카운트다운 기준(ISO). 차단 중이 아니면 null.
     resumesAt: resume ? resume.iso : null,
     nextWorkDate: st.nextWorkDate || null,
@@ -1002,6 +1019,7 @@ function _publicView(row, counts, now, schedule) {
  *  closedKind·resumes*)의 값만 덮는다(공개 칸 추가 0 · 결정 431). 주말 미게시·품절 멈춤보다 보관이 이긴다. */
 function _overArchived(row, view) {
   const arc = reviewerArchivedState(row);
+  if (arc && 'willResume' in view) view.willResume = null;   // 보관 공고는 다시 열지 않는다 — 재개를 약속하지 않는다
   return arc ? Object.assign(view, arc) : view;
 }
 
@@ -3802,7 +3820,7 @@ async function _adminCampaignList(req, res, next) {
          카드 렌더러의 weekend 분기(_zeroQuotaNote·footer)가 이미 이 값을 기다리고 있었다. */
       /* ★ 날짜별 계획(095)을 함께 넘긴다 — 빠지면 사람이 인원을 넣어 연 주말·공휴일도 관리자 카드엔
          "미게시"로 보여 신청 관문(계획을 보는 쪽)과 갈린다(2026-09-23 공휴일 정리). */
-      const _weekend = weekendPublicationState(r, now, stateCnt && stateCnt.plans);
+      const _weekend = _weekendView(r, now, stateCnt, st);
       const _resume = _weekendResume(r, _weekend, stateCnt, now, _sch);
       return {
         ...r,
