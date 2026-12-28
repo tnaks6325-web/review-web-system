@@ -1229,15 +1229,16 @@ function renderPre(){
     : '상품·옵션·결제금액, 유입가이드, 구매양식은<br/>참여 후에 확인할 수 있어요.';
   const jb = $('joinBtn');
   const st = c.state;
+  const _md = (CampCards._fmtMD ? CampCards._fmtMD : () => '');
   jb.disabled = st !== 'open';
   jb.textContent = st==='open' ? '참여하기'
     : st==='preopen' ? ((CampCards._fmtOpenLabel ? CampCards._fmtOpenLabel(c.opensAt).replace(/^매일 /, '').replace(/ 오픈$/, '') : CampCards._fmtHM(c.opensAt)) + ' 오픈 예정')
     : st==='cutoff' ? '오늘 마감'
+    : c.stateReason==='weekend_unpublished' ? (_md(c.resumesOn) ? _md(c.resumesOn) + ' 재개 예정' : '오늘은 진행이 없어요')   // 주말·공휴일 미게시 = 끝난 공고가 아니다(날짜는 위 카드와 같은 서버 값)
     : c.stateReason==='rest_day' ? '오늘은 진행이 없어요'
     : st==='daily_done' ? '오늘 마감'
     : st==='soft_full' ? '잔여 대기 중'
     : '모집 종료';
-  const _md = (CampCards._fmtMD ? CampCards._fmtMD : () => '');
   $('preFootNote').textContent =
       c.stateReason==='archived' ? (c.stateMessage || '모집이 끝난 공고예요')   // ★ 결정 432 — 보관(내린) 공고
     : c.stateReason==='rest_day' ? (c.nextWorkDate ? '다음 진행일은 ' + _md(c.nextWorkDate) + '이에요' : '다음 진행일이 정해지면 다시 열려요')

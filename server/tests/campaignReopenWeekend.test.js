@@ -215,5 +215,30 @@ console.log('\n[6] 카드 렌더 실행');
   ok('★ 오늘 마감 카드와 같은 등급 — 원래 순서를 앞지르지 않는다', order2 === 'd,w');
 }
 
+/* ── [7] 공고 상세 아래 버튼 — 쉬는 날 당일은 끝난 공고가 아니다 ───────── */
+console.log('\n[7] 공고 상세 아래 버튼');
+{
+  const html = read('../frontend/campaign.html');
+  const i = html.indexOf("const jb = $('joinBtn');"), j = html.indexOf('// 🧾 결정 485', i);
+  ok('상세 화면의 버튼 문구 구간을 찾는다', i > 0 && j > i);
+  const cards = { window: { addEventListener() {} }, document: { getElementById: () => null, addEventListener() {} }, console, setTimeout, API_BASE_URL: '' };
+  vm.createContext(cards); vm.runInContext(read('../frontend/js/campaign-cards.js'), cards);
+  const CampCards = cards.window.CampCards;
+  const btn = c => {
+    const els = {}; const $ = id => (els[id] = els[id] || {});
+    vm.runInNewContext(`(() => { ${html.slice(i, j)} })()`, { $, c, CampCards });
+    return els.joinBtn;
+  };
+  const wk = { state: 'weekend_unpublished', stateReason: 'weekend_unpublished', resumesOn: MON };
+  const b = btn(wk);
+  ok('★★ 쉬는 날 당일 = 「8/24(월) 재개 예정」(종전 「모집 종료」)', b.textContent === '8/24(월) 재개 예정');
+  ok('★★ 버튼은 계속 꺼져 있다(신청은 여전히 막힘)', b.disabled === true);
+  ok('재개일을 모르면 날짜를 지어내지 않는다', btn({ ...wk, resumesOn: null }).textContent === '오늘은 진행이 없어요');
+  ok('★ 진짜 끝난 공고·보관 공고는 「모집 종료」 그대로',
+    btn({ state: 'closed' }).textContent === '모집 종료' && btn({ state: 'closed', stateReason: 'archived', resumesOn: MON }).textContent === '모집 종료');
+  ok('모집중·오늘 마감은 그대로', btn({ state: 'open' }).textContent === '참여하기' && btn({ state: 'open' }).disabled === false
+    && btn({ state: 'cutoff' }).textContent === '오늘 마감');
+}
+
 console.log(failed ? `\ncampaignReopenWeekend: FAILED (${failed})` : '\ncampaignReopenWeekend: passed');
 process.exit(failed ? 1 : 0);
