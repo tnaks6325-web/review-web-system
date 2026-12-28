@@ -5599,7 +5599,7 @@ async function _inheritSlotPlanInTx(client, { sheetId, tabName, row, headers }) 
   return { cells, optionText };
 }
 
-async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision, requireCancelledOrder = false, requireNoReview = false, noReplenish = false, receiptProblemReason = '' }) {
+async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision, requireCancelledOrder = false, requireNoReview = false, noReplenish = false, receiptProblem = null }) {
     // 작업표 행과 리뷰어 참여내역은 같은 참여 단위다. 기존처럼 화면 오버레이만
     // 숨기면 review_index/order_submissions 쪽의 "내 참여내역"이 남아 서로 다른
     // 사실을 말하게 된다. 행을 잠근 뒤, 이 행에만 연결된 신원·참여 링크를 함께 해제한다.
@@ -5886,10 +5886,10 @@ async function _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expec
     /* ★★ 결정 539 — 리뷰어가 「영수증 문제」로 취소했으면 그 영수증을 문제 영수증으로 표시한다(다음 참여자에게 나가지 않게 · 같은 트랜잭션).
          SAVEPOINT 격리 — 표시가 실패해도 취소는 된다(그만둘 길이 막히지 않게 · 표시 못 했으면 표시했다고 말하지 않는다). 담당자 [줄 삭제]는 이유를 넘기지 않아 종전 그대로. */
     let receiptProblemMarked = false;
-    if (_receiptBound && replacement && receiptProblemReason) {
+    if (_receiptBound && replacement && receiptProblem) {
       await client.query('SAVEPOINT receipt_cancel_problem');
       try {
-        receiptProblemMarked = await require('./receiptSwap.service').markProblemOnCancelInTx(client, { sheetId, tabName, seq: replacement.rows[0].seq, reason: receiptProblemReason });
+        receiptProblemMarked = await require('./receiptSwap.service').markProblemOnCancelInTx(client, { sheetId, tabName, seq: replacement.rows[0].seq, ...receiptProblem });
         await client.query('RELEASE SAVEPOINT receipt_cancel_problem');
       } catch (e) {
         receiptProblemMarked = false;
@@ -5967,7 +5967,7 @@ async function hideWorkdeskRow(args = {}) {
   }
   return out;
 }
-async function _hideWorkdeskRowOnce({ sheetId, tabName, rowId, by = 'admin', actorRole = null, expectedRevision, requireNoReview = false, receiptProblemReason = '' } = {}) {
+async function _hideWorkdeskRowOnce({ sheetId, tabName, rowId, by = 'admin', actorRole = null, expectedRevision, requireNoReview = false, receiptProblem = null } = {}) {
   const db = getPool();
   // 살아 있는 구매양식이 붙은 행인지 먼저 본다(짧은 조회 — 잠금 없음).
   let liveOrderId = null;
@@ -5994,7 +5994,7 @@ async function _hideWorkdeskRowOnce({ sheetId, tabName, rowId, by = 'admin', act
   // ★ 결정 439 — 탭 잠금이 이 트랜잭션의 첫 잠금(lifecycle 뒤 · 내 줄 앞).
   const runInOwnTx = () => _runWorkdeskMutation({ sheetId, tabName, rowId }, async client => {
     await _lockHideTabFirstInTx(client, { sheetId, tabName });
-    return _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision, requireCancelledOrder: true, requireNoReview, receiptProblemReason });
+    return _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision, requireCancelledOrder: true, requireNoReview, receiptProblem });
   });
 
   let result = null;
@@ -6017,7 +6017,7 @@ async function _hideWorkdeskRowOnce({ sheetId, tabName, rowId, by = 'admin', act
           if (rows.length !== 1 || String(rows[0].order_submission_id || '') !== String(liveOrderId)) throw new HideRowError('row_changed');
         },
         // 행 제거·총원 보충을 주문 취소와 같은 트랜잭션에 둔다. 여기서 throw 하면 취소도 롤백된다.
-        beforeCancelCommit: async (client) => { result = await _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision, requireNoReview, receiptProblemReason }); },
+        beforeCancelCommit: async (client) => { result = await _hideParticipantInTx(client, { sheetId, tabName, rowId, by, expectedRevision, requireNoReview, receiptProblem }); },
       });
       if (!canceled || !canceled.ok) return { ok: false, error: (canceled && canceled.code) || 'order_cancel_failed' };
       // 그 사이 다른 경로가 먼저 취소했다면 본문이 돌지 않았다 — 행 제거만 이어서 한다.

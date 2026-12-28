@@ -280,17 +280,18 @@ async function staffAction({ sheetId, tabName, rowId, action, reason, actor } = 
 /**
  * ★ 결정 539 — 리뷰어가 「영수증 문제」를 이유로 참여를 취소할 때, 그 영수증을 문제 영수증으로 표시한다(다음 참여자에게 나가지 않는다).
  *   부르는 곳 = 줄 삭제 실행부(trackB._hideParticipantInTx) 하나 — 영수증이 보충 줄로 옮겨 간 **뒤**, 취소와 같은 트랜잭션 안(탭 잠금을 이미 쥐고 있다).
- *   seq = 보충 줄 번호. 리뷰를 낸 영수증 · 이미 문제인 영수증 · 모르는 이유 = 표시하지 않는다(취소는 그대로).
+ *   seq = 보충 줄 번호 · applicationId = 취소하는 신청(그 영수증을 지금 쥔 신청이 아니면 표시하지 않는다). 리뷰를 낸 영수증 · 이미 문제인 영수증 · 모르는 이유 = 표시하지 않는다(취소는 그대로).
  *   남용 방지: 같은 공고에서 한 사람당 1번만 표시한다(바꾸기 1번과 따로 센다 — 바꾼 영수증도 안 되면 취소로 한 번 더 알릴 수 있다). 넘으면 취소만 되고 이유는 기록에 남는다.
  * @returns {Promise<boolean>} 표시했으면 true
  */
-async function markProblemOnCancelInTx(client, { sheetId, tabName, seq, reason } = {}) {
+async function markProblemOnCancelInTx(client, { sheetId, tabName, seq, reason, applicationId } = {}) {
   if (!Object.prototype.hasOwnProperty.call(REVIEWER_REASONS, String(reason || ''))) return false;
   const { rows } = await client.query(
     `SELECT id, work_order_id, status, problem_at, reviewed_at FROM receipt_pool WHERE sheet_id = $1 AND tab_name = $2 AND seq = $3 FOR UPDATE`, [sheetId, tabName, seq]);
   const p = rows[0];
   if (!p || p.status !== 'open' || p.problem_at || p.reviewed_at) return false;
-  const { rows: apps } = await client.query('SELECT id FROM campaign_applications WHERE receipt_pool_id = $1 ORDER BY id DESC LIMIT 1', [p.id]);
+  // 취소한 그 신청만 — 영수증으로 되짚으면 앞서 그 영수증을 돌려준 다른 사람이 잡힌다(바꾸기로 옮겨 온 경우)
+  const { rows: apps } = await client.query('SELECT id FROM campaign_applications WHERE id = $1 AND receipt_pool_id = $2', [Number(applicationId) || 0, p.id]);
   if (!apps.length || await _reviewerSwapCount(client, apps[0].id, 'cancel') >= REVIEWER_CANCEL_MARK_LIMIT) return false;
   await client.query(
     `UPDATE receipt_pool SET problem_at = NOW(), problem_reason = $2, problem_by = '리뷰어(참여 취소)', joined_date = NULL, review_deadline = NULL, updated_at = NOW() WHERE id = $1`, [p.id, reason]);

@@ -154,6 +154,17 @@ function handlerOf(router, method, p) {
     const lg = await logs(S2);
     t('기록: 바꾸기 1 · 취소 표시 1(바꾸기 횟수에 섞이지 않음)', lg.map(l => l.action).join() === 'swap,cancel', lg);
 
+    console.log('3-2) 남이 돌려준 영수증으로 바꾼 뒤 취소 — 횟수는 취소한 본인 것');
+    const S3 = await FX.makeSet(env, { n: 2 });
+    const X = await person(), Y = await person();
+    const jX = await joinAs(S3, X), jY = await joinAs(S3, Y);   // X=1번 · Y=2번(신청 번호는 Y 가 뒤)
+    await cancelAs(jY, 'personal');
+    const sx = await swapAs(jX, 'unreadable');
+    t('준비: X 가 Y 가 돌려준 2번으로 바꿈', sx.statusCode === 200 && sx.body.receiptNo === 2, sx.body);
+    await cancelAs(jX, 'unreadable');
+    const lx = (await q(`SELECT application_id FROM receipt_swap_log WHERE sheet_id = $1 AND tab_name = $2 AND action = 'cancel'`, [S3.sheetId, S3.tab])).rows;
+    t('★★★ 취소 표시는 앞서 그 영수증을 받았던 사람(Y)이 아니라 취소한 X 의 것으로 남는다', !!(await poolNo(S3, 2)).problem_at && lx.length === 1 && Number(lx[0].application_id) === Number(jX.app.applicationId), { lx, x: jX.app.applicationId, y: jY.app.applicationId });
+
     console.log('4) 표시 실패 · 주문취소 창 · 담당자 줄 삭제');
     const E = await person(), jE = await joinAs(S2, E);
     const real = SW.markProblemOnCancelInTx;

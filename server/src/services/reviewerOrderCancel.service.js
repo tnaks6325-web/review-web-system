@@ -132,11 +132,19 @@ async function cancelOrderByReviewer({ sheetId, tabName, rowIndex, phone8 = '', 
 
   const trackB = require('./trackB.service');
   const by = `reviewer:${String(phone8 || '').slice(-4)}`;
+  /* ★ 결정 539 — 취소하는 신청을 **취소 전에** 주문 번호로 찾아 둔다(취소하면 신청에서 주문 번호가 지워진다). 못 찾으면 표시만 생략하고 취소는 한다. */
+  let receiptProblem = null;
+  if (isReceipt && isReceiptProblemReason(reasonKey) && gate.orderSubmissionId) {
+    try {
+      const { rows } = await db.query('SELECT id FROM campaign_applications WHERE order_submission_id = $1', [gate.orderSubmissionId]);
+      if (rows.length === 1) receiptProblem = { reason: String(reasonKey), applicationId: rows[0].id };
+    } catch (e) { logger.warn(`[reviewer-cancel] 취소하는 신청 조회 실패 — 문제 표시만 생략: ${(e && e.message) || e}`); }
+  }
   /* ★ `actorRole` 을 넘기지 않는다 — 그 게이트는 "담당자가 남의 구매기록을 지우는" 경우를 막는
        것이고, 여기는 **본인 것**이다(소유권은 라우트가 강한 키로 이미 확인했다). */
   // ★ requireNoReview — 판정(assess)과 실행 사이에 리뷰가 들어와도 지우지 않는다(잠근 줄에서 다시 본다 · 결정 434 2026-11-28 ①).
   const out = await trackB.hideWorkdeskRow({ sheetId, tabName, rowId: gate.rowId, by, requireNoReview: true,
-    ...(isReceipt && isReceiptProblemReason(reasonKey) ? { receiptProblemReason: String(reasonKey) } : {}) });   // 결정 539 — 영수증 문제면 그 영수증을 다시 내보내지 않는다
+    ...(receiptProblem ? { receiptProblem } : {}) });   // 결정 539 — 영수증 문제면 그 영수증을 다시 내보내지 않는다
   if (!out || out.ok !== true) {
     return { ok: false, code: (out && out.error) || 'cancel_failed', error: CANCEL_BLOCK_REASONS[(out && out.error)] || '취소하지 못했습니다. 잠시 후 다시 시도해주세요.' };
   }
