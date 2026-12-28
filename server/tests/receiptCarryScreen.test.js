@@ -21,4 +21,10 @@ for (const off of [draw(base, row), draw({ ...base, schedule_taken: undefined, s
   assert.match(off, /합계 24건 · 6일/); assert(!/carry|이어받/.test(off)); assert(!/넘어가지 않/.test(off));
 }
 assert(!/<(input|button|a|select)\b/.test(on), '고치는 입구 0');
+// 결정 544 — 화면에는 도움말 [?] 하나만 더해진다(고치는 입구가 아니다 · 이어받기를 모르면 없다)
+const labels = [], keep = (k, h) => { labels.push(k); return h; };
+const drawWin = vm.runInNewContext(`${src.slice(a, b)};_rfScheduleRow`, { _rfSchedCss() {}, window: { CampCards: { showHelp() {} } } });
+const helped = drawWin({ ...base, schedule_carry: [{ date: D(29), count: 1, taken: 0 }], schedule_total: 20, schedule_left: 1 }, keep);
+assert.strictEqual(helped, on, '달력 내용은 그대로'); assert.strictEqual((labels[0].match(/<button/g) || []).length, 1); assert.match(labels[0], /CampCards\.showHelp\('receiptCarry'\)/);
+drawWin(base, keep); assert.strictEqual(labels[1], '참여 일정', '이어받기 값이 없으면 도움말도 없다');
 console.log('✅ receiptCarryScreen: 이어받는 날 표시 · 칸 없으면 종전 · 입구 0');

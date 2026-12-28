@@ -844,7 +844,11 @@
 
   /* ── [?] 도움말 그림(결정 513) — 메뉴 항목 옆 [?] 를 누르면 그 기능 설명 그림 한 장을 화면 위에 띄운다.
      body 직속 · 배경/✕/Esc 로 닫힘 · 그림을 못 불러오면 빈 화면 대신 그 사실을 보여 준다. */
-  var _HELP_IMG = { gate: { src: '/docs/help/reviewer-gate-guide.png', alt: '타 공고 참여자 투입금지설정 — B 작업을 만들 때 A 작업 참여자는 B 작업에 참여할 수 없게 막습니다' } };
+  var _HELP_IMG = { gate: { src: '/docs/help/reviewer-gate-guide.png', alt: '타 공고 참여자 투입금지설정 — B 작업을 만들 때 A 작업 참여자는 B 작업에 참여할 수 없게 막습니다' },
+    // 결정 544 — 영수증리뷰(작업표 「영수증」·「참여일자」 머리글 · 공고 창 「참여 일정」). 세로 그림이라 폭을 480 으로 둔다.
+    receiptSwap: { src: '/docs/help/receipt-swap.png', w: 480, alt: '영수증이 안 된다고 할 때. 작업표의 줄에서 마우스 오른쪽 버튼을 누릅니다. 참여자가 있는 줄은 다른 영수증으로 바꾸기, 아직 빈 줄은 이 영수증 쓰지 않기, 문제가 붙은 줄은 다시 쓰기입니다. 직원은 횟수 제한이 없고 리뷰어는 같은 공고에서 한 사람당 1번 바꿀 수 있습니다.' },
+    receiptSameDay: { src: '/docs/help/receipt-same-day.png', w: 480, alt: '참여한 날 바로 제출. 새 영수증 오더는 참여한 당일이 리뷰 마감입니다. 다음 날에도 리뷰가 없으면 작업표의 참여일자 칸에 미제출로 표시됩니다. 늦게 내도 받습니다. 이미 3일이나 5일로 만든 오더는 원래 마감 그대로입니다.' },
+    receiptCarry: { src: '/docs/help/receipt-carry.png', w: 480, alt: '못 채운 건수 이어받기. 어떤 날 건수가 모자라면 종료일 다음 날부터 자동으로 이어받습니다. 총 건수는 그대로입니다. 주말과 공휴일도 포함하고, 하루에 받는 수는 원래 일정에서 가장 많았던 날만큼입니다. 리뷰를 안 낸 참여자도 채운 것으로 셉니다. 남은 영수증이 없으면 이어받는 날도 참여할 수 없습니다. 12월 28일 전에 모자랐던 건수는 이어받지 않습니다.' } };
   var _helpEl = null;
   function _closeHelp() {
     if (_helpEl) { _helpEl.remove(); _helpEl = null; document.removeEventListener('keydown', _helpKey, true); }
@@ -863,6 +867,7 @@
     ov.innerHTML = '<button type="button" class="pchelpx" aria-label="닫기" title="닫기 (Esc)">✕</button>';
     var img = document.createElement('img');
     img.alt = h.alt;
+    if (h.w) img.style.maxWidth = 'min(' + h.w + 'px,94vw)';
     img.onerror = function () {
       var f = document.createElement('div');
       f.className = 'pchelpfail';
