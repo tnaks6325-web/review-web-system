@@ -101,7 +101,7 @@ test('④ 네 칸 배선 — 시작·끝(마무리)·자리 표시·그려진 �
 
 test('⑤ 높이를 바꾸지 않는 모양 — 단추는 글자 모양(여백·테두리 0) · 누르는 자리는 ::after 로만 넓힘 · var(먼저 불려도 멈춤 없음)', () => {
   const css = (IX.match(/\.rh-slow-retry \{[^}]*\}/) || [''])[0];
-  assert.ok(/border:0/.test(css) && /background:none/.test(css) && /padding:0/.test(css) && /margin:0/.test(css) && /font:inherit/.test(css) && /color:#0066cc/.test(css), css);
+  assert.ok(/border:0/.test(css) && /background:none/.test(css) && /padding:0/.test(css) && /margin:0/.test(css) && /font:inherit/.test(css) && /color:#1f4fa3/.test(css), css);   // 결정 541: 링크·상태 글자색(종전 #0066cc)
   assert.ok(/\.rh-slow-retry::after \{ content:''; position:absolute; inset:-10px -8px; \}/.test(IX));
   assert.ok(/var _rhSlow = \{\};/.test(IX));
 });

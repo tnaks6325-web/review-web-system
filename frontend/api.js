@@ -436,7 +436,7 @@ const _uploadProgress = {
           <div id="_upBar" style="height:100%;width:0%;background:linear-gradient(90deg,#6366f1,#8b5cf6);border-radius:8px;transition:width .3s ease"></div>
         </div>
         <div id="_upPct" style="font-size:12px;color:#64748b">0%</div>
-        <div id="_upHint" style="font-size:11px;color:#94a3b8;margin-top:8px">네트워크 상태에 따라 시간이 걸릴 수 있습니다</div>
+        <div id="_upHint" style="font-size:11px;color:var(--rv-faint,#94a3b8);margin-top:8px">네트워크 상태에 따라 시간이 걸릴 수 있습니다</div>
         <button type="button" id="_upCancel" style="display:none;margin-top:14px;width:100%;padding:10px 14px;border-radius:10px;border:1.5px solid #d2d2d7;background:#fff;color:#1d1d1f;font-size:14px;font-weight:600;cursor:pointer">멈추고 다시 하기</button>
       </div>`;
     document.body.appendChild(overlay);
@@ -815,8 +815,8 @@ function _apiErrDlgStyle() {
     + '.apierr-m{margin-top:8px;font-size:15px;color:#3a3a3c;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line;overflow-y:auto;-webkit-overflow-scrolling:touch;min-height:0;flex:0 1 auto}'
     + '.apierr-m:empty{display:none}'
     + '.apierr-more{margin-top:10px;font-size:13px;color:#6e6e73}.apierr-more:empty{display:none}'
-    + '.apierr-ok{flex:none;display:block;width:100%;margin-top:18px;min-height:48px;border:0;border-radius:12px;background:#007aff;color:#fff;font-size:16px;font-weight:700;cursor:pointer;font-family:inherit}'
-    + '.apierr-ok:active{background:#0062cc}'
+    + '.apierr-ok{flex:none;display:block;width:100%;margin-top:18px;min-height:48px;border:0;border-radius:12px;background:var(--rv-ink,#007aff);color:#fff;font-size:16px;font-weight:700;cursor:pointer;font-family:inherit}'
+    + '.apierr-ok:active{background:var(--rv-ink,#0062cc)}'
     + '@media (prefers-reduced-motion:reduce){.apierr,.apierr-card{transition:none}}';
   document.head.appendChild(st);
 }

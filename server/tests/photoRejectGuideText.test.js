@@ -54,7 +54,7 @@ t('★ 카드 단건: 반려 중이면 초록 「제출완료」 대신 빨간 �
 t('★ 반려 이유 글은 한 곳(PHOTO_HOLD_LEAD)에서만 정한다 — 카드·정보 창·수정요청 창이 같은 문장', (IDX.match(/받은 업체 사진이 리뷰 캡처에 보이지 않아 반려됐어요\./g) || []).length === 1 && /PHOTO_HOLD_LEAD/.test(IDX));
 t('★ 서버 표시가 없으면(옛 서버) 종전 카드 — photoHold 는 === true 로만 본다(truthy 금지)', !/item\.photoHold\s*(\?|&&|\)|\|\|)/.test(IDX.replace(/item\.photoHold === true/g, '')) && !/it\.photoHold\s*(\?|&&|\)|\|\|)/.test(IDX.replace(/it\.photoHold === true/g, '')));
 t('다건 묶음 줄: 해당 줄 배지만 「반려 중 · 입금 보류」(빨강)', /반려 중 · 입금 보류/.test(IDX));
-t('★ 참여상품 정보 창: 반려 중이면 이름 옆 「반려 중」 · 빨간 안내 박스 · [제출 이미지 확인 · 수정요청] 파란 채움 버튼', /const holdOn = done && list\.length === 1 && it\.photoHold === true/.test(IDX) && /PHOTO_HOLD_PAY/.test(IDX) && /linear-gradient\(135deg,#3182f6,#1b64da\)[^']*color:#fff[^']*\uD83D\uDDBC 제출 이미지 확인 · 수정요청|linear-gradient\(135deg,#3182f6,#1b64da\)[\s\S]{0,200}제출 이미지 확인 · 수정요청/.test(IDX));
+t('★ 참여상품 정보 창: 반려 중이면 이름 옆 「반려 중」 · 빨간 안내 박스 · [제출 이미지 확인 · 수정요청] 채움 버튼(먹색 — 결정 541 · 종전 파란 그라데이션)', /const holdOn = done && list\.length === 1 && it\.photoHold === true/.test(IDX) && /PHOTO_HOLD_PAY/.test(IDX) && /background:#1f1b16[^']*color:#fff[^']*\uD83D\uDDBC 제출 이미지 확인 · 수정요청|background:#1f1b16[\s\S]{0,200}제출 이미지 확인 · 수정요청/.test(IDX));
 t('★ 수정요청 창 맨 위 순서 안내는 반려 중일 때만 — _reEditCtx.hold 일 때만 붙인다', /_reEditCtx && _reEditCtx\.hold\) html \+= _photoHoldStepsHtml\(\)/.test(IDX) && /hold: item\.photoHold === true/.test(IDX));
 {
   const sb = { escHtml: s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), out: null };
@@ -71,7 +71,7 @@ const saveBtn = (PD.match(/<button type="button" data-pdsave=[^`]*?<\/button>/) 
 const allBtn = (PD.match(/<button type="button" data-pdall=[^`]*?<\/button>/) || [''])[0];
 t('★ [저장] 버튼이 min-height:44px(폰 터치 기준 44)', /min-height:44px/.test(saveBtn));
 t('★ [모두 저장] 버튼도 min-height:44px — 둘 높이가 같다', /min-height:44px/.test(allBtn));
-t('글자 크기·색·모서리는 그대로(저장 .78rem · 모두 저장 .88rem · 파랑 #0057b8 · 모서리 9px/13px)', /font-size:\.78rem/.test(saveBtn) && /border-radius:9px/.test(saveBtn) && /font-size:\.88rem/.test(allBtn) && /border-radius:13px/.test(allBtn) && /color:#0057b8/.test(saveBtn + allBtn));
+t('글자 크기·색·모서리는 그대로(저장 .78rem · 모두 저장 .88rem · 짙은 파랑 #1f4fa3(결정 541 · 종전 #0057b8) · 모서리 9px/13px)', /font-size:\.78rem/.test(saveBtn) && /border-radius:9px/.test(saveBtn) && /font-size:\.88rem/.test(allBtn) && /border-radius:13px/.test(allBtn) && /color:#1f4fa3/.test(saveBtn + allBtn));
 t('★ 이 파일이 바뀌었으니 search.html 의 ?v= 태그도 바뀌었다(옛 파일 캐시 방지 — 종전 20261228-photosave-prefetch 가 아니다)', /js\/photo-dist-reviewer\.js\?v=(?!20261228-photosave-prefetch")[0-9a-z-]+"/.test(SEARCH));
 
 console.log(failed.length ? `\n✗ 실패 ${failed.length}건` : `\n✅ ${pass}개 통과`);
