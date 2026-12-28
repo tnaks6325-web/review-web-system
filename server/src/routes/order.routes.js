@@ -2336,6 +2336,34 @@ router.post('/intake/source/:sourceReviewOrderId/contract-link', async (req, res
 });
 
 // ═══════════════════════════════════════════════════════════
+// 작업 기준 계약 잇기·끊기(결정 539) — 인트라넷이 (시트·탭) 또는 작업오더 id 로 부른다. 키: X-Intake-Key 헤더만.
+// POST /api/order/intake/work-contract-link   { sheet_id, tab_name, work_order_id?, sales_id, quote_id?, contract_number?, intranet_advertiser_*?, replaces_sales_id?, by_name? }
+// POST /api/order/intake/work-contract-unlink { sheet_id, tab_name, work_order_id?, sales_id, by_name? }
+// ★ 위 source/:id/contract-link(결정 524·526)는 그대로다 — 이쪽은 인트라넷 오더 없이 만든 작업(옛 wo_… · 탭만 있는 작업)도 받는 길이다.
+// ★ 작업 내용은 받지도 바꾸지도 않는다. 규칙은 workContractLink.service 한 곳.
+// ═══════════════════════════════════════════════════════════
+async function _workContractLinkRoute(req, res, next, run) {
+  try {
+    await _ensureTables();
+    const expected = process.env.ORDER_INTAKE_KEY;
+    if (!expected) return res.status(503).json({ ok: false, error: 'intake key is not configured (ORDER_INTAKE_KEY).' });
+    if (!_intakeKeyMatches(req.headers['x-intake-key'], expected)) return res.status(401).json({ ok: false, error: 'Unauthorized.' });
+    const b = req.body || {};
+    const out = await run(pool, {
+      workOrderId: b.work_order_id, sheetId: b.sheet_id, tabName: b.tab_name,
+      salesId: b.sales_id, quoteId: b.quote_id, contractNumber: b.contract_number, replacesSalesId: b.replaces_sales_id, byName: b.by_name,
+      advertiser: { id: b.intranet_advertiser_id, name: b.intranet_advertiser_name, contact: b.intranet_advertiser_contact, businessNumber: b.intranet_advertiser_business_number },
+    });
+    if (out.order) _emitWorkOrderNew(out.order, { event: 'source_contract_match' });
+    return res.status(out.status).json(out.body);
+  } catch (err) { return next(err); }
+}
+router.post('/intake/work-contract-link', (req, res, next) =>
+  _workContractLinkRoute(req, res, next, (p, a) => require('../services/workContractLink.service').linkContractToWork(p, a)));
+router.post('/intake/work-contract-unlink', (req, res, next) =>
+  _workContractLinkRoute(req, res, next, (p, a) => require('../services/workContractLink.service').unlinkContractFromWork(p, a)));
+
+// ═══════════════════════════════════════════════════════════
 // 양방향 수정 기준(결정 275 · 3단계) — 인트라넷 수정 창이 열 때 부른다(X-Intake-Key).
 // GET /api/order/intake/source/:sourceReviewOrderId/shared
 //   → { bidir_state, sync_version, writable: [칸], intake_view: {칸: 현재 값}, field_owner: {칸: 주인}, capabilities: { bidir_v1, keep_names } }
