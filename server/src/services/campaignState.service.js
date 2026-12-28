@@ -628,7 +628,12 @@ function computeCampaignState(c, counts, now = new Date(), schedule = null) {
     : todaySubmitted;
   // ★ 결정 485 — 일정이 있는 영수증 공고의 「오늘 참여 수」 = 영수증 표 참여일이 오늘이고 지금 살아 있는 영수증 수(신청 시각·작업표가 아니라 참여 순간 새긴 값)
   const todayCount = rscOk ? Math.max(0, Number(rsc.takenToday) || 0) : confirmedTodayCount + todayActiveHolds;
-  const rscCap = rscOk ? (Number(require('../utils/receiptSchedule').scheduleMap(rsc.list)[todayStr]) || 0) : 0;   // 오늘 일정 건수(없는 날 0)
+  /* ★★ 결정 538(사용자 확정 2026-12-28) — 모자란 건수 이어받기: 마지막 일정일 다음 날부터 매일 총 건수가 찰 때까지 열린다(하루 받는 수 = 원래 일정의 하루 최대까지).
+       계산은 utils/receiptSchedule.carryPlan 한 곳(순수 · 저장 0 — 매번 계산). null = 이어받기 없는 종전 일정(스위치 RECEIPT_CARRY=0 · 날짜별 참여 수 칸이 없음 · 계산 오류).
+       영수증이 떨어지면 막히는 우선순위(receipt_full)는 아래 판정 순서 그대로다. */
+  const carry = rscOk ? require('../utils/receiptSchedule').carryPlanSafe(rsc.list, rsc.takenByDate, todayStr) : null;
+  const carryToday = carry ? carry.days.find(x => x.date === todayStr) : null;
+  const rscCap = rscOk ? ((Number(require('../utils/receiptSchedule').scheduleMap(rsc.list)[todayStr]) || 0) || (carryToday ? carryToday.count : 0)) : 0;   // 오늘 일정 건수(없는 날 0) · 일정에 없어도 오늘이 이어받는 날이면 그날 건수
   /* ★ 결정 409 — 예약 공고의 「오늘 정원」 = 오늘 쓴 수 + 고를 수 있는 남은 자리(남은 자리가 있으면 열림 · 0이면 아래에서 soft_full).
        하루 인원·이월·시트 일정 정원은 쓰지 않는다(날짜별 인원은 자리표가 정한다). */
   const quota = isBooking ? todayCount + Math.max(0, counts.bookingFree)
@@ -796,14 +801,14 @@ function computeCampaignState(c, counts, now = new Date(), schedule = null) {
     // 일정이 있다고 했는데 못 읽음(모양 오류·오더 못 찾음·조회 실패) = 닫힘(fail-closed) — 한도를 모르는 채 열어 두지 않는다. 영속하지 않으므로 읽히면 저절로 열린다.
     if (rsc.unknown) return { ...payload, state: 'soft_full', stateReason: 'receipt_schedule_unknown' };
     if (rscOk) {
-      const lastDay = RS.lastScheduledDate(rsc.list);
+      const lastDay = carry ? carry.effectiveLast : RS.lastScheduledDate(rsc.list);   // ★ 결정 538 — 이어받는 날이 있으면 그 마지막 날이 끝나는 날
       payload.endDate = lastDay;
       payload.todaySlots = rscCap;
       // 마지막 일정일이 지났다 = 일정 끝(기존 「모집 종료」 관용 · 영속하지 않음 — 담당자가 일정에 날을 더하면 다시 열린다)
       if (todayStr > lastDay) return { ...payload, state: 'closed', stateReason: 'schedule_ended' };
       // 오늘이 일정에 없다 = 오늘은 참여일이 아니다(기존 「휴무일 · 다음 오픈」 관용 — 다음 참여일을 싣는다)
       if (!rscCap) {
-        const nw = RS.nextScheduledDate(rsc.list, todayStr);
+        const nw = RS.nextOpenDay(rsc.list, carry, todayStr);   // ★ 결정 538 — 다음 일정일, 없으면 이어받는 첫 날
         const openIso = kstDateAtIso(nw, openMinutesFor(c));
         return { ...payload, state: 'daily_done', stateReason: 'rest_day', nextWorkDate: nw,
           opensAt: openIso || payload.opensAt, reopensAt: openIso || null };
@@ -813,7 +818,7 @@ function computeCampaignState(c, counts, now = new Date(), schedule = null) {
 
   // 금일완료(홀드 만료 반환 시 open 복귀)
   if (rscOk && todayCount >= quota) {   // ★ 결정 485 — 그날 한도가 찼다: 다음 오픈 = 다음 **일정일**(내일이 아닐 수 있다 · 없으면 일정 끝)
-    const nw = require('../utils/receiptSchedule').nextScheduledDate(rsc.list, todayStr);
+    const nw = require('../utils/receiptSchedule').nextOpenDay(rsc.list, carry, todayStr);   // ★ 결정 538 — 다음 일정일, 없으면 이어받는 다음 날
     const openIso = nw ? kstDateAtIso(nw, openMinutesFor(c)) : null;
     return { ...payload, state: 'daily_done', stateReason: 'receipt_day_full', nextWorkDate: nw, reopensAt: openIso };
   }

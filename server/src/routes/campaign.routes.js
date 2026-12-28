@@ -1876,7 +1876,9 @@ async function getCampaignDetail(req, res, next) {
               try {
                 const woFull = (await pool.query('SELECT id, product_options_json FROM work_orders WHERE id = $1', [wo.id])).rows[0];
                 const ss = woFull ? await rps.scheduleSnapshotForWorkOrder(pool, woFull) : null;
-                if (ss && ss.schedule && ss.schedule.length && ss.schedule_taken) receiptSpec = { ...receiptSpec, schedule_today: ss.schedule_today, schedule_taken: ss.schedule_taken };
+                /* ★ 결정 538 — 모자란 건수 이어받기 칸(schedule_carry·schedule_total·schedule_left)도 같은 스냅숏이 계산한 값 그대로 싣는다(여기서 다시 계산하지 않는다 — 사본 0). 못 읽으면·꺼져 있으면 칸 없음. */
+                if (ss && ss.schedule && ss.schedule.length && ss.schedule_taken) receiptSpec = { ...receiptSpec, schedule_today: ss.schedule_today, schedule_taken: ss.schedule_taken,
+                  ...(ss.schedule_carry ? { schedule_carry: ss.schedule_carry, schedule_total: ss.schedule_total, schedule_left: ss.schedule_left } : {}) };
               } catch (e) { logger.warn(`[campaign/detail] 영수증 일정 참여 수 읽기 실패(건수만 보임) camp=${id}: ${e.message}`); }
             } catch (e) { logger.warn(`[campaign/detail] 영수증 사진 칸 재료 실패(칸 없음) camp=${id}: ${e.message}`); }
           }
