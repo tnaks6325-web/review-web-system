@@ -510,6 +510,19 @@
   </div>
 </div>
 
+<!-- ★ 결정 540 — 영수증리뷰 [참여 취소]: 이유를 고른 뒤 취소한다(목록은 서버가 준다 · 바꾸기 시트와 같은 모양) -->
+<div class="sheet-ovl" id="cancelSheet" onclick="if(event.target===this) hideCancelSheet()">
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="cancelSheetTitle">
+    <h3 id="cancelSheetTitle">참여를 취소할까요?</h3>
+    <p>취소하면 받은 영수증을 다시 볼 수 없어요. 이유를 골라 주세요.</p>
+    <div id="cancelSheetList"></div>
+    <div class="optnote" id="cancelSheetNote" aria-live="polite"></div>
+    <button class="btn" id="cancelSheetSwap" style="margin-top:12px;display:none" onclick="onCancelToSwap()">취소하지 않고 다른 영수증으로 바꾸기</button>
+    <button class="btn" id="cancelSheetGo" style="margin-top:8px" onclick="onCancelSheetConfirm()" disabled>참여 취소</button>
+    <button class="btn ghost" style="margin-top:8px" onclick="hideCancelSheet()">닫기</button>
+  </div>
+</div>
+
 <!-- 📝 블로그체험단: 블로그 주소 입력 (M5) -->
 <div class="sheet-ovl" id="blogSheet">
   <div class="sheet">
@@ -640,6 +653,7 @@ function _sheetHideOf(id){
     case 'optSheet':   return hideOptSheet;
     case 'qtySheet':   return hideQtySheet;
     case 'swapSheet':  return hideSwapSheet;
+    case 'cancelSheet': return hideCancelSheet;
     case 'blogSheet':  return hideBlogSheet;
     case 'acctSheet':  return hideAcctSheet;
     case 'multiHelp':  return hideMultiHelp;
@@ -4365,6 +4379,9 @@ async function onCancel(){
   const h = getHold(); if(!h) return;
   // ★ 결정 353 보강: 여러 명의 탭 화면에서는 "지금 보는 명의 하나만" 취소한다(다른 명의 자리는 그대로).
   const _many = _tabsOn() && Object.keys(_allHolds()).length > 1;
+  /* ★ 결정 540 — 영수증을 받은 뒤의 취소는 이유를 먼저 고른다(서버가 목록을 준 때만 · 없으면 아래 종전 확인 창) */
+  const _rcReasons = isReceiptCampaign() && _detail && _detail.receiptSeat && _detail.receiptSeat.cancel && _detail.receiptSeat.cancel.reasons;
+  if(Array.isArray(_rcReasons) && _rcReasons.length) return _cancelSheetShow(_rcReasons);
   const _rcCancel = isReceiptCampaign();   // 🧾 434(2026-11-28 ①): 영수증리뷰는 리뷰 전이면 영수증을 받은 뒤에도 취소 — 그 영수증은 다음 참여자에게
   /* ★ 결정 533 — 영수증이 안 열려서 취소하려는 사람에게 바꾸기를 먼저 알린다(서버가 바꿀 수 있다고 한 때만 · 첫 두 줄 문구는 종전 그대로) */
   const _rcSwapHint = (_rcCancel && _detail && _detail.receiptSeat && _detail.receiptSeat.swap && _detail.receiptSeat.swap.canSwap === true)
@@ -4372,16 +4389,53 @@ async function onCancel(){
   if(!confirm(_rcCancel ? '참여를 취소할까요?\n받은 영수증은 다른 분께 넘어가고 다시 볼 수 없어요.' + _rcSwapHint : _many
     ? (h.name || '이') + ' 명의 참여만 취소할까요?\n다른 명의는 그대로 진행돼요. 구매양식을 제출하지 않았다면 이 명의로 오늘 다시 참여할 수 있어요.'
     : '참여를 취소할까요?\n구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요.')) return;
+  return _cancelSend(h, _rcCancel, '');
+}
+/* ★ 결정 540 — 이유 고르는 창. 「영수증 문제」를 고르면 (바꿀 수 있는 참여만) 바꾸기를 먼저 권하고, 그래도 취소하면 그 영수증은 다른 분께 나가지 않는다. */
+let _cxReasons = [], _cxSel = '', _cxBusy = false;
+function _cancelSheetShow(reasons){
+  _cxReasons = reasons; _cxSel = ''; _cxBusy = false;
+  $('cancelSheetList').innerHTML = reasons.map(r =>
+    '<div class="optrow" role="button" tabindex="0" data-r="' + _escAttr(r.key) + '" onclick="onCancelPick(this.dataset.r)" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();onCancelPick(this.dataset.r)}"><span class="radio"></span><div class="oi"><div class="nm">' + _escAttr(r.label) + '</div></div></div>').join('');
+  $('cancelSheetNote').textContent = ''; $('cancelSheetSwap').style.display = 'none';
+  const go = $('cancelSheetGo'); go.disabled = true; go.textContent = '참여 취소'; go.classList.remove('ghost');
+  _sheetOpen('cancelSheet');
+}
+function hideCancelSheet(){ if(_cxBusy) return; _sheetClose('cancelSheet'); }
+function onCancelPick(k){
+  if(_cxBusy) return;
+  const r = _cxReasons.find(x => x.key === k); if(!r) return;
+  _cxSel = k;
+  document.querySelectorAll('#cancelSheetList .optrow').forEach(el => el.classList.toggle('sel', el.dataset.r === k));
+  const sw = _detail && _detail.receiptSeat && _detail.receiptSeat.swap, canSwap = r.problem === true && !!(sw && sw.canSwap === true);
+  $('cancelSheetNote').textContent = r.problem !== true ? '받은 영수증은 다른 분께 넘어가요.'
+    : canSwap ? '새 영수증으로 바꾸면 참여를 이어 갈 수 있어요.' : '문제가 있는 영수증이라고 담당자에게 알려 드려요.';
+  $('cancelSheetSwap').style.display = canSwap ? '' : 'none';
+  const go = $('cancelSheetGo'); go.disabled = false; go.classList.toggle('ghost', canSwap);
+}
+function onCancelToSwap(){
+  if(_cxBusy) return;
+  const k = _cxSel; hideCancelSheet(); onReceiptSwapOpen(); onReceiptSwapPick(k);   // 고른 이유 그대로 바꾸기 창으로(한 번 더 눌러 확정)
+}
+async function onCancelSheetConfirm(){
+  const h = getHold();
+  if(_cxBusy || !_cxSel || !h) return;
+  const go = $('cancelSheetGo'); _cxBusy = true; go.disabled = true; go.textContent = '취소하는 중이에요…';
+  try{ await _cancelSend(h, true, _cxSel, () => { _cxBusy = false; _sheetClose('cancelSheet'); }); }
+  finally{ _cxBusy = false; go.disabled = false; go.textContent = '참여 취소'; }
+}
+async function _cancelSend(h, _rcCancel, reasonKey, onDone){
   try{
     const r = await _campFetch(API_BASE_URL + '/api/campaign/' + encodeURIComponent(CAMP_ID) + '/cancel', {
       // 리뷰어 세션 헤더 — 영수증을 받은 참여의 취소는 서버가 본인(세션 소유자 = 참여 소유자)을 확인한다(다른 참여는 종전처럼 무시)
       method:'POST', headers:{'Content-Type':'application/json', ...(typeof _getAuthHeaders === 'function' ? _getAuthHeaders() : {})},
-      body: JSON.stringify({ phone8: h.phone8, holdToken: h.holdToken })
+      body: JSON.stringify({ phone8: h.phone8, holdToken: h.holdToken, ...(reasonKey ? { reasonKey } : {}) })
     });
     const j = r.j;
     // ★ 취소 성공 = 참여 전 화면으로 돌아가야 한다. loadCampaign은 "참여 전 화면일 때만" 다시 그리므로
     //   (작업가이드 보던 중 카운트다운 재조회에 튕기지 않게 한 가드) 여기서는 renderPre를 명시 호출한다.
     if(r.ok && j.ok){
+      if(onDone) onDone();
       clearInterval(_pollTimer); clearInterval(_holdTick); clearHold(h.phone8);
       if(_rcCancel) _rcDropImage();   // 받은 영수증은 이제 남의 것 — 화면에 남기지 않는다
       // ★ 남은 명의가 있으면 참여 전 화면으로 보내지 않는다 — 다음 명의 탭으로(그 명의들의 시간은 계속 흐른다)
@@ -4392,7 +4446,7 @@ async function onCancel(){
         await enterJoined();
         return;
       }
-      toast(_rcCancel ? '참여를 취소했어요 — 받은 영수증은 다른 분께 넘어갔어요' : '참여가 취소되었어요'); await loadCampaign(); if(_camp) renderPre();
+      toast(_rcCancel ? (reasonKey && j.message) || '참여를 취소했어요 — 받은 영수증은 다른 분께 넘어갔어요' : '참여가 취소되었어요'); await loadCampaign(); if(_camp) renderPre();
     }
     else toast(_campTempFail(r) ? _CAMP_MSG_SERVER : _rvFail('', j, '취소할 수 없어요'), true);
   }catch(e){ toast(_campErrText(e)); }   // ★ 결정 397 — 취소가 됐는지 모른다: 화면·토큰은 그대로(다음 확인이 서버 상태를 맞춘다)
