@@ -150,6 +150,22 @@ async function _attachBlogGuide(items) {
   } catch (e) { logger.warn(`[Search] 블로그 가이드 안내 재료 조회 실패(화면은 종전대로): ${e.message}`); }
 }
 
+/**
+ * ★ 결정 516 후속 — 제출완료 카드에 「받은 사진 미사용 반려 중」을 알린다(리뷰어 본인 줄 · `photoHold: true` 하나만 싣는다).
+ * 판정 = 입금 보류와 같은 단일 출처 `photoUseCheck.holdKeys` (사본 SQL 0). 읽기 실패 = 표시 없음(종전 카드) — 돈은 입금 쪽 holdKeys 가 따로 막고 있다(표시만 빠진다).
+ * 제출 안 한 줄·좌표 없는 줄은 묻지 않는다(조회 0).
+ */
+async function _attachPhotoHold(items) {
+  const targets = (items || []).filter(it => it && it.isSubmitted === true && it.sheetId && it.tabName && it.rowIndex != null);
+  if (!targets.length) return;
+  try {
+    const puc = require('./photoUseCheck.service');
+    const held = await puc.holdKeys(pool, targets.map(it => ({ sheetId: it.sheetId, tabName: it.tabName, rowIndex: it.rowIndex })));
+    if (!held.size) return;
+    for (const it of targets) if (held.has(puc.rowKey(it.sheetId, it.tabName, it.rowIndex))) it.photoHold = true;
+  } catch (e) { logger.warn(`[Search] 받은 사진 반려 표시 조회 실패(카드는 종전대로): ${String(e && e.message).slice(0, 120)}`); }
+}
+
 async function _attachBlogFastBonus(items) {
   const targets = (items || []).filter(it => it && it.workKind === 'blog' && !it.isSubmitted && !it.blogFix && it.rowIndex != null);
   if (!targets.length) return;
@@ -983,6 +999,7 @@ async function searchByName(query, phone8, opts = {}) {
     await _attachBookingReviewDeadline(results);    // 결정 422 — 네이버예약리뷰 미제출 줄만(그 밖은 조회 0)
     await _attachBlogGuide(results);                // 결정 522 — 블로그 가이드 체크리스트 · 수정 요청 표시(블로그 줄만 · 그 밖은 조회 0)
     await _attachBlogFastBonus(results);            // 결정 512 — 블로그 구간표가 있는 미제출 줄만(그 밖은 조회 0 · 키 없음)
+    await _attachPhotoHold(results);                // 결정 516 후속 — 제출완료 줄의 받은 사진 반려 표시(반려 중일 때만 photoHold:true · 읽기 실패 = 표시 없음)
 
     // ── order_submissions 병합(append·best-effort) — 색인행 뒤에 붙어 results[0..n-1] 불변 ──
     if (includeSubmitted && mergePhoneList && !opts.ownerHistory) {
@@ -1207,6 +1224,7 @@ async function searchByNameFallback(q, p8, SELECT_FIELDS, includeSubmitted) {
     await _removeUnpayableReceiptSlots(multiSlotItems);
   }
   await _attachDualPurchaseProjection(results);
+  await _attachPhotoHold(results);   // 결정 516 후속 — 본검색과 같은 표시
 
   // ── order_submissions 병합(폴백 경로도 누락 없이) — 폴백은 phoneList 미계산이므로 [p8] ──
   if (includeSubmitted && p8 && p8.length === 8) {
@@ -1270,4 +1288,4 @@ async function searchByNameDebug(query) {
   }
 }
 
-module.exports = { searchByName, searchByNameDebug, _getReviewerPhoneList, PAYMENT_COL_KEYWORDS, _dropFinishedPending };
+module.exports = { searchByName, searchByNameDebug, _getReviewerPhoneList, PAYMENT_COL_KEYWORDS, _dropFinishedPending, _attachPhotoHold };
