@@ -4128,7 +4128,9 @@ function _rfScheduleRow(spec, row) {
   const tail = more.length ? `<div class="rsc-note">이 밖의 일정 ${more.length}일: ${more.map(x => `${x.date.slice(5).replace("-", "/")} ${x.count}건`).join(" · ")}</div>` : "";
   const html = `<div class="rsc" role="group" aria-label="참여 일정 (보기만)">${cal}<div class="rsc-sum">${sum}</div>${tail}`
     + '<p class="rsc-note"><b>일정은 인트라넷 리뷰오더에서 고쳐 주세요</b> · 보기만 · 건수가 차면 그날은 닫혀요.' + (carry ? ' 못 채운 건수는 마지막 날 다음 날부터 자동으로 이어받아요(주말 포함).' : '') + '</p></div>';
-  return row("참여 일정", html);
+  // ★ 결정 544 — 이름 옆 [?] = 이어받기 설명 그림(서버가 이어받기를 알려 준 때만 · 그림 여는 곳은 공고 카드와 같은 CampCards.showHelp)
+  const help = carry && typeof window !== "undefined" && window.CampCards && typeof window.CampCards.showHelp === "function" ? '<br><button type="button" class="ghelp" title="그림으로 설명 보기" aria-label="참여 일정 설명 보기" onclick="CampCards.showHelp(\'receiptCarry\')">?</button>' : "";
+  return row("참여 일정" + help, html);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════════════

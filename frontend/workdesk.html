@@ -2290,6 +2290,10 @@
   /* ═══ 그리드 컬럼 ▾ 메뉴 · 행 그룹 헤더 ═══ */
   /* 헤더 클릭 필터: ▾ 아이콘 제거, 컬럼명 자체가 트리거. 호버=깔때기 힌트(절대배치=폭 무증가) · 필터중=밑줄+색 · 정렬중=화살표 */
   .th-in{display:flex;align-items:center;gap:4px;position:relative;padding-right:1px} .th-in .lbl{overflow:hidden;text-overflow:ellipsis}
+  /* 결정 544 — 머리글·공고 창의 도움말 [?] (누르면 그림 한 장 · CampCards.showHelp) */
+  .ghelp{position:relative;flex:none;width:16px;height:16px;margin:0;padding:0;border:0;border-radius:50%;background:rgba(118,118,128,.16);color:#55555b;font-family:inherit;font-size:11px;font-weight:700;line-height:16px;text-align:center;cursor:pointer}
+  .ghelp::after{content:"";position:absolute;inset:-6px} .ghelp:hover{background:var(--accent-soft);color:var(--accent-deep)} .ghelp:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  @media(max-width:768px){.ghelp{width:20px;height:20px;line-height:20px}}
   .th-in .gsort{font-size:11px;color:var(--accent-deep);flex:none}
   .th-in .gfnl{position:absolute;right:-3px;top:50%;transform:translateY(-50%);font-size:11px;color:var(--accent-deep);opacity:0;transition:opacity .12s;pointer-events:none}
   table.sheetgrid thead th:not(.gseq):hover .th-in .gfnl{opacity:.5}
@@ -10078,7 +10082,10 @@ const _GRID_WIDTH_KEY='wd_grid_column_widths_v1',_GRID_WIDTH_MIN=52,_GRID_WIDTH_
 let _gridMeasureCtx=null; const _gridMeasureCache=new Map();
 // 컬럼 폭 = 헤더와 전체 작업보드에서 가장 긴 표시값. 필터/정렬은 폭을 바꾸지 않는다.
 function _gridTextPx(value,font){ const text=String(value==null?'':value).replace(/\s+/g,' '),key=font+'\\0'+text; if(_gridMeasureCache.has(key))return _gridMeasureCache.get(key); let width=0; try{if(!_gridMeasureCtx&&typeof document!=='undefined')_gridMeasureCtx=document.createElement('canvas').getContext('2d');if(_gridMeasureCtx){_gridMeasureCtx.font=font;width=_gridMeasureCtx.measureText(text).width;}}catch(_){} if(!width)width=[...text].reduce((sum,ch)=>sum+(ch.charCodeAt(0)>255?12:7.2),0);_gridMeasureCache.set(key,width);return width;}
-function _gridAutoColumnWidths(wd,cols){const widths=new Map(),rows=Array.isArray(wd&&wd.roster)?wd.roster:[];(cols||[]).forEach(c=>{const h=c.key;let widest=_gridTextPx(_colLabel(h),_GRID_HEAD_FONT)+_GRID_HEAD_PAD;rows.forEach(r=>{widest=Math.max(widest,_gridTextPx(h===_REVIEW_LINK_COL?_rlShown(r):gCellDisp(r,h),_GRID_BODY_FONT)+_GRID_CELL_PAD+(typeof _bkOverduePad==='function'?_bkOverduePad(r,h):0));});if(_rpIsCol(h))widest+=_RP_BTN_PX+(_rpHasProblem()?30:0);widths.set(h,Math.ceil(widest));});return widths;}
+/* ★ 결정 544 — 머리글 옆 도움말 [?] 가 붙는 칸: 영수증리뷰 「영수증」 칸 · 참여 당일 제출 작업의 「참여일자」 칸. 업체 화면에는 없다. '' = 없음. */
+function _gridHelpKey(h){ if(STATE.role==='advertiser') return ''; const wd=STATE.wd||{}; if(wd.receiptPoolColumn&&wd.receiptPoolColumn.header===h) return 'receiptSwap'; return wd.receiptSameDay===true&&h==='참여일자'?'receiptSameDay':''; }
+function _gridHelpHtml(h){ const k=_gridHelpKey(h); return k?`<button type="button" class="ghelp" title="그림으로 설명 보기" aria-label="${esc(_colLabel(h))} 설명 보기" onclick="event.stopPropagation();window.CampCards&&CampCards.showHelp('${k}')">?</button>`:''; }
+function _gridAutoColumnWidths(wd,cols){const widths=new Map(),rows=Array.isArray(wd&&wd.roster)?wd.roster:[];(cols||[]).forEach(c=>{const h=c.key;let widest=_gridTextPx(_colLabel(h),_GRID_HEAD_FONT)+_GRID_HEAD_PAD;const helpMin=typeof _gridHelpKey==='function'&&_gridHelpKey(h)?widest+24:0;rows.forEach(r=>{widest=Math.max(widest,_gridTextPx(h===_REVIEW_LINK_COL?_rlShown(r):gCellDisp(r,h),_GRID_BODY_FONT)+_GRID_CELL_PAD+(typeof _bkOverduePad==='function'?_bkOverduePad(r,h):0));});if(_rpIsCol(h))widest+=_RP_BTN_PX+(_rpHasProblem()?30:0);widths.set(h,Math.ceil(Math.max(widest,helpMin)));});return widths;}
 function _gridWidthClamp(value){const n=Math.round(Number(value));return Number.isFinite(n)?Math.max(_GRID_WIDTH_MIN,Math.min(_GRID_WIDTH_MAX,n)):null;}
 function _gridWidthScope(){const t=STATE.cur;if(!t)return '';return [STATE.role||'',STATE.name||'',t.sheetId||'',t.tabName||''].map(v=>encodeURIComponent(String(v))).join('|');}
 function _gridWidthStore(){try{const parsed=JSON.parse(localStorage.getItem(_GRID_WIDTH_KEY)||'{}');return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:{};}catch(_){return {};}}
@@ -10227,7 +10234,7 @@ function _renderGridWidthSettingsCard(){const host=document.getElementById('work
 // 광고주 그리드 전용 폭(한 줄 표시) — 내부 그리드(_COLW)와 분리. 각 값의 최대 표기와 셀 좌우 여백을 포함한다.
 //   ID열은 시트명 다양(쿠팡id/네이버아이디)이라 키가 아닌 패턴으로. 주소=680px로 긴 도로명 주소도 한 줄로 우선 표시한다.
 //   _fitGrid가 표폭을 이 합으로 고정하므로, 좁은 화면은 값이 줄바꿈되지 않고 가로 스크롤로 전체를 볼 수 있다.
-function _colW(h){ const widths=STATE.gColWidths; return widths instanceof Map&&widths.has(h)?widths.get(h):Math.ceil(_gridTextPx(_colLabel(h),_GRID_HEAD_FONT)+_GRID_HEAD_PAD); }
+function _colW(h){ const widths=STATE.gColWidths; return widths instanceof Map&&widths.has(h)?widths.get(h):Math.ceil(_gridTextPx(_colLabel(h),_GRID_HEAD_FONT)+_GRID_HEAD_PAD+(typeof _gridHelpKey==='function'&&_gridHelpKey(h)?24:0)); }
 // 커스텀 열 표시명(원본 시트 헤더는 그대로 key=label, 커스텀 열은 id 대신 사용자가 지은 이름을 보여준다).
 function _colLabel(key){
   if(key===_CASH_RECEIPT_COL) return '현영';
@@ -10576,7 +10583,7 @@ function buildGrid(wd){
     const sorted=STATE.gSort&&STATE.gSort.col===h;
     const sel=(STATE.gSelCols&&STATE.gSelCols.includes(h))?' gsel':'';
     const extra=(hasF?' filtered':'')+(sorted?' sortedc':'')+sel+(_isCtrCol(h)?' gctr':'')+(_gridHasManualWidth(h)?' gwmanual':'');   // 날짜/연락처 헤더 가운데 정렬
-    return `<th ${cls(i,extra)} data-col="${esc(h)}" style="${cstyle(i)}" title="${esc(lbl)} — 클릭: 필터·정렬·숨기기 · 오른쪽 경계 드래그: 너비 조절"><div class="th-in"><span class="lbl">${esc(lbl)}</span>${sorted?`<span class="gsort">${STATE.gSort.dir==='desc'?'▼':'▲'}</span>`:''}<span class="gfnl">▼</span></div><span class="gresize" aria-hidden="true"></span></th>`;
+    return `<th ${cls(i,extra)} data-col="${esc(h)}" style="${cstyle(i)}" title="${esc(lbl)} — 클릭: 필터·정렬·숨기기 · 오른쪽 경계 드래그: 너비 조절"><div class="th-in"><span class="lbl">${esc(lbl)}</span>${_gridHelpHtml(h)}${sorted?`<span class="gsort">${STATE.gSort.dir==='desc'?'▼':'▲'}</span>`:''}<span class="gfnl">▼</span></div><span class="gresize" aria-hidden="true"></span></th>`;
   }).join('')}</tr>`;
   // 행 필터(스테일 컬럼은 무시 = 탭 전환 초기화 누락 시에도 그리드 블랭크 방지) → 정렬
   let rows=(wd.roster||[]).filter(r=>Object.entries(STATE.gFilters).every(([col,set])=>{
@@ -10973,7 +10980,7 @@ function _ensureHeaderDrag(){
     clearVis(); let n=0; for(let i=lo;i<=hi;i++){ const t=drag.ths[i]; if(!t) continue; t.classList.add('gsel'); const c=t.getAttribute('data-col'); if(c&&c!=='#'&&!STATE.gHidden.has(c)) n++; }
     const b=badge(); if(b){ if(hi>lo&&n>0){ b.textContent=`${n}개 열 선택`; b.style.display='block'; b.style.left=Math.min(clientX+14, window.innerWidth-140)+'px'; b.style.top=(clientY+16)+'px'; } else b.style.display='none'; } };
   document.addEventListener('mousedown',e=>{
-    if(e.button!==0) return;
+    if(e.button!==0||e.target.closest('.ghelp')) return;   // 도움말 [?] 는 열 선택·필터 메뉴를 열지 않는다(결정 544)
     const th=e.target.closest('.sheetgrid thead th'); if(!th) return;
     const head=th.closest('thead'); if(!head) return;
     const ths=[...head.querySelectorAll('th')]; const i=ths.indexOf(th); if(i<0) return;
@@ -24138,7 +24145,7 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
      /api/reviewer/* 에 도달 자체가 불가능 → /api/trackb/settings/* 프록시). -->
 <script>window.ADMIN_SETTINGS_API = '/api/trackb/settings';</script>
 <script src="/js/admin-settings.js?v=20261216-gatename"></script>
-<script src="js/campaign-cards.js?v=20261223-photounc"></script>
+<script src="js/campaign-cards.js?v=20261228-help"></script>
 <!-- 공고별 참여 리뷰어 관리(블랙리스트 건별, 091) — 공유 모달(admin.html 과 한 벌) -->
 <script src="js/campaign-reviewer-gate.js?v=20261222-gatesearch"></script>
 <!-- 날짜별 모집인원 조절 + 차수(095) — 카드 [📅 인원] 버튼이 여는 공유 모달(admin.html 과 한 벌) -->
@@ -24162,7 +24169,7 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
 <script src="js/paste-ready.js?v=20261207-macblue"></script>
 <script src="js/masked-text.js?v=20261208-mask"></script>
 <script src="js/manual-order.js?v=20261209-failtext"></script>
-<script src="js/index-recruit.js?v=20261223-blogguide"></script>
+<script src="js/index-recruit.js?v=20261228-help"></script>
 <script src="js/photo-bundles.js?v=20261223-photounc"></script>
 <script src="js/recruit-shop-import.js?v=20261207-macblue"></script>  <!-- 결정 277: 상품 카드 「쇼핑몰에서 가져오기」 -->
 <script>
