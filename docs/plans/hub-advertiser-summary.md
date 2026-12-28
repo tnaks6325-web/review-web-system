@@ -10,7 +10,7 @@
 2. 이름·연락처·계좌·금액·접속 열쇠·자유 글(작업명 포함)을 SELECT 하지도 응답에 싣지도 않는다.
 3. 번호로만 잇는다 — 이름·상호·사업자번호로 찾지 않고, 업체 칸(`advertisers.intranet_advertiser_id`)으로 링크를 잇지 않는다.
 4. 판정은 기존 단일 출처 함수를 호출한다(사본 없음).
-5. 모르는 것을 0 이나 「안 끝남」으로 꾸미지 않는다 — 실패한 갈래는 `null`(또는 빈 목록) + `skipped`.
+5. 모르는 것을 0 이나 「안 끝남」으로 꾸미지 않는다 — 실패한 갈래는 `null`(또는 빈 목록) + `skipped`. `works.unkeyed` 만은 연결 조회가 실패하면 그 칸 하나만 `null` + `contract_link`.
 6. 열쇠는 머리말로만 받는다.
 
 ## 3. 요청
@@ -40,7 +40,7 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
     "waiting_accept": 1, "running": 3, "setup": 0, "returned": 1, "finished": 1,
     "finish_candidate": 1,                      // running 안의 꼬리표(직원이 마감을 확인할 차례) — total 에 더하지 않는다
     "open_requests": 2,                         // 꼬리표: 연결 작업표들의 광고주 확인요청 미완료 합
-    "unkeyed": 1                                // in_progress + returned 가운데 계약 번호(sales_id)가 빈 작업 수
+    "unkeyed": 1                                // 끝나지 않은 오더 가운데 현재 계약이 없는 오더 수 — 현재 계약 = 작업표의 살아 있는 정산 연결 → 없으면 작업오더 칸(결정 539). 연결을 못 읽으면 null(skipped: contract_link)
   },
   "progress": { "total": 100, "submitted": 38, "unknown_tabs": 0 },// running 작업의 안 끝난 작업표 합(건수) · 숫자가 없는 작업표 수. 통째로 못 세면 null + skipped 에 "progress"
   "events": [                                   // 오늘(KST) 이후 날짜만 · 날짜 오름차순 · 최대 5
@@ -53,7 +53,7 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
     { "kind": "deploy_notify",   "status": "accepted", "date": "2026-12-27", "count": 5 }
   ],
   "truncated": { "events": false, "reports": false },
-  "skipped": []                                 // 조회에 실패한 갈래 이름: "works" · "progress" · "start" · "review_due" · "slot" · "advertiser_link" · "advertiser_link_shared" · "deploy_notify"
+  "skipped": []                                 // 조회에 실패한 갈래 이름: "works" · "contract_link" · "progress" · "start" · "review_due" · "slot" · "advertiser_link" · "advertiser_link_shared" · "deploy_notify"
 }
 ```
 
@@ -81,7 +81,7 @@ GET /api/hub/advertiser-summary?advertiser_id=<인트라넷 광고주 번호>
 | `finished` | `status = done`, 또는 작업표 ≥ 1 이고 전부 끝남 |
 | `finish_candidate` | `running` 오더 가운데, 안 끝난 작업표 중 `finishCandidate(stats)` 가 참인 것이 ≥ 1 인 오더 수 |
 | `open_requests` | 대상 오더(끝난 것 제외)의 작업표들에 대한 `openRequestCounts` 합 |
-| `unkeyed` | `waiting_accept + running + setup + returned` 가운데 `sales_id` 가 빈 오더 수 |
+| `unkeyed` | `waiting_accept + running + setup + returned` 가운데 **현재 계약이 없는** 오더 수 — 현재 계약 = 그 오더의 작업표 가운데 하나라도 살아 있는 정산 연결(`trackb_settlement_links` · `deleted_at IS NULL` · `sales_id` 가 비지 않음)이 있거나, 없으면 작업오더 칸(`work_orders.sales_id`)이 찬 것(결정 539 · 작업 피드 `works` 와 같은 순서 — 칸만 보는 쪽으로 되돌리지 않는다). 연결을 못 읽으면 칸으로 대신하지 않고 `null` + `skipped` 에 `"contract_link"`(나머지 `works` 숫자는 그대로 · 캐시 안 함 · 경고 한 줄). 읽는 것은 연결의 시트·탭 이름과 `sales_id` 가 비었는지뿐(값 · 계약번호 · 견적 · 연결자는 고르지 않는다) |
 
 - 상자는 겹치지 않는다. `total` 과 `in_progress` 의 합 불변식을 시험으로 고정한다.
 - `progress` = `running` 오더의 **안 끝난** 작업표에 대해 `tabStatsMap` 의 총건수 · 제출 수를 더한 값. `tabStatsMap` 결과를 통째로 싣지 않는다(전 작업표 무스코프 맵이다) — 필요한 탭만 골라 숫자 둘만.

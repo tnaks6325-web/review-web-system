@@ -936,6 +936,71 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
     assert.deepStrictEqual(r.skipped, []);
   });
 
+  /* ═══ unkeyed = 「현재 계약이 없는」 오더 수 (명세 5-2 보강 4 · 결정 539) ═══ */
+  const settle = (sheet, tab, salesId, deleted) => db.query(
+    `INSERT INTO trackb_settlement_links (sheet_id, tab_name, sales_id, quote_id, contract_number, linked_by, deleted_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [sheet, tab, salesId, CANARY + '_견적', CANARY + '_C-번호', CANARY + '_연결자', deleted ? '2026-12-01T00:00:00Z' : null]);
+  const SCT = 'SH_CT';
+  let ctN = 0;
+  /** 한 경우 = 광고주 하나 · 오더 하나(칸 값 · 상태 · 작업표 목록) · 정산 연결 목록. → 통로가 센 unkeyed */
+  async function ctCase(o) {
+    ctN++;
+    const A_ = adv(300 + ctN), tabs = (o.tabs || ['T']).map(t => `c${ctN}_${t}`);
+    for (const t of tabs) await mkTab({ sheet: SCT, tab: t, total: 0 });
+    const wo = await mkOrder({ adv: A_, status: o.status || 'published', sales: o.cell === undefined ? '' : o.cell });
+    for (const t of tabs) await link(wo, SCT, t);
+    for (const [ti, sales, del] of (o.links || [])) await settle(SCT, tabs[ti], sales, del);
+    return { adv: A_, wo, tabs };
+  }
+  const CT_CASES = [
+    ['연결만(칸 빔 · 살아 있는 연결 · sales_id 있음)', { links: [[0, 'S-1']] }, 0],
+    ['칸만(칸 참 · 연결 없음)', { cell: 'S-9' }, 0],
+    ['둘 다 있음', { cell: 'S-9', links: [[0, 'S-1']] }, 0],
+    ['둘 다 없음', {}, 1],
+    ['연결이 소프트삭제됨', { links: [[0, 'S-1', true]] }, 1],
+    ['연결의 sales_id 가 빈 글', { links: [[0, '']] }, 1],
+    ['연결의 sales_id 가 공백', { links: [[0, '   ']] }, 1],
+    ['작업표가 둘이고 둘째에만 연결', { tabs: ['A', 'B'], links: [[1, 'S-2']] }, 0],
+    ['작업표가 둘이고 둘 다 연결 없음', { tabs: ['A', 'B'] }, 1],
+    ['끝난 오더(done)는 세지 않는다', { status: 'done', links: [] }, 0],
+    ['접수 대기 오더도 센다(칸 빔 · 연결 없음)', { status: 'submitted' }, 1],
+  ];
+  const ctRes = [];
+  for (const [name, o, want] of CT_CASES) ctRes.push([name, await ctCase(o), want]);
+  for (const [name, c, want] of ctRes) {
+    await ta(`unkeyed 현재 계약 — ${name} → ${want}`, async () => {
+      const r = await sum(c.adv, { now: NOW1 });
+      assert.strictEqual(r.works.unkeyed, want);
+    });
+  }
+  await ta('unkeyed 현재 계약 — 연결을 읽는 문장은 연결의 sales_id·계약번호·견적·연결자 값을 고르지 않고(조건에서만 빈지 본다) 응답 키는 그대로', async () => {
+    mineSql.length = 0;
+    const r = await sum(ctRes[0][1].adv, { now: NOW1 });
+    const q = mineSql.find(x => /hub:contract_links/.test(x));
+    assert(q, '/* hub:contract_links */ 문장이 보내져야 한다');
+    assert(!/\b(contract_number|quote_id|linked_by)\b/i.test(q), q);
+    assert(!/SELECT[^;]*\bsales_id\b[^;]*FROM/i.test(q.replace(/\s+/g, ' ')), 'sales_id 값을 SELECT 하면 안 된다(조건에서만)');
+    assert(!JSON.stringify(r).includes(CANARY));
+  });
+  await ta('unkeyed 현재 계약 — 연결 조회가 던지면 200 · unkeyed null · skipped contract_link · 나머지 works 숫자는 그대로 · 캐시 안 함 · 경고 한 줄(작업오더 칸으로 대신하지 않는다)', async () => {
+    const c = ctRes[0][1];                      // 칸은 비어 있고 연결로만 계약이 있다 — 칸으로 대신하면 1 이 된다
+    const healthy = await sum(c.adv, { now: NOW1 });
+    warns.length = 0; failOn = /\/\* hub:contract_links \*\//;
+    try {
+      const r = await sum(c.adv, { now: NOW1 });
+      assert.strictEqual(r.ok, true); assert.strictEqual(r.works.unkeyed, null);
+      assert.deepStrictEqual(r.skipped, ['contract_link']);
+      for (const k of Object.keys(healthy.works)) if (k !== 'unkeyed') assert.strictEqual(r.works[k], healthy.works[k], k);
+      assert.deepStrictEqual(r.events, healthy.events);
+      const m = mine(); assert.strictEqual(m.length, 1, JSON.stringify(m)); assert(m[0].includes('갈래 실패 contract_link:'));
+      fresh();
+      const n0 = mineSql.length;
+      await hub.summarize(c.adv, { now: NOW1, db: myDb, cache: true });
+      await hub.summarize(c.adv, { now: NOW1, db: myDb, cache: true });
+      assert(mineSql.length - n0 > 10, '실패 응답은 캐시되지 않아 두 번째도 다시 계산한다');
+    } finally { failOn = null; }
+  });
+
   /* ═══ T4 단일 출처 ═══ */
   await ta('T4 판정 단일 출처 — 서비스는 trackB 의 finishCandidate · finishedTabsMap · tabStatsMap · openRequestCounts 와 KST 날짜 함수를 그대로 쓴다(사본 0)', () => {
     const d = hub.defaultDeps();
@@ -963,7 +1028,7 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
     'intranet_advertiser_name', 'intranet_advertiser_contact', 'intranet_advertiser_business_number', 'created_by', 'manager_name', 'work_manager', 'updated_by', 'inad_pm', 'manager',
     'finished_by', 'token', 'link_token', 'code', 'chat_room_url', 'work_sheet_url', 'product_url', 'folder_url', 'capture_folder_url', 'admin_memo', 'memo_log', 'special_notes', 'memo',
     'pay_amount', 'review_fee', 'amount', 'settlement', 'body', 'author_name', 'title', 'work_title', 'display_name', 'message_id', 'file_id', 'question_text', 'product_name', 'name', 'contact', 'guide_images',
-    'shipping_fee', 'agreed_coupon', 'thumbnail_url', 'updated_by_name', 'campaign_name', 'spreadsheet_title', 'close_reason', 'deleted_by_name'];
+    'linked_by', 'contract_number', 'quote_id', 'shipping_fee', 'agreed_coupon', 'thumbnail_url', 'updated_by_name', 'campaign_name', 'spreadsheet_title', 'close_reason', 'deleted_by_name'];
   await ta('T2a 서비스가 DB 에 보낸 모든 SQL 글에 금지 칸 이름이 하나도 없다 (이름·연락처·계좌·금액·열쇠·자유 글)', async () => {
     mineSql.length = 0;
     for (const who of [A, AD, ADU, ASL, AEV, ARP, adv(110), adv(112)]) await sum(who, { now: NOW1 });
@@ -987,11 +1052,11 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
     assert(responses.length > 30, '응답 수집: ' + responses.length);
     const KEYS = {
       top: ['ok', 'schema', 'system', 'generated_at', 'today_kst', 'advertiser_id', 'found', 'works', 'progress', 'events', 'reports', 'truncated', 'skipped'],
-      works: ['total', 'in_progress', 'waiting_accept', 'running', 'setup', 'returned', 'finished', 'finish_candidate', 'open_requests', 'unkeyed'],
+      works: ['total', 'in_progress', 'waiting_accept', 'running', 'setup', 'returned', 'finished', 'finish_candidate', 'open_requests', 'unkeyed'],   // unkeyed 는 숫자 또는 null(contract_link 실패)
       progress: ['total', 'submitted', 'unknown_tabs'], event: ['date', 'kind', 'basis', 'count'], report: ['kind', 'status', 'issued_at', 'seen_at', 'shared', 'date', 'count'], truncated: ['events', 'reports'],
     };
     const ENUM = new Set(['review', 'start', 'slot', 'review_due', 'campaign', 'order_hope', 'advertiser_link', 'deploy_notify', 'active', 'inactive', 'accepted',
-      'works', 'progress', 'start', 'review_due', 'slot', 'advertiser_link_shared']);
+      'works', 'progress', 'start', 'review_due', 'slot', 'advertiser_link_shared', 'contract_link']);
     const subset = (obj, allowed, where) => { for (const k of Object.keys(obj)) assert(allowed.includes(k), where + ' 에 허용 밖 키: ' + k); };
     const walk = (v, where) => {
       if (typeof v === 'string') {
@@ -1006,7 +1071,7 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
       else if (v && typeof v === 'object') for (const k of Object.keys(v)) walk(v[k], where + '.' + k);
     };
     for (const r of responses) {
-      subset(r, KEYS.top, 'top'); if (r.works) subset(r.works, KEYS.works, 'works'); if (r.progress) subset(r.progress, KEYS.progress, 'progress');
+      subset(r, KEYS.top, 'top'); if (r.works) { subset(r.works, KEYS.works, 'works'); assert(r.works.unkeyed === null || Number.isInteger(r.works.unkeyed), 'unkeyed 는 숫자 또는 null'); } if (r.progress) subset(r.progress, KEYS.progress, 'progress');
       (r.events || []).forEach(e => subset(e, KEYS.event, 'event')); (r.reports || []).forEach(x => subset(x, KEYS.report, 'report')); subset(r.truncated, KEYS.truncated, 'truncated');
       walk(r, 'res');
     }

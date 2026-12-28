@@ -8,6 +8,7 @@
  *   - 마감 후보 = trackB.finishCandidate · 🏁 마감 = trackB.finishedTabsMap/isTabFinishedIn · 작업표 숫자 = trackB.tabStatsMap
  *   - 확인요청 건수 = trackB.openRequestCounts · 오늘(KST) = campaignState.kstTodayStr
  *   - 오더 → 공고 짝짓기 조건 = linkedRecruitQuota.LINKED_WO_ON(같은 정렬: 먼저 만든 살아 있는 공고)
+ *   - 현재 계약(unkeyed) = 작업표의 살아 있는 정산 연결(trackb_settlement_links · sales_id 가 비지 않음) → 없으면 작업오더 칸(sales_id) — 작업 피드 works 와 같은 순서(결정 539).
  *   - 오더의 작업표 = 작업 피드(paybackLedgerFeed.works)와 **같은 문장**(workOrderTabs.js · 결정 452 · 539): 연결 표(trackb_work_order_links) 먼저 → 직접 연결(linked_tab_*), 같은 작업표는 한 번만(중복 제거는 여기서).
  *   - 작업표의 소유 업체 = trackB.ownedTabsForAdvertiser 의 규칙을 거꾸로(작업표 → 업체).
  * ★ 모르는 것을 0 으로 꾸미지 않는다 — 갈래 하나가 실패하면 그 칸만 null/빈 목록으로 두고 skipped 에 이름을 적는다(응답은 200).
@@ -23,7 +24,7 @@ const CACHE_TTL_MS = 30 * 1000;
 const CACHE_MAX = 500;
 const EVENTS_MAX = 5;
 const REPORTS_MAX = 5;
-const SKIP_ORDER = ['works', 'progress', 'start', 'review_due', 'slot', 'advertiser_link', 'advertiser_link_shared', 'deploy_notify'];
+const SKIP_ORDER = ['works', 'contract_link', 'progress', 'start', 'review_due', 'slot', 'advertiser_link', 'advertiser_link_shared', 'deploy_notify'];
 const KIND_RANK = { start: 0, slot: 1, review_due: 2 };
 
 const _cache = new Map();   // 번호(소문자) → { at(ms), body }
@@ -81,6 +82,22 @@ async function collectOrderTabs(db, woIds) {
     const list = out.get(t.work_order_id);
     if (!list.some(x => x.sheet_id === t.sheet_id && x.tab_name === t.tab_name)) list.push({ sheet_id: t.sheet_id, tab_name: t.tab_name });
   }
+  return out;
+}
+
+/** 살아 있는 정산 연결이 있는 작업표(sales_id 가 비지 않은 것) — 현재 계약 판정용. 읽는 것은 시트·탭 이름뿐이고 sales_id 는 비었는지만 본다(값 · 계약번호 · 견적 · 연결자는 고르지 않는다).
+ *  → Set(`시트\t탭`) */
+async function contractLinkedTabs(db, tabs) {
+  const out = new Set();
+  if (!tabs.length) return out;
+  const { rows } = await db.query(
+    `/* hub:contract_links */
+     SELECT s.sheet_id, s.tab_name
+       FROM trackb_settlement_links s
+       JOIN unnest($1::text[], $2::text[]) AS t(sheet_id, tab_name) ON t.sheet_id = s.sheet_id AND t.tab_name = s.tab_name
+      WHERE s.deleted_at IS NULL AND COALESCE(BTRIM(s.sales_id), '') <> ''`,
+    [tabs.map(t => t.sheet_id), tabs.map(t => t.tab_name)]);
+  for (const r of rows) out.add(_k(r.sheet_id, r.tab_name));
   return out;
 }
 
@@ -326,7 +343,7 @@ async function build(advertiserId, now, db, deps) {
     allTabs = [...new Map([...tabsOf.values()].flat().map(t => [_k(t.sheet_id, t.tab_name), t])).values()];
   } catch (e) { tabsOf = null; warnBranch('tabs', e); }
   if (!tabsOf) {
-    skipAll(SKIP_ORDER.filter(n => n !== 'advertiser_link_shared'));   // 링크 줄이 없으니 shared 는 해당 없음
+    skipAll(SKIP_ORDER.filter(n => n !== 'advertiser_link_shared' && n !== 'contract_link'));   // 링크 줄이 없으니 shared 는 해당 없음 · works 가 통째로 null 이라 contract_link 도 해당 없음
     return finish(base, true, null, null, [], [], false, false, skipped);
   }
 
@@ -361,12 +378,12 @@ async function build(advertiserId, now, db, deps) {
     skipAll(['works', 'progress', 'start', 'review_due', 'slot']);
   } else {
     const counts = { waiting_accept: 0, returned: 0, running: 0, setup: 0, finished: 0 };
-    let unkeyed = 0;
+    const noCell = [];                                                // 작업오더 칸이 빈 오더(끝나지 않은 것) — 현재 계약이 있는지 정산 연결로 다시 본다
     const running = [];
     for (const o of live) {
       const b = box.get(o.work_order_id);
       counts[b] += 1;
-      if (o.unkeyed && b !== 'finished') unkeyed += 1;
+      if (o.unkeyed && b !== 'finished') noCell.push(o);
       if (b === 'running') running.push(o);
     }
 
@@ -411,6 +428,14 @@ async function build(advertiserId, now, db, deps) {
 
     if (openRequests === null) { skipped.add('works'); }
     else {
+      // unkeyed = 현재 계약이 없는 오더 수(결정 539): 작업표 하나라도 살아 있는 정산 연결이 있으면 계약 있음. 못 읽으면 칸으로 대신하지 않고 null.
+      let unkeyed = 0;
+      if (noCell.length) {
+        try {
+          const linked = await contractLinkedTabs(db, [...new Map(noCell.flatMap(o => tabsOf.get(o.work_order_id) || []).map(t => [_k(t.sheet_id, t.tab_name), t])).values()]);
+          unkeyed = noCell.filter(o => !(tabsOf.get(o.work_order_id) || []).some(t => linked.has(_k(t.sheet_id, t.tab_name)))).length;
+        } catch (e) { unkeyed = null; skipped.add('contract_link'); warnBranch('contract_link', e); }
+      }
       works = {
         total: counts.waiting_accept + counts.returned + counts.running + counts.setup + counts.finished,
         in_progress: counts.waiting_accept + counts.running + counts.setup,

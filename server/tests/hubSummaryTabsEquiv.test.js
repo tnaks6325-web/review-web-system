@@ -92,6 +92,48 @@ async function ta(name, fn) {
     assert.deepStrictEqual(names(cases.noTab), []);
   });
 
+  /* ═══ T4c 현재 계약 동등 — 「피드의 sales_id === null」 ⇔ 「통로가 그 오더를 unkeyed 로 센다」 (결정 539 · 명세 보강 4) ═══ */
+  const settle = (sheet, tab, salesId, deleted) => db.query(
+    `INSERT INTO trackb_settlement_links (sheet_id, tab_name, sales_id, deleted_at) VALUES ($1,$2,$3,$4)`, [sheet, tab, salesId, deleted ? '2026-12-01T00:00:00Z' : null]);
+  let cn = 0;
+  async function ctOrder(cell, tabs) {
+    cn++;
+    const adv = `cccccccc-${String(cn).padStart(4, '0')}-4000-8000-000000000000`, id = 'wo_ct' + String(cn).padStart(4, '0');
+    await db.query(`INSERT INTO work_orders (id, title, status, start_date, intranet_advertiser_id, sales_id) VALUES ($1,$2,'reviewing','2026-11-01',$3,$4)`, [id, '계약' + cn, adv, cell]);
+    const names = tabs.map(t => `CT${cn}_${t}`);
+    for (const t of names) await link(id, 'SC', t);
+    return { id, adv, names };
+  }
+  const CT = [
+    ['연결만', '', ['A'], [[0, 'S-1']]],
+    ['칸만', 'S-9', ['A'], []],
+    ['둘 다', 'S-9', ['A'], [[0, 'S-1']]],
+    ['둘 다 없음', '', ['A'], []],
+    ['삭제된 연결', '', ['A'], [[0, 'S-1', true]]],
+    ['빈 sales_id 연결', '', ['A'], [[0, '']]],
+    ['공백 sales_id 연결', '', ['A'], [[0, '   ']]],
+    ['둘째 작업표에만 연결', '', ['A', 'B'], [[1, 'S-2']]],
+  ];
+  const ctMade = [];
+  for (const [name, cell, tabs, links] of CT) {
+    const o = await ctOrder(cell, tabs);
+    for (const [ti, sales, del] of links) await settle('SC', o.names[ti], sales, del);
+    ctMade.push([name, o]);
+  }
+  const feedCt = await feed.works(pool, { from: '2026-01-01' });
+  for (const [name, o] of ctMade) {
+    await ta(`T4c 현재 계약 — ${name}: 피드의 sales_id 가 null 인가 = 통로 unkeyed 가 1 인가`, async () => {
+      const f = feedCt.find(r => r.work_order_id === o.id);
+      assert.ok(f, '피드가 이 오더를 싣는다');
+      const r = await hub.summarize(o.adv, { now: new Date('2026-12-28T03:00:00Z'), db: pool });
+      assert.strictEqual(r.works.unkeyed, f.sales_id === null ? 1 : 0, `피드 sales_id=${JSON.stringify(f.sales_id)} / 통로 unkeyed=${r.works.unkeyed}`);
+    });
+  }
+  await ta('T4c 현재 계약 — 경우의 참·거짓이 양쪽 다 있어 검사가 허공이 아니다', () => {
+    const vals = ctMade.map(([, o]) => feedCt.find(r => r.work_order_id === o.id).sales_id === null);
+    assert.ok(vals.includes(true) && vals.includes(false), JSON.stringify(vals));
+  });
+
   await ta('T4a 공용 문장 — 통로 서비스는 workOrderTabs.js 의 WORK_ORDER_TABS_SQL 을 쓰고 순서 문장 사본을 갖고 있지 않다(결정 539)', () => {
     const SRC = fs.readFileSync(path.join(SERVER, 'src/services/hubSummary.service.js'), 'utf8');
     assert.ok(/WORK_ORDER_TABS_SQL/.test(SRC), '공용 문장을 쓴다');
