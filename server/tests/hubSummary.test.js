@@ -119,6 +119,12 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
       if (submitted) await db.query(`UPDATE reviewer_participations SET review_obligation_status='fulfilled' WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3 AND lifecycle_status='active'`, [sheet, tab, rowSeq]);
       return r;
     });
+  /* 작업표 줄의 색인(review_index) — 알림·리뷰어 「써야 하는 작업」이 읽는 줄. 통로의 review_due 는 이 줄이 기존 판정(canRemind)을 통과해야 센다(명세 5-4 · 보강 3). */
+  const idx = (sheet, tab, rowSeq, o = {}) => db.query(
+    `INSERT INTO review_index (reviewer_name, sheet_id, tab_gid, tab_name, row_index, is_submitted, submit_col, row_json, round, phone8)
+     VALUES ($1,$2,$3,$4,$5,$6,'리뷰제출',$7::jsonb,$8,$9)`,
+    [CANARY + '_색인', sheet, o.gid || 'g_' + tab, tab, rowSeq, !!o.submitted,
+      JSON.stringify({ '리뷰제출': o.cell !== undefined ? o.cell : (o.submitted ? 'O' : '') }), o.round || null, PHONE8]);
   /* 「미작성 종결」 = review_closed_targets 뷰(읽기 전용) — 원천은 review_reminder_states 의 closed_no_review 줄이다. */
   async function closeTarget(sheet, tab, rowSeq) {
     const { rows } = await db.query(`INSERT INTO order_submissions (sheet_id, tab_name) VALUES ($1,$2) RETURNING id`, [sheet, tab]);
@@ -136,7 +142,7 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'2026-12-20') RETURNING id`,
       [wo, sheet, tab, rowSeq, poolSeq, CANARY + '_FILE_' + poolSeq, o.status || 'open', o.deadline || null, o.reviewed ? '2026-12-25T00:00:00Z' : null]);
     if (o.held !== false) await application({ pool: rows[0].id, status: o.appStatus || 'submitted' });
-    if (o.row !== undefined) await participantRow(sheet, tab, rowSeq, o.row === 'submitted');
+    if (o.row !== undefined) { await participantRow(sheet, tab, rowSeq, o.row === 'submitted'); if (o.index !== false) await idx(sheet, tab, rowSeq, { submitted: o.row === 'submitted' }); }
     if (o.closed) await closeTarget(sheet, tab, rowSeq);
     return rows[0].id;
   }
@@ -147,7 +153,7 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
       `INSERT INTO booking_slots (work_order_id, sheet_id, tab_name, seq, slot_date, date_seq, review_deadline, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
       [wo, sheet, tab, rowSeq, o.day || '2026-12-27', dateSeq, o.deadline || null, o.status || 'open']);
     if (o.held) await application({ slot: rows[0].id, status: 'submitted' });
-    if (o.row !== undefined) await participantRow(sheet, tab, rowSeq, o.row === 'submitted');
+    if (o.row !== undefined) { await participantRow(sheet, tab, rowSeq, o.row === 'submitted'); if (o.index !== false) await idx(sheet, tab, rowSeq, { submitted: o.row === 'submitted' }); }
     if (o.closed) await closeTarget(sheet, tab, rowSeq);
     return rows[0].id;
   }
@@ -300,7 +306,7 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
       works: null, progress: null, events: [], reports: [], truncated: { events: false, reports: false }, skipped: [] });
     assert(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(r.generated_at));
   });
-  await ta('T6 대문자로 불러도 같은 광고주(저장된 번호의 대소문자와 상관없이 찾는다) · 응답 번호는 요청한 그대로', async () => {
+  await ta('T6 대문자로 불러도 같은 광고주(요청을 소문자로 바꿔 찾는다 — 저장된 번호가 소문자일 때) · 응답 번호는 요청한 그대로', async () => {
     const up = A.toUpperCase();
     const r = await sum(up);
     assert.strictEqual(r.found, true); assert.strictEqual(r.advertiser_id, up); assert.strictEqual(r.works.total, 12);
@@ -363,15 +369,15 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
   await link(dd1, SU, 'U1');
   // 영수증 줄 — 마감 12-28(오늘) 1건 + 12-29 2건이 「아직 리뷰 안 낸 줄」
   await receipt(dd1, SU, 'U1', 1, { deadline: '2026-12-28', row: 'open' });                    // ✔ 오늘 마감(12-28)
-  await receipt(dd1, SU, 'U1', 2, { deadline: '2026-12-29', reviewed: true, row: 'open' });     // ✘ 이미 냈다(reviewed_at) — status 는 그대로 open
+  await receipt(dd1, SU, 'U1', 2, { deadline: '2026-12-29', reviewed: true, row: 'open' });     // ✔(보강 3) reviewed_at 은 더 이상 보지 않는다 — 기존 판정(색인 줄이 미제출)만
   await receipt(dd1, SU, 'U1', 3, { deadline: '2026-12-29', row: 'submitted' });               // ✘ 작업표 줄이 제출 완료
-  await receipt(dd1, SU, 'U1', 4, { deadline: '2026-12-29', held: false });                    // ✘ 쥔 신청이 없다(옛 마감일만 남은 빈 영수증)
+  await receipt(dd1, SU, 'U1', 4, { deadline: '2026-12-29', held: false });                    // ✘ 색인 줄이 없다(빈 영수증 — 알림도 보내지 않는 줄)
   await receipt(dd1, SU, 'U1', 5, { deadline: '2026-12-29', status: 'cancelled', row: 'open' }); // ✘ 취소된 영수증
   await receipt(dd1, SU, 'U1', 6, { deadline: null, row: 'open' });                             // ✘ 마감일 NULL
   await receipt(dd1, SU, 'U1', 7, { deadline: '2026-12-27', row: 'open' });                     // ✘ 지난 날짜
   await receipt(dd1, SU, 'U1', 8, { deadline: '2026-12-29', closed: true, row: 'open' });       // ✘ 미작성 종결
   await receipt(dd1, SU, 'U1', 9, { deadline: '2026-12-29', row: 'open' });                     // ✔
-  await receipt(dd1, SU, 'U1', 10, { deadline: '2026-12-29', appStatus: 'cancelled', row: 'open' }); // ✘ 신청이 취소됨(영수증은 다시 풀려 있다)
+  await receipt(dd1, SU, 'U1', 10, { deadline: '2026-12-29', appStatus: 'cancelled', row: 'open' }); // ✔(보강 3) 신청 상태도 더 이상 보지 않는다 — 알림도 같은 줄을 센다
   await booking(dd1, SU, 'U1', 11, { deadline: '2026-12-29', held: true, row: 'open' });        // ✔ 예약 자리
   await booking(dd1, SU, 'U1', 12, { deadline: '2026-12-29', held: true, row: 'submitted' });   // ✘ 제출 완료
   await booking(dd1, SU, 'U1', 13, { deadline: '2026-12-29', held: true, status: 'cancelled' });  // ✘ 취소된 자리
@@ -384,12 +390,102 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
     const r = await sum(ADU, { now: NOW1 });
     assert.deepStrictEqual(r.events, [
       { date: '2026-12-28', kind: 'review_due', count: 1 },
-      { date: '2026-12-29', kind: 'review_due', count: 3 },     // 영수증 9번 · 예약 11번 · 그리고 영수증 1번은 12-28
-    ].map(x => x.date === '2026-12-29' ? { ...x, count: 2 } : x));
+      { date: '2026-12-29', kind: 'review_due', count: 4 },     // 영수증 2 · 9 · 10번 + 예약 11번(영수증 1번은 12-28)
+    ]);
     assert(r.events.every(e => !('basis' in e)), 'basis 는 start 만');
   });
   await ta('T7 review_due 자정 경계 — KST 12-29 00:00 에는 12-28 마감이 사라진다', async () => {
-    assert.deepStrictEqual((await sum(ADU, { now: NOW2 })).events, [{ date: '2026-12-29', kind: 'review_due', count: 2 }]);
+    assert.deepStrictEqual((await sum(ADU, { now: NOW2 })).events, [{ date: '2026-12-29', kind: 'review_due', count: 4 }]);
+  });
+
+  /* ═══ T7 review_due 동등 (명세 5-4 · 보강 3) — 통로가 센 줄 = 진짜 canRemind 가 참이고 미작성 종결이 아닌 줄 ═══ */
+  const reviewObligation = require('../src/services/reviewObligation.service');
+  const SQ = 'SH_EQ';
+  const woEq = await mkOrder({ adv: adv(40), status: 'published' });
+  const EQ_TODAY = '2027-02-15';
+  const eqCases = [];
+  let eqDay = 0;
+  /** 한 경우 = 탭 하나 + 자리 하나 + 날짜 하나(마감일이 곧 그 경우의 이름표 — 센 날짜 = 센 경우). */
+  async function eqCase(name, o = {}) {
+    eqDay++;
+    const tab = 'Q' + eqDay, date = '2027-03-' + String(eqDay).padStart(2, '0');
+    await mkTab({ sheet: SQ, tab, total: 0, closed: !!o.tabClosed });
+    const seat = o.kind === 'booking' ? booking : receipt;
+    const rowSeq = o.noSeq ? null : 1;
+    await seat(woEq, SQ, tab, rowSeq, { deadline: date, status: o.spotStatus, held: false });
+    if (!o.noIndex && !o.noSeq) await idx(SQ, tab, 1, { submitted: o.submitted, cell: o.cell, round: o.round });
+    if (!o.noParticipant && !o.noSeq) await participantRow(SQ, tab, 1, false);
+    if (o.after) await o.after(tab);
+    eqCases.push({ name, tab, date, live: !(o.spotStatus === 'cancelled' || o.noSeq), kind: o.kind || 'receipt' });
+  }
+  await eqCase('평범한 미제출 줄');
+  await eqCase('색인 줄이 이미 제출됨', { submitted: true });
+  const ledger = st => async tab => { await db.query(`UPDATE reviewer_participations SET review_obligation_status=$4 WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3 AND lifecycle_status='active'`, [SQ, tab, 1, st]); };
+  await eqCase('참여 장부 fulfilled', { after: ledger('fulfilled') });
+  await eqCase('참여 장부 closed_no_review', { after: ledger('closed_no_review') });
+  await eqCase('참여 장부 unknown', { after: ledger('unknown') });
+  await eqCase('제출칸 글 「미제출」', { cell: '미제출' });
+  await eqCase('제출칸 글 「미작성 종결」', { cell: '미작성 종결' });
+  await eqCase('제출칸 글 「취소건」', { cell: '취소건' });
+  await eqCase('🏁 마감(이름)', { after: tab => db.query(`INSERT INTO trackb_tab_finished (sheet_id, tab_name, tab_gid, finished_by) VALUES ($1,$2,$3,'x')`, [SQ, tab, 'g_' + tab]) });
+  await eqCase('🏁 마감(탭 이름이 바뀐 뒤 — gid 로만 만난다)', { after: tab => db.query(`INSERT INTO trackb_tab_finished (sheet_id, tab_name, tab_gid, finished_by) VALUES ($1,$2,$3,'x')`, [SQ, 'OLD_' + tab, 'g_' + tab]) });
+  await eqCase('⬛ 작업표 설정 마감(is_closed)', { tabClosed: true });
+  await eqCase('보관된 회차', { round: 'R1', after: tab => db.query(`UPDATE tab_configs SET archived_rounds='R1' WHERE sheet_id=$1 AND tab_name=$2`, [SQ, tab]) });
+  await eqCase('참여 줄이 꺼짐(active=false)', { after: tab => db.query(`UPDATE campaign_participants SET active=FALSE WHERE sheet_id=$1 AND tab_name=$2`, [SQ, tab]) });
+  await eqCase('참여 줄이 지워짐(deleted_at)', { after: tab => db.query(`UPDATE campaign_participants SET deleted_at=NOW() WHERE sheet_id=$1 AND tab_name=$2`, [SQ, tab]) });
+  await eqCase('index_master_archive 에 있는 탭', { after: tab => db.query(`INSERT INTO index_master_archive (sheet_id, tab_name) VALUES ($1,$2)`, [SQ, tab]) });
+  await eqCase('미작성 종결(review_closed_targets)', { after: tab => closeTarget(SQ, tab, 1) });
+  await eqCase('색인 줄이 없다', { noIndex: true });
+  await eqCase('취소된 영수증', { spotStatus: 'cancelled' });
+  await eqCase('줄 번호(seq)가 없다', { noSeq: true });
+  await eqCase('예약 자리 · 평범한 미제출', { kind: 'booking' });
+  await eqCase('예약 자리 · 제출 완료', { kind: 'booking', submitted: true });
+  await eqCase('예약 자리 · 취소된 자리', { kind: 'booking', spotStatus: 'cancelled' });
+  await eqCase('예약 자리 · 미작성 종결', { kind: 'booking', after: tab => closeTarget(SQ, tab, 1) });
+  await ta('T7 review_due 동등 — 통로가 센 자리 ⇔ 진짜 reviewObligation.canRemind 가 참이고 review_closed_targets 에 없는 자리(자리가 살아 있고 줄 번호가 있을 때)', async () => {
+    const got = new Set((await hub.reviewDueCounts(myDb, [woEq], EQ_TODAY)).map(e => e.date));
+    let yes = 0, no = 0; const wrong = [];
+    for (const c of eqCases) {
+      const can = await reviewObligation.canRemind({ sheetId: SQ, tabName: c.tab, rowIndex: 1 }, pool);
+      const closed = (await db.query(`SELECT 1 FROM review_closed_targets WHERE sheet_id=$1 AND tab_name=$2 AND row_index=1`, [SQ, c.tab])).rows.length > 0;
+      const want = c.live && can && !closed;
+      if (want) yes++; else no++;
+      if (got.has(c.date) !== want) wrong.push(`${c.name}: 통로=${got.has(c.date)} 기대(진짜 판정)=${want} (canRemind=${can} closed=${closed})`);
+    }
+    assert.deepStrictEqual(wrong, []);
+    assert(yes >= 2 && no >= 12, `검사가 허공이 아니려면 참·거짓 양쪽이 있어야 한다: 참 ${yes} · 거짓 ${no}`);
+  });
+  await ta('T7 review_due 이름 붙인 경우 — 평범한 미제출·예약 미제출은 센다 · 제출·종결·마감·보관·취소·색인 없음·줄 번호 없음은 세지 않는다', async () => {
+    const got = new Set((await hub.reviewDueCounts(myDb, [woEq], EQ_TODAY)).map(e => e.date));
+    const by = n => got.has(eqCases.find(c => c.name === n).date);
+    assert.strictEqual(by('평범한 미제출 줄'), true);
+    assert.strictEqual(by('예약 자리 · 평범한 미제출'), true);
+    for (const n of ['색인 줄이 이미 제출됨', '참여 장부 fulfilled', '참여 장부 closed_no_review', '참여 장부 unknown', '🏁 마감(이름)', '🏁 마감(탭 이름이 바뀐 뒤 — gid 로만 만난다)',
+      '⬛ 작업표 설정 마감(is_closed)', '보관된 회차', '참여 줄이 꺼짐(active=false)', '참여 줄이 지워짐(deleted_at)', 'index_master_archive 에 있는 탭', '미작성 종결(review_closed_targets)',
+      '색인 줄이 없다', '취소된 영수증', '줄 번호(seq)가 없다', '예약 자리 · 제출 완료', '예약 자리 · 취소된 자리', '예약 자리 · 미작성 종결']) assert.strictEqual(by(n), false, n);
+  });
+  await ta('T7 review_due 마감일 동등 — 통로가 센 날짜 = 알림이 읽는 deadline_ymd(reminderPlanLateralSql) · 영수증 탭 · 예약 탭 각각', async () => {
+    const plan = require('../src/utils/reviewReminderPlan');
+    const SD = 'SH_DL';
+    await mkTab({ sheet: SD, tab: 'DR', total: 0 }); await mkTab({ sheet: SD, tab: 'DB', total: 0 });
+    const wo = await mkOrder({ adv: adv(41), status: 'published' });
+    for (let i = 1; i <= 3; i++) { await receipt(wo, SD, 'DR', i, { deadline: `2027-04-0${i}`, held: false }); await idx(SD, 'DR', i); await participantRow(SD, 'DR', i, false); }
+    for (let i = 1; i <= 3; i++) { await booking(wo, SD, 'DB', i, { deadline: `2027-05-0${i}` }); await idx(SD, 'DB', i); await participantRow(SD, 'DB', i, false); }
+    const { rows } = await db.query(`SELECT ri.tab_name, ri.row_index, pl.plan, pl.deadline_ymd FROM review_index ri JOIN LATERAL (${plan.reminderPlanLateralSql({ alias: 'ri' })}) pl ON TRUE WHERE ri.sheet_id=$1 ORDER BY 1,2`, [SD]);
+    assert.strictEqual(rows.length, 6);
+    assert.deepStrictEqual([...new Set(rows.map(r => r.plan))].sort(), ['day_before_deadline_once', 'deadline_day_once']);
+    const got = (await hub.reviewDueCounts(myDb, [wo], EQ_TODAY)).map(e => e.date).sort();
+    assert.deepStrictEqual(got, rows.map(r => r.deadline_ymd).sort());
+  });
+  await ta('T7 review_due 원천 가드 — 서비스는 기존 판정을 부르고(unfulfilledSql 호출) 그 글을 복사하지 않는다 · reviewed_at · submittedSql 을 더 쓰지 않는다', () => {
+    const src = fs.readFileSync(path.join(SERVER, 'src/services/hubSummary.service.js'), 'utf8');
+    assert(/unfulfilledSql\(/.test(src), 'unfulfilledSql 호출이 있어야 한다');
+    assert(!/review_obligation_status\s+IN\s*\(/.test(src), '판정 글을 복사했다');
+    assert(!/NOT EXISTS \(SELECT 1 FROM reviewer_participations/.test(src), '판정 조각을 복사했다');
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+    assert(!/reviewed_at/.test(code), 'reviewed_at 은 더 이상 보지 않는다');
+    assert(!/submittedSql/.test(code), 'submittedSql 은 더 이상 쓰지 않는다');
+    assert(/review_closed_targets/.test(code), '미작성 종결 제외');
   });
 
   const ASL = adv(5), SS = 'SH_SLOT';
@@ -650,13 +746,21 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
     ['hub:links', ['advertiser_link'], r => !r.reports.some(x => x.kind === 'advertiser_link'), ARP],
     ['hub:notify', ['deploy_notify'], r => !r.reports.some(x => x.kind === 'deploy_notify'), adv(112)],
   ];
+  const KIND_OF = { 'hub:start': ['events', 'start'], 'hub:review_due_receipt': ['events', 'review_due'], 'hub:review_due_booking': ['events', 'review_due'],
+    'hub:slot_qna': ['events', 'slot'], 'hub:slot_booking': ['events', 'slot'], 'hub:links': ['reports', 'advertiser_link'], 'hub:notify': ['reports', 'deploy_notify'] };
   for (const [tag, names, check, who] of SKIPCASES) {
-    await ta(`T8 ${tag} 가 던지면 200 · skipped ${JSON.stringify(names)} · 그 갈래만 비고 다른 갈래는 그대로`, async () => {
+    await ta(`T8 ${tag} 가 던지면 200 · skipped ${JSON.stringify(names)} · 그 갈래만 비고 다른 갈래는 정상 응답과 같다`, async () => {
+      const healthy = await sum(who, { now: NOW1 });
+      assert.deepStrictEqual(healthy.skipped, [], '정상 응답은 skipped 가 비어 있어야 비교가 된다');
       failOn = new RegExp('/\\* ' + tag + ' \\*/');
       try {
         const r = await sum(who, { now: NOW1 });
         assert.strictEqual(r.ok, true); assert.deepStrictEqual(r.skipped, names); assert(check(r), '빈 갈래');
-        assert(r.works !== null || who === adv(112) || who === ARP || true);
+        const [field, kind] = KIND_OF[tag];
+        const strip = x => { const c = JSON.parse(JSON.stringify(x)); delete c.skipped; delete c.truncated; delete c.generated_at; c[field] = c[field].filter(e => e.kind !== kind); return c; };
+        // 실패한 갈래의 줄을 뺀 나머지(상자 · 진행률 · 다른 날짜 줄 · 다른 보고서 줄)는 정상 응답과 똑같다
+        assert.deepStrictEqual(strip(r), strip(healthy));
+        assert((healthy[field].some(e => e.kind === kind)) || tag === 'hub:review_due_booking' || tag === 'hub:slot_booking' || tag === 'hub:slot_qna' || tag === 'hub:review_due_receipt', '정상 응답에 그 갈래의 줄이 있어야 빠진 것이 보인다: ' + tag);
       } finally { failOn = null; }
     });
   }
@@ -674,6 +778,162 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
     try { await assert.rejects(() => sum(A)); } finally { failOn = null; }
   });
 
+  /* ═══ 번호 맞추기 · found (명세 4 · 5-1 · 보강 3) ═══ */
+  const AUP = 'aaaaaaaa-0050-4000-8000-00000000000a';           // 소문자 번호(저장된 모양)
+  const AUP_UP = AUP.toUpperCase();
+  await mkOrder({ adv: AUP, status: 'submitted', sales: '' });
+  await ta('번호 대소문자 — 대문자로 물어도 소문자로 물은 것과 같은 답(응답의 advertiser_id 만 요청 그대로) · 캐시 열쇠 하나', async () => {
+    fresh();
+    const lo = await hub.summarize(AUP, { now: NOW1, db: myDb, cache: true });
+    const up = await hub.summarize(AUP_UP, { now: NOW1, db: myDb, cache: true });
+    assert.strictEqual(lo.advertiser_id, AUP); assert.strictEqual(up.advertiser_id, AUP_UP);
+    assert.strictEqual(lo.found, true);
+    assert.deepStrictEqual({ ...up, advertiser_id: AUP }, lo);
+    assert.strictEqual(hub._cacheSize(), 1, '같은 번호 한 칸');
+    fresh();
+    const up2 = await hub.summarize(AUP_UP, { now: NOW1, db: myDb, cache: false });
+    assert.deepStrictEqual({ ...up2, advertiser_id: AUP }, lo, '캐시 없이도 같다');
+    assert.strictEqual(lo.works.waiting_accept, 1);
+  });
+  await ta('번호 대소문자 — 조회는 소문자 한 가지 모양뿐이다(= $1) · 대문자로 저장된 오더는 찾지 못한다(전제 고정)', async () => {
+    const UPSTORED = 'AAAAAAAA-0051-4000-8000-00000000000B';
+    await mkOrder({ adv: UPSTORED, status: 'submitted' });
+    mineSql.length = 0;
+    const r = await sum(UPSTORED); const r2 = await sum(UPSTORED.toLowerCase());
+    assert.strictEqual(r.found, false); assert.strictEqual(r2.found, false);
+    const q = mineSql.find(x => /hub:orders/.test(x));
+    assert(/intranet_advertiser_id\s*=\s*\$1\b/.test(q) && !/ANY\(/.test(q), '= $1 한 가지 모양');
+    const src = fs.readFileSync(path.join(SERVER, 'src/services/hubSummary.service.js'), 'utf8');
+    assert(!/intranet_advertiser_id\s*=\s*ANY/.test(src), 'ANY 로 두 모양을 찾지 않는다');
+  });
+  await ta('found — 작업표를 지운 오더만 있는 광고주는 found:false 모양(works·progress null · 빈 줄)이다 · 살아 있는 오더가 하나라도 있으면 true', async () => {
+    const ONLY = adv(200);
+    await mkOrder({ adv: ONLY, status: 'published', tabDeleted: true }); await mkOrder({ adv: ONLY, status: 'submitted', tabDeleted: true });
+    const r = await sum(ONLY);
+    assert.deepStrictEqual(r, { ...(await sum(adv(9953))), advertiser_id: ONLY });   // 아예 없는 번호와 같은 모양
+    assert.strictEqual(r.found, false); assert.strictEqual(r.works, null); assert.strictEqual(r.progress, null);
+    assert.deepStrictEqual([r.events, r.reports, r.skipped], [[], [], []]);
+    await mkOrder({ adv: ONLY, status: 'submitted' });
+    assert.strictEqual((await sum(ONLY)).found, true);
+  });
+
+  /* ═══ 부하 · 경고 기록 · unknown_tabs (검수 지적 1 · 2 · 5) ═══ */
+  await ta('부하 — 확인요청 건수는 한 번에 하나씩 묻는다(동시에 둘 이상 없음) · 합은 이전과 같다', async () => {
+    let now = 0, max = 0, calls = 0;
+    const deps = { ...hub.defaultDeps(), openRequestCounts: async (o) => {
+      calls++; now++; max = Math.max(max, now);
+      await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
+      now--; return trackB.openRequestCounts(o);
+    } };
+    const r = await sum(A, { deps });
+    assert(calls >= 3, '끝나지 않은 작업표가 여럿이어야 의미가 있다: ' + calls);
+    assert.strictEqual(max, 1);
+    assert.strictEqual(r.works.open_requests, 4);                       // T5 와 같은 합
+  });
+  const { logger } = require('../src/utils/logger');
+  const warns = [];
+  const origWarn = logger.warn;
+  logger.warn = (m) => { warns.push(String(m)); };
+  const mine = () => warns.filter(w => w.includes('[hubSummary]'));
+  await ta('경고 기록 — 정상일 때는 0줄', async () => {
+    warns.length = 0;
+    for (const who of [A, ADU, ASL, ARP]) await sum(who, { now: NOW1 });
+    assert.deepStrictEqual(mine(), []);
+  });
+  const WARNCASES = [
+    ['hub:tabs', 'tabs', A], ['hub:tab_meta', 'box', A], ['hub:start', 'start', AD], ['hub:review_due_receipt', 'review_due', ADU], ['hub:review_due_booking', 'review_due', ADU],
+    ['hub:slot_qna', 'slot', ASL], ['hub:slot_booking', 'slot', ASL], ['hub:links', 'advertiser_link', ARP], ['hub:owners', 'advertiser_link', ARP], ['hub:notify', 'deploy_notify', adv(112)],
+  ];
+  for (const [tag, branch, who] of WARNCASES) {
+    await ta(`경고 기록 — ${tag} 실패 → [hubSummary] 한 줄 · 갈래 이름 ${branch} · 오류 글 앞부분 · 열쇠·SQL 값 없음`, async () => {
+      warns.length = 0; failOn = new RegExp('/\\* ' + tag + ' \\*/');
+      try { await sum(who, { now: NOW1 }); } finally { failOn = null; }
+      const m = mine();
+      assert.strictEqual(m.length, 1, JSON.stringify(m));
+      assert(m[0].includes(`갈래 실패 ${branch}:`), m[0]);
+      assert(m[0].includes('injected failure'), m[0]);
+      assert(m[0].length < 300 && !m[0].includes(CANARY) && !/X-Intake|ORDER_INTAKE/.test(m[0]));
+    });
+  }
+  await ta('경고 기록 — 기존 함수가 ok:false 를 돌려줘도(finishedTabsMap → box · tabStatsMap → progress) 한 줄씩 · 열린 요청 실패 → open_requests', async () => {
+    warns.length = 0;
+    let r = await sum(A, { deps: { ...hub.defaultDeps(), finishedTabsMap: async () => ({ ok: false }) } });
+    assert.strictEqual(mine().length, 1); assert(mine()[0].includes('갈래 실패 box:'));
+    assert.strictEqual(r.works, null);
+    warns.length = 0;
+    r = await sum(A, { deps: { ...hub.defaultDeps(), tabStatsMap: async () => ({ ok: false }) } });
+    assert.strictEqual(mine().length, 1); assert(mine()[0].includes('갈래 실패 progress:'));
+    assert.strictEqual(r.progress, null);
+    warns.length = 0;
+    r = await sum(A, { deps: { ...hub.defaultDeps(), openRequestCounts: async () => { throw new Error('boom'); } } });
+    assert.strictEqual(mine().length, 1); assert(mine()[0].includes('갈래 실패 open_requests:')); assert(r.skipped.includes('works'));
+  });
+  await ta('경고 기록 — 같은 갈래는 한 번만(여러 작업표가 있어도 줄 수가 늘지 않는다)', async () => {
+    warns.length = 0;
+    await sum(A, { deps: { ...hub.defaultDeps(), openRequestCounts: async () => { throw new Error('boom'); } } });
+    assert.strictEqual(mine().length, 1);
+  });
+
+  /* unknown_tabs — 제출 수가 숫자가 아닌 작업표는 합에 더하지 않고 알 수 없는 작업표로 센다 */
+  await ta('unknown_tabs — 제출 수가 숫자가 아니면 그 작업표는 알 수 없는 쪽(합계에도 더하지 않는다)', async () => {
+    const real = await trackB.tabStatsMap({ force: true });
+    const patched = { ...real, map: { ...real.map } };
+    patched.map[SB + '\tRUN1'] = { ...real.map[SB + '\tRUN1'], submitted: null };
+    patched.map[SB + '\tRUN3'] = { ...real.map[SB + '\tRUN3'], submitted: 'abc' };
+    const r = await sum(A, { deps: { ...hub.defaultDeps(), tabStatsMap: async () => patched } });
+    assert.deepStrictEqual(r.progress, { total: 10, submitted: 10, unknown_tabs: 2 });   // CAND 10/10 만 센다
+    assert(!r.skipped.includes('progress'));
+  });
+
+  /* ═══ T8 보강 — 모르는 상태 낱말 · 작업표 메타 · 소유 업체 조회 · 이름 바뀐 작업표 ═══ */
+  const AUN = adv(201), SUN = 'SH_UNK';
+  await mkTab({ sheet: SUN, tab: 'N1', total: 2 });
+  // 지금 DB 는 7가지 상태만 허용한다(work_orders_status_check) — 나중에 새 상태가 생긴 경우를 흉내 내려고 이 시험 DB 에서만 그 제약을 푼다.
+  await db.query(`ALTER TABLE work_orders DROP CONSTRAINT work_orders_status_check`);
+  const unO = await mkOrder({ adv: AUN, status: 'zzz_unknown', sheet: SUN, tab: 'N1' }); await link(unO, SUN, 'N1');
+  await mkOrder({ adv: AUN, status: 'published', sheet: SUN, tab: 'N1' });
+  await company('adv_unk'); await own('adv_unk', SUN, 'g_N1'); await advLink('adv_unk', { used: '2026-12-26T16:00:00Z' });
+  await notify(SUN, 'N1', '2026-12-20');
+  await ta('T8 모르는 상태 낱말 — 상자·진행률·날짜 갈래 전부 skipped · 보고서 줄은 그대로 · 경고 한 줄', async () => {
+    warns.length = 0;
+    const r = await sum(AUN, { now: NOW1 });
+    assert.strictEqual(r.ok, true); assert.strictEqual(r.found, true);
+    assert.strictEqual(r.works, null); assert.strictEqual(r.progress, null); assert.deepStrictEqual(r.events, []);
+    assert.deepStrictEqual(r.skipped, ['works', 'progress', 'start', 'review_due', 'slot']);
+    assert.deepStrictEqual(r.reports.map(x => x.kind), ['advertiser_link', 'deploy_notify']);
+    assert.strictEqual(mine().length, 1); assert(mine()[0].includes('갈래 실패 box:'));
+  });
+  await ta('T8 hub:tab_meta 실패 — 상자를 못 가르니 상자·날짜 갈래 skipped · 보고서 줄은 그대로', async () => {
+    failOn = /\/\* hub:tab_meta \*\//;
+    try {
+      const r = await sum(AUN, { now: NOW1 });
+      assert.deepStrictEqual(r.skipped, ['works', 'progress', 'start', 'review_due', 'slot']);
+      assert.deepStrictEqual(r.reports.map(x => x.kind), ['advertiser_link', 'deploy_notify']);
+    } finally { failOn = null; }
+  });
+  await ta('T8 hub:owners 실패 — advertiser_link 만 skipped · deploy_notify 는 그대로(다른 갈래도 정상 응답과 같다)', async () => {
+    const healthy = await sum(ARP, { now: NOW1 });
+    failOn = /\/\* hub:owners \*\//;
+    try {
+      const r = await sum(ARP, { now: NOW1 });
+      assert.deepStrictEqual(r.skipped, ['advertiser_link']);
+      assert.strictEqual(r.reports.some(x => x.kind === 'advertiser_link'), false);
+      assert.deepStrictEqual(r.works, healthy.works); assert.deepStrictEqual(r.events, healthy.events); assert.deepStrictEqual(r.progress, healthy.progress);
+      const r2 = await sum(AUN, { now: NOW1 });     // deploy_notify 가 있는 광고주
+      assert.deepStrictEqual(r2.skipped.filter(n => n === 'advertiser_link'), ['advertiser_link']);
+      assert.deepStrictEqual(r2.reports.map(x => x.kind), ['deploy_notify']);
+    } finally { failOn = null; }
+  });
+  await ta('알려진 한계 — 이름이 바뀐 작업표(오더에는 옛 이름 · 시트 목록에는 새 이름): 소유 업체를 못 찾아 링크 줄이 없다 · skipped 가 아니다', async () => {
+    const SRN = 'SH_REN', AREN = adv(202);
+    await mkTab({ sheet: SRN, tab: 'NEWNAME', gid: 'g_ren', total: 0 });          // 시트 목록(raw_sheet_tabs)에는 새 이름
+    await company('adv_ren'); await own('adv_ren', SRN, 'g_ren'); await advLink('adv_ren', { used: '2026-12-26T16:00:00Z' });
+    await mkOrder({ adv: AREN, status: 'published', sheet: SRN, tab: 'OLDNAME' });   // 오더는 옛 이름
+    const r = await sum(AREN, { now: NOW1 });
+    assert.strictEqual(r.reports.some(x => x.kind === 'advertiser_link'), false);
+    assert.deepStrictEqual(r.skipped, []);
+  });
+
   /* ═══ T4 단일 출처 ═══ */
   await ta('T4 판정 단일 출처 — 서비스는 trackB 의 finishCandidate · finishedTabsMap · tabStatsMap · openRequestCounts 와 KST 날짜 함수를 그대로 쓴다(사본 0)', () => {
     const d = hub.defaultDeps();
@@ -685,7 +945,8 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
     assert.strictEqual(d.kstTodayStr, require('../src/services/campaignState.service').kstTodayStr);
     const src = fs.readFileSync(path.join(SERVER, 'src/services/hubSummary.service.js'), 'utf8');
     assert(!/submitted\s*>=\s*\w*\.?total|paid\s*>=\s*\w*\.?total/.test(src), '마감 후보 판정을 다시 짜면 안 된다');
-    assert(!/getUTC(Date|Month|FullYear)|toISOString\(\)\.slice\(0,\s*10\)/.test(src.replace(/generated_at[^\n]*/g, '')) || /kstTodayStr/.test(src), '오늘은 KST 날짜 함수로만');
+    const noGen = src.replace(/generated_at[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+    assert(!/getUTC(Date|Month|FullYear|Day)|toISOString\(\)\s*\.\s*(slice|substring|substr|split)|\.split\(\s*['"]T['"]\s*\)|new Date\([^)]*\)\s*\.\s*toISOString/.test(noGen), '오늘 날짜를 UTC 로 자르면 안 된다(KST 날짜 함수로만)');
   });
   await ta('T4 마감 후보 동등 — 서비스의 finish_candidate = 진행 중 오더의 안 끝난 작업표 중 진짜 finishCandidate 가 참인 오더 수', async () => {
     fresh();
@@ -699,7 +960,8 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
   const FORBIDDEN = ['reviewer_name', 'recipient_name', 'applicant_name', 'applicant_phone', 'phone8', 'phone', 'phone_masked', 'notify_phone', 'bank_name', 'bank_account', 'account_holder',
     'intranet_advertiser_name', 'intranet_advertiser_contact', 'intranet_advertiser_business_number', 'created_by', 'manager_name', 'work_manager', 'updated_by', 'inad_pm', 'manager',
     'finished_by', 'token', 'link_token', 'code', 'chat_room_url', 'work_sheet_url', 'product_url', 'folder_url', 'capture_folder_url', 'admin_memo', 'memo_log', 'special_notes', 'memo',
-    'pay_amount', 'review_fee', 'amount', 'settlement', 'body', 'author_name', 'title', 'work_title', 'display_name', 'message_id', 'file_id', 'question_text', 'product_name', 'name', 'contact', 'guide_images'];
+    'pay_amount', 'review_fee', 'amount', 'settlement', 'body', 'author_name', 'title', 'work_title', 'display_name', 'message_id', 'file_id', 'question_text', 'product_name', 'name', 'contact', 'guide_images',
+    'shipping_fee', 'agreed_coupon', 'thumbnail_url', 'updated_by_name', 'campaign_name', 'spreadsheet_title', 'close_reason', 'deleted_by_name'];
   await ta('T2a 서비스가 DB 에 보낸 모든 SQL 글에 금지 칸 이름이 하나도 없다 (이름·연락처·계좌·금액·열쇠·자유 글)', async () => {
     mineSql.length = 0;
     for (const who of [A, AD, ADU, ASL, AEV, ARP, adv(110), adv(112)]) await sum(who, { now: NOW1 });
@@ -714,8 +976,10 @@ const HEADERS = JSON.stringify(['번호', '수취인', '리뷰제출', '입금�
     const start = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '').trim();
     const nonRead = [...mineSql, ...allSql].filter(s => !/^(SELECT|WITH)\b/i.test(start(s)));
     assert.deepStrictEqual(nonRead.map(s => s.slice(0, 80)), []);
-    const writes = allSql.filter(s => /\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b/i.test(s) && !/^WITH/i.test(start(s)));
-    assert.strictEqual(writes.length, 0);
+    // ★ WITH 로 시작하는 문장 안의 쓰기(WITH … UPDATE)도 잡는다 — 모든 문장에서 쓰기 낱말을 찾는다(따옴표 안 글은 뺀다)
+    const bare = s => start(s).replace(/'(?:[^']|'')*'/g, "''");
+    const writes = allSql.filter(s => /\b(INSERT\s+INTO|UPDATE\s+[\w."]+\s+SET|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(TABLE|INDEX|SEQUENCE)|DROP\s+(TABLE|INDEX|SEQUENCE|VIEW|FUNCTION)|CREATE\s+(TABLE|INDEX|SEQUENCE|VIEW|FUNCTION|TEMP|TEMPORARY|OR)|FOR\s+UPDATE)\b/i.test(bare(s)));
+    assert.deepStrictEqual(writes.map(s => s.replace(/\s+/g, ' ').slice(0, 100)), []);
   });
   await ta('T2b 응답 전체 — 허용 칸 목록 밖의 키가 없고 · 전화·메일·주소·긴 토큰·한글 글이 없다', () => {
     assert(responses.length > 30, '응답 수집: ' + responses.length);
