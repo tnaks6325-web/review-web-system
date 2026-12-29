@@ -102,8 +102,9 @@ async function getPlanOverview(campaignId, { admin = null } = {}) {
       `SELECT round_no, slot_count, to_char(start_date,'YYYY-MM-DD') AS start_date, label, created_by, created_at
          FROM campaign_rounds WHERE campaign_id = $1 ORDER BY round_no`, [campaignId]),
     pool.query(
+      // 게시 전 가격 확인(결정 551)은 인원 조절 이력이 아니다 — 하루 한 줄이 30줄 자리를 밀어내지 않게 뺀다
       `SELECT actor, action, detail, created_at FROM campaign_plan_events
-        WHERE campaign_id = $1 ORDER BY created_at DESC LIMIT 30`, [campaignId]),
+        WHERE campaign_id = $1 AND action <> 'price_checked' ORDER BY created_at DESC LIMIT 30`, [campaignId]),
     // 날짜별 확정 수(KST) — 모달의 "그날 실제 채움" 표시 + 과거 날짜 참고용
     pool.query(
       `SELECT to_char(submitted_at AT TIME ZONE 'Asia/Seoul','YYYY-MM-DD') AS d, COUNT(*) AS n

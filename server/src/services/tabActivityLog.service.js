@@ -313,6 +313,7 @@ const SOURCES = [
         worktable_rebuild: '작업표 재구성', participant_delete_replenish: '행 삭제 보충',
         shortage_decision: '어제 부족 인원 처리',
         qty_tiers_changed: '구매수량 단계 변경(인트라넷)',   // 결정 392
+        price_checked: '게시 전 가격 확인',   // 결정 551
       };
       const items = rows.map(r => {
         const d = (r.detail && typeof r.detail === 'object') ? r.detail : {};

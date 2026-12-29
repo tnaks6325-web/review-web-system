@@ -2140,6 +2140,20 @@ router.post('/campaigns/:id/confirm', authMiddleware, internalMiddleware, campai
   _campHandlers.confirm(req, res, next));
 router.put('/campaigns/:id/status', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.status(req, res, next));
+// ★ 결정 551 — 게시 전 쿠팡 가격 확인(하루 한 번). 게시 상태와 같은 게이트 · 상태 라우트는 막지 않는다(화면이 이어 부른다).
+router.get('/campaigns/:id/price-check', authMiddleware, internalMiddleware, campaignEditorMiddleware, async (req, res, next) => {
+  try {
+    const out = await require('../services/campaignPublishPriceCheck.service').getPriceCheck({ campaignId: req.params.id });
+    res.status(out.status).json(out.body);
+  } catch (err) { next(err); }
+});
+router.post('/campaigns/:id/price-check', authMiddleware, internalMiddleware, campaignEditorMiddleware, async (req, res, next) => {
+  try {
+    const out = await require('../services/campaignPublishPriceCheck.service')
+      .answerPriceCheck({ campaignId: req.params.id, body: req.body, by: _by(req) });
+    res.status(out.status).json(out.body);
+  } catch (err) { next(err); }
+});
 router.get('/campaigns/:id/preview', authMiddleware, internalMiddleware, (req, res, next) =>
   _campHandlers.preview(req, res, next));
 router.post('/campaigns/:id/dismiss', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
