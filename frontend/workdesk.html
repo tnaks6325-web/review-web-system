@@ -3417,7 +3417,7 @@ table.wbl-t td.nc .rest.on{position:static;transform:none;opacity:1;margin:0 0 0
 <div id="app"></div>
 <div class="toast" id="toast"></div>
 
-<script src="js/home-payment-result.js?v=20261207-macblue"></script>
+<script src="js/home-payment-result.js?v=20261230-refund"></script>
 <script>
 const TEST_AUTO_LOGIN_HOST = 'test-review-wdb-web-production.up.railway.app';
 const TEST_AUTO_LOGIN_PR_HOST = /^test-review-wdb-web-review-web-system-pr-\d+\.up\.railway\.app$/i;
@@ -17536,7 +17536,10 @@ function _pmResultModal(){
     <td class="mono">${esc(it.transferredAt||'-')}</td>
     <td>${esc(it.resultStatus||'')}</td></tr>`).join('');
 
-  const warn = (p.warnings||[]).map(w=>`<div class="pmnote">⚠ ${esc(w.message||w.code)}</div>`).join('');
+  // 결정 550 — 회수 요청 중인 이체가 다른 줄의 정상 입금으로 적혔다: 리뷰어 링크는 서버가 닫았고, 어느 쪽이 맞는지는 직원이 본다
+  const refundHit = (p.refundRequestedPaid||[]).length;
+  const warn = (refundHit ? `<div class="pmnote">⚠ <b>중복입금 회수를 요청한 이체 ${refundHit}건이 정상 입금으로 기록됐습니다.</b> 리뷰어에게 보낸 링크는 닫았습니다. <button type="button" class="btn xs" onclick="openPaymentRefundList()">회수 목록에서 확인</button></div>` : '')
+    + (p.warnings||[]).map(w=>`<div class="pmnote">⚠ ${esc(w.message||w.code)}</div>`).join('');
   /* ★ 순서 배정은 **반드시 고지한다** — 같은 계좌·같은 금액이 여러 건이면 어느 결과가 어느 건인지
        파일만으로는 정할 수 없어 시스템이 순서대로 붙였다(사용자 확정). 사람이 알아야 한다. */
   const oa = (p.orderAssigned||[]).length
@@ -24141,7 +24144,7 @@ window.CAMPAIGN_ADMIN_API = '/api/trackb/campaigns';
 <!-- 사진 칸 공용 "Ctrl+V 준비됨" 장치(결정 264) — manual-order.js 보다 먼저 -->
 <script src="js/paste-ready.js?v=20261207-macblue"></script>
 <script src="js/masked-text.js?v=20261208-mask"></script>
-<script src="js/payment-refund.js?v=20261230-refund"></script>
+<script src="js/payment-refund.js?v=20261230-refund2"></script>
 <script src="js/manual-order.js?v=20261209-failtext"></script>
 <script src="js/index-recruit.js?v=20261228-help"></script>
 <script src="js/photo-bundles.js?v=20261223-photounc"></script>

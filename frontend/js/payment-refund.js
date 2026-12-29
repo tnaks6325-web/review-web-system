@@ -155,6 +155,7 @@
     if(r.status==='cancelled') return h+`<div class="rfg">${kv('취소',`${when(r.cancelledAt)} ${esc(r.cancelledBy||'')}`)}${kv('이유',esc(r.cancelReason||'—'))}</div>${again()}`;
     if(r.status==='returned') return h+`<div class="rfg">${kv('돌려받은 금액',`<b>${won(r.amount)}</b>`)}${kv('반환 확인',`${when(r.returnedAt)} ${esc(r.returnedBy||'')}`)}</div>${again()}`;
     if(r.status==='sent') h+=`<p class="rfl">통장에 들어온 같은 금액</p><div class="rfg">${(S.cands||[]).length?S.cands.map(c=>`<label class="rfk" style="cursor:pointer"><input type="radio" name="rfdc" value="${esc(c.key)}" ${S.bankKey===c.key?'checked':''}><span>${when(c.at)}, ${won(c.amount)}</span></label>`).join('')+'<div class="rfk"><span class="rfmu" style="flex:1">보낸 사람 이름은 은행 앱에서 확인해 주세요</span></div>':'<div class="rfk"><span class="rfmu" style="flex:1">아직 보이지 않습니다. 은행 앱에서 입금을 봤으면 바로 확인으로 기록해도 됩니다</span></div>'}</div>`;
+    if(r.conflict) return h+`<button class="rfa" data-a="cancel" type="button">이 회수 요청 취소</button>${again()}`;   // 계좌가 적힌 문구를 다시 보내지 않게
     return h+`<p class="rfl">카톡 문구</p><div class="rfg" style="margin-bottom:10px"><textarea id="rfdmsg" readonly aria-label="카톡 문구">${esc(r.message||'')}</textarea></div><button class="rfa" data-a="cancel" type="button">이 회수 요청 취소</button>${again()}`;
   }
   function listHtml(){
@@ -162,7 +163,7 @@
     const seg=`<div style="margin-bottom:12px"><div class="rfs"><button data-a="f-open" aria-pressed="${S.filter==='open'}">받을 것</button><button data-a="f-all" aria-pressed="${S.filter==='all'}">전체</button></div></div>`;
     if(!it.length) return seg+`<div class="rfg rfe">${S.filter==='open'?'돌려받을 돈이 없습니다':'회수 요청이 없습니다'}<br>작업표의 입금 칸에서 오른쪽 클릭으로 시작합니다</div>`;
     return seg+`<div class="rfg rfsc" style="margin:0"><table><thead><tr><th>받는 분</th><th class="r">금액</th><th>상태</th><th>작업</th></tr></thead><tbody>${it.map(r=>{ const n=days(r.sentAt);
-      const st=r.status==='sent'?`요청함, ${n?n+'일째':'오늘'}`:r.status==='returned'?`반환 확인 ${when(r.returnedAt,1)}`:LABEL[r.status]||'';
+      const st=r.conflict&&(r.status==='ready'||r.status==='sent')?'<b class="rfwn">확인 필요</b>':r.status==='sent'?`요청함, ${n?n+'일째':'오늘'}`:r.status==='returned'?`반환 확인 ${when(r.returnedAt,1)}`:LABEL[r.status]||'';
       return `<tr><td><button class="rfa" data-a="open" data-id="${esc(r.id)}" type="button"><b>${esc(r.name)}</b></button></td><td class="r">${won(r.amount)}</td><td><i class="rfd ${esc(r.status)}"></i>${st}</td><td>${esc(r.workLabel||'')}</td></tr>`; }).join('')}</tbody></table></div>`;
   }
   function footer(){
@@ -170,6 +171,7 @@
     if(S.err) return `<p></p>${b('retry','다시 불러오기')}`;
     if(S.tab==='list'){ const m=S.list&&S.list.summary; return `<p>${m?`아직 돌려받지 못한 금액 ${won(m.waitingAmount)}, ${Number(m.waitingCount||0)}건`:''}</p>${b('account','받을 계좌')}`; }
     if(S.req){ const r=S.req;
+      if(r.conflict&&r.status!=='returned'&&r.status!=='cancelled') return `<p>어느 쪽 입금이 맞는지 확인해 주세요</p>${r.status==='sent'?b('returned','반환 입금 확인'):''}`;
       if(r.status==='ready') return `<p>카톡에 붙여 넣어 보낸 뒤 기록해 주세요</p>${b('copy','문구 복사')}${b('sent','카톡 보냄으로 기록',1)}`;
       if(r.status==='sent') return `<p>${when(r.sentAt)} 요청함. 입금되면 확인해 주세요</p>${b('copy','문구 복사')}${b('returned','반환 입금 확인',1)}`;
       if(r.status==='returned') return `<p>${when(r.returnedAt)} 반환 확인</p>${b('reopen','확인 되돌리기')}`;
