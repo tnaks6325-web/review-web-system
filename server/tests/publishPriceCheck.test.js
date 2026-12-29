@@ -27,8 +27,10 @@ delete process.env.INTRANET_MEMO_WEBHOOK_URL;
   }
   const writes = [];
   let breakSql = null;   // 이 정규식에 걸리는 질의는 실패시킨다(조회·기록 실패 흉내)
+  let between = null;    // 이 정규식 질의 직전에 한 번, 다른 사람의 저장을 끼워 넣는다
   const query = async (sql, params) => {
     if (breakSql && breakSql.test(String(sql))) throw new Error('forced failure (test)');
+    if (between && between.re.test(String(sql))) { const run = between.run; between = null; await run(); }
     if (/^\s*(INSERT|UPDATE|DELETE)\b/i.test(String(sql))) writes.push(String(sql));
     const r = await db.query(sql, params || []);
     return { rows: r.rows, rowCount: r.affectedRows || r.rows.length };
@@ -43,9 +45,14 @@ delete process.env.INTRANET_MEMO_WEBHOOK_URL;
   const pool = { query, connect, on() {}, end: async () => {} };
   const poolPath = require.resolve(path.join(SERVER, 'src/db/pool'));
   require.cache[poolPath] = { id: poolPath, filename: poolPath, loaded: true, exports: pool };
+  // 통과 목록만 보이게 — 접속 기록·서버 로그는 TEST_VERBOSE=1 일 때만
+  if (!process.env.TEST_VERBOSE) {
+    const accessPath = require.resolve(path.join(SERVER, 'src/utils/accessLog'));
+    require.cache[accessPath] = { id: accessPath, filename: accessPath, loaded: true, exports: { createAccessLogger: () => (req, res, next) => next() } };
+    require('../src/utils/logger').logger.silent = true;
+  }
 
   const svc = require('../src/services/campaignPublishPriceCheck.service');
-  const report = require('../src/services/campaignPriceReport.service');
   const app = require('../src/app');
   const jwt = require('jsonwebtoken');
   const srv = app.listen(0);
@@ -330,7 +337,7 @@ delete process.env.INTRANET_MEMO_WEBHOOK_URL;
       const al = await one(`SELECT resolution, resolved_by, old_amount, new_amount FROM campaign_price_alerts WHERE id = $1`, [aid]);
       assert.deepStrictEqual([al.resolution, al.resolved_by, al.old_amount, al.new_amount], ['edited', '직원갑', 9000, 9500]);
       assert.deepStrictEqual((await all(`SELECT opt_key, cleared_at IS NULL AS open FROM campaign_price_reports WHERE campaign_id = $1 ORDER BY opt_key`, [cid])).map(x => [x.opt_key, x.open]), [['A', false], ['B', true]]);
-      assert.strictEqual((await events(cid, 'price_edited')).length, 1, '알림 길의 기록 하나뿐');
+      assert.deepStrictEqual((await events(cid, 'price_edited')).map(e => e.detail.via), ['price_report'], '알림 처리(resolveAlert) 길의 기록 하나뿐');
       assert.deepStrictEqual((await events(cid))[0].detail.amounts, [{ optKey: 'A', amount: 9500 }, { optKey: 'B', amount: 11000 }]);
     });
     await t('F3 거절 — 상한·정수·같은 금액·본 금액과 다름·금액 여럿·상품이 나뉜 공고·마감 상품 (전부 쓰기 0)', async () => {
@@ -366,6 +373,19 @@ delete process.env.INTRANET_MEMO_WEBHOOK_URL;
         assert.strictEqual((await events(cid)).length, 1);
       }
     });
+    await t('F4-2 처음 확인한 뒤 저장 전에 다른 사람이 금액을 바꾸면 덮지 않는다 (알림 유무 모두)', async () => {
+      for (const withAlert of [false, true]) {
+        const cid = await camp();
+        if (withAlert) await query(`INSERT INTO campaign_price_alerts (campaign_id, opt_key, report_count) VALUES ($1, '', 2)`, [cid]);
+        between = { re: /SELECT id FROM campaign_price_alerts WHERE campaign_id = \$1/, run: () => db.query(
+          `UPDATE recruit_campaigns SET work_detail = $2::jsonb WHERE id = $1`, [cid, JSON.stringify({ productLines: '가짜 상품 - 결제금액 19,000원', payAmount: 19000 })]) };
+        const r = await post(cid, { action: 'edit', optKey: '', amount: 20900, seenAmount: 18620 });
+        assert.strictEqual(between, null, '끼워 넣기가 실행됐다');
+        assert.deepStrictEqual([r.status, r.body.code], [409, 'amount_changed'], 'withAlert=' + withAlert);
+        assert.strictEqual((await wdOf(cid)).payAmount, 19000);
+        assert.strictEqual((await events(cid)).length + (await events(cid, 'price_edited')).length, 0);
+      }
+    });
     await t('F5 금액은 고쳤는데 확인 기록만 실패 = 성공(다음에 한 번 더 묻는다)', async () => {
       const cid = await camp();
       const real = pool.query, realConnect = pool.connect;
@@ -383,12 +403,22 @@ delete process.env.INTRANET_MEMO_WEBHOOK_URL;
       assert.strictEqual((await get(cid)).needed, true);
     });
     await t('F6 가격 신고 스위치를 꺼도 게시 확인의 금액 고치기는 된다(열린 알림도 닫는다)', async () => {
-      // ENABLED 는 모듈을 읽을 때 정해지므로 같은 값을 직접 바꿔 본다
       const cid = await camp();
       const aid = (await one(`INSERT INTO campaign_price_alerts (campaign_id, opt_key, report_count) VALUES ($1, '', 2) RETURNING id`, [cid])).id;
-      const r = await report.editCampaignPrice({ campaignId: cid, optKey: '', amount: 20900, seenAmount: 18620, by: '직원갑', reportsEnabled: false });
-      assert.strictEqual(r.ok, true, JSON.stringify(r));
+      // 스위치는 모듈을 읽을 때 정해진다 — 끈 채로 새로 읽는다
+      const reportPath = require.resolve(path.join(SERVER, 'src/services/campaignPriceReport.service'));
+      const loaded = require.cache[reportPath];
+      delete require.cache[reportPath];
+      process.env.CAMPAIGN_PRICE_REPORT = '0';
+      try {
+        const off = require(reportPath);
+        assert.strictEqual(off.ENABLED, false);
+        const r = await off.editCampaignPrice({ campaignId: cid, optKey: '', amount: 20900, seenAmount: 18620, by: '직원갑' });
+        assert.strictEqual(r.ok, true, JSON.stringify(r));
+      } finally { delete process.env.CAMPAIGN_PRICE_REPORT; require.cache[reportPath] = loaded; }
+      assert.strictEqual((await wdOf(cid)).payAmount, 20900);
       assert.strictEqual((await one(`SELECT resolution FROM campaign_price_alerts WHERE id = $1`, [aid])).resolution, 'edited');
+      assert.deepStrictEqual((await events(cid, 'price_edited')).map(e => e.detail.via), ['publish_check']);
     });
 
     // ── G. 리뷰오더 연결 ──
@@ -461,6 +491,25 @@ delete process.env.INTRANET_MEMO_WEBHOOK_URL;
         assert.strictEqual(r.status, 200, JSON.stringify(r.body));
         assert.strictEqual((await c.products())[0].base.pay, amount, `${seen}→${amount}`);
       }
+    });
+    await t('G2-2 연결 공고 — 두 사람이 서로 다른 금액을 동시에 넣으면 하나만 들어간다(뒤의 값이 덮지 않는다)', async () => {
+      const c = await linkedSetup('race', single(13000));
+      const rs = await Promise.all([12500, 12000].map(amount => post(c.cid, { action: 'edit', optKey: '', amount, seenAmount: 13000 })));
+      assert.deepStrictEqual(rs.map(r => r.status).sort(), [200, 409], JSON.stringify(rs.map(r => r.body)));
+      const won = rs.find(r => r.status === 200).body.newAmount;
+      assert.strictEqual((await c.products())[0].base.pay, won);
+      assert.strictEqual((await wdOf(c.cid)).payAmount, won);
+    });
+    await t('G2-3 연결 공고 — 금액 확인을 지난 뒤 다른 저장이 먼저 들어가면 덮지 않는다', async () => {
+      const c = await linkedSetup('late', single(13000));
+      let first = null;
+      between = { re: /SELECT state FROM work_order_shared_snapshots/, run: async () => { first = await post(c.cid, { action: 'edit', optKey: '', amount: 12000, seenAmount: 13000 }); } };
+      const r = await post(c.cid, { action: 'edit', optKey: '', amount: 12500, seenAmount: 13000 });
+      assert.strictEqual(first && first.status, 200, JSON.stringify(first));
+      assert.deepStrictEqual([r.status, r.body.code], [409, 'amount_changed'], JSON.stringify(r.body));
+      assert.strictEqual((await c.products())[0].base.pay, 12000);
+      assert.strictEqual((await wdOf(c.cid)).payAmount, 12000);
+      assert.strictEqual((await events(c.cid, 'price_edited')).length, 1);
     });
     await t('G3 연결 옵션 공고 — 그 옵션만 · 열린 알림이 있으면 알림 길로 닫는다', async () => {
       const c = await linkedSetup('opt', opted);
