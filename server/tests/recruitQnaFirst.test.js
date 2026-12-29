@@ -15,9 +15,12 @@ const RH = fs.readFileSync(path.join(root, 'recruit.html'), 'utf8');
 const IH = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
 // ① qnaFirst 실제 실행 — Q&A 앞으로 · 각 묶음 안 순서 유지(안정)
-const s = cc.indexOf('function qnaFirst(');
-const fnSrc = cc.slice(s, cc.indexOf('\n  }\n', s) + 4);
-const sb = {}; vm.createContext(sb); vm.runInContext(fnSrc + '\nthis.qnaFirst = qnaFirst;', sb);
+// ★ 모듈 전체를 실행한다 — qnaFirst 가 부르는 판정(reviewerNow 등)까지 진짜 코드로 돈다.
+const el = () => ({ style: {}, appendChild() {}, setAttribute() {} });
+const world = { window: { addEventListener() {} }, console, setTimeout, API_BASE_URL: '',
+  document: { head: el(), body: el(), createElement: el, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener() {} } };
+vm.createContext(world); vm.runInContext(cc, world);
+const sb = world.window.CampCards;
 const L = [{ id: 'r1', work_kind: '' }, { id: 'q1', work_kind: 'qna' }, { id: 'r2', work_kind: 'review' }, { id: 'q2', work_kind: 'qna' }, null];
 ok('Q&A 가 맨 앞, 묶음 안 순서는 그대로', JSON.stringify(sb.qnaFirst(L).map(c => c && c.id)) === JSON.stringify(['q1', 'q2', 'r1', 'r2', null]));
 ok('빈 목록·없음도 안전', sb.qnaFirst([]).length === 0 && sb.qnaFirst(null).length === 0);
