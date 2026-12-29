@@ -347,6 +347,28 @@
   .admb.paid .v{color:var(--safe)}
   .admb.rest{border-color:color-mix(in srgb,var(--warn) 34%,var(--line));background:var(--warn-soft)} .admb.rest .v{color:var(--warn)}
   .admb.rest.zero{border-color:color-mix(in srgb,var(--safe) 30%,var(--line));background:var(--safe-soft)} .admb.rest.zero .v{color:var(--safe)}
+  /* 입금 일정 — 기한별 한 줄, 누르면 그 날짜에 낼 작업이 펼쳐진다 */
+  .addue{padding-bottom:5px}
+  .addue .pt{margin-bottom:3px}
+  .addue .pt .sum{margin-left:auto;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+  .addue details+details{border-top:1px solid var(--line)}
+  .addue summary{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none;border-radius:8px}
+  .addue summary::-webkit-details-marker{display:none}
+  .addue summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .addue .dd{font-size:15px;font-weight:700;white-space:nowrap}
+  .addue .dn{font-size:12px;color:var(--muted);white-space:nowrap}
+  .addue .da{margin-left:auto;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .addue .dv{width:7px;height:7px;border-right:1.5px solid var(--faint);border-bottom:1.5px solid var(--faint);transform:rotate(45deg) translate(-2px,-2px);flex:none;margin:0 4px 0 2px}
+  .addue details[open] .dv{transform:rotate(225deg) translate(-2px,-2px)}
+  .addue .dl{padding:0 0 8px}
+  .addue .di{display:flex;align-items:center;gap:12px;width:100%;min-height:32px;padding:0 21px 0 0;border:0;background:none;font:inherit;font-size:12px;color:var(--ink);text-align:left;cursor:pointer}
+  .addue .di span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .addue .di b{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .addue .di:hover span{color:var(--accent-deep)}
+  .duet{font-weight:600;white-space:nowrap} .duet.soon{color:var(--warn)} .duet.over{color:var(--bad)} .duet.checking{color:var(--accent-deep)}
+  .addue .bb{white-space:nowrap;flex:none}
+  @media(max-width:768px){.addue .di{min-height:44px}}
+  @media(max-width:380px){.addue summary{gap:6px} .addue .dd,.addue .da{font-size:14px} .addue .bb~.dn{display:none} .addue .di{padding-right:19px}}
   .adtodo{display:flex;align-items:center;gap:9px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;margin-bottom:7px;background:var(--card);cursor:pointer}
   .adtodo:last-child{margin-bottom:0}
   .adtodo:hover{border-color:var(--accent-line);background:var(--card2)}
@@ -2077,6 +2099,8 @@
   .tp3doc.issue .tp3dot{border-color:var(--accent)}
   .tp3doc.issue .tp3sub{color:var(--ink2,#344054)}
   .tp3doc.issue:hover,.tp3doc.issue:focus-visible{border-color:var(--accent);color:var(--accent-deep)}
+  .tp3doc.due{color:var(--ink);border-color:var(--line2)} .tp3doc.due .tp3sub{color:var(--ink)}
+  .tp3doc.due.soon .tp3sub{color:var(--warn)} .tp3doc.due.over .tp3sub{color:var(--bad)} .tp3doc.due.checking .tp3sub{color:var(--accent-deep)}
   .tp3doc:disabled{cursor:not-allowed;color:#aeb6c2;background:#f5f7fa;border-color:#e6eaf0;box-shadow:none;opacity:1}
   .tp3doc:disabled .tp3dot{border-color:#d6dce5;border-style:dashed}
   .tp3doc:disabled .tp3sub{color:#bcc3cd}
@@ -4534,6 +4558,28 @@ function _awSetl(it){
   const tc=s&&s.totalCost!=null?+s.totalCost:null, pa=s&&s.paidAmount!=null?+s.paidAmount:null;
   return { s, tc, pa, rest: tc!=null?Math.max(tc-(pa||0),0):null };
 }
+/* 입금기한 표시 단일 출처 — 날짜와 상태(ok 여유 · soon 7일 안 · checking 입금 확인 중 · over 지남)는 서버가 정하고 화면은 그리기만 한다.
+   기한이 없거나 다 낸 작업은 null(아무것도 안 그린다). */
+function _dueView(s, rest){
+  const m=String((s&&s.dueDate)||'').match(/^(\d{4})-(\d{2})-(\d{2})$/); if(!m||!(rest>0)) return null;
+  const st=['soon','checking','over'].includes(s.dueState)?s.dueState:'ok', md=`${+m[2]}/${+m[3]}`;
+  const day='일월화수목금토'[new Date(Date.UTC(+m[1],+m[2]-1,+m[3])).getUTCDay()], full=`${+m[2]}월 ${+m[3]}일(${day})`;
+  return {date:s.dueDate,state:st,full,
+    short:st==='checking'?'확인 중':(st==='over'?`${md} 지남`:`${md}까지`),
+    long:st==='checking'?`${full} · 입금 확인 중`:(st==='over'?`${full} 기한 지남`:`${full}까지`)};
+}
+function _awDueHtml(contracts){
+  const by=new Map();
+  contracts.forEach(it=>{ const {s,rest}=_awSetl(it), d=_dueView(s,rest); if(!d) return;
+    const g=by.get(d.date)||{d,sum:0,list:[]}; g.sum+=rest; g.list.push({it,rest}); by.set(d.date,g); });
+  if(!by.size) return '';
+  const gs=[...by.values()].sort((a,b)=>a.d.date<b.d.date?-1:1), total=gs.reduce((n,g)=>n+g.sum,0);
+  const tag={soon:['warn','기한 임박'],checking:['ok','입금 확인 중'],over:['bad','기한 지남']};
+  return `<div class="adpanel addue"><div class="pt">입금 일정${gs.length>1?`<span class="sum">합계 ${_awMoney(total)}원</span>`:''}</div>${gs.map(g=>{
+    const t=tag[g.d.state];
+    return `<details><summary><span class="dd">${esc(g.d.full)}</span>${t?`<span class="bb ${t[0]}">${t[1]}</span>`:''}<span class="dn">${g.list.length}건</span><span class="da">${_awMoney(g.sum)}원</span><span class="dv" aria-hidden="true"></span></summary>
+      <div class="dl">${g.list.map(x=>{ const i=_awTabIdx(x.it); return i<0?'':`<button type="button" class="di" onclick="selTab(${i})" title="${esc(_tabTip(x.it))}"><span>${esc(_tabLabel(x.it))}</span><b>${_awMoney(x.rest)}원</b></button>`; }).join('')}</div></details>`; }).join('')}</div>`;
+}
 /* ★ 계약 공유 배지 단일 출처(사용자 확정 2026-09-23 「1번」) — 계약 1건을 작업 여러 개가 함께 쓰면
      각 작업 줄의 총비용·입금액은 **계약 전체** 금액이다(나누지 않는다). 그 사실을 배지로 말한다.
      업체관리 표·작업보드 정산 칸·업체 화면 목록이 이 한 벌을 쓴다. n<2 이거나 모르면 아무것도 안 그린다. */
@@ -4649,6 +4695,7 @@ function _awRowHtml(it){
   const qMany=s&&s.quoteCount>1;
   const qs=s&&s.quoteStatus?(qMany?`수락 ${s.quoteAccepted||0}/${s.quoteCount}`:(_SETTLE_Q[s.quoteStatus]||[s.quoteStatus,''])[0]):null, qt=s&&s.quoteStatus?(qMany&&(s.quoteAccepted||0)>=s.quoteCount?'safe':(_SETTLE_Q[s.quoteStatus]||['',''])[1]):'';
   const iv=s&&s.invoiceStatus?(_SETTLE_INV[s.invoiceStatus]||[s.invoiceStatus,''])[0]:null, ivt=s&&s.invoiceStatus?(_SETTLE_INV[s.invoiceStatus]||['','neutral'])[1]:'';
+  const due=_dueView(s,rest);
   const paidDate=s&&s.paidDate?_awMD(s.paidDate):'—';
   return `<div class="awlrow" onclick="selTab(${i})" title="${esc(_tabTip(it))}">
     <span class="adate">${esc(_awDate(it))}</span>
@@ -4660,7 +4707,7 @@ function _awRowHtml(it){
     <span>${s?`<span class="bb docv ${iv?(ivt||''):''}" onclick="awDocOpen(event,'invoice',${i})" title="세금계산서 열람">${iv?esc(iv):'—'}</span>`:'<span class="bb" title="매칭된 계약이 아직 없습니다">—</span>'}</span>
     <span class="amoney"><b>${_awMoney(tc)}</b></span>
     <span class="amoney"><b>${_awMoney(pa)}</b></span>
-    <span class="adate">${esc(paidDate)}</span>
+    <span class="adate">${due?`<span class="duet ${due.state}" title="입금기한 ${esc(due.long)}">${esc(due.short)}</span>`:esc(paidDate)}</span>
     <span class="amoney rest${rest===0?' zero':''}"><b>${rest==null?'—':(rest===0?'0 ✓':_awMoney(rest))}</b></span>
     <span class="aopen">열람 ›</span></div>`;
 }
@@ -4671,7 +4718,7 @@ function _awMD(d){ const v=String(d||''); const m=v.match(/^(\d{4})-(\d{2})-(\d{
   const p=v.match(/^(\d{4})(\d{2})(\d{2})$/); return p?`${+p[2]}/${+p[3]}`:v.slice(0,10); }
 function _awListHtml(items, limit){
   const rows=(limit?items.slice(0,limit):items).map(_awRowHtml).join('');
-  return `<div class="awlwrap"><div class="awlhead"><span>시작일</span><span>작업명</span><span>진행상황</span><span>총건수·진행·제출</span><span>자료 폴더</span><span>견적서</span><span>계산서</span><span>총비용</span><span>입금액</span><span>입금일</span><span>남은 입금액</span><span></span></div>${rows}</div>`;
+  return `<div class="awlwrap"><div class="awlhead"><span>시작일</span><span>작업명</span><span>진행상황</span><span>총건수·진행·제출</span><span>자료 폴더</span><span>견적서</span><span>계산서</span><span>총비용</span><span>입금액</span><span>입금일·기한</span><span>남은 입금액</span><span></span></div>${rows}</div>`;
 }
 // ── 화면 A-2: 전체 작업(목록 표) ──
 function _renderAdvList(){
@@ -5027,11 +5074,12 @@ function _renderAdvDash(){
     if(s&&s.invoiceStatus==='issued') invIssued++;
   });
   const unlinked=setlOn?(items.length-linked.length):0;
+  const dueHtml=setlOn?_awDueHtml(contracts):'';
   // ① KPI — 정산 노출 OFF 업체는 금액 2칸을 통째로 뺀다(빈 0원 표시 금지).
   const kpis=`<div class="adkpi acc"><div class="k">진행 중 작업</div><div class="v">${running.length}<small>건</small></div><div class="s">완료 ${doneList.length}건 · 전체 ${items.length}건</div><span class="ic">🚀</span></div>`
     +`<div class="adkpi"><div class="k">제출 진척 (진행 중)</div><div class="v">${running.length&&sPct!=null?`${rSub}<small>/ ${rTgt}</small>`:'—'}</div><div class="s">${running.length&&sPct!=null?`총건수 대비 제출 ${sPct}%`:'총건수를 확인할 수 없습니다'}</div><span class="ic">📈</span></div>`
     +(setlOn?`<div class="adkpi"><div class="k">총 계약금액</div><div class="v">${_awMoney(totalCost)}<small>원</small></div><div class="s">정산 연결 ${linked.length}건${contracts.length!==linked.length?` (계약 ${contracts.length}건)`:''}${unlinked?` · 미연결 ${unlinked}건`:''}</div><span class="ic">🧾</span></div>`
-      +`<div class="adkpi rest${restSum===0?' zero':''}"><div class="k">미입금 잔액</div><div class="v">${_awMoney(restSum)}<small>원</small></div><div class="s">${restCnt?`${restCnt}건 — 아래 [확인 필요] 참조`:'남은 입금액이 없습니다'}</div><span class="ic">⏳</span></div>`:'');
+      +`<div class="adkpi rest${restSum===0?' zero':''}"><div class="k">미입금 잔액</div><div class="v">${_awMoney(restSum)}<small>원</small></div><div class="s">${restCnt?`${restCnt}건 — ${dueHtml?'위 [입금 일정]':'아래 [확인 필요]'} 참조`:'남은 입금액이 없습니다'}</div><span class="ic">⏳</span></div>`:'');
   // ② 진행 중 작업 게이지 — 제출 ÷ 총건수. 내부 작업행·준비 슬롯은 업체 화면에서 쓰지 않는다.
   const prog=running.length?running.map(it=>{
     const i=_awTabIdx(it); if(i<0) return '';
@@ -5057,10 +5105,11 @@ function _renderAdvDash(){
   // ④ 확인 필요 — 잔액(큰 순) → 계산서 미발행 → 미확인 코멘트. 최대 5건.
   const todos=[];
   if(setlOn){
-    contracts.map(it=>({it,...(_awSetl(it))})).filter(x=>x.rest>0).sort((a,b)=>b.rest-a.rest).forEach(x=>{
+    contracts.map(it=>({it,...(_awSetl(it))})).map(x=>({...x,due:_dueView(x.s,x.rest)})).filter(x=>x.rest>0)
+      .sort((a,b)=>((a.due&&a.due.date)||'9')<((b.due&&b.due.date)||'9')?-1:(((a.due&&a.due.date)||'9')>((b.due&&b.due.date)||'9')?1:b.rest-a.rest)).forEach(x=>{
       const i=_awTabIdx(x.it); if(i<0) return;
       todos.push({cls:'pay',ic:'₩',i,t:`${x.it.tabName} — 잔금 ${_awMoney(x.rest)}원`,
-        s:`총비용 ${_awMoney(x.tc)}원 · 입금 ${_awMoney(x.pa||0)}원${x.s&&x.s.paidDate?` (최근 ${_awMD(x.s.paidDate)})`:''}${x.s&&x.s.sharedTabCount>1?` · 작업 ${x.s.sharedTabCount}개 공유 계약`:''}`,go:'작업 열기 ›'});
+        s:`${x.due?x.due.long+' · ':''}총비용 ${_awMoney(x.tc)}원 · 입금 ${_awMoney(x.pa||0)}원${x.s&&x.s.paidDate?` (최근 ${_awMD(x.s.paidDate)})`:''}${x.s&&x.s.sharedTabCount>1?` · 작업 ${x.s.sharedTabCount}개 공유 계약`:''}`,go:'작업 열기 ›'});
     });
     contracts.filter(it=>{ const {s}=_awSetl(it); return s&&s.invoiceStatus!=='issued'; }).forEach(it=>{
       const i=_awTabIdx(it); if(i<0) return; const {tc}=_awSetl(it);
@@ -5078,7 +5127,7 @@ function _renderAdvDash(){
   $('#main').innerHTML=`<div id="advDash">
     <div class="mh"><h1>${esc(STATE.name||'업체')} — 업무 현황</h1><span class="bd a">${STATE.brandId?'브랜드 전용 열람':'업체 전용 열람'}</span>
       ${_brandBadge()}${aw.settlementHidden&&!STATE.brandId?'<span class="bd" title="정산 정보 표시가 꺼져 있습니다. 필요 시 담당자에게 문의하세요.">정산 정보 준비 중</span>':''}</div>
-    <div class="adkpis">${kpis}</div>
+    ${dueHtml}<div class="adkpis">${kpis}</div>
     <div class="adgrid">
       <div class="adpanel"><div class="pt">진행 중 작업 <span class="more" onclick="advHome('list')">전체 작업 보기 →</span></div>${prog}</div>
       ${pipe}
@@ -9569,7 +9618,8 @@ function setlSummaryHtml(d){
   const wait=w=>d&&d.hidden?'—':w;
   const qSub=!d?'…':(qPart?`${d.quote.count}장 중 ${d.quote.acceptedCount||0}장 수락`:(qReady?(qMulti?`${d.quote.count}장 수락`:(dt(d.quote.quoteDate)||'등록됨')):(qRetry?'확인 필요':wait('미작성'))));
   const iSub=!d?'…':(iPart?`${_manWon(d.invoice.issuedAmount)} / ${_manWon(d.invoice.targetAmount)}`:(iReady?((d.invoice.count>1?`${d.invoice.count}장 완료`:dt(d.invoice.date))||'발행됨'):(iRetry?'확인 필요':wait('미발행'))));
-  const pSub=!d?'…':(pPart?(d.totalCost?`${_manWon(d.paidAmount)} / ${_manWon(d.totalCost)}`:`${_manWon(d.paidAmount)} 입금`):(pReady?(dt(d.paidDate||(d.payment&&d.payment.date))||'입금완료'):(pRetry?'확인 필요':wait('미입금'))));
+  const due=!unavailable&&!pReady&&!pRetry?_dueView(d,(Number(d.totalCost)||0)-(Number(d.paidAmount)||0)):null;
+  const pSub=!d?'…':(pPart?(d.totalCost?`${_manWon(d.paidAmount)} / ${_manWon(d.totalCost)}`:`${_manWon(d.paidAmount)} 입금`):(pReady?(dt(d.paidDate||(d.payment&&d.payment.date))||'입금완료'):(pRetry?'확인 필요':(due?due.short:wait('미입금')))));
   const ratio=(a,b)=>b>0?Math.max(0,Math.min(1,(Number(a)||0)/b)):0;
   const qR=qPart?ratio(d.quote.acceptedCount,d.quote.count):0;
   const iR=iPart?ratio(d.invoice.issuedAmount,d.invoice.targetAmount):0;
@@ -9580,14 +9630,14 @@ function setlSummaryHtml(d){
        `hidden`(팝업이 "정산 정보 표시가 꺼져 있습니다"를 말해 준다). 그 둘까지 막으면
        사유를 볼 길이 없는 막다른 길이 된다. */
   const dead=(ready,retry)=>!ready&&!retry&&!(d&&d.hidden);
-  const btn=(kind,label,ready,sub,disabled=!d,unknown=false,part=0,tip='')=>`<button type="button" class="tp3doc${ready?' ready':''}${unknown?' unknown':''}${part?' part':''}${tip?' issue':''}"${disabled?' disabled':''}${tip?` title="${esc(tip)}"`:''} onclick="openSettlementDocument(event,'${kind}')"><span class="tp3dot"></span>${label}<span class="tp3sub">${esc(sub)}</span>${part?`<span class="tp3meter" style="width:${(part*100).toFixed(1)}%"></span>`:''}</button>`;
+  const btn=(kind,label,ready,sub,disabled=!d,unknown=false,part=0,tip='',cls='')=>`<button type="button" class="tp3doc${cls}${ready?' ready':''}${unknown?' unknown':''}${part?' part':''}${tip?' issue':''}"${disabled?' disabled':''}${tip?` title="${esc(tip)}"`:''} onclick="openSettlementDocument(event,'${kind}')"><span class="tp3dot"></span>${label}<span class="tp3sub">${esc(sub)}</span>${part?`<span class="tp3meter" style="width:${(part*100).toFixed(1)}%"></span>`:''}</button>`;
   const canMatch=!!d&&!d.hidden&&!d.linked&&(STATE.role==='master'||STATE.role==='admin'||STATE.role==='staff');
   /* 계산서 미발행 → 인트라넷 발행 창(결정 428 · 사용자 확정 2026-11-25) — 내부 직원 · 계약 매칭 · 조회 성공 · 미발행일 때만 누를 수 있다.
      견적서가 없어도 누른다(인트라넷이 발행 직후 같은 내용으로 견적서를 만들어 붙인다) — 그 사실을 설명으로 알린다. */
   const iIssue=!iReady&&!iPart&&!iRetry&&!!_setlIssueInvoiceUrl(d);
   const iTip=iIssue?((qReady||qPart)?'인트라넷에서 세금계산서 발행 창을 엽니다 — 발행은 직접 누릅니다':'견적서 없음 — 발행하면 같은 내용으로 견적서가 자동 생성됩니다 · 인트라넷에서 세금계산서 발행 창을 엽니다'):'';
   const match=canMatch?'<button type="button" class="tp3doc tp3match" onclick="openProgressContractMatch(event)">계약 매칭</button>':'';
-  return `<span class="setlsummary"><span class="tp3docs">${btn('quote','견적서',qReady,qSub,dead(qReady||qPart,qRetry),qRetry,qPart?Math.max(qR,.04):0)}${btn('invoice','계산서',iReady,iSub,dead(iReady||iPart||iIssue,iRetry),iRetry,iPart?Math.max(iR,.04):0,iTip)}${btn('payment','입금',pReady,pSub,dead(pReady||pPart,pRetry),pRetry,pPart?Math.max(pR,.04):0)}${match}</span>${d&&d.linked&&!d.hidden&&Array.isArray(d.sharedTabs)&&d.sharedTabs.length?`<span class="tp3share">${_shareBadge(d.sharedTabCount||d.sharedTabs.length+1,d.sharedTabs.map(x=>x&&x.label||''))}</span>`:''}</span>`;
+  return `<span class="setlsummary"><span class="tp3docs">${btn('quote','견적서',qReady,qSub,dead(qReady||qPart,qRetry),qRetry,qPart?Math.max(qR,.04):0)}${btn('invoice','계산서',iReady,iSub,dead(iReady||iPart||iIssue,iRetry),iRetry,iPart?Math.max(iR,.04):0,iTip)}${btn('payment','입금',pReady,pSub,dead(pReady||pPart||due,pRetry),pRetry,pPart?Math.max(pR,.04):0,'',due?' due '+due.state:'')}${match}</span>${d&&d.linked&&!d.hidden&&Array.isArray(d.sharedTabs)&&d.sharedTabs.length?`<span class="tp3share">${_shareBadge(d.sharedTabCount||d.sharedTabs.length+1,d.sharedTabs.map(x=>x&&x.label||''))}</span>`:''}</span>`;
 }
 /* 입금 상태(단일 출처) — 'paid' | 'partial' | 'unpaid'. 총비용(견적 합계 우선, 없으면 계약금액)을 알면 **금액으로** 판정하고,
    모를 때만 인트라넷 상태값을 쓴다. 작업보드 정산 칸·입금 창·홈 「업체 정산」 칸·[업체 미입금] 이 함께 쓴다. */
@@ -9766,8 +9816,9 @@ function _openSettlementPaymentFor(st){
   }
   const pay=d.payment||{}, ps=_setlPayState(d), status=_SETTLE_PAY[ps][0];
   const amount=d.paidAmount==null?'—':_wonFmt(d.paidAmount);
-  const date=d.paidDate||pay.date;
+  const date=d.paidDate||pay.date, due=_dueView(d,(Number(d.totalCost)||0)-(Number(d.paidAmount)||0));
   _modal(title,`<div class="idc"><div class="ih ${ps==='paid'?'ok':'wait'}">${esc(status)}</div><div class="ig">
+    ${due?`<div class="cell"><span class="k">입금기한</span><b class="duet ${due.state}">${esc(due.long)}</b></div>`:''}
     <div class="cell"><span class="k">입금액</span><b>${amount}</b></div>
     <div class="cell"><span class="k">입금일</span><b>${date?esc(String(date).slice(0,10)):'—'}</b></div>
     <div class="cell"><span class="k">계약 금액</span><b>${d.amount==null?'—':_wonFmt(d.amount)}</b></div>
