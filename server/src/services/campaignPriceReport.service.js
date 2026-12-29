@@ -32,6 +32,16 @@ const { logger } = require('../utils/logger');
 const ALERT_REPORTERS = 2;           // 사용자 확정 2번 (나) — 다른 리뷰어 2명부터 팝업
 const MAX_AMOUNT = 10000000;         // 1건당 1천만원 미만 — 합계를 잘못 넣는 실수(9,324만원 사고)를 막는 상한
 const HISTORY_LIMIT = 5;
+const BAD_AMOUNT = '금액은 1원부터 9,999,999원 사이의 숫자로 적어 주세요(1건당 금액).';
+const AMOUNT_CHANGED = '그사이 공고 금액이 바뀌었어요. 금액을 다시 확인해 주세요.';
+const GONE = '상품이 마감됐거나 사라졌어요. 새로고침 후 다시 확인해주세요.';
+const _validAmount = n => Number.isInteger(n) && n > 0 && n < MAX_AMOUNT;
+/** 본 금액과 지금 금액이 다르다(결정 551) — reason 으로 화면 코드를 가른다. */
+const _changed = () => ({ ok: false, code: 409, reason: 'amount_changed', error: AMOUNT_CHANGED });
+/** 여기서 고칠 수 없는 이유(_currentPrice 의 why) — 알림 처리와 게시 전 확인이 같은 문장을 쓴다. */
+const _notEditable = why => ({ ok: false, code: 409, error: why === 'has_options'
+  ? '그사이 상품이 나뉜 공고예요. 모집공고 수정에서 상품별 금액을 고쳐 주세요.'
+  : '공고 글에 금액이 여러 개라 여기서 고칠 수 없어요. 모집공고 수정에서 고쳐 주세요.' });
 // 끄는 스위치 — 신고 세기·알림을 끈다(이미 고친 금액은 그대로). 금액 고치기는 열린 알림이 없으면 일어나지 않는다.
 const ENABLED = process.env.CAMPAIGN_PRICE_REPORT !== '0';
 
@@ -447,7 +457,7 @@ async function _writePriceInTx(client, cid, optKey, amount) {
     const r = await client.query(
       `UPDATE campaign_options SET pay_amount = $3, updated_at = NOW()
         WHERE campaign_id = $1 AND opt_key = $2 AND COALESCE(status,'active') <> 'closed' RETURNING id, product_name, unit_kind`, [cid, optKey, amount]);
-    if (!r.rows.length) return { ok: false, code: 409, error: '상품이 마감됐거나 사라졌어요. 새로고침 후 다시 확인해주세요.' };
+    if (!r.rows.length) return { ok: false, code: 409, error: GONE };
     // ★ 실측(2026-10-21): 리뷰어 공고 화면은 선택 상품 금액과 함께 안내 글(상품별 「결제금액 N원」 줄)도 보여 준다 —
     //   그 상품 줄도 같이 고친다(안 고치면 한 화면에 8,500원·9,190원이 같이 뜬다). 규칙은 인트라넷 금액 전파와 같은 함수.
     const { rows: wr } = await client.query('SELECT work_detail FROM recruit_campaigns WHERE id = $1', [cid]);
@@ -476,6 +486,14 @@ async function _writePriceInTx(client, cid, optKey, amount) {
   return { ok: true };
 }
 
+/** 리뷰오더 금액까지 바뀌는 공고면 그 연결(양방향 스위치 campaign_edit on + findBidirLink) · 아니면 null. */
+async function _priceLink(db, cid) {
+  const { readBidirSwitch } = require('../utils/bidirSwitch');
+  if ((await readBidirSwitch(db)).campaign_edit !== 'on') return null;
+  const { findBidirLink } = require('./campaignSharedSave.service');
+  return findBidirLink(db, cid);
+}
+
 /**
  * ★ 결정 280(사용자 확정 2026-10-23 「가」): 리뷰오더와 양방향으로 맞춰지는 공고면 [금액 고치기]를 공고 창 금액 수정과 **같은 길**로 보낸다 —
  *   리뷰오더(작업오더) 상품 금액을 공유 저장으로 바꾸고, 공고 금액은 그 투영이 따라 바꾼다(공고만 바꾸면 두 곳이 갈라지고,
@@ -484,21 +502,25 @@ async function _writePriceInTx(client, cid, optKey, amount) {
  *   null — 종전 경로(아래 트랜잭션)가 같은 판정·같은 안내로 처리한다.
  * ★ 공유 저장은 자기 트랜잭션·잠금 순서(오더 단위 잠금 → 오더 → 공고)를 쓴다 — 알림 트랜잭션 **밖에서 먼저** 부른다(안에서 부르면 잠금이 거꾸로 걸린다).
  *   같은 알림·같은 금액은 opId 로 한 번만 쓴다(두 사람이 동시에 눌러도 오더 버전이 두 번 오르지 않는다).
+ * 결정 551(게시 전 확인): `seen` 을 주면 지금 금액이 그 값일 때만 쓰고, 그사이 리뷰오더가 바뀌었으면 덮지 않는다.
+ *   `target`({campaignId, optKey}) = 알림 번호 없이 부르는 길. 알림 길(둘 다 없음)의 동작·문구·opId 는 그대로다.
  * @returns {Promise<null | {response:object} | {applied:true, oldAmount:number|null}>}
  */
-async function _editLinkedPrice({ db, aid, amount, who }) {
-  const { rows } = await db.query(`SELECT campaign_id, opt_key, resolved_at FROM campaign_price_alerts WHERE id = $1`, [aid]);
-  const a = rows[0];
-  if (!a || a.resolved_at) return null;
+async function _editLinkedPrice({ db, aid, amount, who, seen, target }) {
+  let a = target && { campaign_id: target.campaignId, opt_key: target.optKey };
+  if (!a) {
+    const { rows } = await db.query(`SELECT campaign_id, opt_key, resolved_at FROM campaign_price_alerts WHERE id = $1`, [aid]);
+    a = rows[0];
+    if (!a || a.resolved_at) return null;
+  }
   const cid = String(a.campaign_id);
   const optKey = String(a.opt_key || '');
-  const { readBidirSwitch } = require('../utils/bidirSwitch');
-  if ((await readBidirSwitch(db)).campaign_edit !== 'on') return null;
-  const { findBidirLink } = require('./campaignSharedSave.service');
-  const link = await findBidirLink(db, cid);
+  const link = await _priceLink(db, cid);
   if (!link) return null;
   const cur = await _currentPrice(db, cid, optKey);
   if (cur.gone || !cur.editable || (cur.amount != null && Number(cur.amount) === amount)) return null;
+  // ★ 순서가 중요하다 — 기준 버전(link)을 먼저 읽고 금액을 읽는다. 그 뒤의 저장은 버전 충돌(block)로 걸린다.
+  if (seen !== undefined && cur.amount !== seen) return { response: _changed() };
   const { rows: campOptions } = await db.query('SELECT * FROM campaign_options WHERE campaign_id = $1', [cid]);
   let body;
   const base = Number(link.wo.sync_version) || 0;
@@ -535,17 +557,113 @@ async function _editLinkedPrice({ db, aid, amount, who }) {
   // ★ fail-closed — 이 길은 금액 한 칸만 바꾼다. 계획에 금액 말고 다른 변경(구조·인원·주소…)이 끼면 쓰지 않는다(공고가 오더와 이미 갈라진 경우 등).
   const extra = Object.keys(plan.mine).filter(k => k !== 'product_options_json');
   if (extra.length || plan.changed.some(c => !/^결제금액/.test(String(c)))) {
-    logger.warn(`[price-report] 연결 공고 금액 고치기 — 금액 말고 다른 변경이 섞여 멈춤 alert=${aid} camp=${cid} mine=${Object.keys(plan.mine).join(',')} changed=${plan.changed.join(',')}`);
+    logger.warn(`[price-report] 연결 공고 금액 고치기 — 금액 말고 다른 변경이 섞여 멈춤 alert=${aid || '-'} camp=${cid} mine=${Object.keys(plan.mine).join(',')} changed=${plan.changed.join(',')}`);
     return fail(409, '리뷰오더와 공고의 다른 칸이 서로 달라 여기서는 금액만 고칠 수 없어요. 「오더·공고 다름」에서 먼저 맞추거나 모집공고 수정에서 고쳐 주세요.');
   }
+  // 결정 551: 본 금액이 있는 길은 그사이 저장을 덮지 않는다. 알림이 없는 길의 opId 에는 기준 버전을 넣는다
+  //   (같은 금액으로 되돌아갔다가 다시 고칠 때 옛 저장 번호로 "이미 했다" 처리되지 않게).
+  const guard = seen === undefined ? {} : { conflictPolicy: 'block' };
+  if (target) Object.assign(guard, { actor: `게시 전 가격 확인(${who || '관리자'})`, opId: `publish_price_${cid}_${optKey}_${amount}_v${base}` });
   const { applySharedPatch } = require('./sharedPatch.service');
   const out = await applySharedPatch({
     workOrderId: link.wo.id, mine: plan.mine, baseVersion: base, origin: 'campaign', conflictPolicy: 'last_writer',
     actor: `가격 신고 처리(${who || '관리자'})`, opId: `price_alert_${aid}_${amount}`,
+    ...guard,
   });
+  // 같은 저장이 이미 들어갔거나(두 번 누름) 그사이 다른 값이 저장됐다 = 본 금액이 낡았다
+  if (seen !== undefined && out.body && (out.body.idempotent || out.body.code === 'field_conflict')) return { response: _changed() };
   if (out.status !== 200) return fail(out.status, (out.body && out.body.error) || '리뷰오더 금액을 바꾸지 못했어요. 모집공고 수정에서 고쳐 주세요.');
-  logger.info(`[price-report] 연결 공고 금액 → 리뷰오더 공유 저장 alert=${aid} camp=${cid} opt=${optKey || '-'} ${cur.amount}→${amount} v=${out.body && out.body.sync_version}`);
+  logger.info(`[price-report] 연결 공고 금액 → 리뷰오더 공유 저장 alert=${aid || '-'} camp=${cid} opt=${optKey || '-'} ${cur.amount}→${amount} v=${out.body && out.body.sync_version}`);
   return { applied: true, oldAmount: cur.amount == null ? null : Number(cur.amount) };
+}
+
+async function _clearReports(client, cid, optKey) {
+  await client.query(
+    `UPDATE campaign_price_reports SET cleared_at = NOW() WHERE campaign_id = $1 AND opt_key = $2 AND cleared_at IS NULL`, [cid, optKey]);
+}
+
+/** 공고 활동 기록 — 실패가 금액 수정을 되돌리지 않게 SAVEPOINT 로 격리(호출자 트랜잭션 안). */
+async function _logPriceEdit(client, cid, who, detail) {
+  await client.query('SAVEPOINT price_edit_log');
+  try {
+    await client.query(
+      `INSERT INTO campaign_plan_events (campaign_id, actor, action, detail) VALUES ($1, $2, $3, $4::jsonb)`,
+      [cid, who, 'price_edited', JSON.stringify(detail)]);
+    await client.query('RELEASE SAVEPOINT price_edit_log');
+  } catch (e) {
+    await client.query('ROLLBACK TO SAVEPOINT price_edit_log');
+    logger.warn(`[price-report] 기록 실패(금액 수정은 유효): ${(e && e.message) || e}`);
+  }
+}
+
+/**
+ * 결정 551 — 게시 전 가격 확인의 [금액 고치고 게시]. 알림 번호 없이 상품 하나의 1건당 금액을 고친다.
+ * 지금 금액이 사람이 본 금액(seenAmount)일 때만 쓴다. 연결 공고는 리뷰오더까지(_editLinkedPrice).
+ * 열린 가격 알림이 있으면 resolveAlert(edit) 로 처리해 팝업도 같이 닫는다. 신고 스위치가 꺼져 있어도 금액은 고친다.
+ * @returns {{ok:true, oldAmount, newAmount, linked:boolean} | {ok:false, code:number, error:string, reason?:'amount_changed'}}
+ */
+async function editCampaignPrice({ campaignId, optKey = '', amount, seenAmount, by = '', pool: dbPool } = {}) {
+  const db = dbPool || pool;
+  const cid = String(campaignId || '');
+  const key = String(optKey || '');
+  const who = String(by || '').slice(0, 100);
+  const next = Number(amount);
+  if (!_validAmount(next)) return { ok: false, code: 400, error: BAD_AMOUNT };
+  // 사람이 본 화면 기준으로 먼저 거른다 — 어느 것에 걸려도 쓰기 0
+  const before = await _currentPrice(db, cid, key);
+  if (before.gone) return { ok: false, code: 409, error: GONE };
+  if (!before.editable) return _notEditable(before.why);
+  if (before.amount !== seenAmount) return _changed();
+  if (before.amount === next) return { ok: false, code: 400, error: '지금 금액과 같아요. 금액이 맞으면 [가격 같음, 게시]를 눌러 주세요.' };
+  const linkedCampaign = !!(await _priceLink(db, cid));
+
+  if (ENABLED) {
+    const { rows } = await db.query(
+      `SELECT id FROM campaign_price_alerts WHERE campaign_id = $1 AND opt_key = $2 AND resolved_at IS NULL`, [cid, key]);
+    if (rows.length) {
+      const out = await resolveAlert({ id: rows[0].id, action: 'edit', amount: next, by: who, seenAmount, pool: db });
+      if (!out.ok) return out;
+      // 그사이 다른 사람이 알림을 처리했으면 아래 길에서 지금 금액을 다시 보고 판단한다
+      if (!out.already) return { ok: true, oldAmount: out.oldAmount, newAmount: next, linked: linkedCampaign };
+    }
+  }
+
+  // ★ 연결 공고의 공유 저장은 트랜잭션 밖에서 먼저(잠금 순서 — _editLinkedPrice 주석)
+  const linked = await _editLinkedPrice({ db, amount: next, who, seen: seenAmount, target: { campaignId: cid, optKey: key } });
+  if (linked && linked.response) return linked.response;
+  const applied = !!(linked && linked.applied);
+  const client = await db.connect();
+  let closed = [], oldAmount;
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT id FROM recruit_campaigns WHERE id = $1 FOR UPDATE', [cid]);
+    const cur = await _currentPrice(client, cid, key);
+    const stop = cur.gone ? { ok: false, code: 409, error: GONE }
+      : !cur.editable ? _notEditable(cur.why)
+      : !applied && cur.amount !== seenAmount ? _changed() : null;
+    if (stop) { await client.query('ROLLBACK'); return stop; }
+    // 공유 저장이 이미 공고까지 맞췄으면 다시 쓰지 않는다
+    if (!applied || cur.amount !== next) {
+      const w = await _writePriceInTx(client, cid, key, next);
+      if (!w.ok) { await client.query('ROLLBACK'); return w; }
+    }
+    oldAmount = applied ? linked.oldAmount : cur.amount;
+    // 신고 스위치가 꺼져 있거나 그사이 열린 알림이 남아 있으면 같이 닫는다
+    ({ rows: closed } = await client.query(
+      `UPDATE campaign_price_alerts SET resolved_at = NOW(), resolved_by = $3, resolution = 'edited', old_amount = $4, new_amount = $5, updated_at = NOW()
+        WHERE campaign_id = $1 AND opt_key = $2 AND resolved_at IS NULL RETURNING id`, [cid, key, who, oldAmount, next]));
+    await _clearReports(client, cid, key);
+    await _logPriceEdit(client, cid, who, { optKey: key, from: oldAmount, to: next, via: 'publish_check' });
+    await client.query('COMMIT');
+  } catch (e) {
+    try { await client.query('ROLLBACK'); } catch (_) { /* noop */ }
+    throw e;
+  } finally {
+    client.release();
+  }
+  for (const a of closed) _emit({ alertId: Number(a.id), kind: 'resolved', campaignId: cid });
+  logger.info(`[price-report] 게시 전 확인 금액 수정 camp=${cid} opt=${key || '-'} ${oldAmount}→${next} by=${who}`);
+  return { ok: true, oldAmount, newAmount: next, linked: linkedCampaign };
 }
 
 /**
@@ -554,8 +672,9 @@ async function _editLinkedPrice({ db, aid, amount, who }) {
  *   keep  — [금액 맞음 — 그대로 두기] 신고 정리 · 이력 'kept'
  *   defer — [결정 보류] 알림만 닫는다 · **신고는 남긴다**(다음 신고 1건이면 다시 뜬다) · 이력 'deferred'
  * ★ 공고 행을 잠근 뒤 알림을 다시 읽는다 — 두 사람이 동시에 누르면 늦은 쪽은 "이미 처리됨 · 처리한 사람".
+ * seenAmount(결정 551) — 주면 지금 금액이 그 값일 때만 고친다. 안 주면 종전 그대로.
  */
-async function resolveAlert({ id, action, amount, by = '', pool: dbPool } = {}) {
+async function resolveAlert({ id, action, amount, by = '', seenAmount, pool: dbPool } = {}) {
   const db = dbPool || pool;
   const aid = Number(id);
   if (!Number.isInteger(aid) || aid <= 0) return { ok: false, code: 400, error: '잘못된 요청입니다.' };
@@ -565,15 +684,15 @@ async function resolveAlert({ id, action, amount, by = '', pool: dbPool } = {}) 
     // ★ 코드리뷰 P2: 끄는 스위치가 꺼져 있으면 금액을 바꾸지 않는다(남아 있던 팝업·직접 호출 포함). 그대로/보류는 받는다(알림 정리).
     if (!ENABLED) return { ok: false, code: 400, error: '지금은 가격 신고 기능이 꺼져 있어요. 금액은 모집공고 수정에서 고쳐 주세요.' };
     next = Number(amount);
-    if (!Number.isInteger(next) || next <= 0 || next >= MAX_AMOUNT) {
-      return { ok: false, code: 400, error: '금액은 1원부터 9,999,999원 사이의 숫자로 적어 주세요(1건당 금액).' };
-    }
+    if (!_validAmount(next)) return { ok: false, code: 400, error: BAD_AMOUNT };
   }
   const who = String(by || '').slice(0, 100);
   const { rows: pre } = await db.query(`SELECT campaign_id FROM campaign_price_alerts WHERE id = $1`, [aid]);
   if (!pre.length) return { ok: false, code: 404, error: '알림을 찾을 수 없어요.' };
   // ★ 결정 280: 연결 공고면 리뷰오더까지 같은 길로(알림 트랜잭션 밖에서 먼저 — 잠금 순서)
-  const linked = action === 'edit' ? await _editLinkedPrice({ db, aid, amount: next, who }) : null;
+  const linked = action !== 'edit' ? null
+    : seenAmount === undefined ? await _editLinkedPrice({ db, aid, amount: next, who })
+    : await _editLinkedPrice({ db, aid, amount: next, who, seen: seenAmount });
   if (linked && linked.response) return linked.response;
   const client = await db.connect();
   try {
@@ -595,9 +714,11 @@ async function resolveAlert({ id, action, amount, by = '', pool: dbPool } = {}) 
     if (action === 'edit') {
       if (!cur.editable) {
         await client.query('ROLLBACK');
-        return { ok: false, code: 409, error: cur.why === 'has_options'
-          ? '그사이 상품이 나뉜 공고예요. 모집공고 수정에서 상품별 금액을 고쳐 주세요.'
-          : '공고 글에 금액이 여러 개라 여기서 고칠 수 없어요. 모집공고 수정에서 고쳐 주세요.' };
+        return _notEditable(cur.why);
+      }
+      if (seenAmount !== undefined && !(linked && linked.applied) && cur.amount !== seenAmount) {
+        await client.query('ROLLBACK');
+        return _changed();
       }
       if (linked && linked.applied) {
         // 리뷰오더 공유 저장이 공고 금액도 바꿨다(투영). 혹시 공고가 안 따라왔으면(투영 생략) 공고만 맞춘다 — 오더는 이미 그 금액이다.
@@ -619,24 +740,9 @@ async function resolveAlert({ id, action, amount, by = '', pool: dbPool } = {}) 
     await client.query(
       `UPDATE campaign_price_alerts SET resolved_at = NOW(), resolved_by = $2, resolution = $3, old_amount = $4, new_amount = $5, updated_at = NOW()
         WHERE id = $1`, [aid, who, resolution, cur.amount == null ? null : Number(cur.amount), next]);
-    if (action !== 'defer') {
-      // 고쳤거나 맞다고 판단했다 → 쌓인 신고를 정리한다(다음 가격 신고는 처음부터 센다)
-      await client.query(
-        `UPDATE campaign_price_reports SET cleared_at = NOW() WHERE campaign_id = $1 AND opt_key = $2 AND cleared_at IS NULL`, [cid, a.opt_key]);
-    }
-    if (action === 'edit') {
-      // 공고 활동 기록 — 실패가 금액 수정을 되돌리지 않게 SAVEPOINT 로 격리
-      await client.query('SAVEPOINT price_edit_log');
-      try {
-        await client.query(
-          `INSERT INTO campaign_plan_events (campaign_id, actor, action, detail) VALUES ($1, $2, $3, $4::jsonb)`,
-          [cid, who, 'price_edited', JSON.stringify({ optKey: a.opt_key, from: cur.amount, to: next, via: 'price_report' })]);
-        await client.query('RELEASE SAVEPOINT price_edit_log');
-      } catch (e) {
-        await client.query('ROLLBACK TO SAVEPOINT price_edit_log');
-        logger.warn(`[price-report] 기록 실패(금액 수정은 유효): ${(e && e.message) || e}`);
-      }
-    }
+    // 고쳤거나 맞다고 판단했다 → 쌓인 신고를 정리한다(다음 가격 신고는 처음부터 센다)
+    if (action !== 'defer') await _clearReports(client, cid, a.opt_key);
+    if (action === 'edit') await _logPriceEdit(client, cid, who, { optKey: a.opt_key, from: cur.amount, to: next, via: 'price_report' });
     await client.query('COMMIT');
     _emit({ alertId: aid, kind: 'resolved', campaignId: cid });
     logger.info(`[price-report] 알림 처리 id=${aid} ${resolution} camp=${cid} opt=${a.opt_key || '-'} ${cur.amount}→${next == null ? '-' : next} by=${who}`);
@@ -693,8 +799,11 @@ module.exports = {
   recordPriceReport,
   listOpenAlerts,
   resolveAlert,
+  editCampaignPrice,
   priceReportsForCampaign,
+  AMOUNT_CHANGED,
   _currentPrice,
+  _priceLink,
   _notifyAe,
   _flushAeNotices,
 };
