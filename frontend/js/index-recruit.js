@@ -341,10 +341,16 @@ function _recruitToggleHtml(c) {
 async function toggleRecruitPublish(id, checked, inputEl) {
   const newStatus = checked ? "active" : "draft";
   /* ★ 결정 551 — 쿠팡 공고는 게시 직전에 가격 확인 창(하루 한 번 · 물을지는 서버가 정한다). 모듈이 없거나 조회가 실패하면 종전대로 게시한다. */
+  /* ★ 확인을 기다리는 동안 같은 공고의 스위치는 받지 않는다 — 켜자마자 끄면 「끔」이 먼저 가고 뒤늦은 「켬」이 이긴다(PR 2042 리뷰). */
+  const waiting = toggleRecruitPublish._waiting || (toggleRecruitPublish._waiting = {});
+  if (waiting[id]) return;
   let priceNote = "";
   if (checked && typeof window !== "undefined" && window.PublishPriceCheck) {
-    const pc = await window.PublishPriceCheck.beforePublish(id);
-    if (!pc.go) { if (inputEl) inputEl.checked = false; return; }
+    waiting[id] = true;
+    if (inputEl) inputEl.disabled = true;
+    let pc;
+    try { pc = await window.PublishPriceCheck.beforePublish(id); } finally { delete waiting[id]; }
+    if (!pc.go) { if (inputEl) { inputEl.checked = false; inputEl.disabled = false; } return; }
     priceNote = pc.note;
   }
   const priceEdited = !!priceNote && priceNote !== "unchecked";

@@ -81,11 +81,18 @@ function toggle(pc, status) {
   const sent = [], toasts = []; let reload = 0;
   const ctx = vm.createContext({ window: { PublishPriceCheck: pc }, _campApi: p => p, _getAuthHeaders: () => ({}), _irFail: (p, e) => p + ' — ' + e.message, showToast: m => toasts.push(m), loadRecruitList: () => { reload++; }, console,
     fetch: async (u, o) => { sent.push(JSON.parse(o.body).status); return status; } });
-  vm.runInContext(fn(IR, 'toggleRecruitPublish'), ctx); return { run: (on) => ctx.toggleRecruitPublish('c', on, null), sent, toasts, reload: () => reload };
+  vm.runInContext(fn(IR, 'toggleRecruitPublish'), ctx); return { run: (on, el) => ctx.toggleRecruitPublish('c', on, el || null), sent, toasts, reload: () => reload };
 }
 const OK = { ok: true, json: async () => ({ ok: true }) };
 t('카드 스위치 — 취소면 상태를 보내지 않는다 · 끌 때는 묻지 않는다', async () => {
   let asked = 0; const a = toggle({ beforePublish: async () => { asked++; return { go: false, note: '' }; } }, OK); await a.run(true); assert.deepStrictEqual(a.sent, []); await a.run(false); assert.deepStrictEqual(a.sent, ['draft']); assert.strictEqual(asked, 1);
+});
+t('★ 카드 스위치 — 가격 조회를 기다리는 동안 스위치를 잠근다(켜자마자 끄면 뒤늦게 다시 켜지지 않게) · 취소하면 풀린다', async () => {
+  let answer; const a = toggle({ beforePublish: () => new Promise(r => { answer = r; }) }, OK), el = { checked: true, disabled: false };
+  const first = a.run(true, el); assert.strictEqual(el.disabled, true); await a.run(false, el); assert.deepStrictEqual(a.sent, [], '기다리는 동안 누른 것은 보내지 않는다');
+  answer({ go: true, note: '' }); await first; assert.deepStrictEqual(a.sent, ['active']);
+  const b = toggle({ beforePublish: async () => ({ go: false, note: '' }) }, OK), e2 = { checked: true, disabled: false }; await b.run(true, e2);
+  assert.deepStrictEqual([e2.checked, e2.disabled], [false, false]); await b.run(false, e2); assert.deepStrictEqual(b.sent, ['draft'], '취소 뒤에는 다시 누를 수 있다');
 });
 t('카드 스위치 — 안내 문구(고침·확인 못 함·모듈 없음)', async () => {
   for (const [pc, re] of [[{ beforePublish: async () => ({ go: true, note: '20,900원' }) }, /20,900원으로 고치고 게시/], [{ beforePublish: async () => ({ go: true, note: 'unchecked' }) }, /따로 확인해 주세요/], [undefined, /^공고를 게시했습니다\.$/]]) { const a = toggle(pc, OK); await a.run(true); assert.deepStrictEqual(a.sent, ['active']); assert.match(a.toasts[0], re); }

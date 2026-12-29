@@ -504,7 +504,7 @@ async function _priceLink(db, cid) {
  *   같은 알림·같은 금액은 opId 로 한 번만 쓴다(두 사람이 동시에 눌러도 오더 버전이 두 번 오르지 않는다).
  * 결정 551(게시 전 확인): `seen` 을 주면 지금 금액이 그 값일 때만 쓰고, 그사이 리뷰오더가 바뀌었으면 덮지 않는다.
  *   `target`({campaignId, optKey}) = 알림 번호 없이 부르는 길. 알림 길(둘 다 없음)의 동작·문구·opId 는 그대로다.
- * @returns {Promise<null | {response:object} | {applied:true, oldAmount:number|null}>}
+ * @returns {Promise<null | {response:object} | {applied:true, oldAmount:number|null, workOrderId:string, version:number}>}
  */
 async function _editLinkedPrice({ db, aid, amount, who, seen, target }) {
   let a = target && { campaign_id: target.campaignId, opt_key: target.optKey };
@@ -574,7 +574,16 @@ async function _editLinkedPrice({ db, aid, amount, who, seen, target }) {
   if (seen !== undefined && out.body && (out.body.idempotent || out.body.code === 'field_conflict')) return { response: _changed() };
   if (out.status !== 200) return fail(out.status, (out.body && out.body.error) || '리뷰오더 금액을 바꾸지 못했어요. 모집공고 수정에서 고쳐 주세요.');
   logger.info(`[price-report] 연결 공고 금액 → 리뷰오더 공유 저장 alert=${aid || '-'} camp=${cid} opt=${optKey || '-'} ${cur.amount}→${amount} v=${out.body && out.body.sync_version}`);
-  return { applied: true, oldAmount: cur.amount == null ? null : Number(cur.amount) };
+  return { applied: true, oldAmount: cur.amount == null ? null : Number(cur.amount), workOrderId: link.wo.id, version: Number(out.body && out.body.sync_version) || 0 };
+}
+
+/**
+ * 공유 저장은 끝났는데(applied) 잠근 공고의 금액이 넣은 금액과 다르다 — 그사이 더 새 저장이 있었는가(PR 2042 리뷰).
+ * 리뷰오더 버전이 내 저장 그대로면 공고만 안 따라온 것(공고를 맞춘다) · 올랐으면 남의 새 값(덮으면 공고와 리뷰오더가 갈라진다).
+ */
+async function _newerShared(client, linked) {
+  const { rows } = await client.query('SELECT sync_version FROM work_orders WHERE id = $1', [linked.workOrderId]);
+  return !rows.length || Number(rows[0].sync_version) !== linked.version;
 }
 
 async function _clearReports(client, cid, optKey) {
@@ -644,6 +653,7 @@ async function editCampaignPrice({ campaignId, optKey = '', amount, seenAmount, 
     if (stop) { await client.query('ROLLBACK'); return stop; }
     // 공유 저장이 이미 공고까지 맞췄으면 다시 쓰지 않는다
     if (!applied || cur.amount !== next) {
+      if (applied && await _newerShared(client, linked)) { await client.query('ROLLBACK'); return _changed(); }
       const w = await _writePriceInTx(client, cid, key, next);
       if (!w.ok) { await client.query('ROLLBACK'); return w; }
     }
@@ -723,6 +733,7 @@ async function resolveAlert({ id, action, amount, by = '', seenAmount, pool: dbP
       if (linked && linked.applied) {
         // 리뷰오더 공유 저장이 공고 금액도 바꿨다(투영). 혹시 공고가 안 따라왔으면(투영 생략) 공고만 맞춘다 — 오더는 이미 그 금액이다.
         if (cur.amount == null || Number(cur.amount) !== next) {
+          if (await _newerShared(client, linked)) { await client.query('ROLLBACK'); return _changed(); }
           const w = await _writePriceInTx(client, cid, a.opt_key, next);
           if (!w.ok) { await client.query('ROLLBACK'); return w; }
         }
