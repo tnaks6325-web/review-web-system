@@ -1,0 +1,39 @@
+/* 인기상품 + 일반상품 함께 신청(결정 548) — 공고 화면의 기존 색·모서리·글자 크기만 쓴다(새 색 0) */
+.pair-steps{margin:0;padding:0;list-style:none;counter-reset:ps}
+.pair-steps li{counter-increment:ps;display:flex;gap:8px;font-size:.84rem;line-height:1.55;color:var(--t1);padding:3px 0}
+.pair-steps li::before{content:counter(ps) ".";color:var(--t3);font-weight:600;flex:0 0 14px}
+#pairSheet .sheet{max-height:90vh;overflow-y:auto}
+#pairSheet .optrow{width:100%;text-align:left;font:inherit;color:inherit}
+.pair-item{padding:12px 0;border-top:1px solid var(--border)}
+.pair-item .o{font-size:.74rem;font-weight:600;color:var(--t3)}
+.pair-item .r{display:flex;align-items:baseline;gap:10px;margin-top:2px}
+.pair-item .nm{flex:1;min-width:0;font-size:.95rem;font-weight:700}
+.pair-item .am{font-size:.9rem;font-weight:600;white-space:nowrap}
+.pair-item select,.pair-who select{font-size:16px;font-family:inherit;color:var(--t1);background:#fff;border:1.5px solid var(--border);border-radius:10px;padding:9px 10px;min-height:44px}
+.pair-item select{width:100%;margin-top:8px}
+.pair-line{display:flex;align-items:center;gap:10px;border-top:1px solid var(--border);padding:10px 0;font-size:.88rem;color:var(--t2)}
+.pair-line b{margin-left:auto;color:var(--t1);font-size:1rem}
+.pair-who select{margin-left:auto;max-width:62%}
+.pair-line .hint{margin-left:auto;font-size:.8rem;color:var(--t3)}
+#pairAgree{margin:4px 0 0}
+#pairAgree .nm{font-size:.86rem;font-weight:600;line-height:1.45}
+#pairErr{margin:10px 0 0}
+#pairBar{padding:0}
+#pairBar .acct-tab{flex:1 1 0;min-width:0;min-height:62px}
+#pairBar .acct-tab .nm{max-width:100%}
+#pairBar .acct-tab .t{color:#6a6156}
+#pairBar .acct-tab.done .t{color:#1a7f37}
+#pairNote{font-size:12px;color:#6a6156;padding:8px 16px 0}
+#pairLock{padding:44px 20px 24px;text-align:center}
+#pairLock h2{font-size:18px;font-weight:600;color:#1d1d1f}
+#pairLock p{font-size:14px;line-height:1.65;color:#5e554a;margin:8px 0 18px}
+#pairLeft{font-size:.86rem;font-weight:600;color:var(--t1);margin:10px 0 14px;font-variant-numeric:tabular-nums}
+#pairResume{border-color:var(--rv-ink,#1f1b16)}
+#pairResume .t{font-size:.92rem;font-weight:700}
+#pairResume .s{font-size:.82rem;color:var(--t2);margin:3px 0 10px}
+#pairLock p,.pair-over p,.pair-over .s{word-break:keep-all;text-wrap:balance}
+#pairSheet .optrow .nm,#pairSheet .optrow .sub{display:block}
+#pairSheet .btn{margin-top:8px}
+#pairNext,#pairGo{margin-top:14px!important}
+.pair-empty{padding:22px 0;text-align:center;font-size:.86rem;line-height:1.6;color:var(--t2)}
+#pairGoNext{margin-bottom:8px}
