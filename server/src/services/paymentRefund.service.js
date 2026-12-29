@@ -5,7 +5,8 @@
  * 같은 상품값이 리뷰어에게 두 번 나갔을 때, 직원이 두 이체를 골라 요청을 만들고 리뷰어는 링크로 보고 돌려준다.
  *
  * ★★ 완화 금지
- *   ① 이 줄의 돈인지 기록으로 확실하지 않은 이체(직원 확인 필요)는 직원 확인 없이 요청(링크)을 만들지 않는다.
+ *   ① 직원 확인 없는 요청(링크)은 없다 — 기록이 깨끗해도. 기록만으로는 중복을 확정할 수 없다(recipientConfirmed === true).
+ *      아래 「직원 확인 필요」·쌍의 이유는 무엇을 조심해 볼지 알려 주는 안내다.
  *   ② 통장 기록만으로 「돌려받음」을 자동으로 적지 않는다 — 사람이 확인한다.
  *   ③ 로그인 없는 공개 응답은 publicView 가 고른 값만 낸다(전화·전체 계좌·내부 id·직원 이름 금지).
  *   ④ 입금·지급 표(payment_batch_items · payment_records · campaign_participants · participant_edits ·
@@ -18,6 +19,7 @@
  *   잠금(고를 수 없음)   다른 줄의 지급·대기 항목 · 다른 줄로 간 미확인 승인·수동 대조 · 살아 있는 회수 요청
  *   직원 확인 필요       recipient(받는 분 기록 없음) · external(리뷰웹 밖 작업 표시) · other_failed(다른 줄의 실패·취소 항목)
  *                        account_differs(이 줄의 다른 입금과 계좌가 다름) · memo(통장 표시가 다름) · no_file(파일 짝 없는 지급 기록)
+ *                        sibling_failed·sibling_unpaid(같은 작업의 다른 줄에 다시 보낸 돈일 수 있음)
  */
 const crypto = require('crypto');
 const pool = require('../db/pool');
@@ -33,6 +35,7 @@ const SAME_TRANSFER_MS = 2 * 60 * 1000;     // 같은 금액이 이 안이면 �
 const MANUAL_MAX_AGE_MS = 90 * DAY_MS;
 const FILE_CACHE_MAX = 200;
 const RETURN_ROWS_MAX = 20;
+const ALWAYS_CONFIRM_TEXT = '같은 상품값이 이 분에게 두 번 나갔고, 처음 이체가 되돌아오지 않았는지 은행 앱에서 확인해 주세요.';
 const STATUSES = ['ready', 'sent', 'returned', 'cancelled'];
 const LIVE_WAITING = ['ready', 'sent'];
 const FINISHED = ['returned', 'cancelled'];
@@ -393,13 +396,23 @@ function _fileCandidate(t, p, primary, rowMemos) {
 }
 
 /**
- * 회차·계좌가 달라도: 같은 작업의 **다른 줄** 가운데 지급·대기 항목 없이 같은 금액의 실패만 남은 줄이 있으면,
- * 주인이 정해지지 않은 파일 이체는 그 줄에 다시 보낸 돈일 수 있다(sibling_failed · 직원 확인).
+ * 주인이 정해지지 않은 파일 이체는 같은 작업의 **다른 줄**에 다시 보낸 돈일 수 있다(직원 확인 · 회차·계좌가 달라도).
+ *   sibling_failed  지급·대기 항목 없이 같은 금액의 실패만 남은 줄
+ *   sibling_unpaid  이름이 같은 줄에 지급·대기 항목이 없음(항목이 아예 없거나 취소뿐이어도 · 이름이 빈 줄은 비교하지 않는다)
  * ★ 삭제·비활성 줄은 보지 않는다.
  */
-async function _markSiblingFailed(p, candidates) {
+async function _markSiblings(p, candidates) {
   const loose = candidates.filter(c => c.unclaimed);
   if (!loose.length) return;
+  const { rows: sameName } = p.name ? await pool.query(
+    `SELECT cp.seq AS "rowIndex" FROM campaign_participants cp
+      WHERE cp.sheet_id = $1 AND cp.tab_name = $2 AND cp.seq <> $3 AND cp.deleted_at IS NULL AND cp.active = TRUE
+        AND ${NAME_SQL} = $4
+        AND NOT EXISTS (SELECT 1 FROM payment_batch_items o
+                         WHERE o.sheet_id = cp.sheet_id AND o.tab_name = cp.tab_name AND o.row_index = cp.seq
+                           AND o.status IN ('paid','pending'))
+      ORDER BY cp.seq`, [p.sheetId, p.tabName, p.rowIndex, p.name]) : { rows: [] };
+  const where = r => ({ sheetId: p.sheetId, tabName: p.tabName, rowIndex: r.rowIndex });
   const { rows } = await pool.query(
     `SELECT DISTINCT i.row_index AS "rowIndex", i.amount, ${NAME_SQL} AS name
        FROM payment_batch_items i
@@ -411,12 +424,14 @@ async function _markSiblingFailed(p, candidates) {
                            AND o.status IN ('paid','pending'))
       ORDER BY i.row_index`, [p.sheetId, p.tabName, p.rowIndex, [...new Set(loose.map(c => c.amount))]]);
   for (const c of loose) {
-    const found = rows.filter(r => Number(r.amount) === c.amount);
-    if (!found.length) continue;
     // 이름이 같은 줄 먼저.
-    c.siblings = found.sort((a, b) => (a.name === p.name ? 0 : 1) - (b.name === p.name ? 0 : 1) || a.rowIndex - b.rowIndex)
-      .map(r => ({ sheetId: p.sheetId, tabName: p.tabName, rowIndex: r.rowIndex }));
-    if ([null, 'account_differs', 'memo'].includes(c.confirmReason)) c.confirmReason = 'sibling_failed';
+    const failed = rows.filter(r => Number(r.amount) === c.amount)
+      .sort((a, b) => (a.name === p.name ? 0 : 1) - (b.name === p.name ? 0 : 1) || a.rowIndex - b.rowIndex);
+    const unpaid = sameName.filter(r => !failed.some(f => f.rowIndex === r.rowIndex));
+    if (!failed.length && !unpaid.length) continue;
+    c.siblings = failed.map(where);
+    c.unpaid = unpaid.map(where);
+    if ([null, 'account_differs', 'memo'].includes(c.confirmReason)) c.confirmReason = failed.length ? 'sibling_failed' : 'sibling_unpaid';
   }
 }
 
@@ -465,14 +480,14 @@ async function _find(who) {
     }
   }
   shown.sort((a, b) => a.at - b.at || a.key.localeCompare(b.key));
-  await _markSiblingFailed(p, shown);
+  await _markSiblings(p, shown);
 
   const info = (mainAccount && accounts.get(mainAccount)) || { bankName: '', memo: '' };
   const rowNo = await _rowNumbers([p, ...shown.flatMap(c => [c.usedRow, c.otherRow]).filter(Boolean)]);
   for (const c of shown) {
     c.usedByRowNo = c.usedRow ? rowNo(c.usedRow.sheetId, c.usedRow.tabName, c.usedRow.rowIndex) : null;
     c.otherRowNo = c.otherRow ? rowNo(c.otherRow.sheetId, c.otherRow.tabName, c.otherRow.rowIndex) : null;
-    for (const s of c.siblings || []) s.rowNo = rowNo(s.sheetId, s.tabName, s.rowIndex);
+    for (const s of [...(c.siblings || []), ...(c.unpaid || [])]) s.rowNo = rowNo(s.sheetId, s.tabName, s.rowIndex);
   }
   const person = { participantId: p.id, name: p.name, workLabel: p.workLabel, rowNo: rowNo(p.sheetId, p.tabName, p.rowIndex),
     bankName: info.bankName, accountTail: mainAccount.slice(-4), transferMemo: info.memo };
@@ -518,7 +533,9 @@ function _confirmText(c) {
     case 'external': return `「리뷰웹 밖 작업」으로 표시한 이체입니다(${c.markedAs}). 이 줄의 입금이 맞는지 확인해 주세요.`;
     case 'other_failed': return `다른 작업(${c.otherRow.label}${c.otherRowNo == null ? '' : ` ${c.otherRowNo}번`})에서 실패·취소로 남은 항목과 같은 이체입니다. 이 줄의 입금이 맞는지 확인해 주세요.`;
     case 'owner_unknown': return `다른 작업(${c.unknownLabel})의 처리 기록에 줄 번호가 없는 이체입니다. 이 줄의 입금이 맞는지 확인해 주세요.`;
-    case 'sibling_failed': return `같은 작업에 같은 금액이 실패로만 남은 줄이 있습니다(${_siblingWhere(c.siblings)}). 그 줄에 다시 보낸 돈이 아닌지 확인해 주세요.`;
+    case 'sibling_failed': return `같은 작업에 같은 금액이 실패로만 남은 줄이 있습니다(${_siblingWhere(c.siblings, ' 줄')}). 그 줄에 다시 보낸 돈이 아닌지 확인해 주세요.`
+      + (c.unpaid && c.unpaid.length ? ` ${_unpaidText(c.unpaid)}` : '');
+    case 'sibling_unpaid': return _unpaidText(c.unpaid);
     case 'account_differs': return `받은 계좌가 이 줄의 다른 입금과 다릅니다(끝자리 ${String(c.acct || '').slice(-4)}). 같은 분 계좌인지 확인해 주세요.`;
     case 'memo': return `통장에 찍힌 이름이 이 줄과 다릅니다(${c.memo || '없음'}). 다른 작업의 돈이 아닌지 확인해 주세요.`;
     case 'no_file': return '결과 파일에서 짝을 찾지 못한 지급 기록입니다. 실제로 나간 이체인지 은행 앱에서 확인해 주세요.';
@@ -528,17 +545,19 @@ function _confirmText(c) {
 const _needsConfirm = c => _selectable(c) && !!c.confirmReason;
 
 /** 화면 번호를 최대 3개, 나머지는 「외 N줄」. 번호를 모르면 지어내지 않고 줄 수만. */
-function _siblingWhere(siblings) {
+function _siblingWhere(siblings, tail = '') {
   const known = siblings.map(s => s.rowNo).filter(no => no != null).slice(0, 3);
   if (!known.length) return `${siblings.length}줄`;
   const list = known.map(no => `${no}번`).join(', ');
-  return siblings.length > known.length ? `${list} 외 ${siblings.length - known.length}줄` : `${list} 줄`;
+  return siblings.length > known.length ? `${list} 외 ${siblings.length - known.length}줄` : `${list}${tail}`;
 }
+const _unpaidText = unpaid => `같은 분의 다른 줄(${_siblingWhere(unpaid)})에 입금 기록이 없습니다. 그 줄의 돈이 아닌지 확인해 주세요.`;
 
 /**
  * 두 이체를 **함께** 봐야 아는 이유. lookup 의 추천과 만들기가 같이 쓴다(단일 판정).
  *  · maybe_bounced: 두 이체 사이에 같은 금액이 회사 통장에 들어왔다 — 처음 것이 되돌아와 다시 보낸 것일 수 있다.
- *  · memo_pair: 두 이체의 통장 표시가 서로 다르다. 한쪽 표시를 모르면(통장·직접 적기) 따지지 않는다(이미 recipient).
+ *  · memo_pair: 두 이체의 통장 표시가 서로 다르다. 둘 다 결과 파일 줄이면 빈칸도 값이다(「없음」).
+ *    그 밖에는 한쪽 표시를 모르면(통장·직접 적기) 따지지 않는다(이미 recipient).
  * @param returns _returnRows 모양(그 금액의 입금)
  */
 function _pairConcerns(first, second, returns) {
@@ -549,9 +568,10 @@ function _pairConcerns(first, second, returns) {
       confirmText: `두 이체 사이(${_whenKo(back.at)})에 같은 금액이 회사 통장에 들어온 기록이 있습니다. 처음 이체가 되돌아와 다시 보낸 것이 아닌지 확인해 주세요.` });
   }
   const a = _memoKey(first.memo), b = _memoKey(second.memo);
-  if (a && b && a !== b) {
+  const bothFile = first.source === 'file' && second.source === 'file';
+  if ((bothFile || (a && b)) && a !== b) {
     out.push({ confirmReason: 'memo_pair',
-      confirmText: `두 이체의 통장에 찍힌 이름이 서로 다릅니다(${first.memo} / ${second.memo}). 다른 작업의 돈이 아닌지 확인해 주세요.` });
+      confirmText: `두 이체의 통장에 찍힌 이름이 서로 다릅니다(${a ? first.memo : '없음'} / ${b ? second.memo : '없음'}). 다른 작업의 돈이 아닌지 확인해 주세요.` });
   }
   return out;
 }
@@ -561,6 +581,19 @@ async function _bankInFrom() {
   const { rows: [row] } = await pool.query(
     `SELECT MAX(t.first_at) AS at FROM (SELECT MIN(traded_at) AS first_at FROM payment_bank_rows
                                          WHERE kind IN ('other_in','refund_in') GROUP BY bank) t`);
+  return _iso(row && row.at);
+}
+
+/**
+ * 통장을 어디까지 받았나 — 가장 뒤처진 은행의 마지막 **성공** 시각. 받기에 실패한 은행은 last_synced_at 이 시도 시각이라,
+ * 그 은행 줄을 마지막으로 받은 시각(collected_at)을 쓴다. 그것도 없으면 모른다(null) — 다른 은행 시각으로 덮지 않는다.
+ */
+async function _bankSyncedAt() {
+  const { rows: [row] } = await pool.query(
+    `SELECT CASE WHEN COUNT(*) = COUNT(t.at) THEN MIN(t.at) END AS at
+       FROM (SELECT CASE WHEN s.last_ok THEN s.last_synced_at
+                         ELSE (SELECT MAX(r.collected_at) FROM payment_bank_rows r WHERE r.bank = s.bank) END AS at
+               FROM payment_bank_sync s) t`);
   return _iso(row && row.at);
 }
 
@@ -582,7 +615,6 @@ async function lookupTransfers(who = {}) {
   const company = await getCompanyAccount();
   const { rows: existing } = await pool.query(
     `SELECT * FROM payment_refund_requests WHERE participant_id = $1 ORDER BY created_at DESC, id`, [found.p.id]);
-  const { rows: sync } = await pool.query(`SELECT MIN(last_synced_at) AS at FROM payment_bank_sync WHERE last_ok`);
   const transfers = found.candidates.map(_outCandidate(found.accounts));
   // 기록으로 확실한(확인이 필요 없는) 이체가 같은 금액으로 정확히 둘일 때만 골라 준다. 받는 분을 모르는 이체는 골라 주지 않는다.
   const clean = transfers.filter(t => t.selectable && !t.needsConfirm && t.account === 'match');
@@ -596,7 +628,7 @@ async function lookupTransfers(who = {}) {
   const returnRows = found.candidates.length
     ? await _returnRows(found.lineAmounts, found.candidates[0].at, { limit: RETURN_ROWS_MAX }) : [];
   return { person: found.person, transfers, suggested, returnRows, bankInFrom: await _bankInFrom(), hiddenCount: found.hiddenCount,
-    unreadableFiles: found.unreadable, bankSyncedAt: _iso(sync[0] && sync[0].at), existing: await _shapeAll(existing, company) };
+    unreadableFiles: found.unreadable, bankSyncedAt: await _bankSyncedAt(), existing: await _shapeAll(existing, company) };
 }
 
 /* ── 만들기 ────────────────────────────────────────────────── */
@@ -676,11 +708,12 @@ async function createRequest({ participantId, firstKey, secondKey, manual, recip
   if (second.acct && second.acct !== first.acct && !reasons.some(r => r.confirmReason === 'account_differs')) {
     reasons.push({ confirmReason: 'account_differs', confirmText: _confirmText({ confirmReason: 'account_differs', acct: second.acct }) });
   }
-  const byStaff = reasons.length > 0;
-  if (byStaff && recipientConfirmed !== true) {
-    const why = [...new Set(reasons.map(r => r.confirmText))].join(' ');
+  const byStaff = reasons.length > 0;   // 'staff' = 조심해 볼 이유가 있었다 · 'bank' = 기록상 깨끗했다
+  // ★ 직원 확인 없는 요청은 없다 — 기록이 깨끗해도(결정 550 완화 금지 ①).
+  if (recipientConfirmed !== true) {
+    const why = byStaff ? [...new Set(reasons.map(r => r.confirmText))].join(' ') : ALWAYS_CONFIRM_TEXT;
     const e = new RefundError('recipient_unconfirmed', `${why} 확인했으면 체크해 주세요.`, 409);
-    Object.assign(e, { confirmReason: reasons[0].confirmReason, confirmText: why });
+    Object.assign(e, { confirmReason: byStaff ? reasons[0].confirmReason : 'always', confirmText: why });
     throw e;
   }
 
@@ -721,11 +754,11 @@ async function createRequest({ participantId, firstKey, secondKey, manual, recip
           recipient_check, recipient_checked_by, recipient_checked_at, created_by,
           first_account_tail, second_account_tail, first_bank_name)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::int,$16::int,$17::text,$18,
-               CASE WHEN $17::text = 'staff' THEN NOW() END, $19, $20, $21, $22)
+               NOW(), $19, $20, $21, $22)
        RETURNING *`,
       [crypto.randomBytes(24).toString('base64url'), p.id, p.sheetId, p.tabName, p.rowIndex, person.name, p.workLabel,
         firstInfo.memo || person.transferMemo, bankName, tail, first.key, _iso(first.at), first.amount, second.key, _iso(second.at), second.amount,
-        byStaff ? 'staff' : 'bank', byStaff ? (by || '') : null, by || '', firstTail, secondTail, firstInfo.bankName]));
+        byStaff ? 'staff' : 'bank', by || '', by || '', firstTail, secondTail, firstInfo.bankName]));
     await client.query('COMMIT');
   } catch (e) {
     try { await client.query('ROLLBACK'); } catch (_) { /* 이미 끊긴 연결 */ }
