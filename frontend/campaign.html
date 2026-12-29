@@ -1233,7 +1233,7 @@ function renderPre(){
   const jb = $('joinBtn');
   const st = c.state;
   const _md = (CampCards._fmtMD ? CampCards._fmtMD : () => '');
-  /* 오늘 마감 뒤 다시 여는 때 — 날짜는 서버 reopensAt(주말·공휴일·0명 날을 건너뛴 값 · 카드와 같다). 정말 내일이면 「내일 13:00」, 아니면 「1/11(월) 13:00」. 값이 없으면(옛 서버) 종전 문구. */
+  /* 오늘 마감 뒤 다시 여는 때 — 날짜는 서버 reopensAt(주말·공휴일·0명 날을 건너뛴 값 · 카드와 같다). 정말 내일이면 「내일 13:00」, 아니면 「1/11(월) 13:00」. 값 자체가 없으면(옛 서버) 종전 문구. null = 다시 여는 날이 없다(일정 마지막 날 · 총원 충족) — 아래에서 아무 말도 하지 않는다. */
   const _reopenWhen = (x) => {
     const k = CampCards.kst, at = x.reopensAt;
     const b = at && k ? k(at) : null, a = b && CampCards.serverNow ? k(CampCards.serverNow() + 86400000) : null;
@@ -1253,7 +1253,7 @@ function renderPre(){
       c.stateReason==='archived' ? (c.stateMessage || '모집이 끝난 공고예요')   // ★ 결정 432 — 보관(내린) 공고
     : c.stateReason==='rest_day' ? (c.nextWorkDate ? '다음 진행일은 ' + _md(c.nextWorkDate) + '이에요' : '다음 진행일이 정해지면 다시 열려요')
     : c.stateReason==='schedule_ended' ? (c.endDate ? _md(c.endDate) + '로 일정이 끝났어요' : '일정이 끝났어요')
-    : (st==='daily_done' && c.opensAt) ? (_reopenWhen(c) + ' 다시 오픈돼요') : '';
+    : (st==='daily_done' && c.opensAt && c.reopensAt !== null) ? (_reopenWhen(c) + ' 다시 오픈돼요') : '';
   // 🧾 결정 485 — 영수증 참여 일정(서버 stateReason 그대로 — 화면이 날짜를 새로 판정하지 않는다): 오늘은 참여일 아님 · 금일 완료 · 일정을 못 읽음
   if(isReceiptCampaign() && !(PREVIEW && _pvForceOpen)){
     if(c.stateReason === 'rest_day' || c.stateReason === 'receipt_day_full'){

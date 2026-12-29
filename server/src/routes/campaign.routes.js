@@ -19,6 +19,7 @@ const {
   computeCampaignState, nextOpenAt,
   fetchCampaignCounts,
   totalQuotaUsage,
+  seatsExhausted,
   fetchOptionCounts,
   fetchOptionCountsBatch,
   computeOptionView,
@@ -959,11 +960,7 @@ function _weekendView(row, now, counts, st) {
  */
 function _willResume(row, counts, st, resume, schedule) {
   if (!resume || !st || ['closed', 'soft_full'].includes(st.state)) return false;
-  const u = totalQuotaUsage(row, counts, schedule);
-  if (u.cap > 0 && (u.applicationUsed >= u.cap || (u.mode === 'on' && u.wouldClose))) return false;
-  if (counts && typeof counts.bookingFree === 'number' && counts.bookingFree <= 0) return false;
-  if (counts && typeof counts.receiptFree === 'number' && counts.receiptFree <= 0) return false;
-  return true;
+  return !seatsExhausted(row, counts, schedule);
 }
 
 /**
