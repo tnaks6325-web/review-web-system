@@ -81,26 +81,89 @@ function leaveBox(swap, S, answer) {
 }
 const dirtyState = (over) => state({ d: { mode: 'staff', payFirst: 0, paySecond: 15, rows: { 1: { confirmedOn: '2026-01-12' } } }, ...over });
 
-const dateBox = (swap) => load(['_ovmDueDate', '_ovmDueToday', '_ovmDueRow', '_ovmDueVals', '_ovmDueWhen', '_ovmDueDay', '_ovmDueBtns'],
-  { _ovmDue: state(), _ovmDueFoot: () => {}, _ovmDueRepaint: () => {}, document: { querySelector: () => null } }, swap);
+const TODAY = '2026-12-29';   // 고정 — 「12월 3일은 과거 · 30일은 미래」가 실행하는 날에 따라 바뀌지 않게
+const DATE_FNS = ['_ovmDueBad', '_ovmDueDateIn', '_ovmDueDate', '_ovmDueDateBack', '_ovmDueRow', '_ovmDueVals', '_ovmDueWhen', '_ovmDueDay', '_ovmDueBtns'];
+function dateBox(swap, { S = state(), fixedToday = null } = {}) {
+  const box = load(fixedToday ? DATE_FNS : [...DATE_FNS, '_ovmDueToday'], {
+    _ovmDue: S, _ovmDueFoot: () => {}, _ovmDueRepaint: () => {}, document: { querySelector: () => null },
+    errToasts: [], toastErr: (m) => box.errToasts.push(m), ...(fixedToday ? { _ovmDueToday: () => fixedToday } : {}),
+  }, swap);
+  return box;
+}
 const type = (box, i, key, value) => box._ovmDueDate(i, key, { value });
+/* 칸에 들어가(focus) 값이 차례로 바뀌고(change) 떠난다(blur). 떠난 뒤 칸에 남은 값을 돌려준다. */
+function visit(box, i, key, values) {
+  const el = { value: '', isConnected: true };
+  box._ovmDueDateIn(i, key);
+  for (const v of values) { el.value = v; box._ovmDueDate(i, key, el); }
+  box._ovmDueDateBack(i, key, el);
+  return el.value;
+}
 const rows = (box) => plain(box._ovmDue.d.rows);
 
 /* 저장 — api 응답이 오기 전에 meanwhile(box) 로 창 닫기·업체 바꾸기를 흉내 낸다 */
-function saveBox(swap, { S = dirtyState(), response = null, meanwhile = null } = {}) {
+function saveBox(swap, { S = dirtyState(), response = null, meanwhile = null, popupUp = false } = {}) {
   const box = load(['_ovmDueDirty', '_ovmDueTake', '_ovmDueSave'], {
     _ovmDue: S, _ovmDrawer: 'due', STATE: { advCur: { id: 'adv1', name: '가짜업체' } },
-    sent: [], errToasts: [], toasts: [], paints: 0,
+    sent: [], errToasts: [], toasts: [], loads: [], paints: 0,
+    document: { getElementById: (id) => (popupUp && id === 'toastErr' ? {} : null) },   // 오류 안내 창(#toastErr)
     api: async (url, opt) => { box.sent.push(JSON.parse(opt.body)); if (meanwhile) meanwhile(box); return response; },
     confirm: () => true, toast: (m) => box.toasts.push(m), toastErr: (m) => box.errToasts.push(m),
     _wdErr: (r, fallback) => (r && r.error) || fallback,
-    _ovmDueRepaint: () => { box.paints++; }, _ovmDueLoad: () => {}, _homeSetlInvalidate: () => {},
+    _ovmDueRepaint: () => { box.paints++; }, _ovmDueLoad: (id) => box.loads.push(id), _homeSetlInvalidate: () => {},
   }, swap);
   return box;
 }
 const FAIL = { ok: false, error: '저장 실패' };
 const closeDrawer = (box) => { box._ovmDrawer = null; };
 const TOAST_IF_FAIL = 'if(!(r&&r.ok)) toastErr(';
+const OK = { ok: true, mode: 'staff', payFirst: 0, paySecond: 15, canChangeMode: true, items: [] };
+
+/* ── 창 열기·닫기·화면 이동 ── */
+function fakeEl(html) {
+  const on = new Set(['on']);
+  return { innerHTML: html, classList: { add: (c) => on.add(c), remove: (c) => on.delete(c), contains: (c) => on.has(c) },
+    setAttribute: () => {}, removeAttribute: () => {}, querySelector: () => null };
+}
+function drawerBox(swap, extra = []) {
+  const panel = fakeEl('DUE'), scrim = fakeEl('');
+  const box = load(['_ovmDueDirty', '_ovmDueLeave', '_ovmCloseDrawer', '_ovmOpenDrawer', ...extra], {
+    _ovmDrawer: 'due', _ovmDTab: 'due', _ovmDue: dirtyState(), _OV_DIRTY_ASK: 'ASK',
+    asked: [], confirm: (m) => { box.asked.push(m); return false; },   // 「취소」를 누른다
+    STATE: { advCur: { id: 'adv1' }, role: 'master' }, $: (s) => ({ '#ovmDrawer': panel, '#ovmScrim': scrim })[s] || null,
+    _ovmDrawerHtml: (tab) => 'HTML:' + tab, _ovmAfterAddMount: () => {}, _ovmNotifyLoad: () => {}, _ovmDueLoad: () => {},
+    document: { querySelectorAll: () => [] }, renderHomeView: () => {}, renderOverviewView: () => {}, renderWorkdeskView: () => {},
+    _measureChrome: () => {}, _navPush: () => {},
+  }, swap);
+  box.panel = panel; box.scrim = scrim;
+  return box;
+}
+const untouched = (b) => {
+  assert.strictEqual(b.asked.length, 1, '한 번 묻는다');
+  assert.strictEqual(b._ovmDrawer, 'due');
+  assert.strictEqual(b.panel.innerHTML, 'DUE');
+  assert.ok(b.panel.classList.contains('on') && b.scrim.classList.contains('on'), '창과 뒤 가림막이 그대로');
+  assert.deepStrictEqual(rows(b), { 1: { confirmedOn: '2026-01-12' } });
+};
+const closedSilently = (b) => {
+  assert.strictEqual(b.asked.length, 0, '묻지 않는다');
+  assert.strictEqual(b._ovmDrawer, null);
+  assert.strictEqual(b.panel.innerHTML, '');
+  assert.ok(!b.panel.classList.contains('on') && !b.scrim.classList.contains('on'));
+};
+
+/* ── 광고주 대시보드 — 화면 전체를 그려 「미입금 잔액」 아래 안내를 읽는다 ── */
+const dashOf = (contracts) => (swap) => {
+  const main = { innerHTML: '' };
+  const box = load(['_awSetlOn', '_awSetl', '_dueView', '_awDueHtml', '_awUniqContracts', '_renderAdvDash'], {
+    ...advStubs(), $: () => main, _awItems: () => contracts, _awDone: () => false,
+    _awProgress: () => ({ target: 10, submitted: 0, percent: 0 }), _awDate: () => '', _isNoSheet: () => true,
+    _awFilled: () => null, _wUnseen: () => 0, _awMD: same, _brandBadge: () => '', _awListHtml: () => '',
+  }, swap);
+  box.main = main;
+  return box;
+};
+const unpaidNote = (b) => { b._renderAdvDash(); return b.main.innerHTML.match(/<div class="k">미입금 잔액<\/div>.*?<div class="s">([^<]*)<\/div>/)[1]; };
 
 (async () => {
   console.log('workdeskDueDrawer');
@@ -111,7 +174,15 @@ const TOAST_IF_FAIL = 'if(!(r&&r.ok)) toastErr(';
 
   await guard('목록 머리글: 하나라도 있으면 「입금일·기한」', listOf,
     (b) => assert.ok(b._awListHtml([contract('가', 100), contract('나', 100, '2027-01-15', 'ok')]).includes(head('입금일·기한'))),
-    [['종전 머리글', "${hasDue?'입금일·기한':'입금일'}", '입금일'], ['전부 있어야 바뀜', 'items.some(', 'items.every(']]);
+    [['종전 머리글', "${hasDue?'입금일·기한':'입금일'}", '입금일'], ['전부 있어야 바뀜', 'list.some(', 'list.every(']]);
+
+  await guard('목록 머리글: 그리는 줄만 보고 정한다(대시보드 「최근 작업」)', listOf,
+    (b) => {
+      const list = [contract('가', 100), contract('나', 100, '2027-01-15', 'ok')];
+      assert.ok(b._awListHtml(list, 1).includes(head('입금일')), '안 그리는 줄의 기한은 세지 않는다');
+      assert.ok(b._awListHtml(list, 2).includes(head('입금일·기한')));
+    },
+    [['안 보이는 줄까지 봄', 'list.some(', 'items.some(']]);
 
   await guard('입금 일정: 기한이 없거나 다 낸 작업뿐이면 빈 문자열', dueOf,
     (b) => { assert.strictEqual(b._awDueHtml([contract('가', 100), contract('나', 0, '2027-01-15', 'ok')]), ''); },
@@ -160,10 +231,9 @@ const TOAST_IF_FAIL = 'if(!(r&&r.ok)) toastErr(';
     (b) => { assert.strictEqual(b._ovmDueLeave(), true); assert.strictEqual(b.asked.length, 0); },
     [['저장 중에도 물음', 'S.busy||', '']]);
 
-  const GUARD_LINE = String.raw`if(!/^20\d\d-/.test(v)||(k==='confirmedOn'&&v>_ovmDueToday())) return;`;
   await guard('날짜 칸: 빈 값은 무시(확정 취소·지우기는 버튼으로만)', dateBox,
     (b) => { type(b, 0, 'confirmedOn', ''); type(b, 0, 'dueDate', ''); assert.deepStrictEqual(rows(b), {}); },
-    [['바뀌는 대로 반영', GUARD_LINE, '']]);
+    [['바뀌는 대로 반영', 'if(!_ovmDueBad(k,el.value)) _ovmDueRow', '_ovmDueRow']]);
 
   await guard('날짜 칸: 연도를 덜 친 값은 무시', dateBox,
     (b) => { type(b, 0, 'confirmedOn', '0002-01-12'); type(b, 1, 'dueDate', '0202-03-02'); assert.deepStrictEqual(rows(b), {}); },
@@ -175,12 +245,65 @@ const TOAST_IF_FAIL = 'if(!(r&&r.ok)) toastErr(';
 
   await guard('날짜 칸: 올바른 값은 반영(오늘 확정일 · 앞날 입금일)', dateBox,
     (b) => { type(b, 1, 'confirmedOn', today()); type(b, 0, 'dueDate', '2099-03-02'); assert.deepStrictEqual(rows(b), { 0: { dueDate: '2099-03-02' }, 1: { confirmedOn: today() } }); },
-    [['반영하지 않음', '_ovmDueRow(i,k,v,true);', ''], ['앞날 입금일까지 막음', "(k==='confirmedOn'&&v>_ovmDueToday())", 'v>_ovmDueToday()']]);
+    [['반영하지 않음', '_ovmDueRow(i,k,el.value,true);', ';'], ['앞날 입금일까지 막음', "(k==='confirmedOn'&&v>_ovmDueToday())", 'v>_ovmDueToday()']]);
+
+  const RESTORE = "_ovmDueRow(i,k,w.v,true); el.value=w.v||'';";   // 옛 동작 = 떠날 때 반영돼 있던(중간) 값을 칸에 되돌려 놓음
+  const KEEP_MIDDLE = "el.value=_ovmDueVals(S,i)[k==='confirmedOn'?'conf':'man']||'';";
+  const NO_MEMO = ['들어올 때 값을 기억하지 않음', 'S.was={i,k,v:', 'S.none={i,k,v:'];
+  await guard('확정일 칸: 「12월 3일」이 반영된 뒤 미래 날짜로 끝나면 들어올 때 값으로 · 알림 한 번', (swap) => dateBox(swap, { fixedToday: TODAY }),
+    (b) => {
+      const el = { value: '', isConnected: true };
+      b._ovmDueDateIn(0, 'confirmedOn');
+      el.value = '2026-12-03'; b._ovmDueDate(0, 'confirmedOn', el);
+      assert.deepStrictEqual(rows(b), { 0: { confirmedOn: '2026-12-03' } }, '치는 도중 3일이 먼저 반영된다');
+      el.value = '2026-12-30'; b._ovmDueDate(0, 'confirmedOn', el);
+      b._ovmDueDateBack(0, 'confirmedOn', el);
+      assert.deepStrictEqual(rows(b), {}, '저장 목록에 3일이 남지 않는다');
+      assert.strictEqual(el.value, '2026-01-12');
+      assert.strictEqual(b.errToasts.length, 1);
+    },
+    [['중간값을 둠', RESTORE, KEEP_MIDDLE], ['알림 없음', 'if(future) toastErr(', 'if(false) toastErr('], NO_MEMO]);
+
+  await guard('확정일 칸: 저장 전 고친 값에서 들어왔으면 그 값으로 돌아간다',
+    (swap) => dateBox(swap, { fixedToday: TODAY, S: state({ d: { mode: 'staff', payFirst: 0, paySecond: 15, rows: { 1: { confirmedOn: '2026-12-20' } } } }) }),
+    (b) => {
+      assert.strictEqual(visit(b, 1, 'confirmedOn', ['2026-12-03', '2026-12-30']), '2026-12-20');
+      assert.deepStrictEqual(rows(b), { 1: { confirmedOn: '2026-12-20' } });
+    },
+    [['중간값을 둠', RESTORE, KEEP_MIDDLE], ['저장돼 있던 값으로', 'v:_ovmDueVals(S,i)[', "v:({conf:S.items[i].confirmedOn,man:null})["]]);
+
+  const manualItems = () => state({ items: [{ sheetId: 'SH', tabName: '작업A', confirmedOn: '2026-01-12', dueSource: 'manual', dueDate: '2027-01-20' },
+    { sheetId: 'SH', tabName: '작업B', confirmedOn: null, dueSource: null, dueDate: null }] });
+  await guard('입금일 칸: 중간값 뒤 빈 값으로 떠나면 들어올 때 값으로(알림 없음)', (swap) => dateBox(swap, { fixedToday: TODAY, S: manualItems() }),
+    (b) => {
+      assert.strictEqual(visit(b, 0, 'dueDate', ['2027-01-03', '']), '2027-01-20', '지정일이 있던 줄');
+      assert.strictEqual(visit(b, 1, 'dueDate', ['2027-01-03', '']), '', '지정일이 없던 줄');
+      assert.deepStrictEqual(rows(b), {});
+      assert.strictEqual(b.errToasts.length, 0);
+    },
+    [['중간값을 둠', RESTORE, KEEP_MIDDLE], ['빈 값에도 알림', String.raw`const future=/^20\d\d-/.test(el.value);`, 'const future=true;'], NO_MEMO]);
+
+  await guard('날짜 칸에 들어옴·바뀜·떠남이 연결돼 있다',
+    (swap) => load(['_ovmDueRowHtml', '_ovmDueVals', '_ovmDueWhen', '_ovmDueDay', '_ovmDueBtns'], { _ovmDueToday: () => TODAY, esc: same, _awMoney: same }, swap),
+    (b) => {
+      const S = state({ open: { 0: true } }), html = b._ovmDueRowHtml(S, S.items[0], 0);
+      for (const k of ['confirmedOn', 'dueDate']) {
+        for (const [on, call] of [['onfocus', `_ovmDueDateIn(0,'${k}')`], ['onchange', `_ovmDueDate(0,'${k}',this)`], ['onblur', `_ovmDueDateBack(0,'${k}',this)`]])
+          assert.ok(html.includes(`${on}="${call}"`), `${k} ${on}`);
+      }
+    },
+    [['확정일 들어옴 없음', 'onfocus="_ovmDueDateIn(${i},\'confirmedOn\')"', ''], ['입금일 들어옴 없음', 'onfocus="_ovmDueDateIn(${i},\'dueDate\')"', '']]);
 
   for (const [label, meanwhile] of [['창을 닫은 뒤', closeDrawer], ['다른 업체 창을 연 뒤', (b) => { b._ovmDue = state({ advId: 'adv2' }); }]]) {
     await guard(`저장: ${label} 실패하면 알림이 뜬다`, (swap) => saveBox(swap, { response: FAIL, meanwhile }),
-      async (b) => { await b._ovmDueSave(); assert.strictEqual(b.errToasts.length, 1); assert.ok(b.errToasts[0].includes('가짜업체')); },
-      [['알림 없음', TOAST_IF_FAIL, 'if(false) toastErr(']]);
+      async (b) => {
+        await b._ovmDueSave();
+        assert.strictEqual(b.errToasts.length, 1);
+        assert.ok(b.errToasts[0].includes('가짜업체'));
+        assert.ok(b.errToasts[0].includes('저장 실패') && b.errToasts[0].includes('다시 입력해 주세요'), '이유와 할 일: ' + b.errToasts[0]);
+      },
+      [['알림 없음', TOAST_IF_FAIL, 'if(false) toastErr('],
+        ['이유 없이 「다시 저장」', ' — ${S.msg} 창을 닫아 입력한 내용은 남아 있지 않습니다. 다시 입력해 주세요.', '. 입금기한 창에서 다시 저장해 주세요.']]);
   }
   await guard('저장: 응답이 아예 없어도(연결 끊김) 창을 닫았으면 알림', (swap) => saveBox(swap, { response: null, meanwhile: closeDrawer }),
     async (b) => { await b._ovmDueSave(); assert.strictEqual(b.errToasts.length, 1); },
@@ -198,7 +321,66 @@ const TOAST_IF_FAIL = 'if(!(r&&r.ok)) toastErr(';
       assert.deepStrictEqual(rows(b), { 1: { confirmedOn: '2026-01-12' } });
       assert.strictEqual(b.paints, 2, '저장 중 · 실패 문구');
     },
-    [['문구 없음', "else S.msg=_wdErr(r,'저장하지 못했습니다. 다시 눌러 주세요.');", 'else {}']]);
+    [['문구 없음', "else S.msg=_wdErr(r,'저장하지 못했습니다. 잠시 후 다시 해 주세요.');", 'else {}']]);
+
+  await guard('저장: 서버가 이유를 주지 않으면 「잠시 후 다시 해 주세요」', (swap) => saveBox(swap, { response: null }),
+    async (b) => { await b._ovmDueSave(); assert.strictEqual(b._ovmDue.msg, '저장하지 못했습니다. 잠시 후 다시 해 주세요.'); },
+    [['옛 문구', '잠시 후 다시 해 주세요.', '다시 눌러 주세요.']]);
+
+  await guard('저장: 오류 안내가 떠 있으면 요청을 보내지 않는다', (swap) => saveBox(swap, { response: FAIL, popupUp: true }),
+    async (b) => {
+      await b._ovmDueSave();
+      assert.strictEqual(b.sent.length, 0);
+      assert.strictEqual(b._ovmDue.busy, false);
+      assert.deepStrictEqual(rows(b), { 1: { confirmedOn: '2026-01-12' } });
+    },
+    [['떠 있어도 보냄', "||document.getElementById('toastErr')", '']]);
+
+  const reopen = (S2) => (b) => { b._ovmDrawer = 'due'; b._ovmDue = S2; };   // 저장 중 닫고 같은 업체 창을 다시 연다
+  await guard('저장 중 다시 연 같은 업체 창: 성공하면 새로 불러온다', (swap) => saveBox(swap, { response: OK, meanwhile: reopen(state()) }),
+    async (b) => { await b._ovmDueSave(); assert.deepStrictEqual(plain(b.loads), ['adv1']); },
+    [['다시 안 불러옴', '_ovmDueLoad(S.advId);', ';']]);
+
+  await guard('저장 중 다시 연 같은 업체 창: 새로 고친 것이 있으면 덮지 않는다', (swap) => saveBox(swap, { response: OK, meanwhile: reopen(dirtyState()) }),
+    async (b) => {
+      await b._ovmDueSave();
+      assert.deepStrictEqual(plain(b.loads), []);
+      assert.deepStrictEqual(rows(b), { 1: { confirmedOn: '2026-01-12' } });
+    },
+    [['고친 것도 덮음', '&&!_ovmDueDirty(_ovmDue)', '']]);
+
+  await guard('닫기: 고친 것이 있으면 묻고, 취소하면 창이 그대로', drawerBox,
+    (b) => { b._ovmCloseDrawer(); untouched(b); },
+    [['묻지 않고 닫음', "if(!silent&&_ovmDrawer==='due'&&!_ovmDueLeave()) return;", '']]);
+
+  await guard('다른 탭(소유 작업): 고친 것이 있으면 묻고, 취소하면 창이 그대로', drawerBox,
+    (b) => { b._ovmOpenDrawer('own'); untouched(b); },
+    [['묻지 않고 넘어감', "if(_ovmDrawer==='due'&&!_ovmDueLeave()) return;", '']]);
+
+  await guard('조용한 닫기 _ovmCloseDrawer(true): 묻지 않는다', drawerBox,
+    (b) => { b._ovmCloseDrawer(true); closedSilently(b); },
+    [['조용한 닫기도 물음', '!silent&&_ovmDrawer', '_ovmDrawer']]);
+
+  await guard('화면 이동(switchView): 창을 조용히 닫는다', (swap) => drawerBox(swap, ['switchView']),
+    (b) => {
+      for (const view of ['home', 'overview', 'workdesk']) {
+        b._ovmDrawer = 'due'; b.panel.innerHTML = 'DUE'; b.panel.classList.add('on'); b.scrim.classList.add('on');
+        b.switchView(view);
+        closedSilently(b);
+      }
+    },
+    [['정리하지 않음', "if(typeof _ovmCloseDrawer==='function') _ovmCloseDrawer(true);", ''], ['묻는 닫기를 부름', '_ovmCloseDrawer(true)', '_ovmCloseDrawer()']]);
+
+  const paid = contract('다', 0);
+  await guard('대시보드 미입금 안내: 남은 계약 전부에 기한 = 「위 [입금 일정]」(다 낸 계약은 안 따진다)',
+    dashOf([contract('가', 100, '2027-01-15', 'ok'), contract('나', 200, '2027-01-29', 'ok'), paid]),
+    (b) => assert.strictEqual(unpaidNote(b), '2건 — 위 [입금 일정] 참조'),
+    [['늘 확인 필요', "dueAll?'위 [입금 일정]':'아래 [확인 필요]'", "'아래 [확인 필요]'"], ['다 낸 계약에도 기한 요구', '!(rest>0)||!!_dueView', '!!_dueView']]);
+
+  await guard('대시보드 미입금 안내: 일부만 기한 = 「아래 [확인 필요]」',
+    dashOf([contract('가', 100, '2027-01-15', 'ok'), contract('나', 200)]),
+    (b) => assert.strictEqual(unpaidNote(b), '2건 — 아래 [확인 필요] 참조'),
+    [['일정이 있기만 하면 일정', "dueAll?'위", "dueHtml?'위"], ['하나만 있어도 전부로 봄', 'contracts.every(', 'contracts.some(']]);
 
   await guard('저장: 본문에는 고친 키만 — 확정만 했으면 설정 값이 없다(staff 403 방지)', (swap) => saveBox(swap, { response: FAIL }),
     async (b) => { await b._ovmDueSave(); assert.deepStrictEqual(b.sent, [{ advertiserId: 'adv1', changes: [{ sheetId: 'SH', tabName: '작업B', confirmedOn: '2026-01-12' }] }]); },
