@@ -223,8 +223,26 @@ async function run() {
   ok('loadTabs 가 광고주면 /my-work-summary 를 함께 받는다', src.includes("api('/api/trackb/my-work-summary')"));
 
   // ── 화면 A: 내 작업 목록 표 ──
-  ok('화면 A 컬럼: 시작일·진행상황·총건수/진행/제출·견적서·계산서·총비용·입금액·입금일·남은 입금액',
-    /<span>시작일<\/span><span>작업명<\/span><span>진행상황<\/span><span>총건수·진행·제출<\/span><span>자료 폴더<\/span><span>견적서<\/span><span>계산서<\/span><span>총비용<\/span><span>입금액<\/span><span>입금일<\/span><span>남은 입금액<\/span>/.test(src));
+  ok('화면 A 컬럼: 시작일·진행상황·총건수/진행/제출·견적서·계산서·총비용·입금액·입금일·기한·남은 입금액',
+    /<span>시작일<\/span><span>작업명<\/span><span>진행상황<\/span><span>총건수·진행·제출<\/span><span>자료 폴더<\/span><span>견적서<\/span><span>계산서<\/span><span>총비용<\/span><span>입금액<\/span><span>입금일·기한<\/span><span>남은 입금액<\/span>/.test(src));
+  {
+    // 입금기한(결정 548) — 표 행을 실제로 그려 본다
+    const vm = require('vm');
+    const fn = (n) => { const i = src.indexOf('function ' + n + '('); let d = 0, j = src.indexOf('{', i);
+      for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}') { d--; if (!d) return src.slice(i, k + 1); } } };
+    const same = (x) => String(x == null ? '' : x);
+    const box = { STATE: { advWork: {} }, _SETTLE_Q: {}, _SETTLE_INV: {}, esc: same, _awHi: same, _awTabIdx: () => 0,
+      _awStatus: () => ({ tone: '', label: '' }), _tabTip: () => '', _tabLabel: (it) => it.tabName, _awDate: () => '', _isNoSheet: () => true,
+      _shareBadge: () => '', _awTarget: () => 0, _awFilled: () => null, _awFolderBtns: () => '', _awMoney: same };
+    vm.createContext(box);
+    vm.runInContext(['_awSetlOn', '_awSetl', '_dueView', '_awMD', '_awRowHtml'].map(fn).join('\n'), box);
+    const row = (s) => box._awRowHtml({ tabName: 'T', settlement: { totalCost: 5000000, paidAmount: 3000000, ...s } });
+    const before = row({ paidDate: '2026-09-12' });
+    ok('기한이 없으면 입금일 칸은 종전과 같다(최근 입금일 · 없으면 —)',
+      before.includes('<span class="adate">9/12</span>') && !before.includes('duet') && row({}).includes('<span class="adate">—</span>'));
+    ok('기한이 있으면 입금일 칸에 「1/15까지」',
+      /<span class="adate"><span class="duet soon" title="입금기한 1월 15일\(금\)까지">1\/15까지<\/span><\/span>/.test(row({ paidDate: '2026-09-12', dueDate: '2027-01-15', dueState: 'soon' })));
+  }
   ok('남은 입금액 = 총비용 − 입금액 파생(0원 = 완납 표시)', /Math\.max\(tc-\(pa\|\|0\),0\)/.test(src) && src.includes("'0 ✓'"));
   ok('화면 A 컨테이너 폭 상한(1380px)', /#advHome\{max-width:1380px\}/.test(css));
 
@@ -289,10 +307,30 @@ async function run() {
     && /!hasUnknownTotal&&rTgt\?Math\.min\(100,Math\.round\(rSub\/rTgt\*100\)\):null/.test(src)
     && /총건수 대비 제출 \$\{sPct\}%/.test(src));
   ok('총 계약금액 KPI 가 정산 미연결 건수를 부제로 고지한다(조용한 누락 금지)', /미연결 \$\{unlinked\}건/.test(src));
-  ok('확인 필요 = 잔액(큰 순) → 계산서 미발행 → 미확인 코멘트, 최대 5건',
-    /\.filter\(x=>x\.rest>0\)\.sort\(\(a,b\)=>b\.rest-a\.rest\)/.test(src)
+  ok('확인 필요 = 입금기한 빠른 순(기한 없으면 잔액 큰 순) → 계산서 미발행 → 미확인 코멘트, 최대 5건',
+    /\.filter\(x=>x\.rest>0\)\s*\.sort\(/.test(src)
+    && src.includes(".sort((a,b)=>((a.due&&a.due.date)||'9')<((b.due&&b.due.date)||'9')?-1:(((a.due&&a.due.date)||'9')>((b.due&&b.due.date)||'9')?1:b.rest-a.rest))")
     && /invoiceStatus!=='issued'/.test(src) && /_wUnseen\(i\); if\(!n\) return;/.test(src)
     && /todos\.slice\(0,5\)/.test(src));
+  {
+    // 입금기한(결정 548) — 「확인 필요」 입금 줄을 실제로 만들어 순서를 본다
+    const vm = require('vm');
+    const fn = (n) => { const i = src.indexOf('function ' + n + '('); let d = 0, j = src.indexOf('{', i);
+      for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}') { d--; if (!d) return src.slice(i, k + 1); } } };
+    const from = src.indexOf('contracts.map(it=>({it,...(_awSetl(it))}))');
+    const block = src.slice(from, src.indexOf('contracts.filter(it=>{ const {s}=_awSetl(it);', from));
+    const box = { STATE: { advWork: {} }, _awTabIdx: () => 0, _awMoney: (n) => String(n) };
+    vm.createContext(box);
+    vm.runInContext(['_awSetlOn', '_awSetl', '_dueView', '_awMD'].map(fn).join('\n'), box);
+    const lines = (list) => { box.contracts = list.map(([tabName, total, extra]) => ({ tabName, settlement: { totalCost: total, paidAmount: 0, ...extra } }));
+      return vm.runInContext(`{ const todos=[];\n${block}\n todos; }`, box); };
+    const plain = lines([['작은', 100], ['큰', 300], ['중간', 200]]);
+    ok('기한이 하나도 없으면 종전과 같은 순서(남은 금액 큰 순) · 날짜 문구 없음',
+      plain.map(x => x.t.split(' — ')[0]).join() === '큰,중간,작은' && plain.every(x => x.s.startsWith('총비용 ')));
+    const dated = lines([['큰', 300], ['늦은', 500, { dueDate: '2027-01-29', dueState: 'ok' }], ['빠른', 100, { dueDate: '2027-01-15', dueState: 'soon' }]]);
+    ok('기한이 있으면 빠른 순이 먼저, 「1월 15일(금)까지」를 앞에 적는다',
+      dated.map(x => x.t.split(' — ')[0]).join() === '빠른,늦은,큰' && dated[0].s.startsWith('1월 15일(금)까지 · 총비용 '));
+  }
   ok('확인 필요가 비면 안내 문구(빈 패널 금지)', src.includes('확인할 항목이 없습니다'));
   ok('★ 대시보드 클래스는 ad* 접두 — 기존 .gauge/.dgrid/.kpi 와 충돌 금지',
     /\.adkpis\{/.test(css) && /\.adgrid\{/.test(css) && /\.adgauge\{/.test(css)
