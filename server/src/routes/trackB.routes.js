@@ -4899,6 +4899,42 @@ router.post('/payment/result-archive/import', authMiddleware, adminOrMasterMiddl
   }
 });
 
+// ── 중복입금 회수 요청(결정 550) — 관리자·마스터만. 입금·지급 표는 읽기만 하고 payment_refund_requests 만 쓴다. ──
+const paymentRefundSvc = require('../services/paymentRefund.service');
+function _refundErr(err, res, next) {
+  if (err && err.code === '42P01') {
+    return res.status(503).json({ ok: false, code: 'not_ready', error: '중복입금 회수 저장소가 아직 준비되지 않았습니다(마이그레이션 263 적용 후 다시 시도하세요).' });
+  }
+  if (err instanceof paymentRefundSvc.RefundError) {
+    return res.status(err.status).json({ ok: false, code: err.code, error: err.message });
+  }
+  return _resultErr(err, res, next);
+}
+const _refund = run => async (req, res, next) => {
+  try { res.set('Cache-Control', 'no-store').json({ ok: true, ...(await run(req)) }); }
+  catch (err) { _refundErr(err, res, next); }
+};
+const _refundAdmin = [authMiddleware, adminOrMasterMiddleware];
+// 고정 경로(lookup)를 :id 보다 먼저 둔다.
+router.get('/payment/refund/lookup', _refundAdmin, _refund(req => paymentRefundSvc.lookupTransfers({
+  participantId: req.query.participantId, sheetId: req.query.sheetId, tabName: req.query.tabName, rowIndex: req.query.rowIndex })));
+router.get('/payment/refund', _refundAdmin, _refund(req => paymentRefundSvc.list({ status: req.query.status, limit: req.query.limit })));
+router.post('/payment/refund', _refundAdmin, _refund(req => {
+  const b = req.body || {};
+  return paymentRefundSvc.createRequest({ participantId: b.participantId, firstKey: b.firstKey, secondKey: b.secondKey,
+    manual: b.manual, recipientConfirmed: b.recipientConfirmed, by: _by(req) });
+}));
+router.get('/payment/refund/:id', _refundAdmin, _refund(req => paymentRefundSvc.getRequest(req.params.id)));
+router.post('/payment/refund/:id/sent', _refundAdmin, _refund(req => paymentRefundSvc.markSent({ id: req.params.id, by: _by(req) })));
+router.post('/payment/refund/:id/returned', _refundAdmin, _refund(req => paymentRefundSvc.markReturned({ id: req.params.id, bankKey: (req.body || {}).bankKey, by: _by(req) })));
+router.post('/payment/refund/:id/cancel', _refundAdmin, _refund(req => paymentRefundSvc.cancel({ id: req.params.id, reason: (req.body || {}).reason, by: _by(req) })));
+router.post('/payment/refund/:id/reopen', _refundAdmin, _refund(req => paymentRefundSvc.reopen({ id: req.params.id })));
+router.get('/payment/refund-account', _refundAdmin, _refund(async () => ({ account: await paymentRefundSvc.getCompanyAccount() })));
+router.post('/payment/refund-account', _refundAdmin, _refund(req => {
+  const b = req.body || {};
+  return paymentRefundSvc.saveCompanyAccount({ bank: b.bank, account: b.account, holder: b.holder, confirm: b.confirm });
+}));
+
 // ── 통장 자동 대조(결정 293 · 하나은행 결정 303) — 케이뱅크·하나은행 거래내역으로 회차를 확정한다. 기록은 결과 파일 반영과 같은 경로. ──
 const paymentBankSvc = require('../services/paymentBank.service');
 function _bankErr(err, res, next) {
