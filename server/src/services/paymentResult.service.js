@@ -537,7 +537,10 @@ async function getLatestResultPreview(batchId) {
   // 결정 317 — 「리뷰웹 밖 작업」으로 표시한 줄도 미확인에서 뺀다(같은 파일 내용 기준)
   for (const seq of await paymentExternalWork.markedSeqsForUpload(row.id, _db())) reviewedSeqs.add(seq);
   // 결정 550 — 중복입금 회수를 요청한 이체도 뺀다(취소하면 다시 보인다)
-  for (const seq of await _refundRequestedSeqs(row.id, row.file_blob, preview.unmatchedResults, _db())) reviewedSeqs.add(seq);
+  // 조회 화면이라 실패하면 「빼지 않음」으로 넘긴다(대조·승인 경로의 같은 호출은 실패를 그대로 낸다).
+  try {
+    for (const seq of await _refundRequestedSeqs(row.id, row.file_blob, preview.unmatchedResults, _db())) reviewedSeqs.add(seq);
+  } catch (e) { logger.warn(`[paymentResult] 회수 요청 이체 조회 실패 — 미확인 목록에서 빼지 않음: ${e.message}`); }
   adminPreview = { ...adminPreview,
     unmatchedResults: (adminPreview.unmatchedResults || []).filter(x => !reviewedSeqs.has(Number(x && x.seq))),
   };
@@ -1476,9 +1479,16 @@ async function applyResultFile({ batchId, fileName, base64, uploadId, by, notify
     recordUpload: fileUpload,
   });
 
+  // 결정 550 — 회수 요청 중인 이체가 다른 줄의 정상 입금이 됐으면 알려 준다(반영은 막지 않는다 · 이미 커밋된 뒤라 실패해도 응답은 낸다).
+  let refundRequested = [];
+  try {
+    refundRequested = await require('../utils/paymentRefundHidden').refundRequestedPaid(batchId, success.map(p => p.result.seq), _db());
+  } catch (e) { logger.warn(`[paymentResult] 회수 요청 이체 확인 실패: ${e.message}`); }
+
   return {
     ok: true,
     uploadId: uploadId || null,
+    refundRequestedPaid: refundRequested,
     notified,
     notifyTargets,
     applied: paidItems.length + (directPaid || 0),   // 결정 455 — 직접 추가 줄 성공도 반영 건수에 센다(입금칸 기록 대상은 아님)

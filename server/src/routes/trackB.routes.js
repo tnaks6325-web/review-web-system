@@ -4906,7 +4906,8 @@ function _refundErr(err, res, next) {
     return res.status(503).json({ ok: false, code: 'not_ready', error: '중복입금 회수 저장소가 아직 준비되지 않았습니다(마이그레이션 263 적용 후 다시 시도하세요).' });
   }
   if (err instanceof paymentRefundSvc.RefundError) {
-    return res.status(err.status).json({ ok: false, code: err.code, error: err.message, ...(err.requestId ? { requestId: err.requestId } : {}) });
+    return res.status(err.status).json({ ok: false, code: err.code, error: err.message, ...(err.requestId ? { requestId: err.requestId } : {}),
+      ...(err.confirmReason ? { confirmReason: err.confirmReason, confirmText: err.confirmText } : {}) });
   }
   return _resultErr(err, res, next);
 }

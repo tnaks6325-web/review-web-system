@@ -24,13 +24,15 @@ const pool = require('../db/pool');
 const { loadSheetAoa } = require('../utils/spreadsheetLoad');
 const { parseResultAoa, digitsOnly } = require('../utils/paymentResultParse');
 const { normalizeMemo } = require('../utils/bankCodes');
+const paymentProof = require('./paymentProof.service');
+const refundFacts = require('../utils/paymentRefundHidden');
 
 const KST_MS = 9 * 3600 * 1000;
 const DAY_MS = 24 * 3600 * 1000;
 const SAME_TRANSFER_MS = 2 * 60 * 1000;     // 같은 금액이 이 안이면 같은 이체로 본다(둘 다 결과 파일 줄일 때는 줄 키로 가린다)
 const MANUAL_MAX_AGE_MS = 90 * DAY_MS;
 const FILE_CACHE_MAX = 200;
-const RETURN_HINT_MAX = 3;
+const RETURN_ROWS_MAX = 20;
 const STATUSES = ['ready', 'sent', 'returned', 'cancelled'];
 const LIVE_WAITING = ['ready', 'sent'];
 const FINISHED = ['returned', 'cancelled'];
@@ -240,14 +242,14 @@ async function _fileTransfers(files, accounts) {
 
 /* ── 다른 기록이 말하는 이체의 주인 ─────────────────────────── */
 /** 미확인 승인·수동 대조(→ 작업 줄)와 리뷰웹 밖 작업 표시(→ 작업명). 모두 「지문:줄」로 잇는다. 읽기만. */
-async function _ownerRecords() {
-  const { rows: reviews } = await pool.query(
+async function _ownerRecords(db = pool) {
+  const { rows: reviews } = await db.query(
     `SELECT ${SHA_SQL} AS sha, r.result_seq AS seq, r.sheet_id AS "sheetId", r.tab_name AS "tabName",
             r.participant_row_index AS "rowIndex", ${LABEL_SQL('r.tab_name')} AS label
        FROM unconfirmed_transfer_reviews r
        JOIN payment_result_uploads u ON u.id = r.upload_id
        LEFT JOIN tab_configs tc ON tc.sheet_id = r.sheet_id AND tc.tab_name = r.tab_name`);
-  const { rows: matched } = await pool.query(
+  const { rows: matched } = await db.query(
     `SELECT ${SHA_SQL} AS sha, m.result_seq AS seq, i.id AS "itemId", i.sheet_id AS "sheetId", i.tab_name AS "tabName",
             i.row_index AS "rowIndex", ${LABEL_SQL('i.tab_name')} AS label
        FROM (SELECT upload_id, result_seq, batch_item_id FROM payment_account_mismatch_reconciliations
@@ -256,7 +258,7 @@ async function _ownerRecords() {
        JOIN payment_result_uploads u ON u.id = m.upload_id
        JOIN payment_batch_items i ON i.id = m.batch_item_id
        LEFT JOIN tab_configs tc ON tc.sheet_id = i.sheet_id AND tc.tab_name = i.tab_name`);
-  const { rows: external } = await pool.query(`SELECT file_sha256 AS sha, result_seq AS seq, work_name AS "workName" FROM external_work_transfers`);
+  const { rows: external } = await db.query(`SELECT file_sha256 AS sha, result_seq AS seq, work_name AS "workName" FROM external_work_transfers`);
   const ref = r => `${String(r.sha).toLowerCase()}:${Number(r.seq)}`;
   return {
     rows: new Map([...reviews, ...matched].map(r => [ref(r), r])),
@@ -286,9 +288,13 @@ const ITEM_SELECT = `
     FROM payment_batch_items i
     LEFT JOIN tab_configs tc ON tc.sheet_id = i.sheet_id AND tc.tab_name = i.tab_name`;
 
+/** 승인·대조 기록이 어느 줄인지 말해 주는가(수동 대조는 항목이 곧 주인이다). */
+const _namesRow = record => !!record.itemId || record.rowIndex != null;
+
 /**
  * 파일 이체와 그 주인을 **하나씩** 짝짓는다.
  *  ⓪ 승인·수동 대조 기록: 그 파일 줄의 주인이 정해져 있다. 「리뷰웹 밖 작업」 표시는 잠그지 않고 적어만 둔다.
+ *     승인 기록에 줄 번호가 비어 있으면 주인을 알 수 없다 — 잠그지 않고 직원 확인(owner_unknown).
  *  ① 지급됨 항목: 같은 계좌·금액, 2분 이내(통장으로 확정한 항목은 시각이 통장 시각이라 같은 날까지). 통장 표시가 같은 것 → 가까운 것 → 이 줄 우선.
  *  ② 남은 이체: 그 파일의 대량이체에 담긴 **다른 줄의 대기 항목**(잠금) → **다른 줄의 실패·취소 항목**(직원 확인).
  *     통장 표시가 이 줄 것인데 항목 표시는 다른 것이면 그 항목의 돈이 아니다.
@@ -298,12 +304,12 @@ async function _claimTransfers(p, accounts, transfers, records, rowMemos) {
   const usedItems = new Set();
   for (const t of transfers) {
     t.memoKey = _memoKey(t.memo);
-    const record = [...t.refs].map(r => records.rows.get(r)).find(Boolean);
+    const known = [...t.refs].map(r => records.rows.get(r)).filter(Boolean);
+    const record = known.find(_namesRow);
     if (record) {
       t.claim = record;
-      t.decided = true;
       if (record.itemId) usedItems.add(String(record.itemId));
-    }
+    } else if (known.length) t.unknownOwner = known[0];
     const marked = [...t.refs].map(r => records.external.get(r)).find(x => x != null);
     if (marked != null && !record) t.markedAs = marked;
   }
@@ -367,9 +373,11 @@ function _fileCandidate(t, p, primary, rowMemos) {
   const locked = t.claim && !_isRow(t.claim, p) ? t.claim : null;
   const own = !!t.claim && !locked;
   const memoDiffers = rowMemos.size > 0 && !rowMemos.has(t.memoKey);
+  const unknown = !locked ? t.unknownOwner || null : null;
   let confirmReason = null;
   if (!locked) {
-    if (!own && t.markedAs != null) confirmReason = 'external';
+    if (unknown) confirmReason = 'owner_unknown';
+    else if (!own && t.markedAs != null) confirmReason = 'external';
     else if (!own && t.otherFailed) confirmReason = 'other_failed';
     else if (t.acct !== primary) confirmReason = 'account_differs';
     else if (!own && memoDiffers) confirmReason = 'memo';
@@ -378,9 +386,38 @@ function _fileCandidate(t, p, primary, rowMemos) {
     key: t.key, keys: [...t.refs].map(r => `file:${r}`), at: t.at, amount: t.amount, source: 'file', account: 'match', acct: t.acct, memo: t.memo,
     usedBy: locked ? locked.label : null, usedRow: locked, markedAs: !locked && !own && t.markedAs != null ? t.markedAs : null,
     confirmReason, otherRow: !locked && !own ? t.otherFailed || null : null,
+    own, unclaimed: !t.claim, unknownLabel: unknown ? unknown.label : null,
     /* 이 줄의 금액을 넓혀도 되는 이체인가 — 다른 작업 몫일 수 있는 것은 금액을 늘리지 않는다. */
-    widens: !locked && (own || (!t.otherFailed && (t.markedAs != null ? rowMemos.has(t.memoKey) : !memoDiffers))),
+    widens: !locked && (own || (!unknown && !t.otherFailed && (t.markedAs != null ? rowMemos.has(t.memoKey) : !memoDiffers))),
   };
+}
+
+/**
+ * 회차·계좌가 달라도: 같은 작업의 **다른 줄** 가운데 지급·대기 항목 없이 같은 금액의 실패만 남은 줄이 있으면,
+ * 주인이 정해지지 않은 파일 이체는 그 줄에 다시 보낸 돈일 수 있다(sibling_failed · 직원 확인).
+ * ★ 삭제·비활성 줄은 보지 않는다.
+ */
+async function _markSiblingFailed(p, candidates) {
+  const loose = candidates.filter(c => c.unclaimed);
+  if (!loose.length) return;
+  const { rows } = await pool.query(
+    `SELECT DISTINCT i.row_index AS "rowIndex", i.amount, ${NAME_SQL} AS name
+       FROM payment_batch_items i
+       JOIN campaign_participants cp ON cp.sheet_id = i.sheet_id AND cp.tab_name = i.tab_name AND cp.seq = i.row_index
+        AND cp.deleted_at IS NULL AND cp.active = TRUE
+      WHERE i.sheet_id = $1 AND i.tab_name = $2 AND i.row_index <> $3 AND i.status = 'failed' AND i.amount = ANY($4::int[])
+        AND NOT EXISTS (SELECT 1 FROM payment_batch_items o
+                         WHERE o.sheet_id = i.sheet_id AND o.tab_name = i.tab_name AND o.row_index = i.row_index
+                           AND o.status IN ('paid','pending'))
+      ORDER BY i.row_index`, [p.sheetId, p.tabName, p.rowIndex, [...new Set(loose.map(c => c.amount))]]);
+  for (const c of loose) {
+    const found = rows.filter(r => Number(r.amount) === c.amount);
+    if (!found.length) continue;
+    // 이름이 같은 줄 먼저.
+    c.siblings = found.sort((a, b) => (a.name === p.name ? 0 : 1) - (b.name === p.name ? 0 : 1) || a.rowIndex - b.rowIndex)
+      .map(r => ({ sheetId: p.sheetId, tabName: p.tabName, rowIndex: r.rowIndex }));
+    if ([null, 'account_differs', 'memo'].includes(c.confirmReason)) c.confirmReason = 'sibling_failed';
+  }
 }
 
 async function _find(who) {
@@ -428,17 +465,19 @@ async function _find(who) {
     }
   }
   shown.sort((a, b) => a.at - b.at || a.key.localeCompare(b.key));
+  await _markSiblingFailed(p, shown);
 
   const info = (mainAccount && accounts.get(mainAccount)) || { bankName: '', memo: '' };
   const rowNo = await _rowNumbers([p, ...shown.flatMap(c => [c.usedRow, c.otherRow]).filter(Boolean)]);
   for (const c of shown) {
     c.usedByRowNo = c.usedRow ? rowNo(c.usedRow.sheetId, c.usedRow.tabName, c.usedRow.rowIndex) : null;
     c.otherRowNo = c.otherRow ? rowNo(c.otherRow.sheetId, c.otherRow.tabName, c.otherRow.rowIndex) : null;
+    for (const s of c.siblings || []) s.rowNo = rowNo(s.sheetId, s.tabName, s.rowIndex);
   }
   const person = { participantId: p.id, name: p.name, workLabel: p.workLabel, rowNo: rowNo(p.sheetId, p.tabName, p.rowIndex),
     bankName: info.bankName, accountTail: mainAccount.slice(-4), transferMemo: info.memo };
   await _markRequested(p, person, shown);
-  return { p, person, accounts, candidates: shown, hiddenCount, unreadable };   // 만들기도 화면에 낸 후보로만 판단한다
+  return { p, person, accounts, candidates: shown, lineAmounts: [...lineAmounts], hiddenCount, unreadable };   // 만들기도 화면에 낸 후보로만 판단한다
 }
 
 /**
@@ -478,6 +517,8 @@ function _confirmText(c) {
     case 'recipient': return '받는 분이 기록에 없는 이체입니다. 은행 앱에서 받는 분을 확인해 주세요.';
     case 'external': return `「리뷰웹 밖 작업」으로 표시한 이체입니다(${c.markedAs}). 이 줄의 입금이 맞는지 확인해 주세요.`;
     case 'other_failed': return `다른 작업(${c.otherRow.label}${c.otherRowNo == null ? '' : ` ${c.otherRowNo}번`})에서 실패·취소로 남은 항목과 같은 이체입니다. 이 줄의 입금이 맞는지 확인해 주세요.`;
+    case 'owner_unknown': return `다른 작업(${c.unknownLabel})의 처리 기록에 줄 번호가 없는 이체입니다. 이 줄의 입금이 맞는지 확인해 주세요.`;
+    case 'sibling_failed': return `같은 작업에 같은 금액이 실패로만 남은 줄이 있습니다(${_siblingWhere(c.siblings)}). 그 줄에 다시 보낸 돈이 아닌지 확인해 주세요.`;
     case 'account_differs': return `받은 계좌가 이 줄의 다른 입금과 다릅니다(끝자리 ${String(c.acct || '').slice(-4)}). 같은 분 계좌인지 확인해 주세요.`;
     case 'memo': return `통장에 찍힌 이름이 이 줄과 다릅니다(${c.memo || '없음'}). 다른 작업의 돈이 아닌지 확인해 주세요.`;
     case 'no_file': return '결과 파일에서 짝을 찾지 못한 지급 기록입니다. 실제로 나간 이체인지 은행 앱에서 확인해 주세요.';
@@ -485,6 +526,43 @@ function _confirmText(c) {
   }
 }
 const _needsConfirm = c => _selectable(c) && !!c.confirmReason;
+
+/** 화면 번호를 최대 3개, 나머지는 「외 N줄」. 번호를 모르면 지어내지 않고 줄 수만. */
+function _siblingWhere(siblings) {
+  const known = siblings.map(s => s.rowNo).filter(no => no != null).slice(0, 3);
+  if (!known.length) return `${siblings.length}줄`;
+  const list = known.map(no => `${no}번`).join(', ');
+  return siblings.length > known.length ? `${list} 외 ${siblings.length - known.length}줄` : `${list} 줄`;
+}
+
+/**
+ * 두 이체를 **함께** 봐야 아는 이유. lookup 의 추천과 만들기가 같이 쓴다(단일 판정).
+ *  · maybe_bounced: 두 이체 사이에 같은 금액이 회사 통장에 들어왔다 — 처음 것이 되돌아와 다시 보낸 것일 수 있다.
+ *  · memo_pair: 두 이체의 통장 표시가 서로 다르다. 한쪽 표시를 모르면(통장·직접 적기) 따지지 않는다(이미 recipient).
+ * @param returns _returnRows 모양(그 금액의 입금)
+ */
+function _pairConcerns(first, second, returns) {
+  const out = [];
+  const back = returns.find(r => r.amount === second.amount && Date.parse(r.at) > first.at && Date.parse(r.at) < second.at);
+  if (back) {
+    out.push({ confirmReason: 'maybe_bounced',
+      confirmText: `두 이체 사이(${_whenKo(back.at)})에 같은 금액이 회사 통장에 들어온 기록이 있습니다. 처음 이체가 되돌아와 다시 보낸 것이 아닌지 확인해 주세요.` });
+  }
+  const a = _memoKey(first.memo), b = _memoKey(second.memo);
+  if (a && b && a !== b) {
+    out.push({ confirmReason: 'memo_pair',
+      confirmText: `두 이체의 통장에 찍힌 이름이 서로 다릅니다(${first.memo} / ${second.memo}). 다른 작업의 돈이 아닌지 확인해 주세요.` });
+  }
+  return out;
+}
+
+/** 통장 입금 기록이 시작된 시각 — 은행이 여럿이면 늦게 시작한 쪽(그 전에는 「돌려받은 기록 없음」이 뜻이 없다). */
+async function _bankInFrom() {
+  const { rows: [row] } = await pool.query(
+    `SELECT MAX(t.first_at) AS at FROM (SELECT MIN(traded_at) AS first_at FROM payment_bank_rows
+                                         WHERE kind IN ('other_in','refund_in') GROUP BY bank) t`);
+  return _iso(row && row.at);
+}
 
 const _outCandidate = accounts => c => ({
   key: c.key, at: _iso(c.at), amount: c.amount, source: c.source, account: c.account,
@@ -508,11 +586,17 @@ async function lookupTransfers(who = {}) {
   const transfers = found.candidates.map(_outCandidate(found.accounts));
   // 기록으로 확실한(확인이 필요 없는) 이체가 같은 금액으로 정확히 둘일 때만 골라 준다. 받는 분을 모르는 이체는 골라 주지 않는다.
   const clean = transfers.filter(t => t.selectable && !t.needsConfirm && t.account === 'match');
-  const suggested = clean.length === 2 && clean[0].amount === clean[1].amount ? { firstKey: clean[0].key, secondKey: clean[1].key } : null;
-  // 이미 돌려받았을 수 있는 입금 — 만들기 전에 보여 준다.
-  const returnHints = suggested ? await _returnRows(clean[1].amount, clean[1].at, RETURN_HINT_MAX) : [];
-  return { person: found.person, transfers, suggested, returnHints, hiddenCount: found.hiddenCount, unreadableFiles: found.unreadable,
-    bankSyncedAt: _iso(sync[0] && sync[0].at), existing: await _shapeAll(existing, company) };
+  let suggested = null;
+  if (clean.length === 2 && clean[0].amount === clean[1].amount) {
+    const [first, second] = clean.map(t => found.candidates.find(c => c.key === t.key));
+    const between = await _returnRows([second.amount], first.at, { before: second.at, limit: 1 });
+    if (!_pairConcerns(first, second, between).length) suggested = { firstKey: first.key, secondKey: second.key };
+  }
+  // 이미 돌려받았을 수 있는 입금 — 화면이 고른 금액·처음 이체 시각으로 거른다.
+  const returnRows = found.candidates.length
+    ? await _returnRows(found.lineAmounts, found.candidates[0].at, { limit: RETURN_ROWS_MAX }) : [];
+  return { person: found.person, transfers, suggested, returnRows, bankInFrom: await _bankInFrom(), hiddenCount: found.hiddenCount,
+    unreadableFiles: found.unreadable, bankSyncedAt: _iso(sync[0] && sync[0].at), existing: await _shapeAll(existing, company) };
 }
 
 /* ── 만들기 ────────────────────────────────────────────────── */
@@ -526,6 +610,17 @@ function _manualAt(value) {
 
 function _refuseUnusable(c) {
   if (!_selectable(c)) fail('transfer_in_use', _reason(c), 409);
+}
+
+/** 찾은 뒤 저장 전에 그 파일 줄의 승인·수동 대조·밖 작업 기록이 생겼는지 지문 잠금 안에서 다시 본다. */
+async function _refuseClaimedSince(client, p, second, refs) {
+  const now = await _ownerRecords(client);
+  const known = refs.map(r => now.rows.get(r)).filter(Boolean);
+  const record = known.find(_namesRow);
+  if (record && !_isRow(record, p)) fail('transfer_in_use', `다른 지급에 나간 이체입니다(${record.label})`, 409);
+  const unseen = !record && known.length && second.unknownLabel == null;                    // 줄 번호 없는 새 승인
+  const marked = !record && !second.own && second.markedAs == null && refs.some(r => now.external.get(r) != null);
+  if (unseen || marked) fail('transfer_in_use', '그 사이에 이 이체의 처리 기록이 생겼습니다. 다시 불러와 주세요.', 409);
 }
 
 async function createRequest({ participantId, firstKey, secondKey, manual, recipientConfirmed, by } = {}) {
@@ -564,8 +659,8 @@ async function createRequest({ participantId, firstKey, secondKey, manual, recip
     if (at < Date.now() - MANUAL_MAX_AGE_MS) fail('manual_too_old', '90일이 지난 이체는 직접 적을 수 없습니다.');
     if (at <= first.at) fail('manual_before_first', '중복 입금이 처음 입금보다 나중이어야 합니다.');
     if (amount !== first.amount) fail('manual_amount_mismatch', '금액이 처음 입금과 같아야 합니다.');
-    // 목록에 있는 이체를 직접 적기로 우회하지 못하게 한다.
-    const listed = found.candidates.find(c => c.amount === amount && Math.abs(c.at - at) <= SAME_TRANSFER_MS);
+    // 목록에 있는 이체를 직접 적기로 우회하지 못하게 한다(고른 처음 이체 자신은 「중복」이 아니라 뺀다).
+    const listed = found.candidates.find(c => c !== first && c.amount === amount && Math.abs(c.at - at) <= SAME_TRANSFER_MS);
     if (listed) {
       if (listed.inRequest) _already(listed.requestId);
       _refuseUnusable(listed);
@@ -574,12 +669,19 @@ async function createRequest({ participantId, firstKey, secondKey, manual, recip
     second = { key: `manual:${found.p.id}:${manual.at}:${amount}`, at, amount, account: 'unknown', acct: null, confirmReason: 'recipient' };
   }
 
-  const accountDiffers = !!second.acct && second.acct !== first.acct;
-  const unsure = [second, first].find(c => c.confirmReason);
-  const byStaff = !!unsure || accountDiffers;
+  // 쌍의 이유를 먼저(화면이 놓치기 쉽다), 그다음 중복 입금·처음 입금 하나씩의 이유.
+  const between = await _returnRows([second.amount], first.at, { before: second.at, limit: 1 });
+  const reasons = [..._pairConcerns(first, second, between),
+    ...[second, first].filter(c => c.confirmReason).map(c => ({ confirmReason: c.confirmReason, confirmText: _confirmText(c) }))];
+  if (second.acct && second.acct !== first.acct && !reasons.some(r => r.confirmReason === 'account_differs')) {
+    reasons.push({ confirmReason: 'account_differs', confirmText: _confirmText({ confirmReason: 'account_differs', acct: second.acct }) });
+  }
+  const byStaff = reasons.length > 0;
   if (byStaff && recipientConfirmed !== true) {
-    const why = unsure ? _confirmText(unsure) : _confirmText({ confirmReason: 'account_differs', acct: second.acct });
-    fail('recipient_unconfirmed', `${why} 확인했으면 체크해 주세요.`, 409);
+    const why = [...new Set(reasons.map(r => r.confirmText))].join(' ');
+    const e = new RefundError('recipient_unconfirmed', `${why} 확인했으면 체크해 주세요.`, 409);
+    Object.assign(e, { confirmReason: reasons[0].confirmReason, confirmText: why });
+    throw e;
   }
 
   const { p, person, accounts } = found;
@@ -593,9 +695,14 @@ async function createRequest({ participantId, firstKey, secondKey, manual, recip
   let row;
   try {
     await client.query('BEGIN');
-    // 잠금 순서는 늘 참여자 → 계좌·금액(서로 기다려 멈추지 않게).
+    /* 잠금 순서는 늘 결과 파일 지문 → 참여자 → 계좌·금액(서로 기다려 멈추지 않게).
+       지문 잠금은 승인·결과 반영·밖 작업 표시와 같은 것이다. 그쪽은 지문 하나를 잡고 회차 행을 잠그며,
+       우리는 회차 행을 잠그지 않고 payment_refund:* 열쇠는 여기만 쓴다 — 서로 물고 기다릴 고리가 없다. */
+    const fileRefs = second.source === 'file' ? second.keys.map(k => k.slice('file:'.length)) : [];
+    for (const sha of [...new Set(fileRefs.map(ref => ref.split(':')[0]))].sort()) await paymentProof.lockFileProof(client, sha);
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`payment_refund:p:${p.id}`]);
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`payment_refund:t:${tail}:${second.amount}`]);
+    if (fileRefs.length) await _refuseClaimedSince(client, p, second, fileRefs);
     // 같은 이체가 파일 키·통장 키·직접 적기처럼 다른 모양으로 다시 들어오는 것을 막는다(파일 줄끼리는 키로만).
     const { rows: dup } = await client.query(
       `SELECT id, participant_id AS "participantId" FROM payment_refund_requests
@@ -687,9 +794,9 @@ const _pairOf = row => ({
     bankName: row.second_account_tail ? row.bank_name || '' : '' },
 });
 
-function _shape(row, company, rowNo) {
+function _shape(row, company, rowNo, conflict) {
   const request = {
-    id: row.id, status: row.status, name: row.reviewer_name || '', workLabel: row.work_label || '', rowNo,
+    id: row.id, status: row.status, name: row.reviewer_name || '', workLabel: row.work_label || '', rowNo, conflict,
     bankName: row.bank_name || '', accountTail: row.account_tail || '', transferMemo: row.transfer_memo || '',
     ..._pairOf(row),
     amount: row.amount,
@@ -705,9 +812,11 @@ function _shape(row, company, rowNo) {
   return request;
 }
 
-async function _shapeAll(rows, company) {
-  const rowNo = await _rowNumbers(rows.map(r => ({ sheetId: r.sheet_id, tabName: r.tab_name })));
-  return rows.map(r => _shape(r, company, rowNo(r.sheet_id, r.tab_name, r.row_index)));
+/** conflict = 그 「중복 입금」이 지금 다른 줄의 지급 근거(조회할 때마다 계산 · 저장하지 않는다). */
+async function _shapeAll(rows, company, { numbers = true } = {}) {
+  const rowNo = numbers ? await _rowNumbers(rows.map(r => ({ sheetId: r.sheet_id, tabName: r.tab_name }))) : () => null;
+  const conflicts = await refundFacts.conflictRequestIds(rows.map(r => r.id), pool);
+  return rows.map(r => _shape(r, company, rowNo(r.sheet_id, r.tab_name, r.row_index), conflicts.has(r.id)));
 }
 const _shapeOne = async (row, company) => (await _shapeAll([row], company))[0];
 
@@ -763,19 +872,20 @@ const reopen = ({ id, by } = {}) => _move(id, ['returned'],
   `status = 'sent', returned_by = NULL, returned_at = NULL, returned_bank_key = NULL, reopened_by = $3, reopened_at = NOW()`, [by || '']);
 
 /* ── 조회 ──────────────────────────────────────────────────── */
-/** 그 금액이 중복 입금 뒤에 들어온 통장 입금(다른 요청의 반환으로 이미 쓴 것 제외) — 최신부터. */
-async function _returnRows(amount, after, limit) {
+/** 그 금액들이 after 뒤(before 앞)에 들어온 통장 입금(다른 요청의 반환으로 이미 쓴 것 제외) — 최신부터. */
+async function _returnRows(amounts, after, { before = null, limit }) {
   const { rows } = await pool.query(
     `SELECT b.bank, b.tid, b.traded_at AS at, b.amount FROM payment_bank_rows b
-      WHERE b.kind IN ('other_in','refund_in') AND b.amount = $1 AND b.traded_at > $2
+      WHERE b.kind IN ('other_in','refund_in') AND b.amount = ANY($1::int[]) AND b.traded_at > $2
+        AND ($3::timestamptz IS NULL OR b.traded_at < $3::timestamptz)
         AND NOT EXISTS (SELECT 1 FROM payment_refund_requests r WHERE r.returned_bank_key = 'bank:' || b.bank || ':' || b.tid)
-      ORDER BY b.traded_at DESC, b.tid LIMIT $3`, [amount, _iso(after), limit]);
+      ORDER BY b.traded_at DESC, b.tid LIMIT $4`, [amounts, _iso(after), _iso(before), limit]);
   return rows.map(r => ({ key: `bank:${r.bank}:${r.tid}`, at: _iso(r.at), amount: Number(r.amount), bank: r.bank }));
 }
 
 async function getRequest(id) {
   const row = await _load(id);
-  const returnCandidates = LIVE_WAITING.includes(row.status) ? await _returnRows(row.amount, row.second_paid_at, 10) : [];
+  const returnCandidates = LIVE_WAITING.includes(row.status) ? await _returnRows([row.amount], row.second_paid_at, { limit: 10 }) : [];
   return { request: await _shapeOne(row, await getCompanyAccount()), returnCandidates };
 }
 
@@ -793,7 +903,8 @@ async function list({ status, limit } = {}) {
     `SELECT COUNT(*)::int AS count, COALESCE(SUM(amount), 0)::bigint AS amount
        FROM payment_refund_requests WHERE status = ANY($1::text[])`, [LIVE_WAITING]);
   const company = await getCompanyAccount();
-  return { items: await _shapeAll([...waiting, ...done], company), summary: { waitingCount: Number(sum.count), waitingAmount: Number(sum.amount) } };
+  // 목록은 줄 번호를 계산하지 않는다(작업마다 작업표를 다시 읽어야 한다). 한 건 조회·이체 찾기에서는 낸다.
+  return { items: await _shapeAll([...waiting, ...done], company, { numbers: false }), summary: { waitingCount: Number(sum.count), waitingAmount: Number(sum.amount) } };
 }
 
 /* ── 회사 계좌 ─────────────────────────────────────────────── */
@@ -855,6 +966,8 @@ async function publicView(token) {
   if (!row) return null;
   if (row.status === 'cancelled') return { state: 'closed' };
   const state = row.status === 'returned' ? 'returned' : 'open';
+  // 그 이체가 다른 줄의 정상 지급이 됐으면 돈을 보내게 두지 않는다(조회가 실패하면 오류 — 계좌를 내지 않는다).
+  if (state === 'open' && (await refundFacts.conflictRequestIds([row.id], pool)).has(row.id)) return { state: 'closed' };
   const out = {
     state, name: row.reviewer_name || '', workLabel: row.work_label || '', bankName: row.bank_name || '',
     accountTail: row.account_tail || '', transferMemo: row.transfer_memo || '',
