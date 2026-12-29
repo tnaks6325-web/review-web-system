@@ -2291,9 +2291,21 @@ router.post('/order', async (req, res, next) => {
        응답을 기다리게 하지 않는다 · 실패해도 접수는 유효(recordPriceReport 는 예외를 던지지 않고 주문당 한 번만 센다). */
     if (captureFlags.some(f => f.code === 'price_over' || f.code === 'price_diff')) {
       const _osid = ledger.orderSubmissionId, _p8 = (holdCtx && holdCtx.phone8) || _idPhone8 || '';
+      // 결정 549 — 그때 결제금액도 남긴다(같은 금액을 낸 사람끼리 세기 위해)
+      const _pf = captureFlags.find(f => f.code === 'price_over' || f.code === 'price_diff');
       setImmediate(() => {
-        require('../services/campaignPriceReport.service').recordPriceReport({ orderSubmissionId: _osid, phone8: _p8 })
+        require('../services/campaignPriceReport.service').recordPriceReport({ orderSubmissionId: _osid, phone8: _p8, flagged: { expected: _pf.expected, paid: _pf.paid } })
           .catch(e => logger.warn(`[submit/order] 결제금액 차이 가격 신고 실패(무시): ${e.message}`));
+      });
+    } else if (!captureFlags.some(f => f.code === 'product_differs' || f.code === 'qty_differs')) {
+      /* 결정 549 — 쿠팡 500원 이상 가격 변동은 🚩·안내 없이 그대로 접수하고 직원 인지용으로만 센다(응답 뒤 · 실패해도 접수 유효).
+         다른 상품·개수를 산 것으로 보이는 주문은 가격 변동의 근거가 아니다. */
+      const _osid = ledger.orderSubmissionId, _p8 = (holdCtx && holdCtx.phone8) || _idPhone8 || '';
+      const _chk = { holdCtx, capturePrice: b.productCapturePrice, typedPrice: price, captureItemPrice };
+      setImmediate(() => {
+        require('../services/capturePriceCheck.service').detectPriceChange(_chk)
+          .then(change => change && require('../services/campaignPriceReport.service').recordPriceReport({ orderSubmissionId: _osid, phone8: _p8, change }))
+          .catch(e => logger.warn(`[submit/order] 가격 변동 신고 실패(무시): ${e.message}`));
       });
     }
     // ★ 2026-10-02 B안 — 리뷰어가 캡처와 **다른 상품**을 골랐으면 막지 않고 접수하되(판독이 틀릴 수 있다)
