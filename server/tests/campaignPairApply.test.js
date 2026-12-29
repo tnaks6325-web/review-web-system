@@ -238,6 +238,7 @@ const t = async (name, fn) => {
     const subSess = session(owner, { loginName: '둘째', loginPhone8: '90000001', loginKind: 'sub' });
     r = await pairApply(owner, P, N, {}, subSess);
     assert.strictEqual(r.status, 403, '타계정 로그인으로 본계정 신청 금지');
+    assert.match(r.body.error, /본계정으로 로그인하면/, '타계정 로그인은 다음 할 일을 말한다');
     r = await pairApply(owner, P, N, { subName: '셋째', subPhone: '01090000002' }, subSess);
     assert.strictEqual(r.status, 403, '타계정 로그인으로 형제 명의 신청 금지');
     assert.strictEqual((await rowsOf(owner)).length, 0);

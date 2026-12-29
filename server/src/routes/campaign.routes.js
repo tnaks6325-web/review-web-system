@@ -2289,7 +2289,9 @@ router.post('/pair/apply', reviewerSessionMiddleware, applyLimiter, async (req, 
       || (holdP8 === digits(req.reviewer.loginPhone8)
         && (!isSubApply || normName(subName) === normName(req.reviewer.loginName)));
     if (ownerP8.length !== 8 || ownerP8 !== p8 || !scopedOk) {
-      return res.status(403).json({ ok: false, reason: 'identity_mismatch', error: '로그인한 계정으로만 함께 신청할 수 있어요.' });
+      return res.status(403).json({ ok: false, reason: 'identity_mismatch', error: req.reviewer.loginKind === 'sub'
+        ? '타계정으로 로그인한 상태예요. 본계정으로 로그인하면 함께 신청할 수 있어요.'
+        : '로그인한 계정으로만 함께 신청할 수 있어요.' });
     }
 
     const bodyFor = optionKey => ({
