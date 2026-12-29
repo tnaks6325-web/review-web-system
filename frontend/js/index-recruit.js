@@ -340,6 +340,14 @@ function _recruitToggleHtml(c) {
 /* 공고 게시/중단 토글 핸들러 — 켜면 active(모집중), 끄면 draft(임시저장) */
 async function toggleRecruitPublish(id, checked, inputEl) {
   const newStatus = checked ? "active" : "draft";
+  /* ★ 결정 551 — 쿠팡 공고는 게시 직전에 가격 확인 창(하루 한 번 · 물을지는 서버가 정한다). 모듈이 없거나 조회가 실패하면 종전대로 게시한다. */
+  let priceNote = "";
+  if (checked && typeof window !== "undefined" && window.PublishPriceCheck) {
+    const pc = await window.PublishPriceCheck.beforePublish(id);
+    if (!pc.go) { if (inputEl) inputEl.checked = false; return; }
+    priceNote = pc.note;
+  }
+  const priceEdited = !!priceNote && priceNote !== "unchecked";
   if (inputEl) inputEl.disabled = true;
   try {
     const res = await fetch(_campApi("/" + encodeURIComponent(id) + "/status"), {
@@ -351,10 +359,17 @@ async function toggleRecruitPublish(id, checked, inputEl) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error || ("HTTP " + res.status));
     }
-    showToast(checked ? "공고를 게시했습니다." : "공고 게시를 중단했습니다.", "success");
+    // ★ 이 서버는 실패도 HTTP 200 + { error } 로 답할 수 있다(saveRecruitPostImpl 과 같은 판정) — 본문으로 확인한다
+    const saved = await res.json().catch(() => ({}));
+    if (saved && (saved.ok === false || saved.error)) throw new Error(String(saved.error || "저장이 반영되지 않았습니다."));
+    showToast(!checked ? "공고 게시를 중단했습니다."
+      : priceEdited ? "금액을 " + priceNote + "으로 고치고 게시했습니다."
+      : priceNote ? "공고를 게시했습니다. 쿠팡 가격은 따로 확인해 주세요." : "공고를 게시했습니다.", "success");
     loadRecruitList();
   } catch (e) {
-    showToast(_irFail("상태 변경 실패", e), "error");
+    // 금액은 이미 바뀌었다 — 게시만 안 된 것을 사실대로 말하고 목록을 새 금액으로 다시 그린다
+    showToast(_irFail(priceEdited ? "금액은 " + priceNote + "으로 고쳤지만 게시하지 못했습니다" : "상태 변경 실패", e), "error");
+    if (priceEdited) loadRecruitList();
     if (inputEl) { inputEl.checked = !checked; inputEl.disabled = false; }
   }
 }
@@ -7694,6 +7709,19 @@ async function saveRecruitPostImpl() {
     }
   }
 
+  /* ★ 결정 551 — 쿠팡 공고가 게시 상태로 바뀔 때만 가격을 한 번 확인받는다(창에 적힌 금액으로 · 하루 한 번). */
+  let _priceCheck = null;
+  if (payload.status === "active" && typeof window !== "undefined" && window.PublishPriceCheck) {
+    _priceCheck = await window.PublishPriceCheck.beforeSave(_recruitEditId, payload,
+      !!(_recruitEditId && window._recruitEditLoaded && window._recruitEditLoaded.status === "active"));
+    if (!_priceCheck.go) {
+      _rfSaveBlocked(_priceCheck.fix ? "결제금액을 지금 쿠팡 가격으로 고친 뒤 다시 저장해 주세요." : "게시를 취소했습니다. 저장하지 않았습니다.");
+      const _pay = _priceCheck.fix ? document.querySelector("#rf_opt_rows .rf-opt-pay") : null;
+      if (_pay) { try { _pay.scrollIntoView({ block: "center" }); } catch (_) {} _pay.focus(); }
+      return;
+    }
+  }
+
   /* 저장 직전에 "무엇이 바뀌었나"를 계산해 둔다 — 모달을 닫은 뒤엔 폼 값을 읽을 수 없다 */
   const _changed = _recruitEditId ? _rfChangedLabels(payload) : [];
 
@@ -7747,6 +7775,7 @@ async function saveRecruitPostImpl() {
       throw new Error(String(saved.error || "저장이 반영되지 않았습니다."));
     }
     const newCampId = saved && saved.data && saved.data.id;
+    if (_priceCheck && _priceCheck.record) _priceCheck.record(newCampId || _recruitEditId);   // 결정 551 — 오늘 확인함(기다리지 않는다 · 실패해도 다음 게시 때 한 번 더 물을 뿐)
     /* 결정 247 — 업체입금 저장 확인(배포 시차·유지 규칙). ① 업체입금을 고르고 저장했는데 그 값을 모르는 서버였다 → 저장 안 됨을 말한다
        ② 서버가 업체입금을 유지했다(확인 없이 끄는 저장 · 업체입금 작업에 새 공고) → 그 사실을 말한다. */
     if (saved && payload.transfer_bank === "advertiser" && !(saved.advertiserPayoutBank && saved.data && saved.data.transfer_bank === "advertiser")) {
