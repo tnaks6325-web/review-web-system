@@ -4194,6 +4194,7 @@ async function _csBadgeRefresh(){
    외부 호출이 뷰 없는 상태로 떨어져 빈 화면이 되는 것을 막는다(뷰 이름 하나만 옮기면 되게). */
 function switchView(v){ if(v==='reedit'){ v='cs'; STATE.reOpenQueue=true; }
   if(v!=='cs' && typeof _reCloseReviewPopup==='function') _reCloseReviewPopup();
+  if(typeof _ovmCloseDrawer==='function') _ovmCloseDrawer(true);
   STATE.view=v; document.querySelectorAll('.navb').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
   const rt=$('#railToggle'); if(rt) rt.style.display=(v==='workdesk'&&STATE.role!=='advertiser')?'':'none';   // 레일은 작업보드 뷰에만 존재(업체 뷰어는 레일 없음 — 협업/댓글은 상단 박스)
   const wt=$('#wideToggle'); if(wt) wt.style.display=(v==='workdesk')?'':'none';   // 전체화면 토글도 작업보드 뷰에만
@@ -4732,8 +4733,8 @@ function _awMD(d){ const v=String(d||''); const m=v.match(/^(\d{4})-(\d{2})-(\d{
   if(m) return `${+m[2]}/${+m[3]}`;
   const p=v.match(/^(\d{4})(\d{2})(\d{2})$/); return p?`${+p[2]}/${+p[3]}`:v.slice(0,10); }
 function _awListHtml(items, limit){
-  const rows=(limit?items.slice(0,limit):items).map(_awRowHtml).join('');
-  const hasDue=items.some(it=>{ const {s,rest}=_awSetl(it); return !!_dueView(s,rest); });   // 기한이 없는 업체는 종전 머리글 그대로(결정 548)
+  const list=limit?items.slice(0,limit):items, rows=list.map(_awRowHtml).join('');
+  const hasDue=list.some(it=>{ const {s,rest}=_awSetl(it); return !!_dueView(s,rest); });   // 기한이 없는 업체는 종전 머리글 그대로(결정 548)
   return `<div class="awlwrap"><div class="awlhead"><span>시작일</span><span>작업명</span><span>진행상황</span><span>총건수·진행·제출</span><span>자료 폴더</span><span>견적서</span><span>계산서</span><span>총비용</span><span>입금액</span><span>${hasDue?'입금일·기한':'입금일'}</span><span>남은 입금액</span><span></span></div>${rows}</div>`;
 }
 // ── 화면 A-2: 전체 작업(목록 표) ──
@@ -22972,10 +22973,14 @@ function _ovmDueRow(i,k,v,typing){ const S=_ovmDue, it=S&&S.items[i]; if(!it||S.
   const el=document.querySelector(`#ovmDrawer .duerow[data-i="${i}"]`), x=_ovmDueVals(S,i);   // 날짜를 치는 중 — 칸은 두고 글자와 버튼만 바꾼다
   if(el){ el.querySelector('.dt').textContent=_ovmDueWhen(x.due); el.querySelector('.x').innerHTML=_ovmDueBtns(i,x,''); }
   _ovmDueFoot(); }
-// 날짜 칸 — 비우거나 덜 친 값은 반영하지 않는다(취소·지우기는 버튼으로만). 칸을 떠날 때 반영된 값으로 되돌린다.
-function _ovmDueDate(i,k,el){ const v=el.value; if(!/^20\d\d-/.test(v)||(k==='confirmedOn'&&v>_ovmDueToday())) return; _ovmDueRow(i,k,v,true); }
-function _ovmDueDateBack(i,k,el){ const S=_ovmDue; if(!S||!S.items[i]||!el.isConnected) return; const x=_ovmDueVals(S,i), v=(k==='confirmedOn'?x.conf:x.man)||'';
-  if(el.value===v) return; if(k==='confirmedOn'&&/^20\d\d-/.test(el.value)&&el.value>_ovmDueToday()){ S.msg='수량 확정일은 오늘까지만 넣을 수 있습니다.'; _ovmDueFoot(); } el.value=v; }
+// 날짜 칸 — 크롬은 숫자를 하나 칠 때마다 change 를 보낸다(「30」을 치면 3일이 먼저 온다). 들어올 때의 값을 기억해 두고,
+//   떠날 때 칸이 비었거나 틀린 날짜면 저장 목록까지 그 값으로 되돌린다. 취소·지우기는 버튼으로만.
+function _ovmDueBad(k,v){ return !/^20\d\d-/.test(v)||(k==='confirmedOn'&&v>_ovmDueToday()); }
+function _ovmDueDateIn(i,k){ const S=_ovmDue; if(S&&S.items[i]) S.was={i,k,v:_ovmDueVals(S,i)[k==='confirmedOn'?'conf':'man']}; }
+function _ovmDueDate(i,k,el){ if(!_ovmDueBad(k,el.value)) _ovmDueRow(i,k,el.value,true); }
+function _ovmDueDateBack(i,k,el){ const S=_ovmDue, w=S&&S.was; if(!w||w.i!==i||w.k!==k||!el.isConnected) return; S.was=null; if(!_ovmDueBad(k,el.value)) return;
+  const future=/^20\d\d-/.test(el.value); _ovmDueRow(i,k,w.v,true); el.value=w.v||'';
+  if(future) toastErr('수량 확정일을 바꾸지 못했습니다 — 오늘까지의 날짜만 넣을 수 있습니다.'); }
 // 지금 보여 줄 값 — 고친 것이 있으면 그것. due=null 은 저장해야 서버가 계산한다는 뜻.
 function _ovmDueVals(S,i){ const it=S.items[i], ed=S.d.rows[i]||{}, has=k=>Object.prototype.hasOwnProperty.call(ed,k);
   const conf=has('confirmedOn')?ed.confirmedOn:(it.confirmedOn||null), man=has('dueDate')?ed.dueDate:(it.dueSource==='manual'?it.dueDate:null);
@@ -22990,8 +22995,8 @@ function _ovmDueRowHtml(S,it,i){
   const n=v=>v==null?'?':Number(v).toLocaleString('ko-KR');
   const state=conf||man
     ? `<div class="c"><b class="dt">${esc(_ovmDueWhen(x.due))}</b><button class="btn xs" onclick="_ovmDueOpen(${i})" aria-expanded="${!!S.open[i]}"${dis}>${S.open[i]?'접기':'날짜 바꾸기'}</button></div>
-       ${S.open[i]?`<div class="e"><label>수량 확정일 <input type="date" class="duein" max="${_ovmDueToday()}" value="${esc(conf||'')}" onchange="_ovmDueDate(${i},'confirmedOn',this)" onblur="_ovmDueDateBack(${i},'confirmedOn',this)"${dis}></label>
-         <label>입금일 직접 정하기 <input type="date" class="duein" value="${esc(man||'')}" onchange="_ovmDueDate(${i},'dueDate',this)" onblur="_ovmDueDateBack(${i},'dueDate',this)"${dis}></label>
+       ${S.open[i]?`<div class="e"><label>수량 확정일 <input type="date" class="duein" max="${_ovmDueToday()}" value="${esc(conf||'')}" onfocus="_ovmDueDateIn(${i},'confirmedOn')" onchange="_ovmDueDate(${i},'confirmedOn',this)" onblur="_ovmDueDateBack(${i},'confirmedOn',this)"${dis}></label>
+         <label>입금일 직접 정하기 <input type="date" class="duein" value="${esc(man||'')}" onfocus="_ovmDueDateIn(${i},'dueDate')" onchange="_ovmDueDate(${i},'dueDate',this)" onblur="_ovmDueDateBack(${i},'dueDate',this)"${dis}></label>
          <span class="x">${_ovmDueBtns(i,x,dis)}</span></div>`:''}`
     : `<div class="c">${it.ready?'<span class="bb ok">확정 가능</span>':'<span>수량 확정 전</span>'}<button class="btn xs${it.ready?' pri':''}" onclick="_ovmDueRow(${i},'confirmedOn',_ovmDueToday())"${dis}>수량 확정</button></div>`;
   return `<div class="duerow" data-i="${i}"><span class="t">${esc(it.displayName||it.tabName)}${it.sharedTabCount>1?` 외 ${it.sharedTabCount-1}개 작업`:''}</span>
@@ -23017,7 +23022,7 @@ function _ovmDueHtml(a){
     <div class="duefoot"><span class="msg" id="ovmDueMsg" role="status">${esc(S.msg||'')}</span><button class="btn pri" id="ovmDueSave" onclick="_ovmDueSave()"${S.busy||!_ovmDueDirty(S)?' disabled':''}>${S.busy?'저장 중…':'저장'}</button></div>`;
 }
 async function _ovmDueSave(){
-  const S=_ovmDue, a=STATE.advCur; if(!S||!a||S.advId!==a.id||S.busy||!_ovmDueDirty(S)) return;
+  const S=_ovmDue, a=STATE.advCur; if(!S||!a||S.advId!==a.id||S.busy||!_ovmDueDirty(S)||document.getElementById('toastErr')) return;   // 날짜가 틀렸다는 안내가 떠 있으면 먼저 읽게 한다
   if(S.d.mode==='on'&&S.mode!=='on'&&!confirm(`${a.name} 광고주 화면에 입금기한을 보일까요?\n저장하면 광고주가 바로 볼 수 있습니다. 업체와 날짜를 합의했는지 확인해 주세요.`)) return;
   const body={advertiserId:a.id, changes:Object.keys(S.d.rows).map(i=>({sheetId:S.items[i].sheetId,tabName:S.items[i].tabName,...S.d.rows[i]}))};
   ['mode','payFirst','paySecond'].forEach(k=>{ if(S.d[k]!==S[k]) body[k]=S.d[k]; });
@@ -23025,9 +23030,9 @@ async function _ovmDueSave(){
   const r=await api('/api/trackb/advertiser-due',{method:'POST',body:JSON.stringify(body)}).catch(()=>null);
   S.busy=false;
   if(r&&r.ok){ _ovmDueTake(S,r); toast('입금기한을 저장했습니다'); if(STATE.homeSettle&&(STATE.homeSettle.run||STATE.homeSettle.fin)) _homeSetlInvalidate(); }
-  else S.msg=_wdErr(r,'저장하지 못했습니다. 다시 눌러 주세요.');
+  else S.msg=_wdErr(r,'저장하지 못했습니다. 잠시 후 다시 해 주세요.');
   if(_ovmDue===S&&_ovmDrawer==='due') return _ovmDueRepaint();
-  if(!(r&&r.ok)) toastErr(`${a.name} 입금기한을 저장하지 못했습니다. 입금기한 창에서 다시 저장해 주세요.`);
+  if(!(r&&r.ok)) toastErr(`${a.name} 입금기한을 저장하지 못했습니다 — ${S.msg} 창을 닫아 입력한 내용은 남아 있지 않습니다. 다시 입력해 주세요.`);
   else if(_ovmDue&&_ovmDue!==S&&_ovmDue.advId===S.advId&&_ovmDrawer==='due'&&!_ovmDueDirty(_ovmDue)) _ovmDueLoad(S.advId);
 }
 /* ══ 광고주가 직접 넣는 투입 완료 알림톡 받는 번호 (결정 520) ══════════════════════════════
