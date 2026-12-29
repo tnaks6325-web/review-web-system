@@ -505,12 +505,17 @@
     const usable = accts.filter(a => a && a.status !== 'login_only');
     return usable.length > 0 && usable.every(a => a.status === 'locked');
   }
+  /** 영수증이 모두 나간 영수증 공고(결정 434) — 버튼 「마감」과 정렬이 같이 본다. 참여 일정을 못 읽은 것(receipt_schedule_unknown)은 잠깐이라 넣지 않는다. */
+  function _receiptFull(c) {
+    return c.state === 'soft_full' && c.stateReason !== 'receipt_schedule_unknown' && (c.stateReason === 'receipt_full' || c.work_kind === 'receipt');
+  }
   /**
    * ★★ 결정 432(모집안내 점검 M3·L1) — 「지금 이 사람이 이 카드로 할 수 있는 일」 **한 곳**.
    *   'join'            지금 참여할 수 있다(서버 상태 open · 품절 멈춤 아님 · 재참여 잠금 아님)
    *   'paused'          품절로 잠시 멈춤(결정 259 — 서버 apply 가 campaign_paused 로 막는다)
    *   'repurchase_wait' 재참여 대기(모든 명의가 재참여 기간 안 — 서버 apply 가 repurchase_window 로 막는다)
    *   'closed'          끝난 공고 — 서버 상태 closed, 또는 「다시 열지 않는다」(_noResume · 결정 172)로 「모집 종료」라 그리는 카드
+   *   'receipt_full'    영수증이 모두 나간 영수증 공고 — 버튼이 「마감」인 카드(취소로 영수증이 돌아오면 서버 상태가 open 이 되어 저절로 풀린다)
    *   그 밖             서버 상태 그대로(preopen · cutoff · daily_done · soft_full · closed · weekend_unpublished …)
    * 사진 위 「● 지금 구매 가능」 띠 · 아래 버튼 · 「바로참여」 표시 · 목록 정렬 등급이 **이 값 하나**를 본다 —
    * 종전엔 띠는 state 만, 버튼은 멈춤·잠금까지, 정렬은 멈춤만 봐서 한 카드가 「지금 구매 가능」+「재참여 대기 중」을 함께 말했다.
@@ -519,6 +524,7 @@
   function reviewerNow(c, o) {
     if (!c) return '';
     if (_noResume(c)) return 'closed';
+    if (_receiptFull(c)) return 'receipt_full';
     const st = c.state || '';
     if (st !== 'open') return st;
     if (o && o.admin) return 'join';
@@ -1171,7 +1177,7 @@
     else if (restDay) footer = `<button type="button" class="pbtn off">오늘은 진행 없음</button><div class="pnote">${c.nextWorkDate ? '다음 진행일 ' + _esc(_fmtMD(c.nextWorkDate)) : '다음 진행일 안내 예정'}</div>`;
     // ★ '내일'을 문구에 박아 두면 주말 제외·0명 조절 공고에서 거짓이 된다 — reopensAt(서버 판정) 우선. null = 다시 여는 날이 없다(일정 마지막 날 · 총원 충족) → 날짜 줄을 그리지 않는다. 값 자체가 없으면(옛 서버) 종전 문구.
     else if (isDaily) footer = `<button type="button" class="pbtn off">오늘 마감</button>${c.reopensAt === null ? '' : `<div class="pnote">${c.reopensAt ? _esc(_fmtOpenLabel(c.reopensAt)) : (c.opensAt ? '내일 ' + _fmtHM(c.opensAt) + ' 오픈' : '내일 다시 오픈')}</div>`}`;
-    else if (c.state === 'soft_full' && (c.stateReason === 'receipt_full' || c.work_kind === 'receipt')) footer = `<button type="button" class="pbtn off">마감</button><div class="pnote">영수증이 모두 나갔어요</div>`;   // 🧾 결정 434
+    else if (_receiptFull(c)) footer = `<button type="button" class="pbtn off">마감</button><div class="pnote">영수증이 모두 나갔어요</div>`;   // 🧾 결정 434
     else if (c.state === 'soft_full') footer = `<button type="button" class="pbtn off">잔여 대기 중</button><div class="pnote">자리가 나면 다시 열려요</div>`;   // 결정 441(L2): 무엇을 기다리는지
 
     // ★ 결정 441(M7): 카드 안 단추(리뷰어 카드만)는 화면 읽기 프로그램이 「참여하기 단추」만 줄줄이 읽지 않게 공고 제목을 이름에 넣고,
@@ -1238,8 +1244,9 @@
    * 등급 0 지금 참여 가능 / 1 곧 열림·잔여 대기 / 2 오늘 마감(내일 다시 오픈) / 3 완전 종료
    */
   // ★ 결정 259·432: 품절로 멈춘 공고·재참여 대기 공고는 지금 참여할 수 없다 — 오늘 마감과 같은 등급(2).
+  //   영수증이 모두 나간 공고(「마감」)도 2 — 「잔여 대기 중」(1)과 가른다(결정 172 추기 7).
   //   등급 재료 = reviewerNow(카드의 띠·버튼과 같은 함수). open 은 reviewerNow 가 join/paused/repurchase_wait 로 나눈다.
-  const _AVAIL_RANK = { open: 0, join: 0, preopen: 1, soft_full: 1, paused: 2, repurchase_wait: 2, cutoff: 2, daily_done: 2, weekend_unpublished: 2, closed: 3 };
+  const _AVAIL_RANK = { open: 0, join: 0, preopen: 1, soft_full: 1, paused: 2, repurchase_wait: 2, receipt_full: 2, cutoff: 2, daily_done: 2, weekend_unpublished: 2, closed: 3 };
   function sortByAvailability(list) {
     return (list || [])
       .map((c, i) => { const k = reviewerNow(c); return { c, i, r: _AVAIL_RANK[k] != null ? _AVAIL_RANK[k] : 1 }; })
