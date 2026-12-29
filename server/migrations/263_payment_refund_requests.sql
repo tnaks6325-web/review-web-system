@@ -19,7 +19,10 @@ CREATE TABLE IF NOT EXISTS payment_refund_requests (
   work_label            TEXT,
   transfer_memo         TEXT,                                 -- 통장에 찍힌 이름
   bank_name             TEXT,
-  account_tail          TEXT,                                 -- 끝 4자리만
+  account_tail          TEXT,                                 -- 끝 4자리만 · 두 번째(중복) 입금 계좌(모르면 처음 입금 계좌)
+  first_account_tail    TEXT,                                 -- 처음 입금 계좌 끝 4자리
+  second_account_tail   TEXT,                                 -- 중복 입금 계좌 끝 4자리(받는 분 기록이 없으면 비움)
+  first_bank_name       TEXT,
 
   first_key             TEXT,
   first_paid_at         TIMESTAMPTZ NOT NULL,
@@ -40,6 +43,8 @@ CREATE TABLE IF NOT EXISTS payment_refund_requests (
   returned_by           TEXT,
   returned_at           TIMESTAMPTZ,
   returned_bank_key     TEXT,
+  reopened_by           TEXT,                                 -- 「돌려받음」을 되돌린 사람
+  reopened_at           TIMESTAMPTZ,
   cancelled_by          TEXT,
   cancelled_at          TIMESTAMPTZ,
   cancel_reason         TEXT
@@ -53,3 +58,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_payment_refund_returned_bank_key
   ON payment_refund_requests (returned_bank_key) WHERE returned_bank_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_payment_refund_participant ON payment_refund_requests (participant_id);
 CREATE INDEX IF NOT EXISTS idx_payment_refund_status ON payment_refund_requests (status, created_at DESC);
+
+-- 돌려받을 회사 계좌의 변경 기록 — 리뷰어에게 보이는 계좌라 누가·언제 바꿨는지 남긴다. 전체 계좌번호는 남기지 않는다.
+CREATE TABLE IF NOT EXISTS payment_refund_account_changes (
+  id         BIGSERIAL PRIMARY KEY,
+  bank       TEXT,
+  from_tail  TEXT NOT NULL DEFAULT '',
+  to_tail    TEXT NOT NULL DEFAULT '',
+  changed_by TEXT NOT NULL DEFAULT '',
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

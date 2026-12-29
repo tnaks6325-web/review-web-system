@@ -536,6 +536,8 @@ async function getLatestResultPreview(batchId) {
   const reviewedSeqs = new Set(reviewedRows.map(x => Number(x.result_seq)));
   // 결정 317 — 「리뷰웹 밖 작업」으로 표시한 줄도 미확인에서 뺀다(같은 파일 내용 기준)
   for (const seq of await paymentExternalWork.markedSeqsForUpload(row.id, _db())) reviewedSeqs.add(seq);
+  // 결정 550 — 중복입금 회수를 요청한 이체도 뺀다(취소하면 다시 보인다)
+  for (const seq of await _refundRequestedSeqs(row.id, row.file_blob, preview.unmatchedResults, _db())) reviewedSeqs.add(seq);
   adminPreview = { ...adminPreview,
     unmatchedResults: (adminPreview.unmatchedResults || []).filter(x => !reviewedSeqs.has(Number(x && x.seq))),
   };
@@ -554,6 +556,13 @@ async function getLatestResultPreview(batchId) {
    결과 파일에만 있는 행은 자동 입금 기록의 근거가 될 수 없다. 다만 관리자가
    통장표시(메모)로 작업을 선택하면, 서버가 그 작업의 참여자와 기존 입금 원장을
    다시 대조해 중복 이체 가능성을 보여 준다. 이 경로는 조회 전용이다. */
+/** 이 결과 파일의 미확인 줄 가운데 중복입금 회수를 요청한 것(결정 550 · 읽기만). */
+async function _refundRequestedSeqs(uploadId, fileBlob, unmatched, db) {
+  const sha = fileBlob ? crypto.createHash('sha256').update(fileBlob).digest('hex') : '';
+  const hidden = await require('../utils/paymentRefundHidden').hiddenResultSeqs([{ id: uploadId, sha, rows: unmatched }], db);
+  return hidden.get(uploadId) || [];
+}
+
 function _unconfirmedMemo(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
 }
@@ -700,6 +709,7 @@ async function inspectUnconfirmedWorkMatch({ batchId, uploadId, memo, sheetId, t
     'SELECT result_seq FROM unconfirmed_transfer_reviews WHERE upload_id = $1', [uploadId]);
   const reviewedSeqs = new Set(reviewedRows.map(x => Number(x.result_seq)));
   for (const seq of await paymentExternalWork.markedSeqsForUpload(uploadId, db)) reviewedSeqs.add(seq);   // 결정 317
+  for (const seq of await _refundRequestedSeqs(uploadId, upload.file_blob, outside, db)) reviewedSeqs.add(seq);   // 결정 550
   const transfers = _restoreStoredAccountDigits(upload, outside)
     .filter(x => _unconfirmedMemo(x && x.memo) === normalizedMemo && !reviewedSeqs.has(Number(x && x.seq)));
   if (!transfers.length) throw new ResultError('not_found', '선택한 통장표시의 미확인 이체가 이 결과파일에 없습니다.');
@@ -1283,8 +1293,9 @@ async function _commitBatchOutcome({ batchId, by, notifyFailed, duplicateSha = n
       // Same advisory namespace as every proof consumer. Lock SHA and exact
       // paid rows before the source batch lock to prevent cross-batch deadlocks.
       await paymentProof.lockFileProof(client, duplicateSha.sha);
+      // 결과 파일 반영은 회차 항목에 실제 나간 돈을 적는 것이다 — 회수 요청(결정 550) 때문에 파일 전체가 막히지 않게 그 검사는 뺀다.
       await paymentProof.assertProofRowsUnused(client, {
-        sha: duplicateSha.sha, uploadId: duplicateSha.uploadId, resultSeqs: paid.map(p=>p.seq),
+        sha: duplicateSha.sha, uploadId: duplicateSha.uploadId, resultSeqs: paid.map(p=>p.seq), allowRefundRequested: true,
       });
     }
 

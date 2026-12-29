@@ -2335,6 +2335,7 @@ async function listBatches(limit = 50) {
             ARRAY(SELECT r.result_seq FROM unconfirmed_transfer_reviews r WHERE r.upload_id = ru.id
                   UNION SELECT e.result_seq FROM external_work_transfers e
                    WHERE e.file_sha256 = COALESCE(ru.file_sha256, encode(sha256(ru.file_blob), 'hex'))) AS result_resolved_seqs,
+            COALESCE(ru.file_sha256, encode(sha256(ru.file_blob), 'hex')) AS result_sha,
             -- 결정 317 — 표시만 남은 대량이체도 되돌리기 창을 열 수 있게(Codex P2)
             (SELECT COUNT(*)::int FROM external_work_transfers e
               WHERE e.file_sha256 = COALESCE(ru.file_sha256, encode(sha256(ru.file_blob), 'hex'))) AS result_external_count
@@ -2347,7 +2348,13 @@ async function listBatches(limit = 50) {
           ORDER BY (applied = TRUE) DESC, applied_at DESC NULLS LAST, uploaded_at DESC, id DESC LIMIT 1
        ) ru ON TRUE
        ORDER BY b.created_at DESC LIMIT $1`, [Math.min(200, Math.max(1, limit))]);
-  return rows.map(_batchView);
+  // 결정 550 — 중복입금 회수를 요청한 이체도 미확인 건수에서 뺀다(읽기만 · 취소하면 다시 센다)
+  const hidden = await require('../utils/paymentRefundHidden').hiddenResultSeqs(rows.map(r => ({
+    id: r.result_upload_id, sha: r.result_sha,
+    rows: r.result_summary && r.result_summary.preview && r.result_summary.preview.unmatchedResults,
+  })), _db());
+  return rows.map(r => _batchView(hidden.has(r.result_upload_id)
+    ? { ...r, result_resolved_seqs: [...(r.result_resolved_seqs || []), ...hidden.get(r.result_upload_id)] } : r));
 }
 
 /** 회차 상세(항목 포함) */

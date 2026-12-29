@@ -74,6 +74,7 @@ const client = {
     // 결정 292 — 승인 시 그 작업의 입금 방식(제품비 업체 여부)을 잠금 읽기로 본다(여기서는 보통 작업)
     if (/SELECT transfer_bank FROM tab_configs/.test(sql) && /FOR SHARE/.test(sql)) return { rows: [] };
     if (/SELECT transfer_bank FROM recruit_campaigns/.test(sql) && /FOR SHARE/.test(sql)) return { rows: [] };
+    if (/to_regclass\('payment_refund_requests'\)/.test(sql)) return { rows: [{ ok: false }] };   // 결정 550 — 회수 표 없음
     throw new Error(`unexpected query: ${sql.slice(0, 80)}`);
   },
   release() {},
@@ -125,6 +126,7 @@ const client = {
       if (/INSERT INTO unconfirmed_transfer_reviews/.test(sql)) return { rows: [{ id: 'review-2', decision: 'DUPLICATE_CASE_OPENED', result_seq: 9 }] };
       if (/INSERT INTO duplicate_payment_cases/.test(sql)) return { rows: [{ id: '00000000-0000-4000-8000-000000000009', case_status: 'REFUND_REQUESTED' }] };
       if (/INSERT INTO duplicate_payment_case_events/.test(sql)) return { rows: [] };
+      if (/to_regclass\('payment_refund_requests'\)/.test(sql)) return { rows: [{ ok: false }] };   // 결정 550 — 회수 표 없음
       throw new Error(`unexpected duplicate query: ${sql.slice(0, 80)}`);
     },
     release() {},
@@ -148,6 +150,7 @@ const client = {
       if (/FROM review_index ri/.test(sql) && /alreadyPaid/.test(sql)) return { rows: [{ reviewerName: '이체실패', rowIndex: 51, alreadyPaid: false }] };
       if (/WITH targets AS/.test(sql)) return { rows: [] };
       if (/FROM payment_batch_items WHERE batch_id/.test(sql)) return { rows: [] };
+      if (/to_regclass\('payment_refund_requests'\)/.test(sql)) return { rows: [{ ok: false }] };   // 결정 550 — 회수 표 없음
       throw new Error(`unexpected failed-transfer query: ${sql.slice(0, 80)}`);
     },
   });

@@ -57,6 +57,7 @@ svc.__setPoolForTest({
       ] };
     }
     if (/WITH targets AS/.test(sql)) return { rows: [] };
+    if (/to_regclass\('payment_refund_requests'\)/.test(sql)) return { rows: [{ ok: false }] };   // 결정 550 — 회수 표 없음
     throw new Error(`unexpected query: ${sql.slice(0, 90)}`);
   },
 });
