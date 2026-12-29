@@ -55,18 +55,26 @@ async function hiddenResultSeqs(uploads, db) {
  * r = 회수 요청, i = 대량이체 항목. 요청의 줄이 아닌 줄의 지급 항목이 「중복 입금」과 같은 이체이면 참.
  *  · 파일 줄 키: 이체 시각이 정확히 같다. 그 키의 파일이 담긴 대량이체라면 줄 번호까지 같아야 한다(같은 파일의 다른 줄은 다른 이체).
  *  · 통장·직접 적기 키: 2분 이내(목록에서 빼는 규칙과 같다).
+ *  · 모든 키: 통장 확인 항목은 시각이 통장 시각이라 같은 한국 날짜면 같은 이체(_claimTransfers 와 같은 규칙).
+ *    ★ 요청 뒤(1분 전 이후)에 적힌 확정만 — 그전 확정은 만들 때 하나씩 짝지어 가렸다. 다 잡으면 같은 날 여러 줄 받은 사람의 링크가
+ *    처음부터 닫힌다. 1분은 만드는 동안 확정이 끼어드는 틈.
  */
 const PAID_ELSEWHERE_ON = `
   i.status = 'paid' AND i.amount = r.second_amount
   AND right(regexp_replace(COALESCE(i.bank_account,''), '[^0-9]', '', 'g'), 4) = r.account_tail
   AND (i.sheet_id, i.tab_name, i.row_index) IS DISTINCT FROM (r.sheet_id, r.tab_name, r.row_index)
-  AND CASE WHEN r.second_key LIKE 'file:%'
+  AND (CASE WHEN r.second_key LIKE 'file:%'
         THEN i.paid_at = r.second_paid_at
              AND (i.result_seq::text = split_part(r.second_key, ':', 3)
                   OR NOT EXISTS (SELECT 1 FROM payment_result_uploads u
                                   WHERE u.batch_id = i.batch_id AND u.file_sha256 = split_part(r.second_key, ':', 2)))
         ELSE i.paid_at BETWEEN r.second_paid_at - INTERVAL '2 minutes' AND r.second_paid_at + INTERVAL '2 minutes'
-      END`;
+      END
+    OR (i.result_status LIKE '통장 확인%'
+        AND (i.paid_at AT TIME ZONE 'Asia/Seoul')::date = (r.second_paid_at AT TIME ZONE 'Asia/Seoul')::date
+        AND EXISTS (SELECT 1 FROM payment_result_uploads b
+                     WHERE b.batch_id = i.batch_id AND b.file_format = 'bank' AND b.applied
+                       AND b.applied_at >= r.created_at - INTERVAL '1 minute')))`;
 
 /** 요청 id 가운데 지금 「중복 입금」이 다른 줄의 지급 근거인 것. */
 async function conflictRequestIds(ids, db) {

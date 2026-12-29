@@ -1429,6 +1429,84 @@ async function rejects(p, code) {
     assert.strictEqual((await svc.publicView(await tokenOf(r.id))).state, 'open');
   });
 
+  /* 통장 확인(하나은행)은 실제 경로를 탄다 — 대기 항목에 통장 출금 줄이 맞춰진 상태를 만들고 confirmBatchFromBank 를 부른다. */
+  const bankSvc = require('../src/services/paymentBank.service');
+  let hanaN = 0;
+  async function bankConfirm(s, at) {
+    const [b] = await q(`INSERT INTO payment_batches (bank, created_by, created_at) VALUES ('hana','test',$1) RETURNING id`, [iso(at - 3600000)]);
+    const itemId = await item(s, b.id, { status: 'pending' });
+    await q(`INSERT INTO payment_bank_rows (bank, tid, traded_at, amount, kind, matched_item_id) VALUES ('hana',$1,$2,$3,'bulk_out',$4)`,
+      [`dt:h${++hanaN}`, iso(at), s.price, itemId]);
+    const out = await bankSvc.confirmBatchFromBank({ batchId: b.id, by: '가짜직원', notifyFailed: false });
+    assert.strictEqual(out.applied, 1, JSON.stringify(out));
+    return b.id;
+  }
+  const otherRow = x => scene({ acct: x.s.acct, price: x.s.price });
+  const requestOf = async (x, b) => (await create(x.s, { recipientConfirmed: true, ...b })).request;
+  const fileRequest = async x => { const k = keysOf(await look(x.s)); return requestOf(x, { firstKey: k[0], secondKey: k[1] }); };
+  const stateOf = async id => [(await svc.getRequest(id)).request.conflict, (await svc.publicView(await tokenOf(id))).state];
+
+  await section('40-5) 파일 키 요청 뒤에 그 이체가 통장 확인으로 다른 줄의 지급이 되면 conflict · 공개 링크 closed', async () => {
+    const x = await pairScene(55400);
+    const r = await fileRequest(x);
+    await svc.markSent({ id: r.id, by: '가짜직원' });
+    assert.deepStrictEqual(await stateOf(r.id), [false, 'open']);
+    const b = await bankConfirm(await otherRow(x), x.c + 30000);
+    assert.deepStrictEqual(await stateOf(r.id), [true, 'closed']);
+    assert.deepStrictEqual(await svc.publicView(await tokenOf(r.id)), { state: 'closed' }, '회사 계좌 없음');
+    assert.strictEqual((await svc.list({})).items.find(i => i.id === r.id).conflict, true);
+    // 요청을 만드는 동안 끼어든 확정(1분 안쪽)도 잡는다.
+    await q(`UPDATE payment_result_uploads SET applied_at = (SELECT created_at FROM payment_refund_requests WHERE id=$2) - INTERVAL '30 seconds' WHERE batch_id=$1`, [b, r.id]);
+    assert.deepStrictEqual(await stateOf(r.id), [true, 'closed']);
+  });
+
+  await section('40-6) 요청을 만들기 전에 이미 통장 확인된 다른 줄(자기 이체 따로)은 conflict 아님', async () => {
+    const x = await pairScene(55500);
+    const other = await otherRow(x);
+    await upload(await batch(), [{ at: x.c + 7000, acct: x.s.acct, amount: 55500 }], { salt: 'own' });
+    const b = await bankConfirm(other, x.c + 7000);
+    // 확정은 요청보다 한참 전에 적힌 것으로 둔다.
+    await q(`UPDATE payment_result_uploads SET applied_at = NOW() - INTERVAL '10 minutes' WHERE batch_id=$1`, [b]);
+    const L = await look(x.s);
+    const r = await requestOf(x, { firstKey: keysOf(L)[0], secondKey: `file:${x.sha}:2` });
+    assert.deepStrictEqual(await stateOf(r.id), [false, 'open']);
+  });
+
+  await section('40-7) 다른 한국 날짜의 통장 확인은 conflict 아님 — 자정 경계(UTC 로는 같은 날) 포함', async () => {
+    const x = await pairScene(55600);
+    const r = await fileRequest(x);
+    await bankConfirm(await otherRow(x), x.c + DAY);
+    assert.deepStrictEqual(await stateOf(r.id), [false, 'open']);
+    const s = await scene({ price: 55700 }); const b = await batch(); const a = atKst(7, 9, 0), c = atKst(6, 23, 59, 50);
+    await item(s, b, { at: a });
+    await upload(b, [{ at: a, acct: s.acct, amount: 55700 }, { at: c, acct: s.acct, amount: 55700 }]);
+    const y = { s, c };
+    const mid = await fileRequest(y);
+    assert.strictEqual(iso(c).slice(0, 10), iso(c + 30000).slice(0, 10), '시험 전제: UTC 날짜는 같다');
+    await bankConfirm(await otherRow(y), c + 30000);
+    assert.deepStrictEqual(await stateOf(mid.id), [false, 'open']);
+  });
+
+  await section('40-8) 이 줄 자신이 통장 확인으로 지급되면 conflict 아님', async () => {
+    const s = await scene({ price: 55800 }); const b = await batch(); const a = atKst(7, 9, 0), c = atKst(6, 9, 0);
+    await item(s, b, { status: 'failed' });
+    await upload(b, [{ at: a, acct: s.acct, amount: 55800 }, { at: c, acct: s.acct, amount: 55800 }]);
+    const r = await fileRequest({ s });
+    await bankConfirm(s, c + 30000);
+    assert.deepStrictEqual(await stateOf(r.id), [false, 'open']);
+  });
+
+  await section('40-9) 통장 줄 키·직접 적기 요청도 같은 날 통장 확인(2분 밖)이면 conflict', async () => {
+    for (const [price, second] of [[55900, async c => ({ secondKey: await bankRow(c, 55900) })], [56100, async c => ({ manual: { at: localInput(c), amount: 56100 } })]]) {
+      const s = await scene({ price }); const b = await batch(); const a = atKst(7, 9, 0), c = atKst(6, 9, 0);
+      await item(s, b, { at: a });
+      await upload(b, [{ at: a, acct: s.acct, amount: price }]);
+      const r = await requestOf({ s }, { firstKey: keysOf(await look(s))[0], ...(await second(c)) });
+      await bankConfirm(await otherRow({ s }), c + 3600000);
+      assert.deepStrictEqual(await stateOf(r.id), [true, 'closed'], String(price));
+    }
+  });
+
   await section('41) 미확인 목록에서 빼는 조회가 실패하면 「빼지 않음」(경고만) — 트랜잭션 안의 검사는 실패를 낸다', async () => {
     const s = await scene({ price: 56000 }); const b = await batch(); const a = atKst(7, 9, 0), c = atKst(6, 9, 0);
     await item(s, b, { at: a });
