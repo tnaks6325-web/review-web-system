@@ -1812,6 +1812,21 @@
   .linkempty{font-size:12.5px;color:var(--muted);padding:6px 2px 10px}
   .lockbadge{font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px} .lockbadge.open{background:var(--warn-soft);color:var(--warn)} .lockbadge.lock{background:var(--safe-soft);color:var(--safe)} .lockbadge.off{background:var(--bad-soft);color:var(--bad)}
   /* 광고주 알림 번호 입력 창·설정창(결정 520) · 직원 서랍 읽기 전용 줄 — 기존 토큰만 · 컨트롤 28px · 파란 채움 버튼은 창마다 하나 */
+  /* 업체관리 › 입금기한 창 */
+  .dueopt{display:flex;gap:9px;align-items:flex-start;padding:8px 0;cursor:pointer} .dueopt+.dueopt{border-top:1px solid var(--line)}
+  .dueopt input{margin:3px 0 0;flex:none} .dueopt b{display:block;font-size:13px;font-weight:600} .dueopt span{display:block;font-size:11px;color:var(--muted);line-height:1.5}
+  .duein{box-sizing:border-box;height:28px;padding:0 8px;font:inherit;font-size:12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font-variant-numeric:tabular-nums}
+  .duein:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  @supports (-webkit-touch-callout:none){.duein{font-size:16px}}
+  .duerow{padding:9px 0} .duerow+.duerow{border-top:1px solid var(--line)}
+  .duerow .t{display:block;font-size:12px;font-weight:600;overflow-wrap:anywhere}
+  .duerow .m{display:flex;justify-content:space-between;gap:8px;margin:2px 0 6px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .duerow .c{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--muted)}
+  .duerow .c{justify-content:space-between;min-height:28px} .duerow .dt{font-size:13px;color:var(--ink)}
+  .duerow .e{display:grid;gap:7px;margin-top:7px;padding:9px 10px;border-radius:8px;background:var(--card2);font-size:11px;color:var(--muted)}
+  .duerow .e label,.duepay{display:flex;align-items:center;justify-content:space-between;gap:8px} .duepay{padding:5px 0;font-size:12px}
+  .duefoot{position:sticky;bottom:-24px;z-index:1;margin-bottom:-24px;display:flex;align-items:center;gap:10px;padding:10px 0 14px;background:var(--card);border-top:1px solid var(--line)}
+  .duefoot .msg{flex:1;min-width:0;font-size:11px;line-height:1.45;color:var(--warn)}
   .advnt{display:flex;flex-direction:column;max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);width:min(480px,100%)}
   .advnt .wbl-db{overflow:auto;min-height:0}
   .advnt .wbl-db p{margin:0 0 8px}
@@ -22781,6 +22796,7 @@ function _ovmOpenDrawer(tab){
   if(f) try{ f.focus({preventScroll:true}); }catch(_){ f.focus(); }
   if(tab==='add') _ovmAfterAddMount();
   if(tab==='notify') _ovmNotifyLoad(a.id);
+  if(tab==='due') _ovmDueLoad(a.id);
 }
 function _ovmCloseDrawer(silent){
   if(!_ovmDrawer && !silent) return;
@@ -22790,7 +22806,7 @@ function _ovmCloseDrawer(silent){
   if(d){ d.classList.remove('on'); d.setAttribute('aria-hidden','true'); d.innerHTML=''; }
   if(sc) sc.classList.remove('on');
 }
-const _OVM_DTITLE={link:'접속 링크',acct:'광고주 계정',own:'소유 작업',notify:'투입 완료 알림톡',add:'거래처 등록',unm:'업체 미지정 작업'};
+const _OVM_DTITLE={link:'접속 링크',acct:'광고주 계정',own:'소유 작업',notify:'투입 완료 알림톡',due:'입금기한',add:'거래처 등록',unm:'업체 미지정 작업'};
 function _ovmDrawerHtml(tab,a){
   const isAdmin=_isInternalRole();   // 접속 링크·광고주 계정 = 내부 담당자(AE 포함, 서버 internalMiddleware 와 1:1)
   let body='';
@@ -22798,10 +22814,12 @@ function _ovmDrawerHtml(tab,a){
   else if(tab==='acct') body=isAdmin?_advAcctHtml(a):'<div class="empty">광고주 계정은 내부 담당자만 관리합니다.</div>';
   else if(tab==='own') body=_ovmOwnsHtml(a)+_ovmAddOwnHtml();
   else if(tab==='notify') body=_ovmNotifyCan()?_ovmNotifyHtml(a):'<div class="empty">투입 완료 알림톡은 관리자만 볼 수 있습니다.</div>';
+  else if(tab==='due') body=isAdmin?_ovmDueHtml(a):'<div class="empty">입금기한은 내부 담당자만 관리합니다.</div>';
   else if(tab==='add') body=_ovmAddAdvHtml();
   else if(tab==='unm') body=_ovmUnmatchedHtml();
   const keys=isAdmin?['link','acct','own']:['own'];   // staff 에게 "admin 만 관리합니다" 막다른 길을 주지 않는다
   if(_ovmNotifyCan()) keys.push('notify');   // 투입 완료 알림톡(결정 484) — 관리자·마스터만(staff 는 소유 작업만 · 위 줄 불변)
+  if(isAdmin) keys.push('due');   // 입금기한(결정 548)
   const tabs=(keys.indexOf(tab)>=0 && a && keys.length>1)
     ? `<div class="ovm-dtabs">`+keys.map(k=>
         `<span class="ovm-chip${tab===k?' on':''}" onclick="_ovmOpenDrawer('${k}')">${_OVM_DTITLE[k]}</span>`).join('')+`</div>`
@@ -22919,6 +22937,79 @@ async function _ovmNotifyTest(){
   const rr=await api('/api/trackb/advertiser-notify/'+encodeURIComponent(a.id)).catch(()=>null);
   if(_ovmNotifyState===S&&rr&&rr.ok){ S.recent=rr.recent||[]; }
   _ovmNotifyRepaint();
+}
+/* ══ 입금기한 — 업체별 표시 단계 · 입금 약속일 · 작업별 수량 확정 (결정 548) ══════════════════
+   수량이 확정된 작업만 청구한다. 「확정 가능」은 서버가 알려 주고, 확정은 직원이 누른다. 입금일 계산과 상태도 서버가 한다.
+   화면은 고친 것만 모아 한 번에 저장한다. ★ onclick 은 인덱스만 — 작업 이름은 외부 문자열이다. */
+let _ovmDue=null;   // { advId, loading, err, busy, msg, mode, payFirst, paySecond, canChangeMode, items, down, d:{mode,payFirst,paySecond,rows:{i:{confirmedOn?,dueDate?}}}, open:{i:true} }
+const _OVM_DUE_MODES=[['off','끔','아무 화면에도 나오지 않습니다.'],['staff','직원만 보기','직원 화면에만 나옵니다. 광고주에게는 보이지 않습니다.'],['on','광고주에게 보이기','광고주 화면 맨 위에 입금 일정이 나옵니다.']];
+function _ovmDueTake(S,r){ S.mode=r.mode||'off'; S.payFirst=Number(r.payFirst)||0; S.paySecond=r.paySecond==null?15:Number(r.paySecond); S.canChangeMode=!!r.canChangeMode; S.items=r.items||[]; S.down=Number(r.proxyDownCount)||0;
+  S.d={mode:S.mode,payFirst:S.payFirst,paySecond:S.paySecond,rows:{}}; S.open={}; }
+async function _ovmDueLoad(advId){
+  const S=_ovmDue={advId,loading:true,err:'',busy:false,msg:'',items:[],d:{rows:{}},open:{}}; _ovmDueRepaint();
+  const r=await api('/api/trackb/advertiser-due?advertiserId='+encodeURIComponent(advId)).catch(()=>null);
+  if(_ovmDue!==S) return;
+  S.loading=false; if(r&&r.ok) _ovmDueTake(S,r); else S.err=_wdErr(r,'입금기한을 불러오지 못했습니다. 창을 닫았다가 다시 열어 주세요.');
+  _ovmDueRepaint();
+}
+function _ovmDueRepaint(){ if(_ovmDrawer!=='due') return; const d=$('#ovmDrawer'), a=STATE.advCur; if(!d||!a) return;
+  const b=d.querySelector('.ovm-dbody'), y=b?b.scrollTop:0, y2=d.scrollTop; d.innerHTML=_ovmDrawerHtml('due',a); const n=d.querySelector('.ovm-dbody'); if(n) n.scrollTop=y; d.scrollTop=y2; }
+function _ovmDueDirty(S){ return S.d.mode!==S.mode||S.d.payFirst!==S.payFirst||S.d.paySecond!==S.paySecond||Object.keys(S.d.rows).length>0; }
+function _ovmDueFoot(){ const S=_ovmDue, b=$('#ovmDueSave'), m=$('#ovmDueMsg'); if(!S) return; if(b) b.disabled=S.busy||!_ovmDueDirty(S); if(m) m.textContent=S.msg||''; }
+function _ovmDueSet(k,v){ const S=_ovmDue; if(!S||!S.canChangeMode||S.busy) return; S.d[k]=k==='mode'?v:Number(v); S.msg=''; if(k==='mode') _ovmDueFoot(); else _ovmDueRepaint(); }
+// 작업 한 줄의 값 바꾸기 — 원래 값으로 돌아오면 저장 목록에서 뺀다.
+function _ovmDueRow(i,k,v){ const S=_ovmDue, it=S&&S.items[i]; if(!it||S.busy) return; S.msg='';
+  const was=k==='confirmedOn'?(it.confirmedOn||null):(it.dueSource==='manual'?it.dueDate:null), row={...(S.d.rows[i]||{})};
+  if((v||null)===was) delete row[k]; else row[k]=v||null;
+  if(Object.keys(row).length) S.d.rows[i]=row; else delete S.d.rows[i];
+  _ovmDueRepaint(); }
+function _ovmDueOpen(i){ const S=_ovmDue; if(!S||S.busy) return; S.open[i]=!S.open[i]; _ovmDueRepaint(); }
+function _ovmDueToday(){ return new Date(Date.now()+9*3600e3).toISOString().slice(0,10); }
+function _ovmDueDay(x){ const m=String(x||'').match(/^(\d{4})-(\d{2})-(\d{2})/); return m?`${+m[2]}월 ${+m[3]}일(${'일월화수목금토'[new Date(Date.UTC(+m[1],+m[2]-1,+m[3])).getUTCDay()]})`:''; }
+function _ovmDueRowHtml(S,it,i){
+  const ed=S.d.rows[i]||{}, has=k=>Object.prototype.hasOwnProperty.call(ed,k), dis=S.busy?' disabled':'';
+  const conf=has('confirmedOn')?ed.confirmedOn:(it.confirmedOn||null), man=has('dueDate')?ed.dueDate:(it.dueSource==='manual'?it.dueDate:null);
+  const due=man||(!conf?'':(has('confirmedOn')||S.d.payFirst!==S.payFirst||S.d.paySecond!==S.paySecond?null:it.autoDate));   // null = 저장해야 서버가 계산한다
+  const n=v=>v==null?'?':Number(v).toLocaleString('ko-KR');
+  const state=conf||man
+    ? `<div class="c"><b class="dt">${due===null?'저장하면 입금일이 정해집니다':esc(_ovmDueDay(due))+' 입금'}</b><button class="btn xs" onclick="_ovmDueOpen(${i})" aria-expanded="${!!S.open[i]}"${dis}>${S.open[i]?'접기':'날짜 바꾸기'}</button></div>
+       ${S.open[i]?`<div class="e"><label>수량 확정일 <input type="date" class="duein" max="${_ovmDueToday()}" value="${esc(conf||'')}" onchange="_ovmDueRow(${i},'confirmedOn',this.value)"${dis}></label>
+         <label>입금일 직접 정하기 <input type="date" class="duein" value="${esc(man||'')}" onchange="_ovmDueRow(${i},'dueDate',this.value)"${dis}></label>
+         <span>${conf?`<button class="btn xs" onclick="_ovmDueRow(${i},'confirmedOn',null)"${dis}>확정 취소</button> `:''}${man?`<button class="btn xs" onclick="_ovmDueRow(${i},'dueDate',null)"${dis}>직접 정한 날짜 지우기</button>`:''}</span></div>`:''}`
+    : `<div class="c">${it.ready?'<span class="bb ok">확정 가능</span>':'<span>수량 확정 전</span>'}<button class="btn xs${it.ready?' pri':''}" onclick="_ovmDueRow(${i},'confirmedOn',_ovmDueToday())"${dis}>수량 확정</button></div>`;
+  return `<div class="duerow"><span class="t">${esc(it.displayName||it.tabName)}${it.sharedTabCount>1?` 외 ${it.sharedTabCount-1}개 작업`:''}</span>
+    <div class="m"><span>구매 ${n(it.filled)}/${n(it.target)} · 리뷰 ${n(it.submitted)}/${n(it.target)}</span><span>${it.rest==null?'금액 확인 필요':_awMoney(it.rest)+'원'}</span></div>${state}</div>`;
+}
+function _ovmDueHtml(a){
+  const S=_ovmDue, box=t=>`<div class="sect"><div class="empty" style="padding:16px">${t}</div></div>`;
+  if(!S||S.advId!==a.id||S.loading) return box('불러오는 중…');
+  if(S.err) return box(esc(S.err));
+  const lock=S.canChangeMode&&!S.busy?'':' disabled', ready=S.items.filter(x=>x.ready&&!x.confirmedOn&&!x.dueDate).length;
+  const sel=(k,pre,days,label)=>{ const v=S.d[k], list=days.includes(v)?days:[...days,v].sort((x,y)=>(x||99)-(y||99));
+    return `<label class="duepay"><span>${label}</span><select class="duein" onchange="_ovmDueSet('${k}',this.value)"${lock}>${list.map(d=>`<option value="${d}"${d===v?' selected':''}>${pre} ${d?d+'일':'말일'}</option>`).join('')}</select></label>`; };
+  return `<div class="sect"><div class="st">어디에 보일지</div>
+      ${_OVM_DUE_MODES.map(([k,t,x])=>`<label class="dueopt"><input type="radio" name="ovmDueMode" value="${k}"${S.d.mode===k?' checked':''} onchange="_ovmDueSet('mode','${k}')"${lock}><div><b>${t}</b><span>${x}</span></div></label>`).join('')}
+      ${S.canChangeMode?'':'<div class="linkhint" style="min-height:0">이 설정과 입금 약속일은 관리자만 바꿀 수 있습니다. 수량 확정은 할 수 있습니다.</div>'}
+      ${a.settlementVisible===false?'<div class="linkhint" style="min-height:0;color:var(--warn)">이 업체는 정산 노출이 꺼져 있어 광고주에게는 입금기한도 보이지 않습니다.</div>':''}</div>
+    <div class="sect"><div class="st">입금 약속일</div>
+      ${sel('payFirst','그달',[20,25,0],'1~15일에 확정한 작업')}${sel('paySecond','다음 달',[5,10,15,20,25,0],'16일~말일에 확정한 작업')}
+      <div class="linkhint" style="min-height:0;margin-top:6px">주말이나 공휴일이면 직전 영업일로 당깁니다. 약속일을 바꾸면 이미 확정한 작업의 입금일도 함께 바뀝니다.</div></div>
+    <div class="sect"><div class="st">작업별 수량 확정 <span class="sthint">입금이 남은 ${S.items.length}건${ready?` · 확정 가능 ${ready}건`:''}</span></div>
+      ${S.items.map((it,i)=>_ovmDueRowHtml(S,it,i)).join('')||'<div class="empty" style="padding:14px">입금이 남은 작업이 없습니다.</div>'}
+      ${S.down?`<div class="linkhint" style="min-height:0;color:var(--warn)">${S.down}건은 계약 금액을 확인하지 못해 빠졌습니다.</div>`:''}</div>
+    <div class="duefoot"><span class="msg" id="ovmDueMsg" role="status">${esc(S.msg||'')}</span><button class="btn pri" id="ovmDueSave" onclick="_ovmDueSave()"${S.busy||!_ovmDueDirty(S)?' disabled':''}>${S.busy?'저장 중…':'저장'}</button></div>`;
+}
+async function _ovmDueSave(){
+  const S=_ovmDue, a=STATE.advCur; if(!S||!a||S.advId!==a.id||S.busy||!_ovmDueDirty(S)) return;
+  if(S.d.mode==='on'&&S.mode!=='on'&&!confirm(`${a.name} 광고주 화면에 입금기한을 보일까요?\n저장하면 광고주가 바로 볼 수 있습니다. 업체와 날짜를 합의했는지 확인해 주세요.`)) return;
+  const body={advertiserId:a.id, changes:Object.keys(S.d.rows).map(i=>({sheetId:S.items[i].sheetId,tabName:S.items[i].tabName,...S.d.rows[i]}))};
+  ['mode','payFirst','paySecond'].forEach(k=>{ if(S.d[k]!==S[k]) body[k]=S.d[k]; });
+  S.busy=true; S.msg=''; _ovmDueRepaint();
+  const r=await api('/api/trackb/advertiser-due',{method:'POST',body:JSON.stringify(body)}).catch(()=>null);
+  S.busy=false;
+  if(r&&r.ok){ _ovmDueTake(S,r); toast('입금기한을 저장했습니다'); if(STATE.homeSettle&&(STATE.homeSettle.run||STATE.homeSettle.fin)) _homeSetlInvalidate(); }
+  else S.msg=_wdErr(r,'저장하지 못했습니다. 다시 눌러 주세요.');
+  if(_ovmDue===S) _ovmDueRepaint();
 }
 /* ══ 광고주가 직접 넣는 투입 완료 알림톡 받는 번호 (결정 520) ══════════════════════════════
    광고주 화면 첫 진입 때 받는 번호가 없으면 **입력 창이 먼저** 뜨고, 번호를 넣기 전에는 화면을 쓸 수 없다(닫기·Esc·바깥 클릭 없음 · 로그아웃만 가능).
@@ -23509,6 +23600,7 @@ function renderOwnPanel(a, items){
       ${isAdmin?`<button class="btn ovm-setbtn" onclick="_ovmOpenDrawer('link')">🔗 광고주 접속 링크 ${lkb}</button>
       <button class="btn ovm-setbtn" onclick="_ovmOpenDrawer('acct')">👤 광고주 계정 ${accts?`<span class="ovm-fin">${accts}개</span>`:'<span class="ovm-fin cand">없음</span>'}</button>`:''}
       ${_ovmNotifyCan()?`<button class="btn ovm-setbtn" onclick="_ovmOpenDrawer('notify')">투입 완료 알림톡</button>`:''}
+      ${isAdmin?`<button class="btn ovm-setbtn" onclick="_ovmOpenDrawer('due')">입금기한</button>`:''}
       <button class="btn ovm-setbtn" onclick="_ovmOpenDrawer('own')">▦ 소유 작업 <span class="ovm-fin">${items.length}</span></button>
       <div class="aebox" id="aebox">${_aeChipHtml(a)}</div>
       <label class="setvis" title="이 거래처가 리뷰웹시스템[3버전]에서 정산(금액·상태)을 볼 수 있는지"><input type="checkbox" id="setvis" ${a.settlementVisible===false?'':'checked'} onchange="toggleSettleVis('${esc(a.id)}',this.checked)"> 정산 노출</label>
