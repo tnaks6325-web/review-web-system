@@ -75,11 +75,12 @@ function resolveDue({ override = null, confirmedOn = null, payFirst, paySecond, 
 
 /**
  * 수량을 확정할 만한가(안내일 뿐 — 확정은 직원이 한다). 구매(filled)·리뷰 제출(submitted)이 각각
- * 정원에서 2%(최소 1건) 안으로 찼으면 true. 값이 없거나 모르면 false.
+ * 정원에서 2%(최소 1건) 안으로 찼으면 true. 여유분은 정원 전체를 덮지 못한다(최대 정원-1 — 정원 1건은 다 차야 한다).
+ * 값이 없거나 모르면 false.
  */
 function isReady({ target, filled, submitted } = {}) {
   if (![target, filled, submitted].every(Number.isFinite) || target <= 0) return false;
-  const slack = Math.max(1, Math.floor(target * READY_SLACK));
+  const slack = Math.min(Math.max(1, Math.floor(target * READY_SLACK)), target - 1);
   return target - filled <= slack && target - submitted <= slack;
 }
 

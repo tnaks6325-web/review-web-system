@@ -99,6 +99,19 @@ t('확정 가능: 정원이 0 이거나 값을 모르면 false', () => {
   assert.strictEqual(isReady(), false);
 });
 
+t('확정 가능: 여유분은 정원 전체를 덮지 못한다(정원 1건은 다 차야 한다)', () => {
+  const r = (target, filled, submitted) => isReady({ target, filled, submitted });
+  assert.strictEqual(r(1, 0, 0), false, '1/0/0');
+  assert.strictEqual(r(1, 1, 0), false, '1/1/0');
+  assert.strictEqual(r(1, 0, 1), false, '1/0/1');
+  assert.strictEqual(r(1, 1, 1), true, '1/1/1');
+  assert.strictEqual(r(2, 1, 1), true, '2/1/1');
+  assert.strictEqual(r(2, 0, 0), false, '2/0/0');
+  assert.strictEqual(r(200, 200, 199), true, '200/200/199');
+  assert.strictEqual(r(300, 299, 299), true, '300/299/299');
+  assert.strictEqual(r(50, 40, 27), false, '50/40/27');
+});
+
 t('직원 지정이 자동을 이긴다(확정일이 없어도)', () => {
   assert.deepStrictEqual(resolveDue({ override: '2027-03-03', confirmedOn: '2027-01-05', today: '2027-01-01' }),
     { dueDate: '2027-03-03', dueState: 'ok', dueSource: 'manual' });
