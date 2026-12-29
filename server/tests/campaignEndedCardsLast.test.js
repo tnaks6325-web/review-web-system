@@ -153,5 +153,52 @@ console.log('\n[7] 진짜 공개 뷰');
 console.log('\n[8] gridHtml 도 끝난 공고가 맨 아래');
 same('gridHtml 카드 순서', gridIds(MIXED), MIXED_WANT);
 
+console.log('\n[9] 영수증이 모두 나간 「마감」 카드는 오늘 마감과 같은 등급');
+{
+  const RC = { work_kind: 'receipt' };
+  const rcFull = FULL('receipt-full', { ...RC, stateReason: 'receipt_full' });
+  const rcNoReason = FULL('receipt-no-reason', RC);
+  const rcUnknown = FULL('receipt-unknown', { ...RC, stateReason: 'receipt_schedule_unknown' });
+  const booking = FULL('booking-full', { work_kind: 'booking', stateReason: 'booking_full' });
+  const plain = FULL('soft_full');
+
+  const L = [rcFull, PRE('preopen', null), plain, OPEN('open'), DONE('today-done'), PRE('ended', false)];
+  const WANT = ['open', 'preopen', 'soft_full', 'receipt-full', 'today-done', 'ended'];
+  same('목록 화면 순서', listed(L), WANT);
+  same('gridHtml 순서', gridIds(L), WANT);
+  same('같은 등급(2) 안에서는 들어온 순서 — 오늘 마감이 먼저면 그대로 앞',
+    listed([DONE('today-done'), rcFull, plain]), ['soft_full', 'today-done', 'receipt-full']);
+
+  ok("receipt_full → reviewerNow 'receipt_full'", CC.reviewerNow(rcFull) === 'receipt_full', CC.reviewerNow(rcFull));
+  ok("영수증 soft_full(사유 없음)도 reviewerNow 'receipt_full'", CC.reviewerNow(rcNoReason) === 'receipt_full', CC.reviewerNow(rcNoReason));
+
+  ok("receipt_schedule_unknown → reviewerNow 'soft_full'", CC.reviewerNow(rcUnknown) === 'soft_full', CC.reviewerNow(rcUnknown));
+  ok("booking_full → reviewerNow 'soft_full'", CC.reviewerNow(booking) === 'soft_full', CC.reviewerNow(booking));
+  same('일정 확인 중 · 예약 자리 없음은 오늘 마감보다 위', listed([DONE('today-done'), rcUnknown, booking]),
+    ['receipt-unknown', 'booking-full', 'today-done']);
+
+  const back = { ...rcFull, state: 'open', stateReason: null, cutoffAt: '2027-01-07T09:00:00.000Z' };
+  ok("영수증이 돌아오면 reviewerNow 'join'", CC.reviewerNow(back) === 'join', CC.reviewerNow(back));
+  same('영수증이 돌아오면 맨 위', listed([PRE('preopen', null), DONE('today-done'), plain, back]),
+    ['receipt-full', 'preopen', 'soft_full', 'today-done']);
+
+  for (const [c, soldOut] of [[rcFull, true], [rcNoReason, true], [plain, false], [rcUnknown, false], [booking, false]]) {
+    const html = CC.cardHtml(c);
+    const button = html.includes('>마감</button>');
+    ok(`${c.id} — 「마감」 버튼 = reviewerNow 'receipt_full'`, button === (CC.reviewerNow(c) === 'receipt_full'), [button, CC.reviewerNow(c)]);
+    ok(`${c.id} — 「마감」 버튼·「영수증이 모두 나갔어요」 ${soldOut ? '있음' : '없음'}`,
+      button === soldOut && html.includes('영수증이 모두 나갔어요') === soldOut, [button, html.includes('영수증이 모두 나갔어요')]);
+  }
+
+  const real = (id, receiptFree) => ({ ...ctx.pv({ ...BASE, id, work_kind: 'receipt', window_start: null, window_end: null },
+    { ...Z, receiptFree }, new Date(THU14), null), id });
+  const soldOut = real('real-receipt-full', 0);
+  const left = real('real-receipt-left', 3);
+  ok('진짜 공개 뷰 · 남은 영수증 0 = receipt_full', soldOut.work_kind === 'receipt' && soldOut.state === 'soft_full' && soldOut.stateReason === 'receipt_full',
+    [soldOut.work_kind, soldOut.state, soldOut.stateReason]);
+  ok("진짜 공개 뷰 · 남은 영수증 0 → reviewerNow 'receipt_full'", CC.reviewerNow(soldOut) === 'receipt_full', CC.reviewerNow(soldOut));
+  ok("진짜 공개 뷰 · 남은 영수증 3 = open + 'join'", left.state === 'open' && CC.reviewerNow(left) === 'join', [left.state, CC.reviewerNow(left)]);
+}
+
 console.log(failed ? `\ncampaignEndedCardsLast: FAILED (${failed}/${n})` : `\ncampaignEndedCardsLast: passed (${n})`);
 process.exit(failed ? 1 : 0);
