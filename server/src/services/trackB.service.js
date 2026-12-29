@@ -2706,9 +2706,17 @@ async function _closeoutRosterCore(sheetId, tabName, { withCells = false } = {})
       const pk = Object.keys(cells).find(h => String(h).replace(/\s/g, '') === '상품');
       const cellProduct = pk ? String(cells[pk] == null ? '' : cells[pk]).trim() : '';
       cur.displayProduct = cellProduct || String(Object.prototype.hasOwnProperty.call(cov, 'product_name') ? cov.product_name : (r.product || '')).trim();
+      // 작업보드 「번호」 칸 값(workdeskTab 의 boardNo 와 같은 규칙: 칸 이름은 물리행에서, 값은 고친 것이 이긴다).
+      const nk = _numberColumnKey(r.row_json);
+      cur.boardNo = nk ? String(cells[nk] == null ? '' : cells[nk]).trim() : '';
     }
   }
   return out;
+}
+
+/** 작업표 줄 번호 — [seq, 「번호」 칸 값(없으면 '')]. 회수 요청 화면이 쓴다(결정 550). 읽기만. */
+async function boardNumbersForTab(sheetId, tabName) {
+  return (await _closeoutRosterCore(sheetId, tabName, { withCells: true })).map(r => [Number(r.seq), r.boardNo || '']);
 }
 
 /* 결정 489 — 견적(quote_id) → 없으면 계약(sales_id)으로 보낸 「접수 전」 작업오더 수. 연결 표 조회와 같은 순서(첫 키에서 찾으면 그 키).
@@ -7794,6 +7802,7 @@ async function ambiguousRowReport({ sheetId, tabName, maxGroups = 200, dedupeFn 
 }
 
 module.exports = {
+  boardNumbersForTab,   // 결정 550 — 회수 요청 화면의 줄 번호(작업보드 「번호」 칸 · 사본 0)
   rowReviewDoneInTx: _rowReviewDoneInTx,   // 결정 533 — 영수증 바꾸기가 「리뷰 냄」 판정을 줄 삭제·리뷰어 취소와 같은 함수로 본다(사본 0)
   hideParticipantInTx: _hideParticipantInTx,   // 결정 444 — 영수증 빼기가 줄 삭제 실행부(결정 439)를 재사용한다(새 삭제 함수 0)
   ambiguousRowReport,

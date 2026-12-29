@@ -57,6 +57,7 @@ svc.__setPoolForTest({
       ] };
     }
     if (/WITH targets AS/.test(sql)) return { rows: [] };
+    if (/to_regclass\('payment_refund_requests'\)/.test(sql)) return { rows: [{ ok: false }] };   // 결정 550 — 회수 표 없음
     throw new Error(`unexpected query: ${sql.slice(0, 90)}`);
   },
 });
@@ -130,8 +131,8 @@ svc.__setPoolForTest({
     '여러 이체결과는 카드 전체가 아니라 행별 판정에 맞춰 처리해야 한다');
   assert.match(workdesk, /입금 성공 승인/,
     '입금 이력이 없는 행에만 대조 승인 동작을 제공해야 한다');
-  assert.match(workdesk, /중복 입금 처리/,
-    '이미 입금된 행은 중복입금 후속관리로 보내야 한다');
+  assert.match(workdesk, /result\.state==='duplicate_payment' \? `<button [^>]*onclick="_pmOpenRefundFromTransfer\(\$\{rowIndex\}\)"/,
+    '이미 입금된 행은 중복입금 회수 창으로 보내야 한다');
   assert.doesNotMatch(workdesk, /남은 행 전체 완료/,
     '서로 다른 판정의 행을 일괄 대조 완료할 수 없어야 한다');
   assert.match(paymentResultSource, /function _adminUnconfirmedAccountPreview\(preview, rows\)/,

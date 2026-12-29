@@ -1011,15 +1011,18 @@ function clearAdminSession() {
     if (_errQueue.length) setTimeout(_flush, _THROTTLE_MS);
   }
 
+  // 주소의 # 뒤에는 로그인 없이 여는 링크의 비밀값이 있을 수 있다(결정 550 회수 안내) — 보고에 싣지 않는다. 사파리는 source 에 # 뒤까지 준다.
+  const _noHash = v => String(v || '').replace(/(https?:\/\/[^\s#]*)#[^\s:)]*/g, '$1');
+
   // ── window.onerror: 동기 JS 에러 ──
   const _prevOnError = window.onerror;
   window.onerror = function(message, source, lineno, colno, error) {
     _enqueue({
-      message: String(message).substring(0, 500),
-      source: String(source || '').substring(0, 200),
+      message: _noHash(message).substring(0, 500),
+      source: _noHash(source).substring(0, 200),
       lineno: lineno || 0,
       colno: colno || 0,
-      stack: (error && error.stack) ? error.stack.substring(0, 800) : '',
+      stack: (error && error.stack) ? _noHash(error.stack).substring(0, 800) : '',
       page: location.pathname,
       userAgent: navigator.userAgent.substring(0, 150),
       ts: new Date().toISOString(),
@@ -1032,11 +1035,11 @@ function clearAdminSession() {
   window.addEventListener('unhandledrejection', function(event) {
     const reason = event.reason;
     _enqueue({
-      message: '[UnhandledRejection] ' + String(reason && reason.message || reason).substring(0, 500),
+      message: '[UnhandledRejection] ' + _noHash(reason && reason.message || String(reason)).substring(0, 500),
       source: '',
       lineno: 0,
       colno: 0,
-      stack: (reason && reason.stack) ? reason.stack.substring(0, 800) : '',
+      stack: (reason && reason.stack) ? _noHash(reason.stack).substring(0, 800) : '',
       page: location.pathname,
       userAgent: navigator.userAgent.substring(0, 150),
       ts: new Date().toISOString(),

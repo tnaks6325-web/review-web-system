@@ -84,6 +84,7 @@ function harness({ failRecord = false } = {}) {
     ] } } }] };
     if (/FROM unconfirmed_transfer_reviews/.test(text)) return { rows: [] };
     if (/FROM external_work_transfers e/.test(text)) return { rows: [] };   // 결정 317 — 리뷰웹 밖 작업 표시 없음
+    if (/to_regclass\('payment_refund_requests'\)/.test(text)) return { rows: [{ ok: false }] };   // 결정 550 — 회수 표 없음
     if (/FROM review_index ri/.test(text) && /alreadyPaid/.test(text)) return { rows: [
       { reviewerName: '조현기', rowIndex: 77, rowJson: { 결제금액: '18,950' }, alreadyPaid: false },
     ] };

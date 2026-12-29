@@ -8,6 +8,15 @@ const { logger } = require('./logger');
 
 let sentryEnabled = false;
 
+const SECRET_HEADERS = ['x-refund-token'];
+function scrubSecretHeaders(event) {
+  const headers = event && event.request && event.request.headers;
+  if (headers) {
+    for (const key of Object.keys(headers)) if (SECRET_HEADERS.includes(key.toLowerCase())) headers[key] = '[FILTERED]';
+  }
+  return event;
+}
+
 function initSentry(app) {
   const dsn = process.env.SENTRY_DSN;
   if (!dsn) {
@@ -25,7 +34,10 @@ function initSentry(app) {
         Sentry.httpIntegration(),
         Sentry.expressIntegration({ app }),
       ],
+      // 성능 추적(transaction)에도 요청 헤더가 실린다 — 안내 링크의 열쇠는 둘 다에서 가린다(결정 550).
+      beforeSendTransaction: scrubSecretHeaders,
       beforeSend(event) {
+        scrubSecretHeaders(event);
         // PII 제거: 요청 바디에서 비밀번호 등 민감 정보 필터링
         if (event.request && event.request.data) {
           try {

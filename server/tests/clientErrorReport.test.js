@@ -81,6 +81,17 @@ const roi = require('../src/services/reviewerOrderIdentity.service');
   const sender = api.slice(api.indexOf("'/api/diag/client-error'") - 1200, api.indexOf("'/api/diag/client-error'") + 300);
   ok('화면은 로그인 정보를 붙여 보낸다(_getAuthHeaders)', /_getAuthHeaders\(\)/.test(sender) && /\.\.\.authHeaders/.test(sender));
   ok('공고 미리보기가 켜져 있을 때만 전용 관리자 토큰(리뷰어 세션 미부착)', /sessionStorage\.getItem\('camp_preview_tok'\)[\s\S]{0,600}classList\.contains\('pv'\)\) authHeaders = \{ Authorization: 'Bearer ' \+ pvTok \}/.test(sender));
+  // 결정 550 — 주소의 # 뒤(로그인 없는 링크의 비밀값)는 보고에 싣지 않는다. 사파리는 onerror 의 source 에 # 뒤까지 준다.
+  const def = (api.match(/const _noHash = (.+);\n/) || [])[1];
+  ok('# 뒤를 떼는 함수가 있다', !!def);
+  const noHash = new Function(`return (${def})`)();
+  const secret = 'T'.repeat(32);
+  ok('source 의 # 뒤를 뗀다', noHash(`https://a.kr/refund#t=${secret}`) === 'https://a.kr/refund');
+  ok('stack 의 # 뒤를 떼고 줄 번호는 남긴다', noHash(`@https://a.kr/refund#t=${secret}:135:36\nf@https://a.kr/api.js:1:2`) === '@https://a.kr/refund:135:36\nf@https://a.kr/api.js:1:2');
+  ok('주소가 아닌 # 은 그대로', noHash('Cannot read #name of null') === 'Cannot read #name of null');
+  const report = api.slice(api.indexOf('window.onerror = function'));
+  ok('보고의 message·source·stack 은 모두 그 함수를 지난다', (report.match(/_noHash\(/g) || []).length === 5
+    && !/(message|source|stack): String\(/.test(report) && !/\.stack\.substring/.test(report));
   console.log(`\n✅ clientErrorReport: ${n}개 통과`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
