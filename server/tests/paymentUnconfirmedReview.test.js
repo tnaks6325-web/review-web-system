@@ -20,10 +20,15 @@ assert.match(routes, /unconfirmed-transfer-review/,
 assert.match(routes, /duplicate-payment-case/,
   '중복입금 후속관리 API가 필요하다');
 const workdesk = fs.readFileSync(require.resolve('../../frontend/workdesk.html'), 'utf8');
-assert.match(workdesk, /function _pmOpenDuplicateCaseManagement\(\)/,
-  '중복입금 후속관리 목록을 여는 UI가 필요하다');
-assert.match(workdesk, /function _pmUpdateDuplicatePaymentCase\(caseId\)/,
-  '중복입금 후속관리 상태를 갱신하는 UI가 필요하다');
+// 결정 550 — 옛 후속관리 창은 새 회수 창이 대신한다(서버 옛 주소·표는 배포 순서 때문에 남는다).
+assert.match(workdesk, /function _pmOpenRefundFromTransfer\(rowIndex\)\{[^\n]*\n\s*const c=_pmUnconfirmedContext\(rowIndex\);[^\n]*\n\s*openPaymentRefund\(\{sheetId:/,
+  '미확인 이체의 이미 입금된 줄에서 새 회수 창이 열려야 한다');
+assert.match(workdesk, /result\.state==='duplicate_payment' \? `<button [^>]*onclick="_pmOpenRefundFromTransfer\(\$\{rowIndex\}\)"/,
+  '이미 입금된 줄의 단추가 새 회수 창을 불러야 한다');
+assert.match(workdesk, /\$\('#pmhead'\)\.innerHTML=[\s\S]{0,400}onclick="openPaymentRefundList\(\)"/,
+  '입금관리 머리에서 회수 목록이 열려야 한다');
+assert.doesNotMatch(workdesk, /_pmOpenDuplicateCaseForm|_pmOpenDuplicateCaseManagement|_pmUpdateDuplicatePaymentCase/,
+  '옛 후속관리 창으로 가는 길이 남으면 두 장부가 갈린다');
 assert.match(workdesk, /입금 성공 승인/,
   '입금 이력이 없는 행의 승인 버튼은 업무 용어로 명확히 표시해야 한다');
 
