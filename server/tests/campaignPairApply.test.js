@@ -110,6 +110,30 @@ const t = async (name, fn) => {
     assert.strictEqual(r.status, 403);
     assert.strictEqual(r.body.reason, 'popular_locked');
   });
+  await t('★★ 잠금 순서(완화 금지): 두 공고 행(id 순) → owner → phone → 두 작업표(문자열 순) — 저장보다 먼저', async () => {
+    // 인기 공고를 먼저 만들고 작업표 이름은 뒤로 가게 둔다 — 정렬이 빠지면 작업표를 거꾸로 잠근다(진짜 PostgreSQL 시험 ④의 평소 검사판)
+    const P = await seed.mkCampaign({ id: 'lock_a_pop', is_popular: true, hold_ttl_min: 30, linked_sheet_id: 'wt_zz', linked_tab_name: '작업 ZZ' });
+    const N = await seed.mkCampaign({ id: 'lock_b_nor', linked_sheet_id: 'wt_aa', linked_tab_name: '작업 AA' });
+    const rv = await seed.mkReviewer('잠금순서');
+    const seen = [];
+    const original = pool.connect;
+    pool.connect = async () => {
+      const c = await original();
+      return { ...c, query: (sql, params) => { seen.push({ sql: String(sql), params }); return c.query(sql, params); } };
+    };
+    try { assert.strictEqual((await pairApply(rv, P, N)).status, 200); }
+    finally { pool.connect = original; }
+    const at = (re) => seen.findIndex((x) => re.test(x.sql));
+    const rowLock = at(/FROM recruit_campaigns WHERE id = ANY\(\$1::text\[\]\) ORDER BY id FOR UPDATE/);
+    const owner = at(/camp_hold_owner/);
+    const phone = at(/camp_hold_phone/);
+    const tabs = seen.map((x, i) => ({ ...x, i })).filter((x) => /camp_tab_daily/.test(x.sql));
+    const insert = at(/INSERT INTO campaign_applications/);
+    assert.ok(rowLock >= 0, '두 공고 행은 id 순으로 잠근다');
+    assert.ok(rowLock < owner && owner < phone && phone < tabs[0].i, JSON.stringify([rowLock, owner, phone, tabs[0].i]));
+    assert.deepStrictEqual(tabs.slice(0, 2).map((x) => x.params), [['wt_aa', '작업 AA'], ['wt_zz', '작업 ZZ']]);
+    assert.ok(tabs[1].i < insert, '작업표 잠금 둘 다 저장 전에');
+  });
   await t('★ 일반 쪽 문에 걸리면 0줄', async () => {
     const { rv, P, N } = await world({ nor: { recruit_total: 1 } });
     await past(await seed.mkReviewer('먼저온이'), N);
