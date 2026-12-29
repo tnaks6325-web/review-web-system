@@ -285,6 +285,26 @@ function totalQuotaUsage(c, counts, schedule = null) {
   };
 }
 
+/** 남은 자리가 없는가(총원·표 기준 · 예약 · 영수증) — 「다시 오픈」을 약속할 수 있는지의 한 판정(reopensAt · `_willResume`).
+ *  usage = 이미 센 totalQuotaUsage 가 있으면 넘긴다. */
+function seatsExhausted(c, counts, schedule = null, usage = totalQuotaUsage(c, counts, schedule)) {
+  if (usage.cap > 0 && (usage.applicationUsed >= usage.cap || (usage.mode === 'on' && usage.wouldClose))) return true;
+  if (counts && typeof counts.bookingFree === 'number' && counts.bookingFree <= 0) return true;
+  if (counts && typeof counts.receiptFree === 'number' && counts.receiptFree <= 0) return true;
+  return false;
+}
+
+/** 결정 228 — 일정표에서 오늘 **다음**으로 팔 상품이 있는 날(없으면 null).
+ *  sequentialUsed 에는 마감 아닌 상품만 실린다(optionCapsFromViews) — 빠진 상품 = 마감, 정원이 찬 상품의 날도 건너뛴다. */
+function _nextSequentialDay(caps, todayStr) {
+  const used = caps.sequentialUsed || {};
+  const day = caps.sequentialSchedule.days.find(x => {
+    const u = used[x.optKey];
+    return x.date > todayStr && !!u && (Number(u.used) || 0) < (Number(u.recruitTotal) || 0);
+  });
+  return day ? day.date : null;
+}
+
 /** 결정 379 — 이 정원 재료가 Q&A 공고(오늘 자리 수가 숫자로 실림)인가 = 날짜별 계획을 판정에 쓰지 않는 공고.
  *  ★ computeCampaignState 의 isQna 와 같은 재료(counts.qnaToday) — 단일 출처. */
 function qnaIgnoresPlans(counts) {
@@ -735,9 +755,15 @@ function computeCampaignState(c, counts, now = new Date(), schedule = null) {
   //   ★★ 2026-08-21: 주말 미게시(104)·0명 조절(095) 인 날은 건너뛴다 — 종전에는 무조건 "내일"이라
   //     주말 제외 공고가 금요일 마감 시 "(토) 다시 오픈"이라 말하고 정작 토요일엔 "월요일 재개"로
   //     문구가 뒤집혔다(사용자 신고). 판정은 nextOpenDate 하나(= apply 게이트와 같은 근거).
-  const _reopenIso = () => kstDateAtIso(
-    nextOpenDate(c, todayStr, sch, counts.plans || null),
-    openMinutesFor(c));
+  //   ★ 다시 여는 날이 없으면 null(결정 172 추기 4) — 자리 없음 · 영수증 일정·순차진행 일정표는 그 일정의 다음 날만 말한다.
+  const _reopenDay = () => {
+    if (seatsExhausted(c, counts, sch, totalUsage)) return null;
+    if (rsc && rsc.unknown) return null;
+    if (rscOk) return require('../utils/receiptSchedule').nextOpenDay(rsc.list, carry, todayStr);
+    if (counts.optionCaps && counts.optionCaps.sequentialSchedule) return _nextSequentialDay(counts.optionCaps, todayStr);
+    return nextOpenDate(c, todayStr, sch, counts.plans || null);
+  };
+  const _reopenIso = () => kstDateAtIso(_reopenDay(), openMinutesFor(c));
 
   // 명시적으로 0명을 저장한 날은 "오늘 정원을 다 채움"이 아니라 관리자가 정한 휴무다.
   // 시트 일정이 없는 공고도 같은 의미로 처리해야, 0명 계획 구간이 `daily_done`으로
@@ -2292,6 +2318,7 @@ module.exports = {
   dailyQuota,
   effectiveQuota,
   totalQuotaUsage,
+  seatsExhausted,   // 남은 자리 없음 — reopensAt 과 라우트 `_willResume` 이 같은 판정
   timeStrToMinutes,
   kstDayStartUtc,
   kstMinutesOfDay,
