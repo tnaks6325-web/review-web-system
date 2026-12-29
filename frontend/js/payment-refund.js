@@ -135,7 +135,7 @@
     const r=S.req;
     let h=`<div class="rfg">${kv('받는 분',`<b>${esc(r.name)}</b>`)}${kv('작업',esc(r.workLabel||'—')+ROW(r.rowNo))}</div>
 <p class="rfl">입금된 내역</p><div class="rfg rfsc"><table><thead><tr><th>구분</th><th>입금 일시</th><th class="r">금액</th><th>받은 사람</th><th>받은 계좌</th></tr></thead><tbody>
-<tr><td>처음 입금</td><td>${when(r.first.at)}</td><td class="r">${won(r.first.amount)}</td><td class="rfok">${r.recipientCheck==='staff'?'직원 확인':'계좌 일치'}</td><td>${acct(r.first.bankName||r.bankName,r.first.accountTail||r.accountTail)}</td></tr>
+<tr><td>처음 입금</td><td>${when(r.first.at)}</td><td class="r">${won(r.first.amount)}</td><td class="rfok">계좌 일치</td><td>${acct(r.first.bankName||r.bankName,r.first.accountTail||r.accountTail)}</td></tr>
 <tr><td><b>중복 입금</b></td><td><b>${when(r.second.at)}</b></td><td class="r"><b>${won(r.second.amount)}</b></td><td class="rfok"${r.recipientCheckedBy?` title="${esc(r.recipientCheckedBy)}, ${when(r.recipientCheckedAt)}"`:''}>${r.recipientCheck==='staff'?'직원 확인':'계좌 일치'}</td><td>${r.second.accountTail?acct(r.second.bankName||r.bankName,r.second.accountTail):'은행 앱에서 확인'}</td></tr></tbody></table></div>`;
     if(r.status==='cancelled') return h+`<div class="rfg">${kv('취소',`${when(r.cancelledAt)} ${esc(r.cancelledBy||'')}`)}${kv('이유',esc(r.cancelReason||'—'))}</div>${again()}`;
     if(r.status==='returned') return h+`<div class="rfg">${kv('돌려받은 금액',`<b>${won(r.amount)}</b>`)}${kv('반환 확인',`${when(r.returnedAt)} ${esc(r.returnedBy||'')}`)}</div>${again()}`;
