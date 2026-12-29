@@ -2295,6 +2295,16 @@ router.post('/order', async (req, res, next) => {
         require('../services/campaignPriceReport.service').recordPriceReport({ orderSubmissionId: _osid, phone8: _p8 })
           .catch(e => logger.warn(`[submit/order] 결제금액 차이 가격 신고 실패(무시): ${e.message}`));
       });
+    } else if (!captureFlags.some(f => f.code === 'product_differs' || f.code === 'qty_differs')) {
+      /* 결정 549 — 쿠팡 500원 이상 가격 변동은 🚩·안내 없이 그대로 접수하고 직원 인지용으로만 센다(응답 뒤 · 실패해도 접수 유효).
+         다른 상품·개수를 산 것으로 보이는 주문은 가격 변동의 근거가 아니다. */
+      const _osid = ledger.orderSubmissionId, _p8 = (holdCtx && holdCtx.phone8) || _idPhone8 || '';
+      const _chk = { holdCtx, capturePrice: b.productCapturePrice, typedPrice: price, captureItemPrice };
+      setImmediate(() => {
+        require('../services/capturePriceCheck.service').detectPriceChange(_chk)
+          .then(change => change && require('../services/campaignPriceReport.service').recordPriceReport({ orderSubmissionId: _osid, phone8: _p8, change }))
+          .catch(e => logger.warn(`[submit/order] 가격 변동 신고 실패(무시): ${e.message}`));
+      });
     }
     // ★ 2026-10-02 B안 — 리뷰어가 캡처와 **다른 상품**을 골랐으면 막지 않고 접수하되(판독이 틀릴 수 있다)
     //   리뷰어 비정상로그에 남겨 담당자가 확인하게 한다. 둘 다 그 작업 선택지로 짝지어진 경우만(모르면 침묵).
