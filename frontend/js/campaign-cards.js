@@ -510,6 +510,7 @@
    *   'join'            지금 참여할 수 있다(서버 상태 open · 품절 멈춤 아님 · 재참여 잠금 아님)
    *   'paused'          품절로 잠시 멈춤(결정 259 — 서버 apply 가 campaign_paused 로 막는다)
    *   'repurchase_wait' 재참여 대기(모든 명의가 재참여 기간 안 — 서버 apply 가 repurchase_window 로 막는다)
+   *   'closed'          끝난 공고 — 서버 상태 closed, 또는 「다시 열지 않는다」(_noResume · 결정 172)로 「모집 종료」라 그리는 카드
    *   그 밖             서버 상태 그대로(preopen · cutoff · daily_done · soft_full · closed · weekend_unpublished …)
    * 사진 위 「● 지금 구매 가능」 띠 · 아래 버튼 · 「바로참여」 표시 · 목록 정렬 등급이 **이 값 하나**를 본다 —
    * 종전엔 띠는 state 만, 버튼은 멈춤·잠금까지, 정렬은 멈춤만 봐서 한 카드가 「지금 구매 가능」+「재참여 대기 중」을 함께 말했다.
@@ -517,6 +518,7 @@
    */
   function reviewerNow(c, o) {
     if (!c) return '';
+    if (_noResume(c)) return 'closed';
     const st = c.state || '';
     if (st !== 'open') return st;
     if (o && o.admin) return 'join';
@@ -1248,10 +1250,12 @@
   /**
    * Q&A 공고를 맨 앞으로(결정 321 변경 · 사용자 확정 2026-11-03 「탭 구분 없이 첫 번째로」) — 안정 분할이라
    * Q&A 끼리·나머지 끼리는 들어온 순서(= sortByAvailability 결과)를 그대로 둔다.
+   * ★ 끝난 Q&A(「모집 종료」)는 앞으로 올리지 않는다 — 정렬이 맨 아래로 내린 자리를 지킨다(결정 172 추기 6).
    */
   function qnaFirst(list) {
     const arr = list || [];
-    return arr.filter(c => c && c.work_kind === 'qna').concat(arr.filter(c => !(c && c.work_kind === 'qna')));
+    const front = c => !!c && c.work_kind === 'qna' && reviewerNow(c) !== 'closed';
+    return arr.filter(front).concat(arr.filter(c => !front(c)));
   }
 
   /** 여러 카드를 2열 그리드로 감싼 HTML(호출부에서 partHtml 대신 사용 가능) */
