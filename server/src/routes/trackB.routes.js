@@ -4914,23 +4914,23 @@ const _refund = run => async (req, res, next) => {
   try { res.set('Cache-Control', 'no-store').json({ ok: true, ...(await run(req)) }); }
   catch (err) { _refundErr(err, res, next); }
 };
-const _refundAdmin = [authMiddleware, adminOrMasterMiddleware];
+// 권한 두 개는 줄마다 글자 그대로 적는다 — paymentBatch 가드가 `/payment*` 선언을 그렇게 읽는다.
 // 고정 경로(lookup)를 :id 보다 먼저 둔다.
-router.get('/payment/refund/lookup', _refundAdmin, _refund(req => paymentRefundSvc.lookupTransfers({
+router.get('/payment/refund/lookup', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.lookupTransfers({
   participantId: req.query.participantId, sheetId: req.query.sheetId, tabName: req.query.tabName, rowIndex: req.query.rowIndex })));
-router.get('/payment/refund', _refundAdmin, _refund(req => paymentRefundSvc.list({ status: req.query.status, limit: req.query.limit })));
-router.post('/payment/refund', _refundAdmin, _refund(req => {
+router.get('/payment/refund', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.list({ status: req.query.status, limit: req.query.limit })));
+router.post('/payment/refund', authMiddleware, adminOrMasterMiddleware, _refund(req => {
   const b = req.body || {};
   return paymentRefundSvc.createRequest({ participantId: b.participantId, firstKey: b.firstKey, secondKey: b.secondKey,
     manual: b.manual, recipientConfirmed: b.recipientConfirmed, by: _by(req) });
 }));
-router.get('/payment/refund/:id', _refundAdmin, _refund(req => paymentRefundSvc.getRequest(req.params.id)));
-router.post('/payment/refund/:id/sent', _refundAdmin, _refund(req => paymentRefundSvc.markSent({ id: req.params.id, by: _by(req) })));
-router.post('/payment/refund/:id/returned', _refundAdmin, _refund(req => paymentRefundSvc.markReturned({ id: req.params.id, bankKey: (req.body || {}).bankKey, by: _by(req) })));
-router.post('/payment/refund/:id/cancel', _refundAdmin, _refund(req => paymentRefundSvc.cancel({ id: req.params.id, reason: (req.body || {}).reason, by: _by(req) })));
-router.post('/payment/refund/:id/reopen', _refundAdmin, _refund(req => paymentRefundSvc.reopen({ id: req.params.id })));
-router.get('/payment/refund-account', _refundAdmin, _refund(async () => ({ account: await paymentRefundSvc.getCompanyAccount() })));
-router.post('/payment/refund-account', _refundAdmin, _refund(req => {
+router.get('/payment/refund/:id', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.getRequest(req.params.id)));
+router.post('/payment/refund/:id/sent', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.markSent({ id: req.params.id, by: _by(req) })));
+router.post('/payment/refund/:id/returned', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.markReturned({ id: req.params.id, bankKey: (req.body || {}).bankKey, by: _by(req) })));
+router.post('/payment/refund/:id/cancel', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.cancel({ id: req.params.id, reason: (req.body || {}).reason, by: _by(req) })));
+router.post('/payment/refund/:id/reopen', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.reopen({ id: req.params.id })));
+router.get('/payment/refund-account', authMiddleware, adminOrMasterMiddleware, _refund(async () => ({ account: await paymentRefundSvc.getCompanyAccount() })));
+router.post('/payment/refund-account', authMiddleware, adminOrMasterMiddleware, _refund(req => {
   const b = req.body || {};
   return paymentRefundSvc.saveCompanyAccount({ bank: b.bank, account: b.account, holder: b.holder, confirm: b.confirm });
 }));
