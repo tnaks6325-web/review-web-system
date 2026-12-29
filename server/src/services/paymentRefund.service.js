@@ -234,12 +234,17 @@ async function _find(who) {
     candidates.push({ key: `item:${i.id}`, at: _ms(i.paidAt), amount: Number(i.amount), source: 'item', account: 'match', acct: i.acct, usedBy: null });
   }
 
-  const amounts = [...new Set([...prices, ...candidates.map(c => c.amount)])].filter(a => Number.isInteger(a) && a > 0);
-  if (amounts.length) {
+  /* ★ 이 줄의 금액 = 상품값 ∪ 이 줄 항목 ∪ 다른 줄 몫이 아닌 파일·항목 이체. 통장은 이 금액만 찾고 목록도 이 금액만 낸다.
+     다른 작업 몫의 금액까지 넣으면 금액만 같은 남의 이체가 「고를 수 있음」으로 섞인다(결정 550). */
+  const lineAmounts = new Set([...prices, ...items.map(i => Number(i.amount)), ...candidates.filter(c => !c.usedBy).map(c => c.amount)]
+    .filter(a => Number.isInteger(a) && a > 0));
+  const shown = candidates.filter(c => lineAmounts.has(c.amount));   // 잠긴 줄도 같은 금액이면 남긴다(왜 못 고르는지)
+  const hiddenCount = candidates.length - shown.length;
+  if (lineAmounts.size) {
     const { rows } = await pool.query(
       `SELECT bank, tid, traded_at AS "tradedAt", amount FROM payment_bank_rows
         WHERE kind = 'other_out' AND amount = ANY($1::int[])
-        ORDER BY traded_at DESC, tid LIMIT 200`, [amounts]);
+        ORDER BY traded_at DESC, tid LIMIT 200`, [[...lineAmounts]]);
     const bankRows = rows.map(r => ({ key: `bank:${r.bank}:${r.tid}`, at: _ms(r.tradedAt), amount: Number(r.amount) }));
     for (const c of candidates) _takeBankRow(bankRows, c.amount, c.at);
     for (const i of paid) {
@@ -248,17 +253,17 @@ async function _find(who) {
       if (row) { row.taken = false; row.usedBy = i.label; }
     }
     for (const r of bankRows) {
-      if (!r.taken) candidates.push({ key: r.key, at: r.at, amount: r.amount, source: 'bank', account: 'unknown', acct: null, usedBy: r.usedBy || null });
+      if (!r.taken) shown.push({ key: r.key, at: r.at, amount: r.amount, source: 'bank', account: 'unknown', acct: null, usedBy: r.usedBy || null });
     }
   }
-  candidates.sort((a, b) => a.at - b.at || a.key.localeCompare(b.key));
+  shown.sort((a, b) => a.at - b.at || a.key.localeCompare(b.key));
 
   const primary = accounts.size ? [...accounts.keys()][0] : '';
   const info = (primary && accounts.get(primary)) || { bankName: '', memo: '' };
   const person = { participantId: p.id, name: p.name, workLabel: p.workLabel, rowNo: p.rowIndex,
     bankName: info.bankName, accountTail: primary.slice(-4), transferMemo: info.memo };
-  await _markRequested(p, person, candidates);
-  return { p, person, accounts, candidates, unreadable };
+  await _markRequested(p, person, shown);
+  return { p, person, accounts, candidates: shown, hiddenCount, unreadable };   // 만들기도 화면에 낸 후보로만 판단한다
 }
 
 /** 살아 있는 회수 요청의 「중복 입금」으로 이미 쓴 이체를 표시한다(키 모양이 달라도 같은 이체면). */
@@ -299,9 +304,9 @@ async function lookupTransfers(who = {}) {
   const { rows: sync } = await pool.query(`SELECT MIN(last_synced_at) AS at FROM payment_bank_sync WHERE last_ok`);
   const transfers = found.candidates.map(_outCandidate);
   const open = transfers.filter(t => t.selectable);
-  const suggested = open.length === 2 && open[0].account === 'match' && open[0].at < open[1].at
+  const suggested = open.length === 2 && open[0].account === 'match' && open[0].at < open[1].at && open[0].amount === open[1].amount
     ? { firstKey: open[0].key, secondKey: open[1].key } : null;
-  return { person: found.person, transfers, suggested, unreadableFiles: found.unreadable,
+  return { person: found.person, transfers, suggested, hiddenCount: found.hiddenCount, unreadableFiles: found.unreadable,
     bankSyncedAt: _iso(sync[0] && sync[0].at), existing: existing.map(r => _shape(r, company)) };
 }
 
@@ -343,6 +348,7 @@ async function createRequest({ participantId, firstKey, secondKey, manual, recip
   if (second) {
     _refuseUnusable(second);
     if (second.at <= first.at) fail('order_invalid', '중복 입금이 처음 입금보다 나중이어야 합니다.');
+    if (second.amount !== first.amount) fail('amount_mismatch', '두 이체의 금액이 같아야 합니다.');
   } else {
     const at = _manualAt(manual.at);
     const amount = Number(manual.amount);

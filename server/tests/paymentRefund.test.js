@@ -438,6 +438,77 @@ async function rejects(p, code) {
     assert.strictEqual(row.second_key, `manual:${s.id}:${localInput(at)}:20500`);
   });
 
+  /* ── 13) ~ 15) 실제 기록 모양 — 금액으로 목록 줄이기 · 같은 금액 ──── */
+  await section('13) 이 줄 항목은 실패 하나뿐 · 다른 금액의 성공 줄 + 17일 뒤 통장 출금 → 그 금액 두 건만', async () => {
+    const mine = await scene({ price: 9900 }); const b = await batch();
+    await item(mine, b, { status: 'failed', price: 9500, amount: 9900, resultStatus: '결과 파일에 없음' });
+    await q(`INSERT INTO reviewers (name, phone, bank_name, bank_account, account_holder) VALUES ($1,$2,'가짜은행',$3,$1)`, [mine.name, `010-0000-${pad(mine.n)}${pad(mine.seq)}`, mine.acct]);
+    await q(`INSERT INTO review_index (reviewer_name, sheet_id, tab_name, row_index, phone8, is_submitted) VALUES ($1,$2,$3,1,$4,TRUE)`, [mine.name, mine.sheetId, mine.tab, `0000${pad(mine.n)}${pad(mine.seq)}`]);
+    const a = atKst(20, 10, 0);
+    const lines = [{ at: a, acct: mine.acct, amount: 12400 }];
+    for (const [i, amount] of [22700, 8600, 39900].entries()) {   // 같은 계좌가 다른 작업에서 받은 정상 지급
+      const other = await scene({ acct: mine.acct, price: amount, name: mine.name });
+      const at = atKst(25 - i, 11, 0);
+      await item(other, b, { at });
+      lines.push({ at, acct: mine.acct, amount });
+    }
+    const sha = await upload(b, lines);
+    const late = await bankRow(atKst(3, 10, 0), 12400);
+    const unrelated = await bankRow(atKst(2, 9, 0), 39900);   // 금액만 같은 남의 이체
+    await bankRow(atKst(2, 9, 30), 8600);
+
+    const L = await look(mine);
+    assert.deepStrictEqual(L.transfers.map(t => [t.amount, t.source, t.account, t.selectable]), [[12400, 'file', 'match', true], [12400, 'bank', 'unknown', true]]);
+    assert.strictEqual(L.transfers[1].key, late);
+    assert.strictEqual(L.hiddenCount, 3);
+    assert.strictEqual(L.person.accountTail, mine.acct.slice(-4));
+    const [first, second] = L.transfers.map(t => t.key);
+    assert.deepStrictEqual(L.suggested, { firstKey: first, secondKey: second });
+    // 화면에 없는 키는 만들기에서도 없는 이체다.
+    await rejects(create(mine, { firstKey: first, secondKey: unrelated, recipientConfirmed: true }), 'transfer_not_found');
+    await rejects(create(mine, { firstKey: `file:${sha}:2`, secondKey: second, recipientConfirmed: true }), 'transfer_not_found');
+    await rejects(create(mine, { firstKey: first, secondKey: second }), 'recipient_unconfirmed');
+
+    // 이 줄의 상품값(9,500)·항목 금액(9,900)은 파일에 없어도 통장에서 찾는다.
+    const byPrice = await bankRow(atKst(1, 9, 0), 9500);
+    const byItem = await bankRow(atKst(1, 9, 30), 9900);
+    const L2 = await look(mine);
+    assert.deepStrictEqual(L2.transfers.map(t => t.key), [first, second, byPrice, byItem]);
+
+    const r = (await create(mine, { firstKey: first, secondKey: second, recipientConfirmed: true })).request;
+    assert.deepStrictEqual([r.amount, r.recipientCheck, r.accountTail], [12400, 'staff', mine.acct.slice(-4)]);
+  });
+
+  await section('14) 같은 금액이 같은 날 4건 · 3건이 다른 줄 몫 → 이 줄 것 1건만 고를 수 있다', async () => {
+    const mine = await scene({ price: 13300 }); const b = await batch(); const a = atKst(11, 9, 0);
+    await item(mine, b, { at: a });
+    const labels = [];
+    for (let i = 1; i <= 3; i++) {
+      const other = await scene({ acct: mine.acct, price: 13300 });
+      await item(other, b, i < 3 ? { at: a + i * 1000 } : { status: 'pending' });
+      labels.push(other.label);
+    }
+    await upload(b, [0, 1, 2, 3].map(i => ({ at: a + i * 1000, acct: mine.acct, amount: 13300 })));
+    const L = await look(mine);
+    assert.deepStrictEqual(L.transfers.map(t => t.selectable), [true, false, false, false]);
+    assert.deepStrictEqual(L.transfers.slice(1).map(t => t.usedBy).sort(), labels.sort());
+    assert.strictEqual(L.hiddenCount, 0, '같은 금액은 잠겨 있어도 보여 준다');
+    assert.strictEqual(L.suggested, null);
+    for (const t of L.transfers.slice(1)) await rejects(create(mine, { firstKey: L.transfers[0].key, secondKey: t.key }), 'transfer_in_use');
+  });
+
+  await section('15) 금액이 다른 두 이체 — suggested 없음 · 만들기 400 amount_mismatch', async () => {
+    const s = await scene({ price: 14100 }); const b = await batch(); const a = atKst(6, 9, 0), c = atKst(5, 9, 0);
+    await item(s, b, { at: a });
+    await upload(b, [{ at: a, acct: s.acct, amount: 14100 }, { at: c, acct: s.acct, amount: 14500 }]);
+    const L = await look(s);
+    assert.deepStrictEqual(L.transfers.map(t => [t.amount, t.selectable]), [[14100, true], [14500, true]]);
+    assert.strictEqual(L.suggested, null);
+    const e = await rejects(create(s, { firstKey: L.transfers[0].key, secondKey: L.transfers[1].key }), 'amount_mismatch');
+    assert.deepStrictEqual([e.status, e.message], [400, '두 이체의 금액이 같아야 합니다.']);
+    assert.strictEqual((await q(`SELECT COUNT(*)::int AS c FROM payment_refund_requests WHERE participant_id=$1`, [s.id]))[0].c, 0);
+  });
+
   /* ── 7) 상태 전이 ───────────────────────────────────────── */
   await section('7) 상태 전이 · state_changed · bankKey 검사/재사용 거부 · reopen', async () => {
     const mk = async price => {
@@ -591,7 +662,7 @@ async function rejects(p, code) {
   await section('직원 HTTP — lookup 이 :id 보다 먼저 · 오류 모양 · id 검사 · 계좌 GET/POST', async () => {
     const L = await call('GET', R + '/lookup?participantId=' + s1.id, 'admin');
     assert.strictEqual(L.status, 200);
-    assert.deepStrictEqual(Object.keys(L.body).sort(), ['bankSyncedAt', 'existing', 'ok', 'person', 'suggested', 'transfers', 'unreadableFiles']);
+    assert.deepStrictEqual(Object.keys(L.body).sort(), ['bankSyncedAt', 'existing', 'hiddenCount', 'ok', 'person', 'suggested', 'transfers', 'unreadableFiles']);
     assert.deepStrictEqual(Object.keys(L.body.transfers[0]).sort(), ['account', 'amount', 'at', 'key', 'reason', 'selectable', 'source', 'usedBy']);
     const one = await call('GET', R + '/' + r1.id, 'admin');
     assert.strictEqual(one.status, 200);
