@@ -7,7 +7,7 @@
   'use strict';
   const BASE='/api/trackb/payment/refund';
   const CSS=`
-#rfdov{--rl:rgba(0,0,0,.12);--rs:#5c5c61;padding:16px}
+#rfdov{z-index:9300;--rl:rgba(0,0,0,.12);--rs:#5c5c61;padding:16px}
 #rfdov .rfw{background:#fff;color:#1d1d1f;border-radius:12px;box-shadow:0 0 0 .5px rgba(0,0,0,.2),0 18px 48px rgba(0,0,0,.28);width:680px;max-width:100%;height:min(780px,calc(100vh - 32px));display:flex;flex-direction:column;overflow:hidden;font-size:13px;line-height:1.5;font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere}
 #rfdov button,#rfdov input,#rfdov textarea{font:inherit;color:inherit}
 #rfdov button{cursor:pointer}
@@ -79,22 +79,21 @@
 
   /* 요청 — 화면을 닫거나 다른 줄을 연 뒤 늦게 온 답은 버린다. */
   async function call(path,opts){ const mine=seq; let r=null; try{ r=await api(BASE+path,opts); }catch(_){ r=null; } return mine===seq&&S?{r}:null; }
-  const post=(path,body)=>call(path,{method:'POST',body:JSON.stringify(body||{})});
 
   async function loadWho(who){
-    seq++; S.who=who; S.look=null; S.err=''; draw();
-    const q=who.participantId?'participantId='+encodeURIComponent(who.participantId):`sheetId=${encodeURIComponent(who.sheetId)}&tabName=${encodeURIComponent(who.tabName)}&rowIndex=${encodeURIComponent(who.rowIndex)}`;
+    seq++; Object.assign(S,{tab:'req',who,look:null,req:null,cands:null,bankKey:'',first:'',second:'',manual:null,sure:false,err:''}); draw();
+    const q=who.participantId?'participantId='+encodeURIComponent(who.participantId):`sheetId=${encodeURIComponent(who.sheetId)}&tabName=${encodeURIComponent(who.tabName)}&${who.rowIndex!=null&&who.rowIndex!==''?'rowIndex='+encodeURIComponent(who.rowIndex):'name='+encodeURIComponent(who.name||'')}`;
     const x=await call('/lookup?'+q); if(!x) return;
     if(!x.r||!x.r.ok){ S.err=_wdErr(x.r,'입금 내역을 불러오지 못했습니다'); draw(); return; }
-    S.look=x.r;
+    S.look=x.r; if(x.r.choices){ draw(); return; }
     const live=(x.r.existing||[]).find(e=>e.status==='ready'||e.status==='sent');
     if(live&&!who.fresh){ await loadReq(live.id); return; }
     const g=x.r.suggested; S.first=g?g.firstKey:''; S.second=g?g.secondKey:'';
-    if(!g){ const m=(x.r.transfers||[]).filter(t=>t.account==='match'&&t.selectable); if(m.length===1) S.first=m[0].key; }
+    if(!g){ const m=(x.r.transfers||[]).filter(t=>t.account==='match'&&t.selectable&&!t.needsConfirm); if(m.length===1) S.first=m[0].key; }
     draw();
   }
   async function loadReq(id){
-    seq++; S.tab='req'; S.err=''; S.req=null; S.cands=null; draw();
+    seq++; Object.assign(S,{tab:'req',err:'',req:null,cands:null,bankKey:''}); draw();
     const x=await call('/'+encodeURIComponent(id)); if(!x) return;
     if(!x.r||!x.r.ok){ S.err=_wdErr(x.r,'회수 요청을 불러오지 못했습니다'); draw(); return; }
     S.req=x.r.request; S.cands=x.r.returnCandidates||[]; draw();
@@ -109,11 +108,15 @@
   /* ── 그리기 ── */
   function secondOf(){ if(S.manual) return {account:'unknown',at:S.manual.at?S.manual.at+':00+09:00':'',amount:firstOf()?firstOf().amount:0}; return ((S.look&&S.look.transfers)||[]).find(t=>t.key===S.second)||null; }
   function firstOf(){ return ((S.look&&S.look.transfers)||[]).find(t=>t.key===S.first)||null; }
+  const ROW=n=>n!=null&&n!==''?`, ${esc(n)}번 줄`:'';
+  function unsure(t){ return !!t&&(t.needsConfirm||t.account!=='match'); }
+  function whyOf(t){ return t.confirmText||'이 이체의 받는 분이 기록에 없습니다.'; }
+  function choiceHtml(){ return `<p class="rfl">같은 이름이 여러 줄입니다. 돌려받을 줄을 고르세요</p><div class="rfg">${S.look.choices.map(c=>`<div class="rfk"><span>${c.rowNo!=null?esc(c.rowNo)+'번 줄':'—'}</span><span><button class="rfa" data-a="pick" data-id="${esc(c.participantId)}" type="button"><b>${esc(c.name)}</b></button>${c.orderTail?` <span class="rfmu">주문번호 끝 ${esc(c.orderTail)}</span>`:''}</span></div>`).join('')}</div>`; }
   function pickHtml(){
     const L=S.look, p=L.person||{}, ts=L.transfers||[], f=firstOf(), s=secondOf();
-    let h=`<div class="rfg">${kv('받는 분',`<b>${esc(p.name||'—')}</b>`)}${kv('작업',esc(p.workLabel||'—')+(p.rowNo?`, ${esc(p.rowNo)}번 줄`:''))}${kv('받는 계좌',acct(p.bankName,p.accountTail))}</div>`;
+    let h=`<div class="rfg">${kv('받는 분',`<b>${esc(p.name||'—')}</b>`)}${kv('작업',esc(p.workLabel||'—')+ROW(p.rowNo))}${kv('받는 계좌',acct(p.bankName,p.accountTail))}</div>`;
     h+=`<p class="rfl">두 번 나간 이체를 고르세요</p><div class="rfg rfsc"><table><thead><tr><th>처음</th><th>중복</th><th>입금 일시</th><th class="r">금액</th><th>받은 사람</th></tr></thead><tbody>`;
-    h+=ts.length?ts.map(t=>{ const who=t.usedBy?`<span class="rfmu">다른 작업의 입금: ${esc(t.usedBy)}</span>`:!t.selectable?`<span class="rfmu">${esc(t.reason||'고를 수 없음')}</span>`:t.account==='match'?'<span class="rfok">계좌 일치</span>':'<span class="rfwn">확인 필요</span>';
+    h+=ts.length?ts.map(t=>{ const who=t.usedBy?`<span class="rfmu">다른 줄의 입금: ${esc(t.usedBy)}${ROW(t.usedByRowNo)}</span>`:!t.selectable?`<span class="rfmu">${esc(t.reason||'고를 수 없음')}</span>`:!unsure(t)?'<span class="rfok">계좌 일치</span>':'<span class="rfwn">확인 필요</span>';
       return `<tr class="${t.selectable?'':'rfdim'}"><td><input type="radio" name="rfdf" value="${esc(t.key)}" aria-label="처음 입금으로 고르기" ${t.key===S.first?'checked':''} ${t.selectable&&t.account==='match'?'':'disabled'}></td><td><input type="radio" name="rfds" value="${esc(t.key)}" aria-label="중복 입금으로 고르기" ${!S.manual&&t.key===S.second?'checked':''} ${t.selectable?'':'disabled'}></td><td>${when(t.at)}</td><td class="r">${won(t.amount)}</td><td>${who}</td></tr>`; }).join('')
       :'<tr><td colspan="5" class="rfmu">이 계좌로 나간 이체를 찾지 못했습니다</td></tr>';
     h+='</tbody></table></div>';
@@ -121,20 +124,23 @@
     if(L.unreadableFiles) h+=`<p class="rfwn" style="margin:-6px 2px 12px">읽지 못한 이체 결과 파일이 ${Number(L.unreadableFiles)}개 있어 빠진 이체가 있을 수 있습니다</p>`;
     h+=S.manual?`<div class="rfg"><div class="rfk"><span>직접 적기</span><span><input class="rfin" type="datetime-local" id="rfdat" value="${esc(S.manual.at||'')}" aria-label="두 번째 이체 일시"> <button class="rfa" data-a="manualoff" type="button">목록에서 고르기</button></span></div></div>`
       :`<p style="margin:-4px 2px 14px"><button class="rfa" data-a="manual" type="button" ${f?'':'disabled'}>중복 이체가 목록에 없으면 직접 적기</button></p>`;
-    if(s&&s.account!=='match'&&s.at) h+=`<label class="rfc ${S.sure?'yes':''}"><input type="checkbox" id="rfdsure" ${S.sure?'checked':''}><span><b>이 이체의 받는 분이 기록에 없습니다</b><br>은행 앱에서 ${when(s.at)} 이체를 열어, 받는 분이 ${esc(p.name||'')}인 것을 확인했으면 체크해 주세요. 확인한 직원과 시각이 남습니다</span></label>`;
+    const ask=[f,s].filter(t=>t&&t.at&&unsure(t));
+    if(ask.length&&s&&s.at) h+=`<label class="rfc ${S.sure?'yes':''}"><input type="checkbox" id="rfdsure" ${S.sure?'checked':''}><span>${ask.map(t=>`<b>${when(t.at)} 이체</b><br>${esc(whyOf(t))}`).join('<br>')}<br>은행 앱에서 받는 분이 ${esc(p.name||'')}이고 이 작업의 상품값인 것을 확인했으면 체크해 주세요. 확인한 직원과 시각이 남습니다</span></label>`;
+    if((L.returnHints||[]).length) h+=`<div class="rfc" style="cursor:default"><span><b>이미 돌려받았을 수 있습니다</b><br>같은 금액이 회사 통장에 들어온 기록: ${L.returnHints.map(x=>when(x.at)).join(', ')}. 은행 앱에서 보낸 분을 먼저 확인해 주세요</span></div>`;
     if(f&&s&&s.at) h+=`<div class="rfg">${kv('돌려받을 금액',`<b>${won(s.amount)}</b>`)}</div>`;
     return h;
   }
+  function again(){ return S.who?'<button class="rfa" data-a="fresh" type="button" style="margin-left:16px">다른 이체로 새로 만들기</button>':''; }
   function reqHtml(){
     const r=S.req;
-    let h=`<div class="rfg">${kv('받는 분',`<b>${esc(r.name)}</b>`)}${kv('작업',esc(r.workLabel||'—')+(r.rowNo?`, ${esc(r.rowNo)}번 줄`:''))}</div>
+    let h=`<div class="rfg">${kv('받는 분',`<b>${esc(r.name)}</b>`)}${kv('작업',esc(r.workLabel||'—')+ROW(r.rowNo))}</div>
 <p class="rfl">입금된 내역</p><div class="rfg rfsc"><table><thead><tr><th>구분</th><th>입금 일시</th><th class="r">금액</th><th>받은 사람</th><th>받은 계좌</th></tr></thead><tbody>
-<tr><td>처음 입금</td><td>${when(r.first.at)}</td><td class="r">${won(r.first.amount)}</td><td class="rfok">계좌 일치</td><td>${acct(r.bankName,r.accountTail)}</td></tr>
-<tr><td><b>중복 입금</b></td><td><b>${when(r.second.at)}</b></td><td class="r"><b>${won(r.second.amount)}</b></td><td class="rfok"${r.recipientCheckedBy?` title="${esc(r.recipientCheckedBy)}, ${when(r.recipientCheckedAt)}"`:''}>${r.recipientCheck==='staff'?'직원 확인':'계좌 일치'}</td><td>${acct(r.bankName,r.accountTail)}</td></tr></tbody></table></div>`;
-    if(r.status==='cancelled') return h+`<div class="rfg">${kv('취소',`${when(r.cancelledAt)} ${esc(r.cancelledBy||'')}`)}${kv('이유',esc(r.cancelReason||'—'))}</div>`;
-    if(r.status==='returned') return h+`<div class="rfg">${kv('돌려받은 금액',`<b>${won(r.amount)}</b>`)}${kv('반환 확인',`${when(r.returnedAt)} ${esc(r.returnedBy||'')}`)}</div>`;
+<tr><td>처음 입금</td><td>${when(r.first.at)}</td><td class="r">${won(r.first.amount)}</td><td class="rfok">${r.recipientCheck==='staff'?'직원 확인':'계좌 일치'}</td><td>${acct(r.first.bankName||r.bankName,r.first.accountTail||r.accountTail)}</td></tr>
+<tr><td><b>중복 입금</b></td><td><b>${when(r.second.at)}</b></td><td class="r"><b>${won(r.second.amount)}</b></td><td class="rfok"${r.recipientCheckedBy?` title="${esc(r.recipientCheckedBy)}, ${when(r.recipientCheckedAt)}"`:''}>${r.recipientCheck==='staff'?'직원 확인':'계좌 일치'}</td><td>${r.second.accountTail?acct(r.second.bankName||r.bankName,r.second.accountTail):'은행 앱에서 확인'}</td></tr></tbody></table></div>`;
+    if(r.status==='cancelled') return h+`<div class="rfg">${kv('취소',`${when(r.cancelledAt)} ${esc(r.cancelledBy||'')}`)}${kv('이유',esc(r.cancelReason||'—'))}</div>${again()}`;
+    if(r.status==='returned') return h+`<div class="rfg">${kv('돌려받은 금액',`<b>${won(r.amount)}</b>`)}${kv('반환 확인',`${when(r.returnedAt)} ${esc(r.returnedBy||'')}`)}</div>${again()}`;
     if(r.status==='sent') h+=`<p class="rfl">통장에 들어온 같은 금액</p><div class="rfg">${(S.cands||[]).length?S.cands.map(c=>`<label class="rfk" style="cursor:pointer"><input type="radio" name="rfdc" value="${esc(c.key)}" ${S.bankKey===c.key?'checked':''}><span>${when(c.at)}, ${won(c.amount)}</span></label>`).join('')+'<div class="rfk"><span class="rfmu" style="flex:1">보낸 사람 이름은 은행 앱에서 확인해 주세요</span></div>':'<div class="rfk"><span class="rfmu" style="flex:1">아직 보이지 않습니다. 은행 앱에서 입금을 봤으면 바로 확인으로 기록해도 됩니다</span></div>'}</div>`;
-    return h+`<p class="rfl">카톡 문구</p><div class="rfg" style="margin-bottom:10px"><textarea id="rfdmsg" readonly aria-label="카톡 문구">${esc(r.message||'')}</textarea></div><button class="rfa" data-a="cancel" type="button">이 회수 요청 취소</button>`;
+    return h+`<p class="rfl">카톡 문구</p><div class="rfg" style="margin-bottom:10px"><textarea id="rfdmsg" readonly aria-label="카톡 문구">${esc(r.message||'')}</textarea></div><button class="rfa" data-a="cancel" type="button">이 회수 요청 취소</button>${again()}`;
   }
   function listHtml(){
     const it=(S.list.items||[]).filter(r=>S.filter==='all'||r.status==='ready'||r.status==='sent');
@@ -154,14 +160,15 @@
       if(r.status==='returned') return `<p>${when(r.returnedAt)} 반환 확인</p>${b('reopen','확인 되돌리기')}`;
       return `<p>취소한 요청입니다. 링크에서 보내기 버튼이 사라졌습니다</p>`; }
     if(!S.look) return '<p></p>';
-    const f=firstOf(), s=secondOf(), un=s&&s.account!=='match';
-    const why=!f?'처음 입금을 골라 주세요':!s||!s.at?'중복 입금을 골라 주세요':S.first===S.second&&!S.manual?'서로 다른 이체를 골라 주세요':s.amount!==f.amount?'두 이체의 금액이 같아야 합니다':new Date(s.at)<=new Date(f.at)?'중복 입금이 처음 입금보다 나중이어야 합니다':un&&!S.sure?'받는 분을 확인해야 문구를 만들 수 있습니다':'';
+    if(S.look.choices) return '<p>줄을 고르면 입금 내역을 찾습니다</p>';
+    const f=firstOf(), s=secondOf(), un=unsure(f)||unsure(s);
+    const why=!f?'처음 입금을 골라 주세요':!s||!s.at?'중복 입금을 골라 주세요':S.first===S.second&&!S.manual?'서로 다른 이체를 골라 주세요':s.amount!==f.amount?'두 이체의 금액이 같아야 합니다':new Date(s.at)<new Date(f.at)?'중복 입금이 처음 입금보다 나중이어야 합니다':un&&!S.sure?'받는 분을 확인해야 문구를 만들 수 있습니다':'';
     return `<p>${why||'만들면 카톡 문구와 링크가 나옵니다'}</p>${b('create','회수 문구 만들기',1,!!why)}`;
   }
   function draw(){
     const ov=$id('rfdov'); if(!ov||!S) return;
     const old=ov.querySelector('.rfb'), top=old?old.scrollTop:0, ae=document.activeElement, keep=ae&&ov.contains(ae)?(ae.id?'#'+ae.id:ae.name?`[name="${ae.name}"][value="${CSS_escape(ae.value)}"]`:ae.dataset.a?`[data-a="${ae.dataset.a}"]`:''):'';
-    const body=S.err?`<div class="rfe">${esc(S.err)}</div>`:S.tab==='list'?(S.list?listHtml():'<div class="rfe">불러오는 중</div>'):S.req?reqHtml():S.look?pickHtml():S.who?'<div class="rfe">불러오는 중</div>':'<div class="rfe">작업표의 입금 칸에서 오른쪽 클릭으로 시작합니다</div>';
+    const body=S.err?`<div class="rfe">${esc(S.err)}</div>`:S.tab==='list'?(S.list?listHtml():'<div class="rfe">불러오는 중</div>'):S.req?reqHtml():S.look?(S.look.choices?choiceHtml():pickHtml()):S.who?'<div class="rfe">불러오는 중</div>':'<div class="rfe">작업표의 입금 칸에서 오른쪽 클릭으로 시작합니다</div>';
     ov.innerHTML=`<div class="rfw" role="dialog" aria-modal="true" aria-label="중복입금 회수"><div class="rfh"><h1>중복입금 회수</h1><button class="rfx" data-a="close" type="button" aria-label="닫기" title="닫기"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 1l8 8M9 1L1 9"/></svg></button></div>
 <div class="rft"><div class="rfs"><button data-a="t-req" type="button" aria-pressed="${S.tab==='req'}" ${S.who||S.req?'':'disabled'}>회수 요청</button><button data-a="t-list" type="button" aria-pressed="${S.tab==='list'}">회수 목록</button></div></div>
 <div class="rfb">${body}</div><div class="rff">${footer()}</div></div>`;
@@ -174,7 +181,7 @@
 
   function onChange(e){
     const t=e.target; if(!S) return;
-    if(t.name==='rfdf') S.first=t.value;
+    if(t.name==='rfdf'){ S.first=t.value; S.sure=false; }
     else if(t.name==='rfds'){ S.second=t.value; S.manual=null; S.sure=false; }
     else if(t.name==='rfdc'){ S.bankKey=t.value; return; }
     else if(t.id==='rfdat'){ S.manual={at:t.value}; S.sure=false; }
@@ -183,21 +190,27 @@
     draw();
   }
   async function act(path,body,okMsg){
-    if(S.busy) return false; S.busy=true; draw();
-    const x=await post(path,body); if(!x) return false; S.busy=false;
-    if(!x.r||!x.r.ok){ draw(); toastErr(_wdErr(x.r,'처리하지 못했습니다'));
-      if(x.r&&x.r.code==='state_changed'&&S.req) await loadReq(S.req.id);
+    if(S.busy) return false; const me=S; S.busy=true; draw();
+    let r=null; try{ r=await api(BASE+path,{method:'POST',body:JSON.stringify(body||{})}); }catch(_){ r=null; }
+    me.busy=false;
+    if(S!==me){ toast(r&&r.ok?'닫은 창의 처리가 끝났습니다. 회수 목록에서 확인해 주세요':'닫은 창의 처리가 끝났는지 회수 목록에서 확인해 주세요',4000); return false; }
+    if(!r||!r.ok){ draw(); toastErr(_wdErr(r,r?'처리하지 못했습니다':'응답을 받지 못했습니다. 회수 목록에서 처리됐는지 확인해 주세요'));
+      if(r&&r.code==='already_requested'&&r.requestId) await loadReq(r.requestId);
+      else if(r&&r.code==='state_changed'&&S.req) await loadReq(S.req.id);
       return false; }
-    S.req=x.r.request||S.req; if(okMsg) toast(okMsg); draw(); return true;
+    S.req=r.request||S.req; if(okMsg) toast(okMsg); draw(); return true;
   }
   async function onClick(e){
     const b=e.target.closest&&e.target.closest('[data-a]'); if(!b||!S||b.disabled) return;
     const a=b.dataset.a, id=S.req&&encodeURIComponent(S.req.id);
+    if(S.busy&&a!=='close') return;
     if(a==='close') close();
     else if(a==='t-list') loadList();
     else if(a==='t-req'){ if(S.tab==='req') return; if(S.req) loadReq(S.req.id); else { S.tab='req'; S.err=''; if(S.look) draw(); else loadWho(S.who); } }
     else if(a==='f-open'||a==='f-all'){ S.filter=a.slice(2); draw(); }
-    else if(a==='open') loadReq(b.dataset.id);
+    else if(a==='open'){ S.who=null; S.look=null; loadReq(b.dataset.id); }
+    else if(a==='pick') loadWho({participantId:b.dataset.id});
+    else if(a==='fresh') loadWho({participantId:(S.look&&S.look.person&&S.look.person.participantId)||S.who.participantId,sheetId:S.who.sheetId,tabName:S.who.tabName,rowIndex:S.who.rowIndex,fresh:true});
     else if(a==='retry'){ if(S.tab==='list') loadList(); else if(S.who) loadWho(S.who); else loadList(); }
     else if(a==='manual'){ S.manual={at:''}; S.second=''; S.sure=false; draw(); }
     else if(a==='manualoff'){ S.manual=null; S.sure=false; draw(); }
@@ -221,7 +234,9 @@
     const bank=prompt('돌려받을 은행 이름',c.bank||'케이뱅크'); if(bank===null) return;
     const no=prompt('계좌번호(숫자)',c.account||''); if(no===null) return;
     const holder=prompt('예금주(통장에 표시되는 이름)',c.holder||''); if(holder===null) return;
-    if(!confirm(`리뷰어에게 보이는 계좌를 바꿉니다.\n\n${bank.trim()} ${no.trim()}\n예금주 ${holder.trim()}\n\n맞나요?`)) return;
+    if(/[^\d\s-]/.test(no)||!/^\d{10,16}$/.test(no.replace(/\D/g,''))){ toastErr('계좌번호는 숫자 10~16자리로 적어 주세요'); return; }
+    const sent=Number(g.r.sentCount||0), lc=g.r.lastChange;
+    if(!confirm(`리뷰어에게 보이는 계좌를 바꿉니다.\n\n${bank.trim()} ${no.replace(/\D/g,'')}\n예금주 ${holder.trim()}\n${sent?`\n이미 카톡을 보낸 요청 ${sent}건의 문구에는 옛 계좌가 적혀 있습니다.\n`:''}${lc?`\n지난 변경: ${when(lc.at)} ${lc.by||''}\n`:''}\n맞나요?`)) return;
     let r=null; try{ r=await api('/api/trackb/payment/refund-account',{method:'POST',body:JSON.stringify({bank:bank.trim(),account:no.replace(/\D/g,''),holder:holder.trim(),confirm:true})}); }catch(_){}
     if(!r||!r.ok) toastErr(_wdErr(r,'계좌를 저장하지 못했습니다')); else toast('받을 계좌를 저장했습니다');
   }
