@@ -22,6 +22,8 @@ const MIG_LOCK_RETRIES = 3;
 // 실행 코드가 요구하는 컬럼(없으면 사용자 대면 500). 마이그레이션이 실패해도 listen 하면
 // /health 는 통과하고 해당 기능만 42703 으로 죽어 "무신호 전면장애"가 된다.
 const REQUIRED_SCHEMA = [
+  // 261 — 광고주 입금기한(결정 548 · 없으면 입금기한 창 읽기·저장이 42703/42P01 로 죽고, 정산 화면은 기한만 빠진다)
+  ['trackb_advertiser_prefs', 'due_mode'], ['trackb_advertiser_prefs', 'due_rule_from'], ['trackb_settlement_due', 'due_date'],
   // 240 — 체험단 투입 완료 알림톡 업체 설정(결정 484 · 없으면 설정 저장·자동 점검이 42703 으로 죽는다)
   ['trackb_advertiser_prefs', 'deploy_notify_enabled'], ['trackb_advertiser_prefs', 'notify_phone'],
   ['trackb_deploy_notify_sends', 'recipient_source'],   // 244 — 작업별 받는 번호(결정 502 · 없으면 자동 점검 장부 선점이 42703 으로 죽어 아무것도 안 간다)

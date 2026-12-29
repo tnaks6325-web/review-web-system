@@ -50,7 +50,7 @@ async function seed() {
            ('brd_t_sW',$1,'sh','탭A'),('brd_t_sC',$1,'sh','탭B'),('brd_t_sW',$1,'sh','탭C'),('brd_t_tW',$2,'sh','탭C')`, [S, T]);
   await q(`INSERT INTO trackb_tab_brand_managers (advertiser_id, sheet_id, tab_name, managers) VALUES
            ($1,'sh','탭A','["김"]'::jsonb),($1,'sh','탭C','["박"]'::jsonb),($2,'sh','탭C','["이"]'::jsonb)`, [S, T]);
-  await q(`INSERT INTO trackb_advertiser_prefs (advertiser_id, settlement_visible) VALUES ($1, FALSE)`, [S]);
+  await q(`INSERT INTO trackb_advertiser_prefs (advertiser_id, settlement_visible, due_mode, due_rule_from) VALUES ($1, FALSE, 'on', '2027-01-01')`, [S]);
   await q(`INSERT INTO trackb_deploy_notify_sends (kind, sheet_id, tab_name, day, advertiser_id, state) VALUES ('auto','sh','탭A','2026-12-14',$1,'accepted')`, [S]);   // 결정 484 발송 기록
   await q(`INSERT INTO trackb_thread_seen (user_key, sheet_id, tab_name) VALUES ('adv:${S}','sh','탭A')`);
   await q(`INSERT INTO trackb_workdesk_favorites (owner_key, favorites) VALUES ('어니스트캄','["x"]'::jsonb)`);
@@ -94,6 +94,7 @@ async function seed() {
   ok('브랜드 담당자는 겹치면 남는 쪽 값이 이긴다', JSON.stringify(mgr.managers) === '["이"]'
     && (await n(`SELECT COUNT(*) n FROM trackb_tab_brand_managers WHERE advertiser_id=$1`, [T])) === 2);
   ok('정산 노출 설정이 옮겨진다', (await one(`SELECT settlement_visible FROM trackb_advertiser_prefs WHERE advertiser_id=$1`, [T])).settlement_visible === false);
+  ok('입금기한 설정(결정 548)도 같은 행으로 옮겨진다', (await n(`SELECT COUNT(*) n FROM trackb_advertiser_prefs WHERE advertiser_id=$1 AND due_mode='on' AND due_rule_from='2027-01-01'`, [T])) === 1);
   ok('투입 완료 알림톡 발송 기록이 남는 업체로 옮겨진다(결정 484)', (await n(`SELECT COUNT(*) n FROM trackb_deploy_notify_sends WHERE advertiser_id=$1`, [T])) === 1 && (await n(`SELECT COUNT(*) n FROM trackb_deploy_notify_sends WHERE advertiser_id=$1`, [S])) === 0);
   ok('코멘트 읽음 표시·업체 세션 즐겨찾기가 따라온다',
     (await n(`SELECT COUNT(*) n FROM trackb_thread_seen WHERE user_key='adv:${T}'`)) === 1

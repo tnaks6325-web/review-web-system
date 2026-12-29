@@ -1,0 +1,406 @@
+/**
+ * settlementDue.test.js — 광고주 화면 입금기한(결정 548 · migration 261) 서버 회귀가드.
+ *
+ * PGlite(진짜 SQL · 전체 마이그레이션) + 가짜 인트라넷으로 서비스·라우트를 그대로 실행한다. 운영 DB·외부 접속 0.
+ *
+ * 고정:
+ *  1. migration 261 두 번 적용 안전 · 기본 꺼짐 · 모드 값 제한
+ *  2. 모드(off/staff/on) × 역할(master·staff·광고주·브랜드) 노출표 — 'staff' 는 광고주 응답에 흔적 0
+ *  3. 네 읽기 경로(업체관리·광고주 화면·작업보드 칸·직원 홈)가 같은 계약에 같은 날짜
+ *  4. 다 냄·계약 조회 실패·총비용 모름 = 기한 없음
+ *  5. 직원 지정이 자동을 이기고, 지우면 돌아온다 · 공유 계약은 한 줄
+ *  6. 저장: 남의 업체 작업 거절 + 전체 롤백 · staff 는 방식 변경 403 · 광고주 403
+ *  7. 기한 조회 실패는 fail-soft(정산·목록은 뜬다)
+ *
+ * 실행: node tests/settlementDue.test.js
+ */
+'use strict';
+process.env.INTRANET_API_BASE = 'https://intranet.test';
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const { PGlite } = require(process.env.PGLITE_MODULE || '@electric-sql/pglite');
+
+const SERVER = path.join(__dirname, '..');
+const MIG = path.join(SERVER, 'migrations');
+
+let pass = 0;
+async function t(name, fn) {
+  try { await fn(); pass++; console.log('  ✓ ' + name); }
+  catch (e) { console.log('  ✗ ' + name + '\n      ' + (e && e.stack || e)); process.exitCode = 1; }
+}
+
+/* ── 가짜 인트라넷 ─────────────────────────────────────────── */
+const CONTRACTS = {
+  S_SHARED: { total: 1100000, paid: 0 },
+  S_PART: { total: 500000, paid: 100000 },
+  S_PAID: { total: 300000, paid: 300000 },
+  S_DOWN: { salesDown: true, total: 400000 },
+  S_NOTOTAL: { total: 0, paid: 0 },
+  S_OLD: { total: 200000, paid: 0 },
+  S_NOSTART: { total: 100000, paid: 0 },
+  S_QFAIL: { total: 700000, paid: 0, amount: 700000, quoteDown: true },
+  S_OTHER: { total: 900000, paid: 0 },
+};
+global.fetch = async (url) => {
+  const u = decodeURIComponent(String(url));
+  const ok = (data) => ({ ok: true, status: 200, json: async () => ({ data }) });
+  let m = u.match(/\/api\/tables\/sales\/(S_[A-Z]+)/);
+  if (m) {
+    const c = CONTRACTS[m[1]];
+    if (c.salesDown) throw new Error('intranet down');
+    return ok({ id: m[1], contract_number: 'C-' + m[1], amount: c.amount || 0, matched_bank_amount: c.paid });
+  }
+  m = u.match(/\/api\/tables\/quotes\?where=sales_id=(S_[A-Z]+)/);
+  if (m) {
+    const c = CONTRACTS[m[1]];
+    if (c.quoteDown) throw new Error('quotes down');
+    return ok(c.total ? [{ id: 'q-' + m[1], quote_number: 'Q-' + m[1], status: 'accepted', total_amount: c.total }] : []);
+  }
+  if (/\/api\/tables\/tax_invoices/.test(u)) return ok([]);
+  return { ok: false, status: 404, json: async () => ({}) };
+};
+
+(async () => {
+  console.log('settlementDue');
+  const db = new PGlite();
+  for (const f of fs.readdirSync(MIG).filter(n => n.endsWith('.sql') && !n.startsWith('261_')).sort()) {
+    try { await db.exec(fs.readFileSync(path.join(MIG, f), 'utf8')); } catch (_) { /* 확장 의존 표는 건너뛴다 */ }
+  }
+  const mig261 = fs.readFileSync(path.join(MIG, '261_settlement_due.sql'), 'utf8');
+  await db.exec(mig261);
+  await db.exec(mig261);
+
+  let failOn = null;
+  const log = [];
+  const query = async (sql, params) => {
+    const s = String(sql).replace(/\s+/g, ' ').trim();
+    log.push(s);
+    if (failOn && failOn.test(s)) throw new Error('injected failure');
+    const r = await db.query(sql, params || []);
+    return { rows: r.rows, rowCount: r.affectedRows != null && r.affectedRows > 0 ? r.affectedRows : r.rows.length };
+  };
+  const pool = require('../src/db/pool');
+  pool.query = query;
+  pool.connect = async () => ({ query, release() {} });
+  const { logger } = require('../src/utils/logger');
+  const warns = [];
+  logger.warn = (m) => { warns.push(String(m)); };
+  logger.info = () => {};
+
+  const svc = require('../src/services/trackB.service');
+  const due = require('../src/services/settlementDue.service');
+  const router = require('../src/routes/trackB.routes');
+  const { dueState } = require('../src/utils/settlementDue');
+  const { kstToday } = require('../src/utils/blogPurchaseDate');
+  const stateOf = (d) => dueState(d, kstToday());
+
+  /* ── 가짜 데이터 ── */
+  const WORKS = [   // [탭, gid, 시트, 계약, 시작일]
+    ['작업A1', '1', 'SH', 'S_SHARED', '2027-01-20'],
+    ['작업A2', '2', 'SH', 'S_SHARED', '2027-01-05'],   // 더 이른 시작 → 계약 기한 = 2027-01-29
+    ['작업B', '3', 'SH', 'S_PART', '2027-01-16'],      // → 2027-02-15
+    ['작업C', '4', 'SH', 'S_PAID', '2027-01-05'],
+    ['작업D', '5', 'SH', 'S_DOWN', '2027-01-05'],
+    ['작업E', '6', 'SH', 'S_NOTOTAL', '2027-01-05'],
+    ['작업F', '7', 'SH', 'S_OLD', '2026-12-01'],       // 적용 시작일(2027-01-01) 전
+    ['작업G', '8', 'SH', null, '2027-01-05'],          // 계약 없음
+    ['작업H', '9', 'SH', 'S_NOSTART', null],           // 시작일 없음
+    ['작업Q', '10', 'SH', 'S_QFAIL', '2027-01-05'],    // 견적 조회 실패 = 총비용 모름
+    ['남의작업', '11', 'SH2', 'S_OTHER', '2027-01-05'],
+  ];
+  await db.exec(`
+    INSERT INTO advertisers (id, name) VALUES ('adv1', '가짜업체'), ('adv2', '다른업체');
+    INSERT INTO advertiser_campaigns (advertiser_id, sheet_id, tab_gid) VALUES ('adv1', 'SH', NULL), ('adv2', 'SH2', NULL);
+    INSERT INTO trackb_brands (id, advertiser_id, name, link_token, settlement_visible) VALUES ('brd1', 'adv1', '가짜브랜드', 'tok1', TRUE);
+    INSERT INTO trackb_brand_tab_map (brand_id, advertiser_id, sheet_id, tab_name) VALUES ('brd1', 'adv1', 'SH', '작업A1');`);
+  let i = 0;
+  for (const [tab, gid, sheet, sales, start] of WORKS) {
+    i++;
+    await query(`INSERT INTO raw_sheet_tabs (sheet_id, spreadsheet_title, tab_gid, tab_name, row_count, is_system_tab) VALUES ($1,'가짜 시트',$2,$3,0,FALSE)`, [sheet, gid, tab]);
+    await query(`INSERT INTO tab_configs (sheet_id, tab_name, tab_gid) VALUES ($1,$2,$3)`, [sheet, tab, gid]);
+    await query(`INSERT INTO index_master (sheet_id, tab_name, tab_gid, status) VALUES ($1,$2,$3,'active')`, [sheet, tab, gid]);
+    if (sales) await query(`INSERT INTO trackb_settlement_links (sheet_id, tab_name, sales_id, contract_number, linked_by) VALUES ($1,$2,$3,$4,'tester')`, [sheet, tab, sales, 'C-' + sales]);
+    if (start) await query(`INSERT INTO work_orders (id, title, start_date, linked_tab_sheet_id, linked_tab_name) VALUES ($1,$2,$3,$4,$5)`, ['wo' + i, tab, start, sheet, tab]);
+  }
+
+  const setMode = (mode, ruleFrom = '2027-01-01') => query(
+    `INSERT INTO trackb_advertiser_prefs (advertiser_id, due_mode, due_rule_from) VALUES ('adv1',$1,$2::date)
+     ON CONFLICT (advertiser_id) DO UPDATE SET due_mode=$1, due_rule_from=$2::date`, [mode, ruleFrom]);
+  const clearOverrides = () => query('DELETE FROM trackb_settlement_due');
+
+  /* 네 읽기 경로를 작업 이름 → 정산 조각으로 */
+  const byTab = (rows) => new Map(rows.map(r => [r.tabName, r]));
+  const summary = async () => byTab(await svc.settlementSummaryForAdvertiser({ advertiserId: 'adv1' }));
+  const lens = async (brandId = null) => svc.advertiserWorkSummary({ advertiserId: 'adv1', brandId });
+  const lensMap = async (brandId = null) => byTab((await lens(brandId)).items.map(x => ({ tabName: x.tabName, ...(x.settlement || {}) })));
+  const forTab = (tab, role, extra = {}) => svc.settlementForTab({ sheetId: 'SH', tabName: tab, role, advertiserId: role === 'advertiser' ? 'adv1' : null, ...extra });
+  const home = async (role = 'master') => byTab(await svc.homeSettlementSummary({ role, staffName: '직원', force: true, includeParticipantTabs: true }));
+  const pick = (o) => (o && o.dueDate ? [o.dueDate, o.dueState, o.dueSource] : null);
+  const noDueWords = (v, label) => assert.ok(!/due/i.test(JSON.stringify(v)), `${label}: 기한 흔적 ${JSON.stringify(v).match(/.{0,30}due.{0,30}/i)}`);
+
+  await t('migration 261: 두 번 적용 · 기본 off · 모드 값 제한 · 새 표에 sheet/tab/업체 칸 없음', async () => {
+    await query(`INSERT INTO trackb_advertiser_prefs (advertiser_id) VALUES ('adv_default')`);
+    const r = (await query(`SELECT due_mode, due_rule_from FROM trackb_advertiser_prefs WHERE advertiser_id='adv_default'`)).rows[0];
+    assert.deepStrictEqual([r.due_mode, r.due_rule_from], ['off', null]);
+    await assert.rejects(() => query(`UPDATE trackb_advertiser_prefs SET due_mode='x' WHERE advertiser_id='adv_default'`));
+    const cols = (await query(`SELECT column_name FROM information_schema.columns WHERE table_name='trackb_settlement_due' ORDER BY column_name`)).rows.map(c => c.column_name);
+    assert.deepStrictEqual(cols, ['due_date', 'sales_id', 'set_at', 'set_by']);
+    assert.ok(!/\b(DROP|DELETE|UPDATE|TRUNCATE)\b/i.test(mig261.replace(/--.*$/gm, '')), '가산 전용');
+    const idx = fs.readFileSync(path.join(SERVER, 'index.js'), 'utf8');
+    for (const [tb, c] of [['trackb_advertiser_prefs', 'due_mode'], ['trackb_advertiser_prefs', 'due_rule_from'], ['trackb_settlement_due', 'due_date']])
+      assert.ok(new RegExp(`\\['${tb}', '${c}'\\]`).test(idx), `REQUIRED_SCHEMA ${tb}.${c}`);
+  });
+
+  await t("모드 off(행 없음): 네 경로 모두 기한 없음 · 광고주 응답 모양 불변", async () => {
+    assert.strictEqual(pick((await summary()).get('작업A1')), null);
+    noDueWords(await lens(), '광고주 화면');
+    noDueWords(await forTab('작업A1', 'master'), '작업보드 master');
+    noDueWords(await forTab('작업A1', 'advertiser'), '작업보드 광고주');
+    noDueWords([...(await home()).values()], '직원 홈');
+  });
+
+  await t("모드 staff: 내부는 보이고 광고주·브랜드 응답엔 흔적 0", async () => {
+    await setMode('staff');
+    const want = ['2027-01-29', stateOf('2027-01-29'), 'auto'];
+    assert.deepStrictEqual(pick((await summary()).get('작업A1')), want);
+    for (const role of ['master', 'admin', 'staff']) assert.deepStrictEqual(pick(await forTab('작업A1', role)), want, role);
+    for (const role of ['master', 'staff']) {
+      const h = (await home(role)).get('작업A1');
+      assert.deepStrictEqual([h.dueDate, h.dueState], want.slice(0, 2), '직원 홈 ' + role);
+    }
+    noDueWords(await lens(), '광고주 화면');
+    noDueWords(await lens('brd1'), '브랜드 화면');
+    noDueWords(await forTab('작업A1', 'advertiser'), '작업보드 광고주');
+    noDueWords(await forTab('작업A1', 'advertiser', { brandId: 'brd1' }), '작업보드 브랜드');
+  });
+
+  await t("모드 on: 광고주는 날짜·상태만 · 브랜드는 흔적 0 · 네 경로 같은 날짜", async () => {
+    await setMode('on');
+    const d = '2027-01-29', s = stateOf(d);
+    const adv = await lensMap();
+    for (const tab of ['작업A1', '작업A2']) assert.deepStrictEqual([adv.get(tab).dueDate, adv.get(tab).dueState], [d, s], tab);
+    const full = JSON.stringify(await lens());
+    assert.ok(!/dueSource|due_mode|dueMode|set_by|ruleFrom|salesId|sales_id/.test(full), '광고주에게 출처·모드·계약 식별자 미노출');
+    const card = await forTab('작업A1', 'advertiser');
+    assert.deepStrictEqual([card.dueDate, card.dueState], [d, s]);
+    assert.ok(!('dueSource' in card), '광고주 칸에 출처 없음');
+    assert.strictEqual((await forTab('작업A1', 'master')).dueDate, d);
+    assert.strictEqual((await summary()).get('작업A1').dueDate, d);
+    assert.strictEqual((await home()).get('작업A1').dueDate, d);
+    assert.strictEqual(adv.get('작업B').dueDate, '2027-02-15');
+    noDueWords(await lens('brd1'), '브랜드 화면');
+    noDueWords(await forTab('작업A1', 'advertiser', { brandId: 'brd1' }), '작업보드 브랜드');
+  });
+
+  await t('모드 on 이어도 정산 노출을 끈 업체의 광고주에겐 없다 · 내 작업이 아닌 칸에도 없다', async () => {
+    await query(`UPDATE trackb_advertiser_prefs SET settlement_visible=FALSE WHERE advertiser_id='adv1'`);
+    noDueWords(await lens(), '노출 끔 목록');
+    noDueWords(await forTab('작업A1', 'advertiser'), '노출 끔 칸');
+    await query(`UPDATE trackb_advertiser_prefs SET settlement_visible=TRUE WHERE advertiser_id='adv1'`);
+    noDueWords(await svc.settlementForTab({ sheetId: 'SH2', tabName: '남의작업', role: 'advertiser', advertiserId: 'adv1' }), '남의 작업');
+  });
+
+  await t('다 냄 · 계약 조회 실패 · 총비용 모름(견적 조회 실패 포함) · 적용 전 시작 · 시작일 없음 = 기한 없음(네 경로)', async () => {
+    const sum = await summary(), adv = await lensMap(), h = await home();
+    for (const tab of ['작업C', '작업D', '작업E', '작업F', '작업H', '작업Q']) {
+      for (const [label, m] of [['업체관리', sum], ['광고주', adv], ['홈', h]]) assert.ok(!m.get(tab).dueDate, `${label} ${tab} → ${m.get(tab).dueDate}`);
+      assert.ok(!(await forTab(tab, 'master')).dueDate, '작업보드 ' + tab);
+    }
+    assert.strictEqual(sum.get('작업D').proxyDown, true);
+    assert.strictEqual(h.get('작업B').dueDate, '2027-02-15', '일부만 낸 계약은 기한이 있다');
+  });
+
+  await t('직원 지정이 자동을 이기고(시작일 없는 계약 포함), 지우면 돌아온다', async () => {
+    await query(`INSERT INTO trackb_settlement_due (sales_id, due_date, set_by) VALUES ('S_SHARED','2099-03-02','만두'), ('S_NOSTART','2000-01-10','만두'), ('S_PAID','2099-03-02','만두')`);
+    const sum = await summary();
+    assert.deepStrictEqual(pick(sum.get('작업A2')), ['2099-03-02', 'ok', 'manual']);
+    assert.deepStrictEqual(pick(sum.get('작업H')), ['2000-01-10', 'over', 'manual']);
+    assert.strictEqual(pick(sum.get('작업C')), null, '다 낸 계약은 지정해도 안 싣는다');
+    assert.strictEqual((await lensMap()).get('작업A1').dueDate, '2099-03-02');
+    assert.strictEqual((await forTab('작업A1', 'staff')).dueDate, '2099-03-02');
+    assert.strictEqual((await home()).get('작업A1').dueDate, '2099-03-02');
+    assert.ok(!JSON.stringify(await lens()).includes('만두'), '지정한 사람은 광고주에게 안 나간다');
+    await clearOverrides();
+    assert.deepStrictEqual(pick((await summary()).get('작업A2')), ['2027-01-29', stateOf('2027-01-29'), 'auto']);
+  });
+
+  await t('직원 홈은 업체 수와 관계없이 기한 질의 수가 같다(N+1 금지)', async () => {
+    await query(`INSERT INTO trackb_advertiser_prefs (advertiser_id, due_mode, due_rule_from) VALUES ('adv2','on','2027-01-01')`);
+    const from = log.length;
+    const h = await home();
+    const q = log.slice(from);
+    assert.strictEqual(h.get('남의작업').dueDate, '2027-01-29');
+    assert.strictEqual(q.filter(s => /due_mode/.test(s)).length, 1, '업체 설정 질의 1회');
+    assert.strictEqual(q.filter(s => /FROM trackb_settlement_due/.test(s)).length, 1, '직원 지정 질의 1회');
+    assert.strictEqual(q.filter(s => /MIN\(wo\.start_date\)/.test(s)).length, 1, '시작일 질의 1회');
+    await query(`DELETE FROM trackb_advertiser_prefs WHERE advertiser_id='adv2'`);
+  });
+
+  await t('기한 조회 실패는 fail-soft — 네 경로의 정산은 그대로, 기한만 빠지고 경고를 남긴다', async () => {
+    for (const re of [/FROM trackb_settlement_due/, /due_mode/, /MIN\(wo\.start_date\)/]) {
+      failOn = re; warns.length = 0;
+      try {
+        const sum = await summary();
+        assert.strictEqual(sum.get('작업A1').totalCost, 1100000); noDueWords([...sum.values()], '업체관리 ' + re);
+        const adv = await lensMap();
+        assert.strictEqual(adv.get('작업A1').totalCost, 1100000); noDueWords([...adv.values()], '광고주 ' + re);
+        const card = await forTab('작업A1', 'master');
+        assert.strictEqual(card.totalCost, 1100000); noDueWords(card, '작업보드 ' + re);
+        const h = await home();
+        assert.strictEqual(h.get('작업A1').totalCost, 1100000); noDueWords([...h.values()], '홈 ' + re);
+        assert.ok(warns.some(w => /입금기한/.test(w)), '경고 ' + re);
+      } finally { failOn = null; }
+    }
+  });
+
+  /* ── 라우트 ── */
+  const layer = (method) => router.stack.find(l => l.route && l.route.path === '/advertiser-due' && l.route.methods[method]);
+  const call = async (method, role, { query: qs = {}, body = {} } = {}) => {
+    const stack = layer(method).route.stack.map(s => s.handle);
+    let code = 200, out = null;
+    const res = { status(c) { code = c; return this; }, json(b) { out = b; return this; } };
+    const req = { admin: { role, name: '직원', advertiser_id: role === 'advertiser' ? 'adv1' : undefined }, query: qs, body };
+    let went = false;
+    await stack[1](req, res, () => { went = true; });   // internalMiddleware
+    if (went) await stack[stack.length - 1](req, res, (e) => { throw e; });
+    return { code, body: out };
+  };
+  const get = (role = 'master') => call('get', role, { query: { advertiserId: 'adv1' } });
+  const post = (body, role = 'master') => call('post', role, { body: { advertiserId: 'adv1', ...body } });
+  const stored = async () => ({
+    pref: (await query(`SELECT due_mode AS mode, due_rule_from::text AS "ruleFrom" FROM trackb_advertiser_prefs WHERE advertiser_id='adv1'`)).rows[0] || null,
+    due: (await query(`SELECT sales_id, due_date::text AS d, set_by FROM trackb_settlement_due ORDER BY sales_id`)).rows.map(r => [r.sales_id, r.d, r.set_by]),
+  });
+
+  await t('라우트 게이트: 로그인 + 내부 직원만 · 광고주 403', async () => {
+    for (const m of ['get', 'post']) {
+      assert.ok(layer(m), m + ' 라우트');
+      assert.deepStrictEqual(layer(m).route.stack.slice(0, 2).map(s => s.name), ['authMiddleware', 'internalMiddleware']);
+    }
+    assert.strictEqual((await get('advertiser')).code, 403);
+    assert.strictEqual((await post({ mode: 'off' }, 'advertiser')).code, 403);
+    assert.strictEqual((await call('get', 'master', { query: {} })).code, 400);
+    assert.strictEqual((await call('post', 'master', { body: {} })).code, 400);
+  });
+
+  await t('GET: 미수 계약만 계약당 한 줄 · 정렬 · salesId 는 어디에도 없다', async () => {
+    await setMode('staff'); await clearOverrides();
+    const r = await get();
+    assert.strictEqual(r.code, 200);
+    assert.deepStrictEqual([r.body.ok, r.body.mode, r.body.ruleFrom, r.body.canChangeMode], [true, 'staff', '2027-01-01', true]);
+    assert.deepStrictEqual(r.body.items.map(x => x.tabName), ['작업A2', '작업B', '작업F', '작업E', '작업Q', '작업H'],
+      '기한 → 시작일 → 이름 · 기한 없는 것은 뒤 · 다 낸 C·조회 실패 D·계약 없는 G·공유 A1 제외');
+    assert.strictEqual(r.body.proxyDownCount, 1);
+    const a = r.body.items[0];
+    assert.deepStrictEqual(a, { sheetId: 'SH', tabName: '작업A2', displayName: '', startDate: '2027-01-05', totalCost: 1100000, rest: 1100000,
+      dueDate: '2027-01-29', dueState: stateOf('2027-01-29'), dueSource: 'auto', autoDate: '2027-01-29', sharedTabCount: 2 });
+    assert.strictEqual(r.body.items[1].rest, 400000);
+    const e = r.body.items.find(x => x.tabName === '작업E');
+    assert.deepStrictEqual([e.totalCost, e.rest, e.dueDate, e.autoDate], [null, null, null, null]);
+    assert.ok(!/salesId|sales_id|S_SHARED"|S_PART"/.test(JSON.stringify(r.body)));
+    assert.strictEqual((await get('staff')).body.canChangeMode, false);
+    assert.strictEqual((await get('admin')).body.canChangeMode, true);
+  });
+
+  await t('GET: 총비용을 모르는 계약에 저장한 날짜는 창에 남되 상태는 말하지 않는다(읽기 화면엔 없다)', async () => {
+    await query(`INSERT INTO trackb_settlement_due (sales_id, due_date) VALUES ('S_NOTOTAL','2000-01-10')`);
+    const e = (await get()).body.items.find(x => x.tabName === '작업E');
+    assert.deepStrictEqual([e.dueDate, e.dueState, e.dueSource, e.autoDate], ['2000-01-10', null, 'manual', null]);
+    assert.ok(!(await summary()).get('작업E').dueDate);
+    await clearOverrides();
+  });
+
+  await t('GET: 모드 off 여도 미리보기로 계산한다', async () => {
+    await setMode('off');
+    const r = await get();
+    assert.strictEqual(r.body.mode, 'off');
+    assert.strictEqual(r.body.items[0].dueDate, '2027-01-29');
+    noDueWords([...(await summary()).values()], '끈 업체의 업체관리');
+  });
+
+  await t('POST: 방식·적용 시작일은 master/admin 만 — staff 는 403, 함께 보낸 날짜도 저장 안 됨', async () => {
+    await setMode('staff'); await clearOverrides();
+    const before = await stored();
+    for (const body of [{ mode: 'on' }, { ruleFrom: '2027-02-01' }, { ruleFrom: null }, { mode: 'on', changes: [{ sheetId: 'SH', tabName: '작업B', dueDate: '2099-01-05' }] }])
+      assert.strictEqual((await post(body, 'staff')).code, 403, JSON.stringify(body));
+    assert.deepStrictEqual(await stored(), before);
+    const ok = await post({ mode: 'on', ruleFrom: '2027-01-10' }, 'admin');
+    assert.strictEqual(ok.code, 200);
+    assert.deepStrictEqual([ok.body.mode, ok.body.ruleFrom], ['on', '2027-01-10']);
+    const keep = await post({ mode: 'staff' });
+    assert.deepStrictEqual([keep.body.mode, keep.body.ruleFrom], ['staff', '2027-01-10'], '안 보낸 값은 그대로');
+    assert.strictEqual((await post({ ruleFrom: null })).body.ruleFrom, null);
+  });
+
+  await t('POST: 새 업체 행을 만들어도 정산 노출 기본값은 그대로', async () => {
+    const r = await call('post', 'master', { body: { advertiserId: 'adv2', mode: 'staff', ruleFrom: '2027-01-01' } });
+    assert.strictEqual(r.code, 200);
+    const p = (await query(`SELECT settlement_visible, due_mode FROM trackb_advertiser_prefs WHERE advertiser_id='adv2'`)).rows[0];
+    assert.deepStrictEqual([p.settlement_visible, p.due_mode], [true, 'staff']);
+    await query(`DELETE FROM trackb_advertiser_prefs WHERE advertiser_id='adv2'`);
+  });
+
+  await t('POST changes: 직원 모두 저장 · 지우면 자동 · 응답 모양 = GET · 홈 저장분을 비운다', async () => {
+    await setMode('on'); await clearOverrides();
+    const homeCached = () => svc.homeSettlementSummary({ role: 'staff', staffName: '직원', includeParticipantTabs: true }).then(byTab);
+    await home();
+    assert.strictEqual((await homeCached()).get('작업A1').dueDate, '2027-01-29');
+    const r = await post({ changes: [{ sheetId: 'SH', tabName: '작업A1', dueDate: '2099-03-02' }] }, 'staff');
+    assert.strictEqual(r.code, 200, JSON.stringify(r.body));
+    assert.deepStrictEqual(Object.keys(r.body).sort(), Object.keys((await get('staff')).body).sort());
+    const a = r.body.items.find(x => x.tabName === '작업A2');
+    assert.deepStrictEqual([a.dueDate, a.dueSource, a.autoDate], ['2099-03-02', 'manual', '2027-01-29']);
+    assert.deepStrictEqual((await stored()).due, [['S_SHARED', '2099-03-02', '직원']]);
+    assert.strictEqual((await homeCached()).get('작업A1').dueDate, '2099-03-02', '저장 뒤 60초 저장분이 남지 않는다');
+    // 같은 계약에 같은 날짜 두 줄은 한 건
+    assert.strictEqual((await post({ changes: [{ sheetId: 'SH', tabName: '작업A1', dueDate: '2099-04-01' }, { sheetId: 'SH', tabName: '작업A2', dueDate: '2099-04-01' }] })).code, 200);
+    assert.deepStrictEqual((await stored()).due.map(x => x[1]), ['2099-04-01']);
+    const back = await post({ changes: [{ sheetId: 'SH', tabName: '작업A2', dueDate: null }] }, 'staff');
+    assert.strictEqual(back.body.items.find(x => x.tabName === '작업A2').dueDate, '2027-01-29');
+    assert.deepStrictEqual((await stored()).due, []);
+  });
+
+  await t('POST: 잘못된 요청은 400 으로 전체 거절(맞는 줄도 저장 안 됨)', async () => {
+    await setMode('staff'); await clearOverrides();
+    const before = await stored();
+    const good = { sheetId: 'SH', tabName: '작업B', dueDate: '2099-01-05' };
+    const bads = {
+      '남의 업체 작업': [good, { sheetId: 'SH2', tabName: '남의작업', dueDate: '2099-01-05' }],
+      '계약 없는 작업': [good, { sheetId: 'SH', tabName: '작업G', dueDate: '2099-01-05' }],
+      '없는 작업': [good, { sheetId: 'SH', tabName: '없음', dueDate: '2099-01-05' }],
+      '같은 계약 다른 날짜': [good, { sheetId: 'SH', tabName: '작업A1', dueDate: '2099-01-05' }, { sheetId: 'SH', tabName: '작업A2', dueDate: '2099-01-06' }],
+      '같은 계약 지정+삭제': [{ sheetId: 'SH', tabName: '작업A1', dueDate: null }, { sheetId: 'SH', tabName: '작업A2', dueDate: '2099-01-06' }],
+      '없는 날짜': [good, { sheetId: 'SH', tabName: '작업F', dueDate: '2027-02-30' }],
+      '빈 문자열': [{ sheetId: 'SH', tabName: '작업B', dueDate: '' }],
+      '날짜 칸 없음': [{ sheetId: 'SH', tabName: '작업B' }],
+      '좌표 없음': [{ dueDate: '2099-01-05' }],
+      '빈 줄': [null],
+      '201줄': Array.from({ length: 201 }, () => good),
+    };
+    for (const [name, changes] of Object.entries(bads)) {
+      const r = await post({ changes });
+      assert.strictEqual(r.code, 400, name + ' → ' + JSON.stringify(r.body));
+      assert.ok(/[가-힣]/.test(r.body.error), name + ' 오류 문장');
+      assert.deepStrictEqual(await stored(), before, name + ' 저장 없음');
+    }
+    for (const body of [{ mode: 'x' }, { mode: null }, { ruleFrom: '2027-02-30' }, { ruleFrom: 5 }, { changes: 'x' }, { mode: 'on', changes: [{ sheetId: 'SH2', tabName: '남의작업', dueDate: null }] }]) {
+      assert.strictEqual((await post(body)).code, 400, JSON.stringify(body));
+      assert.deepStrictEqual(await stored(), before, JSON.stringify(body) + ' 저장 없음');
+    }
+  });
+
+  await t('POST: 저장 도중 실패하면 방식 변경까지 전부 되돌린다(한 트랜잭션)', async () => {
+    await setMode('staff'); await clearOverrides();
+    const before = await stored();
+    failOn = /INSERT INTO trackb_settlement_due/;
+    try {
+      await assert.rejects(() => due.saveAdvertiserDue({ advertiserId: 'adv1', role: 'master', mode: 'on', by: '직원',
+        changes: [{ sheetId: 'SH', tabName: '작업B', dueDate: '2099-01-05' }] }));
+    } finally { failOn = null; }
+    assert.deepStrictEqual(await stored(), before);
+  });
+
+  console.log(`\n${process.exitCode ? '❌' : '✅'} settlementDue: ${pass} 통과`);
+  process.exit(process.exitCode || 0);
+})().catch(e => { console.error(e); process.exit(1); });
