@@ -213,9 +213,12 @@ global.fetch = async (url) => {
     for (const tab of ['작업A1', '작업A2']) assert.deepStrictEqual([adv.get(tab).dueDate, adv.get(tab).dueState], [d, s], tab);
     const card = await forTab('작업A1', 'advertiser');
     assert.deepStrictEqual([card.dueDate, card.dueState], [d, s]);
-    for (const [label, v] of [['목록', await lens()], ['칸', card]]) {
+    /* 작업 칸 응답에는 salesId 가 원래부터 실린다(결정 548 이전 계약) — 그 키 하나만 빼고 나머지를 검사한다. */
+    const { salesId, ...cardRest } = card;
+    assert.strictEqual(salesId, 'S_SHARED');
+    for (const [label, v] of [['목록', await lens()], ['칸', cardRest]]) {
       const json = JSON.stringify(v);
-      assert.ok(!/dueSource|due_mode|dueMode|set_by|confirmed|"ready"|payFirst|paySecond|due_pay|salesId|sales_id/.test(json) || label === '칸',
+      assert.ok(!/dueSource|due_mode|dueMode|set_by|confirmed|"ready"|payFirst|paySecond|due_pay|salesId|sales_id/.test(json),
         `${label}: 내부 키 ${json.match(/.{0,30}(dueSource|confirmed|"ready"|payFirst|salesId).{0,30}/)}`);
       assert.ok(!json.includes('2027-01-11') && !json.includes('만두'), label + ': 확정일·확정자 값');
     }
@@ -308,6 +311,52 @@ global.fetch = async (url) => {
         assert.strictEqual(h.get('작업A1').totalCost, 1100000); noDueWords([...h.values()], '홈 ' + re);
         assert.ok(warns.some(w => /입금기한/.test(w)), '경고 ' + re);
       } finally { failOn = null; }
+    }
+  });
+
+  await t('계약 조회가 실패해 옛 값을 쓰는 동안에는 기한 없음(네 경로·창) — 금액은 종전 값, 새 표시 없음, 돌아오면 기한도 돌아온다', async () => {
+    await setPref('on'); await seedConfirmed();
+    const realNow = Date.now;
+    let skew = 61 * 1000;                       // 계약 20초·홈 60초 저장분을 넘긴다
+    Date.now = () => realNow() + skew;
+    const read = async () => ({
+      업체관리: (await summary()).get('작업A1'),
+      광고주: (await lensMap()).get('작업A1'),
+      작업칸: await forTab('작업A1', 'master'),
+      광고주칸: await forTab('작업A1', 'advertiser'),
+      홈: (await home()).get('작업A1'),
+    });
+    const noDue = ({ dueDate, dueState, dueSource, ...others }) => others;
+    const win = async () => (await due.getAdvertiserDue({ advertiserId: 'adv1', role: 'master' }));
+    const winRow = (w) => w.items.find(x => x.tabName === '작업A2');
+    try {
+      const before = await read(), wBefore = await win();
+      for (const [label, v] of Object.entries(before)) assert.strictEqual(v.dueDate, '2027-01-29', '정상 조회 ' + label);
+      assert.strictEqual(winRow(wBefore).dueState, stateOf('2027-01-29'));
+
+      skew += 61 * 1000; CONTRACTS.S_SHARED.salesDown = true;
+      const down = await read();
+      for (const [label, v] of Object.entries(down)) {
+        assert.ok(!('dueDate' in v) && !('dueState' in v) && !('dueSource' in v), `${label}: 옛 값인데 기한이 나감 ${v.dueDate} ${v.dueState}`);
+        assert.deepStrictEqual(v, noDue(before[label]), label + ': 기한 말고는 종전 그대로(옛 값 유지 · 새 표시 없음)');
+      }
+      assert.strictEqual((await home()).get('작업B').dueDate, '2027-02-15', '조회된 다른 계약은 기한이 있다');
+
+      const w = await win();
+      assert.deepStrictEqual(winRow(w), { ...winRow(wBefore), dueState: null }, '창: 확정일·날짜·금액은 그대로, 상태만 없음');
+      assert.strictEqual(w.proxyDownCount, wBefore.proxyDownCount, '옛 값이 있는 계약은 창에서 빠지지 않는다');
+      await manualRow('S_SHARED', '2000-01-10');
+      const m = winRow(await win());
+      assert.deepStrictEqual([m.confirmedOn, m.dueDate, m.dueState, m.dueSource], ['2027-01-11', '2000-01-10', null, 'manual']);
+      assert.ok(!(await summary()).get('작업A1').dueDate, '직접 정한 날이 지났어도 옛 값이면 「지남」이라 하지 않는다');
+
+      skew += 61 * 1000; CONTRACTS.S_SHARED.salesDown = false;
+      for (const [label, v] of Object.entries(await read())) assert.deepStrictEqual([v.dueDate, v.dueState], ['2000-01-10', 'over'], '복구 뒤 ' + label);
+      assert.strictEqual(winRow(await win()).dueState, 'over');
+    } finally {
+      CONTRACTS.S_SHARED.salesDown = false;
+      Date.now = realNow;
+      svc.clearHomeSettlementCache();
     }
   });
 
@@ -493,6 +542,20 @@ global.fetch = async (url) => {
     assert.deepStrictEqual(await rowsNow(), [['S_PART', '2026-01-12', '망고', null, '']]);
     await send({ confirmedOn: null, dueDate: '2099-01-05' }, '만두');
     assert.deepStrictEqual(await rowsNow(), [['S_PART', null, '', '2099-01-05', '만두']]);
+  });
+
+  /* ★ 한계: PGlite 는 연결이 하나라 두 트랜잭션을 섞지 못한다. 여기서는 「두 사람이 저장 전 화면을 보고 차례로 저장」만
+     증명한다(보낸 칸만 바꾸므로 뒤 저장이 앞 저장을 지우지 않는다). 진짜 동시 실행의 행 잠금(FOR UPDATE)·
+     ON CONFLICT 경합은 실제 PostgreSQL 이 있어야 확인할 수 있고, 이 시험은 그것을 확인하지 않는다. */
+  await t('POST: 두 사람이 같은 계약의 서로 다른 칸을 저장해도 둘 다 남는다(순서 무관)', async () => {
+    const confirm = () => post({ changes: [B({ confirmedOn: '2026-01-12' })] }, 'staff', '망고');
+    const manual = () => post({ changes: [B({ dueDate: '2099-03-02' })] }, 'staff', '만두');
+    for (const [label, order] of [['확정 먼저', [confirm, manual]], ['입금일 먼저', [manual, confirm]]]) {
+      await clearDue();
+      for (const who of ['망고', '만두']) assert.strictEqual(row(await get('staff'), '작업B').confirmedOn, null, who + ' 는 빈 화면을 보고 시작');
+      for (const save of order) assert.strictEqual((await save()).code, 200);
+      assert.deepStrictEqual((await stored()).due, [['S_PART', '2026-01-12', '망고', '2099-03-02', '만두']], label);
+    }
   });
 
   await t('POST: 같은 계약의 두 줄은 한 건 · 응답 모양 = GET · 홈 저장분을 비운다', async () => {

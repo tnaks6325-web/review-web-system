@@ -1824,15 +1824,20 @@ function settlementVisibleFor(advertiserId) { return _settlementVisibleFor(adver
 
 // Nit6: sales 단건 프록시 20초 캐시(salesId별) — 광고주 페이지 렌더마다 인트라넷 왕복 방지.
 const _salesByIdCache = new Map();   // salesId → { at, sales }
-async function _salesById(salesId) {
+// 조회 실패 = 옛 값(없으면 null) + lookupFailed. 금액 표시는 옛 값을 그대로 쓰지만, 그 사이 입금됐을 수 있어
+//   입금기한(결정 548)은 말하지 않는다 — 견적의 _quoteForSalesResult 와 같은 모양.
+async function _salesByIdResult(salesId) {
   const now = Date.now(); const c = _salesByIdCache.get(salesId);
-  if (c && now - c.at < 20 * 1000) return c.sales;
+  if (c && now - c.at < 20 * 1000) return { sales: c.sales, lookupFailed: false };
   try {
     const j = await _intranetGet(`/api/tables/sales/${encodeURIComponent(salesId)}`);
     const sales = j.data ? _mapSales(j.data) : null;
     _salesByIdCache.set(salesId, { at: now, sales });
-    return sales;
-  } catch (_) { return c ? c.sales : null; }   // stale 있으면 유지, 없으면 null
+    return { sales, lookupFailed: false };
+  } catch (_) { return { sales: c ? c.sales : null, lookupFailed: true }; }   // stale 있으면 유지, 없으면 null
+}
+async function _salesById(salesId) {
+  return (await _salesByIdResult(salesId)).sales;
 }
 // S2: 견적서는 sales_id 로 quotes 를 역파생(quotes.sales_id, 화이트리스트 테이블) — 별도 quote 링크 불필요.
 //   ★★ 계약 1건에 견적서가 여러 장일 수 있다(선금·중도금·잔금 / 혼합계약 / 비교견적, 사용자 확정 2026-09-26).
@@ -1956,7 +1961,7 @@ async function settlementForTab({ sheetId, tabName, role = 'master', advertiserI
   const closeout = closeoutAvailable ? await latestCloseout({ sheetId, tabName }) : null;
   if (!link) return { linked: false, closeout, closeoutAvailable };
   // 링크된 sales 단건만 프록시(그 탭에 링크된 계약만 — 타 업체 계약 도달 불가). 견적은 sales_id 로 역파생.
-  const { sales, quoteResult, invRows } = await _settlementSources(link.salesId);
+  const { sales, salesLookupFailed, quoteResult, invRows } = await _settlementSources(link.salesId);
   // 같은 계약을 함께 쓰는 다른 작업(내부 전용 — 광고주에겐 다른 업체 작업명이 섞일 수 있어 미동봉).
   //   ★ fail-soft: 조회 실패면 필드를 싣지 않는다(화면은 "모름"을 공유 없음으로 꾸미지 않고 아무것도 안 그린다).
   let sharedTabs, sharedTabCount;
@@ -1982,7 +1987,7 @@ async function settlementForTab({ sheetId, tabName, role = 'master', advertiserI
   if (!brandId) {
     const owner = await advertiserForTab({ sheetId, tabName }).catch(() => null);
     if (owner && (!isAdv || String(owner.id) === String(advertiserId))) {
-      [due] = await settlementDue.dueForContracts(db, [{ ...view, advertiserId: owner.id }],
+      [due] = await settlementDue.dueForContracts(db, [{ ...view, advertiserId: owner.id, salesLookupFailed }],
         { modes: isAdv ? settlementDue.ADVERTISER_MODES : settlementDue.INTERNAL_MODES });
     }
   }
@@ -2002,10 +2007,10 @@ async function settlementForTab({ sheetId, tabName, role = 'master', advertiserI
 }
 // 계약 하나의 인트라넷 재료(계약·견적·계산서) — 계산서는 계약 조회가 성공했을 때만 묻는다(종전 순서 그대로).
 async function _settlementSources(salesId) {
-  const sales = salesId ? await _salesById(salesId) : null;
+  const { sales, lookupFailed: salesLookupFailed } = salesId ? await _salesByIdResult(salesId) : { sales: null, lookupFailed: false };
   const quoteResult = salesId ? await _quoteForSalesResult(salesId) : { quote: null, lookupFailed: false };
   const invRes = salesId && sales ? await _invoicesForSales(salesId) : { rows: null };
-  return { sales, quoteResult, invRows: invRes.rows };
+  return { sales, salesLookupFailed, quoteResult, invRows: invRes.rows };
 }
 // 작업 하나의 정산 표시값 — ★ 단일 출처: 작업보드 정산 칸(settlementForTab)과 홈 작업목록(homeSettlementSummary)이
 //   같은 함수로 만든다(사본을 두면 "작업보드는 미입금인데 홈은 입금완료"로 갈린다).
@@ -2093,8 +2098,8 @@ async function homeSettlementSummary({ role, staffName, scope = 'run', force = f
   });
   // 입금기한(결정 548) — 업체마다 묻지 않고 한 번에. 소유 업체 = scopedActiveTabs 가 붙인 주석.
   const ownerByTab = new Map(tabs.map(t => [`${t.sheetId}\t${t.tabName}`, t.advertiserId]));
-  const dues = await settlementDue.dueForContracts(db,
-    items.map(it => ({ ...it, advertiserId: ownerByTab.get(`${it.sheetId}\t${it.tabName}`) })));
+  const dues = await settlementDue.dueForContracts(db, items.map(it => ({ ...it,
+    advertiserId: ownerByTab.get(`${it.sheetId}\t${it.tabName}`), salesLookupFailed: !!(src.get(it.salesId) || {}).salesLookupFailed })));
   items.forEach((it, i) => { if (dues[i]) { it.dueDate = dues[i].dueDate; it.dueState = dues[i].dueState; } });
   _homeSettlementCache.set(sc, { at: Date.now(), items });
   return items;
@@ -2324,18 +2329,18 @@ async function linkedSettlementRows({ advertiserId, tabs = null, withInvoices = 
   const bySales = new Map();
   for (const t of linked) if (!bySales.has(t.salesId)) bySales.set(t.salesId, null);
   await Promise.all([...bySales.keys()].map(async (sid) => {
-    const [sales, quoteResult, inv] = await Promise.all([
-      _salesById(sid), _quoteForSalesResult(sid), withInvoices ? _invoicesForSales(sid) : { rows: null }]);
-    bySales.set(sid, { sales, quoteResult, invRows: inv.rows });
+    const [salesResult, quoteResult, inv] = await Promise.all([
+      _salesByIdResult(sid), _quoteForSalesResult(sid), withInvoices ? _invoicesForSales(sid) : { rows: null }]);
+    bySales.set(sid, { sales: salesResult.sales, salesLookupFailed: salesResult.lookupFailed, quoteResult, invRows: inv.rows });
   }));
   return linked.map(tab => {
-    const { sales, quoteResult, invRows } = bySales.get(tab.salesId);
+    const { sales, salesLookupFailed, quoteResult, invRows } = bySales.get(tab.salesId);
     const quote = quoteResult.quote;
     const quoteAmount = quote && quote.totalAmount > 0 ? quote.totalAmount : null;
     const contractAmount = sales && sales.amount > 0 ? sales.amount : null;
     return {
       tab, salesId: tab.salesId, sales, quote, quoteLookupFailed: !!quoteResult.lookupFailed, invRows,
-      quoteAmount, contractAmount, proxyDown: !sales,
+      quoteAmount, contractAmount, proxyDown: !sales, salesLookupFailed,
       // 정원·채워진 줄·제출 — 광고주 화면(advertiserWorkSummary)과 같은 식. 입금기한 창의 「확정 가능」 재료(결정 548).
       target: _tabRecruitQuota(tab).total || null,
       filled: Number.isFinite(+tab.bTotal) && tab.bTotal != null ? +tab.bTotal : null,

@@ -32,7 +32,8 @@ const _tabKey = (sheetId, tabName) => sheetId + '\t' + tabName;
    견적 조회에 실패하면 총비용은 계약금액 폴백이라 실제 총비용을 모르는 것이다. */
 function _totalKnown(row) { return !(row.quoteLookupFailed && !row.quote) && Number(row.totalCost) > 0; }
 function _fullyPaid(row) { return Number(row.totalCost) > 0 && Number(row.paidAmount || 0) >= Number(row.totalCost); }
-function _payable(row) { return !!row.salesId && !row.proxyDown && _totalKnown(row) && !_fullyPaid(row); }
+/* 계약 조회가 실패해 옛 값을 쓰는 중(salesLookupFailed)이면 그 사이 입금됐을 수 있어 기한을 말하지 않는다. */
+function _payable(row) { return !!row.salesId && !row.proxyDown && !row.salesLookupFailed && _totalKnown(row) && !_fullyPaid(row); }
 
 async function _prefsBy(db, advertiserIds) {
   const { rows } = await db.query(
@@ -51,7 +52,7 @@ async function _dueRows(db, salesIds) {
 }
 
 /**
- * 읽기 경로 단일 출처. rows = [{salesId, advertiserId(소유 업체), totalCost, paidAmount, proxyDown, quote, quoteLookupFailed}].
+ * 읽기 경로 단일 출처. rows = [{salesId, advertiserId(소유 업체), totalCost, paidAmount, proxyDown, salesLookupFailed, quote, quoteLookupFailed}].
  * → 같은 길이의 배열: {dueDate, dueState, dueSource} | null. 업체·계약 수와 관계없이 질의는 최대 2번.
  * modes = 이 화면에 기한을 보여 줄 업체 설정 값. 빈 배열이면 아무것도 묻지 않는다.
  */
@@ -132,8 +133,8 @@ async function getAdvertiserDue({ advertiserId, role, tabs = null } = {}) {
       confirmedOn,
       totalCost: known ? row.totalCost : null,
       rest: known ? Math.max(row.totalCost - Number(row.paidAmount || 0), 0) : null,
-      // 총비용을 모르는 계약은 상태(여유·지남)를 말하지 않는다. 직원이 저장한 것은 사라진 것처럼 보이지 않게 날짜는 싣는다.
-      dueDate: now ? now.dueDate : null, dueState: now && known ? now.dueState : null, dueSource: now ? now.dueSource : null,
+      // 총비용을 모르거나 계약 조회가 실패한(옛 값) 계약은 상태(여유·지남)를 말하지 않는다. 직원이 저장한 것은 사라진 것처럼 보이지 않게 날짜는 싣는다.
+      dueDate: now ? now.dueDate : null, dueState: now && known && !row.salesLookupFailed ? now.dueState : null, dueSource: now ? now.dueSource : null,
       autoDate: autoDueDate(confirmedOn, pref),
       sharedTabCount: shared,
     });
