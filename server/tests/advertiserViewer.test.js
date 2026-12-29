@@ -223,8 +223,9 @@ async function run() {
   ok('loadTabs 가 광고주면 /my-work-summary 를 함께 받는다', src.includes("api('/api/trackb/my-work-summary')"));
 
   // ── 화면 A: 내 작업 목록 표 ──
-  ok('화면 A 컬럼: 시작일·진행상황·총건수/진행/제출·견적서·계산서·총비용·입금액·입금일·기한·남은 입금액',
-    /<span>시작일<\/span><span>작업명<\/span><span>진행상황<\/span><span>총건수·진행·제출<\/span><span>자료 폴더<\/span><span>견적서<\/span><span>계산서<\/span><span>총비용<\/span><span>입금액<\/span><span>입금일·기한<\/span><span>남은 입금액<\/span>/.test(src));
+  /* 입금일 머리글은 기한이 있는 업체에서만 「입금일·기한」 — 어느 쪽이 나오는지는 workdeskDueDrawer.test.js 가 실행해 본다. */
+  ok('화면 A 컬럼: 시작일·진행상황·총건수/진행/제출·견적서·계산서·총비용·입금액·입금일(기한이 있으면 입금일·기한)·남은 입금액',
+    /<span>시작일<\/span><span>작업명<\/span><span>진행상황<\/span><span>총건수·진행·제출<\/span><span>자료 폴더<\/span><span>견적서<\/span><span>계산서<\/span><span>총비용<\/span><span>입금액<\/span><span>\$\{hasDue\?'입금일·기한':'입금일'\}<\/span><span>남은 입금액<\/span>/.test(src));
   {
     // 입금기한(결정 548) — 표 행을 실제로 그려 본다
     const vm = require('vm');
