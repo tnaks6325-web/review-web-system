@@ -228,9 +228,17 @@ async function pg() {
     assert.deepEqual(rowsC.map(r => [r.order_num, r.capture_flags && r.capture_flags.flags[0].code]), [['C1', 'price_over'], ['C2', null]]);
 
     // 가격 신고(결정 266)에 센다 — 응답 뒤라 잠깐 기다린다
+    // 결정 549: 쿠팡 500원 이상 차이(C2 +20%)는 🚩 없이도 source='change' 로 센다. 네이버 N2·N3 은 어느 쪽에도 없다.
     await new Promise(r => setTimeout(r, 400));
-    const rep = (await pool.query(`SELECT order_submission_id FROM campaign_price_reports WHERE campaign_id = ANY($1)`, [cids])).rows.map(r => r.order_submission_id).sort();
-    assert.deepEqual(rep, [rowsN[0].id, rowsC[0].id].map(String).sort(), '🚩 금액 주문만 가격 신고');
+    const reports = async () => (await pool.query(`SELECT order_submission_id, source, expected_amount, paid_amount FROM campaign_price_reports WHERE campaign_id = ANY($1)`, [cids])).rows;
+    let rep = await reports();
+    for (const until = Date.now() + 3000; rep.length < 3 && Date.now() < until; rep = await reports()) await new Promise(r => setTimeout(r, 100));
+    assert.deepEqual(rep.filter(r => r.source === '').map(r => r.order_submission_id).sort(), [rowsN[0].id, rowsC[0].id].map(String).sort(), '🚩 금액 주문만 가격 신고');
+    assert.deepEqual(rep.filter(r => r.source === 'change').map(r => [r.order_submission_id, r.expected_amount, r.paid_amount]), [[String(rowsC[1].id), 25000, 30000]], 'C2 만 가격 변동');
+    assert.equal(rep.length, 3, '그 밖의 신고 0');
+    // 결정 549: 🚩 신고(C1)는 어느 결제금액과도 합친다 → 쿠팡은 C1 + C2 = 2명 알림 1건 · 네이버는 1명이라 알림 없음
+    const alerts = (await pool.query(`SELECT campaign_id, report_count, seen_amount, resolved_at FROM campaign_price_alerts WHERE campaign_id = ANY($1)`, [cids])).rows;
+    assert.deepEqual(alerts.map(a => [a.campaign_id, a.report_count, a.seen_amount, a.resolved_at]), [[C, 2, 30000, null]], '알림 = 쿠팡 1건뿐');
 
     // 작업보드 — 내부만 🚩
     const sid = 'cpc-wd-' + stamp, tab = '캡처확인탭';
