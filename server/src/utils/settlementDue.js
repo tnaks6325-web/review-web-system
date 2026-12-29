@@ -4,9 +4,11 @@
  * 광고주 입금기한 — 계산 규칙의 단일 출처(결정 548). DB·시계를 보지 않는다(인자로만).
  *
  * 규칙(사용자 확정 2026-12-29 · 견적서(계약) 단위 전액 입금)
- *  - 1~15일 시작 = 그달 말일 · 16일~말일 시작 = 다음 달 15일. 그날이 쉬는 날이면 직전 영업일.
+ *  - 기준 = 수량 확정일(작업 시작일이 아니다). 청구는 월 2회(15일·말일).
+ *    1~15일 확정 = 그달 payFirst일 · 16일~말일 확정 = 다음 달 paySecond일. 0 = 말일. 그날이 쉬는 날이면 직전 영업일.
+ *  - payFirst(기본 0 = 말일 · 0 또는 16~28) · paySecond(기본 15 · 0~28)는 업체별 설정. 범위 밖이면 null.
  *  - 기한 다음 영업일까지는 「입금 확인 중」, 그 뒤가 「지남」.
- *  - 직원이 정한 날짜가 있으면 그것이 이긴다. 자동 계산은 적용 시작일(ruleFrom) 이후에 시작한 계약에만.
+ *  - 직원이 정한 날짜가 있으면 그것이 이긴다. 확정일도 지정일도 없으면 기한이 없다.
  *  - 날짜는 전부 'YYYY-MM-DD' 문자열(UTC 산술). 틀린 날짜는 null — 지어내지 않는다.
  *  - 공휴일은 krHolidays 만(목록 사본 금지).
  */
@@ -14,6 +16,7 @@ const { isHoliday } = require('./krHolidays');
 
 const DAY_MS = 86400000;
 const SOON_DAYS = 7;
+const READY_SLACK = 0.02;   // 확정 가능: 모자란 수가 정원의 2%(최소 1건) 안
 
 /** 'YYYY-MM-DD' → UTC 자정 ms. 형식 밖·달력에 없는 날은 NaN. */
 function _ms(value) {
@@ -37,14 +40,20 @@ function _businessDayFrom(from, step) {
 /** 실재하는 'YYYY-MM-DD' 인가 */
 function isYmd(value) { return !Number.isNaN(_ms(value)); }
 
-/** 작업 시작일 → 규칙상 입금기한. */
-function autoDueDate(startDate) {
-  const start = _ms(startDate);
-  if (Number.isNaN(start)) return null;
-  const d = new Date(start);
-  const y = d.getUTCFullYear(), month = d.getUTCMonth();   // month = 0부터
-  // Date.UTC(y, month+1, 0) = 이번 달 말일 · Date.UTC(y, month+1, 15) = 다음 달 15일(12월이면 해가 넘어간다)
-  const raw = Date.UTC(y, month + 1, d.getUTCDate() <= 15 ? 0 : 15);
+/** 15일 청구분을 그달 며칠에 — 0(말일) 또는 16~28 */
+function isPayFirst(v) { return Number.isInteger(v) && (v === 0 || (v >= 16 && v <= 28)); }
+/** 말일 청구분을 다음 달 며칠에 — 0(말일)~28 */
+function isPaySecond(v) { return Number.isInteger(v) && v >= 0 && v <= 28; }
+
+/** 수량 확정일 + 업체 약속일 → 규칙상 입금기한. */
+function autoDueDate(confirmedOn, { payFirst = 0, paySecond = 15 } = {}) {
+  const confirmed = _ms(confirmedOn);
+  if (Number.isNaN(confirmed) || !isPayFirst(payFirst) || !isPaySecond(paySecond)) return null;
+  const d = new Date(confirmed);
+  const firstHalf = d.getUTCDate() <= 15;
+  const y = d.getUTCFullYear(), month = d.getUTCMonth() + (firstHalf ? 0 : 1);   // month = 0부터 · 12면 해가 넘어간다
+  const day = firstHalf ? payFirst : paySecond;
+  const raw = day === 0 ? Date.UTC(y, month + 1, 0) : Date.UTC(y, month, day);   // (month+1, 0일) = 그 달 말일
   return _iso(_businessDayFrom(raw, -1));
 }
 
@@ -56,12 +65,22 @@ function dueState(dueDate, today) {
   return now <= _businessDayFrom(due + DAY_MS, 1) ? 'checking' : 'over';
 }
 
-/** 직원 지정 > 자동(적용 시작일 이후 시작분) > 없음. → {dueDate, dueState, dueSource} | null */
-function resolveDue({ override = null, startDate = null, ruleFrom = null, today } = {}) {
+/** 직원 지정 > 확정일 자동 > 없음. → {dueDate, dueState, dueSource} | null */
+function resolveDue({ override = null, confirmedOn = null, payFirst, paySecond, today } = {}) {
   let dueDate = null, dueSource = null;
   if (isYmd(override)) { dueDate = override; dueSource = 'manual'; }
-  else if (isYmd(ruleFrom) && isYmd(startDate) && startDate >= ruleFrom) { dueDate = autoDueDate(startDate); dueSource = 'auto'; }
+  else { dueDate = autoDueDate(confirmedOn, { payFirst, paySecond }); dueSource = 'auto'; }
   return dueDate ? { dueDate, dueState: dueState(dueDate, today), dueSource } : null;
 }
 
-module.exports = { isYmd, autoDueDate, dueState, resolveDue };
+/**
+ * 수량을 확정할 만한가(안내일 뿐 — 확정은 직원이 한다). 구매(filled)·리뷰 제출(submitted)이 각각
+ * 정원에서 2%(최소 1건) 안으로 찼으면 true. 값이 없거나 모르면 false.
+ */
+function isReady({ target, filled, submitted } = {}) {
+  if (![target, filled, submitted].every(Number.isFinite) || target <= 0) return false;
+  const slack = Math.max(1, Math.floor(target * READY_SLACK));
+  return target - filled <= slack && target - submitted <= slack;
+}
+
+module.exports = { isYmd, isPayFirst, isPaySecond, autoDueDate, dueState, resolveDue, isReady };

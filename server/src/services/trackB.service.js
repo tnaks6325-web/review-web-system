@@ -935,8 +935,7 @@ function _sameAdvertiserError(same) {
      (작업 조건 카드와 같은 우선순위) · rc = 게시중 우선 → 최신 공고(작업 조건 카드와 같은 순서).
    ★ 빈 gid 는 gid 매칭에 쓰지 않는다(빈 gid 공고가 같은 시트의 다른 탭에 붙는 것 방지 — 운영 raw_sheet_tabs 빈 gid 0건이라
      업체 화면 값은 불변). 이 문자열을 고치면 두 화면이 함께 바뀐다 — 사본을 만들지 말 것. */
-/* 작업(t.sheet_id, t.tab_name) → 그 작업의 발주 한 건(wo). 입금기한의 시작일(결정 548 settlementDue.service)도 이 조각을 쓴다. */
-const TAB_WORK_ORDER_LATERAL = `LEFT JOIN LATERAL (
+const _TAB_QUOTA_LATERALS = `LEFT JOIN LATERAL (
          /* 상세값은 명시 Track B 링크를 우선하고, 목록 정렬용 최신 의뢰시각은 전체 후보의 MAX로 분리한다.
             최신 Track A 폴백이 명시 링크보다 상세값까지 덮으면 작업 조건 카드가 다른 오더를 보여준다. */
          SELECT ranked.recruit_count, ranked.start_date,
@@ -956,9 +955,8 @@ const TAB_WORK_ORDER_LATERAL = `LEFT JOIN LATERAL (
                                   AND l.tab_name = t.tab_name AND l.deleted_at IS NULL))
            ) ranked
           ORDER BY ranked.link_rank, ranked.created_at DESC LIMIT 1
-       ) wo ON TRUE`;
-const _TAB_QUOTA_LATERALS = `${TAB_WORK_ORDER_LATERAL}
-       /* 총건수 =작업 조건 카드와 같은 적용 정원(공고 우선, 없으면 발주).
+       ) wo ON TRUE
+       /* 총건수 = 작업 조건 카드와 같은 적용 정원(공고 우선, 없으면 발주).
           활성 작업행 수는 내부 투영·정리용 값일 뿐 "총 건수"로 보이면 안 된다. */
        LEFT JOIN LATERAL (
           SELECT recruit_total,
@@ -2338,6 +2336,10 @@ async function linkedSettlementRows({ advertiserId, tabs = null, withInvoices = 
     return {
       tab, salesId: tab.salesId, sales, quote, quoteLookupFailed: !!quoteResult.lookupFailed, invRows,
       quoteAmount, contractAmount, proxyDown: !sales,
+      // 정원·채워진 줄·제출 — 광고주 화면(advertiserWorkSummary)과 같은 식. 입금기한 창의 「확정 가능」 재료(결정 548).
+      target: _tabRecruitQuota(tab).total || null,
+      filled: Number.isFinite(+tab.bTotal) && tab.bTotal != null ? +tab.bTotal : null,
+      submitted: tab.bSub || 0,
       // 총비용 = 견적서상 금액(원칙). 견적 없으면 계약금액 폴백.
       totalCost: quoteAmount != null ? quoteAmount : contractAmount,
       paidAmount: sales ? sales.paidAmount : null,
@@ -7897,7 +7899,7 @@ module.exports = {
   brandsForAdvertiser, createBrand, updateBrand, assignBrandTabs, brandTabAllowed,
   tabBrandManagersMap, tabBrandManagersFor, setTabBrandManagers, _normBrandManagers,
   settlementSummaryForAdvertiser, homeSettlementSummary, advertiserWorkSummary, reviewImagesForTab,
-  linkedSettlementRows, clearHomeSettlementCache, TAB_WORK_ORDER_LATERAL,   // 결정 548 입금기한
+  linkedSettlementRows, clearHomeSettlementCache,   // 결정 548 입금기한
   __advertiserColumnsForTest: _advertiserColumns,   // 광고주 컬럼 화이트리스트(회귀가드 전용 노출)
   __advertiserHeaderCandidatesForTest: _advertiserHeaderCandidates,
   __advertiserColumnValueForTest: _advertiserColumnValue,

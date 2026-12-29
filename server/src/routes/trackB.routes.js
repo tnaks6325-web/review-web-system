@@ -909,7 +909,7 @@ router.get('/home/settlement', authMiddleware, internalMiddleware, async (req, r
   } catch (err) { next(err); }
 });
 
-// ── 업체관리 › 입금기한 창(결정 548) — 내부인 전용. 방식·적용 시작일 변경은 서비스가 master/admin 으로 좁힌다. ──
+// ── 업체관리 › 입금기한 창(결정 548) — 내부인 전용. 방식·입금일 설정 변경은 서비스가 master/admin 으로 좁힌다. ──
 router.get('/advertiser-due', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const advertiserId = typeof req.query.advertiserId === 'string' ? req.query.advertiserId : '';
@@ -919,8 +919,8 @@ router.get('/advertiser-due', authMiddleware, internalMiddleware, async (req, re
 });
 router.post('/advertiser-due', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
-    const { advertiserId, mode, ruleFrom, changes } = req.body || {};
-    const out = await settlementDue.saveAdvertiserDue({ advertiserId, mode, ruleFrom, changes, role: _role(req), by: _by(req) });
+    const { advertiserId, mode, payFirst, paySecond, changes } = req.body || {};
+    const out = await settlementDue.saveAdvertiserDue({ advertiserId, mode, payFirst, paySecond, changes, role: _role(req), by: _by(req) });
     res.status(out.ok ? 200 : (out.code || 400)).json(out);
   } catch (err) { next(err); }
 });
