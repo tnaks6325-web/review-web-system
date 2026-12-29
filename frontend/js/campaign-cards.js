@@ -128,10 +128,15 @@
   function _closedLabel(c) {
     return c && c.closedKind === 'holiday' ? '공휴일 미게시' : '주말 미게시';
   }
+  /** 서버가 「다시 열지 않는다」(willResume=false)고 한 공고 — 쉬는 날 미게시 · 오픈 전 · 진행 없는 날이면 끝난 공고로 그린다(결정 172).
+   *  ★ 상태도 함께 본다 — 관리자 미리보기의 「모집중 가정」(state:'open')까지 닫지 않는다. 값이 없으면(옛 서버) 종전 그대로. */
+  function _noResume(c) {
+    return c.willResume === false && (c.stateReason === 'weekend_unpublished' || c.stateReason === 'rest_day' || c.state === 'preopen');
+  }
   function _zeroQuotaNote(c, isPre, isDraft) {
     if (isPre) return { label: '오픈 전', desc: '오픈하면 집계가 시작됩니다' };
     if (isDraft) return { label: '게시 전', desc: '게시하면 집계가 시작됩니다' };
-    if (c.stateReason === 'weekend_unpublished' && c.willResume === false) return { label: '모집 종료', desc: '끝났거나 모집 인원을 모두 채운 공고입니다' };
+    if (_noResume(c)) return { label: '모집 종료', desc: '끝났거나 모집 인원을 모두 채운 공고입니다' };
     if (c.stateReason === 'weekend_unpublished') {
       const resume = _fmtMD(c.resumesOn);
       const lab = _closedLabel(c);
@@ -907,11 +912,11 @@
     const fee = Object.prototype.hasOwnProperty.call(feeByType, 'real') && Object.prototype.hasOwnProperty.call(feeByType, 'empty')
       ? `실배송 ${feeByType.real.toLocaleString()}원 · 빈박스 ${feeByType.empty.toLocaleString()}원`
       : (c.review_fee ? Number(c.review_fee).toLocaleString() + '원' : '');
-    // 쉬는 날 미게시인데 서버가 「다시 열지 않는다」(willResume=false — 끝났거나 총원이 찬 공고)고 한 카드 = 끝난 공고로 그린다(재개 날짜 없음). 값이 없으면(옛 서버) 종전 그대로.
-    const noResume = c.stateReason === 'weekend_unpublished' && c.willResume === false;
+    // 다시 열지 않는 공고(끝났거나 총원이 찬 공고) = 끝난 공고로 그린다(재개·오픈·다음 진행일 날짜 없음).
+    const noResume = _noResume(c);
     const isClosed = c.state === 'closed' || c.status === 'closed' || noResume;
-    const isPre = c.state === 'preopen';
-    const isDaily = c.state === 'daily_done';
+    const isPre = c.state === 'preopen' && !noResume;
+    const isDaily = c.state === 'daily_done' && !noResume;
     const now = reviewerNow(c, { admin });   // ★ 결정 432 — 띠·버튼·「바로참여」가 이 값 하나를 본다
     const quota = Number(c.dailyQuota) || 0;
     const today = Number(c.todayCount) || 0;
@@ -1010,7 +1015,7 @@
     if (weekendUnpublished && c.resumesAt) {
       const wkLab = _fmtMD(c.resumesOn) ? _fmtMD(c.resumesOn) + ' 재개' : _fmtOpenLabel(c.resumesAt);
       overlay = `<div class="pt-ovl pre"><span class="ol">${_esc(_closedLabel(c))}</span><span class="ot" data-camp-countdown="${_esc(c.resumesAt)}">--:--:--</span><span class="ol">${_esc(wkLab)}</span></div>`;
-    } else if (c.stateReason === 'rest_day' && c.opensAt) {
+    } else if (c.stateReason === 'rest_day' && c.opensAt && !noResume) {
       // 휴무일(주말·공휴일·다음 블록 대기) — 다음 진행일까지 카운트다운
       overlay = `<div class="pt-ovl pre"><span class="ol">다음 진행일까지</span><span class="ot" data-camp-countdown="${_esc(c.opensAt)}">--:--:--</span><span class="ol">${_esc(_fmtMD(c.nextWorkDate) || _fmtOpenWhen(c.opensAt))} 오픈</span></div>`;
     } else if (isPre) {
@@ -1133,7 +1138,7 @@
     }
 
     // 시트 일정(063) 파생 표기: 휴무일이면 다음 진행일, 마감일 경과면 일정 종료
-    const restDay = c.stateReason === 'rest_day';
+    const restDay = c.stateReason === 'rest_day' && !noResume;
     const ended = c.stateReason === 'schedule_ended';
     let footer = '';
     if (now === 'paused') {

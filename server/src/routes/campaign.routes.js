@@ -953,6 +953,16 @@ function _weekendView(row, now, counts, st) {
 }
 
 /**
+ * 총원이 **이미 확정만으로** 찬 공고가 오픈 전·진행 없는 날로 보이는가 — 「13:00 오픈 예정」·「다음 진행일」을 약속하지 않게(표시 전용 · 결정 172).
+ * ★ 엔진은 이 두 경우를 총량 판정보다 먼저 돌려보낸다. 유효 홀드는 빼고 센다(풀리면 다시 열린다). 예약·영수증 남은 자리는 보지 않는다(시작 전엔 아직 안 올렸을 수 있다).
+ */
+function _endedWhileWaiting(row, counts, st, schedule) {
+  if (!counts || !st || !(st.state === 'preopen' || st.stateReason === 'rest_day')) return false;
+  const u = totalQuotaUsage(row, counts, schedule);
+  return u.cap > 0 && u.used - u.activeHolds >= u.cap;
+}
+
+/**
  * 쉬는 날 미게시 공고가 **실제로 다시 열릴지** — 상세 버튼의 「재개 예정」 약속 여부(표시 전용 · 쉬는 날 미게시일 때만 부른다).
  * ★ 엔진은 시간창 밖(preopen·daily_done)·0명 조절·작업표 일정 없는 날(rest_day)에서 총량 판정(soft_full)에 닿기 전에
  *   돌려보내므로 `st.state` 만으로는 총원이 찬 공고를 못 거른다 — 같은 총량 재료(totalQuotaUsage · 엔진과 한 함수)로 다시 본다.
@@ -1033,8 +1043,10 @@ function _publicView(row, counts, now, schedule) {
     stateMessage: weekend.blocked ? weekend.message : null,
     closedKind: weekend.blocked ? (weekend.closedKind || 'weekend') : null,
     resumesOn: resume ? resume.date : weekend.resumesOn,
-    // 쉬는 날 미게시 중인 공고가 **실제로 다시 열릴 때만** true(재개일을 못 구했거나 끝난 공고는 약속하지 않는다). 쉬는 날이 아니면 null.
-    willResume: weekend.blocked ? _willResume(row, counts, st, resume, schedule) : null,
+    // 쉬는 날 미게시 중인 공고가 **실제로 다시 열릴 때만** true(재개일을 못 구했거나 끝난 공고는 약속하지 않는다).
+    // 쉬는 날이 아니면 null — 단, 총원이 이미 찬 공고의 오픈 전·진행 없는 날은 false.
+    willResume: weekend.blocked ? _willResume(row, counts, st, resume, schedule)
+      : (_endedWhileWaiting(row, counts, st, schedule) ? false : null),
     // 주말 미게시 카드의 "재개까지" 카운트다운 기준(ISO). 차단 중이 아니면 null.
     resumesAt: resume ? resume.iso : null,
     nextWorkDate: st.nextWorkDate || null,
@@ -3872,8 +3884,10 @@ async function _adminCampaignList(req, res, next) {
         closedKind: _weekend.blocked ? (_weekend.closedKind || 'weekend') : null,
         resumesOn: _resume ? _resume.date : _weekend.resumesOn,
         resumesAt: _resume ? _resume.iso : null,
-        // 쉬는 날 미게시 공고가 실제로 다시 열릴 때만 true — 공개 뷰와 같은 판정(끝났거나 총원이 찬 공고 카드가 재개 날짜를 말하지 않게). 쉬는 날이 아니면 null.
-        willResume: _weekend.blocked ? (isArchivedCampaign(r) ? false : _willResume(r, stateCnt, st, _resume, _sch)) : null,
+        // 쉬는 날 미게시 공고가 실제로 다시 열릴 때만 true — 공개 뷰와 같은 판정(끝났거나 총원이 찬 공고 카드가 재개 날짜를 말하지 않게).
+        // 쉬는 날이 아니면 null — 단, 총원이 이미 찬 공고(보관 제외)의 오픈 전·진행 없는 날은 false.
+        willResume: _weekend.blocked ? (isArchivedCampaign(r) ? false : _willResume(r, stateCnt, st, _resume, _sch))
+          : (!isArchivedCampaign(r) && _endedWhileWaiting(r, stateCnt, st, _sch) ? false : null),
         // 표(주문 원장) 기준 총량(2단계) — null = 집계 불가/연결 없음(카드는 표 기준 문구를 그리지 않는다)
         tableQuota: st.tableQuota || null,
         todayCount: st.todayCount, dailyQuota: st.dailyQuota,
