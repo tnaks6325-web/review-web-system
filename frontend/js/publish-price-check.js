@@ -109,7 +109,17 @@
     // ★ 저장 중에는 바깥 클릭·Esc 로 닫지 않는다 — 금액이 바뀌는 중에 창만 사라지면 됐는지 알 수 없다
     if (typeof _ovCloseRule === 'function') _ovCloseRule(ov, function () { if (S && !S.busy) finish({ act: 'cancel' }); }, { isDirty: function () { return !!(S && S.edit && S.val && !S.busy); } });
     var i = document.getElementById('ppcIn'); if (i && !S.busy) i.focus();
+    fitToVisible();
   }
+
+  /** 휴대폰 키보드가 뜨면 창을 보이는 영역에 맞춘다(아이폰 실측: 숫자를 치면 창이 밀려 [금액 고치고 게시]가 키보드 뒤로 숨는다). 키보드가 없으면 넣은 값을 지워 CSS 그대로. */
+  function fitToVisible() {
+    var ov = document.getElementById('ppcOv'), vv = window.visualViewport; if (!ov || !vv) return;
+    var box = ov.querySelector('.wbl-dlg'), up = vv.height < window.innerHeight - 1 || vv.offsetTop > 0.5;
+    ov.style.top = up ? vv.offsetTop + 'px' : ''; ov.style.height = up ? vv.height + 'px' : ''; ov.style.bottom = up ? 'auto' : '';
+    if (box) box.style.maxHeight = up ? vv.height + 'px' : '';
+  }
+  if (window.visualViewport) ['resize', 'scroll'].forEach(function (t) { window.visualViewport.addEventListener(t, fitToVisible); });
 
   function finish(result) {
     var s = S; S = null;

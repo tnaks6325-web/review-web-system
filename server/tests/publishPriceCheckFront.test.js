@@ -105,4 +105,12 @@ t('작업보드가 모듈을 index-recruit 보다 먼저 싣는다 · 저장 경
   const s = fn(IR, 'saveRecruitPostImpl'), ask = s.indexOf('PublishPriceCheck.beforeSave('), rec = s.indexOf('_priceCheck.record('), save = s.indexOf('const newCampId'); assert.ok(ask > 0 && save > ask && rec > save);
 });
 
+t('★ 휴대폰 키보드 — 창을 보이는 영역에 맞추고, 내려가면 원래 모양으로', async () => {
+  const w = world([need([item()])]), box = { style: {} }, on = {}; w.ctx.window.innerHeight = 714;
+  const vv = w.ctx.window.visualViewport = { height: 714, offsetTop: 0, addEventListener: (k, f) => { on[k] = f; } }; vm.runInContext(SRC, w.ctx);
+  w.ctx.window.PublishPriceCheck.beforePublish('c'); await tick(); const ov = w.ctx.document.getElementById('ppcOv'); ov.querySelector = q => (q === '.wbl-dlg' ? box : null);
+  vv.height = 410; vv.offsetTop = 180; on.scroll(); assert.deepStrictEqual([ov.style.top, ov.style.height, ov.style.bottom, box.style.maxHeight], ['180px', '410px', 'auto', '410px']);
+  vv.height = 714; vv.offsetTop = 0; on.resize(); assert.deepStrictEqual([ov.style.top, ov.style.height, ov.style.bottom, box.style.maxHeight], ['', '', '', '']);
+});
+
 (async () => { let bad = 0; for (const [n, f] of tests) { try { await f(); console.log('  ok ' + n); } catch (e) { bad++; console.error('  NG ' + n + '\n' + e.stack); } } console.log(`publishPriceCheckFront: ${tests.length - bad}/${tests.length}`); process.exit(bad ? 1 : 0); })();
