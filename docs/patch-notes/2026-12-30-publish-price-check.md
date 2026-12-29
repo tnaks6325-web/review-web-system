@@ -15,7 +15,9 @@
 
 ## 검증
 - `server/tests/publishPriceCheck.test.js`(PGlite · 실제 라우트) 통과. 기존 가격 알림·권한·작업 로그·일일 계획·리뷰오더 연결 시험 통과.
-- 화면 시험은 화면 작업 쪽에서 따로 확인한다. 운영 화면·실제 인트라넷 저장·실제 PostgreSQL 시험은 확인하지 않았다.
+- `server/tests/publishPriceCheckFront.test.js`(화면 모듈·카드 스위치 실제 실행) 통과.
+- 로컬 PostgreSQL + 실제 서버 + 실제 화면(크롬 · 사파리 엔진): 금액 고치고 게시 = 공고·리뷰오더 함께 바뀜 · 열린 알림 닫힘 · 다른 직원도 그날 다시 묻지 않음 · 4명 동시 고치기 6회 모두 한 명만 성공.
+- 운영 화면과 실제 인트라넷으로의 금액 전달은 배포 전 확인하지 않았다.
 
 ## 롤백
 - 코드 변경 없이: `CAMPAIGN_PUBLISH_PRICE_CHECK=0` = 묻지 않는다.
