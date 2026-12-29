@@ -644,6 +644,8 @@ async function rejects(p, code) {
   app.use((err, req, res, next) => res.status(500).json({ error: String(err && err.message) }));   // eslint-disable-line no-unused-vars
   const srv = app.listen(0, '127.0.0.1');
   await new Promise(res => srv.once('listening', res));
+  // 뒤쪽 HTTP 시험(31)까지 5초 넘게 걸리면, 기본값(5초)에서는 서버가 닫는 중인 연결을 fetch 가 다시 써서 'fetch failed' 가 난다.
+  srv.keepAliveTimeout = 10 * 60 * 1000;
   const base = `http://127.0.0.1:${srv.address().port}`;
   const tok = role => jwt.sign({ role, name: role + '-user', username: role + '-user', advertiserId: role === 'advertiser' ? 'ADV1' : undefined }, 'test-secret', { expiresIn: '1h' });
   const call = async (method, url, role, body, headers = {}) => {
