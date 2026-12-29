@@ -139,6 +139,11 @@
     if(L.unreadableFiles) h+=`<p class="rfwn" style="margin:-6px 2px 12px">읽지 못한 이체 결과 파일이 ${Number(L.unreadableFiles)}개 있어 빠진 이체가 있을 수 있습니다</p>`;
     h+=S.manual?`<div class="rfg"><div class="rfk"><span>직접 적기</span><span><input class="rfin" type="datetime-local" id="rfdat" value="${esc(S.manual.at||'')}" aria-label="두 번째 이체 일시"> <button class="rfa" data-a="manualoff" type="button">목록에서 고르기</button></span></div></div>`
       :`<p style="margin:-4px 2px 14px"><button class="rfa" data-a="manual" type="button" ${f?'':'disabled'}>중복 이체가 목록에 없으면 직접 적기</button></p>`;
+    return h+`<div id="rfdtail">${tailHtml()}</div>`;
+  }
+  // 고른 두 이체에 따라 바뀌는 아래쪽. 시각을 치는 동안에는 여기와 버튼만 다시 그린다(칸을 다시 그리면 자판 입력이 끊긴다)
+  function tailHtml(){
+    const p=S.look.person||{}, f=firstOf(), s=secondOf(); let h='';
     // 기록이 깨끗해도 직원이 확인해야 만들 수 있다(결정 550) — 이유는 무엇을 조심해 볼지 알려 주는 안내다
     const mine=[...[f,s].filter(t=>t&&t.at&&unsure(t)).map(t=>`<b>${when(t.at)} 이체</b><br>${esc(whyOf(t))}`),...pairWhy(f,s)], ask=mine.length||!S.why?mine:[esc(S.why)];
     if(f&&s&&s.at) h+=`<label class="rfc ${S.sure?'yes':''}"><input type="checkbox" id="rfdsure" ${S.sure?'checked':''}><span>${ask.length?ask.join('<br>')+'<br>':''}<b>은행 앱에서 확인했습니다</b><br>두 이체 모두 받는 분이 ${esc(p.name||'')}이고, 이 작업의 상품값이 두 번 나갔으며, 되돌아온 이체가 없습니다. 확인한 직원과 시각이 남습니다</span></label>`;
@@ -195,7 +200,7 @@
     const m=$id('rfdmsg'); if(m) m.style.height=m.scrollHeight+2+'px';
     ov.querySelector('.rfb').scrollTop=top;
     if(keep){ try{ const n=ov.querySelector(keep); if(n) n.focus({preventScroll:true}); }catch(_){} }
-    ov.onclick=onClick; ov.onchange=onChange;
+    ov.onclick=onClick; ov.onchange=onChange; ov.oninput=e=>{ if(e.target.id==='rfdat') onChange(e); };   // 사파리는 칸을 벗어나야 change 를 준다
   }
   function CSS_escape(v){ return String(v||'').replace(/["\\]/g,'\\$&'); }
 
@@ -204,7 +209,7 @@
     if(t.name==='rfdf'){ S.first=t.value; S.sure=false; S.why=''; }
     else if(t.name==='rfds'){ S.second=t.value; S.manual=null; S.sure=false; S.why=''; }
     else if(t.name==='rfdc'){ S.bankKey=t.value; return; }
-    else if(t.id==='rfdat'){ S.manual={at:t.value}; S.sure=false; S.why=''; }
+    else if(t.id==='rfdat'){ if(S.manual&&S.manual.at===t.value) return; S.manual={at:t.value}; S.sure=false; S.why=''; $id('rfdtail').innerHTML=tailHtml(); $id('rfdov').querySelector('.rff').innerHTML=footer(); return; }
     else if(t.id==='rfdsure') S.sure=t.checked;
     else return;
     draw();

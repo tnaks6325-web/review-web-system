@@ -56,5 +56,13 @@ section('refund.html — 직원 화면에서만 쓰는 파일을 싣지 않는�
   assert.doesNotMatch(refund, /payment-refund\.js|workdesk/);
 });
 
+section('payment-refund.js — 시각을 치는 동안 그 칸을 다시 그리지 않는다(자판 입력이 끊긴다)', () => {
+  const line = (staff.match(/else if\(t\.id==='rfdat'\)\{[^\n]*/) || [''])[0];
+  assert.match(line, /S\.manual\.at===t\.value\) return;/, '같은 값이면 체크를 풀지 않는다');
+  assert.match(line, /S\.sure=false;.*tailHtml\(\).*footer\(\); return; \}/, '체크를 풀고 아래쪽·버튼만 다시 그린 뒤 끝낸다');
+  assert.doesNotMatch(line, /\bdraw\(/);
+  assert.match(staff, /ov\.oninput=e=>\{ if\(e\.target\.id==='rfdat'\) onChange\(e\); \}/, '사파리는 칸을 벗어나야 change 를 준다');
+});
+
 console.log(`\n${failures.length ? '❌' : '✅'} paymentRefundScreen: ${pass}개 통과 · ${failures.length}개 실패\n`);
 process.exit(failures.length ? 1 : 0);
