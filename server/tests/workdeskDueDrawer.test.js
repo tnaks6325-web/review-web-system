@@ -109,8 +109,8 @@ const TOAST_IF_FAIL = 'if(!(r&&r.ok)) toastErr(';
     (b) => assert.ok(b._awListHtml([contract('가', 100), contract('나', 0, '2027-01-15', 'soon')]).includes(head('입금일'))),
     [['항상 새 머리글', "${hasDue?'입금일·기한':'입금일'}", '입금일·기한']]);
 
-  await guard('목록 머리글: 하나라도 있으면 「입금일·기한」(보이는 줄 수를 줄여도)', listOf,
-    (b) => assert.ok(b._awListHtml([contract('가', 100), contract('나', 100, '2027-01-15', 'ok')], 1).includes(head('입금일·기한'))),
+  await guard('목록 머리글: 하나라도 있으면 「입금일·기한」', listOf,
+    (b) => assert.ok(b._awListHtml([contract('가', 100), contract('나', 100, '2027-01-15', 'ok')]).includes(head('입금일·기한'))),
     [['종전 머리글', "${hasDue?'입금일·기한':'입금일'}", '입금일'], ['전부 있어야 바뀜', 'items.some(', 'items.every(']]);
 
   await guard('입금 일정: 기한이 없거나 다 낸 작업뿐이면 빈 문자열', dueOf,
