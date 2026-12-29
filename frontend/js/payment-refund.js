@@ -120,7 +120,10 @@
     if(!f||!s||!s.at) return [];
     const out=[], mid=backRows(f).filter(x=>new Date(x.at)<new Date(s.at));
     if(mid.length) out.push(`<b>두 이체 사이에 같은 금액이 들어왔습니다</b><br>${mid.map(x=>when(x.at)).join(', ')}. 처음 이체가 되돌아와 다시 보낸 것이 아닌지 확인해 주세요`);
-    if(memoKey(f.memo)&&memoKey(s.memo)&&memoKey(f.memo)!==memoKey(s.memo)) out.push(`<b>통장 표시가 서로 다릅니다</b><br>처음 「${esc(f.memo)}」, 중복 「${esc(s.memo)}」. 다른 작업의 상품값이 아닌지 확인해 주세요`);
+    const files=f.source==='file'&&s.source==='file';   // 결과 파일끼리는 빈칸도 값이다
+    if((files||(memoKey(f.memo)&&memoKey(s.memo)))&&memoKey(f.memo)!==memoKey(s.memo)) out.push(`<b>통장 표시가 서로 다릅니다</b><br>처음 「${esc(f.memo||'없음')}」, 중복 「${esc(s.memo||'없음')}」. 다른 작업의 상품값이 아닌지 확인해 주세요`);
+    const L=S.look, from=L.bankInFrom, to=L.bankSyncedAt;
+    if(!from||new Date(f.at)<new Date(from)||!to||new Date(s.at)>new Date(to)) out.push(`<b>통장 기록이 없는 기간이 있습니다</b><br>${from&&to?`입금 기록은 ${when(from,1)}부터 ${when(to,1)}까지입니다. `:''}처음 이체가 되돌아왔거나 이미 돌려받았는지는 은행 앱에서만 알 수 있습니다`);
     return out;
   }
   function choiceHtml(){ return `<p class="rfl">같은 이름이 여러 줄입니다. 돌려받을 줄을 고르세요</p><div class="rfg">${S.look.choices.map(c=>`<div class="rfk"><span>${c.rowNo!=null?esc(c.rowNo)+'번 줄':'—'}</span><span><button class="rfa" data-a="pick" data-id="${esc(c.participantId)}" type="button"><b>${esc(c.name)}</b></button>${c.orderTail?` <span class="rfmu">주문번호 끝 ${esc(c.orderTail)}</span>`:''}${c.paidAt?` <span class="rfmu">입금 ${when(c.paidAt)}</span>`:''}</span></div>`).join('')}</div>`; }
@@ -136,11 +139,11 @@
     if(L.unreadableFiles) h+=`<p class="rfwn" style="margin:-6px 2px 12px">읽지 못한 이체 결과 파일이 ${Number(L.unreadableFiles)}개 있어 빠진 이체가 있을 수 있습니다</p>`;
     h+=S.manual?`<div class="rfg"><div class="rfk"><span>직접 적기</span><span><input class="rfin" type="datetime-local" id="rfdat" value="${esc(S.manual.at||'')}" aria-label="두 번째 이체 일시"> <button class="rfa" data-a="manualoff" type="button">목록에서 고르기</button></span></div></div>`
       :`<p style="margin:-4px 2px 14px"><button class="rfa" data-a="manual" type="button" ${f?'':'disabled'}>중복 이체가 목록에 없으면 직접 적기</button></p>`;
-    const mine=[...[f,s].filter(t=>t&&t.at&&unsure(t)).map(t=>`<b>${when(t.at)} 이체</b><br>${esc(whyOf(t))}`),...pairWhy(f,s)], ask=mine.length||!S.why?mine:[`<b>확인이 필요한 이체입니다</b><br>${esc(S.why)}`];
-    if(ask.length&&s&&s.at) h+=`<label class="rfc ${S.sure?'yes':''}"><input type="checkbox" id="rfdsure" ${S.sure?'checked':''}><span>${ask.join('<br>')}<br>은행 앱에서 받는 분이 ${esc(p.name||'')}이고 이 작업의 상품값이 두 번 나간 것을 확인했으면 체크해 주세요. 확인한 직원과 시각이 남습니다</span></label>`;
+    // 기록이 깨끗해도 직원이 확인해야 만들 수 있다(결정 550) — 이유는 무엇을 조심해 볼지 알려 주는 안내다
+    const mine=[...[f,s].filter(t=>t&&t.at&&unsure(t)).map(t=>`<b>${when(t.at)} 이체</b><br>${esc(whyOf(t))}`),...pairWhy(f,s)], ask=mine.length||!S.why?mine:[esc(S.why)];
+    if(f&&s&&s.at) h+=`<label class="rfc ${S.sure?'yes':''}"><input type="checkbox" id="rfdsure" ${S.sure?'checked':''}><span>${ask.length?ask.join('<br>')+'<br>':''}<b>은행 앱에서 확인했습니다</b><br>두 이체 모두 받는 분이 ${esc(p.name||'')}이고, 이 작업의 상품값이 두 번 나갔으며, 되돌아온 이체가 없습니다. 확인한 직원과 시각이 남습니다</span></label>`;
     const back=s&&s.at?backRows(f).filter(x=>new Date(x.at)>new Date(s.at)):[];
     if(back.length) h+=`<div class="rfc" style="cursor:default"><span><b>이미 돌려받았을 수 있습니다</b><br>같은 금액이 회사 통장에 들어온 기록: ${back.slice(0,3).map(x=>when(x.at)).join(', ')}. 은행 앱에서 보낸 분을 먼저 확인해 주세요</span></div>`;
-    else if(f&&s&&s.at&&L.bankInFrom&&new Date(s.at)<new Date(L.bankInFrom)) h+=`<p class="rfmu" style="margin:-4px 2px 14px">${when(L.bankInFrom,1)} 전에 들어온 돈은 기록이 없습니다. 이미 돌려받았는지 은행 앱에서 확인해 주세요</p>`;
     if(f&&s&&s.at) h+=`<div class="rfg">${kv('돌려받을 금액',`<b>${won(s.amount)}</b>`)}</div>`;
     return h;
   }
@@ -151,7 +154,7 @@
 <p class="rfl">입금된 내역</p><div class="rfg rfsc"><table><thead><tr><th>구분</th><th>입금 일시</th><th class="r">금액</th><th>받은 사람</th><th>받은 계좌</th></tr></thead><tbody>
 <tr><td>처음 입금</td><td>${when(r.first.at)}</td><td class="r">${won(r.first.amount)}</td><td class="rfok">계좌 일치</td><td>${acct(r.first.bankName||r.bankName,r.first.accountTail||r.accountTail)}</td></tr>
 <tr><td><b>중복 입금</b></td><td><b>${when(r.second.at)}</b></td><td class="r"><b>${won(r.second.amount)}</b></td><td class="rfok"${r.recipientCheckedBy?` title="${esc(r.recipientCheckedBy)}, ${when(r.recipientCheckedAt)}"`:''}>${r.recipientCheck==='staff'?'직원 확인':'계좌 일치'}</td><td>${r.second.accountTail?acct(r.second.bankName||r.bankName,r.second.accountTail):'은행 앱에서 확인'}</td></tr></tbody></table></div>`;
-    if(r.conflict) h+='<div class="rfc" style="cursor:default"><span><b>이 이체가 다른 줄의 정상 입금으로 기록됐습니다</b><br>리뷰어가 돈을 보내지 않도록 링크를 닫았습니다. 어느 쪽이 맞는지 확인하고, 중복이 아니면 이 요청을 취소해 주세요</span></div>';
+    if(r.conflict) h+=`<div class="rfc" style="cursor:default"><span><b>이 이체가 다른 줄의 정상 입금으로 기록됐습니다</b><br>리뷰어가 돈을 보내지 않도록 링크를 닫았습니다. 어느 쪽이 맞는지 확인해 주세요. ${r.status==='returned'?'이미 돌려받은 돈이라, 정상 입금이 맞으면 리뷰어에게 다시 보내야 합니다':'중복이 아니면 이 요청을 취소해 주세요'}</span></div>`;
     if(r.status==='cancelled') return h+`<div class="rfg">${kv('취소',`${when(r.cancelledAt)} ${esc(r.cancelledBy||'')}`)}${kv('이유',esc(r.cancelReason||'—'))}</div>${again()}`;
     if(r.status==='returned') return h+`<div class="rfg">${kv('돌려받은 금액',`<b>${won(r.amount)}</b>`)}${kv('반환 확인',`${when(r.returnedAt)} ${esc(r.returnedBy||'')}`)}</div>${again()}`;
     if(r.status==='sent') h+=`<p class="rfl">통장에 들어온 같은 금액</p><div class="rfg">${(S.cands||[]).length?S.cands.map(c=>`<label class="rfk" style="cursor:pointer"><input type="radio" name="rfdc" value="${esc(c.key)}" ${S.bankKey===c.key?'checked':''}><span>${when(c.at)}, ${won(c.amount)}</span></label>`).join('')+'<div class="rfk"><span class="rfmu" style="flex:1">보낸 사람 이름은 은행 앱에서 확인해 주세요</span></div>':'<div class="rfk"><span class="rfmu" style="flex:1">아직 보이지 않습니다. 은행 앱에서 입금을 봤으면 바로 확인으로 기록해도 됩니다</span></div>'}</div>`;
@@ -178,8 +181,8 @@
       return `<p>취소한 요청입니다. 링크에서 보내기 버튼이 사라졌습니다</p>`; }
     if(!S.look) return '<p></p>';
     if(S.look.choices) return '<p>줄을 고르면 입금 내역을 찾습니다</p>';
-    const f=firstOf(), s=secondOf(), un=unsure(f)||unsure(s)||pairWhy(f,s).length>0||!!S.why;
-    const why=!f?'처음 입금을 골라 주세요':!s||!s.at?'중복 입금을 골라 주세요':S.first===S.second&&!S.manual?'서로 다른 이체를 골라 주세요':s.amount!==f.amount?'두 이체의 금액이 같아야 합니다':new Date(s.at)<new Date(f.at)?'중복 입금이 처음 입금보다 나중이어야 합니다':un&&!S.sure?'위 내용을 확인하고 체크해야 문구를 만들 수 있습니다':'';
+    const f=firstOf(), s=secondOf();
+    const why=!f?'처음 입금을 골라 주세요':!s||!s.at?'중복 입금을 골라 주세요':S.first===S.second&&!S.manual?'서로 다른 이체를 골라 주세요':s.amount!==f.amount?'두 이체의 금액이 같아야 합니다':new Date(s.at)<new Date(f.at)?'중복 입금이 처음 입금보다 나중이어야 합니다':!S.sure?'은행 앱에서 확인하고 체크해야 문구를 만들 수 있습니다':'';
     return `<p>${why||'만들면 카톡 문구와 링크가 나옵니다'}</p>${b('create','회수 문구 만들기',1,!!why)}`;
   }
   function draw(){
