@@ -340,7 +340,7 @@ const eq = (name, got, want) => ok(`${name} → ${JSON.stringify(got)}`, JSON.st
   ok('★ 관리자 카드에는 렌더하지 않는다(!admin 게이트) — 집계 화면엔 "내 참여" 개념이 안 맞는다',
     cc.includes('const repurchaseLocked = !admin') && cc.includes('if (!admin && repReady.length)'));
   ok('c.repurchase 가 없으면 빈 문자열(=평소 카드, 조용히 무동작)', cc.includes(`let repurchaseSash = '';`));
-  ok('썸네일 마크업에 삽입됨', cc.includes('${topleft}${repurchaseSash}${editChip}${moChip}'));
+  ok('썸네일 마크업에 삽입됨', cc.includes('${tops}${repurchaseSash}${editChip}${moChip}'));
   ok('★ 잠긴 상태에서 [참여하기] 버튼도 함께 막는다(카드는 열려 보이는데 실제 참여만 막히는 상태 방지)',
     // ★ 결정 432: 판정이 reviewerNow 로 모였다 — 열린 공고 + 모든 명의 잠금 = 'repurchase_wait' → 버튼 「재참여 대기 중」(검사 의미 불변)
     cc.includes(`if (_repurchaseLocked(c)) return 'repurchase_wait';`) && cc.includes(`} else if (now === 'repurchase_wait') {`));
