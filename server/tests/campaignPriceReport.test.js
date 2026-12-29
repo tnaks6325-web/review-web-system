@@ -24,6 +24,7 @@ process.env.JWT_SECRET = 'test-price-report';
     CREATE TABLE campaign_plan_events (id SERIAL PRIMARY KEY, campaign_id TEXT, actor TEXT, action TEXT, detail JSONB);
   `);
   await db.exec(fs.readFileSync(path.join(__dirname, '..', 'migrations', '194_campaign_price_reports.sql'), 'utf8'));
+  await db.exec(fs.readFileSync(path.join(__dirname, '..', 'migrations', '262_price_change_reports.sql'), 'utf8'));
   const P = { query: (s, p) => db.query(s, p), connect: async () => ({ query: (s, p) => db.query(s, p), release() {} }) };
   const pool = require('../src/db/pool');
   pool.query = P.query; pool.connect = P.connect;
