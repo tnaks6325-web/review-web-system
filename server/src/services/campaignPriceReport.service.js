@@ -20,7 +20,8 @@
  * ★ 알려진 한계: 인트라넷에서 그 리뷰오더의 상품 정보를 고치면 금액 전파(결정 161)가 리뷰웹에서 고친 금액을 덮는다(사용자 확정 — 리뷰웹에서만 고친다).
  *
  * ★★ 결정 549(사용자 확정 2026-12-30): 쿠팡은 공고와 500원 이상 다른 **접수된 구매**도 센다(source='change' · 취소 아님).
- *   · 같은 결제금액의 다른 리뷰어 2명(종전 신고자는 어느 금액과도 합친다) → 알림. 서로 다른 금액 두 명(개인 쿠폰)은 2명이 아니다.
+ *   · 같은 결제금액의 다른 리뷰어 2명 → 알림. 서로 다른 금액 두 명(개인 쿠폰)은 2명이 아니다. 🚩 신고는 그때 결제금액을 남겨 그 금액하고만 합치고,
+ *     금액 없는 직접 신고는 어느 금액과도 합친다. 종전 신고(source='')끼리는 금액과 무관하게 종전대로 2명이면 알림.
  *   · 알림이 열리면 리뷰오더 등록자(AE)에게 인트라넷 처리메모 한 번(`_notifyAe` · 커밋 뒤 · 기다리지 않는다 · `PRICE_ALERT_AE_NOTICE=0` 끔).
  */
 'use strict';
@@ -102,18 +103,40 @@ async function _upsertAlert(db, campaignId, optKey, reportCount, seenAmount = nu
 /** 「지금 금액과 같다」로 볼 차이 — 판정(capturePriceCheck)과 같은 기준. */
 const _near = (a, b) => Math.abs(Number(a) - Number(b)) < require('./capturePriceCheck.service').COUPANG_CHANGE_WON;
 
-/** 사람 묶음 — 종전 신고자는 모든 묶음에, 변동(change) 신고자는 자기 결제금액 묶음에만 들어간다. */
+/**
+ * 사람 묶음. 첫 묶음 = 종전 신고(source='') 전원(금액 무관 — 종전에 열리던 알림은 그대로 열린다).
+ * 금액 X 묶음 = 결제금액이 X 인 신고(source 무관) + 금액을 모르는 종전 신고. 다른 금액을 아는 신고는 X 에 넣지 않는다.
+ */
 function _groups(rows) {
-  const base = new Set(rows.filter(r => r.source !== 'change').map(r => r.who));
+  const direct = rows.filter(r => r.source !== 'change');
+  const unnamed = direct.filter(r => r.paid_amount == null).map(r => r.who);
   const byAmount = new Map();
   for (const r of rows) {
-    if (r.source !== 'change') continue;
-    const g = byAmount.get(r.paid_amount) || { amount: Number(r.paid_amount), who: new Set(base), latest: 0 };
+    if (r.paid_amount == null) continue;
+    const amount = Number(r.paid_amount);
+    const g = byAmount.get(amount) || { amount, who: new Set(unnamed), latest: 0 };
     g.who.add(r.who);
     g.latest = Math.max(g.latest, Number(r.id));
-    byAmount.set(r.paid_amount, g);
+    byAmount.set(amount, g);
   }
-  return [{ amount: null, who: base, latest: 0 }, ...byAmount.values()];
+  return [{ amount: null, who: new Set(direct.map(r => r.who)), latest: 0 }, ...byAmount.values()];
+}
+
+/**
+ * 쌓인 신고를 묶음으로 읽는다(세기와 AE 메모 인원이 같은 규칙을 쓴다).
+ * 같은 리뷰어(번호 끝 8자리)는 한 명 · 번호를 모르는 신고는 주문마다 한 명(모르는 것을 같은 사람으로 접지 않는다).
+ */
+async function _countedGroups(db, key, current) {
+  let { rows } = await db.query(
+    `SELECT id, source, paid_amount, COALESCE(NULLIF(reporter, ''), 'order:' || order_submission_id) AS who
+       FROM campaign_price_reports
+      WHERE campaign_id = $1 AND opt_key = $2 AND cleared_at IS NULL`, key);
+  if (rows.some(r => r.source === 'change')) {
+    // 모집공고 수정으로 금액을 맞춘 뒤 남은 옛 변동 신고는 더는 「다른 금액」의 근거가 아니다
+    const c = await current();
+    if (c.amount != null) rows = rows.filter(r => r.source !== 'change' || !_near(c.amount, r.paid_amount));
+  }
+  return _groups(rows);
 }
 
 /** 직원이 가장 최근에 「그대로 두기」로 답한 금액인가(공고 금액이 그때 그대로일 때만) — 구매마다 다시 묻지 않는다. */
@@ -130,14 +153,16 @@ async function _keptSameAmount(db, campaignId, optKey, paid, current) {
 /**
  * 리뷰어 가격 신고(취소 사유 price · 캡처 금액 🚩) — 커밋된 취소·접수의 후처리. 예외를 던지지 않는다.
  * @param {{expected:number, paid:number}} [p.change] 결정 549 — 있으면 「가격 변동」 구매(그때의 기준·결제 금액). 없으면 종전 신고.
+ * @param {{expected:number, paid:number}} [p.flagged] 결정 549 — 🚩 로 접수한 종전 신고의 금액. 이상한 값은 NULL 로 남기고 신고는 받는다.
  * @returns {{ok:boolean, action:'reported'|'alerted'|'duplicate'|'unknown_option'|'no_campaign'|'already_current'|'kept_amount'|'gone'|'invalid_change'|'disabled'|'error', reporters?:number}}
  */
-async function recordPriceReport({ orderSubmissionId, phone8 = '', change = null, pool: dbPool } = {}) {
+async function recordPriceReport({ orderSubmissionId, phone8 = '', change = null, flagged = null, pool: dbPool } = {}) {
   if (!ENABLED || !orderSubmissionId) return { ok: false, action: 'disabled' };
   const amount = v => (Number.isInteger(v) && v > 0 && v < MAX_AMOUNT ? v : null);
   const chg = change ? { expected: amount(change.expected), paid: amount(change.paid) } : null;
   // 금액이 없는 변동 신고를 종전 신고로 둔갑시키지 않는다
   if (chg && (!chg.expected || !chg.paid)) return { ok: false, action: 'invalid_change' };
+  const noted = chg || { expected: amount(flagged && flagged.expected), paid: amount(flagged && flagged.paid) };
   const db = dbPool || pool;
   let client;
   try {
@@ -164,25 +189,12 @@ async function recordPriceReport({ orderSubmissionId, phone8 = '', change = null
         : await _keptSameAmount(client, ...key, chg.paid, c.amount) ? 'kept_amount' : '';
       if (skip) { await client.query('ROLLBACK'); return { ok: true, action: skip }; }
     }
-    // 같은 리뷰어(번호 끝 8자리)는 한 명 · 번호를 모르는 신고는 주문마다 한 명(모르는 것을 같은 사람으로 접지 않는다)
-    const counted = async () => {
-      let { rows } = await client.query(
-        `SELECT id, source, paid_amount, COALESCE(NULLIF(reporter, ''), 'order:' || order_submission_id) AS who
-           FROM campaign_price_reports
-          WHERE campaign_id = $1 AND opt_key = $2 AND cleared_at IS NULL`, key);
-      if (rows.some(r => r.source === 'change')) {
-        // 모집공고 수정으로 금액을 맞춘 뒤 남은 옛 변동 신고는 더는 「다른 금액」의 근거가 아니다
-        const c = await current();
-        if (c.amount != null) rows = rows.filter(r => r.source !== 'change' || !_near(c.amount, r.paid_amount));
-      }
-      return _groups(rows);
-    };
-    const before = await counted();
+    const before = await _countedGroups(client, key, current);
     const values = [...key, String(orderSubmissionId), String(phone8 || '').slice(-8)];
     const ins = await client.query(
       `INSERT INTO campaign_price_reports (campaign_id, opt_key, order_submission_id, reporter, source, expected_amount, paid_amount)
        VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (order_submission_id) DO NOTHING RETURNING id`,
-      [...values, chg ? 'change' : '', chg ? chg.expected : null, chg ? chg.paid : null]);
+      [...values, chg ? 'change' : '', noted.expected, noted.paid]);
     if (!ins.rows.length) {
       // 변동으로 세어 둔 주문을 리뷰어가 나중에 가격 사유로 취소 = 직접 신고(종전 신고의 동작을 잃지 않는다). 금액 기록은 남긴다.
       const up = chg ? { rows: [] } : await client.query(
@@ -191,7 +203,7 @@ async function recordPriceReport({ orderSubmissionId, phone8 = '', change = null
           WHERE order_submission_id = $3 AND source = 'change' RETURNING id`, values);
       if (!up.rows.length) { await client.query('ROLLBACK'); return { ok: true, action: 'duplicate' }; }
     }
-    const after = await counted();
+    const after = await _countedGroups(client, key, current);
     const reporters = Math.max(...after.map(g => g.who.size));
     let alert = null;
     if (reporters >= ALERT_REPORTERS) {
@@ -202,8 +214,8 @@ async function recordPriceReport({ orderSubmissionId, phone8 = '', change = null
         `SELECT 1 FROM campaign_price_alerts WHERE campaign_id = $1 AND opt_key = $2 AND resolved_at IS NULL`, key);
       const fresh = after.some(g => g.who.size >= ALERT_REPORTERS && !before.some(b => [...g.who].every(w => b.who.has(w))));
       if (openA.length || fresh) {
-        // 사람 수가 가장 큰 결제금액(동률 = 가장 최근) · 변동 신고가 없으면 모름(NULL)
-        const top = after.filter(g => g.amount != null).sort((a, b) => b.who.size - a.who.size || b.latest - a.latest)[0];
+        // 2명 이상인 결제금액 묶음 중 가장 큰 것(동률 = 가장 최근) · 없으면 모름(NULL)
+        const top = after.filter(g => g.amount != null && g.who.size >= ALERT_REPORTERS).sort((a, b) => b.who.size - a.who.size || b.latest - a.latest)[0];
         alert = await _upsertAlert(client, ...key, reporters, top ? top.amount : null);
       }
     }
@@ -280,9 +292,12 @@ async function _notifyAe(alertId, db = pool) {
     const won = n => Number(n).toLocaleString('ko-KR');
     const clean = String(label || '').replace(/\s+/g, ' ').trim();
     const name = clean ? `"${clean}" ` : '';
+    // 「실제 결제 N원」의 인원 = 보내는 시점의 그 금액 묶음(report_count 는 다른 금액을 낸 사람까지 센다). 2명이 안 되면 금액을 말하지 않는다.
+    const group = seen ? (await _countedGroups(db, [cid, optKey], async () => cur)).find(g => g.amount === seen) : null;
+    const same = group ? group.who.size : 0;
     const count = Number(a.report_count) || ALERT_REPORTERS;
-    const memo = seen
-      ? `[가격 변동] ${name}실제 결제금액이 공고와 달라요. ${was ? `공고 ${won(was)}원 → ` : ''}실제 결제 ${won(seen)}원 (구매자 ${count}명). 스토어 가격을 확인해 주세요.`
+    const memo = same >= ALERT_REPORTERS
+      ? `[가격 변동] ${name}실제 결제금액이 공고와 달라요. ${was ? `공고 ${won(was)}원 → ` : ''}실제 결제 ${won(seen)}원 (리뷰어 ${same}명). 스토어 가격을 확인해 주세요.`
       : `[가격 신고] ${name}리뷰어 ${count}명이 공고 금액과 스토어 가격이 다르다고 알렸어요.${was ? ` 지금 공고 금액 ${won(was)}원.` : ''} 스토어 가격을 확인해 주세요.`;
 
     const claim = await db.query(

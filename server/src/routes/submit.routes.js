@@ -2291,8 +2291,10 @@ router.post('/order', async (req, res, next) => {
        응답을 기다리게 하지 않는다 · 실패해도 접수는 유효(recordPriceReport 는 예외를 던지지 않고 주문당 한 번만 센다). */
     if (captureFlags.some(f => f.code === 'price_over' || f.code === 'price_diff')) {
       const _osid = ledger.orderSubmissionId, _p8 = (holdCtx && holdCtx.phone8) || _idPhone8 || '';
+      // 결정 549 — 그때 결제금액도 남긴다(같은 금액을 낸 사람끼리 세기 위해)
+      const _pf = captureFlags.find(f => f.code === 'price_over' || f.code === 'price_diff');
       setImmediate(() => {
-        require('../services/campaignPriceReport.service').recordPriceReport({ orderSubmissionId: _osid, phone8: _p8 })
+        require('../services/campaignPriceReport.service').recordPriceReport({ orderSubmissionId: _osid, phone8: _p8, flagged: { expected: _pf.expected, paid: _pf.paid } })
           .catch(e => logger.warn(`[submit/order] 결제금액 차이 가격 신고 실패(무시): ${e.message}`));
       });
     } else if (!captureFlags.some(f => f.code === 'product_differs' || f.code === 'qty_differs')) {

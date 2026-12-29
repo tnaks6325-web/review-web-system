@@ -145,6 +145,13 @@ global.fetch = async (url, opts) => {
     await svc._flushAeNotices();
     return r;
   };
+  // 🚩 신고 — 결제금액 차이로 접수된 주문(submit.routes 가 capture_flags 의 금액을 넘긴다)
+  const flag = async (cid, phone8, paid, expected = 18620) => {
+    const orderSubmissionId = await order(cid);
+    const r = await svc.recordPriceReport({ orderSubmissionId, phone8, flagged: { expected, paid }, pool });
+    await svc._flushAeNotices();
+    return { ...r, orderSubmissionId };
+  };
   const alerts = (cid) => all(`SELECT * FROM campaign_price_alerts WHERE campaign_id = $1 ORDER BY id`, [cid]);
   const open = async (cid) => (await alerts(cid)).filter(a => !a.resolved_at);
   const reports = (cid) => all(`SELECT * FROM campaign_price_reports WHERE campaign_id = $1 ORDER BY id`, [cid]);
@@ -164,7 +171,7 @@ global.fetch = async (url, opts) => {
     const got = memos(wo);
     assert.strictEqual(got.length, 1);
     assert.deepStrictEqual([got[0].requester_name, got[0].sent_by, got[0].status, got[0].title], ['가짜AE', '리뷰웹 자동알림', 'done', '가짜 오더']);
-    assert.strictEqual(got[0].memo, '[가격 변동] "가짜 핫팩" 실제 결제금액이 공고와 달라요. 공고 18,620원 → 실제 결제 20,900원 (구매자 2명). 스토어 가격을 확인해 주세요.');
+    assert.strictEqual(got[0].memo, '[가격 변동] "가짜 핫팩" 실제 결제금액이 공고와 달라요. 공고 18,620원 → 실제 결제 20,900원 (리뷰어 2명). 스토어 가격을 확인해 주세요.');
     const log = await logOf(wo);
     assert.deepStrictEqual([log.length, log[0].kind, log[0].delivered, log[0].by, log[0].memo], [1, 'price_alert', true, '리뷰웹 자동알림', got[0].memo]);
     assert.ok(Number.isFinite(Date.parse(log[0].at)));
@@ -200,6 +207,7 @@ global.fetch = async (url, opts) => {
       else { await buy(c.cid, '43000002', 20900); await direct(c.cid, '43000001'); }
       assert.deepStrictEqual((await open(c.cid)).map(x => [x.report_count, x.seen_amount]), [[2, 20900]], 'directFirst=' + directFirst);
       assert.strictEqual(memos(c.wo).length, 1);
+      assert.ok(/실제 결제 20,900원 \(리뷰어 2명\)/.test(memos(c.wo)[0].memo), memos(c.wo)[0].memo);
     }
   });
 
@@ -214,16 +222,69 @@ global.fetch = async (url, opts) => {
     assert.deepStrictEqual((await open(cid)).map(a => [a.report_count, a.seen_amount]), [[3, 20900]]);
   });
 
-  await t('4-3. 가격 신고 뒤 그 주문을 가격 사유로 취소하면 직접 신고로 남는다(종전 신고 불변) · 같은 주문은 한 명', async () => {
-    const { cid } = await camp();
+  await t('4-3. 변동으로 센 주문을 가격 사유로 취소 = 직접 신고 · 금액은 남아 그 금액하고만 합친다 · 같은 주문은 한 명', async () => {
+    const { cid, wo } = await camp();
     const x = await buy(cid, '45000001', 20900);
-    await buy(cid, '45000002', 19900);
+    let r = await direct(cid, '45000001', x.orderSubmissionId);
+    assert.deepStrictEqual([r.action, r.reporters], ['reported', 1]);
+    assert.deepStrictEqual((await reports(cid)).map(v => [v.source, v.expected_amount, v.paid_amount]), [['', 18620, 20900]]);
+    r = await buy(cid, '45000002', 19900);
+    assert.deepStrictEqual([r.action, r.reporters], ['reported', 1], '다른 금액 한 명');
     assert.strictEqual((await alerts(cid)).length, 0);
-    const r = await direct(cid, '45000001', x.orderSubmissionId);
-    assert.deepStrictEqual([r.action, r.reporters], ['alerted', 2], '직접 1명(45000001) + 19,900원 변동 1명');
-    const rep = await reports(cid);
-    assert.deepStrictEqual([rep.length, rep[0].source, rep[0].paid_amount], [2, '', 20900]);
     assert.strictEqual((await direct(cid, '45000001', x.orderSubmissionId)).action, 'duplicate');
+    r = await buy(cid, '45000003', 20900);
+    assert.deepStrictEqual([r.action, r.reporters], ['alerted', 2]);
+    assert.deepStrictEqual((await open(cid)).map(a => a.seen_amount), [20900]);
+    assert.ok(/실제 결제 20,900원 \(리뷰어 2명\)/.test(memos(wo)[0].memo), memos(wo)[0].memo);
+  });
+
+  await t('4-4. 🚩 신고는 그때 결제금액을 남기고 그 금액하고만 합친다(순서 무관)', async () => {
+    for (const flaggedFirst of [true, false]) {
+      const run = async (steps) => { for (const s of flaggedFirst ? steps : steps.reverse()) await s(); };
+      const a = await camp();
+      await run([() => flag(a.cid, '46000001', 45000), () => buy(a.cid, '46000002', 30000)]);
+      assert.deepStrictEqual([(await alerts(a.cid)).length, memos(a.wo).length], [0, 0], '다른 금액 flaggedFirst=' + flaggedFirst);
+      const b = await camp();
+      await run([() => flag(b.cid, '46000003', 45000), () => buy(b.cid, '46000004', 45000)]);
+      assert.deepStrictEqual((await open(b.cid)).map(x => [x.report_count, x.seen_amount]), [[2, 45000]], '같은 금액 flaggedFirst=' + flaggedFirst);
+      assert.ok(/실제 결제 45,000원 \(리뷰어 2명\)/.test(memos(b.wo)[0].memo), memos(b.wo)[0].memo);
+      assert.deepStrictEqual((await reports(b.cid)).map(x => [x.source, x.expected_amount, x.paid_amount]).sort(), [['', 18620, 45000], ['change', 18620, 45000]]);
+    }
+  });
+
+  await t('4-5. 🚩 두 명: 금액이 달라도 종전대로 알림(금액 모름 [가격 신고]) · 같으면 그 금액 [가격 변동]', async () => {
+    const naver = () => camp({ channel: '네이버', pay: 12000, title: '가짜 간장' });
+    const a = await naver();
+    await flag(a.cid, '48000001', 15000, 12000);
+    const r = await flag(a.cid, '48000002', 16000, 12000);
+    assert.deepStrictEqual([r.action, r.reporters], ['alerted', 2]);
+    assert.deepStrictEqual((await open(a.cid)).map(x => [x.report_count, x.seen_amount]), [[2, null]]);
+    assert.ok(/^\[가격 신고\] "가짜 간장" 리뷰어 2명/.test(memos(a.wo)[0].memo), memos(a.wo)[0].memo);
+    const b = await naver();
+    await flag(b.cid, '48000003', 15000, 12000); await flag(b.cid, '48000004', 15000, 12000);
+    assert.deepStrictEqual((await open(b.cid)).map(x => [x.report_count, x.seen_amount]), [[2, 15000]]);
+    assert.strictEqual(memos(b.wo)[0].memo, '[가격 변동] "가짜 간장" 실제 결제금액이 공고와 달라요. 공고 12,000원 → 실제 결제 15,000원 (리뷰어 2명). 스토어 가격을 확인해 주세요.');
+  });
+
+  await t('4-6. 메모의 인원은 같은 금액 묶음만 — 세 명 중 한 명이 다른 금액', async () => {
+    const { cid, wo } = await camp();
+    hookOk = false;
+    await flag(cid, '47000001', 45000); await flag(cid, '47000002', 50000);
+    hookOk = true;
+    await flag(cid, '47000003', 45000);
+    assert.deepStrictEqual((await open(cid)).map(a => [a.report_count, a.seen_amount]), [[3, 45000]]);
+    assert.strictEqual(memos(wo).length, 2, '실패 1 + 성공 1');
+    assert.ok(/실제 결제 45,000원 \(리뷰어 2명\)/.test(memos(wo)[1].memo), memos(wo)[1].memo);
+  });
+
+  await t('4-7. 🚩 금액이 이상하면 NULL 로 남기고 신고는 받는다', async () => {
+    const { cid } = await camp();
+    for (const [i, flagged] of [{}, { expected: 'x', paid: -1 }, { expected: 0, paid: 1.5 }, { paid: 10000000 }].entries()) {
+      const r = await svc.recordPriceReport({ orderSubmissionId: await order(cid), phone8: '4900000' + i, flagged, pool });
+      assert.strictEqual(r.ok, true);
+    }
+    await svc._flushAeNotices();
+    assert.deepStrictEqual((await reports(cid)).map(x => [x.source, x.expected_amount, x.paid_amount]), Array(4).fill(['', null, null]));
   });
 
   await t('5. 금액을 20,900 으로 고친 뒤 옛 신청자가 20,900 결제 = 안 셈(행 0) · 23,000 두 명 = 새 알림 + 메모', async () => {
@@ -236,7 +297,7 @@ global.fetch = async (url, opts) => {
     await buy(cid, '50000004', 23000, 20900); await buy(cid, '50000005', 23000, 20900);
     assert.deepStrictEqual((await open(cid)).map(a => a.seen_amount), [23000]);
     assert.strictEqual(memos(wo).length, 2);
-    assert.ok(/공고 20,900원 → 실제 결제 23,000원 \(구매자 2명\)/.test(memos(wo)[1].memo));
+    assert.ok(/공고 20,900원 → 실제 결제 23,000원 \(리뷰어 2명\)/.test(memos(wo)[1].memo));
   });
 
   await t('5-2. 모집공고 수정으로 금액을 맞춘 뒤 남은 옛 변동 신고는 사람 수에 넣지 않는다', async () => {
@@ -416,7 +477,7 @@ global.fetch = async (url, opts) => {
       const fakeRequire = (p) => p.includes('capturePriceCheck')
         ? { detectPriceChange: async (a) => { calls.detect.push(a); if (throws) throw new Error('boom'); return change; } }
         : { recordPriceReport: async (a) => { calls.record.push(a); return { ok: true }; } };
-      block(codes.map(code => ({ code })), { orderSubmissionId: 'os1' }, holdCtx, '', { productCapturePrice: '20,900' }, '20900', '18000',
+      block(codes.map(code => /^price_/.test(code) ? { code, expected: 18620, paid: 45000 } : { code }), { orderSubmissionId: 'os1' }, holdCtx, '', { productCapturePrice: '20,900' }, '20900', '18000',
         fakeRequire, (f) => later.push(f), { warn: (x) => calls.warn.push(x) });
       assert.deepStrictEqual([calls.detect.length, calls.record.length], [0, 0], '응답 전에는 아무것도 부르지 않는다');
       later.forEach(f => f());
@@ -430,7 +491,7 @@ global.fetch = async (url, opts) => {
     assert.strictEqual((await run([], { change: null })).record.length, 0);
     for (const code of ['price_over', 'price_diff']) {
       c = await run([code, 'product_differs']);
-      assert.deepStrictEqual([c.detect.length, c.record], [0, [{ orderSubmissionId: 'os1', phone8: '12345678' }]]);
+      assert.deepStrictEqual([c.detect.length, c.record], [0, [{ orderSubmissionId: 'os1', phone8: '12345678', flagged: { expected: 18620, paid: 45000 } }]]);
     }
     for (const code of ['product_differs', 'qty_differs']) {
       c = await run([code]);
@@ -464,6 +525,30 @@ global.fetch = async (url, opts) => {
       assert.deepStrictEqual((await reports(cid)).map(x => [x.source, x.expected_amount, x.paid_amount]), Array(2).fill(['change', 18620, 20900]));
       assert.deepStrictEqual((await open(cid)).map(a => a.seen_amount), [20900]);
       assert.strictEqual(memos(wo).length, 1);
+    } finally { srv.close(); }
+  });
+
+  await t('13-2. 실제 제출 라우트: 🚩 45,000원 1건 + 변동 22,000원 1건 = 금액을 남기고 알림 없음', async () => {
+    const app = require('../src/app');
+    const srv = app.listen(0);
+    try {
+      const { cid, wo } = await camp({ title: '가짜 실경로 🚩' });
+      await query(`UPDATE recruit_campaigns SET participation_mode = TRUE WHERE id = $1`, [cid]);
+      for (const [i, paid, extra] of [[1, '45000', { capturePriceStaffReview: 'true' }], [2, '22000', {}]]) {
+        const p8 = '7800000' + i, tok = 'tok_pcf_' + i;
+        const hold = await one(`INSERT INTO campaign_applications (campaign_id, applicant_name, phone8, status, hold_token, expires_at)
+          VALUES ($1, '가짜', $2, 'applied', $3, NOW() + INTERVAL '1 hour') RETURNING id`, [cid, p8, tok]);
+        const res = await (await realFetch(`http://127.0.0.1:${srv.address().port}/api/submit/order`, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ campaignId: cid, campaignApplicationId: String(hold.id), holdToken: tok, holdPhone8: p8, sheetId: 'campaign:' + cid, tabName: 'campaign:' + cid,
+            orderer: '가짜', recipient: '가짜', phone: '010-0000-0000', address: '가짜주소', orderNum: 'PCF' + i, productCapturePrice: paid, price: paid, ...extra }),
+        })).json();
+        assert.strictEqual(res.ok, true, JSON.stringify(res));
+      }
+      for (let i = 0; i < 100 && (await reports(cid)).length < 2; i++) await new Promise(r => setTimeout(r, 30));
+      await svc._flushAeNotices();
+      assert.deepStrictEqual((await reports(cid)).map(x => [x.source, x.expected_amount, x.paid_amount]).sort(), [['', 18620, 45000], ['change', 18620, 22000]]);
+      assert.deepStrictEqual([(await alerts(cid)).length, memos(wo).length], [0, 0]);
     } finally { srv.close(); }
   });
 
