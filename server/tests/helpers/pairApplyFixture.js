@@ -69,7 +69,7 @@ function seeder(q) {
     return row;
   };
   const mkOption = async (campaignId, optKey, payAmount, over = {}) => {
-    const row = { campaign_id: campaignId, opt_key: optKey, pay_amount: payAmount, recruit_total: 100, daily_limit: 100, status: 'open', ...over };
+    const row = { campaign_id: campaignId, opt_key: optKey, pay_amount: payAmount, recruit_total: 100, daily_limit: 100, status: 'active', ...over };
     const cols = Object.keys(row);
     await q(`INSERT INTO campaign_options (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')})`, cols.map(c => row[c]));
   };

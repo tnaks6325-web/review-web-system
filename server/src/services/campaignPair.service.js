@@ -153,10 +153,15 @@ async function releasePairedPopular(client, normalAppIds, { cause = '' } = {}) {
     const { rows } = await client.query(
       `UPDATE campaign_applications SET status = 'cancelled'
         WHERE pair_application_id = ANY($1::int[]) AND status = 'applied'
-        RETURNING id`, [ids]);
+        RETURNING id, campaign_id`, [ids]);
     await client.query('RELEASE SAVEPOINT pair_release');
     const released = rows.map((r) => r.id);
     if (released.length) logger.info(`[campaignPair] 짝 인기 자리 ${released.length}건 풀림(${cause})`);
+    // ★ 결정 356 — 풀린 인기 공고에서 같은 소유자의 차례를 기다리던 명의는 앞으로 당긴다(취소와 같은 결과 · 자기 SAVEPOINT · 안 던진다).
+    for (const r of rows) {
+      await require('./campaignHoldChain.service').pullChainEarlierSafe(client,
+        { campaignId: r.campaign_id, endedIds: [r.id], cause: 'pair_release' });
+    }
     return released;
   } catch (e) {
     try { await client.query('ROLLBACK TO SAVEPOINT pair_release'); } catch (_e) { /* noop */ }

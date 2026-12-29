@@ -118,7 +118,7 @@ ok('형식 불량이면 저장 거절(400) — 생성·수정 둘 다', (routes.
 console.log('\n[7] 배선');
 ok('저장: 미전달이면 기존 사진 유지(COALESCE)', /thumbnail_url=COALESCE\(\$14, campaign_options\.thumbnail_url\)/.test(routes)
   && /\(typeof o\.thumbnailUrl === 'string'\) \? o\.thumbnailUrl : null/.test(routes));
-ok('목록·상세가 같은 표시 함수(_applySequentialDisplay)를 쓴다', (routes.match(/_applySequentialDisplay\(view, (optViews|opts)\);/g) || []).length === 2);
+ok('목록·상세·함께 신청 고르기(결정 548)가 같은 표시 함수(_applySequentialDisplay)를 쓴다', (routes.match(/_applySequentialDisplay\(view, (optViews|opts)\);/g) || []).length === 3);
 ok('공개 선택지 뷰에 사진·지금 모집 표시', /thumbnailUrl: v\.thumbnailUrl \|\| '',\n\s*sequenceCurrent: v\.sequenceCurrent === true/.test(routes));
 ok('목록·상세 선택지 SELECT 에 thumbnail_url', /product_name, unit_kind, thumbnail_url(?:, paused_at)?\n\s*FROM campaign_options WHERE campaign_id = ANY\(\$1\)/.test(routes)
   && /inflow_guide_images, thumbnail_url(?:, paused_at)?\n\s*FROM campaign_options WHERE campaign_id=\$1/.test(routes));
