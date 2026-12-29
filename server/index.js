@@ -93,6 +93,7 @@ const REQUIRED_SCHEMA = [
   ['recruit_campaigns', 'blog_fast_bonus'],       // 248 — 블로그 빠른 포스팅 추가금 구간표(결정 512 · 공고 저장·리뷰어 안내가 읽는다)
   ['campaign_applications', 'blog_fast_bonus_snapshot'], // 248 — 신청 때 박제한 구간표(없으면 신청 UPDATE 가 42703 — 참여 전면 실패 방지로 부팅에서 막는다)
   ['order_submissions', 'blog_fast_bonus_snapshot'],     // 248 — 주문으로 이관된 구간표(입금 계산이 읽는다 — 칸이 없으면 추가금이 조용히 0원이 되므로 부팅에서 막는다)
+  ['campaign_applications', 'pair_application_id'],      // 261 — 함께 신청 짝(결정 548 · 참여권 계산·작업 내용 잠금·취소 연쇄가 읽는다 — 없으면 참여권 판정이 42703)
   ['order_submissions', 'blog_delivered_at'],     // 248 — 「받았어요」 서버 시각(입금 계산 · 포스팅 게이트가 읽는다)
   ['order_submissions', 'blog_posted_at'],        // 248 — 포스팅을 낸 서버 시각(입금 계산이 읽는다)
   ['order_submissions', 'blog_posted_by_staff'],  // 249 — 직원 대행 포스팅 박제(기록용 — 결정 521 로 판정에서는 빠졌다 · 칸이 없으면 대행 제출 UPDATE 가 42703 이므로 부팅에서 막는다)
