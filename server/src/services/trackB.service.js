@@ -1529,10 +1529,10 @@ function normalizePaybackPendingCreate({ reqId, items, expectTotal, actor } = {}
       const ok = v => typeof v === 'string' && v !== '' && v.length <= 300;
       if (!ok(it.sheet_id) || !ok(it.tab_name)) return { error: '항목 모양이 올바르지 않습니다.' };
       out.push({ kind: it.kind, sheet_id: it.sheet_id, tab_name: it.tab_name });
-    } else if (it.kind === 'manual') {
+    } else if (it.kind === 'manual' || it.kind === 'adjust') {   // adjust = 더 보낸 돈 정리(결정 552) — 모양은 직접 추가와 같다
       const idOk = (typeof it.id === 'number' && Number.isFinite(it.id)) || (typeof it.id === 'string' && /^\d{1,20}$/.test(it.id));
       if (!idOk) return { error: '항목 모양이 올바르지 않습니다.' };
-      out.push({ kind: 'manual', id: it.id });
+      out.push({ kind: it.kind, id: it.id });
     } else return { error: '항목 모양이 올바르지 않습니다.' };
   }
   return { body: { req_id: reqId, items: out, expect_total: expectTotal, actor: _pendingActor(actor) } };
