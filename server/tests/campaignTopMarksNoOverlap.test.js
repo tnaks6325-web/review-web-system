@@ -73,7 +73,7 @@ const KINDS = [
 const STATES = [
   ['모집 종료', { state: 'closed' }, /pt-ribbon closedr">모집 종료</],
   ['오늘 마감(다시 여는 날 없음)', { state: 'daily_done' }, /pt-ribbon done">오늘 마감</],
-  ['인기 · 모집 중', { state: 'open', cutoffAt: '2027-01-07T09:00:00.000Z', is_popular: true }, /class="pt-pop">🔥 인기!</],
+  ['인기 · 모집 중', { state: 'open', cutoffAt: '2027-01-07T09:00:00.000Z', is_popular: true }, /class="pt-pop">🔥 인기</],
 ];
 
 console.log('\n[1] 왼쪽 표시와 배지가 함께 = 한 줄로 묶음');

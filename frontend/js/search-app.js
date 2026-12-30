@@ -1740,7 +1740,7 @@ function _batchCheckIdentity(cid) {
   const w = document.createElement("div");
   w.id = cid + "_bWarn";
   w.style.cssText = "background:#FFFBEB;border:1.5px solid #FCD34D;border-radius:10px;padding:10px;margin:8px 0;font-size:.78rem;text-align:left";
-  w.innerHTML = "⚠️ 이 사진의 수취인은 <b>" + _safeText(ex.recipient) + "</b> 인데, 이 카드는 <b>" + _safeText(h.name) + "</b> 님의 참여예요."
+  w.innerHTML = "⚠ 이 사진의 수취인은 <b>" + _safeText(ex.recipient) + "</b> 인데, 이 카드는 <b>" + _safeText(h.name) + "</b> 님의 참여예요."
     + '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
     + (otherCid ? '<button type="button" onclick="_batchSwapCapture(\'' + cid + "','" + otherCid + '\')" style="padding:6px 10px;border:1.5px solid #1f1b16;background:#f4f1ea;color:#1f4fa3;border-radius:8px;font-weight:700;cursor:pointer;font-family:inherit">' + _safeText(other.name) + " 카드로 옮기기</button>" : "")
     + '<label style="display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="' + cid + '_xnameChk" onchange="_batchClearMismatch(\'' + cid + '\')"> 제가 확인했어요(그대로 제출)</label></div>';
@@ -1938,7 +1938,7 @@ function _batchRestoreFormWithBanner() {
   const b = document.createElement("div");
   b.id = "batchRestoreBanner";
   b.style.cssText = "background:#ECFDF5;border:1.5px solid #6EE7B7;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:.8rem;color:#065F46;text-align:left";
-  b.innerHTML = '<b style="display:block;margin-bottom:3px">✍️ 작성하던 내용을 되살렸어요</b>'
+  b.innerHTML = '<b style="display:block;margin-bottom:3px">✍ 작성하던 내용을 되살렸어요</b>'
     + "입력값 " + r.fields + "칸" + (r.caps ? " · 사진 " + r.caps + "장" : "")
     + (r.dropped ? ' <b style="color:#B91C1C">(사진 ' + r.dropped + "장은 용량 때문에 복원하지 못했어요 — 다시 첨부해주세요)</b>" : "")
     + '<div style="margin-top:8px"><button type="button" id="batchDraftReset" style="padding:6px 12px;border:1px solid #A7F3D0;background:#fff;color:#1a7f37;border-radius:8px;font-weight:700;font-size:.74rem;cursor:pointer;font-family:inherit">새로 작성</button></div>';
@@ -2833,7 +2833,7 @@ async function _submitRegister(name, phone, p1, p2, kakaoId) {
 
     if (data && data.ok) {
       const regPhone8 = (p1 + p2).slice(-8);
-      showToast("등록 완료! 자동 로그인합니다.", "success");
+      showToast("등록 완료. 자동 로그인합니다.", "success");
       const login = await gasGet({ action: "verifyReviewer", name, phone8: regPhone8 });
       if (!login?.ok || !login.reviewerToken) throw new Error(login?.error || "등록 후 로그인 세션을 발급하지 못했습니다.");
 _saveAuthSession(login.name || name, true, true, login.phone8 || regPhone8, login.reviewerToken);
@@ -3438,7 +3438,7 @@ function renderResults(results) {
           <i class="fas fa-user-circle" style="font-size:1.4rem;color:var(--p);flex-shrink:0"></i>
           <div style="flex:1;min-width:0">
             <div class="result-group-name">${escHtml(name)}</div>
-            ${campLabel ? `<div style="font-size:.69rem;color:var(--t3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(campLabel)}</div>` : ""}
+            ${campLabel ? `<div class="rv-ptxt" style="font-size:.69rem;color:var(--t3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(campLabel)}</div>` : ""}
           </div>
           <span class="result-group-badge"><i class="fas fa-layer-group"></i> ${items.length}건 동시제출</span>
           <i class="fas fa-chevron-right" style="color:var(--t3);font-size:.8rem;flex-shrink:0"></i>
@@ -3724,7 +3724,7 @@ function _buildInfoFallback(item) {
   rows.push(
     `<div class="ig-row" style="border:none">` +
     `<div class="ig-value" style="color:var(--t3);font-size:.78rem;line-height:1.55">` +
-    `⚠️ 주문 상세 정보를 불러오지 못했습니다. <b>이미지 제출은 정상 진행</b>됩니다.<br>` +
+    `⚠ 주문 상세 정보를 불러오지 못했습니다. <b>이미지 제출은 정상 진행</b>됩니다.<br>` +
     `정보가 계속 비어 보이면 새로고침하거나 담당자에게 문의해 주세요.` +
     `</div></div>`
   );
@@ -4097,7 +4097,7 @@ function _csShowRouteNotice(slotKey, message) {
       "border:1px solid rgba(31,27,22,.2);color:#1f4fa3;font-size:.78rem;font-weight:600;line-height:1.5";
     slotEl.appendChild(el);
   }
-  el.innerHTML = "ℹ️ " + escHtml(message) +
+  el.innerHTML = "ℹ " + escHtml(message) +
     '<div style="font-size:.72rem;font-weight:500;margin-top:4px;color:#6a6156">' +
     "잘못 옮겨졌다면 담당자에게 알려주세요 — 원위치로 되돌릴 수 있어요.</div>";
 }
@@ -5212,7 +5212,7 @@ function _rvSuccessModalPrep(partialLeft, headingOnly) {
   const modal = document.getElementById("successModal");
   if (!modal || typeof modal.querySelector !== "function") return;
   const h2 = modal.querySelector("h2");
-  if (h2) h2.textContent = partialLeft > 0 ? "일부만 제출됐어요" : "제출 완료!";
+  if (h2) h2.textContent = partialLeft > 0 ? "일부만 제출됐어요" : "제출 완료";
   // 일부 실패에 초록 확인 표시를 그대로 두면 「다 됐다」로 읽힌다 — 주황 느낌표로 바꾸고, 전부 성공이면 원래대로.
   const circle = modal.querySelector(".success-circle");
   if (circle) {
@@ -5530,7 +5530,7 @@ async function _submitReviewSlots(item) {
           + '<span style="font-size:.82rem;color:#1a7f37">기존 리뷰 완료 시각은 변경하지 않았습니다.</span>'
         : replacedCurrent
         ? '현재 건의 제출물을 교체했습니다.'
-        : `<strong>${escHtml(reviewerName)}</strong>님의 리뷰가 제출되었습니다 😊<br>`
+        : `<strong>${escHtml(reviewerName)}</strong>님의 리뷰가 제출되었습니다<br>`
           + `<span style="font-size:.82rem;color:#1a7f37">${doneList}</span>`;
       _rvDraftSubmitted(true);   // ★ 결정 413
       show("successModal", "flex");
@@ -5824,10 +5824,10 @@ async function submitReview() {
           + `</div>`
         : "";
       const successMsg = isMulti
-        ? `<strong>${escHtml(reviewerName)}</strong>님의 리뷰 <b>${successCount || alreadyDone}건</b>이 제출되었습니다 😊` + failBox
+        ? `<strong>${escHtml(reviewerName)}</strong>님의 리뷰 <b>${successCount || alreadyDone}건</b>이 제출되었습니다` + failBox
         : (replacedCurrent
             ? '현재 건의 리뷰 캡처를 교체하였습니다.'
-            : `<strong>${escHtml(reviewerName)}</strong>님의 리뷰가 제출되었습니다 😊`);
+            : `<strong>${escHtml(reviewerName)}</strong>님의 리뷰가 제출되었습니다`);
       document.getElementById("successMessage").innerHTML = successMsg;
       if (isMulti && errors.length > 0) {
         _rvFailNoticeShow(btnNow, `${errors.length}건은 제출되지 않았어요`, errors.map(e => `${e.label}: ${e.reason}`),
@@ -7429,7 +7429,7 @@ function _initNcMode() {
         entries.forEach(entry => {
           if (entry.isIntersecting && !window._ncAddrToastShown) {
             window._ncAddrToastShown = true;
-            showToast("📦 쿠팡 주문 시 네이버와 동일한 배송주소를 사용해주세요!", "warning", 5000);
+            showToast("📦 쿠팡 주문 시 네이버와 동일한 배송주소를 사용해주세요", "warning", 5000);
             obs.disconnect();
           }
         });
@@ -7453,7 +7453,7 @@ function _buildCoupangCardHtml(cid) {
     <!-- 배송지 통일 안내 (쿠팡 카드 상단 고정) -->
     <div class="nc-addr-notice">
       <i class="fas fa-map-marker-alt" style="margin-right:5px;color:#c9302c"></i>
-      <b>배송지 통일 필수!</b> 쿠팡 주문 시 <u>네이버와 동일한 배송주소</u>로 주문해 주세요.
+      <b>배송지 통일 필수</b> 쿠팡 주문 시 <u>네이버와 동일한 배송주소</u>로 주문해 주세요.
     </div>
 
     <!-- AI 캡처 추출 섹션 -->
@@ -7539,7 +7539,7 @@ function _buildCoupangCardHtml(cid) {
     <div id="${cid}_ncVerify" class="nc-verify-box" style="display:none"></div>
 
     <!-- 쿠팡 전용 입력 필드 (3개만) -->
-    <div style="font-size:.69rem;font-weight:600;color:var(--t3);margin-bottom:10px;letter-spacing:.04em">✏️ 쿠팡 주문 정보를 입력해주세요 <span style="color:#c9302c">(3개 필드)</span></div>
+    <div style="font-size:.69rem;font-weight:600;color:var(--t3);margin-bottom:10px;letter-spacing:.04em">✏ 쿠팡 주문 정보를 입력해주세요 <span style="color:#c9302c">(3개 필드)</span></div>
 
     <!-- 쿠팡 주문번호 -->
     <div class="of-field">
@@ -8944,11 +8944,11 @@ function _subIdentityHint(name, phone, editIdx) {
   const selfSig = sig(prof.name || auth.name, prof.phone || auth.phone8);
   const box = (msg) => `<div id="inlineSubHint" style="background:#FEF2F2;border:1px solid #FCA5A5;border-radius:8px;padding:9px 11px;margin-bottom:10px;font-size:.72rem;color:#B91C1C;line-height:1.55">${msg}</div>`;
   if (selfSig && mine === selfSig) {
-    return box("⚠️ <strong>본인 정보와 같아요.</strong> 본인을 타계정으로 다시 등록하면 구매양식에서 명의 확인이 꼬일 수 있어요.<br>다른 배송지로 받으려면 <strong>구매양식 배송주소에 직접</strong> 적어 주세요.");
+    return box("⚠ <strong>본인 정보와 같아요.</strong> 본인을 타계정으로 다시 등록하면 구매양식에서 명의 확인이 꼬일 수 있어요.<br>다른 배송지로 받으려면 <strong>구매양식 배송주소에 직접</strong> 적어 주세요.");
   }
   const subs = (typeof _parseSubAccounts === "function" ? _parseSubAccounts(prof.subAccounts) : []) || [];
   if (subs.some((s, i) => i !== editIdx && sig(s && s.name, s && s.phone) === mine)) {
-    return box("⚠️ <strong>이미 같은 이름·번호의 타계정이 있어요.</strong> 같은 명의는 한 번만 등록해 주세요.");
+    return box("⚠ <strong>이미 같은 이름·번호의 타계정이 있어요.</strong> 같은 명의는 한 번만 등록해 주세요.");
   }
   return "";
 }
@@ -10303,7 +10303,7 @@ function applyCardAiResult(cid) {
   _setPriceNote(cid, d.price ? ((_cardAiState[cid] && _cardAiState[cid].priceNote) || "") : "");
 
   if (hasAsterisk) {
-    showToast("⚠️ AI 추출 정보가 적용되었습니다. 별표(*) 포함 필드는 직접 수정해주세요." + (d.orderNumber ? " (주문번호: "+d.orderNumber+")" : ""), "warn");
+    showToast("⚠ AI 추출 정보가 적용되었습니다. 별표(*) 포함 필드는 직접 수정해주세요." + (d.orderNumber ? " (주문번호: "+d.orderNumber+")" : ""), "warn");
   } else {
     showToast("✅ AI 추출 정보가 적용되었습니다. 주소는 직접 수정할 수 있습니다." + (d.orderNumber ? " (주문번호: "+d.orderNumber+")" : ""), "success");
   }
@@ -10649,7 +10649,7 @@ async function _runIdentityPrecheck(auth, orders) {
           showToast("타계정 등록 후에도 입력 정보가 일치하지 않습니다. 이름과 연락처를 확인해주세요.", "error");
           return false;
         }
-        const msg = "⚠️ 내정보와 다른 정보가 감지되었습니다.\n\n"
+        const msg = "⚠ 내정보와 다른 정보가 감지되었습니다.\n\n"
           + `이름: ${idn.name || "-"}\n연락처: ${(typeof fmtPhone==='function'?fmtPhone(idn.phone):idn.phone) || "-"}\n주소: ${idn.address || "-"}\n`
           + `계좌: ${idn.bankName || ""} ${idn.bankAccount || "-"} (${idn.accountHolder || "-"})\n\n`
           + "현재 입력값을 나의 타계정으로 등록할까요?\n(등록해야 제출을 계속할 수 있습니다)";
@@ -10671,7 +10671,7 @@ async function _runIdentityPrecheck(auth, orders) {
       }
       if (r.status === "NEED_CONFIRM") {
         if (orders[r.idx]?.identityConfirmed) continue;
-        const msg = "⚠️ 등록된 내정보와 달라 보이는 항목이 있습니다.\n\n"
+        const msg = "⚠ 등록된 내정보와 달라 보이는 항목이 있습니다.\n\n"
           + "- " + (r.reasons || []).join("\n- ")
           + "\n\n입력 정보가 정확한지 확인했으며 그대로 제출할까요?";
         if (!confirm(msg)) {
@@ -11131,7 +11131,7 @@ async function submitOrderForm() {
         // 검증 박스가 표시되어 있는지 확인
         const verifyEl = document.getElementById(coupangCid + "_ncVerify");
         if (verifyEl && verifyEl.style.display !== "none") {
-          showToast("⚠️ 쿠팡 캡처를 업로드하거나 수동 확인 체크박스를 선택해주세요.", "warning");
+          showToast("⚠ 쿠팡 캡처를 업로드하거나 수동 확인 체크박스를 선택해주세요.", "warning");
           verifyEl.scrollIntoView({ behavior: "smooth", block: "center" });
           _resetBtn(); return;
         }
@@ -11484,7 +11484,7 @@ async function submitOrderForm() {
       // ★ 서버 신원게이트 판정 처리 (precheck와 판정이 달라진 경우의 탈출구 —
       //   예: 앞 주문 제출로 타계정 정보가 자동보강되어 뒤 주문 판정이 바뀐 경우)
       if (!res.ok && res.code === "NEED_CONFIRM") {
-        const msgC = `⚠️ ${i+1}번째 주문: 등록된 내정보와 달라 보이는 항목이 있습니다.\n\n- `
+        const msgC = `⚠ ${i+1}번째 주문: 등록된 내정보와 달라 보이는 항목이 있습니다.\n\n- `
           + (res.reasons || []).join("\n- ")
           + "\n\n입력 정보가 정확한지 확인했으며 그대로 제출할까요?";
         if (confirm(msgC)) {
@@ -11497,7 +11497,7 @@ async function submitOrderForm() {
         }
       } else if (!res.ok && res.code === "NEED_SUB_REGISTER") {
         const idn = res.identity || {};
-        const msgR = `⚠️ ${i+1}번째 주문: 내정보와 다른 정보가 감지되었습니다.\n\n`
+        const msgR = `⚠ ${i+1}번째 주문: 내정보와 다른 정보가 감지되었습니다.\n\n`
           + `이름: ${idn.name || "-"}\n연락처: ${(typeof fmtPhone==='function'?fmtPhone(idn.phone):idn.phone) || "-"}\n\n현재 입력값을 나의 타계정으로 등록하고 제출할까요?`;
         if (confirm(msgR)) {
           const reg2 = await _registerSubAccountFromOrder(window._slotAuth || {}, idn);
@@ -11799,7 +11799,7 @@ async function submitOrderForm() {
         + `<div style="font-weight:700;color:#9A3412;margin-bottom:6px"><i class="fas fa-triangle-exclamation"></i> 주문은 저장됐지만 작업보드 반영을 확인하고 있습니다.</div>`
         + `<div style="font-size:.82rem;color:#7C2D12">다시 제출하지 마세요. 자동 복구 후에도 반영되지 않으면 운영자에게 문의해 주세요.</div></div>`
       : `<div style="margin-top:14px;padding:12px 14px;border-radius:10px;background:#ECFDF5;border:1px solid #A7F3D0;text-align:left;line-height:1.6">`
-        + `<div style="display:inline-flex;align-items:center;gap:5px;font-weight:700;color:#065F46;font-size:.72rem;background:#D1FAE5;border:1px solid #A7F3D0;padding:3px 9px;border-radius:6px;margin-bottom:8px"><i class="fas fa-hard-drive"></i> 서버 저장 성공!</div>`
+        + `<div style="display:inline-flex;align-items:center;gap:5px;font-weight:700;color:#065F46;font-size:.72rem;background:#D1FAE5;border:1px solid #A7F3D0;padding:3px 9px;border-radius:6px;margin-bottom:8px"><i class="fas fa-hard-drive"></i> 서버 저장 성공</div>`
         + `<div style="font-size:.82rem;color:#334155"><b>내정보 / 현황</b>에서 참여한 내역을 확인하세요. 구글시트·리뷰내역 반영은 <b>몇 분</b> 걸릴 수 있으며 "구매양식 반영중"으로 먼저 표시됩니다.<br><b style="color:#B91C1C">이미 제출됐으니 다시 제출하지 마세요.</b></div>`
         + `</div>`;
     doneMsgEl.innerHTML = `${headline}${reflectNote}<div id="capChecklist" style="margin-top:12px"></div>`;

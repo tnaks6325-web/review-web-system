@@ -75,7 +75,7 @@ function mkDom() {
   const modal = mk('div', 'successModal', 'modal-overlay', body);
   const box = mk('div', '', 'modal-box success-modal', modal);
   const circle = mk('div', '', 'success-circle', box); const icon = mk('i', '', 'fas fa-check', circle);
-  const h2 = mk('h2', '', '', box); h2.textContent = '제출 완료!';
+  const h2 = mk('h2', '', '', box); h2.textContent = '제출 완료';
   mk('p', 'successMessage', '', box);
   const NULLABLE = new Set(['rvSubmitFailNotice', 'btnSuccessRetryFailed']);
   const document = {
@@ -289,7 +289,7 @@ test('L4-1 2건 중 2번만 실패 → 완료 창에 「2번 상품B (파랑): �
   assert.doesNotMatch(msg, /콘솔/, `★ 「콘솔 확인」 대신 어느 건인지 — 실제: ${msg}`);
   assert.match(msg, /2번 상품B \(파랑\): 서버에 일시적인 문제가 있어요/);
   assert.match(msg, /실패한 1건 다시 내기/);
-  assert.match(h.dom.h2.textContent, /일부만 제출됐어요/, '제목이 「제출 완료!」가 아니다');
+  assert.match(h.dom.h2.textContent, /일부만 제출됐어요/, '제목이 「제출 완료」가 아니다');
   assert.equal(h.dom.icon.className, 'fas fa-exclamation', '★ 일부 실패에 초록 확인 표시를 두지 않는다(다 된 것으로 읽힌다)');
   const rb = h.dom.byId.btnSuccessRetryFailed;
   assert.ok(rb && /닫고 실패한 1건 다시 내기/.test(rb.innerHTML), '그 자리에서 다시 낼 단추');
@@ -297,7 +297,7 @@ test('L4-1 2건 중 2번만 실패 → 완료 창에 「2번 상품B (파랑): �
   assert.match(h.dom.btn.innerHTML, /실패한 1건 다시 제출하기/);
   rb.listeners.click();
   assert.equal(h.calls.shown.successModal, false, '창이 닫힌다');
-  assert.equal(h.dom.h2.textContent, '제출 완료!', '제목 되돌림');
+  assert.equal(h.dom.h2.textContent, '제출 완료', '제목 되돌림');
   assert.equal(h.g.S.filesByIdx[1].length, 1, '실패한 건의 사진 그대로');
   failB = false;
   const before = h.calls.upload.length;
@@ -306,7 +306,7 @@ test('L4-1 2건 중 2번만 실패 → 완료 창에 「2번 상품B (파랑): �
   assert.deepEqual(again.map((p) => p.rowIndex), [6], '★ 제출된 1번은 다시 올리지 않는다(중복 제출 없음)');
   assert.equal(h.calls.post.filter((p) => p.rowIndex === 5).length, 1, '1번 제출 기록도 한 번');
   assert.equal(h.notice(), null);
-  assert.equal(h.dom.h2.textContent, '제출 완료!');
+  assert.equal(h.dom.h2.textContent, '제출 완료');
   assert.equal(h.dom.byId.btnSuccessRetryFailed, undefined, '다 되면 단추 없음');
   assert.equal(h.dom.icon.className, 'fas fa-check', '다 되면 확인 표시로 되돌림');
 });

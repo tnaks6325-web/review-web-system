@@ -36,6 +36,8 @@
   .lb .dl{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);background:#fff;color:#0F172A;text-decoration:none;font-size:.82rem;font-weight:600;padding:8px 16px;border-radius:8px}
 </style>
 <!-- 결정 541: 리뷰어 화면 공통 틀 — 맨 뒤에 읽는다 -->
+<link rel="preload" href="fonts/rw-icons.v2.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/reviewer-icons.css?v=20261229-icons"/>
 <link rel="stylesheet" href="css/reviewer-frame.css?v=20261228-base"/>
 </head>
 <body>
@@ -79,7 +81,7 @@
       document.title = (data.title || '리뷰 보고') + ' — 리뷰 보고';
       var wrap=document.getElementById('wrap');
       if(!data.images || !data.images.length){
-        wrap.innerHTML = `<div class="state"><div class="ic">🗂️</div>아직 등록된 리뷰 캡처가 없습니다.</div>`;
+        wrap.innerHTML = `<div class="state"><div class="ic">🗂</div>아직 등록된 리뷰 캡처가 없습니다.</div>`;
         return;
       }
       // ★ 결정 354 — 응답이 실어 준 서명 주소(t)를 먼저 넣는다 → 목록 사진이 우리 사이트의 빠른 길로(없으면 종전 그대로).
@@ -113,7 +115,7 @@
       var wrap=document.getElementById('wrap');
       if(!code){
         document.getElementById('sub').textContent='';
-        wrap.innerHTML = `<div class="state"><div class="ic">⚠️</div>잘못된 링크입니다. (코드 없음)</div>`;
+        wrap.innerHTML = `<div class="state"><div class="ic">⚠</div>잘못된 링크입니다. (코드 없음)</div>`;
         return;
       }
       try{
@@ -126,13 +128,13 @@
         var data = await resp.json();
         if(!data || data.ok===false){
           document.getElementById('sub').textContent='';
-          wrap.innerHTML = `<div class="state"><div class="ic">⚠️</div>${esc((data&&data.error)||'불러오기에 실패했습니다.')}</div>`;
+          wrap.innerHTML = `<div class="state"><div class="ic">⚠</div>${esc((data&&data.error)||'불러오기에 실패했습니다.')}</div>`;
           return;
         }
         render(data);
       }catch(e){
         document.getElementById('sub').textContent='';
-        wrap.innerHTML = `<div class="state"><div class="ic">⚠️</div>네트워크 오류로 불러오지 못했습니다. 잠시 후 다시 시도해주세요.</div>`;
+        wrap.innerHTML = `<div class="state"><div class="ic">⚠</div>네트워크 오류로 불러오지 못했습니다. 잠시 후 다시 시도해주세요.</div>`;
       }
     })();
   </script>

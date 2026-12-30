@@ -817,6 +817,8 @@
   </style>
 <link rel="stylesheet" href="css/toss-theme.css"/>
 <!-- 결정 541: 리뷰어 화면 공통 틀 — 맨 뒤에 읽는다 -->
+<link rel="preload" href="fonts/rw-icons.v2.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/reviewer-icons.css?v=20261229-icons"/>
 <link rel="stylesheet" href="css/reviewer-frame.css?v=20261228-base"/>
 </head>
 <body>
@@ -936,7 +938,7 @@
       <i class="fas fa-user-shield" style="font-size:1.1rem"></i>
       <div style="flex:1;line-height:1.35">
         <div style="font-weight:700;font-size:.9rem">관리자 권한모드입니다</div>
-        <div style="font-size:.72rem;opacity:.92" id="adminModeMsg">모집공고 카드의 <b>[✏️ 관리자 수정]</b> 버튼으로 공고를 수정할 수 있어요.</div>
+        <div style="font-size:.72rem;opacity:.92" id="adminModeMsg">모집공고 카드의 <b>[✏ 관리자 수정]</b> 버튼으로 공고를 수정할 수 있어요.</div>
       </div>
       <!-- 🔑 외부모집 수동제출·⭐ 별표는 **진짜 관리자 토큰**이 있어야 서버에 도달한다
            (공고수정 스코프 토큰은 그 API에 403). 여기서 한 번 로그인하면 카드에 함께 나타난다. -->
@@ -1252,7 +1254,7 @@
       <div class="ohandle"></div>
       <div class="oic"><i class="fas fa-hand-sparkles"></i></div>
       <h3>아이에이리뷰 시작하기</h3>
-      <p class="od">처음이시군요! 4단계만 알면 바로 참여할 수 있어요.</p>
+      <p class="od">처음이시군요. 4단계만 알면 바로 참여할 수 있어요.</p>
       <div class="ostep"><div class="num">1</div><div class="tx"><b>캠페인 찾기</b><p>모집공고에서 마음에 드는 캠페인을 골라요.</p></div></div>
       <div class="ostep"><div class="num">2</div><div class="tx"><b>신청 &amp; 구매</b><p>참여 신청 후 안내대로 구매하고 리뷰를 남겨요.</p></div></div>
       <div class="ostep"><div class="num">3</div><div class="tx"><b>페이백 받기</b><p>영업일 기준 6일 이내로 등록 계좌에 입금돼요(주말·공휴일 제외).</p></div></div>
@@ -1682,8 +1684,8 @@ function refreshAdminModeBanner() {
   if (btn) btn.style.display = has ? "none" : "";
   if (msg) {
     msg.innerHTML = has
-      ? "카드에서 <b>[✏️ 관리자 수정]</b>·<b>[⭐ 우선노출]</b>을 쓸 수 있어요."
-      : "카드의 <b>[✏️ 관리자 수정]</b>으로 공고를 고칠 수 있어요. <b>⭐ 우선노출</b>은 관리자 로그인이 필요해요.";
+      ? "카드에서 <b>[✏ 관리자 수정]</b>·<b>[⭐ 우선노출]</b>을 쓸 수 있어요."
+      : "카드의 <b>[✏ 관리자 수정]</b>으로 공고를 고칠 수 있어요. <b>⭐ 우선노출</b>은 관리자 로그인이 필요해요.";
   }
 }
 
@@ -1805,7 +1807,7 @@ async function doCampEditLogin() {
     document.getElementById("celPw").value = "";
     closeCampEditLogin();
     _setCampEditBanner(true);
-    showToast("공고 수정을 열었어요 — 카드의 [✏️ 관리자 수정]을 누르세요.");
+    showToast("공고 수정을 열었어요 — 카드의 [✏ 관리자 수정]을 누르세요.");
     if (typeof loadRecruitPreview === "function") loadRecruitPreview();
   } catch (e) {
     fail(e && e.message ? e.message : "로그인에 실패했습니다.");
@@ -2837,7 +2839,7 @@ function _mcOnFile(input) {
       if (!r || !r.ok) throw new Error((r && r.error) || '업로드 실패');
       _mcItems = _mcItems.filter(x => String(x.id) !== String(it.id));   // 목록에서 제거(즉시 반영)
       _renderMissingCaptures();
-      alert('구매캡처가 첨부되었습니다. 감사합니다!');
+      alert('구매캡처가 첨부되었습니다. 감사합니다.');
     } catch (e) {
       _rvErrAlert('업로드에 실패했습니다. 네트워크 확인 후 다시 시도해주세요.');
     } finally { _mcTargetId = ''; }
@@ -3504,11 +3506,11 @@ async function _reEditLoadMyRequests(){
     reqs.slice(0, 8).forEach(r => {
       const s = stMap[r.status] || ['?', '#6B7280', '#F3F4F6'];
       h += '<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;font-size:.72rem;padding:4px 0;border-bottom:1px dashed #F1F5F9">' +
-        '<span style="color:#3A4250;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escHtml(r.campaign_label || r.tab_name || '') + '</span>' +
+        '<span class="rv-ptxt" style="color:#3A4250;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escHtml(r.campaign_label || r.tab_name || '') + '</span>' +
         '<span style="flex-shrink:0;background:' + s[2] + ';color:' + s[1] + ';border-radius:8px;padding:1px 8px;font-weight:600">' + s[0] + '</span>' +
       '</div>';
       if (r.status === 'rejected' && r.admin_note){
-        h += '<div style="font-size:.69rem;color:#B91C1C;padding:2px 0 4px">└ 사유: ' + escHtml(r.admin_note) + '</div>';
+        h += '<div class="rv-ptxt" style="font-size:.69rem;color:#B91C1C;padding:2px 0 4px">└ 사유: ' + escHtml(r.admin_note) + '</div>';
       }
     });
     h += '</div>';
@@ -3631,12 +3633,12 @@ function openPartInfoSheet(items, opts){
         '<div style="font-size:.74rem;color:#374151;display:flex;gap:6px;align-items:center"><i class="fas fa-box" style="color:#1f4fa3;font-size:.69rem;flex:none"></i><span style="min-width:0">' + escHtml(_partInfoGroupRowLabel(x)) + '</span></div>').join('') + '</div>'
     : '';
   document.getElementById('partInfoBody').innerHTML =
-    '<div style="font-size:.9rem;font-weight:700;color:#111827;line-height:1.4">' + escHtml(_partInfoLabel(it)) + statusChip
+    '<div style="font-size:.9rem;font-weight:700;color:#111827;line-height:1.4"><span class="rv-ptxt">' + escHtml(_partInfoLabel(it)) + '</span>' + statusChip
       // ★ 결정 422: 네이버예약리뷰 리뷰 마감 날·전날 — 카드와 같은 서버 글자(「오늘 마감」/「내일 마감」) · 한 건 창에만
       + ((!done && !many && it.reviewDeadlineNotice) ? ' <span class="dl-chip' + (it.reviewDeadlineState === 'today' ? ' today' : '') + '" style="vertical-align:middle">' + escHtml(it.reviewDeadlineNotice) + '</span>' : '')
       + '</div>' +
     /* 카드 첫 줄과 **같은 이름**을 말한다 — 누른 카드와 열린 팝업이 서로 다른 명의를 말하면 안 된다. */
-    '<div style="font-size:.72rem;color:#6a6156;margin-top:3px">' + (many ? ('총 ' + list.length + '건') : escHtml(_partInfoParticipantName(it) || it.displayName || '')) + '</div>' +
+    '<div class="rv-ptxt" style="font-size:.72rem;color:#6a6156;margin-top:3px">' + (many ? ('총 ' + list.length + '건') : escHtml(_partInfoParticipantName(it) || it.displayName || '')) + '</div>' +
     listRows +
     (holdOn ? '<div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:9px;padding:8px 10px;margin-top:11px">' +
       '<div style="font-size:.76rem;color:#B91C1C;font-weight:700;line-height:1.5;word-break:keep-all">' + escHtml(PHOTO_HOLD_LEAD) + '</div>' +
@@ -3721,7 +3723,7 @@ async function _partInfoLoadBrief(list, done, requestSeq){
       '<span style="flex:none;font-size:.78rem">📝</span><div style="min-width:0">' +
       wopts.map(o =>
         '<div style="font-size:.76rem;color:#1f4fa3;font-weight:700;line-height:1.5">' +
-        escHtml(o.label) + ' · <span style="color:#111827">' + escHtml(o.value) + '</span></div>').join('') +
+        escHtml(o.label) + ' · <span class="rv-ptxt" style="color:#111827">' + escHtml(o.value) + '</span></div>').join('') +
       '<div style="font-size:.69rem;color:#6B7280;margin-top:2px">이 형태로 리뷰를 작성해 주세요</div>' +
       '</div></div>');
     /* ★ M2: 리뷰비 입금 결과 — "언제 · 어떤 이름으로 들어왔는지"를 확인할 곳이 없었다(배지뿐).
@@ -3739,7 +3741,7 @@ async function _partInfoLoadBrief(list, done, requestSeq){
       '</div></div>');
     else if (pay && pay.status === 'failed') rows.push(
       '<div style="display:flex;gap:7px;align-items:flex-start;background:#FEF2F2;border:1px solid #FECACA;border-radius:9px;padding:8px 10px;margin-bottom:8px">' +
-      '<span style="flex:none;font-size:.78rem">⚠️</span><div style="min-width:0">' +
+      '<span style="flex:none;font-size:.78rem">⚠</span><div style="min-width:0">' +
       '<div style="font-size:.76rem;color:#B91C1C;font-weight:700;line-height:1.5">리뷰비 이체가 처리되지 않았어요</div>' +
       '<div style="font-size:.7rem;color:#374151;margin-top:2px">등록하신 계좌 정보(은행 · 계좌번호 · 예금주)를 확인해 주세요. 수정하시면 다음 이체 때 수정하신 계좌로 다시 시도됩니다.</div>' +
       '<button onclick="_partInfoGoAccount()" style="margin-top:6px;border:1.5px solid #FECACA;background:#fff;color:#B91C1C;font-size:.72rem;font-weight:700;border-radius:9px;padding:6px 11px;cursor:pointer">내 계좌 정보 수정하기</button>' +
@@ -3776,7 +3778,7 @@ function _partInfoGuideHtml(brief){
   if (!rg && !imgs) return '';
   return '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed #E5E7EB">' +
     '<div style="font-weight:700;color:#111827;font-size:.74rem;margin-bottom:5px">📝 리뷰 가이드</div>' +
-    (rg ? '<div style="color:#374151;font-size:.74rem;line-height:1.6;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-word">' + escHtml(rg) + '</div>' : '') +
+    (rg ? '<div class="rv-ptxt" style="color:#374151;font-size:.74rem;line-height:1.6;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-word">' + escHtml(rg) + '</div>' : '') +
     (imgs ? '<div class="pi-guide-imgs">' + imgs + '</div>' : '') +
     '</div>';
 }
@@ -3803,7 +3805,7 @@ function _partInfoGoAccount(){
   } catch (_) {}
 }
 function _partInfoRow(k, vHtml){
-  return '<div style="display:flex;gap:8px;margin:3px 0"><span style="color:#6a6156;flex:none;width:52px">' + escHtml(k) + '</span><span style="color:#374151;min-width:0">' + vHtml + '</span></div>';
+  return '<div style="display:flex;gap:8px;margin:3px 0"><span style="color:#6a6156;flex:none;width:52px">' + escHtml(k) + '</span><span class="rv-ptxt" style="color:#374151;min-width:0">' + vHtml + '</span></div>';
 }
 function _partInfoRenderBtns(done, chatUrl, productUrl){
   const box = document.getElementById('partInfoBtns'); if (!box) return;
@@ -3932,7 +3934,7 @@ function _partInfoOpenCancel(){
   ov.innerHTML = '<div style="width:100%;max-width:440px;background:#fff;border-radius:18px 18px 0 0;'
     + 'padding:18px 16px 20px;max-height:92vh;overflow:auto">'
     + '<div style="font-size:1rem;font-weight:700">' + escHtml(_pcCopy.title) + '</div>'
-    + '<div style="font-size:.76rem;color:#6B7280;margin:3px 0 13px">' + escHtml(_partInfoTitleText()) + '</div>'
+    + '<div class="rv-ptxt" style="font-size:.76rem;color:#6B7280;margin:3px 0 13px">' + escHtml(_partInfoTitleText()) + '</div>'
     + '<div style="font-size:.76rem;font-weight:700;margin-bottom:7px">취소 사유를 알려주세요</div>'
     + reasons
     + '<input id="pcEtc" maxlength="200" placeholder="직접 입력 (선택)" style="width:100%;border:1.5px solid #D1D5DB;'
@@ -4609,11 +4611,11 @@ function _subIdentityHint(name, phone, editIdx) {
   const selfSig = sig(prof.name || auth.name, prof.phone || auth.phone8);
   const box = (msg) => `<div id="inlineSubHint" style="background:#FEF2F2;border:1px solid #FCA5A5;border-radius:8px;padding:9px 11px;margin-bottom:10px;font-size:.72rem;color:#B91C1C;line-height:1.55">${msg}</div>`;
   if (selfSig && mine === selfSig) {
-    return box("⚠️ <strong>본인 정보와 같아요.</strong> 본인을 타계정으로 다시 등록하면 구매양식에서 명의 확인이 꼬일 수 있어요.<br>다른 배송지로 받으려면 <strong>구매양식 배송주소에 직접</strong> 적어 주세요.");
+    return box("⚠ <strong>본인 정보와 같아요.</strong> 본인을 타계정으로 다시 등록하면 구매양식에서 명의 확인이 꼬일 수 있어요.<br>다른 배송지로 받으려면 <strong>구매양식 배송주소에 직접</strong> 적어 주세요.");
   }
   const subs = (typeof _parseSubAccounts === "function" ? _parseSubAccounts(prof.subAccounts) : []) || [];
   if (subs.some((s, i) => i !== editIdx && sig(s && s.name, s && s.phone) === mine)) {
-    return box("⚠️ <strong>이미 같은 이름·번호의 타계정이 있어요.</strong> 같은 명의는 한 번만 등록해 주세요.");
+    return box("⚠ <strong>이미 같은 이름·번호의 타계정이 있어요.</strong> 같은 명의는 한 번만 등록해 주세요.");
   }
   return "";
 }
@@ -4675,7 +4677,7 @@ async function saveInlineSubAccount() {
 function _subSaveToast(res, okText, isEdit) {
   if (!(res && Number(res.foldedSkipped) > 0)) return okText;
   const why = res.message || '본계정과 같은 번호의 타계정은 본계정으로 합쳐져 있어 다시 저장하지 않았어요.';
-  return isEdit ? okText + ' · ' + why : 'ℹ️ ' + why;
+  return isEdit ? okText + ' · ' + why : 'ℹ ' + why;
 }
 async function confirmSaveInlineSubAccount() {
   const _box = document.getElementById("inlineSubConfirm");
@@ -5047,10 +5049,10 @@ async function loadReviewerNoticesHome() {
       return `<div style="background:#fff;border:1px solid #EEF0F5;border-radius:12px;padding:12px 14px;margin-bottom:8px;box-shadow:0 1px 4px rgba(17,24,40,.03)">
         <div style="display:flex;align-items:center;gap:6px;margin-bottom:${body?'6px':'0'}">
           ${n.pinned ? '<span style="font-size:.69rem;background:#FEF3C7;color:#92400E;font-weight:600;padding:1px 6px;border-radius:6px">📌 고정</span>' : ''}
-          <span style="font-weight:600;color:var(--t1);font-size:.9rem;flex:1;min-width:0">${title || '(제목 없음)'}</span>
+          <span class="rv-ptxt" style="font-weight:600;color:var(--t1);font-size:.9rem;flex:1;min-width:0">${title || '(제목 없음)'}</span>
           <span style="font-size:.69rem;color:#6a6156;flex-shrink:0">${d}</span>
         </div>
-        ${body ? `<div style="font-size:.82rem;color:var(--t2);line-height:1.55">${body}</div>` : ''}
+        ${body ? `<div class="rv-ptxt" style="font-size:.82rem;color:var(--t2);line-height:1.55">${body}</div>` : ''}
       </div>`;
     }).join("");
   } catch (e) {
@@ -5285,7 +5287,7 @@ function _renderRecruitPreview(json) {
             <div class="rc-card" data-ch="${_escAttrX(channel)}">
               <div class="rc-row">
                 <div class="rc-thumb">
-                  <span class="rc-thumb-emoji">${channel.indexOf("네이버")>=0?"📗":channel.indexOf("쿠팡")>=0?"📦":channel.indexOf("마켓")>=0?"🛒":channel.indexOf("스토어")>=0?"🟢":channel.indexOf("11")>=0?"🛍️":"📢"}</span>
+                  <span class="rc-thumb-emoji">${channel.indexOf("네이버")>=0?"📗":channel.indexOf("쿠팡")>=0?"📦":channel.indexOf("마켓")>=0?"🛒":channel.indexOf("스토어")>=0?"🟢":channel.indexOf("11")>=0?"🛍":"📢"}</span>
                   ${channel ? `<span class="rc-thumb-ch">${escHtml(channel)}</span>` : ""}
                 </div>
                 <div class="rc-body">
@@ -5397,7 +5399,7 @@ function closeOnboard(){ const o=document.getElementById('onboard'); if(o) o.cla
          ★ body 직속: 로그인 전 화면(viewLogin)·홈(viewHome) 어느 쪽에서 눌러도 보여야 한다 — viewHome 안에 두면 로그인 전엔 숨은 부모에 갇힌다. -->
     <div id="campEditLoginOvl" style="display:none;position:fixed;inset:0;z-index:100002;background:rgba(17,24,39,.5);align-items:center;justify-content:center;padding:20px">
       <div style="background:#fff;border-radius:16px;width:320px;max-width:94vw;padding:18px 18px 16px;box-shadow:0 20px 50px rgba(0,0,0,.3)">
-        <div style="font-weight:700;font-size:.95rem;margin-bottom:4px">✏️ 관리자로 공고 수정</div>
+        <div style="font-weight:700;font-size:.95rem;margin-bottom:4px">✏ 관리자로 공고 수정</div>
         <div style="font-size:.72rem;color:#6B7280;line-height:1.5;margin-bottom:12px"><b>인트라넷 아이디·비밀번호</b>로 로그인하세요. 인트라넷에서 관리자로 지정된 직원만 모집공고 카드를 고칠 수 있어요.</div>
         <input id="celId" placeholder="인트라넷 아이디" autocomplete="username"
                style="width:100%;font:inherit;font-size:.85rem;border:1px solid #E5E7EB;border-radius:9px;padding:9px 11px;margin-bottom:7px;outline:none">

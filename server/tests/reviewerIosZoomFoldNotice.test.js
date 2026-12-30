@@ -56,9 +56,9 @@ test('② 리뷰어 홈 타계정 저장 — foldedSkipped 면 서버 문구를 
   vm.runInContext(fnSrc(IX, '_subSaveToast') + '\nthis.f=_subSaveToast;', ctx);
   const why = '본계정과 같은 번호의 타계정은 본계정으로 합쳐져 있어 다시 저장하지 않았어요.';
   assert.strictEqual(ctx.f({ ok: true }, '✅ 타계정이 추가되었습니다', false), '✅ 타계정이 추가되었습니다', '평소엔 종전 문구 그대로');
-  assert.strictEqual(ctx.f({ ok: true, foldedSkipped: 1, message: why }, '✅ 타계정이 추가되었습니다', false), 'ℹ️ ' + why, '추가가 안 됐는데 「추가되었습니다」라고 하면 안 된다');
+  assert.strictEqual(ctx.f({ ok: true, foldedSkipped: 1, message: why }, '✅ 타계정이 추가되었습니다', false), 'ℹ ' + why, '추가가 안 됐는데 「추가되었습니다」라고 하면 안 된다');
   assert.strictEqual(ctx.f({ ok: true, foldedSkipped: 1, message: why }, '✅ 타계정이 수정되었습니다', true), '✅ 타계정이 수정되었습니다 · ' + why);
-  assert.strictEqual(ctx.f({ ok: true, foldedSkipped: 1 }, '✅ 타계정이 추가되었습니다', false), 'ℹ️ ' + why, '문구 없는 응답에도 같은 말');
+  assert.strictEqual(ctx.f({ ok: true, foldedSkipped: 1 }, '✅ 타계정이 추가되었습니다', false), 'ℹ ' + why, '문구 없는 응답에도 같은 말');
   assert.match(fnSrc(IX, 'confirmSaveInlineSubAccount'), /showToast\(_subSaveToast\(res, /, '저장 성공 안내가 이 함수를 거쳐야 한다');
 });
 

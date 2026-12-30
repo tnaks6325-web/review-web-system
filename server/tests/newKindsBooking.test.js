@@ -114,7 +114,7 @@ test('M1: 일반 공고의 만료 안내는 바탕과 같은 입력에서 같은
 });
 test('M1: 정적 HTML — 첫 문장·구매 카드에 이름표가 있고 종전 글자는 그대로', () => {
   assert.match(NOW, /<span id="expiredWhy">시간 안에 구매양식이 제출되지 않아 참여가 자동 취소되었어요\.<\/span>/);
-  assert.match(NOW, /id="expiredBoughtBox"[^>]*>\s*<div class="e">🛍️<\/div><div class="m">이미 구매하셨나요\?<\/div>/);
+  assert.match(NOW, /id="expiredBoughtBox"[^>]*>\s*<div class="e">🛍\uFE0F?<\/div><div class="m">이미 구매하셨나요\?<\/div>/);
 });
 
 /* ═════════ L6 결제금액 ═════════ */

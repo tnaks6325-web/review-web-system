@@ -8,7 +8,7 @@
      - 이 파일은 ① 직원 화면과 같이 쓰는 파일(campaign-cards.js 등)이 var(--rv-…, 원래값) 으로 읽는 변수
        ② 모양(둥글기 · 테두리 · 그림자 · 굵기) ③ 글꼴 한 벌만 정한다.
      - --rv-* 는 리뷰어 화면에서만 정의된다 → 직원 화면에서는 원래값(폴백)이 그대로 쓰인다.
-   ★ 6묶음(구조)·5묶음(아이콘·문구)의 규칙은 여기 없다.
+   ★ 6묶음(구조)의 규칙은 여기 없다. 아이콘 글꼴 선언과 사람이 쓴 글 칸(결정 547)은 css/reviewer-icons.css.
    ════════════════════════════════════════════════════════════════════ */
 
 /* ── 1. 변수 ── */
@@ -16,7 +16,11 @@ html:root{
   --rv-paper:#f4f1ea; --rv-fill:#ece7dc; --rv-ink:#1f1b16; --rv-link:#1f4fa3; --rv-faint:#6a6156; --rv-line:rgba(31,27,22,.2);
   --rv-paper-rgb:244,241,234; --rv-fill-rgb:236,231,220; --rv-ink-rgb:31,27,22; --rv-link-rgb:31,79,163;
   --u-line:rgba(31,27,22,.12); --u-line2:rgba(31,27,22,.2); --u-fill:#ece7dc;
-  --rv-sans:'Pretendard Variable','Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;
+  /* 글꼴 — 결정 547: 맨 앞의 'RwIcons'(직원 화면과 같은 아이콘 글꼴 · css/reviewer-icons.css 가 선언)가 그림 이모지를 단색 아이콘으로 그린다.
+     사람이 쓴 글이 들어가는 칸은 아이콘 글꼴이 없는 --rv-sans-text 를 쓴다(칸 목록 = css/reviewer-icons.css). 그 파일이 안 읽히면 이모지가 종전대로 보인다 */
+  --rv-sans-text:'Pretendard Variable','Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;
+  --rv-sans-ui:'RwIcons',var(--rv-sans-text);
+  --rv-sans:var(--rv-sans-ui);
 }
 /* ── 2. 글꼴 한 벌 · 기본 ── */
 html:root body,

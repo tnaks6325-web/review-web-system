@@ -267,6 +267,8 @@
   </style>
 <link rel="stylesheet" href="css/campaign-pair.css?v=20261229-pair"/>
 <!-- 결정 541: 리뷰어 화면 공통 틀 — 맨 뒤에 읽는다 -->
+<link rel="preload" href="fonts/rw-icons.v2.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/reviewer-icons.css?v=20261229-icons"/>
 <link rel="stylesheet" href="css/reviewer-frame.css?v=20261228-base"/>
 </head>
 <body>
@@ -414,7 +416,7 @@
 
   <!-- 📝 127 블로그 승인제: 반려 -->
   <div id="vBlogRejected" class="statebig" style="display:none">
-    <div class="e">↩️</div><h2>신청이 반려되었어요</h2>
+    <div class="e">↩</div><h2>신청이 반려되었어요</h2>
     <p id="brReasonHead">아래 사유를 확인하고 다시 신청할 수 있어요.</p>
     <div class="sec">
       <div class="cardbx" style="border-color:#F59E0B">
@@ -441,7 +443,7 @@
 
   <!-- 📅 결정 509 블로그 승인: 직원이 승인을 취소 -->
   <div id="vBlogCancelled" class="statebig" style="display:none">
-    <div class="e">↩️</div><h2>승인이 취소되었어요</h2>
+    <div class="e">↩</div><h2>승인이 취소되었어요</h2>
     <p>아래 사유를 확인해 주세요.<br/>블로그 주소를 확인한 뒤 다시 신청할 수 있어요.</p>
     <div class="sec">
       <div class="cardbx" style="border-color:#F59E0B">
@@ -461,7 +463,7 @@
     <div class="sec">
       <button class="btn" id="expiredRejoinBtn" onclick="rejoinAfterExpired()">다시 참여하기</button>
       <!-- ★ 결정 400(사용자 확정 2026-11-23 「가」): 서버 만료 안내(work-detail expired)와 같은 두 문장. 다시 참여할 수 없는 상태면 _renderExpiredGuide 가 바꾼다 -->
-      <div class="cardbx lockcard" id="expiredBoughtBox"><div class="e">🛍️</div><div class="m">이미 구매하셨나요?</div>
+      <div class="cardbx lockcard" id="expiredBoughtBox"><div class="e">🛍</div><div class="m">이미 구매하셨나요?</div>
         <div class="s" id="expiredBoughtText">[다시 참여하기]로 새 구매양식을 열어 제출하세요. 자리가 없으면 운영자에게 문의해주세요.</div>
       </div>
       <button class="btn ghost" onclick="location.href='/'">홈으로</button>
@@ -470,7 +472,7 @@
 
   <!-- 제출 완료 -->
   <div id="vDone" class="statebig" style="display:none">
-    <div class="e">✅</div><h2>참여 확정!</h2>
+    <div class="e">✅</div><h2>참여 확정</h2>
     <p>구매양식이 제출되었어요.<br/>진행 상황은 리뷰어 홈의 참여현황에서 확인할 수 있어요.</p>
     <div class="sec">
       <button class="btn" onclick="location.href='/'">내 참여현황 보기</button>
@@ -1147,7 +1149,7 @@ function _renderGateBlocked(j){
       sec.insertBefore(box, $('preCard').nextSibling);
     }
     box.style.display = '';
-    box.innerHTML = '<div class="wd-tt" style="color:#B45309">⚠️ 공고 참여가 불가합니다</div>'
+    box.innerHTML = '<div class="wd-tt" style="color:#B45309">⚠ 공고 참여가 불가합니다</div>'
       + '<div style="font-size:.8rem;color:#6b7280;line-height:1.6;margin-top:4px">'
       + String(j.error || '이전 리뷰 미작성 또는 리뷰 기한 경과로 인해 공고 참여가 불가합니다')
           .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
@@ -4354,10 +4356,10 @@ function renderDoneBatch(results){
   const nm = r => _escAttr(r.name || ('***' + String(r.phone8||'').slice(-4)));
   const lines = results.map(r =>
       '<div style="text-align:left;padding:5px 0;border-bottom:1px solid #F1F5F9">'
-      + (r.ok ? '✅ ' : '⚠️ ') + '<b>' + nm(r) + '</b> — '
+      + (r.ok ? '✅ ' : '⚠ ') + '<b>' + nm(r) + '</b> — '
       + (r.ok ? (r.hold === 'confirmed' ? '참여 확정' : '접수됨(운영자 확인 중)')
               : '제출 실패: ' + _escAttr(r.error || '알 수 없는 오류')) + '</div>').join('');
-  $('vDone').querySelector('.e').textContent = fail.length ? '📨' : '🎉';
+  $('vDone').querySelector('.e').textContent = fail.length ? '📨' : '✅';
   $('vDone').querySelector('h2').textContent = fail.length ? '일부만 제출됐어요' : '제출이 완료됐어요';
   $('vDone').querySelector('p').innerHTML =
       '<b>' + ok.length + '건</b>이 제출됐어요.'
@@ -4671,7 +4673,7 @@ function _setLoadingView(text){
 }
 function _campLoadFail(e){
   const h = getHold(), keep = !!(h && Date.parse(h.expiresAt || '') > Date.now());
-  $('vLoading').innerHTML = '<div class="e">😥</div><h2>공고를 불러오지 못했어요</h2><p>' + _escAttr(_campErrText(e, '잠시 후 다시 시도해 주세요.')) + '</p>'
+  $('vLoading').innerHTML = '<div class="e">⚠</div><h2>공고를 불러오지 못했어요</h2><p>' + _escAttr(_campErrText(e, '잠시 후 다시 시도해 주세요.')) + '</p>'
     + (keep ? '<p><b>이미 참여한 자리는 그대로 유지돼요.</b></p>' : '')
     + '<div class="sec"><button class="btn" id="loadRetryBtn" onclick="retryCampLoad()">다시 불러오기</button></div>';
   show('vLoading');
