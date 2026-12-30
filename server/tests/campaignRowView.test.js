@@ -24,18 +24,21 @@ ok('cards: 행 보기는 CSS 규칙으로만 구현(.rc-view-row 스코프)', /\
 
 // ── 시안 C 티켓형 레이아웃 ──
 ok('행: 1열 그리드(minmax(0,1fr) — 긴 제목이 열을 밀지 않게)', /\.rc-view-row \.pcards-grid\{grid-template-columns:minmax\(0,1fr\)/.test(cards));
-ok('행: 카드가 가로 배치', /\.rc-view-row \.pcard\{flex-direction:row/.test(cards));
-ok('행: 썸네일 좌측 고정폭 92px', /\.rc-view-row \.pcard \.pthumb\{[^}]*flex:0 0 92px/.test(cards));
-ok('행: 썸네일 position:static — 내부 절대배치(배지·리본)가 .pcard 기준이 되게',
+ok('행: 카드가 가로 배치 — 격자 2열(92px 썸네일 + 나머지) · 2줄(표시 칸 최소 26px + 본문)',
+  /\.rc-view-row \.pcard\{display:grid;grid-template-columns:92px minmax\(0,1fr\);grid-template-rows:minmax\(26px,auto\) 1fr;/.test(cards));
+ok('행: 썸네일 좌측 고정폭 92px — 두 줄을 다 차지',
+  /\.rc-view-row \.pcard \.pthumb\{[^}]*width:92px;grid-area:1\/1\/3\/2[;}]/.test(cards));
+ok('행: 썸네일 position:static — 내부 절대배치(덮개·수정 칩·띠)가 .pcard 기준이 되게',
   /\.rc-view-row \.pcard \.pthumb\{position:static/.test(cards));
 ok('행: 카운트다운 오버레이는 썸네일 폭에만(시안 C = 썸네일 위 카운트다운)',
   /\.rc-view-row \.pcard \.pt-ovl\{right:auto;width:92px/.test(cards));
-ok('행: 채널·배송·별표 배지는 우측 상단', /\.rc-view-row \.pcard \.pt-badges\{top:7px;right:8px/.test(cards));
-ok('행: [인기!]·상태 리본은 본문 시작점(썸네일 오른쪽)', /\.rc-view-row \.pcard \.pt-topleft\{[^}]*left:102px/.test(cards));
+ok('행: 표시(묶음·배지·왼쪽 표시)는 떠 있지 않고 오른쪽 열 첫 줄에 흐름으로 놓인다(제목 위 칸)',
+  /\.rc-view-row \.pcard>:is\(\.pt-top,\.pt-topleft,\.pt-badges\)\{position:static;grid-area:1\/2;/.test(cards));
+ok('행: 본문은 오른쪽 열 둘째 줄', /\.rc-view-row \.pcard \.pbody\{[^}]*grid-area:2\/2[;}]/.test(cards));
 ok('행: 게이지는 한 줄 압축(라벨 숨김 + 막대 flex)',
   /\.rc-view-row \.pcard \.pgauge\{flex-direction:row/.test(cards) && /\.rc-view-row \.pcard \.pg-lb\{display:none\}/.test(cards));
 
-// ── 오버플로 방어(실측으로 잡은 버그: flex 자식 min-width:auto) ──
+// ── 오버플로 방어(실측으로 잡은 버그: flex·grid 자식 min-width:auto) ──
 ok('행: 본문 min-width:0 — 긴 제목이 행을 가로로 밀어내지 않음(말줄임 동작 보장)',
   /\.rc-view-row \.pcard \.pbody\{[^}]*min-width:0/.test(cards));
 ok('행: 제목 1줄 말줄임 + overflow:hidden', /\.rc-view-row \.pcard \.ptitle\{-webkit-line-clamp:1[^}]*overflow:hidden/.test(cards));
