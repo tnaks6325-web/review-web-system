@@ -109,8 +109,8 @@ t('⑤ 사람이 쓴 글 칸 — html:root 로 시작 · 칸에서는 --rv-sans 
     assert.ok(sel.includes(need), '사람이 쓴 글 칸에서 빠짐: ' + need);
   }
   const idx = read('index.html');
-  assert.ok(/<span class="rv-ptxt"[^>]*>\$\{title \|\| '\(제목 없음\)'\}<\/span>/.test(idx), '홈 공지 제목 칸(rv-ptxt)');
-  assert.ok(/<div class="rv-ptxt"[^>]*>\$\{body\}<\/div>/.test(idx), '홈 공지 본문 칸(rv-ptxt)');
+  assert.ok(/<span class="rv-ptxt(?: [\w-]+)*"[^>]*>\$\{title \|\| '\(제목 없음\)'\}<\/span>/.test(idx), '홈 공지 제목 칸(rv-ptxt)');   /* 결정 553 — 같은 칸에 띠용 이름표(rv-ntitle)가 더 붙는다(검사 의미 불변) */
+  assert.ok(/<div class="rv-ptxt(?: [\w-]+)*"[^>]*>\$\{body\}<\/div>/.test(idx), '홈 공지 본문 칸(rv-ptxt)');
   assert.ok(/<div class="rv-ptxt"[^>]*>' \+ escHtml\(rg\) \+ '<\/div>/.test(idx), '참여상품 정보 창의 리뷰 가이드 글(rv-ptxt)');
   assert.ok(/<div class="rv-ptxt"[^>]*>└ 사유: ' \+ escHtml\(r\.admin_note\)/.test(idx), '교체 요청의 직원 사유(rv-ptxt)');
   assert.ok(/<span class="rv-ptxt">' \+ escHtml\(_partInfoLabel\(it\)\) \+ '<\/span>'/.test(idx), '참여상품 정보 창의 상품 이름(rv-ptxt)');

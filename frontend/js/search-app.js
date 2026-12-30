@@ -3723,7 +3723,7 @@ function _buildInfoFallback(item) {
   push("진행일", item.startDate || "");
   rows.push(
     `<div class="ig-row" style="border:none">` +
-    `<div class="ig-value" style="color:var(--t3);font-size:.78rem;line-height:1.55">` +
+    `<div class="ig-value" style="display:block;color:var(--t3);font-size:.78rem;line-height:1.55">` +   /* 결정 553 — 값 칸은 가로 나열(flex)이라 굵은 글자가 따로 한 줄로 떨어졌다 → 안내 글은 보통 문단으로. ★ <span> 으로 감싸지 않는다(사람이 쓴 글 칸 .ig-value>span 에 걸려 경고 아이콘이 색 그림이 된다 · 결정 547) */
     `⚠ 주문 상세 정보를 불러오지 못했습니다. <b>이미지 제출은 정상 진행</b>됩니다.<br>` +
     `정보가 계속 비어 보이면 새로고침하거나 담당자에게 문의해 주세요.` +
     `</div></div>`

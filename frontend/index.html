@@ -5028,6 +5028,53 @@ function csInboxGeneral() {
 window.loadCsInbox = loadCsInbox;
 
 /* ═══ 소식·공지 (홈 상단) ═══ */
+/* 결정 553 — 손가락 기기에서 공지가 2건 이상이면 옆으로 넘기는 띠(rv-nstrip), 긴 글은 3줄까지만 보이고 [더보기]로 편다(모양은 css/reviewer-frame.css 「구조」).
+   ★ [더보기]는 글이 실제로 잘렸을 때만 보인다 — 홈이 가려진 채(다른 탭) 그려지면 잴 수 없으므로, 칸 크기가 생기거나 바뀔 때 다시 잰다(ResizeObserver).
+   ★ 어떤 단계가 실패해도 글은 전부 보인다(fail-open): 접는 표시(rv-nfold)는 이 함수가 붙일 때만 생긴다. */
+let _rvNoticeRO = null;
+function _rvNoticeFit(wrap) {
+  try {
+    wrap.querySelectorAll('.rv-ncard').forEach(card => {
+      const btn = card.querySelector('.rv-nmore'); if (!btn) return;
+      if (card.classList.contains('rv-nopen')) { btn.hidden = false; return; }   // 펼친 카드는 [접기]가 남는다
+      card.classList.add('rv-nfold');
+      const cut = [card.querySelector('.rv-nbody'), card.querySelector('.rv-ntitle')].some(el => el && el.scrollHeight > el.clientHeight + 1);
+      btn.hidden = !cut;
+      if (!cut) card.classList.remove('rv-nfold');   // 안 잘리는 글은 접는 표시도 없다(말줄임표가 생길 일이 없게)
+    });
+  } catch (_) { try { wrap.querySelectorAll('.rv-nfold').forEach(c => c.classList.remove('rv-nfold')); } catch (__) {} }
+}
+function _rvNoticeStrip(wrap, n) {
+  try {
+    if (!wrap || !wrap.classList) return;
+    /* ★ 띠는 손가락으로 쓰는 기기에서만 — 마우스만 있는 PC 는 옆으로 밀 방법이 없어(세로 휠뿐) 둘째 공지부터 읽을 길이 막힌다. 알 수 없으면 세로 목록(안전한 쪽) */
+    let touch = false;
+    try { touch = !!(window.matchMedia && window.matchMedia('(hover:none),(pointer:coarse)').matches); } catch (_) {}
+    wrap.classList.toggle('rv-nstrip', n > 1 && touch);
+    wrap.classList.remove('rv-nany-open');
+    if (!n) return;
+    _rvNoticeFit(wrap);
+    if (!_rvNoticeRO && typeof ResizeObserver === 'function') { _rvNoticeRO = new ResizeObserver(() => _rvNoticeFit(wrap)); _rvNoticeRO.observe(wrap); }
+  } catch (_) {}
+}
+function _rvNoticeMore(btn) {
+  try {
+    const card = btn.closest('.rv-ncard'); if (!card) return;
+    const open = !card.classList.contains('rv-nopen');
+    card.classList.toggle('rv-nopen', open);
+    card.classList.toggle('rv-nfold', !open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.textContent = open ? '접기' : '더보기';
+    const wrap = card.parentNode;
+    if (wrap && wrap.classList) wrap.classList.toggle('rv-nany-open', !!wrap.querySelector('.rv-nopen'));   // 띠 안에서 하나를 펴면 나머지 카드는 제 높이 그대로
+    /* 띠에서 편 카드는 화면 안으로 데려온다(반쯤 넘긴 채 누르면 편 글의 오른쪽이 화면 밖에 남는다) — 옆으로만 움직인다 */
+    if (open && wrap && wrap.classList && wrap.classList.contains('rv-nstrip') && card.getBoundingClientRect) {
+      const pad = parseFloat(getComputedStyle(wrap).paddingLeft) || 0;
+      wrap.scrollLeft += card.getBoundingClientRect().left - wrap.getBoundingClientRect().left - pad;
+    }
+  } catch (_) {}
+}
+window._rvNoticeMore = _rvNoticeMore;
 async function loadReviewerNoticesHome() {
   const wrap = document.getElementById("reviewerNoticeList");
   if (!wrap) return;
@@ -5038,6 +5085,7 @@ async function loadReviewerNoticesHome() {
     const json = await _rhFetchJson(API_BASE_URL + "/api/reviewer/notices" + (bust ? "?_r=" + bust : ""), 20000);
     if (!_rhSlowLatest('notice', slowT)) return;   // 결정 534
     const list = (json.notices || []);
+    if (typeof _rvNoticeStrip === 'function') _rvNoticeStrip(wrap, 0);   // 결정 553 — 도우미가 없어도 소식은 종전대로 그려진다(fail-open)
     if (!list.length) {
       wrap.innerHTML = '<div class="empty-state" style="padding:12px;color:var(--t3)">새로운 소식이 없습니다</div>';
       return;
@@ -5046,17 +5094,20 @@ async function loadReviewerNoticesHome() {
       const d = n.createdAt ? _fmtReviewDate(n.createdAt) : "";
       const title = escHtml(n.title || "");
       const body = escHtml(n.body || "").replace(/\n/g, "<br>");
-      return `<div style="background:#fff;border:1px solid #EEF0F5;border-radius:12px;padding:12px 14px;margin-bottom:8px;box-shadow:0 1px 4px rgba(17,24,40,.03)">
-        <div style="display:flex;align-items:center;gap:6px;margin-bottom:${body?'6px':'0'}">
+      return `<div class="rv-ncard" style="background:#fff;border:1px solid #EEF0F5;border-radius:12px;padding:12px 14px;margin-bottom:8px;box-shadow:0 1px 4px rgba(17,24,40,.03)">
+        <div class="rv-nhead" style="display:flex;align-items:center;gap:6px;margin-bottom:${body?'6px':'0'}">
           ${n.pinned ? '<span style="font-size:.69rem;background:#FEF3C7;color:#92400E;font-weight:600;padding:1px 6px;border-radius:6px">📌 고정</span>' : ''}
-          <span class="rv-ptxt" style="font-weight:600;color:var(--t1);font-size:.9rem;flex:1;min-width:0">${title || '(제목 없음)'}</span>
+          <span class="rv-ptxt rv-ntitle" style="font-weight:600;color:var(--t1);font-size:.9rem;flex:1;min-width:0">${title || '(제목 없음)'}</span>
           <span style="font-size:.69rem;color:#6a6156;flex-shrink:0">${d}</span>
         </div>
-        ${body ? `<div class="rv-ptxt" style="font-size:.82rem;color:var(--t2);line-height:1.55">${body}</div>` : ''}
+        ${body ? `<div class="rv-ptxt rv-nbody" style="font-size:.82rem;color:var(--t2);line-height:1.55">${body}</div>` : ''}
+        <button type="button" class="rv-nmore" hidden aria-expanded="false" onclick="_rvNoticeMore(this)">더보기</button>
       </div>`;
     }).join("");
+    if (typeof _rvNoticeStrip === 'function') _rvNoticeStrip(wrap, list.length);
   } catch (e) {
     if (!_rhSlowLatest('notice', slowT)) return;   // 결정 534
+    if (typeof _rvNoticeStrip === 'function') _rvNoticeStrip(wrap, 0);   // 결정 553 — 도우미가 없어도 소식은 종전대로 그려진다(fail-open)
     wrap.innerHTML = '<div class="empty-state" style="padding:12px;color:var(--t3)">소식을 불러오지 못했습니다<br><span style="font-size:.72rem;color:var(--t4)">'
       + escHtml(_rhErrMsg(e, '잠시 후 다시 시도해 주세요.')) + '</span><br><button type="button" class="cs-go" onclick="this.disabled=true;this.textContent=\'불러오는 중...\';loadReviewerNoticesHome()">다시 불러오기</button></div>';
   } finally { _rhSlowStop('notice', slowT); }
