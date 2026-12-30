@@ -298,7 +298,7 @@
     const v = el('vDone'), sec = v.querySelector('.sec');
     if (pending || PREVIEW) return;
     if (isP()) {
-      v.querySelector('h2').textContent = '두 상품 모두 참여 확정!';
+      v.querySelector('h2').textContent = '두 상품 모두 참여 확정';
       v.querySelector('p').innerHTML = esc(short(V.normal.name)) + ', ' + esc(short(V.popular.name)) + ' 구매양식이 모두 제출되었어요.<br/>진행 상황은 리뷰어 홈의 참여현황에서 확인할 수 있어요.';
       memoSet(V.normal.campaignId, null);
       return;

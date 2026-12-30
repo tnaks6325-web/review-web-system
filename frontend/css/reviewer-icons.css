@@ -1,0 +1,42 @@
+/* ════════════════════════════════════════════════════════════════════
+   리뷰어 화면 아이콘 글꼴 — 결정 547 (전역 다듬기 5묶음 · 아이콘과 문구)
+   홈·공고·구매양식·리뷰 제출·공유 목록·보고서가 공통 틀(css/reviewer-frame.css) 바로 앞에 읽는다. 직원 화면은 읽지 않는다.
+
+   그림 이모지를 단색 아이콘으로 그리는 글꼴 'RwIcons' 는 직원 화면과 같은 파일이다(결정 536 · 537 — fonts/rw-icons.v2.woff2).
+   공통 틀이 --rv-sans 맨 앞에 'RwIcons' 를 넣어 화면 전체에 건다(틀의 「글꼴 한 벌」 규칙이 모든 요소에 var(--rv-sans) 를 건다).
+   화면 코드의 이모지 글자는 그대로다 — 보이는 모양만 바뀐다. 이 파일이 안 읽히면 이모지가 종전대로 보인다.
+
+   이 파일이 하는 일 두 가지:
+   ① 글꼴 선언(@font-face) — unicode-range = 글꼴에 든 글자 ∩ 리뷰어 화면이 싣는 파일이 실제로 쓰는 글자(가드 reviewerIcons547 이 다시 세어 맞춘다).
+      넓히지 말 것 — 범위에 든 이모지는 사람이 이름·제목에 넣은 것도 아이콘 모양으로 보인다. 표정·손·하트·담당자 표시(🥟🥭)는 글꼴에 없다.
+   ② 아이콘 글꼴을 **쓰지 않을 칸** — 사람이 직접 쓴 글이 들어가는 자리. 거기서는 --rv-sans 를 아이콘 글꼴 없는 값(--rv-sans-text)으로 바꿔 건다.
+      ★ 새 화면에 사람이 쓴 글 칸(대화·메모·사유·공지 본문·직원이 쓴 공고 글)을 만들면 여기에 더한다.
+   ★ 규칙은 모두 html:root 로 시작한다(공통 틀과 같은 규율). 판을 올리면(rw-icons.vN) 다섯 화면의 preload 줄과 아래 두 줄을 같이 바꾼다.
+   ════════════════════════════════════════════════════════════════════ */
+
+@font-face{font-family:'RwIcons';src:url('../fonts/rw-icons.v2.woff2') format('woff2');font-display:block;font-weight:100 900;font-style:normal;
+  unicode-range:U+2139,U+231B,U+23F1,U+23F3,U+23F8,U+2699,U+26A0,U+26A1,U+26D4,U+2705,U+270D,U+270F,U+274C,U+2B50,U+1F3A7,U+1F3C6,U+1F441,U+1F464,U+1F465,U+1F4A1,U+1F4AC,U+1F4B0,U+1F4B3,U+1F4C1,U+1F4C5,U+1F4CB,U+1F4CC,U+1F4CD,U+1F4D7,U+1F4DD,U+1F4E1,U+1F4E2,U+1F4E4,U+1F4E6,U+1F4E8,U+1F4EE,U+1F4F6,U+1F4F7,U+1F4F8,U+1F504,U+1F50D,U+1F511,U+1F512,U+1F517,U+1F525,U+1F551,U+1F5BC,U+1F5C2,U+1F69A,U+1F6A9,U+1F6AB,U+1F6CD,U+1F6D2,U+1F7E2,U+1F9E9,U+1F9EA,U+1F9ED,U+1F9F9,U+1F9FE}
+@font-face{font-family:'RwIcons';src:url('../fonts/rw-icons.v2.woff2') format('woff2');font-display:block;font-weight:100 900;font-style:italic;
+  unicode-range:U+2139,U+231B,U+23F1,U+23F3,U+23F8,U+2699,U+26A0,U+26A1,U+26D4,U+2705,U+270D,U+270F,U+274C,U+2B50,U+1F3A7,U+1F3C6,U+1F441,U+1F464,U+1F465,U+1F4A1,U+1F4AC,U+1F4B0,U+1F4B3,U+1F4C1,U+1F4C5,U+1F4CB,U+1F4CC,U+1F4CD,U+1F4D7,U+1F4DD,U+1F4E1,U+1F4E2,U+1F4E4,U+1F4E6,U+1F4E8,U+1F4EE,U+1F4F6,U+1F4F7,U+1F4F8,U+1F504,U+1F50D,U+1F511,U+1F512,U+1F517,U+1F525,U+1F551,U+1F5BC,U+1F5C2,U+1F69A,U+1F6A9,U+1F6AB,U+1F6CD,U+1F6D2,U+1F7E2,U+1F9E9,U+1F9EA,U+1F9ED,U+1F9F9,U+1F9FE}
+
+/* ── 1. 입력칸 — 사람이 치는 글자. 비었을 때 보이는 안내 글(placeholder)은 화면이 쓴 글이라 아이콘으로 ── */
+html:root :is(input,textarea,select,[contenteditable]:not([contenteditable="false"])){--rv-sans:var(--rv-sans-text)}
+html:root :is(input,textarea)::placeholder{font-family:var(--rv-sans-ui)}
+
+/* ── 2. 사람이 쓴 글이 그려지는 칸 — 리뷰어·직원이 넣은 이모지가 쓴 그대로 보인다 ──
+   칸에 이름(class·id)이 없던 자리는 화면 코드에 class="rv-ptxt"(사람이 쓴 글)를 붙였다: 홈 공지의 제목·본문, 참여상품 정보 창(상품 이름 · 명의 · 상품·옵션 값 · 리뷰 가이드 글),
+   주문 취소 창의 상품 이름, 교체 요청의 직원 사유 · 상품 이름, 1:1 문의 창 머리의 상품 이름, 리뷰 제출 조회 결과의 작업 이름 */
+html:root :is(
+  .rv-ptxt,
+  #rcsThread,.cs-room .cs-nm,.cs-room .cs-msg,                       /* 1:1 문의 — 대화, 방 목록의 이름·마지막 말 */
+  #noticeBannerText,                                                 /* 리뷰 제출 화면 위 공지 띠 */
+  .ptitle,.rc-title,.rc-card-title,.rc-notes,.rc-notes-text,#hdTitle,/* 공고 제목 · 직원이 쓴 메모 */
+  .cwd-body,.cwd-p-name,.cwd-fold-preview,                           /* 공고 화면 작업내용 — 상품 이름·유입/리뷰 가이드·특이사항·필수 배송메세지 */
+  #qnaText,.bk-place,.bk-addr,#orderFormProviderInfo,                /* 오늘 남길 문의 글 · 매장 이름·주소 · 구매양식의 업체 안내 */
+  .c-name,.result-group-name,.result-product-label,.result-name,.rpc-rowname,#orwTaskName,#reEditLabel,   /* 리뷰내역·구매캡처·교체요청의 상품(작업) 이름 */
+  .optrow .nm,.myopt .nm,                                            /* 옵션 이름 · 명의 이름 */
+  #bcReason,#brReason,#blacklistBannerReason,                        /* 직원이 쓴 취소·반려·제한 사유 */
+  #orderFormProductName,#orderFormSubtitle,.result-multiname-notice b,/* 구매양식 위쪽의 상품·작업 이름 · 같은 번호로 조회된 이름들 */
+  .hdr #title,.cell .cap,.grp-h,                                     /* 리뷰 보고 링크 — 보고 제목 · 리뷰어 이름 */
+  .pf-v,.pf-who,.c-who,.rpc-rowwho,.acct-tab .nm,#loginStateName,#ofReviewerName,.ig-value>span,.aif-val,#inlineSelfName,#inlineSelfIncomeName,#ifnOwnerName   /* 리뷰어 이름 · 주소 · 계좌 */
+){--rv-sans:var(--rv-sans-text)}
