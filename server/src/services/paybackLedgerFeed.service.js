@@ -300,7 +300,10 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
       schedules: camp ? camp.schedules : [], joinDate: YMD.test(r.start_date || '') ? r.start_date : null,
       fallback: campFee != null ? campFee : (tabFee != null ? tabFee : 0),
     }).fee;
-    return { r, tabs, primary, k, tab, bank, kind, noProduct,
+    /* ★ closed 는 **탭이 정확히 하나이고 그 탭이 마감일 때만** 참이다. 인트라넷은 한 탭의 나간 돈(review_payback_lines)으로 상계하므로,
+         탭이 여러 개인 오더는 다른 탭의 나간 돈을 몰라 잘못 상계한다 → 자동 상계 대상이 되지 않게 closed:false + tab_count 를 보낸다. */
+    const closed = tabs.length === 1 && closedSet.has(k);
+    return { r, tabs, primary, k, tab, bank, kind, noProduct, closed,
       plan: planWork({ payAmount: r.pay_amount, recruitCount: r.recruit_count, feeUnit, noProduct }) };
   });
 
@@ -354,7 +357,7 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
     logger.warn(`[payback-ledger] 모집 상태·채워진 줄 계산 실패(세 키 null): ${e.message}`);
   }
 
-  return plans.map(({ r, tabs, primary, tab, plan, bank }) => {
+  return plans.map(({ r, tabs, primary, tab, plan, bank, closed }) => {
     const perRow = plan.recruit_count > 0 ? Math.round(plan.planned_product / plan.recruit_count) : 0;
     let openCount = null, openAmount = null;
     if (!r.deleted) {
@@ -367,9 +370,6 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
         openAmount += _num(o.pend_amt) + sub * (perRow + plan.review_fee_unit);
       }
     }
-    /* ★ closed 는 **탭이 정확히 하나이고 그 탭이 마감일 때만** 참이다. 인트라넷은 한 탭의 나간 돈(review_payback_lines)으로 상계하므로,
-         탭이 여러 개인 오더는 다른 탭의 나간 돈을 몰라 잘못 상계한다 → 자동 상계 대상이 되지 않게 closed:false + tab_count 를 보낸다. */
-    const closed = tabs.length === 1 && closedSet.has(_key(tabs[0].sheet_id, tabs[0].tab_name));
     const hit = tabs.map(t => linkOf.get(_key(t.sheet_id, t.tab_name))).find(Boolean);
     const contractOf = hit || r;
     return {
@@ -397,7 +397,7 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
   });
 }
 
-/** 채워진 줄 하나의 상품값 — 작업보드 표시값(명시적 0 은 0) → 연결 주문 금액 → 계획 평균. 평균도 모르면 null. */
+/** 채워진 줄 하나의 상품값 — 작업보드 표시값(명시적 0 은 0) → 연결 주문 금액 → 계획 평균. */
 function _filledRowPrice(shown, orderPrice, average) {
   if (shown && shown.amount > 0) return shown.amount;
   if (shown && rowAmountIsExplicitZero(shown.rowJson)) return 0;
@@ -409,8 +409,11 @@ function _filledRowPrice(shown, orderPrice, average) {
  *  · recruit_state: 그 탭의 공고 전부를 본다 — 보관 안 된 모집중이 하나라도 있으면 open · 전부 보관이면 ended ·
  *    나머지(보관 안 된 draft·closed)는 hidden(게시 스위치를 잠깐 끈 것 — 끝났다고 하지 않는다) · 공고 없음 null.
  *  · filled_count: 살아 있는 줄 중 「채워진 줄」(rowNumbering.filledSql). 줄이 하나도 없으면 null.
- *  · filled_product: ended 만. 제품비를 안 보내는 작업 0 · 예약리뷰 null(줄마다 규칙이 다르다).
- * 작업 수와 상관없이 조회는 상태 1번 + 끝난 작업의 줄 1번 + 작업보드 표시값 1번. */
+ *  · filled_product: **끝남(ended) · 마감 아님(closed=false) · 덜 참(filled_count < recruit_count)** 일 때만, 그 밖은 null.
+ *    인트라넷이 이 조건에서만 이 값을 쓴다. 끝난 작업 전부의 줄(10,937줄)을 읽으면 피드가 약 2초 → 9~11초가 된다
+ *    (운영 실측 2026-12-30 · 작업보드 표시값 조회만 6.8~7.3초 · 인트라넷은 [보냄] 때마다 20초 한도로 부른다) — **대상을 넓히지 말 것.**
+ *    조건 안에서: 제품비를 안 보내는 작업 0 · 예약리뷰 null(줄마다 규칙이 다르다).
+ * 작업 수와 상관없이 조회는 상태 1번 + 대상이 있을 때만 줄 1번 + 작업보드 표시값 1번. */
 async function recruitFacts(db, plans) {
   const out = new Map();
   const targets = plans.filter(p => !p.r.deleted && p.tabs.length === 1);
@@ -441,9 +444,12 @@ async function recruitFacts(db, plans) {
     [tabs.map(t => t.sheet_id), tabs.map(t => t.tab_name)]);
   const stateOf = new Map(stateRows.map(s => [_key(s.sheet_id, s.tab_name), s]));
 
-  // 줄 금액은 끝난 작업 중 상품값을 우리가 보내는 것만 읽는다
-  const priced = targets.filter(p => stateOf.get(p.k).recruit_state === 'ended' && stateOf.get(p.k).filled != null
-    && !p.noProduct && p.kind !== 'booking');
+  // 상품값 대상 = 끝남 · 마감 아님 · 덜 참. 줄 금액은 그중 상품값을 우리가 보내는 것만 읽는다
+  const short = p => {
+    const s = stateOf.get(p.k);
+    return s.recruit_state === 'ended' && !p.closed && s.filled != null && s.filled < p.plan.recruit_count;
+  };
+  const priced = targets.filter(p => short(p) && !p.noProduct && p.kind !== 'booking');
   const rowsOf = new Map();
   let shownMap = new Map();
   if (priced.length) {
@@ -467,12 +473,12 @@ async function recruitFacts(db, plans) {
     const s = stateOf.get(p.k);
     const filled = s.filled == null ? null : _num(s.filled);
     let product = null;
-    if (s.recruit_state === 'ended' && filled !== null) {
+    if (short(p)) {
       if (p.noProduct) product = 0;
       else if (p.kind !== 'booking') {
-        const average = p.plan.recruit_count > 0 ? Math.round(p.plan.planned_product / p.plan.recruit_count) : null;
-        const prices = (rowsOf.get(p.k) || []).map(row => _filledRowPrice(shownMap.get(workboardAmountKey(row)), row.orderPrice, average));
-        if (!prices.includes(null)) product = prices.reduce((sum, v) => sum + v, 0);
+        const average = Math.round(p.plan.planned_product / p.plan.recruit_count);   // 덜 참 = 모집 1명 이상
+        product = (rowsOf.get(p.k) || []).reduce(
+          (sum, row) => sum + _filledRowPrice(shownMap.get(workboardAmountKey(row)), row.orderPrice, average), 0);
       }
     }
     out.set(p.r.work_order_id, { recruit_state: s.recruit_state, filled_count: filled, filled_product: product });

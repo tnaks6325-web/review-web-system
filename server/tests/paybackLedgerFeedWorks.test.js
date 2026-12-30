@@ -436,6 +436,40 @@ function adapter(db) {
   const facts = async id => { const w = byId(await feed.works(pg), id); return [w.recruit_state, w.filled_count, w.filled_product]; };
   const TWO = () => [{ cell: '1000' }, { cell: '2000' }, { name: null }];   // 채워진 줄 2 + 빈 줄 1
 
+  /* 상품값은 「끝남 · 마감 아님 · 덜 참」 작업만 — 끝난 작업 전부의 줄을 읽으면 피드가 느려진다.
+     ★ 이 네 시험은 §12 맨 앞이어야 한다(아직 ended 작업이 하나도 없어야 「대상 없음」을 볼 수 있다). */
+  const moneyQueries = async () => {
+    const seen = { rows: [], board: [] };
+    await feed.works({ ...pg, query: (sql, params) => {
+      if (/payback_filled_rows/.test(String(sql))) seen.rows.push(params);
+      if (/jsonb_to_recordset/.test(String(sql))) seen.board.push(JSON.parse(params[0]).map(r => r.sheetId));
+      return pg.query(sql, params);
+    } });
+    return seen;
+  };
+  const rClosed = await mkRecruit('r_closed', { seats: TWO() });
+  await db.query(`INSERT INTO trackb_tab_finished (sheet_id, tab_name) VALUES ($1,$2)`, [rClosed.sheet, rClosed.tab]);
+  const rOld = await mkRecruit('r_closed_old', { seats: TWO() });
+  await db.query(`UPDATE tab_configs SET is_closed = TRUE WHERE sheet_id = $1 AND tab_name = $2`, [rOld.sheet, rOld.tab]);
+  await mkRecruit('r_full', { count: 2, seats: TWO() });
+  await mkRecruit('r_over', { count: 1, seats: TWO() });
+  await ta('§12 마감된 작업(🏁 · 옛 ⬛) = filled_product null', async () => {
+    assert.deepStrictEqual(await facts('r_closed'), ['ended', 2, null]);
+    assert.deepStrictEqual(await facts('r_closed_old'), ['ended', 2, null]);
+  });
+  await ta('§12 다 채웠거나 넘친 작업 = filled_product null', async () => {
+    assert.deepStrictEqual(await facts('r_full'), ['ended', 2, null]);
+    assert.deepStrictEqual(await facts('r_over'), ['ended', 2, null]);
+  });
+  await ta('§12 대상 작업이 없으면 줄 조회·작업보드 조회를 하지 않는다', async () => {
+    assert.deepStrictEqual(await moneyQueries(), { rows: [], board: [] });
+  });
+  await ta('§12 줄 조회·작업보드 조회는 대상 작업의 줄만(마감·다 채움 옆에서)', async () => {
+    const only = await mkRecruit('r_only', { seats: TWO() });
+    assert.deepStrictEqual(await moneyQueries(), { rows: [[[only.sheet], [only.tab]]], board: [[only.sheet, only.sheet]] });
+    assert.deepStrictEqual(await facts('r_only'), ['ended', 2, 3000]);
+  });
+
   await mkRecruit('r_open', { camps: [{ status: 'active' }], seats: TWO() });
   await mkRecruit('r_draft', { camps: [{ status: 'draft' }], seats: TWO() });
   await mkRecruit('r_paused', { camps: [{ status: 'closed' }], seats: TWO() });
@@ -516,7 +550,7 @@ function adapter(db) {
   await ta('§12 예약리뷰 = filled_product null(줄마다 규칙이 다르다)', async () => { assert.deepStrictEqual(await facts('r_booking'), ['ended', 2, null]); });
   await ta('§12 표에 줄이 하나도 없으면 filled_count null(0 아님)', async () => { assert.deepStrictEqual(await facts('r_norows'), ['ended', null, null]); });
   await ta('§12 줄은 있는데 채워진 줄이 없으면 0 · 0', async () => { assert.deepStrictEqual(await facts('r_allblank'), ['ended', 0, 0]); });
-  await ta('§12 평균을 낼 수 없는데(모집 0) 금액 없는 줄 = null(0 으로 꾸미지 않는다)', async () => { assert.deepStrictEqual(await facts('r_nocount'), ['ended', 1, null]); });
+  await ta('§12 모집 0 = 덜 찬 작업이 아니다 → 금액 없는 줄이 있어도 null(0 으로 꾸미지 않는다)',async () => { assert.deepStrictEqual(await facts('r_nocount'), ['ended', 1, null]); });
 
   await ta('§12 작업이 늘어도 조회 수는 그대로(작업마다 조회하지 않는다)', async () => {
     let n = 0;
