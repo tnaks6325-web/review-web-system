@@ -134,11 +134,55 @@ const has = (selector, want) => {
 has('.pcard .pt-top', { display: 'flex', 'flex-wrap': 'wrap' });
 has('.pcard .pt-top .pt-topleft', { position: 'static', order: '-1' });
 has('.pcard .pt-top .pt-badges', { position: 'static', 'min-width': 'min-content' });
-has('.rc-view-row .pcard .pt-top', { display: 'contents' });
+has('.rc-view-row .pcard>:is(.pt-top,.pt-topleft,.pt-badges)', { position: 'static' });
 {
-  const grouped = rule('.rc-view-row .pcard .pt-top :is(.pt-topleft,.pt-badges)').position === 'absolute';
-  const each = ['.pt-topleft', '.pt-badges'].every(c => rule(`.rc-view-row .pcard .pt-top ${c}`).position === 'absolute');
-  ok('행 보기 — pt-top 의 두 자식은 다시 position:absolute', grouped || each, [grouped, each]);
+  /* 행 보기 규칙 전부를 훑는다 — 표시를 다시 띄우거나(absolute) 묶음 상자를 없애면(contents) 서로·제목 위에 올라탄다 */
+  const rowRules = [...css.matchAll(/([^{}`;]+)\{([^{}]*)\}/g)]
+    .map(m => [squash(m[1]), m[2]]).filter(([s]) => s.includes('.rc-view-row'));
+  /* 선택자 목록을 쉼표로 가르되 :is(...) 안의 쉼표는 두고, 각 선택자의 마지막 대상만 본다 */
+  const targets = (sel, classes) => sel.split(/,(?![^()]*\))/).some(one => {
+    const last = one.trim().split(/[\s>+~]+/).pop();
+    return classes.some(c => new RegExp(`\\.${c}(?![\\w-])`).test(last));
+  });
+  ok('행 보기 — 규칙을 읽어냈다', rowRules.length > 10, rowRules.length);
+  const contents = rowRules.filter(([s, d]) => targets(s, ['pt-top']) && /(^|;)\s*display\s*:\s*contents/.test(d)).map(r => r[0]);
+  ok('행 보기 — pt-top 을 display:contents 로 만드는 규칙 없음', contents.length === 0, contents);
+  const floating = rowRules.filter(([s, d]) => targets(s, ['pt-top', 'pt-topleft', 'pt-badges']) && /(^|;)\s*position\s*:\s*absolute/.test(d)).map(r => r[0]);
+  ok('행 보기 — pt-top·pt-topleft·pt-badges 를 position:absolute 로 띄우는 규칙 없음', floating.length === 0, floating);
+}
+
+console.log('\n[5] 표시는 썸네일 밖 — 카드(article) 바로 아래, pthumb 다음 · pbody 앞');
+/* article 안을 div 짝을 세며 걷고, 깊이 0(= article 의 직접 자식)에서 열리는 div 의 class 를 순서대로 모은다. 짝이 안 맞으면 빈 목록 */
+function directDivs(html) {
+  const open = /<article\b[^>]*>/.exec(html);
+  if (!open) return [];
+  const start = open.index + open[0].length;
+  const body = html.slice(start, html.indexOf('</article>', start));
+  const re = /<div\b([^>]*)>|<\/div>/g;
+  const out = [];
+  let depth = 0, m;
+  while ((m = re.exec(body))) {
+    if (m[0] === '</div>') { depth--; continue; }
+    if (!depth) out.push(((/\sclass="([^"]*)"/.exec(m[1]) || [])[1] || '').split(' ')[0]);
+    depth++;
+  }
+  return depth === 0 ? out : [];
+}
+const MARKS = ['pt-top', 'pt-topleft', 'pt-badges'];
+function outsideThumb(name, html, mark) {
+  const divs = directDivs(html);
+  const thumb = divs.indexOf('pthumb'), body = divs.indexOf('pbody');
+  const marks = divs.filter(c => MARKS.includes(c));
+  const at = divs.indexOf(mark);
+  ok(`${name} — ${mark} 가 article 의 직접 자식(pthumb 닫힌 뒤 · pbody 앞)`,
+    marks.length === 1 && thumb >= 0 && at === thumb + 1 && body === at + 1, divs);
+}
+for (const [who, opts] of [['리뷰어', undefined], ['관리자', { admin: true }]]) {
+  const make = (id, o) => CC.cardHtml(card(`m-${id}`, o), opts);
+  outsideThumb(`${who} · 둘 다`, make('both', { ...BASE, state: 'closed' }), 'pt-top');
+  outsideThumb(`${who} · 왼쪽 표시만`, make('left', { state: 'closed' }), 'pt-topleft');
+  /* 관리자 카드는 인기 설정 버튼이 늘 왼쪽에 있어 배지만 있는 모양이 나오지 않는다 */
+  if (!opts) outsideThumb(`${who} · 배지만`, make('badges', { ...BASE, state: 'open', cutoffAt: '2027-01-07T09:00:00.000Z' }), 'pt-badges');
 }
 
 console.log(failed ? `\ncampaignTopMarksNoOverlap: FAILED (${failed}/${n})` : `\ncampaignTopMarksNoOverlap: passed (${n})`);
