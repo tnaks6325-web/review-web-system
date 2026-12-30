@@ -20,7 +20,7 @@
 
 const pool = require('../db/pool');
 const { logger } = require('../utils/logger');
-const { filledSql } = require('../utils/rowNumbering');
+const { filledOverlaySql, anchorColsSql, FILLED_FIELDS } = require('../utils/rowNumbering');
 const { extractAmountNumber, rowAmountIsExplicitZero } = require('../utils/paymentAmount');
 const { loadWorkboardAmounts, workboardAmountKey } = require('./paymentWorkboardAmount.service');
 const { resolveReviewFee } = require('../utils/campaignFee');
@@ -408,12 +408,29 @@ function _filledRowPrice(shown, orderPrice, average) {
  * 대상 = 삭제 안 됨 · 탭이 정확히 하나. 반환 Map(work_order_id → 세 키). 대상 밖은 담지 않는다(호출부가 null 셋).
  *  · recruit_state: 그 탭의 공고 전부를 본다 — 보관 안 된 모집중이 하나라도 있으면 open · 전부 보관이면 ended ·
  *    나머지(보관 안 된 draft·closed)는 hidden(게시 스위치를 잠깐 끈 것 — 끝났다고 하지 않는다) · 공고 없음 null.
- *  · filled_count: 살아 있는 줄 중 「채워진 줄」(rowNumbering.filledSql). 줄이 하나도 없으면 null.
+ *  · filled_count: 살아 있는 줄 중 「채워진 줄」(rowNumbering.filledOverlaySql). 줄이 하나도 없으면 null.
+ *    ★ 작업보드에서 빈 준비 줄에 손으로 적은 이름·수취인·연락처는 편집 원장(participant_edits)에만 남는다. 작업보드는 그 줄을
+ *      사람으로 세므로 원본 칸만 보면 보낼 돈이 모자라고, 작업을 마감할 때까지 모자란 채다(리뷰어 지급 부족 쪽).
  *  · filled_product: **끝남(ended) · 마감 아님(closed=false) · 덜 참(filled_count < recruit_count)** 일 때만, 그 밖은 null.
  *    인트라넷이 이 조건에서만 이 값을 쓴다. 끝난 작업 전부의 줄(10,937줄)을 읽으면 피드가 약 2초 → 9~11초가 된다
  *    (운영 실측 2026-12-30 · 작업보드 표시값 조회만 6.8~7.3초 · 인트라넷은 [보냄] 때마다 20초 한도로 부른다) — **대상을 넓히지 말 것.**
  *    조건 안에서: 제품비를 안 보내는 작업 0 · 예약리뷰 null(줄마다 규칙이 다르다).
  * 작업 수와 상관없이 조회는 상태 1번 + 대상이 있을 때만 줄 1번 + 작업보드 표시값 1번. */
+
+/* 살아 있는 줄 + 편집 앵커($1·$2 = sheet_id·tab_name 배열) — 줄 수 조회와 상품값 줄 조회가 같은 줄 정의를 쓴다.
+   filledOverlaySql 이 요구하는 anchor_type·anchor_value·anchor_count 를 만든다(결정 484 호출부와 같은 모양).
+   anchor_count 는 살아 있는 줄 안에서만 센다. 창 함수 정렬이 무거워지지 않게 줄의 row_json 은 싣지 않는다. */
+const LIVE_ROWS_CTE = `
+     k AS (SELECT * FROM unnest($1::text[], $2::text[]) AS t(sheet_id, tab_name)),
+     live AS (
+       SELECT p.id, p.seq, p.sheet_id, p.tab_name, ${FILLED_FIELDS.map(f => 'p.' + f.col).join(', ')},
+              ${anchorColsSql('p')}
+         FROM campaign_participants p
+        WHERE p.deleted_at IS NULL AND p.active
+          AND (p.sheet_id, p.tab_name) IN (SELECT sheet_id, tab_name FROM k)),
+     cp AS (
+       SELECT live.*, COUNT(*) OVER (PARTITION BY sheet_id, tab_name, anchor_type, anchor_value) AS anchor_count FROM live)`;
+
 async function recruitFacts(db, plans) {
   const out = new Map();
   const targets = plans.filter(p => !p.r.deleted && p.tabs.length === 1);
@@ -421,7 +438,7 @@ async function recruitFacts(db, plans) {
   const tabs = [...new Map(targets.map(p => [p.k, p.primary])).values()];
   const { rows: stateRows } = await db.query(
     `/* payback_recruit_state */
-     WITH k AS (SELECT * FROM unnest($1::text[], $2::text[]) AS t(sheet_id, tab_name)),
+     WITH ${LIVE_ROWS_CTE},
           camp AS (
             SELECT k.sheet_id, k.tab_name,
                    bool_or(c.archived_at IS NULL AND c.status = 'active') AS is_open,
@@ -429,10 +446,9 @@ async function recruitFacts(db, plans) {
               FROM k JOIN recruit_campaigns c ON c.linked_sheet_id = k.sheet_id AND c.linked_tab_name = k.tab_name
              GROUP BY k.sheet_id, k.tab_name),
           seat AS (
-            SELECT k.sheet_id, k.tab_name, COUNT(*) FILTER (WHERE ${filledSql('p')})::int AS filled
-              FROM k JOIN campaign_participants p ON p.sheet_id = k.sheet_id AND p.tab_name = k.tab_name
-             WHERE p.deleted_at IS NULL AND p.active
-             GROUP BY k.sheet_id, k.tab_name)
+            SELECT sheet_id, tab_name, COUNT(*) FILTER (WHERE ${filledOverlaySql('cp')})::int AS filled
+              FROM cp
+             GROUP BY sheet_id, tab_name)
      SELECT k.sheet_id, k.tab_name, seat.filled,
             CASE WHEN camp.sheet_id IS NULL THEN NULL
                  WHEN camp.is_open THEN 'open'
@@ -455,11 +471,11 @@ async function recruitFacts(db, plans) {
   if (priced.length) {
     const { rows } = await db.query(
       `/* payback_filled_rows */
-       SELECT p.sheet_id AS "sheetId", p.tab_name AS "tabName", p.seq AS "rowIndex", os.price AS "orderPrice"
-         FROM campaign_participants p
-         LEFT JOIN order_submissions os ON os.id = p.order_submission_id AND os.deleted_at IS NULL
-        WHERE p.deleted_at IS NULL AND p.active AND ${filledSql('p')}
-          AND (p.sheet_id, p.tab_name) IN (SELECT * FROM unnest($1::text[], $2::text[]))`,
+       WITH ${LIVE_ROWS_CTE}
+       SELECT cp.sheet_id AS "sheetId", cp.tab_name AS "tabName", cp.seq AS "rowIndex", os.price AS "orderPrice"
+         FROM cp
+         LEFT JOIN order_submissions os ON os.id = cp.order_submission_id AND os.deleted_at IS NULL
+        WHERE ${filledOverlaySql('cp')}`,
       [priced.map(p => p.primary.sheet_id), priced.map(p => p.primary.tab_name)]);
     shownMap = await loadWorkboardAmounts(db, rows);
     for (const row of rows) {

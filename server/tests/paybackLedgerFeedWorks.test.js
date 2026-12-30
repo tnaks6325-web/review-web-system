@@ -417,10 +417,19 @@ function adapter(db) {
         [orderId, o.orderPrice, o.orderDeleted ? '2026-12-03T00:00:00Z' : null]);
     }
     const { rows: [p] } = await db.query(
-      `INSERT INTO campaign_participants (sheet_id, tab_name, seq, reviewer_name, recipient_name, phone8, order_submission_id, row_json, deleted_at, active)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      `INSERT INTO campaign_participants (sheet_id, tab_name, seq, reviewer_name, recipient_name, phone8, order_submission_id, row_json, deleted_at, active, identity_key)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
       [w.sheet, w.tab, n, o.name === undefined ? '가짜리뷰어' : o.name, o.recipient || null, o.phone || null, orderId,
-        o.cell === undefined ? null : JSON.stringify({ '결제금액': o.cell }), o.deleted ? '2026-12-03T00:00:00Z' : null, o.active !== false]);
+        o.cell === undefined ? null : JSON.stringify({ '결제금액': o.cell }), o.deleted ? '2026-12-03T00:00:00Z' : null, o.active !== false,
+        o.identity || null]);
+    /* 작업보드에서 사람 칸에 손으로 적은 값 — 줄 원본은 빈 채로 편집 원장에만 남는다. 앵커 = 물리행(manual) 또는 identity_key */
+    if (o.typed !== undefined) {
+      const t = o.typed;
+      await db.query(
+        `INSERT INTO participant_edits (sheet_id, tab_name, anchor_type, anchor_value, field, kind, value_text, reverted_at) VALUES ($1,$2,$3,$4,$5,'text',$6,$7)`,
+        [w.sheet, w.tab, t.anchor || 'manual', t.anchor === 'identity' ? o.identity : String(p.id), t.field || 'reviewer_name',
+          t.value === undefined ? '손입력이름' : t.value, t.reverted ? '2026-12-04T00:00:00Z' : null]);
+    }
     if (o.edit !== undefined) {
       await db.query(`INSERT INTO participant_edits (sheet_id, tab_name, anchor_type, anchor_value, field, kind, value_text) VALUES ($1,$2,$3,$4,'col:결제금액','text',$5)`,
         [w.sheet, w.tab, orderId ? 'order' : 'manual', orderId || String(p.id), o.edit]);
@@ -520,8 +529,54 @@ function adapter(db) {
   await mkRecruit('r_filled', { seats: [
     { name: '가짜이름', cell: '1' }, { name: null, recipient: '가짜수취', cell: '10' }, { name: null, phone: '99887766', cell: '100' },
     { name: null, orderPrice: '1000' }, { name: '   ', cell: '5000' }, { name: null, cell: '7000' }] });
-  await ta('§12 채워진 줄 = filledSql — 주문 없이 이름·수취인·연락처만 있어도 · 공백·빈 줄은 금액이 있어도 아니다', async () => {
+  await ta('§12 채워진 줄 — 주문 없이 이름·수취인·연락처만 있어도 · 공백·빈 줄은 금액이 있어도 아니다', async () => {
     assert.deepStrictEqual(await facts('r_filled'), ['ended', 4, 1111]);
+  });
+
+  /* 작업보드는 빈 준비 줄에 손으로 적은 이름도 사람으로 센다 — 피드가 빠뜨리면 그만큼 덜 보낸다(지급 부족) */
+  const blank = o => ({ name: null, ...o });
+  /* 줄 조회가 실제로 돌려준 줄(seq) — 줄 수와 상품값 줄이 같은 줄을 보는지 */
+  const pricedSeqs = async w => {
+    let seqs = [];
+    await feed.works({ ...pg, query: async (sql, params) => {
+      const res = await pg.query(sql, params);
+      if (/payback_filled_rows/.test(String(sql))) seqs = res.rows.filter(r => r.sheetId === w.sheet && r.tabName === w.tab).map(r => r.rowIndex);
+      return res;
+    } });
+    return seqs.sort((a, b) => a - b);
+  };
+  const seqsOf = async (w, cells) => (await db.query(
+    `SELECT seq FROM campaign_participants WHERE sheet_id = $1 AND tab_name = $2 AND row_json->>'결제금액' = ANY($3::text[]) AND deleted_at IS NULL ORDER BY seq`,
+    [w.sheet, w.tab, cells])).rows.map(r => r.seq);
+
+  const rTyped = await mkRecruit('r_typed', { seats: [
+    blank({ typed: {}, cell: '1500' }),
+    blank({ typed: { field: 'phone8', value: '99887766' } }),
+    blank({ typed: { field: 'recipient_name' }, cell: '30' }),
+    blank({ typed: { reverted: true }, cell: '7000' }),
+    blank({ typed: { value: '   ' }, cell: '8000' })] });
+  await ta('§12 작업보드에서 빈 줄에 손으로 적은 이름·수취인·연락처 = 채워진 줄 · 상품값 = 표시값, 없으면 계획 평균', async () => {
+    assert.deepStrictEqual(await facts('r_typed'), ['ended', 3, 11530]);
+  });
+  await ta('§12 되돌린 편집·공백만 적은 편집은 세지 않는다 · 줄 수와 상품값 줄이 같은 줄', async () => {
+    const seqs = await pricedSeqs(rTyped);
+    assert.deepStrictEqual([seqs.length, (await facts('r_typed'))[1]], [3, 3]);
+    const excluded = await seqsOf(rTyped, ['7000', '8000']);
+    assert.strictEqual(excluded.length, 2);
+    for (const s of excluded) assert(!seqs.includes(s), String(s));
+  });
+  /* identity 앵커 — 편집 원장은 신원키에 매달린다. 같은 탭의 살아 있는 줄에 신원키가 겹치면 어느 줄인지 몰라 무시(작업보드와 같음).
+     지운 줄·다른 탭의 같은 신원키는 겹침이 아니다 */
+  const typedBy = (identity, cell, o = {}) => blank({ identity, cell, typed: { anchor: 'identity' }, ...o });
+  const rIdent = await mkRecruit('r_typed_ident', { seats: [
+    typedBy('key-a', '200'), blank({ identity: 'key-a', cell: '900', deleted: true }),
+    typedBy('key-dup', '9000'), blank({ identity: 'key-dup', cell: '9001' })] });
+  const rIdent2 = await mkRecruit('r_typed_ident2', { seats: [typedBy('key-a', '400')] });
+  await ta('§12 신원키 편집 — 살아 있는 줄에서만 겹침을 본다(지운 줄·다른 탭의 같은 키는 무관) · 겹치면 안 셈', async () => {
+    assert.deepStrictEqual(await facts('r_typed_ident'), ['ended', 1, 200]);
+    assert.deepStrictEqual(await facts('r_typed_ident2'), ['ended', 1, 400]);
+    assert.deepStrictEqual(await pricedSeqs(rIdent), await seqsOf(rIdent, ['200']));
+    assert.deepStrictEqual(await pricedSeqs(rIdent2), await seqsOf(rIdent2, ['400']));
   });
 
   await mkRecruit('r_p_board', { seats: [{ cell: '12,300원', orderPrice: '99999' }] });
@@ -583,7 +638,7 @@ function adapter(db) {
   await ta('§12 개인정보를 싣지 않는다 — 줄의 이름·수취인·연락처·계좌가 응답에 없다', async () => {
     const out = await feed.works(pg);
     const text = JSON.stringify(out);
-    for (const v of ['가짜리뷰어', '가짜이름', '가짜수취', '99887766']) assert(!text.includes(v), v);
+    for (const v of ['가짜리뷰어', '가짜이름', '가짜수취', '99887766', '손입력이름']) assert(!text.includes(v), v);
     for (const w of out) for (const k of Object.keys(w)) assert(!/name$|phone|account|holder/.test(k) || k === 'tab_name', k);
   });
 
@@ -600,13 +655,18 @@ function adapter(db) {
     await real.query(`INSERT INTO recruit_campaigns (id, title, linked_sheet_id, linked_tab_name, status, archived_at) VALUES ('rc_real','c','SREAL','TREAL','closed',NOW())`);
     const { rows: [os] } = await real.query(`INSERT INTO order_submissions (sheet_id, tab_name, price) VALUES ('campaign:x','TREAL','7700') RETURNING id`);
     await real.query(`INSERT INTO campaign_participants (sheet_id, tab_name, seq, reviewer_name, order_submission_id) VALUES ('SREAL','TREAL',1,'가짜',$1), ('SREAL','TREAL',2,'가짜',NULL)`, [os.id]);
+    const { rows: [typed] } = await real.query(`INSERT INTO campaign_participants (sheet_id, tab_name, seq, source) VALUES ('SREAL','TREAL',3,'manual') RETURNING id`);
+    await real.query(`INSERT INTO participant_edits (sheet_id, tab_name, anchor_type, anchor_value, field, kind, value_text)
+      VALUES ('SREAL','TREAL','manual',$1,'reviewer_name','text','손입력이름')`, [String(typed.id)]);
     const w = byId(await feed.works(adapter(real)), 'wo_real');
-    assert.deepStrictEqual([w.recruit_state, w.filled_count, w.filled_product], ['ended', 2, 17700]);
+    assert.deepStrictEqual([w.recruit_state, w.filled_count, w.filled_product], ['ended', 3, 27700]);
     await real.close();
   });
-  await ta('§12 채워진 줄 조건은 filledSql 을 부른다(사본 금지)', async () => {
+  await ta('§12 채워진 줄 조건은 filledOverlaySql 을 부른다(줄 수·상품값 줄 둘 다 · 사본 금지)', async () => {
     const src = R('src/services/paybackLedgerFeed.service.js');
-    assert(/filledSql\('p'\)/.test(src));
+    assert.strictEqual((src.match(/\$\{filledOverlaySql\('cp'\)\}/g) || []).length, 2, '줄 수와 상품값 줄');
+    assert(!/\bfilledSql\(/.test(src), '원본 칸만 보는 판을 다시 쓰지 않는다');
+    assert(/\$\{anchorColsSql\('p'\)\}/.test(src), '앵커 칸도 단일 출처');
     assert(!/recipient_name/.test(src), '채워진 줄 조건을 피드에 베끼지 않는다');
   });
 
