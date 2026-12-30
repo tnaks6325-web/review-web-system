@@ -999,6 +999,30 @@ function freshSvc() {
     const s = mkPre(PST); await s.run('_pmPreCancel("")'); assert.equal(s.log.api.length, 0, 'id 없으면 보내지 않는다');
   });
 
+  /* ═══ 항목 종류 adjust 「더 보낸 돈 정리」 (결정 552) — 직접 추가 줄과 같은 방식으로 {kind, id} ═══ */
+  const ADJ = { kind: 'adjust', label: '더 보낸 작업', detail: '더 보낸 돈 빼기', amount: -100000, start_date: null, sheet_id: 'S5', tab_name: 'T5', pending_id: null, ref_id: '5' };
+  await ta('결정 552 서버 — adjust 는 {kind,id} 로 전달(시트·탭·금액은 버린다) · id 가 없거나 숫자 아니면 400', () => {
+    const svc = freshSvc();
+    const ok = svc.normalizePaybackPendingCreate({ reqId: 'r', expectTotal: 1, actor: 'a', items: [{ kind: 'adjust', id: '5', sheet_id: 'S5', tab_name: 'T5', amount: -1 }, { kind: 'adjust', id: 6 }] });
+    assert.deepStrictEqual(ok.body && ok.body.items, [{ kind: 'adjust', id: '5' }, { kind: 'adjust', id: 6 }]);
+    for (const bad of [{ kind: 'adjust' }, { kind: 'adjust', id: 'abc' }, { kind: 'adjust', id: null }, { kind: 'adjust', sheet_id: 'S5', tab_name: 'T5' }]) {
+      assert.ok(svc.normalizePaybackPendingCreate({ reqId: 'r', expectTotal: 1, actor: 'a', items: [bad] }).error, JSON.stringify(bad));
+    }
+  });
+  await ta('결정 552 화면 — adjust 줄의 키 · 고를 수 있음 · 만들기 본문 {kind,id:ref_id} · 오늘 보낸 줄 설명 「더 보낸 돈 정리」', async () => {
+    const p = mkPre({ ...PST, todayItems: [WORK, ADJ] }, () => ({ ok: true, id: 'pend-a', amount: 400000 }));
+    assert.equal(p.run('_pmPreItemKey(' + JSON.stringify(ADJ) + ')'), 'adjust|5');
+    assert.equal(p.run('_pmPreItemKey(' + JSON.stringify({ ...ADJ, ref_id: null }) + ')'), '', 'id 없는 줄은 고를 수 없다(시트·탭 키로 대신하지 않는다)');
+    assert.equal((p.run('_pmPrefundHtml()').match(/<button type="button" class="pmpre-row pick/g) || []).length, 2);
+    p.sel(['work|S1|T1', 'adjust|5']);
+    await p.run('_pmPreCreate()');
+    const body = JSON.parse(p.log.api[0].opts.body);
+    assert.deepStrictEqual(body.items, [{ kind: 'work', sheet_id: 'S1', tab_name: 'T1' }, { kind: 'adjust', id: '5' }]);
+    assert.equal(body.expect_total, 400000);
+    const out = html1({ ...PST, sentToday: [{ at: 1764800000000, amount: -100000, items: [{ kind: 'adjust', label: '보낸 정리 줄', amount: -100000, deposit: null, ae: null }] }] });
+    assert.match(out, /<span class="d" title="더 보낸 돈 정리">더 보낸 돈 정리<\/span>/);
+  });
+
   console.log(`\n  ${pass} passed, ${fail} failed\n`);
   if (fail) process.exit(1);
 })();
