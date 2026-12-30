@@ -36,7 +36,8 @@ function adapter(db) {
   const db = new PGlite();
   // 진짜 마이그레이션(대량이체 · 조정 승인 · 통장 대조 · 작업오더 링크 · 작업 마감) + 이 시험이 읽는 칸만 가진 최소 표
   await db.exec(`CREATE TABLE recruit_campaigns (id TEXT PRIMARY KEY, title TEXT, linked_sheet_id TEXT, linked_tab_name TEXT, review_fee INTEGER,
-    delivery_review_fee_mix JSONB, transfer_bank TEXT, transfer_memo TEXT, start_date DATE, work_kind TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
+    delivery_review_fee_mix JSONB, transfer_bank TEXT, transfer_memo TEXT, start_date DATE, work_kind TEXT, created_at TIMESTAMPTZ DEFAULT NOW(),
+    status TEXT DEFAULT 'draft', archived_at TIMESTAMPTZ)`);
   for (const f of ['086_payment_batches.sql', '100_payment_result_apply.sql', '150_payment_amount_mismatch_reconciliations.sql', '203_payment_bank_reconcile.sql', '234_payment_direct_lines.sql']) {
     const file = fs.readdirSync(path.join(ROOT, 'migrations')).find(x => x.startsWith(f.split('_')[0] + '_'));
     await db.exec(R('migrations/' + file).replace(/CREATE EXTENSION[^;]*;/gi, ''));
@@ -56,9 +57,11 @@ function adapter(db) {
       row_json JSONB, phone8 TEXT);
     CREATE TABLE payment_records (sheet_id TEXT, tab_name TEXT, row_index INTEGER, paid_at TIMESTAMPTZ DEFAULT NOW());
     CREATE TABLE campaign_participants (id BIGSERIAL PRIMARY KEY, sheet_id TEXT, tab_name TEXT, seq INTEGER, order_submission_id TEXT, identity_key TEXT,
-      deleted_at TIMESTAMPTZ, active BOOLEAN DEFAULT TRUE);
+      deleted_at TIMESTAMPTZ, active BOOLEAN DEFAULT TRUE, reviewer_name TEXT, recipient_name TEXT, phone8 TEXT, row_json JSONB,
+      source TEXT DEFAULT 'import', updated_at TIMESTAMPTZ DEFAULT NOW());
+    CREATE TABLE order_submissions (id TEXT PRIMARY KEY, sheet_id TEXT, price TEXT, deleted_at TIMESTAMPTZ);
     CREATE TABLE participant_edits (sheet_id TEXT, tab_name TEXT, anchor_type TEXT, anchor_value TEXT, field TEXT, kind TEXT, value_bool BOOLEAN,
-      created_by TEXT, reverted_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW());
+      value_text TEXT, created_by TEXT, reverted_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW());
     CREATE TABLE review_closed_targets (sheet_id TEXT, tab_name TEXT, row_index INTEGER, review_status TEXT);
   `);
   const pg = adapter(db);
@@ -116,7 +119,8 @@ function adapter(db) {
     assert.strictEqual(byId(out, 'wo_tabfee').planned_fee, 14000);
     const p = byId(out, 'wo_plain');
     assert.deepStrictEqual(Object.keys(p), ['work_order_id', 'sheet_id', 'tab_name', 'tab_label', 'title', 'start_date', 'recruit_count', 'planned_product',
-      'review_fee_unit', 'planned_fee', 'planned_total', 'bank', 'closed', 'tab_count', 'open_count', 'open_amount', 'deleted', 'sales_id', 'contract_number'], '계약 A 의 키 + 가산 키 tab_count');
+      'review_fee_unit', 'planned_fee', 'planned_total', 'bank', 'closed', 'tab_count', 'open_count', 'open_amount', 'deleted', 'sales_id', 'contract_number',
+      'recruit_state', 'filled_count', 'filled_product'], '계약 A 의 키 + 가산 키 tab_count + 결정 552 세 키(맨 뒤)');
     assert.strictEqual(p.sales_id, 'sales-1'); assert.strictEqual(p.contract_number, 'C-1'); assert.strictEqual(p.start_date, '2026-12-02');
   });
 
@@ -397,6 +401,273 @@ function adapter(db) {
   await ta('§11 정산 연결 표를 못 읽으면 works 전체를 싣지 않는다(작업오더 칸으로 슬쩍 대신하지 않는다)', async () => {
     const failing = { ...pg, query: (sql, params) => /FROM trackb_settlement_links/.test(String(sql)) ? Promise.reject(new Error('link boom')) : pg.query(sql, params) };
     await assert.rejects(() => feed.works(failing), /link boom/);
+  });
+
+  /* ═══ §12 모집 상태 · 채워진 줄 · 채워진 줄의 상품값 (결정 552) ═══ */
+  const addCamp = (w, id, o = {}) => db.query(
+    `INSERT INTO recruit_campaigns (id, title, linked_sheet_id, linked_tab_name, transfer_bank, work_kind, status, archived_at) VALUES ($1,'c',$2,$3,$4,$5,$6,$7)`,
+    [id, w.sheet, w.tab, o.bank === undefined ? 'kbank' : o.bank, o.kind || null, o.status || 'active', o.archived ? '2026-12-20T00:00:00Z' : null]);
+  let seatSeq = 0;
+  async function addSeat(w, o = {}) {
+    const n = ++seatSeq;
+    let orderId = null;
+    if (o.orderPrice !== undefined) {
+      orderId = 'os_' + n;
+      await db.query(`INSERT INTO order_submissions (id, sheet_id, price, deleted_at) VALUES ($1,'campaign:x',$2,$3)`,
+        [orderId, o.orderPrice, o.orderDeleted ? '2026-12-03T00:00:00Z' : null]);
+    }
+    const { rows: [p] } = await db.query(
+      `INSERT INTO campaign_participants (sheet_id, tab_name, seq, reviewer_name, recipient_name, phone8, order_submission_id, row_json, deleted_at, active, identity_key)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+      [w.sheet, w.tab, n, o.name === undefined ? '가짜리뷰어' : o.name, o.recipient || null, o.phone || null, orderId,
+        o.cell === undefined ? null : JSON.stringify({ '결제금액': o.cell }), o.deleted ? '2026-12-03T00:00:00Z' : null, o.active !== false,
+        o.identity || null]);
+    /* 작업보드에서 사람 칸에 손으로 적은 값 — 줄 원본은 빈 채로 편집 원장에만 남는다. 앵커 = 물리행(manual) 또는 identity_key */
+    if (o.typed !== undefined) {
+      const t = o.typed;
+      await db.query(
+        `INSERT INTO participant_edits (sheet_id, tab_name, anchor_type, anchor_value, field, kind, value_text, reverted_at) VALUES ($1,$2,$3,$4,$5,'text',$6,$7)`,
+        [w.sheet, w.tab, t.anchor || 'manual', t.anchor === 'identity' ? o.identity : String(p.id), t.field || 'reviewer_name',
+          t.value === undefined ? '손입력이름' : t.value, t.reverted ? '2026-12-04T00:00:00Z' : null]);
+    }
+    if (o.edit !== undefined) {
+      await db.query(`INSERT INTO participant_edits (sheet_id, tab_name, anchor_type, anchor_value, field, kind, value_text) VALUES ($1,$2,$3,$4,'col:결제금액','text',$5)`,
+        [w.sheet, w.tab, orderId ? 'order' : 'manual', orderId || String(p.id), o.edit]);
+    }
+  }
+  /* 작업 하나 + 공고(기본 = 보관됨 → ended) + 줄들. 모집 10명 · 계획 제품비 100,000 → 평균 10,000 */
+  async function mkRecruit(id, { camps = [{ archived: true }], seats = [], count = 10, pay = 100000, deleted = false } = {}) {
+    const w = await mkWork({ id, count, pay, deleted });
+    for (let i = 0; i < camps.length; i++) await addCamp(w, `rc_${id}_${i}`, camps[i]);
+    for (const s of seats) await addSeat(w, s);
+    return w;
+  }
+  const facts = async id => { const w = byId(await feed.works(pg), id); return [w.recruit_state, w.filled_count, w.filled_product]; };
+  const TWO = () => [{ cell: '1000' }, { cell: '2000' }, { name: null }];   // 채워진 줄 2 + 빈 줄 1
+
+  /* 상품값은 「끝남 · 마감 아님 · 덜 참」 작업만 — 끝난 작업 전부의 줄을 읽으면 피드가 느려진다.
+     ★ 이 네 시험은 §12 맨 앞이어야 한다(아직 ended 작업이 하나도 없어야 「대상 없음」을 볼 수 있다). */
+  const moneyQueries = async () => {
+    const seen = { rows: [], board: [] };
+    await feed.works({ ...pg, query: (sql, params) => {
+      if (/payback_filled_rows/.test(String(sql))) seen.rows.push(params);
+      if (/jsonb_to_recordset/.test(String(sql))) seen.board.push(JSON.parse(params[0]).map(r => r.sheetId));
+      return pg.query(sql, params);
+    } });
+    return seen;
+  };
+  const rClosed = await mkRecruit('r_closed', { seats: TWO() });
+  await db.query(`INSERT INTO trackb_tab_finished (sheet_id, tab_name) VALUES ($1,$2)`, [rClosed.sheet, rClosed.tab]);
+  const rOld = await mkRecruit('r_closed_old', { seats: TWO() });
+  await db.query(`UPDATE tab_configs SET is_closed = TRUE WHERE sheet_id = $1 AND tab_name = $2`, [rOld.sheet, rOld.tab]);
+  await mkRecruit('r_full', { count: 2, seats: TWO() });
+  await mkRecruit('r_over', { count: 1, seats: TWO() });
+  await ta('§12 마감된 작업(🏁 · 옛 ⬛) = filled_product null', async () => {
+    assert.deepStrictEqual(await facts('r_closed'), ['ended', 2, null]);
+    assert.deepStrictEqual(await facts('r_closed_old'), ['ended', 2, null]);
+  });
+  await ta('§12 다 채웠거나 넘친 작업 = filled_product null', async () => {
+    assert.deepStrictEqual(await facts('r_full'), ['ended', 2, null]);
+    assert.deepStrictEqual(await facts('r_over'), ['ended', 2, null]);
+  });
+  await ta('§12 대상 작업이 없으면 줄 조회·작업보드 조회를 하지 않는다', async () => {
+    assert.deepStrictEqual(await moneyQueries(), { rows: [], board: [] });
+  });
+  await ta('§12 줄 조회·작업보드 조회는 대상 작업의 줄만(마감·다 채움 옆에서)', async () => {
+    const only = await mkRecruit('r_only', { seats: TWO() });
+    assert.deepStrictEqual(await moneyQueries(), { rows: [[[only.sheet], [only.tab]]], board: [[only.sheet, only.sheet]] });
+    assert.deepStrictEqual(await facts('r_only'), ['ended', 2, 3000]);
+  });
+
+  await mkRecruit('r_open', { camps: [{ status: 'active' }], seats: TWO() });
+  await mkRecruit('r_draft', { camps: [{ status: 'draft' }], seats: TWO() });
+  await mkRecruit('r_paused', { camps: [{ status: 'closed' }], seats: TWO() });
+  await mkRecruit('r_ended', { camps: [{ status: 'active', archived: true }], seats: TWO() });
+  await mkRecruit('r_two_live', { camps: [{ archived: true }, { status: 'active' }], seats: TWO() });
+  await mkRecruit('r_two_mix', { camps: [{ archived: true }, { status: 'draft' }], seats: TWO() });
+  await mkRecruit('r_two_done', { camps: [{ archived: true }, { status: 'closed', archived: true }], seats: TWO() });
+  await mkRecruit('r_nocamp', { camps: [], seats: TWO() });
+
+  await ta('§12 open — 보관 안 된 모집중 공고 · 상품값은 계산하지 않는다(null)', async () => {
+    assert.deepStrictEqual(await facts('r_open'), ['open', 2, null]);
+  });
+  await ta('§12 hidden(draft) — 게시를 잠깐 끈 공고는 끝난 것이 아니다', async () => {
+    assert.deepStrictEqual(await facts('r_draft'), ['hidden', 2, null]);
+  });
+  await ta('§12 hidden(closed · 보관 안 됨)', async () => {
+    assert.deepStrictEqual(await facts('r_paused'), ['hidden', 2, null]);
+  });
+  await ta('§12 ended — 공고가 전부 보관 · 채워진 줄의 상품값 합', async () => {
+    assert.deepStrictEqual(await facts('r_ended'), ['ended', 2, 3000]);
+    assert.deepStrictEqual(await facts('r_two_done'), ['ended', 2, 3000], '두 공고 다 보관');
+  });
+  await ta('§12 공고 둘 중 하나가 아직 모집중 = open', async () => {
+    assert.deepStrictEqual(await facts('r_two_live'), ['open', 2, null]);
+  });
+  await ta('§12 보관 공고 + 보관 안 된 draft = hidden(하나라도 안 끝났으면 ended 아님)', async () => {
+    assert.deepStrictEqual(await facts('r_two_mix'), ['hidden', 2, null]);
+  });
+  await ta('§12 공고 없음 = recruit_state null · 줄 수는 안다', async () => {
+    assert.deepStrictEqual(await facts('r_nocamp'), [null, 2, null]);
+  });
+  const rm = await mkRecruit('r_multi', { seats: TWO() });
+  await db.query(`INSERT INTO trackb_work_order_links (sheet_id, tab_name, work_order_id) VALUES ('SRM','TRM','r_multi')`);
+  await addCamp({ sheet: 'SRM', tab: 'TRM' }, 'rc_r_multi_x', { archived: true });
+  await mkRecruit('r_deleted', { seats: TWO(), deleted: true });
+  await ta('§12 탭이 둘인 오더 = 셋 다 null', async () => {
+    assert.strictEqual(byId(await feed.works(pg), 'r_multi').tab_count, 2, rm.id);
+    assert.deepStrictEqual(await facts('r_multi'), [null, null, null]);
+  });
+  await ta('§12 삭제된 작업오더 = 셋 다 null', async () => {
+    assert.deepStrictEqual(await facts('r_deleted'), [null, null, null]);
+  });
+
+  await mkRecruit('r_softdel', { seats: [{ cell: '1000' }, { cell: '2000' }, { cell: '4000', deleted: true }, { cell: '8000', active: false }] });
+  await ta('§12 소프트삭제·비활성 줄은 줄 수에도 상품값에도 넣지 않는다', async () => {
+    assert.deepStrictEqual(await facts('r_softdel'), ['ended', 2, 3000]);
+  });
+  await mkRecruit('r_filled', { seats: [
+    { name: '가짜이름', cell: '1' }, { name: null, recipient: '가짜수취', cell: '10' }, { name: null, phone: '99887766', cell: '100' },
+    { name: null, orderPrice: '1000' }, { name: '   ', cell: '5000' }, { name: null, cell: '7000' }] });
+  await ta('§12 채워진 줄 — 주문 없이 이름·수취인·연락처만 있어도 · 공백·빈 줄은 금액이 있어도 아니다', async () => {
+    assert.deepStrictEqual(await facts('r_filled'), ['ended', 4, 1111]);
+  });
+
+  /* 작업보드는 빈 준비 줄에 손으로 적은 이름도 사람으로 센다 — 피드가 빠뜨리면 그만큼 덜 보낸다(지급 부족) */
+  const blank = o => ({ name: null, ...o });
+  /* 줄 조회가 실제로 돌려준 줄(seq) — 줄 수와 상품값 줄이 같은 줄을 보는지 */
+  const pricedSeqs = async w => {
+    let seqs = [];
+    await feed.works({ ...pg, query: async (sql, params) => {
+      const res = await pg.query(sql, params);
+      if (/payback_filled_rows/.test(String(sql))) seqs = res.rows.filter(r => r.sheetId === w.sheet && r.tabName === w.tab).map(r => r.rowIndex);
+      return res;
+    } });
+    return seqs.sort((a, b) => a - b);
+  };
+  const seqsOf = async (w, cells) => (await db.query(
+    `SELECT seq FROM campaign_participants WHERE sheet_id = $1 AND tab_name = $2 AND row_json->>'결제금액' = ANY($3::text[]) AND deleted_at IS NULL ORDER BY seq`,
+    [w.sheet, w.tab, cells])).rows.map(r => r.seq);
+
+  const rTyped = await mkRecruit('r_typed', { seats: [
+    blank({ typed: {}, cell: '1500' }),
+    blank({ typed: { field: 'phone8', value: '99887766' } }),
+    blank({ typed: { field: 'recipient_name' }, cell: '30' }),
+    blank({ typed: { reverted: true }, cell: '7000' }),
+    blank({ typed: { value: '   ' }, cell: '8000' })] });
+  await ta('§12 작업보드에서 빈 줄에 손으로 적은 이름·수취인·연락처 = 채워진 줄 · 상품값 = 표시값, 없으면 계획 평균', async () => {
+    assert.deepStrictEqual(await facts('r_typed'), ['ended', 3, 11530]);
+  });
+  await ta('§12 되돌린 편집·공백만 적은 편집은 세지 않는다 · 줄 수와 상품값 줄이 같은 줄', async () => {
+    const seqs = await pricedSeqs(rTyped);
+    assert.deepStrictEqual([seqs.length, (await facts('r_typed'))[1]], [3, 3]);
+    const excluded = await seqsOf(rTyped, ['7000', '8000']);
+    assert.strictEqual(excluded.length, 2);
+    for (const s of excluded) assert(!seqs.includes(s), String(s));
+  });
+  /* identity 앵커 — 편집 원장은 신원키에 매달린다. 같은 탭의 살아 있는 줄에 신원키가 겹치면 어느 줄인지 몰라 무시(작업보드와 같음).
+     지운 줄·다른 탭의 같은 신원키는 겹침이 아니다 */
+  const typedBy = (identity, cell, o = {}) => blank({ identity, cell, typed: { anchor: 'identity' }, ...o });
+  const rIdent = await mkRecruit('r_typed_ident', { seats: [
+    typedBy('key-a', '200'), blank({ identity: 'key-a', cell: '900', deleted: true }),
+    typedBy('key-dup', '9000'), blank({ identity: 'key-dup', cell: '9001' })] });
+  const rIdent2 = await mkRecruit('r_typed_ident2', { seats: [typedBy('key-a', '400')] });
+  await ta('§12 신원키 편집 — 살아 있는 줄에서만 겹침을 본다(지운 줄·다른 탭의 같은 키는 무관) · 겹치면 안 셈', async () => {
+    assert.deepStrictEqual(await facts('r_typed_ident'), ['ended', 1, 200]);
+    assert.deepStrictEqual(await facts('r_typed_ident2'), ['ended', 1, 400]);
+    assert.deepStrictEqual(await pricedSeqs(rIdent), await seqsOf(rIdent, ['200']));
+    assert.deepStrictEqual(await pricedSeqs(rIdent2), await seqsOf(rIdent2, ['400']));
+  });
+
+  await mkRecruit('r_p_board', { seats: [{ cell: '12,300원', orderPrice: '99999' }] });
+  await mkRecruit('r_p_edit', { seats: [{ cell: '12000', edit: '9,000' }, { cell: '12000', orderPrice: '12000', edit: '8000' }] });
+  await mkRecruit('r_p_order', { seats: [{ orderPrice: '7,700원' }, { cell: '', orderPrice: '1100' }] });
+  await mkRecruit('r_p_avg', { seats: [{}, { cell: '미정' }], pay: 100004 });
+  await mkRecruit('r_p_zero', { seats: [{ cell: '0', orderPrice: '5000' }, { cell: '0원' }] });
+  await mkRecruit('r_p_orderdel', { seats: [{ orderPrice: '99999', orderDeleted: true }] });
+  await ta('§12 상품값 ① 작업보드 표시값(주문 금액보다 먼저)', async () => { assert.deepStrictEqual(await facts('r_p_board'), ['ended', 1, 12300]); });
+  await ta('§12 상품값 ① 작업보드에서 고친 값(줄 앵커 · 주문 앵커)', async () => { assert.deepStrictEqual(await facts('r_p_edit'), ['ended', 2, 17000]); });
+  await ta('§12 상품값 ② 표시값이 없으면 연결 주문 금액(campaign:* 원장도 줄의 주문 id 로)', async () => { assert.deepStrictEqual(await facts('r_p_order'), ['ended', 2, 8800]); });
+  await ta('§12 상품값 ③ 둘 다 없으면 계획 평균 round(계획 제품비 ÷ 모집인원)', async () => { assert.deepStrictEqual(await facts('r_p_avg'), ['ended', 2, 20000]); });
+  await ta('§12 상품값 — 표시값이 명시적 0 이면 0(주문 금액·평균으로 채우지 않는다)', async () => { assert.deepStrictEqual(await facts('r_p_zero'), ['ended', 2, 0]); });
+  await ta('§12 상품값 — 삭제된 주문의 금액은 쓰지 않는다(평균)', async () => { assert.deepStrictEqual(await facts('r_p_orderdel'), ['ended', 1, 10000]); });
+
+  await mkRecruit('r_split', { camps: [{ archived: true, bank: 'split_kbank' }], seats: TWO() });
+  await mkRecruit('r_qna', { camps: [{ archived: true, kind: 'qna' }], seats: TWO() });
+  await mkRecruit('r_booking', { camps: [{ archived: true, kind: 'booking' }], seats: TWO() });
+  await mkRecruit('r_norows', { seats: [] });
+  await mkRecruit('r_allblank', { seats: [{ name: null }, { name: null }] });
+  await mkRecruit('r_nocount', { count: 0, seats: [{}] });
+  await ta('§12 우리가 상품값을 안 보내는 작업(제품비 업체 · Q&A) = 0', async () => {
+    assert.deepStrictEqual(await facts('r_split'), ['ended', 2, 0]);
+    assert.deepStrictEqual(await facts('r_qna'), ['ended', 2, 0]);
+  });
+  await ta('§12 예약리뷰 = filled_product null(줄마다 규칙이 다르다)', async () => { assert.deepStrictEqual(await facts('r_booking'), ['ended', 2, null]); });
+  await ta('§12 표에 줄이 하나도 없으면 filled_count null(0 아님)', async () => { assert.deepStrictEqual(await facts('r_norows'), ['ended', null, null]); });
+  await ta('§12 줄은 있는데 채워진 줄이 없으면 0 · 0', async () => { assert.deepStrictEqual(await facts('r_allblank'), ['ended', 0, 0]); });
+  await ta('§12 모집 0 = 덜 찬 작업이 아니다 → 금액 없는 줄이 있어도 null(0 으로 꾸미지 않는다)',async () => { assert.deepStrictEqual(await facts('r_nocount'), ['ended', 1, null]); });
+
+  await ta('§12 작업이 늘어도 조회 수는 그대로(작업마다 조회하지 않는다)', async () => {
+    let n = 0;
+    const counting = { ...pg, query: (sql, params) => { n++; return pg.query(sql, params); } };
+    await feed.works(counting);
+    const before = n; n = 0;
+    await mkRecruit('r_more', { seats: TWO() });
+    await feed.works(counting);
+    assert.strictEqual(n, before);
+  });
+
+  const strip3 = w => { const { recruit_state, filled_count, filled_product, ...rest } = w; return rest; };
+  for (const [label, pattern] of [['상태 조회', /payback_recruit_state/], ['줄 조회', /payback_filled_rows/], ['작업보드 금액 조회', /jsonb_to_recordset/]]) {
+    await ta(`§12 ${label} 실패 — 모든 작업에서 세 키만 null · 다른 키는 그대로 · 경고 로그`, async () => {
+      const { logger } = require('../src/utils/logger');
+      const good = await feed.works(pg);
+      const warns = [], orig = logger.warn;
+      logger.warn = m => { warns.push(String(m)); };
+      let bad, hits = 0;
+      try {
+        bad = await feed.works({ ...pg, query: (sql, params) => (pattern.test(String(sql)) ? (hits++, Promise.reject(new Error('facts boom'))) : pg.query(sql, params)) });
+      } finally { logger.warn = orig; }
+      assert(hits > 0, '그 조회가 실제로 있어야 한다');
+      assert(warns.some(m => /facts boom/.test(m)), '경고 로그');
+      for (const w of bad) assert.deepStrictEqual([w.recruit_state, w.filled_count, w.filled_product], [null, null, null], w.work_order_id);
+      assert.deepStrictEqual(bad.map(w => Object.keys(w)), good.map(w => Object.keys(w)), '키 목록 불변');
+      assert.deepStrictEqual(bad.map(strip3), good.map(strip3), '다른 값 불변');
+    });
+  }
+  await ta('§12 개인정보를 싣지 않는다 — 줄의 이름·수취인·연락처·계좌가 응답에 없다', async () => {
+    const out = await feed.works(pg);
+    const text = JSON.stringify(out);
+    for (const v of ['가짜리뷰어', '가짜이름', '가짜수취', '99887766', '손입력이름']) assert(!text.includes(v), v);
+    for (const w of out) for (const k of Object.keys(w)) assert(!/name$|phone|account|holder/.test(k) || k === 'tab_name', k);
+  });
+
+  await ta('§12 진짜 마이그레이션 스키마에서도 세 값이 나온다(칸 이름이 틀리면 조용히 null 이 되므로)', async () => {
+    const real = new PGlite();
+    const dir = path.join(ROOT, 'migrations');
+    const strip = sql => sql.replace(/CREATE EXTENSION[^;]*;/gi, '').replace(/CREATE INDEX[^;]*gin_trgm_ops[^;]*;/gi, '');
+    for (const f of fs.readdirSync(dir).filter(n => n.endsWith('.sql')).sort()) {
+      const sql = fs.readFileSync(path.join(dir, f), 'utf8');
+      try { await real.exec(sql); } catch (_) { try { await real.exec(strip(sql)); } catch (_) { /* 이 시험과 무관한 파일 */ } }
+    }
+    await real.query(`INSERT INTO work_orders (id, title, status, start_date, recruit_count, pay_amount, linked_tab_sheet_id, linked_tab_name)
+      VALUES ('wo_real','작업','reviewing','2026-12-02',10,100000,'SREAL','TREAL')`);
+    await real.query(`INSERT INTO recruit_campaigns (id, title, linked_sheet_id, linked_tab_name, status, archived_at) VALUES ('rc_real','c','SREAL','TREAL','closed',NOW())`);
+    const { rows: [os] } = await real.query(`INSERT INTO order_submissions (sheet_id, tab_name, price) VALUES ('campaign:x','TREAL','7700') RETURNING id`);
+    await real.query(`INSERT INTO campaign_participants (sheet_id, tab_name, seq, reviewer_name, order_submission_id) VALUES ('SREAL','TREAL',1,'가짜',$1), ('SREAL','TREAL',2,'가짜',NULL)`, [os.id]);
+    const { rows: [typed] } = await real.query(`INSERT INTO campaign_participants (sheet_id, tab_name, seq, source) VALUES ('SREAL','TREAL',3,'manual') RETURNING id`);
+    await real.query(`INSERT INTO participant_edits (sheet_id, tab_name, anchor_type, anchor_value, field, kind, value_text)
+      VALUES ('SREAL','TREAL','manual',$1,'reviewer_name','text','손입력이름')`, [String(typed.id)]);
+    const w = byId(await feed.works(adapter(real)), 'wo_real');
+    assert.deepStrictEqual([w.recruit_state, w.filled_count, w.filled_product], ['ended', 3, 27700]);
+    await real.close();
+  });
+  await ta('§12 채워진 줄 조건은 filledOverlaySql 을 부른다(줄 수·상품값 줄 둘 다 · 사본 금지)', async () => {
+    const src = R('src/services/paybackLedgerFeed.service.js');
+    assert.strictEqual((src.match(/\$\{filledOverlaySql\('cp'\)\}/g) || []).length, 2, '줄 수와 상품값 줄');
+    assert(!/\bfilledSql\(/.test(src), '원본 칸만 보는 판을 다시 쓰지 않는다');
+    assert(/\$\{anchorColsSql\('p'\)\}/.test(src), '앵커 칸도 단일 출처');
+    assert(!/recipient_name/.test(src), '채워진 줄 조건을 피드에 베끼지 않는다');
   });
 
   console.log(`\n  ${pass} passed, ${fail} failed\n`);
