@@ -248,3 +248,9 @@ html:root #preLockBox .e{font-size:1.1rem;flex:none}
 html:root #preLockBox .m{font-size:.88rem;margin:0;flex:none}
 html:root #preLockBox .s{margin:0;flex:1;min-width:0;line-height:1.5}
 html:root #preLockBox .s br{display:none}
+
+/* ── 결정 557 — 알고 남겼던 것 정리(전역 다듬기 7묶음) ── */
+/* 「모집 종료」 딱지: 끝난 카드는 통째로 흐리게(불투명도 .6 · campaign-cards.js) 그려져 회색 바탕 + 흰 글자는 거의 안 읽혔다 → 바탕을 먹색으로(흐려진 뒤 대비 4.6) */
+html:root .pcard .pt-ribbon.closedr{background:var(--rv-ink)}
+/* 공고 머리줄 제목: 한 줄에서 잘리던 것을 두 줄까지 — 참여한 뒤 화면에는 제목 전체가 다른 곳에 없다 */
+html:root .hd-tt{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.3}

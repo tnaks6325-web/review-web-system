@@ -13,7 +13,7 @@
       (매니페스트·아이콘은 더 이상 저장하지 않으므로 바꿔도 VERSION 을 올릴 필요가 없다 — 단 설치된 앱의
        이름·시작 주소·아이콘을 바꿀 때는 `id` 칸(/search.html)을 그대로 둔다. 바꾸면 다른 앱으로 보인다.)
    ══════════════════════════════════════════════════════════════ */
-const VERSION = 'iarev-pwa-v4';   // v4 = 결정 541(offline.html 색)
+const VERSION = 'iarev-pwa-v5';   // v5 = 결정 557(offline.html 그림) · v4 = 결정 541(offline.html 색)
 const CACHE = `${VERSION}`;
 const PRECACHE = ['/offline.html'];
 
