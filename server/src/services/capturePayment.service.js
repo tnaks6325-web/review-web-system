@@ -6,6 +6,7 @@
  * ★ 정의: 작업의 결제금액 = 실제 청구금액 = **상품금액 + 배송비** (예 9,900 + 2,500 = 12,400).
  *   · 리뷰어 포인트·적립금·충전머니 사용은 **빼지 않는다**(최종 0원이어도 12,400).
  *   · 쿠폰·즉시할인은 작업 설정 「사전 협의 쿠폰 = 있음」일 때만 뺀다(없음·미설정은 안 뺌).
+ *     ★ 예외(결정 554): 쿠폰을 뺀 금액이 그 공고의 금액과 **원 단위까지 같고** 빼기 전 금액은 공고 금액이 아니면 뺀다.
  *   · 작업 설정 「배송비 조건」(무료/유료[+금액])은 화면과 **대조**하고, 배송비 줄이 잘려 안 보일 때만 설정 금액으로 채운다.
  *
  * ★ AI 는 숫자를 고르지 않고 **읽기만** 한다(상품금액·배송비·쿠폰·포인트·최종결제). 계산은 이 파일(서버)이 한다.
@@ -14,7 +15,7 @@
  * ★ fail 방향 = fail-open: 부품을 못 읽었거나 서로 안 맞으면(상품 + 배송 − 쿠폰 − 포인트 ≠ 최종결제) **옛 단일 값**(`price`)을 그대로 쓴다.
  *   (지금보다 나빠지지 않는다.) 설정과 화면이 어긋나도 막지 않는다 — 화면 금액을 쓰고 직원용 표시(flag `shipping_differs`)만 남긴다.
  *
- * 순수 함수만 둔다(DB·네트워크 없음) — 설정 조회는 `loadSettings`.
+ * 순수 함수만 둔다(DB·네트워크 없음) — 설정 조회는 `loadSettings` · 공고 금액 조회는 `loadNoticeAmounts`.
  */
 
 /** ★ 판매가 할인(상품할인·즉시할인·판매가 할인 — 누구나 받는 가격)은 **항상 뺀다**(사용자 권장안 2026-12-07 · 확인 중).
@@ -101,10 +102,15 @@ function readParts(payment) {
 
 const _fmt = (n) => Number(n).toLocaleString('ko-KR');
 
+/** 공고 금액 목록 → 양의 정수 집합(없음·모양이 다름 = 빈 집합 = 종전 판정). */
+function _noticeSet(v) {
+  return new Set((Array.isArray(v) ? v : []).filter((x) => Number.isInteger(x) && x > 0 && x <= MAX_WON));
+}
+
 /**
  * 결제금액 계산(순수).
  * @param {{price?:any, payment?:object}} raw  AI 가 읽은 값 — price = 옛 단일 값(화면의 총 결제금액/주문금액), payment = 부품
- * @param {object} [settings] normalizeSettings 결과(없음 = 미설정)
+ * @param {object} [settings] normalizeSettings 결과(없음 = 미설정) · 선택 `noticeAmounts` = 이 공고의 금액들(결정 554)
  * @returns {{
  *   price: number|null,            // 계산 결과(없으면 옛 값 또는 null)
  *   legacy: number|null,           // 옛 단일 값
@@ -115,7 +121,8 @@ const _fmt = (n) => Number(n).toLocaleString('ko-KR');
  *   shippingApplied: number,       // 결제금액에 더한 배송비
  *   shippingFromSetting: boolean,  // 배송비 줄이 안 보여 설정 금액을 더했는가
  *   shippingDerived: boolean,      // 배송비 줄을 못 읽었지만 최종결제 − 상품금액 차액으로 알아냈는가
- *   couponDeducted: number,        // 협의 쿠폰 「있음」으로 뺀 금액
+ *   couponDeducted: number,        // 뺀 쿠폰 금액(협의 쿠폰 「있음」 또는 공고 금액 일치)
+ *   couponMatchedNotice: boolean,  // 「있음」이 아닌데 쿠폰을 뺀 금액이 공고 금액과 같아서 뺐는가(결정 554)
  *   flags: string[]                // 직원용 표시 — 'shipping_differs'
  * }}
  */
@@ -125,7 +132,7 @@ function computeCapturePrice(raw, settings) {
   const legacy = (() => { const n = parseWon(r.price); return n && n > 0 ? n : null; })();
   const out = {
     price: legacy, legacy, source: 'legacy', reason: '', itemAmount: null, shippingScreen: null,
-    shippingApplied: 0, shippingFromSetting: false, shippingDerived: false, itemDerived: false, couponDeducted: 0, instantDeducted: 0, flags: [],
+    shippingApplied: 0, shippingFromSetting: false, shippingDerived: false, itemDerived: false, couponDeducted: 0, couponMatchedNotice: false, instantDeducted: 0, flags: [],
   };
   if (!r.payment || typeof r.payment !== 'object') { out.reason = 'no_parts'; return out; }
   const q = readParts(r.payment);
@@ -203,8 +210,16 @@ function computeCapturePrice(raw, settings) {
     }
   }
 
-  const couponDeducted = st.agreedCoupon === 'has' && coupon > 0 ? coupon : 0;   // 포인트는 어떤 경우에도 안 뺀다
+  let couponDeducted = st.agreedCoupon === 'has' && coupon > 0 ? coupon : 0;   // 포인트는 어떤 경우에도 안 뺀다
   const instantDeducted = DEDUCT_INSTANT_DISCOUNT ? instant : 0;
+  // 결정 554 — 공고 금액이 「쿠폰 적용 후 금액」인데 설정이 비어 있는 작업. 최종결제까지 확인된 화면에서, 빼기 전 금액은 공고 금액이 아니고
+  //   뺀 금액은 공고 금액과 **정확히** 같을 때만 뺀다(근사치 금지 — 개인 쿠폰은 계속 안 뺀다).
+  let couponMatchedNotice = false;
+  if (st.agreedCoupon !== 'has' && coupon > 0 && verified) {
+    const notice = _noticeSet(st.noticeAmounts);
+    const before = q.itemAmount + applied - instantDeducted;
+    if (!notice.has(before) && notice.has(before - coupon)) { couponDeducted = coupon; couponMatchedNotice = true; }
+  }
   const deducted = couponDeducted + instantDeducted;
   const price = q.itemAmount + applied - deducted;
   if (!(price > 0)) { out.reason = 'non_positive'; return out; }
@@ -214,7 +229,7 @@ function computeCapturePrice(raw, settings) {
     // itemAmount = 비교용 상품금액(판매가 할인 · **협의 쿠폰 있음으로 뺀 쿠폰**까지 뺀 값 — 공고 금액은 쿠폰 적용 후 금액이므로 · Codex 리뷰 2026-12-08)
     itemAmount: q.itemAmount - instantDeducted - couponDeducted, shippingScreen: q.shippingFee, shippingApplied: applied,
     shippingSetting: settingLabel(st),
-    shippingFromSetting: fromSetting, shippingDerived, itemDerived, couponDeducted, instantDeducted, flags,
+    shippingFromSetting: fromSetting, shippingDerived, itemDerived, couponDeducted, couponMatchedNotice, instantDeducted, flags,
   };
 }
 
@@ -232,7 +247,7 @@ function applyToExtracted(extracted, settings) {
   if (c.source !== 'legacy') out.price = _fmt(c.price);
   out.priceInfo = {
     source: c.source, reason: c.reason, itemAmount: c.itemAmount, shippingScreen: c.shippingScreen,
-    shippingApplied: c.shippingApplied, shippingSetting: c.shippingSetting || '', shippingFromSetting: c.shippingFromSetting, shippingDerived: c.shippingDerived, itemDerived: c.itemDerived, couponDeducted: c.couponDeducted, instantDeducted: c.instantDeducted, flags: c.flags,
+    shippingApplied: c.shippingApplied, shippingSetting: c.shippingSetting || '', shippingFromSetting: c.shippingFromSetting, shippingDerived: c.shippingDerived, itemDerived: c.itemDerived, couponDeducted: c.couponDeducted, couponMatchedNotice: c.couponMatchedNotice, instantDeducted: c.instantDeducted, flags: c.flags,
   };
   if (parts) out.payment = parts;
   return out;
@@ -250,6 +265,20 @@ function recomputeFromBody(body, settings) {
   if (!blob || typeof blob !== 'object' || Array.isArray(blob)) return null;
   const c = computeCapturePrice({ price: blob.legacy, payment: blob.payment }, settings);
   return c.source === 'legacy' ? null : c;
+}
+
+/**
+ * 제출 재계산에 쓸 설정(순수 · 결정 554) — 공고 금액은 **화면이 보낸 캡처 금액(productCapturePrice)이 공고 금액을 넣어 다시 계산한 값과 같을 때만** 태운다.
+ * ★ 다르면 화면은 쿠폰 적용 전 금액을 채운 것이다(옛 화면은 공고를 알려 주지 않는다). 이때 상품금액만 낮춰 잡으면
+ *   틀린 금액이 저장되면서 금액 차이 알림까지 꺼진다 → 받은 설정 그대로(= 종전 판정 · 알림 유지).
+ */
+function settingsForSubmit(body, settings, noticeAmounts) {
+  if (!_noticeSet(noticeAmounts).size) return settings;
+  const sent = parseWon((body || {}).productCapturePrice);
+  if (sent === null) return settings;
+  const withNotice = { ...(settings || EMPTY_SETTINGS), noticeAmounts };
+  const c = recomputeFromBody(body, withNotice);
+  return c && c.price === sent ? withNotice : settings;
 }
 
 /** 안내 한 줄(리뷰어 화면 · 자동채움 금액 칸 아래) — 부품으로 계산한 경우에만. 짧게(사용자 확정 2026-12-07 Q4). */
@@ -306,7 +335,65 @@ async function loadSettings({ holdCtx, campaignId, sheetId, tabName, db } = {}) 
   }
 }
 
+// ── 공고 금액 조회(결정 554) ───────────────────────────────────────────
+
+const _warn = (msg, e) => { try { require('../utils/logger').logger.warn(`[capturePayment] ${msg}: ${(e && e.message) || e}`); } catch (_) { /* 로그 실패는 무시 */ } };
+
+/** 공고 한 건의 금액들 — 삭제 안 된 옵션(마감 포함: 마감 전에 신청했을 수 있다) · 수량 단계 ·
+ *  옵션이 없거나 금액이 0 인 옵션이 하나라도 있으면 공고 공통 1건 금액(`capturePriceCheck.loadExpected` 의 되돌림과 같게). */
+async function _campaignAmounts(d, cid) {
+  const opts = (await d.query(`SELECT pay_amount FROM campaign_options WHERE campaign_id = $1 AND COALESCE(status, 'active') <> 'deleted'`, [cid])).rows;
+  const tiers = (await d.query('SELECT pay_amount FROM campaign_qty_tiers WHERE campaign_id = $1 AND pay_amount > 0', [cid])).rows;
+  const out = [...opts, ...tiers].map((r) => Number(r.pay_amount));
+  if (!opts.length || opts.some((r) => !(Number(r.pay_amount) > 0))) {
+    const c = (await d.query(`SELECT work_detail->>'productLines' AS pl, work_detail->>'payAmount' AS pay FROM recruit_campaigns WHERE id = $1 LIMIT 1`, [cid])).rows[0];
+    if (c) out.push(require('./capturePriceCheck.service').wholeCampaignPay(c.pl, c.pay));
+  }
+  return out;
+}
+
+/**
+ * 이 작업의 공고 금액들(양의 정수 · 중복 없음). 던지지 않는다 — 실패·못 찾음 = [] (= 종전 판정).
+ * 공고 찾는 순서는 `loadSettings` 와 같다(+ sheetId 의 campaign:<id>). 작업표 연결은 보관 안 된 공고를 최신순 5개까지 합친다.
+ * 검증된 홀드가 있으면 고른 단계 금액과 신청 시각 금액(capturePriceCheck.loadExpected)도 더한다.
+ */
+async function loadNoticeAmounts({ holdCtx, campaignId, sheetId, tabName, db } = {}) {
+  try {
+    const d = db || _db();
+    const held = holdCtx && holdCtx.verified ? holdCtx : null;
+    let cid = campaignId ? String(campaignId) : '';
+    if (!cid && held && held.campaignId) cid = String(held.campaignId);
+    for (const v of [tabName, sheetId]) { if (!cid) { const m = /^campaign:(.+)$/.exec(String(v || '')); if (m) cid = m[1]; } }
+    let ids = cid ? [cid] : [];
+    if (!cid && sheetId && tabName) {
+      ids = (await d.query(
+        `SELECT rc.id
+           FROM recruit_campaigns rc
+           LEFT JOIN tab_configs tc ON tc.sheet_id = $1 AND tc.tab_name = $2
+          WHERE rc.linked_sheet_id = $1
+            AND (rc.linked_tab_name = $2 OR (COALESCE(tc.tab_gid, '') <> '' AND rc.linked_tab_gid = tc.tab_gid))
+            AND rc.archived_at IS NULL
+          ORDER BY rc.created_at DESC
+          LIMIT 5`, [sheetId, tabName])).rows.map((r) => r.id);
+    }
+    const out = [];
+    for (const id of ids) out.push(...await _campaignAmounts(d, id));
+    if (held) {
+      out.push(Number(held.qtyTierAmount));
+      try {
+        const ex = await require('./capturePriceCheck.service').loadExpected({ holdCtx: held, db: d });
+        if (ex) out.push(ex.expected);
+      } catch (e) { _warn('신청 시각 금액 조회 실패 — 나머지 공고 금액만 사용', e); }
+    }
+    return [..._noticeSet(out)];
+  } catch (e) {
+    _warn('공고 금액 조회 실패 — 쿠폰 대조 없이 판독', e);
+    return [];
+  }
+}
+
 module.exports = {
+  settingsForSubmit, loadNoticeAmounts,
   DEDUCT_INSTANT_DISCOUNT,
   EMPTY_SETTINGS, settingLabel, shippingDiffersFlag, normalizeShippingType, normalizeShippingFee, normalizeAgreedCoupon, normalizeSettings,
   parseWon, readParts, computeCapturePrice, applyToExtracted, recomputeFromBody, reviewerNote, loadSettings, __setPoolForTest,

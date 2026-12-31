@@ -445,7 +445,7 @@ function adapter(db) {
   const facts = async id => { const w = byId(await feed.works(pg), id); return [w.recruit_state, w.filled_count, w.filled_product]; };
   const TWO = () => [{ cell: '1000' }, { cell: '2000' }, { name: null }];   // 채워진 줄 2 + 빈 줄 1
 
-  /* 상품값은 「끝남 · 마감 아님」 작업 중 덜 찬 것 + 다 찼거나 넘친 케이뱅크 것만 — 끝난 작업 전부의 줄을 읽으면 피드가 느려진다(결정 554).
+  /* 상품값은 「끝남 · 마감 아님」 작업 중 덜 찬 것 + 다 찼거나 넘친 케이뱅크 것만 — 끝난 작업 전부의 줄을 읽으면 피드가 느려진다(결정 555).
      ★ 이 네 시험은 §12 맨 앞이어야 한다(아직 대상 작업이 하나도 없어야 「대상 없음」을 볼 수 있다). */
   const moneyQueries = async () => {
     const seen = { rows: [], board: [] };
@@ -484,7 +484,7 @@ function adapter(db) {
 
   await mkRecruit('r_full', { count: 2, seats: TWO() });
   await mkRecruit('r_over', { count: 1, seats: TWO() });
-  await ta('§12 다 채웠거나 넘친 케이뱅크 작업 = 채워진 줄 전부의 상품값 합(결정 554)', async () => {
+  await ta('§12 다 채웠거나 넘친 케이뱅크 작업 = 채워진 줄 전부의 상품값 합(결정 555)', async () => {
     assert.deepStrictEqual(await facts('r_full'), ['ended', 2, 3000]);
     assert.deepStrictEqual(await facts('r_over'), ['ended', 2, 3000]);
   });
@@ -617,7 +617,7 @@ function adapter(db) {
   await ta('§12 줄은 있는데 채워진 줄이 없으면 0 · 0', async () => { assert.deepStrictEqual(await facts('r_allblank'), ['ended', 0, 0]); });
   await ta('§12 모집 0 + 금액 아는 줄 없음 = null(0 으로 꾸미지 않고 0 으로 나누지 않는다)',async () => { assert.deepStrictEqual(await facts('r_nocount'), ['ended', 1, null]); });
 
-  /* ═══ §13 다 찼거나 넘친 끝난 작업 — 계획 합계를 믿지 않는다(결정 554) ═══ */
+  /* ═══ §13 다 찼거나 넘친 끝난 작업 — 계획 합계를 믿지 않는다(결정 555) ═══ */
   /* 사고 모양: 모집 9 → 3 으로 줄였는데 pay_amount 는 9명 합계(900,000) 그대로 → 계획 평균 300,000 은 3배 */
   const inc = await mkRecruit('r_incident', { count: 9, pay: 900000, seats: [{ cell: '90000' }, { cell: '95000' }, { cell: '100000' }] });
   await db.query(`UPDATE tab_configs SET review_fee = 1000 WHERE sheet_id = $1 AND tab_name = $2`, [inc.sheet, inc.tab]);
@@ -688,7 +688,7 @@ function adapter(db) {
       for (const w of bad) assert.deepStrictEqual([w.recruit_state, w.filled_count, w.filled_product], [null, null, null], w.work_order_id);
       assert.deepStrictEqual(bad.map(w => Object.keys(w)), good.map(w => Object.keys(w)), '키 목록 불변');
       assert.deepStrictEqual(bad.map(noOpen), good.map(noOpen), '다른 값 불변');
-      /* 결정 554 — 상품값을 모르면 open_amount 만 계획 평균 어림으로 돌아간다(실제 평균과 다른 작업은 r_incident 하나) */
+      /* 결정 555 — 상품값을 모르면 open_amount 만 계획 평균 어림으로 돌아간다(실제 평균과 다른 작업은 r_incident 하나) */
       assert.deepStrictEqual(bad.map(w => w.open_amount),
         good.map(w => (w.work_order_id === 'r_incident' ? 2 * (300000 + 1000) + 50000 : w.open_amount)));
     });

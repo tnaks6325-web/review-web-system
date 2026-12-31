@@ -199,11 +199,11 @@ async function batchItems(batchIds, db = pool) {
  *      ② 리뷰를 제출했는데 입금도 대량이체도 아직인 줄(review_index.is_submitted · 입금 칸 비어 있음 · payment_records 없음 · 대량이체 pending/paid 없음 ·
  *         「리뷰 안 써서 종결」 아님) — 입금 대상 목록 조건의 **부분집합** 을 일부러 느슨하게 센다(모르면 남은 것으로 센다 → 상계가 늦어질 뿐 일찍 나가지 않는다).
  *         금액은 줄마다 계산하지 않고 (줄당 제품비 + 리뷰비 단가) × 건수 로 어림한다. 줄당 제품비 = filled_product 를 알고 filled_count > 0 이면
- *         round(filled_product ÷ filled_count), 아니면 계획 제품비 ÷ 모집인원(모집을 줄인 작업은 계획 합계가 옛 인원분일 수 있다 — 결정 554).
+ *         round(filled_product ÷ filled_count), 아니면 계획 제품비 ÷ 모집인원(모집을 줄인 작업은 계획 합계가 옛 인원분일 수 있다 — 결정 555).
  *      제품비 업체(split) 작업은 입금 칸이 업체가 적은 제품비 기록이라 ② 에서 입금 칸 조건을 풀어 센다(입금관리와 같은 이유 — 결정 292).
  *    삭제된 작업오더는 계산하지 않는다(null). 계산이 실패하면 works 전체를 싣지 않는다(빈 목록으로 꾸미지 않는다).
  *  · recruit_state·filled_count·filled_product(결정 552)만 예외 — 실패해도 works 는 싣고 이 세 키만 null(아래 recruitFacts ·
- *    open_amount 의 줄당 제품비는 계획 평균으로 돌아간다). 그때만 onFactsFailed() 를 부른다 — null 만으로는 「공고 없음」과 가를 수 없다(결정 554).
+ *    open_amount 의 줄당 제품비는 계획 평균으로 돌아간다). 그때만 onFactsFailed() 를 부른다 — null 만으로는 「공고 없음」과 가를 수 없다(결정 555).
  */
 const WORKS_FROM = '2026-10-01';
 const KBANK_BANK = 'kbank';
@@ -362,7 +362,7 @@ async function works(db = pool, { from = WORKS_FROM, onFactsFailed } = {}) {
 
   return plans.map(({ r, tabs, primary, tab, plan, bank, closed }) => {
     const fact = facts.get(r.work_order_id) || { recruit_state: null, filled_count: null, filled_product: null };
-    const perRow = fact.filled_product != null && fact.filled_count > 0 ? Math.round(fact.filled_product / fact.filled_count)   // 결정 554
+    const perRow = fact.filled_product != null && fact.filled_count > 0 ? Math.round(fact.filled_product / fact.filled_count)   // 결정 555
       : plan.recruit_count > 0 ? Math.round(plan.planned_product / plan.recruit_count) : 0;
     let openCount = null, openAmount = null;
     if (!r.deleted) {
@@ -417,7 +417,7 @@ function _filledRowPrice(shown, orderPrice) {
  *    ★ 작업보드에서 빈 준비 줄에 손으로 적은 이름·수취인·연락처는 편집 원장(participant_edits)에만 남는다. 작업보드는 그 줄을
  *      사람으로 세므로 원본 칸만 보면 보낼 돈이 모자라고, 작업을 마감할 때까지 모자란 채다(리뷰어 지급 부족 쪽).
  *  · filled_product: **끝남(ended) · 마감 아님(closed=false) · filled_count 를 앎** 이고 ⓐ 덜 참(filled_count < recruit_count · 은행 무관)
- *    또는 ⓑ 다 참·넘침이면서 케이뱅크(bank='kbank' — 인트라넷이 쓰는 것만)일 때, 그 밖은 null(결정 554).
+ *    또는 ⓑ 다 참·넘침이면서 케이뱅크(bank='kbank' — 인트라넷이 쓰는 것만)일 때, 그 밖은 null(결정 555).
  *    끝난 작업 전부의 줄(10,937줄)을 읽으면 피드가 약 2초 → 9~11초가 된다(운영 실측 2026-12-30 · 작업보드 표시값 조회만 6.8~7.3초 ·
  *    인트라넷은 [보냄] 때마다 20초 한도로 부른다) — **대상을 넓히지 말 것.**
  *    조건 안에서: 제품비를 안 보내는 작업 0 · 예약리뷰 null(줄마다 규칙이 다르다).
