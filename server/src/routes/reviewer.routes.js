@@ -35,6 +35,7 @@ const { rejectSuspendedReviewer } = require('../services/reviewerSuspension.serv
 const reviewerOrderIdentity = require('../services/reviewerOrderIdentity.service');
 const { earningsCandidates } = require('../services/reviewEarningsCandidates.service');
 const { boundedReviewRead } = require('../services/boundedReviewRead.service');
+const { loadWorkboardAmounts, workboardAmountKey } = require('../services/paymentWorkboardAmount.service');
 
 
 /**
@@ -1067,7 +1068,8 @@ router.get('/overdue-review-warning', reviewerSessionMiddleware, async (req, res
 });
 
 // GET /api/reviewer/review-earnings?phone8=XX — 리뷰 내역 탭 상단 합계 + 카드별 상품비/리뷰비/썸네일
-//   · 상품비 = order_submissions.price(실제 제출한 결제금액) · 리뷰비 = 연결 공고 review_fee · 썸네일 = thumbnail_url
+//   · 상품비 = 작업보드에 보이는 결제금액(직원이 고친 값 포함 · 입금과 같은 판정 paymentWorkboardAmount · 내 줄로 확인될 때만 · 결정 556)
+//       → 없으면 order_submissions.price(제출한 결제금액) → 명단 줄의 금액 · 리뷰비 = 연결 공고 review_fee · 썸네일 = thumbnail_url
 //   · totals(받을 예정) = 참여중(미제출) 행 / doneTotals(누적) = 제출완료 중 **입금완료된 건만**
 //   · 주문 행매칭(sheet_row=row_index) 실패분은 productPrice=null → 프론트 "상품비 조회안됨"
 //   · phone8(본인+타계정) 스코프. 읽기 전용·best-effort(실패해도 목록은 뜸).
@@ -1097,7 +1099,12 @@ router.get('/review-earnings', async (req, res, next) => {
                   SELECT 1 FROM jsonb_each_text(COALESCE(ri.row_json, '{}'::jsonb)) kv
                   WHERE kv.key ILIKE ANY($2) AND btrim(kv.value) <> ''
                )) AS "isPaid",
-               ${require('../services/reviewObligation.service').finishedTabSql('ri.sheet_id', 'ri.tab_name', 'ri.tab_gid')} AS "finished"
+               ${require('../services/reviewObligation.service').finishedTabSql('ri.sheet_id', 'ri.tab_name', 'ri.tab_gid')} AS "finished",
+               /* 결정 556 — 이 번호의 작업표 줄이 화면에 보이는 명단 줄과 같은 사람이고, 내 것이라는 근거가 줄 번호(참여 링크) 말고도 있을 때만 */
+               (cp.id IS NOT NULL
+                 AND NULLIF(ri.phone8, '') IN (cp.phone8, RIGHT(regexp_replace(COALESCE(os.phone, ''), '[^0-9]', '', 'g'), 8))
+                 AND (cp.owner_reviewer_id = $3 OR os.owner_reviewer_id = $3 OR ca.owner_reviewer_id = $3
+                      OR cp.phone8 = ANY($1) OR ca.owner_phone8 = ANY($1))) AS "workboardOwn"
          FROM earnings_rows ri
          LEFT JOIN campaign_participants cp
            ON cp.sheet_id = ri.sheet_id AND cp.tab_name = ri.tab_name
@@ -1531,6 +1538,19 @@ router.get('/review-earnings', async (req, res, next) => {
       [phoneList, ownerReviewerId, restrictParticipant, participantIdentityId]
     ));
 
+    // 결정 556 — 직원이 작업보드에서 고친 결제금액. 입금(payment.service)과 같은 판정 함수 · 같은 우선순위(작업보드 > 0, 아니면 종전 값).
+    //   ★ 전 줄을 한 번에 읽는다 · 실패 = 종전 금액(503 으로 올리지 않는다) · 판정 결과의 rowJson(이름·계좌·주소)은 응답에 싣지 않는다.
+    let workboardAmounts = new Map();
+    try {
+      const targets = [
+        ...sheetlessOrders.map(o => ({ sheetId: o.participantSheetId, tabName: o.participantTabName, rowIndex: o.participantRowIndex, rowJson: o.rowJson })),
+        ...riRows,
+      ];
+      workboardAmounts = await boundedReviewRead(client => loadWorkboardAmounts(client, targets));
+    } catch (e) { logger.warn(`[review-earnings] 작업보드 금액 조회 실패(종전 금액 사용): ${e.code || e.name}`); }
+    const workboardPriceAt = (sheetId, tabName, rowIndex) =>
+      Number(workboardAmounts.get(workboardAmountKey({ sheetId, tabName, rowIndex }))?.amount) || 0;
+
     // 아이템별 맵 + 합계 (참여중=받을 예정 / 제출완료 중 입금완료=누적)
     const items = {};
     // review_index의 행 번호가 작업보드 순번과 달라 정확 행 매칭이 실패한 과거 건 보완용.
@@ -1549,11 +1569,17 @@ router.get('/review-earnings', async (req, res, next) => {
       const pk = `${o.participantSheetId}||${o.participantTabName}||${o.participantRowIndex}`;
       const parsed = parseInt(String(o.price || '').replace(/[^0-9]/g, ''), 10);
       const price = Number.isFinite(parsed) && parsed > 0 ? parsed : extractAmountNumber(o.rowJson);
-      if (!Object.prototype.hasOwnProperty.call(priceMap, pk) && price > 0) priceMap[pk] = price;
+      const shown = workboardPriceAt(o.participantSheetId, o.participantTabName, o.participantRowIndex);   // 이 주문에 연결된 줄
+      if (shown) priceMap[pk] = shown;
+      else if (!Object.prototype.hasOwnProperty.call(priceMap, pk) && price > 0) priceMap[pk] = price;
       if (!orderFeeMap[pk]) orderFeeMap[pk] = {
         snapshot: o.feeSnapshot, deliveryReviewFeeMixSnapshot: o.deliveryReviewFeeMixSnapshot,
         orderDate: toKstDate(o.orderedAt),
       };
+    }
+    for (const r of riRows) {
+      const shown = r.workboardOwn ? workboardPriceAt(r.sheetId, r.tabName, r.rowIndex) : 0;
+      if (shown) priceMap[r.sheetId + '||' + r.tabName + '||' + r.rowIndex] = shown;   // 아래 카드·합계·누적이 모두 priceMap 을 먼저 본다
     }
     let productTotal = 0, reviewTotal = 0, count = 0, productUnknown = 0, bonusCount = 0;
     let dProductTotal = 0, dReviewTotal = 0, dCount = 0, dProductUnknown = 0, dUnpaidCount = 0, dBonusTotal = 0;
@@ -1610,7 +1636,8 @@ router.get('/review-earnings', async (req, res, next) => {
         JSON.stringify([o.participantSheetId, o.participantTabName, o.participantRowIndex])
       )) continue;
       const parsed = parseInt(String(o.price || '').replace(/[^0-9]/g, ''), 10);
-      const price = Number.isFinite(parsed) && parsed > 0 ? parsed : extractAmountNumber(o.rowJson);
+      const price = workboardPriceAt(o.participantSheetId, o.participantTabName, o.participantRowIndex)
+        || (Number.isFinite(parsed) && parsed > 0 ? parsed : extractAmountNumber(o.rowJson));
       const scalarFee = resolveReviewFee({
         schedules: [],
         fallback: o.reviewFee || 0,

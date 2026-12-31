@@ -1170,7 +1170,7 @@
         <div class="sumrow"><span class="k">리뷰비 <small>(적립)</small></span><span class="v" id="reRev">0원</span></div>
         <div class="sumdiv"></div>
         <div class="sumtot"><span class="k" id="reTotK">받을 금액 합계</span><span class="v" id="reTot">0원</span></div>
-        <div class="sumnote" id="reNote">※ 참여중 캠페인의 <b>실제 제출한 결제금액 + 리뷰비</b> 자동합계. 입금 상태에 따라 실제 입금액은 달라질 수 있어요.</div>
+        <div class="sumnote" id="reNote">※ 참여중 캠페인의 <b>결제금액 + 리뷰비</b> 자동합계. 입금 상태에 따라 실제 입금액은 달라질 수 있어요.</div>
       </div>
       <!-- 참여중 / 제출완료 서브탭 -->
       <div class="review-subtabs">
@@ -2480,7 +2480,7 @@ function renderReviewSummary() {
   if (note) {
     const base = isDone
       ? '※ <b>입금완료된 건</b>의 결제금액 + 리뷰비 누적합계예요.'
-      : '※ 참여중 캠페인의 <b>실제 제출한 결제금액 + 리뷰비</b> 자동합계. 입금 상태에 따라 실제 입금액은 달라질 수 있어요.';
+      : '※ 참여중 캠페인의 <b>결제금액 + 리뷰비</b> 자동합계. 입금 상태에 따라 실제 입금액은 달라질 수 있어요.';
     let extra = '';
     if (isDone && t.unpaidCount) extra += `<br>※ 아직 입금되지 않은 <b>${t.unpaidCount}건</b>은 누적 합계에 포함되지 않았어요.`;
     if (isDone && t.blogBonusTotal > 0) extra += `<br>※ 빠른 포스팅 추가금 <b>${_wonComma(t.blogBonusTotal)}</b>이 리뷰비에 포함돼 있어요.`;   // 결정 517 — 실제 입금액에 든 추가금
