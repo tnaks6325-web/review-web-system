@@ -7,6 +7,7 @@
  *   §3 작업 → 계약 = 탭 링크 우선, 없으면 작업오더 · 둘 다 없으면 null(빈 문자열로 꾸미지 않는다)
  *   §4 회차 id 검사 — 비었음·20개 초과·형식 오류는 400(조용히 버리지 않는다)
  *   §5 라우트 — 키는 헤더로만 · 키 미설정 503 · 틀린 키 401
+ *   §6 라우트 — 모집 상태·상품값 계산이 실패했을 때만 works_facts_failed: true (결정 554) · 다른 키 불변
  *
  * 실행: node tests/paybackLedgerFeed.test.js
  */
@@ -143,6 +144,49 @@ const B2 = '22222222-2222-4222-8222-222222222222';
       assert.strictEqual((await call({ 'x-intake-key': 'wrong' })).code, 401);
       assert.strictEqual((await call({}, { intakeKey: 'secret-key' })).code, 401, '주소(쿼리)의 키는 받지 않는다');
     } finally {
+      if (saved === undefined) delete process.env.ORDER_INTAKE_KEY; else process.env.ORDER_INTAKE_KEY = saved;
+    }
+  });
+
+  await ta('§6 라우트 — 계산 실패를 알릴 때만 works_facts_failed: true · 그 밖에는 키 자체가 없다 · 다른 키 불변', async () => {
+    const router = require(SRC('routes/order.routes'));
+    const layer = router.stack.find(l => l.route && l.route.path === '/payback-ledger/summary');
+    const handler = layer.route.stack[layer.route.stack.length - 1].handle;
+    const call = async () => {
+      const res = { code: 200, body: null, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } };
+      await handler({ headers: { 'x-intake-key': 'secret-key' }, query: {} }, res, e => { throw e; });
+      const { generated_at, ...rest } = res.body;
+      return rest;
+    };
+    const saved = process.env.ORDER_INTAKE_KEY;
+    const orig = { batchSummaries: feed.batchSummaries, tabLinks: feed.tabLinks, works: feed.works, kbankBalance: feed.kbankBalance };
+    let factsFail = false, worksFail = false;
+    Object.assign(feed, {
+      batchSummaries: async () => [{ id: B1 }],
+      tabLinks: async () => [],
+      kbankBalance: async () => ({ balance: 1, at: null }),
+      works: async (db, opts = {}) => {
+        if (factsFail && opts.onFactsFailed) opts.onFactsFailed();
+        if (worksFail) throw new Error('works boom');
+        return [{ work_order_id: 'wo_1', filled_product: null }];
+      },
+    });
+    try {
+      process.env.ORDER_INTAKE_KEY = 'secret-key';
+      const good = await call();
+      assert(!('works_facts_failed' in good), '정상 — 키 자체가 없다');
+      factsFail = true;
+      const bad = await call();
+      assert.strictEqual(bad.works_facts_failed, true);
+      const { works_facts_failed, ...others } = bad;
+      assert.deepStrictEqual(others, good, '다른 키·값 불변');
+      factsFail = false;
+      assert(!('works_facts_failed' in await call()), '앞 요청의 실패가 다음 응답에 남지 않는다');
+      factsFail = true; worksFail = true;
+      const none = await call();
+      assert(!('works' in none) && !('works_facts_failed' in none), 'works 자체가 실패하면 표식도 없다');
+    } finally {
+      Object.assign(feed, orig);
       if (saved === undefined) delete process.env.ORDER_INTAKE_KEY; else process.env.ORDER_INTAKE_KEY = saved;
     }
   });

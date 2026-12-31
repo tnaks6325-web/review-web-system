@@ -673,14 +673,17 @@ function adapter(db) {
   for (const [label, pattern] of [['상태 조회', /payback_recruit_state/], ['줄 조회', /payback_filled_rows/], ['작업보드 금액 조회', /jsonb_to_recordset/]]) {
     await ta(`§12 ${label} 실패 — 모든 작업에서 세 키만 null · 남은 돈 어림은 계획 평균으로 · 다른 값 그대로 · 경고 로그`, async () => {
       const { logger } = require('../src/utils/logger');
-      const good = await feed.works(pg);
+      let okFired = 0, failFired = 0;
+      const good = await feed.works(pg, { onFactsFailed: () => { okFired++; } });   // 공고 없음·탭 여럿의 null 은 실패가 아니다
       const warns = [], orig = logger.warn;
       logger.warn = m => { warns.push(String(m)); };
       let bad, hits = 0;
       try {
-        bad = await feed.works({ ...pg, query: (sql, params) => (pattern.test(String(sql)) ? (hits++, Promise.reject(new Error('facts boom'))) : pg.query(sql, params)) });
+        bad = await feed.works({ ...pg, query: (sql, params) => (pattern.test(String(sql)) ? (hits++, Promise.reject(new Error('facts boom'))) : pg.query(sql, params)) },
+          { onFactsFailed: () => { failFired++; } });
       } finally { logger.warn = orig; }
       assert(hits > 0, '그 조회가 실제로 있어야 한다');
+      assert.deepStrictEqual([okFired, failFired], [0, 1], '실패했을 때만 한 번 알린다');
       assert(warns.some(m => /facts boom/.test(m)), '경고 로그');
       for (const w of bad) assert.deepStrictEqual([w.recruit_state, w.filled_count, w.filled_product], [null, null, null], w.work_order_id);
       assert.deepStrictEqual(bad.map(w => Object.keys(w)), good.map(w => Object.keys(w)), '키 목록 불변');

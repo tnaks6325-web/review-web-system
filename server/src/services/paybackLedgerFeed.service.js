@@ -203,7 +203,7 @@ async function batchItems(batchIds, db = pool) {
  *      제품비 업체(split) 작업은 입금 칸이 업체가 적은 제품비 기록이라 ② 에서 입금 칸 조건을 풀어 센다(입금관리와 같은 이유 — 결정 292).
  *    삭제된 작업오더는 계산하지 않는다(null). 계산이 실패하면 works 전체를 싣지 않는다(빈 목록으로 꾸미지 않는다).
  *  · recruit_state·filled_count·filled_product(결정 552)만 예외 — 실패해도 works 는 싣고 이 세 키만 null(아래 recruitFacts ·
- *    open_amount 의 줄당 제품비는 계획 평균으로 돌아간다).
+ *    open_amount 의 줄당 제품비는 계획 평균으로 돌아간다). 그때만 onFactsFailed() 를 부른다 — null 만으로는 「공고 없음」과 가를 수 없다(결정 554).
  */
 const WORKS_FROM = '2026-10-01';
 const KBANK_BANK = 'kbank';
@@ -220,7 +220,7 @@ function planWork({ payAmount, recruitCount, feeUnit, noProduct }) {
   return { planned_product, recruit_count, review_fee_unit, planned_fee, planned_total: planned_product + planned_fee };
 }
 
-async function works(db = pool, { from = WORKS_FROM } = {}) {
+async function works(db = pool, { from = WORKS_FROM, onFactsFailed } = {}) {
   const payment = require('./payment.service');   // 지연 require — 피드 로드만으로 입금 서비스 전체를 끌어오지 않는다
   const { rows: allWos } = await db.query(
     `SELECT w.id AS work_order_id, w.title, to_char(w.start_date, 'YYYY-MM-DD') AS start_date,
@@ -357,6 +357,7 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
     facts = await recruitFacts(db, plans);
   } catch (e) {
     logger.warn(`[payback-ledger] 모집 상태·채워진 줄 계산 실패(세 키 null): ${e.message}`);
+    if (onFactsFailed) onFactsFailed();
   }
 
   return plans.map(({ r, tabs, primary, tab, plan, bank, closed }) => {
