@@ -15,6 +15,8 @@
  *   C4 우리 문서만 믿는다 · C5 리뷰어 화면 읽기는 15초에 끊음 · C6 원본에 남아 있어야 하는 것
  *   D1·D2 틀 안 카드는 글쇠로도 보기만(inert) · inert 가 없어도 미리보기는 살아남음
  *   D3 벗어나는 중에 크기 맞춤이 먼저 알아도 다시 그림 · D4 옆 칸 폭 감시는 하나 · D5 가이드 링크는 새 창
+ *   E1·E2 같은 내용이 다시 실린 새 문서는 다시 준비해 그림(틀 안 새로고침 · 늦게 온 앞 시도의 문서) · E3 그리다 예외면 옛 미리보기
+ *   E4 접는 칸 상태 유지 · E5 틀 안의 Esc 는 직원 화면으로 · E6 내린 틀은 비움 · E7 못 하는 브라우저 · 길이를 못 잰 때
  *
  * ★ 화면 코드는 복사해 두지 않고 시험할 때 원본에서 잘라 쓴다.
  * 실행: cd server && PLAYWRIGHT_MODULE=<경로> node --test tests/staffPreviewPhone558.test.js
@@ -213,6 +215,9 @@ function fakeFrameDoc(ids) {
   };
 }
 const FRAME_IDS = ['rfpvRoot', 'rfpvRow', 'preCard', 'vJoined', 'holdCd', 'wdCards'];
+const ourDoc = () => { const d = fakeFrameDoc(FRAME_IDS); d.els.rfpvRoot.getBoundingClientRect = () => ({ height: 500 }); return d; };
+/** 틀의 상태와 지금 문서를 꽂는다. prepared = 준비를 마쳤다고 적힌 문서(_rfpvD) — 따로 안 주면 지금 문서 */
+function plug(e, state, doc, prepared = doc) { Object.assign(e.frame, { _rfpv: state, contentDocument: doc, _rfpvD: prepared }); return doc; }
 const GOOD_HEAD = '<style>body{}</style>\n<link rel="stylesheet" href="css/reviewer-frame.css">';
 const okRes = (html) => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(html) });
 const flush = () => new Promise(r => setImmediate(r));
@@ -259,7 +264,8 @@ function runtime({ fetch = () => okRes(GOOD_HEAD), visible = true, frame = true,
   Object.assign(env, {
     sb, sec, host, screen, frame: fr, staff, FrameObserver,
     runTimers: (ms) => env.timers.filter(t => !t.cleared && (ms === undefined || t.ms === ms)).forEach(t => { t.cleared = true; t.fn(); }),
-    loadOurDoc: () => { fr.contentDocument = fakeFrameDoc(FRAME_IDS); fr.contentDocument.els.rfpvRoot.getBoundingClientRect = () => ({ height: 500 }); fr.fire('load'); },
+    // 진짜 브라우저처럼 — 문서가 실릴 때마다 문서도 창(빌려준 이름이 사라진다)도 새것
+    loadOurDoc: () => { const d = ourDoc(); fr.contentDocument = d; fr.contentWindow = { ResizeObserver: FrameObserver }; fr.fire('load'); return d; },
   });
   return env;
 }
@@ -284,9 +290,7 @@ test('VM A5 리뷰어 화면의 사실 — 틀 모양 파일 링크 · 맨 위 �
 test('VM A5 틀이 켜졌을 때 — 두 자리에 같은 카드 · 맨 위 카드만 [참여하기] 숨김 · v18 · 남은 시간 글자가 리뷰어 화면 것과 같다 · 모양 3벌 복사', () => {
   const holdText = vm.runInNewContext(fnSrc(CAMPAIGN, '_holdCdText') + '\n;_holdCdText');
   const e = runtime({ real: true });
-  e.frame._rfpv = 'on'; e.frame.contentDocument = fakeFrameDoc(FRAME_IDS);
-  const d = e.frame.contentDocument;
-  d.els.rfpvRoot.getBoundingClientRect = () => ({ height: 500 });
+  const d = plug(e, 'on', ourDoc());
   for (const min of [5, 20, 35, 59, 60, 90, 125]) {
     e.staff.rf_hold_ttl.value = String(min);
     e.sb._renderPreview();
@@ -434,7 +438,7 @@ test('VM A6 켜지는 길 — 빈 문서 load 는 흘려보냄 · 우리 문서�
 
 test('VM A6 높이는 작은 창 높이를 0 으로 놓고 잰다 — 화면 높이 규칙(100vh)이 있어도 안 길어진다 · 옆 칸이 안 보이면 안 건드림', () => {
   const e = runtime();
-  e.frame._rfpv = 'on'; e.frame.contentDocument = fakeFrameDoc(FRAME_IDS);
+  plug(e, 'on', fakeFrameDoc(FRAME_IDS));
   // 100vh 흉내: 내용 500 + 작은 창의 지금 높이
   e.frame.contentDocument.els.rfpvRoot.getBoundingClientRect = () => ({ height: 500 + (parseFloat(e.frame.style.height) || 0) });
   for (let i = 0; i < 5; i++) e.sb._rfPvFit();
@@ -445,61 +449,88 @@ test('VM A6 높이는 작은 창 높이를 0 으로 놓고 잰다 — 화면 높
 });
 
 /* ═══ C4~C6 — 작은 창이 벗어났을 때 · 읽기가 안 끝날 때 ═══════════════ */
-test('VM C4 우리 문서만 믿는다 — #rfpvRoot·#wdCards 가 다 있어야 한다 · 아니면 틀을 내린다 · 켜진 상태가 아니면 아무것도 안 건드림', () => {
-  const set = (state, doc) => {
+test('VM C4 우리 문서만 믿는다 — 준비를 마친 바로 그 문서이고 #rfpvRoot·#wdCards 가 다 있어야 한다 · 아니면 틀을 내린다 · 켜진 상태가 아니면 아무것도 안 건드림', () => {
+  const set = (state, doc, prepared) => {
     const e = runtime();
-    e.frame._rfpv = state; e.frame.contentDocument = doc;
+    plug(e, state, doc, prepared);
+    e.frame.srcdoc = 'x';
     e.sec.classList.add('rfpv-wait', 'rfpv-on'); e.host.hidden = false;
     return e;
   };
   const look = (e) => [e.sec.classList.contains('rfpv-wait'), e.sec.classList.contains('rfpv-on'), e.host.hidden];
+  const old = fakeFrameDoc(FRAME_IDS);
   const foreign = {
     '리뷰어 공고 화면(#wdCards 만 있다)': fakeFrameDoc(['wdCards']), '#rfpvRoot 만': fakeFrameDoc(['rfpvRoot']),
     '빈 문서': fakeFrameDoc([]), '문서를 못 읽음(딴 출처)': null,
   };
-  for (const [name, doc] of Object.entries(foreign)) {
-    const e = set('on', doc);
+  // 넘어간 경우(준비해 둔 문서가 따로 있다)와, 준비해 둔 문서인데 자리가 없어진 경우 — 둘 다 내린다
+  const cases = Object.entries(foreign).flatMap(([name, doc]) => [[name + ' · 딴 문서', doc, old]].concat(doc ? [[name + ' · 준비해 둔 문서', doc, doc]] : []));
+  cases.push(['자리 이름은 다 있지만 준비하지 않은 새 문서', fakeFrameDoc(FRAME_IDS), old]);
+  for (const [name, doc, prepared] of cases) {
+    const e = set('on', doc, prepared);
     assert.strictEqual(e.sb._rfPvDoc(), null, name);
     assert.strictEqual(e.frame._rfpv, 'off', name);
     assert.deepStrictEqual(look(e), [false, false, true], name + ' — 옛 미리보기가 보여야 한다');
   }
-  const thrown = set('on', null);
+  const thrown = set('on', null, old);
   Object.defineProperty(thrown.frame, 'contentDocument', { get() { throw new Error('cross-origin'); } });
   assert.strictEqual(thrown.sb._rfPvDoc(), null);
   assert.strictEqual(thrown.frame._rfpv, 'off', '읽다가 막혀도 내린다');
-  const ours = fakeFrameDoc(FRAME_IDS), on = set('on', ours);
+  const ours = fakeFrameDoc(FRAME_IDS), on = set('on', ours, ours);
   assert.strictEqual(on.sb._rfPvDoc(), ours);
   assert.strictEqual(on.frame._rfpv, 'on');
   assert.deepStrictEqual(look(on), [true, true, false], '우리 문서면 아무것도 안 바꾼다');
+  assert.strictEqual(on.frame.srcdoc, 'x');
   for (const state of ['wait', 'off', '', undefined]) {
     for (const doc of [ours, fakeFrameDoc(['wdCards'])]) {
-      const e = set(state, doc);
+      const e = set(state, doc, ours);
       assert.strictEqual(e.sb._rfPvDoc(), null, String(state));
       assert.strictEqual(e.frame._rfpv, state);
       assert.deepStrictEqual(look(e), [true, true, false], String(state));
+      assert.strictEqual(e.frame.srcdoc, 'x', String(state) + ' — 비우지 않는다');
     }
   }
 });
 
-test('VM C4 켜진 뒤의 load — 우리 문서가 아니면 바로 옛 미리보기에 다시 그린다 · 다시 켜도 듣는 것은 하나', async () => {
-  const e = runtime();
-  e.sb._rfPvEnsure(); await flush();
-  e.loadOurDoc();
-  assert.strictEqual(e.frame.count('load'), 1, '켜진 뒤에도 load 를 듣는다');
-  e.frame.fire('load');
-  assert.strictEqual(e.renders, 1, '우리 문서의 load 는 다시 그릴 까닭이 없다');
+test('VM C4 켜진 뒤의 load — 준비해 둔 그 문서면 그대로 · 자리 이름이 같은 새 문서면 다시 준비해 그림 · 딴 문서면 옛 미리보기 · 듣는 것은 하나', async () => {
+  const e = runtime({ real: true });
+  e.sb._renderPreview(); await flush();
+  const d1 = e.loadOurDoc();
   assert.strictEqual(e.frame._rfpv, 'on');
-  e.frame.contentDocument = fakeFrameDoc(['wdCards']);
+  assert.strictEqual(e.frame.count('load'), 1, '켜진 뒤에도 load 를 듣는다');
+  const drawn = e.renderInto.length, watched = e.observers.length;
+  const lastDrawn = () => e.renderInto[e.renderInto.length - 1].el;
+
+  e.frame.fire('load');                                     // ① 준비해 둔 그 문서의 load
+  assert.strictEqual(e.renderInto.length, drawn, '다시 그릴 까닭이 없다');
+  assert.strictEqual(e.observers.length, watched, '다시 준비하지 않는다');
+  assert.strictEqual(e.frame._rfpvD, d1);
+  assert.strictEqual(e.frame._rfpv, 'on');
+
+  const d2 = e.loadOurDoc();                                // ② 자리 이름이 같은 새 문서
+  assert.strictEqual(e.frame._rfpv, 'on');
+  assert.strictEqual(e.frame._rfpvD, d2);
+  for (const n of ['CampCards', 'CampWorkDetail', 'DriveThumb']) assert.strictEqual(e.frame.contentWindow[n], e.sb[n], '새 창에 다시 빌려 주기: ' + n);
+  assert.strictEqual(e.observers.length, watched + 1);
+  assert.strictEqual(e.observers[watched].target, d2.els.rfpvRoot, '새 문서의 크기 감시');
+  assert.strictEqual(e.renderInto.length, drawn + 1);
+  assert.strictEqual(lastDrawn(), d2.els.wdCards);
+  assert.strictEqual(d2.els.rfpvRow.innerHTML, '<article class="pcard">CARD</article>');
+
+  const away = fakeFrameDoc(['wdCards']);                   // ③ 딴 문서
+  e.frame.contentDocument = away;
   e.frame.fire('load');
   assertLegacy(e, '딴 주소로 넘어감');
-  assert.strictEqual(e.renders, 2, '다음 입력을 기다리지 않고 다시 그린다');
+  assert.strictEqual(e.renderInto.length, drawn + 2, '다음 입력을 기다리지 않고 다시 그린다');
+  assert.strictEqual(lastDrawn(), e.staff.rf_preview_card, '딴 문서가 아니라 옛 자리에');
+  assert.strictEqual(e.staff.rf_preview_listcard.innerHTML, '<article class="pcard">CARD</article>');
   e.frame.fire('load');
-  assert.strictEqual(e.renders, 2, '내린 뒤의 load 는 흘려보낸다');
-  e.sb._rfPvRetry(); e.sb._rfPvEnsure(); await flush();
+  assert.strictEqual(e.renderInto.length, drawn + 2, '내린 뒤의 load 는 흘려보낸다');
+
+  e.sb._rfPvRetry(); e.sb._renderPreview(); await flush();
   e.loadOurDoc();
   assert.strictEqual(e.frame._rfpv, 'on');
   assert.strictEqual(e.frame.count('load'), 1);
-  assert.strictEqual(e.renders, 3);
 });
 
 test('VM C5 리뷰어 화면 읽기는 15초에 끊는다 — 끊긴 읽기는 붙잡지 않음 · 끝나면 타이머를 지움 · AbortController 가 없어도 읽는다', async () => {
@@ -567,8 +598,7 @@ test('VM C6 원본에 남아 있어야 하는 것 — 창을 열 때 다시 시�
 test('VM D3 크기 맞춤이 먼저 벗어남을 알면 그 자리에서 한 번 다시 그린다 — 우리 문서·켜지 않은 상태에서는 안 그린다', () => {
   for (const [name, state, ids, want] of [['딴 문서', 'on', ['wdCards'], 1], ['우리 문서', 'on', FRAME_IDS, 0], ['꺼진 틀', 'off', ['wdCards'], 0], ['세우는 중', 'wait', ['wdCards'], 0]]) {
     const e = runtime();
-    e.frame._rfpv = state; e.frame.contentDocument = fakeFrameDoc(ids);
-    if (ids === FRAME_IDS) e.frame.contentDocument.els.rfpvRoot.getBoundingClientRect = () => ({ height: 500 });
+    if (ids === FRAME_IDS) plug(e, state, ourDoc()); else plug(e, state, fakeFrameDoc(ids), ourDoc());
     e.sb._rfPvFit();
     assert.strictEqual(e.renders, want, name);
     e.sb._rfPvFit();
@@ -599,6 +629,118 @@ test('VM D4 옆 칸 폭 감시는 하나 — 켜고 · 잃고 · 다시 켜기�
   assert.strictEqual(staffSide.length, 1, '직원 창의 감시자 수');
   assert.strictEqual(staffSide[0].target, e.host);
   assert.strictEqual(e.observers.length - staffSide.length, 3, '작은 창 안 감시는 문서마다 새로(옛 문서와 함께 사라진다)');
+});
+
+/* ═══ E — vm: 다시 실린 문서 · 그리다 난 예외 · 내린 틀 · 못 하는 브라우저 ═════ */
+test('VM E2 늦게 온 앞 시도의 문서로 켜진 뒤 — 뒤이어 실린 새 문서를 다시 준비해 거기에 그린다', async () => {
+  const e = runtime({ real: true });
+  e.sb._renderPreview(); await flush();                     // 첫 시도가 내용을 넣음
+  assert.notStrictEqual(e.frame.srcdoc, '');
+  e.runTimers();
+  assertLegacy(e, '첫 시도 시간 초과');
+  e.sb._rfPvRetry(); e.sb._renderPreview(); await flush();  // 둘째 시도가 내용을 넣음
+  assert.strictEqual(e.frame._rfpv, 'wait');
+  const d1 = e.loadOurDoc();                                // 먼저 도착하는 것은 첫 문서
+  assert.strictEqual(e.frame._rfpv, 'on');
+  assert.strictEqual(e.frame._rfpvD, d1);
+  assert.strictEqual(e.frame.count('load'), 1, '지난 시도의 듣기는 남지 않는다');
+  const intoFirst = () => e.renderInto.filter(r => r.el === d1.els.wdCards).length, before = intoFirst();
+  e.sb.CampCards.cardHtml = () => '<article class="pcard">TWO</article>';
+  const d2 = e.loadOurDoc();                                // 이어서 둘째 문서
+  assert.strictEqual(e.frame._rfpvD, d2);
+  for (const n of ['CampCards', 'CampWorkDetail', 'DriveThumb']) assert.strictEqual(e.frame.contentWindow[n], e.sb[n], '빌려 주기: ' + n);
+  assert.ok(e.observers.some(o => o instanceof e.FrameObserver && o.target === d2.els.rfpvRoot));
+  assert.strictEqual(d2.els.rfpvRow.innerHTML, '<article class="pcard">TWO</article>');
+  assert.strictEqual(d2.els.preCard.innerHTML, '<article class="pcard">TWO</article>');
+  assert.strictEqual(e.renderInto[e.renderInto.length - 1].el, d2.els.wdCards);
+  assert.strictEqual(d1.els.rfpvRow.innerHTML, '<article class="pcard">CARD</article>', '버린 문서에는 더 안 그린다');
+  assert.strictEqual(intoFirst(), before);
+});
+
+/** el 이 when 에 맞으면 작업내용 그리기가 예외를 낸다. 돌려주는 함수를 부르면 낫는다 */
+function boom(e, when) {
+  const orig = e.sb.CampWorkDetail.renderInto;
+  e.sb.CampWorkDetail.renderInto = (el, d, o) => { if (when(el)) throw new Error('boom'); orig(el, d, o); };
+  return () => { e.sb.CampWorkDetail.renderInto = orig; };
+}
+const onFrame = () => {
+  const e = runtime({ real: true }), d = plug(e, 'on', ourDoc());
+  e.sec.classList.add('rfpv-on'); e.host.hidden = false; e.frame.srcdoc = 'x';
+  return { e, d };
+};
+
+test('VM E3 켜진 틀에 그리다 예외 — 던지지 않고 틀을 내린 뒤 옛 미리보기에 한 번 더 그린다', () => {
+  const { e, d } = onFrame();
+  boom(e, el => el === d.els.wdCards);
+  assert.doesNotThrow(() => e.sb._renderPreview());
+  assertLegacy(e, '그리다 예외');
+  assert.strictEqual(e.frame.srcdoc, '');
+  assert.strictEqual(e.staff.rf_preview_listcard.innerHTML, '<article class="pcard">CARD</article>');
+  assert.strictEqual(e.renderInto[e.renderInto.length - 1].el, e.staff.rf_preview_card);
+  assert.strictEqual(e.sb._renderPreview._in, false);
+});
+
+test('VM E3 켜지 않은 상태의 예외는 그대로 던진다 · 두 번째 예외도 던진다 · 어느 쪽이든 다음 호출은 처음부터', () => {
+  for (const state of ['', 'off', 'wait']) {
+    const e = runtime({ real: true, visible: false });
+    e.frame._rfpv = state; e.frame.srcdoc = 'x';
+    let n = 0; const heal = boom(e, () => ++n);
+    assert.throws(() => e.sb._renderPreview(), /boom/, '상태 ' + state);
+    assert.strictEqual(n, 1, state + ' — 다시 그리지 않는다');
+    assert.strictEqual(e.frame._rfpv, state);
+    assert.strictEqual(e.frame.srcdoc, 'x', state + ' — 틀을 건드리지 않는다');
+    assert.strictEqual(e.sb._renderPreview._in, false, state);
+    heal(); e.sb._renderPreview();
+    assert.strictEqual(e.renderInto.length, 1);
+  }
+  const { e } = onFrame();
+  let n = 0; const heal = boom(e, () => ++n);               // 옛 자리에 다시 그릴 때도 예외
+  assert.throws(() => e.sb._renderPreview(), /boom/);
+  assert.strictEqual(n, 2, '한 번만 더 해 본다');
+  assert.strictEqual(e.frame._rfpv, 'off');
+  assert.strictEqual(e.sb._renderPreview._in, false);
+  heal(); e.sb._renderPreview();
+  assert.strictEqual(e.renderInto.length, 1);
+});
+
+test('VM E6 내린 틀은 비운다 — 넘어간 화면이 가려진 채 돌지 않게 · 비우기가 막혀도 옛 미리보기는 나온다', () => {
+  const lost = () => { const e = runtime(); plug(e, 'on', fakeFrameDoc(['wdCards']), ourDoc()); e.host.hidden = false; e.sec.classList.add('rfpv-on'); return e; };
+  const e = lost();
+  e.frame.srcdoc = '<p>x</p>';
+  assert.strictEqual(e.sb._rfPvDoc(), null);
+  assert.strictEqual(e.frame.srcdoc, '');
+  assert.strictEqual(e.frame._rfpvD, null);
+  const stuck = lost();
+  Object.defineProperty(stuck.frame, 'srcdoc', { get: () => 'x', set() { throw new Error('no'); } });
+  assert.doesNotThrow(() => stuck.sb._rfPvDoc());
+  assertLegacy(stuck, '비우기 실패');
+});
+
+test('VM E7 틀을 못 하는 브라우저(fetch · DOMParser · srcdoc 가 없음) — 읽지 않고 옛 미리보기', () => {
+  const lacks = { fetch: (e) => { e.sb.fetch = undefined; }, DOMParser: (e) => { e.sb.DOMParser = undefined; }, srcdoc: (e) => { delete e.frame.srcdoc; } };
+  for (const [name, cut] of Object.entries(lacks)) {
+    const e = runtime();
+    cut(e);
+    assert.doesNotThrow(() => e.sb._rfPvEnsure(), name);
+    assertLegacy(e, name + ' 없음');
+    assert.strictEqual(e.fetches.length, 0, name);
+    assert.strictEqual(e.timers.length, 0, name);
+  }
+});
+
+test('VM E7 길이를 못 잰 때(0) — 작은 창 높이를 지난번 값으로 되돌리고 배율·틀 높이는 그대로', () => {
+  const e = runtime(), d = plug(e, 'on', fakeFrameDoc(FRAME_IDS));
+  let h = 0;
+  d.els.rfpvRoot.getBoundingClientRect = () => ({ height: h });
+  e.frame.style.height = '7px';
+  e.sb._rfPvFit();
+  assert.strictEqual(e.frame.style.height, '0px', '한 번도 못 쟀으면 0');
+  h = 500; e.sb._rfPvFit();
+  const sizes = () => [e.frame.style.height, e.screen.style.transform, e.screen.style.height, e.host.style.height];
+  const fitted = sizes();
+  assert.strictEqual(fitted[0], '500px');
+  h = 0; e.host.clientWidth = 200; e.sb._rfPvFit();
+  assert.deepStrictEqual(sizes(), fitted);
 });
 
 /* ═══ B — 브라우저: 진짜 campaign.html · css · js 를 http 로 ═══════════ */
@@ -680,13 +822,29 @@ async function scene(engine, fn, { query = '', before } = {}) {
     await fn(page, errors);
   } finally { await ctx.close(); }
 }
-const stateIs = (page, want) => page.waitForFunction(w => document.getElementById('rf_preview_frame')._rfpv === w, want);
+// 틀은 2.5초면 켜짐·꺼짐을 스스로 정한다 — 그보다 조금 넉넉한 한도 하나. 틀이 못 서는 고장에서 시험마다 15초씩 붙잡지 않는다
+const FRAME_CAP = 6000;
+async function stateIs(page, want) {   // 'on' 을 기다리는데 'off' 로 떨어지면 바로 실패
+  const got = await page.waitForFunction(w => { const s = document.getElementById('rf_preview_frame')._rfpv; return (s === w || (w === 'on' && s === 'off')) && s; }, want, { timeout: FRAME_CAP });
+  assert.strictEqual(await got.jsonValue(), want, '휴대폰 틀 상태');
+}
 const frames2 = (page) => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 60)))));
 async function settled(page) {
-  await page.waitForFunction(() => { const d = document.getElementById('rf_preview_frame').contentDocument; return !!d && d.images.length > 0 && Array.from(d.images).every(i => i.complete); });
+  await page.waitForFunction(() => { const d = document.getElementById('rf_preview_frame').contentDocument; return !!d && d.images.length > 0 && Array.from(d.images).every(i => i.complete); }, null, { timeout: FRAME_CAP });
   await frames2(page);
 }
 async function turnedOn(page) { await stateIs(page, 'on'); await settled(page); }
+/** 틀 안에서 새로고침 — 새 문서가 준비돼 다 그려질 때까지.
+ *  화면이 조용해진 뒤에 누른다: 새 문서의 load 전에 다시 그리기·길이 맞춤이 끼면 화면은 옛 미리보기로 내려간다(알려 둔 동작 — 여기서는 안 본다) */
+async function reloadFrame(page) {
+  await settled(page);
+  await page.evaluate(() => { const f = document.getElementById('rf_preview_frame'); window.__old = f.contentDocument; f.contentWindow.location.reload(); });
+  await page.waitForFunction(() => {
+    const f = document.getElementById('rf_preview_frame'), d = f.contentDocument;
+    return f._rfpv === 'off' || (!!d && d !== window.__old && f._rfpvD === d && !!d.querySelector('#wdCards > *'));
+  }, null, { timeout: FRAME_CAP });
+  await turnedOn(page);
+}
 const shown = (page) => page.evaluate(() => {
   const vis = (id) => { const e = document.getElementById(id); return !!e && e.getClientRects().length > 0; };
   return { phone: vis('rf_preview_phone'), legacy: vis('rf_preview_legacy'), state: document.getElementById('rf_preview_frame')._rfpv };
@@ -1059,16 +1217,24 @@ for (const engine of engines) {
       const legacyTitle = () => page.evaluate(() => { const t = document.querySelector('#rf_preview_listcard .ptitle'); return t ? t.textContent.trim() : ''; });
       await page.evaluate((v) => { document.getElementById('rf_title').value = v; _renderPreview(); }, title);
       assert.notStrictEqual(await legacyTitle(), title, '틀이 켜진 동안에는 옛 자리에 안 그린다');
-      await page.evaluate(() => { document.getElementById('rf_preview_frame').contentWindow.location.href = 'campaign.html?id=preview'; });
+      await page.evaluate(() => {
+        const f = document.getElementById('rf_preview_frame'); window.__went = [];
+        // 잡는 단계(capture)로 들어 화면 코드가 틀을 비우기 전에 어디에 갔는지 적는다
+        f.addEventListener('load', () => window.__went.push(f.contentWindow.location.pathname), true);
+        f.contentWindow.location.href = 'campaign.html?id=preview';
+      });
       await page.waitForFunction(() => document.getElementById('rf_preview_frame')._rfpv === 'off', null, { timeout: 8000 });
       const s = await page.evaluate(() => ({
-        path: document.getElementById('rf_preview_frame').contentWindow.location.pathname,
+        path: window.__went[0],
         cls: ['rfpv-wait', 'rfpv-on'].filter(c => document.getElementById('rf_preview_section').classList.contains(c)),
       }));
       assert.strictEqual(s.path, '/campaign.html', '정말 리뷰어 화면으로 갔다');
       assert.deepStrictEqual(s.cls, []);
       assert.deepStrictEqual(await shown(page), { phone: false, legacy: true, state: 'off' });
       assert.strictEqual(await legacyTitle(), title, '다시 그렸다');
+      // E6 넘어간 화면은 비운다
+      await page.waitForFunction(() => { const f = document.getElementById('rf_preview_frame'), d = f.contentDocument; return f.contentWindow.location.href === 'about:srcdoc' && !!d && !!d.body && !d.body.childElementCount; }, null, { timeout: FRAME_CAP });
+      assert.strictEqual(await page.evaluate(() => document.getElementById('rf_preview_frame')._rfpvD), null);
       await page.evaluate(() => { _rfPvRetry(); _renderPreview(); });
       await turnedOn(page);
       assert.deepStrictEqual(await shown(page), { phone: true, legacy: false, state: 'on' });
@@ -1143,16 +1309,17 @@ for (const engine of engines) {
       await scene(engine, async (page) => {
         await turnedOn(page);
         const legacyTitle = () => page.evaluate(() => { const t = document.querySelector('#rf_preview_listcard .ptitle'); return t ? t.textContent.trim() : ''; });
-        const loading = () => page.evaluate(() => document.getElementById('rf_preview_frame').contentDocument.readyState !== 'complete');
         await page.evaluate((v) => {
           document.getElementById('rf_title').value = v;   // 일부러 다시 그리지 않는다
-          document.getElementById('rf_preview_frame').contentWindow.location.href = 'campaign.html?id=slow';
+          const f = document.getElementById('rf_preview_frame'); window.__loaded = [];
+          f.addEventListener('load', () => window.__loaded.push(f.contentWindow.location.pathname), true);
+          f.contentWindow.location.href = 'campaign.html?id=slow';
         }, title);
         await page.waitForFunction(() => { const d = document.getElementById('rf_preview_frame').contentDocument; return !!d && !!d.getElementById('slow') && d.readyState !== 'complete'; });
         assert.notStrictEqual(await legacyTitle(), title);
         await page.evaluate(() => { document.querySelector('.rf-side').style.width = '260px'; });
         await page.waitForFunction((v) => { const t = document.querySelector('#rf_preview_listcard .ptitle'); return !!t && t.textContent.trim() === v; }, title, { timeout: 5000 });
-        assert.ok(await loading(), 'load 전이어야 크기 맞춤이 먼저 안 것이다');
+        assert.ok(!(await page.evaluate(() => window.__loaded)).includes('/campaign.html'), '넘어간 화면의 load 전이어야 크기 맞춤이 먼저 안 것이다');
         assert.deepStrictEqual(await shown(page), { phone: false, legacy: true, state: 'off' });
         release();
         await page.waitForFunction(() => document.getElementById('rf_preview_frame').contentDocument.readyState === 'complete');
@@ -1214,6 +1381,115 @@ for (const engine of engines) {
       assert.strictEqual(page.url(), url);
       assert.deepStrictEqual(await frameAt(page), STILL);
     }, { before: stub });
+  });
+
+  test(`${engine} E1 틀 안에서 새로고침 — 새 문서를 다시 준비해 그린다 · 고치면 따라오고 늦게 바뀐 길이도 맞춘다`, async () => {
+    await scene(engine, async (page, errors) => {
+      await turnedOn(page);
+      await reloadFrame(page);
+      assert.deepStrictEqual(await shown(page), { phone: true, legacy: false, state: 'on' });
+      const r = await page.evaluate(() => {
+        const f = document.getElementById('rf_preview_frame'), d = f.contentDocument, w = f.contentWindow;
+        return {
+          cards: ['#rfpvRow .pcard', '#preCard .pcard'].map(s => d.querySelectorAll(s).length), boxes: d.getElementById('wdCards').childElementCount > 0,
+          lent: ['CampCards', 'CampWorkDetail', 'DriveThumb'].filter(n => w[n] !== window[n] || !w[n]), prepared: d === f._rfpvD,
+        };
+      });
+      assert.deepStrictEqual(r, { cards: [1, 1], boxes: true, lent: [], prepared: true });
+      const title = '[가짜] 새로고침 뒤 제목';
+      await page.evaluate((v) => { document.getElementById('rf_title').value = v; _renderPreview(); }, title);
+      assert.deepStrictEqual(await page.evaluate(() => ['#rfpvRow', '#preCard'].map(s => document.getElementById('rf_preview_frame').contentDocument.querySelector(s + ' .ptitle').textContent.trim())), [title, title]);
+      await settled(page);
+      // 화면 코드를 부르지 않고 틀 안 길이만 늘린다 — 새 문서에 다시 붙인 안쪽 감시만이 알 수 있다
+      const h0 = await page.evaluate(() => { const f = document.getElementById('rf_preview_frame'), h = f.offsetHeight, x = f.contentDocument.createElement('div'); x.style.height = '400px'; f.contentDocument.getElementById('rfpvRoot').appendChild(x); return h; });
+      await page.waitForFunction((h) => document.getElementById('rf_preview_frame').offsetHeight >= h + 390, h0, { timeout: 5000 });
+      assert.deepStrictEqual(errors, []);
+    });
+  });
+
+  test(`${engine} E3 틀에 그리다 예외 — 빈 틀을 남기지 않고 옛 미리보기에 지금 내용 · 다시 열면 틀`, async () => {
+    await scene(engine, async (page, errors) => {
+      await turnedOn(page);
+      await page.evaluate(() => {
+        const orig = CampWorkDetail.renderInto;
+        CampWorkDetail.renderInto = function (el) { if (el.ownerDocument !== document) { CampWorkDetail.renderInto = orig; throw new Error('boom'); } return orig.apply(this, arguments); };
+        document.getElementById('rf_title').value = '[가짜] 예외 때 제목';
+        document.getElementById('rf_wd_notes').value = '예외 때 특이사항';
+        _renderPreview();
+      });
+      assert.deepStrictEqual(await shown(page), { phone: false, legacy: true, state: 'off' });
+      assert.deepStrictEqual(await page.evaluate(() => [document.querySelector('#rf_preview_listcard .ptitle').textContent.trim(), document.getElementById('rf_preview_card').textContent.includes('예외 때 특이사항'), _renderPreview._in]), ['[가짜] 예외 때 제목', true, false]);
+      assert.deepStrictEqual(errors, []);
+      await page.evaluate(() => { _rfPvRetry(); _renderPreview(); });
+      await turnedOn(page);
+      assert.deepStrictEqual(await shown(page), { phone: true, legacy: false, state: 'on' });
+    });
+  });
+
+  test(`${engine} E4 접는 칸 — 펼치거나 접어 둔 대로 다시 그려도 남고, 새로 실린 문서는 처음 모양`, async () => {
+    await scene(engine, async (page) => {
+      await turnedOn(page);
+      const folds = () => page.evaluate(() => Array.from(document.getElementById('rf_preview_frame').contentDocument.querySelectorAll('#wdCards details > summary .cwd-fold-title')).map(x => [x.textContent, x.closest('details').open]));
+      const initial = await folds();
+      assert.ok(initial.some(f => f[0].includes('리뷰 가이드') && !f[1]) && initial.some(f => f[0].includes('특이사항') && f[1]), '접힌 칸과 펼친 칸이 다 있어야 한다: ' + JSON.stringify(initial));
+      for (let i = 0; i < initial.length; i++) {
+        const at = await framePoint(page, '#wdCards details > summary', i);
+        assert.ok(at, i + '번째 칸 머리');
+        await page.mouse.click(at.x, at.y);
+        // 다음 칸의 자리가 밀리므로 틀 길이가 맞춰진 뒤에 누른다
+        await page.waitForFunction(([k, open]) => {
+          const f = document.getElementById('rf_preview_frame'), d = f.contentDocument;
+          return d.querySelectorAll('#wdCards details > summary .cwd-fold-title')[k].closest('details').open === open && Math.abs(f.offsetHeight - Math.ceil(d.getElementById('rfpvRoot').getBoundingClientRect().height)) <= 1;
+        }, [i, !initial[i][1]], { timeout: 5000 });
+      }
+      const flipped = initial.map(([t, open]) => [t, !open]);
+      assert.deepStrictEqual(await folds(), flipped);
+      // 펼쳐 둔 바로 그 칸의 글(리뷰 가이드)을 고쳐도, 접어 둔 칸의 글(특이사항)을 고쳐도 그대로
+      for (const id of ['rf_wd_review', 'rf_wd_notes', 'rf_wd_product', 'rf_title']) {
+        const word = '고친 ' + id;
+        await page.evaluate(([i, v]) => { document.getElementById(i).value = v; _renderPreview(); }, [id, word]);
+        assert.ok(await page.evaluate((v) => document.getElementById('rf_preview_frame').contentDocument.getElementById('rfpvRoot').textContent.includes(v), word), id + ' — 다시 그려졌다');
+        assert.deepStrictEqual(await folds(), flipped, id + ' 를 고친 뒤');
+      }
+      await reloadFrame(page);
+      assert.deepStrictEqual(await folds(), initial);
+    });
+  });
+
+  test(`${engine} E5 틀 안을 누른 뒤의 Esc — 직원 화면에 한 번 · 막았거나 조합 중인 Esc 와 다른 글쇠는 안 넘긴다`, async () => {
+    await scene(engine, async (page) => {
+      await turnedOn(page);
+      await page.evaluate(() => { window.__keys = []; document.addEventListener('keydown', e => window.__keys.push([e.key, e.bubbles, e.cancelable]), true); });
+      const clickInside = async () => {
+        const at = await framePoint(page, '.rfpv-note');
+        await page.mouse.click(at.x, at.y);
+        assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'rf_preview_frame', '초점이 작은 창에 있다');
+      };
+      const keys = () => page.evaluate(() => window.__keys);
+      const ESC = ['Escape', true, true];
+      await clickInside();
+      await page.keyboard.press('a');
+      await page.keyboard.press('Escape');
+      assert.deepStrictEqual(await keys(), [ESC]);
+      await page.evaluate(() => {
+        const d = document.getElementById('rf_preview_frame').contentDocument;
+        window.__stopped = 0; window.__stop = (e) => { window.__stopped++; e.preventDefault(); };
+        d.addEventListener('keydown', window.__stop, true);
+      });
+      await page.keyboard.press('Escape');
+      assert.strictEqual(await page.evaluate(() => window.__stopped), 1, '막는 듣기가 그 누름을 받았다');
+      await page.evaluate(() => {
+        const f = document.getElementById('rf_preview_frame'), d = f.contentDocument;
+        d.removeEventListener('keydown', window.__stop, true);
+        d.body.dispatchEvent(new f.contentWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, isComposing: true }));
+      });
+      await page.keyboard.press('Escape');   // 앞의 둘이 넘어갔다면 셋 이상이 된다
+      assert.deepStrictEqual(await keys(), [ESC, ESC]);
+      await reloadFrame(page);
+      await clickInside();
+      await page.keyboard.press('Escape');
+      assert.deepStrictEqual(await keys(), [ESC, ESC, ESC], '새 문서에서도 한 번');
+    });
   });
 }
 
