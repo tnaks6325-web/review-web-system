@@ -323,14 +323,15 @@ async function dbSection() {
     return { json: await r.json(), seen };
   };
   try {
-    await camp('incident', { wd: { payAmount: '36000' }, agreed: 'has', ship: 'free' });
+    await camp('incident', { wd: { payAmount: '36000' } });   // 사고 그대로: 설정 빈칸 — 쿠폰은 공고 금액 대조로만 빠진다
+    await camp('incident-set', { wd: { payAmount: '36000' }, agreed: 'has', ship: 'free' });
     await check('사고 경로: 작업 좌표가 빈 채 campaignId 만 → 판독기가 공고 금액을 받고 36,000 이 채워진다', async () => {
       const r = await post({ sheetId: '', tabName: '', campaignId: ' incident ' });
       eq([r.seen.noticeAmounts, r.json.ok, r.json.price], [[36000], true, '36,000']);
     });
-    await check('campaignId 는 공고 금액에만 쓴다 — 배송비 조건·협의 쿠폰 설정은 켜지 않는다', async () => {
-      const r = await post({ sheetId: '', tabName: '', campaignId: 'incident' });
-      eq([r.seen.agreedCoupon, r.seen.shippingType], ['', '']);
+    await check('campaignId 로 배송비 조건·협의 쿠폰 설정도 읽는다(2026-12-31 추기 — 자세한 갈래는 capturePaymentCampaignForm)', async () => {
+      const r = await post({ sheetId: '', tabName: '', campaignId: 'incident-set' });
+      eq([r.seen.agreedCoupon, r.seen.shippingType], ['has', 'free']);
     });
     await check('모르는 · 80자 초과 · 글자가 아닌 campaignId = 공고 금액 없음 · 판독은 정상(종전 값)', async () => {
       await camp('x'.repeat(81), { wd: { payAmount: '36000' } });
