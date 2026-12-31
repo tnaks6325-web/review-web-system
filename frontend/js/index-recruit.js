@@ -5109,6 +5109,7 @@ async function openRecruitModal(id, prefill, woOrderId) {
 
   /* 미리보기 항상 자동 렌더링 */
   _previewOpen = true;
+  _rfPvRetry();   // 결정 558 — 지난번에 휴대폰 틀을 못 세웠으면 이번에 다시 시도
   _renderPreview();
   _attachPreviewListeners();
 
@@ -7977,6 +7978,159 @@ function toggleRecruitPreview() {
   /* 미리보기 항상 열림 — 호환성을 위해 빈 함수 유지 */
 }
 
+/* ─────────────────────────────────────────────────────────────────────────────
+   결정 558 — 미리보기 = 휴대폰 틀 안의 리뷰어 화면 (전역 다듬기 8묶음)
+
+   종전 미리보기는 같은 렌더러로 그리되 **직원 화면의 색·글꼴 안에서** 그려 리뷰어가 보는 모습(종이색·먹색)과 달랐다.
+   이제 옆 칸의 작은 창(iframe#rf_preview_frame) 하나가 리뷰어 공고 화면(campaign.html)의 모양을 그대로 읽어
+   폭 390 으로 그리고, 칸 폭에 맞춰 통째로 줄여 보인다. 그리는 코드는 그대로다 — 그릴 자리만 작은 창 안으로 옮긴다.
+
+   ★ 리뷰어 화면의 모양을 여기 베껴 두지 않는다 — 배포된 campaign.html 의 머리(<head>)에서 <style>·모양 파일 링크를
+     그때 읽는다(사본을 두면 리뷰어 화면을 고칠 때마다 어긋난다). 스크립트는 싣지 않는다.
+   ★ 작은 창 안의 자리는 리뷰어 화면과 **같은 이름**을 쓴다(#preCard · #vJoined · .holdbar · #wdCards · #orderBox) —
+     리뷰어 화면의 규칙이 그 이름에 걸려 있다.
+   ★ fail-open — 틀이 2.5초 안에 서지 않거나(읽기 실패·느린 연결) 브라우저가 못 하면 옛 미리보기(#rf_preview_legacy)가
+     그대로 보인다. 한 번 옛 미리보기로 간 창은 닫았다 다시 열 때까지 바꾸지 않는다(보는 중에 모양이 바뀌지 않게).
+   ───────────────────────────────────────────────────────────────────────────── */
+const _RFPV_W = 390;          // 리뷰어 휴대폰 폭
+const _RFPV_WAIT_MS = 2500;   // 이만큼 기다려도 틀이 안 서면 옛 미리보기
+const _RFPV_LIB_CSS = ["campCardsCss", "cwd-style", "cwd-style-v18"];   // 카드·작업내용 렌더러가 머리에 넣는 모양(리뷰어 화면에서도 머리 맨 끝에 붙는다)
+/* 작은 창 안에서만 쓰는 것 — 리뷰어 화면에 없는 것은 「구역 이름」과 「구매양식 자리」뿐이다.
+   구역 이름은 직원이 읽는 글이라 줄여도 11px 로 보이게 한다(--rfpv-k = 줄인 비율). */
+const _RFPV_CSS = "html,body{min-height:0!important;height:auto!important;overflow:hidden!important}"
+  + ".wrap{max-width:none!important;min-height:0!important;padding-bottom:14px!important}"
+  + "#vJoined{min-height:0!important}#vJoined .holdbar{position:static!important}"
+  + ".rfpv-note{margin:16px 16px 7px;font-size:calc(11px / var(--rfpv-k,1));font-weight:600;line-height:1.4;color:var(--rv-faint,#6a6156)}"
+  + ".rfpv-note:first-child{margin-top:12px}"
+  + ".rfpv-home{padding:0 16px}"
+  + ".rfpv-nc{pointer-events:none}"
+  + ".rfpv-nc :is(.peditchip,.pmochip,.pt-pop-toggle){display:none!important}"   // 관리자 로그인에만 붙는 단추(수정·수동제출·인기 켜기) — 리뷰어에게는 없다
+  + ".rfpv-slot{border:1px dashed rgba(31,27,22,.28);border-radius:10px;padding:16px 10px;text-align:center;font-size:calc(11px / var(--rfpv-k,1));line-height:1.4;color:var(--rv-faint,#6a6156)}";
+const _RFPV_BODY = '<div class="wrap" id="rfpvRoot">'
+  + '<div class="rfpv-note">홈 목록에서 보이는 모습</div>'
+  + '<div class="rfpv-home rfpv-nc"><div class="rc-list rc-view-row"><div class="pcards-grid" id="rfpvRow"></div></div></div>'
+  + '<div class="rfpv-note">공고를 열면 맨 위에 보이는 카드</div>'
+  + '<div class="sec rfpv-nc"><div id="preCard"></div></div>'
+  + '<div class="rfpv-note">참여한 뒤 보는 화면</div>'
+  + '<div id="vJoined">'
+  +   '<div class="holdbar" role="timer"><span class="l">구매양식 제출까지</span><span class="v" id="holdCd">20:00</span></div>'
+  +   '<div class="sec"><div id="wdCards"></div>'
+  +     '<div class="cardbx" id="orderBox" style="border-color:var(--p)"><div class="wd-tt" style="color:var(--p-dark)">🧾 구매양식 — 구매를 마친 뒤 여기서 바로 제출하세요</div>'
+  +     '<div class="rfpv-slot">연결된 시트의 구매양식이 이 자리에 표시됩니다</div></div>'
+  +   '</div>'
+  + '</div></div>';
+let _rfPvBaseP = null;        // 리뷰어 공고 화면 머리의 모양 — 한 번 읽어 다시 쓴다
+
+/** 리뷰어 공고 화면(campaign.html)의 머리에서 모양만 꺼낸다. 틀 모양 파일이 안 보이면 다른 문서를 받은 것이라 버린다. */
+function _rfPvBase() {
+  if (_rfPvBaseP) return _rfPvBaseP;
+  const p = fetch("campaign.html", { credentials: "same-origin" })
+    .then(r => { if (!r.ok) throw new Error("campaign.html " + r.status); return r.text(); })
+    .then(html => {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const parts = Array.from(doc.head.querySelectorAll('style, link[rel~="stylesheet"]')).map(n => n.outerHTML);
+      if (!parts.some(x => /reviewer-frame\.css/.test(x))) throw new Error("리뷰어 화면 틀 모양 파일이 머리에 없음");
+      return parts.join("\n");
+    });
+  _rfPvBaseP = p;
+  p.catch(() => { if (_rfPvBaseP === p) _rfPvBaseP = null; });   // 실패는 붙잡아 두지 않는다 — 다음에 창을 열 때 다시 읽는다
+  return p;
+}
+function _rfPvSrcdoc(base) {
+  const here = new URL(".", location.href).href.replace(/"/g, "%22");
+  return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><base href="' + here + '" target="_blank">'
+    + base + '<style id="rfpvCss">' + _RFPV_CSS + '</style></head><body>' + _RFPV_BODY + '</body></html>';
+}
+/** 휴대폰 틀이 켜져 있으면 그 안의 문서, 아니면 null(= 옛 미리보기에 그린다). */
+function _rfPvDoc() {
+  const f = document.getElementById("rf_preview_frame");
+  if (!f || f._rfpv !== "on") return null;
+  let d = null;
+  try { d = f.contentDocument; } catch (_) {}
+  return (d && d.getElementById("wdCards")) ? d : null;
+}
+/** 렌더러가 직원 화면 머리에 넣은 모양을 작은 창 머리 맨 끝에도 넣는다(리뷰어 화면에서 붙는 자리와 같다). */
+function _rfPvSyncLibCss(d) {
+  _RFPV_LIB_CSS.forEach(id => {
+    const src = document.getElementById(id);
+    if (!src || d.getElementById(id)) return;
+    const st = d.createElement("style"); st.id = id; st.textContent = src.textContent; d.head.appendChild(st);
+  });
+}
+/** 작은 창의 높이를 내용에 맞추고, 칸 폭에 맞춰 줄인다. 옆 칸이 안 보일 때(좁은 창)는 건드리지 않는다. */
+function _rfPvFit() {
+  const host = document.getElementById("rf_preview_phone"), frame = document.getElementById("rf_preview_frame");
+  const d = _rfPvDoc();
+  if (!host || !frame || !d) return;
+  const root = d.getElementById("rfpvRoot"), screen = frame.parentElement;
+  const k = Math.min(1, host.clientWidth / _RFPV_W);
+  if (!root || !(k > 0)) return;
+  d.documentElement.style.setProperty("--rfpv-k", String(k));
+  // ★ 재기 전에 작은 창의 높이를 0 으로 — 리뷰어 화면에는 「화면 높이만큼은 차지한다」(100vh) 규칙이 있어,
+  //   늘린 높이를 다시 재면 잴 때마다 길어진다(실측: 9만 px). 0 에서 재면 내용 길이만 나온다. 바로 아래에서 되돌린다.
+  frame.style.height = "0px";
+  const h = Math.ceil(root.getBoundingClientRect().height);
+  if (!(h > 0)) { frame.style.height = (frame._rfpvH || 0) + "px"; return; }
+  frame._rfpvH = h;
+  frame.style.height = h + "px";
+  screen.style.transform = "scale(" + k + ")";
+  screen.style.height = h + "px";
+  host.style.height = Math.ceil(h * k) + "px";
+}
+/** 크기 변화 알림에서 부른다 — 알림 안에서 바로 크기를 바꾸면 브라우저가 「ResizeObserver loop」 오류를 낸다(사파리 실측). 다음 그리기 때 한 번만 맞춘다. */
+let _rfPvFitRaf = 0;
+function _rfPvFitSoon() {
+  if (_rfPvFitRaf) return;
+  _rfPvFitRaf = requestAnimationFrame(() => { _rfPvFitRaf = 0; _rfPvFit(); });
+}
+/** 휴대폰 틀을 세운다(이미 섰거나 서는 중이면 아무것도 안 한다). 서면 그 안에 다시 그린다. */
+function _rfPvEnsure() {
+  const sec = document.getElementById("rf_preview_section"), host = document.getElementById("rf_preview_phone");
+  const frame = document.getElementById("rf_preview_frame");
+  if (!sec || !host || !frame || frame._rfpv) return;
+  if (typeof fetch !== "function" || typeof DOMParser === "undefined" || !("srcdoc" in frame)) { frame._rfpv = "off"; return; }
+  const tok = frame._rfpvTok = (frame._rfpvTok || 0) + 1;
+  const mine = () => frame._rfpv === "wait" && frame._rfpvTok === tok;
+  frame._rfpv = "wait";
+  sec.classList.add("rfpv-wait"); host.hidden = false;
+  let timer = 0;
+  const fail = () => {
+    if (!mine()) return;
+    clearTimeout(timer);
+    frame._rfpv = "off";
+    sec.classList.remove("rfpv-wait"); host.hidden = true;   // 옛 미리보기는 기다리는 동안에도 그려 두었다 — 가림만 푼다
+  };
+  timer = setTimeout(fail, _RFPV_WAIT_MS);
+  _rfPvBase().then(base => {
+    if (!mine()) return;
+    const onLoad = () => {
+      if (!mine()) { frame.removeEventListener("load", onLoad); return; }
+      let d = null;
+      try { d = frame.contentDocument; } catch (_) {}
+      // 빈 문서의 load(브라우저에 따라 늦게 온다)는 흘려보낸다 — 우리 문서가 끝내 안 오면 위의 시간 초과가 옛 미리보기로 보낸다
+      if (!d || !d.getElementById("wdCards") || !d.getElementById("rfpvRoot")) return;
+      frame.removeEventListener("load", onLoad);
+      clearTimeout(timer);
+      try {   // 카드·사진의 onload/onerror 가 부르는 이름 — 작은 창에는 스크립트가 없으니 직원 화면 것을 빌려 준다
+        const w = frame.contentWindow;
+        ["CampCards", "CampWorkDetail", "DriveThumb"].forEach(n => { if (window[n] && !w[n]) w[n] = window[n]; });
+        if (typeof w.ResizeObserver === "function") new w.ResizeObserver(_rfPvFitSoon).observe(d.getElementById("rfpvRoot"));   // 사진·글꼴이 늦게 와 길이가 바뀔 때
+      } catch (_) {}
+      try { if (typeof ResizeObserver === "function") new ResizeObserver(_rfPvFitSoon).observe(host); } catch (_) {}   // 옆 칸 폭이 바뀔 때 · 닫혔던 창이 다시 보일 때
+      frame._rfpv = "on";
+      sec.classList.remove("rfpv-wait"); sec.classList.add("rfpv-on");
+      _renderPreview();
+    };
+    frame.addEventListener("load", onLoad);
+    frame.srcdoc = _rfPvSrcdoc(base);
+  }).catch(fail);
+}
+/** 창을 다시 열 때 — 지난번에 옛 미리보기로 갔던 창은 한 번 더 시도한다. */
+function _rfPvRetry() {
+  const f = document.getElementById("rf_preview_frame");
+  if (f && f._rfpv === "off") f._rfpv = "";
+}
+
 /* 폼 값으로 미리보기 카드 렌더 */
 /** 홈·목록 카드 미리보기 — 실제 카드(campaign-cards.js cardHtml)가 읽는 필드만 모은다.
  *  모형 카드를 새로 그리지 않고 **같은 렌더러**를 쓴다(리뷰어 화면과 어긋나지 않게).
@@ -8004,9 +8158,17 @@ function _buildCardPreviewData() {
   };
 }
 function _renderCardPreview() {
-  const el = document.getElementById("rf_preview_listcard");
-  if (!el || !window.CampCards) return;
-  el.innerHTML = CampCards.cardHtml(_buildCardPreviewData(), { admin: false });
+  if (!window.CampCards) return;
+  // 결정 558 — 휴대폰 틀이 켜졌으면 그 안 두 자리(홈 목록 줄 · 공고 맨 위 카드)에, 아니면 옛 미리보기 한 자리에 같은 HTML 을 넣는다
+  const d = _rfPvDoc();
+  const els = (d ? [d.getElementById("rfpvRow"), d.getElementById("preCard")] : [document.getElementById("rf_preview_listcard")]).filter(Boolean);
+  if (!els.length) return;
+  const html = CampCards.cardHtml(_buildCardPreviewData(), { admin: false });
+  els.forEach(el => { el.innerHTML = html; });
+  if (d) {   // 공고 화면 맨 위 카드에는 [참여하기]가 없다(campaign.html renderPre 가 숨긴다 — 단추는 화면 아래 바에 있다 · 결정 553)
+    const b = d.querySelector("#preCard .pcard .pbtn");
+    if (b) b.style.display = "none";
+  }
 }
 
 /**
@@ -8048,8 +8210,11 @@ function _rfFirstUnitGuide() {
 }
 
 function _renderPreview() {
+  _rfPvEnsure();          // 결정 558 — 휴대폰 틀을 세운다(서는 동안·실패하면 아래가 옛 미리보기에 그린다)
+  const _pvDoc = _rfPvDoc();
   _renderCardPreview();   // 목록 카드는 CampWorkDetail 유무와 무관하게 항상 최신 반영
-  const card = document.getElementById("rf_preview_card");
+  if (_pvDoc) { _rfPvSyncLibCss(_pvDoc); _rfPvFit(); }
+  const card = _pvDoc ? _pvDoc.getElementById("wdCards") : document.getElementById("rf_preview_card");
   if (!card || !window.CampWorkDetail) return;
 
   /* ★ 리뷰어가 참여 후 실제로 보는 화면을 그대로 그린다 — campaign.html과 같은 공용 렌더러
@@ -8067,10 +8232,13 @@ function _renderPreview() {
   }
 
   // 시간 표기가 있으면 홀드 타이머 대신 실제 TTL을 보여준다(참여 후 화면의 상단 바)
-  const ttlEl = document.getElementById("rf_prev_ttl");
+  const ttlEl = _pvDoc ? _pvDoc.getElementById("holdCd") : document.getElementById("rf_prev_ttl");
   if (ttlEl) {
     const ttl = Number(_v("rf_hold_ttl")) || 20;
-    ttlEl.textContent = String(ttl).padStart(2, "0") + ":00";
+    // 결정 558 — 휴대폰 틀에서는 리뷰어 화면이 쓰는 글자 그대로(campaign.html _holdCdText: 「20 : 00」 · 한 시간부터 「1시간 30분」)
+    ttlEl.textContent = !_pvDoc ? String(ttl).padStart(2, "0") + ":00"
+      : ttl >= 60 ? Math.floor(ttl / 60) + "시간 " + String(Math.floor(ttl % 60)).padStart(2, "0") + "분"
+      : String(Math.floor(ttl)).padStart(2, "0") + " : 00";
   }
 
   CampWorkDetail.renderInto(card, {
@@ -8088,7 +8256,11 @@ function _renderPreview() {
     inflowType: "",                 // 불명 = 랜딩 버튼 노출(실제 화면과 동일한 기본값)
     // ★ 선택지별 가이드를 설정한 공고는 첫 선택지 것을 보여준다(없으면 null = 공통 가이드 = 종전 동작)
     selectedOption: _rfFirstUnitGuide(),
-  }, { showOption: false, showUnitGuideIdentity: true, apiBase: (typeof API_BASE_URL !== "undefined" ? API_BASE_URL : "") });
+  }, { showOption: false, showUnitGuideIdentity: true, apiBase: (typeof API_BASE_URL !== "undefined" ? API_BASE_URL : ""),
+       // 결정 558 — 리뷰어 화면은 이 배치(v18: 상품 이름 줄 + 「작업 내용」 접는 칸)로 그린다(campaign.html). 휴대폰 틀에서는 같은 배치로.
+       //   옛 미리보기(직원 화면 안)는 종전 배치 그대로 둔다.
+       ...(_pvDoc ? { layout: "v18" } : {}) });
+  if (_pvDoc) { _rfPvSyncLibCss(_pvDoc); _rfPvFit(); }   // 결정 558 — 작업내용 모양을 작은 창에도 · 길이 다시 맞춤
 
   /* 전체 흐름(참여 전 → 작업가이드 → 제출완료)은 실제 리뷰어 페이지를 새 탭으로 —
      campaign.html?preview=1 경로 유지. 편집 중 + 참여형일 때만 노출. */
