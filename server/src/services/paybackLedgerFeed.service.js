@@ -25,6 +25,8 @@ const { extractAmountNumber, rowAmountIsExplicitZero } = require('../utils/payme
 const { loadWorkboardAmounts, workboardAmountKey } = require('./paymentWorkboardAmount.service');
 const { resolveReviewFee } = require('../utils/campaignFee');
 const { resolveWorkKind } = require('../utils/workKind');
+const { rawHasDualChannels } = require('../utils/dualChannel');
+const { isEmptyQtyTiers } = require('./productOptions.service');
 const { PAYMENT_COL_KEYWORDS } = require('./search.service');
 const { WORK_ORDER_TABS_SQL } = require('./workOrderTabs');
 
@@ -190,6 +192,8 @@ async function batchItems(batchIds, db = pool) {
  *  · 은행 = payment.service.resolveWorkBank(입금관리와 같은 함수 · 공고 → 탭 → 물건비 자동판정) · 업체입금은 'advertiser'
  *  · planned_product = work_orders.pay_amount(= 작업 **합계** — workOrderPayAmounts.js 가 못 박은 정의). 제품비를 업체가 보내는 작업(제품비 업체)·
  *    Q&A·영수증리뷰는 우리가 제품비를 보내지 않으므로 0. 예약리뷰는 결제금액 규칙이 줄마다 달라 합계 그대로 둔다(상계가 맞춘다).
+ *    ★ 상품 목록의 인원 ≠ 모집인원이면(모집만 바뀐 오더 — 합계가 옛 인원분) 연결 공고의 옵션 금액 × 옵션 인원 합으로 바꾼다(결정 559 · 아래
+ *      correctPlans · 공고를 믿을 수 없으면 오더 합계 그대로). 인원이 같고 금액만 다른 것은 좇지 않는다(마감 때 정산). 저장값은 고치지 않는다.
  *  · review_fee_unit = resolveReviewFee(082 단일 출처: 구간표 → 공고 값 → 탭 값). work_orders.review_fee 는 읽지 않는다(대개 0 · 입금관리도 안 읽음).
  *    ★ 혼합 배송 리뷰비(delivery_review_fee_mix)는 줄마다 다르다 — 여기서는 기준 단가로 계획하고 마감 상계가 차이를 바로잡는다.
  *  · closed = 🏁 작업 마감(trackb_tab_finished, deleted_at IS NULL — 결정 087) 또는 옛 ⬛ 마감(tab_configs.is_closed — 결정 258).
@@ -220,13 +224,74 @@ function planWork({ payAmount, recruitCount, feeUnit, noProduct }) {
   return { planned_product, recruit_count, review_fee_unit, planned_fee, planned_total: planned_product + planned_fee };
 }
 
+/* ══ 모집인원과 상품 목록이 어긋난 오더의 계획 제품비 (결정 559) ══
+   공고 창은 모집인원만 오더에 쓰는 길이 있다(보관 공고 · 연결이 꺼졌거나 갈라진 오더) → 상품 목록·pay_amount 는 옛 인원분. */
+
+/** 상품 목록(배열)의 모집인원 — 상품마다 옵션이 있으면 옵션 인원 합, 없으면 base.count. 배열 아님·합 0 = null(모름). 순수. */
+function _listHeads(list) {
+  if (!Array.isArray(list)) return null;
+  const sum = list.reduce((total, p) => {
+    const options = p && Array.isArray(p.options) ? p.options : [];
+    return total + (options.length ? options.reduce((n, o) => n + _int0(o && o.count), 0) : _int0(p && p.base && p.base.count));
+  }, 0);
+  return sum || null;
+}
+
+/** 다시 계산해 볼 후보 — 인원이 어긋난 것만. 단계 상품·동시진행은 옵션 금액 × 인원으로 셀 수 없어 뺀다. */
+function _headsDiffer({ r, plan, kind, noProduct }) {
+  if (r.deleted || noProduct || kind === 'booking' || !(plan.recruit_count > 0)) return false;
+  let list;
+  try { list = JSON.parse(r.product_options_json); } catch (_) { return false; }
+  const heads = _listHeads(list);
+  return heads != null && heads !== plan.recruit_count
+    && list.every(p => !p || isEmptyQtyTiers(p.qty_tiers)) && !rawHasDualChannels(list);
+}
+
+/** 연결 공고 옵션으로 만든 계획 제품비(순수 · rows = 그 오더의 공고×옵션 줄) → { product } · 못 믿으면 { reason }(= 오더 합계 그대로). */
+function _campaignPlan(rows, recruitCount) {
+  const camp = rows[0];
+  if (!camp) return { reason: '공고 없음' };
+  if (rows.some(x => x.campaign_id !== camp.campaign_id)) return { reason: '공고 둘 이상' };
+  if (_int0(camp.recruit_total) !== recruitCount) return { reason: '공고 총 모집 다름' };
+  if (camp.has_tiers) return { reason: '구매수량 단계' };
+  if (rows.some(x => x.status === 'closed' && _int0(x.opt_total) > 0)) return { reason: '인원 있는 마감 옵션' };
+  // 여기부터 마감 옵션은 모두 0명 — 합에 영향이 없다. 옵션 없는 공고(빈 줄 하나라 합 0)·차수를 더한 공고도 여기서 걸린다
+  if (rows.reduce((n, x) => n + _int0(x.opt_total), 0) !== recruitCount) return { reason: '옵션 합 다름' };
+  if (rows.some(x => _int0(x.opt_total) > 0 && !_int0(x.opt_pay))) return { reason: '금액 없는 옵션' };
+  return { product: rows.reduce((sum, x) => sum + _int0(x.opt_pay) * _int0(x.opt_total), 0) };
+}
+
+/** 후보의 plan 을 바꾼다. 조회는 후보가 있을 때 1번. ★ 실패는 던진다 — 삼키면 한 번의 실패가 옛 계획을 되돌려 넣는다. */
+async function correctPlans(db, plans) {
+  const targets = plans.filter(_headsDiffer);
+  if (!targets.length) return;
+  const { LINKED_WO_ON } = require('./linkedRecruitQuota.service');   // 오더 ↔ 공고 짝짓기 단일 출처 · 보관 공고 포함
+  const { rows } = await db.query(
+    `/* payback_plan_options */
+     SELECT w.id AS work_order_id, c.id AS campaign_id, c.recruit_total,
+            EXISTS (SELECT 1 FROM campaign_qty_tiers t WHERE t.campaign_id = c.id) AS has_tiers,
+            o.status, o.recruit_total AS opt_total, o.pay_amount AS opt_pay
+       FROM work_orders w
+       JOIN recruit_campaigns c ON ${LINKED_WO_ON}
+       LEFT JOIN campaign_options o ON o.campaign_id = c.id AND COALESCE(o.status, 'active') <> 'deleted'
+      WHERE w.id = ANY($1::text[])`,
+    [targets.map(p => p.r.work_order_id)]);
+  const left = [];   // 못 고친 후보 — 부를 때마다 한 줄(오더 id·사유만 · 제목은 싣지 않는다)
+  for (const p of targets) {
+    const { product, reason } = _campaignPlan(rows.filter(x => x.work_order_id === p.r.work_order_id), p.plan.recruit_count);
+    if (reason) left.push(`${p.r.work_order_id}=${reason}`);
+    else p.plan = planWork({ payAmount: product, recruitCount: p.plan.recruit_count, feeUnit: p.plan.review_fee_unit });
+  }
+  if (left.length) logger.warn(`[payback-ledger] 계획 제품비를 못 고친 오더(합계 그대로): ${left.join(', ')}`);
+}
+
 async function works(db = pool, { from = WORKS_FROM, onFactsFailed } = {}) {
   const payment = require('./payment.service');   // 지연 require — 피드 로드만으로 입금 서비스 전체를 끌어오지 않는다
   const { rows: allWos } = await db.query(
     `SELECT w.id AS work_order_id, w.title, to_char(w.start_date, 'YYYY-MM-DD') AS start_date,
             COALESCE(w.recruit_count, 0) AS recruit_count, COALESCE(w.pay_amount, 0) AS pay_amount,
             COALESCE(w.goods_cost_type, '') AS goods_cost_type, w.sales_id, w.contract_number,
-            (w.deleted_at IS NOT NULL) AS deleted
+            w.product_options_json, (w.deleted_at IS NOT NULL) AS deleted
        FROM work_orders w
       WHERE w.start_date >= $1::date
       ORDER BY w.start_date, w.id`, [from]);
@@ -308,6 +373,7 @@ async function works(db = pool, { from = WORKS_FROM, onFactsFailed } = {}) {
     return { r, tabs, primary, k, tab, bank, kind, noProduct, closed,
       plan: planWork({ payAmount: r.pay_amount, recruitCount: r.recruit_count, feeUnit, noProduct }) };
   });
+  await correctPlans(db, plans);   // 아래의 상품값 어림·남은 돈·planned_* 가 모두 고친 계획을 쓴다
 
   // 남은 줄 — 삭제된 작업오더는 계산하지 않는다. 탭마다 세고(제품비 업체 여부도 탭마다) 오더에서 합친다.
   const openTabs = new Map();
