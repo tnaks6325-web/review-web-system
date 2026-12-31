@@ -7994,6 +7994,7 @@ function toggleRecruitPreview() {
    ───────────────────────────────────────────────────────────────────────────── */
 const _RFPV_W = 390;          // 리뷰어 휴대폰 폭
 const _RFPV_WAIT_MS = 2500;   // 이만큼 기다려도 틀이 안 서면 옛 미리보기
+const _RFPV_READ_MS = 15000;  // 리뷰어 화면 읽기가 이만큼 안 끝나면 끊는다(끝나지 않는 요청을 붙잡아 두면 창을 열 때마다 빈 틀을 2.5초씩 본다)
 const _RFPV_LIB_CSS = ["campCardsCss", "cwd-style", "cwd-style-v18"];   // 카드·작업내용 렌더러가 머리에 넣는 모양(리뷰어 화면에서도 머리 맨 끝에 붙는다)
 /* 작은 창 안에서만 쓰는 것 — 리뷰어 화면에 없는 것은 「구역 이름」과 「구매양식 자리」뿐이다.
    구역 이름은 직원이 읽는 글이라 줄여도 11px 로 보이게 한다(--rfpv-k = 줄인 비율).
@@ -8004,7 +8005,9 @@ const _RFPV_CSS = "html,body{min-height:0!important;height:auto!important;overfl
   + ".rfpv-note{margin:16px 16px 7px;font-size:calc(11px / var(--rfpv-k,1));font-weight:600;line-height:1.4;color:var(--rv-faint)}"
   + ".rfpv-note:first-child{margin-top:12px}"
   + ".rfpv-home{padding:0 16px}"
-  + ".rfpv-nc{pointer-events:none}"
+  // ★ 자식까지 막는다 — 카드 위쪽 표시(.pt-top>*)는 스스로 pointer-events:auto 라, 부모만 막으면 눌려서
+  //   카드의 onclick(location.href='campaign.html?id=…')이 작은 창을 딴 주소로 보낸다(실측).
+  + ".rfpv-nc,.rfpv-nc *{pointer-events:none!important}"
   + ".rfpv-nc :is(.peditchip,.pmochip,.pt-pop-toggle){display:none!important}"   // 관리자 로그인에만 붙는 단추(수정·수동제출·인기 켜기) — 리뷰어에게는 없다
   + ".rfpv-slot{border:1px dashed var(--rv-line);border-radius:10px;padding:16px 10px;text-align:center;font-size:calc(11px / var(--rfpv-k,1));line-height:1.4;color:var(--rv-faint)}";
 const _RFPV_BODY = '<div class="wrap" id="rfpvRoot">'
@@ -8025,7 +8028,9 @@ let _rfPvBaseP = null;        // 리뷰어 공고 화면 머리의 모양 — �
 /** 리뷰어 공고 화면(campaign.html)의 머리에서 모양만 꺼낸다. 틀 모양 파일이 안 보이면 다른 문서를 받은 것이라 버린다. */
 function _rfPvBase() {
   if (_rfPvBaseP) return _rfPvBaseP;
-  const p = fetch("campaign.html", { credentials: "same-origin" })
+  let ac = null, kill = 0;
+  try { ac = new AbortController(); kill = setTimeout(() => ac.abort(), _RFPV_READ_MS); } catch (_) {}
+  const p = fetch("campaign.html", ac ? { credentials: "same-origin", signal: ac.signal } : { credentials: "same-origin" })
     .then(r => { if (!r.ok) throw new Error("campaign.html " + r.status); return r.text(); })
     .then(html => {
       const doc = new DOMParser().parseFromString(html, "text/html");
@@ -8034,7 +8039,7 @@ function _rfPvBase() {
       return parts.join("\n");
     });
   _rfPvBaseP = p;
-  p.catch(() => { if (_rfPvBaseP === p) _rfPvBaseP = null; });   // 실패는 붙잡아 두지 않는다 — 다음에 창을 열 때 다시 읽는다
+  p.then(() => clearTimeout(kill), () => { clearTimeout(kill); if (_rfPvBaseP === p) _rfPvBaseP = null; });   // 실패는 붙잡아 두지 않는다 — 다음에 창을 열 때 다시 읽는다
   return p;
 }
 function _rfPvSrcdoc(base) {
@@ -8048,7 +8053,16 @@ function _rfPvDoc() {
   if (!f || f._rfpv !== "on") return null;
   let d = null;
   try { d = f.contentDocument; } catch (_) {}
-  return (d && d.getElementById("wdCards")) ? d : null;
+  if (d && d.getElementById("rfpvRoot") && d.getElementById("wdCards")) return d;
+  _rfPvLost(f);   // 켜 둔 작은 창이 우리 문서가 아니다(딴 주소로 넘어갔다) — 거기에 그리지 않고 옛 미리보기로 돌아간다
+  return null;
+}
+/** 켜져 있던 틀을 내린다 — 옛 미리보기가 보인다. 창을 다시 열면 한 번 더 세운다(_rfPvRetry). */
+function _rfPvLost(f) {
+  f._rfpv = "off";
+  const sec = document.getElementById("rf_preview_section"), host = document.getElementById("rf_preview_phone");
+  if (sec) sec.classList.remove("rfpv-wait", "rfpv-on");
+  if (host) host.hidden = true;
 }
 /** 렌더러가 직원 화면 머리에 넣은 모양을 작은 창 머리 맨 끝에도 넣는다(리뷰어 화면에서 붙는 자리와 같다). */
 function _rfPvSyncLibCss(d) {
@@ -8121,6 +8135,10 @@ function _rfPvEnsure() {
       try { if (typeof ResizeObserver === "function") new ResizeObserver(_rfPvFitSoon).observe(host); } catch (_) {}   // 옆 칸 폭이 바뀔 때 · 닫혔던 창이 다시 보일 때
       frame._rfpv = "on";
       sec.classList.remove("rfpv-wait"); sec.classList.add("rfpv-on");
+      if (!frame._rfpvWatch) {   // 켜진 뒤 작은 창이 다시 load 됐는데 우리 문서가 아니면 — 바로 옛 미리보기에 다시 그린다(다음 입력까지 딴 화면이 보이지 않게)
+        frame._rfpvWatch = true;
+        frame.addEventListener("load", () => { if (frame._rfpv === "on" && !_rfPvDoc()) _renderPreview(); });
+      }
       _renderPreview();
     };
     frame.addEventListener("load", onLoad);
