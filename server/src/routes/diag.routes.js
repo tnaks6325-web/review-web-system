@@ -176,16 +176,16 @@ router.post('/image-extract', imageApiLimiter, async (req, res, next) => {
        명의 확인 증명에는 쓰지 않는다(화면이 첫 장 증명만 제출에 싣는다). */
     const secondCapture = Number(req.body && req.body.captureIndex) === 2;
     /* 결제금액 규칙(2026-12-07) — 작업 설정(배송비 조건·사전 협의 쿠폰)을 읽어 판독 계산에 태운다(계산은 capturePayment 단일 출처).
-       작업 좌표가 없거나 조회가 실패하면 미설정(= 기본 규칙: 상품+배송비, 쿠폰·포인트 안 뺌) — 어떤 실패도 판독을 막지 않는다. */
+       작업 좌표도 campaignId 도 없거나 조회가 실패하면 미설정(= 기본 규칙: 상품+배송비, 쿠폰·포인트 안 뺌) — 어떤 실패도 판독을 막지 않는다. */
     let paymentSettings;
     try {
       const cp = require('../services/capturePayment.service');
       const sheetId = String((req.body && req.body.sheetId) || '').trim();
       const tabName = String((req.body && req.body.tabName) || '').trim();
-      paymentSettings = await cp.loadSettings({ sheetId, tabName });
-      /* 결정 554 — 공고 안 구매양식은 작업 좌표 없이 campaignId 만 보낸다. 공고 금액(공개 정보) 대조에만 쓰고 위 설정 조회에는 쓰지 않는다. */
+      /* 결정 554 — 공고 안 구매양식은 작업 좌표 없이 campaignId 만 보낸다. 작업 설정 조회와 공고 금액 대조에 같이 쓴다(제출은 검증된 홀드의 공고로 같은 설정을 읽는다). */
       const raw = req.body && req.body.campaignId;
       const campaignId = typeof raw === 'string' && raw.trim().length <= 80 ? raw.trim() : '';
+      paymentSettings = await cp.loadSettings({ campaignId, sheetId, tabName });
       paymentSettings = { ...paymentSettings, noticeAmounts: await cp.loadNoticeAmounts({ campaignId, sheetId, tabName }) };
     } catch (_) { paymentSettings = undefined; }
     const result = await extractOrderFromImage(imageBase64, mimeType || 'image/jpeg', { samples: extractionSamples, allowSecondCapture: secondCapture, paymentSettings });
