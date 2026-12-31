@@ -242,8 +242,14 @@ async function dbSection() {
 
   await camp('n-opts', { wd: { payAmount: '999999' }, agreed: 'has', ship: 'free' });
   await opt('n-opts', 'A', 36000); await opt('n-opts', 'B', 20800, 'closed'); await opt('n-opts', 'C', 77777, 'deleted');
-  await opt('n-opts', 'D', 0); await opt('n-opts', 'E', 36000);
+  await opt('n-opts', 'D', 0, 'deleted'); await opt('n-opts', 'E', 36000);
   await tier('n-opts', 2, 53600); await tier('n-opts', 3, 0);
+  await camp('n-zero', { wd: { payAmount: '79000' } });
+  await opt('n-zero', 'A', 0); await opt('n-zero', 'B', 0, 'closed');
+  await camp('n-mixed', { wd: { payAmount: '79000' } });
+  await opt('n-mixed', 'A', 0); await opt('n-mixed', 'B', 20800);
+  await camp('n-full', { wd: { payAmount: '79000' } });
+  await opt('n-full', 'A', 36000); await opt('n-full', 'B', 20800, 'closed');
   await camp('n-whole', { wd: { productLines: '상품 결제금액 59,920원', payAmount: '1' } });
   await camp('n-pay', { wd: { productLines: '상품', payAmount: '79,000' } });
   await camp('n-two', { wd: { productLines: 'A 결제금액 1,000원\nB 결제금액 2,000원' } });
@@ -253,8 +259,15 @@ async function dbSection() {
   await camp('t-arch', { wd: { payAmount: '13000' }, sheet: 'sheetA', tab: '새 이름', archived: true });
   await camp('t-other', { wd: { payAmount: '14000' }, sheet: 'sheetA', tab: '다른 작업' });
 
-  await check('옵션(마감 포함 · 삭제 제외 · 0 제외 · 중복 제거) + 수량 단계 — 옵션이 있으면 공고 전체 금액은 안 본다', async () => {
+  await check('옵션(마감 포함 · 삭제 제외 · 중복 제거) + 수량 단계 — 옵션 금액이 전부 있으면 공고 공통 금액은 안 넣는다', async () => {
     eq(await load({ campaignId: 'n-opts' }), [20800, 36000, 53600]);
+    eq(await load({ campaignId: 'n-full' }), [20800, 36000]);
+  });
+  await check('옵션 금액이 전부 0(공통 금액을 쓰는 공고) → 공통 금액', async () => {
+    eq(await load({ campaignId: 'n-zero' }), [79000]);
+  });
+  await check('옵션 하나만 0 → 그 옵션이 쓰는 공통 금액도 함께', async () => {
+    eq(await load({ campaignId: 'n-mixed' }), [20800, 79000]);
   });
   await check('옵션 없는 공고 = 리뷰어 화면과 같은 규칙(wholeCampaignPay)', async () => {
     eq(await load({ campaignId: 'n-whole' }), [59920]);

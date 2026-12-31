@@ -339,12 +339,13 @@ async function loadSettings({ holdCtx, campaignId, sheetId, tabName, db } = {}) 
 
 const _warn = (msg, e) => { try { require('../utils/logger').logger.warn(`[capturePayment] ${msg}: ${(e && e.message) || e}`); } catch (_) { /* 로그 실패는 무시 */ } };
 
-/** 공고 한 건의 금액들 — 삭제 안 된 옵션(마감 포함: 마감 전에 신청했을 수 있다) · 수량 단계 · 옵션이 없으면 리뷰어 화면과 같은 1건 금액. */
+/** 공고 한 건의 금액들 — 삭제 안 된 옵션(마감 포함: 마감 전에 신청했을 수 있다) · 수량 단계 ·
+ *  옵션이 없거나 금액이 0 인 옵션이 하나라도 있으면 공고 공통 1건 금액(`capturePriceCheck.loadExpected` 의 되돌림과 같게). */
 async function _campaignAmounts(d, cid) {
   const opts = (await d.query(`SELECT pay_amount FROM campaign_options WHERE campaign_id = $1 AND COALESCE(status, 'active') <> 'deleted'`, [cid])).rows;
   const tiers = (await d.query('SELECT pay_amount FROM campaign_qty_tiers WHERE campaign_id = $1 AND pay_amount > 0', [cid])).rows;
   const out = [...opts, ...tiers].map((r) => Number(r.pay_amount));
-  if (!opts.length) {
+  if (!opts.length || opts.some((r) => !(Number(r.pay_amount) > 0))) {
     const c = (await d.query(`SELECT work_detail->>'productLines' AS pl, work_detail->>'payAmount' AS pay FROM recruit_campaigns WHERE id = $1 LIMIT 1`, [cid])).rows[0];
     if (c) out.push(require('./capturePriceCheck.service').wholeCampaignPay(c.pl, c.pay));
   }
