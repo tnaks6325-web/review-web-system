@@ -2498,11 +2498,18 @@ router.get('/payback-ledger/summary', async (req, res, next) => {
   try {
     if (!_paybackLedgerAuth(req, res)) return;
     const [batches, tabs] = await Promise.all([paybackLedgerFeed.batchSummaries(), paybackLedgerFeed.tabLinks()]);
-    // 케이뱅크 미리 보내기(결정 452) — 기존 키는 그대로, 두 키만 더한다. 계산이 실패하면 **그 키만 싣지 않는다**(빈 목록·0 으로 꾸미지 않는다).
-    const [worksR, balR] = await Promise.allSettled([paybackLedgerFeed.works(), paybackLedgerFeed.kbankBalance()]);
+    // 케이뱅크 미리 보내기(결정 452) — 기존 키는 그대로, works·kbank_balance 를 더한다. 계산이 실패하면 **그 키만 싣지 않는다**(빈 목록·0 으로 꾸미지 않는다).
+    // works 안의 모집 상태·상품값 계산만 실패하면 works_facts_failed: true 를 더한다(정상이면 키 없음 · 결정 555 — 인트라넷이 마지막으로 안 값을 지키게).
+    let worksFactsFailed = false;
+    const [worksR, balR] = await Promise.allSettled([
+      paybackLedgerFeed.works(undefined, { onFactsFailed: () => { worksFactsFailed = true; } }),
+      paybackLedgerFeed.kbankBalance(),
+    ]);
     const extra = {};
-    if (worksR.status === 'fulfilled') extra.works = worksR.value;
-    else logger.warn(`[payback-ledger] works 계산 실패(키 생략): ${worksR.reason && worksR.reason.message}`);
+    if (worksR.status === 'fulfilled') {
+      extra.works = worksR.value;
+      if (worksFactsFailed) extra.works_facts_failed = true;
+    } else logger.warn(`[payback-ledger] works 계산 실패(키 생략): ${worksR.reason && worksR.reason.message}`);
     if (balR.status === 'fulfilled') extra.kbank_balance = balR.value;
     else logger.warn(`[payback-ledger] kbank_balance 계산 실패(키 생략): ${balR.reason && balR.reason.message}`);
     res.json({ ok: true, generated_at: new Date().toISOString(), batches, tabs, ...extra });
