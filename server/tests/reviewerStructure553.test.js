@@ -5,6 +5,7 @@
  *  ② 붙은 바: 아이폰 아래 안전 영역만큼 띄운다 · 마지막 카드를 가리지 않게 본문 아래를 비운다 · 선택 창(sheet)보다 아래 층 · 직원용 「리뷰어 화면 미리보기」(body.pv)도 리뷰어와 같은 모습(예외 없음).
  *  ③ 홈 공지: 카드·제목·본문 이름표 + [더보기](처음엔 숨김). 도우미가 없어도 소식은 그려진다(typeof 확인).
  *  ④ 홈 공지 접기는 「잘렸을 때만」: 안 잘리면 접는 표시도 [더보기]도 없다 · 재다가 실패하면 전부 편다(fail-open) · 펴고 접는다.
+ *     ★ 고정 공지(rv-npin)는 길어도 접지 않는다 — 위에 세로로 늘 전문(사용자 확정 2026-12-31). 띠가 되는 것은 나머지 공지 묶음(rv-nrow)뿐.
  *  ⑤ 옆으로 넘기는 띠는 손가락 기기에서만(마우스만 있는 PC 는 옆으로 밀 길이 없다 · 알 수 없으면 세로 목록) · 접는 모양은 접는 표시(rv-nfold)가 있을 때만.
  *  ⑥ 종류 탭은 밑줄 탭 — 고른 탭을 채우지 않는다 · 누르는 높이 40px 은 화면 코드 그대로.
  *  ⑦ 받을 금액 합계: 순서만 바꾼다(칸·값 그대로).
@@ -80,7 +81,7 @@ test('② 붙은 바: 안전 영역 · 마지막 카드 안 가림 · 선택 창
 
 test('③ 홈 공지: 이름표 + [더보기](처음엔 숨김) · 도우미가 없어도 소식은 그려진다', () => {
   const fn = grabFn(IDX, 'loadReviewerNoticesHome');
-  assert.ok(/<div class="rv-ncard"/.test(fn), '카드 이름표');
+  assert.ok(/<div class="rv-ncard\$\{n\.pinned \? ' rv-npin' : ''\}"/.test(fn), '카드 이름표 + 고정 공지 표시(rv-npin — 서버가 준 pinned 그대로)');
   assert.ok(/<span class="rv-ptxt rv-ntitle"/.test(fn), '제목 이름표(사람이 쓴 글 칸 유지)');
   assert.ok(/<div class="rv-ptxt rv-nbody"/.test(fn), '본문 이름표(사람이 쓴 글 칸 유지)');
   assert.ok(/<button type="button" class="rv-nmore" hidden aria-expanded="false" onclick="_rvNoticeMore\(this\)">더보기<\/button>/.test(fn), '[더보기]는 처음엔 숨김');
@@ -88,11 +89,12 @@ test('③ 홈 공지: 이름표 + [더보기](처음엔 숨김) · 도우미가 
   const guarded = fn.match(/if \(typeof _rvNoticeStrip === 'function'\) _rvNoticeStrip\(/g) || [];
   assert.ok(calls.length >= 3 && guarded.length === calls.length, `도우미 호출은 전부 typeof 확인 뒤(${guarded.length}/${calls.length})`);
   assert.ok(/window\._rvNoticeMore = _rvNoticeMore/.test(IDX), '[더보기]가 부르는 함수가 전역에 있다');
+  assert.ok(/const rest = list\.filter\(n => !n\.pinned\);\s*wrap\.innerHTML = list\.filter\(n => n\.pinned\)\.map\(card\)\.join\(""\) \+ \(rest\.length \? '<div class="rv-nrow">' \+ rest\.map\(card\)\.join\(""\) \+ '<\/div>' : ''\);/.test(fn), '고정 공지는 묶음 밖(위) · 나머지는 한 줄 묶음(rv-nrow) 안');
 });
 
 /* ④ 가짜 화면 요소로 실제 함수를 돌린다 */
-function fakeCard({ bodyCut = false, titleCut = false, open = false, noBody = false }) {
-  const cls = new Set(['rv-ncard']); if (open) cls.add('rv-nopen');
+function fakeCard({ bodyCut = false, titleCut = false, open = false, noBody = false, pinned = false }) {
+  const cls = new Set(['rv-ncard']); if (open) cls.add('rv-nopen'); if (pinned) cls.add('rv-npin');
   const classList = { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c), toggle: (c, on) => { (on === undefined ? !cls.has(c) : on) ? cls.add(c) : cls.delete(c); } };
   const btn = { hidden: true, textContent: '더보기', attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
   /* 접는 표시가 있을 때만 잘린다(실제 화면과 같다) */
@@ -103,11 +105,16 @@ function fakeCard({ bodyCut = false, titleCut = false, open = false, noBody = fa
   return card;
 }
 function fakeWrap(cards) {
-  const cls = new Set();
-  const wrap = { cls, classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c), toggle: (c, on) => { on ? cls.add(c) : cls.delete(c); } },
-    querySelectorAll: (s) => (s === '.rv-ncard' ? cards : s === '.rv-nfold' ? cards.filter((c) => c.cls.has('rv-nfold')) : []),
-    querySelector: (s) => (s === '.rv-nopen' ? cards.find((c) => c.cls.has('rv-nopen')) || null : null) };
-  cards.forEach((c) => { c.parentNode = wrap; });
+  const mkCls = () => { const cls = new Set(); return { cls, classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c), toggle: (c, on) => { on ? cls.add(c) : cls.delete(c); } } }; };
+  const sel = (list) => ({ querySelectorAll: (q) => (q === '.rv-ncard' ? list : q === '.rv-nfold' ? list.filter((c) => c.cls.has('rv-nfold')) : []),
+    find: (q) => (q === '.rv-nopen' ? list.find((c) => c.cls.has('rv-nopen')) || null : q === '.rv-npin' ? list.find((c) => c.cls.has('rv-npin')) || null : null) });
+  /* 실제 화면과 같다: 고정 카드는 칸 바로 아래, 나머지는 한 줄 묶음(rv-nrow) 안 — 나머지가 없으면 묶음도 없다 */
+  const rest = cards.filter((c) => !c.cls.has('rv-npin'));
+  let row = null;
+  if (rest.length) { const a = sel(rest); row = { ...mkCls(), querySelectorAll: a.querySelectorAll, querySelector: a.find, scrollLeft: 0 }; rest.forEach((c) => { c.parentNode = row; }); }
+  const all = sel(cards);
+  const wrap = { ...mkCls(), row, querySelectorAll: all.querySelectorAll, querySelector: (q) => (q === '.rv-nrow' ? row : all.find(q)), stripOn: () => !!row && row.cls.has('rv-nstrip') };
+  cards.filter((c) => c.cls.has('rv-npin')).forEach((c) => { c.parentNode = wrap; });
   return wrap;
 }
 function loadNoticeFns(touch = true) {
@@ -122,7 +129,7 @@ test('④ 접기는 잘렸을 때만 · 실패하면 전부 편다 · 펴고 접
   const short = fakeCard({}), longB = fakeCard({ bodyCut: true }), longT = fakeCard({ titleCut: true, noBody: true });
   const wrap = fakeWrap([short, longB, longT]);
   f.strip(wrap, 3);
-  assert.ok(wrap.cls.has('rv-nstrip'), '2건 이상이면 띠 표시');
+  assert.ok(wrap.stripOn() && !wrap.cls.has('rv-nstrip'), '2건 이상이면 띠 표시(묶음에 · 바깥 칸에는 아님)');
   assert.ok(!short.cls.has('rv-nfold') && short.btn.hidden === true, '안 잘리는 글: 접는 표시도 [더보기]도 없다');
   assert.ok(longB.cls.has('rv-nfold') && longB.btn.hidden === false, '본문이 잘리는 글: 접고 [더보기]');
   assert.ok(longT.cls.has('rv-nfold') && longT.btn.hidden === false, '제목만 잘려도 [더보기](본문이 없어도 죽지 않는다)');
@@ -130,25 +137,41 @@ test('④ 접기는 잘렸을 때만 · 실패하면 전부 편다 · 펴고 접
   f.more(longB.btn);
   assert.ok(longB.cls.has('rv-nopen') && !longB.cls.has('rv-nfold'), '[더보기] → 편다');
   assert.strictEqual(longB.btn.textContent, '접기'); assert.strictEqual(longB.btn.attrs['aria-expanded'], 'true');
-  assert.ok(wrap.cls.has('rv-nany-open'), '띠에서 하나를 펴면 나머지는 제 높이');
+  assert.ok(wrap.row.cls.has('rv-nany-open'), '띠에서 하나를 펴면 나머지는 제 높이');
   /* 띠에서 편 카드는 화면 안으로(옆으로만) — 카드 왼쪽이 띠 안쪽 여백 자리에 오게 */
   { const g = loadNoticeFns(true); const c = fakeCard({ bodyCut: true }); const w = fakeWrap([fakeCard({}), c]); g.strip(w, 2);
-    w.scrollLeft = 100; w.getBoundingClientRect = () => ({ left: 0 }); c.getBoundingClientRect = () => ({ left: 180 });
+    w.row.scrollLeft = 100; w.row.getBoundingClientRect = () => ({ left: 0 }); c.getBoundingClientRect = () => ({ left: 180 });
     g.getComputedStyle = () => ({ paddingLeft: '16px' }); g.more(c.btn);
-    assert.strictEqual(w.scrollLeft, 100 + 180 - 0 - 16, '편 카드를 띠 왼쪽으로 데려온다');
-    const before = w.scrollLeft; g.more(c.btn); assert.strictEqual(w.scrollLeft, before, '접을 때는 움직이지 않는다'); }
+    assert.strictEqual(w.row.scrollLeft, 100 + 180 - 0 - 16, '편 카드를 띠 왼쪽으로 데려온다');
+    const before = w.row.scrollLeft; g.more(c.btn); assert.strictEqual(w.row.scrollLeft, before, '접을 때는 움직이지 않는다'); }
   f.fit(wrap);
   assert.ok(longB.cls.has('rv-nopen') && !longB.cls.has('rv-nfold') && longB.btn.hidden === false, '다시 재도 편 카드는 그대로(다시 접히지 않는다 · [접기]가 남는다)');
   f.more(longB.btn);
   assert.ok(!longB.cls.has('rv-nopen') && longB.cls.has('rv-nfold') && longB.btn.textContent === '더보기', '[접기] → 다시 접는다');
-  assert.ok(!wrap.cls.has('rv-nany-open'));
+  assert.ok(!wrap.row.cls.has('rv-nany-open'));
+
+  /* 고정 공지: 길어도 접지 않는다(접는 표시 없음 · [더보기] 없음) · 띠에 들어가지 않는다 — 같은 목록의 다른 긴 공지는 접고, 둘 이상이면 그것들만 띠 */
+  { const g = loadNoticeFns(true); const pin = fakeCard({ bodyCut: true, titleCut: true, pinned: true }), o1 = fakeCard({ bodyCut: true }), o2 = fakeCard({}); const w = fakeWrap([pin, o1, o2]);
+    g.strip(w, 3);
+    assert.ok(!pin.cls.has('rv-nfold') && pin.btn.hidden === true, '고정 공지는 접지 않는다');
+    assert.ok(pin.parentNode === w && w.row.querySelectorAll('.rv-ncard').length === 2, '고정 공지는 묶음 밖 · 나머지 2건이 묶음');
+    assert.ok(w.stripOn(), '나머지가 2건이면 그것들만 띠');
+    assert.ok(o1.cls.has('rv-nfold') && o1.btn.hidden === false, '고정하지 않은 긴 공지는 접는다');
+    pin.cls.add('rv-nfold'); g.fit(w);
+    assert.ok(!pin.cls.has('rv-nfold') && pin.btn.hidden === true, '접는 표시가 어쩌다 붙어도 다시 잴 때 뗀다');
+    const w1 = fakeWrap([fakeCard({ bodyCut: true, pinned: true }), fakeCard({ bodyCut: true })]); g.strip(w1, 2);
+    assert.ok(!w1.stripOn(), '고정 1 + 나머지 1 = 띠 아님(묶음에 1건뿐 — 전체 건수로 세지 않는다)');
+    const sp = fakeCard({ bodyCut: true, pinned: true }); sp.cls.add('rv-nfold');   /* 묶음이 없어도(고정 공지뿐) 재는 단계까지 간다 — 붙어 있던 접는 표시를 뗀다 */
+    const solo = fakeWrap([sp]); assert.doesNotThrow(() => g.strip(solo, 1));
+    assert.ok(solo.row === null && solo.querySelectorAll('.rv-nfold').length === 0, '고정 공지뿐이면 묶음도 없고 전문'); }
 
   const one = fakeWrap([fakeCard({ bodyCut: true })]);
   f.strip(one, 1);
-  assert.ok(!one.cls.has('rv-nstrip'), '1건이면 띠가 아니다');
-  const none = fakeWrap([]); none.cls.add('rv-nstrip');
+  assert.ok(!one.stripOn(), '1건이면 띠가 아니다');
+  const none = fakeWrap([fakeCard({}), fakeCard({})]); none.row.cls.add('rv-nstrip');
   f.strip(none, 0);
-  assert.ok(!none.cls.has('rv-nstrip'), '0건·실패면 띠 표시를 뗀다(빈 안내·오류 안내가 띠 모양이 되지 않게)');
+  assert.ok(!none.stripOn(), '0건·실패면 띠 표시를 뗀다');
+  assert.doesNotThrow(() => f.strip(fakeWrap([]), 0), '묶음이 없어도 죽지 않는다');
 
   /* 재다가 터지면: 접어 둔 것을 전부 편다 */
   const a = fakeCard({ bodyCut: true }), boom = fakeCard({});
@@ -162,14 +185,15 @@ test('④ 접기는 잘렸을 때만 · 실패하면 전부 편다 · 펴고 접
 test('⑤ 띠는 손가락 기기에서만(알 수 없으면 세로 목록) · 접는 모양은 접는 표시가 있을 때만', () => {
   const three = () => fakeWrap([fakeCard({}), fakeCard({ bodyCut: true }), fakeCard({})]);
   const t = loadNoticeFns(true); const w1 = three(); t.strip(w1, 3);
-  assert.ok(w1.cls.has('rv-nstrip'), '손가락 기기: 띠');
+  assert.ok(w1.stripOn(), '손가락 기기: 띠');
   assert.strictEqual(t.asked, '(hover:none),(pointer:coarse)', '손가락 기기 조건');
   const pc = loadNoticeFns(false); const w2 = three(); pc.strip(w2, 3);
-  assert.ok(!w2.cls.has('rv-nstrip'), '마우스 PC: 세로 목록(옆으로 밀 길이 없다)');
+  assert.ok(!w2.stripOn(), '마우스 PC: 세로 목록(옆으로 밀 길이 없다)');
   assert.ok(w2.querySelectorAll('.rv-nfold').length === 1, 'PC 에서도 긴 글 접기는 한다');
-  for (const how of [null, 'throw']) { const f = loadNoticeFns(how); const w = three(); assert.doesNotThrow(() => f.strip(w, 3)); assert.ok(!w.cls.has('rv-nstrip'), '알 수 없으면 세로 목록(' + how + ')'); assert.ok(w.querySelectorAll('.rv-nfold').length === 1, '접기는 그대로'); }
+  for (const how of [null, 'throw']) { const f = loadNoticeFns(how); const w = three(); assert.doesNotThrow(() => f.strip(w, 3)); assert.ok(!w.stripOn(), '알 수 없으면 세로 목록(' + how + ')'); assert.ok(w.querySelectorAll('.rv-nfold').length === 1, '접기는 그대로'); }
   assert.ok(!/@media/.test(FRAME), '틀 파일에 화면 조건 묶음이 없다(띠 여부는 화면 코드 한 곳이 정한다)');
-  assert.ok(/#reviewerNoticeList\.rv-nstrip\{[^}]*display:flex[^}]*overflow-x:auto/.test(FRAME), '띠 모양');
+  assert.ok(/#reviewerNoticeList \.rv-nrow\.rv-nstrip\{[^}]*display:flex[^}]*overflow-x:auto/.test(FRAME), '띠 모양은 묶음(rv-nrow)에만');
+  assert.ok(!/#reviewerNoticeList\.rv-nstrip/.test(FRAME), '바깥 칸 전체를 띠로 만드는 규칙은 없다(고정 공지가 띠에 끌려 들어간다)');
   const clamps = FRAME.match(/[^{}]*\{[^}]*-webkit-line-clamp[^}]*\}/g) || [];
   const mine = clamps.filter((r) => /rv-n(body|title)/.test(r));
   assert.ok(mine.length >= 2 && mine.every((r) => /\.rv-nfold /.test(r.split('{')[0])), '접는 모양은 rv-nfold 아래에서만(표시가 없으면 글 전부)');

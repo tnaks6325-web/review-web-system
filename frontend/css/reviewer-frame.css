@@ -108,7 +108,7 @@ html:root .btn{background:var(--p);color:#fff}
 html:root .btn:is(.ghost,.sub,.line,.gray,.cancel){background:var(--u-fill);color:var(--t1)}
 
 /* 소식 · 공지 */
-html:root #reviewerNoticeList>div{border:1px solid var(--u-line);border-radius:12px !important;box-shadow:none !important}
+html:root #reviewerNoticeList>div:not(.rv-nrow),html:root #reviewerNoticeList .rv-nrow>div{border:1px solid var(--u-line);border-radius:12px !important;box-shadow:none !important}   /* 결정 553 — 고정하지 않은 공지는 한 줄 묶음(rv-nrow) 안에 있다: 묶음 자체에는 테두리가 없다 */
 html:root #reviewerHomeBanner a{border-radius:12px;box-shadow:none !important;border:1px solid var(--u-line)}
 html:root .rpc-banner{border:1px solid var(--u-line);box-shadow:none !important}
 html:root .rpc-banner-go{border-radius:8px !important;background:var(--p-light);color:var(--p-dark)}
@@ -213,18 +213,17 @@ html:root :is(.btn,#joinBtn):disabled:not(#_u){background:var(--u-fill) !importa
    배치만 바꾼다(누르면 일어나는 일·문구·저장은 그대로). 화면 코드에 붙인 이름표: rv-ncard·rv-nbody·rv-ntitle·rv-nmore(홈 공지) · pre-cta(공고 참여 전).
    이 묶음이 안 읽히면(옛 틀 + 새 화면) 이름표만 남아 종전 배치로 보인다. */
 
-/* 1) 홈 공지 — 긴 글은 3줄(제목 2줄)까지 보이고 [더보기]로 편다. 손가락으로 쓰는 기기에서 2건 이상이면 옆으로 넘기는 띠(세로 길이 = 가장 긴 한 장)
+/* 1) 홈 공지 — 고정 공지는 위에 세로로 늘 전문. 나머지는 한 줄 묶음(rv-nrow): 긴 글은 3줄(제목 2줄)까지 보이고 [더보기]로 편다. 손가락으로 쓰는 기기에서 2건 이상이면 옆으로 넘기는 띠(세로 길이 = 가장 긴 한 장)
    ★ 띠 표시(rv-nstrip)는 화면 코드(_rvNoticeStrip)가 손가락 기기에서만 붙인다: 마우스만 있는 PC 는 옆으로 밀 방법이 없어(세로 휠뿐) 둘째 공지부터 읽을 길이 막힌다 → PC 는 세로 목록 그대로(접기만 적용) */
 html:root .rv-ncard.rv-nfold .rv-nbody{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 html:root .rv-ncard.rv-nfold .rv-ntitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 html:root .rv-nmore{display:block;margin:0 0 -10px -10px;padding:0 10px;min-height:40px;border:0;background:none;color:var(--rv-link);font-size:.78rem;font-weight:600;cursor:pointer}   /* 누르는 높이 40px(종류 탭과 같다) — 글자는 작아도 손가락이 닿는 칸은 넉넉하게 */
 html:root .rv-nmore[hidden]{display:none}
 /* 띠는 화면 끝까지(홈 본문의 좌우 여백 16px 만큼 밖으로) — 다음 카드가 가장자리에서 잘려 보여 「옆으로 더 있다」를 알린다 */
-html:root #reviewerNoticeList.rv-nstrip{display:flex;align-items:stretch;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:0 -16px;padding:0 16px 1px;scroll-padding:0 16px}
-html:root #reviewerNoticeList.rv-nstrip::-webkit-scrollbar{display:none}
-html:root #reviewerNoticeList.rv-nstrip>.rv-ncard{flex:0 0 84%;min-width:0;scroll-snap-align:start;margin-bottom:0 !important}
-html:root #reviewerNoticeList.rv-nstrip>:not(.rv-ncard){flex:1 0 100%}
-html:root #reviewerNoticeList.rv-nstrip.rv-nany-open{align-items:flex-start}
+html:root #reviewerNoticeList .rv-nrow.rv-nstrip{display:flex;align-items:stretch;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:0 -16px;padding:0 16px 1px;scroll-padding:0 16px}
+html:root #reviewerNoticeList .rv-nrow.rv-nstrip::-webkit-scrollbar{display:none}
+html:root #reviewerNoticeList .rv-nrow.rv-nstrip>.rv-ncard{flex:0 0 84%;min-width:0;scroll-snap-align:start;margin-bottom:0 !important}
+html:root #reviewerNoticeList .rv-nrow.rv-nstrip.rv-nany-open{align-items:flex-start}
 html:root .rv-nstrip .rv-ncard.rv-nfold .rv-nbody{-webkit-line-clamp:2}    /* 띠에서는 더 짧게(띠 높이 = 가장 긴 카드) */
 html:root .rv-nstrip .rv-ncard.rv-nfold .rv-ntitle{-webkit-line-clamp:1}
 
