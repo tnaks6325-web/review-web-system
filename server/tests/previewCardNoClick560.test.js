@@ -98,7 +98,8 @@ async function startSite() {
 // 목록은 고정 — Playwright 가 없어도 브라우저 검사를 등록해 「건너뜀」으로 드러낸다(빈 목록이면 흔적 없이 사라진다)
 const engines = ['chromium', 'webkit'];
 const browsers = {};
-nodeTest.before(async () => { if (!pw) return; for (const e of engines) browsers[e] = await pw[e].launch({ executablePath: pw[e].executablePath() }); });
+// 클라우드 환경은 설치된 Chromium 이 Playwright 가 기대하는 빌드와 달라 PW_CHROMIUM 을 쓴다(AGENTS.md)
+nodeTest.before(async () => { if (!pw) return; for (const e of engines) browsers[e] = await pw[e].launch({ executablePath: (e === 'chromium' && process.env.PW_CHROMIUM) || pw[e].executablePath() }); });
 nodeTest.after(async () => { for (const e of engines) if (browsers[e]) await browsers[e].close(); });
 
 /** 한 장면: 직원 토큰이 있는 새 화면. fn(page, url) */
