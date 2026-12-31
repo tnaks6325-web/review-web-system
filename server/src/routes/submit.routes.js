@@ -1648,7 +1648,10 @@ router.post('/order', async (req, res, next) => {
     try {
       const cp = require('../services/capturePayment.service');
       if (b.productCapturePayment) {
-        const stg = await cp.loadSettings({ holdCtx, sheetId: orderScope.sheetId, tabName: orderScope.tabName });
+        const loaded = await cp.loadSettings({ holdCtx, sheetId: orderScope.sheetId, tabName: orderScope.tabName });
+        // 결정 554 — 공고 금액은 화면이 보낸 캡처 금액과 재계산 값이 같을 때만 태운다(옛 화면의 금액 차이 알림을 끄지 않는다).
+        const notice = await cp.loadNoticeAmounts({ holdCtx, sheetId: orderScope.sheetId, tabName: orderScope.tabName });
+        const stg = cp.settingsForSubmit(b, loaded, notice);
         // 판독 지문 대조(Codex 리뷰 2026-12-08) — 부품이 **지금 제출하는 캡처의 판독**에서 나온 것인지: 부품에 찍힌 판독 지문(imageHash)이
         //   명의 승인 서명의 지문과 다르면(사진을 바꿨는데 이전 사진의 부품이 남은 경우) 부품을 버린다(= 종전 판정). 어느 한쪽에 지문이 없으면 대조할 수 없어 그대로 둔다(옛 화면 호환).
         let partsStale = false;

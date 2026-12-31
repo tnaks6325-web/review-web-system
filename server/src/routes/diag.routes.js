@@ -179,8 +179,14 @@ router.post('/image-extract', imageApiLimiter, async (req, res, next) => {
        작업 좌표가 없거나 조회가 실패하면 미설정(= 기본 규칙: 상품+배송비, 쿠폰·포인트 안 뺌) — 어떤 실패도 판독을 막지 않는다. */
     let paymentSettings;
     try {
-      paymentSettings = await require('../services/capturePayment.service').loadSettings({
-        sheetId: String((req.body && req.body.sheetId) || '').trim(), tabName: String((req.body && req.body.tabName) || '').trim() });
+      const cp = require('../services/capturePayment.service');
+      const sheetId = String((req.body && req.body.sheetId) || '').trim();
+      const tabName = String((req.body && req.body.tabName) || '').trim();
+      paymentSettings = await cp.loadSettings({ sheetId, tabName });
+      /* 결정 554 — 공고 안 구매양식은 작업 좌표 없이 campaignId 만 보낸다. 공고 금액(공개 정보) 대조에만 쓰고 위 설정 조회에는 쓰지 않는다. */
+      const raw = req.body && req.body.campaignId;
+      const campaignId = typeof raw === 'string' && raw.trim().length <= 80 ? raw.trim() : '';
+      paymentSettings = { ...paymentSettings, noticeAmounts: await cp.loadNoticeAmounts({ campaignId, sheetId, tabName }) };
     } catch (_) { paymentSettings = undefined; }
     const result = await extractOrderFromImage(imageBase64, mimeType || 'image/jpeg', { samples: extractionSamples, allowSecondCapture: secondCapture, paymentSettings });
     result.priceNote = require('../services/capturePayment.service').reviewerNote(result.priceInfo);
