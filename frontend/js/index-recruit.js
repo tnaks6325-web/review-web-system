@@ -7980,7 +7980,8 @@ function toggleRecruitPreview() {
 /* 폼 값으로 미리보기 카드 렌더 */
 /** 홈·목록 카드 미리보기 — 실제 카드(campaign-cards.js cardHtml)가 읽는 필드만 모은다.
  *  모형 카드를 새로 그리지 않고 **같은 렌더러**를 쓴다(리뷰어 화면과 어긋나지 않게).
- *  클릭은 컨테이너 pointer-events:none 로 막아 미리보기 안의 버튼(⭐·수정 등)이 동작하지 않는다. */
+ *  미리보기 카드는 보기만 한다 — 칸의 inert + 자식까지 pointer-events:none(js/recruit-modal.js · 결정 560).
+ *  칸에만 pointer-events:none 을 주던 종전에는 카드 위쪽 표시가 눌려 직원 화면이 공고 화면으로 넘어갔다. */
 function _buildCardPreviewData() {
   const v = id => (document.getElementById(id)?.value || "").trim();
   const status = v("rf_status") || "active";
