@@ -4,8 +4,15 @@
  * 실측(어니스트캄 업무시트 '구매일자' 컬럼): 한 컬럼에 두 형식이 섞여 있다.
  *   '7 / 23 (목)'  — 연도 없음, 슬래시, 공백 포함
  *   '26.7.28(화)'  — 두 자리 연도, 점 구분
- * 그래서 토큰 파싱과 "연도 추론"을 분리한다. 연도 없는 표기는 같은 컬럼에서 연도가
- * 확정된 가장 가까운 날짜를 앵커로 삼아 추론하며, 연말연초 경계(12월↔1월)를 보정한다.
+ * 그래서 토큰 파싱과 "연도 추론"을 분리한다. 연도 없는 표기의 앵커는 같은 컬럼에서 연도가
+ * 확정된 가장 가까운 날짜(없으면 fallbackAnchor)이고, 해는 parseDateColumn 이 이렇게 정한다(결정 563).
+ *   ① 6개월 추론(inferYear — 연말연초 12월↔1월 보정)을 먼저 구한다.
+ *   ② 칸에 `(목)` 같은 요일이 있으면, 앵커 다음 해 ~ 3년 전 중 그 요일이 맞는 해(앵커에서 11개월 뒤까지)를
+ *      찾는다. ★★ 요일이 먼저다 — 6개월 추론만 쓰면 해가 바뀐 뒤 지난해 2~7월이 올해로 읽힌다.
+ *   ③ 그런 해가 없거나 ①과 같으면 ①.
+ *   ④ 다르면 열 전체에서 **같은 달** 칸들의 요일 해를 세어, 요일 해의 표 ≥ ①의 해의 표일 때만 요일 해.
+ *      ★ 알려진 한계: 같은 달이 두 해에 걸친 열에서는 적은 쪽이 많은 쪽으로 읽힐 수 있고,
+ *        ①이 이웃의 해와 다를 때 혼자 잘못 적은 요일은 걸러지지 않는다.
  *
  * ★ 판정 실패는 항상 null(=날짜 아님)로 떨어뜨린다. 캠페인 일정 파생은 이 값이
  *   충분히 모였을 때만 활성화되므로, 못 읽는 표기가 섞여도 오작동이 아니라 미적용이 된다.
@@ -85,10 +92,33 @@ function inferYear(m, d, anchor) {
   return isValidYmd(y, m, d) ? y : null;
 }
 
+const _WEEKDAYS = '일월화수목금토';
+
+/** 칸에 적힌 요일 괄호 `(목)` → 0(일)~6(토). 없으면 -1. */
+function _writtenWeekday(raw) {
+  const hit = /\(\s*([일월화수목금토])\s*\)/.exec(String(raw == null ? '' : raw));
+  return hit ? _WEEKDAYS.indexOf(hit[1]) : -1;
+}
+
 /**
- * 한 컬럼(열) 전체를 2패스로 정규화한다.
+ * 그 월·일의 요일이 맞는 해. 앵커 다음 해 ~ 3년 전, 앵커 달에서 11개월 뒤까지만 본다.
+ * ★ 이 범위 안에서는 같은 월·일의 요일이 겹치지 않는다(해는 많아야 하나).
+ */
+function _yearByWeekday(m, d, weekday, anchor) {
+  if (weekday < 0 || !anchor || !Number.isInteger(anchor.y)) return null;
+  for (let y = anchor.y + 1; y >= anchor.y - 3; y -= 1) {
+    if (!isValidYmd(y, m, d)) continue;
+    if ((y - anchor.y) * 12 + (m - anchor.m) > 11) continue;
+    if (new Date(Date.UTC(y, m - 1, d)).getUTCDay() === weekday) return y;
+  }
+  return null;
+}
+
+/**
+ * 한 컬럼(열) 전체를 정규화한다.
  *   1패스: 연도가 확정된 토큰을 앵커로 수집
- *   2패스: 연도 미상 토큰을 "인덱스상 가장 가까운 앵커"로 추론
+ *   2패스: 연도 미상 토큰마다 "인덱스상 가장 가까운 앵커"로 6개월 추론 해와 요일 해를 구한다
+ *   3패스: 둘이 다르면 같은 달 칸들의 요일 해 표로 정한다(위 머리말 ④)
  * 앵커가 하나도 없으면 opts.fallbackAnchor({y,m})로 추론한다(없으면 전부 null).
  *
  * @param {string[]} values  열의 셀 값들(빈 칸 포함, 순서 유지)
@@ -99,9 +129,8 @@ function parseDateColumn(values, opts = {}) {
   const anchors = [];
   toks.forEach((t, i) => { if (t && t.y != null) anchors.push({ i, y: t.y, m: t.m }); });
 
-  return toks.map((t, i) => {
-    if (!t) return null;
-    if (t.y != null) return toIso(t.y, t.m, t.d);
+  const guesses = toks.map((t, i) => {
+    if (!t || t.y != null) return null;
     let best = null;
     let bestDist = Infinity;
     for (const a of anchors) {
@@ -109,7 +138,27 @@ function parseDateColumn(values, opts = {}) {
       if (dist < bestDist) { bestDist = dist; best = a; }
     }
     if (!best) best = opts.fallbackAnchor || null;
-    const y = best ? inferYear(t.m, t.d, best) : null;
+    if (!best) return null;
+    return { near: inferYear(t.m, t.d, best), byDay: _yearByWeekday(t.m, t.d, _writtenWeekday(values[i]), best) };
+  });
+
+  const votes = new Map();   // '월:해' → 요일이 그 해를 가리키는 칸 수
+  guesses.forEach((g, i) => {
+    if (!g || g.byDay == null) return;
+    const key = `${toks[i].m}:${g.byDay}`;
+    votes.set(key, (votes.get(key) || 0) + 1);
+  });
+
+  return toks.map((t, i) => {
+    if (!t) return null;
+    if (t.y != null) return toIso(t.y, t.m, t.d);
+    const g = guesses[i];
+    if (!g) return null;
+    let y = g.near;
+    if (g.byDay != null && g.byDay !== g.near
+        && (votes.get(`${t.m}:${g.byDay}`) || 0) >= (votes.get(`${t.m}:${g.near}`) || 0)) {
+      y = g.byDay;
+    }
     return y ? toIso(y, t.m, t.d) : null;
   });
 }
