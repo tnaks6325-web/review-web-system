@@ -556,7 +556,8 @@
         <div style="font-size:.6875rem;color:var(--t4,#6a6a6f);text-align:center;margin-bottom:6px">
           <i class="fas fa-th-large"></i> 홈·목록에서 보이는 카드
         </div>
-        <div id="rf_preview_listcard" style="max-width:340px;margin:0 auto 16px;pointer-events:none"></div>
+        <!-- 결정 560 — inert: 미리보기 카드는 보기만 한다(마우스·키보드 초점·Enter 모두 막는다). 카드의 링크·onclick 은 화면을 떠난다. -->
+        <div id="rf_preview_listcard" inert style="max-width:340px;margin:0 auto 16px;pointer-events:none"></div>
         <div style="font-size:.6875rem;color:var(--t4,#6a6a6f);text-align:center;margin-bottom:8px">
           <i class="fas fa-mobile-alt"></i> 리뷰어가 참여한 뒤 실제로 보는 화면
         </div>
@@ -1062,8 +1063,8 @@
 #recruitModal .rf-side #rf_preview_section{margin:0 10px!important}
 #recruitModal .rf-side #rf_preview_listcard{max-width:284px!important;margin:0 0 16px!important}
 #recruitModal .rf-side #rf_preview_card{font-size:.7rem}
-/* 결정 558 — 미리보기 카드는 눌리지 않는다. 그 칸의 인라인 pointer-events:none 은 카드 위쪽 표시(.pt-top>* = auto)를 못 막아,
-   배지를 누르면 카드의 onclick 이 직원 화면을 통째로 공고 화면으로 보냈다(쓰던 공고 창이 사라진다 · 실측). */
+/* 결정 560 — 미리보기 카드는 눌리지 않는다. 그 칸의 인라인 pointer-events:none 은 카드 위쪽 표시(.pcard .pt-top>* = auto · js/campaign-cards.js)를
+   못 막아, 배지를 누르면 카드의 onclick(location.href='campaign.html?id=…')이 직원 화면을 통째로 공고 화면으로 보냈다(쓰던 공고 창이 사라진다). */
 #recruitModal #rf_preview_listcard *{pointer-events:none!important}
 /* 결정 558 — 미리보기 휴대폰 틀. 안쪽은 리뷰어 화면(작은 창)이라 여기 색·글꼴이 닿지 않는다. */
 #recruitModal .rfpv-phone{box-sizing:content-box;margin:2px 0 12px;border:6px solid #1d1d1f;border-radius:26px;overflow:hidden;background:#fff;min-height:220px}
