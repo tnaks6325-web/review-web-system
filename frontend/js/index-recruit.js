@@ -8053,13 +8053,32 @@ function _rfPvDoc() {
   if (!f || f._rfpv !== "on") return null;
   let d = null;
   try { d = f.contentDocument; } catch (_) {}
-  if (d && d.getElementById("rfpvRoot") && d.getElementById("wdCards")) return d;
+  // 준비를 마친 바로 그 문서여야 한다 — 같은 srcdoc 이 다시 실리면(프레임 새로고침 등) 자리 이름은 있어도 속이 비고
+  //   빌려준 이름·안쪽 크기 감시가 없는 새 문서다. 그런 문서는 load 감시가 다시 준비한다(_rfPvPrep).
+  if (d && d === f._rfpvD && d.getElementById("rfpvRoot") && d.getElementById("wdCards")) return d;
   _rfPvLost(f);   // 켜 둔 작은 창이 우리 문서가 아니다(딴 주소로 넘어갔다) — 거기에 그리지 않고 옛 미리보기로 돌아간다
   return null;
+}
+/** 새로 실린 우리 문서를 쓸 수 있게 준비한다 — 문서가 실릴 때마다 한 번. */
+function _rfPvPrep(frame, d) {
+  try {   // 카드·사진의 onload/onerror 가 부르는 이름 — 작은 창에는 스크립트가 없으니 직원 화면 것을 빌려 준다
+    const w = frame.contentWindow;
+    ["CampCards", "CampWorkDetail", "DriveThumb"].forEach(n => { if (window[n] && !w[n]) w[n] = window[n]; });
+    if (typeof w.ResizeObserver === "function") new w.ResizeObserver(_rfPvFitSoon).observe(d.getElementById("rfpvRoot"));   // 사진·글꼴이 늦게 와 길이가 바뀔 때
+  } catch (_) {}
+  try {   // 틀 안을 누른 뒤에는 글쇠가 작은 창으로 간다 — Esc 는 직원 화면으로 넘겨 종전처럼 맨 위 창이 받게 한다
+    d.addEventListener("keydown", e => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+  } catch (_) {}
+  frame._rfpvD = d;
 }
 /** 켜져 있던 틀을 내린다 — 옛 미리보기가 보인다. 창을 다시 열면 한 번 더 세운다(_rfPvRetry). */
 function _rfPvLost(f) {
   f._rfpv = "off";
+  f._rfpvD = null;
+  try { f.srcdoc = ""; } catch (_) {}   // 넘어간 화면을 비운다 — 가려진 채 뒤에서 계속 돌지 않게
   const sec = document.getElementById("rf_preview_section"), host = document.getElementById("rf_preview_phone");
   if (sec) sec.classList.remove("rfpv-wait", "rfpv-on");
   if (host) host.hidden = true;
@@ -8131,19 +8150,24 @@ function _rfPvEnsure() {
       if (!d || !d.getElementById("wdCards") || !d.getElementById("rfpvRoot")) return;
       frame.removeEventListener("load", onLoad);
       clearTimeout(timer);
-      try {   // 카드·사진의 onload/onerror 가 부르는 이름 — 작은 창에는 스크립트가 없으니 직원 화면 것을 빌려 준다
-        const w = frame.contentWindow;
-        ["CampCards", "CampWorkDetail", "DriveThumb"].forEach(n => { if (window[n] && !w[n]) w[n] = window[n]; });
-        if (typeof w.ResizeObserver === "function") new w.ResizeObserver(_rfPvFitSoon).observe(d.getElementById("rfpvRoot"));   // 사진·글꼴이 늦게 와 길이가 바뀔 때
-      } catch (_) {}
+      _rfPvPrep(frame, d);
       try {   // 옆 칸 폭이 바뀔 때 · 닫혔던 창이 다시 보일 때 — 틀을 다시 켜도 감시는 하나만
         if (!host._rfpvRO && typeof ResizeObserver === "function") { host._rfpvRO = new ResizeObserver(_rfPvFitSoon); host._rfpvRO.observe(host); }
       } catch (_) {}
       frame._rfpv = "on";
       sec.classList.remove("rfpv-wait"); sec.classList.add("rfpv-on");
-      if (!frame._rfpvWatch) {   // 켜진 뒤 작은 창이 다시 load 됐는데 우리 문서가 아니면 — 바로 옛 미리보기에 다시 그린다(다음 입력까지 딴 화면이 보이지 않게)
+      if (!frame._rfpvWatch) {   // 켜진 뒤 작은 창이 다시 load 됐을 때
         frame._rfpvWatch = true;
-        frame.addEventListener("load", () => { if (frame._rfpv === "on" && !_rfPvDoc()) _renderPreview(); });
+        frame.addEventListener("load", () => {
+          if (frame._rfpv !== "on") return;
+          let nd = null;
+          try { nd = frame.contentDocument; } catch (_) {}
+          if (nd && nd === frame._rfpvD) return;   // 준비해 둔 그 문서의 load — 할 일 없다
+          // 같은 srcdoc 이 다시 실렸다(프레임 새로고침 · 늦게 온 앞 시도의 문서가 새 문서로 바뀜) — 속이 빈 새 문서다. 다시 준비하고 그린다.
+          if (nd && nd.getElementById("rfpvRoot") && nd.getElementById("wdCards")) _rfPvPrep(frame, nd);
+          // 우리 문서가 아니면(딴 주소) 아래 그리기의 _rfPvDoc 이 틀을 내리고 옛 미리보기에 그린다(다음 입력까지 딴 화면이 보이지 않게)
+          _renderPreview();
+        });
       }
       _renderPreview();
     };
@@ -8237,6 +8261,19 @@ function _rfFirstUnitGuide() {
 }
 
 function _renderPreview() {
+  // 결정 558 — 휴대폰 틀에 그리다 예외가 나면 틀을 내리고 옛 미리보기에 한 번 더 그린다(빈 틀이 옛 미리보기를 가린 채 남지 않게).
+  //   옛 미리보기에 그리다 난 예외는 종전대로 그대로 던진다.
+  if (!_renderPreview._in) {
+    _renderPreview._in = true;
+    try { return _renderPreview(); }
+    catch (e) {
+      const f = document.getElementById("rf_preview_frame");
+      if (!f || f._rfpv !== "on") throw e;
+      _rfPvLost(f);
+      return _renderPreview();
+    }
+    finally { _renderPreview._in = false; }
+  }
   _rfPvEnsure();          // 결정 558 — 휴대폰 틀을 세운다(서는 동안·실패하면 아래가 옛 미리보기에 그린다)
   const _pvDoc = _rfPvDoc();
   _renderCardPreview();   // 목록 카드는 CampWorkDetail 유무와 무관하게 항상 최신 반영
@@ -8268,6 +8305,10 @@ function _renderPreview() {
       : String(Math.floor(ttl)).padStart(2, "0") + " : 00";
   }
 
+  // 결정 558 — 리뷰어 화면 배치(v18)는 가이드를 접는 칸에 넣는다. 다시 그릴 때마다 접히면 쓰는 글을 볼 수 없으니,
+  //   직원이 펼치거나 접어 둔 상태를 칸 이름(.cwd-fold-title — 요약 줄의 미리보기 글은 고칠 때마다 바뀐다)으로 기억했다가 되돌린다.
+  const _pvFold = {};
+  if (_pvDoc) card.querySelectorAll("details > summary .cwd-fold-title").forEach(x => { _pvFold[x.textContent] = x.closest("details").open; });
   CampWorkDetail.renderInto(card, {
     workDetail: {
       ...(dualPreview === undefined ? {} : { dualChannelProduct: dualPreview }),
@@ -8287,6 +8328,7 @@ function _renderPreview() {
        // 결정 558 — 리뷰어 화면은 이 배치(v18: 상품 이름 줄 + 「작업 내용」 접는 칸)로 그린다(campaign.html). 휴대폰 틀에서는 같은 배치로.
        //   옛 미리보기(직원 화면 안)는 종전 배치 그대로 둔다.
        ...(_pvDoc ? { layout: "v18" } : {}) });
+  if (_pvDoc) card.querySelectorAll("details > summary .cwd-fold-title").forEach(x => { if (x.textContent in _pvFold) x.closest("details").open = _pvFold[x.textContent]; });
   if (_pvDoc) { _rfPvSyncLibCss(_pvDoc); _rfPvFit(); }   // 결정 558 — 작업내용 모양을 작은 창에도 · 길이 다시 맞춤
   // 옛 미리보기는 직원 화면 안에 그린다 — 가이드 글 안의 링크(새 공고의 선택지별 가이드에는 target 없는 링크가 있을 수 있다)가
   //   같은 탭으로 열리면 쓰던 공고 창이 사라진다. 새 탭으로 연다. (휴대폰 틀은 <base target="_blank"> 가 한다)

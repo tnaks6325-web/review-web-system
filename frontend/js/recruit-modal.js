@@ -548,7 +548,7 @@
       <div id="rf_preview_area" style="padding:0 0 14px;flex:1;min-height:0;overflow-y:auto">
         <!-- ★ 결정 558 — 휴대폰 틀. 이 안의 작은 창(iframe)이 리뷰어 화면(campaign.html)의 모양을 그대로 읽어
              폭 390 으로 그린 뒤 칸 폭에 맞춰 줄여 보인다(js/index-recruit.js 의 _rfPv 함수들).
-             준비되기 전·실패했을 때는 아래 옛 미리보기(#rf_preview_legacy)가 그대로 보인다(fail-open). -->
+             준비되는 동안(길어야 2.5초)은 빈 틀이 보이고, 못 세우면 아래 옛 미리보기(#rf_preview_legacy)가 그대로 보인다(fail-open). -->
         <div id="rf_preview_phone" class="rfpv-phone" hidden><div class="rfpv-screen"><iframe id="rf_preview_frame" title="리뷰어 화면 미리보기" scrolling="no"></iframe></div></div>
         <div id="rf_preview_legacy">
         <!-- 홈·목록에서 리뷰어가 실제로 보는 카드 — campaign-cards.js의 같은 렌더러(cardHtml)로 그려
