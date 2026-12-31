@@ -320,14 +320,17 @@
       </div>
       <div class="cardbx lockcard" id="preLockBox">
         <div class="e">🔒</div><div class="m">작업내용</div>
-        <div class="s" id="preLockText">상품·옵션·결제금액, 유입가이드, 구매양식은<br/>참여 후에 확인할 수 있어요.</div>
+        <div class="s" id="preLockText">상품·옵션·결제금액, 유입가이드, 구매양식은 <br/>참여 후에 확인할 수 있어요.</div>
       </div>
       <div class="cardbx">
         <div class="wd-tt">⏱ 참여 안내</div>
         <div class="wd-body" style="font-size:.8rem" id="preNotice"></div>
       </div>
-      <button class="btn" id="joinBtn" onclick="onJoin()">참여하기</button>
-      <div class="muted" style="text-align:center;margin-top:8px" id="preFootNote"></div>
+      <!-- 결정 553 — 참여하기와 그 아래 안내 한 줄은 화면 아래에 붙는다(모양은 css/reviewer-frame.css 「구조」 · 묶음이 없으면 종전 자리 그대로) -->
+      <div class="pre-cta" id="preCta">
+        <button class="btn" id="joinBtn" onclick="onJoin()">참여하기</button>
+        <div class="muted" style="text-align:center;margin-top:8px" id="preFootNote"></div>
+      </div>
     </div>
   </div>
 
@@ -1234,8 +1237,8 @@ function renderPre(){
   renderBookingPre();
   renderReceiptPre();
   if($('preLockText')) $('preLockText').innerHTML = isQnaCampaign()
-    ? '남길 문의(공개 문구 또는 비밀글)와 캡처 제출 창은<br/>참여 후에 확인할 수 있어요.'
-    : '상품·옵션·결제금액, 유입가이드, 구매양식은<br/>참여 후에 확인할 수 있어요.';
+    ? '남길 문의(공개 문구 또는 비밀글)와 캡처 제출 창은 <br/>참여 후에 확인할 수 있어요.'
+    : '상품·옵션·결제금액, 유입가이드, 구매양식은 <br/>참여 후에 확인할 수 있어요.';
   const jb = $('joinBtn');
   const st = c.state;
   const _md = (CampCards._fmtMD ? CampCards._fmtMD : () => '');

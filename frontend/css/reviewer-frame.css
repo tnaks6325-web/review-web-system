@@ -51,8 +51,10 @@ html:root .tabbar button.on{color:var(--p-dark);font-weight:600}
 html:root .tabbar button [id$="Dot"]{background:var(--err);font-weight:600}
 
 /* 모집공고 종류 탭 · 보기 전환 */
-html:root .rc-kt{border-radius:8px !important;font-weight:500;background:none;color:var(--t2);border:1px solid var(--u-line);box-shadow:none}
-html:root .rc-kt.on{background:var(--t1);border-color:var(--t1);color:#fff;font-weight:600}
+/* 종류 탭(리뷰·블로그·Q&A)은 밑줄 탭 — 결정 553. 채운 단추가 세 개 나란하면 아래 카드의 [참여하기]와 다툰다. 누르는 높이(40px)는 화면 코드 그대로 */
+html:root .rc-kind-tabs{gap:0 !important;border-bottom:1px solid var(--u-line)}
+html:root .rc-kt{border:0 !important;border-bottom:2px solid transparent !important;border-radius:0 !important;background:none !important;color:var(--t3) !important;font-weight:500;box-shadow:none;padding-left:4px !important;padding-right:4px !important;margin-right:16px}
+html:root .rc-kt:is(.on,[aria-pressed="true"]){color:var(--t1) !important;border-bottom-color:var(--t1) !important;font-weight:600}
 html:root .rc-kt .n{font-weight:400;opacity:.72}
 html:root .rc-viewtoggle{border-radius:8px;background:var(--u-fill)}
 html:root .rc-viewtoggle button{border-radius:6px !important}
@@ -153,9 +155,7 @@ html:root :is(.login-phone-row,.login-input-wrap):focus-within{box-shadow:none !
 html:root .header-icon{background:var(--t1) !important;background-image:none !important;box-shadow:none !important;border-radius:10px}
 html:root :is(.auth-input,.form-input,.inp,input,select,textarea):focus{box-shadow:none !important}
 
-/* 공유 목록(recruit.html): 고른 탭을 코드가 보라색으로 직접 칠한다 → 홈과 같은 모양(aria-pressed 로 가린다) */
-html:root .rc-kt[aria-pressed="true"]{background:var(--t1) !important;border-color:var(--t1) !important;color:#fff !important;font-weight:600}
-html:root .rc-kt[aria-pressed="false"]{background:none !important;border-color:var(--u-line) !important;color:var(--t2) !important}
+/* 공유 목록(recruit.html): 고른 탭을 코드가 직접 칠한다 → 홈과 같은 밑줄 탭(위 「종류 탭」 규칙이 !important 로 가린다 · 결정 553) */
 html:root .rc-header-title{font-weight:700;letter-spacing:-.01em}
 html:root .rc-notice{border-radius:10px}
 html:root .tabbar{background:rgba(255,253,248,.97)}
@@ -208,3 +208,44 @@ html:root #iarev-update{border-radius:14px !important}   /* 새 버전 안내 �
 html:root .login-btn:disabled:not(#_u){background:var(--p-m) !important;color:#fff}
 html:root .part-info-btn:disabled:not(#_u){background:var(--bg) !important;color:#a39a8c !important;border-color:var(--u-line) !important}
 html:root :is(.btn,#joinBtn):disabled:not(#_u){background:var(--u-fill) !important;color:var(--t3) !important}   /* 공고 화면의 「참여하기」· 창 아래 확인 단추 */
+
+/* ══ 구조 — 결정 553 (전역 다듬기 6묶음 · 리뷰어 화면 구조) ══
+   배치만 바꾼다(누르면 일어나는 일·문구·저장은 그대로). 화면 코드에 붙인 이름표: rv-ncard·rv-nbody·rv-ntitle·rv-nmore(홈 공지) · pre-cta(공고 참여 전).
+   이 묶음이 안 읽히면(옛 틀 + 새 화면) 이름표만 남아 종전 배치로 보인다. */
+
+/* 1) 홈 공지 — 긴 글은 3줄(제목 2줄)까지 보이고 [더보기]로 편다. 손가락으로 쓰는 기기에서 2건 이상이면 옆으로 넘기는 띠(세로 길이 = 가장 긴 한 장)
+   ★ 띠 표시(rv-nstrip)는 화면 코드(_rvNoticeStrip)가 손가락 기기에서만 붙인다: 마우스만 있는 PC 는 옆으로 밀 방법이 없어(세로 휠뿐) 둘째 공지부터 읽을 길이 막힌다 → PC 는 세로 목록 그대로(접기만 적용) */
+html:root .rv-ncard.rv-nfold .rv-nbody{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+html:root .rv-ncard.rv-nfold .rv-ntitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+html:root .rv-nmore{display:block;margin:0 0 -10px -10px;padding:0 10px;min-height:40px;border:0;background:none;color:var(--rv-link);font-size:.78rem;font-weight:600;cursor:pointer}   /* 누르는 높이 40px(종류 탭과 같다) — 글자는 작아도 손가락이 닿는 칸은 넉넉하게 */
+html:root .rv-nmore[hidden]{display:none}
+/* 띠는 화면 끝까지(홈 본문의 좌우 여백 16px 만큼 밖으로) — 다음 카드가 가장자리에서 잘려 보여 「옆으로 더 있다」를 알린다 */
+html:root #reviewerNoticeList.rv-nstrip{display:flex;align-items:stretch;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:0 -16px;padding:0 16px 1px;scroll-padding:0 16px}
+html:root #reviewerNoticeList.rv-nstrip::-webkit-scrollbar{display:none}
+html:root #reviewerNoticeList.rv-nstrip>.rv-ncard{flex:0 0 84%;min-width:0;scroll-snap-align:start;margin-bottom:0 !important}
+html:root #reviewerNoticeList.rv-nstrip>:not(.rv-ncard){flex:1 0 100%}
+html:root #reviewerNoticeList.rv-nstrip.rv-nany-open{align-items:flex-start}
+html:root .rv-nstrip .rv-ncard.rv-nfold .rv-nbody{-webkit-line-clamp:2}    /* 띠에서는 더 짧게(띠 높이 = 가장 긴 카드) */
+html:root .rv-nstrip .rv-ncard.rv-nfold .rv-ntitle{-webkit-line-clamp:1}
+
+/* 2) 리뷰내역 — 받을 금액 합계를 맨 위 큰 숫자로(순서만 바꾼다 · 칸과 값은 그대로). 합계가 위로 갔으므로 합계 앞의 가로줄은 숨긴다(카드가 길어지지 않게) */
+html:root .sumcard{display:flex;flex-direction:column}
+html:root .sumcard>.h{order:0;margin-bottom:8px}
+html:root .sumcard>.sumtot{order:1;flex-direction:column;align-items:flex-start;gap:0;margin:0 0 6px}
+html:root .sumcard>.sumtot .k{font-size:.75rem;font-weight:400;color:var(--t3)}
+html:root .sumcard>.sumtot .v{font-size:1.625rem;line-height:1.2}
+html:root .sumcard>.sumdiv{display:none}
+html:root .sumcard>.sumrow{order:3}
+html:root .sumcard>.sumnote{order:4}
+
+/* 3) 공고(참여 전) — [참여하기]와 그 아래 안내 한 줄이 화면 아래에 붙는다 · 사진은 낮게 · 잠금 안내는 한 줄 묶음 */
+html:root #vPre .pre-cta{position:fixed;left:50%;transform:translateX(-50%);bottom:0;z-index:90;width:min(600px,100%);padding:10px 14px calc(12px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--u-line)}
+html:root #vPre .pre-cta #preFootNote:empty{display:none}
+html:root #vPre .pre-cta #preFootNote{margin-top:6px !important}
+html:root #vPre>.sec{padding-bottom:calc(56px + env(safe-area-inset-bottom))}   /* 붙은 바가 마지막 카드를 가리지 않게(아래 .wrap 여백 60px 과 합쳐 바 높이를 넘는다) */
+html:root #preCard .pcard .pthumb{max-height:232px}
+html:root #preLockBox{display:flex;align-items:center;gap:10px;text-align:left;padding:12px 14px}
+html:root #preLockBox .e{font-size:1.1rem;flex:none}
+html:root #preLockBox .m{font-size:.88rem;margin:0;flex:none}
+html:root #preLockBox .s{margin:0;flex:1;min-width:0;line-height:1.5}
+html:root #preLockBox .s br{display:none}
