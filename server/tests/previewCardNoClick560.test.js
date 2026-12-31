@@ -18,6 +18,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const vm = require('vm');
 
 const FRONT = path.resolve(__dirname, '..', '..', 'frontend');
 const rd = (f) => fs.readFileSync(path.join(FRONT, f), 'utf8');
@@ -245,12 +246,40 @@ for (const engine of engines) {
 }
 
 /* ═══ 4. VM — 같은 함정이 새로 생기면 알려 준다 ═══════════════════════════ */
-test('VM 560-4 공고 창 코드에서 리뷰어 모양 카드(admin:true 아님)를 그리는 곳은 미리보기 한 곳 — inert 칸에 그린다', () => {
+test('VM 560-4 공고 창 코드에서 리뷰어 모양 카드(admin:true 아님)를 그리는 곳은 미리보기 함수 한 곳 — inert 자리(옛 칸 · 휴대폰 틀 두 자리)에만 그린다', () => {
   const calls = RECRUIT.split('\n').filter((l) => !/^\s*(\/\/|\/?\*)/.test(l) && /\bCampCards\.(cardHtml|gridHtml|renderInto)\(/.test(l));
   const viewOnly = calls.filter((l) => !/\badmin:\s*true\b/.test(l));
   assert.strictEqual(viewOnly.length, 1, '보기만 하는 카드가 늘거나 줄었다 — 결정 560 을 읽고, 칸에만 pointer-events:none 을 주지 말고 inert + 자식까지 막을 것:\n' + viewOnly.join('\n'));
   const fn = /function _renderCardPreview\(\) \{([\s\S]*?)\n\}/.exec(RECRUIT);
   assert.ok(fn, '_renderCardPreview 를 찾지 못했다');
-  assert.match(fn[1], /const el = document\.getElementById\(["']rf_preview_listcard["']\);/, '그리는 칸이 바뀌었다(결정 560)');
-  assert.ok(fn[1].includes(viewOnly[0].trim()) && /el\.innerHTML = CampCards\.cardHtml\(/.test(viewOnly[0]), '그 호출은 inert 칸에 쓰는 것이어야 한다: ' + viewOnly[0]);
+  assert.ok(fn[1].includes(viewOnly[0].trim()), '그 호출은 _renderCardPreview 안에 있어야 한다: ' + viewOnly[0]);
+
+  // 그 함수를 실제로 돌려 「글을 써 넣는 자리」를 전부 모은다 — 옛 칸(틀이 꺼짐)과 휴대폰 틀 두 자리(켜짐, 결정 558) 말고는 없어야 한다
+  const written = (phoneOn) => {
+    const at = [];
+    const el = (name) => ({ style: {}, set innerHTML(v) { at.push(name); }, set outerHTML(v) { at.push(name); }, insertAdjacentHTML() { at.push(name); }, appendChild() { at.push(name); } });
+    const doc = (where) => ({ getElementById: (id) => el(where + '#' + id), querySelector: (s) => el(where + ' ' + s) });
+    const sb = { document: doc('staff'), _rfPvDoc: () => (phoneOn ? doc('phone') : null), _buildCardPreviewData: () => ({}), CampCards: { cardHtml: () => 'CARD' } };
+    sb.window = sb;
+    vm.runInNewContext(fn[0] + '\n_renderCardPreview();', sb);
+    return at.sort();
+  };
+  const where = ' — 보기만 하는 카드를 다른 자리에 그린다. 결정 560·558 을 읽고 inert 자리에만 그릴 것';
+  assert.deepStrictEqual(written(false), ['staff#rf_preview_listcard'], '틀이 꺼졌을 때' + where);
+  assert.deepStrictEqual(written(true), ['phone#preCard', 'phone#rfpvRow'], '틀이 켜졌을 때' + where);
+
+  // 옛 칸의 inert 는 560-1 이 본다. 틀 두 자리는 작은 창 내용 문자열(_RFPV_BODY)에서 inert 인 칸 안에 있어야 한다
+  const a = RECRUIT.indexOf('const _RFPV_BODY ='), b = RECRUIT.indexOf('let _rfPvBaseP', a);
+  assert.ok(a > 0 && b > a, '작은 창 내용(_RFPV_BODY)을 찾지 못했다(결정 558)');
+  const body = vm.runInNewContext(RECRUIT.slice(a, b) + '\n;_RFPV_BODY');
+  const insideInert = (id) => {
+    const stack = [];
+    for (const m of body.matchAll(/<(\/?)div\b([^>]*)>/g)) {
+      if (m[1]) { stack.pop(); continue; }
+      stack.push(/\sinert(?=[\s=\/]|$)/.test(m[2].replace(/"[^"]*"/g, '""')));
+      if (m[2].includes(` id="${id}"`)) return stack.includes(true);
+    }
+    return false;
+  };
+  for (const id of ['rfpvRow', 'preCard']) assert.ok(insideInert(id), `#${id} 를 감싼 칸에 inert 가 없다 — 키보드(제목 링크 Enter)가 남는다(결정 560 · 558)`);
 });
