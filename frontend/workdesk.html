@@ -11221,8 +11221,16 @@ function _wdDpParse(v){ // 현재 값에서 초기 표시 월 추정(표기 다�
   const t=String(v==null?'':v).trim();
   let m=/^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t);
   if(m) return {y:+m[1],mo:+m[2],d:+m[3]};
-  m=/(\d{1,2})\s*\/\s*(\d{1,2})/.exec(t);
-  if(m){ const now=new Date(); return {y:now.getFullYear(),mo:+m[1],d:+m[2]}; }
+  m=/(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\(\s*([일월화수목금토])\s*\))?/.exec(t);
+  if(m){
+    // ★ 연도 없는 표기 — 올해로 박으면 1월에 `12 / 30 (수)` 칸을 열 때 **올해 12월**이 떠서, 고른 날의 요일까지 올해 것으로 적힌다.
+    //   요일이 맞는 해 → 없으면 오늘과 가장 가까운 해(서버 koreanDate 와 같은 뜻).
+    const now=new Date(), Y=now.getFullYear(), mo=+m[1], d=+m[2];
+    const far=y=>Math.abs((y*12+mo)-(Y*12+now.getMonth()+1));
+    const ys=[Y,Y-1,Y+1,Y-2,Y-3].sort((a,b)=>far(a)-far(b));
+    const hit=m[3]?ys.find(y=>'일월화수목금토'[new Date(Date.UTC(y,mo-1,d)).getUTCDay()]===m[3]):null;
+    return {y:hit||ys[0],mo,d};
+  }
   return null;
 }
 function openWdDatePicker(td, mode){
