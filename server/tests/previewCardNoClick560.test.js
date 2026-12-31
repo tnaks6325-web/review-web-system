@@ -95,9 +95,10 @@ async function startSite() {
   return { server, url: 'http://127.0.0.1:' + server.address().port + '/harness.html' };
 }
 
-const engines = pw ? ['chromium', 'webkit'] : [];
+// 목록은 고정 — Playwright 가 없어도 브라우저 검사를 등록해 「건너뜀」으로 드러낸다(빈 목록이면 흔적 없이 사라진다)
+const engines = ['chromium', 'webkit'];
 const browsers = {};
-nodeTest.before(async () => { for (const e of engines) browsers[e] = await pw[e].launch({ executablePath: pw[e].executablePath() }); });
+nodeTest.before(async () => { if (!pw) return; for (const e of engines) browsers[e] = await pw[e].launch({ executablePath: pw[e].executablePath() }); });
 nodeTest.after(async () => { for (const e of engines) if (browsers[e]) await browsers[e].close(); });
 
 /** 한 장면: 직원 토큰이 있는 새 화면. fn(page, url) */
