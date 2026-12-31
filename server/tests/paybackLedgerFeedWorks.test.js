@@ -445,8 +445,8 @@ function adapter(db) {
   const facts = async id => { const w = byId(await feed.works(pg), id); return [w.recruit_state, w.filled_count, w.filled_product]; };
   const TWO = () => [{ cell: '1000' }, { cell: '2000' }, { name: null }];   // 채워진 줄 2 + 빈 줄 1
 
-  /* 상품값은 「끝남 · 마감 아님 · 덜 참」 작업만 — 끝난 작업 전부의 줄을 읽으면 피드가 느려진다.
-     ★ 이 네 시험은 §12 맨 앞이어야 한다(아직 ended 작업이 하나도 없어야 「대상 없음」을 볼 수 있다). */
+  /* 상품값은 「끝남 · 마감 아님」 작업 중 덜 찬 것 + 다 찼거나 넘친 케이뱅크 것만 — 끝난 작업 전부의 줄을 읽으면 피드가 느려진다(결정 555).
+     ★ 이 네 시험은 §12 맨 앞이어야 한다(아직 대상 작업이 하나도 없어야 「대상 없음」을 볼 수 있다). */
   const moneyQueries = async () => {
     const seen = { rows: [], board: [] };
     await feed.works({ ...pg, query: (sql, params) => {
@@ -460,23 +460,33 @@ function adapter(db) {
   await db.query(`INSERT INTO trackb_tab_finished (sheet_id, tab_name) VALUES ($1,$2)`, [rClosed.sheet, rClosed.tab]);
   const rOld = await mkRecruit('r_closed_old', { seats: TWO() });
   await db.query(`UPDATE tab_configs SET is_closed = TRUE WHERE sheet_id = $1 AND tab_name = $2`, [rOld.sheet, rOld.tab]);
-  await mkRecruit('r_full', { count: 2, seats: TWO() });
-  await mkRecruit('r_over', { count: 1, seats: TWO() });
+  const rClosedFull = await mkRecruit('r_closed_full', { count: 2, seats: TWO() });
+  await db.query(`INSERT INTO trackb_tab_finished (sheet_id, tab_name) VALUES ($1,$2)`, [rClosedFull.sheet, rClosedFull.tab]);
+  await mkRecruit('r_hana_full', { count: 2, camps: [{ archived: true, bank: 'hana' }], seats: TWO() });
+  await mkRecruit('r_adv_full', { count: 1, camps: [{ archived: true, bank: 'advertiser' }], seats: TWO() });
   await ta('§12 마감된 작업(🏁 · 옛 ⬛) = filled_product null', async () => {
     assert.deepStrictEqual(await facts('r_closed'), ['ended', 2, null]);
     assert.deepStrictEqual(await facts('r_closed_old'), ['ended', 2, null]);
+    assert.deepStrictEqual(await facts('r_closed_full'), ['ended', 2, null], '다 채운 케이뱅크도 마감이면 null');
   });
-  await ta('§12 다 채웠거나 넘친 작업 = filled_product null', async () => {
-    assert.deepStrictEqual(await facts('r_full'), ['ended', 2, null]);
-    assert.deepStrictEqual(await facts('r_over'), ['ended', 2, null]);
+  await ta('§12 다 채웠거나 넘친 작업이라도 케이뱅크가 아니면(하나·업체입금) filled_product null', async () => {
+    assert.deepStrictEqual(await facts('r_hana_full'), ['ended', 2, null]);
+    assert.deepStrictEqual(await facts('r_adv_full'), ['ended', 2, null]);
   });
   await ta('§12 대상 작업이 없으면 줄 조회·작업보드 조회를 하지 않는다', async () => {
     assert.deepStrictEqual(await moneyQueries(), { rows: [], board: [] });
   });
-  await ta('§12 줄 조회·작업보드 조회는 대상 작업의 줄만(마감·다 채움 옆에서)', async () => {
+  await ta('§12 줄 조회·작업보드 조회는 대상 작업의 줄만(마감·다른 은행 다 채움 옆에서)', async () => {
     const only = await mkRecruit('r_only', { seats: TWO() });
     assert.deepStrictEqual(await moneyQueries(), { rows: [[[only.sheet], [only.tab]]], board: [[only.sheet, only.sheet]] });
     assert.deepStrictEqual(await facts('r_only'), ['ended', 2, 3000]);
+  });
+
+  await mkRecruit('r_full', { count: 2, seats: TWO() });
+  await mkRecruit('r_over', { count: 1, seats: TWO() });
+  await ta('§12 다 채웠거나 넘친 케이뱅크 작업 = 채워진 줄 전부의 상품값 합(결정 555)', async () => {
+    assert.deepStrictEqual(await facts('r_full'), ['ended', 2, 3000]);
+    assert.deepStrictEqual(await facts('r_over'), ['ended', 2, 3000]);
   });
 
   await mkRecruit('r_open', { camps: [{ status: 'active' }], seats: TWO() });
@@ -605,7 +615,48 @@ function adapter(db) {
   await ta('§12 예약리뷰 = filled_product null(줄마다 규칙이 다르다)', async () => { assert.deepStrictEqual(await facts('r_booking'), ['ended', 2, null]); });
   await ta('§12 표에 줄이 하나도 없으면 filled_count null(0 아님)', async () => { assert.deepStrictEqual(await facts('r_norows'), ['ended', null, null]); });
   await ta('§12 줄은 있는데 채워진 줄이 없으면 0 · 0', async () => { assert.deepStrictEqual(await facts('r_allblank'), ['ended', 0, 0]); });
-  await ta('§12 모집 0 = 덜 찬 작업이 아니다 → 금액 없는 줄이 있어도 null(0 으로 꾸미지 않는다)',async () => { assert.deepStrictEqual(await facts('r_nocount'), ['ended', 1, null]); });
+  await ta('§12 모집 0 + 금액 아는 줄 없음 = null(0 으로 꾸미지 않고 0 으로 나누지 않는다)',async () => { assert.deepStrictEqual(await facts('r_nocount'), ['ended', 1, null]); });
+
+  /* ═══ §13 다 찼거나 넘친 끝난 작업 — 계획 합계를 믿지 않는다(결정 555) ═══ */
+  /* 사고 모양: 모집 9 → 3 으로 줄였는데 pay_amount 는 9명 합계(900,000) 그대로 → 계획 평균 300,000 은 3배 */
+  const inc = await mkRecruit('r_incident', { count: 9, pay: 900000, seats: [{ cell: '90000' }, { cell: '95000' }, { cell: '100000' }] });
+  await db.query(`UPDATE tab_configs SET review_fee = 1000 WHERE sheet_id = $1 AND tab_name = $2`, [inc.sheet, inc.tab]);
+  await addRow(inc, 1); await addRow(inc, 2);                        // 남은 줄 2
+  const { rows: [bt13] } = await db.query(`INSERT INTO payment_batches (bank, status, created_by) VALUES ('kbank','downloaded','t') RETURNING id`);
+  await db.query(`INSERT INTO payment_batch_items (batch_id, sheet_id, tab_name, row_index, product_price, review_fee, amount, status) VALUES ($1,$2,$3,3,49000,1000,50000,'pending')`,
+    [bt13.id, inc.sheet, inc.tab]);                                  // 대량이체에 담긴 줄 1 — 담긴 금액 그대로
+  await ta('§13 모집을 9 → 3 으로 줄인 작업 — 상품값 = 실제 3줄 합 · 남은 돈 어림도 실제 평균', async () => {
+    await db.query(`UPDATE work_orders SET recruit_count = 3 WHERE id = 'r_incident'`);
+    const w = byId(await feed.works(pg), 'r_incident');
+    assert.deepStrictEqual([w.recruit_state, w.filled_count, w.filled_product], ['ended', 3, 285000]);
+    assert.strictEqual(w.open_count, 3);
+    assert.strictEqual(w.open_amount, 2 * (95000 + 1000) + 50000);
+    assert.deepStrictEqual([w.planned_product, w.planned_total], [900000, 903000], '다른 값은 그대로');
+  });
+  await mkRecruit('r_f_mean', { count: 4, pay: 900000, seats: [{ cell: '1000' }, { orderPrice: '2,001원' }, {}, { cell: '미정' }] });
+  await mkRecruit('r_f_zeromean', { count: 3, pay: 900000, seats: [{ cell: '0' }, { cell: '3000' }, {}] });
+  await mkRecruit('r_f_nocountmean', { count: 0, pay: 900000, seats: [{ cell: '500' }, {}] });
+  await ta('§13 금액 모르는 줄 = 같은 작업의 아는 금액(0 제외) 평균(반올림) — 계획 평균이 아니다', async () => {
+    assert.deepStrictEqual(await facts('r_f_mean'), ['ended', 4, 1000 + 2001 + 1501 + 1501]);
+    assert.deepStrictEqual(await facts('r_f_zeromean'), ['ended', 3, 6000], '0원 줄은 0 으로 더하고 평균에는 안 넣는다');
+    assert.deepStrictEqual(await facts('r_f_nocountmean'), ['ended', 2, 1000], '모집 0 이어도 아는 평균');
+  });
+  const fUnknown = await mkRecruit('r_f_unknown', { count: 2, seats: [{}, { cell: '미정' }] });
+  await mkRecruit('r_f_zerounknown', { count: 2, seats: [{ cell: '0' }, {}] });
+  await mkRecruit('r_f_allzero', { count: 2, pay: 900000, seats: [{ cell: '0', orderPrice: '5000' }, { cell: '0원' }] });
+  await addRow(fUnknown, 1);
+  await ta('§13 아는 금액이 하나도 없고 모르는 줄이 있으면 null(0·계획 평균 금지) · 남은 돈 어림은 종전대로', async () => {
+    assert.deepStrictEqual(await facts('r_f_unknown'), ['ended', 2, null]);
+    assert.deepStrictEqual(await facts('r_f_zerounknown'), ['ended', 2, null]);
+    assert.strictEqual(byId(await feed.works(pg), 'r_f_unknown').open_amount, 50000);
+  });
+  await ta('§13 전부 명시적 0 = 아는 값 0', async () => { assert.deepStrictEqual(await facts('r_f_allzero'), ['ended', 2, 0]); });
+  const fNoFilled = await mkRecruit('r_f_nofilled', { seats: [{ name: null }] });
+  await addRow(fNoFilled, 1);
+  await ta('§13 채워진 줄이 0 이면 남은 돈 어림은 종전대로(0 으로 나누지 않는다)', async () => {
+    const w = byId(await feed.works(pg), 'r_f_nofilled');
+    assert.deepStrictEqual([w.filled_count, w.filled_product, w.open_amount], [0, 0, 10000]);
+  });
 
   await ta('§12 작업이 늘어도 조회 수는 그대로(작업마다 조회하지 않는다)', async () => {
     let n = 0;
@@ -618,21 +669,28 @@ function adapter(db) {
   });
 
   const strip3 = w => { const { recruit_state, filled_count, filled_product, ...rest } = w; return rest; };
+  const noOpen = w => { const { open_amount, ...rest } = strip3(w); return rest; };
   for (const [label, pattern] of [['상태 조회', /payback_recruit_state/], ['줄 조회', /payback_filled_rows/], ['작업보드 금액 조회', /jsonb_to_recordset/]]) {
-    await ta(`§12 ${label} 실패 — 모든 작업에서 세 키만 null · 다른 키는 그대로 · 경고 로그`, async () => {
+    await ta(`§12 ${label} 실패 — 모든 작업에서 세 키만 null · 남은 돈 어림은 계획 평균으로 · 다른 값 그대로 · 경고 로그`, async () => {
       const { logger } = require('../src/utils/logger');
-      const good = await feed.works(pg);
+      let okFired = 0, failFired = 0;
+      const good = await feed.works(pg, { onFactsFailed: () => { okFired++; } });   // 공고 없음·탭 여럿의 null 은 실패가 아니다
       const warns = [], orig = logger.warn;
       logger.warn = m => { warns.push(String(m)); };
       let bad, hits = 0;
       try {
-        bad = await feed.works({ ...pg, query: (sql, params) => (pattern.test(String(sql)) ? (hits++, Promise.reject(new Error('facts boom'))) : pg.query(sql, params)) });
+        bad = await feed.works({ ...pg, query: (sql, params) => (pattern.test(String(sql)) ? (hits++, Promise.reject(new Error('facts boom'))) : pg.query(sql, params)) },
+          { onFactsFailed: () => { failFired++; } });
       } finally { logger.warn = orig; }
       assert(hits > 0, '그 조회가 실제로 있어야 한다');
+      assert.deepStrictEqual([okFired, failFired], [0, 1], '실패했을 때만 한 번 알린다');
       assert(warns.some(m => /facts boom/.test(m)), '경고 로그');
       for (const w of bad) assert.deepStrictEqual([w.recruit_state, w.filled_count, w.filled_product], [null, null, null], w.work_order_id);
       assert.deepStrictEqual(bad.map(w => Object.keys(w)), good.map(w => Object.keys(w)), '키 목록 불변');
-      assert.deepStrictEqual(bad.map(strip3), good.map(strip3), '다른 값 불변');
+      assert.deepStrictEqual(bad.map(noOpen), good.map(noOpen), '다른 값 불변');
+      /* 결정 555 — 상품값을 모르면 open_amount 만 계획 평균 어림으로 돌아간다(실제 평균과 다른 작업은 r_incident 하나) */
+      assert.deepStrictEqual(bad.map(w => w.open_amount),
+        good.map(w => (w.work_order_id === 'r_incident' ? 2 * (300000 + 1000) + 50000 : w.open_amount)));
     });
   }
   await ta('§12 개인정보를 싣지 않는다 — 줄의 이름·수취인·연락처·계좌가 응답에 없다', async () => {
