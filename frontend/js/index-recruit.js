@@ -8088,6 +8088,7 @@ function _rfPvEnsure() {
   const sec = document.getElementById("rf_preview_section"), host = document.getElementById("rf_preview_phone");
   const frame = document.getElementById("rf_preview_frame");
   if (!sec || !host || !frame || frame._rfpv) return;
+  if (!sec.offsetParent) return;   // 옆 칸이 안 보일 때(창이 닫혀 있거나 좁은 화면)는 세우지 않는다 — 보일 때 다음 그리기가 세운다
   if (typeof fetch !== "function" || typeof DOMParser === "undefined" || !("srcdoc" in frame)) { frame._rfpv = "off"; return; }
   const tok = frame._rfpvTok = (frame._rfpvTok || 0) + 1;
   const mine = () => frame._rfpv === "wait" && frame._rfpvTok === tok;
