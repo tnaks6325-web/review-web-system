@@ -10,6 +10,9 @@
  *   A6 fail-open — 못 세우면 옛 미리보기 · 실패는 붙잡지 않음 · 2.5초 · 빈 문서 load 무시 · 높이는 0 에서 잼 · 알림 안에서 크기 안 바꿈
  *   B1~B3 켜진 틀의 모양 · 배율·높이 · 고치면 바로 따라 그림
  *   B4 실패 네 갈래와 다시 시도 · B5 화면 오류 0 · B6 옛/새 파일이 섞여도 옛 미리보기
+ *   B7 옆 칸이 안 보이면 안 세움 · 빈 문서의 load 는 켜짐이 아님
+ *   C1·C2 미리보기 카드는 눌리지 않는다(틀 안 · 옛 미리보기 — 진짜 마우스 누름) · C3 작은 창이 딴 주소로 가면 옛 미리보기 → 다시 열면 틀
+ *   C4 우리 문서만 믿는다 · C5 리뷰어 화면 읽기는 15초에 끊음 · C6 원본에 남아 있어야 하는 것
  *
  * ★ 화면 코드는 복사해 두지 않고 시험할 때 원본에서 잘라 쓴다.
  * 실행: cd server && PLAYWRIGHT_MODULE=<경로> node --test tests/staffPreviewPhone558.test.js
@@ -57,7 +60,21 @@ const ASIDE = (() => {
   assert.ok(!s.includes('${'), '잘라 온 창틀에 끼워 넣기 자리가 생겼다 — 시험 페이지를 고쳐야 한다');
   return s;
 })();
-const PV_CSS_LINES = MODAL.split('\n').filter(l => /^#recruitModal .*(rfpv-|rf_preview_legacy)/.test(l)).join('\n');
+const PV_CSS_LINES = MODAL.split('\n').filter(l => /^#recruitModal .*(rfpv-|rf_preview_legacy|rf_preview_listcard)/.test(l)).join('\n');
+/** 창 규칙 묶음(var CSS) — 주석을 걷어낸 글 */
+const MODAL_CSS = (() => {
+  const m = /var CSS = `([\s\S]*?)`;/.exec(MODAL);
+  assert.ok(m, '창 규칙 묶음(var CSS)을 못 찾음');
+  return m[1].replace(/\/\*[\s\S]*?\*\//g, '');
+})();
+/** 「선택자{선언}」 묶음으로 — 선택자는 괄호 밖 쉼표에서 나눈다 */
+function cssRules(css) {
+  const split = (sel) => { const out = []; let d = 0, cur = ''; for (const ch of sel) { if (ch === '(') d++; if (ch === ')') d--; if (ch === ',' && !d) { out.push(cur); cur = ''; } else cur += ch; } return out.concat(cur).map(s => s.trim()); };
+  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({
+    text: m[0], sel: m[1].trim(), parts: split(m[1]),
+    decls: m[2].split(';').map(s => s.trim()).filter(Boolean).map(d => { const i = d.indexOf(':'); return [d.slice(0, i).trim(), d.slice(i + 1).trim()]; }),
+  }));
+}
 /** html 안에서 openTag 로 시작하는 div 한 덩어리 [시작, 끝) — 주석을 걷어낸 글에서 */
 function divRange(html, openTag) {
   const start = html.indexOf(openTag);
@@ -104,9 +121,7 @@ test('VM A1 창틀 — 틀은 hidden · 작은 창에 src 없음 · 옛 미리�
 });
 
 test('VM A2 규칙 — 틀의 [hidden] · 기다리는 중/켜진 뒤 옛 미리보기 가림 · 직원 화면 파일에 --rv-* 정의 0', () => {
-  const m = /var CSS = `([\s\S]*?)`;/.exec(MODAL);
-  assert.ok(m, '창 규칙 묶음(var CSS)을 못 찾음');
-  const css = m[1].replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = MODAL_CSS;
   assert.match(css, /#recruitModal \.rfpv-phone\[hidden\]\s*\{\s*display:\s*none\s*\}/);
   assert.match(css, /#recruitModal #rf_preview_section:is\(\.rfpv-wait,\s*\.rfpv-on\) #rf_preview_legacy\s*\{\s*display:\s*none\s*\}/);
   for (const [name, src] of [['recruit-modal.js', MODAL], ['index-recruit.js', RECRUIT]]) {
@@ -116,19 +131,24 @@ test('VM A2 규칙 — 틀의 [hidden] · 기다리는 중/켜진 뒤 옛 미리
 });
 
 test('VM A3 사본 금지 — 작은 창 전용 규칙에 색 글자 0 · 틀 전용(.rfpv-)과 높이 풀기 말고는 선택자 0 · 스크립트 0', () => {
-  const rules = [...RFPV_CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+  const rules = cssRules(RFPV_CSS);
   assert.ok(rules.length >= 5);
-  assert.strictEqual(rules.map(r => r[0]).join(''), RFPV_CSS, '@ 묶음 같은 중첩 규칙이 생기면 이 검사를 넓혀야 한다');
-  const splitTop = (sel) => { const out = []; let d = 0, cur = ''; for (const ch of sel) { if (ch === '(') d++; if (ch === ')') d--; if (ch === ',' && !d) { out.push(cur); cur = ''; } else cur += ch; } return out.concat(cur).map(s => s.trim()); };
+  assert.strictEqual(rules.map(r => r.text).join(''), RFPV_CSS, '@ 묶음 같은 중첩 규칙이 생기면 이 검사를 넓혀야 한다');
   const RELEASE = new Set(['html,body', '.wrap', '#vJoined', '#vJoined .holdbar']);
   const FLOW = new Set(['min-height', 'height', 'overflow', 'max-width', 'padding-bottom', 'position']);
-  for (const [, sel, body] of rules) {
-    const decls = body.split(';').map(s => s.trim()).filter(Boolean).map(d => { const i = d.indexOf(':'); return [d.slice(0, i).trim(), d.slice(i + 1).trim()]; });
+  const OWN = /^\.rfpv-[\w-]+(:first-child)?$/;              // 틀이 새로 만든 요소 그 자체
+  const BLOCK = ['pointer-events:none!important', 'display:none!important'];   // 그 안(리뷰어 요소)까지 닿는 규칙은 막기·감추기만
+  for (const { sel, parts, decls } of rules) {
     for (const [prop, val] of decls) {
       assert.doesNotMatch(val, /#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(|\b(white|black|red|blue|green|gray|grey|silver|orange|yellow|purple|navy|teal|ivory|beige)\b/i, `색 글자: ${sel}{${prop}:${val}}`);
     }
-    if (splitTop(sel).every(s => s.startsWith('.rfpv-'))) continue;
-    assert.ok(RELEASE.has(sel.trim()), '리뷰어 화면 모양을 덮는 선택자: ' + sel);
+    if (parts.every(s => s.startsWith('.rfpv-'))) {
+      if (!parts.every(s => OWN.test(s))) {
+        for (const [prop, val] of decls) assert.ok(BLOCK.includes(prop + ':' + val), `.rfpv- 로 시작해도 리뷰어 요소의 모양은 못 바꾼다: ${sel}{${prop}:${val}}`);
+      }
+      continue;
+    }
+    assert.ok(RELEASE.has(sel), '리뷰어 화면 모양을 덮는 선택자: ' + sel);
     for (const [prop] of decls) assert.ok(FLOW.has(prop), `${sel} 에는 높이·흐름 풀기만: ${prop}`);
   }
   assert.doesNotMatch(RFPV_BODY, /<script/i);
@@ -194,9 +214,9 @@ const GOOD_HEAD = '<style>body{}</style>\n<link rel="stylesheet" href="css/revie
 const okRes = (html) => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(html) });
 const flush = () => new Promise(r => setImmediate(r));
 
-/** fetch(n번째 호출) 를 받아 가짜 화면 한 벌을 만든다. real = 진짜 _renderPreview 도 올린다. */
-function runtime({ fetch = () => okRes(GOOD_HEAD), visible = true, frame = true, real = false } = {}) {
-  const env = { timers: [], rafs: [], observers: [], fetches: [], renders: 0, renderInto: [], cardCalls: 0 };
+/** fetch(n번째 호출, 옵션) 를 받아 가짜 화면 한 벌을 만든다. real = 진짜 _renderPreview 도 올린다. abort = AbortController 가 있는 브라우저. */
+function runtime({ fetch = () => okRes(GOOD_HEAD), visible = true, frame = true, real = false, abort = false } = {}) {
+  const env = { timers: [], rafs: [], observers: [], fetches: [], opts: [], renders: 0, renderInto: [], cardCalls: 0 };
   const staff = {};
   const sec = fakeEl({ offsetParent: visible ? {} : null });
   const host = fakeEl({ clientWidth: 309, hidden: true });
@@ -212,7 +232,7 @@ function runtime({ fetch = () => okRes(GOOD_HEAD), visible = true, frame = true,
   const sb = {
     URL, location: { href: 'http://staff.test/workdesk.html' },
     document: { getElementById: (id) => staff[id] || null },
-    fetch: (url) => { env.fetches.push(url); return fetch(env.fetches.length); },
+    fetch: (url, opts) => { env.fetches.push(url); env.opts.push(opts); return fetch(env.fetches.length, opts); },
     DOMParser: class { parseFromString(html) { return { head: { querySelectorAll: () => html.split('\n').filter(Boolean).map(x => ({ outerHTML: x })) } }; } },
     setTimeout: (fn, ms) => { env.timers.push({ fn, ms, cleared: false }); return env.timers.length; },
     clearTimeout: (id) => { if (env.timers[id - 1]) env.timers[id - 1].cleared = true; },
@@ -223,6 +243,7 @@ function runtime({ fetch = () => okRes(GOOD_HEAD), visible = true, frame = true,
     DriveThumb: {},
   };
   sb.window = sb;
+  if (abort) sb.AbortController = AbortController;
   vm.createContext(sb);
   vm.runInContext(PV, sb, { filename: 'index-recruit.js#_rfPv' });
   if (real) {
@@ -234,7 +255,7 @@ function runtime({ fetch = () => okRes(GOOD_HEAD), visible = true, frame = true,
   }
   Object.assign(env, {
     sb, sec, host, screen, frame: fr, staff, FrameObserver,
-    runTimers: () => env.timers.filter(t => !t.cleared).forEach(t => { t.cleared = true; t.fn(); }),
+    runTimers: (ms) => env.timers.filter(t => !t.cleared && (ms === undefined || t.ms === ms)).forEach(t => { t.cleared = true; t.fn(); }),
     loadOurDoc: () => { fr.contentDocument = fakeFrameDoc(FRAME_IDS); fr.contentDocument.els.rfpvRoot.getBoundingClientRect = () => ({ height: 500 }); fr.fire('load'); },
   });
   return env;
@@ -415,6 +436,126 @@ test('VM A6 높이는 작은 창 높이를 0 으로 놓고 잰다 — 화면 높
   assert.strictEqual(e.frame.style.height, '123px');
 });
 
+/* ═══ C4~C6 — 작은 창이 벗어났을 때 · 읽기가 안 끝날 때 ═══════════════ */
+test('VM C4 우리 문서만 믿는다 — #rfpvRoot·#wdCards 가 다 있어야 한다 · 아니면 틀을 내린다 · 켜진 상태가 아니면 아무것도 안 건드림', () => {
+  const set = (state, doc) => {
+    const e = runtime();
+    e.frame._rfpv = state; e.frame.contentDocument = doc;
+    e.sec.classList.add('rfpv-wait', 'rfpv-on'); e.host.hidden = false;
+    return e;
+  };
+  const look = (e) => [e.sec.classList.contains('rfpv-wait'), e.sec.classList.contains('rfpv-on'), e.host.hidden];
+  const foreign = {
+    '리뷰어 공고 화면(#wdCards 만 있다)': fakeFrameDoc(['wdCards']), '#rfpvRoot 만': fakeFrameDoc(['rfpvRoot']),
+    '빈 문서': fakeFrameDoc([]), '문서를 못 읽음(딴 출처)': null,
+  };
+  for (const [name, doc] of Object.entries(foreign)) {
+    const e = set('on', doc);
+    assert.strictEqual(e.sb._rfPvDoc(), null, name);
+    assert.strictEqual(e.frame._rfpv, 'off', name);
+    assert.deepStrictEqual(look(e), [false, false, true], name + ' — 옛 미리보기가 보여야 한다');
+  }
+  const thrown = set('on', null);
+  Object.defineProperty(thrown.frame, 'contentDocument', { get() { throw new Error('cross-origin'); } });
+  assert.strictEqual(thrown.sb._rfPvDoc(), null);
+  assert.strictEqual(thrown.frame._rfpv, 'off', '읽다가 막혀도 내린다');
+  const ours = fakeFrameDoc(FRAME_IDS), on = set('on', ours);
+  assert.strictEqual(on.sb._rfPvDoc(), ours);
+  assert.strictEqual(on.frame._rfpv, 'on');
+  assert.deepStrictEqual(look(on), [true, true, false], '우리 문서면 아무것도 안 바꾼다');
+  for (const state of ['wait', 'off', '', undefined]) {
+    for (const doc of [ours, fakeFrameDoc(['wdCards'])]) {
+      const e = set(state, doc);
+      assert.strictEqual(e.sb._rfPvDoc(), null, String(state));
+      assert.strictEqual(e.frame._rfpv, state);
+      assert.deepStrictEqual(look(e), [true, true, false], String(state));
+    }
+  }
+});
+
+test('VM C4 켜진 뒤의 load — 우리 문서가 아니면 바로 옛 미리보기에 다시 그린다 · 다시 켜도 듣는 것은 하나', async () => {
+  const e = runtime();
+  e.sb._rfPvEnsure(); await flush();
+  e.loadOurDoc();
+  assert.strictEqual(e.frame.count('load'), 1, '켜진 뒤에도 load 를 듣는다');
+  e.frame.fire('load');
+  assert.strictEqual(e.renders, 1, '우리 문서의 load 는 다시 그릴 까닭이 없다');
+  assert.strictEqual(e.frame._rfpv, 'on');
+  e.frame.contentDocument = fakeFrameDoc(['wdCards']);
+  e.frame.fire('load');
+  assertLegacy(e, '딴 주소로 넘어감');
+  assert.strictEqual(e.renders, 2, '다음 입력을 기다리지 않고 다시 그린다');
+  e.frame.fire('load');
+  assert.strictEqual(e.renders, 2, '내린 뒤의 load 는 흘려보낸다');
+  e.sb._rfPvRetry(); e.sb._rfPvEnsure(); await flush();
+  e.loadOurDoc();
+  assert.strictEqual(e.frame._rfpv, 'on');
+  assert.strictEqual(e.frame.count('load'), 1);
+  assert.strictEqual(e.renders, 3);
+});
+
+test('VM C5 리뷰어 화면 읽기는 15초에 끊는다 — 끊긴 읽기는 붙잡지 않음 · 끝나면 타이머를 지움 · AbortController 가 없어도 읽는다', async () => {
+  const hang = (n, opts) => new Promise((_, rej) => opts.signal.addEventListener('abort', () => rej(new Error('aborted'))));
+  const e = runtime({ abort: true, fetch: hang });
+  const p = e.sb._rfPvBase();
+  const rejected = assert.rejects(p, /aborted/);
+  assert.deepStrictEqual(e.timers.map(t => t.ms), [15000], '끊는 타이머');
+  assert.strictEqual(e.opts[0].credentials, 'same-origin');
+  assert.strictEqual(e.opts[0].signal.aborted, false);
+  assert.strictEqual(e.sb._rfPvBase(), p, '읽는 중에는 같은 읽기를 같이 기다린다');
+  e.runTimers();
+  assert.strictEqual(e.opts[0].signal.aborted, true, '15초가 지나면 끊는다');
+  await rejected; await flush();
+  e.sb._rfPvBase().catch(() => {});
+  assert.strictEqual(e.fetches.length, 2, '끊긴 뒤에는 새로 읽는다');
+
+  for (const [name, fetch] of [['성공', () => okRes(GOOD_HEAD)], ['실패', () => Promise.reject(new Error('net'))]]) {
+    const done = runtime({ abort: true, fetch });
+    await done.sb._rfPvBase().catch(() => {}); await flush();
+    assert.deepStrictEqual(done.timers.map(t => [t.ms, t.cleared]), [[15000, true]], name + ' — 타이머를 지운다');
+  }
+
+  const old = runtime();                                    // AbortController 가 없는 브라우저
+  assert.match(await old.sb._rfPvBase(), /reviewer-frame\.css/);
+  assert.strictEqual(old.timers.length, 0);
+  assert.ok(!old.opts[0].signal);
+
+  // 창에서 겪는 순서: 2.5초에 옛 미리보기 → 아직 읽는 중에 다시 열면 같은 읽기 → 15초에 끊김 → 그다음 열 때 새로 읽어 켜짐
+  const w = runtime({ abort: true, fetch: (n, opts) => (n === 1 ? hang(n, opts) : okRes(GOOD_HEAD)) });
+  w.sb._rfPvEnsure();
+  assert.deepStrictEqual(w.timers.map(t => t.ms), [2500, 15000]);
+  w.runTimers(2500);
+  assertLegacy(w, '2.5초');
+  w.sb._rfPvRetry(); w.sb._rfPvEnsure();
+  assert.strictEqual(w.fetches.length, 1);
+  w.runTimers(2500); w.runTimers(15000); await flush();
+  w.sb._rfPvRetry(); w.sb._rfPvEnsure(); await flush();
+  w.loadOurDoc();
+  assert.strictEqual(w.frame._rfpv, 'on');
+  assert.strictEqual(w.fetches.length, 2);
+});
+
+test('VM C6 원본에 남아 있어야 하는 것 — 창을 열 때 다시 시도가 그리기보다 먼저 · 새 창 링크 한 줄 · 카드 누름을 막는 두 규칙', () => {
+  const open = fnSrc(RECRUIT, 'openRecruitModal');
+  const at = open.indexOf('_previewOpen = true;');
+  assert.ok(at > 0, '창을 열 때 미리보기를 켜는 자리');
+  const next = open.slice(at).replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '');
+  const retry = next.indexOf('_rfPvRetry();'), draw = next.indexOf('_renderPreview();');
+  assert.ok(retry > 0 && draw > retry, `다시 시도(${retry})가 첫 그리기(${draw})보다 먼저여야 한다`);
+
+  const sb = { URL, location: { href: 'http://staff.test/workdesk.html' } };
+  vm.createContext(sb); vm.runInContext(PV, sb);
+  const bases = sb._rfPvSrcdoc(GOOD_HEAD).match(/<base\b[^>]*>/g) || [];
+  assert.strictEqual(bases.length, 1, '<base> 는 하나');
+  assert.match(bases[0], /\starget="_blank"/);
+
+  assert.match(MODAL_CSS, /#recruitModal #rf_preview_listcard \*\s*\{\s*pointer-events:\s*none\s*!important;?\s*\}/, '옛 미리보기 카드');
+  const nc = cssRules(RFPV_CSS).find(r => r.parts.includes('.rfpv-nc *'));
+  assert.ok(nc, '틀 안 카드의 자식까지 막는 규칙');
+  assert.ok(nc.parts.includes('.rfpv-nc'));
+  assert.deepStrictEqual(nc.decls, [['pointer-events', 'none!important']]);
+});
+
 /* ═══ B — 브라우저: 진짜 campaign.html · css · js 를 http 로 ═══════════ */
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAAABlBMVEX/AAD///9BHTQRAAAAD0lEQVQI12P4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
 const INPUTS = ['rf_title', 'rf_hold_ttl', 'rf_wd_product', 'rf_wd_review', 'rf_wd_notes', 'rf_landing_url', 'rf_required_delivery_memo'];
@@ -424,11 +565,11 @@ var _rfFirstUnitGuide = function(){ return null; }; var _igUrls = function(){ re
 function _buildCardPreviewData(){
   var t = Date.now(), iso = function(h){ return new Date(t + h * 3600e3).toISOString(); };
   return { id: 'fake1', title: document.getElementById('rf_title').value, participation_mode: true, status: 'active', state: 'open',
-    channel: '네이버', delivery_type: '실배송', review_fee: 3000, thumbnail_url: location.origin + '/thumb.png',
+    channel: '네이버', delivery_type: '실배송', is_popular: true, review_fee: 3000, thumbnail_url: location.origin + '/thumb.png',
     opensAt: iso(-3), closesAt: iso(5), cutoffAt: iso(3), dailyQuota: 10, todayCount: 3 };
 }
 `;
-function harness({ old, noRun }) {
+function harness({ old, noRun, hidden }) {
   let aside = ASIDE;
   if (old) {   // 옛 창틀: 휴대폰 틀도, 옛 묶음이라는 껍데기도 없이 옛 세 자리만
     aside = aside.replace(/<div id="rf_preview_phone"[\s\S]*?<\/iframe><\/div><\/div>/, '')
@@ -438,7 +579,7 @@ function harness({ old, noRun }) {
   const inputs = INPUTS.map(id => `<textarea id="${id}" hidden>${VALUES[id] || ''}</textarea>`).join('')
     + '<input type="checkbox" id="rf_participation" checked hidden>';
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>body{margin:0}.rf-side{display:block;width:309px}
-${PV_CSS_LINES}</style></head><body><div id="recruitModal">${aside}</div>${inputs}
+${PV_CSS_LINES}</style>${hidden ? '<style id="hideSide">.rf-side{display:none!important}</style>' : ''}</head><body><div id="recruitModal">${aside}</div>${inputs}
 <script src="js/drive-thumb.js"></script><script src="js/campaign-cards.js"></script><script src="js/campaign-workdetail.js"></script>
 ${noRun ? '' : '<script src="slices.js"></script><script>window.__t0 = performance.now(); _renderPreview();</script>'}</body></html>`;
 }
@@ -448,7 +589,7 @@ async function startSite() {
     const u = new URL(req.url, 'http://x'); const p = u.pathname;
     st.hits.push(p);
     const send = (code, body, type) => { res.statusCode = code; if (type) res.setHeader('Content-Type', type); res.end(body); };
-    if (p === '/h.html') return send(200, harness({ old: u.searchParams.has('old'), noRun: u.searchParams.has('norun') }), 'text/html; charset=utf-8');
+    if (p === '/h.html') return send(200, harness({ old: u.searchParams.has('old'), noRun: u.searchParams.has('norun'), hidden: u.searchParams.has('hidden') }), 'text/html; charset=utf-8');
     if (p === '/slices.js') return send(200, [STUBS, PV, RENDER_CARD, RENDER].join('\n'), 'text/javascript; charset=utf-8');
     if (p === '/thumb.png') return send(200, PNG, 'image/png');
     if (p === '/favicon.ico') return send(204, '');
@@ -523,6 +664,7 @@ for (const engine of engines) {
           names: ['.rc-list.rc-view-row > .pcards-grid#rfpvRow', '.sec > #preCard', '#vJoined > .holdbar > .l + .v#holdCd', '#vJoined > .sec > #wdCards + .cardbx#orderBox'].filter(s => !q(s)),
           v18: q('#wdCards').classList.contains('cwd-v18'), hold: q('#holdCd').textContent,
           lib: ['campCardsCss', 'cwd-style', 'cwd-style-v18'].map(id => { const s = d.getElementById(id); return !!(link && s && s.parentNode === d.head && (link.compareDocumentPosition(s) & 4)); }),
+          tail: Array.from(d.head.children).slice(-3).map(n => n.id).sort(),
           scripts: d.querySelectorAll('script').length, probes,
           lent: ['CampCards', 'CampWorkDetail', 'DriveThumb'].filter(n => w[n] !== window[n] || !w[n]),
           full: document.getElementById('rf_preview_full').getClientRects().length > 0,
@@ -537,6 +679,7 @@ for (const engine of engines) {
       assert.ok(r.v18, '참여한 뒤 화면은 v18 배치');
       assert.strictEqual(r.hold, '20 : 00');
       assert.deepStrictEqual(r.lib, [true, true, true], '카드·작업내용 모양이 틀 모양 파일 뒤에');
+      assert.deepStrictEqual(r.tail, ['campCardsCss', 'cwd-style', 'cwd-style-v18'], '머리 맨 끝에 붙는다(리뷰어 화면에서 붙는 자리)');
       assert.strictEqual(r.scripts, 0);
       assert.deepStrictEqual(r.probes, ['none', 'none', 'none'], '관리자 단추는 리뷰어에게 없다');
       assert.deepStrictEqual(r.lent, []);
@@ -579,6 +722,23 @@ for (const engine of engines) {
       for (const h of g.plain.concat(g.vh)) assert.ok(Math.abs(h - g.base) <= 1, '맞출 때마다 길어진다: ' + JSON.stringify(g));
       assert.ok(g.b2 > g.b1 + 100, '대조판이 길어지지 않으면 이 검사는 그 줄을 지키지 못한다: ' + JSON.stringify(g));
       t.diagnostic(`지금 리뷰어 모양만으로는(0 줄 뺀 판) ${g.p0}px → 세 번 뒤 ${g.p3}px`);
+      // 크기 알림 「안에서」는 아직 안 바뀌어야 한다 — 화면 코드보다 늦게 만든 감시자는 같은 알림 차례에서 그 뒤에 불린다
+      const n = await page.evaluate(() => new Promise(done => {
+        const host = document.getElementById('rf_preview_phone'), screen = document.querySelector('.rfpv-screen');
+        const scale = () => new DOMMatrix(getComputedStyle(screen).transform).a;
+        let first = true, before = 0;
+        const ro = new ResizeObserver(() => {
+          if (first) { first = false; requestAnimationFrame(() => setTimeout(() => { before = scale(); document.querySelector('.rf-side').style.width = '260px'; })); return; }
+          ro.disconnect(); done({ before, during: scale() });
+        });
+        ro.observe(host);
+      }));
+      assert.ok(Math.abs(n.during - n.before) < 0.001, '알림 안에서 바로 크기를 바꾼다: ' + JSON.stringify(n));
+      // 그다음 그리기에서는 새 폭에 맞는다(위 「안 바뀜」이 감시자가 죽어서가 아니라는 확인)
+      await page.waitForFunction((old) => {
+        const a = new DOMMatrix(getComputedStyle(document.querySelector('.rfpv-screen')).transform).a;
+        return a < old - 0.05 && Math.abs(a - document.getElementById('rf_preview_phone').clientWidth / 390) < 0.005;
+      }, n.before, { timeout: 5000 });
       assert.deepStrictEqual(errors, []);
     });
   });
@@ -684,6 +844,143 @@ for (const engine of engines) {
       const t0 = Date.now();
       while (!errors.some(e => e.includes('__no_such_name__')) && Date.now() - t0 < 5000) await page.waitForTimeout(50);
       assert.ok(errors.some(e => e.includes('__no_such_name__')), '작은 창의 오류를 못 잡는다: ' + JSON.stringify(errors));
+    });
+  });
+
+  test(`${engine} B7 옆 칸이 안 보이면 세우지 않는다 · 보이게 되면 세우고, 먼저 온 빈 문서의 load 는 켜짐이 아니다`, async () => {
+    let reads = 0;
+    await scene(engine, async (page, errors) => {
+      await page.waitForFunction(() => window.__t0 > 0);
+      await page.waitForTimeout(150);
+      assert.strictEqual(await page.evaluate(() => document.getElementById('rf_preview_frame')._rfpv || ''), '');
+      assert.strictEqual(reads, 0, '안 보일 때는 리뷰어 화면을 읽지 않는다');
+      await page.evaluate(() => {
+        const f = document.getElementById('rf_preview_frame'); window.__early = null;
+        // 내용을 넣은 직후(아직 빈 문서)에 load 를 한 번 흘려 본다 — 브라우저에 따라 늦게 오는 빈 문서의 load 흉내
+        new MutationObserver((_, o) => {
+          o.disconnect();
+          const blank = !f.contentDocument.getElementById('wdCards');
+          f.dispatchEvent(new Event('load'));
+          window.__early = { blank, state: f._rfpv };
+        }).observe(f, { attributes: true, attributeFilter: ['srcdoc'] });
+        document.getElementById('hideSide').remove();
+        _renderPreview();
+      });
+      await page.waitForFunction(() => window.__early);
+      assert.deepStrictEqual(await page.evaluate(() => window.__early), { blank: true, state: 'wait' });
+      await turnedOn(page);
+      assert.strictEqual(reads, 1);
+      assert.deepStrictEqual(errors, []);
+    }, { query: '?hidden=1', before: (page) => page.on('request', r => { if (/\/campaign\.html/.test(r.url())) reads++; }) });
+  });
+
+  test(`${engine} C1 틀 안의 카드는 눌리지 않는다 — 위쪽 표시·사진·제목을 진짜 마우스로 눌러도 그대로`, async () => {
+    await scene(engine, async (page) => {
+      await turnedOn(page);
+      const url = page.url();
+      const found = await page.evaluate(() => {
+        const f = document.getElementById('rf_preview_frame'), d = f.contentDocument, w = f.contentWindow;
+        window.__hits = [];
+        d.addEventListener('click', e => window.__hits.push({ x: e.clientX, y: e.clientY, card: !!e.target.closest('.pcard') }), true);
+        const box = f.getBoundingClientRect(), k = box.width / f.offsetWidth;
+        const targets = [], tops = [];
+        for (const where of ['#rfpvRow', '#preCard']) {
+          const marks = Array.from(d.querySelectorAll(where + ' .pcard .pt-top > *')).filter(el => el.getClientRects().length);
+          tops.push({ where, n: marks.length, pe: marks.map(el => w.getComputedStyle(el).pointerEvents) });
+          const all = marks.concat(['.pthumb', '.ptitle'].map(s => d.querySelector(where + ' .pcard ' + s)));
+          for (const el of all) {
+            const r = el && el.getBoundingClientRect();
+            if (!r || !r.width || !r.height) { targets.push({ name: where + ' 안 보임' }); continue; }
+            targets.push({ name: where + ' .' + el.className, r: { l: r.left, t: r.top, r: r.right, b: r.bottom }, x: box.left + (r.left + r.width / 2) * k, y: box.top + (r.top + r.height / 2) * k });
+          }
+        }
+        return { tops, targets };
+      });
+      for (const t of found.tops) {
+        assert.ok(t.n >= 1, t.where + ' — 위쪽 표시가 있어야 이 검사가 뜻이 있다');
+        assert.deepStrictEqual(t.pe, t.pe.map(() => 'none'), t.where + ' — 위쪽 표시가 눌린다');
+      }
+      for (const [i, t] of found.targets.entries()) {
+        assert.ok(t.r && t.y < 2400, '누를 자리가 화면 안: ' + t.name);
+        await page.mouse.click(t.x, t.y);
+        await page.waitForTimeout(300);
+        assert.strictEqual(page.url(), url, t.name + ' — 직원 화면이 넘어갔다');
+        const s = await page.evaluate(() => {
+          const f = document.getElementById('rf_preview_frame');
+          return { href: f.contentWindow.location.href, root: !!f.contentDocument.getElementById('rfpvRoot'), state: f._rfpv, hits: window.__hits };
+        });
+        assert.deepStrictEqual([s.href, s.root, s.state], ['about:srcdoc', true, 'on'], t.name + ' — 작은 창이 넘어갔다');
+        assert.strictEqual(s.hits.length, i + 1, t.name + ' — 누름이 작은 창에 닿지 않았다(좌표 확인)');
+        const h = s.hits[i];
+        assert.ok(h.x >= t.r.l - 1 && h.x <= t.r.r + 1 && h.y >= t.r.t - 1 && h.y <= t.r.b + 1, t.name + ' — 누른 자리가 어긋났다 ' + JSON.stringify([h, t.r]));
+        assert.ok(!h.card, t.name + ' — 누름이 카드에 걸렸다');
+      }
+      assert.strictEqual(page.context().pages().length, 1, '새 창도 안 뜬다');
+      // 누름은 막혀도 글쇠로는 제목 링크에 닿는다 — 그때는 새 창에서 열리고 틀은 그대로(<base target="_blank">)
+      assert.ok(await page.evaluate(() => { const d = document.getElementById('rf_preview_frame').contentDocument, a = d.querySelector('#rfpvRow .pcard .ptitle a'); a.focus(); return d.activeElement === a; }));
+      await page.keyboard.press('Enter');
+      const t0 = Date.now();
+      while (page.context().pages().length < 2 && Date.now() - t0 < 5000) await page.waitForTimeout(50);
+      await page.waitForTimeout(300);
+      assert.deepStrictEqual(await page.evaluate(() => { const f = document.getElementById('rf_preview_frame'); return [f.contentWindow.location.href, f._rfpv]; }), ['about:srcdoc', 'on'], '글쇠로 연 링크가 작은 창을 넘겼다');
+      assert.strictEqual(page.url(), url);
+      assert.strictEqual(page.context().pages().length, 2, '링크는 새 창에서 열린다');
+    });
+  });
+
+  test(`${engine} C2 옛 미리보기의 카드도 눌리지 않는다 — 위쪽 표시·사진·제목을 눌러도 직원 화면 그대로`, async () => {
+    await scene(engine, async (page) => {
+      await stateIs(page, 'off');
+      await frames2(page);
+      const url = page.url();
+      const found = await page.evaluate(() => {
+        window.__marker = 1; window.__hits = [];
+        document.addEventListener('click', e => window.__hits.push(!!e.target.closest('.pcard')), true);
+        const marks = Array.from(document.querySelectorAll('#rf_preview_listcard .pcard .pt-top > *')).filter(el => el.getClientRects().length);
+        const all = marks.concat(['.pthumb', '.ptitle'].map(s => document.querySelector('#rf_preview_listcard .pcard ' + s)));
+        return {
+          n: marks.length, pe: marks.map(el => getComputedStyle(el).pointerEvents),
+          targets: all.map(el => { const r = el.getBoundingClientRect(); return { name: el.className, w: r.width, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }),
+        };
+      });
+      assert.ok(found.n >= 1, '위쪽 표시가 있어야 이 검사가 뜻이 있다');
+      assert.deepStrictEqual(found.pe, found.pe.map(() => 'none'), '위쪽 표시가 눌린다');
+      for (const [i, t] of found.targets.entries()) {
+        assert.ok(t.w > 0 && t.y < 2400, '누를 자리가 화면 안: ' + t.name);
+        await page.mouse.click(t.x, t.y);
+        await page.waitForTimeout(300);
+        assert.strictEqual(page.url(), url, t.name + ' — 직원 화면이 넘어갔다');
+        const s = await page.evaluate(() => ({ marker: window.__marker, hits: window.__hits }));
+        assert.strictEqual(s.marker, 1, t.name);
+        assert.strictEqual(s.hits.length, i + 1, t.name + ' — 누름이 안 닿았다');
+        assert.strictEqual(s.hits[i], false, t.name + ' — 누름이 카드에 걸렸다');
+      }
+      assert.strictEqual(page.context().pages().length, 1);
+    }, { before: (page) => page.route('**/campaign.html', route => route.abort()) });
+  });
+
+  test(`${engine} C3 그래도 작은 창이 딴 주소로 가면 — 바로 옛 미리보기에 지금 내용 · 다시 열면 틀`, async () => {
+    await scene(engine, async (page) => {
+      await turnedOn(page);
+      const url = page.url(), title = '[가짜] 벗어나기 전에 고친 제목';
+      const legacyTitle = () => page.evaluate(() => { const t = document.querySelector('#rf_preview_listcard .ptitle'); return t ? t.textContent.trim() : ''; });
+      await page.evaluate((v) => { document.getElementById('rf_title').value = v; _renderPreview(); }, title);
+      assert.notStrictEqual(await legacyTitle(), title, '틀이 켜진 동안에는 옛 자리에 안 그린다');
+      await page.evaluate(() => { document.getElementById('rf_preview_frame').contentWindow.location.href = 'campaign.html?id=preview'; });
+      await page.waitForFunction(() => document.getElementById('rf_preview_frame')._rfpv === 'off', null, { timeout: 8000 });
+      const s = await page.evaluate(() => ({
+        path: document.getElementById('rf_preview_frame').contentWindow.location.pathname,
+        cls: ['rfpv-wait', 'rfpv-on'].filter(c => document.getElementById('rf_preview_section').classList.contains(c)),
+      }));
+      assert.strictEqual(s.path, '/campaign.html', '정말 리뷰어 화면으로 갔다');
+      assert.deepStrictEqual(s.cls, []);
+      assert.deepStrictEqual(await shown(page), { phone: false, legacy: true, state: 'off' });
+      assert.strictEqual(await legacyTitle(), title, '다시 그렸다');
+      await page.evaluate(() => { _rfPvRetry(); _renderPreview(); });
+      await turnedOn(page);
+      assert.deepStrictEqual(await shown(page), { phone: true, legacy: false, state: 'on' });
+      assert.strictEqual(await page.evaluate(() => { const r = document.getElementById('rf_preview_frame').contentDocument.getElementById('rfpvRoot'); return r && r.querySelector('#rfpvRow .ptitle').textContent.trim(); }), title);
+      assert.strictEqual(page.url(), url);
     });
   });
 }
