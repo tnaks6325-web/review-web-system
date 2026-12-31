@@ -1059,6 +1059,9 @@
 #recruitModal .rf-side #rf_preview_section{margin:0 10px!important}
 #recruitModal .rf-side #rf_preview_listcard{max-width:284px!important;margin:0 0 16px!important}
 #recruitModal .rf-side #rf_preview_card{font-size:.7rem}
+/* 결정 560 — 미리보기 카드는 눌리지 않는다. 그 칸의 인라인 pointer-events:none 은 카드 위쪽 표시(.pcard .pt-top>* = auto · js/campaign-cards.js)를
+   못 막아, 배지를 누르면 카드의 onclick(location.href='campaign.html?id=…')이 직원 화면을 통째로 공고 화면으로 보냈다(쓰던 공고 창이 사라진다). */
+#recruitModal #rf_preview_listcard *{pointer-events:none!important}
 #recruitModal .rf-linked-reference{display:flex;align-items:center;min-height:30px;width:100%;padding:0 8px;border:1px solid #D5DEE9;border-radius:5px;background:#F7F9FC;color:#536178;font-size:.72rem;font-weight:700}
 #recruitModal .rf-linked-reference:before{content:'연결됨';margin-right:6px;color:#0066cc;font-size:.6875rem;font-weight:700}
 #recruitModal .rf-help{margin-top:3px;color:#6a6a6f;font-size:.6875rem;font-weight:600;line-height:1.4}
