@@ -72,9 +72,11 @@ async function relayWorktableToProjection({ client, sheetId, tabName, days = [],
     const date = String((x && x.date) || '');
     const q = Math.max(0, Number(x && x.quota) || 0);
     if (!(/^\d{4}-\d{2}-\d{2}$/.test(date) && date >= today && q > 0)) continue;
-    /* ★★ 작업표 표기(`M / D (요일)`)에는 연도가 없어 오늘 달 ±6개월 안에서만 연도를 맞춘다(koreanDate.inferYear).
-       그 밖의 날(예: 9월 기준 이듬해 3월)을 적으면 다음 실행 때 **지난 날**로 읽혀 매번 다시 섞이고, 구매 때도
-       지난 줄로 먼저 쓰인다. → 적은 표기를 다시 읽어 같은 날이 나오는 날만 맞춘다(그 뒤 날은 가까워지면 맞춘다). */
+    /* ★★ 작업표 표기(`M / D (요일)`)에는 연도가 없다 — 읽을 때 요일로 해를 정한다(koreanDate.parseDateColumn · 결정 563).
+       오늘 달부터 11개월 뒤 달까지는 적은 대로 읽히고, 그 뒤 날(12개월 뒤)은 지난 해로 읽혀 매번 다시 섞이며
+       구매 때도 지난 줄로 먼저 쓰인다. → 적은 표기를 다시 읽어 같은 날이 나오는 날만 맞춘다(그 뒤 날은 가까워지면 맞춘다).
+       ⚠ 이 검사는 표기 **한 칸**만 본다. 열 전체로는 다르게 읽히는 경우가 남는다: 6개월 넘게 앞선 날이 그 해 그 달의
+         유일한 날이고 같은 달에 지난 해 줄이 있으면 지난 해로 읽힌다(6개월 안으로 들어오면 바로잡힘 · 결정 563 한계). */
     if (parseDateColumn([_kstDateLabel(date)], parseOpts)[0] !== date) { beyond += q; continue; }
     want.set(date, q);
     if (x && x.optKey) wantKey.set(date, String(x.optKey));

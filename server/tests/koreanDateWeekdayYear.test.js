@@ -90,30 +90,69 @@ async function withClock(kstDay, fn) {
       ['2026-07-28', '2026-07-29', '2026-12-30', '2027-01-02', '2027-01-04']);
   });
 
-  console.log('[2] 표 고르기 — 같은 달에 두 해가 섞일 때');
-  await t('다른 달의 칸은 표에 넣지 않는다', () => {
-    const col = ['7 / 22 (수)', ...Array(3).fill(label('2027-08-02'))];
+  console.log('[2] 요일의 해와 6개월 추론이 갈릴 때 — 같은 달의 「서로 다른 날」 수로 정한다');
+  const july = ['2026-07-21', '2026-07-22', '2026-07-24'];
+  await t('잘못 적은 요일 + 맞는 2026년 7월 3줄 — 2027년 1·3·7월에 읽어도 2026', () => {
+    for (const m of [1, 3, 7]) {
+      assert.deepStrictEqual(parseDateColumn([label(july[0]), label(july[1]), '7 / 23 (수)', label(july[2])], at(2027, m)),
+        ['2026-07-21', '2026-07-22', '2026-07-23', '2026-07-24'], `2027-${m}`);
+    }
+  });
+  await t('같은 오타가 한 날의 5줄에 반복돼도 2026(같은 날은 한 번만 센다)', () => {
+    const col = [...july.map(label), ...Array(5).fill('7 / 23 (수)')];
+    for (const m of [1, 3, 7]) {
+      assert.deepStrictEqual(parseDateColumn(col, at(2027, m)), [...july, ...Array(5).fill('2026-07-23')], `2027-${m}`);
+    }
+  });
+  await t('맞는 칸이 1개뿐이어도 6개월 추론이 맞으면 잘못 적은 칸은 추론 해', () => {
+    assert.deepStrictEqual(parseDateColumn(['8/19 (수)', '8/25 (월)'], at(2027, 1)), ['2026-08-19', '2026-08-25']);
+  });
+  await t('하루짜리 작업(같은 표기 100줄)은 요일의 해', () => {
+    const col = Array(100).fill(label('2026-07-22'));
+    for (const a of monthsFrom(2026, 7, 2028, 12)) {
+      assert.deepStrictEqual(parseDateColumn(col, { fallbackAnchor: a }), Array(100).fill('2026-07-22'), `${a.y}-${a.m}`);
+    }
+  });
+  const aug2026 = range('2026-08-01', '2026-08-09');
+  const aug2027 = ['2027-08-02', '2027-08-03'];
+  await t('8월이 두 해(2026년 9일 + 2027년 2일) — 2026-12 ~ 2028-07 어느 달에 읽어도 각자의 해', () => {
+    const want = [...aug2026, ...aug2027];
+    for (const a of monthsFrom(2026, 12, 2028, 7)) {
+      assert.deepStrictEqual(parseDateColumn(want.map(label), { fallbackAnchor: a }), want, `${a.y}-${a.m}`);
+    }
+  });
+  await t('추론 해에 그 달 날이 하나라도 있으면, 다른 해의 날이 더 많아도 추론 해', () => {
+    const col = [...july.map(label), label('2027-07-01'), '7 / 23 (수)'];
+    assert.strictEqual(parseDateColumn(col, at(2027, 1))[4], '2027-07-23');
+  });
+  await t('추론 해에 날이 없으면 2일 이상인 해 중 가장 많은 해, 같으면 뒤의 해', () => {
+    const tie = ['2024-07-01', '2024-07-02', '2026-07-21', '2026-07-22'].map(label);
+    assert.strictEqual(parseDateColumn([...tie, '7 / 23 (수)'], at(2027, 1))[4], '2026-07-23');
+    assert.strictEqual(parseDateColumn([...tie, label('2024-07-03'), '7 / 23 (수)'], at(2027, 1))[5], '2024-07-23');
+  });
+  await t('어느 해도 2일이 안 되고 추론 해에도 날이 없으면 요일의 해', () => {
+    assert.deepStrictEqual(parseDateColumn(['7 / 22 (수)', '7 / 23 (수)'], at(2027, 1)), ['2026-07-22', '2025-07-23']);
+    assert.strictEqual(one('7 / 23 (수)', 2026, 8), '2025-07-23', '혼자 있는 잘못 적은 요일도 그 요일의 해');
+  });
+  await t('고른 해에 없는 날(2/29)이면 요일의 해', () => {
+    const col = ['2 / 29 (목)', label('2027-02-01'), label('2027-02-02')];
+    assert.strictEqual(parseDateColumn(col, at(2027, 1))[0], '2024-02-29');
+  });
+  await t('다른 달의 날은 세지 않는다', () => {
+    const col = ['7 / 22 (수)', label('2027-08-02'), label('2027-08-03')];
     assert.strictEqual(parseDateColumn(col, at(2027, 1))[0], '2026-07-22');
   });
-  await t('표가 같으면 요일의 해', () => {
-    assert.deepStrictEqual(parseDateColumn([label('2026-08-03'), label('2027-08-03')], at(2027, 1)),
-      ['2026-08-03', '2027-08-03']);
+  await t('알려진 한계 — 그 해의 그 달 날이 하나뿐인 칸은, 추론 해에 날이 있으면 요일이 맞아도 추론 해', () => {
+    const col = [label('2026-08-03'), label('2027-08-03')];
+    assert.deepStrictEqual(parseDateColumn(col, at(2027, 1)), ['2026-08-03', '2026-08-03'], '하나뿐인 앞날이 지난해로');
+    assert.deepStrictEqual(parseDateColumn(col, at(2027, 3)), ['2027-08-03', '2027-08-03'], '하나뿐인 지난 날이 올해로');
   });
-  await t('알려진 한계 — 같은 달의 적은 쪽이 6개월 추론과 다르면 요일이 맞아도 많은 쪽 해', () => {
-    const col = [label('2026-08-03'), label('2026-08-03'), label('2027-08-03')];
-    assert.strictEqual(parseDateColumn(col, at(2027, 1))[2], '2026-08-03');
+  await t('알려진 한계 — 같은 잘못된 해를 가리키는 오타가 서로 다른 두 날에 있으면 믿는다', () => {
+    const col = [...july.map(label), '7 / 23 (수)', '7 / 30 (수)'];
+    assert.deepStrictEqual(parseDateColumn(col, at(2027, 1)).slice(3), ['2025-07-23', '2025-07-30']);
   });
-  await t('잘못 적은 요일 — 6개월 추론이 이웃과 같으면 혼자 튀지 않는다', () => {
-    const col = [label('2026-07-21'), label('2026-07-22'), '7 / 23 (수)', label('2026-07-24')];
-    assert.strictEqual(parseDateColumn(col, at(2026, 8))[2], '2026-07-23');
-  });
-  await t('알려진 한계 — 6개월 추론이 이웃과 다를 때 잘못 적은 요일은 그 요일의 해로 간다', () => {
-    const col = [label('2026-07-21'), label('2026-07-22'), '7 / 23 (수)', label('2026-07-24')];
-    assert.deepStrictEqual(parseDateColumn(col, at(2027, 1)),
-      ['2026-07-21', '2026-07-22', '2025-07-23', '2026-07-24']);
-  });
-  await t('알려진 한계 — 혼자 있는 잘못 적은 요일도 그 요일의 해', () => {
-    assert.strictEqual(one('7 / 23 (수)', 2026, 8), '2025-07-23');
+  await t('알려진 한계 — 맞는 칸이 1개뿐이고 추론도 틀리면 잘못 적은 칸은 요일의 해', () => {
+    assert.deepStrictEqual(parseDateColumn(['8/19 (수)', '8/25 (월)'], at(2027, 3)), ['2026-08-19', '2025-08-25']);
   });
 
   console.log('[3] 요일은 찾는 범위 안에서 겹치지 않는다(모든 월·일)');
@@ -200,8 +239,8 @@ async function withClock(kstDay, fn) {
 
   console.log('[7] 빈 줄 날짜 맞추기 — 적은 날짜를 다시 읽으면 같은 날');
   const D = require('../src/services/sheetlessDailyPlan.service');
-  /* 작업표에 대고 실제로 맞춘 뒤, 적힌 값까지 반영한 열 전체를 돌려준다. */
-  async function relay(rows, days, today) {
+  /* 메모리 작업표 — 실제 함수가 쓴 값이 다음 실행에 그대로 읽힌다. */
+  function makeSheet(rows) {
     const table = rows.map((r, i) => ({
       id: `r${i}`, seq: i + 1, reviewer_name: r.filled ? '가' : '', recipient_name: '', phone8: '',
       order_submission_id: null, option_text: '', row_json: { '구매일자': r.raw },
@@ -215,9 +254,14 @@ async function withClock(kstDay, fn) {
       if (/FROM campaign_participants\s+WHERE sheet_id=\$1/.test(q)) return { rows: table };
       return { rows: [] };
     } };
-    const out = await D.relayWorktableToProjection({ client, sheetId: 's', tabName: 't', days, today });
-    return { out, col: table.map(x => x.row_json['구매일자']) };
+    const col = () => table.map(x => x.row_json['구매일자']);
+    const run = async (days, today) => {
+      const out = await D.relayWorktableToProjection({ client, sheetId: 's', tabName: 't', days, today });
+      return { out, col: col() };
+    };
+    return { run, col };
   }
+  const relay = (rows, days, today) => makeSheet(rows).run(days, today);
   const pastDates = [...range('2026-07-01', '2026-07-31'), ...range('2026-08-01', '2026-08-09')];
   const past2026 = pastDates.map(d => ({ raw: label(d), filled: true }));
   const empties = k => Array.from({ length: k }, () => ({ raw: '', filled: false }));
@@ -254,11 +298,53 @@ async function withClock(kstDay, fn) {
       }
     }
   });
-  await t('알려진 한계 — 같은 달의 지난해 줄이 더 많으면, 적은 앞날 날짜가 지난해로 읽힌다', async () => {
-    const { out, col } = await relay([...past2026, ...empties(2)], [{ date: '2027-08-03', quota: 2 }], '2027-01-01');
-    assert.strictEqual(out.beyond, 0, '한 칸 판정은 통과해 적힌다');
-    assert.deepStrictEqual(col.slice(-2), [label('2027-08-03'), label('2027-08-03')]);
-    assert.deepStrictEqual(parseDateColumn(col, at(2027, 1)).slice(-2), ['2026-08-03', '2026-08-03']);
+  const augRows = aug2026.map(d => ({ raw: label(d), filled: true }));
+  const days2027 = aug2027.map(date => ({ date, quota: 1 }));
+  await t('8월 9일(2026)이 있는 표에 2027년 8월 2일을 적고 — 지날 때까지 매달 같고, 다시 돌려도 옮기지 않는다', async () => {
+    const sheet = makeSheet([...augRows, ...empties(2)]);
+    const first = await sheet.run(days2027, '2027-01-01');
+    assert.strictEqual(first.out.beyond, 0);
+    assert.strictEqual(first.out.moved, 2);
+    for (const a of monthsFrom(2027, 1, 2028, 7)) {
+      assert.deepStrictEqual(parseDateColumn(first.col, { fallbackAnchor: a }), [...aug2026, ...aug2027], `읽는 달 ${a.y}-${a.m}`);
+    }
+    for (const a of monthsFrom(2027, 1, 2027, 7)) {
+      const { out } = await sheet.run(days2027, toIso(a.y, a.m, 1));
+      assert.deepStrictEqual([out.moved, out.cleared, out.shortage, out.beyond], [0, 0, 0, 0], `${a.y}-${a.m}`);
+    }
+  });
+  /* 남은 한계 — 같은 달이 다른 해에 속한 열의 「하루뿐인 먼 날」(추론 해와 다른 7~11개월 뒤). */
+  const oneFarDay = [{ date: '2027-08-03', quota: 1 }];
+  const far = label('2027-08-03');
+  await t('알려진 한계 — 하루뿐인 먼 날은 적히지만 지난해로 읽힌다 · 남는 빈 줄이 없으면 다시 옮기지 않는다', async () => {
+    const sheet = makeSheet([...augRows, ...empties(2)]);
+    const quota2 = [{ date: '2027-08-03', quota: 2 }];
+    const first = await sheet.run(quota2, '2027-01-01');
+    assert.strictEqual(first.out.beyond, 0, '한 칸 판정은 통과해 적힌다');
+    assert.deepStrictEqual(first.col.slice(-2), [far, far]);
+    assert.deepStrictEqual(parseDateColumn(first.col, at(2027, 1)).slice(-2), ['2026-08-03', '2026-08-03']);
+    for (let k = 0; k < 3; k++) {
+      const { out, col } = await sheet.run(quota2, '2027-01-01');
+      assert.deepStrictEqual([out.moved, out.cleared], [0, 0]);
+      assert.deepStrictEqual(col.slice(-2), [far, far]);
+    }
+  });
+  await t('알려진 한계 — 남는 빈 줄이 있으면 실행할 때마다 두 줄 사이를 오가고, 6개월 안으로 들어오면 멈춘다', async () => {
+    const sheet = makeSheet([...augRows, ...empties(2)]);
+    const seen = [];
+    for (let k = 0; k < 4; k++) {
+      const { out, col } = await sheet.run(oneFarDay, '2027-01-01');
+      seen.push({ tail: col.slice(-2), moved: out.moved, cleared: out.cleared });
+    }
+    assert.deepStrictEqual(seen, [
+      { tail: [far, ''], moved: 1, cleared: 0 },
+      { tail: ['', far], moved: 1, cleared: 1 },
+      { tail: [far, ''], moved: 1, cleared: 1 },
+      { tail: ['', far], moved: 1, cleared: 1 },
+    ]);
+    const settled = await sheet.run(oneFarDay, '2027-02-01');
+    assert.deepStrictEqual([settled.out.moved, settled.out.cleared], [0, 0], '2027-02 부터는 요일의 해 = 추론 해');
+    assert.deepStrictEqual(settled.col.slice(-2), ['', far]);
   });
   await t('알려진 한계 — 연도가 적힌 칸에서 12개월 넘게 뒤인 날은 그 칸 기준으로 읽힌다', async () => {
     const { col } = await relay([{ raw: '26.7.28(화)', filled: true }, ...empties(1)], [{ date: '2027-08-03', quota: 1 }], '2027-01-01');

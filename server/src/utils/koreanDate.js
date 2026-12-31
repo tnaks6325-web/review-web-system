@@ -10,9 +10,14 @@
  *   ② 칸에 `(목)` 같은 요일이 있으면, 앵커 다음 해 ~ 3년 전 중 그 요일이 맞는 해(앵커에서 11개월 뒤까지)를
  *      찾는다. ★★ 요일이 먼저다 — 6개월 추론만 쓰면 해가 바뀐 뒤 지난해 2~7월이 올해로 읽힌다.
  *   ③ 그런 해가 없거나 ①과 같으면 ①.
- *   ④ 다르면 열 전체에서 **같은 달** 칸들의 요일 해를 세어, 요일 해의 표 ≥ ①의 해의 표일 때만 요일 해.
- *      ★ 알려진 한계: 같은 달이 두 해에 걸친 열에서는 적은 쪽이 많은 쪽으로 읽힐 수 있고,
- *        ①이 이웃의 해와 다를 때 혼자 잘못 적은 요일은 걸러지지 않는다.
+ *   ④ 다르면 열 전체의 **같은 달**에서, 해마다 그 해의 요일이 적힌 **서로 다른 날** 수 days(해)를 센다
+ *      (같은 날이 여러 줄이어도 1 — 한 날에 반복된 오타가 힘을 얻지 않는다).
+ *      a. days(요일 해) ≥ 2 → 요일 해
+ *      b. 아니고 days(①의 해) ≥ 1 → ①
+ *      c. 아니고 다른 해의 days ≥ 2 → days 가 가장 많은 해(같으면 뒤의 해)
+ *      d. 아니면 요일 해.   고른 해에 그 날짜가 없으면(2/29) 요일 해.
+ *      ★ 알려진 한계: 그 해의 그 달 날이 **하나뿐인** 칸은 요일이 맞아도 b·c 로 다른 해가 될 수 있고,
+ *        같은 잘못된 해를 가리키는 오타가 서로 다른 두 날에 있으면 a 로 믿는다.
  *
  * ★ 판정 실패는 항상 null(=날짜 아님)로 떨어뜨린다. 캠페인 일정 파생은 이 값이
  *   충분히 모였을 때만 활성화되므로, 못 읽는 표기가 섞여도 오작동이 아니라 미적용이 된다.
@@ -115,10 +120,30 @@ function _yearByWeekday(m, d, weekday, anchor) {
 }
 
 /**
+ * 요일의 해(byDay)와 6개월 추론 해(near)가 다를 때 고른다(머리말 ④).
+ * @param {Map<number, Set<number>>} daysByYear  같은 달에서 해 → 그 해의 요일이 적힌 서로 다른 날(일)
+ */
+function _settleYear(token, near, byDay, daysByYear) {
+  const days = y => (daysByYear.has(y) ? daysByYear.get(y).size : 0);
+  if (days(byDay) >= 2) return byDay;
+  let year = byDay;
+  if (days(near) >= 1) {
+    year = near;
+  } else {
+    let most = 1;   // 2일 이상인 해만 후보
+    for (const [other, set] of daysByYear) {
+      if (other === byDay || set.size < 2) continue;
+      if (set.size > most || (set.size === most && other > year)) { year = other; most = set.size; }
+    }
+  }
+  return isValidYmd(year, token.m, token.d) ? year : byDay;
+}
+
+/**
  * 한 컬럼(열) 전체를 정규화한다.
  *   1패스: 연도가 확정된 토큰을 앵커로 수집
  *   2패스: 연도 미상 토큰마다 "인덱스상 가장 가까운 앵커"로 6개월 추론 해와 요일 해를 구한다
- *   3패스: 둘이 다르면 같은 달 칸들의 요일 해 표로 정한다(위 머리말 ④)
+ *   3패스: 둘이 다르면 같은 달의 서로 다른 날 수로 정한다(위 머리말 ④ · _settleYear)
  * 앵커가 하나도 없으면 opts.fallbackAnchor({y,m})로 추론한다(없으면 전부 null).
  *
  * @param {string[]} values  열의 셀 값들(빈 칸 포함, 순서 유지)
@@ -142,11 +167,14 @@ function parseDateColumn(values, opts = {}) {
     return { near: inferYear(t.m, t.d, best), byDay: _yearByWeekday(t.m, t.d, _writtenWeekday(values[i]), best) };
   });
 
-  const votes = new Map();   // '월:해' → 요일이 그 해를 가리키는 칸 수
+  const dayMap = new Map();   // 월 → (요일이 가리키는 해 → 서로 다른 날)
   guesses.forEach((g, i) => {
     if (!g || g.byDay == null) return;
-    const key = `${toks[i].m}:${g.byDay}`;
-    votes.set(key, (votes.get(key) || 0) + 1);
+    const { m, d } = toks[i];
+    if (!dayMap.has(m)) dayMap.set(m, new Map());
+    const byYear = dayMap.get(m);
+    if (!byYear.has(g.byDay)) byYear.set(g.byDay, new Set());
+    byYear.get(g.byDay).add(d);
   });
 
   return toks.map((t, i) => {
@@ -154,11 +182,9 @@ function parseDateColumn(values, opts = {}) {
     if (t.y != null) return toIso(t.y, t.m, t.d);
     const g = guesses[i];
     if (!g) return null;
-    let y = g.near;
-    if (g.byDay != null && g.byDay !== g.near
-        && (votes.get(`${t.m}:${g.byDay}`) || 0) >= (votes.get(`${t.m}:${g.near}`) || 0)) {
-      y = g.byDay;
-    }
+    const y = (g.byDay == null || g.byDay === g.near)
+      ? g.near
+      : _settleYear(t, g.near, g.byDay, dayMap.get(t.m));
     return y ? toIso(y, t.m, t.d) : null;
   });
 }
