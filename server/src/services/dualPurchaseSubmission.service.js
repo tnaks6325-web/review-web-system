@@ -92,6 +92,8 @@ function createService(deps={}) {
   let r;
   let paymentSettings;
   try{paymentSettings=await require('./capturePayment.service').loadSettings({campaignId:ctx.application.campaign_id,db});}catch(_){paymentSettings=undefined;}
+  // 결정 554 — 대조할 공고 금액은 이 구매처의 금액 하나다(다른 구매처 금액이 섞이면 우연히 맞는다). 실패 = 대조 없이 판독.
+  try{const pay=require('./capturePayment.service').parseWon((await condition(db,ctx)).channels[body.channel].pay);if(pay>0)paymentSettings={...paymentSettings,noticeAmounts:[pay]};}catch(_){}
   try{r=await (deps.extractAI || require('./gemini.service').extractOrderFromImage)(body.imageBase64,body.mimeType,{allowSecondCapture:body.role==='supplement',paymentSettings});}
   catch(_){r={ok:false,data:{}};}
   const extracted=r.data || r.extracted || r;

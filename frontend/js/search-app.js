@@ -9652,7 +9652,8 @@ async function _callCardExtractAi2Run(cid) {
   let json = null;
   try {
     json = await gasPostUpload({ action: "extractOrderImage", imageBase64: img.dataUrl.split(",")[1], mimeType: img.mime,
-      sheetId: ctx.sheetId || "", tabName: ctx.tabName || "", captureIndex: 2, orderNumberHint: orderHint }, 35000);
+      sheetId: ctx.sheetId || "", tabName: ctx.tabName || "", captureIndex: 2, orderNumberHint: orderHint,
+      ...(typeof _EMBED_CTX !== "undefined" && _EMBED_CTX && _EMBED_CTX.campId ? { campaignId: _EMBED_CTX.campId } : {}) }, 35000);
   } catch (_) { json = null; }
   if (st.img2 !== img || img.req !== req) return;   // 그 사이 바꾸거나 뺐다
   img.busy = false;
@@ -9760,8 +9761,10 @@ async function _callCardExtractAi(cid, base64, mimeType) {
   try {
     const _ofpCtx = window._orderFormCtx || {};
     // ★ 작업 좌표를 함께 보내면 서버가 캡처의 상품명을 그 작업 상품 중 하나로 짝지어 준다(productLabel)
+    // 결정 554: 공고 안 구매양식은 작업 좌표가 없다 — 공고 번호를 알려 줘야 서버가 공고 금액과 대조한다.
     const payload = { action: "extractOrderImage", imageBase64: base64, mimeType,
-                      sheetId: _ofpCtx.sheetId || "", tabName: _ofpCtx.tabName || "" };
+                      sheetId: _ofpCtx.sheetId || "", tabName: _ofpCtx.tabName || "",
+                      ...(typeof _EMBED_CTX !== "undefined" && _EMBED_CTX && _EMBED_CTX.campId ? { campaignId: _EMBED_CTX.campId } : {}) };
     let json;
     try {
       // ★ [Node.js 이관] gasPostUpload()를 통해 API 서버로 전송 (업로드 진행률 표시)
