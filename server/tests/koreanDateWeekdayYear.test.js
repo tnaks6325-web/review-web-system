@@ -9,7 +9,7 @@
 'use strict';
 
 const assert = require('assert');
-const { parseDateColumn, parseDateToken, isValidYmd, toIso } = require('../src/utils/koreanDate');
+const { parseDateColumn, parseDateToken, inferYear, isValidYmd, toIso } = require('../src/utils/koreanDate');
 
 let failed = 0, n = 0;
 async function t(name, fn) {
@@ -237,13 +237,13 @@ async function withClock(kstDay, fn) {
     assert.strictEqual(r.rows[0] && r.rows[0].id, 'jul');
   }));
 
-  console.log('[7] 빈 줄 날짜 맞추기 — 적은 날짜를 다시 읽으면 같은 날');
+  console.log('[7] 빈 줄 날짜 맞추기 — 적기는 6개월 추론까지 · 읽기는 새 규칙');
   const D = require('../src/services/sheetlessDailyPlan.service');
   /* 메모리 작업표 — 실제 함수가 쓴 값이 다음 실행에 그대로 읽힌다. */
   function makeSheet(rows) {
     const table = rows.map((r, i) => ({
       id: `r${i}`, seq: i + 1, reviewer_name: r.filled ? '가' : '', recipient_name: '', phone8: '',
-      order_submission_id: null, option_text: '', row_json: { '구매일자': r.raw },
+      order_submission_id: null, option_text: '', row_json: { '구매일자': r.raw, '상품': r.product || '' },
     }));
     const client = { query: async (sql, params = []) => {
       const q = String(sql);
@@ -273,83 +273,138 @@ async function withClock(kstDay, fn) {
       assert.deepStrictEqual(parseDateColumn(col, { fallbackAnchor: a }), want, `읽는 달 ${a.y}-${a.m}`);
     }
   };
-  await t('7~11개월 뒤 날짜도 적고, 지날 때까지 매달 읽어도 같다(2026년 줄도 그대로)', async () => {
-    const future = ['2027-09-01', '2027-10-05', '2027-11-30', '2027-12-01'];
-    const { out, col } = await relay([...past2026, ...empties(future.length)],
-      future.map(date => ({ date, quota: 1 })), '2027-01-01');
-    assert.strictEqual(out.beyond, 0);
-    assert.strictEqual(out.shortage, 0);
-    readBack(col, '2027-01-01', '2027-12-01', [...pastDates, ...future]);
-  });
-  await t('12개월 이상 뒤는 적지 않고 beyond 로 센다', async () => {
-    const { out, col } = await relay(empties(2), [{ date: '2028-01-05', quota: 2 }], '2027-01-01');
-    assert.strictEqual(out.beyond, 2);
-    assert.deepStrictEqual(col, ['', '']);
-  });
-  await t('모든 쓰는 달 × 11개월 앞까지의 모든 날 — 지날 때까지 매달 읽어도 같다(같은 달의 다른 해 줄이 없을 때)', () => {
-    for (const w of monthsFrom(2027, 1, 2028, 12)) {
-      const end = new Date(Date.UTC(w.y, w.m - 1 + 12, 0)).toISOString().slice(0, 10);
-      for (const date of range(toIso(w.y, w.m, 1), end)) {
-        const [ty, tm] = date.split('-').map(Number);
-        for (const a of monthsFrom(w.y, w.m, ty + (tm === 12 ? 1 : 0), (tm % 12) + 1)) {
-          const got = one(label(date), a.y, a.m);
-          if (got !== date) assert.fail(`${date} 를 ${w.y}-${w.m} 에 적고 ${a.y}-${a.m} 에 읽으니 ${got}`);
-        }
-      }
+  /* 적는 날 = 요일을 빼고 6개월 추론만으로도 그 해가 나오는 날(종전과 같은 한계) */
+  const writable = (date, today) => {
+    const [y, m, d] = date.split('-').map(Number);
+    const [ty, tm] = today.split('-').map(Number);
+    return inferYear(m, d, { y: ty, m: tm }) === y;
+  };
+  const writes = out => out.moved + out.cleared;
+  await t('쓰는 달마다 13개월 치를 주면 — 6개월 추론이 맞는 날만 적고, 적은 열은 지날 때까지 새 규칙으로도 같은 날', async () => {
+    for (const w of monthsFrom(2026, 9, 2027, 12)) {
+      const today = toIso(w.y, w.m, 1);
+      const dates = range(today, addDays(today, 395));
+      const want = dates.filter(d => writable(d, today));
+      const { out, col } = await relay(empties(dates.length), dates.map(date => ({ date, quota: 1 })), today);
+      assert.strictEqual(out.beyond, dates.length - want.length, today);
+      const written = col.filter(Boolean);
+      assert.deepStrictEqual(written, want.map(label), today);
+      assert.deepStrictEqual(want.map(d => one(label(d), w.y, w.m)), want, `한 칸 ${today}`);
+      readBack(written, today, want[want.length - 1], want);
     }
   });
   const augRows = aug2026.map(d => ({ raw: label(d), filled: true }));
   const days2027 = aug2027.map(date => ({ date, quota: 1 }));
-  await t('8월 9일(2026)이 있는 표에 2027년 8월 2일을 적고 — 지날 때까지 매달 같고, 다시 돌려도 옮기지 않는다', async () => {
+  await t('8월 9일(2026)이 있는 표에 2027년 8월 2일 — 6개월 안(2027-02)에 적고, 지날 때까지 매달 같고, 다시 돌려도 0', async () => {
     const sheet = makeSheet([...augRows, ...empties(2)]);
-    const first = await sheet.run(days2027, '2027-01-01');
-    assert.strictEqual(first.out.beyond, 0);
-    assert.strictEqual(first.out.moved, 2);
-    for (const a of monthsFrom(2027, 1, 2028, 7)) {
+    const first = await sheet.run(days2027, '2027-02-01');
+    assert.deepStrictEqual([first.out.beyond, first.out.moved], [0, 2]);
+    for (const a of monthsFrom(2027, 2, 2028, 7)) {
       assert.deepStrictEqual(parseDateColumn(first.col, { fallbackAnchor: a }), [...aug2026, ...aug2027], `읽는 달 ${a.y}-${a.m}`);
     }
-    for (const a of monthsFrom(2027, 1, 2027, 7)) {
+    for (const a of monthsFrom(2027, 2, 2027, 7)) {
       const { out } = await sheet.run(days2027, toIso(a.y, a.m, 1));
-      assert.deepStrictEqual([out.moved, out.cleared, out.shortage, out.beyond], [0, 0, 0, 0], `${a.y}-${a.m}`);
+      assert.deepStrictEqual([writes(out), out.shortage, out.beyond], [0, 0, 0], `${a.y}-${a.m}`);
     }
   });
-  /* 남은 한계 — 같은 달이 다른 해에 속한 열의 「하루뿐인 먼 날」(추론 해와 다른 7~11개월 뒤). */
   const oneFarDay = [{ date: '2027-08-03', quota: 1 }];
   const far = label('2027-08-03');
-  await t('알려진 한계 — 하루뿐인 먼 날은 적히지만 지난해로 읽힌다 · 남는 빈 줄이 없으면 다시 옮기지 않는다', async () => {
-    const sheet = makeSheet([...augRows, ...empties(2)]);
-    const quota2 = [{ date: '2027-08-03', quota: 2 }];
-    const first = await sheet.run(quota2, '2027-01-01');
-    assert.strictEqual(first.out.beyond, 0, '한 칸 판정은 통과해 적힌다');
-    assert.deepStrictEqual(first.col.slice(-2), [far, far]);
-    assert.deepStrictEqual(parseDateColumn(first.col, at(2027, 1)).slice(-2), ['2026-08-03', '2026-08-03']);
-    for (let k = 0; k < 3; k++) {
-      const { out, col } = await sheet.run(quota2, '2027-01-01');
-      assert.deepStrictEqual([out.moved, out.cleared], [0, 0]);
-      assert.deepStrictEqual(col.slice(-2), [far, far]);
-    }
-  });
-  await t('알려진 한계 — 남는 빈 줄이 있으면 실행할 때마다 두 줄 사이를 오가고, 6개월 안으로 들어오면 멈춘다', async () => {
+  await t('지난해 줄 옆의 하루뿐인 먼 날(7개월 뒤)은 적지 않는다 — 세 번 돌려도 쓰기 0', async () => {
     const sheet = makeSheet([...augRows, ...empties(2)]);
     const seen = [];
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < 3; k++) {
       const { out, col } = await sheet.run(oneFarDay, '2027-01-01');
-      seen.push({ tail: col.slice(-2), moved: out.moved, cleared: out.cleared });
+      seen.push({ tail: col.slice(-2), writes: writes(out), beyond: out.beyond });
+    }
+    assert.deepStrictEqual(seen, Array(3).fill({ tail: ['', ''], writes: 0, beyond: 1 }));
+  });
+  await t('그 먼 날 표기가 이미 빈 줄에 있으면 첫 실행에 비우고, 둘째부터 쓰기 0', async () => {
+    const sheet = makeSheet([...augRows, { raw: far, filled: false }, ...empties(1)]);
+    const seen = [];
+    for (let k = 0; k < 3; k++) {
+      const { out, col } = await sheet.run(oneFarDay, '2027-01-01');
+      seen.push({ tail: col.slice(-2), writes: writes(out) });
     }
     assert.deepStrictEqual(seen, [
-      { tail: [far, ''], moved: 1, cleared: 0 },
-      { tail: ['', far], moved: 1, cleared: 1 },
-      { tail: [far, ''], moved: 1, cleared: 1 },
-      { tail: ['', far], moved: 1, cleared: 1 },
+      { tail: ['', ''], writes: 1 }, { tail: ['', ''], writes: 0 }, { tail: ['', ''], writes: 0 },
     ]);
-    const settled = await sheet.run(oneFarDay, '2027-02-01');
-    assert.deepStrictEqual([settled.out.moved, settled.out.cleared], [0, 0], '2027-02 부터는 요일의 해 = 추론 해');
-    assert.deepStrictEqual(settled.col.slice(-2), ['', far]);
   });
-  await t('알려진 한계 — 연도가 적힌 칸에서 12개월 넘게 뒤인 날은 그 칸 기준으로 읽힌다', async () => {
-    const { col } = await relay([{ raw: '26.7.28(화)', filled: true }, ...empties(1)], [{ date: '2027-08-03', quota: 1 }], '2027-01-01');
-    assert.strictEqual(col[1], label('2027-08-03'));
-    assert.strictEqual(parseDateColumn(col, at(2027, 1))[1], '2026-08-03');
+  await t('12개월 앞까지 날짜를 달고 만든 표 — 첫 실행은 6개월 추론 밖의 빈 줄을 비우고(종전과 같음), 둘째부터 쓰기 0', async () => {
+    for (const w of monthsFrom(2026, 9, 2027, 12)) {
+      const today = toIso(w.y, w.m, 1);
+      const dates = monthsFrom(w.y, w.m, w.y + 1, w.m).flatMap(c => [toIso(c.y, c.m, 15), toIso(c.y, c.m, 16)]);
+      const sheet = makeSheet(dates.map(d => ({ raw: label(d), filled: false })));
+      /* 11개월 뒤까지의 표기는 새 규칙이 적힌 대로 읽는다(그래도 적는 대상은 아니다). */
+      assert.deepStrictEqual(parseDateColumn(sheet.col(), { fallbackAnchor: w }).slice(0, 24), dates.slice(0, 24), today);
+      const days = dates.map(date => ({ date, quota: 1 }));
+      const first = await sheet.run(days, today);
+      const want = dates.map(d => (writable(d, today) ? label(d) : ''));
+      assert.deepStrictEqual(first.col, want, today);
+      assert.deepStrictEqual([first.out.moved, first.out.cleared], [0, want.filter(x => !x).length], today);
+      for (let k = 0; k < 2; k++) {
+        const { out, col } = await sheet.run(days, today);
+        assert.strictEqual(writes(out), 0, today);
+        assert.deepStrictEqual(col, want, today);
+      }
+    }
+  });
+  await t('알려진 한계(종전과 같음) — 연도가 적힌 칸이 있는 열은 그 칸 기준이라, 적은 날이 다른 해로 읽힐 수 있다', async () => {
+    const { out, col } = await relay([{ raw: '26.7.28(화)', filled: true }, ...empties(1)], [{ date: '2027-07-20', quota: 1 }], '2027-01-01');
+    assert.strictEqual(out.beyond, 0);
+    assert.strictEqual(col[1], label('2027-07-20'));
+    assert.strictEqual(parseDateColumn(col, at(2027, 1))[1], '2026-07-20');
+  });
+
+  console.log('[8] 빈 줄을 손대는지·꺼내는 순서는 종전 읽기 — 기대값은 이 결정 전 코드가 낸 결과를 그대로 적어 둔 것');
+  /* 실행마다 [적힌 열, [옮김, 비움, 부족, beyond, 그대로 둠]] */
+  async function runs(raws, days, today, times) {
+    const sheet = makeSheet(raws.map(raw => ({ raw, filled: false })));
+    const out = [];
+    for (let k = 0; k < times; k++) {
+      const { out: o, col } = await sheet.run(days, today);
+      out.push([col, [o.moved, o.cleared, o.shortage, o.beyond, o.kept]]);
+    }
+    return out;
+  }
+  const quota1 = dates => dates.map(date => ({ date, quota: 1 }));
+  const yearTable = first => [first, '9 / 30 (목)', '10 / 15 (금)', '1 / 10 (월)', '2 / 28 (월)', '2 / 29 (화)', '3 / 1 (수)'];
+  const yearDates = first => [first, '2027-09-30', '2027-10-15', '2028-01-10', '2028-02-28', '2028-02-29', '2028-03-01'];
+  await t('2028-02-29 빈 줄이 있는 12개월 표를 2027-03 에 — 그 줄은 손대지 않는다', async () => {
+    const col = ['3 / 15 (월)', '9 / 30 (목)', '', '', '', '2 / 29 (화)', ''];
+    assert.deepStrictEqual(await runs(yearTable('3 / 15 (월)'), quota1(yearDates('2027-03-15')), '2027-03-01', 2),
+      [[col, [0, 4, 0, 5, 1]], [col, [0, 0, 0, 5, 1]]]);
+  });
+  await t('같은 표를 2027-08 에 — 그 줄은 손대지 않는다', async () => {
+    const col = ['8 / 15 (일)', '9 / 30 (목)', '10 / 15 (금)', '1 / 10 (월)', '', '2 / 29 (화)', ''];
+    assert.deepStrictEqual(await runs(yearTable('8 / 15 (일)'), quota1(yearDates('2027-08-15')), '2027-08-02', 2),
+      [[col, [0, 2, 0, 3, 1]], [col, [0, 0, 0, 3, 1]]]);
+  });
+  const product = (date, optKey) => ({ date, quota: 1, optKey });
+  await t('상품별 일정인데 표의 줄에 그 상품이 없음 — 먼 날 줄(지난 줄로 셈)을 먼저 꺼낸다', async () => {
+    const days = [product('2027-03-23', '가상품'), product('2027-04-17', '가상품')];
+    const swapped = ['3 / 23 (화)', '4 / 17 (토)'];
+    assert.deepStrictEqual(await runs(['4 / 17 (토)', '11 / 25 (목)'], days, '2027-02-15', 3),
+      [[['4 / 17 (토)', '3 / 23 (화)'], [1, 0, 0, 0, 0]], [swapped, [2, 0, 0, 0, 0]], [swapped, [0, 0, 0, 0, 0]]]);
+  });
+  await t('상품별 일정 — 둘째 실행은 쓰기 0', async () => {
+    const days = [product('2026-10-31', '나상품'), product('2026-11-07', '가상품')];
+    const col = ['10 / 31 (토)', '11 / 7 (토)'];
+    assert.deepStrictEqual(await runs(['4 / 15 (목)', '10 / 6 (수)'], days, '2026-10-31', 3),
+      [[col, [2, 0, 0, 0, 0]], [col, [0, 0, 0, 0, 0]], [col, [0, 0, 0, 0, 0]]]);
+  });
+  await t('의도한 새 동작 — 지난해의 오래된 빈 줄 3 / 10 (화)는 비우고 올해 3 / 10 (수)를 적는다(종전: 그대로 둠)', async () => {
+    const col = ['', '3 / 10 (수)'];
+    assert.deepStrictEqual(await runs(['3 / 10 (화)', ''], quota1(['2027-03-10']), '2027-01-05', 2),
+      [[col, [1, 1, 0, 0, 0]], [col, [0, 0, 0, 0, 0]]]);
+  });
+  await t('알려진 한계 — 작년에 채운 하루뿐인 날과 같은 월·일이 계획에 있으면 돌 때마다 적었다 비운다', async () => {
+    const sheet = makeSheet([{ raw: '3 / 10 (화)', filled: true }, { raw: '', filled: false }]);
+    const seen = [];
+    for (let k = 0; k < 4; k++) {
+      const { out, col } = await sheet.run(quota1(['2027-03-10']), '2027-01-05');
+      seen.push([col[1], out.moved, out.cleared]);
+    }
+    assert.deepStrictEqual(seen, [['3 / 10 (수)', 1, 0], ['', 0, 1], ['3 / 10 (수)', 1, 0], ['', 0, 1]]);
   });
 
   console.log(`\n${n - failed}/${n} 통과`);

@@ -115,17 +115,11 @@ async function run(rows, days, today = '2026-09-26') {
   }
 
   {
-    // ★★ 연도 없는 표기의 한계 — 오늘 달에서 12개월 이상 뒤(9월 기준 이듬해 9월)는 적지 않는다(적으면 지난해로 읽힌다)
-    const rows = [E('a', 1, ''), E('b', 2, '')];
-    const { r, map } = await run(rows, [{ date: '2026-09-28', quota: 1 }, { date: '2027-09-08', quota: 1 }]);
-    ok('★★ 먼 날(2027-09-08)은 적지 않고 beyond 로 알린다', ![...map.values()].includes('9 / 8 (수)') && r.beyond === 1, JSON.stringify(r));
-    ok('가까운 날은 그대로 맞춘다', map.get('a') === '9 / 28 (월)');
-  }
-  {
-    // 결정 563 — 요일로 해가 정해지므로 6개월을 넘는 11개월 안의 날은 적는다(종전: beyond)
+    // ★★ 연도 없는 표기의 한계 — 오늘 달 ±6개월 밖(9월 기준 이듬해 3월)은 적지 않는다(적으면 지난 날로 읽힌다)
     const rows = [E('a', 1, ''), E('b', 2, '')];
     const { r, map } = await run(rows, [{ date: '2026-09-28', quota: 1 }, { date: '2027-03-10', quota: 1 }]);
-    ok('★★ 7개월쯤 뒤(2027-03-10)는 요일까지 적는다', map.get('b') === '3 / 10 (수)' && r.beyond === 0, JSON.stringify(r));
+    ok('★★ 먼 날(2027-03-10)은 적지 않고 beyond 로 알린다', ![...map.values()].includes('3 / 10 (수)') && r.beyond === 1, JSON.stringify(r));
+    ok('가까운 날은 그대로 맞춘다', map.get('a') === '9 / 28 (월)');
   }
   {
     // ★ 날짜 칸에 사람이 적은 글자("보류")가 있는 빈 줄은 덮지도 비우지도 않는다(결정 018)

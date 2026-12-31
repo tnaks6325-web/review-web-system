@@ -72,12 +72,13 @@ async function relayWorktableToProjection({ client, sheetId, tabName, days = [],
     const date = String((x && x.date) || '');
     const q = Math.max(0, Number(x && x.quota) || 0);
     if (!(/^\d{4}-\d{2}-\d{2}$/.test(date) && date >= today && q > 0)) continue;
-    /* ★★ 작업표 표기(`M / D (요일)`)에는 연도가 없다 — 읽을 때 요일로 해를 정한다(koreanDate.parseDateColumn · 결정 563).
-       오늘 달부터 11개월 뒤 달까지는 적은 대로 읽히고, 그 뒤 날(12개월 뒤)은 지난 해로 읽혀 매번 다시 섞이며
-       구매 때도 지난 줄로 먼저 쓰인다. → 적은 표기를 다시 읽어 같은 날이 나오는 날만 맞춘다(그 뒤 날은 가까워지면 맞춘다).
-       ⚠ 이 검사는 표기 **한 칸**만 본다. 열 전체로는 다르게 읽히는 경우가 남는다: 6개월 넘게 앞선 날이 그 해 그 달의
-         유일한 날이고 같은 달에 지난 해 줄이 있으면 지난 해로 읽힌다(6개월 안으로 들어오면 바로잡힘 · 결정 563 한계). */
-    if (parseDateColumn([_kstDateLabel(date)], parseOpts)[0] !== date) { beyond += q; continue; }
+    /* ★★ 적는 날은 6개월 추론(koreanDate.inferYear)만으로 그 해가 나오는 날까지다 — **요일을 뗀** 표기를 다시 읽어
+       같은 날이 나오는 날만 맞춘다(그 뒤 날은 beyond 로 세고 가까워지면 맞춘다). 작업표 줄을 읽는 것(아래 parsed)은
+       요일을 먼저 보는 규칙이다(결정 563).
+       ★★ 요일을 붙인 채 확인하지 말 것: 11개월 뒤까지 통과하는데, 열 전체로는 「그 해의 그 달 날이 하나뿐인 칸」이
+         지난해로 읽혀 돌 때마다 빈 줄 두 개 사이를 오간다. 여기서 통과한 날은 요일의 해 = 6개월 추론 해라,
+         연도가 적힌 칸이 없는 열에서는 한 칸 읽기와 열 읽기가 갈리지 않는다. */
+    if (parseDateColumn([_kstDateLabel(date).replace(/\([^)]*\)/, '')], parseOpts)[0] !== date) { beyond += q; continue; }
     want.set(date, q);
     if (x && x.optKey) wantKey.set(date, String(x.optKey));
   }
@@ -93,7 +94,12 @@ async function relayWorktableToProjection({ client, sheetId, tabName, days = [],
   const dateIdx = findDateColumnIndex(headers);
   if (dateIdx < 0) return { ok: false, reason: 'no_date_column' };
   const dateHeader = headers[dateIdx];
-  const parsed = parseDateColumn(rows.map(r => String((r.row_json || {})[dateHeader] || '')), parseOpts);
+  const rawDates = rows.map(r => String((r.row_json || {})[dateHeader] || ''));
+  const parsed = parseDateColumn(rawDates, parseOpts);
+  /* ★★ plain = 요일을 뗀 종전 읽기(6개월 추론). **빈 줄을 손대도 되는지·꺼내는 순서**에만 쓴다(인원 세기·그대로 두기는 parsed).
+     일부러 남긴 것이다 — parsed 로 바꾸면 ① `2 / 29` 처럼 종전에 날짜가 아니라 그대로 두던 빈 줄을 비우고
+     ② 먼 날 줄이 「지난 줄」에서 「앞날 줄」로 바뀌어, 상품별 일정에서 다른 줄을 꺼내고 다시 돌릴 때 또 옮긴다. */
+  const plain = parseDateColumn(rawDates.map(v => v.replace(/\([^)]*\)/g, ' ')), parseOpts);
   // ★ 빈 줄 판정은 단일 출처(utils/rowNumbering.isFilledRow — 게이지·번호 정리와 같은 네 칸)
   const { isFilledRow } = require('../utils/rowNumbering');
   /* ★★ 결정 228 — 순차진행 일정표(날마다 optKey)면 **그날 상품의 빈 줄**을 그날로 옮긴다. 줄의 상품 = 배정 표식 → 상품 칸.
@@ -136,12 +142,12 @@ async function relayWorktableToProjection({ client, sheetId, tabName, days = [],
     };
   }
   const slots = rows.map((r, i) => ({
-    id: r.id, seq: Number(r.seq) || 0, date: parsed[i] || '', rawDate: String((r.row_json || {})[dateHeader] || ''),
+    id: r.id, seq: Number(r.seq) || 0, date: parsed[i] || '', plain: plain[i] || '', rawDate: rawDates[i],
     empty: !isFilledRow(r), key: seqMode ? rowKey(r) : '',
   }));
   /* ★ 날짜 칸에 날짜가 아닌 글자(예: "보류")를 사람이 적어 둔 빈 줄은 건드리지 않는다 — 날짜 없음으로 보면
      가장 먼저 덮이거나 지워진다(빈 칸만 채운다 — 결정 018). */
-  for (const s of slots) if (s.empty && !s.date && s.rawDate.trim()) s.memo = true;
+  for (const s of slots) if (s.empty && !s.plain && s.rawDate.trim()) s.memo = true;
   const fixed = new Map();
   for (const s of slots) if (!s.empty && s.date) fixed.set(s.date, (fixed.get(s.date) || 0) + 1);
   const need = new Map();
@@ -159,7 +165,7 @@ async function relayWorktableToProjection({ client, sheetId, tabName, days = [],
     else pool.push(s);
   }
   // 옮길 줄 순서: 날짜 없음 → 지난 날 → 앞날(번호 순) — 가까운 앞날 줄을 흔들지 않는다
-  const tier = s => (!s.date ? 0 : s.date < today ? 1 : 2);
+  const tier = s => (!s.plain ? 0 : s.plain < today ? 1 : 2);
   pool.sort((a, b) => (tier(a) - tier(b)) || (a.seq - b.seq));
   const changed = [];
   let shortage = 0;
