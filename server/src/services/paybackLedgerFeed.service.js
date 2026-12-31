@@ -247,16 +247,18 @@ function _headsDiffer({ r, plan, kind, noProduct }) {
     && list.every(p => !p || isEmptyQtyTiers(p.qty_tiers)) && !rawHasDualChannels(list);
 }
 
-/** 연결 공고 옵션으로 만든 계획 제품비(순수 · rows = 그 오더의 공고×옵션 줄). 하나라도 못 믿으면 null = 오더 합계 그대로. */
+/** 연결 공고 옵션으로 만든 계획 제품비(순수 · rows = 그 오더의 공고×옵션 줄) → { product } · 못 믿으면 { reason }(= 오더 합계 그대로). */
 function _campaignPlan(rows, recruitCount) {
   const camp = rows[0];
-  if (!camp || rows.some(x => x.campaign_id !== camp.campaign_id)) return null;   // 연결 공고가 정확히 하나
-  if (_int0(camp.recruit_total) !== recruitCount || camp.has_tiers) return null;
-  if (rows.some(x => x.status === 'closed' && _int0(x.opt_total) > 0)) return null;
-  // 여기부터 마감 옵션은 모두 0명 — 합에 영향이 없다. 옵션 없는 공고는 빈 줄 하나라 합 0
-  if (rows.reduce((n, x) => n + _int0(x.opt_total), 0) !== recruitCount) return null;
-  if (rows.some(x => _int0(x.opt_total) > 0 && !_int0(x.opt_pay))) return null;
-  return rows.reduce((sum, x) => sum + _int0(x.opt_pay) * _int0(x.opt_total), 0);
+  if (!camp) return { reason: '공고 없음' };
+  if (rows.some(x => x.campaign_id !== camp.campaign_id)) return { reason: '공고 둘 이상' };
+  if (_int0(camp.recruit_total) !== recruitCount) return { reason: '공고 총 모집 다름' };
+  if (camp.has_tiers) return { reason: '구매수량 단계' };
+  if (rows.some(x => x.status === 'closed' && _int0(x.opt_total) > 0)) return { reason: '인원 있는 마감 옵션' };
+  // 여기부터 마감 옵션은 모두 0명 — 합에 영향이 없다. 옵션 없는 공고(빈 줄 하나라 합 0)·차수를 더한 공고도 여기서 걸린다
+  if (rows.reduce((n, x) => n + _int0(x.opt_total), 0) !== recruitCount) return { reason: '옵션 합 다름' };
+  if (rows.some(x => _int0(x.opt_total) > 0 && !_int0(x.opt_pay))) return { reason: '금액 없는 옵션' };
+  return { product: rows.reduce((sum, x) => sum + _int0(x.opt_pay) * _int0(x.opt_total), 0) };
 }
 
 /** 후보의 plan 을 바꾼다. 조회는 후보가 있을 때 1번. ★ 실패는 던진다 — 삼키면 한 번의 실패가 옛 계획을 되돌려 넣는다. */
@@ -274,10 +276,13 @@ async function correctPlans(db, plans) {
        LEFT JOIN campaign_options o ON o.campaign_id = c.id AND COALESCE(o.status, 'active') <> 'deleted'
       WHERE w.id = ANY($1::text[])`,
     [targets.map(p => p.r.work_order_id)]);
+  const left = [];   // 못 고친 후보 — 부를 때마다 한 줄(오더 id·사유만 · 제목은 싣지 않는다)
   for (const p of targets) {
-    const product = _campaignPlan(rows.filter(x => x.work_order_id === p.r.work_order_id), p.plan.recruit_count);
-    if (product != null) p.plan = planWork({ payAmount: product, recruitCount: p.plan.recruit_count, feeUnit: p.plan.review_fee_unit });
+    const { product, reason } = _campaignPlan(rows.filter(x => x.work_order_id === p.r.work_order_id), p.plan.recruit_count);
+    if (reason) left.push(`${p.r.work_order_id}=${reason}`);
+    else p.plan = planWork({ payAmount: product, recruitCount: p.plan.recruit_count, feeUnit: p.plan.review_fee_unit });
   }
+  if (left.length) logger.warn(`[payback-ledger] 계획 제품비를 못 고친 오더(합계 그대로): ${left.join(', ')}`);
 }
 
 async function works(db = pool, { from = WORKS_FROM, onFactsFailed } = {}) {

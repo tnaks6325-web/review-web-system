@@ -749,7 +749,7 @@ function adapter(db) {
     if (link !== 'wo') await db.query(`UPDATE work_orders SET linked_campaign_id = $2 WHERE id = $1`, [w.id, campId]);
     for (let i = 0; i < opts.length; i++) {
       await db.query(`INSERT INTO campaign_options (campaign_id, opt_key, pay_amount, recruit_total, status) VALUES ($1,$2,$3,$4,$5)`,
-        [campId, 'O' + i, opts[i].pay, opts[i].total, opts[i].status || 'active']);
+        [campId, 'O' + i, opts[i].pay, opts[i].total, opts[i].status === undefined ? 'active' : opts[i].status]);
     }
     if (tiers) await db.query(`INSERT INTO campaign_qty_tiers (campaign_id, qty, people, pay_amount) VALUES ($1,2,1,10000)`, [campId]);
   }
@@ -767,6 +767,15 @@ function adapter(db) {
     return { all, extra };
   };
   const noCandidate = await countQueries();
+  /* works() 한 번에 남는 「못 고친 오더」 경고 줄 */
+  const planLines = async () => {
+    const { logger } = require('../src/utils/logger');
+    const orig = logger.warn, lines = [];
+    logger.warn = m => { lines.push(String(m)); };
+    try { await feed.works(pg); } finally { logger.warn = orig; }
+    return lines.filter(m => /계획 제품비를 못 고친/.test(m));
+  };
+  await ta('§14 어긋난 오더가 없으면 경고 없음', async () => { assert.deepStrictEqual(await planLines(), []); });
 
   /* 후보가 아닌 것 — 추가 조회 자체가 없어야 한다(조건 하나씩) */
   const skip = async (id, o, expected = 120000) => {
@@ -834,6 +843,17 @@ function adapter(db) {
     const p = byId(await feed.works(pg), 'p_full');
     assert.deepStrictEqual([p.planned_product, p.filled_count, p.filled_product, p.open_amount], [40000, 3, null, 13333 + 1000]);
   });
+  await ta('§14 한 공고를 두 오더가 가리키면 두 오더 모두 그 공고 금액(현재 동작)', async () => {
+    await mkPlan('p_share_a', { camps: [{ link: 'camp' }] });
+    await mkPlan('p_share_b', { camps: [] });
+    await db.query(`UPDATE work_orders SET linked_campaign_id = 'pc_p_share_a_0' WHERE id = 'p_share_b'`);
+    assert.deepStrictEqual([await planned('p_share_a'), await planned('p_share_b')], [40000, 40000]);
+  });
+  await ta('§14 상태 칸이 빈(NULL) 옵션은 마감 아닌 옵션으로 센다(현재 동작)', async () => {
+    await mkPlan('p_nullstatus', { camps: [{ opts: OPTS().map(o => ({ ...o, status: null })) }] });
+    assert.strictEqual(await planned('p_nullstatus'), 40000);
+  });
+  await ta('§14 어긋난 오더를 모두 고쳤으면 경고 없음', async () => { assert.deepStrictEqual(await planLines(), []); });
 
   /* 후보지만 공고를 믿을 수 없는 것 — 조건 하나씩 */
   const keep = [
@@ -847,6 +867,7 @@ function adapter(db) {
     ['옵션 인원 합이 오더 모집과 다름', 'p_sum', { camps: [{ opts: [{ total: 2, pay: 10000 }] }] }],
     ['인원이 있는 옵션의 금액이 0', 'p_nopay', { camps: [{ opts: [{ total: 2, pay: 10000 }, { total: 1, pay: 0 }] }] }],
     ['옵션 없는 공고', 'p_noopt', { camps: [{ opts: [] }] }],
+    ['차수를 더한 모양(옵션 합 100 · 공고·오더 200)', 'p_rounds', { count: 200, json: products(list([100])), camps: [{ total: 200, opts: [{ total: 100, pay: 10000 }] }] }],
   ];
   for (const [label, id, o] of keep) {
     await ta(`§14 ${label} = pay_amount 그대로`, async () => {
@@ -856,6 +877,19 @@ function adapter(db) {
   }
   await ta('§14 어긋난 오더가 여럿이어도 추가 조회는 정확히 1번', async () => {
     assert.deepStrictEqual(await countQueries(), { all: noCandidate.all + 1, extra: 1 });
+  });
+  await ta('§14 못 고친 오더는 works() 한 번에 경고 한 줄 — 오더 id 와 사유만(고친 오더는 없음)', async () => {
+    const lines = await planLines();
+    assert.strictEqual(lines.length, 1, lines.join('\n'));
+    const [head, body] = lines[0].split(': ');
+    assert.strictEqual(head, '[payback-ledger] 계획 제품비를 못 고친 오더(합계 그대로)');
+    const pairs = body.split(', ').map(x => x.split('='));
+    assert.strictEqual(new Set(pairs.map(p => p[0])).size, pairs.length, '오더마다 한 번');
+    assert.deepStrictEqual(Object.fromEntries(pairs), {
+      p_ctotal: '공고 총 모집 다름', p_two: '공고 둘 이상', p_two_bare: '공고 둘 이상', p_nocamp: '공고 없음', p_ctier: '구매수량 단계',
+      p_closedopt: '인원 있는 마감 옵션', p_closedopt_in: '인원 있는 마감 옵션', p_sum: '옵션 합 다름', p_noopt: '옵션 합 다름',
+      p_rounds: '옵션 합 다름', p_nopay: '금액 없는 옵션',
+    });
   });
   await ta('§14 공고 옵션 조회 실패 — works() 가 거절(옛 계획을 조용히 되돌려 넣지 않는다) · 라우트는 works 키를 뺀다', async () => {
     const orig = pg.query;
