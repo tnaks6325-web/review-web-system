@@ -7996,16 +7996,17 @@ const _RFPV_W = 390;          // 리뷰어 휴대폰 폭
 const _RFPV_WAIT_MS = 2500;   // 이만큼 기다려도 틀이 안 서면 옛 미리보기
 const _RFPV_LIB_CSS = ["campCardsCss", "cwd-style", "cwd-style-v18"];   // 카드·작업내용 렌더러가 머리에 넣는 모양(리뷰어 화면에서도 머리 맨 끝에 붙는다)
 /* 작은 창 안에서만 쓰는 것 — 리뷰어 화면에 없는 것은 「구역 이름」과 「구매양식 자리」뿐이다.
-   구역 이름은 직원이 읽는 글이라 줄여도 11px 로 보이게 한다(--rfpv-k = 줄인 비율). */
+   구역 이름은 직원이 읽는 글이라 줄여도 11px 로 보이게 한다(--rfpv-k = 줄인 비율).
+   ★ 색을 글자로 적지 않는다 — 리뷰어 틀의 변수(--rv-faint · --rv-line)만 읽는다(틀 모양 파일이 머리에 있을 때만 세운다). */
 const _RFPV_CSS = "html,body{min-height:0!important;height:auto!important;overflow:hidden!important}"
   + ".wrap{max-width:none!important;min-height:0!important;padding-bottom:14px!important}"
   + "#vJoined{min-height:0!important}#vJoined .holdbar{position:static!important}"
-  + ".rfpv-note{margin:16px 16px 7px;font-size:calc(11px / var(--rfpv-k,1));font-weight:600;line-height:1.4;color:var(--rv-faint,#6a6156)}"
+  + ".rfpv-note{margin:16px 16px 7px;font-size:calc(11px / var(--rfpv-k,1));font-weight:600;line-height:1.4;color:var(--rv-faint)}"
   + ".rfpv-note:first-child{margin-top:12px}"
   + ".rfpv-home{padding:0 16px}"
   + ".rfpv-nc{pointer-events:none}"
   + ".rfpv-nc :is(.peditchip,.pmochip,.pt-pop-toggle){display:none!important}"   // 관리자 로그인에만 붙는 단추(수정·수동제출·인기 켜기) — 리뷰어에게는 없다
-  + ".rfpv-slot{border:1px dashed rgba(31,27,22,.28);border-radius:10px;padding:16px 10px;text-align:center;font-size:calc(11px / var(--rfpv-k,1));line-height:1.4;color:var(--rv-faint,#6a6156)}";
+  + ".rfpv-slot{border:1px dashed var(--rv-line);border-radius:10px;padding:16px 10px;text-align:center;font-size:calc(11px / var(--rfpv-k,1));line-height:1.4;color:var(--rv-faint)}";
 const _RFPV_BODY = '<div class="wrap" id="rfpvRoot">'
   + '<div class="rfpv-note">홈 목록에서 보이는 모습</div>'
   + '<div class="rfpv-home rfpv-nc"><div class="rc-list rc-view-row"><div class="pcards-grid" id="rfpvRow"></div></div></div>'
