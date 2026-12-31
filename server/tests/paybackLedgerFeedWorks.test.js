@@ -37,7 +37,11 @@ function adapter(db) {
   // 진짜 마이그레이션(대량이체 · 조정 승인 · 통장 대조 · 작업오더 링크 · 작업 마감) + 이 시험이 읽는 칸만 가진 최소 표
   await db.exec(`CREATE TABLE recruit_campaigns (id TEXT PRIMARY KEY, title TEXT, linked_sheet_id TEXT, linked_tab_name TEXT, review_fee INTEGER,
     delivery_review_fee_mix JSONB, transfer_bank TEXT, transfer_memo TEXT, start_date DATE, work_kind TEXT, created_at TIMESTAMPTZ DEFAULT NOW(),
-    status TEXT DEFAULT 'draft', archived_at TIMESTAMPTZ)`);
+    status TEXT DEFAULT 'draft', archived_at TIMESTAMPTZ, recruit_total INTEGER DEFAULT 0, source_work_order_id TEXT DEFAULT '')`);
+  // 결정 559 — 계획 제품비를 다시 계산할 때 읽는 공고 옵션 · 구매수량 단계
+  await db.exec(`CREATE TABLE campaign_options (id SERIAL PRIMARY KEY, campaign_id TEXT, opt_key TEXT, pay_amount INTEGER DEFAULT 0,
+      recruit_total INTEGER DEFAULT 0, status TEXT DEFAULT 'active');
+    CREATE TABLE campaign_qty_tiers (id SERIAL PRIMARY KEY, campaign_id TEXT, qty INTEGER, people INTEGER, pay_amount INTEGER)`);
   for (const f of ['086_payment_batches.sql', '100_payment_result_apply.sql', '150_payment_amount_mismatch_reconciliations.sql', '203_payment_bank_reconcile.sql', '234_payment_direct_lines.sql']) {
     const file = fs.readdirSync(path.join(ROOT, 'migrations')).find(x => x.startsWith(f.split('_')[0] + '_'));
     await db.exec(R('migrations/' + file).replace(/CREATE EXTENSION[^;]*;/gi, ''));
@@ -45,7 +49,7 @@ function adapter(db) {
   await db.exec(`
     CREATE TABLE work_orders (id TEXT PRIMARY KEY, title TEXT, start_date DATE, recruit_count INTEGER DEFAULT 0, pay_amount INTEGER DEFAULT 0,
       review_fee INTEGER DEFAULT 0, goods_cost_type TEXT DEFAULT '', sales_id TEXT, contract_number TEXT, deleted_at TIMESTAMPTZ,
-      linked_tab_sheet_id TEXT DEFAULT '', linked_tab_name TEXT DEFAULT '', product_options_json JSONB, work_manager TEXT,
+      linked_tab_sheet_id TEXT DEFAULT '', linked_tab_name TEXT DEFAULT '', linked_campaign_id TEXT DEFAULT '', product_options_json TEXT DEFAULT '', work_manager TEXT,
       created_at TIMESTAMPTZ DEFAULT NOW(), source_review_order_id TEXT, intranet_advertiser_id TEXT, intranet_advertiser_name TEXT);
     CREATE TABLE trackb_settlement_links (sheet_id TEXT, tab_name TEXT, sales_id TEXT, contract_number TEXT, deleted_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW());
     CREATE TABLE trackb_work_order_links (id BIGSERIAL PRIMARY KEY, sheet_id TEXT, tab_name TEXT, work_order_id TEXT, deleted_at TIMESTAMPTZ);
@@ -726,6 +730,163 @@ function adapter(db) {
     assert(!/\bfilledSql\(/.test(src), '원본 칸만 보는 판을 다시 쓰지 않는다');
     assert(/\$\{anchorColsSql\('p'\)\}/.test(src), '앵커 칸도 단일 출처');
     assert(!/recipient_name/.test(src), '채워진 줄 조건을 피드에 베끼지 않는다');
+  });
+
+  /* ═══ §14 모집 인원과 상품 목록의 인원이 어긋난 오더 — 계획 제품비는 공고 옵션 합으로 (결정 559) ══ */
+  // 사고 모양: 공고 창이 모집 인원만 오더에 썼다 → recruit_count 는 새 값, product_options_json·pay_amount 는 옛 인원분.
+  // 기본 = 9명(A 6 · B 3)으로 접수해 120,000원이던 오더를 3명으로 줄임. 공고 옵션 = 2명×10,000 + 1명×20,000 = 40,000.
+  // ★ 이 절은 파일 맨 뒤여야 한다 — 앞 절에는 어긋난 오더가 없어 「대상 없음」의 조회 수를 여기서 잰다.
+  const list = (counts, extra = {}) => ({ name: '상품', product_mode: 'opt', base: { pay: 10000, count: 999 },
+    options: counts.map((count, i) => ({ label: 'O' + i, pay: 10000, count })), ...extra });
+  const products = (...items) => JSON.stringify(items);
+  const OPTS = () => [{ total: 2, pay: 10000 }, { total: 1, pay: 20000 }];
+  async function addPlanCamp(w, campId, o = {}) {
+    const { total = 3, opts = OPTS(), link = 'wo', archived = false, tiers = false, kind = null } = o;
+    await db.query(
+      `INSERT INTO recruit_campaigns (id, title, linked_sheet_id, linked_tab_name, transfer_bank, review_fee, work_kind, status, archived_at, recruit_total, source_work_order_id)
+       VALUES ($1,'c',$2,$3,'kbank',1000,$4,'active',$5,$6,$7)`,
+      [campId, w.sheet, w.tab, kind, archived ? '2026-12-20T00:00:00Z' : null, total, link === 'camp' ? '' : w.id]);
+    if (link !== 'wo') await db.query(`UPDATE work_orders SET linked_campaign_id = $2 WHERE id = $1`, [w.id, campId]);
+    for (let i = 0; i < opts.length; i++) {
+      await db.query(`INSERT INTO campaign_options (campaign_id, opt_key, pay_amount, recruit_total, status) VALUES ($1,$2,$3,$4,$5)`,
+        [campId, 'O' + i, opts[i].pay, opts[i].total, opts[i].status || 'active']);
+    }
+    if (tiers) await db.query(`INSERT INTO campaign_qty_tiers (campaign_id, qty, people, pay_amount) VALUES ($1,2,1,10000)`, [campId]);
+  }
+  async function mkPlan(id, o = {}) {
+    const { count = 3, pay = 120000, json = products(list([6, 3])), camps = [{}], deleted = false } = o;
+    const w = await mkWork({ id, count, pay, deleted });
+    await db.query(`UPDATE work_orders SET product_options_json = $2 WHERE id = $1`, [id, json]);
+    for (let i = 0; i < camps.length; i++) await addPlanCamp(w, `pc_${id}_${i}`, camps[i]);
+    return w;
+  }
+  const planned = async id => byId(await feed.works(pg), id).planned_product;
+  const countQueries = async () => {
+    let all = 0, extra = 0;
+    await feed.works({ ...pg, query: (sql, params) => { all++; if (/payback_plan_options/.test(String(sql))) extra++; return pg.query(sql, params); } });
+    return { all, extra };
+  };
+  const noCandidate = await countQueries();
+
+  /* 후보가 아닌 것 — 추가 조회 자체가 없어야 한다(조건 하나씩) */
+  const skip = async (id, o, expected = 120000) => {
+    await mkPlan(id, o);
+    assert.strictEqual(await planned(id), expected, id);
+    assert.deepStrictEqual(await countQueries(), noCandidate, id + ' — 추가 조회 없음');
+  };
+  await ta('§14 금액만 다른 오더(인원 일치) = pay_amount 그대로', async () => {
+    await skip('p_price', { count: 9, camps: [{ total: 9, opts: [{ total: 6, pay: 12000 }, { total: 3, pay: 12000 }] }] });
+  });
+  await ta('§14 목록 인원 = 상품마다 옵션 인원 합, 옵션이 없으면 base.count', async () => {
+    await skip('p_mixed', { json: products(list([2]), { name: '낱개', product_mode: 'none', base: { pay: 5000, count: 1 }, options: [] }) });
+  });
+  await ta('§14 오더에 구매수량 단계가 있으면 pay_amount 그대로', async () => {
+    await skip('p_otier', { json: products(list([6, 3], { qty_tiers: { mode: 'common', rows: [{ qty: 1, people: 9, amount: 10000 }] } })) });
+  });
+  await ta('§14 동시진행(channels) 상품이 있으면 pay_amount 그대로', async () => {
+    await skip('p_dual', { json: products({ name: '상품', product_mode: 'none', base: { pay: 20000, count: 9 }, options: [], channels: { naver: {}, coupang: {} } }) });
+  });
+  await ta('§14 예약리뷰 = pay_amount 그대로', async () => { await skip('p_booking', { camps: [{ kind: 'booking' }] }); });
+  await ta('§14 제품비를 안 보내는 작업(Q&A) = 0', async () => { await skip('p_qna', { camps: [{ kind: 'qna' }] }, 0); });
+  await ta('§14 삭제된 오더 = pay_amount 그대로', async () => { await skip('p_deleted', { deleted: true }); });
+  await ta('§14 목록 인원을 모르면(없음·빈 글·깨짐·배열 아님·빈 배열·합 0) pay_amount 그대로', async () => {
+    const bad = [null, '', '{깨짐', '{"a":1}', '[]', products(list([0, 0]))];
+    for (let i = 0; i < bad.length; i++) await skip('p_unknown' + i, { json: bad[i] });
+  });
+  await ta('§14 모집 0 = pay_amount 그대로(0원으로 바꾸지 않는다)', async () => {
+    await skip('p_zero', { count: 0, camps: [{ total: 0, opts: [{ total: 0, pay: 10000 }] }] });
+  });
+
+  /* 고치는 것 */
+  await ta('§14 모집을 줄인 진행 중 작업(보낸 돈 없음) — 계획 제품비·합계·남은 돈 어림이 공고 옵션 합으로 · 조회는 1번만 더', async () => {
+    const w = await mkPlan('p_live');
+    await addRow(w, 1); await addRow(w, 2);
+    const p = byId(await feed.works(pg), 'p_live');
+    assert.deepStrictEqual([p.recruit_count, p.planned_product, p.planned_fee, p.planned_total], [3, 40000, 3000, 43000]);
+    assert.deepStrictEqual([p.recruit_state, p.open_count, p.open_amount], ['open', 2, 2 * (13333 + 1000)]);
+    assert.deepStrictEqual(await countQueries(), { all: noCandidate.all + 1, extra: 1 });
+  });
+  await ta('§14 모집을 늘린 작업(3 → 6) — 늘어난 인원분으로', async () => {
+    await mkPlan('p_raised', { count: 6, pay: 40000, json: products(list([2, 1])), camps: [{ total: 6, opts: [{ total: 4, pay: 10000 }, { total: 2, pay: 20000 }] }] });
+    const p = byId(await feed.works(pg), 'p_raised');
+    assert.deepStrictEqual([p.planned_product, p.planned_total], [80000, 86000]);
+  });
+  await ta('§14 오더·공고를 잇는 길 셋(오더 쪽 · 공고 쪽 · 둘 다) — 한 번만 센다', async () => {
+    for (const link of ['camp', 'wo', 'both']) {
+      await mkPlan('p_link_' + link, { camps: [{ link }] });
+      assert.strictEqual(await planned('p_link_' + link), 40000, link);
+    }
+  });
+  await ta('§14 인원 0 인 마감 옵션·인원 0 인 금액 빈 옵션·지운(deleted) 옵션은 막지 않는다', async () => {
+    await mkPlan('p_zeroopts', { camps: [{ opts: [...OPTS(), { total: 0, pay: 0, status: 'closed' }, { total: 0, pay: 0 }, { total: 5, pay: 1, status: 'deleted' }] }] });
+    assert.strictEqual(await planned('p_zeroopts'), 40000);
+  });
+  await ta('§14 보관 + 덜 참 — 금액 모르는 줄은 고친 계획 평균으로', async () => {
+    const w = await mkPlan('p_short', { camps: [{ archived: true }] });
+    await addSeat(w, { cell: '10000' }); await addSeat(w, {});
+    const p = byId(await feed.works(pg), 'p_short');
+    assert.deepStrictEqual([p.planned_product, p.recruit_state, p.filled_count, p.filled_product], [40000, 'ended', 2, 10000 + 13333]);
+  });
+  await ta('§14 보관 + 다 참 + 아는 금액 없음 — filled_product 는 null, 계획 제품비는 고친 값', async () => {
+    const w = await mkPlan('p_full', { camps: [{ archived: true }] });
+    await addSeat(w, {}); await addSeat(w, {}); await addSeat(w, {});
+    await addRow(w, 1);
+    const p = byId(await feed.works(pg), 'p_full');
+    assert.deepStrictEqual([p.planned_product, p.filled_count, p.filled_product, p.open_amount], [40000, 3, null, 13333 + 1000]);
+  });
+
+  /* 후보지만 공고를 믿을 수 없는 것 — 조건 하나씩 */
+  const keep = [
+    ['공고 총 모집이 오더 모집과 다름', 'p_ctotal', { camps: [{ total: 4 }] }],
+    ['연결 공고가 둘(보관 1 · 진행 1)', 'p_two', { camps: [{}, { archived: true }] }],
+    ['연결 공고가 둘(하나는 옵션 없음 — 합쳐 세어도 인원이 맞는 모양)', 'p_two_bare', { camps: [{}, { archived: true, opts: [] }] }],
+    ['연결 공고 없음', 'p_nocamp', { camps: [] }],
+    ['공고에 구매수량 단계', 'p_ctier', { camps: [{ tiers: true }] }],
+    ['인원이 있는 마감 옵션', 'p_closedopt', { camps: [{ opts: [{ total: 2, pay: 10000, status: 'closed' }, { total: 3, pay: 10000 }] }] }],
+    ['인원이 있는 마감 옵션(마감분까지 합쳐야 모집 인원)', 'p_closedopt_in', { camps: [{ opts: [{ total: 1, pay: 10000, status: 'closed' }, { total: 2, pay: 10000 }] }] }],
+    ['옵션 인원 합이 오더 모집과 다름', 'p_sum', { camps: [{ opts: [{ total: 2, pay: 10000 }] }] }],
+    ['인원이 있는 옵션의 금액이 0', 'p_nopay', { camps: [{ opts: [{ total: 2, pay: 10000 }, { total: 1, pay: 0 }] }] }],
+    ['옵션 없는 공고', 'p_noopt', { camps: [{ opts: [] }] }],
+  ];
+  for (const [label, id, o] of keep) {
+    await ta(`§14 ${label} = pay_amount 그대로`, async () => {
+      await mkPlan(id, o);
+      assert.strictEqual(await planned(id), 120000);
+    });
+  }
+  await ta('§14 어긋난 오더가 여럿이어도 추가 조회는 정확히 1번', async () => {
+    assert.deepStrictEqual(await countQueries(), { all: noCandidate.all + 1, extra: 1 });
+  });
+  await ta('§14 공고 옵션 조회 실패 — works() 가 거절(옛 계획을 조용히 되돌려 넣지 않는다) · 라우트는 works 키를 뺀다', async () => {
+    const orig = pg.query;
+    pg.query = (sql, params) => (/payback_plan_options/.test(String(sql)) ? Promise.reject(new Error('plan boom')) : orig(sql, params));
+    process.env.ORDER_INTAKE_KEY = 'k-test';
+    try {
+      await assert.rejects(() => feed.works(pg), /plan boom/);
+      const router = require('../src/routes/order.routes');
+      const layer = router.stack.find(l => l.route && l.route.path === '/payback-ledger/summary');
+      const res = { body: null, status() { return this; }, json(b) { this.body = b; return this; } };
+      await layer.route.stack[layer.route.stack.length - 1].handle({ headers: { 'x-intake-key': 'k-test' }, query: {} }, res, e => { throw e; });
+      assert.strictEqual(res.body.ok, true);
+      assert(!('works' in res.body), 'works 키 없음');
+      assert('batches' in res.body);
+    } finally { pg.query = orig; delete process.env.ORDER_INTAKE_KEY; }
+  });
+  await ta('§14 진짜 마이그레이션 스키마에서도 고친 값이 나온다(칸 이름이 틀리면 works 가 통째로 빠지므로)', async () => {
+    const real = new PGlite();
+    const dir = path.join(ROOT, 'migrations');
+    const strip = sql => sql.replace(/CREATE EXTENSION[^;]*;/gi, '').replace(/CREATE INDEX[^;]*gin_trgm_ops[^;]*;/gi, '');
+    for (const f of fs.readdirSync(dir).filter(n => n.endsWith('.sql')).sort()) {
+      const sql = fs.readFileSync(path.join(dir, f), 'utf8');
+      try { await real.exec(sql); } catch (_) { try { await real.exec(strip(sql)); } catch (_) { /* 이 시험과 무관한 파일 */ } }
+    }
+    await real.query(`INSERT INTO work_orders (id, title, status, start_date, recruit_count, pay_amount, product_options_json, linked_tab_sheet_id, linked_tab_name)
+      VALUES ('wo_plan','작업','reviewing','2026-12-02',3,120000,$1,'SPLAN','TPLAN')`, [products(list([6, 3]))]);
+    await real.query(`INSERT INTO recruit_campaigns (id, title, linked_sheet_id, linked_tab_name, status, recruit_total, source_work_order_id)
+      VALUES ('rc_plan','c','SPLAN','TPLAN','closed',3,'wo_plan')`);
+    await real.query(`INSERT INTO campaign_options (campaign_id, opt_key, pay_amount, recruit_total) VALUES ('rc_plan','A',10000,2), ('rc_plan','B',20000,1)`);
+    assert.strictEqual(byId(await feed.works(adapter(real)), 'wo_plan').planned_product, 40000);
+    await real.close();
   });
 
   console.log(`\n  ${pass} passed, ${fail} failed\n`);
