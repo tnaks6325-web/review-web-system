@@ -198,10 +198,12 @@ async function batchItems(batchIds, db = pool) {
  *      ① 대량이체에 담겼지만 아직 결과가 없는 줄(payment_batch_items.status='pending' — 건수·금액 그대로)
  *      ② 리뷰를 제출했는데 입금도 대량이체도 아직인 줄(review_index.is_submitted · 입금 칸 비어 있음 · payment_records 없음 · 대량이체 pending/paid 없음 ·
  *         「리뷰 안 써서 종결」 아님) — 입금 대상 목록 조건의 **부분집합** 을 일부러 느슨하게 센다(모르면 남은 것으로 센다 → 상계가 늦어질 뿐 일찍 나가지 않는다).
- *         금액은 줄마다 계산하지 않고 (계획 제품비 ÷ 모집인원 + 리뷰비 단가) × 건수 로 어림한다.
+ *         금액은 줄마다 계산하지 않고 (줄당 제품비 + 리뷰비 단가) × 건수 로 어림한다. 줄당 제품비 = filled_product 를 알고 filled_count > 0 이면
+ *         round(filled_product ÷ filled_count), 아니면 계획 제품비 ÷ 모집인원(모집을 줄인 작업은 계획 합계가 옛 인원분일 수 있다 — 결정 554).
  *      제품비 업체(split) 작업은 입금 칸이 업체가 적은 제품비 기록이라 ② 에서 입금 칸 조건을 풀어 센다(입금관리와 같은 이유 — 결정 292).
  *    삭제된 작업오더는 계산하지 않는다(null). 계산이 실패하면 works 전체를 싣지 않는다(빈 목록으로 꾸미지 않는다).
- *  · recruit_state·filled_count·filled_product(결정 552)만 예외 — 실패해도 works 는 싣고 이 세 키만 null(아래 recruitFacts).
+ *  · recruit_state·filled_count·filled_product(결정 552)만 예외 — 실패해도 works 는 싣고 이 세 키만 null(아래 recruitFacts ·
+ *    open_amount 의 줄당 제품비는 계획 평균으로 돌아간다).
  */
 const WORKS_FROM = '2026-10-01';
 const KBANK_BANK = 'kbank';
@@ -358,7 +360,9 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
   }
 
   return plans.map(({ r, tabs, primary, tab, plan, bank, closed }) => {
-    const perRow = plan.recruit_count > 0 ? Math.round(plan.planned_product / plan.recruit_count) : 0;
+    const fact = facts.get(r.work_order_id) || { recruit_state: null, filled_count: null, filled_product: null };
+    const perRow = fact.filled_product != null && fact.filled_count > 0 ? Math.round(fact.filled_product / fact.filled_count)   // 결정 554
+      : plan.recruit_count > 0 ? Math.round(plan.planned_product / plan.recruit_count) : 0;
     let openCount = null, openAmount = null;
     if (!r.deleted) {
       openCount = 0; openAmount = 0;
@@ -392,16 +396,16 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
       deleted: r.deleted === true,
       sales_id: String(contractOf.sales_id || '').trim() || null,
       contract_number: String(contractOf.contract_number || '').trim(),
-      ...(facts.get(r.work_order_id) || { recruit_state: null, filled_count: null, filled_product: null }),
+      ...fact,
     };
   });
 }
 
-/** 채워진 줄 하나의 상품값 — 작업보드 표시값(명시적 0 은 0) → 연결 주문 금액 → 계획 평균. */
-function _filledRowPrice(shown, orderPrice, average) {
+/** 채워진 줄 하나의 아는 상품값 — 작업보드 표시값(명시적 0 은 0) → 연결 주문 금액. 모르면 null. */
+function _filledRowPrice(shown, orderPrice) {
   if (shown && shown.amount > 0) return shown.amount;
   if (shown && rowAmountIsExplicitZero(shown.rowJson)) return 0;
-  return extractAmountNumber({ '결제금액': orderPrice }) || average;
+  return extractAmountNumber({ '결제금액': orderPrice }) || null;
 }
 
 /* ══ 모집 상태·채워진 줄·상품값 (결정 552) ══
@@ -411,10 +415,13 @@ function _filledRowPrice(shown, orderPrice, average) {
  *  · filled_count: 살아 있는 줄 중 「채워진 줄」(rowNumbering.filledOverlaySql). 줄이 하나도 없으면 null.
  *    ★ 작업보드에서 빈 준비 줄에 손으로 적은 이름·수취인·연락처는 편집 원장(participant_edits)에만 남는다. 작업보드는 그 줄을
  *      사람으로 세므로 원본 칸만 보면 보낼 돈이 모자라고, 작업을 마감할 때까지 모자란 채다(리뷰어 지급 부족 쪽).
- *  · filled_product: **끝남(ended) · 마감 아님(closed=false) · 덜 참(filled_count < recruit_count)** 일 때만, 그 밖은 null.
- *    인트라넷이 이 조건에서만 이 값을 쓴다. 끝난 작업 전부의 줄(10,937줄)을 읽으면 피드가 약 2초 → 9~11초가 된다
- *    (운영 실측 2026-12-30 · 작업보드 표시값 조회만 6.8~7.3초 · 인트라넷은 [보냄] 때마다 20초 한도로 부른다) — **대상을 넓히지 말 것.**
+ *  · filled_product: **끝남(ended) · 마감 아님(closed=false) · filled_count 를 앎** 이고 ⓐ 덜 참(filled_count < recruit_count · 은행 무관)
+ *    또는 ⓑ 다 참·넘침이면서 케이뱅크(bank='kbank' — 인트라넷이 쓰는 것만)일 때, 그 밖은 null(결정 554).
+ *    끝난 작업 전부의 줄(10,937줄)을 읽으면 피드가 약 2초 → 9~11초가 된다(운영 실측 2026-12-30 · 작업보드 표시값 조회만 6.8~7.3초 ·
+ *    인트라넷은 [보냄] 때마다 20초 한도로 부른다) — **대상을 넓히지 말 것.**
  *    조건 안에서: 제품비를 안 보내는 작업 0 · 예약리뷰 null(줄마다 규칙이 다르다).
+ *    금액을 모르는 줄 = ⓐ 계획 평균 · ⓑ 같은 작업의 아는 금액(0 제외) 평균 — ⓑ 의 계획 합계는 옛 인원분일 수 있다.
+ *    ⓑ 에서 아는 금액(0 제외)이 하나도 없는데 모르는 줄이 있으면 null(0·계획 평균으로 채우지 않는다).
  * 작업 수와 상관없이 조회는 상태 1번 + 대상이 있을 때만 줄 1번 + 작업보드 표시값 1번. */
 
 /* 살아 있는 줄 + 편집 앵커($1·$2 = sheet_id·tab_name 배열) — 줄 수 조회와 상품값 줄 조회가 같은 줄 정의를 쓴다.
@@ -460,12 +467,13 @@ async function recruitFacts(db, plans) {
     [tabs.map(t => t.sheet_id), tabs.map(t => t.tab_name)]);
   const stateOf = new Map(stateRows.map(s => [_key(s.sheet_id, s.tab_name), s]));
 
-  // 상품값 대상 = 끝남 · 마감 아님 · 덜 참. 줄 금액은 그중 상품값을 우리가 보내는 것만 읽는다
-  const short = p => {
+  // 상품값 대상 = 끝남 · 마감 아님 · (덜 참 | 다 참·넘침 + 케이뱅크). 줄 금액은 그중 상품값을 우리가 보내는 것만 읽는다
+  const short = p => stateOf.get(p.k).filled < p.plan.recruit_count;
+  const wanted = p => {
     const s = stateOf.get(p.k);
-    return s.recruit_state === 'ended' && !p.closed && s.filled != null && s.filled < p.plan.recruit_count;
+    return s.recruit_state === 'ended' && !p.closed && s.filled != null && (short(p) || p.bank === KBANK_BANK);
   };
-  const priced = targets.filter(p => short(p) && !p.noProduct && p.kind !== 'booking');
+  const priced = targets.filter(p => wanted(p) && !p.noProduct && p.kind !== 'booking');
   const rowsOf = new Map();
   let shownMap = new Map();
   if (priced.length) {
@@ -489,12 +497,17 @@ async function recruitFacts(db, plans) {
     const s = stateOf.get(p.k);
     const filled = s.filled == null ? null : _num(s.filled);
     let product = null;
-    if (short(p)) {
+    if (wanted(p)) {
       if (p.noProduct) product = 0;
       else if (p.kind !== 'booking') {
-        const average = Math.round(p.plan.planned_product / p.plan.recruit_count);   // 덜 참 = 모집 1명 이상
-        product = (rowsOf.get(p.k) || []).reduce(
-          (sum, row) => sum + _filledRowPrice(shownMap.get(workboardAmountKey(row)), row.orderPrice, average), 0);
+        const prices = (rowsOf.get(p.k) || []).map(row => _filledRowPrice(shownMap.get(workboardAmountKey(row)), row.orderPrice));
+        let fallback = null;
+        if (short(p)) fallback = Math.round(p.plan.planned_product / p.plan.recruit_count);   // 덜 참 = 모집 1명 이상
+        else {
+          const known = prices.filter(v => v > 0);
+          if (known.length) fallback = Math.round(known.reduce((a, b) => a + b, 0) / known.length);
+        }
+        if (fallback != null || !prices.includes(null)) product = prices.reduce((sum, v) => sum + (v ?? fallback), 0);
       }
     }
     out.set(p.r.work_order_id, { recruit_state: s.recruit_state, filled_count: filled, filled_product: product });
