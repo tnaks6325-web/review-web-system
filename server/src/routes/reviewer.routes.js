@@ -1068,8 +1068,10 @@ router.get('/overdue-review-warning', reviewerSessionMiddleware, async (req, res
 });
 
 // GET /api/reviewer/review-earnings?phone8=XX — 리뷰 내역 탭 상단 합계 + 카드별 상품비/리뷰비/썸네일
-//   · 상품비 = 작업보드에 보이는 결제금액(직원이 고친 값 포함 · 입금과 같은 판정 paymentWorkboardAmount · 내 줄로 확인될 때만 · 결정 556)
-//       → 없으면 order_submissions.price(제출한 결제금액) → 명단 줄의 금액 · 리뷰비 = 연결 공고 review_fee · 썸네일 = thumbnail_url
+//   · 상품비 = ① 입금완료된 내 줄은 실제 보낸 상품비(payment_batch_items 'paid' 1건 · 같은 줄·같은 번호 · 0 보다 클 때)
+//       ② 작업보드에 보이는 결제금액(직원이 고친 값 포함 · 입금과 같은 판정 paymentWorkboardAmount · 내 줄로 확인될 때만)
+//       ③ order_submissions.price(제출한 결제금액) → 명단 줄의 금액. 보낸 기록이 0원(Q&A 등)·여러 건이면 ②를 건너뛰고 ③ (결정 556)
+//     리뷰비 = 연결 공고 review_fee · 썸네일 = thumbnail_url
 //   · totals(받을 예정) = 참여중(미제출) 행 / doneTotals(누적) = 제출완료 중 **입금완료된 건만**
 //   · 주문 행매칭(sheet_row=row_index) 실패분은 productPrice=null → 프론트 "상품비 조회안됨"
 //   · phone8(본인+타계정) 스코프. 읽기 전용·best-effort(실패해도 목록은 뜸).
@@ -1104,7 +1106,8 @@ router.get('/review-earnings', async (req, res, next) => {
                (cp.id IS NOT NULL
                  AND NULLIF(ri.phone8, '') IN (cp.phone8, RIGHT(regexp_replace(COALESCE(os.phone, ''), '[^0-9]', '', 'g'), 8))
                  AND (cp.owner_reviewer_id = $3 OR os.owner_reviewer_id = $3 OR ca.owner_reviewer_id = $3
-                      OR cp.phone8 = ANY($1) OR ca.owner_phone8 = ANY($1))) AS "workboardOwn"
+                      OR cp.phone8 = ANY($1) OR ca.owner_phone8 = ANY($1))) AS "workboardOwn",
+               ri.phone8 AS "phone8"   /* 결정 556 — 입금 기록을 같은 번호의 것만 쓰기 위한 값(응답에 싣지 않는다) */
          FROM earnings_rows ri
          LEFT JOIN campaign_participants cp
            ON cp.sheet_id = ri.sheet_id AND cp.tab_name = ri.tab_name
@@ -1539,15 +1542,36 @@ router.get('/review-earnings', async (req, res, next) => {
     ));
 
     // 결정 556 — 직원이 작업보드에서 고친 결제금액. 입금(payment.service)과 같은 판정 함수 · 같은 우선순위(작업보드 > 0, 아니면 종전 값).
-    //   ★ 전 줄을 한 번에 읽는다 · 실패 = 종전 금액(503 으로 올리지 않는다) · 판정 결과의 rowJson(이름·계좌·주소)은 응답에 싣지 않는다.
+    //   ★ 입금완료된 내 줄은 실제 보낸 상품비가 먼저다 — 보낸 뒤 작업보드를 고쳐도 「누적 금액」(입금완료된 금액)은 따라가지 않는다.
+    //   ★ 전 줄을 한 번에 읽는다(같은 자리에서 두 조회) · 실패 = 전부 종전 금액(503 으로 올리지 않는다) · 판정 결과의 rowJson(이름·계좌·주소)은 응답에 싣지 않는다.
     let workboardAmounts = new Map();
+    const sentPrices = new Map();   // 줄 → 보낸 상품비. 0 = 금액을 말할 수 없는 기록(0원·여러 건) → 종전 값
     try {
       const targets = [
         ...sheetlessOrders.map(o => ({ sheetId: o.participantSheetId, tabName: o.participantTabName, rowIndex: o.participantRowIndex, rowJson: o.rowJson })),
         ...riRows,
       ];
-      workboardAmounts = await boundedReviewRead(client => loadWorkboardAmounts(client, targets));
-    } catch (e) { logger.warn(`[review-earnings] 작업보드 금액 조회 실패(종전 금액 사용): ${e.code || e.name}`); }
+      const paid = [...new Map(riRows.filter(r => r.isPaid && r.workboardOwn)
+        .map(r => [r.sheetId + '||' + r.tabName + '||' + r.rowIndex, r])).values()];
+      const read = await boundedReviewRead(async client => {
+        const amounts = await loadWorkboardAmounts(client, targets);
+        if (!paid.length) return { amounts, sent: [] };
+        const { rows: sent } = await client.query(
+          `/* review_earnings_sent_prices */
+           SELECT t.sheet_id AS "sheetId", t.tab_name AS "tabName", t.row_index AS "rowIndex", i.product_price AS "productPrice"
+             FROM unnest($1::text[], $2::text[], $3::int[], $4::text[]) AS t(sheet_id, tab_name, row_index, phone8)
+             JOIN payment_batch_items i
+               ON i.sheet_id = t.sheet_id AND i.tab_name = t.tab_name AND i.row_index = t.row_index
+              AND i.phone8 = t.phone8 AND i.status = 'paid'`,
+          [paid.map(r => r.sheetId), paid.map(r => r.tabName), paid.map(r => r.rowIndex), paid.map(r => r.phone8)]);
+        return { amounts, sent };
+      });
+      workboardAmounts = read.amounts;
+      for (const s of read.sent) {
+        const key = s.sheetId + '||' + s.tabName + '||' + s.rowIndex;
+        sentPrices.set(key, sentPrices.has(key) ? 0 : Number(s.productPrice) || 0);
+      }
+    } catch (e) { logger.warn(`[review-earnings] 작업보드·입금 기록 금액 조회 실패(종전 금액 사용): ${e.code || e.name}`); }
     const workboardPriceAt = (sheetId, tabName, rowIndex) =>
       Number(workboardAmounts.get(workboardAmountKey({ sheetId, tabName, rowIndex }))?.amount) || 0;
 
@@ -1560,6 +1584,7 @@ router.get('/review-earnings', async (req, res, next) => {
     // that result for legacy participants whose owner UUIDs are still empty.
     const indexedParticipationKeys = new Set(riRows.map(r => JSON.stringify([r.sheetId, r.tabName, r.rowIndex])));
     const _bfbOrderIds = await require('../services/blogDelivery.service').tierFlagOrderIds(pool, sheetlessOrders.map(o => o.id));   // 결정 512 — 「+α」 표시 재료(주문 id 집합 · 실패 = 빈 집합)
+    const orderLinkedKeys = new Set();   // 결정 556 — 주문 연결로 확인되는 명단 줄
     for (const o of sheetlessOrders) {
       if (!o.participantSheetId || !indexedParticipationKeys.has(
         JSON.stringify([o.participantSheetId, o.participantTabName, o.participantRowIndex])
@@ -1569,17 +1594,23 @@ router.get('/review-earnings', async (req, res, next) => {
       const pk = `${o.participantSheetId}||${o.participantTabName}||${o.participantRowIndex}`;
       const parsed = parseInt(String(o.price || '').replace(/[^0-9]/g, ''), 10);
       const price = Number.isFinite(parsed) && parsed > 0 ? parsed : extractAmountNumber(o.rowJson);
-      const shown = workboardPriceAt(o.participantSheetId, o.participantTabName, o.participantRowIndex);   // 이 주문에 연결된 줄
-      if (shown) priceMap[pk] = shown;
-      else if (!Object.prototype.hasOwnProperty.call(priceMap, pk) && price > 0) priceMap[pk] = price;
+      orderLinkedKeys.add(pk);
+      if (!Object.prototype.hasOwnProperty.call(priceMap, pk) && price > 0) priceMap[pk] = price;
       if (!orderFeeMap[pk]) orderFeeMap[pk] = {
         snapshot: o.feeSnapshot, deliveryReviewFeeMixSnapshot: o.deliveryReviewFeeMixSnapshot,
         orderDate: toKstDate(o.orderedAt),
       };
     }
+    // 여기까지의 priceMap = 종전 값. 아래 카드·합계·누적이 모두 priceMap 을 먼저 본다.
     for (const r of riRows) {
-      const shown = r.workboardOwn ? workboardPriceAt(r.sheetId, r.tabName, r.rowIndex) : 0;
-      if (shown) priceMap[r.sheetId + '||' + r.tabName + '||' + r.rowIndex] = shown;   // 아래 카드·합계·누적이 모두 priceMap 을 먼저 본다
+      const key = r.sheetId + '||' + r.tabName + '||' + r.rowIndex;
+      const sent = r.isPaid && r.workboardOwn ? sentPrices.get(key) : undefined;   // undefined = 보낸 기록 없음
+      if (sent !== undefined) {
+        if (sent > 0) priceMap[key] = sent;
+        continue;
+      }
+      const shown = r.workboardOwn || orderLinkedKeys.has(key) ? workboardPriceAt(r.sheetId, r.tabName, r.rowIndex) : 0;
+      if (shown) priceMap[key] = shown;
     }
     let productTotal = 0, reviewTotal = 0, count = 0, productUnknown = 0, bonusCount = 0;
     let dProductTotal = 0, dReviewTotal = 0, dCount = 0, dProductUnknown = 0, dUnpaidCount = 0, dBonusTotal = 0;

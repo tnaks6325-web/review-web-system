@@ -14,12 +14,14 @@ const { logger } = require('../src/utils/logger');
 const { loadWorkboardAmounts, workboardAmountKey } = require('../src/services/paymentWorkboardAmount.service');
 
 const RESOLVER_SQL = /^\s*WITH targets AS/;
+const SENT_SQL = /review_earnings_sent_prices/;   // 입금 완료 기록(실제 보낸 상품비) 조회
 const FEE = 1000;
 const PII = ['홍길동시험', '110-123-456789', '서울시 시험구 시험로 1'];
 
 let db;
 const seen = [];          // 라우트가 보낸 SQL
 let failResolver = false;
+let failSent = false;
 const warnings = [];
 
 async function open() {
@@ -31,7 +33,7 @@ async function open() {
 
   const run = async (sql, params) => {
     seen.push(sql);
-    if (failResolver && RESOLVER_SQL.test(sql)) throw Object.assign(new Error('canceling statement 홍길동시험'), { code: '57014' });
+    if ((failResolver && RESOLVER_SQL.test(sql)) || (failSent && SENT_SQL.test(sql))) throw Object.assign(new Error('canceling statement 홍길동시험'), { code: '57014' });
     if (params) return db.query(sql, params);
     const results = await db.exec(sql);   // BEGIN …; SET LOCAL … 처럼 문장이 여러 개
     return results[results.length - 1] || { rows: [] };
@@ -128,6 +130,31 @@ async function scenario({ edits = [], index = false, physical = '130,500', submi
   for (const [value, opts] of edits) await edit(w, o.id, value, opts);
   const key = index ? card(w, 1) : 'order||' + o.id;
   return { who, w, o, key, physical };
+}
+
+/** 입금 회차 항목 1건 = 그 줄로 실제 보낸(또는 취소된) 이체 */
+async function record(w, seq, { phone8, productPrice, status = 'paid' }) {
+  const { id } = await one(`INSERT INTO payment_batches(bank, status, item_count, total_amount) VALUES('hana','applied',1,0) RETURNING id`);
+  await db.query(
+    `INSERT INTO payment_batch_items(batch_id, sheet_id, tab_name, row_index, phone8, product_price, review_fee, amount, status)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [id, w.sheetId, w.tabName, seq, phone8, productPrice, FEE, productPrice + FEE, status]);
+}
+
+/** 제출완료 + 입금완료 1건 — 카드와 누적 합계가 같은 금액인지 */
+function assertDone(body, key, amount) {
+  assert.equal(body.items[key] && body.items[key].productPrice, amount, '카드 ' + key);
+  assert.deepStrictEqual(
+    { p: body.doneTotals.productTotal, g: body.doneTotals.grandTotal, c: body.doneTotals.count, u: body.doneTotals.productUnknown },
+    { p: amount, g: amount + FEE, c: 1, u: 0 }, '누적 합계');
+}
+
+/** 입금완료 명단 줄. submittedPrice = 리뷰어가 낸 금액(원장·작업표 칸) · board = 직원 수정 · sent = 이체 기록들 */
+async function paidRow({ submittedPrice = '130,500', board, sent = [] }) {
+  const s = await scenario({ edits: board ? [[board]] : [], index: true, physical: submittedPrice, submitted: true, paid: true,
+    orderOpts: { price: submittedPrice.replace(/,/g, '') } });
+  for (const r of sent) await record(s.w, 1, { phone8: s.who.phone8, ...r });
+  return s;
 }
 
 /** 받을 예정(참여중) 1건 — 카드와 합계가 같은 금액인지 */
@@ -237,7 +264,117 @@ async function t(name, fn) {
     const body = await earnings(s.who.phone8);
     assert.equal(body.items[s.key].paid && body.items[s.key].paid.productPrice, 12000, JSON.stringify(body.items[s.key]));
     assert.equal(body.doneTotals.productTotal, 12000);
-    assert.equal(body.items[s.key].productPrice, 36000);
+    assert.equal(body.items[s.key].productPrice, 36000);   // 위 기록에는 연락처가 없다 = 이 줄의 기록으로 보지 않는다
+    // 운영처럼 기록에 연락처가 있으면 카드의 상품비도 보낸 금액
+    await db.query(`UPDATE payment_batch_items SET phone8=$2 WHERE sheet_id=$1`, [s.w.sheetId, s.who.phone8]);
+    const same = await earnings(s.who.phone8);
+    assert.equal(same.items[s.key].productPrice, 12000);
+    assert.equal(same.items[s.key].paid.productPrice, 12000);
+    assert.equal(same.doneTotals.productTotal, 12000);
+    assert.equal(same.doneTotals.grandTotal, 62000);   // 블로그 리뷰비도 기록 금액
+  });
+
+  // ── 입금이 끝난 줄은 실제 보낸 상품비 ──
+  await t('보낸 뒤 작업보드를 고침: 9,900 보냄 · 지금 12,400 → 카드·누적 9,900', async () => {
+    const s = await paidRow({ submittedPrice: '9,900', board: '12400', sent: [{ productPrice: 9900 }] });
+    assertDone(await earnings(s.who.phone8), s.key, 9900);
+  });
+
+  await t('제출 130,500 · 고침 36,000 · 36,000 보냄 → 36,000', async () => {
+    const s = await paidRow({ board: '36000', sent: [{ productPrice: 36000 }] });
+    assertDone(await earnings(s.who.phone8), s.key, 36000);
+  });
+
+  await t('제출 130,500 · 36,000 보냄 · 그 뒤 38,000 으로 고침 → 36,000', async () => {
+    const s = await paidRow({ board: '38000', sent: [{ productPrice: 36000 }] });
+    assertDone(await earnings(s.who.phone8), s.key, 36000);
+  });
+
+  await t('상품비 0 기록(Q&A·리뷰비만) → 종전 값 130,500(작업보드 값 아님)', async () => {
+    const s = await paidRow({ board: '36000', sent: [{ productPrice: 0 }] });
+    assertDone(await earnings(s.who.phone8), s.key, 130500);
+  });
+
+  await t('입금완료 기록이 둘 → 종전 값 130,500', async () => {
+    // 실제 스키마는 uq_payment_items_active 가 둘을 막는다 — 방어 갈래를 보려고 이 시험 DB 에서만 잠깐 뗀다
+    const { indexdef } = await one(`SELECT indexdef FROM pg_indexes WHERE indexname='uq_payment_items_active'`);
+    await db.exec('DROP INDEX uq_payment_items_active');
+    let s;
+    try {
+      s = await paidRow({ board: '36000', sent: [{ productPrice: 36000 }, { productPrice: 9900 }] });
+      assertDone(await earnings(s.who.phone8), s.key, 130500);
+    } finally {
+      if (s) await db.query('DELETE FROM payment_batch_items WHERE sheet_id=$1', [s.w.sheetId]);
+      await db.exec(indexdef);
+    }
+  });
+
+  await t('취소된 기록은 세지 않는다 → 입금완료 기록 36,000', async () => {
+    const s = await paidRow({ board: '38000', sent: [{ productPrice: 9900, status: 'cancelled' }, { productPrice: 36000 }] });
+    assertDone(await earnings(s.who.phone8), s.key, 36000);
+  });
+
+  await t('같은 줄 번호라도 다른 연락처의 기록은 쓰지 않는다 → 작업보드 36,000', async () => {
+    const s = await paidRow({ board: '36000', sent: [{ productPrice: 77777, phone8: '77770009' }] });
+    const body = await earnings(s.who.phone8);
+    assertDone(body, s.key, 36000);
+    assert.ok(!JSON.stringify(body).includes('77777'));
+  });
+
+  await t('입금완료 표시는 있는데 기록이 없음 → 작업보드 36,000', async () => {
+    const s = await paidRow({ board: '36000' });
+    assertDone(await earnings(s.who.phone8), s.key, 36000);
+  });
+
+  await t('미입금 줄의 옛 취소 기록 → 작업보드 36,000', async () => {
+    const s = await scenario({ edits: [['36000']], index: true });
+    await record(s.w, 1, { phone8: s.who.phone8, productPrice: 9900, status: 'cancelled' });
+    assertPending(await earnings(s.who.phone8), s.key, 36000);
+  });
+
+  await t('되채움 줄도 같은 규칙: 보낸 9,900 · 상품비 0 기록이면 종전 값(주문 금액 130,500)', async () => {
+    for (const [productPrice, expected] of [[9900, 9900], [0, 130500]]) {
+      const s = await scenario({ edits: [['36000']], index: true, physical: '120,000', submitted: true, paid: true,
+        orderOpts: { owned: false, application: false } });
+      await record(s.w, 1, { phone8: s.who.phone8, productPrice });
+      assertDone(await earnings(s.who.phone8), s.key, expected);
+    }
+  });
+
+  await t('입금 기록 조회 실패 → 200 · 전부 종전 금액 · 경고 한 줄', async () => {
+    const s = await paidRow({ board: '36000', sent: [{ productPrice: 36000 }] });
+    const pending = await work();   // 같은 리뷰어의 미입금 줄 — 작업보드 값도 함께 접는다
+    const o = await order(pending, s.who);
+    await seat(pending, 1, { phone8: s.who.phone8, ownerId: s.who.id, orderId: o.id });
+    await edit(pending, o.id, '36000');
+    warnings.length = 0;
+    failSent = true;
+    let body;
+    try { body = await earnings(s.who.phone8); } finally { failSent = false; }
+    assert.equal(body.items[s.key].productPrice, 130500);
+    assert.equal(body.items['order||' + o.id].productPrice, 130500);
+    assert.equal(warnings.length, 1, warnings.join(' / '));
+    assert.match(warnings[0], /review-earnings.*57014/);
+    assert.ok(!warnings[0].includes(s.who.phone8));
+  });
+
+  await t('추가 조회: 입금 줄이 몇 개든 2번 · 입금 줄이 없으면 1번', async () => {
+    for (const paidCount of [0, 1, 6]) {
+      const who = await reviewer();
+      for (let i = 0; i <= paidCount; i++) {   // 미입금 1줄 + 입금 줄 paidCount
+        const w = await work();
+        const o = await order(w, who);
+        const paid = i > 0;
+        await seat(w, 1, { phone8: who.phone8, ownerId: who.id, orderId: o.id, submitted: paid });
+        await indexRow(w, 1, { phone8: who.phone8, submitted: paid, paid });
+        if (paid) await record(w, 1, { phone8: who.phone8, productPrice: 9900 });
+      }
+      seen.length = 0;
+      const body = await earnings(who.phone8);
+      assert.equal(body.doneTotals.productTotal, 9900 * paidCount);
+      const extra = [seen.filter(sql => RESOLVER_SQL.test(sql)).length, seen.filter(sql => SENT_SQL.test(sql)).length];
+      assert.deepStrictEqual(extra, [1, paidCount ? 1 : 0], '입금 ' + paidCount + '건');
+    }
   });
 
   // ── 남의 줄 ──
