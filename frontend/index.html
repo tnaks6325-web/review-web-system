@@ -5028,14 +5028,16 @@ function csInboxGeneral() {
 window.loadCsInbox = loadCsInbox;
 
 /* ═══ 소식·공지 (홈 상단) ═══ */
-/* 결정 553 — 손가락 기기에서 공지가 2건 이상이면 옆으로 넘기는 띠(rv-nstrip), 긴 글은 3줄까지만 보이고 [더보기]로 편다(모양은 css/reviewer-frame.css 「구조」).
-   ★ [더보기]는 글이 실제로 잘렸을 때만 보인다 — 홈이 가려진 채(다른 탭) 그려지면 잴 수 없으므로, 칸 크기가 생기거나 바뀔 때 다시 잰다(ResizeObserver).
+/* 결정 553 — 고정 공지는 위에 세로로 전문, 나머지는 한 줄 묶음(rv-nrow): 손가락 기기에서 2건 이상이면 옆으로 넘기는 띠(rv-nstrip), 긴 글은 3줄까지만 보이고 [더보기]로 편다(모양은 css/reviewer-frame.css 「구조」).
+   ★ 고정 공지는 접지 않는다(늘 전문). ★ [더보기]는 글이 실제로 잘렸을 때만 보인다 — 홈이 가려진 채(다른 탭) 그려지면 잴 수 없으므로, 칸 크기가 생기거나 바뀔 때 다시 잰다(ResizeObserver).
    ★ 어떤 단계가 실패해도 글은 전부 보인다(fail-open): 접는 표시(rv-nfold)는 이 함수가 붙일 때만 생긴다. */
 let _rvNoticeRO = null;
 function _rvNoticeFit(wrap) {
   try {
     wrap.querySelectorAll('.rv-ncard').forEach(card => {
       const btn = card.querySelector('.rv-nmore'); if (!btn) return;
+      /* ★ 고정 공지(rv-npin)는 접지 않는다 — 직원이 「늘 읽혀야 한다」고 고정한 글(입금일정·작성기한·금지 사항)이 [더보기] 뒤로 숨는다(사용자 확정 2026-12-31) */
+      if (card.classList.contains('rv-npin')) { card.classList.remove('rv-nfold'); btn.hidden = true; return; }
       if (card.classList.contains('rv-nopen')) { btn.hidden = false; return; }   // 펼친 카드는 [접기]가 남는다
       card.classList.add('rv-nfold');
       const cut = [card.querySelector('.rv-nbody'), card.querySelector('.rv-ntitle')].some(el => el && el.scrollHeight > el.clientHeight + 1);
@@ -5050,8 +5052,12 @@ function _rvNoticeStrip(wrap, n) {
     /* ★ 띠는 손가락으로 쓰는 기기에서만 — 마우스만 있는 PC 는 옆으로 밀 방법이 없어(세로 휠뿐) 둘째 공지부터 읽을 길이 막힌다. 알 수 없으면 세로 목록(안전한 쪽) */
     let touch = false;
     try { touch = !!(window.matchMedia && window.matchMedia('(hover:none),(pointer:coarse)').matches); } catch (_) {}
-    wrap.classList.toggle('rv-nstrip', n > 1 && touch);
-    wrap.classList.remove('rv-nany-open');
+    /* 띠가 되는 것은 고정하지 않은 공지 묶음(rv-nrow)뿐 — 고정 공지는 그 위에 세로로 전문이 보인다 */
+    const row = wrap.querySelector ? wrap.querySelector('.rv-nrow') : null;
+    if (row && row.classList) {
+      row.classList.toggle('rv-nstrip', n > 0 && touch && row.querySelectorAll('.rv-ncard').length > 1);
+      row.classList.remove('rv-nany-open');
+    }
     if (!n) return;
     _rvNoticeFit(wrap);
     if (!_rvNoticeRO && typeof ResizeObserver === 'function') { _rvNoticeRO = new ResizeObserver(() => _rvNoticeFit(wrap)); _rvNoticeRO.observe(wrap); }
@@ -5090,11 +5096,11 @@ async function loadReviewerNoticesHome() {
       wrap.innerHTML = '<div class="empty-state" style="padding:12px;color:var(--t3)">새로운 소식이 없습니다</div>';
       return;
     }
-    wrap.innerHTML = list.map(n => {
+    const card = n => {
       const d = n.createdAt ? _fmtReviewDate(n.createdAt) : "";
       const title = escHtml(n.title || "");
       const body = escHtml(n.body || "").replace(/\n/g, "<br>");
-      return `<div class="rv-ncard" style="background:#fff;border:1px solid #EEF0F5;border-radius:12px;padding:12px 14px;margin-bottom:8px;box-shadow:0 1px 4px rgba(17,24,40,.03)">
+      return `<div class="rv-ncard${n.pinned ? ' rv-npin' : ''}" style="background:#fff;border:1px solid #EEF0F5;border-radius:12px;padding:12px 14px;margin-bottom:8px;box-shadow:0 1px 4px rgba(17,24,40,.03)">
         <div class="rv-nhead" style="display:flex;align-items:center;gap:6px;margin-bottom:${body?'6px':'0'}">
           ${n.pinned ? '<span style="font-size:.69rem;background:#FEF3C7;color:#92400E;font-weight:600;padding:1px 6px;border-radius:6px">📌 고정</span>' : ''}
           <span class="rv-ptxt rv-ntitle" style="font-weight:600;color:var(--t1);font-size:.9rem;flex:1;min-width:0">${title || '(제목 없음)'}</span>
@@ -5103,7 +5109,10 @@ async function loadReviewerNoticesHome() {
         ${body ? `<div class="rv-ptxt rv-nbody" style="font-size:.82rem;color:var(--t2);line-height:1.55">${body}</div>` : ''}
         <button type="button" class="rv-nmore" hidden aria-expanded="false" onclick="_rvNoticeMore(this)">더보기</button>
       </div>`;
-    }).join("");
+    };
+    /* 고정 공지는 위에 세로로(늘 전문), 나머지는 한 줄 묶음(rv-nrow) 안에 — 서버가 고정 먼저·최신순으로 주므로 보이는 순서는 종전과 같다 */
+    const rest = list.filter(n => !n.pinned);
+    wrap.innerHTML = list.filter(n => n.pinned).map(card).join("") + (rest.length ? '<div class="rv-nrow">' + rest.map(card).join("") + '</div>' : '');
     if (typeof _rvNoticeStrip === 'function') _rvNoticeStrip(wrap, list.length);
   } catch (e) {
     if (!_rhSlowLatest('notice', slowT)) return;   // 결정 534
