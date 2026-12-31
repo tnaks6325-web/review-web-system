@@ -75,7 +75,7 @@ async function relayWorktableToProjection({ client, sheetId, tabName, days = [],
     /* ★★ 적는 날은 6개월 추론(koreanDate.inferYear)만으로 그 해가 나오는 날까지다 — **요일을 뗀** 표기를 다시 읽어
        같은 날이 나오는 날만 맞춘다(그 뒤 날은 beyond 로 세고 가까워지면 맞춘다). 작업표 줄을 읽는 것(아래 parsed)은
        요일을 먼저 보는 규칙이다(결정 563).
-       ★★ 요일을 붙인 채 확인하지 말 것: 11개월 뒤까지 통과하는데, 열 전체로는 「그 해의 그 달 날이 하나뿐인 칸」이
+       ★★ 요일을 붙인 채 확인하지 말 것: 11개월 뒤까지 통과하는데, 줄을 읽을 때는 「그 해의 그 달 날이 하나뿐인 칸」이
          지난해로 읽혀 돌 때마다 빈 줄 두 개 사이를 오간다. 여기서 통과한 날은 요일의 해 = 6개월 추론 해라,
          연도가 적힌 칸이 없는 열에서는 한 칸 읽기와 열 읽기가 갈리지 않는다. */
     if (parseDateColumn([_kstDateLabel(date).replace(/\([^)]*\)/, '')], parseOpts)[0] !== date) { beyond += q; continue; }
@@ -95,13 +95,15 @@ async function relayWorktableToProjection({ client, sheetId, tabName, days = [],
   if (dateIdx < 0) return { ok: false, reason: 'no_date_column' };
   const dateHeader = headers[dateIdx];
   const rawDates = rows.map(r => String((r.row_json || {})[dateHeader] || ''));
-  const parsed = parseDateColumn(rawDates, parseOpts);
+  // ★ 빈 줄 판정은 단일 출처(utils/rowNumbering.isFilledRow — 게이지·번호 정리와 같은 네 칸)
+  const { isFilledRow } = require('../utils/rowNumbering');
+  /* ★★ 해를 정할 때 다른 줄은 **채운 줄만** 본다(peers) — 빈 줄은 이 함수가 적고 비우는 값이라, 그것을 세면
+     어느 줄의 해가 실행마다 바뀌어 같은 빈 줄을 적었다 비웠다 한다. 채운 줄 = 채운 줄끼리, 빈 줄 = 채운 줄 + 자기. */
+  const parsed = parseDateColumn(rawDates, { ...parseOpts, peers: rows.map(r => isFilledRow(r)) });
   /* ★★ plain = 요일을 뗀 종전 읽기(6개월 추론). **빈 줄을 손대도 되는지·꺼내는 순서**에만 쓴다(인원 세기·그대로 두기는 parsed).
      일부러 남긴 것이다 — parsed 로 바꾸면 ① `2 / 29` 처럼 종전에 날짜가 아니라 그대로 두던 빈 줄을 비우고
      ② 먼 날 줄이 「지난 줄」에서 「앞날 줄」로 바뀌어, 상품별 일정에서 다른 줄을 꺼내고 다시 돌릴 때 또 옮긴다. */
   const plain = parseDateColumn(rawDates.map(v => v.replace(/\([^)]*\)/g, ' ')), parseOpts);
-  // ★ 빈 줄 판정은 단일 출처(utils/rowNumbering.isFilledRow — 게이지·번호 정리와 같은 네 칸)
-  const { isFilledRow } = require('../utils/rowNumbering');
   /* ★★ 결정 228 — 순차진행 일정표(날마다 optKey)면 **그날 상품의 빈 줄**을 그날로 옮긴다. 줄의 상품 = 배정 표식 → 상품 칸.
        표식이 일정표 상품 이름과 표기만 다르면 짝짓기(`resolveProductLabel` — 정확일치 → 하나로 정해지는 포함 관계)로 맞춘다.
        ★ 날짜만 옮긴다(상품 칸·표식은 건드리지 않는다 — 결정 182) · 그 상품 빈 줄이 모자라면 상품 없는 빈 줄 → 다른 상품 빈 줄 순

@@ -10,7 +10,7 @@
 ## 변경
 - `server/src/utils/koreanDate.js`: `parseDateColumn` 이 칸의 요일이 맞는 해를 먼저 보고, 6개월 추론과 갈리면 같은 달의 서로 다른 날 수로 정한다(한 날에 반복된 줄은 1).
 - `frontend/workdesk.html` `_wdDpParse`: 달력이 요일이 맞는 해(없으면 오늘과 가장 가까운 해)로 연다.
-- `server/src/services/sheetlessDailyPlan.service.js`: 적는 범위는 6개월 그대로. 빈 줄을 손대는지·꺼내는 순서는 종전 읽기를 일부러 쓰고, 인원 세기·그대로 둘 줄만 새 규칙. 지난해의 오래된 빈 줄은 올해 날짜로 다시 적는다.
+- `server/src/services/sheetlessDailyPlan.service.js`: 적는 범위는 6개월 그대로. 빈 줄을 손대는지·꺼내는 순서는 종전 읽기를 일부러 쓰고, 인원 세기·그대로 둘 줄만 새 규칙이며 그때 다른 줄은 채운 줄만 본다(빈 줄에 적고 비운 값이 해를 바꾸지 않게). 지난해의 오래된 빈 줄은 올해 날짜로 다시 적는다.
 - 새 가드 `server/tests/koreanDateWeekdayYear.test.js` · `server/tests/wdDpParseYear.test.js`.
 - 기존 시험 2개: 틀린 요일 자료(`sheetlessDailyPlan` · `workdeskRowDeleteOrderCancel`)를 실제 요일로.
 
@@ -18,7 +18,7 @@
 내 컴퓨터 · 가짜 자료(운영 API·DB 접속 0). 운영 읽기 전용 측정 수치는 결정 563 의 「측정」(작업 지시자가 잰 값 · 구현 작업에서 다시 재지는 않음). 진짜 PostgreSQL 이 있어야 하는 절(`PGTEST_URL`)은 건너뛰었다.
 
 ## 남은 한계
-결정 563 의 「알려진 한계」. 가장 큰 것: 작년에 채운 줄이 그 달의 하루뿐인 날이고 올해 계획에 같은 월·일이 있으면, 날짜 맞추기가 돌 때마다 빈 줄에 적었다 비운다. 먼 날을 적어 생기던 오가기는 없다(적는 범위 6개월).
+결정 563 의 「남은 한계」. 상품별 일정에서 종전부터 있던 빈 줄 서로 바꾸기에, 인원 수가 달라져 들어가는 표가 있을 수 있다(운영 빈도 미측정).
 
 ## 롤백
 커밋을 되돌린다(revert). 저장값 변경이 없어 되돌릴 자료는 없다.

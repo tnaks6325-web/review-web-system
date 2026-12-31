@@ -20,6 +20,7 @@
  *        같은 잘못된 해를 가리키는 오타가 서로 다른 두 날에 있으면 a 로 믿는다.
  *   ★★ 빈 줄 날짜 맞추기(sheetlessDailyPlan)는 적는 범위(6개월)와 빈 줄을 손대는지·꺼내는 순서에
  *      요일을 뗀 종전 읽기를 **일부러** 쓴다(2/29 · 상품별 일정의 꺼내는 순서 — 결정 563).
+ *      또 opts.peers 로 채운 줄만 넘긴다 — 빈 줄에 적고 비운 값이 어느 줄의 해도 바꾸지 않게.
  *
  * ★ 판정 실패는 항상 null(=날짜 아님)로 떨어뜨린다. 캠페인 일정 파생은 이 값이
  *   충분히 모였을 때만 활성화되므로, 못 읽는 표기가 섞여도 오작동이 아니라 미적용이 된다.
@@ -149,12 +150,15 @@ function _settleYear(token, near, byDay, daysByYear) {
  * 앵커가 하나도 없으면 opts.fallbackAnchor({y,m})로 추론한다(없으면 전부 null).
  *
  * @param {string[]} values  열의 셀 값들(빈 칸 포함, 순서 유지)
+ * @param {{fallbackAnchor?:{y:number,m:number}, peers?:boolean[]}} [opts]
+ *   peers = 다른 줄의 해를 정할 때 볼 줄(앵커·날 수). 빼면 전부. 빠진 줄도 **자기 값**은 읽고 센다.
  * @returns {(string|null)[]} 같은 길이의 'YYYY-MM-DD' | null 배열
  */
 function parseDateColumn(values, opts = {}) {
   const toks = (values || []).map(parseDateToken);
+  const isPeer = i => !opts.peers || !!opts.peers[i];
   const anchors = [];
-  toks.forEach((t, i) => { if (t && t.y != null) anchors.push({ i, y: t.y, m: t.m }); });
+  toks.forEach((t, i) => { if (t && t.y != null && isPeer(i)) anchors.push({ i, y: t.y, m: t.m }); });
 
   const guesses = toks.map((t, i) => {
     if (!t || t.y != null) return null;
@@ -171,7 +175,7 @@ function parseDateColumn(values, opts = {}) {
 
   const dayMap = new Map();   // 월 → (요일이 가리키는 해 → 서로 다른 날)
   guesses.forEach((g, i) => {
-    if (!g || g.byDay == null) return;
+    if (!g || g.byDay == null || !isPeer(i)) return;
     const { m, d } = toks[i];
     if (!dayMap.has(m)) dayMap.set(m, new Map());
     const byYear = dayMap.get(m);
@@ -184,9 +188,13 @@ function parseDateColumn(values, opts = {}) {
     if (t.y != null) return toIso(t.y, t.m, t.d);
     const g = guesses[i];
     if (!g) return null;
-    const y = (g.byDay == null || g.byDay === g.near)
-      ? g.near
-      : _settleYear(t, g.near, g.byDay, dayMap.get(t.m));
+    if (g.byDay == null || g.byDay === g.near) return g.near ? toIso(g.near, t.m, t.d) : null;
+    let byYear = dayMap.get(t.m);
+    if (!isPeer(i)) {   // peers 에서 빠진 줄은 자기 날만 더해 센다
+      byYear = new Map(byYear);
+      byYear.set(g.byDay, new Set(byYear.get(g.byDay)).add(t.d));
+    }
+    const y = _settleYear(t, g.near, g.byDay, byYear);
     return y ? toIso(y, t.m, t.d) : null;
   });
 }

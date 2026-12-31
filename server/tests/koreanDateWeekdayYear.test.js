@@ -397,14 +397,26 @@ async function withClock(kstDay, fn) {
     assert.deepStrictEqual(await runs(['3 / 10 (화)', ''], quota1(['2027-03-10']), '2027-01-05', 2),
       [[col, [1, 1, 0, 0, 0]], [col, [0, 0, 0, 0, 0]]]);
   });
-  await t('알려진 한계 — 작년에 채운 하루뿐인 날과 같은 월·일이 계획에 있으면 돌 때마다 적었다 비운다', async () => {
-    const sheet = makeSheet([{ raw: '3 / 10 (화)', filled: true }, { raw: '', filled: false }]);
-    const seen = [];
-    for (let k = 0; k < 4; k++) {
-      const { out, col } = await sheet.run(quota1(['2027-03-10']), '2027-01-05');
-      seen.push([col[1], out.moved, out.cleared]);
+  console.log('[9] 빈 줄에 적고 비운 값은 어느 줄의 읽기도 바꾸지 않는다 — 돌 때마다 적었다 비우지 않는다');
+  /* 실행마다 [적힌 열, 쓴 줄 수] */
+  async function repeat(rows, days, today, times) {
+    const sheet = makeSheet(rows);
+    const out = [];
+    for (let k = 0; k < times; k++) {
+      const { out: o, col } = await sheet.run(days, today);
+      out.push([col, writes(o)]);
     }
-    assert.deepStrictEqual(seen, [['3 / 10 (수)', 1, 0], ['', 0, 1], ['3 / 10 (수)', 1, 0], ['', 0, 1]]);
+    return out;
+  }
+  await t('작년에 채운 하루뿐인 날 + 같은 월·일이 계획에 있음 — 한 번 적고, 둘째부터 쓰기 0', async () => {
+    const col = ['3 / 10 (화)', '3 / 10 (수)'];
+    assert.deepStrictEqual(await repeat([{ raw: '3 / 10 (화)', filled: true }, ...empties(1)], quota1(['2027-03-10']), '2027-01-05', 4),
+      [[col, 1], [col, 0], [col, 0], [col, 0]]);
+  });
+  await t('틀린 요일 빈 줄은 다른 빈 줄이 비워져도 둘째 실행에 다시 옮기지 않는다', async () => {
+    const col = ['3 / 10 (수)', ''];
+    assert.deepStrictEqual(await repeat(['3 / 10 (화)', '3 / 11 (목)'].map(raw => ({ raw, filled: false })), quota1(['2027-03-10']), '2027-01-05', 3),
+      [[col, 2], [col, 0], [col, 0]]);
   });
 
   console.log(`\n${n - failed}/${n} 통과`);
