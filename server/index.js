@@ -454,6 +454,12 @@ async function runMigrations() {
       logger.info('⏭ 개발 환경 — 기존 CRON 스케줄러 비활성화 (수동 빌드 사용)');
     }
 
+    // AI 판별 예시사진 미리 받기(결정 565) — 뒤에서, 실패해도 서버는 그대로
+    if (process.env.NODE_ENV !== 'test') {
+      require('./src/services/reviewInspect.service').warmSampleCache()
+        .catch(err => logger.warn(`[reviewInspect] 예시이미지 미리 받기 실패(무시): ${err.message}`));
+    }
+
     // (스마트 빌드 스케줄러(5분 시트 변경감지)와 제출열 핫픽스 1회성 강제 전체 재빌드(submitcol_fix_20260804_rebuilt)는
     //  2026-10-22 제거 — 결정 273. 무시트 작업의 색인은 작업표에서 바로 만든다(sheetlessLedger). 운영은 이미 SMART_BUILD_DISABLED=1.)
 

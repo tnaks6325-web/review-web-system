@@ -85,7 +85,7 @@ function harness({ fetchImpl, uploadImpl, scale = SCALE } = {}) {
       '_reviewPhotoRules', '_reviewPhotoSendCheck',
       // 결정 410: 제출 두 길이 부르는 실패 안내·문구 도우미(_rv…) — 있는 것만(옛 코드에서도 돈다)
       ...rvHelpers(SA),
-      'submitReview', '_submitReviewSlots'].map((n) => fn(SA, n))].join('\n');
+      '_optionFolderName', 'submitReview', '_submitReviewSlots'].map((n) => fn(SA, n))].join('\n');
   vm.runInContext(code + `
     this.__pre = {
       state: () => _preState,
