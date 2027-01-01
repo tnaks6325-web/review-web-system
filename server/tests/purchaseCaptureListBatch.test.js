@@ -3,7 +3,7 @@
 // 기준 = 종전 방식(주문마다 getForReviewer — 잠금 경로는 그대로다). 결과·순서·오류가 같아야 한다.
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {fixture,OWNER,SINGLE,BUNDLE,NODE_PG_PARSERS}=require('./helpers/purchaseCaptureIntegrationFixture');
+const {fixture,OWNER,SINGLE,BUNDLE,IMAGE,NODE_PG_PARSERS}=require('./helpers/purchaseCaptureIntegrationFixture');
 const {createService}=require('../src/services/purchaseCaptureSelfService.service');
 
 const self={ownerReviewerId:OWNER,loginKind:'self',loginPhone8:'12345678',loginName:'시험 리뷰어'};
@@ -191,27 +191,34 @@ async function campaignOrder(h,{campaign={},app={},appId=50}={}){
  await addCampaign(h,'c-bad',{tab:'탭50',...campaign});await addOrder(h,50,{minutes:0});await addApplication(h,appId,'c-bad',U(50),app);
 }
 const BROKEN=[
- ['명의 소유자 불일치',409,async h=>{await h.pg.query("INSERT INTO reviewer_identities VALUES($1,$2,9,'11112222','active')",[U(900),STRANGER]);await identityOf(h,SINGLE,U(900));}],
- ['명의 기록 없음',409,h=>identityOf(h,SINGLE,U(901))],
- ['카드 없음',409,h=>h.pg.query('UPDATE order_submissions SET participant_card_id=$2 WHERE id=$1',[SINGLE,U(902)])],
- ['카드 소유자 불일치',409,async h=>{await h.pg.query("INSERT INTO reviewer_identity_cards VALUES($1,$2,'11112222','active','sub')",[U(903),STRANGER]);await h.pg.query('UPDATE order_submissions SET participant_card_id=$2 WHERE id=$1',[SINGLE,U(903)]);}],
- ['참여 소유자 불일치',409,h=>campaignOrder(h,{app:{owner:STRANGER}})],
- ['참여가 다른 주문을 가리킴',409,async h=>{await campaignOrder(h);await h.pg.query('UPDATE campaign_applications SET order_submission_id=$1 WHERE id=50',[U(904)]);}],
- ['작업 연결 불일치',409,h=>campaignOrder(h,{campaign:{tab:'다른 탭'}})],
- ['구매처 기록 빠짐',409,h=>h.pg.query("DELETE FROM order_purchase_channels WHERE channel='naver'")],
- ['가리키는 참여가 없음',503,h=>h.pg.query('UPDATE order_submissions SET campaign_application_id=999 WHERE id=$1',[SINGLE])],
- ['참여에 공고가 없음',503,async h=>{await campaignOrder(h);await h.pg.query('UPDATE campaign_applications SET campaign_id=NULL WHERE id=50');}],
- ['공고가 지워짐',503,async h=>{await campaignOrder(h);await h.pg.query("DELETE FROM recruit_campaigns WHERE id='c-bad'");}],
- ['묶음 공고가 더는 동시진행이 아님',503,h=>h.pg.query("UPDATE recruit_campaigns SET channel='네이버' WHERE id='local-campaign'")],
- ['묶음 참여 둘이 다른 공고',503,async h=>{await addCampaign(h,'c-two',{tab:'묶음 시험',channel:'네이버+쿠팡'});await addApplication(h,51,'c-two',BUNDLE);}],
+ ['명의 소유자 불일치',409,async h=>{await h.pg.query("INSERT INTO reviewer_identities VALUES($1,$2,9,'11112222','active')",[U(900),STRANGER]);await identityOf(h,SINGLE,U(900));},SINGLE],
+ ['명의 기록 없음',409,h=>identityOf(h,SINGLE,U(901)),SINGLE],
+ ['카드 없음',409,h=>h.pg.query('UPDATE order_submissions SET participant_card_id=$2 WHERE id=$1',[SINGLE,U(902)]),SINGLE],
+ ['카드 소유자 불일치',409,async h=>{await h.pg.query("INSERT INTO reviewer_identity_cards VALUES($1,$2,'11112222','active','sub')",[U(903),STRANGER]);await h.pg.query('UPDATE order_submissions SET participant_card_id=$2 WHERE id=$1',[SINGLE,U(903)]);},SINGLE],
+ ['참여 소유자 불일치',409,h=>campaignOrder(h,{app:{owner:STRANGER}}),U(50)],
+ ['참여가 다른 주문을 가리킴',409,async h=>{await campaignOrder(h);await h.pg.query('UPDATE campaign_applications SET order_submission_id=$1 WHERE id=50',[U(904)]);},U(50)],
+ ['작업 연결 불일치',409,h=>campaignOrder(h,{campaign:{tab:'다른 탭'}}),U(50)],
+ ['구매처 기록 빠짐',409,h=>h.pg.query("DELETE FROM order_purchase_channels WHERE channel='naver'"),BUNDLE],
+ ['가리키는 참여가 없음',503,h=>h.pg.query('UPDATE order_submissions SET campaign_application_id=999 WHERE id=$1',[SINGLE]),SINGLE],
+ ['참여에 공고가 없음',503,async h=>{await campaignOrder(h);await h.pg.query('UPDATE campaign_applications SET campaign_id=NULL WHERE id=50');},U(50)],
+ ['공고가 지워짐',503,async h=>{await campaignOrder(h);await h.pg.query("DELETE FROM recruit_campaigns WHERE id='c-bad'");},U(50)],
+ ['묶음 공고가 더는 동시진행이 아님',503,h=>h.pg.query("UPDATE recruit_campaigns SET channel='네이버' WHERE id='local-campaign'"),BUNDLE],
+ ['묶음 참여 둘이 다른 공고',503,async h=>{await addCampaign(h,'c-two',{tab:'묶음 시험',channel:'네이버+쿠팡'});await addApplication(h,51,'c-two',BUNDLE);},BUNDLE],
 ];
-test('잘못된 주문 하나 = 종전과 같은 코드·상태로 목록 전체가 실패하고 연결을 돌려준다',async()=>{
- for(const [name,status,breakIt]of BROKEN){
+// 결정 568: 잘못된 주문은 그것만 빠진다. 남는 것이 없을 때만 종전과 같은 오류를 낸다(빈 목록이 "주문 없음"처럼 보이지 않게).
+test('잘못된 주문 하나 = 그 주문만 빠지고, 남는 것이 없으면 종전과 같은 코드·상태로 실패 · 연결을 돌려준다',async()=>{
+ for(const [name,status,breakIt,bad]of BROKEN){
   const h=await fixture();
   try{
    await breakIt(h);
-   const want=await expected(h,self);assert.equal(want.status,status,name+': '+JSON.stringify(want));
-   assert.deepEqual(await listed(h,self),want,name);
+   const single=await outcome(()=>h.core.getForReviewer({session:self,orderSubmissionId:bad}));
+   assert.equal(single.status,status,name+': '+JSON.stringify(single));
+   const some=await listed(h,self);
+   const rest=[SINGLE,BUNDLE].filter(id=>id!==bad);
+   assert.equal(some.ok.hasMore,true,name);
+   assert.deepEqual(ids(some).sort(),rest.sort(),name);
+   await h.pg.query('UPDATE order_submissions SET deleted_at=now() WHERE id<>$1',[bad]);
+   assert.deepEqual(await listed(h,self),single,name);
    const t=traced(h);await assert.rejects(t.core.listForReviewer({session:self}));
    assert.deepEqual(t.counts(),{connected:1,released:1},name);
   }finally{await h.pg.close();}
@@ -219,13 +226,12 @@ test('잘못된 주문 하나 = 종전과 같은 코드·상태로 목록 전체
 });
 
 // 리뷰어가 낸 묶음 주문은 참여 확정(confirmHoldInTx)에서 campaign_application_id(bigint → 글자)도 채워진다.
-// inspectInTx 는 "1" 과 1 을 둘로 세어 거절한다 — 종전부터의 동작이라 결정 567 은 바꾸지 않았다. 여기서는 두 경로가 같은지만 지킨다.
-// 이 동작을 고칠 때는 아래 code 기대값을 함께 바꾼다.
-test('묶음 주문에 두 참여 번호가 함께 있으면 두 경로가 똑같이 답한다(알려진 종전 동작)',async()=>{
+// 결정 568 전에는 "1" 과 1 을 둘로 세어 거절했다.
+test('묶음 주문에 두 참여 번호가 함께 있으면 한 참여로 센다 — 두 경로가 똑같이 답한다',async()=>{
  const h=await fixture();
  try{
   await h.pg.query('UPDATE order_submissions SET campaign_application_id=1 WHERE id=$1',[BUNDLE]);
-  const want=await expected(h,self);assert.equal(want.code,'CAPTURE_AFFINITY_CHANGED',JSON.stringify(want));
+  const want=await expected(h,self);assert.equal(want.ok?.items.length,2,JSON.stringify(want));
   assert.deepEqual(await listed(h,self),want);
  }finally{await h.pg.close();}
 });
@@ -251,7 +257,8 @@ test('페이지를 다 채운 뒤의 잘못된 주문은 오류를 내지 않는
   await addOrder(h,60,{minutes:5});await identityOf(h,U(60),U(905));
   const first=await listed(h,self,1);
   assert.deepEqual(first,await expected(h,self,1));assert.equal(first.ok.items.length,1);assert.equal(first.ok.hasMore,true);
-  assert.equal((await listed(h,self,2)).code,'CAPTURE_AFFINITY_CHANGED');
+  const second=await listed(h,self,2);
+  assert.deepEqual([ids(second).sort(),second.ok.hasMore],[[SINGLE,BUNDLE].sort(),true],'결정 568: 빠진 주문이 있으면 더 있다고 알린다');
  }finally{await h.pg.close();}
 });
 
@@ -325,6 +332,241 @@ test('실제 마이그레이션 표: 목록 = 주문마다 읽은 것 · 색인 
  }finally{await pg.close();}
 });
 
+// ───── 결정 568 — "모름"을 "남"으로 보지 않기 · 한 주문이 나머지를 가리지 않기 ─────
+const {randomUUID}=require('node:crypto');
+const lifecycle=require('../src/services/dualChannelLifecycle.service');
+const {logger}=require('../src/utils/logger');
+const STAFF={id:'local-staff',role:'staff',name:'직원'};
+const CARD_A=U(911),CARD_B=U(912),CARD_X=U(913),CARD_MISSING=U(914),CARD_SUB=U(915),CARD_SELF=U(916),CARD_ELSE=U(917);
+const WARN='[purchase-capture] 목록에서 뺀 주문';
+
+const addCard=(h,id,{owner=OWNER,phone8='12345678'}={})=>h.pg.query("INSERT INTO reviewer_identity_cards VALUES($1,$2,$3,'active','sub')",[id,owner,phone8]);
+const setCard=(h,id,card)=>h.pg.query('UPDATE order_submissions SET participant_card_id=$2 WHERE id=$1',[id,card]);
+const setApp=(h,appId,column,value)=>h.pg.query(`UPDATE campaign_applications SET ${column}=$2 WHERE id=$1`,[appId,value]);
+const subAccount=h=>h.pg.query('UPDATE reviewers SET sub_accounts=$1',[JSON.stringify([{name:'타계정',phone:'01099998888'}])]);
+// 공고 참여로 낸 주문 하나(주문 번호 = 참여 번호 = n)
+async function joined(h,n,{app={},...order}={}){
+ await addCampaign(h,'c'+n,{tab:'탭'+n});await addOrder(h,n,order);await addApplication(h,n,'c'+n,U(n),app);return U(n);
+}
+const photoInput=(session,id,channel,evidenceHash)=>({session,orderSubmissionId:id,channel,imageBase64:IMAGE.toString('base64'),mimeType:'image/png',requestKey:randomUUID(),expectedEvidenceHash:evidenceHash,requestCheck:false});
+const channelOf=(item,channel)=>item.channels.find(c=>c.channel===channel);
+
+// 보기 = 목록 → 사진 추가 → 직원 확인 요청 → 직원 열기 → 직원 판정까지 전부 된다.
+async function assertOpen(h,session,id,channel='single'){
+ const view=(await h.core.getForReviewer({session,orderSubmissionId:id})).item;
+ const list=await h.core.listForReviewer({session,limit:100});
+ assert.deepEqual(list.items.find(i=>i.orderSubmissionId===id),view,'목록 = 한 주문 보기');
+ assert.equal(list.hasMore,false);
+ const added=await h.core.addSupplement(photoInput(session,id,channel,channelOf(view,channel).evidenceHash));
+ assert.equal(channelOf(added.item,channel).photos.length,channelOf(view,channel).photos.length+1);
+ const hash=channelOf(added.item,channel).evidenceHash;
+ const asked=await h.checks.requestCheck({session,orderSubmissionId:id,channel,expectedEvidenceHash:hash,note:''});
+ assert.equal(asked.created,true);
+ assert.equal((await h.checks.getForStaff({actor:STAFF,requestId:asked.request.id})).item.orderSubmissionId,id);
+ const decided=await h.checks.decideForStaff({actor:STAFF,requestId:asked.request.id,decision:'confirmed',note:'',expectedEvidenceHash:hash});
+ assert.equal(decided.request.status,'confirmed');
+}
+const staffRequest=async(h,id,channel)=>(await h.pg.query("INSERT INTO purchase_capture_check_requests(order_submission_id,channel,evidence_hash)VALUES($1,$2,'h')RETURNING id",[id,channel])).rows[0].id;
+// 보기·사진 추가·확인 요청·직원 열기·직원 판정이 같은 이유로 막히고, 목록에는 없다.
+async function assertBlocked(h,session,id,{code='CAPTURE_AFFINITY_CHANGED',status=409,channel='single',listedAs,staff=true}={}){
+ const same=e=>e.code===code&&e.status===status;
+ await assert.rejects(h.core.getForReviewer({session,orderSubmissionId:id}),same,'보기');
+ const uploaded=h.getUploaded();
+ await assert.rejects(h.core.addSupplement(photoInput(session,id,channel,'h')),same,'사진 추가');
+ assert.equal(h.getUploaded(),uploaded,'막힌 주문은 올리지 않는다');
+ await assert.rejects(h.checks.requestCheck({session,orderSubmissionId:id,channel,expectedEvidenceHash:'h',note:''}),same,'확인 요청');
+ const list=await h.core.listForReviewer({session,limit:100});
+ assert.equal(ids({ok:list}).includes(id),false,'목록');
+ assert.equal(list.hasMore,listedAs!=='forbidden','더 있음 표시');
+ if(!staff)return;
+ const requestId=await staffRequest(h,id,channel);
+ await assert.rejects(h.checks.getForStaff({actor:STAFF,requestId}),same,'직원 열기');
+ await assert.rejects(h.checks.decideForStaff({actor:STAFF,requestId,decision:'confirmed',note:'',expectedEvidenceHash:'h'}),same,'직원 판정');
+}
+const scenario=(name,run)=>test(name,async t=>{
+ t.mock.method(logger,'warn',()=>{});
+ const h=await fixture();
+ try{await run(h,t);}finally{await h.pg.close();}
+});
+
+// ① 참여의 소유자가 비어 있음
+scenario('참여 소유자가 비어 있어도 그 참여가 이 주문을 가리키면 열린다(본인·타계정·묶음)',async h=>{
+ await subAccount(h);
+ const mine=await joined(h,30,{app:{owner:null}}),theirs=await joined(h,31,{app:{owner:null},phone:'01099998888'});
+ await setApp(h,1,'owner_reviewer_id',null);
+ await assertOpen(h,self,mine);await assertOpen(h,sub,theirs);await assertOpen(h,self,BUNDLE,'naver');
+ assert.equal((await h.pg.query('SELECT count(*)::int AS n FROM campaign_applications WHERE owner_reviewer_id IS NOT NULL')).rows[0].n,0,'참여에 소유자를 쓰지 않는다(결정 221)');
+});
+for(const [name,breakIt]of [
+ ['되돌아오는 연결이 없음',h=>setApp(h,30,'order_submission_id',null)],
+ ['참여가 다른 주문을 가리킴',h=>setApp(h,30,'order_submission_id',U(999))],
+ ['참여 명의가 다름',h=>setApp(h,30,'participant_identity_id',U(998))],
+])scenario('참여 소유자가 비어 있고 '+name+' = 여전히 막힘',async h=>{
+ const id=await joined(h,30,{app:{owner:null}});await breakIt(h);
+ await assertBlocked(h,self,id);
+});
+scenario('참여 소유자가 다른 사람으로 적혀 있으면 되돌아오는 연결이 있어도 막힘',async h=>{
+ await assertBlocked(h,self,await joined(h,30,{app:{owner:STRANGER}}));
+});
+scenario('주문 소유자가 남이면 참여 소유자가 비어 있어도 로그인 확인에서 먼저 막힘',async h=>{
+ const id=await joined(h,30,{app:{owner:null},owner_reviewer_id:STRANGER});
+ await assert.rejects(h.core.getForReviewer({session:self,orderSubmissionId:id}),e=>e.code==='CAPTURE_FORBIDDEN'&&e.status===403);
+ await assert.rejects(h.core.addSupplement(photoInput(self,id,'single','h')),e=>e.code==='CAPTURE_FORBIDDEN');
+ assert.equal(ids(await listed(h,self)).includes(id),false);
+});
+scenario('주문·참여 소유자가 둘 다 없는 옛 주문의 직원 보기는 종전 그대로',async h=>{
+ const id=await joined(h,30,{app:{owner:null},owner_reviewer_id:null});await setApp(h,30,'order_submission_id',null);
+ assert.equal((await h.checks.getForStaff({actor:STAFF,requestId:await staffRequest(h,id,'single')})).item.orderSubmissionId,id);
+ await assert.rejects(h.core.getForReviewer({session:self,orderSubmissionId:id}),e=>e.code==='CAPTURE_OWNERSHIP_UNKNOWN');
+});
+scenario('타계정은 참여 소유자가 비어 있다고 남의 명의 주문을 보지 못한다',async h=>{
+ await subAccount(h);await joined(h,31,{phone:'01099998888'});
+ const other=await joined(h,30,{app:{owner:null}});
+ await assertBlocked(h,sub,other,{code:'CAPTURE_FORBIDDEN',status:403,listedAs:'forbidden',staff:false});
+});
+
+// ② 참여의 카드가 주문의 카드와 다름
+scenario('참여 카드가 주문 카드와 달라도 둘 다 주문 소유자의 카드면 주문 카드로 열린다(전화 뒤 8자리가 달라도)',async h=>{
+ await addCard(h,CARD_A);await addCard(h,CARD_B);await addCard(h,CARD_ELSE,{phone8:'55556666'});
+ for(const [n,card]of [[30,CARD_B],[31,CARD_ELSE]]){
+  const id=await joined(h,n,{app:{card},participant_card_id:CARD_A});
+  await assertOpen(h,self,id);
+ }
+});
+for(const [name,orderCard,appCard]of [
+ ['주문에 카드가 없음',null,CARD_B],
+ ['참여 카드 기록이 없음',CARD_A,CARD_MISSING],
+ ['참여 카드가 남의 것',CARD_A,CARD_X],
+ ['주문 카드 기록이 없음',CARD_MISSING,CARD_B],
+ ['주문 카드가 남의 것',CARD_X,CARD_B],
+])scenario('카드가 다른데 '+name+' = 여전히 막힘',async h=>{
+ await addCard(h,CARD_A);await addCard(h,CARD_B);await addCard(h,CARD_X,{owner:STRANGER});
+ await assertBlocked(h,self,await joined(h,30,{app:{card:appCard},participant_card_id:orderCard}));
+});
+scenario('타계정의 명의 확인은 주문의 카드로만 한다',async h=>{
+ await subAccount(h);
+ await addCard(h,CARD_SUB,{phone8:'99998888'});await addCard(h,CARD_SELF);
+ // 주문 카드 = 타계정, 참여 카드 = 본인 → 타계정 것
+ const mine=await joined(h,30,{app:{card:CARD_SELF},participant_card_id:CARD_SUB,phone:'01099998888'});
+ await assertOpen(h,sub,mine);
+ // 주문 카드 = 본인, 참여 카드 = 타계정 → 타계정에게는 남의 명의
+ const other=await joined(h,31,{app:{card:CARD_SUB},participant_card_id:CARD_SELF,phone:'01099998888'});
+ await assert.rejects(h.core.getForReviewer({session:sub,orderSubmissionId:other}),e=>e.code==='CAPTURE_FORBIDDEN'&&e.status===403);
+ await assert.rejects(h.core.addSupplement(photoInput(sub,other,'single','h')),e=>e.code==='CAPTURE_FORBIDDEN');
+ const list=await h.core.listForReviewer({session:sub,limit:100});
+ assert.deepEqual([ids({ok:list}),list.hasMore],[[mine],false]);
+ await assertOpen(h,self,other);
+});
+scenario('참여 카드는 주문 카드와 다를 때만 더 읽는다',async h=>{
+ await addCard(h,CARD_A);await addCard(h,CARD_B);
+ for(const [n,card,reads]of [[30,CARD_A,1],[31,null,1],[32,CARD_B,2]]){
+  const id=await joined(h,n,{app:{card},participant_card_id:CARD_A});
+  const t=traced(h);await t.core.getForReviewer({session:self,orderSubmissionId:id});
+  assert.equal(t.log.filter(x=>/FROM reviewer_identity_cards/.test(x.sql)).length,reads,'참여 카드 '+card);
+ }
+ const t=traced(h);await t.core.listForReviewer({session:self});
+ assert.equal(t.log.filter(x=>/FROM reviewer_identity_cards/.test(x.sql)).length,1,'목록은 한 번에');
+});
+
+// ③ 같은 참여 번호가 글자와 숫자로
+scenario('묶음 주문의 두 칸이 같은 참여면 사진 추가·직원 확인까지 된다',async h=>{
+ await h.pg.query('UPDATE order_submissions SET campaign_application_id=1 WHERE id=$1',[BUNDLE]);
+ await assertOpen(h,self,BUNDLE,'coupang');
+});
+for(const [name,badApp]of [['구매양식 쪽 참여',2],['묶음 쪽 참여',1]])scenario('두 칸이 서로 다른 참여면 둘 다 본다 — '+name+'가 남의 것이면 막힘',async h=>{
+ await addApplication(h,2,'local-campaign',BUNDLE);
+ await setApp(h,badApp,'owner_reviewer_id',STRANGER);
+ await assertBlocked(h,self,BUNDLE,{channel:'naver'});
+});
+scenario('두 칸 중 하나가 없는 참여를 가리키면 막힘',async h=>{
+ await h.pg.query('UPDATE order_submissions SET campaign_application_id=999 WHERE id=$1',[BUNDLE]);
+ await assertBlocked(h,self,BUNDLE,{code:'CAPTURE_UNAVAILABLE',status:503,channel:'naver'});
+});
+
+// ④ 목록에서 빼기
+const warned=()=>logger.warn.mock.calls.map(c=>c.arguments);
+const dropped=(...pairs)=>[[WARN,{orders:pairs.map(([orderSubmissionId,code])=>({orderSubmissionId,code}))}]];
+async function sameAsViews(h,session,list){
+ for(const item of list.items)assert.deepEqual(item,(await h.core.getForReviewer({session,orderSubmissionId:item.orderSubmissionId})).item);
+}
+const broken=(h,n,extra)=>addOrder(h,n,{campaign_application_id:9000+n,...extra});           // 끊긴 연결
+const moved=(h,n,extra)=>addOrder(h,n,{participant_card_id:CARD_MISSING,...extra});          // 주문 명의 연결 불명
+const unknown=(h,n,extra)=>addOrder(h,n,{participant_identity_key_hash:'h',phone:'01099998888',...extra}); // 타계정에게 명의 불명
+
+scenario('뺀 주문이 없으면 기록도 없고 더 있음 표시도 없다',async h=>{
+ const list=await h.core.listForReviewer({session:self});
+ assert.equal(list.hasMore,false);assert.deepEqual(warned(),[]);
+});
+scenario('빠진 주문이 있으면 더 있음 + 경고 한 번(주문 번호와 이유 코드만)',async h=>{
+ await broken(h,40,{minutes:1,recipient:'비밀이름',phone:'01055554444'});await moved(h,41,{minutes:2});
+ const list=await h.core.listForReviewer({session:self});
+ assert.deepEqual([ids({ok:list}).sort(),list.hasMore],[[SINGLE,BUNDLE].sort(),true]);
+ assert.deepEqual(warned(),dropped([U(40),'dual_scope_changed_retry'],[U(41),'CAPTURE_AFFINITY_CHANGED']));
+ await sameAsViews(h,self,list);
+});
+scenario('타계정: 명의 불명은 빼고 자기 주문은 보인다 · 남의 주문은 표시 없이 건너뛴다',async h=>{
+ await subAccount(h);await addOrder(h,31,{phone:'01099998888'});
+ const clean=await h.core.listForReviewer({session:sub});
+ assert.deepEqual([ids({ok:clean}),clean.hasMore,warned()],[[U(31)],false,[]],'남의 주문(CAPTURE_FORBIDDEN)');
+ await unknown(h,40);
+ const list=await h.core.listForReviewer({session:sub});
+ assert.deepEqual([ids({ok:list}),list.hasMore],[[U(31)],true]);
+ assert.deepEqual(warned(),dropped([U(40),'CAPTURE_OWNERSHIP_UNKNOWN']));
+ await assert.rejects(h.core.getForReviewer({session:sub,orderSubmissionId:U(40)}),e=>e.code==='CAPTURE_OWNERSHIP_UNKNOWN'&&e.status===409);
+});
+for(const [name,first,second,code,status,logged]of [
+ ['끊긴 연결이 앞',broken,moved,'CAPTURE_UNAVAILABLE',503,['dual_scope_changed_retry','CAPTURE_AFFINITY_CHANGED']],
+ ['명의 연결 불명이 앞',moved,broken,'CAPTURE_AFFINITY_CHANGED',409,['CAPTURE_AFFINITY_CHANGED','dual_scope_changed_retry']],
+])scenario('보여 줄 것이 하나도 없으면 빈 목록이 아니라 맨 앞 오류 — '+name,async h=>{
+ await h.pg.query('UPDATE order_submissions SET deleted_at=now() WHERE id=ANY($1::uuid[])',[[SINGLE,BUNDLE]]);
+ await first(h,40,{minutes:1});await second(h,41,{minutes:2});
+ await assert.rejects(h.core.listForReviewer({session:self}),e=>e.code===code&&e.status===status);
+ assert.deepEqual(warned(),dropped([U(40),logged[0]],[U(41),logged[1]]));
+});
+scenario('남은 주문이 전부 종료된 것이어도 빈 목록 대신 오류',async h=>{
+ await h.pg.query('UPDATE tab_configs SET is_closed=true');await moved(h,40);
+ await assert.rejects(h.core.listForReviewer({session:self}),e=>e.code==='CAPTURE_AFFINITY_CHANGED');
+});
+for(const [name,error,code,status]of [
+ ['예상 못 한 오류',()=>new Error('boom'),'CAPTURE_UNAVAILABLE',503],
+ ['로그인 오류',()=>Object.assign(new Error('x'),{code:'REVIEWER_AUTH_INVALID',status:401}),'REVIEWER_AUTH_INVALID',401],
+ ['조회 불가',()=>Object.assign(new Error('x'),{code:'CAPTURE_UNAVAILABLE',status:503}),'CAPTURE_UNAVAILABLE',503],
+ ['본인 로그인의 권한 거절',()=>Object.assign(new Error('x'),{code:'CAPTURE_FORBIDDEN',status:403}),'CAPTURE_FORBIDDEN',403],
+])scenario('빼지 않는 오류는 다른 주문이 있어도 목록 전체가 실패 — '+name,async(h,t)=>{
+ t.mock.method(lifecycle,'assertOrderLinks',order=>{if(order.id===BUNDLE)throw error();});
+ await assert.rejects(h.core.listForReviewer({session:self}),e=>e.code===code&&e.status===status);
+});
+scenario('뺀 주문은 페이지 자리를 차지하지 않는다 · 페이지를 채운 뒤의 주문은 판정하지 않는다',async h=>{
+ await h.pg.query('UPDATE order_submissions SET deleted_at=now() WHERE id=ANY($1::uuid[])',[[SINGLE,BUNDLE]]);
+ await moved(h,40,{minutes:1});await addOrder(h,41,{minutes:2});await addOrder(h,42,{minutes:3});await moved(h,43,{minutes:4});
+ for(const [limit,want,logged]of [[1,[41],[40]],[2,[41,42],[40,43]],[100,[41,42],[40,43]]]){
+  logger.warn.mock.resetCalls();
+  const list=await h.core.listForReviewer({session:self,limit});
+  assert.deepEqual([ids({ok:list}),list.hasMore],[want.map(U),true],'limit '+limit);
+  assert.deepEqual(warned(),dropped(...logged.map(n=>[U(n),'CAPTURE_AFFINITY_CHANGED'])),'limit '+limit);
+ }
+ await h.pg.query('UPDATE order_submissions SET deleted_at=now() WHERE id=ANY($1::uuid[])',[[U(40)]]);
+ logger.warn.mock.resetCalls();
+ const first=await h.core.listForReviewer({session:self,limit:1});
+ assert.deepEqual([ids({ok:first}),first.hasMore,warned()],[[U(41)],true,[]]);
+});
+
+// 실제 PostgreSQL 에서도 같은 값(글자 bigint · 숫자 integer)으로 열리는지
+async function acceptedScenario(h){
+ await addCard(h,CARD_A);await addCard(h,CARD_B);
+ const blank=await joined(h,30,{app:{owner:null}}),cards=await joined(h,31,{app:{card:CARD_B},participant_card_id:CARD_A});
+ await h.pg.query('UPDATE order_submissions SET campaign_application_id=1 WHERE id=$1',[BUNDLE]);
+ for(const [id,channel]of [[blank,'single'],[cards,'single'],[BUNDLE,'naver']])await assertOpen(h,self,id,channel);
+}
+test('빠진 소유자·다른 카드·두 참여 번호가 한 목록에서 함께 열린다',async()=>{
+ const h=await fixture();
+ try{
+  await acceptedScenario(h);
+  const list=await listed(h,self);
+  assert.deepEqual(list,await expected(h,self));assert.equal(list.ok.items.length,4);
+ }finally{await h.pg.close();}
+});
+
 const native=process.env.CAPTURE_NATIVE_PG_TEST==='1';
 async function nativeHarness(run){
  const {startNativeCaptureDatabase}=require('./helpers/captureNativePgFixture');
@@ -335,6 +577,7 @@ async function nativeHarness(run){
  }finally{await cluster.close();}
 }
 test('native PostgreSQL: 같은 결과',{skip:!native,timeout:120000},()=>nativeHarness(equalityScenario));
+test('native PostgreSQL: 빠진 소유자·다른 카드·두 참여 번호',{skip:!native,timeout:120000},()=>nativeHarness(acceptedScenario));
 test('native PostgreSQL: 다른 거래가 주문을 잠그고 있어도 목록은 답한다',{skip:!native,timeout:120000},()=>nativeHarness(async(h,cluster)=>{
  const holder=await cluster.pool.connect();
  try{
