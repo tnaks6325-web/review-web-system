@@ -2,6 +2,7 @@
 // Append-only reviewer evidence. Original purchase, identity and payout ledgers are read-only.
 const {createHash,randomUUID}=require('node:crypto');
 const lifecycle=require('./dualChannelLifecycle.service');
+const {lockedReader,listReader}=require('./purchaseCaptureListReader');
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const fail=(code,error,status=409)=>Object.assign(new Error(error),{code,status,error});
@@ -14,57 +15,56 @@ function createService({db,drive,requestInTx}={}){
   if(!session?.ownerReviewerId)throw fail('REVIEWER_AUTH_REQUIRED','리뷰어 로그인이 필요합니다.',401);
   if(!UUID.test(String(session.ownerReviewerId))||!/^\d{8}$/.test(session.loginPhone8||'')||!['self','sub'].includes(session.loginKind))throw fail('REVIEWER_AUTH_INVALID','다시 로그인해 주세요.',401);
  }
- async function authorize(client,order,{session,forStaff}){
+ async function authorize(read,order,{session,forStaff}){
   if(forStaff)return;
   if(!order.owner_reviewer_id)throw fail('CAPTURE_OWNERSHIP_UNKNOWN','이전 주문의 소유자를 확인할 수 없어요. 담당자에게 문의해 주세요.');
   if(String(order.owner_reviewer_id).toLowerCase()!==session.ownerReviewerId.toLowerCase())throw fail('CAPTURE_FORBIDDEN','본인 주문만 확인할 수 있어요.',403);
-  const owner=(await client.query('SELECT id,phone8,sub_accounts FROM reviewers WHERE id=$1',[session.ownerReviewerId])).rows[0];
+  const owner=await read.owner(session.ownerReviewerId);
   if(!owner)throw fail('REVIEWER_AUTH_INVALID','다시 로그인해 주세요.',401);
   if(session.loginKind==='self'){
    if(owner.phone8!==session.loginPhone8)throw fail('REVIEWER_AUTH_INVALID','다시 로그인해 주세요.',401);
   }else{
-   const identity=await require('./reviewerIdentity.service').resolveParticipantIdentity({client,ownerReviewerId:owner.id,participantPhone8:session.loginPhone8});
+   const identity=await read.participantIdentity(owner.id,session.loginPhone8);
    const subs=Array.isArray(owner.sub_accounts)?owner.sub_accounts:[];
    if(!identity&&subs.filter(s=>String(s.phone||'').replace(/\D/g,'').slice(-8)===session.loginPhone8).length!==1)throw fail('REVIEWER_AUTH_INVALID','다시 로그인해 주세요.',401);
    if(!order.participant_identity_id&&!order.participant_card_id&&order.participant_identity_key_hash)throw fail('CAPTURE_OWNERSHIP_UNKNOWN','이전 주문의 참여 명의를 확인할 수 없어요. 담당자에게 문의해 주세요.');
    if(order.participant_identity_id ? !identity||identity.id!==order.participant_identity_id : String(order.phone||'').replace(/\D/g,'').slice(-8)!==session.loginPhone8)throw fail('CAPTURE_FORBIDDEN','현재 로그인한 명의의 주문만 확인할 수 있어요.',403);
   }
  }
- async function inspectInTx(client,{session,actor,orderSubmissionId,forStaff=false}){
+ async function inspectInTx(client,{session,actor,orderSubmissionId,forStaff=false},read=lockedReader(client)){
   checkCaller({session,actor,forStaff});
   if(typeof orderSubmissionId!=='string'||!UUID.test(orderSubmissionId))throw fail('CAPTURE_ORDER_INVALID','주문을 다시 선택해 주세요.',404);
-  const order=(await client.query('SELECT * FROM order_submissions WHERE id=$1 FOR UPDATE',[orderSubmissionId])).rows[0];
+  const order=await read.order(orderSubmissionId);
   if(!order)throw fail('CAPTURE_ORDER_NOT_FOUND','주문을 찾을 수 없어요.',404);
-  await authorize(client,order,{session,forStaff});
+  await authorize(read,order,{session,forStaff});
   if(order.participant_identity_id){
-   const identity=(await client.query('SELECT owner_reviewer_id FROM reviewer_identities WHERE id=$1',[order.participant_identity_id])).rows[0];
+   const identity=await read.identityOwner(order.participant_identity_id);
    if(!identity||identity.owner_reviewer_id!==order.owner_reviewer_id)throw fail('CAPTURE_AFFINITY_CHANGED','주문 명의 연결을 확인할 수 없어요. 담당자에게 문의해 주세요.');
   }
   if(order.participant_card_id){
-   const card=await require('./reviewerIdentityCards.service').readOrderCardBinding(client,order.participant_card_id);
+   const card=await read.cardBinding(order.participant_card_id);
    if(!card||card.owner_reviewer_id!==order.owner_reviewer_id)throw fail('CAPTURE_AFFINITY_CHANGED','주문 명의 연결을 확인할 수 없어요. 담당자에게 문의해 주세요.');
    if(!forStaff&&session.loginKind==='sub'&&card.phone8!==session.loginPhone8)throw fail('CAPTURE_FORBIDDEN','현재 로그인한 명의의 주문만 확인할 수 있어요.',403);
   }
-  const apps=(await client.query('SELECT * FROM campaign_applications WHERE id=ANY($1::int[]) ORDER BY id',[ [...new Set([order.campaign_application_id,order.purchase_bundle_application_id].filter(x=>x!=null))] ])).rows;
   const expectedApps=[...new Set([order.campaign_application_id,order.purchase_bundle_application_id].filter(x=>x!=null))];
+  const apps=await read.applications(expectedApps);
   if(apps.length!==expectedApps.length||apps.some(a=>a.owner_reviewer_id!==order.owner_reviewer_id||a.order_submission_id&&a.order_submission_id!==order.id||a.participant_identity_id&&a.participant_identity_id!==order.participant_identity_id||a.participant_card_id&&a.participant_card_id!==order.participant_card_id))throw fail('CAPTURE_AFFINITY_CHANGED','주문 연결이 바뀌었어요. 담당자에게 문의해 주세요.');
   const campaignId=apps[0]?.campaign_id;
-  const campaign=campaignId?(await client.query('SELECT * FROM recruit_campaigns WHERE id=$1',[campaignId])).rows[0]:null;
+  const campaign=campaignId?await read.campaign(campaignId):null;
   if(apps.length&&(!campaign||apps.some(a=>a.campaign_id!==campaign.id)
    ||!((order.sheet_id==='campaign:'+campaign.id&&order.tab_name==='campaign:'+campaign.id)
     ||(order.sheet_id===campaign.linked_sheet_id&&(order.tab_name===campaign.linked_tab_name||order.gid&&order.gid===campaign.linked_tab_gid)))))throw fail('CAPTURE_AFFINITY_CHANGED','작업 연결을 확인할 수 없어요. 담당자에게 문의해 주세요.');
   if(order.purchase_bundle_version){
-   const channels=(await client.query('SELECT channel FROM order_purchase_channels WHERE order_submission_id=$1 ORDER BY channel FOR UPDATE',[order.id])).rows;
+   const channels=await read.purchaseChannels(order.id);
    if(order.purchase_bundle_version!==1||channels.length!==2||channels[0].channel!=='coupang'||channels[1].channel!=='naver')throw fail('CAPTURE_AFFINITY_CHANGED','구매처 기록을 확인할 수 없어요. 담당자에게 문의해 주세요.');
   }
-  const finishedSql=require('./reviewObligation.service').finishedTabSql('tc.sheet_id','tc.tab_name','tc.tab_gid');
-  const configs=(await client.query(`SELECT tc.*,${finishedSql} AS finished,EXISTS(SELECT 1 FROM index_master_archive a WHERE a.sheet_id=tc.sheet_id AND a.tab_name=tc.tab_name) AS archived FROM tab_configs tc WHERE (sheet_id=$1 AND tab_name=$2) OR (sheet_id=$3 AND tab_name=$4)`,[order.sheet_id,order.tab_name,campaign?.linked_sheet_id||'',campaign?.linked_tab_name||''])).rows;
+  const configs=await read.tabConfigs([[order.sheet_id,order.tab_name],[campaign?.linked_sheet_id||'',campaign?.linked_tab_name||'']]);
   const linked=configs.find(c=>c.sheet_id===campaign?.linked_sheet_id&&c.tab_name===campaign?.linked_tab_name);
   const direct=configs.find(c=>c.sheet_id===order.sheet_id&&c.tab_name===order.tab_name);
   const context={order,channels:order.purchase_bundle_version?['naver','coupang']:['single'],evidenceByChannel:{},displayName:campaign?.title||linked?.display_name||linked?.tab_name||direct?.display_name||order.tab_name||'구매 작업',participantName:order.recipient||order.orderer||'',session,actor,campaignThumb:campaign?campaign.thumbnail_url:undefined};
-  const supplements=(await client.query('SELECT * FROM purchase_capture_supplements WHERE order_submission_id=$1 ORDER BY id',[order.id])).rows;
-  const uploadSession=order.purchase_bundle_version?null:(await client.query('SELECT status,failure_code FROM purchase_submission_sessions WHERE order_submission_id=$1 ORDER BY updated_at DESC,id DESC LIMIT 1',[order.id])).rows[0];
-  const artifacts=order.purchase_bundle_version?(await client.query("SELECT * FROM purchase_capture_artifacts WHERE order_submission_id=$1 AND status='committed' AND superseded_at IS NULL ORDER BY channel,role,id FOR UPDATE",[order.id])).rows:[];
+  const supplements=await read.supplements(order.id);
+  const uploadSession=order.purchase_bundle_version?null:await read.uploadSession(order.id);
+  const artifacts=order.purchase_bundle_version?await read.artifacts(order.id):[];
   for(const channel of context.channels){
    const originals=channel==='single'?[['original:1',order.capture_file_id,order.capture_uploaded_at],['original:2',order.capture_file_id_2,order.capture2_uploaded_at]].filter(x=>x[1]).map(([id,fileId,createdAt])=>({id,fileId,createdAt,isSupplement:false})):
     artifacts.filter(a=>a.channel===channel).map(a=>({id:a.id,fileId:a.file_id,createdAt:a.created_at,isSupplement:false}));
@@ -77,30 +77,21 @@ function createService({db,drive,requestInTx}={}){
   }
   return context;
  }
- async function viewInTx(client,context){
-  const requests=(await client.query('SELECT * FROM purchase_capture_check_requests WHERE order_submission_id=$1 ORDER BY created_at DESC,id DESC',[context.order.id])).rows;
+ async function viewInTx(client,context,read=lockedReader(client)){
+  const requests=await read.checkRequests(context.order.id);
   const channels=context.channels.map(channel=>{
    const e=context.evidenceByChannel[channel],r=requests.find(r=>r.channel===channel&&r.evidence_hash===e.evidenceHash);
    return {channel,label:{single:'구매캡처',naver:'네이버',coupang:'쿠팡'}[channel],photos:e.photos,evidenceHash:e.evidenceHash,saveState:e.saveState,
     reviewState:r?.status||'not_requested',reason:r?.status==='needs_photo'?r.note:context.order.purchase_bundle_version&&context.order.purchase_identity_review?.status==='pending'?'명의 확인은 별도로 진행 중이에요. 사진 확인과 입금 승인은 별개예요.':null,
     request:publicRequest(r),capabilities:e.capabilities};
   });
-  return {orderSubmissionId:context.order.id,displayName:context.displayName,participantName:context.participantName,thumbnailUrl:await thumbnailInTx(client,context),channels};
+  return {orderSubmissionId:context.order.id,displayName:context.displayName,participantName:context.participantName,thumbnailUrl:await thumbnail(context,read),channels};
  }
  // 리뷰어 창의 작은 상품 사진(결정 370) = 모집공고 카드와 같은 공고 썸네일. 참여 연결이 없는 작업 주문은 그 작업에 연결된 공고에서 찾는다.
  // https 주소만 내보낸다(화면이 그대로 <img src> 로 쓰므로). 없으면 null → 화면은 빈 자리 표시.
- async function thumbnailInTx(client,context){
+ async function thumbnail(context,read){
   let url=context.campaignThumb;
-  if(url===undefined){
-   // 사진은 꾸밈이다 — 이 조회가 실패해도 목록·사진 처리 트랜잭션을 깨지 않게 SAVEPOINT 로 가둔다(실패 = 빈 자리).
-   try{await client.query('SAVEPOINT purchase_capture_thumb');}catch(_){return null;}
-   try{
-    url=(await client.query(`SELECT thumbnail_url FROM recruit_campaigns
-     WHERE (linked_sheet_id=$1 AND linked_tab_name=$2) OR $1='campaign:'||id
-     ORDER BY (NULLIF(thumbnail_url,'') IS NULL),id DESC LIMIT 1`,[context.order.sheet_id,context.order.tab_name])).rows[0]?.thumbnail_url;
-    await client.query('RELEASE SAVEPOINT purchase_capture_thumb');
-   }catch(_){await client.query('ROLLBACK TO SAVEPOINT purchase_capture_thumb');await client.query('RELEASE SAVEPOINT purchase_capture_thumb');return null;}
-  }
+  if(url===undefined)url=await read.workThumbnail(context.order);
   url=String(url||'').trim();
   return /^https:\/\/[^\s"'<>\\]+$/.test(url)&&url.length<=2048?url:null;
  }
@@ -117,21 +108,39 @@ function createService({db,drive,requestInTx}={}){
   }catch(e){if(e.code&&[400,401,403,404,409,413,503].includes(e.status))throw fail(e.code,e.error||e.message,e.status);throw unavailable();}
  }
  const getForReviewer=({session,orderSubmissionId})=>withOrderTransaction({session,orderSubmissionId},async(client,context)=>({item:await viewInTx(client,context)}));
+ // 읽기 전용 한 시점: 잠금을 잡지 않고, 쓰기·FOR UPDATE 는 DB 가 거절한다.
+ async function snapshot(run){
+  const client=await db.connect();
+  try{
+   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+   const result=await run(client);
+   await client.query('COMMIT');
+   return result;
+  }catch(e){try{await client.query('ROLLBACK');}catch(_){/* 원래 오류를 알린다 */}throw e;}
+  finally{client.release();}
+ }
+ // 목록은 아무것도 쓰지 않는다 — 사진에 대한 모든 동작은 잠금 경로와 evidenceHash 확인을 거친다(결정 567).
  async function listForReviewer({session,limit=20}){
   checkCaller({session});
   try{
-   await authorize(db,{owner_reviewer_id:session.ownerReviewerId,phone:session.loginPhone8},{session});
+   // 소유자·참여 명의는 여기서 한 번 읽고 주문 판정에 다시 쓴다.
+   const memo=run=>{const seen=new Map();return (...args)=>{const key=JSON.stringify(args);if(!seen.has(key))seen.set(key,run(...args));return seen.get(key);};};
+   const direct=lockedReader(db),caller={owner:memo(direct.owner),participantIdentity:memo(direct.participantIdentity)};
+   await authorize(caller,{owner_reviewer_id:session.ownerReviewerId,phone:session.loginPhone8},{session});
    const pageSize=Math.max(1,Math.min(100,Math.trunc(Number(limit)||20))),scanLimit=Math.max(100,pageSize*4);
    const rows=(await db.query(`SELECT os.id FROM order_submissions os WHERE owner_reviewer_id=$1 AND deleted_at IS NULL
     AND mirror_status NOT IN ('canceled','cancelled') AND (submitted_at>now()-interval '14 days'
      OR EXISTS(SELECT 1 FROM purchase_capture_check_requests r WHERE r.order_submission_id=os.id
        AND (r.status IN ('pending','needs_photo') OR r.updated_at>now()-interval '14 days')))
     ORDER BY submitted_at DESC,id DESC LIMIT $2`,[session.ownerReviewerId,scanLimit+1])).rows;
-   const items=[];
-   for(const row of rows.slice(0,scanLimit)){
+   const items=[],ids=rows.slice(0,scanLimit).map(row=>row.id);
+   const read=ids.length?await snapshot(client=>listReader(client,ids,caller)):null;
+   for(const orderSubmissionId of ids){
     let item;
-    try{item=(await getForReviewer({session,orderSubmissionId:row.id})).item;}
-    catch(e){if(session.loginKind==='sub'&&e.code==='CAPTURE_FORBIDDEN')continue;throw e;}
+    try{
+     read.assertOrderLinks(orderSubmissionId);
+     item=await viewInTx(null,await inspectInTx(null,{session,orderSubmissionId},read),read);
+    }catch(e){if(session.loginKind==='sub'&&e.code==='CAPTURE_FORBIDDEN')continue;throw e;}
     if(item.channels.some(c=>c.capabilities.canAdd))items.push(item);
     if(items.length>pageSize)break;
    }
