@@ -320,7 +320,17 @@ function variedWorld() {
   }, { multi: 2 });
 }
 
-const net = { world: null, batch: null, log: [], warns: [], flight: { batch: 0, one: 0 }, max: { batch: 0, one: 0 } };
+// 같은 자료를 계약 id 만 바꿔 쓴다 — 앞선 검사가 채운 20초 저장(실패하면 오래돼도 돌려준다)이 섞이지 않게.
+function renamed(p) {
+  const base = variedWorld().contracts;
+  return worldOf(Object.fromEntries(Object.entries(base).map(([id, c]) => [p + id, {
+    sales: c.sales && { ...c.sales, id: p + id },
+    quotes: c.quotes.map(q => ({ ...q, sales_id: p + id })),
+    inv: c.inv.map(t => ({ ...t, sales_id: t.sales_id === id ? p + id : t.sales_id })),
+  }])), { [p + 'multi']: 2 });
+}
+
+const net = { world: null, batch: null, down: false, log: [], warns: [], flight: { batch: 0, one: 0 }, max: { batch: 0, one: 0 } };
 const goodBatch = ids => ({ ok: true, items: Object.fromEntries(ids.map((id) => {
   const c = net.world.contracts[id];
   return [id, { sales: c.sales ? only(c.sales, COLS.sales) : null, quotes: c.quotes.map(q => only(q, COLS.quotes)), invoices: c.inv.map(t => only(t, COLS.invoices)) }];
@@ -335,6 +345,7 @@ async function batchFetch(url, opts = {}) {
   net.flight[kind]++; net.max[kind] = Math.max(net.max[kind], net.flight[kind]);
   await new Promise(r => setImmediate(r));
   net.flight[kind]--;
+  if (net.down) throw new TypeError('fetch failed');   // 인트라넷 전체 장애
   // 실제 통신처럼 받을 때마다 새 객체 — 같은 객체를 주면 저장된 값까지 함께 바뀌어 「저장을 읽었는지」를 못 가린다.
   const ok200 = body => ({ ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(body)) });
   const status = n => ({ ok: false, status: n, json: async () => ({}) });
@@ -371,11 +382,11 @@ async function batchPart() {
   const expire = () => { skew += 61000; };   // 20초 저장 · 60초 묶음 저장이 모두 지난 시각
   const reset = () => { net.log = []; net.warns = []; net.max = { batch: 0, one: 0 }; delays.length = 0; };
   const use = (world, batch = null) => {
-    net.world = world; net.batch = batch;
+    net.world = world; net.batch = batch; net.down = false;
     participants.__setPoolForTest(pool([[/WITH raw_tabs AS/, () => ({ rows: world.tabs.map(t => ({ ...t })) })]]));
     svc.__setPoolForTest(gPool());
   };
-  const home = () => { reset(); return svc.homeSettlementSummary({ role: 'admin', scope: 'run', force: true }); };
+  const home = (scope = 'run') => { reset(); return svc.homeSettlementSummary({ role: 'admin', scope, force: true }); };
   const of = kind => net.log.filter(x => x.kind === kind);
 
   const counts = [];
@@ -475,6 +486,62 @@ async function batchPart() {
   const after = (await home()).find(x => x.salesId === 'multi');
   ok(after.paidAmount === 5000000 && after.totalCost === 5500000 && after.invoice.issuedAmount === 5000000,
     '계약 매칭 직후(fresh=1) 묶음은 20초 저장을 읽지 않고 새 값을 받는다');
+
+  console.log('G-4. 묶음 동시 상한');
+  expire(); use(simpleWorld(481));
+  const seven = await home();
+  ok(seven.length === 481 && of('batch').length === 7 && net.max.batch === 6, `묶음 7개(481건)도 동시에는 6개까지(${net.max.batch})`);
+
+  console.log('G-5. 인트라넷 장애 — 홈이 마지막으로 받은 값');
+  const outage = () => { expire(); net.down = true; return home(); };
+  const bare = (items, p) => items.map(x => ({ ...x, salesId: x.salesId.slice(p.length) }));
+  // 종전(origin/main) = 하나씩 묻기만(묶음 404) → 20초 저장에 남은 마지막 값
+  expire(); use(renamed('old-'), 404); await home();
+  const before = bare(await outage(), 'old-');
+  expire(); use(renamed('new-')); await home();
+  const down1 = bare(await outage(), 'new-');
+  assert.deepStrictEqual(down1, before);
+  const m = down1.find(x => x.salesId === 'multi');
+  ok(m.proxyDown === false && m.paidAmount === 3000000 && m.quote.totalAmount === 5000000 && m.quoteLookupFailed === true && m.invoice.issuedAmount === 2000000,
+    '정상 묶음 뒤 전체 장애 = 종전과 같은 칸 값(금액·계산서 유지 · 견적은 「확인 실패」 표시)');
+  assert.deepStrictEqual(bare(await outage(), 'new-'), before);
+  ok(true, '장애가 이어져도 마지막 값은 지워지지 않는다');
+  const boardDown = await forTab('new-multi');
+  ok(boardDown.proxyDown === true && boardDown.quote === null, '홈의 기억은 홈에서만 쓴다(작업보드 조회는 읽지 않는다)');
+
+  expire(); use(renamed('never-')); net.down = true;
+  const never = await home();
+  ok(never.every(x => x.proxyDown === true && x.quote === null && x.quoteLookupFailed === true && x.invoice === null && x.paidAmount === null),
+    '한 번도 못 받은 계약은 장애 때 종전대로 「확인 필요」');
+
+  const one = (items, id) => items.find(x => x.salesId === id);
+  const pay = (id, n) => { net.world.contracts[id].sales.matched_bank_amount = n; };
+  expire(); use(renamed('gone-')); await home();
+  Object.assign(net.world.contracts['gone-multi'], { sales: null, quotes: [], inv: [] });
+  expire(); await home();                                 // 정상 답 sales:null
+  const removed = one(await outage(), 'gone-multi');
+  ok(removed.proxyDown === true && removed.amount === null && removed.quote === null && removed.invoice === null, '없어진 계약(sales:null)은 장애 때 되살아나지 않는다');
+
+  expire(); use(renamed('rec-')); await home(); await outage();
+  net.down = false; pay('rec-multi', 4000000); expire();
+  ok(one(await home(), 'rec-multi').paidAmount === 4000000, '복구되면 새 값(옛 값 아님)');
+  expire(); net.batch = 404; pay('rec-multi', 4500000);
+  ok(one(await home(), 'rec-multi').paidAmount === 4500000, '하나씩 묻기가 성공하면 그 답이 홈의 기억보다 먼저다');
+  ok(one(await outage(), 'rec-multi').paidAmount === 4500000, '그 뒤 장애 = 더 최근에 받은 값(20초 저장)이지 더 옛 홈 기억이 아니다');
+
+  expire(); use(renamed('late-')); pay('late-multi', 1000000); await forTab('late-multi');   // 작업보드가 먼저 읽고
+  expire(); pay('late-multi', 2000000); await home();                                        // 홈이 나중에 읽었다
+  ok(one(await outage(), 'late-multi').paidAmount === 2000000, '옛 20초 저장이 있어도 홈이 더 늦게 받은 값을 쓴다');
+
+  const linked = renamed('link-');
+  const without = { ...linked, links: linked.links.filter(l => l.salesId !== 'link-multi') };
+  expire(); use(linked); await home(); await home('fin');   // 다른 범위 묶음은 진행 중 계약을 잊지 않는다
+  ok(one(await outage(), 'link-multi').paidAmount === 3000000, '마감 보관함을 읽어도 진행 중 계약의 마지막 값은 남는다');
+  expire(); use(without); await home();                     // 계약 매칭 해제
+  expire(); use(linked); net.down = true;
+  ok(one(await home(), 'link-multi').proxyDown === true && one(await home(), 'link-plans').proxyDown === false,
+    '매칭이 해제된 계약은 기억에서 지운다(다른 계약은 남는다)');
+  net.down = false;
 
   const SVC = fs.readFileSync(path.join(__dirname, '..', 'src', 'services', 'trackB.service.js'), 'utf8');
   ok((SVC.match(/await _settlementSourcesMany\(/g) || []).length === 1 &&(SVC.match(/t\.sales_id \|\| salesId/g) || []).length === 1

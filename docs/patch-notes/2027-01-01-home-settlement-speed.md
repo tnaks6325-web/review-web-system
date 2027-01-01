@@ -9,10 +9,11 @@
 
 ## 변경
 - `server/src/services/trackB.service.js`: `_settlementSourcesMany`(80건씩 · 동시 · 10초) 신설, `homeSettlementSummary` 가 사용. 실패한 묶음의 계약만 종전처럼 하나씩(동시 6). 계산서 거름을 `_invoicesOfSales` 로 분리, `_intranetGet` 에 시간제한 인자(기본 5초 그대로).
+- 장애 때 홈은 마지막으로 받은 값을 종전처럼 보인다(홈 전용 기억 · 서버가 다시 켜지면 비어 있다 — 종전 20초 저장과 같다). 묶음 요청은 동시에 6개까지.
 - `server/tests/homeSettlementColumn.test.js`: 옛 인트라넷 길 유지 + 묶음 조회 절(G) 추가.
 
 ## 검증
-내 컴퓨터 · 가짜 자료(운영 API·DB 접속 0). 이 시험 61개 통과, 서비스를 읽거나 부르는 시험 파일 156개 실패 0(`NODE_ENV=test` · 진짜 PostgreSQL 이 있어야 하는 절은 건너뜀). 전체 시험은 돌리지 않았다.
+내 컴퓨터 · 가짜 자료(운영 API·DB 접속 0). 이 시험 73개 통과, 서비스를 읽거나 부르는 시험 파일 156개 실패 0(`NODE_ENV=test` · 진짜 PostgreSQL 이 있어야 하는 절은 건너뜀). 전체 시험은 돌리지 않았다.
 
 ## 남은 한계
 - 운영에서 빨라진 시간은 **재지 않았다**(종전 실측: 48건 7.3초 · 175건 23.4초).
