@@ -2,34 +2,34 @@
    토스(Toss) 미니멀 핀테크 스킨 — 공통 레이어
    정보·배치·기능은 그대로, "룩"만 토스풍으로 끌어올림.
    각 페이지 인라인 스타일 "뒤"에 로드되어 마지막에 적용됨.
-   강조색 단일: 토스 블루 #3182F6 (딥 #1B64DA / 라이트 #E8F1FE)
+   강조색 단일: 먹색 #1f1b16 (링크·상태 글자 짙은 파랑 #1f4fa3 / 채움 #ece7dc) — 결정 541(종전 토스 블루)
    성공·금액: 민트 #12B886 · 중립 그레이: 토스 팔레트
    ============================================================ */
 /* 결정 441(L8): 버전 고정 — 종전 @latest 는 어느 날 글꼴이 바뀌어도 알 수 없었다. 1.3.9 는 고정 당시 latest 와 바이트 동일(md5 0040fad6…) */
 @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css');
 
 :root{
-  --toss-blue:#3182F6; --toss-blue-deep:#1B64DA; --toss-blue-light:#E8F1FE;
-  --toss-mint:#12B886;
-  --toss-ink:#191F28; --toss-sub:#4E5968; --toss-mute:#8B95A1;
-  --toss-line:#F2F4F6; --toss-fill:#F2F4F6; --toss-fill-2:#F7F8FA;
-  --toss-ring:0 0 0 3px rgba(49,130,246,.18);
-  --toss-shadow:0 1px 2px rgba(17,24,40,.04), 0 6px 20px rgba(17,24,40,.05);
-  --toss-shadow-lg:0 20px 60px rgba(17,24,40,.18);
+  --toss-blue:#1f1b16; --toss-blue-deep:#1f4fa3; --toss-blue-light:#ece7dc;
+  --toss-mint:#1a7f37;
+  --toss-ink:#1f1b16; --toss-sub:#5e554a; --toss-mute:#6a6156;
+  --toss-line:rgba(31,27,22,.08); --toss-fill:#ece7dc; --toss-fill-2:#f4f1ea;
+  --toss-ring:0 0 0 3px rgba(31,27,22,.16);
+  --toss-shadow:0 1px 2px rgba(0,0,0,.05);
+  --toss-shadow-lg:0 24px 60px rgba(0,0,0,.22);
 }
 
 /* ── 타이포: Pretendard · 자간 -0.02em · 숫자 tabular ── */
 body{
   font-family:'Pretendard Variable','Pretendard',-apple-system,BlinkMacSystemFont,
     'Apple SD Gothic Neo','Noto Sans KR',system-ui,sans-serif !important;
-  letter-spacing:-.02em;
+  letter-spacing:0;
   font-variant-numeric:tabular-nums;
   color:var(--toss-ink);
   -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;
   text-rendering:optimizeLegibility;
 }
 h1,h2,h3,.modal-header h2,.modal-header h3,.modal-header .modal-title,
-.login-box h2,.login-card h2,.gate-title{ font-weight:800; letter-spacing:-.025em; }
+.login-box h2,.login-card h2,.gate-title{ font-weight:700; letter-spacing:0; }
 table,.num,.amount,.money,.stat,.stat-value,.grand b,
 [class*="amount"],[class*="num"],[class*="count"],[class*="total"],[class*="price"]{
   font-variant-numeric:tabular-nums; font-feature-settings:"tnum" 1;
@@ -59,7 +59,7 @@ select:focus, textarea:focus{
 
 /* ── 버튼: 둥근 + 굵게 + 누름 scale ── */
 button,.btn{
-  border-radius:12px !important; font-weight:700; letter-spacing:-.01em;
+  border-radius:12px !important; font-weight:600; letter-spacing:0;
   transition:transform .12s ease, background .15s, box-shadow .15s, filter .15s, color .15s;
 }
 button:active,.btn:active,[role="button"]:active{ transform:scale(.97); }
@@ -67,7 +67,7 @@ button:active,.btn:active,[role="button"]:active{ transform:scale(.97); }
 .btn-primary,.btn-submit,.pri,button.pri,.btn-index-build,.ostart,
 .sdp-btn-apply,.seg button.active,.btn-camp-refresh.primary{
   background:var(--toss-blue) !important; color:#fff !important; border:none !important;
-  box-shadow:0 6px 16px rgba(49,130,246,.22) !important;
+  box-shadow:0 1px 2px rgba(0,0,0,.06) !important;
 }
 .btn-primary:hover,.btn-submit:hover,.pri:hover,button.pri:hover,
 .btn-index-build:hover,.ostart:hover{ background:var(--toss-blue-deep) !important; }
@@ -81,12 +81,12 @@ button:active,.btn:active,[role="button"]:active{ transform:scale(.97); }
 /* ── 카드/패널/모달: 큰 라운드 + 소프트 섀도우 (하드 보더 제거) ── */
 .card,.summary-card,.stats-card,.pane-card,.dash-campaign-block,.so-card,.sum-card,
 .login-box,.login-card,.tbl-scroll,.pane,.panel,.index-status-card{
-  border-radius:20px !important;
+  border-radius:14px !important;
   border:1px solid var(--toss-line) !important;
   box-shadow:var(--toss-shadow) !important;
 }
 .modal,.modal-box{
-  border-radius:24px !important; border:none !important;
+  border-radius:14px !important; border:none !important;
   box-shadow:var(--toss-shadow-lg) !important;
 }
 .modal-header{ border-bottom:1px solid var(--toss-line) !important; background:#fff !important; }
@@ -95,24 +95,24 @@ button:active,.btn:active,[role="button"]:active{ transform:scale(.97); }
 /* ── 상태 칩/배지: 완전 둥근 pill + 소프트 톤 ── */
 .pill,.chip,.badge,.tag,.index-badge,.status,.status-pill,
 [class*="badge"],[class*="-pill"],[class*="chip"]{
-  border-radius:999px !important; font-weight:700 !important; border:none !important;
-  letter-spacing:-.01em;
+  border-radius:999px !important; font-weight:600 !important; border:none !important;
+  letter-spacing:0;
 }
 
 /* ── 탭: 흰 배경 + 활성 블루 언더라인 ── */
 .admin-tab-nav,.tab-nav{ background:#fff !important; border-bottom:1px solid var(--toss-line) !important; }
 .admin-tab-btn.active,.tab-btn.active,.tab.active{
-  color:var(--toss-blue) !important; font-weight:800 !important;
+  color:var(--toss-blue) !important; font-weight:700 !important;
   border-bottom-color:var(--toss-blue) !important;
 }
 
 /* ── 표: 세로줄 제거 · 옅은 가로 구분 · 행 호버 ── */
 table{ border-collapse:separate; border-spacing:0; }
 th{ background:var(--toss-fill-2) !important; color:var(--toss-mute) !important;
-    font-weight:700 !important; border:none !important; border-bottom:1px solid var(--toss-line) !important; }
+    font-weight:600 !important; border:none !important; border-bottom:1px solid var(--toss-line) !important; }
 td{ border-left:none !important; border-right:none !important; border-bottom:1px solid var(--toss-line) !important; }
 tbody tr{ transition:background .12s; }
-tbody tr:hover td{ background:#F8FBFF; }
+tbody tr:hover td{ background:#f4f1ea; }
 
 /* ── 관리자 헤더: 네이비 → 흰색 헤더 + 라이트 버튼 (admin 전용 스코프) ── */
 .admin-header{
@@ -141,9 +141,9 @@ tbody tr:hover td{ background:#F8FBFF; }
 }
 .admin-header .btn-topbar i{ opacity:1 !important; }
 .admin-header .btn-topbar:hover{ background:#E5E8EB !important; border-color:#D7DBE0 !important; color:var(--toss-ink) !important; }
-.admin-header .btn-topbar.warn{ background:#FFF6DE !important; border-color:#FBDD96 !important; color:#B7791F !important; }
+.admin-header .btn-topbar.warn{ background:#FFF6DE !important; border-color:#FBDD96 !important; color:#9a5b00 !important; }
 .admin-header .btn-topbar.warn:hover{ background:#FBEFC4 !important; color:#92600F !important; }
-.admin-header .btn-topbar.sys{ background:var(--toss-blue-light) !important; border-color:#CCE0FB !important; color:var(--toss-blue-deep) !important; }
+.admin-header .btn-topbar.sys{ background:var(--toss-blue-light) !important; border-color:rgba(31,27,22,.2) !important; color:var(--toss-blue-deep) !important; }
 
 /* 리뷰제출 (다크용 색상이 !important 였음 → 라이트로 통일) */
 .admin-header .btn-header-sq,
@@ -209,7 +209,7 @@ hr{ border:none; border-top:1px solid var(--toss-line); }
 /* 카드: 큰 라운드 + 소프트 섀도우 + 팝 인 (데스크톱 기본) */
 .toss-ui .modal-box,
 .toss-ui .toss-overlay > div{
-  border-radius:22px !important; border:none !important;
+  border-radius:14px !important; border:none !important;
   box-shadow:var(--toss-shadow-lg) !important;
   animation:tossPop .26s cubic-bezier(.16,1,.3,1) both;
 }
@@ -230,7 +230,7 @@ hr{ border:none; border-top:1px solid var(--toss-line); }
   .toss-ui .modal-box::before,
   .toss-ui .toss-overlay > div::before{
     content:''; display:block; flex:0 0 auto;
-    width:38px; height:4px; border-radius:999px; background:#D7DBE0;
+    width:38px; height:4px; border-radius:6px; background:#D7DBE0;
     margin:9px auto 1px; position:sticky; top:0; z-index:2;
   }
   /* 모달 하단 액션 → 풀폭 세로 스택 (주 CTA가 아래=엄지 영역) */
@@ -252,7 +252,7 @@ hr{ border:none; border-top:1px solid var(--toss-line); }
 .toss-ui .btn-primary:hover, .toss-ui .btn-submit:hover, .toss-ui button.pri:hover,
 .toss-ui .sdp-btn-apply:hover, .toss-ui .btn-index-build:hover{
   transform:translateY(-1px) !important;
-  box-shadow:0 8px 20px rgba(49,130,246,.28) !important;
+  box-shadow:0 1px 2px rgba(0,0,0,.06) !important;
 }
 /* 보조/아이콘/탭 버튼: hover 시 미세 상승 */
 .toss-ui .btn-ghost:hover, .toss-ui .btn-sm:hover, .toss-ui .btn-topbar:hover,

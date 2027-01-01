@@ -17,6 +17,7 @@
  */
 const pool = require('../db/pool');
 const { logger } = require('../utils/logger');
+const { oneDayOpenDate } = require('./campaignWeekend.service');
 const { kstTodayStr, dateOnlyStr, isCarryHold, carryStrategy, heldCarry, pendingCarry, fetchCampaignCounts,
   computeCampaignState, totalQuotaUsage, projectDailyQuotas, optionDayCapacity } = require('./campaignState.service');
 
@@ -101,8 +102,9 @@ async function getPlanOverview(campaignId, { admin = null } = {}) {
       `SELECT round_no, slot_count, to_char(start_date,'YYYY-MM-DD') AS start_date, label, created_by, created_at
          FROM campaign_rounds WHERE campaign_id = $1 ORDER BY round_no`, [campaignId]),
     pool.query(
+      // 게시 전 가격 확인(결정 551)은 인원 조절 이력이 아니다 — 하루 한 줄이 30줄 자리를 밀어내지 않게 뺀다
       `SELECT actor, action, detail, created_at FROM campaign_plan_events
-        WHERE campaign_id = $1 ORDER BY created_at DESC LIMIT 30`, [campaignId]),
+        WHERE campaign_id = $1 AND action <> 'price_checked' ORDER BY created_at DESC LIMIT 30`, [campaignId]),
     // 날짜별 확정 수(KST) — 모달의 "그날 실제 채움" 표시 + 과거 날짜 참고용
     pool.query(
       `SELECT to_char(submitted_at AT TIME ZONE 'Asia/Seoul','YYYY-MM-DD') AS d, COUNT(*) AS n
@@ -292,6 +294,7 @@ async function getPlanOverview(campaignId, { admin = null } = {}) {
     status: camp.status,
     defaultDaily: Number(camp.daily_limit) || 0,
     skipWeekends: camp.skip_weekends === true,
+    oneDayOpenDate: oneDayOpenDate(camp),   // 결정 531 — 하루짜리의 그날은 주말 제외여도 쉬는 날이 아니다(화면은 재판정하지 않는다)
     recruitTotal: displayTotal.total,
     recruitTotalSource: displayTotal.source,
     // ★ 시트 일정 공고의 **실제 총량은 시트 행 수**(computeCampaignState 가 sch.totalSlots 로 판정) —

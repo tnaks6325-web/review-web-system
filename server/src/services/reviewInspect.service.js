@@ -204,7 +204,10 @@ function precheckPolicy({ classified, expectedChannel, slotKey = 'review', revie
  * ════════════════════════════════════════════════════════════════ */
 const SAMPLES_ENABLED = process.env.REVIEW_INSPECT_SAMPLES !== '0';
 const _sampleCache = new Map();                 // `${settingKey}|${url}` → { data, mimeType, ts }
+const _sampleFlight = new Map();                // 같은 키 → 지금 받고 있는 약속(주소 하나는 한 번에 한 번)
 const SAMPLE_TTL = Number(process.env.REVIEW_INSPECT_SAMPLE_TTL_MS || 30 * 60 * 1000);
+/* 한 번의 받기를 여럿이 기다리므로 상한이 있어야 한다 — 드라이브 읽기에는 시간 제한이 없어, 멈춘 받기 하나에 이후 판정이 전부 묶인다 */
+const SAMPLE_FETCH_TIMEOUT_MS = 60 * 1000;
 /* 누적 상한 — "많이"가 아니라 "다르게"가 정확도를 올린다(few-shot은 종류당 2~5장에서 포화).
  * 슬롯당 저장 5장 / 한 판정 동봉 6장. 초과는 조용히 자르지 않고 화면·로그가 말한다. */
 const SAMPLE_SLOT_CAP = Math.max(1, Number(process.env.REVIEW_INSPECT_SAMPLE_SLOT_CAP || 5));
@@ -257,7 +260,10 @@ async function _mutateSampleList(settingKey, { imageUrl, mode, index } = {}) {
      ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = NOW()`,
     [settingKey, list.length ? JSON.stringify(list) : '']
   );
-  for (const k of _sampleCache.keys()) if (k.startsWith(settingKey + '|')) _sampleCache.delete(k);
+  // 받는 중인 것의 표시도 지운다 — 늦게 끝난 옛 받기가 지운 예시를 되살리지 않게(_refreshSample)
+  for (const m of [_sampleCache, _sampleFlight]) {
+    for (const k of m.keys()) if (k.startsWith(settingKey + '|')) m.delete(k);
+  }
   return list;
 }
 
@@ -299,6 +305,32 @@ async function _fetchSample(url) {
 }
 
 /**
+ * 예시 한 장을 받아 저장한다 — 같은 키를 이미 받고 있으면 그 약속을 같이 기다린다.
+ * 빈손(거절·삭제·실패·시간 초과)이면 저장분을 **지운다** — 옛 사진을 계속 쓰지 않고 다음 호출이 다시 받아 본다.
+ * 절대 reject 하지 않는다(기다리지 않고 부르는 자리가 있다).
+ */
+function _refreshSample(ck, url) {
+  const running = _sampleFlight.get(ck);
+  if (running) return running;
+  let timer;
+  const deadline = new Promise(resolve => {
+    timer = setTimeout(() => { _warnSampleSkipped(url, '받기 시간 초과'); resolve(null); }, SAMPLE_FETCH_TIMEOUT_MS);
+  });
+  const p = Promise.race([_fetchSample(url), deadline])
+    .catch(() => null)
+    .then(f => {
+      clearTimeout(timer);
+      if (_sampleFlight.get(ck) !== p) return f;   // 받는 사이에 목록에서 지워졌다 — 저장하지 않는다
+      _sampleFlight.delete(ck);
+      if (f) _sampleCache.set(ck, { ...f, ts: Date.now() });
+      else _sampleCache.delete(ck);
+      return f;
+    });
+  _sampleFlight.set(ck, p);
+  return p;
+}
+
+/**
  * 슬롯 목록 → few-shot 예시 배열. **리뷰 예시와 현금영수증 예시가 같은 경로를 쓴다**
  * (사본을 두면 한쪽만 캐시·URL 검증이 달라진다).
  * @param {Array<{key:string,label:string,settingKey:string,kind:string}>} slots
@@ -312,8 +344,7 @@ async function _loadSampleSlots(slots) {
   const urlOf = {};
   for (const r of rows) if (r.value) urlOf[r.key] = r.value;
 
-  const out = [];
-  const now = Date.now();
+  const wanted = [];
   for (const s of slots) {
     const k = s.settingKey;
     // ★ 누적: 슬롯 하나 = 이미지 여러 장. key 에 **URL 해시 접미**(#xxxx)를 붙인다 —
@@ -321,20 +352,42 @@ async function _loadSampleSlots(slots) {
     //   지문이 바뀌어 옛 캐시가 새 예시를 모른 채 히트하는 것을 막는다(classify 접두 상향과 같은 규율).
     for (const url of parseSampleUrls(urlOf[k])) {
       const imgId = crypto.createHash('sha1').update(url).digest('hex').slice(0, 8);
-      const sampleKey = s.key + '#' + imgId;
-      const ck = k + '|' + url;
-      const hit = _sampleCache.get(ck);
-      if (hit && (now - hit.ts) < SAMPLE_TTL) {
-        out.push({ key: sampleKey, label: s.label, kind: s.kind, data: hit.data, mimeType: hit.mimeType });
-        continue;
-      }
-      const f = await _fetchSample(url);
-      if (!f) continue;
-      _sampleCache.set(ck, { ...f, ts: now });
-      out.push({ key: sampleKey, label: s.label, kind: s.kind, data: f.data, mimeType: f.mimeType });
+      wanted.push({ slot: s, url, ck: k + '|' + url, key: s.key + '#' + imgId });
     }
   }
-  return out;
+  // 없는 것은 동시에 받는다(결과 순서는 위 목록 순서 그대로). TTL 지난 것은 바로 주고 뒤에서 새로 받는다.
+  const now = Date.now();
+  const got = await Promise.all(wanted.map(({ ck, url }) => {
+    const hit = _sampleCache.get(ck);
+    if (!hit) return _refreshSample(ck, url);
+    if (now - hit.ts >= SAMPLE_TTL) _refreshSample(ck, url);   // 기다리지 않는다
+    return hit;
+  }));
+  return wanted.flatMap(({ slot, key }, i) => (got[i]
+    ? [{ key, label: slot.label, kind: slot.kind, data: got[i].data, mimeType: got[i].mimeType }]
+    : []));
+}
+
+/**
+ * 서버가 켜진 뒤 한 번 — 등록된 예시를 미리 받아 배포 직후 첫 판정이 기다리지 않게 한다.
+ * 판정과 같은 로더를 타므로 저장 키가 같다. 한꺼번에 쏟지 않게 묶음별로 차례로, 실패해도 던지지 않는다.
+ */
+async function warmSampleCache() {
+  if (!SAMPLES_ENABLED) return;
+  const started = Date.now();
+  const { REVIEW_SAMPLE_KEYS } = require('../utils/reviewSampleChannels');
+  const { CASH_RECEIPT_SAMPLE_SETTING_KEYS } = require('../utils/cashReceiptChannels');
+  const { ROUTE_SAMPLE_SETTING_KEYS } = require('../utils/routeSampleKinds');
+  let count = 0;
+  for (const group of [REVIEW_SAMPLE_KEYS, CASH_RECEIPT_SAMPLE_SETTING_KEYS, ROUTE_SAMPLE_SETTING_KEYS]) {
+    try {
+      // 저장만 채우므로 이름표(key·label·kind)는 비운다
+      count += (await _loadSampleSlots(group.map(settingKey => ({ settingKey, key: '' })))).length;
+    } catch (e) {
+      logger.warn(`[reviewInspect] 예시이미지 미리 받기 실패(첫 판정 때 받는다): ${e.message}`);
+    }
+  }
+  logger.info(`[reviewInspect] 예시이미지 미리 받기 ${count}장 · ${Date.now() - started}ms`);
 }
 
 /**
@@ -2514,6 +2567,7 @@ module.exports = {
   loadSamplesFor, sampleSettings, saveSample,
   loadReceiptSamplesFor, receiptSampleSettings, saveReceiptSample,
   loadRouteSamples, loadOrderExtractionSamples, routeSampleSettings, saveRouteSample, submissionSamples,
+  warmSampleCache,
   findAuthorReuse, runInspectSweep, reinspectTab,
   listInspections, inspectionSummary, inspectionTypeCounts,
   listProductClusters, resolveProductCluster, autoResolveProductClusters,

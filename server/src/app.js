@@ -110,6 +110,7 @@ app.use('/api/diag',      diagRoutes);
 // (/api/dedupe — 옛 대시보드 리뷰폴더 중복정리(Drive 휴지통 + 시트 '중복' 마킹)는 2026-09-28 제거, 결정 186 56번)
 app.use('/api/campaign',  campaignRoutes);
 app.use('/api/order/photos/:workOrderId', require('./routes/photoIntake.routes'));   // 결정 525 — 포토사진 인트라넷 입구(X-Intake-Key · order 라우터보다 먼저)
+app.use('/api/hub',       require('./routes/hubSummary.routes'));   // 결정 542 — 허브 광고주 요약 통로(X-Intake-Key · 읽기 전용 GET · order 라우터보다 먼저)
 app.use('/api/order',     orderRoutes);
 app.use('/api/product',   productRoutes);
 
@@ -128,6 +129,9 @@ app.use('/api/cs',        csRoutes);
 app.use('/api/trackb/review-reminders', reviewReminderRoutes);
 app.use('/api/trackb/photos', require('./routes/photoBundle.routes'));   // 결정 511 — 포토사진 분배(직원 · 워크데스크 SSO 토큰도 이 경로 아래에서만 통한다)
 app.use('/api/trackb', trackBRoutes);              // Track B(평행 트랙) — master/광고주 스코프, 라이브 무영향
+
+// 중복입금 회수 — 리뷰어 링크 화면의 조회(결정 550 · 로그인 없음 · GET 만 · 열쇠는 헤더)
+app.use('/api/refund', require('./routes/refundPublic.routes'));
 
 // 리뷰 이미지 수정요청 (리뷰어 → 관리자 승인 → [리뷰] 폴더 파일 교체)
 app.use('/api/review-edit', reviewEditRoutes);

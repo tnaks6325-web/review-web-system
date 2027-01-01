@@ -360,7 +360,8 @@ async function openDb() {
     const dualSaved = require.cache[dualPath];
     require.cache[dualPath] = { id: dualPath, filename: dualPath, loaded: true, exports: { ...dualReal, dualBundleIncompleteRows: async () => new Map() } };
     const h0 = payHandler(BLOG({ postedAt: KST('2026-12-05T08:00:00') }));   // 서버 재계산 = 10,000
-    const res = await withStubPool((sql, p) => { if (/^\s*(INSERT|BEGIN|UPDATE|DELETE)/i.test(sql)) calls.push(sql.slice(0, 40)); return h0(sql, p); }, async svc => {
+    // 결정 562 — 대상 후보 조회는 읽기 전용 트랜잭션(BEGIN READ ONLY · 저장 불가)에서 돈다. 그것만 빼고, 쓰기 트랜잭션 시작은 계속 센다.
+    const res = await withStubPool((sql, p) => { if (/^\s*(INSERT|BEGIN(?!\s+READ ONLY)|UPDATE|DELETE)/i.test(sql)) calls.push(sql.slice(0, 40)); return h0(sql, p); }, async svc => {
       const list = await svc.listPaymentTargets({ includeFinished: true });
       const it = list.items[0];
       const row = { sheetId: it.sheetId, tabName: it.tabName, rowIndex: it.rowIndex, payoutFp: it.payoutFp, ...(it.payoutMode ? { payoutMode: it.payoutMode } : {}) };

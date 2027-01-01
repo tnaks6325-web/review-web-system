@@ -14,13 +14,21 @@
  *
  * ★ 케이뱅크 미리 보내기(결정 452) — summary 에 `works`(작업별 계획 금액·은행·마감·남은 줄)와 `kbank_balance` 를 **더한다**.
  *   인트라넷이 작업이 시작될 때 보낼 돈(계획 제품비 + 계획 리뷰비)을 장부에 올리고, 마감되면 상계한다. 여기서는 읽기만 한다.
+ * ★ 인원이 바뀐 작업 감지(결정 552) — `works` 맨 뒤에 `recruit_state`·`filled_count`·`filled_product` 를 더한다. 인원·금액 판단은 인트라넷이 한다.
  */
 'use strict';
 
 const pool = require('../db/pool');
+const { logger } = require('../utils/logger');
+const { filledOverlaySql, anchorColsSql, FILLED_FIELDS } = require('../utils/rowNumbering');
+const { extractAmountNumber, rowAmountIsExplicitZero } = require('../utils/paymentAmount');
+const { loadWorkboardAmounts, workboardAmountKey } = require('./paymentWorkboardAmount.service');
 const { resolveReviewFee } = require('../utils/campaignFee');
 const { resolveWorkKind } = require('../utils/workKind');
+const { rawHasDualChannels } = require('../utils/dualChannel');
+const { isEmptyQtyTiers } = require('./productOptions.service');
 const { PAYMENT_COL_KEYWORDS } = require('./search.service');
+const { WORK_ORDER_TABS_SQL } = require('./workOrderTabs');
 
 const MAX_BATCHES_PER_CALL = 20;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -184,6 +192,8 @@ async function batchItems(batchIds, db = pool) {
  *  · 은행 = payment.service.resolveWorkBank(입금관리와 같은 함수 · 공고 → 탭 → 물건비 자동판정) · 업체입금은 'advertiser'
  *  · planned_product = work_orders.pay_amount(= 작업 **합계** — workOrderPayAmounts.js 가 못 박은 정의). 제품비를 업체가 보내는 작업(제품비 업체)·
  *    Q&A·영수증리뷰는 우리가 제품비를 보내지 않으므로 0. 예약리뷰는 결제금액 규칙이 줄마다 달라 합계 그대로 둔다(상계가 맞춘다).
+ *    ★ 상품 목록의 인원 ≠ 모집인원이면(모집만 바뀐 오더 — 합계가 옛 인원분) 연결 공고의 옵션 금액 × 옵션 인원 합으로 바꾼다(결정 559 · 아래
+ *      correctPlans · 공고를 믿을 수 없으면 오더 합계 그대로). 인원이 같고 금액만 다른 것은 좇지 않는다(마감 때 정산). 저장값은 고치지 않는다.
  *  · review_fee_unit = resolveReviewFee(082 단일 출처: 구간표 → 공고 값 → 탭 값). work_orders.review_fee 는 읽지 않는다(대개 0 · 입금관리도 안 읽음).
  *    ★ 혼합 배송 리뷰비(delivery_review_fee_mix)는 줄마다 다르다 — 여기서는 기준 단가로 계획하고 마감 상계가 차이를 바로잡는다.
  *  · closed = 🏁 작업 마감(trackb_tab_finished, deleted_at IS NULL — 결정 087) 또는 옛 ⬛ 마감(tab_configs.is_closed — 결정 258).
@@ -192,9 +202,12 @@ async function batchItems(batchIds, db = pool) {
  *      ① 대량이체에 담겼지만 아직 결과가 없는 줄(payment_batch_items.status='pending' — 건수·금액 그대로)
  *      ② 리뷰를 제출했는데 입금도 대량이체도 아직인 줄(review_index.is_submitted · 입금 칸 비어 있음 · payment_records 없음 · 대량이체 pending/paid 없음 ·
  *         「리뷰 안 써서 종결」 아님) — 입금 대상 목록 조건의 **부분집합** 을 일부러 느슨하게 센다(모르면 남은 것으로 센다 → 상계가 늦어질 뿐 일찍 나가지 않는다).
- *         금액은 줄마다 계산하지 않고 (계획 제품비 ÷ 모집인원 + 리뷰비 단가) × 건수 로 어림한다.
+ *         금액은 줄마다 계산하지 않고 (줄당 제품비 + 리뷰비 단가) × 건수 로 어림한다. 줄당 제품비 = filled_product 를 알고 filled_count > 0 이면
+ *         round(filled_product ÷ filled_count), 아니면 계획 제품비 ÷ 모집인원(모집을 줄인 작업은 계획 합계가 옛 인원분일 수 있다 — 결정 555).
  *      제품비 업체(split) 작업은 입금 칸이 업체가 적은 제품비 기록이라 ② 에서 입금 칸 조건을 풀어 센다(입금관리와 같은 이유 — 결정 292).
  *    삭제된 작업오더는 계산하지 않는다(null). 계산이 실패하면 works 전체를 싣지 않는다(빈 목록으로 꾸미지 않는다).
+ *  · recruit_state·filled_count·filled_product(결정 552)만 예외 — 실패해도 works 는 싣고 이 세 키만 null(아래 recruitFacts ·
+ *    open_amount 의 줄당 제품비는 계획 평균으로 돌아간다). 그때만 onFactsFailed() 를 부른다 — null 만으로는 「공고 없음」과 가를 수 없다(결정 555).
  */
 const WORKS_FROM = '2026-10-01';
 const KBANK_BANK = 'kbank';
@@ -211,13 +224,74 @@ function planWork({ payAmount, recruitCount, feeUnit, noProduct }) {
   return { planned_product, recruit_count, review_fee_unit, planned_fee, planned_total: planned_product + planned_fee };
 }
 
-async function works(db = pool, { from = WORKS_FROM } = {}) {
+/* ══ 모집인원과 상품 목록이 어긋난 오더의 계획 제품비 (결정 559) ══
+   공고 창은 모집인원만 오더에 쓰는 길이 있다(보관 공고 · 연결이 꺼졌거나 갈라진 오더) → 상품 목록·pay_amount 는 옛 인원분. */
+
+/** 상품 목록(배열)의 모집인원 — 상품마다 옵션이 있으면 옵션 인원 합, 없으면 base.count. 배열 아님·합 0 = null(모름). 순수. */
+function _listHeads(list) {
+  if (!Array.isArray(list)) return null;
+  const sum = list.reduce((total, p) => {
+    const options = p && Array.isArray(p.options) ? p.options : [];
+    return total + (options.length ? options.reduce((n, o) => n + _int0(o && o.count), 0) : _int0(p && p.base && p.base.count));
+  }, 0);
+  return sum || null;
+}
+
+/** 다시 계산해 볼 후보 — 인원이 어긋난 것만. 단계 상품·동시진행은 옵션 금액 × 인원으로 셀 수 없어 뺀다. */
+function _headsDiffer({ r, plan, kind, noProduct }) {
+  if (r.deleted || noProduct || kind === 'booking' || !(plan.recruit_count > 0)) return false;
+  let list;
+  try { list = JSON.parse(r.product_options_json); } catch (_) { return false; }
+  const heads = _listHeads(list);
+  return heads != null && heads !== plan.recruit_count
+    && list.every(p => !p || isEmptyQtyTiers(p.qty_tiers)) && !rawHasDualChannels(list);
+}
+
+/** 연결 공고 옵션으로 만든 계획 제품비(순수 · rows = 그 오더의 공고×옵션 줄) → { product } · 못 믿으면 { reason }(= 오더 합계 그대로). */
+function _campaignPlan(rows, recruitCount) {
+  const camp = rows[0];
+  if (!camp) return { reason: '공고 없음' };
+  if (rows.some(x => x.campaign_id !== camp.campaign_id)) return { reason: '공고 둘 이상' };
+  if (_int0(camp.recruit_total) !== recruitCount) return { reason: '공고 총 모집 다름' };
+  if (camp.has_tiers) return { reason: '구매수량 단계' };
+  if (rows.some(x => x.status === 'closed' && _int0(x.opt_total) > 0)) return { reason: '인원 있는 마감 옵션' };
+  // 여기부터 마감 옵션은 모두 0명 — 합에 영향이 없다. 옵션 없는 공고(빈 줄 하나라 합 0)·차수를 더한 공고도 여기서 걸린다
+  if (rows.reduce((n, x) => n + _int0(x.opt_total), 0) !== recruitCount) return { reason: '옵션 합 다름' };
+  if (rows.some(x => _int0(x.opt_total) > 0 && !_int0(x.opt_pay))) return { reason: '금액 없는 옵션' };
+  return { product: rows.reduce((sum, x) => sum + _int0(x.opt_pay) * _int0(x.opt_total), 0) };
+}
+
+/** 후보의 plan 을 바꾼다. 조회는 후보가 있을 때 1번. ★ 실패는 던진다 — 삼키면 한 번의 실패가 옛 계획을 되돌려 넣는다. */
+async function correctPlans(db, plans) {
+  const targets = plans.filter(_headsDiffer);
+  if (!targets.length) return;
+  const { LINKED_WO_ON } = require('./linkedRecruitQuota.service');   // 오더 ↔ 공고 짝짓기 단일 출처 · 보관 공고 포함
+  const { rows } = await db.query(
+    `/* payback_plan_options */
+     SELECT w.id AS work_order_id, c.id AS campaign_id, c.recruit_total,
+            EXISTS (SELECT 1 FROM campaign_qty_tiers t WHERE t.campaign_id = c.id) AS has_tiers,
+            o.status, o.recruit_total AS opt_total, o.pay_amount AS opt_pay
+       FROM work_orders w
+       JOIN recruit_campaigns c ON ${LINKED_WO_ON}
+       LEFT JOIN campaign_options o ON o.campaign_id = c.id AND COALESCE(o.status, 'active') <> 'deleted'
+      WHERE w.id = ANY($1::text[])`,
+    [targets.map(p => p.r.work_order_id)]);
+  const left = [];   // 못 고친 후보 — 부를 때마다 한 줄(오더 id·사유만 · 제목은 싣지 않는다)
+  for (const p of targets) {
+    const { product, reason } = _campaignPlan(rows.filter(x => x.work_order_id === p.r.work_order_id), p.plan.recruit_count);
+    if (reason) left.push(`${p.r.work_order_id}=${reason}`);
+    else p.plan = planWork({ payAmount: product, recruitCount: p.plan.recruit_count, feeUnit: p.plan.review_fee_unit });
+  }
+  if (left.length) logger.warn(`[payback-ledger] 계획 제품비를 못 고친 오더(합계 그대로): ${left.join(', ')}`);
+}
+
+async function works(db = pool, { from = WORKS_FROM, onFactsFailed } = {}) {
   const payment = require('./payment.service');   // 지연 require — 피드 로드만으로 입금 서비스 전체를 끌어오지 않는다
   const { rows: allWos } = await db.query(
     `SELECT w.id AS work_order_id, w.title, to_char(w.start_date, 'YYYY-MM-DD') AS start_date,
             COALESCE(w.recruit_count, 0) AS recruit_count, COALESCE(w.pay_amount, 0) AS pay_amount,
             COALESCE(w.goods_cost_type, '') AS goods_cost_type, w.sales_id, w.contract_number,
-            (w.deleted_at IS NOT NULL) AS deleted
+            w.product_options_json, (w.deleted_at IS NOT NULL) AS deleted
        FROM work_orders w
       WHERE w.start_date >= $1::date
       ORDER BY w.start_date, w.id`, [from]);
@@ -226,15 +300,7 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
   /* ★ 한 작업오더의 탭은 **여럿일 수 있다** — trackb_work_order_links 의 유일 색인은 탭당이지 오더당이 아니다(결정 452).
        그래서 연결된 탭을 **전부** 모은다. 순서 = 명시 Track B 링크(id 순) → 직접 연결(linked_tab_*) — tabLinks 와 같은 우선순위이고,
        맨 앞 탭이 화면에 보이는 주 탭(sheet_id·tab_name)이다. 같은 탭이 두 길로 잡히면 한 번만 센다. */
-  const { rows: tabRows } = await db.query(
-    `SELECT x.work_order_id, x.sheet_id, x.tab_name
-       FROM (SELECT l.work_order_id, l.sheet_id, l.tab_name, 0 AS pri, l.id AS ord FROM trackb_work_order_links l
-              WHERE l.work_order_id = ANY($1::text[]) AND l.deleted_at IS NULL
-             UNION ALL
-             SELECT w.id, NULLIF(w.linked_tab_sheet_id, ''), NULLIF(w.linked_tab_name, ''), 1, 0 FROM work_orders w
-              WHERE w.id = ANY($1::text[])) x
-      WHERE x.sheet_id IS NOT NULL AND x.tab_name IS NOT NULL
-      ORDER BY x.work_order_id, x.pri, x.ord`, [allWos.map(r => r.work_order_id)]);
+  const { rows: tabRows } = await db.query(WORK_ORDER_TABS_SQL, [allWos.map(r => r.work_order_id)]);   // 순서 단일 출처 = workOrderTabs.js (작업 기준 계약 잇기와 공유 · 결정 539)
   const tabsOf = new Map();
   for (const t of tabRows) {
     if (!tabsOf.has(t.work_order_id)) tabsOf.set(t.work_order_id, []);
@@ -252,6 +318,18 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
   const { campMap, tabMap } = meta;
   // 탭 설정·리뷰비 구간표 중 하나라도 못 읽었으면 계획 금액·은행을 **추측으로 만들지 않고** works 전체를 싣지 않는다(summary 라우트가 키를 뺀다)
   if (meta.failed) throw new Error('탭 설정·리뷰비 구간표 조회 실패 — 은행·리뷰비를 모르는 채로 싣지 않는다');
+
+  /* ★ 계약(sales_id·contract_number) = 그 작업 탭의 활성 정산 연결(작업보드 「계약 매칭」 · 인트라넷에서 이은 계약)이 먼저, 없으면 작업오더 계약 칸 — tabLinks 와 같은 우선순위(결정 290 5번 · 539).
+       작업오더 칸만 읽으면 작업보드에서 손으로 이은 계약이 인트라넷 작업 목록에 안 보인다. 탭이 여럿이면 주 탭부터(탭 순서 그대로) 처음 연결이 있는 탭의 것.
+       연결 표를 못 읽으면 works 전체를 싣지 않는다(작업오더 칸으로 슬쩍 대신하지 않는다 — 어긋난 계약이 인트라넷 장부로 흘러간다). */
+  const linkOf = new Map();
+  if (sheetIds.length) {
+    const { rows } = await db.query(
+      `SELECT sheet_id, tab_name, sales_id, contract_number FROM trackb_settlement_links
+        WHERE deleted_at IS NULL AND sheet_id = ANY($1::text[]) AND tab_name = ANY($2::text[])
+        ORDER BY created_at`, [sheetIds, tabNames]);
+    for (const r of rows) if (String(r.sales_id || '').trim()) linkOf.set(_key(r.sheet_id, r.tab_name), r);
+  }
 
   // 마감 = 🏁(trackb_tab_finished) 또는 옛 ⬛(tab_configs.is_closed)
   const closedSet = new Set();
@@ -289,9 +367,13 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
       schedules: camp ? camp.schedules : [], joinDate: YMD.test(r.start_date || '') ? r.start_date : null,
       fallback: campFee != null ? campFee : (tabFee != null ? tabFee : 0),
     }).fee;
-    return { r, tabs, primary, k, tab, bank,
+    /* ★ closed 는 **탭이 정확히 하나이고 그 탭이 마감일 때만** 참이다. 인트라넷은 한 탭의 나간 돈(review_payback_lines)으로 상계하므로,
+         탭이 여러 개인 오더는 다른 탭의 나간 돈을 몰라 잘못 상계한다 → 자동 상계 대상이 되지 않게 closed:false + tab_count 를 보낸다. */
+    const closed = tabs.length === 1 && closedSet.has(k);
+    return { r, tabs, primary, k, tab, bank, kind, noProduct, closed,
       plan: planWork({ payAmount: r.pay_amount, recruitCount: r.recruit_count, feeUnit, noProduct }) };
   });
+  await correctPlans(db, plans);   // 아래의 상품값 어림·남은 돈·planned_* 가 모두 고친 계획을 쓴다
 
   // 남은 줄 — 삭제된 작업오더는 계산하지 않는다. 탭마다 세고(제품비 업체 여부도 탭마다) 오더에서 합친다.
   const openTabs = new Map();
@@ -335,8 +417,19 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
     for (const r of rows) open.set(_key(r.sheet_id, r.tab_name), r);
   }
 
-  return plans.map(({ r, tabs, primary, tab, plan, bank }) => {
-    const perRow = plan.recruit_count > 0 ? Math.round(plan.planned_product / plan.recruit_count) : 0;
+  /* 결정 552 — 세 키의 계산이 실패해도 피드는 멈추지 않는다. 못 읽은 것은 모든 작업에서 null(0 이나 「끝남」으로 꾸미지 않는다). */
+  let facts = new Map();
+  try {
+    facts = await recruitFacts(db, plans);
+  } catch (e) {
+    logger.warn(`[payback-ledger] 모집 상태·채워진 줄 계산 실패(세 키 null): ${e.message}`);
+    if (onFactsFailed) onFactsFailed();
+  }
+
+  return plans.map(({ r, tabs, primary, tab, plan, bank, closed }) => {
+    const fact = facts.get(r.work_order_id) || { recruit_state: null, filled_count: null, filled_product: null };
+    const perRow = fact.filled_product != null && fact.filled_count > 0 ? Math.round(fact.filled_product / fact.filled_count)   // 결정 555
+      : plan.recruit_count > 0 ? Math.round(plan.planned_product / plan.recruit_count) : 0;
     let openCount = null, openAmount = null;
     if (!r.deleted) {
       openCount = 0; openAmount = 0;
@@ -348,9 +441,8 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
         openAmount += _num(o.pend_amt) + sub * (perRow + plan.review_fee_unit);
       }
     }
-    /* ★ closed 는 **탭이 정확히 하나이고 그 탭이 마감일 때만** 참이다. 인트라넷은 한 탭의 나간 돈(review_payback_lines)으로 상계하므로,
-         탭이 여러 개인 오더는 다른 탭의 나간 돈을 몰라 잘못 상계한다 → 자동 상계 대상이 되지 않게 closed:false + tab_count 를 보낸다. */
-    const closed = tabs.length === 1 && closedSet.has(_key(tabs[0].sheet_id, tabs[0].tab_name));
+    const hit = tabs.map(t => linkOf.get(_key(t.sheet_id, t.tab_name))).find(Boolean);
+    const contractOf = hit || r;
     return {
       work_order_id: r.work_order_id,
       sheet_id: primary ? primary.sheet_id : null,
@@ -369,10 +461,125 @@ async function works(db = pool, { from = WORKS_FROM } = {}) {
       open_count: openCount,
       open_amount: openAmount,
       deleted: r.deleted === true,
-      sales_id: String(r.sales_id || '').trim() || null,
-      contract_number: String(r.contract_number || '').trim(),
+      sales_id: String(contractOf.sales_id || '').trim() || null,
+      contract_number: String(contractOf.contract_number || '').trim(),
+      ...fact,
     };
   });
+}
+
+/** 채워진 줄 하나의 아는 상품값 — 작업보드 표시값(명시적 0 은 0) → 연결 주문 금액. 모르면 null. */
+function _filledRowPrice(shown, orderPrice) {
+  if (shown && shown.amount > 0) return shown.amount;
+  if (shown && rowAmountIsExplicitZero(shown.rowJson)) return 0;
+  return extractAmountNumber({ '결제금액': orderPrice }) || null;
+}
+
+/* ══ 모집 상태·채워진 줄·상품값 (결정 552) ══
+ * 대상 = 삭제 안 됨 · 탭이 정확히 하나. 반환 Map(work_order_id → 세 키). 대상 밖은 담지 않는다(호출부가 null 셋).
+ *  · recruit_state: 그 탭의 공고 전부를 본다 — 보관 안 된 모집중이 하나라도 있으면 open · 전부 보관이면 ended ·
+ *    나머지(보관 안 된 draft·closed)는 hidden(게시 스위치를 잠깐 끈 것 — 끝났다고 하지 않는다) · 공고 없음 null.
+ *  · filled_count: 살아 있는 줄 중 「채워진 줄」(rowNumbering.filledOverlaySql). 줄이 하나도 없으면 null.
+ *    ★ 작업보드에서 빈 준비 줄에 손으로 적은 이름·수취인·연락처는 편집 원장(participant_edits)에만 남는다. 작업보드는 그 줄을
+ *      사람으로 세므로 원본 칸만 보면 보낼 돈이 모자라고, 작업을 마감할 때까지 모자란 채다(리뷰어 지급 부족 쪽).
+ *  · filled_product: **끝남(ended) · 마감 아님(closed=false) · filled_count 를 앎** 이고 ⓐ 덜 참(filled_count < recruit_count · 은행 무관)
+ *    또는 ⓑ 다 참·넘침이면서 케이뱅크(bank='kbank' — 인트라넷이 쓰는 것만)일 때, 그 밖은 null(결정 555).
+ *    끝난 작업 전부의 줄(10,937줄)을 읽으면 피드가 약 2초 → 9~11초가 된다(운영 실측 2026-12-30 · 작업보드 표시값 조회만 6.8~7.3초 ·
+ *    인트라넷은 [보냄] 때마다 20초 한도로 부른다) — **대상을 넓히지 말 것.**
+ *    조건 안에서: 제품비를 안 보내는 작업 0 · 예약리뷰 null(줄마다 규칙이 다르다).
+ *    금액을 모르는 줄 = ⓐ 계획 평균 · ⓑ 같은 작업의 아는 금액(0 제외) 평균 — ⓑ 의 계획 합계는 옛 인원분일 수 있다.
+ *    ⓑ 에서 아는 금액(0 제외)이 하나도 없는데 모르는 줄이 있으면 null(0·계획 평균으로 채우지 않는다).
+ * 작업 수와 상관없이 조회는 상태 1번 + 대상이 있을 때만 줄 1번 + 작업보드 표시값 1번. */
+
+/* 살아 있는 줄 + 편집 앵커($1·$2 = sheet_id·tab_name 배열) — 줄 수 조회와 상품값 줄 조회가 같은 줄 정의를 쓴다.
+   filledOverlaySql 이 요구하는 anchor_type·anchor_value·anchor_count 를 만든다(결정 484 호출부와 같은 모양).
+   anchor_count 는 살아 있는 줄 안에서만 센다. 창 함수 정렬이 무거워지지 않게 줄의 row_json 은 싣지 않는다. */
+const LIVE_ROWS_CTE = `
+     k AS (SELECT * FROM unnest($1::text[], $2::text[]) AS t(sheet_id, tab_name)),
+     live AS (
+       SELECT p.id, p.seq, p.sheet_id, p.tab_name, ${FILLED_FIELDS.map(f => 'p.' + f.col).join(', ')},
+              ${anchorColsSql('p')}
+         FROM campaign_participants p
+        WHERE p.deleted_at IS NULL AND p.active
+          AND (p.sheet_id, p.tab_name) IN (SELECT sheet_id, tab_name FROM k)),
+     cp AS (
+       SELECT live.*, COUNT(*) OVER (PARTITION BY sheet_id, tab_name, anchor_type, anchor_value) AS anchor_count FROM live)`;
+
+async function recruitFacts(db, plans) {
+  const out = new Map();
+  const targets = plans.filter(p => !p.r.deleted && p.tabs.length === 1);
+  if (!targets.length) return out;
+  const tabs = [...new Map(targets.map(p => [p.k, p.primary])).values()];
+  const { rows: stateRows } = await db.query(
+    `/* payback_recruit_state */
+     WITH ${LIVE_ROWS_CTE},
+          camp AS (
+            SELECT k.sheet_id, k.tab_name,
+                   bool_or(c.archived_at IS NULL AND c.status = 'active') AS is_open,
+                   bool_and(c.archived_at IS NOT NULL) AS all_archived
+              FROM k JOIN recruit_campaigns c ON c.linked_sheet_id = k.sheet_id AND c.linked_tab_name = k.tab_name
+             GROUP BY k.sheet_id, k.tab_name),
+          seat AS (
+            SELECT sheet_id, tab_name, COUNT(*) FILTER (WHERE ${filledOverlaySql('cp')})::int AS filled
+              FROM cp
+             GROUP BY sheet_id, tab_name)
+     SELECT k.sheet_id, k.tab_name, seat.filled,
+            CASE WHEN camp.sheet_id IS NULL THEN NULL
+                 WHEN camp.is_open THEN 'open'
+                 WHEN camp.all_archived THEN 'ended'
+                 ELSE 'hidden' END AS recruit_state
+       FROM k
+       LEFT JOIN camp ON camp.sheet_id = k.sheet_id AND camp.tab_name = k.tab_name
+       LEFT JOIN seat ON seat.sheet_id = k.sheet_id AND seat.tab_name = k.tab_name`,
+    [tabs.map(t => t.sheet_id), tabs.map(t => t.tab_name)]);
+  const stateOf = new Map(stateRows.map(s => [_key(s.sheet_id, s.tab_name), s]));
+
+  // 상품값 대상 = 끝남 · 마감 아님 · (덜 참 | 다 참·넘침 + 케이뱅크). 줄 금액은 그중 상품값을 우리가 보내는 것만 읽는다
+  const short = p => stateOf.get(p.k).filled < p.plan.recruit_count;
+  const wanted = p => {
+    const s = stateOf.get(p.k);
+    return s.recruit_state === 'ended' && !p.closed && s.filled != null && (short(p) || p.bank === KBANK_BANK);
+  };
+  const priced = targets.filter(p => wanted(p) && !p.noProduct && p.kind !== 'booking');
+  const rowsOf = new Map();
+  let shownMap = new Map();
+  if (priced.length) {
+    const { rows } = await db.query(
+      `/* payback_filled_rows */
+       WITH ${LIVE_ROWS_CTE}
+       SELECT cp.sheet_id AS "sheetId", cp.tab_name AS "tabName", cp.seq AS "rowIndex", os.price AS "orderPrice"
+         FROM cp
+         LEFT JOIN order_submissions os ON os.id = cp.order_submission_id AND os.deleted_at IS NULL
+        WHERE ${filledOverlaySql('cp')}`,
+      [priced.map(p => p.primary.sheet_id), priced.map(p => p.primary.tab_name)]);
+    shownMap = await loadWorkboardAmounts(db, rows);
+    for (const row of rows) {
+      const k = _key(row.sheetId, row.tabName);
+      if (!rowsOf.has(k)) rowsOf.set(k, []);
+      rowsOf.get(k).push(row);
+    }
+  }
+
+  for (const p of targets) {
+    const s = stateOf.get(p.k);
+    const filled = s.filled == null ? null : _num(s.filled);
+    let product = null;
+    if (wanted(p)) {
+      if (p.noProduct) product = 0;
+      else if (p.kind !== 'booking') {
+        const prices = (rowsOf.get(p.k) || []).map(row => _filledRowPrice(shownMap.get(workboardAmountKey(row)), row.orderPrice));
+        let fallback = null;
+        if (short(p)) fallback = Math.round(p.plan.planned_product / p.plan.recruit_count);   // 덜 참 = 모집 1명 이상
+        else {
+          const known = prices.filter(v => v > 0);
+          if (known.length) fallback = Math.round(known.reduce((a, b) => a + b, 0) / known.length);
+        }
+        if (fallback != null || !prices.includes(null)) product = prices.reduce((sum, v) => sum + (v ?? fallback), 0);
+      }
+    }
+    out.set(p.r.work_order_id, { recruit_state: s.recruit_state, filled_count: filled, filled_product: product });
+  }
+  return out;
 }
 
 /** 케이뱅크 통장의 가장 최근 거래 뒤 잔액(payment_bank_rows). 잔액 칸이 비어 있으면 모르는 것이므로 null. */

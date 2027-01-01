@@ -158,13 +158,13 @@
       <div style="padding:12px 14px;border-bottom:1px solid #eef2f7;display:flex;align-items:center;gap:8px">
         <button onclick="ReviewerCS.back()" style="width:30px;height:30px;border:none;background:#F3F4F6;border-radius:8px;color:#6B7280;cursor:pointer"><i class="fas fa-arrow-left"></i></button>
         <div style="flex:1;min-width:0">
-          <div style="font-weight:700;font-size:.92rem;color:#111827;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(_open.campaignLabel)}</div>
-          <div style="font-size:.72rem;color:#9CA3AF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${headerSub}</div>
+          <div class="rv-ptxt" style="font-weight:600;font-size:.92rem;color:#111827;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(_open.campaignLabel)}</div>
+          <div style="font-size:.72rem;color:#6a6156;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${headerSub}</div>
         </div>
         <button onclick="ReviewerCS.close()" style="width:30px;height:30px;border:none;background:#F3F4F6;border-radius:8px;color:#6B7280;cursor:pointer"><i class="fas fa-times"></i></button>
       </div>
       <div id="rcsThread" style="flex:1;overflow-y:auto;padding:14px;background:#f9fafb;display:flex;flex-direction:column;gap:8px">
-        <div style="text-align:center;color:#9CA3AF;font-size:.82rem"><i class="fas fa-circle-notch fa-spin"></i></div>
+        <div style="text-align:center;color:#6a6156;font-size:.82rem"><i class="fas fa-circle-notch fa-spin"></i></div>
       </div>
       <div id="rcsAttachBar" style="display:none;padding:8px 12px 0;gap:6px;flex-wrap:wrap"></div>
       <div style="padding:10px 12px;border-top:1px solid #eef2f7;display:flex;gap:7px;align-items:flex-end">
@@ -174,7 +174,7 @@
         <textarea id="rcsInput" rows="1" placeholder="메시지를 입력하세요..." style="flex:1;resize:none;border:1px solid #e5e7eb;border-radius:12px;padding:10px 12px;font-size:.88rem;font-family:inherit;outline:none;max-height:100px"
           oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,100)+'px'"
           onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();ReviewerCS.send();}"></textarea>
-        <button id="rcsSendBtn" onclick="ReviewerCS.send()" style="width:44px;height:44px;border:none;background:#3182f6;color:#fff;border-radius:12px;font-size:1rem;cursor:pointer;flex-shrink:0"><i class="fas fa-paper-plane"></i></button>
+        <button id="rcsSendBtn" onclick="ReviewerCS.send()" style="width:44px;height:44px;border:none;background:#1f1b16;color:#fff;border-radius:12px;font-size:1rem;cursor:pointer;flex-shrink:0"><i class="fas fa-paper-plane"></i></button>
       </div>
     </div>`;
     fitToVisible();
@@ -198,7 +198,7 @@
     } catch (err) {
       const box = document.getElementById("rcsThread");
       // ★ 결정 359: 실패를 빈 방(「첫 메시지를 남겨보세요」)으로 보이지 않는다 — 이유 + [다시 불러오기].
-      if (box) box.innerHTML = `<div style="text-align:center;color:#EF4444;font-size:.82rem;line-height:1.6">대화를 불러오지 못했어요<br><span style="color:#9CA3AF;font-size:.76rem">${esc(friendlyErr(err, "잠시 후 다시 시도해 주세요."))}</span><br><button type="button" onclick="ReviewerCS.reload()" style="margin-top:8px;border:1px solid #e5e7eb;background:#fff;color:#374151;border-radius:10px;padding:6px 14px;font-size:.8rem;cursor:pointer">다시 불러오기</button></div>`;
+      if (box) box.innerHTML = `<div style="text-align:center;color:#c9302c;font-size:.82rem;line-height:1.6">대화를 불러오지 못했어요<br><span style="color:#6a6156;font-size:.76rem">${esc(friendlyErr(err, "잠시 후 다시 시도해 주세요."))}</span><br><button type="button" onclick="ReviewerCS.reload()" style="margin-top:8px;border:1px solid #e5e7eb;background:#fff;color:#374151;border-radius:10px;padding:6px 14px;font-size:.8rem;cursor:pointer">다시 불러오기</button></div>`;
     }
   }
 
@@ -206,7 +206,7 @@
     const box = document.getElementById("rcsThread");
     if (!box) return;
     if (!messages.length) {
-      box.innerHTML = '<div style="text-align:center;color:#9CA3AF;font-size:.82rem;margin-top:24px"><i class="fas fa-comment-dots" style="font-size:1.6rem;display:block;margin-bottom:8px;opacity:.4"></i>첫 메시지를 남겨보세요.</div>';
+      box.innerHTML = '<div style="text-align:center;color:#6a6156;font-size:.82rem;margin-top:24px"><i class="fas fa-comment-dots" style="font-size:1.6rem;display:block;margin-bottom:8px;opacity:.4"></i>첫 메시지를 남겨보세요.</div>';
       return;
     }
     box.innerHTML = messages.map(m => {
@@ -215,18 +215,18 @@
       //   리뷰어가 자기 요청의 진행 상태를 채팅 안에서 그대로 확인한다.
       if (m.msgType === 'review_edit' && window.CsReviewEditCard) {
         return `<div style="display:flex;flex-direction:column;align-items:${mine ? 'flex-end' : 'flex-start'}">
-          <div style="font-size:.66rem;color:#9CA3AF;margin-bottom:2px">${mine ? '나' : esc(m.senderName || '관리자')}</div>
+          <div style="font-size:.69rem;color:#6a6156;margin-bottom:2px">${mine ? '나' : esc(m.senderName || '관리자')}</div>
           ${window.CsReviewEditCard.html(m.meta || {}, { admin: false })}
-          <div style="font-size:.62rem;color:#cbd5e1;margin-top:2px">${timeFmt(m.createdAt)}</div>
+          <div style="font-size:.69rem;color:#6a6156;margin-top:2px">${timeFmt(m.createdAt)}</div>
         </div>`;
       }
       // 검수 결과(반려·이동) = 문구 + 사진 카드. 관리자 화면과 **같은 렌더러**를 쓴다.
       if (m.msgType === 'inspect_result' && window.CsReviewEditCard && window.CsReviewEditCard.inspectHtml) {
         return `<div style="display:flex;flex-direction:column;align-items:flex-start;max-width:88%">
-          <div style="font-size:.66rem;color:#9CA3AF;margin-bottom:2px">${esc(m.senderName || '관리자')}</div>
+          <div style="font-size:.69rem;color:#6a6156;margin-bottom:2px">${esc(m.senderName || '관리자')}</div>
           <div style="background:#fff;border-radius:4px 14px 14px 14px;padding:10px 12px;font-size:.85rem;line-height:1.55;box-shadow:0 1px 2px rgba(27,35,52,.07);white-space:pre-wrap">${esc(m.content || '')}
             ${window.CsReviewEditCard.inspectHtml(m.meta || {})}</div>
-          <div style="font-size:.62rem;color:#cbd5e1;margin-top:2px">${timeFmt(m.createdAt)}</div>
+          <div style="font-size:.69rem;color:#6a6156;margin-top:2px">${timeFmt(m.createdAt)}</div>
         </div>`;
       }
       const imgs = Array.isArray(m.imageUrls) ? m.imageUrls : [];
@@ -234,11 +234,11 @@
         imgs.map(u => `<img src="${esc(u)}" alt="첨부 사진" onclick="ReviewerCS.viewImage('${esc(u)}')"
           style="width:130px;height:130px;object-fit:cover;border-radius:12px;border:1px solid #E5E7EB;cursor:zoom-in;background:#fff">`).join('') +
         `</div>` : '';
-      const textHtml = m.content ? `<div style="max-width:80%;background:${mine ? '#3182f6' : '#fff'};color:${mine ? '#fff' : '#111827'};border:1px solid ${mine ? '#3182f6' : '#e5e7eb'};padding:9px 12px;border-radius:14px;font-size:.86rem;line-height:1.5;white-space:pre-wrap;word-break:break-word">${esc(m.content)}</div>` : '';
+      const textHtml = m.content ? `<div style="max-width:80%;background:${mine ? '#1f1b16' : '#fff'};color:${mine ? '#fff' : '#111827'};border:1px solid ${mine ? '#1f1b16' : '#e5e7eb'};padding:9px 12px;border-radius:14px;font-size:.86rem;line-height:1.5;white-space:pre-wrap;word-break:break-word">${esc(m.content)}</div>` : '';
       return `<div style="display:flex;flex-direction:column;align-items:${mine ? 'flex-end' : 'flex-start'}">
-        <div style="font-size:.66rem;color:#9CA3AF;margin-bottom:2px">${mine ? '나' : esc(m.senderName || '관리자')}</div>
+        <div style="font-size:.69rem;color:#6a6156;margin-bottom:2px">${mine ? '나' : esc(m.senderName || '관리자')}</div>
         ${textHtml}${imgHtml}
-        <div style="font-size:.62rem;color:#cbd5e1;margin-top:2px">${timeFmt(m.createdAt)}</div>
+        <div style="font-size:.69rem;color:#6a6156;margin-top:2px">${timeFmt(m.createdAt)}</div>
       </div>`;
     }).join("");
     box.scrollTop = box.scrollHeight;
@@ -255,8 +255,8 @@
     bar.innerHTML = _pending.map((p, i) => `
       <div style="position:relative;width:62px;height:62px;border-radius:10px;overflow:hidden;border:1px solid #E5E7EB;background:#F3F4F6">
         <img src="${esc(p.dataUrl)}" style="width:100%;height:100%;object-fit:cover;${p.url ? '' : 'opacity:.5'}">
-        ${p.url ? '' : '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#3182f6"><i class="fas fa-circle-notch fa-spin"></i></div>'}
-        <button onclick="ReviewerCS.removeAttach(${i})" style="position:absolute;top:2px;right:2px;width:18px;height:18px;border:none;border-radius:50%;background:rgba(17,24,39,.65);color:#fff;font-size:.6rem;cursor:pointer;line-height:1">✕</button>
+        ${p.url ? '' : '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#1f4fa3"><i class="fas fa-circle-notch fa-spin"></i></div>'}
+        <button onclick="ReviewerCS.removeAttach(${i})" style="position:absolute;top:2px;right:2px;width:18px;height:18px;border:none;border-radius:50%;background:rgba(17,24,39,.65);color:#fff;font-size:.69rem;cursor:pointer;line-height:1">✕</button>
       </div>`).join("");
   }
 

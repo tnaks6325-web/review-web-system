@@ -34,6 +34,7 @@ const EXPECTED = {
   //  ↑ 취소(HOOK) · 신청 앞 만료(ALLOW: 예상 마감이 곧 다음 시작) · 수동확정 선-취소(HOOK) · 수동확정(HOOK) · 블로그 승인(날짜 없음·있음 두 문장)/반려(ALLOW: 차례 제외) · 블로그 승인 취소(결정 509 · HOOK: 차례 줄이면 pullChainEarlierSafe — 리뷰어 취소와 같은 결과) · 미참여 확정(ALLOW: 이미 끝난 행)
   'src/services/bookingSlots.service.js': 'expired',                     // 예약리뷰 고른 날 지난 홀드 정리(ALLOW: 차례 제외 · 결정 409)
   'src/services/campaignHold.service.js': 'submitted,expired',          // 제출 확정(HOOK) · 스윕 만료(ALLOW: I5)
+  'src/services/campaignPair.service.js': 'cancelled',                   // 함께 신청 짝 인기 자리 풀기(HOOK: 풀린 공고에서 pullChainEarlierSafe · 결정 548)
   'src/services/manualOrder.service.js': 'submitted',                    // 외부/담당자 확정(HOOK)
   'src/services/orderCancellation.service.js': 'cancelled',              // 주문 취소(ALLOW: submitted 행 — applied 가 아니다)
   'src/services/qnaSlots.service.js': 'expired',                         // Q&A(ALLOW: 차례 제외)
@@ -66,6 +67,8 @@ ok('③ 취소: 트랜잭션 · 차례 줄 행이면 캠페인 행 FOR UPDATE �
   && cancel.indexOf('pullChainEarlierSafe(') > cancel.indexOf("SET status = 'cancelled'")
   && cancel.indexOf('pullChainEarlierSafe(') < cancel.indexOf("await client.query('COMMIT');")
   && /client\.release\(\);/.test(cancel));
+ok('② 함께 신청 짝 풀기(결정 548): 풀린 인기 공고에서 당긴다',
+  /SET status = 'cancelled'[\s\S]{0,400}RETURNING id, campaign_id[\s\S]{0,600}pullChainEarlierSafe\(client,/.test(R('src/services/campaignPair.service.js')));
 ok('② 만료·Q&A·작업표 삭제·주문 취소는 당기지 않는다',
   !/pullChainEarlier/.test(between(hold, 'async function sweepExpiredHoldsInTx(', 'module.exports'))
   && !/pullChainEarlier/.test(R('src/services/qnaSlots.service.js'))

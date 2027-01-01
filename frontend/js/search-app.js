@@ -1572,10 +1572,10 @@ function _lockEmbedOption() {
     wrap.style.display = "";
     wrap.innerHTML =
       '<div class="of-option-picker-title"><i class="fas fa-lock"></i> 참여한 옵션</div>' +
-      '<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border:1.5px solid #3182f6;border-radius:10px;background:#e8f1fe">' +
+      '<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border:1.5px solid #1f1b16;border-radius:10px;background:#f4f1ea">' +
       '<b style="flex:1;font-size:.9rem">' + _safeText(key) + '</b>' +
-      '<span style="font-size:.6rem;font-weight:800;background:#3182f6;color:#fff;border-radius:6px;padding:3px 8px">고정</span></div>' +
-      '<div style="font-size:.62rem;color:#9CA3AF;margin-top:6px">옵션을 바꾸려면 위 참여 화면의 [옵션 변경]을 이용하세요.</div>';
+      '<span style="font-size:.69rem;font-weight:700;background:#1f1b16;color:#fff;border-radius:6px;padding:3px 8px">고정</span></div>' +
+      '<div style="font-size:.69rem;color:#6a6156;margin-top:6px">옵션을 바꾸려면 위 참여 화면의 [옵션 변경]을 이용하세요.</div>';
   }
   return true;
 }
@@ -1614,7 +1614,7 @@ function _batchDecorateCard(cid, h) {
   if (hdr && !document.getElementById(cid + "_bTtl")) {
     const s = document.createElement("span");
     s.id = cid + "_bTtl";
-    s.style.cssText = "margin-left:auto;font-size:.66rem;font-weight:800;color:#6B7280";
+    s.style.cssText = "margin-left:auto;font-size:.69rem;font-weight:700;color:#6B7280";
     hdr.appendChild(s);
   }
   // ② ★ 삭제 버튼 제거 — 카드가 사라지면 홀드↔카드 매핑이 어긋나 그 명의가 조용히 누락된다
@@ -1663,7 +1663,7 @@ function _batchMarkDone(cid) {
   if (!c.querySelector(".batch-done-tag")) {
     const t = document.createElement("div");
     t.className = "batch-done-tag";
-    t.style.cssText = "background:#ECFDF5;border:1px solid #A7F3D0;color:#065F46;font-weight:800;font-size:.74rem;padding:6px 10px;border-radius:8px;margin:6px 0";
+    t.style.cssText = "background:#ECFDF5;border:1px solid #A7F3D0;color:#065F46;font-weight:700;font-size:.74rem;padding:6px 10px;border-radius:8px;margin:6px 0";
     t.textContent = "✅ 제출 완료 — 다시 제출되지 않아요";
     c.insertBefore(t, c.firstChild);
   }
@@ -1680,18 +1680,18 @@ function _batchMountDropzone() {
   if (document.getElementById("batchDropZone")) return;
   const box = document.createElement("div");
   box.id = "batchDropZone";
-  box.style.cssText = "border:2px dashed #93C5FD;background:#F8FBFF;border-radius:12px;padding:14px;margin-bottom:12px;text-align:center;cursor:pointer";
-  box.innerHTML = '<div style="font-weight:800;font-size:.86rem;color:#1D4ED8">📸 구매캡처를 한 번에 올리세요</div>'
+  box.style.cssText = "border:2px dashed rgba(31,27,22,.2);background:#f4f1ea;border-radius:12px;padding:14px;margin-bottom:12px;text-align:center;cursor:pointer";
+  box.innerHTML = '<div style="font-weight:700;font-size:.86rem;color:#1f4fa3">📸 구매캡처를 한 번에 올리세요</div>'
     + '<div style="font-size:.72rem;color:#6B7280;margin-top:4px">고른 순서대로 <b>위 카드부터</b> 들어가요. 사람이 다르면 카드에서 알려드려요.</div>'
     + '<input type="file" id="batchFiles" accept="image/*" multiple style="display:none">';
   host.parentNode.insertBefore(box, host);
   const inp = box.querySelector("#batchFiles");
   box.onclick = () => inp.click();
   inp.onchange = () => { const fs = [...(inp.files || [])]; inp.value = ""; _batchTakeFiles(fs); };
-  box.addEventListener("dragover", e => { e.preventDefault(); box.style.background = "#EFF6FF"; });
-  box.addEventListener("dragleave", () => { box.style.background = "#F8FBFF"; });
+  box.addEventListener("dragover", e => { e.preventDefault(); box.style.background = "#f4f1ea"; });
+  box.addEventListener("dragleave", () => { box.style.background = "#f4f1ea"; });
   box.addEventListener("drop", e => {
-    e.preventDefault(); box.style.background = "#F8FBFF";
+    e.preventDefault(); box.style.background = "#f4f1ea";
     _batchTakeFiles([...((e.dataTransfer && e.dataTransfer.files) || [])].filter(f => f.type && f.type.startsWith("image/")));
   });
   document.addEventListener("paste", e => {
@@ -1740,9 +1740,9 @@ function _batchCheckIdentity(cid) {
   const w = document.createElement("div");
   w.id = cid + "_bWarn";
   w.style.cssText = "background:#FFFBEB;border:1.5px solid #FCD34D;border-radius:10px;padding:10px;margin:8px 0;font-size:.78rem;text-align:left";
-  w.innerHTML = "⚠️ 이 사진의 수취인은 <b>" + _safeText(ex.recipient) + "</b> 인데, 이 카드는 <b>" + _safeText(h.name) + "</b> 님의 참여예요."
+  w.innerHTML = "⚠ 이 사진의 수취인은 <b>" + _safeText(ex.recipient) + "</b> 인데, 이 카드는 <b>" + _safeText(h.name) + "</b> 님의 참여예요."
     + '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
-    + (otherCid ? '<button type="button" onclick="_batchSwapCapture(\'' + cid + "','" + otherCid + '\')" style="padding:6px 10px;border:1.5px solid #3182f6;background:#EFF6FF;color:#1D4ED8;border-radius:8px;font-weight:800;cursor:pointer;font-family:inherit">' + _safeText(other.name) + " 카드로 옮기기</button>" : "")
+    + (otherCid ? '<button type="button" onclick="_batchSwapCapture(\'' + cid + "','" + otherCid + '\')" style="padding:6px 10px;border:1.5px solid #1f1b16;background:#f4f1ea;color:#1f4fa3;border-radius:8px;font-weight:700;cursor:pointer;font-family:inherit">' + _safeText(other.name) + " 카드로 옮기기</button>" : "")
     + '<label style="display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="' + cid + '_xnameChk" onchange="_batchClearMismatch(\'' + cid + '\')"> 제가 확인했어요(그대로 제출)</label></div>';
   card.insertBefore(w, card.firstChild);
 }
@@ -1806,10 +1806,10 @@ function _lockEmbedOptionBatch() {
   if (wrap) {
     wrap.style.display = "";
     wrap.innerHTML = '<div class="of-option-picker-title"><i class="fas fa-lock"></i> 참여한 옵션</div>'
-      + _BATCH.holds.map(h => '<div style="display:flex;gap:8px;align-items:center;padding:7px 10px;border:1.5px solid #3182f6;border-radius:9px;background:#e8f1fe;margin-bottom:5px">'
+      + _BATCH.holds.map(h => '<div style="display:flex;gap:8px;align-items:center;padding:7px 10px;border:1.5px solid #1f1b16;border-radius:9px;background:#f4f1ea;margin-bottom:5px">'
         + '<b style="flex:1;font-size:.84rem">' + _safeText(h.name || ("***" + String(h.phone8).slice(-4))) + "</b>"
         + '<span style="font-size:.78rem">' + _safeText(h.optionKey || "-") + "</span></div>").join("")
-      + '<div style="font-size:.62rem;color:#9CA3AF;margin-top:4px">옵션 변경은 위 참여 화면에서 명의별로 할 수 있어요.</div>';
+      + '<div style="font-size:.69rem;color:#6a6156;margin-top:4px">옵션 변경은 위 참여 화면에서 명의별로 할 수 있어요.</div>';
   }
   return true;
 }
@@ -1938,10 +1938,10 @@ function _batchRestoreFormWithBanner() {
   const b = document.createElement("div");
   b.id = "batchRestoreBanner";
   b.style.cssText = "background:#ECFDF5;border:1.5px solid #6EE7B7;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:.8rem;color:#065F46;text-align:left";
-  b.innerHTML = '<b style="display:block;margin-bottom:3px">✍️ 작성하던 내용을 되살렸어요</b>'
+  b.innerHTML = '<b style="display:block;margin-bottom:3px">✍ 작성하던 내용을 되살렸어요</b>'
     + "입력값 " + r.fields + "칸" + (r.caps ? " · 사진 " + r.caps + "장" : "")
     + (r.dropped ? ' <b style="color:#B91C1C">(사진 ' + r.dropped + "장은 용량 때문에 복원하지 못했어요 — 다시 첨부해주세요)</b>" : "")
-    + '<div style="margin-top:8px"><button type="button" id="batchDraftReset" style="padding:6px 12px;border:1px solid #A7F3D0;background:#fff;color:#059669;border-radius:8px;font-weight:800;font-size:.74rem;cursor:pointer;font-family:inherit">새로 작성</button></div>';
+    + '<div style="margin-top:8px"><button type="button" id="batchDraftReset" style="padding:6px 12px;border:1px solid #A7F3D0;background:#fff;color:#1a7f37;border-radius:8px;font-weight:700;font-size:.74rem;cursor:pointer;font-family:inherit">새로 작성</button></div>';
   host.parentNode.insertBefore(b, host);
   const rs = document.getElementById("batchDraftReset");
   if (rs) rs.onclick = () => { _batchClearDraft(); location.reload(); };
@@ -1962,8 +1962,8 @@ function _activateEmbedMode() {
         body.embed-mode{background:#fff!important}
         /* 관리자 미리보기: 버튼은 가상 제출을 위해 유지하고, 실제 저장이 없음을 명시한다. */
         body.embed-preview #screenOrderForm::before{content:"👁 관리자 미리보기 — 가상 제출만 진행되며 실제 기록은 남지 않습니다";
-          display:block;background:#F5F3FF;color:#5B21B6;border:1.5px dashed #C4B5FD;border-radius:10px;
-          padding:9px 12px;margin:6px 0 10px;font-size:.78rem;font-weight:700;text-align:center}
+          display:block;background:#f4f1ea;color:#1f4fa3;border:1.5px dashed rgba(31,27,22,.2);border-radius:10px;
+          padding:9px 12px;margin:6px 0 10px;font-size:.78rem;font-weight:600;text-align:center}
       `;
       document.head.appendChild(st);
     }
@@ -2833,7 +2833,7 @@ async function _submitRegister(name, phone, p1, p2, kakaoId) {
 
     if (data && data.ok) {
       const regPhone8 = (p1 + p2).slice(-8);
-      showToast("등록 완료! 자동 로그인합니다.", "success");
+      showToast("등록 완료. 자동 로그인합니다.", "success");
       const login = await gasGet({ action: "verifyReviewer", name, phone8: regPhone8 });
       if (!login?.ok || !login.reviewerToken) throw new Error(login?.error || "등록 후 로그인 세션을 발급하지 못했습니다.");
 _saveAuthSession(login.name || name, true, true, login.phone8 || regPhone8, login.reviewerToken);
@@ -3321,6 +3321,11 @@ function extractProductOption(row) {
   return { product, options };
 }
 
+/** 옵션 서브폴더 이름 — 올리기 두 길과 1차 필터(폴더 미리 찾기 · 결정 566)의 단일 출처. */
+function _optionFolderName(row) {
+  return extractProductOption(row || {}).options.map(o => o.value).filter(Boolean).join(" ").trim();
+}
+
 function renderResults(results) {
   const section = document.getElementById("resultsSection");
   const list    = document.getElementById("resultsList");
@@ -3344,12 +3349,12 @@ function renderResults(results) {
   if (_distinctNames.length > 1) {
     const banner = document.createElement("div");
     banner.className = "result-multiname-notice";
-    banner.style.cssText = "display:flex;align-items:flex-start;gap:8px;margin:0 0 10px;padding:10px 12px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;font-size:.8rem;color:#1E40AF;line-height:1.5";
+    banner.style.cssText = "display:flex;align-items:flex-start;gap:8px;margin:0 0 10px;padding:10px 12px;background:#f4f1ea;border:1px solid rgba(31,27,22,.2);border-radius:10px;font-size:.8rem;color:#1f4fa3;line-height:1.5";
     banner.innerHTML =
       '<i class="fas fa-users" style="margin-top:2px;flex-shrink:0"></i>' +
       '<div>같은 전화번호로 <b>' + _distinctNames.length + '개 이름</b>의 참여가 함께 조회됩니다 — ' +
       _distinctNames.map(n => '<b>' + escHtml(n) + '</b>').join(", ") +
-      '<br><span style="color:#3B82F6">본인 이름의 작업을 확인 후 제출하세요.</span></div>';
+      '<br><span style="color:#1f4fa3">본인 이름의 작업을 확인 후 제출하세요.</span></div>';
     list.appendChild(banner);
   }
 
@@ -3376,7 +3381,7 @@ function renderResults(results) {
       // ── 단건: [날짜] [표시명/탭명] 옵션:옵션명 형식 ──
       const item = items[0];
       const roundBadge = item.round
-        ? `<span style="display:inline-block;font-size:.6rem;font-weight:700;padding:1px 6px;border-radius:10px;background:#e8f1fe;color:#1b64da;border:1px solid #cce0fb;margin-left:4px;vertical-align:middle">${escHtml(item.round)}</span>`
+        ? `<span style="display:inline-block;font-size:.69rem;font-weight:600;padding:1px 6px;border-radius:10px;background:#f4f1ea;color:#1f4fa3;border:1px solid rgba(31,27,22,.2);margin-left:4px;vertical-align:middle">${escHtml(item.round)}</span>`
         : "";
 
       // ★ 참여작업명: [날짜] [표시명(없으면 탭명)] [옵션:옵션명]
@@ -3438,7 +3443,7 @@ function renderResults(results) {
           <i class="fas fa-user-circle" style="font-size:1.4rem;color:var(--p);flex-shrink:0"></i>
           <div style="flex:1;min-width:0">
             <div class="result-group-name">${escHtml(name)}</div>
-            ${campLabel ? `<div style="font-size:.68rem;color:var(--t3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(campLabel)}</div>` : ""}
+            ${campLabel ? `<div class="rv-ptxt" style="font-size:.69rem;color:var(--t3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(campLabel)}</div>` : ""}
           </div>
           <span class="result-group-badge"><i class="fas fa-layer-group"></i> ${items.length}건 동시제출</span>
           <i class="fas fa-chevron-right" style="color:var(--t3);font-size:.8rem;flex-shrink:0"></i>
@@ -3620,10 +3625,10 @@ function _renderMySubmitStatus(items) {
     return `<div style="display:flex;align-items:center;gap:9px;padding:8px 10px;border-bottom:1px solid #EEF1F5">
       ${thumb}
       <div style="flex:1;min-width:0">
-        <div style="font-size:.79rem;font-weight:700">${i + 1}. ${label}${opt}</div>
+        <div style="font-size:.79rem;font-weight:600">${i + 1}. ${label}${opt}</div>
         <div style="font-size:.72rem;color:#6B7280">${done ? (when ? escHtml(when) + " 제출" : "제출완료") : "아직 제출 전"}</div>
       </div>
-      <span style="flex:none;font-size:.68rem;font-weight:800;border-radius:999px;padding:2px 9px;${done
+      <span style="flex:none;font-size:.69rem;font-weight:700;border-radius:6px;padding:2px 9px;${done
         ? "background:#E5F3EE;color:#127A5E" : "background:#F1F3F7;color:#68717E"}">${done ? "제출완료" : "대기"}</span>
     </div>`;
   }).join("");
@@ -3632,7 +3637,7 @@ function _renderMySubmitStatus(items) {
   box.id = id;
   box.style.cssText = "margin-bottom:12px;border:1px solid #E5E7EB;border-radius:12px;overflow:hidden;background:#fff";
   box.innerHTML =
-    `<div style="padding:9px 11px;background:#F8FAFC;border-bottom:1px solid #E5E7EB;font-size:.8rem;font-weight:800">`
+    `<div style="padding:9px 11px;background:#F8FAFC;border-bottom:1px solid #E5E7EB;font-size:.8rem;font-weight:700">`
     + `내 제출 현황 <span style="font-weight:600;color:#6B7280">— 이 작업에 참여한 ${list.length}건</span></div>`
     + rowHtml
     + `<div style="padding:9px 11px;background:#F1FBF4;border-top:1px solid #C4E8CE;font-size:.73rem;color:#14532D;line-height:1.5">`
@@ -3723,8 +3728,8 @@ function _buildInfoFallback(item) {
   push("진행일", item.startDate || "");
   rows.push(
     `<div class="ig-row" style="border:none">` +
-    `<div class="ig-value" style="color:var(--t3);font-size:.78rem;line-height:1.55">` +
-    `⚠️ 주문 상세 정보를 불러오지 못했습니다. <b>이미지 제출은 정상 진행</b>됩니다.<br>` +
+    `<div class="ig-value" style="display:block;color:var(--t3);font-size:.78rem;line-height:1.55">` +   /* 결정 553 — 값 칸은 가로 나열(flex)이라 굵은 글자가 따로 한 줄로 떨어졌다 → 안내 글은 보통 문단으로. ★ <span> 으로 감싸지 않는다(사람이 쓴 글 칸 .ig-value>span 에 걸려 경고 아이콘이 색 그림이 된다 · 결정 547) */
+    `⚠ 주문 상세 정보를 불러오지 못했습니다. <b>이미지 제출은 정상 진행</b>됩니다.<br>` +
     `정보가 계속 비어 보이면 새로고침하거나 담당자에게 문의해 주세요.` +
     `</div></div>`
   );
@@ -3773,7 +3778,7 @@ function _applyBlogMemoUi(el, item) {
   if (!el.parentNode) return;
   const h = document.createElement('div');
   h.id = hintId;
-  h.style.cssText = 'font-size:.74rem;color:#1D4ED8;margin:6px 2px 0;line-height:1.5';
+  h.style.cssText = 'font-size:.74rem;color:#1f4fa3;margin:6px 2px 0;line-height:1.5';
   // 결정 512 — 구매평 캡처 칸(blogbuy)이 있는 줄은 세 가지를 함께 낸다고 말한다(칸이 없는 옛 줄은 종전 문구 그대로)
   const _hasBuy = !!(item && Array.isArray(item.captureSlots) && item.captureSlots.some(s => s && s.key === 'blogbuy'));
   h.textContent = _hasBuy
@@ -3791,13 +3796,13 @@ function _blogGuideBoxHtml(item) {
   let h = '';
   if (f && f.reason) {
     h += '<div id="blogFixBox" style="margin:0 0 10px;padding:10px 12px;border-radius:10px;background:#FFFBEB;border:1px solid #FCD34D;text-align:left">'
-      + '<div style="font-weight:800;font-size:.84rem;color:#92400E;margin-bottom:4px">수정 요청이 왔어요</div>'
+      + '<div style="font-weight:700;font-size:.84rem;color:#92400E;margin-bottom:4px">수정 요청이 왔어요</div>'
       + '<div style="font-size:.8rem;color:#78350F;line-height:1.6;white-space:pre-line">' + escHtml(f.reason) + '</div>'
       + '<div style="margin-top:6px;font-size:.76rem;color:#92400E">글을 고친 뒤 아래에서 포스팅 주소(필요하면 캡처)를 다시 제출해 주세요.</div></div>';
   }
   if (g && Array.isArray(g.items) && (g.items.length || g.memo)) {
     h += '<div id="blogGuideBox" style="margin:0 0 10px;padding:10px 12px;border-radius:10px;background:#F8FAFC;border:1px solid #E2E8F0;text-align:left">'
-      + '<div style="font-weight:800;font-size:.84rem;color:#0F172A;margin-bottom:4px">블로그 가이드 <span style="font-weight:500;font-size:.74rem;color:#64748B">— 올리기 전에 하나씩 확인해 보세요</span></div>'
+      + '<div style="font-weight:700;font-size:.84rem;color:#0F172A;margin-bottom:4px">블로그 가이드 <span style="font-weight:500;font-size:.74rem;color:#64748B">— 올리기 전에 하나씩 확인해 보세요</span></div>'
       + '<div style="font-size:.8rem;color:#334155;line-height:1.7">'
       + g.items.map(i => '<label style="display:flex;gap:6px;align-items:flex-start;cursor:pointer"><input type="checkbox" style="margin-top:4px;flex:none"><span>' + escHtml(i.text) + '</span></label>').join('')
       + (g.memo ? '<div style="margin-top:4px;color:#475569;white-space:pre-line">메모: ' + escHtml(g.memo) + '</div>' : '')
@@ -3831,11 +3836,11 @@ function _bfbBoxHtml(item) {
   const b = item.blogFastBonus;
   const BF = window.BlogFastBonus;
   const sum = BF.summary(b.tiers);
-  let h = '<div style="font-weight:800;font-size:.84rem;color:#9A3412;margin-bottom:4px">⚡ 빠른 포스팅 추가금</div>'
+  let h = '<div style="font-weight:700;font-size:.84rem;color:#9A3412;margin-bottom:4px">⚡ 빠른 포스팅 추가금</div>'
     + '<div style="font-size:.8rem;color:#7C2D12;line-height:1.55">' + escHtml(sum) + '</div>';
   if (b.purchaseYmd) {
     const left = BF.remaining(b.tiers, b.purchaseYmd, b.today);
-    h += '<div style="margin-top:8px;font-size:.8rem;color:#065F46;font-weight:700">구매 날짜 ' + escHtml(BF.ko(b.purchaseYmd)) + ' 기준이에요</div>'
+    h += '<div style="margin-top:8px;font-size:.8rem;color:#065F46;font-weight:600">구매 날짜 ' + escHtml(BF.ko(b.purchaseYmd)) + ' 기준이에요</div>'
       + '<div style="margin-top:4px;font-size:.8rem;color:#7C2D12;line-height:1.6">'
       + (left.length ? left.map(escHtml).join("<br>") : "추가금 기한이 지났어요 — 지금 올려도 원고료는 그대로 받아요")
       + '</div>';
@@ -3969,7 +3974,7 @@ function _renderCaptureSlots(item, slots, paneCard) {
     slotEl.innerHTML = `
       <div class="mr-slot-header">
         <div class="mr-slot-num">${isReceipt ? ++receiptIndex : ++reviewIndex}</div>
-        <div class="mr-slot-title">${escHtml(slot.label || slot.key)}${optional ? ' <span style="font-size:.72rem;color:#B45309;font-weight:700">(선택 · 발행 확정 후 제출)</span>' : ''}${isDone ? ' <span style="font-size:.72rem;color:#16a34a;font-weight:600">(이미 제출 — 다시 올리면 교체)</span>' : ''}</div>
+        <div class="mr-slot-title">${escHtml(slot.label || slot.key)}${optional ? ' <span style="font-size:.72rem;color:#B45309;font-weight:600">(선택 · 발행 확정 후 제출)</span>' : ''}${isDone ? ' <span style="font-size:.72rem;color:#1a7f37;font-weight:600">(이미 제출 — 다시 올리면 교체)</span>' : ''}</div>
         ${statusHtml}
       </div>
       <div class="mr-slot-dropzone" id="csDz_${slot.key}" onclick="_zoneTap(event,this)"
@@ -4040,11 +4045,11 @@ async function _csLoadCrGuides(item, receiptSlotKey = 'receipt') {
     const bizNo = String((data && data.companyBusinessNo) || '').trim();
     box.innerHTML = `
       <details style="margin-top:8px;border:1.5px solid #FDBA74;border-radius:10px;background:#FFF7ED;padding:8px 12px">
-        <summary style="cursor:pointer;font-size:.8rem;font-weight:800;color:#B45309">🧾 발행방법 다시 보기 — 아직 발행 전이라면 확인하세요</summary>
+        <summary style="cursor:pointer;font-size:.8rem;font-weight:700;color:#B45309">🧾 발행방법 다시 보기 — 아직 발행 전이라면 확인하세요</summary>
         ${bizNo ? `<div style="font-size:.8rem;color:#1F2937;margin-top:6px">지출증빙 · 사업자번호 <b style="color:#B45309">${_safeText(bizNo)}</b></div>` : ''}
         ${list.map(g => `
           <div style="margin-top:8px">
-            <div style="font-size:.72rem;font-weight:700;color:#92400E">${_safeText(g.label || g.key)}</div>
+            <div style="font-size:.72rem;font-weight:600;color:#92400E">${_safeText(g.label || g.key)}</div>
             <img src="${_safeText(g.imageUrl)}" alt="현금영수증 발행방법" loading="lazy"
                  style="max-width:100%;border-radius:8px;margin-top:4px;border:1px solid #FDE68A">
           </div>`).join('')}
@@ -4076,7 +4081,7 @@ function _csShowVerdict(slotKey, message, sure) {
     slotEl.appendChild(el);
   }
   el.innerHTML = "⚠ " + escHtml(message) +
-    '<div style="font-size:.72rem;font-weight:500;margin-top:4px;color:#8A93A3">' +
+    '<div style="font-size:.72rem;font-weight:500;margin-top:4px;color:#6a6156">' +
     "다시 첨부하면 교체됩니다. 맞게 올리셨다면 그대로 제출하셔도 됩니다." +
     (sure ? "<br>확인이 필요해 담당자에게도 함께 전달했어요." : "") + "</div>";
 }
@@ -4093,12 +4098,12 @@ function _csShowRouteNotice(slotKey, message) {
   if (!el) {
     el = document.createElement("div");
     el.id = "csRoute_" + slotKey;
-    el.style.cssText = "margin-top:8px;padding:9px 11px;border-radius:9px;background:#EFF6FF;" +
-      "border:1px solid #BFDBFE;color:#1E40AF;font-size:.78rem;font-weight:600;line-height:1.5";
+    el.style.cssText = "margin-top:8px;padding:9px 11px;border-radius:9px;background:#f4f1ea;" +
+      "border:1px solid rgba(31,27,22,.2);color:#1f4fa3;font-size:.78rem;font-weight:600;line-height:1.5";
     slotEl.appendChild(el);
   }
-  el.innerHTML = "ℹ️ " + escHtml(message) +
-    '<div style="font-size:.72rem;font-weight:500;margin-top:4px;color:#8A93A3">' +
+  el.innerHTML = "ℹ " + escHtml(message) +
+    '<div style="font-size:.72rem;font-weight:500;margin-top:4px;color:#6a6156">' +
     "잘못 옮겨졌다면 담당자에게 알려주세요 — 원위치로 되돌릴 수 있어요.</div>";
 }
 function _csClearRouteNotice(slotKey) {
@@ -4187,6 +4192,9 @@ function _preCtx(idx) {
      ★ 세션 조회가 실패해도 판정은 계속한다(fail-open) — 이름·연락처는 중복 대조용 보조값이다. */
   let au = {};
   try { au = _loadAuthSession() || {}; } catch (_) { au = {}; }
+  // 결정 566 — 서버가 올릴 폴더를 미리 찾아 두는 데 쓴다. 못 구해도 판정은 계속한다.
+  let optionFolderName = '';
+  try { optionFolderName = _optionFolderName(it.row); } catch (_) { optionFolderName = ''; }
   // ★ 줄 번호·이름·연락처를 함께 보낸다 — 서버가 "이 리뷰어가 **다른 건에** 이미 낸 사진인지"를
   //   첨부 즉시 대조하기 위한 최소 정보다(같은 건 재첨부는 중복으로 치지 않으므로 줄 번호가 필요).
   return {
@@ -4194,6 +4202,7 @@ function _preCtx(idx) {
     rowIndex: (it.rowIndex != null ? it.rowIndex : null),
     reviewerName: it.name || au.name || '',
     phone8: au.phone8 || '',
+    optionFolderName,
   };
 }
 
@@ -4251,12 +4260,12 @@ function _showDuplicateBlockModal(d, anchor) {
   overlay.setAttribute('aria-modal', 'true');
   overlay.setAttribute('aria-labelledby', '_reviewDuplicateBlockTitle');
   overlay.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(17,25,39,.52);display:flex;align-items:center;justify-content:center;padding:18px;backdrop-filter:blur(2px)';
-  overlay.innerHTML = `<div style="width:min(390px,100%);background:#fff;border-radius:18px;padding:22px 20px;box-shadow:0 24px 70px rgba(0,0,0,.28)">
-    <div style="width:44px;height:44px;border-radius:14px;background:#FFF1F0;color:#C7372F;display:grid;place-items:center;font-size:23px;font-weight:900;margin-bottom:14px">!</div>
-    <h3 id="_reviewDuplicateBlockTitle" style="font-size:18px;letter-spacing:-.025em;margin:0 0 8px;color:#17202E">이미 제출했던 사진이에요</h3>
+  overlay.innerHTML = `<div style="width:min(390px,100%);background:#fff;border-radius:14px;padding:22px 20px;box-shadow:0 24px 70px rgba(0,0,0,.28)">
+    <div style="width:44px;height:44px;border-radius:14px;background:#FFF1F0;color:#C7372F;display:grid;place-items:center;font-size:23px;font-weight:700;margin-bottom:14px">!</div>
+    <h3 id="_reviewDuplicateBlockTitle" style="font-size:18px;letter-spacing:0;margin:0 0 8px;color:#17202E">이미 제출했던 사진이에요</h3>
     <p style="font-size:13px;color:#596477;margin:0 0 16px">이 사진은 다른 참여 건의 리뷰로 이미 제출됐어요.</p>
     <div style="padding:11px;border-radius:10px;background:#F7F8FA;font-size:11px;color:#657083;margin-bottom:15px">${escHtml(_duplicateHistoryLine(d))}</div>
-    <button type="button" style="width:100%;border:0;border-radius:11px;background:#246BFD;color:#fff;font-weight:800;padding:12px;cursor:pointer">다른 사진 선택</button>
+    <button type="button" style="width:100%;border:0;border-radius:11px;background:#1f1b16;color:#fff;font-weight:700;padding:12px;cursor:pointer">다른 사진 선택</button>
   </div>`;
   overlay.querySelector('button').addEventListener('click', () => {
     overlay.remove();
@@ -4289,7 +4298,7 @@ function _preRenderDup(scope, anchor) {
     ? `<img${window.DriveThumb ? DriveThumb.attrs(d.fileId, 400, _du) : ` src="${_du}"`} alt="앞서 제출한 리뷰 캡처"
          style="width:44px;height:58px;object-fit:cover;border-radius:6px;border:1px solid #E1E6EE;flex:none">` : '';
   el.style.cssText = 'margin-top:8px;padding:10px 12px;border-radius:9px;background:#FEF3F2;'
-    + 'border:1px solid #F3C8C4;color:#B42318;font-size:.78rem;font-weight:700;line-height:1.5';
+    + 'border:1px solid #F3C8C4;color:#B42318;font-size:.78rem;font-weight:600;line-height:1.5';
   el.innerHTML =
     '이미 제출했던 사진이에요'
     + '<div style="font-weight:500;margin-top:4px;color:#7F1D1D">이 사진은 다른 참여 건의 리뷰로 이미 제출됐어요.</div>'
@@ -4324,21 +4333,21 @@ function _preRender(scope, anchorId) {
 
   let html = (s.verdict === 'pass' ? '✓ ' : '⚠ ') + escHtml(s.message);
   if (blocking) {
-    html += '<div style="font-size:.72rem;font-weight:500;margin-top:4px;color:#8A93A3">'
+    html += '<div style="font-size:.72rem;font-weight:500;margin-top:4px;color:#6a6156">'
           + '파일을 다시 골라주세요. 이 상태로는 제출되지 않습니다.</div>';
     if (s.count >= _PRE_BLOCK_LIMIT) {
       // ★ 우회로 — 이걸 없애면 AI 오판 시 리뷰어가 제출을 영영 못 한다.
       html += `<label style="display:flex;align-items:center;gap:6px;margin-top:7px;font-size:.74rem;font-weight:600;cursor:pointer">`
             + `<input type="checkbox" onchange="_preOverride('${scope}')" style="width:14px;height:14px">`
             + `제가 올린 게 맞습니다 — 이대로 제출할게요</label>`
-            + '<div style="font-size:.7rem;font-weight:500;margin-top:3px;color:#8A93A3">'
+            + '<div style="font-size:.7rem;font-weight:500;margin-top:3px;color:#6a6156">'
             + '확인이 필요해 담당자에게도 함께 전달됩니다.</div>';
     }
   } else if (s.overridden) {
     html = '✓ 확인하셨습니다 — 이대로 제출됩니다.';
     el.style.background = '#F3F4F6'; el.style.borderColor = '#D9DCE1'; el.style.color = '#4B5563';
   } else if (s.verdict === 'warn') {
-    html += '<div style="font-size:.72rem;font-weight:500;margin-top:4px;color:#8A93A3">'
+    html += '<div style="font-size:.72rem;font-weight:500;margin-top:4px;color:#6a6156">'
           + '맞게 올리셨다면 그대로 제출하셔도 됩니다.</div>';
   }
   el.innerHTML = html;
@@ -4393,6 +4402,7 @@ async function _preCheckOne(fileObj, ctx) {
       base64: fileObj.b64, mimeType: fileObj.type || 'image/jpeg',
       sheetId: ctx.sheetId, tabName: ctx.tabName, slotKey: ctx.slotKey || 'review',
       rowIndex: ctx.rowIndex, reviewerName: ctx.reviewerName, phone8: ctx.phone8,
+      optionFolderName: ctx.optionFolderName,
     }, _PRE_TIMEOUT_MS);
     if (error || !response || !response.ok) return null;   // 끊김·시간 초과·429·5xx = 무판정 통과
     return (data && data.ok) ? data : null;
@@ -5199,7 +5209,7 @@ function _rvFailNoticeShow(btn, title, lines, tail) {
   el.className = "rv-fail-notice";
   if (el.setAttribute) { el.setAttribute("role", "alert"); el.setAttribute("aria-live", "assertive"); }
   el.style.cssText = "margin-top:14px;padding:10px 12px;border-radius:9px;background:#FEF3F2;"
-    + "border:1px solid #F3C8C4;color:#B42318;font-size:.78rem;font-weight:700;line-height:1.5;word-break:keep-all";
+    + "border:1px solid #F3C8C4;color:#B42318;font-size:.78rem;font-weight:600;line-height:1.5;word-break:keep-all";
   el.innerHTML = `<i class="fas fa-circle-exclamation"></i> ${escHtml(title)}`
     + (lines || []).filter(Boolean).map(l => `<div style="font-weight:500;margin-top:4px;color:#7F1D1D">${escHtml(l)}</div>`).join("")
     + (tail ? `<div style="font-weight:500;font-size:.72rem;margin-top:7px;padding:8px 9px;border-radius:7px;background:#F7F8FA;color:#657083">${escHtml(tail)}</div>` : "");
@@ -5212,7 +5222,7 @@ function _rvSuccessModalPrep(partialLeft, headingOnly) {
   const modal = document.getElementById("successModal");
   if (!modal || typeof modal.querySelector !== "function") return;
   const h2 = modal.querySelector("h2");
-  if (h2) h2.textContent = partialLeft > 0 ? "일부만 제출됐어요" : "제출 완료!";
+  if (h2) h2.textContent = partialLeft > 0 ? "일부만 제출됐어요" : "제출 완료";
   // 일부 실패에 초록 확인 표시를 그대로 두면 「다 됐다」로 읽힌다 — 주황 느낌표로 바꾸고, 전부 성공이면 원래대로.
   const circle = modal.querySelector(".success-circle");
   if (circle) {
@@ -5320,8 +5330,7 @@ async function _submitReviewSlots(item) {
   btn.disabled = true;
 
   const reviewerName = item.recipientName || item.displayName || "이름없음";
-  const { options: rowOpts } = extractProductOption(item.row || {});
-  const optionFolderName = rowOpts.map(o => o.value).filter(Boolean).join(" ").trim();
+  const optionFolderName = _optionFolderName(item.row);
   const memo = document.getElementById("csMemo")?.value.trim() || "";
 
   const uploadErrors = [];
@@ -5527,11 +5536,11 @@ async function _submitReviewSlots(item) {
       ).join(" / ");
       document.getElementById("successMessage").innerHTML = receiptOnlyAfterComplete
         ? `<strong>${escHtml(reviewerName)}</strong>님의 현금영수증이 제출되었습니다.<br>`
-          + '<span style="font-size:.82rem;color:#16a34a">기존 리뷰 완료 시각은 변경하지 않았습니다.</span>'
+          + '<span style="font-size:.82rem;color:#1a7f37">기존 리뷰 완료 시각은 변경하지 않았습니다.</span>'
         : replacedCurrent
         ? '현재 건의 제출물을 교체했습니다.'
-        : `<strong>${escHtml(reviewerName)}</strong>님의 리뷰가 제출되었습니다 😊<br>`
-          + `<span style="font-size:.82rem;color:#16a34a">${doneList}</span>`;
+        : `<strong>${escHtml(reviewerName)}</strong>님의 리뷰가 제출되었습니다<br>`
+          + `<span style="font-size:.82rem;color:#1a7f37">${doneList}</span>`;
       _rvDraftSubmitted(true);   // ★ 결정 413
       show("successModal", "flex");
     } else {
@@ -5694,8 +5703,7 @@ async function submitReview() {
 
           showLoading(isMulti ? `(${idx+1}/${items.length}) 업로드 중...` : "업로드 중... (잠시 기다려주세요)");
 
-          const { options: rowOpts } = extractProductOption(item.row || {});
-          const optionFolderName = rowOpts.map(o => o.value).filter(Boolean).join(" ").trim();
+          const optionFolderName = _optionFolderName(item.row);
 
           // ── Step 1: 이미지를 구글 드라이브에 업로드 ──
           // ★ 모바일 네트워크에서 Base64 이미지 업로드는 시간이 오래 걸림 → 타임아웃 180초
@@ -5815,7 +5823,7 @@ async function submitReview() {
       const reviewerName = items[0].displayName || "이름없음";
       // ★ 결정 410(L4) — 일부 실패면 어느 건이 왜 안 됐는지·무엇을 하면 되는지(종전: 「1건 실패 (콘솔 확인)」)
       const failBox = errors.length > 0
-        ? `<div style="margin-top:12px;padding:10px 12px;border-radius:9px;background:#FEF3F2;border:1px solid #F3C8C4;color:#B42318;font-size:.78rem;font-weight:700;line-height:1.5;text-align:left;word-break:keep-all">`
+        ? `<div style="margin-top:12px;padding:10px 12px;border-radius:9px;background:#FEF3F2;border:1px solid #F3C8C4;color:#B42318;font-size:.78rem;font-weight:600;line-height:1.5;text-align:left;word-break:keep-all">`
           + `제출되지 않은 건 ${errors.length}건`
           + errors.map(e => `<div style="font-weight:500;margin-top:4px;color:#7F1D1D">${escHtml(e.label)}: ${escHtml(e.reason)}</div>`).join("")
           + (retryable > 0
@@ -5824,10 +5832,10 @@ async function submitReview() {
           + `</div>`
         : "";
       const successMsg = isMulti
-        ? `<strong>${escHtml(reviewerName)}</strong>님의 리뷰 <b>${successCount || alreadyDone}건</b>이 제출되었습니다 😊` + failBox
+        ? `<strong>${escHtml(reviewerName)}</strong>님의 리뷰 <b>${successCount || alreadyDone}건</b>이 제출되었습니다` + failBox
         : (replacedCurrent
             ? '현재 건의 리뷰 캡처를 교체하였습니다.'
-            : `<strong>${escHtml(reviewerName)}</strong>님의 리뷰가 제출되었습니다 😊`);
+            : `<strong>${escHtml(reviewerName)}</strong>님의 리뷰가 제출되었습니다`);
       document.getElementById("successMessage").innerHTML = successMsg;
       if (isMulti && errors.length > 0) {
         _rvFailNoticeShow(btnNow, `${errors.length}건은 제출되지 않았어요`, errors.map(e => `${e.label}: ${e.reason}`),
@@ -6326,7 +6334,7 @@ function _shortLinkFailShow(kind) {
   ov.innerHTML =
     '<div style="max-width:340px;width:100%;text-align:center">' +
       '<div style="font-size:2rem;margin-bottom:10px" aria-hidden="true">' + (invalid ? "🔗" : "📡") + '</div>' +
-      '<div style="font-size:1.05rem;font-weight:700;color:#1d1d1f;margin-bottom:8px">' + (invalid ? "링크를 열 수 없어요" : "링크를 확인하지 못했어요") + '</div>' +
+      '<div style="font-size:1.05rem;font-weight:600;color:#1d1d1f;margin-bottom:8px">' + (invalid ? "링크를 열 수 없어요" : "링크를 확인하지 못했어요") + '</div>' +
       '<div style="font-size:.9rem;line-height:1.6;color:#515154;margin-bottom:20px">' +
         (invalid ? "잘못됐거나 더 이상 쓸 수 없는 링크예요.<br>담당자에게 새 링크를 받아 주세요."
                  : "인터넷 연결을 확인한 뒤<br>다시 시도해 주세요.") + '</div>' +
@@ -6699,11 +6707,11 @@ window._onReviewerOptCardSelect = function(colName, value, btnEl) {
     });
   }
   // 선택된 카드 강조
-  btnEl.style.border = '2px solid #3182f6';
-  btnEl.style.background = '#f2f7ff';
-  btnEl.style.boxShadow = '0 0 0 3px rgba(49,130,246,.12)';
+  btnEl.style.border = '2px solid #1f1b16';
+  btnEl.style.background = '#f4f1ea';
+  btnEl.style.boxShadow = '0 0 0 3px rgba(31,27,22,.12)';
   var innerDiv = btnEl.querySelector('div');
-  if (innerDiv) innerDiv.style.color = '#1b64da';
+  if (innerDiv) innerDiv.style.color = '#1f4fa3';
 
   _reviewerSelectedOptions[colName] = value;
   console.log('[옵션] 카드 선택:', colName, '→', value, '| 전체:', JSON.stringify(_reviewerSelectedOptions));
@@ -6745,9 +6753,9 @@ async function _loadProviderInfo(sheetId, tabName, urlIncomeType) {
     // ① 사업자현영 현금영수증 안내 (지출증빙)
     if (showBiz) {
       html += '<div style="padding:10px 12px;background:#FFFBEB;border:1.5px solid #FCD34D;border-radius:10px;margin-bottom:8px">'
-            + '<div style="font-size:.68rem;font-weight:700;color:#92400E;margin-bottom:5px;letter-spacing:.03em">'
+            + '<div style="font-size:.69rem;font-weight:600;color:#92400E;margin-bottom:5px;letter-spacing:.03em">'
             + '<i class="fas fa-receipt" style="margin-right:4px"></i>사업자현영 · 지출증빙 안내</div>'
-            + '<div style="font-size:.85rem;font-weight:700;color:#1F2937;line-height:1.5">'
+            + '<div style="font-size:.85rem;font-weight:600;color:#1F2937;line-height:1.5">'
             + '사업자번호 <span style="color:#B45309">' + _safeText(businessNo) + '</span></div>'
             + '<div style="font-size:.78rem;color:#92400E;line-height:1.5;margin-top:3px">'
             + '지출증빙용 <b>현금영수증 발행 필수</b></div>'
@@ -6757,7 +6765,7 @@ async function _loadProviderInfo(sheetId, tabName, urlIncomeType) {
     // ② 제공정보 메모 (진행방식 안내·특이사항 통합 자유 텍스트)
     if (memo) {
       html += '<div style="padding:10px 12px;background:#F8FAFC;border:1.5px solid #E2E8F0;border-radius:10px">'
-            + '<div style="font-size:.68rem;font-weight:700;color:#475569;margin-bottom:5px;letter-spacing:.03em">'
+            + '<div style="font-size:.69rem;font-weight:600;color:#475569;margin-bottom:5px;letter-spacing:.03em">'
             + '<i class="fas fa-circle-info" style="margin-right:4px"></i>추가 안내</div>'
             + '<div style="font-size:.84rem;color:#1F2937;line-height:1.6;word-break:break-word">'
             + _linkifyMemo(memo)
@@ -6779,7 +6787,7 @@ async function _loadProviderInfo(sheetId, tabName, urlIncomeType) {
 function _linkifyMemo(text) {
   const esc = _safeText(text);
   const linked = esc.replace(/(https?:\/\/[^\s<>"']+)/g, function(url) {
-    return '<a href="' + url + '" target="_blank" rel="noopener" style="color:#1b64da;text-decoration:underline;word-break:break-all">' + url + '</a>';
+    return '<a href="' + url + '" target="_blank" rel="noopener" style="color:#1f4fa3;text-decoration:underline;word-break:break-all">' + url + '</a>';
   });
   return linked.replace(/\n/g, '<br>');
 }
@@ -6871,13 +6879,13 @@ function _renderPickerFromDistinct(pickerWrap, tabsEl) {
 
     html += '<div style="margin-bottom:8px">';
     if (colNames.length > 1) {
-      html += '<div style="font-size:.73rem;font-weight:700;color:#3182f6;margin-bottom:4px">' + _safeText(colName) + '</div>';
+      html += '<div style="font-size:.73rem;font-weight:600;color:#1f4fa3;margin-bottom:4px">' + _safeText(colName) + '</div>';
     }
     if (values.length === 1) {
       // 값 1개: 선택 불필요, 확정 표시 + 자동 선택
-      html += '<div style="padding:10px 12px;border:1.5px solid #6fa6f5;border-radius:10px;'
-            + 'background:#e8f1fe;font-size:.85rem;font-weight:700;color:#1F2937">'
-            + '<i class="fas fa-check-circle" style="color:#3182f6;margin-right:5px"></i>'
+      html += '<div style="padding:10px 12px;border:1.5px solid rgba(31,27,22,.2);border-radius:10px;'
+            + 'background:#f4f1ea;font-size:.85rem;font-weight:600;color:#1F2937">'
+            + '<i class="fas fa-check-circle" style="color:#1f4fa3;margin-right:5px"></i>'
             + _safeText(values[0]) + '</div>';
     } else {
       // 값 2개 이상: 카드 선택 (선택 필수)
@@ -6890,7 +6898,7 @@ function _renderPickerFromDistinct(pickerWrap, tabsEl) {
         html += '<button type="button" data-distcol="' + _safeText(colName) + '" '
               + 'onclick="window._onPickerDistinctSelect(\'' + safeCol + '\',\'' + safeVal + '\',this)" '
               + 'style="flex:1 1 calc(50% - 3px);min-width:0;padding:10px 12px;border:1.5px solid #DCE0E8;'
-              + 'border-radius:10px;background:#fff;cursor:pointer;text-align:left;transition:all .15s;'
+              + 'border-radius:10px;background:#fff;cursor:pointer;text-align:left;transition:all .15s;transition-property:background-color,border-color,color,box-shadow,opacity,transform;'
               + 'font-size:.85rem;font-weight:600;color:#374151;word-break:break-word">'
               + _safeText(v) + '</button>';
       }
@@ -6922,9 +6930,9 @@ window._onPickerDistinctSelect = function(colName, value, btnEl) {
       b.style.color = '#374151';
     });
   }
-  btnEl.style.border = '1.5px solid #3182f6';
-  btnEl.style.background = '#f2f7ff';
-  btnEl.style.color = '#1b64da';
+  btnEl.style.border = '1.5px solid #1f1b16';
+  btnEl.style.background = '#f4f1ea';
+  btnEl.style.color = '#1f4fa3';
 
   _reviewerSelectedOptions[colName] = value;
   const allChosen = Object.values(_reviewerSelectedOptions).every(v => v);
@@ -6995,15 +7003,15 @@ function _renderOptionPicker() {
       pickerWrap.style.display = "";
       tabsEl.innerHTML = "";
       const infoDiv = document.createElement("div");
-      infoDiv.style.cssText = "padding:10px 14px;border:1.5px solid #6fa6f5;border-radius:10px;background:#e8f1fe;display:flex;align-items:center;gap:8px;flex-wrap:wrap";
+      infoDiv.style.cssText = "padding:10px 14px;border:1.5px solid rgba(31,27,22,.2);border-radius:10px;background:#f4f1ea;display:flex;align-items:center;gap:8px;flex-wrap:wrap";
       const icon = document.createElement("i");
       icon.className = "fas fa-check-circle";
-      icon.style.cssText = "color:#3182f6;font-size:1.1rem";
+      icon.style.cssText = "color:#1f4fa3;font-size:1.1rem";
       infoDiv.appendChild(icon);
       cols.forEach(({ header, value }) => {
         const badge = document.createElement("span");
-        badge.style.cssText = "display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:6px;background:#fff;border:1px solid #a6c8fb;font-size:.82rem";
-        badge.innerHTML = '<span style="color:#6B7280;font-weight:500">' + _safeText(header) + '</span><span style="color:#1F2937;font-weight:700">' + _safeText(value) + '</span>';
+        badge.style.cssText = "display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:6px;background:#fff;border:1px solid rgba(31,27,22,.2);font-size:.82rem";
+        badge.innerHTML = '<span style="color:#6B7280;font-weight:500">' + _safeText(header) + '</span><span style="color:#1F2937;font-weight:600">' + _safeText(value) + '</span>';
         infoDiv.appendChild(badge);
       });
       tabsEl.appendChild(infoDiv);
@@ -7429,7 +7437,7 @@ function _initNcMode() {
         entries.forEach(entry => {
           if (entry.isIntersecting && !window._ncAddrToastShown) {
             window._ncAddrToastShown = true;
-            showToast("📦 쿠팡 주문 시 네이버와 동일한 배송주소를 사용해주세요!", "warning", 5000);
+            showToast("📦 쿠팡 주문 시 네이버와 동일한 배송주소를 사용해주세요", "warning", 5000);
             obs.disconnect();
           }
         });
@@ -7445,15 +7453,15 @@ function _buildCoupangCardHtml(cid) {
   <div class="of-order-card card-coupang nc-card-coupang" id="${cid}">
     <div class="ofc-header">
       <span class="ofc-badge badge-coupang">
-        <i class="fas fa-shopping-cart" style="font-size:.68rem"></i>
+        <i class="fas fa-shopping-cart" style="font-size:.69rem"></i>
         <span class="ofc-badge-num">📦 쿠팡 주문</span>
       </span>
     </div>
 
     <!-- 배송지 통일 안내 (쿠팡 카드 상단 고정) -->
     <div class="nc-addr-notice">
-      <i class="fas fa-map-marker-alt" style="margin-right:5px;color:#EF4444"></i>
-      <b>배송지 통일 필수!</b> 쿠팡 주문 시 <u>네이버와 동일한 배송주소</u>로 주문해 주세요.
+      <i class="fas fa-map-marker-alt" style="margin-right:5px;color:#c9302c"></i>
+      <b>배송지 통일 필수</b> 쿠팡 주문 시 <u>네이버와 동일한 배송주소</u>로 주문해 주세요.
     </div>
 
     <!-- AI 캡처 추출 섹션 -->
@@ -7467,7 +7475,7 @@ function _buildCoupangCardHtml(cid) {
         <span class="oiz-icon">📷</span>
         <div class="oiz-title" style="font-size:.82rem">주문완료 화면을 캡처해 올려주세요</div>
         <div class="oiz-sub">구매 확인·리뷰비 정산의 <b>증빙 자료</b>입니다 · 동일인 자동 검증</div>
-        <div class="oiz-sub" style="margin-top:3px;color:#3182f6">💡 올리시면 주문번호·결제금액이 자동 입력됩니다</div>
+        <div class="oiz-sub" style="margin-top:3px;color:#1f4fa3">💡 올리시면 주문번호·결제금액이 자동 입력됩니다</div>
         <div class="oiz-sub" style="margin-top:3px">📷 한 화면에 다 안 담기면 <b>두 장을 한 번에</b> 골라 주세요(최대 2장 · 배송메세지까지)</div>
       </div>
       <div class="of-img-preview" id="${cid}_imgPreview" style="display:none;align-items:center;gap:10px;margin-bottom:8px">
@@ -7501,10 +7509,10 @@ function _buildCoupangCardHtml(cid) {
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
             <span>AI가 쿠팡 주문 정보를 분석하고 있습니다…</span>
-            <span id="${cid}_aiCountdown" style="font-size:.9rem;font-weight:800;color:#3182f6;flex-shrink:0;min-width:18px;text-align:right"></span>
+            <span id="${cid}_aiCountdown" style="font-size:.9rem;font-weight:700;color:#1f4fa3;flex-shrink:0;min-width:18px;text-align:right"></span>
           </div>
-          <div style="margin-top:5px;background:#cce0fb;border-radius:99px;height:3px;overflow:hidden">
-            <div id="${cid}_aiBar" style="height:100%;background:#3182f6;width:100%;transition:width 1s linear;border-radius:99px"></div>
+          <div style="margin-top:5px;background:#ece7dc;border-radius:6px;height:3px;overflow:hidden">
+            <div id="${cid}_aiBar" style="height:100%;background:#1f1b16;width:100%;transition:width 1s linear;border-radius:99px"></div>
           </div>
         </div>
       </div>
@@ -7517,7 +7525,7 @@ function _buildCoupangCardHtml(cid) {
         <div class="of-ai-field"><span class="aif-label">결제금액</span><span class="aif-val" id="${cid}_aiPrice">-</span></div>
         <!-- ★ 별표 경고 배너 (쿠팡 캡처 등 *가 탐지될 때 표시) -->
         <div id="${cid}_asteriskWarn" style="display:none;margin:8px 0 6px;padding:9px 11px;background:#FEF2F2;border:1.5px solid #FCA5A5;border-radius:8px;font-size:.76rem;color:#991B1B;line-height:1.6">
-          <i class="fas fa-exclamation-triangle" style="margin-right:5px;color:#EF4444"></i>
+          <i class="fas fa-exclamation-triangle" style="margin-right:5px;color:#c9302c"></i>
           <b>가려진(*) 글자를 실제 정보로 채워 주세요</b>
         </div>
         <button class="of-ai-apply-btn" id="${cid}_aiApplyBtn" onclick="applyCardAiResult('${cid}')">
@@ -7529,7 +7537,7 @@ function _buildCoupangCardHtml(cid) {
           <i class="fas fa-exclamation-circle" style="margin-top:1px;flex-shrink:0;color:#DC2626"></i>
           <span id="${cid}_aiErrorMsg"></span>
         </div>
-        <button id="${cid}_aiRetryBtn" onclick="_retryCardAi('${cid}')" style="display:none;padding:4px 12px;background:#DC2626;color:#fff;border:none;border-radius:6px;font-size:.74rem;font-weight:700;cursor:pointer;width:100%">
+        <button id="${cid}_aiRetryBtn" onclick="_retryCardAi('${cid}')" style="display:none;padding:4px 12px;background:#DC2626;color:#fff;border:none;border-radius:6px;font-size:.74rem;font-weight:600;cursor:pointer;width:100%">
           <i class="fas fa-redo" style="margin-right:3px"></i>다시 분석하기
         </button>
       </div>
@@ -7539,7 +7547,7 @@ function _buildCoupangCardHtml(cid) {
     <div id="${cid}_ncVerify" class="nc-verify-box" style="display:none"></div>
 
     <!-- 쿠팡 전용 입력 필드 (3개만) -->
-    <div style="font-size:.68rem;font-weight:700;color:var(--t3);margin-bottom:10px;letter-spacing:.04em">✏️ 쿠팡 주문 정보를 입력해주세요 <span style="color:#EF4444">(3개 필드)</span></div>
+    <div style="font-size:.69rem;font-weight:600;color:var(--t3);margin-bottom:10px;letter-spacing:.04em">✏ 쿠팡 주문 정보를 입력해주세요 <span style="color:#c9302c">(3개 필드)</span></div>
 
     <!-- 쿠팡 주문번호 -->
     <div class="of-field">
@@ -7742,7 +7750,7 @@ function _showSelectedOptions(optionValues) {
     if (!header) return "";
     return `<div class="of-option-row">
       <span class="of-option-label">${escHtml(header)}</span>
-      <span class="of-option-val">${val ? escHtml(val) : '<span style="color:#9CA3AF">없음</span>'}</span>
+      <span class="of-option-val">${val ? escHtml(val) : '<span style="color:#6a6156">없음</span>'}</span>
     </div>`;
   }).join("");
   document.getElementById("of_options_body").innerHTML = rows;
@@ -7766,7 +7774,7 @@ function _buildOrderCardHtml(cid, idx, type) {
   <div class="${cardClass}" id="${cid}">
     <div class="ofc-header">
       <span class="${badgeClass}">
-        <i class="fas fa-shopping-bag" style="font-size:.68rem"></i>
+        <i class="fas fa-shopping-bag" style="font-size:.69rem"></i>
         <span class="ofc-badge-num">${label}</span>
       </span>
       ${isFirst ? "" : `<button class="ofc-remove-btn" onclick="removeOrderCard('${cid}')"><i class="fas fa-times"></i> 삭제</button>`}
@@ -7784,12 +7792,12 @@ function _buildOrderCardHtml(cid, idx, type) {
         <span class="oiz-icon">📷</span>
         <div class="oiz-title" style="font-size:.82rem">주문완료 화면을 캡처해 올려주세요</div>
         <div class="oiz-sub">구매 확인·리뷰비 정산의 <b>증빙 자료</b>입니다</div>
-        <div class="oiz-sub" style="margin-top:3px;color:#3182f6">💡 올리시면 주문번호·결제금액이 자동 입력됩니다</div>
+        <div class="oiz-sub" style="margin-top:3px;color:#1f4fa3">💡 올리시면 주문번호·결제금액이 자동 입력됩니다</div>
         <div class="oiz-sub" style="margin-top:3px">📷 한 화면에 다 안 담기면 <b>두 장을 한 번에</b> 골라 주세요(최대 2장 · 배송메세지까지)</div>
       </div>
       <div class="of-img-preview" id="${cid}_imgPreview" style="display:none;align-items:center;gap:10px;margin-bottom:8px">
         <div style="position:relative;flex-shrink:0">
-          <img id="${cid}_imgThumb" src="" alt="주문캡처" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1.5px solid #cce0fb">
+          <img id="${cid}_imgThumb" src="" alt="주문캡처" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1.5px solid rgba(31,27,22,.2)">
           <button class="oip-remove" onclick="removeCardImg('${cid}')" title="이미지 제거"><i class="fas fa-times"></i></button>
         </div>
         <div class="of-img-info">
@@ -7810,7 +7818,7 @@ function _buildOrderCardHtml(cid, idx, type) {
       <div class="of-img2" id="${cid}_img2Box" style="display:none;margin:-2px 0 8px">
         <div class="of-img-preview" id="${cid}_img2Preview" style="display:none;align-items:center;gap:10px">
           <div style="position:relative;flex-shrink:0">
-            <img id="${cid}_img2Thumb" src="" alt="구매캡처 2장째" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1.5px solid #cce0fb">
+            <img id="${cid}_img2Thumb" src="" alt="구매캡처 2장째" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1.5px solid rgba(31,27,22,.2)">
             <button class="oip-remove" onclick="removeCardImg2('${cid}')" title="2장째 제거"><i class="fas fa-times"></i></button>
           </div>
           <span id="${cid}_img2Label" style="font-size:.75rem;color:#6B7280">2장째 첨부됨</span>
@@ -7821,10 +7829,10 @@ function _buildOrderCardHtml(cid, idx, type) {
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
             <span>AI가 주문 정보를 분석하고 있습니다…</span>
-            <span id="${cid}_aiCountdown" style="font-size:.9rem;font-weight:800;color:#3182f6;flex-shrink:0;min-width:18px;text-align:right"></span>
+            <span id="${cid}_aiCountdown" style="font-size:.9rem;font-weight:700;color:#1f4fa3;flex-shrink:0;min-width:18px;text-align:right"></span>
           </div>
-          <div style="margin-top:5px;background:#cce0fb;border-radius:99px;height:3px;overflow:hidden">
-            <div id="${cid}_aiBar" style="height:100%;background:#3182f6;width:100%;transition:width 1s linear;border-radius:99px"></div>
+          <div style="margin-top:5px;background:#ece7dc;border-radius:6px;height:3px;overflow:hidden">
+            <div id="${cid}_aiBar" style="height:100%;background:#1f1b16;width:100%;transition:width 1s linear;border-radius:99px"></div>
           </div>
         </div>
       </div>
@@ -7837,7 +7845,7 @@ function _buildOrderCardHtml(cid, idx, type) {
         <div class="of-ai-field"><span class="aif-label">결제금액</span><span class="aif-val" id="${cid}_aiPrice">-</span></div>
         <!-- ★ 별표 경고 배너 (쿠팡 캡처 등 *가 탐지될 때 표시) -->
         <div id="${cid}_asteriskWarn" style="display:none;margin:8px 0 6px;padding:9px 11px;background:#FEF2F2;border:1.5px solid #FCA5A5;border-radius:8px;font-size:.76rem;color:#991B1B;line-height:1.6">
-          <i class="fas fa-exclamation-triangle" style="margin-right:5px;color:#EF4444"></i>
+          <i class="fas fa-exclamation-triangle" style="margin-right:5px;color:#c9302c"></i>
           <b>가려진(*) 글자를 실제 정보로 채워 주세요</b>
         </div>
         <button class="of-ai-apply-btn" id="${cid}_aiApplyBtn" onclick="applyCardAiResult('${cid}')">
@@ -7849,7 +7857,7 @@ function _buildOrderCardHtml(cid, idx, type) {
           <i class="fas fa-exclamation-circle" style="margin-top:1px;flex-shrink:0;color:#DC2626"></i>
           <span id="${cid}_aiErrorMsg"></span>
         </div>
-        <button id="${cid}_aiRetryBtn" onclick="_retryCardAi('${cid}')" style="display:none;padding:4px 12px;background:#DC2626;color:#fff;border:none;border-radius:6px;font-size:.74rem;font-weight:700;cursor:pointer;width:100%">
+        <button id="${cid}_aiRetryBtn" onclick="_retryCardAi('${cid}')" style="display:none;padding:4px 12px;background:#DC2626;color:#fff;border:none;border-radius:6px;font-size:.74rem;font-weight:600;cursor:pointer;width:100%">
           <i class="fas fa-redo" style="margin-right:3px"></i>다시 분석하기
         </button>
       </div>
@@ -7874,11 +7882,11 @@ function _buildOrderCardHtml(cid, idx, type) {
     <!-- ★ 결정 289 ③-다: 참여할 때 고른 구매수량 — 이 개수·금액대로 사야 한다(다르게 사면 제출 때 묻고, 다른 개수를 샀으면 제출할 수 없다) -->
     <div class="of-option-picker" id="of_qty_note">
       <div class="of-option-picker-title"><i class="fas fa-lock"></i> 참여한 구매수량</div>
-      <div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border:1.5px solid #3182f6;border-radius:10px;background:#e8f1fe">
+      <div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border:1.5px solid #1f1b16;border-radius:10px;background:#f4f1ea">
         <b style="flex:1;font-size:.9rem">${_EMBED_CTX.qty}개 구매</b>
-        ${_EMBED_CTX.qtyAmt ? `<span style="font-size:.8rem;font-weight:700;color:#1d4ed8">결제금액 ${_EMBED_CTX.qtyAmt.toLocaleString("ko-KR")}원</span>` : ""}
+        ${_EMBED_CTX.qtyAmt ? `<span style="font-size:.8rem;font-weight:600;color:#1f4fa3">결제금액 ${_EMBED_CTX.qtyAmt.toLocaleString("ko-KR")}원</span>` : ""}
       </div>
-      <div style="font-size:.62rem;color:#9CA3AF;margin-top:6px">이 개수대로 구매해 주세요. 개수를 바꾸려면 위 참여 화면의 [개수 바꾸기]를 이용하세요.</div>
+      <div style="font-size:.69rem;color:#6a6156;margin-top:6px">이 개수대로 구매해 주세요. 개수를 바꾸려면 위 참여 화면의 [개수 바꾸기]를 이용하세요.</div>
     </div>` : ""}
 
     <!-- 주문번호 -->
@@ -7903,8 +7911,8 @@ function _buildOrderCardHtml(cid, idx, type) {
         </div>
       </div>
       <div class="of-error-msg" id="of_orderer_err"><i class="fas fa-exclamation-circle"></i> 주문자는 필수 입력 항목입니다.</div>
-      <div id="of_options_wrap" style="display:none;margin-bottom:12px;padding:10px 14px;background:#f2f7ff;border:1.5px solid #cce0fb;border-radius:10px">
-        <div style="font-size:.68rem;font-weight:700;color:#3182f6;margin-bottom:8px;letter-spacing:.03em"><i class="fas fa-box-open" style="margin-right:4px"></i>주문 옵션 내역 (변경 불가)</div>
+      <div id="of_options_wrap" style="display:none;margin-bottom:12px;padding:10px 14px;background:#f4f1ea;border:1.5px solid rgba(31,27,22,.2);border-radius:10px">
+        <div style="font-size:.69rem;font-weight:600;color:#1f4fa3;margin-bottom:8px;letter-spacing:.03em"><i class="fas fa-box-open" style="margin-right:4px"></i>주문 옵션 내역 (변경 불가)</div>
         <div id="of_options_body"></div>
       </div>` : `
       <div class="of-field">
@@ -8050,10 +8058,10 @@ function _buildOrderCardHtml(cid, idx, type) {
     </label>` : ""}
 
     <!-- ★ v9.14: 소득신고 입력 (소득신고 모드일 때만 표시) -->
-    <div id="${cid}_incomeBlock" style="display:none;margin-top:10px;padding:12px 14px;background:#f2f7ff;border:1.5px solid #6fa6f5;border-radius:10px">
-      <div style="font-size:.73rem;font-weight:700;color:#1b64da;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between">
+    <div id="${cid}_incomeBlock" style="display:none;margin-top:10px;padding:12px 14px;background:#f4f1ea;border:1.5px solid rgba(31,27,22,.2);border-radius:10px">
+      <div style="font-size:.73rem;font-weight:600;color:#1f4fa3;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between">
         <span><i class="fas fa-id-card" style="margin-right:4px"></i>소득신고 정보</span>
-        ${!isFirst ? `<label style="font-size:.68rem;font-weight:600;color:#1b64da;display:flex;align-items:center;gap:4px;cursor:pointer">
+        ${!isFirst ? `<label style="font-size:.69rem;font-weight:600;color:#1f4fa3;display:flex;align-items:center;gap:4px;cursor:pointer">
           <input type="checkbox" id="${cid}_incomeSameChk" checked onchange="_toggleIncomeSame('${cid}')">
           1번 주문과 동일
         </label>` : ""}
@@ -8063,18 +8071,18 @@ function _buildOrderCardHtml(cid, idx, type) {
       <div id="${cid}_incomePersonBtns" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px"></div>` : ""}
       <div id="${cid}_incomeInputs" style="display:${isFirst ? "" : "none"};flex-direction:column;gap:6px">
         <div>
-          <label style="font-size:.7rem;font-weight:700;color:#1b64da;display:block;margin-bottom:2px">소득신고명의 <span style="color:#EF4444">*</span></label>
+          <label style="font-size:.7rem;font-weight:600;color:#1f4fa3;display:block;margin-bottom:2px">소득신고명의 <span style="color:#c9302c">*</span></label>
           <input id="${cid}_incomeName" type="text" placeholder="소득신고 명의자 이름"
-            style="width:100%;padding:7px 10px;border:1.5px solid #6fa6f5;border-radius:7px;font-size:.82rem;outline:none;font-family:inherit;box-sizing:border-box"
-            onfocus="this.style.borderColor='#3182f6'" onblur="this.style.borderColor='#6fa6f5'">
+            style="width:100%;padding:7px 10px;border:1.5px solid rgba(31,27,22,.2);border-radius:7px;font-size:.82rem;outline:none;font-family:inherit;box-sizing:border-box"
+            onfocus="this.style.borderColor='#1f1b16'" onblur="this.style.borderColor='rgba(31,27,22,.2)'">
         </div>
         <div>
-          <label style="font-size:.7rem;font-weight:700;color:#1b64da;display:block;margin-bottom:2px">주민등록번호 <span style="color:#EF4444">*</span> <span style="font-weight:400;color:#9CA3AF">13자리</span></label>
+          <label style="font-size:.7rem;font-weight:600;color:#1f4fa3;display:block;margin-bottom:2px">주민등록번호 <span style="color:#c9302c">*</span> <span style="font-weight:400;color:#6a6156">13자리</span></label>
           <input id="${cid}_residentNo" type="text" placeholder="000000-0000000" maxlength="14"
-            style="width:100%;padding:7px 10px;border:1.5px solid #6fa6f5;border-radius:7px;font-size:.82rem;outline:none;font-family:inherit;box-sizing:border-box;letter-spacing:1px"
-            onfocus="this.style.borderColor='#3182f6'" onblur="this.style.borderColor='#6fa6f5'"
+            style="width:100%;padding:7px 10px;border:1.5px solid rgba(31,27,22,.2);border-radius:7px;font-size:.82rem;outline:none;font-family:inherit;box-sizing:border-box;letter-spacing:1px"
+            onfocus="this.style.borderColor='#1f1b16'" onblur="this.style.borderColor='rgba(31,27,22,.2)'"
             oninput="_formatCardResidentNo(this)">
-          <div id="${cid}_residentNoHint" style="font-size:.66rem;color:#9CA3AF;margin-top:2px">숫자 13자리 자동 형식화</div>
+          <div id="${cid}_residentNoHint" style="font-size:.69rem;color:#6a6156;margin-top:2px">숫자 13자리 자동 형식화</div>
         </div>
       </div>
     </div>
@@ -8107,10 +8115,10 @@ function _formatResidentNo(input) {
       hint.style.color = "#0ca678";
     } else if (digits.length > 0) {
       hint.textContent = `${digits.length}/13자리 입력됨`;
-      hint.style.color = "#9CA3AF";
+      hint.style.color = "#6a6156";
     } else {
       hint.textContent = "숫자 13자리 자동 형식화 (000000-0000000)";
-      hint.style.color = "#9CA3AF";
+      hint.style.color = "#6a6156";
     }
   }
 }
@@ -8130,10 +8138,10 @@ function _formatCardResidentNo(input) {
       hint.style.color = "#0ca678";
     } else if (digits.length > 0) {
       hint.textContent = `${digits.length}/13자리 입력됨`;
-      hint.style.color = "#9CA3AF";
+      hint.style.color = "#6a6156";
     } else {
       hint.textContent = "숫자 13자리 자동 형식화";
-      hint.style.color = "#9CA3AF";
+      hint.style.color = "#6a6156";
     }
   }
 }
@@ -8218,7 +8226,7 @@ function _buildIncomePersonBtns(cid, profileData) {
   const selfBtn = document.createElement("button");
   selfBtn.type = "button";
   selfBtn.textContent = "본인" + (selfName ? ` (${selfName})` : "");
-  selfBtn.style.cssText = "padding:5px 10px;border:1.5px solid #6fa6f5;border-radius:16px;background:#e8f1fe;color:#1b64da;font-size:.72rem;font-weight:700;cursor:pointer";
+  selfBtn.style.cssText = "padding:5px 10px;border:1.5px solid rgba(31,27,22,.2);border-radius:16px;background:#f4f1ea;color:#1f4fa3;font-size:.72rem;font-weight:600;cursor:pointer";
   selfBtn.onclick = () => _selectCardIncomePerson(cid, selfBtn, profileData, -1);
   btnsWrap.appendChild(selfBtn);
 
@@ -8254,9 +8262,9 @@ function _selectCardIncomePerson(cid, selectedBtn, profileData, personIdx) {
       b.style.color        = "#374151";
     });
     if (selectedBtn) {
-      selectedBtn.style.background  = "#e8f1fe";
-      selectedBtn.style.borderColor = "#3182f6";
-      selectedBtn.style.color       = "#1b64da";
+      selectedBtn.style.background  = "#f4f1ea";
+      selectedBtn.style.borderColor = "#1f1b16";
+      selectedBtn.style.color       = "#1f4fa3";
     }
   }
 
@@ -8606,12 +8614,12 @@ function _renderReviewerProfileModal(profile) {
     return `
     <div style="background:#fff;border:1.5px solid #E5E7EB;border-radius:8px;padding:10px 12px;display:flex;align-items:center;gap:10px">
       <div style="flex:1;min-width:0">
-        <div style="font-size:.82rem;font-weight:700;color:var(--t1);margin-bottom:2px">[${idx+1}] ${escHtml(sub.name)} <span style="font-weight:400;color:var(--t3);font-size:.72rem">${escHtml((typeof fmtPhone==='function'?fmtPhone(sub.phone||''):sub.phone||''))}</span></div>
+        <div style="font-size:.82rem;font-weight:600;color:var(--t1);margin-bottom:2px">[${idx+1}] ${escHtml(sub.name)} <span style="font-weight:400;color:var(--t3);font-size:.72rem">${escHtml((typeof fmtPhone==='function'?fmtPhone(sub.phone||''):sub.phone||''))}</span></div>
         <div style="font-size:.72rem;color:var(--t3)">소득명의: <span style="color:var(--t2)">${escHtml(sub.incomeName||'-')}</span> &nbsp;|&nbsp; 주민번호: <span style="color:var(--t2)">${juminDisplay}</span></div>
       </div>
       <div style="display:flex;gap:4px;flex-shrink:0">
-        <button onclick="editSubAccount(${idx})" style="padding:3px 8px;background:#EFF6FF;color:#2563EB;border:1.5px solid #93C5FD;border-radius:6px;font-size:.68rem;font-weight:700;cursor:pointer">수정</button>
-        <button onclick="deleteSubAccount(${idx})" style="padding:3px 8px;background:#FEF2F2;color:#DC2626;border:1.5px solid #FECACA;border-radius:6px;font-size:.68rem;font-weight:700;cursor:pointer">삭제</button>
+        <button onclick="editSubAccount(${idx})" style="padding:3px 8px;background:#f4f1ea;color:#1f4fa3;border:1.5px solid rgba(31,27,22,.2);border-radius:6px;font-size:.69rem;font-weight:600;cursor:pointer">수정</button>
+        <button onclick="deleteSubAccount(${idx})" style="padding:3px 8px;background:#FEF2F2;color:#DC2626;border:1.5px solid #FECACA;border-radius:6px;font-size:.69rem;font-weight:600;cursor:pointer">삭제</button>
       </div>
     </div>`;
   }).join("");
@@ -8944,11 +8952,11 @@ function _subIdentityHint(name, phone, editIdx) {
   const selfSig = sig(prof.name || auth.name, prof.phone || auth.phone8);
   const box = (msg) => `<div id="inlineSubHint" style="background:#FEF2F2;border:1px solid #FCA5A5;border-radius:8px;padding:9px 11px;margin-bottom:10px;font-size:.72rem;color:#B91C1C;line-height:1.55">${msg}</div>`;
   if (selfSig && mine === selfSig) {
-    return box("⚠️ <strong>본인 정보와 같아요.</strong> 본인을 타계정으로 다시 등록하면 구매양식에서 명의 확인이 꼬일 수 있어요.<br>다른 배송지로 받으려면 <strong>구매양식 배송주소에 직접</strong> 적어 주세요.");
+    return box("⚠ <strong>본인 정보와 같아요.</strong> 본인을 타계정으로 다시 등록하면 구매양식에서 명의 확인이 꼬일 수 있어요.<br>다른 배송지로 받으려면 <strong>구매양식 배송주소에 직접</strong> 적어 주세요.");
   }
   const subs = (typeof _parseSubAccounts === "function" ? _parseSubAccounts(prof.subAccounts) : []) || [];
   if (subs.some((s, i) => i !== editIdx && sig(s && s.name, s && s.phone) === mine)) {
-    return box("⚠️ <strong>이미 같은 이름·번호의 타계정이 있어요.</strong> 같은 명의는 한 번만 등록해 주세요.");
+    return box("⚠ <strong>이미 같은 이름·번호의 타계정이 있어요.</strong> 같은 명의는 한 번만 등록해 주세요.");
   }
   return "";
 }
@@ -8985,15 +8993,15 @@ async function saveInlineSubAccount() {
 
   const confirmHtml = `
     <div id="inlineSubConfirm" style="margin-top:12px;border:2px solid #F59E0B;border-radius:10px;padding:14px;background:#FFFBEB">
-      <div style="font-size:.75rem;font-weight:700;color:#92400E;margin-bottom:10px;text-align:center">📋 입력 정보를 확인해주세요</div>
+      <div style="font-size:.75rem;font-weight:600;color:#92400E;margin-bottom:10px;text-align:center">📋 입력 정보를 확인해주세요</div>
       <div style="background:#fff;border-radius:8px;padding:10px 12px;margin-bottom:10px;border:1px solid #FDE68A">
         <div style="display:flex;gap:6px;margin-bottom:5px">
           <span style="font-size:.7rem;color:var(--t3);min-width:55px">이름</span>
-          <span style="font-size:.8rem;font-weight:700;color:var(--t1)">${escHtml(name)}</span>
+          <span style="font-size:.8rem;font-weight:600;color:var(--t1)">${escHtml(name)}</span>
         </div>
         <div style="display:flex;gap:6px;margin-bottom:5px">
           <span style="font-size:.7rem;color:var(--t3);min-width:55px">전화번호</span>
-          <span style="font-size:.8rem;font-weight:700;color:#2563EB">${escHtml(phoneFormatted)}</span>
+          <span style="font-size:.8rem;font-weight:600;color:#1f4fa3">${escHtml(phoneFormatted)}</span>
         </div>
         <div style="display:flex;gap:6px;margin-bottom:5px">
           <span style="font-size:.7rem;color:var(--t3);min-width:55px">소득명의</span>
@@ -9001,7 +9009,7 @@ async function saveInlineSubAccount() {
         </div>
         <div style="display:flex;gap:6px">
           <span style="font-size:.7rem;color:var(--t3);min-width:55px">주민번호</span>
-          <span style="font-size:.8rem;font-weight:700;color:#DC2626">${escHtml(juminFormatted)}</span>
+          <span style="font-size:.8rem;font-weight:600;color:#DC2626">${escHtml(juminFormatted)}</span>
         </div>
       </div>
       ${_subIdentityHint(name, phone, editIdx)}
@@ -9011,7 +9019,7 @@ async function saveInlineSubAccount() {
       </div>
       <div style="display:flex;gap:8px">
         <button onclick="document.getElementById('inlineSubConfirm').remove()" style="flex:1;padding:9px 0;background:#fff;color:var(--t2);border:1.5px solid #D1D5DB;border-radius:7px;font-size:.78rem;font-weight:600;cursor:pointer">수정하기</button>
-        <button onclick="confirmSaveInlineSubAccount()" style="flex:1;padding:9px 0;background:#DC2626;color:#fff;border:none;border-radius:7px;font-size:.78rem;font-weight:700;cursor:pointer">저장확정</button>
+        <button onclick="confirmSaveInlineSubAccount()" style="flex:1;padding:9px 0;background:#DC2626;color:#fff;border:none;border-radius:7px;font-size:.78rem;font-weight:600;cursor:pointer">저장확정</button>
       </div>
     </div>
   `;
@@ -9133,13 +9141,13 @@ function _renderInlineSubList(subs) {
     const identityKey = secureSub?.identityKey || "";
     return `<div style="background:#F9FAFB;border:1px solid #E5E7EB;border-radius:7px;padding:8px 10px;display:flex;align-items:center;gap:8px">
       <div style="flex:1;min-width:0">
-        <div style="font-size:.8rem;font-weight:700;color:var(--t1);margin-bottom:2px">[${idx+1}] ${escHtml(sub.name)} <span style="font-weight:400;color:var(--t3);font-size:.7rem">${escHtml((typeof fmtPhone==='function'?fmtPhone(sub.phone||''):sub.phone||''))}</span></div>
-        <div style="font-size:.68rem;color:var(--t3)">소득명의: <span style="color:var(--t2)">${escHtml(sub.incomeName||'-')}</span> | 주민번호: <span style="color:var(--t2)">${jDisplay}</span></div>
-        <div style="display:flex;gap:5px;margin-top:5px"><input id="inlineSubShoppingId_${idx}" data-identity-key="${escHtml(identityKey)}" data-saved-value="${escHtml(shoppingId)}" value="${escHtml(shoppingId)}" type="text" maxlength="200" placeholder="쇼핑 아이디" style="min-width:0;flex:1;padding:5px 7px;border:1px solid #D1D5DB;border-radius:6px;font-size:.72rem"><button onclick="_saveIdentityShoppingId(${idx + 1})" style="padding:4px 8px;border:1px solid #93C5FD;border-radius:6px;background:#EFF6FF;color:#2563EB;font-size:.65rem;font-weight:700">저장</button></div>
+        <div style="font-size:.8rem;font-weight:600;color:var(--t1);margin-bottom:2px">[${idx+1}] ${escHtml(sub.name)} <span style="font-weight:400;color:var(--t3);font-size:.7rem">${escHtml((typeof fmtPhone==='function'?fmtPhone(sub.phone||''):sub.phone||''))}</span></div>
+        <div style="font-size:.69rem;color:var(--t3)">소득명의: <span style="color:var(--t2)">${escHtml(sub.incomeName||'-')}</span> | 주민번호: <span style="color:var(--t2)">${jDisplay}</span></div>
+        <div style="display:flex;gap:5px;margin-top:5px"><input id="inlineSubShoppingId_${idx}" data-identity-key="${escHtml(identityKey)}" data-saved-value="${escHtml(shoppingId)}" value="${escHtml(shoppingId)}" type="text" maxlength="200" placeholder="쇼핑 아이디" style="min-width:0;flex:1;padding:5px 7px;border:1px solid #D1D5DB;border-radius:6px;font-size:.72rem"><button onclick="_saveIdentityShoppingId(${idx + 1})" style="padding:4px 8px;border:1px solid rgba(31,27,22,.2);border-radius:6px;background:#f4f1ea;color:#1f4fa3;font-size:.69rem;font-weight:600">저장</button></div>
       </div>
       <div style="display:flex;gap:4px;flex-shrink:0">
-        <button onclick="editInlineSubAccount(${idx})" style="padding:3px 7px;background:#EFF6FF;color:#2563EB;border:1.5px solid #93C5FD;border-radius:6px;font-size:.65rem;font-weight:700;cursor:pointer">수정</button>
-        <button onclick="deleteInlineSubAccount(${idx})" style="padding:3px 7px;background:#FEF2F2;color:#DC2626;border:1.5px solid #FECACA;border-radius:6px;font-size:.65rem;font-weight:700;cursor:pointer">삭제</button>
+        <button onclick="editInlineSubAccount(${idx})" style="padding:3px 7px;background:#f4f1ea;color:#1f4fa3;border:1.5px solid rgba(31,27,22,.2);border-radius:6px;font-size:.69rem;font-weight:600;cursor:pointer">수정</button>
+        <button onclick="deleteInlineSubAccount(${idx})" style="padding:3px 7px;background:#FEF2F2;color:#DC2626;border:1.5px solid #FECACA;border-radius:6px;font-size:.69rem;font-weight:600;cursor:pointer">삭제</button>
       </div>
     </div>`;
   }).join("");
@@ -9652,7 +9660,8 @@ async function _callCardExtractAi2Run(cid) {
   let json = null;
   try {
     json = await gasPostUpload({ action: "extractOrderImage", imageBase64: img.dataUrl.split(",")[1], mimeType: img.mime,
-      sheetId: ctx.sheetId || "", tabName: ctx.tabName || "", captureIndex: 2, orderNumberHint: orderHint }, 35000);
+      sheetId: ctx.sheetId || "", tabName: ctx.tabName || "", captureIndex: 2, orderNumberHint: orderHint,
+      ...(typeof _EMBED_CTX !== "undefined" && _EMBED_CTX && _EMBED_CTX.campId ? { campaignId: _EMBED_CTX.campId } : {}) }, 35000);
   } catch (_) { json = null; }
   if (st.img2 !== img || img.req !== req) return;   // 그 사이 바꾸거나 뺐다
   img.busy = false;
@@ -9741,7 +9750,7 @@ async function _callCardExtractAi(cid, base64, mimeType) {
   const countEl = document.getElementById(cid+"_aiCountdown");
   const barEl   = document.getElementById(cid+"_aiBar");
   const tick = () => {
-    if (countEl) { countEl.textContent = remaining; countEl.style.color = remaining<=3?"#DC2626":"#3182f6"; }
+    if (countEl) { countEl.textContent = remaining; countEl.style.color = remaining<=3?"#DC2626":"#1f4fa3"; }
     if (barEl)   barEl.style.width = (remaining/35*100)+"%";
     remaining--;
   };
@@ -9760,8 +9769,10 @@ async function _callCardExtractAi(cid, base64, mimeType) {
   try {
     const _ofpCtx = window._orderFormCtx || {};
     // ★ 작업 좌표를 함께 보내면 서버가 캡처의 상품명을 그 작업 상품 중 하나로 짝지어 준다(productLabel)
+    // 결정 554: 공고 안 구매양식은 작업 좌표가 없다 — 공고 번호를 알려 줘야 서버가 공고 금액과 대조한다.
     const payload = { action: "extractOrderImage", imageBase64: base64, mimeType,
-                      sheetId: _ofpCtx.sheetId || "", tabName: _ofpCtx.tabName || "" };
+                      sheetId: _ofpCtx.sheetId || "", tabName: _ofpCtx.tabName || "",
+                      ...(typeof _EMBED_CTX !== "undefined" && _EMBED_CTX && _EMBED_CTX.campId ? { campaignId: _EMBED_CTX.campId } : {}) };
     let json;
     try {
       // ★ [Node.js 이관] gasPostUpload()를 통해 API 서버로 전송 (업로드 진행률 표시)
@@ -10100,7 +10111,7 @@ function _stopCardCountdown(cid) {
   if (st.countdownId) { clearInterval(st.countdownId); st.countdownId = null; }
   const countEl = document.getElementById(cid+"_aiCountdown");
   const barEl   = document.getElementById(cid+"_aiBar");
-  if (countEl) { countEl.textContent=""; countEl.style.color="#3182f6"; }
+  if (countEl) { countEl.textContent=""; countEl.style.color="#1f4fa3"; }
   if (barEl)   barEl.style.width = "100%";
 }
 
@@ -10206,11 +10217,11 @@ function applyCardAiResult(cid) {
         if (stillHas) {
           el.classList.add("ai-filled-asterisk");
           el.classList.remove("ai-filled");
-          if (badge) { badge.style.cssText = "background:#FFF1F2;color:#BE123C;border:1px solid #FDA4AF;position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:.62rem;padding:2px 8px;border-radius:6px;white-space:nowrap"; badge.innerHTML = '<i class="fas fa-exclamation-triangle"></i> 보완 필요'; }
+          if (badge) { badge.style.cssText = "background:#FFF1F2;color:#BE123C;border:1px solid #FDA4AF;position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:.69rem;padding:2px 8px;border-radius:6px;white-space:nowrap"; badge.innerHTML = '<i class="fas fa-exclamation-triangle"></i> 보완 필요'; }
         } else {
           el.classList.remove("ai-filled-asterisk");
           el.classList.add("ai-filled");
-          if (badge) { badge.style.cssText = "background:#D1FAE5;color:#065F46;border:1px solid #6EE7B7;position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:.62rem;padding:2px 8px;border-radius:6px;white-space:nowrap"; badge.innerHTML = '<i class="fas fa-check-circle"></i> 수정완료'; }
+          if (badge) { badge.style.cssText = "background:#D1FAE5;color:#065F46;border:1px solid #6EE7B7;position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:.69rem;padding:2px 8px;border-radius:6px;white-space:nowrap"; badge.innerHTML = '<i class="fas fa-check-circle"></i> 수정완료'; }
         }
       });
       const parent = el.parentElement;
@@ -10218,7 +10229,7 @@ function applyCardAiResult(cid) {
         el.style.paddingRight = "100px";
         const badge = document.createElement("span");
         badge.className = "ai-lock-badge";
-        badge.style.cssText = "background:#FFF1F2;color:#BE123C;border:1px solid #FDA4AF;position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:.62rem;padding:2px 8px;border-radius:6px;white-space:nowrap";
+        badge.style.cssText = "background:#FFF1F2;color:#BE123C;border:1px solid #FDA4AF;position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:.69rem;padding:2px 8px;border-radius:6px;white-space:nowrap";
         badge.innerHTML = '<i class="fas fa-exclamation-triangle"></i> 보완 필요';   // 결정 475 — 긴 안내 문장은 칸 아래 한 줄(_syncMaskNotes)이 맡는다
         parent.style.position = "relative";
         parent.appendChild(badge);
@@ -10303,7 +10314,7 @@ function applyCardAiResult(cid) {
   _setPriceNote(cid, d.price ? ((_cardAiState[cid] && _cardAiState[cid].priceNote) || "") : "");
 
   if (hasAsterisk) {
-    showToast("⚠️ AI 추출 정보가 적용되었습니다. 별표(*) 포함 필드는 직접 수정해주세요." + (d.orderNumber ? " (주문번호: "+d.orderNumber+")" : ""), "warn");
+    showToast("⚠ AI 추출 정보가 적용되었습니다. 별표(*) 포함 필드는 직접 수정해주세요." + (d.orderNumber ? " (주문번호: "+d.orderNumber+")" : ""), "warn");
   } else {
     showToast("✅ AI 추출 정보가 적용되었습니다. 주소는 직접 수정할 수 있습니다." + (d.orderNumber ? " (주문번호: "+d.orderNumber+")" : ""), "success");
   }
@@ -10649,7 +10660,7 @@ async function _runIdentityPrecheck(auth, orders) {
           showToast("타계정 등록 후에도 입력 정보가 일치하지 않습니다. 이름과 연락처를 확인해주세요.", "error");
           return false;
         }
-        const msg = "⚠️ 내정보와 다른 정보가 감지되었습니다.\n\n"
+        const msg = "⚠ 내정보와 다른 정보가 감지되었습니다.\n\n"
           + `이름: ${idn.name || "-"}\n연락처: ${(typeof fmtPhone==='function'?fmtPhone(idn.phone):idn.phone) || "-"}\n주소: ${idn.address || "-"}\n`
           + `계좌: ${idn.bankName || ""} ${idn.bankAccount || "-"} (${idn.accountHolder || "-"})\n\n`
           + "현재 입력값을 나의 타계정으로 등록할까요?\n(등록해야 제출을 계속할 수 있습니다)";
@@ -10671,7 +10682,7 @@ async function _runIdentityPrecheck(auth, orders) {
       }
       if (r.status === "NEED_CONFIRM") {
         if (orders[r.idx]?.identityConfirmed) continue;
-        const msg = "⚠️ 등록된 내정보와 달라 보이는 항목이 있습니다.\n\n"
+        const msg = "⚠ 등록된 내정보와 달라 보이는 항목이 있습니다.\n\n"
           + "- " + (r.reasons || []).join("\n- ")
           + "\n\n입력 정보가 정확한지 확인했으며 그대로 제출할까요?";
         if (!confirm(msg)) {
@@ -10756,9 +10767,9 @@ function _showProfileGateBanner(missing) {
   if (!box) return;
   const items = (missing || []).map(m => `<b>${_safeText(m)}</b>`).join(", ");
   box.innerHTML =
-    '<div style="font-size:.9rem;font-weight:700;margin-bottom:6px"><i class="fas fa-user-lock" style="margin-right:6px"></i>내정보 등록이 필요합니다</div>'
+    '<div style="font-size:.9rem;font-weight:600;margin-bottom:6px"><i class="fas fa-user-lock" style="margin-right:6px"></i>내정보 등록이 필요합니다</div>'
     + `<div style="font-size:.8rem;line-height:1.6;margin-bottom:10px">미등록 항목: ${items}<br>구매양식은 내정보(사용자명·전화번호·계좌)를 등록한 리뷰어만 제출할 수 있습니다.</div>`
-    + '<a href="index.html#my" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px;padding:9px 16px;background:#DC2626;color:#fff;border-radius:9px;font-size:.82rem;font-weight:700;text-decoration:none"><i class="fas fa-id-card"></i> 내정보 등록하러 가기</a>'
+    + '<a href="index.html#my" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px;padding:9px 16px;background:#DC2626;color:#fff;border-radius:9px;font-size:.82rem;font-weight:600;text-decoration:none"><i class="fas fa-id-card"></i> 내정보 등록하러 가기</a>'
     + '<span style="font-size:.72rem;color:#991B1B;margin-left:10px">등록 후 이 화면에서 다시 제출하면 됩니다.</span>';
   box.style.display = "block";
   box.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -11131,7 +11142,7 @@ async function submitOrderForm() {
         // 검증 박스가 표시되어 있는지 확인
         const verifyEl = document.getElementById(coupangCid + "_ncVerify");
         if (verifyEl && verifyEl.style.display !== "none") {
-          showToast("⚠️ 쿠팡 캡처를 업로드하거나 수동 확인 체크박스를 선택해주세요.", "warning");
+          showToast("⚠ 쿠팡 캡처를 업로드하거나 수동 확인 체크박스를 선택해주세요.", "warning");
           verifyEl.scrollIntoView({ behavior: "smooth", block: "center" });
           _resetBtn(); return;
         }
@@ -11484,7 +11495,7 @@ async function submitOrderForm() {
       // ★ 서버 신원게이트 판정 처리 (precheck와 판정이 달라진 경우의 탈출구 —
       //   예: 앞 주문 제출로 타계정 정보가 자동보강되어 뒤 주문 판정이 바뀐 경우)
       if (!res.ok && res.code === "NEED_CONFIRM") {
-        const msgC = `⚠️ ${i+1}번째 주문: 등록된 내정보와 달라 보이는 항목이 있습니다.\n\n- `
+        const msgC = `⚠ ${i+1}번째 주문: 등록된 내정보와 달라 보이는 항목이 있습니다.\n\n- `
           + (res.reasons || []).join("\n- ")
           + "\n\n입력 정보가 정확한지 확인했으며 그대로 제출할까요?";
         if (confirm(msgC)) {
@@ -11497,7 +11508,7 @@ async function submitOrderForm() {
         }
       } else if (!res.ok && res.code === "NEED_SUB_REGISTER") {
         const idn = res.identity || {};
-        const msgR = `⚠️ ${i+1}번째 주문: 내정보와 다른 정보가 감지되었습니다.\n\n`
+        const msgR = `⚠ ${i+1}번째 주문: 내정보와 다른 정보가 감지되었습니다.\n\n`
           + `이름: ${idn.name || "-"}\n연락처: ${(typeof fmtPhone==='function'?fmtPhone(idn.phone):idn.phone) || "-"}\n\n현재 입력값을 나의 타계정으로 등록하고 제출할까요?`;
         if (confirm(msgR)) {
           const reg2 = await _registerSubAccountFromOrder(window._slotAuth || {}, idn);
@@ -11796,10 +11807,10 @@ async function submitOrderForm() {
     // ★ 제출완료 안내: 서버 저장 성공 확인 + 내정보/현황 안내 + 중복제출 방지("다시 제출하지 마세요").
     const reflectNote = mirrorFailed
       ? `<div style="margin-top:14px;padding:12px 14px;border-radius:10px;background:#FFF7ED;border:1px solid #FDBA74;text-align:left;line-height:1.6">`
-        + `<div style="font-weight:800;color:#9A3412;margin-bottom:6px"><i class="fas fa-triangle-exclamation"></i> 주문은 저장됐지만 작업보드 반영을 확인하고 있습니다.</div>`
+        + `<div style="font-weight:700;color:#9A3412;margin-bottom:6px"><i class="fas fa-triangle-exclamation"></i> 주문은 저장됐지만 작업보드 반영을 확인하고 있습니다.</div>`
         + `<div style="font-size:.82rem;color:#7C2D12">다시 제출하지 마세요. 자동 복구 후에도 반영되지 않으면 운영자에게 문의해 주세요.</div></div>`
       : `<div style="margin-top:14px;padding:12px 14px;border-radius:10px;background:#ECFDF5;border:1px solid #A7F3D0;text-align:left;line-height:1.6">`
-        + `<div style="display:inline-flex;align-items:center;gap:5px;font-weight:800;color:#065F46;font-size:.72rem;background:#D1FAE5;border:1px solid #A7F3D0;padding:3px 9px;border-radius:999px;margin-bottom:8px"><i class="fas fa-hard-drive"></i> 서버 저장 성공!</div>`
+        + `<div style="display:inline-flex;align-items:center;gap:5px;font-weight:700;color:#065F46;font-size:.72rem;background:#D1FAE5;border:1px solid #A7F3D0;padding:3px 9px;border-radius:6px;margin-bottom:8px"><i class="fas fa-hard-drive"></i> 서버 저장 성공</div>`
         + `<div style="font-size:.82rem;color:#334155"><b>내정보 / 현황</b>에서 참여한 내역을 확인하세요. 구글시트·리뷰내역 반영은 <b>몇 분</b> 걸릴 수 있으며 "구매양식 반영중"으로 먼저 표시됩니다.<br><b style="color:#B91C1C">이미 제출됐으니 다시 제출하지 마세요.</b></div>`
         + `</div>`;
     doneMsgEl.innerHTML = `${headline}${reflectNote}<div id="capChecklist" style="margin-top:12px"></div>`;
@@ -11845,8 +11856,8 @@ function _renderCaptureChecklist() {
 
   const row = (icon, color, bg, line, title, sub) =>
     `<div style="display:flex;align-items:flex-start;gap:9px;background:${bg};border:1px solid ${line};border-radius:11px;padding:10px 12px;margin-bottom:6px;text-align:left">`
-    + `<span style="width:20px;height:20px;border-radius:50%;background:${color};color:#fff;font-size:.68rem;font-weight:800;display:grid;place-items:center;flex:none;margin-top:1px">${icon}</span>`
-    + `<span style="flex:1;min-width:0"><span style="font-size:.82rem;font-weight:700;display:block">${_safeText(title)}</span>`
+    + `<span style="width:20px;height:20px;border-radius:50%;background:${color};color:#fff;font-size:.69rem;font-weight:700;display:grid;place-items:center;flex:none;margin-top:1px">${icon}</span>`
+    + `<span style="flex:1;min-width:0"><span style="font-size:.82rem;font-weight:600;display:block">${_safeText(title)}</span>`
     + `<span style="font-size:.72rem;color:#6B7280">${sub}</span></span></div>`;
 
   // 결정 288: 2장째도 센다(코드리뷰) — 첫 장만 보면 2장째가 실패·업로드 중이어도 "정상 보관"으로 보인다.
@@ -11859,7 +11870,7 @@ function _renderCaptureChecklist() {
 
   let html = "";
   if (okCount)   html += row("✓", "#22C55E", "#F0FDF4", "#BBF7D0", `구매캡처 첨부 완료${many ? ` (${okCount}건)` : ""}`, "증빙이 정상 보관되었습니다");
-  if (uploading) html += row("↑", "#3182f6", "#EBF3FE", "#cce0fb", `구매캡처 업로드 중${many ? ` (${uploading}건)` : ""}`, "<b>업로드가 끝날 때까지 창을 닫지 말아주세요</b>");
+  if (uploading) html += row("↑", "#1f4fa3", "#f4f1ea", "rgba(31,27,22,.2)", `구매캡처 업로드 중${many ? ` (${uploading}건)` : ""}`, "<b>업로드가 끝날 때까지 창을 닫지 말아주세요</b>");
   if (failed)    html += row("!", "#E5484D", "#FEF2F2", "#FEE2E2", `구매캡처 업로드 실패${many ? ` (${failed}건)` : ""}`, "네트워크 확인 후 아래에서 다시 첨부해주세요");
   if (failed2)   html += row("!", "#E5484D", "#FEF2F2", "#FEE2E2", `구매캡처 2장째 업로드 실패${many ? ` (${failed2}건)` : ""}`, "첫 장은 보관됐어요 · <b>2장째 사진은 담당자에게 보내주세요</b>");
   if (missing)   html += row("!", "#E5484D", "#FEF2F2", "#FEE2E2", `구매캡처 미첨부${many ? ` (${missing}건)` : ""}`, "증빙이 없으면 <b>정산이 지연될 수 있어요</b>");

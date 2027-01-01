@@ -85,6 +85,12 @@ function reviewDeadlineNotice(state) {
   return Object.prototype.hasOwnProperty.call(REVIEW_DEADLINE_NOTICE, state) ? REVIEW_DEADLINE_NOTICE[state] : '';
 }
 
+/* ★ 결정 532 — 영수증리뷰 「참여 당일 제출」(0일) 전용 안내 글자: 마감 날 「오늘 마감」 · **다음날 0시(KST)부터 「마감 지남」**(리뷰어에게도 보인다 — 사용자 확정 2026-12-25).
+   보여 주기만 — 지나도 제출은 그대로 받는다(결정 422). 3일 이상 오더·예약은 이 함수를 타지 않는다(종전 reviewDeadlineNotice 그대로). */
+function sameDayDeadlineNotice(state) {
+  return state === 'today' ? REVIEW_DEADLINE_NOTICE.today : state === 'overdue' ? '마감 지남' : '';
+}
+
 function _parseProducts(wo) {
   const raw = wo && wo.product_options_json;
   if (Array.isArray(raw)) return raw;
@@ -291,7 +297,7 @@ function bookingSpecForScreen(row) {
 module.exports = {
   bookingSpecFromWorkOrder, buildBookingCalendar, reviewDeadlineOf, isValidYmd,
   // 결정 422 — 리뷰 마감 안내(표시만)
-  reviewDeadlineState, reviewDeadlineNotice, REVIEW_DEADLINE_NOTICE,
+  reviewDeadlineState, reviewDeadlineNotice, sameDayDeadlineNotice, REVIEW_DEADLINE_NOTICE,
   // 결정 414 — 접수 뒤 수정 잠금 · 화면용 계약
   BOOKING_EDITABLE_AFTER_ACCEPT_KEYS, BOOKING_LOCK_LABELS, bookingLockedChanges, bookingLockMessage, bookingSpecForScreen,
   BOOKING_PAY_MODES, BOOKING_PAY_MODE_LABEL, DEFAULT_REVIEW_DEADLINE_DAYS, MAX_REVIEW_DEADLINE_DAYS, MAX_BOOKING_DATES, MAX_BOOKING_SLOTS,

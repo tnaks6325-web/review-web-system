@@ -130,7 +130,7 @@ test('VM F6 CSS — 칸 모양·글자 11px 이상(결정 441)·덮개 카드 �
   const sizes = [...CARDS.matchAll(/\.fb-t\{[^}]*font-size:([\d.]+)rem/g)].map(m => +m[1]);
   assert.ok(sizes.length >= 1 && sizes.every(s => s >= 0.69), '대체 글자 11px(.69rem) 이상: ' + sizes);
   assert.match(CARDS, /\.pcards-grid\.pc-admin\{grid-template-columns:repeat\(auto-fill,minmax\(258px,1fr\)\);gap:12px\}/, '관리자 격자 불변');
-  assert.match(CARDS, /\.rc-view-row \.pcard \.pthumb\{position:static;width:92px;flex:0 0 92px/, '행 보기 칸 불변(대체 칸은 흐름 안에 둔다)');
+  assert.match(CARDS, /\.rc-view-row \.pcard \.pthumb\{position:static;width:92px;grid-area:1\/1\/3\/2[;}]/, '행 보기 칸 불변(대체 칸은 흐름 안에 둔다)');
 });
 
 test('VM F8 관리자·직원 카드(admin:true)도 같은 대체 칸 — thumbInner 한 곳(사본 0) · 사진 없음도 같은 그림', () => {

@@ -73,7 +73,7 @@ const PART_ROW_ALLOW = ['id', 'title', 'channel', 'channel_custom', 'time_range'
   'is_popular', 'work_kind'];
 const PART_COMPUTED = ['participation_mode', 'state', 'todayCount', 'dailyQuota', 'opensAt', 'closesAt',
   'cutoffAt', 'allDay', 'startDate', 'endDate', 'scheduleSource', 'stateReason', 'stateMessage', 'closedKind',
-  'resumesOn', 'resumesAt', 'nextWorkDate', 'reopensAt', 'soldoutPaused'];
+  'resumesOn', 'resumesAt', 'willResume', 'nextWorkDate', 'reopensAt', 'soldoutPaused'];
 /* 조건부로만 붙는 계산 칸(값이 있을 때만) — 정확 비교에서 제외하되 행 칸이 아니어야 한다 */
 const OPTIONAL_COMPUTED = ['cashReceiptRequired', 'todayFilled', 'options', 'qtyTiers', 'holdChain', 'booking',
   'currentFee', 'feeScheduleActive', 'sequential', 'sequentialOpts'];
@@ -170,6 +170,27 @@ function keysExact(obj, rowAllow, computed) {
     ok('C3 관리자 목록 /admin/list: 담당 칸·연결 탭 그대로',
       al.status === 200 && (ab.get('c-part') || {}).manager === SECRET.partManager
       && (ab.get('c-legacy') || {}).linked_sheet_id === SECRET.sheetId, al.status + ' ' + al.text.slice(0, 200));
+
+    /* C4 — 쉬는 날(토요일 12시 KST)에 직원 목록이 「실제로 다시 열릴지」(willResume)를 공개 뷰와 같게 내려준다.
+       시계는 이 호출 동안만 토요일로 고정한다(라우터가 new Date() 를 직접 부른다). */
+    CAMPS.push({ ...PART, id: 'c-rest', skip_weekends: true },
+      { ...PART, id: 'c-rest-arc', skip_weekends: true, archived_at: '2026-12-01T00:00:00Z' });
+    const RealDate = Date;
+    const FIXED = new RealDate('2026-12-26T03:00:00Z').getTime();   // 토요일 12:00 KST
+    class FakeDate extends RealDate {
+      constructor(...a) { if (a.length) super(...a); else super(FIXED); }
+      static now() { return FIXED; }
+    }
+    let rl;
+    global.Date = FakeDate;
+    try { rl = await hit('/api/campaign/admin/list', ADMIN); } finally { global.Date = RealDate; }
+    const rb = new Map(((rl.body && rl.body.data) || []).map(c => [c.id, c]));
+    const rest = rb.get('c-rest') || {}, restArc = rb.get('c-rest-arc') || {};
+    ok('C4a 쉬는 날 미게시 공고 /admin/list: state=weekend_unpublished · 재개 날짜 있음(전제)',
+      rl.status === 200 && rest.state === 'weekend_unpublished' && !!rest.resumesOn, rl.status + ' ' + JSON.stringify({ s: rest.state, r: rest.resumesOn }));
+    ok('C4b 다시 열릴 공고는 willResume=true', rest.willResume === true, JSON.stringify(rest.willResume));
+    ok('C4c 보관(끝난) 공고는 willResume=false — 카드가 재개 날짜를 말하지 않는다', restArc.willResume === false, JSON.stringify(restArc.willResume));
+    ok('C4d 쉬는 날이 아닌 공고(skip_weekends 꺼짐)는 willResume=null', (rb.get('c-part') || {}).willResume === null, JSON.stringify((rb.get('c-part') || {}).willResume));
   } finally {
     srv.close();
   }

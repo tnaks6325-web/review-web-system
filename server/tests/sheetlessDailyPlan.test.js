@@ -102,9 +102,12 @@ console.log('\n[A] 무시트 탭은 시트 일정 파생에서 빠진다 (달력
     const kst = new Date(Date.now() + 9 * 3600 * 1000);
     const M = kst.getUTCMonth() + 1, D = kst.getUTCDate(), Y = kst.getUTCFullYear();
     const pad = n => String(n).padStart(2, '0');
+    /* ★ 요일은 오늘의 실제 요일 — 종전 고정 `(월)` 은 월요일이 아닌 날엔 틀린 요일이고,
+       요일로 해를 정하는 지금(결정 563)은 다른 해의 날짜가 된다. */
+    const W = '일월화수목금토'[new Date(Date.UTC(Y, M - 1, D)).getUTCDay()];
     dailyPlan.__setPoolForTest({ query: async () => ({ rows: [
-      { row_json: { '번호': '1', '구매일자': `${M} / ${D} (월)` } },
-      { row_json: { '번호': '2', '구매일자': `${M} / ${D} (월)` } },
+      { row_json: { '번호': '1', '구매일자': `${M} / ${D} (${W})` } },
+      { row_json: { '번호': '2', '구매일자': `${M} / ${D} (${W})` } },
     ] }) });
     const rk = await dailyPlan.readWorktableDates({ sheetId: 'wt_a', tabName: 'T1' });
     ok('★★ 연도 없는 "M / D (요일)" 만 있는 열도 오늘을 앵커로 해석한다(작업표 실제 표기)',

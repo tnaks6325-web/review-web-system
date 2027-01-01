@@ -75,7 +75,7 @@ t('★★ 모집 인원 ≠ 영수증 장수면 잠금(방어선 두 겹 — 저
   && bad({ recruit_count: 0 }).includes('receipt_total_mismatch'));
 t('★★ 결제금액이 있으면 잠금(매장 비용은 업체 부담 · 리뷰비만)', badSpec({}, { base: { pay: 9000, count: 4, daily: 0 } }).includes('receipt_has_pay')
   && bad({ pay_amount: 36000 }).includes('receipt_has_pay'));
-t('★ 리뷰 마감은 1~30일', badSpec({ review_deadline_days: 0 }).includes('receipt_deadline_days') && badSpec({ review_deadline_days: 31 }).includes('receipt_deadline_days')
+t('★ 리뷰 마감은 0~30일(결정 532: 하한 1 → 0 = 참여 당일 제출 · 상한 30 · 범위 밖 잠금은 그대로)', !badSpec({ review_deadline_days: 0 }).includes('receipt_deadline_days') && badSpec({ review_deadline_days: -1 }).includes('receipt_deadline_days') && badSpec({ review_deadline_days: 31 }).includes('receipt_deadline_days')
   && badSpec({ review_deadline_days: '3.5' }).includes('receipt_deadline_days') && badSpec({ review_deadline_days: 30 }).length === 0
   && R.RECEIPT_REVIEW_MAX_DEADLINE_DAYS === 30);
 t('구매수량 단계가 붙어 오면 잠금', badSpec({}, { qty_tiers: { rows: [{ qty: 2 }] } }).includes('receipt_no_qty_tiers'));

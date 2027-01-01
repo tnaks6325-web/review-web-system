@@ -436,7 +436,7 @@ const _uploadProgress = {
           <div id="_upBar" style="height:100%;width:0%;background:linear-gradient(90deg,#6366f1,#8b5cf6);border-radius:8px;transition:width .3s ease"></div>
         </div>
         <div id="_upPct" style="font-size:12px;color:#64748b">0%</div>
-        <div id="_upHint" style="font-size:11px;color:#94a3b8;margin-top:8px">네트워크 상태에 따라 시간이 걸릴 수 있습니다</div>
+        <div id="_upHint" style="font-size:11px;color:var(--rv-faint,#94a3b8);margin-top:8px">네트워크 상태에 따라 시간이 걸릴 수 있습니다</div>
         <button type="button" id="_upCancel" style="display:none;margin-top:14px;width:100%;padding:10px 14px;border-radius:10px;border:1.5px solid #d2d2d7;background:#fff;color:#1d1d1f;font-size:14px;font-weight:600;cursor:pointer">멈추고 다시 하기</button>
       </div>`;
     document.body.appendChild(overlay);
@@ -815,8 +815,8 @@ function _apiErrDlgStyle() {
     + '.apierr-m{margin-top:8px;font-size:15px;color:#3a3a3c;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line;overflow-y:auto;-webkit-overflow-scrolling:touch;min-height:0;flex:0 1 auto}'
     + '.apierr-m:empty{display:none}'
     + '.apierr-more{margin-top:10px;font-size:13px;color:#6e6e73}.apierr-more:empty{display:none}'
-    + '.apierr-ok{flex:none;display:block;width:100%;margin-top:18px;min-height:48px;border:0;border-radius:12px;background:#007aff;color:#fff;font-size:16px;font-weight:700;cursor:pointer;font-family:inherit}'
-    + '.apierr-ok:active{background:#0062cc}'
+    + '.apierr-ok{flex:none;display:block;width:100%;margin-top:18px;min-height:48px;border:0;border-radius:12px;background:var(--rv-ink,#007aff);color:#fff;font-size:16px;font-weight:700;cursor:pointer;font-family:inherit}'
+    + '.apierr-ok:active{background:var(--rv-ink,#0062cc)}'
     + '@media (prefers-reduced-motion:reduce){.apierr,.apierr-card{transition:none}}';
   document.head.appendChild(st);
 }
@@ -1011,15 +1011,18 @@ function clearAdminSession() {
     if (_errQueue.length) setTimeout(_flush, _THROTTLE_MS);
   }
 
+  // 주소의 # 뒤에는 로그인 없이 여는 링크의 비밀값이 있을 수 있다(결정 550 회수 안내) — 보고에 싣지 않는다. 사파리는 source 에 # 뒤까지 준다.
+  const _noHash = v => String(v || '').replace(/(https?:\/\/[^\s#]*)#[^\s:)]*/g, '$1');
+
   // ── window.onerror: 동기 JS 에러 ──
   const _prevOnError = window.onerror;
   window.onerror = function(message, source, lineno, colno, error) {
     _enqueue({
-      message: String(message).substring(0, 500),
-      source: String(source || '').substring(0, 200),
+      message: _noHash(message).substring(0, 500),
+      source: _noHash(source).substring(0, 200),
       lineno: lineno || 0,
       colno: colno || 0,
-      stack: (error && error.stack) ? error.stack.substring(0, 800) : '',
+      stack: (error && error.stack) ? _noHash(error.stack).substring(0, 800) : '',
       page: location.pathname,
       userAgent: navigator.userAgent.substring(0, 150),
       ts: new Date().toISOString(),
@@ -1032,11 +1035,11 @@ function clearAdminSession() {
   window.addEventListener('unhandledrejection', function(event) {
     const reason = event.reason;
     _enqueue({
-      message: '[UnhandledRejection] ' + String(reason && reason.message || reason).substring(0, 500),
+      message: '[UnhandledRejection] ' + _noHash(reason && reason.message || String(reason)).substring(0, 500),
       source: '',
       lineno: 0,
       colno: 0,
-      stack: (reason && reason.stack) ? reason.stack.substring(0, 800) : '',
+      stack: (reason && reason.stack) ? _noHash(reason.stack).substring(0, 800) : '',
       page: location.pathname,
       userAgent: navigator.userAgent.substring(0, 150),
       ts: new Date().toISOString(),

@@ -48,6 +48,8 @@ const ROW_RECORD_TABLES = {
   order_submissions: _seqSql('order_submissions', 'sheet_row', 'AND deleted_at IS NULL'),
   workdesk_review_resolutions: `SELECT 'id:' || participant_id::text AS k FROM workdesk_review_resolutions WHERE sheet_id = $1 AND tab_name = $2 AND participant_id::text = ANY($3::text[])`,
   manual_message_sends: `SELECT 'id:' || participant_id::text AS k FROM manual_message_sends WHERE sheet_id = $1 AND tab_name = $2 AND participant_id::text = ANY($3::text[])`,
+  // 결정 550 — 돌려받을 돈의 기록이 붙은 줄은 옮기지 않는다(취소한 요청은 제외).
+  payment_refund_requests: `SELECT 'id:' || participant_id::text AS k FROM payment_refund_requests WHERE sheet_id = $1 AND tab_name = $2 AND participant_id::text = ANY($3::text[]) AND status <> 'cancelled'`,
   reviewer_participations: `SELECT 'id:' || campaign_participant_id::text AS k FROM reviewer_participations
     WHERE sheet_id = $1 AND tab_name = $2 AND campaign_participant_id::text = ANY($3::text[]) AND (owner_reviewer_id IS NOT NULL OR order_submission_id IS NOT NULL)`,
   review_photo_relinks: `SELECT 'seq:' || x::text AS k FROM review_photo_relinks, LATERAL (VALUES (from_row), (to_row)) AS v(x)
@@ -59,6 +61,7 @@ const TAB_LEVEL_TABLES = {
   qna_slots: 'Q&A 작업은 다시 나누기 해당 없음(isQnaTab)',
   booking_slots: '예약리뷰 작업은 다시 나누기 해당 없음(isBookingTab)',
   receipt_pool: '영수증리뷰 작업은 다시 나누기 해당 없음(isReceiptPoolTab)',
+  receipt_swap_log: '영수증 바꾸기 기록 — 줄 번호가 아니라 참여·영수증 번호로 남는다(결정 533)',
   photo_use_checks: '포토사진 분배 2단계 — 받은 사진 사용 확인 기록(배정 한 줄에 한 칸 · 결정 516)',
   photo_assignments: '포토사진 분배 — 줄 번호 배정(다시 나누기가 줄을 옮기지 않는다: 배정된 줄은 사람 기록으로 본다 · 결정 511)', photo_items: '포토사진 분배 — 탭 단위', photo_bundles: '포토사진 분배 — 탭 단위', photo_batches: '포토사진 분배 — 탭 단위', photo_row_states: '포토사진 분배 — 줄 기록(탭 단위)', photo_tab_versions: '포토사진 분배 — 묶음 버전 번호(탭 단위 · 결정 525)',
   review_report_links: '탭 단위 보고 주소', review_index: '장부(줄에서 다시 만든다)', review_index_archive: '장부 보관본',

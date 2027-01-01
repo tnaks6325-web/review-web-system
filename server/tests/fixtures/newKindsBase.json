@@ -117,16 +117,16 @@
   "btn": ""
  },
  "cancel.CANCEL_REASONS": "const CANCEL_REASONS = [\n  { key: 'soldout', label: '품절이라 구매하지 못했어요' },\n  { key: 'price', label: '화면과 가격이 달라요' },\n  { key: 'personal', label: '개인 사정으로 진행이 어려워요' },\n];",
- "cancel.RECEIPT_CANCEL_COPY": "const RECEIPT_CANCEL_COPY = Object.freeze({\n  title: '참여를 취소할까요?',\n  warn: '받은 영수증은 다른 분께 넘어가고 작업 명단에서도 빠집니다.',\n  go: '참여 취소하기',\n  doneTitle: '참여가 취소되었습니다',\n  doneBody: ['받은 영수증은 다른 분께 넘어가고', '작업 명단에서도 빠졌어요.'],\n});",
+ "cancel.RECEIPT_CANCEL_COPY": "const RECEIPT_CANCEL_COPY = Object.freeze({\n  title: '참여를 취소할까요?',\n  warn: '받은 영수증은 더 볼 수 없고 작업 명단에서도 빠집니다.',\n  go: '참여 취소하기',\n  doneTitle: '참여가 취소되었습니다',\n  doneBody: ['받은 영수증은 더 볼 수 없고', '작업 명단에서도 빠졌어요.'],\n});",
  "dual.complete": {
-  "html": "<strong>시험명</strong>님의 리뷰가 제출되었습니다 😊<br><span style=\"font-size:.82rem;color:#16a34a\">네이버 리뷰 ✓ / 쿠팡 리뷰 ✓ / 네이버 현금영수증 <span style=\"color:#B45309\">나중에 제출</span></span>",
-  "h2": "제출 완료!",
+  "html": "<strong>시험명</strong>님의 리뷰가 제출되었습니다<br><span style=\"font-size:.82rem;color:#1a7f37\">네이버 리뷰 ✓ / 쿠팡 리뷰 ✓ / 네이버 현금영수증 <span style=\"color:#B45309\">나중에 제출</span></span>",
+  "h2": "제출 완료",
   "toast": [],
   "notice": [],
   "upload": []
  },
  "dual.normalSubmit.0": {
-  "html": "<strong>시험명</strong>님의 리뷰가 제출되었습니다 😊<br><span style=\"font-size:.82rem;color:#16a34a\">리뷰 ✓ / 추가 캡처 ✓ / 현금영수증 <span style=\"color:#B45309\">나중에 제출</span></span>",
+  "html": "<strong>시험명</strong>님의 리뷰가 제출되었습니다<br><span style=\"font-size:.82rem;color:#1a7f37\">리뷰 ✓ / 추가 캡처 ✓ / 현금영수증 <span style=\"color:#B45309\">나중에 제출</span></span>",
   "toast": [],
   "notice": [],
   "upload": [
@@ -156,7 +156,7 @@
  },
  "dual.partialNormal": {
   "html": "일부 캡처가 제출되었습니다.<br><span style=\"font-size:.82rem\">리뷰 ✓ / 추가 캡처 <span style=\"color:#DC2626\">미제출</span> / 현금영수증 <span style=\"color:#DC2626\">미제출</span></span><br><span style=\"font-size:.82rem;color:#DC2626\">추가 캡처 을(를) 보완 제출하면 완료됩니다.</span>",
-  "h2": "제출 완료!",
+  "h2": "제출 완료",
   "toast": [],
   "notice": [],
   "upload": [

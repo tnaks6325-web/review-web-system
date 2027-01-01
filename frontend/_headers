@@ -28,3 +28,7 @@
 
 /icons/*
   Cache-Control: public, max-age=31536000, immutable
+
+# 아이콘 글꼴(결정 536) — 파일 이름에 판 번호가 들어 있다(rw-icons.v1.woff2). 내용을 바꾸면 이름의 판을 올린다.
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable

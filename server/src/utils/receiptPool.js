@@ -10,7 +10,7 @@
  *     name: '<매장 이름>', url: '<네이버 플레이스 주소>', option_schema_version: 2, product_mode: 'none', options: [],
  *     base: { pay: 0, count: <영수증 장수>, daily: 0, review_type_mix: [] },
  *     receipt: {
- *       review_deadline_days: 3,                      ← 리뷰 마감 = 참여한 날 + N일(달력 날 · 1~30 · 없으면 3)
+ *       review_deadline_days: 0,                      ← 리뷰 마감 = 참여한 날 + N일(달력 날 · 0~30 · 없으면 3). ★ 0 = 참여 당일 제출(결정 532 · 2026-12-25 — 새 오더의 기본). 칸이 없는 옛 오더는 종전 3일 그대로.
  *       place_address: '<매장 주소>',                 ← 안내용(선택)
  *       receipts: [{ file_id: '<드라이브 파일 번호>' }, …]   ← AE 가 붙인 순서 = 영수증 번호(1..N) · 한 장 = 한 자리
  *     }
@@ -30,7 +30,10 @@
 const { selectionKey } = require('../services/productOptions.service');
 const receiptSchedule = require('./receiptSchedule');   // 결정 485 — 참여 일정(receipt.schedule) 모양·변경 판정 단일 출처
 
+/* ★ 칸이 **없을 때**의 뜻 = 3일(종전 · 바꾸지 않는다 — 옛 오더·옛 인트라넷이 조용히 0 일로 바뀌면 안 된다).
+   ★ 0 = 참여 당일 제출(결정 532) — **명시된** 0 만 0 이다. 0 을 빈 값·거짓으로 접어 `|| 3` 으로 되돌리지 말 것(숫자 0 은 거짓). */
 const RECEIPT_REVIEW_DEFAULT_DEADLINE_DAYS = 3;
+const RECEIPT_REVIEW_SAME_DAY = 0;
 const RECEIPT_REVIEW_MAX_DEADLINE_DAYS = 30;
 const MAX_RECEIPTS = 2000;   // worktablePlan.MAX_ROWS 와 같은 값(한 작업의 줄 상한)
 // 드라이브 파일 번호 모양 — 결정 352 사진 통로(`/^[-\w]{20,}$/`)와 같은 모양 + 길이 상한.
@@ -124,7 +127,7 @@ function receiptReviewSpecFromWorkOrder(wo = {}) {
   let reviewDeadlineDays = RECEIPT_REVIEW_DEFAULT_DEADLINE_DAYS;
   if (r.review_deadline_days != null && String(r.review_deadline_days).trim() !== '') {
     const n = _strictInt(r.review_deadline_days);
-    if (n == null || n < 1 || n > RECEIPT_REVIEW_MAX_DEADLINE_DAYS) block('receipt_deadline_days', `리뷰 마감은 참여한 날부터 1~${RECEIPT_REVIEW_MAX_DEADLINE_DAYS}일이어야 합니다.`);
+    if (n == null || n < RECEIPT_REVIEW_SAME_DAY || n > RECEIPT_REVIEW_MAX_DEADLINE_DAYS) block('receipt_deadline_days', `리뷰 마감은 참여한 날부터 ${RECEIPT_REVIEW_SAME_DAY}~${RECEIPT_REVIEW_MAX_DEADLINE_DAYS}일이어야 합니다(0 = 참여한 날 바로 제출).`);
     else reviewDeadlineDays = n;
   }
 
@@ -288,7 +291,7 @@ function receiptAppendDecision(cur = {}, next = {}, opts = {}) {
 /** 영수증 설정(receipt) 안에서 접수 뒤에도 고칠 수 있는 키 — 안내용 칸만. 넓히지 말 것(완화 금지). */
 const RECEIPT_EDITABLE_AFTER_ACCEPT_KEYS = Object.freeze(['place_address']);
 const RECEIPT_LOCK_LABELS = Object.freeze({
-  place_name: '매장 이름', review_deadline_days: '리뷰 마감(참여한 날 + N일)', receipts_removed: '이미 붙인 영수증(바꾸기·순서·이미 받은 분이 있는 영수증 빼기)',
+  place_name: '매장 이름', review_deadline_days: '리뷰 마감(참여한 날 + N일 · 0 = 참여한 날 바로 제출)', receipts_removed: '이미 붙인 영수증(바꾸기·순서·이미 받은 분이 있는 영수증 빼기)',
   receipt_shape: '매장 구성(매장 하나 · 옵션 없음)', total: '총 모집인원(영수증 장수)',
   schedule: '참여 일정(지난 날·오늘 이미 참여한 수 아래)',   // 결정 485
 });
@@ -438,5 +441,5 @@ module.exports = {
   RECEIPT_EDIT_MESSAGES, receiptEditNotice,   // 결정 444 — 덧붙이기·빼기 실행 문구
   RECEIPT_ADMIN_MESSAGES, receiptAdminEditGate,   // 결정 459 — 관리자 공고 수정 창 영수증 붙이기·빼기
   receiptReviewSpecFromWorkOrder, buildReceiptPool, receiptPoolLabel, isReceiptFileId,
-  RECEIPT_REVIEW_DEFAULT_DEADLINE_DAYS, RECEIPT_REVIEW_MAX_DEADLINE_DAYS, MAX_RECEIPTS, RECEIPT_FILE_ID_RE,
+  RECEIPT_REVIEW_DEFAULT_DEADLINE_DAYS, RECEIPT_REVIEW_SAME_DAY, RECEIPT_REVIEW_MAX_DEADLINE_DAYS, MAX_RECEIPTS, RECEIPT_FILE_ID_RE,
 };

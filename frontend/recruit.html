@@ -10,7 +10,7 @@
 <title>모집공고 — 아이에이리뷰</title>
 <!-- PWA -->
 <link rel="manifest" href="/manifest.webmanifest"/>
-<meta name="theme-color" content="#3182f6"/>
+<meta name="theme-color" content="#f4f1ea"/>
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon-180.png"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="mobile-web-app-capable" content="yes"/>
@@ -23,23 +23,23 @@
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --p:#3182f6;--p-l:#e8f1fe;
-  --ok:#0ca678;--ok-l:#D1FAE5;
-  --warn:#D97706;--warn-l:#FEF3C7;
-  --err:#DC2626;
-  --bg:#f4f8ff;
-  --card:#fff;
-  --t1:#111827;--t2:#374151;--t3:#6B7280;--t4:#9CA3AF;
-  --border:#E5E7EB;
-  --r:16px;--rs:10px;
-  --sh:0 2px 12px rgba(0,0,0,.07);
-  --shm:0 8px 32px rgba(49,130,246,.14);
+  --p:#1f1b16;--p-l:#ece7dc;
+  --ok:#1a7f37;--ok-l:#eaf5ec;
+  --warn:#9a5b00;--warn-l:#fbf3e4;
+  --err:#c9302c;
+  --bg:#f4f1ea;
+  --card:#fffdf8;
+  --t1:#1f1b16;--t2:#5e554a;--t3:#6a6156;--t4:#6a6156;
+  --border:rgba(31,27,22,.12);
+  --r:12px;--rs:8px;
+  --sh:0 1px 2px rgba(0,0,0,.05);
+  --shm:0 8px 24px rgba(0,0,0,.10);
 }
-body{font-family:'Pretendard',sans-serif;background:var(--bg);color:var(--t1);min-height:100vh;padding-bottom:120px}
+body{font-family:'Pretendard Variable','Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;background:var(--bg);color:var(--t1);min-height:100vh;padding-bottom:120px}
 
 /* ── 헤더 ── */
 .rc-header{
-  background:linear-gradient(135deg,#144a9e 0%,#3182f6 55%,#6fa6f5 100%);
+  background:#1f1b16;
   padding:24px 20px 20px;text-align:center;color:#fff;
   position:relative;overflow:hidden
 }
@@ -49,7 +49,7 @@ body{font-family:'Pretendard',sans-serif;background:var(--bg);color:var(--t1);mi
   background:rgba(255,255,255,.05)
 }
 .rc-header-logo{font-size:.78rem;font-weight:500;opacity:.75;margin-bottom:8px;letter-spacing:.05em}
-.rc-header-title{font-size:1.45rem;font-weight:800;letter-spacing:-.3px;margin-bottom:4px}
+.rc-header-title{font-size:1.45rem;font-weight:700;letter-spacing:0;margin-bottom:4px}
 .rc-header-count{font-size:.82rem;opacity:.7;font-weight:500}
 
 /* ── 안내 배너 ── */
@@ -59,7 +59,7 @@ body{font-family:'Pretendard',sans-serif;background:var(--bg);color:var(--t1);mi
   padding:12px 14px;display:flex;align-items:flex-start;gap:10px;
   font-size:.8rem;color:#92400E;line-height:1.5
 }
-.rc-notice i{color:#D97706;font-size:.9rem;flex-shrink:0;margin-top:1px}
+.rc-notice i{color:#9a5b00;font-size:.9rem;flex-shrink:0;margin-top:1px}
 
 /* ── 본문 ── */
 .rc-body{max-width:560px;margin:0 auto;padding:16px}
@@ -76,20 +76,20 @@ body{font-family:'Pretendard',sans-serif;background:var(--bg);color:var(--t1);mi
 
 /* 카드 헤더 */
 .rc-card-head{
-  background:linear-gradient(135deg,#0f2a5e 0%,#1b64da 100%);
+  background:#1f1b16;
   padding:14px 16px;
   display:flex;align-items:flex-start;gap:10px
 }
-.rc-card.closed .rc-card-head{background:linear-gradient(135deg,#374151 0%,#4B5563 100%)}
+.rc-card.closed .rc-card-head{background:#374151}
 .rc-channel-badge{
   flex-shrink:0;
   background:#FDE68A;color:#78350F;
   padding:3px 9px;border-radius:6px;
-  font-size:.69rem;font-weight:800;
+  font-size:.69rem;font-weight:700;
   margin-top:1px
 }
 .rc-card-title{
-  font-size:.92rem;font-weight:700;color:#fff;line-height:1.4;flex:1
+  font-size:.92rem;font-weight:600;color:#fff;line-height:1.4;flex:1
 }
 
 /* 카드 본문 */
@@ -99,14 +99,14 @@ body{font-family:'Pretendard',sans-serif;background:var(--bg);color:var(--t1);mi
 .rc-badges{display:flex;flex-wrap:wrap;gap:6px}
 .rc-badge{
   display:inline-flex;align-items:center;
-  padding:4px 11px;border-radius:20px;
+  padding:4px 11px;border-radius:14px;
   font-size:.76rem;font-weight:600;
   line-height:1.3
 }
 .rc-badge-0{background:#D1FAE5;color:#065F46}
-.rc-badge-1{background:#DBEAFE;color:#1E40AF}
+.rc-badge-1{background:#ece7dc;color:#1f4fa3}
 .rc-badge-2{background:#FEF3C7;color:#92400E}
-.rc-badge-3{background:#e8f1fe;color:#144a9e}
+.rc-badge-3{background:#f4f1ea;color:#1f4fa3}
 .rc-badge-4{background:#FCE7F3;color:#831843}
 .rc-badge-5{background:#ECFDF5;color:#064E3B}
 
@@ -121,7 +121,7 @@ body{font-family:'Pretendard',sans-serif;background:var(--bg);color:var(--t1);mi
 /* 리뷰비 강조 */
 .rc-fee{
   display:inline-flex;align-items:center;gap:5px;
-  font-size:.82rem;font-weight:700;color:var(--p)
+  font-size:.82rem;font-weight:600;color:var(--p)
 }
 
 /* 정원 표시 */
@@ -133,7 +133,7 @@ body{font-family:'Pretendard',sans-serif;background:var(--bg);color:var(--t1);mi
 .rc-slots.full{color:var(--err);background:#FEE2E2}
 
 /* 특이사항 */
-.rc-notes-label{font-size:.69rem;font-weight:700;color:var(--t4);margin-bottom:4px;display:flex;align-items:center;gap:4px}
+.rc-notes-label{font-size:.69rem;font-weight:600;color:var(--t4);margin-bottom:4px;display:flex;align-items:center;gap:4px}
 .rc-notes-text{font-size:.8rem;color:var(--t2);white-space:pre-line;line-height:1.7}
 
 /* 구분선 */
@@ -143,16 +143,16 @@ body{font-family:'Pretendard',sans-serif;background:var(--bg);color:var(--t1);mi
 .rc-card-footer{padding:14px 16px}
 .rc-join-btn{
   display:block;width:100%;padding:14px;
-  background:linear-gradient(135deg,#3182f6 0%,#1b64da 100%);color:#fff;
+  background:#1f1b16;color:#fff;
   border:none;border-radius:12px;
-  font-size:.95rem;font-weight:800;
+  font-size:.95rem;font-weight:700;
   text-align:center;text-decoration:none;
   cursor:pointer;
   transition:background .15s,transform .1s,box-shadow .15s;
-  box-shadow:0 4px 12px rgba(49,130,246,.3);
+  box-shadow:0 1px 2px rgba(0,0,0,.06);
   letter-spacing:.02em
 }
-.rc-join-btn:hover{transform:translateY(-1px);box-shadow:0 6px 18px rgba(49,130,246,.45)}
+.rc-join-btn:hover{transform:translateY(-1px);box-shadow:0 1px 2px rgba(0,0,0,.06)}
 .rc-join-btn:active{transform:translateY(0)}
 .rc-join-btn:disabled{background:#9CA3AF;cursor:not-allowed;box-shadow:none;transform:none}
 .rc-join-btn i{margin-right:6px}
@@ -161,7 +161,7 @@ body{font-family:'Pretendard',sans-serif;background:var(--bg);color:var(--t1);mi
   display:block;width:100%;padding:14px;
   background:#F3F4F6;color:var(--t3);
   border:none;border-radius:12px;
-  font-size:.9rem;font-weight:700;
+  font-size:.9rem;font-weight:600;
   text-align:center;
 }
 
@@ -186,7 +186,7 @@ body{font-family:'Pretendard',sans-serif;background:var(--bg);color:var(--t1);mi
 .rc-empty{text-align:center;padding:60px 20px;color:var(--t4)}
 .rc-empty i{font-size:2.5rem;display:block;margin-bottom:14px;opacity:.25}
 .rc-error i{color:#DC2626;opacity:1}
-.rc-retry-btn{padding:10px 22px;border:none;border-radius:999px;background:var(--p);color:#fff;font-size:.86rem;font-weight:800;cursor:pointer}
+.rc-retry-btn{padding:10px 22px;border:none;border-radius:6px;background:var(--p);color:#fff;font-size:.86rem;font-weight:700;cursor:pointer}
 .rc-retry-btn:disabled{opacity:.6;cursor:default}
 
 /* ── 반응형 ── */
@@ -197,14 +197,14 @@ body{font-family:'Pretendard',sans-serif;background:var(--bg);color:var(--t1);mi
 </style>
 <style id="sianC">
 /* ===== 시안 C 톤 오버레이 ===== */
-:root{ --p:#3182f6; --p-l:#e8f1fe; --bg:#F4F5F8; --t1:#191F28; --t2:#5B6472; --t3:#A8AEBA; --t4:#A8AEBA; --border:#EFEFF3; }
-body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
+:root{ --p:#1f1b16; --p-l:#ece7dc; --bg:#f4f1ea; --t1:#1f1b16; --t2:#5e554a; --t3:#6a6156; --t4:#6a6156; --border:rgba(31,27,22,.12); }
+body{ background:#F4F5F8 !important; letter-spacing:0; }
 .rc-header{ background:#fff !important; color:#191F28 !important; border-bottom:1px solid #EFEFF3 !important; }
 .rc-header::before{ display:none !important; }
-.rc-header-logo,.rc-header-count{ color:#A8AEBA !important; opacity:1 !important; }
+.rc-header-logo,.rc-header-count{ color:#6a6156 !important; opacity:1 !important; }
 .rc-header-title{ color:#191F28 !important; }
 /* 결정 454(L6) — 홈 화면 앱(주소창·뒤로 단추 없음)이거나 돌아갈 기록이 없을 때만 보이는 「← 홈」. 헤더 높이는 그대로(왼쪽 위에 얹음) */
-.rc-home-back{ position:absolute; left:6px; top:6px; z-index:2; display:inline-flex; align-items:center; gap:6px; min-height:40px; padding:0 12px; border-radius:10px; color:#5B6472; font-size:.85rem; font-weight:700; text-decoration:none; }
+.rc-home-back{ position:absolute; left:6px; top:6px; z-index:2; display:inline-flex; align-items:center; gap:6px; min-height:40px; padding:0 12px; border-radius:10px; color:#5B6472; font-size:.85rem; font-weight:600; text-decoration:none; }
 .rc-home-back[hidden]{ display:none !important; }
 .rc-home-back:active{ background:#F4F5F8; }
 .rc-card{ border:1px solid #EFEFF3 !important; box-shadow:0 1px 6px rgba(17,24,40,.05) !important; }
@@ -212,13 +212,17 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
 <script src="api.js"></script>
 <script src="js/drive-thumb.js"></script>
 <script src="js/blog-fast-bonus.js?v=20261221-blogfast"></script>
-<script src="js/campaign-cards.js?v=20261223-photounc"></script>
+<script src="js/campaign-cards.js?v=20261228-help"></script>
 <script src="js/list-scroll-keep.js?v=20261128-scrollkeep"></script>
 <script src="js/reviewer-sheet-back.js?v=20261128-kst-back"></script>
-<script id="wd-staff-441">/* 결정 441(L8): campaign-workdetail.js(43KB)는 직원 공고수정 창(✏️ 관리자 수정)에서만 쓴다 → 직원 토큰이 있을 때만 받는다.
+<script id="wd-staff-441">/* 결정 441(L8): campaign-workdetail.js(43KB)는 직원 공고수정 창(✏ 관리자 수정)에서만 쓴다 → 직원 토큰이 있을 때만 받는다.
    판정은 카드 모듈 _adminTok() 와 같은 세 칸(admin_token 세션·로컬 / 공고수정 허용명단 토큰). 리뷰어는 받지 않는다(없으면 창이 작업내용 칸만 접는다). */
 (function(){try{var t=sessionStorage.getItem('admin_token')||localStorage.getItem('admin_token')||sessionStorage.getItem('rapp_camp_edit_token');if(!t)return;var s=document.createElement('script');s.src='js/campaign-workdetail.js';document.head.appendChild(s);}catch(_){}})();</script>
 <link rel="stylesheet" href="css/toss-theme.css"/>
+<!-- 결정 541: 리뷰어 화면 공통 틀 — 맨 뒤에 읽는다 -->
+<link rel="preload" href="fonts/rw-icons.v2.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/reviewer-icons.css?v=20261229-icons"/>
+<link rel="stylesheet" href="css/reviewer-frame.css?v=20261228-base"/>
 </head>
 <body>
 
@@ -260,11 +264,11 @@ body{ background:#F4F5F8 !important; letter-spacing:-.01em; }
   <!-- 127: 체험단 종류 탭 (리뷰/블로그) — 화면 필터일 뿐, 카드 렌더러는 한 벌 -->
   <div class="rc-kind-tabs" style="display:flex;gap:6px;margin:0 0 12px">
     <button type="button" class="rc-kt" data-kind="review" onclick="setRecruitKind('review')"
-      style="flex:0 0 auto;font-size:.8rem;font-weight:800;padding:7px 16px;min-height:40px;border-radius:999px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">리뷰체험단</button>
+      style="flex:0 0 auto;font-size:.8rem;font-weight:700;padding:7px 16px;min-height:40px;border-radius:6px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">리뷰체험단</button>
     <button type="button" class="rc-kt" data-kind="blog" onclick="setRecruitKind('blog')"
-      style="flex:0 0 auto;font-size:.8rem;font-weight:800;padding:7px 16px;min-height:40px;border-radius:999px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">블로그체험단</button>
+      style="flex:0 0 auto;font-size:.8rem;font-weight:700;padding:7px 16px;min-height:40px;border-radius:6px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">블로그체험단</button>
     <button type="button" class="rc-kt" data-kind="qna" onclick="setRecruitKind('qna')"
-      style="flex:0 0 auto;font-size:.8rem;font-weight:800;padding:7px 16px;min-height:40px;border-radius:999px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">Q&amp;A체험단</button>
+      style="flex:0 0 auto;font-size:.8rem;font-weight:700;padding:7px 16px;min-height:40px;border-radius:6px;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer">Q&amp;A체험단</button>
   </div>
   <div id="rcLoading" class="rc-loading">
     <i class="fas fa-circle-notch"></i>
@@ -315,8 +319,8 @@ function _rcPaintKindTabs(){
   document.querySelectorAll(".rc-kind-tabs .rc-kt").forEach(b => {
     const on = b.dataset.kind === _rcKind;
     b.setAttribute("aria-pressed", on ? "true" : "false");   // 결정 441(M7): 지금 고른 탭을 화면 읽기 프로그램에도 알린다
-    b.style.background = on ? "#6C5CE7" : "#fff";
-    b.style.borderColor = on ? "#6C5CE7" : "#E5E7EB";
+    b.style.background = on ? "#1f1b16" : "#fff";
+    b.style.borderColor = on ? "rgba(31,27,22,.2)" : "#E5E7EB";
     b.style.color = on ? "#fff" : "#6B7280";
   });
 }
@@ -366,7 +370,7 @@ function _rcShowError(e) {
   const box = document.getElementById("rcError");
   box.innerHTML =
     `<i class="fas fa-exclamation-circle"></i>
-     <p style="font-size:.9rem;font-weight:700;color:var(--t2);margin-bottom:6px">모집공고를 불러오지 못했습니다</p>
+     <p style="font-size:.9rem;font-weight:600;color:var(--t2);margin-bottom:6px">모집공고를 불러오지 못했습니다</p>
      <p style="font-size:.78rem;margin-bottom:16px">${_esc(_rcErrMsg(e))}</p>
      <button type="button" class="rc-retry-btn" onclick="this.disabled=true;loadCampaigns()">다시 불러오기</button>`;
   box.style.display = "";

@@ -43,7 +43,7 @@ function ok(name, cond, extra) { assert(cond, name + (extra ? ' — ' + extra : 
       order_submission_id UUID, late_order_id UUID, decided_at TIMESTAMPTZ, decided_by TEXT, reject_reason TEXT,
       dismissed_at TIMESTAMPTZ, dismissed_by TEXT, turn_starts_at TIMESTAMPTZ, blog_url TEXT,
       review_fee_snapshot INTEGER, delivery_review_fee_mix_snapshot JSONB, blog_fast_bonus_snapshot JSONB, purchase_qty INTEGER, qty_tier_amount INTEGER,
-      qna_slot_id INTEGER, booking_slot_id INTEGER, receipt_pool_id INTEGER);
+      qna_slot_id INTEGER, booking_slot_id INTEGER, receipt_pool_id INTEGER, pair_application_id INTEGER);   -- 결정 548: work-detail·취소가 읽는 짝 칸(migration 261)
     CREATE UNIQUE INDEX uq_campaign_apps_active_hold ON campaign_applications (campaign_id, phone8) WHERE status IN ('applied', 'blog_pending');
   `);
   // ★ 진짜 migration 246 을 그대로 적용한다(칸 하나 더하기) — 두 번 돌려도 안전

@@ -5,37 +5,40 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>리뷰 보고</title>
 <meta name="robots" content="noindex,nofollow">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Pretendard:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
 <style>
   *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-  :root{--p:#0891B2;--bg:#F8FAFC;--card:#fff;--t1:#0F172A;--t2:#475569;--t3:#94A3B8;--border:#E2E8F0}
-  body{font-family:'Pretendard',-apple-system,sans-serif;background:var(--bg);color:var(--t1);min-height:100vh;font-size:14px;-webkit-font-smoothing:antialiased}
-  .hdr{background:linear-gradient(135deg,#0E7490,#0891B2 70%,#22D3EE);color:#fff;padding:20px 18px}
-  .hdr h1{font-size:1.15rem;font-weight:700;word-break:break-all}
+  :root{--p:#1f1b16;--bg:#f4f1ea;--card:#fffdf8;--t1:#1f1b16;--t2:#5e554a;--t3:#6a6156;--border:rgba(31,27,22,.12)}
+  body{font-family:'Pretendard Variable','Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;background:var(--bg);color:var(--t1);min-height:100vh;font-size:14px;-webkit-font-smoothing:antialiased}
+  .hdr{background:#1f1b16;color:#fff;padding:20px 18px}
+  .hdr h1{font-size:1.15rem;font-weight:600;word-break:break-all}
   .hdr .sub{font-size:.78rem;opacity:.9;margin-top:4px}
   .wrap{max-width:980px;margin:0 auto;padding:16px 14px 60px}
   .grp{margin-top:18px}
-  .grp-h{display:flex;align-items:center;gap:7px;font-size:.92rem;font-weight:700;color:var(--t1);margin:0 2px 9px}
-  .grp-h .cnt{font-size:.72rem;font-weight:600;color:var(--p);background:#CFFAFE;border-radius:20px;padding:1px 9px}
+  .grp-h{display:flex;align-items:center;gap:7px;font-size:.92rem;font-weight:600;color:var(--t1);margin:0 2px 9px}
+  .grp-h .cnt{font-size:.72rem;font-weight:600;color:var(--p);background:#ece7dc;border-radius:14px;padding:1px 9px}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
   .cell{background:var(--card);border:1px solid var(--border);border-radius:12px;overflow:hidden;cursor:pointer;transition:transform .12s,box-shadow .12s}
-  .cell:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(8,145,178,.14)}
+  .cell:hover{transform:translateY(-2px);box-shadow:0 1px 2px rgba(0,0,0,.06)}
   .cell .imgbox{aspect-ratio:3/4;background:#F1F5F9;display:flex;align-items:center;justify-content:center;overflow:hidden}
   .cell img{width:100%;height:100%;object-fit:cover;display:block}
   .cell .cap{padding:7px 9px;font-size:.72rem;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .state{text-align:center;padding:60px 20px;color:var(--t2)}
   .state .ic{font-size:2.2rem;color:var(--t3);margin-bottom:10px}
-  .spin{width:34px;height:34px;border:3px solid #CFFAFE;border-top-color:var(--p);border-radius:50%;animation:r 0.8s linear infinite;margin:0 auto 12px}
+  .spin{width:34px;height:34px;border:3px solid rgba(31,27,22,.2);border-top-color:var(--p);border-radius:50%;animation:r 0.8s linear infinite;margin:0 auto 12px}
   @keyframes r{to{transform:rotate(360deg)}}
-  .foot{text-align:center;font-size:.68rem;color:var(--t3);margin-top:26px}
+  .foot{text-align:center;font-size:.69rem;color:var(--t3);margin-top:26px}
   /* 라이트박스 */
   .lb{position:fixed;inset:0;background:rgba(0,0,0,.86);z-index:50;display:none;align-items:center;justify-content:center;padding:16px}
   .lb.on{display:flex}
   .lb img{max-width:100%;max-height:88vh;border-radius:8px}
-  .lb .x{position:absolute;top:14px;right:16px;color:#fff;font-size:1.6rem;font-weight:700;cursor:pointer;line-height:1;background:none;border:none}
-  .lb .dl{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);background:#fff;color:#0F172A;text-decoration:none;font-size:.82rem;font-weight:700;padding:8px 16px;border-radius:8px}
+  .lb .x{position:absolute;top:14px;right:16px;color:#fff;font-size:1.6rem;font-weight:600;cursor:pointer;line-height:1;background:none;border:none}
+  .lb .dl{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);background:#fff;color:#0F172A;text-decoration:none;font-size:.82rem;font-weight:600;padding:8px 16px;border-radius:8px}
 </style>
+<!-- 결정 541: 리뷰어 화면 공통 틀 — 맨 뒤에 읽는다 -->
+<link rel="preload" href="fonts/rw-icons.v2.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/reviewer-icons.css?v=20261229-icons"/>
+<link rel="stylesheet" href="css/reviewer-frame.css?v=20261228-base"/>
 </head>
 <body>
   <div class="hdr">
@@ -78,7 +81,7 @@
       document.title = (data.title || '리뷰 보고') + ' — 리뷰 보고';
       var wrap=document.getElementById('wrap');
       if(!data.images || !data.images.length){
-        wrap.innerHTML = `<div class="state"><div class="ic">🗂️</div>아직 등록된 리뷰 캡처가 없습니다.</div>`;
+        wrap.innerHTML = `<div class="state"><div class="ic">🗂</div>아직 등록된 리뷰 캡처가 없습니다.</div>`;
         return;
       }
       // ★ 결정 354 — 응답이 실어 준 서명 주소(t)를 먼저 넣는다 → 목록 사진이 우리 사이트의 빠른 길로(없으면 종전 그대로).
@@ -112,7 +115,7 @@
       var wrap=document.getElementById('wrap');
       if(!code){
         document.getElementById('sub').textContent='';
-        wrap.innerHTML = `<div class="state"><div class="ic">⚠️</div>잘못된 링크입니다. (코드 없음)</div>`;
+        wrap.innerHTML = `<div class="state"><div class="ic">⚠</div>잘못된 링크입니다. (코드 없음)</div>`;
         return;
       }
       try{
@@ -125,13 +128,13 @@
         var data = await resp.json();
         if(!data || data.ok===false){
           document.getElementById('sub').textContent='';
-          wrap.innerHTML = `<div class="state"><div class="ic">⚠️</div>${esc((data&&data.error)||'불러오기에 실패했습니다.')}</div>`;
+          wrap.innerHTML = `<div class="state"><div class="ic">⚠</div>${esc((data&&data.error)||'불러오기에 실패했습니다.')}</div>`;
           return;
         }
         render(data);
       }catch(e){
         document.getElementById('sub').textContent='';
-        wrap.innerHTML = `<div class="state"><div class="ic">⚠️</div>네트워크 오류로 불러오지 못했습니다. 잠시 후 다시 시도해주세요.</div>`;
+        wrap.innerHTML = `<div class="state"><div class="ic">⚠</div>네트워크 오류로 불러오지 못했습니다. 잠시 후 다시 시도해주세요.</div>`;
       }
     })();
   </script>

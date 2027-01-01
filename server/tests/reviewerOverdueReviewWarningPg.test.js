@@ -240,6 +240,22 @@ async function callRoute(router, ownerReviewerId) {
   assert.ifError(mixedDone.err);
   assert.equal(mixedDone.body.item, null, '같은 소유자 범위에서 어느 명의로든 완료되면 재알림 없음');
 
+  // 결정 561 — 묶음 안에서는 JIT 가 꺼지고, 같은 연결에서 끝난 뒤에는 원래 값으로 돌아온다.
+  const { boundedReviewRead } = require('../src/services/boundedReviewRead.service');
+  const originalConnect = pool.connect;
+  const client = await originalConnect.call(pool);
+  const jitOf = async c => (await c.query(`SELECT current_setting('jit') AS jit`)).rows[0].jit;
+  try {
+    await client.query('SET jit = on');
+    pool.connect = async () => ({ query:(sql, params) => client.query(sql, params), release(){} });
+    assert.equal(await boundedReviewRead(jitOf), 'off', '제한 조회 안에서는 JIT 를 끈다');
+    assert.equal(await jitOf(client), 'on', '트랜잭션이 끝나면 같은 연결의 값은 원래대로');
+  } finally {
+    pool.connect = originalConnect;
+    await client.query('RESET jit');
+    client.release();
+  }
+
   console.log('✅ reviewerOverdueReviewWarningPg — SQL 시나리오 및 기존/개선 비교 ' + comparisons + '회 통과');
   await pool.end();
 })().catch(err => {

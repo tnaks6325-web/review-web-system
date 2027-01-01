@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>상품값 반환 안내</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<!-- 결정 550: 중복입금 반환 안내 — 로그인 없이 링크로 열리는 화면. 토큰은 주소의 # 뒤에만 있고 서버에는 헤더로 보낸다. -->
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{--p:#1f1b16;--bg:#f4f1ea;--card:#fffdf8;--t1:#1f1b16;--t2:#5e554a;--border:rgba(31,27,22,.12);--red:#b3261e}
+  html{-webkit-text-size-adjust:100%}
+  body{font-family:'Pretendard Variable','Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;background:var(--bg);color:var(--t1);font-size:15px;line-height:1.5;font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+  [hidden]{display:none!important}
+  button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+  button:focus-visible{outline:3px solid #1f4fa3;outline-offset:2px}
+  .hdr{background:var(--bg);color:var(--t1);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:2;padding:calc(14px + env(safe-area-inset-top)) 18px 14px}
+  .hdr h1{font-size:16px;font-weight:600;max-width:484px;margin:0 auto}
+  main{flex:1;width:100%;max-width:520px;margin:0 auto;padding:22px 18px 18px}
+  h2{font-size:20px;line-height:1.35;font-weight:700;text-wrap:balance}
+  .big{font-size:32px;line-height:1.2;font-weight:700;margin:12px 0 2px}
+  .sub{color:var(--t2);font-size:14px;text-wrap:pretty}
+  h3{font-size:14px;font-weight:700;margin:24px 0 8px}
+  .pay{background:var(--card);border-radius:14px;box-shadow:0 0 0 1px var(--border);overflow:hidden}
+  .pi{padding:12px 14px}
+  .pi+.pi{border-top:1px solid var(--border)}
+  .pi .t{display:flex;justify-content:space-between;gap:10px;font-weight:600}
+  .pi .d{margin-top:2px;font-size:14px;color:var(--t2)}
+  .pi.two{background:#fcefee}
+  .pi.two .t span:first-child{color:var(--red)}
+  .pi.two .d{color:#4d453b}
+  .k{margin-top:8px;font-size:13px;color:var(--t2);text-wrap:pretty}
+  .acc{font-size:19px;font-weight:700;user-select:all;-webkit-user-select:all}
+  .done{display:flex;gap:10px;align-items:flex-start;padding:16px;border-radius:14px;background:#eaf5ec;color:#165f2b;margin-top:18px;font-weight:600}
+  .done svg{flex:none;margin-top:3px}
+  .act{position:sticky;bottom:0;z-index:2;background:var(--bg);border-top:1px solid var(--border);padding:10px 14px calc(14px + env(safe-area-inset-bottom))}
+  .act>div{display:grid;grid-template-columns:1fr 1.35fr;gap:8px;max-width:492px;margin:0 auto}
+  .btn{min-height:50px;border:0;border-radius:12px;font-size:16px;font-weight:700;padding:0 8px;transition:background-color .12s,transform .12s}
+  .btn:active{transform:scale(.96)}
+  .btn.m{background:var(--p);color:#fff}
+  .btn.s{background:#e4ddcf}
+  .state{text-align:center;padding:64px 10px;color:var(--t2)}
+  .state b{display:block;color:var(--t1);font-size:17px;margin-bottom:6px}
+  .state .btn{margin-top:18px;padding:0 22px}
+  @media(hover:hover){.btn.m:hover{background:#352e26}.btn.s:hover{background:#d9d1c0}}
+  @media(prefers-reduced-motion:reduce){.btn{transition:none}.btn:active{transform:none}}
+  @media(max-width:360px){main{padding:18px 14px}.big{font-size:28px}.acc{font-size:17px}.btn{font-size:15px}}
+</style>
+</head>
+<body>
+<header class="hdr"><h1>상품값 반환 안내</h1></header>
+<main id="main" aria-live="polite"><div class="state">불러오는 중입니다</div></main>
+<div class="act" id="act" hidden><div>
+  <button class="btn s" id="copy" type="button">계좌번호 복사</button>
+  <button class="btn m" id="toss" type="button">토스로 보내기</button>
+</div></div>
+<script src="api.js"></script>
+<script>
+(function(){
+  'use strict';
+  var main=document.getElementById('main'), act=document.getElementById('act'), copyBtn=document.getElementById('copy'), tossBtn=document.getElementById('toss');
+  var data=null, copyTimer=0;
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function won(n){ return Number(n||0).toLocaleString('ko-KR')+'원'; }
+  // 시각은 휴대폰 시간대와 상관없이 항상 한국 시간으로 보인다.
+  function when(iso){
+    var t=new Date(iso); if(isNaN(t)) return '';
+    var d=new Date(t.getTime()+9*3600000), h=d.getUTCHours(), m=String(d.getUTCMinutes()).padStart(2,'0');
+    return d.getUTCFullYear()+'년 '+(d.getUTCMonth()+1)+'월 '+d.getUTCDate()+'일('+'일월화수목금토'[d.getUTCDay()]+') '+(h<12?'오전 ':'오후 ')+(h%12||12)+':'+m;
+  }
+  function token(){ var m=/(?:^|[#&])t=([A-Za-z0-9_-]+)/.exec(location.hash||''); return m?m[1]:''; }
+  function state(title,text,retry){
+    act.hidden=true;
+    main.innerHTML='<div class="state"><b>'+esc(title)+'</b>'+esc(text)+(retry?'<br><button class="btn s" type="button" id="retry">다시 불러오기</button>':'')+'</div>';
+    var b=document.getElementById('retry'); if(b) b.onclick=load;
+  }
+  function acctLine(r){
+    var a=r.first.accountTail, b=r.second.accountTail;
+    if(a&&b&&a!==b) return '처음 입금 계좌: '+esc((r.first.bankName||'')+' 끝자리 '+a)+'<br>중복 입금 계좌: '+esc((r.second.bankName||'')+' 끝자리 '+b);
+    return r.accountTail?'받으신 계좌: '+esc((r.bankName||'')+' 끝자리 '+r.accountTail):'';
+  }
+  function render(r){
+    if(r.state==='closed'){ state('종료된 안내입니다','보내실 금액이 없습니다. 궁금한 점은 카톡으로 답장해 주세요'); return; }
+    var open=r.state==='open', c=r.company||{}, h='';
+    h+='<h2>'+esc(r.name)+(open?'님, 상품값이 두 번 입금되었어요':'님, 반환이 확인되었어요')+'</h2>';
+    h+=open ? '<p class="big">'+won(r.amount)+'</p><p class="sub">두 번째로 입금된 금액만 돌려주시면 됩니다</p>'
+            : '<div class="done"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 9.5l3.6 3.6 7.4-8"/></svg><span>'+won(r.amount)+'을 돌려받았습니다. 감사합니다</span></div>';
+    h+='<h3>입금된 내역</h3><div class="pay">'
+      +'<div class="pi"><div class="t"><span>처음 입금</span><span>'+won(r.first.amount)+'</span></div><div class="d">'+esc(when(r.first.at))+'</div></div>'
+      +'<div class="pi two"><div class="t"><span>중복 입금</span><span>'+won(r.second.amount)+'</span></div><div class="d">'+esc(when(r.second.at))+'</div></div></div>';
+    h+='<p class="k">'+[r.workLabel?esc(r.workLabel)+' 상품값':'', acctLine(r), r.transferMemo?'통장에 찍힌 이름: '+esc(r.transferMemo):''].filter(Boolean).join('<br>')+'</p>';
+    if(open) h+='<h3>보내실 계좌</h3><p class="acc">'+esc(c.bank)+' '+esc(c.account)+'</p><p class="sub">예금주 '+esc(c.holder)+'</p>'
+      +'<p class="k">카카오페이나 은행 앱을 쓰시면 계좌번호를 복사해 붙여 넣어 주세요</p><p class="k">이미 보내셨다면 다시 보내지 마세요. 확인까지 시간이 걸릴 수 있습니다</p><p class="k">내역이 다르면 보내지 마시고 카톡으로 답장해 주세요</p>';
+    main.innerHTML=h; act.hidden=!open;
+  }
+  function load(){
+    var t=token(); if(!t){ state('안내를 찾을 수 없습니다','카톡으로 받은 링크를 다시 눌러 주세요'); return; }
+    main.innerHTML='<div class="state">불러오는 중입니다</div>'; act.hidden=true;
+    var ac=window.AbortController?new AbortController():null, tm=setTimeout(function(){ if(ac) ac.abort(); },15000);
+    fetch(API_BASE_URL+'/api/refund',{headers:{'x-refund-token':t},cache:'no-store',signal:ac?ac.signal:undefined})
+      .then(function(res){ return res.json().then(function(j){ return {s:res.status,j:j}; }); })
+      .then(function(x){
+        if(x.s===404){ state('안내를 찾을 수 없습니다','카톡으로 받은 링크를 다시 눌러 주세요'); return; }
+        if(x.s===429){ state('잠시 뒤 다시 열어 주세요','여러 번 열려서 1분 동안 쉬고 있습니다',true); return; }
+        if(!x.j||!x.j.ok){ state('지금은 열 수 없습니다','잠시 뒤 다시 눌러 주세요',true); return; }
+        data=x.j; render(data);
+      })
+      .catch(function(){ state('불러오지 못했습니다','인터넷 연결을 확인하고 다시 눌러 주세요',true); })
+      .then(function(){ clearTimeout(tm); });
+  }
+  function copyText(s){
+    function old(){ var a=document.createElement('textarea'); a.value=s; a.setAttribute('readonly',''); a.style.cssText='position:fixed;left:-9999px;top:0'; document.body.appendChild(a); a.select(); a.setSelectionRange(0,s.length); var ok=false; try{ ok=document.execCommand('copy'); }catch(_){} a.remove(); return ok; }
+    if(navigator.clipboard&&window.isSecureContext) return navigator.clipboard.writeText(s).then(function(){return true;},old);
+    return Promise.resolve(old());
+  }
+  copyBtn.onclick=function(){
+    if(!data||!data.company) return;
+    copyText(String(data.company.account||'').replace(/\D/g,'')).then(function(ok){
+      copyBtn.textContent=ok?'복사했어요':'길게 눌러 복사'; clearTimeout(copyTimer);
+      copyTimer=setTimeout(function(){ copyBtn.textContent='계좌번호 복사'; },1800);
+    });
+  };
+  tossBtn.onclick=function(){
+    if(!data||!data.company) return;
+    var c=data.company;
+    location.href='supertoss://send?bank='+encodeURIComponent(c.bank)+'&accountNo='+String(c.account||'').replace(/\D/g,'')+'&amount='+Number(data.amount)+'&origin=link';
+  };
+  window.addEventListener('hashchange',load);
+  // 돈을 보내고 돌아왔을 때 이미 확인됐으면 보내기 버튼이 남아 있지 않게 다시 묻는다.
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden&&data&&data.state==='open') load(); });
+  load();
+})();
+</script>
+</body>
+</html>

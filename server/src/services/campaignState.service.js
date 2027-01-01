@@ -285,6 +285,26 @@ function totalQuotaUsage(c, counts, schedule = null) {
   };
 }
 
+/** 남은 자리가 없는가(총원·표 기준 · 예약 · 영수증) — 「다시 오픈」을 약속할 수 있는지의 한 판정(reopensAt · `_willResume`).
+ *  usage = 이미 센 totalQuotaUsage 가 있으면 넘긴다. */
+function seatsExhausted(c, counts, schedule = null, usage = totalQuotaUsage(c, counts, schedule)) {
+  if (usage.cap > 0 && (usage.applicationUsed >= usage.cap || (usage.mode === 'on' && usage.wouldClose))) return true;
+  if (counts && typeof counts.bookingFree === 'number' && counts.bookingFree <= 0) return true;
+  if (counts && typeof counts.receiptFree === 'number' && counts.receiptFree <= 0) return true;
+  return false;
+}
+
+/** 결정 228 — 일정표에서 오늘 **다음**으로 팔 상품이 있는 날(없으면 null).
+ *  sequentialUsed 에는 마감 아닌 상품만 실린다(optionCapsFromViews) — 빠진 상품 = 마감, 정원이 찬 상품의 날도 건너뛴다. */
+function _nextSequentialDay(caps, todayStr) {
+  const used = caps.sequentialUsed || {};
+  const day = caps.sequentialSchedule.days.find(x => {
+    const u = used[x.optKey];
+    return x.date > todayStr && !!u && (Number(u.used) || 0) < (Number(u.recruitTotal) || 0);
+  });
+  return day ? day.date : null;
+}
+
 /** 결정 379 — 이 정원 재료가 Q&A 공고(오늘 자리 수가 숫자로 실림)인가 = 날짜별 계획을 판정에 쓰지 않는 공고.
  *  ★ computeCampaignState 의 isQna 와 같은 재료(counts.qnaToday) — 단일 출처. */
 function qnaIgnoresPlans(counts) {
@@ -628,7 +648,12 @@ function computeCampaignState(c, counts, now = new Date(), schedule = null) {
     : todaySubmitted;
   // ★ 결정 485 — 일정이 있는 영수증 공고의 「오늘 참여 수」 = 영수증 표 참여일이 오늘이고 지금 살아 있는 영수증 수(신청 시각·작업표가 아니라 참여 순간 새긴 값)
   const todayCount = rscOk ? Math.max(0, Number(rsc.takenToday) || 0) : confirmedTodayCount + todayActiveHolds;
-  const rscCap = rscOk ? (Number(require('../utils/receiptSchedule').scheduleMap(rsc.list)[todayStr]) || 0) : 0;   // 오늘 일정 건수(없는 날 0)
+  /* ★★ 결정 538(사용자 확정 2026-12-28) — 모자란 건수 이어받기: 마지막 일정일 다음 날부터 매일 총 건수가 찰 때까지 열린다(하루 받는 수 = 원래 일정의 하루 최대까지).
+       계산은 utils/receiptSchedule.carryPlan 한 곳(순수 · 저장 0 — 매번 계산). null = 이어받기 없는 종전 일정(스위치 RECEIPT_CARRY=0 · 날짜별 참여 수 칸이 없음 · 계산 오류).
+       영수증이 떨어지면 막히는 우선순위(receipt_full)는 아래 판정 순서 그대로다. */
+  const carry = rscOk ? require('../utils/receiptSchedule').carryPlanSafe(rsc.list, rsc.takenByDate, todayStr) : null;
+  const carryToday = carry ? carry.days.find(x => x.date === todayStr) : null;
+  const rscCap = rscOk ? ((Number(require('../utils/receiptSchedule').scheduleMap(rsc.list)[todayStr]) || 0) || (carryToday ? carryToday.count : 0)) : 0;   // 오늘 일정 건수(없는 날 0) · 일정에 없어도 오늘이 이어받는 날이면 그날 건수
   /* ★ 결정 409 — 예약 공고의 「오늘 정원」 = 오늘 쓴 수 + 고를 수 있는 남은 자리(남은 자리가 있으면 열림 · 0이면 아래에서 soft_full).
        하루 인원·이월·시트 일정 정원은 쓰지 않는다(날짜별 인원은 자리표가 정한다). */
   const quota = isBooking ? todayCount + Math.max(0, counts.bookingFree)
@@ -699,7 +724,7 @@ function computeCampaignState(c, counts, now = new Date(), schedule = null) {
   }
 
   // ★ 시작일(start_date, migration 062): KST 오늘이 시작일 전이면 날짜 preopen(D-day 카운트다운).
-  //   opensAt = 시작일의 오픈 시각(시간창 있으면 그날 window_start, 자율주문은 그날 KST 자정).
+  //   opensAt = 시작일부터 실제로 여는 첫날의 오픈 시각(시간창 있으면 그날 window_start, 자율주문은 그날 KST 자정).
   //   NULL·과거·오늘 시작일은 이 분기를 타지 않음(기존 동작 불변).
   // 시작일: 시트 일정이 있으면 그 최소 날짜가 우선(관리자 입력 start_date는 폴백)
   const sd = sch ? sch.firstDate : dateOnlyStr(c.start_date);
@@ -711,8 +736,9 @@ function computeCampaignState(c, counts, now = new Date(), schedule = null) {
     payload.todaySlots = sch.byDate[todayStr] || 0;
   }
   if (sd && todayStr < sd) {
-    const openUtc = new Date(Date.parse(sd + 'T00:00:00+09:00') + (allDay ? 0 : startMin * 60000));
-    return { ...payload, state: 'preopen', opensAt: openUtc.toISOString() };
+    // ★ 시작일이 쉬는 날(주말·공휴일 제외 · 0명 조절)이면 실제로 여는 첫날을 말한다 — 전날 「토요일 오픈 예정」이라 하고 당일 「월요일 재개」로 뒤집히지 않게(판정 = nextOpenDate 하나).
+    const openDay = nextOpenDate(c, addIsoDays(sd, -1), sch, counts.plans || null) || sd;
+    return { ...payload, state: 'preopen', opensAt: kstDateAtIso(openDay, allDay ? 0 : startMin) };
   }
   // 마감일 경과 = 종료. ★ status에 영속하지 않는다 — 시트에 날짜가 추가되면 자동 재개.
   // ★★ 오늘 명시 조절값(1명 이상)이 있으면 그것이 우선한다 — 사람이 그날 인원을 정했는데
@@ -729,9 +755,15 @@ function computeCampaignState(c, counts, now = new Date(), schedule = null) {
   //   ★★ 2026-08-21: 주말 미게시(104)·0명 조절(095) 인 날은 건너뛴다 — 종전에는 무조건 "내일"이라
   //     주말 제외 공고가 금요일 마감 시 "(토) 다시 오픈"이라 말하고 정작 토요일엔 "월요일 재개"로
   //     문구가 뒤집혔다(사용자 신고). 판정은 nextOpenDate 하나(= apply 게이트와 같은 근거).
-  const _reopenIso = () => kstDateAtIso(
-    nextOpenDate(c, todayStr, sch, counts.plans || null),
-    openMinutesFor(c));
+  //   ★ 다시 여는 날이 없으면 null(결정 172 추기 4) — 자리 없음 · 영수증 일정·순차진행 일정표는 그 일정의 다음 날만 말한다.
+  const _reopenDay = () => {
+    if (seatsExhausted(c, counts, sch, totalUsage)) return null;
+    if (rsc && rsc.unknown) return null;
+    if (rscOk) return require('../utils/receiptSchedule').nextOpenDay(rsc.list, carry, todayStr);
+    if (counts.optionCaps && counts.optionCaps.sequentialSchedule) return _nextSequentialDay(counts.optionCaps, todayStr);
+    return nextOpenDate(c, todayStr, sch, counts.plans || null);
+  };
+  const _reopenIso = () => kstDateAtIso(_reopenDay(), openMinutesFor(c));
 
   // 명시적으로 0명을 저장한 날은 "오늘 정원을 다 채움"이 아니라 관리자가 정한 휴무다.
   // 시트 일정이 없는 공고도 같은 의미로 처리해야, 0명 계획 구간이 `daily_done`으로
@@ -796,14 +828,14 @@ function computeCampaignState(c, counts, now = new Date(), schedule = null) {
     // 일정이 있다고 했는데 못 읽음(모양 오류·오더 못 찾음·조회 실패) = 닫힘(fail-closed) — 한도를 모르는 채 열어 두지 않는다. 영속하지 않으므로 읽히면 저절로 열린다.
     if (rsc.unknown) return { ...payload, state: 'soft_full', stateReason: 'receipt_schedule_unknown' };
     if (rscOk) {
-      const lastDay = RS.lastScheduledDate(rsc.list);
+      const lastDay = carry ? carry.effectiveLast : RS.lastScheduledDate(rsc.list);   // ★ 결정 538 — 이어받는 날이 있으면 그 마지막 날이 끝나는 날
       payload.endDate = lastDay;
       payload.todaySlots = rscCap;
       // 마지막 일정일이 지났다 = 일정 끝(기존 「모집 종료」 관용 · 영속하지 않음 — 담당자가 일정에 날을 더하면 다시 열린다)
       if (todayStr > lastDay) return { ...payload, state: 'closed', stateReason: 'schedule_ended' };
       // 오늘이 일정에 없다 = 오늘은 참여일이 아니다(기존 「휴무일 · 다음 오픈」 관용 — 다음 참여일을 싣는다)
       if (!rscCap) {
-        const nw = RS.nextScheduledDate(rsc.list, todayStr);
+        const nw = RS.nextOpenDay(rsc.list, carry, todayStr);   // ★ 결정 538 — 다음 일정일, 없으면 이어받는 첫 날
         const openIso = kstDateAtIso(nw, openMinutesFor(c));
         return { ...payload, state: 'daily_done', stateReason: 'rest_day', nextWorkDate: nw,
           opensAt: openIso || payload.opensAt, reopensAt: openIso || null };
@@ -813,7 +845,7 @@ function computeCampaignState(c, counts, now = new Date(), schedule = null) {
 
   // 금일완료(홀드 만료 반환 시 open 복귀)
   if (rscOk && todayCount >= quota) {   // ★ 결정 485 — 그날 한도가 찼다: 다음 오픈 = 다음 **일정일**(내일이 아닐 수 있다 · 없으면 일정 끝)
-    const nw = require('../utils/receiptSchedule').nextScheduledDate(rsc.list, todayStr);
+    const nw = require('../utils/receiptSchedule').nextOpenDay(rsc.list, carry, todayStr);   // ★ 결정 538 — 다음 일정일, 없으면 이어받는 다음 날
     const openIso = nw ? kstDateAtIso(nw, openMinutesFor(c)) : null;
     return { ...payload, state: 'daily_done', stateReason: 'receipt_day_full', nextWorkDate: nw, reopensAt: openIso };
   }
@@ -2182,7 +2214,7 @@ async function _loadSequentialSchedules(db, ids, { planPatch = null } = {}) {
   }
   try {
     const { rows: camps } = await db.query(
-      `SELECT id, to_char(start_date, 'YYYY-MM-DD') AS start_date, skip_weekends, daily_limit
+      `SELECT id, to_char(start_date, 'YYYY-MM-DD') AS start_date, skip_weekends, daily_limit, recruit_total, to_char(one_day_open_date, 'YYYY-MM-DD') AS one_day_open_date
          FROM recruit_campaigns WHERE id::text = ANY($1::text[])`, [ids]);
     const { rows: opts } = await db.query(
       `SELECT campaign_id, opt_key, recruit_total, daily_limit, status
@@ -2286,6 +2318,7 @@ module.exports = {
   dailyQuota,
   effectiveQuota,
   totalQuotaUsage,
+  seatsExhausted,   // 남은 자리 없음 — reopensAt 과 라우트 `_willResume` 이 같은 판정
   timeStrToMinutes,
   kstDayStartUtc,
   kstMinutesOfDay,

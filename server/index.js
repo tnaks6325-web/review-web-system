@@ -22,6 +22,9 @@ const MIG_LOCK_RETRIES = 3;
 // 실행 코드가 요구하는 컬럼(없으면 사용자 대면 500). 마이그레이션이 실패해도 listen 하면
 // /health 는 통과하고 해당 기능만 42703 으로 죽어 "무신호 전면장애"가 된다.
 const REQUIRED_SCHEMA = [
+  // 262 — 쿠팡 가격 변동(결정 549 · 없으면 가격 신고 기록·신고자 목록이 42703 으로 죽는다)
+  ['campaign_price_reports', 'source'], ['campaign_price_reports', 'expected_amount'], ['campaign_price_reports', 'paid_amount'],
+  ['campaign_price_alerts', 'seen_amount'], ['campaign_price_alerts', 'ae_notified_at'],
   // 240 — 체험단 투입 완료 알림톡 업체 설정(결정 484 · 없으면 설정 저장·자동 점검이 42703 으로 죽는다)
   ['trackb_advertiser_prefs', 'deploy_notify_enabled'], ['trackb_advertiser_prefs', 'notify_phone'],
   ['trackb_deploy_notify_sends', 'recipient_source'],   // 244 — 작업별 받는 번호(결정 502 · 없으면 자동 점검 장부 선점이 42703 으로 죽어 아무것도 안 간다)
@@ -60,6 +63,9 @@ const REQUIRED_SCHEMA = [
   ['campaign_applications', 'receipt_pool_id'],  // 232 — 영수증리뷰 신청 ↔ 배정된 영수증(결정 434 · 없으면 구매양식 홀드 조회·참여 상세가 42703)
   ['receipt_pool', 'review_deadline'],           // 232 — 배정된 참여의 리뷰마감일(결정 434 · 마감 안내·작업보드 「마감 지남」)
   ['receipt_pool', 'reviewed_at'],               // 232 — 리뷰 낸 영수증(결정 434 · 취소돼도 다시 배정하지 않는 근거)
+  ['receipt_pool', 'problem_at'],                // 257 — 문제 영수증 표시(결정 533 · 없으면 배정이 문제 영수증을 다시 내준다 — 조회가 42703 으로 죽어 참여가 멈춘다)
+  ['receipt_pool', 'problem_reason'],            // 257 — 문제 이유(인식 안 됨·이미 씀·다른 매장)
+  ['receipt_pool', 'problem_by'],                // 257 — 누가 표시했나
   ['shared_sync_outbox', 'view_scope'],             // 206 — 담당자 단독 송신과 전체 공유 송신의 durable scope(없으면 공유 저장·송신 실패)
   ['campaign_participants', 'review_participation_id'],
   ['workdesk_review_resolutions', 'review_participation_id'],
@@ -90,6 +96,7 @@ const REQUIRED_SCHEMA = [
   ['recruit_campaigns', 'blog_fast_bonus'],       // 248 — 블로그 빠른 포스팅 추가금 구간표(결정 512 · 공고 저장·리뷰어 안내가 읽는다)
   ['campaign_applications', 'blog_fast_bonus_snapshot'], // 248 — 신청 때 박제한 구간표(없으면 신청 UPDATE 가 42703 — 참여 전면 실패 방지로 부팅에서 막는다)
   ['order_submissions', 'blog_fast_bonus_snapshot'],     // 248 — 주문으로 이관된 구간표(입금 계산이 읽는다 — 칸이 없으면 추가금이 조용히 0원이 되므로 부팅에서 막는다)
+  ['campaign_applications', 'pair_application_id'],      // 261 — 함께 신청 짝(결정 548 · 참여권 계산·작업 내용 잠금·취소 연쇄가 읽는다 — 없으면 참여권 판정이 42703)
   ['order_submissions', 'blog_delivered_at'],     // 248 — 「받았어요」 서버 시각(입금 계산 · 포스팅 게이트가 읽는다)
   ['order_submissions', 'blog_posted_at'],        // 248 — 포스팅을 낸 서버 시각(입금 계산이 읽는다)
   ['order_submissions', 'blog_posted_by_staff'],  // 249 — 직원 대행 포스팅 박제(기록용 — 결정 521 로 판정에서는 빠졌다 · 칸이 없으면 대행 제출 UPDATE 가 42703 이므로 부팅에서 막는다)
@@ -134,6 +141,7 @@ const REQUIRED_SCHEMA = [
   ['recruit_campaigns', 'delivery_review_fee_mix'], // 152 — 혼합 배송별 리뷰비(입금 대상 산정)
   ['campaign_applications', 'delivery_review_fee_mix_snapshot'], // 153 — 신청 시점 유형별 리뷰비
   ['order_submissions', 'delivery_review_fee_mix_snapshot'], // 153 — 입금·리뷰내역 행별 스냅샷
+  ['recruit_campaigns', 'one_day_open_date'],     // 258 — 공개 목록·순차진행 일정표 SELECT 가 읽는다(없으면 리뷰어 공고 목록이 통째로 42703 · 결정 531)
   ['work_orders', 'returned_at'],                 // 256 — 반려·보완요청 상태 변경 UPDATE 가 쓴다(없으면 돌려보내기가 통째로 42703 · 결정 529)
   ['work_orders', 'returned_source_revision'],    // 256
   ['work_orders', 'returned_sync_version'],       // 256
@@ -256,6 +264,7 @@ const REQUIRED_TABLES = [
   'booking_slots',                                // 227 — 네이버예약리뷰 날짜별 자리표(결정 407 · 없으면 조회 실패 = 모든 탭을 예약 탭으로 보고 자동 정리를 쉰다)
   'receipt_pool',                                 // 230 — 영수증리뷰 영수증 묶음(결정 420 · 없으면 조회 실패 = 모든 탭을 영수증 탭으로 보고 자동 정리를 쉰다)
   'receipt_review_files',                         // 230 — 비공개 영수증 사진 목록(결정 420 · 사진 통로 거절 목록 — 없으면 사진 판정 조회가 실패해 fail-open 이 된다)
+  'receipt_swap_log',                             // 257 — 영수증 바꾸기 기록(결정 533 · 리뷰어 바꾸기 1번 제한의 근거 — 없으면 바꾸기가 죽는다)
   'payment_bank_rows',                            // 203 — 입금 통장 자동 대조(결정 293 · 없으면 입금관리 통장 확인이 죽는다)
   'payment_bank_sync',                            // 203 — 통장 받아 온 기록(같은 결정)
   'ops_checks',                                   // 205 — 오늘 확인할 것(결정 302)
@@ -443,6 +452,12 @@ async function runMigrations() {
       logger.info('✅ 스케줄러 시작됨');
     } else {
       logger.info('⏭ 개발 환경 — 기존 CRON 스케줄러 비활성화 (수동 빌드 사용)');
+    }
+
+    // AI 판별 예시사진 미리 받기(결정 565) — 뒤에서, 실패해도 서버는 그대로
+    if (process.env.NODE_ENV !== 'test') {
+      require('./src/services/reviewInspect.service').warmSampleCache()
+        .catch(err => logger.warn(`[reviewInspect] 예시이미지 미리 받기 실패(무시): ${err.message}`));
     }
 
     // (스마트 빌드 스케줄러(5분 시트 변경감지)와 제출열 핫픽스 1회성 강제 전체 재빌드(submitcol_fix_20260804_rebuilt)는

@@ -104,6 +104,7 @@ function isWeekend(o) { const w = dowOf(o); return w === 0 || w === 6; }
  * 시작일이 없으면 **날짜를 만들지 않는다**(빈 칸 = 담당자가 나중에 채움).
  */
 const { isHoliday } = require('./krHolidays');
+const { isOneDayWork, orderOpenDate } = require('./oneDayWork');
 
 /**
  * 제외 날짜 목록 정규화 — 배열 또는 JSON 글자 → 형식 맞는 Y-M-D 만, 중복 제거, 정렬.
@@ -124,26 +125,29 @@ function normalizeHolidayList(raw) {
 /**
  * 진행일 목록 — 시작일부터 `count` 개의 **진행 가능한 날**(주말·공휴일·제외일 건너뜀).
  * ★ 날짜 건너뛰기 규칙의 단일 출처 — 리뷰 작업의 구매일자(distributeDates)와 Q&A 자리표(qnaCalendar)가
- *   같은 날을 건너뛴다. MAX_DAYS 백스톱(달력 날 수)에 걸리면 모자란 채로 돌려준다.
+ *   같은 날을 건너뛴다. openDate = 하루짜리 작업이 정해 둔 그날(결정 531): 주말·공휴일이어도 쓴다(제외일로 적힌 날은 그대로 건너뜀).
+ *   MAX_DAYS 백스톱(달력 날 수)에 걸리면 모자란 채로 돌려준다.
  */
-function businessDays({ count, startDate, skipWeekends = true, holidays = [] } = {}) {
+function businessDays({ count, startDate, skipWeekends = true, holidays = [], openDate = null } = {}) {
   const n = Math.max(0, parseInt(count, 10) || 0);
   const start = parseYmd(startDate);
   if (!n || !start) return [];
   const skip = new Set((holidays || []).map(h => String(h || '').trim()).filter(Boolean));
+  const open = openDate ? ymdStr(parseYmd(openDate)) : '';
   const out = [];
   let cur = start, guard = 0;
   while (out.length < n && guard++ < MAX_DAYS) {
     // ★★ "주말 제외" = 주말 + 법정공휴일 제외(2026-09-23 사용자 확정) — 공휴일에 줄을 깔면 발행 때
     //   그 줄 수가 날짜별 계획으로 옮겨 적혀 공휴일 모집이 열린다. 판정 = utils/krHolidays 단일 출처.
-    if ((skipWeekends && (isWeekend(cur) || isHoliday(ymdStr(cur)))) || skip.has(ymdStr(cur))) { cur = addDays(cur, 1); continue; }
+    const rest = skipWeekends && ymdStr(cur) !== open && (isWeekend(cur) || isHoliday(ymdStr(cur)));
+    if (rest || skip.has(ymdStr(cur))) { cur = addDays(cur, 1); continue; }
     out.push({ date: ymdStr(cur), label: sheetDateStr(cur), dow: DOW[dowOf(cur)] });
     cur = addDays(cur, 1);
   }
   return out;
 }
 
-function distributeDates({ total, daily, startDate, skipWeekends = true, holidays = [] } = {}) {
+function distributeDates({ total, daily, startDate, skipWeekends = true, holidays = [], openDate = null } = {}) {
   const n = Math.max(0, parseInt(total, 10) || 0);
   const per = Math.max(0, parseInt(daily, 10) || 0);
   const start = parseYmd(startDate);
@@ -151,7 +155,7 @@ function distributeDates({ total, daily, startDate, skipWeekends = true, holiday
 
   const days = [];
   const rowDates = [];
-  for (const day of businessDays({ count: Math.ceil(n / per), startDate, skipWeekends, holidays })) {
+  for (const day of businessDays({ count: Math.ceil(n / per), startDate, skipWeekends, holidays, openDate: isOneDayWork(n, per) ? startDate : openDate })) {
     const take = Math.min(per, n - rowDates.length);
     days.push({ date: day.date, label: day.label, dow: day.dow, count: take });
     for (let i = 0; i < take; i++) rowDates.push({ date: day.date, label: day.label });
@@ -170,7 +174,7 @@ function distributeDates({ total, daily, startDate, skipWeekends = true, holiday
  *   총 줄 수·상품별 줄 수는 그대로이고 날짜(=날 수)만 일건수에 맞게 정해진다.
  * 적용하지 않음(null → 종전 그대로): 상품 2종 미만 · 일건수가 하나라도 없음 · 하루 건수/시작일 없음 · 빈 상품 줄 있음.
  */
-function arrangeByOptionDaily({ rowOptions = [], caps, daily, startDate, skipWeekends = true, holidays = [] } = {}) {
+function arrangeByOptionDaily({ rowOptions = [], caps, daily, startDate, skipWeekends = true, holidays = [], openDate = null } = {}) {
   const per = Math.max(0, parseInt(daily, 10) || 0);
   if (!per || !parseYmd(startDate) || !(caps instanceof Map) || !rowOptions.length) return null;
   if (rowOptions.some(k => !k)) return null;
@@ -180,7 +184,7 @@ function arrangeByOptionDaily({ rowOptions = [], caps, daily, startDate, skipWee
   const left = new Map(keys.map(k => [k, rowOptions.filter(x => x === k).length]));
   // ★ 날 수는 미리 셈하지 않는다(리뷰 P2) — 일건수 합 > 하루 건수 + 상품 수가 고르지 않으면 하한 계산이 모자라 마지막 줄이
   //   날짜 없이 남았다. 줄마다 하루 이상은 쓰므로 줄 수만큼 받고, 다 깔면 멈춘다(달력 백스톱 MAX_DAYS 는 businessDays 가 지킨다).
-  const cal = businessDays({ count: rowOptions.length, startDate, skipWeekends, holidays });
+  const cal = businessDays({ count: rowOptions.length, startDate, skipWeekends, holidays, openDate: isOneDayWork(rowOptions.length, per) ? startDate : openDate });
   const outOptions = [], rowDates = [], days = [];
   let ptr = 0;   // ★ 순환 위치는 날짜를 넘어 이어진다(종전 순환 배분처럼 1→2→3 이 날짜 경계에서 끊기지 않게)
   for (const day of cal) {
@@ -1074,6 +1078,9 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
   /* 제외 날짜(공휴일·업체 휴무) — ① 미리보기에서 담당자가 지정 ② 없으면 **작업오더 신호**(097).
      ★ 형식이 맞는 값만 받는다(잘못된 값은 조용히 무시 — 날짜 분배가 통째로 깨지는 것보다 낫다). */
   const holidays = normalizeHolidayList(Array.isArray(od.holidays) ? od.holidays : wo.holidays);
+  // ★ 결정 531 — 하루짜리(또는 하루짜리였다가 인원만 늘어난 오더)의 시작일은 주말·공휴일이어도 쓴다
+  const _ymd = v => { const p = parseYmd(v); return p ? ymdStr(p) : ''; };
+  const openDate = orderOpenDate(wo, { total, daily, startDate, orderStart: _ymd(wo.start_date) }, _ymd);
 
   /* ★★ Q&A체험단(결정 321) — 줄 = **날짜별 자리**. 건수·날짜·상품을 자리표가 정한다
      (작업오더 총 건수·일건수 분배·옵션 배분을 쓰지 않는다). 미리보기의 총 건수 조정도 받지 않는다 —
@@ -1089,7 +1096,7 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
         blockers: [{ code: 'qna_too_many', message: `Q&A 자리가 ${qnaSum}건으로 한 작업의 상한(${MAX_ROWS}건)을 넘습니다 — 상품별 건수를 확인하세요.` }] };
     } else {
       const needDays = qu.units.reduce((m, u) => Math.max(m, unitDays(u)), 0);
-      qnaCal = buildQnaCalendar({ units: qu.units, days: businessDays({ count: needDays, startDate, skipWeekends, holidays }), startSeq: 1 });
+      qnaCal = buildQnaCalendar({ units: qu.units, days: businessDays({ count: needDays, startDate, skipWeekends, holidays, openDate: isOneDayWork(qnaSum, daily) ? startDate : openDate }), startSeq: 1 });
     }
     qnaCal.blockers.unshift(...qu.blockers);
     if (!isV2) qnaCal.blockers.push({ code: 'qna_requires_v2', message: 'Q&A 작업은 새 리뷰오더 형식(상품·옵션 단계형)으로만 만들 수 있습니다.' });
@@ -1177,7 +1184,7 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
      ★ v2 작업표도 같다(2026-11-03) — v2 도입(#1264) 때 v1 에만 걸려 v2 블로그 표에 날짜가 깔렸다. */
   /* ★★ 결정 458 — 상품마다 일건수가 있으면 날짜별 상품 구성을 일건수에 맞춘다(순환 배분일 때만 · 날짜를 까는 리뷰 작업만). */
   const dailyArranged = (!isSlotPlan && !isBlogPlan && productDistributionMode === 'balanced')
-    ? arrangeByOptionDaily({ rowOptions, caps: optionDailyCapsFromWorkOrder(wo, isV2), daily, startDate, skipWeekends, holidays })
+    ? arrangeByOptionDaily({ rowOptions, caps: optionDailyCapsFromWorkOrder(wo, isV2), daily, startDate, skipWeekends, holidays, openDate })
     : null;
   if (dailyArranged) rowOptions = dailyArranged.rowOptions;
   const { days, rowDates } = dailyArranged
@@ -1189,7 +1196,7 @@ function buildWorktablePlan({ workOrder, template, options: o = {} } = {}) {
           rowDates: bookingCal.slots.map(s => ({ date: s.date, label: s.dateLabel })) }
       : (isBlogPlan || isReceiptPlan)   // ★ 영수증리뷰도 날짜를 미리 깔지 않는다(결정 420 — 참여할 때 채워진다)
       ? { days: [], rowDates: [] }
-      : distributeDates({ total, daily, startDate, skipWeekends, holidays });
+      : distributeDates({ total, daily, startDate, skipWeekends, holidays, openDate });
 
   if (!isV2 && !isSlotPlan) {
   /* ★★ 리뷰 종류(포토/텍스트/구매확정/별점) 행 배분 — 사용자 확정(2026-08-19).

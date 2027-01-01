@@ -1378,6 +1378,26 @@ router.post('/receipt/image', async (req, res, next) => {
   }
 });
 
+/* ═══ ★★ 결정 533 — 영수증 [다른 영수증으로 바꾸기](리뷰어) ═══
+   POST /api/submit/receipt/swap  { campaignId, campaignApplicationId, holdToken, holdPhone8, loginPhone8, reason }
+   본인 확인 = 내 영수증 보기와 같은 통로(_receiptCtx: 리뷰어 세션 소유자 = 참여 소유자 + 홀드 열쇠 · 모르면 거절) + 정지 확인(결정 450).
+   이유 = unreadable | used | other_store (자유 입력 없음) · 같은 공고에서 한 사람당 1번 · 리뷰를 낸 뒤·새 영수증이 없으면 거절(아무것도 안 바뀜).
+   실행 = receiptSwap.service 한 곳(직원 작업보드와 같은 실행부) · 응답에 영수증 파일 번호 없음 · 캐시 금지. */
+router.post('/receipt/swap', async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    if (await assertReviewerActive(req, res, { phone8: (req.body || {}).loginPhone8 })) return;   // ★ 결정 450
+    const c = await _receiptCtx(req, res, 'RECEIPT_SWAP');
+    if (!c) return;
+    const sw = require('../services/receiptSwap.service');
+    const out = await sw.swapByReviewer({ applicationId: c.holdCtx.applicationId, ownerReviewerId: c.session.ownerReviewerId, reason: (c.b || {}).reason });
+    if (!out.ok) return res.status(out.status || 409).json({ ok: false, code: 'RECEIPT_SWAP_' + String(out.code || 'busy').toUpperCase(), reason: out.code, error: out.error });
+    return res.json({ ok: true, receiptNo: out.receiptNo, message: out.message });
+  } catch (err) {
+    next(err);
+  }
+});
+
 /* ═══ ★★ 결정 511 — 포토사진 분배: 리뷰어가 받은 사진 보기·저장 ═══
    POST /api/submit/photo-bundle  { sheetId, tabName, rowIndex } → { ok, state:'off'|'assigned'|'waiting'|'expired', count?, daysLeft?, … }
    POST /api/submit/photo-image   { sheetId, tabName, rowIndex, no, thumb? } → 사진 바이트(본인 줄에 배정된 묶음의 N번째만)
@@ -1628,7 +1648,10 @@ router.post('/order', async (req, res, next) => {
     try {
       const cp = require('../services/capturePayment.service');
       if (b.productCapturePayment) {
-        const stg = await cp.loadSettings({ holdCtx, sheetId: orderScope.sheetId, tabName: orderScope.tabName });
+        const loaded = await cp.loadSettings({ holdCtx, sheetId: orderScope.sheetId, tabName: orderScope.tabName });
+        // 결정 554 — 공고 금액은 화면이 보낸 캡처 금액과 재계산 값이 같을 때만 태운다(옛 화면의 금액 차이 알림을 끄지 않는다).
+        const notice = await cp.loadNoticeAmounts({ holdCtx, sheetId: orderScope.sheetId, tabName: orderScope.tabName });
+        const stg = cp.settingsForSubmit(b, loaded, notice);
         // 판독 지문 대조(Codex 리뷰 2026-12-08) — 부품이 **지금 제출하는 캡처의 판독**에서 나온 것인지: 부품에 찍힌 판독 지문(imageHash)이
         //   명의 승인 서명의 지문과 다르면(사진을 바꿨는데 이전 사진의 부품이 남은 경우) 부품을 버린다(= 종전 판정). 어느 한쪽에 지문이 없으면 대조할 수 없어 그대로 둔다(옛 화면 호환).
         let partsStale = false;
@@ -2271,9 +2294,21 @@ router.post('/order', async (req, res, next) => {
        응답을 기다리게 하지 않는다 · 실패해도 접수는 유효(recordPriceReport 는 예외를 던지지 않고 주문당 한 번만 센다). */
     if (captureFlags.some(f => f.code === 'price_over' || f.code === 'price_diff')) {
       const _osid = ledger.orderSubmissionId, _p8 = (holdCtx && holdCtx.phone8) || _idPhone8 || '';
+      // 결정 549 — 그때 결제금액도 남긴다(같은 금액을 낸 사람끼리 세기 위해)
+      const _pf = captureFlags.find(f => f.code === 'price_over' || f.code === 'price_diff');
       setImmediate(() => {
-        require('../services/campaignPriceReport.service').recordPriceReport({ orderSubmissionId: _osid, phone8: _p8 })
+        require('../services/campaignPriceReport.service').recordPriceReport({ orderSubmissionId: _osid, phone8: _p8, flagged: { expected: _pf.expected, paid: _pf.paid } })
           .catch(e => logger.warn(`[submit/order] 결제금액 차이 가격 신고 실패(무시): ${e.message}`));
+      });
+    } else if (!captureFlags.some(f => f.code === 'product_differs' || f.code === 'qty_differs')) {
+      /* 결정 549 — 쿠팡 500원 이상 가격 변동은 🚩·안내 없이 그대로 접수하고 직원 인지용으로만 센다(응답 뒤 · 실패해도 접수 유효).
+         다른 상품·개수를 산 것으로 보이는 주문은 가격 변동의 근거가 아니다. */
+      const _osid = ledger.orderSubmissionId, _p8 = (holdCtx && holdCtx.phone8) || _idPhone8 || '';
+      const _chk = { holdCtx, capturePrice: b.productCapturePrice, typedPrice: price, captureItemPrice };
+      setImmediate(() => {
+        require('../services/capturePriceCheck.service').detectPriceChange(_chk)
+          .then(change => change && require('../services/campaignPriceReport.service').recordPriceReport({ orderSubmissionId: _osid, phone8: _p8, change }))
+          .catch(e => logger.warn(`[submit/order] 가격 변동 신고 실패(무시): ${e.message}`));
       });
     }
     // ★ 2026-10-02 B안 — 리뷰어가 캡처와 **다른 상품**을 골랐으면 막지 않고 접수하되(판독이 틀릴 수 있다)

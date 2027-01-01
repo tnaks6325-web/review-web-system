@@ -1743,6 +1743,19 @@ router.get('/workdesk/receipt-image', authMiddleware, internalMiddleware, async 
   if (!fileId) { res.set('Cache-Control', 'no-store'); return res.status(404).json({ ok: false, error: '이 줄에는 영수증이 없습니다.' }); }
   return rps.sendReceiptImage(res, fileId);
 });
+// ── 영수증리뷰 [다른 영수증으로 바꾸기] · [이 영수증 쓰지 않기] · [다시 쓰기](결정 533) — 내부 직원만(작업보드 우클릭 줄 메뉴) ──
+//   ★ 업체(광고주) 차단(internalMiddleware + _ensureEditScope) · 판정·실행은 receiptSwap.service 한 곳(리뷰어 [바꾸기]와 같은 실행부).
+//   ★ 응답에 영수증 파일 번호를 싣지 않는다 · 새 영수증이 없으면 409(아무것도 안 바뀜).
+router.post('/workdesk/receipt-swap', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const { sheetId, tabName, rowId, action, reason } = req.body || {};
+    if (!sheetId || !tabName || !rowId) return res.status(400).json({ ok: false, error: 'sheetId, tabName, rowId 필수' });
+    const g = await _ensureEditScope(req, sheetId, tabName); if (!g.ok) return res.status(g.code).json({ ok: false, error: g.error });
+    const out = await require('../services/receiptSwap.service').staffAction({ sheetId: String(sheetId), tabName: String(tabName), rowId: String(rowId), action: String(action || ''), reason, actor: _by(req) });
+    const { status, ...body } = out;
+    res.status(out.ok ? 200 : (status || 409)).json(body);
+  } catch (err) { next(err); }
+});
 // 번호 없는 주문행은 목표 인원 밖의 추가 참여자로 남기지 않고, 작업오더 목표 안의 빈 슬롯으로만 이동한다.
 // 대상·빈 슬롯은 서버가 다시 검증하므로 클라이언트가 번호를 지정하거나 이미 채워진 행을 덮을 수 없다.
 router.post('/workdesk/assign-unslotted-order', authMiddleware, internalMiddleware, async (req, res, next) => {
@@ -2127,6 +2140,20 @@ router.post('/campaigns/:id/confirm', authMiddleware, internalMiddleware, campai
   _campHandlers.confirm(req, res, next));
 router.put('/campaigns/:id/status', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.status(req, res, next));
+// ★ 결정 551 — 게시 전 쿠팡 가격 확인(하루 한 번). 게시 상태와 같은 게이트 · 상태 라우트는 막지 않는다(화면이 이어 부른다).
+router.get('/campaigns/:id/price-check', authMiddleware, internalMiddleware, campaignEditorMiddleware, async (req, res, next) => {
+  try {
+    const out = await require('../services/campaignPublishPriceCheck.service').getPriceCheck({ campaignId: req.params.id });
+    res.status(out.status).json(out.body);
+  } catch (err) { next(err); }
+});
+router.post('/campaigns/:id/price-check', authMiddleware, internalMiddleware, campaignEditorMiddleware, async (req, res, next) => {
+  try {
+    const out = await require('../services/campaignPublishPriceCheck.service')
+      .answerPriceCheck({ campaignId: req.params.id, body: req.body, by: _by(req) });
+    res.status(out.status).json(out.body);
+  } catch (err) { next(err); }
+});
 router.get('/campaigns/:id/preview', authMiddleware, internalMiddleware, (req, res, next) =>
   _campHandlers.preview(req, res, next));
 router.post('/campaigns/:id/dismiss', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
@@ -4885,6 +4912,43 @@ router.post('/payment/result-archive/import', authMiddleware, adminOrMasterMiddl
     next(err);
   }
 });
+
+// ── 중복입금 회수 요청(결정 550) — 관리자·마스터만. 입금·지급 표는 읽기만 하고 payment_refund_requests 만 쓴다. ──
+const paymentRefundSvc = require('../services/paymentRefund.service');
+function _refundErr(err, res, next) {
+  if (err && err.code === '42P01') {
+    return res.status(503).json({ ok: false, code: 'not_ready', error: '중복입금 회수 저장소가 아직 준비되지 않았습니다(마이그레이션 263 적용 후 다시 시도하세요).' });
+  }
+  if (err instanceof paymentRefundSvc.RefundError) {
+    return res.status(err.status).json({ ok: false, code: err.code, error: err.message, ...(err.requestId ? { requestId: err.requestId } : {}),
+      ...(err.confirmReason ? { confirmReason: err.confirmReason, confirmText: err.confirmText } : {}) });
+  }
+  return _resultErr(err, res, next);
+}
+const _refund = run => async (req, res, next) => {
+  try { res.set('Cache-Control', 'no-store').json({ ok: true, ...(await run(req)) }); }
+  catch (err) { _refundErr(err, res, next); }
+};
+// 권한 두 개는 줄마다 글자 그대로 적는다 — paymentBatch 가드가 `/payment*` 선언을 그렇게 읽는다.
+// 고정 경로(lookup)를 :id 보다 먼저 둔다.
+router.get('/payment/refund/lookup', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.lookupTransfers({
+  participantId: req.query.participantId, sheetId: req.query.sheetId, tabName: req.query.tabName, rowIndex: req.query.rowIndex, name: req.query.name })));
+router.get('/payment/refund', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.list({ status: req.query.status, limit: req.query.limit })));
+router.post('/payment/refund', authMiddleware, adminOrMasterMiddleware, _refund(req => {
+  const b = req.body || {};
+  return paymentRefundSvc.createRequest({ participantId: b.participantId, firstKey: b.firstKey, secondKey: b.secondKey,
+    manual: b.manual, recipientConfirmed: b.recipientConfirmed, by: _by(req) });
+}));
+router.get('/payment/refund/:id', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.getRequest(req.params.id)));
+router.post('/payment/refund/:id/sent', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.markSent({ id: req.params.id, by: _by(req) })));
+router.post('/payment/refund/:id/returned', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.markReturned({ id: req.params.id, bankKey: (req.body || {}).bankKey, by: _by(req) })));
+router.post('/payment/refund/:id/cancel', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.cancel({ id: req.params.id, reason: (req.body || {}).reason, by: _by(req) })));
+router.post('/payment/refund/:id/reopen', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.reopen({ id: req.params.id, by: _by(req) })));
+router.get('/payment/refund-account', authMiddleware, adminOrMasterMiddleware, _refund(() => paymentRefundSvc.getCompanyAccountInfo()));
+router.post('/payment/refund-account', authMiddleware, adminOrMasterMiddleware, _refund(req => {
+  const b = req.body || {};
+  return paymentRefundSvc.saveCompanyAccount({ bank: b.bank, account: b.account, holder: b.holder, confirm: b.confirm, by: _by(req) });
+}));
 
 // ── 통장 자동 대조(결정 293 · 하나은행 결정 303) — 케이뱅크·하나은행 거래내역으로 회차를 확정한다. 기록은 결과 파일 반영과 같은 경로. ──
 const paymentBankSvc = require('../services/paymentBank.service');
