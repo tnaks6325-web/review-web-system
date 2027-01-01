@@ -72,7 +72,7 @@ function harness() {
   nodes.memoTxt = { value: '' };
   vm.createContext(g);
   const names = ['addFiles', '_mrAddFiles', '_csAddFiles', '_mrOnDrop', '_csOnDrop', 'compressImage', 'fileToBase64', 'fileToBase64Raw',
-    ...photoHelpers(SA), ...rvHelpers(SA), 'submitReview', '_submitReviewSlots'];
+    ...photoHelpers(SA), ...rvHelpers(SA), '_optionFolderName', 'submitReview', '_submitReviewSlots'];
   vm.runInContext(captureConsts(SA) + '\n' + names.map((n) => fn(SA, n)).join('\n'), g);
   return { g, calls, nodes };
 }

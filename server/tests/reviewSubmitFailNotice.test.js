@@ -119,7 +119,7 @@ function harness({ upload, post, rows, slots, filesBySlot, oldApi } = {}) {
   vm.createContext(g);
   const code = [preDecls(SA), oldApi ? '' : fn(API, 'apiFriendlyErrorMessage'),
     ...['_preGet', '_preReset', '_preHasBlock', '_preBlockedMessage', '_preIsChecking', '_preAwaitChecks', '_ofFriendlyErr',
-      ...photoHelpers(SA), ...rvHelpers(SA), 'removeFile', 'submitReview', '_submitReviewSlots'].map((n) => fn(SA, n))].join('\n');
+      ...photoHelpers(SA), ...rvHelpers(SA), 'removeFile', '_optionFolderName', 'submitReview', '_submitReviewSlots'].map((n) => fn(SA, n))].join('\n');
   vm.runInContext(code + '\nthis.__has = (n) => typeof globalThis[n] === "function";', g);
   const notice = () => dom.byId.rvSubmitFailNotice || null;
   const seen = () => [...calls.toast, notice() ? notice().text : ''].join(' | ');
