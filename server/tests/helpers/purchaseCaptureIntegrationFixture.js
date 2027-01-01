@@ -5,15 +5,17 @@ const OWNER='11111111-1111-4111-8111-111111111111';
 const SINGLE='33333333-3333-4333-8333-333333333333';
 const BUNDLE='44444444-4444-4444-8444-444444444444';
 const IMAGE=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jU1sAAAAASUVORK5CYII=','base64');
+// 운영 드라이버(node-pg)는 int8 을 글자로 준다. PGlite 기본값은 숫자라, 그대로 두면 번호 비교가 어긋나는 것을 시험이 못 본다.
+const NODE_PG_PARSERS={20:v=>v};
 async function fixture({engine,database}={}){
- const pg=engine||new PGlite();
+ const pg=engine||new PGlite({parsers:NODE_PG_PARSERS});
  if(!engine)await pg.exec("CREATE FUNCTION pg_advisory_xact_lock(integer) RETURNS void LANGUAGE SQL AS 'SELECT'; CREATE FUNCTION pg_advisory_xact_lock(integer,integer) RETURNS void LANGUAGE SQL AS 'SELECT';");
  await pg.exec(`
  CREATE TABLE reviewers(id uuid PRIMARY KEY,name text,phone text,phone8 text,sub_accounts jsonb,admin_memo text);
  CREATE TABLE reviewer_identities(id uuid PRIMARY KEY,owner_reviewer_id uuid,member_no int,current_phone8 text,status text);
  CREATE TABLE reviewer_identity_cards(id uuid PRIMARY KEY,owner_reviewer_id uuid,phone8 text,status text,kind text);
  CREATE TABLE order_submissions(id uuid PRIMARY KEY,owner_reviewer_id uuid,participant_identity_id uuid,participant_card_id uuid,
- participant_identity_key_hash text,campaign_application_id int,sheet_id text,tab_name text,gid text,tab_gid text,
+ participant_identity_key_hash text,campaign_application_id bigint,sheet_id text,tab_name text,gid text,tab_gid text,
  recipient text,orderer text,phone text,deleted_at timestamptz,mirror_status text,
  capture_file_id text,capture_file_id_2 text,capture_uploaded_at timestamptz,capture2_uploaded_at timestamptz,
  delivery_memo text,submitted_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
@@ -52,4 +54,4 @@ async function fixture({engine,database}={}){
  checks=require('../../src/services/purchaseCaptureCheck.service').createService({db,core});
  return {pg,db,files,core,checks,fakeUpload:drive.upload,getUploaded:()=>uploaded};
 }
-module.exports={fixture,OWNER,SINGLE,BUNDLE,IMAGE};
+module.exports={fixture,OWNER,SINGLE,BUNDLE,IMAGE,NODE_PG_PARSERS};

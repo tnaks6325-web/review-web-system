@@ -81,7 +81,8 @@ async function listReader(client,orderIds,caller){
   participantIdentity:caller.participantIdentity,
   identityOwner:id=>identities.get(id),
   cardBinding:id=>cards.get(id),
-  applications:ids=>applications.filter(a=>ids.includes(a.id)),
+  // 주문의 campaign_application_id 는 bigint(글자 "18"), campaign_applications.id 는 integer(숫자 18) — 글자로 맞춘다.
+  applications:ids=>{const wanted=ids.map(String);return applications.filter(a=>wanted.includes(String(a.id)));},
   campaign:id=>campaigns.get(id),
   purchaseChannels:channels,
   tabConfigs:wanted=>configs.filter(c=>wanted.some(([sheet,tab])=>c.sheet_id===sheet&&c.tab_name===tab)),

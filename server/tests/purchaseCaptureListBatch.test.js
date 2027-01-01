@@ -3,7 +3,7 @@
 // 기준 = 종전 방식(주문마다 getForReviewer — 잠금 경로는 그대로다). 결과·순서·오류가 같아야 한다.
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {fixture,OWNER,SINGLE,BUNDLE}=require('./helpers/purchaseCaptureIntegrationFixture');
+const {fixture,OWNER,SINGLE,BUNDLE,NODE_PG_PARSERS}=require('./helpers/purchaseCaptureIntegrationFixture');
 const {createService}=require('../src/services/purchaseCaptureSelfService.service');
 
 const self={ownerReviewerId:OWNER,loginKind:'self',loginPhone8:'12345678',loginName:'시험 리뷰어'};
@@ -122,7 +122,13 @@ function traced(h,{afterIdQuery}={}){
  return {log,core:createService({db,drive:{}}),counts:()=>({connected,released})};
 }
 
+// 시험 DB 가 번호를 운영 드라이버처럼 주는지 — 이게 아니면 아래 비교들이 운영과 다른 것을 잰다
+async function assertNodePgTypes(query){
+ assert.deepEqual((await query('SELECT 1::int8 AS big,1::numeric AS dec,1::int4 AS num')).rows[0],{big:'1',dec:'1',num:1});
+}
+
 async function equalityScenario(h){
+ await assertNodePgTypes((sql,params)=>h.pg.query(sql,params));
  await manyOrders(h);
  // 색인이 우연히 순서를 맞춰 주면 빠진 ORDER BY 가 안 드러난다
  await h.pg.query('SET enable_indexscan=off');await h.pg.query('SET enable_bitmapscan=off');
@@ -212,6 +218,18 @@ test('잘못된 주문 하나 = 종전과 같은 코드·상태로 목록 전체
  }
 });
 
+// 리뷰어가 낸 묶음 주문은 참여 확정(confirmHoldInTx)에서 campaign_application_id(bigint → 글자)도 채워진다.
+// inspectInTx 는 "1" 과 1 을 둘로 세어 거절한다 — 종전부터의 동작이라 결정 567 은 바꾸지 않았다. 여기서는 두 경로가 같은지만 지킨다.
+// 이 동작을 고칠 때는 아래 code 기대값을 함께 바꾼다.
+test('묶음 주문에 두 참여 번호가 함께 있으면 두 경로가 똑같이 답한다(알려진 종전 동작)',async()=>{
+ const h=await fixture();
+ try{
+  await h.pg.query('UPDATE order_submissions SET campaign_application_id=1 WHERE id=$1',[BUNDLE]);
+  const want=await expected(h,self);assert.equal(want.code,'CAPTURE_AFFINITY_CHANGED',JSON.stringify(want));
+  assert.deepEqual(await listed(h,self),want);
+ }finally{await h.pg.close();}
+});
+
 test('타계정: 이전 주문의 명의 불명은 실패 · 남의 주문이라도 참여 연결이 끊겼으면 종전처럼 실패',async()=>{
  for(const [name,status,breakIt]of [
   ['명의 불명',409,h=>h.pg.query("UPDATE order_submissions SET participant_identity_key_hash='h' WHERE id=$1",[SINGLE])],
@@ -269,7 +287,7 @@ test('알고 둔 차이: 끊긴 역방향 참여 연결은 한 주문 보기만 
 // 위 시험의 표는 손으로 만든 것이다 — 새 조회의 열 형·이름은 저장소 마이그레이션으로 만든 표에서 확인한다.
 test('실제 마이그레이션 표: 목록 = 주문마다 읽은 것 · 색인 조회 다섯 가지가 실행된다',{timeout:90000},async()=>{
  const fs=require('node:fs'),path=require('node:path'),{PGlite}=require('@electric-sql/pglite');
- const pg=new PGlite(),dir=path.join(__dirname,'../migrations');
+ const pg=new PGlite({parsers:NODE_PG_PARSERS}),dir=path.join(__dirname,'../migrations');
  const strip=s=>s.replace(/CREATE EXTENSION[^;]*;/gi,'').replace(/CREATE INDEX[^;]*gin_trgm_ops[^;]*;/gi,'');
  try{
   for(const f of fs.readdirSync(dir).filter(n=>n.endsWith('.sql')).sort()){
@@ -277,6 +295,21 @@ test('실제 마이그레이션 표: 목록 = 주문마다 읽은 것 · 색인 
    try{await pg.exec(sql);}catch(_){try{await pg.exec(strip(sql));}catch(_e){/* 확장 없는 환경 */}}
   }
   const query=(s,p)=>pg.query(s,p),db={query,connect:async()=>({query,release(){}})};
+  await assertNodePgTypes(query);
+  // 목록이 읽어 온 행을 서로 잇는 열의 형. 여기가 바뀌면 purchaseCaptureListReader 의 그 비교를 다시 본다.
+  const KEYS={
+   order_submissions:{id:'uuid',campaign_application_id:'bigint',purchase_bundle_application_id:'integer',participant_identity_id:'uuid',participant_card_id:'uuid',owner_reviewer_id:'uuid',sheet_id:'text',tab_name:'text'},
+   campaign_applications:{id:'integer',campaign_id:'text'},
+   recruit_campaigns:{id:'text',linked_sheet_id:'text',linked_tab_name:'text'},
+   tab_configs:{sheet_id:'text',tab_name:'text'},
+   reviewer_identities:{id:'uuid'},reviewer_identity_cards:{id:'uuid'},
+   order_purchase_channels:{order_submission_id:'uuid'},purchase_capture_supplements:{order_submission_id:'uuid'},
+   purchase_submission_sessions:{order_submission_id:'uuid'},purchase_capture_artifacts:{order_submission_id:'uuid'},
+   purchase_capture_check_requests:{order_submission_id:'uuid'},
+  };
+  const columns=(await pg.query('SELECT table_name,column_name,data_type FROM information_schema.columns WHERE table_name=ANY($1::text[])',[Object.keys(KEYS)])).rows;
+  const actual=Object.fromEntries(Object.entries(KEYS).map(([table,cols])=>[table,Object.fromEntries(Object.keys(cols).map(col=>[col,columns.find(c=>c.table_name===table&&c.column_name===col)?.data_type]))]));
+  assert.deepEqual(actual,KEYS);
   await pg.query("INSERT INTO reviewers(id,name,phone)VALUES($1,'시험','01012345678')",[OWNER]);
   await pg.query("INSERT INTO recruit_campaigns(id,title,linked_sheet_id,linked_tab_name)VALUES('c','공고','s','탭')");
   for(const id of [SINGLE,BUNDLE])await pg.query("INSERT INTO order_submissions(id,owner_reviewer_id,sheet_id,tab_name,mirror_status,capture_file_id)VALUES($1,$2,'s','탭','written','f')",[id,OWNER]);
