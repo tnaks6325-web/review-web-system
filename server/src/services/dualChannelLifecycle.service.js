@@ -5,6 +5,11 @@ function changed() { const e = new Error('작업 연결이 바뀌었습니다. �
 function provenance(rows) {
   return rows.map(c => [String(c.id), campaignHasDualChannels(c), c.source_work_order_id || '', c.linked_sheet_id || '', c.linked_tab_name || '', c.linked_tab_gid || '']).sort((a,b) => a[0].localeCompare(b[0]));
 }
+// 열 자체의 형(uuid·int)으로 비교해 색인을 탄다(결정 567). 종전 `id::text = $1` 은 표준 표기와 글자까지
+// 같을 때만 맞았으므로, 그 표기가 아니면 null(어떤 행도 안 맞음)을 보낸다 — 형 변환 오류도 새로 맞는 값도 없다.
+const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const uuidKey = v => UUID_TEXT.test(v) ? v : null;
+const intKey = v => /^(0|-?[1-9][0-9]{0,9})$/.test(v) && Number(v) >= -2147483648 && Number(v) <= 2147483647 ? v : null;
 async function discoverDualScope(db, targets) {
   if (!Array.isArray(targets)) throw new TypeError('dual scope targets must be an array');
   const rows = new Map(), membership = [];
@@ -20,7 +25,7 @@ async function discoverDualScope(db, targets) {
     for (const row of found) rows.set(String(row.campaign.id), row.campaign);
   };
   const loadApplication = async id => {
-    const { rows: found } = await db.query('SELECT to_jsonb(a) AS application FROM campaign_applications a WHERE a.id::text = $1', [String(id)]);
+    const { rows: found } = await db.query('SELECT to_jsonb(a) AS application FROM campaign_applications a WHERE a.id = $1::int', [intKey(String(id))]);
     if (found.length !== 1) throw changed();
     const a = found[0].application;
     membership.push(['app', String(a.id), a.campaign_id, a.order_submission_id || '']);
@@ -28,7 +33,7 @@ async function discoverDualScope(db, targets) {
     return loadCampaign(a.campaign_id);
   };
   const loadOrder = async id => {
-    const { rows: found } = await db.query('SELECT to_jsonb(o) AS submission FROM order_submissions o WHERE o.id::text = $1', [String(id)]);
+    const { rows: found } = await db.query('SELECT to_jsonb(o) AS submission FROM order_submissions o WHERE o.id = $1::uuid', [uuidKey(String(id))]);
     if (found.length !== 1) throw changed();
     const o = found[0].submission;
     membership.push(['order', String(o.id), o.campaign_application_id || '', o.purchase_bundle_application_id || '', o.sheet_id || '', o.tab_name || '', o.gid || '']);
@@ -36,7 +41,7 @@ async function discoverDualScope(db, targets) {
     const sources = [];
     for (const appId of ids) sources.push(await loadApplication(appId));
     // Reverse application links cover the existing hold-finalization boundary.
-    const { rows: apps } = await db.query('SELECT id FROM campaign_applications WHERE order_submission_id::text = $1 ORDER BY id', [String(id)]);
+    const { rows: apps } = await db.query('SELECT id FROM campaign_applications WHERE order_submission_id = $1::uuid ORDER BY id', [uuidKey(String(id))]);
     for (const app of apps) if (!ids.map(String).includes(String(app.id))) sources.push(await loadApplication(app.id));
     // A bundle cannot become ordinary merely because all original links broke.
     if ([o.purchase_bundle_version, o.purchase_bundle_hash, o.purchase_bundle_application_id].some(v => v != null)
@@ -60,9 +65,9 @@ async function discoverDualScope(db, targets) {
     else if (target.orderSubmissionId) await loadOrder(target.orderSubmissionId);
     else if (target.sheetId) await loadSheet(target);
     else if (target.batchId) {
-      const { rows: batches } = await db.query('SELECT id FROM payment_batches WHERE id::text = $1', [target.batchId]);
+      const { rows: batches } = await db.query('SELECT id FROM payment_batches WHERE id = $1::uuid', [uuidKey(target.batchId)]);
       if (batches.length !== 1) throw changed();
-      const { rows: items } = await db.query('SELECT to_jsonb(i) AS item FROM payment_batch_items i WHERE i.batch_id::text = $1 ORDER BY i.id', [target.batchId]);
+      const { rows: items } = await db.query('SELECT to_jsonb(i) AS item FROM payment_batch_items i WHERE i.batch_id = $1::uuid ORDER BY i.id', [uuidKey(target.batchId)]);
       membership.push(['batch', target.batchId, items.map(({item:i}) => [String(i.id), i.order_submission_id || '', i.sheet_id, i.tab_name])]);
       for (const { item } of items) {
         if (item.order_submission_id) await loadOrder(item.order_submission_id);

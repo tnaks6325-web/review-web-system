@@ -24,23 +24,25 @@ test('dual campaign locks are sorted before business writes, normal is noop, cha
     const scope = await svc.discoverDualScope(db, [{ campaignId: 'z' }]);
     await pg.query(`UPDATE recruit_campaigns SET source_work_order_id='foreign' WHERE id='z'`);
     await assert.rejects(svc.assertDualProvenanceUnchanged(db, scope), { code: 'dual_scope_changed_retry' });
-    await pg.exec(`CREATE TABLE campaign_applications(id INTEGER PRIMARY KEY, campaign_id TEXT, order_submission_id TEXT);
-      CREATE TABLE order_submissions(id TEXT PRIMARY KEY, campaign_application_id INTEGER, purchase_bundle_application_id INTEGER, sheet_id TEXT, tab_name TEXT, gid TEXT);
-      CREATE TABLE payment_batch_items(id TEXT PRIMARY KEY, batch_id TEXT, order_submission_id TEXT, sheet_id TEXT, tab_name TEXT);
-      CREATE TABLE payment_batches(id TEXT PRIMARY KEY);
-      INSERT INTO payment_batches VALUES ('batch');
-      INSERT INTO campaign_applications VALUES (1,'z','order');
-      INSERT INTO order_submissions VALUES ('order',NULL,1,'sheet','tab','gid');
-      INSERT INTO payment_batch_items VALUES ('item','batch','order','sheet','tab');
+    // 주문·회차 번호는 운영처럼 uuid 다(결정 567 — 조회가 열의 형으로 비교한다).
+    const ORDER = '00000000-0000-4000-8000-0000000000a1', BATCH = '00000000-0000-4000-8000-0000000000b1';
+    await pg.exec(`CREATE TABLE campaign_applications(id INTEGER PRIMARY KEY, campaign_id TEXT, order_submission_id UUID);
+      CREATE TABLE order_submissions(id UUID PRIMARY KEY, campaign_application_id INTEGER, purchase_bundle_application_id INTEGER, sheet_id TEXT, tab_name TEXT, gid TEXT);
+      CREATE TABLE payment_batch_items(id TEXT PRIMARY KEY, batch_id UUID, order_submission_id UUID, sheet_id TEXT, tab_name TEXT);
+      CREATE TABLE payment_batches(id UUID PRIMARY KEY);
+      INSERT INTO payment_batches VALUES ('${BATCH}');
+      INSERT INTO campaign_applications VALUES (1,'z','${ORDER}');
+      INSERT INTO order_submissions VALUES ('${ORDER}',NULL,1,'sheet','tab','gid');
+      INSERT INTO payment_batch_items VALUES ('item','${BATCH}','${ORDER}','sheet','tab');
       UPDATE recruit_campaigns SET linked_sheet_id='sheet',linked_tab_name='tab',linked_tab_gid='gid' WHERE id='z';`);
-    for (const target of [{ applicationId: 1 }, { orderSubmissionId: 'order' }, { sheetId: 'sheet', tabName: 'tab', tabGid: 'gid' }, { batchId: 'batch' }]) {
+    for (const target of [{ applicationId: 1 }, { orderSubmissionId: ORDER }, { sheetId: 'sheet', tabName: 'tab', tabGid: 'gid' }, { batchId: BATCH }]) {
       const scope = await svc.discoverDualScope(db, [target]);
       assert.deepEqual(scope.campaignIds, ['z'], JSON.stringify(target));
       await svc.assertDualProvenanceUnchanged(db, scope);
     }
-    const fromOrder = await svc.discoverDualScope(db, [{ orderSubmissionId: 'order' }]);
-    await pg.query(`UPDATE order_submissions SET purchase_bundle_application_id=NULL WHERE id='order'`);
+    const fromOrder = await svc.discoverDualScope(db, [{ orderSubmissionId: ORDER }]);
+    await pg.query(`UPDATE order_submissions SET purchase_bundle_application_id=NULL WHERE id='${ORDER}'`);
     await assert.rejects(svc.assertDualProvenanceUnchanged(db, fromOrder), { code: 'dual_scope_changed_retry' });
-    await assert.rejects(svc.discoverDualScope(db, [{ orderSubmissionId: 'missing' }]));
+    await assert.rejects(svc.discoverDualScope(db, [{ orderSubmissionId: '00000000-0000-4000-8000-0000000000ff' }]));
   } finally { await pg.close(); }
 });
