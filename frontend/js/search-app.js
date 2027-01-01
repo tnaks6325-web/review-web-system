@@ -3321,6 +3321,11 @@ function extractProductOption(row) {
   return { product, options };
 }
 
+/** 옵션 서브폴더 이름 — 올리기 두 길과 1차 필터(폴더 미리 찾기 · 결정 566)의 단일 출처. */
+function _optionFolderName(row) {
+  return extractProductOption(row || {}).options.map(o => o.value).filter(Boolean).join(" ").trim();
+}
+
 function renderResults(results) {
   const section = document.getElementById("resultsSection");
   const list    = document.getElementById("resultsList");
@@ -4187,6 +4192,9 @@ function _preCtx(idx) {
      ★ 세션 조회가 실패해도 판정은 계속한다(fail-open) — 이름·연락처는 중복 대조용 보조값이다. */
   let au = {};
   try { au = _loadAuthSession() || {}; } catch (_) { au = {}; }
+  // 결정 566 — 서버가 올릴 폴더를 미리 찾아 두는 데 쓴다. 못 구해도 판정은 계속한다.
+  let optionFolderName = '';
+  try { optionFolderName = _optionFolderName(it.row); } catch (_) { optionFolderName = ''; }
   // ★ 줄 번호·이름·연락처를 함께 보낸다 — 서버가 "이 리뷰어가 **다른 건에** 이미 낸 사진인지"를
   //   첨부 즉시 대조하기 위한 최소 정보다(같은 건 재첨부는 중복으로 치지 않으므로 줄 번호가 필요).
   return {
@@ -4194,6 +4202,7 @@ function _preCtx(idx) {
     rowIndex: (it.rowIndex != null ? it.rowIndex : null),
     reviewerName: it.name || au.name || '',
     phone8: au.phone8 || '',
+    optionFolderName,
   };
 }
 
@@ -4393,6 +4402,7 @@ async function _preCheckOne(fileObj, ctx) {
       base64: fileObj.b64, mimeType: fileObj.type || 'image/jpeg',
       sheetId: ctx.sheetId, tabName: ctx.tabName, slotKey: ctx.slotKey || 'review',
       rowIndex: ctx.rowIndex, reviewerName: ctx.reviewerName, phone8: ctx.phone8,
+      optionFolderName: ctx.optionFolderName,
     }, _PRE_TIMEOUT_MS);
     if (error || !response || !response.ok) return null;   // 끊김·시간 초과·429·5xx = 무판정 통과
     return (data && data.ok) ? data : null;
@@ -5320,8 +5330,7 @@ async function _submitReviewSlots(item) {
   btn.disabled = true;
 
   const reviewerName = item.recipientName || item.displayName || "이름없음";
-  const { options: rowOpts } = extractProductOption(item.row || {});
-  const optionFolderName = rowOpts.map(o => o.value).filter(Boolean).join(" ").trim();
+  const optionFolderName = _optionFolderName(item.row);
   const memo = document.getElementById("csMemo")?.value.trim() || "";
 
   const uploadErrors = [];
@@ -5694,8 +5703,7 @@ async function submitReview() {
 
           showLoading(isMulti ? `(${idx+1}/${items.length}) 업로드 중...` : "업로드 중... (잠시 기다려주세요)");
 
-          const { options: rowOpts } = extractProductOption(item.row || {});
-          const optionFolderName = rowOpts.map(o => o.value).filter(Boolean).join(" ").trim();
+          const optionFolderName = _optionFolderName(item.row);
 
           // ── Step 1: 이미지를 구글 드라이브에 업로드 ──
           // ★ 모바일 네트워크에서 Base64 이미지 업로드는 시간이 오래 걸림 → 타임아웃 180초

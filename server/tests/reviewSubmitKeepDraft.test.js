@@ -160,7 +160,7 @@ function world({ ss, sess = { name: '김예시', phone8: '00000000', reviewerTok
   vm.createContext(sb);
   if (helper) vm.runInContext(HELPER, sb, { filename: 'reviewer-sheet-back.js' });
   const names = ['_consumeDirectSubmitItems', '_restoreReviewerSession', 'backToSearch', 'goToReviewerMain', '_showDuplicateBlockModal',
-    'renderPreviews', 'removeFile', 'submitReview', ...rvHelpers];
+    'renderPreviews', 'removeFile', '_optionFolderName', 'submitReview', ...rvHelpers];
   vm.runInContext('var _authState = null, _preSubmitGen = 0;\n' + gateSrc() + '\n' + [...new Set(names)].map(fn).filter(Boolean).join('\n')
     + '\nthis.__has = (n) => typeof globalThis[n] === "function";', sb, { filename: 'search-app.js#keep' });
   const run = (code) => vm.runInContext(code, sb);

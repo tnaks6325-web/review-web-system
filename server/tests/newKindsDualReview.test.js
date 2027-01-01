@@ -55,7 +55,8 @@ async function runReviewSlots(source, { item, slots, filesBySlot, trigger = null
     _isBlogItem: () => false, _isPostUrl: () => false, _BLOG_POST_URL_HINT: '', _preHasBlock: () => false, _preBlockedMessage: () => '', _preAwaitChecks: async () => true,
     _csShowVerdict() {}, _showDuplicateBlockModal() {}, _csClearRouteNotice() {}, _csShowRouteNotice() {}, _csClearVerdict() {}, document: { getElementById: el } };
   if (friendly) g.apiFriendlyErrorMessage = friendly;
-  const names = ['_submitReviewSlots', ...dualReviewHelperNames(source), ...reviewPhotoHelperNames(source), ...rvHelperNames(source)];
+  const names = ['_submitReviewSlots', ...dualReviewHelperNames(source), ...reviewPhotoHelperNames(source), ...rvHelperNames(source),
+    ...(/^function _optionFolderName\(/m.test(source) ? ['_optionFolderName'] : [])];   // 결정 566 — 있는 것만
   vm.runInNewContext(topLevelFunctions(source, [...new Set(names)]) + '\nthis.__run=_submitReviewSlots;', g);
   if (typeof g._rvFailNoticeShow === 'function') g._rvFailNoticeShow = (btn, title, lines, tail) => { calls.notice.push([title, ...(lines || []), tail || ''].join(' ')); return null; };
   await g.__run(item);
