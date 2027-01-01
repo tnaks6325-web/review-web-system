@@ -10,6 +10,24 @@ function provenance(rows) {
 const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const uuidKey = v => UUID_TEXT.test(v) ? v : null;
 const intKey = v => /^(0|-?[1-9][0-9]{0,9})$/.test(v) && Number(v) >= -2147483648 && Number(v) <= 2147483647 ? v : null;
+// 묶음 주문은 참여 연결이 끊겼다고 일반 주문이 될 수 없다.
+function bundleSourcesBroken(order, sources) {
+  return [order.purchase_bundle_version, order.purchase_bundle_hash, order.purchase_bundle_application_id].some(v => v != null)
+    && (!sources.length || sources.some(c => !campaignHasDualChannels(c))
+      || new Set(sources.map(c => String(c.id))).size !== 1);
+}
+const orderApplicationIds = order => [...new Set([order.campaign_application_id, order.purchase_bundle_application_id].filter(v => v != null))];
+// 잠금 없이 한 번에 읽는 목록용(결정 567): loadOrder 가 "주문이 가리키는" 참여·공고에서 거절하는 것과 같은 조건.
+// 역방향 참여 연결(campaign_applications.order_submission_id)은 보지 않는다.
+function assertOrderLinks(order, applications, campaigns) {
+  const sources = orderApplicationIds(order).map(id => {
+    const application = applications.find(a => String(a.id) === String(id));
+    const campaign = application?.campaign_id && campaigns.get(String(application.campaign_id));
+    if (!campaign) throw changed();
+    return campaign;
+  });
+  if (bundleSourcesBroken(order, sources)) throw changed();
+}
 async function discoverDualScope(db, targets) {
   if (!Array.isArray(targets)) throw new TypeError('dual scope targets must be an array');
   const rows = new Map(), membership = [];
@@ -37,16 +55,14 @@ async function discoverDualScope(db, targets) {
     if (found.length !== 1) throw changed();
     const o = found[0].submission;
     membership.push(['order', String(o.id), o.campaign_application_id || '', o.purchase_bundle_application_id || '', o.sheet_id || '', o.tab_name || '', o.gid || '']);
-    const ids = [...new Set([o.campaign_application_id, o.purchase_bundle_application_id].filter(v => v != null))];
+    const ids = orderApplicationIds(o);
     const sources = [];
     for (const appId of ids) sources.push(await loadApplication(appId));
     // Reverse application links cover the existing hold-finalization boundary.
     const { rows: apps } = await db.query('SELECT id FROM campaign_applications WHERE order_submission_id = $1::uuid ORDER BY id', [uuidKey(String(id))]);
     for (const app of apps) if (!ids.map(String).includes(String(app.id))) sources.push(await loadApplication(app.id));
     // A bundle cannot become ordinary merely because all original links broke.
-    if ([o.purchase_bundle_version, o.purchase_bundle_hash, o.purchase_bundle_application_id].some(v => v != null)
-        && (!sources.length || sources.some(c => !campaignHasDualChannels(c))
-          || new Set(sources.map(c => String(c.id))).size !== 1)) throw changed();
+    if (bundleSourcesBroken(o, sources)) throw changed();
     if (o.sheet_id && o.tab_name) await loadSheet({ sheetId: o.sheet_id, tabName: o.tab_name, tabGid: o.gid || '' });
   };
   const normalizedTargets = targets.map(target => {
@@ -105,4 +121,4 @@ async function withDualLifecycleInTx({ db, targets, run }) {
   } catch (e) { await client.query('ROLLBACK'); throw e; }
   finally { client.release(); }
 }
-module.exports = { discoverDualScope, lockDualScopeInTx, assertDualProvenanceUnchanged, withDualLifecycleInTx };
+module.exports = { discoverDualScope, lockDualScopeInTx, assertDualProvenanceUnchanged, withDualLifecycleInTx, assertOrderLinks };
