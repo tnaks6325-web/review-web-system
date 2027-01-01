@@ -1306,9 +1306,9 @@ function _intranetHeaders() {
   const k = (process.env.INTRANET_API_KEY || '').trim();
   return k ? { 'X-Api-Key': k } : {};
 }
-async function _intranetGet(path) {
+async function _intranetGet(path, timeoutMs = 5000) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 5000);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const resp = await fetch(`${_intranetBase()}${path}`, { signal: ctrl.signal, headers: _intranetHeaders() });
     if (!resp.ok) throw new Error(`intranet HTTP ${resp.status}`);
@@ -1892,10 +1892,14 @@ async function _invoicesForSales(salesId) {
   if (c && now - c.at < 20 * 1000) return { rows: c.rows, lookupFailed: false };
   try {
     const j = await _intranetGet(`/api/tables/tax_invoices?where=sales_id=${encodeURIComponent(salesId)}&limit=${_QUOTE_FETCH_LIMIT}`);
-    const rows = (j.data || []).filter(t => t && String(t.sales_id || salesId) === String(salesId));
+    const rows = _invoicesOfSales(j.data, salesId);
     _invoiceCache.set(salesId, { at: now, rows });
     return { rows, lookupFailed: false };
   } catch (_) { return { rows: c ? c.rows : null, lookupFailed: true }; }
+}
+// 이 계약의 계산서만 — 하나씩 묻기·묶음 조회가 같은 거름을 쓴다.
+function _invoicesOfSales(data, salesId) {
+  return (data || []).filter(t => t && String(t.sales_id || salesId) === String(salesId));
 }
 function _normIssueDate(v) {
   const d = String(v || '').replace(/[^0-9]/g, '').slice(0, 8);
@@ -1995,6 +1999,75 @@ async function _settlementSources(salesId) {
   const invRes = salesId && sales ? await _invoicesForSales(salesId) : { rows: null };
   return { sales, quoteResult, invRows: invRes.rows };
 }
+// ── 계약 여러 건의 재료를 한 번에(결정 564) — 홈 작업목록 전용. 계약마다 3번씩 묻던 것을 80건당 1번으로. ──
+//   ★ 돌려주는 모양과 만드는 함수는 _settlementSources 와 같다(_mapSales · _summarizeQuotes(_liveQuotes()) · _invoicesOfSales).
+//   ★★ 묶음의 줄은 공유 20초 저장(_salesByIdCache·_quoteCache·_invoiceCache)에 쓰지 않는다 — 그 저장을 읽는 다른 화면이
+//     쓰는 칸(업체명·상품명·담당자·견적 id 등)이 묶음엔 없다. 읽지도 않는다 — 계약 매칭 직후(fresh=1)엔 새 값이어야 한다.
+//   ★★ 묶음 하나가 어떤 이유로든 실패하면(옛 인트라넷 403/404 · 시간초과 · 5xx · 모양 다름 · id 키 빠짐) 그 묶음의 계약만
+//     종전처럼 하나씩 묻는다(동시 6건). 실패를 「견적 없음」·「미입금」으로 그리지 않는다.
+const SETTLEMENT_BATCH_SIZE = 80;          // 인트라넷 통로의 한 번 상한
+const SETTLEMENT_BATCH_TIMEOUT_MS = 10000;
+const SETTLEMENT_FALLBACK_CONCURRENCY = 6;
+// 통로가 주는 칸. 하나라도 빠진 답은 모양이 다른 답으로 본다 — 빠진 금액 칸은 0원(=미입금)으로 읽히기 때문.
+const SETTLEMENT_BATCH_COLUMNS = {
+  sales: ['id', 'contract_number', 'amount', 'contract_amount', 'payment_status', 'payment_date', 'invoice_status',
+    'invoice_date', 'matched_bank_amount', 'matched_bank_date', 'sales_type', 'invoice_leg_amount'],
+  quotes: ['sales_id', 'quote_number', 'status', 'quote_date', 'total_amount', 'plan_label', 'plan_selected', 'created_at'],
+  invoices: ['sales_id', 'issue_date', 'status', 'total_amount'],
+};
+const _isRecord = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const _hasColumns = (row, cols) => _isRecord(row) && cols.every(k => Object.prototype.hasOwnProperty.call(row, k));
+// 묶음 답 전체를 검사하며 옮긴다 — 한 건이라도 어긋나면 던져서 그 묶음 전부를 하나씩 묻게 한다(반쪽 반영 없음).
+function _parseSettlementBatch(body, salesIds) {
+  if (!body || body.ok !== true || !_isRecord(body.items)) throw new Error('bad_shape');
+  const out = new Map();
+  for (const salesId of salesIds) {
+    const key = String(salesId);
+    if (!Object.prototype.hasOwnProperty.call(body.items, key)) throw new Error('missing_id');
+    const it = body.items[key];
+    if (!_isRecord(it)
+      || !(it.sales === null || (_hasColumns(it.sales, SETTLEMENT_BATCH_COLUMNS.sales) && String(it.sales.id) === key))
+      || !Array.isArray(it.quotes) || !it.quotes.every(q => _hasColumns(q, SETTLEMENT_BATCH_COLUMNS.quotes))
+      || !Array.isArray(it.invoices) || !it.invoices.every(t => _hasColumns(t, SETTLEMENT_BATCH_COLUMNS.invoices))) {
+      throw new Error('bad_shape');
+    }
+    // sales:null = 그런 계약 없음 = 하나씩 물을 때의 404 — 계산서는 버리고 견적은 그대로 둔다(종전에도 견적은 따로 물었다).
+    const sales = it.sales ? _mapSales(it.sales) : null;
+    out.set(salesId, {
+      sales,
+      quoteResult: { quote: _summarizeQuotes(_liveQuotes(it.quotes)), lookupFailed: false },
+      invRows: sales ? _invoicesOfSales(it.invoices, salesId) : null,
+    });
+  }
+  return out;
+}
+// 로그에 남기는 실패 이유 — 정해진 말만 쓴다(JSON 해석 오류 문구에는 답 본문 조각이 섞일 수 있다).
+function _batchFailReason(e) {
+  const msg = String((e && e.message) || '');
+  if (e && e.name === 'AbortError') return 'timeout';
+  if (e && e.name === 'SyntaxError') return 'bad_json';
+  if (/^intranet HTTP \d+$/.test(msg) || msg === 'bad_shape' || msg === 'missing_id') return msg;
+  return 'network';
+}
+async function _settlementSourcesMany(salesIds) {
+  const out = new Map();
+  const chunks = [];
+  for (let k = 0; k < salesIds.length; k += SETTLEMENT_BATCH_SIZE) chunks.push(salesIds.slice(k, k + SETTLEMENT_BATCH_SIZE));
+  const failed = [], reasons = [];
+  await Promise.all(chunks.map(async (chunk) => {
+    try {
+      const body = await _intranetGet(`/api/review-web/settlement-sources?ids=${chunk.map(id => encodeURIComponent(id)).join(',')}`, SETTLEMENT_BATCH_TIMEOUT_MS);
+      for (const [sid, src] of _parseSettlementBatch(body, chunk)) out.set(sid, src);
+    } catch (e) { reasons.push(_batchFailReason(e)); failed.push(...chunk); }
+  }));
+  if (reasons.length) {
+    logger.warn(`[settlement] 홈 묶음 조회 실패 ${reasons.length}/${chunks.length}번(${[...new Set(reasons)].join(', ')}) — 계약 ${failed.length}건은 하나씩 묻습니다`);
+  }
+  for (let k = 0; k < failed.length; k += SETTLEMENT_FALLBACK_CONCURRENCY) {
+    await Promise.all(failed.slice(k, k + SETTLEMENT_FALLBACK_CONCURRENCY).map(async (sid) => { out.set(sid, await _settlementSources(sid)); }));
+  }
+  return out;
+}
 // 작업 하나의 정산 표시값 — ★ 단일 출처: 작업보드 정산 칸(settlementForTab)과 홈 작업목록(homeSettlementSummary)이
 //   같은 함수로 만든다(사본을 두면 "작업보드는 미입금인데 홈은 입금완료"로 갈린다).
 function _settlementTabView({ link, sales, quoteResult, invRows }) {
@@ -2022,11 +2095,10 @@ function _settlementTabView({ link, sales, quoteResult, invRows }) {
 // ── 홈 작업목록 「업체 정산」 칸 — 계약이 매칭된 작업 전부의 정산 표시값을 한 번에(내부 직원 전용). ──
 //   ★ 칸 하나하나는 작업보드 정산 칸과 **같은 모양**(_settlementTabView)이라 화면이 setlSummaryHtml 로 그대로 그린다.
 //   ★ scope = 'run'(진행 중) | 'fin'(마감 보관함) — 보관함은 그 탭을 열 때만 부른다(인트라넷 조회를 반으로).
-//   ★ 같은 계약은 한 번만 묻고(계약 1건을 작업 여럿이 나눠 쓴다), 한 번에 6건까지만 동시에 묻는다.
+//   ★ 같은 계약은 한 번만 묻고(계약 1건을 작업 여럿이 나눠 쓴다), 80건씩 묶어 묻는다(_settlementSourcesMany · 결정 564).
 //   ★ 결과는 60초 다시 쓴다 — 홈을 오갈 때마다 인트라넷을 수백 번 두드리지 않게. fresh=1(계약 매칭 직후)은 건너뛴다.
 //   ★ 계약 조회 실패는 그 작업만 proxyDown(화면 주황 「확인 필요」) — "미입금"으로 꾸미지 않는다.
 const HOME_SETTLEMENT_TTL_MS = 60 * 1000;
-const HOME_SETTLEMENT_CONCURRENCY = 6;
 const _homeSettlementCache = new Map();   // scope → { at, items }
 async function homeSettlementSummary({ role, staffName, scope = 'run', force = false, includeParticipantTabs = false } = {}) {
   const sc = scope === 'fin' ? 'fin' : 'run';
@@ -2050,10 +2122,7 @@ async function homeSettlementSummary({ role, staffName, scope = 'run', force = f
        FROM trackb_settlement_links WHERE deleted_at IS NULL`);
   const mine = links.filter(l => want.has(`${l.sheetId}\t${l.tabName}`));
   const ids = [...new Set(mine.map(l => l.salesId).filter(Boolean))];
-  const src = new Map();
-  for (let k = 0; k < ids.length; k += HOME_SETTLEMENT_CONCURRENCY) {
-    await Promise.all(ids.slice(k, k + HOME_SETTLEMENT_CONCURRENCY).map(async (sid) => { src.set(sid, await _settlementSources(sid)); }));
-  }
+  const src = await _settlementSourcesMany(ids);
   // 같은 계약을 함께 쓰는 작업(작업보드 칸의 「작업 N개 공유」 배지와 같은 재료) — 실패하면 칸만 뺀다(fail-soft).
   let shareBy = null;
   if (ids.length) {
@@ -7921,6 +7990,8 @@ module.exports = {
   __displayNumberForTest: _displayNumber,
   __mergeUnslottedOrderRowForTest: _mergeUnslottedOrderRow,
   __setPoolForTest,
+  // 회귀가드 전용 — 하나씩 묻기와 묶음 조회의 재료를 직접 맞춰 본다(결정 564).
+  __settlementSourcesForTest: { one: _settlementSources, many: _settlementSourcesMany },
   __manualPostDateText: _manualPostDateText,
   __setLedgerRebuildForTest,
 };
