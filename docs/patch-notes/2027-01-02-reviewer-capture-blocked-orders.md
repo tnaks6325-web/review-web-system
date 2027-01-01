@@ -11,7 +11,7 @@
 - 직원의 확인 요청 열기·판정도 같은 판정이라 함께 열린다.
 
 ## 검증
-- 로컬 PGlite + 가짜 데이터: `purchaseCaptureListBatch.test.js`, 관련 서비스를 부르는 시험.
+- 로컬 PGlite + 가짜 데이터: `purchaseCaptureListBatch.test.js`·`purchaseCaptureUnknownOwner.test.js`·`purchaseCaptureListSkip.test.js`, 관련 서비스를 부르는 시험.
 - 못 한 것: 로컬 PostgreSQL 시험, 운영 데이터 재확인, 실제 화면.
 - 배포 뒤 확인: `GET /api/reviewer/purchase-captures` 409·503 감소, 경고 `목록에서 뺀 주문` 의 코드별 건수.
 
