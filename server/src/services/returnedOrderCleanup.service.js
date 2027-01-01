@@ -24,7 +24,8 @@ function lastMemoAt(raw) {
     const log = JSON.parse(raw);
     if (!Array.isArray(log)) return null;
     const times = log.map(m => Date.parse(m && m.at));
-    return times.some(t => !Number.isFinite(t)) ? null : Math.max(0, ...times);
+    // 결정 549: 가격 변동 자동알림은 직원의 「변화」가 아니다 — 삭제 시점을 미루지 않는다(못 읽는 시각은 종류와 무관하게 「모름」).
+    return times.some(t => !Number.isFinite(t)) ? null : Math.max(0, ...times.filter((_, i) => log[i].kind !== 'price_alert'));
   } catch (_) { return null; }
 }
 

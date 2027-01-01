@@ -38,6 +38,8 @@ const _wonText = (n) => Number(n || 0).toLocaleString('ko-KR');
 const COUPANG_OVER_RATIO = 0.3;
 /** 쿠팡 밖: 이 금액 **넘게** 다르면 알린다(사용자 확정 2026-11-02 「1,000원」 — 포인트·쿠폰 몇백 원 차이는 정상). */
 const OTHER_DIFF_WON = 1000;
+/** 결정 549: 쿠팡 — 공고 금액과 이 금액 **이상** 다르면(비싸도 싸도) 「가격 변동」으로 센다. 막지도 🚩 를 달지도 않는다. */
+const COUPANG_CHANGE_WON = 500;
 
 let _pool = null;
 function getPool() { return _pool || pool; }
@@ -98,6 +100,38 @@ function diffSentence(expected, paid) {
 function itemMatchesExpected(captureItemPrice, expected) {
   const i = _won(captureItemPrice), e = _won(expected);
   return !!i && !!e && Math.abs(i - e) <= OTHER_DIFF_WON;
+}
+
+/**
+ * 결정 549 — 쿠팡 가격 변동인가(직원 인지용 · 쓰기 0). judge(막기·🚩)와 별개다.
+ *   · 쿠팡 밖 · 모르는 값 = null / 양식 금액 = 공고 금액 = null(결정 319 개정 2026-11-05 예외와 같게)
+ *   · 캡처 상품금액이 공고와 500원 안 = 배송비 차이 = null. ★ itemMatchesExpected(1,000원 허용)를 쓰면 500~1,000원 변동을 놓친다.
+ * @returns {null|{expected:number, paid:number}}
+ */
+function priceChange({ kind, expected, paid, typed, item } = {}) {
+  if (kind !== 'coupang') return null;
+  const e = _won(expected), p = _won(paid), i = _won(item);
+  if (!e || !p || _won(typed) === e) return null;
+  if (i && Math.abs(i - e) < COUPANG_CHANGE_WON) return null;
+  return Math.abs(p - e) >= COUPANG_CHANGE_WON ? { expected: e, paid: p } : null;
+}
+
+/**
+ * 결정 549 — 접수된 제출의 가격 변동(응답 뒤 · 쓰기 0 · 실패 = null). 결제금액 = 캡처 → 없으면 적은 금액(decideAtSubmit 과 같다).
+ * 개수 단계를 고른 홀드는 1건 금액과 비교할 수 없어 보지 않는다.
+ */
+async function detectPriceChange({ holdCtx, capturePrice = '', typedPrice = '', captureItemPrice = '', db = getPool() } = {}) {
+  if (!isEnabled()) return null;
+  if (!holdCtx || !holdCtx.verified || holdCtx.doneKind || _won(holdCtx.qtyTierAmount)) return null;
+  const paid = _won(capturePrice) || _won(typedPrice);
+  if (!paid) return null;
+  try {
+    const ex = await loadExpected({ holdCtx, db });
+    return ex ? priceChange({ kind: ex.kind, expected: ex.expected, paid, typed: typedPrice, item: captureItemPrice }) : null;
+  } catch (e) {
+    logger.warn(`[capture-price] 가격 변동 판정 실패(접수는 유효): ${(e && e.message) || e}`);
+    return null;
+  }
 }
 
 /**
@@ -185,6 +219,6 @@ function decideForExpected({channel,expected,capturePrice,typedPrice,staffReview
 }
 module.exports = {
   decideForExpected,
-  COUPANG_OVER_RATIO, OTHER_DIFF_WON, itemMatchesExpected,
+  COUPANG_OVER_RATIO, OTHER_DIFF_WON, COUPANG_CHANGE_WON, itemMatchesExpected, priceChange, detectPriceChange,
   isEnabled, channelKind, diffSentence, uniquePayFromProductLines, wholeCampaignPay, judge, loadExpected, decideAtSubmit, __setPoolForTest,
 };

@@ -1,10 +1,10 @@
 /**
- * settlementDue.test.js — 광고주 화면 입금기한(결정 548 · migration 261) 서버 회귀가드.
+ * settlementDue.test.js — 광고주 화면 입금기한(결정 570 · migration 264) 서버 회귀가드.
  *
  * PGlite(진짜 SQL · 전체 마이그레이션) + 가짜 인트라넷으로 서비스·라우트를 그대로 실행한다. 운영 DB·외부 접속 0.
  *
  * 고정(개정 2 — 기준 = 수량 확정일):
- *  1. migration 261 두 번 적용 안전 · 기본 꺼짐 · 약속일 범위 · 확정일도 지정일도 없는 행 금지
+ *  1. migration 264 두 번 적용 안전 · 기본 꺼짐 · 약속일 범위 · 확정일도 지정일도 없는 행 금지
  *  2. 모드(off/staff/on) × 역할(master·staff·광고주·브랜드) 노출표 — 'staff' 는 광고주 응답에 흔적 0
  *  3. 광고주에게 확정일·확정 가능 여부·확정한 사람·설정값 0
  *  4. 네 읽기 경로(업체관리·광고주 화면·작업보드 칸·직원 홈)가 같은 계약에 같은 날짜
@@ -45,9 +45,25 @@ const CONTRACTS = {
   S_CROSS: { total: 600000, paid: 0 },
   S_OTHER: { total: 900000, paid: 0 },
 };
+/* 홈 묶음 조회(결정 564): off = 404(하나씩 묻는다) · on = 정상 답 */
+let batchMode = 'off', batchCalls = 0;
+const batchItem = (id) => {
+  const c = CONTRACTS[id];
+  return {
+    sales: c.gone ? null : { id, contract_number: 'C-' + id, amount: c.amount || 0, contract_amount: null, payment_status: '', payment_date: null,
+      invoice_status: '', invoice_date: null, matched_bank_amount: c.paid || 0, matched_bank_date: null, sales_type: '', invoice_leg_amount: null },
+    quotes: c.total ? [{ sales_id: id, quote_number: 'Q-' + id, status: 'accepted', quote_date: null, total_amount: c.total, plan_label: null, plan_selected: 0, created_at: null }] : [],
+    invoices: [],
+  };
+};
 global.fetch = async (url) => {
   const u = decodeURIComponent(String(url));
   const ok = (data) => ({ ok: true, status: 200, json: async () => ({ data }) });
+  const many = u.match(/\/api\/review-web\/settlement-sources\?ids=(.+)$/);
+  if (many && batchMode === 'on') {
+    batchCalls++;
+    return { ok: true, status: 200, json: async () => ({ ok: true, items: Object.fromEntries(many[1].split(',').map(id => [id, batchItem(id)])) }) };
+  }
   let m = u.match(/\/api\/tables\/sales\/(S_[A-Z]+)/);
   if (m) {
     const c = CONTRACTS[m[1]];
@@ -67,12 +83,12 @@ global.fetch = async (url) => {
 (async () => {
   console.log('settlementDue');
   const db = new PGlite();
-  for (const f of fs.readdirSync(MIG).filter(n => n.endsWith('.sql') && !n.startsWith('261_')).sort()) {
+  for (const f of fs.readdirSync(MIG).filter(n => n.endsWith('.sql') && !n.startsWith('264_')).sort()) {
     try { await db.exec(fs.readFileSync(path.join(MIG, f), 'utf8')); } catch (_) { /* 확장 의존 표는 건너뛴다 */ }
   }
-  const mig261 = fs.readFileSync(path.join(MIG, '261_settlement_due.sql'), 'utf8');
-  await db.exec(mig261);
-  await db.exec(mig261);
+  const mig264 = fs.readFileSync(path.join(MIG, '264_settlement_due.sql'), 'utf8');
+  await db.exec(mig264);
+  await db.exec(mig264);
 
   let failOn = null;
   const log = [];
@@ -160,7 +176,7 @@ global.fetch = async (url) => {
     (await forTab(tab, 'master')).dueDate, (await home()).get(tab).dueDate,
   ];
 
-  await t('migration 261: 두 번 적용 · 기본 off/말일/15일 · 범위 · 빈 행 금지 · 새 표에 sheet/tab/업체 칸 없음', async () => {
+  await t('migration 264: 두 번 적용 · 기본 off/말일/15일 · 범위 · 빈 행 금지 · 새 표에 sheet/tab/업체 칸 없음', async () => {
     await query(`INSERT INTO trackb_advertiser_prefs (advertiser_id) VALUES ('adv_default')`);
     const r = (await query(`SELECT due_mode, due_pay_first, due_pay_second FROM trackb_advertiser_prefs WHERE advertiser_id='adv_default'`)).rows[0];
     assert.deepStrictEqual([r.due_mode, r.due_pay_first, r.due_pay_second], ['off', 0, 15]);
@@ -174,7 +190,7 @@ global.fetch = async (url) => {
     const cols = async (table) => (await query(`SELECT column_name FROM information_schema.columns WHERE table_name=$1 ORDER BY column_name`, [table])).rows.map(c => c.column_name);
     assert.deepStrictEqual(await cols('trackb_settlement_due'), ['confirmed_by', 'confirmed_on', 'due_date', 'sales_id', 'set_at', 'set_by']);
     assert.ok(!(await cols('trackb_advertiser_prefs')).includes('due_rule_from'), '적용 시작일 칸은 없앴다');
-    assert.ok(!/\b(DROP|DELETE|UPDATE|TRUNCATE)\b/i.test(mig261.replace(/--.*$/gm, '')), '가산 전용');
+    assert.ok(!/\b(DROP|DELETE|UPDATE|TRUNCATE)\b/i.test(mig264.replace(/--.*$/gm, '')), '가산 전용');
     const idx = fs.readFileSync(path.join(SERVER, 'index.js'), 'utf8');
     for (const [tb, c] of [['trackb_advertiser_prefs', 'due_mode'], ['trackb_advertiser_prefs', 'due_pay_first'], ['trackb_advertiser_prefs', 'due_pay_second'],
       ['trackb_settlement_due', 'confirmed_on'], ['trackb_settlement_due', 'due_date']])
@@ -213,7 +229,7 @@ global.fetch = async (url) => {
     for (const tab of ['작업A1', '작업A2']) assert.deepStrictEqual([adv.get(tab).dueDate, adv.get(tab).dueState], [d, s], tab);
     const card = await forTab('작업A1', 'advertiser');
     assert.deepStrictEqual([card.dueDate, card.dueState], [d, s]);
-    /* 작업 칸 응답에는 salesId 가 원래부터 실린다(결정 548 이전 계약) — 그 키 하나만 빼고 나머지를 검사한다. */
+    /* 작업 칸 응답에는 salesId 가 원래부터 실린다(결정 570 이전 계약) — 그 키 하나만 빼고 나머지를 검사한다. */
     const { salesId, ...cardRest } = card;
     assert.strictEqual(salesId, 'S_SHARED');
     for (const [label, v] of [['목록', await lens()], ['칸', cardRest]]) {
@@ -355,6 +371,39 @@ global.fetch = async (url) => {
       assert.strictEqual(winRow(await win()).dueState, 'over');
     } finally {
       CONTRACTS.S_SHARED.salesDown = false;
+      Date.now = realNow;
+      svc.clearHomeSettlementCache();
+    }
+  });
+
+  await t('홈 묶음 조회: 되면 기한이 있고, 묶음·하나씩 모두 끊겨 마지막 값을 쓰면 기한만 없고, 돌아오면 다시 있다', async () => {
+    await setPref('on'); await seedConfirmed();
+    const realNow = Date.now;
+    let skew = 10 * 60 * 1000;                  // 앞 시험이 앞당긴 시각에 저장한 계약 값보다 뒤로
+    Date.now = () => realNow() + skew;
+    const noDue = ({ dueDate, dueState, dueSource, ...others }) => others;
+    try {
+      batchMode = 'on'; batchCalls = 0;
+      const before = await home();
+      assert.ok(batchCalls > 0, '묶음으로 물었다');
+      assert.strictEqual(before.get('작업A1').dueDate, '2027-01-29');
+      assert.strictEqual(before.get('작업B').dueDate, '2027-02-15');
+      assert.ok(!before.get('작업C').dueDate, '다 낸 계약은 묶음으로도 기한 없음');
+
+      skew += 61 * 1000; batchMode = 'off'; CONTRACTS.S_SHARED.salesDown = true;
+      const down = (await home()).get('작업A1');
+      assert.ok(!('dueDate' in down) && !('dueState' in down) && !('dueSource' in down), '마지막 값인데 기한이 나감 ' + down.dueDate);
+      assert.deepStrictEqual(down, noDue(before.get('작업A1')), '금액·상태는 마지막 값 그대로');
+
+      skew += 61 * 1000; batchMode = 'on'; CONTRACTS.S_SHARED.salesDown = false;
+      assert.strictEqual((await home()).get('작업A1').dueDate, '2027-01-29', '복구 뒤');
+
+      skew += 61 * 1000; CONTRACTS.S_SHARED.gone = true;
+      const gone = (await home()).get('작업A1');
+      assert.strictEqual(gone.totalCost, 1100000, '견적은 그대로 온다');
+      noDueWords(gone, '묶음에서 계약이 없다고 온 경우');
+    } finally {
+      batchMode = 'off'; CONTRACTS.S_SHARED.salesDown = false; delete CONTRACTS.S_SHARED.gone;
       Date.now = realNow;
       svc.clearHomeSettlementCache();
     }

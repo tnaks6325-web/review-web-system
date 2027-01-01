@@ -45,7 +45,7 @@ async function lockFileProof(db, sha) {
  * Fail closed if this exact file row has already reserved or consumed payment.
  * Lock order contract: callers lock/validate this proof before locking any batch.
  */
-async function assertProofRowsUnused(db, { sha, uploadId, resultSeqs } = {}) {
+async function assertProofRowsUnused(db, { sha, uploadId, resultSeqs, allowRefundRequested = false } = {}) {
   const normalizedSha = String(sha || '').toLowerCase();
   const seqs = [...new Set((resultSeqs || []).map(Number))];
   if (!/^[a-f0-9]{64}$/.test(normalizedSha) || seqs.some(seq=>!Number.isInteger(seq) || seq<0)) {
@@ -118,10 +118,21 @@ async function assertProofRowsUnused(db, { sha, uploadId, resultSeqs } = {}) {
       throw used();
     }
   }
+  // 같은 줄에 「회수 요청 표가 있는가」를 붙인다(used=FALSE 한 줄 = 표 있음). 표가 없을 수 있어(migration 263 전)
+  // 트랜잭션 안에서 실패한 질의를 내지 않게 to_regclass 로 먼저 본다.
   const { rows: records } = await db.query(
-    `SELECT 1 FROM payment_records WHERE source_key = ANY($1::text[]) LIMIT 1`,
+    `(SELECT TRUE AS used FROM payment_records WHERE source_key = ANY($1::text[]) LIMIT 1)
+     UNION ALL
+     SELECT FALSE AS used WHERE to_regclass('payment_refund_requests') IS NOT NULL`,
     [seqs.map(seq=>`historical-fee:${normalizedSha}:${seq}`)]);
-  if (records.length) throw used();
+  if (records.some(r=>r.used !== false)) throw used();
+  // 결정 550 — 중복입금 회수 요청 중인 이체는 정상 입금으로 승인하거나 밖 작업으로 표시하지 않는다(취소하면 가능).
+  if (records.length && !allowRefundRequested) {
+    const { rows: requested } = await db.query(
+      `SELECT 1 FROM payment_refund_requests WHERE status <> 'cancelled' AND second_key = ANY($1::text[]) LIMIT 1`,
+      [seqs.map(seq=>`file:${normalizedSha}:${seq}`)]);
+    if (requested.length) throw proofError('proof_already_used', '중복입금 회수를 요청한 이체라 다시 사용할 수 없습니다. 회수 요청을 취소한 뒤 처리해 주세요.');
+  }
   return true;
 }
 async function assertProofUnused(db, { sha, uploadId, resultSeq } = {}) {

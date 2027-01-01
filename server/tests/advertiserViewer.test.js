@@ -227,7 +227,7 @@ async function run() {
   ok('화면 A 컬럼: 시작일·진행상황·총건수/진행/제출·견적서·계산서·총비용·입금액·입금일(기한이 있으면 입금일·기한)·남은 입금액',
     /<span>시작일<\/span><span>작업명<\/span><span>진행상황<\/span><span>총건수·진행·제출<\/span><span>자료 폴더<\/span><span>견적서<\/span><span>계산서<\/span><span>총비용<\/span><span>입금액<\/span><span>\$\{hasDue\?'입금일·기한':'입금일'\}<\/span><span>남은 입금액<\/span>/.test(src));
   {
-    // 입금기한(결정 548) — 표 행을 실제로 그려 본다
+    // 입금기한(결정 570) — 표 행을 실제로 그려 본다
     const vm = require('vm');
     const fn = (n) => { const i = src.indexOf('function ' + n + '('); let d = 0, j = src.indexOf('{', i);
       for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}') { d--; if (!d) return src.slice(i, k + 1); } } };
@@ -314,7 +314,7 @@ async function run() {
     && /invoiceStatus!=='issued'/.test(src) && /_wUnseen\(i\); if\(!n\) return;/.test(src)
     && /todos\.slice\(0,5\)/.test(src));
   {
-    // 입금기한(결정 548) — 「확인 필요」 입금 줄을 실제로 만들어 순서를 본다
+    // 입금기한(결정 570) — 「확인 필요」 입금 줄을 실제로 만들어 순서를 본다
     const vm = require('vm');
     const fn = (n) => { const i = src.indexOf('function ' + n + '('); let d = 0, j = src.indexOf('{', i);
       for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}') { d--; if (!d) return src.slice(i, k + 1); } } };

@@ -48,6 +48,8 @@ const ROW_RECORD_TABLES = {
   order_submissions: _seqSql('order_submissions', 'sheet_row', 'AND deleted_at IS NULL'),
   workdesk_review_resolutions: `SELECT 'id:' || participant_id::text AS k FROM workdesk_review_resolutions WHERE sheet_id = $1 AND tab_name = $2 AND participant_id::text = ANY($3::text[])`,
   manual_message_sends: `SELECT 'id:' || participant_id::text AS k FROM manual_message_sends WHERE sheet_id = $1 AND tab_name = $2 AND participant_id::text = ANY($3::text[])`,
+  // 결정 550 — 돌려받을 돈의 기록이 붙은 줄은 옮기지 않는다(취소한 요청은 제외).
+  payment_refund_requests: `SELECT 'id:' || participant_id::text AS k FROM payment_refund_requests WHERE sheet_id = $1 AND tab_name = $2 AND participant_id::text = ANY($3::text[]) AND status <> 'cancelled'`,
   reviewer_participations: `SELECT 'id:' || campaign_participant_id::text AS k FROM reviewer_participations
     WHERE sheet_id = $1 AND tab_name = $2 AND campaign_participant_id::text = ANY($3::text[]) AND (owner_reviewer_id IS NOT NULL OR order_submission_id IS NOT NULL)`,
   review_photo_relinks: `SELECT 'seq:' || x::text AS k FROM review_photo_relinks, LATERAL (VALUES (from_row), (to_row)) AS v(x)

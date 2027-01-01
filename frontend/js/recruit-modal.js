@@ -546,12 +546,18 @@
         <i class="fas fa-eye"></i> 미리보기
       </div>
       <div id="rf_preview_area" style="padding:0 0 14px;flex:1;min-height:0;overflow-y:auto">
+        <!-- ★ 결정 558 — 휴대폰 틀. 이 안의 작은 창(iframe)이 리뷰어 화면(campaign.html)의 모양을 그대로 읽어
+             폭 390 으로 그린 뒤 칸 폭에 맞춰 줄여 보인다(js/index-recruit.js 의 _rfPv 함수들).
+             준비되는 동안(길어야 2.5초)은 빈 틀이 보이고, 못 세우면 아래 옛 미리보기(#rf_preview_legacy)가 그대로 보인다(fail-open). -->
+        <div id="rf_preview_phone" class="rfpv-phone" hidden><div class="rfpv-screen"><iframe id="rf_preview_frame" title="리뷰어 화면 미리보기" scrolling="no"></iframe></div></div>
+        <div id="rf_preview_legacy">
         <!-- 홈·목록에서 리뷰어가 실제로 보는 카드 — campaign-cards.js의 같은 렌더러(cardHtml)로 그려
              제목·채널·배송유형·리뷰비·안내배지·구매시간대·썸네일을 고치면 여기가 바로 따라 그려진다. -->
         <div style="font-size:.6875rem;color:var(--t4,#6a6a6f);text-align:center;margin-bottom:6px">
           <i class="fas fa-th-large"></i> 홈·목록에서 보이는 카드
         </div>
-        <div id="rf_preview_listcard" style="max-width:340px;margin:0 auto 16px;pointer-events:none"></div>
+        <!-- 결정 560 — inert: 미리보기 카드는 보기만 한다(마우스·키보드 초점·Enter 모두 막는다). 카드의 링크·onclick 은 화면을 떠난다. -->
+        <div id="rf_preview_listcard" inert style="max-width:340px;margin:0 auto 16px;pointer-events:none"></div>
         <div style="font-size:.6875rem;color:var(--t4,#6a6a6f);text-align:center;margin-bottom:8px">
           <i class="fas fa-mobile-alt"></i> 리뷰어가 참여한 뒤 실제로 보는 화면
         </div>
@@ -564,11 +570,6 @@
             <span style="font-size:1.15rem;font-weight:700;color:#92400E" id="rf_prev_ttl">15:00</span>
           </div>
           <div id="rf_preview_card"></div>
-          <button type="button" id="rf_preview_full" style="display:none;width:100%;margin-bottom:12px;padding:10px;
-                  background:#E0F2FE;color:#075985;border:1px solid #BAE6FD;border-radius:10px;font-size:.78rem;
-                  font-weight:700;cursor:pointer;font-family:inherit">
-            <i class="fas fa-eye"></i> 전체 화면으로 보기 (참여 전 → 작업가이드 → 제출완료)
-          </button>
           <div style="background:#fff;border:1px solid #007aff;border-radius:14px;padding:14px">
             <div style="font-size:.78rem;font-weight:700;color:#0066cc;margin-bottom:8px">🧾 구매양식 — 구매를 마친 뒤 여기서 바로 제출</div>
             <div style="border:1px dashed #C7D2E3;border-radius:10px;padding:18px;text-align:center;font-size:.74rem;color:#6a6a6f">
@@ -576,6 +577,9 @@
             </div>
           </div>
         </div>
+        </div><!-- /rf_preview_legacy -->
+        <!-- 직원이 누르는 단추 — 휴대폰 틀 밖(틀 안은 리뷰어가 보는 것만). 편집 중 + 참여형일 때만 보인다. -->
+        <button type="button" id="rf_preview_full" class="rfpv-full" style="display:none">전체 화면으로 보기 (참여 전 → 작업가이드 → 제출완료)</button>
       </div>
     </div>
       </aside>
@@ -1059,6 +1063,17 @@
 #recruitModal .rf-side #rf_preview_section{margin:0 10px!important}
 #recruitModal .rf-side #rf_preview_listcard{max-width:284px!important;margin:0 0 16px!important}
 #recruitModal .rf-side #rf_preview_card{font-size:.7rem}
+/* 결정 560 — 미리보기 카드는 눌리지 않는다. 그 칸의 인라인 pointer-events:none 은 카드 위쪽 표시(.pcard .pt-top>* = auto · js/campaign-cards.js)를
+   못 막아, 배지를 누르면 카드의 onclick(location.href='campaign.html?id=…')이 직원 화면을 통째로 공고 화면으로 보냈다(쓰던 공고 창이 사라진다). */
+#recruitModal #rf_preview_listcard *{pointer-events:none!important}
+/* 결정 558 — 미리보기 휴대폰 틀. 안쪽은 리뷰어 화면(작은 창)이라 여기 색·글꼴이 닿지 않는다. */
+#recruitModal .rfpv-phone{box-sizing:content-box;margin:2px 0 12px;border:6px solid #1d1d1f;border-radius:26px;overflow:hidden;background:#fff;min-height:220px}
+#recruitModal .rfpv-phone[hidden]{display:none}
+#recruitModal .rfpv-screen{width:390px;transform-origin:0 0}
+#recruitModal .rfpv-screen iframe{display:block;width:390px;height:220px;border:0;background:transparent}
+#recruitModal #rf_preview_section:is(.rfpv-wait,.rfpv-on) #rf_preview_legacy{display:none}
+#recruitModal .rfpv-full{width:100%;min-height:32px;padding:6px 10px;border:1px solid #D5DEE9;border-radius:6px;background:#fff;color:#0066cc;font:inherit;font-size:.72rem;font-weight:700;cursor:pointer}
+#recruitModal .rfpv-full:hover{background:#F2F7FF}
 #recruitModal .rf-linked-reference{display:flex;align-items:center;min-height:30px;width:100%;padding:0 8px;border:1px solid #D5DEE9;border-radius:5px;background:#F7F9FC;color:#536178;font-size:.72rem;font-weight:700}
 #recruitModal .rf-linked-reference:before{content:'연결됨';margin-right:6px;color:#0066cc;font-size:.6875rem;font-weight:700}
 #recruitModal .rf-help{margin-top:3px;color:#6a6a6f;font-size:.6875rem;font-weight:600;line-height:1.4}

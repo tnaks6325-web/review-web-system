@@ -122,7 +122,7 @@ t('⑥ 글꼴 한 벌 — 구글 글꼴 줄 없음 · Pretendard 1.3.9 고정', 
   for (const p of [...PAGES, 'offline.html']) assert.ok(!/fonts\.googleapis\.com/.test(read(p)), p + ': 구글 글꼴 줄');
   for (const p of ['campaign.html', 'report.html']) assert.ok(/pretendard@1\.3\.9\/dist\/web\/variable\/pretendardvariable-dynamic-subset\.min\.css/.test(read(p)), p + ': Pretendard 고정 판');
   assert.ok(/pretendard@1\.3\.9\//.test(read('css/toss-theme.css')) && !/pretendard@latest/.test(read('css/toss-theme.css')));
-  assert.ok(/--rv-sans:'Pretendard Variable','Pretendard'/.test(read('css/reviewer-frame.css')));
+  assert.ok(/--rv-sans-text:'Pretendard Variable','Pretendard'/.test(read('css/reviewer-frame.css')));   /* 결정 547 — 글자 글꼴은 --rv-sans-text, --rv-sans 는 그 앞에 아이콘 글꼴만 더한 것(글자 글꼴 한 벌은 그대로) */
 });
 
 t('⑦ 리뷰어 전용 파일에 굵기 800·900 선언 없음', () => {

@@ -158,6 +158,8 @@ function dualReviewHelperNames(source){return [...source.matchAll(/^(?:async )?f
 function reviewPhotoHelperNames(source){return [...source.matchAll(/^(?:async )?function (_reviewPhoto\w*)\(/gm)].map(m=>m[1]);}
 // 결정 410: 실패 안내 도우미(_rv…) + 문구 바탕(_ofFriendlyErr) — 있는 것만. 화면에 남는 실패 안내(_rvFailNoticeShow)는 calls.notice 에 적는다
 function rvHelperNames(source){return [...source.matchAll(/^(?:async )?function (_rv[A-Z]\w*|_ofFriendlyErr)\(/gm)].map(m=>m[1]);}
+// 결정 566: 옵션 폴더 이름 도우미 — 있는 것만(옛 HEAD 사본과 비교할 때도 돈다)
+function optionNameHelper(source){return /^function _optionFolderName\(/m.test(source)?['_optionFolderName']:[];}
 async function runReviewSlots(source,{item,slots,filesBySlot,trigger=null,fetchImpl,uploadImpl}){
  const calls={fetch:[],upload:[],post:[],toast:[],notice:[]};const nodes={};
  const el=id=>nodes[id]||(nodes[id]={id,textContent:'',className:'',innerHTML:'',disabled:false,value:id==='csMemo'?'메모':'',style:{},classList:{toggle(){},add(){},remove(){}}});
@@ -173,7 +175,7 @@ async function runReviewSlots(source,{item,slots,filesBySlot,trigger=null,fetchI
   _isBlogItem:()=>false,_isPostUrl:()=>false,_BLOG_POST_URL_HINT:'',_preHasBlock:()=>false,_preBlockedMessage:()=>'',_preAwaitChecks:async()=>true,
   _csShowVerdict(){},_showDuplicateBlockModal(){},_csClearRouteNotice(){},_csShowRouteNotice(){},_csClearVerdict(){},
   document:{getElementById:el}};
- const names=['_submitReviewSlots',...dualReviewHelperNames(source),...reviewPhotoHelperNames(source),...rvHelperNames(source)];
+ const names=['_submitReviewSlots',...dualReviewHelperNames(source),...reviewPhotoHelperNames(source),...rvHelperNames(source),...optionNameHelper(source)];
  vm.runInNewContext(topLevelFunctions(source,names)+'\nthis.__run=_submitReviewSlots;',g);
  if(typeof g._rvFailNoticeShow==='function')g._rvFailNoticeShow=(btn,title,lines,tail)=>{calls.notice.push([title,...(lines||[]),tail||''].join(' '));return null;};
  await g.__run(item);return {calls,nodes};

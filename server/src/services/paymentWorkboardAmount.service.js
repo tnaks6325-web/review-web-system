@@ -58,6 +58,10 @@ async function loadWorkboardAmounts(db, targetRows) {
   for (const target of targets) out.set(_key(target), resolveDisplayedAmount({ fallbackRowJson: target.fallbackRowJson }));
   if (!targets.length) return out;
 
+  /* 결정 562 — order_counts·identity_counts 는 **2줄 이상인 앵커만** 담는다(수천 줄짜리 개수 표를 줄마다 맞춰 보면 3초).
+       그래서 개수 표에 없으면 1이다(COALESCE(.., 1)). 0일 수는 없다 — 그 앵커를 가진 줄 = 고른 줄 자신이
+       살아 있고(active) 지워지지 않았으며 같은 작업에 있어서, 언제나 자기 자신 1줄은 세어진다.
+       HAVING 을 떼지 말 것. 반대로 「2줄 이상」 판정(COALESCE(.., 0) > 1)은 그대로다. */
   const { rows } = await db.query(
     `WITH targets AS (
        SELECT * FROM jsonb_to_recordset($1::jsonb)
@@ -73,27 +77,24 @@ async function loadWorkboardAmounts(db, targetRows) {
               AND cp.deleted_at IS NULL AND cp.active = TRUE
             ORDER BY cp.updated_at DESC, cp.id DESC LIMIT 1
          ) cp ON TRUE
+     ), target_works AS (
+       SELECT DISTINCT "sheetId", "tabName" FROM targets
      ), order_counts AS (
        SELECT same_cp.sheet_id, same_cp.tab_name, same_cp.order_submission_id, COUNT(*) AS n
          FROM campaign_participants same_cp
-         JOIN (SELECT DISTINCT "sheetId", "tabName", order_submission_id
-                 FROM selected WHERE order_submission_id IS NOT NULL) wanted
-           ON wanted."sheetId" = same_cp.sheet_id
-          AND wanted."tabName" = same_cp.tab_name
-          AND wanted.order_submission_id = same_cp.order_submission_id
-        WHERE same_cp.deleted_at IS NULL AND same_cp.active = TRUE
+         JOIN target_works w
+           ON w."sheetId" = same_cp.sheet_id AND w."tabName" = same_cp.tab_name
+        WHERE same_cp.deleted_at IS NULL AND same_cp.active = TRUE AND same_cp.order_submission_id IS NOT NULL
         GROUP BY same_cp.sheet_id, same_cp.tab_name, same_cp.order_submission_id
+       HAVING COUNT(*) > 1
      ), identity_counts AS (
        SELECT same_cp.sheet_id, same_cp.tab_name, same_cp.identity_key, COUNT(*) AS n
          FROM campaign_participants same_cp
-         JOIN (SELECT DISTINCT "sheetId", "tabName", identity_key
-                 FROM selected
-                WHERE source IS DISTINCT FROM 'manual' AND NULLIF(identity_key, '') IS NOT NULL) wanted
-           ON wanted."sheetId" = same_cp.sheet_id
-          AND wanted."tabName" = same_cp.tab_name
-          AND wanted.identity_key = same_cp.identity_key
-        WHERE same_cp.deleted_at IS NULL AND same_cp.active = TRUE
+         JOIN target_works w
+           ON w."sheetId" = same_cp.sheet_id AND w."tabName" = same_cp.tab_name
+        WHERE same_cp.deleted_at IS NULL AND same_cp.active = TRUE AND NULLIF(same_cp.identity_key, '') IS NOT NULL
         GROUP BY same_cp.sheet_id, same_cp.tab_name, same_cp.identity_key
+       HAVING COUNT(*) > 1
      )
      SELECT cp."sheetId", cp."tabName", cp."rowIndex",
             cp.row_json AS "participantRowJson",
@@ -130,11 +131,11 @@ async function loadWorkboardAmounts(db, targetRows) {
                        ELSE cp.id::text END
                  AND (
                    cp.order_submission_id IS NULL
-                   OR COALESCE(oc.n, 0) = 1
+                   OR COALESCE(oc.n, 1) = 1
                  )
                  AND (
                    cp.order_submission_id IS NOT NULL OR cp.source = 'manual' OR NULLIF(cp.identity_key, '') IS NULL
-                   OR COALESCE(ic.n, 0) = 1
+                   OR COALESCE(ic.n, 1) = 1
                  )
             ), '{}'::jsonb) AS "anchorEdits"
        FROM selected cp

@@ -43,7 +43,8 @@
       boardNotWritten: count(r.applied) !== null && count(b.recorded) !== null ? Math.max(0, r.applied - b.recorded) : null,
       board: { recorded: count(b.recorded), queued: count(b.queued), skipped: count(b.skipped), failed: count(b.failed) },
       notified: count(r.notified), notifyTargets: count(r.notifyTargets), opsWarning: warning(r.opsWarning),
-      blockers: list(a.blockers).map(warning), warnings: list(r.warnings).map(warning).concat(list(a.warnings).map(warning)),
+      blockers: list(a.blockers).map(warning), warnings: (list(r.refundRequestedPaid).length ? ['중복입금 회수를 요청한 이체 ' + list(r.refundRequestedPaid).length + '건이 정상 입금으로 기록됐습니다. 리뷰어 링크는 닫았습니다. 입금관리의 중복입금 회수에서 확인해 주세요.'] : [])
+        .concat(list(r.warnings).map(warning), list(a.warnings).map(warning)),
       orderAssigned: list(r.orderAssigned).map(x => ({ reviewerName: text(x.reviewerName), amount: count(x.amount), count: count(x.count) })),
       unmatchedResultCount: count(r.unmatchedResultCount) === null ? (Array.isArray(r.unmatchedResults) ? r.unmatchedResults.length : null) : count(r.unmatchedResultCount),
       items: list(r.items).map(row), unmatchedResults: list(r.unmatchedResults).map(row)

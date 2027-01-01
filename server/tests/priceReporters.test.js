@@ -17,6 +17,7 @@ const { PGlite } = require('@electric-sql/pglite');
     CREATE TABLE reviewer_event_logs(order_submission_id TEXT,event_type TEXT,context JSONB);
   `);
   await db.exec(fs.readFileSync(path.join(__dirname,'../migrations/194_campaign_price_reports.sql'),'utf8'));
+  await db.exec(fs.readFileSync(path.join(__dirname,'../migrations/262_price_change_reports.sql'),'utf8'));
   const calls = [];
   const P = {query: (sql,args) => { calls.push(sql); return db.query(sql,args); }};
   const poolPath = require.resolve('../src/db/pool');

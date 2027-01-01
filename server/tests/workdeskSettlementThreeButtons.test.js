@@ -22,7 +22,7 @@ assert.match(src, /btn\('quote','견적서',qReady,qSub,dead\(qReady\|\|qPart,qR
   '세 칸이 같은 비활성 판정(dead)을 써야 합니다 - 견적서만 따로 계산하면 표기가 갈립니다.');
 // 결정 428: 계산서는 「인트라넷에서 발행할 수 있음(iIssue)」도 볼 것이 있는 자리 — 같은 dead 함수에 넣는다(규율 불변).
 assert.match(src, /btn\('invoice','계산서',iReady,iSub,dead\(iReady\|\|iPart(\|\|iIssue)?,iRetry\),iRetry,/);
-// 결정 548: 입금기한이 있는 칸도 볼 것이 있는 자리 — 같은 dead 함수에 넣고 due 표시만 덧붙인다(규율 불변).
+// 결정 570: 입금기한이 있는 칸도 볼 것이 있는 자리 — 같은 dead 함수에 넣고 due 표시만 덧붙인다(규율 불변).
 assert.match(src, /btn\('payment','입금',pReady,pSub,dead\(pReady\|\|pPart\|\|due,pRetry\),pRetry,pPart\?Math\.max\(pR,\.04\):0,'',due\?' due '\+due\.state:''\)/);
 assert.match(src, /const dead=\(ready,retry\)=>!ready&&!retry&&!\(d&&d\.hidden\);/,
   '비활성 판정은 한 곳에서만 만든다 - 뒤에 볼 것이 있는 조회 실패·비공개는 열어 둔다.');
@@ -163,7 +163,7 @@ html = box.setlSummaryHtml(null);
   assert.equal(sub(html, label), '…', '로드 전에는 값을 지어내지 말아야 합니다.');
 });
 
-// 입금기한(결정 548)
+// 입금기한(결정 570)
 html = box.setlSummaryHtml({ linked: true, totalCost: 5000000, paidAmount: 0 });
 assert.equal(button(html, '입금'),
   '<button type="button" class="tp3doc" disabled onclick="openSettlementDocument(event,\'payment\')"><span class="tp3dot"></span>입금<span class="tp3sub">미입금</span></button>',

@@ -153,7 +153,8 @@ test('M5: releaseExpiredHold — 만료 화면을 띄운 뒤 공고를 다시 �
 /* ───────────────────────── L7 · 참여 취소 ───────────────────────── */
 test('L7: 취소 응답 문구 = 실제 규칙(제출하지 않았다면 오늘 다시 참여할 수 있음) · 화면 확인 창과 같은 말', () => {
   const cancel = routeBody("router.post('/:id/cancel'");
-  const m = cancel.match(/res\.json\(\{ ok: true, message: '([^']*)' \}\)/);
+  // 결정 548 — 문구 뒤에 pairReleased 가 붙을 수 있다(문구 검사는 그대로).
+  const m = cancel.match(/res\.json\(\{ ok: true, message: '([^']*)'(?: \}\)|,\s*\.\.\.\(pairIds)/);
   assert.ok(m, '취소 성공 응답 문구를 찾을 수 있어야 한다');
   assert.ok(!/다시 참여할 수 없/.test(m[1]), '취소가 같은 날 다시 참여를 막는다고 말하면 안 된다 — ' + m[1]);
   assert.ok(m[1].includes('구매양식을 제출하지 않았다면 오늘 다시 참여할 수 있어요'), '서버 — ' + m[1]);

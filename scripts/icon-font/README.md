@@ -1,4 +1,4 @@
-# 직원 화면 아이콘 글꼴 (RwIcons) — 결정 536 · 537
+# 아이콘 글꼴 (RwIcons) — 직원 화면(결정 536 · 537) · 리뷰어 화면(결정 547)
 
 화면 코드의 그림 이모지 글자(`📦`, `⚠️` …)는 **그대로 두고**, 보이는 모양만 한 가지 단색 아이콘으로 바꾸는 작은 글꼴이다.
 이모지 코드포인트 → Font Awesome Free 6.4.0 Solid 글리프(직원 화면이 이미 쓰는 아이콘 세트).
@@ -15,7 +15,9 @@
 2. **`version` 을 올린다** — 글꼴은 1년 캐시(immutable)라 같은 이름으로 바꾸면 옛 글꼴이 남는다.
 3. 글꼴을 다시 만든다(`build.py` 맨 위 실행법). 옛 판 파일은 지운다.
 4. `frontend/workdesk.html` 의 `preload` 한 줄과 `@font-face` 두 줄의 파일 이름을 새 판으로 바꾼다.
+   **리뷰어 화면도 같은 글꼴을 쓴다(결정 547)** — 다섯 화면(`index`·`campaign`·`search`·`recruit`·`report.html`)의 `preload` 한 줄씩과 `frontend/css/reviewer-icons.css` 의 `@font-face` 두 줄도 같이 바꾼다.
 5. `node server/tests/workdeskIcons536.test.js` — 범위(unicode-range)에 빠진 글자가 있으면 넣을 줄을 알려 준다.
+   리뷰어 화면 쪽은 `node server/tests/reviewerIcons547.test.js`(범위는 `css/reviewer-icons.css` 에 있다).
 
 ## 색 점을 더하거나 바꿀 때 (`dots`)
 - `"이모지": {"shape": "dot" | "ring" | "square" | "fa:아이콘 이름", "color": "--토큰 이름" | "#rrggbb", "why": "까닭"}`.

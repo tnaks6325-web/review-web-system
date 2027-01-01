@@ -12,7 +12,7 @@ const { authMiddleware, adminOrMasterMiddleware, masterOnlyMiddleware } = requir
 const pool = require('../db/pool');
 const imageEdge = require('../services/imageEdge.service');
 const svc = require('../services/trackB.service');
-const settlementDue = require('../services/settlementDue.service');   // 입금기한 창(결정 548)
+const settlementDue = require('../services/settlementDue.service');   // 입금기한 창(결정 570)
 const participants = require('../services/participants.service');
 const authSvc = require('../services/auth.service');
 const { advertiserLinkLimiter } = require('../middleware/rateLimit.middleware');
@@ -909,7 +909,7 @@ router.get('/home/settlement', authMiddleware, internalMiddleware, async (req, r
   } catch (err) { next(err); }
 });
 
-// ── 업체관리 › 입금기한 창(결정 548) — 내부인 전용. 방식·입금일 설정 변경은 서비스가 master/admin 으로 좁힌다. ──
+// ── 업체관리 › 입금기한 창(결정 570) — 내부인 전용. 방식·입금일 설정 변경은 서비스가 master/admin 으로 좁힌다. ──
 router.get('/advertiser-due', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {
     const advertiserId = typeof req.query.advertiserId === 'string' ? req.query.advertiserId : '';
@@ -2157,6 +2157,20 @@ router.post('/campaigns/:id/confirm', authMiddleware, internalMiddleware, campai
   _campHandlers.confirm(req, res, next));
 router.put('/campaigns/:id/status', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
   _campHandlers.status(req, res, next));
+// ★ 결정 551 — 게시 전 쿠팡 가격 확인(하루 한 번). 게시 상태와 같은 게이트 · 상태 라우트는 막지 않는다(화면이 이어 부른다).
+router.get('/campaigns/:id/price-check', authMiddleware, internalMiddleware, campaignEditorMiddleware, async (req, res, next) => {
+  try {
+    const out = await require('../services/campaignPublishPriceCheck.service').getPriceCheck({ campaignId: req.params.id });
+    res.status(out.status).json(out.body);
+  } catch (err) { next(err); }
+});
+router.post('/campaigns/:id/price-check', authMiddleware, internalMiddleware, campaignEditorMiddleware, async (req, res, next) => {
+  try {
+    const out = await require('../services/campaignPublishPriceCheck.service')
+      .answerPriceCheck({ campaignId: req.params.id, body: req.body, by: _by(req) });
+    res.status(out.status).json(out.body);
+  } catch (err) { next(err); }
+});
 router.get('/campaigns/:id/preview', authMiddleware, internalMiddleware, (req, res, next) =>
   _campHandlers.preview(req, res, next));
 router.post('/campaigns/:id/dismiss', authMiddleware, internalMiddleware, campaignEditorMiddleware, (req, res, next) =>
@@ -4915,6 +4929,43 @@ router.post('/payment/result-archive/import', authMiddleware, adminOrMasterMiddl
     next(err);
   }
 });
+
+// ── 중복입금 회수 요청(결정 550) — 관리자·마스터만. 입금·지급 표는 읽기만 하고 payment_refund_requests 만 쓴다. ──
+const paymentRefundSvc = require('../services/paymentRefund.service');
+function _refundErr(err, res, next) {
+  if (err && err.code === '42P01') {
+    return res.status(503).json({ ok: false, code: 'not_ready', error: '중복입금 회수 저장소가 아직 준비되지 않았습니다(마이그레이션 263 적용 후 다시 시도하세요).' });
+  }
+  if (err instanceof paymentRefundSvc.RefundError) {
+    return res.status(err.status).json({ ok: false, code: err.code, error: err.message, ...(err.requestId ? { requestId: err.requestId } : {}),
+      ...(err.confirmReason ? { confirmReason: err.confirmReason, confirmText: err.confirmText } : {}) });
+  }
+  return _resultErr(err, res, next);
+}
+const _refund = run => async (req, res, next) => {
+  try { res.set('Cache-Control', 'no-store').json({ ok: true, ...(await run(req)) }); }
+  catch (err) { _refundErr(err, res, next); }
+};
+// 권한 두 개는 줄마다 글자 그대로 적는다 — paymentBatch 가드가 `/payment*` 선언을 그렇게 읽는다.
+// 고정 경로(lookup)를 :id 보다 먼저 둔다.
+router.get('/payment/refund/lookup', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.lookupTransfers({
+  participantId: req.query.participantId, sheetId: req.query.sheetId, tabName: req.query.tabName, rowIndex: req.query.rowIndex, name: req.query.name })));
+router.get('/payment/refund', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.list({ status: req.query.status, limit: req.query.limit })));
+router.post('/payment/refund', authMiddleware, adminOrMasterMiddleware, _refund(req => {
+  const b = req.body || {};
+  return paymentRefundSvc.createRequest({ participantId: b.participantId, firstKey: b.firstKey, secondKey: b.secondKey,
+    manual: b.manual, recipientConfirmed: b.recipientConfirmed, by: _by(req) });
+}));
+router.get('/payment/refund/:id', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.getRequest(req.params.id)));
+router.post('/payment/refund/:id/sent', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.markSent({ id: req.params.id, by: _by(req) })));
+router.post('/payment/refund/:id/returned', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.markReturned({ id: req.params.id, bankKey: (req.body || {}).bankKey, by: _by(req) })));
+router.post('/payment/refund/:id/cancel', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.cancel({ id: req.params.id, reason: (req.body || {}).reason, by: _by(req) })));
+router.post('/payment/refund/:id/reopen', authMiddleware, adminOrMasterMiddleware, _refund(req => paymentRefundSvc.reopen({ id: req.params.id, by: _by(req) })));
+router.get('/payment/refund-account', authMiddleware, adminOrMasterMiddleware, _refund(() => paymentRefundSvc.getCompanyAccountInfo()));
+router.post('/payment/refund-account', authMiddleware, adminOrMasterMiddleware, _refund(req => {
+  const b = req.body || {};
+  return paymentRefundSvc.saveCompanyAccount({ bank: b.bank, account: b.account, holder: b.holder, confirm: b.confirm, by: _by(req) });
+}));
 
 // ── 통장 자동 대조(결정 293 · 하나은행 결정 303) — 케이뱅크·하나은행 거래내역으로 회차를 확정한다. 기록은 결과 파일 반영과 같은 경로. ──
 const paymentBankSvc = require('../services/paymentBank.service');

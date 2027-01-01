@@ -168,9 +168,18 @@ console.log('\n[C] 담당자 — 번호 정리는 담당자 칸을 건드리지 
 
 console.log('\n[D] 서비스 — 무시트 게이트 · 미리보기 쓰기 0 · seq 무접촉');
 (async () => {
+  /* ★ 연도 없는 표기는 서비스가 **오늘** 기준으로 해를 정한다 — '6 / 8' 로 박아 두면 해가 바뀐 1월 1일부터
+       올해 6월(미래)로 읽혀 이 단언이 깨진다. 며칠 전 날짜를 오늘(KST)에서 만든다. */
+  const daysAgo = (n) => {
+    const d = new Date(Date.now() + 9 * 3600e3 - n * 86400e3);
+    return { at: `${d.toISOString().slice(0, 10)}T01:00:00Z`,
+      label: `${d.getUTCMonth() + 1} / ${d.getUTCDate()} (${'일월화수목금토'[d.getUTCDay()]})` };
+  };
+  const late = daysAgo(2);
+  const early = daysAgo(15);
   const roster = [
-    { id: '11111111-1111-1111-1111-111111111111', seq: 2, row_json: { '번호': '1', '구매일자': '8 / 18 (화)', '담당자': '망고', '수취인': '김분선' }, submitted_at: '2026-08-18T01:00:00Z' },
-    { id: '22222222-2222-2222-2222-222222222222', seq: 3, row_json: { '번호': '', '구매일자': '8 / 5 (수)', '담당자': '', '수취인': '장혜은' }, submitted_at: '2026-08-05T05:00:00Z' },
+    { id: '11111111-1111-1111-1111-111111111111', seq: 2, row_json: { '번호': '1', '구매일자': late.label, '담당자': '망고', '수취인': '김분선' }, submitted_at: late.at },
+    { id: '22222222-2222-2222-2222-222222222222', seq: 3, row_json: { '번호': '', '구매일자': early.label, '담당자': '', '수취인': '장혜은' }, submitted_at: early.at },
   ];
   const shapes = [
     [/FROM tab_configs/i, { rows: [{ sheetless: true }] }],
@@ -220,13 +229,15 @@ console.log('\n[D] 서비스 — 무시트 게이트 · 미리보기 쓰기 0 ·
   }
   // ── ⑤ 지나간 날짜의 빈 줄은 맨 아래(서비스 배선: filled + today 를 실제로 넘기는가)
   {
+    const d3 = daysAgo(3);
+    const d2 = daysAgo(2);
     const past = [
-      { id: 'aaaaaaaa-1111-1111-1111-111111111111', seq: 1, filled: true,  submitted_at: '2026-06-08T01:00:00Z',
-        row_json: { '번호': '1', '구매일자': '6 / 8 (월)', '수취인': '니징' } },
+      { id: 'aaaaaaaa-1111-1111-1111-111111111111', seq: 1, filled: true,  submitted_at: d3.at,
+        row_json: { '번호': '1', '구매일자': d3.label, '수취인': '니징' } },
       { id: 'bbbbbbbb-2222-2222-2222-222222222222', seq: 2, filled: false, submitted_at: null,
-        row_json: { '번호': '2', '구매일자': '6 / 8 (월)', '수취인': '' } },   // 지나간 날짜의 빈 줄
-      { id: 'cccccccc-3333-3333-3333-333333333333', seq: 3, filled: true,  submitted_at: '2026-06-09T01:00:00Z',
-        row_json: { '번호': '3', '구매일자': '6 / 9 (화)', '수취인': '박' } },
+        row_json: { '번호': '2', '구매일자': d3.label, '수취인': '' } },   // 지나간 날짜의 빈 줄
+      { id: 'cccccccc-3333-3333-3333-333333333333', seq: 3, filled: true,  submitted_at: d2.at,
+        row_json: { '번호': '3', '구매일자': d2.label, '수취인': '박' } },
     ];
     const pool = makePool([
       [/FROM tab_configs/i, { rows: [{ sheetless: true }] }],

@@ -673,6 +673,8 @@ const _subKey = (parentFolderId, name) => String(parentFolderId) + '\u0000' + St
 /** 그 폴더를 가리키던 캐시를 버린다(업로드가 실패하면 그 자리에서 부른다). */
 function invalidateSubFolderById(folderId) {
   if (!folderId) return 0;
+  // 미리 찾는 중인 조회가 이 폴더를 늦게 돌려줘도 저장하지 않게 적어 둔다(결정 566)
+  for (const w of _subFolderWarming.values()) w.dropped.add(folderId);
   let n = 0;
   for (const [k, e] of _subFolderCache) {
     if (e && e.v && e.v.id === folderId) { _subFolderCache.delete(k); n++; }
@@ -680,24 +682,61 @@ function invalidateSubFolderById(folderId) {
   return n;
 }
 
+/** 유효한(만료 전) 저장분 — 없으면 null. */
+function _freshSubFolder(key) {
+  const hit = _subFolderCache.get(key);
+  return hit && (Date.now() - hit.ts) < SUBFOLDER_TTL_MS ? hit.v : null;
+}
+
+function _putSubFolder(key, folder) {
+  // 오래된 항목부터 버려 메모리를 묶어 둔다(첫 항목 = 가장 먼저 들어온 것)
+  if (_subFolderCache.size >= SUBFOLDER_CACHE_MAX) {
+    const first = _subFolderCache.keys().next().value;
+    if (first !== undefined) _subFolderCache.delete(first);
+  }
+  _subFolderCache.set(key, { v: folder, ts: Date.now() });
+}
+
+/* ★★ 결정 566 — 사진을 확인하는 동안(review-precheck) 옵션 폴더를 미리 **찾아만** 둔다.
+   올리기(`getOrCreateSubFolder`)가 읽는 같은 저장소를 채운다. 이 함수는
+   · 폴더를 만들지 않는다(만드는 것은 올리기뿐) · 「없음」은 저장하지 않는다 · 던지지 않는다
+   · 유효한 저장분이 있으면 묻지도 시간을 늘리지도 않는다 · 같은 키는 한 번에 한 조회
+   · 조회 중에 버려진 폴더(업로드 실패)는 늦게 돌아와도 저장하지 않는다. */
+const _subFolderWarming = new Map();   // key → { done, dropped: Set<folderId> }
+
+async function warmSubFolder(parentFolderId, subFolderName) {
+  try {
+    if (!parentFolderId || !subFolderName) return;
+    const key = _subKey(parentFolderId, subFolderName);
+    if (_freshSubFolder(key)) return;
+    const running = _subFolderWarming.get(key);
+    if (running) return await running.done;
+
+    const entry = { done: null, dropped: new Set() };
+    _subFolderWarming.set(key, entry);
+    entry.done = findFolderByName(subFolderName, parentFolderId)
+      .then((found) => {
+        // 그사이 올리기가 저장했으면 그대로 둔다
+        if (found && found.id && !entry.dropped.has(found.id) && !_freshSubFolder(key)) _putSubFolder(key, found);
+      })
+      .finally(() => { _subFolderWarming.delete(key); });
+    await entry.done;
+  } catch (err) {
+    logger.warn(`[Drive] 폴더 미리 찾기 실패(무시): ${err && err.message}`);
+  }
+}
+
 async function getOrCreateSubFolder(parentFolderId, subFolderName) {
   const key = _subKey(parentFolderId, subFolderName);
-  const hit = _subFolderCache.get(key);
-  if (hit && (Date.now() - hit.ts) < SUBFOLDER_TTL_MS) return hit.v;
+  const hit = _freshSubFolder(key);
+  if (hit) return hit;
 
   // 기존 서브폴더 검색
   const existing = await findFolderByName(subFolderName, parentFolderId);
   // 없으면 생성 (OAuth 사용)
   const folder = existing || await createFolder(subFolderName, parentFolderId);
 
-  if (folder && folder.id) {
-    // 오래된 항목부터 버려 메모리를 묶어 둔다(첫 항목 = 가장 먼저 들어온 것)
-    if (_subFolderCache.size >= SUBFOLDER_CACHE_MAX) {
-      const first = _subFolderCache.keys().next().value;
-      if (first !== undefined) _subFolderCache.delete(first);
-    }
-    _subFolderCache.set(key, { v: folder, ts: Date.now() });
-  }
+  if (folder && folder.id) _putSubFolder(key, folder);
   return folder;
 }
 
@@ -1656,6 +1695,7 @@ module.exports = {
   findFolderPath,
   setFolderAnyoneReader,
   getOrCreateSubFolder,
+  warmSubFolder,
   getOAuthStatus,
   // 계정/쿼터 진단 + 소유권 점검·이전 (용량 귀속 확인)
   getAccountDiagnostics,

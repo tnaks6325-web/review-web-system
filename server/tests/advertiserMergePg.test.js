@@ -94,7 +94,7 @@ async function seed() {
   ok('브랜드 담당자는 겹치면 남는 쪽 값이 이긴다', JSON.stringify(mgr.managers) === '["이"]'
     && (await n(`SELECT COUNT(*) n FROM trackb_tab_brand_managers WHERE advertiser_id=$1`, [T])) === 2);
   ok('정산 노출 설정이 옮겨진다', (await one(`SELECT settlement_visible FROM trackb_advertiser_prefs WHERE advertiser_id=$1`, [T])).settlement_visible === false);
-  ok('입금기한 설정(결정 548)도 같은 행으로 옮겨진다', (await n(`SELECT COUNT(*) n FROM trackb_advertiser_prefs WHERE advertiser_id=$1 AND due_mode='on' AND due_pay_first=25 AND due_pay_second=10`, [T])) === 1);
+  ok('입금기한 설정(결정 570)도 같은 행으로 옮겨진다', (await n(`SELECT COUNT(*) n FROM trackb_advertiser_prefs WHERE advertiser_id=$1 AND due_mode='on' AND due_pay_first=25 AND due_pay_second=10`, [T])) === 1);
   ok('투입 완료 알림톡 발송 기록이 남는 업체로 옮겨진다(결정 484)', (await n(`SELECT COUNT(*) n FROM trackb_deploy_notify_sends WHERE advertiser_id=$1`, [T])) === 1 && (await n(`SELECT COUNT(*) n FROM trackb_deploy_notify_sends WHERE advertiser_id=$1`, [S])) === 0);
   ok('코멘트 읽음 표시·업체 세션 즐겨찾기가 따라온다',
     (await n(`SELECT COUNT(*) n FROM trackb_thread_seen WHERE user_key='adv:${T}'`)) === 1

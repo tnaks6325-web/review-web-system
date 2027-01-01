@@ -22,7 +22,10 @@ const MIG_LOCK_RETRIES = 3;
 // 실행 코드가 요구하는 컬럼(없으면 사용자 대면 500). 마이그레이션이 실패해도 listen 하면
 // /health 는 통과하고 해당 기능만 42703 으로 죽어 "무신호 전면장애"가 된다.
 const REQUIRED_SCHEMA = [
-  // 261 — 광고주 입금기한(결정 548 · 없으면 입금기한 창 읽기·저장이 42703/42P01 로 죽고, 정산 화면은 기한만 빠진다)
+  // 262 — 쿠팡 가격 변동(결정 549 · 없으면 가격 신고 기록·신고자 목록이 42703 으로 죽는다)
+  ['campaign_price_reports', 'source'], ['campaign_price_reports', 'expected_amount'], ['campaign_price_reports', 'paid_amount'],
+  ['campaign_price_alerts', 'seen_amount'], ['campaign_price_alerts', 'ae_notified_at'],
+  // 264 — 광고주 입금기한(결정 570 · 없으면 입금기한 창 읽기·저장이 42703/42P01 로 죽고, 정산 화면은 기한만 빠진다)
   ['trackb_advertiser_prefs', 'due_mode'], ['trackb_advertiser_prefs', 'due_pay_first'], ['trackb_advertiser_prefs', 'due_pay_second'],
   ['trackb_settlement_due', 'confirmed_on'], ['trackb_settlement_due', 'due_date'],
   // 240 — 체험단 투입 완료 알림톡 업체 설정(결정 484 · 없으면 설정 저장·자동 점검이 42703 으로 죽는다)
@@ -96,6 +99,7 @@ const REQUIRED_SCHEMA = [
   ['recruit_campaigns', 'blog_fast_bonus'],       // 248 — 블로그 빠른 포스팅 추가금 구간표(결정 512 · 공고 저장·리뷰어 안내가 읽는다)
   ['campaign_applications', 'blog_fast_bonus_snapshot'], // 248 — 신청 때 박제한 구간표(없으면 신청 UPDATE 가 42703 — 참여 전면 실패 방지로 부팅에서 막는다)
   ['order_submissions', 'blog_fast_bonus_snapshot'],     // 248 — 주문으로 이관된 구간표(입금 계산이 읽는다 — 칸이 없으면 추가금이 조용히 0원이 되므로 부팅에서 막는다)
+  ['campaign_applications', 'pair_application_id'],      // 261 — 함께 신청 짝(결정 548 · 참여권 계산·작업 내용 잠금·취소 연쇄가 읽는다 — 없으면 참여권 판정이 42703)
   ['order_submissions', 'blog_delivered_at'],     // 248 — 「받았어요」 서버 시각(입금 계산 · 포스팅 게이트가 읽는다)
   ['order_submissions', 'blog_posted_at'],        // 248 — 포스팅을 낸 서버 시각(입금 계산이 읽는다)
   ['order_submissions', 'blog_posted_by_staff'],  // 249 — 직원 대행 포스팅 박제(기록용 — 결정 521 로 판정에서는 빠졌다 · 칸이 없으면 대행 제출 UPDATE 가 42703 이므로 부팅에서 막는다)
@@ -451,6 +455,12 @@ async function runMigrations() {
       logger.info('✅ 스케줄러 시작됨');
     } else {
       logger.info('⏭ 개발 환경 — 기존 CRON 스케줄러 비활성화 (수동 빌드 사용)');
+    }
+
+    // AI 판별 예시사진 미리 받기(결정 565) — 뒤에서, 실패해도 서버는 그대로
+    if (process.env.NODE_ENV !== 'test') {
+      require('./src/services/reviewInspect.service').warmSampleCache()
+        .catch(err => logger.warn(`[reviewInspect] 예시이미지 미리 받기 실패(무시): ${err.message}`));
     }
 
     // (스마트 빌드 스케줄러(5분 시트 변경감지)와 제출열 핫픽스 1회성 강제 전체 재빌드(submitcol_fix_20260804_rebuilt)는

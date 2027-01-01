@@ -176,11 +176,17 @@ router.post('/image-extract', imageApiLimiter, async (req, res, next) => {
        명의 확인 증명에는 쓰지 않는다(화면이 첫 장 증명만 제출에 싣는다). */
     const secondCapture = Number(req.body && req.body.captureIndex) === 2;
     /* 결제금액 규칙(2026-12-07) — 작업 설정(배송비 조건·사전 협의 쿠폰)을 읽어 판독 계산에 태운다(계산은 capturePayment 단일 출처).
-       작업 좌표가 없거나 조회가 실패하면 미설정(= 기본 규칙: 상품+배송비, 쿠폰·포인트 안 뺌) — 어떤 실패도 판독을 막지 않는다. */
+       작업 좌표도 campaignId 도 없거나 조회가 실패하면 미설정(= 기본 규칙: 상품+배송비, 쿠폰·포인트 안 뺌) — 어떤 실패도 판독을 막지 않는다. */
     let paymentSettings;
     try {
-      paymentSettings = await require('../services/capturePayment.service').loadSettings({
-        sheetId: String((req.body && req.body.sheetId) || '').trim(), tabName: String((req.body && req.body.tabName) || '').trim() });
+      const cp = require('../services/capturePayment.service');
+      const sheetId = String((req.body && req.body.sheetId) || '').trim();
+      const tabName = String((req.body && req.body.tabName) || '').trim();
+      /* 결정 554 — 공고 안 구매양식은 작업 좌표 없이 campaignId 만 보낸다. 작업 설정 조회와 공고 금액 대조에 같이 쓴다(제출은 검증된 홀드의 공고로 같은 설정을 읽는다). */
+      const raw = req.body && req.body.campaignId;
+      const campaignId = typeof raw === 'string' && raw.trim().length <= 80 ? raw.trim() : '';
+      paymentSettings = await cp.loadSettings({ campaignId, sheetId, tabName });
+      paymentSettings = { ...paymentSettings, noticeAmounts: await cp.loadNoticeAmounts({ campaignId, sheetId, tabName }) };
     } catch (_) { paymentSettings = undefined; }
     const result = await extractOrderFromImage(imageBase64, mimeType || 'image/jpeg', { samples: extractionSamples, allowSecondCapture: secondCapture, paymentSettings });
     result.priceNote = require('../services/capturePayment.service').reviewerNote(result.priceInfo);
@@ -422,6 +428,26 @@ router.post('/image-upload', imageUploadLimiter, async (req, res, next) => {
   }
 });
 
+/* ★★ 결정 566 — 확인하는 동안 올리기가 쓸 옵션 폴더를 뒤에서 찾아 둔다(읽기만 · 폴더 생성 0).
+   올리기와 같은 `tab_configs.folder_url` 을 읽고, 주소가 없으면 아무것도 하지 않는다(폴더 경로는 올리기가 만든다).
+   ★ 부르는 쪽은 기다리지 않는다 — 여기서 난 실패는 여기서 끝난다(응답에 영향 0). */
+const OPTION_FOLDER_NAME_MAX = 200;
+async function warmReviewOptionFolder(sheetId, tabName, optionFolderName) {
+  try {
+    if (typeof optionFolderName !== 'string') return;
+    const name = optionFolderName.trim();
+    if (!name || name.length > OPTION_FOLDER_NAME_MAX || !sheetId || !tabName) return;
+    const { rows } = await pool.query(
+      'SELECT folder_url FROM tab_configs WHERE sheet_id = $1 AND tab_name = $2 LIMIT 1',
+      [sheetId, tabName]
+    );
+    const parentId = driveService.extractFolderIdFromUrl(rows[0]?.folder_url);
+    if (parentId) await driveService.warmSubFolder(parentId, name);
+  } catch (err) {
+    logger.warn(`[review-precheck] 옵션 폴더 미리 찾기 실패(무시): ${err.message}`);
+  }
+}
+
 // ═══════════════════════════════════════════════════════════
 // ═══════════════════════════════════════════════════════════
 // POST /api/image/review-precheck — 1차 필터(M0): 첨부 시점 리뷰/채널 판별
@@ -432,13 +458,13 @@ router.post('/image-upload', imageUploadLimiter, async (req, res, next) => {
 // ★ 현재 리뷰어 화면은 X-Reviewer-Token을 보내며, 중복 차단 신원은 검증된 세션에서만 읽는다.
 //   같은 이미지는 Gemini 해시 캐시로 상각되고 남용은 reviewPrecheckLimiter 로 막는다
 //   (결정 406 — 업로드와 통을 나누고 검증된 리뷰어는 리뷰어별로 센다 · 주소별 상한 유지).
-// Body: { base64, mimeType, sheetId, tabName, slotKey }
+// Body: { base64, mimeType, sheetId, tabName, slotKey, optionFolderName? }
 // ═══════════════════════════════════════════════════════════
 router.post('/review-precheck', reviewPrecheckLimiter, async (req, res) => {
   // ★★ 이 핸들러는 어떤 경우에도 500 을 내지 않는다 — 1차 필터의 장애가
   //    리뷰어의 첨부·제출을 막으면 막으려던 사고보다 큰 피해가 된다(fail-open).
   try {
-    const { base64, mimeType, sheetId, tabName, slotKey, rowIndex, reviewerName, phone8 } = req.body || {};
+    const { base64, mimeType, sheetId, tabName, slotKey, rowIndex, reviewerName, phone8, optionFolderName } = req.body || {};
     const inspect = require('../services/reviewInspect.service');
     const reviewerIdentity = verifiedReviewerIdentity(req);
 
@@ -471,6 +497,9 @@ router.post('/review-precheck', reviewPrecheckLimiter, async (req, res) => {
     if (!inspect.PRECHECK_ENABLED) return pass('disabled');
     if (!base64) return pass('no_image');
     if (String(slotKey || 'review') !== 'review') return pass('not_review_slot');
+
+    // 결정 566 — 곧 올릴 옵션 폴더를 뒤에서 찾아 둔다(검증된 리뷰어만 · 기다리지 않는다)
+    if (reviewerIdentity) void warmReviewOptionFolder(sheetId, tabName, optionFolderName);
 
     // ★ 기대 채널을 **먼저** 읽는다 — 예시이미지 선택에 필요하고, 제출 시점 검수와
     //   같은 samples 를 써야 AI 캐시가 공유된다(첨부 판정이 제출 때 히트).

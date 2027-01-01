@@ -218,6 +218,12 @@
       .pcard .pt-badge.cr{background:#FFF7ED;color:#B45309;border:1px solid #FDBA74}
       /* 좌측 상단: 관리자수정 버튼 + 상태 리본 */
       .pcard .pt-topleft{position:absolute;top:8px;left:8px;z-index:6;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+      /* ★ 왼쪽 위 표시와 오른쪽 위 배지가 함께 있는 카드(결정 467 추기) — 따로 띄우면 좁은 카드에서 서로 올라타 「Q&A」가 「모집 종료」에 가렸다.
+         한 줄(.pt-top)에 나란히 놓아 배지는 남은 폭 안에서 접히고, 가장 긴 배지도 못 들어가면 통째로 다음 줄로 간다. 행 보기는 아래 자기 규칙(제목 위 칸에 흐름으로 놓는다). */
+      .pcard .pt-top{position:absolute;top:8px;left:8px;right:8px;z-index:6;display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start;pointer-events:none}
+      .pcard .pt-top>*{pointer-events:auto}
+      .pcard .pt-top .pt-topleft{position:static;flex:none;order:-1}
+      .pcard .pt-top .pt-badges{position:static;flex:1 1 0;min-width:min-content;max-width:none}
       .pcard .pt-ribbon{font-size:.6rem;font-weight:900;border-radius:6px;padding:2px 7px;color:#fff}
       .pcard .pt-ribbon.done{background:#F59E0B}
       .pcard .pt-ribbon.closedr{background:#94A3B8}
@@ -230,9 +236,11 @@
            (행 전용 HTML을 따로 만들면 상태 규칙이 두 벌이 되어 반드시 드리프트한다)
          부모 .rc-list.rc-view-row 가 켜지면 적용 — index.html applyRecruitView()가 토글. */
       .rc-view-row .pcards-grid{grid-template-columns:minmax(0,1fr);gap:8px}
-      .rc-view-row .pcard{flex-direction:row;align-items:stretch;max-width:100%}
+      /* ★ 왼쪽 92px = 썸네일(두 줄 다 차지) / 오른쪽 = 위 칸(표시·배지) + 아래 칸(본문). 위 칸은 최소 26px — 표시가 한 줄이면 종전 높이 그대로,
+         두 줄로 접히면 그만큼 카드가 늘어난다(종전엔 떠 있어서 서로·제목 위에 올라탔다 · 결정 467 추기 2). */
+      .rc-view-row .pcard{display:grid;grid-template-columns:92px minmax(0,1fr);grid-template-rows:minmax(26px,auto) 1fr;align-items:stretch;max-width:100%}
       /* 썸네일: 좌측 고정폭(정사각 해제). position:static 으로 낮춰 내부 절대배치가 .pcard 기준이 되게 */
-      .rc-view-row .pcard .pthumb{position:static;width:92px;flex:0 0 92px;aspect-ratio:auto;min-height:92px}
+      .rc-view-row .pcard .pthumb{position:static;width:92px;grid-area:1/1/3/2;aspect-ratio:auto;min-height:92px}
       .rc-view-row .pcard .pt-img{height:100%;object-fit:cover}
       .rc-view-row .pcard .pt-ph{height:100%;font-size:1.5rem}
       .rc-view-row .pcard .pt-ph,.rc-view-row .pcard .pt-fb{gap:5px}
@@ -242,10 +250,9 @@
       .rc-view-row .pcard .pt-ovl .ot{font-size:.76rem}
       .rc-view-row .pcard .pt-ovl .ol,.rc-view-row .pcard .pt-ovl .lab{font-size:.53rem}
       .rc-view-row .pcard .pt-ovl .live-pill{font-size:.5rem;padding:1px 6px}
-      /* 채널·배송 배지 + 별표: 행 우측 상단 */
-      .rc-view-row .pcard .pt-badges{top:7px;right:8px;max-width:calc(100% - 104px)}
-      /* [인기!]·상태 리본: 본문 시작점(썸네일 오른쪽) 상단 */
-      .rc-view-row .pcard .pt-topleft{top:7px;left:102px;flex-direction:row;flex-wrap:wrap;gap:4px;max-width:calc(100% - 190px)}
+      /* 위 칸: 왼쪽 = [인기!]·상태 리본, 오른쪽 = 채널·배송 배지. 접히는 법은 카드 보기(.pt-top)와 같다 */
+      .rc-view-row .pcard>:is(.pt-top,.pt-topleft,.pt-badges){position:static;grid-area:1/2;margin:7px 8px 1px 10px;max-width:none;align-self:start}
+      .rc-view-row .pcard .pt-topleft{flex-direction:row;flex-wrap:wrap;gap:4px}
       /* 인기 배지: 이모지 글꼴 때문에 기본 줄높이가 커져 제목 윗부분을 덮었다(크롬 4px) → 줄높이 고정 */
       .rc-view-row .pcard .pt-pop{line-height:1.2}
       /* 재참여 띠(시안 A = 썸네일 하단 띠): 행 보기는 썸네일이 position:static 이라 띠가 카드 전체 폭으로
@@ -255,9 +262,9 @@
       .rc-view-row .pcard .peditchip{bottom:6px;left:6px;font-size:.55rem;padding:2px 6px}
       /* 행 보기에선 우하단에 [참여하기] 버튼이 와서 겹친다 → 수정 칩 위로 쌓는다 */
       .rc-view-row .pcard .pmochip{bottom:25px;left:6px;right:auto;font-size:.55rem;padding:2px 6px}
-      /* 본문: 배지열과 겹치지 않게 상단 여백. ★ min-width:0 필수 —
-         flex 자식 기본값 min-width:auto 라 긴 제목이 줄지 않고 행 전체가 가로로 넘친다(말줄임도 안 먹음) */
-      .rc-view-row .pcard .pbody{padding:26px 10px 9px;gap:4px;justify-content:center;min-width:0;flex:1 1 auto}
+      /* 본문: 상단 여백은 위 칸(최소 26px)이 만든다. ★ min-width:0 필수 —
+         격자 자식 기본값 min-width:auto 라 긴 제목이 줄지 않고 행 전체가 가로로 넘친다(말줄임도 안 먹음) */
+      .rc-view-row .pcard .pbody{grid-area:2/2;padding:0 10px 9px;gap:4px;justify-content:center;min-width:0}
       .rc-view-row .pcard .ptitle{-webkit-line-clamp:1;font-size:.79rem;overflow:hidden;display:block;white-space:nowrap;text-overflow:ellipsis}
       .rc-view-row .pcard .pmeta{font-size:.65rem;gap:5px}
       /* 게이지: 라벨과 막대를 한 줄로 압축(행 높이 절약) */
@@ -281,6 +288,11 @@
       /* 오버레이: 오픈전(회색) / 모집중 시간창(구매마감 카운트다운, 라이브) */
       .pcard .pt-ovl{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px;text-align:center}
       .pcard .pt-ovl.pre{background:rgba(24,30,45,.62);backdrop-filter:grayscale(1)}
+      /* 아주 좁은 폰 — 위쪽 표시가 둘 다 있는 카드만 배지 안쪽 여백을 줄이고, 배지는 한 덩어리로 다음 줄에(한 개씩 세 줄로 쌓이면 가운데 글을 덮는다 · 결정 467 추기) */
+      @media(max-width:360px){
+        .pcards-grid .pcard .pt-top .pt-badges{flex-basis:auto;gap:3px}
+        .pcards-grid .pcard .pt-top :is(.pt-badge,.pt-ribbon,.pt-pop){padding-left:4px;padding-right:4px}
+      }
       /* 결정 467: 아주 좁은 폰(≤360 · 2열 카드 폭 ≈137px)은 오른쪽 위 배지가 두 줄로 접혀 가운데 「지금 참여 가능」 알약·카운트다운을 덮었다 — 그 폭에서만 오버레이 글을 사진 아래쪽으로 */
       @media(max-width:360px){.pcards-grid .pcard .pt-ovl.now{justify-content:flex-end;padding-bottom:10px}}
       .pcard .pt-ovl.now{background:linear-gradient(180deg,rgba(10,16,30,.26),rgba(10,16,30,.64))}
@@ -992,7 +1004,7 @@
       ? `<button type="button" class="pmochip" onclick="event.stopPropagation();event.preventDefault();CampCards.openManualOrder('${_esc(c.id)}')">🧾 외부모집 수동제출</button>`
       : '';
     // ★ 064: [인기!] 배지 — 관리자가 인기 설정한 공고(최근 1일 일반 제출완료 1건당 1건 참여 조건)
-    const popBadge = c.is_popular === true ? `<span class="pt-pop">🔥 인기!</span>` : '';
+    const popBadge = c.is_popular === true ? `<span class="pt-pop">🔥 인기</span>` : '';
     // ★ 085: 리뷰어 미노출(내부 테스트) 배지 — 관리자 화면에서만. 리뷰어 응답엔 이 필드가 없어
     //   렌더될 일이 없지만, admin 분기로 한 번 더 못 박는다(공개 뷰에 관리 레이어 유출 금지 규율).
     const hidBadge = (admin && c.reviewer_hidden === true)
@@ -1013,6 +1025,8 @@
       ? `<span class="pt-pop" style="background:#0F766E" title="작업표 ${sug.filled}/${sug.total}줄이 모두 채워졌습니다 — 모집이 끝났다면 [⋯] → [📦 보관]">📦 보관 제안</span>` : '';
     const topleft = (popToggle || ribbon || popBadge || hidBadge || cleanBadge || arcBadge || arcSuggestBadge)
       ? `<div class="pt-topleft">${popToggle}${arcBadge}${arcSuggestBadge}${hidBadge}${cleanBadge}${popBadge}${ribbon}</div>` : '';
+    // 둘 다 있을 때만 한 줄로 묶는다(서로 자리를 비켜 준다). 하나뿐인 카드는 묶지 않는다. 썸네일 밖(.pcard 바로 아래)에 둔다 — 행 보기에서 제목 위 칸에 흐름으로 놓기 위해서(카드 보기는 .pcard 기준으로 떠 있어 자리가 같다). 적는 순서(배지 → 왼쪽 표시)는 종전대로 — 행 보기에서 위에 놓이는 쪽이 바뀌지 않게, 왼쪽 자리는 CSS order 가 정한다.
+    const tops = (topleft && badges) ? `<div class="pt-top">${badges}${topleft}</div>` : badges + topleft;
 
     // 오버레이: 오픈 전(회색·오픈까지) / 모집 중 시간창(라이브·오늘 구매마감까지)
     /* ★ 주말 미게시(104) — 썸네일에 "재개까지" 카운트다운. 종전에는 이 상태에서 오버레이가 통째로
@@ -1203,7 +1217,7 @@
       <article class="pcard${isClosed && !isDraft ? ' is-closed' : ''}${isDaily ? ' is-dim' : ''}${isDraft ? ' pc-draft' : ''}${delMode ? ' pc-del' : ''}${picked ? ' pc-picked' : ''}"
            data-camp-id="${_esc(c.id)}" style="cursor:default">
         ${delOvl}
-        <div class="pthumb${thumbCls}${overlay ? ' pt-hasovl' : ''}">${thumbInner}${overlay}${badges}${topleft}</div>
+        <div class="pthumb${thumbCls}${overlay ? ' pt-hasovl' : ''}">${thumbInner}${overlay}</div>${tops}
         <div class="pbody">
           <h3 class="ptitle">${_esc(c.title || '(제목 없음)')}</h3>${sodHtml ? `
           <div class="pt-sodrow" style="margin:-2px 0 4px;line-height:1.3">${sodHtml}</div>` : ''}
@@ -1222,7 +1236,7 @@
     return `
       <article class="pcard${isClosed ? ' is-closed' : ''}${isDaily ? ' is-dim' : ''}" data-camp-id="${_esc(c.id)}"
            onclick="location.href='campaign.html?id=${encodeURIComponent(c.id)}'">
-        <div class="pthumb${thumbCls}${overlay ? ' pt-hasovl' : ''}">${thumbInner}${overlay}${badges}${topleft}${repurchaseSash}${editChip}${moChip}</div>
+        <div class="pthumb${thumbCls}${overlay ? ' pt-hasovl' : ''}">${thumbInner}${overlay}${repurchaseSash}${editChip}${moChip}</div>${tops}
         <div class="pbody">
           <h3 class="ptitle"><a href="campaign.html?id=${encodeURIComponent(c.id)}" onclick="event.stopPropagation()">${_esc(c.title || '(제목 없음)')}</a></h3>
           ${c.nowRecruiting ? `<div class="pt-now" style="font-size:.74rem;font-weight:700;color:var(--rv-link,#1D4ED8);margin:-2px 0 4px">지금 모집: ${_esc(c.nowRecruiting)}</div>` : ''}

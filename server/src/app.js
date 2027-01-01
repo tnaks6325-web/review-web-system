@@ -130,6 +130,9 @@ app.use('/api/trackb/review-reminders', reviewReminderRoutes);
 app.use('/api/trackb/photos', require('./routes/photoBundle.routes'));   // 결정 511 — 포토사진 분배(직원 · 워크데스크 SSO 토큰도 이 경로 아래에서만 통한다)
 app.use('/api/trackb', trackBRoutes);              // Track B(평행 트랙) — master/광고주 스코프, 라이브 무영향
 
+// 중복입금 회수 — 리뷰어 링크 화면의 조회(결정 550 · 로그인 없음 · GET 만 · 열쇠는 헤더)
+app.use('/api/refund', require('./routes/refundPublic.routes'));
+
 // 리뷰 이미지 수정요청 (리뷰어 → 관리자 승인 → [리뷰] 폴더 파일 교체)
 app.use('/api/review-edit', reviewEditRoutes);
 // 작업보드 통합 — 상태 보기·비상 정지(rollback-mode)만 남김(준비 입구 5개는 2026-10-02 제거, 결정 186 71번)

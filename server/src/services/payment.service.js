@@ -182,6 +182,31 @@ function paymentRecordLockSql(splitSql = 'FALSE') {
    ══════════════════════════════════════════════════════════ */
 
 /**
+ * 입금 대상 **후보 조회 하나**만 JIT 를 끄고 돌린다(결정 562 · 결정 561 과 같은 이유 — 예상 비용이 부풀어 JIT 컴파일만 1.3초).
+ * SET LOCAL 이라 이 트랜잭션에만 적용되고, 빌린 연결을 돌려준 뒤 다른 조회에는 남지 않는다(LOCAL 없는 SET 금지).
+ * ★★ 호출자가 넘긴 연결(paymentDbContext)은 그대로 쓴다 — 잠금을 쥔 트랜잭션일 수 있어(동시진행 지급 직전 재확인),
+ *    여기서 BEGIN·COMMIT 을 보내면 **호출자의 트랜잭션이 끝나 이중 지급 잠금이 풀린다**.
+ */
+async function _queryCandidates(sql, params) {
+  const callerDb = paymentDbContext.getStore();
+  if (callerDb) return callerDb.query(sql, params);
+  const client = await pool.connect();
+  let releaseError;
+  try {
+    await client.query('BEGIN READ ONLY');
+    await client.query('SET LOCAL jit = off');
+    const result = await client.query(sql, params);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (e) { releaseError = e; }
+    throw err;
+  } finally {
+    client.release(releaseError);
+  }
+}
+
+/**
  * 오늘 입금해야 할 건 목록.
  * @param {object} opts { sheetId?, tabName? } 특정 탭만 보고 싶을 때(선택)
  * @returns {{items:Array, summary:object}}
@@ -255,10 +280,13 @@ async function listPaymentTargets(opts = {}) {
          WHERE mp.sheet_id = ri.sheet_id AND mp.tab_name = ri.tab_name
            AND mp.row_index = ri.row_index)`,
     // ★ 다운로드 이력 잠금 — 살아있는 회차 항목이 있으면 제외
+    // ★★ 결정 562 — 끝의 OFFSET 0 을 떼지 말 것: 줄마다 색인으로 찾게 붙잡는 표시다. 떼면 DB 가 조인으로 풀어
+    //    회차 항목 표 전체를 수백 번 다시 훑는다(운영 실측 4.2초 → 1.4초). 제외 조건 자체는 그대로다.
     `NOT EXISTS (
         SELECT 1 FROM payment_batch_items pi
          WHERE pi.sheet_id = ri.sheet_id AND pi.tab_name = ri.tab_name
-           AND pi.row_index = ri.row_index AND pi.status IN ('pending','paid'))`,
+           AND pi.row_index = ri.row_index AND pi.status IN ('pending','paid')
+        OFFSET 0)`,
     // 실제 입금 원장은 성공했는데 작업보드 표시·장부 재생성만 누락된 경우도 재지급 대상으로 살려내지 않는다.
     // 단, 관리자가 나중에 해당 행을 '미입금'으로 명시 정정(is_paid=false)한 경우에는 그 이전 원장만 풀어준다.
     // 정정 후 새 입금 원장이 생기면 시각 비교로 다시 잠겨 중복 이체를 막는다.
@@ -321,7 +349,7 @@ async function listPaymentTargets(opts = {}) {
   const rows = [];
   let offset = 0;
   while (rows.length < resultLimit) {
-    const { rows: pageRows } = await _db().query(candidateSql, [...params, pageSize, offset]);
+    const { rows: pageRows } = await _queryCandidates(candidateSql, [...params, pageSize, offset]);
     if (!pageRows.length) break;
     const eligibleRows = accountsOnly ? pageRows : await filterReceiptEligiblePaymentRows(_db(), pageRows);
     rows.push(...eligibleRows.slice(0, resultLimit - rows.length));
@@ -2335,6 +2363,7 @@ async function listBatches(limit = 50) {
             ARRAY(SELECT r.result_seq FROM unconfirmed_transfer_reviews r WHERE r.upload_id = ru.id
                   UNION SELECT e.result_seq FROM external_work_transfers e
                    WHERE e.file_sha256 = COALESCE(ru.file_sha256, encode(sha256(ru.file_blob), 'hex'))) AS result_resolved_seqs,
+            COALESCE(ru.file_sha256, encode(sha256(ru.file_blob), 'hex')) AS result_sha,
             -- 결정 317 — 표시만 남은 대량이체도 되돌리기 창을 열 수 있게(Codex P2)
             (SELECT COUNT(*)::int FROM external_work_transfers e
               WHERE e.file_sha256 = COALESCE(ru.file_sha256, encode(sha256(ru.file_blob), 'hex'))) AS result_external_count
@@ -2347,7 +2376,17 @@ async function listBatches(limit = 50) {
           ORDER BY (applied = TRUE) DESC, applied_at DESC NULLS LAST, uploaded_at DESC, id DESC LIMIT 1
        ) ru ON TRUE
        ORDER BY b.created_at DESC LIMIT $1`, [Math.min(200, Math.max(1, limit))]);
-  return rows.map(_batchView);
+  // 결정 550 — 중복입금 회수를 요청한 이체도 미확인 건수에서 뺀다(읽기만 · 취소하면 다시 센다)
+  // 이 조회가 실패해도 회차 목록은 연다 — 「빼지 않음」으로 넘기고 경고만 남긴다.
+  let hidden = new Map();
+  try {
+    hidden = await require('../utils/paymentRefundHidden').hiddenResultSeqs(rows.map(r => ({
+      id: r.result_upload_id, sha: r.result_sha,
+      rows: r.result_summary && r.result_summary.preview && r.result_summary.preview.unmatchedResults,
+    })), _db());
+  } catch (e) { logger.warn(`[payment] 회수 요청 이체 조회 실패 — 미확인 건수에서 빼지 않음: ${e.message}`); }
+  return rows.map(r => _batchView(hidden.has(r.result_upload_id)
+    ? { ...r, result_resolved_seqs: [...(r.result_resolved_seqs || []), ...hidden.get(r.result_upload_id)] } : r));
 }
 
 /** 회차 상세(항목 포함) */

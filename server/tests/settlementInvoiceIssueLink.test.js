@@ -51,7 +51,7 @@ box.STATE.role = 'advertiser';
 ok(/disabled/.test(invBtn(box.setlSummaryHtml(NOINV))) && !/ issue"/.test(invBtn(box.setlSummaryHtml(NOINV))), '★ 업체(광고주) 화면에는 발행 입구를 열지 않는다(종전 회색)');
 box.STATE.role = 'staff';
 
-// 입금기한(결정 548) — 계산서 칸과 같은 줄의 입금 칸
+// 입금기한(결정 570) — 계산서 칸과 같은 줄의 입금 칸
 const payBtn = h => (h.match(/<button[^>]*openSettlementDocument\(event,'payment'\)[\s\S]*?<\/button>/) || [''])[0];
 ok(payBtn(box.setlSummaryHtml(NOINV)) === '<button type="button" class="tp3doc" disabled onclick="openSettlementDocument(event,\'payment\')"><span class="tp3dot"></span>입금<span class="tp3sub">미입금</span></button>',
   '기한이 없으면 입금 칸은 종전과 같다');
