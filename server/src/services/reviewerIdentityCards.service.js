@@ -461,6 +461,11 @@ async function readOrderCardBinding(db, cardId) {
   return (await db.query('SELECT owner_reviewer_id,phone8 FROM reviewer_identity_cards WHERE id=$1', [cardId])).rows[0];
 }
 
-module.exports = { buildCardsFromReviewer, syncOwnerCards, planOwnerSync, reconcileCards, readOrderCardBinding,
+// 같은 확인을 여러 카드에 한 번에(리뷰어 홈 구매사진 목록 · 결정 567).
+async function readOrderCardBindings(db, cardIds) {
+  return (await db.query('SELECT id,owner_reviewer_id,phone8 FROM reviewer_identity_cards WHERE id=ANY($1::uuid[])', [cardIds])).rows;
+}
+
+module.exports = { buildCardsFromReviewer, syncOwnerCards, planOwnerSync, reconcileCards, readOrderCardBinding, readOrderCardBindings,
   findSubIndex, syncCardsAfterWrite, mutateSubAccountsInTx, mutateSubAccounts,
   cardKeysEnabled, loadActiveCards, mapSubsToCards, findParticipationCard, syncOwnerCardsSoon, _test: { nameKey, phone8Of } };
