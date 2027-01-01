@@ -374,7 +374,7 @@ test('⑨ 중복(24시간)·재참여 기간으로 걸린 줄은 한 번 확인�
   await B.M.submit();
   assert.strictEqual(posts.length, 2);
   assert.deepStrictEqual(posts[1], { force: true, allowRepurchase: true, n: 2 });
-  // 결정 563: 이 세 줄은 캡처가 없어 「캡처 없음」 확인이 한 번 더 있다
+  // 결정 568: 이 세 줄은 캡처가 없어 「캡처 없음」 확인이 한 번 더 있다
   assert.strictEqual(B.dialogs.filter(d => d.startsWith('confirm:') && !/구매캡처가 없습니다/.test(d)).length, 2, '제출 확인 + 겹침 확인 한 번');
   assert.ok(!B.html().includes('실패'), '확인 뒤에는 모두 접수');
 });
@@ -412,7 +412,7 @@ test('⑪ Track B 신청 목록은 관리자 경로와 같은 핸들러(같은 �
   assert.match(src, /apps: _handler\(_campRoutes, '[A-Za-z]+'\)/);
 });
 
-/* ── ⑫ 결정 563: 캡처 없는 줄이 있으면 보내기 직전에 한 번 더 묻는다 ── */
+/* ── ⑫ 결정 568: 캡처 없는 줄이 있으면 보내기 직전에 한 번 더 묻는다 ── */
 const NOCAP = /구매캡처가 없습니다/;
 /** confirm 답을 정할 수 있는 화면 — answer(m) 이 false 면 [취소] */
 function bootAsk(answer, srv) {
