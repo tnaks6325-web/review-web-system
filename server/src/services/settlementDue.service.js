@@ -29,8 +29,8 @@ const _trackB = () => require('./trackB.service');
 const _tabKey = (sheetId, tabName) => sheetId + '\t' + tabName;
 
 /* 기한을 말할 수 있는 계약인가 — 다 냄 · 계약 조회 실패 · 총비용 모름이면 말하지 않는다(모르는 것을 「지남」이라 하지 않는다).
-   견적 조회에 실패하면 총비용은 계약금액 폴백이라 실제 총비용을 모르는 것이다. */
-function _totalKnown(row) { return !(row.quoteLookupFailed && !row.quote) && Number(row.totalCost) > 0; }
+   견적 조회에 실패하면 총비용은 계약금액 폴백이거나 옛 견적이다 — 그 사이 견적이 낮아졌으면 다 낸 계약이 「지남」이 된다. */
+function _totalKnown(row) { return !row.quoteLookupFailed && Number(row.totalCost) > 0; }
 function _fullyPaid(row) { return Number(row.totalCost) > 0 && Number(row.paidAmount || 0) >= Number(row.totalCost); }
 /* 계약 조회가 실패해 옛 값을 쓰는 중(salesLookupFailed)이면 그 사이 입금됐을 수 있어 기한을 말하지 않는다. */
 function _payable(row) { return !!row.salesId && !row.proxyDown && !row.salesLookupFailed && _totalKnown(row) && !_fullyPaid(row); }

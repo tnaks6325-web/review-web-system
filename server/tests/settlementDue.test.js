@@ -376,10 +376,44 @@ global.fetch = async (url) => {
     }
   });
 
-  await t('홈 묶음 조회: 되면 기한이 있고, 묶음·하나씩 모두 끊겨 마지막 값을 쓰면 기한만 없고, 돌아오면 다시 있다', async () => {
+  await t('견적 조회만 실패해 옛 견적을 쓰는 동안에도 기한 없음(네 경로·창) — 견적이 낮아져 다 낸 계약을 「지남」이라 하지 않는다', async () => {
+    await setPref('on'); await seedConfirmed(); await manualRow('S_SHARED', '2000-01-10');
+    const realNow = Date.now;
+    let skew = 6 * 60 * 1000;                   // 앞 시험이 앞당긴 시각에 저장한 값보다 뒤로
+    Date.now = () => realNow() + skew;
+    const C = CONTRACTS.S_SHARED, was = { ...C };
+    const read = async () => ({
+      업체관리: (await summary()).get('작업A1'),
+      광고주: (await lensMap()).get('작업A1'),
+      작업칸: await forTab('작업A1', 'master'),
+      홈: (await home()).get('작업A1'),
+    });
+    const win = async () => (await due.getAdvertiserDue({ advertiserId: 'adv1', role: 'master' })).items.find(x => x.tabName === '작업A2');
+    try {
+      for (const [label, v] of Object.entries(await read())) assert.strictEqual(v.dueState, 'over', '정상 조회 ' + label);
+      assert.strictEqual((await win()).dueState, 'over');
+
+      skew += 61 * 1000; Object.assign(C, { total: 1000000, paid: 1000000, quoteDown: true });
+      for (const [label, v] of Object.entries(await read())) {
+        assert.strictEqual(v.totalCost, 1100000, label + ': 금액은 옛 견적 그대로');
+        assert.ok(!('dueDate' in v) && !('dueState' in v), `${label}: 옛 견적인데 기한이 나감 ${v.dueDate} ${v.dueState}`);
+      }
+      const w = await win();
+      assert.deepStrictEqual([w.confirmedOn, w.dueDate, w.dueState], ['2027-01-11', '2000-01-10', null], '창: 넣은 날짜는 그대로, 상태만 없음');
+
+      skew += 61 * 1000; Object.assign(C, was, { quoteDown: false });
+      for (const [label, v] of Object.entries(await read())) assert.strictEqual(v.dueState, 'over', '복구 뒤 ' + label);
+    } finally {
+      Object.assign(C, was); delete C.quoteDown;
+      Date.now = realNow;
+      svc.clearHomeSettlementCache();
+    }
+  });
+
+  await t('홈 묶음 조회: 되면 기한이 있고, 묶음과 계약 조회가 끊겨 마지막 값을 쓰면 기한만 없고, 돌아오면 다시 있다', async () => {
     await setPref('on'); await seedConfirmed();
     const realNow = Date.now;
-    let skew = 10 * 60 * 1000;                  // 앞 시험이 앞당긴 시각에 저장한 계약 값보다 뒤로
+    let skew = 20 * 60 * 1000;                  // 앞 시험이 앞당긴 시각에 저장한 계약 값보다 뒤로
     Date.now = () => realNow() + skew;
     const noDue = ({ dueDate, dueState, dueSource, ...others }) => others;
     try {
