@@ -284,21 +284,31 @@ console.log('\n[3] 계획 로더 fail-open + counts 동봉');
   S.__resetPlanCacheForTest();
 
   // 3d. 잠금 클라이언트(release 보유)면 SAVEPOINT 격리(082 규율 — tx abort 전이 차단)
-  const txCalls = [];
-  const client = {
-    release: () => {},
-    query: async (sql) => {
-      txCalls.push(String(sql));
-      if (String(sql).includes('campaign_daily_plans')) { const e = new Error('x'); e.code = '42P01'; throw e; }
-      if (String(sql).includes('app_settings')) return { rows: [{ key: 'campaign_carry_start', value: d(-2) }] };
-      return { rows: [] };
-    },
+  /* 결정 571: 먼저 묶음(cs_counts_group)으로 읽고, 깨지면 되돌린 뒤 재료마다 SAVEPOINT 로 다시 읽는다.
+     42P01 은 첫 시도에서 「표 없음」이 기억돼 다시 읽을 때 그 조회를 건너뛰므로, 일반 오류와 나눠 본다. */
+  const run = async (code) => {
+    const txCalls = [];
+    const client = {
+      release: () => {},
+      query: async (sql) => {
+        txCalls.push(String(sql));
+        if (String(sql).includes('campaign_daily_plans')) { const e = new Error('x'); if (code) e.code = code; throw e; }
+        if (String(sql).includes('app_settings')) return { rows: [{ key: 'campaign_carry_start', value: d(-2) }] };
+        return { rows: [] };
+      },
+    };
+    S.__resetCarryCacheForTest();
+    S.__resetPlanCacheForTest();
+    await S.fetchCampaignCounts(client, ['c1']);
+    return txCalls;
   };
-  S.__resetCarryCacheForTest();
-  S.__resetPlanCacheForTest();
-  await S.fetchCampaignCounts(client, ['c1']);
+  const generic = await run(null);
   ok('★ client 경로는 SAVEPOINT → 실패 시 ROLLBACK TO (apply tx 보호)',
-    txCalls.some(q => q.includes('SAVEPOINT cdp_plans')) && txCalls.some(q => q.includes('ROLLBACK TO SAVEPOINT cdp_plans')));
+    generic.includes('ROLLBACK TO SAVEPOINT cs_counts_group')
+    && generic.includes('SAVEPOINT cdp_plans') && generic.includes('ROLLBACK TO SAVEPOINT cdp_plans'));
+  const noTable = await run('42P01');
+  ok('★ client 경로 · 표 없음(42P01)도 묶음을 되돌려 tx 를 살린다',
+    noTable.includes('ROLLBACK TO SAVEPOINT cs_counts_group'));
   S.__resetPlanCacheForTest();
   S.__resetCarryCacheForTest();
 

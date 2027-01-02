@@ -379,7 +379,7 @@ const writes = () => clients.flatMap(c => c.queries).filter(q => /^\s*(UPDATE|IN
   ok('이미 확정된 홀드의 재전송은 멱등 통과(배정일 게이트가 가리지 않는다)', o.body && o.body.ok === true && o.body.alreadySubmitted === true, JSON.stringify(o.body));
   pool.query = mkPool(new Error('db down'), true);
   o = await callOrder(HOLD_BODY);
-  ok('홀드 조회 실패는 종전대로 fail-open(핫패스 보호 — 기존 계약 불변)', !(o.body && o.body.reason === 'purchase_wait'));
+  ok('홀드 조회 실패는 배정일 거절이 아니라 503 다시 누르기(결정 571)', !(o.body && o.body.reason === 'purchase_wait') && o.body && o.body.code === 'HOLD_CHECK_FAILED');
   pool.query = mkPool(null, true);
   o = await callOrder(HOLD_BODY);
   ok('홀드 미확인(행 없음)은 게이트 없음 = 종전', !(o.body && o.body.reason === 'purchase_wait'));

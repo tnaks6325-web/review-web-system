@@ -682,7 +682,9 @@ function _campaignHoldCtx(b, loginPhone8) {
  *  홀드 확정(confirmHoldInTx)·provenance 링크는 전부 ca.phone8 일치를 요구하므로, 캐시된 구버전 프론트나
  *  2단계 회귀로 holdPhone8 이 어긋나면 확정도 링크도 실패 → 스윕의 late 백필(campaign_application_id 기반)도
  *  불가 → "결제했는데 관제에 흔적 0"인 고아 주문이 된다. hold_token(추측불가 24B)+id+campaign_id 일치가 인증이다.
- *  같은 왕복에서 option_key 도 가져와 아래 옵션 서버권위 쿼리를 대체(왕복 순증 0). fail-open. */
+ *  같은 왕복에서 option_key 도 가져와 아래 옵션 서버권위 쿼리를 대체(왕복 순증 0). fail-open.
+ *  ★ 결정 571 — 조회가 **DB 때문에** 실패하면 ctx.lookupFailed = true(「행 없음·불일치」와 구분). 구매양식(/order)만 이 표지를 보고
+ *    503 으로 닫는다. 다른 호출부는 종전대로(verified 아님 → 각자의 403). */
 async function _authoritativeHold(ctx) {
   if (!ctx || !ctx.applicationId || !ctx.holdToken) return ctx;
   try {
@@ -708,7 +710,7 @@ async function _authoritativeHold(ctx) {
                 ON lo.id = ca.late_order_id      AND lo.deleted_at IS NULL
         WHERE ca.id = $1 AND ca.campaign_id = $2
           AND ca.hold_token = $3 AND ca.hold_token <> '' LIMIT 1`,
-      [ctx.applicationId, ctx.campaignId, ctx.holdToken]);
+      [ctx.applicationId, ctx.campaignId, ctx.holdToken]).catch((e) => { ctx.lookupFailed = true; throw e; });
     if (!rows.length) return ctx;                     // 미확인 = 기존 late 경로(오확정 없음)
     ctx.verified = true;
     // ★ 결정 338 — 동시진행(네이버+쿠팡) 공고인가. 홀드 확인과 같은 왕복(순증 0) · 판정은 utils/dualChannel 단일 출처.
@@ -1558,6 +1560,12 @@ router.post('/order', async (req, res, next) => {
     // ★ 참여형 홀드 문맥(단일 출처, 063) — 신원게이트 owner 폴백·옵션 서버권위·확정 문맥 공용(1회 계산)
     const holdCtx = await _authoritativeHold(_campaignHoldCtx(b, loginPhone8));
     if (await _assertHoldOwnerActive(req, res, holdCtx, loginPhone8)) return;   // ★ 결정 450 「리뷰 보강」 — 홀드 열쇠만 든 요청도 신청 소유자의 정지를 본다
+    /* ★★ 결정 571 — 참여 확인을 DB 때문에 못 했으면 **쓰기 전에** 503(완화 금지). 그대로 진행하면 확인 안 된 문맥이라
+         「유효한 참여 문맥이 없어」 400(리뷰어는 자기 자리가 사라진 줄 안다)이 나거나, 홀드 확정 없이 지각 접수로 빠진다.
+         화면(search-app.js)은 ok:false 의 문장을 그대로 보이고 입력값을 둔 채 「재제출」 단추를 다시 연다. 행 없음·불일치는 종전 길. */
+    if (holdCtx && holdCtx.lookupFailed) {
+      return res.status(503).json({ ok: false, code: 'HOLD_CHECK_FAILED', error: '참여 확인이 잠시 안 됐어요. 입력한 내용은 그대로 두고 잠시 후 다시 눌러 주세요.' });
+    }
     /* ★★ 결정 509 — 배정일 전 구매양식 차단(사용자 확정 2026-12-18): 블로그 승인 때 정한 구매 날짜 전에는 **쓰기 전에** 409.
          서버 최종 방어 — 화면(work-detail 대기 화면)을 건너뛰고 직접 부른 요청·구버전 화면·열어 둔 탭도 같은 자리에서 막힌다.
          · 유효 홀드(status='applied')만 — 이미 확정된 홀드의 재전송(멱등 통과)·만료·취소(지각 구제)는 이 게이트가 가리지 않는다.

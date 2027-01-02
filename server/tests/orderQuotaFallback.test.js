@@ -118,6 +118,7 @@ console.log('\n── E2. 로더 실행(정적 검사로는 못 잡는 자리) �
       async query(sql, params) {
         seen.push(String(sql).trim().split('\n')[0].trim());
         if (/FROM work_orders|JOIN work_orders/.test(sql)) {
+          seen.push('(work_orders 조회)');   // seen 은 첫 줄만 담아 표 이름이 안 남는다
           if (fail) throw Object.assign(new Error('boom'), { code: '42P01' });
           return { rows: [{ campaign_id: 'c1', recruit_count: 100, daily_count: 9 }] };
         }
@@ -127,15 +128,20 @@ console.log('\n── E2. 로더 실행(정적 검사로는 못 잡는 자리) �
   };
   const ok = mkClient(false);
   const m1 = await S.fetchCampaignCounts(ok, ['c1'], new Date());
+  /* 결정 571: 성공할 때는 부가 재료 전체를 SAVEPOINT 하나(cs_counts_group)로 감싼다 — 조회가 그 안에 있어야 한다 */
+  const at = (re) => ok.seen.findIndex(q => re.test(q));
+  const woAt = at(/^\(work_orders 조회\)$/);
   t('잠금 tx(client) 에서 SAVEPOINT 를 실제로 잡는다',
-    ok.seen.some(q => /^SAVEPOINT cs_order_quota/.test(q)));
+    at(/^SAVEPOINT cs_counts_group$/) >= 0 && woAt > at(/^SAVEPOINT cs_counts_group$/)
+    && at(/^RELEASE SAVEPOINT cs_counts_group$/) > woAt);
   t('발주 정원이 counts 에 실제로 실린다', m1.get('c1').orderQuota.recruitCount === 100
     && m1.get('c1').orderQuota.dailyCount === 9);
 
   const bad = mkClient(true);
   const m2 = await S.fetchCampaignCounts(bad, ['c1'], new Date());
   t('★ 실패해도 ROLLBACK TO SAVEPOINT 로 tx 를 살린다(082 — 실패 쿼리 하나가 tx 전체를 죽이지 않게)',
-    bad.seen.some(q => /^ROLLBACK TO SAVEPOINT cs_order_quota/.test(q)));
+    bad.seen.some(q => /^ROLLBACK TO SAVEPOINT cs_order_quota/.test(q))
+    && bad.seen.some(q => /^ROLLBACK TO SAVEPOINT cs_counts_group$/.test(q)));
   t('★ 실패 = 재료 미부착(null) — 정원을 좁히지 않는다', m2.get('c1').orderQuota === null);
 }
 

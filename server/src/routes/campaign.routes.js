@@ -58,7 +58,8 @@ const { weekendPublicationState } = require('../services/campaignWeekend.service
 // ★ 101 블로그URL — 형식 판정은 포스팅URL 과 **같은 단일 출처**(둘 다 "사람이 붙여넣는 주소").
 //   라벨만 다르다: 블로그URL = 블로그 주소 / 포스팅URL = 쓴 글 주소.
 const { isPostUrl, BLOG_URL_HINT } = require('../utils/blogPostUrl');
-const { workKindForTab: tabWorkKind } = require('../services/workKindContext.service');
+const { workKindForTab: tabWorkKind, workKindForTabInTx: tabWorkKindInTx } = require('../services/workKindContext.service');
+const applyQueue = require('../services/applyQueue.service');
 const qnaSlots = require('../services/qnaSlots.service');   // ★ 결정 321 3단계 — Q&A 자리 묶기
 const bookingSlots = require('../services/bookingSlots.service');   // ★ 결정 409 — 네이버예약리뷰 날짜 자리 묶기
 const receiptPoolSvc = require('../services/receiptPool.service');   // ★ 결정 434 — 영수증리뷰 참여 순간 영수증 한 장 배정
@@ -1094,7 +1095,9 @@ async function _withFreshTableTodayFilled(db, row, counts, now) {
           AND linked_sheet_id = $1 AND linked_tab_name = $2`,
       [row.linked_sheet_id, row.linked_tab_name]);
     const peers = rows.length ? rows : [row];
-    const peerCounts = await fetchCampaignCounts(db, peers.map(r => r.id), now);
+    // ★ 결정 571 — 넘겨받은 공고는 다시 세지 않는다(세어도 아래에서 덮어써 버려졌고, 참여 신청은 그 조회를 잠금을 쥔 채 했다).
+    const others = peers.map(r => r.id).filter(peerId => !(counts && peerId === row.id));
+    const peerCounts = others.length ? await fetchCampaignCounts(db, others, now) : new Map();
     if (counts) peerCounts.set(row.id, counts);
     const peerSchedules = await deriveSchedules(db, tabsOfCampaigns(peers), now);
     const tableTodayFilled = await todayFilledForTab(db, row.linked_sheet_id, row.linked_tab_name, now);
@@ -1109,6 +1112,7 @@ async function _withFreshTableTodayFilled(db, row, counts, now) {
     return counts;
   }
 }
+router._withFreshTableTodayFilled = _withFreshTableTodayFilled;   // 시험용(결정 571)
 
 /* 같은 탭을 공유한 재발행 공고는 표의 오늘 채움 수가 공통 분자다. 개별 공고마다 그 수를
  * 대입하면 서로의 정원을 침범해 조기 마감한다. 따라서 탭 단위로 정원·확정 신청·유효 홀드를
@@ -3078,7 +3082,19 @@ async function _applyParticipation(req, res, next, campPre, inj) {
     }
   }
 
-  const client = inj ? inj.client : await pool.connect();
+  /* ★★ 결정 571 — 공고별 줄은 연결을 빌리기 **전**에 선다(완화 금지). 기다리는 신청이 연결을 쥐면 정원이 큰 공고가 열릴 때
+       풀이 바닥난다. 함께 신청(inj)은 이미 바깥 연결이 있어 서지 않는다. 초과 모집을 막는 것은 여전히 아래 행 잠금이다. */
+  let turn = null;
+  if (!inj) {
+    turn = await applyQueue.enter(id, res);
+    if (!turn.ok) {
+      if (turn.gone) return;   // 손님이 떠났다 — 자리를 잡지 않는다
+      // reason 을 싣지 않는다 — 화면(campaign.html _campTempFail)이 「잠시 후 다시」로 보인다.
+      return res.status(503).json({ ok: false, code: 'apply_busy', error: '지금 신청이 몰려 순서를 기다리다 시간이 지났어요. 잠시 후 다시 눌러 주세요.' });
+    }
+  }
+
+  const client = inj ? inj.client : await pool.connect().catch((e) => { turn.release(); throw e; });
   try {
     await client.query('BEGIN');
     // ① 캠페인 행 잠금 — 이 캠페인의 모든 신청/확정 쓰기 직렬화(READ COMMITTED write-skew 원천 차단)
@@ -3088,13 +3104,15 @@ async function _applyParticipation(req, res, next, campPre, inj) {
     const now = new Date();
     /* ★ 결정 321: Q&A 여부는 잠금 앞(60초 캐시)에서 정했다 — 잠근 공고 행으로 한 번 더 맞춰 본다.
          갈리면(그 사이 공고·탭 종류가 바뀜) 어느 쪽으로도 진행하지 않는다(fail-closed) — Q&A 탭에 구매 홀드가,
-         구매 탭에 Q&A 자리 묶기가 들어가지 않게. 조회는 풀 연결(트랜잭션 밖 읽기)이라 실패가 tx 를 깨지 않는다. */
+         구매 탭에 Q&A 자리 묶기가 들어가지 않게.
+         ★ 결정 571 — 잠금을 쥔 채 **풀을 부르지 않는다**(풀이 바닥나면 잠금을 기다리는 신청들이 연결을 쥐고 있어 서로 막힌다).
+           캐시가 살아 있으면 문장 0, 끝났으면 이 연결로 SAVEPOINT 안에서 읽는다(실패 = 모름 · tx 는 산다). */
     {
       let _lockedKind = null;
       try {
         _lockedKind = resolveWorkKind({
           campaignKind: camp.work_kind,
-          tabKind: await tabWorkKind({ sheetId: camp.linked_sheet_id, tabName: camp.linked_tab_name, ...(inj ? { client: inj.client } : {}) }),
+          tabKind: await tabWorkKindInTx({ sheetId: camp.linked_sheet_id, tabName: camp.linked_tab_name, client }),
         });
       } catch (_) { _lockedKind = null; }
       if (_lockedKind && (isQnaKind(_lockedKind) !== qnaApply || isBookingKind(_lockedKind) !== bookingApply || isReceiptKind(_lockedKind) !== receiptApply)) {
@@ -3941,6 +3959,7 @@ async function _applyParticipation(req, res, next, campPre, inj) {
     return next(err);
   } finally {
     client.release();
+    if (turn) turn.release();   // 결정 571 — 응답·거절·예외 어떤 끝이든 차례를 넘긴다
   }
 }
 

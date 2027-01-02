@@ -26,11 +26,17 @@ const _cache = new Map();   // `${sheetId}\u0000${tabName}` → { v, ts }
 /**
  * @returns {Promise<string|null>} 'review' | 'blog' | null(판정 불가 — 종전 동작)
  */
+const _keyOf = (sheetId, tabName) => `${sheetId}\u0000${tabName}`;
+function _fresh(key) {
+  const hit = _cache.get(key);
+  return hit && Date.now() - hit.ts < TTL ? hit : null;
+}
+
 async function workKindForTab({ sheetId, tabName, client } = {}) {
   if (!sheetId || !tabName) return null;
-  const key = `${sheetId}\u0000${tabName}`;
-  const hit = _cache.get(key);
-  if (hit && Date.now() - hit.ts < TTL) return hit.v;
+  const key = _keyOf(sheetId, tabName);
+  const hit = _fresh(key);
+  if (hit) return hit.v;
 
   let v = null;
   try {
@@ -54,6 +60,23 @@ async function workKindForTab({ sheetId, tabName, client } = {}) {
 }
 
 /**
+ * ★ 결정 571 — 잠금 트랜잭션 **안**에서 쓰는 판: 풀 연결을 빌리지 않는다. 캐시가 살아 있으면 문장 0,
+ * 없으면 그 client 로 SAVEPOINT 안에서 읽는다. 실패 = null(판정 불가 — 종전 동작)이고 트랜잭션은 산다.
+ */
+async function workKindForTabInTx({ sheetId, tabName, client } = {}) {
+  if (!sheetId || !tabName || !client) return null;
+  const hit = _fresh(_keyOf(sheetId, tabName));
+  if (hit) return hit.v;
+  try { await client.query('SAVEPOINT work_kind'); } catch (_) { return null; }
+  let failed = false;
+  const watched = { query: async (sql, params) => { try { return await client.query(sql, params); } catch (e) { failed = true; throw e; } } };
+  const v = await workKindForTab({ sheetId, tabName, client: watched });
+  if (failed) await client.query('ROLLBACK TO SAVEPOINT work_kind');
+  await client.query('RELEASE SAVEPOINT work_kind');
+  return v;
+}
+
+/**
  * 여러 탭을 한 번에 — 검색 결과처럼 탭이 섞인 목록용(행마다 조회하면 왕복이 폭증한다).
  * ★ `reviewTypesForTabs` 와 같은 모양: 중복 제거 후 탭당 1회(그마저도 60초 캐시가 흡수).
  * @returns {Promise<Map<string, 'review'|'blog'|null>>} 키 = `${sheetId} ${tabName}`
@@ -72,4 +95,4 @@ async function workKindsForTabs(pairs) {
   return out;
 }
 
-module.exports = { workKindForTab, workKindsForTabs, __setPoolForTest, CAMPAIGN_WORK_KIND_LATERAL };
+module.exports = { workKindForTab, workKindForTabInTx, workKindsForTabs, __setPoolForTest, CAMPAIGN_WORK_KIND_LATERAL };

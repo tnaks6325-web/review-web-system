@@ -12,10 +12,11 @@ const databaseUrlRequestsSsl = /sslmode=require/.test(connectionString || '');
 
 // ★ 제안D: 풀 크기 env 조정 가능(DB_POOL_MAX). 제출 폭주 시 err의 실제 원인이 시트 throttle가
 //   아니라 PG 커넥션 풀 고갈이므로, Railway PG의 max_connections 한도 내에서 상향하면 제출 안정화.
-//   기본값은 무변경(프로덕션 20/개발 10) — 무분별 상향이 PG 한도를 넘으면 오히려 연결실패가 나므로,
-//   PG max_connections 확인 후 DB_POOL_MAX로 명시 상향 권장(예: 30~40).
+//   기본값 = 프로덕션 50 / 개발 10(결정 571 — 2027-01-02 오픈 몰림 때 20 이 바닥났다. 운영 PG max_connections 500 ·
+//   평상시 사용 33 · 서버 1대). DB_POOL_MAX 가 있으면 그 값이 이긴다. ★ 서버를 여러 대로 늘리면 합이 PG 한도를 넘지 않는지 다시 본다.
+//   ★ 풀만 키워서는 몰림이 안 풀린다 — 기다리는 신청이 연결을 쥐지 않게 하는 대기열(applyQueue)이 함께 있어야 한다.
 const envPoolMax = parseInt(process.env.DB_POOL_MAX || '', 10);
-const poolMax = Number.isInteger(envPoolMax) && envPoolMax > 0 ? envPoolMax : (isProduction ? 20 : 10);
+const poolMax = Number.isInteger(envPoolMax) && envPoolMax > 0 ? envPoolMax : (isProduction ? 50 : 10);
 const poolConfig = {
   connectionString,
   max: poolMax,

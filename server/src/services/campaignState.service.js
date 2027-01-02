@@ -923,6 +923,49 @@ async function fetchCampaignCounts(pool, campaignIds, now = new Date()) {
       plans: null,
     });
   }
+  await _attachCountExtras(pool, ids, out, now, { dayStart, carryFrom: carryFromUtc, holdFrom: holdFromUtc });
+  return out;
+}
+
+/**
+ * ★ 결정 571 — 부가 재료를 트랜잭션 연결(잠금 안)로 읽을 때는 SAVEPOINT **하나**로 묶는다.
+ *   로더마다 SAVEPOINT·조회·RELEASE 를 따로 보내면 잠금을 쥔 채 왕복이 3배가 되고, 그동안 같은 공고의 신청이 모두 기다린다.
+ *   하나라도 실패하면 묶음을 통째로 되돌리고 **종전 방식(로더마다 SAVEPOINT)으로 다시** 읽는다 → 깨진 표가 있어도 빠지는 재료는 종전과 같다.
+ *   풀로 읽을 때는 종전 그대로. 여기서 부르는 로더는 **읽기만** 해야 한다(두 번 실행될 수 있다).
+ */
+async function _attachCountExtras(db, ids, out, now, win) {
+  if (typeof db.release === 'function' && await _loadCountExtrasGrouped(db, ids, out, now, win)) return;
+  await _loadCountExtras(db, ids, out, now, win);
+}
+
+const _SAVEPOINT_SQL = /^\s*(SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT)\s/i;
+
+async function _loadCountExtrasGrouped(client, ids, out, now, win) {
+  try { await client.query('SAVEPOINT cs_counts_group'); } catch (_) { return false; }   // 트랜잭션 밖 = 종전 길
+  let broken = null;
+  const group = {
+    release() {},   // 로더가 「빌린 연결」로 계속 보게 한다(풀 전용 캐시를 쓰지 않는다)
+    query: async (sql, params) => {
+      if (_SAVEPOINT_SQL.test(String(sql))) return { rows: [], rowCount: 0 };   // 로더의 개별 SAVEPOINT 는 묶음 하나가 대신한다
+      if (broken) throw broken;
+      try { return await client.query(sql, params); } catch (e) { broken = e; throw e; }
+    },
+  };
+  const draft = new Map([...out].map(([id, o]) => [id, { ...o }]));   // 실패하면 버린다(_mergeCountBasis 가 항목을 고친다)
+  try { await _loadCountExtras(group, ids, draft, now, win, () => !!broken); }
+  catch (e) { broken = broken || e; }
+  if (broken) {
+    await client.query('ROLLBACK TO SAVEPOINT cs_counts_group');
+    await client.query('RELEASE SAVEPOINT cs_counts_group');
+    return false;
+  }
+  await client.query('RELEASE SAVEPOINT cs_counts_group');
+  for (const [id, o] of draft) out.set(id, o);
+  return true;
+}
+
+/** 카운트 부가 재료(계획·원장·발주 정원·선택지 상한·자리) — 하나가 실패하면 그 재료만 빠진다(각 로더가 null). stop = 묶음이 이미 깨짐(곧 다시 읽는다). */
+async function _loadCountExtras(pool, ids, out, now, win, stop = () => false) {
   // 날짜별 계획(095) — 실패 시 null=계획 미적용(기존 동작). 이 단일 깔때기에 실어야
   // 목록/상세/apply 게이트가 전부 같은 계획을 본다(화면마다 다른 정원 = "카드는 열렸는데 참여 거부").
   // ★ 카운트 쿼리 뒤에 둔다 — 쿼리 순서를 보는 기존 회귀가드(066)의 계약을 흔들지 않는다.
@@ -933,17 +976,19 @@ async function fetchCampaignCounts(pool, campaignIds, now = new Date()) {
       if (o) o.plans = planMaps.get(id) || null;
     }
   }
+  if (stop()) return;
   // ★ 표(주문 원장) 기준 소비량(2단계) — **반드시 이 깔때기에 싣는다**(목록/상세/apply/외부접수가
   //   같은 정원을 본다 — 별도 인자로 흩으면 "카드는 열렸는데 참여 거부"). 시그니처 무변경 =
   //   소비처 4파일(campaign.routes·trackB·manualOrder·campaignPlan) 호출부 변경 0.
   //   ★ planMaps 뒤에 둔다 — 쿼리 순서를 보는 기존 회귀가드(066 q[0]/q[1])의 계약을 흔들지 않는다.
-  const linkedMap = await _loadLinkedOrderCounts(pool, ids, now, { dayStart, carryFrom: carryFromUtc, holdFrom: holdFromUtc });
+  const linkedMap = await _loadLinkedOrderCounts(pool, ids, now, win);
   if (linkedMap) {
     for (const id of ids) {
       const o = out.get(id);
       if (o) { o.linked = linkedMap.get(id) || null; _mergeCountBasis(o); }
     }
   }
+  if (stop()) return;
   /* ★ 발주 정원 폴백 재료(2026-08-21) — **이 깔때기에 싣는다**: 목록·상세·apply 게이트·카드가
      같은 정원을 봐야 한다(별도 인자로 흩으면 "카드는 100인데 참여는 무제한"). 시그니처 무변경.
      ★ 쿼리 순서 계약(066 가드 q[0]/q[1])을 흔들지 않게 **맨 뒤**에 둔다. */
@@ -954,6 +999,7 @@ async function fetchCampaignCounts(pool, campaignIds, now = new Date()) {
       if (o) o.orderQuota = orderMap.get(id) || null;
     }
   }
+  if (stop()) return;
   /* ★ 결정 210: 선택지별 하루 몫 상한 재료 — 이 깔때기에 싣는다(목록·상세·참여 게이트·앞날 예상·작업표 날짜가
      같은 상한을 본다). 쿼리 순서 계약(066 q[0]/q[1])을 흔들지 않게 맨 뒤. 실패 = 미부착 = 상한 없음(종전). */
   const capMap = await _loadOptionDayCaps(pool, ids, now);
@@ -963,6 +1009,7 @@ async function fetchCampaignCounts(pool, campaignIds, now = new Date()) {
       if (o) o.optionCaps = capMap.get(id) || null;
     }
   }
+  if (stop()) return;
   /* ★ 결정 321 3단계: Q&A 공고의 오늘 자리 수 — 이 깔때기에 싣는다(목록·상세·참여 게이트가 같은 정원을 본다).
      쿼리 순서 계약(066 q[0]/q[1])을 흔들지 않게 맨 뒤. 실패 = 미부착 = 종전 정원(참여는 자리 묶기가 다시 막는다). */
   const qnaMap = await require('./qnaSlots.service').loadTodayByCampaign(pool, ids, now);
@@ -976,6 +1023,7 @@ async function fetchCampaignCounts(pool, campaignIds, now = new Date()) {
       }
     }
   }
+  if (stop()) return;
   /* ★ 결정 409: 네이버예약리뷰 공고의 고를 수 있는 남은 자리 합 — 이 깔때기에 싣는다(목록·상세·참여 게이트가 같은 정원을 본다).
      쿼리 순서 계약(066 q[0]/q[1])을 흔들지 않게 맨 뒤(Q&A 다음). 실패 = 미부착 = 종전 정원(참여는 자리 묶기가 다시 막는다). */
   const bookingMap = await require('./bookingSlots.service').loadFreeByCampaign(pool, ids, now);
@@ -989,6 +1037,7 @@ async function fetchCampaignCounts(pool, campaignIds, now = new Date()) {
       }
     }
   }
+  if (stop()) return;
   /* ★ 결정 485(PR #1956 리뷰 ①) — 이 조회가 **실패**(null · 「영수증 없음」과 다르다)하면 일정(참여 한도)도 같이 못 실린다. 영수증 공고인지 여기서는 알 수 없으니(재료가 receiptFree 하나)
      표시는 종전 그대로 두고 `receiptUnknown` 표지만 싣는다 — 신청 처리기가 영수증 공고일 때 그 표지를 보고 잠금 안에서 닫는다(fail-closed). 영수증이 아닌 공고의 상태·동작은 불변. */
   /* ★ 결정 434: 영수증리뷰 공고의 남은 영수증 — 이 깔때기에 싣는다(목록 카드·상세·참여 게이트가 같은 수를 본다).
