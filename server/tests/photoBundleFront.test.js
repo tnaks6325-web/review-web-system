@@ -73,7 +73,7 @@ t('★ 공고 카드: photoUnconfirmed 가 있을 때만 「확정 전 N장」 �
   && /\$\{_pauseChip\(c\)\}\s*\$\{_photoChip\(c\)\}\s*\$\{gauge\}/.test(CC) && !/_photoChip\(c\)/.test(CC.slice(0, CC.indexOf('function _adminSpec'))
     .replace(/function _photoChip[\s\S]*?\n  \}\n/, '')));
 t('★ 새 표시에 금지 디자인 없음(↗ · 이니셜 아바타) — 알림 발송도 없다', !/↗/.test(ccGrab) && !/avatar|initial/i.test(ccGrab) && !/알림톡|sms|solapi/i.test(ccGrab));
-t('★ 직원 묶음 창: 고치기(옮기기·지우기·합치기·확정 둘)가 서버가 준 version 을 함께 보낸다 · 없으면 보내지 않는다(옛 서버)', (PB.match(/version: ver\(\)/g) || []).length === 5 && /var ver = function \(\) \{ return W && W\.data && W\.data\.version != null \? W\.data\.version : undefined; \}/.test(PB));
+t('★ 직원 묶음 창: 고치기(옮기기·지우기·합치기·확정 둘·옵션 지정(결정 573))가 서버가 준 version 을 함께 보낸다 · 없으면 보내지 않는다(옛 서버)', (PB.match(/version: ver\(\)/g) || []).length === 6 && /var ver = function \(\) \{ return W && W\.data && W\.data\.version != null \? W\.data\.version : undefined; \}/.test(PB));
 t('★ 409(다른 곳에서 먼저 바뀜)이면 문구 + [새로 불러오기] 단추 · 단추는 다시 읽기만 한다', /errCode === 'version_conflict'/.test(PB) && /data-pba=\\?"reload\\?"[^;]{0,60}새로 불러오기/.test(PB) && /if \(a === 'reload'\) return refresh\(\);/.test(PB));
 t('올리기만으로는 사진 사용이 켜지지 않는다는 주석으로 갱신(첫 묶음 확정 때 켜진다)', !/처음 올리면 서버가 자동으로 켠다/.test(PB) && /첫 묶음이 확정되면 서버가 자동으로 켠다/.test(PB));
 
