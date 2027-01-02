@@ -283,11 +283,13 @@ function handlerOf(router, method, p) {
       // ★ 결정 481 — 가이드유입 예약 공고: 매장 카드에서 예약 주소만 빠지고 나머지(매장·돈 방식·결제금액)는 그대로 · 응답 inflowType='guide'
       const wd0 = (await q('SELECT work_detail FROM recruit_campaigns WHERE id = $1', [CAMP])).rows[0].work_detail;
       await q(`UPDATE recruit_campaigns SET work_detail = COALESCE(work_detail, '{}'::jsonb) || '{"inflowType":"guide"}'::jsonb WHERE id = $1`, [CAMP]);
+      require('../src/services/publicReadFacade.service').__reset();   // 결정 571: 공고 수준 읽기는 1초까지 다시 쓴다 — 시험은 1초를 기다리지 않는다
       const g = await call(detailH, { params: { id: CAMP }, query: { phone8: '11112222', holdToken } });
       const gv = g.body && g.body.bookingSlot;
       t('★★ [481] 가이드유입이면 참여 상세에 예약 주소 없음(빈 값) · 매장·결제금액은 그대로', g.body.ok && g.body.inflowType === 'guide' && gv && gv.place
         && gv.place.bookingUrl === '' && gv.place.placeName === '가짜식당 강남점' && gv.place.pay === 25000 && !/booking\.naver\.com/.test(JSON.stringify(g.body)));
       await q('UPDATE recruit_campaigns SET work_detail = $2 WHERE id = $1', [CAMP, wd0]);
+      require('../src/services/publicReadFacade.service').__reset();   // 결정 571: 공고 수준 읽기는 1초까지 다시 쓴다 — 시험은 1초를 기다리지 않는다
       const back = await call(detailH, { params: { id: CAMP }, query: { phone8: '11112222', holdToken } });
       t('[481] 유입방식 값이 없으면(옛 공고) 종전대로 예약 주소를 준다', /^https:\/\/booking\.naver\.com\//.test(back.body.bookingSlot.place.bookingUrl));
       const { _woCampaignPrefill } = require('../src/utils/woCampaignPrefill.generated');

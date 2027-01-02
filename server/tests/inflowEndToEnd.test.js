@@ -166,6 +166,7 @@ function mkRes() { const r = { statusCode: 200, body: null }; r.status = c => { 
   const B2 = Object.assign({}, BODY, { source_revision: 3, idempotency_key: 'ro_1:3', inflow_type: 'link' });
   const r3 = mkRes();
   await editHandler({ body: B2, params: { sourceReviewOrderId: 'ro_1' }, headers: {} }, r3, e => { throw e; });
+  require(path.join(ROOT, 'src/services/publicReadFacade.service.js')).__reset();   // 결정 571: 공고 수준 읽기는 1초까지 다시 쓴다 — 시험은 1초를 기다리지 않는다
   const r4 = mkRes();
   await wdHandler({ params: { id: 'camp_1' }, query: { phone8: '12345678', holdToken: 't' }, headers: {}, ip: '1.1.1.1' }, r4, e => { throw e; });
   const html2 = sb.window.CampWorkDetail.cardsHtml(r4.body, {});

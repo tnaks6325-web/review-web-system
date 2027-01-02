@@ -214,6 +214,7 @@ function handlerOf(router, method, p) {
   const orderH = handlerOf(submitRoutes, 'post', '/order');
   const call = async (h, { body = {}, params = {}, query = {}, headers = {} } = {}) => {
     const res = fakeRes(); let err = null;
+    require('../src/services/publicReadFacade.service').__reset();   // 결정 571: 공고 수준 읽기는 1초까지 다시 쓴다 — 부를 때마다 「1초 뒤」로 본다
     await h({ body, params, query, headers, ip: '127.0.0.1', get: () => '' }, res, e => { err = e; });
     if (err) throw err;
     return res;

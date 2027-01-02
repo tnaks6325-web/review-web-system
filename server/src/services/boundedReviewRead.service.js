@@ -1,11 +1,31 @@
 'use strict';
 const pool = require('../db/pool');
+
+/* 결정 571 — 자리가 찼으면 바로 거절하지 않고 **연결 없이** 줄을 선다: 동시 4 · 최대 3초 · 대기 60까지.
+   넘치면 종전과 같은 REVIEW_WARNING_BUSY. 조회 하나의 제한(시간·임시파일·JIT)은 아래 그대로. */
+const settings = { slots: 4, waitMs: 3000, maxWaiting: 60 };
 let active = 0;
+const waiting = [];   // 먼저 온 순서
+const busy = () => Object.assign(new Error('Review warning busy'), { code: 'REVIEW_WARNING_BUSY' });
+
+function waitForSlot() {
+  if (waiting.length >= settings.maxWaiting) return Promise.reject(busy());
+  return new Promise((resolve, reject) => {
+    const waiter = () => { clearTimeout(timer); resolve(); };
+    const timer = setTimeout(() => { waiting.splice(waiting.indexOf(waiter), 1); reject(busy()); }, settings.waitMs);
+    waiting.push(waiter);
+  });
+}
+function giveSlot() {
+  const next = waiting.shift();
+  if (next) next();      // 자리를 그대로 넘긴다(active 불변)
+  else active--;
+}
 
 // Optional warning/earnings reads must not exhaust the shared DB or its disk.
 async function boundedReviewRead(read) {
-  if (active >= 2) throw Object.assign(new Error('Review warning busy'), { code: 'REVIEW_WARNING_BUSY' });
-  active++;
+  if (active < settings.slots) active++;
+  else await waitForSlot();
   let client, inTransaction = false, releaseError;
   try {
     client = await pool.connect();
@@ -25,7 +45,7 @@ async function boundedReviewRead(read) {
         }
         client.release(releaseError);
       }
-    } finally { active--; }
+    } finally { giveSlot(); }
   }
 }
-module.exports = { boundedReviewRead };
+module.exports = { boundedReviewRead, settings, __waiting: () => waiting.length };

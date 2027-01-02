@@ -198,7 +198,7 @@ ok('관리자 상세 응답에 구간 동봉(수정 모달 프리필)',
   /feeSchedules: await _loadFeeSchedules\(pool, id\)/.test(camp));
 ok('목록·상세의 카드 리뷰비는 오늘 구간으로 표시(카드와 참여 화면 불일치 차단)',
   /_applyCurrentFee\(view, feeMap && feeMap\.get\(r\.id\), now\)/.test(camp)
-  && /_applyCurrentFee\(view, await _loadFeeSchedules\(pool, id\), now\)/.test(camp));
+  && /_applyCurrentFee\(view, await _loadFeeSchedules\(db, id\), now\)/.test(camp));   // 결정 571: db = 공개면 공유 읽기, 아니면 풀
 ok('목록 구간 조회는 배치 1쿼리 + 목록 캐시에 실려 상각된다',
   /_fetchFeeSchedulesFor\(pool, rows\.map\(r => r\.id\)\)/.test(camp)
   && /_listCache = \{ at: now\.getTime\(\), rows, countsMap, optionsMap, feeMap/.test(camp));   // crMap 등 뒤 필드 추가 허용(검사 의미 = feeMap 이 목록 캐시에 실림)

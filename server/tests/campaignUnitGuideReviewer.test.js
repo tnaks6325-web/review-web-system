@@ -80,7 +80,7 @@ console.log('\n[A] 서버 — 리뷰어 목록에서 선택지 가이드 제거'
 /* 순서 계약 — 고르기(find) 가 덜어내기(_optionListForReviewer) 보다 **앞**이어야 한다.
    뒤집히면 목록에서 지운 사본을 selectedOption 으로 골라 그 사람의 가이드까지 사라진다. */
 {
-  const wd = routeSrc.slice(routeSrc.indexOf("options = await _loadOptionViews(pool, id, st, now);"));
+  const wd = routeSrc.slice(routeSrc.indexOf("options = await _loadOptionViews(publicRead, id, st, now);"));   // 결정 571: 작업내용의 선택지는 공유 읽기
   const iFind = wd.indexOf('options.find(o => o.optKey === app.option_key)');
   const iTrim = wd.indexOf('_optionListForReviewer(options)');
   ok('work-detail — options.find 가 _optionListForReviewer 보다 앞', iFind >= 0 && iTrim > iFind);

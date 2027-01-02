@@ -537,9 +537,9 @@ async function linkedWorkOrdersForCampaigns(db, ids, columns = ['recruit_count']
 }
 
 /** 단건 — 배치와 **같은 규칙**을 태운다(사본 0). */
-async function linkedWorkOrderForCampaign(campaign, columns = ['recruit_count']) {
+async function linkedWorkOrderForCampaign(campaign, columns = ['recruit_count'], db = pool) {
   if (!campaign || !campaign.id) return null;
-  const m = await linkedWorkOrdersForCampaigns(pool, [campaign.id], columns);
+  const m = await linkedWorkOrdersForCampaigns(db, [campaign.id], columns);
   return m.get(String(campaign.id)) || null;
 }
 

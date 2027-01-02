@@ -125,10 +125,10 @@ const HOLD_BODY = {
   r = await callOrder(HOLD_BODY);
   ok('ⓓ applied 홀드(최초 제출)는 게이트 미적용', !(r.body && r.body.alreadySubmitted), r.body);
 
-  // ⓔ 조회 자체가 실패해도 접수를 막지 않는다(fail-open)
+  // ⓔ 조회가 DB 때문에 실패하면 쓰기 전에 503 — 잠시 뒤 다시 누르게 한다(결정 571 · 종전 fail-open 을 바꿈)
   pool.query = async () => { throw new Error('db down'); };
   r = await callOrder(HOLD_BODY);
-  ok('★ⓔ 홀드 조회 실패는 fail-open (주문 접수를 막지 않음)', !(r.body && r.body.alreadySubmitted), r.body);
+  ok('★ⓔ 홀드 조회 실패 = 503 HOLD_CHECK_FAILED (주문 접수로 넘어가지 않음)', r.statusCode === 503 && r.body && r.body.code === 'HOLD_CHECK_FAILED', r.body);
 
   // ⓕ 레거시(홀드 문맥 없음) → 게이트에 도달조차 하지 않는다
   pool.query = async (sql) => {
