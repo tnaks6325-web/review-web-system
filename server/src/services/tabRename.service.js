@@ -95,6 +95,10 @@ async function _renameTabStateBody(client, { sheetId, oldTabName, newTabName, ta
               tab_gid = COALESCE(NULLIF($2, ''), tab_gid),
               gid = COALESCE(NULLIF($2, ''), gid)
         WHERE sheet_id = $3 AND tab_name = $4`, withGid);
+    // 결정 573 — 작업표 줄·사진 묶음을 건드리기 **전에** 연결 공고 행(순서 = photoBundle.service 머리말). 사진 확정·옵션 이름 바꾸기가 공고 행 → 묶음이라
+    //   끝에서야 공고를 고치면 서로 기다린다. NO KEY = 참여 신청의 FK 확인은 막지 않는다.
+    await client.query(
+      'SELECT id FROM recruit_campaigns WHERE linked_sheet_id = $1 AND linked_tab_name = $2 ORDER BY id FOR NO KEY UPDATE', [sheetId, oldTabName]);
     const participants = await client.query(
       `UPDATE campaign_participants
           SET tab_name = $1,

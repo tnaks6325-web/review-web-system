@@ -268,8 +268,8 @@ const ok = async (name, fn) => {
     assert.equal(sc.get(n.id), null);
     assert.deepEqual(sc.get(g.id), { keys: ['사라짐'], missing: 1 });
     assert.equal(o.counts.scopeNeeded, 2);
-    assert.deepEqual(o.byOption, [{ key: '고등어', waiting: 0, free: 2 }, { key: '갈치', waiting: 2, free: 1 }]);
-    assert.equal(o.unknownOption, 1);
+    assert.deepEqual(o.byOption, [{ key: '고등어', waiting: 0, free: 2, short: 0 }, { key: '갈치', waiting: 2, free: 1, short: 1 }]);
+    assert.deepEqual([o.unknownOption, o.unknownShort], [1, 1]);
   });
 
   await ok('[16] 옵션 하나(또는 없음) 공고의 overview·tab-status 는 종전 키 그대로(새 값 0)', async () => {
@@ -501,6 +501,202 @@ const ok = async (name, fn) => {
     assert.ok(require('../src/services/workTabDelete.service').DELETE_TABLES.includes('photo_order_options'));
     assert.ok(/photo_order_options/.test(S('src/services/tabRename.service.js')));
     assert.ok(/photo_order_options:/.test(S('src/services/worktableOptionSlots.service.js')));
+  });
+
+  /* ── 29) 잠금 순서 ──────────────────────────────────────────
+     PGlite 는 연결이 하나라 경합은 못 만든다 — 대신 트랜잭션마다 「기다릴 수 있는 잠금」을 잡은 순서를 받아 적는다. */
+  const LOCK_TABLES = { recruit_campaigns: 'campaign', photo_items: 'item', photo_bundles: 'bundle', campaign_participants: 'participant', photo_assignments: 'assign' };
+  const lockOf = (sql, params) => {
+    const s = String(sql).replace(/--.*$/gm, ' ').replace(/\s+/g, ' ').trim();
+    if (/pg_advisory_xact_lock\(hashtext\('photo_dist'\)/.test(s)) return 'photoTab';
+    if (/pg_advisory_xact_lock/.test(s)) return String(params && params[0]).startsWith('sheetless_worktable:') ? 'worktable' : null;
+    if (/SKIP LOCKED/.test(s)) return null;   // 기다리지 않는 잠금은 교착을 만들지 않는다
+    let m = /^(?:UPDATE|DELETE FROM) (\w+)/.exec(s);
+    if (!m && /FOR (NO KEY )?UPDATE\b/.test(s)) m = /FROM (\w+)/.exec(s);
+    return (m && LOCK_TABLES[m[1]]) || null;
+  };
+  /** fn 이 연 트랜잭션들 → [{ order: 처음 잡은 순서, bundle: 첫 묶음 잠금 문장 }] (잠금 없는 트랜잭션은 뺀다) */
+  const recordLocks = async fn => {
+    const real = pool.connect;
+    const txs = [];
+    pool.connect = async () => {
+      const client = await real();
+      let cur = null;
+      return {
+        query: (sql, params) => {
+          const text = String((sql && sql.text) || sql).trim();
+          if (/^BEGIN/i.test(text)) cur = { order: [], bundle: null };
+          else if (/^(COMMIT|ROLLBACK)\s*;?$/i.test(text)) { if (cur && cur.order.length) txs.push(cur); cur = null; }
+          else if (cur) {
+            const kind = lockOf(text, params);
+            if (kind && !cur.order.includes(kind)) cur.order.push(kind);
+            if (kind === 'bundle' && !cur.bundle) cur.bundle = { sql: text.replace(/\s+/g, ' '), params };
+          }
+          return client.query(sql, params);
+        },
+        release() { client.release(); },
+      };
+    };
+    try { await fn(); } finally { pool.connect = real; }
+    return txs;
+  };
+  /* [앞, 뒤] — 둘 다 잡는 트랜잭션은 반드시 이 순서. 묶음↔작업표 줄은 둘 다 공고 행을 먼저 쥐므로 여기 없다(아래 단언). */
+  const ORDER_RULES = [['photoTab', 'worktable'], ['photoTab', 'campaign'], ['photoTab', 'item'], ['photoTab', 'bundle'], ['photoTab', 'assign'],
+    ['worktable', 'campaign'], ['worktable', 'participant'], ['campaign', 'item'], ['campaign', 'bundle'], ['campaign', 'participant'], ['campaign', 'assign'],
+    ['item', 'bundle'], ['bundle', 'assign'], ['participant', 'assign']];
+  const checkRules = (name, order) => {
+    for (const [a, b] of ORDER_RULES) {
+      if (order.includes(a) && order.includes(b)) assert.ok(order.indexOf(a) < order.indexOf(b), `${name}: ${a} 가 ${b} 보다 먼저여야 한다 — ${order.join(' → ')}`);
+    }
+    if (order.includes('bundle') && order.includes('participant')) assert.ok(order.includes('campaign'), `${name}: 묶음·작업표 줄을 함께 잡으면 공고 행을 먼저 — ${order.join(' → ')}`);
+  };
+  /** 그 길의 트랜잭션 중 want 를 잡은 것 하나의 순서가 expected 와 같다. */
+  const lockOrderIs = async (name, fn, expected, { sortedBundleIds = null } = {}) => {
+    const txs = await recordLocks(fn);
+    for (const t of txs) checkRules(name, t.order);
+    const want = expected[expected.length - 1];
+    const tx = txs.find(t => t.order.includes(want) && t.order.includes(expected[0]));
+    assert.ok(tx, `${name}: 잠금 트랜잭션 없음 — ${JSON.stringify(txs.map(t => t.order))}`);
+    assert.deepEqual(tx.order, expected, `${name}: ${tx.order.join(' → ')}`);
+    if (sortedBundleIds) {
+      assert.match(tx.bundle.sql, /ORDER BY (b\.)?id FOR UPDATE/, `${name}: 묶음은 번호 순으로 먼저 잠근다 — ${tx.bundle.sql.slice(0, 160)}`);
+      const ids = tx.bundle.params.find(Array.isArray);
+      if (ids) assert.deepEqual(ids.map(Number).sort((x, y) => x - y), sortedBundleIds, `${name}: 잠근 묶음`);
+    }
+  };
+
+  await ok('[29] ★ 잠금 순서(직원 사진 창) — 확정은 공고 행을 묶음보다 먼저 · 확정/범위/취소/옮기기/합치기/삭제/설정/묶기/리뷰어 배분', async () => {
+    const c = await mkCamp(FISH);
+    const a = await mkBundle(c, ['고등어'], { status: 'proposed', n: 3 }), b = await mkBundle(c, ['고등어'], { status: 'proposed', n: 2 });
+    await mkRow(c, 1, { option: '고등어' });
+    await lockOrderIs('확정', async () => svc.confirmBundles(pool, await camp(c), { bundleIds: [a.id] }, '직원'), ['photoTab', 'campaign', 'bundle', 'assign'], { sortedBundleIds: [a.id] });
+
+    const one = await mkCamp(['고등어']);
+    await mkBundle(one, null, { status: 'proposed' });
+    await mkRow(one, 1, { option: '고등어' });
+    await lockOrderIs('확정(옵션 하나)', async () => svc.confirmBundles(pool, await camp(one), { all: true }, '직원'), ['photoTab', 'campaign', 'bundle', 'assign']);
+
+    const d = await mkBundle(c, null, { n: 2 });
+    await lockOrderIs('범위 고르기', async () => svc.setScope(pool, await camp(c), { bundleIds: [d.id], scope: { all: true } }, '직원'), ['photoTab', 'bundle', 'assign'], { sortedBundleIds: [d.id] });
+    const e = await mkBundle(c, 'all', { n: 2 }), f = await mkBundle(c, 'all', { n: 2 });
+    await lockOrderIs('확정 취소', async () => svc.unconfirmBundles(pool, await camp(c), { bundleIds: [f.id, e.id] }, '직원'), ['photoTab', 'bundle'], { sortedBundleIds: [e.id, f.id] });
+    await lockOrderIs('옮기기', async () => svc.movePhotos(pool, await camp(c), { itemIds: [f.items[0]], toBundleId: e.id }, '직원'), ['photoTab', 'item', 'bundle'], { sortedBundleIds: [e.id, f.id] });
+    await lockOrderIs('합치기', async () => svc.mergeBundles(pool, await camp(c), [f.id, e.id]), ['photoTab', 'item', 'bundle'], { sortedBundleIds: [e.id, f.id] });
+    await lockOrderIs('사진 지우기', async () => svc.deletePhotos(pool, await camp(c), [b.items[0], e.items[0]]), ['photoTab', 'item', 'bundle'], { sortedBundleIds: [b.id, e.id] });
+    await lockOrderIs('설정 저장', async () => svc.saveSettings(pool, await camp(c), { waitDays: 5 }), ['photoTab', 'campaign']);
+    await mkBundle(c, 'all');
+    await mkRow(c, 2, { option: '갈치' });
+    await lockOrderIs('리뷰어 읽기·제출 배분', async () => state(c, 2), ['photoTab', 'assign']);
+    await q(`INSERT INTO photo_review_files (file_id, source, mime_type) VALUES ('file_po_group_aaaaaaaaaaaaaaaaaaaa', 'test', 'image/jpeg')`);
+    const loose = Number((await q(`INSERT INTO photo_items (file_id, sheet_id, tab_name) VALUES ('file_po_group_aaaaaaaaaaaaaaaaaaaa', $1, $2) RETURNING id`, [c.sheet, c.tab])).rows[0].id);
+    const batch = Number((await q(`INSERT INTO photo_batches (sheet_id, tab_name, status, photo_count) VALUES ($1, $2, 'running', 1) RETURNING id`, [c.sheet, c.tab])).rows[0].id);
+    await lockOrderIs('AI 묶기', async () => svc.runGrouping(pool, await camp(c), batch, { fetchBytes: async () => ({}), shrink: async () => ({ base64: 'eA==', mime: 'image/jpeg' }), group: async () => ({ groups: [{ photos: [1], confidence: 1 }] }) }), ['photoTab', 'item']);
+    assert.ok((await q('SELECT bundle_id FROM photo_items WHERE id = $1', [loose])).rows[0].bundle_id, '묶기가 실제로 돌았다');
+  });
+
+  await ok('[30] ★ 잠금 순서(이름 바꾸기 세 길·탭 이름 바꾸기·작업 삭제) — 공고 행 → 묶음', async () => {
+    // PGlite 에는 pg_trgm·pgcrypto 확장이 없어 그 선언이 든 파일이 통째로 빠진다 — 탭 이름 바꾸기·작업 삭제가 읽는 표라 확장 선언과 trgm 색인만 걷고 다시 깐다
+    for (const f of ['081_review_inspections', '092_review_inspect_learning', '148_review_product_cluster_learning', '124_unconfirmed_transfer_reviews']) {
+      const sql = S(`migrations/${f}.sql`).replace(/--.*$/gm, '').replace(/CREATE EXTENSION[^;]*;/gi, '').replace(/CREATE INDEX[^;]*gin_trgm_ops[^;]*;/gi, '');
+      for (const stmt of sql.split(';').map(x => x.trim()).filter(Boolean)) await q(stmt);
+    }
+    const c = await mkCamp(FISH);
+    await mkBundle(c, ['고등어']);
+    await lockOrderIs('공고 창 저장', async () => windowSave(c, [['고등어', '자반고등어']]), ['campaign', 'bundle']);
+
+    const A = await H.setup('po_lock', [{ name: '티셔츠', url: 'https://www.coupang.com/vp/products/702', option_schema_version: 2, product_mode: 'opt', base: { pay: 0, count: 0, daily: 0, review_type_mix: [] },
+      options: ['블루', 'XL'].map(v => ({ option_1: { name: '', value: v }, label: v, url: '', pay: 10000, count: 2, daily: 1, review_type_mix: [] })) }]);
+    await q('UPDATE recruit_campaigns SET photo_use = TRUE WHERE id = $1', [A.camp]);
+    await mkBundle({ sheet: A.sheet, tab: A.tab }, ['XL']);
+    const cur = await A.wo(); const p = JSON.parse(cur.product_options_json);
+    const o = p[0].options[1];
+    p[0].options[1] = { ...o, prev_label: o.label, label: '엑스라지', option_1: { ...o.option_1, value: '엑스라지' } };
+    const shared = await recordLocks(async () => {
+      const r = await A.putSource(H.tierEdit({ ...cur, product_options_json: JSON.stringify(p) }, () => {}), { structure: 1, rename: 1 });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+    });
+    for (const t of shared) checkRules('공유 저장', t.order);
+    const sx = shared.find(t => t.order.includes('bundle'));
+    assert.ok(sx, '공유 저장: 묶음 잠금 트랜잭션 없음 — ' + JSON.stringify(shared.map(t => t.order)));
+    assert.equal(sx.order.filter(k => k === 'campaign' || k === 'bundle')[0], 'campaign', '공유 저장: ' + sx.order.join(' → '));
+
+    const m = await mkCamp([{ key: '옛고등어', status: 'closed' }, '고등어']);
+    await mkBundle(m, ['옛고등어']);
+    await lockOrderIs('선택지 합치기', async () => H.call('POST', `/api/campaign/admin/${m.id}/options/merge`, { pairs: [{ from: '옛고등어', to: '고등어' }], confirm: true }, auth), ['campaign', 'bundle']);
+
+    const t = await mkCamp(FISH);
+    await mkBundle(t, 'all'); await mkRow(t, 1, { option: '고등어' }); await state(t, 1);
+    const moved = t.tab + '_new';
+    await lockOrderIs('탭 이름 바꾸기', async () => require('../src/services/tabRename.service').renameTabState(pool, { sheetId: t.sheet, oldTabName: t.tab, newTabName: moved, tabGid: '' }),
+      ['campaign', 'participant', 'item', 'bundle', 'assign']);
+    assert.equal((await q('SELECT COUNT(*)::int AS n FROM photo_bundles WHERE tab_name = $1', [moved])).rows[0].n, 1, '묶음이 새 이름으로');
+
+    await lockOrderIs('작업 삭제', async () => {
+      const out = await require('../src/services/workTabDelete.service').deleteTask({ sheetId: t.sheet, tabName: moved, confirm: true, pool, notifyIntranet: false, by: '시험' });
+      assert.equal(out.ok, true, JSON.stringify(out));
+    }, ['campaign', 'item', 'bundle', 'participant', 'assign']);
+    assert.equal((await q('SELECT COUNT(*)::int AS n FROM photo_bundles WHERE tab_name = $1', [moved])).rows[0].n, 0);
+  });
+
+  /* ── 31) 옵션별 모자람 ──────────────────────────────────────── */
+  await ok('[31] ★ 「전체」 1개 + A·B 구매자 한 명씩 — 앞 사람은 short 0, 뒤 사람 옵션은 short 1 · 작업표 부족 1', async () => {
+    const c = await mkCamp(FISH);
+    await mkBundle(c, 'all');
+    await mkRow(c, 1, { option: '고등어' }); await mkRow(c, 2, { option: '갈치' });
+    const o = await svc.overview(pool, await camp(c));
+    assert.deepEqual(o.byOption, [{ key: '고등어', waiting: 1, free: 1, short: 0 }, { key: '갈치', waiting: 1, free: 1, short: 1 }]);
+    assert.equal(o.unknownShort, 0);
+    assert.equal((await svc.tabStatus(pool, c.sheet, c.tab)).counts.shortage, 1);
+  });
+
+  await ok('[32] 확정 묶음이 남아도 사진 사용이 꺼져 있으면 둘 다 0 · 기한 지난 줄은 short 에 안 든다', async () => {
+    const off = await mkCamp(FISH, { photoUse: false });
+    await mkBundle(off, ['고등어']);
+    await mkRow(off, 1, { option: '갈치' });
+    const o = await svc.overview(pool, await camp(off));
+    assert.deepEqual(o.byOption, [{ key: '고등어', waiting: 0, free: 1, short: 0 }, { key: '갈치', waiting: 0, free: 0, short: 0 }]);
+    assert.equal(o.unknownShort, 0);
+    assert.equal((await svc.tabStatus(pool, off.sheet, off.tab)).counts.shortage, 0);
+    const c = await mkCamp(FISH);
+    await mkRow(c, 1, { option: '갈치', ago: 10 * 86400000 }); await mkRow(c, 2, { option: '', ago: 10 * 86400000 });
+    const x = await svc.overview(pool, await camp(c));
+    assert.deepEqual([x.byOption[1].waiting, x.byOption[1].short, x.unknownShort], [0, 0, 0]);
+    const ts = await svc.tabStatus(pool, c.sheet, c.tab);
+    assert.deepEqual([ts.counts.shortage, ts.counts.unassigned], [0, 2]);
+  });
+
+  await ok('[33] 무작위 60판 — sum(short) + unknownShort = 작업표 부족 · 실제 배분이 주는 줄 = 모자라지 않다고 센 줄', async () => {
+    const NAMES = ['가', '나', '다'];
+    let shortSeen = 0, servedSeen = 0, unknownSeen = 0;
+    for (let k = 0; k < 60; k++) {
+      const keys = NAMES.slice(0, 2 + rand(2));
+      const c = await mkCamp(keys.map((key, i) => ({ key, status: i && !rand(4) ? 'closed' : 'active' })));
+      for (let i = 0; i < rand(6); i++) {
+        await mkBundle(c, pick([null, 'all', 'all', [pick(keys)], [pick(keys)], [keys[0], pick(keys)], ['사라짐']]), { status: pick(['confirmed', 'confirmed', 'confirmed', 'proposed']), n: pick([1, 1, 1, 0]) });
+      }
+      const want = new Map();
+      for (let r = 1; r <= 1 + rand(8); r++) {
+        const option = pick([...keys, ...keys, '모름', '']);
+        await mkRow(c, r, { option, ago: pick([100000 - r * 1000, 100000 - r * 1000, 100000 - r * 1000, 10 * 86400000]) });
+        want.set(r, keys.includes(option) ? option : null);
+      }
+      if (!rand(3)) await state(c, 1);
+      svc._resetCaches();
+      const o = await svc.overview(pool, await camp(c));
+      const ts = await svc.tabStatus(pool, c.sheet, c.tab);
+      const total = o.byOption.reduce((n, b) => n + b.short, 0) + o.unknownShort;
+      assert.equal(total, ts.counts.shortage, `판 ${k} ${JSON.stringify(o.byOption)} 모름 ${o.unknownShort}`);
+      const held = new Set((await q('SELECT row_index FROM photo_assignments WHERE sheet_id=$1 AND tab_name=$2 AND released_at IS NULL', [c.sheet, c.tab])).rows.map(r => Number(r.row_index)));
+      const served = (await dryRun(c)).map(x => x[0]).filter(row => !held.has(row));
+      for (const b of o.byOption) assert.equal(served.filter(row => want.get(row) === b.key).length, b.waiting - b.short, `판 ${k} 옵션 ${b.key}`);
+      assert.equal(served.filter(row => want.get(row) === null).length, o.unknownOption - o.unknownShort, `판 ${k} 모름`);
+      for (const [row, v] of Object.entries(ts.rows)) {
+        if (v.state !== 'waiting') continue;
+        assert.equal(await svc.isWaitingForPhotos(pool, T(c, Number(row))), !served.includes(Number(row)), `판 ${k} 줄 ${row}`);
+      }
+      shortSeen += total; servedSeen += served.length; unknownSeen += o.unknownShort;
+    }
+    assert.ok(shortSeen > 40 && servedSeen > 20 && unknownSeen > 5,`시험이 비어 있지 않다 short=${shortSeen} served=${servedSeen} unknown=${unknownSeen}`);
   });
 
   /* ── 28) 새 칸·표가 없는 DB (마지막 — 지운다) ──────────────── */
