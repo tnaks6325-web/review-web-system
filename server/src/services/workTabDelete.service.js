@@ -48,16 +48,19 @@ const DELETE_TABLES = [
   'participant_edits',
   'qna_slots',                    // Q&A 날짜별 자리표(210) — 작업표 줄과 함께 사라진다(줄 번호를 가리킨다)
   'booking_slots',                // 네이버예약리뷰 날짜별 자리표(227 · 결정 407) — 같은 이유
-  'photo_assignments',            // 247 · 결정 511 — 포토사진 분배 배정(작업표 줄을 가리킨다 · 작업을 지우면 함께. 비공개 사진 목록 photo_review_files 는 남긴다 — 공개 통로 거절을 지키려고)
   'photo_items',                  // 247 — 작업에 올라온 사진 줄(파일 번호는 photo_review_files 에 남아 계속 거절된다)
   'photo_bundles',                // 247 — 사진 묶음
   'photo_batches',                // 247 — AI 묶기 기록
+  'photo_order_options',          // 265 · 결정 573 — 옵션 이름 바꾸기 뒤 「그 주문이 산 옵션」 대응표(작업을 지우면 함께)
   'photo_tab_versions',           // 255 · 결정 525 — 묶음 버전 번호(탭 단위 · 작업을 지우면 함께)
   'photo_use_checks',              // 250 · 결정 516 — 받은 사진 사용 확인 기록(배정 하나에 한 줄 · 작업을 지우면 함께)
   'photo_row_states',             // 247 — 줄이 리뷰 차례가 되어 기다리기 시작한 기록
   'receipt_swap_log',             // 257 · 결정 533 — 영수증 바꾸기 기록(작업을 지우면 함께 — 같은 이름의 새 작업이 옛 「한 번 바꿈」 기록을 물려받지 않게)
   'receipt_pool',                 // 영수증리뷰 영수증 묶음(230 · 결정 420) — 같은 이유(비공개 사진 목록 receipt_review_files 는 남긴다 — 공개 통로 거절을 지키려고)
   'campaign_participants',
+  // 247 · 결정 511 — 포토사진 분배 배정(작업표 줄을 가리킨다 · 작업을 지우면 함께. 비공개 사진 목록 photo_review_files 는 남긴다 — 공개 통로 거절을 지키려고).
+  //   ★ 묶음·작업표 줄보다 **뒤**(결정 573 잠금 순서 — 범위 고르기·확정은 묶음 → 배정, 리뷰 제출 완료는 줄 → 배정). FK 는 없다.
+  'photo_assignments',
   'workdesk_participant_deletions',
   'review_submissions',
   'review_inspections',
@@ -663,6 +666,10 @@ async function deleteTask({ sheetId, tabName, confirm, forcePayment = false, del
         }
       }
     }
+
+    /* 결정 573 — 작업표 줄·사진 묶음을 지우기 **전에** 연결 공고 행(순서 = photoBundle.service 머리말). 사진 확정·옵션 이름 바꾸기가 공고 행 → 묶음이라
+         끝의 공고 DELETE 에서야 잡으면 서로 기다린다. NO KEY = 참여 신청의 FK 확인은 막지 않는다(실제 삭제 잠금은 아래 ②). */
+    await client.query(`SELECT id FROM recruit_campaigns WHERE ${CAMPAIGN_TAB_SCOPE()} ORDER BY id FOR NO KEY UPDATE`, [sheetId, tabName]);
 
     /* ★★ 결정 254(코드리뷰 🔴): 자동 정리는 **지운 결과로 다시 검증**한다 — 판정과 삭제 사이에 잠금 없는 쓰기(셀 편집·메모·스레드 등)가
          커밋됐으면 그 행이 여기서 함께 지워진다. 사람이 쓰는 표에서 한 줄이라도 지워졌거나, 지운 줄 중 채워진 줄이 있으면 통째로 되돌린다. */

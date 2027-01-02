@@ -141,6 +141,11 @@ router.post('/confirm', ...write, _h(async (req, res) => {
   const c = await _camp(req, res); if (!c) return;
   res.json({ ok: true, ...(await svc.confirmBundles(null, c.camp, { bundleIds: req.body.bundleIds, all: req.body.all === true, version: req.body.version }, req.admin && (req.admin.name || req.admin.role))) });
 }));
+// 묶음의 옵션 범위(결정 573 · 옵션이 여러 개인 공고) — { campaignId, bundleIds, scope: {all:true} | {keys:[…]}, version }
+router.post('/scope', ...write, _h(async (req, res) => {
+  const c = await _camp(req, res); if (!c) return;
+  res.json({ ok: true, ...(await svc.setScope(null, c.camp, { bundleIds: req.body.bundleIds, scope: req.body.scope, version: req.body.version }, req.admin && (req.admin.name || req.admin.role))) });
+}));
 router.post('/delete', ...write, _h(async (req, res) => {
   const c = await _camp(req, res); if (!c) return;
   res.json({ ok: true, ...(await svc.deletePhotos(null, c.camp, req.body.itemIds, { version: req.body.version, by: req.admin && req.admin.name })) });

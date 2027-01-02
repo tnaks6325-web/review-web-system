@@ -6180,6 +6180,8 @@ router.post('/admin/:id/options/merge', authMiddleware, adminOrMasterMiddleware,
       }
     }
     if (confirm) {
+      // ★ 결정 573: 합친 옵션을 산 사람의 기록·사진 묶음 범위도 새 이름으로(합치기 전 열쇠 목록 `opts` 기준 · 실패하면 합치기 전체 되돌림)
+      await require('../services/photoBundle.service').carryOptionRenameInTx(client, id, opts.map(o => o.opt_key), pairs);
       await require('../services/campaignOptionPause.service').closeStaleForCampaign(client, id);   // ★ 결정 229: 합쳐 없앤 상품의 신고·알림 정리
       await client.query('COMMIT');
       _listCache = { at: 0, rows: null, countsMap: null, feeMap: null };

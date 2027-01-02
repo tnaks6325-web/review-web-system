@@ -52,6 +52,8 @@
       '.pbw-ph{position:relative;aspect-ratio:1/1;border-radius:8px;overflow:hidden;background:var(--card2,#f2f4f7);border:2px solid transparent;padding:0;cursor:pointer;min-width:0}.pbw-ph img{width:100%;height:100%;object-fit:cover;display:block}.pbw-ph.sel{border-color:var(--accent,#007aff);box-shadow:0 0 0 2px var(--accent-soft,#eaf3ff)}.pbw-ph.locked{cursor:default}',
       '.pbw-ph .lc{position:absolute;right:3px;top:3px;font-style:normal;font-size:11px;font-weight:700;color:var(--warn,#b45309);background:var(--warn-soft,#fff7e8);border:1px solid #f0dcc0;border-radius:5px;padding:0 5px;line-height:16px}',
       '.pbw-bd{margin:10px 0 0;font-size:12px;color:var(--muted,#667085)}.pbw-lock{margin:6px 0 0;font-size:11.5px;color:var(--faint,#98a2b3)}.pbw-act{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}',
+      '.pbw-opt{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12px;color:var(--muted,#667085)}.pbw-opt select{font:inherit;font-size:12px;font-weight:600;flex:1;min-width:0;height:32px;border-radius:9px;border:1px solid var(--line2,#d0d5dd);padding:0 8px;background:#fff;color:var(--ink,#101828)}.pbw-opt.need select{border-color:var(--warn,#b45309)}.pbw-opt b{flex:1;min-width:0;color:var(--ink,#101828);overflow-wrap:anywhere}',
+      '.pbw-optnote{margin:-4px 0 10px;font-size:11.5px;color:var(--warn,#b45309)}',
       '.pbw-tray{margin-top:12px;background:var(--card,#fff);border:1px solid var(--line,#e3e8ef);border-radius:12px;padding:12px}.pbw-tray .pbw-th{grid-template-columns:repeat(8,minmax(0,1fr))}',
       '.pbw-foot{display:flex;gap:10px;align-items:center;justify-content:flex-end;padding:12px 18px;border-top:1px solid var(--line,#e3e8ef);background:var(--card,#fff);flex-wrap:wrap}.pbw-foot .msg{flex:1;color:var(--muted,#667085);font-size:12px;min-width:200px}',
       '.pbw-empty{padding:28px 12px;text-align:center;color:var(--muted,#667085);font-size:13px}',
@@ -155,6 +157,44 @@
     if (b.assignment) return b.assignment.reviewed ? '<span class="pbw-chip safe">사용됨</span>' : '<span class="pbw-chip warn">누구에게 감</span>';
     return b.status === 'confirmed' ? '<span class="pbw-chip acc">남음</span>' : '<span class="pbw-chip draft">확정 전 · AI 제안</span>';
   }
+  /* ── 옵션 지정(결정 573) — 옵션이 여러 개인 공고에서만. 서버가 options 를 주지 않으면(옵션 하나·옛 서버) 아무것도 그리지 않는다 ── */
+  function optList() { var o = W && W.data && W.data.options; return Array.isArray(o) && o.length > 1 ? o : null; }
+  function scopeOk(b) { var c = b.scope; return !!c && (c.all === true || (Array.isArray(c.keys) && c.keys.length > (Number(c.missing) || 0))); }
+  /** 고를 수 있는 것 = 모든 옵션 공통 · 상품 통째(옵션이 둘 이상인 상품이 여럿일 때) · 옵션 하나씩. 값은 번호(옵션 이름을 속성에 그대로 넣지 않는다). */
+  function optChoices() {
+    var o = optList() || [], by = [], seen = {};
+    o.forEach(function (x) { var k = String(x.product || ''); if (!k) return; if (!Object.prototype.hasOwnProperty.call(seen, k)) { seen[k] = by.length; by.push({ name: k, keys: [] }); } by[seen[k]].keys.push(x.key); });
+    var out = [{ label: '모든 옵션 공통', scope: { all: true } }];
+    if (by.length > 1) by.forEach(function (g) { if (g.keys.length > 1) out.push({ label: g.name + ' 전체 (옵션 ' + g.keys.length + '개)', scope: { keys: g.keys } }); });
+    o.forEach(function (x) { out.push({ label: (by.length > 1 && x.product && String(x.label).indexOf(x.product) < 0 ? x.product + ' · ' : '') + x.label + (x.closed ? ' (마감된 옵션)' : ''), scope: { keys: [x.key] } }); });
+    return out;
+  }
+  function sameScope(a, b) { if (!a || !b) return false; if (a.all || b.all) return !!a.all && !!b.all; return a.keys.slice().sort().join('\n') === (b.keys || []).slice().sort().join('\n'); }
+  function scopeText(b) {
+    if (!scopeOk(b)) return '안 정함';
+    var hit = optChoices().filter(function (c) { return sameScope(b.scope, c.scope); })[0]; if (hit) return hit.label;
+    return b.scope.keys.map(function (k) { var x = optList().filter(function (o) { return o.key === k; })[0]; return x ? x.label : ''; }).filter(Boolean).join(', ');
+  }
+  function optHtml(b, canUse) {
+    if (!optList()) return '';
+    if (b.assignment) return '<div class="pbw-opt"><span>옵션</span><b>' + esc(scopeText(b)) + '</b></div>';
+    var ok = scopeOk(b), ch = optChoices(), at = -1;
+    if (ok) ch.forEach(function (c, i) { if (at < 0 && sameScope(b.scope, c.scope)) at = i; });
+    return '<div class="pbw-opt' + (ok ? '' : ' need') + '"><label for="pbwOpt' + b.id + '">옵션</label><select id="pbwOpt' + b.id + '" data-pbo="' + b.id + '"' + (canUse && !W.busy ? '' : ' disabled') + '>' +
+      (at < 0 ? '<option value="" selected disabled>' + (ok ? esc(scopeText(b)) : '어느 옵션의 사진인가요?') + '</option>' : '') +
+      ch.map(function (c, i) { return '<option value="' + i + '"' + (i === at ? ' selected' : '') + '>' + esc(c.label) + '</option>'; }).join('') + '</select></div>' +
+      (!ok && b.scope ? '<p class="pbw-optnote">골라 둔 옵션이 공고에서 없어졌어요. 다시 골라 주세요.</p>' : '');
+  }
+  /** 옵션별 남음·기다림 — 어느 옵션 사진이 모자란지 한 줄로. */
+  function optSumHtml() {
+    var o = optList(), by = W.data.byOption; if (!o || !Array.isArray(by)) return '';
+    /* short = 서버가 실제 배분 순서로 계산한 「사진을 못 받는 사람」. 묶음 하나가 여러 옵션에 걸치면 waiting-free 로는 모자람이 안 보인다. */
+    var lack = function (x) { return x.short != null ? Number(x.short) || 0 : Math.max(0, Number(x.waiting) - Number(x.free)); };
+    var short = by.filter(function (x) { return lack(x) > 0; }).map(function (x) { var hit = o.filter(function (y) { return y.key === x.key; })[0]; return '<span>' + esc(hit ? hit.label : x.key) + ' <b>' + lack(x) + '명</b></span>'; });
+    var un = Number(W.data.unknownOption) || 0;
+    return (short.length ? '<div class="pbw-sum"><span>사진이 모자란 옵션</span>' + short.join('') + '</div>' : '') +
+      (un ? '<div class="pbw-info warn" style="margin-top:12px"><span>어느 옵션을 샀는지 알 수 없는 참여자가 ' + un + '명 있어요. 이분들께는 「모든 옵션 공통」 사진만 나가요.</span></div>' : '');
+  }
   function render() {
     if (!W) return; var d = W.data, ov = document.getElementById('pbwOv'); if (!ov) return;
     var c = d.counts || {}, bundles = d.bundles || [], un = d.unclassified || [];
@@ -168,6 +208,8 @@
     else info = '<div class="pbw-info"><span><b>AI 는 제안만 해요.</b> ' + (draft.length ? '확정 전 묶음 ' + draft.length + '개는 [확정]을 눌러야 리뷰어에게 나갑니다.' : '확정된 묶음만 리뷰어에게 나갑니다.') + '</span><span>배경이 같은 사진끼리 한 묶음 = 리뷰어 한 명</span></div>';
     var sum = '<div class="pbw-sum"><span>묶음 <b>' + (c.bundles || 0) + '</b>개</span><span>남음 <b>' + (c.free || 0) + '</b></span><span>누구에게 감 <b>' + (c.assigned || 0) + '</b></span><span>사용됨 <b>' + (c.used || 0) + '</b></span><span>확정 전 <b>' + (c.draft || 0) + '</b></span><span>사진 <b>' + (c.photos || 0) + '</b>/' + (d.limit || 300) + '장</span></div>';
     var canUse = d.enabled && d.supported;
+    var multi = !!optList(), need = multi ? bundles.filter(function (b) { return !b.assignment && !scopeOk(b); }).length : 0, needDraft = multi ? draft.filter(function (b) { return !scopeOk(b); }).length : 0;
+    if (multi && need && canUse && !grouping) info += '<div class="pbw-info warn" style="margin-top:8px"><span><b>옵션을 안 고른 묶음이 ' + need + '개 있어요.</b> 묶음마다 어느 옵션의 사진인지 고르면, 그 옵션을 산 분께만 나가요.</span>' + (needDraft > 1 ? '<button type="button" class="pbw-btn" data-pba="scopeRest"' + (W.busy ? ' disabled' : '') + '>확정 전 묶음 모두 「모든 옵션 공통」으로</button>' : '') + '</div>';
     var nSel = W.sel.size, nB = W.selB.size;
     var tools = '<div class="pbw-tools"><button type="button" class="pbw-btn pri" data-pba="upload"' + (canUse && !W.busy ? '' : ' disabled') + '>사진 더 올리기</button>' +
       '<button type="button" class="pbw-btn" data-pba="merge"' + (canUse && nB >= 2 && !W.busy ? '' : ' disabled') + '>묶음 합치기' + (nB ? ' (' + nB + ')' : '') + '</button>' +
@@ -183,15 +225,15 @@
       var locked = !!b.assignment;
       var bd = locked ? '<p class="pbw-bd">작업표 ' + b.assignment.rowIndex + '번 줄 · ' + (b.assignment.reviewed ? '리뷰 제출까지 끝남' : '리뷰 쓰는 중') + '</p><p class="pbw-lock">이미 리뷰어에게 보인 묶음이라 사진을 빼거나 옮길 수 없어요.</p>'
         : (b.status === 'confirmed' ? '<p class="pbw-bd">아직 아무도 안 받았어요</p>' : '');
-      var act = (!locked && b.status !== 'confirmed') ? '<div class="pbw-act"><button type="button" class="pbw-btn pri" data-pba="confirm1" data-b="' + b.id + '"' + (canUse && !W.busy ? '' : ' disabled') + '>이 묶음 확정</button></div>' : '';
+      var act = (!locked && b.status !== 'confirmed') ? '<div class="pbw-act"><button type="button" class="pbw-btn pri" data-pba="confirm1" data-b="' + b.id + '"' + (canUse && !W.busy && (!multi || scopeOk(b)) ? '' : ' disabled') + '>이 묶음 확정</button></div>' : '';
       var pick = locked ? '' : '<label><input type="checkbox" data-pbb="' + b.id + '"' + (W.selB.has(b.id) ? ' checked' : '') + '> 합치기 선택</label>';
-      return '<article class="pbw-card' + (b.status !== 'confirmed' && !locked ? ' draft' : '') + '"><header class="pbw-bh"><b>묶음 ' + b.no + '</b><span class="cnt">사진 ' + b.photos.length + '장</span>' + statusChip(b) + pick + '</header><div class="pbw-th">' + b.photos.map(function (p) { return thumbHtml(p, locked); }).join('') + '</div>' + bd + act + '</article>';
+      return '<article class="pbw-card' + (b.status !== 'confirmed' && !locked ? ' draft' : '') + '"><header class="pbw-bh"><b>묶음 ' + b.no + '</b><span class="cnt">사진 ' + b.photos.length + '장</span>' + statusChip(b) + pick + '</header>' + optHtml(b, canUse) + '<div class="pbw-th">' + b.photos.map(function (p) { return thumbHtml(p, locked); }).join('') + '</div>' + bd + act + '</article>';
     }).join('');
     var tray = un.length ? '<div class="pbw-tray"><div class="pbw-bh"><b>묶음 못 정한 사진</b><span class="cnt">AI 가 어느 배경인지 못 정했어요 · ' + un.length + '장</span><span class="pbw-chip draft">리뷰어에게 안 나가요</span></div><div class="pbw-th">' + un.map(function (p) { return thumbHtml(p, false); }).join('') + '</div></div>' : '';
     var empty = !bundles.length && !un.length ? '<div class="pbw-empty">아직 올린 사진이 없어요. [사진 더 올리기]로 업체가 준 사진을 올려 주세요(한 작업에 ' + (d.limit || 300) + '장까지).</div>' : '';
-    var foot = '<span class="msg">' + (draft.length || un.length ? (draft.length ? '확정 전 묶음 ' + draft.length + '개' : '') + (draft.length && un.length ? ' · ' : '') + (un.length ? '못 정한 사진 ' + un.length + '장. 못 정한 사진은 그대로 두어도 확정할 수 있어요.' : '') : '모두 확정됐어요.') + '</span>' +
-      '<button type="button" class="pbw-btn" data-pba="close">닫기</button><button type="button" class="pbw-btn pri" data-pba="confirmAll"' + (canUse && draft.length && !W.busy ? '' : ' disabled') + '>확정 전 묶음 확정 (' + draft.length + '개)</button>';
-    ov.querySelector('.pbw-body').innerHTML = info + sum + tools + selbar + (cards ? '<div class="pbw-grid">' + cards + '</div>' : '') + tray + empty;
+    var foot = '<span class="msg">' + (needDraft ? '옵션을 안 고른 묶음 ' + needDraft + '개를 먼저 정하면 확정할 수 있어요.' : draft.length || un.length ? (draft.length ? '확정 전 묶음 ' + draft.length + '개' : '') + (draft.length && un.length ? ' · ' : '') + (un.length ? '못 정한 사진 ' + un.length + '장. 못 정한 사진은 그대로 두어도 확정할 수 있어요.' : '') : '모두 확정됐어요.') + '</span>' +
+      '<button type="button" class="pbw-btn" data-pba="close">닫기</button><button type="button" class="pbw-btn pri" data-pba="confirmAll"' + (canUse && draft.length && !needDraft && !W.busy ? '' : ' disabled') + '>확정 전 묶음 확정 (' + draft.length + '개)</button>';
+    ov.querySelector('.pbw-body').innerHTML = info + sum + optSumHtml() + tools + selbar + (cards ? '<div class="pbw-grid">' + cards + '</div>' : '') + tray + empty;
     ov.querySelector('.pbw-foot').innerHTML = foot;
     var err = W.err ? '<div class="pbw-info bad" style="margin-top:12px"><span>' + esc(W.err) + '</span>' + (W.errCode === 'version_conflict' ? '<button type="button" class="pbw-btn" data-pba="reload">새로 불러오기</button>' : '') + '</div>' : '';
     if (err) ov.querySelector('.pbw-body').insertAdjacentHTML('afterbegin', err);
@@ -263,11 +305,14 @@
     if (a === 'merge') { var bl = Array.from(W.selB); return act(async function () { await call('POST', '/merge', { campaignId: W.id, bundleIds: bl, version: ver() }); W.selB.clear(); }); }
     if (a === 'confirm1') { var bid = Number(btn.getAttribute('data-b')); return act(async function () { await call('POST', '/confirm', { campaignId: W.id, bundleIds: [bid], version: ver() }); }); }
     if (a === 'confirmAll') return act(async function () { await call('POST', '/confirm', { campaignId: W.id, all: true, version: ver() }); });
+    if (a === 'scopeRest') { /* 확정 전 묶음만 — 확정된 묶음은 고르는 즉시 리뷰어에게 나가므로 한꺼번에 바꾸지 않는다 */ var rest = (W.data.bundles || []).filter(function (b) { return !b.assignment && b.status !== 'confirmed' && !scopeOk(b); }).map(function (b) { return b.id; }); return rest.length ? setScope(rest, { all: true }) : undefined; }
     if (a === 'reload') return refresh();   // 결정 525 — 「다른 곳에서 먼저 바뀌었어요 — 새로 불러오기」
     if (a === 'regroup') return act(async function () { await call('POST', '/group', { campaignId: W.id }); });
   }
+  function setScope(ids, scope) { return act(async function () { await call('POST', '/scope', { campaignId: W.id, bundleIds: ids, scope: scope, version: ver() }); }); }
   function onChange(ev) {
     var t = ev.target;
+    if (t && t.getAttribute && t.getAttribute('data-pbo')) { var pick = optChoices()[Number(t.value)]; if (t.value !== '' && pick) setScope([Number(t.getAttribute('data-pbo'))], pick.scope); return; }
     if (t && t.getAttribute && t.getAttribute('data-pbb')) { var id = Number(t.getAttribute('data-pbb')); if (t.checked) W.selB.add(id); else W.selB.delete(id); render(); }
     if (t && t.id === 'pbwFile') { var fs = t.files; uploadFiles(fs).then(function () { t.value = ''; }); }
   }

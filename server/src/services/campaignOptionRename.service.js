@@ -72,6 +72,10 @@ async function applyRenamePlanInTx(client, campaignId, plan) {
     // ★ 결정 289: 옵션 전용 구매수량 단계도 이름을 따라간다(안 바꾸면 단계가 어느 옵션 것인지 잃어 그 옵션이 1개 구매로 돌아간다)
     await client.query('UPDATE campaign_qty_tiers SET opt_key=$3, updated_at=NOW() WHERE campaign_id=$1 AND opt_key=$2', [campaignId, from, to]);
   };
+  /* ★ 결정 573 — 포토사진 분배: 이미 산 사람의 「지금 옵션 이름」 기록과 묶음 범위를 같은 트랜잭션에서 따라 바꾼다.
+     **이름을 바꾸기 전** 열쇠 목록으로 읽어야 한다. 실패하면 던진다(이름 바꾸기 전체 되돌림). */
+  const { rows: before } = await client.query('SELECT opt_key FROM campaign_options WHERE campaign_id=$1', [campaignId]);
+  await require('./photoBundle.service').carryOptionRenameInTx(client, campaignId, before.map(r => r.opt_key), plan);
   for (let i = 0; i < plan.length; i++) await step(plan[i].from, tmp[i]);
   for (let i = 0; i < plan.length; i++) await step(tmp[i], plan[i].to);
   await relabelEmptySlotsInTx(client, campaignId, plan);

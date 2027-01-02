@@ -95,6 +95,10 @@ async function _renameTabStateBody(client, { sheetId, oldTabName, newTabName, ta
               tab_gid = COALESCE(NULLIF($2, ''), tab_gid),
               gid = COALESCE(NULLIF($2, ''), gid)
         WHERE sheet_id = $3 AND tab_name = $4`, withGid);
+    // 결정 573 — 작업표 줄·사진 묶음을 건드리기 **전에** 연결 공고 행(순서 = photoBundle.service 머리말). 사진 확정·옵션 이름 바꾸기가 공고 행 → 묶음이라
+    //   끝에서야 공고를 고치면 서로 기다린다. NO KEY = 참여 신청의 FK 확인은 막지 않는다.
+    await client.query(
+      'SELECT id FROM recruit_campaigns WHERE linked_sheet_id = $1 AND linked_tab_name = $2 ORDER BY id FOR NO KEY UPDATE', [sheetId, oldTabName]);
     const participants = await client.query(
       `UPDATE campaign_participants
           SET tab_name = $1,
@@ -123,6 +127,12 @@ async function _renameTabStateBody(client, { sheetId, oldTabName, newTabName, ta
       }
       await client.query('RELEASE SAVEPOINT photo_rename');
     } catch (_) { await client.query('ROLLBACK TO SAVEPOINT photo_rename'); }
+    // 결정 573 — 옵션 대응표(265)는 따로 가둔다: 아직 없는 배포 순서에서 위 사진 표 이름 바꾸기까지 되돌아가지 않게.
+    await client.query('SAVEPOINT photo_rename_opt');
+    try {
+      await client.query('UPDATE photo_order_options SET tab_name = $1 WHERE sheet_id = $2 AND tab_name = $3', common);
+      await client.query('RELEASE SAVEPOINT photo_rename_opt');
+    } catch (_) { await client.query('ROLLBACK TO SAVEPOINT photo_rename_opt'); }
     // 투입 완료 알림톡 발송 장부(결정 484) — 안 옮기면 이름만 바꾼 작업이 같은 날 새 이름으로 한 번 더 발송된다.
     // 새 이름에 같은 날 자동 줄이 이미 있으면(옛 작업 잔재) 유일 색인 충돌로 이름 바꾸기 전체가 막히지 않게 그 줄만 건너뛴다.
     await client.query(

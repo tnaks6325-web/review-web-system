@@ -115,10 +115,11 @@ function poolOf(db) {
   t('★ 301번째는 거절(photo_limit) · 비공개 목록에도 안 적힌다', await svc.registerUpload(pool, c, { fileId: 'up_file_000000000301abcd', mimeType: 'image/png', by: '직원' }).then(() => false, e => e.code === 'photo_limit')
     && (await q(`SELECT 1 FROM photo_review_files WHERE file_id='up_file_000000000301abcd'`)).rows.length === 0);
   await q(`DELETE FROM photo_items`); await q(`DELETE FROM photo_review_files`);
-  t('범위 밖 공고(영수증·예약 종류 · 동시진행 · 선택지 여럿)는 이유와 함께 막는다', (() => {
-    const base = { sheetId: 's', tabName: 't', workKind: '', channel: '네이버', optionCount: 0 };
+  t('범위 밖 공고(영수증·예약 종류 · 동시진행)는 이유와 함께 막는다 · 선택지 여럿은 인트라넷 입구만 막는다(결정 573)', (() => {
+    const base = { sheetId: 's', tabName: 't', workKind: '', channel: '네이버', optionTotal: 0 };
     return svc.eligibility(base).ok === true && svc.eligibility({ ...base, workKind: 'receipt' }).code === 'work_kind' && svc.eligibility({ ...base, workKind: 'booking' }).ok === false
-      && svc.eligibility({ ...base, channel: '네이버+쿠팡' }).code === 'dual' && svc.eligibility({ ...base, optionCount: 2 }).code === 'multi_option'
+      && svc.eligibility({ ...base, channel: '네이버+쿠팡' }).code === 'dual' && svc.eligibility({ ...base, optionTotal: 2 }).ok === true
+      && svc.eligibility({ ...base, optionTotal: 2 }, { refuseMultiOption: true }).code === 'multi_option'
       && svc.eligibility({ ...base, sheetId: '' }).code === 'not_linked' && svc.eligibility({ ...base, workKind: 'review' }).ok === true;
   })());
 
