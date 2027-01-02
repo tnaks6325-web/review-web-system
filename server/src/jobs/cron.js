@@ -775,6 +775,11 @@ function startCronJobs() {
     }, { timezone: 'Asia/Seoul' });
   }
 
+  // ── 느린 서버 자리 감시(결정 572): 30초마다 DB 왕복을 재고, 느리면 문자 한 통 ──
+  //   자체 타이머(unref)를 쓴다. 끄기: SLOW_SERVER_WATCH=0 · 문자는 운영 + SLOW_SERVER_ALERT_PHONE 일 때만.
+  try { require('../services/serverSpeedWatch.service').start(); }
+  catch (err) { logger.warn(`[ServerSpeed] 시작 실패: ${err.message}`); }
+
   logger.info(`[CRON] 스케줄러 등록 완료: 큐워커=30초(작업보드 반영), 자동복구=매시간, 정리=매일03시, 이상로그정리=매일03시30분, 홀드스윕=매분, 통장자동받기=${process.env.PAYMENT_BANK_AUTO_SYNC !== '0' ? 'ON' : 'OFF'}, 리뷰알림=${process.env.REVIEW_REMINDER_ENABLED === '1' ? 'ON' : 'OFF'}, 투입완료알림=${process.env.WORK_DEPLOY_NOTIFY_ENABLED === '1' ? 'ON' : 'OFF'}`);
 }
 
