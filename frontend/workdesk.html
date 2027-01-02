@@ -2389,44 +2389,44 @@
   #wdDatePick .wdp-ft{display:flex;align-items:center;gap:8px;margin-top:9px;font-size:11.5px;color:var(--faint,#64748b)}
   /* 관리자 수동 리뷰제출 인라인 팝오버 — 셀 옆에 붙는다(중앙 모달 아님) · 붙여넣기 전용 */
   :is(#wdRevPop,#wdCapPop){position:fixed;inset:0;background:transparent;z-index:1210}
-  :is(#wdRevPop,#wdCapPop) .wrp-box{position:fixed;background:var(--card,#fff);border:1px solid var(--line,#e2e8f0);border-radius:12px;box-shadow:0 10px 32px rgba(15,23,42,.24);padding:11px;width:320px;box-sizing:border-box;outline:none}
-  :is(#wdRevPop,#wdCapPop) .wrp-hd{display:flex;align-items:baseline;gap:7px;margin-bottom:8px;font-size:13px}
-  :is(#wdRevPop,#wdCapPop) .wrp-who{font-size:11.5px;color:var(--faint,#64748b);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  :is(#wdRevPop,#wdCapPop) .wrp-drop{border:1.5px dashed var(--line,#cbd5e1);border-radius:10px;background:var(--card2,#f8fafc);padding:14px 10px;text-align:center;min-height:86px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:4px}
-  :is(#wdRevPop,#wdCapPop) .wrp-drop.over{border-color:#007aff;background:#eff6ff}
-  :is(#wdRevPop,#wdCapPop) .wrp-drop.has{padding:9px;min-height:0;text-align:left}
-  :is(#wdRevPop,#wdCapPop) .wrp-drop.prz-host{padding:6px 6px 8px;min-height:0;justify-content:flex-start}
-  :is(#wdRevPop,#wdCapPop) .wrp-drop.prz-host .wrp-cnt{margin:4px 2px 6px;font-size:11px;color:var(--faint,#64748b)}
-  :is(#wdRevPop,#wdCapPop) .wrp-ico{font-size:20px;line-height:1}
-  :is(#wdRevPop,#wdCapPop) .wrp-msg{font-size:12.5px;color:var(--t1,#0f172a)}
-  :is(#wdRevPop,#wdCapPop) .wrp-sub{font-size:11px;color:var(--faint,#94a3b8)}
-  :is(#wdRevPop,#wdCapPop) .wrp-ths{display:flex;flex-wrap:wrap;gap:6px}
-  :is(#wdRevPop,#wdCapPop) .wrp-th{position:relative;width:64px;height:64px;border-radius:8px;overflow:hidden;border:1px solid var(--line,#e2e8f0);background:#fff}
-  :is(#wdRevPop,#wdCapPop) .wrp-th img{width:100%;height:100%;object-fit:cover;display:block}
-  :is(#wdRevPop,#wdCapPop) .wrp-x{position:absolute;top:2px;right:2px;width:17px;height:17px;line-height:15px;padding:0;border:0;border-radius:50%;background:rgba(15,23,42,.62);color:#fff;font-size:11px;cursor:pointer}
-  :is(#wdRevPop,#wdCapPop) .wrp-cnt{margin-top:6px;font-size:11px;color:var(--faint,#94a3b8)}
-  :is(#wdRevPop,#wdCapPop) .wrp-err{margin-top:7px;font-size:11.5px;color:var(--bad,#dc2626);line-height:1.45}
-  :is(#wdRevPop,#wdCapPop) .wrp-ft{display:flex;align-items:center;gap:6px;margin-top:9px}
-  :is(#wdRevPop,#wdCapPop) .wrp-note{flex:1;font-size:11px;color:var(--faint,#94a3b8);line-height:1.35}
-  :is(#wdRevPop,#wdCapPop) .wrp-alt{margin-top:8px;padding-top:7px;border-top:1px dashed var(--line,#e2e8f0);font-size:11px;color:var(--faint,#64748b);display:flex;align-items:center;gap:5px}
-  :is(#wdRevPop,#wdCapPop) .wrp-alt input{font:inherit;font-size:11px;padding:2px 4px;border:1px solid var(--line,#e2e8f0);border-radius:6px;background:var(--card,#fff);color:var(--t1,#0f172a)}
-  :is(#wdRevPop,#wdCapPop) .wrp-pre{margin-bottom:7px;font-size:11.5px;color:var(--faint,#94a3b8)}
-  :is(#wdRevPop,#wdCapPop) .wrp-blognb{margin-bottom:8px;padding:7px 10px;border:1px solid #fcd34d;background:#fffbeb;color:#92400e;border-radius:9px;font-size:11.5px;line-height:1.5}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-box{position:fixed;background:var(--card,#fff);border:1px solid var(--line,#e2e8f0);border-radius:12px;box-shadow:0 10px 32px rgba(15,23,42,.24);padding:11px;width:320px;box-sizing:border-box;outline:none}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-hd{display:flex;align-items:baseline;gap:7px;margin-bottom:8px;font-size:13px}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-who{font-size:11.5px;color:var(--faint,#64748b);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-drop{border:1.5px dashed var(--line,#cbd5e1);border-radius:10px;background:var(--card2,#f8fafc);padding:14px 10px;text-align:center;min-height:86px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:4px}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-drop.over{border-color:#007aff;background:#eff6ff}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-drop.has{padding:9px;min-height:0;text-align:left}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-drop.prz-host{padding:6px 6px 8px;min-height:0;justify-content:flex-start}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-drop.prz-host .wrp-cnt{margin:4px 2px 6px;font-size:11px;color:var(--faint,#64748b)}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-ico{font-size:20px;line-height:1}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-msg{font-size:12.5px;color:var(--t1,#0f172a)}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-sub{font-size:11px;color:var(--faint,#94a3b8)}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-ths{display:flex;flex-wrap:wrap;gap:6px}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-th{position:relative;width:64px;height:64px;border-radius:8px;overflow:hidden;border:1px solid var(--line,#e2e8f0);background:#fff}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-th img{width:100%;height:100%;object-fit:cover;display:block}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-x{position:absolute;top:2px;right:2px;width:17px;height:17px;line-height:15px;padding:0;border:0;border-radius:50%;background:rgba(15,23,42,.62);color:#fff;font-size:11px;cursor:pointer}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-cnt{margin-top:6px;font-size:11px;color:var(--faint,#94a3b8)}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-err{margin-top:7px;font-size:11.5px;color:var(--bad,#dc2626);line-height:1.45}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-ft{display:flex;align-items:center;gap:6px;margin-top:9px}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-note{flex:1;font-size:11px;color:var(--faint,#94a3b8);line-height:1.35}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-alt{margin-top:8px;padding-top:7px;border-top:1px dashed var(--line,#e2e8f0);font-size:11px;color:var(--faint,#64748b);display:flex;align-items:center;gap:5px}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-alt input{font:inherit;font-size:11px;padding:2px 4px;border:1px solid var(--line,#e2e8f0);border-radius:6px;background:var(--card,#fff);color:var(--t1,#0f172a)}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-pre{margin-bottom:7px;font-size:11.5px;color:var(--faint,#94a3b8)}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-blognb{margin-bottom:8px;padding:7px 10px;border:1px solid #fcd34d;background:#fffbeb;color:#92400e;border-radius:9px;font-size:11.5px;line-height:1.5}
   /* 결정 517 — 직원 대행 제출의 포스팅 주소 칸(블로그 줄만 · 선택) */
-  :is(#wdRevPop,#wdCapPop) .wrp-url{margin-bottom:8px}
-  :is(#wdRevPop,#wdCapPop) .wrp-url label{display:block;font-size:11.5px;font-weight:600;color:#334155;margin-bottom:4px}
-  :is(#wdRevPop,#wdCapPop) .wrp-url label small{font-weight:500;color:#64748b}
-  :is(#wdRevPop,#wdCapPop) .wrp-url input{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;background:#fff}
-  :is(#wdRevPop,#wdCapPop) .wrp-url input:focus{outline:2px solid #007aff;outline-offset:0;border-color:#007aff}
-  :is(#wdRevPop,#wdCapPop) .wrp-atrow{display:flex;gap:6px;align-items:center}
-  :is(#wdRevPop,#wdCapPop) .wrp-atrow input{flex:1;min-width:0}
-  :is(#wdRevPop,#wdCapPop) .wrp-atnote{margin-top:4px;font-size:11.5px;line-height:1.5;color:#475569}
-  :is(#wdRevPop,#wdCapPop) .wrp-block{margin-bottom:8px;padding:8px 10px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;border-radius:9px;font-size:11.5px;line-height:1.5}
-  :is(#wdRevPop,#wdCapPop) .wrp-exist{margin-bottom:9px;padding:9px;border:1px solid var(--line,#e2e8f0);border-radius:10px;background:var(--card2,#f8fafc)}
-  :is(#wdRevPop,#wdCapPop) .wrp-exhd{font-size:11.5px;color:var(--t1,#0f172a);margin-bottom:6px}
-  :is(#wdRevPop,#wdCapPop) .wrp-exhd small{color:var(--faint,#94a3b8)}
-  :is(#wdRevPop,#wdCapPop) .wrp-exgo{width:100%;margin-top:8px}
-  :is(#wdRevPop,#wdCapPop) .wrp-exnote{margin-top:5px;font-size:11px;color:var(--faint,#94a3b8);line-height:1.4}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-url{margin-bottom:8px}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-url label{display:block;font-size:11.5px;font-weight:600;color:#334155;margin-bottom:4px}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-url label small{font-weight:500;color:#64748b}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-url input{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;background:#fff}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-url input:focus{outline:2px solid #007aff;outline-offset:0;border-color:#007aff}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-atrow{display:flex;gap:6px;align-items:center}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-atrow input{flex:1;min-width:0}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-atnote{margin-top:4px;font-size:11.5px;line-height:1.5;color:#475569}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-block{margin-bottom:8px;padding:8px 10px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;border-radius:9px;font-size:11.5px;line-height:1.5}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-exist{margin-bottom:9px;padding:9px;border:1px solid var(--line,#e2e8f0);border-radius:10px;background:var(--card2,#f8fafc)}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-exhd{font-size:11.5px;color:var(--t1,#0f172a);margin-bottom:6px}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-exhd small{color:var(--faint,#94a3b8)}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-exgo{width:100%;margin-top:8px}
+  :is(#wdRevPop,#wdCapPop,#wdRevDelPop) .wrp-exnote{margin-top:5px;font-size:11px;color:var(--faint,#94a3b8);line-height:1.4}
   /* 구매캡처 교체 — 지금 사진 → 새 사진 나란히(같은 팝오버 골격 · 사용자 확정 2026-09-30) */
   #wdCapPop .wcp-pair{display:flex;align-items:center;gap:6px;margin-bottom:8px}
   #wdCapPop .wcp-side{flex:1;min-width:0;text-align:center}
@@ -2443,6 +2443,15 @@
   #wdCapPop .wcp-arrow{font-size:14px;color:var(--faint,#94a3b8)}
   .rv2 .rvcaprep{position:absolute;right:4px;top:4px;z-index:2;border:1px solid var(--line,#e2e8f0);border-radius:7px;background:var(--card,#fff);color:var(--t1,#0f172a);font-size:11px;font-weight:600;padding:2px 7px;cursor:pointer;box-shadow:0 1px 4px rgba(15,23,42,.12)}
   .rv2 .rvcaprep:hover{border-color:#007aff;color:#0066cc}
+  /* 리뷰 삭제(결정 572) — [교체] 옆에 나란히 */
+  .rv2 .rvacts{position:absolute;right:4px;top:4px;z-index:2;display:flex;gap:4px}
+  .rv2 .rvacts .rvcaprep{position:static}
+  .rv2 .rvacts .rvcapdel:hover{border-color:var(--bad,#dc2626);color:var(--bad,#dc2626)}
+  #wdRevDelPop .rvd-list{margin:9px 0 0;padding:0 0 0 16px;font-size:12px;line-height:1.55;color:var(--t1,#0f172a)}
+  #wdRevDelPop .rvd-paid{margin-top:9px;padding:8px 10px;border:1px solid #fcd34d;background:#fffbeb;color:#92400e;border-radius:9px;font-size:11.5px;line-height:1.5}
+  #wdRevDelPop .rvd-msg{margin-top:9px;padding:8px 10px;border:1px solid var(--line,#e2e8f0);background:var(--card2,#f8fafc);border-radius:9px;font-size:11.5px;line-height:1.5;color:var(--t1,#0f172a)}
+  #wdRevDelPop .rvd-msg b{display:block;font-weight:600;color:var(--faint,#64748b);margin-bottom:2px}
+  #wdRevDelPop .wrp-ft{justify-content:flex-end}
   .gcmrow .i{width:16px;text-align:center}
   .gcmdiv{height:1px;background:var(--line);margin:5px 4px}
   .gcmsw{display:flex;align-items:center;gap:5px;padding:3px 7px 5px}
@@ -8367,8 +8376,10 @@ function _rvRender2(pane){
     /* 🛒 구매캡처 교체 — 내부 직원에게만(업체 화면엔 그리지 않는다). 실행부는 우클릭과 같은 팝오버. */
     const capBtn=(kind==='cap'&&_isInternalRole())?`<button type="button" class="rvcaprep" onclick="openCaptureReplaceFromPane(this)" title="이 줄 주문의 구매캡처를 새 사진으로 바꿉니다">${n?'교체':'올리기'}</button>`
       : (kind==='rev'&&n&&_isInternalRole())?`<button type="button" class="rvcaprep" onclick="openReviewReplaceFromPane(this)" title="지금 보이는 리뷰캡처를 새 사진으로 바꿉니다">교체</button>`:'';
+    const delBtn=(kind==='rev'&&(n||r.submitted)&&_isInternalRole())?`<button type="button" class="rvcaprep rvcapdel" onclick="openReviewDeleteFromPane(this)" title="잘못 낸 리뷰를 지우고 리뷰 미제출로 되돌립니다">삭제</button>`:'';
+    const acts=delBtn?`<div class="rvacts">${capBtn}${delBtn}</div>`:capBtn;
     const label=showReceipt?`<div class="rv2label">${kind==='cap'?'🛒':kind==='rev'?'📷':'🧾'} ${esc(title)}<span class="cnt">${n}</span></div>`:'';
-    return `<div class="rv2c">${label}<div class="rv2b">${capBtn}${body}</div></div>`;
+    return `<div class="rv2c">${label}<div class="rv2b">${acts}${body}</div></div>`;
   };
   const left=col('cap','구매캡처',
     r.submitted?'캡처 없음':'미제출',
@@ -13461,6 +13472,92 @@ async function _capSubmit(){
   }catch(e){
     if(_capState===st){ st.saving=false; st.err=_wdErr(e,'처리에 실패했습니다.'); _capRender(); }
   }
+}
+/* ── 리뷰 삭제 (결정 572 · 사용자 확정 2027-01-02) ─────────────────────────────
+   잘못 낸 리뷰를 지우고 「리뷰 미제출」로 되돌린다. 지울 수 있는지·입금 상태·보낼 문구는 모두 서버가 정하고 화면은 그리기만 한다.
+   열 때 받은 사진 목록(expectFileIds)을 다시 실어 보내, 그 사이 바뀌었으면 서버가 거절한다. */
+const _RVD_URL='/api/trackb/workdesk/review-delete';
+let _rvdState=null;
+const _RVD_ERR={
+  row_not_found:'이 줄을 찾지 못했습니다. 표를 새로고침한 뒤 다시 시도해 주세요.',
+  nothing_to_delete:'이 줄에는 지울 리뷰가 없습니다.',
+  capture_changed:'그 사이 리뷰 사진이 바뀌었습니다. 창을 다시 열어 지금 사진을 확인해 주세요.',
+  pending_edit_request:'리뷰어가 보낸 리뷰캡처 교체요청이 처리를 기다리고 있습니다. C/S 화면에서 먼저 승인하거나 반려해 주세요.',
+  payout_in_progress:'이체파일에 담겨 입금 결과를 기다리는 건입니다. 입금관리에서 이체 결과를 반영하거나 이체를 취소한 뒤 지워 주세요.',
+  dual_not_supported:'네이버·쿠팡 동시진행 리뷰는 아직 여기서 지울 수 없습니다.',
+  blog_not_supported:'블로그체험단 리뷰는 포스팅 주소와 추가금이 함께 걸려 있어 아직 여기서 지울 수 없습니다.',
+  not_sheetless:'구글시트로 운영하는 작업은 여기서 지울 수 없습니다.',
+  closed_no_review:'미작성으로 종결된 줄입니다.',
+  work_finished:'마감된 작업입니다. 지우면 리뷰어가 다시 낼 수 없어 막았습니다. 작업을 복귀시킨 뒤 지워 주세요.',
+  work_closed:'보관되었거나 닫힌 작업입니다. 지우면 리뷰어가 다시 낼 수 없어 막았습니다.',
+  submit_column_missing:'이 작업표에서 리뷰제출 칸을 찾지 못했습니다.',
+  state_not_reverted:'미제출로 되돌리지 못해 아무것도 바꾸지 않았습니다. 잠시 후 다시 시도해 주세요.',
+  network:'불러오지 못했습니다. 창을 닫고 다시 열어 주세요.',
+};
+function _rvdErr(code){ const k=String(code||'').trim(); return _RVD_ERR[k]||(k?`리뷰를 지우지 못했습니다. (${k})`:'리뷰를 지우지 못했습니다.'); }
+function _rvdClose(){ const ov=document.getElementById('wdRevDelPop'); if(ov) ov.remove(); _rvdState=null; }
+function _rvdPlace(){
+  const st=_rvdState, box=document.querySelector('#wdRevDelPop .wrp-box'); if(!st||!box) return;
+  const w=box.offsetWidth||340, h=box.offsetHeight||260, a=st.anchor;
+  let top=a.bottom+4; if(top+h>window.innerHeight-8) top=Math.max(8,a.top-h-4);
+  box.style.left=Math.max(8,Math.min(a.left,window.innerWidth-w-10))+'px'; box.style.top=Math.max(8,Math.min(top,window.innerHeight-h-8))+'px';
+}
+function _rvdRender(){
+  const st=_rvdState, box=document.querySelector('#wdRevDelPop .wrp-box'); if(!st||!box) return;
+  const p=st.pre, loading=p==='loading', block=loading?null:(p.ok===false?(p.error||'unknown'):(p.block||null)), ready=!loading&&!block;
+  const files=ready&&Array.isArray(p.files)?p.files:[];
+  box.innerHTML=`<div class="wrp-hd"><b>리뷰 삭제</b><span class="wrp-who" title="${esc(st.name)}">${esc(st.name||'참여자')}</span></div>`
+    +(loading?'<div class="wrp-pre">이 줄의 리뷰를 확인하는 중…</div>':'')
+    +(block?`<div class="wrp-block">${esc(_rvdErr(block))}</div>`:'')
+    +(ready?(files.length?`<div class="wrp-ths">${files.map((f,i)=>`<div class="wrp-th"><img src="${esc(_rvUrl(f.fileId))}" alt="지울 리뷰캡처 ${i+1}" loading="lazy"></div>`).join('')}</div>`:'')
+      +`<ul class="rvd-list"><li>리뷰 미제출로 돌아가 리뷰어가 다시 낼 수 있습니다</li>`
+      +(p.payout==='paid'?'':'<li>입금관리 대상에서 빠집니다</li>')
+      +(files.length?`<li>사진 ${files.length}장은 드라이브 휴지통으로 갑니다 (30일 안에 복구 가능)</li>`:'')+'</ul>'
+      +(p.payout==='paid'?'<div class="rvd-paid">이미 입금된 건입니다. 입금 기록은 그대로 남고, 리뷰를 다시 내도 또 입금되지 않습니다.</div>':'')
+      +(p.canNotify?`<div class="rvd-msg"><b>리뷰어에게 1:1 문의로 보내는 글</b>${esc(p.noticeText||'')}</div>`
+        :'<div class="rvd-paid">연락처가 없어 리뷰어에게 알림을 보낼 수 없습니다. 직접 알려 주세요.</div>'):'')
+    +(st.err?`<div class="wrp-err" role="alert">${esc(st.err)}</div>`:'')
+    +`<div class="wrp-ft"><button class="btn" type="button" onclick="_rvdClose()"${st.saving?' disabled':''}>${block?'닫기':'취소'}</button>`
+    +(block?'':`<button class="btn danger" type="button" onclick="_rvdSubmit()"${(!ready||st.saving)?' disabled':''}>${st.saving?'삭제 중…':'리뷰 삭제'}</button>`)+'</div>';
+  _rvdPlace();
+}
+function openReviewDeleteFromPane(btn){
+  const rect=btn&&btn.getBoundingClientRect?btn.getBoundingClientRect():{left:window.innerWidth/2-170,top:120,bottom:150};
+  const t=STATE.cur, row=(STATE.wd&&STATE.wd.roster||[]).find(r=>String(r.id)===String(STATE.rvSel));
+  if(!t||!row) return;
+  if(!_isInternalRole()){ toast('리뷰 삭제는 내부 담당자만 할 수 있습니다.'); return; }
+  _capClose(); _rvdClose();
+  const st=_rvdState={t,row,name:_rvWho(row)||row.name||'',pre:'loading',saving:false,err:'',anchor:{left:rect.left,top:rect.top,bottom:rect.bottom}};
+  const ov=document.createElement('div'); ov.id='wdRevDelPop';
+  ov.innerHTML='<div class="wrp-box" role="dialog" aria-label="리뷰 삭제" tabindex="-1" style="width:340px"></div>';
+  document.body.appendChild(ov);
+  ov.addEventListener('mousedown',e=>{ if(e.target===ov&&!st.saving) _rvdClose(); });
+  if(!window._wdRvdBound){ window._wdRvdBound=true;
+    const idle=()=>document.getElementById('wdRevDelPop')&&!(_rvdState&&_rvdState.saving);
+    document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&idle()){ e.stopPropagation(); _rvdClose(); } },true);
+    window.addEventListener('resize',()=>{ if(idle()) _rvdClose(); });
+  }
+  _rvdRender();
+  try{ ov.firstChild.focus({preventScroll:true}); }catch(_){ }
+  api(`${_RVD_URL}?sheetId=${encodeURIComponent(t.sheetId)}&tabName=${encodeURIComponent(t.tabName)}&rowId=${encodeURIComponent(row.id)}`)
+    .then(r=>{ if(_rvdState!==st) return; st.pre=(r&&typeof r.ok==='boolean')?r:{ok:false,error:'unknown'}; if(r&&r.ok&&r.name) st.name=r.name; _rvdRender(); })
+    .catch(()=>{ if(_rvdState===st){ st.pre={ok:false,error:'network'}; _rvdRender(); } });
+}
+async function _rvdSubmit(){
+  const st=_rvdState; if(!st||st.saving||st.pre==='loading'||!st.pre.ok||st.pre.block) return;
+  st.saving=true; st.err=''; _rvdRender();
+  let out=null;
+  try{
+    out=await api(_RVD_URL,{method:'POST',body:JSON.stringify({sheetId:st.t.sheetId,tabName:st.t.tabName,rowId:st.row.id,expectFileIds:(st.pre.files||[]).map(f=>f.fileId)})});
+    if(!out||out.ok!==true) throw new Error(_rvdErr(out&&out.error));
+  }catch(e){ if(_rvdState===st){ st.saving=false; st.err=_wdErr(e,'리뷰를 지우지 못했습니다.'); _rvdRender(); } return; }
+  _rvdClose();
+  toast('리뷰를 삭제했습니다.'+(out.notified?' 리뷰어에게 알림을 보냈습니다.':' 리뷰어 알림은 보내지 못했으니 직접 알려 주세요.')+(out.kept?' 일부 사진은 드라이브에 남아 있습니다.':''));
+  /* 여기부터는 이미 지워진 뒤다 — 다시 그리기가 실패해도 삭제 실패로 말하지 않는다. */
+  if(STATE.cur!==st.t) return;
+  /* 표를 다시 받으면 선택이 첫 줄로 돌아간다 — 지운 그 사람에 머문다(연달아 눌러 남의 리뷰를 지우지 않게). */
+  const keep=()=>{ if(STATE.cur===st.t&&(STATE.wd&&STATE.wd.roster||[]).some(r=>String(r.id)===String(st.row.id))) _rvSelect(st.row.id,{scroll:false}); };
+  try{ await reloadWorkdesk(); keep(); await _capRefreshImages(st.t); keep(); }catch(_){ toast('삭제는 끝났습니다. 화면을 새로고침해 주세요.'); }
 }
 // 우클릭 [행 삭제]는 그 행을 실제로 없앤다 — 구매양식(주문)이 붙어 있으면 그 구매기록까지
 // 함께 취소한다(서버가 한 트랜잭션으로 처리). ★ 총 모집인원은 줄지 않는다 — 지운 자리는
