@@ -4,6 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const assert=require('node:assert/strict');
 const {isDualBundleSql,dualCaptureCompleteSql}=require('../src/utils/dualCaptureComplete');
+const {captureWaivedSql}=require('../src/utils/captureWaived');
 const {PGlite}=require('@electric-sql/pglite');
 const root=path.resolve(__dirname,'..');
 const source=fs.readFileSync(path.join(root,'src/routes/reviewer.routes.js'),'utf8');
@@ -23,7 +24,7 @@ const second='22222222-2222-4222-8222-222222222222';
     INSERT INTO order_submissions(id,sheet_id,tab_name,phone,campaign_application_id)
     VALUES ('${id}','campaign:fictional','campaign:fictional','01012345678',1);`);
   await db.exec(`CREATE TABLE purchase_capture_artifacts(order_submission_id uuid,channel text,role text,status text,file_id text,superseded_at timestamptz)`);
-  const actualSql=Function('isDualBundleSql','dualCaptureCompleteSql','return `'+query[1]+'`;')(isDualBundleSql,dualCaptureCompleteSql);
+  const actualSql=Function('isDualBundleSql','dualCaptureCompleteSql','captureWaivedSql','return `'+query[1]+'`;')(isDualBundleSql,dualCaptureCompleteSql,captureWaivedSql);
   const run=()=>db.query(actualSql,['12345678','30',null]);
   assert.equal((await run()).rows.length,1,'legacy missing photo still appears even on pre-bundle fixture schema');
   passed++;console.log('PASS legacy missing photo and old schema compatibility');

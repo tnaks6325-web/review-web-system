@@ -3,12 +3,15 @@
 const {createHash,randomUUID}=require('node:crypto');
 const lifecycle=require('./dualChannelLifecycle.service');
 const {lockedReader,listReader}=require('./purchaseCaptureListReader');
+const {isCaptureWaived}=require('../utils/captureWaived');
 const {logger}=require('../utils/logger');
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const fail=(code,error,status=409)=>Object.assign(new Error(error),{code,status,error});
 const publicRequest=r=>r?{id:r.id,status:r.status,createdAt:r.created_at??r.createdAt,updatedAt:r.updated_at??r.updatedAt,note:r.note||''}:null;
 const unavailable=()=>fail('CAPTURE_UNAVAILABLE','사진 기록을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',503);
+// 결정 575: 다시 받지 않기로 한 주문은 사진이 하나도 없으면 홈 목록에 올리지 않는다. 담당자가 보완을 요청한 것은 올린다.
+const notAskedAgain=(order,item)=>isCaptureWaived(order.capture_flags)&&item.channels.every(c=>!c.photos.length&&c.reviewState!=='needs_photo');
 // 목록에서 그 주문 하나만 빼는 오류(결정 569). 마지막 것은 assertOrderLinks 의 끊긴 연결. 그 밖의 오류는 목록 전체가 실패한다.
 const LIST_SKIP=new Set(['CAPTURE_AFFINITY_CHANGED','CAPTURE_OWNERSHIP_UNKNOWN','dual_scope_changed_retry']);
 function createService({db,drive,requestInTx}={}){
@@ -158,7 +161,7 @@ function createService({db,drive,requestInTx}={}){
      if(!LIST_SKIP.has(e.code))throw e;
      skipped.push({orderSubmissionId,error:e});continue;
     }
-    if(item.channels.some(c=>c.capabilities.canAdd))items.push(item);
+    if(item.channels.some(c=>c.capabilities.canAdd)&&!notAskedAgain(read.order(orderSubmissionId),item))items.push(item);
     if(items.length>pageSize)break;
    }
    if(skipped.length){
