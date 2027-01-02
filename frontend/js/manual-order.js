@@ -1553,6 +1553,23 @@
   }
 
   // ── 제출 ──────────────────────────────────────────────────
+  /** ★ 결정 568: 구매캡처 없는 줄이 있으면 보내기 직전에 한 번 더 묻는다(막지는 않는다 — 캡처가 없는 작업도 있다).
+   *  캡처 줄이기를 기다린 **뒤에** 부른다(줄이는 중인 사진을 「없음」으로 묻지 않게). 취소 = 전송 0건 ·
+   *  표로 돌아가 캡처 없는 첫 줄을 골라 둔다(바로 Ctrl+V). 동시진행은 두 캡처가 없으면 애초에 제출되지 않아 묻지 않는다. */
+  function confirmNoCapture(rows) {
+    const none = rows.filter(r => !r.capture);
+    if (!none.length) return true;
+    const SHOW = 10;
+    const list = none.slice(0, SHOW).map(r => `· ${ROWS.indexOf(r) + 1}번 줄 ${r.fields.reviewerName || r.fields.recipient || '(이름없음)'}`).join('\n')
+      + (none.length > SHOW ? `\n· 외 ${none.length - SHOW}건` : '');
+    if (confirm(`${none.length}건에 구매캡처가 없습니다.\n\n${list}\n\n`
+      + `[확인] 캡처 없이 그대로 제출합니다.\n`
+      + `[취소] 아무것도 제출하지 않습니다 — 표에서 캡처를 붙인 뒤 다시 제출하세요.`)) return true;
+    BUSY = false;
+    ACTIVE_CH = null; select(none[0]);
+    renderPreview();
+    return false;
+  }
   async function submit() {
     if (BUSY) return;
     closeLink();
@@ -1571,7 +1588,10 @@
     BUSY = true;
     const btn = document.getElementById('moSubmit');
     if (btn) { btn.disabled = true; btn.textContent = '캡처 읽는 중…'; }
+    const ctx0 = CTX;
     await awaitCaptureReads(targets.map(x => x.r));
+    if (CTX !== ctx0) return;   // 결정 568: 기다리는 사이 창을 닫았다(다른 작업을 열었을 수 있다) — 옛 줄을 그 작업으로 보내지 않는다
+    if (!confirmNoCapture(targets.map(x => x.r))) return;
     if (btn) btn.textContent = '제출 중…';
 
     // ★ 오늘 정원 초과는 **막지 않고 확인만 받는다**(사용자 확정 2026-08-19). 서버가 배치를
