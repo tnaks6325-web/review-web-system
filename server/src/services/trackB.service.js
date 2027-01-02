@@ -25,6 +25,7 @@ const { resolveWorkManager } = require('../utils/workManager');   // 담당자 �
 const { _idColIndices } = require('./orderLedger.service');   // 구매채널 ID 열 판정 단일 출처(상품아이디·비고 오탐 제외)
 const { findPaymentColumnIndex } = require('./columnResolver');   // 작업보드에 실제 표시되는 입금 열 판정 단일 출처
 const _wsh = require('./workboardStatusHeaders.service');   // 상태 칸(리뷰제출·입금) 머리글 판정 단일 출처 — 작업보드·홈·업체관리 공용(결정 281)
+const settlementDue = require('./settlementDue.service');   // 입금기한 재료·판정 단일 출처 — 정산 네 화면 공용(결정 570)
 const { loadPopularCreditMatches } = require('./popularCredit.service');   // 인기 참여권·운영 목적 라벨 단일 출처
 const { cashReceiptSubmissionStates, cashReceiptSubmissionRowKey } = require('./paymentReceiptGate.service');
 const { redactReceiptFileIds } = require('../utils/receiptPool');   // 영수증리뷰 오더 글에서 영수증 파일 번호를 지운다 — 작업보드 응답(업체 화면에도 나감 · 결정 420)
@@ -1825,15 +1826,20 @@ function settlementVisibleFor(advertiserId) { return _settlementVisibleFor(adver
 const _salesByIdCache = new Map();   // salesId → { at, sales }
 // 조회 실패 때 돌려줄 마지막 값 = 20초 저장에 남은 것과 홈의 기억(_homeLastGood · 결정 564) 중 더 최근 것.
 const _lastKnown = (cached, home) => (home && (!cached || home.at > cached.at) ? home : cached);
-async function _salesById(salesId, home) {
+// 조회 실패 = 마지막 값(없으면 null) + lookupFailed. 금액 표시는 그 값을 그대로 쓰지만, 그 사이 입금됐을 수 있어
+//   입금기한(결정 570)은 말하지 않는다 — 견적의 _quoteForSalesResult 와 같은 모양.
+async function _salesByIdResult(salesId, home) {
   const now = Date.now(); const c = _salesByIdCache.get(salesId);
-  if (c && now - c.at < 20 * 1000) return c.sales;
+  if (c && now - c.at < 20 * 1000) return { sales: c.sales, lookupFailed: false };
   try {
     const j = await _intranetGet(`/api/tables/sales/${encodeURIComponent(salesId)}`);
     const sales = j.data ? _mapSales(j.data) : null;
     _salesByIdCache.set(salesId, { at: now, sales });
-    return sales;
-  } catch (_) { const k = _lastKnown(c, home); return k ? k.sales : null; }   // stale 있으면 유지, 없으면 null
+    return { sales, lookupFailed: false };
+  } catch (_) { const k = _lastKnown(c, home); return { sales: k ? k.sales : null, lookupFailed: true }; }   // stale 있으면 유지, 없으면 null
+}
+async function _salesById(salesId, home) {
+  return (await _salesByIdResult(salesId, home)).sales;
 }
 // S2: 견적서는 sales_id 로 quotes 를 역파생(quotes.sales_id, 화이트리스트 테이블) — 별도 quote 링크 불필요.
 //   ★★ 계약 1건에 견적서가 여러 장일 수 있다(선금·중도금·잔금 / 혼합계약 / 비교견적, 사용자 확정 2026-09-26).
@@ -1962,7 +1968,7 @@ async function settlementForTab({ sheetId, tabName, role = 'master', advertiserI
   const closeout = closeoutAvailable ? await latestCloseout({ sheetId, tabName }) : null;
   if (!link) return { linked: false, closeout, closeoutAvailable };
   // 링크된 sales 단건만 프록시(그 탭에 링크된 계약만 — 타 업체 계약 도달 불가). 견적은 sales_id 로 역파생.
-  const { sales, quoteResult, invRows } = await _settlementSources(link.salesId);
+  const { sales, salesLookupFailed, quoteResult, invRows } = await _settlementSources(link.salesId);
   // 같은 계약을 함께 쓰는 다른 작업(내부 전용 — 광고주에겐 다른 업체 작업명이 섞일 수 있어 미동봉).
   //   ★ fail-soft: 조회 실패면 필드를 싣지 않는다(화면은 "모름"을 공유 없음으로 꾸미지 않고 아무것도 안 그린다).
   let sharedTabs, sharedTabCount;
@@ -1982,7 +1988,18 @@ async function settlementForTab({ sheetId, tabName, role = 'master', advertiserI
     } catch (e) { logger.warn(`[settlement] 공유 작업 조회 실패: ${e.message}`); }
   }
   const view = _settlementTabView({ link, sales, quoteResult, invRows });
+  /* 입금기한(결정 570) — 소유 업체(advertiserForTab)의 설정을 따른다. 광고주는 자기가 주인인 작업만('on' · 브랜드 제외),
+     날짜·상태만. 내부는 'staff'·'on' 에 출처까지. */
+  let due = null;
+  if (!brandId) {
+    const owner = await advertiserForTab({ sheetId, tabName }).catch(() => null);
+    if (owner && (!isAdv || String(owner.id) === String(advertiserId))) {
+      [due] = await settlementDue.dueForContracts(db, [{ ...view, advertiserId: owner.id, salesLookupFailed }],
+        { modes: isAdv ? settlementDue.ADVERTISER_MODES : settlementDue.INTERNAL_MODES });
+    }
+  }
   return {
+    ...(due && (isAdv ? { dueDate: due.dueDate, dueState: due.dueState } : due)),
     linked: true, contractNumber: view.contractNumber, salesId: link.salesId,
     sharedTabs, sharedTabCount,
     // Nit5: 광고주에겐 내부 정보(linkedBy·담당자) 미노출.
@@ -1998,10 +2015,10 @@ async function settlementForTab({ sheetId, tabName, role = 'master', advertiserI
 // 계약 하나의 인트라넷 재료(계약·견적·계산서) — 계산서는 계약 조회가 성공했을 때만 묻는다(종전 순서 그대로).
 //   home = 홈 묶음만 넘기는 마지막 값(작업보드 칸은 넘기지 않는다).
 async function _settlementSources(salesId, home) {
-  const sales = salesId ? await _salesById(salesId, home) : null;
+  const { sales, lookupFailed: salesLookupFailed } = salesId ? await _salesByIdResult(salesId, home) : { sales: null, lookupFailed: false };
   const quoteResult = salesId ? await _quoteForSalesResult(salesId, home) : { quote: null, lookupFailed: false };
   const invRes = salesId && sales ? await _invoicesForSales(salesId, home) : { rows: null };
-  return { sales, quoteResult, invRows: invRes.rows };
+  return { sales, salesLookupFailed, quoteResult, invRows: invRes.rows };
 }
 // ── 계약 여러 건의 재료를 한 번에(결정 564) — 홈 작업목록 전용. 계약마다 3번씩 묻던 것을 80건당 1번으로. ──
 //   ★ 돌려주는 모양과 만드는 함수는 _settlementSources 와 같다(_mapSales · _summarizeQuotes(_liveQuotes()) · _invoicesOfSales).
@@ -2038,7 +2055,7 @@ function _parseSettlementBatch(body, salesIds) {
     // sales:null = 그런 계약 없음 = 하나씩 물을 때의 404 — 계산서는 버리고 견적은 그대로 둔다(종전에도 견적은 따로 물었다).
     const sales = it.sales ? _mapSales(it.sales) : null;
     out.set(salesId, {
-      sales,
+      sales, salesLookupFailed: !sales,   // 하나씩 물을 때의 404 도 실패로 친다 — 입금기한을 말하지 않는다
       quoteResult: { quote: _summarizeQuotes(_liveQuotes(it.quotes)), lookupFailed: false },
       invRows: sales ? _invoicesOfSales(it.invoices, salesId) : null,
     });
@@ -2163,9 +2180,16 @@ async function homeSettlementSummary({ role, staffName, scope = 'run', force = f
     }
     return out;
   });
+  // 입금기한(결정 570) — 업체마다 묻지 않고 한 번에. 소유 업체 = scopedActiveTabs 가 붙인 주석.
+  const ownerByTab = new Map(tabs.map(t => [`${t.sheetId}\t${t.tabName}`, t.advertiserId]));
+  const dues = await settlementDue.dueForContracts(db, items.map(it => ({ ...it,
+    advertiserId: ownerByTab.get(`${it.sheetId}\t${it.tabName}`), salesLookupFailed: !!(src.get(it.salesId) || {}).salesLookupFailed })));
+  items.forEach((it, i) => { if (dues[i]) { it.dueDate = dues[i].dueDate; it.dueState = dues[i].dueState; } });
   _homeSettlementCache.set(sc, { at: Date.now(), items });
   return items;
 }
+// 입금기한을 저장한 뒤 — 60초 저장분이 옛 날짜를 내주지 않게.
+function clearHomeSettlementCache() { _homeSettlementCache.clear(); }
 
 // ═══ 견적서·계산서 문서 뷰어(광고주 전체 작업 표의 칸 클릭 → 팝업) ═══
 //   견적서 = 인트라넷 quotes 상세(품목 포함)를 프록시 + trackb_quote_snapshots 버전 적재(093).
@@ -2382,25 +2406,48 @@ async function invoiceDocForTab({ sheetId, tabName, role = 'master', advertiserI
 //   링크된 탭만 인트라넷 프록시(정산 링크 없는 탭은 프록시 0회). 같은 sales 를 공유하는 탭은 1회만 조회
 //   (_salesById/_quoteForSales 20초 캐시 공유). fail-soft: sales 조회 실패 = proxyDown 표기(스로우 금지).
 //   ★ 광고주 렌즈 없음 — 이 함수의 소비 라우트는 internalMiddleware(master/admin/staff)로 제한할 것.
-async function settlementSummaryForAdvertiser({ advertiserId } = {}) {
-  if (!advertiserId) throw new Error('settlementSummaryForAdvertiser: advertiserId 필수');
-  const tabs = (await ownedTabsForAdvertiser({ advertiserId })).rows;
-  const linked = tabs.filter(t => t.salesId);
+// 업체 작업 중 계약이 연결된 것 + 인트라넷 재료. 업체관리 요약과 입금기한 창(settlementDue.service)이 함께 쓴다.
+//   tabs = 이미 읽은 ownedTabsForAdvertiser 행(없으면 여기서 읽는다). 계약 1건은 한 번만 묻는다.
+async function linkedSettlementRows({ advertiserId, tabs = null, withInvoices = true } = {}) {
+  const linked = (tabs || (await ownedTabsForAdvertiser({ advertiserId })).rows).filter(t => t.salesId);
   const bySales = new Map();
   for (const t of linked) if (!bySales.has(t.salesId)) bySales.set(t.salesId, null);
   await Promise.all([...bySales.keys()].map(async (sid) => {
-    const [sales, quote, inv] = await Promise.all([_salesById(sid), _quoteForSales(sid), _invoicesForSales(sid)]);
-    bySales.set(sid, { sales, quote, invRows: inv.rows });
+    const [salesResult, quoteResult, inv] = await Promise.all([
+      _salesByIdResult(sid), _quoteForSalesResult(sid), withInvoices ? _invoicesForSales(sid) : { rows: null }]);
+    bySales.set(sid, { sales: salesResult.sales, salesLookupFailed: salesResult.lookupFailed, quoteResult, invRows: inv.rows });
   }));
+  return linked.map(tab => {
+    const { sales, salesLookupFailed, quoteResult, invRows } = bySales.get(tab.salesId);
+    const quote = quoteResult.quote;
+    const quoteAmount = quote && quote.totalAmount > 0 ? quote.totalAmount : null;
+    const contractAmount = sales && sales.amount > 0 ? sales.amount : null;
+    return {
+      tab, salesId: tab.salesId, sales, quote, quoteLookupFailed: !!quoteResult.lookupFailed, invRows,
+      quoteAmount, contractAmount, proxyDown: !sales, salesLookupFailed,
+      // 정원·채워진 줄·제출 — 광고주 화면(advertiserWorkSummary)과 같은 식. 입금기한 창의 「확정 가능」 재료(결정 570).
+      target: _tabRecruitQuota(tab).total || null,
+      filled: Number.isFinite(+tab.bTotal) && tab.bTotal != null ? +tab.bTotal : null,
+      submitted: tab.bSub || 0,
+      // 총비용 = 견적서상 금액(원칙). 견적 없으면 계약금액 폴백.
+      totalCost: quoteAmount != null ? quoteAmount : contractAmount,
+      paidAmount: sales ? sales.paidAmount : null,
+    };
+  });
+}
+
+// dueModes = 입금기한(결정 570)을 실을 업체 설정 값 — 내부 화면 기본 ['staff','on'], 광고주 렌즈는 ['on'](브랜드는 []).
+async function settlementSummaryForAdvertiser({ advertiserId, dueModes = settlementDue.INTERNAL_MODES } = {}) {
+  if (!advertiserId) throw new Error('settlementSummaryForAdvertiser: advertiserId 필수');
+  const linked = await linkedSettlementRows({ advertiserId });
   // 계약 1건을 작업 여러 개가 함께 쓰는 경우 표시용(사용자 확정 2026-09-23 「1번」 — 금액은 나누지 않는다).
   //   ★ 세는 범위 = 활성 정산 링크 전체(다른 업체 탭 포함 — 내부 화면 전용 함수라 새지 않는다).
   //   ★ fail-soft: 조회 실패 시 이 업체 목록 안에서 센 값으로 접는다(배지가 사라지는 쪽보다 낫다).
-  const shareCount = await _sharedTabCounts([...bySales.keys()], linked);
-  return linked.map(t => {
-    const { sales = null, quote = null, invRows = null } = bySales.get(t.salesId) || {};
-    const quoteAmount = quote && quote.totalAmount > 0 ? quote.totalAmount : null;
-    const contractAmount = sales && sales.amount > 0 ? sales.amount : null;
-    const inv = _invoiceProgress(sales, invRows, quoteAmount != null ? quoteAmount : contractAmount);
+  const shareCount = await _sharedTabCounts([...new Set(linked.map(r => r.salesId))], linked);
+  const dues = await settlementDue.dueForContracts(getPool(), linked.map(r => ({ ...r, advertiserId })), { modes: dueModes });
+  return linked.map((r, i) => {
+    const { tab: t, sales, quote, invRows, quoteAmount, contractAmount } = r;
+    const inv = _invoiceProgress(sales, invRows, r.totalCost);
     return {
       sheetId: t.sheetId, tabName: t.tabName, salesId: t.salesId,
       contractNumber: t.contractNumber || (sales && sales.contractNumber) || '',
@@ -2417,10 +2464,11 @@ async function settlementSummaryForAdvertiser({ advertiserId } = {}) {
       paidDate: sales ? _normIntraDate(sales.paidDate || sales.paymentDate) : null,   // 최근 입금매칭일
       paymentStatus: sales ? sales.paymentStatus : null,
       // 총비용 = 견적서상 금액(원칙). 견적 없으면 계약금액 폴백. 견적↔계약 금액 불일치는 ⚠ 신호만(자동 판정 안 함).
-      totalCost: quoteAmount != null ? quoteAmount : contractAmount,
+      totalCost: r.totalCost,
       amountMismatch: !!(quoteAmount && contractAmount && quoteAmount !== contractAmount),
       // 이 계약을 함께 쓰는 작업 수(자기 포함). 2 이상이면 총비용·입금액은 "계약 전체" 금액이다.
       sharedTabCount: shareCount.get(t.salesId) || 1,
+      ...(dues[i] || {}),   // dueDate·dueState·dueSource — 기한이 없으면 칸 자체가 없다
     };
   });
 }
@@ -2466,7 +2514,9 @@ async function advertiserWorkSummary({ advertiserId, brandId = null } = {}) {
   const visible = (await _settlementVisibleFor(advertiserId)) && (!brand || brand.settlement_visible === true);
   let setlByTab = new Map();
   if (visible) {
-    const setl = await settlementSummaryForAdvertiser({ advertiserId }).catch(() => []);   // fail-soft: 정산만 빠지고 목록은 뜬다
+    // 입금기한은 업체 설정 'on' 만, 브랜드 링크에는 싣지 않는다(결정 570).
+    const dueModes = brandId ? [] : settlementDue.ADVERTISER_MODES;
+    const setl = await settlementSummaryForAdvertiser({ advertiserId, dueModes }).catch(() => []);   // fail-soft: 정산만 빠지고 목록은 뜬다
     setlByTab = new Map(setl.map(s => [s.sheetId + '\t' + s.tabName, s]));
   }
   const foldersOn = !brand || brand.folders_visible === true;
@@ -2530,6 +2580,8 @@ async function advertiserWorkSummary({ advertiserId, brandId = null } = {}) {
           invoiceTargetAmount: s.invoiceTargetAmount != null ? s.invoiceTargetAmount : null,
           sharedTabCount: shareN.get(s.salesId) || 1,
           shareGroup: shareGrp.get(s.salesId) || null,
+          // 날짜·상태만 — 누가 정했는지·자동인지(dueSource)는 광고주에게 싣지 않는다.
+          ...(s.dueDate ? { dueDate: s.dueDate, dueState: s.dueState } : {}),
         } : null,
       };
     }),
@@ -7945,6 +7997,7 @@ module.exports = {
   brandsForAdvertiser, createBrand, updateBrand, assignBrandTabs, brandTabAllowed,
   tabBrandManagersMap, tabBrandManagersFor, setTabBrandManagers, _normBrandManagers,
   settlementSummaryForAdvertiser, homeSettlementSummary, advertiserWorkSummary, reviewImagesForTab,
+  linkedSettlementRows, clearHomeSettlementCache,   // 결정 570 입금기한
   __advertiserColumnsForTest: _advertiserColumns,   // 광고주 컬럼 화이트리스트(회귀가드 전용 노출)
   __advertiserHeaderCandidatesForTest: _advertiserHeaderCandidates,
   __advertiserColumnValueForTest: _advertiserColumnValue,

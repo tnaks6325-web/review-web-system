@@ -22,7 +22,8 @@ assert.match(src, /btn\('quote','견적서',qReady,qSub,dead\(qReady\|\|qPart,qR
   '세 칸이 같은 비활성 판정(dead)을 써야 합니다 - 견적서만 따로 계산하면 표기가 갈립니다.');
 // 결정 428: 계산서는 「인트라넷에서 발행할 수 있음(iIssue)」도 볼 것이 있는 자리 — 같은 dead 함수에 넣는다(규율 불변).
 assert.match(src, /btn\('invoice','계산서',iReady,iSub,dead\(iReady\|\|iPart(\|\|iIssue)?,iRetry\),iRetry,/);
-assert.match(src, /btn\('payment','입금',pReady,pSub,dead\(pReady\|\|pPart,pRetry\),pRetry,/);
+// 결정 570: 입금기한이 있는 칸도 볼 것이 있는 자리 — 같은 dead 함수에 넣고 due 표시만 덧붙인다(규율 불변).
+assert.match(src, /btn\('payment','입금',pReady,pSub,dead\(pReady\|\|pPart\|\|due,pRetry\),pRetry,pPart\?Math\.max\(pR,\.04\):0,'',due\?' due '\+due\.state:''\)/);
 assert.match(src, /const dead=\(ready,retry\)=>!ready&&!retry&&!\(d&&d\.hidden\);/,
   '비활성 판정은 한 곳에서만 만든다 - 뒤에 볼 것이 있는 조회 실패·비공개는 열어 둔다.');
 assert.match(src, /\.tp3doc:disabled\{cursor:not-allowed;color:#aeb6c2;background:#f5f7fa[^}]*opacity:1\}/,
@@ -49,7 +50,7 @@ assert.match(src, /function openProgressContractMatch\(ev\)[\s\S]{0,280}STATE\.r
   '업체 화면이나 이미 매칭된 상태에서 직접 호출해도 계약 매칭 모달이 열리지 않아야 합니다.');
 assert.match(src, /STATE\.cur=t; STATE\.settle=null;/,
   '작업 전환 즉시 이전 정산 상태를 비워야 합니다.');
-assert.match(src, /class="tp3doc\$\{ready\?' ready':''\}\$\{unknown\?' unknown':''\}\$\{part\?' part':''\}(\$\{tip\?' issue':''\})?"\$\{disabled\?' disabled':''\}/,   // 결정 428: 발행 입구 칸 표시(issue)만 덧붙일 수 있다
+assert.match(src, /class="tp3doc\$\{cls\}\$\{ready\?' ready':''\}\$\{unknown\?' unknown':''\}\$\{part\?' part':''\}(\$\{tip\?' issue':''\})?"\$\{disabled\?' disabled':''\}/,   // 결정 428: 발행 입구 칸 표시(issue)만 덧붙일 수 있다
   '현재 작업의 정산 정보가 로드되기 전에는 문서 버튼을 비활성화해야 합니다.');
 assert.match(src, /<span class="tp3dot"><\/span>\$\{label\}<span class="tp3sub">\$\{esc\(sub\)\}<\/span>/,
   '정산 버튼은 상태 점과 값 한 조각(날짜/미발행)을 함께 그려야 합니다.');
@@ -77,6 +78,9 @@ const box = { STATE: { role: 'master' } };
 vm.createContext(box);
 vm.runInContext(pick('const esc=s=>String(', '\n'), box);
 vm.runInContext(pick('function _awMD(d){', 'v.slice(0,10); }'), box);
+const dueSrc = src.slice(src.indexOf('function _dueView('), src.indexOf('function _awDueHtml('));
+assert.ok(dueSrc.startsWith('function _dueView('), '_dueView 구현을 찾지 못했습니다.');
+vm.runInContext(dueSrc, box);
 vm.runInContext(summarySrc, box);
 // 버튼 안에 상태 점·값 span 이 들어 있으므로 닫는 태그로 끊어 그 라벨이 든 조각을 고른다.
 const button = (html, label) => {
@@ -158,6 +162,16 @@ html = box.setlSummaryHtml(null);
   assert.match(button(html, label), / disabled/, '로드 전에는 문서 버튼을 비활성화해야 합니다.');
   assert.equal(sub(html, label), '…', '로드 전에는 값을 지어내지 말아야 합니다.');
 });
+
+// 입금기한(결정 570)
+html = box.setlSummaryHtml({ linked: true, totalCost: 5000000, paidAmount: 0 });
+assert.equal(button(html, '입금'),
+  '<button type="button" class="tp3doc" disabled onclick="openSettlementDocument(event,\'payment\')"><span class="tp3dot"></span>입금<span class="tp3sub">미입금</span></button>',
+  '기한이 없으면 입금 칸은 종전과 같아야 합니다.');
+html = box.setlSummaryHtml({ linked: true, totalCost: 5000000, paidAmount: 0, dueDate: '2027-01-15', dueState: 'soon' });
+assert.equal(sub(html, '입금'), '1/15까지', '기한이 있으면 마감 날짜를 적어야 합니다.');
+assert.match(button(html, '입금'), /class="tp3doc due soon"/);
+assert.doesNotMatch(button(html, '입금'), / disabled/, '기한이 있는 입금 칸은 눌러 볼 수 있어야 합니다.');
 
 box.STATE.role = 'advertiser';
 html = box.setlSummaryHtml({ linked: false });

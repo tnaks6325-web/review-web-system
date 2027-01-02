@@ -174,6 +174,7 @@ async function run() {
   vm.createContext(box);
   vm.runInContext(cut('function _awMD(', 'function _awListHtml(').replace(/function _awListHtml[\s\S]*$/, ''), box);
   vm.runInContext(cut('function _wonFmt(n)', 'async function loadSettlement('), box);
+  vm.runInContext(cut('function _dueView(', 'function _awDueHtml('), box);
   vm.runInContext(cut('function setlSummaryHtml(d){', 'function openSettlementDocument('), box);
   const cls = (html, i) => (html.match(/class="tp3doc( [^"]*)?"/g) || [])[i] || '';
   // 선금만 끝난 상태
@@ -193,6 +194,13 @@ async function run() {
   h = box.setlSummaryHtml({ linked: true, quote: { quoteNumber: 'Q', count: 1, acceptedCount: 0, quoteDate: '2026-09-01' },
     invoice: { status: 'not_issued', count: 0 }, payment: { status: 'unpaid' }, paidAmount: 0, totalCost: 5000000 });
   ok(/ready/.test(cls(h, 0)) && /9\/1/.test(h) && !/ part/.test(h), 'E8: 한 장짜리는 종전대로(견적 파랑 · 날짜)');
+  // 입금기한(결정 570)
+  const payBtn = (s) => (s.match(/<button[^>]*openSettlementDocument\(event,'payment'\)[\s\S]*?<\/button>/) || [''])[0];
+  ok(payBtn(h) === '<button type="button" class="tp3doc" disabled onclick="openSettlementDocument(event,\'payment\')"><span class="tp3dot"></span>입금<span class="tp3sub">미입금</span></button>',
+    'E14: 기한이 없으면 입금 칸은 종전과 같다');
+  h = box.setlSummaryHtml({ linked: true, payment: { status: 'unpaid' }, paidAmount: 0, totalCost: 5000000, dueDate: '2027-01-15', dueState: 'soon' });
+  ok(/ due soon/.test(payBtn(h)) && /<span class="tp3sub">1\/15까지<\/span>/.test(payBtn(h)) && !/disabled/.test(payBtn(h)),
+    'E15: 기한이 있으면 「1/15까지」 · due 표시');
   ok(!/purple|#7c3aed|--part/.test(cut('.tp3doc.part{', '.tp3doc:disabled{')), 'E9: 진행 중에 새 색을 쓰지 않는다(시안 확정)');
   ok(/\.tp3doc \.tp3meter\{position:absolute;left:0;bottom:0;height:2px;background:var\(--accent\)/.test(wd), 'E10: 진행선 = 기존 파랑');
   ok(/function _qdocPick\(di\)/.test(wd) && /onclick="_qdocPick\(\$\{di\}\)"/.test(wd), 'E11: 견적서 팝업 장 전환(인덱스만 전달)');

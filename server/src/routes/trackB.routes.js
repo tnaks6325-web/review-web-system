@@ -12,6 +12,7 @@ const { authMiddleware, adminOrMasterMiddleware, masterOnlyMiddleware } = requir
 const pool = require('../db/pool');
 const imageEdge = require('../services/imageEdge.service');
 const svc = require('../services/trackB.service');
+const settlementDue = require('../services/settlementDue.service');   // 입금기한 창(결정 570)
 const participants = require('../services/participants.service');
 const authSvc = require('../services/auth.service');
 const { advertiserLinkLimiter } = require('../middleware/rateLimit.middleware');
@@ -905,6 +906,22 @@ router.get('/home/settlement', authMiddleware, internalMiddleware, async (req, r
       // 홈 목록(/tabs?stats=1)과 같은 범위 — 참여자 탭까지 넣는 결정은 /tabs 처럼 경로가 한다(서비스 기본값은 끈 상태).
       includeParticipantTabs: true });
     res.json({ ok: true, items });
+  } catch (err) { next(err); }
+});
+
+// ── 업체관리 › 입금기한 창(결정 570) — 내부인 전용. 방식·입금일 설정 변경은 서비스가 master/admin 으로 좁힌다. ──
+router.get('/advertiser-due', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const advertiserId = typeof req.query.advertiserId === 'string' ? req.query.advertiserId : '';
+    const out = await settlementDue.getAdvertiserDue({ advertiserId, role: _role(req) });
+    res.status(out.ok ? 200 : (out.code || 400)).json(out);
+  } catch (err) { next(err); }
+});
+router.post('/advertiser-due', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const { advertiserId, mode, payFirst, paySecond, changes } = req.body || {};
+    const out = await settlementDue.saveAdvertiserDue({ advertiserId, mode, payFirst, paySecond, changes, role: _role(req), by: _by(req) });
+    res.status(out.ok ? 200 : (out.code || 400)).json(out);
   } catch (err) { next(err); }
 });
 
