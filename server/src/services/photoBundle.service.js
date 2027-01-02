@@ -896,14 +896,13 @@ async function carryOptionRenameInTx(client, campaignId, oldKeys, plan) {
   const { rows: bs } = await client.query(
     `SELECT id, option_keys FROM photo_bundles WHERE sheet_id = $1 AND tab_name = $2 AND option_scope = 'opts' AND option_keys && $3::text[] ORDER BY id FOR UPDATE`,
     [sheet, tab, [...new Set([...map.keys(), ...tos])]]);
-  let changed = 0;
   for (const b of bs) {
     const next = [...new Set(b.option_keys.map(k => (map.has(k) ? map.get(k) : (tos.has(k) && !oldKeys.includes(k) ? GONE_PREFIX + k : k))))];
     if (next.join('\n') === b.option_keys.join('\n')) continue;
     await client.query('UPDATE photo_bundles SET option_keys = $2::text[], updated_at = NOW() WHERE id = $1', [b.id, next]);
-    changed++;
   }
-  if (changed) await _bumpVersion(client, { sheetId: sheet, tabName: tab }, '옵션 이름 바꾸기');
+  /* ★ 고친 묶음이 없어도 올린다 — 같은 이름이 이제 다른 옵션을 뜻할 수 있어, 열려 있던 사진 창의 저장은 전부 옛것이다. */
+  await _bumpVersion(client, { sheetId: sheet, tabName: tab }, '옵션 이름 바꾸기');
 }
 /** 확정 취소(결정 525 · 인트라넷 입구) — 확정됐지만 아직 아무에게도 안 간 묶음을 확정 전으로 되돌린다. 이미 배정된 묶음은 안 된다(양쪽 잠김). */
 async function unconfirmBundles(db, camp, { bundleIds, version }, by) {

@@ -742,6 +742,82 @@ const ok = async (name, fn) => {
     assert.deepEqual([(await scopeOf(a.id)).option_keys, (await scopeOf(s.bundleId)).option_keys], [['갈치'], ['갈치']]);
   });
 
+  /* ── 37~41) 이름이 바뀌면 열려 있던 사진 창은 언제나 옛것이다 ─────
+     범위 없는 묶음뿐이라 이름 바꾸기가 묶음을 하나도 안 고쳐도, 번호는 올라가야 한다. */
+  const staleSaveRejected = async (c, bundleId, version, keys, rows) => {
+    await rejects(svc.setScope(pool, await camp(c), { bundleIds: [bundleId], scope: { keys }, version }, '직원'), 'version_conflict');
+    assert.deepEqual(await scopeOf(bundleId), { status: 'confirmed', option_scope: null, option_keys: null }, '범위가 적히지 않는다');
+    for (const row of rows) { await state(c, row); assert.equal(await got(c, row), null, `줄 ${row} 은 사진을 받지 않는다`); }
+  };
+  const rowsOfVersion = async c => (await q('SELECT version FROM photo_tab_versions WHERE tab_name=$1', [c.tab])).rows.map(r => Number(r.version));
+
+  await ok('[37] ★ 범위 없는 묶음뿐일 때 두 이름을 맞바꾸면 옛 창의 저장은 version_conflict · 아무도 사진을 받지 않는다', async () => {
+    const c = await mkCamp(FISH);
+    const b = await mkBundle(c, null);
+    await mkRow(c, 1, { option: '고등어' }); await mkRow(c, 2, { option: '갈치' });
+    const version = await verOf(c);
+    await windowSave(c, [['고등어', '갈치'], ['갈치', '고등어']]);
+    await staleSaveRejected(c, b.id, version, ['고등어'], [1, 2]);
+  });
+
+  await ok('[38] ★ 선택지 합치기 뒤에도 옛 창의 저장은 version_conflict', async () => {
+    const c = await mkCamp([{ key: '옛고등어', status: 'closed' }, '고등어', '갈치']);
+    const b = await mkBundle(c, null);
+    await mkRow(c, 1, { option: '옛고등어' }); await mkRow(c, 2, { option: '고등어' });
+    const version = await verOf(c);
+    const r = await H.call('POST', `/api/campaign/admin/${c.id}/options/merge`, { pairs: [{ from: '옛고등어', to: '고등어' }], confirm: true }, auth);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    await staleSaveRejected(c, b.id, version, ['고등어'], [1, 2]);
+  });
+
+  await ok('[39] ★ 인트라넷 원본 수정(공유 저장)으로 맞바꿔도 옛 창의 저장은 version_conflict', async () => {
+    const A = await H.setup('po_stale', [{ name: '티셔츠', url: 'https://www.coupang.com/vp/products/703', option_schema_version: 2, product_mode: 'opt', base: { pay: 0, count: 0, daily: 0, review_type_mix: [] },
+      options: ['블루', 'XL'].map(v => ({ option_1: { name: '', value: v }, label: v, url: '', pay: 10000, count: 2, daily: 1, review_type_mix: [] })) }]);
+    const c = { id: A.camp, sheet: A.sheet, tab: A.tab };
+    await q('UPDATE recruit_campaigns SET photo_use = TRUE WHERE id = $1', [c.id]);
+    const b = await mkBundle(c, null);
+    await mkRow(c, 1, { option: '블루' }); await mkRow(c, 3, { option: 'XL' });
+    const version = await verOf(c);
+    const rename = async (from, to) => {
+      const cur = await A.wo(); const p = JSON.parse(cur.product_options_json);
+      p[0].options = p[0].options.map(({ prev_label, ...o }) => (o.label === from ? { ...o, prev_label: from, label: to, option_1: { ...o.option_1, value: to } } : o));
+      const r = await A.putSource(H.tierEdit({ ...cur, product_options_json: JSON.stringify(p) }, () => {}), { structure: 1, rename: 1 });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+    };
+    // 공유 저장은 한 번에 맞바꾸기를 안 받는다 — 안내대로 겹치지 않는 이름을 거쳐 세 번
+    await rename('블루', '청색'); await rename('XL', '블루'); await rename('청색', 'XL');
+    assert.deepEqual((await A.opts()).map(x => x.opt_key), ['XL', '블루'], '실제로 맞바뀌었다');
+    await staleSaveRejected(c, b.id, version, ['블루'], [1, 3]);
+  });
+
+  await ok('[40] 이름을 안 바꾸는 공고 저장은 번호를 올리지 않는다(열려 있던 창의 저장 그대로 됨)', async () => {
+    const c = await mkCamp(FISH);
+    const b = await mkBundle(c, null);
+    const version = await verOf(c);
+    await windowSave(c, []);
+    assert.deepEqual(await rowsOfVersion(c), []);
+    assert.equal((await svc.setScope(pool, await camp(c), { bundleIds: [b.id], scope: { all: true }, version }, '직원')).updated, 1);
+  });
+
+  await ok('[41] 번호 표(255)가 없어도 이름 바꾸기·합치기는 그대로 되고 범위도 따라간다', async () => {
+    const c = await mkCamp(FISH), m = await mkCamp([{ key: '옛고등어', status: 'closed' }, '고등어']);
+    const b = await mkBundle(c, ['고등어']), mb = await mkBundle(m, ['옛고등어']);
+    const os = await mkRow(c, 1, { option: '고등어' });
+    await q('DROP TABLE photo_tab_versions');
+    try {
+      const body = await windowSave(c, [['고등어', '자반고등어']]);
+      assert.ok(!body.optionsWarning, String(body.optionsWarning));
+      assert.deepEqual(await optKeys(c), ['자반고등어', '갈치']);
+      assert.deepEqual([await recOf(c, os), (await scopeOf(b.id)).option_keys], ['자반고등어', ['자반고등어']]);
+      const r = await H.call('POST', `/api/campaign/admin/${m.id}/options/merge`, { pairs: [{ from: '옛고등어', to: '고등어' }], confirm: true }, auth);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.deepEqual([await optKeys(m), (await scopeOf(mb.id)).option_keys], [['고등어'], ['고등어']]);
+    } finally {
+      const create = /CREATE TABLE IF NOT EXISTS photo_tab_versions[\s\S]*?\);/.exec(S('migrations/255_photo_intranet_entry.sql').replace(/--.*$/gm, ''));
+      await q(create[0]);
+    }
+  });
+
   /* ── 28) 새 칸·표가 없는 DB (마지막 — 지운다) ──────────────── */
   await ok('[28] 새 표·칸이 없으면: 옵션 하나 공고는 종전대로 · 옵션 여러 개는 종전처럼 거절·꺼짐 · 이름 바꾸기는 그대로 됨', async () => {
     await q('DROP TABLE photo_order_options');
