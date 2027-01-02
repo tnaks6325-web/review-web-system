@@ -223,6 +223,7 @@ router.get('/my-files', reviewerSessionMiddleware, async (req, res) => {
          FROM review_submissions
         WHERE sheet_id = $1 AND tab_name = $2 AND row_index = $3
           AND file_id IS NOT NULL AND file_id <> ''
+          AND COALESCE(slot_key, '') <> 'trashed'
         ORDER BY slot_key, uploaded_at ASC NULLS LAST`,
       [sheetId, tabName, rowIndex]
     );

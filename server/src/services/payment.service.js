@@ -2250,6 +2250,15 @@ async function createBatch({ bank, rows, by, directLines }) {
           skipped.push({ key: it.sheetId + '||' + it.tabName + '||' + it.rowIndex, reason: 'closed_no_review' });
           continue;
         }
+        /* ★ 결정 572 — 대상 계산 뒤(잠그기 전)에 직원이 리뷰를 삭제했을 수 있다. 잠근 뒤 장부를 다시 읽어 **명시적 FALSE** 면 뺀다.
+             장부 줄이 없으면 종전 동작. 삭제는 참여 줄을 잠그고 하므로 위 FOR UPDATE 와 줄을 선다. */
+        const { rows: reviewRows } = await client.query(`SELECT is_submitted FROM review_index
+          WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3`, [it.sheetId, it.tabName, it.rowIndex]);
+        if (reviewRows.some(r => r.is_submitted === false)) {
+          await client.query('RELEASE SAVEPOINT sp_item');
+          skipped.push({ key: it.sheetId + '||' + it.tabName + '||' + it.rowIndex, reason: 'review_removed' });
+          continue;
+        }
         const { rows: [row] } = await client.query(
           `INSERT INTO payment_batch_items
              (batch_id, sheet_id, tab_name, row_index, campaign_id, reviewer_name, phone8,

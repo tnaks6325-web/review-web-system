@@ -219,4 +219,4 @@ async function replaceReviewCapture({ sheetId, tabName, rowId, oldFileId, imageB
   return { ok: true, fileId: uploaded.id, oldFileId, oldTrashed, oldKept };
 }
 
-module.exports = { previewReviewReplace, replaceReviewCapture, MAX_IMAGE_BYTES, __setPoolForTest };
+module.exports = { previewReviewReplace, replaceReviewCapture, MAX_IMAGE_BYTES, __setPoolForTest, _pendingRequest };

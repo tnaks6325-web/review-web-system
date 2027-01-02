@@ -3737,7 +3737,9 @@ async function reviewImagesForTab({ sheetId, tabName, includeReceipt = false, st
     // 내부 작업보드는 아래의 과거 대표이미지를 계속 볼 수 있다. 업체용은 영수증 역할
     // 근거를 못 읽은 상태에서 review_index를 review라고 추측해 내보내지 않는다.
   }
-  for (const r of subs) push(r.row_index, r.file_id, r.slot_key, r.at, {
+  // 결정 572 — 직원이 삭제한 리뷰(원장 slot='trashed')는 싣지 않는다. 옛 대표 이미지로도 되살리지 않는다.
+  const trashedFileIds = new Set(subs.filter(r => r.slot_key === 'trashed').map(r => String(r.file_id)));
+  for (const r of subs) if (r.slot_key !== 'trashed') push(r.row_index, r.file_id, r.slot_key, r.at, {
     submission: true,
     receiptEvidence: r.receipt_evidence === true,
     receiptValidation: r.receipt_validation === true,
@@ -3757,6 +3759,7 @@ async function reviewImagesForTab({ sheetId, tabName, includeReceipt = false, st
   for (const r of idx) {
     // 제출 원장에서 영수증/역할 미확정으로 제외한 파일을 과거 대표이미지가 다시 넣지 못한다.
     if (!includeReceipt && externallyExcludedFileIds.has(String(r.review_file_id))) continue;
+    if (trashedFileIds.has(String(r.review_file_id))) continue;
     push(r.row_index, r.review_file_id, 'review', r.review_file_at);
   }
   /* ── 구매 캡처(062 `order_submissions.capture_file_id`) ─────────────────────────
@@ -5466,6 +5469,26 @@ async function closeWorkdeskReview(args) {
   });
   _tabStatsCache = { at: 0, map: null };
   return out;
+}
+
+/* ── 결정 572 — 잘못 낸 리뷰 삭제. 판정·쓰기는 reviewCaptureDelete.service 한 곳, 여기는 잠금 틀과 캐시만. ── */
+async function previewWorkdeskReviewDelete(input = {}) {
+  const { workKindForTab } = require('./workKindContext.service');
+  return require('./reviewCaptureDelete.service').preview(input, {
+    db: getPool(), bundleParent: _workdeskBundleParent, deriveAnchor: _deriveAnchor, workKind: workKindForTab,
+  });
+}
+async function deleteWorkdeskReview(input = {}) {
+  const service = require('./reviewCaptureDelete.service');
+  if (!service.validDeleteInput(input)) return { ok: false, error: 'bad_request' };
+  const deps = {
+    db: getPool(), bundleParent: _workdeskBundleParent, deriveAnchor: _deriveAnchor,
+    workKind: require('./workKindContext.service').workKindForTabInTx,   // 잠금 트랜잭션 안 = 풀 연결을 더 빌리지 않는다(결정 571)
+  };
+  const out = await _runWorkdeskMutation(input, client => service.removeInTx(client, input, deps));
+  if (!out.ok) return out;
+  _tabStatsCache = { at: 0, map: null };
+  return service.afterCommit(input, out, deps);
 }
 
 async function manualWorkdeskReviewSubmit(input = {}) {
@@ -8046,6 +8069,8 @@ module.exports = {
   revertWorkdeskEdit,
   manualWorkdeskReviewSubmit,
   closeWorkdeskReview,
+  previewWorkdeskReviewDelete,
+  deleteWorkdeskReview,
   previewWorkdeskOrderDelete,
   deleteWorkdeskOrderRow,
   assignUnslottedOrderToOpenSlot,

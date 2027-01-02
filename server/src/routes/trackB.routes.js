@@ -1617,6 +1617,22 @@ router.post('/workdesk/review-capture/replace', authMiddleware, internalMiddlewa
     res.status(out.ok ? 200 : (_REVIEW_REPLACE_STATUS[out.error] || 400)).json(out);
   } catch (err) { next(err); }
 });
+/* 결정 572 — 잘못 낸 리뷰 삭제. 게이트는 사진 교체와 같다(내부 직원 · 광고주 차단). GET 은 쓰기 0. */
+const _reviewDeleteStatus = out => (out.ok ? 200 : ({ bad_request: 400, row_not_found: 404 }[out.error] || 409));
+router.get('/workdesk/review-delete', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const { sheetId, tabName, rowId } = req.query || {};
+    const out = await svc.previewWorkdeskReviewDelete({ sheetId, tabName, rowId });
+    res.status(_reviewDeleteStatus(out)).json(out);
+  } catch (err) { next(err); }
+});
+router.post('/workdesk/review-delete', authMiddleware, internalMiddleware, async (req, res, next) => {
+  try {
+    const { sheetId, tabName, rowId, expectFileIds } = req.body || {};
+    const out = await svc.deleteWorkdeskReview({ sheetId, tabName, rowId, expectFileIds, by: _by(req) });
+    res.status(_reviewDeleteStatus(out)).json(out);
+  } catch (err) { next(err); }
+});
 // 구매일자 달력 편집(무시트 전용) — 그리드 오버레이(표시 전용)와 달리 row_json·원장까지 진짜로 쓴다.
 //   시트 기반 탭은 409(화면은 종전 오버레이 경로 유지). 스코프는 셀 편집과 동일(내부 직원).
 router.post('/workdesk/purchase-date', authMiddleware, async (req, res, next) => {
