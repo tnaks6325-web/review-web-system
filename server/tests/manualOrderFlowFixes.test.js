@@ -374,7 +374,8 @@ test('⑨ 중복(24시간)·재참여 기간으로 걸린 줄은 한 번 확인�
   await B.M.submit();
   assert.strictEqual(posts.length, 2);
   assert.deepStrictEqual(posts[1], { force: true, allowRepurchase: true, n: 2 });
-  assert.strictEqual(B.dialogs.filter(d => d.startsWith('confirm:')).length, 2, '제출 확인 + 겹침 확인 한 번');
+  // 결정 568: 이 세 줄은 캡처가 없어 「캡처 없음」 확인이 한 번 더 있다
+  assert.strictEqual(B.dialogs.filter(d => d.startsWith('confirm:') && !/구매캡처가 없습니다/.test(d)).length, 2, '제출 확인 + 겹침 확인 한 번');
   assert.ok(!B.html().includes('실패'), '확인 뒤에는 모두 접수');
 });
 
@@ -409,4 +410,95 @@ test('⑪ Track B 신청 목록은 관리자 경로와 같은 핸들러(같은 �
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'routes', 'trackB.routes.js'), 'utf8');
   assert.match(src, /router\.get\('\/campaigns\/:id\/applications', authMiddleware, internalMiddleware, \(req, res, next\) =>\s*_campHandlers\.apps\(req, res, next\)\)/);
   assert.match(src, /apps: _handler\(_campRoutes, '[A-Za-z]+'\)/);
+});
+
+/* ── ⑫ 결정 568: 캡처 없는 줄이 있으면 보내기 직전에 한 번 더 묻는다 ── */
+const NOCAP = /구매캡처가 없습니다/;
+/** confirm 답을 정할 수 있는 화면 — answer(m) 이 false 면 [취소] */
+function bootAsk(answer, srv) {
+  const asked = [];
+  const B = boot(srv || fakeServer(), { confirm: m => { asked.push(m); return answer(m); } });
+  B.asked = asked;
+  B.nocap = () => asked.filter(m => NOCAP.test(m));
+  B.submits = () => B.calls.filter(c => /\/submit$/.test(c.p));
+  return B;
+}
+test('⑫ 캡처 없는 줄만 줄 번호·이름으로 묻고, [취소]면 한 건도 보내지 않고 표를 그대로 둔다 → 그 줄이 골라져 Ctrl+V 로 바로 붙는다', async () => {
+  const B = bootAsk(m => !NOCAP.test(m));
+  open(B);
+  await B.paste(0, [LINE.KIM, LINE.PARK, LINE.CHOI].join('\n'));
+  B.capPaste(0, B.img('K')); B.capPaste(2, B.img('C')); await settle();
+  await B.M.submit();
+  assert.strictEqual(B.nocap().length, 1);
+  assert.match(B.nocap()[0], /^1건에 구매캡처가 없습니다/);
+  assert.match(B.nocap()[0], /2번 줄 박지영/);
+  assert.ok(!/김민수|최유리/.test(B.nocap()[0]), '캡처 있는 사람은 적지 않는다');
+  assert.strictEqual(B.submits().length, 0, '취소 = 전송 0건');
+  assert.strictEqual(B.uploads().length, 0);
+  assert.deepStrictEqual(B.rows().map(r => r.cap), ['K', '', 'C', ''], '넣은 줄·캡처 그대로');
+  const btn = B.win.document.getElementById('moSubmit');
+  assert.deepStrictEqual([btn.disabled, btn.textContent], [false, '3건 제출'], '취소하면 제출 단추가 바로 되살아난다(「캡처 읽는 중…」에 멈추지 않는다)');
+  B.docPaste(B.img('P')); await settle();
+  assert.deepStrictEqual(B.rows().map(r => r.cap), ['K', 'P', 'C', ''], '취소 뒤 고른 줄 = 캡처 없던 줄');
+  await B.M.submit();
+  assert.strictEqual(B.nocap().length, 1, '다 붙였으면 다시 묻지 않는다');
+  assert.strictEqual(B.submits().length, 1, '취소 뒤에도 다시 제출된다');
+  assert.deepStrictEqual(B.uploads().map(u => u.img), ['K', 'P', 'C']);
+});
+test('⑫ [확인]이면 캡처 없이도 그대로 접수한다(막지 않는다) · 한 번만 묻는다', async () => {
+  const B = bootAsk(() => true);
+  open(B);
+  await B.paste(0, LINE.KIM + '\n' + LINE.PARK);
+  await B.M.submit();
+  assert.strictEqual(B.nocap().length, 1);
+  assert.match(B.nocap()[0], /^2건에 구매캡처가 없습니다/);
+  assert.strictEqual(B.submits().length, 1);
+  assert.strictEqual(B.submits()[0].body.items.length, 2);
+});
+test('⑫ 모두 캡처가 있으면 묻지 않는다 · 제출하지 않는 줄(오류·빈 줄)은 세지 않는다', async () => {
+  const B = bootAsk(() => true);
+  open(B);
+  await B.paste(0, LINE.KIM + '\n틀린/줄');
+  B.capPaste(0, B.img('K')); await settle();
+  await B.M.submit();
+  assert.strictEqual(B.nocap().length, 0);
+  assert.strictEqual(B.submits().length, 1);
+});
+test('⑫ 사진을 줄이는 중에 제출하면 다 붙은 뒤에 판정한다(붙인 사람에게 없다고 묻지 않는다) · 못 읽은 사진은 없는 것으로 묻는다', async () => {
+  const B = bootAsk(() => true);
+  open(B);
+  await B.paste(0, LINE.KIM);
+  B.capPaste(0, B.img('K', { delay: 120 }));
+  await B.M.submit();
+  assert.strictEqual(B.nocap().length, 0, '줄이는 중 ≠ 없음');
+  assert.deepStrictEqual(B.uploads().map(u => u.img), ['K']);
+
+  const C = bootAsk(m => !NOCAP.test(m));
+  open(C);
+  await C.paste(0, LINE.KIM);
+  C.capPaste(0, C.img('X', { bad: true, delay: 60 }));
+  await C.M.submit();
+  assert.strictEqual(C.nocap().length, 1);
+  assert.strictEqual(C.submits().length, 0);
+});
+test('⑫ 캡처를 기다리는 사이 창을 닫았으면 묻지도 보내지도 않는다(다른 작업을 다시 열어도)', async () => {
+  const B = bootAsk(() => true);
+  open(B);
+  await B.paste(0, LINE.KIM + '\n' + LINE.PARK);
+  B.capPaste(0, B.img('K', { delay: 150 }));
+  const p = B.M.submit();
+  await sleep(40);
+  B.M.close(); open(B, { tabName: '다른 작업' });
+  await p;
+  assert.strictEqual(B.nocap().length, 0);
+  assert.strictEqual(B.submits().length, 0, '옛 줄이 다른 작업으로 들어가지 않는다');
+});
+test('⑫ 많으면 열 줄까지만 적고 나머지는 건수로', async () => {
+  const B = bootAsk(m => !NOCAP.test(m));
+  open(B);
+  await B.paste(0, Array(12).fill(LINE.KIM).join('\n'));
+  await B.M.submit();
+  assert.match(B.nocap()[0], /^12건에/);
+  assert.strictEqual((B.nocap()[0].match(/번 줄/g) || []).length, 10);
+  assert.match(B.nocap()[0], /외 2건/);
 });
