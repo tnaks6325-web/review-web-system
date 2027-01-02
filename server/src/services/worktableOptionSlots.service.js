@@ -64,6 +64,7 @@ const TAB_LEVEL_TABLES = {
   receipt_swap_log: '영수증 바꾸기 기록 — 줄 번호가 아니라 참여·영수증 번호로 남는다(결정 533)',
   photo_use_checks: '포토사진 분배 2단계 — 받은 사진 사용 확인 기록(배정 한 줄에 한 칸 · 결정 516)',
   photo_assignments: '포토사진 분배 — 줄 번호 배정(다시 나누기가 줄을 옮기지 않는다: 배정된 줄은 사람 기록으로 본다 · 결정 511)', photo_items: '포토사진 분배 — 탭 단위', photo_bundles: '포토사진 분배 — 탭 단위', photo_batches: '포토사진 분배 — 탭 단위', photo_row_states: '포토사진 분배 — 줄 기록(탭 단위)', photo_tab_versions: '포토사진 분배 — 묶음 버전 번호(탭 단위 · 결정 525)',
+  photo_order_options: '포토사진 분배 — 주문별 지금 옵션 이름(주문 번호가 열쇠라 줄을 옮겨도 따라간다 · 결정 573)',
   review_report_links: '탭 단위 보고 주소', review_index: '장부(줄에서 다시 만든다)', review_index_archive: '장부 보관본',
   index_master: '탭 단위 색인', index_master_archive: '탭 단위 색인 보관본', raw_sheet_rows: '장부 미러(줄에서 다시 만든다)', raw_sheet_tabs: '탭 단위 미러',
   parity_snapshots: '탭 단위 점검 기록', reviewer_event_logs: '탭 단위 이벤트 로그', tab_column_mappings: '열 구성', tab_status_column_bindings: '열 구성',

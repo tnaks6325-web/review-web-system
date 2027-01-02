@@ -22,6 +22,10 @@
  *      공고에 「업체제공 이미지 사용」(photo_use)이 꺼져 있으면(기본) 종전과 완전히 같다.
  * ★ 결정 525(3단계) — photo_use 는 **첫 묶음이 확정될 때** 자동으로 켜진다(올리기만 한 상태는 리뷰어를 잠그지 않는다). 올리기 규칙은 `uploadPhoto` 한 곳(직원 입구·인트라넷 입구 공용).
  *      묶음 상태는 (시트·탭) 단위 버전 번호를 갖고, 고치는 쪽이 번호를 보내면 늦은 쪽을 409 로 거절한다(번호를 안 보내는 옛 직원 창은 종전처럼 받는다).
+ * ★★ 결정 573(migration 265) — 옵션이 여러 개인 공고: 묶음마다 범위(option_scope 'all'|'opts' · option_keys)를 직원이 고른다.
+ *      **리뷰어는 사지 않은 것의 사진을 절대 받지 않는다** — 'opts' 는 언제나 그 옵션 구매자에게만 · 'all' 은 누구나 · 범위 없음(NULL)은 공고의 옵션이
+ *      하나 이하(**마감 포함 행 수**)일 때만. 줄의 옵션 = 대응표(photo_order_options · 이름 바꾸기·합치기가 적음) → 작업표 옵션 칸 → 주문의 선택 옵션
+ *      (공백·대소문자 무시 **완전 일치만**) → 모름(「전체」만). 배분은 `planHandout` 한 곳 · 새 칸·표가 없으면 종전 동작(여러 개 공고는 종전처럼 꺼짐).
  */
 'use strict';
 
@@ -62,7 +66,72 @@ async function distributionEnabled(db, { now = Date.now(), env = process.env } =
     return on;
   } catch (_) { return false; }
 }
-function _resetCaches() { _swCache = null; _campCache.clear(); }
+function _resetCaches() { _swCache = null; _campCache.clear(); _schemaCache = null; }
+
+/* ── 옵션 범위 (결정 573) ─────────────────────────────────────────────────── */
+const SCOPE_MSG = '어느 옵션의 사진인지 먼저 골라 주세요.';
+const GONE_PREFIX = '__gone__:';   // 묶음이 가리키던 옵션이 사라진 뒤 다른 옵션이 그 이름을 가져간 경우의 표식(되살아나지 않게)
+const _SCHEMA_SQL = `SELECT (to_regclass('photo_order_options') IS NOT NULL AND (SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'photo_bundles' AND column_name IN ('option_scope', 'option_keys')) = 2) AS ok`;
+let _schemaCache = null;
+/** 265 의 칸·표가 있는가 — 있으면 계속 기억, 없으면 10초만. 읽기 실패 = 없음(종전 동작). */
+async function scopeSchemaReady(db) {
+  if (_schemaCache && (_schemaCache.ok || Date.now() - _schemaCache.at < SWITCH_CACHE_MS)) return _schemaCache.ok;
+  try {
+    const { rows } = await (db || _pool()).query(_SCHEMA_SQL);
+    const ok = !!(rows[0] && rows[0].ok === true);
+    _schemaCache = { at: Date.now(), ok };
+    return ok;
+  } catch (_) { return false; }
+}
+const _normName = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();   // 주문 쪽(campaignState `_normOptLabel`)과 같은 비교
+/** 글자 → 옵션 열쇠. 완전 일치만(부분 일치 금지) · 표기만 다른 열쇠가 둘이면 글자까지 같은 것, 그것도 없으면 모름. SQL 의 `_SQL_MATCH` 와 같은 규칙. */
+function matchOptionKey(name, keys) {
+  const n = _normName(name);
+  if (!n) return null;
+  const hit = keys.filter(k => _normName(k) === n);
+  const exact = hit.filter(k => k.trim() === String(name).trim()).sort();
+  if (exact.length) return exact[0];
+  return hit.length === 1 ? hit[0] : null;
+}
+/** 줄의 옵션 — row { rec_key, option_text, selected_opt_key }. 대응표에 줄이 있으면 이름으로 되짚지 않는다. */
+function resolveRowKey(row, keys) {
+  if (row.rec_key !== null && row.rec_key !== undefined) return keys.includes(row.rec_key) ? row.rec_key : null;
+  return matchOptionKey(row.option_text, keys) || matchOptionKey(row.selected_opt_key, keys);
+}
+/** 직원이 고른 범위가 쓸 수 있는가 — 'all' 또는 열쇠 중 하나라도 공고에 남아 있음(마감 포함). */
+function scopeUsable(b, keys) {
+  return b.option_scope === 'all' || (b.option_scope === 'opts' && (b.option_keys || []).some(k => keys.includes(k)));
+}
+function bundleFits(b, optKey, single) {
+  if (b.option_scope === 'all') return true;
+  if (b.option_scope === 'opts') return optKey != null && (b.option_keys || []).includes(optKey);
+  return !b.option_scope && single;
+}
+/**
+ * ★ 나눠 주기 계획(순수 함수 — 배분·부족·독촉 최종 게이트가 같이 쓴다).
+ *   rows = 기다린 순서의 [{ rowIndex, optKey }] · bundles = 남은 확정 묶음 [{ id, option_scope, option_keys }] · optionKeys = 공고의 옵션 열쇠 전부(마감 포함).
+ *   줄마다 맞는 묶음 중 **범위가 좁은 것부터**(옵션 수 적은 것 → 「전체」·범위 없음) · 같으면 번호 순.
+ */
+function planHandout(rows, bundles, { optionKeys = [] } = {}) {
+  const single = optionKeys.length <= 1;
+  const width = (b) => (b.option_scope === 'opts' ? (b.option_keys || []).filter(k => optionKeys.includes(k)).length : Number.MAX_SAFE_INTEGER);
+  const free = [...bundles].sort((a, b) => (width(a) - width(b)) || (Number(a.id) - Number(b.id)));
+  const used = new Set();
+  const out = [];
+  for (const r of rows) {
+    const i = free.findIndex((b, k) => !used.has(k) && bundleFits(b, r.optKey, single));
+    if (i < 0) continue;
+    used.add(i);
+    out.push({ rowIndex: r.rowIndex, bundleId: Number(free[i].id), row: r });
+  }
+  return out;
+}
+async function _campOptions(db, campaignId) {
+  const { rows } = await db.query('SELECT opt_key, product_name, unit_kind, status FROM campaign_options WHERE campaign_id = $1 ORDER BY sort_order, id', [campaignId]);
+  return rows;
+}
+const _scopeSig = (b) => (b.option_scope ? [b.option_scope, ...[...(b.option_keys || [])].sort()].join('\n') : '');
 
 /* ── 트랜잭션 · 잠금 ─────────────────────────────────────────────────────── */
 async function _tx(db, fn) {
@@ -118,16 +187,21 @@ function _campRow(r) {
     id: r.id, sheetId: r.linked_sheet_id, tabName: r.linked_tab_name, reviewType: r.review_type || '',
     workKind: r.work_kind || '', channel: r.channel || '', title: r.title || '',
     photoUse: r.photo_use === true, waitDays: Number.isInteger(Number(r.photo_wait_days)) ? Number(r.photo_wait_days) : DEFAULT_WAIT_DAYS,
-    enabledAt: r.photo_enabled_at || null, optionCount: Number(r.option_count) || 0,
+    enabledAt: r.photo_enabled_at || null, optionTotal: Number(r.option_total) || 0,
     status: r.status || '', archived: !!r.archived_at,
   } : null;
 }
 const _CAMP_COLS = `rc.id, rc.linked_sheet_id, rc.linked_tab_name, rc.review_type, rc.work_kind, rc.channel, rc.title,
   rc.photo_use, rc.photo_wait_days, rc.photo_enabled_at, rc.status, rc.archived_at,
-  (SELECT COUNT(*) FROM campaign_options co WHERE co.campaign_id = rc.id AND COALESCE(co.status, 'active') = 'active') AS option_count`;
+  (SELECT COUNT(*) FROM campaign_options co WHERE co.campaign_id = rc.id) AS option_total`;   // ★ 결정 573: 마감 옵션도 센다(마감 옵션에도 산 사람이 있다)
+/** 옵션이 여러 개인 공고만 265 칸·표를 확인한다(하나 이하 공고는 조회가 늘지 않는다). */
+async function _withSchema(db, camp) {
+  if (camp && camp.optionTotal > 1) camp.scopeReady = await scopeSchemaReady(db);
+  return camp;
+}
 async function campaignById(db, campaignId) {
   const { rows } = await (db || _pool()).query(`SELECT ${_CAMP_COLS} FROM recruit_campaigns rc WHERE rc.id = $1 LIMIT 1`, [String(campaignId || '')]);
-  return _campRow(rows[0]);
+  return _withSchema(db, _campRow(rows[0]));
 }
 /** 탭에 묶인 공고(사진 사용 켜진 것 먼저) — 10초 캐시. 조회 실패는 던진다(호출부가 종전 동작으로 접는다). */
 async function campaignForTab(db, sheetId, tabName, { now = Date.now(), fresh = false } = {}) {
@@ -138,18 +212,19 @@ async function campaignForTab(db, sheetId, tabName, { now = Date.now(), fresh = 
     `SELECT ${_CAMP_COLS} FROM recruit_campaigns rc
       WHERE rc.linked_sheet_id = $1 AND rc.linked_tab_name = $2
       ORDER BY rc.photo_use DESC, (rc.status = 'active') DESC, rc.id LIMIT 1`, [sheetId, tabName]);
-  const camp = _campRow(rows[0]);
+  const camp = await _withSchema(db, _campRow(rows[0]));
   if (_campCache.size > 2000) _campCache.clear();
   _campCache.set(key, { at: now, camp });
   return camp;
 }
-/** 첫 버전 범위 — 일반 리뷰(work_kind ''|review) · 동시진행(네이버+쿠팡) 아님 · 선택지 1개 이하 · 작업표 연결됨. 아니면 이유 문장. */
-function eligibility(camp) {
+/** 대상 범위 — 일반 리뷰(work_kind ''|review) · 동시진행(네이버+쿠팡) 아님 · 작업표 연결됨. 아니면 이유 문장.
+ *  ★ 옵션 여러 개(결정 573)는 직원·리뷰어 쪽에서 된다. 옵션을 고르는 화면이 없는 인트라넷 입구만 `refuseMultiOption` 으로 거절한다(265 가 아직 없으면 모두 거절 = 종전). */
+function eligibility(camp, { refuseMultiOption = false } = {}) {
   if (!camp) return { ok: false, code: 'no_campaign', message: '이 공고를 찾지 못했습니다.' };
   if (!camp.sheetId || !camp.tabName) return { ok: false, code: 'not_linked', message: '작업표에 연결된 공고에서만 사진을 올릴 수 있어요.' };
   if (camp.workKind && camp.workKind !== 'review') return { ok: false, code: 'work_kind', message: '일반 리뷰 공고에서만 사진을 나눠 줄 수 있어요(영수증·예약·블로그·Q&A 공고는 해당 없음).' };
   if (/네이버\s*\+\s*쿠팡/.test(camp.channel)) return { ok: false, code: 'dual', message: '네이버·쿠팡 동시진행 공고는 아직 사진을 나눠 줄 수 없어요(첫 버전 제외).' };
-  if (camp.optionCount > 1) return { ok: false, code: 'multi_option', message: '선택지(옵션)가 여러 개인 공고는 아직 사진을 나눠 줄 수 없어요(첫 버전 제외).' };
+  if (camp.optionTotal > 1 && (refuseMultiOption || camp.scopeReady === false)) return { ok: false, code: 'multi_option', message: '선택지(옵션)가 여러 개인 공고는 아직 사진을 나눠 줄 수 없어요(첫 버전 제외).' };
   return { ok: true };
 }
 
@@ -186,37 +261,74 @@ const _TURN_FROM = `FROM reviewer_participations pw_rp
 const _TURN_WHERE = `pw_rp.lifecycle_status = 'active' AND pw_rp.review_obligation_status = 'pending' AND ${_ROW_IS_PHOTO}`;
 const _DEADLINE = `COALESCE(pw_st.deadline_at, ${_BASE_AT} + (pw_rc.photo_wait_days * INTERVAL '1 day'))`;
 
+/* ── 옵션 판정 SQL (결정 573) — JS `resolveRowKey`·`bundleFits` 와 같은 규칙. 265 칸·표가 있을 때만 쓴다. */
+const _ROW_OPTION_TEXT = `(SELECT pw_cp.option_text FROM campaign_participants pw_cp WHERE pw_cp.sheet_id = pw_rp.sheet_id AND pw_cp.tab_name = pw_rp.tab_name
+      AND pw_cp.seq = pw_rp.row_index AND pw_cp.deleted_at IS NULL AND pw_cp.active = TRUE LIMIT 1)`;
+const _ROW_RECORD = `(SELECT pw_oo.opt_key FROM photo_order_options pw_oo WHERE pw_oo.campaign_id = pw_rc.id AND pw_oo.order_submission_id = pw_os.id::text)`;
+/* 빈칸 글자 집합 = JS 의 \s 와 같게 */
+const _SQL_NORM = (e) => `lower(regexp_replace(COALESCE(${e}, ''), '[\\s\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+', '', 'g'))`;
+const _SQL_MATCH = (e) => `(SELECT COALESCE(MIN(pw_o.opt_key) FILTER (WHERE btrim(pw_o.opt_key) = btrim(${e})), CASE WHEN COUNT(*) = 1 THEN MIN(pw_o.opt_key) END)
+      FROM campaign_options pw_o WHERE pw_o.campaign_id = pw_rc.id AND ${_SQL_NORM('pw_o.opt_key')} = ${_SQL_NORM(e)} AND ${_SQL_NORM(e)} <> '')`;
+const _ROW_KEY = `NULLIF(COALESCE(
+      (SELECT COALESCE((SELECT pw_o.opt_key FROM campaign_options pw_o WHERE pw_o.campaign_id = pw_rc.id AND pw_o.opt_key = pw_oo.opt_key), '')
+         FROM photo_order_options pw_oo WHERE pw_oo.campaign_id = pw_rc.id AND pw_oo.order_submission_id = pw_os.id::text),
+      ${_SQL_MATCH(_ROW_OPTION_TEXT)}, ${_SQL_MATCH('pw_os.selected_opt_key')}, ''), '')`;
+const _ROW_ME = `CROSS JOIN LATERAL (SELECT (SELECT COUNT(*) FROM campaign_options pw_n WHERE pw_n.campaign_id = pw_rc.id) <= 1 AS single, ${_ROW_KEY} AS k) pw_me`;
+const _FREE_WHERE = (sheetExpr, tabExpr) => `pw_b.sheet_id = ${sheetExpr} AND pw_b.tab_name = ${tabExpr} AND pw_b.status = 'confirmed'
+               AND EXISTS (SELECT 1 FROM photo_items pw_i WHERE pw_i.bundle_id = pw_b.id AND pw_i.deleted_at IS NULL)
+               AND NOT EXISTS (SELECT 1 FROM photo_assignments pw_a2 WHERE pw_a2.bundle_id = pw_b.id AND pw_a2.released_at IS NULL)`;
+
 /**
  * 독촉·집계가 쓰는 「사진 기다리는 줄」 판정 조각(바깥 review_index 별칭 `ri`) — 사진 준비 중(배정 없음 · 기한 안 지남 · 남은 묶음 없음).
- *  ★ 독촉 후보 SQL 의 사전 필터와 최종 게이트가 같은 조각을 쓴다(LIMIT 에서 굶지 않게). 스위치 꺼짐이면 호출부가 쓰지 않는다.
+ *  ★ 독촉 후보 SQL 의 사전 필터다(LIMIT 에서 굶지 않게). 최종 게이트 `isWaitingForPhotos` 는 옵션이 얽히면 `planHandout` 으로 정확히 본다.
+ *  ★ 결정 573 — 「남은 묶음」 = 이 줄에 **맞는** 묶음. 앞선 줄은 맞는 묶음 집합이 확실히 같은 줄만 센다 → 받을 줄은 절대 떨구지 않는다(덜 떨구는 쪽으로 거칠다).
+ *    옵션 하나 이하 공고에서는 종전 조각과 결과가 같다. `scoped: false` = 265 가 없을 때의 종전 글자.
  */
-function photoWaitingExistsSql(riAlias = 'ri') {
+function photoWaitingExistsSql(riAlias = 'ri', { scoped = true } = {}) {
   const q = (t) => t.replace(/pw_/g, 'pq_');
   /* ★ 기다리는 줄 = 남은 확정 묶음 수 ≤ 나보다 앞선(차례가 된 순) 아직 못 받은 줄 수 — 묶음이 하나라도 남아 있다고 뒷사람까지 「안 기다림」이 아니다(FIFO 로는 앞사람이 먼저 가져간다). */
-  return `EXISTS (SELECT 1 ${_TURN_FROM}
+  const fits = scoped ? ` AND (pw_b.option_scope = 'all' OR (pw_b.option_scope IS NULL AND pw_me.single) OR (pw_b.option_scope = 'opts' AND pw_me.k = ANY(pw_b.option_keys)))` : '';
+  const named = (k) => `EXISTS (SELECT 1 FROM photo_bundles pw_b WHERE ${_FREE_WHERE(`${riAlias}.sheet_id`, `${riAlias}.tab_name`)} AND pw_b.option_scope = 'opts' AND ${k} = ANY(pw_b.option_keys))`;
+  const sameBundles = scoped ? `
+                   AND pq_rc.id = pw_rc.id AND (pq_me.k IS NOT DISTINCT FROM pw_me.k OR (NOT ${named('pq_me.k')} AND NOT ${named('pw_me.k')}))` : '';
+  return `EXISTS (SELECT 1 ${_TURN_FROM}${scoped ? ` ${_ROW_ME}` : ''}
       WHERE pw_rp.sheet_id = ${riAlias}.sheet_id AND pw_rp.tab_name = ${riAlias}.tab_name AND pw_rp.row_index = ${riAlias}.row_index
         AND ${_TURN_WHERE}
         AND NOT ${_LIVE_ASSIGN(`${riAlias}.row_index`, `${riAlias}.sheet_id`, `${riAlias}.tab_name`, 'pw_rp.order_submission_id::text')}
         AND NOW() < ${_DEADLINE}
-        AND (SELECT COUNT(*) FROM photo_bundles pw_b WHERE pw_b.sheet_id = ${riAlias}.sheet_id AND pw_b.tab_name = ${riAlias}.tab_name AND pw_b.status = 'confirmed'
-               AND EXISTS (SELECT 1 FROM photo_items pw_i WHERE pw_i.bundle_id = pw_b.id AND pw_i.deleted_at IS NULL)
-               AND NOT EXISTS (SELECT 1 FROM photo_assignments pw_a2 WHERE pw_a2.bundle_id = pw_b.id AND pw_a2.released_at IS NULL))
-            <= (SELECT COUNT(*) ${q(_TURN_FROM)}
+        AND (SELECT COUNT(*) FROM photo_bundles pw_b WHERE ${_FREE_WHERE(`${riAlias}.sheet_id`, `${riAlias}.tab_name`)}${fits})
+            <= (SELECT COUNT(*) ${q(_TURN_FROM)}${scoped ? ` ${q(_ROW_ME)}` : ''}
                  WHERE pq_rp.sheet_id = ${riAlias}.sheet_id AND pq_rp.tab_name = ${riAlias}.tab_name AND ${q(_TURN_WHERE)}
                    AND NOT ${q(_LIVE_ASSIGN('pq_rp.row_index', 'pq_rp.sheet_id', 'pq_rp.tab_name', 'pq_rp.order_submission_id::text'))}
-                   AND NOW() < ${q(_DEADLINE)}
+                   AND NOW() < ${q(_DEADLINE)}${sameBundles}
                    AND (COALESCE(pq_st.eligible_at, ${q(_BASE_AT)}), pq_rp.row_index) < (COALESCE(pw_st.eligible_at, ${_BASE_AT}), pw_rp.row_index)))`;
 }
 /** 독촉 후보 SQL 에 끼우는 조건 문자열 — 스위치 꺼짐·읽기 실패 = 빈 조건(종전 그대로). */
 async function reminderExcludeSql(db, riAlias = 'ri') {
-  try { return (await distributionEnabled(db)) ? ` AND NOT ${photoWaitingExistsSql(riAlias)} ` : ''; } catch (_) { return ''; }
+  try {
+    if (!(await distributionEnabled(db))) return '';
+    return ` AND NOT ${photoWaitingExistsSql(riAlias, { scoped: await scopeSchemaReady(db) })} `;
+  } catch (_) { return ''; }
 }
 /** 한 줄이 지금 「사진 준비 중」인가(독촉 최종 게이트). 조회 실패 = false(종전 동작). */
 async function isWaitingForPhotos(db, { sheetId, tabName, rowIndex }) {
   try {
     if (!(await distributionEnabled(db))) return false;
-    const { rows } = await (db || _pool()).query(
-      `SELECT ${photoWaitingExistsSql('ri')} AS w FROM review_index ri WHERE ri.sheet_id = $1 AND ri.tab_name = $2 AND ri.row_index = $3 LIMIT 1`,
+    const d = db || _pool();
+    const scoped = await scopeSchemaReady(d);
+    if (scoped) {
+      const camp = await campaignForTab(d, sheetId, tabName, { fresh: true });
+      if (camp && camp.photoUse && eligibility(camp).ok) {
+        const free = await _freeBundles(d, sheetId, tabName);
+        if (camp.optionTotal > 1 || free.some(b => b.option_scope === 'opts')) {   // 아니면 아래 조각이 종전과 같은 답
+          const p = await _planWaiting(d, camp, free);
+          const row = Number(rowIndex);
+          return p.waiting.some(w => w.rowIndex === row) && !p.plan.some(x => x.rowIndex === row);
+        }
+      }
+    }
+    const { rows } = await d.query(
+      `SELECT ${photoWaitingExistsSql('ri', { scoped })} AS w FROM review_index ri WHERE ri.sheet_id = $1 AND ri.tab_name = $2 AND ri.row_index = $3 LIMIT 1`,
       [sheetId, tabName, rowIndex]);
     return !!(rows[0] && rows[0].w === true);
   } catch (e) { logger.warn(`[photoBundle] 대기 판정 실패 → 종전 동작: ${e.message}`); return false; }
@@ -243,8 +355,32 @@ async function _recordStates(client, camp) {
       WHERE pw_rp.sheet_id = $1 AND pw_rp.tab_name = $2 AND pw_rc.id = $3 AND ${_TURN_WHERE} AND pw_st.row_index IS NULL
      ON CONFLICT (sheet_id, tab_name, row_index) DO NOTHING`, [camp.sheetId, camp.tabName, camp.id]);
 }
+/** 차례가 된 · 아직 못 받은 줄(기다린 순서). scoped = 줄의 옵션을 읽을 칸도 함께. */
+const _candidateSql = (scoped) => `SELECT pw_rp.row_index, pw_rp.order_submission_id::text AS os_id, COALESCE(pw_st.eligible_at, ${_BASE_AT}) AS eligible_at, ${_DEADLINE} AS deadline_at${scoped ? `,
+        pw_os.selected_opt_key, ${_ROW_OPTION_TEXT} AS option_text, ${_ROW_RECORD} AS rec_key` : ''}
+       ${_TURN_FROM}
+      WHERE pw_rp.sheet_id = $1 AND pw_rp.tab_name = $2 AND pw_rc.id = $3 AND ${_TURN_WHERE}
+        AND NOT ${_LIVE_ASSIGN('pw_rp.row_index', 'pw_rp.sheet_id', 'pw_rp.tab_name', 'pw_rp.order_submission_id::text')}
+      ORDER BY COALESCE(pw_st.eligible_at, ${_BASE_AT}), pw_rp.row_index`;
+const _FREE_BUNDLES_SQL = `SELECT b.id, b.option_scope, b.option_keys FROM photo_bundles b
+      WHERE b.sheet_id = $1 AND b.tab_name = $2 AND b.status = 'confirmed'
+        AND EXISTS (SELECT 1 FROM photo_items i WHERE i.bundle_id = b.id AND i.deleted_at IS NULL)
+        AND NOT EXISTS (SELECT 1 FROM photo_assignments a WHERE a.bundle_id = b.id AND a.released_at IS NULL)
+      ORDER BY b.id`;
+async function _freeBundles(db, sheetId, tabName) { return (await db.query(_FREE_BUNDLES_SQL, [sheetId, tabName])).rows; }
+/** 읽기 전용 — 지금 기다리는 줄(줄의 옵션 포함)과, 남은 묶음을 나누면 누가 받는가. 265 가 있을 때만. */
+async function _planWaiting(db, camp, free, { now = new Date() } = {}) {
+  const options = await _campOptions(db, camp.id);
+  const optionKeys = options.map(o => o.opt_key);
+  const { rows } = await db.query(_candidateSql(true), [camp.sheetId, camp.tabName, camp.id]);
+  const waiting = rows.filter(r => new Date(r.deadline_at).getTime() > now.getTime())
+    .map(r => ({ rowIndex: Number(r.row_index), osId: r.os_id, optKey: resolveRowKey(r, optionKeys) }));
+  return { options, optionKeys, waiting, plan: planHandout(waiting, free, { optionKeys }) };
+}
 /**
  * 남은 확정 묶음을 기다린 순서대로 주인 없는 줄에 하나씩. 호출부가 잠금을 이미 잡았어도 다시 잡는다(같은 트랜잭션 안 재진입).
+ * ★ 결정 573 — 묶음을 **먼저 전부 잠그고**(SKIP LOCKED) 그 다음에 옵션·대응표를 읽는다: 옵션 이름 바꾸기가 묶음 범위를 고치는 중이면 그 묶음은
+ *   건너뛰고, 우리가 먼저 잠갔으면 이름 바꾸기가 기다린다 → 옛 범위와 새 이름이 섞이지 않는다.
  * @param forceRow (호환용 — 기한이 지난 줄은 텍스트로 전환돼 있어 후보에 넣지 않는다)
  * @returns {Promise<{assigned:Array<{rowIndex:number,bundleId:number}>, released:number}>}
  */
@@ -252,30 +388,39 @@ async function distributeInTx(client, camp, { forceRow = null, now = new Date() 
   await _lockTab(client, camp.sheetId, camp.tabName);
   const released = await _releaseStale(client, camp.sheetId, camp.tabName);
   await _recordStates(client, camp);
-  const { rows: cand } = await client.query(
-    `SELECT pw_rp.row_index, pw_rp.order_submission_id::text AS os_id, COALESCE(pw_st.eligible_at, ${_BASE_AT}) AS eligible_at, ${_DEADLINE} AS deadline_at
-       ${_TURN_FROM}
-      WHERE pw_rp.sheet_id = $1 AND pw_rp.tab_name = $2 AND pw_rc.id = $3 AND ${_TURN_WHERE}
-        AND NOT ${_LIVE_ASSIGN('pw_rp.row_index', 'pw_rp.sheet_id', 'pw_rp.tab_name', 'pw_rp.order_submission_id::text')}
-      ORDER BY COALESCE(pw_st.eligible_at, ${_BASE_AT}), pw_rp.row_index`, [camp.sheetId, camp.tabName, camp.id]);
+  const scoped = await scopeSchemaReady(client);
+  let free = [];
+  if (scoped) {
+    ({ rows: free } = await client.query(`${_FREE_BUNDLES_SQL} FOR UPDATE OF b SKIP LOCKED`, [camp.sheetId, camp.tabName]));
+    if (!free.length) return { assigned: [], released };
+  }
+  const optionKeys = scoped ? (await _campOptions(client, camp.id)).map(o => o.opt_key) : [];
+  const { rows: cand } = await client.query(_candidateSql(scoped), [camp.sheetId, camp.tabName, camp.id]);
   const nowMs = now.getTime();
   /* ★ 기한이 지난 줄은 「텍스트 자율리뷰」로 전환된 줄 — 사진이 늦게 확정돼도 배정하지 않는다(리뷰어가 막 연 줄도 같다). forceRow 는 기한 안의 줄을 앞세우는 용도로만 남는다. */
   const wanted = cand.filter(r => new Date(r.deadline_at).getTime() > nowMs);
   if (!wanted.length) return { assigned: [], released };
-  const { rows: bundles } = await client.query(
-    `SELECT b.id FROM photo_bundles b
-      WHERE b.sheet_id = $1 AND b.tab_name = $2 AND b.status = 'confirmed'
-        AND EXISTS (SELECT 1 FROM photo_items i WHERE i.bundle_id = b.id AND i.deleted_at IS NULL)
-        AND NOT EXISTS (SELECT 1 FROM photo_assignments a WHERE a.bundle_id = b.id AND a.released_at IS NULL)
-      ORDER BY b.id LIMIT $3 FOR UPDATE OF b SKIP LOCKED`, [camp.sheetId, camp.tabName, wanted.length]);
+  let pairs;
+  if (scoped) {
+    const rows = wanted.map(w => ({ rowIndex: Number(w.row_index), osId: w.os_id, optKey: resolveRowKey(w, optionKeys) }));
+    pairs = planHandout(rows, free, { optionKeys }).map(p => ({ rowIndex: p.rowIndex, osId: p.row.osId, bundleId: p.bundleId }));
+  } else {
+    // 265 전 = 아무 묶음이나 아무 줄에(종전). 옵션 여러 개 공고는 여기 오지 않는다(eligibility).
+    const { rows: bundles } = await client.query(
+      `SELECT b.id FROM photo_bundles b
+        WHERE b.sheet_id = $1 AND b.tab_name = $2 AND b.status = 'confirmed'
+          AND EXISTS (SELECT 1 FROM photo_items i WHERE i.bundle_id = b.id AND i.deleted_at IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM photo_assignments a WHERE a.bundle_id = b.id AND a.released_at IS NULL)
+        ORDER BY b.id LIMIT $3 FOR UPDATE OF b SKIP LOCKED`, [camp.sheetId, camp.tabName, wanted.length]);
+    pairs = bundles.slice(0, wanted.length).map((b, k) => ({ rowIndex: Number(wanted[k].row_index), osId: wanted[k].os_id, bundleId: Number(b.id) }));
+  }
   // forceRow 가 맨 뒤에 있어도 FIFO 는 지킨다 — 앞사람이 먼저 받고 남은 것이 forceRow 에게 간다
   const assigned = [];
-  for (let k = 0; k < bundles.length && k < wanted.length; k++) {
-    const w = wanted[k];
+  for (const p of pairs) {
     const ins = await client.query(
       `INSERT INTO photo_assignments (bundle_id, sheet_id, tab_name, row_index, order_submission_id)
-       VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`, [bundles[k].id, camp.sheetId, camp.tabName, w.row_index, w.os_id]);
-    if (ins.rowCount) assigned.push({ rowIndex: Number(w.row_index), bundleId: Number(bundles[k].id) });
+       VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`, [p.bundleId, camp.sheetId, camp.tabName, p.rowIndex, p.osId]);
+    if (ins.rowCount) assigned.push({ rowIndex: p.rowIndex, bundleId: p.bundleId });
   }
   return { assigned, released };
 }
@@ -316,7 +461,7 @@ async function textFallbackKeys(db, rows, { now = new Date() } = {}) {
                             AND (pw_pa.order_submission_id IS NULL OR pw_pa.order_submission_id = pw_rp.order_submission_id::text))
           AND ${_DEADLINE} <= $4::timestamptz`,
       [list.map(r => r.sheetId), list.map(r => r.tabName), list.map(r => Number(r.rowIndex)), now.toISOString()]);
-    const okTab = new Map();   // 첫 버전 범위 밖(일반 리뷰 아님·동시진행·선택지 여럿)이면 전환도 없다 — rowState/tabStatus 와 같은 기준
+    const okTab = new Map();   // 대상 범위 밖(일반 리뷰 아님·동시진행)이면 전환도 없다 — rowState/tabStatus 와 같은 기준
     for (const h of hit) {
       const tk = `${h.sheet_id}|${h.tab_name}`;
       if (!okTab.has(tk)) {
@@ -505,8 +650,9 @@ async function overview(db, camp) {
   /* ★ 번호를 묶음 내용보다 **먼저** 읽는다(리뷰 지적 · 결정 525) — 읽는 사이 다른 쪽이 고쳐도 「새 번호 + 옛 내용」 조합은 나오지 않는다:
      번호를 먼저 읽으면 내용은 그 번호보다 같거나 새롭다 → 화면이 나중에 옛 번호로 고치면 서버가 409 로 거절한다(불필요한 409 는 있어도 낡은 내용 위의 덮어쓰기는 없다). */
   const version = await _readVersion({ query: q }, camp.sheetId, camp.tabName).catch(() => null);   // 표가 없으면 null(화면은 번호 없이 보낸다 = 종전)
+  const multi = camp.optionTotal > 1 && await scopeSchemaReady(db);   // 결정 573 — 옵션 값은 여러 개 공고에만 싣는다(아니면 응답 종전 그대로)
   const [{ rows: bundles }, { rows: items }, { rows: assigns }, { rows: batch }] = await Promise.all([
-    q(`SELECT id, status, source, ai_conf FROM photo_bundles WHERE sheet_id = $1 AND tab_name = $2 ORDER BY id`, [camp.sheetId, camp.tabName]),
+    q(`SELECT id, status, source, ai_conf${multi ? ', option_scope, option_keys' : ''} FROM photo_bundles WHERE sheet_id = $1 AND tab_name = $2 ORDER BY id`, [camp.sheetId, camp.tabName]),
     q(`SELECT id, bundle_id, low_conf FROM photo_items WHERE sheet_id = $1 AND tab_name = $2 AND deleted_at IS NULL ORDER BY id`, [camp.sheetId, camp.tabName]),
     q(`SELECT bundle_id, row_index, reviewed_at FROM photo_assignments WHERE sheet_id = $1 AND tab_name = $2 AND released_at IS NULL`, [camp.sheetId, camp.tabName]),
     q(`SELECT id, status, photo_count, group_count, error_code, started_at, finished_at FROM photo_batches WHERE sheet_id = $1 AND tab_name = $2 ORDER BY id DESC LIMIT 1`, [camp.sheetId, camp.tabName]),
@@ -518,18 +664,20 @@ async function overview(db, camp) {
   }
   const asg = new Map(assigns.map(a => [String(a.bundle_id), a]));
   const list = []; let no = 0;
+  const extra = multi ? await _planWaiting({ query: q }, camp, []) : null;
   for (const b of bundles) {
     const ph = byBundle.get(String(b.id)) || [];
     no++;
     if (!ph.length) continue;   // 빈 묶음은 보여 주지 않는다(번호는 유지)
     const a = asg.get(String(b.id));
     list.push({ id: Number(b.id), no, status: b.status, source: b.source, photos: ph,
-      assignment: a ? { rowIndex: Number(a.row_index), reviewed: !!a.reviewed_at } : null });
+      assignment: a ? { rowIndex: Number(a.row_index), reviewed: !!a.reviewed_at } : null,
+      ...(multi ? { scope: _scopeView(b, extra.optionKeys) } : {}) });
   }
   const confirmedFree = list.filter(b => b.status === 'confirmed' && !b.assignment).length;
   let grouping = batch[0] ? { id: Number(batch[0].id), status: batch[0].status, error: batch[0].error_code || null } : null;
   if (grouping && grouping.status === 'running' && Date.now() - new Date(batch[0].started_at).getTime() > GROUP_STALE_MS) grouping = { ...grouping, status: 'failed', error: 'stale' };
-  return {
+  const out = {
     settings: { photoUse: camp.photoUse, waitDays: camp.waitDays }, limit: MAX_PHOTOS_PER_WORK, version,
     bundles: list, unclassified, grouping,
     counts: { bundles: list.length, free: confirmedFree, assigned: list.filter(b => b.assignment && !b.assignment.reviewed).length,
@@ -538,6 +686,22 @@ async function overview(db, camp) {
       /* 결정 525 — 「확정 전 N장」 = 확정된 묶음에 못 든 사진(확정 전 묶음 + 묶음 못 정한 사진). 작업보드·공고 카드·인트라넷이 같은 값을 쓴다. */
       unconfirmedPhotos: items.length - list.filter(b => b.status === 'confirmed').reduce((n, b) => n + b.photos.length, 0) },
   };
+  if (!multi) return out;
+  const rowOf = new Map(bundles.map(b => [Number(b.id), b]));
+  const open = list.filter(b => !b.assignment).map(b => rowOf.get(b.id));
+  out.options = extra.options.map(o => ({ key: o.opt_key, label: o.opt_key, product: o.product_name || '', kind: o.unit_kind || 'option', ...(o.status === 'closed' ? { closed: true } : {}) }));
+  out.counts.scopeNeeded = open.filter(b => !scopeUsable(b, extra.optionKeys)).length;
+  out.byOption = extra.optionKeys.map(key => ({ key, waiting: extra.waiting.filter(w => w.optKey === key).length,
+    free: open.filter(b => b.status === 'confirmed' && bundleFits(b, key, false)).length }));
+  out.unknownOption = extra.waiting.filter(w => w.optKey == null).length;
+  return out;
+}
+/** 화면에 보내는 범위: null(안 고름) | { all:true } | { keys, missing } — missing = 공고에서 아예 사라진 열쇠 수. */
+function _scopeView(b, optionKeys) {
+  if (b.option_scope === 'all') return { all: true };
+  if (b.option_scope !== 'opts') return null;
+  const keys = b.option_keys || [];
+  return { keys, missing: keys.filter(k => !optionKeys.includes(k)).length };
 }
 function _fail(code, message, status = 409) { return Object.assign(new Error(message), { code, status }); }
 const LOCK_MSG = '이미 리뷰어에게 보인 묶음이라 사진을 빼거나 옮길 수 없어요.';
@@ -571,12 +735,20 @@ async function movePhotos(db, camp, { itemIds, toBundleId, version }, by) {
     // ★ 서버가 다시 읽어 거절한다(화면 표시는 편의일 뿐) — 이미 배정된 묶음은 사진이 들어오지도 나가지도 못한다
     const locked = await _assignedBundleIds(client, camp, target == null ? from : [...from, target]);
     if (locked.size) throw _fail('bundle_locked', LOCK_MSG);
+    const scoped = await scopeSchemaReady(client);
     if (toBundleId === 'none') {
       await client.query(`UPDATE photo_items SET bundle_id = NULL, low_conf = FALSE WHERE id = ANY($1::bigint[])`, [ids]);
     } else {
       if (target == null) {
+        /* ★ 결정 573 — 새 묶음은 원래 묶음의 범위를 물려받는다. 범위가 다른 묶음들에서(또는 묶음 밖 사진이 섞여) 모으면 범위 없음. */
+        let heir = null;
+        if (scoped && from.length && its.every(i => i.bundle_id != null)) {
+          const { rows: src } = await client.query('SELECT option_scope, option_keys FROM photo_bundles WHERE id = ANY($1::bigint[])', [from]);
+          if (src.length && src.every(b => _scopeSig(b) === _scopeSig(src[0])) && src[0].option_scope) heir = src[0];
+        }
         const nb = await client.query(`INSERT INTO photo_bundles (sheet_id, tab_name, status, source) VALUES ($1, $2, 'proposed', 'manual') RETURNING id`, [camp.sheetId, camp.tabName]);
         target = Number(nb.rows[0].id);
+        if (heir) await client.query('UPDATE photo_bundles SET option_scope = $2, option_keys = $3::text[] WHERE id = $1', [target, heir.option_scope, heir.option_keys]);
       }
       await client.query(`UPDATE photo_items SET bundle_id = $1, low_conf = FALSE WHERE id = ANY($2::bigint[])`, [target, ids]);
     }
@@ -591,13 +763,16 @@ async function mergeBundles(db, camp, bundleIds, { version, by } = {}) {
   return _tx(db, async (client) => {
     await _lockTab(client, camp.sheetId, camp.tabName);
     await _checkVersion(client, camp, version);
-    const { rows: bs } = await client.query(`SELECT id, status FROM photo_bundles WHERE id = ANY($1::bigint[]) AND sheet_id = $2 AND tab_name = $3 ORDER BY id FOR UPDATE`, [ids, camp.sheetId, camp.tabName]);
+    const scoped = await scopeSchemaReady(client);
+    const { rows: bs } = await client.query(`SELECT id, status${scoped ? ', option_scope, option_keys' : ''} FROM photo_bundles WHERE id = ANY($1::bigint[]) AND sheet_id = $2 AND tab_name = $3 ORDER BY id FOR UPDATE`, [ids, camp.sheetId, camp.tabName]);
     if (bs.length !== ids.length) throw _fail('bundle_gone', '묶음이 바뀌었어요. 화면을 새로고침해 주세요.');
     if ((await _assignedBundleIds(client, camp, ids)).size) throw _fail('bundle_locked', LOCK_MSG);
     const keep = Number(bs[0].id);
     await client.query(`UPDATE photo_items SET bundle_id = $1 WHERE bundle_id = ANY($2::bigint[]) AND deleted_at IS NULL`, [keep, ids]);
     const allConfirmed = bs.every(b => b.status === 'confirmed');
-    await client.query(`UPDATE photo_bundles SET status = $2, updated_at = NOW() WHERE id = $1`, [keep, allConfirmed ? 'confirmed' : 'proposed']);
+    const sameScope = !scoped || bs.every(b => _scopeSig(b) === _scopeSig(bs[0]));   // 결정 573 — 범위가 다르면 다시 골라야 한다
+    await client.query(`UPDATE photo_bundles SET status = $2, updated_at = NOW() WHERE id = $1`, [keep, allConfirmed && sameScope ? 'confirmed' : 'proposed']);
+    if (!sameScope) await client.query('UPDATE photo_bundles SET option_scope = NULL, option_keys = NULL WHERE id = $1', [keep]);
     await _dropEmptyBundles(client, camp);
     return { bundleId: keep, version: await _bumpVersion(client, camp, by) };
   });
@@ -609,22 +784,106 @@ async function confirmBundles(db, camp, { bundleIds, all, version }, by) {
   return _tx(db, async (client) => {
     await _lockTab(client, camp.sheetId, camp.tabName);
     await _checkVersion(client, camp, version);
-    const r = await client.query(
-      `UPDATE photo_bundles b SET status = 'confirmed', confirmed_by = $4, confirmed_at = NOW(), updated_at = NOW()
-        WHERE b.sheet_id = $1 AND b.tab_name = $2 AND b.status = 'proposed' AND ($3::bigint[] IS NULL OR b.id = ANY($3::bigint[]))
-          AND EXISTS (SELECT 1 FROM photo_items i WHERE i.bundle_id = b.id AND i.deleted_at IS NULL)`, [camp.sheetId, camp.tabName, want, String(by || '').slice(0, 80)]);
-    /* ★ 결정 525(3Q3) — 「업체제공 이미지 사용」(= 리뷰어 제출 잠금 「사진 준비 중」 · 기한 시작)은 **첫 묶음이 확정될 때** 켠다. 배정 전에 켜야 이번 확정이 기다리던 줄에게 바로 나간다.
-       꺼진 상태에서만(WHERE photo_use = FALSE) — 이미 켜져 있으면 켜진 시각을 건드리지 않는다. 켜는 식은 직원 설정(saveSettings)과 같다(NOW()). */
-    let turnedOn = false;
-    if (r.rowCount) {
-      const u = await client.query(`UPDATE recruit_campaigns SET photo_use = TRUE, photo_enabled_at = NOW() WHERE id = $1 AND photo_use = FALSE`, [camp.id]);
-      turnedOn = (u.rowCount || 0) > 0;
-      if (turnedOn) _campCache.delete(`${camp.sheetId}|${camp.tabName}`);
+    const proposed = `b.sheet_id = $1 AND b.tab_name = $2 AND b.status = 'proposed' AND ($3::bigint[] IS NULL OR b.id = ANY($3::bigint[]))
+          AND EXISTS (SELECT 1 FROM photo_items i WHERE i.bundle_id = b.id AND i.deleted_at IS NULL)`;
+    /* ★ 결정 573 — 옵션이 여러 개면 범위를 안 고른(또는 옵션이 다 사라진) 묶음은 확정하지 않는다. 하나라도 있으면 아무것도 확정하지 않는다. */
+    if (camp.optionTotal > 1 && await scopeSchemaReady(client)) {
+      const keys = (await _campOptions(client, camp.id)).map(o => o.opt_key);
+      const { rows: bs } = await client.query(`SELECT b.id, b.option_scope, b.option_keys FROM photo_bundles b WHERE ${proposed} FOR UPDATE`, [camp.sheetId, camp.tabName, want]);
+      const bad = bs.filter(b => !scopeUsable(b, keys)).length;
+      if (bad) throw _fail('scope_required', all === true ? `${SCOPE_MSG} (아직 안 고른 묶음 ${bad}개)` : SCOPE_MSG);
     }
+    /* ★ 결정 525(3Q3) — 「업체제공 이미지 사용」(= 리뷰어 제출 잠금 「사진 준비 중」 · 기한 시작)은 **첫 묶음이 확정될 때** 켠다. 배정 전에 켜야 이번 확정이 기다리던 줄에게 바로 나간다.
+       꺼진 상태에서만(WHERE photo_use = FALSE) — 이미 켜져 있으면 켜진 시각을 건드리지 않는다. 켜는 식은 직원 설정(saveSettings)과 같다(NOW()).
+       ★ 공고 행을 묶음보다 먼저 쓴다 — 옵션 이름 바꾸기(공고 행 잠금 → 묶음)와 같은 순서(결정 573). */
+    const u = await client.query(`UPDATE recruit_campaigns SET photo_use = TRUE, photo_enabled_at = NOW() WHERE id = $4 AND photo_use = FALSE
+          AND EXISTS (SELECT 1 FROM photo_bundles b WHERE ${proposed})`, [camp.sheetId, camp.tabName, want, camp.id]);
+    const turnedOn = (u.rowCount || 0) > 0;
+    if (turnedOn) _campCache.delete(`${camp.sheetId}|${camp.tabName}`);
+    const r = await client.query(
+      `UPDATE photo_bundles b SET status = 'confirmed', confirmed_by = $4, confirmed_at = NOW(), updated_at = NOW() WHERE ${proposed}`,
+      [camp.sheetId, camp.tabName, want, String(by || '').slice(0, 80)]);
     const dist = r.rowCount ? await distributeInTx(client, camp, {}) : { assigned: [], released: 0 };
     const nv = r.rowCount ? await _bumpVersion(client, camp, by) : await _readVersion(client, camp.sheetId, camp.tabName).catch(() => null);
     return { confirmed: r.rowCount || 0, assigned: dist.assigned.length, photoUseTurnedOn: turnedOn, version: nv };
   });
+}
+/**
+ * 묶음의 옵션 범위 고르기(결정 573) — 확정 전·확정(미배정) 묶음만. 전부 아니면 전무. 확정 묶음이 있으면 같은 트랜잭션에서 바로 나눈다.
+ * @param scope { all:true } | { keys:[opt_key, …] }
+ */
+async function setScope(db, camp, { bundleIds, scope, version } = {}, by) {
+  const ids = [...new Set((Array.isArray(bundleIds) ? bundleIds : []).map(Number).filter(Number.isInteger))];
+  if (!(camp.optionTotal > 1) || !(await scopeSchemaReady(db))) throw _fail('bad_scope', '옵션이 여러 개인 공고에서만 옵션을 고를 수 있어요.', 400);
+  if (!ids.length) throw _fail('no_bundles', '옵션을 정할 묶음을 골라 주세요.', 400);
+  const all = !!scope && scope.all === true;
+  const picked = new Set(!all && scope && Array.isArray(scope.keys) ? scope.keys.map(String) : []);
+  if (!all && !picked.size) throw _fail('bad_scope', '사진을 받을 옵션을 골라 주세요.', 400);
+  return _tx(db, async (client) => {
+    await _lockTab(client, camp.sheetId, camp.tabName);
+    await _checkVersion(client, camp, version);
+    const keys = (await _campOptions(client, camp.id)).map(o => o.opt_key);
+    if ([...picked].some(k => !keys.includes(k))) throw _fail('bad_scope', '없는 옵션이 있어요. 화면을 새로고침해 주세요.', 400);
+    const { rows: bs } = await client.query('SELECT id, status FROM photo_bundles WHERE id = ANY($1::bigint[]) AND sheet_id = $2 AND tab_name = $3 ORDER BY id FOR UPDATE', [ids, camp.sheetId, camp.tabName]);
+    if (bs.length !== ids.length) throw _fail('bundle_gone', '묶음이 바뀌었어요. 화면을 새로고침해 주세요.');
+    if ((await _assignedBundleIds(client, camp, ids)).size) throw _fail('bundle_locked', '이미 리뷰어에게 보인 묶음이라 옵션을 바꿀 수 없어요.');
+    await client.query('UPDATE photo_bundles SET option_scope = $2, option_keys = $3::text[], updated_at = NOW() WHERE id = ANY($1::bigint[])',
+      [ids, all ? 'all' : 'opts', all ? null : keys.filter(k => picked.has(k))]);
+    const dist = bs.some(b => b.status === 'confirmed') ? await distributeInTx(client, camp, {}) : { assigned: [] };
+    return { updated: ids.length, assigned: dist.assigned.length, version: await _bumpVersion(client, camp, by) };
+  });
+}
+/**
+ * 옵션 이름 바꾸기·합치기를 따라간다(결정 573) — 호출자의 트랜잭션 안에서 oldKeys(고치기 전 열쇠 전부)와 함께 부른다.
+ *  ① 이미 낸 주문마다 「지금 이름」을 대응표에 적는다(이름으로 되짚으면 틀려지는 주문만 새로 · 있는 줄은 이어서). 주문·채운 줄의 산 당시 이름은 그대로(결정 197).
+ *  ② 이 작업 묶음의 범위 열쇠를 바꾼다.
+ * ★ 265 가 없으면 아무것도 안 함. 그 밖의 읽기·쓰기 실패는 **던진다**(이름 바꾸기 전체가 되돌아간다 — 조용한 빈틈 0).
+ * @param plan [{ from, to }]
+ */
+async function carryOptionRenameInTx(client, campaignId, oldKeys, plan) {
+  const map = new Map((plan || []).filter(p => p && p.from && p.to && p.from !== p.to).map(p => [p.from, p.to]));
+  if (!map.size) return;
+  const { rows: ready } = await client.query(_SCHEMA_SQL);
+  if (!(ready[0] && ready[0].ok === true)) return;
+  const tos = new Set(map.values());
+  const newKeys = [...new Set([...oldKeys.filter(k => !map.has(k)), ...tos])];
+  const { rows: c } = await client.query('SELECT linked_sheet_id, linked_tab_name FROM recruit_campaigns WHERE id = $1', [campaignId]);
+  const sheet = (c[0] && c[0].linked_sheet_id) || '', tab = (c[0] && c[0].linked_tab_name) || '';
+  const { rows: orders } = await client.query(
+    `SELECT os.id::text AS os_id, os.sheet_id, os.tab_name, os.selected_opt_key, oo.opt_key AS rec_key,
+            (SELECT cp.option_text FROM campaign_participants cp
+              WHERE cp.sheet_id = os.sheet_id AND cp.tab_name = os.tab_name AND cp.deleted_at IS NULL AND cp.active = TRUE
+                AND (cp.order_submission_id = os.id OR EXISTS (SELECT 1 FROM reviewer_participations rp
+                      WHERE rp.order_submission_id = os.id AND rp.sheet_id = cp.sheet_id AND rp.tab_name = cp.tab_name AND rp.row_index = cp.seq))
+              ORDER BY (cp.order_submission_id = os.id) DESC NULLS LAST LIMIT 1) AS option_text
+       FROM order_submissions os
+       LEFT JOIN photo_order_options oo ON oo.campaign_id = $1 AND oo.order_submission_id = os.id::text
+      WHERE (os.sheet_id = $2 AND os.tab_name = $3) OR os.campaign_application_id IN (SELECT id FROM campaign_applications WHERE campaign_id = $1)`,
+    [campaignId, sheet, tab]);
+  for (const o of orders) {
+    const before = resolveRowKey(o, oldKeys);
+    const target = before == null ? '' : (map.get(before) || before);
+    if (o.rec_key === null || o.rec_key === undefined) {
+      const byName = matchOptionKey(o.option_text, newKeys) || matchOptionKey(o.selected_opt_key, newKeys) || '';
+      if (byName === target) continue;   // 이름으로 읽어도 같은 답 — 적지 않는다
+    } else if (o.rec_key === target) continue;
+    await client.query(
+      `INSERT INTO photo_order_options (campaign_id, order_submission_id, sheet_id, tab_name, opt_key) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (campaign_id, order_submission_id) DO UPDATE SET opt_key = EXCLUDED.opt_key, updated_at = NOW()`,
+      [campaignId, o.os_id, sheet || o.sheet_id || '', tab || o.tab_name || '', target]);
+  }
+  if (!sheet || !tab) return;
+  const { rows: bs } = await client.query(
+    `SELECT id, option_keys FROM photo_bundles WHERE sheet_id = $1 AND tab_name = $2 AND option_scope = 'opts' AND option_keys && $3::text[] ORDER BY id FOR UPDATE`,
+    [sheet, tab, [...new Set([...map.keys(), ...tos])]]);
+  let changed = 0;
+  for (const b of bs) {
+    const next = [...new Set(b.option_keys.map(k => (map.has(k) ? map.get(k) : (tos.has(k) && !oldKeys.includes(k) ? GONE_PREFIX + k : k))))];
+    if (next.join('\n') === b.option_keys.join('\n')) continue;
+    await client.query('UPDATE photo_bundles SET option_keys = $2::text[], updated_at = NOW() WHERE id = $1', [b.id, next]);
+    changed++;
+  }
+  if (changed) await _bumpVersion(client, { sheetId: sheet, tabName: tab }, '옵션 이름 바꾸기');
 }
 /** 확정 취소(결정 525 · 인트라넷 입구) — 확정됐지만 아직 아무에게도 안 간 묶음을 확정 전으로 되돌린다. 이미 배정된 묶음은 안 된다(양쪽 잠김). */
 async function unconfirmBundles(db, camp, { bundleIds, version }, by) {
@@ -674,11 +933,12 @@ async function tabStatus(db, sheetId, tabName, { now = new Date() } = {}) {
     const unconfirmed = await unconfirmedCount(db, sheetId, tabName);
     if (!camp.photoUse) return unconfirmed > 0 ? { ...none, unconfirmed } : none;
     const q = (s, p) => (db || _pool()).query(s, p);
+    const scoped = await scopeSchemaReady(db);
     const [{ rows: turn }, { rows: asg }, { rows: free }, { rows: nos }] = await Promise.all([
       q(`SELECT pw_rp.row_index, ${_DEADLINE} AS deadline_at, pw_st.row_index IS NOT NULL AS has_state, COALESCE(pw_st.eligible_at, ${_BASE_AT}) AS eligible_at
            ${_TURN_FROM} WHERE pw_rp.sheet_id = $1 AND pw_rp.tab_name = $2 AND pw_rc.id = $3 AND ${_TURN_WHERE}`, [sheetId, tabName, camp.id]),
       q(`SELECT a.row_index, a.bundle_id, a.reviewed_at FROM photo_assignments a WHERE a.sheet_id = $1 AND a.tab_name = $2 AND a.released_at IS NULL AND ${_ASG_IS_CURRENT('a')}`, [sheetId, tabName]),
-      q(`SELECT COUNT(*)::int AS n FROM photo_bundles b WHERE b.sheet_id = $1 AND b.tab_name = $2 AND b.status = 'confirmed'
+      q(`SELECT COUNT(*)::int AS n${scoped ? `, COUNT(*) FILTER (WHERE b.option_scope = 'opts')::int AS named` : ''} FROM photo_bundles b WHERE b.sheet_id = $1 AND b.tab_name = $2 AND b.status = 'confirmed'
            AND EXISTS (SELECT 1 FROM photo_items i WHERE i.bundle_id = b.id AND i.deleted_at IS NULL)
            AND NOT EXISTS (SELECT 1 FROM photo_assignments a WHERE a.bundle_id = b.id AND a.released_at IS NULL)`, [sheetId, tabName]),
       q(`SELECT id FROM photo_bundles WHERE sheet_id = $1 AND tab_name = $2 ORDER BY id`, [sheetId, tabName]),
@@ -697,7 +957,15 @@ async function tabStatus(db, sheetId, tabName, { now = new Date() } = {}) {
     /* 결정 516 — 받은 사진 사용 확인 결과(자동 반려 · 확인 필요). 읽기 실패 = 표시만 생략(tabSummary 가 빈 값을 준다). */
     const pu = await require('./photoUseCheck.service').tabSummary(db, sheetId, tabName);
     for (const [ri, k] of Object.entries(pu.rows)) if (rows[ri] && rows[ri].state === 'assigned') rows[ri].check = k;
-    return { enabled: true, rows, counts: { waiting, shortage: Math.max(0, waiting - free[0].n), unassigned, useRejected: pu.counts.rejected, useReview: pu.counts.review }, ...(unconfirmed > 0 ? { unconfirmed } : {}) };
+    /* ★ 결정 573 — 옵션이 얽히면 「부족」 = 맞는 묶음이 안 남는 줄 수(배분 계획 그대로). 아니면 종전 셈. */
+    let shortage = Math.max(0, waiting - free[0].n);
+    if (scoped && (camp.optionTotal > 1 || free[0].named > 0)) {
+      const d = { query: q };
+      const p = await _planWaiting(d, camp, await _freeBundles(d, sheetId, tabName), { now });
+      const planned = new Set(p.plan.map(x => x.rowIndex));
+      shortage = Object.entries(rows).filter(([r, v]) => v.state === 'waiting' && !planned.has(Number(r))).length;
+    }
+    return { enabled: true, rows, counts: { waiting, shortage, unassigned, useRejected: pu.counts.rejected, useReview: pu.counts.review }, ...(unconfirmed > 0 ? { unconfirmed } : {}) };
   } catch (e) {
     logger.warn(`[photoBundle] 작업표 사진 상태 읽기 실패 → 표시 없음: ${e.message}`);
     return { ...none, failed: true };   // 결정 525 — 인트라넷 요약이 「0」으로 꾸미지 않게 실패 표시(화면 쪽은 종전처럼 enabled:false 만 본다)
@@ -737,7 +1005,7 @@ function closedReason(camp) { return camp && (camp.status === 'closed' || camp.a
  *  모르는 값은 null — 0 으로 꾸미지 않는다. 읽기가 실패하면 던진다(입구가 5xx).
  */
 async function intranetSummary(db, camp) {
-  const el = eligibility(camp);
+  const el = eligibility(camp, { refuseMultiOption: true });
   const closed = closedReason(camp);
   const nul = { photos: null, bundles: null, confirmedBundles: null, draftBundles: null, unclassified: null, unconfirmedPhotos: null, shortage: null, unassigned: null, version: null, grouping: null };
   if (!el.ok) return { state: 'unsupported', reasonCode: el.code, reason: el.message, canUpload: false, canEdit: false, limit: MAX_PHOTOS_PER_WORK, ...nul };
@@ -884,6 +1152,7 @@ module.exports = {
   distributeInTx, rowState, submitBlock, assignedFileId, markPhotoReviewedInTx,
   registerUpload, uploadPhoto, photoCount, normalizeWaitDays, saveSettings,
   overview, movePhotos, mergeBundles, confirmBundles, unconfirmBundles, deletePhotos, itemFileId,
+  setScope, carryOptionRenameInTx, planHandout, matchOptionKey, resolveRowKey, scopeSchemaReady,
   unconfirmedCount, unconfirmedByTabs, intranetSummary, intranetBundles, closedReason, INTRANET_MAX_PHOTO_BYTES, VERSION_MSG,
   tabStatus, startGrouping, runGrouping, sendPhoto,
   ASG_IS_CURRENT: _ASG_IS_CURRENT,   // 결정 516 — 받은 사진 사용 확인이 같은 「지금 배정」 판정을 쓴다(사본 0)

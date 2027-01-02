@@ -52,6 +52,7 @@ const DELETE_TABLES = [
   'photo_items',                  // 247 — 작업에 올라온 사진 줄(파일 번호는 photo_review_files 에 남아 계속 거절된다)
   'photo_bundles',                // 247 — 사진 묶음
   'photo_batches',                // 247 — AI 묶기 기록
+  'photo_order_options',          // 265 · 결정 573 — 옵션 이름 바꾸기 뒤 「그 주문이 산 옵션」 대응표(작업을 지우면 함께)
   'photo_tab_versions',           // 255 · 결정 525 — 묶음 버전 번호(탭 단위 · 작업을 지우면 함께)
   'photo_use_checks',              // 250 · 결정 516 — 받은 사진 사용 확인 기록(배정 하나에 한 줄 · 작업을 지우면 함께)
   'photo_row_states',             // 247 — 줄이 리뷰 차례가 되어 기다리기 시작한 기록

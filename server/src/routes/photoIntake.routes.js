@@ -6,6 +6,7 @@
  * ★ 호출한 사람 = X-Intake-User-Id · X-Intake-User-Name(URL 인코딩) 헤더 — 쓰기 입구는 둘 다 필요(없으면 400 actor_required). 기록용일 뿐 신뢰 근거가 아니다(신뢰 = 열쇠).
  * ★ 오더 → 공고 = `linkedRecruitQuota.liveCampaignForWorkOrders`(결정 246 · 오더당 살아 있는 공고 하나)를 그대로 쓴다. 공고가 없으면 요약은 200 + state=no_campaign(인트라넷이 나중에 다시 시도),
  *   쓰기는 409 no_campaign. 대상 판정(상품 여러 개·일반 작업 아님·동시진행)은 직원 입구와 같은 `eligibility` — 사본 0.
+ *   ★ 결정 573 — 옵션 여러 개는 직원 입구에서만 된다(묶음마다 옵션을 고르는 화면이 거기 있다). 이 입구는 `refuseMultiOption` 으로 종전처럼 `multi_option`.
  * ★ 올리기·묶기·고치기 규칙은 직원 입구와 같은 서비스 함수(photoBundle.service)를 부른다. 고치기·확정은 **version 필수**(없으면 400 version_required · 다르면 409 version_conflict).
  * ★ 이 입구는 오더 원본(source_revision)·작업표 줄·공고 설정을 쓰지 않는다(`PUT /api/order/intake/source/:id` 와 무관 — 결정 511).
  * ★ 사진은 비공개 — 썸네일은 키가 있는 서버 요청에만(캐시 금지 · 파일 번호·주소 비노출).
@@ -57,7 +58,7 @@ async function _resolve(req, res) {
 async function _writeScope(req, res, { allowClosed }) {
   const r = await _resolve(req, res); if (!r) return null;
   if (!r.camp) { res.status(409).json({ ok: false, code: 'no_campaign', error: '아직 모집공고가 만들어지지 않았어요. 공고가 생기면 다시 시도해 주세요.', retryable: true }); return null; }
-  const el = svc.eligibility(r.camp);
+  const el = svc.eligibility(r.camp, { refuseMultiOption: true });   // 결정 573 — 이 입구에는 옵션을 고르는 화면이 없다
   if (!el.ok) { res.status(422).json({ ok: false, code: el.code, error: el.message }); return null; }
   if (!(await svc.distributionEnabled(null))) { res.status(409).json({ ok: false, code: 'photo_off', error: '지금은 사진 나눠 주기를 쓰지 않고 있어요.' }); return null; }
   const cl = svc.closedReason(r.camp);
@@ -86,7 +87,7 @@ router.get('/bundles', _h(async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const r = await _resolve(req, res); if (!r) return;
   if (!r.camp) return res.status(409).json({ ok: false, code: 'no_campaign', error: '아직 모집공고가 만들어지지 않았어요.', retryable: true });
-  const el = svc.eligibility(r.camp);
+  const el = svc.eligibility(r.camp, { refuseMultiOption: true });
   if (!el.ok) return res.status(422).json({ ok: false, code: el.code, error: el.message });
   res.json({ ok: true, ...(await svc.intranetBundles(null, r.camp)) });
 }));
