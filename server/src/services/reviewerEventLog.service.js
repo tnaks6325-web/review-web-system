@@ -168,6 +168,13 @@ function describeEvent(row = {}) {
         problem: `직원이 리뷰캡처 한 장을 새 사진으로 교체함${at(c.by) ? `(${at(c.by)})` : ''}.`,
         action: c.oldTrashed ? '이전 사진은 드라이브 휴지통으로 이동(30일 안에 복구 가능) · 새 사진은 리뷰 검수를 다시 받습니다.' : '이전 사진은 드라이브에 그대로 남겨 둠 · 새 사진은 리뷰 검수를 다시 받습니다.',
       };
+    case 'review_capture_deleted':
+      return {
+        problem: `직원이 제출된 리뷰를 삭제함${at(c.by) ? `(${at(c.by)})` : ''} — 이 줄은 다시 「리뷰 미제출」입니다.`,
+        action: c.payout === 'paid'
+          ? '이미 입금한 줄입니다 — 입금 기록은 그대로이며, 리뷰를 다시 내도 입금 대상에 오르지 않습니다.'
+          : '리뷰어가 새로 제출하면 다시 입금 대상이 됩니다.',
+      };
     case 'capture_mismatch': {
       let slot = at(c.slotKey) || '캡처';
       try { slot = require('../utils/captureSlots').slotLabel(null, '', c.slotKey) || slot; } catch (_) { /* 라벨 실패는 key 그대로 */ }

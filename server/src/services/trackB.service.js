@@ -29,6 +29,7 @@ const settlementDue = require('./settlementDue.service');   // 입금기한 재�
 const { loadPopularCreditMatches } = require('./popularCredit.service');   // 인기 참여권·운영 목적 라벨 단일 출처
 const { cashReceiptSubmissionStates, cashReceiptSubmissionRowKey } = require('./paymentReceiptGate.service');
 const { redactReceiptFileIds } = require('../utils/receiptPool');   // 영수증리뷰 오더 글에서 영수증 파일 번호를 지운다 — 작업보드 응답(업체 화면에도 나감 · 결정 420)
+const { RECEIPT_EVIDENCE_COLUMNS, receiptEvidenceOf, isReceiptFile } = require('../utils/receiptFileRole');   // 영수증 판정 단일 출처 — 작업보드 사진·리뷰 삭제 공용(결정 574)
 
 // ── 공유 링크 토큰 생성 — 단일 출처(업체 접속 링크 · 브랜드 열람 링크 공용, 사본 금지) ──
 //   ★ 12바이트 base64url = **16자**. 이 토큰은 URL 프래그먼트(#a=)로 카톡에 붙어 다니므로 길이가 곧
@@ -3681,16 +3682,8 @@ async function reviewImagesForTab({ sheetId, tabName, includeReceipt = false, st
     if (rowIndex == null || !fileId) return;
     const rawSlot = String(slot || 'review');
     const inspectedKind = String(roleEvidence.inspectionKind || '');
-    // 리뷰 슬롯의 AI 오판을 담당자가 정상으로 확정했다면 format.kind='receipt' 흔적만으로
-    // 영수증 취급하지 않는다. 영수증 전용 receiptValidation 증거와 실제 영수증 슬롯은 그대로 우선한다.
-    const approvedReview = rawSlot === 'review'
-      && roleEvidence.inspectionStatus === 'resolved' && roleEvidence.resolution === 'ok'
-      && roleEvidence.receiptValidation !== true;
-    // 현재 탭 설정은 나중에 바뀐 수 있다. 제출 파일에 남은 검수 증거를 같이 보지
-    // 않으면 과거 slot2 영수증이 일반 이미지로 외부 응답에 노출될 수 있다.
-    const isReceipt = roleEvidence.receiptValidation === true
-      || (!approvedReview && (roleEvidence.receiptEvidence === true || inspectedKind === 'receipt'))
-      || rawSlot === receiptSlotKey || rawSlot === 'receipt' || rawSlot === 'cash_receipt';
+    // 영수증 판정 = utils/receiptFileRole 한 곳(리뷰 삭제와 같은 판정 · 결정 574).
+    const isReceipt = isReceiptFile(rawSlot, roleEvidence, receiptSlotKey);
     if (!includeReceipt) {
       if (isReceipt) {
         externallyExcludedFileIds.add(String(fileId));
@@ -3720,11 +3713,7 @@ async function reviewImagesForTab({ sheetId, tabName, includeReceipt = false, st
   try {
     const result = await db.query(
       `SELECT rs.row_index, rs.file_id, rs.slot_key, COALESCE(rs.uploaded_at, rs.created_at) AS at,
-               (COALESCE(ri.checks, '{}'::jsonb) ? 'receiptValidation'
-                 OR ri.checks->'format'->>'kind' = 'receipt') AS receipt_evidence,
-               (COALESCE(ri.checks, '{}'::jsonb) ? 'receiptValidation') AS receipt_validation,
-               COALESCE(ri.checks->'format'->>'kind', '') AS inspection_kind,
-               COALESCE(ri.status, '') AS inspection_status, COALESCE(ri.resolution, '') AS resolution
+               ${RECEIPT_EVIDENCE_COLUMNS}
          FROM review_submissions rs
          LEFT JOIN review_inspections ri ON ri.file_id = rs.file_id
         WHERE rs.sheet_id=$1 AND rs.tab_name=$2 AND rs.row_index IS NOT NULL AND rs.file_id IS NOT NULL
@@ -3737,13 +3726,11 @@ async function reviewImagesForTab({ sheetId, tabName, includeReceipt = false, st
     // 내부 작업보드는 아래의 과거 대표이미지를 계속 볼 수 있다. 업체용은 영수증 역할
     // 근거를 못 읽은 상태에서 review_index를 review라고 추측해 내보내지 않는다.
   }
-  for (const r of subs) push(r.row_index, r.file_id, r.slot_key, r.at, {
+  // 결정 574 — 직원이 삭제한 리뷰(원장 slot='trashed')는 싣지 않는다. 옛 대표 이미지로도 되살리지 않는다.
+  const trashedFileIds = new Set(subs.filter(r => r.slot_key === 'trashed').map(r => String(r.file_id)));
+  for (const r of subs) if (r.slot_key !== 'trashed') push(r.row_index, r.file_id, r.slot_key, r.at, {
     submission: true,
-    receiptEvidence: r.receipt_evidence === true,
-    receiptValidation: r.receipt_validation === true,
-    inspectionKind: r.inspection_kind,
-    inspectionStatus: r.inspection_status,
-    resolution: r.resolution,
+    ...receiptEvidenceOf(r),
   });
   let idx = [];
   if (includeReceipt || submissionEvidenceResolved) {
@@ -3757,6 +3744,7 @@ async function reviewImagesForTab({ sheetId, tabName, includeReceipt = false, st
   for (const r of idx) {
     // 제출 원장에서 영수증/역할 미확정으로 제외한 파일을 과거 대표이미지가 다시 넣지 못한다.
     if (!includeReceipt && externallyExcludedFileIds.has(String(r.review_file_id))) continue;
+    if (trashedFileIds.has(String(r.review_file_id))) continue;
     push(r.row_index, r.review_file_id, 'review', r.review_file_at);
   }
   /* ── 구매 캡처(062 `order_submissions.capture_file_id`) ─────────────────────────
@@ -5466,6 +5454,26 @@ async function closeWorkdeskReview(args) {
   });
   _tabStatsCache = { at: 0, map: null };
   return out;
+}
+
+/* ── 결정 574 — 잘못 낸 리뷰 삭제. 판정·쓰기는 reviewCaptureDelete.service 한 곳, 여기는 잠금 틀과 캐시만. ── */
+async function previewWorkdeskReviewDelete(input = {}) {
+  const { workKindForTab } = require('./workKindContext.service');
+  return require('./reviewCaptureDelete.service').preview(input, {
+    db: getPool(), bundleParent: _workdeskBundleParent, deriveAnchor: _deriveAnchor, workKind: workKindForTab,
+  });
+}
+async function deleteWorkdeskReview(input = {}) {
+  const service = require('./reviewCaptureDelete.service');
+  if (!service.validDeleteInput(input)) return { ok: false, error: 'bad_request' };
+  const deps = {
+    db: getPool(), bundleParent: _workdeskBundleParent, deriveAnchor: _deriveAnchor,
+    workKind: require('./workKindContext.service').workKindForTabInTx,   // 잠금 트랜잭션 안 = 풀 연결을 더 빌리지 않는다(결정 571)
+  };
+  const out = await _runWorkdeskMutation(input, client => service.removeInTx(client, input, deps));
+  if (!out.ok) return out;
+  _tabStatsCache = { at: 0, map: null };
+  return service.afterCommit(input, out, deps);
 }
 
 async function manualWorkdeskReviewSubmit(input = {}) {
@@ -8046,6 +8054,8 @@ module.exports = {
   revertWorkdeskEdit,
   manualWorkdeskReviewSubmit,
   closeWorkdeskReview,
+  previewWorkdeskReviewDelete,
+  deleteWorkdeskReview,
   previewWorkdeskOrderDelete,
   deleteWorkdeskOrderRow,
   assignUnslottedOrderToOpenSlot,

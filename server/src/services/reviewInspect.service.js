@@ -1607,7 +1607,8 @@ async function _upsertInspectionCore(p) {
 async function saveFileHash({ fileId, fileHash } = {}) {
   if (!fileId || !fileHash) return;
   try {
-    await _db().query('UPDATE review_submissions SET file_hash = $1 WHERE file_id = $2', [fileHash, fileId]);
+    // 'trashed' 는 건드리지 않는다 — 삭제 때 비운 지문이 늦은 검수로 되살아나면 같은 캡처를 다시 낼 때 「중복」이 된다(결정 574).
+    await _db().query(`UPDATE review_submissions SET file_hash = $1 WHERE file_id = $2 AND COALESCE(slot_key, '') <> 'trashed'`, [fileHash, fileId]);
   } catch (e) {
     logger.warn(`[reviewInspect] 지문 기록 실패(무시): ${e.message}`);
   }

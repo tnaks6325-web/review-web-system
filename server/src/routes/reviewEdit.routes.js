@@ -223,6 +223,7 @@ router.get('/my-files', reviewerSessionMiddleware, async (req, res) => {
          FROM review_submissions
         WHERE sheet_id = $1 AND tab_name = $2 AND row_index = $3
           AND file_id IS NOT NULL AND file_id <> ''
+          AND COALESCE(slot_key, '') <> 'trashed'
         ORDER BY slot_key, uploaded_at ASC NULLS LAST`,
       [sheetId, tabName, rowIndex]
     );
@@ -611,10 +612,12 @@ router.post('/request', imageApiLimiter, async (req, res) => {
     }
 
     // 교체 대상(구 파일)이 실제로 그 행에 속하는지 검증 + 슬롯/이름/URL 확보
+    //   지운 사진(trashed)은 대상이 아니다 — 받아 주면 승인 때 새 사진이 휴지통 자리에 들어가 말없이 사라진다(결정 574).
     const { rows: oldRows } = await pool.query(
       `SELECT file_id, file_name, file_url, slot_key, reviewer_name
          FROM review_submissions
         WHERE file_id = $1 AND sheet_id = $2 AND tab_name = $3 AND row_index = $4
+          AND COALESCE(slot_key, '') <> 'trashed'
         LIMIT 1`,
       [oldFileId, sheetId, tabName, rowIndex]
     );
@@ -917,7 +920,7 @@ _handlers.reviewEditApprove = async (req, res) => {
       await client.query(
         `UPDATE review_submissions
             SET file_id = $1, file_url = $2, file_name = $3, file_hash = NULL
-          WHERE file_id = $4 AND sheet_id = $5 AND tab_name = $6 AND row_index = $7`,
+          WHERE file_id = $4 AND sheet_id = $5 AND tab_name = $6 AND row_index = $7 AND COALESCE(slot_key, '') <> 'trashed'`,
         [r.new_file_id, finalUrl, finalName, r.old_file_id, r.sheet_id, r.tab_name, r.row_index]
       );
       // 새 파일 ID에는 기존 검수 판정을 승계하지 않는다. pending 원장을 먼저 만들어 두면

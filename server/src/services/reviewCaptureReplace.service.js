@@ -154,8 +154,9 @@ async function replaceReviewCapture({ sheetId, tabName, rowId, oldFileId, imageB
   try {
     await client.query('BEGIN');
     await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`review_file:${sheetId}|${tabName}|${p.seq}`]);
+    // 'trashed' = 올리는 동안 삭제된 사진의 이력 줄 — 거기에 새 사진을 넣으면 어디에도 안 보인다(결정 574).
     const { rows: still } = await client.query(
-      `SELECT 1 FROM review_submissions WHERE file_id=$1 AND sheet_id=$2 AND tab_name=$3 AND row_index=$4
+      `SELECT 1 FROM review_submissions WHERE file_id=$1 AND sheet_id=$2 AND tab_name=$3 AND row_index=$4 AND COALESCE(slot_key, '') <> 'trashed'
        UNION ALL
        SELECT 1 FROM review_index WHERE review_file_id=$1 AND sheet_id=$2 AND tab_name=$3 AND row_index=$4
        LIMIT 1`, [oldFileId, sheetId, tabName, p.seq]);
@@ -166,7 +167,7 @@ async function replaceReviewCapture({ sheetId, tabName, rowId, oldFileId, imageB
       await client.query(
         `UPDATE review_submissions
             SET file_id = $1, file_url = $2, file_name = $3, file_hash = NULL
-          WHERE file_id = $4 AND sheet_id = $5 AND tab_name = $6 AND row_index = $7`,
+          WHERE file_id = $4 AND sheet_id = $5 AND tab_name = $6 AND row_index = $7 AND COALESCE(slot_key, '') <> 'trashed'`,
         [uploaded.id, finalUrl, finalName, oldFileId, sheetId, tabName, p.seq]);
       await client.query(
         `INSERT INTO review_inspections
@@ -219,4 +220,4 @@ async function replaceReviewCapture({ sheetId, tabName, rowId, oldFileId, imageB
   return { ok: true, fileId: uploaded.id, oldFileId, oldTrashed, oldKept };
 }
 
-module.exports = { previewReviewReplace, replaceReviewCapture, MAX_IMAGE_BYTES, __setPoolForTest };
+module.exports = { previewReviewReplace, replaceReviewCapture, MAX_IMAGE_BYTES, __setPoolForTest, _pendingRequest };

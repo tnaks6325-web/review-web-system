@@ -132,7 +132,7 @@ const base = { sheetId: 'S1', tabName: 'T1', rowId: 'r1', imageBase64: IMG, mime
   const WD = read('frontend/workdesk.html');
   const norm = s => s.replace(/\s+/g, ' ');
   await t('★★ 포인터 교체 3문장이 승인(/approve)과 같다(review_submissions·review_index)', () => {
-    const sub = /UPDATE review_submissions\s+SET file_id = \$1, file_url = \$2, file_name = \$3, file_hash = NULL\s+WHERE file_id = \$4 AND sheet_id = \$5 AND tab_name = \$6 AND row_index = \$7/;
+    const sub = /UPDATE review_submissions\s+SET file_id = \$1, file_url = \$2, file_name = \$3, file_hash = NULL\s+WHERE file_id = \$4 AND sheet_id = \$5 AND tab_name = \$6 AND row_index = \$7 AND COALESCE\(slot_key, ''\) <> 'trashed'/;
     const idx = /UPDATE review_index\s+SET review_file_id = \$1, review_file_url = \$2, review_file_name = \$3\s+WHERE sheet_id = \$4 AND tab_name = \$5 AND row_index = \$6 AND review_file_id = \$7/;
     assert.ok(sub.test(SVC) && sub.test(RE), 'review_submissions 문장 불일치');
     assert.ok(idx.test(SVC) && idx.test(RE), 'review_index 문장 불일치');
