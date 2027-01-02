@@ -407,6 +407,7 @@ const t = async (name, fn) => {
     const strip = ({ pairAvailable, serverNow, ...rest }) => rest;
     assert.deepStrictEqual(strip(on), strip(off));
     assert.ok(!/amount|15000/i.test(JSON.stringify(on).replace(P.id, '')), JSON.stringify(on));
+    require('../src/services/publicReadFacade.service').__reset();   // 결정 571: 공고 수준 읽기는 1초까지 다시 쓴다 — 시험은 1초를 기다리지 않는다
     state.fail = /FROM campaign_qty_tiers WHERE campaign_id = \$1 LIMIT 1/;
     try { assert.ok(!('pairAvailable' in (await detail(P)).body.data), '판정 실패 = 키 없음'); }
     finally { state.fail = null; }
