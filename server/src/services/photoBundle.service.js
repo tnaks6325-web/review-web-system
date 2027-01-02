@@ -152,6 +152,10 @@ async function _tx(db, fn) {
 async function _lockTab(client, sheetId, tabName) {
   await client.query(`SELECT pg_advisory_xact_lock(hashtext('photo_dist'), hashtext($1))`, [`${sheetId}:${tabName}`]);
 }
+/** 공고 행 잠금 — 옵션 이름 바꾸기(공고 행 FOR UPDATE)와 줄을 세운다. 묶음 잠금·번호 확인보다 **먼저** 부른다(잠금 순서 = 파일 머리말). */
+async function _lockCampaign(client, campaignId) {
+  await client.query('SELECT id FROM recruit_campaigns WHERE id = $1 FOR NO KEY UPDATE', [campaignId]);
+}
 
 /* ── 묶음 버전 번호 (결정 525) — 탭 잠금 안에서만 읽고 올린다 ───────────────── */
 async function _readVersion(client, sheetId, tabName) {
@@ -729,6 +733,7 @@ async function movePhotos(db, camp, { itemIds, toBundleId, version }, by) {
   if (!ids.length) throw _fail('no_items', '옮길 사진을 골라 주세요.', 400);
   return _tx(db, async (client) => {
     await _lockTab(client, camp.sheetId, camp.tabName);
+    await _lockCampaign(client, camp.id);   // 결정 573 — 새 묶음이 범위를 물려받는 동안 옵션 이름이 바뀌면 새 묶음만 옛 이름으로 남는다
     await _checkVersion(client, camp, version);
     const { rows: its } = await client.query(`SELECT id, bundle_id FROM photo_items WHERE id = ANY($1::bigint[]) AND sheet_id = $2 AND tab_name = $3 AND deleted_at IS NULL FOR UPDATE`, [ids, camp.sheetId, camp.tabName]);
     if (its.length !== ids.length) throw _fail('item_gone', '사진이 바뀌었어요. 화면을 새로고침해 주세요.');
@@ -795,7 +800,7 @@ async function confirmBundles(db, camp, { bundleIds, all, version }, by) {
   return _tx(db, async (client) => {
     await _lockTab(client, camp.sheetId, camp.tabName);
     /* ★ 결정 573 — 첫 묶음 잠금보다 **먼저** 공고 행(잠금 순서 = 파일 머리말). 번호 확인보다 앞이어야 그 사이 옵션 이름 바꾸기가 올린 번호를 본다. */
-    await client.query('SELECT id FROM recruit_campaigns WHERE id = $1 FOR NO KEY UPDATE', [camp.id]);
+    await _lockCampaign(client, camp.id);
     await _checkVersion(client, camp, version);
     const proposed = `b.sheet_id = $1 AND b.tab_name = $2 AND b.status = 'proposed' AND ($3::bigint[] IS NULL OR b.id = ANY($3::bigint[]))
           AND EXISTS (SELECT 1 FROM photo_items i WHERE i.bundle_id = b.id AND i.deleted_at IS NULL)`;
@@ -831,8 +836,11 @@ async function setScope(db, camp, { bundleIds, scope, version } = {}, by) {
   const all = !!scope && scope.all === true;
   const picked = new Set(!all && scope && Array.isArray(scope.keys) ? scope.keys.map(String) : []);
   if (!all && !picked.size) throw _fail('bad_scope', '사진을 받을 옵션을 골라 주세요.', 400);
+  /* ★ 번호 필수 — 두 이름을 맞바꾸면 옛 이름이 「있는 이름」인 채 다른 옵션을 뜻한다. 이름 검사로는 못 거른다. */
+  if (version === undefined || version === null || version === '') throw _fail('version_required', '화면을 새로고침한 뒤 다시 골라 주세요.', 400);
   return _tx(db, async (client) => {
     await _lockTab(client, camp.sheetId, camp.tabName);
+    await _lockCampaign(client, camp.id);   // 열쇠는 이 뒤에 읽는다
     await _checkVersion(client, camp, version);
     const keys = (await _campOptions(client, camp.id)).map(o => o.opt_key);
     if ([...picked].some(k => !keys.includes(k))) throw _fail('bad_scope', '없는 옵션이 있어요. 화면을 새로고침해 주세요.', 400);
