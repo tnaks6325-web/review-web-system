@@ -3,11 +3,14 @@
 const {createHash,randomUUID}=require('node:crypto');
 const lifecycle=require('./dualChannelLifecycle.service');
 const {lockedReader,listReader}=require('./purchaseCaptureListReader');
+const {logger}=require('../utils/logger');
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const fail=(code,error,status=409)=>Object.assign(new Error(error),{code,status,error});
 const publicRequest=r=>r?{id:r.id,status:r.status,createdAt:r.created_at??r.createdAt,updatedAt:r.updated_at??r.updatedAt,note:r.note||''}:null;
 const unavailable=()=>fail('CAPTURE_UNAVAILABLE','사진 기록을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',503);
+// 목록에서 그 주문 하나만 빼는 오류(결정 569). 마지막 것은 assertOrderLinks 의 끊긴 연결. 그 밖의 오류는 목록 전체가 실패한다.
+const LIST_SKIP=new Set(['CAPTURE_AFFINITY_CHANGED','CAPTURE_OWNERSHIP_UNKNOWN','dual_scope_changed_retry']);
 function createService({db,drive,requestInTx}={}){
  db=db||require('../db/pool');
  function checkCaller({session,actor,forStaff=false}){
@@ -46,9 +49,19 @@ function createService({db,drive,requestInTx}={}){
    if(!card||card.owner_reviewer_id!==order.owner_reviewer_id)throw fail('CAPTURE_AFFINITY_CHANGED','주문 명의 연결을 확인할 수 없어요. 담당자에게 문의해 주세요.');
    if(!forStaff&&session.loginKind==='sub'&&card.phone8!==session.loginPhone8)throw fail('CAPTURE_FORBIDDEN','현재 로그인한 명의의 주문만 확인할 수 있어요.',403);
   }
-  const expectedApps=[...new Set([order.campaign_application_id,order.purchase_bundle_application_id].filter(x=>x!=null))];
+  // 번호는 값으로 센다 — bigint 칸은 글자("7"), integer 칸은 숫자(7)로 온다(결정 569).
+  const expectedApps=[...new Set([order.campaign_application_id,order.purchase_bundle_application_id].filter(x=>x!=null).map(String))];
   const apps=await read.applications(expectedApps);
-  if(apps.length!==expectedApps.length||apps.some(a=>a.owner_reviewer_id!==order.owner_reviewer_id||a.order_submission_id&&a.order_submission_id!==order.id||a.participant_identity_id&&a.participant_identity_id!==order.participant_identity_id||a.participant_card_id&&a.participant_card_id!==order.participant_card_id))throw fail('CAPTURE_AFFINITY_CHANGED','주문 연결이 바뀌었어요. 담당자에게 문의해 주세요.');
+  const moved=()=>fail('CAPTURE_AFFINITY_CHANGED','주문 연결이 바뀌었어요. 담당자에게 문의해 주세요.');
+  // 참여의 소유자가 비어 있는 것은 "남"이 아니라 "모름"이다(결정 221) — 그 참여가 이 주문을 되가리킬 때만 받는다. 권한은 위에서 주문의 소유자로 이미 확인했다.
+  const ownerMoved=a=>a.owner_reviewer_id!==order.owner_reviewer_id&&!(a.owner_reviewer_id==null&&a.order_submission_id===order.id);
+  if(apps.length!==expectedApps.length||apps.some(a=>ownerMoved(a)||a.order_submission_id&&a.order_submission_id!==order.id||a.participant_identity_id&&a.participant_identity_id!==order.participant_identity_id))throw moved();
+  // 참여 때 카드와 주문 카드는 다를 수 있다(결정 221 ①-3 — 게이트가 고른 주문 카드가 우선). 둘 다 주문 소유자의 카드일 때만.
+  for(const a of apps){
+   if(!a.participant_card_id||a.participant_card_id===order.participant_card_id)continue;
+   const card=order.participant_card_id?await read.cardBinding(a.participant_card_id):null;
+   if(!card||card.owner_reviewer_id!==order.owner_reviewer_id)throw moved();
+  }
   const campaignId=apps[0]?.campaign_id;
   const campaign=campaignId?await read.campaign(campaignId):null;
   if(apps.length&&(!campaign||apps.some(a=>a.campaign_id!==campaign.id)
@@ -133,18 +146,27 @@ function createService({db,drive,requestInTx}={}){
      OR EXISTS(SELECT 1 FROM purchase_capture_check_requests r WHERE r.order_submission_id=os.id
        AND (r.status IN ('pending','needs_photo') OR r.updated_at>now()-interval '14 days')))
     ORDER BY submitted_at DESC,id DESC LIMIT $2`,[session.ownerReviewerId,scanLimit+1])).rows;
-   const items=[],ids=rows.slice(0,scanLimit).map(row=>row.id);
+   const items=[],skipped=[],ids=rows.slice(0,scanLimit).map(row=>row.id);
    const read=ids.length?await snapshot(client=>listReader(client,ids,caller)):null;
    for(const orderSubmissionId of ids){
     let item;
     try{
      read.assertOrderLinks(orderSubmissionId);
      item=await viewInTx(null,await inspectInTx(null,{session,orderSubmissionId},read),read);
-    }catch(e){if(session.loginKind==='sub'&&e.code==='CAPTURE_FORBIDDEN')continue;throw e;}
+    }catch(e){
+     if(session.loginKind==='sub'&&e.code==='CAPTURE_FORBIDDEN')continue;
+     if(!LIST_SKIP.has(e.code))throw e;
+     skipped.push({orderSubmissionId,error:e});continue;
+    }
     if(item.channels.some(c=>c.capabilities.canAdd))items.push(item);
     if(items.length>pageSize)break;
    }
-   return {items:items.slice(0,pageSize),hasMore:items.length>pageSize||rows.length>scanLimit};
+   if(skipped.length){
+    // 주문 번호와 이유 코드만 남긴다(이름·전화·주소 금지).
+    logger.warn('[purchase-capture] 목록에서 뺀 주문',{orders:skipped.map(s=>({orderSubmissionId:s.orderSubmissionId,code:s.error.code}))});
+    if(!items.length)throw skipped[0].error; // 빈 목록은 "주문 없음"으로 읽힌다
+   }
+   return {items:items.slice(0,pageSize),hasMore:items.length>pageSize||rows.length>scanLimit||skipped.length>0};
   }catch(e){if(e.code&&[401,403,404,409,413,503].includes(e.status))throw fail(e.code,e.error||e.message,e.status);throw unavailable();}
  }
  async function addSupplement(input){
