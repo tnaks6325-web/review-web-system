@@ -161,7 +161,8 @@ const routeFiles = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap
 (async () => {
   console.log('\n▶ 신청의 답이 화면까지 닿는다\n');
 
-  await t('★ 대기열 한도 + 2초 < 화면이 끊는 시간', () => {
+  // 3초 = 차례가 온 뒤의 몫(느린 서버: 문장당 40ms 에서 트랜잭션 약 2.6초)
+  await t('★ 대기열 한도 + 3초 < 화면이 끊는 시간', () => {
     const read = (file, re) => {
       const m = re.exec(fs.readFileSync(path.join(SERVER, file), 'utf8'));
       assert.ok(m, `${file} 에서 숫자를 못 읽음`);
@@ -169,7 +170,7 @@ const routeFiles = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap
     };
     const queueMs = read('src/services/applyQueue.service.js', /^\s*waitMs:\s*(\d+)/m);
     const screenMs = read('../frontend/campaign.html', /const _CAMP_FETCH_TIMEOUT_MS = (\d+);/);
-    assert.ok(queueMs + 2000 < screenMs, `대기열 ${queueMs}ms + 2000 >= 화면 ${screenMs}ms`);
+    assert.ok(queueMs + 3000 < screenMs, `대기열 ${queueMs}ms + 3000 >= 화면 ${screenMs}ms`);
   });
 
   console.log('② 정적 검사');

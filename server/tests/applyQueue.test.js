@@ -1,8 +1,9 @@
 /**
  * applyQueue.test.js — 참여 신청 대기열(결정 571): 기다리는 신청은 DB 연결을 쥐지 않는다.
- * ① 대기열 자체(순서·공고별 2건·시간 초과·떠난 손님·남는 것 없음) ② 진짜 라우터(PGlite · 가짜 이름·가짜 계좌).
+ * ① 대기열 자체(순서·공고별 1건·시간 초과·떠난 손님·남는 것 없음) ② 진짜 라우터(PGlite · 가짜 이름·가짜 계좌).
  */
 const assert = require('assert');
+const http = require('http');
 const { EventEmitter } = require('events');
 
 if (!process.env.PGLITE_MODULE) { try { require.resolve('@electric-sql/pglite'); } catch (_) { console.log('SKIP applyQueue: PGLITE_MODULE 없음'); process.exit(0); } }
@@ -22,7 +23,7 @@ const fails = [];
 const t = async (name, fn) => {
   try { await fn(); pass += 1; console.log('  ✓', name); }
   catch (e) { fails.push(name); console.log('  ✗', name, '\n     ', String(e.stack || e.message).split('\n').slice(0, 10).join('\n      ')); }
-  finally { queue.settings.waitMs = 12000; }
+  finally { queue.settings.waitMs = 11000; }
 };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const timers = () => process.getActiveResourcesInfo().filter(k => k === 'Timeout').length;
@@ -33,44 +34,43 @@ const state = (p) => Promise.race([p.then(() => 'done', () => 'done'), sleep(20)
 (async () => {
   console.log('\n▶ 참여 신청 대기열(결정 571)\n');
   console.log('① 대기열');
-  await t('설정: 공고당 2건 · 최대 12초', () => assert.deepStrictEqual(queue.settings, { perCampaign: 2, waitMs: 12000 }));
-  await t('★ 공고별 2건까지 · 먼저 온 순서대로 · 다른 공고는 기다리지 않는다', async () => {
+  await t('설정: 공고당 1건 · 최대 11초', () => assert.deepStrictEqual(queue.settings, { perCampaign: 1, waitMs: 11000 }));
+  await t('★ 공고별 한 건씩 · 먼저 온 순서대로 · 다른 공고는 기다리지 않는다', async () => {
     const before = timers();
     const first = await queue.enter('A');
-    const second = await queue.enter('A');
     const order = [];
-    const waiting = [3, 4, 5].map(n => queue.enter('A').then((turn) => { order.push(n); return turn; }));
-    assert.strictEqual(await state(waiting[0]), 'waiting');
-    assert.deepStrictEqual(queue.snapshot(), { A: { active: 2, waiting: 3 } });
+    const waiting = [2, 3, 4].map(n => queue.enter('A').then((turn) => { order.push(n); return turn; }));
+    assert.strictEqual(await state(waiting[0]), 'waiting', '두 번째는 첫 번째가 끝날 때까지 들어가지 않는다');
+    assert.deepStrictEqual(queue.snapshot(), { A: { active: 1, waiting: 3 } });
     const other = await queue.enter('B');
     assert.ok(other.ok, '다른 공고');
     other.release();
     first.release();
     first.release();   // 두 번 불러도 한 자리만
-    const third = await waiting[0];
+    const second = await waiting[0];
     assert.strictEqual(await state(waiting[1]), 'waiting');
     second.release();
-    const fourth = await waiting[1];
+    const third = await waiting[1];
     third.release();
-    const fifth = await waiting[2];
-    assert.deepStrictEqual(order, [3, 4, 5]);
-    fourth.release(); fifth.release();
+    const fourth = await waiting[2];
+    assert.deepStrictEqual(order, [2, 3, 4]);
+    fourth.release();
     assert.deepStrictEqual(queue.snapshot(), {}, '빈 공고는 지운다');
     await sleep(0);
     assert.strictEqual(timers(), before, '타이머가 남지 않는다');
   });
   await t('★ 시간 초과 = {timeout} · 줄에서 빠지고 뒷사람에게 영향 없다', async () => {
-    const a = await queue.enter('A'), b = await queue.enter('A');
+    const a = await queue.enter('A');
     queue.settings.waitMs = 30;
     const res = liveRes();
     assert.deepStrictEqual(await queue.enter('A', res), { ok: false, timeout: true });
     assert.strictEqual(res.listenerCount('close'), 0);
-    assert.deepStrictEqual(queue.snapshot(), { A: { active: 2, waiting: 0 } });
-    a.release(); b.release();
+    assert.deepStrictEqual(queue.snapshot(), { A: { active: 1, waiting: 0 } });
+    a.release();
     assert.deepStrictEqual(queue.snapshot(), {});
   });
   await t('★ 기다리다 떠난 손님(연결 끊김)은 건너뛴다', async () => {
-    const a = await queue.enter('A'), b = await queue.enter('A');
+    const a = await queue.enter('A');
     const gone = liveRes(), stays = liveRes(), silent = liveRes();
     const p1 = queue.enter('A', gone), p2 = queue.enter('A', silent), p3 = queue.enter('A', stays);
     gone.emit('close');
@@ -81,7 +81,7 @@ const state = (p) => Promise.race([p.then(() => 'done', () => 'done'), sleep(20)
     const turn = await p3;
     assert.ok(turn.ok, '다음 사람이 바로 받는다');
     assert.strictEqual(stays.listenerCount('close'), 0);
-    turn.release(); b.release();
+    turn.release();
     assert.deepStrictEqual(queue.snapshot(), {});
     assert.deepStrictEqual(await queue.enter('A', Object.assign(liveRes(), { destroyed: true })), { ok: false, gone: true });
     assert.deepStrictEqual(queue.snapshot(), {});
@@ -93,9 +93,20 @@ const state = (p) => Promise.race([p.then(() => 'done', () => 'done'), sleep(20)
   const { logger } = require('../src/utils/logger');
   logger.level = 'silent';
   const router = require('../src/routes/campaign.routes');
-  const occupy = async (id) => [await queue.enter(id), await queue.enter(id)];
+  const occupy = async (id) => [await queue.enter(id)];
   const free = (turns) => turns.forEach(x => x.release());
   const rowsOf = async (rv) => Number((await w.q('SELECT COUNT(*) AS n FROM campaign_applications WHERE owner_phone8 = $1', [rv.phone8])).rows[0].n);
+  const realConnect = w.pool.connect;
+  /* 연결을 빌리는 일만 잠깐 바꾼다 */
+  const withConnect = async (connect, fn) => {
+    w.pool.connect = connect;
+    try { return await fn(); } finally { w.pool.connect = realConnect; }
+  };
+  const reqOf = (camp, rv) => ({
+    method: 'POST', path: `/api/campaign/${camp.id}/apply`, params: { id: camp.id }, query: {}, headers: {}, ip: '127.0.0.1', get: () => '',
+    reviewer: { ownerReviewerId: rv.id, loginName: rv.name, loginPhone8: rv.phone8, loginKind: 'self' },
+    body: { name: rv.name, phone: rv.phone },
+  });
 
   await t('★ 차례를 기다리는 동안 연결을 빌리지 않는다 → 차례가 오면 신청된다', async () => {
     const turns = await occupy(camps.plain.id);
@@ -117,7 +128,7 @@ const state = (p) => Promise.race([p.then(() => 'done', () => 'done'), sleep(20)
     assert.strictEqual(res.statusCode, 200, JSON.stringify(res.body));
     free(turns);
   });
-  await t('★ 12초(시험 30ms) 넘게 기다리면 503 apply_busy · reason 없음 · 쓰기 0', async () => {
+  await t('★ 11초(시험 30ms) 넘게 기다리면 503 apply_busy · reason 없음 · 쓰기 0', async () => {
     const turns = await occupy(camps.plain.id);
     queue.settings.waitMs = 30;
     const rv = await w.seed.mkReviewer('가짜리뷰어');
@@ -147,6 +158,47 @@ const state = (p) => Promise.race([p.then(() => 'done', () => 'done'), sleep(20)
     assert.strictEqual(await rowsOf(rv), 0);
     assert.deepStrictEqual(queue.snapshot(), {});
   });
+  await t('★ 연결을 기다리는 사이 떠난 손님: BEGIN 전에 그만둔다 · 연결·차례 반납 · 쓰기 0', async () => {
+    const rv = await w.seed.mkReviewer('가짜리뷰어');
+    const res = liveRes();
+    const connects = w.usage.connects;
+    const seen = await withConnect(async () => { const c = await realConnect(); res.destroyed = true; return c; },
+      () => w.record(() => w.applyTo(camps.plain, rv, {}, res)));
+    assert.strictEqual(w.usage.connects, connects + 1, '연결까지는 갔다');
+    assert.deepStrictEqual(seen.log.filter(s => /^BEGIN/.test(s)), [], 'BEGIN 을 보내지 않는다');
+    assert.strictEqual(res.body, null);
+    assert.strictEqual(w.usage.held, 0, '연결 반납');
+    assert.deepStrictEqual(queue.snapshot(), {}, '차례 반납');
+    assert.strictEqual(await rowsOf(rv), 0);
+  });
+  await t('★ 진짜 HTTP 응답에서도 연결을 기다리는 사이의 끊김을 알아본다', async () => {
+    const rv = await w.seed.mkReviewer('가짜리뷰어');
+    const handle = fx.handlerOf(router, 'post', '/:id/apply');
+    let response, answered = false, done;
+    const handled = new Promise(resolve => { done = resolve; });
+    const server = http.createServer((_, res) => {
+      response = res;
+      res.status = (c) => { res.statusCode = c; return res; };
+      res.json = (b) => { answered = true; res.end(JSON.stringify(b)); return res; };
+      done(handle(reqOf(camps.plain, rv), res, (e) => { throw e; }));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const client = http.request({ host: '127.0.0.1', port: server.address().port, method: 'POST' });
+    client.on('error', () => {});
+    try {
+      await withConnect(async () => {
+        const c = await realConnect();
+        const closed = new Promise(resolve => response.once('close', resolve));
+        client.destroy();   // 손님이 화면을 닫았다
+        await closed;
+        return c;
+      }, async () => { client.end(); await handled; });
+    } finally { server.closeAllConnections(); server.close(); }
+    assert.strictEqual(answered, false);
+    assert.strictEqual(w.usage.held, 0);
+    assert.deepStrictEqual(queue.snapshot(), {});
+    assert.strictEqual(await rowsOf(rv), 0);
+  });
   await t('★ 거절(잠금 안 ROLLBACK) · 예외 · 연결 실패에도 차례를 돌려준다', async () => {
     const rv = await w.seed.mkReviewer('가짜리뷰어');
     assert.strictEqual((await w.applyTo(camps.plain, rv)).statusCode, 200);
@@ -169,11 +221,7 @@ const state = (p) => Promise.race([p.then(() => 'done', () => 'done'), sleep(20)
     const { errorHandler } = require('../src/middleware/error.middleware');
     const rv = await w.seed.mkReviewer('가짜리뷰어');
     const res = fx.fakeRes();
-    const req = {
-      method: 'POST', path: `/api/campaign/${camps.plain.id}/apply`, params: { id: camps.plain.id }, query: {}, headers: {}, ip: '127.0.0.1', get: () => '',
-      reviewer: { ownerReviewerId: rv.id, loginName: rv.name, loginPhone8: rv.phone8, loginKind: 'self' },
-      body: { name: rv.name, phone: rv.phone },
-    };
+    const req = reqOf(camps.plain, rv);
     w.usage.failConnect = 1;
     await fx.handlerOf(router, 'post', '/:id/apply')(req, res, (e) => errorHandler(e, req, res, () => {}));
     assert.ok(res.body, '답이 나간다');
@@ -185,6 +233,14 @@ const state = (p) => Promise.race([p.then(() => 'done', () => 'done'), sleep(20)
     assert.strictEqual(w.usage.held, 0);
     assert.strictEqual(await rowsOf(rv), 0);
     assert.strictEqual((await w.applyTo(camps.plain, rv)).statusCode, 200, '다음 신청은 통과');
+  });
+  await t('★ 연결 반납이 던져도 차례는 돌아온다 · 다음 사람은 통과', async () => {
+    const rv = await w.seed.mkReviewer('가짜리뷰어');
+    await withConnect(async () => { const c = await realConnect(); return { ...c, release() { c.release(); throw new Error('release failed'); } }; },
+      () => assert.rejects(w.applyTo(camps.plain, rv), /release failed/));
+    assert.deepStrictEqual(queue.snapshot(), {}, '차례 반납');
+    const next = await w.seed.mkReviewer('가짜리뷰어');
+    assert.strictEqual((await w.applyTo(camps.plain, next)).statusCode, 200);
   });
   await t('★ 함께 신청(/pair/apply)은 줄을 서지 않는다(이미 연결을 쥔 길)', async () => {
     const P = await w.seed.mkCampaign({ id: 'camp_q_popular', is_popular: true, hold_ttl_min: 30 });

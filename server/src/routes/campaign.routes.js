@@ -1393,11 +1393,13 @@ function _participationActivationErrors(c) {
 let _listCache = { at: 0, rows: null, countsMap: null, feeMap: null, filledMap: null };
 const LIST_CACHE_MS = 5000;
 /* ★ 결정 571 — 5초가 지나면 **한 번만** 다시 읽고 나머지는 그 결과를 기다린다. 실패는 기다린 요청에만 가고 남기지 않는다.
-   base = 읽기 시작할 때의 캐시 객체. 읽는 동안 캐시를 비우면(저장 직후) 객체가 바뀐다 → 뒤 요청은 옛 읽기에 올라타지 않고, 옛 결과는 저장하지 않는다. */
-let _listRefill = null;   // { base, promise }
-function _joinListRefill(base, load) {
-  if (_listRefill && _listRefill.base === base) return _listRefill.promise;
-  const flight = { base };
+   origin = 마지막으로 비운 캐시 객체. 읽는 동안 캐시를 비우면(저장 직후) 객체가 바뀐다 → 뒤 요청은 옛 읽기에 올라타지 않고, 옛 결과는 저장하지 않는다.
+   ★ 멈춘 읽기가 뒤 사람을 다 붙잡지 않게: 시작한 지 3초가 넘도록 안 끝난 읽기에는 올라타지 않고 새로 읽는다(3초에 한 번까지). */
+const LIST_JOIN_MS = 3000;
+let _listRefill = null;   // { origin, at, promise } — 가장 늦게 시작한 읽기
+function _joinListRefill(origin, load) {
+  if (_listRefill && _listRefill.origin === origin && Date.now() - _listRefill.at <= LIST_JOIN_MS) return _listRefill.promise;
+  const flight = { origin, at: Date.now() };
   flight.promise = load().finally(() => { if (_listRefill === flight) _listRefill = null; });
   _listRefill = flight;
   return flight.promise;
@@ -1478,8 +1480,8 @@ router.get('/list', async (req, res, next) => {
     const now = new Date();
     let { rows, countsMap, optionsMap, feeMap, crMap, filledMap } = _listCache;
     if (!rows || now.getTime() - _listCache.at > LIST_CACHE_MS) {
-      const base = _listCache;
-      ({ rows, countsMap, optionsMap, feeMap, crMap, filledMap } = await _joinListRefill(base, async () => {
+      const origin = _listCache.origin || _listCache;
+      ({ rows, countsMap, optionsMap, feeMap, crMap, filledMap } = await _joinListRefill(origin, async () => {
         const q = await pool.query(`
           SELECT id, title, channel, channel_custom, manager, time_range,
                  delivery_type, review_fee, delivery_review_fee_mix, badges, notes, chat_url,
@@ -1534,7 +1536,10 @@ router.get('/list', async (req, res, next) => {
         } catch (e) {
           logger.warn(`[campaign] list 표 기준 집계 실패 — 종전(공고 기준) 표기로 폴백: ${e.message}`);
         }
-        if (_listCache === base) _listCache = { at: now.getTime(), rows, countsMap, optionsMap, feeMap, crMap, filledMap };
+        // 그 사이 비우지 않았고, 담긴 것이 나보다 먼저 시작한 읽기의 것일 때만 담는다(늦게 끝난 옛 읽기가 새 결과를 덮지 않는다).
+        if (_listCache === origin || (_listCache.origin === origin && _listCache.at < now.getTime())) {
+          _listCache = { at: now.getTime(), rows, countsMap, optionsMap, feeMap, crMap, origin, filledMap };
+        }
         return { rows, countsMap, optionsMap, feeMap, crMap, filledMap };
       }));
     }
@@ -3117,6 +3122,8 @@ async function _applyParticipation(req, res, next, campPre, inj) {
   const client = inj ? inj.client : await pool.connect().catch((e) => { turn.release(); e.status = 503; e.retryLater = true; next(e); });
   if (!client) return;
   try {
+    // ★ 연결을 얻는 데도 10초까지 걸린다 — 그 사이 떠난 손님 앞으로는 자리를 잡지 않는다(연결·차례는 아래 finally 가 돌려준다).
+    if (!inj && applyQueue.gone(res)) return;
     await client.query('BEGIN');
     // ① 캠페인 행 잠금 — 이 캠페인의 모든 신청/확정 쓰기 직렬화(READ COMMITTED write-skew 원천 차단)
     const { rows: cRows } = await client.query('SELECT * FROM recruit_campaigns WHERE id = $1 FOR UPDATE', [id]);
@@ -3979,8 +3986,8 @@ async function _applyParticipation(req, res, next, campPre, inj) {
     if (err.code === '23505') return res.status(409).json({ ok: false, reason: 'duplicate_hold', error: '이미 참여 중인 캠페인입니다.' }); // uq_campaign_apps_active_hold 백스톱
     return next(err);
   } finally {
-    client.release();
-    if (turn) turn.release();   // 결정 571 — 응답·거절·예외 어떤 끝이든 차례를 넘긴다
+    // 결정 571 — 응답·거절·예외 어떤 끝이든 차례를 넘긴다(연결 반납이 던져도).
+    try { client.release(); } finally { if (turn) turn.release(); }
   }
 }
 

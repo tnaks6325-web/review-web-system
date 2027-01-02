@@ -101,6 +101,64 @@ const LIST_SQL = /FROM recruit_campaigns\s+WHERE status IN \('active', 'closed'\
     assert.strictEqual(listReads, 2);
   });
 
+  /* 읽기를 손으로 끝낸다 — gates[i]() = i 번째 읽기 끝내기 · at(ms) = 시험 시작에서 그만큼 지난 시각 */
+  const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+  const until = async (ok) => { for (let i = 0; i < 300; i += 1) { if (ok()) return; await sleep(10); } assert.fail('기다리던 읽기가 시작되지 않았다'); };
+  const held = async (fn) => {
+    const RealDate = Date;
+    let shift = 0;
+    global.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(RealDate.now() + shift); } static now() { return RealDate.now() + shift; } };
+    const gates = [];
+    router.invalidateListCache();
+    listReads = 0;
+    afterRead = () => new Promise(resolve => gates.push(resolve));
+    try { await fn(gates, (ms) => { shift = ms; }); }
+    finally { afterRead = null; gates.forEach(open => open()); global.Date = RealDate; }
+  };
+  await t('★ 3초 넘게 안 끝난 읽기에는 올라타지 않는다 · 새 읽기는 3초에 한 번까지', () => held(async (gates, at) => {
+    const all = [list()];
+    await until(() => gates.length === 1);
+    at(2500); all.push(list()); await sleep(50);
+    assert.strictEqual(listReads, 1, '3초 전에는 함께 기다린다');
+    at(3500); all.push(list());
+    await until(() => gates.length === 2);
+    at(4000); all.push(list()); await sleep(50);
+    assert.strictEqual(listReads, 2, '새 읽기에 함께 올라탄다');
+    at(7000); all.push(list());
+    await until(() => gates.length === 3);
+    gates.forEach(open => open());
+    for (const r of await Promise.all(all)) assert.strictEqual(r.err, null);
+    assert.strictEqual(listReads, 3);
+  }));
+  await t('★ 늦게 끝난 옛 읽기는 새 목록을 덮지 않는다', () => held(async (gates, at) => {
+    const old = list();
+    await until(() => gates.length === 1);
+    await w.seed.mkCampaign({ id: 'camp_w_late1' });
+    at(3500); const fresh = list();
+    await until(() => gates.length === 2);
+    gates[1](); assert.ok(ids(await fresh).includes('camp_w_late1'));
+    gates[0](); assert.ok(!ids(await old).includes('camp_w_late1'));
+    at(3600);
+    assert.ok(ids(await list()).includes('camp_w_late1'));
+    assert.strictEqual(listReads, 2);
+  }));
+  await t('★ 옛 읽기가 먼저 끝나도 새 읽기를 버리지 않는다 · 그 읽기에 계속 올라탄다', () => held(async (gates, at) => {
+    const old = list();
+    await until(() => gates.length === 1);
+    await w.seed.mkCampaign({ id: 'camp_w_late2' });
+    at(3500); const fresh = list();
+    await until(() => gates.length === 2);
+    gates[0](); await old;
+    at(5500); const joined = list(); await sleep(50);   // 옛 목록(0초)은 5초가 지났고 새 읽기(3.5초)는 아직 3초 전
+    assert.strictEqual(listReads, 2, '새 읽기에 올라탄다');
+    gates[1]();
+    assert.ok(ids(await fresh).includes('camp_w_late2'));
+    assert.ok(ids(await joined).includes('camp_w_late2'));
+    at(5600);
+    assert.ok(ids(await list()).includes('camp_w_late2'), '새 읽기 결과가 남는다');
+    assert.strictEqual(listReads, 2);
+  }));
+
   console.log(`\n통과 ${pass} · 실패 ${fails.length}`);
   finished = true;
   process.exit(fails.length ? 1 : 0);

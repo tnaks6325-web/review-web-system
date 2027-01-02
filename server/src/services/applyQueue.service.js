@@ -10,10 +10,13 @@
 // ★ 기다리는 동안 떠난 사람은 건너뛴다(떠난 사람 앞으로 자리를 잡지 않는다).
 // ═══════════════════════════════════════════════════════════════════════════
 const settings = {
-  perCampaign: 2,     // 한 공고에서 동시에 트랜잭션에 들어가는 신청 수(1이 잠금 안, 1이 바로 뒤에서 대기)
+  // 한 공고에서 동시에 트랜잭션에 들어가는 신청 수. 1 = 차례가 온 사람은 DB 잠금에서 더 기다리지 않는다(완화 금지).
+  // 2 였을 때는 차례가 온 뒤에도 앞사람의 트랜잭션 전체를 기다렸다 — 느린 서버(문장당 40ms · 트랜잭션 약 2.6초)에서
+  // 12초 + 2 × 2.6초 > 화면 15초라 그날 아침 유입 재연에서 12명이 여전히 끊겼다.
+  perCampaign: 1,
   // 이보다 오래 기다리면 503 apply_busy(아무것도 쓰지 않는다). 참여 화면은 15초에 요청을 끊고 서버에 자리를 묻는다
-  // (campaign.html _CAMP_FETCH_TIMEOUT_MS) — 그보다 짧아야 이 답이 화면에 닿고, 남는 3초는 트랜잭션 몫이다.
-  waitMs: 12000,
+  // (campaign.html _CAMP_FETCH_TIMEOUT_MS) — 남는 4초가 연결 얻기와 자기 트랜잭션(약 2.6초) 몫이다.
+  waitMs: 11000,
 };
 
 const lanes = new Map();   // campaignId → { active, queue: [waiter] } · 비면 지운다
@@ -80,4 +83,4 @@ function snapshot() {
   return Object.fromEntries([...lanes].map(([k, l]) => [k, { active: l.active, waiting: l.queue.length }]));
 }
 
-module.exports = { enter, snapshot, settings };
+module.exports = { enter, snapshot, settings, gone: _gone };   // gone = 「손님이 떠났나」 판정은 여기 하나

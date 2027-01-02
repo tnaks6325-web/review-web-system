@@ -59,7 +59,49 @@ const t = async (name, fn) => {
     try { await fn(calls); } finally { w.pool.query = realQuery; facade.__reset(); }
   };
 
-  await t('설정: 1초 · 항목 500', () => assert.deepStrictEqual(facade.settings, { ttlMs: 1000, maxEntries: 500 }));
+  await t('설정: 1초 · 3초 · 항목 500', () => assert.deepStrictEqual(facade.settings, { ttlMs: 1000, joinMs: 3000, maxEntries: 500 }));
+  /* 손으로 끝내는 읽기 — at(ms) = 첫 물음에서 그만큼 지난 시각 */
+  const held = async (fn) => {
+    const calls = [];
+    const base = fake;
+    w.pool.query = () => new Promise((resolve, reject) => calls.push({ ok: (n) => resolve({ rows: [{ n }], rowCount: 1 }), fail: () => reject(new Error('늦은 실패')) }));
+    facade.__reset();
+    const ask = () => facade.query('SELECT 1').then(r => r.rows[0].n);
+    try { await fn(calls, (ms) => { fake = base + ms; }, ask); }
+    finally { calls.forEach(c => c.ok(0)); w.pool.query = realQuery; facade.__reset(); fake = base; }
+  };
+  await t('★ 3초 넘게 안 끝난 읽기에는 올라타지 않는다 · 새 읽기는 3초에 한 번까지', () => held(async (calls, at, ask) => {
+    const p1 = ask();
+    at(3000); const p2 = ask();
+    assert.strictEqual(calls.length, 1, '3초까지는 함께 기다린다');
+    at(3001); const p3 = ask();
+    assert.strictEqual(calls.length, 2, '3초가 넘으면 새로 묻는다');
+    at(6001); const p4 = ask();
+    assert.strictEqual(calls.length, 2, '새 읽기도 3초까지는 함께');
+    at(6002); const p5 = ask();
+    assert.strictEqual(calls.length, 3);
+    calls.forEach((c, i) => c.ok(i + 1));
+    assert.deepStrictEqual(await Promise.all([p1, p2, p3, p4, p5]), [1, 1, 2, 2, 3]);
+  }));
+  await t('★ 늦게 끝난 읽기는 새 결과를 덮지 않는다', () => held(async (calls, at, ask) => {
+    const p1 = ask();
+    at(3500); const p2 = ask();
+    calls[1].ok(2); assert.strictEqual(await p2, 2);
+    calls[0].ok(1); assert.strictEqual(await p1, 1, '기다리던 사람은 자기 것을 받는다');
+    at(3600); const p3 = ask();
+    assert.strictEqual(calls.length, 2, '새 결과를 그대로 쓴다');   // 먼저 확인 — 규칙이 깨지면 아래 await 는 안 끝난다
+    assert.strictEqual(await p3, 2);
+  }));
+  await t('★ 늦게 실패한 읽기는 새 결과를 지우지 않는다', () => held(async (calls, at, ask) => {
+    const p1 = ask();
+    at(3500); const p2 = ask();
+    calls[1].ok(2); await p2;
+    calls[0].fail(); await assert.rejects(p1, /늦은 실패/);
+    assert.strictEqual(facade.__size(), 1);
+    at(3600); const p3 = ask();
+    assert.strictEqual(calls.length, 2, '새 결과를 그대로 쓴다');
+    assert.strictEqual(await p3, 2);
+  }));
   await t('★ 같은 문장·같은 값이 동시에 오면 한 번만 묻는다(값이 다르면 따로)', () => stub(async (calls) => {
     const r = await Promise.all([facade.query('SELECT $1', [1]), facade.query('SELECT $1', [1]), facade.query('SELECT $1', [2])]);
     assert.strictEqual(calls.length, 2);

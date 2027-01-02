@@ -72,10 +72,10 @@ process.on('exit', (code) => { if (!finished && code === 0) { console.log('✗ �
     assert.strictEqual(ok, 10, '정원 10');
     assert.strictEqual(rows, 10, '초과 모집 없음');
     assert.ok(out.every((r) => r.statusCode === 200 || r.statusCode === 409), JSON.stringify(out.map((r) => r.statusCode)));
-    assert.ok(seen.peak <= 2, `★ 한 공고에서 동시에 쥔 연결 ${seen.peak} (2 이하여야 한다)`);
+    assert.strictEqual(seen.peak, 1, `★ 한 공고에서 동시에 쥔 연결 ${seen.peak} (1이어야 한다)`);
     assert.strictEqual(seen.held, 0);
     assert.deepStrictEqual(queue.snapshot(), {});
-    console.log('  ✓ 정원 10에 30명 동시 — 10명만 · 연결은 2개까지 · 줄에 남은 것 없음');
+    console.log('  ✓ 정원 10에 30명 동시 — 10명만 · 연결은 1개 · 줄에 남은 것 없음');
   } catch (e) {
     failed = e;
     console.error('  ✗', e.stack || e.message);
