@@ -2251,8 +2251,9 @@ async function createBatch({ bank, rows, by, directLines }) {
           continue;
         }
         /* ★ 결정 572 — 대상 계산 뒤(잠그기 전)에 직원이 리뷰를 삭제했을 수 있다. 잠근 뒤 장부를 다시 읽어 **명시적 FALSE** 면 뺀다.
-             장부 줄이 없으면 종전 동작. 삭제는 참여 줄을 잠그고 하므로 위 FOR UPDATE 와 줄을 선다. */
-        const { rows: reviewRows } = await client.query(`SELECT is_submitted FROM review_index
+             장부 줄이 없으면 종전 동작. 삭제는 참여 줄을 잠그고 하므로 위 FOR UPDATE 와 줄을 선다.
+             동시진행 주문 건은 위에서 잠근 채 자격을 다시 계산하고 삭제 대상도 아니다. */
+        const { rows: reviewRows } = it.orderSubmissionId ? { rows: [] } : await client.query(`SELECT is_submitted FROM review_index
           WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3`, [it.sheetId, it.tabName, it.rowIndex]);
         if (reviewRows.some(r => r.is_submitted === false)) {
           await client.query('RELEASE SAVEPOINT sp_item');
