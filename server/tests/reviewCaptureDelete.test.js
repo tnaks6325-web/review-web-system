@@ -71,6 +71,7 @@ async function openDb() {
   const obligation = require('../src/services/reviewObligation.service');
   const inspect = require('../src/services/reviewInspect.service');
   const csBridge = require('../src/services/csBridge.service');
+  const search = require('../src/services/search.service');
   const workKind = require('../src/services/workKindContext.service');
   const sessions = require('../src/services/reviewerSession.service');
   const handlerOf = (router, method, p) => {
@@ -99,6 +100,7 @@ async function openDb() {
   const submitReview = handlerOf(require('../src/routes/submit.routes'), 'post', '/review');
   const uploadReview = handlerOf(require('../src/routes/diag.routes'), 'post', '/review-upload');
   const myFiles = handlerOf(require('../src/routes/reviewEdit.routes'), 'get', '/my-files');
+  const editRequest = handlerOf(require('../src/routes/reviewEdit.routes'), 'post', '/request');
 
   /* ── 작업(무시트 탭) · 참여자 ───────────────────────────────────── */
   async function makeTab(key, { workKind: kind = 'review', captureSlots = null } = {}) {
@@ -506,6 +508,25 @@ async function openDb() {
     const res = await call(Object.assign((req, r, next) => { req.reviewer = sessions.verifyReviewerSession(p.token); return myFiles(req, r, next); }),
       { query: { phone8: p.phone8, sheetId: p.sheetId, tabName: p.tabName, rowIndex: p.seq } });
     t('★ B: 리뷰어 「내 파일」에 지운 사진 없음', res.body.ok === true && res.body.files.length === 0, res.body);
+    // 삭제 전에 열어 둔 화면에서 옛 사진으로 교체를 요청 — 받아 주면 승인 때 새 사진이 휴지통 자리에 들어가 사라진다.
+    const asked = await call(editRequest, { body: { phone8: p.phone8, sheetId: p.sheetId, tabName: p.tabName, gid: p.gid, rowIndex: p.seq, oldFileId: p.fileId, file: { data: image('late'), mimeType: 'image/jpeg' } } });
+    const n = (await one('SELECT COUNT(*)::int AS n FROM review_edit_requests WHERE sheet_id=$1', [p.sheetId])).n;
+    t('★ B: 지운 사진은 교체 요청 대상이 아니다(요청 0)', asked.body.ok === false && n === 0, { body: asked.body, n });
+  }
+  {
+    // 여러 칸을 받는 작업: 리뷰어 홈은 낸 칸 **개수**를 세므로 지운 사진(trashed)이 한 칸으로 남으면 안 된다.
+    const W = await makeTab('slots', { captureSlots: [{ key: 'review', label: '리뷰' }, { key: 'slot2', label: '추가 화면' }] });
+    const p = await addSeat(W);
+    for (const slot of ['review', 'slot2']) {
+      await q(`INSERT INTO review_submissions (sheet_id, tab_name, row_index, reviewer_name, file_id, source, slot_key, uploaded_at) VALUES ($1,$2,$3,$4,$5,'upload',$6,NOW())`,
+        [p.sheetId, p.tabName, p.seq, p.name, 'drv_multi_' + slot + '_0000', slot]);
+    }
+    const mine = async () => (await search.searchByName(p.name, p.phone8)).results.find(r => r.sheetId === p.sheetId && Number(r.rowIndex) === p.seq);
+    t('삭제 전: 두 칸을 낸 것으로 센다', JSON.stringify(((await mine()) || {}).submittedSlots.slice().sort()) === JSON.stringify(['review', 'slot2']), await mine());
+    const out = await del(p);
+    assert(out.ok === true, JSON.stringify(out));
+    const after = await mine();
+    t('★ B: 리뷰어 홈의 낸 칸 목록에 지운 사진이 없다', !!after && after.submittedSlots.length === 0, after);
   }
 
   /* ── 12) 커밋 뒤 단계가 실패해도 삭제는 성공 ─────────────────── */

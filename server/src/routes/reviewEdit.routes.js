@@ -612,10 +612,12 @@ router.post('/request', imageApiLimiter, async (req, res) => {
     }
 
     // 교체 대상(구 파일)이 실제로 그 행에 속하는지 검증 + 슬롯/이름/URL 확보
+    //   지운 사진(trashed)은 대상이 아니다 — 받아 주면 승인 때 새 사진이 휴지통 자리에 들어가 말없이 사라진다(결정 572).
     const { rows: oldRows } = await pool.query(
       `SELECT file_id, file_name, file_url, slot_key, reviewer_name
          FROM review_submissions
         WHERE file_id = $1 AND sheet_id = $2 AND tab_name = $3 AND row_index = $4
+          AND COALESCE(slot_key, '') <> 'trashed'
         LIMIT 1`,
       [oldFileId, sheetId, tabName, rowIndex]
     );
