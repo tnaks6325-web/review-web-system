@@ -11,7 +11,9 @@
 // ═══════════════════════════════════════════════════════════════════════════
 const settings = {
   perCampaign: 2,     // 한 공고에서 동시에 트랜잭션에 들어가는 신청 수(1이 잠금 안, 1이 바로 뒤에서 대기)
-  waitMs: 25000,      // 이보다 오래 기다리면 503 apply_busy(아무것도 쓰지 않는다)
+  // 이보다 오래 기다리면 503 apply_busy(아무것도 쓰지 않는다). 참여 화면은 15초에 요청을 끊고 서버에 자리를 묻는다
+  // (campaign.html _CAMP_FETCH_TIMEOUT_MS) — 그보다 짧아야 이 답이 화면에 닿고, 남는 3초는 트랜잭션 몫이다.
+  waitMs: 12000,
 };
 
 const lanes = new Map();   // campaignId → { active, queue: [waiter] } · 비면 지운다

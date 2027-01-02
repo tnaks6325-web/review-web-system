@@ -22,7 +22,7 @@ const fails = [];
 const t = async (name, fn) => {
   try { await fn(); pass += 1; console.log('  ✓', name); }
   catch (e) { fails.push(name); console.log('  ✗', name, '\n     ', String(e.stack || e.message).split('\n').slice(0, 10).join('\n      ')); }
-  finally { queue.settings.waitMs = 25000; }
+  finally { queue.settings.waitMs = 12000; }
 };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const timers = () => process.getActiveResourcesInfo().filter(k => k === 'Timeout').length;
@@ -33,7 +33,7 @@ const state = (p) => Promise.race([p.then(() => 'done', () => 'done'), sleep(20)
 (async () => {
   console.log('\n▶ 참여 신청 대기열(결정 571)\n');
   console.log('① 대기열');
-  await t('설정: 공고당 2건 · 최대 25초', () => assert.deepStrictEqual(queue.settings, { perCampaign: 2, waitMs: 25000 }));
+  await t('설정: 공고당 2건 · 최대 12초', () => assert.deepStrictEqual(queue.settings, { perCampaign: 2, waitMs: 12000 }));
   await t('★ 공고별 2건까지 · 먼저 온 순서대로 · 다른 공고는 기다리지 않는다', async () => {
     const before = timers();
     const first = await queue.enter('A');
@@ -117,7 +117,7 @@ const state = (p) => Promise.race([p.then(() => 'done', () => 'done'), sleep(20)
     assert.strictEqual(res.statusCode, 200, JSON.stringify(res.body));
     free(turns);
   });
-  await t('★ 25초(시험 30ms) 넘게 기다리면 503 apply_busy · reason 없음 · 쓰기 0', async () => {
+  await t('★ 12초(시험 30ms) 넘게 기다리면 503 apply_busy · reason 없음 · 쓰기 0', async () => {
     const turns = await occupy(camps.plain.id);
     queue.settings.waitMs = 30;
     const rv = await w.seed.mkReviewer('가짜리뷰어');
@@ -164,6 +164,27 @@ const state = (p) => Promise.race([p.then(() => 'done', () => 'done'), sleep(20)
     assert.deepStrictEqual(queue.snapshot(), {}, '연결 실패 뒤');
     assert.strictEqual(w.usage.held, 0);
     assert.strictEqual((await w.applyTo(camps.plain, rv2)).statusCode, 200, '그 뒤 정상 신청');
+  });
+  await t('★ 연결을 빌리지 못해도 답이 나간다(5xx · 사유 없음) · 차례 반납 · 쓰기 0 · 다음 사람은 통과', async () => {
+    const { errorHandler } = require('../src/middleware/error.middleware');
+    const rv = await w.seed.mkReviewer('가짜리뷰어');
+    const res = fx.fakeRes();
+    const req = {
+      method: 'POST', path: `/api/campaign/${camps.plain.id}/apply`, params: { id: camps.plain.id }, query: {}, headers: {}, ip: '127.0.0.1', get: () => '',
+      reviewer: { ownerReviewerId: rv.id, loginName: rv.name, loginPhone8: rv.phone8, loginKind: 'self' },
+      body: { name: rv.name, phone: rv.phone },
+    };
+    w.usage.failConnect = 1;
+    await fx.handlerOf(router, 'post', '/:id/apply')(req, res, (e) => errorHandler(e, req, res, () => {}));
+    assert.ok(res.body, '답이 나간다');
+    assert.ok(res.statusCode >= 500, `status ${res.statusCode}`);
+    assert.ok(!('reason' in res.body), '화면이 「잠시 후 다시」로 보이려면 reason 이 없어야 한다');
+    assert.strictEqual(res.body.ok, false);
+    assert.ok(/[가-힣]/.test(res.body.error));
+    assert.deepStrictEqual(queue.snapshot(), {}, '차례 반납');
+    assert.strictEqual(w.usage.held, 0);
+    assert.strictEqual(await rowsOf(rv), 0);
+    assert.strictEqual((await w.applyTo(camps.plain, rv)).statusCode, 200, '다음 신청은 통과');
   });
   await t('★ 함께 신청(/pair/apply)은 줄을 서지 않는다(이미 연결을 쥔 길)', async () => {
     const P = await w.seed.mkCampaign({ id: 'camp_q_popular', is_popular: true, hold_ttl_min: 30 });

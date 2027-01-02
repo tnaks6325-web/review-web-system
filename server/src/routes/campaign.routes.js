@@ -2868,7 +2868,7 @@ router.post('/:id/change-option', applyLimiter, async (req, res, next) => {
   if (p8.length !== 8 || !token) return res.status(400).json({ ok: false, error: 'phone8(8자리)과 holdToken이 필요합니다.' });
   if (!newKey && wantQty === null) return res.status(400).json({ ok: false, error: '변경할 옵션을 선택해주세요.' });
 
-  const client = await pool.connect();
+  const client = await pool.connect().catch((e) => { next(e); }); if (!client) return;
   try {
     await client.query('BEGIN');
     const { rows: cRows } = await client.query('SELECT * FROM recruit_campaigns WHERE id = $1 FOR UPDATE', [id]);
@@ -3112,7 +3112,10 @@ async function _applyParticipation(req, res, next, campPre, inj) {
     }
   }
 
-  const client = inj ? inj.client : await pool.connect().catch((e) => { turn.release(); throw e; });
+  // ★ 연결 실패도 답이 나가야 한다 — `/:id/apply` 는 이 함수를 await 없이 돌려줘 여기서 던지면 아무도 받지 않는다(Express 4).
+  //   retryLater = 공통 오류 처리기가 503·reason 없음으로 답한다(화면이 「잠시 후 다시」+ 잡힌 자리 확인).
+  const client = inj ? inj.client : await pool.connect().catch((e) => { turn.release(); e.status = 503; e.retryLater = true; next(e); });
+  if (!client) return;
   try {
     await client.query('BEGIN');
     // ① 캠페인 행 잠금 — 이 캠페인의 모든 신청/확정 쓰기 직렬화(READ COMMITTED write-skew 원천 차단)
@@ -6138,7 +6141,7 @@ router.post('/admin/:id/options/merge', authMiddleware, adminOrMasterMiddleware,
     return res.status(409).json({ ok: false, code: 'structure_linked_pending',
       error: '리뷰오더와 연결된 공고라 여기서 옵션을 합칠 수 없습니다. 인트라넷 리뷰오더와 함께 맞추는 기능을 준비하고 있습니다.' });
   }
-  const client = await pool.connect();
+  const client = await pool.connect().catch((e) => { next(e); }); if (!client) return;
   try {
     await client.query('BEGIN');
     const { rows: lock } = await client.query('SELECT id FROM recruit_campaigns WHERE id=$1 FOR UPDATE', [id]);
@@ -6191,7 +6194,7 @@ router.post('/admin/:id/confirm', authMiddleware, adminOrMasterMiddleware, async
   const { id } = req.params;
   const appId = parseInt(req.body.applicationId, 10);
   if (!appId) return res.status(400).json({ ok: false, error: 'applicationId 필수' });
-  const client = await pool.connect();
+  const client = await pool.connect().catch((e) => { next(e); }); if (!client) return;
   try {
     await client.query('BEGIN');
     const { rows: cRows } = await client.query('SELECT * FROM recruit_campaigns WHERE id = $1 FOR UPDATE', [id]);
@@ -6318,7 +6321,7 @@ router.post('/admin/:id/blog-approve', authMiddleware, adminOrMasterMiddleware, 
   const pd = blogPurchaseDate.parsePurchaseDate(req.body && req.body.purchaseDate, new Date());
   if (!pd.ok) return res.status(pd.status).json({ ok: false, reason: pd.reason, error: pd.error });
   const purchaseDate = pd.none ? null : pd.date;
-  const client = await pool.connect();
+  const client = await pool.connect().catch((e) => { next(e); }); if (!client) return;
   try {
     await client.query('BEGIN');
     const { rows: cRows } = await client.query('SELECT * FROM recruit_campaigns WHERE id = $1 FOR UPDATE', [id]);
@@ -6425,7 +6428,7 @@ router.post('/admin/:id/blog-reject', authMiddleware, adminOrMasterMiddleware, a
   if (!appId) return res.status(400).json({ ok: false, error: 'applicationId 필수' });
   // ★ 사유 필수 — 리뷰어 화면·1:1 문의에 그대로 전달된다(사유 없는 반려는 리뷰어가 고칠 방법을 모른다).
   if (!reason) return res.status(400).json({ ok: false, error: '반려 사유를 입력해주세요(리뷰어에게 그대로 전달됩니다).' });
-  const client = await pool.connect();
+  const client = await pool.connect().catch((e) => { next(e); }); if (!client) return;
   try {
     await client.query('BEGIN');
     const { rows: cRows } = await client.query('SELECT * FROM recruit_campaigns WHERE id = $1 FOR UPDATE', [id]);
@@ -6475,7 +6478,7 @@ router.post('/admin/:id/blog-purchase-date', authMiddleware, adminOrMasterMiddle
   const pd = blogPurchaseDate.parsePurchaseDate(req.body && req.body.purchaseDate, new Date());
   if (!pd.ok) return res.status(pd.status).json({ ok: false, reason: pd.reason, error: pd.error });
   if (pd.none) return res.status(400).json({ ok: false, reason: 'purchase_date_required', error: '바꿀 구매 날짜를 골라 주세요.' });
-  const client = await pool.connect();
+  const client = await pool.connect().catch((e) => { next(e); }); if (!client) return;
   try {
     await client.query('BEGIN');
     const { rows: cRows } = await client.query('SELECT * FROM recruit_campaigns WHERE id = $1 FOR UPDATE', [id]);
@@ -6534,7 +6537,7 @@ router.post('/admin/:id/blog-approval-cancel', authMiddleware, adminOrMasterMidd
   if (!appId) return res.status(400).json({ ok: false, error: 'applicationId 필수' });
   // ★ 사유 필수 — 리뷰어 화면·1:1 문의에 그대로 전달된다(반려와 같은 규칙)
   if (!reason) return res.status(400).json({ ok: false, error: '취소 사유를 입력해주세요(리뷰어에게 그대로 전달됩니다).' });
-  const client = await pool.connect();
+  const client = await pool.connect().catch((e) => { next(e); }); if (!client) return;
   try {
     await client.query('BEGIN');
     const { rows: cRows } = await client.query('SELECT * FROM recruit_campaigns WHERE id = $1 FOR UPDATE', [id]);
@@ -6607,7 +6610,7 @@ router.post('/admin/:id/dismiss', authMiddleware, adminOrMasterMiddleware, async
   const { id } = req.params;
   const appId = parseInt(req.body.applicationId, 10);
   if (!appId) return res.status(400).json({ ok: false, error: 'applicationId 필수' });
-  const client = await pool.connect();
+  const client = await pool.connect().catch((e) => { next(e); }); if (!client) return;
   try {
     await client.query('BEGIN');
     const { rows: cRows } = await client.query('SELECT id, participation_mode FROM recruit_campaigns WHERE id = $1 FOR UPDATE', [id]);

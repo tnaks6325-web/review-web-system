@@ -713,12 +713,12 @@ router.get('/my-requests', async (req, res) => {
 
 // POST /api/review-edit/cancel  body: { phone8, requestId }
 //   리뷰어 본인이 대기중 요청을 스스로 취소 → 스테이징 파일 회수.
-router.post('/cancel', async (req, res) => {
+router.post('/cancel', async (req, res, next) => {
   const { requestId } = req.body;
   const p8 = _p8(req.body.phone8);
   if (p8.length !== 8 || !requestId) return res.status(400).json({ ok: false, error: '잘못된 요청입니다.' });
 
-  const client = await pool.connect();
+  const client = await pool.connect().catch((e) => { next(e); }); if (!client) return;
   try {
     const phoneList = await _getReviewerPhoneList(p8);
     await client.query('BEGIN');
@@ -1017,14 +1017,14 @@ _handlers.reviewEditApprove = async (req, res) => {
 //   ★ note(반려 사유) **필수**(사용자 확정) — 이 사유가 그대로 리뷰어 채팅에 자동 전송되므로,
 //     비워 두면 리뷰어는 "반려됐다"만 알고 무엇을 고쳐야 하는지 모른 채 다시 요청하게 된다.
 // (POST /api/review-edit/reject 공개 경로는 삭제 — Track B 프록시가 이 핸들러를 이름으로 부른다 · 결정 270)
-_handlers.reviewEditReject = async (req, res) => {
+_handlers.reviewEditReject = async (req, res, next) => {
   const { id, note } = req.body;
   if (!id) return res.json({ ok: false, error: 'id가 필요합니다.' });
   const rejectNote = _sanitizeReason(note || '');
   if (!rejectNote.trim()) return res.json({ ok: false, error: '반려 사유를 입력해 주세요. (리뷰어에게 그대로 전달됩니다)' });
 
   let committed = null;
-  const client = await pool.connect();
+  const client = await pool.connect().catch((e) => { next(e); }); if (!client) return;
   try {
     await client.query('BEGIN');
     const { rows } = await client.query(`SELECT * FROM review_edit_requests WHERE id = $1 FOR UPDATE`, [id]);
