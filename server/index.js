@@ -25,6 +25,9 @@ const REQUIRED_SCHEMA = [
   // 262 — 쿠팡 가격 변동(결정 549 · 없으면 가격 신고 기록·신고자 목록이 42703 으로 죽는다)
   ['campaign_price_reports', 'source'], ['campaign_price_reports', 'expected_amount'], ['campaign_price_reports', 'paid_amount'],
   ['campaign_price_alerts', 'seen_amount'], ['campaign_price_alerts', 'ae_notified_at'],
+  // 264 — 광고주 입금기한(결정 570 · 없으면 입금기한 창 읽기·저장이 42703/42P01 로 죽고, 정산 화면은 기한만 빠진다)
+  ['trackb_advertiser_prefs', 'due_mode'], ['trackb_advertiser_prefs', 'due_pay_first'], ['trackb_advertiser_prefs', 'due_pay_second'],
+  ['trackb_settlement_due', 'confirmed_on'], ['trackb_settlement_due', 'due_date'],
   // 240 — 체험단 투입 완료 알림톡 업체 설정(결정 484 · 없으면 설정 저장·자동 점검이 42703 으로 죽는다)
   ['trackb_advertiser_prefs', 'deploy_notify_enabled'], ['trackb_advertiser_prefs', 'notify_phone'],
   ['trackb_deploy_notify_sends', 'recipient_source'],   // 244 — 작업별 받는 번호(결정 502 · 없으면 자동 점검 장부 선점이 42703 으로 죽어 아무것도 안 간다)

@@ -150,7 +150,7 @@ function grab(name) {
 
 function screenPart() {
   console.log('D. 입금 판정 — 금액 기준');
-  const names = ['_setlPayState', 'setlSummaryHtml', '_awMD', '_manWon', '_shareBadge', '_wonFmt', '_setlIssueInvoiceUrl', '_homeSetlBag', '_homeSetlOf', '_setlIsUnpaid',
+  const names = ['_setlPayState', '_dueView', 'setlSummaryHtml', '_awMD', '_manWon', '_shareBadge', '_wonFmt', '_setlIssueInvoiceUrl', '_homeSetlBag', '_homeSetlOf', '_setlIsUnpaid',
     '_setlUnpaidRest', '_homeSetlMatch', '_homeSetlSumHtml', '_homeSetlChipsHtml', '_homeSetlCellHtml', '_homeSetlCtx', '_finVisible', '_openSettlementPaymentFor', 'openSettlementDocument',
     '_homeSetlReady', '_homeSetlInvalidate', '_homeSetlLoad', '_homeSetlRefresh', '_homeSetlPick', '_finRefresh', '_finSearch'];
   const modal = [];
@@ -177,6 +177,15 @@ function screenPart() {
   ok(box._setlPayState({ ...PART, paidAmount: 5000000 }) === 'paid', '다 들어오면 입금완료');
   ok(box._setlPayState({ linked: true, totalCost: null, paidAmount: 0, payment: { status: 'paid' } }) === 'paid', '총비용을 모르면 종전처럼 인트라넷 상태를 쓴다');
   ok(box._setlPayState({ linked: true, totalCost: 5000000, paidAmount: 0, payment: { status: 'unpaid' } }) === 'unpaid', '한 푼도 안 들어왔으면 미입금');
+
+  console.log('D2. 입금기한(결정 570)');
+  const UNPAID = { linked: true, totalCost: 5000000, paidAmount: 0, payment: { status: 'unpaid' } };
+  const payBtn = h => (h.match(/<button[^>]*openSettlementDocument\(event,'payment'\)[\s\S]*?<\/button>/) || [''])[0];
+  ok(payBtn(box.setlSummaryHtml(UNPAID)) === '<button type="button" class="tp3doc" disabled onclick="openSettlementDocument(event,\'payment\')"><span class="tp3dot"></span>입금<span class="tp3sub">미입금</span></button>',
+    '기한이 없으면 입금 칸은 종전과 같다(미입금 · 누를 수 없음)');
+  const dueBtn = payBtn(box.setlSummaryHtml({ ...UNPAID, dueDate: '2027-01-15', dueState: 'soon' }));
+  ok(/class="tp3doc due soon"/.test(dueBtn) && !/disabled/.test(dueBtn) && /<span class="tp3sub">1\/15까지<\/span>/.test(dueBtn),
+    '기한이 있으면 「1/15까지」 · due 표시 · 눌러 볼 수 있다');
 
   console.log('E. 홈 칸·거름');
   const t = (n, o) => ({ sheetId: 'sl', tabName: n, stats: {}, ...o });
