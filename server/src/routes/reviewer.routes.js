@@ -16,6 +16,7 @@ const {
 } = require('../services/reviewer.service');
 const pool = require('../db/pool');
 const { isDualBundleSql, dualCaptureCompleteSql } = require('../utils/dualCaptureComplete');
+const { captureWaivedSql } = require('../utils/captureWaived');
 const { logger } = require('../utils/logger');
 const { addClient, emitCsInquiry } = require('../utils/sse');
 const { _getReviewerPhoneList, PAYMENT_COL_KEYWORDS } = require('../services/search.service');
@@ -2293,6 +2294,8 @@ router.get('/my-missing-captures', async (req, res, next) => {
          /* ★★ 네이버·쿠팡 동시진행 묶음 주문은 사진을 구매처별 표에 두고 위 옛 칸을 채우지 않는다(결정 338).
             두 구매처 사진이 다 있으면 보완 대상이 아니다(결정 355 — 2026-11-09 묶음 17건 전부 오판). */
          AND NOT ${dualCaptureCompleteSql('os')}
+         /* 결정 575: 우리 장애로 캡처를 잃은 주문은 다시 받지 않는다. */
+         AND NOT ${captureWaivedSql('os')}
          /* 구매캡처가 빠졌더라도, 연결된 참여 작업의 리뷰가 제출완료라면 이미 끝난
             작업이다. 홈과 리뷰 내역 상단의 보완 알림에서 다시 독촉하지 않는다.
             campaign_participants.order_submission_id → 작업표 행의 불변 주문 링크로만
