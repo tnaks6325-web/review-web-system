@@ -188,7 +188,9 @@
   /** 옵션별 남음·기다림 — 어느 옵션 사진이 모자란지 한 줄로. */
   function optSumHtml() {
     var o = optList(), by = W.data.byOption; if (!o || !Array.isArray(by)) return '';
-    var short = by.filter(function (x) { return Number(x.waiting) > Number(x.free); }).map(function (x) { var hit = o.filter(function (y) { return y.key === x.key; })[0]; return '<span>' + esc(hit ? hit.label : x.key) + ' <b>' + (Number(x.waiting) - Number(x.free)) + '명</b></span>'; });
+    /* short = 서버가 실제 배분 순서로 계산한 「사진을 못 받는 사람」. 묶음 하나가 여러 옵션에 걸치면 waiting-free 로는 모자람이 안 보인다. */
+    var lack = function (x) { return x.short != null ? Number(x.short) || 0 : Math.max(0, Number(x.waiting) - Number(x.free)); };
+    var short = by.filter(function (x) { return lack(x) > 0; }).map(function (x) { var hit = o.filter(function (y) { return y.key === x.key; })[0]; return '<span>' + esc(hit ? hit.label : x.key) + ' <b>' + lack(x) + '명</b></span>'; });
     var un = Number(W.data.unknownOption) || 0;
     return (short.length ? '<div class="pbw-sum"><span>사진이 모자란 옵션</span>' + short.join('') + '</div>' : '') +
       (un ? '<div class="pbw-info warn" style="margin-top:12px"><span>어느 옵션을 샀는지 알 수 없는 참여자가 ' + un + '명 있어요. 이분들께는 「모든 옵션 공통」 사진만 나가요.</span></div>' : '');
