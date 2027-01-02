@@ -59,7 +59,7 @@ async function listReader(client,orderIds,caller){
  const found=[...orders.values()];
  const identities=byKey(await all('SELECT id,owner_reviewer_id FROM reviewer_identities WHERE id=ANY($1::uuid[])',[present(found.map(o=>o.participant_identity_id))]));
  const applications=await all('SELECT * FROM campaign_applications WHERE id=ANY($1::int[]) ORDER BY id',[present(found.flatMap(o=>[o.campaign_application_id,o.purchase_bundle_application_id]))]);
- // 주문의 카드 + 참여의 카드(주문 카드와 다를 수 있다 — 결정 568). 같은 번호는 한 번만.
+ // 주문의 카드 + 참여의 카드(주문 카드와 다를 수 있다 — 결정 569). 같은 번호는 한 번만.
  const cards=byKey(await require('./reviewerIdentityCards.service').readOrderCardBindings(client,present([...found,...applications].map(row=>row.participant_card_id))));
  const campaigns=byKey(await all('SELECT * FROM recruit_campaigns WHERE id=ANY($1::text[])',[present(applications.map(a=>a.campaign_id))]));
  const unlinked=found.filter(o=>o.campaign_application_id==null&&o.purchase_bundle_application_id==null);

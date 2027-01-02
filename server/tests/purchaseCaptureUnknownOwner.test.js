@@ -1,5 +1,5 @@
 'use strict';
-// 결정 568 ①②③ — "모름"을 "남"으로 보지 않는다: 빈 참여 소유자 · 참여 카드와 주문 카드가 다름 · 참여 번호 둘.
+// 결정 569 ①②③ — "모름"을 "남"으로 보지 않는다: 빈 참여 소유자 · 참여 카드와 주문 카드가 다름 · 참여 번호 둘.
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {BUNDLE}=require('./helpers/purchaseCaptureIntegrationFixture');

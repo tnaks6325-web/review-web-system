@@ -153,7 +153,7 @@ const BROKEN=[
  ['묶음 공고가 더는 동시진행이 아님',503,h=>h.pg.query("UPDATE recruit_campaigns SET channel='네이버' WHERE id='local-campaign'"),BUNDLE],
  ['묶음 참여 둘이 다른 공고',503,async h=>{await addCampaign(h,'c-two',{tab:'묶음 시험',channel:'네이버+쿠팡'});await addApplication(h,51,'c-two',BUNDLE);},BUNDLE],
 ];
-// 결정 568: 잘못된 주문은 그것만 빠진다. 남는 것이 없을 때만 종전과 같은 오류를 낸다(빈 목록이 "주문 없음"처럼 보이지 않게).
+// 결정 569: 잘못된 주문은 그것만 빠진다. 남는 것이 없을 때만 종전과 같은 오류를 낸다(빈 목록이 "주문 없음"처럼 보이지 않게).
 test('잘못된 주문 하나 = 그 주문만 빠지고, 남는 것이 없으면 종전과 같은 코드·상태로 실패 · 연결을 돌려준다',async()=>{
  for(const [name,status,breakIt,bad]of BROKEN){
   const h=await fixture();
@@ -174,7 +174,7 @@ test('잘못된 주문 하나 = 그 주문만 빠지고, 남는 것이 없으면
 });
 
 // 리뷰어가 낸 묶음 주문은 참여 확정(confirmHoldInTx)에서 campaign_application_id(bigint → 글자)도 채워진다.
-// 결정 568 전에는 "1" 과 1 을 둘로 세어 거절했다.
+// 결정 569 전에는 "1" 과 1 을 둘로 세어 거절했다.
 test('묶음 주문에 두 참여 번호가 함께 있으면 한 참여로 센다 — 두 경로가 똑같이 답한다',async()=>{
  const h=await fixture();
  try{
@@ -206,7 +206,7 @@ test('페이지를 다 채운 뒤의 잘못된 주문은 오류를 내지 않는
   const first=await listed(h,self,1);
   assert.deepEqual(first,await expected(h,self,1));assert.equal(first.ok.items.length,1);assert.equal(first.ok.hasMore,true);
   const second=await listed(h,self,2);
-  assert.deepEqual([ids(second).sort(),second.ok.hasMore],[[SINGLE,BUNDLE].sort(),true],'결정 568: 빠진 주문이 있으면 더 있다고 알린다');
+  assert.deepEqual([ids(second).sort(),second.ok.hasMore],[[SINGLE,BUNDLE].sort(),true],'결정 569: 빠진 주문이 있으면 더 있다고 알린다');
  }finally{await h.pg.close();}
 });
 

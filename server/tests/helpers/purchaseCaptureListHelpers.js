@@ -1,5 +1,5 @@
 'use strict';
-// 구매사진 목록 시험 3개(purchaseCaptureListBatch · UnknownOwner · ListSkip)가 함께 쓰는 준비물 — 결정 567·568.
+// 구매사진 목록 시험 3개(purchaseCaptureListBatch · UnknownOwner · ListSkip)가 함께 쓰는 준비물 — 결정 567·569.
 // 시험 파일이 아니다(실행기는 tests/ 바로 아래 *.test.js 만 돈다).
 const {test}=require('node:test');
 const assert=require('node:assert/strict');

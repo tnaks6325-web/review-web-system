@@ -1,5 +1,5 @@
 'use strict';
-// 결정 568 ④ — 목록은 문제 주문만 뺀다 · 받는 세 경우가 한 목록에서 함께 열린다.
+// 결정 569 ④ — 목록은 문제 주문만 뺀다 · 받는 세 경우가 한 목록에서 함께 열린다.
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {fixture,SINGLE,BUNDLE}=require('./helpers/purchaseCaptureIntegrationFixture');

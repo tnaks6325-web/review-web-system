@@ -9,7 +9,7 @@ const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const fail=(code,error,status=409)=>Object.assign(new Error(error),{code,status,error});
 const publicRequest=r=>r?{id:r.id,status:r.status,createdAt:r.created_at??r.createdAt,updatedAt:r.updated_at??r.updatedAt,note:r.note||''}:null;
 const unavailable=()=>fail('CAPTURE_UNAVAILABLE','사진 기록을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',503);
-// 목록에서 그 주문 하나만 빼는 오류(결정 568). 마지막 것은 assertOrderLinks 의 끊긴 연결. 그 밖의 오류는 목록 전체가 실패한다.
+// 목록에서 그 주문 하나만 빼는 오류(결정 569). 마지막 것은 assertOrderLinks 의 끊긴 연결. 그 밖의 오류는 목록 전체가 실패한다.
 const LIST_SKIP=new Set(['CAPTURE_AFFINITY_CHANGED','CAPTURE_OWNERSHIP_UNKNOWN','dual_scope_changed_retry']);
 function createService({db,drive,requestInTx}={}){
  db=db||require('../db/pool');
@@ -49,7 +49,7 @@ function createService({db,drive,requestInTx}={}){
    if(!card||card.owner_reviewer_id!==order.owner_reviewer_id)throw fail('CAPTURE_AFFINITY_CHANGED','주문 명의 연결을 확인할 수 없어요. 담당자에게 문의해 주세요.');
    if(!forStaff&&session.loginKind==='sub'&&card.phone8!==session.loginPhone8)throw fail('CAPTURE_FORBIDDEN','현재 로그인한 명의의 주문만 확인할 수 있어요.',403);
   }
-  // 번호는 값으로 센다 — bigint 칸은 글자("7"), integer 칸은 숫자(7)로 온다(결정 568).
+  // 번호는 값으로 센다 — bigint 칸은 글자("7"), integer 칸은 숫자(7)로 온다(결정 569).
   const expectedApps=[...new Set([order.campaign_application_id,order.purchase_bundle_application_id].filter(x=>x!=null).map(String))];
   const apps=await read.applications(expectedApps);
   const moved=()=>fail('CAPTURE_AFFINITY_CHANGED','주문 연결이 바뀌었어요. 담당자에게 문의해 주세요.');
