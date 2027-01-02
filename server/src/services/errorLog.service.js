@@ -67,6 +67,9 @@ const STEP_LABELS = {
   // 결정 326 — CORS 차단(허용 안 된 주소의 요청). 정상 차단은 경고, 운영 화면 주소가 막힌 것은 치명.
   cors_blocked:                       '허용 목록 밖 주소의 요청 차단(정상 차단 · CORS)',
   cors_own_origin_blocked:            '운영 화면 주소의 요청이 막힘(허용 주소 설정 누락 의심 · CORS)',
+  // 결정 572 — 느린 서버 자리 감시
+  server_slow:                        '서버 속도 감시(평소보다 느림 · 다시 배포 필요)',
+  server_db_blocked:                  '서버 속도 감시(데이터베이스 통신 안 됨)',
 };
 
 // category: 무엇이(어떤 종류의) 에러가
