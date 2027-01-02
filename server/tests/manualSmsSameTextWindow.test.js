@@ -390,12 +390,35 @@ const fnSrc = (src, name, prefix = 'function ') => {
       const mine = (await db.query(`SELECT hashtext('manual_sms_same_text') AS a, hashtext('dual_evidence_sha') AS b`)).rows[0];
       ok('번호 잠금 첫 키가 작업 잠금·증빙 해시 잠금 첫 키와 다르다', mine.a !== mine.b && names.every(n => jl._lockKeys(n)[0] !== mine.a), mine);
     }
-    ok('문자 발송 호출처 = manualMessage 한 곳(자동/크론 문자 없음)', (() => {
+    {
+      // 문자를 보내는 곳은 둘뿐 — 직원이 누르는 manualMessage, 그리고 유일한 자동 문자인 서버 알림(결정 572 · 사용자 확정 2027-01-02).
       const dir = path.join(SERVER, 'src');
-      const hits = [];
-      (function walk(d) { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else if (/\.js$/.test(f) && /\.sendSms\(/.test(fs.readFileSync(p, 'utf8'))) hits.push(path.relative(dir, p)); } })(dir);
-      return hits.length === 1 && hits[0] === path.join('services', 'manualMessage.service.js');
-    })());
+      const files = [];
+      (function walk(d) { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else if (/\.js$/.test(f)) files.push([path.relative(dir, p), fs.readFileSync(p, 'utf8')]); } })(dir);
+      const manual = path.join('services', 'manualMessage.service.js');
+      const watcher = path.join('services', 'serverSpeedWatch.service.js');
+      const provider = path.join('services', 'solapi.service.js');
+      // 이름이 나오기만 해도 센다 — `const { sendSms } = …` 처럼 적은 세 번째 호출처도 걸린다.
+      const hits = files.filter(([n, s]) => n !== provider && /\bsendSms\b/.test(s)).map(([n]) => n).sort();
+      ok('문자 발송 호출처 = manualMessage · 서버 알림(결정 572) 두 곳뿐', JSON.stringify(hits) === JSON.stringify([manual, watcher]), hits);
+
+      const w = (files.find(([n]) => n === watcher) || [])[1] || '';
+      const all = (re) => [...w.matchAll(re)].map(m => m[1] || m[0]);
+      ok('★ 서버 알림의 받는 번호 = SLOW_SERVER_ALERT_PHONE 하나',
+        all(/\bto\s*:/g).length === 1 && /await sendSms\(\{ to: phone, /.test(w) && all(/\bsendSms\(/g).length === 2
+        && all(/\bphone\s*=(?!=)/g).length === 1 && /const phone = koreanMobile\(env\.SLOW_SERVER_ALERT_PHONE\);/.test(w));
+      const tables = all(/\b(?:FROM|INTO|UPDATE|JOIN)\s+([a-z_][a-z0-9_]*)/g);
+      const requires = all(/require\('([^']+)'\)/g);
+      ok('★ 서버 알림은 번호를 표나 요청에서 읽지 않는다(상태 줄 표만 · 다른 서비스 0 · 요청 객체 0)',
+        tables.length > 0 && tables.every(t => t === 'app_settings')
+        && requires.every(r => ['perf_hooks', '../db/pool', '../utils/logger', './solapi.service', './errorLog.service'].includes(r))
+        && !/\breq\b/.test(w), { tables, requires });
+      const users = files.filter(([n, s]) => n !== watcher && /serverSpeedWatch\.service/.test(s));
+      ok('★ 서버 알림을 부르는 곳은 크론 하나 · 인자 없이(번호·발송 함수를 바꿔 끼울 수 없다)',
+        users.length === 1 && users[0][0] === path.join('jobs', 'cron.js')
+        && users[0][1].split('serverSpeedWatch.service').length === 2
+        && users[0][1].includes("require('../services/serverSpeedWatch.service').start();"), users.map(u => u[0]));
+    }
     ok('★ 작업보드 화면도 같은 번호 두 참여건을 둘 다 보낸다(_msOkItems 번호당 1명 폐지 · 사장님 확정 2026-11-10)', (() => {
       const html = fs.readFileSync(path.join(SERVER, '..', 'frontend', 'workdesk.html'), 'utf8');
       const m = html.match(/function _msOkItems\(\)\{[\s\S]*?\n\}/);
