@@ -974,10 +974,12 @@ async function searchByName(query, phone8, opts = {}) {
         const sheetIds = [...new Set(multiSlotItems.map(r => r.sheetId))];
         const tabNames = [...new Set(multiSlotItems.map(r => r.tabName))];
         const rowIdxs  = [...new Set(multiSlotItems.map(r => r.rowIndex))];
+        // 지운 사진(trashed)은 낸 칸이 아니다 — 리뷰어 홈이 이 목록의 개수로 진행률을 센다.
         const { rows: subRows } = await pool.query(
           `SELECT sheet_id, tab_name, row_index, slot_key
              FROM review_submissions
-            WHERE sheet_id = ANY($1) AND tab_name = ANY($2) AND row_index = ANY($3)`,
+            WHERE sheet_id = ANY($1) AND tab_name = ANY($2) AND row_index = ANY($3)
+              AND COALESCE(slot_key, '') <> 'trashed'`,
           [sheetIds, tabNames, rowIdxs]
         );
         const coverMap = new Map();
@@ -1201,7 +1203,8 @@ async function searchByNameFallback(q, p8, SELECT_FIELDS, includeSubmitted) {
       const { rows: subRows } = await pool.query(
         `SELECT sheet_id, tab_name, row_index, slot_key
            FROM review_submissions
-          WHERE sheet_id = ANY($1) AND tab_name = ANY($2) AND row_index = ANY($3)`,
+          WHERE sheet_id = ANY($1) AND tab_name = ANY($2) AND row_index = ANY($3)
+            AND COALESCE(slot_key, '') <> 'trashed'`,
         [
           [...new Set(multiSlotItems.map(r => r.sheetId))],
           [...new Set(multiSlotItems.map(r => r.tabName))],

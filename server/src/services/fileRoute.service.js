@@ -165,7 +165,7 @@ async function markRoutedCore({ fileId, fromSlot, by = 'auto:upload' } = {}) {
     await _db().query(
       `UPDATE review_submissions
           SET routed_from_slot = $2, routed_at = NOW(), routed_by = $3
-        WHERE file_id = $1`, [fileId, fromSlot, by]);
+        WHERE file_id = $1 AND COALESCE(slot_key, '') <> 'trashed'`, [fileId, fromSlot, by]);   // 삭제 이력을 덮지 않는다(결정 574)
   } catch (e) {
     logger.warn(`[fileRoute] 이동 이력 기록 실패(무시 — migration 091 확인): ${e.message}`);
   }
