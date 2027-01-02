@@ -920,7 +920,7 @@ _handlers.reviewEditApprove = async (req, res) => {
       await client.query(
         `UPDATE review_submissions
             SET file_id = $1, file_url = $2, file_name = $3, file_hash = NULL
-          WHERE file_id = $4 AND sheet_id = $5 AND tab_name = $6 AND row_index = $7`,
+          WHERE file_id = $4 AND sheet_id = $5 AND tab_name = $6 AND row_index = $7 AND COALESCE(slot_key, '') <> 'trashed'`,
         [r.new_file_id, finalUrl, finalName, r.old_file_id, r.sheet_id, r.tab_name, r.row_index]
       );
       // 새 파일 ID에는 기존 검수 판정을 승계하지 않는다. pending 원장을 먼저 만들어 두면

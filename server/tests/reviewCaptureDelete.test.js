@@ -590,6 +590,189 @@ async function openDb() {
     t('직원 POST 성공', done.statusCode === 200 && done.body.ok === true, done.body);
   }
 
+  /* ── 14) 영수증 판정 = 작업보드와 같다 ───────────────────────── */
+  console.log('\n14) 작업보드가 영수증이라 부르는 파일은 지우지 않는다');
+  // 추가컷은 선택 칸 — 리뷰 1장으로 실제 「제출 완료」가 되어야 삭제 뒤 미제출 확인이 뜻을 갖는다.
+  const SLOTS = [{ key: 'review', label: '리뷰' }, { key: 'slot2', label: '현금영수증' }, { key: 'slot3', label: '추가컷', required: false }];
+  const AI_RECEIPT = { format: { verdict: 'fail', kind: 'receipt' } };
+  const setInsp = (p, id, slot, { checks, status = 'fail', resolution = null }) => q(
+    `INSERT INTO review_inspections (file_id, sheet_id, tab_name, row_index, reviewer_name, slot_key, status, resolution, checks)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)
+     ON CONFLICT (file_id) DO UPDATE SET status=EXCLUDED.status, resolution=EXCLUDED.resolution, checks=EXCLUDED.checks`,
+    [id, p.sheetId, p.tabName, p.seq, p.name, slot, status, resolution, JSON.stringify(checks)]);
+  const addFile = async (p, id, slot, insp) => {
+    await q(`INSERT INTO review_submissions (sheet_id, tab_name, row_index, reviewer_name, file_id, source, slot_key, uploaded_at) VALUES ($1,$2,$3,$4,$5,'upload',$6,NOW())`,
+      [p.sheetId, p.tabName, p.seq, p.name, id, slot]);
+    if (insp) await setInsp(p, id, slot, insp);
+  };
+  const sub = id => one('SELECT * FROM review_submissions WHERE file_id=$1', [id]);
+  const inspRow = id => one('SELECT status, resolution, slot_key, checks FROM review_inspections WHERE file_id=$1', [id]);
+  const board = async p => (await trackB.reviewImagesForTab({ sheetId: p.sheetId, tabName: p.tabName, includeReceipt: true, maxPerRow: Infinity }))[String(p.seq)] || [];
+  const boardSlot = async (p, id) => ((await board(p)).find(f => f.fileId === id) || {}).slot;
+  const mine = async p => (await search.searchByName(p.name, p.phone8)).results.find(r => r.sheetId === p.sheetId && Number(r.rowIndex) === p.seq);
+  {
+    const p = await submitted(await makeTab('r1', { captureSlots: SLOTS }));
+    const R = 'drv_r1_custom_000000';
+    await addFile(p, R, 'slot3', { checks: AI_RECEIPT });
+    t('① 삭제 전에는 제출 상태', (await state(p)).ri.is_submitted === true);
+    const pre = await look(p);
+    t('① 직접 만든 칸의 AI 영수증은 GET 목록에 없다', pre.files.map(f => f.fileId).join() === p.fileId, pre.files);
+    const out = await del(p);
+    const row = await sub(R);
+    t('① 리뷰는 삭제 · 영수증은 칸·드라이브 그대로', out.ok === true && (await sub(p.fileId)).slot_key === 'trashed' && row.slot_key === 'slot3' && !trashed.includes(R), { out, row });
+    t('① 작업보드는 계속 영수증으로 보여주고 줄은 미제출', await boardSlot(p, R) === 'receipt' && (await state(p)).ri.is_submitted === false);
+  }
+  {
+    const p = await submitted(await makeTab('r2', { captureSlots: SLOTS }));
+    const R = 'drv_r2_stray_0000000';
+    await addFile(p, R, 'review', { checks: AI_RECEIPT });
+    await q(`UPDATE review_submissions SET completed_at=NOW(), file_hash='hash-r2' WHERE file_id=$1`, [R]);
+    t('② 삭제 전에는 제출 상태', (await state(p)).ri.is_submitted === true);
+    const inspBefore = JSON.stringify(await inspRow(R));
+    const out = await del(p);
+    const row = await sub(R);
+    t('② 리뷰 칸에 잘못 넣은 영수증: 남기되 영수증 칸으로(이력 기록 · 완료 시각 비움 · 지문 그대로)', out.ok === true && out.trashed === 1
+      && row.slot_key === 'slot2' && row.routed_from_slot === 'review' && row.routed_by === 'review-delete:가짜직원' && !!row.routed_at
+      && row.completed_at === null && row.file_hash === 'hash-r2', { out, row });
+    t('② 검수 줄·드라이브는 안 건드린다', inspBefore === JSON.stringify(await inspRow(R)) && !trashed.includes(R), await inspRow(R));
+    t('② 작업보드는 영수증으로', await boardSlot(p, R) === 'receipt');
+    const after = await mine(p);
+    t('② 리뷰어 홈의 낸 칸에 리뷰가 없다', !!after && !after.submittedSlots.includes('review'), after);
+    const up = await upload(p, image('r2-again'));
+    const res = await submit(p, up.uploadBatchId);
+    t('② 리뷰어가 실제 처리기로 다시 올리고 제출', up.uploaded === 1 && res.statusCode === 200 && !res.body.error && (await state(p)).ri.is_submitted === true, { up, body: res.body });
+  }
+  {
+    const p = await submitted(A);
+    const R = 'drv_r3_approved_00000';
+    await addFile(p, R, 'review', { checks: AI_RECEIPT, status: 'resolved', resolution: 'ok' });
+    const out = await del(p);
+    t('③ 직원이 정상 확정한 리뷰 칸 사진은 리뷰다 → 삭제', out.ok === true && out.trashed === 2 && (await sub(R)).slot_key === 'trashed' && trashed.includes(R), out);
+  }
+  {
+    const p = await submitted(A);
+    await setInsp(p, p.fileId, 'review', { checks: AI_RECEIPT });
+    const pre = await look(p);
+    t('④ 사진이 AI 영수증 하나뿐: 목록 0 · 막지 않음', pre.files.length === 0 && pre.block === null && pre.submitted === true, pre);
+    const out = await del(p);
+    const s = await state(p);
+    t('④ 삭제 성공 · 휴지통 0 · 미제출 · 대표 사진 비움', out.ok === true && out.trashed === 0 && out.kept === 0
+      && s.ri.is_submitted === false && s.rp.status === 'pending' && s.ri.review_file_id === null, { out, s });
+    const row = await sub(p.fileId);
+    t('④ 사진은 남고 영수증 칸으로(현금영수증 칸이 없는 작업 = receipt)', row.slot_key === 'receipt' && row.routed_from_slot === 'review'
+      && !trashed.includes(p.fileId) && await boardSlot(p, p.fileId) === 'receipt', row);
+  }
+
+  /* ── 15) 칸 × 증거 전 조합 ─────────────────────────────────── */
+  console.log('\n15) 칸 × 검수 증거 전 조합');
+  {
+    const p = await submitted(await makeTab('r5', { captureSlots: SLOTS }));
+    const evidence = {
+      none: null,
+      review: { checks: { format: { verdict: 'pass', kind: 'review' } }, status: 'pass' },
+      ai: { checks: AI_RECEIPT },
+      approved: { checks: AI_RECEIPT, status: 'resolved', resolution: 'ok' },
+      bad: { checks: AI_RECEIPT, status: 'resolved', resolution: 'bad' },
+      aipending: { checks: AI_RECEIPT, status: 'pending' },
+      rv: { checks: { receiptValidation: { verdict: 'warn', status: 'unverified' } }, status: 'suspect' },
+      rvok: { checks: { receiptValidation: { verdict: 'warn' } }, status: 'resolved', resolution: 'ok' },
+    };
+    const all = [p.fileId];
+    for (const slot of ['review', 'slot2', 'slot3', 'receipt', 'cash_receipt', 'order_capture']) {
+      for (const [name, insp] of Object.entries(evidence)) {
+        const id = `drv5_${slot}_${name}_000000`;
+        await addFile(p, id, slot, insp);
+        all.push(id);
+      }
+    }
+    const before = await board(p);
+    const expected = before.filter(f => f.slot !== 'receipt' && f.slot !== 'order_capture').map(f => f.fileId).sort();
+    const pre = await look(p);
+    const listed = pre.files.map(f => f.fileId).sort();
+    t('⑤ 미리보기 목록 = 작업보드에서 영수증도 구매캡처도 아닌 파일', before.length === all.length && JSON.stringify(listed) === JSON.stringify(expected), { listed, expected });
+    const out = await del(p);
+    const rows = new Map((await state(p)).subs.map(r => [r.file_id, r]));
+    const deleted = all.filter(id => rows.get(id).slot_key === 'trashed').sort();
+    t('⑤ 지운 것 = 그 목록 그대로(드라이브도)', out.ok === true && JSON.stringify(deleted) === JSON.stringify(expected)
+      && expected.every(id => trashed.includes(id)) && all.filter(id => !expected.includes(id)).every(id => !trashed.includes(id)), { out, deleted });
+    const moved = all.filter(id => rows.get(id).slot_key !== 'trashed' && rows.get(id).routed_from_slot).sort();
+    t('⑤ 영수증 칸으로 옮긴 것 = 리뷰 칸의 영수증 중 입금 전용 판정이 없고 검수 대기가 아닌 것뿐',
+      JSON.stringify(moved) === JSON.stringify(['drv5_review_ai_000000', 'drv5_review_bad_000000']) && moved.every(id => rows.get(id).slot_key === 'slot2'), moved);
+    const after = new Map((await board(p)).map(f => [f.fileId, f.slot]));
+    t('⑤ 남긴 파일은 작업보드에서 전과 같은 자리', before.filter(f => !expected.includes(f.fileId)).every(f => after.get(f.fileId) === f.slot)
+      && expected.every(id => !after.has(id)), [...after]);
+  }
+  {
+    const p = await submitted(await makeTab('r5b', { captureSlots: SLOTS }));
+    const V = 'drv_r5b_verified_0000';
+    await addFile(p, V, 'review', { checks: { receiptValidation: { verdict: 'pass', status: 'ok' } }, status: 'pass' });
+    const gate = async () => [...(await require('../src/services/paymentReceiptGate.service')
+      .cashReceiptSubmissionStates(pool, [{ sheetId: p.sheetId, tabName: p.tabName, rowIndex: p.seq }])).values()][0];
+    const before = await gate();
+    t('⑤-1 삭제 전: 영수증 대상 · 미확인', before.required === true && before.submitted === false, before);
+    const out = await del(p);
+    const after = await gate();
+    t('★ ⑤-1 삭제가 영수증 확인 상태를 바꾸지 않는다(전용 판정이 있는 파일은 옮기지 않음)', out.ok === true && after.submitted === false && (await sub(V)).slot_key === 'review', { after, row: await sub(V) });
+  }
+
+  /* ── 16) 삭제가 끝난 뒤 도착한 교체·판정 ─────────────────────── */
+  console.log('\n16) 올리는 중이던 교체 · 늦게 온 쓰기');
+  const replace = require('../src/services/reviewCaptureReplace.service').replaceReviewCapture;
+  /** 교체의 드라이브 업로드가 끝나기 전에 삭제를 끝낸다. */
+  async function replaceWhileDeleting(p, afterDelete) {
+    const realUpload = drive.uploadFileBase64;
+    const seen = {};
+    drive.uploadFileBase64 = async (...a) => {
+      const r = await realUpload(...a);
+      seen.newId = r.id;
+      seen.deleted = await del(p, [p.fileId]);
+      if (afterDelete) afterDelete();
+      return r;
+    };
+    try {
+      seen.out = await replace({ sheetId: p.sheetId, tabName: p.tabName, rowId: p.rowId, oldFileId: p.fileId, imageBase64: image('swap' + p.n), mimeType: 'image/jpeg', by: '가짜직원' });
+    } finally { drive.uploadFileBase64 = realUpload; intercept = null; }
+    return seen;
+  }
+  {
+    const p = await submitted(A);
+    const r = await replaceWhileDeleting(p);
+    t('⑥ 삭제는 그 사이에 끝났다', r.deleted.ok === true, r.deleted);
+    t('★ ⑥ 교체는 capture_changed', r.out.ok === false && r.out.error === 'capture_changed', r.out);
+    const s = await state(p);
+    t('⑥ 새 파일은 휴지통 · 원장에 없음 · 줄은 미제출', trashed.includes(r.newId) && !(await sub(r.newId))
+      && s.ri.review_file_id === null && s.ri.is_submitted === false, { s, id: r.newId });
+  }
+  {
+    const p = await submitted(A);
+    await replaceWhileDeleting(p, () => {   // 재확인이 통과해 버려도 UPDATE 가 trashed 줄을 건드리지 않는다
+      intercept = async sql => (/review_index WHERE review_file_id=\$1 AND sheet_id/.test(sql) ? { rows: [{}], rowCount: 1 } : undefined);
+    });
+    const row = await sub(p.fileId);
+    t('⑥-1 교체의 UPDATE 는 trashed 줄에 쓰지 않는다', !!row && row.slot_key === 'trashed', await state(p));
+  }
+  {
+    const p = await submitted(A);
+    assert((await del(p)).ok === true);
+    const NEW = 'drv_late_approve_0000';
+    const reqId = (await one(`INSERT INTO review_edit_requests (sheet_id, tab_name, row_index, phone8, old_file_id, new_file_id, slot_key)
+      VALUES ($1,$2,$3,$4,$5,$6,'review') RETURNING id`, [p.sheetId, p.tabName, p.seq, p.phone8, p.fileId, NEW])).id;
+    drive.getFileParents = async () => ({ parents: ['FAKE_PARENT_0000000'] });
+    drive.moveAndRenameFile = drive.moveFile = drive.renameFile = async () => ({});
+    const res = await call(require('../src/routes/reviewEdit.routes').handlers.reviewEditApprove, { body: { id: reqId } });
+    const row = await sub(p.fileId);
+    t('⑥-2 리뷰어 교체 승인도 trashed 줄에 새 파일을 넣지 않는다', !!row && row.slot_key === 'trashed' && !(await sub(NEW)), { body: res.body, row });
+  }
+  {
+    const p = await submitted(A);
+    assert((await del(p)).ok === true);
+    await inspect.saveFileHash({ fileId: p.fileId, fileHash: 'late-hash' });
+    t('⑥-3 늦게 끝난 검수가 지운 사진의 지문을 다시 적지 않는다', (await sub(p.fileId)).file_hash === null, await sub(p.fileId));
+    await require('../src/services/fileRoute.service').markRouted({ fileId: p.fileId, fromSlot: 'slot9', by: 'auto:upload' });
+    const row = await sub(p.fileId);
+    t('⑥-4 늦게 온 자동 이동 기록이 삭제 이력을 덮지 않는다', row.routed_from_slot === 'review' && row.routed_by === 'review-delete:가짜직원', row);
+  }
+
   console.log(`\n✅ reviewCaptureDelete: ${pass} checks passed`);
   process.exit(0);
 })().catch(e => { console.error('\n❌ FAILED:', e && e.stack ? e.stack : e); process.exit(1); });

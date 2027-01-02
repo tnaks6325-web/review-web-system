@@ -11,17 +11,20 @@
  * ★★ 쓰기 순서 계약: 참여 원장(fulfilled→pending · 증거 제거)을 **작업표 칸을 비우기 전에** 푼다. 반대면 migration 162 트리거가
  *   "종전에 완료였고 칸만 비었다"로 보고 완료를 되살린다.
  * ★★ 지운 파일은 원장에서 `trashed` + **file_hash 비움** — 같은 캡처를 맞는 작업에 다시 내면 「중복」이 되면 안 된다.
+ * ★★ 지울 파일 = 작업보드가 **리뷰로 보여 주는** 파일. 보드가 영수증이라 부르는 파일(utils/receiptFileRole — 보드와 같은 판정)은
+ *   지우지 않는다. 그중 리뷰 칸에 남은 것(리뷰어가 칸을 잘못 고름)은 영수증 칸으로 옮긴다 — 남겨 두면 리뷰어 화면이 「냄」으로 센다.
  * ★ 영수증 줄·사진 묶음의 「리뷰 냄」(reviewed_at)은 건드리지 않는다 — 이미 썼을 수 있는 영수증·사진이 남에게 가면 안 된다.
  * ★ 트랜잭션·잠금 틀은 `trackB.service._runWorkdeskMutation` 이 갖는다(이 파일은 COMMIT 하지 않는다).
  */
 const driveService = require('./drive.service');
 const { logger } = require('../utils/logger');
+const { RECEIPT_EVIDENCE_COLUMNS, receiptEvidenceOf, isReceiptFile } = require('../utils/receiptFileRole');
 
 const NOTICE_TEXT = '제출하신 리뷰가 삭제되었습니다. 리뷰를 다시 확인하신 뒤 새로 제출해 주세요.';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 결정 이전 방식의 종결·취소 표시 — 리뷰어 제출(lockTarget)이 거절하는 값과 같다(지워도 다시 낼 수 없다). */
 const LEGACY_CLOSED_MARKS = ['미제출', '미작성 종결', '취소건'];
-const NOT_REVIEW_SLOTS = ['order_capture', 'receipt', 'cash_receipt', 'trashed'];
+const NOT_REVIEW_SLOTS = ['order_capture', 'trashed'];   // 영수증 칸은 isReceiptFile 이 거른다
 
 const _str = v => String(v == null ? '' : v).trim();
 
@@ -43,11 +46,16 @@ async function _loadIndex(db, { sheetId, tabName }, seq, { lock = false } = {}) 
   return rows[0] || null;
 }
 
-/** 작업보드 「리뷰 캡처」에 보이는 파일 = 이 줄 원장에서 구매캡처·영수증·이미 지운 것을 뺀 것 + 원장에 없는 대표 사진. */
+/**
+ * `files` = 작업보드 「리뷰 캡처」에 보이는 파일: 이 줄 원장에서 구매캡처·영수증·이미 지운 것을 뺀 것 + 원장에 없는 대표 사진.
+ * `strays` = 영수증인데 리뷰 칸('review')에 남은 파일 → `receiptKey` 칸으로 옮긴다.
+ *   ★ 옮겨서 입금 판정이 달라질 수 있는 것은 옮기지 않는다: 영수증 검수 증거(receiptValidation)가 있으면 영수증 칸에서 「제출」로
+ *     세어져 막혀 있던 지급이 풀리고, 검수 대기(pending)면 스윕이 옮긴 칸을 보고 영수증으로 검증한다.
+ */
 async function _reviewFiles(db, { sheetId, tabName }, seq, index, config) {
   const { rows } = await db.query(
     `SELECT rs.file_id, rs.slot_key, COALESCE(rs.uploaded_at, rs.created_at) AS at,
-            (COALESCE(ri.checks, '{}'::jsonb) ? 'receiptValidation') AS receipt_checked
+            ${RECEIPT_EVIDENCE_COLUMNS}
        FROM review_submissions rs
        LEFT JOIN review_inspections ri ON ri.file_id = rs.file_id
       WHERE rs.sheet_id=$1 AND rs.tab_name=$2 AND rs.row_index=$3 AND rs.file_id IS NOT NULL AND rs.file_id <> ''
@@ -57,20 +65,27 @@ async function _reviewFiles(db, { sheetId, tabName }, seq, index, config) {
   try {
     campaignCashReceipt = await require('./cashReceiptContext.service')
       .cashReceiptRequiredForTab({ sheetId, tabName, client: db }) === true;
-  } catch (_) { campaignCashReceipt = false; }   // 공고 설정만으로 생기는 칸의 키는 'receipt' — 아래 고정 목록이 이미 뺀다
+  } catch (_) { campaignCashReceipt = false; }   // 공고 설정만으로 생기는 칸의 키는 'receipt' — 아래 기본값과 같다
   const { cashReceiptSlotInfo } = require('../utils/captureSlots');
   const slot = cashReceiptSlotInfo(config && config.capture_slots, config && config.income_type, campaignCashReceipt).slot;
-  const skip = new Set(NOT_REVIEW_SLOTS);
-  if (slot && slot.key) skip.add(slot.key);
+  const receiptKey = (slot && slot.key) || 'receipt';
 
   const files = [];
+  const strays = [];
   for (const r of rows) {
-    if (skip.has(r.slot_key || 'review') || r.receipt_checked === true) continue;
-    files.push({ fileId: r.file_id, at: r.at || null });
+    const raw = r.slot_key || 'review';
+    if (NOT_REVIEW_SLOTS.includes(raw)) continue;
+    const evidence = receiptEvidenceOf(r);
+    if (!isReceiptFile(raw, evidence, receiptKey)) { files.push({ fileId: r.file_id, at: r.at || null }); continue; }
+    if (raw === 'review' && receiptKey !== 'review' && !evidence.receiptValidation && evidence.inspectionStatus !== 'pending') {
+      strays.push(r.file_id);
+    }
   }
   const primary = index && index.review_file_id;
-  if (primary && !rows.some(r => r.file_id === primary)) files.push({ fileId: primary, at: index.review_file_at || null });
-  return files;
+  if (primary && !rows.some(r => r.file_id === primary) && !isReceiptFile('review', {}, receiptKey)) {
+    files.push({ fileId: primary, at: index.review_file_at || null });
+  }
+  return { files, strays, receiptKey };
 }
 
 /**
@@ -114,7 +129,7 @@ async function _payout(db, { sheetId, tabName }, row, index) {
 
 /**
  * 거절 판정 + 지울 대상. 미리보기와 삭제가 **같이** 쓴다(쓰기 0).
- * @returns {{files, submitted, payout, headers, block:(string|null)}}
+ * @returns {{files, strays, receiptKey, submitted, payout, headers, block:(string|null)}}
  */
 async function _evaluate(db, coord, row, index, deps) {
   const { sheetId, tabName } = coord;
@@ -122,7 +137,7 @@ async function _evaluate(db, coord, row, index, deps) {
     `SELECT is_closed, archived_rounds, capture_slots, income_type, workboard_schema_version
        FROM tab_configs WHERE sheet_id=$1 AND tab_name=$2`, [sheetId, tabName]);
   const config = cfg[0] || null;
-  const files = await _reviewFiles(db, coord, row.seq, index, config);
+  const { files, strays, receiptKey } = await _reviewFiles(db, coord, row.seq, index, config);
   const headers = await _submitHeaders(db, coord, row, index, config);
   const { rows: rp } = await db.query(
     `SELECT review_obligation_status AS status FROM reviewer_participations
@@ -161,7 +176,7 @@ async function _evaluate(db, coord, row, index, deps) {
     if (!files.length && !submitted) return 'nothing_to_delete';
     return null;
   })();
-  return { files, submitted, payout, headers, block };
+  return { files, strays, receiptKey, submitted, payout, headers, block };
 }
 
 /** 안내를 받을 리뷰어 — 타계정 줄은 줄의 번호가 아니라 **그 참여를 가진 로그인 계정**의 채팅방이어야 보인다. */
@@ -279,6 +294,16 @@ async function removeInTx(client, { sheetId, tabName, rowId, expectFileIds, by =
        ON CONFLICT (file_id) DO NOTHING`,
       [ids, sheetId, tabName, row.seq, row.reviewer_name || null,
         JSON.stringify({ deletion: { verdict: 'skip', reason: 'staff_review_delete' } }), `review-delete:${actor}`]);
+  }
+
+  // 리뷰 칸에 남은 영수증 → 영수증 칸. 휴지통이 아니다: 검수 줄·file_hash·드라이브는 그대로.
+  if (state.strays.length) {
+    await client.query(
+      `UPDATE review_submissions
+          SET routed_from_slot = COALESCE(routed_from_slot, slot_key), slot_key = $6,
+              routed_at = NOW(), routed_by = $5, completed_at = NULL
+        WHERE sheet_id=$1 AND tab_name=$2 AND row_index=$3 AND file_id = ANY($4::text[])`,
+      [sheetId, tabName, row.seq, state.strays, `review-delete:${actor}`, state.receiptKey]);
   }
 
   // f. 장부·대표 사진.
