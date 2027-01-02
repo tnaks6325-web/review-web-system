@@ -2443,7 +2443,7 @@
   #wdCapPop .wcp-arrow{font-size:14px;color:var(--faint,#94a3b8)}
   .rv2 .rvcaprep{position:absolute;right:4px;top:4px;z-index:2;border:1px solid var(--line,#e2e8f0);border-radius:7px;background:var(--card,#fff);color:var(--t1,#0f172a);font-size:11px;font-weight:600;padding:2px 7px;cursor:pointer;box-shadow:0 1px 4px rgba(15,23,42,.12)}
   .rv2 .rvcaprep:hover{border-color:#007aff;color:#0066cc}
-  /* 리뷰 삭제(결정 572) — [교체] 옆에 나란히 */
+  /* 리뷰 삭제(결정 574) — [교체] 옆에 나란히 */
   .rv2 .rvacts{position:absolute;right:4px;top:4px;z-index:2;display:flex;gap:4px}
   .rv2 .rvacts .rvcaprep{position:static}
   .rv2 .rvacts .rvcapdel:hover{border-color:var(--bad,#dc2626);color:var(--bad,#dc2626)}
@@ -13473,7 +13473,7 @@ async function _capSubmit(){
     if(_capState===st){ st.saving=false; st.err=_wdErr(e,'처리에 실패했습니다.'); _capRender(); }
   }
 }
-/* ── 리뷰 삭제 (결정 572 · 사용자 확정 2027-01-02) ─────────────────────────────
+/* ── 리뷰 삭제 (결정 574 · 사용자 확정 2027-01-02) ─────────────────────────────
    잘못 낸 리뷰를 지우고 「리뷰 미제출」로 되돌린다. 지울 수 있는지·입금 상태·보낼 문구는 모두 서버가 정하고 화면은 그리기만 한다.
    열 때 받은 사진 목록(expectFileIds)을 다시 실어 보내, 그 사이 바뀌었으면 서버가 거절한다. */
 const _RVD_URL='/api/trackb/workdesk/review-delete';

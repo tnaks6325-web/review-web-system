@@ -1,5 +1,5 @@
 /**
- * reviewCaptureDelete.test.js — 작업보드 「잘못 낸 리뷰 삭제」 회귀가드 (결정 572)
+ * reviewCaptureDelete.test.js — 작업보드 「잘못 낸 리뷰 삭제」 회귀가드 (결정 574)
  * 실행: node tests/reviewCaptureDelete.test.js  (PGLITE_MODULE 이 없으면 저장소 설치본을 쓴다 — SKIP 은 통과가 아니다)
  *
  * 위험:
@@ -41,7 +41,7 @@ async function openDb() {
 }
 
 (async () => {
-  console.log('\n▶ 작업보드 리뷰 삭제(결정 572)\n');
+  console.log('\n▶ 작업보드 리뷰 삭제(결정 574)\n');
   const db = await openDb();
   let intercept = null;   // 시험에서만 쓰는 가로채기(undefined = 그대로 실행)
   const query = async (sql, params) => {

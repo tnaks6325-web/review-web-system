@@ -274,7 +274,7 @@ ok('★ 현영 비대상·업체에서는 label 이 빈 문자열이라 종전 �
   /const label=showReceipt\?[^;]+:'';[\s\S]{0,100}<div class="rv2c">\$\{label\}<div class="rv2b">\$\{acts\}\$\{body\}<\/div><\/div>/.test(WD)
   /* 구매캡처 교체 버튼(2026-09-30)은 흐름 밖(절대배치)이라 본문 높이에 기여하지 않는다 */
   && /\.rv2 \.rvcaprep\{position:absolute;/.test(WD)
-  /* 결정 572: [교체]·[삭제] 를 묶은 자리(acts)도 흐름 밖이어야 한다(검사 의미 불변) */
+  /* 결정 574: [교체]·[삭제] 를 묶은 자리(acts)도 흐름 밖이어야 한다(검사 의미 불변) */
   && /const acts=delBtn\?`<div class="rvacts">\$\{capBtn\}\$\{delBtn\}<\/div>`:capBtn;/.test(WD)
   && /\.rv2 \.rvacts\{position:absolute;/.test(WD));
 ok('★ title 은 남는다 — 이미지 alt(접근성)·빈 상태 문구가 어느 칸인지 말한다',

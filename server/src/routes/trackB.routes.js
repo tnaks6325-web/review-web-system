@@ -1617,7 +1617,7 @@ router.post('/workdesk/review-capture/replace', authMiddleware, internalMiddlewa
     res.status(out.ok ? 200 : (_REVIEW_REPLACE_STATUS[out.error] || 400)).json(out);
   } catch (err) { next(err); }
 });
-/* 결정 572 — 잘못 낸 리뷰 삭제. 게이트는 사진 교체와 같다(내부 직원 · 광고주 차단). GET 은 쓰기 0. */
+/* 결정 574 — 잘못 낸 리뷰 삭제. 게이트는 사진 교체와 같다(내부 직원 · 광고주 차단). GET 은 쓰기 0. */
 const _reviewDeleteStatus = out => (out.ok ? 200 : ({ bad_request: 400, row_not_found: 404 }[out.error] || 409));
 router.get('/workdesk/review-delete', authMiddleware, internalMiddleware, async (req, res, next) => {
   try {

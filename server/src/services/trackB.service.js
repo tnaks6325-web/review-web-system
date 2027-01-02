@@ -3737,7 +3737,7 @@ async function reviewImagesForTab({ sheetId, tabName, includeReceipt = false, st
     // 내부 작업보드는 아래의 과거 대표이미지를 계속 볼 수 있다. 업체용은 영수증 역할
     // 근거를 못 읽은 상태에서 review_index를 review라고 추측해 내보내지 않는다.
   }
-  // 결정 572 — 직원이 삭제한 리뷰(원장 slot='trashed')는 싣지 않는다. 옛 대표 이미지로도 되살리지 않는다.
+  // 결정 574 — 직원이 삭제한 리뷰(원장 slot='trashed')는 싣지 않는다. 옛 대표 이미지로도 되살리지 않는다.
   const trashedFileIds = new Set(subs.filter(r => r.slot_key === 'trashed').map(r => String(r.file_id)));
   for (const r of subs) if (r.slot_key !== 'trashed') push(r.row_index, r.file_id, r.slot_key, r.at, {
     submission: true,
@@ -5471,7 +5471,7 @@ async function closeWorkdeskReview(args) {
   return out;
 }
 
-/* ── 결정 572 — 잘못 낸 리뷰 삭제. 판정·쓰기는 reviewCaptureDelete.service 한 곳, 여기는 잠금 틀과 캐시만. ── */
+/* ── 결정 574 — 잘못 낸 리뷰 삭제. 판정·쓰기는 reviewCaptureDelete.service 한 곳, 여기는 잠금 틀과 캐시만. ── */
 async function previewWorkdeskReviewDelete(input = {}) {
   const { workKindForTab } = require('./workKindContext.service');
   return require('./reviewCaptureDelete.service').preview(input, {
